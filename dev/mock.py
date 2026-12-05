@@ -57,10 +57,10 @@ FEED = []
 
 # insights rollups (see "insights" in collector.lua). MOCK_INS=fresh pretends lookout was
 # installed two hours ago; MOCK_INS=none answers 404 like a brand-new install.
-def ins():
+def ins(nd=None, skip=0):
     mode = os.environ.get('MOCK_INS', '')
-    r = random.Random(11); now = time.time(); lt = time.localtime(now)
-    nd = 1 if mode == 'fresh' else 33
+    r = random.Random(11 + skip); now = time.time(); lt = time.localtime(now)
+    nd = nd or (1 if mode == 'fresh' else 33)
     PROF = {'f8:ab:05:93:25:3c': (lambda w, h: (h >= 14 or h <= 2) and r.random() > .2, {'Steam': 4, 'Riot Games': 3, 'YouTube': 1.5, 'Discord': 1, '~bulk': 2}),
             '62:be:31:20:1e:69': (lambda w, h: w < 5 and 10 <= h <= 19 and r.random() > .15 or 21 <= h <= 23 and r.random() > .6, {'GitHub': 3, 'Claude': 3, 'T3 Code': 2, 'Spotify': 1.5, 'Slack': 1.2, 'YouTube': 1}),
             '38:9b:73:a5:4d:ca': (lambda w, h: 19 <= h <= 23 and r.random() > .25 or w >= 5 and 9 <= h <= 12 and r.random() > .5, {'YouTube': 3, 'Netflix': 1.2, 'JioHotstar': 1}),
@@ -68,7 +68,7 @@ def ins():
             'd6:49:3c:9d:5c:34': (lambda w, h: 21 <= h <= 23 and r.random() > .5, {'YouTube': 1, 'Netflix': .4}),
             'd8:d6:68:99:7f:5c': (lambda w, h: r.random() > .97, {})}
     days, out = {}, []
-    for j in range(nd - 1, -1, -1):
+    for j in range(nd - 1, skip - 1, -1):
         t0 = time.mktime((lt.tm_year, lt.tm_mon, lt.tm_mday - j, 0, 0, 0, 0, 0, -1)); dl = time.localtime(t0); w = (dl.tm_wday)
         last = lt.tm_hour if j == 0 else 23
         firsth = max(0, lt.tm_hour - 2) if mode == 'fresh' else 0
@@ -89,9 +89,10 @@ def ins():
         geo = geomock(r, dev)
         days[time.strftime('%Y-%m-%d', dl)] = {'p': p, 'pn': pn, 'pl': pl, 'i': ii, 'ia': ia, 'dev': dev, 'geo': geo,
                                               'rx': int((25e9 + r.random() * 30e9) * frac), 'tx': int((2e9 + r.random() * 3e9) * frac)}
-    if mode != 'fresh':
+    if mode != 'fresh' and not skip:
         for ago, h, m, mins, kind, how in [(25, 8, 25, 31, 'power', 'boot'), (16, 21, 12, 6, 'drop', 'line'), (11, 3, 12, 2, 'restart', 'boot'), (6, 23, 47, 3, 'drop', 'noinet'), (3, 10, 33, 41, 'power', 'boot')]:
             s0 = time.mktime((lt.tm_year, lt.tm_mon, lt.tm_mday - ago, h, m, 0, 0, 0, -1)); out.append([int(s0), int(s0 + mins * 60), kind, how])
+    if skip: return {'days': days, 'out': out}
     nowdev = {m: {'s': {a: v // 40 for a, v in x['s'].items()}} for m, x in list(days[time.strftime('%Y-%m-%d', lt)]['dev'].items())[:4]}
     now_ = geomock(r, nowdev); now_['t'] = int(now)
     now_['top'] = [{'d': 'rr4---sn-ci5gup-qxas.googlevideo.com', 'a': 'YouTube', 's': 900, 'cc': 'IN', 'h': 'rdns', 'ms': 5, 'k': 'DEL', 'o': 'Google'},
@@ -131,6 +132,7 @@ WIFI = {'rooms': [{'n': 'Living room', 'r': {'5': {'sig': -41, 'link': 1201, 'rt
                   {'n': 'Balcony', 'r': {}}]}
 WTX = [1000, 40]
 PQ = {}
+LT = {}
 def wifi(op, body):
     if op == 'wifi_save':
         n = str(body.get('room', ''))[:32]; r = next((x for x in WIFI['rooms'] if x['n'] == n), None)
@@ -220,6 +222,15 @@ class H(SimpleHTTPRequestHandler):
         return f'nd_key={KEY}' in ck
     def route(self, method):
         u = urlparse(self.path)
+        if u.path.startswith('/lt/'):   # stands in for the history Worker (worker/src/index.ts)
+            if os.environ.get('MOCK_LT') == 'none': return self.j(404, {'error': 'not found'})
+            H = LT.get('h') or LT.setdefault('h', ins(200, 30))
+            ks = sorted(H['days'])
+            if u.path == '/lt/hello': return self.j(200, {'n': len(ks), 'first': ks[0], 'last': ks[-1]})
+            if u.path == '/lt/days':
+                f = parse_qs(u.query).get('from', [''])[0]; time.sleep(.6)
+                return self.j(200, {'days': {k: v for k, v in H['days'].items() if k >= f}, 'out': [[int(time.time()) - 86400 * 120, int(time.time()) - 86400 * 120 + 1500, 'drop', 'line']]})
+            return self.j(404, {})
         if not u.path.startswith('/api/'): return super().do_GET() if method == 'GET' else self.j(405, {})
         if not self.auth(): return self.j(401, {'error': 'key'})
         q = parse_qs(u.query); op = q.get('op', ['state'])[0]

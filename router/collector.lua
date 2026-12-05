@@ -719,7 +719,7 @@ function insx.day(ts)
     local z = insx.z24
     d = { p = z(), pn = z(), pl = z(), i = z(), ia = z(), dev = {}, rx = 0, tx = 0 }; INS.days[k] = d
     local keep = {}; for j = 0, 35 do keep[os.date("%Y-%m-%d", ts - j * 86400)] = true end
-    for kk in pairs(INS.days) do if not keep[kk] then INS.days[kk] = nil end end
+    for kk, dd in pairs(INS.days) do if not keep[kk] then INS.days[kk] = nil elseif dd.geo then dd.geo.w = nil end end
     while #INS.out > 300 do table.remove(INS.out, 1) end
   end
   return d, tonumber(os.date("%H", ts)) + 1
@@ -1029,6 +1029,7 @@ function insx.probe(t)
   if not mv or os.time() - mv.mtime > 90 then insq.pqon = nil; return end   -- nobody is looking at the map
   local cq = insq.cq; for x = #cq, 1, -1 do if t - cq[x] > 60 then table.remove(cq, x) end end
   local cok = #cq < 4
+  if insq.npb == 0 then return end   -- just started: wait for the first scan to fill the list
   -- work list: servers used in the last 30 minutes that are unmeasured, stale or half-done
   local best, bv, todo, done = nil, nil, 0, 0
   for k, pb in pairs(insq.pb) do
@@ -1067,6 +1068,45 @@ function insx.probe(t)
   os.execute("(" .. table.concat(cmd, "; ") .. ") > " .. RUN .. "/probe.tmp 2>/dev/null; mv " .. RUN .. "/probe.tmp " .. RUN .. "/probe.out &")
   if insq.npb > 3000 then insq.pb, insq.npb = {}, 0 end
 end
+-- Traffic counted while its server was still unchecked goes to "Couldn't place" (?M). G.w keeps,
+-- per server prefix, how much that was (in total, per device and per app) so that once the server
+-- is placed the bytes move to the right country. Today only, at most 300 servers.
+function insx.wadd(G, pf, og, mac, app, v)
+  local W = G.w; if not W then W = {}; G.w = W end
+  local w = W[pf]
+  if not w then
+    if (insq.wcount or 0) >= 300 then return end
+    w = { o = og, b = 0, d = {}, a = {} }; W[pf] = w; insq.wcount = (insq.wcount or 0) + 1
+  end
+  w.b = w.b + v; w.d[mac] = (w.d[mac] or 0) + v
+  if app then w.a[app] = (w.a[app] or 0) + v end
+end
+function insx.wfix(G)
+  local W = G.w; if not W then insq.wcount = 0; return end
+  local function mv(mf, kf, mt, kt, v)
+    if not mf or not mt then return end
+    local x = (mf[kf] or 0) - v; mf[kf] = x > 0.5 and x or nil; mt[kt] = (mt[kt] or 0) + v
+  end
+  local n = 0
+  for pf, w in pairs(W) do
+    local e = insq.pr[pf]
+    if e and e.cc then
+      local cc, b, air = e.cc, w.b or 0, w.o == "Airtel" and e.cc == insq.home
+      mv(G.c, "?M", G.c, cc, b); mv(G.sr, "wait", G.sr, e.src, b)
+      if air then G.ai = (G.ai or 0) + b end
+      for mac, v in pairs(w.d or {}) do local dg = G.dg[mac]
+        if dg then mv(dg.c, "?M", dg.c, cc, v); if air then dg.ai = (dg.ai or 0) + v end end end
+      local from = G.ca["?M"]
+      if from then
+        G.ca[cc] = G.ca[cc] or {}
+        for app, v in pairs(w.a or {}) do mv(from, app, G.ca[cc], app, v) end
+        if next(from) == nil then G.ca["?M"] = nil end
+      end
+      W[pf] = nil
+    else n = n + 1 end
+  end
+  insq.wcount = n
+end
 function insx.geostep(t)
   local b = insq.gb; insq.gb = nil
   if not insq.geo or not b or not ct.dl then return end
@@ -1092,6 +1132,7 @@ function insx.geostep(t)
             local src; cc, src = insx.place(pf, cc, og)
             tp[pf] = (tp[pf] or 0) + share; if not tx[pf] or x[3] then tx[pf] = x end
             add(G.sr, src, share); add(N.sr, src, share)
+            if src == "wait" then insx.wadd(G, pf, og, mac, x[3], share) end
             if og == "Airtel" and cc == insq.home then add(G, "ai", share); add(N, "ai", share); add(dg, "ai", share); add(ng2, "ai", share) end
             og = og ~= "" and og or "~"
             add(G.c, cc, share); add(G.o, og, share); add(dg.c, cc, share); add(dg.o, og, share)
@@ -1105,6 +1146,7 @@ function insx.geostep(t)
       end
     end
   end
+  insx.wfix(G)
   local function rnd(m) for k, v in pairs(m) do if type(v) == "table" then rnd(v) elseif type(v) == "number" and k ~= "t" and k ~= "v" then m[k] = math.floor(v + 0.5) end end end
   -- the busiest servers right now, with how each was placed, so the page can show its work
   local l = {}; for pf, v in pairs(tp) do l[#l + 1] = { pf, v } end
@@ -1120,8 +1162,34 @@ function insx.geostep(t)
   rnd(G); rnd(N)
   INS.now = N
 end
+-- 1-year history: each finished day (the same record the Insights page reads, plus the outages
+-- that started that day) is queued once for Turso's "days" table; turso-send.sh uploads it with
+-- the hourly batch. INS.cs is the last day queued. The Worker in worker/ serves them back.
+function insx.cloud(t)
+  local today, ks = os.date("%Y-%m-%d", t), {}
+  for k in pairs(INS.days) do if k < today and k > (INS.cs or "") then ks[#ks + 1] = k end end
+  if #ks == 0 then return end
+  table.sort(ks)
+  local reqs = { { type = "execute", stmt = { sql = "CREATE TABLE IF NOT EXISTS days (day TEXT PRIMARY KEY, v INTEGER, j TEXT NOT NULL, ts INTEGER)" } } }
+  for _, k in ipairs(ks) do
+    local d, c = INS.days[k], {}
+    for f, v in pairs(d) do c[f] = v end
+    if d.geo then local g = {}; for f, v in pairs(d.geo) do if f ~= "w" then g[f] = v end end; c.geo = g end
+    local y, m, dd = k:match("^(%d+)-(%d+)-(%d+)$")
+    local s0 = os.time({ year = tonumber(y), month = tonumber(m), day = tonumber(dd), hour = 0 })
+    local out = {}; for _, o in ipairs(INS.out) do if o[1] >= s0 and o[1] < s0 + 86400 then out[#out + 1] = o end end
+    c.out = out
+    reqs[#reqs + 1] = { type = "execute", stmt = { sql = "INSERT OR REPLACE INTO days(day, v, j, ts) VALUES (?, ?, ?, ?)",
+      args = { { type = "text", value = k }, { type = "integer", value = "1" }, { type = "text", value = jsonc.stringify(c) },
+               { type = "integer", value = string.format("%d", os.time()) } } } }
+  end
+  reqs[#reqs + 1] = { type = "close" }
+  writef(QDIR .. "/" .. string.format("%.0f", now() * 1000) .. "d.json", jsonc.stringify({ requests = reqs }))
+  INS.cs = ks[#ks]
+end
 function insx.save(t, live_, force)
   if ONESHOT then return end
+  if SYNC and t - (insq.cst or 0) >= 600 then insq.cst = t; pcall(insx.cloud, t) end
   if force or t - insq.saved_r >= (live_ and 60 or 600) then writef(insq.fr, jsonc.stringify(INS)); insq.saved_r = t end
   if force or t - insq.saved_d >= 1800 then writef(insq.fd, jsonc.stringify(INS)); insq.saved_d = t end
 end

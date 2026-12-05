@@ -7,7 +7,8 @@
 const L = window.LK, W = typeof ND_WORLD !== 'undefined' ? ND_WORLD : null; if (!L || !W) return;
 const $ = id => document.getElementById(id), esc = L.esc;
 L.menus = L.menus || {};
-const M = { data: null, at: 0, busy: false, err: '', when: 'today', dev: null, sig: '', G: { lam: 78, phi: 18 } };
+const M = { data: null, at: 0, busy: false, err: '', when: 'today', dev: null, sig: '', G: { lam: 78, phi: 18 }, cloud: null, hist: null, herr: '' };
+const WN = { today: 1, week: 7, month: 30, year: 365 }, WL = { now: 'Right now', today: 'Today', week: 'Last 7 days', month: 'Last 30 days', year: 'Last 12 months' };
 const HOME = 'IN', HOMENAME = 'India';
 const rad = Math.PI / 180;
 let names; try { names = new Intl.DisplayNames(['en'], { type: 'region' }); } catch (e) { names = null; }
@@ -29,15 +30,15 @@ const cen = cc => W.c[cc];
 
 /* ---------- the numbers for the chosen time and device ---------- */
 function pick() {
-  const X = M.data, days = obj(X.days);
+  const X = M.when === 'year' && M.hist && window.LK_HIST ? LK_HIST.merge(M.data, M.hist) : M.data, days = obj(X.days);
   let c = {}, o = {}, ca = {}, sr = {}, ai = 0, label;
   const take = g => { g = obj(g); if (g.v !== 2 && M.when !== 'now') return;
     if (M.dev) { const d = obj(obj(g.dg)[M.dev]); add(c, d.c); add(o, d.o); ai += +d.ai || 0; } else { add(c, g.c); add(o, g.o); ai += +g.ai || 0; add(sr, g.sr); }
     Object.entries(obj(g.ca)).forEach(([cc, a]) => { ca[cc] = add(ca[cc] || {}, a); }); };
   if (M.when === 'now') { take(X.now); label = 'right now'; }
-  else { const n = M.when === 'week' ? 7 : 1, now = new Date();
+  else { const n = WN[M.when] || 1, now = new Date();
     for (let i = 0; i < n; i++) { const d = new Date(now.getFullYear(), now.getMonth(), now.getDate() - i); const x = days[dkey(d)]; if (x) take(x.geo); }
-    label = n === 1 ? 'today' : 'in the last 7 days'; }
+    label = n === 1 ? 'today' : `in the last ${n === 365 ? '12 months' : n + ' days'}`; }
   return { c, o, ca, sr, ai, label, tot: sum(c) };
 }
 
@@ -95,10 +96,11 @@ function devName(mac) { const D = L.D(), d = D && D.byMac[mac]; return d ? d._c.
 function devIco(mac, s) { const D = L.D(), d = D && D.byMac[mac]; return d ? L.devIcon(d, s) : L.svgI('unknown', s); }
 function paint(force) {
   const body = $('mapBody'); if (!body || !$('v-map').classList.contains('on')) return;
-  const sig = [M.data ? obj(M.data.now).t + '/' + Object.keys(obj(M.data.days)).length : 0, M.when, M.dev, M.err].join('|');
+  const sig = [M.data ? obj(M.data.now).t + '/' + Object.keys(obj(M.data.days)).length : 0, M.when, M.dev, M.err, M.hist ? 1 : 0, M.herr].join('|');
   if (!force && sig === M.sig) return;
   M.sig = sig;
-  $('mWhen').querySelector('span').textContent = { now: 'Right now', today: 'Today', week: 'Last 7 days' }[M.when];
+  if (M.when === 'year' && M.cloud === false) M.when = 'month';
+  $('mWhen').querySelector('span').textContent = WL[M.when];
   const pill = $('mDev'); pill.querySelector('.dic').innerHTML = M.dev ? devIco(M.dev, 16) : L.svgI('pc', 16); pill.querySelector('span:not(.dic)').textContent = M.dev ? devName(M.dev) : 'All devices';
   if (!M.data) { body.innerHTML = M.err && M.err !== 'none' ? `<div class="wait"><div class="xbig">The map didn't load</div><div class="sub">${esc(M.err === 'Failed to fetch' ? 'The router is not answering.' : M.err)} Trying again in a minute.</div></div>`
     : M.err === 'none' ? `<div class="wait"><div class="xbig">Collecting</div><div class="sub">The map fills in within a few minutes of the collector starting.</div></div>` : `<div class="wait"><div class="sub">Loading…</div></div>`; return; }
@@ -129,7 +131,7 @@ function paint(force) {
   body.innerHTML = `
   <div class="globe" id="mGlobe">
     <canvas id="mCv" role="img" aria-label="Globe showing which countries this home's data goes to. Drag to turn it."></canvas>
-    <div class="hero"><div class="num">${pf(pct(home, T))}</div><div class="cap">of data stays in ${HOMENAME}</div><div class="cap2">${nC} ${nC === 1 ? 'country' : 'countries'} ${P.label}</div>${HOW(P.sr)}<div class="behind" id="mBehind"></div></div>
+    <div class="hero"><div class="num">${pf(pct(home, T))}</div><div class="cap">of data stays in ${HOMENAME}</div><div class="cap2">${nC} ${nC === 1 ? 'country' : 'countries'} ${P.label}</div>${HOW(P.sr)}${M.when === 'year' && (M.herr || !M.hist) ? `<div class="cap2">${M.herr ? esc(M.herr) + ' Showing the 35 days on the router.' : 'Loading older days from the cloud copy…'}</div>` : ''}<div class="behind" id="mBehind"></div></div>
     <div class="gpins" id="mPins">${PINS.map((p, i) => `<div class="gp hid ${p.home ? 'home' : p.lab ? '' : 'sm2'}" tabindex="0" data-tip="${esc(p.tip)}"><span class="gdot"></span>${p.lab ? `<span class="lab">${p.lab}</span>` : ''}</div>`).join('')}</div>
     <div class="ghint note"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 12h16M7.5 8.5 4 12l3.5 3.5M16.5 8.5 20 12l-3.5 3.5"/></svg>Drag to turn</div>
   </div>
@@ -183,7 +185,8 @@ document.addEventListener('click', e => {
 });
 
 /* ---------- menus ---------- */
-L.menus.when = () => [['now', 'Right now'], ['today', 'Today'], ['week', 'Last 7 days']].map(([k, t]) => ({ t, on: M.when === k, go: () => { M.when = k; paint(true); } }));
+L.menus.when = () => Object.entries(WL).map(([k, t]) => { const off = k === 'year' && M.cloud === false;
+  return { t, on: M.when === k, off, sub: off && window.LK_HIST ? LK_HIST.off : '', go: () => { M.when = k; if (k === 'year' && !M.hist) { M.herr = ''; M.at = 0; draw(); } paint(true); } }; });
 L.menus.mdev = () => {
   const tot = {}; if (M.data) Object.values(obj(M.data.days)).forEach(d => Object.entries(obj(obj(obj(d).geo).dg)).forEach(([m, v]) => tot[m] = (tot[m] || 0) + sum(obj(v).c)));
   const macs = Object.keys(tot).filter(m => tot[m] > 0).sort((a, b) => tot[b] - tot[a]).slice(0, 14);
@@ -195,6 +198,10 @@ async function load() {
   if (M.busy) return; M.busy = true;
   try { M.data = await L.api('ins&map=1'); M.err = ''; }
   catch (e) { if (e.message !== 'key') M.err = /no insights/.test(e.message) ? 'none' : e.message; }
+  if (window.LK_HIST) {   // 12 months needs the cloud copy (see LK_HIST in insights.js)
+    if (M.cloud == null) M.cloud = await LK_HIST.hello();
+    if (M.when === 'year' && M.cloud) { try { M.hist = await LK_HIST.days(365); M.herr = ''; } catch (e) { M.herr = e.message; } }
+  }
   M.busy = false; M.at = Date.now(); paintPq(); paint(false);
 }
 /* location check status. The router only measures servers while this page is open (so it sends

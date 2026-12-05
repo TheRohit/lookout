@@ -98,6 +98,8 @@ Light and dark themes, responsive from 360 px phones to wide desktops, and keybo
 | `router/adblock.sh` | Downloads, filters and applies the block list as a dnsmasq `addn-hosts` file. Reload is a SIGHUP, so DNS never restarts. |
 | `router/cf-dns.sh` | Watcher that keeps dnsmasq pointed at Cloudflare DNS, with query logging and the ad-block hosts file (the firmware rewrites `dnsmasq.conf`). |
 | `router/turso-send.sh` | Pushes queued SQL batches to Turso's Hrana `/v2/pipeline` over `openssl s_client`. |
+| `router/probe.lua`, `router/geohints.txt`, `router/geo.bin` | The data map: server probe (TCP time + one HEAD request), per-country distance floors and airport codes, and the IP → country / network-owner table. |
+| `worker/` | Optional Cloudflare Worker that serves the 1-year history from Turso at `/lt/` on the dashboard's Cloudflare address. |
 | `router/www/` | The UI: one HTML file, one JS file and an icon pack. No framework, no build step. |
 | `router/{install,start,stop,uninstall}.sh` | Lifecycle. `stop.sh` is a clean stop that saves history and flushes the queue. |
 | `dev/mock.py` | Local mock server with a real snapshot, so the UI can be worked on without the router. |
@@ -127,6 +129,8 @@ Light and dark themes, responsive from 360 px phones to wide desktops, and keybo
 | Events | flash | last 400 |
 | Crash dumps + black box (Wi-Fi devices and driver messages from the minute before), in `data/crashes/` | flash | last 10 crashes |
 | Live connections | RAM | last 80 |
+| Insights and data map, per day | flash | 35 days |
+| Insights and data map, per day (`days` table) | Turso | forever; the Insights and Map pages show up to 12 months |
 | Turso cloud log | Turso | forever (until you delete rows) |
 
 ## Install
@@ -136,6 +140,8 @@ First unlock your router using https://github.com/sanidhyy/unlock-airtel-router
 Requirements: an OpenWrt-based router with `lua`, `luci.jsonc`, `nixio`, busybox `tcpsvd`, `iw`, dnsmasq with `log-queries`, and `uclient-fetch` and `openssl` for the ad blocker and Turso. Built and tested on an **AOT5222ZY** (OpenWrt 22.03, Realtek RTL9607F).
 
 ```sh
+# the data map needs router/geo.bin (not in git, it's 5 MB and refreshed monthly):
+python3 dev/build-geodb.py dbip-country-lite-YYYY-MM.csv.gz ip2asn-v4.tsv.gz ip2asn-v6.tsv.gz router/geo.bin
 ./build.sh                                   # -> dist/netdash.tgz
 
 # the router's dropbear only offers ssh-rsa
@@ -148,6 +154,17 @@ The installer prints the URL (`http://192.168.1.1:8080/`) and a random access ke
 **Change the access key:** write any string to `/tmp/app/netdash/data/key` (`chmod 600`). Browsers ask for it again on their next request.
 
 **Cloud log (optional):** create a Turso database, run `router/schema.sql` against it, then copy `router/turso.env.example` to `/tmp/app/netdash/data/turso.env` with your URL and token (`chmod 600`) and restart the collector.
+
+**1-year history (optional, needs the cloud log and a Cloudflare Access-protected hostname for the dashboard):** each finished day is uploaded to Turso's `days` table. To read it back, deploy the Worker in `worker/` on the same hostname:
+
+```sh
+cd worker && npm install
+printf 'TURSO_URL=https://...\nTURSO_TOKEN=...\n' > ../secrets/worker.env     # never committed
+LOOKOUT_HOST=dash.example.com LOOKOUT_ZONE=example.com \
+LOOKOUT_ACCESS_TEAM=team.cloudflareaccess.com LOOKOUT_ACCESS_AUD=<Access app AUD tag> npm run deploy
+```
+
+The Insights and Map pages then offer 3 and 12 months when opened through that hostname. The Worker checks the Access token itself as well; on the router's own address only 35 days are offered.
 
 **Device discovery off:** `touch /tmp/app/netdash/data/mdns.off` stops the mDNS queries (no restart needed); delete the file to turn them back on.
 

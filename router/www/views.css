@@ -354,3 +354,8 @@
 @keyframes nvspin{to{transform:rotate(360deg)}}
 @media (prefers-reduced-motion:reduce){ .nv .pqs .spin{animation-duration:3s} }
 @media (max-width:760px){ .nv .pqs{flex-basis:100%; min-height:auto} .nv .pqs .pbar{flex:1; max-width:120px} }
+/* menu items that can't be picked here (e.g. 1-year history on the router's own address) */
+.nv.menu button[disabled]{cursor:default; color:var(--t3)}
+.nv.menu button[disabled]:hover{background:none}
+.nv.menu button small{display:block; font-size:var(--fs-cap, 12px); color:var(--t3); white-space:normal; line-height:1.35; margin-top:2px; max-width:240px}
+.nv.menu button:has(small){padding-top:6px; padding-bottom:6px}

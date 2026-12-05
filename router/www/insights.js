@@ -5,8 +5,9 @@
 (() => {
 const L = window.LK; if (!L) return;
 const $ = id => document.getElementById(id), esc = L.esc;
-const I = { data: null, at: 0, busy: false, err: '', range: 30, dev: null, sig: '' };
-try { const s = JSON.parse(localStorage.getItem('nd_ins') || '{}'); if (s.range === 7 || s.range === 30) I.range = s.range; } catch (e) {}
+const I = { data: null, at: 0, busy: false, err: '', range: 30, dev: null, sig: '', cloud: null, hist: null, herr: '' };
+const RANGES = [7, 30, 90, 365];
+try { const s = JSON.parse(localStorage.getItem('nd_ins') || '{}'); if (RANGES.includes(s.range)) I.range = s.range; } catch (e) {}
 const SLOW = 20;          // an evening peak above this many ms makes a "slow evening"
 const PK = [20, 21, 22];  // 8 to 11 pm
 const WD = ['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun'];
@@ -26,6 +27,31 @@ const arr = a => Array.isArray(a) ? a : [];
 const obj = o => o && typeof o === 'object' && !Array.isArray(o) ? o : {};
 const sum = a => a.reduce((x, y) => x + (y || 0), 0);
 const plural = (n, w) => `${n} ${w}${n === 1 ? '' : 's'}`;
+const rlong = n => n === 90 ? '3 months' : n === 365 ? '12 months' : n + ' days';
+
+/* ---------- 1-year history ----------
+   The router keeps 35 days. Older days come from the cloud copy: the router uploads each finished
+   day to Turso and a Worker serves them at /lt/ on the dashboard's Cloudflare address (worker/).
+   Opened at home on the router's own address, /lt/ doesn't exist and only 35 days are offered.
+   Shared with the map page. */
+const HC = { hello: null, hat: 0, days: null, from: '', dat: 0 };
+const getJ = u => fetch(u, { credentials: 'same-origin', headers: { accept: 'application/json' }, redirect: 'error' })
+  .then(r => r.ok ? r.json() : Promise.reject(new Error(r.status === 403 ? 'Sign in again to see older days.' : 'The cloud copy is not answering.')));
+window.LK_HIST = {
+  hello() { if (HC.hello && Date.now() - HC.hat < 600e3) return HC.hello; HC.hat = Date.now();
+    return HC.hello = getJ('/lt/hello').then(j => j && typeof j.n === 'number' ? j : false).catch(() => false); },
+  days(n) { const t = new Date(), from = dkey(new Date(t.getFullYear(), t.getMonth(), t.getDate() - (n - 1)));
+    if (HC.days && HC.from <= from && Date.now() - HC.dat < 600e3) return HC.days;
+    HC.from = from; HC.dat = Date.now();
+    return HC.days = getJ('/lt/days?from=' + from).catch(e => { HC.days = null; throw e; }); },
+  // router days win over cloud days (fresher); outages are joined and de-duplicated
+  merge(X, h) { if (!X || !h) return X;
+    const days = Object.assign({}, obj(h.days), obj(X.days)), seen = new Set(arr(X.out).map(o => o[0] + '|' + o[2]));
+    const out = arr(h.out).filter(o => Array.isArray(o) && !seen.has(o[0] + '|' + o[2])).concat(arr(X.out)).sort((a, b) => a[0] - b[0]);
+    return Object.assign({}, X, { days, out }); },
+  off: 'Open lookout through its Cloudflare address to see more than 35 days',
+};
+const rng = () => I.range > 35 && I.cloud === false ? 30 : I.range;
 
 /* status glyphs: colour + shape, so state never relies on colour alone */
 const SI = {
@@ -70,7 +96,7 @@ const OUTK = {
   crash: (o, d) => `Router crashed, ${dur(d)} offline`,
 };
 function model() {
-  const X = I.data, days = obj(X.days), N = I.range, now = new Date(), nowS = Date.now() / 1000;
+  const N = rng(), X = N > 35 && I.hist ? LK_HIST.merge(I.data, I.hist) : I.data, days = obj(X.days), now = new Date(), nowS = Date.now() / 1000;
   const D = Array.from({ length: N }, (_, i) => { const d = new Date(now.getFullYear(), now.getMonth(), now.getDate() - (N - 1 - i)); return { d, k: dkey(d), x: days[dkey(d)] }; });
   // when data starts: the first hour that has a ping answer or a timeout
   let first = null;
@@ -113,10 +139,10 @@ function devIco(mac, s) { const D = L.D(), d = D && D.byMac[mac]; return d ? L.d
 
 function paint(force) {
   const body = $('insBody'); if (!body || !$('v-ins').classList.contains('on')) return;
-  const sig = [I.at, I.range, I.dev, I.err].join('|');
+  const sig = [I.at, I.range, I.dev, I.err, I.cloud ? 1 : 0, I.hist ? 1 : 0, I.herr].join('|');
   if (!force && sig === I.sig) return;
   I.sig = sig;
-  $('insRange').querySelector('span').textContent = `Last ${I.range} days`;
+  $('insRange').querySelector('span').textContent = `Last ${rlong(rng())}`;
   if (!I.data) {
     body.innerHTML = I.err && I.err !== 'none' ? `<div class="wait"><div class="xbig">Insights didn't load</div><div class="sub">${esc(I.err === 'Failed to fetch' ? 'The router is not answering.' : I.err)} Trying again in a minute.</div></div>`
       : I.err === 'none' ? `<div class="wait"><div class="xbig">Collecting</div><div class="sub">Insights start filling in within a few minutes: ping every 30 seconds, outages, and when each device is online. Check back this evening for the first full picture.</div></div>`
@@ -140,8 +166,9 @@ function paint(force) {
   h += `<div class="xhero"><div class="hero">
     <div class="num">${up == null ? '—' : (up >= 99.995 ? '100' : up >= 99.9 ? up.toFixed(2) : up.toFixed(1)) + '%'}<small>online</small></div>
     <div class="cap">${scored ? `<b>${clean} of ${plural(scored, 'day')} clean</b><span class="dt">·</span>` : ''}${esc(evS)}</div></div>
-    <div class="pcols days${N <= 7 ? ' n7' : ''}" id="insDays"></div>
-    <div class="legend">${[['ok', 'Clean'], ['slow', 'Slow evening'], ['drop', 'Internet dropped'], ['off', 'Power cut']].map(([k, l]) => `<span class="lg">${SI[k]}${l}</span>`).join('')}<span class="lg"><i class="dsh"></i>Slow above ${SLOW} ms</span></div></div>`;
+    <div class="pcols days${N <= 7 || N > 35 ? ' n7' : ''}" id="insDays"></div>
+    <div class="legend">${[['ok', 'Clean'], ['slow', 'Slow evening'], ['drop', 'Internet dropped'], ['off', 'Power cut']].map(([k, l]) => `<span class="lg">${SI[k]}${l}</span>`).join('')}<span class="lg"><i class="dsh"></i>Slow above ${SLOW} ms</span></div>
+    ${N > 35 ? `<div class="note">${I.herr ? esc(I.herr) + ' Showing the 35 days on the router.' : !I.hist ? 'Loading older days from the cloud copy…' : `Each bar is ${N === 90 ? 'a week' : 'a month'}, coloured by its worst day.${M.first && M.first > D[0].d.getTime() / 1000 + 86400 ? ` Recording started ${since}.` : ''}`}</div>` : ''}</div>`;
 
   /* evenings + outages */
   const top = Math.max(10, ...M.A.filter(a => a != null)) * 1.15;
@@ -157,7 +184,7 @@ function paint(force) {
   const total = sum(M.inR.map(o => o[1] - o[0]));
   const drops = M.outs.filter(o => o[2] === 'drop');
   h += `<div class="card2"><div class="th"><h2>Outages</h2><span class="note">longer than 45 s</span></div>
-    <div class="xstat"><div class="xbig">${M.outs.length ? dur(total) : 'None'}</div><div class="sub">${M.outs.length ? `offline in ${N} days, across ${plural(M.outs.length, 'outage')}` : `in the last ${N} days${since && withData < N ? `, measured since ${since}` : ''}`}</div></div>
+    <div class="xstat"><div class="xbig">${M.outs.length ? dur(total) : 'None'}</div><div class="sub">${M.outs.length ? `offline in ${rlong(N)}, across ${plural(M.outs.length, 'outage')}` : `in the last ${rlong(N)}${since && withData < N ? `, measured since ${since}` : ''}`}</div></div>
     <div class="insets">${grp.map(([k, l, f]) => { const os = M.outs.filter(f);
       return `<div class="inset">${si(k, 18)}<div><b>${l}</b><small class="q">${os.length ? `${os.length} · ${dur(sum(os.map(odur)))}` : 'None'}</small><small>${os.length ? os.slice(-2).map(o => dshort(new Date(o[0] * 1000))).join(', ') : '&nbsp;'}</small></div></div>`; }).join('')}</div>`;
   if (bad || drops.length) h += `<button class="btn2 end" id="insCmp" aria-expanded="false" aria-controls="insDraft">Write complaint to Airtel</button>
@@ -231,14 +258,22 @@ function paint(force) {
   const rx = D.map(d => d.x ? +d.x.rx || 0 : 0), tx = D.map(d => d.x ? +d.x.tx || 0 : 0), used = D.filter((d, i) => rx[i] + tx[i] > 0).length;
   const all = sum(rx) + sum(tx);
   h += `<div class="card2"><div class="th"><h2>Data used</h2><span class="note">per day, whole home</span><div class="r legend"><span class="lg"><i style="background:var(--cat-1)"></i>Download</span><span class="lg"><i style="background:var(--cat-2)"></i>Upload</span></div></div>
-    <div class="xsplit"><div class="lead"><div class="xstat"><div class="xbig">${all ? gb(all) : '—'}</div><div class="sub">${all ? `in the last ${N} days${used > 1 ? `, ${gb(all / used)} a day on average` : ''}` : 'Nothing counted yet.'}</div></div>
-      <div class="note">Counted at the router's internet port. The router keeps daily totals for 35 days.</div></div>
-    <div class="pcols mon${N <= 7 ? ' n7' : ''}" id="insMon"></div></div></div>`;
+    <div class="xsplit"><div class="lead"><div class="xstat"><div class="xbig">${all ? gb(all) : '—'}</div><div class="sub">${all ? `in the last ${rlong(N)}${used > 1 ? `, ${gb(all / used)} a day on average` : ''}` : 'Nothing counted yet.'}</div></div>
+      <div class="note">Counted at the router's internet port. ${N > 35 ? `Each bar is ${N === 90 ? 'a week' : 'a month'}.` : 'The router keeps daily totals for 35 days.'}</div></div>
+    <div class="pcols mon${N <= 7 || N > 35 ? ' n7' : ''}" id="insMon"></div></div></div>`;
 
   body.innerHTML = h;
 
   /* charts need real widths, so they go in after the markup */
   const dTop = Math.max(40, ...D.map(d => d.peak || 0)) * 1.15;
+  if (N > 35) {   // a bar per week (3 months) or per calendar month (12 months)
+    const B = groups(D, N), WORST = ['drop', 'slow', 'ok', 'off'];
+    pcols($('insDays'), B.map((g, i) => { const c = { ok: 0, slow: 0, drop: 0, off: 0 }; g.ds.forEach(d => d.st && c[d.st]++);
+      const k = WORST.find(x => c[x]), pk = Math.max(0, ...g.ds.map(d => d.st !== 'off' && d.peak || 0)), has = g.ds.some(d => d.has);
+      const parts = [[c.ok, 'clean'], [c.slow, 'slow evening'], [c.drop, 'with drops'], [c.off, 'power cut']].filter(x => x[0]).map(([n, w]) => w === 'clean' || w === 'with drops' ? `${n} ${w}` : plural(n, w));
+      return { v: has ? pk / dTop : null, c: k ? SC[k] : 'var(--off)', ico: k ? SI[k] : SI.ok.replace('class="si"', 'class="si no"'), nd: !k, lb: g.lb, cur: i === B.length - 1,
+        tip: `<b>${g.title}</b><br>${has ? parts.join(', ') + (pk ? `<br>Worst evening ${Math.round(pk)} ms` : '') : 'No data'}` }; }), { thr: SLOW / dTop, thrLb: SLOW + ' ms' });
+  } else
   pcols($('insDays'), D.map((d, i) => { const k = d.st;
     const ev = d.outs.length ? d.outs.slice(0, 2).map(o => OUTK[o[2]] ? OUTK[o[2]](o, odur(o)) : 'Outage').join('<br>') + (d.outs.length > 2 ? `<br>and ${d.outs.length - 2} more` : '') : k === 'slow' ? 'Slow evening' : k === 'ok' ? 'Clean day' : 'No data yet';
     return { v: k === 'off' || !d.has ? null : (d.peak || 0) / dTop, c: k ? SC[k] : 'var(--off)', gone: k === 'off', ico: k ? SI[k] : SI.ok.replace('class="si"', 'class="si no"'),
@@ -246,9 +281,28 @@ function paint(force) {
   if ($('insHrs')) pcols($('insHrs'), M.A.map((a, x) => { const pk = PK.includes(x), loss = M.PN[x] + M.PL[x] ? M.PL[x] / (M.PN[x] + M.PL[x]) : 0;
     return { v: a == null ? null : a / top, c: pk ? 'var(--pin)' : 'var(--pin-soft)', lb: x % 6 === 0 ? hrs(x) : '',
       tip: `<b>${hr(x)}</b> · ${a == null ? 'no data yet' : `${Math.round(a)} ms average${loss >= .001 ? `, ${(loss * 100).toFixed(1)}% loss` : ''}`}` }; }), { thr: R ? R.ms / top : null, thrLb: R ? Math.round(R.ms) + ' ms' : '' });
+  if (N > 35) {
+    const B = groups(D, N), idx = new Map(D.map((d, i) => [d.k, i]));
+    const bs = B.map(g => { let r = 0, t = 0, any = false; g.ds.forEach(d => { const i = idx.get(d.k); r += rx[i]; t += tx[i]; any = any || !!d.x; }); return { r, t, any }; });
+    const bTop = Math.max(1, ...bs.map(b => Math.max(b.r, b.t))) * 1.05;
+    pcols($('insMon'), B.map((g, i) => ({ pair: [{ v: bs[i].any ? bs[i].r / bTop : null, c: 'var(--cat-1)' }, { v: bs[i].any ? bs[i].t / bTop : null, c: 'var(--cat-2)' }], nd: !bs[i].any, lb: g.lb, cur: i === B.length - 1,
+      tip: `<b>${g.title}</b> · ${bs[i].any ? `${gb(bs[i].r)} down, ${gb(bs[i].t)} up` : 'no data'}` })));
+    return;
+  }
   const mTop = Math.max(1, ...rx, ...tx) * 1.05;
   pcols($('insMon'), D.map((d, i) => ({ pair: [{ v: d.x ? rx[i] / mTop : null, c: 'var(--cat-1)' }, { v: d.x ? tx[i] / mTop : null, c: 'var(--cat-2)' }], nd: !d.x, lb: lbl(d.d, i), cur: i === N - 1,
     tip: `<b>${dlong(d.d)}</b> · ${d.x ? `${gb(rx[i])} down, ${gb(tx[i])} up` : 'no data yet'}` })));
+}
+
+/* long ranges: 7-day groups ending today (3 months) or calendar months (12 months) */
+function groups(D, N) {
+  const G = [];
+  if (N === 90) for (let e = D.length; e > 0; e -= 7) { const ds = D.slice(Math.max(0, e - 7), e), a = ds[0].d, b = ds[ds.length - 1].d;
+    G.unshift({ ds, lb: dshort(a), title: `${dshort(a)} to ${dshort(b)}` }); }
+  else D.forEach(d => { const k = d.d.getFullYear() * 12 + d.d.getMonth(); let g = G[G.length - 1];
+    if (!g || g.k !== k) G.push(g = { k, ds: [], lb: MO[d.d.getMonth()], title: `${MO[d.d.getMonth()]} ${d.d.getFullYear()}` }); g.ds.push(d); });
+  if (N === 90) G.forEach((g, i) => { if (i % 2 && i !== G.length - 1) g.lb = ''; });   // every other label, so they fit
+  return G;
 }
 
 /* "Mostly 10 pm to 2 am, more on weekends" from a device's online minutes */
@@ -270,7 +324,7 @@ function when(ds, dev) {
 function complaint(M, bad, drops) {
   const D = L.D(), model = (D && D.router && D.router.model) || 'Airtel';
   const t = [`Hello, my Airtel fibre connection (router ${model}) ${bad ? 'slows down every evening' : 'keeps dropping'}.`];
-  if (bad) t.push(`Over the last ${M.N} days the average ping between 8 and 11 pm was ${Math.round(M.E.ms)} ms with ${M.E.loss >= .0005 ? (M.E.loss * 100).toFixed(1) + '%' : 'no'} packet loss, against ${Math.round(M.R.ms)} ms and ${M.R.loss >= .0005 ? (M.R.loss * 100).toFixed(1) + '% loss' : 'no loss'} the rest of the day.`);
+  if (bad) t.push(`Over the last ${rlong(M.N)} the average ping between 8 and 11 pm was ${Math.round(M.E.ms)} ms with ${M.E.loss >= .0005 ? (M.E.loss * 100).toFixed(1) + '%' : 'no'} packet loss, against ${Math.round(M.R.ms)} ms and ${M.R.loss >= .0005 ? (M.R.loss * 100).toFixed(1) + '% loss' : 'no loss'} the rest of the day.`);
   if (drops.length) t.push(`The line ${bad ? 'also ' : ''}dropped ${drops.length === 1 ? 'once' : drops.length === 2 ? 'twice' : drops.length + ' times'} (${drops.slice(-5).map(o => { const d = new Date(o[0] * 1000); return `${dshort(d)}, ${clock(d)}, ${dur(Math.min(o[1], M.nowS) - o[0])}`; }).join('; ')}).`);
   t.push(bad ? "Please check congestion on my area's link." : 'Please check my line.');
   return t.join(' ');
@@ -281,6 +335,8 @@ async function load() {
   if (I.busy) return; I.busy = true;
   try { I.data = await L.api('ins'); I.err = ''; }
   catch (e) { if (e.message !== 'key') I.err = /no insights/.test(e.message) ? 'none' : e.message; }
+  if (I.cloud == null) I.cloud = await LK_HIST.hello();
+  if (I.range > 35 && I.cloud) { try { I.hist = await LK_HIST.days(I.range); I.hn = I.range; I.herr = ''; } catch (e) { I.herr = e.message; } }
   I.busy = false; I.at = Date.now(); paint(false);
 }
 const draw = () => { if (!I.busy && Date.now() - I.at > 60000) load(); paint(false); };
@@ -300,7 +356,9 @@ const CK = '<svg class="ck" width="14" height="14" viewBox="0 0 24 24" fill="non
 function closeMenu(back) { if (!menu.classList.contains('on')) return; menu.classList.remove('on'); if (menuFor) { menuFor.setAttribute('aria-expanded', 'false'); if (back) menuFor.focus(); } menuFor = null; }
 function menuItems(kind) {
   if (L.menus && L.menus[kind]) return L.menus[kind]();
-  if (kind === 'range') return [7, 30].map(n => ({ t: `Last ${n} days`, on: I.range === n, go: () => { I.range = n; try { localStorage.setItem('nd_ins', JSON.stringify({ range: n })); } catch (e) {} paint(true); } }));
+  if (kind === 'range') return RANGES.map(n => ({ t: `Last ${rlong(n)}`, on: rng() === n, off: n > 35 && I.cloud === false, sub: n > 35 && I.cloud === false ? LK_HIST.off : '',
+    go: () => { I.range = n; try { localStorage.setItem('nd_ins', JSON.stringify({ range: n })); } catch (e) {}
+      if (n > 35 && (!I.hist || I.hn < n)) { I.herr = ''; I.at = 0; draw(); } paint(true); } }));
   if (kind === 'dev') {
     const tot = {}; if (I.data) Object.values(obj(I.data.days)).forEach(d => Object.entries(obj(d.dev)).forEach(([m, v]) => tot[m] = (tot[m] || 0) + sum(arr(obj(v).h)) + sum(Object.values(obj(obj(v).s))) / 60));
     const macs = Object.keys(tot).filter(m => tot[m] > 0).sort((a, b) => tot[b] - tot[a]).slice(0, 14);
@@ -313,7 +371,7 @@ document.addEventListener('click', e => {
   const t = e.target; if (!t.closest) return;
   const b = t.closest('.view.nv [data-menu]');
   if (!b) {
-    const it = t.closest('#xmenu button'); if (it) { const f = menu._items[+it.dataset.i]; closeMenu(true); f && f.go(); return; }
+    const it = t.closest('#xmenu button'); if (it && !it.disabled) { const f = menu._items[+it.dataset.i]; closeMenu(true); f && f.go(); return; }
     if (!t.closest('#xmenu')) closeMenu();
     if (t.closest('#insCmp')) { const on = $('insDraft').classList.toggle('on'), c = $('insCmp'); c.setAttribute('aria-expanded', on); c.closest('.g2').classList.toggle('open', on); c.textContent = on ? 'Hide complaint' : 'Write complaint to Airtel'; }
     if (t.closest('#insCopy')) copy($('insDraftT').textContent);
@@ -322,16 +380,16 @@ document.addEventListener('click', e => {
   if (menuFor === b) return closeMenu();
   closeMenu(); menuFor = b; b.setAttribute('aria-expanded', 'true');
   const items = menu._items = menuItems(b.dataset.menu), sel = items.some(x => 'on' in x);
-  menu.innerHTML = items.map((x, i) => `<button role="${sel ? 'menuitemradio' : 'menuitem'}" ${sel ? `aria-checked="${!!x.on}"` : ''} class="${x.on ? 'on' : ''}" data-i="${i}">${x.ic ? `<span class="mic">${x.ic}</span>` : ''}<span>${esc(x.t)}</span>${sel ? CK : ''}</button>`).join('');
+  menu.innerHTML = items.map((x, i) => `<button role="${sel ? 'menuitemradio' : 'menuitem'}" ${sel ? `aria-checked="${!!x.on}"` : ''} class="${x.on ? 'on' : ''}" data-i="${i}"${x.off ? ' disabled aria-disabled="true"' : ''}>${x.ic ? `<span class="mic">${x.ic}</span>` : ''}<span>${esc(x.t)}${x.sub ? `<small>${esc(x.sub)}</small>` : ''}</span>${sel ? CK : ''}</button>`).join('');
   menu.classList.add('on');
   const r = b.getBoundingClientRect(), w = menu.offsetWidth;
   menu.style.top = (r.bottom + scrollY + 6) + 'px'; menu.style.left = Math.max(8, Math.min(r.left + scrollX, (document.documentElement.clientWidth || innerWidth) - w - 8)) + 'px';
-  if (e.detail === 0) (menu.querySelector('button.on') || menu.querySelector('button')).focus();   // opened from the keyboard
+  if (e.detail === 0) (menu.querySelector('button.on:not([disabled])') || menu.querySelector('button:not([disabled])')).focus();   // opened from the keyboard
 });
 document.addEventListener('keydown', e => {
   if (!menu.classList.contains('on')) return;
   if (e.key === 'Escape') { e.preventDefault(); return closeMenu(true); }
-  if (e.key === 'ArrowDown' || e.key === 'ArrowUp') { e.preventDefault(); const bs = [...menu.querySelectorAll('button')], i = bs.indexOf(document.activeElement);
+  if (e.key === 'ArrowDown' || e.key === 'ArrowUp') { e.preventDefault(); const bs = [...menu.querySelectorAll('button:not([disabled])')], i = bs.indexOf(document.activeElement);
     bs[(i + (e.key === 'ArrowDown' ? 1 : -1) + bs.length) % bs.length].focus(); }
   if (e.key === 'Tab') closeMenu();
 });
