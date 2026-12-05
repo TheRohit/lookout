@@ -149,6 +149,52 @@ local function crashinfo()
   local where = mod == "rtk_wifi6" and "the Wi-Fi driver (rtk_wifi6)" or mod and ("the " .. mod .. " module") or "the kernel"
   return string.format(" Kernel crash in %s%s.", where, fn and (", function " .. fn) or "")
 end
+-- Crash archive: every new kernel crash dump (pstore keeps only the latest) is copied to
+-- data/crashes/ together with the black box from just before it (see bb_push), newest 10 kept.
+-- Returns a short line about what the Wi-Fi was doing right before the crash.
+local CRASHD = DATA .. "/crashes"
+local function bb_summary(bb)
+  if type(bb) ~= "table" or type(bb.snaps) ~= "table" or #bb.snaps == 0 then return nil end
+  local function nm(mac) return names[mac] or mac end
+  local parts, gone = {}, {}
+  local cut = (bb.saved or 0) - 60
+  for _, k in ipairs(bb.klog or {}) do
+    local mac = k[1] >= cut and (k[2]:match("OnDisassoc.-ta=(%x%x:%x%x:%x%x:%x%x:%x%x:%x%x)") or k[2]:match("OnDeAuth.-ta=(%x%x:%x%x:%x%x:%x%x:%x%x:%x%x)"))
+    if mac and not gone[mac:lower()] then gone[mac:lower()] = true; parts[#parts + 1] = nm(mac:lower()) .. " disconnected" end
+  end
+  local last, before = bb.snaps[#bb.snaps], bb.snaps[#bb.snaps - 1]
+  if before then
+    local now_ = {}
+    for _, x in ipairs(last[2]) do now_[x[1]] = true end
+    for _, x in ipairs(before[2]) do if not now_[x[1]] and not gone[x[1]] then gone[x[1]] = true; parts[#parts + 1] = nm(x[1]) .. " left" end end
+  end
+  local worst
+  for _, x in ipairs(last[2]) do if (x[4] or 0) >= 3000 or (x[3] ~= 0 and x[3] <= -80) then if not worst or (x[4] or 0) > (worst[4] or 0) then worst = x end end end
+  if worst and not gone[worst[1]] then parts[#parts + 1] = string.format("%s at %d dBm, quiet for %.0f s", nm(worst[1]), worst[3], (worst[4] or 0) / 1000) end
+  if #parts == 0 then return nil end
+  return " Just before: " .. table.concat(parts, "; ") .. "."
+end
+local function crash_archive(crash_ts, boot)
+  local d = readf("/sys/fs/pstore/dmesg-ramoops-0")
+  if not d then return nil end
+  local sig = (d:match("(%[%s*[%d%.]+%] Unable to handle[^\n]*)") or d:match("(%[%s*[%d%.]+%] Kernel panic[^\n]*)") or "") .. #d
+  if sig == P.crash_sig then return nil end
+  P.crash_sig = sig
+  os.execute("mkdir -p " .. CRASHD)
+  local tag = os.date("%Y%m%d-%H%M%S", crash_ts or boot)
+  writef(CRASHD .. "/" .. tag .. "-kernel.txt", d)
+  local bbraw = readf(DATA .. "/blackbox.json")
+  local bb = bbraw and jsonc.parse(bbraw)
+  local summary
+  if type(bb) == "table" and (bb.saved or 0) < boot then
+    writef(CRASHD .. "/" .. tag .. "-blackbox.json", bbraw); summary = bb_summary(bb)
+  end
+  local files = {}
+  for f in sh("ls " .. CRASHD):gmatch("(%d+%-%d+)%-kernel%.txt") do files[#files + 1] = f end
+  table.sort(files)
+  for i = 1, #files - 10 do os.remove(CRASHD .. "/" .. files[i] .. "-kernel.txt"); os.remove(CRASHD .. "/" .. files[i] .. "-blackbox.json") end
+  return summary or ""
+end
 local function reboot_events()
   local up = tonumber((readf("/proc/uptime") or ""):match("^(%S+)")) or 1e9
   local boot = math.floor(os.time() - up)
@@ -169,13 +215,16 @@ local function reboot_events()
     if not logged then new[#new + 1] = { boot, { "reboot", "Router restarted." } } end
   end
   P.boot, P.reboot_ts = boot, newest
-  if #new == 0 then return end
   table.sort(new, function(x, y2) return x[1] < y2[1] end)
   local last = new[#new]
+  local latest_crash
+  for _, e in ipairs(new) do if e[2][1] == "crash" then latest_crash = e[1] end end
+  local summary = crash_archive(latest_crash, boot)
+  if #new == 0 then if summary then writef(DATA .. "/hist.json", jsonc.stringify(P)) end; return end
   for _, e in ipairs(new) do
     local text = e[2][2]
     -- pstore only holds the latest crash, so its details go on the latest crash entry
-    if e == last and e[2][1] == "crash" and up < 3600 then text = text .. (crashinfo() or "") end
+    if e == last and e[2][1] == "crash" and up < 3600 then text = text .. (crashinfo() or "") .. (summary or "") end
     P.events[#P.events + 1] = { e[1], "router", e[2][1], text }
     uprow("events", e[1], "router", e[2][1], text)
   end
@@ -735,6 +784,36 @@ local function mdns_info(ip)
   return { n = n, m = e.m or e.md, mf = e.mf, s = s }
 end
 
+-- Black box: the last ~30 cycles of every Wi-Fi device (signal, idle time, traffic) and the
+-- Wi-Fi driver's kernel messages (who disconnected and why), written to flash every 30 s and
+-- straight away when a device disconnects, so it survives a crash. crash_archive() picks it up.
+local BB = { snaps = {}, klog = {}, last = 0, dirty = false }
+local function bb_kmsg()
+  if BB.kfd == nil then
+    local fd = nixio.open("/dev/kmsg", nixio.open_flags("rdonly", "nonblock"))
+    if not fd then BB.kfd = false; return end
+    fd:seek(0, "end"); BB.kfd = fd
+  end
+  if not BB.kfd then return end
+  for _ = 1, 300 do
+    local rec = BB.kfd:read(4096)
+    if not rec or rec == "" then break end
+    local msg = rec:match(";([^\n]*)") or rec
+    if (msg:find("RTW") or msg:find("anic") or msg:find("Oops")) and not msg:find("OM carried") and not msg:find("sitesurvey") and not msg:find("setmib") then
+      ring(BB.klog, { math.floor(now()), msg:sub(1, 200) }, 80)
+      if msg:find("Disassoc") or msg:find("DeAuth") or msg:find("Keep alive") then BB.dirty = true end
+    end
+  end
+end
+local function bb_push(t, snap)
+  pcall(bb_kmsg)
+  ring(BB.snaps, { math.floor(t), snap }, 30)
+  if BB.dirty or t - BB.last >= 30 then
+    BB.dirty = false; BB.last = t
+    writef(DATA .. "/blackbox.json", jsonc.stringify({ saved = math.floor(t), snaps = BB.snaps, klog = BB.klog }))
+  end
+end
+
 local function devices_step(t, dt, st)
   pcall(mdns_tick, t)
   -- devices
@@ -742,6 +821,7 @@ local function devices_step(t, dt, st)
   local roll = b ~= devacc.start
   local devs = {}
   local retryhist = { [5] = { 0, 0, 0, 0, 0, 0, 0 }, [2.4] = { 0, 0, 0, 0, 0, 0, 0 } }
+  local bbs = {}
   for mac, s in pairs(st) do
     local p = prev.st and prev.st[mac]
     local down, up = 0, 0
@@ -757,6 +837,7 @@ local function devices_step(t, dt, st)
     local bin = pct >= 35 and 1 or pct >= 25 and 2 or pct >= 20 and 3 or pct >= 15 and 4 or pct >= 10 and 5 or pct >= 5 and 6 or 7
     retryhist[s.band][bin] = retryhist[s.band][bin] + 1
 
+    bbs[#bbs + 1] = { mac, s.band, s.sig or 0, s.inactive or 0, math.floor(down / 1e3), math.floor(up / 1e3) }
     local ip = mac2ip[mac]
     local hn = ip and ip2name[ip]
     if hn and (hn:match("^Unknown_") or hn == "wlan0" or hn == "wlan1") then hn = nil end
@@ -819,8 +900,9 @@ local function devices_step(t, dt, st)
     }
   end
   for mac in pairs(live.present) do
-    if not st[mac] then live.present[mac] = nil; event(mac, "leave", "Disconnected from Wi-Fi.") end
+    if not st[mac] then live.present[mac] = nil; event(mac, "leave", "Disconnected from Wi-Fi."); BB.dirty = true end
   end
+  bb_push(t, bbs)
   if roll then
     for mac, da in pairs(devacc.b) do
       local pd = P.dev[mac]

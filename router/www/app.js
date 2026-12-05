@@ -597,7 +597,7 @@ function drawEvents() {
     if (e[1] === 'router') return `<span class="inl">${svgI('gw', 14)}${esc(D.router.model || 'Router')}</span>`;
     return d ? `<button class="linkbtn" data-dev="${esc(e[1])}"><span class="inl">${devIcon(d, 14)}${esc(d._c.label)}</span></button>` : `<span class="mono">${esc(e[1])}</span>`; };
   const tag = { warn: '<span class="tag yel">Warning</span> ', crash: '<span class="tag red">Crash</span> ', reboot: '<span class="tag">Restart</span> ' };
-  $('evRows').innerHTML = ev.map(e => `<tr><td class="dim nowrap" title="${esc(new Date(e[0] * 1000).toLocaleString())}">${ago(e[0])}</td><td class="nowrap">${who(e)}</td><td>${tag[e[2]] || ''}${esc(e[3])}</td></tr>`).join('')
+  $('evRows').innerHTML = ev.map(e => `<tr><td class="dim nowrap" title="${esc(new Date(e[0] * 1000).toLocaleString())}">${ago(e[0])}</td><td class="nowrap">${who(e)}</td><td>${tag[e[2]] || ''}${esc(e[3]).replace(/\b([0-9a-f]{2}:){5}[0-9a-f]{2}\b/gi, m => esc((D.byMac[m.toLowerCase()] || {})._c?.label || m))}</td></tr>`).join('')
     || '<tr><td colspan="3" class="dim">Events appear as devices join, leave, or have trouble.</td></tr>';
 }
 /* ---------- daily history (7 day files on the router) ---------- */

@@ -124,6 +124,7 @@ Light and dark themes, responsive from 360 px phones to wide desktops, and keybo
 | Daily usage per device (Logs) | flash | 31 days |
 | Per-device 24 h chart | flash | 24 hours (15-min bars) |
 | Events | flash | last 400 |
+| Crash dumps + black box (Wi-Fi devices and driver messages from the minute before), in `data/crashes/` | flash | last 10 crashes |
 | Live connections | RAM | last 80 |
 | Turso cloud log | Turso | forever (until you delete rows) |
 
