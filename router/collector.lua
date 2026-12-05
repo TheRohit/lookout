@@ -835,7 +835,8 @@ end
 -- interval (from the Wi-Fi counters; per-connection bytes are not counted by the hardware
 -- fast path) are split evenly across the services it has open, then evenly across each
 -- service's connections, so 100 idle tabs to one site weigh no more than one stream.
--- Per day: geo = { c = {cc=bytes}, o = {owner=bytes}, ca = {cc={app=bytes}}, dg = {mac={c,o}} };
+-- Per day: geo = { v = 2, c = {cc=bytes}, o = {owner=bytes}, ca = {cc={app=bytes}}, dg = {mac={c,o}},
+--   sr = {how placed=bytes}, ai = bytes served from inside Airtel };
 -- INS.now holds the same for the last interval only.
 function insx.geoinit()
   local f = io.open(BASE .. "/geo.bin", "rb"); if not f then return end
@@ -887,42 +888,193 @@ function insx.where(ip)
   g.cache[ip] = { cc, og }; g.nc = g.nc + 1
   return cc, og
 end
--- Location data puts shared (anycast) CDN addresses where the network registered them, so
--- 1.1.1.1 comes out as Australia. Light gives a hard bound: the busiest destinations are
--- pinged now and then, and anything answering within 35 ms cannot be abroad (Singapore is
--- 60+ ms from north India), so it is counted at home.
-insq.home, insq.rtt, insq.pb, insq.npb = os.getenv("ND_HOME_CC") or "IN", {}, {}, 0
+-- Placing servers. The registry country in geo.bin is where a network registered an address
+-- block, which for global CDNs says nothing about where the server is (Google's blocks read
+-- Canada, Cloudflare's France, yet both answer from Delhi in 5 ms). So each destination /24
+-- (IPv4) or /48 (IPv6) is measured from here, one small job every 5 s, busiest first, and only
+-- while someone has the map page open (api.lua touches RUN/mapview), so nothing runs unseen:
+--   ping x3 (the minimum counts), reverse DNS once a week, and where ping can't settle it a
+--   bare HTTP request to the address (probe.lua): TCP connect time, plus the site code that Cloudflare
+--   (CF-RAY ...-DEL), CloudFront (X-Amz-Cf-Pop) and Fastly (X-Served-By) put in headers.
+-- Light in fibre covers about 100 km per ms of round trip, so a reply after m ms rules out
+-- every country farther than m x 100 km (geohints.txt "F"). Rules, strongest first:
+--   1. a site code from headers or the host name, if physically possible
+--   2. m < 35 ms: home (a neighbour only if registered there and not a global CDN)
+--   3. registry country, if physically possible and the owner isn't a global CDN
+--   4. else unplaced: "?N" nearby, unconfirmed (m < 90); "?A" abroad, country unknown
+-- No reply at all: registry for ordinary networks, "?U" for CDNs. Not measured yet: registry
+-- for ordinary networks, "?M" for CDNs. Approach after RIPE IPmap, CBG and HLOC.
+insq.home, insq.pr, insq.pb, insq.npb, insq.cq = os.getenv("ND_HOME_CC") or "IN", {}, {}, 0, {}
+insq.cdn = { Google = 1, Cloudflare = 1, Akamai = 1, Fastly = 1, Meta = 1, Apple = 1, Edgio = 1, CDN77 = 1, Bunny = 1 }
+insq.hdr = { Cloudflare = 1, Amazon = 1, Fastly = 1 }
+insq.near = { NP = 1, PK = 1, BD = 1, BT = 1 }
+insq.awsr = { ["us-east"] = "US", ["us-west"] = "US", ["ap-south"] = "IN", ["ap-southeast-1"] = "SG", ["ap-southeast-2"] = "AU",
+  ["ap-southeast-3"] = "ID", ["ap-southeast-5"] = "MY", ["ap-northeast-1"] = "JP", ["ap-northeast-2"] = "KR", ["ap-northeast-3"] = "JP",
+  ["ap-east"] = "HK", ["eu-west-1"] = "IE", ["eu-west-2"] = "GB", ["eu-west-3"] = "FR", ["eu-central-1"] = "DE", ["eu-central-2"] = "CH",
+  ["eu-north"] = "SE", ["eu-south-1"] = "IT", ["eu-south-2"] = "ES", ["me-south"] = "BH", ["me-central"] = "AE", ["ca-central"] = "CA",
+  ["sa-east"] = "BR", ["af-south"] = "ZA", ["il-central"] = "IL" }
 function insx.pfx(ip) return ip:match("^(%d+%.%d+%.%d+)%.") or ip:sub(1, 14) end
-function insx.rttstep(t)
-  if insq.rttat and t - insq.rttat < 120 then return end
-  insq.rttat = t
-  for line in (readf(RUN .. "/rtt.out") or ""):gmatch("[^\n]+") do
-    local ip, ms = line:match("^(%S+) (%S+)$")
-    if ip then insq.rtt[insx.pfx(ip)] = { tonumber(ms) or -1, t } end
+function insx.hintsinit()
+  local s = readf(BASE .. "/geohints.txt") or ""
+  local f, a = s:match("^F ([^\n]*)\nA ([^\n]*)")
+  if not f then return end
+  local fl = {}; for cc, v in f:gmatch("(%u%u)(%d+)") do fl[cc] = tonumber(v) / 10 end
+  insq.floor, insq.iata = fl, " " .. a
+end
+function insx.iata(c)   -- "del" -> "IN"
+  c = c and c:upper(); if not c or #c ~= 3 then return nil end
+  local i = insq.iata:find(" " .. c, 1, true); return i and insq.iata:sub(i + 4, i + 5) or nil
+end
+function insx.ok(cc, m) local f = insq.floor[cc]; return f ~= nil and (not m or f <= m) end
+function insx.awsreg(r) return insq.awsr[r] or insq.awsr[(r:gsub("%-%d+$", ""))] end
+function insx.rdnshint(n)
+  if not n or n == "" then return nil end
+  n = n:lower()
+  local c = n:match("^%a%a(%a%a%a)%a%-in%-f%d+%.1e100%.net$") or n:match("^(%a%a%a)%d+s%d+%-in%-f%d+%.1e100%.net$")
+    or n:match("%-(%a%a%a)%d+%.fbcdn%.net$") or n:match("%-(%a%a%a)%d+%.facebook%.com$")
+    or n:match("%-(%a%a%a)%d%d%d%-.*%.nflxvideo%.net$") or n:match("%.(%a%a%a)%d+%-?%w*%.r%.cloudfront%.net$")
+  if c then local cc = insx.iata(c); if cc then return cc, c:upper() end end
+  local r = n:match("%.([a-z]+%-[a-z]+%-%d)%.compute%.amazonaws%.com$") or (n:match("%.compute%-1%.amazonaws%.com$") and "us-east-1")
+  if r then local cc = insx.awsreg(r); if cc then return cc, r end end
+  local a = n:match("^(%a%a)%a%a%a?%d*%-.*%.aaplimg%.com$")
+  if a and insq.floor[a:upper()] then return a:upper(), a:upper() end
+end
+function insx.hdrhint(h)
+  h = h:lower()
+  local c = h:match("\ncf%-ray:%s*%x+%-(%a%a%a)") or h:match("\nx%-amz%-cf%-pop:%s*(%a%a%a)")
+  if not c then local l = h:match("\nx%-served%-by:([^\r\n]*)"); c = l and l:match("%-(%a%a%a)%s*$") end
+  local cc = c and insx.iata(c); if cc then return cc, c:upper() end
+end
+function insx.decide(e, t)
+  local i, c, m = e.m, e.tc
+  if i and c then m = c > 1.5 * i + 15 and c or math.min(i, c) else m = i or c end
+  e.mm = m
+  local cdn, reg = insq.cdn[e.og], e.reg
+  local hcc, hsrc = e.hcc, "hdr"; if not hcc then hcc, hsrc = e.rcc, "rdns" end
+  local cc, src
+  if hcc and insx.ok(hcc, m) then cc, src = hcc, hsrc
+  elseif m then
+    if m < 35 then
+      if insq.near[reg] and insx.ok(reg, m) and not cdn then cc, src = reg, "regl" else cc, src = insq.home, "lat" end
+    elseif m >= 90 and reg == insq.home then cc, src = "?A", "lat"
+    elseif not cdn and reg ~= "--" and insx.ok(reg, m) then cc, src = reg, "regl"
+    else cc, src = m >= 90 and "?A" or "?N", "lat" end
+  elseif not cdn and reg ~= "--" then cc, src = reg, "reg"
+  else cc, src = "?U", "none" end
+  e.cc, e.src = cc, src
+  local ttl
+  if not m then ttl = math.min(21600, 1800 * 2 ^ math.min(4, math.max(0, (e.fail or 1) - 1)))
+  elseif src == "hdr" or (cdn and cc ~= insq.home) or m >= 35 and m < 90 then ttl = 3600
+  elseif m < 20 then ttl = 86400 else ttl = 21600 end
+  e.exp = t + ttl
+end
+function insx.place(pf, reg, og)
+  local e = insq.pr[pf]
+  if e and e.cc then return e.cc, e.src end
+  if insq.cdn[og] or reg == "--" then return "?M", "wait" end
+  return reg, "reg"
+end
+function insx.prdone(t, o)
+  local e = insq.pr[o:match("^K (%S+)") or ""]; if not e then return end
+  local p = o:match("\nP (%S+)")
+  if p then e.m = tonumber(p); e.pt = t; e.fail = e.m and 0 or (e.fail or 0) + 1 end
+  local r = o:match("\nR (%S+)")
+  if r then e.rd = r ~= "-" and r or ""; e.rt = t; e.rcc, e.rcode = insx.rdnshint(e.rd) end
+  if o:find("\nTC ", 1, true) then
+    local tc; for w in o:gmatch("\nTC ([%d%.]+)") do local v = tonumber(w); if v and v > 0 then tc = math.min(tc or 1e9, v * 1000) end end
+    e.tc, e.ct, e.ph = tc and math.floor(tc * 10 + .5) / 10, t, nil
+    e.hcc, e.hcode = insx.hdrhint(o)
+  elseif p then
+    local m = e.m   -- ping can't settle it: ask the server itself (rate-limited)
+    if not m or (insq.hdr[e.og] and m >= 20) or (m >= 35 and m < 90) then e.ph = "c" end
   end
-  os.remove(RUN .. "/rtt.out")
-  local l = {}
-  for k, v in pairs(insq.pb) do local r = insq.rtt[k]; if not r or t - r[2] > 21600 then l[#l + 1] = { v[1], v[2] } end end
-  table.sort(l, function(a, b) return a[2] > b[2] end)
-  local cmd = {}
-  for i = 1, math.min(6, #l) do
-    local ip = l[i][1]
-    if ip:match("^[%d%.]+$") then cmd[#cmd + 1] = "r=$(ping -c 1 -W 1 " .. ip .. " 2>/dev/null | sed -n 's/.*time=\\([0-9.]*\\).*/\\1/p'); echo \"" .. ip .. " ${r:--1}\""
-    elseif ip:match("^[%x:]+$") then cmd[#cmd + 1] = "r=$(ping6 -c 1 -W 1 " .. ip .. " 2>/dev/null | sed -n 's/.*time=\\([0-9.]*\\).*/\\1/p'); echo \"" .. ip .. " ${r:--1}\"" end
+  insx.decide(e, t)
+end
+function insx.prsave(path)
+  local l, n = {}, 0
+  for k, e in pairs(insq.pr) do if e.pt then n = n + 1; l[n] = { e.pt, table.concat({ k, e.ip, e.m or "", e.tc or "", e.hcc or "", e.hcode or "", e.rd or "",
+    math.floor(e.pt), math.floor(e.rt or 0), math.floor(e.exp or 0), e.fail or 0 }, "|"), k } end end
+  if n > 3000 then table.sort(l, function(a, b) return a[1] > b[1] end); for x = 3001, n do insq.pr[l[x][3]] = nil; l[x] = nil end end
+  local out = {}; for x = 1, #l do out[x] = l[x][2] end
+  writef(path, table.concat(out, "\n"))
+end
+function insx.prload()
+  local s = readf(RUN .. "/geoprobe.txt") or readf(DATA .. "/geoprobe.txt") or ""
+  local now = os.time()
+  for line in s:gmatch("[^\n]+") do
+    local k, ip, m, tc, hcc, hcode, rd, pt, rt, exp, fail = line:match("^([^|]+)|([^|]+)|([^|]*)|([^|]*)|([^|]*)|([^|]*)|([^|]*)|(%d+)|(%d+)|(%d+)|(%d+)$")
+    if k then
+      local reg, og = insx.where(ip)
+      if reg then
+        local e = { ip = ip, reg = reg, og = og, m = tonumber(m), tc = tonumber(tc), hcc = hcc ~= "" and hcc or nil, hcode = hcode ~= "" and hcode or nil,
+          rd = rd, pt = tonumber(pt), rt = tonumber(rt), fail = tonumber(fail) }
+        e.rcc, e.rcode = insx.rdnshint(rd); insx.decide(e, now); e.exp = tonumber(exp); insq.pr[k] = e
+      end
+    end
   end
-  if #cmd > 0 and not ONESHOT then
-    os.execute("(" .. table.concat(cmd, "; ") .. ") > " .. RUN .. "/rtt.tmp 2>/dev/null && mv " .. RUN .. "/rtt.tmp " .. RUN .. "/rtt.out &")
+  os.remove(RUN .. "/geoprobe.txt")
+end
+function insx.probe(t)
+  if ONESHOT or not insq.floor or not insq.geo then return end
+  local o = readf(RUN .. "/probe.out")
+  if o then os.remove(RUN .. "/probe.out"); insq.job = nil; insx.prdone(t, o) end
+  local j = insq.job
+  if j and t - j.t > 40 then   -- never finished: back off this one
+    local e = insq.pr[j.k]; if e then e.ph = nil; e.pt = e.pt or t; e.fail = (e.fail or 0) + 1; insx.decide(e, t) end
+    insq.job = nil
   end
+  if t - (insq.prsr or 0) >= 300 then insq.prsr = t; insx.prsave(RUN .. "/geoprobe.txt") end
+  if t - (insq.prsd or t) >= 21600 then insq.prsd = t; insx.prsave(DATA .. "/geoprobe.txt") end; insq.prsd = insq.prsd or t
+  local mv = require("nixio.fs").stat(RUN .. "/mapview")
+  if not mv or os.time() - mv.mtime > 90 then insq.pqon = nil; return end   -- nobody is looking at the map
+  local cq = insq.cq; for x = #cq, 1, -1 do if t - cq[x] > 60 then table.remove(cq, x) end end
+  local cok = #cq < 4
+  -- work list: servers used in the last 30 minutes that are unmeasured, stale or half-done
+  local best, bv, todo, done = nil, nil, 0, 0
+  for k, pb in pairs(insq.pb) do
+    if t - (pb[3] or 0) <= 1800 then
+      local e, pr = insq.pr[k]
+      if not e or not e.pt then pr = 2 elseif e.ph == "c" then pr = cok and 3 or 0 elseif t >= (e.exp or 0) then pr = 1 end
+      if pr then todo = todo + 1 else done = done + 1 end
+      if pr and pr > 0 then local v = pr * 1e15 + pb[2]; if not bv or v > bv then best, bv = k, v end end
+    end
+  end
+  if insq.job then todo = math.max(todo, 1) end
+  if t - (insq.pqat or 0) >= 4 or (todo == 0) ~= (insq.pqtodo == 0) then
+    insq.pqat, insq.pqtodo = t, todo
+    if not insq.pqon and todo > 0 then insq.pqon = { t0 = math.floor(t) } end
+    writef(RUN .. "/probe.json", string.format('{"todo":%d,"done":%d,"t":%d,"t0":%d}', todo, done, math.floor(t), (insq.pqon or {}).t0 or 0))
+  end
+  if insq.job or t - (insq.jobat or 0) < 5 or not best then return end
+  local e = insq.pr[best]
+  if not e then
+    local ip = insq.pb[best][1]; local reg, og = insx.where(ip); if not reg then insq.pb[best] = nil; return end
+    e = { ip = ip, reg = reg, og = og }; insq.pr[best] = e
+  end
+  local ip = e.ip; local v6 = ip:find(":", 1, true)
+  if not (ip:match("^%d+%.%d+%.%d+%.%d+$") or ip:match("^[%x:]+$")) then insq.pr[best] = nil; return end
+  local cmd = { "echo 'K " .. best .. "'" }
+  if e.ph == "c" then
+    cq[#cq + 1] = t
+    cmd[#cmd + 1] = "lua " .. BASE .. "/probe.lua " .. ip .. " 2>/dev/null"
+  else
+    cmd[#cmd + 1] = "m=$(" .. (v6 and "ping6" or "ping") .. " -c 3 -W 1 " .. ip .. " 2>/dev/null | sed -n 's/.*= \\([0-9.]*\\)\\/.*/\\1/p'); echo \"P ${m:--}\""
+    if not e.rt or t - e.rt > 604800 then
+      cmd[#cmd + 1] = "n=$(nslookup " .. ip .. " 2>/dev/null | sed -n 's/.*name = \\([^ ]*\\).*/\\1/p' | head -n 1); echo \"R ${n:--}\""
+    end
+  end
+  insq.job, insq.jobat = { k = best, t = t }, t
+  os.execute("(" .. table.concat(cmd, "; ") .. ") > " .. RUN .. "/probe.tmp 2>/dev/null; mv " .. RUN .. "/probe.tmp " .. RUN .. "/probe.out &")
   if insq.npb > 3000 then insq.pb, insq.npb = {}, 0 end
 end
 function insx.geostep(t)
   local b = insq.gb; insq.gb = nil
   if not insq.geo or not b or not ct.dl then return end
-  insx.rttstep(t)
   local d = insx.day(t)
-  local G = d.geo or { c = {}, o = {}, ca = {}, dg = {} }; d.geo = G
-  local N = { c = {}, o = {}, ca = {}, dg = {}, t = math.floor(t) }
+  local G = d.geo; if not G or G.v ~= 2 then G = { v = 2, c = {}, o = {}, ca = {}, dg = {}, sr = {} }; d.geo = G end
+  local N = { c = {}, o = {}, ca = {}, dg = {}, sr = {}, t = math.floor(t) }
   local function add(m, k, v) m[k] = (m[k] or 0) + v end
+  local tp, tx = {}, {}
   for mac, n in pairs(b) do
     local l = n >= 1000 and ct.dl[mac2ip[mac] or ""]
     if l and #l > 0 then
@@ -936,9 +1088,11 @@ function insx.geostep(t)
           local cc, og = insx.where(x[1])
           if cc then
             local pf = insx.pfx(x[1]); local pb = insq.pb[pf]
-            if pb then pb[2] = pb[2] + share else insq.pb[pf] = { x[1], share }; insq.npb = insq.npb + 1 end
-            local r = insq.rtt[pf]
-            if cc ~= insq.home and r and r[1] >= 0 and r[1] < 35 then cc = insq.home end
+            if pb then pb[2] = pb[2] + share; pb[3] = t else insq.pb[pf] = { x[1], share, t }; insq.npb = insq.npb + 1 end
+            local src; cc, src = insx.place(pf, cc, og)
+            tp[pf] = (tp[pf] or 0) + share; if not tx[pf] or x[3] then tx[pf] = x end
+            add(G.sr, src, share); add(N.sr, src, share)
+            if og == "Airtel" and cc == insq.home then add(G, "ai", share); add(N, "ai", share); add(dg, "ai", share); add(ng2, "ai", share) end
             og = og ~= "" and og or "~"
             add(G.c, cc, share); add(G.o, og, share); add(dg.c, cc, share); add(dg.o, og, share)
             add(N.c, cc, share); add(N.o, og, share); add(ng2.c, cc, share); add(ng2.o, og, share)
@@ -951,7 +1105,18 @@ function insx.geostep(t)
       end
     end
   end
-  local function rnd(m) for k, v in pairs(m) do if type(v) == "table" then rnd(v) elseif type(v) == "number" and k ~= "t" then m[k] = math.floor(v + 0.5) end end end
+  local function rnd(m) for k, v in pairs(m) do if type(v) == "table" then rnd(v) elseif type(v) == "number" and k ~= "t" and k ~= "v" then m[k] = math.floor(v + 0.5) end end end
+  -- the busiest servers right now, with how each was placed, so the page can show its work
+  local l = {}; for pf, v in pairs(tp) do l[#l + 1] = { pf, v } end
+  table.sort(l, function(a, c) return a[2] > c[2] end)
+  N.top = {}
+  for x = 1, math.min(12, #l) do
+    local pf, e, y = l[x][1], insq.pr[l[x][1]], tx[l[x][1]]
+    local reg, og = insx.where(y[1])
+    local cc, src = insx.place(pf, reg or "--", og or "")
+    N.top[x] = { d = dns.name(y[1]) or y[1], a = y[3], s = l[x][2], cc = cc, h = src, ms = e and e.mm and math.floor(e.mm * 10 + .5) / 10,
+      k = e and (e.hcc and e.hcode or e.rcc and e.rcode) or nil, o = og ~= "" and og or nil }
+  end
   rnd(G); rnd(N)
   INS.now = N
 end
@@ -1445,6 +1610,7 @@ local function step()
     ctscan(v6dev)
     insx.screen(t); insx.geostep(t)
   end
+  pcall(insx.probe, t)   -- every tick; paces itself (one server per 5 s, only while the map is open)
   if tickn % 300 == 0 then dnsdecay() end
   if tickn % 3 == 1 then adblock_tick(t) end
   -- every 2 min (30 s while watched); every 15 s while the internet looks down, to time the outage
@@ -1517,6 +1683,7 @@ do local o = loadjson(RUN .. "/ipdom.json", nil); if type(o) == "table" then dns
 dnsseed()
 do local ok, err = pcall(reboot_events); if not ok then io.stderr:write("netdash: reboot log: " .. tostring(err) .. "\n") end end
 do local ok, err = pcall(insx.geoinit); if not ok then io.stderr:write("netdash: geo: " .. tostring(err) .. "\n") end end
+do local ok, err = pcall(insx.hintsinit); if ok then ok, err = pcall(insx.prload) end; if not ok then io.stderr:write("netdash: geohints: " .. tostring(err) .. "\n") end end
 do local ok, err = pcall(insx.boot); if not ok then io.stderr:write("netdash: insights boot: " .. tostring(err) .. "\n") end end
 
 while true do
@@ -1529,6 +1696,7 @@ while true do
   if readf(RUN .. "/stop") then
     os.remove(RUN .. "/stop"); writef(DATA .. "/hist.json", jsonc.stringify(P)); savedays(); insx.save(now(), false, true)
     if not ONESHOT then local m = {}; for k, v in pairs(dns.old) do m[k] = v end; for k, v in pairs(dns.ip2dom) do m[k] = v end; writef(RUN .. "/ipdom.json", jsonc.stringify(m)) end
+    if not ONESHOT and insq.floor then pcall(insx.prsave, DATA .. "/geoprobe.txt") end
     if SYNC and UPN > 0 then flush() end
     os.remove(PIDF); break
   end

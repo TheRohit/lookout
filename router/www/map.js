@@ -30,14 +30,15 @@ const cen = cc => W.c[cc];
 /* ---------- the numbers for the chosen time and device ---------- */
 function pick() {
   const X = M.data, days = obj(X.days);
-  let c = {}, o = {}, ca = {}, label;
-  const take = g => { g = obj(g); if (M.dev) { const d = obj(obj(g.dg)[M.dev]); add(c, d.c); add(o, d.o); } else { add(c, g.c); add(o, g.o); }
+  let c = {}, o = {}, ca = {}, sr = {}, ai = 0, label;
+  const take = g => { g = obj(g); if (g.v !== 2 && M.when !== 'now') return;
+    if (M.dev) { const d = obj(obj(g.dg)[M.dev]); add(c, d.c); add(o, d.o); ai += +d.ai || 0; } else { add(c, g.c); add(o, g.o); ai += +g.ai || 0; add(sr, g.sr); }
     Object.entries(obj(g.ca)).forEach(([cc, a]) => { ca[cc] = add(ca[cc] || {}, a); }); };
   if (M.when === 'now') { take(X.now); label = 'right now'; }
   else { const n = M.when === 'week' ? 7 : 1, now = new Date();
     for (let i = 0; i < n; i++) { const d = new Date(now.getFullYear(), now.getMonth(), now.getDate() - i); const x = days[dkey(d)]; if (x) take(x.geo); }
     label = n === 1 ? 'today' : 'in the last 7 days'; }
-  return { c, o, ca, label, tot: sum(c) };
+  return { c, o, ca, sr, ai, label, tot: sum(c) };
 }
 
 /* ---------- globe ---------- */
@@ -68,13 +69,18 @@ function drawGlobe() {
       if (proj(lo, la)[2] > .02) { pen ? c.lineTo(x, y) : c.moveTo(x, y); pen = true; } else pen = false; }
     c.stroke(); });
   c.globalAlpha = 1;
-  const hidden = [];
+  const hidden = [], boxes = [];
   PINS.forEach((p, i) => { const [x, y, Z] = proj(p.ll[0], p.ll[1]), el = pinEls[i]; if (!el) return;
     const f0 = Ht * (Wd < 700 ? .74 : .64), f1 = Ht - 48, vis = Z > .08 && y < f1 - (f1 - f0) * .4;
     el.classList.toggle('hid', !vis);
-    if (vis) { const w = el.offsetWidth; let left = x > cx + R * .45 && !!p.lab;
+    if (vis) { if (!el.classList.contains('nolab')) p.lw = el.offsetWidth; const w = p.lw || el.offsetWidth; let left = x > cx + R * .45 && !!p.lab;
       if (left && x - w < 8) left = false; else if (!left && x + w > Wd - 8) left = true; el.classList.toggle('left', left);
-      el.style.transform = `translate(${left ? x - w + 5 : x}px, ${y - el.offsetHeight / 2}px)`; }
+      const by = y - el.offsetHeight / 2, bh = el.offsetHeight; let bx = left ? x - w + 5 : x;
+      // a label that would sit on top of a bigger one keeps only its dot
+      const hit = p.lab && !p.home && boxes.some(b => bx < b[0] + b[2] && bx + w > b[0] && by < b[1] + b[3] && by + bh > b[1]);
+      el.classList.toggle('nolab', !!hit); if (p.lab && !hit) boxes.push([bx, by, w, bh]);
+      if (hit) { el.classList.remove('left'); bx = x; }
+      el.style.transform = `translate(${bx}px, ${by}px)`; }
     else if (p.lab && !p.home) hidden.push(i); });
   $('mBehind').innerHTML = hidden.length ? `<span>Behind the globe</span>` + hidden.map(i => `<button class="xpill sm" data-turn="${i}">${PINS[i].lab}</button>`).join('') : '';
 }
@@ -89,7 +95,7 @@ function devName(mac) { const D = L.D(), d = D && D.byMac[mac]; return d ? d._c.
 function devIco(mac, s) { const D = L.D(), d = D && D.byMac[mac]; return d ? L.devIcon(d, s) : L.svgI('unknown', s); }
 function paint(force) {
   const body = $('mapBody'); if (!body || !$('v-map').classList.contains('on')) return;
-  const sig = [M.at, M.when, M.dev, M.err].join('|');
+  const sig = [M.data ? obj(M.data.now).t + '/' + Object.keys(obj(M.data.days)).length : 0, M.when, M.dev, M.err].join('|');
   if (!force && sig === M.sig) return;
   M.sig = sig;
   $('mWhen').querySelector('span').textContent = { now: 'Right now', today: 'Today', week: 'Last 7 days' }[M.when];
@@ -98,9 +104,11 @@ function paint(force) {
     : M.err === 'none' ? `<div class="wait"><div class="xbig">Collecting</div><div class="sub">The map fills in within a few minutes of the collector starting.</div></div>` : `<div class="wait"><div class="sub">Loading…</div></div>`; return; }
   const P = pick(), T = P.tot;
   if (!T) { body.innerHTML = `<div class="wait"><div class="xbig">Nothing yet</div><div class="sub">No traffic measured ${P.label}${M.dev ? ' for ' + esc(devName(M.dev)) : ''}. ${X_GEO_HINT}</div></div>`; return; }
-  const ctry = Object.entries(P.c).filter(([cc, v]) => v > 0).sort((a, b) => b[1] - a[1]);
-  const home = P.c[HOME] || 0, abroad = ctry.filter(([cc]) => cc !== HOME && cc !== '--');
-  const nC = ctry.filter(([cc]) => cc !== '--').length;
+  const real = cc => /^[A-Z]{2}$/.test(cc);
+  const ctry = Object.entries(P.c).filter(([cc, v]) => v > 0 && real(cc)).sort((a, b) => b[1] - a[1]);
+  const home = P.c[HOME] || 0, abroad = ctry.filter(([cc]) => cc !== HOME);
+  const nC = ctry.length;
+  const un = k => P.c[k] || 0, unA = un('?A'), unN = un('?N') + un('?U') + un('--'), unM = un('?M'), unT = unA + unN + unM;
   // pins: home, the 4 biggest foreign countries with labels, the rest as small dots
   PINS = [{ ll: cen(HOME), lab: `<span class="flag">${flag(HOME)}</span>Home<em>${pf(pct(home, T))}</em>`, home: true, tip: `<b>${HOMENAME}</b> · ${pf(pct(home, T))} of data` }];
   ARCS = [];
@@ -108,8 +116,10 @@ function paint(force) {
     ARCS.push([ll, p]);
     PINS.push({ ll, lab: i < 4 && p >= 1 ? `<span class="flag">${flag(cc)}</span>${esc(cname(cc))}<em>${pf(p)}</em>` : '', tip: `<b>${esc(cname(cc))}</b> · ${pf(p)} of data`, cc }); });
   // who carries it
-  const air = P.o.Airtel || 0, rest = Math.max(0, home - air), out = Math.max(0, T - home);
-  const W3 = [['Inside Airtel', air, 'var(--cat-1)', "servers in Airtel's own network, like video caches"], [`Rest of ${HOMENAME}`, rest, 'var(--cat-3)', `other networks inside ${HOMENAME}`], ['Abroad', out, 'var(--cat-o)', abroad.slice(0, 2).map(([cc]) => cname(cc)).join(' and ') || 'other countries']];
+  const air = Math.min(P.ai || 0, home), rest = Math.max(0, home - air), out = abroad.reduce((a, [, v]) => a + v, 0) + unA;
+  const W3 = [['Inside Airtel', air, 'var(--cat-1)', "servers in Airtel's own network, like video caches"], [`Rest of ${HOMENAME}`, rest, 'var(--cat-3)', `other networks inside ${HOMENAME}`],
+    ['Abroad', out, 'var(--cat-2)', abroad.slice(0, 2).map(([cc]) => cname(cc)).join(' and ') || 'other countries']];
+  if (unN + unM > 0) W3.push(["Couldn't place", unN + unM, 'var(--cat-o)', unM ? 'still being measured, or the server doesn\'t answer' : "the server doesn't answer, or timing alone can't decide"]);
   let pcs = W3.map(w => Math.round(pct(w[1], T))); const fix = 100 - pcs.reduce((a, b) => a + b, 0); pcs[pcs.indexOf(Math.max(...pcs))] += fix;
   const own = Object.entries(P.o).filter(([k, v]) => v > 0 && k !== '~').sort((a, b) => b[1] - a[1]).slice(0, 8);
   const else_ = (P.o['~'] || 0) + Object.entries(P.o).filter(([k, v]) => k !== '~' && !own.find(x => x[0] === k)).reduce((a, [, v]) => a + v, 0);
@@ -119,25 +129,42 @@ function paint(force) {
   body.innerHTML = `
   <div class="globe" id="mGlobe">
     <canvas id="mCv" role="img" aria-label="Globe showing which countries this home's data goes to. Drag to turn it."></canvas>
-    <div class="hero"><div class="num">${pf(pct(home, T))}</div><div class="cap">of data stays in ${HOMENAME}</div><div class="cap2">${nC} ${nC === 1 ? 'country' : 'countries'} ${P.label}</div><div class="behind" id="mBehind"></div></div>
+    <div class="hero"><div class="num">${pf(pct(home, T))}</div><div class="cap">of data stays in ${HOMENAME}</div><div class="cap2">${nC} ${nC === 1 ? 'country' : 'countries'} ${P.label}</div>${HOW(P.sr)}<div class="behind" id="mBehind"></div></div>
     <div class="gpins" id="mPins">${PINS.map((p, i) => `<div class="gp hid ${p.home ? 'home' : p.lab ? '' : 'sm2'}" tabindex="0" data-tip="${esc(p.tip)}"><span class="gdot"></span>${p.lab ? `<span class="lab">${p.lab}</span>` : ''}</div>`).join('')}</div>
     <div class="ghint note"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 12h16M7.5 8.5 4 12l3.5 3.5M16.5 8.5 20 12l-3.5 3.5"/></svg>Drag to turn</div>
   </div>
   <div class="card2 over">
     <div class="th"><h2>Who carries it</h2><span class="note">share of data</span></div>
-    <div class="waf w100">${W3.map((w, i) => `<div><div class="xbig">${pcs[i]}%</div><div class="k">${w[0]}</div><div class="dots" tabindex="0" data-tip="${esc(`<b>${w[0]}</b> · ${pcs[i]}%: ${esc(w[3])}`)}">${Array.from({ length: 100 }, (_, j) => `<i${j < pcs[i] ? ` style="background:${w[2]}"` : ''}></i>`).join('')}</div></div>`).join('')}</div>
+    <div class="waf w100${W3.length > 3 ? ' n4' : ''}">${W3.map((w, i) => `<div><div class="xbig">${pcs[i]}%</div><div class="k">${w[0]}</div><div class="dots" tabindex="0" data-tip="${esc(`<b>${w[0]}</b> · ${pcs[i]}%: ${esc(w[3])}`)}">${Array.from({ length: 100 }, (_, j) => `<i${j < pcs[i] ? ` style="background:${w[2]}"` : ''}></i>`).join('')}</div></div>`).join('')}</div>
     ${pcs[0] >= 10 ? `<div class="note">Netflix, YouTube and Hotstar often stream from cache servers inside Airtel's own network, so that traffic never leaves it.</div>` : ''}
   </div>
   <div class="g2">
     <div class="card2"><div class="th"><h2>Countries</h2><span class="note">tap one to turn the globe</span></div>
-      <div class="xrows tap" id="mCtry">${ctry.slice(0, 10).map(([cc, v]) => `<div data-cc="${esc(cc)}"><button class="nm"><span class="flag">${flag(cc)}</span><span>${esc(cname(cc))}</span><span class="icons">${M.dev ? '' : appsOf(cc)}</span></button><div class="bar" data-tip="${esc(`<b>${esc(cname(cc))}</b> · ${pf(pct(v, T))}`)}"><b style="width:${v / cMax * 100}%"></b></div><span class="v">${pf(pct(v, T))}</span></div>`).join('')}</div></div>
+      <div class="xrows tap" id="mCtry">${ctry.slice(0, unT ? 9 : 10).map(([cc, v]) => `<div data-cc="${esc(cc)}"><button class="nm"><span class="flag">${flag(cc)}</span><span>${esc(cname(cc))}</span><span class="icons">${M.dev ? '' : appsOf(cc)}</span></button><div class="bar" data-tip="${esc(`<b>${esc(cname(cc))}</b> · ${pf(pct(v, T))}`)}"><b style="width:${v / cMax * 100}%"></b></div><span class="v">${pf(pct(v, T))}</span></div>`).join('')}${unT ? `<div class="un"><span class="nm"><span class="flag">🌐</span><span>Couldn't place</span></span><div class="bar" data-tip="${esc(UNTIP(unA, unN, unM, T))}"><b style="width:${unT / cMax * 100}%;background:var(--cat-o)"></b></div><span class="v">${pf(pct(unT, T))}</span></div>` : ''}</div></div>
     <div class="card2"><div class="th"><h2>Who runs the servers</h2></div>
       <div class="xrows">${own.map(([k, v]) => `<div><span class="nm"><span class="icons">${L.appTile(k, 11, 'mini')}</span><span>${esc(k)}</span></span><div class="bar" data-tip="${esc(`<b>${esc(k)}</b> · ${pf(pct(v, T))}`)}"><b style="width:${v / oMax * 100}%"></b></div><span class="v">${pf(pct(v, T))}</span></div>`).join('')}
         ${else_ > 0 ? `<div><span class="nm"><span>Everyone else</span></span><div class="bar"><b style="width:${else_ / oMax * 100}%;background:var(--cat-o)"></b></div><span class="v">${pf(pct(else_, T))}</span></div>` : ''}</div></div>
   </div>
-  <div class="note foot">Estimated share of data: each device's traffic is split across the services it has open (the router's hardware doesn't count bytes per connection). Places that answer within 35 ms are counted as ${HOMENAME}, because shared CDN addresses are often registered abroad. <a href="https://db-ip.com" target="_blank" rel="noopener">IP Geolocation by DB-IP</a> (CC BY 4.0); network owners from iptoasn.com; map from Natural Earth.</div>`;
+  ${TOP(obj(M.data.now).top)}
+  <div class="note foot">The router times how long each server takes to answer. Data can't travel faster than light in fibre, so a 5 ms answer must come from within about 500 km. Where timing alone can't decide, it uses the location the server reports (Cloudflare, CloudFront and Fastly name their site) or a city code in its host name, and the network's registered country only when timing allows it. This is the server that hands data to your home; a site's own back end may be elsewhere, and VPN or iCloud Private Relay traffic shows the relay. Shares are estimates: each device's traffic is split across the services it has open, because the router's hardware doesn't count bytes per connection. Network owners from iptoasn.com; <a href="https://db-ip.com" target="_blank" rel="noopener">IP Geolocation by DB-IP</a> (CC BY 4.0); airports from OurAirports; map from Natural Earth.</div>`;
   pinEls = [...$('mPins').children];
   size(); drawGlobe(); bindGlobe();
+}
+const UNTIP = (a, n, m, T) => `<b>Couldn't place</b> · ${pf(pct(a + n + m, T))}` + (a ? `<br>Abroad, country unknown: ${pf(pct(a, T))}` : '') + (n ? `<br>Nearby, not confirmed: ${pf(pct(n, T))}` : '') + (m ? `<br>Still measuring: ${pf(pct(m, T))}` : '');
+function HOW(sr) {
+  sr = obj(sr); const t = sum(sr); if (!t) return '';
+  const g = [['by response time', (sr.lat || 0)], ['reported by the server', (sr.hdr || 0) + (sr.rdns || 0)], ['by registration, consistent with timing', sr.regl || 0], ['by registration only', sr.reg || 0], ['not placed yet', (sr.wait || 0) + (sr.none || 0)]]
+    .filter(x => x[1] / t >= .005).sort((a, b) => b[1] - a[1]);
+  return `<div class="note how">Placed ${g.map(x => `${pf(pct(x[1], t))} ${x[0]}`).join(', ')}</div>`;
+}
+const HOWK = { lat: 'response time', hdr: 'server says', rdns: 'host name says', regl: 'registration, timing agrees', reg: 'registration only', wait: 'measuring…', none: "doesn't answer" };
+function TOP(top) {
+  top = Array.isArray(top) ? top.filter(x => x && x.d) : []; if (!top.length) return '';
+  const T = top.reduce((a, x) => a + (+x.s || 0), 0) || 1;
+  const where = cc => /^[A-Z]{2}$/.test(cc) ? `<span class="flag">${flag(cc)}</span>${esc(cname(cc))}` : `<span class="flag">🌐</span>${cc === '?A' ? 'Abroad, country unknown' : cc === '?N' ? 'Nearby, not confirmed' : cc === '?M' ? 'Measuring…' : "Couldn't place"}`;
+  return `<div class="card2"><div class="th"><h2>Check the placements</h2><span class="note">busiest servers right now, and how each was placed</span></div>
+    <div class="ctab">${top.map(x => `<div><span class="nm">${x.a ? L.appTile(x.a, 11, 'mini') : ''}<span class="dm">${esc(x.d)}</span></span><span class="wh">${where(x.cc)}</span><span class="ms">${x.ms != null ? `${x.ms < 10 ? (+x.ms).toFixed(1).replace(/\.0$/, '') : Math.round(x.ms)} ms` : '—'}</span><span class="hw">${esc(HOWK[x.h] || x.h)}${x.k && (x.h === 'hdr' || x.h === 'rdns') ? ` <b>${esc(x.k)}</b>` : ''}</span></div>`).join('')}</div>
+    <div class="note">Response time is the fastest of three pings (or a TCP connect) from the router. Under 35 ms rules out everywhere except ${HOMENAME} and its neighbours; light in fibre needs at least 40 ms to reach Singapore and 60 ms to reach Europe.</div></div>`;
 }
 const X_GEO_HINT = 'The map counts data while devices are online, from the next check (every 10 to 30 seconds).';
 
@@ -166,11 +193,25 @@ L.menus.mdev = () => {
 /* ---------- data ---------- */
 async function load() {
   if (M.busy) return; M.busy = true;
-  try { M.data = await L.api('ins'); M.err = ''; }
+  try { M.data = await L.api('ins&map=1'); M.err = ''; }
   catch (e) { if (e.message !== 'key') M.err = /no insights/.test(e.message) ? 'none' : e.message; }
-  M.busy = false; M.at = Date.now(); paint(false);
+  M.busy = false; M.at = Date.now(); paintPq(); paint(false);
 }
-const draw = () => { if (!M.busy && Date.now() - M.at > (M.when === 'now' ? 20000 : 60000)) load(); paint(false); };
+/* location check status. The router only measures servers while this page is open (so it sends
+   nothing in the background); while it works, poll often so the progress moves. */
+const pqLive = () => { const q = M.data && M.data.pq; return q && Date.now() / 1000 - q.t < 20 ? q : null; };
+function paintPq() {
+  const el = $('mPq'); if (!el) return;
+  const q = pqLive(), working = !q || q.todo > 0;
+  const n = q ? q.todo + q.done : 0, pctDone = n ? q.done / n * 100 : 0;
+  el.className = 'pqs' + (working ? ' on' : ' ok');
+  el.setAttribute('data-tip', 'The router pings the servers your devices use, to see where they really are. It only does this while this page is open. The numbers update every minute as it goes.');
+  el.innerHTML = !M.data ? '' : working
+    ? `<span class="spin" aria-hidden="true"></span><span>${q && n ? `Checking server locations · ${q.done} of ${n}` : 'Starting the location check…'}</span>${q && n ? `<span class="pbar" aria-hidden="true"><b style="width:${pctDone}%"></b></span>` : ''}`
+    : `<svg viewBox="0 0 16 16" aria-hidden="true"><circle cx="8" cy="8" r="7" fill="var(--ok)"/><path d="M5 8.3l2 2 4-4.3" fill="none" stroke="#fff" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/></svg><span>Locations up to date</span>`;
+}
+const draw = () => { const q = pqLive(), wait = !q || q.todo > 0 ? 8000 : M.when === 'now' ? 20000 : 60000;
+  if (!M.busy && Date.now() - M.at > wait) load(); paint(false); };
 addEventListener('resize', () => { if ($('mCv') && $('v-map').classList.contains('on')) { size(); drawGlobe(); } });
 new MutationObserver(() => { if ($('mCv')) redraw(); }).observe(document.documentElement, { attributes: true, attributeFilter: ['data-theme'] });
 window.LK_MAP = { draw };

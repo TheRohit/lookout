@@ -324,3 +324,33 @@
   .nv .rooms .pc .trk.pair > span{--pw:10px}
   .nv .rooms .pc .lb{font-size:var(--fs-micro); letter-spacing:-.02em}
 }
+.nv .globe .hero .how{max-width:260px; margin-top:2px}
+.nv .xrows .un .nm{color:var(--t2)}
+@media (max-width:760px){ .nv .globe .hero .how{max-width:none} }
+.nv .waf.n4{grid-template-columns:repeat(4,minmax(0,1fr))}
+@media (max-width:760px){ .nv .waf.n4{grid-template-columns:repeat(2,minmax(0,1fr)); row-gap:var(--s5)} }
+.nv .gp.nolab .lab{display:none}
+.nv .ctab{display:grid}
+.nv .ctab > div{display:grid; grid-template-columns:minmax(0,1.4fr) minmax(0,1fr) 56px minmax(0,1.1fr); gap:var(--s3); align-items:center; min-height:40px; border-top:1px solid var(--hair)}
+.nv .ctab > div:first-child{border-top:0}
+.nv .ctab .nm{display:flex; align-items:center; gap:var(--s2); min-width:0}
+.nv .ctab .dm{overflow:hidden; text-overflow:ellipsis; white-space:nowrap}
+.nv .ctab .wh{display:flex; align-items:center; gap:6px; min-width:0; white-space:nowrap; overflow:hidden; text-overflow:ellipsis}
+.nv .ctab .ms{text-align:right; font-variant-numeric:tabular-nums; color:var(--t2); font-size:var(--fs-cap)}
+.nv .ctab .hw{color:var(--t3); font-size:var(--fs-cap); white-space:nowrap; overflow:hidden; text-overflow:ellipsis}
+.nv .ctab .hw b{color:var(--t1); font-weight:600; letter-spacing:.02em}
+@media (max-width:760px){
+  .nv .ctab > div{grid-template-columns:minmax(0,1fr) auto; row-gap:2px; padding:var(--s2) 0}
+  .nv .ctab .wh{grid-column:1; grid-row:2; font-size:var(--fs-cap); color:var(--t2)}
+  .nv .ctab .ms{grid-column:2; grid-row:1}
+  .nv .ctab .hw{grid-column:2; grid-row:2; text-align:right}
+}
+.nv .pqs{display:inline-flex; align-items:center; gap:var(--s2); min-height:var(--ctl); font-size:var(--fs-cap); color:var(--t2); white-space:nowrap; border-radius:var(--r-pill)}
+.nv .pqs:empty{display:none}
+.nv .pqs svg{width:14px; height:14px; flex:none}
+.nv .pqs .spin{width:12px; height:12px; border-radius:50%; border:2px solid var(--track); border-top-color:var(--pin); animation:nvspin .9s linear infinite; flex:none}
+.nv .pqs .pbar{width:64px; height:4px; border-radius:999px; background:var(--track); overflow:hidden}
+.nv .pqs .pbar b{display:block; height:100%; background:var(--pin); border-radius:999px; transition:width .6s}
+@keyframes nvspin{to{transform:rotate(360deg)}}
+@media (prefers-reduced-motion:reduce){ .nv .pqs .spin{animation-duration:3s} }
+@media (max-width:760px){ .nv .pqs{flex-basis:100%; min-height:auto} .nv .pqs .pbar{flex:1; max-width:120px} }

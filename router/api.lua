@@ -64,6 +64,12 @@ end
 if op == "ins" then
   local s = readf(RUN .. "/ins.json") or readf(DATA .. "/ins.json")
   if not s then return out("404 Not Found", { error = "no insights yet" }) end
+  -- the map page asks with map=1: the collector measures server locations only while it's open
+  if q("map") == "1" then
+    local f = io.open(RUN .. "/mapview", "w"); if f then f:close() end
+    local pq = readf(RUN .. "/probe.json")
+    if pq and pq:match("^{[%w\":,]*}$") then s = s:gsub("^{", '{"pq":' .. pq .. ',', 1) end
+  end
   return out("200 OK", s)
 end
 

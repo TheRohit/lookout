@@ -94,6 +94,14 @@ def ins():
             s0 = time.mktime((lt.tm_year, lt.tm_mon, lt.tm_mday - ago, h, m, 0, 0, 0, -1)); out.append([int(s0), int(s0 + mins * 60), kind, how])
     nowdev = {m: {'s': {a: v // 40 for a, v in x['s'].items()}} for m, x in list(days[time.strftime('%Y-%m-%d', lt)]['dev'].items())[:4]}
     now_ = geomock(r, nowdev); now_['t'] = int(now)
+    now_['top'] = [{'d': 'rr4---sn-ci5gup-qxas.googlevideo.com', 'a': 'YouTube', 's': 900, 'cc': 'IN', 'h': 'rdns', 'ms': 5, 'k': 'DEL', 'o': 'Google'},
+                   {'d': 'valve904.steamcontent.com', 'a': 'Steam', 's': 700, 'cc': 'SG', 'h': 'regl', 'ms': 62, 'o': 'Valve'},
+                   {'d': 'x.com', 'a': 'X', 's': 300, 'cc': 'IN', 'h': 'hdr', 'ms': 3.8, 'k': 'DEL', 'o': 'Cloudflare'},
+                   {'d': 'chatgpt.com', 'a': 'ChatGPT', 's': 250, 'cc': 'IN', 'h': 'hdr', 'ms': 52, 'k': 'HYD', 'o': 'Cloudflare'},
+                   {'d': 'api.anthropic.com', 'a': 'Claude', 's': 200, 'cc': 'IN', 'h': 'lat', 'ms': 2.4},
+                   {'d': 'auth.grammarly.com', 'a': 'Grammarly', 's': 120, 'cc': 'US', 'h': 'rdns', 'ms': 270, 'k': 'us-east-1', 'o': 'Amazon'},
+                   {'d': 'gateway.icloud.com', 'a': 'iCloud', 's': 90, 'cc': '?N', 'h': 'lat', 'ms': 48, 'o': 'Apple'},
+                   {'d': 'api.github.com', 'a': 'GitHub', 's': 60, 'cc': 'IN', 'h': 'regl', 'ms': 36, 'o': 'Microsoft'}]
     return {'v': 1, 'days': days, 'out': out, 'now': now_}
 # where each app's data goes in the mock: [(country, owner, share)]; '~' = owner not in the curated list
 GEOAPP = {'YouTube': [('IN', 'Airtel', .55), ('IN', 'Google', .4), ('SG', 'Google', .05)], 'Netflix': [('IN', 'Airtel', .8), ('IN', 'Netflix', .2)],
@@ -101,16 +109,19 @@ GEOAPP = {'YouTube': [('IN', 'Airtel', .55), ('IN', 'Google', .4), ('SG', 'Googl
           'Riot Games': [('SG', 'Riot Games', .7), ('IN', 'Amazon', .3)], 'Discord': [('IN', 'Cloudflare', .5), ('US', 'Google', .5)],
           'GitHub': [('US', 'GitHub', .4), ('US', 'Fastly', .3), ('US', 'Cloudflare', .3)], 'Claude': [('US', 'Google', .7), ('US', 'Cloudflare', .3)], 'T3 Code': [('US', 'Amazon', .6), ('DE', 'Hetzner', .4)],
           'Spotify': [('NL', 'Google', .5), ('IN', 'Fastly', .5)], 'Slack': [('IN', 'Amazon', .5), ('US', 'Amazon', .5)], 'Instagram': [('IN', 'Meta', .6), ('SG', 'Meta', .4)],
-          'WhatsApp': [('IN', 'Meta', .5), ('SG', 'Meta', .5)], 'X': [('US', 'X', .5), ('IN', 'Fastly', .3), ('IN', 'Apple', .2)], '~other': [('IN', 'Jio', .3), ('IE', 'Microsoft', .3), ('JP', 'Oracle', .1), ('JP', '~', .1), ('--', '~', .2)],
+          'WhatsApp': [('IN', 'Meta', .5), ('SG', 'Meta', .5)], 'X': [('US', 'X', .5), ('IN', 'Fastly', .3), ('IN', 'Apple', .2)], '~other': [('IN', 'Jio', .3), ('IE', 'Microsoft', .3), ('JP', 'Oracle', .1), ('?N', '~', .1), ('?M', 'Cloudflare', .1), ('?A', '~', .1)],
           '~bulk': [('US', 'Microsoft', .6), ('IN', 'Akamai', .4)]}
 def geomock(r, dev):
-    g = {'c': {}, 'o': {}, 'ca': {}, 'dg': {}}
+    g = {'v': 2, 'c': {}, 'o': {}, 'ca': {}, 'dg': {}, 'sr': {}, 'ai': 0}
     for mac, x in dev.items():
         dg = g['dg'].setdefault(mac, {'c': {}, 'o': {}})
         for a, v in x['s'].items():
             for cc, o, sh in GEOAPP.get(a, [('IN', '~', 1)]):
                 b = int(v * 2e5 * sh * (.7 + r.random() * .6))
                 for d in (g, dg): d['c'][cc] = d['c'].get(cc, 0) + b; d['o'][o] = d['o'].get(o, 0) + b
+                src = 'hdr' if o in ('Cloudflare', 'Fastly') else 'rdns' if o in ('Google', 'Meta') and cc != 'IN' else 'wait' if cc[0] == '?' else 'regl' if cc != 'IN' else 'lat'
+                g['sr'][src] = g['sr'].get(src, 0) + b
+                if o == 'Airtel' and cc == 'IN': g['ai'] += b; dg['ai'] = dg.get('ai', 0) + b
                 ca = g['ca'].setdefault(cc, {}); ca[a] = ca.get(a, 0) + b
     return g
 # Wi-Fi coverage: the phone "walks" between rooms; MOCK_WIFI=none pretends the page is opened remotely
@@ -119,6 +130,7 @@ WIFI = {'rooms': [{'n': 'Living room', 'r': {'5': {'sig': -41, 'link': 1201, 'rt
                   {'n': "Roommate's room", 'r': {'5': {'sig': -74, 'link': 156, 'rt': 14.2, 'dev': '7e:29:99:fd:af:e5', 't': 0}, '2.4': {'sig': -64, 'dev': '7e:29:99:fd:af:e5', 't': 0}}},
                   {'n': 'Balcony', 'r': {}}]}
 WTX = [1000, 40]
+PQ = {}
 def wifi(op, body):
     if op == 'wifi_save':
         n = str(body.get('room', ''))[:32]; r = next((x for x in WIFI['rooms'] if x['n'] == n), None)
@@ -215,7 +227,11 @@ class H(SimpleHTTPRequestHandler):
         if op == 'wifi': return self.j(200, wifi(op, {}))
         if op == 'ins':
             if os.environ.get('MOCK_INS') == 'none': return self.j(404, {'error': 'no insights yet'})
-            return self.j(200, ins())
+            o = ins()
+            if q.get('map', [''])[0] == '1':   # pretend a location check: 30 servers, one every 2 s, from the first map request
+                PQ.setdefault('t0', time.time()); k = min(30, int((time.time() - PQ['t0']) / 2))
+                o['pq'] = {'todo': 30 - k, 'done': k, 't': int(time.time()), 't0': int(PQ['t0'])}
+            return self.j(200, o)
         if op == 'day':
             d = q.get('date', [''])[0]
             if d == '2026-11-29': return self.j(404, {'error': 'no data for that day'})
