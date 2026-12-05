@@ -636,14 +636,16 @@ local function mdns_parse(d, ip)
         local l = d:byte(k) or 0
         local key, val = d:sub(k + 1, k + l):match("^([^=]+)=(.*)$")
         k = k + 1 + l
-        if key == "model" or key == "md" or key == "am" then e.m = e.m or val:gsub("[%z\1-\31]", ""):sub(1, 48)
+        -- AirPlay/device-info "model" (55C6K, Mac16,12) is more exact than Cast/HomeKit "md" (Smart TV Pro)
+        if key == "model" or key == "am" then e.m = val:gsub("[%z\1-\31]", ""):sub(1, 48)
+        elseif key == "md" then e.md = val:gsub("[%z\1-\31]", ""):sub(1, 48)
         elseif key == "manufacturer" then e.mf = val:gsub("[%z\1-\31]", ""):sub(1, 32)
         elseif key == "fn" then e.fn = val:gsub("[%z\1-\31]", ""):sub(1, 48) end
       end
     end
     i = rd + rl
   end
-  if next(e.s) or e.m or e.fn then e.ts = os.time(); mdns.byip[ip] = e end
+  if next(e.s) or e.m or e.md or e.fn then e.ts = os.time(); mdns.byip[ip] = e end
 end
 local function mdns_tick(t)
   if not mdns.sock then
@@ -671,9 +673,10 @@ local function mdns_info(ip)
   local s = {}
   for k in pairs(e.s) do s[#s + 1] = k end
   table.sort(s)
-  local n = e.fn or e.nm.airplay or e.nm.companion or e.nm.info or e.nm.spotify or e.nm.homekit
+  -- Spotify Connect instance names are often IDs like "SpZc-528CC6", so they never name a device
+  local n = e.fn or e.nm.airplay or e.nm.companion or e.nm.info or e.nm.homekit
   if not n and e.nm.raop then n = e.nm.raop:match("@(.+)$") end
-  return { n = n, m = e.m, mf = e.mf, s = s }
+  return { n = n, m = e.m or e.md, mf = e.mf, s = s }
 end
 
 local function devices_step(t, dt, st)
