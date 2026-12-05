@@ -49,6 +49,8 @@ for d in FX['devices']:
     EVENTS.append([int(T0 - rnd.randint(600, 8000)), d['mac'], 'join', f"Connected to {d['ssid']} at {d['sig']} dBm on channel {d['channel']}."])
 EVENTS.append([int(T0 - 1500), 'f8:ab:05:93:25:3c', 'warn', 'Heavy download: 196 Mbps.'])
 EVENTS.append([int(T0 - 900), '3e:72:1f:cb:19:71', 'warn', 'Weak signal: -76 dBm. Link rate 144 Mbps.'])
+EVENTS.append([int(T0 - 5400), 'router', 'crash', 'Router crashed and restarted. Kernel crash in the Wi-Fi driver (rtk_wifi6), function rtw_core_upd_txreq_ts.'])
+EVENTS.append([int(T0 - 86400 * 2), 'router', 'reboot', 'Router restarted after a power cut or a press of the power button.'])
 EVENTS.sort()
 FEED = []
 def state():

@@ -322,7 +322,8 @@ function drawDash() {
   const r = D.router, w = D.wan, devs = D.devices, dq = D.dns;
   $('gwName').textContent = r.model || 'Router'; $('gwIp').textContent = r.lan_ip || '—'; $('gwFw').textContent = r.fw || ''; $('gwSoc').textContent = r.soc || '';
   $('cntR').textContent = D.radios.length; $('cntC').textContent = devs.length; $('cntF').textContent = r.conntrack >= 1000 ? (r.conntrack / 1000).toFixed(1) + 'k' : r.conntrack ?? '–';
-  $('sysUp').textContent = dur(r.uptime || 0);
+  const crashes = (D.events || []).filter(e => e[1] === 'router' && e[2] === 'crash' && Date.now() / 1000 - e[0] < 86400);
+  $('sysUp').innerHTML = esc(dur(r.uptime || 0)) + (crashes.length ? ` <span class="tag red" title="Last crash ${esc(ago(crashes.at(-1)[0]))}. Details in Logs.">${crashes.length} ${crashes.length === 1 ? 'crash' : 'crashes'} in 24 h</span>` : '');
   $('wanIp').textContent = w.ip || '—';
   $('usage').textContent = bytes((w.today_rx || 0) + (w.today_tx || 0));
   $('thru').innerHTML = `<span>↓ ${mbps(w.down || 0)}</span><span>↑ ${mbps(w.up || 0)} Mbps</span>`;
@@ -592,7 +593,11 @@ function drawFlows() {
 }
 function drawEvents() {
   const ev = (D.events || []).slice().reverse().slice(0, 200);
-  $('evRows').innerHTML = ev.map(e => { const d = D.byMac[e[1]]; return `<tr><td class="dim nowrap">${ago(e[0])}</td><td class="nowrap">${d ? `<button class="linkbtn" data-dev="${esc(e[1])}"><span class="inl">${devIcon(d, 14)}${esc(d._c.label)}</span></button>` : `<span class="mono">${esc(e[1])}</span>`}</td><td>${e[2] === 'warn' ? '<span class="tag yel">Warning</span> ' : ''}${esc(e[3])}</td></tr>`; }).join('')
+  const who = e => { const d = D.byMac[e[1]];
+    if (e[1] === 'router') return `<span class="inl">${svgI('gw', 14)}${esc(D.router.model || 'Router')}</span>`;
+    return d ? `<button class="linkbtn" data-dev="${esc(e[1])}"><span class="inl">${devIcon(d, 14)}${esc(d._c.label)}</span></button>` : `<span class="mono">${esc(e[1])}</span>`; };
+  const tag = { warn: '<span class="tag yel">Warning</span> ', crash: '<span class="tag red">Crash</span> ', reboot: '<span class="tag">Restart</span> ' };
+  $('evRows').innerHTML = ev.map(e => `<tr><td class="dim nowrap" title="${esc(new Date(e[0] * 1000).toLocaleString())}">${ago(e[0])}</td><td class="nowrap">${who(e)}</td><td>${tag[e[2]] || ''}${esc(e[3])}</td></tr>`).join('')
     || '<tr><td colspan="3" class="dim">Events appear as devices join, leave, or have trouble.</td></tr>';
 }
 /* ---------- daily history (7 day files on the router) ---------- */

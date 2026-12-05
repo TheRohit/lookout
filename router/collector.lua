@@ -131,6 +131,59 @@ local function event(mac, kind, text)
   uprow("events", math.floor(now()), mac, kind, text)
 end
 
+-- Router restarts, checked once at startup. The vendor firmware logs every restart in
+-- /tmp/app/rebootHistory ("TYPE DETAIL 2026-12-05T15:00:00", times in UTC) and the kernel
+-- keeps the last crash in pstore. New entries become events with their real time.
+local REBOOTS = {
+  EXCEP_REBOOT = { "crash", "Router crashed and restarted." },
+  HACHI_ZYXEL_WATCH_DOG_REBOOT = { "crash", "Router restarted by its watchdog after a system service stopped responding." },
+  POWER_REBOOT = { "reboot", "Router restarted after a power cut or a press of the power button." },
+  TR369_EVENT_REBOOT = { "reboot", "Router restarted remotely by the internet provider." },
+  GUI_UPLOAD_CONFIG_REBOOT = { "reboot", "Router restarted after a settings upload." },
+}
+local function crashinfo()
+  local d = readf("/sys/fs/pstore/dmesg-ramoops-0")
+  if not d or not d:find("Kernel panic") and not d:find("Internal error") then return nil end
+  local fn, mod = d:match("pc : ([%w_%.]+)%+0x%x+/0x%x+ %[([%w_]+)%]")
+  fn = fn or d:match("pc : ([%w_%.]+)")
+  local where = mod == "rtk_wifi6" and "the Wi-Fi driver (rtk_wifi6)" or mod and ("the " .. mod .. " module") or "the kernel"
+  return string.format(" Kernel crash in %s%s.", where, fn and (", function " .. fn) or "")
+end
+local function reboot_events()
+  local up = tonumber((readf("/proc/uptime") or ""):match("^(%S+)")) or 1e9
+  local boot = math.floor(os.time() - up)
+  local utcoff = os.time() - os.time(os.date("!*t"))
+  local since, new, newest = P.reboot_ts or (os.time() - 7 * 86400), {}, P.reboot_ts or 0
+  for line in (readf("/tmp/app/rebootHistory") or ""):gmatch("[^\n]+") do
+    local a, b, y, mo, d, h, mi, sec = line:match("^(%S+)%s+(%S+)%s+(%d+)%-(%d+)%-(%d+)T(%d+):(%d+):(%d+)")
+    if a then
+      local ts = os.time({ year = tonumber(y), month = tonumber(mo), day = tonumber(d), hour = tonumber(h), min = tonumber(mi), sec = tonumber(sec) }) + utcoff
+      if ts > since then new[#new + 1] = { ts, REBOOTS[b] or REBOOTS[a] or { "reboot", "Router restarted (" .. (b ~= "N/A" and b or a) .. ")." } } end
+      if ts > newest then newest = ts end
+    end
+  end
+  -- firmware without that log: a fresh boot we haven't seen still gets an event
+  if up < 900 and P.boot and math.abs(P.boot - boot) > 120 then
+    local logged = false
+    for _, e in ipairs(new) do if math.abs(e[1] - boot) < 1800 then logged = true end end
+    if not logged then new[#new + 1] = { boot, { "reboot", "Router restarted." } } end
+  end
+  P.boot, P.reboot_ts = boot, newest
+  if #new == 0 then return end
+  table.sort(new, function(x, y2) return x[1] < y2[1] end)
+  local last = new[#new]
+  for _, e in ipairs(new) do
+    local text = e[2][2]
+    -- pstore only holds the latest crash, so its details go on the latest crash entry
+    if e == last and e[2][1] == "crash" and up < 3600 then text = text .. (crashinfo() or "") end
+    P.events[#P.events + 1] = { e[1], "router", e[2][1], text }
+    uprow("events", e[1], "router", e[2][1], text)
+  end
+  table.sort(P.events, function(x, y2) return x[1] < y2[1] end)
+  while #P.events > 400 do table.remove(P.events, 1) end
+  writef(DATA .. "/hist.json", jsonc.stringify(P))
+end
+
 -- Re-apply blocks after a reboot.
 local function ipt(args) os.execute("iptables " .. args .. " 2>/dev/null; ip6tables " .. args .. " 2>/dev/null") end
 if not ONESHOT then
@@ -992,6 +1045,7 @@ local op = readf(PIDF)
 if op and nixio.kill(tonumber(op) or 0, 0) then return end
 writef(PIDF, tostring(nixio.getpid()))
 dnsseed()
+do local ok, err = pcall(reboot_events); if not ok then io.stderr:write("netdash: reboot log: " .. tostring(err) .. "\n") end end
 
 while true do
   local ok, err = pcall(step)

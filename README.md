@@ -26,7 +26,7 @@ served from a stock ISP-supplied OpenWrt router. No extra hardware, no cloud req
 - **Router health.** CPU, memory, flash, RAM disk, conntrack table, and lookout's own footprint.
 - **DNS.** Lookups, cache hit rate, top apps, and latency to Cloudflare, Google and the ISP.
 - **Ad blocker.** [StevenBlack Unified](https://github.com/StevenBlack/hosts) list (~80k ad and malware domains) with an on/off toggle, top blocked domains and a one-click allowlist.
-- **Logs.** Per-device daily usage (data, lookups, top sites, ads blocked) and an event feed (joins, leaves, weak signal, heavy downloads).
+- **Logs.** Per-device daily usage (data, lookups, top sites, ads blocked) and an event feed (joins, leaves, weak signal, heavy downloads, and router restarts with their cause, such as a power cut or a kernel crash).
 - **Live connections.** New internet connections as they open.
 - **Device actions.** Rename, block internet, and a 30-second packet capture you can download as `.pcap`.
 - **Redact mode.** The eye button in the top bar blurs every IP, MAC, device name, Wi-Fi name and domain, for screenshots.
