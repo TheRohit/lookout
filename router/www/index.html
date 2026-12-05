@@ -217,12 +217,6 @@ input[type=checkbox]{accent-color:var(--blue); margin:0; width:15px; height:15px
 .sw i::after{content:""; position:absolute; top:3px; left:3px; width:16px; height:16px; border-radius:50%; background:#fff; box-shadow:0 1px 2px rgba(0,0,0,.25); transition:transform .15s}
 .sw input:checked+i{background:var(--blue)} .sw input:checked+i::after{transform:translateX(18px)}
 .sw input:focus-visible+i{outline:2px solid var(--blue); outline-offset:2px}
-.adallow-h{margin-top:18px} .adnote{margin:0 0 10px}
-.allowf{display:flex; gap:8px; max-width:420px} .allowf .field{height:32px}
-#allowErr{margin:6px 0 0} #allowErr:empty{display:none}
-.allowl{list-style:none; margin:10px 0 0; padding:0; max-width:420px}
-.allowl li{display:flex; align-items:center; justify-content:space-between; gap:10px; padding:6px 0; border-top:1px solid var(--line)}
-.allowl li span{overflow-wrap:anywhere}
 @media (prefers-reduced-motion:reduce){ .sw i,.sw i::after{transition:none} }
 .appsrow{display:flex; flex-wrap:wrap; gap:8px 14px; padding:10px 14px 14px; color:var(--t2); font-size:12px}
 .appsrow>span{display:flex; align-items:center; gap:6px}
@@ -261,8 +255,6 @@ svg.topo{display:block}
 @keyframes dash{to{stroke-dashoffset:-48}}
 .log tr.new td{animation:flash 1.4s ease-out}
 @keyframes flash{from{background:var(--blue-soft)}}
-.props{display:grid; grid-template-columns:max-content minmax(0,1fr); gap:8px 24px; margin:0}
-.props dt{color:var(--t2)} .props dd{margin:0; overflow-wrap:anywhere} .props a{color:var(--blue)}
 
 /* ---------- overlays ---------- */
 .toast{position:fixed; left:50%; bottom:calc(24px + var(--sab)); transform:translate(-50%,20px); opacity:0; background:var(--t1); color:var(--card); padding:10px 14px; border-radius:9px; z-index:95; transition:opacity .2s, transform .2s; pointer-events:none; width:max-content; max-width:calc(100vw - 32px); text-align:center}
@@ -514,20 +506,55 @@ dialog::backdrop{background:var(--shade)}
       </section>
 
       <!-- SETTINGS -->
-      <section class="view" id="v-settings" aria-label="Settings">
-        <div class="vh"><h1>Settings</h1></div>
-        <div class="card pad"><dl class="props" id="setInfo"></dl></div>
-        <div class="card pad" id="adSet">
-          <div class="sect-h"><span>Ad blocker</span><label class="sw"><input type="checkbox" id="adOn2" role="switch" aria-label="Ad blocker"><i aria-hidden="true"></i></label></div>
-          <dl class="props" id="adProps"></dl>
-          <div class="sect-h adallow-h"><span>Allowed domains</span></div>
-          <p class="muted small adnote">These are never blocked. Add one if a site or app stops working.</p>
-          <form class="allowf" id="allowForm" novalidate><input class="field" id="allowIn" type="text" inputmode="url" autocapitalize="off" autocomplete="off" spellcheck="false" placeholder="example.com" aria-label="Domain to allow" aria-describedby="allowErr"><button class="btn" type="submit">Allow</button></form>
-          <p class="red small" id="allowErr" role="alert"></p>
-          <ul class="allowl" id="allowList"></ul>
+      <section class="view nv" id="v-settings" aria-label="Settings"><div class="col fw">
+        <h1 class="sr">Settings</h1>
+        <div class="scol c1">
+          <div class="card2">
+            <div class="th"><span class="gwdev" aria-hidden="true"><svg class="li" viewBox="0 0 24 24" width="16" height="16"><rect x="2.5" y="8" width="19" height="8" rx="1.5"/><path d="M6 12h.01M9 12h.01"/></svg></span><h2>Router</h2></div>
+            <div id="sWarn" hidden></div>
+            <div class="kv" id="sKv"></div>
+          </div>
+          <div class="card2 grow">
+            <div class="th"><h2>Resources</h2></div>
+            <div class="hb2" id="sBars"></div>
+          </div>
         </div>
-        <div class="card pad"><div class="sect-h"><span>Access key</span></div><p class="muted small" style="margin:0 0 12px">This browser stays signed in for a year. Sign out on shared computers.</p><button class="btn" id="signout">Sign out</button></div>
-      </section>
+        <div class="scol c2">
+          <div class="card2">
+            <div class="th"><h2 id="adH2">Ad blocker</h2><div class="r"><label class="sw"><input type="checkbox" id="adOn2" role="switch" aria-labelledby="adH2"><i aria-hidden="true"></i></label></div></div>
+            <div id="sAdTop"></div>
+            <div class="kv" id="sAdKv"></div>
+            <p class="red2" id="sAdMsg" role="alert"></p>
+            <div class="inset xr"><svg class="si" viewBox="0 0 16 16" aria-hidden="true"><circle cx="8" cy="8" r="6.2" fill="none" stroke="var(--t3)" stroke-width="1.6"/><path d="M8 7.4v3.6M8 5h.01" stroke="var(--t3)" stroke-width="1.6" stroke-linecap="round"/></svg>
+              <div><b>Not covered</b><small class="q">Devices using Private DNS (Android), iCloud Private Relay, or secure DNS in the browser look up names themselves, so their ads aren't blocked.</small></div></div>
+          </div>
+          <div class="card2 grow">
+            <div class="th"><h2>Allowed domains</h2><span class="note" id="alNote" tabindex="0" data-tip="These are never blocked. Add one if a site or app stops working."></span></div>
+            <form class="allowf" id="allowForm" novalidate><input class="xin" id="allowIn" type="text" inputmode="url" autocapitalize="off" autocomplete="off" spellcheck="false" placeholder="example.com" aria-label="Domain to allow" aria-describedby="allowErr"><button class="btn2" type="submit">Allow</button></form>
+            <p class="red2" id="allowErr" role="alert"></p>
+            <ul class="rows" id="allowList"></ul>
+            <div class="nod" id="allowNone" hidden>None yet.</div>
+          </div>
+        </div>
+        <div class="scol c3">
+          <div class="card2 grow">
+            <div class="th"><h2>Recording</h2></div>
+            <div class="kv" id="sData"></div>
+          </div>
+          <div class="card2 grow">
+            <div class="th"><h2>Blocked devices</h2><span class="note" id="bNote"></span></div>
+            <ul class="rows" id="bList"></ul>
+            <div class="nod" id="bNone" hidden>None</div>
+          </div>
+          <div class="card2 grow" id="sBrowser">
+            <div class="th"><h2>This browser</h2></div>
+            <div class="kv ctl">
+              <div><span class="k">Theme</span><span class="v"><span class="seg2" id="thSeg" role="group" aria-label="Theme"><button data-th="light" aria-pressed="false">Light</button><button data-th="dark" aria-pressed="false">Dark</button></span></span></div>
+              <div><span class="k" tabindex="0" data-tip="This browser stays signed in for a year. Sign out on shared computers.">Access key</span><span class="v"><span>Signed in for a year</span><button class="btn2 ghost" id="signout">Sign out</button></span></div>
+            </div>
+          </div>
+        </div>
+      </div></section>
     </main>
   </div>
 </div>

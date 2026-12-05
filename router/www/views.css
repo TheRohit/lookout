@@ -639,3 +639,61 @@
   #v-map .a-globe .credit{left:var(--s4); right:var(--s4); bottom:var(--s3); max-width:none; text-align:left}
   #v-map .a-who .waf .dots{--wd:6px}
 }
+
+/* ---------- Settings: three columns of cards. One card per column takes the slack (.grow), so all three end level. ---------- */
+#v-settings .col{grid-template-columns:repeat(3,minmax(0,1fr))}
+#v-settings h1{grid-column:1 / -1}
+#v-settings .scol{display:flex; flex-direction:column; gap:var(--s4); min-width:0}
+#v-settings .scol > .card2{flex:none}
+#v-settings .scol > .card2.grow{flex:1 1 auto}
+#v-settings .grow > .kv,#v-settings .grow > .hb2{flex:1; grid-auto-rows:1fr}
+#v-settings .grow > .nod{flex:1; color:var(--t3)}
+/* rows: label left, value or control right */
+#v-settings .kv > div{min-height:36px; border-radius:4px}
+#v-settings .kv .k{flex:none}
+#v-settings .kv .v{display:inline-flex; align-items:center; justify-content:flex-end; gap:6px; overflow:visible}
+#v-settings .kv .v > span{overflow:hidden; text-overflow:ellipsis; white-space:nowrap; min-width:0}
+#v-settings .kv .v .dimv{color:var(--t3)}
+#v-settings .kv a{white-space:nowrap}
+#v-settings .kv.ctl > div{min-height:48px}
+#v-settings .kv .btn2.ghost{margin-left:var(--s2); flex:none; align-self:center}
+#v-settings .hb2 > div{align-content:center; border-radius:4px}
+#v-settings .duo .xbig{font-size:var(--fs-head); line-height:32px; letter-spacing:-.03em}
+#v-settings .red2{color:var(--drop); font-size:var(--fs-cap); line-height:18px; margin:0}
+#v-settings .red2:empty{display:none}
+/* allowed domains and blocked devices */
+#v-settings .allowf{display:flex; gap:var(--s2); max-width:none}
+#v-settings .xin{flex:1; min-width:0; height:var(--ctl); padding:0 14px; border-radius:var(--r-pill); border:0; box-shadow:inset 0 0 0 1px var(--hair-2); background:var(--inset); color:var(--t1); font:inherit}
+#v-settings .xin::placeholder{color:var(--t3)}
+#v-settings .xin:focus-visible{outline:2px solid var(--pin); outline-offset:1px}
+#v-settings .xin[aria-invalid="true"]{box-shadow:inset 0 0 0 1.5px var(--drop)}
+#v-settings .allowf .btn2{align-self:auto}
+#v-settings .rows{display:grid; list-style:none; margin:0; padding:0}
+#v-settings .rows > li{display:flex; align-items:center; justify-content:space-between; gap:var(--s3); min-height:44px; border-top:1px solid var(--hair)}
+#v-settings .rows > li:first-child{border-top:0}
+#v-settings .rows .dm{min-width:0; overflow:hidden; text-overflow:ellipsis; white-space:nowrap}
+#v-settings .rows .btn2{align-self:center; flex:none}
+#v-settings .rows .who{display:flex; align-items:center; gap:var(--s3); min-width:0}
+#v-settings .rows .who > span:last-child{display:grid; min-width:0}
+#v-settings .rows .who small{color:var(--t3); font-size:var(--fs-cap); line-height:16px}
+#v-settings .rows .sq{width:32px; height:32px; border-radius:10px; background:var(--inset); display:grid; place-items:center; color:var(--t2); flex:none}
+/* theme: a two-way switch on the inset tone */
+#v-settings .seg2{display:inline-flex; gap:2px; padding:2px; border-radius:var(--r-pill); background:var(--inset)}
+#v-settings .seg2 button{height:28px; padding:0 14px; border:0; border-radius:var(--r-pill); background:none; color:var(--t2); font:inherit; font-weight:500; cursor:pointer}
+#v-settings .seg2 button[aria-pressed="true"]{background:var(--tile); color:var(--t1); box-shadow:0 0 0 1px var(--hair-2)}
+#v-settings .seg2 button:focus-visible{outline:2px solid var(--pin); outline-offset:1px}
+@media (max-width:1100px){
+  #v-settings .col{grid-template-columns:repeat(2,minmax(0,1fr))}
+  #v-settings .scol.c3{display:grid; grid-column:1 / -1; grid-template-columns:repeat(2,minmax(0,1fr))}
+  #v-settings #sBrowser{grid-column:1 / -1}
+  #v-settings #sBrowser .kv{grid-template-columns:repeat(2,minmax(0,1fr)); column-gap:var(--s8)} #v-settings #sBrowser .kv > div{border-top:0}
+}
+@media (max-width:760px){
+  #v-settings .col{grid-template-columns:minmax(0,1fr)}
+  #v-settings .scol,#v-settings .scol.c3{display:flex; grid-column:auto}
+  #v-settings .scol > .card2.grow{flex:none}
+  #v-settings #sBrowser .kv{grid-template-columns:minmax(0,1fr)} #v-settings #sBrowser .kv > div + div{border-top:1px solid var(--hair)}
+  #v-settings .kv .btn2.ghost,#v-settings .rows .btn2.ghost{height:36px}
+  #v-settings .seg2 button{height:32px}
+  #v-settings .xin{font-size:16px}
+}

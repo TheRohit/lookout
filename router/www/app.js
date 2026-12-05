@@ -210,7 +210,7 @@ function healthRows(r) {
   ];
 }
 const syncTxt = s => !s || !s.on ? 'Off' : s.err ? `Upload failing, will retry (${esc(String(s.err).trim().split(' ').slice(1).join(' ') || 'no response')})` : s.last_ok ? `On, last upload ${ago(s.last_ok)}` : 'On, uploads once an hour';
-const ndLine = r => { const n = r.nd || {}, ram = (n.collector_kb || 0) + (n.httpd_kb || 0) + (n.tmp_kb || 0); return ram || n.data_kb ? `Dashboard uses ${kb(ram)} RAM, ${kb(n.data_kb || 0)} of flash.` : ''; };
+const ndTxt = r => { const n = r.nd || {}, ram = (n.collector_kb || 0) + (n.httpd_kb || 0) + (n.tmp_kb || 0); return ram || n.data_kb ? `${kb(ram)} RAM, ${kb(n.data_kb || 0)} of flash` : '—'; };
 
 /* ---------- ad blocker ---------- */
 const adPend = { on: null, at: 0 };  // show the toggle as flipped until the router confirms
@@ -220,18 +220,27 @@ function adState() {
   return adPend.on == null ? a : { ...a, on: adPend.on, busy: adPend.on && !a.count };
 }
 const adDomains = a => `${(a.count || 0).toLocaleString()} domains${a.updated ? `, list updated ${ago(a.updated)}` : ''}`;
+const sRow = (k, v, tip, id) => `<div${tip ? ` tabindex="0" data-k="${id}" data-tip="${tip}"` : ''}><span class="k">${k}</span><span class="v">${v}</span></div>`;   // data-k lets keep() give focus back
+const sSt = (k, t) => `${SI(k)}<span>${t}</span>`;
+const adUpd = { at: 0, focus: false };   // Update now: show it as running for a few seconds even if the router finishes between two refreshes
 function drawAdSettings() {
-  const a = adState(); $('adOn2').checked = a.on;
-  const status = !a.on ? 'Off' : a.busy && !a.count ? 'Downloading the block list' : `On, blocking ${adDomains(a)}`;
-  const h = `<dt>Status</dt><dd>${esc(status)}</dd>
-    <dt>Block list</dt><dd><a href="https://github.com/StevenBlack/hosts" target="_blank" rel="noopener">StevenBlack Unified</a>, ads and malware. Refreshed daily around 4 AM.</dd>
-    <dt>Blocked today</dt><dd>${(a.today || 0).toLocaleString()}</dd>
-    <dt>Router memory</dt><dd>About 17 MB while on</dd>
-    <dt>Not covered</dt><dd>Devices using Private DNS (Android), iCloud Private Relay, or secure DNS in the browser look up names themselves, so their ads aren't blocked.</dd>
-    <dt>List</dt><dd><button class="btn" id="adUpdate"${a.busy ? ' disabled' : ''}>${a.busy ? 'Updating' : 'Update now'}</button>${a.msg ? ` <span class="red small">${esc(a.msg)}</span>` : ''}</dd>`;
-  if ($('adProps').dataset.h !== h) { $('adProps').innerHTML = h; $('adProps').dataset.h = h; }
-  const l = (a.allow || []).map(d => `<li><span>${esc(d)}</span><button class="btn" data-unallow="${esc(d)}" aria-label="Block ${esc(d)} again">Block again</button></li>`).join('') || '<li class="dim small">None yet.</li>';
-  if ($('allowList').dataset.h !== l) { $('allowList').innerHTML = l; $('allowList').dataset.h = l; }
+  const a = adState(), q = D.dns || {}, loading = a.on && a.busy && !a.count, busy = a.busy || Date.now() - adUpd.at < 4000; $('adOn2').checked = a.on;
+  if (!a.on) put('sAdTop', `<div class="xstat"><div class="xbig">Off</div><div class="sub">Blocks ads, trackers and malware sites for every device on your network.</div></div>`);
+  else if (loading) put('sAdTop', `<div class="xstat"><div class="xbig">Starting</div><div class="sub">Downloading the block list. This takes a few seconds.</div></div>`);
+  else { const pct = q.today ? a.today / q.today * 100 : 0;
+    put('sAdTop', `<div class="duo"><div class="xstat"${a.today && q.today ? ` tabindex="0" data-k="today" data-tip="${pct < 10 ? pct.toFixed(1) : Math.round(pct)}% of today's ${q.today.toLocaleString()} lookups"` : ''}><div class="k">Blocked today</div><div class="xbig">${(a.today || 0).toLocaleString()}</div></div>
+      <div class="xstat"><div class="k">Domains on the list</div><div class="xbig">${(a.count || 0).toLocaleString()}</div></div></div>`); }
+  const ae = document.activeElement, upd = ae && ae.id === 'adUpdate' || adUpd.focus && !busy && S.view === 'settings' && (!ae || ae === document.body);   // a disabled button drops focus; hand it back
+  if (!busy) adUpd.focus = false;
+  if (put('sAdKv', sRow('Status', sSt(!a.on ? 'off' : loading ? 'slow' : 'ok', !a.on ? 'Off' : loading ? 'Downloading the block list' : 'On'))
+    + sRow('Block list', `<a href="https://github.com/StevenBlack/hosts" target="_blank" rel="noopener">StevenBlack Unified ↗</a>`, 'Ads and malware. Refreshed daily around 4 AM.', 'list')
+    + `<div><span class="k">List updated</span><span class="v"><span${a.updated && !busy ? '' : ' class="dimv"'}>${busy ? 'Updating' : a.updated ? esc(ago(a.updated)) : 'Not yet'}</span><button class="btn2 ghost" id="adUpdate"${busy ? ' disabled' : ''}>${busy ? 'Updating' : 'Update now'}</button></span></div>`
+    + sRow('Router memory', '<span>About 17 MB while on</span>')) && upd) $('adUpdate').focus({ preventScroll: true });
+  put('sAdMsg', a.msg ? esc(a.msg) : '');
+  const l = a.allow || [];
+  put('alNote', l.length ? `${plural(l.length, 'domain')}, never blocked` : 'never blocked');
+  put('allowList', l.map(d => `<li><span class="dm" data-tip="${esc(esc(d))}">${esc(d)}</span><button class="btn2 ghost" data-unallow="${esc(d)}" aria-label="Block ${esc(d)} again">Block again</button></li>`).join(''));
+  $('allowList').hidden = !l.length; $('allowNone').hidden = !!l.length;
 }
 async function toggleAd(on) {
   adPend.on = on; adPend.at = Date.now(); drawAd(); drawAdSettings();
@@ -741,15 +750,27 @@ async function drawDays() {
 const sshTxt = g => !g ? 'Not checked yet' : g.ok === false
   ? (g.iface && g.iface !== 'LAN' ? `Switched off (${g.iface}). lookout is switching it back on.` : 'Not answering on port 22. lookout restarts it after 2 minutes.')
   : `On for the LAN, port ${g.port || 22}${g.listening ? ', answering' : ''}. Checked ${ago(g.checked)}.`;
+const S_RES = [['Processor', 'Load average. Above the number of cores means work is queueing.'], ['Memory used'], ['Flash storage'], ['RAM disk', 'Temporary storage held in memory. It is wiped when the router reboots.'], ['Connections tracked']];
+function drawTheme() { const dark = root.dataset.theme === 'dark'; document.querySelectorAll('#thSeg button').forEach(b => b.setAttribute('aria-pressed', (b.dataset.th === 'dark') === dark)); }
 function drawSettings() {
-  drawAdSettings();
-  const r = D.router;
-  $('setInfo').innerHTML = `<dt>Router</dt><dd>${esc(r.model)}, ${esc(r.soc)}</dd><dt>Firmware</dt><dd>${esc(r.fw)}</dd><dt>SSH</dt><dd>${esc(sshTxt(r.ssh))}</dd><dt>Uptime</dt><dd>${dur(r.uptime || 0)}</dd>
-    ${healthRows(r).map(([k, v], i) => `<dt>${['Processor', 'Memory used', 'Flash storage', 'RAM disk (wiped on reboot)', 'Connections tracked'][i]}</dt><dd>${esc(v)}${i || v === '—' ? '' : ' busy' + (r.load ? ', load ' + esc(r.load) : '')}</dd>`).join('')}
-    <dt>Dashboard footprint</dt><dd>${ndLine(r).replace('Dashboard uses ', '').replace(/\.$/, '') || '—'}</dd><dt>DNS logging</dt><dd>${D.dns.logging ? 'On' : 'Off'}</dd><dt>Cloud log (Turso)</dt><dd>${syncTxt(D.sync)}</dd>
-    <dt>Blocked devices</dt><dd>${D.devices.concat(D.offline).filter(d => d.blocked).map(d => esc(d._c.label)).join(', ') || 'None'}</dd>
-    <dt>Theme</dt><dd>${root.dataset.theme === 'dark' ? 'Dark' : 'Light'}</dd>
-    <dt>Data last updated</dt><dd>${clock(D.ts)}</dd>`;
+  drawAdSettings(); drawTheme();
+  const r = D.router, g = r.ssh, down = g && g.ok === false, s = D.sync, bad = s && s.on && s.err, log = D.dns && D.dns.logging;
+  const ssh = !g ? ['off', 'Not checked yet', ''] : down ? ['drop', g.iface && g.iface !== 'LAN' ? 'Switched off' : 'Not answering', '']
+    : ['ok', `On for the LAN, port ${g.port || 22}${g.listening ? ', answering' : ''}`, `Checked ${ago(g.checked)}.`];
+  put('sKv', sRow('Model', `<span>${esc(r.model)}</span>`) + sRow('Chip', `<span>${esc(r.soc)}</span>`) + sRow('Firmware', `<span>${esc(r.fw)}</span>`)
+    + sRow('Uptime', `<span>${durH(r.uptime || 0)}</span>`) + sRow('SSH', sSt(ssh[0], esc(ssh[1])), esc(ssh[2]), 'ssh'));
+  put('sWarn', down ? `<div class="inset xr" role="status">${SI('drop')}<div><b><span class="sr">Problem: </span>SSH is down</b><small class="q">${esc(sshTxt(g))}</small></div></div>` : '');
+  $('sWarn').hidden = !down;
+  put('sBars', healthRows(r).map(([, v, p], i) => { const [k, tip] = S_RES[i], val = esc(v) + (i || v === '—' ? '' : ' busy' + (r.load ? ', load ' + esc(r.load) : ''));
+    return `<div${tip ? ` tabindex="0" data-k="r${i}" data-tip="${tip}"` : ''}><span class="k">${k}</span><span class="v">${val}</span><span class="bar" role="img" aria-label="${k} ${p == null ? 'unknown' : Math.round(p) + '%'}"><b style="width:${p == null ? 0 : Math.max(1, p)}%" class="${p >= 90 ? 'r' : p >= 75 ? 'y' : ''}"></b></span></div>`; }).join(''));
+  put('sData', sRow('DNS logging', sSt(log ? 'ok' : 'off', log ? 'On' : 'Off'), log ? 'The router notes which sites each device looks up. App and domain stats come from this.' : 'DNS logging is off, so app and domain stats are empty.', 'dns')
+    + sRow('Cloud log (Turso)', sSt(!s || !s.on ? 'off' : bad ? 'slow' : 'ok', syncTxt(s)), !s || !s.on ? '' : bad ? esc(syncTxt(s)) : 'Uploads once an hour.', 'sync')
+    + sRow('Dashboard footprint', `<span>${ndTxt(r)}</span>`, 'What lookout itself takes on the router: its collector, its web server and its working files.', 'nd')
+    + sRow('Data last updated', `<span>${clk(D.ts)}</span>`, 'This page refreshes from the router every 2 seconds.', 'ts'));
+  const l = D.devices.concat(D.offline).filter(d => d.blocked);
+  put('bNote', l.length ? plural(l.length, 'device') : '');
+  put('bList', l.map(d => `<li><span class="who"><span class="sq">${devIcon(d, 16)}</span><span><span class="dm">${esc(d._c.label)}</span><small class="sen">${esc(d.mac)}</small></span></span><button class="btn2 ghost" data-dev="${esc(d.mac)}" aria-label="Open ${esc(d._c.label)} in Devices">Open</button></li>`).join(''));
+  $('bList').hidden = !l.length; $('bNone').hidden = !!l.length;
 }
 
 /* ---------- redact (hide IPs, MACs, names, domains for screenshots) ---------- */
@@ -853,7 +874,9 @@ document.addEventListener('click', e => {
   if (t.closest('#fReset')) { S.status = { on: true, off: false }; S.bands = { '5': true, '2.4': true }; S.types = {}; drawFilters.h = ''; drawFilters(); return drawList(); }
   const al = t.closest('[data-allow]'); if (al) return allowDomain(al.dataset.allow, true);
   const un = t.closest('[data-unallow]'); if (un) return allowDomain(un.dataset.unallow, false);
-  if (t.closest('#adUpdate')) { t.closest('#adUpdate').disabled = true; return api('adblock_update', {}).then(() => toast('Updating the block list'), e => e.message !== 'key' && toast(`That didn't work: ${e.message}`, 'bad')); }
+  const th = t.closest('#thSeg button'); if (th) return setTheme(th.dataset.th);
+  if (t.closest('#adUpdate')) { adUpd.at = Date.now(); adUpd.focus = document.activeElement === t.closest('#adUpdate'); drawAdSettings();
+    return api('adblock_update', {}).then(() => toast('Updating the block list'), e => { adUpd.at = 0; drawAdSettings(); if (e.message !== 'key') toast(`That didn't work: ${e.message === 'Failed to fetch' ? 'the router is not answering' : e.message}`, 'bad'); }); }
   const ap = t.closest('[data-app]'); if (ap) { S.q = $('q').value = ap.dataset.app; go('clients'); const f = visible()[0]; if (f) { S.sel = f.mac; drawList(); drawDetail(); } return toast(`Showing devices that use ${ap.dataset.app}`); }
   const d = t.closest('[data-dev]'); if (d) { if (S.view === 'clients') pick(d.dataset.dev); else go('clients', d.dataset.dev); }
 });
@@ -875,12 +898,14 @@ document.addEventListener('change', e => {
 $('q').addEventListener('input', e => { S.q = e.target.value.trim(); drawList(); });
 const themeLabel = () => { const dark = root.dataset.theme === 'dark'; $('theme').setAttribute('aria-label', `Switch to ${dark ? 'light' : 'dark'} theme`); document.querySelector('meta[name=theme-color]').content = dark ? '#1B1C1F' : '#FFFFFF'; };
 $('redact').addEventListener('click', () => { setRedact(!root.classList.contains('redact')); saveUI(); });
-$('theme').addEventListener('click', () => { root.dataset.theme = root.dataset.theme === 'dark' ? 'light' : 'dark'; themeLabel(); saveUI(); if (S.view === 'settings') render(); if (S.view === 'dash' && D) drawChart(); });
+const setTheme = t => { root.dataset.theme = t; themeLabel(); saveUI(); drawTheme(); if (S.view === 'dash' && D) drawChart(); };   // the topbar button and the Settings control both come here
+$('theme').addEventListener('click', () => setTheme(root.dataset.theme === 'dark' ? 'light' : 'dark'));
 $('allowForm').addEventListener('submit', e => {
   e.preventDefault(); const d = $('allowIn').value.trim().toLowerCase().replace(/^https?:\/\//, '').replace(/[/:].*$/, '');
-  if (!DOMAIN.test(d) || d.length > 253) { $('allowErr').textContent = 'Enter a domain like example.com.'; return $('allowIn').focus(); }
-  $('allowErr').textContent = ''; $('allowIn').value = ''; allowDomain(d, true);
+  if (!DOMAIN.test(d) || d.length > 253) { $('allowErr').textContent = 'Enter a domain like example.com.'; $('allowIn').setAttribute('aria-invalid', 'true'); return $('allowIn').focus(); }
+  $('allowErr').textContent = ''; $('allowIn').removeAttribute('aria-invalid'); $('allowIn').value = ''; allowDomain(d, true);
 });
+$('allowIn').addEventListener('input', () => { $('allowErr').textContent = ''; $('allowIn').removeAttribute('aria-invalid'); });
 $('signout').addEventListener('click', () => { document.cookie = 'nd_key=; path=/; max-age=0; SameSite=Strict'; keyTried = false; $('keyin').value = ''; showKey('Signed out. Enter the key to sign back in.'); });
 // charts and the map are drawn in real pixels, so redraw them when their box changes width
 const watch = (el, fn) => { let w = 0; const f = () => { const n = el.clientWidth; if (n && n !== w) { w = n; if (D) fn(); } };
