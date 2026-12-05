@@ -1,6 +1,6 @@
 #!/usr/bin/lua
 -- netdash API (run by httpd.lua with CGI-style env). Every call needs the access key in the
--- nd_key cookie. Ops: state, day, ins, pcap, rename, block, unblock, capture,
+-- nd_key cookie. Ops: state, day, ins, wifi, wifi_save, wifi_del, pcap, rename, block, unblock, capture,
 -- adblock, adblock_update, adblock_allow.
 local jsonc = require "luci.jsonc"
 local BASE = os.getenv("ND_BASE") or "/tmp/app/netdash"
@@ -65,6 +65,63 @@ if op == "ins" then
   local s = readf(RUN .. "/ins.json") or readf(DATA .. "/ins.json")
   if not s then return out("404 Not Found", { error = "no insights yet" }) end
   return out("200 OK", s)
+end
+
+-- Wi-Fi coverage (www/wifi.js). "wifi" returns the saved rooms plus the requesting device's
+-- link as the router hears it (one reading; the page takes ten, a second apart, and keeps the
+-- median). Only works on the home LAN, where the router can tell which device is asking.
+if op == "wifi" or op == "wifi_save" or op == "wifi_del" then
+  local wf = DATA .. "/wifi.json"
+  local W = loadjson(wf); if type(W.rooms) ~= "table" then W.rooms = {} end
+  local function clean(n) return tostring(n or ""):gsub("[%c<>\"]", ""):gsub("^%s+", ""):gsub("%s+$", ""):sub(1, 32) end
+  local function find(n) for i, r in ipairs(W.rooms) do if r.n == n then return i end end end
+  if op == "wifi_save" then
+    if method ~= "POST" then return out("405 Method Not Allowed", { error = "POST" }) end
+    local n, band = clean(body.room), tostring(body.band or "")
+    local sig, link, rt = tonumber(body.sig), tonumber(body.link), tonumber(body.rt)
+    if n == "" or (band ~= "5" and band ~= "2.4") or not sig or sig < -100 or sig > -10 then return out("400 Bad Request", { error = "reading" }) end
+    local i = find(n)
+    if not i then
+      if #W.rooms >= 16 then return out("400 Bad Request", { error = "16 rooms at most" }) end
+      W.rooms[#W.rooms + 1] = { n = n, r = {} }; i = #W.rooms
+    end
+    local r = W.rooms[i]; if type(r.r) ~= "table" then r.r = {} end
+    if body.only then  -- adding a room without a reading yet
+    else r.r[band] = { sig = math.floor(sig + .5), link = link and math.floor(link) or nil, rt = rt and math.floor(rt * 10 + .5) / 10 or nil,
+                     dev = validmac(body.dev), t = os.time() } end
+    writef(wf, jsonc.stringify(W))
+    return out("200 OK", W)
+  end
+  if op == "wifi_del" then
+    if method ~= "POST" then return out("405 Method Not Allowed", { error = "POST" }) end
+    local i = find(clean(body.room)); if i then table.remove(W.rooms, i); writef(wf, jsonc.stringify(W)) end
+    return out("200 OK", W)
+  end
+  local res = { rooms = W.rooms }
+  local you = (os.getenv("REMOTE_ADDR") or ""):match("^%d+%.%d+%.%d+%.%d+$")
+  if you then
+    res.ip = you
+    local arp = readf("/proc/net/arp") or ""
+    local mac = arp:match("\n" .. you:gsub("%.", "%%.") .. "%s+%S+%s+%S+%s+(%x%x:%x%x:%x%x:%x%x:%x%x:%x%x)")
+    mac = validmac(mac)
+    if mac then
+      res.mac = mac
+      for _, ifn in ipairs({ "wlan0", "wlan1" }) do
+        local p = io.popen("iw dev " .. ifn .. " station get " .. mac .. " 2>/dev/null"); local o = p:read("*a"); p:close()
+        local sig = tonumber(o:match("\n%s*signal:%s*(%-?%d+)") or "")
+        if sig then
+          local p2 = io.popen("iw dev " .. ifn .. " info 2>/dev/null"); local inf = p2:read("*a"); p2:close()
+          local mhz = tonumber(inf:match("channel %d+ %((%d+) MHz") or "")
+          res.sta = { sig = sig, avg = tonumber(o:match("signal avg:%s*(%-?%d+)") or ""), band = mhz and (mhz > 4000 and "5" or "2.4") or (ifn == "wlan1" and "5" or "2.4"),
+            ssid = inf:match("ssid ([^\n]+)"), link = tonumber(o:match("tx bitrate:%s*([%d%.]+)") or ""), rx = tonumber(o:match("rx bitrate:%s*([%d%.]+)") or ""),
+            txp = tonumber(o:match("tx packets:%s*(%d+)") or ""), txr = tonumber(o:match("tx retries:%s*(%d+)") or ""),
+            idle = tonumber(o:match("inactive time:%s*(%d+)") or "") }
+          break
+        end
+      end
+    end
+  end
+  return out("200 OK", res)
 end
 
 if op == "pcap" then

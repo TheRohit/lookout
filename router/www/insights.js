@@ -344,5 +344,5 @@ function copy(text) {
 // the reference lines are placed in pixels, so redraw when the column changes width
 if (window.ResizeObserver) { let w = 0; new ResizeObserver(es => { const n = Math.round(es[0].contentRect.width); if (n !== w) { w = n; if (I.data) paint(true); } }).observe($('v-ins').querySelector('.col')); }
 
-window.LK_INS = { draw };
+window.LK_INS = { draw, pcols, SI, si };
 })();

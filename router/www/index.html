@@ -602,6 +602,10 @@ dialog::backdrop{background:var(--shade)}
         </div>
         <div id="mapBody" style="display:contents"></div>
       </div></section>
+      <section class="view nv" id="v-wifi" aria-label="Wi-Fi coverage"><div class="col">
+        <div class="fbar"><div class="chips" id="wChips"></div></div>
+        <div id="wifiBody" style="display:contents"></div>
+      </div></section>
       <section class="view" id="v-clients" aria-label="Client devices">
         <div class="pane filters" id="fpane">
           <div class="ph"><b>Filters</b><span class="r"><button class="linkbtn blue" id="fReset">Reset</button><button class="btn" id="fDone">Done</button></span></div>
@@ -626,7 +630,7 @@ dialog::backdrop{background:var(--shade)}
 
       <!-- RADIOS -->
       <section class="view" id="v-radios" aria-label="Wi-Fi radios">
-        <div class="vh"><h1>Wi-Fi radios</h1></div>
+        <div class="vh"><h1>Wi-Fi radios</h1><button class="btn" data-go="wifi" style="margin-left:auto">Measure coverage by room</button></div>
         <div class="card tblwrap" tabindex="0" role="region" aria-label="Radios table"><table class="t-wide"><thead><tr><th>Band</th><th>Network name</th><th>Channel</th><th>Width</th><th class="r">Power</th><th class="r">Devices</th><th class="r">Avg signal</th><th class="r">Traffic now</th></tr></thead><tbody id="radioRows"></tbody></table></div>
       </section>
 
@@ -699,5 +703,6 @@ dialog::backdrop{background:var(--shade)}
 <script src="insights.js"></script>
 <script src="world.js"></script>
 <script src="map.js"></script>
+<script src="wifi.js"></script>
 </body>
 </html>

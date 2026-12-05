@@ -107,7 +107,7 @@ function classify(d) {
 const devIcon = (d, s = 20) => d._c.brand && BRAND[d._c.brand] ? brandSvg(d._c.brand, s) : svgI(d._c.ic, s);
 
 /* ---------- state ---------- */
-const VIEWS = ['dash', 'ins', 'map', 'topo', 'radios', 'clients', 'flows', 'logs', 'settings'];
+const VIEWS = ['dash', 'ins', 'map', 'wifi', 'topo', 'radios', 'clients', 'flows', 'logs', 'settings'];
 const S = { view: 'dash', range: 'd1', series: 'wan', band: '5', sel: null, md: false, fopen: false, tab: 'logs', q: '', bands: { '5': true, '2.4': true }, types: {}, status: { on: true, off: false }, caps: {} };
 const root = document.documentElement;
 let D = null, failCount = 0, busy = false, keyTried = false;
@@ -695,12 +695,12 @@ function fkey(el) {
 }
 const keep = fn => { const k = fkey(document.activeElement); fn(); if (k && (!document.activeElement || document.activeElement === document.body)) document.querySelector(k)?.focus({ preventScroll: true }); };
 function render() {
-  setOn('.rail button[data-view]', b => b.dataset.view === S.view);
+  setOn('.rail button[data-view]', b => b.dataset.view === (S.view === 'wifi' ? 'radios' : S.view));
   document.querySelectorAll('.rail button[data-view]').forEach(b => { b.removeAttribute('aria-pressed'); if (b.classList.contains('on')) b.setAttribute('aria-current', 'page'); else b.removeAttribute('aria-current'); });
   document.querySelectorAll('.view').forEach(v => v.classList.toggle('on', v.id === 'v-' + S.view));
   if (!D) return;
   $('brandTitle').textContent = D.router.model || '';
-  keep({ dash: drawDash, clients: () => { drawFilters(); drawList(); drawDetail(); }, topo: drawTopo, radios: drawRadios, flows: drawFlows, logs: () => { drawEvents(); drawDays(); }, settings: drawSettings, ins: () => window.LK_INS && window.LK_INS.draw(), map: () => window.LK_MAP && window.LK_MAP.draw() }[S.view]);
+  keep({ dash: drawDash, clients: () => { drawFilters(); drawList(); drawDetail(); }, topo: drawTopo, radios: drawRadios, flows: drawFlows, logs: () => { drawEvents(); drawDays(); }, settings: drawSettings, ins: () => window.LK_INS && window.LK_INS.draw(), map: () => window.LK_MAP && window.LK_MAP.draw(), wifi: () => window.LK_WIFI && window.LK_WIFI.draw() }[S.view]);
 }
 let listTop = 0;
 const go = (view, mac) => {

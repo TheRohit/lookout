@@ -19,9 +19,6 @@ const obj = o => o && typeof o === 'object' && !Array.isArray(o) ? o : {};
 const sum = o => Object.values(obj(o)).reduce((a, b) => a + (+b || 0), 0);
 const add = (a, b) => { Object.entries(obj(b)).forEach(([k, v]) => a[k] = (a[k] || 0) + (+v || 0)); return a; };
 const dkey = d => `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
-const OWNAPP = { Google: 'Google', Meta: 'Facebook', Apple: 'Apple', Microsoft: 'Microsoft', Amazon: 'Amazon', Netflix: 'Netflix', Valve: 'Steam',
-  'Riot Games': 'Riot Games', X: 'X', GitHub: 'GitHub', Spotify: 'Spotify', Discord: 'Discord', Zoom: 'Zoom', Telegram: 'Telegram', Xiaomi: 'Xiaomi',
-  Samsung: 'Samsung', Sony: 'PlayStation' };
 
 /* land dots, resampled so they keep the same ground spacing at every latitude */
 const LAND = [];
@@ -135,7 +132,7 @@ function paint(force) {
     <div class="card2"><div class="th"><h2>Countries</h2><span class="note">tap one to turn the globe</span></div>
       <div class="xrows tap" id="mCtry">${ctry.slice(0, 10).map(([cc, v]) => `<div data-cc="${esc(cc)}"><button class="nm"><span class="flag">${flag(cc)}</span><span>${esc(cname(cc))}</span><span class="icons">${M.dev ? '' : appsOf(cc)}</span></button><div class="bar" data-tip="${esc(`<b>${esc(cname(cc))}</b> · ${pf(pct(v, T))}`)}"><b style="width:${v / cMax * 100}%"></b></div><span class="v">${pf(pct(v, T))}</span></div>`).join('')}</div></div>
     <div class="card2"><div class="th"><h2>Who runs the servers</h2></div>
-      <div class="xrows">${own.map(([k, v]) => `<div><span class="nm"><span class="icons">${L.appTile(OWNAPP[k] || k, 11, 'mini')}</span><span>${esc(k)}</span></span><div class="bar" data-tip="${esc(`<b>${esc(k)}</b> · ${pf(pct(v, T))}`)}"><b style="width:${v / oMax * 100}%"></b></div><span class="v">${pf(pct(v, T))}</span></div>`).join('')}
+      <div class="xrows">${own.map(([k, v]) => `<div><span class="nm"><span class="icons">${L.appTile(k, 11, 'mini')}</span><span>${esc(k)}</span></span><div class="bar" data-tip="${esc(`<b>${esc(k)}</b> · ${pf(pct(v, T))}`)}"><b style="width:${v / oMax * 100}%"></b></div><span class="v">${pf(pct(v, T))}</span></div>`).join('')}
         ${else_ > 0 ? `<div><span class="nm"><span>Everyone else</span></span><div class="bar"><b style="width:${else_ / oMax * 100}%;background:var(--cat-o)"></b></div><span class="v">${pf(pct(else_, T))}</span></div>` : ''}</div></div>
   </div>
   <div class="note foot">Estimated share of data: each device's traffic is split across the services it has open (the router's hardware doesn't count bytes per connection). Places that answer within 35 ms are counted as ${HOMENAME}, because shared CDN addresses are often registered abroad. <a href="https://db-ip.com" target="_blank" rel="noopener">IP Geolocation by DB-IP</a> (CC BY 4.0); network owners from iptoasn.com; map from Natural Earth.</div>`;

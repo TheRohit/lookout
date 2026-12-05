@@ -99,9 +99,9 @@ def ins():
 GEOAPP = {'YouTube': [('IN', 'Airtel', .55), ('IN', 'Google', .4), ('SG', 'Google', .05)], 'Netflix': [('IN', 'Airtel', .8), ('IN', 'Netflix', .2)],
           'JioHotstar': [('IN', 'Akamai', .7), ('IN', 'Airtel', .3)], 'Steam': [('IN', 'Valve', .3), ('SG', 'Valve', .5), ('US', 'Akamai', .2)],
           'Riot Games': [('SG', 'Riot Games', .7), ('IN', 'Amazon', .3)], 'Discord': [('IN', 'Cloudflare', .5), ('US', 'Google', .5)],
-          'GitHub': [('US', 'GitHub', .6), ('US', 'Fastly', .4)], 'Claude': [('US', 'Google', .7), ('US', 'Cloudflare', .3)], 'T3 Code': [('US', 'Amazon', .6), ('DE', 'Hetzner', .4)],
+          'GitHub': [('US', 'GitHub', .4), ('US', 'Fastly', .3), ('US', 'Cloudflare', .3)], 'Claude': [('US', 'Google', .7), ('US', 'Cloudflare', .3)], 'T3 Code': [('US', 'Amazon', .6), ('DE', 'Hetzner', .4)],
           'Spotify': [('NL', 'Google', .5), ('IN', 'Fastly', .5)], 'Slack': [('IN', 'Amazon', .5), ('US', 'Amazon', .5)], 'Instagram': [('IN', 'Meta', .6), ('SG', 'Meta', .4)],
-          'WhatsApp': [('IN', 'Meta', .5), ('SG', 'Meta', .5)], 'X': [('US', 'X', .6), ('IN', 'Fastly', .4)], '~other': [('IN', 'Jio', .3), ('IE', 'Microsoft', .3), ('JP', '~', .2), ('--', '~', .2)],
+          'WhatsApp': [('IN', 'Meta', .5), ('SG', 'Meta', .5)], 'X': [('US', 'X', .5), ('IN', 'Fastly', .3), ('IN', 'Apple', .2)], '~other': [('IN', 'Jio', .3), ('IE', 'Microsoft', .3), ('JP', 'Oracle', .1), ('JP', '~', .1), ('--', '~', .2)],
           '~bulk': [('US', 'Microsoft', .6), ('IN', 'Akamai', .4)]}
 def geomock(r, dev):
     g = {'c': {}, 'o': {}, 'ca': {}, 'dg': {}}
@@ -113,6 +113,24 @@ def geomock(r, dev):
                 for d in (g, dg): d['c'][cc] = d['c'].get(cc, 0) + b; d['o'][o] = d['o'].get(o, 0) + b
                 ca = g['ca'].setdefault(cc, {}); ca[a] = ca.get(a, 0) + b
     return g
+# Wi-Fi coverage: the phone "walks" between rooms; MOCK_WIFI=none pretends the page is opened remotely
+WIFI = {'rooms': [{'n': 'Living room', 'r': {'5': {'sig': -41, 'link': 1201, 'rt': 2.1, 'dev': '7e:29:99:fd:af:e5', 't': 0}, '2.4': {'sig': -35, 'dev': '7e:29:99:fd:af:e5', 't': 0}}},
+                  {'n': 'Bedroom', 'r': {'5': {'sig': -63, 'link': 720, 'rt': 4.0, 'dev': '7e:29:99:fd:af:e5', 't': 0}}},
+                  {'n': "Roommate's room", 'r': {'5': {'sig': -74, 'link': 156, 'rt': 14.2, 'dev': '7e:29:99:fd:af:e5', 't': 0}, '2.4': {'sig': -64, 'dev': '7e:29:99:fd:af:e5', 't': 0}}},
+                  {'n': 'Balcony', 'r': {}}]}
+WTX = [1000, 40]
+def wifi(op, body):
+    if op == 'wifi_save':
+        n = str(body.get('room', ''))[:32]; r = next((x for x in WIFI['rooms'] if x['n'] == n), None)
+        if not r: r = {'n': n, 'r': {}}; WIFI['rooms'].append(r)
+        if not body.get('only'): r['r'][str(body.get('band'))] = {'sig': round(body['sig']), 'link': body.get('link'), 'rt': body.get('rt'), 'dev': body.get('dev'), 't': int(time.time())}
+        return WIFI
+    if op == 'wifi_del':
+        WIFI['rooms'] = [x for x in WIFI['rooms'] if x['n'] != body.get('room')]; return WIFI
+    if os.environ.get('MOCK_WIFI') == 'none': return {'rooms': WIFI['rooms']}
+    WTX[0] += random.randint(40, 120); WTX[1] += random.randint(0, 9)
+    return {'rooms': WIFI['rooms'], 'ip': '192.168.1.15', 'mac': '7e:29:99:fd:af:e5',
+            'sta': {'sig': random.randint(-73, -68), 'band': '5', 'ssid': 'wifi-6-5G', 'link': random.choice([292, 324, 360]), 'txp': WTX[0], 'txr': WTX[1], 'idle': 20}}
 def state():
     t = time.time()
     s = json.loads(json.dumps(FX))
@@ -194,6 +212,7 @@ class H(SimpleHTTPRequestHandler):
         if not self.auth(): return self.j(401, {'error': 'key'})
         q = parse_qs(u.query); op = q.get('op', ['state'])[0]
         if op == 'state': return self.j(200, state())
+        if op == 'wifi': return self.j(200, wifi(op, {}))
         if op == 'ins':
             if os.environ.get('MOCK_INS') == 'none': return self.j(404, {'error': 'no insights yet'})
             return self.j(200, ins())
@@ -217,6 +236,7 @@ class H(SimpleHTTPRequestHandler):
             self.send_response(200); self.send_header('Content-Type', 'application/vnd.tcpdump.pcap'); self.send_header('Content-Disposition', f'attachment; filename="{m.replace(":","")}.pcap"'); self.end_headers(); self.wfile.write(b); return
         if method != 'POST': return self.j(405, {'error': 'POST required'})
         n = int(self.headers.get('Content-Length', 0) or 0); body = json.loads(self.rfile.read(n) or b'{}')
+        if op in ('wifi_save', 'wifi_del'): return self.j(200, wifi(op, body))
         if op == 'adblock':
             AB['on'] = bool(body.get('on')); AB['since'] = time.time(); return self.j(200, {'ok': True, 'on': AB['on']})
         if op == 'adblock_update': return self.j(200, {'ok': True})

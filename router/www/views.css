@@ -270,3 +270,57 @@
   .nv .waf.w100 .dots{--wr:10; --wd:6px}
 }
 @media (max-width:760px),(pointer:coarse){ .nv .xpill.sm{height:32px} }
+
+/* ---------- Wi-Fi coverage ---------- */
+.nv .whero{display:flex; align-items:flex-end; justify-content:space-between; gap:var(--s4) var(--s8,32px); flex-wrap:wrap; margin-top:var(--s2)}
+.nv .whero .num.na{color:var(--t3)}
+.nv .meas{display:flex; gap:var(--s3); align-items:center; flex:0 1 470px; min-width:0}
+.nv .meas .note{white-space:nowrap}
+.nv .meas .btn2:disabled{opacity:.45; cursor:default}
+.nv .prog{flex:1; min-width:72px; height:6px; border-radius:999px; background:var(--track); overflow:hidden; box-shadow:inset 0 0 0 1px var(--hair)}
+.nv .prog b{display:block; height:100%; width:0; background:var(--t1); border-radius:999px; transition:width 1s linear}
+.nv .gauge{position:relative; padding-top:var(--s2); margin-top:var(--s2)}
+.nv .gauge .gbar{position:relative; height:16px; border-radius:999px; overflow:hidden; background:linear-gradient(90deg,var(--drop) 0%,var(--slow) 25%,#E9D45A 38%,var(--ok) 58%,var(--ok) 100%)}
+.nv .gauge .gbar i{position:absolute; top:0; bottom:0; width:2px; margin-left:-1px; background:var(--page)}
+.nv .gauge .mk{position:absolute; top:0; width:6px; height:32px; border-radius:3px; background:var(--t1); box-shadow:0 0 0 3px var(--page); transform:translateX(-50%); transition:left .5s cubic-bezier(.2,.8,.2,1)}
+.nv .gauge .mk[hidden]{display:none}
+.nv .gauge .ticks{position:relative; height:38px; margin-top:var(--s3)}
+.nv .gauge .ticks i{position:absolute; top:0; transform:translateX(-50%); font-style:normal; font-size:var(--fs-micro); line-height:14px; color:var(--t3); white-space:nowrap}
+.nv .gauge .ticks i.t0{transform:none} .nv .gauge .ticks i.t9{transform:translateX(-100%)}
+.nv .gauge .ticks span{position:absolute; top:18px; text-align:center; font-size:var(--fs-cap); line-height:18px; color:var(--t3); white-space:nowrap; transition:color .2s}
+.nv .gauge .ticks span.on{color:var(--t1); font-weight:600}
+.nv .chips{display:flex; gap:var(--s2); flex-wrap:wrap; flex:1 1 0; min-width:0; align-items:center}
+.nv .chip{flex:none; height:var(--ctl); padding:0 14px; border-radius:var(--r-pill); border:0; background:var(--tile); box-shadow:var(--lift); color:var(--t2); font:inherit; font-weight:500; cursor:pointer; white-space:nowrap; transition:box-shadow .15s, transform .1s}
+.nv .chip:hover{color:var(--t1); box-shadow:var(--lift-h)}
+.nv .chip.on{background:var(--t1); color:var(--tile); box-shadow:none}
+.nv .chip.add{background:none; box-shadow:none; border:1px dashed var(--hair-2); color:var(--t2)}
+.nv .chip.add:hover{border-color:var(--t3)}
+.nv .chip:focus-visible,.nv .chipin:focus-visible{outline:2px solid var(--pin); outline-offset:2px}
+.nv .chipin{flex:none; height:var(--ctl); width:180px; padding:0 14px; border-radius:var(--r-pill); border:1px solid var(--hair-2); background:var(--inset); color:var(--t1); font:inherit}
+.nv .wgrid{grid-template-columns:minmax(0,1.25fr) minmax(0,1fr); margin-top:var(--s2)}
+.nv .rooms{--pg:36px}
+.nv .rooms .pc .trk{--ph:148px}
+.nv .rooms .pc .trk.pair{gap:4px}
+.nv .rooms .pc .trk.pair > span{--pw:12px}
+.nv .rooms .pc .lb{font-size:var(--fs-cap); color:var(--t2); white-space:normal; text-align:center; height:32px; line-height:16px; max-width:100%; overflow:hidden}
+.nv .todo{display:grid; gap:var(--s2); flex:1; grid-auto-rows:minmax(min-content,auto); align-content:start}
+.nv .inset.xr{grid-template-columns:18px minmax(0,1fr); gap:var(--s3); padding:var(--s3) var(--s4) var(--s3) var(--s3)}
+.nv .inset.xr .si{margin-top:1px; width:18px; height:18px}
+.nv .inset.xr small{color:var(--t2); margin-top:2px}
+.nv .rlist{display:grid}
+.nv .rlist > div{display:grid; grid-template-columns:minmax(0,1fr) auto auto; gap:var(--s3); align-items:center; min-height:40px; border-top:1px solid var(--hair)}
+.nv .rlist > div:first-child{border-top:0}
+.nv .rlist .v{color:var(--t2); font-size:var(--fs-cap); font-variant-numeric:tabular-nums; white-space:nowrap}
+.nv .rlist .icbtn{width:28px; height:28px}
+.nv .rlist > div > span:first-child{font-weight:500}
+@media (max-width:760px){ .nv .rlist > div{grid-template-columns:minmax(0,1fr) auto; padding:var(--s2) 0} .nv .rlist .v{grid-column:1; grid-row:2; white-space:normal} .nv .rlist .icbtn{grid-column:2; grid-row:1 / span 2} }
+@media (max-width:760px){
+  .nv .chips{flex-wrap:nowrap; overflow-x:auto; scrollbar-width:none; padding:var(--s1); margin:calc(var(--s1) * -1); padding-right:28px; -webkit-mask-image:linear-gradient(to right,#000 calc(100% - 28px),transparent); mask-image:linear-gradient(to right,#000 calc(100% - 28px),transparent)}
+  .nv .chips::-webkit-scrollbar{display:none}
+  .nv .meas{flex:1 1 100%; flex-wrap:wrap}
+  .nv .meas .note{flex-basis:100%; white-space:normal}
+  .nv .wgrid{grid-template-columns:minmax(0,1fr)}
+  .nv .rooms{--pg:26px}
+  .nv .rooms .pc .trk.pair > span{--pw:10px}
+  .nv .rooms .pc .lb{font-size:var(--fs-micro); letter-spacing:-.02em}
+}
