@@ -1,0 +1,220 @@
+/* lookout: styles for the newer pages (Insights; later the data map and Wi-Fi coverage).
+   Everything is scoped to .nv, so the older pages keep their own look.
+   Soft surfaces: the page is a pale sheet, tiles float on it with a hairline ring and a
+   barely-there lift. Status keeps its own four colours, always with an icon.
+   Categories: validated order, CVD-checked in both modes.
+   Space: 4px base (4 8 12 16 20 24 32 40). Radius: card 20 > inset 12 > control 10 > pill.
+   Type: hero 56 / headline 28 / stat 22 / title 14 / body 13 / caption 12 / micro 11. */
+.nv{
+  --page:#F4F5F7; --tile:#FFFFFF; --inset:#F4F5F7; --hair:rgba(17,24,39,.06); --hair-2:rgba(17,24,39,.14);
+  --lift:0 0 0 1px var(--hair), 0 1px 2px rgba(17,24,39,.04), 0 8px 24px -12px rgba(17,24,39,.10);
+  --lift-h:0 0 0 1px var(--hair-2), 0 1px 2px rgba(17,24,39,.05), 0 8px 24px -12px rgba(17,24,39,.14);
+  --pop:0 0 0 1px var(--hair), 0 12px 32px -8px rgba(17,24,39,.22);
+  --track:#EEF0F3; --dot-idle:#E9EBEF;
+  --ok:#2FB65F; --slow:#E8A317; --drop:#E5484D; --off:#B3B9C2;
+  --pin:#3B8BF0; --pin-soft:#BFD8FA;
+  --cat-1:#257de0; --cat-2:#f47230; --cat-3:#00b894; --cat-4:#f2a600; --cat-5:#ee7fac; --cat-o:#B9BEC7;
+  --seq-1:#D3E5FD; --seq-2:#9CC5FA; --seq-3:#4F96F2; --seq-4:#1767D6;
+  --tip-bg:#1D1F23; --tip-t:#fff;
+  --s1:4px; --s2:8px; --s3:12px; --s4:16px; --s5:20px; --s6:24px; --s8:32px; --s10:40px;
+  --r-card:20px; --r-in:12px; --r-ctl:10px; --r-pill:999px;
+  --fs-hero:56px; --fs-head:28px; --fs-stat:22px; --fs-title:14px; --fs-body:13px; --fs-cap:12px; --fs-micro:11px;
+  --ctl:36px; --gut:24px;
+}
+:root[data-theme="dark"] .nv{
+  --page:#0E0F11; --tile:#18191C; --inset:#212327; --hair:rgba(255,255,255,.08); --hair-2:rgba(255,255,255,.18);
+  --lift:0 0 0 1px var(--hair), inset 0 1px 0 rgba(255,255,255,.03);
+  --lift-h:0 0 0 1px var(--hair-2), inset 0 1px 0 rgba(255,255,255,.03);
+  --pop:0 0 0 1px var(--hair-2), 0 16px 40px -8px rgba(0,0,0,.7);
+  --track:#26282D; --dot-idle:#26282D;
+  --ok:#3FD072; --slow:#F2B33D; --drop:#FF6B6B; --off:#5A6069;
+  --pin:#4C9BFF; --pin-soft:#22416E;
+  --cat-1:#338ced; --cat-2:#e76624; --cat-3:#00a888; --cat-4:#d28e05; --cat-5:#e24d8b; --cat-o:#5D636C;
+  --seq-1:#1D2C44; --seq-2:#22477F; --seq-3:#2F72D6; --seq-4:#63A6FF;
+  --tip-bg:#E8E9EB; --tip-t:#121315;
+}
+
+/* ---------- shell ---------- */
+.view.nv{padding:0; background:var(--page); min-height:100%} .view.nv.on{display:block}
+.nv .col{max-width:1024px; margin:0 auto; padding:var(--s6) var(--gut) 80px; display:grid; grid-template-columns:minmax(0,1fr); gap:var(--s4); font-size:var(--fs-body); line-height:20px}
+.nv .fbar{display:flex; gap:var(--s2); align-items:center; flex-wrap:wrap}
+.nv .fbar .sp{flex:1}
+.nv .xpill{height:var(--ctl); padding:0 14px 0 12px; border-radius:var(--r-pill); border:0; background:var(--tile); box-shadow:var(--lift); color:var(--t1); display:inline-flex; align-items:center; gap:var(--s2); font:inherit; font-weight:500; cursor:pointer; white-space:nowrap; transition:box-shadow .15s, transform .1s}
+.nv .xpill svg{width:16px; height:16px; fill:none; stroke:currentColor; stroke-width:1.7; stroke-linecap:round; stroke-linejoin:round; flex:none; color:var(--t2)}
+.nv .xpill .chev{width:12px; height:12px; color:var(--t3); margin-left:-2px}
+.nv .xpill:hover,.nv .xpill[aria-expanded="true"]{box-shadow:var(--lift-h)}
+.nv .xpill:active,.nv .btn2:active{transform:scale(.98)}
+.nv .icbtn{position:relative; width:var(--ctl); height:var(--ctl); border-radius:50%; border:0; background:var(--tile); box-shadow:var(--lift); color:var(--t2); display:grid; place-items:center; cursor:pointer; flex:none; transition:box-shadow .15s, color .15s}
+.nv .icbtn svg{width:16px; height:16px; fill:currentColor}
+.nv .icbtn:hover,.nv .icbtn[aria-expanded="true"]{color:var(--t1); box-shadow:var(--lift-h)}
+.nv .xpill:focus-visible,.nv .icbtn:focus-visible,.nv .btn2:focus-visible,.nv.menu button:focus-visible,.nv [data-tip]:focus-visible{outline:2px solid var(--pin); outline-offset:2px}
+.nv.menu{position:absolute; z-index:50; min-width:200px; background:var(--tile); color:var(--t1); border-radius:14px; box-shadow:var(--pop); padding:var(--s1); display:none; font-size:var(--fs-body); font-family:var(--font)}
+.nv.menu.on{display:block}
+.nv.menu button{display:flex; align-items:center; gap:var(--s2); width:100%; min-height:36px; padding:0 10px; border:0; border-radius:var(--r-ctl); background:none; color:var(--t1); font:inherit; text-align:left; cursor:pointer; white-space:nowrap}
+.nv.menu button:hover{background:var(--inset)}
+.nv.menu button.on{font-weight:500}
+.nv.menu .ck{margin-left:auto; padding-left:var(--s3); visibility:hidden; flex:none}
+.nv.menu button.on .ck{visibility:visible}
+.nv.menu .ms{height:1px; background:var(--hair); margin:var(--s1) 6px}
+
+/* type levels */
+.nv .hero{display:grid; gap:var(--s2); justify-items:start}
+.nv .num{font-size:var(--fs-hero); line-height:1; font-weight:600; letter-spacing:-.045em; white-space:nowrap}
+.nv .num small{font-size:20px; font-weight:500; color:var(--t2); letter-spacing:-.01em; margin-left:6px}
+.nv .cap{color:var(--t2); font-size:14px; line-height:20px; text-wrap:pretty}
+.nv .cap b{color:var(--t1); font-weight:500}
+.nv .cap .dt{color:var(--t3); margin:0 6px}
+.nv .xbig{font-size:var(--fs-head); line-height:32px; font-weight:600; letter-spacing:-.03em}
+.nv .sub{font-size:var(--fs-body); line-height:20px; color:var(--t2); text-wrap:pretty}
+.nv .xstat{display:grid; gap:2px}
+.nv .note{font-size:var(--fs-cap); line-height:18px; color:var(--t3); text-wrap:pretty}
+.nv .xhero{display:grid; gap:var(--s5); margin:var(--s2) 0}
+
+/* cards */
+.nv .card2{background:var(--tile); border-radius:var(--r-card); box-shadow:var(--lift); padding:var(--s5); display:flex; flex-direction:column; gap:var(--s4); min-width:0}
+.nv .card2 > .end{margin-top:auto}
+.nv .th{display:flex; align-items:center; flex-wrap:wrap; gap:var(--s1) var(--s2); min-height:28px}
+.nv .th h2{white-space:nowrap}
+.nv .th h2{font-size:var(--fs-title); line-height:20px; font-weight:600; margin:0; letter-spacing:-.006em}
+.nv .th .note{padding-top:1px}
+.nv .th .r{margin-left:auto; display:flex; gap:var(--s2); align-items:center}
+.nv .g2{display:grid; grid-template-columns:minmax(0,1fr) minmax(0,1fr); gap:var(--s4)}
+.nv .g2.open{align-items:start}
+.nv .xsplit{display:grid; grid-template-columns:260px minmax(0,1fr); gap:var(--s8); align-items:stretch}
+.nv .xsplit > .lead{display:flex; flex-direction:column; justify-content:space-between; gap:var(--s4); min-width:0}
+.nv .xbody{display:flex; flex-direction:column; gap:var(--s4); flex:1; min-width:0}
+.nv .xbody > .end{margin-top:auto}
+.nv .insets{display:grid; grid-template-columns:repeat(3,minmax(0,1fr)); gap:var(--s2)}
+.nv .inset{background:var(--inset); border-radius:var(--r-in); padding:var(--s3); display:grid; gap:var(--s2); align-content:start; min-width:0}
+.nv .inset b{font-weight:500; display:block}
+.nv .inset small{color:var(--t3); font-size:var(--fs-cap); line-height:18px; display:block}
+.nv .inset small.q{color:var(--t2)}
+.nv .legend{display:flex; gap:var(--s1) var(--s4); flex-wrap:wrap}
+.nv .lg{display:inline-flex; align-items:center; gap:6px; color:var(--t2); font-size:var(--fs-cap); line-height:18px; white-space:nowrap}
+.nv .lg i{width:8px; height:8px; border-radius:50%; display:inline-block; flex:none}
+.nv .lg i.dsh{width:14px; height:0; border-radius:0; border-top:1.5px dashed var(--t3); opacity:.7}
+.nv .lg .si{width:12px; height:12px}
+.nv.xtip{position:fixed; z-index:99; left:0; top:0; max-width:min(320px, calc(100vw - 16px)); pointer-events:none; background:var(--tip-bg); color:var(--tip-t); padding:6px 10px; border-radius:8px; font-size:var(--fs-cap); line-height:17px; font-family:var(--font); white-space:normal; overflow-wrap:anywhere; opacity:0; transform:translateY(2px); transition:opacity .12s, transform .12s; box-shadow:0 6px 16px -6px rgba(0,0,0,.3)}
+.nv.xtip.on{opacity:1; transform:none}
+.nv.xtip b{font-weight:600}
+.nv .si{width:14px; height:14px; display:block; flex:none}
+.nv .btn2{height:var(--ctl); padding:0 var(--s4); border-radius:var(--r-pill); border:0; background:var(--t1); color:var(--tile); font:inherit; font-weight:500; cursor:pointer; align-self:flex-start; justify-self:start; white-space:nowrap; transition:opacity .15s, transform .1s, background .15s}
+.nv .btn2:hover{opacity:.86}
+.nv .btn2.ghost{background:var(--tile); color:var(--t1); box-shadow:0 0 0 1px var(--hair-2); height:32px; padding:0 14px}
+.nv .btn2.ghost:hover{opacity:1; background:var(--inset)}
+.nv .wait{display:grid; gap:var(--s2); justify-items:start; padding:var(--s2) 0}
+.nv .wait .xbig{color:var(--t1)}
+.nv .nod{display:grid; place-items:center; min-height:96px; text-align:center; background:var(--inset); border-radius:var(--r-in); padding:var(--s4)}
+
+/* pill columns: the shared chart mark (thin rounded bars on a faint track).
+   The reference line sits behind the tracks and is labelled in a right gutter. */
+.nv .pcols{position:relative; isolation:isolate; display:grid; grid-auto-flow:column; grid-auto-columns:minmax(0,1fr); align-items:end; padding-right:var(--pg,0px)}
+.nv .pc{position:relative; z-index:1; display:grid; justify-items:center; gap:var(--s2); min-width:0; border-radius:6px}
+.nv .pc:focus-visible{outline:0}
+.nv .pc .trk{position:relative; width:var(--pw,10px); height:var(--ph,110px); border-radius:999px; background:var(--track); overflow:hidden; transition:box-shadow .12s}
+.nv .pc .trk.pair{background:none; overflow:visible; display:flex; gap:3px; width:auto}
+.nv .pc .trk.pair > span{position:relative; width:var(--pw,8px); height:100%; border-radius:999px; background:var(--track); overflow:hidden; display:block}
+.nv .pc .f{position:absolute; left:0; right:0; bottom:0; border-radius:999px; min-height:var(--pw,8px)}
+.nv .pc .f.z{min-height:0}
+.nv .pc .trk.gone{background:var(--bgc,var(--tile)); box-shadow:inset 0 0 0 1.5px var(--track)}
+.nv .pc .si.no{visibility:hidden}
+.nv .pc.nd .trk{opacity:.55}
+.nv .pc .lb{font-size:var(--fs-micro); color:var(--t3); white-space:nowrap; height:14px; line-height:14px}
+.nv .pc.cur .lb{color:var(--t1); font-weight:600}
+.nv .thr{position:absolute; z-index:0; left:0; right:0; border-top:1px dashed var(--line-2); pointer-events:none}
+.nv .thr span{position:absolute; right:0; bottom:3px; font-size:var(--fs-micro); line-height:14px; color:var(--t3); white-space:nowrap}
+.nv .pc:hover .trk:not(.pair),.nv .pc:focus-visible .trk:not(.pair),.nv .pc:hover .trk.pair > span,.nv .pc:focus-visible .trk.pair > span{box-shadow:0 0 0 2px var(--bgc,var(--tile)), 0 0 0 3.5px var(--line-2)}
+.nv .pc:hover .trk.gone,.nv .pc:focus-visible .trk.gone{box-shadow:inset 0 0 0 1.5px var(--line-2)}
+
+/* dot matrices */
+.nv .dots{display:grid; gap:4px}
+.nv .dots i{display:block; width:100%; aspect-ratio:1; border-radius:50%; background:var(--dot-idle)}
+.nv .xhm{display:grid; grid-template-columns:28px minmax(0,1fr); gap:var(--s2); align-items:center}
+.nv .xhm > span{font-size:var(--fs-micro); line-height:14px; color:var(--t3)}
+.nv .xhm .dots{grid-template-columns:repeat(24,minmax(0,1fr)); gap:6px}
+.nv .xhm .dots i{max-width:16px; justify-self:center; transition:box-shadow .1s}
+.nv .dots i.s1{background:var(--seq-1)} .nv .dots i.s2{background:var(--seq-2)} .nv .dots i.s3{background:var(--seq-3)} .nv .dots i.s4{background:var(--seq-4)}
+.nv .xhm .dots i:hover{box-shadow:0 0 0 2px var(--tile), 0 0 0 3.5px var(--t1)}
+.nv .hmx{display:grid; grid-template-columns:repeat(24,minmax(0,1fr)); gap:6px; justify-items:center; font-size:var(--fs-micro); line-height:14px; color:var(--t3); white-space:nowrap; margin-top:2px}
+.nv .hmx span{min-width:0; display:grid; justify-items:center}
+.nv .scale{display:flex; gap:var(--s2); align-items:center}
+.nv .scale .dots{grid-template-columns:repeat(5,10px); gap:4px}
+.nv .waf{display:grid; grid-template-columns:repeat(3,minmax(0,1fr)); gap:var(--s5)}
+.nv .waf .xbig{font-size:var(--fs-stat); line-height:28px; letter-spacing:-.025em}
+.nv .waf .k{font-size:var(--fs-body); line-height:20px; color:var(--t2); margin-bottom:var(--s3)}
+.nv .waf .dots{--wd:8px; grid-auto-flow:column; grid-template-rows:repeat(var(--wr,5),var(--wd)); grid-auto-columns:var(--wd); justify-content:space-between; gap:4px 0; max-width:calc(50 / var(--wr,5) * (var(--wd) + 5px))}
+.nv .waf .dots i{width:var(--wd); height:var(--wd); aspect-ratio:auto}
+
+/* lists: icon / name / bar / value on one shared grid */
+.nv .xlist{display:grid}
+.nv .xrow{display:grid; grid-template-columns:28px 112px minmax(0,1fr) 60px; column-gap:var(--s3); align-items:center; min-height:40px}
+.nv .xrow .nm{white-space:nowrap; overflow:hidden; text-overflow:ellipsis}
+.nv .xrow .trk{height:8px; border-radius:999px; background:var(--track); overflow:hidden}
+.nv .xrow .trk > b{display:block; height:100%; min-width:3px; border-radius:999px}
+.nv .xrow .v{text-align:right; color:var(--t2); font-size:var(--fs-cap); font-variant-numeric:tabular-nums; white-space:nowrap}
+.nv .seg8{display:flex; gap:2px; height:100%; min-width:3px; border-radius:999px; overflow:hidden}
+.nv .seg8 b{display:block; height:100%; min-width:2px}
+.nv .seg8 b:focus-visible{outline:0; filter:brightness(.82)}
+.nv .xlist > .legend{min-height:40px; align-content:center; align-items:center}
+.nv .xrow .atile.md{color:var(--t2)}
+.nv .xrow .atile.dv{background:var(--inset); box-shadow:none}
+.nv .atile svg.brand,.nv .xpill svg.brand,.nv.menu svg.brand{stroke:none}
+.nv.menu .mic{display:grid; place-items:center; width:20px; flex:none; color:var(--t2)}
+.nv.menu .mic svg.li{width:16px; height:16px; fill:none; stroke:currentColor; stroke-width:1.7}
+.nv .xrow .atile.md svg.li{fill:none; stroke:currentColor; stroke-width:1.7}
+
+/* ---------- insights ---------- */
+.nv .days{--pg:44px; --bgc:var(--page)}
+.nv .days .pc .trk{--pw:10px; --ph:128px}
+.nv .days .pc .si{width:12px; height:12px}
+.nv .days .pc{gap:6px}
+.nv .days .pc .lb{margin-top:2px}
+.nv .days.n7 .pc .trk{--pw:14px}
+.nv .hrs{--pg:36px}
+.nv .hrs .pc .trk{--pw:8px; --ph:96px}
+.nv .mon{--pg:0px}
+.nv .mon .pc .trk{--ph:148px}
+.nv .mon .pc .trk.pair > span{--pw:5px}
+.nv .mon .pc .trk.pair{gap:2px}
+.nv .mon.n7 .pc .trk.pair > span{--pw:12px}
+.nv .mon.n7 .pc .trk.pair{gap:4px}
+.nv .draft{background:var(--inset); border-radius:var(--r-in); padding:var(--s3) var(--s4) var(--s4); font-size:var(--fs-body); line-height:20px; color:var(--t2); display:none; gap:var(--s3)}
+.nv .draft.on{display:grid}
+.nv .draft p{margin:0; text-wrap:pretty; user-select:text}
+
+@media (max-width:760px){
+  .nv{--fs-hero:44px; --gut:16px}
+  .nv .col{padding-top:var(--s4); padding-bottom:var(--s10)}
+  .nv .g2,.nv .xsplit{grid-template-columns:minmax(0,1fr)}
+  .nv .xsplit{gap:var(--s4)}
+  .nv .card2{padding:var(--s4)}
+  .nv .th .r.legend{flex-basis:100%; margin-left:0}
+  .nv .num small{font-size:17px}
+  .nv .fbar{gap:6px} .nv .xpill{padding:0 12px 0 10px; gap:6px}
+  .nv .days{--pg:40px}
+  .nv .days .pc .trk{--pw:6px; --ph:104px}
+  .nv .days.n7 .pc .trk{--pw:12px}
+  .nv .days .pc .si{width:9px; height:9px}
+  .nv .days.n7 .pc .si{width:12px; height:12px}
+  .nv .days .pc{gap:5px}
+  .nv .hrs{--pg:32px}
+  .nv .hrs .pc .trk{--pw:6px}
+  .nv .mon .pc .trk.pair > span{--pw:3px}
+  .nv .mon .pc .trk.pair{gap:1px}
+  .nv .mon.n7 .pc .trk.pair > span{--pw:10px}
+  .nv .mon.n7 .pc .trk.pair{gap:3px}
+  .nv .mon .pc .trk{--ph:120px}
+  .nv .xhm .dots,.nv .hmx{gap:3px}
+  .nv .hmx .h3{visibility:hidden}
+  .nv .xrow{grid-template-columns:28px 106px minmax(0,1fr) 56px; column-gap:var(--s2)}
+  .nv .xlist > .legend{min-height:0; padding-bottom:var(--s2)}
+  .nv .waf{gap:var(--s3)}
+  .nv .waf .dots{--wd:6px}
+  .nv .insets{grid-template-columns:minmax(0,1fr)}
+  .nv .insets .inset{grid-template-columns:18px minmax(0,1fr); gap:var(--s3)}
+}
+@media (max-width:760px),(pointer:coarse){
+  .nv{--ctl:40px}
+  .nv.menu button{min-height:44px}
+  .nv .btn2.ghost{height:36px}
+}

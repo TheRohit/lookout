@@ -345,7 +345,11 @@ local function ping(host)
 end
 
 ---------------------------------------------------------------- DNS log
-local dns = { off = 0, byip = {}, apps = {}, ip2dom = {}, ndom = 0, lastq = {}, nlq = 0, recent = {}, recentfg = {} }
+local dns = { off = 0, byip = {}, apps = {}, ip2dom = {}, old = {}, ndom = 0, lastq = {}, nlq = 0, recent = {}, recentfg = {}, cn = nil, cnip = false,
+              -- apps that keep connections open in the background; they never count as time in apps
+              sys = { Apple = true, ["App Store"] = true, iCloud = true, Samsung = true, Microsoft = true, Xiaomi = true, Tuya = true,
+                      Google = true, ["Google Play"] = true, Speedtest = true, Alexa = true, OneDrive = true, Dropbox = true,
+                      ["Google Drive"] = true, Truecaller = true } }
 -- apps phone home while closed (Netflix pings logs.netflix.com every ~30 s); such lookups
 -- shouldn't make an app look "in use"
 -- conntrack prints IPv6 in full (2404:6800:0000:...:005c), dnsmasq in short form (2404:6800::5c)
@@ -378,7 +382,7 @@ local APPMAP = {
   { "SonyLIV", { "sonyliv.com" } },
   { "ZEE5", { "zee5.com" } },
   { "Apple TV", { "tv.apple.com", "hls.itunes.apple.com", "play.itunes.apple.com", "uts-api.itunes.apple.com" } },
-  { "Twitch", { "twitch.tv", "ttvnw.net", "jtvnw.net" } },
+  { "Twitch", { "twitch.tv", "ttvnw.net", "live-video.net", "jtvnw.net" } },
   { "Crunchyroll", { "crunchyroll.com" } },
   { "Vimeo", { "vimeo.com", "vimeocdn.com" } },
   { "Spotify", { "spotify.com", "scdn.co", "spotifycdn.com", "spotifycdn.net" } },
@@ -484,6 +488,31 @@ local function appof(dom)
   end
   return nil
 end
+-- one dnsmasq answer line. An alias is logged as "reply www.x.com is <CNAME>" and the
+-- addresses that follow belong to the name the device asked for, not to the CDN name at
+-- the end of the chain (d123.cloudfront.net, x.l.google.com). Never let a system or
+-- unknown name overwrite an address already known to belong to an app.
+function dns.put(d2, ans)
+  d2 = d2:lower()
+  if ans == "<CNAME>" then
+    if not dns.cn or dns.cnip then dns.cn = d2 end
+    dns.cnip = false
+    return
+  end
+  if not (ans:match("^%d+%.%d+%.%d+%.%d+$") or ans:find(":")) then return end
+  ans = full6(ans)
+  local name = dns.cn or d2
+  dns.cnip = dns.cn ~= nil
+  local had = dns.ip2dom[ans] or dns.old[ans]
+  if had and had ~= name then
+    local a0 = appof(had)
+    if a0 and not dns.sys[a0] then local a1 = appof(name); if not a1 or dns.sys[a1] then return end end
+  end
+  if not dns.ip2dom[ans] then dns.ndom = dns.ndom + 1 end
+  dns.ip2dom[ans] = name
+end
+function dns.name(ip) local n = dns.ip2dom[ip]; if n then return n end
+  n = dns.old[ip]; if n then dns.ip2dom[ip] = n; dns.ndom = dns.ndom + 1 end; return n end
 
 -- 7-day history: one small JSON per day in $DATA/days (per device: bytes, DNS
 -- lookups per domain, app counts). Today's file is rewritten every 30 min;
@@ -522,6 +551,7 @@ local function dnsread()
   dns.off = f:seek(); f:close()
   for line in data:gmatch("[^\n]+") do
     local qt, dom, ip = line:match("query%[(%w+)%] (%S+) from (%S+)")
+    if line:find("query[", 1, true) then dns.cn = nil end
     if qt == "A" and ip and dom ~= "localhost" then
       dom = dom:lower()
       P.today.dns = P.today.dns + 1
@@ -560,15 +590,15 @@ local function dnsread()
         if mac then local dd = daydev(mac); dd.blk = (dd.blk or 0) + 1 end
       elseif kind == "reply" or kind == "cached" then
         if kind == "cached" then P.today.cached = P.today.cached + 1 end
-        if ans:match("^%d+%.%d+%.%d+%.%d+$") or ans:find(":") then
-          ans = full6(ans)
-          if not dns.ip2dom[ans] then dns.ndom = dns.ndom + 1 end
-          dns.ip2dom[ans] = d2:lower()
-        elseif ans == "SERVFAIL" or ans == "REFUSED" then P.today.fail = P.today.fail + 1 end
-      elseif line:find(" forwarded ", 1, true) then P.today.fwd = P.today.fwd + 1 end
+        if ans == "SERVFAIL" or ans == "REFUSED" then P.today.fail = P.today.fail + 1 else dns.put(d2, ans) end
+      else
+        dns.cn = nil
+        if line:find(" forwarded ", 1, true) then P.today.fwd = P.today.fwd + 1 end
+      end
     end
   end
-  if dns.ndom > 12000 then dns.ip2dom = {}; dns.ndom = 0 end  -- IPv6 answers double the entries
+  -- two generations, so a long stream whose address was learned an hour ago keeps its name
+  if dns.ndom > 8000 then dns.old = dns.ip2dom; dns.ip2dom = {}; dns.ndom = 0 end
   if dns.nlq > 4000 then dns.lastq = {}; dns.nlq = 0 end
   if size > 524288 then  -- keep the log small; dnsmasq appends with O_APPEND
     local w = io.open(DNSLOG, "w"); if w then w:close() end; dns.off = 0
@@ -581,11 +611,7 @@ local function dnsseed()
   local f = io.open(DNSLOG, "r"); if not f then return end
   for line in f:lines() do
     local kind, d2, ans = line:match(" (%a+) (%S+) is (%S+)")
-    if (kind == "reply" or kind == "cached") and (ans:match("^%d+%.%d+%.%d+%.%d+$") or ans:find(":")) then
-      ans = full6(ans)
-      if not dns.ip2dom[ans] then dns.ndom = dns.ndom + 1 end
-      dns.ip2dom[ans] = d2:lower()
-    end
+    if kind == "reply" or kind == "cached" then dns.put(d2, ans) else dns.cn = nil end
   end
   dns.off = f:seek(); f:close()
 end
@@ -616,14 +642,15 @@ local function ctscan(v6map)
         local bytes = (tonumber(b1) or 0) + (tonumber(b2) or 0)
         local key = proto .. src .. (line:match("sport=(%d+)") or "") .. dst .. (dport or "")
         seen[key] = true
-        local name = dns.ip2dom[dst] or dst
+        local name = dns.name(dst) or dst
         local app = name ~= dst and appof(name) or nil
         local t = byip[dev]; if not t then t = {}; byip[dev] = t end
         t[#t + 1] = { name, proto, tonumber(dport) or 0, bytes, app }
         -- "using now": open connections per app / site. Byte counters can't be used: the
         -- Realtek hardware fast path forwards most packets without updating conntrack.
         if dport ~= "53" and dport ~= "123" then
-          local u = use[dev]; if not u then u = { apps = {}, sites = {}, ips = 0, sp = {} }; use[dev] = u end
+          local u = use[dev]; if not u then u = { apps = {}, sites = {}, ips = 0, sp = {}, nb = {} }; use[dev] = u end
+          if app and not ct.seen[key] then u.nb[app] = (u.nb[app] or 0) + 1 end  -- new since the last scan
           if app then u.apps[app] = (u.apps[app] or 0) + 1
           elseif name ~= dst then local site = name:match("([^%.]+%.[^%.]+)$") or name; u.sites[site] = (u.sites[site] or 0) + 1
           else u.ips = u.ips + 1; local sp = line:match("sport=(%d+)"); if sp then u.sp[sp] = (u.sp[sp] or 0) + 1 end end
@@ -645,7 +672,7 @@ local function ctscan(v6map)
   local using = {}
   for dev, u in pairs(use) do
     local sp, spn = nil, 0; for p, c in pairs(u.sp) do if c > spn then sp, spn = p, c end end
-    using[dev] = { apps = top(u.apps, 12), sites = top(u.sites, 6), ips = u.ips, p2p = spn >= 15 and { tonumber(sp), spn } or nil }
+    using[dev] = { apps = top(u.apps, 12), sites = top(u.sites, 6), ips = u.ips, p2p = spn >= 15 and { tonumber(sp), spn } or nil, nb = u.nb }
   end
   ct.byip, ct.seen, ct.count, ct.using = byip, seen, n, using
   ct.max = tonumber(readf("/proc/sys/net/netfilter/nf_conntrack_max") or "") or 0
@@ -663,10 +690,164 @@ local sys = { cpuh = {}, memh = {}, flash = {}, ramdisk = {}, data_kb = 0 }
 local lastsave = now()
 local lastsend, lastct, lastping = now(), 0, 0
 
+---------------------------------------------------------------- insights
+-- Small daily rollups for the Insights page, kept 35 days in data/ins.json. The API reads a
+-- copy in /tmp, refreshed every minute while someone is looking (every 10 min otherwise).
+-- Per day:  p/pn/pl  ping to 1.1.1.1 per hour (sum of ms, answered, lost)
+--           i/ia     ping to Airtel's gateway per hour (sum of ms, answered)
+--           dev[mac].h  minutes per hour with traffic;  dev[mac].s  estimated seconds per app
+--           rx/tx    bytes through the WAN
+-- out:  outages { start, end, kind, how }. kind: drop (internet down while the router was on),
+--       power, crash, restart (by Airtel), reboot. down: the outage in progress, if any.
+-- Power cuts: data/hb holds a timestamp written every 2 min; after a restart, the gap between
+-- it and the boot time is time the router was off.
+local INS = loadjson(RUN .. "/ins.json", nil) or loadjson(DATA .. "/ins.json", {})
+INS.v, INS.days, INS.out = 1, INS.days or {}, INS.out or {}
+local insq = { saved_r = 0, saved_d = now(), hb = 0, fails = 0, first_fail = nil, bsince = {}, scan = nil,
+               fr = RUN .. "/ins.json", fd = DATA .. "/ins.json", hbf = DATA .. "/hb",
+               sys = dns.sys, st = {}, usince = {} }
+-- all insights functions live in one table: the main chunk is close to Lua 5.1's 200-local limit
+-- and step() to its 60-upvalue limit
+local insx = {}
+function insx.z24() local a = {}; for i = 1, 24 do a[i] = 0 end; return a end
+function insx.day(ts)
+  local k = os.date("%Y-%m-%d", ts)
+  local d = INS.days[k]
+  if not d then
+    local z = insx.z24
+    d = { p = z(), pn = z(), pl = z(), i = z(), ia = z(), dev = {}, rx = 0, tx = 0 }; INS.days[k] = d
+    local keep = {}; for j = 0, 35 do keep[os.date("%Y-%m-%d", ts - j * 86400)] = true end
+    for kk in pairs(INS.days) do if not keep[kk] then INS.days[kk] = nil end end
+    while #INS.out > 300 do table.remove(INS.out, 1) end
+  end
+  return d, tonumber(os.date("%H", ts)) + 1
+end
+function insx.dev(d, mac) local v = d.dev[mac]; if not v then v = { h = insx.z24(), s = {} }; d.dev[mac] = v end; return v end
+function insx.fmin(s) s = math.floor(s / 60 + 0.5); return s >= 60 and string.format("%d h %d min", math.floor(s / 60), s % 60) or s .. " min" end
+-- internet back: close the outage in progress (blips under 45 s are ignored)
+function insx.up(t)
+  local o = INS.down; if not o then return end
+  INS.down = nil
+  local dur = t - o[1]
+  if dur < 45 then return end
+  INS.out[#INS.out + 1] = { o[1], math.floor(t), o[2], o[3] }
+  if o[2] == "drop" then
+    event("router", "wan", (o[3] == "line" and "Internet line dropped" or "Internet stopped answering") .. " for " .. insx.fmin(dur) .. ".")
+  end
+end
+function insx.ping(t, cf, g, isp)
+  local d, h = insx.day(t)
+  if cf then d.p[h] = r1(d.p[h] + cf); d.pn[h] = d.pn[h] + 1 else d.pl[h] = d.pl[h] + 1 end
+  if isp then d.i[h] = r1(d.i[h] + isp); d.ia[h] = d.ia[h] + 1 end
+  if cf or g then insq.fails, insq.first_fail = 0, nil; insx.up(t)
+  else
+    insq.fails = insq.fails + 1; insq.first_fail = insq.first_fail or math.floor(t)
+    if insq.fails >= 2 and not INS.down then INS.down = { insq.first_fail, "drop", "noinet" } end
+  end
+end
+-- once at startup: was the router off or restarting since the last heartbeat?
+function insx.boot()
+  local up = tonumber((readf("/proc/uptime") or ""):match("^(%S+)")) or 1e9
+  local boot, hb = math.floor(os.time() - up), tonumber(readf(insq.hbf) or "")
+  if not hb or boot <= hb + 30 then return end
+  local kind = "reboot"
+  for _, e in ipairs(P.events) do
+    if e[2] == "router" and e[1] >= hb - 300 and e[1] <= boot + 900 then
+      if e[3] == "crash" then kind = "crash"
+      elseif (e[4] or ""):find("power cut", 1, true) then kind = "power"
+      elseif (e[4] or ""):find("internet provider", 1, true) then kind = "restart" end
+    end
+  end
+  if INS.down then INS.out[#INS.out + 1] = { INS.down[1], hb, INS.down[2], INS.down[3] } end
+  INS.down = { math.min(hb + 60, boot), kind, "boot" }  -- closed by the first answered ping
+end
+-- time in apps, after each conntrack scan. Two questions, answered separately:
+--   is the device in use?  bytes per second from the Wi-Fi counters (a 60 s average too)
+--   which app?             decaying evidence per app: +3 for a foreground lookup since the last
+--                          scan, +1 per new connection (max 4), half-life 3 min. Open connections
+--                          only make an app eligible; their count says nothing (stale tabs).
+-- One app wins each interval and keeps it (sticky) until another shows clearly more activity.
+-- A video app streaming above 40 KB/s holds the time through buffering pauses. Sessions under
+-- 60 s are dropped (background refresh). Big game or package downloads and upload-heavy
+-- backups go to "~bulk", in use with no known app to "~other".
+insq.cls = { YouTube = "v", Netflix = "v", ["Prime Video"] = "v", JioHotstar = "v", ["Disney+"] = "v", SonyLIV = "v",
+  ZEE5 = "v", ["Apple TV"] = "v", Twitch = "v", Crunchyroll = "v", Vimeo = "v", ["GeForce NOW"] = "v",
+  Spotify = "a", ["Apple Music"] = "a", JioSaavn = "a", SoundCloud = "a",
+  Zoom = "c", ["Google Meet"] = "c", Teams = "c",
+  Steam = "g", PlayStation = "g", Xbox = "g", ["Epic Games"] = "g", ["Riot Games"] = "g", BGMI = "g", ["Free Fire"] = "g",
+  ["Call of Duty"] = "g", ["Battle.net"] = "g", EA = "g", Roblox = "g", Minecraft = "g", Ubisoft = "g", Nintendo = "g",
+  Supercell = "g", npm = "b", Docker = "b" }                      -- everything else is "i" (interactive)
+insq.gapok = { v = 120, a = 300, g = 60, c = 30, i = 60, b = 60 }   -- quiet seconds bridged, per class
+function insx.pick(s, u, fg, t0)
+  local open, best, bs, vid, vs = {}, nil, 0, nil, -1
+  for _, a in ipairs(u.apps or {}) do open[a[1]] = true end
+  for a in pairs(open) do if not insq.sys[a] then
+    local add = math.min(u.nb and u.nb[a] or 0, 4) + ((fg[a] or 0) > t0 and 3 or 0)
+    if add > 0 then s.sc[a] = math.min((s.sc[a] or 0) + add, 20); s.ev = true end
+    local sc = s.sc[a] or 0
+    if insq.cls[a] == "v" then
+      if a == s.cur then vid, vs = a, 99 elseif sc > vs then vid, vs = a, sc end
+    elseif sc > bs then best, bs = a, sc end
+  end end
+  local cur = s.cur and open[s.cur] and s.cur or nil
+  if vid and s.e >= 40e3 and bs < 8 and (vid == cur or s.sc[vid] or not best) then return vid end
+  if best and bs >= 2 and (not cur or best == cur or bs >= 1.5 * (s.sc[cur] or 0) + 2) then return best end
+  if vid and not cur and (s.sc[vid] or 0) >= 2 then return vid end
+  return cur
+end
+function insx.screen(t)
+  local t0 = insq.scan; insq.scan = t
+  local b, ub = insq.bsince, insq.usince; insq.bsince, insq.usince = {}, {}
+  local dtc = t0 and (t - t0) or 0
+  if dtc <= 0 or dtc > 120 then insq.st = {}; return end
+  local d, decay, k = insx.day(t), 0.5 ^ (dtc / 180), 1 - 0.5 ^ (dtc / 60)
+  for mac, n in pairs(b) do
+    local ip = mac2ip[mac]
+    local u, fg = ip and ct.using[ip] or {}, ip and dns.recentfg[ip] or {}
+    local s = insq.st[mac]; if not s then s = { e = 0, sc = {}, pend = 0, gap = 0 }; insq.st[mac] = s end
+    local r, up = n / dtc, (ub[mac] or 0) / dtc
+    s.e = s.e + (r - s.e) * k; s.ev = false
+    for a, v in pairs(s.sc) do v = v * decay; s.sc[a] = v > 0.2 and v or nil end
+    local app = insx.pick(s, u, fg, t0)
+    local c = app and (insq.cls[app] or "i")
+    if not (r >= 2000 or s.ev) then app = nil
+    elseif (up > 60e3 and up > 2 * (r - up) and c ~= "c") or (s.e > 300e3 and (c == "g" or c == "b")) then app = "~bulk"
+    elseif not app and s.ev then app = "~other" end
+    if app then
+      if app ~= "~bulk" and app ~= "~other" then s.cur = app end
+      s.pend = s.pend + dtc + s.gap; s.gap = 0
+      if s.live or s.pend >= 60 then
+        local v = insx.dev(d, mac); v.s[app] = (v.s[app] or 0) + math.floor(s.pend + 0.5)
+        s.pend, s.live = 0, true
+      end
+    else
+      s.gap = s.gap + dtc
+      if s.gap > (insq.gapok[insq.cls[s.cur or ""] or "i"]) then s.cur, s.pend, s.gap, s.live = nil, 0, 0, nil end
+    end
+  end
+  for mac in pairs(insq.st) do if not b[mac] then insq.st[mac] = nil end end   -- left the network
+end
+function insx.save(t, live_, force)
+  if ONESHOT then return end
+  if force or t - insq.saved_r >= (live_ and 60 or 600) then writef(insq.fr, jsonc.stringify(INS)); insq.saved_r = t end
+  if force or t - insq.saved_d >= 1800 then writef(insq.fd, jsonc.stringify(INS)); insq.saved_d = t end
+end
+function insx.tick(t, nd)
+  -- the PPP interface disappears when the line drops (only trusted once it has been seen)
+  if nd[WAN] then insq.wanseen = true elseif insq.wanseen and not INS.down then INS.down = { math.floor(t), "drop", "line" } end
+  local d = insx.day(t); d.rx, d.tx = P.today.rx, P.today.tx
+  if not ONESHOT and t - insq.hb >= 120 then writef(insq.hbf, tostring(os.time())); insq.hb = t end
+end
+function insx.pingevery(live_) return (INS.down or insq.fails > 0) and 15 or live_ and 30 or 120 end
+
 local minute = { dev = {}, cpu = 0, mem = 0, n = 0, clients = 0 }
 local function bucket_push(spec, a)
   if spec.k == "h1" then
-    for mac, m in pairs(minute.dev) do uprow("traffic", math.floor(a.start), mac, math.floor(m.d), math.floor(m.u), m.sig) end
+    local idd, ih = insx.day(a.start)
+    for mac, m in pairs(minute.dev) do
+      uprow("traffic", math.floor(a.start), mac, math.floor(m.d), math.floor(m.u), m.sig)
+      if (m.a or 0) >= 20 and m.d + m.u > 150e3 then local v = insx.dev(idd, mac); v.h[ih] = v.h[ih] + 1 end  -- an "online" minute
+    end
     uprow("router", math.floor(a.start), math.floor(a.rx), math.floor(a.tx), minute.n > 0 and r1(minute.cpu / minute.n) or nil,
        minute.n > 0 and r1(minute.mem / minute.n) or nil, a.cn > 0 and math.floor(a.c / a.cn) or 0, minute.clients)
     minute = { dev = {}, cpu = 0, mem = 0, n = 0, clients = 0 }
@@ -844,10 +1025,12 @@ local function devices_step(t, dt, st)
     if hn and (hn:match("^Unknown_") or hn == "wlan0" or hn == "wlan1") then hn = nil end
     local mm = minute.dev[mac] or { d = 0, u = 0 }; minute.dev[mac] = mm
     mm.d = mm.d + down * dt / 8; mm.u = mm.u + up * dt / 8; mm.sig = s.sig
+    if (down + up) / 8 > 2000 then mm.a = (mm.a or 0) + dt end  -- seconds with real traffic
     local sp = live.devspark[mac] or {}; ring(sp, r2(down / 1e6), 30); live.devspark[mac] = sp
 
     local pd = P.dev[mac] or { act = {}, sig = {}, first = math.floor(t) }; P.dev[mac] = pd
     local da = devacc.b[mac] or { bytes = 0, sig = 0, n = 0 }; devacc.b[mac] = da
+    insq.bsince[mac] = (insq.bsince[mac] or 0) + (down + up) * dt / 8; insq.usince[mac] = (insq.usince[mac] or 0) + up * dt / 8
     da.bytes = da.bytes + (down + up) * dt / 8; local dd = daydev(mac); dd.b = dd.b + math.floor((down + up) * dt / 8); if s.sig then da.sig = da.sig + s.sig; da.n = da.n + 1 end
 
     -- events
@@ -1109,6 +1292,7 @@ local function step()
     drx = math.max(0, wan.rx - prev.wan.rx); dtx = math.max(0, wan.tx - prev.wan.tx); dwl = math.max(0, wl - (prev.wl or wl))
     P.today.rx = P.today.rx + drx; P.today.tx = P.today.tx + dtx
   end
+  insx.tick(t, nd)
   local down_bps = dt > 0 and drx * 8 / dt or 0
   local up_bps = dt > 0 and dtx * 8 / dt or 0
   ring(live.spark, r1(down_bps / 1e6), 60)
@@ -1131,11 +1315,14 @@ local function step()
       if a and mac2ip[m:lower()] then v6dev[full6(a)] = mac2ip[m:lower()] end
     end
     ctscan(v6dev)
+    insx.screen(t)
   end
   if tickn % 300 == 0 then dnsdecay() end
   if tickn % 3 == 1 then adblock_tick(t) end
-  if t - lastping >= (live_ and 30 or 120) then lastping = t
+  -- every 2 min (30 s while watched); every 15 s while the internet looks down, to time the outage
+  if t - lastping >= insx.pingevery(live_) then lastping = t
     lat.cf = ping("1.1.1.1"); lat.g = ping("8.8.8.8"); if isp_peer then lat.isp = ping(isp_peer) end
+    insx.ping(t, lat.cf, lat.g, lat.isp)
   end
 
   live.wanup = up_bps
@@ -1176,6 +1363,7 @@ local function step()
   prev = { t = t, wan = { rx = wan.rx, tx = wan.tx }, wl = wl, st = st, ctot = ctot, cidle = cidle }
 
   tail_step(t, devs)
+  insx.save(t, live_)
 end
 
 -- reload names/blocks when the API touches them
@@ -1196,8 +1384,11 @@ local PIDF = RUN .. "/collector.pid"
 local op = readf(PIDF)
 if op and nixio.kill(tonumber(op) or 0, 0) then return end
 writef(PIDF, tostring(nixio.getpid()))
+-- names learned before a restart (kept in RAM only), so long-running streams keep their app
+do local o = loadjson(RUN .. "/ipdom.json", nil); if type(o) == "table" then dns.old = o end; os.remove(RUN .. "/ipdom.json") end
 dnsseed()
 do local ok, err = pcall(reboot_events); if not ok then io.stderr:write("netdash: reboot log: " .. tostring(err) .. "\n") end end
+do local ok, err = pcall(insx.boot); if not ok then io.stderr:write("netdash: insights boot: " .. tostring(err) .. "\n") end end
 
 while true do
   local ok, err = pcall(step)
@@ -1207,7 +1398,8 @@ while true do
   reload()
   -- clean stop (stop.sh touches this): save history and queued rows, then exit
   if readf(RUN .. "/stop") then
-    os.remove(RUN .. "/stop"); writef(DATA .. "/hist.json", jsonc.stringify(P)); savedays()
+    os.remove(RUN .. "/stop"); writef(DATA .. "/hist.json", jsonc.stringify(P)); savedays(); insx.save(now(), false, true)
+    if not ONESHOT then local m = {}; for k, v in pairs(dns.old) do m[k] = v end; for k, v in pairs(dns.ip2dom) do m[k] = v end; writef(RUN .. "/ipdom.json", jsonc.stringify(m)) end
     if SYNC and UPN > 0 then flush() end
     os.remove(PIDF); break
   end

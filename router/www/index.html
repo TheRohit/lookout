@@ -9,6 +9,7 @@
 <script>try{document.documentElement.dataset.theme=JSON.parse(localStorage.getItem('nd_ui')||'{}').theme||(matchMedia('(prefers-color-scheme:dark)').matches?'dark':'light')}catch(e){}</script>
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600&display=swap" rel="stylesheet">
+<link href="views.css" rel="stylesheet">
 <style>
 :root{
   color-scheme:light;
@@ -478,6 +479,7 @@ dialog::backdrop{background:var(--shade)}
   <div class="body">
     <nav class="rail" aria-label="Sections">
       <button data-view="dash" data-tip="Dashboard" aria-label="Dashboard"><svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="M12 12 16 8M7.5 15a5 5 0 0 1 8.5-5"/></svg><span aria-hidden="true">Home</span></button>
+      <button data-view="ins" data-tip="Insights" aria-label="Insights"><svg viewBox="0 0 24 24"><path d="M4 20V10M10 20V4M16 20v-7M22 20H2"/></svg><span aria-hidden="true">Insights</span></button>
       <button data-view="topo" data-tip="Topology" aria-label="Topology"><svg viewBox="0 0 24 24"><circle cx="6" cy="12" r="2.5"/><circle cx="18" cy="5" r="2"/><circle cx="18" cy="12" r="2"/><circle cx="18" cy="19" r="2"/><path d="M8.5 12H16M8 10.5 16 6M8 13.5l8 4.5"/></svg><span aria-hidden="true">Topology</span></button>
       <button data-view="radios" data-tip="Wi-Fi radios" aria-label="Wi-Fi radios"><svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="8.5"/><circle cx="12" cy="12" r="3"/></svg><span aria-hidden="true">Radios</span></button>
       <button data-view="clients" data-tip="Client devices" aria-label="Client devices"><svg viewBox="0 0 24 24"><rect x="3" y="4" width="13" height="10" rx="1.2"/><path d="M1.5 17h16"/><rect x="17.5" y="9" width="5" height="10" rx="1"/></svg><span aria-hidden="true">Devices</span></button>
@@ -583,6 +585,15 @@ dialog::backdrop{background:var(--shade)}
       </section>
 
       <!-- CLIENTS -->
+      <section class="view nv" id="v-ins" aria-label="Insights"><div class="col">
+        <div class="fbar">
+          <button class="xpill" data-menu="range" id="insRange" aria-haspopup="menu" aria-expanded="false"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="8.5"/><path d="M12 7.5V12l3 2"/></svg><span>Last 30 days</span><svg class="chev" viewBox="0 0 24 24" aria-hidden="true"><path d="m6 9 6 6 6-6"/></svg></button>
+          <button class="xpill" data-menu="dev" id="insDev" aria-haspopup="menu" aria-expanded="false"><span class="dic" aria-hidden="true" style="display:contents"></span><span>All devices</span><svg class="chev" viewBox="0 0 24 24" aria-hidden="true"><path d="m6 9 6 6 6-6"/></svg></button>
+          <span class="sp"></span>
+          <button class="icbtn" data-menu="more" aria-label="More" aria-haspopup="menu" aria-expanded="false"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="5" cy="12" r="1.8"/><circle cx="12" cy="12" r="1.8"/><circle cx="19" cy="12" r="1.8"/></svg></button>
+        </div>
+        <div id="insBody" style="display:contents"></div>
+      </div></section>
       <section class="view" id="v-clients" aria-label="Client devices">
         <div class="pane filters" id="fpane">
           <div class="ph"><b>Filters</b><span class="r"><button class="linkbtn blue" id="fReset">Reset</button><button class="btn" id="fDone">Done</button></span></div>
@@ -648,6 +659,8 @@ dialog::backdrop{background:var(--shade)}
   </div>
 </div>
 <div class="tip" id="tip" role="tooltip"></div>
+<div class="nv xtip" id="xtip" role="tooltip"></div>
+<div class="nv menu" id="xmenu" role="menu"></div>
 <svg width="0" height="0" style="position:absolute" aria-hidden="true"><filter id="ndblur" x="-10%" y="-40%" width="120%" height="180%"><feGaussianBlur stdDeviation="3"/></filter></svg>
 <div class="toast" id="toast" role="status" aria-live="polite"></div>
 <div class="keybox" id="keybox" role="dialog" aria-modal="true" aria-labelledby="keyT" hidden>
@@ -675,5 +688,6 @@ dialog::backdrop{background:var(--shade)}
 
 <script src="icons.js"></script>
 <script src="app.js"></script>
+<script src="insights.js"></script>
 </body>
 </html>

@@ -1,6 +1,6 @@
 #!/usr/bin/lua
 -- netdash API (run by httpd.lua with CGI-style env). Every call needs the access key in the
--- nd_key cookie. Ops: state, day, pcap, rename, block, unblock, capture,
+-- nd_key cookie. Ops: state, day, ins, pcap, rename, block, unblock, capture,
 -- adblock, adblock_update, adblock_allow.
 local jsonc = require "luci.jsonc"
 local BASE = os.getenv("ND_BASE") or "/tmp/app/netdash"
@@ -57,6 +57,13 @@ if op == "day" then
   if not d:match("^%d%d%d%d%-%d%d%-%d%d$") then return out("400 Bad Request", { error = "date" }) end
   local s = readf(DATA .. "/days/" .. d .. ".json")
   if not s then return out("404 Not Found", { error = "no data for that day" }) end
+  return out("200 OK", s)
+end
+
+-- Insights rollups (see "insights" in collector.lua): the /tmp copy is the freshest
+if op == "ins" then
+  local s = readf(RUN .. "/ins.json") or readf(DATA .. "/ins.json")
+  if not s then return out("404 Not Found", { error = "no insights yet" }) end
   return out("200 OK", s)
 end
 

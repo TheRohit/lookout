@@ -54,6 +54,44 @@ EVENTS.append([int(T0 - 86400 * 3), 'router', 'ssh', 'SSH was switched off (sett
 EVENTS.append([int(T0 - 86400 * 2), 'router', 'reboot', 'Router restarted after a power cut or a press of the power button.'])
 EVENTS.sort()
 FEED = []
+
+# insights rollups (see "insights" in collector.lua). MOCK_INS=fresh pretends lookout was
+# installed two hours ago; MOCK_INS=none answers 404 like a brand-new install.
+def ins():
+    mode = os.environ.get('MOCK_INS', '')
+    r = random.Random(11); now = time.time(); lt = time.localtime(now)
+    nd = 1 if mode == 'fresh' else 33
+    PROF = {'f8:ab:05:93:25:3c': (lambda w, h: (h >= 14 or h <= 2) and r.random() > .2, {'Steam': 4, 'Riot Games': 3, 'YouTube': 1.5, 'Discord': 1, '~bulk': 2}),
+            '62:be:31:20:1e:69': (lambda w, h: w < 5 and 10 <= h <= 19 and r.random() > .15 or 21 <= h <= 23 and r.random() > .6, {'GitHub': 3, 'Claude': 3, 'T3 Code': 2, 'Spotify': 1.5, 'Slack': 1.2, 'YouTube': 1}),
+            '38:9b:73:a5:4d:ca': (lambda w, h: 19 <= h <= 23 and r.random() > .25 or w >= 5 and 9 <= h <= 12 and r.random() > .5, {'YouTube': 3, 'Netflix': 1.2, 'JioHotstar': 1}),
+            '7e:29:99:fd:af:e5': (lambda w, h: (h >= 8 or h <= 1) and r.random() > .45, {'Instagram': 2, 'YouTube': 1, 'WhatsApp': 1, 'Spotify': .8, 'X': .5, '~other': 1}),
+            'd6:49:3c:9d:5c:34': (lambda w, h: 21 <= h <= 23 and r.random() > .5, {'YouTube': 1, 'Netflix': .4}),
+            'd8:d6:68:99:7f:5c': (lambda w, h: r.random() > .97, {})}
+    days, out = {}, []
+    for j in range(nd - 1, -1, -1):
+        t0 = time.mktime((lt.tm_year, lt.tm_mon, lt.tm_mday - j, 0, 0, 0, 0, 0, -1)); dl = time.localtime(t0); w = (dl.tm_wday)
+        last = lt.tm_hour if j == 0 else 23
+        firsth = max(0, lt.tm_hour - 2) if mode == 'fresh' else 0
+        p, pn, pl, ii, ia = [0] * 24, [0] * 24, [0] * 24, [0] * 24, [0] * 24
+        dev = {}
+        for h in range(firsth, last + 1):
+            ev = 20 <= h <= 22
+            n = 120 if h < last or j else max(1, int(lt.tm_min * 2))
+            base = 8 + r.random() * 2 + (4 + r.random() * 6 + (14 if j % 5 == 1 else 0) if ev else (3 if h in (19, 23) else 0))
+            p[h] = round(base * n, 1); pn[h] = n; pl[h] = int(n * (.006 if ev else 0) * r.random() * 2)
+            ii[h] = round((2 + r.random()) * n, 1); ia[h] = n
+            for mac, (f, apps) in PROF.items():
+                if f(w, h):
+                    v = dev.setdefault(mac, {'h': [0] * 24, 's': {}}); v['h'][h] = r.randint(15, 60)
+                    for a, wt in apps.items():
+                        if r.random() < .5: v['s'][a] = v['s'].get(a, 0) + int(wt * r.randint(200, 900))
+        frac = (last + 1) / 24
+        days[time.strftime('%Y-%m-%d', dl)] = {'p': p, 'pn': pn, 'pl': pl, 'i': ii, 'ia': ia, 'dev': dev,
+                                              'rx': int((25e9 + r.random() * 30e9) * frac), 'tx': int((2e9 + r.random() * 3e9) * frac)}
+    if mode != 'fresh':
+        for ago, h, m, mins, kind, how in [(25, 8, 25, 31, 'power', 'boot'), (16, 21, 12, 6, 'drop', 'line'), (11, 3, 12, 2, 'restart', 'boot'), (6, 23, 47, 3, 'drop', 'noinet'), (3, 10, 33, 41, 'power', 'boot')]:
+            s0 = time.mktime((lt.tm_year, lt.tm_mon, lt.tm_mday - ago, h, m, 0, 0, 0, -1)); out.append([int(s0), int(s0 + mins * 60), kind, how])
+    return {'v': 1, 'days': days, 'out': out}
 def state():
     t = time.time()
     s = json.loads(json.dumps(FX))
@@ -135,6 +173,9 @@ class H(SimpleHTTPRequestHandler):
         if not self.auth(): return self.j(401, {'error': 'key'})
         q = parse_qs(u.query); op = q.get('op', ['state'])[0]
         if op == 'state': return self.j(200, state())
+        if op == 'ins':
+            if os.environ.get('MOCK_INS') == 'none': return self.j(404, {'error': 'no insights yet'})
+            return self.j(200, ins())
         if op == 'day':
             d = q.get('date', [''])[0]
             if d == '2026-11-29': return self.j(404, {'error': 'no data for that day'})
