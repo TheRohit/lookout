@@ -127,6 +127,8 @@ Light and dark themes, responsive from 360 px phones to wide desktops, and keybo
 
 ## Install
 
+First unlock your router using https://github.com/sanidhyy/unlock-airtel-router
+
 Requirements: an OpenWrt-based router with `lua`, `luci.jsonc`, `nixio`, busybox `tcpsvd`, `iw`, dnsmasq with `log-queries`, and `uclient-fetch` and `openssl` for the ad blocker and Turso. Built and tested on an **AOT5222ZY** (OpenWrt 22.03, Realtek RTL9607F).
 
 ```sh
