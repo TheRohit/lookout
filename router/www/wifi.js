@@ -102,32 +102,38 @@ function paint(force) {
   const done = R.filter(r => r.a || r.b), good5 = R.filter(r => r.a && r.a.sig >= GOOD).length, n5 = R.filter(r => r.a).length;
   const devs = new Set(done.flatMap(r => [r.a && r.a.dev, r.b && r.b.dev]).filter(Boolean));
   const TD = advice(R);
+  const s24 = ssidOf('2.4'), joinTip = `Each band is measured on whichever one the phone is joined to. To measure 2.4 GHz, join ${s24 ? `"${esc(s24)}"` : 'the 2.4 GHz network'} and measure again.`;
+  const howTip = `How strongly the router hears this device. A saved reading is the median of ${N} one-second readings. It moves by about ±5 dB with how you hold the phone, so compare rooms measured with the same phone.`;
+  const bar = (x, c) => `<div class="bar"><b style="width:${x ? pos(x.sig) * 100 : 0}%;background:${c}"></b><i style="left:${pos(GOOD) * 100}%"></i></div>`;
+  const cell = (x, b5) => x ? `<div class="bd"><div class="l1">${si(st(x.sig)[0], 12)}<b>${dbm(x.sig)} dBm</b><span>${st(x.sig)[1]}</span></div>${bar(x, b5 ? 'var(--cat-1)' : 'var(--cat-2)')}<small>${[x.link ? `${x.link} Mbps` : '', x.rt != null ? `${x.rt}% resent` : ''].filter(Boolean).join(' · ') || '&nbsp;'}</small></div>`
+    : `<div class="bd na" tabindex="0" data-tip="${esc(b5 ? 'Join the 5 GHz network and measure this room to fill it in.' : joinTip)}"><div class="l1"><span>Not measured</span></div>${bar(null, '')}<small>&nbsp;</small></div>`;
   body.innerHTML = `
-  <div class="whero">
+  <div class="card2 a-live">
+    <div class="th"><h2>Signal now</h2><span class="note" tabindex="0" data-tip="${esc(howTip)}">as the router hears this device</span></div>
     <div class="hero"><div class="num ${live ? '' : 'na'}">${live ? `${dbm(sta.sig)}<small>dBm</small>` : '—'}</div><div class="cap">${cap}</div></div>
-    <div class="meas">
-      <button class="btn2" id="wMeas" ${!W.cur || !live || m ? 'disabled' : ''}>${m ? 'Measuring…' : W.cur ? `Measure ${esc(W.cur)}` : 'Add a room to measure'}</button>
+    <div class="gauge"><div class="gbar">${ZN.slice(1).map(([a]) => `<i style="left:${pos(a) * 100}%"></i>`).join('')}</div><div class="mk" ${live ? '' : 'hidden'} style="left:${live ? pos(sta.sig) * 100 : 0}%"></div>
+      <div class="ticks">${[-90, -75, -67, -55, -30].map((d, i) => `<i class="${i === 0 ? 't0' : i === 4 ? 't9' : ''}" style="left:${pos(d) * 100}%">${dbm(d)}</i>`).join('')}${ZN.map(([a, b, l]) => `<span class="${live && sta.sig >= a && sta.sig < b ? 'on' : ''}" style="left:${pos(a) * 100}%;width:${(pos(b) - pos(a)) * 100}%">${l}</span>`).join('')}</div></div>
+    <div class="meas end">
+      <button class="btn2" id="wMeas" ${!W.cur || !live || m ? 'disabled' : ''} data-tip="Stand where you usually use the phone and hold still for ${N} seconds.">${m ? `Measuring ${esc(m.room)}…` : W.cur ? `Measure ${esc(W.cur)}` : 'Add a room to measure'}</button>
       <div class="prog" role="progressbar" aria-label="Measurement progress" aria-valuenow="${m ? m.n : 0}" aria-valuemax="${N}"><b style="width:${prog * 100}%"></b></div>
-      <span class="note">${m ? `${m.n} of ${N} s · hold still where you usually sit` : 'Takes 10 s. Stand where you usually use the phone.'}</span>
+      <span class="note">${m ? `${m.n} of ${N} s · hold still` : `Takes ${N} s`}</span>
     </div>
   </div>
-  <div class="gauge"><div class="gbar">${ZN.slice(1).map(([a]) => `<i style="left:${pos(a) * 100}%"></i>`).join('')}</div><div class="mk" ${live ? '' : 'hidden'} style="left:${live ? pos(sta.sig) * 100 : 0}%"></div>
-    <div class="ticks">${[-90, -75, -67, -55, -30].map((d, i) => `<i class="${i === 0 ? 't0' : i === 4 ? 't9' : ''}" style="left:${pos(d) * 100}%">${dbm(d)}</i>`).join('')}${ZN.map(([a, b, l]) => `<span class="${live && sta.sig >= a && sta.sig < b ? 'on' : ''}" style="left:${pos(a) * 100}%;width:${(pos(b) - pos(a)) * 100}%">${l}</span>`).join('')}</div></div>
-  <div class="g2 wgrid">
-    <div class="card2">
-      <div class="th"><h2>Rooms</h2></div>
-      ${done.length ? `<div class="xstat"><div class="xbig">${good5} of ${n5}</div><div class="sub">${n5 === 1 ? 'room gets' : 'rooms get'} a good 5 GHz signal</div></div>
-      <div class="legend"><span class="lg"><i style="background:var(--cat-1)"></i>5 GHz, faster</span><span class="lg"><i style="background:var(--cat-2)"></i>2.4 GHz, reaches further</span><span class="lg"><i class="dsh"></i>Good above ${dbm(GOOD)} dBm</span></div>
-      <div class="pcols rooms end" id="wRooms"></div>`
-      : `<div class="wait"><div class="xbig">No rooms yet</div><div class="sub">Add the rooms you use, then walk to each one with your phone and tap Measure. Start next to the router so you have a baseline.</div></div>`}
-    </div>
-    <div class="card2">
-      <div class="th"><h2>What to do</h2></div>
-      <div class="todo">${TD.length ? TD.map(t => `<div class="inset xr">${si(t[0], 18)}<div><b>${esc(t[1])}</b><small>${esc(t[2])}</small></div></div>`).join('') : `<div class="note">Advice shows up after the first room is measured.</div>`}</div>
-    </div>
+  <div class="card2 a-rooms${R0.length ? '' : ' wide'}">
+    <div class="th"><h2>Rooms</h2>${done.length ? `<div class="r legend"><span class="lg"><i style="background:var(--cat-1)"></i>5 GHz, faster</span><span class="lg"><i style="background:var(--cat-2)"></i>2.4 GHz, reaches further</span><span class="lg"><i class="dsh"></i>Good above ${dbm(GOOD)} dBm</span></div>` : ''}</div>
+    ${done.length ? `<div class="xstat"><div class="xbig">${good5} of ${n5}</div><div class="sub">${n5 === 1 ? 'room gets' : 'rooms get'} a good 5 GHz signal</div></div>
+    <div class="pcols rooms end" id="wRooms"></div>`
+    : `<div class="wait"><div class="xbig">${R0.length ? 'Nothing measured yet' : 'No rooms yet'}</div><div class="sub">Add the rooms you use, then walk to each one with your phone and tap Measure. Start next to the router so you have a baseline. Advice shows up after the first room is measured.</div></div>`}
   </div>
-  ${R0.length ? `<div class="card2"><div class="th"><h2>Saved readings</h2></div><div class="rlist">${R.map(r => `<div><span>${esc(r.n)}</span><span class="v">${r.a ? `5 GHz ${dbm(r.a.sig)} dBm${r.a.link ? `, ${r.a.link} Mbps` : ''}${r.a.rt != null ? `, ${r.a.rt}% resent` : ''}` : '5 GHz not measured'} · ${r.b ? `2.4 GHz ${dbm(r.b.sig)} dBm` : '2.4 GHz not measured'}</span><button class="icbtn" data-wdel="${esc(r.n)}" aria-label="Remove ${esc(r.n)}" data-tip="Remove ${esc(r.n)}"><svg viewBox="0 0 24 24" aria-hidden="true" style="fill:none;stroke:currentColor;stroke-width:1.6;stroke-linecap:round;stroke-linejoin:round"><path d="M5 7h14M10 7V5h4v2M7 7l1 12h8l1-12"/></svg></button></div>`).join('')}</div></div>` : ''}
-  <div class="note foot">Signal is how strongly the router hears your phone: the median of ${N} one-second readings. It moves by about ±5 dB with how you hold the phone, so compare rooms measured with the same phone${devs.size > 1 ? ' (these readings come from ' + devs.size + ' different devices)' : ''}. Each band is measured on whichever one the phone is joined to; to measure 2.4 GHz, join${ssidOf('2.4') ? ` "${esc(ssidOf('2.4'))}"` : ' the 2.4 GHz network'}.</div>`;
+  ${R0.length ? `<div class="card2 a-read">
+    <div class="th"><h2>Saved readings</h2>${devs.size > 1 ? `<span class="note warn" tabindex="0" data-tip="These readings come from ${devs.size} different devices. Rooms compare fairly only when measured with the same phone.">${si('slow', 12)}measured with ${devs.size} devices</span>` : `<span class="note" tabindex="0" data-tip="${esc(howTip)}">median of ${N} readings each</span>`}</div>
+    <div class="rl2"><div class="rh"><span>Room</span><span><i style="background:var(--cat-1)"></i>5 GHz</span><span><i style="background:var(--cat-2)"></i>2.4 GHz</span><span></span></div>
+    ${R.map(r => `<div class="rr${r.n === W.cur ? ' cur' : ''}"><span class="rn">${esc(r.n)}</span>${cell(r.a, true)}${cell(r.b, false)}<button class="icbtn" data-wdel="${esc(r.n)}" aria-label="Remove ${esc(r.n)}" data-tip="Remove ${esc(r.n)}"><svg viewBox="0 0 24 24" aria-hidden="true" style="fill:none;stroke:currentColor;stroke-width:1.6;stroke-linecap:round;stroke-linejoin:round"><path d="M5 7h14M10 7V5h4v2M7 7l1 12h8l1-12"/></svg></button></div>`).join('')}</div>
+  </div>` : ''}
+  ${TD.length ? `<div class="card2 a-todo">
+    <div class="th"><h2>What to do</h2></div>
+    <div class="todo">${TD.map(t => `<div class="inset xr">${si(t[0], 18)}<div><b>${esc(t[1])}</b><small>${esc(t[2])}</small></div></div>`).join('')}</div>
+  </div>` : ''}`;
   if (done.length && I().pcols) I().pcols($('wRooms'), R.map(r => { const best = Math.max(r.a ? r.a.sig : -99, r.b ? r.b.sig : -99), k2 = r.a && r.a.sig >= GOOD ? 'ok' : best >= GOOD ? 'slow' : (r.a || r.b) ? st(best)[0] : 'off';
     return { pair: [{ v: r.a ? pos(r.a.sig) : null, c: 'var(--cat-1)' }, { v: r.b ? pos(r.b.sig) : null, c: 'var(--cat-2)' }], ico: si(k2, 14), lb: esc(r.n), cur: r.n === W.cur,
       tip: `<b>${esc(r.n)}</b><br>5 GHz ${r.a ? `${dbm(r.a.sig)} dBm, ${st(r.a.sig)[1]}${r.a.link ? `, ${r.a.link} Mbps` : ''}${r.a.rt != null ? `, ${r.a.rt}% resent` : ''}` : 'not measured'}<br>2.4 GHz ${r.b ? `${dbm(r.b.sig)} dBm, ${st(r.b.sig)[1]}` : 'not measured'}` }; }), { thr: pos(GOOD), thrLb: dbm(GOOD) });
@@ -143,5 +149,6 @@ document.addEventListener('click', e => {
 const draw = () => { if (!W.meas && Date.now() - W.at > 2500) poll(); paint(false); };
 // keep the live number moving every 2 s while the page is open (app.js only redraws on its own refresh)
 setInterval(() => { if ($('v-wifi') && $('v-wifi').classList.contains('on') && !W.meas && !W.adding && !document.hidden) poll(); }, 2000);
-window.LK_WIFI = { draw };
+// data and load: the Radios page (app.js) shows the saved rooms too
+window.LK_WIFI = { draw, data: () => W.data, load: poll };
 })();

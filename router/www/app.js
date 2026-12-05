@@ -108,7 +108,7 @@ const devIcon = (d, s = 20) => d._c.brand && BRAND[d._c.brand] ? brandSvg(d._c.b
 
 /* ---------- state ---------- */
 const VIEWS = ['dash', 'ins', 'map', 'wifi', 'topo', 'radios', 'clients', 'flows', 'logs', 'settings'];
-const S = { view: 'dash', range: 'd1', series: 'wan', hi: null, show: { d: true, u: true, c: true }, sel: null, md: false, fopen: false, tab: 'logs', q: '', bands: { '5': true, '2.4': true }, types: {}, status: { on: true, off: false }, caps: {} };
+const S = { view: 'dash', range: 'd1', series: 'wan', hi: null, show: { d: true, u: true, c: true }, sel: null, md: false, fopen: false, tab: 'logs', q: '', bands: { '5': true, '2.4': true }, rband: 'all', types: {}, status: { on: true, off: false }, caps: {} };
 const root = document.documentElement;
 let D = null, failCount = 0, busy = false, keyTried = false;
 try { const v = JSON.parse(localStorage.getItem('nd_ui') || '{}'); if (VIEWS.includes(v.view)) S.view = v.view; if (['h1', 'd1', 'w1', 'm1'].includes(v.range)) S.range = v.range; if (v.redact) root.classList.add('redact'); } catch (e) {}
@@ -691,12 +691,112 @@ function drawTopo() {
 }
 
 /* ---------- radios, flows, logs, settings ---------- */
-function drawRadios() {
-  $('radioRows').innerHTML = D.radios.map(r => { const n = D.devices.filter(d => d.band === bandOf(r)), ws = n.filter(d => d.sig);
-    const avg = ws.length ? Math.round(ws.reduce((s, d) => s + d.sig, 0) / ws.length) + ' dBm' : '—';
-    return `<tr><td><span class="tag ${r.band === 5 ? 'b' : ''}">${bandOf(r)} GHz</span></td><td>${esc(r.ssid)}</td><td>${esc(r.channel)}</td><td>${esc(r.width)} MHz</td><td class="r">${r.txpower != null ? esc(r.txpower) + ' dBm' : '—'}</td><td class="r">${n.length}</td><td class="r">${avg}</td><td class="r">${mbps(n.reduce((s, d) => s + d._t, 0))} Mbps</td></tr>`; }).join('')
-    || '<tr><td colspan="8" class="dim">No radios reported.</td></tr>';
+/* Radios: a card per band, the coverage entry beside them, every Wi-Fi device underneath */
+const dbm = d => `−${Math.abs(Math.round(d))}`, sigPos = d => Math.max(0, Math.min(1, (d + 90) / 60)), SIG_GOOD = -67;
+const sigSt = d => d >= -55 ? ['ok', 'Excellent'] : d >= -67 ? ['ok', 'Good'] : d >= -75 ? ['slow', 'Weak'] : ['drop', 'Poor'];   // the same zones wifi.js uses
+const rid = b => b === '5' ? 5 : 2;
+// channel map: which channels of the band a radio sits on, worked out from its channel and width
+const CH5 = [[36, 40, 44, 48, 52, 56, 60, 64], [100, 104, 108, 112, 116, 120, 124, 128, 132, 136, 140, 144], [149, 153, 157, 161, 165]];
+const CH24 = Array.from({ length: 13 }, (_, i) => i + 1);
+function chOn(r) {
+  const ch = +r.channel, w = +r.width || 20;
+  if (r.band !== 5) { const lo = w >= 40 && ch > 7 ? ch - 6 : ch - 2, hi = w >= 40 && ch <= 7 ? ch + 6 : ch + 2; return CH24.filter(c => c >= lo && c <= hi); }
+  const g = CH5.find(x => x.includes(ch)); if (!g) return [ch];
+  const n = w / 20, i = Math.floor(g.indexOf(ch) / n) * n; return g.slice(i, i + n);
 }
+function chMap(r) {
+  const five = r.band === 5, ch = +r.channel, on = chOn(r), groups = five ? CH5 : [CH24], mhz = c => five ? 5000 + 5 * c : 2407 + 5 * c;
+  const cells = groups.map(g => `<div class="g" style="--n:${g.length}">${g.map(c => { const o = on.includes(c);
+    return `<i class="c${o ? ' on' : ''}${o && c === on[0] ? ' f' : ''}${o && c === on[on.length - 1] ? ' l' : ''}${c === ch ? ' pri' : ''}" tabindex="0" data-tip="${esc(`<b>Channel ${c}</b> · ${mhz(c)} MHz<br>${c === ch ? 'Primary channel of this radio' : o ? `In use: part of the ${esc(r.width)} MHz channel` : 'Not used by this radio'}${five && c >= 52 && c <= 144 ? '<br>Shared with weather radar (DFS)' : ''}`)}"></i>`; }).join('')}</div>`).join('');
+  const labs = groups.map(g => `<div class="g" style="--n:${g.length}">${g.map(c => `<span class="${c === ch ? 'pri' : ''}">${c === ch || (five ? [36, 52, 100, 116, 132, 149, 165].includes(c) && Math.abs(c - ch) > 4 : true) ? c : ''}</span>`).join('')}</div>`).join('');
+  return `<div class="spec" role="img" aria-label="Channels ${on[0]} to ${on[on.length - 1]} in use, primary channel ${esc(r.channel)}">${cells}</div><div class="specl" aria-hidden="true">${labs}</div>`;
+}
+function drawRadioBands() {
+  const TH = [0, 5, 10, 15, 20, 25, 35], LB = ['0%', '5%', '10%', '15%', '20%', '25%', '35%+'], devs = D.devices;
+  if (!D.radios.length) return put('rBands', `<div class="card2" style="grid-column:1 / 3"><div class="wait"><div class="xbig">No radios reported</div><div class="sub">The router did not list any Wi-Fi radios.</div></div></div>`);
+  put('rBands', D.radios.map(r => { const b = bandOf(r), ds = devs.filter(d => d.band === b), ws = ds.filter(d => d.sig), avg = ws.length ? Math.round(ws.reduce((s, d) => s + d.sig, 0) / ws.length) : null;
+    const dn = ds.reduce((s, d) => s + d.down, 0), up = ds.reduce((s, d) => s + d.up, 0), on = chOn(r), opts = b === '5' ? [20, 40, 80, 160] : [20, 40], mhz = r.band === 5 ? 5000 + 5 * r.channel : 2407 + 5 * r.channel;
+    const far = ws.filter(d => d.sig <= -70).length, bad = ds.filter(d => (d.retry || 0) >= 10).sort((x, y) => y.retry - x.retry);
+    const ret = LB.map(l => `<span class="h">${l}</span>`).join('') + TH.map((t, i) => { const a = ds.filter(d => (d.retry || 0) >= t && (i === 6 || (d.retry || 0) < TH[i + 1])), cls = i >= 5 ? ' d' : i >= 2 ? ' s' : '', show = a.slice(0, a.length > 8 ? 7 : 8);
+      return `<span class="c${a.length ? ' on' : ''}${cls}" role="img" aria-label="${LB[i]} retries: ${plural(a.length, 'device')}">${show.map(d => `<i tabindex="0" data-tip="${esc(`<b>${esc(d._c.label)}</b><br>${(d.retry || 0).toFixed(1)}% of packets resent`)}"></i>`).join('')}${a.length > show.length ? `<span style="font-size:8px">+${a.length - show.length}</span>` : ''}</span>`; }).join('');
+    return `<div class="card2 bandc${b === '5' ? '' : ' b24'}" role="group" aria-label="${b} GHz radio">
+      <div class="th"><span class="bsq" aria-hidden="true">${svgI('radio', 16)}</span><h2>${b} GHz</h2><span class="note sen">${esc(r.ssid)}</span>
+        <div class="r"><span class="wsel" role="img" aria-label="Channel width ${esc(r.width)} MHz" tabindex="0" data-tip="Channel width in use: ${esc(r.width)} MHz. Wider is faster up close; narrower reaches further and dodges neighbours.">${opts.map(v => `<span class="${v === +r.width ? 'on' : ''}">${v}</span>`).join('')}<span style="padding-left:2px">MHz</span></span></div></div>
+      <div class="st6">
+        <div tabindex="0" data-tip="Primary channel ${esc(r.channel)}, centred on ${mhz} MHz"><span class="k">Channel</span><span class="v">${esc(r.channel)}</span></div>
+        <div><span class="k">Width</span><span class="v">${esc(r.width)}<small>MHz</small></span></div>
+        <div tabindex="0" data-tip="Transmit power the radio is set to${r.txpower != null ? `: ${esc(r.txpower)} dBm, about ${Math.round(Math.pow(10, r.txpower / 10))} mW` : ''}"><span class="k">Power</span><span class="v">${r.txpower != null ? `${esc(r.txpower)}<small>dBm</small>` : '—'}</span></div>
+        <div><span class="k">Devices</span><span class="v">${ds.length}</span></div>
+        <div tabindex="0" data-tip="${avg == null ? 'No device is connected on this band' : `Average of ${plural(ws.length, 'device')}: ${sigSt(avg)[1]}${far ? `. ${far} ${far > 1 ? 'are' : 'is'} far from the router (−70 dBm or weaker)` : ''}`}"><span class="k">Avg signal</span><span class="v">${avg == null ? '—' : `${dbm(avg)}<small>dBm</small>${SI(sigSt(avg)[0])}<span class="sr">${sigSt(avg)[1]}</span>`}</span></div>
+        <div tabindex="0" data-tip="↓ ${mbps(dn)} Mbps to devices, ↑ ${mbps(up)} Mbps from them"><span class="k">Traffic now</span><span class="v">${mbps(dn + up)}<small>Mbps</small></span></div>
+      </div>
+      <div class="sec"><div class="k"><span>Channel map</span><span class="legend"><span class="lg"><i class="sq2" style="background:color-mix(in srgb, var(--bc) 32%, var(--tile))"></i>In use, ${on[0]}–${on[on.length - 1]}</span><span class="lg"><i class="sq2" style="background:var(--bc)"></i>Primary</span></span></div>
+        ${chMap(r)}</div>
+      <div class="sec grow"><div class="k"><span>Signal by device</span><span class="legend">${far ? `<span class="lg"><i class="weak"></i>${far} far from the router</span>` : ws.length ? `<span class="lg">${SI('ok')}all in range</span>` : ''}</span></div>
+        <div class="swarm" id="rSw${rid(b)}"><div class="far"><span>Far, below −70</span></div><div class="ax"></div></div>
+        <div class="sticks" id="rSt${rid(b)}" aria-hidden="true"></div></div>
+      <div class="sec"><div class="k"><span>Retries by device</span><span class="note" tabindex="0" data-tip="Share of packets the radio had to send again. One dot per device. High retries with a good signal point to interference, not distance.">${!ds.length ? 'nothing connected' : bad.length ? `${esc(bad[0]._c.label)} resends ${Math.round(bad[0].retry)}%` : 'all under 10%'}</span></div>
+        <div class="rgrid">${ret}</div></div>
+    </div>`; }).join(''));
+  drawRadioSwarms();
+}
+function drawRadioSwarms() {
+  // one marker per device on a dBm axis; markers that would collide stack upwards. Both cards get the taller card's height.
+  const plans = D.radios.map(r => { const b = bandOf(r), tr = $('rSw' + rid(b)), TW = tr && tr.clientWidth; if (!TW) return null;
+    const dia = innerWidth <= 760 ? 24 : 28, PAD = dia / 2 + 2, GAP = dia + 4, px = s => PAD + sigPos(s) * (TW - 2 * PAD), end = [];
+    const pts = D.devices.filter(d => d.band === b && d.sig).sort((x, y) => x.sig - y.sig || x.mac.localeCompare(y.mac)).map(d => { const x = px(d.sig); let l = 0; while (end[l] != null && x - end[l] < GAP) l++; end[l] = x; return { d, x, l }; });
+    return { b, tr, TW, GAP, px, pts, lanes: Math.max(1, end.length) }; }).filter(Boolean);
+  const stack = innerWidth > 760, lanesAll = Math.max(1, ...plans.map(p => p.lanes));
+  plans.forEach(({ b, tr, TW, GAP, px, pts, lanes }) => {
+    const ph = `${TW}|${lanesAll}|` + pts.map(({ d, x, l }) => { const far = d.sig <= -70, lb = esc(d._c.label);
+      return `<button class="pt${far ? ' weak' : ''}${d.me ? ' me' : ''}" style="left:${x.toFixed(1)}px;bottom:${8 + l * GAP}px" data-dev="${esc(d.mac)}" data-tip="${esc(`<b>${lb}</b>${d.me ? ' (you)' : ''}<br>${d.sig} dBm, ${sigSt(d.sig)[1].toLowerCase()}${far ? '<br>Far from the router' : ''}`)}" aria-label="${lb}, ${d.sig} dBm${far ? ', far from the router' : ''}">${devIcon(d, 14)}</button>`; }).join('');
+    if (tr.__h === ph && tr.querySelector('.far')) return;
+    const act = document.activeElement, fm = act && act.parentNode === tr ? act.dataset.dev : null;
+    tr.__h = ph; tr.querySelectorAll('.pt').forEach(x => x.remove()); tr.insertAdjacentHTML('beforeend', ph.slice(ph.lastIndexOf('|') + 1));
+    if (fm) [...tr.querySelectorAll('.pt')].find(x => x.dataset.dev === fm)?.focus({ preventScroll: true });
+    tr.style.minHeight = ((stack ? lanesAll : lanes) * GAP + 28) + 'px'; tr.querySelector('.far').style.width = px(-70) + 'px';
+    $('rSt' + rid(b)).innerHTML = [-90, -80, -70, -60, -50, -40, -30].map(s => `<span class="${s === -70 ? 'cur' : ''}" style="left:${px(s)}px">${s === -90 ? 'Weaker' : s === -30 ? 'Stronger' : String(s).replace('-', '−')}</span>`).join(''); });
+}
+// coverage entry: the saved room readings, the same numbers and rule as the coverage page (wifi.js keeps them)
+let covAt = 0;
+function drawRadioCov() {
+  const el = $('rCov'), WF = window.LK_WIFI, wd = WF && WF.data(), ins = window.LK_INS;
+  if (WF && Date.now() - covAt > 30000) { covAt = Date.now(); WF.load().then(() => { if (D && S.view === 'radios') keep(drawRadioCov); }); }
+  const rd = (r, k) => r.r && r.r[k] && r.r[k].sig ? r.r[k] : null;
+  const R = (wd && Array.isArray(wd.rooms) ? wd.rooms : []).filter(r => r && r.n).map(r => ({ n: r.n, a: rd(r, '5'), b: rd(r, '2.4') }));
+  const done = R.filter(r => r.a || r.b), n5 = R.filter(r => r.a).length, good5 = R.filter(r => r.a && r.a.sig >= SIG_GOOD).length, todo = R.length - done.length;
+  const best = r => Math.max(r.a ? r.a.sig : -99, r.b ? r.b.sig : -99), worst = done.filter(r => !(r.a && r.a.sig >= SIG_GOOD)).sort((x, y) => best(x) - best(y))[0];
+  const key = JSON.stringify([!!wd, R, el.clientWidth, el.clientHeight]);
+  if (el.__k === key) return; el.__k = key;
+  el.innerHTML = `<div class="th"><h2>Coverage by room</h2>${done.length ? `<span class="note" tabindex="0" data-tip="Blue is 5 GHz (faster), orange is 2.4 GHz (reaches further). The dashed line is ${dbm(SIG_GOOD)} dBm: above it is good for video calls.">${plural(done.length, 'room')} measured${todo ? `, ${todo} to go` : ''}</span>` : ''}</div>
+    ${done.length && ins ? `<div class="xstat"><div class="xbig">${good5} of ${n5}</div><div class="sub">${n5 === 1 ? 'room gets' : 'rooms get'} a good 5 GHz signal</div></div>
+      <div class="pcols rooms fill" id="rRooms"></div>
+      ${worst ? `<div class="inset xr">${ins.si(worst.a && worst.a.sig < -75 && !(worst.b && worst.b.sig >= SIG_GOOD) ? 'drop' : 'slow', 18)}<div><b>${esc(worst.n)}</b><small>${worst.a ? `5 GHz is weak here, ${dbm(worst.a.sig)} dBm` : `Only measured on 2.4 GHz, ${dbm(worst.b.sig)} dBm`}${worst.b && worst.b.sig >= SIG_GOOD ? `. 2.4 GHz is steadier at ${dbm(worst.b.sig)} dBm.` : '.'}</small></div></div>` : ''}`
+    : `<div class="wait" style="flex:1; align-content:center">${wd ? `<div class="xbig">${R.length ? 'Nothing measured yet' : 'No rooms yet'}</div>` : ''}<div class="sub">Walk to each room with your phone and the router records how strongly it hears it. You get a bar per room and advice for the weak ones.</div></div>`}
+    <button class="btn2 end" data-go="wifi">Measure coverage by room</button>`;
+  if (done.length && ins) ins.pcols($('rRooms'), R.map(r => { const k2 = r.a && r.a.sig >= SIG_GOOD ? 'ok' : best(r) >= SIG_GOOD ? 'slow' : (r.a || r.b) ? sigSt(best(r))[0] : 'off';
+    return { pair: [{ v: r.a ? sigPos(r.a.sig) : null, c: 'var(--cat-1)' }, { v: r.b ? sigPos(r.b.sig) : null, c: 'var(--cat-2)' }], ico: ins.si(k2, 14), lb: esc(r.n),
+      tip: `<b>${esc(r.n)}</b><br>5 GHz ${r.a ? `${dbm(r.a.sig)} dBm, ${sigSt(r.a.sig)[1]}${r.a.link ? `, ${esc(r.a.link)} Mbps` : ''}${r.a.rt != null ? `, ${esc(r.a.rt)}% resent` : ''}` : 'not measured'}<br>2.4 GHz ${r.b ? `${dbm(r.b.sig)} dBm, ${sigSt(r.b.sig)[1]}` : 'not measured'}` }; }), { thr: sigPos(SIG_GOOD), thrLb: dbm(SIG_GOOD) });
+}
+function drawRadioDevs() {
+  const UP = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 20V5M5.5 11 12 4.5l6.5 6.5"/></svg>', DN = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 4v15M5.5 13l6.5 6.5 6.5-6.5"/></svg>';
+  const all = D.devices, bands = D.radios.map(bandOf);
+  if (S.rband !== 'all' && !bands.includes(S.rband)) S.rband = 'all';
+  put('rChips', [['all', 'All', all.length], ...bands.map(b => [b, b + ' GHz', all.filter(d => d.band === b).length])].map(([k, l, n]) => `<button class="chip${S.rband === k ? ' on' : ''}" data-rb="${k}" aria-pressed="${S.rband === k}">${l} <span style="opacity:.6; font-weight:400">${n}</span></button>`).join(''));
+  const list = all.filter(d => S.rband === 'all' || d.band === S.rband).sort((a, b) => (a.band === b.band ? 0 : a.band === '5' ? -1 : 1) || (b.down + b.up) - (a.down + a.up) || (b.sig || -99) - (a.sig || -99) || a.mac.localeCompare(b.mac));
+  const rate = v => v < 8e4 ? `<span class="idle">${v > 0 ? '<0.1' : '0'}</span>` : mbps(v);
+  put('rDevs', `<div class="hd"><span>Device</span><span>Band</span><span>Signal</span><span>Link speed</span><span>Retries</span><span class="rt">Traffic now, Mbps</span></div>` + (list.map(d => { const [k, w] = d.sig ? sigSt(d.sig) : ['off', 'No reading'], rt = d.retry || 0, rk = rt >= 25 ? 'drop' : rt >= 10 ? 'slow' : 'ok', lb = esc(d._c.label);
+    const tag = `<span class="btag${d.band === '5' ? '' : ' b24'}"><i></i>${d.band} GHz</span>`;
+    return `<button class="dr" data-dev="${esc(d.mac)}" aria-label="${lb}, ${d.band} GHz, ${d.sig ? d.sig + ' dBm, ' : ''}${w}. Open in Devices.">
+      <span class="nm"><span class="ic">${devIcon(d, 16)}</span><span class="nmt"><b>${lb}</b>${d.me ? '<i class="you">You</i>' : ''}${tag}</span></span>
+      ${tag}
+      <span class="sg"><span class="bar"><b style="width:${d.sig ? sigPos(d.sig) * 100 : 0}%;background:var(--${k});${d.sig ? '' : 'min-width:0'}"></b></span><span class="n">${d.sig ? `${dbm(d.sig)} <span class="u">dBm</span>` : '—'}</span><span class="w">${d.sig ? SI(k).replace('class="si"', 'class="si" style="width:12px;height:12px"') : ''}${w}</span></span>
+      <span class="lk" data-tip="The rate the router is sending to this device at">${d.link_tx ? `${Math.round(d.link_tx)} <span class="u">Mbps</span>` : '—'}</span>
+      <span class="rtc"><span class="bar"><b style="width:${Math.min(100, rt / 35 * 100)}%;background:var(--${rk});${rt ? '' : 'min-width:0'}"></b></span><span class="n${rt ? '' : ' idle'}">${rt ? rt.toFixed(1) + '%' : '0%'}</span></span>
+      <span class="rt"><span class="dn">${DN}${rate(d.down)}</span><span class="up">${UP}${rate(d.up)}</span></span>
+      <span class="ex">${d.link_tx ? `${Math.round(d.link_tx)} Mbps link · ` : ''}${rt ? rt.toFixed(1) + '% resent' : 'no retries'}</span></button>`; }).join('') || `<span class="note" style="padding:var(--s3) 0">Nothing is connected on ${S.rband === 'all' ? 'Wi-Fi' : S.rband + ' GHz'}.</span>`));
+}
+function drawRadios() { drawRadioBands(); drawRadioCov(); drawRadioDevs(); }
 let seenFlows = null;
 function drawFlows() {
   const f = (D.feed || []).slice().reverse(), ip2 = {}, now = new Set(); D.devices.forEach(d => { if (d.ip) ip2[d.ip] = d; });
@@ -864,6 +964,7 @@ document.addEventListener('click', e => {
   const t = e.target; if (!t.closest) return;
   const v = t.closest('.rail button[data-view]'); if (v) return go(v.dataset.view);
   const g = t.closest('[data-go]'); if (g) { if (g.dataset.lf) window.LK.logsFilter = g.dataset.lf; return go(g.dataset.go); }   // data-lf: which filter Logs should open with
+  const rb = t.closest('#rChips .chip'); if (rb) { S.rband = rb.dataset.rb; drawRadioDevs(); return $('rChips').querySelector('.on')?.focus(); }
   const c = t.closest('#cTab .chip'); if (c) { S.series = c.dataset.s; S.hi = null; drawChartHead(); return drawChart(); }
   const lg = t.closest('#cLeg .lgt'); if (lg) { const k = lg.dataset.k; S.show[k] = !S.show[k]; drawChartHead(); drawChart(); return $('cLeg').querySelector(`[data-k="${k}"]`)?.focus(); }
   const tb = t.closest('[data-tab]'); if (tb) { S.tab = tb.dataset.tab; drawDetail(); return document.querySelector(`#detail [data-tab="${S.tab}"]`)?.focus(); }
@@ -913,7 +1014,8 @@ const watch = (el, fn) => { let w = 0; const f = () => { const n = el.clientWidt
 watch($('topoBox'), drawTopo);
 // Home: the chart fills the height the left column leaves it, so any size change redraws it; tile counts follow the width
 if (window.ResizeObserver) new ResizeObserver(() => { if (D && S.view === 'dash') { drawChart(); drawWifi(); drawWho(); } }).observe($('cPlot'));
-if (document.fonts && document.fonts.ready) document.fonts.ready.then(() => { if (D && S.view === 'dash') { drawChart(); drawWifi(); } });
+if (window.ResizeObserver) new ResizeObserver(() => { if (D && S.view === 'radios') { drawRadioSwarms(); drawRadioCov(); } }).observe($('rCov').parentNode);
+if (document.fonts && document.fonts.ready) document.fonts.ready.then(() => { if (D && S.view === 'dash') { drawChart(); drawWifi(); } if (D && S.view === 'radios') { drawRadioSwarms(); drawRadioCov(); } });
 // what the newer pages (insights.js) use from here
 // menus: other pages add theirs (see insights.js). logsFilter: set by a Home crash link, read and cleared by Logs.
 window.LK = { api, esc, toast, appTile, svgI, devIcon, D: () => D, logsFilter: null,

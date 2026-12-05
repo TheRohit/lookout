@@ -238,7 +238,7 @@ td.r,th.r{text-align:right}
 .btns{display:flex; flex-wrap:wrap; align-items:center; gap:8px; padding:12px; border-top:1px solid var(--line)}
 
 /* ---------- other views ---------- */
-#v-topo,#v-flows,#v-radios,#v-logs,#v-settings{grid-template-columns:minmax(0,1fr); align-content:start}
+#v-topo,#v-flows,#v-logs,#v-settings{grid-template-columns:minmax(0,1fr); align-content:start}
 .vh{display:flex; flex-wrap:wrap; align-items:baseline; gap:4px 10px; min-height:26px}
 .vh h1{font-size:16px; font-weight:500; margin:0}
 .vh .leg{display:flex; flex-wrap:wrap; gap:6px; margin-left:auto; align-self:center}
@@ -455,8 +455,8 @@ dialog::backdrop{background:var(--shade)}
         </div>
         <div id="mapBody" style="display:contents"></div>
       </div></section>
-      <section class="view nv" id="v-wifi" aria-label="Wi-Fi coverage"><div class="col">
-        <div class="fbar"><div class="chips" id="wChips"></div></div>
+      <section class="view nv" id="v-wifi" aria-label="Wi-Fi coverage"><div class="col fw">
+        <div class="fbar"><button class="icbtn" data-go="radios" aria-label="Back to Radios" data-tip="Back to Radios"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="m14.5 6-6 6 6 6"/></svg></button><div class="chips" id="wChips"></div></div>
         <div id="wifiBody" style="display:contents"></div>
       </div></section>
       <section class="view" id="v-clients" aria-label="Client devices">
@@ -482,10 +482,14 @@ dialog::backdrop{background:var(--shade)}
       </section>
 
       <!-- RADIOS -->
-      <section class="view" id="v-radios" aria-label="Wi-Fi radios">
-        <div class="vh"><h1>Wi-Fi radios</h1><button class="btn" data-go="wifi" style="margin-left:auto">Measure coverage by room</button></div>
-        <div class="card tblwrap" tabindex="0" role="region" aria-label="Radios table"><table class="t-wide"><thead><tr><th>Band</th><th>Network name</th><th>Channel</th><th>Width</th><th class="r">Power</th><th class="r">Devices</th><th class="r">Avg signal</th><th class="r">Traffic now</th></tr></thead><tbody id="radioRows"></tbody></table></div>
-      </section>
+      <section class="view nv" id="v-radios" aria-label="Wi-Fi radios"><div class="col fw">
+        <div id="rBands"></div>
+        <div class="card2 a-cov" id="rCov"></div>
+        <div class="card2 a-dev">
+          <div class="th"><h2>Devices on Wi-Fi</h2><div class="chips" id="rChips" role="group" aria-label="Band"></div></div>
+          <div class="dtab" id="rDevs"></div>
+        </div>
+      </div></section>
 
       <!-- FLOWS -->
       <section class="view" id="v-flows" aria-label="Live connections">
