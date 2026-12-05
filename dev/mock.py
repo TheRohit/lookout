@@ -36,6 +36,14 @@ def series(n, step, peak):
         out['d'].append(round(b, 1)); out['u'].append(round(b * .08 + rnd.random() * 3, 1)); out['w'].append(round(b * 1.1, 1)); out['c'].append(int(700 + b * 4 + rnd.random() * 200))
     return out
 HIST = {'h1': series(60, 60, 170), 'd1': series(144, 600, 170), 'w1': series(168, 3600, 120), 'm1': series(120, 21600, 90)}
+SEC = {'h1': 60, 'd1': 600, 'w1': 3600, 'm1': 21600}
+HIST['tot'] = {k: {'rx': int(sum(h['d']) * 1e6 / 8 * SEC[k]), 'tx': int(sum(h['u']) * 1e6 / 8 * SEC[k]), 'w': int(sum(h['w']) * 1e6 / 8 * SEC[k]),
+                   'span': len(h['d']) * SEC[k] if k != 'm1' else 11 * 86400} for k, h in list(HIST.items())}
+# what devices announce over mDNS (see mdns_parse in collector.lua)
+MDNS = {'192.168.1.8': {'n': 'Living room TV', 'm': '55C6K', 'mf': 'TCL', 's': ['airplay']},
+        '192.168.1.5': {'n': 'Studio MacBook Air', 'm': 'Mac16,12', 's': ['airplay', 'companion', 'raop']},
+        '192.168.1.12': {'n': 'Bedroom speaker', 'm': 'Google Nest Mini', 's': ['cast']},
+        '192.168.1.10': {'n': 'Kitchen iPad', 'm': 'iPad13,18', 's': ['companion']}}
 EVENTS = []
 for d in FX['devices']:
     EVENTS.append([int(T0 - rnd.randint(600, 8000)), d['mac'], 'join', f"Connected to {d['ssid']} at {d['sig']} dBm on channel {d['channel']}."])
@@ -75,6 +83,13 @@ def state():
         ua = [[k, rnd.randint(1, 6) if i < 2 else 0, int(t - (0 if i < 2 else rnd.randint(30, 500)))] for i, (k, _) in enumerate(d['apps'])]
         d['using'] = {'apps': ua, 'sites': [['warp.dev', 3], ['akadns.net', 1]] if d['ip'] == '192.168.1.5' else [], 'ips': rnd.randint(0, 20),
                       'p2p': [6881, 84] if d['ip'] == '192.168.1.11' else None}
+        if d['ip'] in MDNS: d['md'] = MDNS[d['ip']]
+    # the Mac is mirroring to the TV over AirPlay
+    by = {d['ip']: d for d in s['devices']}
+    if '192.168.1.8' in by and '192.168.1.5' in by:
+        tv, mac = by['192.168.1.8'], by['192.168.1.5']
+        mac['up'] = int(tv['down'] * 1.05)
+        tv['using']['cast'] = {'from': mac['mac'], 'kind': 'AirPlay'}; mac['using']['castto'] = {'to': tv['mac'], 'kind': 'AirPlay'}
     s['offline'] = [{'mac': 'f8:ab:05:17:44:94', 'ip': '192.168.1.7', 'last': int(t - 5400), 'name': names.get('f8:ab:05:17:44:94'), 'blocked': blocked.get('f8:ab:05:17:44:94', False)},
                     {'mac': '60:32:b1:18:25:30', 'ip': '192.168.1.3', 'last': int(t - 20000), 'name': None, 'blocked': False}]
     s['wan']['down'] = int(tot * 1.02); s['wan']['up'] = int(tot * .05)

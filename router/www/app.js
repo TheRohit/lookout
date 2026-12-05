@@ -48,6 +48,29 @@ const bandOf = r => r.band === 5 ? '5' : '2.4';
 const OUI = { '38:9b:73': 'tcl', 'd8:d6:68': 'tuya', '60:32:b1': 'tplink', '3c:f7:5d': 'airtel' };
 // hostnames read better with spaces: MacBookPro -> MacBook Pro, Family-room-TV -> Family room TV
 const prettyHost = h => h ? h.replace(/^(MacBook)(Pro|Air)/i, '$1 $2').replace(/^(iPhone|iPad|iMac)(?=[A-Z0-9])/, '$1 ').replace(/[-_]+/g, ' ').trim() : h;
+// what a device says about itself over mDNS (name, model, services) beats any guess
+const SVC = { airplay: 'AirPlay', raop: 'AirPlay audio', cast: 'Google Cast', homekit: 'HomeKit', spotify: 'Spotify Connect', printer: 'printing', firetv: 'Fire TV', androidtv: 'Android TV remote' };
+function mdKind(md) {
+  if (!md) return null;
+  const m = md.m || '', s = new Set(md.s || []), mf = (md.mf || '').trim();
+  if (/^AppleTV/i.test(m)) return { ic: 'tv', brand: 'apple', kind: 'Apple TV' };
+  if (/^AudioAccessory/i.test(m)) return { ic: 'iot', brand: 'apple', kind: 'HomePod' };
+  if (/^MacBookAir/i.test(m)) return { ic: 'laptop', brand: 'apple', kind: 'MacBook Air' };
+  if (/^MacBookPro/i.test(m)) return { ic: 'laptop', brand: 'apple', kind: 'MacBook Pro' };
+  if (/^(iMac|Macmini|MacPro|MacStudio)/i.test(m)) return { ic: 'pc', brand: 'apple', kind: 'Mac' };
+  if (/^(MacBook|Mac\d)/i.test(m)) return { ic: 'laptop', brand: 'apple', kind: 'Mac' };
+  if (/^iPhone/i.test(m)) return { ic: 'phone', brand: 'apple', kind: 'iPhone' };
+  if (/^iPad/i.test(m)) return { ic: 'tablet', brand: 'apple', kind: 'iPad' };
+  if (s.has('cast')) return /mini|audio|home|speaker|hub/i.test(m) && !/tv/i.test(m) ? { ic: 'iot', brand: null, kind: m || 'Google speaker' } : { ic: 'tv', brand: null, kind: m || 'Chromecast' };
+  if (s.has('firetv')) return { ic: 'tv', brand: null, kind: 'Fire TV' };
+  if (s.has('companion')) return { ic: null, brand: 'apple', kind: 'Apple device' };
+  if (s.has('airplay') && mf) { const b = mf.toLowerCase(); return { ic: 'tv', brand: BRAND[b] ? b : null, kind: `${mf} TV` }; }
+  if (s.has('airplay')) return { ic: 'tv', brand: null, kind: 'AirPlay TV' };
+  if (s.has('androidtv')) return { ic: 'tv', brand: 'android', kind: 'Android TV' };
+  if (s.has('printer')) return { ic: 'iot', brand: null, kind: 'Printer' };
+  if (s.has('homekit')) return { ic: 'iot', brand: null, kind: 'HomeKit device' };
+  return null;
+}
 function classify(d) {
   const h = (d.name || d.host || '').toLowerCase();
   const apps = new Set((d.apps || []).map(a => a[0]));
@@ -68,7 +91,7 @@ function classify(d) {
   else if (brand === 'tplink') { ic = 'gw'; kind = 'TP-Link router'; }
   else {
     guess = true;
-    if (apps.has('iCloud') && !/gstatic|android/.test(doms)) { brand = 'apple'; ic = 'phone'; kind = 'Likely an Apple device'; }
+    if ((apps.has('iCloud') || apps.has('Apple')) && !/gstatic|android/.test(doms)) { brand = 'apple'; ic = 'phone'; kind = 'Likely an Apple device'; }
     else if (/connectivitycheck|android\.|play\.googleapis|stayfree/.test(doms)) { brand = 'android'; ic = 'phone'; kind = 'Likely an Android phone'; }
     else if (apps.has('Microsoft') || /msftconnecttest|windowsupdate/.test(doms)) { brand = 'windows'; ic = 'laptop'; kind = 'Likely a Windows PC'; }
     else if (apps.has('Grammarly') || /signaler-pa|clients6\.google|chrome/.test(doms)) { brand = 'chrome'; ic = 'laptop'; kind = 'Likely a laptop with Chrome'; }
@@ -76,7 +99,9 @@ function classify(d) {
     else if (apps.has('Xiaomi')) { brand = 'xiaomi'; ic = 'iot'; kind = 'Likely a Xiaomi device'; }
     else guess = false;
   }
-  const label = d.name || prettyHost(d.host) || (byDom ? kind : null) || (guess ? kind.replace('Likely ', '').replace(/^an? /, '').replace(/^./, c => c.toUpperCase()) : null) || `Device ${d.mac.slice(-8)}`;
+  const mk = mdKind(d.md);
+  if (mk) { if (mk.ic) ic = mk.ic; if (mk.brand) brand = mk.brand; kind = mk.kind; guess = false; }
+  const label = d.name || (d.md && d.md.n) || prettyHost(d.host) || (byDom ? kind : null) || (guess ? kind.replace('Likely ', '').replace(/^an? /, '').replace(/^./, c => c.toUpperCase()) : null) || `Device ${d.mac.slice(-8)}`;
   return { ic, brand, kind, label, guess };
 }
 const devIcon = (d, s = 20) => d._c.brand && BRAND[d._c.brand] ? brandSvg(d._c.brand, s) : svgI(d._c.ic, s);
@@ -200,6 +225,14 @@ function drawBig() {
   $('legendD').textContent = conn ? 'Open connections' : S.series === 'wifi' ? 'Wi-Fi to devices' : 'Download';
   $('legU').hidden = S.series !== 'wan'; $('legC').hidden = conn;
   setOn('#ctab button', b => b.dataset.s === S.series); setOn('#range button', b => b.dataset.r === S.range);
+  const tt = (D.hist.tot || {})[S.range], full = { h1: 3600, d1: 86400, w1: 604800, m1: 2592000 }[S.range];
+  if (tt) {
+    const sp = tt.span >= full * .95 ? { h1: 'Last hour', d1: 'Last 24 h', w1: 'Last 7 days', m1: 'Last 30 days' }[S.range]
+      : tt.span < 7200 ? `Last ${Math.max(1, Math.round(tt.span / 60))} min` : tt.span < 172800 ? `Last ${Math.round(tt.span / 3600)} h` : `Last ${(tt.span / 86400).toFixed(1)} days`;
+    $('totLbl').textContent = sp;
+    $('actTot').textContent = S.series === 'wifi' ? `${bytes(tt.w)} to devices` : `↓ ${bytes(tt.rx)} ↑ ${bytes(tt.tx)}`;
+    $('totBox').title = `${sp}: ${bytes(tt.rx + tt.tx)} through the internet link (${bytes(tt.rx)} down, ${bytes(tt.tx)} up), ${bytes(tt.w)} sent to Wi-Fi devices.`;
+  } else { $('totLbl').textContent = 'Today'; $('actTot').textContent = bytes((D.wan.today_rx || 0) + (D.wan.today_tx || 0)); }
 }
 const setOn = (sel, f) => document.querySelectorAll(sel).forEach(b => { const on = f(b); b.classList.toggle('on', on); b.setAttribute('aria-pressed', on); });
 function spark(a, w, h, cls, fill) {
@@ -291,7 +324,7 @@ function drawDash() {
   $('cntR').textContent = D.radios.length; $('cntC').textContent = devs.length; $('cntF').textContent = r.conntrack >= 1000 ? (r.conntrack / 1000).toFixed(1) + 'k' : r.conntrack ?? '–';
   $('sysUp').textContent = dur(r.uptime || 0);
   $('wanIp').textContent = w.ip || '—';
-  $('usage').textContent = $('actTot').textContent = bytes((w.today_rx || 0) + (w.today_tx || 0));
+  $('usage').textContent = bytes((w.today_rx || 0) + (w.today_tx || 0));
   $('thru').innerHTML = `<span>↓ ${mbps(w.down || 0)}</span><span>↑ ${mbps(w.up || 0)} Mbps</span>`;
   $('mini').innerHTML = spark(w.spark, 260, 34, 'ln-mini', 'fa-none');
   const L = w.lat || {}, lt = v => v == null ? '—' : Math.round(v) + ' ms';
@@ -368,23 +401,31 @@ function drawList() {
   $('clistCount').textContent = `${v.length} shown`;
 }
 /* ---------- using now (open connections + lookups in the last 10 min) ---------- */
-const HEAVY = [['Netflix', 'Streaming'], ['YouTube', 'Watching'], ['Prime Video', 'Streaming'], ['Hotstar', 'Streaming'], ['Steam', 'Downloading from'],
-  ['Epic Games', 'Downloading from'], ['Xbox', 'Downloading from'], ['PlayStation', 'Gaming on'], ['Riot Games', 'Playing'], ['Spotify', 'Listening on'], ['Zoom', 'On a call in'],
-  ['Discord', 'On'], ['Instagram', 'Scrolling'], ['iCloud', 'Syncing with']];
+const HEAVY = [['Speedtest', 'Running a speed test on'], ['Netflix', 'Streaming'], ['YouTube', 'Watching'], ['Prime Video', 'Streaming'], ['JioHotstar', 'Streaming'],
+  ['Disney+', 'Streaming'], ['SonyLIV', 'Streaming'], ['ZEE5', 'Streaming'], ['Apple TV', 'Streaming'], ['Twitch', 'Watching'], ['Crunchyroll', 'Streaming'], ['Vimeo', 'Watching'],
+  ['Steam', 'Downloading from'], ['Epic Games', 'Downloading from'], ['Xbox', 'Downloading from'], ['PlayStation', 'Gaming on'], ['Battle.net', 'Downloading from'],
+  ['EA', 'Downloading from'], ['Ubisoft', 'Downloading from'], ['GeForce NOW', 'Cloud gaming on'], ['App Store', 'Downloading from'],
+  ['Riot Games', 'Playing'], ['BGMI', 'Playing'], ['Call of Duty', 'Playing'], ['Roblox', 'Playing'], ['Minecraft', 'Playing'], ['Free Fire', 'Playing'], ['Supercell', 'Playing'],
+  ['Spotify', 'Listening on'], ['Apple Music', 'Listening on'], ['JioSaavn', 'Listening on'], ['SoundCloud', 'Listening on'],
+  ['Zoom', 'On a call in'], ['Google Meet', 'On a call in'], ['Teams', 'On a call in'], ['Discord', 'On'], ['Instagram', 'Scrolling'], ['TikTok', 'Scrolling'],
+  ['iCloud', 'Syncing with'], ['OneDrive', 'Syncing with'], ['Google Drive', 'Syncing with'], ['Dropbox', 'Syncing with']];
 const PLUMBING = /(^|\.)(akadns|akamaiedge|akamai|akamaized|edgekey|edgesuite|cloudfront|amazonaws|cloudflare|fastly|azureedge|trafficmanager|googleusercontent|1e100|gvt1|gvt2)\.(net|com)$/;
 function usingNow(d) {
   if (d.offline) return '';
-  const u = d.using || {}, apps = (u.apps || []).slice(0, 9), sites = (u.sites || []).filter(s => !PLUMBING.test(s[0])).slice(0, 4);
+  const u = d.using || {}, all = u.apps || [], apps = all.filter(a => a[1] > 0).slice(0, 9), looked = all.filter(a => !(a[1] > 0)).slice(0, 6), sites = (u.sites || []).filter(s => !PLUMBING.test(s[0])).slice(0, 4);
   const conn = n => n ? plural(n, 'connection') : '';
   let likely = '';
-  if (d.down >= 1e6) {
-    const h = HEAVY.find(([n]) => apps.some(a => a[0] === n && (a[1] > 0 || Date.now() / 1000 - a[2] < 300)));
+  const castName = k => k === 'AirPlay' ? 'AirPlay' : 'a cast stream', other = m => esc((D.byMac[m] || {})._c?.label || 'another device');
+  if (u.cast) likely = `<span class="atile md soft">${svgI('tv', 16)}</span><span>Receiving ${castName(u.cast.kind)} from ${other(u.cast.from)}, probably. ${mbps(d.down)} Mbps is coming from that device over Wi-Fi.</span>`;
+  else if (u.castto) likely = `<span class="atile md soft">${svgI('tv', 16)}</span><span>Sending ${castName(u.castto.kind)} to ${other(u.castto.to)}, probably. ${mbps(d.up)} Mbps is going to it over Wi-Fi.</span>`;
+  else if (d.down >= 1e6) {
+    const h = HEAVY.find(([n]) => apps.some(a => a[0] === n && (a[1] > 0 || (!a[3] && Date.now() / 1000 - a[2] < 300))));
     if (h) likely = `${appTile(h[0], 14, 'md')}<span>${h[1]} ${esc(h[0])}, probably. The device is pulling ${mbps(d.down)} Mbps.</span>`;
     else if (u.p2p) likely = `<span class="atile md soft">${svgI('p2p', 16)}</span><span>Probably peer-to-peer traffic (like torrents) at ${mbps(d.down)} Mbps.</span>`;
   }
   const chip = (ic, name, sub, on, tip) => `<div class="uchip${on ? ' on' : ''}" title="${esc(tip || name)}">${ic}<div><b>${esc(name)}</b><span>${on ? '<i class="ud" aria-hidden="true"></i>' : ''}${esc(sub)}</span></div></div>`;
   const chips = [
-    ...apps.map(([n, c, ts]) => chip(appTile(n, 14, 'md'), n, c ? `${c} open now` : 'Seen ' + ago(ts), c > 0, c ? `${n}: ${conn(c)} open right now` : `${n}: looked up ${ago(ts)}`)),
+    ...apps.map(([n, c]) => chip(appTile(n, 14, 'md'), n, `${c} open now`, true, `${n}: ${conn(c)} open right now`)),
     ...sites.map(([s, c]) => chip(`<span class="atile md soft">${svgI('globe', 16)}</span>`, s, `${c} open now`, true, `${s}: ${conn(c)} open right now`)),
     u.p2p ? chip(`<span class="atile md soft">${svgI('p2p', 16)}</span>`, 'Peer-to-peer', `${plural(u.p2p[1], 'peer')}, port ${u.p2p[0]}`, true, 'Many connections to plain IP addresses from one port. Usually torrents or game peer traffic.') : '',
     u.ips && !u.p2p ? chip(`<span class="atile md soft">${svgI('link', 16)}</span>`, 'Other connections', `${u.ips} unnamed`, false, 'Connections to IP addresses the router has no DNS name for yet.') : ''
@@ -393,8 +434,15 @@ function usingNow(d) {
       <div class="hhead"><b>Using now</b><span class="grow"></span><span class="dim small">↓ ${mbps(d.down)} Mbps  ↑ ${mbps(d.up)} Mbps</span></div>
       ${likely ? `<div class="ulikely">${likely}</div>` : ''}
       ${chips ? `<div class="ugrid">${chips}</div>` : `<p class="dim small upad">Nothing active right now.</p>`}
-      <p class="dim small upad unote">From open connections and lookups in the last 10 minutes. The router can't measure speed per app.</p>
+      ${looked.length ? `<p class="dim small upad ulook">Looked up, no connection: ${looked.map(([n, , ts, bg]) => `<span class="inl" title="${esc(n)}: ${bg ? 'background check-in' : 'looked up'} ${ago(ts)}">${appLogo(n, 13)}${esc(n)}${bg ? ' (background)' : ''}</span>`).join(', ')}</p>` : ''}
+      <p class="dim small upad unote">Apps with open connections right now. Lookups alone (like a browser preloading a page) don't count. The router can't measure speed per app.</p>
     </div>`;
+}
+function mdLine(md) {
+  if (!md) return '';
+  const ss = md.s || [], svc = ss.filter(k => !(k === 'raop' && ss.includes('airplay'))).map(k => SVC[k]).filter(Boolean), model = [md.mf, md.m].filter(Boolean).join(' ');
+  const parts = [svc.length ? `Offers ${svc.length > 1 ? svc.slice(0, -1).join(', ') + ' and ' + svc.at(-1) : svc[0]}.` : '', model ? `Model ${model}.` : ''].filter(Boolean);
+  return parts.length ? `<p class="dim small mdl" title="What the device announces about itself on the network (mDNS)">${esc(parts.join(' '))}</p>` : '';
 }
 function drawDetail() {
   const d = D.byMac[S.sel], box = $('detail');
@@ -419,7 +467,7 @@ function drawDetail() {
   box.innerHTML = `
     <button class="linkbtn dback" data-back><svg viewBox="0 0 24 24" aria-hidden="true"><path d="m15 6-6 6 6 6"/></svg>Devices</button>
     <div class="card dhead">
-      <div class="dtitle"><span class="bigico">${devIcon(d, 28)}</span><div><h2>${esc(d._c.label)}</h2><p>${esc(d._c.kind)}${d._c.guess ? ' (guessed from its traffic)' : ''}${d.me ? ' <span class="tag blu">This device</span>' : ''}${d.blocked ? ' <span class="tag red">Blocked</span>' : ''}${d.offline ? ' <span class="tag">Offline</span>' : ''}</p></div></div>
+      <div class="dtitle"><span class="bigico">${devIcon(d, 28)}</span><div><h2>${esc(d._c.label)}</h2><p>${esc(d._c.kind)}${d._c.guess ? ' (guessed from its traffic)' : ''}${d.me ? ' <span class="tag blu">This device</span>' : ''}${d.blocked ? ' <span class="tag red">Blocked</span>' : ''}${d.offline ? ' <span class="tag">Offline</span>' : ''}</p>${mdLine(d.md)}</div></div>
       <div class="dstats">
         <span>Download<b>${d.offline ? '—' : mbps(d.down) + ' Mbps'}</b></span><span>Upload<b>${d.offline ? '—' : mbps(d.up) + ' Mbps'}</b></span>
         <span>Signal<b class="${d.sig <= -70 ? 'yellow' : ''}">${d.sig ? d.sig + ' dBm' : '—'}</b></span><span>Link<b>${d.link_tx ? Math.round(d.link_tx) + ' Mbps' : '—'}</b></span>
@@ -598,7 +646,7 @@ let RX = new RegExp(RX_BASE, 'gi'), rxKey = '';
 const SKIP = 'script,style,pre,textarea,input,select,nd-r,.sen,title,#redact';
 function redactNames() {
   const n = new Set();
-  D.devices.concat(D.offline).forEach(d => { if (d.name || d.host || /^Device /.test(d._c.label)) n.add(d._c.label); if (d.name) n.add(d.name); if (d.host) n.add(d.host); });
+  D.devices.concat(D.offline).forEach(d => { if (d.name || d.host || /^Device /.test(d._c.label)) n.add(d._c.label); if (d.name) n.add(d.name); if (d.host) n.add(d.host); if (d.md && d.md.n) n.add(d.md.n); });
   D.radios.forEach(r => r.ssid && n.add(String(r.ssid)));
   const GENERIC = /^(i?phone|ipad|ipod|mac|imac|mac ?mini|macbook( pro| air)?|apple tv|android( phone| tv)?|tv|smart tv|laptop|desktop|pc|tablet|watch|printer|camera|speaker)$/i;
   const list = [...n].filter(x => x && x.length > 2 && !GENERIC.test(x.trim())).sort((a, b) => b.length - a.length), key = list.join('\n');

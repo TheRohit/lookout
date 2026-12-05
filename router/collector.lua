@@ -51,6 +51,9 @@ P.seen = P.seen or {}                                   -- mac -> last seen ts (
 
 local SPECS = { { k = "h1", sec = 60, n = 60 }, { k = "d1", sec = 600, n = 144 }, { k = "w1", sec = 3600, n = 168 }, { k = "m1", sec = 21600, n = 120 } }
 local acc = {}
+-- exact bytes per graph bar (the d/u/w series are rounded Mbps, too coarse to add up)
+P.hb = P.hb or {}
+for _, s in ipairs(SPECS) do P.hb[s.k] = P.hb[s.k] or { r = {}, t = {}, w = {} } end
 for _, s in ipairs(SPECS) do acc[s.k] = { start = math.floor(now() / s.sec) * s.sec, rx = 0, tx = 0, w = 0, c = 0, cn = 0 } end
 -- first run with the 1-month view: build it from the week of hourly bars already saved
 if m1new and #P.w1.d > 0 then
@@ -239,37 +242,134 @@ local function ping(host)
 end
 
 ---------------------------------------------------------------- DNS log
-local dns = { off = 0, byip = {}, apps = {}, ip2dom = {}, ndom = 0, lastq = {}, nlq = 0, recent = {} }
+local dns = { off = 0, byip = {}, apps = {}, ip2dom = {}, ndom = 0, lastq = {}, nlq = 0, recent = {}, recentfg = {} }
+-- apps phone home while closed (Netflix pings logs.netflix.com every ~30 s); such lookups
+-- shouldn't make an app look "in use"
+-- conntrack prints IPv6 in full (2404:6800:0000:...:005c), dnsmasq in short form (2404:6800::5c)
+local function full6(a)
+  if not a:find(":", 1, true) then return a end
+  local l, r = a:match("^(.-)::(.*)$")
+  local g = {}
+  local function add(part) for h in part:gmatch("[^:]+") do g[#g + 1] = string.format("%04x", tonumber(h, 16) or 0) end end
+  if l then
+    add(l); local nl = #g; local rg = {}; for h in r:gmatch("[^:]+") do rg[#rg + 1] = h end
+    for _ = 1, 8 - nl - #rg do g[#g + 1] = "0000" end
+    add(r)
+  else add(a) end
+  return table.concat(g, ":")
+end
+local function background(dom)
+  local h = dom:match("^([^%.]+)%.") or ""
+  if h:match("^logs?$") or h:match("^telemetry") or h:match("^metrics") or h:match("^analytics") or h:match("^stats$")
+     or h:match("^beacons?%d*$") or h:match("^push$") or h:match("^events?$") or h:match("^crash") or h:match("^diag") then return true end
+  return dom:find("%.logs?%.") or dom:find("%.push%.") or dom:find("%.telemetry%.") or dom:find("%.metrics%.") or false
+end
+-- longest suffix wins, so tv.apple.com is "Apple TV" and plain apple.com is "Apple"
 local APPMAP = {
-  { "Steam", { "steamcontent.com", "steampowered.com", "steamstatic.com", "steamserver.net", "steamcommunity.com" } },
-  { "YouTube", { "youtube.com", "googlevideo.com", "ytimg.com", "youtubei.googleapis.com", "youtube-nocookie.com" } },
+  -- video and music
+  { "YouTube", { "youtube.com", "googlevideo.com", "ytimg.com", "youtubei.googleapis.com", "youtube-nocookie.com", "youtu.be" } },
+  { "Netflix", { "netflix.com", "nflxvideo.net", "nflximg.net", "nflxso.net", "nflxext.com" } },
+  { "Prime Video", { "primevideo.com", "aiv-cdn.net", "aiv-delivery.net", "pv-cdn.net" } },
+  { "JioHotstar", { "hotstar.com", "hotstarext.com", "jiocinema.com", "jiohotstar.com", "jiocinema.net" } },
+  { "Disney+", { "disneyplus.com", "disney-plus.net", "dssott.com", "bamgrid.com" } },
+  { "SonyLIV", { "sonyliv.com" } },
+  { "ZEE5", { "zee5.com" } },
+  { "Apple TV", { "tv.apple.com", "hls.itunes.apple.com", "play.itunes.apple.com", "uts-api.itunes.apple.com" } },
+  { "Twitch", { "twitch.tv", "ttvnw.net", "jtvnw.net" } },
+  { "Crunchyroll", { "crunchyroll.com" } },
+  { "Vimeo", { "vimeo.com", "vimeocdn.com" } },
+  { "Spotify", { "spotify.com", "scdn.co", "spotifycdn.com", "spotifycdn.net" } },
+  { "Apple Music", { "music.apple.com", "aod.itunes.apple.com", "aod-ssl.itunes.apple.com", "audio-ssl.itunes.apple.com", "mvod.itunes.apple.com" } },
+  { "JioSaavn", { "jiosaavn.com", "saavn.com", "saavncdn.com" } },
+  { "SoundCloud", { "soundcloud.com", "sndcdn.com" } },
+  -- social and chat
   { "Instagram", { "instagram.com", "cdninstagram.com" } },
   { "WhatsApp", { "whatsapp.net", "whatsapp.com" } },
-  { "Netflix", { "netflix.com", "nflxvideo.net", "nflximg.net", "nflxso.net", "nflxext.com" } },
-  { "Discord", { "discord.gg", "discord.com", "discordapp.com", "discordapp.net", "discord.media" } },
-  { "GitHub", { "github.com", "githubusercontent.com", "githubassets.com", "github.io" } },
-  { "Claude", { "anthropic.com", "claude.ai", "claude.com" } },
-  { "iCloud", { "icloud.com", "apple.com", "mzstatic.com", "apple-dns.net", "icloud-content.com", "aaplimg.com", "cdn-apple.com" } },
-  { "Spotify", { "spotify.com", "scdn.co", "spotifycdn.com", "spotifycdn.net" } },
   { "Facebook", { "facebook.com", "fbcdn.net", "facebook.net", "fb.com" } },
+  { "Messenger", { "messenger.com" } },
+  { "Threads", { "threads.net", "threads.com" } },
   { "X", { "twitter.com", "x.com", "twimg.com" } },
   { "Snapchat", { "snapchat.com", "sc-cdn.net", "snap-dev.net" } },
+  { "TikTok", { "tiktok.com", "tiktokcdn.com", "tiktokv.com", "tiktokcdn-us.com", "byteoversea.com" } },
   { "Telegram", { "telegram.org", "t.me" } },
+  { "Signal", { "signal.org", "whispersystems.org" } },
+  { "Discord", { "discord.gg", "discord.com", "discordapp.com", "discordapp.net", "discord.media" } },
   { "Reddit", { "reddit.com", "redd.it", "redditmedia.com", "redditstatic.com" } },
-  { "Prime Video", { "primevideo.com", "aiv-cdn.net", "aiv-delivery.net" } },
-  { "Hotstar", { "hotstar.com", "hotstarext.com" } },
+  { "Pinterest", { "pinterest.com", "pinimg.com" } },
+  { "LinkedIn", { "linkedin.com", "licdn.com" } },
+  { "Quora", { "quora.com", "quoracdn.net" } },
+  { "Truecaller", { "truecaller.com" } },
+  { "Wikipedia", { "wikipedia.org", "wikimedia.org" } },
+  -- work and dev
+  { "GitHub", { "github.com", "githubusercontent.com", "githubassets.com", "github.io" } },
+  { "Claude", { "anthropic.com", "claude.ai", "claude.com" } },
+  { "ChatGPT", { "openai.com", "chatgpt.com", "oaistatic.com", "oaiusercontent.com" } },
+  { "Gemini", { "gemini.google.com", "bard.google.com" } },
+  { "Perplexity", { "perplexity.ai" } },
+  { "T3 Code", { "t3.codes" } },
+  { "Cursor", { "cursor.sh", "cursor.com", "cursorapi.com" } },
+  { "VS Code", { "vscode.dev", "vscode-cdn.net", "vsassets.io", "visualstudio.com", "vscode-unpkg.net" } },
+  { "npm", { "npmjs.org", "npmjs.com" } },
+  { "Docker", { "docker.com", "docker.io" } },
+  { "Vercel", { "vercel.com", "vercel.app" } },
+  { "Slack", { "slack.com", "slack-edge.com", "slack-msgs.com", "slack-imgs.com", "slackb.com" } },
+  { "Teams", { "teams.microsoft.com", "teams.live.com", "teams.cloud.microsoft" } },
+  { "Outlook", { "outlook.com", "outlook.office.com", "outlook.office365.com", "outlook.live.com" } },
+  { "OneDrive", { "onedrive.com", "onedrive.live.com", "1drv.com", "1drv.ms" } },
+  { "Zoom", { "zoom.us", "zoom.com" } },
+  { "Google Meet", { "meet.google.com" } },
+  { "Gmail", { "mail.google.com", "gmail.com" } },
+  { "Google Drive", { "drive.google.com", "docs.google.com", "drive.usercontent.google.com" } },
+  { "Google Maps", { "maps.google.com", "maps.googleapis.com", "maps.gstatic.com" } },
+  { "Google Play", { "play.google.com", "play.googleapis.com", "play-fe.googleapis.com", "play-lh.googleusercontent.com" } },
+  { "Dropbox", { "dropbox.com", "dropboxapi.com", "dropboxusercontent.com" } },
+  { "Notion", { "notion.so", "notion.com", "notion-static.com" } },
+  { "Figma", { "figma.com" } },
+  { "Linear", { "linear.app" } },
+  { "Atlassian", { "atlassian.com", "atlassian.net", "jira.com" } },
+  { "Grammarly", { "grammarly.com", "grammarly.io" } },
+  { "Duolingo", { "duolingo.com" } },
+  -- gaming
+  { "Steam", { "steamcontent.com", "steampowered.com", "steamstatic.com", "steamserver.net", "steamcommunity.com" } },
+  { "PlayStation", { "playstation.net", "playstation.com", "sonyentertainmentnetwork.com" } },
+  { "Xbox", { "xboxlive.com", "xbox.com" } },
   { "Epic Games", { "epicgames.com", "unrealengine.com", "epicgames.dev" } },
   { "Riot Games", { "riotgames.com", "riotcdn.net", "leagueoflegends.com", "playvalorant.com" } },
-  { "Xbox", { "xboxlive.com", "xbox.com" } },
-  { "PlayStation", { "playstation.net", "playstation.com", "sonyentertainmentnetwork.com" } },
-  { "Microsoft", { "microsoft.com", "windows.com", "windowsupdate.com", "live.com", "office.com", "office.net", "msftconnecttest.com", "bing.com", "msn.com", "azure.com", "skype.com", "microsoftonline.com" } },
-  { "ChatGPT", { "openai.com", "chatgpt.com", "oaistatic.com", "oaiusercontent.com" } },
-  { "Grammarly", { "grammarly.com", "grammarly.io" } },
-  { "Zoom", { "zoom.us", "zoom.com" } },
+  { "BGMI", { "battlegroundsmobileindia.com", "pubgmobile.com", "igamecj.com", "proximabeta.com", "krafton.com" } },
+  { "Free Fire", { "freefiremobile.com", "garena.com" } },
+  { "Call of Duty", { "callofduty.com", "activision.com", "demonware.net" } },
+  { "Battle.net", { "battle.net", "blizzard.com" } },
+  { "EA", { "ea.com", "origin.com" } },
+  { "Roblox", { "roblox.com", "rbxcdn.com" } },
+  { "Minecraft", { "minecraft.net", "mojang.com", "minecraftservices.com" } },
+  { "Ubisoft", { "ubisoft.com", "ubi.com" } },
+  { "Nintendo", { "nintendo.net", "nintendo.com" } },
+  { "Supercell", { "supercell.com", "supercell.net", "clashofclans.com", "clashroyale.com", "brawlstars.com" } },
+  { "GeForce NOW", { "geforcenow.com", "nvidiagrid.net", "nvidia.com" } },
+  -- shopping, food, payments, rides
   { "Amazon", { "amazon.in", "amazon.com", "media-amazon.com", "ssl-images-amazon.com" } },
+  { "Flipkart", { "flipkart.com", "flixcart.com" } },
+  { "Myntra", { "myntra.com", "myntassets.com" } },
+  { "Swiggy", { "swiggy.com", "swiggy.in" } },
+  { "Zomato", { "zomato.com", "zmtcdn.com" } },
+  { "Blinkit", { "blinkit.com", "grofers.com" } },
+  { "Zepto", { "zeptonow.com", "zepto.com" } },
+  { "PhonePe", { "phonepe.com" } },
+  { "Paytm", { "paytm.com", "paytm.in" } },
+  { "Google Pay", { "pay.google.com" } },
+  { "Uber", { "uber.com", "ubercdn.net" } },
+  { "Ola", { "olacabs.com" } },
+  -- devices and platforms
+  { "Apple", { "apple.com", "mzstatic.com", "apple-dns.net", "aaplimg.com", "cdn-apple.com", "itunes.apple.com" } },
+  { "App Store", { "apps.apple.com", "iosapps.itunes.apple.com", "osxapps.itunes.apple.com" } },
+  { "iCloud", { "icloud.com", "icloud-content.com", "apple-cloudkit.com" } },
+  { "Alexa", { "alexa.amazon.com", "alexa.amazon.in", "amazonalexa.com" } },
+  { "Samsung", { "samsung.com", "samsungcloud.com", "samsungapps.com", "samsungosp.com" } },
+  { "Microsoft", { "microsoft.com", "windows.com", "windowsupdate.com", "live.com", "office.com", "office.net", "msftconnecttest.com", "bing.com", "msn.com", "azure.com", "skype.com", "microsoftonline.com" } },
   { "Xiaomi", { "mi.com", "xiaomi.com", "miui.com", "xiaomi.net" } },
   { "Tuya", { "tuya.com", "tuyaeu.com", "tuyain.com", "tuyaus.com", "tuyacn.com" } },
-  { "Google", { "google.com", "gstatic.com", "googleapis.com", "gvt1.com", "gvt2.com", "googleusercontent.com", "google.co.in", "googletagmanager.com", "gmail.com" } },
+  { "Speedtest", { "speedtest.net", "ookla.com", "fast.com" } },
+  { "Google", { "google.com", "gstatic.com", "googleapis.com", "gvt1.com", "gvt2.com", "googleusercontent.com", "google.co.in", "googletagmanager.com" } },
 }
 local SUFFIX = {}
 for _, a in ipairs(APPMAP) do for _, s in ipairs(a[2]) do SUFFIX[s] = a[1] end end
@@ -326,7 +426,10 @@ local function dnsread()
       local t = dns.byip[ip]; if not t then t = {}; dns.byip[ip] = t end
       t[dom] = (t[dom] or 0) + 1
       local app = appof(dom)
-      if app then local r = dns.recent[ip] or {}; dns.recent[ip] = r; r[app] = now() end  -- for "using now"
+      if app then  -- for "using now"
+        local r = dns.recent[ip] or {}; dns.recent[ip] = r; r[app] = now()
+        if not background(dom) then local rf = dns.recentfg[ip] or {}; dns.recentfg[ip] = rf; rf[app] = now() end
+      end
       local mac = ip2mac_g[ip]
       uprow("dns", math.floor(now()), mac, ip, dom, app)
       if mac then
@@ -355,17 +458,33 @@ local function dnsread()
       elseif kind == "reply" or kind == "cached" then
         if kind == "cached" then P.today.cached = P.today.cached + 1 end
         if ans:match("^%d+%.%d+%.%d+%.%d+$") or ans:find(":") then
+          ans = full6(ans)
           if not dns.ip2dom[ans] then dns.ndom = dns.ndom + 1 end
           dns.ip2dom[ans] = d2:lower()
         elseif ans == "SERVFAIL" or ans == "REFUSED" then P.today.fail = P.today.fail + 1 end
       elseif line:find(" forwarded ", 1, true) then P.today.fwd = P.today.fwd + 1 end
     end
   end
-  if dns.ndom > 6000 then dns.ip2dom = {}; dns.ndom = 0 end
+  if dns.ndom > 12000 then dns.ip2dom = {}; dns.ndom = 0 end  -- IPv6 answers double the entries
   if dns.nlq > 4000 then dns.lastq = {}; dns.nlq = 0 end
   if size > 524288 then  -- keep the log small; dnsmasq appends with O_APPEND
     local w = io.open(DNSLOG, "w"); if w then w:close() end; dns.off = 0
   end
+end
+
+-- on start, read the existing log only to learn which IP belongs to which name; counting it
+-- again would double today's lookups, re-send rows to Turso and mark every app "just looked up"
+local function dnsseed()
+  local f = io.open(DNSLOG, "r"); if not f then return end
+  for line in f:lines() do
+    local kind, d2, ans = line:match(" (%a+) (%S+) is (%S+)")
+    if (kind == "reply" or kind == "cached") and (ans:match("^%d+%.%d+%.%d+%.%d+$") or ans:find(":")) then
+      ans = full6(ans)
+      if not dns.ip2dom[ans] then dns.ndom = dns.ndom + 1 end
+      dns.ip2dom[ans] = d2:lower()
+    end
+  end
+  dns.off = f:seek(); f:close()
 end
 
 local function dnsdecay() -- ~37 min half-life so "recent" means roughly the last hour
@@ -388,7 +507,7 @@ local function ctscan(v6map)
     local src, dst = line:match("src=(%S+) dst=(%S+)")
     if src then
       local dev = src:match(LAN4) and src or v6map[src]
-      if dev and not dst:match(LAN4) and not dst:match("^fe80") and not dst:match("^ff0") and dst ~= "192.168.1.1" then
+      if dev and not dst:match(LAN4) and not v6map[dst] and not dst:match("^fe80") and not dst:match("^ff0") and dst ~= "192.168.1.1" then
         local dport = line:match("dport=(%d+)")
         local b1, b2 = line:match("bytes=(%d+).-bytes=(%d+)")
         local bytes = (tonumber(b1) or 0) + (tonumber(b2) or 0)
@@ -455,9 +574,110 @@ local function bucket_push(spec, a)
   ring(h.u, r1(a.tx * 8 / secs / 1e6), spec.n)
   ring(h.w, r1(a.w * 8 / secs / 1e6), spec.n)
   ring(h.c, a.cn > 0 and math.floor(a.c / a.cn) or 0, spec.n)
+  local hb = P.hb[spec.k]
+  ring(hb.r, math.floor(a.rx), spec.n); ring(hb.t, math.floor(a.tx), spec.n); ring(hb.w, math.floor(a.w), spec.n)
+end
+-- data moved in each graph range, including the bar still filling; bars from before the
+-- byte counts existed are estimated from their average speed
+local function hist_totals(t)
+  local o = {}
+  for _, sp in ipairs(SPECS) do
+    local h, hb, a = P[sp.k], P.hb[sp.k], acc[sp.k]
+    local n, nb = #h.d, #hb.r
+    local rx, tx, w, k = a.rx, a.tx, a.w, sp.sec * 1e6 / 8
+    for i = 1, n - nb do rx = rx + (h.d[i] or 0) * k; tx = tx + (h.u[i] or 0) * k; w = w + (h.w[i] or 0) * k end
+    for i = 1, nb do rx = rx + hb.r[i]; tx = tx + (hb.t[i] or 0); w = w + (hb.w[i] or 0) end
+    o[sp.k] = { rx = math.floor(rx), tx = math.floor(tx), w = math.floor(w), span = math.floor(n * sp.sec + t - a.start) }
+  end
+  return o
+end
+
+-- mDNS discovery. The router never hears the LAN's multicast chatter, so every 15 min it
+-- asks once, with the "unicast reply" bit set; devices answer straight to this socket with
+-- their friendly name, model and the services they offer (AirPlay, Google Cast, HomeKit...).
+local MDNS_SVC = { airplay = "_airplay._tcp.local", raop = "_raop._tcp.local", cast = "_googlecast._tcp.local",
+  companion = "_companion-link._tcp.local", homekit = "_hap._tcp.local", spotify = "_spotify-connect._tcp.local",
+  info = "_device-info._tcp.local", printer = "_ipp._tcp.local", firetv = "_amzn-wplay._tcp.local",
+  androidtv = "_androidtvremote2._tcp.local" }
+local mdns = { byip = {}, last = -1e9 }
+local function dnsname(d, i)
+  local parts, ret = {}, nil
+  for _ = 1, 40 do
+    local l = d:byte(i)
+    if not l then return nil, #d + 1 end
+    if l == 0 then i = i + 1; break end
+    if l >= 192 then
+      local o = (l - 192) * 256 + (d:byte(i + 1) or 0) + 1
+      ret = ret or i + 2
+      if o >= i then return nil, ret end  -- pointers only go backwards; anything else is junk
+      i = o
+    else parts[#parts + 1] = d:sub(i + 1, i + l); i = i + 1 + l end
+  end
+  return table.concat(parts, "."), ret or i
+end
+local function mdns_parse(d, ip)
+  if #d < 12 then return end
+  local function u16(i) return (d:byte(i) or 0) * 256 + (d:byte(i + 1) or 0) end
+  local i, nrr = 13, math.min(u16(7) + u16(9) + u16(11), 80)
+  for _ = 1, u16(5) do local _, j = dnsname(d, i); i = j + 4 end
+  local e = mdns.byip[ip] or { s = {}, nm = {} }
+  for _ = 1, nrr do
+    local nm, j = dnsname(d, i)
+    if not nm or j + 10 > #d + 1 then break end
+    local ty, rl, rd = u16(j), u16(j + 8), j + 10
+    if ty == 12 then
+      local inst = dnsname(d, rd)
+      for k, svc in pairs(MDNS_SVC) do
+        if nm == svc and inst and #inst > #svc + 1 then e.s[k] = true; e.nm[k] = inst:sub(1, #inst - #svc - 1) end
+      end
+    elseif ty == 16 then
+      local k = rd
+      while k < rd + rl do
+        local l = d:byte(k) or 0
+        local key, val = d:sub(k + 1, k + l):match("^([^=]+)=(.*)$")
+        k = k + 1 + l
+        if key == "model" or key == "md" or key == "am" then e.m = e.m or val:gsub("[%z\1-\31]", ""):sub(1, 48)
+        elseif key == "manufacturer" then e.mf = val:gsub("[%z\1-\31]", ""):sub(1, 32)
+        elseif key == "fn" then e.fn = val:gsub("[%z\1-\31]", ""):sub(1, 48) end
+      end
+    end
+    i = rd + rl
+  end
+  if next(e.s) or e.m or e.fn then e.ts = os.time(); mdns.byip[ip] = e end
+end
+local function mdns_tick(t)
+  if not mdns.sock then
+    local s = nixio.socket("inet", "dgram")
+    if not s or not s:bind("192.168.1.1", 0) then mdns.last = t; return end
+    s:setblocking(false); mdns.sock = s
+  end
+  for _ = 1, 60 do
+    local d, ip = mdns.sock:recvfrom(9000)
+    if not d then break end
+    if ip and ip:match("^%d+%.%d+%.%d+%.%d+$") then pcall(mdns_parse, d, ip) end
+  end
+  if t - mdns.last >= 900 then
+    mdns.last = t
+    local function name(n) local o = {}; for part in n:gmatch("[^%.]+") do o[#o + 1] = string.char(#part) .. part end; return table.concat(o) .. "\0" end
+    local q, n = {}, 0
+    for _, svc in pairs(MDNS_SVC) do q[#q + 1] = name(svc) .. "\0\12\128\1"; n = n + 1 end  -- PTR, class IN + unicast bit
+    mdns.sock:sendto("\0\0\0\0\0" .. string.char(n) .. "\0\0\0\0\0\0" .. table.concat(q), "224.0.0.251", 5353)
+    for ip, e in pairs(mdns.byip) do if os.time() - e.ts > 86400 then mdns.byip[ip] = nil end end
+  end
+end
+local function mdns_info(ip)
+  local e = ip and mdns.byip[ip]
+  if not e then return nil end
+  local s = {}
+  for k in pairs(e.s) do s[#s + 1] = k end
+  table.sort(s)
+  local n = e.fn or e.nm.airplay or e.nm.companion or e.nm.info or e.nm.spotify or e.nm.homekit
+  if not n and e.nm.raop then n = e.nm.raop:match("@(.+)$") end
+  return { n = n, m = e.m, mf = e.mf, s = s }
 end
 
 local function devices_step(t, dt, st)
+  pcall(mdns_tick, t)
   -- devices
   local b = math.floor(t / DEVB) * DEVB
   local roll = b ~= devacc.start
@@ -492,6 +712,7 @@ local function devices_step(t, dt, st)
     -- events
     if not live.present[mac] then
       if prev.st then event(mac, "join", string.format("Connected to %s at %s dBm on channel %d.", s.ssid, s.sig or "?", s.channel)) end
+      mdns.last = math.min(mdns.last, t - 880)  -- ask who it is in about 20 s
       live.present[mac] = true
     end
     if ip and live.lastip[mac] ~= ip then
@@ -507,10 +728,14 @@ local function devices_step(t, dt, st)
     P.seen[mac] = math.floor(t)
 
     -- using now: apps with open connections, then apps looked up in the last 10 minutes
+    -- lookups with no connection go last; [4] = 1 when they were only background check-ins
     local cu, rec, ua, useen = ip and ct.using[ip] or {}, ip and dns.recent[ip] or {}, {}, {}
-    for _, a in ipairs(cu.apps or {}) do ua[#ua + 1] = { a[1], a[2], math.floor(t) }; useen[a[1]] = true end
+    local recf = ip and dns.recentfg[ip] or {}
+    for _, a in ipairs(cu.apps or {}) do ua[#ua + 1] = { a[1], a[2], math.floor(t), 0 }; useen[a[1]] = true end
+    for app, ts in pairs(recf) do if t - ts > 600 then recf[app] = nil end end
     for app, ts in pairs(rec) do
-      if t - ts > 600 then rec[app] = nil elseif not useen[app] then ua[#ua + 1] = { app, 0, math.floor(ts) } end
+      if t - ts > 600 then rec[app] = nil
+      elseif not useen[app] then ua[#ua + 1] = { app, 0, math.floor(recf[app] or ts), recf[app] and 0 or 1 } end
     end
     table.sort(ua, function(a, b2) if a[2] ~= b2[2] then return a[2] > b2[2] end; return a[3] > b2[3] end)
     local dq = ip and dns.byip[ip]
@@ -530,7 +755,8 @@ local function devices_step(t, dt, st)
       down = math.floor(down), up = math.floor(up), retry = r1(pct), spark = sp,
       act = pd.act, sigh = pd.sig, first = pd.first, blocked = blocked[mac] or false,
       doms = doms, apps = apps, flows = ip and ct.byip[ip] or {}, blk = dd.blk or 0,
-      using = { apps = ua, sites = cu.sites or {}, ips = cu.ips or 0, p2p = cu.p2p }
+      using = { apps = ua, sites = cu.sites or {}, ips = cu.ips or 0, p2p = cu.p2p },
+      md = mdns_info(ip)
     }
   end
   for mac in pairs(live.present) do
@@ -552,7 +778,34 @@ local function devices_step(t, dt, st)
   for mac, ts in pairs(P.seen) do
     if not st[mac] then
       if t - ts > 86400 then P.seen[mac] = nil; P.dev[mac] = nil
-      else offline[#offline + 1] = { mac = mac, last = ts, name = names[mac], ip = mac2ip[mac], blocked = blocked[mac] or false } end
+      else offline[#offline + 1] = { mac = mac, last = ts, name = names[mac], ip = mac2ip[mac], blocked = blocked[mac] or false, md = mdns_info(mac2ip[mac]) } end
+    end
+  end
+
+  -- AirPlay / Cast guess: a receiver found over mDNS pulls a steady stream from the Wi-Fi while
+  -- another Wi-Fi device sends about the same amount, and that traffic isn't leaving for the
+  -- internet. Needs two matching cycles in a row; the label holds for 20 s after the last match.
+  live.cast = live.cast or {}
+  local bymac = {}
+  for _, d in ipairs(devs) do bymac[d.mac] = d end
+  for _, r in ipairs(devs) do
+    local m = r.ip and mdns.byip[r.ip]
+    local c = live.cast[r.mac]
+    if m and (m.s.airplay or m.s.cast) and r.down > 1.5e6 then
+      local best
+      for _, x in ipairs(devs) do
+        if x ~= r and x.up > 1e6 and x.up > r.down * 0.6 and x.up < r.down * 1.6 and (live.wanup or 0) < x.up * 0.5
+           and (not best or math.abs(x.up - r.down) < math.abs(best.up - r.down)) then best = x end
+      end
+      if best then
+        if c and c.from == best.mac then c.n = c.n + 1; c.t = t
+        else c = { from = best.mac, n = 1, t = t, kind = m.s.airplay and "AirPlay" or "Cast" }; live.cast[r.mac] = c end
+      end
+    end
+    if c and t - c.t > 20 then live.cast[r.mac] = nil; c = nil end
+    if c and c.n >= 2 and bymac[c.from] then
+      r.using.cast = { from = c.from, kind = c.kind }
+      bymac[c.from].using.castto = { to = r.mac, kind = c.kind }
     end
   end
 
@@ -629,7 +882,7 @@ local function step()
   if tickn % 30 == 1 or #rad == 0 then rad = radios(); isp_peer = isp_peer or (sh("ifconfig " .. WAN)):match("P%-t%-P:(%S+)") end
   mac2ip, ip2mac = arp(); ip2mac_g = ip2mac
   local v6dev = {}
-  for v6, n in pairs(v6map) do for ip, n4 in pairs(ip2name) do if n4 == n then v6dev[v6] = ip end end end
+  for v6, n in pairs(v6map) do for ip, n4 in pairs(ip2name) do if n4 == n then v6dev[full6(v6)] = ip end end end
 
   local nd = netdev()
   local st = stations(rad)
@@ -657,13 +910,23 @@ local function step()
 
   -- conntrack + DNS
   dnsread()
-  if t - lastct >= (live_ and 10 or 30) then lastct = t; ctscan(v6dev) end
+  if t - lastct >= (live_ and 10 or 30) then
+    lastct = t
+    -- phones, Macs and TVs use several rotating IPv6 addresses that aren't in /etc/hosts;
+    -- the neighbour table maps each one to a MAC, and the MAC to the device's IPv4 address
+    for line in sh("ip -6 neigh show dev br0"):gmatch("[^\n]+") do
+      local a, m = line:match("^(%S+) .-lladdr (%x%x:%x%x:%x%x:%x%x:%x%x:%x%x)")
+      if a and mac2ip[m:lower()] then v6dev[full6(a)] = mac2ip[m:lower()] end
+    end
+    ctscan(v6dev)
+  end
   if tickn % 300 == 0 then dnsdecay() end
   if tickn % 3 == 1 then adblock_tick(t) end
   if t - lastping >= (live_ and 30 or 120) then lastping = t
     lat.cf = ping("1.1.1.1"); lat.g = ping("8.8.8.8"); if isp_peer then lat.isp = ping(isp_peer) end
   end
 
+  live.wanup = up_bps
   local devs, offline, apps, retryhist = devices_step(t, dt, st)
   local cpu_pct, up_s = sys_step(st, ctot, cidle, mt, ma)
 
@@ -681,7 +944,7 @@ local function step()
             down = math.floor(down_bps), up = math.floor(up_bps), today_rx = P.today.rx, today_tx = P.today.tx,
             spark = live.spark, lat = lat },
     radios = rad,
-    hist = { h1 = P.h1, d1 = P.d1, w1 = P.w1, m1 = P.m1 },
+    hist = { h1 = P.h1, d1 = P.d1, w1 = P.w1, m1 = P.m1, tot = hist_totals(t) },
     devices = devs, offline = offline,
     retry = { ["5"] = retryhist[5], ["2.4"] = retryhist[2.4] },
     dns = { today = P.today.dns, cached = P.today.cached, fwd = P.today.fwd, fail = P.today.fail, apps = apps,
@@ -721,6 +984,7 @@ local PIDF = RUN .. "/collector.pid"
 local op = readf(PIDF)
 if op and nixio.kill(tonumber(op) or 0, 0) then return end
 writef(PIDF, tostring(nixio.getpid()))
+dnsseed()
 
 while true do
   local ok, err = pcall(step)

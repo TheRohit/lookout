@@ -17,10 +17,12 @@ served from a stock ISP-supplied OpenWrt router. No extra hardware, no cloud req
 ## What it shows
 
 - **Every device on the network.** Brand logos, private-MAC devices included, sorted by who's using the most bandwidth right now. The device you're viewing from gets a **You** badge.
-- **Using now.** Per device: which apps and sites it's talking to at this moment (Steam, Netflix, PlayStation, GitHub…), peer-to-peer traffic, and a plain-English line like *"Downloading from Steam, probably."*
+- **Using now.** Per device: which apps and sites it's talking to at this moment, from about 100 known apps with their logos (YouTube, Netflix, JioHotstar, Apple TV, Spotify, BGMI, Steam, PlayStation, Slack, Teams, GitHub, ChatGPT, Claude…), peer-to-peer traffic, and a plain-English line like *"Downloading from Steam, probably."*
+- **Device discovery.** The router asks the LAN over mDNS who offers AirPlay, Google Cast, HomeKit, Spotify Connect and so on. Devices answer with their own name and model, so the TV shows up as "Living room TV, TCL 55C6K" and a Mac as a MacBook Air instead of a MAC address.
+- **AirPlay and casting.** When a TV or speaker found this way pulls a steady stream over Wi-Fi while another device sends about the same amount (and none of it goes to the internet), both get a line like *"Receiving AirPlay from MacBook Air, probably."*
 - **Wi-Fi health.** Signal strip, retries per device, link rates, weak-signal warnings, and both radios with channel and width.
 - **Topology map.** Internet → router → radios → devices, with live traffic dots.
-- **Throughput history.** Internet, Wi-Fi and open connections over 1 hour, 1 day, 1 week and 1 month.
+- **Throughput history.** Internet, Wi-Fi and open connections over 1 hour, 1 day, 1 week and 1 month, with the total data used in the selected range.
 - **Router health.** CPU, memory, flash, RAM disk, conntrack table, and lookout's own footprint.
 - **DNS.** Lookups, cache hit rate, top apps, and latency to Cloudflare, Google and the ISP.
 - **Ad blocker.** [StevenBlack Unified](https://github.com/StevenBlack/hosts) list (~80k ad and malware domains) with an on/off toggle, top blocked domains and a one-click allowlist.
