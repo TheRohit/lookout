@@ -107,7 +107,7 @@ function classify(d) {
 const devIcon = (d, s = 20) => d._c.brand && BRAND[d._c.brand] ? brandSvg(d._c.brand, s) : svgI(d._c.ic, s);
 
 /* ---------- state ---------- */
-const VIEWS = ['dash', 'ins', 'topo', 'radios', 'clients', 'flows', 'logs', 'settings'];
+const VIEWS = ['dash', 'ins', 'map', 'topo', 'radios', 'clients', 'flows', 'logs', 'settings'];
 const S = { view: 'dash', range: 'd1', series: 'wan', band: '5', sel: null, md: false, fopen: false, tab: 'logs', q: '', bands: { '5': true, '2.4': true }, types: {}, status: { on: true, off: false }, caps: {} };
 const root = document.documentElement;
 let D = null, failCount = 0, busy = false, keyTried = false;
@@ -700,7 +700,7 @@ function render() {
   document.querySelectorAll('.view').forEach(v => v.classList.toggle('on', v.id === 'v-' + S.view));
   if (!D) return;
   $('brandTitle').textContent = D.router.model || '';
-  keep({ dash: drawDash, clients: () => { drawFilters(); drawList(); drawDetail(); }, topo: drawTopo, radios: drawRadios, flows: drawFlows, logs: () => { drawEvents(); drawDays(); }, settings: drawSettings, ins: () => window.LK_INS && window.LK_INS.draw() }[S.view]);
+  keep({ dash: drawDash, clients: () => { drawFilters(); drawList(); drawDetail(); }, topo: drawTopo, radios: drawRadios, flows: drawFlows, logs: () => { drawEvents(); drawDays(); }, settings: drawSettings, ins: () => window.LK_INS && window.LK_INS.draw(), map: () => window.LK_MAP && window.LK_MAP.draw() }[S.view]);
 }
 let listTop = 0;
 const go = (view, mac) => {

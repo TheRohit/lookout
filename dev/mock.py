@@ -86,12 +86,33 @@ def ins():
                     for a, wt in apps.items():
                         if r.random() < .5: v['s'][a] = v['s'].get(a, 0) + int(wt * r.randint(200, 900))
         frac = (last + 1) / 24
-        days[time.strftime('%Y-%m-%d', dl)] = {'p': p, 'pn': pn, 'pl': pl, 'i': ii, 'ia': ia, 'dev': dev,
+        geo = geomock(r, dev)
+        days[time.strftime('%Y-%m-%d', dl)] = {'p': p, 'pn': pn, 'pl': pl, 'i': ii, 'ia': ia, 'dev': dev, 'geo': geo,
                                               'rx': int((25e9 + r.random() * 30e9) * frac), 'tx': int((2e9 + r.random() * 3e9) * frac)}
     if mode != 'fresh':
         for ago, h, m, mins, kind, how in [(25, 8, 25, 31, 'power', 'boot'), (16, 21, 12, 6, 'drop', 'line'), (11, 3, 12, 2, 'restart', 'boot'), (6, 23, 47, 3, 'drop', 'noinet'), (3, 10, 33, 41, 'power', 'boot')]:
             s0 = time.mktime((lt.tm_year, lt.tm_mon, lt.tm_mday - ago, h, m, 0, 0, 0, -1)); out.append([int(s0), int(s0 + mins * 60), kind, how])
-    return {'v': 1, 'days': days, 'out': out}
+    nowdev = {m: {'s': {a: v // 40 for a, v in x['s'].items()}} for m, x in list(days[time.strftime('%Y-%m-%d', lt)]['dev'].items())[:4]}
+    now_ = geomock(r, nowdev); now_['t'] = int(now)
+    return {'v': 1, 'days': days, 'out': out, 'now': now_}
+# where each app's data goes in the mock: [(country, owner, share)]; '~' = owner not in the curated list
+GEOAPP = {'YouTube': [('IN', 'Airtel', .55), ('IN', 'Google', .4), ('SG', 'Google', .05)], 'Netflix': [('IN', 'Airtel', .8), ('IN', 'Netflix', .2)],
+          'JioHotstar': [('IN', 'Akamai', .7), ('IN', 'Airtel', .3)], 'Steam': [('IN', 'Valve', .3), ('SG', 'Valve', .5), ('US', 'Akamai', .2)],
+          'Riot Games': [('SG', 'Riot Games', .7), ('IN', 'Amazon', .3)], 'Discord': [('IN', 'Cloudflare', .5), ('US', 'Google', .5)],
+          'GitHub': [('US', 'GitHub', .6), ('US', 'Fastly', .4)], 'Claude': [('US', 'Google', .7), ('US', 'Cloudflare', .3)], 'T3 Code': [('US', 'Amazon', .6), ('DE', 'Hetzner', .4)],
+          'Spotify': [('NL', 'Google', .5), ('IN', 'Fastly', .5)], 'Slack': [('IN', 'Amazon', .5), ('US', 'Amazon', .5)], 'Instagram': [('IN', 'Meta', .6), ('SG', 'Meta', .4)],
+          'WhatsApp': [('IN', 'Meta', .5), ('SG', 'Meta', .5)], 'X': [('US', 'X', .6), ('IN', 'Fastly', .4)], '~other': [('IN', 'Jio', .3), ('IE', 'Microsoft', .3), ('JP', '~', .2), ('--', '~', .2)],
+          '~bulk': [('US', 'Microsoft', .6), ('IN', 'Akamai', .4)]}
+def geomock(r, dev):
+    g = {'c': {}, 'o': {}, 'ca': {}, 'dg': {}}
+    for mac, x in dev.items():
+        dg = g['dg'].setdefault(mac, {'c': {}, 'o': {}})
+        for a, v in x['s'].items():
+            for cc, o, sh in GEOAPP.get(a, [('IN', '~', 1)]):
+                b = int(v * 2e5 * sh * (.7 + r.random() * .6))
+                for d in (g, dg): d['c'][cc] = d['c'].get(cc, 0) + b; d['o'][o] = d['o'].get(o, 0) + b
+                ca = g['ca'].setdefault(cc, {}); ca[a] = ca.get(a, 0) + b
+    return g
 def state():
     t = time.time()
     s = json.loads(json.dumps(FX))

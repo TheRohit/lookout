@@ -628,7 +628,7 @@ end
 ---------------------------------------------------------------- conntrack
 local ct = { seen = {}, feed = {}, byip = {}, count = 0, max = 0, using = {} }
 local function ctscan(v6map)
-  local byip, seen, n, use = {}, {}, 0, {}
+  local byip, seen, n, use, dls = {}, {}, 0, {}, {}
   local f = io.open("/proc/net/nf_conntrack", "r"); if not f then return end
   for line in f:lines() do
     n = n + 1
@@ -651,6 +651,8 @@ local function ctscan(v6map)
         if dport ~= "53" and dport ~= "123" then
           local u = use[dev]; if not u then u = { apps = {}, sites = {}, ips = 0, sp = {}, nb = {} }; use[dev] = u end
           if app and not ct.seen[key] then u.nb[app] = (u.nb[app] or 0) + 1 end  -- new since the last scan
+          local dl = dls[dev]; if not dl then dl = {}; dls[dev] = dl end    -- for the data map
+          dl[#dl + 1] = { dst, app or (name ~= dst and (name:match("([^%.]+%.[^%.]+)$") or name)) or dst, app }
           if app then u.apps[app] = (u.apps[app] or 0) + 1
           elseif name ~= dst then local site = name:match("([^%.]+%.[^%.]+)$") or name; u.sites[site] = (u.sites[site] or 0) + 1
           else u.ips = u.ips + 1; local sp = line:match("sport=(%d+)"); if sp then u.sp[sp] = (u.sp[sp] or 0) + 1 end end
@@ -674,7 +676,7 @@ local function ctscan(v6map)
     local sp, spn = nil, 0; for p, c in pairs(u.sp) do if c > spn then sp, spn = p, c end end
     using[dev] = { apps = top(u.apps, 12), sites = top(u.sites, 6), ips = u.ips, p2p = spn >= 15 and { tonumber(sp), spn } or nil, nb = u.nb }
   end
-  ct.byip, ct.seen, ct.count, ct.using = byip, seen, n, using
+  ct.byip, ct.seen, ct.count, ct.using, ct.dl = byip, seen, n, using, dls
   ct.max = tonumber(readf("/proc/sys/net/netfilter/nf_conntrack_max") or "") or 0
 end
 
@@ -799,6 +801,7 @@ function insx.screen(t)
   local t0 = insq.scan; insq.scan = t
   local b, ub = insq.bsince, insq.usince; insq.bsince, insq.usince = {}, {}
   local dtc = t0 and (t - t0) or 0
+  insq.gb = b
   if dtc <= 0 or dtc > 120 then insq.st = {}; return end
   local d, decay, k = insx.day(t), 0.5 ^ (dtc / 180), 1 - 0.5 ^ (dtc / 60)
   for mac, n in pairs(b) do
@@ -826,6 +829,131 @@ function insx.screen(t)
     end
   end
   for mac in pairs(insq.st) do if not b[mac] then insq.st[mac] = nil end end   -- left the network
+end
+-- "Where your data goes". geo.bin (dev/build-geodb.py, DB-IP Lite + iptoasn) maps an address to
+-- a country and, for a curated list, the network that owns it. Each device's bytes in an
+-- interval (from the Wi-Fi counters; per-connection bytes are not counted by the hardware
+-- fast path) are split evenly across the services it has open, then evenly across each
+-- service's connections, so 100 idle tabs to one site weigh no more than one stream.
+-- Per day: geo = { c = {cc=bytes}, o = {owner=bytes}, ca = {cc={app=bytes}}, dg = {mac={c,o}} };
+-- INS.now holds the same for the last interval only.
+function insx.geoinit()
+  local f = io.open(BASE .. "/geo.bin", "rb"); if not f then return end
+  local s = f:read("*a"); f:close()
+  if s:sub(1, 7) ~= "NDGEO1\n" then return end
+  local function u16(o) local a, b = s:byte(o, o + 1); return a * 256 + b end
+  local function u32(o) local a, b, c, d = s:byte(o, o + 3); return ((a * 256 + b) * 256 + c) * 256 + d end
+  local o, g = 8, { s = s, cc = {}, org = {}, sec = {}, cache = {}, nc = 0 }
+  local n = u16(o); o = o + 2
+  for i = 0, n - 1 do g.cc[i] = s:sub(o + i * 2, o + i * 2 + 1) end; o = o + n * 2
+  n = u16(o); o = o + 2
+  for i = 0, n - 1 do local l = s:byte(o); g.org[i] = s:sub(o + 1, o + l); o = o + 1 + l end
+  for k = 1, 4 do
+    local w = k <= 2 and 4 or 8
+    n = u32(o); o = o + 4
+    g.sec[k] = { n = n, st = o, w = w, va = o + n * w }; o = o + n * w + n
+  end
+  g.u32 = u32; insq.geo = g
+end
+-- last start <= (hi, lo) in section k; returns the value byte
+function insx.gfind(k, hi, lo)
+  local g = insq.geo; local x = g.sec[k]; local u32, a, b = g.u32, 1, x.n
+  if b < 1 then return 0 end
+  while a < b do
+    local m = math.floor((a + b + 1) / 2); local p = x.st + (m - 1) * x.w
+    local h = u32(p); local le = h < hi or (h == hi and (x.w == 4 or u32(p + 4) <= lo))
+    if le then a = m else b = m - 1 end
+  end
+  local p = x.st + (a - 1) * x.w; local h = u32(p)
+  if h > hi or (h == hi and x.w == 8 and u32(p + 4) > lo) then return 0 end
+  return g.s:byte(x.va + a - 1)
+end
+function insx.where(ip)
+  local g = insq.geo; local c = g.cache[ip]; if c then return c[1], c[2] end
+  local cc, og
+  local a, b, c3, d = ip:match("^(%d+)%.(%d+)%.(%d+)%.(%d+)$")
+  if a then
+    local v = ((tonumber(a) * 256 + tonumber(b)) * 256 + tonumber(c3)) * 256 + tonumber(d)
+    cc, og = insx.gfind(1, v, 0), insx.gfind(2, v, 0)
+  elseif #ip == 39 then
+    -- 16-bit halves: this Lua's tonumber(x, 16) saturates above 2^31
+    local h1, h2, h3, h4 = tonumber(ip:sub(1, 4), 16), tonumber(ip:sub(6, 9), 16), tonumber(ip:sub(11, 14), 16), tonumber(ip:sub(16, 19), 16)
+    if not (h1 and h2 and h3 and h4) then return nil end
+    local hi, lo = h1 * 65536 + h2, h3 * 65536 + h4
+    cc, og = insx.gfind(3, hi, lo), insx.gfind(4, hi, lo)
+  else return nil end
+  cc, og = g.cc[cc] or "--", g.org[og] or ""
+  if g.nc > 20000 then g.cache, g.nc = {}, 0 end
+  g.cache[ip] = { cc, og }; g.nc = g.nc + 1
+  return cc, og
+end
+-- Location data puts shared (anycast) CDN addresses where the network registered them, so
+-- 1.1.1.1 comes out as Australia. Light gives a hard bound: the busiest destinations are
+-- pinged now and then, and anything answering within 35 ms cannot be abroad (Singapore is
+-- 60+ ms from north India), so it is counted at home.
+insq.home, insq.rtt, insq.pb, insq.npb = os.getenv("ND_HOME_CC") or "IN", {}, {}, 0
+function insx.pfx(ip) return ip:match("^(%d+%.%d+%.%d+)%.") or ip:sub(1, 14) end
+function insx.rttstep(t)
+  if insq.rttat and t - insq.rttat < 120 then return end
+  insq.rttat = t
+  for line in (readf(RUN .. "/rtt.out") or ""):gmatch("[^\n]+") do
+    local ip, ms = line:match("^(%S+) (%S+)$")
+    if ip then insq.rtt[insx.pfx(ip)] = { tonumber(ms) or -1, t } end
+  end
+  os.remove(RUN .. "/rtt.out")
+  local l = {}
+  for k, v in pairs(insq.pb) do local r = insq.rtt[k]; if not r or t - r[2] > 21600 then l[#l + 1] = { v[1], v[2] } end end
+  table.sort(l, function(a, b) return a[2] > b[2] end)
+  local cmd = {}
+  for i = 1, math.min(6, #l) do
+    local ip = l[i][1]
+    if ip:match("^[%d%.]+$") then cmd[#cmd + 1] = "r=$(ping -c 1 -W 1 " .. ip .. " 2>/dev/null | sed -n 's/.*time=\\([0-9.]*\\).*/\\1/p'); echo \"" .. ip .. " ${r:--1}\""
+    elseif ip:match("^[%x:]+$") then cmd[#cmd + 1] = "r=$(ping6 -c 1 -W 1 " .. ip .. " 2>/dev/null | sed -n 's/.*time=\\([0-9.]*\\).*/\\1/p'); echo \"" .. ip .. " ${r:--1}\"" end
+  end
+  if #cmd > 0 and not ONESHOT then
+    os.execute("(" .. table.concat(cmd, "; ") .. ") > " .. RUN .. "/rtt.tmp 2>/dev/null && mv " .. RUN .. "/rtt.tmp " .. RUN .. "/rtt.out &")
+  end
+  if insq.npb > 3000 then insq.pb, insq.npb = {}, 0 end
+end
+function insx.geostep(t)
+  local b = insq.gb; insq.gb = nil
+  if not insq.geo or not b or not ct.dl then return end
+  insx.rttstep(t)
+  local d = insx.day(t)
+  local G = d.geo or { c = {}, o = {}, ca = {}, dg = {} }; d.geo = G
+  local N = { c = {}, o = {}, ca = {}, dg = {}, t = math.floor(t) }
+  local function add(m, k, v) m[k] = (m[k] or 0) + v end
+  for mac, n in pairs(b) do
+    local l = n >= 1000 and ct.dl[mac2ip[mac] or ""]
+    if l and #l > 0 then
+      local grp, ng = {}, 0
+      for _, x in ipairs(l) do local q = grp[x[2]]; if not q then q = {}; grp[x[2]] = q; ng = ng + 1 end; q[#q + 1] = x end
+      local dg = G.dg[mac] or { c = {}, o = {} }; G.dg[mac] = dg
+      local ng2 = N.dg[mac] or { c = {}, o = {} }; N.dg[mac] = ng2
+      for _, q in pairs(grp) do
+        local share = n / ng / #q
+        for _, x in ipairs(q) do
+          local cc, og = insx.where(x[1])
+          if cc then
+            local pf = insx.pfx(x[1]); local pb = insq.pb[pf]
+            if pb then pb[2] = pb[2] + share else insq.pb[pf] = { x[1], share }; insq.npb = insq.npb + 1 end
+            local r = insq.rtt[pf]
+            if cc ~= insq.home and r and r[1] >= 0 and r[1] < 35 then cc = insq.home end
+            og = og ~= "" and og or "~"
+            add(G.c, cc, share); add(G.o, og, share); add(dg.c, cc, share); add(dg.o, og, share)
+            add(N.c, cc, share); add(N.o, og, share); add(ng2.c, cc, share); add(ng2.o, og, share)
+            if x[3] then
+              local ca = G.ca[cc] or {}; G.ca[cc] = ca; add(ca, x[3], share)
+              local cn = N.ca[cc] or {}; N.ca[cc] = cn; add(cn, x[3], share)
+            end
+          end
+        end
+      end
+    end
+  end
+  local function rnd(m) for k, v in pairs(m) do if type(v) == "table" then rnd(v) elseif type(v) == "number" and k ~= "t" then m[k] = math.floor(v + 0.5) end end end
+  rnd(G); rnd(N)
+  INS.now = N
 end
 function insx.save(t, live_, force)
   if ONESHOT then return end
@@ -1315,7 +1443,7 @@ local function step()
       if a and mac2ip[m:lower()] then v6dev[full6(a)] = mac2ip[m:lower()] end
     end
     ctscan(v6dev)
-    insx.screen(t)
+    insx.screen(t); insx.geostep(t)
   end
   if tickn % 300 == 0 then dnsdecay() end
   if tickn % 3 == 1 then adblock_tick(t) end
@@ -1388,6 +1516,7 @@ writef(PIDF, tostring(nixio.getpid()))
 do local o = loadjson(RUN .. "/ipdom.json", nil); if type(o) == "table" then dns.old = o end; os.remove(RUN .. "/ipdom.json") end
 dnsseed()
 do local ok, err = pcall(reboot_events); if not ok then io.stderr:write("netdash: reboot log: " .. tostring(err) .. "\n") end end
+do local ok, err = pcall(insx.geoinit); if not ok then io.stderr:write("netdash: geo: " .. tostring(err) .. "\n") end end
 do local ok, err = pcall(insx.boot); if not ok then io.stderr:write("netdash: insights boot: " .. tostring(err) .. "\n") end end
 
 while true do

@@ -1,0 +1,180 @@
+/* lookout "Where your data goes": a dot globe with arcs from home to the countries the
+   home's traffic goes to, who carries it (inside Airtel / rest of the country / abroad),
+   and the network owners. Data: api/x?op=ins, days[].geo and now (see insx.geostep in
+   collector.lua). Shares are of estimated data: each device's bytes are split across the
+   services it has open. */
+(() => {
+const L = window.LK, W = typeof ND_WORLD !== 'undefined' ? ND_WORLD : null; if (!L || !W) return;
+const $ = id => document.getElementById(id), esc = L.esc;
+L.menus = L.menus || {};
+const M = { data: null, at: 0, busy: false, err: '', when: 'today', dev: null, sig: '', G: { lam: 78, phi: 18 } };
+const HOME = 'IN', HOMENAME = 'India';
+const rad = Math.PI / 180;
+let names; try { names = new Intl.DisplayNames(['en'], { type: 'region' }); } catch (e) { names = null; }
+const cname = cc => cc === '--' ? 'Unknown' : (names && names.of(cc)) || cc;
+const flag = cc => /^[A-Z]{2}$/.test(cc) ? String.fromCodePoint(...[...cc].map(c => 0x1F1E6 + c.charCodeAt(0) - 65)) : '🌐';
+const pct = (v, t) => t ? v / t * 100 : 0;
+const pf = p => p >= 10 ? Math.round(p) + '%' : p >= 1 ? p.toFixed(1).replace(/\.0$/, '') + '%' : p > 0 ? '<1%' : '0%';
+const obj = o => o && typeof o === 'object' && !Array.isArray(o) ? o : {};
+const sum = o => Object.values(obj(o)).reduce((a, b) => a + (+b || 0), 0);
+const add = (a, b) => { Object.entries(obj(b)).forEach(([k, v]) => a[k] = (a[k] || 0) + (+v || 0)); return a; };
+const dkey = d => `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
+const OWNAPP = { Google: 'Google', Meta: 'Facebook', Apple: 'Apple', Microsoft: 'Microsoft', Amazon: 'Amazon', Netflix: 'Netflix', Valve: 'Steam',
+  'Riot Games': 'Riot Games', X: 'X', GitHub: 'GitHub', Spotify: 'Spotify', Discord: 'Discord', Zoom: 'Zoom', Telegram: 'Telegram', Xiaomi: 'Xiaomi',
+  Samsung: 'Samsung', Sony: 'PlayStation' };
+
+/* land dots, resampled so they keep the same ground spacing at every latitude */
+const LAND = [];
+W.rows.forEach((r, ri) => { const lat = W.lat0 - ri * W.step, bits = [...r].map(h => parseInt(h, 16).toString(2).padStart(4, '0')).join('');
+  const dl = W.step / Math.max(.2, Math.cos(lat * rad));
+  for (let lon = -180 + dl / 2; lon < 180; lon += dl) { const i = Math.floor((lon + 180) / W.step); if (bits[i] === '1') LAND.push([lon * rad, Math.sin(lat * rad), Math.cos(lat * rad)]); } });
+const cen = cc => W.c[cc];
+
+/* ---------- the numbers for the chosen time and device ---------- */
+function pick() {
+  const X = M.data, days = obj(X.days);
+  let c = {}, o = {}, ca = {}, label;
+  const take = g => { g = obj(g); if (M.dev) { const d = obj(obj(g.dg)[M.dev]); add(c, d.c); add(o, d.o); } else { add(c, g.c); add(o, g.o); }
+    Object.entries(obj(g.ca)).forEach(([cc, a]) => { ca[cc] = add(ca[cc] || {}, a); }); };
+  if (M.when === 'now') { take(X.now); label = 'right now'; }
+  else { const n = M.when === 'week' ? 7 : 1, now = new Date();
+    for (let i = 0; i < n; i++) { const d = new Date(now.getFullYear(), now.getMonth(), now.getDate() - i); const x = days[dkey(d)]; if (x) take(x.geo); }
+    label = n === 1 ? 'today' : 'in the last 7 days'; }
+  return { c, o, ca, label, tot: sum(c) };
+}
+
+/* ---------- globe ---------- */
+let R, cx, cy, dpr, Wd, Ht, PINS = [], ARCS = [], pinEls = [], raf = 0;
+function size() { const box = $('mGlobe'); dpr = devicePixelRatio || 1; Wd = box.clientWidth; const nar = Wd < 700, r = nar ? Wd * .46 : Math.min(320, Wd * .33), top = nar ? 148 : 24;
+  box.style.setProperty('--gh', Math.round(r * (nar ? 1.7 : 1.8) + top) + 'px'); Ht = box.clientHeight;
+  const cv = $('mCv'); cv.width = Wd * dpr; cv.height = Ht * dpr; R = r; cx = Wd / 2; cy = r + top; }
+function proj(lon, lat, h = 1) { const G = M.G, l = lon * rad - G.lam * rad, p = lat * rad, f0 = G.phi * rad, cp = Math.cos(p), sp = Math.sin(p);
+  const X = cp * Math.sin(l), Y = Math.cos(f0) * sp - Math.sin(f0) * cp * Math.cos(l), Z = Math.sin(f0) * sp + Math.cos(f0) * cp * Math.cos(l);
+  return [cx + R * h * X, cy - R * h * Y, Z]; }
+const css = n => getComputedStyle($('v-map')).getPropertyValue(n).trim();
+function slerp(a, b, t) { const v = q => [Math.cos(q[1] * rad) * Math.cos(q[0] * rad), Math.cos(q[1] * rad) * Math.sin(q[0] * rad), Math.sin(q[1] * rad)], A = v(a), B = v(b);
+  const d = Math.acos(Math.min(1, A[0] * B[0] + A[1] * B[1] + A[2] * B[2])), s = Math.sin(d) || 1, k1 = Math.sin((1 - t) * d) / s, k2 = Math.sin(t * d) / s;
+  const P = [k1 * A[0] + k2 * B[0], k1 * A[1] + k2 * B[1], k1 * A[2] + k2 * B[2]]; return [Math.atan2(P[1], P[0]) / rad, Math.asin(Math.max(-1, Math.min(1, P[2]))) / rad, d]; }
+function drawGlobe() {
+  const cv = $('mCv'); if (!cv || !R) return;
+  const c = cv.getContext('2d'); c.setTransform(dpr, 0, 0, dpr, 0, 0); c.clearRect(0, 0, Wd, Ht);
+  const g = c.createRadialGradient(cx - R * .35, cy - R * .4, R * .1, cx, cy, R); g.addColorStop(0, css('--sea-2')); g.addColorStop(1, css('--sea'));
+  c.beginPath(); c.arc(cx, cy, R, 0, 7); c.fillStyle = g; c.fill(); c.strokeStyle = css('--hair'); c.lineWidth = 1; c.stroke();
+  c.fillStyle = css('--land'); const l0 = M.G.lam * rad, f0 = M.G.phi * rad, sf = Math.sin(f0), cf = Math.cos(f0), ds = R * W.step * rad * .28;
+  for (const [lon, sp, cp] of LAND) { const l = lon - l0, cl = Math.cos(l), Z = sf * sp + cf * cp * cl; if (Z <= 0) continue;
+    const X = cp * Math.sin(l), Y = cf * sp - sf * cp * cl; c.globalAlpha = .25 + .75 * Z; c.beginPath(); c.arc(cx + R * X, cy - R * Y, ds * (.55 + .45 * Z), 0, 7); c.fill(); }
+  c.globalAlpha = 1; c.strokeStyle = css('--pin'); c.lineCap = 'round';
+  const home = cen(HOME);
+  const homeUp = proj(home[0], home[1])[2] > .08;
+  if (homeUp) ARCS.forEach(([to, p]) => { const N = 64; if (proj(to[0], to[1])[2] <= .08) return; c.lineWidth = 1.2 + Math.min(4, p / 10); c.globalAlpha = .35 + Math.min(.6, p / 25); c.beginPath(); let pen = false;
+    for (let i = 0; i <= N; i++) { const t = i / N, [lo, la, d] = slerp(home, to, t), h = 1 + Math.sin(Math.PI * t) * Math.min(.1, d * .08), [x, y] = proj(lo, la, h);
+      if (proj(lo, la)[2] > .02) { pen ? c.lineTo(x, y) : c.moveTo(x, y); pen = true; } else pen = false; }
+    c.stroke(); });
+  c.globalAlpha = 1;
+  const hidden = [];
+  PINS.forEach((p, i) => { const [x, y, Z] = proj(p.ll[0], p.ll[1]), el = pinEls[i]; if (!el) return;
+    const f0 = Ht * (Wd < 700 ? .74 : .64), f1 = Ht - 48, vis = Z > .08 && y < f1 - (f1 - f0) * .4;
+    el.classList.toggle('hid', !vis);
+    if (vis) { const w = el.offsetWidth; let left = x > cx + R * .45 && !!p.lab;
+      if (left && x - w < 8) left = false; else if (!left && x + w > Wd - 8) left = true; el.classList.toggle('left', left);
+      el.style.transform = `translate(${left ? x - w + 5 : x}px, ${y - el.offsetHeight / 2}px)`; }
+    else if (p.lab && !p.home) hidden.push(i); });
+  $('mBehind').innerHTML = hidden.length ? `<span>Behind the globe</span>` + hidden.map(i => `<button class="xpill sm" data-turn="${i}">${PINS[i].lab}</button>`).join('') : '';
+}
+const redraw = () => { cancelAnimationFrame(raf); raf = requestAnimationFrame(drawGlobe); };
+function turnTo(ll) { const l0 = M.G.lam, p0 = M.G.phi, dl = ((ll[0] - l0 + 540) % 360) - 180, dp = Math.max(-35, Math.min(45, ll[1] * .7)) - p0, t0 = performance.now();
+  const reduce = matchMedia('(prefers-reduced-motion: reduce)').matches;
+  const step = t => { const k = reduce ? 1 : Math.min(1, (t - t0) / 800), e = 1 - Math.pow(1 - k, 3); M.G.lam = l0 + dl * e; M.G.phi = p0 + dp * e; drawGlobe(); if (k < 1) requestAnimationFrame(step); };
+  requestAnimationFrame(step); }
+
+/* ---------- page ---------- */
+function devName(mac) { const D = L.D(), d = D && D.byMac[mac]; return d ? d._c.label : `Device ${mac.slice(-8)}`; }
+function devIco(mac, s) { const D = L.D(), d = D && D.byMac[mac]; return d ? L.devIcon(d, s) : L.svgI('unknown', s); }
+function paint(force) {
+  const body = $('mapBody'); if (!body || !$('v-map').classList.contains('on')) return;
+  const sig = [M.at, M.when, M.dev, M.err].join('|');
+  if (!force && sig === M.sig) return;
+  M.sig = sig;
+  $('mWhen').querySelector('span').textContent = { now: 'Right now', today: 'Today', week: 'Last 7 days' }[M.when];
+  const pill = $('mDev'); pill.querySelector('.dic').innerHTML = M.dev ? devIco(M.dev, 16) : L.svgI('pc', 16); pill.querySelector('span:not(.dic)').textContent = M.dev ? devName(M.dev) : 'All devices';
+  if (!M.data) { body.innerHTML = M.err && M.err !== 'none' ? `<div class="wait"><div class="xbig">The map didn't load</div><div class="sub">${esc(M.err === 'Failed to fetch' ? 'The router is not answering.' : M.err)} Trying again in a minute.</div></div>`
+    : M.err === 'none' ? `<div class="wait"><div class="xbig">Collecting</div><div class="sub">The map fills in within a few minutes of the collector starting.</div></div>` : `<div class="wait"><div class="sub">Loading…</div></div>`; return; }
+  const P = pick(), T = P.tot;
+  if (!T) { body.innerHTML = `<div class="wait"><div class="xbig">Nothing yet</div><div class="sub">No traffic measured ${P.label}${M.dev ? ' for ' + esc(devName(M.dev)) : ''}. ${X_GEO_HINT}</div></div>`; return; }
+  const ctry = Object.entries(P.c).filter(([cc, v]) => v > 0).sort((a, b) => b[1] - a[1]);
+  const home = P.c[HOME] || 0, abroad = ctry.filter(([cc]) => cc !== HOME && cc !== '--');
+  const nC = ctry.filter(([cc]) => cc !== '--').length;
+  // pins: home, the 4 biggest foreign countries with labels, the rest as small dots
+  PINS = [{ ll: cen(HOME), lab: `<span class="flag">${flag(HOME)}</span>Home<em>${pf(pct(home, T))}</em>`, home: true, tip: `<b>${HOMENAME}</b> · ${pf(pct(home, T))} of data` }];
+  ARCS = [];
+  abroad.forEach(([cc, v], i) => { const ll = cen(cc); if (!ll) return; const p = pct(v, T);
+    ARCS.push([ll, p]);
+    PINS.push({ ll, lab: i < 4 && p >= 1 ? `<span class="flag">${flag(cc)}</span>${esc(cname(cc))}<em>${pf(p)}</em>` : '', tip: `<b>${esc(cname(cc))}</b> · ${pf(p)} of data`, cc }); });
+  // who carries it
+  const air = P.o.Airtel || 0, rest = Math.max(0, home - air), out = Math.max(0, T - home);
+  const W3 = [['Inside Airtel', air, 'var(--cat-1)', "servers in Airtel's own network, like video caches"], [`Rest of ${HOMENAME}`, rest, 'var(--cat-3)', `other networks inside ${HOMENAME}`], ['Abroad', out, 'var(--cat-o)', abroad.slice(0, 2).map(([cc]) => cname(cc)).join(' and ') || 'other countries']];
+  let pcs = W3.map(w => Math.round(pct(w[1], T))); const fix = 100 - pcs.reduce((a, b) => a + b, 0); pcs[pcs.indexOf(Math.max(...pcs))] += fix;
+  const own = Object.entries(P.o).filter(([k, v]) => v > 0 && k !== '~').sort((a, b) => b[1] - a[1]).slice(0, 8);
+  const else_ = (P.o['~'] || 0) + Object.entries(P.o).filter(([k, v]) => k !== '~' && !own.find(x => x[0] === k)).reduce((a, [, v]) => a + v, 0);
+  const oMax = Math.max(own.length ? own[0][1] : 0, else_);
+  const cMax = ctry.length ? ctry[0][1] : 1;
+  const appsOf = cc => Object.entries(obj(P.ca[cc])).filter(([a]) => a[0] !== '~').sort((a, b) => b[1] - a[1]).slice(0, 3).map(([a]) => L.appTile(a, 11, 'mini')).join('');
+  body.innerHTML = `
+  <div class="globe" id="mGlobe">
+    <canvas id="mCv" role="img" aria-label="Globe showing which countries this home's data goes to. Drag to turn it."></canvas>
+    <div class="hero"><div class="num">${pf(pct(home, T))}</div><div class="cap">of data stays in ${HOMENAME}</div><div class="cap2">${nC} ${nC === 1 ? 'country' : 'countries'} ${P.label}</div><div class="behind" id="mBehind"></div></div>
+    <div class="gpins" id="mPins">${PINS.map((p, i) => `<div class="gp hid ${p.home ? 'home' : p.lab ? '' : 'sm2'}" tabindex="0" data-tip="${esc(p.tip)}"><span class="gdot"></span>${p.lab ? `<span class="lab">${p.lab}</span>` : ''}</div>`).join('')}</div>
+    <div class="ghint note"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 12h16M7.5 8.5 4 12l3.5 3.5M16.5 8.5 20 12l-3.5 3.5"/></svg>Drag to turn</div>
+  </div>
+  <div class="card2 over">
+    <div class="th"><h2>Who carries it</h2><span class="note">share of data</span></div>
+    <div class="waf w100">${W3.map((w, i) => `<div><div class="xbig">${pcs[i]}%</div><div class="k">${w[0]}</div><div class="dots" tabindex="0" data-tip="${esc(`<b>${w[0]}</b> · ${pcs[i]}%: ${esc(w[3])}`)}">${Array.from({ length: 100 }, (_, j) => `<i${j < pcs[i] ? ` style="background:${w[2]}"` : ''}></i>`).join('')}</div></div>`).join('')}</div>
+    ${pcs[0] >= 10 ? `<div class="note">Netflix, YouTube and Hotstar often stream from cache servers inside Airtel's own network, so that traffic never leaves it.</div>` : ''}
+  </div>
+  <div class="g2">
+    <div class="card2"><div class="th"><h2>Countries</h2><span class="note">tap one to turn the globe</span></div>
+      <div class="xrows tap" id="mCtry">${ctry.slice(0, 10).map(([cc, v]) => `<div data-cc="${esc(cc)}"><button class="nm"><span class="flag">${flag(cc)}</span><span>${esc(cname(cc))}</span><span class="icons">${M.dev ? '' : appsOf(cc)}</span></button><div class="bar" data-tip="${esc(`<b>${esc(cname(cc))}</b> · ${pf(pct(v, T))}`)}"><b style="width:${v / cMax * 100}%"></b></div><span class="v">${pf(pct(v, T))}</span></div>`).join('')}</div></div>
+    <div class="card2"><div class="th"><h2>Who runs the servers</h2></div>
+      <div class="xrows">${own.map(([k, v]) => `<div><span class="nm"><span class="icons">${L.appTile(OWNAPP[k] || k, 11, 'mini')}</span><span>${esc(k)}</span></span><div class="bar" data-tip="${esc(`<b>${esc(k)}</b> · ${pf(pct(v, T))}`)}"><b style="width:${v / oMax * 100}%"></b></div><span class="v">${pf(pct(v, T))}</span></div>`).join('')}
+        ${else_ > 0 ? `<div><span class="nm"><span>Everyone else</span></span><div class="bar"><b style="width:${else_ / oMax * 100}%;background:var(--cat-o)"></b></div><span class="v">${pf(pct(else_, T))}</span></div>` : ''}</div></div>
+  </div>
+  <div class="note foot">Estimated share of data: each device's traffic is split across the services it has open (the router's hardware doesn't count bytes per connection). Places that answer within 35 ms are counted as ${HOMENAME}, because shared CDN addresses are often registered abroad. <a href="https://db-ip.com" target="_blank" rel="noopener">IP Geolocation by DB-IP</a> (CC BY 4.0); network owners from iptoasn.com; map from Natural Earth.</div>`;
+  pinEls = [...$('mPins').children];
+  size(); drawGlobe(); bindGlobe();
+}
+const X_GEO_HINT = 'The map counts data while devices are online, from the next check (every 10 to 30 seconds).';
+
+let bound = null;
+function bindGlobe() {
+  const cv = $('mCv'), box = $('mGlobe'); if (!cv || bound === cv) return; bound = cv;
+  let drag = null;
+  cv.addEventListener('pointerdown', e => { drag = [e.clientX, e.clientY, M.G.lam, M.G.phi]; cv.setPointerCapture(e.pointerId); cv.classList.add('drag'); });
+  cv.addEventListener('pointermove', e => { if (!drag) return; const k = 180 / (Math.PI * R); M.G.lam = drag[2] - (e.clientX - drag[0]) * k; M.G.phi = Math.max(-60, Math.min(70, drag[3] + (e.clientY - drag[1]) * k)); redraw(); });
+  const end = () => { drag = null; cv.classList.remove('drag'); }; cv.addEventListener('pointerup', end); cv.addEventListener('pointercancel', end);
+  box.addEventListener('click', e => { const b = e.target.closest('[data-turn]'); if (b) turnTo(PINS[+b.dataset.turn].ll); });
+}
+document.addEventListener('click', e => {
+  const r = e.target.closest && e.target.closest('#mCtry > div'); if (!r) return;
+  const ll = cen(r.dataset.cc); if (ll) { turnTo(ll); $('mGlobe').scrollIntoView({ behavior: matchMedia('(prefers-reduced-motion: reduce)').matches ? 'auto' : 'smooth', block: 'start' }); }
+});
+
+/* ---------- menus ---------- */
+L.menus.when = () => [['now', 'Right now'], ['today', 'Today'], ['week', 'Last 7 days']].map(([k, t]) => ({ t, on: M.when === k, go: () => { M.when = k; paint(true); } }));
+L.menus.mdev = () => {
+  const tot = {}; if (M.data) Object.values(obj(M.data.days)).forEach(d => Object.entries(obj(obj(obj(d).geo).dg)).forEach(([m, v]) => tot[m] = (tot[m] || 0) + sum(obj(v).c)));
+  const macs = Object.keys(tot).filter(m => tot[m] > 0).sort((a, b) => tot[b] - tot[a]).slice(0, 14);
+  return [{ t: 'All devices', on: !M.dev, go: () => { M.dev = null; paint(true); } }, ...macs.map(m => ({ t: devName(m), ic: devIco(m, 16), on: M.dev === m, go: () => { M.dev = m; paint(true); } }))];
+};
+
+/* ---------- data ---------- */
+async function load() {
+  if (M.busy) return; M.busy = true;
+  try { M.data = await L.api('ins'); M.err = ''; }
+  catch (e) { if (e.message !== 'key') M.err = /no insights/.test(e.message) ? 'none' : e.message; }
+  M.busy = false; M.at = Date.now(); paint(false);
+}
+const draw = () => { if (!M.busy && Date.now() - M.at > (M.when === 'now' ? 20000 : 60000)) load(); paint(false); };
+addEventListener('resize', () => { if ($('mCv') && $('v-map').classList.contains('on')) { size(); drawGlobe(); } });
+new MutationObserver(() => { if ($('mCv')) redraw(); }).observe(document.documentElement, { attributes: true, attributeFilter: ['data-theme'] });
+window.LK_MAP = { draw };
+})();

@@ -287,11 +287,11 @@ const draw = () => { if (!I.busy && Date.now() - I.at > 60000) load(); paint(fal
 
 /* ---------- tooltip, menus ---------- */
 const tip = $('xtip');
-const showTip = e => { const t = e.target.closest && e.target.closest('#v-ins [data-tip]'); if (!t || !t.dataset.tip) return; tip.innerHTML = t.dataset.tip; tip.classList.add('on');
+const showTip = e => { const t = e.target.closest && e.target.closest('.view.nv [data-tip]'); if (!t || !t.dataset.tip) return; tip.innerHTML = t.dataset.tip; tip.classList.add('on');
   const r = t.getBoundingClientRect(), w = tip.offsetWidth, vw = document.documentElement.clientWidth || innerWidth; tip.style.left = Math.max(8, Math.min(vw - w - 8, r.left + r.width / 2 - w / 2)) + 'px'; tip.style.top = Math.max(8, r.top - tip.offsetHeight - 8) + 'px'; };
 const hideTip = () => tip.classList.remove('on');
 document.addEventListener('pointerover', showTip); document.addEventListener('focusin', showTip);
-document.addEventListener('pointerout', e => { if (e.target.closest && e.target.closest('#v-ins [data-tip]')) hideTip(); });
+document.addEventListener('pointerout', e => { if (e.target.closest && e.target.closest('.view.nv [data-tip]')) hideTip(); });
 document.addEventListener('focusout', hideTip);
 $('main').addEventListener('scroll', () => { hideTip(); closeMenu(); }, { passive: true });
 
@@ -299,6 +299,7 @@ const menu = $('xmenu'); let menuFor = null;
 const CK = '<svg class="ck" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m5 12.5 4.5 4.5L19 7.5"/></svg>';
 function closeMenu(back) { if (!menu.classList.contains('on')) return; menu.classList.remove('on'); if (menuFor) { menuFor.setAttribute('aria-expanded', 'false'); if (back) menuFor.focus(); } menuFor = null; }
 function menuItems(kind) {
+  if (L.menus && L.menus[kind]) return L.menus[kind]();
   if (kind === 'range') return [7, 30].map(n => ({ t: `Last ${n} days`, on: I.range === n, go: () => { I.range = n; try { localStorage.setItem('nd_ins', JSON.stringify({ range: n })); } catch (e) {} paint(true); } }));
   if (kind === 'dev') {
     const tot = {}; if (I.data) Object.values(obj(I.data.days)).forEach(d => Object.entries(obj(d.dev)).forEach(([m, v]) => tot[m] = (tot[m] || 0) + sum(arr(obj(v).h)) + sum(Object.values(obj(obj(v).s))) / 60));
@@ -310,7 +311,7 @@ function menuItems(kind) {
 }
 document.addEventListener('click', e => {
   const t = e.target; if (!t.closest) return;
-  const b = t.closest('#v-ins [data-menu]');
+  const b = t.closest('.view.nv [data-menu]');
   if (!b) {
     const it = t.closest('#xmenu button'); if (it) { const f = menu._items[+it.dataset.i]; closeMenu(true); f && f.go(); return; }
     if (!t.closest('#xmenu')) closeMenu();

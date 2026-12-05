@@ -2,8 +2,9 @@
 
 Reads Natural Earth 110m land + countries (world-atlas TopoJSON) and writes
 router/www/world.js: a land dot grid (equirectangular, STEP degrees) and the
-centroid of every country by ISO 3166 numeric code.
-  python3 dev/build-worldmap.py land-110m.json countries-110m.json router/www/world.js
+centroid of every country by ISO 3166 alpha-2 code.
+  python3 dev/build-worldmap.py land-110m.json countries-110m.json router/www/world.js iso-3166.csv
+(iso-3166.csv: github.com/lukes/ISO-3166-Countries-with-Regional-Codes, all/all.csv)
 """
 import json, os, sys
 
@@ -62,8 +63,19 @@ for g in C['objects']['countries']['geometries']:
             a += f; cx += (x1 + x2) * f; cy += (y1 + y2) * f
         if a and (best is None or abs(a) > abs(best[0])): best = (a, cx / (3 * a), cy / (3 * a))
     if best and g.get('id'): cent[g['id']] = [round(best[1], 1), round(best[2], 1), g['properties']['name']]
-# tiny countries missing from 110m polygons
-for k, v in {'702': [103.8, 1.35, 'Singapore'], '344': [114.2, 22.3, 'Hong Kong']}.items(): cent.setdefault(k, v)
+# tiny countries and territories missing from the 110m polygons (where servers often are)
+for k, v in {'702': [103.8, 1.35], '344': [114.2, 22.3], '048': [50.6, 26.1], '470': [14.4, 35.9], '442': [6.1, 49.8],
+             '480': [57.6, -20.2], '462': [73.5, 4.2], '446': [113.5, 22.2], '158': [121, 23.7], '492': [7.4, 43.7],
+             '438': [9.5, 47.1], '020': [1.5, 42.5], '674': [12.4, 43.9], '336': [12.45, 41.9], '833': [-4.5, 54.2],
+             '831': [-2.6, 49.45], '832': [-2.1, 49.2], '292': [-5.35, 36.1], '060': [-64.8, 32.3], '136': [-81.3, 19.3],
+             '092': [-64.6, 18.4], '533': [-70, 12.5], '531': [-69, 12.2], '090': [160, -9.6], '584': [171, 7.1]}.items():
+    cent.setdefault(k, v + [''])
+# key by ISO alpha-2 (what the location data uses); names come from the browser (Intl.DisplayNames)
+iso = {}
+if len(sys.argv) > 4:
+    import csv
+    for r in csv.DictReader(open(sys.argv[4], encoding='utf-8')): iso[r['country-code']] = r['alpha-2']
+    cent = {iso[k]: v[:2] for k, v in cent.items() if k in iso}
 # hex-encode each row (4 dots per char) to keep the file small
 hexrows = [''.join('%x' % int(r[i:i + 4].ljust(4, '0'), 2) for i in range(0, len(r), 4)) for r in rows]
 with open(out, 'w') as f:

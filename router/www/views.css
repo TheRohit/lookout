@@ -218,3 +218,55 @@
   .nv.menu button{min-height:44px}
   .nv .btn2.ghost{height:36px}
 }
+
+/* ---------- data map ---------- */
+.nv{--pin:#3B8BF0; --pin-halo:rgba(59,139,240,.18); --home:#2FB65F; --home-halo:rgba(47,182,95,.20); --sea:#EDEFF2; --sea-2:#F7F8FA; --land:#B8BEC8}
+:root[data-theme="dark"] .nv{--pin-halo:rgba(76,155,255,.22); --home:#3FD072; --home-halo:rgba(63,208,114,.22); --sea:#16181C; --sea-2:#1B1D22; --land:#4A505A}
+.nv .xrows{display:grid}
+.nv .xrows > div{display:grid; grid-template-columns:minmax(0,1fr) 120px 44px; gap:var(--s3); align-items:center; min-height:40px; padding:0 var(--s2); margin:0 calc(var(--s2) * -1); border-radius:var(--r-ctl)}
+.nv .xrows.tap > div{cursor:pointer; transition:background .12s}
+.nv .xrows.tap > div:hover{background:var(--inset)}
+.nv .xrows .v{text-align:right; color:var(--t2); font-variant-numeric:tabular-nums; font-size:var(--fs-cap)}
+.nv .xrows .bar{height:6px; border-radius:999px; background:var(--track); overflow:hidden}
+.nv .xrows .bar b{display:block; height:100%; min-width:3px; border-radius:999px; background:var(--pin)}
+.nv .xrows .nm{display:flex; align-items:center; gap:var(--s2); min-width:0; white-space:nowrap; overflow:hidden; text-overflow:ellipsis}
+.nv .xrows .nm > span:not(.flag):not(.icons){overflow:hidden; text-overflow:ellipsis}
+.nv .xrows button.nm{border:0; background:none; font:inherit; color:inherit; padding:0; cursor:pointer; text-align:left; height:100%}
+.nv .xrows .icons:empty{display:none}
+.nv .flag{font-size:15px; line-height:1; width:20px; text-align:center; flex:none}
+.nv .icons{display:flex; gap:3px; flex:none}
+.nv .globe{position:relative; height:var(--gh,580px); margin:calc(var(--s2) * -1) calc(var(--gut) * -1) 0}
+.nv .globe canvas{position:absolute; inset:0; width:100%; height:100%; cursor:grab; touch-action:pan-y; -webkit-mask-image:linear-gradient(to bottom,#000 var(--fade,64%),transparent calc(100% - 48px)); mask-image:linear-gradient(to bottom,#000 var(--fade,64%),transparent calc(100% - 48px))}
+.nv .globe canvas.drag{cursor:grabbing}
+.nv .globe .hero{position:absolute; left:var(--gut); top:var(--s4); z-index:2; pointer-events:none}
+.nv .cap2{color:var(--t3); font-size:var(--fs-body); line-height:20px; margin-top:-6px}
+.nv .gpins{position:absolute; inset:0; pointer-events:none}
+.nv .gp{position:absolute; left:0; top:0; display:flex; align-items:center; gap:var(--s2); pointer-events:auto; transition:opacity .15s; border-radius:var(--r-pill)}
+.nv .gp .gdot{width:10px; height:10px; border-radius:50%; background:var(--pin); box-shadow:0 0 0 2px var(--tile), 0 0 0 9px var(--pin-halo); flex:none; margin-left:-5px}
+.nv .gp.home .gdot{background:var(--home); box-shadow:0 0 0 2px var(--tile), 0 0 0 10px var(--home-halo)}
+.nv .gp.sm2 .gdot{width:7px; height:7px; margin-left:-3.5px; box-shadow:0 0 0 2px var(--tile), 0 0 0 6px var(--pin-halo)}
+.nv .gp .lab{background:var(--tile); border-radius:var(--r-pill); box-shadow:0 0 0 1px var(--hair), 0 4px 14px -6px rgba(17,24,39,.18); height:28px; padding:0 10px 0 8px; font-size:var(--fs-body); font-weight:500; display:flex; gap:6px; align-items:center; white-space:nowrap}
+.nv .gp .lab em,.nv .behind em{font-style:normal; color:var(--pin); font-variant-numeric:tabular-nums}
+.nv .gp.home .lab em{color:var(--green-t, var(--ok))}
+.nv .gp.left{flex-direction:row-reverse} .nv .gp.left .gdot{margin-left:0; margin-right:-5px}
+.nv .gp.hid{opacity:0; pointer-events:none}
+.nv .behind{display:flex; gap:6px; align-items:center; flex-wrap:wrap; margin-top:var(--s2); pointer-events:auto; max-width:240px}
+.nv .behind > span{font-size:var(--fs-cap); color:var(--t3); flex-basis:100%}
+.nv .behind .flag{font-size:13px; width:auto}
+.nv .xpill.sm{height:28px; padding:0 10px 0 8px; font-size:var(--fs-cap); gap:6px}
+.nv .ghint{position:absolute; left:var(--gut); bottom:76px; z-index:2; display:flex; align-items:center; gap:6px; pointer-events:none}
+.nv .ghint svg{width:14px; height:14px; fill:none; stroke:currentColor; stroke-width:1.6; stroke-linecap:round; stroke-linejoin:round}
+.nv .card2.over{margin-top:-56px; position:relative; z-index:3}
+.nv .waf.w100 .dots{--wd:10px; max-width:calc(100 / var(--wr,5) * (var(--wd) + 5px))}
+.nv .foot{padding:0 var(--s1)}
+.nv .foot a{color:inherit}
+@media (max-width:760px){
+  .nv .xrows > div{grid-template-columns:minmax(0,1fr) 72px 40px}
+  .nv .xrows .icons{display:none}
+  .nv .ghint{display:none}
+  .nv .behind{max-width:none} .nv .behind > span{flex-basis:auto}
+  .nv .card2.over{margin-top:-40px}
+  .nv .globe{--fade:74%}
+  .nv .waf.w100 .dots{--wr:10; --wd:6px}
+}
+@media (max-width:760px),(pointer:coarse){ .nv .xpill.sm{height:32px} }
