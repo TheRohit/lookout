@@ -805,47 +805,101 @@ function drawFlows() {
     || '<tr><td colspan="6" class="dim">New connections show up here as devices open them.</td></tr>';
   seenFlows = now;
 }
-function drawEvents() {
-  const ev = (D.events || []).slice().reverse().slice(0, 200);
-  const who = e => { const d = D.byMac[e[1]];
-    if (e[1] === 'router') return `<span class="inl">${svgI('gw', 14)}${esc(D.router.model || 'Router')}</span>`;
-    return d ? `<button class="linkbtn" data-dev="${esc(e[1])}"><span class="inl">${devIcon(d, 14)}${esc(d._c.label)}</span></button>` : `<span class="mono">${esc(e[1])}</span>`; };
-  const tag = { warn: '<span class="tag yel">Warning</span> ', crash: '<span class="tag red">Crash</span> ', reboot: '<span class="tag">Restart</span> ',
-    ssh: '<span class="tag red">SSH</span> ', fw: '<span class="tag red">Firmware</span> ' };
-  $('evRows').innerHTML = ev.map(e => `<tr><td class="dim nowrap" title="${esc(new Date(e[0] * 1000).toLocaleString())}">${ago(e[0])}</td><td class="nowrap">${who(e)}</td><td>${tag[e[2]] || ''}${esc(e[3]).replace(/\b([0-9a-f]{2}:){5}[0-9a-f]{2}\b/gi, m => esc((D.byMac[m.toLowerCase()] || {})._c?.label || m))}</td></tr>`).join('')
-    || '<tr><td colspan="3" class="dim">Events appear as devices join, leave, or have trouble.</td></tr>';
+/* ---------- Logs: Events (newest 200, MACs in the text shown as device names) as a filtered list ---------- */
+const LG = { f: 'all', q: '', pane: 'day', key: '' };
+const isCrash = e => e[1] === 'router' && e[2] === 'crash';
+const FILTERS = [['all', 'All', () => true], ['crash', 'Crashes', e => e[2] === 'crash'], ['warn', 'Warnings', e => e[2] === 'warn'],
+  ['router', 'Router', e => e[1] === 'router' && e[2] !== 'crash'], ['conn', 'Joins and leaves', e => e[2] === 'join' || e[2] === 'leave' || e[2] === 'ip']];
+const KIND = { crash: ['drop', 'Crash', 'red'], warn: ['slow', 'Warning', 'yel'], reboot: ['off', 'Restart', ''], ssh: ['slow', 'SSH', 'red'], fw: ['slow', 'Firmware', 'red'], wan: ['drop', '', ''] };
+const KSR = { join: 'Joined', leave: 'Left', ip: 'Address', wan: 'Outage' };
+const dkey = x => `${x.getFullYear()}-${String(x.getMonth() + 1).padStart(2, '0')}-${String(x.getDate()).padStart(2, '0')}`;
+const names = t => String(t).replace(/\b([0-9a-f]{2}:){5}[0-9a-f]{2}\b/gi, m => (D.byMac[m.toLowerCase()] || {})._c?.label || m);
+const agoT = ts => { const s = nowS() - ts; return s < 60 ? 'just now' : s < 3600 ? `${Math.floor(s / 60)} min ago` : s < 86400 ? `${Math.floor(s / 3600)} h ago` : `${Math.floor(s / 86400)} d ago`; };
+const whoName = e => e[1] === 'router' ? (D.router.model || 'Router') : D.byMac[e[1]] ? D.byMac[e[1]]._c.label : e[1];
+/* a crash entry reads "<what happened>. Kernel crash in <where>[, function <fn>]. [Just before: <what the Wi-Fi was doing>.]" (collector.lua);
+   each part gets its own line, and anything that does not parse is shown as written */
+function crashParts(text) {
+  const m = /^(.*?\.)\s+(.*)$/.exec(text), head = m ? m[1] : text; let rest = m ? m[2] : '';
+  const c = /(?:Kernel )?crash in (?:the )?(.+?)(?:, function ([\w.]+))?\.(?:\s|$)/i.exec(rest), jb = /Just before: (.+?)\.?$/i.exec(rest);
+  if (jb) rest = rest.replace(jb[0], ''); if (c) rest = rest.replace(c[0], '');
+  return { head, where: c && c[1], fn: c && c[2], before: jb && jb[1], rest: rest.trim() };
 }
-/* ---------- daily history (7 day files on the router) ---------- */
+const evList = () => (D.events || []).slice().reverse().slice(0, 200);
+const evShown = () => { const f = FILTERS.find(x => x[0] === LG.f)[2], s = LG.q.trim().toLowerCase();
+  return evList().filter(e => f(e) && (!s || (whoName(e) + ' ' + names(e[3]) + ' ' + ((KIND[e[2]] || [])[1] || '')).toLowerCase().includes(s))); };
+function setPane(p) { LG.pane = p; $('lg2').dataset.pane = p; document.querySelectorAll('#v-logs .ptabs button').forEach(b => { const on = b.dataset.pane === p; b.classList.toggle('on', on); b.setAttribute('aria-selected', on); }); }
+function drawEvents() {
+  const lf = window.LK && window.LK.logsFilter;   // set by Home's crash links: open on that filter, once
+  if (lf) { window.LK.logsFilter = null; if (FILTERS.some(f => f[0] === lf)) { LG.f = lf; LG.q = $('eQ').value = ''; setPane('ev'); } }
+  const all = evList(), ev = evShown(), c24 = crashList().length;   // the Crashes chip counts the last 24 h, the same number Home shows
+  put('eChips', FILTERS.map(([k, l, f]) => { const n = k === 'crash' ? c24 : all.filter(f).length, has = n || (k === 'crash' && all.some(f));
+    return `<button class="chip${LG.f === k ? ' on' : ''}${has ? '' : ' z'}" data-f="${k}" aria-pressed="${LG.f === k}"${k === 'crash' ? ' data-tip="The number is crashes in the last 24 h. The list shows every crash still in the log."' : ''}>${k === 'crash' && n ? SI('drop') : ''}${l}<span class="n">${n}</span></button>`; }).join(''));
+  put('eNote', ev.length === all.length ? 'newest first' : `${ev.length} of ${all.length}`);
+  put('tabN', c24 ? `<span class="n">${SI('drop')}${c24}</span>` : '');
+  let h = '', day = '';
+  ev.forEach(e => { const dt = new Date(e[0] * 1000), k = dkey(dt), K = KIND[e[2]] || [], d = D.byMac[e[1]];
+    if (k !== day) { day = k; h += `<div class="evd" role="heading" aria-level="3"><b>${esc(dayName(k))}</b><span>${plural(ev.filter(x => dkey(new Date(x[0] * 1000)) === k).length, 'event')}</span></div>`; }
+    const g = K[0] ? SI(K[0]) : `<span class="kd ${esc(e[2])}"><i></i></span>`, sr = `<span class="sr">${esc(K[1] || KSR[e[2]] || 'Event')}: </span>`;
+    const who = e[1] === 'router' ? `${svgI('gw', 14)}<span>${esc(D.router.model || 'Router')}</span>` : d ? `${devIcon(d, 14)}<button class="sen" data-dev="${esc(e[1])}">${esc(d._c.label)}</button>` : `<span class="mono sen" style="font-weight:400">${esc(e[1])}</span>`;
+    const tag = K[1] ? `<span class="tagx ${K[2]}" aria-hidden="true">${K[1]}</span>` : '';
+    let body;
+    if (e[2] === 'crash') { const p = crashParts(names(e[3]));
+      body = `<div class="msg">${sr}${tag}${esc(p.head)}${p.rest ? ' ' + esc(p.rest) : ''}</div><dl class="why"><dt>Cause</dt><dd>${p.where ? esc(p.where[0].toUpperCase() + p.where.slice(1)) : '<span class="dim">Not recorded</span>'}</dd>${p.fn ? `<dt>Function</dt><dd class="mono">${esc(p.fn)}</dd>` : ''}${p.before ? `<dt>Just before</dt><dd class="sen">${esc(p.before)}</dd>` : ''}</dl>
+        <button class="btn2 ghost" data-copy="${e[0]}">Copy details</button>`;
+    } else body = `<div class="msg">${sr}${tag}${esc(names(e[3]))}</div>`;
+    h += `<div class="ev${e[2] === 'crash' ? ' crash' : ''}">${g}<time datetime="${dt.toISOString()}" tabindex="0" data-tip="${esc(dt.toLocaleString())}, ${agoT(e[0])}">${clk(e[0])}</time><div class="bd"><div class="who">${who}</div>${body}</div></div>`; });
+  const fl = FILTERS.find(x => x[0] === LG.f)[1].toLowerCase();
+  const none = !all.length ? 'Events appear as devices join, leave, or have trouble.' : LG.q.trim() ? `Nothing matches "${LG.q.trim()}"${LG.f === 'all' ? '' : ' in ' + fl}.` : `No ${fl} in the last ${plural(all.length, 'event')}.`;
+  put('eList', h || `<div class="nod"><span class="note">${esc(none)}</span></div>`);
+  const key = LG.f + '|' + LG.q; if (key !== LG.key) { LG.key = key; $('eList').scrollTop = 0; }   // a new filter starts at the top; a refresh keeps your place
+}
+const evText = e => `${new Date(e[0] * 1000).toLocaleString()}  ${whoName(e)}  ${names(e[3])}`;
+async function copyText(t, ok) {   // the router is served over plain http, where navigator.clipboard does not exist
+  try { await navigator.clipboard.writeText(t); return toast(ok); } catch (e) {}
+  const a = document.createElement('textarea'); a.value = t; a.setAttribute('readonly', ''); a.style.cssText = 'position:fixed;top:0;left:0;opacity:0'; document.body.appendChild(a); a.select();
+  let done = false; try { done = document.execCommand('copy'); } catch (e) {} a.remove(); toast(done ? ok : 'Could not copy from this browser.', done ? '' : 'bad');
+}
+function evDownload() { const ev = evShown(), c = v => `"${String(v).replace(/"/g, '""')}"`;
+  const csv = 'time,device,mac,kind,text\n' + ev.map(e => [new Date(e[0] * 1000).toISOString(), whoName(e), e[1], e[2], names(e[3])].map(c).join(',')).join('\n');
+  const a = document.createElement('a'); a.href = URL.createObjectURL(new Blob([csv], { type: 'text/csv' })); a.download = `lookout-events-${dkey(new Date())}.csv`; a.click(); setTimeout(() => URL.revokeObjectURL(a.href), 1000); }
+/* ---------- Logs: daily usage (the day files on the router) ---------- */
 const DAYC = {};
 let dayPick = null, dayBusy = false;
 const dayName = d => { const t = new Date(), y = new Date(t - 864e5);
-  const loc = x => `${x.getFullYear()}-${String(x.getMonth() + 1).padStart(2, '0')}-${String(x.getDate()).padStart(2, '0')}`;
-  return d === loc(t) ? 'Today' : d === loc(y) ? 'Yesterday' : new Date(d + 'T00:00').toLocaleDateString(undefined, { weekday: 'short', day: 'numeric', month: 'short' }); };
+  return d === dkey(t) ? 'Today' : d === dkey(y) ? 'Yesterday' : new Date(d + 'T00:00').toLocaleDateString(undefined, { weekday: 'short', day: 'numeric', month: 'short' }); };
+const ARW = { dn: '<svg viewBox="0 0 24 24" aria-hidden="true" style="stroke:var(--cat-1)"><path d="M12 4v15M5.5 13l6.5 6.5 6.5-6.5"/></svg>', up: '<svg viewBox="0 0 24 24" aria-hidden="true" style="stroke:var(--cat-2)"><path d="M12 20V5M5.5 11 12 4.5l6.5 6.5"/></svg>' };
+const setDay = d => { dayPick = d; $('dTbl').scrollTop = 0; drawDays(); };
 async function drawDays() {
-  const days = (D.days || []).slice().reverse(), sel = $('daySel');
+  const days = (D.days || []).slice().reverse();
   if (!dayPick || !days.includes(dayPick)) dayPick = days[0] || null;
-  const opts = days.map(d => `<option value="${esc(d)}"${d === dayPick ? ' selected' : ''}>${esc(dayName(d))}</option>`).join('');
-  if (sel.dataset.o !== opts) { sel.innerHTML = opts; sel.dataset.o = opts; sel.value = dayPick || ''; }
-  const put = (sum, rows) => { if ($('daySum').textContent !== sum) $('daySum').textContent = sum; if ($('dayRows').dataset.h !== rows) { $('dayRows').innerHTML = rows; $('dayRows').dataset.h = rows; } };
-  if (!dayPick) return put('History starts once the collector has run for a while.', '');
+  const i = days.indexOf(dayPick); $('dPrev').disabled = i < 0 || i >= days.length - 1; $('dNext').disabled = i <= 0;
+  put('dPickT', esc(dayPick ? dayName(dayPick) : 'No days yet'));
+  const show = (note, tip, sum, rows) => { const n = $('dNote'); put(n, esc(note)); if (tip) { n.dataset.tip = tip; n.tabIndex = 0; } else { delete n.dataset.tip; n.removeAttribute('tabindex'); } put('dSum', sum); $('dSum').hidden = !sum; put('dTbl', rows); };
+  const empty = t => `<div class="full"><div class="nod"><span class="note">${esc(t)}</span></div></div>`;
+  if (!dayPick) return show('', '', '', empty('History starts once the collector has run for a while.'));
   let j = DAYC[dayPick];
   if (!j || (dayPick === days[0] && Date.now() - j._at > 6e4)) {
     if (dayBusy) return; dayBusy = true; const want = dayPick;
     try { const r = await api('day&date=' + want); r._at = Date.now(); DAYC[want] = r; }
     catch (e) { if (e.message !== 'key' && !DAYC[want]) DAYC[want] = { _at: Date.now(), _err: /no data/.test(e.message) ? (want === days[0] ? 'Nothing saved for today yet. The router writes it every 30 minutes.' : 'No usage was saved for this day.') : 'Could not load this day. Try again in a moment.' }; }
-    dayBusy = false; if (want !== dayPick || S.view !== 'logs') return; j = DAYC[want]; if (!j) return;
+    dayBusy = false; if (S.view !== 'logs') return; if (want !== dayPick) return drawDays(); j = DAYC[want]; if (!j) return;
   }
-  if (j._err) return put(j._err, '');
+  if (j._err) return show('', '', '', empty(j._err));
   const devs = Object.entries(j.dev || {}).filter(([, x]) => x && (x.b > 0 || x.q > 0)).sort((a, b) => (b[1].b || 0) - (a[1].b || 0));
   const top = (o, n) => Object.entries(o && !Array.isArray(o) ? o : {}).filter(([k]) => k !== '(other)').sort((a, b) => b[1] - a[1]).slice(0, n);
-  const sum = `Internet ${bytes(j.rx || 0)} down, ${bytes(j.tx || 0)} up. ${(j.dns || 0).toLocaleString()} DNS lookups.${dayPick === days[0] ? ' Today updates every 30 minutes.' : ''}`;
-  const rows = devs.map(([mac, x]) => { const d = D.byMac[mac];
-    const who = d ? `<button class="linkbtn" data-dev="${esc(mac)}"><span class="inl">${devIcon(d, 14)}${esc(d._c.label)}</span></button>` : `<span class="mono">${esc(mac)}</span>`;
-    const apps = top(x.app, 4).map(([n, c]) => `<span title="${esc(n)}: ${c} lookups">${appTile(n, 10, 'mini')}<span class="an">${esc(n)}</span></span>`).join('');
-    const sites = top(x.dom, 4).map(([k]) => esc(k)).join(', ');
-    return `<tr><td class="nowrap">${who}</td><td class="r nowrap">${bytes(x.b || 0)}</td><td><div class="dapps">${apps || '<span class="dim">—</span>'}</div></td><td class="dsites small">${sites || '<span class="dim">—</span>'}</td></tr>`; }).join('')
-    || '<tr><td colspan="4" class="dim">No device traffic recorded for this day.</td></tr>';
-  put(sum, rows);
+  const sum = `<div class="xstat"><div class="k">${ARW.dn}Downloaded</div><div class="xbig">${bytes(j.rx || 0)}</div></div>
+    <div class="xstat"><div class="k">${ARW.up}Uploaded</div><div class="xbig">${bytes(j.tx || 0)}</div></div>
+    <div class="xstat"><div class="k">DNS lookups</div><div class="xbig">${(j.dns || 0).toLocaleString()}</div></div>`;
+  const max = Math.max(1, ...devs.map(([, x]) => x.b || 0)), all = devs.reduce((s, [, x]) => s + (x.b || 0), 0) || 1;
+  const rows = `<div class="hd" role="row"><span role="columnheader">Device</span><span class="dv" role="columnheader">Data</span><span role="columnheader" tabindex="0" data-tip="The apps each device looked up most, by DNS lookups.">Apps</span><span role="columnheader" tabindex="0" data-tip="The sites each device looked up most.">Top sites</span></div>`
+    + (devs.map(([mac, x]) => { const d = D.byMac[mac], b = x.b || 0, pc = Math.round(b / all * 100);
+      const who = d ? `<span class="dvt" aria-hidden="true">${devIcon(d, 16)}</span><button class="nm sen" data-dev="${esc(mac)}">${esc(d._c.label)}</button>` : `<span class="dvt" aria-hidden="true">${svgI('unknown', 16)}</span><span class="nm mono sen" style="font-weight:400">${esc(mac)}</span>`;
+      const apps = top(x.app, 4).map(([n, c]) => `<span tabindex="0" data-tip="<b>${esc(esc(n))}</b>: ${c.toLocaleString()} lookups">${appTile(n, 12, 'mini')}<span class="an">${esc(n)}</span></span>`).join('');
+      const st = top(x.dom, 4), sites = st.map(([k]) => esc(k)).join(', ');
+      return `<div role="row">${who}<span class="bar" role="img" aria-label="${pc}% of the day's device data" data-tip="${pc}% of the data devices used that day"><b style="width:${(b / max * 100).toFixed(1)}%"></b></span><span class="v">${bytes(b)}</span>
+        <div class="dapps">${apps || '<span class="dim dash">—</span>'}</div>${sites ? `<span class="dsites sen" tabindex="0" data-tip="${st.map(([k, c]) => `${esc(esc(k))}: ${c.toLocaleString()} lookups`).join('<br>')}">${sites}</span>` : '<span class="dsites dim dash">—</span>'}</div>`; }).join('')
+      || empty('No device traffic recorded for this day.'));
+  show(plural(devs.length, 'device'), dayPick === days[0] ? 'Today updates every 30 minutes. The router keeps the last 30 days.' : 'The router keeps the last 30 days.', sum, rows);
 }
 const sshTxt = g => !g ? 'Not checked yet' : g.ok === false
   ? (g.iface && g.iface !== 'LAN' ? `Switched off (${g.iface}). lookout is switching it back on.` : 'Not answering on port 22. lookout restarts it after 2 minutes.')
@@ -964,6 +1018,10 @@ document.addEventListener('click', e => {
   const t = e.target; if (!t.closest) return;
   const v = t.closest('.rail button[data-view]'); if (v) return go(v.dataset.view);
   const g = t.closest('[data-go]'); if (g) { if (g.dataset.lf) window.LK.logsFilter = g.dataset.lf; return go(g.dataset.go); }   // data-lf: which filter Logs should open with
+  const lp = t.closest('#v-logs .ptabs button'); if (lp) return setPane(lp.dataset.pane);
+  const lc = t.closest('#eChips .chip'); if (lc) { LG.f = lc.dataset.f; drawEvents(); return $('eChips').querySelector('.on')?.focus(); }
+  const ls = t.closest('#dPrev,#dNext'); if (ls) { const days = (D.days || []).slice().reverse(), n = days[days.indexOf(dayPick) + (ls.id === 'dPrev' ? 1 : -1)]; if (n) setDay(n); return; }
+  const cp = t.closest('#eList [data-copy]'); if (cp) { const ev = (D.events || []).find(x => String(x[0]) === cp.dataset.copy && x[2] === 'crash'); return ev && copyText(evText(ev), 'Crash details copied'); }
   const rb = t.closest('#rChips .chip'); if (rb) { S.rband = rb.dataset.rb; drawRadioDevs(); return $('rChips').querySelector('.on')?.focus(); }
   const c = t.closest('#cTab .chip'); if (c) { S.series = c.dataset.s; S.hi = null; drawChartHead(); return drawChart(); }
   const lg = t.closest('#cLeg .lgt'); if (lg) { const k = lg.dataset.k; S.show[k] = !S.show[k]; drawChartHead(); drawChart(); return $('cLeg').querySelector(`[data-k="${k}"]`)?.focus(); }
@@ -989,7 +1047,6 @@ document.addEventListener('keydown', e => {
 document.addEventListener('change', e => {
   const t = e.target;
   if (t.id === 'adOn' || t.id === 'adOn2') return toggleAd(t.checked);
-  if (t.id === 'daySel') { dayPick = t.value; return drawDays(); }
   if (t.dataset.band) S.bands[t.dataset.band] = t.checked;
   else if (t.dataset.type) S.types[t.dataset.type] = t.checked;
   else if (t.dataset.status) S.status[t.dataset.status] = t.checked;
@@ -997,6 +1054,9 @@ document.addEventListener('change', e => {
   drawFilters(); drawList();
 });
 $('q').addEventListener('input', e => { S.q = e.target.value.trim(); drawList(); });
+$('eQ').addEventListener('input', e => { LG.q = e.target.value; drawEvents(); });
+$('eQ').addEventListener('keydown', e => { if (e.key === 'Escape' && LG.q) { e.target.value = LG.q = ''; drawEvents(); } });
+['dTbl', 'eList'].forEach(id => $(id).addEventListener('scroll', () => $('main').dispatchEvent(new Event('scroll')), { passive: true }));   // the lists scroll inside their cards: close the tooltip and menu as the page scroll does
 const themeLabel = () => { const dark = root.dataset.theme === 'dark'; $('theme').setAttribute('aria-label', `Switch to ${dark ? 'light' : 'dark'} theme`); document.querySelector('meta[name=theme-color]').content = dark ? '#1B1C1F' : '#FFFFFF'; };
 $('redact').addEventListener('click', () => { setRedact(!root.classList.contains('redact')); saveUI(); });
 const setTheme = t => { root.dataset.theme = t; themeLabel(); saveUI(); drawTheme(); if (S.view === 'dash' && D) drawChart(); };   // the topbar button and the Settings control both come here
@@ -1019,6 +1079,9 @@ if (document.fonts && document.fonts.ready) document.fonts.ready.then(() => { if
 // what the newer pages (insights.js) use from here
 // menus: other pages add theirs (see insights.js). logsFilter: set by a Home crash link, read and cleared by Logs.
 window.LK = { api, esc, toast, appTile, svgI, devIcon, D: () => D, logsFilter: null,
-  menus: { hrange: () => Object.keys(HR).map(k => ({ t: HR[k][2], on: S.range === k, go: () => { S.range = k; S.hi = null; saveUI(); drawChartHead(); drawChart(); } })) } };
+  menus: { day: () => (D.days || []).slice().reverse().map(d => ({ t: dayName(d), on: d === dayPick, go: () => setDay(d) })),
+    evmore: () => [{ t: LG.f === 'all' && !LG.q.trim() ? 'Download events (CSV)' : `Download these ${evShown().length} (CSV)`, go: evDownload },
+      { t: 'Copy as text', go: () => copyText(evShown().map(evText).join('\n'), `${plural(evShown().length, 'event')} copied`) }],
+    hrange: () => Object.keys(HR).map(k => ({ t: HR[k][2], on: S.range === k, go: () => { S.range = k; S.hi = null; saveUI(); drawChartHead(); drawChart(); } })) } };
 themeLabel(); setRedact(root.classList.contains('redact')); render(); poll();
 })();

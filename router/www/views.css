@@ -837,3 +837,117 @@
   #v-wifi .rl2 .rr.cur .rn::after{display:inline; content:" · selected"}
   #v-wifi .a-live .meas .btn2{height:44px}
 }
+
+/* ---------- Logs: Daily usage | Events. Both cards fill the window height and each list scrolls inside its card ---------- */
+.nv.menu{max-height:min(440px, calc(100dvh - 120px)); overflow:auto; overscroll-behavior:contain}
+#v-logs.on{height:100%}
+#v-logs .lg2{height:100%; min-height:460px; grid-template-columns:minmax(0,1.25fr) minmax(0,1fr); grid-template-rows:minmax(0,1fr); padding:var(--s4) var(--gut)}
+#v-logs .ptabs{display:none}
+#v-logs .card2{min-height:0}
+#v-logs #cardD{container:dcard / inline-size}
+#v-logs #cardE{container:ecard / inline-size}
+#v-logs .th .r{gap:6px}
+#v-logs .card2 .icbtn{width:32px; height:32px; background:var(--inset); box-shadow:none}
+#v-logs .card2 .icbtn:hover,#v-logs .card2 .icbtn[aria-expanded="true"]{box-shadow:0 0 0 1px var(--hair-2)}
+#v-logs .icbtn.ln svg{fill:none; stroke:currentColor; stroke-width:2; stroke-linecap:round; stroke-linejoin:round}
+#v-logs .icbtn:disabled{opacity:.4; cursor:default; box-shadow:none}
+#v-logs .chip{display:inline-flex; align-items:center; gap:6px; padding:0 12px}
+#v-logs .chip .n{font-weight:400; opacity:.72; font-size:var(--fs-cap)}
+#v-logs .chip.z:not(.on){color:var(--t3)}
+#v-logs .card2 > .th,#v-logs .card2 > .dsum,#v-logs .card2 > .chips{flex:none}
+#v-logs .tagx{flex:none; display:inline-block; font-size:var(--fs-micro); line-height:16px; padding:0 6px; border-radius:var(--r-pill); background:var(--inset); color:var(--t2); font-weight:500; vertical-align:1px; margin-right:6px}
+#v-logs .tagx.red{background:color-mix(in srgb, var(--drop) 16%, transparent); color:var(--red-t)}
+#v-logs .tagx.yel{background:color-mix(in srgb, var(--slow) 20%, transparent); color:var(--yellow-t)}
+#v-logs .dsum{display:flex; flex-wrap:wrap; gap:var(--s3) var(--s10)}
+#v-logs .dsum[hidden]{display:none}
+#v-logs .dsum .k{color:var(--t2); display:inline-flex; align-items:center; gap:6px; white-space:nowrap}
+#v-logs .dsum .k svg{width:12px; height:12px; fill:none; stroke-width:2.4; stroke-linecap:round; stroke-linejoin:round}
+#v-logs .dsum .xbig{font-size:var(--fs-stat); line-height:28px; letter-spacing:-.025em; white-space:nowrap}
+#v-logs .dtbl{position:relative; flex:1 1 auto; min-height:0; overflow:auto; overscroll-behavior:contain; display:grid; align-content:start; column-gap:var(--s3);
+  grid-template-columns:28px minmax(96px,1fr) minmax(40px,.45fr) 64px auto minmax(0,1.5fr); margin:0 calc(var(--s2) * -1) calc(var(--s2) * -1); padding:0 var(--s2) var(--s2); border-radius:var(--r-in)}
+#v-logs .dtbl:focus-visible,#v-logs .evl:focus-visible{outline:2px solid var(--pin); outline-offset:2px}
+#v-logs .dtbl > div{display:grid; grid-template-columns:subgrid; grid-column:1 / -1; align-items:center; min-height:44px; border-top:1px solid var(--hair)}
+#v-logs .dtbl > .hd{position:sticky; top:0; z-index:1; min-height:28px; background:var(--tile); border-top:0; box-shadow:0 1px 0 var(--hair); font-size:var(--fs-micro); line-height:14px; color:var(--t3); white-space:nowrap}
+#v-logs .dtbl > .hd + div{border-top-color:transparent}
+#v-logs .dtbl > .hd > :first-child{grid-column:1 / span 2}
+#v-logs .dtbl > .hd .dv{grid-column:3 / span 2; text-align:right}
+#v-logs .dtbl > .full{display:block; grid-column:1 / -1; border-top:0}
+#v-logs .dvt{width:28px; height:28px; border-radius:8px; background:var(--inset); display:grid; place-items:center; color:var(--t2); flex:none}
+#v-logs .dtbl .nm{min-width:0; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; font-weight:500}
+#v-logs button.nm,#v-logs .who button{border:0; background:none; padding:0; font:inherit; color:inherit; cursor:pointer; text-align:left; border-radius:4px}
+#v-logs button.nm{font-weight:500} #v-logs button.nm:hover,#v-logs .who button:hover{text-decoration:underline; text-decoration-color:var(--hair-2); text-underline-offset:3px}
+#v-logs button.nm:focus-visible,#v-logs .who button:focus-visible{outline:2px solid var(--pin); outline-offset:2px}
+#v-logs .dtbl .bar{height:6px; border-radius:999px; background:var(--track); overflow:hidden}
+#v-logs .dtbl .bar b{display:block; height:100%; min-width:3px; border-radius:999px; background:var(--pin)}
+#v-logs .dtbl .v{text-align:right; white-space:nowrap; font-variant-numeric:tabular-nums}
+#v-logs .dapps{display:flex; flex-wrap:wrap; gap:4px var(--s3); min-width:0}
+#v-logs .dapps > span{display:inline-flex; align-items:center; gap:6px; white-space:nowrap; border-radius:6px}
+#v-logs .dapps .atile.mini{width:20px; height:20px; border-radius:6px}
+#v-logs .dsites{color:var(--t2); font-size:var(--fs-cap); line-height:18px; min-width:0; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; border-radius:4px}
+@container dcard (max-width:900px){ #v-logs .dapps{flex-wrap:nowrap; gap:4px} #v-logs .dapps .an{display:none} }
+#v-logs .srch{display:flex; align-items:center; gap:6px; height:32px; width:200px; min-width:0; padding:0 12px 0 10px; border-radius:var(--r-pill); background:var(--inset); color:var(--t3)}
+#v-logs .srch svg{width:14px; height:14px; fill:none; stroke:currentColor; stroke-width:2; stroke-linecap:round; flex:none}
+#v-logs .srch input{flex:1; min-width:0; width:100%; border:0; outline:0; background:none; color:var(--t1); font:inherit; padding:0}
+#v-logs .srch input::placeholder{color:var(--t3)} #v-logs .srch input::-webkit-search-cancel-button{-webkit-appearance:none}
+#v-logs .srch:focus-within{box-shadow:0 0 0 2px var(--pin)}
+#v-logs .evl{position:relative; flex:1 1 auto; min-height:0; overflow:auto; overscroll-behavior:contain; margin:0 calc(var(--s2) * -1) calc(var(--s2) * -1); padding:0 var(--s2) var(--s2); border-radius:var(--r-in)}
+#v-logs .evd{position:sticky; top:0; z-index:1; display:flex; justify-content:space-between; align-items:center; height:28px; background:var(--tile); box-shadow:0 1px 0 var(--hair); font-size:var(--fs-micro); line-height:14px; color:var(--t3)}
+#v-logs .evd b{font-weight:600; color:var(--t2)}
+#v-logs .ev{display:grid; grid-template-columns:14px 58px minmax(0,1fr); column-gap:var(--s2); align-items:start; padding:10px 0; border-top:1px solid var(--hair)}
+#v-logs .evd + .ev{border-top-color:transparent}
+#v-logs .ev > .si,#v-logs .ev > .kd{margin-top:3px}
+#v-logs .kd{width:14px; height:14px; display:grid; place-items:center}
+#v-logs .kd i{width:8px; height:8px; border-radius:50%; background:var(--ok)}
+#v-logs .kd.leave i{background:none; box-shadow:inset 0 0 0 1.5px var(--off)} #v-logs .kd.ip i{background:var(--off)}
+#v-logs .ev time{color:var(--t3); font-size:var(--fs-cap); white-space:nowrap; border-radius:4px}
+#v-logs .ev .bd{display:grid; grid-template-columns:minmax(0,1fr); gap:2px var(--s3); min-width:0}
+#v-logs .who{display:flex; align-items:center; gap:6px; min-width:0; font-weight:500; white-space:nowrap}
+#v-logs .who > span,#v-logs .who button{overflow:hidden; text-overflow:ellipsis; min-width:0}
+#v-logs .who > svg,#v-logs .who > img{flex:none; color:var(--t2)}
+#v-logs .msg{color:var(--t2); overflow-wrap:anywhere; text-wrap:pretty}
+#v-logs .ev.crash{background:color-mix(in srgb, var(--drop) 8%, var(--tile)); border-radius:var(--r-in); border-top-color:transparent; padding:10px var(--s2); margin:2px calc(var(--s2) * -1)}
+#v-logs .ev.crash + .ev{border-top-color:transparent}
+#v-logs .ev.crash .msg{color:var(--t1)}
+#v-logs .why{display:grid; grid-template-columns:72px minmax(0,1fr); gap:2px var(--s3); margin:6px 0 0; font-size:var(--fs-cap); line-height:18px}
+#v-logs .why dt{color:var(--t3)} #v-logs .why dd{margin:0; color:var(--t1); overflow-wrap:anywhere}
+#v-logs .ev .btn2.ghost{height:28px; padding:0 12px; font-size:var(--fs-cap); margin-top:var(--s2); background:none}
+#v-logs .ev .btn2.ghost:hover{background:var(--tile)}
+#v-logs .nod .note{max-width:36ch}
+@container ecard (min-width:680px){
+  #v-logs .ev .bd{grid-template-columns:168px minmax(0,1fr)}
+  #v-logs .ev .bd > *{grid-column:2} #v-logs .ev .bd > .who{grid-column:1; grid-row:1}
+}
+@container dcard (max-width:620px){ #v-logs .dtbl{grid-template-columns:28px minmax(84px,1fr) 0 64px auto minmax(0,1.5fr)} #v-logs .dtbl .bar{visibility:hidden} }
+/* narrower than two useful columns: one pane at a time, switched at the top; the page scrolls */
+@media (max-width:1180px){
+  #v-logs.on{height:auto}
+  #v-logs .lg2{height:auto; min-height:0; grid-template-columns:minmax(0,1fr); grid-template-rows:none; padding-bottom:var(--s10)}
+  #v-logs .ptabs{display:grid; grid-template-columns:1fr 1fr; gap:2px; padding:2px; border-radius:var(--r-pill); background:var(--track); width:min(100%,360px)}
+  #v-logs .ptabs button{height:36px; border:0; border-radius:var(--r-pill); background:none; color:var(--t2); font:inherit; font-weight:500; cursor:pointer; display:flex; align-items:center; justify-content:center; gap:6px}
+  #v-logs .ptabs button.on{background:var(--tile); color:var(--t1); box-shadow:var(--lift)}
+  #v-logs .ptabs button:focus-visible{outline:2px solid var(--pin); outline-offset:2px}
+  #v-logs .ptabs .n{display:inline-flex; align-items:center; gap:4px; font-weight:400; color:var(--t2); font-size:var(--fs-cap)}
+  #v-logs .lg2[data-pane="ev"] #cardD,#v-logs .lg2[data-pane="day"] #cardE{display:none}
+  #v-logs .dtbl,#v-logs .evl{overflow:visible}
+}
+/* phone: the table becomes a list, nothing scrolls sideways */
+@media (max-width:760px){
+  #v-logs .lg2{padding:var(--s3) var(--s4) var(--s10); gap:var(--s3)}
+  #v-logs .ptabs{width:auto}
+  #v-logs .th .note{display:none}
+  #v-logs .srch{flex:1; width:auto} #v-logs .srch input{font-size:16px}
+  #v-logs #cardE .th .r{flex:1}
+  #v-logs #eChips{flex-wrap:wrap; overflow:visible; -webkit-mask-image:none; mask-image:none; padding:0; margin:0}
+  #v-logs .dsum{display:grid; grid-template-columns:repeat(3,auto); justify-content:space-between; gap:var(--s2)}
+  #v-logs .dsum .xbig{font-size:18px; line-height:24px}
+  #v-logs .dtbl{grid-template-columns:28px minmax(0,1fr) auto; column-gap:var(--s3)}
+  #v-logs .dtbl > .hd{display:none}
+  #v-logs .dtbl > div{align-items:center; padding:10px 0; row-gap:6px}
+  #v-logs .dtbl > div:nth-child(2){border-top:0}
+  #v-logs .dtbl .bar{visibility:visible; grid-column:2 / -1; grid-row:2} #v-logs .dtbl .v{grid-column:3; grid-row:1; font-weight:500}
+  #v-logs .dapps{grid-column:2 / -1; flex-wrap:wrap; gap:6px var(--s3)} #v-logs .dapps .an{display:inline; font-size:var(--fs-cap); color:var(--t2)}
+  #v-logs .dsites{grid-column:2 / -1}
+  #v-logs .dtbl .dash{display:none}
+  #v-logs .ev .btn2.ghost{height:32px}
+}
+@media (max-width:760px),(pointer:coarse){ #v-logs .card2 .icbtn{width:36px; height:36px} #v-logs .srch{height:36px} }

@@ -108,8 +108,6 @@ svg.brand{stroke:none; display:block} img.bimg{display:block; border-radius:4px}
 .tag.red{background:rgba(239,90,90,.14); color:var(--red-t)} .tag.yel{background:rgba(242,179,61,.18); color:var(--yellow-t)}
 
 /* ---------- dashboard ---------- */
-.sect-h{display:flex; align-items:center; justify-content:space-between; gap:8px; margin-bottom:8px; font-weight:500}
-.sect-h > :last-child{font-weight:400}
 input[type=checkbox]{accent-color:var(--blue); margin:0; width:15px; height:15px; flex:none}
 .fa-d{fill:var(--blue-fill); opacity:.55} .ln-d{fill:none; stroke:var(--blue); stroke-width:1.4; stroke-linejoin:round; vector-effect:non-scaling-stroke}
 .ln-g{fill:none; stroke:var(--green); stroke-width:1.4; stroke-linejoin:round; vector-effect:non-scaling-stroke}
@@ -203,14 +201,6 @@ input[type=checkbox]{accent-color:var(--blue); margin:0; width:15px; height:15px
 .health{position:relative; margin:6px 14px 0; height:112px}
 .health svg{display:block; width:100%; height:100%}
 .health p{position:absolute; inset:0; margin:0; display:grid; place-items:center; text-align:center; color:var(--t3)}
-.dayh{padding:14px 14px 0; margin-bottom:6px} .dayh>span{white-space:nowrap}
-.field.daysel{width:auto; min-width:150px; height:34px; font-weight:400}
-.daysum{margin:0; padding:0 14px 10px}
-.dapps{display:flex; flex-wrap:wrap; gap:4px 10px}
-.dapps>span{display:inline-flex; align-items:center; gap:5px; white-space:nowrap}
-.dsites{color:var(--t2); overflow-wrap:anywhere}
-.evh{margin:6px 2px 0}
-@media (max-width:600px){ #dayCard table{min-width:0} #dayCard td.nowrap{white-space:normal} #dayCard .dsites{display:none} .dapps{gap:6px} .dapps .an{display:none} }
 .sw{position:relative; display:inline-flex; width:40px; height:22px; flex:none; cursor:pointer}
 .sw input{position:absolute; inset:0; margin:0; opacity:0; cursor:pointer}
 .sw i{width:100%; height:100%; border-radius:11px; background:var(--line-2); transition:background .15s}
@@ -238,7 +228,7 @@ td.r,th.r{text-align:right}
 .btns{display:flex; flex-wrap:wrap; align-items:center; gap:8px; padding:12px; border-top:1px solid var(--line)}
 
 /* ---------- other views ---------- */
-#v-topo,#v-flows,#v-logs,#v-settings{grid-template-columns:minmax(0,1fr); align-content:start}
+#v-topo,#v-flows{grid-template-columns:minmax(0,1fr); align-content:start}
 .vh{display:flex; flex-wrap:wrap; align-items:baseline; gap:4px 10px; min-height:26px}
 .vh h1{font-size:16px; font-weight:500; margin:0}
 .vh .leg{display:flex; flex-wrap:wrap; gap:6px; margin-left:auto; align-self:center}
@@ -497,17 +487,33 @@ dialog::backdrop{background:var(--shade)}
         <div class="card tblwrap" tabindex="0" role="region" aria-label="Connections table"><table class="log t-wide"><thead><tr><th>Time</th><th>Device</th><th>Destination</th><th>Type</th><th class="r">Port</th><th class="r">Data</th></tr></thead><tbody id="log"></tbody></table></div>
       </section>
 
-      <!-- EVENTS -->
-      <section class="view" id="v-logs" aria-label="Logs">
-        <div class="vh"><h1>Logs</h1><span class="dim">Daily usage for the last 30 days, and recent events</span></div>
-        <div class="card" id="dayCard">
-          <div class="sect-h dayh"><span>Daily usage</span><select class="field daysel" id="daySel" aria-label="Day to show"></select></div>
-          <p class="muted small daysum" id="daySum"></p>
-          <div class="tblwrap" tabindex="0" role="region" aria-label="Daily usage table"><table class="t-mid"><thead><tr><th>Device</th><th class="r">Data</th><th>Apps</th><th class="dsites">Top sites</th></tr></thead><tbody id="dayRows"></tbody></table></div>
+      <!-- LOGS -->
+      <section class="view nv" id="v-logs" aria-label="Logs"><div class="fw lg2" id="lg2" data-pane="day">
+        <h1 class="sr">Logs</h1>
+        <div class="ptabs" role="tablist" aria-label="Logs">
+          <button role="tab" data-pane="day" class="on" aria-selected="true">Daily usage</button>
+          <button role="tab" data-pane="ev" aria-selected="false">Events<span id="tabN" style="display:contents"></span></button>
         </div>
-        <div class="sect-h evh"><span>Events</span><span class="dim small">Joins, leaves, weak signal, heavy downloads and router restarts</span></div>
-        <div class="card tblwrap" tabindex="0" role="region" aria-label="Events table"><table class="t-mid"><thead><tr><th>When</th><th>Device</th><th>What happened</th></tr></thead><tbody id="evRows"></tbody></table></div>
-      </section>
+        <div class="card2" id="cardD">
+          <div class="th"><h2>Daily usage</h2><span class="note" id="dNote"></span>
+            <div class="r">
+              <button class="icbtn ln" id="dPrev" aria-label="Previous day" data-tip="Previous day"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="m14.5 6-6 6 6 6"/></svg></button>
+              <button class="xpill" data-menu="day" id="dPick" aria-haspopup="menu" aria-expanded="false" aria-label="Day to show"><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="4" y="5" width="16" height="15" rx="2"/><path d="M4 10h16M8.5 3v4M15.5 3v4"/></svg><span id="dPickT"></span><svg class="chev" viewBox="0 0 24 24" aria-hidden="true"><path d="m6 9 6 6 6-6"/></svg></button>
+              <button class="icbtn ln" id="dNext" aria-label="Next day" data-tip="Next day"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="m9.5 6 6 6-6 6"/></svg></button>
+            </div></div>
+          <div class="dsum" id="dSum" hidden></div>
+          <div class="dtbl" id="dTbl" role="table" aria-label="Daily usage by device" tabindex="0"></div>
+        </div>
+        <div class="card2" id="cardE">
+          <div class="th"><h2>Events</h2><span class="note" id="eNote" tabindex="0" data-tip="Joins, leaves, weak signal, heavy downloads, outages and router restarts. The newest 200 are listed."></span>
+            <div class="r">
+              <label class="srch"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="11" cy="11" r="6.5"/><path d="m16 16 4 4"/></svg><input id="eQ" type="search" placeholder="Search events" aria-label="Search events" autocomplete="off" spellcheck="false"></label>
+              <button class="icbtn" data-menu="evmore" aria-label="More" aria-haspopup="menu" aria-expanded="false"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="5" cy="12" r="1.8"/><circle cx="12" cy="12" r="1.8"/><circle cx="19" cy="12" r="1.8"/></svg></button>
+            </div></div>
+          <div class="chips" id="eChips" role="group" aria-label="Show"></div>
+          <div class="evl" id="eList" role="region" aria-label="Events, newest first" tabindex="0"></div>
+        </div>
+      </div></section>
 
       <!-- SETTINGS -->
       <section class="view nv" id="v-settings" aria-label="Settings"><div class="col fw">
