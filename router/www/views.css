@@ -235,11 +235,9 @@
 .nv .xrows .icons:empty{display:none}
 .nv .flag{font-size:15px; line-height:1; width:20px; text-align:center; flex:none}
 .nv .icons{display:flex; gap:3px; flex:none}
-.nv .globe{position:relative; height:var(--gh,580px); margin:calc(var(--s2) * -1) calc(var(--gut) * -1) 0}
-.nv .globe canvas{position:absolute; inset:0; width:100%; height:100%; cursor:grab; touch-action:pan-y; -webkit-mask-image:linear-gradient(to bottom,#000 var(--fade,64%),transparent calc(100% - 48px)); mask-image:linear-gradient(to bottom,#000 var(--fade,64%),transparent calc(100% - 48px))}
+.nv .globe{position:relative; min-height:460px; overflow:hidden}
+.nv .globe canvas{position:absolute; inset:0; width:100%; height:100%; cursor:grab; touch-action:pan-y}
 .nv .globe canvas.drag{cursor:grabbing}
-.nv .globe .hero{position:absolute; left:var(--gut); top:var(--s4); z-index:2; pointer-events:none}
-.nv .cap2{color:var(--t3); font-size:var(--fs-body); line-height:20px; margin-top:-6px}
 .nv .gpins{position:absolute; inset:0; pointer-events:none}
 .nv .gp{position:absolute; left:0; top:0; display:flex; align-items:center; gap:var(--s2); pointer-events:auto; transition:opacity .15s; border-radius:var(--r-pill)}
 .nv .gp .gdot{width:10px; height:10px; border-radius:50%; background:var(--pin); box-shadow:0 0 0 2px var(--tile), 0 0 0 9px var(--pin-halo); flex:none; margin-left:-5px}
@@ -250,13 +248,12 @@
 .nv .gp.home .lab em{color:var(--green-t, var(--ok))}
 .nv .gp.left{flex-direction:row-reverse} .nv .gp.left .gdot{margin-left:0; margin-right:-5px}
 .nv .gp.hid{opacity:0; pointer-events:none}
-.nv .behind{display:flex; gap:6px; align-items:center; flex-wrap:wrap; margin-top:var(--s2); pointer-events:auto; max-width:240px}
+.nv .behind{display:flex; gap:6px; align-items:center; flex-wrap:wrap; pointer-events:auto; max-width:240px; align-self:flex-start}
 .nv .behind > span{font-size:var(--fs-cap); color:var(--t3); flex-basis:100%}
 .nv .behind .flag{font-size:13px; width:auto}
 .nv .xpill.sm{height:28px; padding:0 10px 0 8px; font-size:var(--fs-cap); gap:6px}
-.nv .ghint{position:absolute; left:var(--gut); bottom:76px; z-index:2; display:flex; align-items:center; gap:6px; pointer-events:none}
+.nv .ghint{position:absolute; left:var(--s5); bottom:var(--s5); z-index:2; display:flex; align-items:center; gap:6px; pointer-events:none}
 .nv .ghint svg{width:14px; height:14px; fill:none; stroke:currentColor; stroke-width:1.6; stroke-linecap:round; stroke-linejoin:round}
-.nv .card2.over{margin-top:-56px; position:relative; z-index:3}
 .nv .waf.w100 .dots{--wd:10px; max-width:calc(100 / var(--wr,5) * (var(--wd) + 5px))}
 .nv .foot{padding:0 var(--s1)}
 .nv .foot a{color:inherit}
@@ -265,8 +262,6 @@
   .nv .xrows .icons{display:none}
   .nv .ghint{display:none}
   .nv .behind{max-width:none} .nv .behind > span{flex-basis:auto}
-  .nv .card2.over{margin-top:-40px}
-  .nv .globe{--fade:74%}
   .nv .waf.w100 .dots{--wr:10; --wd:6px}
 }
 @media (max-width:760px),(pointer:coarse){ .nv .xpill.sm{height:32px} }
@@ -324,9 +319,7 @@
   .nv .rooms .pc .trk.pair > span{--pw:10px}
   .nv .rooms .pc .lb{font-size:var(--fs-micro); letter-spacing:-.02em}
 }
-.nv .globe .hero .how{max-width:260px; margin-top:2px}
 .nv .xrows .un .nm{color:var(--t2)}
-@media (max-width:760px){ .nv .globe .hero .how{max-width:none} }
 .nv .waf.n4{grid-template-columns:repeat(4,minmax(0,1fr))}
 @media (max-width:760px){ .nv .waf.n4{grid-template-columns:repeat(2,minmax(0,1fr)); row-gap:var(--s5)} }
 .nv .gp.nolab .lab{display:none}
@@ -607,4 +600,42 @@
   #v-ins .a-days .days{--min:104px}
   #v-ins .a-days .th .r.legend{flex-basis:auto; margin-left:auto}
   #v-ins .a-days .th .note{order:3; flex-basis:100%}
+}
+
+/* ---------- Map: full width, a grid of rows so the columns end level.
+   left column = the answer and who carries/serves it; main area = the globe (a whole sphere in its own card), the countries and the evidence. ---------- */
+#v-map .col{grid-template-columns:var(--lcol) minmax(0,1fr) clamp(340px,26vw,440px);
+  grid-template-areas:"bar bar bar" "hero globe ctry" "who globe ctry" "own top top"}
+#v-map .col > .fbar{grid-area:bar}
+#v-map .col .g2{display:contents}
+#v-map .a-hero{grid-area:hero} #v-map .a-globe{grid-area:globe} #v-map .a-who{grid-area:who} #v-map .a-ctry{grid-area:ctry} #v-map .a-own{grid-area:own} #v-map .a-top{grid-area:top}
+#v-map .col .wait{grid-column:1 / -1}
+#v-map .a-hero .num{font-size:48px}
+#v-map .facts{display:grid}
+#v-map .facts > div{display:flex; justify-content:space-between; gap:var(--s3); align-items:center; min-height:32px; border-top:1px solid var(--hair)}
+#v-map .facts > div:first-child{border-top:0}
+#v-map .facts span{color:var(--t2)} #v-map .facts b{font-weight:500; white-space:nowrap; overflow:hidden; text-overflow:ellipsis}
+#v-map .a-globe > .th,#v-map .a-globe > .behind{position:relative; z-index:2; pointer-events:none}
+#v-map .a-globe > .behind{pointer-events:auto}
+#v-map .a-globe .behind .xpill{height:28px; background:var(--tile); box-shadow:var(--lift)}
+#v-map .a-globe .credit{position:absolute; right:var(--s5); bottom:var(--s5); z-index:2; font-size:var(--fs-micro); line-height:14px; color:var(--t3); max-width:46%; text-align:right}
+#v-map .a-globe .credit a{color:inherit}
+/* who carries it: one row per carrier, number and name beside its 100-dot waffle */
+#v-map .a-who .waf{grid-template-columns:minmax(0,1fr); gap:var(--s4); flex:1; align-content:space-between}
+#v-map .a-who .waf > div{display:grid; grid-template-columns:104px minmax(0,1fr); column-gap:var(--s3); align-items:center}
+#v-map .a-who .waf .xbig{grid-column:1; grid-row:1; align-self:end}
+#v-map .a-who .waf .k{grid-column:1; grid-row:2; margin:0; align-self:start}
+#v-map .a-who .waf .dots{grid-column:2; grid-row:1 / span 2; --wr:5; --wd:7px; max-width:none; justify-self:stretch}
+#v-map .a-own .xrows > div,#v-map .a-ctry .xrows > div{grid-template-columns:minmax(0,1fr) 80px 44px}
+#v-map .a-own .xrows,#v-map .a-ctry .xrows{align-content:start}
+@media (max-width:1100px){
+  #v-map .col{grid-template-columns:minmax(0,1fr) minmax(0,1fr); grid-template-areas:"bar bar" "hero who" "globe globe" "ctry own" "top top"}
+  #v-map .a-globe{height:520px}
+}
+@media (max-width:760px){
+  #v-map .col{grid-template-columns:minmax(0,1fr); grid-template-areas:"bar" "hero" "globe" "who" "ctry" "own" "top"}
+  #v-map .a-globe{height:min(118vw,480px); min-height:0}
+  #v-map .a-globe .th .note{display:none}
+  #v-map .a-globe .credit{left:var(--s4); right:var(--s4); bottom:var(--s3); max-width:none; text-align:left}
+  #v-map .a-who .waf .dots{--wd:6px}
 }
