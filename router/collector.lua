@@ -663,7 +663,10 @@ local function mdns_tick(t)
     local function name(n) local o = {}; for part in n:gmatch("[^%.]+") do o[#o + 1] = string.char(#part) .. part end; return table.concat(o) .. "\0" end
     local q, n = {}, 0
     for _, svc in pairs(MDNS_SVC) do q[#q + 1] = name(svc) .. "\0\12\128\1"; n = n + 1 end  -- PTR, class IN + unicast bit
-    mdns.sock:sendto("\0\0\0\0\0" .. string.char(n) .. "\0\0\0\0\0\0" .. table.concat(q), "224.0.0.251", 5353)
+    -- touch data/mdns.off to stop asking (devices keep the names they already gave)
+    if not readf(DATA .. "/mdns.off") then
+      mdns.sock:sendto("\0\0\0\0\0" .. string.char(n) .. "\0\0\0\0\0\0" .. table.concat(q), "224.0.0.251", 5353)
+    end
     for ip, e in pairs(mdns.byip) do if os.time() - e.ts > 86400 then mdns.byip[ip] = nil end end
   end
 end
@@ -882,7 +885,8 @@ local function step()
   today_roll()
 
   if tickn % 30 == 1 then ip2name, v6map = hosts() end
-  if tickn % 30 == 1 or #rad == 0 then rad = radios(); isp_peer = isp_peer or (sh("ifconfig " .. WAN)):match("P%-t%-P:(%S+)") end
+  -- after a reboot or Wi-Fi restart one radio can come up later than the collector; re-check every 3 cycles until both are there
+  if tickn % 30 == 1 or #rad == 0 or (#rad < 2 and tickn % 3 == 0) then rad = radios(); isp_peer = isp_peer or (sh("ifconfig " .. WAN)):match("P%-t%-P:(%S+)") end
   mac2ip, ip2mac = arp(); ip2mac_g = ip2mac
   local v6dev = {}
   for v6, n in pairs(v6map) do for ip, n4 in pairs(ip2name) do if n4 == n then v6dev[full6(v6)] = ip end end end

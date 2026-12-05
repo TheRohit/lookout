@@ -147,6 +147,8 @@ The installer prints the URL (`http://192.168.1.1:8080/`) and a random access ke
 
 **Cloud log (optional):** create a Turso database, run `router/schema.sql` against it, then copy `router/turso.env.example` to `/tmp/app/netdash/data/turso.env` with your URL and token (`chmod 600`) and restart the collector.
 
+**Device discovery off:** `touch /tmp/app/netdash/data/mdns.off` stops the mDNS queries (no restart needed); delete the file to turn them back on.
+
 **Update:** copy changed files into `/tmp/app/netdash`, then `touch /tmp/netdash/stop` (clean stop, about 1 s) and run `start.sh`. Static UI files take effect on the next page load.
 
 **Uninstall:** `/tmp/app/netdash/uninstall.sh` stops everything, removes the boot hook and restores the original DNS watcher.
