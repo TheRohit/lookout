@@ -323,7 +323,8 @@ function drawDash() {
   $('gwName').textContent = r.model || 'Router'; $('gwIp').textContent = r.lan_ip || '—'; $('gwFw').textContent = r.fw || ''; $('gwSoc').textContent = r.soc || '';
   $('cntR').textContent = D.radios.length; $('cntC').textContent = devs.length; $('cntF').textContent = r.conntrack >= 1000 ? (r.conntrack / 1000).toFixed(1) + 'k' : r.conntrack ?? '–';
   const crashes = (D.events || []).filter(e => e[1] === 'router' && e[2] === 'crash' && Date.now() / 1000 - e[0] < 86400);
-  $('sysUp').innerHTML = esc(dur(r.uptime || 0)) + (crashes.length ? ` <span class="tag red" title="Last crash ${esc(ago(crashes.at(-1)[0]))}. Details in Logs.">${crashes.length} ${crashes.length === 1 ? 'crash' : 'crashes'} in 24 h</span>` : '');
+  $('sysUp').innerHTML = esc(dur(r.uptime || 0)) + (crashes.length ? ` <span class="tag red" title="Last crash ${esc(ago(crashes.at(-1)[0]))}. Details in Logs.">${crashes.length} ${crashes.length === 1 ? 'crash' : 'crashes'} in 24 h</span>` : '')
+    + (r.ssh && r.ssh.ok === false ? ` <span class="tag red" title="${esc(sshTxt(r.ssh))}">SSH down</span>` : '');
   $('wanIp').textContent = w.ip || '—';
   $('usage').textContent = bytes((w.today_rx || 0) + (w.today_tx || 0));
   $('thru').innerHTML = `<span>↓ ${mbps(w.down || 0)}</span><span>↑ ${mbps(w.up || 0)} Mbps</span>`;
@@ -596,7 +597,8 @@ function drawEvents() {
   const who = e => { const d = D.byMac[e[1]];
     if (e[1] === 'router') return `<span class="inl">${svgI('gw', 14)}${esc(D.router.model || 'Router')}</span>`;
     return d ? `<button class="linkbtn" data-dev="${esc(e[1])}"><span class="inl">${devIcon(d, 14)}${esc(d._c.label)}</span></button>` : `<span class="mono">${esc(e[1])}</span>`; };
-  const tag = { warn: '<span class="tag yel">Warning</span> ', crash: '<span class="tag red">Crash</span> ', reboot: '<span class="tag">Restart</span> ' };
+  const tag = { warn: '<span class="tag yel">Warning</span> ', crash: '<span class="tag red">Crash</span> ', reboot: '<span class="tag">Restart</span> ',
+    ssh: '<span class="tag red">SSH</span> ', fw: '<span class="tag red">Firmware</span> ' };
   $('evRows').innerHTML = ev.map(e => `<tr><td class="dim nowrap" title="${esc(new Date(e[0] * 1000).toLocaleString())}">${ago(e[0])}</td><td class="nowrap">${who(e)}</td><td>${tag[e[2]] || ''}${esc(e[3]).replace(/\b([0-9a-f]{2}:){5}[0-9a-f]{2}\b/gi, m => esc((D.byMac[m.toLowerCase()] || {})._c?.label || m))}</td></tr>`).join('')
     || '<tr><td colspan="3" class="dim">Events appear as devices join, leave, or have trouble.</td></tr>';
 }
@@ -632,10 +634,13 @@ async function drawDays() {
     || '<tr><td colspan="4" class="dim">No device traffic recorded for this day.</td></tr>';
   put(sum, rows);
 }
+const sshTxt = g => !g ? 'Not checked yet' : g.ok === false
+  ? (g.iface && g.iface !== 'LAN' ? `Switched off (${g.iface}). lookout is switching it back on.` : 'Not answering on port 22. lookout restarts it after 2 minutes.')
+  : `On for the LAN, port ${g.port || 22}${g.listening ? ', answering' : ''}. Checked ${ago(g.checked)}.`;
 function drawSettings() {
   drawAdSettings();
   const r = D.router;
-  $('setInfo').innerHTML = `<dt>Router</dt><dd>${esc(r.model)}, ${esc(r.soc)}</dd><dt>Firmware</dt><dd>${esc(r.fw)}</dd><dt>Uptime</dt><dd>${dur(r.uptime || 0)}</dd>
+  $('setInfo').innerHTML = `<dt>Router</dt><dd>${esc(r.model)}, ${esc(r.soc)}</dd><dt>Firmware</dt><dd>${esc(r.fw)}</dd><dt>SSH</dt><dd>${esc(sshTxt(r.ssh))}</dd><dt>Uptime</dt><dd>${dur(r.uptime || 0)}</dd>
     ${healthRows(r).map(([k, v], i) => `<dt>${['Processor', 'Memory used', 'Flash storage', 'RAM disk (wiped on reboot)', 'Connections tracked'][i]}</dt><dd>${esc(v)}${i || v === '—' ? '' : ' busy' + (r.load ? ', load ' + esc(r.load) : '')}</dd>`).join('')}
     <dt>Dashboard footprint</dt><dd>${ndLine(r).replace('Dashboard uses ', '').replace(/\.$/, '') || '—'}</dd><dt>DNS logging</dt><dd>${D.dns.logging ? 'On' : 'Off'}</dd><dt>Cloud log (Turso)</dt><dd>${syncTxt(D.sync)}</dd>
     <dt>Blocked devices</dt><dd>${D.devices.concat(D.offline).filter(d => d.blocked).map(d => esc(d._c.label)).join(', ') || 'None'}</dd>

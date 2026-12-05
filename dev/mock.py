@@ -50,6 +50,7 @@ for d in FX['devices']:
 EVENTS.append([int(T0 - 1500), 'f8:ab:05:93:25:3c', 'warn', 'Heavy download: 196 Mbps.'])
 EVENTS.append([int(T0 - 900), '3e:72:1f:cb:19:71', 'warn', 'Weak signal: -76 dBm. Link rate 144 Mbps.'])
 EVENTS.append([int(T0 - 5400), 'router', 'crash', 'Router crashed and restarted. Kernel crash in the Wi-Fi driver (rtk_wifi6), function rtw_core_upd_txreq_ts.'])
+EVENTS.append([int(T0 - 86400 * 3), 'router', 'ssh', 'SSH was switched off (setting was "Disable"). lookout switched it back on for the LAN.'])
 EVENTS.append([int(T0 - 86400 * 2), 'router', 'reboot', 'Router restarted after a power cut or a press of the power button.'])
 EVENTS.sort()
 FEED = []
@@ -64,6 +65,8 @@ def state():
     s['router']['flash'] = {'total': 169532, 'used': 19560, 'free': 145136}
     s['router']['ramdisk'] = {'total': 234572, 'used': 16010, 'free': 218562}
     s['router']['nd'] = {'collector_kb': 3420, 'httpd_kb': 1680, 'data_kb': 412, 'tmp_kb': 196}
+    s['router']['ssh'] = {'ok': True, 'listening': True, 'iface': 'LAN', 'type': 'all', 'port': 22, 'sw': 'AOT5222ZY_R_1.3', 'checked': int(t - 40)}
+    s['router']['fw'] = 'AOT5222ZY_R_1.3'
     tot = 0
     apps = {}
     for d in s['devices']:

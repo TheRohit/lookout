@@ -2,7 +2,8 @@
 -- netdash collector: samples Wi-Fi, WAN, DNS and conntrack every 2 s and
 -- writes /tmp/netdash/state.json for the dashboard. Read-only on the system;
 -- the only things it writes are its own files under /tmp/netdash and
--- $ND_BASE/data (history, names, events).
+-- $ND_BASE/data (history, names, events). One exception, the SSH guard (see
+-- ssh_guard): if SSH gets switched off it switches it back on.
 local jsonc = require "luci.jsonc"
 local nixio = require "nixio"
 
@@ -1012,6 +1013,75 @@ local function tail_step(t, devs)
   end
 end
 
+-- SSH guard: keeps root SSH on the LAN reachable.
+-- Every 60 s: is anything listening on TCP 22? (a /proc read, no processes started)
+-- At startup, every 30 min, and whenever port 22 is down: ask the settings service whether
+-- SSH is enabled on the LAN. If something turned it off, turn it back on. If the setting is on
+-- but nothing has listened on 22 for two checks in a row, start dropbear with the firmware's
+-- own arguments. Also logs firmware changes, since new firmware could close the unlock.
+local SSHG = { last = -1e9, rdm = -1e9, down = 0 }
+local SSHKEY, SSHBAK = "/tmp/app/ssh.rsa", DATA .. "/ssh.rsa.bak"
+local SSHOBJ = "InternetGatewayDevice.X_5067F0_RemoteMGMT.SSH"
+local function ssh_listening()
+  for _, f in ipairs({ "/proc/net/tcp", "/proc/net/tcp6" }) do
+    for line in (readf(f) or ""):gmatch("[^\n]+") do
+      if line:match("^%s*%d+: %x+:0016 %x+:%x+ 0A ") then return true end
+    end
+  end
+  return false
+end
+local function ccc(body, bg)
+  local f = RUN .. "/guard.ccc"
+  writef(f, "RDMNAME config;\nREQUEST;\n" .. body .. "\nSEND;\n")
+  if bg then os.execute("(ccctest -f " .. f .. "; rm -f " .. f .. ") </dev/null >/dev/null 2>&1 &"); return {} end
+  local p = io.popen("ccctest -f " .. f .. " 2>&1"); local out = p and p:read("*a") or ""; if p then p:close() end; os.remove(f)
+  local r = {}
+  for blk in (out .. "\n\n"):gmatch("(.-)\n%s*\n") do
+    local k, v = blk:match("GET (%S+): success"), blk:match("\n%s*Value=([^\n]*)")
+    if k and v then r[k] = v end
+  end
+  return r
+end
+local function ssh_guard(t)
+  if t - SSHG.last < 60 then return end
+  SSHG.last = t
+  local up = ssh_listening()
+  SSHG.down = up and 0 or SSHG.down + 1
+  local g = sys.ssh or {}
+  g.listening, g.checked = up, math.floor(t)
+  sys.ssh = g
+  if up and t - SSHG.rdm < 1800 then return end
+  SSHG.rdm = t
+  local r = ccc("SEL InternetGatewayDevice.DeviceInfo;\nGET SoftwareVersion;\nSEL " .. SSHOBJ .. ";\nGET Type;\nGET Interface;\nGET Port;")
+  if not r.Interface then return end  -- settings service didn't answer; try again next time
+  g.iface, g.type, g.port = r.Interface, r.Type, tonumber((r.Port or ""):match("%((%d+)%)") or r.Port)
+  local changed = false
+  -- firmware: version string plus kernel build, so a same-name rebuild is caught too
+  local fw = (r.SoftwareVersion or "?") .. " / " .. ((readf("/proc/version") or ""):match("#%d+ (.-)%s*$") or "?")
+  g.sw = r.SoftwareVersion
+  if P.fw and P.fw ~= fw then
+    event("router", "fw", "Router firmware changed: " .. P.fw .. " -> " .. fw .. ". Check SSH and the unlock still work."); changed = true
+  end
+  if P.fw ~= fw then P.fw = fw; changed = true end
+  if r.Interface ~= "LAN" or (r.Type and r.Type ~= "all") then
+    ccc("SEL " .. SSHOBJ .. ";\nSET Interface string LAN;\nSET Type string all;\nSAVE;", true)
+    event("router", "ssh", "SSH was switched off (setting was \"" .. r.Interface .. "\"). lookout switched it back on for the LAN.")
+    changed = true
+  elseif SSHG.down >= 2 then
+    -- setting is on but dropbear is gone: start it like the firmware does
+    local fs = require "nixio.fs"
+    if not fs.stat(SSHKEY) and fs.stat(SSHBAK) then os.execute("cp -p " .. SSHBAK .. " " .. SSHKEY .. "; chmod 600 " .. SSHKEY) end
+    os.execute("/usr/sbin/dropbear -r /var/app/ssh.rsa" .. (fs.stat(SSHKEY) and "" or " -R") .. " -p 22 -P /var/run/dropbear.pid </dev/null >/dev/null 2>&1")
+    event("router", "ssh", "SSH server was not running. lookout restarted it.")
+    SSHG.down, SSHG.rdm, changed = 0, -1e9, true
+  end
+  -- spare copy of the SSH host key, so a deleted key file doesn't change the fingerprint
+  local key = readf(SSHKEY)
+  if key and #key > 100 and readf(SSHBAK) ~= key then writef(SSHBAK, key); os.execute("chmod 600 " .. SSHBAK) end
+  g.ok = r.Interface == "LAN" and (up or SSHG.down == 0)
+  if changed then writef(DATA .. "/hist.json", jsonc.stringify(P)) end
+end
+
 local function step()
   local t = now()
   local dt = t - prev.t
@@ -1077,7 +1147,7 @@ local function step()
   if live_ then
   local state = {
     v = 1, ts = math.floor(t),
-    router = { model = "AOT5222ZY", fw = "OpenWrt 22.03", soc = "Realtek RTL9607F", uptime = math.floor(up_s),
+    router = { model = "AOT5222ZY", fw = sys.ssh and sys.ssh.sw or "OpenWrt 22.03", ssh = sys.ssh, soc = "Realtek RTL9607F", uptime = math.floor(up_s),
                cpu = r1(cpu_pct), mem_total = mt, mem_avail = ma, load = (readf("/proc/loadavg") or ""):match("^(%S+)"),
                conntrack = ct.count, conntrack_max = ct.max, lan_ip = "192.168.1.1",
                cpu_hist = sys.cpuh, mem_hist = sys.memh, flash = sys.flash, ramdisk = sys.ramdisk,
@@ -1132,6 +1202,8 @@ do local ok, err = pcall(reboot_events); if not ok then io.stderr:write("netdash
 while true do
   local ok, err = pcall(step)
   if not ok then io.stderr:write("netdash: " .. tostring(err) .. "\n") end
+  ok, err = pcall(ssh_guard, now())
+  if not ok then io.stderr:write("netdash: ssh guard: " .. tostring(err) .. "\n") end
   reload()
   -- clean stop (stop.sh touches this): save history and queued rows, then exit
   if readf(RUN .. "/stop") then

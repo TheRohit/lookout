@@ -24,6 +24,7 @@ served from a stock ISP-supplied OpenWrt router. No extra hardware, no cloud req
 - **Topology map.** Internet → router → radios → devices, with live traffic dots.
 - **Throughput history.** Internet, Wi-Fi and open connections over 1 hour, 1 day, 1 week and 1 month, with the total data used in the selected range.
 - **Router health.** CPU, memory, flash, RAM disk, conntrack table, and lookout's own footprint.
+- **SSH guard.** Checks every minute that root SSH answers on the LAN. If a setting change turns SSH off, lookout turns it back on; if the SSH server stops, lookout restarts it. Both get a red event, and so does a firmware change.
 - **DNS.** Lookups, cache hit rate, top apps, and latency to Cloudflare, Google and the ISP.
 - **Ad blocker.** [StevenBlack Unified](https://github.com/StevenBlack/hosts) list (~80k ad and malware domains) with an on/off toggle, top blocked domains and a one-click allowlist.
 - **Logs.** Per-device daily usage (data, lookups, top sites, ads blocked) and an event feed (joins, leaves, weak signal, heavy downloads, and router restarts with their cause, such as a power cut or a kernel crash).
