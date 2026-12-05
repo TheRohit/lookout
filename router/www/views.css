@@ -565,3 +565,46 @@
   .nv .lgt{height:36px}
   .nv .adl .btn2.ghost{height:32px}
 }
+
+/* ---------- Insights: full width (class="col fw"). The page is a grid of rows, so every row ends level:
+   left column = the verdict and what went wrong; main area = the patterns over time. ---------- */
+#v-ins .col{grid-template-columns:var(--lcol) minmax(0,1fr) minmax(0,1fr);
+  grid-template-areas:"bar bar bar" "hero days days" "out heat heat" "eve act apps" "data data data"}
+#v-ins .col > .fbar{grid-area:bar}
+#v-ins .col .g2{display:contents}
+#v-ins .a-hero{grid-area:hero} #v-ins .a-days{grid-area:days} #v-ins .a-out{grid-area:out} #v-ins .a-heat{grid-area:heat}
+#v-ins .a-eve{grid-area:eve} #v-ins .a-act{grid-area:act} #v-ins .a-apps{grid-area:apps} #v-ins .a-data{grid-area:data}
+#v-ins .col .wait{grid-column:1 / -1}
+#v-ins .a-hero .num{font-size:48px}
+#v-ins .tally{display:grid}
+#v-ins .tally > div{display:grid; grid-template-columns:18px minmax(0,1fr) auto; gap:var(--s2); align-items:center; min-height:32px; border-top:1px solid var(--hair)}
+#v-ins .tally > div:first-child{border-top:0}
+#v-ins .tally b{font-weight:500} #v-ins .tally .z b,#v-ins .tally .z span{color:var(--t3); font-weight:400}
+#v-ins .a-days .days{--bgc:var(--tile); --pg:44px}
+#v-ins .a-days .days,#v-ins .a-eve .hrs{flex:1; margin-top:0; align-items:stretch; grid-template-rows:minmax(0,1fr); --min:96px}
+#v-ins .a-days .days .pc,#v-ins .a-eve .hrs .pc{grid-template-rows:minmax(var(--min),1fr)}
+#v-ins .a-days .days .pc .trk,#v-ins .a-eve .hrs .pc .trk{height:auto}
+#v-ins .a-days .days{--min:128px}
+#v-ins .a-out .insets{grid-template-columns:minmax(0,1fr)}
+#v-ins .a-out .insets .inset{grid-template-columns:18px minmax(0,1fr); gap:var(--s3); padding:10px var(--s3)}
+#v-ins .a-out .inset > div{display:grid; grid-template-columns:minmax(0,1fr) auto; column-gap:var(--s3)}
+#v-ins .a-out .inset > div small:last-child{grid-column:1 / -1}
+#v-ins .a-out .inset > div small.q{text-align:right}
+#v-ins .a-eve .hrs{--pg:34px}
+#v-ins .a-eve .hrs .pc .trk{--pw:6px}
+#v-ins .a-heat .xsplit{flex:1; grid-template-columns:minmax(0,1fr); grid-template-rows:auto minmax(0,1fr); gap:var(--s4)}
+#v-ins .a-heat .xsplit > .lead{flex-direction:row; align-items:flex-end}
+#v-ins .a-heat .xsplit > :last-child{align-self:center}
+#v-ins .a-heat .xhm .dots i{max-width:22px}
+#v-ins .a-data .mon .pc .trk{--ph:132px}
+@media (min-width:1700px){ #v-ins .a-days .days .pc .trk{--pw:12px} #v-ins .a-data .mon .pc .trk.pair > span{--pw:7px} }
+@media (max-width:1100px){
+  #v-ins .col{grid-template-columns:minmax(0,1fr) minmax(0,1fr); grid-template-areas:"bar bar" "hero out" "days days" "eve eve" "heat heat" "act apps" "data data"}
+  #v-ins .a-eve .hrs .pc .trk{--pw:8px}
+}
+@media (max-width:760px){
+  #v-ins .col{grid-template-columns:minmax(0,1fr); grid-template-areas:"bar" "hero" "days" "out" "eve" "heat" "act" "apps" "data"}
+  #v-ins .a-days .days{--min:104px}
+  #v-ins .a-days .th .r.legend{flex-basis:auto; margin-left:auto}
+  #v-ins .a-days .th .note{order:3; flex-basis:100%}
+}
