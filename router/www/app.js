@@ -108,7 +108,7 @@ const devIcon = (d, s = 20) => d._c.brand && BRAND[d._c.brand] ? brandSvg(d._c.b
 
 /* ---------- state ---------- */
 const VIEWS = ['dash', 'ins', 'map', 'wifi', 'topo', 'radios', 'clients', 'flows', 'logs', 'settings'];
-const S = { view: 'dash', range: 'd1', series: 'wan', band: '5', sel: null, md: false, fopen: false, tab: 'logs', q: '', bands: { '5': true, '2.4': true }, types: {}, status: { on: true, off: false }, caps: {} };
+const S = { view: 'dash', range: 'd1', series: 'wan', hi: null, show: { d: true, u: true, c: true }, sel: null, md: false, fopen: false, tab: 'logs', q: '', bands: { '5': true, '2.4': true }, types: {}, status: { on: true, off: false }, caps: {} };
 const root = document.documentElement;
 let D = null, failCount = 0, busy = false, keyTried = false;
 try { const v = JSON.parse(localStorage.getItem('nd_ui') || '{}'); if (VIEWS.includes(v.view)) S.view = v.view; if (['h1', 'd1', 'w1', 'm1'].includes(v.range)) S.range = v.range; if (v.redact) root.classList.add('redact'); } catch (e) {}
@@ -195,51 +195,7 @@ function prep() {
   if (!S.sel || !D.byMac[S.sel]) S.sel = [...D.devices].sort(byTraffic)[0]?.mac || null;
 }
 
-/* ---------- charts ---------- */
-function drawBig() {
-  const svg = $('big'), W = svg.clientWidth, H = svg.clientHeight; if (!W || !D) return;
-  const h = D.hist[S.range] || {}, conn = S.series === 'flows';
-  const N = { h1: 60, d1: 144, w1: 168, m1: 120 }[S.range], cut = a => (a || []).slice(-N);
-  const down = cut(conn ? h.c : S.series === 'wifi' ? h.w : h.d), up = S.series === 'wan' ? cut(h.u) : [], cc = conn ? [] : cut(h.c);
-  const L = 2, R = 40, T = 26, B = 24;
-  const max = Math.max(conn ? 10 : 50, ...down, ...up) * 1.1, pow = 10 ** Math.floor(Math.log10(max / 5));
-  const step = [1, 2, 5, 10].map(m => m * pow).find(s => max / s <= 5), top = Math.ceil(max / step) * step;
-  const x = i => L + (i / (N - 1)) * (W - L - R), y = v => Math.round(T + (H - T - B) * (1 - v / top)), off = N - down.length;
-  const tick = v => v >= 1e4 ? (v / 1e3) + 'k' : v;
-  let g = '';
-  for (let v = 0; v <= top + step / 2; v += step) g += `<line x1="${L}" x2="${W - R}" y1="${y(v) + .5}" y2="${y(v) + .5}" class="gl"/><text x="${W - R + 8}" y="${y(v) + 4}" class="axt">${tick(v)}</text>`;
-  g += `<text x="${W}" y="12" text-anchor="end" class="axt">${conn ? 'Open connections' : 'Mbps'}</text>`;
-  if ($('showConn').checked && cc.length) {
-    const cm = Math.max(...cc, 1), bw = (W - L - R) / N, o = N - cc.length;
-    cc.forEach((c, i) => { const hh = (H - T - B) * (c / cm) * .85; g += `<rect x="${(L + (i + o) * bw).toFixed(1)}" y="${(H - B - hh).toFixed(1)}" width="${(bw + .4).toFixed(1)}" height="${hh.toFixed(1)}" class="cbar"/>`; });
-  }
-  const path = (a, o) => a.map((v, i) => `${i ? 'L' : 'M'}${x(i + o).toFixed(1)} ${(T + (H - T - B) * (1 - v / top)).toFixed(1)}`).join(' ');
-  const area = (a, o, cls, line) => a.length > 1 ? `<path d="${path(a, o)} L${x(a.length - 1 + o).toFixed(1)} ${y(0)} L${x(o).toFixed(1)} ${y(0)}Z" class="${cls}"/><path d="${path(a, o)}" class="${line}"/>` : '';
-  g += area(down, off, 'fa-d', 'ln-d') + area(up, N - up.length, 'fa-u', 'ln-u');
-  if (down.length < 2) { const m = `First point in ${S.range === 'h1' ? 'a minute' : S.range === 'd1' ? '10 minutes' : S.range === 'w1' ? 'an hour' : '6 hours'}.`;
-    g += `<text x="${(L + W - R) / 2}" y="${H / 2 - 8}" text-anchor="middle" class="empty">${W > 520 ? 'History builds up from the moment the collector starts. ' + m : `<tspan x="${(L + W - R) / 2}">History builds up as the collector runs.</tspan><tspan x="${(L + W - R) / 2}" dy="18">${m}</tspan>`}</text>`; }
-  const lbl = { h1: ['60 min ago', '45', '30', '15', 'Now'], d1: ['24 h ago', '18 h', '12 h', '6 h', 'Now'], w1: ['7 days ago', '5 d', '3.5 d', '2 d', 'Now'], m1: ['30 days ago', '22 d', '15 d', '7 d', 'Now'] }[S.range];
-  lbl.forEach((t, i) => g += `<text x="${L + (W - L - R) * i / 4}" y="${H - 6}" text-anchor="${i === 0 ? 'start' : i === 4 ? 'end' : 'middle'}" class="axt">${t}</text>`);
-  svg.setAttribute('viewBox', `0 0 ${W} ${H}`); svg.innerHTML = g;
-  svg.setAttribute('aria-label', `${conn ? 'Open connections' : S.series === 'wifi' ? 'Wi-Fi throughput' : 'Internet throughput'} history, ${lbl[0].replace(' ago', '')}`);
-  $('legendD').textContent = conn ? 'Open connections' : S.series === 'wifi' ? 'Wi-Fi to devices' : 'Download';
-  $('legU').hidden = S.series !== 'wan'; $('legC').hidden = conn;
-  setOn('#ctab button', b => b.dataset.s === S.series); setOn('#range button', b => b.dataset.r === S.range);
-  const tt = (D.hist.tot || {})[S.range], full = { h1: 3600, d1: 86400, w1: 604800, m1: 2592000 }[S.range];
-  if (tt) {
-    const sp = tt.span >= full * .95 ? { h1: 'Last hour', d1: 'Last 24 h', w1: 'Last 7 days', m1: 'Last 30 days' }[S.range]
-      : tt.span < 7200 ? `Last ${Math.max(1, Math.round(tt.span / 60))} min` : tt.span < 172800 ? `Last ${Math.round(tt.span / 3600)} h` : `Last ${(tt.span / 86400).toFixed(1)} days`;
-    $('totLbl').textContent = sp;
-    $('actTot').textContent = S.series === 'wifi' ? `${bytes(tt.w)} to devices` : `↓ ${bytes(tt.rx)} ↑ ${bytes(tt.tx)}`;
-    $('totBox').title = `${sp}: ${bytes(tt.rx + tt.tx)} through the internet link (${bytes(tt.rx)} down, ${bytes(tt.tx)} up), ${bytes(tt.w)} sent to Wi-Fi devices.`;
-  } else { $('totLbl').textContent = 'Today'; $('actTot').textContent = bytes((D.wan.today_rx || 0) + (D.wan.today_tx || 0)); }
-}
 const setOn = (sel, f) => document.querySelectorAll(sel).forEach(b => { const on = f(b); b.classList.toggle('on', on); b.setAttribute('aria-pressed', on); });
-function spark(a, w, h, cls, fill) {
-  if (!a || a.length < 2) return '';
-  const m = Math.max(...a, .001), p = a.map((v, i) => `${(i / (a.length - 1) * w).toFixed(1)},${(h - 1 - (v / m) * (h - 3)).toFixed(1)}`).join(' ');
-  return `<polygon points="0,${h} ${p} ${w},${h}" class="${fill}"/><polyline points="${p}" class="${cls}"/>`;
-}
 
 /* ---------- router health ---------- */
 function healthRows(r) {
@@ -255,13 +211,6 @@ function healthRows(r) {
 }
 const syncTxt = s => !s || !s.on ? 'Off' : s.err ? `Upload failing, will retry (${esc(String(s.err).trim().split(' ').slice(1).join(' ') || 'no response')})` : s.last_ok ? `On, last upload ${ago(s.last_ok)}` : 'On, uploads once an hour';
 const ndLine = r => { const n = r.nd || {}, ram = (n.collector_kb || 0) + (n.httpd_kb || 0) + (n.tmp_kb || 0); return ram || n.data_kb ? `Dashboard uses ${kb(ram)} RAM, ${kb(n.data_kb || 0)} of flash.` : ''; };
-function drawHealth() {
-  const r = D.router;
-  $('hLoad').textContent = r.load ? 'Load ' + r.load : '';
-  $('hRows').innerHTML = healthRows(r).map(([n, v, p, hist]) => { const sp = hist && hist.filter(num).length > 1 ? hist.filter(num).slice(-60) : null;
-    return `<div class="hm ${hist ? '' : 'wide'}"><span>${n}<em>${esc(v)}</em></span><i role="img" aria-label="${n} ${p == null ? 'unknown' : Math.round(p) + '%'}"><b style="width:${p == null ? 0 : Math.max(1, p)}%" class="${p >= 90 ? 'r' : p >= 75 ? 'y' : ''}"></b></i>${hist ? `<svg viewBox="0 0 72 30" preserveAspectRatio="none" aria-hidden="true">${sp ? spark(sp, 72, 30, 'ln-mini', 'fa-none') : ''}</svg>` : ''}</div>`; }).join('');
-  $('hNd').textContent = ndLine(r) + (D.sync && D.sync.on ? ' Cloud log: ' + syncTxt(D.sync).replace(/^On, /, '') + '.' : ''); $('hNd').hidden = !$('hNd').textContent;
-}
 
 /* ---------- ad blocker ---------- */
 const adPend = { on: null, at: 0 };  // show the toggle as flipped until the router confirms
@@ -271,21 +220,6 @@ function adState() {
   return adPend.on == null ? a : { ...a, on: adPend.on, busy: adPend.on && !a.count };
 }
 const adDomains = a => `${(a.count || 0).toLocaleString()} domains${a.updated ? `, list updated ${ago(a.updated)}` : ''}`;
-function drawAd() {
-  const a = adState(); $('adOn').checked = a.on;
-  $('dnsAd').textContent = a.on ? (a.today || 0).toLocaleString() : 'Off';
-  let h;
-  if (!a.on) h = '<p class="muted small adoff">Blocks ads, trackers and malware sites for every device on your network.</p>';
-  else if (a.busy && !a.count) h = '<p class="muted small adoff">Downloading the block list. This takes a few seconds.</p>';
-  else {
-    const pct = D.dns.today ? a.today / D.dns.today * 100 : 0, top = (a.top || []).slice(0, 5);
-    h = `<div class="adnum"><b>${(a.today || 0).toLocaleString()}</b><span>blocked today${a.today && D.dns.today ? `, ${pct < 10 ? pct.toFixed(1) : Math.round(pct)}% of lookups` : ''}</span></div>`
-      + (top.length ? `<ul class="adtop" aria-label="Most blocked today">${top.map(([d, n]) => `<li><span class="brk" title="${esc(d)}">${esc(d)}</span><em>${n.toLocaleString()}</em><button class="linkbtn" data-allow="${esc(d)}" aria-label="Allow ${esc(d)}">Allow</button></li>`).join('')}</ul>` : '<p class="dim small adoff">Nothing blocked yet today.</p>')
-      + `<p class="dim small admeta">${adDomains(a)}${a.busy ? ', updating' : ''}.</p>`;
-  }
-  if (a.msg) h += `<p class="red small admeta">${esc(a.msg)}</p>`;
-  const b = $('adBody'); if (b.dataset.h !== h) { b.innerHTML = h; b.dataset.h = h; }
-}
 function drawAdSettings() {
   const a = adState(); $('adOn2').checked = a.on;
   const status = !a.on ? 'Off' : a.busy && !a.count ? 'Downloading the block list' : `On, blocking ${adDomains(a)}`;
@@ -317,60 +251,230 @@ async function allowDomain(d, allow) {
   drawAd(); drawAdSettings();
 }
 
-/* ---------- dashboard ---------- */
-function drawDash() {
-  const r = D.router, w = D.wan, devs = D.devices, dq = D.dns;
-  $('gwName').textContent = r.model || 'Router'; $('gwIp').textContent = r.lan_ip || '—'; $('gwFw').textContent = r.fw || ''; $('gwSoc').textContent = r.soc || '';
-  $('cntR').textContent = D.radios.length; $('cntC').textContent = devs.length; $('cntF').textContent = r.conntrack >= 1000 ? (r.conntrack / 1000).toFixed(1) + 'k' : r.conntrack ?? '–';
-  const crashes = (D.events || []).filter(e => e[1] === 'router' && e[2] === 'crash' && Date.now() / 1000 - e[0] < 86400);
-  $('sysUp').innerHTML = esc(dur(r.uptime || 0)) + (crashes.length ? ` <span class="tag red" title="Last crash ${esc(ago(crashes.at(-1)[0]))}. Details in Logs.">${crashes.length} ${crashes.length === 1 ? 'crash' : 'crashes'} in 24 h</span>` : '')
-    + (r.ssh && r.ssh.ok === false ? ` <span class="tag red" title="${esc(sshTxt(r.ssh))}">SSH down</span>` : '');
-  $('wanIp').textContent = w.ip || '—';
-  $('usage').textContent = bytes((w.today_rx || 0) + (w.today_tx || 0));
-  $('thru').innerHTML = `<span>↓ ${mbps(w.down || 0)}</span><span>↑ ${mbps(w.up || 0)} Mbps</span>`;
-  $('mini').innerHTML = spark(w.spark, 260, 34, 'ln-mini', 'fa-none');
-  const L = w.lat || {}, lt = v => v == null ? '—' : Math.round(v) + ' ms';
-  $('l1').textContent = lt(L.cf); $('l2').textContent = lt(L.g); $('l3').textContent = lt(L.isp);
-  const r5 = D.radios.find(x => x.band === 5), r2 = D.radios.find(x => x.band !== 5);
-  const wrow = (lbl, rr, opts) => `<span class="lbl">${lbl}</span>` + [20, 40, 80, 160].map(v => `<span class="${rr && rr.width === v ? 'sel' : ''}"${opts.includes(v) ? '' : ' aria-hidden="true"'}>${opts.includes(v) ? v : ''}</span>`).join('');
-  $('widths').innerHTML = wrow('5 GHz', r5, [20, 40, 80, 160]) + wrow('2.4 GHz', r2, [20, 40]);
-  $('dnsQ').textContent = dq.today.toLocaleString();
-  $('dnsC').textContent = dq.cached + dq.fwd ? Math.round(dq.cached / (dq.cached + dq.fwd) * 100) + '%' : '—';
-  $('dnsNote').hidden = !!dq.logging;
-  // top tiles
-  $('tRadios').innerHTML = D.radios.map(x => { const n = devs.filter(d => d.band === bandOf(x)).length;
-    return `<button class="tile w" data-go="radios" title="${esc(x.ssid)}"><span class="sq ${x.band === 5 ? 'on' : ''}">${svgI('radio')}</span><small>${bandOf(x)} GHz<br><i>${plural(n, 'device')}</i></small></button>`; }).join('');
-  $('tClients').innerHTML = [...devs].sort(byTraffic).slice(0, 5).map(d => `<button class="tile${d.me ? ' me' : ''}" data-dev="${esc(d.mac)}" title="${esc(d._c.label)}${d.me ? ' (this device)' : ''}: ↓ ${mbps(d.down)} Mbps"><span class="sq">${devIcon(d)}${d.me ? '<i class="you">You</i>' : ''}</span><small>${esc(d._c.label)}</small></button>`).join('') || '<p class="dim small" style="margin:0">No devices online.</p>';
-  const apps = dq.apps.slice(0, 10);
-  $('tApps').innerHTML = apps.length ? apps.map(([n, c]) => `<button class="tile" data-app="${esc(n)}" title="${esc(n)}: ${c} lookups recently">${appTile(n, 20, 'sq')}<small>${esc(n)}</small></button>`).join('')
-    : `<p class="dim small" style="margin:0">${dq.logging ? 'No app traffic seen yet.' : 'Turns on with DNS logging.'}</p>`;
-  // retries + health
-  const rv = (D.retry || {})[S.band] || [0, 0, 0, 0, 0, 0, 0];
-  const cols = ['#F28B8B', '#F6B97A', '#E8D36B', '#B9DD8E', '#8ED6A5', '#6FD293', '#55CC81'], rl = ['35% or more', '25%', '20%', '15%', '10%', '5%', '0%'];
-  $('retry').innerHTML = rv.map((v, i) => `<div ${v ? `style="background:${cols[i]}"` : ''} title="${plural(v, 'device')} at ${rl[i]} retries">${v || ''}</div>`).join('');
-  setOn('#bandsel button', b => b.dataset.b === S.band);
-  const pct = (a, b) => b ? Math.round(a / b * 100) : 100, col = v => v >= 90 ? 'green' : v >= 70 ? 'yellow' : 'red';
-  const good = devs.filter(d => d.sig > -70).length, fast = devs.filter(d => (d.link_tx || 0) >= 100).length, ipok = devs.filter(d => d.ip).length;
-  const dnsok = dq.fwd + dq.cached ? pct(dq.fwd + dq.cached - dq.fail, dq.fwd + dq.cached) : 100;
-  const all = Math.round((pct(good, devs.length) + pct(fast, devs.length) + pct(ipok, devs.length) + dnsok) / 4);
-  $('connAll').textContent = all + '%'; $('connAll').className = col(all);
-  $('conn4').innerHTML = [['Good signal', pct(good, devs.length)], ['Fast link', pct(fast, devs.length)], ['Has IP', pct(ipok, devs.length)], ['DNS answered', dnsok]]
-    .map(([n, v]) => `<span title="${n}: ${v}%"><small>${n}</small><i><b style="width:${v}%" class="${col(v)[0]}"></b></i><em class="${col(v)}">${v}%</em></span>`).join('');
-  // signal spread
-  // device logos on the signal line; devices that would overlap stack above/below it
-  const tr = $('dtrack'), TW = tr.clientWidth || 600, R = 14, GAP = 30, lanes = [0, -1, 1, -2, 2, -3, 3], end = {};
-  const pts = devs.filter(d => d.sig).map(d => ({ d, f: Math.min(1, Math.max(0, (d.sig + 90) / 60)) })).sort((a, b) => a.f - b.f || a.d.mac.localeCompare(b.d.mac));
-  pts.forEach(p => { const x = p.f * TW; p.lane = lanes.find(l => end[l] == null || x - end[l] >= GAP) ?? 0; end[p.lane] = x; });
-  const up = Math.max(0, ...pts.map(p => -p.lane)), dn = Math.max(0, ...pts.map(p => p.lane)), cy = R + 4 + up * GAP;
-  tr.style.height = (cy + R + 4 + dn * GAP) + 'px'; tr.querySelector('.line').style.top = (cy - 2) + 'px';
-  const ph = pts.map(({ d, f, lane }) => { const tip = `${d._c.label}${d.me ? ' (you)' : ''}, ${d.sig} dBm, ${d.band} GHz`;
-    return `<button class="pt${d.band === '2.4' ? ' b24' : ''}${d.sig <= -70 ? ' weak' : ''}${d.me ? ' me' : ''}" style="left:${(f * 100).toFixed(2)}%;top:${cy + lane * GAP - R}px" data-dev="${esc(d.mac)}" data-tip="${esc(tip)}" aria-label="${esc(tip)}">${devIcon(d, 14)}</button>`; }).join('');
-  if (tr.dataset.h !== ph) { tr.querySelectorAll('.pt').forEach(n => n.remove()); tr.insertAdjacentHTML('beforeend', ph); tr.dataset.h = ph; }
-  const weak = devs.filter(d => d.sig <= -70).length;
-  $('densMsg').textContent = weak ? `${weak} device${weak > 1 ? 's are' : ' is'} far from the router (−70 dBm or weaker).` : 'Every device has a good signal.';
-  $('densOk').className = 'ok ' + (weak ? 'warnc' : '');
-  drawHealth(); drawAd(); drawBig();
+/* ---------- Home ---------- */
+/* write only when something changed, so a 2 s refresh touches a handful of nodes */
+const put = (el, h) => { el = typeof el === 'string' ? $(el) : el; if (el.__h !== h) { el.innerHTML = h; el.__h = h; return true; } return false; };
+const nowS = () => Date.now() / 1000;
+const SI = k => window.LK_INS ? window.LK_INS.SI[k] : '';   // status glyphs live in insights.js
+const SW = { ok: 'OK', slow: 'Needs a look', drop: 'Problem', off: 'Off' };
+const gl = k => `<span class="gl">${SI(k)}<span class="sr">${SW[k]}: </span></span>`;
+const clk = ts => { const d = new Date(ts * 1000), h = d.getHours(); return `${h % 12 || 12}:${String(d.getMinutes()).padStart(2, '0')} ${h < 12 ? 'am' : 'pm'}`; };
+const hourLb = ts => { const h = new Date(ts * 1000).getHours(); return `${h % 12 || 12} ${h < 12 ? 'am' : 'pm'}`; };
+const dayLb = ts => new Date(ts * 1000).toLocaleDateString('en-GB', { weekday: 'short', day: 'numeric', month: 'short' });
+const durH = s => { s = Math.max(0, Math.floor(s)); const d = Math.floor(s / 86400), h = Math.floor(s % 86400 / 3600), m = Math.floor(s % 3600 / 60); return d ? `${d} d ${h} h` : h ? `${h} h ${m} min` : `${m} min`; };
+const SPK = h => `<svg viewBox="0 0 100 ${h}" preserveAspectRatio="none" aria-hidden="true"><polygon/><polyline/></svg><i></i>`;
+function sparkInto(box, a, lo) {
+  a = (a || []).filter(num); box.style.visibility = a.length > 1 ? '' : 'hidden'; if (a.length < 2) return;
+  const m = Math.max(...a, .001), mn = lo == null ? 0 : Math.min(...a, lo), W = 100, H = +box.querySelector('svg').getAttribute('viewBox').split(' ')[3];
+  const y = v => H - 2 - (v - mn) / (m - mn || 1) * (H - 6), p = a.map((v, i) => `${(i / (a.length - 1) * W).toFixed(2)},${y(v).toFixed(1)}`).join(' ');
+  box.querySelector('polyline').setAttribute('points', p); box.querySelector('polygon').setAttribute('points', `0,${H} ${p} ${W},${H}`);
+  box.querySelector('i').style.top = (y(a.at(-1)) / H * 100) + '%';
 }
+const crashList = () => (D.events || []).filter(e => e[1] === 'router' && e[2] === 'crash' && nowS() - e[0] < 86400).sort((a, b) => b[0] - a[0]);
+/* the cause is read out of the crash event's own text ("Kernel crash in the Wi-Fi driver (rtk_wifi6), function ..."); no match, no claim */
+const crashWhy = e => { const m = /crash in (?:the )?(.+?)(?:,| function\b|\.\s|\.$|$)/i.exec(e && e[3] || ''); return m && m[1] ? m[1].trim() : ''; };
+
+/* 1. router card: the answer first, then what the line is doing, then identity */
+function drawHero() {
+  const w = D.wan, r = D.router, L = w.lat || {}, ls = [L.cf, L.g, L.isp].filter(num).sort((a, b) => a - b), med = ls.length ? ls[Math.floor(ls.length / 2)] : null;
+  const crashes = crashList(), st = med == null ? 'drop' : med > 60 ? 'slow' : 'ok', sp = (w.spark || []).filter(num);
+  put('gName', esc(r.model || 'Router')); put('gSub', `up ${esc(durH(r.uptime || 0))}`);
+  put('hNum', med == null ? '—<small>no ping reply</small>' : `${Math.round(med)}<small>ms ping</small>`);
+  $('hNum').dataset.tip = 'The middle of the three ping times below, measured from the router every few seconds.';
+  put('hCap', `<span>${gl(st)}<b>${st === 'drop' ? 'Internet looks down' : st === 'slow' ? 'Internet is up, but slow to answer' : 'Internet is working'}</b></span>`
+    + (crashes.length ? `<span>${gl('drop')}<button class="hlink" data-go="logs" data-lf="crash" data-tip="Last crash ${esc(ago(crashes[0][0]))}, at ${clk(crashes[0][0])}. Details in Logs.">${crashes.length} ${crashes.length === 1 ? 'crash' : 'crashes'} in 24 h</button></span>` : ''));
+  const lt = v => num(v) ? Math.round(v) + ' ms' : '—';
+  put('hPings', [['Cloudflare', '1.1.1.1', L.cf], ['Google', '8.8.8.8', L.g], ['Airtel', 'the first Airtel hop', L.isp]].map(([n, to, v]) =>
+    `<span tabindex="0" data-tip="${n}, ${to}: ${num(v) ? v.toFixed(1) + ' ms' : 'no reply'}" aria-label="${n} ${lt(v)}">${appTile(n, 11, 'mini')}${lt(v)}</span>`).join(''));
+  put('hDn', mbps(w.down || 0)); put('hUp', mbps(w.up || 0));
+  sparkInto($('hSpark'), sp);
+  $('hSpark').dataset.tip = sp.length > 1 ? `Download over the last ${sp.length} samples, peak ${Math.max(...sp).toFixed(1)} Mbps` : '';
+  const c = r.conntrack;
+  put('hKv', `<div tabindex="0" data-tip="Since midnight: ↓ ${bytes(w.today_rx || 0)} ↑ ${bytes(w.today_tx || 0)}"><span class="k">Data used today</span><span class="v">${bytes((w.today_rx || 0) + (w.today_tx || 0))}</span></div>
+    <div><span class="k">Online</span><span class="v">${plural(D.devices.length, 'device')}${num(c) ? `, ${c >= 1e4 ? (c / 1e3).toFixed(1) + 'k' : c.toLocaleString()} connections` : ''}</span></div>
+    <div><span class="k">${appTile('Airtel', 11, 'mini')}Airtel Fiber</span><span class="v"><a href="https://speed.cloudflare.com/" target="_blank" rel="noopener">Speed test ↗</a></span></div>
+    <div><span class="k">WAN IP</span><span class="v sen">${esc(w.ip || '—')}</span></div>
+    <div><span class="k">Gateway IP</span><span class="v sen">${esc(r.lan_ip || '—')}</span></div>`);
+  put('hFoot', [r.fw, r.soc].filter(Boolean).map(esc).join(' · '));
+}
+
+/* 2. traffic chart (canvas) */
+const HR = { h1: [60, 60, 'Last hour'], d1: [144, 600, 'Last 24 hours'], w1: [168, 3600, 'Last 7 days'], m1: [120, 21600, 'Last 30 days'] };
+const G = {};   // geometry of the last draw, for hover
+const dashV = $('v-dash'), cv = $('cCv'), xtip = $('xtip');
+const cssv = n => getComputedStyle(dashV).getPropertyValue(n).trim() || getComputedStyle(root).getPropertyValue(n).trim();
+const rgba = (hex, a) => { const m = hex.replace('#', ''), n = parseInt(m.length === 3 ? m.replace(/./g, '$&$&') : m, 16); return `rgba(${n >> 16 & 255},${n >> 8 & 255},${n & 255},${a})`; };
+function hser() {
+  const N = HR[S.range][0], h = D.hist[S.range] || {}, cut = a => (a || []).slice(-N), s = S.series;
+  if (s === 'flows') return [{ k: 'd', a: cut(h.c), col: '--cat-1', name: 'Open connections', unit: '', fill: true }];
+  if (s === 'wifi') return [{ k: 'd', a: cut(h.w), col: '--cat-3', name: 'Wi-Fi to devices', unit: 'Mbps', fill: true }];
+  return [{ k: 'd', a: cut(h.d), col: '--cat-1', name: 'Download', unit: 'Mbps', fill: true }, { k: 'u', a: cut(h.u), col: '--cat-2', name: 'Upload', unit: 'Mbps' }];
+}
+function drawChartHead() {
+  const [N, step, name] = HR[S.range], tt = (D.hist.tot || {})[S.range], ser = hser(), a = ser[0].a, r = D.router, w = D.wan;
+  $('cRange').children[1].textContent = name;
+  setOn('#cTab .chip', b => b.dataset.s === S.series);
+  // a young install has less than the full range: say how much the total really covers
+  const low = !tt || tt.span >= N * step * .95 ? name.toLowerCase() : tt.span < 7200 ? `last ${Math.max(1, Math.round(tt.span / 60))} min` : tt.span < 172800 ? `last ${Math.round(tt.span / 3600)} h` : `last ${(tt.span / 86400).toFixed(1)} days`;
+  const dt = '<span class="dt"> · </span>', when = t => S.range === 'h1' || S.range === 'd1' ? clk(t) : dayLb(t);
+  let pk = ''; if (a.length) { const m = Math.max(...a), t = nowS() - (a.length - 1 - a.indexOf(m)) * step; pk = `${dt}peak ${m.toLocaleString()}${S.series === 'flows' ? '' : ' Mbps'} at ${when(t)}`; }
+  if (S.series === 'flows') { put('cBig', num(r.conntrack) ? r.conntrack.toLocaleString() : '—'); put('cSub', `connections open now${r.conntrack_max > 0 ? ` of ${r.conntrack_max.toLocaleString()} allowed` : ''}${pk}`); }
+  else if (S.series === 'wifi') { put('cBig', tt ? bytes(tt.w) : '—'); put('cSub', `sent to Wi-Fi devices in the ${low}${pk}`); }
+  else if (tt) { put('cBig', bytes(tt.rx + tt.tx)); put('cSub', `in the ${low}${dt}↓ ${bytes(tt.rx)} ↑ ${bytes(tt.tx)}${pk}`); }
+  else { put('cBig', bytes((w.today_rx || 0) + (w.today_tx || 0))); put('cSub', `today${pk}`); }
+  const lg = ser.map(s => [s.k, s.name, s.col, '']); if (S.series !== 'flows') lg.push(['c', 'Connections', '--cat-o', 'bar']);
+  put('cLeg', lg.map(([k, n, c, cls]) => `<button class="lgt" data-k="${k}" aria-pressed="${S.show[k]}" style="--c:var(${c})"><i class="${cls}"></i>${n}</button>`).join(''));
+}
+function drawChart() {
+  const box = $('cPlot'), W = box.clientWidth, H = box.clientHeight; if (!W || !D) return;
+  const dpr = Math.min(3, window.devicePixelRatio || 1); if (cv.width !== Math.round(W * dpr) || cv.height !== Math.round(H * dpr)) { cv.width = Math.round(W * dpr); cv.height = Math.round(H * dpr); }
+  const c = cv.getContext('2d'); c.setTransform(dpr, 0, 0, dpr, 0, 0); c.clearRect(0, 0, W, H);
+  const [N, step, name] = HR[S.range], h = D.hist[S.range] || {}, conn = S.series === 'flows', all = hser(), ser = all.filter(s => S.show[s.k]), cc = (h.c || []).slice(-N), now = nowS();
+  const strip = !conn && S.show.c && cc.length > 1, L = 0, R = 40, T = 28, B = 22, SH = strip ? 44 : 0, y0 = H - B - SH - (strip ? 14 : 0), x1 = W - R;
+  const t3 = cssv('--t3'), t1 = cssv('--t1'), hair = cssv('--hair'), tile = cssv('--tile'), font = cssv('--font') || 'Inter, sans-serif';
+  const max = Math.max(10, ...ser.flatMap(s => s.a)) * 1.12, pow = 10 ** Math.floor(Math.log10(max / 4));
+  const stp = [1, 2, 5, 10].map(m => m * pow).find(s => max / s <= 4), top = Math.ceil(max / stp) * stp;
+  const x = i => L + 4 + (i / (N - 1)) * (x1 - L - 8), y = v => T + (y0 - T) * (1 - v / top);
+  Object.assign(G, { N, step, x, y, x1, y0, ser, strip, cc, lo: N - Math.max(1, ...all.map(s => s.a.length), strip ? cc.length : 0) });
+  c.font = `11px ${font}`; c.textBaseline = 'middle';
+  // one axis: hairline grid, labels in the right gutter
+  for (let v = 0; v <= top + stp / 2; v += stp) { const yy = Math.round(y(v)) + .5; c.strokeStyle = hair; c.lineWidth = 1; c.beginPath(); c.moveTo(L, yy); c.lineTo(x1, yy); c.stroke();
+    c.fillStyle = t3; c.textAlign = 'left'; c.fillText(v >= 1e4 ? v / 1e3 + 'k' : String(+v.toFixed(1)), x1 + 8, yy); }
+  c.textAlign = 'right'; c.fillStyle = t3; c.fillText(conn ? 'Open' : 'Mbps', W, 8);
+  const xl = S.range === 'h1' ? ['60 min ago', '45', '30', '15', 'Now'] : S.range === 'd1' ? [0, 1, 2, 3].map(i => hourLb(now - (4 - i) * 21600)).concat('Now')
+    : S.range === 'w1' ? ['7 days ago', '5 d', '3.5 d', '2 d', 'Now'] : ['30 days ago', '22 d', '15 d', '7 d', 'Now'];
+  xl.forEach((t, i) => { c.textAlign = i === 0 ? 'left' : i === 4 ? 'right' : 'center'; c.fillStyle = i === 4 ? t1 : t3; c.fillText(t, i === 0 ? L : i === 4 ? x1 : x(i / 4 * (N - 1)), H - 8); });
+  // connections: its own small panel under the chart, sharing the time axis (no second y-axis on the main plot)
+  if (strip) { const cm = Math.max(...cc, 1), sy = H - B, bw = Math.max(1.5, Math.min(4, (x1 - L) / N * .5)), o = N - cc.length;
+    c.fillStyle = cssv('--cat-o'); cc.forEach((v, i) => { if (!v) return; const hh = Math.max(2, (SH - 16) * v / cm); c.beginPath(); if (c.roundRect) c.roundRect(x(i + o) - bw / 2, sy - hh, bw, hh, bw / 2); else c.rect(x(i + o) - bw / 2, sy - hh, bw, hh); c.fill(); });
+    c.fillStyle = t3; c.textAlign = 'left'; c.fillText('Open connections', L, sy - SH + 6); c.fillText(cm >= 1e3 ? (cm / 1e3).toFixed(1) + 'k' : cm, x1 + 8, sy - (SH - 16)); }
+  // crash markers: a dashed line down the plot, glyph on top (the glyph is a real button over the canvas)
+  const marks = (D.events || []).filter(e => e[1] === 'router' && e[2] === 'crash' && now - e[0] < (N - 1) * step).map(e => [e, Math.round(x((N - 1) * (1 - (now - e[0]) / ((N - 1) * step)))) + .5]);
+  marks.forEach(([, xx]) => { c.strokeStyle = rgba(cssv('--drop'), .7); c.setLineDash([3, 3]); c.beginPath(); c.moveTo(xx, 22); c.lineTo(xx, y0); c.stroke(); c.setLineDash([]); });
+  const mk = marks.map(([e]) => e[0]).join(), mtip = e => { const why = crashWhy(e); return `<b>Router crashed</b> at ${clk(e[0])}, ${esc(ago(e[0]))}.${why ? ` ${esc(why.replace(/^./, s => s.toUpperCase()))}.` : ''} Details in Logs.`; };
+  if (box.__m !== mk) { box.__m = mk; box.querySelectorAll('.mark').forEach(n => n.remove());
+    box.insertAdjacentHTML('beforeend', marks.map(([e]) => `<button class="mark" data-go="logs" data-lf="crash" data-at="${e[0]}" aria-label="Router crashed at ${clk(e[0])}">${SI('drop')}</button>`).join('')); }
+  box.querySelectorAll('.mark').forEach((b, i) => { b.style.left = marks[i][1] + 'px'; b.dataset.tip = mtip(marks[i][0]); });
+  // the series: thin lines, a soft fill under the main one
+  ser.forEach(s => { const a = s.a, o = N - a.length, col = cssv(s.col); if (a.length < 2) return;
+    c.beginPath(); a.forEach((v, i) => i ? c.lineTo(x(i + o), y(v)) : c.moveTo(x(i + o), y(v)));
+    if (s.fill) { const p = new Path2D(); a.forEach((v, i) => i ? p.lineTo(x(i + o), y(v)) : p.moveTo(x(i + o), y(v))); p.lineTo(x(N - 1), y0); p.lineTo(x(o), y0); p.closePath();
+      const g = c.createLinearGradient(0, T, 0, y0); g.addColorStop(0, rgba(col, .26)); g.addColorStop(1, rgba(col, .02)); c.fillStyle = g; c.fill(p); }
+    c.strokeStyle = col; c.lineWidth = 1.5; c.lineJoin = 'round'; c.lineCap = 'round'; c.stroke(); });
+  if (all[0].a.length < 2) { c.font = `13px ${font}`; c.textAlign = 'center'; c.fillStyle = t3;
+    c.fillText(`History builds up as the collector runs. First point in ${S.range === 'h1' ? 'a minute' : S.range === 'd1' ? '10 minutes' : S.range === 'w1' ? 'an hour' : '6 hours'}.`, (L + x1) / 2, (T + y0) / 2, x1 - L - 16); c.font = `11px ${font}`; }
+  // direct label on the peak of the main series
+  const m = ser.find(s => s.k === 'd');
+  if (m && m.a.length > 1 && S.hi == null) { const mx = Math.max(...m.a), px = x(m.a.indexOf(mx) + N - m.a.length), py = y(mx), tx = conn ? mx.toLocaleString() : mx + ' Mbps';
+    c.fillStyle = cssv(m.col); c.strokeStyle = tile; c.lineWidth = 2; c.beginPath(); c.arc(px, py, 3.5, 0, 7); c.fill(); c.stroke();
+    c.font = `500 11px ${font}`; const tw = c.measureText(tx).width, lx = Math.min(x1 - tw / 2 - 2, Math.max(L + tw / 2 + 2, px)); c.textAlign = 'center'; c.lineWidth = 4; c.strokeStyle = tile; c.strokeText(tx, lx, py - 12); c.fillStyle = t1; c.fillText(tx, lx, py - 12); }
+  // hover / keyboard cursor
+  if (S.hi != null) { const xx = Math.round(x(S.hi)) + .5; c.strokeStyle = cssv('--hair-2'); c.lineWidth = 1; c.beginPath(); c.moveTo(xx, T - 6); c.lineTo(xx, strip ? H - B : y0); c.stroke();
+    ser.forEach(s => { const v = s.a[S.hi - (N - s.a.length)]; if (v == null) return; c.fillStyle = cssv(s.col); c.strokeStyle = tile; c.lineWidth = 2; c.beginPath(); c.arc(x(S.hi), y(v), 4, 0, 7); c.fill(); c.stroke(); }); }
+  const tt = (D.hist.tot || {})[S.range], low = name.toLowerCase();
+  cv.setAttribute('aria-label', (conn ? `Open connections, ${low}.` : `${S.series === 'wifi' ? 'Wi-Fi' : 'Internet'} traffic, ${low}${tt ? `: ${bytes(tt.rx)} down, ${bytes(tt.tx)} up` : ''}.`) + ' Use the left and right arrow keys to read values.');
+}
+function chartTip() {
+  if (S.hi == null) return xtip.classList.remove('on');
+  const { N, step, x, y, ser, cc } = G, t = nowS() - (N - 1 - S.hi) * step, r = cv.getBoundingClientRect(), at = a => a[S.hi - (N - a.length)];
+  const when = S.range === 'm1' || S.range === 'w1' ? dayLb(t) + ', ' + hourLb(t) : clk(t);
+  xtip.innerHTML = `<b>${when}</b>` + ser.filter(s => at(s.a) != null).map(s => `<br>${s.name} ${at(s.a).toLocaleString()}${s.unit ? ' ' + s.unit : ''}`).join('') + (G.strip && at(cc) != null ? `<br>${at(cc).toLocaleString()} connections` : '');
+  xtip.classList.add('on'); const w = xtip.offsetWidth, vw = root.clientWidth, top = Math.min(...ser.map(s => y(at(s.a) ?? 0)), G.y0);
+  xtip.style.left = Math.max(8, Math.min(vw - w - 8, r.left + x(S.hi) - w / 2)) + 'px'; xtip.style.top = Math.max(8, r.top + top - xtip.offsetHeight - 12) + 'px';
+}
+const hover = i => { if (i === S.hi || !G.N) return; S.hi = i; drawChart(); chartTip(); };
+const hclamp = i => Math.max(G.lo, Math.min(G.N - 1, i));
+cv.addEventListener('pointermove', e => { if (!G.N) return; const r = cv.getBoundingClientRect(), f = (e.clientX - r.left - 4) / (G.x1 - 8); hover(f < -.01 || f > 1.02 ? null : hclamp(Math.round(f * (G.N - 1)))); });
+cv.addEventListener('pointerleave', () => hover(null));
+cv.addEventListener('blur', () => hover(null));
+cv.addEventListener('keydown', e => { const d = { ArrowLeft: -1, ArrowRight: 1, Home: -1e9, End: 1e9 }[e.key]; if (e.key === 'Escape') return hover(null); if (!d || !G.N) return; e.preventDefault(); hover(hclamp((S.hi ?? G.N - 1) + (S.hi == null && d === -1 ? 0 : d))); });
+
+/* 3. radios, top devices, top apps */
+const tilesN = el => Math.max(3, Math.min(10, Math.floor((el.clientWidth + 4) / 74)));
+/* the same rule as usingNow(): name an app only when the device pulls 1 Mbps or more and has one of the
+   HEAVY apps open (or seen in the last 5 minutes). Anything less makes no claim. */
+const likelyApp = d => { if (!(d.down >= 1e6)) return null; const apps = (d.using && d.using.apps) || [];
+  return HEAVY.find(([n]) => apps.some(a => a[0] === n && (a[1] > 0 || (!a[3] && nowS() - a[2] < 300)))) || null; };
+const IDLE_BPS = 8e4;   // 10 KB/s
+function drawWho() {
+  const devs = D.devices;
+  put('tRn', plural(D.radios.length, 'radio'));
+  put('tRad', D.radios.map(x => { const b = bandOf(x), n = devs.filter(d => d.band === b).length, opts = b === '5' ? [20, 40, 80, 160] : [20, 40];
+    return `<button data-go="radios" aria-label="${b} GHz, ${esc(x.ssid)}, channel ${esc(x.channel)}, ${esc(x.width)} MHz wide, ${plural(n, 'device')}"><span class="sq">${svgI('radio', 18)}</span>
+      <span class="l1"><b>${b} GHz</b><span>${plural(n, 'device')}</span></span>
+      <span class="l2"><span><span class="sen">${esc(x.ssid)}</span> · channel ${esc(x.channel)}</span></span>
+      <span class="l2" style="justify-content:flex-start"><span class="wsel" role="img" aria-label="Channel width ${esc(x.width)} MHz" data-tip="Channel width in use: ${esc(x.width)} MHz">${opts.map(v => `<span class="${v === x.width ? 'on' : ''}">${v}</span>`).join('')}<span style="padding-left:2px">MHz</span></span></span></button>`; }).join('') || '<span class="note">No radios reported.</span>');
+  const nd = tilesN($('tDev')), top = [...devs].sort((a, b) => b.down - a.down || b._t - a._t || a.mac.localeCompare(b.mac)).slice(0, nd * 2);
+  $('tDev').style.setProperty('--n', nd);
+  put('tDn', devs.length ? 'download speed now' : '');
+  put('tDev', top.map(d => { const idle = d.down < IDLE_BPS, lk = likelyApp(d), lb = esc(d._c.label);
+    return `<button class="tile${idle ? ' idle' : ''}" data-dev="${esc(d.mac)}" data-tip="${esc(`<b>${lb}</b>${d.me ? ' (this device)' : ''}<br>↓ ${mbps(d.down)} ↑ ${mbps(d.up)} Mbps${lk ? `<br>${lk[1]} ${esc(lk[0])}, probably` : ''}<br>${d.band} GHz${d.sig ? `, ${d.sig} dBm` : ''}`)}"><span class="sq dv">${devIcon(d, 22)}${d.me ? '<i class="you">You</i>' : ''}${lk ? appTile(lk[0], 12, 'badge') : ''}</span><span class="v">${idle ? 'idle' : mbps(d.down) + ' Mbps'}</span><span class="nm">${lb}</span></button>`; }).join('') || '<span class="note" style="grid-column:1 / -1">No devices online.</span>');
+  // apps: how many devices have a live connection to each; the decayed lookup count only breaks ties
+  const q = D.dns, look = Object.fromEntries(q.apps || []), agg = {};
+  devs.forEach(d => ((d.using && d.using.apps) || []).forEach(([n, c]) => { if (c > 0) (agg[n] = agg[n] || []).push(d._c.label); }));
+  const na = tilesN($('tApp')), apps = Object.entries(agg).sort((a, b) => b[1].length - a[1].length || (look[b[0]] || 0) - (look[a[0]] || 0) || a[0].localeCompare(b[0])).slice(0, na * 2);
+  $('tApp').style.setProperty('--n', na);
+  put('tAn', apps.length ? 'devices connected to each' : '');
+  put('tApp', apps.map(([n, ds]) => `<button class="tile" data-app="${esc(n)}" data-tip="${esc(`<b>${esc(n)}:</b> ${ds.map(esc).join(', ')}`)}">${appTile(n, 24, 'sq')}<span class="v">${plural(ds.length, 'device')}</span><span class="nm">${esc(n)}</span></button>`).join('')
+    || `<span class="note" style="grid-column:1 / -1">${q.logging ? 'No device has a named app open right now.' : 'App names come from DNS logging, which is switched off.'}</span>`);
+}
+
+/* 4. Wi-Fi: retries per device, four health checks, every device along the signal axis */
+function drawWifi() {
+  const devs = D.devices, q = D.dns, n = devs.length, pct = (a, b) => b ? a / b * 100 : 100;
+  const good = devs.filter(d => d.sig > -70).length, fast = devs.filter(d => (d.link_tx || 0) >= 100).length, ipok = devs.filter(d => d.ip).length, weak = devs.filter(d => d.sig <= -70).length;
+  const dnsok = q.fwd + q.cached ? pct(q.fwd + q.cached - q.fail, q.fwd + q.cached) : 100;
+  const all = Math.round((pct(good, n) + pct(fast, n) + pct(ipok, n) + dnsok) / 4), g = v => v >= 90 ? 'ok' : v >= 50 ? 'slow' : 'drop';   // amber for partial, red only when under half
+  put('wBig', `${all}%<span class="sr"> Wi-Fi health</span>`);
+  put('wSub', weak ? `${gl('slow')}${weak} ${weak > 1 ? 'devices are' : 'device is'} far from the router (−70 dBm or weaker).` : `${gl('ok')}Every device has a good signal.`);
+  $('wBig').dataset.tip = 'Wi-Fi health: the average of the four checks below.'; $('wBig').tabIndex = 0;
+  put('wChk', [['Good signal', pct(good, n), `${good} of ${n}`, 'Stronger than −70 dBm'], ['Fast link', pct(fast, n), `${fast} of ${n}`, 'Linked at 100 Mbps or more'], ['Has IP', pct(ipok, n), `${ipok} of ${n}`, 'Got an address from the router'], ['DNS answered', dnsok, (dnsok >= 99.95 ? '100' : dnsok.toFixed(1)) + '%', `${q.fail} of ${(q.fwd + q.cached).toLocaleString()} lookups went unanswered`]]
+    .map(([k, v, t, tip]) => `<div tabindex="0" data-tip="${k}: ${Math.round(v)}%. ${tip}."><div class="k"><span>${k}</span></div><div class="bar"><b style="width:${v}%;background:var(--${g(v)})"></b></div><div class="v">${SI(g(v))}<span class="sr">${SW[g(v)]}: </span>${t}</div></div>`).join(''));
+  // signal: one marker per device on a dBm axis; markers that would collide stack upwards
+  const tr = $('wSwarm'), TW = tr.clientWidth; if (!TW) return;
+  const dia = innerWidth <= 760 ? 24 : 28, PAD = dia / 2 + 2, GAP = dia + 4, f = s => Math.min(1, Math.max(0, (s + 90) / 60)), px = s => PAD + f(s) * (TW - 2 * PAD), end = [];
+  const pts = devs.filter(d => d.sig).sort((a, b) => a.sig - b.sig || a.mac.localeCompare(b.mac)).map(d => { const x = px(d.sig); let l = 0; while (end[l] != null && x - end[l] < GAP) l++; end[l] = x; return { d, x, l }; });
+  const lanes = Math.max(1, end.length), hgt = lanes * GAP + 40;
+  const ph = `${TW}|` + pts.map(({ d, x, l }) => { const far = d.sig <= -70, lb = esc(d._c.label);
+    return `<button class="pt${d.band === '2.4' ? ' b24' : ''}${far ? ' weak' : ''}${d.me ? ' me' : ''}" style="left:${x.toFixed(1)}px;bottom:${8 + l * GAP}px" data-dev="${esc(d.mac)}" data-tip="${esc(`<b>${lb}</b>${d.me ? ' (you)' : ''}<br>${d.sig} dBm, ${d.band} GHz${far ? '<br>Far from the router' : ''}`)}" aria-label="${lb}, ${d.sig} dBm, ${d.band} GHz${far ? ', far from the router' : ''}">${devIcon(d, 14)}</button>`; }).join('');
+  if (tr.__h !== ph) { tr.__h = ph; tr.querySelectorAll('.pt').forEach(x => x.remove()); tr.insertAdjacentHTML('beforeend', ph.slice(ph.indexOf('|') + 1));
+    tr.style.minHeight = hgt + 'px'; tr.querySelector('.far').style.width = px(-70) + 'px';
+    $('wTicks').innerHTML = [-90, -80, -70, -60, -50, -40, -30].map(s => `<span class="${s === -70 ? 'cur' : ''}" style="left:${px(s)}px">${s === -90 ? 'Weaker' : s === -30 ? 'Stronger' : String(s).replace('-', '−')}</span>`).join(''); }
+}
+function drawRetry() {
+  // one row per band on a shared scale; one dot per device, so one device still reads as a position on the scale
+  const TH = [0, 5, 10, 15, 20, 25, 35], LB = ['0%', '5%', '10%', '15%', '20%', '25%', '35%+'], devs = D.devices;
+  put('wRet', '<span></span>' + LB.map(l => `<span class="h">${l}</span>`).join('') + D.radios.map(x => { const b = bandOf(x), ds = devs.filter(d => d.band === b);
+    return `<span class="bn">${b} GHz</span>` + TH.map((t, i) => { const a = ds.filter(d => (d.retry || 0) >= t && (i === 6 || (d.retry || 0) < TH[i + 1])), cls = i >= 5 ? ' d' : i >= 2 ? ' s' : '', show = a.slice(0, a.length > 8 ? 7 : 8);
+      return `<span class="c${a.length ? ' on' : ''}${cls}" role="img" aria-label="${b} GHz, ${LB[i]} retries: ${plural(a.length, 'device')}">${show.map(d => `<i tabindex="0" data-tip="${esc(`<b>${esc(d._c.label)}</b><br>${(d.retry || 0).toFixed(1)}% of packets resent, ${b} GHz`)}"></i>`).join('')}${a.length > show.length ? `<span style="font-size:8px">+${a.length - show.length}</span>` : ''}</span>`; }).join(''); }).join(''));
+  const bad = devs.filter(d => (d.retry || 0) >= 10).sort((a, b) => b.retry - a.retry), low = devs.filter(d => (d.retry || 0) < 5).length;
+  put('wRetN', !devs.length ? 'Nothing is connected.' : bad.length ? `${esc(bad[0]._c.label)} resends ${Math.round(bad[0].retry)}% of its packets on ${bad[0].band} GHz${bad.length > 1 ? `, and ${plural(bad.length - 1, 'other')} 10% or more` : ''}. ${low} of ${devs.length} stay under 5%.` : `${low} of ${devs.length} devices resend under 5% of packets.`);
+}
+
+/* 5. router health, ad blocker */
+function drawHealth() {
+  const r = D.router, rows = healthRows(r), crashes = crashList(), why = crashWhy(crashes[0]), used = num(r.mem_total) && num(r.mem_avail) ? r.mem_total - r.mem_avail : null, mp = rows[1][2];
+  put('rWarn', (crashes.length ? `<div class="inset xr act">${SI('drop')}<div><b><span class="sr">Problem: </span>${crashes.length} ${crashes.length === 1 ? 'crash' : 'crashes'} in the last 24 h</b><small>Last at ${clk(crashes[0][0])}. ${why ? `Cause: ${esc(why)}.` : 'The cause was not recorded.'}</small></div><button class="btn2 ghost" data-go="logs" data-lf="crash">Logs</button></div>` : '')
+    + (r.ssh && r.ssh.ok === false ? `<div class="inset xr">${SI('drop')}<div><b><span class="sr">Problem: </span>SSH is down</b><small>${esc(sshTxt(r.ssh))}</small></div></div>` : ''));
+  $('rWarn').hidden = !$('rWarn').__h;
+  put('rDuo', `<div class="xstat"><div class="k"><span>CPU</span></div><div class="bn2"><span class="xbig">${num(r.cpu) ? Math.round(r.cpu) + '%' : '—'}</span>${r.load ? `<span class="note" tabindex="0" data-tip="Load average. Above the number of cores means work is queueing.">load ${esc(r.load)}</span>` : ''}</div><div class="spk sm q t" id="rCpu" tabindex="0" data-tip="CPU, last ${(r.cpu_hist || []).length} samples">${SPK(28)}</div></div>
+    <div class="xstat"><div class="k"><span>Memory</span></div><div class="bn2"><span class="xbig">${mp == null ? '—' : Math.round(mp) + '%'}</span>${used == null ? '' : `<span class="note">${kb(used).replace(/ MB$/, / MB$/.test(kb(r.mem_total)) ? '' : ' MB')} of ${kb(r.mem_total)}</span>`}</div><div class="spk sm q t" id="rMem" tabindex="0" data-tip="Memory, last ${(r.mem_hist || []).length} samples">${SPK(28)}</div></div>`);
+  sparkInto($('rCpu'), r.cpu_hist); sparkInto($('rMem'), r.mem_hist, 50);
+  put('rBars', [rows[4], rows[2], rows[3]].map(([k, v, p]) => `<div><span>${k}</span><span class="v">${esc(v)}</span><span class="bar" role="img" aria-label="${k} ${p == null ? 'unknown' : Math.round(p) + '% used'}"><b style="width:${p == null ? 0 : Math.max(1, p)}%${p == null ? ';min-width:0' : ''}" class="${p >= 90 ? 'r' : p >= 75 ? 'y' : ''}"></b></span></div>`).join(''));
+}
+function drawAd() {
+  const a = adState(), q = D.dns; $('adOn').checked = a.on;
+  let list = '', sub;
+  if (!a.on) { put('adBig', 'Off'); sub = 'Blocks ads, trackers and malware sites for every device on your network.'; }
+  else if (a.busy && !a.count) { put('adBig', 'On'); sub = 'Downloading the block list. This takes a few seconds.'; }
+  else { const pct = q.today ? a.today / q.today * 100 : 0;
+    put('adBig', (a.today || 0).toLocaleString()); sub = `ads and trackers blocked today${a.today && q.today ? `, ${pct < 10 ? pct.toFixed(1) : Math.round(pct)}% of all lookups` : ''}`;
+    list = (a.top || []).slice(0, 3).map(([d, c]) => `<div><span class="dm" data-tip="${esc(esc(d))}">${esc(d)}</span><span class="v">${c.toLocaleString()}</span><button class="btn2 ghost" data-allow="${esc(d)}" aria-label="Allow ${esc(d)}">Allow</button></div>`).join('') || '<div><span class="note">Nothing blocked yet today.</span></div>'; }
+  put('adSub', sub + (a.msg ? `<br>${gl('drop')}${esc(a.msg)}` : '')); put('adList', list); $('adList').hidden = !list;
+  const tip = a.on && a.count ? `Block list: ${adDomains(a)}${a.busy ? ', updating' : ''}.` : ''; $('adBig').dataset.tip = tip; if (tip) $('adBig').tabIndex = 0; else $('adBig').removeAttribute('tabindex');
+  put('adDuo', `<div class="xstat"><div class="k">Lookups today</div><div class="xbig">${q.today.toLocaleString()}</div></div><div class="xstat"><div class="k">Answered from cache</div><div class="xbig">${q.cached + q.fwd ? Math.round(q.cached / (q.cached + q.fwd) * 100) + '%' : '—'}</div></div>`);
+}
+function drawDash() { drawHero(); drawChartHead(); drawChart(); drawWho(); drawWifi(); drawRetry(); drawHealth(); drawAd(); }
 
 /* ---------- clients ---------- */
 function visible() {
@@ -704,7 +808,7 @@ function render() {
 }
 let listTop = 0;
 const go = (view, mac) => {
-  tip.style.display = 'none'; S.view = view; S.fopen = false; S.md = !!mac; if (mac) S.sel = mac; saveUI(); render(); $('main').scrollTop = 0; $('detail').scrollTop = 0;
+  S.view = view; S.fopen = false; S.md = !!mac; if (mac) S.sel = mac; saveUI(); render(); $('main').scrollTop = 0; $('detail').scrollTop = 0;
   if (view === 'clients' && mac) document.querySelector('#clist li.sel')?.scrollIntoView({ block: 'nearest' });
 };
 const pick = mac => { S.sel = mac; S.md = true; listTop = $('main').scrollTop; drawFilters(); drawList(); drawDetail(); $('detail').scrollTop = 0; if ($('detail').offsetParent && !$('clist').offsetParent) $('main').scrollTop = 0; };
@@ -738,10 +842,9 @@ async function act(kind) {
 document.addEventListener('click', e => {
   const t = e.target; if (!t.closest) return;
   const v = t.closest('.rail button[data-view]'); if (v) return go(v.dataset.view);
-  const g = t.closest('[data-go]'); if (g) return go(g.dataset.go);
-  const r = t.closest('#range button'); if (r) { S.range = r.dataset.r; saveUI(); return drawBig(); }
-  const c = t.closest('#ctab button'); if (c) { S.series = c.dataset.s; return drawBig(); }
-  const b = t.closest('#bandsel button'); if (b) { S.band = b.dataset.b; return drawDash(); }
+  const g = t.closest('[data-go]'); if (g) { if (g.dataset.lf) window.LK.logsFilter = g.dataset.lf; return go(g.dataset.go); }   // data-lf: which filter Logs should open with
+  const c = t.closest('#cTab .chip'); if (c) { S.series = c.dataset.s; S.hi = null; drawChartHead(); return drawChart(); }
+  const lg = t.closest('#cLeg .lgt'); if (lg) { const k = lg.dataset.k; S.show[k] = !S.show[k]; drawChartHead(); drawChart(); return $('cLeg').querySelector(`[data-k="${k}"]`)?.focus(); }
   const tb = t.closest('[data-tab]'); if (tb) { S.tab = tb.dataset.tab; drawDetail(); return document.querySelector(`#detail [data-tab="${S.tab}"]`)?.focus(); }
   const a = t.closest('[data-act]'); if (a) return act(a.dataset.act);
   if (t.closest('[data-back]')) { S.md = false; drawFilters(); $('main').scrollTop = listTop; return (document.querySelector('#clist li.sel') || $('q')).focus({ preventScroll: true }); }
@@ -762,7 +865,6 @@ document.addEventListener('keydown', e => {
 document.addEventListener('change', e => {
   const t = e.target;
   if (t.id === 'adOn' || t.id === 'adOn2') return toggleAd(t.checked);
-  if (t.id === 'showConn') return drawBig();
   if (t.id === 'daySel') { dayPick = t.value; return drawDays(); }
   if (t.dataset.band) S.bands[t.dataset.band] = t.checked;
   else if (t.dataset.type) S.types[t.dataset.type] = t.checked;
@@ -773,25 +875,23 @@ document.addEventListener('change', e => {
 $('q').addEventListener('input', e => { S.q = e.target.value.trim(); drawList(); });
 const themeLabel = () => { const dark = root.dataset.theme === 'dark'; $('theme').setAttribute('aria-label', `Switch to ${dark ? 'light' : 'dark'} theme`); document.querySelector('meta[name=theme-color]').content = dark ? '#1B1C1F' : '#FFFFFF'; };
 $('redact').addEventListener('click', () => { setRedact(!root.classList.contains('redact')); saveUI(); });
-$('theme').addEventListener('click', () => { root.dataset.theme = root.dataset.theme === 'dark' ? 'light' : 'dark'; themeLabel(); saveUI(); if (S.view === 'settings') render(); });
+$('theme').addEventListener('click', () => { root.dataset.theme = root.dataset.theme === 'dark' ? 'light' : 'dark'; themeLabel(); saveUI(); if (S.view === 'settings') render(); if (S.view === 'dash' && D) drawChart(); });
 $('allowForm').addEventListener('submit', e => {
   e.preventDefault(); const d = $('allowIn').value.trim().toLowerCase().replace(/^https?:\/\//, '').replace(/[/:].*$/, '');
   if (!DOMAIN.test(d) || d.length > 253) { $('allowErr').textContent = 'Enter a domain like example.com.'; return $('allowIn').focus(); }
   $('allowErr').textContent = ''; $('allowIn').value = ''; allowDomain(d, true);
 });
 $('signout').addEventListener('click', () => { document.cookie = 'nd_key=; path=/; max-age=0; SameSite=Strict'; keyTried = false; $('keyin').value = ''; showKey('Signed out. Enter the key to sign back in.'); });
-$('l2ico').outerHTML = window.ND_GOOGLE_G.replace(/SZ/g, 15); $('l3ico').outerHTML = brandSvg('airtel', 15);
-const tip = $('tip');
-const showTip = e => { const p = e.target.closest?.('.pt'); if (!p) return; tip.textContent = p.dataset.tip; tip.style.display = 'block'; const r = p.getBoundingClientRect(); tip.style.left = Math.max(8, Math.min(innerWidth - tip.offsetWidth - 8, r.left + r.width / 2 - tip.offsetWidth / 2)) + 'px'; tip.style.top = Math.max(4, r.top - tip.offsetHeight - 8) + 'px'; };
-const hideTip = e => { if (e.target.closest?.('.pt')) tip.style.display = 'none'; };
-document.addEventListener('mouseover', showTip); document.addEventListener('focusin', showTip);
-document.addEventListener('mouseout', hideTip); document.addEventListener('focusout', hideTip);
-$('main').addEventListener('scroll', () => tip.style.display = 'none', { passive: true });
 // charts and the map are drawn in real pixels, so redraw them when their box changes width
 const watch = (el, fn) => { let w = 0; const f = () => { const n = el.clientWidth; if (n && n !== w) { w = n; if (D) fn(); } };
   if (window.ResizeObserver) new ResizeObserver(f).observe(el); else addEventListener('resize', f); };
-watch($('big'), drawBig); watch($('topoBox'), drawTopo);
+watch($('topoBox'), drawTopo);
+// Home: the chart fills the height the left column leaves it, so any size change redraws it; tile counts follow the width
+if (window.ResizeObserver) new ResizeObserver(() => { if (D && S.view === 'dash') { drawChart(); drawWifi(); drawWho(); } }).observe($('cPlot'));
+if (document.fonts && document.fonts.ready) document.fonts.ready.then(() => { if (D && S.view === 'dash') { drawChart(); drawWifi(); } });
 // what the newer pages (insights.js) use from here
-window.LK = { api, esc, toast, appTile, svgI, devIcon, D: () => D };
+// menus: other pages add theirs (see insights.js). logsFilter: set by a Home crash link, read and cleared by Logs.
+window.LK = { api, esc, toast, appTile, svgI, devIcon, D: () => D, logsFilter: null,
+  menus: { hrange: () => Object.keys(HR).map(k => ({ t: HR[k][2], on: S.range === k, go: () => { S.range = k; S.hi = null; saveUI(); drawChartHead(); drawChart(); } })) } };
 themeLabel(); setRedact(root.classList.contains('redact')); render(); poll();
 })();

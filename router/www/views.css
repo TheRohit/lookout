@@ -359,3 +359,209 @@
 .nv.menu button[disabled]:hover{background:none}
 .nv.menu button small{display:block; font-size:var(--fs-cap, 12px); color:var(--t3); white-space:normal; line-height:1.35; margin-top:2px; max-width:240px}
 .nv.menu button:has(small){padding-top:6px; padding-bottom:6px}
+
+/* ---------- full-width pages: the shared shell (Home first; the other pages move onto it one by one) ----------
+   .fw            page container: full width (no 1024 cap), a one-column grid of cards until told otherwise.
+                  Works on its own or on an existing .col (class="col fw").
+   .fw.lr         left column (--lcol) + wide main area; columns stretch, so both can end level
+   .side .mainc   the two card stacks inside .fw.lr; under 900 px they dissolve and the cards stack in one column
+   Cards are .card2 with a .th header; controls inside a card on these pages sit flat on the inset tone. */
+.nv{--lcol:clamp(340px,24vw,380px)}
+.nv .fw{max-width:none; margin:0; display:grid; grid-template-columns:minmax(0,1fr); gap:var(--s4); align-items:stretch; padding:var(--s4) var(--gut) 64px; font-size:var(--fs-body); line-height:20px}
+.nv .fw.lr{grid-template-columns:var(--lcol) minmax(0,1fr)}
+.nv .side,.nv .mainc{display:grid; gap:var(--s4); min-width:0; align-content:start}
+.nv .fw .card2 .chip,.nv .fw .card2 .xpill{height:32px; background:var(--inset); box-shadow:none}
+.nv .fw .card2 .chip:hover,.nv .fw .card2 .xpill:hover,.nv .fw .card2 .xpill[aria-expanded="true"]{box-shadow:0 0 0 1px var(--hair-2)}
+.nv .fw .card2 .chip.on{background:var(--t1); color:var(--tile)}
+@media (max-width:900px){
+  .nv .fw{padding-bottom:var(--s10)}
+  .nv .fw.lr{grid-template-columns:minmax(0,1fr)}
+  .nv .fw.lr > .side,.nv .fw.lr > .mainc{display:contents}
+}
+@media (max-width:760px){ .nv .fw{padding-top:var(--s3)} }
+@media (max-width:760px),(pointer:coarse){ .nv .fw .card2 .chip,.nv .fw .card2 .xpill{height:36px} }
+
+/* shared small parts */
+.nv.menu .ck{box-sizing:content-box}
+.nv .sr{position:absolute; width:1px; height:1px; overflow:hidden; clip-path:inset(50%); white-space:nowrap}
+.nv .gl{display:inline-flex; vertical-align:-2px; margin-right:6px}
+.nv .hlink{border:0; background:none; padding:0; font:inherit; color:var(--t1); font-weight:500; cursor:pointer; border-radius:4px; text-decoration:underline; text-decoration-color:var(--hair-2); text-underline-offset:3px}
+.nv .hlink:hover{text-decoration-color:currentColor}
+.nv .gwdev{width:28px; height:28px; border-radius:8px; background:var(--inset); display:grid; place-items:center; color:var(--t2); flex:none}
+/* sparkline: <div class="spk"><svg viewBox="0 0 100 H" preserveAspectRatio="none"><polygon/><polyline/></svg><i></i></div> */
+.nv .spk{position:relative; height:48px}
+.nv .spk svg{position:absolute; inset:0; width:100%; height:100%; overflow:visible}
+.nv .spk polyline{fill:none; stroke:var(--cat-1); stroke-width:1.5; stroke-linejoin:round; stroke-linecap:round; vector-effect:non-scaling-stroke}
+.nv .spk polygon{fill:var(--cat-1); opacity:.12}
+.nv .spk i{position:absolute; right:-4px; width:8px; height:8px; margin-top:-4px; border-radius:50%; background:var(--cat-1); box-shadow:0 0 0 2px var(--page)}
+.nv .spk.t i{box-shadow:0 0 0 2px var(--tile)}
+.nv .spk.sm{height:28px}
+.nv .spk.q polyline{stroke:var(--t2)} .nv .spk.q polygon{fill:var(--t2); opacity:.08} .nv .spk.q i{background:var(--t2); width:6px; height:6px; margin-top:-3px; right:-3px}
+/* key / value rows, two stats side by side, labelled bars */
+.nv .kv{display:grid}
+.nv .kv > div{display:flex; justify-content:space-between; align-items:center; gap:var(--s3); min-height:32px; border-top:1px solid var(--hair)}
+.nv .kv > div:first-child{border-top:0}
+.nv .kv .k{color:var(--t2); display:inline-flex; align-items:center; gap:6px; white-space:nowrap}
+.nv .kv .v{text-align:right; min-width:0; overflow:hidden; text-overflow:ellipsis; white-space:nowrap}
+.nv .kv a{color:var(--t1); font-weight:500; text-decoration:underline; text-decoration-color:var(--hair-2); text-underline-offset:3px; border-radius:4px}
+.nv .kv a:hover{text-decoration-color:currentColor}
+.nv .duo{display:grid; grid-template-columns:minmax(0,1fr) minmax(0,1fr); gap:var(--s5)}
+.nv .duo .xbig{font-size:var(--fs-stat); line-height:28px; letter-spacing:-.025em}
+.nv .duo .k{color:var(--t2); display:flex; justify-content:space-between; gap:var(--s2)}
+.nv .bn2{display:flex; align-items:baseline; justify-content:space-between; gap:var(--s2); white-space:nowrap}
+.nv .bn2 .note{white-space:nowrap}
+.nv .hb2{display:grid}
+.nv .hb2 > div{display:grid; grid-template-columns:minmax(0,1fr) auto; gap:6px var(--s3); padding:var(--s2) 0; border-top:1px solid var(--hair)}
+.nv .hb2 > div:first-child{border-top:0}
+.nv .hb2 .v{color:var(--t2); font-size:var(--fs-cap); white-space:nowrap}
+.nv .hb2 .bar{grid-column:1 / -1; height:6px; border-radius:999px; background:var(--track); overflow:hidden}
+.nv .hb2 .bar b{display:block; height:100%; min-width:3px; border-radius:999px; background:var(--t2)}
+.nv .hb2 .bar b.y{background:var(--slow)} .nv .hb2 .bar b.r{background:var(--drop)}
+.nv .inset.xr.act{grid-template-columns:18px minmax(0,1fr) auto; align-items:center}
+.nv .sw input:checked+i{background:var(--ok)}
+.nv .sw input:focus-visible+i{outline-color:var(--pin)}
+.nv .wsel{display:inline-flex; gap:2px; padding:2px; border-radius:var(--r-pill); background:var(--inset); font-size:var(--fs-micro); line-height:16px; color:var(--t3); flex:none}
+.nv .wsel span{padding:1px 7px; border-radius:var(--r-pill)}
+.nv .wsel span.on{background:var(--tile); color:var(--t1); font-weight:600; box-shadow:0 0 0 1px var(--hair-2)}
+/* chart head: series tabs, legend toggles, canvas plot with markers */
+.nv .th .chips{flex:none; margin-left:var(--s2)}
+.nv .lead{display:flex; align-items:flex-end; justify-content:space-between; gap:var(--s3) var(--s5); flex-wrap:wrap}
+.nv .lgt{display:inline-flex; align-items:center; gap:6px; height:28px; padding:0 10px 0 8px; border:0; border-radius:var(--r-pill); background:none; color:var(--t1); font-size:var(--fs-cap); cursor:pointer; white-space:nowrap}
+.nv .lgt i{width:12px; height:3px; border-radius:2px; background:var(--c); flex:none}
+.nv .lgt i.bar{width:3px; height:10px; box-shadow:5px 0 0 var(--c), -5px 0 0 var(--c); margin:0 5px}
+.nv .lgt:hover{background:var(--inset)}
+.nv .lgt:focus-visible{outline:2px solid var(--pin); outline-offset:2px}
+.nv .lgt[aria-pressed="false"]{color:var(--t3); text-decoration:line-through}
+.nv .lgt[aria-pressed="false"] i{background:none; box-shadow:inset 0 0 0 1px var(--t3)}
+.nv .lgt[aria-pressed="false"] i.bar{box-shadow:inset 0 0 0 1px var(--t3), 5px 0 0 var(--track), -5px 0 0 var(--track)}
+.nv .lgs{display:flex; flex-wrap:wrap; gap:0 var(--s1); margin:0 -8px -4px 0}
+.nv .plot{position:relative; height:268px; margin-top:var(--s1)}
+.nv .plot canvas{position:absolute; inset:0; width:100%; height:100%; border-radius:8px; cursor:crosshair; touch-action:pan-y}
+.nv .plot canvas:focus-visible{outline:2px solid var(--pin); outline-offset:4px}
+.nv .mark{position:absolute; top:0; width:24px; height:24px; margin-left:-12px; padding:0; border:0; border-radius:50%; background:var(--tile); display:grid; place-items:center; cursor:pointer}
+/* devices along a signal axis */
+.nv .swarm{position:relative; margin-top:var(--s2)}
+.nv .swarm .far{position:absolute; left:0; top:0; bottom:0; border-right:1px dashed var(--line-2); background:linear-gradient(to right, transparent, color-mix(in srgb, var(--slow) 9%, transparent)); border-radius:8px 0 0 0; pointer-events:none}
+.nv .swarm .far span{position:absolute; left:0; top:0; font-size:var(--fs-micro); line-height:14px; color:var(--t3); white-space:nowrap}
+.nv .swarm .ax{position:absolute; left:0; right:0; bottom:0; height:2px; border-radius:2px; background:var(--track)}
+.nv .pt{position:absolute; width:var(--d,28px); height:var(--d,28px); margin-left:calc(var(--d,28px) / -2); padding:0; border-radius:50%; border:0; background:var(--tile); color:var(--t2); box-shadow:0 0 0 1.5px var(--hair-2); cursor:pointer; display:grid; place-items:center; transition:transform .12s}
+.nv .pt > *{width:14px; height:14px; pointer-events:none}
+.nv .pt.b24{box-shadow:none; outline:1.5px dashed var(--t3); outline-offset:-1px}
+.nv .pt.weak{box-shadow:0 0 0 2px var(--slow)}
+.nv .pt.b24.weak{outline-color:var(--slow)}
+.nv .pt.me{z-index:1}
+.nv .pt.me::after{content:"You"; position:absolute; top:-7px; right:-14px; padding:0 5px; border-radius:999px; background:var(--t1); color:var(--tile); font-size:10px; line-height:14px; font-weight:600}
+.nv .pt:hover,.nv .pt:focus-visible{transform:scale(1.14); z-index:2}
+.nv .pt:focus-visible{outline:2px solid var(--pin); outline-offset:2px}
+.nv .sticks{position:relative; height:16px; margin-top:var(--s2); font-size:var(--fs-micro); line-height:14px; color:var(--t3)}
+.nv .sticks span{position:absolute; top:0; transform:translateX(-50%); white-space:nowrap}
+.nv .sticks span.cur{color:var(--t1); font-weight:600}
+.nv .sticks span:first-child{left:0 !important; transform:none} .nv .sticks span:last-child{left:auto !important; right:0; transform:none}
+.nv .lg i.ring{background:none; box-shadow:inset 0 0 0 1.5px var(--t2)}
+.nv .lg i.dash{background:none; border:1.5px dashed var(--t2)}
+.nv .lg i.weak{background:none; box-shadow:inset 0 0 0 2px var(--slow)}
+/* retries: one row per band on a shared scale, one dot per device */
+.nv .rgrid{display:grid; grid-template-columns:52px repeat(7,minmax(0,1fr)); gap:var(--s1); align-items:center}
+.nv .rgrid .h{font-size:var(--fs-micro); line-height:14px; color:var(--t3); text-align:center; white-space:nowrap}
+.nv .rgrid .bn{font-size:var(--fs-cap); color:var(--t2); white-space:nowrap}
+.nv .rgrid .c{height:36px; border-radius:var(--r-ctl); background:var(--inset); display:flex; flex-wrap:wrap; align-items:center; align-content:center; justify-content:center; gap:3px; padding:0 4px; line-height:8px; min-width:0; font-size:var(--fs-micro); color:var(--t2)}
+.nv .rgrid .c.on{background:color-mix(in srgb, var(--ok) 14%, var(--inset))}
+.nv .rgrid .c.on.s{background:color-mix(in srgb, var(--slow) 18%, var(--inset))}
+.nv .rgrid .c.on.d{background:color-mix(in srgb, var(--drop) 18%, var(--inset))}
+.nv .rgrid .c i{width:8px; height:8px; border-radius:50%; background:var(--ok); flex:none}
+.nv .rgrid .c.s i{background:var(--slow)} .nv .rgrid .c.d i{background:var(--drop)}
+.nv .rgrid .c i:hover,.nv .rgrid .c i:focus-visible{box-shadow:0 0 0 2px var(--tile), 0 0 0 3.5px var(--t1); outline:0}
+
+/* ---------- Home: left column (router, health, ad blocker), wide main area (traffic, glance row, Wi-Fi) ---------- */
+.nv .hv2 .num{font-size:48px}
+.nv .hv2 .cap{display:flex; flex-wrap:wrap; gap:2px var(--s4)}
+.nv .hv2 .cap > span{display:inline-flex; align-items:center; white-space:nowrap}
+.nv .hv2 .gl{margin-right:6px; vertical-align:0}
+.nv .lat3{display:grid; grid-template-columns:repeat(3,minmax(0,1fr)); gap:var(--s2)}
+.nv .lat3 > span{display:flex; align-items:center; justify-content:center; gap:6px; height:32px; border-radius:var(--r-ctl); background:var(--inset); color:var(--t1); font-weight:500; white-space:nowrap}
+.nv .hnow{min-width:0; display:grid; gap:var(--s2)}
+.nv .hnow .row{display:flex; align-items:baseline; justify-content:space-between; gap:var(--s3)}
+.nv .hrate{display:flex; align-items:baseline; gap:var(--s5); font-size:var(--fs-stat); line-height:28px; font-weight:600; letter-spacing:-.03em; white-space:nowrap}
+.nv .hrate span{display:inline-flex; align-items:baseline; gap:6px}
+.nv .hrate svg{width:16px; height:16px; align-self:center; fill:none; stroke-width:2.4; stroke-linecap:round; stroke-linejoin:round}
+.nv .hrate .dn svg{stroke:var(--cat-1)} .nv .hrate .up svg{stroke:var(--cat-2)}
+.nv .hrate small{font-size:var(--fs-title); font-weight:500; color:var(--t2); letter-spacing:0; margin-left:calc(var(--s3) * -1)}
+.nv .hv2 .spk{height:40px} .nv .hv2 .spk.sm{height:28px}
+.nv .adl{display:grid}
+.nv .adl > div{display:grid; grid-template-columns:minmax(0,1fr) 44px auto; gap:var(--s3); align-items:center; min-height:36px; border-top:1px solid var(--hair)}
+.nv .adl > div:first-child{border-top:0}
+.nv .adl .dm{overflow:hidden; text-overflow:ellipsis; white-space:nowrap}
+.nv .adl .v{text-align:right; color:var(--t2); font-size:var(--fs-cap)}
+.nv .adl .btn2.ghost{height:28px; padding:0 12px; font-size:var(--fs-cap)}
+/* the chart takes whatever height keeps both columns level (about 370 px at 1440 wide) */
+.nv .hv2 .mainc{grid-template-rows:minmax(0,1fr) auto auto}
+.nv .hv2 .side{grid-template-rows:auto auto minmax(min-content,1fr)}   /* and when the left column is the short one (ad blocker off), its last card takes the slack */
+.nv .hv2 .plot{flex:1 1 auto; height:auto; min-height:320px}
+/* the glance row: radios, top devices, top apps */
+.nv .tops{display:grid; grid-template-columns:minmax(248px,.62fr) minmax(0,1fr) minmax(0,1fr); gap:var(--s6)}
+.nv .tg{display:flex; flex-direction:column; gap:var(--s3); min-width:0}
+.nv .tg + .tg{border-left:1px solid var(--hair); padding-left:var(--s6)}
+.nv .tiles{display:grid; grid-template-columns:repeat(var(--n,5),minmax(0,1fr)); gap:var(--s1)}
+.nv .tile{display:flex; flex-direction:column; align-items:center; gap:6px; min-width:0; padding:var(--s2) 2px; border:0; background:none; border-radius:var(--r-in); font:inherit; color:inherit; cursor:pointer; transition:background .12s}
+.nv .tile:hover{background:var(--inset)}
+.nv .tile:focus-visible{outline:2px solid var(--pin); outline-offset:2px}
+.nv .tile .sq{position:relative; width:44px; height:44px; border-radius:12px; display:grid; place-items:center; background:var(--inset); color:var(--t2); flex:none; margin-bottom:2px}
+.nv .tile:hover .sq.dv{background:var(--track)}
+.nv .tile .atile.sq{box-shadow:none; overflow:hidden} :root[data-theme="dark"] .nv .tile .atile.sq,.nv .tile .atile.sq.bd{box-shadow:inset 0 0 0 1px var(--hair-2)}
+.nv .tile .you{position:absolute; top:-6px; right:-10px; font-size:10px; line-height:14px; padding:0 5px; border-radius:999px; background:var(--t1); color:var(--tile); font-weight:600; font-style:normal}
+.nv .tile .badge{position:absolute; right:-7px; bottom:-5px; width:20px; height:20px; border-radius:6px; box-shadow:0 0 0 2px var(--tile) !important}
+.nv .tile:hover .badge{box-shadow:0 0 0 2px var(--inset) !important}
+.nv .tile .v{font-size:var(--fs-cap); line-height:16px; font-weight:500; white-space:nowrap}
+.nv .tile.idle .v{color:var(--t3); font-weight:400}
+.nv .tile .nm{font-size:var(--fs-micro); line-height:14px; color:var(--t2); text-align:center; max-width:100%; overflow-wrap:anywhere; display:-webkit-box; -webkit-box-orient:vertical; -webkit-line-clamp:2; overflow:hidden; min-height:28px}
+.nv .rad{display:grid}
+.nv .rad > button{display:grid; grid-template-columns:36px minmax(0,1fr); gap:2px var(--s3); align-items:center; text-align:left; border:0; background:none; font:inherit; color:inherit; cursor:pointer; padding:var(--s3) var(--s2); margin:0 calc(var(--s2) * -1); border-radius:var(--r-in); transition:background .12s}
+.nv .rad > button:hover{background:var(--inset)}
+.nv .rad > button:focus-visible{outline:2px solid var(--pin); outline-offset:-2px}
+.nv .rad > button + button{margin-top:2px}
+.nv .rad .sq{grid-row:1 / span 3; align-self:start; width:36px; height:36px; border-radius:10px; background:var(--inset); display:grid; place-items:center; color:var(--t2)}
+.nv .rad > button:hover .sq{background:var(--track)}
+.nv .rad .l1{display:flex; justify-content:space-between; gap:var(--s2); white-space:nowrap}
+.nv .rad .l1 b{font-weight:600}
+.nv .rad .l1 span{color:var(--t2)}
+.nv .rad .l1,.nv .rad .l2{grid-column:2}
+.nv .rad .l2 + .l2{margin-top:6px}
+.nv .rad .l2{display:flex; align-items:center; justify-content:space-between; gap:var(--s2); color:var(--t3); font-size:var(--fs-cap); white-space:nowrap; min-width:0}
+.nv .rad .l2 > span:first-child{overflow:hidden; text-overflow:ellipsis}
+/* Wi-Fi card: retries | health, then the signal strip */
+.nv .wrow{display:grid; grid-template-columns:minmax(0,1fr) minmax(0,1fr); gap:var(--s8)}
+.nv .wcol{display:flex; flex-direction:column; gap:var(--s3); min-width:0}
+.nv .wcol + .wcol{border-left:1px solid var(--hair); padding-left:var(--s8)}
+.nv .hscore{display:flex; align-items:baseline; gap:var(--s3); flex-wrap:wrap}
+.nv .c4{display:grid; grid-template-columns:repeat(4,minmax(0,1fr)); gap:var(--s4)}
+.nv .c4 > div{display:grid; gap:6px; min-width:0; border-radius:6px}
+.nv .c4 .k{display:flex; align-items:center; gap:6px; color:var(--t2); font-size:var(--fs-cap); white-space:nowrap}
+.nv .c4 .k span{overflow:hidden; text-overflow:ellipsis; min-width:0}
+.nv .c4 .bar{height:6px; border-radius:999px; background:var(--track); overflow:hidden}
+.nv .c4 .bar b{display:block; height:100%; border-radius:999px}
+.nv .c4 .v{font-weight:500; display:flex; align-items:center; gap:6px; white-space:nowrap}
+.nv .sigh{display:flex; align-items:center; gap:var(--s1) var(--s4); flex-wrap:wrap; border-top:1px solid var(--hair); padding-top:var(--s4)}
+.nv .sigh h2{font-size:var(--fs-title); line-height:20px; font-weight:600; margin:0}
+@media (max-width:1180px){ .nv .tops{grid-template-columns:minmax(0,1fr) minmax(0,1fr)} .nv .tops .tg:first-child{grid-column:1 / -1} .nv .tops .tg:nth-child(2){border-left:0; padding-left:0} .nv .rad{grid-template-columns:1fr 1fr; column-gap:var(--s6)} .nv .rad > button + button{margin-top:0} }
+@media (max-width:900px){
+  .nv .hv2 .plot{flex:none; height:320px}
+  #cardR{order:1} #cardT{order:2} #cardTop{order:3} #cardW{order:4} #cardH{order:5} #cardA{order:6}
+}
+@media (max-width:760px){
+  .nv .th .chips{margin:0; order:3; flex:1 1 100%; flex-wrap:wrap; overflow:visible; -webkit-mask-image:none; mask-image:none; padding:0}
+  .nv .plot{height:224px}
+  .nv .hv2 .plot{min-height:224px; height:224px; flex:none}
+  .nv .pt{--d:24px} .nv .pt > *{width:12px; height:12px}
+  .nv .tops{grid-template-columns:minmax(0,1fr); gap:var(--s4)}
+  .nv .tg + .tg,.nv .tops .tg:nth-child(2){border-left:0; padding-left:0; border-top:1px solid var(--hair); padding-top:var(--s4)}
+  .nv .rad{grid-template-columns:1fr}
+  .nv .wrow{grid-template-columns:minmax(0,1fr); gap:var(--s4)}
+  .nv .wcol + .wcol{border-left:0; padding-left:0; border-top:1px solid var(--hair); padding-top:var(--s4)}
+  .nv .c4{grid-template-columns:repeat(2,minmax(0,1fr))}
+  .nv .rgrid{grid-template-columns:44px repeat(7,minmax(0,1fr)); gap:3px}
+  .nv .rgrid .c{padding:0 2px; gap:2px} .nv .rgrid .c i{width:6px; height:6px}
+}
+@media (max-width:760px),(pointer:coarse){
+  .nv .lgt{height:36px}
+  .nv .adl .btn2.ghost{height:32px}
+}
