@@ -80,6 +80,17 @@ local lm = os.date("!%a, %d %b %Y %H:%M:%S GMT", st.mtime)
 local TYPES = { html = "text/html; charset=utf-8", js = "text/javascript; charset=utf-8", css = "text/css; charset=utf-8",
                 svg = "image/svg+xml", png = "image/png", ico = "image/x-icon", json = "application/json", woff2 = "font/woff2" }
 local h = { ["Content-Type"] = TYPES[path:match("%.(%w+)$") or ""] or "application/octet-stream", ["Last-Modified"] = lm, ["Cache-Control"] = "no-cache" }
+-- Caches in between (Cloudflare's Browser Cache TTL) can override "no-cache" and keep old scripts for
+-- hours. So the page is never cached, and it asks for each script and stylesheet by a version
+-- (its file time): a changed file gets a new address, and a versioned address never changes.
+if path == "/index.html" then
+  local f = io.open(WWW .. path, "rb"); local body = f:read("*a"); f:close()
+  body = body:gsub('(src="([%w%-_]+%.js)")', function(all, file) local t = fs.stat(WWW .. "/" .. file); return t and ('src="' .. file .. "?v=" .. t.mtime .. '"') or all end)
+  body = body:gsub('(href="([%w%-_]+%.css)")', function(all, file) local t = fs.stat(WWW .. "/" .. file); return t and ('href="' .. file .. "?v=" .. t.mtime .. '"') or all end)
+  h["Last-Modified"] = nil; h["Cache-Control"] = "no-store"
+  return send("200 OK", h, method == "HEAD" and "" or body)
+end
+if query == "v=" .. st.mtime then h["Cache-Control"] = "public, max-age=31536000, immutable" end
 if hdr["if-modified-since"] == lm then return send("304 Not Modified", h, "") end
 local f = io.open(WWW .. path, "rb"); local body = f:read("*a"); f:close()
 send("200 OK", h, method == "HEAD" and "" or body)
