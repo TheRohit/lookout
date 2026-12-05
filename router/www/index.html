@@ -1,0 +1,679 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="color-scheme" content="light dark">
+<meta name="theme-color" content="#FFFFFF">
+<title>lookout</title>
+<script>try{document.documentElement.dataset.theme=JSON.parse(localStorage.getItem('nd_ui')||'{}').theme||(matchMedia('(prefers-color-scheme:dark)').matches?'dark':'light')}catch(e){}</script>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600&display=swap" rel="stylesheet">
+<style>
+:root{
+  color-scheme:light;
+  --page:#F4F5F7; --card:#FFFFFF; --soft:#F3F4F7; --hover:#EEF1F6;
+  --line:#E9EBEF; --line-2:#D5D9E0;
+  --t1:#212327; --t2:#5B626C; --t3:#70767F;
+  --blue:#006FFF; --blue-soft:#E5F0FF; --blue-fill:#BFD9FF;
+  --purple:#8E6CF0; --purple-fill:#E4DCFD;
+  --green:#38C46A; --green-bar:#7AD69A; --red:#EF5A5A; --yellow:#F2B33D; --cyan:#1DB5C4;
+  --green-t:#1A8544; --red-t:#D23535; --yellow-t:#96610F;
+  --shade:rgba(15,17,21,.45);
+  --font:"Inter",system-ui,-apple-system,"Segoe UI",Roboto,sans-serif;
+  --sab:env(safe-area-inset-bottom,0px); --sal:env(safe-area-inset-left,0px); --sar:env(safe-area-inset-right,0px);
+}
+:root[data-theme="dark"]{
+  color-scheme:dark;
+  --page:#121315; --card:#1B1C1F; --soft:#232428; --hover:#292B30;
+  --line:#2A2C31; --line-2:#3A3D45;
+  --t1:#E8E9EB; --t2:#A9AFB7; --t3:#8A9099;
+  --blue:#4A95FF; --blue-soft:rgba(74,149,255,.16); --blue-fill:rgba(74,149,255,.35);
+  --purple:#A285FF; --purple-fill:rgba(162,133,255,.28);
+  --green:#3FD072; --green-bar:#2E9E57;
+  --green-t:#4FD883; --red-t:#FF7F7F; --yellow-t:#F2B33D;
+  --shade:rgba(0,0,0,.6);
+}
+*,*::before,*::after{box-sizing:border-box}
+[hidden]{display:none !important}
+html,body{margin:0; height:100%; background:var(--page)}
+body{font-family:var(--font); font-size:13px; line-height:1.4; color:var(--t1); font-variant-numeric:tabular-nums; -webkit-font-smoothing:antialiased; -webkit-text-size-adjust:100%; overflow:hidden}
+button,input{font:inherit; color:inherit}
+button{-webkit-tap-highlight-color:transparent; touch-action:manipulation}
+:focus-visible{outline:2px solid var(--blue); outline-offset:2px}
+:focus:not(:focus-visible){outline:none}
+.app{height:100vh; height:100dvh; display:grid; grid-template-rows:auto minmax(0,1fr); background:var(--page)}
+
+/* ---------- top bar ---------- */
+.top{display:flex; align-items:stretch; min-height:48px; background:var(--card); border-bottom:1px solid var(--line); padding:env(safe-area-inset-top,0px) var(--sar) 0 var(--sal)}
+.site{display:flex; align-items:center; gap:8px; padding:0 14px; width:210px; border-right:1px solid var(--line); font-weight:500}
+.site .dot{width:16px; height:16px; border-radius:50%; background:rgba(56,196,106,.16); display:grid; place-items:center}
+.site .dot i{width:7px; height:7px; border-radius:50%; background:var(--green)}
+.apptab{display:flex; align-items:center; gap:8px; padding:0 16px; color:var(--blue); font-weight:500; font-size:14px}
+.apptab .ring{width:16px; height:16px; border-radius:50%; border:4px solid var(--blue)}
+.logo{margin:0; padding:0 16px; align-self:center; font:600 6.4px/1.02 ui-monospace,SFMono-Regular,Menlo,Consolas,monospace; color:var(--t1); white-space:pre; letter-spacing:0; user-select:none}
+.logo.big{padding:0; margin:0 0 18px; font-size:11px; line-height:1.05; color:var(--blue); text-align:left}
+.brand{flex:1; min-width:0; display:flex; align-items:center; justify-content:center; color:var(--t3); font-weight:600; letter-spacing:.01em; white-space:nowrap; overflow:hidden}
+.tright{display:flex; align-items:center; gap:8px; padding:0 12px; margin-left:auto}
+.iconbtn{width:32px; height:32px; border-radius:50%; border:0; background:none; color:var(--t2); display:grid; place-items:center; cursor:pointer; flex:none}
+.iconbtn:hover{background:var(--hover)}
+#redact .eye-off,.redact #redact .eye-on{display:none}
+.redact #redact .eye-off{display:block}
+.redact #redact{color:var(--blue); background:var(--hover)}
+nd-r{transition:filter .15s}
+.redact nd-r{filter:blur(5px); user-select:none}
+.redact .sen{filter:url(#ndblur); user-select:none}
+.pill{display:inline-flex; align-items:center; gap:6px; height:26px; padding:0 10px; border-radius:999px; background:var(--soft); color:var(--t2); font-size:12px; white-space:nowrap}
+.pill .d{width:7px; height:7px; border-radius:50%; background:var(--green); box-shadow:0 0 0 3px rgba(56,196,106,.18)}
+.pill#live:not(.bad){display:none} /* only shown when the router stops answering */
+.pill.bad .d{background:var(--red); box-shadow:0 0 0 3px rgba(239,90,90,.18)}
+
+/* ---------- shell ---------- */
+.body{display:grid; grid-template-columns:52px minmax(0,1fr); min-height:0}
+.rail{background:var(--card); border-right:1px solid var(--line); display:flex; flex-direction:column; align-items:center; padding:10px 0; gap:2px; padding-left:var(--sal)}
+.rail button{width:38px; height:38px; border-radius:9px; border:0; background:none; color:var(--t3); display:grid; place-items:center; cursor:pointer; position:relative; flex:none}
+.rail button span{display:none}
+.rail button:hover{color:var(--t1); background:var(--hover)}
+.rail button.on{color:var(--blue); background:var(--blue-soft)}
+.rail svg{width:20px; height:20px; fill:none; stroke:currentColor; stroke-width:1.5; stroke-linecap:round; stroke-linejoin:round}
+.rail .sp{flex:1}
+.rail button:hover::after,.rail button:focus-visible::after{content:attr(data-tip); position:absolute; left:46px; top:50%; transform:translateY(-50%); background:var(--t1); color:var(--card); padding:5px 8px; border-radius:6px; font-size:12px; white-space:nowrap; z-index:40; pointer-events:none}
+main{overflow:auto; min-height:0; min-width:0; overscroll-behavior:contain; padding-right:var(--sar)}
+.view{display:none; padding:14px; gap:12px; min-width:0} .view.on{display:grid}
+.card{background:var(--card); border:1px solid var(--line); border-radius:10px; min-width:0}
+.pad{padding:14px 16px}
+.muted{color:var(--t2)} .dim{color:var(--t3)} .blue{color:var(--blue)} .green{color:var(--green-t)} .red{color:var(--red-t)} .yellow{color:var(--yellow-t)}
+.small{font-size:12px} .nowrap{white-space:nowrap} .brk{overflow-wrap:anywhere} .mono{font-family:ui-monospace,SFMono-Regular,Menlo,Consolas,monospace; font-size:11.5px}
+.grow{flex:1}
+a.lnk{color:var(--blue); text-decoration:none; cursor:pointer} a.lnk:hover{text-decoration:underline}
+.linkbtn{border:0; background:none; padding:0; cursor:pointer; color:inherit; display:inline-flex; align-items:center; gap:2px; border-radius:4px}
+.linkbtn:hover{color:var(--blue)}
+.inl{display:inline-flex; align-items:center; gap:6px}
+svg.li{fill:none; stroke:currentColor; stroke-width:1.5; stroke-linecap:round; stroke-linejoin:round; display:block}
+svg.brand{stroke:none; display:block} img.bimg{display:block; border-radius:4px}
+.seg{display:inline-flex; background:var(--soft); border-radius:8px; padding:3px; flex:none}
+.seg button{border:0; background:none; height:26px; padding:0 10px; border-radius:6px; cursor:pointer; color:var(--t2); white-space:nowrap}
+.seg button:hover{color:var(--t1)}
+.seg button.on{background:var(--card); color:var(--blue); box-shadow:0 0 0 1px var(--line)}
+.btn{height:32px; padding:0 14px; border-radius:8px; border:1px solid var(--line-2); background:var(--card); cursor:pointer; font-weight:500; white-space:nowrap; display:inline-flex; align-items:center; justify-content:center; gap:6px; text-decoration:none; color:var(--t1)}
+.btn:hover{background:var(--hover)}
+.btn.pri{background:var(--blue); color:#fff; border-color:var(--blue)} .btn.pri:hover{filter:brightness(1.08)}
+:root[data-theme="dark"] .btn.pri{background:#1F6FE5; border-color:#1F6FE5}
+.btn.dng{color:var(--red-t)}
+.btn.dngf{background:#D23535; border-color:#D23535; color:#fff} .btn.dngf:hover{filter:brightness(1.08); background:#D23535}
+.btn[disabled],.btn[aria-disabled=true]{opacity:.6; cursor:default}
+.tag{display:inline-flex; align-items:center; height:20px; padding:0 7px; border-radius:5px; font-size:11.5px; font-weight:500; background:var(--soft); color:var(--t2); white-space:nowrap; vertical-align:middle}
+.tag.b{background:var(--blue-soft); color:var(--blue)}
+.tag.red{background:rgba(239,90,90,.14); color:var(--red-t)} .tag.yel{background:rgba(242,179,61,.18); color:var(--yellow-t)}
+
+/* ---------- dashboard ---------- */
+#v-dash{grid-template-columns:300px minmax(0,1fr); align-items:start}
+.side,.maincol{display:grid; gap:12px; align-items:start; align-content:start; min-width:0}
+.maincol{container-type:inline-size}
+#dnsCard{order:9}
+.gw-head{display:flex; align-items:center; gap:10px; font-weight:500; font-size:14px}
+.gw-head b{font-weight:500; min-width:0; overflow:hidden; text-overflow:ellipsis; white-space:nowrap}
+.gw-dev{width:58px; height:12px; border-radius:3px; flex:none; background:linear-gradient(90deg,#2a2d33 0 70%,#c9ced6 70% 100%)}
+:root[data-theme="dark"] .gw-dev{background:linear-gradient(90deg,#d5d9df 0 70%,#5d636c 70% 100%)}
+.gw-head .iconbtn{margin:-4px -6px -4px auto}
+.counts{display:flex; align-items:center; gap:14px; margin:12px 0 6px; flex-wrap:wrap}
+.counts span{display:inline-flex; align-items:center; gap:6px}
+.counts b{font-weight:600}
+.counts svg{width:16px; height:16px; fill:none; stroke:var(--blue); stroke-width:1.5; stroke-linecap:round; stroke-linejoin:round}
+.rows{display:grid; grid-template-columns:auto minmax(0,1fr); gap:0 12px; align-items:center}
+.rows > *{padding:6px 0}
+.rows .v{text-align:right; color:var(--t2); overflow-wrap:anywhere}
+.rows .small{font-size:12px; color:var(--t3)}
+.isp{display:flex; align-items:center; gap:6px; color:var(--blue)}
+.isp svg{width:15px; height:15px; flex:none; align-self:center}
+.thru{display:flex; gap:10px; justify-content:flex-end; color:var(--blue) !important; white-space:nowrap}
+svg.mini{display:block; width:100%; height:34px; margin:4px 0 10px}
+.lat{display:grid; grid-template-columns:repeat(3,minmax(0,1fr)); gap:6px}
+.lat span{display:flex; align-items:center; justify-content:center; gap:6px; height:30px; border-radius:7px; background:var(--soft); color:var(--t2); font-size:12.5px; white-space:nowrap}
+.lat em{font-style:normal}
+.lat svg,.lat img{width:15px; height:15px; flex:none}
+.hm{display:grid; grid-template-columns:minmax(0,1fr) auto; gap:5px 12px; align-items:center; padding:7px 0}
+.hm span{display:flex; justify-content:space-between; gap:10px; white-space:nowrap}
+.hm span em{font-style:normal; color:var(--t2); overflow:hidden; text-overflow:ellipsis}
+.hm i{display:block; height:6px; border-radius:3px; background:var(--soft); overflow:hidden}
+.hm i b{display:block; height:100%; border-radius:3px; background:var(--blue)} .hm i b.y{background:var(--yellow)} .hm i b.r{background:var(--red)}
+.hm svg{grid-column:2; grid-row:1 / span 2; width:72px; height:30px; display:block}
+.hm.wide span,.hm.wide i{grid-column:1 / -1}
+.sect-h{display:flex; align-items:center; justify-content:space-between; gap:8px; margin-bottom:8px; font-weight:500}
+.sect-h > :last-child{font-weight:400}
+.widths{display:grid; grid-template-columns:max-content repeat(4,minmax(0,1fr)); gap:6px 4px; align-items:center; font-size:12px; color:var(--t3)}
+.widths span{text-align:center; height:24px; line-height:24px; border-radius:5px}
+.widths span.sel{background:var(--blue-soft); color:var(--blue); font-weight:500}
+.widths .lbl{text-align:left; white-space:nowrap; padding-right:12px; color:var(--t2)}
+.chartbar{display:flex; flex-wrap:wrap; align-items:center; gap:8px; padding:10px 12px; border-bottom:1px solid var(--line)}
+.cleg{display:flex; flex-wrap:wrap; align-items:center; gap:8px; margin-left:auto}
+.ctl{display:inline-flex; align-items:center; gap:7px; height:32px; padding:0 10px; border-radius:8px; background:var(--soft); color:var(--t1); white-space:nowrap}
+label.ctl{cursor:pointer}
+.ctl .sw{width:10px; height:3px; border-radius:2px}
+.ctl small{color:var(--t2); font-size:13px}
+input[type=checkbox]{accent-color:var(--blue); margin:0; width:15px; height:15px; flex:none}
+.chart{padding:4px 12px 10px}
+svg.big{display:block; width:100%; height:250px}
+.gl{stroke:var(--line); stroke-width:1; shape-rendering:crispEdges}
+.axt{fill:var(--t3); font-size:11px; font-family:var(--font)}
+.cbar{fill:var(--soft)}
+.fa-d{fill:var(--blue-fill); opacity:.55} .ln-d{fill:none; stroke:var(--blue); stroke-width:1.4; stroke-linejoin:round; vector-effect:non-scaling-stroke}
+.fa-u{fill:var(--purple-fill); opacity:.7} .ln-u{fill:none; stroke:var(--purple); stroke-width:1.4; stroke-linejoin:round; vector-effect:non-scaling-stroke}
+.ln-g{fill:none; stroke:var(--green); stroke-width:1.4; stroke-linejoin:round; vector-effect:non-scaling-stroke}
+.ln-mini{fill:none; stroke:var(--blue); stroke-opacity:.5; stroke-width:1.5; vector-effect:non-scaling-stroke} .fa-none{fill:none}
+.empty{fill:var(--t3); font-size:13px; font-family:var(--font)}
+.tops{display:flex; flex-wrap:wrap; gap:14px 28px; padding:14px 16px}
+.tops .tg{min-width:0} .tops .tg:last-child{flex:1 1 240px}
+.tops h3{font-size:12.5px; font-weight:400; color:var(--t2); margin:0 0 10px}
+.tiles{display:flex; flex-wrap:wrap; gap:10px 4px; align-items:flex-start}
+.tile{display:flex; flex-direction:column; align-items:center; gap:6px; width:56px; flex:none; cursor:pointer; border:0; background:none; padding:0; border-radius:9px}
+.tile.w{width:64px}
+.tile .sq{width:38px; height:38px; border-radius:9px; border:1px solid var(--line-2); display:grid; place-items:center; background:var(--card); color:var(--t2); flex:none}
+.tile:hover .sq{border-color:var(--blue)}
+.tile .sq.on{border-color:var(--blue); color:var(--blue)}
+.tile small{font-size:11px; line-height:1.25; color:var(--t2); width:calc(100% + 10px); margin:0 -5px; text-align:center; overflow-wrap:anywhere; display:-webkit-box; -webkit-box-orient:vertical; -webkit-line-clamp:2; overflow:hidden}
+.tile small i{font-style:normal; color:var(--t3)}
+.atile{display:grid; place-items:center; border-radius:9px; overflow:hidden; flex:none}
+.atile.bd,:root[data-theme="dark"] .atile{box-shadow:inset 0 0 0 1px var(--line-2)}
+.atile.sq{width:38px; height:38px}
+.atile.mini{width:16px; height:16px; border-radius:4px}
+.atile .ltr{color:var(--t1); font-weight:700}
+.radio-row{display:grid; grid-template-columns:minmax(0,1fr) minmax(0,1fr); gap:16px 28px; padding:14px 16px 16px}
+.mt-h{display:flex; align-items:center; justify-content:space-between; gap:8px; min-height:32px; margin-bottom:8px}
+.mt-h b{font-weight:500}
+.retry,.retry-l{display:grid; grid-template-columns:repeat(7,minmax(0,1fr)); gap:3px}
+.retry-l{color:var(--t2); font-size:11.5px; line-height:16px; text-align:center; margin-bottom:6px}
+.retry div{height:14px; border-radius:3px; display:grid; place-items:center; color:#17301F; font-size:10px; font-weight:600; background:var(--soft)}
+.conn4{display:grid; grid-template-columns:repeat(4,minmax(0,1fr)); gap:10px}
+.conn4 span{display:block; min-width:0}
+.conn4 small{display:block; color:var(--t2); font-size:11.5px; line-height:16px; margin-bottom:6px; white-space:nowrap; overflow:hidden; text-overflow:ellipsis}
+.conn4 i{display:block; height:6px; margin:4px 0; border-radius:3px; background:var(--soft); overflow:hidden}
+.conn4 i b{display:block; height:100%; border-radius:3px} .conn4 i b.g{background:var(--green-bar)} .conn4 i b.y{background:var(--yellow)} .conn4 i b.r{background:var(--red)}
+.conn4 em{display:block; font-style:normal; font-weight:500; font-size:12px; margin-top:6px}
+.density{padding:14px 16px 16px; border-top:1px solid var(--line)}
+.density .ok{display:flex; align-items:flex-start; gap:8px; color:var(--green-t); margin-bottom:10px}
+.density .ok svg{width:16px; height:16px; flex:none; margin-top:1px}
+.density .ok.warnc{color:var(--yellow-t)}
+.density .ok .dim{margin-left:auto; white-space:nowrap; padding-left:8px}
+.dtrack{position:relative; height:36px; margin:0 14px}
+.dtrack .line{position:absolute; left:-14px; right:-14px; top:16px; height:4px; border-radius:2px; background:linear-gradient(90deg,#F7C9C9,#FBE3C2 30%,#EAF3D8 55%,#D6F1DF)}
+:root[data-theme="dark"] .dtrack .line{opacity:.45}
+.dtrack .pt{position:absolute; width:28px; height:28px; margin-left:-14px; padding:0; border-radius:50%; border:2px solid var(--green); background:var(--card); color:var(--t2); cursor:pointer; display:grid; place-items:center; box-shadow:0 1px 3px rgba(0,0,0,.12); transition:transform .12s}
+.dtrack .pt>*{width:14px; height:14px; display:block; pointer-events:none}
+.dtrack .pt::before{content:""; position:absolute; inset:-8px}
+.dtrack .pt:hover,.dtrack .pt:focus-visible{transform:scale(1.15); z-index:2}
+.dtrack .pt.b24{border-color:var(--cyan)}
+.dtrack .pt.weak{border-color:var(--yellow)}
+@media (prefers-reduced-motion:reduce){ .dtrack .pt{transition:none} }
+.dticks{display:flex; justify-content:space-between; color:var(--t3); font-size:11.5px; margin:6px 11px 0}
+.dticks span{width:0; display:flex; justify-content:center; white-space:nowrap}
+.tip{position:fixed; pointer-events:none; background:var(--t1); color:var(--card); padding:6px 9px; border-radius:7px; font-size:12px; z-index:60; display:none; white-space:nowrap; max-width:calc(100vw - 16px); overflow:hidden; text-overflow:ellipsis}
+
+/* ---------- clients ---------- */
+#v-clients{grid-template-columns:230px 250px minmax(0,1fr); height:100%; padding:0; gap:0}
+.pane{background:var(--card); border-right:1px solid var(--line); height:100%; overflow:auto; min-width:0}
+.pane .ph{display:flex; align-items:center; gap:8px; min-height:44px; padding:6px 12px; border-bottom:1px solid var(--line); position:sticky; top:0; background:var(--card); z-index:2}
+.pane .ph b{font-weight:500}
+.pane .ph .btn{height:28px; padding:0 10px; font-weight:400}
+.ph .r{margin-left:auto; display:flex; align-items:center; gap:8px}
+#fToggle,#fDone{display:none}
+.search{display:flex; align-items:center; gap:8px; height:34px; margin:10px 12px 6px; padding:0 10px; border-radius:8px; background:var(--soft); color:var(--t3)}
+.search:focus-within{box-shadow:0 0 0 2px var(--blue)}
+.search input{appearance:none; -webkit-appearance:none; border:0; background:none; outline:0; padding:0; flex:1; min-width:0; height:100%; color:var(--t1)}
+.search input::placeholder{color:var(--t3); opacity:1}
+.search svg{width:14px; height:14px; fill:none; stroke:currentColor; stroke-width:2; flex:none}
+.fgroup{border-bottom:1px solid var(--line); padding:10px 12px}
+.fgroup h4{margin:0 0 4px; font-size:12.5px; font-weight:500}
+.fgroup label{display:flex; align-items:center; gap:8px; min-height:28px; padding:3px 0; cursor:pointer; font-size:12.5px}
+.fgroup label span{color:var(--t3); margin-left:auto; padding-left:8px}
+.clist{list-style:none; margin:0; padding:4px 0}
+.clist li{display:flex; align-items:center; gap:8px; min-height:36px; padding:6px 12px; cursor:pointer}
+.clist li:hover{background:var(--hover)}
+.clist li.sel{background:var(--blue-soft)}
+.clist li:focus-visible{outline-offset:-2px}
+.clist li .st{width:6px; height:6px; border-radius:50%; background:var(--green); flex:none}
+.clist li .st.off{background:var(--t3)} .clist li .st.blk{background:var(--red)}
+.clist li .ic{width:16px; height:16px; color:var(--t2); flex:none}
+.clist li b{font-weight:400; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; min-width:0}
+.you{flex:none; font-style:normal; font-size:10.5px; font-weight:600; line-height:1; padding:3px 6px; border-radius:999px; background:var(--blue); color:#fff}
+.clist li.me{box-shadow:inset 3px 0 0 var(--blue)}
+.tile .sq{position:relative} .tile.me .sq{border-color:var(--blue); box-shadow:0 0 0 2px rgba(0,111,255,.18)}
+.tile .sq .you{position:absolute; top:-7px; right:-9px; padding:2px 5px; font-size:9px}
+.tag.blu{background:rgba(0,111,255,.14); color:var(--blue)}
+.node.me rect{stroke:var(--blue); stroke-width:2}
+.dtrack .pt.me{border-color:var(--blue); box-shadow:0 0 0 3px rgba(0,111,255,.25); z-index:1}
+.clist li em{margin-left:auto; font-style:normal; color:var(--t3); font-size:11.5px; white-space:nowrap; padding-left:6px}
+.clist li.offl b{color:var(--t2)}
+.clist li.empty-li{color:var(--t3); cursor:default; background:none}
+.clist li .chev{display:none; width:14px; height:14px; fill:none; stroke:var(--t3); stroke-width:2; flex:none}
+.detail{overflow:auto; height:100%; padding:12px; display:grid; gap:12px; align-content:start; min-width:0; container-type:inline-size}
+.dback{display:none}
+.dhead{display:flex; flex-wrap:wrap; align-items:center; justify-content:space-between; gap:14px 24px; padding:14px 16px}
+.dtitle{display:flex; align-items:center; gap:12px; min-width:0; flex:1 1 220px}
+.dtitle > div{min-width:0}
+.bigico{width:48px; height:48px; border-radius:12px; background:var(--soft); display:grid; place-items:center; color:var(--t2); flex:none}
+.dtitle h2{margin:0; font-size:17px; line-height:1.25; font-weight:600; overflow-wrap:anywhere}
+.dtitle p{margin:3px 0 0; color:var(--t3); font-size:12.5px}
+.dstats{display:grid; grid-template-columns:repeat(4,auto); gap:10px 24px}
+.dstats span{color:var(--t3); font-size:11.5px; white-space:nowrap}
+.dstats b{display:block; color:var(--t1); font-size:15px; font-weight:600; margin-top:2px}
+.dstats b.yellow{color:var(--yellow-t)}
+.path{display:flex; align-items:flex-start; gap:8px; padding:16px 18px 14px}
+.hop{display:flex; flex-direction:column; align-items:center; text-align:center; font-size:12px; color:var(--t3); min-width:0; flex:0 1 auto}
+.hop .hi{width:20px; height:20px; color:var(--t3); flex:none}
+.hop .hx{min-width:0; max-width:100%}
+.hop b{display:block; color:var(--t1); font-weight:500; font-size:12.5px; margin-top:6px; white-space:nowrap; overflow:hidden; text-overflow:ellipsis}
+.hop span{display:block; white-space:nowrap; overflow:hidden; text-overflow:ellipsis}
+.wire{flex:1 1 24px; min-width:24px; height:0; border-top:1.5px solid var(--green); margin-top:10px; position:relative}
+.wire span{position:absolute; bottom:4px; left:50%; transform:translateX(-50%); font-size:11px; color:var(--green-t); white-space:nowrap}
+.wire.dash{border-top:1.5px dashed var(--line-2)} .wire.dash span{color:var(--t2)}
+@container (max-width:620px){
+  .path{flex-direction:column; align-items:stretch; gap:0; padding:14px 16px}
+  .hop{flex-direction:row; align-items:center; text-align:left; gap:12px}
+  .hop b{margin-top:0}
+  .wire{flex:none; width:0; min-width:0; height:22px; border-top:0; border-left:1.5px solid var(--green); margin:3px 0 3px 9px}
+  .wire.dash{border-top:0; border-left:1.5px dashed var(--line-2)}
+  .wire span{left:22px; bottom:auto; top:50%; transform:translateY(-50%)}
+  .dstats{grid-template-columns:repeat(4,minmax(0,1fr)); flex:1 1 100%; gap:10px 12px}
+}
+@container (max-width:380px){ .dstats{grid-template-columns:repeat(2,minmax(0,1fr))} }
+.hhead{display:flex; flex-wrap:wrap; align-items:center; gap:8px; padding:12px 14px 0}
+.hhead b{font-weight:500; margin-right:6px}
+.atile.md{width:28px; height:28px; border-radius:7px}
+.atile.soft{background:var(--soft); color:var(--t2)} .atile.soft svg{stroke:currentColor; fill:none; stroke-width:1.7}
+.ulikely{display:flex; align-items:center; gap:10px; margin:10px 14px 0; padding:10px 12px; border-radius:10px; background:var(--soft); font-size:13px}
+.ugrid{display:grid; grid-template-columns:repeat(auto-fill,minmax(178px,1fr)); gap:8px; padding:12px 14px 0}
+.uchip{display:flex; align-items:center; gap:10px; min-width:0; padding:8px 10px; border:1px solid var(--line); border-radius:10px}
+.uchip>div{min-width:0; display:flex; flex-direction:column}
+.uchip b{font-weight:500; white-space:nowrap; overflow:hidden; text-overflow:ellipsis}
+.uchip>div>span{display:flex; align-items:center; gap:5px; font-size:11.5px; color:var(--t3); white-space:nowrap; overflow:hidden; text-overflow:ellipsis}
+.uchip.on>div>span{color:var(--t2)}
+.uchip .ud{width:6px; height:6px; border-radius:50%; background:var(--green); flex:none}
+.upad{margin:12px 14px 0} .unote{margin:10px 14px 12px}
+@media (max-width:600px){ .ugrid{grid-template-columns:minmax(0,1fr) minmax(0,1fr)} }
+.chipx{display:inline-flex; align-items:center; gap:6px; height:26px; padding:0 9px; border-radius:6px; background:var(--soft); color:var(--t2); font-size:12px; white-space:nowrap}
+.chipx i{width:10px; height:3px; border-radius:2px}
+.chipx .sw-g{background:var(--green)} .chipx .sw-d{background:var(--blue)} .chipx .sw-c{background:var(--cyan)} .chipx .sw-y{background:var(--yellow)}
+.health{position:relative; margin:6px 14px 0; height:112px}
+.health svg{display:block; width:100%; height:100%}
+.health p{position:absolute; inset:0; margin:0; display:grid; place-items:center; text-align:center; color:var(--t3)}
+.dayh{padding:14px 14px 0; margin-bottom:6px} .dayh>span{white-space:nowrap}
+.field.daysel{width:auto; min-width:150px; height:34px; font-weight:400}
+.daysum{margin:0; padding:0 14px 10px}
+.dapps{display:flex; flex-wrap:wrap; gap:4px 10px}
+.dapps>span{display:inline-flex; align-items:center; gap:5px; white-space:nowrap}
+.dsites{color:var(--t2); overflow-wrap:anywhere}
+.evh{margin:6px 2px 0}
+@media (max-width:600px){ #dayCard table{min-width:0} #dayCard td.nowrap{white-space:normal} #dayCard .dsites{display:none} .dapps{gap:6px} .dapps .an{display:none} }
+.sw{position:relative; display:inline-flex; width:40px; height:22px; flex:none; cursor:pointer}
+.sw input{position:absolute; inset:0; margin:0; opacity:0; cursor:pointer}
+.sw i{width:100%; height:100%; border-radius:11px; background:var(--line-2); transition:background .15s}
+.sw i::after{content:""; position:absolute; top:3px; left:3px; width:16px; height:16px; border-radius:50%; background:#fff; box-shadow:0 1px 2px rgba(0,0,0,.25); transition:transform .15s}
+.sw input:checked+i{background:var(--blue)} .sw input:checked+i::after{transform:translateX(18px)}
+.sw input:focus-visible+i{outline:2px solid var(--blue); outline-offset:2px}
+.adnum{display:flex; align-items:baseline; gap:8px; margin:2px 0 10px; flex-wrap:wrap}
+.adnum b{font-size:24px; font-weight:600; font-variant-numeric:tabular-nums; line-height:1.1}
+.adnum span{color:var(--t2); font-size:12px}
+.adtop{list-style:none; margin:0; padding:0}
+.adtop li{display:grid; grid-template-columns:minmax(0,1fr) auto auto; align-items:center; gap:10px; padding:5px 0; border-top:1px solid var(--line); font-size:12px}
+.adtop li em{font-style:normal; color:var(--t3); font-variant-numeric:tabular-nums}
+.adtop .linkbtn{color:var(--blue)}
+.admeta{margin:10px 0 0} .adoff{margin:0}
+.adallow-h{margin-top:18px} .adnote{margin:0 0 10px}
+.allowf{display:flex; gap:8px; max-width:420px} .allowf .field{height:32px}
+#allowErr{margin:6px 0 0} #allowErr:empty{display:none}
+.allowl{list-style:none; margin:10px 0 0; padding:0; max-width:420px}
+.allowl li{display:flex; align-items:center; justify-content:space-between; gap:10px; padding:6px 0; border-top:1px solid var(--line)}
+.allowl li span{overflow-wrap:anywhere}
+@media (prefers-reduced-motion:reduce){ .sw i,.sw i::after{transition:none} }
+.appsrow{display:flex; flex-wrap:wrap; gap:8px 14px; padding:10px 14px 14px; color:var(--t2); font-size:12px}
+.appsrow>span{display:flex; align-items:center; gap:6px}
+.appsrow>span em{font-style:normal; color:var(--t3)}
+.tabsx{display:flex; gap:4px; padding:10px 12px 4px; overflow-x:auto; scrollbar-width:none}
+.tabsx::-webkit-scrollbar{display:none}
+.tabsx button{border:0; background:none; height:30px; padding:0 10px; border-radius:6px; cursor:pointer; color:var(--t2); white-space:nowrap; flex:none}
+.tabsx button:hover{color:var(--t1)}
+.tabsx button.on{color:var(--blue); background:var(--blue-soft)}
+.tblwrap{overflow-x:auto; -webkit-overflow-scrolling:touch}
+table{border-collapse:collapse; width:100%}
+th{font-weight:400; color:var(--t2); font-size:12.5px; text-align:left; padding:9px 12px; border-bottom:1px solid var(--line); white-space:nowrap}
+td{padding:8px 12px; border-bottom:1px solid var(--line); font-size:12.5px; vertical-align:middle}
+th:first-child,td:first-child{padding-left:16px} th:last-child,td:last-child{padding-right:16px}
+tbody tr:last-child td{border-bottom:0}
+td.r,th.r{text-align:right}
+.t-wide{min-width:640px} .t-mid{min-width:600px}
+.warn{display:inline-block; width:14px; height:14px; margin-right:6px; vertical-align:-2px; fill:none; stroke:var(--yellow-t); stroke-width:1.8; stroke-linejoin:round; stroke-linecap:round}
+.btns{display:flex; flex-wrap:wrap; align-items:center; gap:8px; padding:12px; border-top:1px solid var(--line)}
+
+/* ---------- other views ---------- */
+#v-topo,#v-flows,#v-radios,#v-logs,#v-settings{grid-template-columns:minmax(0,1fr); align-content:start}
+.vh{display:flex; flex-wrap:wrap; align-items:baseline; gap:4px 10px; min-height:26px}
+.vh h1{font-size:16px; font-weight:500; margin:0}
+.vh .leg{display:flex; flex-wrap:wrap; gap:6px; margin-left:auto; align-self:center}
+#topoBox{padding:16px; overflow:hidden}
+svg.topo{display:block}
+.node rect{fill:var(--card); stroke:var(--line-2)}
+.node .nt{fill:var(--t1); font-size:12px; font-family:var(--font); font-weight:500} .node .ns{fill:var(--t3); font-size:10.5px; font-family:var(--font)}
+.node svg.li{color:var(--t2)}
+.node[data-dev]{cursor:pointer} .node[data-dev]:hover rect{stroke:var(--blue)}
+.node:focus{outline:none} .node:focus-visible rect{stroke:var(--blue); stroke-width:2}
+.link{fill:none; stroke:var(--line-2); stroke-width:1.5}
+.flow{fill:none; stroke-width:2; stroke-linecap:round; stroke-dasharray:2 10; animation:dash linear infinite}
+.flow.f5{stroke:var(--blue)} .flow.f24{stroke:var(--cyan)} .flow.fhot{stroke:var(--yellow)}
+@keyframes dash{to{stroke-dashoffset:-48}}
+.log tr.new td{animation:flash 1.4s ease-out}
+@keyframes flash{from{background:var(--blue-soft)}}
+.props{display:grid; grid-template-columns:max-content minmax(0,1fr); gap:8px 24px; margin:0}
+.props dt{color:var(--t2)} .props dd{margin:0; overflow-wrap:anywhere} .props a{color:var(--blue)}
+
+/* ---------- overlays ---------- */
+.toast{position:fixed; left:50%; bottom:calc(24px + var(--sab)); transform:translate(-50%,20px); opacity:0; background:var(--t1); color:var(--card); padding:10px 14px; border-radius:9px; z-index:95; transition:opacity .2s, transform .2s; pointer-events:none; width:max-content; max-width:calc(100vw - 32px); text-align:center}
+.toast.show{opacity:1; transform:translate(-50%,0)} .toast.bad{background:#D23535; color:#fff}
+.keybox{position:fixed; inset:0; background:var(--shade); display:grid; place-items:center; z-index:90; padding:16px}
+.keycard{width:min(380px,100%); display:grid; gap:10px; box-shadow:0 12px 40px rgba(0,0,0,.18)}
+.keycard h2,.dlgc h2{margin:0; font-size:16px; font-weight:600}
+.keycard p,.dlgc p{margin:0}
+.field{height:38px; width:100%; border-radius:8px; border:1px solid var(--line-2); padding:0 12px; background:var(--card); color:var(--t1)}
+.field:focus{outline:2px solid var(--blue); outline-offset:-1px; border-color:transparent}
+dialog{border:0; padding:0; background:none; color:inherit; width:min(400px,calc(100vw - 32px)); max-height:calc(100dvh - 32px); overflow:visible}
+dialog::backdrop{background:var(--shade)}
+.dlgc{display:grid; gap:10px; padding:18px; box-shadow:0 12px 40px rgba(0,0,0,.18)}
+.dlgc p{overflow-wrap:anywhere}
+.dlgb{display:flex; justify-content:flex-end; gap:8px; margin-top:6px}
+.dlgb .btn{min-width:84px}
+
+/* ---------- responsive ---------- */
+@container (max-width:760px){
+  .cleg{order:3; flex-basis:100%; margin-left:0}
+  #range{margin-left:auto}
+}
+@container (max-width:600px){
+  .radio-row{grid-template-columns:minmax(0,1fr)}
+}
+@container (max-width:440px){
+  #ctab{flex:1 1 100%} #ctab button{flex:1; padding:0 6px}
+  .cleg{display:contents}
+  .cleg .ctl{order:3}
+  #range{order:4}
+}
+@media (max-width:1100px){
+  #v-dash{grid-template-columns:minmax(0,1fr)}
+  .side{display:block; columns:2; column-gap:12px}
+  .side > .card{break-inside:avoid; margin-bottom:12px}
+  #v-clients{grid-template-columns:250px minmax(0,1fr)}
+  #fToggle,#fDone{display:inline-flex}
+  .pane.filters{display:none}
+  #v-clients.fopen .pane.filters{display:block}
+  #v-clients.fopen .pane.list{display:none}
+}
+@media (max-width:600px){
+  .brand{display:none} .logo{padding:0 14px; margin-right:auto} .logo.big{font-size:9.5px}
+  .body{grid-template-columns:minmax(0,1fr); grid-template-rows:minmax(0,1fr) auto}
+  .rail{order:2; flex-direction:row; align-items:stretch; gap:0; border-right:0; border-top:1px solid var(--line); padding:4px max(4px,var(--sar)) calc(4px + var(--sab)) max(4px,var(--sal))}
+  .rail button{flex:1 1 0; width:auto; min-width:0; height:48px; display:flex; flex-direction:column; align-items:center; justify-content:center; gap:3px; padding:0}
+  .rail button span{display:block; font-size:10px; line-height:12px; max-width:100%; overflow:hidden; text-overflow:ellipsis; white-space:nowrap}
+  .rail button.on,.rail button:hover{background:none}
+  .rail .sp{display:none}
+  .rail button::after{display:none}
+  main{padding-left:var(--sal)}
+  .view{padding:12px}
+  .pad{padding:14px}
+  .side{display:grid}
+  .side > .card{margin-bottom:0}
+  svg.big{height:210px}
+  .tops{gap:14px 20px; padding:14px}
+  .radio-row,.density{padding-left:14px; padding-right:14px}
+  .conn4{gap:8px}
+  #v-clients{grid-template-columns:minmax(0,1fr); height:auto; min-height:100%; align-content:start; padding:0}
+  .pane{height:auto; overflow:visible; border-right:0; border-bottom:1px solid var(--line)}
+  .detail{display:none; height:auto; overflow:visible}
+  #v-clients.showd .pane{display:none !important}
+  #v-clients.showd .detail{display:grid}
+  .dback{display:inline-flex; justify-self:start; height:36px; padding:0 10px 0 4px; margin:-4px 0; color:var(--blue); font-weight:500}
+  .dback svg{width:18px; height:18px; fill:none; stroke:currentColor; stroke-width:2}
+  .clist li .chev{display:block}
+  .clist li.sel{background:none}
+  .toast{bottom:calc(72px + var(--sab))}
+  .btns .grow{display:none}
+  .btns .btn{flex:1 1 auto}
+  input,.field{font-size:16px}
+  dialog{margin-top:14vh}
+}
+@media (max-width:600px),(pointer:coarse){
+  .btn{height:38px}
+  .seg button{height:36px; min-width:40px}
+  .rows a.lnk{display:inline-block; padding:10px 0; margin:-10px 0}
+  .ctl{height:38px}
+  .tabsx button{height:36px}
+  .iconbtn{width:38px; height:38px}
+  .clist li{min-height:46px}
+  .fgroup label{min-height:38px}
+  .pane .ph{min-height:50px} .pane .ph .btn{height:36px}
+  .linkbtn{min-height:36px}
+  td .linkbtn{min-height:28px}
+  input[type=checkbox]{width:18px; height:18px}
+  .search{height:40px}
+}
+@media (prefers-reduced-motion:reduce){
+  *,*::before,*::after{animation:none !important; transition:none !important; scroll-behavior:auto !important}
+}
+</style>
+</head>
+<body>
+<div class="app" id="app">
+  <header class="top">
+    <pre class="logo" role="img" aria-label="lookout">    __            __               __
+   / /___  ____  / /______  __  __/ /_
+  / / __ \/ __ \/ //_/ __ \/ / / / __/
+ / / /_/ / /_/ / ,&lt; / /_/ / /_/ / /_
+/_/\____/\____/_/|_|\____/\__,_/\__/</pre>
+    <div class="brand" id="brandTitle"></div>
+    <div class="tright">
+      <span class="pill" id="live" role="status"><span class="d"></span>Connecting</span>
+      <button class="iconbtn" id="redact" aria-pressed="false" aria-label="Hide sensitive details" title="Hide sensitive details (for screenshots)"><svg class="eye-on" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><path d="M2 12s3.6-7 10-7 10 7 10 7-3.6 7-10 7S2 12 2 12z"/><circle cx="12" cy="12" r="3"/></svg><svg class="eye-off" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><path d="M10.6 5.1A10.6 10.6 0 0 1 12 5c6.4 0 10 7 10 7a17.6 17.6 0 0 1-2.9 3.9M6.6 6.6C3.7 8.5 2 12 2 12s3.6 7 10 7a9.6 9.6 0 0 0 5.4-1.6M9.9 9.9a3 3 0 0 0 4.2 4.2M3 3l18 18"/></svg></button>
+      <button class="iconbtn" id="theme" aria-label="Switch theme" title="Switch light or dark"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6"><circle cx="12" cy="12" r="8.5"/><path d="M12 3.5a8.5 8.5 0 0 1 0 17z" fill="currentColor"/></svg></button>
+    </div>
+  </header>
+
+  <div class="body">
+    <nav class="rail" aria-label="Sections">
+      <button data-view="dash" data-tip="Dashboard" aria-label="Dashboard"><svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="M12 12 16 8M7.5 15a5 5 0 0 1 8.5-5"/></svg><span aria-hidden="true">Home</span></button>
+      <button data-view="topo" data-tip="Topology" aria-label="Topology"><svg viewBox="0 0 24 24"><circle cx="6" cy="12" r="2.5"/><circle cx="18" cy="5" r="2"/><circle cx="18" cy="12" r="2"/><circle cx="18" cy="19" r="2"/><path d="M8.5 12H16M8 10.5 16 6M8 13.5l8 4.5"/></svg><span aria-hidden="true">Topology</span></button>
+      <button data-view="radios" data-tip="Wi-Fi radios" aria-label="Wi-Fi radios"><svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="8.5"/><circle cx="12" cy="12" r="3"/></svg><span aria-hidden="true">Radios</span></button>
+      <button data-view="clients" data-tip="Client devices" aria-label="Client devices"><svg viewBox="0 0 24 24"><rect x="3" y="4" width="13" height="10" rx="1.2"/><path d="M1.5 17h16"/><rect x="17.5" y="9" width="5" height="10" rx="1"/></svg><span aria-hidden="true">Devices</span></button>
+      <button data-view="flows" data-tip="Live connections" aria-label="Live connections"><svg viewBox="0 0 24 24"><path d="M3 15c3-8 5 6 8-2s5 6 10-4"/></svg><span aria-hidden="true">Live</span></button>
+      <button data-view="logs" data-tip="Logs" aria-label="Logs"><svg viewBox="0 0 24 24"><rect x="5" y="3" width="14" height="18" rx="1.5"/><path d="M8.5 8h7M8.5 12h7M8.5 16h4"/></svg><span aria-hidden="true">Logs</span></button>
+      <div class="sp"></div>
+      <button data-view="settings" data-tip="Settings" aria-label="Settings"><svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="3"/><path d="M12 2.5v3M12 18.5v3M2.5 12h3M18.5 12h3M5.3 5.3l2.1 2.1M16.6 16.6l2.1 2.1M5.3 18.7l2.1-2.1M16.6 7.4l2.1-2.1"/></svg><span aria-hidden="true">Settings</span></button>
+    </nav>
+
+    <main id="main">
+      <!-- DASHBOARD -->
+      <section class="view" id="v-dash" aria-label="Dashboard">
+        <div class="side">
+          <div class="card pad">
+            <div class="gw-head"><span class="gw-dev"></span><b id="gwName">Router</b>
+              <button class="iconbtn" data-go="settings" aria-label="Router details"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6"><circle cx="12" cy="12" r="9"/><path d="M12 11v5M12 8h.01"/></svg></button></div>
+            <div class="counts">
+              <span title="Radios"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 11a13 13 0 0 1 18 0M6.5 14.5a8 8 0 0 1 11 0M10 18a3 3 0 0 1 4 0"/></svg><b id="cntR" aria-label="Radios">–</b></span>
+              <span title="Devices online"><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="5" width="14" height="10" rx="1"/><rect x="18" y="9" width="4" height="9" rx="1"/></svg><b id="cntC" aria-label="Devices online">–</b></span>
+              <span title="Connections tracked"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 7h13l-3-3M20 17H7l3 3"/></svg><b id="cntF" aria-label="Connections tracked">–</b></span>
+            </div>
+            <div class="rows">
+              <span class="k">Gateway IP</span><span class="v" id="gwIp">–</span>
+              <span class="k">System uptime</span><span class="v" id="sysUp">–</span>
+              <span class="k small" id="gwFw">–</span><span class="v small" id="gwSoc">–</span>
+              <span class="k isp"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path d="M3 8c6-4 12-4 18 0M3 12c6-4 12-4 18 0M3 16c6-4 12-4 18 0"/></svg>Airtel Fiber</span><span class="v"><a class="lnk" href="https://speed.cloudflare.com/" target="_blank" rel="noopener">Speed test</a></span>
+              <span class="k">WAN IP</span><span class="v" id="wanIp">–</span>
+              <span class="k">Data used today</span><span class="v" id="usage">–</span>
+              <span class="k">Throughput</span><span class="v thru" id="thru">–</span>
+            </div>
+            <svg class="mini" id="mini" viewBox="0 0 260 34" preserveAspectRatio="none" aria-hidden="true"></svg>
+            <div class="lat" aria-label="Ping times">
+              <span title="Cloudflare 1.1.1.1"><svg viewBox="0 0 24 24" width="16" height="16" style="fill:#F38020" class="brand"><path d="M16.5088 16.8447c.1475-.5068.0908-.9707-.1553-1.3154-.2246-.3164-.6045-.499-1.0615-.5205l-8.6592-.1123a.1559.1559 0 0 1-.1333-.0713c-.0283-.042-.0351-.0986-.021-.1553.0278-.084.1123-.1484.2036-.1562l8.7359-.1123c1.0351-.0489 2.1601-.8868 2.5537-1.9136l.499-1.3013c.0215-.0561.0293-.1128.0147-.168-.5625-2.5463-2.835-4.4453-5.5499-4.4453-2.5039 0-4.6284 1.6177-5.3876 3.8614-.4927-.3658-1.1187-.5625-1.794-.499-1.2026.119-2.1665 1.083-2.2861 2.2856-.0283.31-.0069.6128.0635.894C1.5683 13.171 0 14.7754 0 16.752c0 .1748.0142.3515.0352.5273.0141.083.0844.1475.1689.1475h15.9814c.0909 0 .1758-.0645.2032-.1553l.12-.4268zm2.7568-5.5634c-.0771 0-.1611 0-.2383.0112-.0566 0-.1054.0415-.127.0976l-.3378 1.1744c-.1475.5068-.0918.9707.1543 1.3164.2256.3164.6055.498 1.0625.5195l1.8437.1133c.0557 0 .1055.0263.1329.0703.0283.043.0351.1074.0214.1562-.0283.084-.1132.1485-.204.1553l-1.921.1123c-1.041.0488-2.1582.8867-2.5527 1.914l-.1406.3585c-.0283.0713.0215.1416.0986.1416h6.5977c.0771 0 .1474-.0489.169-.126.1122-.4082.1757-.837.1757-1.2803 0-2.6025-2.125-4.727-4.7344-4.727"/></svg><em id="l1">–</em></span>
+              <span title="Google 8.8.8.8"><span id="l2ico"></span><em id="l2">–</em></span>
+              <span title="Airtel gateway"><span id="l3ico"></span><em id="l3">–</em></span>
+            </div>
+          </div>
+            <div class="card pad" id="dnsCard">
+              <div class="sect-h"><span>Cloudflare DNS</span><span class="muted">1.1.1.1</span></div>
+              <div class="rows">
+                <span class="k">Lookups today</span><span class="v" id="dnsQ">–</span>
+                <span class="k">Answered from cache</span><span class="v" id="dnsC">–</span>
+                <span class="k">Ads blocked today</span><span class="v" id="dnsAd">Off</span>
+              </div>
+              <p class="dim small" id="dnsNote" hidden style="margin:8px 0 0">DNS logging is off, so app and domain stats are empty.</p>
+            </div>
+          <div class="card pad" id="health">
+            <div class="sect-h"><span>Router health</span><span class="muted" id="hLoad"></span></div>
+            <div id="hRows"></div>
+            <p class="dim small" id="hNd" style="margin:10px 0 0"></p>
+          </div>
+          <div class="card pad" id="adCard">
+            <div class="sect-h"><span>Ad blocker</span><label class="sw"><input type="checkbox" id="adOn" role="switch" aria-label="Ad blocker"><i aria-hidden="true"></i></label></div>
+            <div id="adBody"></div>
+          </div>
+            <div class="card pad">
+              <div class="sect-h"><span>Wi-Fi speeds</span><button class="linkbtn muted" data-go="radios">Radios <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path d="m9 6 6 6-6 6"/></svg></button></div>
+              <div class="dim small" style="margin-bottom:8px">Channel width in use (MHz)</div>
+              <div class="widths" id="widths"></div>
+            </div>
+        </div>
+
+        <div class="maincol">
+          <div class="card">
+            <div class="chartbar">
+              <div class="seg" id="ctab" role="group" aria-label="Chart data"><button data-s="wan">Internet</button><button data-s="wifi">Wi-Fi</button><button data-s="flows">Connections</button></div>
+              <div class="cleg">
+                <span class="ctl"><span class="sw" style="background:var(--blue)"></span><span id="legendD">Download</span></span>
+                <span class="ctl" id="legU"><span class="sw" style="background:var(--purple)"></span>Upload</span>
+                <label class="ctl" id="legC"><input type="checkbox" id="showConn" checked>Connections</label>
+                <span class="ctl">Today <small id="actTot">–</small></span>
+              </div>
+              <div class="seg" id="range" role="group" aria-label="Time range"><button data-r="h1" aria-label="Last hour">1H</button><button data-r="d1" aria-label="Last day">1D</button><button data-r="w1" aria-label="Last week">1W</button><button data-r="m1" aria-label="Last 30 days">1M</button></div>
+            </div>
+            <div class="chart"><svg class="big" id="big" role="img" aria-label="Internet throughput history"></svg></div>
+          </div>
+
+          <div class="card tops">
+            <div class="tg"><h3>Radios</h3><div class="tiles" id="tRadios"></div></div>
+            <div class="tg"><h3>Top devices</h3><div class="tiles" id="tClients"></div></div>
+            <div class="tg"><h3>Top apps</h3><div class="tiles" id="tApps"></div></div>
+          </div>
+
+          <div class="card">
+            <div class="radio-row">
+              <div>
+                <div class="mt-h"><b>Retries per device</b><div class="seg" id="bandsel" role="group" aria-label="Band"><button data-b="2.4">2.4 GHz</button><button data-b="5">5 GHz</button></div></div>
+                <div class="retry-l" aria-hidden="true"><span>35%+</span><span>25%</span><span>20%</span><span>15%</span><span>10%</span><span>5%</span><span>0%</span></div>
+                <div class="retry" id="retry"></div>
+              </div>
+              <div>
+                <div class="mt-h"><b>Wi-Fi health</b><b id="connAll">–</b></div>
+                <div class="conn4" id="conn4"></div>
+              </div>
+            </div>
+            <div class="density">
+              <div class="ok" id="densOk"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="m8 12 3 3 5-6"/></svg><span id="densMsg">–</span><span class="dim small">Signal, dBm</span></div>
+              <div class="dtrack" id="dtrack"><div class="line"></div></div>
+              <div class="dticks" aria-hidden="true"><span>−90</span><span>−80</span><span>−70</span><span>−60</span><span>−50</span><span>−40</span><span>−30</span></div>
+            </div>
+          </div>
+        </div>
+      </section>
+
+      <!-- CLIENTS -->
+      <section class="view" id="v-clients" aria-label="Client devices">
+        <div class="pane filters" id="fpane">
+          <div class="ph"><b>Filters</b><span class="r"><button class="linkbtn blue" id="fReset">Reset</button><button class="btn" id="fDone">Done</button></span></div>
+          <div class="fgroup"><h4>Status</h4><label><input type="checkbox" data-status="on" checked>Online <span id="fOn"></span></label><label><input type="checkbox" data-status="off">Offline, last 24 h <span id="fOff"></span></label></div>
+          <div class="fgroup"><h4>Connection</h4><label><input type="checkbox" data-band="5" checked>5 GHz <span id="f5"></span></label><label><input type="checkbox" data-band="2.4" checked>2.4 GHz <span id="f24"></span></label></div>
+          <div class="fgroup"><h4>Device type</h4><div id="fType"></div></div>
+        </div>
+        <div class="pane list">
+          <div class="ph"><b>Devices</b><span class="dim small" id="clistCount"></span><span class="r"><button class="btn" id="fToggle" aria-expanded="false" aria-controls="fpane">Filters</button></span></div>
+          <label class="search"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="11" cy="11" r="7"/><path d="m20 20-4-4"/></svg><input id="q" type="search" enterkeyhint="search" autocomplete="off" spellcheck="false" placeholder="Search name, IP, MAC, app" aria-label="Search devices"></label>
+          <ul class="clist" id="clist" role="listbox" aria-label="Devices"></ul>
+        </div>
+        <div class="detail" id="detail"></div>
+      </section>
+
+      <!-- TOPOLOGY -->
+      <section class="view" id="v-topo" aria-label="Topology">
+        <div class="vh"><h1>Topology</h1><span class="dim">Moving dots show live traffic. Select a device for details.</span>
+          <span class="leg"><span class="chipx"><i class="sw-d"></i>5 GHz</span><span class="chipx"><i class="sw-c"></i>2.4 GHz</span><span class="chipx"><i class="sw-y"></i>Heavy</span></span></div>
+        <div class="card" id="topoBox"><svg class="topo" id="topo" role="group" aria-label="Network map"><g id="topoL"></g><g id="topoN"></g></svg></div>
+      </section>
+
+      <!-- RADIOS -->
+      <section class="view" id="v-radios" aria-label="Wi-Fi radios">
+        <div class="vh"><h1>Wi-Fi radios</h1></div>
+        <div class="card tblwrap" tabindex="0" role="region" aria-label="Radios table"><table class="t-wide"><thead><tr><th>Band</th><th>Network name</th><th>Channel</th><th>Width</th><th class="r">Power</th><th class="r">Devices</th><th class="r">Avg signal</th><th class="r">Traffic now</th></tr></thead><tbody id="radioRows"></tbody></table></div>
+      </section>
+
+      <!-- FLOWS -->
+      <section class="view" id="v-flows" aria-label="Live connections">
+        <div class="vh"><h1>Live connections</h1><span class="dim">New internet connections, newest first</span></div>
+        <div class="card tblwrap" tabindex="0" role="region" aria-label="Connections table"><table class="log t-wide"><thead><tr><th>Time</th><th>Device</th><th>Destination</th><th>Type</th><th class="r">Port</th><th class="r">Data</th></tr></thead><tbody id="log"></tbody></table></div>
+      </section>
+
+      <!-- EVENTS -->
+      <section class="view" id="v-logs" aria-label="Logs">
+        <div class="vh"><h1>Logs</h1><span class="dim">Daily usage for the last 30 days, and recent events</span></div>
+        <div class="card" id="dayCard">
+          <div class="sect-h dayh"><span>Daily usage</span><select class="field daysel" id="daySel" aria-label="Day to show"></select></div>
+          <p class="muted small daysum" id="daySum"></p>
+          <div class="tblwrap" tabindex="0" role="region" aria-label="Daily usage table"><table class="t-mid"><thead><tr><th>Device</th><th class="r">Data</th><th>Apps</th><th class="dsites">Top sites</th></tr></thead><tbody id="dayRows"></tbody></table></div>
+        </div>
+        <div class="sect-h evh"><span>Events</span><span class="dim small">Joins, leaves, weak signal and heavy downloads</span></div>
+        <div class="card tblwrap" tabindex="0" role="region" aria-label="Events table"><table class="t-mid"><thead><tr><th>When</th><th>Device</th><th>What happened</th></tr></thead><tbody id="evRows"></tbody></table></div>
+      </section>
+
+      <!-- SETTINGS -->
+      <section class="view" id="v-settings" aria-label="Settings">
+        <div class="vh"><h1>Settings</h1></div>
+        <div class="card pad"><dl class="props" id="setInfo"></dl></div>
+        <div class="card pad" id="adSet">
+          <div class="sect-h"><span>Ad blocker</span><label class="sw"><input type="checkbox" id="adOn2" role="switch" aria-label="Ad blocker"><i aria-hidden="true"></i></label></div>
+          <dl class="props" id="adProps"></dl>
+          <div class="sect-h adallow-h"><span>Allowed domains</span></div>
+          <p class="muted small adnote">These are never blocked. Add one if a site or app stops working.</p>
+          <form class="allowf" id="allowForm" novalidate><input class="field" id="allowIn" type="text" inputmode="url" autocapitalize="off" autocomplete="off" spellcheck="false" placeholder="example.com" aria-label="Domain to allow" aria-describedby="allowErr"><button class="btn" type="submit">Allow</button></form>
+          <p class="red small" id="allowErr" role="alert"></p>
+          <ul class="allowl" id="allowList"></ul>
+        </div>
+        <div class="card pad"><div class="sect-h"><span>Access key</span></div><p class="muted small" style="margin:0 0 12px">This browser stays signed in for a year. Sign out on shared computers.</p><button class="btn" id="signout">Sign out</button></div>
+      </section>
+    </main>
+  </div>
+</div>
+<div class="tip" id="tip" role="tooltip"></div>
+<svg width="0" height="0" style="position:absolute" aria-hidden="true"><filter id="ndblur" x="-10%" y="-40%" width="120%" height="180%"><feGaussianBlur stdDeviation="3"/></filter></svg>
+<div class="toast" id="toast" role="status" aria-live="polite"></div>
+<div class="keybox" id="keybox" role="dialog" aria-modal="true" aria-labelledby="keyT" hidden>
+  <form class="card pad keycard" id="keyform">
+    <pre class="logo big" role="img" aria-label="lookout">    __            __               __
+   / /___  ____  / /______  __  __/ /_
+  / / __ \/ __ \/ //_/ __ \/ / / / __/
+ / / /_/ / /_/ / ,&lt; / /_/ / /_/ / /_
+/_/\____/\____/_/|_|\____/\__,_/\__/</pre>
+    <h2 id="keyT">Enter access key</h2>
+    <p class="muted small">The key is on the router in /tmp/app/netdash/data/key. You only need it once per browser.</p>
+    <input class="field" id="keyin" type="password" autocomplete="current-password" autocapitalize="off" spellcheck="false" aria-label="Access key" aria-describedby="keyerr" placeholder="Access key">
+    <p class="red small" id="keyerr" role="alert"></p>
+    <button class="btn pri" type="submit">Sign in</button>
+  </form>
+</div>
+<dialog id="dlg" aria-labelledby="dlgT" aria-describedby="dlgB">
+  <form class="card dlgc" id="dlgF" method="dialog">
+    <h2 id="dlgT"></h2>
+    <p class="muted" id="dlgB"></p>
+    <input class="field" id="dlgI" maxlength="40" autocomplete="off" spellcheck="false" enterkeyhint="done">
+    <div class="dlgb"><button class="btn" type="button" id="dlgX">Cancel</button><button class="btn pri" type="submit" id="dlgOk">OK</button></div>
+  </form>
+</dialog>
+
+<script src="icons.js"></script>
+<script src="app.js"></script>
+</body>
+</html>

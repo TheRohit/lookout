@@ -1,0 +1,12 @@
+# secrets: never commit
+*.env
+!*.env.example
+secrets/
+router/data/
+
+# build + local junk
+dist/
+shots/
+__pycache__/
+.DS_Store
+._*

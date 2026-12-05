@@ -1,0 +1,153 @@
+"""Local stand-in for the router API so the UI can be tested on the Mac.
+Serves ../router/www and answers /api/x like api.lua, using a real snapshot
+(fixture.json) plus synthetic history, DNS stats, events and flows."""
+import json, random, time, math, os, sys
+from http.server import ThreadingHTTPServer, SimpleHTTPRequestHandler
+from urllib.parse import urlparse, parse_qs
+HERE = os.path.dirname(os.path.abspath(__file__))
+WWW = os.path.join(HERE, '..', 'router', 'www')
+KEY = 'devkey'
+FX = json.load(open(os.path.join(HERE, 'fixture.json')))
+rnd = random.Random(7)
+T0 = time.time()
+names, blocked, caps = {}, {}, {}
+DOMS = {
+ '192.168.1.11': [('cache8-del1.steamcontent.com', 420), ('api.steampowered.com', 80), ('gateway.discord.gg', 40), ('www.msftconnecttest.com', 6)],
+ '192.168.1.5': [('api.anthropic.com', 210), ('github.com', 90), ('www.google.com', 60), ('gateway.icloud.com', 33)],
+ '192.168.1.8': [('www.youtube.com', 140), ('rr4---sn-ci5gup.googlevideo.com', 120), ('www.netflix.com', 30)],
+ '192.168.1.12': [('accounts.google.com', 40), ('signaler-pa.clients6.google.com', 30), ('config.extension.grammarly.com', 12)],
+ '192.168.1.15': [('ssl.gstatic.com', 30), ('api-pm.stayfreeapps.com', 14), ('i.instagram.com', 60), ('mmg.whatsapp.net', 22)],
+ '192.168.1.13': [('i.instagram.com', 120), ('graph.whatsapp.net', 44), ('gateway.icloud.com', 20)],
+ '192.168.1.14': [('www.youtube.com', 40), ('connectivitycheck.gstatic.com', 10)],
+ '192.168.1.6': [('gateway.icloud.com', 20), ('open.spotify.com', 18)],
+ '192.168.1.2': [('a1.tuyain.com', 6)],
+}
+APP = {'steam':'Steam','discord':'Discord','msftconnecttest':'Microsoft','anthropic':'Claude','github':'GitHub','google':'Google','gstatic':'Google','icloud':'iCloud',
+       'youtube':'YouTube','googlevideo':'YouTube','netflix':'Netflix','grammarly':'Grammarly','instagram':'Instagram','whatsapp':'WhatsApp','spotify':'Spotify','tuya':'Tuya'}
+def appof(d):
+    for k, v in APP.items():
+        if k in d: return v
+def series(n, step, peak):
+    out = {'d': [], 'u': [], 'w': [], 'c': []}
+    for i in range(n):
+        h = ((time.time() - (n - i) * step) / 3600 + 5.5) % 24
+        b = 1.5 + rnd.random() * 3
+        if (19 <= h < 23.5 or 6 <= h < 10): b += (20 + rnd.random() * peak) if rnd.random() < .35 else 5 + rnd.random() * 25
+        out['d'].append(round(b, 1)); out['u'].append(round(b * .08 + rnd.random() * 3, 1)); out['w'].append(round(b * 1.1, 1)); out['c'].append(int(700 + b * 4 + rnd.random() * 200))
+    return out
+HIST = {'h1': series(60, 60, 170), 'd1': series(144, 600, 170), 'w1': series(168, 3600, 120), 'm1': series(120, 21600, 90)}
+EVENTS = []
+for d in FX['devices']:
+    EVENTS.append([int(T0 - rnd.randint(600, 8000)), d['mac'], 'join', f"Connected to {d['ssid']} at {d['sig']} dBm on channel {d['channel']}."])
+EVENTS.append([int(T0 - 1500), 'f8:ab:05:93:25:3c', 'warn', 'Heavy download: 196 Mbps.'])
+EVENTS.append([int(T0 - 900), '3e:72:1f:cb:19:71', 'warn', 'Weak signal: -76 dBm. Link rate 144 Mbps.'])
+EVENTS.sort()
+FEED = []
+def state():
+    t = time.time()
+    s = json.loads(json.dumps(FX))
+    s['ts'] = int(t)
+    s['router']['uptime'] = int(FX['router']['uptime'] + t - T0)
+    s['router']['cpu'] = round(8 + rnd.random() * 8, 1)
+    s['router']['cpu_hist'] = [round(7 + rnd.random() * 10, 1) for _ in range(60)]
+    s['router']['mem_hist'] = [round(54 + rnd.random() * 2, 1) for _ in range(60)]
+    s['router']['flash'] = {'total': 169532, 'used': 19560, 'free': 145136}
+    s['router']['ramdisk'] = {'total': 234572, 'used': 16010, 'free': 218562}
+    s['router']['nd'] = {'collector_kb': 3420, 'httpd_kb': 1680, 'data_kb': 412, 'tmp_kb': 196}
+    tot = 0
+    apps = {}
+    for d in s['devices']:
+        base = {'192.168.1.11': 190e6, '192.168.1.5': 3e6, '192.168.1.8': 6e6, '192.168.1.13': 1.5e6}.get(d['ip'], 2e4 + rnd.random() * 3e5)
+        d['down'] = int(base * (0.85 + rnd.random() * .3)); d['up'] = int(d['down'] * .05)
+        tot += d['down']
+        d['spark'] = [round(base * (0.8 + rnd.random() * .4) / 1e6, 2) for _ in range(30)]
+        d['act'] = [round(max(0, (base / 1e6) * (0.2 + rnd.random()) * (1 if rnd.random() < .7 else .1)), 2) for _ in range(96)]
+        d['sigh'] = [d['sig'] + rnd.randint(-4, 4) for _ in range(96)]
+        d['name'] = names.get(d['mac']); d['blocked'] = blocked.get(d['mac'], False)
+        doms = DOMS.get(d['ip'], [])
+        d['doms'] = [[k, v] for k, v in doms]
+        a = {}
+        for k, v in doms:
+            ap = appof(k)
+            if ap: a[ap] = a.get(ap, 0) + v; apps[ap] = apps.get(ap, 0) + v
+        d['apps'] = sorted([[k, v] for k, v in a.items()], key=lambda x: -x[1])
+        d['conn'] = int(t - T0 + rnd.randint(300, 7000))
+        ua = [[k, rnd.randint(1, 6) if i < 2 else 0, int(t - (0 if i < 2 else rnd.randint(30, 500)))] for i, (k, _) in enumerate(d['apps'])]
+        d['using'] = {'apps': ua, 'sites': [['warp.dev', 3], ['akadns.net', 1]] if d['ip'] == '192.168.1.5' else [], 'ips': rnd.randint(0, 20),
+                      'p2p': [6881, 84] if d['ip'] == '192.168.1.11' else None}
+    s['offline'] = [{'mac': 'f8:ab:05:17:44:94', 'ip': '192.168.1.7', 'last': int(t - 5400), 'name': names.get('f8:ab:05:17:44:94'), 'blocked': blocked.get('f8:ab:05:17:44:94', False)},
+                    {'mac': '60:32:b1:18:25:30', 'ip': '192.168.1.3', 'last': int(t - 20000), 'name': None, 'blocked': False}]
+    s['wan']['down'] = int(tot * 1.02); s['wan']['up'] = int(tot * .05)
+    s['wan']['today_rx'] = int(48e9 + (t - T0) * 2e7); s['wan']['today_tx'] = int(3.1e9)
+    s['wan']['spark'] = [round(tot / 1e6 * (0.9 + rnd.random() * .2), 1) for _ in range(60)]
+    s['hist'] = HIST
+    s['dns'] = {'today': 18402 + int(t - T0), 'cached': 9100, 'fwd': 6200, 'fail': 12, 'logging': True,
+                'apps': sorted([[k, v] for k, v in apps.items()], key=lambda x: -x[1])}
+    if rnd.random() < .7:
+        d = rnd.choice([x for x in s['devices'] if DOMS.get(x['ip'])])
+        dom = rnd.choice(DOMS[d['ip']])[0]
+        FEED.append([int(t), d['ip'], dom, 'tcp' if rnd.random() < .8 else 'udp', 443, rnd.randint(500, 9_000_000)]); del FEED[:-80]
+    s['feed'] = FEED
+    s['days'] = ['2026-11-29','2026-11-30','2026-12-01','2026-12-02','2026-12-03','2026-12-04','2026-12-05']
+    s['events'] = EVENTS
+    s['adblock'] = adstate()
+    s['sync'] = {'on': True, 'queued': 412, 'last_ok': int(t - 140), 'err': None}
+    s['retry'] = {'5': [0, 0, 0, 1, 1, 2, 6], '2.4': [0, 0, 0, 0, 0, 0, 1]}
+    return s
+AB = {'on': False, 'since': 0, 'allow': ['spclient.wg.spotify.com']}
+ABTOP = [['googleads.g.doubleclick.net', 412], ['app-measurement.com', 298], ['graph.facebook.com', 0], ['ads.mopub.com', 141], ['analytics.tiktok.com', 96], ['securepubads.g.doubleclick.net', 77], ['data.mistat.xiaomi.com', 61]]
+def adstate():
+    on = AB['on']; busy = on and time.time() - AB['since'] < 4
+    top = [x for x in ABTOP if x[1] and x[0] not in AB['allow']]
+    return {'on': on, 'busy': busy, 'count': 0 if busy or not on else 80608 - len(AB['allow']), 'updated': int(time.time() - 3 * 3600),
+            'today': 1873 if on and not busy else 0, 'top': top if on and not busy else [], 'allow': AB['allow'], 'msg': None}
+class H(SimpleHTTPRequestHandler):
+    def __init__(self, *a, **k): super().__init__(*a, directory=WWW, **k)
+    def log_message(self, *a): pass
+    def j(self, code, obj, extra=None):
+        b = json.dumps(obj).encode(); self.send_response(code); self.send_header('Content-Type', 'application/json'); self.send_header('Content-Length', str(len(b))); self.end_headers(); self.wfile.write(b)
+    def auth(self):
+        ck = self.headers.get('Cookie', '')
+        return f'nd_key={KEY}' in ck
+    def route(self, method):
+        u = urlparse(self.path)
+        if not u.path.startswith('/api/'): return super().do_GET() if method == 'GET' else self.j(405, {})
+        if not self.auth(): return self.j(401, {'error': 'key'})
+        q = parse_qs(u.query); op = q.get('op', ['state'])[0]
+        if op == 'state': return self.j(200, state())
+        if op == 'day':
+            d = q.get('date', [''])[0]
+            if d == '2026-11-29': return self.j(404, {'error': 'no data for that day'})
+            r = random.Random(d); dev = {}
+            for x in FX['devices']:
+                doms = DOMS.get(x['ip'], [])
+                app = {}
+                for k, v in doms:
+                    ap = appof(k)
+                    if ap: app[ap] = app.get(ap, 0) + v * r.randint(5, 40)
+                dev[x['mac']] = {'b': int(r.random() * 9e9), 'q': r.randint(50, 9000), 'dom': {k: v * r.randint(5, 40) for k, v in doms}, 'app': app}
+            dev['f8:ab:05:17:44:94'] = {'b': 12_000_000, 'q': 40, 'dom': [], 'app': []}
+            return self.j(200, {'day': d, 'dev': dev, 'rx': int(r.random() * 6e10), 'tx': int(r.random() * 5e9), 'dns': r.randint(9000, 40000)})
+        if op == 'pcap':
+            m = q.get('mac', [''])[0]
+            if m not in caps: return self.j(404, {'error': 'no capture'})
+            b = bytes.fromhex('d4c3b2a1020004000000000000000000ffff000001000000')
+            self.send_response(200); self.send_header('Content-Type', 'application/vnd.tcpdump.pcap'); self.send_header('Content-Disposition', f'attachment; filename="{m.replace(":","")}.pcap"'); self.end_headers(); self.wfile.write(b); return
+        if method != 'POST': return self.j(405, {'error': 'POST required'})
+        n = int(self.headers.get('Content-Length', 0) or 0); body = json.loads(self.rfile.read(n) or b'{}')
+        if op == 'adblock':
+            AB['on'] = bool(body.get('on')); AB['since'] = time.time(); return self.j(200, {'ok': True, 'on': AB['on']})
+        if op == 'adblock_update': return self.j(200, {'ok': True})
+        if op == 'adblock_allow':
+            d = body.get('domain', ''); AB['allow'] = [x for x in AB['allow'] if x != d] + ([d] if body.get('allow', True) else []); return self.j(200, {'ok': True})
+        m = body.get('mac', '')
+        if op == 'rename': names[m] = body.get('name') or None; return self.j(200, {'ok': True})
+        if op == 'block': blocked[m] = True; return self.j(200, {'ok': True, 'blocked': True})
+        if op == 'unblock': blocked.pop(m, None); return self.j(200, {'ok': True, 'blocked': False})
+        if op == 'capture': caps[m] = time.time(); return self.j(200, {'ok': True, 'ready_in': 31})
+        return self.j(400, {'error': 'op'})
+    def do_GET(self): self.route('GET')
+    def do_POST(self): self.route('POST')
+port = int(sys.argv[1]) if len(sys.argv) > 1 else 8765
+print(f'http://127.0.0.1:{port}/  (key: {KEY})', flush=True)
+ThreadingHTTPServer(('127.0.0.1', port), H).serve_forever()

@@ -1,0 +1,737 @@
+#!/usr/bin/lua
+-- netdash collector: samples Wi-Fi, WAN, DNS and conntrack every 2 s and
+-- writes /tmp/netdash/state.json for the dashboard. Read-only on the system;
+-- the only things it writes are its own files under /tmp/netdash and
+-- $ND_BASE/data (history, names, events).
+local jsonc = require "luci.jsonc"
+local nixio = require "nixio"
+
+local BASE    = os.getenv("ND_BASE") or "/tmp/app/netdash"
+local DATA    = BASE .. "/data"
+local RUN     = "/tmp/netdash"
+local DNSLOG  = RUN .. "/dns.log"
+local WAN     = os.getenv("ND_WAN") or "ppp111"
+local LAN4    = "^192%.168%.1%."
+local ONESHOT = os.getenv("ONESHOT") == "1"
+local TICK    = 2    -- seconds per cycle while someone has the dashboard open
+local IDLE    = 10   -- seconds per cycle when nobody is looking (history, DNS and logs keep going)
+local SEND_EVERY = 3600  -- upload queued rows to Turso once an hour
+local VIEWF   = RUN .. "/viewer"  -- api.lua touches this on every dashboard poll
+
+---------------------------------------------------------------- helpers
+local function now() local s, us = nixio.gettimeofday(); return s + us / 1e6 end
+local function readf(p) local f = io.open(p, "r"); if not f then return nil end; local d = f:read("*a"); f:close(); return d end
+local function writef(p, d)
+  local t = p .. ".tmp"; local f = io.open(t, "w"); if not f then return false end
+  f:write(d); f:close(); os.rename(t, p); return true
+end
+local function sh(c) local f = io.popen(c .. " 2>/dev/null"); if not f then return "" end; local d = f:read("*a") or ""; f:close(); return d end
+local function loadjson(p, def) local d = readf(p); local ok, v = pcall(jsonc.parse, d or ""); if ok and type(v) == "table" then return v end; return def end
+local function sleep(s) nixio.nanosleep(math.floor(s), math.floor((s % 1) * 1e9)) end
+local function viewing() local st = require("nixio.fs").stat(VIEWF); return st ~= nil and os.time() - st.mtime < 30 end
+local function ring(t, v, n) t[#t + 1] = v; while #t > n do table.remove(t, 1) end end
+local function r1(x) return math.floor(x * 10 + 0.5) / 10 end
+local function r2(x) return math.floor(x * 100 + 0.5) / 100 end
+
+os.execute("mkdir -p " .. RUN .. " " .. DATA)
+
+---------------------------------------------------------------- persistent state
+local names   = loadjson(DATA .. "/names.json", {})     -- mac -> custom name
+local blocked = loadjson(DATA .. "/blocked.json", {})   -- mac -> true
+local P = loadjson(DATA .. "/hist.json", {})
+P.h1 = P.h1 or { d = {}, u = {}, w = {}, c = {} }       -- 60 x 1 min
+P.d1 = P.d1 or { d = {}, u = {}, w = {}, c = {} }       -- 144 x 10 min
+P.w1 = P.w1 or { d = {}, u = {}, w = {}, c = {} }       -- 168 x 1 h
+local m1new = P.m1 == nil
+P.m1 = P.m1 or { d = {}, u = {}, w = {}, c = {} }       -- 120 x 6 h (30 days)
+P.dev = P.dev or {}                                     -- mac -> {act={},sig={},first=ts}
+P.events = P.events or {}
+P.today = P.today or { day = os.date("%Y-%m-%d"), rx = 0, tx = 0, dns = 0, cached = 0, fwd = 0, fail = 0 }
+P.seen = P.seen or {}                                   -- mac -> last seen ts (for "offline" list)
+
+local SPECS = { { k = "h1", sec = 60, n = 60 }, { k = "d1", sec = 600, n = 144 }, { k = "w1", sec = 3600, n = 168 }, { k = "m1", sec = 21600, n = 120 } }
+local acc = {}
+for _, s in ipairs(SPECS) do acc[s.k] = { start = math.floor(now() / s.sec) * s.sec, rx = 0, tx = 0, w = 0, c = 0, cn = 0 } end
+-- first run with the 1-month view: build it from the week of hourly bars already saved
+if m1new and #P.w1.d > 0 then
+  local w, n = P.w1, #P.w1.d
+  local cur = math.floor((math.floor(now() / 3600) * 3600 - acc.m1.start) / 3600)  -- hours already in the current 6 h bar
+  local function hb(a, i) return (a[i] or 0) * 1e6 / 8 * 3600 end                 -- Mbps over an hour -> bytes
+  for i = n - cur + 1, n do
+    if i >= 1 then local a = acc.m1; a.rx = a.rx + hb(w.d, i); a.tx = a.tx + hb(w.u, i); a.w = a.w + hb(w.w, i); a.c = a.c + (w.c[i] or 0); a.cn = a.cn + 1 end
+  end
+  local last = n - cur; local first = last - math.floor(last / 6) * 6 + 1
+  for i = first, last, 6 do
+    local d, u, ww, c = 0, 0, 0, 0
+    for j = i, i + 5 do d = d + (w.d[j] or 0); u = u + (w.u[j] or 0); ww = ww + (w.w[j] or 0); c = c + (w.c[j] or 0) end
+    ring(P.m1.d, r1(d / 6), 120); ring(P.m1.u, r1(u / 6), 120); ring(P.m1.w, r1(ww / 6), 120); ring(P.m1.c, math.floor(c / 6), 120)
+  end
+end
+local DEVB = 900  -- per-device 15-min buckets, 96 per day
+local devacc = { start = math.floor(now() / DEVB) * DEVB, b = {} }
+
+---------------------------------------------------------------- Turso sync
+-- Rows are buffered in RAM and written as SQL batches to /tmp/netdash/q every
+-- hour (sooner past 2000 rows); turso-send.sh pushes them hourly. Off unless $DATA/turso.env exists.
+local SYNC = (not ONESHOT or os.getenv("ND_SYNCTEST") == "1") and readf(DATA .. "/turso.env") ~= nil
+local QDIR = RUN .. "/q"
+if SYNC then os.execute("mkdir -p " .. QDIR) end
+local UP = { dns = {}, flows = {}, traffic = {}, events = {}, router = {}, devices = {} }
+local UPN = 0
+local COLS = { dns = "ts,mac,ip,domain,app", flows = "ts,mac,ip,dst,proto,port,bytes", traffic = "ts,mac,down,up,sig",
+               events = "ts,mac,kind,text", router = "ts,wan_rx,wan_tx,cpu,mem,conns,clients", devices = "mac,name,host,ip,first_seen,last_seen" }
+local function sq(v)
+  if v == nil then return "NULL" end
+  if type(v) == "number" and (v ~= v or v == math.huge or v == -math.huge) then return "NULL" end
+  if type(v) == "number" then return (v == math.floor(v)) and string.format("%.0f", v) or string.format("%.2f", v) end
+  if type(v) == "boolean" then return v and "1" or "0" end
+  return "'" .. tostring(v):gsub("'", "''"):gsub("[%z\1-\31]", "") .. "'"
+end
+local function uprow(tbl, ...)
+  if not SYNC then return end
+  local a = { ... }; local n = select("#", ...)
+  local t = {}; for i = 1, n do t[i] = sq(a[i]) end
+  local b = UP[tbl]; b[#b + 1] = "(" .. table.concat(t, ",") .. ")"; UPN = UPN + 1
+end
+local function qsize()
+  local n = 0; for sz in sh("ls -l " .. QDIR):gmatch("%S+%s+%S+%s+%S+%s+%S+%s+(%d+)") do n = n + tonumber(sz) end; return n
+end
+-- spill: move rows from memory to a queue file in /tmp (no network)
+local function spill()
+  if not SYNC or UPN == 0 then return end
+  local reqs = {}
+  for tbl, rows in pairs(UP) do
+    local i = 1
+    while i <= #rows do
+      local chunk = {}; for j = i, math.min(#rows, i + 299) do chunk[#chunk + 1] = rows[j] end
+      local sql = "INSERT INTO " .. tbl .. "(" .. COLS[tbl] .. ") VALUES " .. table.concat(chunk, ",")
+      if tbl == "devices" then sql = sql .. " ON CONFLICT(mac) DO UPDATE SET name=excluded.name, host=excluded.host, ip=excluded.ip, last_seen=excluded.last_seen"
+      elseif tbl == "router" then sql = sql .. " ON CONFLICT(ts) DO NOTHING" end
+      reqs[#reqs + 1] = { type = "execute", stmt = { sql = sql } }
+      i = i + 300
+    end
+  end
+  reqs[#reqs + 1] = { type = "close" }
+  -- drop the oldest batches if the queue passes ~20 MB (long internet outage)
+  if qsize() > 20e6 then for f in sh("ls " .. QDIR .. "/*.json | head -n 5"):gmatch("[^\n]+") do os.remove(f) end end
+  writef(QDIR .. "/" .. string.format("%.0f", now() * 1000) .. ".json", jsonc.stringify({ requests = reqs }))
+  for k in pairs(UP) do UP[k] = {} end; UPN = 0
+end
+-- flush: spill, then upload every queued file
+local function flush()
+  if not SYNC then return end
+  spill(); os.execute(BASE .. "/turso-send.sh </dev/null >/dev/null 2>&1 &")
+end
+
+local function event(mac, kind, text)
+  ring(P.events, { math.floor(now()), mac, kind, text }, 400)
+  uprow("events", math.floor(now()), mac, kind, text)
+end
+
+-- Re-apply blocks after a reboot.
+local function ipt(args) os.execute("iptables " .. args .. " 2>/dev/null; ip6tables " .. args .. " 2>/dev/null") end
+if not ONESHOT then
+  ipt("-N NETDASH_BLOCK")
+  os.execute("iptables -C FORWARD -j NETDASH_BLOCK 2>/dev/null || iptables -I FORWARD 1 -j NETDASH_BLOCK")
+  os.execute("ip6tables -C FORWARD -j NETDASH_BLOCK 2>/dev/null || ip6tables -I FORWARD 1 -j NETDASH_BLOCK")
+  ipt("-F NETDASH_BLOCK")
+  for mac in pairs(blocked) do ipt("-A NETDASH_BLOCK -m mac --mac-source " .. mac .. " -j DROP") end
+end
+
+---------------------------------------------------------------- readers
+local function netdev()
+  local t = {}
+  for line in (readf("/proc/net/dev") or ""):gmatch("[^\n]+") do
+    local ifn, rest = line:match("^%s*([%w%._%-]+):%s*(.*)$")
+    if ifn then
+      local f = {}; for n in rest:gmatch("%d+") do f[#f + 1] = tonumber(n) end
+      t[ifn] = { rx = f[1] or 0, tx = f[9] or 0 }
+    end
+  end
+  return t
+end
+
+local function cpu()
+  local l = (readf("/proc/stat") or ""):match("^cpu%s+([^\n]+)")
+  local f = {}; for n in (l or ""):gmatch("%d+") do f[#f + 1] = tonumber(n) end
+  local idle = (f[4] or 0) + (f[5] or 0); local tot = 0; for _, v in ipairs(f) do tot = tot + v end
+  return tot, idle
+end
+
+local function meminfo()
+  local m = readf("/proc/meminfo") or ""
+  return tonumber(m:match("MemTotal:%s*(%d+)")) or 0, tonumber(m:match("MemAvailable:%s*(%d+)")) or 0
+end
+
+local function hosts()
+  local ip2name, v6 = {}, {}
+  for line in (readf("/etc/hosts") or ""):gmatch("[^\n]+") do
+    local ip, n = line:match("^(%S+)%s+(%S+)")
+    if ip and n and not ip:match("^#") then
+      if ip:find(":") then v6[ip] = n else ip2name[ip] = n end
+    end
+  end
+  return ip2name, v6
+end
+
+local function arp()
+  local mac2ip, ip2mac = {}, {}
+  for line in (readf("/proc/net/arp") or ""):gmatch("[^\n]+") do
+    local ip, flags, mac, dev = line:match("^(%S+)%s+%S+%s+(%S+)%s+(%S+)%s+%S+%s+(%S+)")
+    if ip and dev == "br0" and mac ~= "00:00:00:00:00:00" and ip:match(LAN4) then
+      mac2ip[mac] = ip; ip2mac[ip] = mac
+    end
+  end
+  return mac2ip, ip2mac
+end
+
+local function radios()
+  local r = {}
+  for _, ifn in ipairs({ "wlan0", "wlan1" }) do
+    local o = sh("iw dev " .. ifn .. " info")
+    local ch, mhz, w = o:match("channel (%d+) %((%d+) MHz%), width: (%d+)")
+    if ch then
+      r[#r + 1] = { ifname = ifn, ssid = o:match("ssid ([^\n]+)") or "", channel = tonumber(ch),
+                    band = tonumber(mhz) > 4000 and 5 or 2.4, width = tonumber(w),
+                    txpower = tonumber(o:match("txpower ([%d%.]+)")) }
+    end
+  end
+  return r
+end
+
+local function stations(rad)
+  local st = {}
+  for _, r in ipairs(rad) do
+    local cur
+    for line in sh("iw dev " .. r.ifname .. " station dump"):gmatch("[^\n]+") do
+      local mac = line:match("^Station (%S+)")
+      if mac then cur = { mac = mac, band = r.band, ifname = r.ifname, channel = r.channel, ssid = r.ssid }; st[mac] = cur
+      elseif cur then
+        local k, v = line:match("^%s*([%a %-]+):%s*(.-)%s*$")
+        if k == "rx bytes" then cur.rxb = tonumber(v)
+        elseif k == "tx bytes" then cur.txb = tonumber(v)
+        elseif k == "tx packets" then cur.txp = tonumber(v)
+        elseif k == "tx retries" then cur.txr = tonumber(v)
+        elseif k == "signal" then cur.sig = tonumber(v:match("(%-?%d+)"))
+        elseif k == "inactive time" then cur.inactive = tonumber(v:match("(%d+)"))
+        elseif k == "tx bitrate" then cur.link_tx = tonumber(v:match("([%d%.]+)"))
+        elseif k == "rx bitrate" then cur.link_rx = tonumber(v:match("([%d%.]+)"))
+        elseif k == "connected time" then cur.conn = tonumber(v:match("(%d+)")) end
+      end
+    end
+  end
+  return st
+end
+
+local function df(path)
+  local o = sh("df -k " .. path)
+  local tot, used, avail = o:match("\n%S+%s+(%d+)%s+(%d+)%s+(%d+)")
+  return { total = tonumber(tot) or 0, used = tonumber(used) or 0, free = tonumber(avail) or 0 }
+end
+local function rss(pid)
+  local st = pid and readf("/proc/" .. pid .. "/status")
+  return st and tonumber(st:match("VmRSS:%s*(%d+)")) or 0
+end
+
+local function ping(host)
+  local o = sh("ping -c 1 -W 1 " .. host)
+  return tonumber(o:match("time=([%d%.]+)"))
+end
+
+---------------------------------------------------------------- DNS log
+local dns = { off = 0, byip = {}, apps = {}, ip2dom = {}, ndom = 0, lastq = {}, nlq = 0, recent = {} }
+local APPMAP = {
+  { "Steam", { "steamcontent.com", "steampowered.com", "steamstatic.com", "steamserver.net", "steamcommunity.com" } },
+  { "YouTube", { "youtube.com", "googlevideo.com", "ytimg.com", "youtubei.googleapis.com", "youtube-nocookie.com" } },
+  { "Instagram", { "instagram.com", "cdninstagram.com" } },
+  { "WhatsApp", { "whatsapp.net", "whatsapp.com" } },
+  { "Netflix", { "netflix.com", "nflxvideo.net", "nflximg.net", "nflxso.net", "nflxext.com" } },
+  { "Discord", { "discord.gg", "discord.com", "discordapp.com", "discordapp.net", "discord.media" } },
+  { "GitHub", { "github.com", "githubusercontent.com", "githubassets.com", "github.io" } },
+  { "Claude", { "anthropic.com", "claude.ai", "claude.com" } },
+  { "iCloud", { "icloud.com", "apple.com", "mzstatic.com", "apple-dns.net", "icloud-content.com", "aaplimg.com", "cdn-apple.com" } },
+  { "Spotify", { "spotify.com", "scdn.co", "spotifycdn.com", "spotifycdn.net" } },
+  { "Facebook", { "facebook.com", "fbcdn.net", "facebook.net", "fb.com" } },
+  { "X", { "twitter.com", "x.com", "twimg.com" } },
+  { "Snapchat", { "snapchat.com", "sc-cdn.net", "snap-dev.net" } },
+  { "Telegram", { "telegram.org", "t.me" } },
+  { "Reddit", { "reddit.com", "redd.it", "redditmedia.com", "redditstatic.com" } },
+  { "Prime Video", { "primevideo.com", "aiv-cdn.net", "aiv-delivery.net" } },
+  { "Hotstar", { "hotstar.com", "hotstarext.com" } },
+  { "Epic Games", { "epicgames.com", "unrealengine.com", "epicgames.dev" } },
+  { "Riot Games", { "riotgames.com", "riotcdn.net", "leagueoflegends.com", "playvalorant.com" } },
+  { "Xbox", { "xboxlive.com", "xbox.com" } },
+  { "PlayStation", { "playstation.net", "playstation.com", "sonyentertainmentnetwork.com" } },
+  { "Microsoft", { "microsoft.com", "windows.com", "windowsupdate.com", "live.com", "office.com", "office.net", "msftconnecttest.com", "bing.com", "msn.com", "azure.com", "skype.com", "microsoftonline.com" } },
+  { "ChatGPT", { "openai.com", "chatgpt.com", "oaistatic.com", "oaiusercontent.com" } },
+  { "Grammarly", { "grammarly.com", "grammarly.io" } },
+  { "Zoom", { "zoom.us", "zoom.com" } },
+  { "Amazon", { "amazon.in", "amazon.com", "media-amazon.com", "ssl-images-amazon.com" } },
+  { "Xiaomi", { "mi.com", "xiaomi.com", "miui.com", "xiaomi.net" } },
+  { "Tuya", { "tuya.com", "tuyaeu.com", "tuyain.com", "tuyaus.com", "tuyacn.com" } },
+  { "Google", { "google.com", "gstatic.com", "googleapis.com", "gvt1.com", "gvt2.com", "googleusercontent.com", "google.co.in", "googletagmanager.com", "gmail.com" } },
+}
+local SUFFIX = {}
+for _, a in ipairs(APPMAP) do for _, s in ipairs(a[2]) do SUFFIX[s] = a[1] end end
+local function appof(dom)
+  local d = dom
+  while d do
+    if SUFFIX[d] then return SUFFIX[d] end
+    d = d:match("^[^%.]+%.(.+)$")
+  end
+  return nil
+end
+
+-- 7-day history: one small JSON per day in $DATA/days (per device: bytes, DNS
+-- lookups per domain, app counts). Today's file is rewritten every 30 min;
+-- finished days are written once at midnight; older than 7 days are deleted.
+local DAYS = DATA .. "/days"
+os.execute("mkdir -p " .. DAYS)
+local ip2mac_g = {}
+local function newday(day) return { day = day, dev = {}, apps = {}, rx = 0, tx = 0, dns = 0, blocked = 0, blk = {} } end
+local DAY = loadjson(DAYS .. "/" .. os.date("%Y-%m-%d") .. ".json", nil) or newday(os.date("%Y-%m-%d"))
+local function daydev(mac) local d = DAY.dev[mac]; if not d then d = { b = 0, q = 0, dom = {}, nd = 0, app = {} }; DAY.dev[mac] = d end; return d end
+local function savedays()
+  if ONESHOT then return end
+  DAY.rx, DAY.tx, DAY.dns = P.today.rx, P.today.tx, P.today.dns
+  writef(DAYS .. "/" .. DAY.day .. ".json", jsonc.stringify(DAY))
+end
+local function prunedays()
+  local keep = {}
+  for i = 0, 30 do keep[os.date("%Y-%m-%d", os.time() - i * 86400) .. ".json"] = true end
+  for f in sh("ls " .. DAYS):gmatch("[^\n]+") do if not keep[f] then os.remove(DAYS .. "/" .. f) end end
+end
+
+local function today_roll()
+  local day = os.date("%Y-%m-%d")
+  if P.today.day ~= day then
+    savedays(); DAY = newday(day); prunedays()
+    P.today = { day = day, rx = 0, tx = 0, dns = 0, cached = 0, fwd = 0, fail = 0 }
+  end
+end
+
+local function dnsread()
+  local f = io.open(DNSLOG, "r"); if not f then return end
+  local size = f:seek("end")
+  if size < dns.off then dns.off = 0 end
+  f:seek("set", dns.off)
+  local data = f:read(262144) or ""
+  dns.off = f:seek(); f:close()
+  for line in data:gmatch("[^\n]+") do
+    local qt, dom, ip = line:match("query%[(%w+)%] (%S+) from (%S+)")
+    if qt == "A" and ip and dom ~= "localhost" then
+      dom = dom:lower()
+      P.today.dns = P.today.dns + 1
+      if not dns.lastq[dom] then dns.nlq = dns.nlq + 1 end; dns.lastq[dom] = ip  -- who asked, for ad block counts
+      local t = dns.byip[ip]; if not t then t = {}; dns.byip[ip] = t end
+      t[dom] = (t[dom] or 0) + 1
+      local app = appof(dom)
+      if app then local r = dns.recent[ip] or {}; dns.recent[ip] = r; r[app] = now() end  -- for "using now"
+      local mac = ip2mac_g[ip]
+      uprow("dns", math.floor(now()), mac, ip, dom, app)
+      if mac then
+        local dd = daydev(mac); dd.q = dd.q + 1
+        if dd.dom[dom] then dd.dom[dom] = dd.dom[dom] + 1
+        elseif dd.nd < 400 then dd.dom[dom] = 1; dd.nd = dd.nd + 1
+        else dd.dom["(other)"] = (dd.dom["(other)"] or 0) + 1 end
+        if app then dd.app[app] = (dd.app[app] or 0) + 1 end
+      end
+      if app then DAY.apps[app] = (DAY.apps[app] or 0) + 1 end
+      if app then
+        dns.apps[app] = (dns.apps[app] or 0) + 1
+        local ta = t["@" .. app]; t["@" .. app] = (ta or 0) + 1
+      end
+    elseif not qt then
+      local bd = line:match("adblock%.hosts (%S+) is 0%.0%.0%.0")
+      local kind, d2, ans
+      if not bd then kind, d2, ans = line:match(" (%a+) (%S+) is (%S+)") end
+      if bd then  -- answered from the ad block list
+        bd = bd:lower()
+        P.today.blocked = (P.today.blocked or 0) + 1; DAY.blocked = (DAY.blocked or 0) + 1
+        local bk = DAY.blk or {}; DAY.blk = bk
+        if bk[bd] then bk[bd] = bk[bd] + 1 elseif (DAY.nblk or 0) < 300 then bk[bd] = 1; DAY.nblk = (DAY.nblk or 0) + 1 end
+        local mac = ip2mac_g[dns.lastq[bd] or ""]
+        if mac then local dd = daydev(mac); dd.blk = (dd.blk or 0) + 1 end
+      elseif kind == "reply" or kind == "cached" then
+        if kind == "cached" then P.today.cached = P.today.cached + 1 end
+        if ans:match("^%d+%.%d+%.%d+%.%d+$") or ans:find(":") then
+          if not dns.ip2dom[ans] then dns.ndom = dns.ndom + 1 end
+          dns.ip2dom[ans] = d2:lower()
+        elseif ans == "SERVFAIL" or ans == "REFUSED" then P.today.fail = P.today.fail + 1 end
+      elseif line:find(" forwarded ", 1, true) then P.today.fwd = P.today.fwd + 1 end
+    end
+  end
+  if dns.ndom > 6000 then dns.ip2dom = {}; dns.ndom = 0 end
+  if dns.nlq > 4000 then dns.lastq = {}; dns.nlq = 0 end
+  if size > 524288 then  -- keep the log small; dnsmasq appends with O_APPEND
+    local w = io.open(DNSLOG, "w"); if w then w:close() end; dns.off = 0
+  end
+end
+
+local function dnsdecay() -- ~37 min half-life so "recent" means roughly the last hour
+  for ip, t in pairs(dns.byip) do
+    local any = false
+    for k, v in pairs(t) do v = v * 0.83; if v < 0.5 then t[k] = nil else t[k] = v; any = true end end
+    if not any then dns.byip[ip] = nil end
+  end
+  for k, v in pairs(dns.apps) do v = v * 0.83; if v < 0.5 then dns.apps[k] = nil else dns.apps[k] = v end end
+end
+
+---------------------------------------------------------------- conntrack
+local ct = { seen = {}, feed = {}, byip = {}, count = 0, max = 0, using = {} }
+local function ctscan(v6map)
+  local byip, seen, n, use = {}, {}, 0, {}
+  local f = io.open("/proc/net/nf_conntrack", "r"); if not f then return end
+  for line in f:lines() do
+    n = n + 1
+    local proto = line:match("^%S+%s+%d+%s+(%a+)")
+    local src, dst = line:match("src=(%S+) dst=(%S+)")
+    if src then
+      local dev = src:match(LAN4) and src or v6map[src]
+      if dev and not dst:match(LAN4) and not dst:match("^fe80") and not dst:match("^ff0") and dst ~= "192.168.1.1" then
+        local dport = line:match("dport=(%d+)")
+        local b1, b2 = line:match("bytes=(%d+).-bytes=(%d+)")
+        local bytes = (tonumber(b1) or 0) + (tonumber(b2) or 0)
+        local key = proto .. src .. (line:match("sport=(%d+)") or "") .. dst .. (dport or "")
+        seen[key] = true
+        local name = dns.ip2dom[dst] or dst
+        local app = name ~= dst and appof(name) or nil
+        local t = byip[dev]; if not t then t = {}; byip[dev] = t end
+        t[#t + 1] = { name, proto, tonumber(dport) or 0, bytes, app }
+        -- "using now": open connections per app / site. Byte counters can't be used: the
+        -- Realtek hardware fast path forwards most packets without updating conntrack.
+        if dport ~= "53" and dport ~= "123" then
+          local u = use[dev]; if not u then u = { apps = {}, sites = {}, ips = 0, sp = {} }; use[dev] = u end
+          if app then u.apps[app] = (u.apps[app] or 0) + 1
+          elseif name ~= dst then local site = name:match("([^%.]+%.[^%.]+)$") or name; u.sites[site] = (u.sites[site] or 0) + 1
+          else u.ips = u.ips + 1; local sp = line:match("sport=(%d+)"); if sp then u.sp[sp] = (u.sp[sp] or 0) + 1 end end
+        end
+        if not ct.seen[key] and next(ct.seen) ~= nil then
+          ring(ct.feed, { math.floor(now()), dev, name, proto, tonumber(dport) or 0, bytes }, 80)
+          uprow("flows", math.floor(now()), ip2mac_g[dev], dev, name, proto, tonumber(dport) or 0, bytes)
+        end
+      end
+    end
+  end
+  f:close()
+  for _, t in pairs(byip) do
+    table.sort(t, function(a, b) return a[4] > b[4] end)
+    while #t > 20 do table.remove(t) end
+  end
+  local function top(m, k) local l = {}; for x, c in pairs(m) do l[#l + 1] = { x, c } end
+    table.sort(l, function(a, b) return a[2] > b[2] end); while #l > k do table.remove(l) end; return l end
+  local using = {}
+  for dev, u in pairs(use) do
+    local sp, spn = nil, 0; for p, c in pairs(u.sp) do if c > spn then sp, spn = p, c end end
+    using[dev] = { apps = top(u.apps, 12), sites = top(u.sites, 6), ips = u.ips, p2p = spn >= 15 and { tonumber(sp), spn } or nil }
+  end
+  ct.byip, ct.seen, ct.count, ct.using = byip, seen, n, using
+  ct.max = tonumber(readf("/proc/sys/net/netfilter/nf_conntrack_max") or "") or 0
+end
+
+---------------------------------------------------------------- main loop
+local prev = { t = now() }
+local rad, ip2name, v6map, mac2ip, ip2mac = {}, {}, {}, {}, {}
+local lat = {}
+local isp_peer = (sh("ifconfig " .. WAN)):match("P%-t%-P:(%S+)")
+local live = { spark = {}, devspark = {}, sigwarn = {}, heavy = {}, present = {}, lastip = {}, retry = {} }
+local tickn = 0
+local sync_state = { on = false }
+local sys = { cpuh = {}, memh = {}, flash = {}, ramdisk = {}, data_kb = 0 }
+local lastsave = now()
+local lastsend, lastct, lastping = now(), 0, 0
+
+local minute = { dev = {}, cpu = 0, mem = 0, n = 0, clients = 0 }
+local function bucket_push(spec, a)
+  if spec.k == "h1" then
+    for mac, m in pairs(minute.dev) do uprow("traffic", math.floor(a.start), mac, math.floor(m.d), math.floor(m.u), m.sig) end
+    uprow("router", math.floor(a.start), math.floor(a.rx), math.floor(a.tx), minute.n > 0 and r1(minute.cpu / minute.n) or nil,
+       minute.n > 0 and r1(minute.mem / minute.n) or nil, a.cn > 0 and math.floor(a.c / a.cn) or 0, minute.clients)
+    minute = { dev = {}, cpu = 0, mem = 0, n = 0, clients = 0 }
+  end
+  local h = P[spec.k]
+  local secs = spec.sec
+  ring(h.d, r1(a.rx * 8 / secs / 1e6), spec.n)
+  ring(h.u, r1(a.tx * 8 / secs / 1e6), spec.n)
+  ring(h.w, r1(a.w * 8 / secs / 1e6), spec.n)
+  ring(h.c, a.cn > 0 and math.floor(a.c / a.cn) or 0, spec.n)
+end
+
+local function devices_step(t, dt, st)
+  -- devices
+  local b = math.floor(t / DEVB) * DEVB
+  local roll = b ~= devacc.start
+  local devs = {}
+  local retryhist = { [5] = { 0, 0, 0, 0, 0, 0, 0 }, [2.4] = { 0, 0, 0, 0, 0, 0, 0 } }
+  for mac, s in pairs(st) do
+    local p = prev.st and prev.st[mac]
+    local down, up = 0, 0
+    if p and dt > 0 then
+      down = math.max(0, (s.txb or 0) - (p.txb or 0)) * 8 / dt
+      up = math.max(0, (s.rxb or 0) - (p.rxb or 0)) * 8 / dt
+      local dp, dr = math.max(0, (s.txp or 0) - (p.txp or 0)), math.max(0, (s.txr or 0) - (p.txr or 0))
+      local r = live.retry[mac] or { p = 0, r = 0 }
+      r.p = r.p * 0.97 + dp; r.r = r.r * 0.97 + dr; live.retry[mac] = r
+    end
+    local r = live.retry[mac]
+    local pct = (r and r.p > 20) and (r.r / (r.p + r.r) * 100) or 0
+    local bin = pct >= 35 and 1 or pct >= 25 and 2 or pct >= 20 and 3 or pct >= 15 and 4 or pct >= 10 and 5 or pct >= 5 and 6 or 7
+    retryhist[s.band][bin] = retryhist[s.band][bin] + 1
+
+    local ip = mac2ip[mac]
+    local hn = ip and ip2name[ip]
+    if hn and (hn:match("^Unknown_") or hn == "wlan0" or hn == "wlan1") then hn = nil end
+    local mm = minute.dev[mac] or { d = 0, u = 0 }; minute.dev[mac] = mm
+    mm.d = mm.d + down * dt / 8; mm.u = mm.u + up * dt / 8; mm.sig = s.sig
+    local sp = live.devspark[mac] or {}; ring(sp, r2(down / 1e6), 30); live.devspark[mac] = sp
+
+    local pd = P.dev[mac] or { act = {}, sig = {}, first = math.floor(t) }; P.dev[mac] = pd
+    local da = devacc.b[mac] or { bytes = 0, sig = 0, n = 0 }; devacc.b[mac] = da
+    da.bytes = da.bytes + (down + up) * dt / 8; local dd = daydev(mac); dd.b = dd.b + math.floor((down + up) * dt / 8); if s.sig then da.sig = da.sig + s.sig; da.n = da.n + 1 end
+
+    -- events
+    if not live.present[mac] then
+      if prev.st then event(mac, "join", string.format("Connected to %s at %s dBm on channel %d.", s.ssid, s.sig or "?", s.channel)) end
+      live.present[mac] = true
+    end
+    if ip and live.lastip[mac] ~= ip then
+      if live.lastip[mac] then event(mac, "ip", "Got IP address " .. ip .. " from the router.") end
+      live.lastip[mac] = ip
+    end
+    if s.sig and s.sig <= -75 and not live.sigwarn[mac] then
+      event(mac, "warn", string.format("Weak signal: %d dBm. Link rate %s Mbps.", s.sig, s.link_tx or "?")); live.sigwarn[mac] = t
+    elseif s.sig and s.sig > -70 and live.sigwarn[mac] and t - live.sigwarn[mac] > 600 then live.sigwarn[mac] = nil end
+    if down > 100e6 and not live.heavy[mac] then
+      event(mac, "warn", string.format("Heavy download: %d Mbps.", math.floor(down / 1e6))); live.heavy[mac] = t
+    elseif down < 20e6 and live.heavy[mac] and t - live.heavy[mac] > 900 then live.heavy[mac] = nil end
+    P.seen[mac] = math.floor(t)
+
+    -- using now: apps with open connections, then apps looked up in the last 10 minutes
+    local cu, rec, ua, useen = ip and ct.using[ip] or {}, ip and dns.recent[ip] or {}, {}, {}
+    for _, a in ipairs(cu.apps or {}) do ua[#ua + 1] = { a[1], a[2], math.floor(t) }; useen[a[1]] = true end
+    for app, ts in pairs(rec) do
+      if t - ts > 600 then rec[app] = nil elseif not useen[app] then ua[#ua + 1] = { app, 0, math.floor(ts) } end
+    end
+    table.sort(ua, function(a, b2) if a[2] ~= b2[2] then return a[2] > b2[2] end; return a[3] > b2[3] end)
+    local dq = ip and dns.byip[ip]
+    local doms, apps = {}, {}
+    if dq then
+      for k, v in pairs(dq) do
+        if k:sub(1, 1) == "@" then apps[#apps + 1] = { k:sub(2), math.floor(v + 0.5) }
+        else doms[#doms + 1] = { k, math.floor(v + 0.5) } end
+      end
+      table.sort(doms, function(a, b2) return a[2] > b2[2] end); while #doms > 10 do table.remove(doms) end
+      table.sort(apps, function(a, b2) return a[2] > b2[2] end)
+    end
+
+    devs[#devs + 1] = {
+      mac = mac, ip = ip, host = hn, name = names[mac], band = s.band, channel = s.channel, ssid = s.ssid,
+      sig = s.sig, link_tx = s.link_tx, link_rx = s.link_rx, inactive = s.inactive, conn = s.conn,
+      down = math.floor(down), up = math.floor(up), retry = r1(pct), spark = sp,
+      act = pd.act, sigh = pd.sig, first = pd.first, blocked = blocked[mac] or false,
+      doms = doms, apps = apps, flows = ip and ct.byip[ip] or {}, blk = dd.blk or 0,
+      using = { apps = ua, sites = cu.sites or {}, ips = cu.ips or 0, p2p = cu.p2p }
+    }
+  end
+  for mac in pairs(live.present) do
+    if not st[mac] then live.present[mac] = nil; event(mac, "leave", "Disconnected from Wi-Fi.") end
+  end
+  if roll then
+    for mac, da in pairs(devacc.b) do
+      local pd = P.dev[mac]
+      if pd then
+        ring(pd.act, r2(da.bytes * 8 / DEVB / 1e6), 96)
+        ring(pd.sig, da.n > 0 and math.floor(da.sig / da.n) or 0, 96)
+      end
+    end
+    devacc = { start = b, b = {} }
+  end
+
+  -- offline devices seen in the last 24 h
+  local offline = {}
+  for mac, ts in pairs(P.seen) do
+    if not st[mac] then
+      if t - ts > 86400 then P.seen[mac] = nil; P.dev[mac] = nil
+      else offline[#offline + 1] = { mac = mac, last = ts, name = names[mac], ip = mac2ip[mac], blocked = blocked[mac] or false } end
+    end
+  end
+
+  -- global apps
+  local apps = {}
+  for k, v in pairs(dns.apps) do apps[#apps + 1] = { k, math.floor(v + 0.5) } end
+  table.sort(apps, function(a, b2) return a[2] > b2[2] end)
+  return devs, offline, apps, retryhist
+end
+
+-- busybox here has no du
+local function dirkb(p)
+  local fs, tot = require "nixio.fs", 0
+  local function walk(d)
+    local it = fs.dir(d); if not it then return end
+    for n in it do local x = fs.lstat(d .. "/" .. n); if x then if x.type == "dir" then walk(d .. "/" .. n) else tot = tot + (x.size or 0) end end end
+  end
+  walk(p); return math.floor(tot / 1024)
+end
+
+-- ad blocker status (adblock.sh writes it) + daily list refresh around 4 AM
+local ab, ab_try = { on = false }, 0
+local function adblock_tick(t)
+  local s, allow = {}, {}
+  for k, v in (readf(RUN .. "/adblock.status") or ""):gmatch("(%w+)=([^\n]*)") do s[k] = v end
+  for x in (readf(DATA .. "/adblock.allow") or ""):gmatch("[^\n]+") do allow[#allow + 1] = x end
+  local top = {}
+  for d, n in pairs(DAY.blk or {}) do top[#top + 1] = { d, n } end
+  table.sort(top, function(a, b) return a[2] > b[2] end); while #top > 10 do table.remove(top) end
+  local upd = tonumber(s.updated or "")
+  ab = { on = readf(DATA .. "/adblock.on") ~= nil, count = tonumber(s.count or "") or 0, updated = upd, busy = s.busy == "1",
+         msg = (s.msg and s.msg ~= "") and s.msg or nil, allow = allow, today = P.today.blocked or 0, top = top }
+  if ab.on and not ab.busy and not ONESHOT and t - ab_try > 1800 and
+     (not upd or t - upd > 172800 or (t - upd > 72000 and os.date("%H") == "04")) then
+    ab_try = t; os.execute(BASE .. "/adblock.sh update </dev/null >/dev/null 2>&1 &")
+  end
+end
+
+local function sys_step(st, ctot, cidle, mt, ma)
+  local cpu_pct = 0
+  if prev.ctot and ctot > prev.ctot then cpu_pct = 100 * (1 - (cidle - prev.cidle) / (ctot - prev.ctot)) end
+  minute.cpu = minute.cpu + cpu_pct; minute.mem = minute.mem + (mt > 0 and (mt - ma) / mt * 100 or 0); minute.n = minute.n + 1
+  local ncl = 0; for _ in pairs(st) do ncl = ncl + 1 end; minute.clients = math.max(minute.clients, ncl)
+  ring(sys.cpuh, r1(cpu_pct), 60); ring(sys.memh, mt > 0 and r1((mt - ma) / mt * 100) or 0, 60)
+  if tickn % 30 == 1 then
+    sys.flash = df(BASE); sys.ramdisk = df("/tmp")
+    sys.self_kb = rss("self"); sys.httpd_kb = rss((readf(RUN .. "/httpd.pid") or ""):match("%d+"))
+  end
+  if tickn % 150 == 1 then sys.data_kb = dirkb(BASE); sys.tmp_kb = dirkb(RUN) end
+  local up_s = tonumber((readf("/proc/uptime") or ""):match("^([%d%.]+)")) or 0
+  return cpu_pct, up_s
+end
+
+local function tail_step(t, devs)
+  if SYNC and tickn % 300 == 2 then
+    for _, d in ipairs(devs) do uprow("devices", d.mac, d.name, d.host, d.ip, d.first, math.floor(t)) end
+  end
+  if SYNC and UPN > 2000 then spill() end
+  if SYNC and t - lastsend >= SEND_EVERY then flush(); lastsend = t end
+  sync_state = SYNC and { on = true, queued = UPN, last_ok = tonumber(readf(RUN .. "/sent.ok") or ""), err = readf(RUN .. "/sent.err") } or { on = false }
+  if not ONESHOT and t - lastsave > 1800 then
+    writef(DATA .. "/hist.json", jsonc.stringify(P)); savedays(); lastsave = t
+  end
+end
+
+local function step()
+  local t = now()
+  local dt = t - prev.t
+  local live_ = ONESHOT or viewing()
+  tickn = tickn + 1
+  today_roll()
+
+  if tickn % 30 == 1 then ip2name, v6map = hosts() end
+  if tickn % 30 == 1 or #rad == 0 then rad = radios(); isp_peer = isp_peer or (sh("ifconfig " .. WAN)):match("P%-t%-P:(%S+)") end
+  mac2ip, ip2mac = arp(); ip2mac_g = ip2mac
+  local v6dev = {}
+  for v6, n in pairs(v6map) do for ip, n4 in pairs(ip2name) do if n4 == n then v6dev[v6] = ip end end end
+
+  local nd = netdev()
+  local st = stations(rad)
+  local ctot, cidle = cpu()
+  local mt, ma = meminfo()
+
+  -- WAN + Wi-Fi totals
+  local wan = nd[WAN] or { rx = 0, tx = 0 }
+  local wl = (nd.wlan0 and nd.wlan0.tx or 0) + (nd.wlan1 and nd.wlan1.tx or 0)
+  local drx, dtx, dwl = 0, 0, 0
+  if prev.wan and dt > 0 then
+    drx = math.max(0, wan.rx - prev.wan.rx); dtx = math.max(0, wan.tx - prev.wan.tx); dwl = math.max(0, wl - (prev.wl or wl))
+    P.today.rx = P.today.rx + drx; P.today.tx = P.today.tx + dtx
+  end
+  local down_bps = dt > 0 and drx * 8 / dt or 0
+  local up_bps = dt > 0 and dtx * 8 / dt or 0
+  ring(live.spark, r1(down_bps / 1e6), 60)
+
+  for _, s in ipairs(SPECS) do
+    local a = acc[s.k]
+    local b = math.floor(t / s.sec) * s.sec
+    if b ~= a.start then bucket_push(s, a); acc[s.k] = { start = b, rx = 0, tx = 0, w = 0, c = 0, cn = 0 }; a = acc[s.k] end
+    a.rx = a.rx + drx; a.tx = a.tx + dtx; a.w = a.w + dwl; a.c = a.c + ct.count; a.cn = a.cn + 1
+  end
+
+  -- conntrack + DNS
+  dnsread()
+  if t - lastct >= (live_ and 10 or 30) then lastct = t; ctscan(v6dev) end
+  if tickn % 300 == 0 then dnsdecay() end
+  if tickn % 3 == 1 then adblock_tick(t) end
+  if t - lastping >= (live_ and 30 or 120) then lastping = t
+    lat.cf = ping("1.1.1.1"); lat.g = ping("8.8.8.8"); if isp_peer then lat.isp = ping(isp_peer) end
+  end
+
+  local devs, offline, apps, retryhist = devices_step(t, dt, st)
+  local cpu_pct, up_s = sys_step(st, ctot, cidle, mt, ma)
+
+
+  -- nobody looking: skip building state.json (shell-outs + a big JSON encode)
+  if live_ then
+  local state = {
+    v = 1, ts = math.floor(t),
+    router = { model = "AOT5222ZY", fw = "OpenWrt 22.03", soc = "Realtek RTL9607F", uptime = math.floor(up_s),
+               cpu = r1(cpu_pct), mem_total = mt, mem_avail = ma, load = (readf("/proc/loadavg") or ""):match("^(%S+)"),
+               conntrack = ct.count, conntrack_max = ct.max, lan_ip = "192.168.1.1",
+               cpu_hist = sys.cpuh, mem_hist = sys.memh, flash = sys.flash, ramdisk = sys.ramdisk,
+               nd = { collector_kb = sys.self_kb, httpd_kb = sys.httpd_kb, data_kb = sys.data_kb, tmp_kb = sys.tmp_kb } },
+    wan = { ifname = WAN, ip = (sh("ifconfig " .. WAN)):match("inet addr:(%S+)"), peer = isp_peer,
+            down = math.floor(down_bps), up = math.floor(up_bps), today_rx = P.today.rx, today_tx = P.today.tx,
+            spark = live.spark, lat = lat },
+    radios = rad,
+    hist = { h1 = P.h1, d1 = P.d1, w1 = P.w1, m1 = P.m1 },
+    devices = devs, offline = offline,
+    retry = { ["5"] = retryhist[5], ["2.4"] = retryhist[2.4] },
+    dns = { today = P.today.dns, cached = P.today.cached, fwd = P.today.fwd, fail = P.today.fail, apps = apps,
+            logging = io.open(DNSLOG, "r") ~= nil },
+    feed = ct.feed,
+    sync = sync_state,
+    adblock = ab,
+    days = (function() local l = {}; for f in sh("ls " .. DAYS):gmatch("([%d%-]+)%.json") do l[#l + 1] = f end; if not l[1] or l[#l] ~= DAY.day then l[#l + 1] = DAY.day end; return l end)(),
+    events = P.events,
+  }
+  if ONESHOT then
+    if prev.st then io.write(jsonc.stringify(state)); if SYNC then tail_step(t, devs) end; return true end
+  else
+    writef(RUN .. "/state.json", jsonc.stringify(state))
+  end
+  end
+  prev = { t = t, wan = { rx = wan.rx, tx = wan.tx }, wl = wl, st = st, ctot = ctot, cidle = cidle }
+
+  tail_step(t, devs)
+end
+
+-- reload names/blocks when the API touches them
+local function reload()
+  if readf(RUN .. "/reload") then
+    os.remove(RUN .. "/reload")
+    names = loadjson(DATA .. "/names.json", {}); blocked = loadjson(DATA .. "/blocked.json", {})
+  end
+end
+
+if ONESHOT then
+  step(); sleep(TICK); step()
+  if SYNC then flush() end
+  return
+end
+
+local PIDF = RUN .. "/collector.pid"
+local op = readf(PIDF)
+if op and nixio.kill(tonumber(op) or 0, 0) then return end
+writef(PIDF, tostring(nixio.getpid()))
+
+while true do
+  local ok, err = pcall(step)
+  if not ok then io.stderr:write("netdash: " .. tostring(err) .. "\n") end
+  reload()
+  -- clean stop (stop.sh touches this): save history and queued rows, then exit
+  if readf(RUN .. "/stop") then
+    os.remove(RUN .. "/stop"); writef(DATA .. "/hist.json", jsonc.stringify(P)); savedays()
+    if SYNC and UPN > 0 then flush() end
+    os.remove(PIDF); break
+  end
+  if viewing() then sleep(TICK)
+  else for _ = 1, IDLE do sleep(1); if viewing() then break end end end  -- wake within 1 s when someone opens it
+end
