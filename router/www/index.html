@@ -262,6 +262,24 @@ dialog::backdrop{background:var(--shade)}
 .dlgb{display:flex; justify-content:flex-end; gap:8px; margin-top:6px}
 .dlgb .btn{min-width:84px}
 
+/* ---------- Devices, Topology, Live connections: the older pages on the newer pages' surfaces and flat controls ---------- */
+#v-clients,#v-topo,#v-flows{--card:#FFFFFF; --soft:#F4F5F7; --line:rgba(17,24,39,.06); --line-2:rgba(17,24,39,.14); --lift:0 0 0 1px var(--line), 0 1px 2px rgba(17,24,39,.04), 0 8px 24px -12px rgba(17,24,39,.10); background:#F4F5F7}
+:root[data-theme="dark"] :is(#v-clients,#v-topo,#v-flows){--card:#18191C; --soft:#212327; --line:rgba(255,255,255,.08); --line-2:rgba(255,255,255,.18); --lift:0 0 0 1px var(--line), inset 0 1px 0 rgba(255,255,255,.03); background:#0E0F11}
+:is(#v-clients,#v-topo,#v-flows) .card{border:0; border-radius:20px; box-shadow:var(--lift)}
+:is(#v-topo,#v-flows){padding:16px; gap:16px}
+:is(#v-topo,#v-flows) .vh h1{font-weight:600}
+@media (min-width:761px){ :is(#v-topo,#v-flows){padding:16px 24px 40px} #v-clients .detail{padding:16px 24px 40px 16px; gap:16px} }
+:is(#v-clients,#v-topo,#v-flows) :is(.btn,.tag,.chipx,.search){border-radius:999px}
+#v-clients .btn:not(.pri):not(.dngf){border-color:transparent; background:var(--soft)}
+#v-clients .btn:not(.pri):not(.dngf):not([disabled]):hover{box-shadow:0 0 0 1px var(--line-2)}
+#v-clients .search{height:36px; padding:0 12px}
+#v-clients .tabsx{gap:8px; padding:14px 16px 6px}
+#v-clients .tabsx button{height:32px; padding:0 14px; border-radius:999px; background:var(--soft); font-weight:500}
+#v-clients .tabsx button.on{background:var(--t1); color:var(--card)}
+#v-clients :is(.uchip,.ulikely){border-radius:12px}
+#topoBox{padding:20px}
+#v-topo .vh .chipx{background:var(--card); box-shadow:var(--lift)}
+
 /* ---------- responsive ---------- */
 @media (max-width:1100px){
   #v-clients{grid-template-columns:250px minmax(0,1fr)}
