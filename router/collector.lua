@@ -1328,8 +1328,10 @@ local function mdns_info(ip)
 end
 
 -- Black box: the last ~30 cycles of every Wi-Fi device (signal, idle time, traffic) and the
--- Wi-Fi driver's kernel messages (who disconnected and why), written to flash every 30 s and
--- straight away when a device disconnects, so it survives a crash. crash_archive() picks it up.
+-- Wi-Fi driver's kernel messages (who disconnected and why). Kept in RAM and written to flash
+-- right after a disconnect (at most every 10 s), otherwise every 5 min, so it survives a crash
+-- without steady flash writes (it was every 30 s: ~48 MB/day). crash_archive() picks it up.
+local BB_EVERY, BB_MIN = 300, 10
 local BB = { snaps = {}, klog = {}, last = 0, dirty = false }
 local function bb_kmsg()
   if BB.kfd == nil then
@@ -1351,7 +1353,8 @@ end
 local function bb_push(t, snap)
   pcall(bb_kmsg)
   ring(BB.snaps, { math.floor(t), snap }, 30)
-  if BB.dirty or t - BB.last >= 30 then
+  local since = t - BB.last
+  if (BB.dirty and since >= BB_MIN) or since >= BB_EVERY then
     BB.dirty = false; BB.last = t
     writef(DATA .. "/blackbox.json", jsonc.stringify({ saved = math.floor(t), snaps = BB.snaps, klog = BB.klog }))
   end
