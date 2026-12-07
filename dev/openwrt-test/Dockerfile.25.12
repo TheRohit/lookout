@@ -2,5 +2,5 @@
 #   docker build -t lookout-test:25.12.6 -f dev/openwrt-test/Dockerfile.25.12 dev/openwrt-test
 FROM openwrt/rootfs:armsr-armv8-25.12.6
 RUN mkdir -p /var/lock /var/run && apk update >/dev/null 2>&1; \
-    apk add lua luci-lib-jsonc luci-lib-nixio iw uhttpd ucode ip-full curl | tail -1
+    apk add lua luac luci-lib-jsonc luci-lib-nixio iw uhttpd ucode ip-full curl | tail -1
 CMD ["/bin/sh"]
