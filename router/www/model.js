@@ -87,7 +87,7 @@ function upgrade(v) {
 // caps.<feature>.why -> what the UI says. Unknown reasons fall back to a plain sentence.
 const WHY = {
   tcpdump_missing: 'Packet capture needs tcpdump, which is not installed on the router.',
-  geo_db_missing: 'The data map needs the geo database, which has not been downloaded yet.',
+  geo_db_missing: 'The map needs location data, which has not been downloaded yet.',
   not_configured: 'Not set up.',
   disabled: 'Switched off in settings.',
   hw_fastpath: "The router's hardware fast path hides per-connection byte counts, so data per connection is not measured.",

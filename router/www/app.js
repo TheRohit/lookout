@@ -218,7 +218,7 @@ async function poll() {
     if (!(s && !s.isCollapsed && $('main').contains(s.anchorNode))) render();
     setLive(false, 'Live');
   } catch (e) {
-    if (e.message !== 'key' && ++failCount > 1) setLive(true, e.message === 'collector not running' ? 'Collector stopped' : 'Reconnecting');
+    if (e.message !== 'key' && ++failCount > 1) setLive(true, e.message === 'collector not running' ? 'lookout stopped' : 'Reconnecting');
   }
   busy = false;
 }
@@ -437,7 +437,7 @@ function drawChart() {
       const g = c.createLinearGradient(0, T, 0, y0); g.addColorStop(0, rgba(col, .26)); g.addColorStop(1, rgba(col, .02)); c.fillStyle = g; c.fill(p); }
     c.strokeStyle = col; c.lineWidth = 1.5; c.lineJoin = 'round'; c.lineCap = 'round'; c.stroke(); });
   if (all[0].a.length < 2) { c.font = `13px ${font}`; c.textAlign = 'center'; c.fillStyle = t3;
-    c.fillText(`History builds up as the collector runs. First point in ${S.range === 'h1' ? 'a minute' : S.range === 'd1' ? '10 minutes' : S.range === 'w1' ? 'an hour' : '6 hours'}.`, (L + x1) / 2, (T + y0) / 2, x1 - L - 16); c.font = `11px ${font}`; }
+    c.fillText(`No history yet. First point in ${S.range === 'h1' ? 'a minute' : S.range === 'd1' ? '10 minutes' : S.range === 'w1' ? 'an hour' : '6 hours'}.`, (L + x1) / 2, (T + y0) / 2, x1 - L - 16); c.font = `11px ${font}`; }
   // direct label on the peak of the main series
   const m = ser.find(s => s.k === 'd');
   if (m && m.a.length > 1 && S.hi == null) { const mx = Math.max(...m.a), px = x(m.a.indexOf(mx) + N - m.a.length), py = y(mx), tx = conn ? mx.toLocaleString() : mx + ' Mbps';
@@ -653,7 +653,7 @@ function drawDetail() {
   const warnI = '<svg class="warn" viewBox="0 0 24 24" aria-label="Warning"><path d="M12 3 2 21h20L12 3zM12 10v4M12 17.5h.01"/></svg>';
   const fb = D.has('flow_bytes'), noSites = !D.has('dns') ? esc(D.why('dns')) : d.domains == null ? 'Per-device site lists are off, so only app totals are kept. <button class="linkbtn blue" data-go="settings">Change in Settings</button>' : '';
   const tbl = S.tab === 'logs'
-    ? `<table><thead><tr><th>Description</th><th class="r">When</th></tr></thead><tbody>${evs.map(e => `<tr><td>${e[2] === 'warn' ? warnI : ''}${esc(e[3])}</td><td class="r dim nowrap">${ago(e[0])}</td></tr>`).join('') || '<tr><td colspan="2" class="dim">Nothing logged for this device since the collector started.</td></tr>'}</tbody></table>`
+    ? `<table><thead><tr><th>Description</th><th class="r">When</th></tr></thead><tbody>${evs.map(e => `<tr><td>${e[2] === 'warn' ? warnI : ''}${esc(e[3])}</td><td class="r dim nowrap">${ago(e[0])}</td></tr>`).join('') || '<tr><td colspan="2" class="dim">Nothing logged for this device yet.</td></tr>'}</tbody></table>`
     : S.tab === 'flows'
     ? `<table><thead><tr><th>Destination</th><th>App</th><th>Protocol</th><th class="r">Port</th><th class="r"${fb ? '' : ` tabindex="0" data-tip="${esc(D.why('flow_bytes'))}"`}>Data</th></tr></thead><tbody>${D.has('flows') ? d.flows.map(f => `<tr><td class="brk">${esc(f[0])}</td><td>${f[4] ? `<span class="inl">${appTile(f[4], 10, 'mini')}${esc(f[4])}</span>` : '<span class="dim">—</span>'}</td><td>${esc(f[1]).toUpperCase()}</td><td class="r">${esc(f[2])}</td><td class="r nowrap">${fb && num(f[3]) ? bytes(f[3]) : '<span class="dim">—</span>'}</td></tr>`).join('') || '<tr><td colspan="5" class="dim">No open internet connections right now.</td></tr>' : `<tr><td colspan="5" class="dim">${esc(D.why('flows'))}</td></tr>`}</tbody></table>`
     : `<table><thead><tr><th>Domain</th><th class="r">Lookups (recent)</th></tr></thead><tbody>${noSites ? `<tr><td colspan="2" class="dim">${noSites}</td></tr>` : d.domains.map(x => `<tr><td class="brk">${esc(x[0])}</td><td class="r">${esc(x[1])}</td></tr>`).join('') || `<tr><td colspan="2" class="dim">${D.dns.logging ? 'No lookups recently.' : 'Turns on with DNS logging.'}</td></tr>`}</tbody></table>`;
@@ -978,7 +978,7 @@ async function drawDays() {
   put('dPickT', esc(dayPick ? dayName(dayPick) : 'No days yet'));
   const show = (note, tip, sum, rows) => { const n = $('dNote'); put(n, esc(note)); if (tip) { n.dataset.tip = tip; n.tabIndex = 0; } else { delete n.dataset.tip; n.removeAttribute('tabindex'); } put('dSum', sum); $('dSum').hidden = !sum; put('dTbl', rows); };
   const empty = t => `<div class="full"><div class="nod"><span class="note">${esc(t)}</span></div></div>`;
-  if (!dayPick) return show('', '', '', empty('History starts once the collector has run for a while.'));
+  if (!dayPick) return show('', '', '', empty('No history yet. The first day shows up after lookout has run for a while.'));
   let j = DAYC[dayPick];
   if (!j || (dayPick === days[0] && Date.now() - j._at > 6e4)) {
     if (dayBusy) return; dayBusy = true; const want = dayPick;
@@ -1031,7 +1031,7 @@ function drawSettings() {
   put('sData', sRow('DNS logging', sSt(log ? 'ok' : 'off', log ? 'On' : 'Off'), log ? 'The router notes which apps and sites devices look up. App stats come from this.' : esc(D.why('dns')), 'dns')
     + `<div><span class="k" tabindex="0" data-k="sites" data-tip="${sitesTip}">Per-device site lists</span><span class="v"><span${son && log ? '' : ' class="dimv"'}>${!log ? 'Needs DNS logging' : son ? 'On' : 'Off'}</span><label class="sw"><input type="checkbox" id="sitesOn" role="switch" aria-label="Per-device site lists"${son ? ' checked' : ''}${log ? '' : ' disabled'}><i aria-hidden="true"></i></label></span></div>`
     + sRow('Cloud sync', sSt(!s.on ? 'off' : bad ? 'slow' : 'ok', syncTxt(s)) + '<button class="btn2 ghost" data-go="sync" aria-label="Manage cloud sync">Manage</button>', !s.on ? 'Nothing leaves the router until you add a destination.' : bad ? 'A destination is failing. lookout retries on its own. Open Manage to see why.' : (n => `Sending to ${n === 1 ? 'one destination' : n + ' destinations'}.`)((s.sinks || []).filter(x => x.on || x.enabled).length || 1), 'sync')
-    + sRow('Dashboard footprint', `<span>${ndTxt(r)}</span>`, 'What lookout itself takes on the router: its collector, its web server and its working files.' + (num(r.self.written_today_bytes) ? ` Written to storage today: ${mb(r.self.written_today_bytes)}.` : ''), 'nd')
+    + sRow('Dashboard footprint', `<span>${ndTxt(r)}</span>`, 'Memory and storage lookout itself uses on the router.' + (num(r.self.written_today_bytes) ? ` Written to storage today: ${mb(r.self.written_today_bytes)}.` : ''), 'nd')
     + sRow('Data last updated', `<span>${clk(D.ts)}</span>`, 'This page refreshes from the router every 2 seconds.', 'ts'));
   const l = D.devices.concat(D.offline).filter(d => d.blocked);
   put('bNote', l.length ? plural(l.length, 'device') : '');

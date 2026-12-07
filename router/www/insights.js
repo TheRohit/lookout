@@ -151,7 +151,7 @@ function paint(force) {
   $('insRange').querySelector('span').textContent = `Last ${rlong(rng())}`;
   if (!I.data) {
     body.innerHTML = I.err && I.err !== 'none' ? `<div class="wait"><div class="xbig">Insights didn't load</div><div class="sub">${esc(I.err === 'Failed to fetch' ? 'The router is not answering.' : I.err)} Trying again in a minute.</div></div>`
-      : I.err === 'none' ? `<div class="wait"><div class="xbig">Collecting</div><div class="sub">Insights start filling in within a few minutes: ping every 30 seconds, outages, and when each device is online. Check back this evening for the first full picture.</div></div>`
+      : I.err === 'none' ? `<div class="wait"><div class="xbig">Nothing yet</div><div class="sub">Insights start filling in within a few minutes: ping every 30 seconds, outages, and when each device is online. Check back this evening for the first full picture.</div></div>`
       : `<div class="wait"><div class="sub">Loading…</div></div>`;
     return;
   }
@@ -166,11 +166,11 @@ function paint(force) {
   const up = M.span > 600 ? Math.max(0, 100 * (1 - M.downS / M.span)) : null;
   const clean = D.filter(d => d.st === 'ok').length, scored = D.filter(d => d.st).length;
   const bad = E && R && E.ms >= R.ms * 1.5 && E.ms - R.ms >= 3;
-  const evS = !E || !R || withData < 2 ? `Collecting since ${since || 'today'}; the picture fills in over the next days`
+  const evS = !E || !R || withData < 2 ? `Recording since ${since || 'today'}; the picture fills in over the next days`
     : bad ? `Evenings are the weak spot: ping ${E.ms >= R.ms * 2 ? 'more than doubles' : `rises ${Math.round((E.ms / R.ms - 1) * 100)}%`} from 8 to 11 pm`
     : 'Ping holds steady through the evening';
   const tally = [['ok', 'Clean'], ['slow', 'Slow evening'], ['drop', 'Internet dropped'], ['off', 'Power cut']].map(([k, l]) => [k, l, D.filter(d => d.st === k).length]);
-  const daysNote = N > 35 ? (I.herr ? esc(I.herr) + ' Showing the 35 days on the router.' : !I.hist ? 'Loading older days from the cloud copy…' : `each bar is coloured by its worst day${M.first && M.first > D[0].d.getTime() / 1000 + 86400 ? ` · recording started ${since}` : ''}`) : 'worst evening ping, day by day';
+  const daysNote = N > 35 ? (I.herr ? esc(I.herr) + ' Showing the 35 days on the router.' : !I.hist ? 'Loading older days from the cloud copy…' : `each bar is coloured by its worst day${M.first && M.first > D[0].d.getTime() / 1000 + 86400 ? ` · recording started ${since}` : ''}`) : 'worst evening ping each day';
   h += `<div class="card2 a-hero"><div class="hero">
     <div class="num">${up == null ? '—' : (up >= 99.995 ? '100' : up >= 99.9 ? up.toFixed(2) : up.toFixed(1)) + '%'}<small>online</small></div>
     <div class="cap">${scored ? `<b>${clean} of ${plural(scored, 'day')} clean</b><span class="dt">·</span>` : ''}${esc(evS)}</div></div>

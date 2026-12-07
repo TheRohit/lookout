@@ -105,7 +105,7 @@
 .nv .btn2.ghost:hover{opacity:1; background:var(--inset)}
 .nv .wait{display:grid; gap:var(--s2); justify-items:start; padding:var(--s2) 0}
 .nv .wait .xbig{color:var(--t1)}
-.nv .nod{display:grid; place-items:center; min-height:96px; text-align:center; background:var(--inset); border-radius:var(--r-in); padding:var(--s4)}
+.nv .nod{display:grid; place-items:center; min-height:96px; text-align:center; padding:var(--s4)}
 
 /* pill columns: the shared chart mark (thin rounded bars on a faint track).
    The reference line sits behind the tracks and is labelled in a right gutter. */
@@ -369,7 +369,6 @@
 .nv .gl{display:inline-flex; vertical-align:-2px; margin-right:6px}
 .nv .hlink{border:0; background:none; padding:0; font:inherit; color:var(--t1); font-weight:500; cursor:pointer; border-radius:4px; text-decoration:underline; text-decoration-color:var(--hair-2); text-underline-offset:3px}
 .nv .hlink:hover{text-decoration-color:currentColor}
-.nv .gwdev{width:28px; height:28px; border-radius:8px; background:var(--inset); display:grid; place-items:center; color:var(--t2); flex:none}
 /* sparkline: <div class="spk"><svg viewBox="0 0 100 H" preserveAspectRatio="none"><polygon/><polyline/></svg><i></i></div> */
 .nv .spk{position:relative; height:48px}
 .nv .spk svg{position:absolute; inset:0; width:100%; height:100%; overflow:visible}
@@ -568,7 +567,9 @@
 #v-ins .a-days .days .pc .trk,#v-ins .a-eve .hrs .pc .trk{height:auto}
 #v-ins .a-days .days{--min:128px}
 #v-ins .a-out .insets{grid-template-columns:minmax(0,1fr)}
-#v-ins .a-out .insets .inset{grid-template-columns:18px minmax(0,1fr); gap:var(--s3); padding:10px var(--s3)}
+#v-ins .a-out .insets{gap:0}
+#v-ins .a-out .insets .inset{grid-template-columns:18px minmax(0,1fr); gap:var(--s3); padding:10px 0; background:none; border-radius:0; border-top:1px solid var(--hair)}
+#v-ins .a-out .insets .inset:first-child{border-top:0}
 #v-ins .a-out .inset > div{display:grid; grid-template-columns:minmax(0,1fr) auto; column-gap:var(--s3)}
 #v-ins .a-out .inset > div small:last-child{grid-column:1 / -1}
 #v-ins .a-out .inset > div small.q{text-align:right}
@@ -818,7 +819,8 @@
 #v-wifi .rl2 .icbtn{width:28px; height:28px; background:none; box-shadow:none}
 #v-wifi .rl2 .icbtn:hover{background:var(--inset)}
 #v-wifi .rl2 .icbtn svg{fill:none}
-#v-wifi .a-todo .todo{grid-template-columns:repeat(auto-fit,minmax(300px,1fr)); flex:none}
+#v-wifi .a-todo .todo{grid-template-columns:repeat(auto-fit,minmax(300px,1fr)); flex:none; column-gap:var(--s5)}
+#v-wifi .a-todo .inset{background:none; padding:var(--s2) 0}
 #v-wifi .fbar .icbtn svg{fill:none; stroke:currentColor; stroke-width:2; stroke-linecap:round; stroke-linejoin:round}
 @media (max-width:1700px){ #v-wifi .a-rooms .th .r.legend{flex-basis:100%; margin-left:0} }
 @media (max-width:1100px){
