@@ -23,6 +23,9 @@ rm -rf $STAGE; mkdir -p $STAGE
 cp -R router/. $STAGE/
 rm -f $STAGE/schema.sql $STAGE/turso.env.example
 sh packaging/tarball/render.sh "$PROFILE" $STAGE
+# brand logos (www/icons.js) only when the profile asks for them (ICONS=1, the Airtel bundle);
+# on OpenWrt they are the optional lookout-icons package
+grep -q '^ICONS=1' "packaging/tarball/profiles/$PROFILE.conf" || rm -f $STAGE/www/icons.js
 if [ "$PROFILE" = generic-tarball ]; then
   # uhttpd's CGI entry, the command-line wrapper, version and licence
   mkdir -p $STAGE/www/api

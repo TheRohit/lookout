@@ -73,6 +73,8 @@ define Package/lookout/install
 	$(INSTALL_DATA) $(PKG_BUILD_DIR)/api.lua $(PKG_BUILD_DIR)/probe.lua $(PKG_BUILD_DIR)/geohints.txt $(1)/usr/lib/lookout/
 	echo "$(PKG_VERSION)-r$(PKG_RELEASE)" > $(1)/usr/lib/lookout/VERSION
 	$(CP) $(PKG_BUILD_DIR)/www/. $(1)/usr/share/lookout/www/
+	# brand logos are the optional lookout-icons package; without them the page draws initials
+	rm -f $(1)/usr/share/lookout/www/icons.js
 	$(INSTALL_BIN) $(PKG_BUILD_DIR)/pkgfiles/api-cgi $(1)/usr/share/lookout/www/api/x
 	$(INSTALL_DIR) $(1)/usr/bin
 	$(INSTALL_BIN) $(PKG_BUILD_DIR)/pkgfiles/lookout.cli $(1)/usr/bin/lookout

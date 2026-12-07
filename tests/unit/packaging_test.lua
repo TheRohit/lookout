@@ -85,6 +85,30 @@ T.test("package files: everything the Makefile installs exists", function()
   T.match(T.readf(PK .. "/VERSION"), "^%d+%.%d+%.%d+\n$")
 end)
 
+T.test("package files: lookout-icons and luci-app-lookout", function()
+  local json = require "luci.jsonc"
+  local main = T.readf(PK .. "/openwrt/lookout/Makefile")
+  T.match(main, "rm %-f %$%(1%)/usr/share/lookout/www/icons%.js", "the main package carries no brand logos")
+  local ic = T.readf(PK .. "/openwrt/lookout-icons/Makefile")
+  T.match(ic, "DEPENDS:=%+lookout"); T.match(ic, "PKGARCH:=all")
+  T.match(ic, "/usr/share/lookout/www/icons%.js")
+  local L = PK .. "/openwrt/luci-app-lookout"
+  local mk = T.readf(L .. "/Makefile")
+  T.match(mk, "DEPENDS:=%+lookout %+luci%-base %+rpcd"); T.match(mk, "PKGARCH:=all")
+  for f in mk:gmatch("%$%(PKG_BUILD_DIR%)/([%w%-_]+%.?%a*)") do T.ok(T.readf(L .. "/files/" .. f), "files/" .. f) end
+  local menu = json.parse(T.readf(L .. "/files/menu.json"))
+  T.eq(menu["admin/status/lookout"].action.path, "lookout/dashboard")
+  T.same(menu["admin/status/lookout"].depends.acl, { "luci-app-lookout" })
+  local acl = json.parse(T.readf(L .. "/files/acl.json"))["luci-app-lookout"]
+  T.same(acl.write, { ubus = { lookout = { "handoff" } } }, "one call, nothing else")
+  T.eq(acl.read, nil)
+  T.ok(T.readf(L .. "/files/dashboard.js"):find("method: 'handoff'", 1, true), "the view calls lookout.handoff")
+  local plug = L .. "/files/rpcd-lookout"
+  T.eq(T.sh("sh -n " .. q(plug) .. " && echo ok"), "ok\n")
+  T.ok(json.parse(T.sh("sh " .. q(plug) .. " list")).handoff, "list answers JSON")
+  T.match(T.sh("sh " .. q(plug) .. " call frob"), '"unknown method"')
+end)
+
 T.test("package files: default UCI config (plan 6.2) parses and has safe defaults", function()
   local C = require "lookout.config"
   local secs = C.parse_conf(T.readf(FILES .. "/lookout.config"))
@@ -102,7 +126,7 @@ T.test("package files: default UCI config (plan 6.2) parses and has safe default
   T.eq(flat[1].o.data_dir, "/srv/lookout")
 end)
 
-T.test("package files: stamp-index.sh versions every script and stylesheet", function()
+T.test("package files: stamp-index.sh versions every script and stylesheet but icons.js", function()
   local d = T.tmpdir()
   os.execute("cp " .. q(REPO .. "/router/www") .. "/* " .. q(d) .. "/")
   T.eq(T.sh("sh " .. q(FILES .. "/stamp-index.sh") .. " " .. q(d) .. " 2>&1; echo $?"), "0\n")
@@ -110,7 +134,8 @@ T.test("package files: stamp-index.sh versions every script and stylesheet", fun
   local n = 0
   for f, v in html:gmatch('src="([%w%-_]+%.js)%?v=(%x+)"') do n = n + 1; T.eq(v, md5(d .. "/" .. f):sub(1, 8), f) end
   T.ok(n >= 5, "scripts stamped: " .. n)
-  T.ok(not html:find('src="[%w%-_]+%.js"'), "an unstamped local script is left")
+  T.ok(not html:gsub('src="icons%.js"', ""):find('src="[%w%-_]+%.js"'), "an unstamped local script is left")
+  T.ok(html:find('src="icons.js"', 1, true), "icons.js (the optional lookout-icons package) keeps its plain address")
   T.match(html, 'href="views%.css%?v=%x+"')
 end)
 
