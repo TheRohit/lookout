@@ -17,7 +17,8 @@
 --   render(res) -> string              the CGI answer (Status line, headers, body)
 --   cgi(routes)                        request from the process environment, render to stdout
 --   same(a, b) -> bool                 compare a secret without stopping at the first difference
---   cookie(name, value, age, secure) -> a Set-Cookie value (HttpOnly, SameSite=Strict, Path=/)
+--   cookie(name, value, age, secure) -> a Set-Cookie value (HttpOnly, SameSite=Strict, Path=/; the
+--                                      value percent-encoded, as req.cookie decodes it)
 local M = {}
 
 M.MAX_BODY = 16384
@@ -32,8 +33,11 @@ function M.same(a, b)
   return d == 0
 end
 
+-- a cookie value is sent percent-encoded (request.cookie decodes it): a password may hold %, ; or =
+local function pct(s) return (tostring(s):gsub("[^%w%-%._~]", function(c) return string.format("%%%02X", c:byte()) end)) end
+
 function M.cookie(name, value, age, secure)
-  return name .. "=" .. value .. "; Path=/" .. (age and ("; Max-Age=" .. age) or "") .. "; HttpOnly; SameSite=Strict" .. (secure and "; Secure" or "")
+  return name .. "=" .. pct(value) .. "; Path=/" .. (age and ("; Max-Age=" .. age) or "") .. "; HttpOnly; SameSite=Strict" .. (secure and "; Secure" or "")
 end
 
 -- uhttpd runs www/api/x, www/api/setup and www/api/remote; the last two get PATH_INFO=/<name>

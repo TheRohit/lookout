@@ -37,8 +37,6 @@ local function tree(v, d)
 end
 function M.encode(o) return (json.stringify(tree(o, 0)):gsub(NULLQ:gsub("%p", "%%%0"), "null")) end
 
-local function pct(s) return (tostring(s):gsub("[^%w%-%._~]", function(c) return string.format("%%%02X", c:byte()) end)) end
-
 -- the network devices step 2 shows, with rates from the last call's sample
 function M.netdevs(ws, inv)
   local now = sys.now()
@@ -313,7 +311,7 @@ function M.handle(req, x)
       local k = (sys.readf(x.keyfile()) or ""):gsub("%s", "")
       if k ~= "" then
         -- the stale setup cookie is harmless once its session file is gone
-        cookies = { EDGE.cookie("lookout_key", pct(k), 31536000, req.secure) }
+        cookies = { EDGE.cookie("lookout_key", k, 31536000, req.secure) }
         if state == "complete" then CODE.sessions_clear(WS) end
       end
     end

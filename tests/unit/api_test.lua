@@ -360,3 +360,21 @@ T.test("edge: the route table (no PATH_INFO fallback to setup), the op table, co
   T.same(res.cookies, { "lookout_key=k3y; Path=/; Max-Age=31536000; HttpOnly; SameSite=Strict; Secure" })
   os.execute("rm -rf " .. S.tmp)
 end)
+
+T.test("sign-in: a password with %XX, ; or = signs in and stays signed in (the cookie is encoded)", function()
+  local S = site()
+  local call = inproc(S.base)
+  for _, pw in ipairs({ "abc%41defgh1", "pa=ss%%word9", "x+y%2Bz 0123" }) do
+    T.writef(S.data .. "/key", pw:gsub("%s", "") .. "\n")
+    local key = pw:gsub("%s", "")
+    local st, _, res = call({ QUERY_STRING = "op=login" }, require("lookout.sys").json.stringify({ key = key }))
+    T.eq(st, "200 OK", pw)
+    local v = res.cookies[1]:match("^lookout_key=([^;]*);")
+    T.ok(v, pw)
+    T.eq(v:find("=", 1, true), nil, "no = in the cookie value: " .. v)
+    -- the browser sends the cookie back as it was set
+    st = call({ QUERY_STRING = "op=doctor", HTTP_COOKIE = "theme=dark; lookout_key=" .. v })
+    T.eq(st, "404 Not Found", "signed in with " .. pw .. " (doctor.json missing, not 401)")
+  end
+  os.execute("rm -rf " .. S.tmp)
+end)
