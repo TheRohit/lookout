@@ -17,8 +17,9 @@ plus synthetic history, DNS stats, events and flows.
     --no-geo         geo database missing (Map)
     --no-icons / --icons  icons.js answers 404 / is served. The icon pack is the optional
                      lookout-icons package: generic has none unless --icons; airtel has it
-    --remote         Tailscale and a Cloudflare Tunnel set up on the router (Settings → Remote access;
-                     default: neither installed)
+    --remote[=state] Settings → Remote access (dev/mock_remote.py): bare --remote is both set up outside
+                     lookout; states: fresh running ts-login ts-approval ts-serve ts-serve-failed ts-stopped
+                     ts-routes cf-public cf-anyway cf-unreachable cf-connect missing lowmem offline static vendor
     --sites          per-device site lists on (off by default, the public default)
     --health         a regression in health[] (the dashboard banner)
     --empty          a brand-new install: no devices, history, events or insights yet
@@ -33,7 +34,7 @@ or a JSON content type. The LuCI hand-off code is
 `dev/check-schema.py` imports this file and validates state() in every switch combination."""
 import json, random, time, math, os, sys
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
-import mock_setup
+import mock_setup, mock_remote
 from http.server import ThreadingHTTPServer, SimpleHTTPRequestHandler
 from urllib.parse import urlparse, parse_qs
 HERE = os.path.dirname(os.path.abspath(__file__))
@@ -48,6 +49,7 @@ def configure(argv):
     for a in it:
         if a == '--setup': OPT['setup'] = next(it, 'jio')
         elif a.startswith('--setup='): OPT['setup'] = a.split('=', 1)[1]
+        elif a.startswith('--remote='): OPT['remote'] = a.split('=', 1)[1]
         elif a == '--device': OPT['device'] = next(it, 'airtel')
         elif a.startswith('--device='): OPT['device'] = a.split('=', 1)[1]
         elif a.startswith('--') and a[2:] in SWITCHES: OPT[a[2:]] = True
@@ -56,9 +58,12 @@ def configure(argv):
     if OPT['device'] not in ('airtel', 'generic'): raise SystemExit('mock.py: --device is airtel or generic')
     if OPT.get('setup', 'jio') not in mock_setup.SCEN: raise SystemExit('mock.py: --setup is ' + '|'.join(mock_setup.SCEN))
     FEATURES['per_device_domains'] = bool(OPT.get('sites'))
+    if OPT.get('remote') is True: OPT['remote'] = 'outside'
+    REMOTE[0] = mock_remote.Remote(OPT.get('remote') or 'fresh', vendor=OPT['device'] == 'airtel')   # the Airtel firmware can't add packages
     SETUP[0] = mock_setup.Setup(OPT.get('setup') or ('airtel' if OPT['device'] == 'airtel' else 'jio'), bool(OPT.get('setup')))
     return port
 SETUP = [None]
+REMOTE = [None]
 FEATURES = {'per_device_domains': False}
 HANDOFF = ['0' * 32]   # the one LuCI hand-off code this mock accepts (once)
 def icons_on():
@@ -330,6 +335,7 @@ def state():
     s['wifi_health'] = {'retry_hist': {'5': [0, 0, 0, 1, 1, 2, 6], '2.4': [0, 0, 0, 0, 0, 0, 1]} if s['radios'] else {}}
     s['health'] = [{'id': 'offload_hides', 'level': 'warn', 'since': int(T0 - 600), 'text': 'Hardware offload is hiding traffic from the counters. Per-app data is estimated.',
                     'fix': 'Settings → Health', 'action': None}] if OPT.get('health') else []
+    if REMOTE[0]: s['health'] += REMOTE[0].health()
     s['features'] = dict(FEATURES)   # the Settings switches as in effect (op=features changes them)
     return s
 AB = {'on': False, 'since': 0, 'allow': ['spclient.wg.spotify.com']}
@@ -344,6 +350,8 @@ def adstate():
 class H(SimpleHTTPRequestHandler):
     def __init__(self, *a, **k): super().__init__(*a, directory=WWW, **k)
     def log_message(self, *a): pass
+    def end_headers(self):   # restarting with other switches (--no-icons) must not be hidden by the browser cache
+        self.send_header('Cache-Control', 'no-store'); super().end_headers()
     def j(self, code, obj, extra=None):
         b = json.dumps(obj).encode(); self.send_response(code); self.send_header('Content-Type', 'application/json'); self.send_header('Content-Length', str(len(b)))
         for k, v in (extra or {}).items(): self.send_header(k, v)
@@ -369,6 +377,14 @@ class H(SimpleHTTPRequestHandler):
                 n = int(self.headers.get('Content-Length', 0) or 0); return json.loads(self.rfile.read(n) or b'{}')
             return mock_setup.route(self, SETUP[0], method, u.path, parse_qs(u.query), body, self.auth())
         if SETUP[0].state != 'complete': return self.j(403, {'error': 'setup'})   # until setup is applied only /api/setup/* answers
+        if u.path.startswith('/api/remote/'):   # Settings → Remote access (lib/lookout/remote/api.lua), dev/mock_remote.py
+            name = u.path[len('/api/remote/'):]
+            if name != 'probe':
+                if method == 'POST' and self.headers.get('X-Lookout') != '1' and not (self.headers.get('Content-Type') or '').lower().startswith('application/json'): return self.j(403, {'error': 'header'})
+                if not self.auth(): return self.j(401, {'error': 'key'})
+            def rbody():
+                n = int(self.headers.get('Content-Length', 0) or 0); return json.loads(self.rfile.read(n) or b'{}')
+            return mock_remote.route(self, REMOTE[0], method, name, parse_qs(u.query), rbody)
         q = parse_qs(u.query); op = q.get('op', ['state'])[0]
         if method == 'POST' and self.headers.get('X-Lookout') != '1' and not (self.headers.get('Content-Type') or '').lower().startswith('application/json'): return self.j(403, {'error': 'header'})
         if op in ('login', 'logout'):   # like api.lua: the key never lives in a script-readable cookie
