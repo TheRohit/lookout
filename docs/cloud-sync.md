@@ -186,6 +186,9 @@ The collector puts every row in one queue in memory. Each destination has its ow
 3. Batches every destination has taken leave the queue. Above `queue_mb` the oldest are dropped;
    the page and `lookout sync` show the count, and the health item `sync_backlog` appears.
 4. After a failed send the next try waits 1 minute, doubling up to 1 hour, ±20 %.
+5. Lowering a destination's level deletes the batches still in its outbox that were written at
+   the higher level; they are never sent. The outbox's `level` file records the highest level
+   it holds (no file: `full`).
 
 The collector writes `<run>/sync.json` every minute: each destination's status, the row and byte
 counts per table since it started, and the preview sample.

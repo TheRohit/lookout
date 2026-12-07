@@ -630,3 +630,32 @@ T.test("admin: a saved secret, token or extra header is used only at the address
   T.eq(r.ok, true, r.detail); T.eq(SK.get(cfg, "h").url, "https://new.example.test/in")
   T.eq(ADM.origin("libsql://DB.example.test"), ADM.origin("https://db.example.test:443/"))
 end)
+
+T.test("queue: lowering a sink's privacy level deletes what it queued at the higher level, unsent", function()
+  local conf = function(level) return sinkconf("one", { type = "webhook", enabled = 1, url = "https://a.example", level = level, interval = 300 }) end
+  local d, cfg = base(conf("full"), { perdom = true })
+  local Q, _, run = queue(cfg)
+  local q1 = d .. "/run/q-one"
+  Q.uprow("dns", 61, MAC1, "192.168.7.21", "secret-domain.example", "Web"); run(Q.spill)
+  T.eq(#files(q1), 1); T.match(T.readf(q1 .. "/" .. files(q1)[1]), "secret%-domain")
+  T.eq(T.readf(q1 .. "/level"), nil, "a full sink writes no marker")
+  os.execute("mkdir -p " .. q(q1 .. "/bad")); T.writef(q1 .. "/bad/x.json", "{}")
+  -- Settings: down to totals while the batch still waits (the destination is down)
+  T.writef(d .. "/lookout.conf", T.readf(d .. "/lookout.conf"):gsub("option level 'full'", "option level 'totals'"))
+  run(Q.reload, { cfg = cfg })
+  T.eq(#files(q1), 0, "the full batch is gone"); T.eq(T.readf(q1 .. "/level"), "totals\n")
+  T.ok(T.readf(q1 .. "/bad/x.json"), "refused batches are left for a person to read")
+  Q.uprow("dns", 62, MAC1, "192.168.7.21", "secret-domain.example", "Web"); Q.uprow("router", 62, 1, 2, 3, 4, 5, 6); run(Q.spill)
+  T.eq(#files(q1), 1); T.ok(not T.readf(q1 .. "/" .. files(q1)[1]):find("secret%-domain"), "new batches are cut to totals")
+  -- up to devices: kept; down again to totals: what was queued at devices goes
+  T.writef(d .. "/lookout.conf", T.readf(d .. "/lookout.conf"):gsub("option level 'totals'", "option level 'devices'"))
+  run(Q.reload, { cfg = cfg })
+  T.eq(#files(q1), 1, "raising keeps the queue")
+  sys.sleep(0.01)   -- batch files are named by the millisecond
+  Q.uprow("router", 63, 1, 2, 3, 4, 5, 6); run(Q.spill)
+  T.eq(#files(q1), 2); T.eq(T.readf(q1 .. "/level"), "devices\n")
+  -- the collector stopped meanwhile: a new process sees the marker too
+  T.writef(d .. "/lookout.conf", T.readf(d .. "/lookout.conf"):gsub("option level 'devices'", "option level 'totals'"))
+  queue(cfg)
+  T.eq(#files(q1), 0); T.eq(T.readf(q1 .. "/level"), "totals\n")
+end)

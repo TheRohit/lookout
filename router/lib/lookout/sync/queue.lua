@@ -53,7 +53,7 @@ local CFG, RUN, CTX, OBS, SETTINGS
 local PUSH = {}        -- runtime push sinks, config order
 local RING, RING_BYTES, SEQ = {}, 0, 0
 local STATS, SAMPLE, STARTED, LASTW = {}, {}, 0, 0
-local trim   -- defined with the ring below; reload() needs it
+local trim, lowered   -- defined with the ring below; init() and reload() need them
 M.SINKS = PUSH
 
 -- the old queue's table: spill() walks it with pairs(), so batches list tables in the same
@@ -91,7 +91,7 @@ function M.init(L)
   end
   M.SYNC, M.OBS = #PUSH > 0, OBS
   M.QDIR = PUSH[1] and PUSH[1].outbox or (RUN .. "/q")
-  for _, o in ipairs(PUSH) do sys.exec("mkdir -p " .. o.outbox) end
+  for _, o in ipairs(PUSH) do sys.exec("mkdir -p " .. o.outbox); lowered(o) end
 end
 
 -- the sinks changed (Settings, `lookout sync migrate`; <run>/sync.reload): keep the cursor and
@@ -110,6 +110,7 @@ function M.reload(L)
       local o
       if p and p.s.type == s.type and p.s.url == s.url and p.s.token_file == s.token_file then o = p; o.s = s
       else o = m.new(s, CTX); o.cursor, o.last_send, o.fails, o.dropped = SEQ, now(), 0, 0; sys.exec("mkdir -p " .. o.outbox) end
+      lowered(o)
       new[#new + 1] = o
     end
   end
@@ -146,9 +147,27 @@ end
 ------------------------------------------------------------------ ring and cursors
 local function dirbytes(d)
   local n = 0
-  for _, f in ipairs(sys.ls(d)) do local st = sys.stat(d .. "/" .. f); n = n + (st and st.type == "reg" and st.size or 0) end
+  for _, f in ipairs(sys.ls(d)) do if f ~= "level" then local st = sys.stat(d .. "/" .. f); n = n + (st and st.type == "reg" and st.size or 0) end end
   return n
 end
+
+-- <outbox>/level: the highest privacy level of what waits in the outbox; no file means full
+-- (outboxes from before it, and a full sink never writes one: the Airtel queue is unchanged).
+-- When a sink's level goes down, what it already serialised at the higher level is deleted
+-- unsent (the rows were cut for the old level; they cannot be cut again).
+local function outlevel(o) return LV.norm((readf(o.outbox .. "/level") or ""):match("%a+")) or "full" end
+local function setlevel(o, l)
+  if l == "full" then sys.remove(o.outbox .. "/level") else writef(o.outbox .. "/level", l .. "\n") end
+end
+function lowered(o)
+  local was, want = outlevel(o), LV.norm(o.s.level) or "totals"
+  if LV.RANK[was] <= LV.RANK[want] then return end
+  local n = 0
+  for _, f in ipairs(sys.ls(o.outbox)) do if f:match("%.json$") then sys.remove(o.outbox .. "/" .. f); n = n + 1 end end
+  setlevel(o, want)
+  if n > 0 then io.stderr:write("lookout: sync: " .. o.id .. ": the privacy level went down to " .. want .. "; " .. n .. " batches queued at " .. was .. " were deleted unsent\n") end
+end
+M.lowered = lowered
 
 -- hand every batch after the sink's cursor to it, while its outbox has room
 local function take(o)
@@ -159,7 +178,11 @@ local function take(o)
     if b.seq > o.cursor then
       if room <= 0 then o.held = true; return end
       local body, name = o:serialise(b, o.s.level)
-      if body then writef(o.outbox .. "/" .. name, body); room = room - #body end
+      if body then
+        local l = LV.norm(o.s.level) or "totals"
+        if LV.RANK[l] > LV.RANK[outlevel(o)] then setlevel(o, l) end
+        writef(o.outbox .. "/" .. name, body); room = room - #body
+      end
       o.cursor = b.seq
     end
   end
