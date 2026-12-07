@@ -202,6 +202,38 @@ function M.run(c)
   if R then return R.sh(c) end
   local p = io_popen(c); local out = p and p:read("*a") or ""; if p then p:close() end; return out
 end
+-- command output like run(c), but the command (and whatever it started) is killed after
+-- `secs` seconds; returns the output so far and "timeout". No `timeout` binary: vendor busybox
+-- builds lack it. Used for network commands that could otherwise hang the caller.
+function M.run_for(c, secs)
+  if R then return R.sh(c) end
+  local r, w = nixio.pipe()
+  if not r then return M.run(c) end
+  local pid = nixio.fork()
+  if pid == 0 then
+    nixio.setsid()   -- its own process group: the kill below reaches the command's children
+    r:close(); nixio.dup(w, nixio.stdout); w:close()
+    nixio.exec("/bin/sh", "-c", c)
+    os.exit(127)
+  end
+  w:close()
+  if not pid then r:close(); return "", "fork" end
+  local parts, why, deadline = {}, nil, M.now() + secs
+  local ev = nixio.poll_flags("in", "hup", "err")
+  while true do
+    local left = deadline - M.now()
+    if left <= 0 then why = "timeout"; nixio.kill(-pid, 9); nixio.kill(pid, 9); break end
+    local n = nixio.poll({ { fd = r, events = ev } }, math.max(1, math.floor(left * 1000)))
+    if n and n > 0 then
+      local d = r:read(8192)
+      if not d or d == "" then break end
+      parts[#parts + 1] = d
+    end
+  end
+  r:close()
+  nixio.waitpid(pid)
+  return table.concat(parts), why
+end
 function M.exec(c)
   -- `mkdir -p <dirs>` follows the redirect too (store.lua: never create dirs on a missing USB mount)
   if REDIR then local a = c:match("^mkdir %-p (.+)$"); if a then local l = {}; for d in a:gmatch("%S+") do l[#l + 1] = rd(d) end; c = "mkdir -p " .. table.concat(l, " ") end end

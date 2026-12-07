@@ -27,7 +27,7 @@ if [ -f $L ] && kill -0 "$(cat $L)" 2>/dev/null; then exit 0; fi
 echo $$ > $L
 case $TURSO_URL in
   http://*) HP=${TURSO_URL#http://}; HP=${HP%%/*}; H=${HP%%:*}; P=${HP#*:}; [ "$P" = "$HP" ] && P=80 ;;
-  *) H=${TURSO_URL#https://}; H=${H#libsql://}; H=${H%%/*}; HP=$H ;;
+  *) HP=${TURSO_URL#https://}; HP=${HP#libsql://}; HP=${HP%%/*}; H=${HP%%:*}; P=${HP#*:}; [ "$P" = "$HP" ] && P=443 ;;
 esac
 mkdir -p $Q/bad
 for f in $(ls $Q/*.json 2>/dev/null); do
@@ -37,8 +37,8 @@ for f in $(ls $Q/*.json 2>/dev/null); do
       R=$( { printf 'POST /v2/pipeline HTTP/1.1\r\nHost: %s\r\nAuthorization: Bearer %s\r\nContent-Type: application/json\r\nContent-Length: %d\r\nConnection: close\r\n\r\n' "$HP" "$TURSO_TOKEN" "$N"; cat "$f"; } |
            nc "$H" "$P" 2>/dev/null | head -c 65536) ;;
     *)
-      R=$( { printf 'POST /v2/pipeline HTTP/1.1\r\nHost: %s\r\nAuthorization: Bearer %s\r\nContent-Type: application/json\r\nContent-Length: %d\r\nConnection: close\r\n\r\n' "$H" "$TURSO_TOKEN" "$N"; cat "$f"; } |
-           openssl s_client -quiet -connect "$H:443" -servername "$H" -CAfile /etc/ssl/certs/ca-certificates.crt -verify_return_error 2>/dev/null | head -c 65536) ;;
+      R=$( { printf 'POST /v2/pipeline HTTP/1.1\r\nHost: %s\r\nAuthorization: Bearer %s\r\nContent-Type: application/json\r\nContent-Length: %d\r\nConnection: close\r\n\r\n' "$HP" "$TURSO_TOKEN" "$N"; cat "$f"; } |
+           openssl s_client -quiet -connect "$H:$P" -servername "$H" -verify_hostname "$H" -CAfile /etc/ssl/certs/ca-certificates.crt -verify_return_error 2>/dev/null | head -c 65536) ;;
   esac
   case "$R" in
     "HTTP/1."?" 200"*)

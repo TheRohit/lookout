@@ -537,3 +537,60 @@ T.test("libsql Test button: reason codes in words", function()
   T.eq(SL.words("http_500"), "the server answered HTTP 500")
   T.eq(SL.words("step 2: no such table"), "step 2: no such table")
 end)
+
+------------------------------------------------------------------ https through openssl s_client
+-- A stub `openssl` first on PATH records its arguments and the request it was given; the real
+-- one is never run. The senders must check the certificate against the host name, use the port
+-- in the URL, and give up on a server that never answers.
+local nixio = require "nixio"
+local function stub_openssl(mode)
+  local d = T.tmpdir()
+  local body = mode == "hang" and "exec sleep 30\n" or
+    ("echo \"$*\" > " .. q(d .. "/args") .. "\ncat > " .. q(d .. "/req") .. "\nprintf 'HTTP/1.1 200 OK\\r\\n\\r\\n%s' " .. q('{"results":[]}') .. "\n")
+  T.writef(d .. "/openssl", "#!/bin/sh\n" .. body)
+  os.execute("chmod 755 " .. q(d .. "/openssl"))
+  local old = os.getenv("PATH")
+  nixio.setenv("PATH", d .. ":" .. old)
+  return d, function() nixio.setenv("PATH", old) end
+end
+local function with_stub(mode, fn)
+  local d, restore = stub_openssl(mode)
+  local ok, err = pcall(fn, d)
+  restore()
+  if not ok then error(err, 0) end
+end
+local LSQL = require "lookout.sync.libsql"
+
+T.test("https senders: the certificate must match the host name; the URL's port is used", function()
+  with_stub("ok", function(d)
+    local r = LSQL.post({ url = "https://db.example.test", token = "tok", run = d }, { requests = {} })
+    T.ok(r, "parsed answer")
+    T.match(T.readf(d .. "/args"), "%-connect db%.example%.test:443 %-servername db%.example%.test %-verify_hostname db%.example%.test ")
+    T.match(T.readf(d .. "/req"), "^POST /v2/pipeline HTTP/1%.1\r\nHost: db%.example%.test\r\n")
+    T.ok(LSQL.post({ url = "https://db.example.test:8443", token = "tok", run = d }, { requests = {} }))
+    T.match(T.readf(d .. "/args"), "%-connect db%.example%.test:8443 %-servername db%.example%.test %-verify_hostname db%.example%.test ")
+    T.match(T.readf(d .. "/req"), "\r\nHost: db%.example%.test:8443\r\n")
+    T.ok(not (T.readf(d .. "/args") or ""):find("tok", 1, true), "the token is not on the command line")
+    local st = HOOK.post({ url = "https://hook.example.test:9443/in" }, "s3cret", '{"seq":1}', nil, d)
+    T.eq(st, 200)
+    T.match(T.readf(d .. "/args"), "%-connect hook%.example%.test:9443 %-servername hook%.example%.test %-verify_hostname hook%.example%.test ")
+    T.match(T.readf(d .. "/req"), "^POST /in HTTP/1%.1\r\nHost: hook%.example%.test:9443\r\n")
+    T.eq(HOOK.post({ url = "https://hook.example.test/in" }, "s3cret", '{"seq":1}', nil, d), 200)
+    T.match(T.readf(d .. "/req"), "\r\nHost: hook%.example%.test\r\n")
+  end)
+end)
+
+T.test("https senders: a server that never answers is given up on (no `timeout` binary needed)", function()
+  with_stub("hang", function(d)
+    local t1, t2 = LSQL.TIMEOUT_S, HOOK.TIMEOUT_S
+    LSQL.TIMEOUT_S, HOOK.TIMEOUT_S = 1, 1
+    local t0 = sys.now()
+    local r, why = LSQL.post({ url = "https://db.example.test", token = "tok", run = d }, { requests = {} })
+    local st, why2 = HOOK.post({ url = "https://hook.example.test/in" }, "s3cret", "{}", nil, d)
+    LSQL.TIMEOUT_S, HOOK.TIMEOUT_S = t1, t2
+    T.eq(r, nil); T.eq(why, "timeout"); T.eq(st, nil); T.eq(why2, "timeout")
+    T.ok(sys.now() - t0 < 6, "both returned within their time")
+    T.eq(T.sh("ps w | grep 'sleep 30' | grep -v grep"), "", "the stuck command was killed")
+    T.ok(not T.sh("ls " .. q(d)):find("req", 1, true), "request files removed")
+  end)
+end)

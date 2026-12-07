@@ -28,7 +28,7 @@ local SHA = require "lookout.sync.sha256"
 local LV = require "lookout.sync.levels"
 local SINKS = require "lookout.sync.sinks"
 
-local M = { WINDOW = 300, TRIES = 3 }
+local M = { WINDOW = 300, TRIES = 3, TIMEOUT_S = 30 }   -- TIMEOUT_S: one https POST
 local function shq(s) return "'" .. tostring(s):gsub("'", "'\\''") .. "'" end
 
 local O = {}
@@ -123,13 +123,14 @@ function M.post(s, secret, body, now, run)
   -- sent through openssl s_client like turso-send.sh
   local f = (run or "/tmp/lookout") .. "/hook-req." .. tostring(sys.getpid())
   sys.exec("umask 077; : > " .. f)
-  local hs = { "POST " .. path .. " HTTP/1.1", "Host: " .. host, "Connection: close", "User-Agent: lookout", "Content-Length: " .. #body }
+  local hs = { "POST " .. path .. " HTTP/1.1", "Host: " .. host .. ((port and port ~= 443) and (":" .. port) or ""), "Connection: close", "User-Agent: lookout", "Content-Length: " .. #body }
   for k, x in pairs(h) do hs[#hs + 1] = k .. ": " .. x end
   if not sys.writef(f, table.concat(hs, "\r\n") .. "\r\n\r\n" .. body) then return nil, "cannot write the request" end
-  local to = (sys.exists("/usr/bin/timeout") or sys.exists("/bin/timeout")) and "timeout 30 " or ""
-  local raw = sys.run(to .. "openssl s_client -quiet -connect " .. host .. ":" .. (port or 443) .. " -servername " .. host ..
-    " -CAfile /etc/ssl/certs/ca-certificates.crt -verify_return_error < " .. f .. " 2>/dev/null")
+  -- the certificate must be valid for this host name (-verify_hostname), not just any trusted one
+  local raw, why = sys.run_for("openssl s_client -quiet -connect " .. host .. ":" .. (port or 443) .. " -servername " .. host ..
+    " -verify_hostname " .. host .. " -CAfile /etc/ssl/certs/ca-certificates.crt -verify_return_error < " .. f .. " 2>/dev/null", M.TIMEOUT_S)
   sys.remove(f)
+  if why == "timeout" then return nil, "timeout" end
   local st = parse_resp(raw)
   if not st then return nil, raw == "" and "no answer" or "bad answer" end
   return st

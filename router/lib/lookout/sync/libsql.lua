@@ -71,6 +71,8 @@ function M.conf(cfg)
   return { url = url:gsub("^libsql://", "https://"):gsub("/+$", ""), token = token, run = cfg.run_dir }
 end
 
+M.TIMEOUT_S = 30   -- one request; the collector waits for sync_test and the upgrade
+
 local function parse_http(raw)
   local head, body = (raw or ""):match("^(.-)\r\n\r\n(.*)$")
   if not head then return nil, "no_answer" end
@@ -97,16 +99,20 @@ function M.post(c, req)
     status, resp = sys.http(c.url .. "/v2/pipeline", { method = "POST", headers = h, body = body, timeout = 30 })
     if not status then return nil, resp end
   else
-    local host = c.url:match("^https://([^/:]+)")
+    local host, port, prefix = c.url:match("^https://([%w%.%-]+):?(%d*)(/?[^%s]*)$")
     if not host then return nil, "bad_url" end
+    port = tonumber(port) or 443
     local f = (c.run or "/tmp/lookout") .. "/libsql-req." .. tostring(sys.getpid())
     sys.exec("umask 077; : > " .. f)
-    local ok = sys.writef(f, "POST /v2/pipeline HTTP/1.1\r\nHost: " .. host .. "\r\nAuthorization: Bearer " .. (c.token or "") ..
+    local ok = sys.writef(f, "POST " .. prefix .. "/v2/pipeline HTTP/1.1\r\nHost: " .. host .. (port ~= 443 and (":" .. port) or "") ..
+      "\r\nAuthorization: Bearer " .. (c.token or "") ..
       "\r\nContent-Type: application/json\r\nContent-Length: " .. #body .. "\r\nConnection: close\r\n\r\n" .. body)
     if not ok then return nil, "cannot write the request" end
-    local raw = sys.run("openssl s_client -quiet -connect " .. host .. ":443 -servername " .. host ..
-      " -CAfile /etc/ssl/certs/ca-certificates.crt -verify_return_error < " .. f .. " 2>/dev/null")
+    -- the certificate must be valid for this host name (-verify_hostname), not just any trusted one
+    local raw, why = sys.run_for("openssl s_client -quiet -connect " .. host .. ":" .. port .. " -servername " .. host ..
+      " -verify_hostname " .. host .. " -CAfile /etc/ssl/certs/ca-certificates.crt -verify_return_error < " .. f .. " 2>/dev/null", M.TIMEOUT_S)
     sys.remove(f)
+    if why == "timeout" then return nil, "timeout" end
     status, resp = parse_http(raw)
     if not status then return nil, resp end
   end
