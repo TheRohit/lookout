@@ -1,6 +1,7 @@
 # Developer notes
 
 Where the code is after phases 0 to 3 of `docs/plan-generic-openwrt.md`, what each module
+Where the code is after phases 0 to 2 and 4 of `docs/plan-generic-openwrt.md`, what each module
 exposes, where the next phases plug in, and how to test. The plan is the design; this file is
 the map of what exists.
 
@@ -12,6 +13,7 @@ the map of what exists.
 | 1 | `sys.lua`, `config.lua`, profiles, Airtel vendor modules; `netdash` renamed to `lookout` everywhere; `rename-from-netdash.sh` (one-time Airtel migration, with rollback; deploy batched with phase 3) |
 | 2 | The collector split into `probes/`, `analytics/`, `sync/queue.lua` and `v1.lua`; `lookoutd.lua` is the main loop only. Output is still v1, byte-identical to the golden files. |
 | 3 | Probes behind `detect(ctx)`/`new(ctx)` (plan section 4), `caps.lua` (probe selection, `caps`), `doctor.lua` (+ `doctor_text.lua`), `normalize.lua`: the collector writes **schema v2** (`docs/schema.md`, `docs/schema/state.v2.schema.json`). `api.lua` serves v2 on `op=state`, v1 built from v2 on `op=state&v=1` (byte-identical to the golden files), `doctor.json` on `op=doctor`. Per-device site lists are a config switch (`per_device_domains`, off by default, on in the Airtel profile). |
+| 4 | UI on schema v2: `router/www/model.js` is the only reader of `op=state` (it also upgrades a v1 document, so the static files can ship before the backend). Views follow `caps`, take the ISP from `wan.isp`, list wired hosts, show the `health[]` banner, and fall back to coloured initials without `icons.js`. `docs/schema/state-v2.json` and `dev/check-schema.py`; `dev/mock.py` serves v2 with capability switches. |
 
 The Airtel router runs the pre-rename `netdash` bundle until the owner approves a deploy. The
 bundle built from this branch (`./build.sh`) is the one that `rename-from-netdash.sh` installs.
@@ -423,7 +425,18 @@ docker run --rm --init -v "$PWD":/w -w /w lookout-test:25.12.6 lua tests/run.lua
 - OrbStack's file sync can lag a moment behind an edit; a test that fails with
   `unexpected symbol near <eof>` right after saving a file passes on a re-run.
 - `dev/check-names.sh` (run by `dev/test.sh`) fails on the old name, on Airtel-only strings
-  outside the Airtel profile/vendor files, and on OS access outside `sys.lua`/`replay.lua`.
+  outside the Airtel profile/vendor files (and anywhere in `router/www/` except `icons.js`), and
+  on OS access outside `sys.lua`/`replay.lua`.
+- `dev/check-schema.py` (run by `dev/test.sh`, on the host) validates `dev/fixture.json` and
+  `dev/mock.py`'s state in every switch combination against `docs/schema/state-v2.json`; give it
+  file names to check other documents (replay output). Uses `jsonschema` when installed.
+
+UI on the Mac: `python3 dev/mock.py [port] [switches]` (default 8765, key `devkey`). The switches
+(`--device generic`, `--no-wifi`, `--wired-only`, `--no-dns`, `--no-flows`, `--no-adblock`,
+`--adguard`, `--no-geo`, `--no-icons`, `--sites`, `--health`, `--empty`, ...) are listed in its
+docstring; each turns off one capability so its unavailable state can be checked.
+`dev/shoot.sh <url> <outdir> [prefix] [views...]` screenshots views in both themes at 1440 px and
+390 px (needs `agent-browser`).
 
 | Test file | Covers |
 |---|---|

@@ -81,6 +81,8 @@ function advice(R) {
 /* ---------- page ---------- */
 function paint(force) {
   const body = $('wifiBody'); if (!body || !$('v-wifi').classList.contains('on')) return;
+  const LD = L.D();
+  if (LD && LD.has && !LD.has('wifi')) { W.sig = 'off'; body.innerHTML = `<div class="wait"><div class="xbig">No Wi-Fi on this router</div><div class="sub">${esc(LD.why('wifi'))}</div></div>`; return; }
   const sta = obj(W.data).sta, R0 = rooms();
   const sig = JSON.stringify([W.at, W.cur, W.meas && W.meas.n, W.adding, W.err, R0.length]);
   if (!force && sig === W.sig) return; W.sig = sig;

@@ -1,6 +1,25 @@
 """Local stand-in for the router API so the UI can be tested on the Mac.
-Serves ../router/www and answers /api/x like api.lua, using a real snapshot
-(fixture.json) plus synthetic history, DNS stats, events and flows."""
+Serves ../router/www and answers /api/x like api.lua: op=state is a schema 2 document
+(docs/schema/state-v2.json) built from a real snapshot (fixture.json, Airtel, anonymised)
+plus synthetic history, DNS stats, events and flows.
+
+  python3 dev/mock.py [port] [switches]
+    --device airtel|generic   airtel (default): the fixture as the Airtel profile reports it
+                              generic: a stock OpenWrt router (ports and rates for wired hosts,
+                              a guest SSID, a different ISP, no vendor extras, tcpdump missing)
+    --no-wifi        Wi-Fi probe unavailable: no radios, hosts seen only in ARP (link unknown)
+    --wired-only     no radios at all (an x86 box): every device is wired
+    --no-dns         DNS query logging off: no apps, no lookups, no "using now"
+    --no-flows       no conntrack: no live connections, no per-device connections
+    --no-flow-bytes  conntrack bytes unusable (hardware offload); airtel already reports this
+    --no-adblock     ad blocker not installed      --adguard   ad blocker read-only (AdGuard Home)
+    --no-block       device blocking unavailable   --no-capture  packet capture unavailable
+    --no-geo         geo database missing (Map)    --no-icons    icons.js answers 404
+    --sites          per-device site lists on (off by default, the public default)
+    --health         a regression in health[] (the dashboard banner)
+    --empty          a brand-new install: no devices, history, events or insights yet
+  MOCK_INS=fresh|none, MOCK_WIFI=none, MOCK_LT=none work as before.
+`dev/check-schema.py` imports this file and validates state() in every switch combination."""
 import json, random, time, math, os, sys
 from http.server import ThreadingHTTPServer, SimpleHTTPRequestHandler
 from urllib.parse import urlparse, parse_qs
@@ -8,6 +27,22 @@ HERE = os.path.dirname(os.path.abspath(__file__))
 WWW = os.path.join(HERE, '..', 'router', 'www')
 KEY = 'devkey'
 FX = json.load(open(os.path.join(HERE, 'fixture.json')))
+SWITCHES = ['no-wifi', 'wired-only', 'no-dns', 'no-flows', 'no-flow-bytes', 'no-adblock', 'adguard', 'no-block', 'no-capture', 'no-geo', 'no-icons', 'sites', 'health', 'empty']
+OPT = {'device': 'airtel'}
+def configure(argv):
+    """Set the switches (a list like ['--device', 'generic', '--no-dns']); returns the port, if one was given."""
+    OPT.clear(); OPT['device'] = 'airtel'; port = None; it = iter(argv)
+    for a in it:
+        if a == '--device': OPT['device'] = next(it, 'airtel')
+        elif a.startswith('--device='): OPT['device'] = a.split('=', 1)[1]
+        elif a.startswith('--') and a[2:] in SWITCHES: OPT[a[2:]] = True
+        elif a.isdigit(): port = int(a)
+        else: raise SystemExit(f'mock.py: unknown argument {a}\n' + __doc__)
+    if OPT['device'] not in ('airtel', 'generic'): raise SystemExit('mock.py: --device is airtel or generic')
+    FEATURES['per_device_domains'] = bool(OPT.get('sites'))
+    return port
+FEATURES = {'per_device_domains': False}
+HOMEORG = lambda: 'Airtel' if OPT['device'] == 'airtel' else 'Example Fibre'   # who the WAN address belongs to (map: "inside <ISP>")
 rnd = random.Random(7)
 T0 = time.time()
 names, blocked, caps = {}, {}, {}
@@ -37,16 +72,17 @@ def series(n, step, peak):
     return out
 HIST = {'h1': series(60, 60, 170), 'd1': series(144, 600, 170), 'w1': series(168, 3600, 120), 'm1': series(120, 21600, 90)}
 SEC = {'h1': 60, 'd1': 600, 'w1': 3600, 'm1': 21600}
-HIST['tot'] = {k: {'rx': int(sum(h['d']) * 1e6 / 8 * SEC[k]), 'tx': int(sum(h['u']) * 1e6 / 8 * SEC[k]), 'w': int(sum(h['w']) * 1e6 / 8 * SEC[k]),
-                   'span': len(h['d']) * SEC[k] if k != 'm1' else 11 * 86400} for k, h in list(HIST.items())}
+TOT = {k: {'rx_bytes': int(sum(h['d']) * 1e6 / 8 * SEC[k]), 'tx_bytes': int(sum(h['u']) * 1e6 / 8 * SEC[k]), 'wifi_bytes': int(sum(h['w']) * 1e6 / 8 * SEC[k]),
+           'span_s': len(h['d']) * SEC[k] if k != 'm1' else 11 * 86400} for k, h in list(HIST.items())}
 # what devices announce over mDNS (see mdns_parse in collector.lua)
-MDNS = {'192.168.1.8': {'n': 'Living room TV', 'm': '55C6K', 'mf': 'TCL', 's': ['airplay']},
-        '192.168.1.5': {'n': 'Studio MacBook Air', 'm': 'Mac16,12', 's': ['airplay', 'companion', 'raop']},
-        '192.168.1.12': {'n': 'Bedroom speaker', 'm': 'Google Nest Mini', 's': ['cast']},
-        '192.168.1.10': {'n': 'Kitchen iPad', 'm': 'iPad13,18', 's': ['companion']}}
+MDNS = {'192.168.1.8': {'name': 'Living room TV', 'model': '55C6K', 'maker': 'TCL', 'services': ['airplay']},
+        '192.168.1.5': {'name': 'Studio MacBook Air', 'model': 'Mac16,12', 'maker': None, 'services': ['airplay', 'companion', 'raop']},
+        '192.168.1.12': {'name': 'Bedroom speaker', 'model': 'Google Nest Mini', 'maker': None, 'services': ['cast']},
+        '192.168.1.10': {'name': 'Kitchen iPad', 'model': 'iPad13,18', 'maker': None, 'services': ['companion']}}
 EVENTS = []
 for d in FX['devices']:
-    EVENTS.append([int(T0 - rnd.randint(600, 8000)), d['mac'], 'join', f"Connected to {d['ssid']} at {d['sig']} dBm on channel {d['channel']}."])
+    k = d['link']
+    EVENTS.append([int(T0 - rnd.randint(600, 8000)), d['mac'], 'join', f"Connected to {k['ssid']} at {k['signal_dbm']} dBm on channel {k['channel']}." if k['type'] == 'wifi' else 'Connected by cable.'])
 EVENTS.append([int(T0 - 1500), 'f8:ab:05:93:25:3c', 'warn', 'Heavy download: 196 Mbps.'])
 EVENTS.append([int(T0 - 900), '3e:72:1f:cb:19:71', 'warn', 'Weak signal: -76 dBm. Link rate 144 Mbps.'])
 EVENTS.append([int(T0 - 5400), 'router', 'crash', 'Router crashed and restarted. Kernel crash in the Wi-Fi driver (rtk_wifi6), function rtw_core_upd_txreq_ts.'])
@@ -103,7 +139,7 @@ def ins(nd=None, skip=0):
                    {'d': 'auth.grammarly.com', 'a': 'Grammarly', 's': 120, 'cc': 'US', 'h': 'rdns', 'ms': 270, 'k': 'us-east-1', 'o': 'Amazon'},
                    {'d': 'gateway.icloud.com', 'a': 'iCloud', 's': 90, 'cc': '?N', 'h': 'lat', 'ms': 48, 'o': 'Apple'},
                    {'d': 'api.github.com', 'a': 'GitHub', 's': 60, 'cc': 'IN', 'h': 'regl', 'ms': 36, 'o': 'Microsoft'}]
-    return {'v': 1, 'days': days, 'out': out, 'now': now_}
+    return {'v': 1, 'days': days, 'out': out, 'now': now_, 'home_org': HOMEORG()}
 # where each app's data goes in the mock: [(country, owner, share)]; '~' = owner not in the curated list
 GEOAPP = {'YouTube': [('IN', 'Airtel', .55), ('IN', 'Google', .4), ('SG', 'Google', .05)], 'Netflix': [('IN', 'Airtel', .8), ('IN', 'Netflix', .2)],
           'JioHotstar': [('IN', 'Akamai', .7), ('IN', 'Airtel', .3)], 'Steam': [('IN', 'Valve', .3), ('SG', 'Valve', .5), ('US', 'Akamai', .2)],
@@ -119,10 +155,11 @@ def geomock(r, dev):
         for a, v in x['s'].items():
             for cc, o, sh in GEOAPP.get(a, [('IN', '~', 1)]):
                 b = int(v * 2e5 * sh * (.7 + r.random() * .6))
+                if o == 'Airtel': o = HOMEORG()
                 for d in (g, dg): d['c'][cc] = d['c'].get(cc, 0) + b; d['o'][o] = d['o'].get(o, 0) + b
                 src = 'hdr' if o in ('Cloudflare', 'Fastly') else 'rdns' if o in ('Google', 'Meta') and cc != 'IN' else 'wait' if cc[0] == '?' else 'regl' if cc != 'IN' else 'lat'
                 g['sr'][src] = g['sr'].get(src, 0) + b
-                if o == 'Airtel' and cc == 'IN': g['ai'] += b; dg['ai'] = dg.get('ai', 0) + b
+                if o == HOMEORG() and cc == 'IN': g['ai'] += b; dg['ai'] = dg.get('ai', 0) + b
                 ca = g['ca'].setdefault(cc, {}); ca[a] = ca.get(a, 0) + b
     return g
 # Wi-Fi coverage: the phone "walks" between rooms; MOCK_WIFI=none pretends the page is opened remotely
@@ -145,73 +182,133 @@ def wifi(op, body):
     WTX[0] += random.randint(40, 120); WTX[1] += random.randint(0, 9)
     return {'rooms': WIFI['rooms'], 'ip': '192.168.1.15', 'mac': '7e:29:99:fd:af:e5',
             'sta': {'sig': random.randint(-73, -68), 'band': '5', 'ssid': 'wifi-6-5G', 'link': random.choice([292, 324, 360]), 'txp': WTX[0], 'txr': WTX[1], 'idle': 20}}
+GENERIC_WIRED = {'00:11:32:a7:41:0e': ('lan2', 1000, 4e6), 'b4:0a:d8:5e:19:62': ('lan3', 1000, 2.2e7)}
+def device_profile(s):
+    """--device generic: the same homes, as a stock OpenWrt router reports them."""
+    if OPT['device'] != 'generic': return
+    c = s['caps']; c['profile'] = 'generic'; c['vendor'] = []
+    c['wifi'] = {'ok': True, 'src': 'hostapd+iw'}; c['wired_hosts'] = {'ok': True, 'src': 'neigh+fdb'}
+    c['host_rates'] = {'ok': True, 'src': 'station,port', 'wired': 'port'}
+    c['flow_bytes'] = {'ok': True, 'coverage_pct': 97, 'offload': {'software': True, 'hardware': False, 'wed': False}}
+    c['block'] = {'ok': True, 'src': 'nft'}; c['capture'] = {'ok': False, 'why': 'tcpdump_missing'}; c['sync'] = {'ok': False, 'why': 'not_configured'}
+    s['router'].update({'model': 'JioRouter AX6000 (JIDU6101)', 'soc': 'MediaTek MT7986A', 'firmware': 'OpenWrt 25.12.6', 'kernel': '6.12.31', 'hostname': 'OpenWrt', 'temp_c': 48.5})
+    s['router']['storage'] = [{'role': 'data', 'path': '/srv/lookout', 'tier': 'flash', 'total_bytes': 146800640, 'free_bytes': 120000000},
+                              {'role': 'run', 'path': '/tmp/lookout', 'tier': 'ram', 'total_bytes': 260046848, 'free_bytes': 255000000}]
+    s['wan'].update({'ifname': 'pppoe-wan', 'phys_ifname': 'wan', 'isp': 'Example Fibre', 'ip6': '2001:db8::7', 'prefix6': '2001:db8:1200::/56'})
+    s['lan']['segments'] = [{'id': 'lan', 'ifname': 'br-lan', 'role': 'lan', 'ip4': '192.168.1.1', 'cidr4': '192.168.1.0/24', 'prefixes6': ['2001:db8:1200::/64']},
+                            {'id': 'guest', 'ifname': 'br-guest', 'role': 'guest', 'ip4': '192.168.5.1', 'cidr4': '192.168.5.0/24', 'prefixes6': []}]
+    for i, r in enumerate(s['radios']):
+        r['phy'] = f'phy{i}'; r['noise_dbm'] = -92
+        for j, b in enumerate(r['bss']): b['ifname'] = f'phy{i}-ap{j}'; b['ssid'] = 'Home'
+    s['radios'][0]['bss'].append({'ifname': 'phy0-ap1', 'ssid': 'Home-guest', 'bssid': None, 'segment': 'guest', 'hidden': False, 'stations': 0})
+    for d in s['devices']:
+        k = d['link']
+        if k['type'] == 'wifi': k['ssid'] = 'Home'; k['ifname'] = 'phy%s-ap0' % k['radio'][-1]
+        elif d['mac'] in GENERIC_WIRED: k['port'], k['speed_mbps'], _ = GENERIC_WIRED[d['mac']]; d['rate_src'] = 'port'
+    s['vendor'] = {}
+def caps_switches(s):
+    c = s['caps']
+    if OPT.get('no-wifi') or OPT.get('wired-only'):
+        c['wifi'] = {'ok': False, 'why': 'no_radios' if OPT.get('wired-only') else 'wifi_none'}; c['wifi_retries'] = {'ok': False, 'why': 'no_radios'}
+        s['radios'] = []; s['wifi_health'] = {'retry_hist': {}}
+        for d in s['devices']:
+            if OPT.get('wired-only'): d['link'] = {'type': 'wired', 'port': 'lan%d' % (int(d['ip4'].split('.')[-1]) % 4 + 1), 'speed_mbps': 1000}; d['rate_src'] = 'port'
+            else: d['link'] = {'type': 'unknown'}; d['rate_src'] = 'flows'
+    if OPT.get('no-dns'):
+        c['dns'] = {'ok': False, 'src': 'dnsmasq', 'why': 'logging_off'}; c['dns_blocked'] = {'ok': False, 'why': 'logging_off'}
+    if OPT.get('no-flows'): c['flows'] = {'ok': False, 'why': 'conntrack_missing'}; c['flow_bytes'] = {'ok': False, 'why': 'conntrack_missing'}
+    if OPT.get('no-flow-bytes'): c['flow_bytes'] = {'ok': False, 'why': 'hw_offload', 'coverage_pct': 12, 'offload': {'software': True, 'hardware': True, 'wed': True}}
+    if OPT.get('no-adblock'): c['adblock'] = {'ok': False, 'why': 'not_installed'}
+    if OPT.get('adguard'): c['adblock'] = {'ok': True, 'src': 'adguard', 'managed': False}
+    if OPT.get('no-block'): c['block'] = {'ok': False, 'why': 'firewall_unsupported'}
+    if OPT.get('no-capture'): c['capture'] = {'ok': False, 'why': 'tcpdump_missing'}
+    if OPT.get('no-geo'): c['geo'] = {'ok': False, 'why': 'geo_db_missing'}
+    if OPT.get('empty'): s['devices'] = []
 def state():
     t = time.time()
     s = json.loads(json.dumps(FX))
+    device_profile(s); caps_switches(s)
+    c, empty, logging, flows_ok = s['caps'], OPT.get('empty'), not OPT.get('no-dns'), not OPT.get('no-flows')
     s['ts'] = int(t)
-    s['router']['uptime'] = int(FX['router']['uptime'] + t - T0)
-    s['router']['cpu'] = round(8 + rnd.random() * 8, 1)
-    s['router']['cpu_hist'] = [round(7 + rnd.random() * 10, 1) for _ in range(60)]
-    s['router']['mem_hist'] = [round(54 + rnd.random() * 2, 1) for _ in range(60)]
-    s['router']['flash'] = {'total': 169532, 'used': 19560, 'free': 145136}
-    s['router']['ramdisk'] = {'total': 234572, 'used': 16010, 'free': 218562}
-    s['router']['nd'] = {'collector_kb': 3420, 'httpd_kb': 1680, 'data_kb': 412, 'tmp_kb': 196}
-    s['router']['ssh'] = {'ok': True, 'listening': True, 'iface': 'LAN', 'type': 'all', 'port': 22, 'sw': 'AOT5222ZY_R_1.3', 'checked': int(t - 40)}
-    s['router']['fw'] = 'AOT5222ZY_R_1.3'
+    r = s['router']
+    r['uptime_s'] = int(FX['router']['uptime_s'] + t - T0)
+    r['cpu_pct'] = round(8 + rnd.random() * 8, 1)
+    r['cpu_hist'] = [round(7 + rnd.random() * 10, 1) for _ in range(60)]
+    r['mem_hist'] = [round(54 + rnd.random() * 2, 1) for _ in range(60)]
     tot = 0
     apps = {}
     for d in s['devices']:
-        base = {'192.168.1.11': 190e6, '192.168.1.5': 3e6, '192.168.1.8': 6e6, '192.168.1.13': 1.5e6}.get(d['ip'], 2e4 + rnd.random() * 3e5)
-        d['down'] = int(base * (0.85 + rnd.random() * .3)); d['up'] = int(d['down'] * .05)
-        tot += d['down']
-        d['spark'] = [round(base * (0.8 + rnd.random() * .4) / 1e6, 2) for _ in range(30)]
-        d['act'] = [round(max(0, (base / 1e6) * (0.2 + rnd.random()) * (1 if rnd.random() < .7 else .1)), 2) for _ in range(96)]
-        d['sigh'] = [d['sig'] + rnd.randint(-4, 4) for _ in range(96)]
+        k, ip = d['link'], d['ip4']
+        base = {'192.168.1.11': 190e6, '192.168.1.5': 3e6, '192.168.1.8': 6e6, '192.168.1.13': 1.5e6}.get(ip, 2e4 + rnd.random() * 3e5)
+        if d['mac'] in GENERIC_WIRED: base = GENERIC_WIRED[d['mac']][2]
+        if d['rate_src']:
+            d['down_bps'] = int(base * (0.85 + rnd.random() * .3)); d['up_bps'] = int(d['down_bps'] * .05)
+            d['spark_down_mbps'] = [round(base * (0.8 + rnd.random() * .4) / 1e6, 2) for _ in range(30)]
+            d['act'] = [round(max(0, (base / 1e6) * (0.2 + rnd.random()) * (1 if rnd.random() < .7 else .1)), 2) for _ in range(96)]
+        else: d['down_bps'] = d['up_bps'] = None; base = 0
+        tot += base
+        if k['type'] == 'wifi':
+            d['sig_hist'] = [k['signal_dbm'] + rnd.randint(-4, 4) for _ in range(96)]
+            k['connected_s'] = int(t - T0 + rnd.randint(300, 7000))
         d['name'] = names.get(d['mac']); d['blocked'] = blocked.get(d['mac'], False)
-        doms = DOMS.get(d['ip'], [])
-        d['doms'] = [[k, v] for k, v in doms]
+        doms = DOMS.get(ip, []) if logging else []
         a = {}
-        for k, v in doms:
-            ap = appof(k)
+        for dom, v in doms:
+            ap = appof(dom)
             if ap: a[ap] = a.get(ap, 0) + v; apps[ap] = apps.get(ap, 0) + v
-        d['apps'] = sorted([[k, v] for k, v in a.items()], key=lambda x: -x[1])
-        d['conn'] = int(t - T0 + rnd.randint(300, 7000))
-        ua = [[k, rnd.randint(1, 6) if i < 2 else 0, int(t - (0 if i < 2 else rnd.randint(30, 500)))] for i, (k, _) in enumerate(d['apps'])]
-        d['using'] = {'apps': ua, 'sites': [['warp.dev', 3], ['akadns.net', 1]] if d['ip'] == '192.168.1.5' else [], 'ips': rnd.randint(0, 20),
-                      'p2p': [6881, 84] if d['ip'] == '192.168.1.11' else None}
-        if d['ip'] in MDNS: d['md'] = MDNS[d['ip']]
+        d['dns'] = {'apps': sorted([[n, v] for n, v in a.items()], key=lambda x: -x[1]), 'blocked_today': rnd.randint(0, 40) if AB['on'] else 0}
+        if FEATURES['per_device_domains']: d['dns']['domains'] = [[n, v] for n, v in doms]
+        ua = [[n, rnd.randint(1, 6) if i < 2 else 0, int(t - (0 if i < 2 else rnd.randint(30, 500))), 0] for i, (n, _) in enumerate(d['dns']['apps'])]
+        d['using'] = {'apps': ua if flows_ok else [], 'sites': [['warp.dev', 3], ['akadns.net', 1]] if ip == '192.168.1.5' and flows_ok else [], 'ips': rnd.randint(0, 20) if flows_ok else None,
+                      'p2p': [6881, 84] if ip == '192.168.1.11' and flows_ok else None, 'cast': None, 'castto': None}
+        if not flows_ok: d['flows'] = []
+        elif not c['flow_bytes']['ok']: d['flows'] = [f[:3] + [None] + f[4:] for f in d['flows']]
+        if ip in MDNS and c['mdns']['ok']: d['mdns'] = MDNS[ip]
     # the Mac is mirroring to the TV over AirPlay
-    by = {d['ip']: d for d in s['devices']}
-    if '192.168.1.8' in by and '192.168.1.5' in by:
+    by = {d['ip4']: d for d in s['devices']}
+    if '192.168.1.8' in by and '192.168.1.5' in by and flows_ok:
         tv, mac = by['192.168.1.8'], by['192.168.1.5']
-        mac['up'] = int(tv['down'] * 1.05)
+        if tv['down_bps'] is not None: mac['up_bps'] = int(tv['down_bps'] * 1.05)
         tv['using']['cast'] = {'from': mac['mac'], 'kind': 'AirPlay'}; mac['using']['castto'] = {'to': tv['mac'], 'kind': 'AirPlay'}
-    s['offline'] = [{'mac': 'f8:ab:05:17:44:94', 'ip': '192.168.1.7', 'last': int(t - 5400), 'name': names.get('f8:ab:05:17:44:94'), 'blocked': blocked.get('f8:ab:05:17:44:94', False)},
-                    {'mac': '60:32:b1:18:25:30', 'ip': '192.168.1.3', 'last': int(t - 20000), 'name': None, 'blocked': False}]
-    s['wan']['down'] = int(tot * 1.02); s['wan']['up'] = int(tot * .05)
-    s['wan']['today_rx'] = int(48e9 + (t - T0) * 2e7); s['wan']['today_tx'] = int(3.1e9)
-    s['wan']['spark'] = [round(tot / 1e6 * (0.9 + rnd.random() * .2), 1) for _ in range(60)]
-    s['hist'] = HIST
-    s['dns'] = {'today': 18402 + int(t - T0), 'cached': 9100, 'fwd': 6200, 'fail': 12, 'logging': True,
+    s['offline'] = [] if empty else [
+        {'mac': 'f8:ab:05:17:44:94', 'ip4': '192.168.1.7', 'last_seen': int(t - 5400), 'name': names.get('f8:ab:05:17:44:94'), 'blocked': blocked.get('f8:ab:05:17:44:94', False)},
+        {'mac': '60:32:b1:18:25:30', 'ip4': '192.168.1.3', 'last_seen': int(t - 20000), 'name': None, 'blocked': False}]
+    w = s['wan']
+    tot = tot or 2.4e6
+    w['down_bps'] = int(tot * 1.02); w['up_bps'] = int(tot * .05)
+    w['today_rx_bytes'] = int(48e9 + (t - T0) * 2e7); w['today_tx_bytes'] = int(3.1e9)
+    w['spark_down_mbps'] = [round(tot / 1e6 * (0.9 + rnd.random() * .2), 1) for _ in range(60)]
+    r['conntrack'] = {'count': 929, 'max': 40960} if flows_ok else None
+    if empty:
+        s['history'] = {k: {'d': [], 'u': [], 'w': [], 'c': []} for k in SEC}; s['history']['totals'] = {}
+    else:
+        s['history'] = dict(HIST); s['history']['totals'] = TOT
+    s['dns'] = {'source': 'dnsmasq', 'logging': logging,
+                'today': {'queries': 18402 + int(t - T0), 'cached': 9100, 'forwarded': 6200, 'failed': 12, 'blocked': 1873 if AB['on'] else 0} if logging else
+                         {'queries': None, 'cached': None, 'forwarded': None, 'failed': None, 'blocked': None},
                 'apps': sorted([[k, v] for k, v in apps.items()], key=lambda x: -x[1])}
-    if rnd.random() < .7:
-        d = rnd.choice([x for x in s['devices'] if DOMS.get(x['ip'])])
-        dom = rnd.choice(DOMS[d['ip']])[0]
-        FEED.append([int(t), d['ip'], dom, 'tcp' if rnd.random() < .8 else 'udp', 443, rnd.randint(500, 9_000_000)]); del FEED[:-80]
-    s['feed'] = FEED
-    s['days'] = ['2026-11-29','2026-11-30','2026-12-01','2026-12-02','2026-12-03','2026-12-04','2026-12-05']
-    s['events'] = EVENTS
-    s['adblock'] = adstate()
-    s['sync'] = {'on': True, 'queued': 412, 'last_ok': int(t - 140), 'err': None}
-    s['retry'] = {'5': [0, 0, 0, 1, 1, 2, 6], '2.4': [0, 0, 0, 0, 0, 0, 1]}
+    if flows_ok and not empty and rnd.random() < .7 and any(DOMS.get(x['ip4']) for x in s['devices']):
+        d = rnd.choice([x for x in s['devices'] if DOMS.get(x['ip4'])])
+        dom = rnd.choice(DOMS[d['ip4']])[0]
+        FEED.append([int(t), d['ip4'], dom, 'tcp' if rnd.random() < .8 else 'udp', 443, rnd.randint(500, 9_000_000)]); del FEED[:-80]
+    s['feed'] = [] if not flows_ok else [f[:5] + [f[5] if c['flow_bytes']['ok'] else None] for f in FEED]
+    s['days'] = [] if empty else ['2026-11-29', '2026-11-30', '2026-12-01', '2026-12-02', '2026-12-03', '2026-12-04', '2026-12-05']
+    s['events'] = [] if empty else [e for e in EVENTS if OPT['device'] == 'airtel' or e[2] not in ('ssh',)]
+    if c['adblock']['ok']: s['adblock'] = adstate()
+    else: s.pop('adblock', None)
+    s['sync'] = {'sinks': [{'id': 'turso', 'type': 'libsql', 'on': True, 'level': 'full', 'queued': 412, 'last_ok': int(t - 140), 'err': None, 'dropped': 0}]} if c['sync']['ok'] else {'sinks': []}
+    s['wifi_health'] = {'retry_hist': {'5': [0, 0, 0, 1, 1, 2, 6], '2.4': [0, 0, 0, 0, 0, 0, 1]} if s['radios'] else {}}
+    s['health'] = [{'id': 'offload_hides', 'level': 'warn', 'since': int(T0 - 600), 'text': 'Hardware offload is hiding traffic from the counters. Per-app data is estimated.',
+                    'fix': 'Settings → Health', 'action': None}] if OPT.get('health') else []
     return s
 AB = {'on': False, 'since': 0, 'allow': ['spclient.wg.spotify.com']}
 ABTOP = [['googleads.g.doubleclick.net', 412], ['app-measurement.com', 298], ['graph.facebook.com', 0], ['ads.mopub.com', 141], ['analytics.tiktok.com', 96], ['securepubads.g.doubleclick.net', 77], ['data.mistat.xiaomi.com', 61]]
 def adstate():
-    on = AB['on']; busy = on and time.time() - AB['since'] < 4
+    managed = OPT.get('adguard') is None
+    on = AB['on'] or not managed; busy = on and time.time() - AB['since'] < 4
     top = [x for x in ABTOP if x[1] and x[0] not in AB['allow']]
-    return {'on': on, 'busy': busy, 'count': 0 if busy or not on else 80608 - len(AB['allow']), 'updated': int(time.time() - 3 * 3600),
-            'today': 1873 if on and not busy else 0, 'top': top if on and not busy else [], 'allow': AB['allow'], 'msg': None}
+    return {'on': on, 'managed': managed, 'busy': busy, 'count': 0 if busy or not on else 80608 - len(AB['allow']), 'updated': int(time.time() - 3 * 3600),
+            'blocked_today': 1873 if on and not busy else 0, 'top': top if on and not busy else [], 'allow': AB['allow'] if managed else [], 'msg': None}
 class H(SimpleHTTPRequestHandler):
     def __init__(self, *a, **k): super().__init__(*a, directory=WWW, **k)
     def log_message(self, *a): pass
@@ -231,13 +328,14 @@ class H(SimpleHTTPRequestHandler):
                 f = parse_qs(u.query).get('from', [''])[0]; time.sleep(.6)
                 return self.j(200, {'days': {k: v for k, v in H['days'].items() if k >= f}, 'out': [[int(time.time()) - 86400 * 120, int(time.time()) - 86400 * 120 + 1500, 'drop', 'line']]})
             return self.j(404, {})
+        if u.path == '/icons.js' and OPT.get('no-icons'): return self.j(404, {'error': 'not found'})   # the optional icon pack is not installed
         if not u.path.startswith('/api/'): return super().do_GET() if method == 'GET' else self.j(405, {})
         if not self.auth(): return self.j(401, {'error': 'key'})
         q = parse_qs(u.query); op = q.get('op', ['state'])[0]
         if op == 'state': return self.j(200, state())
         if op == 'wifi': return self.j(200, wifi(op, {}))
         if op == 'ins':
-            if os.environ.get('MOCK_INS') == 'none': return self.j(404, {'error': 'no insights yet'})
+            if os.environ.get('MOCK_INS') == 'none' or OPT.get('empty'): return self.j(404, {'error': 'no insights yet'})
             o = ins()
             if q.get('map', [''])[0] == '1':   # pretend a location check: 30 servers, one every 2 s, from the first map request
                 PQ.setdefault('t0', time.time()); k = min(30, int((time.time() - PQ['t0']) / 2))
@@ -248,12 +346,12 @@ class H(SimpleHTTPRequestHandler):
             if d == '2026-11-29': return self.j(404, {'error': 'no data for that day'})
             r = random.Random(d); dev = {}
             for x in FX['devices']:
-                doms = DOMS.get(x['ip'], [])
+                doms = DOMS.get(x['ip4'], [])
                 app = {}
                 for k, v in doms:
                     ap = appof(k)
                     if ap: app[ap] = app.get(ap, 0) + v * r.randint(5, 40)
-                dev[x['mac']] = {'b': int(r.random() * 9e9), 'q': r.randint(50, 9000), 'dom': {k: v * r.randint(5, 40) for k, v in doms}, 'app': app}
+                dev[x['mac']] = {'b': int(r.random() * 9e9), 'q': r.randint(50, 9000), 'dom': {k: v * r.randint(5, 40) for k, v in doms} if FEATURES['per_device_domains'] else {}, 'app': app}
             dev['f8:ab:05:17:44:94'] = {'b': 12_000_000, 'q': 40, 'dom': [], 'app': []}
             return self.j(200, {'day': d, 'dev': dev, 'rx': int(r.random() * 6e10), 'tx': int(r.random() * 5e9), 'dns': r.randint(9000, 40000)})
         if op == 'pcap':
@@ -264,6 +362,11 @@ class H(SimpleHTTPRequestHandler):
         if method != 'POST': return self.j(405, {'error': 'POST required'})
         n = int(self.headers.get('Content-Length', 0) or 0); body = json.loads(self.rfile.read(n) or b'{}')
         if op in ('wifi_save', 'wifi_del'): return self.j(200, wifi(op, body))
+        if op == 'features':   # Settings switches; phase 7 replaces this with the setup plan/apply calls
+            for k, v in body.items():
+                if k in FEATURES: FEATURES[k] = bool(v)
+            return self.j(200, {'ok': True, 'features': FEATURES})
+        if op in ('adblock', 'adblock_update', 'adblock_allow') and OPT.get('adguard'): return self.j(400, {'error': 'the ad blocker is managed by AdGuard Home'})
         if op == 'adblock':
             AB['on'] = bool(body.get('on')); AB['since'] = time.time(); return self.j(200, {'ok': True, 'on': AB['on']})
         if op == 'adblock_update': return self.j(200, {'ok': True})
@@ -271,12 +374,16 @@ class H(SimpleHTTPRequestHandler):
             d = body.get('domain', ''); AB['allow'] = [x for x in AB['allow'] if x != d] + ([d] if body.get('allow', True) else []); return self.j(200, {'ok': True})
         m = body.get('mac', '')
         if op == 'rename': names[m] = body.get('name') or None; return self.j(200, {'ok': True})
+        if op in ('block', 'unblock') and OPT.get('no-block'): return self.j(400, {'error': 'blocking is not available on this router'})
+        if op == 'capture' and OPT.get('no-capture'): return self.j(400, {'error': 'tcpdump is not installed'})
         if op == 'block': blocked[m] = True; return self.j(200, {'ok': True, 'blocked': True})
         if op == 'unblock': blocked.pop(m, None); return self.j(200, {'ok': True, 'blocked': False})
         if op == 'capture': caps[m] = time.time(); return self.j(200, {'ok': True, 'ready_in': 31})
         return self.j(400, {'error': 'op'})
     def do_GET(self): self.route('GET')
     def do_POST(self): self.route('POST')
-port = int(sys.argv[1]) if len(sys.argv) > 1 else 8765
-print(f'http://127.0.0.1:{port}/  (key: {KEY})', flush=True)
-ThreadingHTTPServer(('127.0.0.1', port), H).serve_forever()
+if __name__ == '__main__':
+    port = configure(sys.argv[1:]) or 8765
+    on = ' '.join(f'--{k}' for k in OPT if k != 'device')
+    print(f'http://127.0.0.1:{port}/  (key: {KEY})  device={OPT["device"]} {on}', flush=True)
+    ThreadingHTTPServer(('127.0.0.1', port), H).serve_forever()

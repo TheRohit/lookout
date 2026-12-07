@@ -7,6 +7,7 @@ router/data/
 # build + local junk
 dist/
 shots/
+dev/shots-phase4/
 __pycache__/
 .DS_Store
 ._*

@@ -77,6 +77,7 @@ nd-r{transition:filter .15s}
 .rail button span{display:none}
 .rail button:hover{color:var(--t1); background:var(--hover)}
 .rail button.on{color:var(--blue); background:var(--blue-soft)}
+.rail button.off:not(.on){opacity:.45}
 .rail svg{width:20px; height:20px; fill:none; stroke:currentColor; stroke-width:1.5; stroke-linecap:round; stroke-linejoin:round}
 .rail .sp{flex:1}
 .rail button:hover::after,.rail button:focus-visible::after{content:attr(data-tip); position:absolute; left:46px; top:50%; transform:translateY(-50%); background:var(--t1); color:var(--card); padding:5px 8px; border-radius:6px; font-size:12px; white-space:nowrap; z-index:40; pointer-events:none}
@@ -115,7 +116,7 @@ input[type=checkbox]{accent-color:var(--blue); margin:0; width:15px; height:15px
 .atile{display:grid; place-items:center; border-radius:9px; overflow:hidden; flex:none}
 .atile.bd,:root[data-theme="dark"] .atile{box-shadow:inset 0 0 0 1px var(--line-2)}
 .atile.mini{width:16px; height:16px; border-radius:4px}
-.atile .ltr{color:var(--t1); font-weight:700}
+.atile .ltr{color:var(--t1); font-weight:700} .atile .ltr.c{color:#fff; letter-spacing:-.02em}
 
 /* ---------- clients ---------- */
 #v-clients{grid-template-columns:230px 250px minmax(0,1fr); height:100%; padding:0; gap:0}
@@ -198,7 +199,7 @@ input[type=checkbox]{accent-color:var(--blue); margin:0; width:15px; height:15px
 @media (max-width:600px){ .ugrid{grid-template-columns:minmax(0,1fr) minmax(0,1fr)} }
 .chipx{display:inline-flex; align-items:center; gap:6px; height:26px; padding:0 9px; border-radius:6px; background:var(--soft); color:var(--t2); font-size:12px; white-space:nowrap}
 .chipx i{width:10px; height:3px; border-radius:2px}
-.chipx .sw-g{background:var(--green)} .chipx .sw-d{background:var(--blue)} .chipx .sw-c{background:var(--cyan)} .chipx .sw-y{background:var(--yellow)}
+.chipx .sw-g{background:var(--green)} .chipx .sw-d{background:var(--blue)} .chipx .sw-c{background:var(--cyan)} .chipx .sw-y{background:var(--yellow)} .chipx .sw-w{background:var(--green)}
 .health{position:relative; margin:6px 14px 0; height:112px}
 .health svg{display:block; width:100%; height:100%}
 .health p{position:absolute; inset:0; margin:0; display:grid; place-items:center; text-align:center; color:var(--t3)}
@@ -242,7 +243,7 @@ svg.topo{display:block}
 .node:focus{outline:none} .node:focus-visible rect{stroke:var(--blue); stroke-width:2}
 .link{fill:none; stroke:var(--line-2); stroke-width:1.5}
 .flow{fill:none; stroke-width:2; stroke-linecap:round; stroke-dasharray:2 10; animation:dash linear infinite}
-.flow.f5{stroke:var(--blue)} .flow.f24{stroke:var(--cyan)} .flow.fhot{stroke:var(--yellow)}
+.flow.f5{stroke:var(--blue)} .flow.f24{stroke:var(--cyan)} .flow.fw{stroke:var(--green)} .flow.fhot{stroke:var(--yellow)}
 @keyframes dash{to{stroke-dashoffset:-48}}
 .log tr.new td{animation:flash 1.4s ease-out}
 @keyframes flash{from{background:var(--blue-soft)}}
@@ -365,6 +366,7 @@ dialog::backdrop{background:var(--shade)}
     </nav>
 
     <main id="main">
+      <div class="nv hbanner" id="hBanner" hidden></div>
       <!-- HOME: full width. Left column (router, health, ad blocker), wide main area -->
       <section class="view nv" id="v-dash" aria-label="Dashboard"><div class="fw lr hv2">
         <div class="side">
@@ -472,7 +474,7 @@ dialog::backdrop{background:var(--shade)}
         <div class="pane filters" id="fpane">
           <div class="ph"><b>Filters</b><span class="r"><button class="linkbtn blue" id="fReset">Reset</button><button class="btn" id="fDone">Done</button></span></div>
           <div class="fgroup"><h4>Status</h4><label><input type="checkbox" data-status="on" checked>Online <span id="fOn"></span></label><label><input type="checkbox" data-status="off">Offline, last 24 h <span id="fOff"></span></label></div>
-          <div class="fgroup"><h4>Connection</h4><label><input type="checkbox" data-band="5" checked>5 GHz <span id="f5"></span></label><label><input type="checkbox" data-band="2.4" checked>2.4 GHz <span id="f24"></span></label></div>
+          <div class="fgroup"><h4>Connection</h4><div id="fConn"></div></div>
           <div class="fgroup"><h4>Device type</h4><div id="fType"></div></div>
         </div>
         <div class="pane list">
@@ -486,7 +488,7 @@ dialog::backdrop{background:var(--shade)}
       <!-- TOPOLOGY -->
       <section class="view" id="v-topo" aria-label="Topology">
         <div class="vh"><h1>Topology</h1><span class="dim">Moving dots show live traffic. Select a device for details.</span>
-          <span class="leg"><span class="chipx"><i class="sw-d"></i>5 GHz</span><span class="chipx"><i class="sw-c"></i>2.4 GHz</span><span class="chipx"><i class="sw-y"></i>Heavy</span></span></div>
+          <span class="leg"><span class="chipx"><i class="sw-d"></i>5 GHz</span><span class="chipx"><i class="sw-c"></i>2.4 GHz</span><span class="chipx" id="legW" hidden><i class="sw-w"></i>Wired</span><span class="chipx"><i class="sw-y"></i>Heavy</span></span></div>
         <div class="card" id="topoBox"><svg class="topo" id="topo" role="group" aria-label="Network map"><g id="topoL"></g><g id="topoN"></g></svg></div>
       </section>
 
@@ -503,7 +505,7 @@ dialog::backdrop{background:var(--shade)}
       <!-- FLOWS -->
       <section class="view" id="v-flows" aria-label="Live connections">
         <div class="vh"><h1>Live connections</h1><span class="dim">New internet connections, newest first</span></div>
-        <div class="card tblwrap" tabindex="0" role="region" aria-label="Connections table"><table class="log t-wide"><thead><tr><th>Time</th><th>Device</th><th>Destination</th><th>Type</th><th class="r">Port</th><th class="r">Data</th></tr></thead><tbody id="log"></tbody></table></div>
+        <div class="card tblwrap" tabindex="0" role="region" aria-label="Connections table"><table class="log t-wide"><thead><tr><th>Time</th><th>Device</th><th>Destination</th><th>Type</th><th class="r">Port</th><th class="r" id="flowData">Data</th></tr></thead><tbody id="log"></tbody></table></div>
       </section>
 
       <!-- LOGS -->
@@ -599,7 +601,7 @@ dialog::backdrop{background:var(--shade)}
  / / /_/ / /_/ / ,&lt; / /_/ / /_/ / /_
 /_/\____/\____/_/|_|\____/\__,_/\__/</pre>
     <h2 id="keyT">Enter access key</h2>
-    <p class="muted small">The key is on the router in the file <code>key</code> in lookout's data folder (on Airtel: /tmp/app/lookout/data/key). You only need it once per browser.</p>
+    <p class="muted small">The key is on the router, in the file <code>key</code> in lookout's data folder. You only need it once per browser.</p>
     <input class="field" id="keyin" type="password" autocomplete="current-password" autocapitalize="off" spellcheck="false" aria-label="Access key" aria-describedby="keyerr" placeholder="Access key">
     <p class="red small" id="keyerr" role="alert"></p>
     <button class="btn pri" type="submit">Sign in</button>
@@ -614,7 +616,8 @@ dialog::backdrop{background:var(--shade)}
   </form>
 </dialog>
 
-<script src="icons.js"></script>
+<script src="icons.js"></script><!-- optional brand-logo pack: without it apps and the ISP get coloured initials -->
+<script src="model.js"></script>
 <script src="app.js"></script>
 <script src="insights.js"></script>
 <script src="world.js"></script>
