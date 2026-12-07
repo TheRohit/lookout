@@ -146,3 +146,33 @@ T.test("airtel-real: wifi_hostapd honours quirks.wifi_survey = false", function(
   os.execute("rm -rf " .. tmp)
   if not ok then error(err, 0) end
 end)
+
+-- The deploy (rename-from-netdash.sh step 8) swaps the DNS watcher /etc/cf-dns.sh. The new one
+-- rewrites dnsmasq.conf, and so restarts dnsmasq, whenever a line it wants is missing. Against
+-- the router's dnsmasq.conf as captured (written by the old watcher, naming the old run dir) it must
+-- find nothing to do. The paths are moved under a temporary root; the logic is the same.
+local OLDRUN = "/tmp/netdash/"   -- rename-shim: the old run dir, as the router's dnsmasq.conf names it
+T.test("airtel-real: the new DNS watcher accepts the router's dnsmasq.conf (no rewrite, no restart)", function()
+  local MP = require "minpath"
+  local tmp = T.tmpdir()
+  local conf = T.readf(T.fixture(FX) .. "/fs/var/fyi/sys/dnsmasq.conf")
+  T.ok(conf and conf:find("addn-hosts=" .. OLDRUN .. "adblock.hosts", 1, true), "captured dnsmasq.conf names the old run dir")
+  local q = "'" .. tmp .. "'"
+  os.execute("mkdir -p " .. q .. OLDRUN .. " " .. q .. "/stub")
+  local C = tmp .. "/dnsmasq.conf"
+  T.writef(C, (conf:gsub(OLDRUN, tmp .. OLDRUN)))
+  T.writef(tmp .. OLDRUN .. "adblock.hosts", "")
+  for _, n in ipairs({ "killall", "dnsmasq", "logger" }) do
+    T.writef(tmp .. "/stub/" .. n, "#!/bin/sh\necho " .. n .. " >> '" .. tmp .. "/called'\n")
+  end
+  os.execute("chmod 755 " .. q .. "/stub/*")
+  local path = tmp .. "/stub:" .. MP.fill(tmp .. "/bin")
+  local out = T.sh("cd " .. q .. " && PATH='" .. path .. "' CF_DNS_ONCE=1 CF_DNS_CONF='" .. C .. "' LOOKOUT_RUN='" .. tmp ..
+                   "/tmp/lookout' sh '" .. T.ROOT .. "/router/lib/lookout/vendor/airtel/cf-dns.sh' 2>&1; echo rc=$?")
+  local called = T.readf(tmp .. "/called")
+  local after = T.readf(C)
+  os.execute("rm -rf " .. q)
+  T.eq(out, "rc=0\n", "watcher output")
+  T.eq(called, nil, "dnsmasq restarted or logged")
+  T.eq(after, (conf:gsub(OLDRUN, tmp .. OLDRUN)), "dnsmasq.conf rewritten")
+end)
