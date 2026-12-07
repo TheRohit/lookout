@@ -8,13 +8,13 @@
 --   add_own(name, dir)                     another real dir (a data dir outside the base)
 --   now() time() date(fmt, t) sleep(s)     clock (frozen and advanced by sleep() in replay)
 --   readf(p) writef(p, d) appendf(p, d) open(p, mode) touch(p) exists(p) remove(p) rename(a, b)
---   stat(p) lstat(p) age(p) ls(dir) dirkb(dir) mkdir(dir, ...)
+--   stat(p) lstat(p) age(p) ls(dir) dirkb(dir) mkdir(dir, ...) statvfs(p)
 --   sh(cmd) run(cmd) exec(cmd)            sh appends 2>/dev/null; run does not
 --   json.parse json.stringify loadjson(p, default)
 --   kill(pid, sig) getpid() kmsg() udp() on_sleep(fn)
 --   ubus(obj, method, args) uci_show(config) getenv(k)
 --   writes                                 bytes written per data-dir file class (accounting)
-local M = { replay = false, writes = {}, written = 0 }
+local M = { replay = false, writes = {}, written = 0, own = {} }
 
 local jsonc = require "luci.jsonc"
 local nixio = require "nixio"
@@ -130,6 +130,19 @@ function M.dirkb(p)
   walk(p); return math.floor(tot / 1024)
 end
 function M.mkdir(...) return M.exec("mkdir -p " .. table.concat({ ... }, " ")) end
+-- file system size of the mount holding p: { total, used, free } in bytes (free = available to
+-- non-root, as df shows it), nil if p cannot be examined. Replay answers from `df -k <p>`.
+function M.statvfs(p)
+  if R then
+    local tot, used, avail = R.sh("df -k " .. p):match("\n%S+%s+(%d+)%s+(%d+)%s+(%d+)")
+    if not tot then return nil end
+    return { total = tonumber(tot) * 1024, used = tonumber(used) * 1024, free = tonumber(avail) * 1024 }
+  end
+  local st = fs.statvfs(p)
+  if not st then return nil end
+  local fr = st.frsize or st.bsize or 0
+  return { total = st.blocks * fr, used = (st.blocks - st.bfree) * fr, free = st.bavail * fr }
+end
 
 function M.loadjson(p, def)
   local d = M.readf(p); local ok, v = pcall(jsonc.parse, d or ""); if ok and type(v) == "table" then return v end; return def

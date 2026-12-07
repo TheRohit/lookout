@@ -71,6 +71,18 @@ never re-selects during a run. The old plain functions and parsers stay (parsers
 
 Phase 5 drops new files next to these; `caps.CANDIDATES` already names them and skips the ones
 that do not exist yet.
+| Module | Public |
+|---|---|
+| `system_proc.lua` | `cpu()` -> total, idle jiffies; `meminfo()` -> total, avail kB; `df(path)`; `rss(pid)`; `uptime()`; `loadavg()` |
+| `net_proc.lua` | `netdev()` -> `{ifname = {rx, tx}}`; `peer(if)`; `addr(if)`; `ping(host)` |
+| `wifi_iw.lua` | `radios(ifnames)`; `stations(radios)`; parsers `parse_info(if, text)`, `parse_stations(radio, text, out)` |
+| `hosts_neigh.lua` | `hosts()` -> ip2name, v6; `arp(dev, lan4)` -> mac2ip, ip2mac; `neigh6(dev)` -> `{{addr, mac}}`; parsers `parse_hosts parse_arp parse_neigh6` |
+| `flows_procfs.lua` | `each(fn(proto, src, dst, sport, dport, bytes))` -> line count or nil; `max()`; `parse(line)` |
+| `dns_dnsmasq.lua` | `init(cfg)`; `read(off)` -> text, new offset, size; `trim()`; `each_line(fn)` -> end offset; `logging()` |
+| `crash_pstore.lua` | `dump()`; `last_crash(text)` -> `{fn, module}`; `signature(text)` |
+| `fw_iptables.lua` | `sync(chain, blocked)` (start-up: chain, FORWARD hook, one DROP rule per blocked MAC). `api.lua` still adds/removes single rules itself. |
+| `select.lua`, `putil.lua` | Phase 5: probe selection (`choose`, `hosts`) and shared pure helpers. |
+| `system_ubus`, `net_ubus`, `wifi_hostapd`, `hosts_leases`, `hosts_fdb`, `fw_nft`, `dnsmasq_uci`, `storage`, `crash_ramoops` | Phase 5 stock-OpenWrt probes, already in the `detect`/`new` shape: see "Phase 5 probes". |
 
 ### `lib/lookout/analytics/` (keep the state)
 
@@ -135,11 +147,9 @@ otherwise every 5 min (`BB_MIN`, `BB_EVERY`). Unchanged from the single-file col
 
 ### Phase 5: generic probes
 
-New files next to the current ones (`system_ubus`, `net_ubus`, `wifi_hostapd`, `wifi_iwinfo`,
-`hosts_leases`, `hosts_fdb`, `fw_nft`), selected by `caps.lua`. Nothing in `analytics/` names an
-interface or a firmware path: interface names, the LAN pattern and the router address come from
-`cfg` (`cfg.wan`, `cfg.lan`, `cfg.lan4`, `cfg.lan_ip`, `cfg.wifi`), and the kernel-line filter
-from `cfg.quirks`. `config.detect_wan/lan/wifi` already use ubus with a `/proc`/`ip` fallback.
+Done; see "Phase 5 probes" below. Phase 3 calls `probes/select.lua` `choose(ctx)` instead of the
+fixed requires in `lookoutd.lua`; the phase 2 modules keep working as fallbacks once they gain
+`detect()`/`new()`.
 
 ### Phase 6: packaging
 
@@ -153,6 +163,238 @@ from `cfg.quirks`. `config.detect_wan/lan/wifi` already use ubus with a `/proc`/
   run dir `/var/run/lookout`, data dir from UCI; all are config values already.
 - `httpd.lua` is only for the tarball install (uhttpd on packages).
 - `lib/lookout/replay.lua` ships in the bundle (small; only loaded when `LOOKOUT_REPLAY` is set).
+
+## Phase 5 probes
+
+Probes for stock OpenWrt 24.10 / 25.12 in `router/lib/lookout/probes/`, in the plan section 4
+shape: `M.id`, `M.domain`, `M.detect(ctx) -> score, reason` and `M.new(ctx) -> object`. Each keeps
+its parsers pure (`M.parse_*`, `M.build`, ...) and does all I/O through `sys.lua` (ubus and uci
+by shell-out, `sys.sh`, `sys.readf`, `sys.statvfs`), so it runs in replay. `ctx = { cfg, sys,
+probes }`; every module also works with `ctx = {}`. Scores: 85 hostapd, 80 ubus/fw4, 70 UCI or
+lease files, 60 weaker evidence, 50 always-there fallback, 0 not usable.
+Units follow the plan schema: bytes, bits/s, seconds, Unix time, band `"2.4" | "5" | "6"`, unknown = nil.
+
+### Selection: `probes/select.lua`
+
+```lua
+local SEL = require "lookout.probes.select"
+local probes, report = SEL.choose({ cfg = cfg, sys = sys })      -- probes.net, probes.wifi, ...
+local hosts_p = SEL.hosts(probes)                                -- neighbours() / leases() / ports()
+```
+
+- Domains in order (`SEL.ORDER`): `system net wifi hosts leases ports fw flows dns_setup dns
+  adblock crash storage`. Candidates per domain (`SEL.CANDIDATES`), ubus/UCI first, `/proc` and
+  CLI after: `system_ubus, system_proc`; `net_ubus, net_proc`; `wifi_hostapd, wifi_iwinfo,
+  wifi_iw`; `hosts_neigh`; `hosts_leases`; `hosts_fdb`; `fw_nft, fw_iptables`; `flows_procfs,
+  flows_nlbwmon`; `dnsmasq_uci`; `dns_adguard, dns_dnsmasq, dns_none`; `adblock_adguard,
+  adblock_hosts`; `crash_ramoops, crash_pstore`; `storage`.
+- Highest score > 0 wins; ties go to the earlier candidate. A pin (`opts.pins`, else
+  `cfg.probes`, else the profile's `P.probes`, `{ [domain] = id }`) wins whatever its score if it
+  loads and `new()` succeeds. Modules that are missing, or still phase 2 shaped (no
+  `detect`/`new`), score 0 with a reason. `detect`/`new` errors are caught. If `new()` fails the
+  next one is tried. `ctx.probes` fills as domains are chosen, so `hosts_fdb` can ask
+  `ctx.probes.net` for bridges.
+- `report[domain] = { chosen = id | nil, pinned = bool, why = text | nil, candidates = { { id,
+  score, reason }, ... } }`: what `doctor.lua` shows.
+- Not done here (phase 3): giving the phase 2 modules `detect()`/`new()`, and wiring
+  `lookoutd.lua` to the chosen objects.
+
+### Modules: detect() and exact return shapes
+
+| Module (domain) | detect() |
+|---|---|
+| `system_ubus` (system) | 80 when `ubus call system board` returns a table with `release`, else 0 |
+| `net_ubus` (net) | 80 when `network.interface dump` returns `interface`, else 0 |
+| `wifi_hostapd` (wifi) | 85 when `ubus list` has `hostapd.<ifname>` objects, else 0 |
+| `hosts_leases` (leases) | 70 dnsmasq lease file (path from UCI, default `/tmp/dhcp.leases`) or odhcpd `dhcp` ubus object; 60 only the odhcpd state file; else 0 |
+| `hosts_fdb` (ports) | 60 when a bridge answers `bridge fdb show br <br>` or `brctl showmacs <br>` with entries, else 0 |
+| `fw_nft` (fw) | 0 without `/usr/sbin/nft`; 80 when `nft list tables` has `table inet fw4`; else 60 |
+| `dnsmasq_uci` (dns_setup) | 70 when `uci show dhcp` has a `dnsmasq` section, else 0 |
+| `storage` (storage) | 50 when `/proc/mounts` is readable |
+| `crash_ramoops` (crash) | 70 pstore records present; 60 pstore mounted but empty; else 0 |
+
+```
+system_ubus  sys_p:board()  -> { model, board_name, vendor, firmware, openwrt, target, soc, kernel, hostname, rootfs }
+                 vendor = board_name before the comma; soc from /proc/device-tree/compatible ("MediaTek MT7986A"),
+                 else `system` from /proc/cpuinfo via ubus
+             sys_p:sample() -> { cpu_total, cpu_idle, mem_total, mem_avail, load1, uptime, temp_c }
+                 jiffies (/proc/stat), bytes (memory.available), load[1]/65536 rounded to 0.01, s, max thermal zone °C or nil
+             sys_p:storage(paths) -> { [path] = { total, used, free } }      bytes, via sys.statvfs
+
+net_ubus     net_p:topology() -> { mode, why, wan, wans, uplink, segments }
+                 mode "router" | "ap"; why nil | "wan_down" | "via_lan" | "no_wan"
+                 wan = copy of wans[1] (nil in AP mode); uplink = AP mode: LAN interface with the default route
+               <wan> = { id, ifname, l3_ifname, phys_ifname, proto, kind, vlan, up, since, ip4, mask4, ip6, prefix6,
+                         gateway, gateway6, peer, dns = {}, metric, zone, id6, primary }
+                 kind "pppoe" | "dhcp" | "static" | "vlan" | "mobile" | "usb" | "wifi" | "tunnel" | "dhcpv6" | <proto>
+               <segment> = { id, ifname, role, zone, up, ip4, mask4, cidr4, ip6, prefixes6 = {}, dhcp, bridge, members }
+                 role "lan" | "guest" | "vpn" | <zone>; order lan, guest, others, vpn
+             net_p:counters() -> { [ifname] = { rx_bytes, tx_bytes, rx_packets, tx_packets } }
+
+wifi_hostapd wifi_p:radios() -> { { id, phy, band, channel, freq_mhz, width_mhz, txpower_dbm, noise_dbm, standard, up,
+                                    bss = { { ifname, ssid, bssid, segment, hidden, mld } } } }
+             wifi_p:stations() -> { [mac] = { ifname, radio, ssid, band, signal, signal_avg, noise, rx_bytes, tx_bytes,
+                 rx_packets, tx_packets, tx_retries, tx_failed, rx_rate, tx_rate, inactive_ms, connected_s, standard, nss,
+                 airtime_rx_us, airtime_tx_us, src, links } }
+                 bytes at the AP (rx = from the station); rates bits/s (hostapd kbit/s ×1000);
+                 src "hostapd+iw" | "hostapd" | "iw"; links (MLO) = { { band, signal, rx_rate, tx_rate } } | nil
+             wifi_p:station(mac) -> one entry;  wifi_p:kick(mac) -> true | nil, reason   (hostapd del_client, deauth, ban 0)
+
+hosts_leases leases_p:leases() -> { { mac, ip, hostname, expires, duid, iaid, family, ifname, source, clientid } }
+                 family 4 | 6; expires Unix time, nil = infinite/static; mac nil for DUID-UUID / DUID-EN;
+                 source "dnsmasq" | "odhcpd" | "static"
+
+hosts_fdb    fdb_p:ports() -> { [mac] = port_ifname }, { bridges = {}, src = "bridge" | "brctl", dsa = bool, wired_ports = n }
+
+fw_nft       fw_p:sync(macs) | fw_p:block(mac, ips) | fw_p:unblock(mac) -> true | nil, reason
+             fw_p:list() -> { mac, ... }
+             fw_p:offload() -> { software, hardware, wed, flowtable, devices = {}, uci_software, uci_hardware }
+             fw_p:status() -> { fw4, table, count, flush = "conntrack" | nil }
+
+dnsmasq_uci  dnsmasq_p:instances() -> { { section, logqueries, logfacility, logfile, confdir, addnhosts = {}, port,
+                                          leasefile, noresolv, servers = {}, interfaces = {} } }
+             dnsmasq_p:status() -> { logging, source = "dnsmasq", covers_all_clients, note, running, log_path, port, adblock_listed }
+                 note nil | "dns_disabled" | "not_on_port_53" | "logqueries_off" | "logs_to_syslog" | "log_elsewhere"
+                      | "not_running" | "no_dnsmasq_config"
+             dnsmasq_p:setup(on) -> { changes = { "uci ...", ..., "uci commit dhcp" }, needs_restart = true,
+                                      restart = "/etc/init.d/dnsmasq restart" } | nil, "nothing to change"
+             dnsmasq_p:log_path() -> path | nil
+
+storage      storage_p:candidates() -> { { path, device, fstype, kind, persistent, rw, total, used, free, at_boot,
+                                           suggest, rank, note } }   best first
+                 kind "ram" | "flash_nand" | "flash_nor" | "emmc" | "extroot" | "usb" | "usb_fat" | "vendor"
+                 note nil | "wiped_on_reboot" | "nor_wear" | "fat_unsafe" | "not_at_boot" | "low_space"
+             storage_p:write_test(dir) -> true | nil, reason
+
+crash_ramoops crash_p:records() -> { { name, path, ts, kind, text } }
+             crash_p:last_crash() -> { kind, reason, fn, module, arch, text, ts, raw_path } | nil
+                 kind "panic" | "oops" | "bug" | "watchdog"; arch "arm64" | "arm" | "mips" | "x86"
+             crash_p:reboots(since) -> { { ts, kind = "crash", text } }
+             crash_p:klog(msg) -> keep, disconnect, mac
+```
+
+`probes/putil.lua` holds the shared pure helpers (`uci`, `find`, `all`, `list`, `mac`, `cidr4`,
+`band`, `htwidth`, `htstandard`, `num`, `copy`, `sorted_keys`).
+
+### How the topology is worked out (`net_ubus.build`)
+
+- WAN candidates are the interfaces holding a default route (`0.0.0.0/0` or `::/0` in
+  `route`), ranked by the route's metric, else the interface `metric` (netifd route entries
+  carry no metric on 24.10/25.12), then IPv4 first, then name.
+- An IPv6 sibling (`wan6`, the dynamic `wan_6`) is merged into its IPv4 WAN when it uses the
+  same L3 device or an `@alias`. Dynamic children (`wan_4`, `wwan_4`) report the parent's proto.
+- A default-route holder in a firewall zone without `masq` is the LAN side. That means AP mode,
+  `why = "via_lan"`. Without firewall config, a bridge without a DHCP pool counts as LAN side.
+  With no holder: a down interface in the WAN zone gives `wan_down` (still a router), otherwise
+  `no_wan` (AP).
+- `phys()` goes down `@alias`, `/dev/cdc-wdm*` (uses the L3 device), and VLANs (`type 8021q/8021ad`,
+  `devtype vlan`, or a `name.vid` pattern).
+- `classify()` checks, in this order:
+  1. PPP protos → `pppoe`
+  2. `qmi/mbim/ncm/modemmanager/3g/wwan` → `mobile`
+  3. tunnels (`wireguard`, `6in4`, `dslite`, `map`, `gre*`, `vti`, `openvpn`, ...) → `tunnel`
+  4. a `wwan*` L3 device → `mobile`
+  5. `usb*` / `rndis*` → `usb`
+  6. `devtype wlan`, `phyN-staN`, or an interface listed as `sta` in `network.wireless` → `wifi`
+  7. VLAN + dhcp/static → `vlan`
+  8. otherwise the proto
+- `network.wireless status` is only asked when a dhcp/static WAN sits on a device that is not
+  plainly ethernet/DSA/VLAN/bridge.
+
+### Config (`config.lua`)
+
+- `detect_wan` uses `net_ubus.rank` (falls back to `ip route show default`).
+- `detect_lan` prefers the logical `lan`.
+- `detect_wifi` keeps only `mode ap` interfaces.
+- New: `detect_topology(ifs)`. When step 5 runs (no profile values), it sets these keys
+  (`cfg.src[k] = "auto"`):
+  - `cfg.topology` (`"router" | "ap"`)
+  - `cfg.wan` (primary L3 ifname; unset in AP mode)
+  - `cfg.wans` (L3 ifnames, best first, only when more than one)
+  - `cfg.uplink` (AP mode)
+  - `cfg.lan`, `cfg.lan_ip` and `cfg.lan_mask`, from the first segment with a private address.
+- The Airtel profile supplies `wan`/`lan`/`lan_ip`/`wifi`, so it never reaches step 5 and its
+  golden output is unchanged.
+
+### `sys.lua` additions
+
+`sys.statvfs(p) -> { total, used, free }` bytes (`free` = available to non-root). In replay it
+parses `cmd/df_-k_<path>`. `M.own` now defaults to `{}`, so `sys` works before `setup()`.
+
+### Deviations from the plan (and why)
+
+- `hosts_fdb` returns the MAC→port map even without DSA (plan: nil). A Wi-Fi member port still
+  tells wired from wireless. `meta.dsa` says whether per-port numbers mean "switch port".
+- Offload state is `fw_nft:offload()`, not on `flows_p`: it comes from fw4's flowtable and UCI
+  `firewall.defaults`, which fw_nft reads anyway. `hardware` is true only when the live flowtable
+  has `flags offload`. fw4 silently falls back to software when HW offload is unavailable (seen in
+  the lab), so UCI alone is not trusted. `wed` is the mt7915e/mt7996e `wed_enable` parameter.
+- New domains `leases`, `ports`, `dns_setup` and `storage`. Plan section 4 puts neighbours,
+  leases and ports on one `hosts_p`; `select.hosts()` composes them back into one object, so
+  each source can fail on its own.
+- `crash_ramoops` is the generic `crash_p`. `crash_pstore` stays for Airtel. `klog()` is the
+  generic filter, extended by `cfg.quirks.klog_keep` / `klog_drop`.
+- Net topology carries extras beyond the plan: `mode`, `why`, `wans`, `uplink`, `kind`, `vlan`,
+  `id6`, `metric`, `zone`, `primary`. Wi-Fi stations add `src`, `airtime_*`, `rx/tx_packets`,
+  `links`.
+- `dnsmasq_uci` never runs anything. `setup()` returns the `uci` commands and the restart that
+  would be needed, so phase 3/4 can ask first. `confdir` for the usual anonymous section is
+  `/tmp/dnsmasq.<cfgid>.d`, with the id from `uci -X show dhcp` (`cfg01411c` on stock images).
+  It is nil when unknown.
+- `fw_nft` uses its own `table inet lookout`, with set `blocked` (`ether_addr`) and a
+  `forward` chain at `priority filter - 10` that drops `ether saddr @blocked`. fw4 never flushes
+  other tables. `sync()` writes `<run_dir>/fw-block.nft` and loads it atomically
+  (`table` / `delete table` / `table {...}`). `block()` also flushes conntrack for the given IPs
+  when `/usr/sbin/conntrack` exists.
+
+### Lab and tools
+
+- `dev/fixtures/container-lab.sh [25.12.6 24.10.4]` boots a test image with procd
+  (`/sbin/init`, `--cap-add NET_ADMIN --cap-add NET_RAW`). It then runs
+  `dev/fixtures/lab-setup.sh`, captures with `dev/capture-fixtures.sh`, and redacts the result
+  into `tests/fixtures/generic/container-<ver>`. `dev/fixtures/lab-setup.sh` builds a real
+  netifd/fw4/dnsmasq/odhcpd network: two WANs, a VLAN, a guest zone, DHCPv4/v6 clients and a
+  lookout block table. dnsmasq is started by hand without ujail, because the jail crash-loops on
+  cgroups in Docker.
+- `dev/probe-dump.lua [fixture]` runs `select.choose` and every read method, then prints JSON.
+  Live inside a container, or in replay on a fixture:
+  `docker run --rm -v "$PWD":/src -w /src lookout-test:25.12.6 lua dev/probe-dump.lua tests/fixtures/generic/jio-pppoe`.
+- `dev/fixtures/gen_generic_p5.py` writes the synthetic Jio-shaped fixtures, `wan-kinds/` and
+  `text/`. Provenance per file: `tests/fixtures/generic/README.md`.
+- `dev/capture-fixtures.sh` now also captures:
+  - bridge FDB and `brport/port_no`
+  - `dhcp ipv4leases`
+  - fstab
+  - nft tables, flowtables and set
+  - `pidof dnsmasq`
+  - `uci -X show dhcp` section ids
+  - device-tree compatible, thermal zones, WED params, pstore
+  - lease files named in UCI
+  - `df -k` per mount
+
+  `dev/redact-fixture.lua` also redacts MACs inside client ids and DUID-LL/LLT.
+
+### Not verified on real hardware (check on the Jio JIDU6101)
+
+1. Device and ubus fields:
+   - `devtype` of DSA ports (`dsa`?) and of Wi-Fi interfaces (`wlan`?) in `network.device status`.
+   - hostapd `get_clients` / `get_status` fields on 25.12: `rate` units, `airtime`, MLO `links`.
+   - The dynamic IPv6 child name under PPPoE (`wan_6`) and its `@wan` device.
+2. Firmware and kernel facts:
+   - The `/sys/module/mt7915e/parameters/wed_enable` path, and whether WED is on.
+   - The pstore/ramoops reservation on MT7986A.
+   - Thermal zone count.
+   - The model string, RAM size, and the device-tree compatible string.
+3. Firewall and offload:
+   - Whether `ether saddr` in an inet forward hook still drops a device whose flows are already
+     offloaded (HW/WED): established flows may bypass the hook until the conntrack entry goes.
+   - Whether `conntrack` (the conntrack-tools package) is installed.
+   - fw4 behaviour with `flow_offloading_hw` on mt7986: does it really add `flags offload`, and
+     what does the flowtable `devices` list hold?
+4. Files and names:
+   - The odhcpd lease-file format and path (the lab file was empty).
+   - The dnsmasq conf-dir id.
+   - USB tether / modem interface names (`usb0`, `wwan0`).
 
 ## Why `collector.lua` still exists
 
@@ -194,6 +436,9 @@ docker run --rm --init -v "$PWD":/w -w /w lookout-test:25.12.6 lua tests/run.lua
 | `probes_test.lua` | Probe modules' interface, `caps.select` on both fixtures (auto, fallback, config pin), method shapes, `dns_dnsmasq.parse_line` kinds. |
 | `doctor_test.lua` | Doctor report on both fixtures (statuses, check ids, profile confidence, fix commands), `caps.reduce`, text rendering. |
 | `schema_test.lua` | The JSON Schema against the golden v2 documents and a generic run; the validator rejects broken documents. |
+| `generic_smoke_test.lua` | `lookoutd.lua` oneshot on the synthetic stock-OpenWrt fixture. |
+| `generic_probes_test.lua` | Phase 5 probes: every parser on `tests/fixtures/generic/text` and `wan-kinds`, each probe's `detect`/`new` in replay on `jio-pppoe`, `jio-ap` and the real `container-*` lab captures, `select.choose` with fake modules. |
+| `api_test.lua` | Cookie rename shim (`nd_key` -> `lookout_key`). |
 | `rename_test.lua` | `rename-from-netdash.sh` on a fake root: `--check`, a failed precondition, migrate, automatic rollback, manual rollback, `cf-dns.sh` path handling. |
 
 Regenerating golden files is only for a fixture change (`lua tests/golden/make.lua` in an image);
@@ -210,7 +455,8 @@ Full table in `tests/fixtures/README.md`. In short: `airtel/` is built by
 `dev/fixtures/gen_airtel.py` from output captured read-only on 2026-12-05 during the original
 install, anonymised (MACs `02:00:5e:...`, documentation address ranges, `ExampleNet-*` SSIDs, fake
 secrets); the pstore panic and `rebootHistory` are real apart from redacted addresses, most counters
-are synthetic. `generic-synthetic/` is synthetic (`gen_generic.py`). `container-*` are real captures
+are synthetic. `generic-synthetic/` is synthetic (`gen_generic.py`). `generic/` (phase 5) mixes real
+lab captures and Jio-shaped synthetic files; per-file sources in `tests/fixtures/generic/README.md`. `container-*` are real captures
 of the two test images. A real capture of the Airtel router (`dev/capture-fixtures.sh` +
 `dev/redact-fixture.lua`) is still to be done when the owner is home.
 

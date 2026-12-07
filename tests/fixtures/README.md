@@ -18,6 +18,7 @@ are generic. Secrets are fake (`fixture-not-a-token`, `FIXTURE-NOT-A-REAL-HOST-K
 | `airtel/` | Airtel AOT5222ZY, vendor OpenWrt 22.03, Realtek RTL9607F, `rtk_wifi6` | see below |
 | `generic-synthetic/` | Stock OpenWrt 25.12 router: mt76 radios `phy0-ap0`/`phy1-ap0`, `br-lan`, PPPoE `wan` | **synthetic** (`dev/fixtures/gen_generic.py`), formats from the OpenWrt sources; `/proc` files without Wi-Fi from the 25.12 container |
 | `container-25.12.6/`, `container-24.10.4/` | `dev/capture-fixtures.sh` run inside the test images, then `dev/redact-fixture.lua` | real output of stock 25.12.6 / 24.10.4 user space (no Wi-Fi, no netifd: the container has no radios and no procd) |
+| `generic/` | Phase 5 probe fixtures: Jio-shaped stock 25.12.6 router and AP (`jio-pppoe/`, `jio-ap/`), real netifd/fw4/dnsmasq/odhcpd lab captures (`container-*/`), WAN kinds, parser text | mixed; per-file provenance in [`generic/README.md`](generic/README.md) |
 
 ## `airtel/`
 
