@@ -6,6 +6,8 @@
 --   clock                      start time, Unix seconds (default 1796488800)
 --   fs/<absolute path>         a system file, e.g. fs/proc/net/dev
 --   cmd/<mangled command>      a command's stdout, e.g. cmd/iw_dev_phy0-ap0_station_dump
+--   http/<mangled METHOD url>  an HTTP response body (sys.http), e.g.
+--                              http/GET_http_127.0.0.1_3000_control_status
 --   data/  run/                copied into the data and run dirs by the test runner
 --   frames/<n>/fs|cmd/...      overrides for tick n (n = 1 + number of sleeps so far).
 --                              A frame holds only what changed; lookups fall back to the
@@ -100,6 +102,16 @@ end
 
 -- a command's output as a string ("" when not recorded)
 function M.sh(cmd) local p = M.cmd(cmd); return p and readall(p) or "" end
+
+-- an HTTP request (sys.http): the fixture's http/<mangled "METHOD url"> body, or nil (refused).
+-- POSTs are noted (with the body size) so tests can see what was sent.
+function M.http(method, url, body)
+  local m = M.mangle(method .. " " .. url)
+  local p = lookup("http/" .. m)
+  if body then note("http", method .. " " .. url .. " " .. #body .. " bytes") end
+  if not p then note("miss-http", m) end
+  return p
+end
 
 -- os.execute stand-in: only "mkdir -p <own dirs>" really runs
 function M.exec(cmd)

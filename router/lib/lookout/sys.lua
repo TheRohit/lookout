@@ -13,7 +13,15 @@
 --   json.parse json.stringify loadjson(p, default)
 --   kill(pid, sig) getpid() kmsg() udp() on_sleep(fn)
 --   ubus(obj, method, args) uci_show(config) getenv(k)
+--   http(url, opts) -> status, body, headers | nil, err   plain http:// only (AdGuard Home on the
+--                                          router, a self-hosted libSQL); never TLS, never a shell,
+--                                          so passwords and tokens stay off command lines
 --   writes                                 bytes written per data-dir file class (accounting)
+--   count_write(p, n)                      add a helper's write (tar snapshot) to the accounting
+--   acct_root                              the durable dir whose writes count (default: the data dir;
+--                                          store.lua points it at the snapshot dir in ram mode)
+--   redirect(from, to)                     write/read files under `from` in `to` instead (store.lua:
+--                                          the USB stick holding the data dir is gone); nil `to` clears
 local M = { replay = false, writes = {}, written = 0, own = {} }   -- own: api.lua and cli.lua never call setup()
 
 local jsonc = require "luci.jsonc"
@@ -41,6 +49,7 @@ function M.setup(o)
   end
   M.writes, M.written, M.writes_day = {}, 0, nil
   M.own = o.own or {}
+  M.redirect(nil); M.acct_root = nil
   return M
 end
 function M.add_own(name, dir)
@@ -51,6 +60,21 @@ function M.add_own(name, dir)
   end
 end
 local function own(p) return not R or R.own(p) end
+
+-- path redirection (store.lua's USB guard): files under REDIR.from live in REDIR.to for now
+local REDIR
+function M.redirect(from, to)
+  if not from or not to then REDIR = nil; return end
+  REDIR = { from = (from:gsub("/+$", "")), to = (to:gsub("/+$", "")) }
+end
+function M.redirected() return REDIR and REDIR.from, REDIR and REDIR.to end
+local function rd(p)
+  if REDIR and type(p) == "string" and (p == REDIR.from or p:sub(1, #REDIR.from + 1) == REDIR.from .. "/") then
+    return REDIR.to .. p:sub(#REDIR.from + 1)
+  end
+  return p
+end
+M.rd = rd
 
 ------------------------------------------------------------------ clock
 function M.now()
@@ -68,7 +92,7 @@ end
 
 ------------------------------------------------------------------ files
 local function account(p, n)
-  local root = M.own.DATA or (M.own.BASE and M.own.BASE .. "/data")
+  local root = M.acct_root or M.own.DATA or (M.own.BASE and M.own.BASE .. "/data")
   if not root or p:sub(1, #root + 1) ~= root .. "/" then return end
   local class = p:sub(#root + 2):gsub("%d%d%d%d%-%d%d%-%d%d", "DAY"):gsub("%d%d%d%d%d%d%d%d%-%d%d%d%d%d%d", "TS")
   local day = M.date("%Y-%m-%d")
@@ -78,6 +102,7 @@ local function account(p, n)
 end
 
 function M.open(p, mode)
+  p = rd(p)
   if own(p) then return io_open(p, mode) end
   mode = mode or "r"
   if mode:find("[wa+]") then R.note("write-refused", p); return nil end
@@ -85,19 +110,23 @@ function M.open(p, mode)
   return io_open(fp, mode)
 end
 function M.readf(p) local f = M.open(p, "r"); if not f then return nil end; local d = f:read("*a"); f:close(); return d end
+-- count a write made by a helper (tar, a download) against the day's budget
+function M.count_write(p, n) account(p, n or 0) end
 function M.writef(p, d)
+  p = rd(p)
   if not own(p) then R.note("write-refused", p); return false end
   local t = p .. ".tmp"; local f = io_open(t, "w"); if not f then return false end
   f:write(d); f:close(); os.rename(t, p); account(p, #d); return true
 end
 function M.appendf(p, d)
+  p = rd(p)
   if not own(p) then R.note("write-refused", p); return false end
   local f = io_open(p, "a"); if not f then return false end; f:write(d); f:close(); account(p, #d); return true
 end
 function M.touch(p) local f = M.open(p, "w"); if f then f:close(); return true end; return false end
 function M.exists(p) local f = M.open(p, "r"); if f then f:close(); return true end; return false end
-function M.remove(p) if not own(p) then R.note("remove-refused", p); return nil end; return os.remove(p) end
-function M.rename(a, b) if not (own(a) and own(b)) then R.note("rename-refused", a); return nil end; return os.rename(a, b) end
+function M.remove(p) p = rd(p); if not own(p) then R.note("remove-refused", p); return nil end; return os.remove(p) end
+function M.rename(a, b) a, b = rd(a), rd(b); if not (own(a) and own(b)) then R.note("rename-refused", a); return nil end; return os.rename(a, b) end
 
 local function copy(st) if not st then return nil end; local c = {}; for k, v in pairs(st) do c[k] = v end; return c end
 local function stat_with(f, p)
@@ -107,12 +136,13 @@ local function stat_with(f, p)
   end
   return R.stat(p, f)
 end
-function M.stat(p) return stat_with(fs.stat, p) end
-function M.lstat(p) return stat_with(fs.lstat, p) end
+function M.stat(p) return stat_with(fs.stat, rd(p)) end
+function M.lstat(p) return stat_with(fs.lstat, rd(p)) end
 -- seconds since p was modified, nil if it does not exist
 function M.age(p) local st = M.stat(p); return st and (M.time() - st.mtime) or nil end
 -- sorted names in a directory (like ls: no dot files), {} if missing
 function M.ls(dir)
+  dir = rd(dir)
   local out = {}
   if not own(dir) then R.note("ls-refused", dir); return out end
   local it = fs.dir(dir); if not it then return out end
@@ -129,7 +159,7 @@ function M.dirkb(p)
   end
   walk(p); return math.floor(tot / 1024)
 end
-function M.mkdir(...) return M.exec("mkdir -p " .. table.concat({ ... }, " ")) end
+function M.mkdir(...) local l = {}; for i, d in ipairs({ ... }) do l[i] = rd(d) end; return M.exec("mkdir -p " .. table.concat(l, " ")) end
 -- file system size of the mount holding p: { total, used, free } in bytes (free = available to
 -- non-root, as df shows it), nil if p cannot be examined. Replay answers from `df -k <p>`.
 function M.statvfs(p)
@@ -159,7 +189,11 @@ function M.run(c)
   if R then return R.sh(c) end
   local p = io_popen(c); local out = p and p:read("*a") or ""; if p then p:close() end; return out
 end
-function M.exec(c) if R then return R.exec(c) end; return os_execute(c) end
+function M.exec(c)
+  -- `mkdir -p <dirs>` follows the redirect too (store.lua: never create dirs on a missing USB mount)
+  if REDIR then local a = c:match("^mkdir %-p (.+)$"); if a then local l = {}; for d in a:gmatch("%S+") do l[#l + 1] = rd(d) end; c = "mkdir -p " .. table.concat(l, " ") end end
+  if R then return R.exec(c) end; return os_execute(c)
+end
 function M.kill(pid, sig) if R then return false end; return nixio.kill(pid, sig) end
 function M.getpid() if R then return 4242 end; return nixio.getpid() end
 
@@ -188,5 +222,63 @@ function M.ubus(obj, method, args)
   return ok and v or nil
 end
 function M.uci_show(config) return M.sh("uci -q show " .. config) end
+
+------------------------------------------------------------------ http (plain, local services)
+-- http(url, { method, headers = { [name] = value }, body, timeout }) -> status, body, headers
+--   or nil, reason. http:// only; the body is read to the end (Connection: close), chunked
+--   transfer encoding is decoded. Replay answers from <fixture>/http/<mangled "METHOD url">
+--   (the response body; status 200) and refuses everything else.
+local function dechunk(b)
+  local out, i = {}, 1
+  while true do
+    local hex, e = b:match("^(%x+)[^\r\n]*\r\n()", i)
+    if not hex then break end
+    local n = tonumber(hex, 16)
+    if n == 0 then break end
+    out[#out + 1] = b:sub(e, e + n - 1); i = e + n + 2
+  end
+  return table.concat(out)
+end
+function M.http(url, o)
+  o = o or {}
+  local method = o.method or (o.body and "POST" or "GET")
+  local host, port, path = tostring(url):match("^http://([%w%.%-]+):?(%d*)(/?.*)$")
+  if not host and tostring(url):match("^http://%[") then host, port, path = url:match("^http://%[([%x:]+)%]:?(%d*)(/?.*)$") end
+  if not host then return nil, "bad_url" end
+  if path == "" then path = "/" end
+  if R then
+    local p = R.http(method, url, o.body)
+    if not p then return nil, "refused" end
+    local f = io_open(p, "rb"); local d = f and f:read("*a") or ""; if f then f:close() end
+    return 200, d, {}
+  end
+  local s = nixio.socket(host:find(":") and "inet6" or "inet", "stream")
+  if not s then return nil, "socket" end
+  local to = o.timeout or 5
+  s:setopt("socket", "rcvtimeo", to); s:setopt("socket", "sndtimeo", to)
+  local ok = s:connect(host, tonumber(port) or 80)
+  if not ok then s:close(); return nil, "refused" end
+  local h = { method .. " " .. path .. " HTTP/1.1", "Host: " .. host .. (port ~= "" and (":" .. port) or ""), "Connection: close",
+              "User-Agent: lookout" }
+  for k, v in pairs(o.headers or {}) do h[#h + 1] = k .. ": " .. v end
+  if o.body then h[#h + 1] = "Content-Length: " .. #o.body end
+  local req = table.concat(h, "\r\n") .. "\r\n\r\n" .. (o.body or "")
+  if not s:writeall(req) then s:close(); return nil, "send" end
+  local parts = {}
+  while true do
+    local d = s:read(8192)
+    if not d or d == "" then break end
+    parts[#parts + 1] = d
+  end
+  s:close()
+  local raw = table.concat(parts)
+  local head, body = raw:match("^(.-)\r\n\r\n(.*)$")
+  if not head then return nil, raw == "" and "no_answer" or "bad_answer" end
+  local status = tonumber(head:match("^HTTP/%d%.%d (%d+)") or "")
+  local hdr = {}
+  for k, v in head:gmatch("\n([^:\r\n]+):%s*([^\r\n]*)") do hdr[k:lower()] = v end
+  if (hdr["transfer-encoding"] or ""):lower():find("chunked", 1, true) then body = dechunk(body) end
+  return status, body, hdr
+end
 
 return M
