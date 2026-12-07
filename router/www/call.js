@@ -17,7 +17,8 @@
    - api/remote: long work replies { job }; follow() asks job?id= until the job is done.
    - api/setup: apply replies { job }; follow() asks apply?job= until it is done.
    follow() keeps going through a dropped connection (lookout restarts at the end of setup) and
-   stops with a Failure on 401, on a refusal (the job is gone), or after too many failed tries. */
+   stops with a Failure on 401, on a refusal (the job is gone), or after too many failed tries. A job
+   the router does not know yet (404 before it was ever seen) is still starting, for GONE_GRACE. */
 (() => {
 const G = typeof window !== 'undefined' ? window : globalThis;
 const qs = q => new URLSearchParams(Object.entries(q || {}).filter(([, v]) => v != null)).toString();
@@ -33,7 +34,9 @@ const JOB = {
   setup: { url: id => EP.setup('apply', { job: id }), every: () => C.SETUP_EVERY }
 };
 // timings (ms) and limits; tests shorten them
-const C = { QUEUED_EVERY: 1500, QUEUED_TRIES: 40, REMOTE_EVERY: 1500, SETUP_EVERY: 500, RETRY_EVERY: 1500, RETRIES: 120 };
+// GONE_GRACE: a job not found yet (404) is still starting for this long (ms) after follow() began,
+// until it has been seen once (the collector may be busy with other requests before it starts it)
+const C = { QUEUED_EVERY: 1500, QUEUED_TRIES: 40, REMOTE_EVERY: 1500, SETUP_EVERY: 500, RETRY_EVERY: 1500, RETRIES: 120, GONE_GRACE: 60000 };
 
 class Failure extends Error {
   constructor(kind, code, status, body) {
@@ -70,15 +73,18 @@ async function call(endpoint, op, body, query) {
 
 async function follow(job, onStep, o = {}) {
   const how = JOB[job && job.endpoint]; if (!how || !job.id) throw new Failure('refused', 'job');
+  const t0 = Date.now(); let seen = false;
   for (let fails = 0; ;) {
     if (o.live && !o.live()) { await wait(how.every()); continue; }   // the page is not showing: ask again once it is
     let j;
     try { j = (await once(how.url(job.id))).j; fails = 0; }
     catch (f) {
+      if (f.kind === 'refused' && f.status === 404 && !seen && Date.now() - t0 < C.GONE_GRACE) { await wait(how.every()); continue; }
       if (f.kind !== 'network') throw f;
       if (++fails > C.RETRIES) throw new Failure('timeout', 'job');
       await wait(C.RETRY_EVERY); continue;
     }
+    seen = true;
     if (onStep) onStep(j);
     if (j.done) return j;
     await wait(how.every());

@@ -19,7 +19,7 @@ const following = {}, gone = new Set();   // gone: jobs the router no longer kno
 function followJob(k, id, verb) {
   if (following[id] || gone.has(id)) return; following[id] = true;
   R.job[k] = { id, kind: k, verb, steps: [] };
-  follow({ endpoint: 'remote', id }, j => { if (R.job[k] && R.job[k].id === id) { R.job[k] = j; paint(); } }, { live: open })
+  follow({ endpoint: 'remote', id }, j => { if (!j.queued && R.job[k] && R.job[k].id === id) { R.job[k] = j; paint(); } }, { live: open })
     .then(j => { R.last[k] = j; if ((j.verb || verb) === 'check') { R.chk[k] = j.result; refreshPlan(k); } },
       f => { if (f.kind === 'refused') gone.add(id); const t = say(f); if (t) R.msg[k] = t; })
     .finally(() => { delete following[id]; if (R.job[k] && R.job[k].id === id) delete R.job[k]; R.at = 0; load(true); paint(true); });

@@ -126,9 +126,22 @@ function callPage(routes) {
 }
 { // follow(): a job the router lost, and too many dropped polls
   const { C } = callPage([[/^api\/remote\/job/, { status: 404, body: { error: "job" } }], [/^api\/setup\/apply/, "drop"]]);
+  C.config.GONE_GRACE = 0;
   check("follow: lost job is refused", await failure(C.follow({ endpoint: "remote", id: "gone" })), { kind: "refused", code: "job", status: 404 });
   C.config.RETRIES = 3;
   check("follow: gives up after RETRIES dropped polls", await failure(C.follow({ endpoint: "setup", id: "deadbeef" })), { kind: "timeout", code: "job", status: 0 });
+}
+{ // follow(): a job the collector has not started yet (404 first) is waited for, within GONE_GRACE
+  let k = 0;
+  const { C } = callPage([[/^api\/remote\/job/, () => ++k < 3 ? { status: 404, body: { error: "job" } } : { body: { done: true, ok: true } }]]);
+  check("follow: 404 before the job starts is still starting", (await C.follow({ endpoint: "remote", id: "q1" })).ok, true);
+  check("follow: asked until it started", k, 3);
+  let m = 0;
+  const { C: C2 } = callPage([[/^api\/remote\/job/, () => ++m < 2 ? { body: { done: false, steps: [] } } : { status: 404, body: { error: "job" } }]]);
+  check("follow: 404 after the job was seen is refused at once", await failure(C2.follow({ endpoint: "remote", id: "q2" })), { kind: "refused", code: "job", status: 404 });
+  const { C: C3 } = callPage([[/^api\/remote\/job/, { status: 404, body: { error: "job" } }]]);
+  C3.config.GONE_GRACE = 20;
+  check("follow: a job never seen within GONE_GRACE is refused", await failure(C3.follow({ endpoint: "remote", id: "q3" })), { kind: "refused", code: "job", status: 404 });
 }
 { // follow(): paused while the page is not showing
   let live = false;

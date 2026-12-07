@@ -441,6 +441,25 @@ T.test("remote flow: API contract", with({}, function(sb)
   T.match(RA.probe(sb.E, "../../etc/passwd"), "^404")
 end))
 
+T.test("remote flow: a job id from a queued request is starting until the collector takes it; a refusal is the answer", with({}, function(sb)
+  local SP = require "lookout.spool"
+  -- the 202 { job } a slow collector leaves behind: the spool request id
+  local id = assert(SP.submit(sb.run, "remote_job", { kind = "tailscale", verb = "check" }))
+  local code, r = sb:api("job", "GET", { id = id })
+  T.eq(code, 200, "not 404 while queued"); T.eq(r.done, false); T.eq(r.queued, true); T.eq(r.id, id)
+  -- the collector takes it and starts the job: the job itself from then on
+  sb:collector()
+  code, r = sb:api("job", "GET", { id = id })
+  T.eq(code, 200); T.eq(r.verb, "check"); T.eq(r.queued, nil)
+  T.ok(sb:finish(id).done)
+  -- refused by the collector (another job running): the action's own refusal, not "no such job"
+  local id2 = assert(SP.submit(sb.run, "remote_job", { kind = "tailscale", verb = "check" }))
+  SP.process(sb.run, { remote_job = function() return nil, "busy" end })
+  code, r = sb:api("job", "GET", { id = id2 })
+  T.eq(code, 409); T.eq(r.error, "busy")
+  T.eq(sb:api("job", "GET", { id = "1-2-3-abcdef" }), 404, "unknown ids stay 404")
+end))
+
 T.test("remote flow: tarball install (no spool) runs the handlers in-process", with({}, function(sb)
   sb.spool = false
   local code, r = sb:api("apply", "POST", nil, { kind = "cloudflare", token = TOKEN, hostname = HOST, consents = { "install" } })

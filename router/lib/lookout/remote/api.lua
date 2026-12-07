@@ -11,6 +11,8 @@
 --   POST plan { kind, options, hostname }     { actions: [ { id, text, impact, consent } ], consents }
 --   POST apply { kind, options, consents, token?, hostname? }   { job }
 --   GET  job?id=                { id, kind, verb, done, ok, steps, auth_url?, needs?, needs_url?, result?, error? }
+--                               { id, done: false, queued: true, steps: [] } while the collector has not
+--                               taken the request yet; the action's refusal (409/400) if it refused it
 --   POST verify { kind, hostname? }  connect | disconnect | run_anyway { kind }  remove { kind, uninstall }   { job }
 --   POST authkey { kind: "tailscale", job, authkey }   { ok }
 --   GET  logs?kind=             { lines }   (masked)
@@ -58,7 +60,15 @@ function M.handle(req, ctx)
   if name ~= "status" and name ~= "job" and not C.KINDS[kind or ""] then return res("400 Bad Request", { error = "kind" }) end
   if name == "status" then return res("200 OK", status(E, S)) end
   if name == "job" then
-    local j = S:read(q("id"))
+    local id = q("id")
+    local j = S:read(id)
+    if not j and D and type(id) == "string" then
+      -- a job started through the spool has the request's id: while the collector has not taken
+      -- the request it is starting; if the collector refused it, that refusal is the answer
+      if D.pending(id) then return res("200 OK", { id = id, done = false, queued = true, steps = {} }) end
+      local o = D.outcome(id)
+      if o and not o.ok then return res(D.result(id)) end
+    end
     if not j then return res("404 Not Found", { error = "job" }) end
     j.pid = nil
     return res("200 OK", j)
