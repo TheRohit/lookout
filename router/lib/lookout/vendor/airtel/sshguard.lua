@@ -5,16 +5,26 @@
 -- SSH is enabled on the LAN. If something turned it off, turn it back on. If the setting is on
 -- but nothing has listened on 22 for two checks in a row, start dropbear with the firmware's
 -- own arguments. Also logs firmware changes, since new firmware could close the unlock.
--- Its status appears as state.router.ssh (the dashboard's SSH card renders only when present).
+-- Its status appears as state.vendor.ssh_guard in schema v2 (state.router.ssh in v1; the
+-- dashboard's SSH card renders only when present), and caps.vendor lists "ssh_guard".
 --
--- Vendor module interface (lookoutd.lua): init(ctx), tick(t). ctx = { cfg, P (history),
--- status (router status table), event(mac, kind, text), save_hist() }.
+-- Vendor module interface (lookoutd.lua): init(ctx), tick(t), state() -> table for
+-- state.vendor[cap], firmware() -> the firmware version the settings service reports.
+-- ctx = { cfg, P (history), status (router status table), event(mac, kind, text), save_hist() }.
 local sys = require "lookout.sys"
-local M = { name = "ssh guard" }
+local M = { name = "ssh guard", cap = "ssh_guard" }
 local C, SSHG
 local SSHKEY = "/tmp/app/ssh.rsa"
 local SSHOBJ = "InternetGatewayDevice.X_5067F0_RemoteMGMT.SSH"
 local SSHBAK, RUN
+
+-- schema v2 vendor.ssh_guard: { ok, listening, iface, type, port, firmware, checked }
+function M.state()
+  local g = C and C.status.ssh
+  if not g then return nil end
+  return { ok = g.ok, listening = g.listening, iface = g.iface, type = g.type, port = g.port, firmware = g.sw, checked = g.checked }
+end
+function M.firmware() local g = C and C.status.ssh; return g and g.sw or nil end
 
 function M.init(ctx)
   C = ctx

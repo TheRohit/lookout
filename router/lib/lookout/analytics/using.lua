@@ -1,7 +1,7 @@
 -- analytics/using: the conntrack scan. Per device: the top flows (state.devices[].flows), the
 -- live connections feed, and "using now" (open connections per app / site, new ones since
 -- the last scan, a P2P guess); destinations per device for the data map (geo.lua).
--- Connections come from probes/flows_procfs.lua.
+-- Connections come from the flows probe (L.probes.flows: flows_p:scan / limits, plan section 4).
 -- Public:
 --   init(L)
 --   ct                      { seen, feed, byip, count, max, using, dl }
@@ -13,19 +13,22 @@ local U = require "lookout.util"
 local Q = require "lookout.sync.queue"
 local A = require "lookout.analytics.apps"
 local DNS = require "lookout.analytics.dnsstate"
-local F = require "lookout.probes.flows_procfs"
 local ring, now = U.ring, sys.now
 local dns = DNS.dns
 
 local M = {}
-local L, cfg, LAN4
-function M.init(L_) L, cfg = L_, L_.cfg; LAN4 = cfg.lan4 or "^192%.168%." end
+local L, cfg, LAN4, F
+function M.init(L_) L, cfg = L_, L_.cfg; LAN4 = cfg.lan4 or "^192%.168%."; F = L.probes.flows end
 
 local ct = { seen = {}, feed = {}, byip = {}, count = 0, max = 0, using = {} }
 M.ct = ct
 local function ctscan(v6map)
   local byip, seen, use, dls = {}, {}, {}, {}
-  local n = F.each(function(proto, src, dst, sport, dport, bytes)
+  local n = F:scan(function(e)
+    -- ports as the strings conntrack prints (they key tables below); bytes both directions
+    local proto, src, dst = e.proto, e.src, e.dst
+    local sport, dport = e.sport and tostring(e.sport), e.dport and tostring(e.dport)
+    local bytes = (e.bytes_out or 0) + (e.bytes_in or 0)
     local dev = src:match(LAN4) and src or v6map[src]
     if dev and not dst:match(LAN4) and not v6map[dst] and not dst:match("^fe80") and not dst:match("^ff0") and dst ~= cfg.lan_ip then
       local key = proto .. src .. (sport or "") .. dst .. (dport or "")
@@ -64,7 +67,7 @@ local function ctscan(v6map)
     using[dev] = { apps = top(u.apps, 12), sites = top(u.sites, 6), ips = u.ips, p2p = spn >= 15 and { tonumber(sp), spn } or nil, nb = u.nb }
   end
   ct.byip, ct.seen, ct.count, ct.using, ct.dl = byip, seen, n, using, dls
-  ct.max = F.max()
+  ct.max = (F:limits() or {}).max or 0
 end
 M.scan = ctscan
 

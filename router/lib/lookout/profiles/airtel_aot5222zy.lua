@@ -4,6 +4,7 @@
 -- behaves as before (tests/golden/airtel).
 local P = {
   id = "airtel-aot5222zy",
+  name = "Airtel Xstream AOT5222ZY",
   defaults = {
     run_dir = "/tmp/lookout",          -- RAM
     wan = "ppp111", wan_kind = "device",
@@ -14,9 +15,14 @@ local P = {
     home_cc = "IN",
     isp_org = "Airtel",                 -- geo.bin owner name of the ISP's own network
     reboot_log = "/tmp/app/rebootHistory",
+    isp_name = "Airtel Fiber",          -- state.wan.isp (the dashboard said "Airtel Fiber" before schema v2)
+    data_tier = "flash",                -- /tmp/app is the vendor's persistent area, not RAM
+    per_device_domains = true,          -- owner's install keeps per-device site lists (public default: off)
   },
   probes = { wifi = "wifi_iw", fw = "fw_iptables", hosts = "hosts_neigh", flows = "flows_procfs", dns = "dns_dnsmasq" },
-  board = { model = "AOT5222ZY", soc = "Realtek RTL9607F", fw = "OpenWrt 22.03" },
+  board = { model = "AOT5222ZY", soc = "Realtek RTL9607F", fw = "OpenWrt 22.03", vendor = "Airtel" },
+  -- registry metadata (plan 16.11): the doctor reports confidence "exact" for a tested profile
+  tested = { { firmware = "AOT5222ZY_V1.0.9", lookout = "phase 2", date = "2026-12", by = "owner", status = "works" } },
   quirks = {
     flow_bytes = false,                 -- the hardware fast path leaves conntrack byte counters stale
     hostname_ignore = { "^Unknown_", "^wlan0$", "^wlan1$" },

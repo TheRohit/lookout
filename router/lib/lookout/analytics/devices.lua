@@ -3,7 +3,8 @@
 -- black box snapshot, "using now", the offline list and the global app ranking.
 -- Public:
 --   init(L)
---   step(t, dt, st) -> devs, offline, apps, retryhist     (st: stations by MAC)
+--   step(t, dt, st) -> devs, offline, apps, retryhist     (st: wifi_p:stations(), plan section 4 shape)
+-- The device records are internal (normalize.lua turns them into schema v2 devices).
 local sys = require "lookout.sys"
 local U = require "lookout.util"
 local E = require "lookout.analytics.events"
@@ -38,36 +39,43 @@ local function devices_step(t, dt, st)
   local bbs = {}
   for mac, s in pairs(st) do
     local p = L.prev.st and L.prev.st[mac]
+    local band = tonumber(s.band)                    -- 5 or 2.4: the retry histogram and black box keys
+    local sig = s.signal
+    local link_tx, link_rx = s.tx_rate and s.tx_rate / 1e6, s.rx_rate and s.rx_rate / 1e6   -- Mbit/s as iw printed them
     local down, up = 0, 0
     if p and dt > 0 then
-      down = math.max(0, (s.txb or 0) - (p.txb or 0)) * 8 / dt
-      up = math.max(0, (s.rxb or 0) - (p.rxb or 0)) * 8 / dt
-      local dp, dr = math.max(0, (s.txp or 0) - (p.txp or 0)), math.max(0, (s.txr or 0) - (p.txr or 0))
+      down = math.max(0, (s.tx_bytes or 0) - (p.tx_bytes or 0)) * 8 / dt
+      up = math.max(0, (s.rx_bytes or 0) - (p.rx_bytes or 0)) * 8 / dt
+      local dp, dr = math.max(0, (s.tx_packets or 0) - (p.tx_packets or 0)), math.max(0, (s.tx_retries or 0) - (p.tx_retries or 0))
       local r = live.retry[mac] or { p = 0, r = 0 }
       r.p = r.p * 0.97 + dp; r.r = r.r * 0.97 + dr; live.retry[mac] = r
     end
     local r = live.retry[mac]
     local pct = (r and r.p > 20) and (r.r / (r.p + r.r) * 100) or 0
     local bin = pct >= 35 and 1 or pct >= 25 and 2 or pct >= 20 and 3 or pct >= 15 and 4 or pct >= 10 and 5 or pct >= 5 and 6 or 7
-    retryhist[s.band][bin] = retryhist[s.band][bin] + 1
+    if band then
+      local rh = retryhist[band]
+      if not rh then rh = { 0, 0, 0, 0, 0, 0, 0 }; retryhist[band] = rh end
+      rh[bin] = rh[bin] + 1
+    end
 
-    bbs[#bbs + 1] = { mac, s.band, s.sig or 0, s.inactive or 0, math.floor(down / 1e3), math.floor(up / 1e3) }
+    bbs[#bbs + 1] = { mac, band, sig or 0, s.inactive_ms or 0, math.floor(down / 1e3), math.floor(up / 1e3) }
     local ip = L.mac2ip[mac]
     local hn = ip and L.ip2name[ip]
     if hn then for _, pat in ipairs(cfg.quirks.hostname_ignore or {}) do if hn:match(pat) then hn = nil; break end end end
     local mm = H.minute.dev[mac] or { d = 0, u = 0 }; H.minute.dev[mac] = mm
-    mm.d = mm.d + down * dt / 8; mm.u = mm.u + up * dt / 8; mm.sig = s.sig
+    mm.d = mm.d + down * dt / 8; mm.u = mm.u + up * dt / 8; mm.sig = sig
     if (down + up) / 8 > 2000 then mm.a = (mm.a or 0) + dt end  -- seconds with real traffic
     local sp = live.devspark[mac] or {}; ring(sp, r2(down / 1e6), 30); live.devspark[mac] = sp
 
     local pd = P.dev[mac] or { act = {}, sig = {}, first = math.floor(t) }; P.dev[mac] = pd
     local da = devacc.b[mac] or { bytes = 0, sig = 0, n = 0 }; devacc.b[mac] = da
     insq.bsince[mac] = (insq.bsince[mac] or 0) + (down + up) * dt / 8; insq.usince[mac] = (insq.usince[mac] or 0) + up * dt / 8
-    da.bytes = da.bytes + (down + up) * dt / 8; local dd = Days.daydev(mac); dd.b = dd.b + math.floor((down + up) * dt / 8); if s.sig then da.sig = da.sig + s.sig; da.n = da.n + 1 end
+    da.bytes = da.bytes + (down + up) * dt / 8; local dd = Days.daydev(mac); dd.b = dd.b + math.floor((down + up) * dt / 8); if sig then da.sig = da.sig + sig; da.n = da.n + 1 end
 
     -- events
     if not live.present[mac] then
-      if L.prev.st then E.event(mac, "join", string.format("Connected to %s at %s dBm on channel %d.", s.ssid, s.sig or "?", s.channel)) end
+      if L.prev.st then E.event(mac, "join", string.format("Connected to %s at %s dBm on channel %d.", s.ssid, sig or "?", s.channel)) end
       mdns.last = math.min(mdns.last, t - 880)  -- ask who it is in about 20 s
       live.present[mac] = true
     end
@@ -75,9 +83,9 @@ local function devices_step(t, dt, st)
       if live.lastip[mac] then E.event(mac, "ip", "Got IP address " .. ip .. " from the router.") end
       live.lastip[mac] = ip
     end
-    if s.sig and s.sig <= -75 and not live.sigwarn[mac] then
-      E.event(mac, "warn", string.format("Weak signal: %d dBm. Link rate %s Mbps.", s.sig, s.link_tx or "?")); live.sigwarn[mac] = t
-    elseif s.sig and s.sig > -70 and live.sigwarn[mac] and t - live.sigwarn[mac] > 600 then live.sigwarn[mac] = nil end
+    if sig and sig <= -75 and not live.sigwarn[mac] then
+      E.event(mac, "warn", string.format("Weak signal: %d dBm. Link rate %s Mbps.", sig, link_tx or "?")); live.sigwarn[mac] = t
+    elseif sig and sig > -70 and live.sigwarn[mac] and t - live.sigwarn[mac] > 600 then live.sigwarn[mac] = nil end
     if down > 100e6 and not live.heavy[mac] then
       E.event(mac, "warn", string.format("Heavy download: %d Mbps.", math.floor(down / 1e6))); live.heavy[mac] = t
     elseif down < 20e6 and live.heavy[mac] and t - live.heavy[mac] > 900 then live.heavy[mac] = nil end
@@ -96,13 +104,14 @@ local function devices_step(t, dt, st)
     end
 
     devs[#devs + 1] = {
-      mac = mac, ip = ip, host = hn, name = L.names[mac], band = s.band, channel = s.channel, ssid = s.ssid,
-      sig = s.sig, link_tx = s.link_tx, link_rx = s.link_rx, inactive = s.inactive, conn = s.conn,
+      mac = mac, ip = ip, host = hn, name = L.names[mac], band = band, channel = s.channel, ssid = s.ssid,
+      sig = sig, link_tx = link_tx, link_rx = link_rx, inactive = s.inactive_ms, conn = s.connected_s,
       down = math.floor(down), up = math.floor(up), retry = r1(pct), spark = sp,
       act = pd.act, sigh = pd.sig, first = pd.first, blocked = L.blocked[mac] or false,
       doms = doms, apps = apps, flows = ip and ct.byip[ip] or {}, blk = dd.blk or 0,
       using = { apps = ua, sites = cu.sites or {}, ips = cu.ips or 0, p2p = cu.p2p },
-      md = MD.info(ip)
+      md = MD.info(ip),
+      ifname = s.ifname, radio = s.radio, standard = s.standard, ltx_bps = s.tx_rate, lrx_bps = s.rx_rate,
     }
   end
   for mac in pairs(live.present) do

@@ -62,7 +62,8 @@ Station 02:00:5e:00:00:0b (on phy0-ap0)
   local r = { ifname = "phy0-ap0", band = 5, channel = 36, ssid = "Example Net" }
   local st = W.parse_stations(r, dump, {})
   T.same(st["02:00:5e:00:00:0a"], { mac = "02:00:5e:00:00:0a", band = 5, ifname = "phy0-ap0", channel = 36, ssid = "Example Net",
-    inactive = 350, rxb = 1234567, txb = 7654321, txp = 3000, txr = 120, sig = -61, link_tx = 866.7, link_rx = 650, conn = 5025 })
+    inactive = 350, rxb = 1234567, txb = 7654321, txp = 3000, txr = 120, txf = 2, sig = -61, link_tx = 866.7, link_rx = 650, conn = 5025,
+    std = "ac", nss = 2 })
   T.eq(st["02:00:5e:00:00:0b"].sig, -80)
   T.eq(st["02:00:5e:00:00:0b"].txb, nil)
 end)
@@ -120,7 +121,7 @@ T.test("net_proc and system_proc on the Airtel fixture", function()
   replay(function(tmp)
     local NP, SP = require "lookout.probes.net_proc", require "lookout.probes.system_proc"
     local nd = NP.netdev()
-    T.same(nd.ppp111, { rx = 28210349199, tx = 9902047558 })
+    T.same(nd.ppp111, { rx = 28210349199, tx = 9902047558, rxp = 21000101, txp = 9100221 })
     T.ok(nd.br0 and nd.wlan0 and nd.lo, "every interface")
     T.eq(NP.peer("ppp111"), "198.51.100.1"); T.eq(NP.addr("ppp111"), "100.64.0.77")
     T.eq(NP.ping("1.1.1.1"), 4.054); T.eq(NP.ping("192.0.2.99"), nil, "no answer")

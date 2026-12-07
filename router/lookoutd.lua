@@ -5,12 +5,13 @@
 -- active profile may do more (see profiles/ and vendor/, e.g. an SSH guard).
 --
 -- This file is the main loop only: configuration, start-up, one cycle (step), clean stop.
--- The work lives in lib/lookout/: probes/ read the system, analytics/ keep the state,
--- v1.lua builds the document, sync/queue.lua buffers cloud rows. docs/dev-notes.md has the map.
+-- The work lives in lib/lookout/: doctor.lua (with caps.lua) picks the probes and says what
+-- this router can report, probes/ read the system, analytics/ keep the state, normalize.lua
+-- builds the schema v2 document, sync/queue.lua buffers cloud rows. docs/dev-notes.md has the map.
 -- Every system access goes through lib/lookout/sys.lua; every router-specific value comes
 -- from lib/lookout/config.lua (environment, UCI, lookout.conf, profile, auto-detection).
 --   lua lookoutd.lua                      run (start.sh starts it in the background)
---   LOOKOUT_ONESHOT=1 lua lookoutd.lua    two samples, print the state document, exit
+--   LOOKOUT_ONESHOT=1 lua lookoutd.lua    two samples, print the state document (schema v2), exit
 --   LOOKOUT_REPLAY=<fixture dir>          answer reads and commands from a recorded fixture
 --   LOOKOUT_TICKS=<n>                     run n cycles, then stop cleanly (tests)
 do  -- find lib/lookout next to this file
@@ -44,6 +45,7 @@ local VIEWF   = RUN .. "/viewer"  -- api.lua touches this on every dashboard pol
 -- vendor modules of the profile (hooks: init, tick, reboots, crash_where, disconnect_mac)
 local VENDOR = {}
 for _, m in ipairs(cfg.vendor or {}) do local ok, v = pcall(require, m); if ok and type(v) == "table" then VENDOR[#VENDOR + 1] = v end end
+local CONFIG = require "lookout.config"
 local function vcall(fn, ...) for _, v in ipairs(VENDOR) do if v[fn] then local r1_, r2_ = v[fn](...); if r1_ ~= nil then return r1_, r2_ end end end end
 -- the environment the helper scripts (adblock.sh, turso-send.sh) need when paths are not the defaults
 local SCRIPTENV = (RUN ~= "/tmp/lookout" and ("LOOKOUT_RUN=" .. RUN .. " ") or "") .. (DATA ~= BASE .. "/data" and ("LOOKOUT_DATA=" .. DATA .. " ") or "")
@@ -71,19 +73,33 @@ local RB   = require "lookout.analytics.reboots"
 local DV   = require "lookout.analytics.devices"
 local AB   = require "lookout.analytics.adblock"
 local RT   = require "lookout.analytics.router"
-local V1   = require "lookout.v1"
-local SP   = require "lookout.probes.system_proc"
-local NP   = require "lookout.probes.net_proc"
-local WIFI = require "lookout.probes.wifi_iw"
-local HN   = require "lookout.probes.hosts_neigh"
-local FW   = require "lookout.probes.fw_iptables"
+local N    = require "lookout.normalize"
+local DOC  = require "lookout.doctor"
+local CAPS = require "lookout.caps"
 local full6 = U.full6
 local dns, ct = DNS.dns, US.ct
 
 -- State shared by the modules. Fields that are replaced (not just changed) during a run live
 -- here, so every module sees the current table: names/blocked (reload), the address maps
 -- (every cycle), rad, prev, tickn.
-local L = { cfg = cfg, SCRIPTENV = SCRIPTENV, vcall = vcall }
+local L = { cfg = cfg, SCRIPTENV = SCRIPTENV, vcall = vcall, VENDOR = VENDOR, perdom = N.truthy(cfg.per_device_domains) }
+
+-- the doctor picks one probe per domain (plan section 4) and says what this router can report;
+-- caps in the state document is its report reduced (caps.lua). Written to <run>/doctor.json
+-- for the web server and `lookout doctor` (not in one-shot mode, not in replay: like config.json). Re-checked every 5 minutes;
+-- the probes chosen at start stay (a different choice needs a restart).
+local PR
+local function run_doctor()
+  local ok, rep, probes = pcall(DOC.run, { cfg = cfg, vcall = vcall, vendor = VENDOR, base = BASE, scriptenv = SCRIPTENV, probes = {} })
+  if not ok then io.stderr:write("lookout: doctor: " .. tostring(rep) .. "\n"); return end
+  L.report, L.caps = rep, CAPS.reduce(rep)
+  if not PR then PR = probes; L.probes = probes end
+  L.board = L.probes.system:board()
+  if not sys.replay and not ONESHOT then writef(RUN .. "/doctor.json", json.stringify(rep)) end
+end
+run_doctor()
+local SP, NP, WIFI, HN, FW = PR.system, PR.net, PR.wifi, PR.hosts, PR.fw
+local lastdoc = now()
 L.names   = loadjson(DATA .. "/names.json", {})     -- mac -> custom name
 L.blocked = loadjson(DATA .. "/blocked.json", {})   -- mac -> true
 local P = H.load(DATA)                              -- data/hist.json
@@ -93,7 +109,7 @@ L.P = P
 -- firewall chain, days dir.
 Q.init(L)
 E.init(L)
-if not ONESHOT then FW.sync(cfg.fw_chain, L.blocked) end   -- re-apply blocks after a reboot
+if not ONESHOT then local l = {}; for mac in pairs(L.blocked) do l[#l + 1] = mac end; FW:sync(l) end   -- re-apply blocks after a reboot
 Days.init(L)
 DNS.init(L)
 US.init(L)
@@ -101,7 +117,8 @@ US.init(L)
 L.prev = { t = now() }
 L.rad, L.ip2name, L.v6map, L.mac2ip, L.ip2mac = {}, {}, {}, {}, {}
 L.lat = {}
-L.isp_peer = NP.peer(WAN)
+L.isp_peer = (NP:topology().wan or {}).peer
+L.v6nb = {}
 L.live = { spark = {}, devspark = {}, sigwarn = {}, heavy = {}, present = {}, lastip = {}, retry = {} }
 L.tickn = 0
 L.rsys = { cpuh = {}, memh = {}, flash = {}, ramdisk = {}, data_kb = 0 }   -- router status for state.router
@@ -141,23 +158,37 @@ local function step()
   local tickn = L.tickn
   Days.roll()
 
-  if tickn % 30 == 1 then L.ip2name, L.v6map = HN.hosts() end
+  if tickn % 30 == 1 then
+    local ip2name, v6 = {}, {}
+    for _, h in ipairs(HN:leases() or {}) do
+      if h.hostname and h.ip then if h.ip:find(":") then v6[h.ip] = h.hostname else ip2name[h.ip] = h.hostname end end
+    end
+    L.ip2name, L.v6map = ip2name, v6
+  end
   -- after a reboot or Wi-Fi restart one radio can come up later than the collector; re-check every 3 cycles until both are there
-  if tickn % 30 == 1 or #L.rad == 0 or (#L.rad < 2 and tickn % 3 == 0) then L.rad = WIFI.radios(cfg.wifi); L.isp_peer = L.isp_peer or NP.peer(WAN) end
-  L.mac2ip, L.ip2mac = HN.arp(cfg.lan, LAN4)
-  local mac2ip = L.mac2ip
+  if tickn % 30 == 1 or #L.rad == 0 or (#L.rad < 2 and tickn % 3 == 0) then
+    L.rad = WIFI:radios() or {}
+    if not L.isp_peer then L.isp_peer = (NP:topology().wan or {}).peer end
+  end
+  local mac2ip, ip2mac = {}, {}
+  for _, n in ipairs(HN:neighbours({ family = 4 }) or {}) do
+    if n.ifname == cfg.lan and n.ip:match(LAN4) then mac2ip[n.mac] = n.ip; ip2mac[n.ip] = n.mac end
+  end
+  L.mac2ip, L.ip2mac = mac2ip, ip2mac
   local v6dev = {}
   for v6, n in pairs(L.v6map) do for ip, n4 in pairs(L.ip2name) do if n4 == n then v6dev[full6(v6)] = ip end end end
 
-  local nd = NP.netdev()
-  local st = WIFI.stations(L.rad)
-  local ctot, cidle = SP.cpu()
-  local mt, ma = SP.meminfo()
+  local nd = NP:counters() or {}
+  local st = WIFI:stations() or {}
+  local smp = SP:sample() or {}
+  local ctot, cidle = smp.cpu_total or 0, smp.cpu_idle or 0
+  local mt, ma = (smp.mem_total or 0) / 1024, (smp.mem_avail or 0) / 1024
 
   -- WAN + Wi-Fi totals
   local prev = L.prev
-  local wan = nd[WAN] or { rx = 0, tx = 0 }
-  local wl = 0; for _, i in ipairs(cfg.wifi or {}) do wl = wl + (nd[i] and nd[i].tx or 0) end
+  local wc = nd[WAN]
+  local wan = { rx = wc and wc.rx_bytes or 0, tx = wc and wc.tx_bytes or 0 }
+  local wl = 0; for _, i in ipairs(cfg.wifi or {}) do wl = wl + (nd[i] and nd[i].tx_bytes or 0) end
   local drx, dtx, dwl = 0, 0, 0
   if prev.wan and dt > 0 then
     drx = math.max(0, wan.rx - prev.wan.rx); dtx = math.max(0, wan.tx - prev.wan.tx); dwl = math.max(0, wl - (prev.wl or wl))
@@ -176,10 +207,12 @@ local function step()
     lastct = t
     -- phones, Macs and TVs use several rotating IPv6 addresses that aren't in /etc/hosts;
     -- the neighbour table maps each one to a MAC, and the MAC to the device's IPv4 address
-    for _, x in ipairs(HN.neigh6(cfg.lan)) do
-      local a, m = x[1], x[2]
-      if mac2ip[m:lower()] then v6dev[full6(a)] = mac2ip[m:lower()] end
+    local nb = {}
+    for _, x in ipairs(HN:neighbours({ family = 6, ifname = cfg.lan }) or {}) do
+      local a, m = x.ip, x.mac
+      if mac2ip[m] then v6dev[full6(a)] = mac2ip[m]; nb[a] = mac2ip[m] end
     end
+    L.v6nb = nb
     US.scan(v6dev)
     I.screen(t); G.step(t)
   end
@@ -188,18 +221,20 @@ local function step()
   if tickn % 3 == 1 then AB.tick(t) end
   -- every 2 min (30 s while watched); every 15 s while the internet looks down, to time the outage
   if t - lastping >= I.pingevery(live_) then lastping = t
-    lat.cf = NP.ping("1.1.1.1"); lat.g = NP.ping("8.8.8.8"); if L.isp_peer then lat.isp = NP.ping(L.isp_peer) end
+    lat.cf = NP:ping("1.1.1.1"); lat.g = NP:ping("8.8.8.8"); if L.isp_peer then lat.isp = NP:ping(L.isp_peer) end
     I.ping(t, lat.cf, lat.g, lat.isp)
   end
 
   live.wanup = up_bps
   local devs, offline, apps, retryhist = DV.step(t, dt, st)
-  local cpu_pct, up_s = RT.step(st, ctot, cidle, mt, ma)
+  local cpu_pct, up_s = RT.step(st, ctot, cidle, mt, ma, smp.uptime)
 
   -- nobody looking: skip building state.json (shell-outs + a big JSON encode)
   if live_ then
-    local state = V1.build(L, { t = t, up_s = up_s, cpu_pct = cpu_pct, mt = mt, ma = ma, down_bps = down_bps, up_bps = up_bps,
-                                devs = devs, offline = offline, apps = apps, retryhist = retryhist, sync_state = sync_state })
+    local state = N.build(L, { t = t, interval_s = live_ and TICK or IDLE, up_s = up_s, cpu_pct = cpu_pct, sample = smp,
+                               down_bps = down_bps, up_bps = up_bps, devs = devs, offline = offline, apps = apps,
+                               retryhist = retryhist, sync_state = sync_state, stations = st,
+                               topo = NP:topology(), dns_status = L.probes.dns:status() })
     if ONESHOT then
       if prev.st then io.write(json.stringify(state)); if Q.SYNC then tail_step(t, devs) end; return true end
     else
@@ -210,6 +245,7 @@ local function step()
 
   tail_step(t, devs)
   I.save(t, live_)
+  if t - lastdoc >= 300 then lastdoc = t; run_doctor() end
 end
 
 -- reload names/blocks when the API touches them

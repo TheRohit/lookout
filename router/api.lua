@@ -1,7 +1,12 @@
 #!/usr/bin/lua
 -- lookout API (run by httpd.lua with CGI-style env). Every call needs the access key in the
--- lookout_key cookie. Ops: state, day, ins, wifi, wifi_save, wifi_del, pcap, rename, block, unblock, capture,
+-- lookout_key cookie. Ops: state, day, ins, doctor, wifi, wifi_save, wifi_del, pcap, rename, block, unblock, capture,
 -- adblock, adblock_update, adblock_allow.
+-- op=state serves the schema v2 document (docs/schema.md) with "you": { ip, mac } added;
+-- op=state&v=1 serves the old v1 document, built from v2 by lib/lookout/v1.lua (one release).
+-- Device blocking, Wi-Fi kicks, the coverage reading and the ad blocker go through the probes
+-- the collector's doctor chose (<run>/doctor.json "probes"; the profile pin or caps.FALLBACK
+-- when the collector has not written it yet).
 local HERE = (debug.getinfo(1, "S").source:match("^@(.*)/api%.lua$")) or "."
 local BASE = os.getenv("LOOKOUT_BASE") or HERE
 if not package.path:find(HERE .. "/lib/?.lua", 1, true) then package.path = HERE .. "/lib/?.lua;" .. package.path end
@@ -15,6 +20,21 @@ local SCRIPTENV = (RUN ~= "/tmp/lookout" and ("LOOKOUT_RUN=" .. RUN .. " ") or "
 
 local readf, writef = sys.readf, sys.writef
 local function loadjson(p) return sys.loadjson(p, {}) end
+
+-- the probe object the collector chose for a domain (plan section 4)
+local function probe(dom)
+  local CAPS = require "lookout.caps"
+  local rep = sys.loadjson(RUN .. "/doctor.json", nil)
+  local prof = cfg.P or require("lookout.config").profile(cfg.profile or "generic") or {}
+  local name = (type(rep) == "table" and type(rep.probes) == "table" and rep.probes[dom]) or (prof.probes and prof.probes[dom]) or CAPS.FALLBACK[dom]
+  local mod = CAPS.load(name) or CAPS.load(CAPS.FALLBACK[dom])
+  return mod.new({ cfg = cfg, base = BASE, scriptenv = SCRIPTENV, probes = {} })
+end
+-- MAC of a LAN address from the neighbour table
+local function mac_of(ip)
+  local arp = readf("/proc/net/arp") or ""
+  return arp:match("\n" .. ip:gsub("%.", "%%.") .. "%s+%S+%s+%S+%s+(%x%x:%x%x:%x%x:%x%x:%x%x:%x%x)")
+end
 local setcookie   -- rename-shim (one release): a browser that still sends nd_key gets lookout_key
 local function out(code, obj, ctype)
   io.write("Status: " .. code .. "\r\nContent-Type: " .. (ctype or "application/json") .. "\r\nCache-Control: no-store\r\n" ..
@@ -58,7 +78,17 @@ if op == "state" then
   if not s then return out("503 Service Unavailable", { error = "collector not running" }) end
   -- tell the page which device is looking at it, so it can mark "You"
   local you = (os.getenv("REMOTE_ADDR") or ""):match("^%d+%.%d+%.%d+%.%d+$")
-  if you then s = s:gsub("^{", '{"you":"' .. you .. '",', 1) end
+  if q("v") == "1" then
+    local ok, doc = pcall(jsonc.parse, s)
+    if not ok or type(doc) ~= "table" then return out("503 Service Unavailable", { error = "state not readable" }) end
+    if doc.schema ~= nil then s = jsonc.stringify(require("lookout.v1").from_v2(doc)) end   -- (a v1 file from an old collector passes through)
+    if you then s = s:gsub("^{", '{"you":"' .. you .. '",', 1) end
+    return out("200 OK", s)
+  end
+  if you then
+    local mac = mac_of(you)
+    s = s:gsub("^{", '{"you":' .. jsonc.stringify({ ip = you, mac = mac and mac:lower() or nil }) .. ',', 1)
+  end
   return out("200 OK", s)
 end
 
@@ -67,6 +97,13 @@ if op == "day" then
   if not d:match("^%d%d%d%d%-%d%d%-%d%d$") then return out("400 Bad Request", { error = "date" }) end
   local s = readf(DATA .. "/days/" .. d .. ".json")
   if not s then return out("404 Not Found", { error = "no data for that day" }) end
+  return out("200 OK", s)
+end
+
+-- the collector's doctor report (plan 16.3): checks with status, reason and fix
+if op == "doctor" then
+  local s = readf(RUN .. "/doctor.json")
+  if not s then return out("404 Not Found", { error = "no doctor report yet" }) end
   return out("200 OK", s)
 end
 
@@ -117,23 +154,14 @@ if op == "wifi" or op == "wifi_save" or op == "wifi_del" then
   local you = (os.getenv("REMOTE_ADDR") or ""):match("^%d+%.%d+%.%d+%.%d+$")
   if you then
     res.ip = you
-    local arp = readf("/proc/net/arp") or ""
-    local mac = arp:match("\n" .. you:gsub("%.", "%%.") .. "%s+%S+%s+%S+%s+(%x%x:%x%x:%x%x:%x%x:%x%x:%x%x)")
-    mac = validmac(mac)
+    local mac = validmac(mac_of(you))
     if mac then
       res.mac = mac
-      for _, ifn in ipairs(cfg.wifi or {}) do
-        local o = sys.sh("iw dev " .. ifn .. " station get " .. mac)
-        local sig = tonumber(o:match("\n%s*signal:%s*(%-?%d+)") or "")
-        if sig then
-          local inf = sys.sh("iw dev " .. ifn .. " info")
-          local mhz = tonumber(inf:match("channel %d+ %((%d+) MHz") or "")
-          res.sta = { sig = sig, avg = tonumber(o:match("signal avg:%s*(%-?%d+)") or ""), band = mhz and (mhz > 4000 and "5" or "2.4") or (cfg.wifi_band and cfg.wifi_band[ifn] or "2.4"),
-            ssid = inf:match("ssid ([^\n]+)"), link = tonumber(o:match("tx bitrate:%s*([%d%.]+)") or ""), rx = tonumber(o:match("rx bitrate:%s*([%d%.]+)") or ""),
-            txp = tonumber(o:match("tx packets:%s*(%d+)") or ""), txr = tonumber(o:match("tx retries:%s*(%d+)") or ""),
-            idle = tonumber(o:match("inactive time:%s*(%d+)") or "") }
-          break
-        end
+      local e = probe("wifi"):station(mac)   -- wifi_p:station(): one fresh reading (plan 8.2)
+      if e and e.signal then
+        res.sta = { sig = e.signal, avg = e.signal_avg, band = e.band or "2.4", ssid = e.ssid,
+                    link = e.tx_rate and e.tx_rate / 1e6, rx = e.rx_rate and e.rx_rate / 1e6,
+                    txp = e.tx_packets, txr = e.tx_retries, idle = e.inactive_ms }
       end
     end
   end
@@ -154,20 +182,14 @@ if method ~= "POST" then return out("405 Method Not Allowed", { error = "POST re
 
 -- ad blocker: adblock {on}, adblock_update {}, adblock_allow {domain, allow}
 if op == "adblock" or op == "adblock_update" or op == "adblock_allow" then
-  local function run(cmd) sys.exec(SCRIPTENV .. BASE .. "/adblock.sh " .. cmd .. " </dev/null >/dev/null 2>&1 &") end
+  local ab = probe("adblock")
   if op == "adblock" then
     local on = body.on == true
-    if on then writef(DATA .. "/adblock.on", "1") else sys.remove(DATA .. "/adblock.on") end
-    run(on and "on" or "off"); writef(RUN .. "/reload", "1")
+    ab:set(on); writef(RUN .. "/reload", "1")
     return out("200 OK", { ok = true, on = on })
   end
-  if op == "adblock_update" then run("update"); return out("200 OK", { ok = true }) end
-  local d = tostring(body.domain or ""):lower():gsub("^%s+", ""):gsub("%s+$", "")
-  if #d > 253 or not d:match("^[a-z0-9][a-z0-9%.%-_]*$") then return out("400 Bad Request", { error = "domain" }) end
-  local l = {}
-  for x in (readf(DATA .. "/adblock.allow") or ""):gmatch("[^\n]+") do if x ~= d then l[#l + 1] = x end end
-  if body.allow ~= false then l[#l + 1] = d end
-  writef(DATA .. "/adblock.allow", #l > 0 and table.concat(l, "\n") .. "\n" or ""); run("apply")
+  if op == "adblock_update" then ab:update(); return out("200 OK", { ok = true }) end
+  if not ab:allow(body.domain, body.allow ~= false) then return out("400 Bad Request", { error = "domain" }) end
   return out("200 OK", { ok = true, allowed = body.allow ~= false })
 end
 local mac = validmac(body.mac)
@@ -185,18 +207,15 @@ end
 
 if op == "block" or op == "unblock" then
   local b = loadjson(DATA .. "/blocked.json")
-  local rule = (cfg.fw_chain or "LOOKOUT_BLOCK") .. " -m mac --mac-source " .. mac .. " -j DROP"
+  local fw = probe("fw")
   if op == "block" then
     b[mac] = true
-    sys.exec("iptables -C " .. rule .. " 2>/dev/null || iptables -A " .. rule)
-    sys.exec("ip6tables -C " .. rule .. " 2>/dev/null || ip6tables -A " .. rule)
+    fw:block(mac)
     -- kick it off Wi-Fi so flows already in the hardware fast path are dropped too
-    local del = {}
-    for _, ifn in ipairs(cfg.wifi or {}) do del[#del + 1] = "iw dev " .. ifn .. " station del " .. mac .. " 2>/dev/null" end
-    if #del > 0 then sys.exec(table.concat(del, "; ")) end
+    probe("wifi"):kick(mac)
   else
     b[mac] = nil
-    sys.exec("while iptables -D " .. rule .. " 2>/dev/null; do :; done; while ip6tables -D " .. rule .. " 2>/dev/null; do :; done")
+    fw:unblock(mac)
   end
   writef(DATA .. "/blocked.json", jsonc.stringify(b)); touch()
   return out("200 OK", { ok = true, blocked = b[mac] or false })
