@@ -275,9 +275,14 @@ local function sections_to_flat(secs)
   for _, s in ipairs(secs or {}) do
     local o = s.o
     if s.type == "lookout" then
-      for _, k in ipairs({ "profile", "data_dir", "run_dir", "tick_active", "tick_idle", "home_cc", "router_id", "low_memory" }) do if o[k] and o[k] ~= "" then f[k] = o[k] end end
+      for _, k in ipairs({ "profile", "data_dir", "run_dir", "tick_active", "tick_idle", "home_cc", "router_id", "low_memory", "config_version" }) do if o[k] and o[k] ~= "" then f[k] = o[k] end end
       -- older spelling; `config features` (what set_feature writes) wins wherever it is
       if o.per_device_domains and o.per_device_domains ~= "" and f.per_device_domains == nil then f.per_device_domains = truthy(o.per_device_domains) end
+    elseif s.type == "setup" then
+      -- phase 7: nil (no section) is an install from before setup existed, which counts as complete
+      f.setup_state = (o.state == "complete" or o.state == "in_progress") and o.state or "new"
+    elseif s.type == "server" then
+      if o.key_file and o.key_file ~= "" then f.key_file = o.key_file end
     elseif s.type == "features" then
       if o.per_device_domains and o.per_device_domains ~= "" then f.per_device_domains = truthy(o.per_device_domains) end
     elseif s.type == "dns" then
@@ -416,6 +421,19 @@ function M.load(o)
   set("lan4", M.lan_pattern(cfg.lan_ip, cfg.lan_mask), "auto")
   return cfg
 end
+
+-- the dashboard access key file: server.key_file (package installs: /etc/lookout/key), else
+-- <data_dir>/key (tarball installs). A package install from before phase 7 may still have it in
+-- the data dir until its first apply or migration: that copy is used while key_file is missing.
+function M.key_path(cfg)
+  local d = (cfg.data_dir or ".") .. "/key"
+  if cfg.key_file and cfg.key_file ~= "" then
+    if sys.exists(cfg.key_file) or not sys.exists(d) then return cfg.key_file end
+  end
+  return d
+end
+-- setup state: "complete" when there is no setup section (an install from before phase 7)
+function M.setup_complete(cfg) return cfg.setup_state == nil or cfg.setup_state == "complete" end
 
 ------------------------------------------------------------------ features (Settings switches)
 -- Switches the dashboard may change (api.lua op=features), with their type. Stored as options of

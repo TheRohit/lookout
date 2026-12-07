@@ -119,6 +119,16 @@ function M.writef(p, d)
   local t = p .. ".tmp"; local f = io_open(t, "w"); if not f then return false end
   f:write(d); f:close(); os.rename(t, p); account(p, #d); return true
 end
+-- a file only its owner may read (keys, the setup code): created empty with umask 077 first, so
+-- the content is never readable by others, not even briefly; then written and renamed in place
+function M.writef_private(p, d)
+  p = rd(p)
+  if not own(p) then R.note("write-refused", p); return false end
+  local t = p .. ".tmp"
+  os_execute("umask 077 && rm -f '" .. t:gsub("'", "'\\''") .. "' && : > '" .. t:gsub("'", "'\\''") .. "'")
+  local f = io_open(t, "w"); if not f then return false end
+  f:write(d); f:close(); os.rename(t, p); account(p, #d); return true
+end
 function M.appendf(p, d)
   p = rd(p)
   if not own(p) then R.note("write-refused", p); return false end
@@ -194,6 +204,12 @@ function M.exec(c)
   -- `mkdir -p <dirs>` follows the redirect too (store.lua: never create dirs on a missing USB mount)
   if REDIR then local a = c:match("^mkdir %-p (.+)$"); if a then local l = {}; for d in a:gmatch("%S+") do l[#l + 1] = rd(d) end; c = "mkdir -p " .. table.concat(l, " ") end end
   if R then return R.exec(c) end; return os_execute(c)
+end
+-- replace this process with `interp script` (same pid, same environment): lookoutd restarting
+-- itself after setup, so procd and the tarball's pid file keep following it. Never in replay.
+function M.reexec(interp, script)
+  if R then return false end
+  return nixio.execp(interp, script)
 end
 function M.kill(pid, sig) if R then return false end; return nixio.kill(pid, sig) end
 function M.getpid() if R then return 4242 end; return nixio.getpid() end
