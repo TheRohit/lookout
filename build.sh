@@ -5,36 +5,19 @@
 #   ./build.sh airtel-aot5222zy     Airtel AOT5222ZY bundle (unpacks into /tmp/app/lookout)
 #   ./build.sh generic-tarball      OpenWrt-based firmware without packages: unpack anywhere
 #                                   persistent, run ./install.sh (uhttpd if present, else tcpsvd)
-# The bundle is router/ plus the lifecycle scripts rendered for the profile by
-# packaging/tarball/render.sh (values in packaging/tarball/profiles/<profile>.conf) and its
-# lookout.conf, all at the bundle root.
+# The bundle's files, modes and places are packaging/manifest (the OpenWrt package uses the same
+# file): packaging/stage.sh lays them out, renders the lifecycle scripts for the profile (values in
+# packaging/tarball/profiles/<profile>.conf) and versions the pages' scripts and stylesheets.
 set -e
 cd "$(dirname "$0")"
 PROFILE=${1:-airtel-aot5222zy}
 [ "$PROFILE" = generic ] && PROFILE=generic-tarball   # the name before phase 6
 case "$PROFILE" in airtel-aot5222zy|generic-tarball) ;; *) echo "unknown profile: $PROFILE (airtel-aot5222zy, generic-tarball)" >&2; exit 1 ;; esac
 mkdir -p dist
-find router -name '._*' -delete
-for f in geo.bin geohints.txt probe.lua; do
-  [ -s router/$f ] || echo "warning: router/$f is missing; the data map will stay empty (see README, Install)" >&2
-done
+[ -s router/geo.bin ] || echo "warning: router/geo.bin is missing; the data map will stay empty (see README, Install)" >&2
 STAGE=dist/stage
-rm -rf $STAGE; mkdir -p $STAGE
-cp -R router/. $STAGE/
-rm -f $STAGE/schema.sql $STAGE/turso.env.example
-sh packaging/tarball/render.sh "$PROFILE" $STAGE
-if [ "$PROFILE" = generic-tarball ]; then
-  # uhttpd's CGI entry, the command-line wrapper, version and licence
-  mkdir -p $STAGE/www/api
-  cp packaging/openwrt/lookout/files/api-cgi $STAGE/www/api/x
-  cp packaging/openwrt/lookout/files/api-cgi $STAGE/www/api/setup   # the setup wizard's /api/setup/<name>
-  cp packaging/openwrt/lookout/files/api-cgi $STAGE/www/api/remote  # guided remote access, /api/remote/<name>
-  cp packaging/tarball/lookout.sh $STAGE/lookout
-  cp packaging/VERSION $STAGE/VERSION
-  cp LICENSE $STAGE/LICENSE
-  chmod 755 $STAGE/www/api/x $STAGE/www/api/setup $STAGE/www/api/remote $STAGE/lookout $STAGE/cli.lua
-fi
-chmod 755 $STAGE/*.sh $STAGE/lookoutd.lua $STAGE/collector.lua $STAGE/httpd.lua $STAGE/remote-job.lua
+rm -rf $STAGE
+sh packaging/stage.sh "$PROFILE" $STAGE
 COPYFILE_DISABLE=1 tar czf dist/lookout.tgz -C $STAGE .
 rm -rf $STAGE
 ls -l dist/lookout.tgz | awk -v p="$PROFILE" '{print "dist/lookout.tgz", $5, "bytes (" p ")"}'

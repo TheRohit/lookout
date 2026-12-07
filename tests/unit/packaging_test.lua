@@ -1,16 +1,65 @@
--- packaging/: the tarball renderer (Airtel scripts byte-identical to the pre-phase-6 ones), the
--- generic tarball scripts, and the OpenWrt package files (syntax, config, keep list, CGI entry).
--- The package itself is built and installed by dev/build-packages.sh and dev/smoke-packages.sh.
+-- packaging/: the manifest and the one staging step both builds use (packaging/stage.sh), the
+-- tarball scripts (Airtel ones byte-identical to the pre-phase-6 ones), and the OpenWrt package
+-- files (syntax, config, keep list, CGI entry). The package itself is built and installed by
+-- dev/build-packages.sh and dev/smoke-packages.sh.
 local T = ...
 local REPO = T.ROOT
 local PK = REPO .. "/packaging"
 local FILES = PK .. "/openwrt/lookout/files"
+local FS = require "nixio.fs"
 local function q(s) return "'" .. tostring(s):gsub("'", "'\\''") .. "'" end
 local function md5(p) return (T.sh("md5sum " .. q(p)):match("^(%x+)")) end
-local function render(profile)
+-- stage(target) -> dir, output: a whole tarball bundle (target = profile) or the package's root
+local function stage(target)
   local d = T.tmpdir()
-  local o = T.sh("sh " .. q(PK .. "/tarball/render.sh") .. " " .. profile .. " " .. q(d) .. " 2>&1; echo rc=$?")
+  local o = T.sh("sh " .. q(PK .. "/stage.sh") .. " " .. target .. " " .. q(d) .. " 2>&1; echo rc=$?")
   return d, o
+end
+local render = stage
+
+-- packaging/manifest: { src, opt, pkg = { mode, path } | nil, tar = { mode, path } | nil, profiles }
+local function manifest()
+  local out = {}
+  for l in T.readf(PK .. "/manifest"):gmatch("[^\n]+") do
+    l = l:gsub("#.*", "")
+    local w = {}
+    for x in l:gmatch("%S+") do w[#w + 1] = x end
+    if #w > 0 then
+      T.ok(#w >= 5, "manifest line: " .. l)
+      local e = { src = w[1]:gsub("%?$", ""), opt = w[1]:sub(-1) == "?", profiles = {} }
+      if w[2] ~= "-" then e.pkg = { mode = w[2], path = w[3]:gsub("^/", "") } end
+      if w[4] ~= "-" then e.tar = { mode = w[4], path = w[5] } end
+      for i = 6, #w do e.profiles[w[i]] = true end
+      out[#out + 1] = e
+    end
+  end
+  return out
+end
+-- what a staged tree must hold: path -> mode (files only), from the manifest and the repository
+local function expected(target)
+  local want = {}
+  for _, e in ipairs(manifest()) do
+    local o
+    if target == "package" then o = e.pkg elseif next(e.profiles) == nil or e.profiles[target] then o = e.tar end
+    local src = REPO .. "/" .. e.src:gsub("{profile}", target)
+    if o and FS.stat(src) then
+      if o.mode == "tree" or o.mode == "www" then
+        for f in T.sh("cd " .. q(src) .. " && find . -type f ! -name '._*' | sed 's|^./||'"):gmatch("[^\n]+") do
+          want[o.path .. "/" .. f] = FS.stat(src .. "/" .. f, "modedec")
+        end
+      else
+        want[o.path] = tonumber(o.mode)
+      end
+    else
+      T.ok(not o or e.opt, "manifest source missing: " .. e.src)
+    end
+  end
+  return want
+end
+local function staged(d)
+  local got = {}
+  for f in T.sh("cd " .. q(d) .. " && find . -type f | sed 's|^./||'"):gmatch("[^\n]+") do got[f] = FS.stat(d .. "/" .. f, "modedec") end
+  return got
 end
 
 -- md5 of the Airtel scripts as they were at 8ba41c3 (router/lib/lookout/vendor/airtel/tarball/).
@@ -24,7 +73,7 @@ local AIRTEL = {
   ["rename-from-netdash.sh"] = "f56044410cdc8e75526eb4f0f84e9531",   -- 2026-12-07: busybox-minimal fixes (PATH walk, no md5sum/cmp needed, programs precondition); step 9 acts as a viewer; 16 MB precondition; --check writes nothing to flash
 }
 
-T.test("render airtel-aot5222zy: byte-identical to the scripts the router runs today", function()
+T.test("stage airtel-aot5222zy: scripts byte-identical to the ones the router runs today", function()
   local d, o = render("airtel-aot5222zy")
   T.match(o, "rc=0")
   for f, sum in pairs(AIRTEL) do T.eq(md5(d .. "/" .. f), sum, f) end
@@ -50,7 +99,7 @@ T.test("router-side scripts: nothing the Airtel busybox lacks", function()
   T.eq(table.concat(bad, "\n"), "", "calls to programs the Airtel busybox lacks")
 end)
 
-T.test("render generic-tarball: valid shell, no template left, no Airtel pieces", function()
+T.test("stage generic-tarball: valid shell, no template left, no Airtel pieces", function()
   local d, o = render("generic-tarball")
   T.match(o, "rc=0")
   for _, f in ipairs({ "install.sh", "start.sh", "stop.sh", "uninstall.sh" }) do
@@ -62,13 +111,13 @@ T.test("render generic-tarball: valid shell, no template left, no Airtel pieces"
   end
   T.eq(T.readf(d .. "/rename-from-netdash.sh"), nil, "no rename tool")
   T.match(T.readf(d .. "/install.sh"), "_init%-token")
-  T.match(T.readf(d .. "/start.sh"), "uhttpd %-f %-S %-D %-h %$B/www %-x /api")
+  T.match(T.readf(d .. "/start.sh"), "uhttpd %-f %-S %-D [^\n]*%-h %$B/www ")
   local conf = require("lookout.config").parse_conf(T.readf(d .. "/lookout.conf"))
   T.eq(conf[2].type, "setup"); T.eq(conf[2].o.state, "new")
   T.same(conf[3].o.listen, { "lan" })
 end)
 
-T.test("render: unknown profile, missing value and unbalanced blocks are errors", function()
+T.test("stage: unknown profile, missing value and unbalanced blocks are errors", function()
   local _, o = render("nope")
   T.match(o, "unknown profile nope"); T.match(o, "rc=1")
   local d = T.tmpdir()
@@ -82,8 +131,8 @@ T.test("render: unknown profile, missing value and unbalanced blocks are errors"
 end)
 
 T.test("package files: shell syntax", function()
-  for _, f in ipairs({ FILES .. "/lookout.init", FILES .. "/lookout.defaults", FILES .. "/lookout.cli", FILES .. "/stamp-index.sh",
-                       PK .. "/tarball/render.sh", PK .. "/tarball/lookout.sh", REPO .. "/build.sh", REPO .. "/dev/build-packages.sh",
+  for _, f in ipairs({ FILES .. "/lookout.init.in", FILES .. "/lookout.defaults", FILES .. "/lookout.cli", PK .. "/stage.sh",
+                       PK .. "/tarball/lookout.sh", REPO .. "/build.sh", REPO .. "/dev/build-packages.sh",
                        REPO .. "/dev/smoke-packages.sh", REPO .. "/dev/openwrt-test/smoke-package.sh", REPO .. "/dev/openwrt-test/smoke-tarball.sh",
                        FILES .. "/lookout-tunnel.init", FILES .. "/tunnel-run" }) do
     T.eq(T.sh("sh -n " .. q(f) .. " 2>&1; echo $?"), "0\n", f)
@@ -99,19 +148,88 @@ T.test("remote fakes: shell syntax", function()
   T.ok(T.sh("[ -x " .. q(FILES .. "/tunnel-run") .. " ] && echo x") == "x\n", "tunnel-run is executable")
 end)
 
-T.test("package files: everything the Makefile installs exists", function()
+T.test("manifest: every source exists, every shipped file has a line, the Makefile stages it", function()
+  local listed = {}
+  for _, e in ipairs(manifest()) do
+    listed[e.src] = true
+    if not e.src:find("{profile}", 1, true) then T.ok(e.opt or FS.stat(REPO .. "/" .. e.src), "source missing: " .. e.src) end
+    for _, o in ipairs({ e.pkg or false, e.tar or false }) do
+      if o then T.ok(({ ["644"] = 1, ["755"] = 1, tree = 1, www = 1 })[o.mode], e.src .. ": mode " .. o.mode) end
+    end
+  end
+  for f in T.sh("cd " .. q(REPO .. "/router") .. " && find . -maxdepth 1 -type f ! -name '._*' | sed 's|^./||'"):gmatch("[^\n]+") do
+    T.ok(listed["router/" .. f], "router/" .. f .. " has no line in packaging/manifest")
+  end
+  T.ok(listed["router/lib"] and listed["router/www"], "router/lib and router/www")
+  for f in T.sh("ls " .. q(FILES)):gmatch("[^\n]+") do T.ok(listed["packaging/openwrt/lookout/files/" .. f], "files/" .. f .. " has no line") end
+  for f in T.sh("ls " .. q(PK .. "/tarball/profiles") .. " | grep -v lookout.conf | sed 's/.conf$//'"):gmatch("[^\n]+") do
+    T.ok(T.readf(PK .. "/tarball/profiles/" .. f .. ".lookout.conf"), f .. ".lookout.conf")
+  end
   local mk = T.readf(PK .. "/openwrt/lookout/Makefile")
-  local n = 0
-  for f in mk:gmatch("pkgfiles/([%w%._%-]+)") do n = n + 1; T.ok(T.readf(FILES .. "/" .. f), "files/" .. f) end
-  local m = 0
-  for f in mk:gmatch("%$%(PKG_BUILD_DIR%)/([%w%-_]+%.%a+)") do m = m + 1; T.ok(T.readf(REPO .. "/router/" .. f), "router/" .. f) end
-  T.ok(m >= 7, "router files referenced: " .. m)
-  T.ok(n >= 7, "pkgfiles referenced")
+  T.match(mk, "stage%.sh package %$%(PKG_BUILD_DIR%)/root")
   T.match(mk, "DEPENDS:=%+lua %+luci%-lib%-jsonc %+luci%-lib%-nixio %+iw %+uhttpd")
   T.match(mk, "PKGARCH:=all")
   T.match(mk, "USERID:=lookout=")
   T.eq(T.readf(FILES .. "/lookout.keep"), "/etc/config/lookout\n/etc/lookout/\n/etc/tailscale/\n")
   T.match(T.readf(PK .. "/VERSION"), "^%d+%.%d+%.%d+\n$")
+end)
+
+-- the staged trees hold exactly what the manifest says, with its modes; every page's local
+-- scripts and stylesheets carry a content version (bug: setup.html was versioned by no build,
+-- and the generic tarball versioned nothing)
+for _, target in ipairs({ "package", "generic-tarball", "airtel-aot5222zy" }) do
+  T.test("stage " .. target .. ": the tree is the manifest, and every page is versioned", function()
+    local d, o = stage(target)
+    T.match(o, "^rc=0\n$")
+    local want, got = expected(target), staged(d)
+    local diff = {}
+    for f, m in pairs(want) do if got[f] ~= m then diff[#diff + 1] = f .. ": want " .. m .. ", got " .. tostring(got[f]) end end
+    for f, m in pairs(got) do if not want[f] then diff[#diff + 1] = f .. ": not in the manifest (" .. m .. ")" end end
+    table.sort(diff)
+    T.eq(table.concat(diff, "\n"), "", "staged tree vs manifest")
+    local www = d .. (target == "package" and "/usr/share/lookout/www" or "/www")
+    local pages = 0
+    for h in T.sh("ls " .. q(www) .. " | grep '[.]html$'"):gmatch("[^\n]+") do
+      pages = pages + 1
+      local html = T.readf(www .. "/" .. h)
+      local n = 0
+      for f, v in html:gmatch('src="([%w%-_]+%.js)%?v=(%x+)"') do n = n + 1; T.eq(v, md5(www .. "/" .. f):sub(1, 8), h .. " " .. f) end
+      for f, v in html:gmatch('href="([%w%-_]+%.css)%?v=(%x+)"') do n = n + 1; T.eq(v, md5(www .. "/" .. f):sub(1, 8), h .. " " .. f) end
+      T.ok(n >= 2, h .. ": versioned " .. n)
+      T.ok(not html:find('src="[%w%-_]+%.js"') and not html:find('href="[%w%-_]+%.css"'), h .. ": an unversioned local script or stylesheet is left")
+    end
+    T.ok(pages >= 2, "index.html and setup.html: " .. pages)
+    T.match(T.readf(www .. "/index.html"), 'src="icons%.js%?v=%x+"', "icons.js too (it ships with lookout)")
+    os.execute("rm -rf " .. q(d))
+  end)
+end
+
+-- bug: the package's init passed -n 8 -N 50 to uhttpd, the generic tarball's start.sh -n 8
+T.test("stage: uhttpd gets the same flags from the package and the generic tarball", function()
+  local want = T.readf(PK .. "/values.conf"):match("\nUHTTPD_ARGS='([^']+)'")
+  T.match(want, "%-x /api"); T.match(want, "%-N 50")
+  local p = stage("package")
+  local g = stage("generic-tarball")
+  local init, start = T.readf(p .. "/etc/init.d/lookout"), T.readf(g .. "/start.sh")
+  T.ok(init:find("/usr/sbin/uhttpd " .. want .. " -h ", 1, true), "package init: " .. (init:match("uhttpd[^\n]*") or "none"))
+  T.ok(start:find("uhttpd " .. want .. " -h ", 1, true), "tarball start.sh: " .. (start:match("uhttpd[^\n]*") or "none"))
+  T.eq(T.sh("sh -n " .. q(p .. "/etc/init.d/lookout") .. " 2>&1; echo $?"), "0\n")
+end)
+
+-- install.sh makes the bundle's 755 files executable: the list comes from the manifest
+T.test("stage: install.sh's chmod list is the manifest's 755 files", function()
+  for _, prof in ipairs({ "generic-tarball", "airtel-aot5222zy" }) do
+    local d = stage(prof)
+    local list = T.readf(d .. "/install.sh"):match("\nchmod 755 (%$B/[^\n]+)\n")
+    T.ok(list, prof .. ": chmod line")
+    local n = 0
+    for f in (list or ""):gmatch("%$B/(%S+)") do n = n + 1; T.eq(FS.stat(d .. "/" .. f, "modedec"), 755, prof .. " " .. f) end
+    for f, m in pairs(expected(prof)) do
+      if m == 755 and not f:find("/", 1, true) and f ~= "install.sh" then T.ok(list:find("$B/" .. f, 1, true), prof .. ": " .. f .. " not in the chmod list") end
+    end
+    T.ok(n >= 9, prof .. ": " .. n)
+    T.eq(T.sh("sh " .. q(PK .. "/stage.sh") .. " exec " .. prof), list .. "\n")
+  end
 end)
 
 T.test("package files: brand logos in the main package, luci-app-lookout", function()
@@ -152,19 +270,6 @@ T.test("package files: default UCI config (plan 6.2) parses and has safe default
   -- what lookoutd reads from it
   local flat = C.parse_uci_show("lookout.main=lookout\nlookout.main.data_dir='/srv/lookout'\n")
   T.eq(flat[1].o.data_dir, "/srv/lookout")
-end)
-
-T.test("package files: stamp-index.sh versions every script and stylesheet", function()
-  local d = T.tmpdir()
-  os.execute("cp " .. q(REPO .. "/router/www") .. "/* " .. q(d) .. "/")
-  T.eq(T.sh("sh " .. q(FILES .. "/stamp-index.sh") .. " " .. q(d) .. " 2>&1; echo $?"), "0\n")
-  local html = T.readf(d .. "/index.html")
-  local n = 0
-  for f, v in html:gmatch('src="([%w%-_]+%.js)%?v=(%x+)"') do n = n + 1; T.eq(v, md5(d .. "/" .. f):sub(1, 8), f) end
-  T.ok(n >= 5, "scripts stamped: " .. n)
-  T.ok(not html:find('src="[%w%-_]+%.js"'), "an unstamped local script is left")
-  T.match(html, 'src="icons%.js%?v=%x+"', "icons.js too (it ships with lookout)")
-  T.match(html, 'href="views%.css%?v=%x+"')
 end)
 
 T.test("package files: the CGI entry runs api.lua from the bundle it sits in", function()
