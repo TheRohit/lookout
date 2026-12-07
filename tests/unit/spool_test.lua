@@ -283,6 +283,16 @@ T.test("actions: names, blocks and kicks through the chosen probes, ad block, Wi
   T.same({ H.adblock_allow({ domain = "bad" }) }, { nil, "domain" })
   T.same(ran, { "block 02:00:5e:00:00:0b", "kick 02:00:5e:00:00:0b", "unblock 02:00:5e:00:00:0b", "adblock true", "update ", "allow a.example true", "allow bad true" })
   T.eq(select(2, H.capture({ mac = "02:00:5e:00:00:0b", ip = "192.0.2.9" })), "ip", "capture only inside the LAN")
+  -- the LAN check is by subnet, not by text: 110.0.0.5 and 10.0.0.5x are not in 10.0.0.0/24
+  local IN = require("lookout.config").in_lan
+  for _, c in ipairs({ { lan4 = "^10%.0%.0%." }, { lan4 = "10.0.0." }, { lan_ip = "10.0.0.1", lan_mask = 24 }, { lan_ip = "10.0.0.1", lan_mask = "255.255.255.0" } }) do
+    T.ok(IN(c, "10.0.0.5"), T.show(c)); T.ok(not IN(c, "110.0.0.5"), T.show(c)); T.ok(not IN(c, "10.0.1.5"), T.show(c))
+    T.ok(not IN(c, "10.0.0.5 -w /x"), T.show(c)); T.ok(not IN(c, "10.0.0.256"), T.show(c))
+  end
+  T.ok(IN({ lan_ip = "172.16.4.1", lan_mask = 22 }, "172.16.7.200")); T.ok(not IN({ lan_ip = "172.16.4.1", lan_mask = 22 }, "172.16.8.1"))
+  T.ok(not IN({}, "10.0.0.5"), "no LAN known: nothing is inside")
+  local H3 = actions.new({ cfg = { wifi = {}, lan4 = "10.0.0.", lan = "br-lan" }, base = "/nonexistent", data = data, run = run, probe = function(dom) return P[dom] end })
+  T.eq(select(2, H3.capture({ mac = "02:00:5e:00:00:0b", ip = "110.0.0.5" })), "ip", "an unanchored lan4 is a literal prefix")
   local W = H.wifi_save({ room = "Kitchen", band = "5", sig = -61.4, link = 866.7, rt = 2.44 })
   T.eq(W.rooms[1].n, "Kitchen"); T.eq(W.rooms[1].r["5"].sig, -61); T.eq(W.rooms[1].r["5"].link, 866); T.eq(W.rooms[1].r["5"].rt, 2.4)
   T.eq(select(2, H.wifi_save({ room = "Hall", band = "5" })), "reading")

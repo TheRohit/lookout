@@ -131,7 +131,7 @@ function M.new(ctx)
 
   -- 30 s of the device's traffic into <run>/cap-<mac>.pcap (op=pcap serves it)
   function H.capture(a)
-    if not (cfg.lan4 and a.ip:match(cfg.lan4 .. "[%d%.]+$")) then return nil, "ip" end
+    if not require("lookout.config").in_lan(cfg, a.ip) then return nil, "ip" end
     if not cfg.lan or not tostring(cfg.lan):match("^[%w%.%-_@]+$") then return nil, "no_lan" end
     local id = a.mac:gsub(":", "")
     local f = RUN .. "/cap-" .. id .. ".pcap"

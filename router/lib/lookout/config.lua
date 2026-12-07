@@ -218,6 +218,39 @@ function M.private(ip)
   return a == 10 or (a == 172 and b and b >= 16 and b < 32) or (a == 192 and b == 168) or false
 end
 
+-- an IPv4 address as a number (nil when it is not one)
+local function ip4n(ip)
+  local o = { tostring(ip or ""):match("^(%d+)%.(%d+)%.(%d+)%.(%d+)$") }
+  if #o ~= 4 then return nil end
+  local n = 0
+  for _, x in ipairs(o) do x = tonumber(x); if x > 255 then return nil end; n = n * 256 + x end
+  return n
+end
+-- a prefix length from "24" or "255.255.255.0" (nil when it is neither)
+local function prefixlen(mask)
+  local m = tonumber(mask)
+  if m then return (m >= 0 and m <= 32 and m == math.floor(m)) and m or nil end
+  local n = ip4n(mask); if not n then return nil end
+  local p = 0
+  for b = 31, 0, -1 do if n >= 2 ^ b then n = n - 2 ^ b; p = p + 1 else break end end
+  return n == 0 and p or nil
+end
+-- is ip inside the LAN's IPv4 subnet? From lan_ip/lan_mask (/24 when the mask is unknown); without
+-- a LAN address, lan4 (an anchored pattern from lan_pattern, or a literal prefix like "10.0.0.")
+function M.in_lan(cfg, ip)
+  local a = ip4n(ip)
+  if not a then return false end
+  local l = ip4n(cfg.lan_ip)
+  if l then
+    local size = 2 ^ (32 - (prefixlen(cfg.lan_mask) or 24))
+    return math.floor(a / size) == math.floor(l / size)
+  end
+  local p = type(cfg.lan4) == "string" and cfg.lan4 or nil
+  if not p or p == "" then return false end
+  if p:sub(1, 1) == "^" then return ip:match(p) ~= nil end
+  return ip:sub(1, #p) == p
+end
+
 -- pattern for addresses inside the LAN's IPv4 subnet (octet-aligned; /24 when unsure)
 function M.lan_pattern(ip, mask)
   local o = {}
