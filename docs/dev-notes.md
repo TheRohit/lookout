@@ -37,8 +37,8 @@ Everything is Lua 5.1 under `router/`. `lookoutd.lua` adds `<its dir>/lib/?.lua`
 | `edge.lua` | The HTTP edge: `request(getenv, read) -> req { method, route, name, q, body, cookie, secure, auth, remote_addr }`, `serve(req, routes) -> res { status, json, ctype, cookies[], headers, raw }`, `render`/`parts`/`cgi`. One body limit (`MAX_BODY` 16 KB, 413 above it, never a silent `{}`), the cross-site rule (POST needs `X-Lookout: 1` or a JSON content type), `same(a, b)` (constant time; the only copy), `cookie(name, value, age, secure)`. |
 | `httpd.lua` | `tcpsvd` per-connection handler (vendor installs only). Talks to the socket with nixio (a standalone program); builds the request with `edge.request` and sends `edge.parts(res)`, every `Set-Cookie` included. |
 | `probe.lua` | One-shot HTTP probe for the data map (`geoprobe.lua` starts it in the background). Standalone, nixio. |
-| `cli.lua` | The `lookout` command (`/usr/bin/lookout` wraps it on a package; `./lookout` in the generic tarball). Public: `status doctor setup [--show-token\|--reset] geo update logs config key url oneshot version`; internal for the init script and `start.sh`: `_listen` (uhttpd `-p` addresses from `server.listen`), `_get <sec>.<opt>`, `_init-token`, `_uninstall`. Settings: UCI when `/etc/config/lookout` has content, else `<base>/lookout.conf` (edited in place, comments kept). Setup code: `/etc/lookout/setup-token` (UCI) or `<data_dir>/setup-token` (tarball), 128-bit hex, mode 600. |
-| `adblock.sh`, `turso-send.sh` | Helpers. Paths from `LOOKOUT_BASE` / `LOOKOUT_DATA` / `LOOKOUT_RUN` (lookoutd passes them when they are not the defaults: `SCRIPTENV`). |
+| `cli.lua` | The `lookout` command (`/usr/bin/lookout` wraps it on a package; `./lookout` in the generic tarball). Public: `status doctor setup [--show-token\|--reset] geo update logs config key url oneshot version`; internal for the init script and `start.sh`: `_listen` (uhttpd `-p` addresses from `server.listen`), `_get <sec>.<opt>`, `_init-token`, `_uninstall`. Settings through `settings.lua` (`lookout config get|set|list`). Setup code: `/etc/lookout/setup-token` (UCI) or `<data_dir>/setup-token` (tarball), 128-bit hex, mode 600. |
+| `adblock.sh`, `turso-send.sh` | Helpers. Paths from `LOOKOUT_BASE` / `LOOKOUT_DATA` / `LOOKOUT_RUN` (`runtime.scriptenv`, passed when they are not the defaults). |
 
 ### `lib/lookout/` core
 
@@ -46,9 +46,13 @@ Everything is Lua 5.1 under `router/`. `lookoutd.lua` adds `<its dir>/lib/?.lua`
 |---|---|
 | `sys.lua` | The only module that touches the OS (`nixio`, `luci.jsonc`, `io.open/popen`, `os.execute`). `setup{own, replay, trace, clock}`, `add_own(name, dir)`; clock `now time date(fmt,t) mktime sleep`; files `open readf writef appendf touch exists remove rename stat lstat age ls dirkb mkdir loadjson`; processes `sh` (adds `2>/dev/null`) `run exec kill getpid`; `kmsg udp on_sleep`; `ubus(obj, method, args) uci_show(config) getenv`; `json.parse/stringify`; write accounting `writes written writes_day`. `check-names.sh` fails the build if anything else under `lib/`, `lookoutd.lua` or `api.lua` calls the OS. |
 | `replay.lua` | The replay backend behind `sys` (fixture files, mangled command names, frames, frozen clock, exec trace). |
-| `config.lua` | `load{base, quick}` -> `cfg` (env -> UCI -> `<base>/lookout.conf` -> profile -> auto-detect -> defaults, with `cfg.src[key]` saying where each value came from); `public(cfg)`; `PROFILES DEFAULTS parse_conf parse_uci_show profile detect_profile detect_wan detect_lan detect_wifi lan_pattern`; run-time switches `FEATURES` (name -> type), `read_features(base)`, `set_feature(base, key, value)` (UCI `lookout.features` when `/etc/config/lookout` exists, else a `config features` section in `<base>/lookout.conf`, edited by `conf_set`). |
+| `config.lua` | `load{base, quick}` -> `cfg` (env -> settings (`settings.lua`: UCI or `<base>/lookout.conf`, one of them) -> profile -> auto-detect -> defaults, with `cfg.src[key]` saying where each value came from); `public(cfg)`; `PROFILES DEFAULTS parse_uci_show profile detect_profile detect_wan detect_lan detect_wifi lan_pattern`; run-time switches `FEATURES` (name -> type), `read_features(base)`, `set_feature(base, key, value)` (the `features` section, through `settings.lua`). |
+| `settings.lua` | lookout's own settings, one store: `where(base, sys)` picks `/etc/config/lookout` when it has content (or there is no `lookout.conf`), else `<base>/lookout.conf`. `load(base, {sys, backend = uci\|file\|memory, text})` -> `st`; read `sections get list section setup_state` (anything but `complete`/`in_progress` reads as `new`); write `set put delete drop add` then `commit(st, backup_dir, tag)` (uci: `uci set/delete/add_list` + `uci commit`; file: edited in place, comments kept; memory: for previews); `render`, `parse`. Values with a quote or a line break are refused. Contract test over all three adapters: `tests/unit/settings_test.lua`. |
+| `platform.lua` | Package manager and firmware kind, one answer for setup, the doctor and remote access. `open{sys, cfg\|P}` -> `p.manager` (`apk` (`/usr/bin`, `/sbin`, `/bin`) \| `opkg` \| `none`), `p.firmware` (`openwrt` \| `vendor`, from the profile's `firmware`/`install` fields, and `none` when the router has neither manager); `p:install_cmd/remove_cmd` (fix texts, remote plans), `p:installed`, `p:dry_run` (sizes; opkg estimates the installed size as `OPKG_SIZE_FACTOR` x the download), `p:install(pkgs, {update})`, `p:remove`; `declared(P)`. |
+| `runtime.lua` | What every entry point needs once its config is loaded: `open(base, {cfg, quick})` -> `rt.vendor` (the profile's vendor modules), `rt.vcall`, `rt.scriptenv`, `rt:doctor({coverage})` (doctor.run with the vendor hooks; lookoutd, its setup mode, `lookout doctor`, `lookout setup`, the test harnesses), `rt:probe(dom)` (the doctor's choice, else `doctor.json`, the profile pin, `caps.FALLBACK`; built after the probes it reads, `DEPS`). |
+| `health.lua` | The banner's items (`state.health`): `register(source, fn)`, `items(ctx)` in `SOURCES` order (storage, setup, remote, sync), `IDS` (every id). store and sync are built in; lookoutd registers setup (`setupd.health`) and remote (`remote/handlers.lua`). |
 | `profiles/generic.lua`, `profiles/airtel_aot5222zy.lua` | Values, `board`, `quirks` (`flow_bytes`, `hostname_ignore`, `klog_keep`, `klog_drop`), `vendor` (module list). |
-| `vendor/airtel/` | `sshguard` (`init tick parse_ccc listening`), `rebootlog` (`init parse reboots REASONS`), `klog` (`crash_where disconnect_mac`), `cf-dns.sh` (the tarball scripts moved to `packaging/tarball/` in phase 6). Hooks are called through `vcall(name, ...)`: the first non-nil answer wins. |
+| `vendor/airtel/` | `sshguard` (`init tick parse_ccc listening`), `rebootlog` (`init parse reboots REASONS`), `klog` (`crash_where disconnect_mac`), `cf-dns.sh` (the tarball scripts moved to `packaging/tarball/` in phase 6). Hooks are called through `runtime`'s `vcall(name, ...)`: the first non-nil answer wins. |
 | `util.lua` | `ring(t, v, n)`, `r1(x)`, `r2(x)`, `full6(addr)` |
 | `normalize.lua` | `build(L, x)` -> the schema v2 table (`SCHEMA = 2`, `truthy(v)`). `x = { t, interval_s, up_s, cpu_pct, sample, stations, topo, dns_status, ports, portmeta, port_rates, ... }` from `lookoutd.step()`. Segments, `wan.kind`/`gateway`, `wans` (more than one WAN), wired devices from FDB ports, `data_tier` from the storage candidates, `features`. |
 | `caps.lua` | `DOMAINS`, `CANDIDATES`, `FALLBACK`, `FEATURES`, `load(name)`, `select(ctx, opts)` -> chosen, detections, names (the only probe selector; see "Probe selection"); `reduce(report)` -> the v2 `caps` object. |
@@ -667,19 +671,18 @@ card with the guided set-up; keep the parsers.
   codes are normalised: case, dashes and spaces ignored, O/I/L read 0/1/1). Wrong codes: 5 within
   60 s, then a 60 s pause (`<run>/websetup/limit.json`). Sessions: empty files `s-<32 hex>` in
   `<run>/websetup` (web user, 0700), 12 h by mtime.
-- `settings.lua`: lookout's own settings as sections (UCI file or `lookout.conf`, same syntax),
-  `render` (quotes, refuses quotes/newlines in values), atomic `save` with a backup copy.
+- `settings.lua`: lookout's own settings, one store behind three adapters (see the module map).
 - `migrate.lua`: `main.config_version`. Version 1: no `setup` section means an install from
   before setup, marked complete (`wizard_version 0`), and a `<data_dir>/key` is copied to
-  `server.key_file` when that is missing. Edits in place (uci set / `config.conf_set`), comments
-  kept, backup `<backup>/lookout.conf.v<N>`. A newer file is left alone (health item
+  `server.key_file` when that is missing. Edits through `settings.lua`, comments
+  kept, backup `<backup>/lookout.conf.v<N>`. It also moves sinks from a legacy `turso.env` once
+  setup is complete (was in lookoutd). A newer file is left alone (health item
   `config_newer`). lookoutd runs it at start (not in replay or one-shot mode), `lookout setup` too.
 - `setup.lua`: `clean_draft` (every field typed and pattern-checked; unknown ones dropped; the
   only text that ends up in a command line is an interface name, a data dir path and a package
   name, all from fixed character sets or the fixed list), `inventory` (root: interfaces from the
   net/wifi probes, storage candidates in the wizard's shape plus the current data dir and memory
-  only, package offers sized by `apk add --simulate` + `apk query` or `opkg install --noaction` +
-  `opkg info`), `enrich` (detect), `caps`, `proposal`, `estimate` (placeholder formula, as the
+  only, package offers sized by `platform`'s dry run), `enrich` (detect), `caps`, `proposal`, `estimate` (placeholder formula, as the
   mock), `plan`, the steps and `run_job`.
 - `setupd.lua`: the collector side. `serve` is setup mode (no sampling; answers the spool once a
   second; returns "restart" after the last step and lookoutd re-executes itself in place, same
@@ -737,7 +740,11 @@ test, not a list here. What the examples do not cover, on purpose:
 - Changing `server.listen`/`port` in the wizard takes effect at the next service restart (the
   web server is not restarted by apply).
 - `lookout setup`'s interactive mode has no automated test (no terminal in the test images).
-- Health items not done: `iface_missing`, `iface_new`, `dns_silent`, `storage_full`.
+- Health items not done: `iface_missing` (config.load has no fallback interface for the text to
+  name), `iface_new` (needs clients per new segment against the baseline), `dns_silent` (needs the
+  last DNS line's time from analytics). `storage_full` is done (under 5 MB free on the data path);
+  its text says what happens (new history is not saved), not the plan's "oldest history will be
+  trimmed", which nothing does.
 - Not run on real hardware (see the real-browser run below for the container).
 
 ### Real-browser run on the real backend (25.12.6 container)

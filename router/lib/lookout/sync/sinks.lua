@@ -2,8 +2,8 @@
 -- shared queue settings (`config sync`), the pre-phase-11 <data>/turso.env, its one-time
 -- migration, and the writes the Settings page makes. docs/cloud-sync.md describes the options.
 --
--- Where sinks live: UCI /etc/config/lookout when the router has it (package installs), else
--- <base>/lookout.conf (tarball installs). A section is `config sink '<id>'` (or an anonymous
+-- Where sinks live: lookout's settings (settings.lua: UCI /etc/config/lookout on a package
+-- install, else <base>/lookout.conf). A section is `config sink '<id>'` (or an anonymous
 -- `config sink` with `option id`). Options: id, type (libsql | webhook | metrics), enabled,
 -- url, token_file (libsql token, webhook secret or metrics bearer token), level (totals |
 -- devices | full; "aggregate" is read as totals), interval (seconds between sends), header
@@ -17,7 +17,7 @@
 --
 -- Public:
 --   TYPES, ID_PAT
---   where() -> "uci" | "file"
+--   where(cfg) -> "uci" | "file"
 --   settings(cfg) -> { queue_mb, queue_persist, history_source }
 --   list(cfg) -> { sink, ... }  (enabled or not; secrets never read here)
 --   get(cfg, id) -> sink | nil
@@ -27,11 +27,11 @@
 --   default_label(sink) -> "Turso" | "Database" | "Webhook" | "Prometheus metrics"   (option label wins)
 --   save(cfg, sink, token) -> true | nil, why      config section (+ token file, mode 600)
 --   remove(cfg, id, forget_token) -> true | nil, why
---   migrate(cfg, { dry = bool }) -> { done, text, sink } | nil, why
+--   migrate(cfg, { dry = bool }) -> { done, text, sink } | nil, why   (migrate.lua runs it at start)
 --   token_path(cfg, id) -> default token file path
---   conf_put(text, id, opts) conf_del(text, id)    lookout.conf editing (pure)
 local sys = require "lookout.sys"
 local CONFIG = require "lookout.config"
+local SET = require "lookout.settings"
 local LV = require "lookout.sync.levels"
 
 local M = {}
@@ -41,34 +41,10 @@ M.ORDER = { "id", "label", "type", "enabled", "url", "token_file", "level", "int
 
 local function truthy(v) return v == "1" or v == "true" or v == "yes" or v == "on" or v == true end
 
-function M.where() return sys.exists("/etc/config/lookout") and "uci" or "file" end
+function M.where(cfg) return (SET.where(cfg and cfg.base, sys)) end
 
--- `uci -q show lookout`, keeping each section's own key (@sink[0] for anonymous ones)
-local function uci_sections()
-  local out, by = {}, {}
-  for line in sys.uci_show("lookout"):gmatch("[^\n]+") do
-    local sec, typ = line:match("^lookout%.([^.=]+)=(.*)$")
-    if sec then
-      local s = { type = typ, key = sec, name = not sec:match("^@") and sec or nil, o = {} }
-      out[#out + 1] = s; by[sec] = s
-    else
-      local sec2, k, v = line:match("^lookout%.([^.=]+)%.([^.=]+)=(.*)$")
-      local s = sec2 and by[sec2]
-      if s then
-        local items = {}
-        for x in v:gmatch("'([^']*)'") do items[#items + 1] = x end
-        s.o[k] = #items > 1 and items or items[1] or v
-      end
-    end
-  end
-  return out
-end
-
-local function sections(cfg)
-  if M.where() == "uci" then return uci_sections(), "uci" end
-  return CONFIG.parse_conf(cfg.base and sys.readf(cfg.base .. "/lookout.conf") or ""), "file"
-end
-M.sections = sections
+local function store(cfg) return SET.load(cfg and cfg.base) end
+local function sections(cfg) local st = store(cfg); return st.secs, st.src end
 
 function M.settings(cfg)
   local s = { queue_mb = 4, queue_persist = false, history_source = "auto" }
@@ -166,13 +142,13 @@ function M.has_token(s)
 end
 
 -- the unprivileged web server's group on a package install (it checks the metrics token)
-function M.web_group()
-  if M.where() ~= "uci" then return nil end
+function M.web_group(cfg)
+  if M.where(cfg) ~= "uci" then return nil end
   return ("\n" .. (sys.readf("/etc/group") or "")):find("\nlookout:", 1, true) and "lookout" or nil
 end
 
 function M.token_path(cfg, id)
-  if M.where() == "uci" then return "/etc/lookout/sink-" .. id .. ".token" end
+  if M.where(cfg) == "uci" then return "/etc/lookout/sink-" .. id .. ".token" end
   return cfg.data_dir .. "/sink-" .. id .. ".token"
 end
 
@@ -241,75 +217,15 @@ function M.check(d, cfg, perdom)
   return s
 end
 
------------------------------------------------------------------- lookout.conf editing (pure)
-local function lines_of(text)
-  local l = {}
-  for line in ((text or "") .. ((text and text ~= "" and not text:find("\n$")) and "\n" or "")):gmatch("([^\n]*)\n") do l[#l + 1] = line end
-  return l
-end
-local function qv(v) return "'" .. tostring(v):gsub("'", "") .. "'" end
-
--- the [start, stop] line range of the sink section with this id (named, or anonymous with option id)
-local function find_section(l, id)
-  local i = 1
-  while i <= #l do
-    local t, n = l[i]:match("^%s*config%s+(%S+)%s*(.-)%s*$")
-    if t == "sink" then
-      n = n:gsub("^['\"]", ""):gsub("['\"]$", "")
-      local j = i + 1
-      while j <= #l and not l[j]:match("^%s*config%s") do j = j + 1 end
-      local stop = j - 1
-      while stop > i and l[stop]:match("^%s*$") do stop = stop - 1 end
-      local oid
-      for k = i + 1, stop do local v = l[k]:match("^%s*option%s+id%s+['\"]?([^'\"%s]+)") ; if v then oid = v end end
-      if (oid or n) == id then return i, stop end
-      i = j
-    else i = i + 1 end
-  end
-end
-
-function M.conf_del(text, id)
-  local l = lines_of(text)
-  local a, b = find_section(l, id)
-  if not a then return text, false end
-  for _ = a, b do table.remove(l, a) end
-  if l[a] == "" and (a == 1 or l[a - 1] == "") then table.remove(l, a) end
-  while #l > 0 and l[#l] == "" do l[#l] = nil end
-  return #l > 0 and (table.concat(l, "\n") .. "\n") or "", true
-end
-
-function M.conf_put(text, id, o)
-  local l = lines_of(text)
-  local a, b = find_section(l, id)
-  local sec = { "config sink " .. qv(id) }
-  for _, k in ipairs(M.ORDER) do
-    local v = o[k]
-    if v ~= nil and v ~= "" then
-      if type(v) == "boolean" then v = v and "1" or "0" end
-      sec[#sec + 1] = "\toption " .. k .. " " .. qv(v)
-    end
-  end
-  if a then
-    for _ = a, b do table.remove(l, a) end
-    for i = #sec, 1, -1 do table.insert(l, a, sec[i]) end
-  else
-    while #l > 0 and l[#l] == "" do l[#l] = nil end
-    if #l > 0 then l[#l + 1] = "" end
-    for _, x in ipairs(sec) do l[#l + 1] = x end
-  end
-  return table.concat(l, "\n") .. "\n"
-end
-
 ------------------------------------------------------------------ writes
 local function opts_of(s)
   return { id = s.id, label = s.label, type = s.type, enabled = s.enabled, url = s.url, token_file = s.token_file, level = s.level,
            interval = s.interval and tostring(s.interval) or nil, header = s.header, migrated_from = s.migrated_from }
 end
 
-local function uci_ref(id)
-  for _, x in ipairs(uci_sections()) do
-    if x.type == "sink" and (x.o.id or x.name) == id then return x.key end
-  end
+-- the section holding sink id: named id, or unnamed with option id
+local function sink_key(st, id)
+  for _, x in ipairs(SET.sections(st, "sink")) do if (x.o.id or x.name) == id then return x.key end end
 end
 
 -- write a secret with mode 600 from the start (the temp file sys.writef renames is made first)
@@ -330,29 +246,15 @@ function M.save(cfg, s, token)
     if not ok then return nil, why end
     -- /metrics is answered by the web server itself: on a package install it runs as `lookout`
     -- and must read this one token (group read; the database and webhook tokens stay root's)
-    local g = s.type == "metrics" and M.web_group()
+    local g = s.type == "metrics" and M.web_group(cfg)
     if g then sys.exec("chgrp " .. g .. " '" .. s.token_file .. "' && chmod 640 '" .. s.token_file .. "'") end
   end
   local o = opts_of(s)
-  if M.where() == "uci" then
-    local key = uci_ref(s.id)
-    if key and key ~= s.id then
-      sys.exec("uci -q delete lookout." .. key)
-    end
-    local cmd = { "uci -q set lookout." .. s.id .. "=sink" }
-    for _, k in ipairs(M.ORDER) do
-      local v = o[k]
-      if type(v) == "boolean" then v = v and "1" or "0" end
-      if v ~= nil and v ~= "" then cmd[#cmd + 1] = "uci -q set lookout." .. s.id .. "." .. k .. "=" .. qv(v)
-      else cmd[#cmd + 1] = "{ uci -q delete lookout." .. s.id .. "." .. k .. "; true; }" end
-    end
-    cmd[#cmd + 1] = "uci -q commit lookout"
-    local r = sys.exec(table.concat(cmd, " && "))
-    if r == true or r == 0 then return true end
-    return nil, "Couldn't save the settings on the router."
-  end
-  local p = cfg.base .. "/lookout.conf"
-  if not sys.writef(p, M.conf_put(sys.readf(p) or "", s.id, o)) then return nil, "cannot write " .. p end
+  for k, v in pairs(o) do if v == "" then o[k] = nil end end
+  local st = store(cfg)
+  local ok, why = pcall(SET.put, st, s.id, "sink", o, sink_key(st, s.id), M.ORDER)
+  if not ok then return nil, why end
+  if not SET.commit(st) then return nil, "Couldn't save the settings on the router." end
   return true
 end
 
@@ -360,16 +262,11 @@ function M.remove(cfg, id, forget_token)
   local s = M.get(cfg, id)
   if not s then return nil, "no such destination" end
   if s.legacy then return nil, "this destination comes from turso.env; move it to the settings first (lookout sync migrate)" end
-  if M.where() == "uci" then
-    local key = uci_ref(id)
-    if key then
-      local r = sys.exec("uci -q delete lookout." .. key .. " && uci -q commit lookout")
-      if not (r == true or r == 0) then return nil, "Couldn't save the settings on the router." end
-    end
-  else
-    local p = cfg.base .. "/lookout.conf"
-    local text = M.conf_del(sys.readf(p) or "", id)
-    if not sys.writef(p, text) then return nil, "cannot write " .. p end
+  local st = store(cfg)
+  local key = sink_key(st, id)
+  if key then
+    SET.delete(st, key)
+    if not SET.commit(st) then return nil, "Couldn't save the settings on the router." end
   end
   -- the token file goes too, unless it is the turso.env a rollback would need
   if forget_token and s.token_file and s.token_file ~= cfg.data_dir .. "/turso.env" then sys.remove(s.token_file) end
@@ -387,11 +284,13 @@ function M.migrate(cfg, o)
   end
   local s = { id = "turso", type = "libsql", enabled = true, url = env.url, token_file = cfg.data_dir .. "/turso.env",
               level = "full", interval = tonumber(cfg.send_every) or 3600, migrated_from = "turso.env", label = "Turso" }
-  local text = M.conf_put("", "turso", opts_of(s))
-  if o.dry then return { done = false, text = text, sink = s, where = M.where() } end
+  local preview = SET.load(nil, { backend = "memory" })
+  SET.put(preview, "turso", "sink", opts_of(s), nil, M.ORDER)
+  local text = SET.render(preview)
+  if o.dry then return { done = false, text = text, sink = s, where = M.where(cfg) } end
   local ok, why = M.save(cfg, s)
   if not ok then return nil, why end
-  return { done = true, text = text, sink = s, where = M.where() }
+  return { done = true, text = text, sink = s, where = M.where(cfg) }
 end
 
 return M

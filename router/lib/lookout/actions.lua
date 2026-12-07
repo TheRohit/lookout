@@ -19,10 +19,9 @@
 --     base/data/run  directories (default from cfg)
 --     scriptenv  prefix for helper scripts (lookoutd's SCRIPTENV)
 --     probe(domain) -> the probe object the collector chose for "fw", "wifi", "adblock"
---                (default: M.prober, which reads <run>/doctor.json as api.lua does)
+--                (default: runtime.lua rt:probe, which reads <run>/doctor.json as api.lua does)
 --     fw, wifi, adblock   probe objects, used instead of probe(domain) when given
 --   handlers[action](args) -> answer body | nil, error
---   prober(cfg, base, scriptenv) -> probe(domain)
 --
 -- Handlers that change names, blocks or the ad blocker write <run>/reload, so lookoutd re-reads
 -- them at the end of the cycle (its existing reload()).
@@ -82,22 +81,6 @@ M.COMMANDS = {
   features = { args = { set = "features" } },
 }
 
--- the probe object the collector chose for a domain: <run>/doctor.json "probes", else the
--- profile pin, else caps.FALLBACK (what api.lua always did)
-function M.prober(cfg, base, scriptenv)
-  local cache = {}
-  return function(dom)
-    if cache[dom] then return cache[dom] end
-    local CAPS = require "lookout.caps"
-    local rep = sys.loadjson((cfg.run_dir or "/tmp/lookout") .. "/doctor.json", nil)
-    local prof = cfg.P or require("lookout.config").profile(cfg.profile or "generic") or {}
-    local name = (type(rep) == "table" and type(rep.probes) == "table" and rep.probes[dom]) or (prof.probes and prof.probes[dom]) or CAPS.FALLBACK[dom]
-    local mod = CAPS.load(name) or CAPS.load(CAPS.FALLBACK[dom])
-    cache[dom] = mod.new({ cfg = cfg, base = base, scriptenv = scriptenv or "", probes = {} })
-    return cache[dom]
-  end
-end
-
 local ADGUARD = "the ad blocker is managed by AdGuard Home"
 
 function M.new(ctx)
@@ -110,8 +93,8 @@ function M.new(ctx)
   local function probe(dom)
     if ctx[dom] then return ctx[dom] end
     if ctx.probe then local p = ctx.probe(dom); if p then return p end end
-    lazy = lazy or M.prober(cfg, BASE, ctx.scriptenv)
-    return lazy(dom)
+    lazy = lazy or require("lookout.runtime").open(BASE, { cfg = cfg })
+    return lazy:probe(dom)
   end
   local function loadjson(p) return sys.loadjson(p, {}) end
   local function touch() sys.writef(RUN .. "/reload", "1") end

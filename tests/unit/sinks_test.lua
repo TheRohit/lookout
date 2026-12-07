@@ -179,7 +179,7 @@ T.test("sinks: turso.env stands for sink 'turso' (full, hourly) until migrated; 
   T.eq(T.readf(d .. "/lookout.conf"), conf)
 end)
 
-T.test("sinks: check() refuses bad ids, plain http to the internet, full without site lists; conf editing", function()
+T.test("sinks: check() refuses bad ids, plain http to the internet, full without site lists", function()
   local _, cfg = base()
   T.ok(not SK.check({ id = "a-b", type = "libsql", url = "https://x.example" }, cfg, true), "UCI names have no hyphen")
   T.ok(not SK.check({ id = "a", type = "libsql", url = "http://db.example.com" }, cfg, true), "plain http to a public host")
@@ -198,12 +198,6 @@ T.test("sinks: check() refuses bad ids, plain http to the internet, full without
   T.eq(SK.check({ id = "a", type = "webhook", url = "https://x.example", label = "  Home webhook " }, cfg, true).label, "Home webhook")
   local okq, whyq = SK.check({ id = "a", type = "webhook", url = "https://x.example", label = "it's" }, cfg, true)
   T.ok(not okq); T.match(whyq, "without quotes")
-  local text = "config lookout 'main'\n\toption x '1'\n\nconfig sink 'a'\n\toption type 'libsql'\n\nconfig sink\n\toption id 'b'\n\toption type 'webhook'\n"
-  local t2 = SK.conf_put(text, "b", { id = "b", type = "webhook", level = "devices" })
-  T.match(t2, "config sink 'b'\n\toption id 'b'\n\toption type 'webhook'\n\toption level 'devices'\n")
-  T.match(t2, "config sink 'a'\n\toption type 'libsql'")
-  local t3 = SK.conf_del(t2, "a")
-  T.ok(not t3:find("'a'", 1, true)); T.match(t3, "config lookout 'main'"); T.match(t3, "config sink 'b'")
 end)
 
 ------------------------------------------------------------------ queue

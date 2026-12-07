@@ -49,7 +49,7 @@ function M.view(cfg)
                       migrated_from = s.migrated_from or (s.legacy and "turso.env") or nil }
   end
   local set = SINKS.settings(cfg)
-  return { sinks = out, where = SINKS.where(), per_device_domains = perdom(cfg), history_source = set.history_source,
+  return { sinks = out, where = SINKS.where(cfg), per_device_domains = perdom(cfg), history_source = set.history_source,
            queue_mb = set.queue_mb, router_id = rid(cfg), collector = sj.t ~= nil, levels = LV.LABEL }
 end
 

@@ -111,7 +111,8 @@ end
 function M.check(E)
   local sys = E.sys
   local mem = C.mem(sys)
-  local r = { kind = "tailscale", firmware = C.firmware(E), pkg_manager = C.pkg_manager(sys), ram_total_kb = mem.total_kb,
+  local pl = C.platform(E)
+  local r = { kind = "tailscale", firmware = pl.firmware, pkg_manager = C.pkg_manager(pl), ram_total_kb = mem.total_kb,
               tun = sys.exists("/dev/net/tun"), clock = C.clock_ok(sys), overlay_free_kb = C.overlay_free_kb(sys), ram_kb = M.RAM_KB }
   r.installed = M.bin(E) ~= nil
   local why
@@ -120,7 +121,7 @@ function M.check(E)
   elseif not r.clock then why = "clock" end
   r.ram_warn = mem.total_kb and mem.total_kb < C.WARN_RAM_KB or false
   if not why and not r.installed then
-    local d, e = C.dry_run(E, M.PKG)
+    local d, e = pl:dry_run(M.PKG)
     if d then
       r.install = d
       for _, p in ipairs(d.packages) do if p.name == "kmod-tun" then r.tun = true end end
@@ -158,7 +159,7 @@ function M.plan(E, o, chk)
     add("install", "Install Tailscale",
         string.format("Downloads %s and uses %s%s of storage, plus about %d MB of memory while it runs. A firmware upgrade removes it; your settings are kept.",
           mb(d.download_bytes), d.estimated and "an estimated " or "about ", mb(d.installed_bytes), math.floor(M.RAM_KB / 1024)),
-        "install", (d.manager or "apk") .. " add " .. M.PKG .. (#names > 0 and (" (" .. table.concat(names, ", ") .. ")") or ""))
+        "install", (require("lookout.platform").install_cmd(d.manager, M.PKG) or M.PKG) .. (#names > 0 and (" (" .. table.concat(names, ", ") .. ")") or ""))
   end
   add("start", "Start Tailscale and sign in", "Tailscale won't change this router's DNS settings. Nothing else restarts.", nil, "tailscale up --accept-dns=false")
   if o.dashboard ~= false then
@@ -391,7 +392,7 @@ end
 function M.job(J, E, verb, a)
   local sys = E.sys
   local o = a.options or {}
-  local pm = C.pkg_manager(sys)
+  local pl = C.platform(E)
   if verb == "apply" or verb == "connect" then
     local sec = C.section(E, "tailscale")
     if verb == "connect" then
@@ -418,7 +419,7 @@ function M.job(J, E, verb, a)
       if chk.installed then J:step("install", "skipped", "Already installed")
       else
         J:step("install", "running")
-        local out = sys.run(C.install_cmd(pm, M.PKG) .. " 2>&1")
+        local out = pl:install(M.PKG)
         if not M.bin(E) then J:step("install", "failed", "Couldn't install Tailscale. Check the router's internet connection and try again.", nil, C.mask(out):sub(-300)); return J:finish(false, "install") end
         J:step("install", "ok")
       end
@@ -466,9 +467,9 @@ function M.job(J, E, verb, a)
     sys.exec("rm -f /etc/tailscale/tailscaled.state")
     C.set(E, "tailscale", { enabled = "0", owner = "", fw_zone = "0", listen_added = "", advertise_routes = {}, ssh = "0", routes = "0" })
     J:step("cleanup", "ok")
-    if a.uninstall and pm then
+    if a.uninstall and pl.manager ~= "none" then
       J:step("uninstall", "running")
-      local out = sys.run(C.remove_cmd(pm, M.PKG) .. " 2>&1")
+      local out = pl:remove(M.PKG)
       if M.bin(E) then J:step("uninstall", "failed", "Couldn't uninstall Tailscale. Try again, or remove it in System → Software.", nil, C.mask(out):sub(-200))
       else J:step("uninstall", "ok") end
     else J:step("uninstall", "skipped", "Tailscale stays installed") end

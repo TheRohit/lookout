@@ -35,6 +35,8 @@ do
   if cfg.data_dir:sub(1, #base + 1) ~= base .. "/" then sys.add_own("DATA", cfg.data_dir) end
   if cfg.snapshot_dir and cfg.snapshot_dir:sub(1, #base + 1) ~= base .. "/" then sys.add_own("SNAP", cfg.snapshot_dir) end
 end
+-- vendor modules, their hooks, the helper-script environment, the doctor (runtime.lua)
+local RUNTIME = require("lookout.runtime").open(cfg.base, { cfg = cfg })
 
 -- start over in place (same pid: procd and the tarball's pid file keep following it), after setup
 local function restart_self() return sys.reexec(arg and arg[-1] or "lua", arg and arg[0] or (cfg.base .. "/lookoutd.lua")) end
@@ -44,16 +46,17 @@ local function restart_self() return sys.reexec(arg and arg[-1] or "lua", arg an
 -- lookoutd records nothing: setupd.serve only answers the wizard through the command spool, and
 -- starts lookoutd over once the wizard's last step is done. Never in replay or one-shot mode.
 local SETUPD = require "lookout.setupd"
+local HEALTH = require "lookout.health"
 local MIGRATED
 if not sys.replay and not cfg.oneshot then
   local p = SETUPD.paths(cfg)
-  local ok, r = pcall(require("lookout.migrate").run, cfg.base, { data_dir = cfg.data_dir, key_file = cfg.key_file, backup_dir = p.backup, web_group = p.web_group })
+  local ok, r = pcall(require("lookout.migrate").run, cfg.base, { data_dir = cfg.data_dir, key_file = cfg.key_file, backup_dir = p.backup, web_group = p.web_group, cfg = cfg })
   MIGRATED = ok and r or { status = "failed", why = tostring(r) }
   if MIGRATED.status == "failed" then io.stderr:write("lookout: settings migration failed: " .. tostring(MIGRATED.why) .. "\n") end
+  for _, n in ipairs(MIGRATED.notes or {}) do io.stderr:write("lookout: settings: " .. n .. "\n") end
   if not require("lookout.config").setup_complete(cfg) then
-    local senv = (cfg.run_dir ~= "/tmp/lookout" and ("LOOKOUT_RUN=" .. cfg.run_dir .. " ") or "") .. (cfg.data_dir ~= cfg.base .. "/data" and ("LOOKOUT_DATA=" .. cfg.data_dir .. " ") or "")
     local res = SETUPD.serve({ cfg = cfg, base = cfg.base, run = cfg.run_dir, ticks = cfg.ticks, doctor = function()
-      local okd, rep, pr = pcall(require("lookout.doctor").run, { cfg = cfg, vcall = function() end, vendor = {}, base = cfg.base, scriptenv = senv, probes = {} })
+      local okd, rep, pr = pcall(RUNTIME.doctor, RUNTIME)
       if okd then return rep, pr end
       io.stderr:write("lookout: doctor: " .. tostring(rep) .. "\n")
     end })
@@ -72,12 +75,10 @@ local TICK    = cfg.tick_active   -- seconds per cycle while someone has the das
 local IDLE    = cfg.tick_idle     -- seconds per cycle when nobody is looking (history, DNS and logs keep going)
 local VIEWF   = RUN .. "/viewer"  -- api.lua touches this on every dashboard poll
 -- vendor modules of the profile (hooks: init, tick, reboots, crash_where, disconnect_mac)
-local VENDOR = {}
-for _, m in ipairs(cfg.vendor or {}) do local ok, v = pcall(require, m); if ok and type(v) == "table" then VENDOR[#VENDOR + 1] = v end end
+local VENDOR, vcall = RUNTIME.vendor, RUNTIME.vcall
 local CONFIG = require "lookout.config"
-local function vcall(fn, ...) for _, v in ipairs(VENDOR) do if v[fn] then local r1_, r2_ = v[fn](...); if r1_ ~= nil then return r1_, r2_ end end end end
 -- the environment the helper scripts (adblock.sh, turso-send.sh) need when paths are not the defaults
-local SCRIPTENV = (RUN ~= "/tmp/lookout" and ("LOOKOUT_RUN=" .. RUN .. " ") or "") .. (DATA ~= BASE .. "/data" and ("LOOKOUT_DATA=" .. DATA .. " ") or "")
+local SCRIPTENV = RUNTIME.scriptenv
 
 local now, readf, writef, loadjson, sleep = sys.now, sys.readf, sys.writef, sys.loadjson, sys.sleep
 local function viewing() local st = sys.stat(VIEWF); return st ~= nil and sys.time() - st.mtime < 30 end
@@ -121,8 +122,7 @@ local L = { cfg = cfg, SCRIPTENV = SCRIPTENV, vcall = vcall, VENDOR = VENDOR, pe
 -- the probes chosen at start stay (a different choice needs a restart).
 local PR
 local function run_doctor()
-  local ok, rep, probes = pcall(DOC.run, { cfg = cfg, vcall = vcall, vendor = VENDOR, base = BASE, scriptenv = SCRIPTENV, probes = {},
-                                            coverage = COV.state() })
+  local ok, rep, probes = pcall(RUNTIME.doctor, RUNTIME, { coverage = COV.state() })
   if not ok then io.stderr:write("lookout: doctor: " .. tostring(rep) .. "\n"); return end
   L.report, L.caps = rep, CAPS.reduce(rep)
   ST.state.tier = rep.tier
@@ -134,7 +134,7 @@ local function run_doctor()
     writef(RUN .. "/doctor.json", json.stringify(rep))
     -- banner items: what changed since setup (setupd.health against the report saved at setup)
     local okh, h = pcall(SETUPD.health, rep, loadjson(SETUPD.paths(cfg).baseline, nil), { migrate = MIGRATED, setup_state = cfg.setup_state })
-    L.setup_health = okh and h or nil
+    HEALTH.register("setup", function() return okh and h or {} end)
   end
 end
 run_doctor()
@@ -381,11 +381,11 @@ local function warn(what, err) io.stderr:write("lookout: " .. what .. tostring(e
 -- remote access (remote/handlers.lua): its spool handlers join the others below; the tick keeps
 -- the remote-access Health items and the tunnel's daily check (not in one-shot or replay mode)
 local REMOTE
+HEALTH.register("remote", function() return REMOTE and REMOTE.health or {} end)
 local function remote_tick()
   if not REMOTE then return end
   local ok, err = pcall(REMOTE.tick, now())
   if not ok then warn("remote: ", err) end
-  L.remote_health = REMOTE.health
 end
 
 -- reload names/blocks and the Settings switches (api.lua op=features) when the API touches them
@@ -416,17 +416,6 @@ if ONESHOT then
   step(); sleep(TICK); step()
   if Q.SYNC then Q.flush() end
   return
-end
-
--- config migration (plan 17.7): a router that still syncs from <data>/turso.env gets the same
--- destination written into its settings as the libsql sink "turso" at level full (what it sent
--- before); the token stays in turso.env. Nothing changes in what is sent.
-if not sys.replay then
-  local SK = require "lookout.sync.sinks"
-  local ok, list = pcall(SK.list, cfg)
-  for _, s in ipairs(ok and list or {}) do
-    if s.legacy then local okm, r = pcall(SK.migrate, cfg); if okm and r and r.done then warn("sync: ", "turso.env moved to the " .. (r.where == "uci" and "UCI config" or "lookout.conf") .. " as the sink 'turso' (level full)") end end
-  end
 end
 
 local PIDF = RUN .. "/collector.pid"

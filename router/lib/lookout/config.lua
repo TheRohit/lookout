@@ -1,18 +1,17 @@
 -- config: the effective configuration, assembled in the order of plan section 6.1:
 --   1. environment (LOOKOUT_BASE, LOOKOUT_RUN, LOOKOUT_DATA, LOOKOUT_WAN, LOOKOUT_PROFILE,
 --      LOOKOUT_ONESHOT, LOOKOUT_SYNCTEST, LOOKOUT_HOME_CC, LOOKOUT_TICKS)
---   2. UCI /etc/config/lookout (`uci -q show lookout`), when uci works
---   3. <base>/lookout.conf, the same syntax, read by parse_conf() below (tarball installs)
---   4. profile defaults (profiles/<id>.lua)
---   5. auto-detection for what is still unset (WAN, LAN, Wi-Fi interfaces; plan 6.3)
---   6. built-in defaults
+--   2. lookout's settings (settings.lua: UCI /etc/config/lookout on a package install, else
+--      <base>/lookout.conf; one or the other, never both)
+--   3. profile defaults (profiles/<id>.lua)
+--   4. auto-detection for what is still unset (WAN, LAN, Wi-Fi interfaces; plan 6.3)
+--   5. built-in defaults
 -- Every value records where it came from in cfg.src[key]; run_dir/config.json holds both
 -- (written by lookoutd, not in replay).
 --
 -- Public functions:
 --   load{ base = dir, quick = bool } -> cfg     quick: reuse run_dir/config.json if present (api.lua)
---   parse_conf(text) -> sections                 UCI file syntax (config / option / list)
---   parse_uci_show(text) -> sections             `uci -q show <config>` output
+--   parse_uci_show(text) -> sections             `uci -q show <config>` output (other configs: firewall, dhcp)
 --   profile(id) -> profile table                 "airtel-aot5222zy" -> profiles/airtel_aot5222zy.lua
 --   detect_profile() -> id
 --   detect_wan(ifs) -> l3 device, logical    detect_lan(ifs, wan_logical) -> device, ip, mask
@@ -24,7 +23,7 @@
 --   lan_pattern(ip, mask) -> Lua pattern matching addresses in the LAN (e.g. "^10%.0%.0%.")
 --   public(cfg) -> the JSON-safe view written to config.json
 --   FEATURES, set_feature(base, key, value) -> true, "uci" | "file" | nil, reason   (api.lua op=features)
---   read_features(base) -> { per_device_domains = bool | nil }   conf_set(text, type, name, key, value) -> text
+--   read_features(base) -> { per_device_domains = bool | nil }
 local sys = require "lookout.sys"
 local M = {}
 
@@ -52,37 +51,8 @@ local function unquote(v)
   return v
 end
 
--- UCI file syntax: config <type> ['<name>'] / option <k> '<v>' / list <k> '<v>'; # comments
-function M.parse_conf(text)
-  local out, cur = {}, nil
-  for line in (text or ""):gmatch("[^\n]+") do
-    line = line:gsub("^%s+", "")
-    if line ~= "" and line:sub(1, 1) ~= "#" then
-      -- drop a trailing comment that is outside quotes
-      local kw, rest = line:match("^(%a+)%s+(.*)$")
-      if kw then
-        local toks, i = {}, 1
-        while i <= #rest do
-          local c = rest:sub(i, i)
-          if c == "#" then break
-          elseif c == "'" or c == '"' then local j = rest:find(c, i + 1, true) or (#rest + 1); toks[#toks + 1] = rest:sub(i + 1, j - 1); i = j + 1
-          elseif c:match("%s") then i = i + 1
-          else local j = rest:find("[%s#]", i) or (#rest + 1); toks[#toks + 1] = rest:sub(i, j - 1); i = j end
-        end
-        if kw == "config" then
-          cur = { type = toks[1], name = toks[2], o = {} }; out[#out + 1] = cur
-        elseif cur and kw == "option" and toks[1] then cur.o[toks[1]] = toks[2] or ""
-        elseif cur and kw == "list" and toks[1] then
-          local l = cur.o[toks[1]]; if type(l) ~= "table" then l = {}; cur.o[toks[1]] = l end; l[#l + 1] = toks[2] or ""
-        end
-      end
-    end
-  end
-  return out
-end
-
--- `uci -q show lookout`:  lookout.main=lookout / lookout.main.data_dir='/x' /
--- lookout.@interface[0]=interface / lookout.wifi.ifname='phy0-ap0' 'phy1-ap0' (lists)
+-- `uci -q show <config>`:  firewall.lan=zone / firewall.lan.name='lan' /
+-- dhcp.@dnsmasq[0]=dnsmasq / wireless.x.ifname='phy0-ap0' 'phy1-ap0' (lists)
 function M.parse_uci_show(text)
   local out, byname = {}, {}
   for line in (text or ""):gmatch("[^\n]+") do
@@ -280,7 +250,7 @@ local function sections_to_flat(secs)
       if o.per_device_domains and o.per_device_domains ~= "" and f.per_device_domains == nil then f.per_device_domains = truthy(o.per_device_domains) end
     elseif s.type == "setup" then
       -- phase 7: nil (no section) is an install from before setup existed, which counts as complete
-      f.setup_state = (o.state == "complete" or o.state == "in_progress") and o.state or "new"
+      f.setup_state = require("lookout.settings").setup_state({ secs = { s } })
     elseif s.type == "server" then
       if o.key_file and o.key_file ~= "" then f.key_file = o.key_file end
     elseif s.type == "features" then
@@ -349,17 +319,9 @@ function M.load(o)
   set("base", script_dir(), "default")
   cfg.base = (cfg.base or "."):gsub("/+$", "")
 
-  -- 2. UCI, 3. lookout.conf (the file wins over nothing; UCI wins over the file)
-  local file = sys.readf(cfg.base .. "/lookout.conf")
-  local fflat = file and sections_to_flat(M.parse_conf(file)) or {}
-  local uflat = {}
-  if not o.quick or not file then
-    local u = sys.uci_show("lookout")
-    if u ~= "" then uflat = sections_to_flat(M.parse_uci_show(u)) end
-  end
-  for _, layer in ipairs({ { uflat, "uci" }, { fflat, "file" } }) do
-    for k, v in pairs(layer[1]) do set(k, v, layer[2]) end
-  end
+  -- 2. lookout's settings (UCI or lookout.conf: settings.lua decides which)
+  local st = require("lookout.settings").load(cfg.base)
+  for k, v in pairs(sections_to_flat(st.secs)) do set(k, v, st.src) end
 
   if o.quick then
     local run = cfg.run_dir
@@ -371,7 +333,7 @@ function M.load(o)
     if j and j.run_dir then j.src = j.src or {}; j.quick = true; return j end
   end
 
-  -- 4. profile
+  -- 3. profile
   if not cfg.profile or cfg.profile == "auto" then cfg.profile = M.detect_profile(); src.profile = "auto" end
   local P = M.profile(cfg.profile)
   if not P then P = M.profile("generic"); cfg.profile = "generic"; src.profile = "fallback" end
@@ -381,7 +343,7 @@ function M.load(o)
   set("quirks", P.quirks, "profile")
   cfg.vendor = P.vendor or {}
 
-  -- 5. auto-detection for what is still missing (generic routers)
+  -- 4. auto-detection for what is still missing (generic routers)
   if not cfg.wan or not cfg.lan or not cfg.lan_ip then
     local ifs = ubus_ifaces()
     local topo = M.detect_topology(ifs)
@@ -413,7 +375,7 @@ function M.load(o)
   cfg.lan = src.lan ~= "auto" and resolve(cfg.lan, cfg.lan_kind) or cfg.lan
   if not cfg.wifi then set("wifi", M.detect_wifi(), "auto") end
 
-  -- 6. built-in defaults
+  -- 5. built-in defaults
   for k, v in pairs(M.DEFAULTS) do set(k, v, "default") end
   set("data_dir", cfg.base .. "/data", "default")
   cfg.run_dir = cfg.run_dir:gsub("/+$", ""); cfg.data_dir = cfg.data_dir:gsub("/+$", "")
@@ -437,65 +399,25 @@ function M.setup_complete(cfg) return cfg.setup_state == nil or cfg.setup_state 
 
 ------------------------------------------------------------------ features (Settings switches)
 -- Switches the dashboard may change (api.lua op=features), with their type. Stored as options of
--- `config features 'features'`: in UCI /etc/config/lookout when the router has it (package
--- installs), else in <base>/lookout.conf (tarball installs). lookoutd re-reads them on reload.
+-- `config features 'features'` in lookout's settings (settings.lua). lookoutd re-reads them on reload.
 M.FEATURES = { per_device_domains = "boolean" }
-
--- set `option <key> '<value>'` in the named section of a UCI-syntax file, adding the option or
--- the section when missing; everything else is kept as it is
-function M.conf_set(text, typ, name, key, value)
-  local lines = {}
-  for line in ((text or "") .. (text and text ~= "" and not text:find("\n$") and "\n" or "")):gmatch("([^\n]*)\n") do lines[#lines + 1] = line end
-  local opt = "\toption " .. key .. " '" .. value .. "'"
-  local start, stop
-  for i, line in ipairs(lines) do
-    local t, n = line:match("^%s*config%s+(%S+)%s*(.-)%s*$")
-    if t then
-      if start and not stop then stop = i - 1 end
-      n = n:gsub("^['\"]", ""):gsub("['\"]$", "")
-      if not start and t == typ and (n == name or n == "") then start = i end
-    end
-  end
-  if start then
-    stop = stop or #lines
-    for i = start + 1, stop do
-      if lines[i]:match("^%s*option%s+" .. key:gsub("%p", "%%%0") .. "%s") then lines[i] = opt; return table.concat(lines, "\n") .. "\n" end
-    end
-    table.insert(lines, start + 1, opt)
-    return table.concat(lines, "\n") .. "\n"
-  end
-  if #lines > 0 and lines[#lines] ~= "" then lines[#lines + 1] = "" end
-  lines[#lines + 1] = "config " .. typ .. " '" .. name .. "'"
-  lines[#lines + 1] = opt
-  return table.concat(lines, "\n") .. "\n"
-end
 
 -- persist one feature switch; returns true, "uci" | "file", or nil, reason
 function M.set_feature(base, key, value)
   if M.FEATURES[key] ~= "boolean" or type(value) ~= "boolean" then return nil, "bad feature" end
-  local v = value and "1" or "0"
-  if sys.exists("/etc/config/lookout") then
-    local ok = sys.exec("uci -q set lookout.features=features && uci -q set lookout.features." .. key .. "='" .. v .. "' && uci -q commit lookout")
-    if ok == true or ok == 0 then return true, "uci" end
-    return nil, "uci failed"
-  end
-  local p = base .. "/lookout.conf"
-  if not sys.writef(p, M.conf_set(sys.readf(p) or "", "features", "features", key, v)) then return nil, "cannot write " .. p end
-  return true, "file"
+  local S = require "lookout.settings"
+  local st = S.load(base)
+  S.set(st, "features", "features", key, value)
+  local ok, why = S.commit(st)
+  if not ok then return nil, why end
+  return true, st.src
 end
 
--- the feature switches as stored (UCI wins over the file, as in load); nil = not set there
+-- the feature switches as stored; nil = not set
 function M.read_features(base)
-  local u = sys.uci_show("lookout")
-  local uf = u ~= "" and sections_to_flat(M.parse_uci_show(u)) or {}
-  local file = sys.readf(base .. "/lookout.conf")
-  local ff = file and sections_to_flat(M.parse_conf(file)) or {}
+  local f = sections_to_flat(require("lookout.settings").load(base).secs)
   local out = {}
-  for k in pairs(M.FEATURES) do
-    local v = uf[k]; if v == nil then v = ff[k] end
-    if type(v) == "string" then v = truthy(v) end
-    out[k] = v
-  end
+  for k in pairs(M.FEATURES) do out[k] = f[k] end
   return out
 end
 

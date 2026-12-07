@@ -112,7 +112,7 @@ T.test("stage generic-tarball: valid shell, no template left, no Airtel pieces",
   T.eq(T.readf(d .. "/rename-from-netdash.sh"), nil, "no rename tool")
   T.match(T.readf(d .. "/install.sh"), "_init%-token")
   T.match(T.readf(d .. "/start.sh"), "uhttpd %-f %-S %-D [^\n]*%-h %$B/www ")
-  local conf = require("lookout.config").parse_conf(T.readf(d .. "/lookout.conf"))
+  local conf = require("lookout.settings").parse(T.readf(d .. "/lookout.conf"))
   T.eq(conf[2].type, "setup"); T.eq(conf[2].o.state, "new")
   T.same(conf[3].o.listen, { "lan" })
 end)
@@ -257,7 +257,7 @@ end)
 
 T.test("package files: default UCI config (plan 6.2) parses and has safe defaults", function()
   local C = require "lookout.config"
-  local secs = C.parse_conf(T.readf(FILES .. "/lookout.config"))
+  local secs = require("lookout.settings").parse(T.readf(FILES .. "/lookout.config"))
   local by = {}
   for _, s in ipairs(secs) do if s.name then by[s.name] = s end end
   T.eq(by.main.o.data_dir, "/srv/lookout"); T.eq(by.main.o.run_dir, "/tmp/lookout"); T.eq(by.main.o.profile, "auto")

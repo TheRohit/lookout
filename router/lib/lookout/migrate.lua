@@ -10,27 +10,29 @@
 -- A config newer than this code (a downgrade) is not rewritten: run() reports "newer" and
 -- lookout runs with it as it is (lookoutd raises a health item).
 --
--- Edits are made in place, one option at a time (uci set, or config.conf_set on lookout.conf),
--- so comments and everything else in the file stay. The old file is copied to the backup
--- directory first.
+-- Edits go through settings.lua (uci set, or one option at a time in lookout.conf), so comments
+-- and everything else in the file stay. The old file is copied to the backup directory first.
+--
+-- Not versioned: a router that still syncs from <data>/turso.env (plan 17.7) gets the same
+-- destination written into its settings as the libsql sink "turso" at level full (what it sent
+-- before; the token stays in turso.env). Runs on every start once setup is complete (ctx.cfg).
 --
 --   CURRENT                      the version this code writes
---   run(base, ctx) -> result     ctx = { data_dir, key_file, now, backup_dir }
+--   run(base, ctx) -> result     ctx = { data_dir, key_file, now, backup_dir, web_group, cfg }
 --     result = { from, to, status = "current" | "migrated" | "newer" | "failed", notes = {}, why }
---   STEPS[n](edit, st, ctx, notes)   edit(sec, typ, opt, val) changes one option
+--   STEPS[n](st, ctx, notes)     st: the settings (settings.lua), changed with S.set
 local sys = require "lookout.sys"
-local C = require "lookout.config"
 local S = require "lookout.settings"
 local M = {}
 
 M.CURRENT = 1
 
 M.STEPS = {
-  [1] = function(edit, st, ctx, notes)
-    if not S.find(st, "setup") then
-      edit("setup", "setup", "state", "complete")
-      edit("setup", "setup", "completed", tostring(ctx.now or sys.time()))
-      edit("setup", "setup", "wizard_version", "0")   -- 0: done before the wizard existed
+  [1] = function(st, ctx, notes)
+    if not S.section(st, "setup") then
+      S.set(st, "setup", "setup", "state", "complete")
+      S.set(st, "setup", "setup", "completed", tostring(ctx.now or sys.time()))
+      S.set(st, "setup", "setup", "wizard_version", "0")   -- 0: done before the wizard existed
       notes[#notes + 1] = "setup marked complete (install from before the setup wizard)"
     end
     -- the key: phase 6 kept it in <data_dir>/key; a package config names /etc/lookout/key
@@ -45,44 +47,36 @@ M.STEPS = {
   end,
 }
 
+-- turso.env -> the sink "turso" (sync/sinks.lua migrate), once setup is complete
+local function turso_env(ctx, notes)
+  local cfg = ctx.cfg
+  if not cfg or not require("lookout.config").setup_complete(cfg) then return end
+  local SK = require "lookout.sync.sinks"
+  local ok, list = pcall(SK.list, cfg)
+  for _, s in ipairs(ok and list or {}) do
+    if s.legacy then
+      local okm, r = pcall(SK.migrate, cfg)
+      if okm and r and r.done then notes[#notes + 1] = "turso.env moved to the " .. (r.where == "uci" and "UCI config" or "lookout.conf") .. " as the sink 'turso' (level full)" end
+    end
+  end
+end
+
 function M.run(base, ctx)
   ctx = ctx or {}
   local st = S.load(base)
   local v = tonumber(S.get(st, "main", "config_version") or "") or 0
   local res = { from = v, to = v, notes = {} }
   if v > M.CURRENT then res.status = "newer"; return res end
-  if v == M.CURRENT then res.status = "current"; return res end
-  -- the backup first
-  local old = sys.readf(st.path)
-  if old and ctx.backup_dir then
-    sys.mkdir(ctx.backup_dir)
-    sys.writef(ctx.backup_dir .. "/" .. st.path:match("[^/]+$") .. ".v" .. v, old)
-  end
-  local text = old or ""
-  local cmds = {}
-  local function q(s) return "'" .. tostring(s):gsub("'", "'\\''") .. "'" end
-  local function edit(sec, typ, opt, val)
-    if not (sec:match("^[%w_]+$") and typ:match("^[%w_]+$") and opt:match("^[%w_]+$")) or tostring(val):find("['\n]") then error("bad option") end
-    if st.src == "uci" then
-      if not S.find(st, sec) and not cmds[sec] then cmds[#cmds + 1] = "uci -q set lookout." .. sec .. "=" .. typ; cmds[sec] = true end
-      cmds[#cmds + 1] = "uci -q set lookout." .. sec .. "." .. opt .. "=" .. q(val)
-    else
-      text = C.conf_set(text, typ, sec, opt, tostring(val))
-    end
-  end
+  if v == M.CURRENT then res.status = "current"; turso_env(ctx, res.notes); return res end
   local ok, err = pcall(function()
-    for n = v + 1, M.CURRENT do M.STEPS[n](edit, st, ctx, res.notes) end
-    edit("main", "lookout", "config_version", tostring(M.CURRENT))
+    for n = v + 1, M.CURRENT do M.STEPS[n](st, ctx, res.notes) end
+    S.set(st, "main", "lookout", "config_version", tostring(M.CURRENT))
   end)
   if not ok then res.status = "failed"; res.why = tostring(err); return res end
-  if st.src == "uci" then
-    cmds[#cmds + 1] = "uci -q commit lookout"
-    local r = sys.exec(table.concat(cmds, " && "))
-    if not (r == 0 or r == true) then res.status = "failed"; res.why = "uci"; return res end
-  elseif not sys.writef(st.path, text) then
-    res.status = "failed"; res.why = "cannot write " .. st.path; return res
-  end
+  local okc, why = S.commit(st, ctx.backup_dir, "v" .. v)
+  if not okc then res.status = "failed"; res.why = why; return res end
   res.to, res.status = M.CURRENT, "migrated"
+  turso_env(ctx, res.notes)
   return res
 end
 

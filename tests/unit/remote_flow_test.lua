@@ -43,7 +43,7 @@ T.test("remote flow: tailscale check on opkg estimates the installed size", with
   T.ok(chk.install.estimated)
   T.eq(chk.install.manager, "opkg")
   T.ok(chk.install.download_bytes >= 8929132)
-  T.eq(chk.install.installed_bytes, chk.install.download_bytes * C.OPKG_SIZE_FACTOR)
+  T.eq(chk.install.installed_bytes, chk.install.download_bytes * require("lookout.platform").OPKG_SIZE_FACTOR)
 end))
 
 T.test("remote flow: refusals (low memory, offline, no TUN, no space, vendor firmware)", function()

@@ -41,15 +41,10 @@ local function rel_version(s)
   return tonumber(a), tonumber(b)
 end
 
--- package manager command for a fix, or nil on vendor firmware (nothing can be installed).
--- Vendor firmware: a profile that is not generic and does not extend it.
-local vendor_fw = false
-local function pkg(router, name)
-  if vendor_fw then return nil end
-  local a = rel_version(router.release_version)
-  if not a then return nil end
-  return (a >= 25 and "apk add " or "opkg install ") .. name
-end
+-- package manager command for a fix (platform.lua), or nil on vendor firmware (nothing can be installed)
+local PL = require "lookout.platform"
+local platform
+local function pkg(name) return platform and platform:install_cmd(name) or nil end
 
 -- the measured byte coverage (analytics/coverage.lua state) on the flows.offload check: ok at
 -- 90 % and above, degraded below (partial_coverage, low_coverage), acct_off when conntrack keeps
@@ -80,7 +75,7 @@ end
 -- OpenWrt profile, any entry for vendor firmware (a profile without firmware.openwrt)
 local function tested_here(P, r)
   if not P.tested or #P.tested == 0 then return false end
-  if not (P.firmware and P.firmware.openwrt) then return true end
+  if PL.declared(P) == "vendor" then return true end
   local mm = tostring(r.release_version or ""):match("^(%d+%.%d+)")
   if not mm then return false end
   for _, t in ipairs(P.tested) do
@@ -152,7 +147,7 @@ function M.run(ctx)
   local probes, dets, names = caps.select(ctx)
   local router = M.identity(cfg, probes.system)
   local P = cfg.P or {}
-  vendor_fw = router.profile.id ~= "generic" and P.extends ~= "generic"
+  platform = PL.open({ cfg = cfg })
   local checks = {}
   local function add(c) checks[#checks + 1] = c; return c end
   local function safe(fn, ...) local ok, a, b = pcall(fn, ...); if ok then return a, b end; return nil, "error" end
@@ -181,7 +176,7 @@ function M.run(ctx)
   -- Wi-Fi
   local radios = safe(probes.wifi.radios, probes.wifi) or {}
   add(#radios > 0 and check("wifi.radios", "wifi", "ok", nil, probes.wifi.SRC, #radios) or check("wifi.radios", "wifi", "unavailable", "no_radios"))
-  local ws = add(from_detect("wifi.stations", "wifi", det_of(dets, "wifi"), probes.wifi.SRC, probes.wifi.SRC, pkg(router, "iw")))
+  local ws = add(from_detect("wifi.stations", "wifi", det_of(dets, "wifi"), probes.wifi.SRC, probes.wifi.SRC, pkg("iw")))
   ws.retries = ws.status == "ok" and probes.wifi.RETRIES or nil
 
   -- connections
@@ -237,7 +232,7 @@ function M.run(ctx)
   -- actions
   add(from_detect("fw.block", "actions", det_of(dets, "fw"), probes.fw.SRC, probes.fw.SRC))
   local tcpd = sys.exists("/usr/sbin/tcpdump") or sys.exists("/usr/bin/tcpdump")
-  add(tcpd and check("capture.tool", "actions", "ok", nil, "tcpdump") or check("capture.tool", "actions", "unavailable", "tcpdump_missing", nil, pkg(router, "tcpdump-mini")))
+  add(tcpd and check("capture.tool", "actions", "ok", nil, "tcpdump") or check("capture.tool", "actions", "unavailable", "tcpdump_missing", nil, pkg("tcpdump-mini")))
 
   -- discovery, crash, map, sync, IPv6
   add(sys.exists(cfg.data_dir .. "/mdns.off") and check("mdns.socket", "discovery", "unavailable", "off") or check("mdns.socket", "discovery", "ok", nil, "lookout"))
@@ -262,7 +257,7 @@ function M.run(ctx)
       or check("sys.ram", "system", "degraded", mb < 64 and "very_low_ram" or "low_ram", "meminfo", mb))
   add(router.cpus and check("sys.cpu", "system", "ok", nil, "cpuinfo", router.cpus) or check("sys.cpu", "system", "degraded", "unknown"))
   add(sys.time() > 1704067200 and check("sys.clock", "system", "ok") or check("sys.clock", "system", "degraded", "clock_unset"))
-  add(sys.stat("/etc/ssl/certs") and check("sys.runtime", "system", "ok") or check("sys.runtime", "system", "degraded", "no_ca_certs", nil, pkg(router, "ca-bundle")))
+  add(sys.stat("/etc/ssl/certs") and check("sys.runtime", "system", "ok") or check("sys.runtime", "system", "degraded", "no_ca_certs", nil, pkg("ca-bundle")))
 
   -- hardware tier and topology
   local tier = not router.ram_bytes and "standard" or (mb >= 256 and (router.cpus or 2) >= 2) and "full" or mb >= 128 and "standard" or "light"

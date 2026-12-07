@@ -82,7 +82,7 @@ M.COMMANDS = {
   end },
 }
 
--- health items from the stored settings (no commands beyond `uci show` and a few file checks)
+-- health items from the stored settings (no commands, a few file checks)
 function M.health_items(E, now)
   local sys = E.sys
   local out = {}
@@ -127,7 +127,7 @@ function M.new(ctx)
     local mod = M.mod(a.kind)
     local st = mod.status(E)
     if st.installed and not st.managed then return nil, "outside" end
-    if C.firmware(E) == "vendor" then return nil, "vendor_firmware" end
+    if C.platform(E).firmware == "vendor" then return nil, "vendor_firmware" end
     return start("apply", a.kind, { options = a.options or {}, consents = a.consents or {}, token = a.token, hostname = a.hostname }, req.id)
   end
 
@@ -168,8 +168,8 @@ function M.new(ctx)
   -- them), so the dashboard's Health items follow within a cycle
   local last, seen = 0, nil
   local function settings_mtime()
-    local s = E.sys
-    local st = (E.uci and s.stat("/etc/config/lookout")) or s.stat(E.base .. "/lookout.conf")
+    local _, path = require("lookout.settings").where(E.base, E.sys)
+    local st = E.sys.stat(path)
     return st and st.mtime
   end
   function R.tick(now)

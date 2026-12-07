@@ -31,18 +31,19 @@ local sys = require "lookout.sys"
 local EDGE = require "lookout.edge"
 local jsonc = sys.json
 local CONFIG = require "lookout.config"
-local cfg = CONFIG.load({ base = BASE, quick = true })
+local RUNTIME = require("lookout.runtime").open(BASE, { quick = true })
+local cfg = RUNTIME.cfg
 require("lookout.store").attach(cfg)   -- the collector's storage mode: RAM data dir, or a missing USB stick's redirect
 local DATA = cfg.data_dir
 local RUN = cfg.run_dir
 -- helper scripts need the paths when they are not the defaults (as in lookoutd.lua)
-local SCRIPTENV = (RUN ~= "/tmp/lookout" and ("LOOKOUT_RUN=" .. RUN .. " ") or "") .. (DATA ~= BASE .. "/data" and ("LOOKOUT_DATA=" .. DATA .. " ") or "")
+local SCRIPTENV = RUNTIME.scriptenv
 local readf = sys.readf
 local function keyfile() return CONFIG.key_path(cfg) end
 local function thekey() return (readf(keyfile()) or ""):gsub("%s", "") end
 
 -- the probe object the collector chose for a domain (plan section 4)
-local probe = require("lookout.actions").prober(cfg, BASE, SCRIPTENV)
+local function probe(dom) return RUNTIME:probe(dom) end
 
 -- privileged actions: run here as root; unprivileged, queued for the root collector.
 -- LOOKOUT_API_SPOOL=1 forces the queue and LOOKOUT_API_WAIT the wait (tests); a request cannot set them.
