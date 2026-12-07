@@ -61,4 +61,8 @@ if [ -f "$1" ]; then python3 dev/check-schema.py --also "$@" || rc=1; else pytho
 if [ -n "$LIBSQL" ] && command -v node >/dev/null && [ "$NARGS" -eq 0 ]; then
   node dev/test-worker.mjs "http://127.0.0.1:$(cat "$also/standin.port")" || rc=1
 fi
+# the browser modules (www/call.js, kit.js redaction, model.js on the goldens) in Node; no npm packages
+if command -v node >/dev/null && [ "$NARGS" -eq 0 ]; then
+  node dev/test-ui.mjs || rc=1
+fi
 exit $rc
