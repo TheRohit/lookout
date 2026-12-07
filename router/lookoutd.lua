@@ -441,20 +441,22 @@ do local ok, err = pcall(G.geoinit); if not ok then warn("geo: ", err) end; pcal
 do local ok, err = pcall(GP.hintsinit); if ok then ok, err = pcall(GP.prload) end; if not ok then warn("geohints: ", err) end end
 do local ok, err = pcall(I.boot); if not ok then warn("insights boot: ", err) end end
 
--- the command spool (spool.lua, plan 10): the actions, and the setup wizard's steps (setupd.lua)
+-- the command spool (spool.lua, plan 10): every feature's root actions (commands.lua: the
+-- dashboard's, cloud sync's, the setup wizard's steps, remote access's), queued by api.lua when it
+-- runs unprivileged (package install). A name two features claim stops the merge (a code bug).
 -- (not in replay: the golden traces stay as they were)
 local SPOOL = require "lookout.spool"
 local SPATHS, HANDLERS
 if not sys.replay then
   SPATHS = SETUPD.paths(cfg)
-  -- the dashboard's write actions, queued by api.lua when it runs unprivileged (package install)
-  HANDLERS = require("lookout.actions").new({ cfg = cfg, base = BASE, data = DATA, run = RUN, scriptenv = SCRIPTENV,
-                                              probe = function(dom) return PR[dom] end })
-  for k, v in pairs(SETUPD.handlers({ cfg = cfg, base = BASE, run = RUN, refresh = run_doctor,
-                                      report = function() return L.report or {} end, probes = function() return L.probes or {} end })) do HANDLERS[k] = v end
-  -- remote access: long work starts as remote-job.lua in the background
+  -- remote access: long work starts as remote-job.lua in the background; its tick needs the same object
   local okR, r = pcall(function() return require("lookout.remote.handlers").new({ cfg = cfg, base = BASE, data = DATA, run = RUN, scriptenv = SCRIPTENV }) end)
-  if okR then REMOTE = r; for k, v in pairs(r.handlers) do HANDLERS[k] = v end else warn("remote: ", r) end
+  if okR then REMOTE = r else warn("remote: ", r) end
+  local okH, H, errs = pcall(require("lookout.commands").handlers,
+    { cfg = cfg, base = BASE, data = DATA, run = RUN, scriptenv = SCRIPTENV, probe = function(dom) return PR[dom] end,
+      refresh = run_doctor, report = function() return L.report or {} end, probes = function() return L.probes or {} end },
+    { ["lookout.remote.handlers"] = REMOTE and REMOTE.handlers or {} })
+  if okH then HANDLERS = H; for _, e in ipairs(errs) do warn("commands: ", e) end else HANDLERS = {}; warn("commands: ", H) end
   if not sys.lstat(RUN .. "/" .. SPOOL.CMD) then sys.mkdir(RUN .. "/" .. SPOOL.CMD) end
 end
 

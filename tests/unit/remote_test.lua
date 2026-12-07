@@ -8,7 +8,7 @@ local TS = require "lookout.remote.tailscale"
 local CF = require "lookout.remote.cloudflare"
 local V = require "lookout.remote.verify"
 local PINS = require "lookout.remote.pins"
-local SPOOL = require "lookout.spool"
+local CMD = require "lookout.commands"
 
 local SB = require "sandbox"
 local b64, TOKEN = SB.b64, SB.TOKEN
@@ -151,17 +151,17 @@ T.test("remote: pinned static cloudflared builds", function()
   T.match(PINS.pick("aarch64").url, "^https://github%.com/cloudflare/cloudflared/releases/download/" .. PINS.VERSION:gsub("%.", "%%.") .. "/cloudflared%-linux%-arm64$")
 end)
 
-T.test("remote: spool validates remote actions", function()
-  T.ok(SPOOL.validate("remote_apply", { kind = "tailscale", options = { dashboard = true, ssh = false }, consents = { "install" } }))
-  T.ok(not SPOOL.validate("remote_apply", { kind = "zerotier" }), "unknown kind")
-  T.ok(not SPOOL.validate("remote_apply", { kind = "tailscale", consents = { "everything" } }), "unknown consent")
-  T.ok(not SPOOL.validate("remote_apply", { kind = "cloudflare", token = "abc; reboot" }), "token characters")
-  T.ok(not SPOOL.validate("remote_apply", { kind = "tailscale", options = { expose = "public" } }), "expose")
-  T.ok(SPOOL.validate("remote_job", { kind = "cloudflare", verb = "run_anyway" }))
-  T.ok(not SPOOL.validate("remote_job", { kind = "cloudflare", verb = "rm" }), "verb")
-  T.ok(SPOOL.validate("remote_authkey", { kind = "tailscale", job = "abc-1", authkey = "tskey-auth-abc123" }))
-  T.ok(not SPOOL.validate("remote_authkey", { kind = "tailscale", job = "../x", authkey = "tskey-auth-abc123" }), "job id")
-  T.ok(SPOOL.validate("remote_logs", { kind = "tailscale" }))
+T.test("remote: the remote actions validate their arguments", function()
+  T.ok(CMD.validate("remote_apply", { kind = "tailscale", options = { dashboard = true, ssh = false }, consents = { "install" } }))
+  T.ok(not CMD.validate("remote_apply", { kind = "zerotier" }), "unknown kind")
+  T.ok(not CMD.validate("remote_apply", { kind = "tailscale", consents = { "everything" } }), "unknown consent")
+  T.ok(not CMD.validate("remote_apply", { kind = "cloudflare", token = "abc; reboot" }), "token characters")
+  T.ok(not CMD.validate("remote_apply", { kind = "tailscale", options = { expose = "public" } }), "expose")
+  T.ok(CMD.validate("remote_job", { kind = "cloudflare", verb = "run_anyway" }))
+  T.ok(not CMD.validate("remote_job", { kind = "cloudflare", verb = "rm" }), "verb")
+  T.ok(CMD.validate("remote_authkey", { kind = "tailscale", job = "abc-1", authkey = "tskey-auth-abc123" }))
+  T.ok(not CMD.validate("remote_authkey", { kind = "tailscale", job = "../x", authkey = "tskey-auth-abc123" }), "job id")
+  T.ok(CMD.validate("remote_logs", { kind = "tailscale" }))
 end)
 
 

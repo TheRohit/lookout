@@ -14,15 +14,12 @@ local cfg = require("lookout.config").load({ base = base })
 local C = require "lookout.remote.common"
 local JOBS = require "lookout.remote.jobs"
 local E = C.env({ sys = sys, cfg = cfg, base = base, run = sys.getenv("LOOKOUT_RUN") or cfg.run_dir })
-if not JOBS.validid(id) then io.stderr:write("remote-job: bad id\n"); os.exit(2) end
+if not require("lookout.jobs").validid(id) then io.stderr:write("remote-job: bad id\n"); os.exit(2) end
 local ok, err = pcall(JOBS.run, E, id)
 if not ok then
   -- a bug: record it on the job so the page does not wait forever
-  local j = JOBS.read(E, id)
-  if j and not j.done then
-    j.done, j.ok, j.error = true, false, "failed: " .. C.mask(tostring(err)):sub(1, 200)
-    sys.writef(E.rdir .. "/job-" .. id .. ".json", sys.json.stringify(j))
-    sys.remove(E.rdir .. "/" .. j.kind .. ".lock")
-  end
+  local S = JOBS.store(E)
+  local j = S:read(id)
+  if j and not j.done then S:finish(j, false, "failed: " .. C.mask(tostring(err)):sub(1, 200)) end
   os.exit(1)
 end

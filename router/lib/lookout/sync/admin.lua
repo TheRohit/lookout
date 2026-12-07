@@ -14,6 +14,8 @@
 --   remove(cfg, body) -> { ok }
 --   hello(cfg) / history(cfg, from) -> the Worker's /lt/hello and /lt/days answers | nil, status, why
 --   peek(cfg, from?) -> the cached hello / days answer, or nil (no token needed)
+--   COMMANDS, KINDS, handlers(ctx)   the root actions (commands.lua): saving, removing and testing
+--                                    (token files, the config) and the history read-back (a token)
 local sys = require "lookout.sys"
 local json = sys.json
 local LV = require "lookout.sync.levels"
@@ -323,6 +325,85 @@ function M.history(cfg, from)
   local v, w = cached(cfg, "days-" .. from, function() return LIB.history(s, SINKS.read_token(s), rid(cfg), from, cfg.run_dir) end)
   if not v then return nil, "502 Bad Gateway", w end
   return v
+end
+
+------------------------------------------------------------------ root actions (commands.lua)
+-- A destination draft as Settings → Cloud sync sends it. Only these fields, each typed and
+-- shape-checked here; sinks.check() checks them again, with the config, before anything is saved.
+M.KINDS = {}
+local K = M.KINDS
+local SINK_TEXT = { label = 40, url = 300, header = 300 }
+function K.sinkid(v)
+  if type(v) == "string" and #v >= 1 and #v <= 24 and v:match("^[%w_]+$") then return v end
+  return nil, "id"
+end
+function K.sink(v)
+  if type(v) ~= "table" then return nil, "sink" end
+  local o = {}
+  if v.id ~= nil then local id = K.sinkid(v.id); if not id then return nil, "id" end; o.id = id end
+  if v.type ~= nil then
+    if type(v.type) ~= "string" or not SINKS.TYPES[v.type] then return nil, "type" end
+    o.type = v.type
+  end
+  for k, max in pairs(SINK_TEXT) do
+    local x = v[k]
+    if x ~= nil then
+      if type(x) ~= "string" or #x > max or x:find("[%c\\]") then return nil, k end
+      o[k] = x
+    end
+  end
+  if o.url and o.url ~= "" and not SINKS.parse_url(o.url) then return nil, "url" end
+  if v.level ~= nil then
+    local l = LV.norm(v.level)
+    if not l then return nil, "level" end
+    o.level = l
+  end
+  if v.interval ~= nil then
+    local n = tonumber(v.interval)
+    if not n or n ~= n or n < 0 or n > 1e7 then return nil, "interval" end
+    o.interval = math.floor(n)
+  end
+  if v.enabled ~= nil then
+    if v.enabled == true or v.enabled == false then o.enabled = v.enabled
+    elseif v.enabled == "1" or v.enabled == "0" then o.enabled = v.enabled == "1"
+    else return nil, "enabled" end
+  end
+  return o
+end
+-- a token or shared secret: what sinks.save() accepts (no spaces or control characters)
+function K.token(v)
+  if type(v) == "string" and #v >= 1 and #v <= 4096 and not v:find("[%c%s]") then return v end
+  return nil, "token"
+end
+-- saving or removing: 400 when it did not happen (a consent asked for is not a failure)
+local function saved(o)
+  if o.ok and type(o.result) == "table" and o.result.ok == false and not o.result.need_consent then return "400 Bad Request", o.result end
+end
+M.COMMANDS = {
+  sync_apply = { args = { sink = "sink", token = "token?", consents = "consents?" }, reply = saved },
+  sync_remove = { args = { id = "sinkid", forget_queue = "bool?" }, reply = saved },
+  sync_test = { args = { sink = "sink", token = "token?" } },
+  -- the Worker's answer as it came, or its status and error
+  sync_history = { args = { from = "date?" }, reply = function(o)
+    if not o.ok or type(o.result) ~= "table" then return nil end
+    if o.result.status then return o.result.status, { error = o.result.error } end
+    return "200 OK", o.result.answer or {}
+  end },
+}
+
+function M.handlers(ctx)
+  local cfg = ctx.cfg
+  return {
+    sync_apply = function(a) return M.apply(cfg, a) end,
+    sync_remove = function(a) return M.remove(cfg, a) end,
+    sync_test = function(a) return M.test(cfg, a.sink, a.token) end,
+    sync_history = function(a)
+      local v, st, why
+      if a.from then v, st, why = M.history(cfg, a.from) else v, st, why = M.hello(cfg) end
+      if not v then return { status = st, error = why } end
+      return { answer = v }
+    end,
+  }
 end
 
 return M

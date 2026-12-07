@@ -29,7 +29,8 @@ T.test("setup code: 128 bits as 26 Crockford base32 characters, printed in group
   T.eq(CODE.pretty(c), "7kq2m-9xd4w-fpr3t-zh8cn-v6jep2")
   T.eq(CODE.norm("7kq2m-9xd4w fpr3t-zh8cn-v6jep2"), c)
   T.eq(CODE.norm("o1L"), "011")                      -- O, I, L read as 0, 1, 1
-  T.ok(CODE.same(c, c)); T.ok(not CODE.same(c, c:sub(1, 25) .. "3")); T.ok(not CODE.same("", ""))
+  local same = require("lookout.edge").same
+  T.ok(same(c, c)); T.ok(not same(c, c:sub(1, 25) .. "3")); T.ok(not same("", ""))
 end)
 
 T.test("setup code file: mode 600, the old 32-hex format reads as no code", function()
@@ -470,6 +471,38 @@ T.test("lookoutd before setup records nothing; an old install migrates and recor
   T.ok(sys.exists(b2 .. "/run/state.json"), "records: " .. o)
   T.ok(T.readf(b2 .. "/lookout.conf"):find("option state 'complete'", 1, true))
   T.ok(T.readf(b2 .. "/lookout.conf"):find("option config_version '1'", 1, true))
+end)
+
+T.test("setupd: a job lives in the job store, so retry and skip work after lookout restarts", function()
+  local b = install()
+  local cfg = require("lookout.config").load({ base = b, quick = true })
+  local SD = require "lookout.setupd"
+  local function handlers() return SD.handlers({ cfg = cfg, base = b, run = cfg.run_dir, report = function() return REPORT end, probes = function() return {} end }) end
+  local JS = SD.jobs(SD.paths(cfg))
+  -- what an apply left behind: an optional step failed, the restart waits for it; the draft
+  -- (password included) waits in the store's private directory
+  local j = assert(JS:create("0123abcd", "setup", { steps = { { id = "install:iw", text = "Install iw", status = "failed", detail = "no network" },
+                                                           { id = "restart", text = "Restart", status = "pending", detail = "Waits for the steps that failed." } } }))
+  j.done = true; JS:save(j)
+  T.ok(JS:put_secret("0123abcd", { draft = SETUP.clean_draft(draft({ password = "correct-horse-1", dir = b .. "/data" })) }))
+  T.ok(not T.readf(b .. "/run/setup/job-0123abcd.json"):find("correct-horse", 1, true), "the job file never holds the password")
+  -- a new collector: no memory of the job, and it is not "restarted" away
+  local H = handlers()
+  T.eq(JS:read("0123abcd").error, nil)
+  SD.restart_wanted = false
+  local r = assert(H.setup_skip({ job = "0123abcd" }))
+  T.eq(r.done, true); T.eq(r.ok, true, json.stringify(r.steps))
+  T.eq(r.steps[1].status, "skipped"); T.eq(r.steps[2].status, "ok")
+  T.eq(SD.restart_wanted, true); SD.restart_wanted = false
+  T.eq(require("lookout.config").load({ base = b, quick = true }).setup_state, "complete")
+  T.eq(JS:take_secret("0123abcd"), nil, "finished: the draft and its password are gone")
+  T.eq(select(2, H.setup_retry({ job = "feedbeef" })), "no such job; apply again")
+  -- a job the last collector was running when it stopped: finished as stopped, not left spinning
+  local k = assert(JS:create("0123abce", "setup", { steps = { { id = "write_config", text = "Save", status = "running" } } }))
+  k.pid = tonumber(T.sh("sh -c 'echo $$'"):match("%d+")); JS:save(k)
+  handlers()
+  local pub = SETUP.job_public(JS:read("0123abce"))
+  T.eq(pub.done, true); T.eq(pub.ok, false); T.eq(pub.error, "stopped")
 end)
 
 T.test("health: changes since setup become banner items with the wizard step", function()
