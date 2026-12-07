@@ -107,6 +107,7 @@ end)
 
 T.test("doctor: clear message and basic checks while lib/lookout/doctor.lua is missing", function()
   local d = base()
+  os.remove(d .. "/lib/lookout/doctor.lua")
   local o = cli(d, "doctor")
   T.match(o, "detection engine %(lib/lookout/doctor.lua%) is not part of this build yet")
   T.match(o, "basic checks:"); T.match(o, "ok%s+lua%s+Lua 5.1")
@@ -134,6 +135,16 @@ return M
   T.match(o, "fix: Install it."); T.match(o, "apk add tcpdump%-mini")
   local j = cli(d, "doctor --json")
   T.eq(require("lookout.sys").json.parse(j).router.model, "Test Router")
+end)
+
+T.test("doctor: the real engine runs against this system and prints a report", function()
+  local d = base()
+  local o = cli(d, "doctor")
+  T.no_match = T.no_match or function(a, pat) assert(not tostring(a):find(pat), "unexpected " .. pat) end
+  T.no_match(o, "basic checks"); T.no_match(o, "doctor failed")
+  local j = cli(d, "doctor --json")
+  local rep = require("lookout.sys").json.parse(j)
+  T.eq(type(rep.checks), "table", "report has checks")
 end)
 
 T.test("doctor: a doctor.lua that fails to load is reported, basic checks still run", function()

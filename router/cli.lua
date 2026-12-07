@@ -255,11 +255,19 @@ local function doctor(a)
   local run = D.run or D.report or D.detect
   if type(run) ~= "function" then err("lib/lookout/doctor.lua has no run() function; showing basic checks only."); return basic_checks() == 0 and 0 or 1 end
   local cfg = cfgload()
-  local okr, rep = pcall(run, { cfg = cfg, sys = sys, full = true })
+  -- the same context lookoutd.lua builds at start-up (vendor modules answer vendor-only checks)
+  local vendor = {}
+  for _, m in ipairs(cfg.vendor or {}) do local okv, v = pcall(require, m); if okv and type(v) == "table" then vendor[#vendor + 1] = v end end
+  local function vcall(fn, ...) for _, v in ipairs(vendor) do if v[fn] then local x, y = v[fn](...); if x ~= nil then return x, y end end end end
+  local run_dir, data_dir = cfg.run_dir or "/tmp/lookout", cfg.data_dir or (BASE .. "/data")
+  local scriptenv = (run_dir ~= "/tmp/lookout" and ("LOOKOUT_RUN=" .. run_dir .. " ") or "") .. (data_dir ~= BASE .. "/data" and ("LOOKOUT_DATA=" .. data_dir .. " ") or "")
+  local okr, rep = pcall(run, { cfg = cfg, sys = sys, full = true, vcall = vcall, vendor = vendor, base = BASE, scriptenv = scriptenv, probes = {} })
   if not okr or type(rep) ~= "table" then err("doctor failed: ", tostring(rep)); return 1 end
   if a.json then say(sys.json.stringify(rep, true)); return 0 end
-  local bad
-  if type(D.text) == "function" then local t = D.text(rep); io.write(t, t:sub(-1) == "\n" and "" or "\n"); bad = 0
+  local bad = 0
+  if type(D.text) == "function" then
+    local t = D.text(rep); io.write(t, t:sub(-1) == "\n" and "" or "\n")
+    for _, c in ipairs(rep.checks or {}) do local st = tostring(c.status or "?"); if st ~= "ok" and st ~= "info" then bad = bad + 1 end end
   else bad = render(rep) end
   return bad == 0 and 0 or 1
 end
