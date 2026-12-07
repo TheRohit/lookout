@@ -5,6 +5,8 @@
 # goes to the local dashboard, else the probe nonce file in $FAKE_RUN/remote is checked here.
 # Everything else goes to the real curl (curl.real).
 F="$FAKE_ROOT/var/fake"
+# end to end the collector's environment can't be set, so the forward target can be a file too
+[ -n "${FAKE_VERIFY_FORWARD:-}" ] || FAKE_VERIFY_FORWARD=$(cat "$F/verify.forward" 2>/dev/null)
 url=""; out=/dev/null; prev=""
 for a in "$@"; do case "$prev" in -o) out=$a ;; esac; case "$a" in https://*) url=$a ;; esac; prev=$a; done
 real() { for r in /usr/bin/curl.real; do [ -x "$r" ] && exec "$r" "$@"; done; echo "fake curl: no real curl" >&2; exit 2; }
