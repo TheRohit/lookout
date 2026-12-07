@@ -285,7 +285,7 @@ function M.build(L, x)
     history = { h1 = P.h1, d1 = P.d1, w1 = P.w1, m1 = P.m1, totals = tot },
     days = Days.list(), events = P.events,
     sync = { on = ss.on, queued = ss.queued, last_ok = ss.last_ok, err = ss.err },
-    setup = setup, health = ST.health(), vendor = vendor,
+    setup = setup, health = ST.health(L.setup_health), vendor = vendor,
   }
   -- per-app bytes today, measured from connection byte deltas; only while caps.flow_bytes.ok
   -- (otherwise app figures are the estimated ones: lookups and open connections)

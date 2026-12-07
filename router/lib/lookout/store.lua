@@ -202,7 +202,8 @@ function M.days() return tonumber(cfg and cfg.history_days) or (short() and 7 or
 function M.insights_days() return tonumber(cfg and cfg.insights_days) or (short() and 7 or 35) end
 
 ------------------------------------------------------------------ health (plan 16.8)
-function M.health()
+-- extra: more items (lookoutd's setup health: setupd.health), appended after the storage ones
+function M.health(extra)
   local h = {}
   if S.fallback then
     h[#h + 1] = { id = "storage_missing", level = "error", since = S.since,
@@ -215,6 +216,7 @@ function M.health()
       text = string.format("More than %d MB written to storage today; periodic saves are stretched until midnight.", math.floor(M.budget_bytes() / 1048576)),
       fix = "Raise the daily write budget in Settings → Storage, or keep history on a USB stick." }
   end
+  for _, x in ipairs(extra or {}) do h[#h + 1] = x end
   return h
 end
 

@@ -1,7 +1,7 @@
 #!/usr/bin/lua
 -- lookout web handler for firmware without uhttpd. busybox tcpsvd runs one copy per
 -- connection with the socket on stdin/stdout:  tcpsvd <lan ip> 8080 lua httpd.lua
--- Serves www/ as static files and /api/x through api.lua (in-process).
+-- Serves www/ as static files and /api/x, /api/setup/* through api.lua (in-process).
 -- Some vendor firmware ships a patched mini_httpd (vendor routes, referer checks, forced
 -- CSP), so lookout doesn't use it. A standalone helper: it talks to the socket with nixio
 -- directly (the sys.lua rule covers lookoutd.lua, api.lua and lib/lookout/).
@@ -50,8 +50,10 @@ local function peer()
 end
 
 -- API
-if path == "/api/x" then
-  local env = { REMOTE_ADDR = os.getenv("TCPREMOTEIP") or (query:find("op=state", 1, true) or query:find("op=wifi", 1, true) or query == "") and peer() or nil, QUERY_STRING = query, HTTP_COOKIE = hdr.cookie, REQUEST_METHOD = method, CONTENT_LENGTH = hdr["content-length"],
+-- /api/x, and the setup wizard's /api/setup/<name> (as uhttpd runs www/api/setup: SCRIPT_NAME and PATH_INFO)
+local setup_call = path:match("^/api/setup(/[%w_]+)/?$")
+if path == "/api/x" or setup_call then
+  local env = { SCRIPT_NAME = setup_call and "/api/setup" or "/api/x", PATH_INFO = setup_call, REMOTE_ADDR = os.getenv("TCPREMOTEIP") or (query:find("op=state", 1, true) or query:find("op=wifi", 1, true) or query == "") and peer() or nil, QUERY_STRING = query, HTTP_COOKIE = hdr.cookie, REQUEST_METHOD = method, CONTENT_LENGTH = hdr["content-length"],
                 HTTP_X_LOOKOUT = hdr["x-lookout"], HTTP_X_FORWARDED_PROTO = hdr["x-forwarded-proto"], CONTENT_TYPE = hdr["content-type"], HTTP_ORIGIN = hdr.origin }
   local getenv, write = os.getenv, io.write
   os.getenv = function(k) local v = env[k]; if v ~= nil then return v end; return getenv(k) end

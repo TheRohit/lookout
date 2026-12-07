@@ -36,6 +36,32 @@ do
   if cfg.snapshot_dir and cfg.snapshot_dir:sub(1, #base + 1) ~= base .. "/" then sys.add_own("SNAP", cfg.snapshot_dir) end
 end
 
+-- start over in place (same pid: procd and the tarball's pid file keep following it), after setup
+local function restart_self() return sys.reexec(arg and arg[-1] or "lua", arg and arg[0] or (cfg.base .. "/lookoutd.lua")) end
+
+-- Phase 7 (plan 16): settings file versions first (migrate.lua; an install from before setup
+-- existed is marked complete there and never sees the wizard). Then, until setup is complete,
+-- lookoutd records nothing: setupd.serve only answers the wizard through the command spool, and
+-- starts lookoutd over once the wizard's last step is done. Never in replay or one-shot mode.
+local SETUPD = require "lookout.setupd"
+local MIGRATED
+if not sys.replay and not cfg.oneshot then
+  local p = SETUPD.paths(cfg)
+  local ok, r = pcall(require("lookout.migrate").run, cfg.base, { data_dir = cfg.data_dir, key_file = cfg.key_file, backup_dir = p.backup, web_group = p.web_group })
+  MIGRATED = ok and r or { status = "failed", why = tostring(r) }
+  if MIGRATED.status == "failed" then io.stderr:write("lookout: settings migration failed: " .. tostring(MIGRATED.why) .. "\n") end
+  if not require("lookout.config").setup_complete(cfg) then
+    local senv = (cfg.run_dir ~= "/tmp/lookout" and ("LOOKOUT_RUN=" .. cfg.run_dir .. " ") or "") .. (cfg.data_dir ~= cfg.base .. "/data" and ("LOOKOUT_DATA=" .. cfg.data_dir .. " ") or "")
+    local res = SETUPD.serve({ cfg = cfg, base = cfg.base, run = cfg.run_dir, ticks = cfg.ticks, doctor = function()
+      local okd, rep, pr = pcall(require("lookout.doctor").run, { cfg = cfg, vcall = function() end, vendor = {}, base = cfg.base, scriptenv = senv, probes = {} })
+      if okd then return rep, pr end
+      io.stderr:write("lookout: doctor: " .. tostring(rep) .. "\n")
+    end })
+    if res == "restart" then restart_self() end
+    return
+  end
+end
+
 local BASE    = cfg.base
 local DATA    = cfg.data_dir
 local RUN     = cfg.run_dir
@@ -105,7 +131,12 @@ local function run_doctor()
   L.board = L.probes.system:board()
   -- storage candidates (probes/storage.lua): what kind of storage the data dir is on
   if L.probes.storage then local ok2, c = pcall(L.probes.storage.candidates, L.probes.storage); L.storage = ok2 and c or nil end
-  if not sys.replay and not ONESHOT then writef(RUN .. "/doctor.json", json.stringify(rep)) end
+  if not sys.replay and not ONESHOT then
+    writef(RUN .. "/doctor.json", json.stringify(rep))
+    -- banner items: what changed since setup (setupd.health against the report saved at setup)
+    local okh, h = pcall(SETUPD.health, rep, loadjson(SETUPD.paths(cfg).baseline, nil), { migrate = MIGRATED, setup_state = cfg.setup_state })
+    L.setup_health = okh and h or nil
+  end
 end
 run_doctor()
 local SP, NP, WIFI, HN, FW = PR.system, PR.net, PR.wifi, PR.hosts, PR.fw
@@ -387,6 +418,18 @@ do local ok, err = pcall(G.geoinit); if not ok then warn("geo: ", err) end; pcal
 do local ok, err = pcall(GP.hintsinit); if ok then ok, err = pcall(GP.prload) end; if not ok then warn("geohints: ", err) end end
 do local ok, err = pcall(I.boot); if not ok then warn("insights boot: ", err) end end
 
+-- the command spool (spool.lua, plan 10): the actions, and the setup wizard's steps (setupd.lua)
+-- (not in replay: the golden traces stay as they were)
+local SPOOL = require "lookout.spool"
+local SPATHS, HANDLERS
+if not sys.replay then
+  SPATHS = SETUPD.paths(cfg)
+  HANDLERS = require("lookout.actions").new({ cfg = cfg, base = BASE, data = DATA, run = RUN, scriptenv = SCRIPTENV, fw = FW, adblock = PR.adblock })
+  for k, v in pairs(SETUPD.handlers({ cfg = cfg, base = BASE, run = RUN, refresh = run_doctor,
+                                      report = function() return L.report or {} end, probes = function() return L.probes or {} end })) do HANDLERS[k] = v end
+  if not sys.lstat(RUN .. "/" .. SPOOL.CMD) then sys.mkdir(RUN .. "/" .. SPOOL.CMD) end
+end
+
 local loops = 0
 while true do
   local ok, err = pcall(step)
@@ -395,16 +438,22 @@ while true do
     if v.tick then ok, err = pcall(v.tick, now()); if not ok then warn((v.name or "vendor") .. ": ", err) end end
   end
   reload()
+  if not sys.replay then
+    ok, err = pcall(SPOOL.process, RUN, HANDLERS); if not ok then warn("spool: ", err) end
+    ok, err = pcall(SETUPD.due, SPATHS, L.probes, sys.time()); if not ok then warn("scheduled: ", err) end
+  end
   loops = loops + 1
   -- clean stop (stop.sh touches this, or LOOKOUT_TICKS cycles are done): save history and
   -- queued rows, then exit
-  if readf(RUN .. "/stop") or (cfg.ticks and loops >= cfg.ticks) then
+  if readf(RUN .. "/stop") or (cfg.ticks and loops >= cfg.ticks) or SETUPD.restart_wanted then
     sys.remove(RUN .. "/stop"); writef(DATA .. "/hist.json", json.stringify(P)); Days.save(); I.save(now(), false, true)
     if not ONESHOT then local m = {}; for k, v in pairs(dns.old) do m[k] = v end; for k, v in pairs(dns.ip2dom) do m[k] = v end; writef(RUN .. "/ipdom.json", json.stringify(m)) end
     if not ONESHOT and I.q.floor then pcall(GP.prsave, DATA .. "/geoprobe.txt") end
     if Q.SYNC and Q.pending() > 0 then Q.flush() end
     pcall(ST.snapshot, now(), true)
-    sys.remove(PIDF); break
+    sys.remove(PIDF)
+    if SETUPD.restart_wanted then restart_self() end   -- "Run setup again" finished: start over with the new settings
+    break
   end
   if viewing() then sleep(TICK)
   else for _ = 1, IDLE do sleep(1); if viewing() then break end end end  -- wake within 1 s when someone opens it

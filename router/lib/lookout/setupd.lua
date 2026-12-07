@@ -1,0 +1,206 @@
+-- setupd: the collector's side of setup (plan 16). The collector is the only part of lookout
+-- that runs as root, so every step of the wizard that changes the router runs here, asked for
+-- through the command spool (spool.lua) by /api/setup/* (setup_api.lua):
+--
+--   setup_detect {}                              run the doctor again and rebuild the inventory
+--   setup_apply  { job, draft, consents, schedule }   plan again from this side, then run the steps
+--   setup_retry  { job }                         run the failed steps of that job again
+--
+-- Files (all under <run>/setup, root:lookout 0750 on package installs, so the web server reads
+-- them and cannot write them): inventory.json (setup.inventory) and job-<id>.json (what
+-- GET /api/setup/apply?job= serves; never the password). The doctor report stays <run>/doctor.json.
+--
+-- Two places use it:
+--   * setup mode: while setup is not complete lookoutd records nothing and only runs serve(),
+--     which answers the spool once a second; after the final step it returns "restart" and
+--     lookoutd starts over in normal mode.
+--   * normal mode ("Run setup again", a Fix link): lookoutd's main loop passes handlers(ctx) to
+--     spool.process with the ordinary actions; M.restart_wanted asks it to restart.
+--
+--   paths(cfg) -> { dir, inventory, sched, baseline, backup, key, token, web_group }
+--   step_ctx(cfg, base, run, draft, probes, report, progress) -> the context setup.run_job takes
+--   handlers(ctx) -> { setup_detect, setup_apply, setup_retry }
+--     ctx = { cfg, base, run, report = fn, probes = fn, refresh = fn }
+--   serve(ctx) -> "restart" | "stop" | "running" (another collector has the pid file)
+--   due(paths, probes, now)                       the 04:00 dnsmasq restart, when it is time
+--   health(report, baseline, o) -> { { id, level, text, action? } }  items for the dashboard banner (state.health)
+local sys = require "lookout.sys"
+local json = sys.json
+local SETUP = require "lookout.setup"
+local SPOOL = require "lookout.spool"
+local C = require "lookout.config"
+local S = require "lookout.settings"
+local CODE = require "lookout.setupcode"
+local M = {}
+
+M.WEB_USER = "lookout"
+M.restart_wanted = false
+
+local function q(s) return "'" .. tostring(s):gsub("'", "'\\''") .. "'" end
+
+-- the web server's group, when this is a package install that has one
+local function web_group()
+  if S.load(nil).src ~= "uci" then return nil end
+  return ("\n" .. (sys.readf("/etc/group") or "")):find("\n" .. M.WEB_USER .. ":", 1, true) and M.WEB_USER or nil
+end
+
+function M.paths(cfg)
+  local key = C.key_path(cfg)
+  local keydir = key:match("^(.*)/[^/]+$") or cfg.data_dir
+  local run = cfg.run_dir
+  return { dir = run .. "/setup", inventory = run .. "/setup/inventory.json", sched = keydir .. "/scheduled.json",
+           baseline = keydir .. "/baseline.json", backup = keydir .. "/backup", key = key,
+           token = CODE.token_path(cfg), web_group = web_group() }
+end
+
+local function prepdir(p)
+  sys.mkdir(p.dir)
+  if p.web_group then sys.exec("chgrp " .. p.web_group .. " " .. q(p.dir) .. " && chmod 0750 " .. q(p.dir)) end
+end
+
+-- what setup.run_job needs (also `lookout setup`, which runs the steps itself as root)
+function M.step_ctx(cfg, base, run, draft, probes, report, progress)
+  local p = M.paths(cfg)
+  return { cfg = cfg, base = base, run = run, draft = draft, probes = probes, report = report,
+           settings_backup = p.backup,
+           -- the key goes to server.key_file (package installs), else into the data dir the draft chose
+           key_path = cfg.key_file or (draft and draft.storage and draft.storage.data_dir and (draft.storage.data_dir .. "/key")) or p.key, token_path = p.token, web_group = p.web_group,
+           sched_path = p.sched, baseline_path = p.baseline, progress = progress }
+end
+
+-- the API reads these: NULL markers become JSON null there (setup_api.lua)
+local function writejob(p, job) sys.writef(p.dir .. "/job-" .. job.id .. ".json", json.stringify(SETUP.job_public(job))) end
+
+function M.handlers(ctx)
+  local cfg = ctx.cfg
+  local p = M.paths(cfg)
+  local inv
+  local jobs = {}
+  local function inventory(fresh)
+    if inv and not fresh then return inv end
+    inv = SETUP.inventory({ cfg = cfg, probes = ctx.probes(), report = ctx.report(), base = ctx.base })
+    prepdir(p)
+    sys.writef(p.inventory, json.stringify(inv))
+    return inv
+  end
+  local function run(j)
+    local c = M.step_ctx(cfg, ctx.base, ctx.run, j.draft, ctx.probes(), ctx.report(), function(job) writejob(p, job) end)
+    SETUP.run_job(j.job, c)
+    writejob(p, j.job)
+    if c.restart then M.restart_wanted = true end
+    -- an installed package changes what the doctor finds (the wizard reads detect again)
+    for _, s in ipairs(j.job.steps) do
+      if s.id:match("^install:") and s.status == "ok" then if ctx.refresh then ctx.refresh() end; inventory(true); break end
+    end
+    return SETUP.job_public(j.job)
+  end
+  local H = {}
+  function H.setup_detect()
+    if ctx.refresh then ctx.refresh() end
+    local i = inventory(true)
+    return { ts = i.ts }
+  end
+  function H.setup_apply(a)
+    local st = S.setup_state(S.load(ctx.base))
+    local pl = SETUP.plan(a.draft, ctx.report(), inventory(), { state = st })
+    if not pl.valid then
+      prepdir(p)
+      sys.writef(p.dir .. "/job-" .. a.job .. ".json", json.stringify({ done = true, ok = false, steps = {}, error = "invalid", errors = pl.errors }))
+      return nil, "invalid"
+    end
+    if not a.draft.server.password and st ~= "complete" then return nil, "password" end
+    local j = { job = SETUP.job_new(a.job, pl, a.consents, a.schedule), draft = a.draft }
+    jobs = { [a.job] = j }   -- one job at a time; a new apply replaces the last one
+    prepdir(p)
+    writejob(p, j.job)
+    return run(j)
+  end
+  function H.setup_retry(a)
+    local j = jobs[a.job]
+    if not j then return nil, "no such job (lookout restarted since; apply again)" end
+    SETUP.retry(j.job)
+    writejob(p, j.job)
+    return run(j)
+  end
+  H._inventory = inventory
+  return H
+end
+
+-- setup mode: no recording; answer the spool until setup is complete (or stop is asked for)
+-- ctx = { cfg, base, run, doctor = fn() -> report, probes, ticks }
+function M.serve(ctx)
+  local RUN = ctx.run
+  local p = M.paths(ctx.cfg)
+  sys.mkdir(RUN, RUN .. "/" .. SPOOL.CMD)
+  prepdir(p)
+  local PIDF = RUN .. "/collector.pid"
+  local old = tonumber((sys.readf(PIDF) or ""):match("%d+") or "")
+  if old and old ~= sys.getpid() and sys.kill(old, 0) then return "running" end
+  sys.writef(PIDF, tostring(sys.getpid()))
+  local report, probes
+  local function refresh()
+    local r, pr = ctx.doctor()
+    if r then report = r; probes = probes or pr; sys.writef(RUN .. "/doctor.json", json.stringify(r)) end
+  end
+  refresh()
+  local H = M.handlers({ cfg = ctx.cfg, base = ctx.base, run = RUN, refresh = refresh,
+                         report = function() return report or {} end, probes = function() return probes or {} end })
+  pcall(H._inventory, true)
+  local n = 0
+  while true do
+    local ok, err = pcall(SPOOL.process, RUN, H)
+    if not ok then io.stderr:write("lookout: setup: " .. tostring(err) .. "\n") end
+    if M.restart_wanted then sys.remove(PIDF); return "restart" end
+    n = n + 1
+    if sys.readf(RUN .. "/stop") or (ctx.ticks and n >= ctx.ticks) then sys.remove(RUN .. "/stop"); sys.remove(PIDF); return "stop" end
+    sys.sleep(1)
+  end
+end
+
+-- the dnsmasq restart the wizard scheduled for 04:00 (setup.lua STEP.dns_restart), run by the
+-- collector itself: no cron entry is added
+function M.due(p, probes, now)
+  local j = sys.loadjson(p.sched, nil)
+  if type(j) ~= "table" or not tonumber(j.dns_restart) or now < tonumber(j.dns_restart) then return nil end
+  j.dns_restart = nil
+  sys.writef(p.sched, json.stringify(j))
+  local st, detail = SETUP.dns_logging_on(probes)
+  io.stderr:write("lookout: scheduled dnsmasq restart: " .. tostring(st) .. ": " .. tostring(detail) .. "\n")
+  return st, detail
+end
+
+-- banner items (state.health): what changed since setup finished, and what needs attention
+-- o = { since, migrate = migrate.run result, setup_state }
+function M.health(report, baseline, o)
+  o = o or {}
+  local out = {}
+  -- action "setup:<step>": the banner's Fix opens that wizard step (app.js hstep)
+  local function add(id, level, text, step) out[#out + 1] = { id = id, level = level, text = text, action = step and ("setup:" .. step) or nil, since = o.since } end
+  local r, b = type(report) == "table" and report or {}, type(baseline) == "table" and baseline or nil
+  if o.migrate and o.migrate.status == "newer" then
+    add("config_newer", "warn", "The settings file was written by a newer lookout. Settings stay as they are until lookout is updated.")
+  end
+  if o.setup_state == "in_progress" then add("setup_unfinished", "warn", "Setup was not finished.", "review") end
+  local rr = r.router or {}
+  if b and b.router then
+    local br = b.router
+    if br.release and rr.release and br.release ~= rr.release then
+      add("firmware_changed", "info", ("The router's firmware changed (%s, was %s). Run setup again to check what still works."):format(rr.release, br.release), "router")
+    end
+    local seen = {}
+    for _, c in ipairs(r.checks or {}) do seen[c.id] = c end
+    for _, c in ipairs(b.checks or {}) do
+      local now_c = seen[c.id]
+      if c.status == "ok" and now_c and now_c.status == "unavailable" then
+        add("lost_" .. c.id:gsub("%.", "_"), "warn", (SETUP.LABEL[c.id] or c.id) .. ": " .. tostring(now_c.summary or "no longer available."), "router")
+      end
+    end
+  end
+  for _, c in ipairs(r.checks or {}) do
+    if c.id == "sys.clock" and c.status ~= "ok" then add("clock_unset", "info", "The router's clock is not set yet. History starts when the time is known.") end
+    if c.id == "sys.ram" and c.why == "very_low_ram" then add("low_memory", "warn", "This router has very little memory. lookout keeps less history here.", "features") end
+  end
+  return out
+end
+
+return M

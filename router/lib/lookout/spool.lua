@@ -23,7 +23,7 @@
 local sys = require "lookout.sys"
 local M = {}
 
-M.MAX_BYTES = 4096     -- a request larger than this is not read
+M.MAX_BYTES = 16384    -- a request larger than this is not read (a setup draft is the largest)
 M.MAX_AGE_S = 120      -- a request older than this is dropped unexecuted (the user has given up)
 M.PER_TICK = 16        -- requests handled per collector cycle; the rest wait for the next one
 M.KEEP_S = 300         -- results are kept this long for the API to read
@@ -73,9 +73,36 @@ function KIND.num(v)
   return nil, "number"
 end
 
+-- setup (phase 7; setupd.lua runs these): a job id, the wizard's draft (setup.clean_draft checks
+-- every field and drops the rest), the consents given and when the dnsmasq restart may happen
+function KIND.job(v)
+  if type(v) == "string" and #v >= 8 and #v <= 32 and v:match("^%x+$") then return v end
+  return nil, "job"
+end
+function KIND.draft(v)
+  local d, why = require("lookout.setup").clean_draft(v)
+  if not d then return nil, "draft: " .. tostring(why) end
+  return d
+end
+function KIND.consents(v)
+  if type(v) ~= "table" then return nil, "consents" end
+  local o = {}
+  for i, c in ipairs(v) do
+    if i > 16 or type(c) ~= "string" or #c > 40 or not c:match("^[%w_:%-]+$") then return nil, "consents" end
+    o[#o + 1] = c
+  end
+  return o
+end
+function KIND.schedule(v)
+  if type(v) ~= "table" then return nil, "schedule" end
+  local w = v.dns_restart
+  if w ~= nil and w ~= "now" and w ~= "04:00" and w ~= "never" then return nil, "schedule" end
+  return { dns_restart = w }
+end
+
 -- The fixed list (plan section 10: block, unblock, kick, capture, ad block on/off/update/allow,
 -- rename, settings). A trailing "?" makes an argument optional. Arguments not listed are dropped.
--- Settings (phase 7) adds its own entry with its own validator when setup.lua exists.
+-- setup_* are the wizard's (phase 7).
 M.ACTIONS = {
   block = { mac = "mac" },
   unblock = { mac = "mac" },
@@ -88,6 +115,9 @@ M.ACTIONS = {
   wifi_save = { room = "room", band = "band?", sig = "num?", link = "num?", rt = "num?", dev = "mac?", only = "bool?" },
   wifi_del = { room = "room" },
   reload = {},
+  setup_detect = {},
+  setup_apply = { job = "job", draft = "draft", consents = "consents?", schedule = "schedule?" },
+  setup_retry = { job = "job" },
 }
 
 function M.validate(action, args)

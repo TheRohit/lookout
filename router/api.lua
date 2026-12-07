@@ -1,5 +1,6 @@
 #!/usr/bin/lua
--- lookout API (run by httpd.lua with CGI-style env). Every call needs the access key in the
+-- lookout API (run by httpd.lua with CGI-style env). /api/setup/* is the setup wizard's
+-- (lib/lookout/setup_api.lua). Every other call needs the access key in the
 -- lookout_key cookie. Ops: state, day, ins, doctor, remote, wifi, wifi_save, wifi_del, pcap, rename, block, unblock, capture,
 -- adblock, adblock_update, adblock_allow, features.
 -- Sign-in (plan 10): POST op=login { key } or { handoff } sets lookout_key as an HttpOnly,
@@ -63,6 +64,14 @@ local ctype = (os.getenv("CONTENT_TYPE") or ""):lower()
 if method == "POST" and os.getenv("HTTP_X_LOOKOUT") ~= "1" and not ctype:match("^application/json") then
   return out("403 Forbidden", { error = "header" })
 end
+-- the setup wizard's calls: /api/setup/<name> (uhttpd runs www/api/setup with PATH_INFO=/<name>;
+-- httpd.lua sets the same). lib/lookout/setup_api.lua answers them.
+local CONFIG = require "lookout.config"
+local function keyfile() return CONFIG.key_path(cfg) end
+if (os.getenv("SCRIPT_NAME") or ""):match("/api/setup$") or (os.getenv("PATH_INFO") or ""):match("^/[%w_]+/?$") then
+  return require("lookout.setup_api").handle({ cfg = cfg, base = BASE, out = out, method = method, query = q,
+    key = (readf(keyfile()) or ""):gsub("%s", ""), keyfile = keyfile })
+end
 local body = {}
 if method == "POST" then
   local n = tonumber(os.getenv("CONTENT_LENGTH") or "0") or 0
@@ -70,7 +79,7 @@ if method == "POST" then
 end
 
 -- auth
-local key = (readf(DATA .. "/key") or ""):gsub("%s", "")
+local key = (readf(keyfile()) or ""):gsub("%s", "")
 -- compare without stopping at the first difference
 local function same(a, b)
   if type(a) ~= "string" or type(b) ~= "string" or b == "" then return false end
@@ -108,6 +117,9 @@ if op == "login" then
   setcookie = cookie(key, 31536000)
   return out("200 OK", { ok = true })
 end
+-- until setup is complete the dashboard has nothing to show (the collector records nothing):
+-- app.js sends the browser to setup.html
+if not CONFIG.setup_complete(cfg) then return out("403 Forbidden", { error = "setup" }) end
 local cookies = os.getenv("HTTP_COOKIE") or ""
 local ck = cookies:match("lookout_key=([^;%s]+)")
 local old = not ck and cookies:match("%f[%w_]nd_key=([^;%s]+)")   -- rename-shim: accepted for one release
