@@ -88,12 +88,13 @@ local TYPES = { html = "text/html; charset=utf-8", js = "text/javascript; charse
                 svg = "image/svg+xml", png = "image/png", ico = "image/x-icon", json = "application/json", woff2 = "font/woff2" }
 local h = { ["Content-Type"] = TYPES[path:match("%.(%w+)$") or ""] or "application/octet-stream", ["Last-Modified"] = lm, ["Cache-Control"] = "no-cache" }
 -- Caches in between (Cloudflare's Browser Cache TTL) can override "no-cache" and keep old scripts for
--- hours. So the page is never cached, and it asks for each script and stylesheet by a version
+-- hours. So a page is never cached, and it asks for each script and stylesheet by a version
 -- (its file time): a changed file gets a new address, and a versioned address never changes.
-if path == "/index.html" then
+-- Every *.html, like packaging/stage.sh at build time; its content versions are replaced here.
+if path:match("%.html$") then
   local f = io.open(WWW .. path, "rb"); local body = f:read("*a"); f:close()
-  body = body:gsub('(src="([%w%-_]+%.js)")', function(all, file) local t = fs.stat(WWW .. "/" .. file); return t and ('src="' .. file .. "?v=" .. t.mtime .. '"') or all end)
-  body = body:gsub('(href="([%w%-_]+%.css)")', function(all, file) local t = fs.stat(WWW .. "/" .. file); return t and ('href="' .. file .. "?v=" .. t.mtime .. '"') or all end)
+  body = body:gsub('(src="([%w%-_]+%.js)[^"]*")', function(all, file) local t = fs.stat(WWW .. "/" .. file); return t and ('src="' .. file .. "?v=" .. t.mtime .. '"') or all end)
+  body = body:gsub('(href="([%w%-_]+%.css)[^"]*")', function(all, file) local t = fs.stat(WWW .. "/" .. file); return t and ('href="' .. file .. "?v=" .. t.mtime .. '"') or all end)
   h["Last-Modified"] = nil; h["Cache-Control"] = "no-store"
   return send("200 OK", h, method == "HEAD" and "" or body)
 end

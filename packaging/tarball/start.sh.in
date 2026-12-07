@@ -43,7 +43,7 @@ if ! { [ -f $R/httpd.pid ] && kill -0 "$(cat $R/httpd.pid)" 2>/dev/null; }; then
     echo "lookout: no address to listen on (config server, list listen in $B/lookout.conf)" >>$R/err.log
   elif have uhttpd; then
     set --; for a in $A; do set -- "$@" -p "$a"; done
-    uhttpd -f -S -D -h $B/www -x /api -t 60 -T 30 -n 8 "$@" </dev/null >/dev/null 2>>$R/err.log &
+    uhttpd @@UHTTPD_ARGS@@ -h $B/www "$@" </dev/null >/dev/null 2>>$R/err.log &
     echo $! > $R/httpd.pid
   elif have tcpsvd; then
     # tcpsvd takes one address: the first one; at most 16 connections, 8 per client

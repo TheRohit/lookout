@@ -92,7 +92,7 @@ local function setup(opts)
   w(ORUN .. "/adblock.hosts", "")
   -- the new bundle: the real files, with start.sh replaced by one that starts the stand-ins
   local B = tmp .. "/bundle"
-  os.execute("mkdir -p " .. B .. " && cp -R " .. q(REPO .. "/router") .. "/. " .. B .. "/ && sh " .. q(REPO .. "/packaging/tarball/render.sh") .. " airtel-aot5222zy " .. B)
+  os.execute("sh " .. q(REPO .. "/packaging/stage.sh") .. " airtel-aot5222zy " .. B)
   local NRUN, NEW = R .. "/tmp/lookout", R .. "/tmp/app/lookout"
   w(B .. "/start.sh", "#!/bin/sh\nmkdir -p " .. NRUN .. "\n" ..
     S .. "/fake-collector.sh " .. NRUN .. " " .. NEW .. "/data " .. NRUN .. "/state.json.seed </dev/null >/dev/null 2>&1 &\n" ..

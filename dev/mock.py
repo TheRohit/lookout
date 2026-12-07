@@ -22,26 +22,33 @@ plus synthetic history, DNS stats, events and flows.
     --health         a regression in health[] (the dashboard banner)
     --sync           Settings → Cloud sync with three destinations (a failing webhook, Prometheus);
                      default: airtel has the Turso moved from turso.env, generic none (dev/mock_sync.py)
+    --state=FILE     op=state serves FILE, a real collector's document (plan 12.1), for example
+                     tests/golden/airtel-v2/oneshot/stdout.json or `dev/oneshot.sh tests/fixtures/generic/jio-pppoe`;
+                     the other calls stay synthetic
     --empty          a brand-new install: no devices, history, events or insights yet
+    --queue          a package install whose collector is slow: every write answers 202 { queued }
+                     and the page asks op=result&id= for the outcome (dev/mock_spool.py)
     --setup jio|ap|bare|airtel   first run: the dashboard is the setup wizard (www/setup.html) until
                      it is applied; setup code 7kq2m-9xd4w-fpr3t-zh8cn-v6jep2 (dev/mock_setup.py).
                      Without it, /api/setup/* still answers (state complete) for "Run setup again".
   MOCK_INS=fresh|none, MOCK_WIFI=none, MOCK_LT=none work as before.
+Writes refuse bad arguments as spool.validate does (dev/mock_spool.py). The answers are held to the
+router's by the contract examples (tests/contract/, dev/contract_test.py).
 Sign-in works like api.lua: POST op=login {key} or {handoff} sets an HttpOnly cookie, op=logout
 clears it, and every POST needs the X-Lookout: 1 header
 or a JSON content type. The LuCI hand-off code is
 00000000000000000000000000000000 (once per mock start): open /#luci=<that>.
 `dev/check-schema.py` imports this file and validates state() in every switch combination."""
-import json, random, time, math, os, sys
+import json, random, re, time, math, os, sys
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
-import mock_setup, mock_sync, mock_remote
+import mock_setup, mock_sync, mock_remote, mock_spool
 from http.server import ThreadingHTTPServer, SimpleHTTPRequestHandler
 from urllib.parse import urlparse, parse_qs
 HERE = os.path.dirname(os.path.abspath(__file__))
 WWW = os.path.join(HERE, '..', 'router', 'www')
 KEY = 'devkey'
 FX = json.load(open(os.path.join(HERE, 'fixture.json')))
-SWITCHES = ['no-wifi', 'wired-only', 'no-dns', 'no-flows', 'no-flow-bytes', 'no-adblock', 'adguard', 'no-block', 'no-capture', 'no-geo', 'remote', 'sites', 'health', 'sync', 'empty']
+SWITCHES = ['no-wifi', 'wired-only', 'no-dns', 'no-flows', 'no-flow-bytes', 'no-adblock', 'adguard', 'no-block', 'no-capture', 'no-geo', 'remote', 'sites', 'health', 'sync', 'empty', 'queue']
 OPT = {'device': 'airtel'}
 def configure(argv):
     """Set the switches (a list like ['--device', 'generic', '--no-dns']); returns the port, if one was given."""
@@ -50,6 +57,7 @@ def configure(argv):
         if a == '--setup': OPT['setup'] = next(it, 'jio')
         elif a.startswith('--setup='): OPT['setup'] = a.split('=', 1)[1]
         elif a.startswith('--remote='): OPT['remote'] = a.split('=', 1)[1]
+        elif a.startswith('--state='): OPT['state'] = a.split('=', 1)[1]
         elif a == '--device': OPT['device'] = next(it, 'airtel')
         elif a.startswith('--device='): OPT['device'] = a.split('=', 1)[1]
         elif a.startswith('--') and a[2:] in SWITCHES: OPT[a[2:]] = True
@@ -344,6 +352,26 @@ def adstate():
     return {'on': on, 'managed': managed, 'busy': busy, 'count': 0 if busy or not on else 80608 - len(AB['allow']), 'updated': int(time.time() - 3 * 3600),
             'blocked_today': 1873 if on and not busy else 0, 'top': top if on and not busy else [], 'allow': AB['allow'] if managed else [], 'msg': None,
             'link': None if managed else 'http://192.168.1.1:3000'}
+WRITES = ('rename', 'block', 'unblock', 'capture', 'adblock', 'adblock_update', 'adblock_allow', 'wifi_save', 'wifi_del',
+          'features', 'sync_apply', 'sync_remove', 'sync_test')
+def write(op, a):
+    """(status, body) of a write whose arguments passed mock_spool.validate (actions.lua's answers)."""
+    if op in ('wifi_save', 'wifi_del'): return 200, wifi(op, a)
+    if op.startswith('sync_'): return mock_sync.route(op, a, FEATURES, len(FX['devices']))
+    if op == 'features':   # Settings switches
+        FEATURES.update(a['set']); return 200, {'ok': True, 'features': FEATURES}
+    if op.startswith('adblock') and OPT.get('adguard'): return 400, {'error': 'the ad blocker is managed by AdGuard Home'}
+    if op == 'adblock': AB['on'] = a['on']; AB['since'] = time.time(); return 200, {'ok': True, 'on': AB['on']}
+    if op == 'adblock_update': return 200, {'ok': True}
+    if op == 'adblock_allow':
+        d = a['domain']; AB['allow'] = [x for x in AB['allow'] if x != d] + ([d] if a.get('allow', True) else []); return 200, {'ok': True}
+    m = a['mac']
+    if op == 'rename': names[m] = a.get('name') or None; return 200, {'ok': True, 'name': a.get('name', '')}
+    if op in ('block', 'unblock') and OPT.get('no-block'): return 400, {'error': 'blocking is not available on this router'}
+    if op == 'capture' and OPT.get('no-capture'): return 400, {'error': 'tcpdump is not installed'}
+    if op == 'block': blocked[m] = True; return 200, {'ok': True, 'blocked': True}
+    if op == 'unblock': blocked.pop(m, None); return 200, {'ok': True, 'blocked': False}
+    caps[m] = time.time(); return 200, {'ok': True, 'ready_in': 31}
 class H(SimpleHTTPRequestHandler):
     def __init__(self, *a, **k): super().__init__(*a, directory=WWW, **k)
     def log_message(self, *a): pass
@@ -383,8 +411,11 @@ class H(SimpleHTTPRequestHandler):
             return mock_remote.route(self, REMOTE[0], method, name, parse_qs(u.query), rbody)
         q = parse_qs(u.query); op = q.get('op', ['state'])[0]
         if method == 'POST' and self.headers.get('X-Lookout') != '1' and not (self.headers.get('Content-Type') or '').lower().startswith('application/json'): return self.j(403, {'error': 'header'})
+        if op == 'metrics':   # the Prometheus scrape (sync/metrics.lua): its own bearer token, never the cookie
+            if not any(x['type'] == 'metrics' and x.get('enabled') for x in mock_sync.S['sinks']): return self.j(404, {'error': 'metrics are off (Settings → Cloud sync)'})
+            return self.j(401, {'error': 'token'})
         if op in ('login', 'logout'):   # like api.lua: the key never lives in a script-readable cookie
-            if method != 'POST': return self.j(405, {'error': 'POST required'})
+            if method != 'POST': return self.j(405, {'error': 'POST'})
             n = int(self.headers.get('Content-Length', 0) or 0); body = json.loads(self.rfile.read(n) or b'{}')
             if op == 'logout': return self.j(200, {'ok': True}, {'Set-Cookie': 'lookout_key=; Path=/; Max-Age=0; HttpOnly; SameSite=Strict'})
             ok = body.get('key') == KEY or (body.get('handoff') == HANDOFF[0] and HANDOFF[0] != '')
@@ -392,12 +423,23 @@ class H(SimpleHTTPRequestHandler):
             if not ok: time.sleep(1); return self.j(401, {'error': 'key'})
             return self.j(200, {'ok': True}, {'Set-Cookie': f'lookout_key={KEY}; Path=/; Max-Age=31536000; HttpOnly; SameSite=Strict'})
         if not self.auth(): return self.j(401, {'error': 'key'})
-        if op == 'state': return self.j(200, state())
+        if op == 'result':   # a queued write's outcome (--queue)
+            i = q.get('id', [''])[0]
+            if not re.fullmatch(r'[A-Za-z0-9-]{1,64}', i): return self.j(400, {'error': 'id'})
+            r = mock_spool.result(i)
+            return self.j(*r) if r else self.j(202, {'queued': i})
+        if op == 'state':   # api.lua adds the device that asks
+            doc = json.load(open(OPT['state'])) if OPT.get('state') else state()
+            return self.j(200, doc | {'you': {'ip': '192.168.1.15', 'mac': '7e:29:99:fd:af:e5'}})
         if op == 'wifi': return self.j(200, wifi(op, {}))
         if op == 'history':   # the router reading old days back from a libSQL destination (sync/admin.lua)
-            if not any(x['type'] == 'libsql' and x['enabled'] for x in mock_sync.S['sinks']): return self.j(404, {'error': 'no libSQL destination'})
-            H = LT.get('h') or LT.setdefault('h', ins(200, 30)); f = q.get('from', [''])[0]; time.sleep(.4)
-            return self.j(200, {'days': {k: v for k, v in H['days'].items() if k >= f}, 'out': []})
+            f = q.get('from', [''])[0]
+            if not re.fullmatch(r'\d{4}-\d\d-\d\d', f): return self.j(400, {'error': 'from=YYYY-MM-DD'})
+            if not any(x['type'] == 'libsql' and x['enabled'] for x in mock_sync.S['sinks']): answer = (404, {'error': 'no libSQL destination'})
+            else:
+                H = LT.get('h') or LT.setdefault('h', ins(200, 30)); time.sleep(.4)
+                answer = (200, {'days': {k: v for k, v in H['days'].items() if k >= f}, 'out': []})
+            return self.j(202, {'queued': mock_spool.submit(answer)}) if OPT.get('queue') else self.j(*answer)
         if op in ('sync', 'history_hello'): return self.j(*mock_sync.route(op, {}, FEATURES, len(FX['devices'])))
         if op == 'remote':   # lib/lookout/remote_status.lua: read only
             if not OPT.get('remote'): return self.j(200, {'managed': False, 'tailscale': {'installed': False, 'running': False}, 'cloudflare': {'installed': False, 'running': False}})
@@ -411,8 +453,12 @@ class H(SimpleHTTPRequestHandler):
                 PQ.setdefault('t0', time.time()); k = min(30, int((time.time() - PQ['t0']) / 2))
                 o['pq'] = {'todo': 30 - k, 'done': k, 't': int(time.time()), 't0': int(PQ['t0'])}
             return self.j(200, o)
+        if op == 'doctor':   # the collector's doctor report (plan 16.3), here the setup scenario's checks
+            if OPT.get('empty'): return self.j(404, {'error': 'no doctor report yet'})
+            return self.j(200, {'v': 1, 'checks': SETUP[0].checks(), 'router': SETUP[0].sc['router']})
         if op == 'day':
             d = q.get('date', [''])[0]
+            if not re.fullmatch(r'\d{4}-\d\d-\d\d', d): return self.j(400, {'error': 'date'})
             if d == '2026-11-29': return self.j(404, {'error': 'no data for that day'})
             r = random.Random(d); dev = {}
             for x in FX['devices']:
@@ -425,34 +471,20 @@ class H(SimpleHTTPRequestHandler):
             dev['f8:ab:05:17:44:94'] = {'b': 12_000_000, 'q': 40, 'dom': [], 'app': []}
             return self.j(200, {'day': d, 'dev': dev, 'rx': int(r.random() * 6e10), 'tx': int(r.random() * 5e9), 'dns': r.randint(9000, 40000)})
         if op == 'pcap':
-            m = q.get('mac', [''])[0]
+            m = mock_spool.mac(q.get('mac', [''])[0])[0]
+            if not m: return self.j(400, {'error': 'mac'})
             if m not in caps: return self.j(404, {'error': 'no capture'})
             b = bytes.fromhex('d4c3b2a1020004000000000000000000ffff000001000000')
             self.send_response(200); self.send_header('Content-Type', 'application/vnd.tcpdump.pcap'); self.send_header('Content-Disposition', f'attachment; filename="{m.replace(":","")}.pcap"'); self.end_headers(); self.wfile.write(b); return
         if method != 'POST': return self.j(405, {'error': 'POST required'})
         n = int(self.headers.get('Content-Length', 0) or 0); body = json.loads(self.rfile.read(n) or b'{}')
-        if op in ('wifi_save', 'wifi_del'): return self.j(200, wifi(op, body))
-        if op.startswith('sync_'):
-            r = mock_sync.route(op, body, FEATURES, len(FX['devices']))
-            if r: return self.j(*r)
-        if op == 'features':   # Settings switches; phase 7 replaces this with the setup plan/apply calls
-            for k, v in body.items():
-                if k in FEATURES: FEATURES[k] = bool(v)
-            return self.j(200, {'ok': True, 'features': FEATURES})
-        if op in ('adblock', 'adblock_update', 'adblock_allow') and OPT.get('adguard'): return self.j(400, {'error': 'the ad blocker is managed by AdGuard Home'})
-        if op == 'adblock':
-            AB['on'] = bool(body.get('on')); AB['since'] = time.time(); return self.j(200, {'ok': True, 'on': AB['on']})
-        if op == 'adblock_update': return self.j(200, {'ok': True})
-        if op == 'adblock_allow':
-            d = body.get('domain', ''); AB['allow'] = [x for x in AB['allow'] if x != d] + ([d] if body.get('allow', True) else []); return self.j(200, {'ok': True})
-        m = body.get('mac', '')
-        if op == 'rename': names[m] = body.get('name') or None; return self.j(200, {'ok': True})
-        if op in ('block', 'unblock') and OPT.get('no-block'): return self.j(400, {'error': 'blocking is not available on this router'})
-        if op == 'capture' and OPT.get('no-capture'): return self.j(400, {'error': 'tcpdump is not installed'})
-        if op == 'block': blocked[m] = True; return self.j(200, {'ok': True, 'blocked': True})
-        if op == 'unblock': blocked.pop(m, None); return self.j(200, {'ok': True, 'blocked': False})
-        if op == 'capture': caps[m] = time.time(); return self.j(200, {'ok': True, 'ready_in': 31})
-        return self.j(400, {'error': 'op'})
+        if op in WRITES:   # like api.lua's act(): checked, then run (or queued with --queue)
+            clean, why = mock_spool.validate(op, {'set': body} if op == 'features' else body)
+            if clean is None: return self.j(400, {'error': why})
+            answer = write(op, clean)
+            return self.j(202, {'queued': mock_spool.submit(answer)}) if OPT.get('queue') else self.j(*answer)
+        r = mock_sync.route(op, body, FEATURES, len(FX['devices'])) if op in ('sync_preview', 'sync_estimate') else None
+        return self.j(*r) if r else self.j(400, {'error': 'op'})
     def do_GET(self): self.route('GET')
     def do_POST(self): self.route('POST')
 if __name__ == '__main__':

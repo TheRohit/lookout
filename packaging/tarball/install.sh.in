@@ -15,11 +15,7 @@ R=@@RUN@@
 if [ -d /tmp/app/netdash ]; then echo "found the old install in /tmp/app/netdash: run $B/rename-from-netdash.sh instead" >&2; exit 1; fi   # rename-shim
 #@endif
 mkdir -p $B/data $R
-#@if AIRTEL
-chmod 755 $B/lookoutd.lua $B/collector.lua $B/httpd.lua $B/start.sh $B/stop.sh $B/uninstall.sh $B/turso-send.sh $B/adblock.sh $B/rename-from-netdash.sh
-#@else
-chmod 755 $B/lookoutd.lua $B/collector.lua $B/cli.lua $B/httpd.lua $B/start.sh $B/stop.sh $B/uninstall.sh $B/turso-send.sh $B/adblock.sh $B/lookout $B/www/api/x
-#@endif
+chmod 755 @@EXEC@@
 [ -f $R/adblock.hosts ] || : > $R/adblock.hosts
 # the data map needs these three; without them the rest of lookout works and the map stays empty
 for f in geo.bin geohints.txt probe.lua; do [ -s $B/$f ] || echo "note: $f is missing, so the data map will stay empty"; done

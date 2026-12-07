@@ -1,7 +1,9 @@
 -- wizard.lua <base url> <setup code> <password>  (base url: http://<address>:<port>): drive the setup wizard's API the way www/setup.js
 -- does (claim, detect, interfaces, netdevs, storage, estimate, plan, apply, firstdata) against an
 -- installed lookout, with curl and a cookie jar. Used by smoke-package.sh and smoke-tarball.sh.
--- Prints one line per call; exits 1 at the first answer that is not what setup.js expects.
+-- Prints one line per call; exits 1 at the first answer that is not what setup.js expects: the
+-- answers the contract records (tests/contract/setup.json, matched with tests/contract/match.lua),
+-- here from an installed lookout.
 -- Nothing optional is chosen (no downloads, installs or DNS restart). The container has no
 -- LAN, so the draft names a wan and a lan interface itself.
 local jsonc = require "luci.jsonc"
@@ -23,31 +25,44 @@ end
 local function fail(...) print("  FAIL  wizard: " .. table.concat({ ... }, "")); os.exit(1) end
 local function say(...) print("        wizard: " .. table.concat({ ... }, "")) end
 local function sleep(s) os.execute("sleep " .. s) end
+-- expect(example name, status, body): the reply the contract example of that name records
+local REPO = (arg[0]:match("^(.*)/dev/openwrt%-test/[^/]+$") or ".")
+local MATCH = dofile(REPO .. "/tests/contract/match.lua")
+local EX = {}
+for _, e in ipairs(jsonc.parse(readf(REPO .. "/tests/contract/setup.json")).examples) do EX[e.name] = e.reply end
+local function expect(name, st, j)
+  local want = assert(EX[name], "no contract example: " .. name)
+  local why = st ~= want.status and ("status " .. tostring(st)) or MATCH.match(j, want.body)
+  if why then fail(name, ": ", why, " ", jsonc.stringify(j):sub(1, 300)) end
+end
 
 local st, j, h = call("GET", "status")
-if st ~= 200 or j.state ~= "new" or not j.auth or j.auth.token ~= true then fail("status ", tostring(st), " ", jsonc.stringify(j)) end
+expect("status before setup: no session yet, a setup code exists", st, j)
 say("status: state new, version ", tostring(j.version))
 st, j = call("POST", "claim", { token = "0000000000000000000000000" .. "Z" })
-if st ~= 403 or j.error ~= "bad_token" or j.left ~= 4 then fail("wrong code: ", tostring(st), " ", jsonc.stringify(j)) end
+expect("claim with a wrong code: four tries left", st, j)
 st, j = call("GET", "detect")
-if st ~= 401 then fail("detect without a session: ", tostring(st)) end
+expect("detect without a session", st, j)
 st, j, h = call("POST", "claim", { token = CODE })
-if st ~= 200 or not h:lower():find("set%-cookie: lookout_setup=%x+; path=/; httponly; samesite=strict") then fail("claim: ", tostring(st), " ", h) end
+expect("claim with the code sets an HttpOnly session cookie", st, j)
+if not h:lower():find("set%-cookie: lookout_setup=%x+; path=/; httponly; samesite=strict") then fail("claim: ", tostring(st), " ", h) end
 say("claim: 200, HttpOnly session cookie")
 st, j = call("GET", "detect", nil, "?refresh=1")
 local t0 = os.time()
 while st == 200 and j.running do sleep(1); st, j = call("GET", "detect"); if os.time() - t0 > 60 then fail("detect still running after 60 s") end end
-if st ~= 200 or not j.caps or not j.proposal or j.total ~= #(j.checks or {}) then fail("detect: ", tostring(st), " ", jsonc.stringify(j):sub(1, 300)) end
+expect("detect: what the collector found, with a proposal", st, j)
+if j.total ~= #j.checks then fail("detect: ", j.total, " checks announced, ", #j.checks, " sent") end
 say("detect: ", #j.checks, " checks in ", os.time() - t0, " s; router ", tostring(j.router.firmware), ", ", tostring(j.router.pkg), ", online ", tostring(j.router.online))
 for _, c in ipairs(j.checks) do if c.install then say("  offer ", c.install.pkg, ": allowed ", tostring(c.install.allowed), ", ", tostring(c.install.download_kb), " KB download, ", tostring(c.install.installed_kb), " KB on flash", c.install.why and (" (" .. c.install.why .. ")") or "") end end
 local draft = j.proposal
 local st2, i = call("GET", "interfaces")
-if st2 ~= 200 or not i.wan or not i.lan or not i.wifi then fail("interfaces: ", tostring(st2)) end
+expect("interfaces", st2, i)
 local st3, nd = call("GET", "netdevs")
-if st3 ~= 200 or type(nd.devs) ~= "table" or #nd.devs == 0 then fail("netdevs: ", tostring(st3)) end
+expect("netdevs: the network devices with rates", st3, nd)
+if #nd.devs == 0 then fail("netdevs: none") end
 say("interfaces: ", #i.wan, " wan, ", #i.lan, " lan, ", #i.wifi, " wifi; netdevs: ", #nd.devs)
 local st4, sto = call("GET", "storage")
-if st4 ~= 200 or type(sto.candidates) ~= "table" then fail("storage: ", tostring(st4)) end
+expect("storage: the places history can go", st4, sto)
 local dir
 for _, c in ipairs(sto.candidates) do if c.offered and c.persistent then dir = c.path; break end end
 if not dir then fail("no persistent storage offered: ", jsonc.stringify(sto)) end
