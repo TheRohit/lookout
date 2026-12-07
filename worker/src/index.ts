@@ -1,8 +1,11 @@
-// lookout history: GET /lt/hello  -> { n, first, last }   (is the cloud copy reachable, how far back)
+// lookout history: GET /lt/hello  -> { n, first, last, router, routers }   (is the cloud copy reachable, how far back)
 //                  GET /lt/days?from=YYYY-MM-DD -> { days: { "YYYY-MM-DD": <day> }, out: [outages] }
 // The router uploads one row per finished day to Turso (collector.lua, insx.cloud). Cloudflare
 // Access guards the whole hostname; the Worker checks the Access token again before reading.
-interface Env { TURSO_URL: string; TURSO_TOKEN: string; ACCESS_TEAM: string; ACCESS_AUD: string }
+// Table layout (plan 17.5): layout 2 (meta.layout = 2) has a router column; every query is then
+// filtered to one router: ?router=<id>, else LOOKOUT_ROUTER, else the router with the newest day.
+// Layout 1 (no meta table) has one router's rows only and is read as before.
+interface Env { TURSO_URL: string; TURSO_TOKEN: string; ACCESS_TEAM: string; ACCESS_AUD: string; LOOKOUT_ROUTER?: string }
 type Cell = { type: string; value?: string };
 
 const json = (b: unknown, status = 200) => new Response(JSON.stringify(b), {
@@ -52,21 +55,55 @@ async function query(env: Env, sql: string, args: string[] = []) {
   return res.response!.result.rows.map(row => row.map(c => c.value ?? null));
 }
 
+/* ---------- layout and router ---------- */
+let layoutAt = 0, layoutV = 1;
+async function layout(env: Env) {
+  if (Date.now() - layoutAt < 300e3) return layoutV;
+  try {
+    const [r] = await query(env, "SELECT v FROM meta WHERE k = 'layout'");
+    layoutV = Number(r?.[0] || 1) >= 2 ? 2 : 1;
+  } catch { layoutV = 1; }   // no meta table: layout 1
+  layoutAt = Date.now();
+  return layoutV;
+}
+const ROUTER_ID = /^[\w.-]{1,64}$/;
+async function routers(env: Env) {
+  return (await query(env, "SELECT router, max(day) AS last FROM days GROUP BY router ORDER BY last DESC")).map(r => String(r[0]));
+}
+async function pick(env: Env, u: URL, all?: string[]) {
+  const want = u.searchParams.get("router") || env.LOOKOUT_ROUTER || "";
+  if (want) return ROUTER_ID.test(want) ? want : null;
+  return (all || await routers(env))[0] || "";
+}
+
 export default {
   async fetch(req: Request, env: Env): Promise<Response> {
     const u = new URL(req.url);
     if (req.method !== "GET") return json({ error: "method" }, 405);
     if (!await accessOk(req, env)) return json({ error: "forbidden" }, 403);
     try {
+      const v2 = await layout(env) === 2;
       if (u.pathname === "/lt/hello") {
-        const [r] = await query(env, "SELECT count(*), min(day), max(day) FROM days");
-        return json({ n: Number(r?.[0] || 0), first: r?.[1] || null, last: r?.[2] || null });
+        if (!v2) {
+          const [r] = await query(env, "SELECT count(*), min(day), max(day) FROM days");
+          return json({ n: Number(r?.[0] || 0), first: r?.[1] || null, last: r?.[2] || null });
+        }
+        const all = await routers(env), rid = await pick(env, u, all);
+        if (rid === null) return json({ error: "router" }, 400);
+        const [r] = await query(env, "SELECT count(*), min(day), max(day) FROM days WHERE router = ?", [rid]);
+        return json({ n: Number(r?.[0] || 0), first: r?.[1] || null, last: r?.[2] || null, router: rid || null, routers: all });
       }
       if (u.pathname === "/lt/days") {
         const from = u.searchParams.get("from") || "";
         if (!/^\d{4}-\d{2}-\d{2}$/.test(from)) return json({ error: "from=YYYY-MM-DD" }, 400);
         const days: Record<string, unknown> = {}, out: unknown[] = [];
-        for (const [day, j] of await query(env, "SELECT day, j FROM days WHERE day >= ? ORDER BY day LIMIT 400", [from])) {
+        let rows: (string | null)[][];
+        if (v2) {
+          const rid = await pick(env, u);
+          if (rid === null) return json({ error: "router" }, 400);
+          rows = await query(env, "SELECT day, j FROM days WHERE router = ? AND day >= ? ORDER BY day LIMIT 400", [rid, from]);
+        } else rows = await query(env, "SELECT day, j FROM days WHERE day >= ? ORDER BY day LIMIT 400", [from]);
+        for (const [day, j] of rows) {
           try { const d = JSON.parse(j as string); if (Array.isArray(d.out)) out.push(...d.out); delete d.out; days[day as string] = d; } catch { /* skip a bad row */ }
         }
         return json({ days, out });

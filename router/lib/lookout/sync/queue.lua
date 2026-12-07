@@ -8,14 +8,18 @@
 --   pending()               rows buffered in RAM
 --   spill()                 RAM -> queue file (no network)
 --   flush()                 spill, then start turso-send.sh in the background
+--   layout()                1 or 2: the cloud table layout this router writes (sync/libsql.lua;
+--                           <data>/turso.layout, read at every spill). Layout 2 adds the router
+--                           column (cfg.router_id) to every row and keys devices/router by it.
 local sys = require "lookout.sys"
 local json = sys.json
 local now, readf, writef = sys.now, sys.readf, sys.writef
 
 local M = {}
-local SYNC, QDIR, BASE, SCRIPTENV
+local SYNC, QDIR, BASE, SCRIPTENV, CFG, LAST
 function M.init(L)
   local cfg = L.cfg
+  CFG, LAST = cfg, 1   -- LAST: queued files from before a restart may still be layout 1
   BASE, SCRIPTENV = cfg.base, L.SCRIPTENV
   SYNC = (not cfg.oneshot or cfg.synctest) and readf(cfg.data_dir .. "/turso.env") ~= nil
   QDIR = cfg.run_dir .. "/q"
@@ -42,17 +46,26 @@ end
 local function qsize()
   local n = 0; for _, f in ipairs(sys.ls(QDIR)) do local st = sys.stat(QDIR .. "/" .. f); n = n + (st and st.size or 0) end; return n
 end
+function M.layout() return require("lookout.sync.libsql").local_layout(CFG) end
 -- spill: move rows from memory to a queue file in /tmp (no network)
 local function spill()
   if not SYNC or UPN == 0 then return end
   local reqs = {}
+  local v2 = M.layout() >= 2
+  local rid = v2 and sq(require("lookout.ident").router_id(CFG)) or nil
+  -- the layout changed under us (`lookout sync upgrade`, or turso-send.sh saw the database
+  -- reject a layout 1 batch): batches still queued are rewritten so they are not rejected
+  if v2 and LAST == 1 then require("lookout.sync.libsql").convert_queue(QDIR, require("lookout.ident").router_id(CFG)) end
+  LAST = v2 and 2 or 1
   for tbl, rows in pairs(UP) do
     local i = 1
     while i <= #rows do
-      local chunk = {}; for j = i, math.min(#rows, i + 299) do chunk[#chunk + 1] = rows[j] end
-      local sql = "INSERT INTO " .. tbl .. "(" .. COLS[tbl] .. ") VALUES " .. table.concat(chunk, ",")
-      if tbl == "devices" then sql = sql .. " ON CONFLICT(mac) DO UPDATE SET name=excluded.name, host=excluded.host, ip=excluded.ip, last_seen=excluded.last_seen"
-      elseif tbl == "router" then sql = sql .. " ON CONFLICT(ts) DO NOTHING" end
+      local chunk = {}
+      for j = i, math.min(#rows, i + 299) do chunk[#chunk + 1] = v2 and (rows[j]:sub(1, -2) .. "," .. rid .. ")") or rows[j] end
+      local sql = "INSERT INTO " .. tbl .. "(" .. COLS[tbl] .. (v2 and ",router" or "") .. ") VALUES " .. table.concat(chunk, ",")
+      local key = v2 and "router, " or ""
+      if tbl == "devices" then sql = sql .. " ON CONFLICT(" .. key .. "mac) DO UPDATE SET name=excluded.name, host=excluded.host, ip=excluded.ip, last_seen=excluded.last_seen"
+      elseif tbl == "router" then sql = sql .. " ON CONFLICT(" .. key .. "ts) DO NOTHING" end
       reqs[#reqs + 1] = { type = "execute", stmt = { sql = sql } }
       i = i + 300
     end
