@@ -46,6 +46,8 @@ local P = {
     klog_drop = { "OM carried", "sitesurvey", "setmib" },
   },
   vendor = { "lookout.vendor.airtel.sshguard", "lookout.vendor.airtel.rebootlog", "lookout.vendor.airtel.klog" },
+  -- `lookout doctor --report` never records these (the vendor config tool prints passwords)
+  report_skip = { "^ccctest" },
 }
 
 -- Claims the firmware when the vendor's own files are there. The tarball bundle also pins

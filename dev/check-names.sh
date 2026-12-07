@@ -8,6 +8,8 @@
 #  3. only sys.lua touches the OS: no nixio/jsonc require, io.popen or os.execute elsewhere in
 #     lookoutd.lua, api.lua or lib/lookout/ (httpd.lua and probe.lua are standalone socket helpers)
 #  4. the only .env files git sees are tests/**/turso.env, and they hold the fixture's fake values
+#  5. public release: the owner's hostname appears nowhere, and the Worker template carries no
+#     Cloudflare account id, zone id, Access AUD tag or token (long hex strings, account_id)
 set -u
 cd "$(dirname "$0")/.."
 rc=0
@@ -17,7 +19,7 @@ report() { echo "check-names: $1"; printf '%s\n' "$2" | sed 's/^/  /'; rc=1; }
 OLDNAME='netdash|NETDASH|(^|[^A-Za-z0-9_])(nd_|ND_)'
 # the script's own name (rename-from-netdash.sh) is fine anywhere
 hits=$(files | grep -vE '^(tests/legacy/|tests/golden/)' |
-  grep -vE '^(docs/plan-generic-openwrt\.md|docs/dev-notes\.md|dev/check-names\.sh|tests/harness/legacy\.lua|tests/unit/golden_test\.lua|tests/unit/rename_test\.lua|tests/unit/api_test\.lua|packaging/tarball/rename-from-netdash\.sh|dev/mockups/(home|new-views)\.html|router/geo\.bin|docs/.*\.png)$' |
+  grep -vE '^(CHANGELOG\.md|docs/plan-generic-openwrt\.md|docs/dev-notes\.md|dev/check-names\.sh|tests/harness/legacy\.lua|tests/unit/golden_test\.lua|tests/unit/rename_test\.lua|tests/unit/api_test\.lua|packaging/tarball/rename-from-netdash\.sh|dev/mockups/(home|new-views)\.html|router/geo\.bin|docs/.*\.png)$' |
   while read -r f; do sed 's/rename-from-netdash//g' "$f" | grep -nIE "$OLDNAME" 2>/dev/null | grep -v 'rename-shim' | sed "s|^|$f:|"; done)
 [ -z "$hits" ] || report "old name outside the rename tooling (mark shims with rename-shim)" "$hits"
 
@@ -41,6 +43,12 @@ hits=$(files | grep -E '\.env$' | while read -r f; do
   if ! echo "$f" | grep -qE '^tests/.*/turso\.env$'; then echo "$f: .env file not ignored"
   elif [ "$(cat "$f")" != "$FAKE_ENV" ]; then echo "$f: not the fake fixture values"; fi; done)
 [ -z "$hits" ] || report "secrets files git would pick up" "$hits"
+
+hits=$(files | grep -vE '^(dev/check-names\.sh|tests/unit/registry_test\.lua|.*\.png|router/geo\.bin)$' |
+  while read -r f; do grep -nIF "rohitm.dev" "$f" 2>/dev/null | sed "s|^|$f:|"; done)
+hits="$hits$(files 'worker/*' | grep -vE '(package-lock\.json|README\.md)$' |
+  while read -r f; do grep -nIE '[0-9a-fA-F]{32,}|"?account_id"?[[:space:]]*[:=]|zone_id' "$f" 2>/dev/null | sed "s|^|$f:|"; done)"
+[ -z "$hits" ] || report "owner-specific values in a public file (use example.com and environment variables)" "$hits"
 
 [ $rc = 0 ] && echo "check-names: ok"
 exit $rc

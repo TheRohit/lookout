@@ -219,3 +219,19 @@ T.test("lookout doctor --report on the live test image", function()
   T.match(T.readf(d .. "/err2") or "", "Do not post it publicly")
   os.execute("rm -rf " .. q(d))
 end)
+
+T.test("report: a vendor profile's report_skip keeps its tools out of the report", function()
+  local REP = require "lookout.report"
+  local fake = {
+    sh = function(c) return "output of " .. c .. "\n" end, run = function(c) return "output of " .. c .. "\n" end,
+    readf = function() return nil end, exists = function() return false end, stat = function() return nil end, lstat = function() return nil end,
+  }
+  local rec = REP.record(fake, {})
+  rec.skip(require("lookout.config").profile("airtel-aot5222zy").report_skip)
+  fake.sh("ccctest show wifi"); fake.sh("iw dev"); fake.run("tailscale status"); fake.sh("cat /etc/config/wireless")
+  rec.stop()
+  local keys = {}
+  for k in pairs(rec.inputs) do keys[#keys + 1] = k end
+  T.same(keys, { "cmd/iw_dev" }, "only the hardware fact")
+  rec.skip(nil); rec.skip({ 42 })   -- tolerated
+end)

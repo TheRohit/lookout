@@ -266,7 +266,7 @@ local function doctor(a)
     run = D.run
   end
   local cfg = cfgload()
-  if rec then rec.own({ run = cfg.run_dir, data = cfg.data_dir, etc = ETC }) end
+  if rec then rec.own({ run = cfg.run_dir, data = cfg.data_dir, etc = ETC }); rec.skip(cfg.P and cfg.P.report_skip) end
   -- the same context lookoutd.lua builds at start-up (vendor modules answer vendor-only checks)
   local vendor = {}
   for _, m in ipairs(cfg.vendor or {}) do local okv, v = pcall(require, m); if okv and type(v) == "table" then vendor[#vendor + 1] = v end end

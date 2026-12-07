@@ -6,6 +6,8 @@
 --   local REP = require "lookout.report"
 --   local rec = REP.record(sys, { base = dir })   start recording (before any probe is loaded)
 --   rec.own({ run = dir, data = dir })            more of lookout's own directories (never recorded)
+--   rec.skip({ "^vendortool" })                   more command patterns never recorded (a vendor
+--                                                 profile's report_skip: tools that print secrets)
 --   ...run the doctor...
 --   local doc = REP.build(rec, doctor_report, { version, redact = true|false })
 --   rec:stop()
@@ -29,10 +31,13 @@ local function private_path(p, own)
       or p:match("dns%.log") or p:match("%.env$") or p:match("/key$") or p:match("token")
       or p:match("^/proc/%d+/") or p:match("^/proc/self/") or p:match("^/dev/")
 end
--- commands whose output is not recorded (they print secrets or activity, not hardware facts)
-local function private_cmd(c)
-  return c:match("^uci%s.*show%s+lookout") or c:match("^cat ") or c:match("logread") or c:match("^tcpdump")
-      or c:match("^conntrack") or c:match("^ccctest") or c:match("tailscale") or c:match("cloudflared")
+-- commands whose output is not recorded (they print secrets or activity, not hardware facts);
+-- vendor profiles add their own tools with report_skip
+local function private_cmd(c, extra)
+  if c:match("^uci%s.*show%s+lookout") or c:match("^cat ") or c:match("logread") or c:match("^tcpdump")
+      or c:match("^conntrack") or c:match("tailscale") or c:match("cloudflared") then return true end
+  for _, pat in ipairs(extra) do if c:match(pat) then return true end end
+  return false
 end
 
 -- connection tables are long and say where people go; the first lines are enough for the shape
@@ -55,6 +60,8 @@ end
 function M.record(sys, own)
   local roots, plain = {}, {}
   local rec = { inputs = {}, total = 0, dropped = 0 }
+  local skip = {}
+  function rec.skip(list) for _, p in ipairs(type(list) == "table" and list or {}) do if type(p) == "string" then skip[#skip + 1] = p end end end
   -- lookout's own directories: never recorded, and written as $BASE/$RUN/$DATA in command names
   function rec.own(t)
     for k, v in pairs(t or {}) do
@@ -81,7 +88,7 @@ function M.record(sys, own)
     return c
   end
   local function cmd(c, out)
-    if type(out) ~= "string" or out == "" or private_cmd(c) then return end
+    if type(out) ~= "string" or out == "" or private_cmd(c, skip) then return end
     put("cmd/" .. REPLAY.mangle(placeholders(c)), cap(out))
   end
   sys.sh = function(c) local out = o_sh(c); cmd(c, out); return out end
