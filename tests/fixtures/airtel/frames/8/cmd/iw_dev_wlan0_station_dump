@@ -1,0 +1,65 @@
+Station 02:00:5e:10:00:01 (on wlan0)
+	inactive time:	120 ms
+	rx bytes:	70996833
+	rx packets:	46233
+	tx bytes:	703113079
+	tx packets:	318999
+	tx retries:	31672
+	tx failed:	32
+	rx drop misc:	146
+	signal:  	-50 dBm
+	tx bitrate:	600.4 MBit/s 80MHz HE-MCS 11 HE-NSS 1 HE-GI 0 HE-DCM 0
+	rx bitrate:	720.6 MBit/s 80MHz HE-MCS 7 HE-NSS 2 HE-GI 0 HE-DCM 0
+	current time:	1796488864005 ms
+Station 02:00:5e:10:00:02 (on wlan0)
+	inactive time:	1190 ms
+	rx bytes:	29311720
+	rx packets:	20547
+	tx bytes:	489706266
+	tx packets:	383701
+	tx retries:	17867
+	tx failed:	58
+	rx drop misc:	146
+	signal:  	-45 dBm
+	tx bitrate:	433.3 MBit/s VHT-MCS 9 80MHz short GI VHT-NSS 1
+	rx bitrate:	780.0 MBit/s VHT-MCS 9 80MHz VHT-NSS 2
+	current time:	1796488864005 ms
+Station 02:00:5e:10:00:03 (on wlan0)
+	inactive time:	80 ms
+	rx bytes:	931315753
+	rx packets:	664636
+	tx bytes:	1796454323
+	tx packets:	931345
+	tx retries:	122989
+	tx failed:	400
+	rx drop misc:	146
+	signal:  	-62 dBm
+	tx bitrate:	1441.3 MBit/s 160MHz HE-MCS 7 HE-NSS 2 HE-GI 0 HE-DCM 0
+	rx bitrate:	1361.2 MBit/s 160MHz HE-MCS 7 HE-NSS 2 HE-GI 1 HE-DCM 0
+	current time:	1796488864005 ms
+Station 02:00:5e:10:00:04 (on wlan0)
+	inactive time:	23090 ms
+	rx bytes:	2478867
+	rx packets:	1790
+	tx bytes:	12801651
+	tx packets:	40214
+	tx retries:	9012
+	tx failed:	30
+	rx drop misc:	146
+	signal:  	-77 dBm
+	tx bitrate:	29.2 MBit/s VHT-MCS 1 VHT-NSS 1
+	rx bitrate:	6.0 MBit/s
+	current time:	1796488864005 ms
+Station 02:00:5e:10:00:07 (on wlan0)
+	inactive time:	470 ms
+	rx bytes:	2136399
+	rx packets:	1516
+	tx bytes:	8918953
+	tx packets:	15102
+	tx retries:	324
+	tx failed:	1
+	rx drop misc:	146
+	signal:  	-60 dBm
+	tx bitrate:	286.7 MBit/s HE-MCS 11 HE-NSS 1 HE-GI 0 HE-DCM 0
+	rx bitrate:	243.7 MBit/s HE-MCS 10 HE-NSS 2 HE-GI 1 HE-DCM 0
+	current time:	1796488864005 ms

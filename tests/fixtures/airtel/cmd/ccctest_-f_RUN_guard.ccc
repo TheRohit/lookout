@@ -1,0 +1,22 @@
+transaction successful !!
+
+SEL InternetGatewayDevice.DeviceInfo: success
+
+GET SoftwareVersion: success
+         SizeOfValue=16
+         Value=AOT5222ZY_V1.0.9
+
+SEL InternetGatewayDevice.X_5067F0_RemoteMGMT.SSH: success
+
+GET Type: success
+         SizeOfValue=3
+         Value=all
+
+GET Interface: success
+         SizeOfValue=3
+         Value=LAN
+
+GET Port: success
+         SizeOfValue=2
+         Value=22
+

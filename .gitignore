@@ -13,3 +13,8 @@ __pycache__/
 router/geo.bin
 node_modules/
 .cf/
+
+# test scratch
+.lktmp-*
+.lkcap-*
+tests/fixtures/*.raw/

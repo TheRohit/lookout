@@ -1,0 +1,6 @@
+Dec  5 22:11:00 dnsmasq[30928]: query[A] i.ytimg.com from 192.168.1.11
+Dec  5 22:11:00 dnsmasq[30928]: cached i.ytimg.com is 203.0.113.12
+Dec  5 22:11:00 dnsmasq[30928]: query[A] music.youtube.com from 192.168.1.11
+Dec  5 22:11:00 dnsmasq[30928]: forwarded music.youtube.com to 1.1.1.1
+Dec  5 22:11:00 dnsmasq[30928]: reply music.youtube.com is <CNAME>
+Dec  5 22:11:00 dnsmasq[30928]: reply youtube-ui.l.google.com is 203.0.113.10
