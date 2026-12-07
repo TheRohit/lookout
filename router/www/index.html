@@ -246,7 +246,7 @@ svg.topo{display:block}
 /* ---------- overlays ---------- */
 .toast{position:fixed; left:50%; bottom:calc(24px + var(--sab)); transform:translate(-50%,20px); opacity:0; background:var(--t1); color:var(--card); padding:10px 14px; border-radius:9px; z-index:95; transition:opacity .2s, transform .2s; pointer-events:none; width:max-content; max-width:calc(100vw - 32px); text-align:center}
 .toast.show{opacity:1; transform:translate(-50%,0)} .toast.bad{background:#D23535; color:#fff}
-.keybox{position:fixed; inset:0; background:var(--shade); display:grid; place-items:center; z-index:90; padding:16px}
+.keybox{position:fixed; inset:0; background:var(--shade); display:grid; place-items:center; align-items:safe center; overflow-y:auto; z-index:90; padding:16px}
 .keycard{width:min(380px,100%); display:grid; gap:10px; box-shadow:0 12px 40px rgba(0,0,0,.18)}
 .keycard h2,.dlgc h2{margin:0; font-size:16px; font-weight:600}
 .keycard p,.dlgc p{margin:0}
