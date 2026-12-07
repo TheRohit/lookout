@@ -1,5 +1,6 @@
 -- remote_status: is remote access to this router set up, and is it up? Read only (plan 7 and
--- 17.5): it finds Tailscale and a Cloudflare Tunnel that someone set up outside lookout and says
+-- 17.5; `op=remote`, kept for one release: the Settings page now uses /api/remote/* and
+-- lib/lookout/remote/, which share the cloudflared metrics parser with this file): it finds Tailscale and a Cloudflare Tunnel that someone set up outside lookout and says
 -- what state they are in. It never starts, stops or configures them, and never returns command
 -- lines, tokens or auth URLs (cloudflared's command line carries its tunnel token).
 --
@@ -38,15 +39,7 @@ function M.parse_tailscale(text, json)
 end
 
 -- cloudflared's Prometheus metrics: open connections to Cloudflare's edge and the version
-function M.parse_cf_metrics(text)
-  if type(text) ~= "string" or not text:find("cloudflared_", 1, true) and not text:find("build_info", 1, true) then return nil end
-  local r = {}
-  local n = text:match("\ncloudflared_tunnel_ha_connections%s+([%d%.e%+]+)") or text:match("^cloudflared_tunnel_ha_connections%s+([%d%.e%+]+)")
-  r.connections = n and math.floor(tonumber(n) or 0) or nil
-  local v = text:match('build_info{[^}]-version="(%d+%.%d+%.%d+)"')
-  r.version = v
-  return r
-end
+M.parse_cf_metrics = require("lookout.remote.cloudflare").parse_metrics
 
 -- resident memory of the first pid in `pidof` output, in kB
 local function rss(sys, name)

@@ -378,6 +378,16 @@ end
 
 local function warn(what, err) io.stderr:write("lookout: " .. what .. tostring(err) .. "\n") end
 
+-- remote access (remote/handlers.lua): its spool handlers join the others below; the tick keeps
+-- the remote-access Health items and the tunnel's daily check (not in one-shot or replay mode)
+local REMOTE
+local function remote_tick()
+  if not REMOTE then return end
+  local ok, err = pcall(REMOTE.tick, now())
+  if not ok then warn("remote: ", err) end
+  L.remote_health = REMOTE.health
+end
+
 -- reload names/blocks and the Settings switches (api.lua op=features) when the API touches them
 local function reload()
   -- `lookout geo update` installed a new location database
@@ -440,6 +450,9 @@ if not sys.replay then
   HANDLERS = require("lookout.actions").new({ cfg = cfg, base = BASE, data = DATA, run = RUN, scriptenv = SCRIPTENV, fw = FW, adblock = PR.adblock })
   for k, v in pairs(SETUPD.handlers({ cfg = cfg, base = BASE, run = RUN, refresh = run_doctor,
                                       report = function() return L.report or {} end, probes = function() return L.probes or {} end })) do HANDLERS[k] = v end
+  -- remote access: long work starts as remote-job.lua in the background
+  local okR, r = pcall(function() return require("lookout.remote.handlers").new({ cfg = cfg, base = BASE, data = DATA, run = RUN, scriptenv = SCRIPTENV }) end)
+  if okR then REMOTE = r; for k, v in pairs(r.handlers) do HANDLERS[k] = v end else warn("remote: ", r) end
   if not sys.lstat(RUN .. "/" .. SPOOL.CMD) then sys.mkdir(RUN .. "/" .. SPOOL.CMD) end
 end
 
@@ -450,6 +463,7 @@ while true do
   for _, v in ipairs(VENDOR) do
     if v.tick then ok, err = pcall(v.tick, now()); if not ok then warn((v.name or "vendor") .. ": ", err) end end
   end
+  remote_tick()
   reload()
   if not sys.replay then
     ok, err = pcall(SPOOL.process, RUN, HANDLERS); if not ok then warn("spool: ", err) end

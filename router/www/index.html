@@ -470,6 +470,10 @@ dialog::backdrop{background:var(--shade)}
         <div class="fbar"><button class="icbtn" data-go="radios" aria-label="Back to Radios" data-tip="Back to Radios"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="m14.5 6-6 6 6 6"/></svg></button><div class="chips" id="wChips"></div></div>
         <div id="wifiBody" style="display:contents"></div>
       </div></section>
+      <section class="view nv" id="v-remote" aria-labelledby="rTitle"><div class="col fw">
+        <div class="fbar"><button class="icbtn" data-go="settings" aria-label="Back to Settings" data-tip="Back to Settings"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="m14.5 6-6 6 6 6"/></svg></button><h1 class="rtitle" id="rTitle">Remote access</h1></div>
+        <div id="remoteBody" style="display:contents"></div>
+      </div></section>
       <section class="view" id="v-clients" aria-label="Client devices">
         <div class="pane filters" id="fpane">
           <div class="ph"><b>Filters</b><span class="r"><button class="linkbtn blue" id="fReset">Reset</button><button class="btn" id="fDone">Done</button></span></div>
@@ -550,7 +554,7 @@ dialog::backdrop{background:var(--shade)}
             <div class="kv" id="sKv"></div>
           </div>
           <div class="card2" id="sRemoteC">
-            <div class="th"><h2>Remote access</h2><span class="note" tabindex="0" data-tip="Ways to reach this dashboard from outside your home. lookout only shows their state here; they are set up on the router itself (see the remote access guide).">Status only</span></div>
+            <div class="th"><h2>Remote access</h2><div class="r"><button class="btn2 ghost" data-go="remote">Manage</button></div></div>
             <div class="kv" id="sRemote"><div><span class="k">Checking…</span><span class="v"></span></div></div>
           </div>
           <div class="card2 grow">
@@ -642,5 +646,6 @@ dialog::backdrop{background:var(--shade)}
 <script src="map.js"></script>
 <script src="wifi.js"></script>
 <script src="sync.js"></script>
+<script src="remote.js"></script>
 </body>
 </html>

@@ -1,10 +1,10 @@
 # Reaching lookout from outside your home
 
 lookout listens on your LAN only, and nothing in it opens a port to the internet. To see the
-dashboard from elsewhere, put one of these in front of it. Both are set up on the router by hand
-in this release; lookout's Settings page then shows whether each one is installed, running and
-connected (**Settings → Remote access**, status only). Guided set-up from the dashboard is planned
-for a later release.
+dashboard from elsewhere, put one of these in front of it. On OpenWrt with a package manager,
+**Settings → Remote access** sets either one up for you (below). You can also set them up by hand
+(the sections after that); lookout then shows them as "Set up outside lookout" and only reads their
+status.
 
 | | Tailscale | Cloudflare Tunnel + Access |
 |---|---|---|
@@ -27,7 +27,54 @@ Rules that hold for both:
 - Run the commands below over SSH on the router. Replace `192.168.1.1` and `8080` with what
   `lookout url` prints.
 
-## Tailscale
+## Set up from the dashboard
+
+Open **Settings → Remote access** and choose **Set up** on a card. lookout checks the router first
+(free memory, flash space, the package feed, the TUN driver, the clock) and refuses with a reason
+when something is missing: under 64 MB of RAM it won't install anything. Before it changes
+anything it lists each step, with the download and installed size from your package manager, and
+asks you to tick the ones that need your OK (installing a package, adding a firewall zone). The
+steps then run in the background on the router and the card follows them; you can leave the page.
+
+**Tailscale.** Choose what to reach:
+
+- *Dashboard* (on by default): shared at `https://<router>.<tailnet>.ts.net/` with
+  `tailscale serve`, which forwards to a loopback listener the dashboard gains. No firewall change.
+  If your tailnet doesn't allow HTTPS certificates yet, the card says where to turn them on and
+  waits. If `serve` fails, the card offers the router's Tailscale address instead, which needs the
+  firewall zone.
+- *SSH from your tailnet*: the router's own SSH server, reached over Tailscale. Needs the firewall
+  zone.
+- *Home network*: advertises your LAN ranges. Needs the firewall zone, and approval of the route in
+  the Tailscale admin console; the card shows "Waiting for approval" until then.
+
+The firewall zone (`lookout_ts`, device `tailscale0`) rejects everything by default and lets in only
+what you chose. lookout always passes `--accept-dns=false`. Signing in: the card shows **Sign in to
+Tailscale**, which opens the sign-in page; or paste an auth key (it is passed once, through a file,
+and kept nowhere).
+
+**Cloudflare Tunnel.** Create the tunnel and the Access application in Cloudflare first (steps 1 to
+3 of the by-hand section; the service URL is `http://localhost:8080`). Then paste the public
+hostname and the tunnel token. The token is checked for shape, saved in
+`/etc/lookout/cloudflared.token` (mode 600, root only), never shown again and never put on a
+command line: lookout runs cloudflared under its own service, `lookout-tunnel`, which hands it the
+token in the environment and limits its memory (`GOMEMLIMIT`, 32 MiB). The package's own
+`cloudflared` service stays off. Where the feed has no cloudflared, lookout downloads the official
+static binary and installs it only if its SHA-256 matches the one pinned in this release.
+
+**The Access check.** When the tunnel is up, the router asks for a one-time probe address on your
+hostname without signing in. A Cloudflare Access sign-in page means the dashboard is protected. If
+the probe reaches lookout itself, **anyone on the internet can reach your dashboard's sign-in
+page**: lookout stops the tunnel, shows a red banner and raises a health item. Add the Access
+application and choose **Check again**, or **Run anyway** if you accept the risk. The check runs
+again every day.
+
+**Afterwards.** Each card has Turn off / Turn on, Change options, a redacted log, and Remove
+(which can also uninstall the package). After a sysupgrade removes the packages, the dashboard
+shows "no longer installed" with **Reinstall**; your settings were kept. lookout never changes an
+install it didn't make.
+
+## Tailscale (by hand)
 
 Tailscale connects the router to your own devices over WireGuard. The setup below makes the router
 a *subnet router* for your LAN, so from any device signed in to your tailnet the dashboard is at
@@ -76,13 +123,13 @@ its usual address.
 4. On a phone or laptop signed in to the same tailnet, with mobile data instead of your Wi-Fi,
    open `http://192.168.1.1:8080/`. lookout asks for its key as usual.
 
-Settings → Remote access then shows **Tailscale: Connected**, with the router's tailnet name and
-address in the tooltip. "Needs sign-in" means step 2 is not finished; run `tailscale up` again.
+Settings → Remote access then shows Tailscale as **Set up outside lookout**, with its state,
+address and memory use.
 
 To undo: `tailscale down`, `/etc/init.d/tailscale disable`, delete the `tailscale` zone,
 forwarding and interface, then `apk del tailscale` (or `opkg remove tailscale`).
 
-## Cloudflare Tunnel with Cloudflare Access
+## Cloudflare Tunnel with Cloudflare Access (by hand)
 
 The router keeps an outbound connection to Cloudflare; Cloudflare publishes the dashboard on a
 hostname you own and asks every visitor to sign in with Cloudflare Access first. You need a
@@ -125,8 +172,9 @@ domain whose DNS is on Cloudflare (a free plan is enough) and a Cloudflare Zero 
    lookout's key prompt straight away, Access is **not** protecting the hostname and anyone on the
    internet can reach the login page: fix step 3 before going further.
 
-After signing in to Access, lookout asks for its key as usual. Settings → Remote access shows
-**Cloudflare Tunnel: Connected (4 links)**.
+After signing in to Access, lookout asks for its key as usual. Settings → Remote access shows the
+tunnel as **Set up outside lookout** with its connections to Cloudflare, and can run the Access
+check for a hostname you type in.
 
 **Longer history.** With a tunnel and Access in place you can deploy the history Worker on the
 same hostname, so Insights and Map offer 3 and 12 months: [worker/README.md](../worker/README.md).
@@ -137,5 +185,6 @@ then delete the tunnel and the Access application in the Zero Trust dashboard.
 ## Vendor firmware without packages
 
 Routers that run lookout from the tarball (no package manager, such as the Airtel AOT5222ZY) cannot
-install either package. A static cloudflared binary can work there; [docs/airtel.md](airtel.md)
-describes the setup used on that router.
+install either package, and Settings → Remote access only shows what is already there, read only.
+A static cloudflared binary can work there; [docs/airtel.md](airtel.md) describes the setup used on
+that router.

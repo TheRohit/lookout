@@ -1073,4 +1073,106 @@
   #v-sync .seg2{align-self:stretch} #v-sync .seg2 button{flex:1; height:34px; padding:0 8px}
   #v-sync .acts .btn2{height:40px}
   #v-sync .btn2.ghost.dng{margin-left:0}
+/* ---------- Settings → Remote access (remote.js): a card per way in; setup, progress and state inside it ---------- */
+#v-remote .rtitle{font-size:20px; line-height:28px; font-weight:600; letter-spacing:-.02em; margin:0 0 0 var(--s1)}
+#v-remote .rcols{display:grid; grid-template-columns:minmax(0,1fr) minmax(0,1fr); gap:var(--s4); align-items:start}
+#v-remote .rcard{gap:var(--s4)}
+#v-remote .rico{width:30px; height:30px; border-radius:8px; margin-right:var(--s1)}
+#sRemote .k{display:inline-flex; align-items:center; gap:8px}
+#v-remote .rpill{display:inline-flex; align-items:center; gap:6px; height:26px; padding:0 10px 0 8px; border-radius:var(--r-pill); background:var(--inset); color:var(--t1); font-size:var(--fs-cap); font-weight:500; white-space:nowrap}
+#v-remote .rpill .si{width:14px; height:14px}
+#v-remote .rlead{margin:-4px 0 0}
+#v-remote .kv > div{min-height:36px}
+#v-remote .kv .k{flex:none}
+#v-remote .kv .v{display:inline-flex; align-items:center; justify-content:flex-end; gap:6px; overflow:visible; min-width:0}
+#v-remote .kv .v > *{min-width:0; overflow:hidden; text-overflow:ellipsis; white-space:nowrap}
+#v-remote .kv .v .si{flex:none}
+#v-remote .dimv,#v-remote .dim{color:var(--t3); font-weight:400}
+/* notes: one tone per level, the same left edge as everything else in the card */
+#v-remote .rnote{background:var(--inset)}
+#v-remote .rnote.lv-warn{background:color-mix(in srgb, var(--slow) 12%, var(--tile))}
+#v-remote .rnote.lv-err{background:color-mix(in srgb, var(--drop) 12%, var(--tile))}
+#v-remote .rnote.lv-ok{background:color-mix(in srgb, var(--ok) 10%, var(--tile))}
+#v-remote .rnote small{color:var(--t2)}
+#v-remote .rnote.act{grid-template-columns:18px minmax(0,1fr)}
+#v-remote .rbb{grid-column:2; display:flex; flex-wrap:wrap; gap:var(--s2); margin-top:var(--s1)}
+#v-remote .rbb .btn2{height:32px; padding:0 14px}
+/* buttons */
+#v-remote .rbar{display:flex; flex-wrap:wrap; align-items:center; gap:var(--s2)}
+#v-remote .btn2:disabled{opacity:.4; cursor:not-allowed}
+#v-remote .btn2.danger{background:var(--drop); color:#fff}
+#v-remote .btn2.ghost.danger{background:var(--tile); color:var(--drop)}
+#v-remote .btn2.ghost.danger:hover{background:color-mix(in srgb, var(--drop) 10%, var(--tile))}
+#v-remote .rlink{color:var(--t1); font-weight:500; text-decoration:underline; text-decoration-color:var(--hair-2); text-underline-offset:3px}
+#v-remote .rlink:hover{text-decoration-color:currentColor}
+#v-remote .rbar .rlink{margin-left:var(--s2); font-size:var(--fs-cap)}
+#v-remote .rfoot{margin:0; max-width:720px}
+/* job steps */
+#v-remote .rsteps{list-style:none; margin:0; padding:0; display:grid; gap:var(--s3)}
+#v-remote .rsteps li{display:grid; grid-template-columns:16px minmax(0,1fr); gap:var(--s3); align-items:start}
+#v-remote .rsteps li > .si,#v-remote .rsteps li > .spin,#v-remote .rsteps li > .dot{margin-top:2px}
+#v-remote .rsteps b{font-weight:500; display:block}
+#v-remote .rsteps small{display:block; color:var(--t2); font-size:var(--fs-cap); line-height:18px; margin-top:2px; text-wrap:pretty}
+#v-remote .rsteps li.s-pending b,#v-remote .rsteps li.s-skipped b{color:var(--t3); font-weight:400}
+#v-remote .spin{width:16px; height:16px; border-radius:50%; border:2px solid var(--track); border-top-color:var(--pin); animation:nvspin .9s linear infinite; display:block; box-sizing:border-box}
+#v-remote .dot{width:16px; height:16px; display:grid; place-items:center}
+#v-remote .dot::after{content:""; width:6px; height:6px; border-radius:50%; background:var(--off)}
+#v-remote .rwait{display:flex; align-items:center; gap:var(--s3); color:var(--t2)}
+@media (prefers-reduced-motion:reduce){ #v-remote .spin{animation-duration:3s} }
+/* sign in */
+#v-remote .rask{display:grid; gap:var(--s2); justify-items:start; padding:var(--s4); border-radius:var(--r-in); background:var(--inset)}
+#v-remote .rask > .btn2{height:40px; padding:0 var(--s5)}
+#v-remote .rkey{width:100%}
+#v-remote .rkey summary{cursor:pointer; color:var(--t2); font-size:var(--fs-cap); font-weight:500; list-style:none; display:inline-flex; align-items:center; gap:6px; border-radius:4px}
+#v-remote .rkey summary::-webkit-details-marker{display:none}
+#v-remote .rkey summary::before{content:""; width:6px; height:6px; border-right:1.5px solid currentColor; border-bottom:1.5px solid currentColor; transform:rotate(-45deg); transition:transform .15s; margin-right:2px}
+#v-remote .rkey[open] summary::before{transform:rotate(45deg)}
+#v-remote .rkey .rform{margin-top:var(--s3)}
+#v-remote .rask .note{margin:0}
+/* setup */
+#v-remote .ropts{border:0; margin:0; padding:0; display:grid}
+#v-remote .ropt{display:flex; align-items:center; justify-content:space-between; gap:var(--s4); padding:var(--s3) 0; border-top:1px solid var(--hair); cursor:pointer}
+#v-remote .ropt:first-of-type{border-top:0; padding-top:0}
+#v-remote .ropt b{font-weight:500; display:block}
+#v-remote .ropt small{display:block; color:var(--t2); font-size:var(--fs-cap); line-height:18px; margin-top:2px}
+#v-remote .rform{display:grid; gap:6px; margin:0}
+#v-remote .rlab{font-weight:500; margin-top:var(--s2)}
+#v-remote .rlab:first-child{margin-top:0}
+#v-remote .rline{display:flex; gap:var(--s2)}
+#v-remote .xin{flex:1; min-width:0; height:var(--ctl); padding:0 14px; border-radius:var(--r-pill); border:0; box-shadow:inset 0 0 0 1px var(--hair-2); background:var(--inset); color:var(--t1); font:inherit; box-sizing:border-box; width:100%}
+#v-remote .xin::placeholder{color:var(--t3)}
+#v-remote .xin:focus-visible{outline:2px solid var(--pin); outline-offset:1px}
+#v-remote .rform .rlink{font-size:var(--fs-cap); margin-top:var(--s1); justify-self:start}
+#v-remote .rplan{display:grid; gap:var(--s3); padding:var(--s4); border-radius:var(--r-in); background:var(--inset)}
+#v-remote .rplan h3{font-size:var(--fs-title); line-height:20px; font-weight:600; margin:0}
+#v-remote .rplan ul{list-style:none; margin:0; padding:0; display:grid; gap:var(--s3)}
+#v-remote .rplan li{display:grid; grid-template-columns:18px minmax(0,1fr); gap:var(--s3); align-items:start}
+#v-remote .rplan li b{font-weight:500; display:block}
+#v-remote .rplan li small{display:block; color:var(--t2); font-size:var(--fs-cap); line-height:18px; margin-top:2px; text-wrap:pretty}
+#v-remote .rplan .dot{width:18px; height:20px}
+#v-remote .ck{display:grid; place-items:center; height:20px}
+#v-remote .ck input,#v-remote .rck input{width:16px; height:16px; margin:0; accent-color:var(--pin); cursor:pointer}
+#v-remote .rck{display:flex; align-items:center; gap:var(--s2); cursor:pointer}
+#v-remote .rconfirm{display:grid; gap:var(--s3); padding:var(--s4); border-radius:var(--r-in); background:color-mix(in srgb, var(--drop) 8%, var(--tile)); box-shadow:inset 0 0 0 1px color-mix(in srgb, var(--drop) 30%, transparent)}
+#v-remote .rconfirm b{font-weight:600}
+#v-remote .rconfirm .note{margin:0; color:var(--t2)}
+/* technical details and the log: mono, out of the way */
+#v-remote .rtech{border-top:1px solid var(--hair); padding-top:var(--s3)}
+#v-remote .rtech + .rtech{border-top:0; padding-top:0}
+#v-remote .rtech summary{cursor:pointer; color:var(--t2); font-size:var(--fs-cap); font-weight:500; list-style:none; display:inline-flex; align-items:center; gap:6px; border-radius:4px}
+#v-remote .rtech summary::-webkit-details-marker{display:none}
+#v-remote .rtech summary::before{content:""; width:6px; height:6px; border-right:1.5px solid currentColor; border-bottom:1.5px solid currentColor; transform:rotate(-45deg); transition:transform .15s; margin-right:2px}
+#v-remote .rtech[open] summary::before{transform:rotate(45deg)}
+#v-remote .rtech summary:focus-visible{outline:2px solid var(--pin); outline-offset:2px}
+#v-remote .rtech > :not(summary){margin-top:var(--s2)}
+#v-remote .mono{font-family:ui-monospace,SFMono-Regular,Menlo,Consolas,monospace; font-size:12px; line-height:18px; color:var(--t2); overflow-wrap:anywhere}
+#v-remote pre.mono{margin:var(--s2) 0 0; padding:var(--s3); border-radius:var(--r-ctl); background:var(--inset); max-height:240px; overflow:auto; white-space:pre-wrap}
+#v-remote .xin.mono{font-size:13px; color:var(--t1)}
+#v-remote .rtech .rsteps{margin-top:var(--s3)}
+#v-remote .rchk .rform{margin-top:var(--s3)}
+@media (max-width:900px){ #v-remote .rcols{grid-template-columns:minmax(0,1fr)} }
+@media (max-width:760px){
+  #v-remote .btn2,#v-remote .rbb .btn2{height:40px}
+  #v-remote .xin{font-size:16px; height:44px}
+  #v-remote .rtech summary{min-height:32px}
 }

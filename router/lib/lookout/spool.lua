@@ -99,6 +99,44 @@ function KIND.schedule(v)
   if w ~= nil and w ~= "now" and w ~= "04:00" and w ~= "never" then return nil, "schedule" end
   return { dns_restart = w }
 end
+-- remote access (plan 17, lib/lookout/remote/): which tool, which job, and its inputs
+function KIND.rkind(v)
+  if v == "tailscale" or v == "cloudflare" then return v end
+  return nil, "kind"
+end
+local VERBS = { check = true, verify = true, connect = true, disconnect = true, remove = true, run_anyway = true }
+function KIND.rverb(v)
+  if type(v) == "string" and VERBS[v] then return v end
+  return nil, "verb"
+end
+function KIND.hostname(v)
+  if type(v) == "string" and #v <= 253 and v:match("^[%w][%w%-%.]*%.[%a][%w%-]*$") and not v:find("..", 1, true) then return v:lower() end
+  return nil, "hostname"
+end
+function KIND.secret(v)   -- a tunnel token or an auth key: one word of URL-safe characters
+  if type(v) == "string" and #v >= 8 and #v <= 4096 and v:match("^[%w%+/=_%-]+$") then return v end
+  return nil, "secret"
+end
+function KIND.jobid(v)
+  if type(v) == "string" and #v <= 64 and v:match("^[%w%-]+$") then return v end
+  return nil, "job"
+end
+local RCONSENTS = { install = true, fw_zone = true, routes = true }
+function KIND.rconsents(v)   -- remote access's consents (a fixed set; setup's are KIND.consents)
+  if type(v) ~= "table" then return nil, "consents" end
+  local out = {}
+  for _, c in ipairs(v) do if RCONSENTS[c] then out[#out + 1] = c else return nil, "consents" end end
+  return out
+end
+function KIND.ropts(v)   -- Tailscale options: what to make reachable (remote/tailscale.lua)
+  if type(v) ~= "table" then return nil, "options" end
+  local out = {}
+  for _, k in ipairs({ "dashboard", "ssh", "routes" }) do
+    if v[k] ~= nil then if type(v[k]) ~= "boolean" then return nil, "options" end; out[k] = v[k] end
+  end
+  if v.expose ~= nil then if v.expose ~= "serve" and v.expose ~= "bind" then return nil, "options" end; out.expose = v.expose end
+  return out
+end
 
 -- The fixed list (plan section 10: block, unblock, kick, capture, ad block on/off/update/allow,
 -- rename, settings). A trailing "?" makes an argument optional. Arguments not listed are dropped.
@@ -118,6 +156,11 @@ M.ACTIONS = {
   setup_detect = {},
   setup_apply = { job = "job", draft = "draft", consents = "consents?", schedule = "schedule?" },
   setup_retry = { job = "job" },
+  -- remote access (lib/lookout/remote/handlers.lua): long work runs as a background job
+  remote_apply = { kind = "rkind", options = "ropts?", consents = "rconsents?", token = "secret?", hostname = "hostname?" },
+  remote_job = { kind = "rkind", verb = "rverb", uninstall = "bool?", hostname = "hostname?" },
+  remote_authkey = { kind = "rkind", job = "jobid", authkey = "secret" },
+  remote_logs = { kind = "rkind" },
 }
 
 function M.validate(action, args)

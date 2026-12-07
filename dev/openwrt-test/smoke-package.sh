@@ -45,7 +45,7 @@ check "port stays 8080 (free)" [ "$(uci -q get lookout.server.port)" = 8080 ]
 check "/etc/config/lookout readable by the web user (0644) and keeps its comments" eval '[ "$(owner /etc/config/lookout | cut -c1-10)" = "-rw-r--r--" ] && grep -q "^# lookout settings" /etc/config/lookout'
 check "uci-defaults script consumed" test ! -e /etc/uci-defaults/90-lookout
 echo "  keep.d/lookout:"; sed 's/^/    /' /lib/upgrade/keep.d/lookout
-check "keep.d lists /etc/config/lookout and /etc/lookout/" eval 'printf "/etc/config/lookout\n/etc/lookout/\n" | cmp -s - /lib/upgrade/keep.d/lookout'
+check "keep.d lists /etc/config/lookout, /etc/lookout/ and /etc/tailscale/" eval 'printf "/etc/config/lookout\n/etc/lookout/\n/etc/tailscale/\n" | cmp -s - /lib/upgrade/keep.d/lookout'
 if command -v sysupgrade >/dev/null 2>&1; then
   check "sysupgrade -l would keep config and setup code" eval 'sysupgrade -l 2>/dev/null | grep -q "^/etc/config/lookout$" && sysupgrade -l 2>/dev/null | grep -q "^/etc/lookout/setup-token$"'
 fi

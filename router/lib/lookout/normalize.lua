@@ -270,7 +270,10 @@ function M.build(L, x)
   if tw.kind then wan.kind = tw.kind end
   if tw.gateway then wan.gateway = tw.gateway end
 
+  -- health items: storage (store.lua) and setup, remote access (remote/handlers.lua, set by
+  -- lookoutd), cloud sync (sync/queue.lua)
   local health = ST.health(L.setup_health)
+  for _, h in ipairs(L.remote_health or {}) do health[#health + 1] = h end
   for _, h in ipairs(require("lookout.sync.queue").health()) do health[#health + 1] = h end
   local doc = {
     schema = M.SCHEMA, ts = floor(t), interval_s = x.interval_s,

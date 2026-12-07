@@ -44,6 +44,8 @@ define Package/lookout/description
   App and provider logos (www/icons.js) are shapes from Simple Icons (CC0) and the
   services' own site icons; the names and logos are trademarks of their owners and
   only label which service a device is talking to.
+  Remote access (Tailscale, Cloudflare Tunnel) is set up from Settings; nothing
+  for it is installed until you ask.
 endef
 
 # /etc/lookout/ (setup code, key) is kept across sysupgrade by files/lookout.keep. It is not
@@ -71,18 +73,22 @@ define Package/lookout/install
 	$(INSTALL_DIR) $(1)/usr/lib/lookout $(1)/usr/share/lookout/www/api
 	$(CP) $(PKG_BUILD_DIR)/lib $(1)/usr/lib/lookout/
 	rm -rf $(1)/usr/lib/lookout/lib/lookout/vendor/airtel/tarball
-	$(INSTALL_BIN) $(PKG_BUILD_DIR)/lookoutd.lua $(PKG_BUILD_DIR)/cli.lua \
-		$(PKG_BUILD_DIR)/adblock.sh $(PKG_BUILD_DIR)/turso-send.sh $(1)/usr/lib/lookout/
+	$(INSTALL_BIN) $(PKG_BUILD_DIR)/lookoutd.lua $(PKG_BUILD_DIR)/cli.lua $(PKG_BUILD_DIR)/remote-job.lua \
+		$(PKG_BUILD_DIR)/adblock.sh $(PKG_BUILD_DIR)/turso-send.sh $(PKG_BUILD_DIR)/pkgfiles/tunnel-run $(1)/usr/lib/lookout/
 	$(INSTALL_DATA) $(PKG_BUILD_DIR)/api.lua $(PKG_BUILD_DIR)/sink-send.lua $(PKG_BUILD_DIR)/probe.lua $(PKG_BUILD_DIR)/geohints.txt $(1)/usr/lib/lookout/
 	echo "$(PKG_VERSION)-r$(PKG_RELEASE)" > $(1)/usr/lib/lookout/VERSION
 	$(CP) $(PKG_BUILD_DIR)/www/. $(1)/usr/share/lookout/www/
 	$(INSTALL_BIN) $(PKG_BUILD_DIR)/pkgfiles/api-cgi $(1)/usr/share/lookout/www/api/x
 	# the setup wizard's calls: uhttpd runs this for /api/setup/<name> with PATH_INFO=/<name>
 	$(INSTALL_BIN) $(PKG_BUILD_DIR)/pkgfiles/api-cgi $(1)/usr/share/lookout/www/api/setup
+	# /api/remote/<name> (guided remote access): the same entry; api.lua reads PATH_INFO
+	$(INSTALL_BIN) $(PKG_BUILD_DIR)/pkgfiles/api-cgi $(1)/usr/share/lookout/www/api/remote
 	$(INSTALL_DIR) $(1)/usr/bin
 	$(INSTALL_BIN) $(PKG_BUILD_DIR)/pkgfiles/lookout.cli $(1)/usr/bin/lookout
 	$(INSTALL_DIR) $(1)/etc/init.d
 	$(INSTALL_BIN) $(PKG_BUILD_DIR)/pkgfiles/lookout.init $(1)/etc/init.d/lookout
+	# cloudflared for a tunnel set up in Settings → Remote access; does nothing until then
+	$(INSTALL_BIN) $(PKG_BUILD_DIR)/pkgfiles/lookout-tunnel.init $(1)/etc/init.d/lookout-tunnel
 	$(INSTALL_DIR) $(1)/etc/config
 	# 0644, not INSTALL_CONF's 0600: the unprivileged web server reads it (it holds no secrets;
 	# those are mode-600 files under /etc/lookout). uci commit keeps the mode.

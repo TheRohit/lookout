@@ -790,6 +790,67 @@ Deviations from the plan:
 - Preview "struck columns": the levels remove whole tables (and fields inside the day record), not
   single columns, so the page lists the tables never sent and notes what the day record keeps.
 
+## Phase 10
+
+### Remote access, guided
+
+`lib/lookout/remote/`: `common.lua` (env, checks, masking, `why_text`), `tailscale.lua`,
+`cloudflare.lua`, `verify.lua` (the Access check), `pins.lua` (static cloudflared SHA-256),
+`jobs.lua`, `handlers.lua` (spool handlers, health items, daily re-check), `api.lua`
+(`/api/remote/*`). Page: `www/remote.js` (view `v-remote`, Settings card `#sRemote`).
+
+- **Flow.** The web user's request goes through the command spool; the collector's handler starts
+  `remote-job.lua <id>` as root in the background. Progress in `<run>/remote/job-<id>.json`, one
+  lock per kind (`<kind>.lock`), the request (token, auth key) in `<run>/remote/private/` (0700,
+  removed when the job reads it). `last-<kind>` names the last finished non-check job; status
+  returns it for a day as `last`, so the page shows how an action ended after a reload.
+- **Ownership.** `lookout.tailscale` / `lookout.cloudflare` with `owner 'lookout'`. No owner and a
+  binary present → `outside`, read only; every verb refuses with 409 `outside`. Removing while
+  keeping the package therefore leaves `outside`.
+- **Access check.** `GET /api/remote/probe?n=<nonce>` answers without a login only while the job's
+  nonce file exists (2 minutes); a probe that reaches lookout means the hostname is public. curl
+  when present (no redirects followed), else uclient-fetch (follows; the Access login page is
+  recognised).
+- **Copy.** Plan actions and step details are plain sentences; command lines, service names and
+  raw output go only into `tech` (the page's "Technical details" disclosure, in mono). The
+  `remote_test` unit test fails if a sentence names `tailscaled`, `cloudflared` or `lookout-tunnel`.
+- **Brand marks** for the two cards are inline in `remote.js` (Simple Icons, CC0), not taken from
+  the optional icon pack (owner decision: icons always ship; the pack is folded back at merge).
+- **Tests.** `tests/lib/sandbox.lua` runs the real modules against a temp root with the fakes in
+  `tests/fixtures/remote/` (README there) and a virtual clock; `remote_test.lua` (pure) and
+  `remote_flow_test.lua` (every state, the API contract, token handling).
+  `dev/openwrt-test/smoke-remote.sh` does the same through the installed package over HTTP
+  (`dev/smoke-packages.sh` runs it). `dev/mock.py --remote=<state>` and `dev/shoot-remote.sh` for
+  the page.
+
+Deviations from plan 17.2 to 17.4:
+
+- Health items are `remote_missing` (one item for both services) and `remote_public` (the plan's
+  `remote_exposed`). `remote_down` and `remote_low_memory` are not raised yet.
+- A public hostname stops the tunnel and offers Run anyway (owner decision), instead of only a
+  warning.
+- The Access check uses the probe endpoint instead of an `X-Lookout` response header.
+- The firewall zone is `lookout_ts` with input REJECT and one ACCEPT rule per chosen option
+  (SSH 22, the dashboard port for the bind fallback); forwarding to `lan` only for Home network.
+- SSH means the router's own SSH server over Tailscale (owner decision), not Tailscale SSH.
+- Without a TUN device the check refuses (`no_tun`); userspace mode is not offered.
+- No QR code of the sign-in link; the link opens in a new tab.
+- `owner 'lookout'` in UCI instead of a `managed` flag.
+
+Not verified on real hardware (check on the Jio JIDU6101):
+
+- `tailscale serve --bg` on the OpenWrt package: it works, persists across restarts, and what it
+  prints when HTTPS isn't enabled for the tailnet.
+- The `tailscale status --json` fields used (`BackendState`, `AuthURL`, `Self.DNSName`,
+  `TailscaleIPs`, `PrimaryRoutes`) and that the web user may run `tailscale status`.
+- `tailscale up --auth-key=file:<path>` on the packaged version.
+- dropbear's `Interface` option and reaching it on `tailscale0` through the zone.
+- `fw4 reload` keeping existing connections when the zone is added.
+- The packaged cloudflared reading `TUNNEL_TOKEN` from the environment, and whether it ever logs
+  the token (the fake does, to test masking).
+- apk/opkg download and installed sizes as parsed, and real memory use of both daemons.
+- The Access check through uclient-fetch on a router without curl.
+
 ## Why `collector.lua` still exists
 
 It is a deliberate compatibility shim, not dead code. Plan section 2.1 says "collector.lua

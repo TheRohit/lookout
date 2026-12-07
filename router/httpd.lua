@@ -50,10 +50,13 @@ local function peer()
 end
 
 -- API
--- /api/x, and the setup wizard's /api/setup/<name> (as uhttpd runs www/api/setup: SCRIPT_NAME and PATH_INFO)
+-- /api/x, the setup wizard's /api/setup/<name> and guided remote access's /api/remote/<name> (as
+-- uhttpd runs www/api/setup and www/api/remote: SCRIPT_NAME and PATH_INFO)
 local setup_call = path:match("^/api/setup(/[%w_]+)/?$")
-if path == "/api/x" or setup_call then
-  local env = { SCRIPT_NAME = setup_call and "/api/setup" or "/api/x", PATH_INFO = setup_call, REMOTE_ADDR = os.getenv("TCPREMOTEIP") or (query:find("op=state", 1, true) or query:find("op=wifi", 1, true) or query == "") and peer() or nil, QUERY_STRING = query, HTTP_COOKIE = hdr.cookie, REQUEST_METHOD = method, CONTENT_LENGTH = hdr["content-length"],
+local rname = path:match("^/api/remote/([%w_]+)$")
+if path == "/api/x" or setup_call or rname then
+  local env = { SCRIPT_NAME = setup_call and "/api/setup" or rname and "/api/remote" or "/api/x", PATH_INFO = setup_call or (rname and ("/" .. rname)) or nil,
+                REMOTE_ADDR = os.getenv("TCPREMOTEIP") or (query:find("op=state", 1, true) or query:find("op=wifi", 1, true) or query == "") and peer() or nil, QUERY_STRING = query, HTTP_COOKIE = hdr.cookie, REQUEST_METHOD = method, CONTENT_LENGTH = hdr["content-length"],
                 HTTP_X_LOOKOUT = hdr["x-lookout"], HTTP_AUTHORIZATION = hdr.authorization, HTTP_X_FORWARDED_PROTO = hdr["x-forwarded-proto"], CONTENT_TYPE = hdr["content-type"], HTTP_ORIGIN = hdr.origin }
   local getenv, write = os.getenv, io.write
   os.getenv = function(k) local v = env[k]; if v ~= nil then return v end; return getenv(k) end

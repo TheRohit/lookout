@@ -1,7 +1,7 @@
 #!/usr/bin/lua
 -- lookout API (run by httpd.lua with CGI-style env). /api/setup/* is the setup wizard's
 -- (lib/lookout/setup_api.lua). Every other call needs the access key in the
--- lookout_key cookie. Ops: state, day, ins, doctor, remote, wifi, wifi_save, wifi_del, pcap, rename, block, unblock, capture,
+-- lookout_key cookie. Ops: state, day, ins, doctor, remote (and /api/remote/*), wifi, wifi_save, wifi_del, pcap, rename, block, unblock, capture,
 -- adblock, adblock_update, adblock_allow, features, sync, sync_test, sync_preview, sync_estimate, sync_apply,
 -- sync_remove, history, history_hello. op=metrics takes the metrics sink's bearer token instead.
 -- Sign-in (plan 10): POST op=login { key } or { handoff } sets lookout_key as an HttpOnly,
@@ -56,6 +56,12 @@ end
 local function validmac(m) return m and m:match("^%x%x:%x%x:%x%x:%x%x:%x%x:%x%x$") and m:lower() end
 
 local op = q("op") or "state"
+-- /api/remote/<name> (plan 17.7): uhttpd runs www/api/remote with PATH_INFO=/<name>; httpd.lua
+-- sets the same two variables
+do
+  local rn = (os.getenv("SCRIPT_NAME") or ""):match("/api/remote$") and (os.getenv("PATH_INFO") or ""):match("^/([%w_]+)$")
+  if rn then op = "remote/" .. rn end
+end
 local method = os.getenv("REQUEST_METHOD") or "GET"
 -- cross-site requests: a page elsewhere cannot send X-Lookout: 1 or a JSON body without a CORS
 -- preflight, which this API never answers (plan 10). uhttpd passes only a fixed list of request
@@ -69,7 +75,7 @@ end
 -- httpd.lua sets the same). lib/lookout/setup_api.lua answers them.
 local CONFIG = require "lookout.config"
 local function keyfile() return CONFIG.key_path(cfg) end
-if (os.getenv("SCRIPT_NAME") or ""):match("/api/setup$") or (os.getenv("PATH_INFO") or ""):match("^/[%w_]+/?$") then
+if not op:match("^remote/") and ((os.getenv("SCRIPT_NAME") or ""):match("/api/setup$") or (os.getenv("PATH_INFO") or ""):match("^/[%w_]+/?$")) then
   return require("lookout.setup_api").handle({ cfg = cfg, base = BASE, out = out, method = method, query = q,
     key = (readf(keyfile()) or ""):gsub("%s", ""), keyfile = keyfile })
 end
@@ -86,6 +92,13 @@ if op == "metrics" then
   if not ok then if st:match("^401") then sys.sleep(1) end; return out(st, { error = why }) end
   local state = sys.loadjson(RUN .. "/state.json", nil)
   return out("200 OK", MET.render(state, sys.loadjson(RUN .. "/sync.json", nil), { router_id = require("lookout.ident").router_id(cfg) }), MET.CONTENT_TYPE)
+end
+
+-- the Cloudflare Tunnel check (lib/lookout/remote/verify.lua) asks for this as an anonymous
+-- visitor from the internet: it answers only a nonce the running check wrote, and reveals nothing
+if op == "remote/probe" then
+  local C = require "lookout.remote.common"
+  return out(require("lookout.remote.api").probe(C.env({ sys = sys, cfg = cfg, base = BASE, run = RUN }), q("n")))
 end
 
 -- auth
@@ -184,10 +197,17 @@ if op == "doctor" then
   return out("200 OK", s)
 end
 
--- remote access set up outside lookout (Tailscale, a Cloudflare Tunnel): read only, for the
--- Settings card (lib/lookout/remote_status.lua; no command lines or tokens in the answer)
+-- remote access: the older read-only answer (lib/lookout/remote_status.lua), and the guided
+-- set-up under /api/remote/* (lib/lookout/remote/api.lua; tokens go in and never come back)
 if op == "remote" then
   return out("200 OK", require("lookout.remote_status").read(sys, {}))
+end
+do
+  local rn = op:match("^remote/([%w_]+)$")
+  if rn then
+    return out(require("lookout.remote.api").handle(rn, method, q, body, { sys = sys, cfg = cfg, base = BASE, run = RUN,
+      spool = sys.lstat(RUN .. "/cmd") ~= nil }))
+  end
 end
 
 -- Settings → Cloud sync (plan 17.7; lib/lookout/sync/admin.lua): sync (GET) lists the sinks;

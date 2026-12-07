@@ -84,9 +84,19 @@ end)
 T.test("package files: shell syntax", function()
   for _, f in ipairs({ FILES .. "/lookout.init", FILES .. "/lookout.defaults", FILES .. "/lookout.cli", FILES .. "/stamp-index.sh",
                        PK .. "/tarball/render.sh", PK .. "/tarball/lookout.sh", REPO .. "/build.sh", REPO .. "/dev/build-packages.sh",
-                       REPO .. "/dev/smoke-packages.sh", REPO .. "/dev/openwrt-test/smoke-package.sh", REPO .. "/dev/openwrt-test/smoke-tarball.sh" }) do
+                       REPO .. "/dev/smoke-packages.sh", REPO .. "/dev/openwrt-test/smoke-package.sh", REPO .. "/dev/openwrt-test/smoke-tarball.sh",
+                       FILES .. "/lookout-tunnel.init", FILES .. "/tunnel-run" }) do
     T.eq(T.sh("sh -n " .. q(f) .. " 2>&1; echo $?"), "0\n", f)
   end
+end)
+
+T.test("remote fakes: shell syntax", function()
+  local fx = REPO .. "/tests/fixtures/remote"
+  for _, f in ipairs({ "bin/apk", "bin/opkg", "bin/fakepkg.sh", "bin/tailscale", "bin/tailscaled", "bin/curl", "bin/uclient-fetch",
+                       "init/tailscale", "init/cloudflared", "init/lookout-tunnel", "init/recorder", "sandbox-bin/uci", "sandbox-bin/ip", "sandbox-bin/uname", "sandbox-bin/logread" }) do
+    T.eq(T.sh("sh -n " .. q(fx .. "/" .. f) .. " 2>&1; echo $?"), "0\n", f)
+  end
+  T.ok(T.sh("[ -x " .. q(FILES .. "/tunnel-run") .. " ] && echo x") == "x\n", "tunnel-run is executable")
 end)
 
 T.test("package files: everything the Makefile installs exists", function()
@@ -100,7 +110,7 @@ T.test("package files: everything the Makefile installs exists", function()
   T.match(mk, "DEPENDS:=%+lua %+luci%-lib%-jsonc %+luci%-lib%-nixio %+iw %+uhttpd")
   T.match(mk, "PKGARCH:=all")
   T.match(mk, "USERID:=lookout=")
-  T.eq(T.readf(FILES .. "/lookout.keep"), "/etc/config/lookout\n/etc/lookout/\n")
+  T.eq(T.readf(FILES .. "/lookout.keep"), "/etc/config/lookout\n/etc/lookout/\n/etc/tailscale/\n")
   T.match(T.readf(PK .. "/VERSION"), "^%d+%.%d+%.%d+\n$")
 end)
 

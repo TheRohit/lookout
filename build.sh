@@ -28,12 +28,13 @@ if [ "$PROFILE" = generic-tarball ]; then
   mkdir -p $STAGE/www/api
   cp packaging/openwrt/lookout/files/api-cgi $STAGE/www/api/x
   cp packaging/openwrt/lookout/files/api-cgi $STAGE/www/api/setup   # the setup wizard's /api/setup/<name>
+  cp packaging/openwrt/lookout/files/api-cgi $STAGE/www/api/remote  # guided remote access, /api/remote/<name>
   cp packaging/tarball/lookout.sh $STAGE/lookout
   cp packaging/VERSION $STAGE/VERSION
   cp LICENSE $STAGE/LICENSE
-  chmod 755 $STAGE/www/api/x $STAGE/www/api/setup $STAGE/lookout $STAGE/cli.lua
+  chmod 755 $STAGE/www/api/x $STAGE/www/api/setup $STAGE/www/api/remote $STAGE/lookout $STAGE/cli.lua
 fi
-chmod 755 $STAGE/*.sh $STAGE/lookoutd.lua $STAGE/collector.lua $STAGE/httpd.lua
+chmod 755 $STAGE/*.sh $STAGE/lookoutd.lua $STAGE/collector.lua $STAGE/httpd.lua $STAGE/remote-job.lua
 COPYFILE_DISABLE=1 tar czf dist/lookout.tgz -C $STAGE .
 rm -rf $STAGE
 ls -l dist/lookout.tgz | awk -v p="$PROFILE" '{print "dist/lookout.tgz", $5, "bytes (" p ")"}'
