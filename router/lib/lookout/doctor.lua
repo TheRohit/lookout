@@ -9,7 +9,8 @@
 --
 -- Public:
 --   run(ctx) -> report, probes     ctx = { cfg, vcall, vendor (module list), base, scriptenv }
---                                  probes: domain -> chosen probe object (caps.select)
+--                                  probes: domain -> chosen probe object (caps.select, the one
+--                                  probe selection mechanism)
 --   identity(cfg, sys_p) -> router table (board, release, RAM, CPUs, profile and confidence)
 --   check(id, group, status, why, src, arg) -> one check { id, group, status, src, why, summary, fix, affects }
 --   STATUS = { ok, degraded, unavailable }
@@ -164,7 +165,14 @@ function M.run(ctx)
   local fd = det_of(dets, "flows")
   add(from_detect("flows.table", "connections", fd, probes.flows.SRC))
   if fd.score > 0 then
-    local off = safe(probes.flows.offload, probes.flows) or {}
+    -- fw_nft reads fw4's live flowtable (hardware only when it has `flags offload`); the flows
+    -- probe only knows the UCI settings and profile quirks
+    local off
+    if probes.fw.offload then
+      local o = safe(probes.fw.offload, probes.fw)
+      if o then off = { software = o.software, hardware = o.hardware, wed = o.wed } end
+    end
+    off = off or safe(probes.flows.offload, probes.flows) or {}
     local q = cfg.quirks or {}
     local why = (q.flow_bytes == false and "hw_fastpath") or (off.hardware and "hw_offload") or (off.software and "sw_offload")
                 or ((off.hardware == false and off.software == false) and nil or "not_measured")

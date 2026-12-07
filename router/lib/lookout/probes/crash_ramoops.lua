@@ -11,11 +11,12 @@
 --        text: the few lines that say what happened; kind "panic" | "oops" | "bug" | "watchdog"
 --     crash_p:reboots(since) -> { { ts, kind = "crash", text } }    pstore records newer than since
 --        (power cuts and clean reboots are told apart by the heartbeat in analytics/reboots.lua)
+--     crash_p:dump() -> raw text of the newest dmesg record, or nil (archived by analytics/blackbox.lua)
 --     crash_p:klog(msg) -> keep, disconnect, mac     for one /dev/kmsg record
 --   pure (tests): parse_crash(text) klog_class(msg, quirks) mounted(proc_mounts_text)
 local sys = require "lookout.sys"
 
-local M = { id = "crash_ramoops", domain = "crash", DIR = "/sys/fs/pstore",
+local M = { DOMAIN = "crash", SRC = "ramoops", DIR = "/sys/fs/pstore",
             NAMES = { "dmesg-ramoops-0", "dmesg-ramoops-1", "dmesg-ramoops-2", "dmesg-ramoops-3",
                       "console-ramoops-0", "pmsg-ramoops-0" } }
 
@@ -117,6 +118,10 @@ function M.new(ctx)
       end
     end
     return out
+  end
+  function o:dump()
+    for _, r in ipairs(self:records()) do if r.kind == "dmesg" then return r.text end end
+    return nil
   end
   function o:klog(msg) return M.klog_class(msg, quirks) end
   return o

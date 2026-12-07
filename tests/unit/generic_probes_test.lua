@@ -528,8 +528,8 @@ T.test("crash_ramoops: generic kernel-line filter", function()
   T.eq((CR.klog_class("6,1,2,-;RTW: something", { klog_keep = { "RTW" } })), true)
 end)
 
------------------------------------------------------------------- select
-local SEL = require "lookout.probes.select"
+------------------------------------------------------------------ selection (caps.select)
+local CAPS = require "lookout.caps"
 
 local function fakes(mods)
   return function(name)
@@ -541,38 +541,57 @@ end
 local function mod(score, obj, why)
   return { detect = function() return score, why end, new = function() if obj == false then return nil, "boom" end; return obj or {} end }
 end
+local function dets(det, dom)
+  local l = {}
+  for _, d in ipairs(det) do if d.domain == dom then l[#l + 1] = d end end
+  return l
+end
 
-T.test("select: highest score wins, ties go to list order, pins win, new() failure falls through", function()
+T.test("caps.select: highest score wins, ties go to list order, pins win, new() failure falls through", function()
   local A, B, C = { n = "a" }, { n = "b" }, { n = "c" }
   local req = fakes({ a = mod(50, A), b = mod(80, B), c = mod(80, C), z = mod(0, {}), bad = mod(99, false),
                       oops = { detect = function() error("kaput") end, new = function() return {} end },
                       old = { sample = function() end } })
   local cands = { x = { "a", "b", "c" }, y = { "z", "missing", "old", "oops" }, w = { "bad", "a" }, v = { "a", "b" } }
-  local p, r = SEL.choose({}, { domains = { "x", "y", "w", "v" }, candidates = cands, require = req, pins = { v = "a" } })
-  T.eq(p.x, B, "80 beats 50; b before c on the tie"); T.eq(r.x.chosen, "b"); T.eq(r.x.pinned, false)
-  T.same(r.x.candidates, { { id = "a", score = 50 }, { id = "b", score = 80 }, { id = "c", score = 80 } })
-  T.eq(p.y, nil); T.eq(r.y.why, "no usable probe")
-  T.eq(r.y.candidates[2].reason, "not available"); T.eq(r.y.candidates[3].reason, "no detect()/new()")
-  T.match(r.y.candidates[4].reason, "^detect failed: .*kaput")
-  T.eq(p.w, A); T.match(r.w.why, "^bad: new%(%) failed: boom")
-  T.eq(p.v, A); T.eq(r.v.pinned, true)
-  -- a pin from the config, a pinned probe that is missing
-  local _, r2 = SEL.choose({ cfg = { probes = { x = "c" } } }, { domains = { "x" }, candidates = cands, require = req })
-  T.eq(r2.x.chosen, "c"); T.eq(r2.x.pinned, true)
-  local p3, r3 = SEL.choose({ cfg = { P = { probes = { x = "nope" } } } }, { domains = { "x" }, candidates = cands, require = req })
-  T.eq(p3.x, B, "unavailable pin: the best detected one"); T.eq(r3.x.chosen, "b")
+  local o = { domains = { "x", "y", "w", "v" }, candidates = cands, require = req, pins = { v = "a" }, fallback = {} }
+  local p, det, names = CAPS.select({}, o)
+  T.eq(p.x, B, "80 beats 50; b before c on the tie"); T.eq(names.x, "b")
+  local x = dets(det, "x")
+  T.eq(#x, 3); T.eq(x[1].score, 50); T.eq(x[2].chosen, true); T.eq(x[2].pinned, false); T.eq(x[3].chosen, nil)
+  -- missing modules and modules without detect()/new() are skipped quietly; a detect() error scores 0
+  T.eq(p.y, nil); T.eq(names.y, nil)
+  local y = dets(det, "y")
+  T.eq(#y, 2); T.eq(y[1].name, "z"); T.eq(y[2].name, "oops"); T.eq(y[2].why, "detect_error"); T.match(y[2].error, "kaput")
+  T.eq(p.w, A); T.match(dets(det, "w")[1].error, "^new_failed: boom")
+  T.eq(p.v, A); T.eq(dets(det, "v")[1].pinned, true); T.eq(dets(det, "v")[1].chosen, true)
+  -- the object carries where it came from
+  T.eq(p.x.NAME, "b"); T.eq(p.x.DOMAIN, "x"); T.eq(p.x.SCORE, 80)
+  -- a pin from the config (cfg.probes, cfg.probe_<domain>), a pinned probe that is missing, the pin "none"
+  o.pins = nil
+  local _, d2, n2 = CAPS.select({ cfg = { probes = { x = "c" } } }, o)
+  T.eq(n2.x, "c"); T.eq(dets(d2, "x")[1].name, "c"); T.eq(dets(d2, "x")[1].pinned, true)
+  local _, _, n4 = CAPS.select({ cfg = { probe_x = "a" } }, o)
+  T.eq(n4.x, "a")
+  local p3, d3, n3 = CAPS.select({ cfg = { P = { probes = { x = "nope" } } } }, o)
+  T.eq(p3.x, B, "unavailable pin: the best detected one"); T.eq(n3.x, "b")
+  T.eq(dets(d3, "x")[1].why, "not_installed")
+  local p5, d5 = CAPS.select({ cfg = { probes = { x = "none" } } }, o)
+  T.eq(p5.x, nil); T.eq(#dets(d5, "x"), 1); T.eq(dets(d5, "x")[1].why, "disabled")
+  -- a core domain with nothing usable gets its fallback module anyway
+  local p6, d6, n6 = CAPS.select({}, { domains = { "y" }, candidates = cands, require = req, fallback = { y = "z" } })
+  T.ok(p6.y, "fallback object"); T.eq(n6.y, "z"); T.eq(dets(d6, "y")[1].chosen, true)
 end)
 
-T.test("select: real modules on the Jio fixture; hosts() composite", function()
+T.test("caps.select: real modules on the Jio fixture; hosts composed with leases and ports", function()
   replay(G .. "jio-pppoe", function()
-    local p, r = SEL.choose({ cfg = { run_dir = "/tmp/lookout" } })
-    local want = { system = "system_ubus", net = "net_ubus", wifi = "wifi_hostapd", leases = "hosts_leases", ports = "hosts_fdb",
-                   fw = "fw_nft", dns_setup = "dnsmasq_uci", crash = "crash_ramoops", storage = "storage" }
-    for d, id in pairs(want) do T.eq(r[d].chosen, id, d) end
-    local h = SEL.hosts(p)
-    T.eq(#h:leases(), 10)
-    local ports = h:ports(); T.eq(ports["02:00:5e:20:00:30"], "lan1")
-    local n, why = h:neighbours()
-    if not p.hosts then T.eq(n, nil); T.eq(why, "hosts unavailable") end
+    local p, _, names = CAPS.select({ cfg = { run_dir = "/tmp/lookout", quirks = {} } })
+    local want = { system = "system_ubus", net = "net_ubus", wifi = "wifi_hostapd", hosts = "hosts_neigh", leases = "hosts_leases",
+                   ports = "hosts_fdb", fw = "fw_nft", dns_setup = "dnsmasq_uci", crash = "crash_ramoops", storage = "storage" }
+    for d, id in pairs(want) do T.eq(names[d], id, d) end
+    T.eq(p.wifi.SRC, "hostapd+iw"); T.eq(p.wifi.RETRIES, true); T.eq(p.fw.SRC, "nft"); T.eq(p.net.SRC, "ubus")
+    local h = p.hosts
+    T.ok(#h:leases() >= 10, "DHCP leases merged into hosts_p:leases()")
+    local ports, meta = h:ports(); T.eq(ports["02:00:5e:20:00:30"], "lan1"); T.eq(type(meta.wifi), "table")
+    T.ok(type(p.net:ping("192.0.2.1")) ~= "function", "net_ubus answers ping()")
   end)
 end)

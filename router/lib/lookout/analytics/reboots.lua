@@ -1,12 +1,11 @@
 -- analytics/reboots: router restarts, checked once at startup. A vendor reboot log (profile
 -- module hook `reboots()`: every restart with its time and reason) becomes events with their
 -- real time (crash_p:reboots()); on firmware without one, a fresh boot we haven't seen still gets an event. The
--- kernel keeps the last crash in pstore (probes/crash_pstore.lua).
+-- kernel keeps the last crash in pstore (the crash probe: crash_pstore or crash_ramoops).
 -- Public: init(L); check() (at startup, in a pcall); crashinfo() -> " Kernel crash in ..." or nil
 local sys = require "lookout.sys"
 local Q = require "lookout.sync.queue"
 local BX = require "lookout.analytics.blackbox"
-local CP = require "lookout.probes.crash_pstore"
 local SP = require "lookout.probes.system_proc"
 local json = sys.json
 local writef = sys.writef
@@ -16,7 +15,7 @@ local L, P, DATA
 function M.init(L_) L, P = L_, L_.P; DATA = L.cfg.data_dir end
 
 local function crashinfo()
-  local c = CP.last_crash(CP.dump())
+  local c = L.probes.crash:last_crash()
   if not c then return nil end
   local fn, mod = c.fn, c.module
   local where = mod and L.vcall("crash_where", mod) or mod and ("the " .. mod .. " module") or "the kernel"

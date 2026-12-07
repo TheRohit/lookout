@@ -1,116 +1,159 @@
 -- caps: probe selection and the runtime `caps` object (plan sections 2, 4 and 16.3).
 --
--- select(ctx) runs detect(ctx) of every candidate probe, domain by domain in DOMAINS order
--- (later domains see the probes already chosen in ctx.probes), and keeps the highest score.
--- A profile pin (profile.probes[domain]) or a config pin (cfg["probe_" .. domain]) is used
--- whatever its score. When nothing scores above 0 the FALLBACK module is used anyway, so the
--- analytics always have an object to call, and the doctor reports the domain unavailable.
--- Candidates that are not installed yet (phase 5 and 8 probes) are skipped quietly: dropping
--- a new probes/<name>.lua into the tree is enough for it to be considered.
+-- select(ctx, opts) is the one probe selection mechanism (lookoutd via doctor.run, the doctor
+-- CLI, dev/probe-dump.lua, the tests). Domain by domain in DOMAINS order (later domains see the
+-- probes already chosen in ctx.probes: hosts_fdb asks ctx.probes.net for the bridges,
+-- adblock_hosts looks at ctx.probes.dns), it runs detect(ctx) of every installed candidate and
+-- ranks them: a pinned probe first whatever its score, then the highest score > 0, ties in
+-- CANDIDATES order. new(ctx) is tried in that order; if it fails the next one is used. When no
+-- candidate is usable the domain's FALLBACK module is used anyway (core domains only), so the
+-- analytics always have an object to call and the doctor reports the domain unavailable.
+-- Optional domains (leases, ports, dns_setup, storage) have no fallback and may stay empty.
+-- Candidates that are not installed (phase 8 probes) are skipped quietly: dropping a new
+-- probes/<name>.lua into the tree is enough for it to be considered.
+--
+-- Pins: opts.pins, else cfg["probe_" .. domain], cfg.probes[domain] (UCI/tests), then the
+-- profile's probes[domain]. A pinned probe that is missing or whose new() fails falls back to
+-- the ranking. The pin "none" switches a domain off (no probe, no fallback).
+--
+-- The chosen objects get SRC, DOMAIN, NAME, SCORE, WHY and RETRIES stamped on them. The hosts
+-- probe is returned composed with the leases (DHCP) and ports (bridge FDB) probes, so the
+-- analytics see the one hosts_p of plan section 4: neighbours() from hosts, leases() from both,
+-- ports() from ports when chosen.
 --
 -- reduce(report) turns a doctor report (doctor.lua) into the `caps` object of schema v2:
 -- per feature { ok, src, why } plus a few feature-specific fields. Nothing else decides caps,
 -- so the doctor report, Settings → Health and the dashboard can never disagree.
 --
--- Public: DOMAINS, CANDIDATES, COMPANIONS, FALLBACK, FEATURES, select(ctx) -> chosen, detections,
+-- Public: DOMAINS, CANDIDATES, FALLBACK, FEATURES, load(name),
+--         select(ctx, opts) -> chosen, detections, names
+--           opts = { domains, candidates, pins, fallback, require }   (all optional; tests)
+--           chosen      domain -> probe object (ctx.probes is filled as it goes)
+--           detections  { { domain, name, score, why, pinned, chosen, error } } in the order run
+--           names       domain -> chosen module name
 --         reduce(report) -> caps
 local M = {}
 
-M.DOMAINS = { "system", "net", "wifi", "hosts", "flows", "dns", "adblock", "fw", "crash" }
+M.DOMAINS = { "system", "net", "wifi", "hosts", "leases", "ports", "flows", "dns_setup", "dns", "adblock", "fw", "crash", "storage" }
 
 -- first choice first; equal scores keep this order
 M.CANDIDATES = {
-  system  = { "system_ubus", "system_proc" },
-  net     = { "net_ubus", "net_proc" },
-  wifi    = { "wifi_hostapd", "wifi_iwinfo", "wifi_iw" },
-  hosts   = { "hosts_neigh" },
-  flows   = { "flows_procfs" },
-  dns     = { "dns_adguard", "dns_dnsmasq", "dns_none" },
-  adblock = { "adblock_adguard", "adblock_hosts" },
-  fw      = { "fw_nft", "fw_iptables" },
-  crash   = { "crash_pstore" },
+  system    = { "system_ubus", "system_proc" },
+  net       = { "net_ubus", "net_proc" },
+  wifi      = { "wifi_hostapd", "wifi_iwinfo", "wifi_iw" },
+  hosts     = { "hosts_neigh" },
+  leases    = { "hosts_leases" },
+  ports     = { "hosts_fdb" },
+  flows     = { "flows_procfs", "flows_nlbwmon" },
+  dns_setup = { "dnsmasq_uci" },
+  dns       = { "dns_adguard", "dns_dnsmasq", "dns_none" },
+  adblock   = { "adblock_adguard", "adblock_hosts" },
+  fw        = { "fw_nft", "fw_iptables" },
+  crash     = { "crash_ramoops", "crash_pstore" },
+  storage   = { "storage" },
 }
--- extra probes merged into the chosen one: hosts leases (DHCP) and ports (bridge FDB)
-M.COMPANIONS = { hosts = { "hosts_leases", "hosts_fdb" } }
 M.FALLBACK = { system = "system_proc", net = "net_proc", wifi = "wifi_iw", hosts = "hosts_neigh", flows = "flows_procfs",
                dns = "dns_none", adblock = "adblock_hosts", fw = "fw_iptables", crash = "crash_pstore" }
 
-local function load(name)
-  local ok, mod = pcall(require, "lookout.probes." .. name)
-  if ok and type(mod) == "table" and mod.detect and mod.new then return mod end
-  return nil
+local function loader(req)
+  req = req or require
+  return function(name)
+    local ok, mod = pcall(req, "lookout.probes." .. name)
+    if ok and type(mod) == "table" and type(mod.detect) == "function" and type(mod.new) == "function" then return mod end
+    return nil
+  end
 end
-M.load = load
+M.load = loader()
 
 local function detect(mod, ctx)
   local ok, score, why = pcall(mod.detect, ctx)
-  if not ok then return 0, "detect_error" end
+  if not ok then return 0, "detect_error", tostring(score) end
   return tonumber(score) or 0, why
 end
 
--- hosts: the chosen probe, with leases() and ports() merged from its companions
-local function compose(primary, comps)
-  if #comps == 0 then return primary end
+-- hosts: neighbours() from the hosts probe, leases() merged with the DHCP probe's, ports() from the FDB probe
+local function compose(primary, leases, ports)
+  if not leases and not ports then return primary end
   local o = setmetatable({}, { __index = primary })
   function o.leases(_)
     local out = {}
-    for _, p in ipairs({ primary, unpack(comps) }) do
-      if p.leases then local ok, l = pcall(p.leases, p); if ok and type(l) == "table" then for _, x in ipairs(l) do out[#out + 1] = x end end end
+    for _, p in ipairs({ primary, leases }) do
+      if p and p.leases then local ok, l = pcall(p.leases, p); if ok and type(l) == "table" then for _, x in ipairs(l) do out[#out + 1] = x end end end
     end
     return out
   end
   function o.ports(_)
-    for _, p in ipairs(comps) do
-      if p.ports then local ok, r = pcall(p.ports, p); if ok and r then return r end end
-    end
+    if ports then local ok, r, meta = pcall(ports.ports, ports); if ok and r then return r, meta end end
     return primary:ports()
   end
   return o
 end
 
--- ctx: { cfg, sys, vcall, base, scriptenv }. Returns
---   chosen      domain -> probe object (ctx.probes is filled as it goes)
---   detections  { { domain, name, score, why, pinned, chosen } } in the order they ran
-function M.select(ctx)
-  local cfg = ctx.cfg
-  local pins = (cfg.P and cfg.P.probes) or {}
+local function pin_of(ctx, opts, dom)
+  if opts.pins then return opts.pins[dom] end
+  local cfg = ctx.cfg or {}
+  return cfg["probe_" .. dom] or (type(cfg.probes) == "table" and cfg.probes[dom])
+         or (type(cfg.P) == "table" and type(cfg.P.probes) == "table" and cfg.P.probes[dom]) or nil
+end
+
+function M.select(ctx, opts)
+  opts = opts or {}
   ctx.probes = ctx.probes or {}
+  local load = opts.require and loader(opts.require) or M.load
+  local cands, fallback = opts.candidates or M.CANDIDATES, opts.fallback or M.FALLBACK
   local chosen, det, names = {}, {}, {}
-  for _, dom in ipairs(M.DOMAINS) do
-    local pin = cfg["probe_" .. dom] or pins[dom]
-    local list = pin and { pin } or M.CANDIDATES[dom]
-    local best, bestmod, bestscore
-    for _, name in ipairs(list) do
-      local mod = load(name)
-      if mod then
-        local score, why = detect(mod, ctx)
-        local d = { domain = dom, name = name, score = score, why = why, pinned = pin ~= nil }
-        det[#det + 1] = d
-        if (pin or score > 0) and (not bestscore or score > bestscore) then best, bestmod, bestscore = d, mod, score end
-      end
-    end
-    if not bestmod then   -- nothing usable: the fallback, keeping its own reason when it was tried
-      bestmod = load(M.FALLBACK[dom])
-      for _, d in ipairs(det) do if d.domain == dom and d.name == M.FALLBACK[dom] then best = d end end
-      if not best then best = { domain = dom, name = M.FALLBACK[dom], score = 0, why = "fallback" }; det[#det + 1] = best end
-    end
-    best.chosen = true
-    local ok, obj = pcall(bestmod.new, ctx)
-    if ok and obj then
-      obj.SRC, obj.DOMAIN, obj.NAME, obj.SCORE, obj.WHY = bestmod.SRC, dom, best.name, best.score, best.why
-      obj.RETRIES = bestmod.RETRIES
-      local comps = {}
-      for _, cn in ipairs(M.COMPANIONS[dom] or {}) do
-        local cm = load(cn)
-        if cm then
-          local score, why = detect(cm, ctx)
-          det[#det + 1] = { domain = dom, name = cn, score = score, why = why, companion = true }
-          if score > 0 then local ok2, co = pcall(cm.new, ctx); if ok2 and co then co.SRC = cm.SRC; comps[#comps + 1] = co end end
+  for _, dom in ipairs(opts.domains or M.DOMAINS) do
+    local pin = pin_of(ctx, opts, dom)
+    if pin == "none" then   -- a profile switching an optional domain off
+      det[#det + 1] = { domain = dom, name = "none", score = 0, why = "disabled", pinned = true }
+    else
+      local list = {}
+      if pin then list[1] = pin end
+      for _, n in ipairs(cands[dom] or {}) do if n ~= pin then list[#list + 1] = n end end
+      local ranked = {}
+      for i, name in ipairs(list) do
+        local mod = load(name)
+        if mod then
+          local score, why, err = detect(mod, ctx)
+          local d = { domain = dom, name = name, score = score, why = why, pinned = name == pin }
+          if err then d.error = err end
+          det[#det + 1] = d
+          if name == pin or score > 0 then ranked[#ranked + 1] = { d = d, mod = mod, i = i } end
+        elseif name == pin then
+          det[#det + 1] = { domain = dom, name = name, score = 0, why = "not_installed", pinned = true }
         end
       end
-      obj = compose(obj, comps)
-      chosen[dom] = obj; ctx.probes[dom] = obj; names[dom] = best.name
+      table.sort(ranked, function(a, b)
+        if a.d.pinned ~= b.d.pinned then return a.d.pinned end
+        if a.d.score ~= b.d.score then return a.d.score > b.d.score end
+        return a.i < b.i
+      end)
+      -- nothing usable: the fallback, keeping its own detection entry when it was tried
+      local fb = fallback[dom]
+      if fb and load(fb) then
+        local d
+        for _, x in ipairs(det) do if x.domain == dom and x.name == fb then d = x end end
+        if not d then d = { domain = dom, name = fb, score = 0, why = "fallback", pinned = false }; det[#det + 1] = d end
+        local seen = false
+        for _, r in ipairs(ranked) do if r.d == d then seen = true end end
+        if not seen then ranked[#ranked + 1] = { d = d, mod = load(fb) } end
+      end
+      for _, r in ipairs(ranked) do
+        local ok, obj, err = pcall(r.mod.new, ctx)
+        if ok and type(obj) == "table" then
+          r.d.chosen = true
+          obj.SRC, obj.DOMAIN, obj.NAME, obj.SCORE, obj.WHY = r.mod.SRC, dom, r.d.name, r.d.score, r.d.why
+          obj.RETRIES = r.mod.RETRIES
+          chosen[dom] = obj; ctx.probes[dom] = obj; names[dom] = r.d.name
+          break
+        end
+        r.d.error = "new_failed: " .. tostring(ok and err or obj)
+      end
     end
+  end
+  if chosen.hosts then
+    chosen.hosts = compose(chosen.hosts, chosen.leases, chosen.ports)
+    ctx.probes.hosts = chosen.hosts
   end
   return chosen, det, names
 end
@@ -141,6 +184,8 @@ function M.reduce(report)
   caps.wifi_retries = (ok(ws) and ws.retries) and { ok = true, src = ws.src } or { ok = false, why = ok(ws) and "not_reported" or (ws and ws.why) or "not_checked" }
   caps.wired_hosts = cap("hosts.neigh")
   local ports = by["hosts.ports"]
+  -- the bridge FDB tells wired hosts from Wi-Fi ones behind the same bridge
+  if caps.wired_hosts.ok and ok(ports) and caps.wired_hosts.src then caps.wired_hosts.src = caps.wired_hosts.src .. "+fdb" end
   caps.host_rates = { ok = ok(ws) or ok(ports), src = (ok(ws) and ok(ports)) and "station,port" or ok(ws) and "station" or ok(ports) and "port" or nil,
                       wired = ok(ports) and "port" or nil, why = not (ok(ws) or ok(ports)) and "no_rate_source" or nil }
   caps.flows = cap("flows.table")

@@ -95,6 +95,8 @@ local function run_doctor()
   L.report, L.caps = rep, CAPS.reduce(rep)
   if not PR then PR = probes; L.probes = probes end
   L.board = L.probes.system:board()
+  -- storage candidates (probes/storage.lua): what kind of storage the data dir is on
+  if L.probes.storage then local ok2, c = pcall(L.probes.storage.candidates, L.probes.storage); L.storage = ok2 and c or nil end
   if not sys.replay and not ONESHOT then writef(RUN .. "/doctor.json", json.stringify(rep)) end
 end
 run_doctor()
@@ -175,6 +177,9 @@ local function step()
     if n.ifname == cfg.lan and n.ip:match(LAN4) then mac2ip[n.mac] = n.ip; ip2mac[n.ip] = n.mac end
   end
   L.mac2ip, L.ip2mac = mac2ip, ip2mac
+  -- bridge forwarding table (hosts_fdb): which port each MAC sits behind; tells wired hosts from
+  -- Wi-Fi ones. Every 5 cycles; nil on routers without one (hosts_neigh: no FDB)
+  if tickn % 5 == 1 then L.ports, L.portmeta = HN:ports() end
   local v6dev = {}
   for v6, n in pairs(L.v6map) do for ip, n4 in pairs(L.ip2name) do if n4 == n then v6dev[full6(v6)] = ip end end end
 
@@ -189,6 +194,24 @@ local function step()
   local wc = nd[WAN]
   local wan = { rx = wc and wc.rx_bytes or 0, tx = wc and wc.tx_bytes or 0 }
   local wl = 0; for _, i in ipairs(cfg.wifi or {}) do wl = wl + (nd[i] and nd[i].tx_bytes or 0) end
+  -- per-port rates for wired devices: a port with exactly one MAC behind it is that device
+  -- (tx at the port = toward the device = down)
+  local prates, pcount = {}, nil
+  if L.ports then
+    local per = {}
+    for _, port in pairs(L.ports) do per[port] = (per[port] or 0) + 1 end
+    pcount = {}
+    for port, n in pairs(per) do
+      local c = nd[port]
+      if c then
+        pcount[port] = { rx = c.rx_bytes or 0, tx = c.tx_bytes or 0 }
+        local p = prev.ports and prev.ports[port]
+        if n == 1 and p and dt > 0 then
+          prates[port] = { down = math.max(0, pcount[port].tx - p.tx) * 8 / dt, up = math.max(0, pcount[port].rx - p.rx) * 8 / dt }
+        end
+      end
+    end
+  end
   local drx, dtx, dwl = 0, 0, 0
   if prev.wan and dt > 0 then
     drx = math.max(0, wan.rx - prev.wan.rx); dtx = math.max(0, wan.tx - prev.wan.tx); dwl = math.max(0, wl - (prev.wl or wl))
@@ -234,14 +257,15 @@ local function step()
     local state = N.build(L, { t = t, interval_s = live_ and TICK or IDLE, up_s = up_s, cpu_pct = cpu_pct, sample = smp,
                                down_bps = down_bps, up_bps = up_bps, devs = devs, offline = offline, apps = apps,
                                retryhist = retryhist, sync_state = sync_state, stations = st,
-                               topo = NP:topology(), dns_status = L.probes.dns:status() })
+                               topo = NP:topology(), dns_status = L.probes.dns:status(),
+                               ports = L.ports, portmeta = L.portmeta, port_rates = prates })
     if ONESHOT then
       if prev.st then io.write(json.stringify(state)); if Q.SYNC then tail_step(t, devs) end; return true end
     else
       writef(RUN .. "/state.json", json.stringify(state))
     end
   end
-  L.prev = { t = t, wan = { rx = wan.rx, tx = wan.tx }, wl = wl, st = st, ctot = ctot, cidle = cidle }
+  L.prev = { t = t, wan = { rx = wan.rx, tx = wan.tx }, wl = wl, st = st, ctot = ctot, cidle = cidle, ports = pcount }
 
   tail_step(t, devs)
   I.save(t, live_)

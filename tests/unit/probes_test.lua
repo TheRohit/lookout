@@ -29,7 +29,8 @@ local function on(fixture, fn, env, norun)
 end
 
 local PROBES = { "system_proc", "net_proc", "wifi_iw", "hosts_neigh", "flows_procfs", "dns_dnsmasq", "dns_none",
-                 "adblock_hosts", "fw_iptables", "crash_pstore" }
+                 "adblock_hosts", "fw_iptables", "crash_pstore",
+                 "system_ubus", "net_ubus", "wifi_hostapd", "hosts_leases", "hosts_fdb", "fw_nft", "dnsmasq_uci", "storage", "crash_ramoops" }
 
 T.test("probes: every module has detect/new, SRC and DOMAIN", function()
   for _, n in ipairs(PROBES) do
@@ -46,6 +47,7 @@ end)
 T.test("caps.select on the Airtel fixture (auto-detected)", function()
   on("airtel", function(ctx)
     local chosen, det, names = caps.select(ctx)
+    -- the probes this install has always used (profile pins), and none of the optional domains
     T.same(names, { system = "system_proc", net = "net_proc", wifi = "wifi_iw", hosts = "hosts_neigh", flows = "flows_procfs",
                     dns = "dns_dnsmasq", adblock = "adblock_hosts", fw = "fw_iptables", crash = "crash_pstore" })
     for _, d in ipairs(det) do
@@ -89,16 +91,29 @@ T.test("caps.select on the Airtel fixture (auto-detected)", function()
   end, { LOOKOUT_PROFILE = "airtel-aot5222zy" })
 end)
 
+-- generic-synthetic is a stock 25.12 router: hostapd's ubus objects (85) beat iw (10). hostapd
+-- has the authoritative client list, per-client bytes and del_client for kicks; iw fills in
+-- width, retries and inactive time (src "hostapd+iw"). netifd answers, so net_ubus (80) wins.
 T.test("caps.select on the generic fixture without a query log: dns_none", function()
   on("generic-synthetic", function(ctx)
     local chosen, det, names = caps.select(ctx)
-    T.eq(names.wifi, "wifi_iw"); T.eq(names.dns, "dns_none"); T.eq(names.net, "net_proc")
+    T.eq(names.wifi, "wifi_hostapd"); T.eq(names.dns, "dns_none"); T.eq(names.net, "net_ubus"); T.eq(names.system, "system_ubus")
+    T.eq(names.ports, "hosts_fdb"); T.eq(names.leases, "hosts_leases")
+    T.eq(chosen.wifi.SRC, "hostapd+iw"); T.eq(chosen.wifi.RETRIES, true)
+    local st = chosen.wifi:stations()
+    T.eq(st["02:00:5e:20:00:01"].channel, 36, "stations carry the channel (join events)")
+    T.eq(st["02:00:5e:20:00:01"].band, "5")
+    T.eq(chosen.hosts:ports()["02:00:5e:20:00:30"], "lan2", "hosts_p:ports() from the bridge FDB")
+    T.ok(#chosen.hosts:leases() >= 3, "hosts_p:leases() includes the DHCP leases")
+    T.ok(chosen.net:ping("1.1.1.1"), "net_ubus:ping()")
     T.same(chosen.dns:poll(), {}); T.same(chosen.dns:seed(), {})
     local why
     for _, d in ipairs(det) do if d.name == "dns_dnsmasq" then why = d.why end end
     T.eq(why, "no_dnsmasq")
     T.eq(chosen.net:topology().wan.ifname, "pppoe-wan")
-    T.eq(chosen.wifi:radios()[1].id, "phy0-ap0")
+    local r = chosen.wifi:radios()
+    T.eq(r[1].id, "radio0"); T.eq(r[1].bss[1].ifname, "phy0-ap0")
+    T.eq(chosen.wifi:radios()[1].id, "radio0", "radios() again (a table field once shadowed the method)")
   end, nil, true)
 end)
 
@@ -107,7 +122,12 @@ T.test("caps.select: a config pin wins whatever its score", function()
     ctx.cfg.probe_dns = "dns_dnsmasq"
     local _, det, names = caps.select(ctx)
     T.eq(names.dns, "dns_dnsmasq")
-    for _, d in ipairs(det) do if d.domain == "dns" then T.eq(d.pinned, true); T.eq(d.score, 0) end end
+    local n = 0
+    for _, d in ipairs(det) do
+      if d.domain == "dns" and d.pinned then n = n + 1; T.eq(d.name, "dns_dnsmasq"); T.eq(d.score, 0); T.eq(d.chosen, true) end
+      if d.domain == "dns" and not d.pinned then T.eq(d.chosen, nil, d.name .. " not chosen") end
+    end
+    T.eq(n, 1, "one pinned dns detection")
   end, nil, true)
 end)
 

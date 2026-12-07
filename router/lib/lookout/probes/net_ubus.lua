@@ -20,13 +20,15 @@
 --     <segment> = { id, ifname, role, zone, up, ip4, mask4, cidr4, ip6, prefixes6 = {}, dhcp, bridge, members }
 --       role = "lan" | "guest" | "vpn" | <zone name>; dhcp = true/false when UCI says, nil when unknown
 --     net_p:counters() -> { [ifname] = { rx_bytes, tx_bytes, rx_packets, tx_packets } }   /proc/net/dev
+--     net_p:ping(host) -> ms | nil   (net_proc.ping)
+--     topology() is cached for TTL seconds (lookoutd asks every cycle); read_topology() always reads
 --   pure (tests): build(dump, devstatus, fw_secs, dhcp_secs, sta_ifnames, now) -> topology
 --     classify(iface, byname, dev, sta) -> kind, vlan;  phys(iface, byname, dev) -> phys_ifname, vlan
 --     rank(ifaces) -> default-route holders, best first;  parse_netdev(text) -> counters
 local sys = require "lookout.sys"
 local U = require "lookout.probes.putil"
 
-local M = { id = "net_ubus", domain = "net" }
+local M = { DOMAIN = "net", SRC = "ubus", TTL = 5 }
 
 local MOBILE = { qmi = true, mbim = true, ncm = true, modemmanager = true, ["3g"] = true, wwan = true, directip = true, hnet = false }
 local TUNNEL = { wireguard = true, dslite = true, ["6in4"] = true, ["6rd"] = true, ["6to4"] = true, map = true, gre = true,
@@ -344,7 +346,16 @@ end
 
 function M.new()
   local o = {}
+  -- lookoutd asks every cycle; netifd state is re-read at most every TTL seconds
+  local cache, at
   function o:topology()
+    local now = sys.time()
+    if cache and at and now - at >= 0 and now - at < M.TTL then return cache end
+    local t, err = self:read_topology()
+    if t then cache, at = t, now end
+    return t, err
+  end
+  function o:read_topology()
     local dump = sys.ubus("network.interface", "dump")
     if type(dump) ~= "table" then return nil, "network.interface dump failed" end
     local dev = sys.ubus("network.device", "status")
@@ -366,6 +377,8 @@ function M.new()
     if not d then return nil, "no /proc/net/dev" end
     return M.parse_netdev(d)
   end
+  -- round-trip time in ms (same as net_proc: busybox ping)
+  function o:ping(host) return require("lookout.probes.net_proc").ping(host) end
   return o
 end
 

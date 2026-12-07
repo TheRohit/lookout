@@ -14,7 +14,7 @@
 local sys = require "lookout.sys"
 local U = require "lookout.probes.putil"
 
-local M = { id = "hosts_leases", domain = "leases", DEFAULT = "/tmp/dhcp.leases" }
+local M = { DOMAIN = "leases", SRC = "dhcp", DEFAULT = "/tmp/dhcp.leases" }
 
 -- DUID-LLT (0001 0001 <time:4> <mac>) and DUID-LL (0003 0001 <mac>) carry the MAC
 function M.duid_mac(d)

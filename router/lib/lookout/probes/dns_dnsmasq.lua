@@ -1,5 +1,6 @@
--- probes/dns_dnsmasq: the dnsmasq query log (<run>/dns.log, written by dnsmasq with
--- log-queries; a vendor module may keep the dnsmasq config pointing at it).
+-- probes/dns_dnsmasq: the dnsmasq query log, written by dnsmasq with log-queries: the
+-- `logfile` UCI gives it when the dns_setup probe (dnsmasq_uci) reports one, else <run>/dns.log
+-- (a vendor module may keep the dnsmasq config pointing at that).
 -- Probe interface (plan section 4):
 --   dns_p:poll()        -> { events newer than the last call }; trims the log past 512 kB
 --   dns_p:seed()        -> { every event in the log as it is now } (startup: learn names
@@ -12,13 +13,13 @@
 --          latter); "other" is any line that ends a CNAME chain without meaning anything else
 --   name   lower-case for query/blocked; as logged for answers (dnsstate lower-cases)
 -- Plain functions:
---   init(cfg); read(off) -> text, new offset, size; trim(); each_line(fn) -> end offset;
+--   init(cfg, path); read(off) -> text, new offset, size; trim(); each_line(fn) -> end offset;
 --   logging() -> is there a log; parse_line(line) -> event or nil
 local sys = require "lookout.sys"
 
 local M = { DOMAIN = "dns", SRC = "dnsmasq" }
 local LOG
-function M.init(cfg) LOG = cfg.run_dir .. "/dns.log"; M.PATH = LOG end
+function M.init(cfg, path) LOG = path or (cfg.run_dir .. "/dns.log"); M.PATH = LOG end
 
 function M.read(off)
   local f = sys.open(LOG, "r"); if not f then return nil end
@@ -64,15 +65,24 @@ local P = {}
 P.__index = P
 
 -- usable with a query log, or when dnsmasq is installed (logging can be turned on: degraded)
+-- the query log: where UCI tells dnsmasq to write it (dns_setup probe, dnsmasq_uci), else
+-- <run>/dns.log (vendor firmware: a profile module keeps dnsmasq pointed there)
+local function log_of(ctx)
+  local ds = ctx.probes and ctx.probes.dns_setup
+  if ds and ds.log_path then local ok, p = pcall(ds.log_path, ds); if ok and type(p) == "string" and p ~= "" then return p end end
+  return (ctx.cfg.run_dir or "/tmp/lookout") .. "/dns.log"
+end
+M.log_of = log_of
+
 function M.detect(ctx)
-  local log = (ctx.cfg.run_dir or "/tmp/lookout") .. "/dns.log"
+  local log = log_of(ctx)
   local f = sys.open(log, "r")
   if f then f:close(); return 10, "logging" end
   if sys.exists("/usr/sbin/dnsmasq") or sys.exists("/etc/init.d/dnsmasq") then return 5, "logging_off" end
   return 0, "no_dnsmasq"
 end
 
-function M.new(ctx) M.init(ctx.cfg); return setmetatable({ cfg = ctx.cfg, off = 0 }, P) end
+function M.new(ctx) M.init(ctx.cfg, log_of(ctx)); return setmetatable({ cfg = ctx.cfg, off = 0 }, P) end
 
 local function events(text, out, now)
   for line in text:gmatch("[^\n]+") do

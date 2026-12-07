@@ -17,7 +17,7 @@
 local sys = require "lookout.sys"
 local U = require "lookout.probes.putil"
 
-local M = { id = "storage", domain = "storage", MIN_FLASH_FREE = 30 * 1024 * 1024 }
+local M = { DOMAIN = "storage", SRC = "mounts", MIN_FLASH_FREE = 30 * 1024 * 1024 }
 
 local PSEUDO = { proc = 1, sysfs = 1, devpts = 1, devtmpfs = 1, cgroup = 1, cgroup2 = 1, debugfs = 1, tracefs = 1, bpf = 1,
                  pstore = 1, securityfs = 1, configfs = 1, mqueue = 1, fusectl = 1, hugetlbfs = 1, autofs = 1, binfmt_misc = 1,

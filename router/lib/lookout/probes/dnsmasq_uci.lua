@@ -26,7 +26,7 @@
 local sys = require "lookout.sys"
 local U = require "lookout.probes.putil"
 
-local M = { id = "dnsmasq_uci", domain = "dns_setup" }
+local M = { DOMAIN = "dns_setup", SRC = "uci" }
 
 -- the real ids of the dnsmasq sections, in order, from `uci -X show dhcp`
 function M.section_ids(text)

@@ -13,7 +13,7 @@
 --     temp(millideg_texts) -> highest zone in degrees C, or nil
 local sys = require "lookout.sys"
 
-local M = { id = "system_ubus", domain = "system" }
+local M = { DOMAIN = "system", SRC = "ubus" }
 
 local VENDORS = { mediatek = "MediaTek", qcom = "Qualcomm", ralink = "MediaTek", brcm = "Broadcom", realtek = "Realtek",
                   marvell = "Marvell", rockchip = "Rockchip", allwinner = "Allwinner", airoha = "Airoha", econet = "EcoNet",

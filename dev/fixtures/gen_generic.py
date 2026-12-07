@@ -59,7 +59,7 @@ def get_clients(ifname, freq, k):
 
 def netdev(k):
     rows = [('lo', 1000, 10, 1000, 10), ('eth0', 9000000000 + 2000000 * k, 7000000, 800000000 + 90000 * k, 900000),
-            ('lan1', 1000000, 2000, 2000000, 3000), ('wan', 9100000000 + 2100000 * k, 7100000, 820000000 + 92000 * k, 910000),
+            ('lan1', 1000000, 2000, 2000000, 3000), ('lan2', 40000000 + 250000 * k, 60000, 900000000 + 1500000 * k, 700000), ('wan', 9100000000 + 2100000 * k, 7100000, 820000000 + 92000 * k, 910000),
             ('br-lan', 700000000 + 90000 * k, 800000, 8800000000 + 2000000 * k, 7000000),
             ('pppoe-wan', 9000000000 + 2000000 * k, 7000000, 800000000 + 90000 * k, 900000),
             ('phy0-ap0', 23002 + 100 * k, 300, 12001 + 100 * k, 200), ('phy1-ap0', 8970269 + 100000 * k, 9000, 100648403 + 1800000 * k, 80000)]
@@ -120,6 +120,21 @@ def main():
         'config': {'channel': '36', 'band': '5g', 'htmode': 'HE80'}, 'interfaces': [{'section': 'default_radio1', 'ifname': 'phy1-ap0', 'config': {'mode': 'ap', 'ssid': 'ExampleNet', 'network': ['lan']}}]}}, indent='\t'))
     w('cmd/ubus_list', 'dhcp\nhostapd.phy0-ap0\nhostapd.phy1-ap0\niwinfo\nluci\nluci-rpc\nnetwork\nnetwork.device\nnetwork.interface\nnetwork.interface.lan\n'
       'network.interface.loopback\nnetwork.interface.wan\nnetwork.interface.wan6\nnetwork.rrdns\nnetwork.wireless\nservice\nsession\nsystem\nuci\n')
+    # bridge ports (hosts_fdb): the NAS sits alone behind DSA port lan2, the stations behind their AP interfaces
+    dev = {'br-lan': {'external': False, 'present': True, 'type': 'bridge', 'devtype': 'bridge', 'up': True, 'carrier': True,
+                      'bridge-members': ['lan1', 'lan2', 'phy0-ap0', 'phy1-ap0']},
+           'eth0': {'external': False, 'present': True, 'type': 'Network device', 'up': True, 'carrier': True},
+           'lan1': {'external': False, 'present': True, 'type': 'Network device', 'devtype': 'dsa', 'up': True, 'carrier': False},
+           'lan2': {'external': False, 'present': True, 'type': 'Network device', 'devtype': 'dsa', 'up': True, 'carrier': True, 'speed': '1000F'},
+           'wan': {'external': False, 'present': True, 'type': 'Network device', 'devtype': 'dsa', 'up': True, 'carrier': True},
+           'phy0-ap0': {'external': False, 'present': True, 'type': 'Network device', 'devtype': 'wlan', 'up': True, 'carrier': True},
+           'phy1-ap0': {'external': False, 'present': True, 'type': 'Network device', 'devtype': 'wlan', 'up': True, 'carrier': True}}
+    w('cmd/ubus_call_network.device_status', json.dumps(dev, indent='\t'))
+    fdb = ''.join('%s dev %s master br-lan \n' % (mac(s[0]), s[1]) for s in STA)
+    fdb += '%s dev lan2 master br-lan \n' % mac(0x30)
+    fdb += '02:00:5e:20:ff:01 dev phy1-ap0 master br-lan permanent\n02:00:5e:20:ff:00 dev phy0-ap0 master br-lan permanent\n'
+    fdb += '33:33:00:00:00:01 dev lan2 self permanent\n01:00:5e:00:00:01 dev br-lan self permanent\n'
+    w('cmd/bridge_fdb_show_br_br-lan', fdb)
     w('cmd/df_-k_tmp', 'Filesystem           1K-blocks      Used Available Use% Mounted on\ntmpfs                   509632      1240    508392   0% /tmp\n')
     w('cmd/ping_-c_1_-W_1_1.1.1.1', 'PING 1.1.1.1 (1.1.1.1): 56 data bytes\n64 bytes from 1.1.1.1: seq=0 ttl=58 time=3.812 ms\n\n--- 1.1.1.1 ping statistics ---\n'
       '1 packets transmitted, 1 packets received, 0% packet loss\nround-trip min/avg/max = 3.812/3.812/3.812 ms\n')

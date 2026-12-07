@@ -23,8 +23,16 @@ local L, cfg, P, DATA, CRASHD
 function M.init(L_) L, cfg, P = L_, L_.cfg, L_.P; DATA = cfg.data_dir; CRASHD = DATA .. "/crashes" end
 
 local BB_EVERY, BB_MIN = 300, 10
--- kernel lines worth keeping: any of the profile's keep words, none of its drop words
-local function klog_keep(msg) return CP.klog_keep(cfg.quirks, msg) end
+-- kernel lines worth keeping, and whether one says a station left: the crash probe's klog()
+-- (crash_pstore: any of the profile's keep words, none of its drop words; crash_ramoops adds
+-- the generic driver/panic lines)
+local function klog(msg)
+  local p = L.probes and L.probes.crash
+  if p and p.klog then local keep, disc = p:klog(msg); return keep, disc end
+  local keep = CP.klog_keep(cfg.quirks, msg)
+  return keep, keep and (msg:find("Disassoc") or msg:find("DeAuth") or msg:find("Keep alive")) ~= nil
+end
+local function klog_keep(msg) return (klog(msg)) end
 local BB = { snaps = {}, klog = {}, last = 0, dirty = false }
 local function bb_kmsg()
   if BB.kfd == nil then
@@ -37,9 +45,10 @@ local function bb_kmsg()
     local rec = BB.kfd:read(4096)
     if not rec or rec == "" then break end
     local msg = rec:match(";([^\n]*)") or rec
-    if klog_keep(msg) then
+    local keep, disc = klog(msg)
+    if keep then
       ring(BB.klog, { math.floor(now()), msg:sub(1, 200) }, 80)
-      if msg:find("Disassoc") or msg:find("DeAuth") or msg:find("Keep alive") then BB.dirty = true end
+      if disc then BB.dirty = true end
     end
   end
 end
@@ -74,7 +83,9 @@ local function bb_summary(bb)
   return " Just before: " .. table.concat(parts, "; ") .. "."
 end
 local function crash_archive(crash_ts, boot)
-  local d = CP.dump()
+  local p = L.probes and L.probes.crash
+  local d
+  if p and p.dump then d = p:dump() else d = CP.dump() end
   if not d then return nil end
   local sig = CP.signature(d)
   if sig == P.crash_sig then return nil end

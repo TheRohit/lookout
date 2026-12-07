@@ -5,6 +5,7 @@
 --                             (from the profile's vendor reboot log; {} without one. The
 --                             boot-time gap check for other firmware is in analytics/reboots.lua)
 --   crash_p:last_crash()   -> { text, module, fn, raw_path } | nil
+--   crash_p:dump()         -> the raw dump text, or nil (archived by analytics/blackbox.lua)
 --   crash_p:klog(msg)      -> keep, disconnect   (booleans: keep the kernel line in the black
 --                             box; it says a station left)
 -- Plain functions:
@@ -64,6 +65,8 @@ function P:last_crash()
   if not c then return nil end
   return { text = d, module = c.module, fn = c.fn, raw_path = M.PATH }
 end
+
+function P:dump() return M.dump() end
 
 function P:klog(msg)
   local keep = M.klog_keep(self.cfg.quirks or {}, msg)

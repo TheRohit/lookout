@@ -20,7 +20,7 @@
 local sys = require "lookout.sys"
 local U = require "lookout.probes.putil"
 
-local M = { id = "fw_nft", domain = "fw", TABLE = "lookout", SET = "blocked", NFT = "/usr/sbin/nft",
+local M = { DOMAIN = "fw", SRC = "nft", TABLE = "lookout", SET = "blocked", NFT = "/usr/sbin/nft",
             CONNTRACK = "/usr/sbin/conntrack",
             WED = { "/sys/module/mt7915e/parameters/wed_enable", "/sys/module/mt7996e/parameters/wed_enable" } }
 

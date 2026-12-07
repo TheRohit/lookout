@@ -6,14 +6,16 @@
 --   detect(ctx) -> score, reason   60 when a bridge answers with forwarding entries, else 0
 --   new(ctx) -> fdb_p
 --     fdb_p:ports() -> { [mac] = port_ifname }, meta
---       meta = { bridges = { "br-lan", ... }, src = "bridge" | "brctl", dsa = bool, wired_ports = n }
+--       meta = { bridges = { "br-lan", ... }, src = "bridge" | "brctl", dsa = bool, wired_ports = n,
+--                wifi = { [port] = true } }   bridge members that are Wi-Fi interfaces (is_wifi)
 --       Local (the router's own) and permanent entries are left out. The map is returned even without a
 --       DSA switch (deviation from plan section 4, which says nil): a Wi-Fi member port still tells
 --       wired from wireless; meta.dsa says whether per-port counters can be trusted per device.
 --   pure (tests): parse_bridge_fdb(text, br) parse_showmacs(text) bridges(devstatus, segments)
+--     is_wifi(port, devstatus_of_port) -> bool
 local sys = require "lookout.sys"
 
-local M = { id = "hosts_fdb", domain = "ports" }
+local M = { DOMAIN = "ports", SRC = "fdb" }
 
 -- `bridge fdb show br <br>`: "<mac> dev <port> [vlan N] master <br> [permanent|static|extern_learn|offload]"
 function M.parse_bridge_fdb(text, br)
@@ -84,6 +86,12 @@ local function read(br, members)
   return out, "brctl"
 end
 
+-- a bridge member that is a Wi-Fi interface (netifd devtype, or the usual mac80211 / vendor names)
+function M.is_wifi(port, devstatus)
+  if type(devstatus) == "table" and devstatus.devtype == "wlan" then return true end
+  return (port:match("^phy%d+%-") or port:match("^wlan%d") or port:match("^ra%d") or port:match("^rai%d")) ~= nil
+end
+
 function M.detect(ctx)
   local dev = sys.ubus("network.device", "status")
   local brs, members = M.bridges(dev, segments_of(ctx))
@@ -100,7 +108,7 @@ function M.new(ctx)
     local dev = sys.ubus("network.device", "status")
     local brs, members = M.bridges(dev, segments_of(ctx))
     if #brs == 0 then return nil, "no bridge" end
-    local out, meta = {}, { bridges = brs, dsa = false, wired_ports = 0 }
+    local out, meta = {}, { bridges = brs, dsa = false, wired_ports = 0, wifi = {} }
     for _, b in ipairs(brs) do
       local m, src = read(b, members[b])
       meta.src = meta.src or src
@@ -108,7 +116,7 @@ function M.new(ctx)
       for _, p in ipairs(members[b] or {}) do
         local d = type(dev) == "table" and dev[p] or {}
         if d.devtype == "dsa" then meta.dsa = true end
-        if d.devtype ~= "wlan" and not p:match("^phy%d+%-") and not p:match("^wlan%d") then meta.wired_ports = meta.wired_ports + 1 end
+        if M.is_wifi(p, d) then meta.wifi[p] = true else meta.wired_ports = meta.wired_ports + 1 end
       end
     end
     if not meta.src then return nil, "bridge forwarding table unreadable" end

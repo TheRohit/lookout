@@ -8,7 +8,7 @@
 --     wifi_p:radios() -> { { id, phy, band, channel, freq_mhz, width_mhz, txpower_dbm, noise_dbm, standard,
 --                            bss = { { ifname, ssid, bssid, segment, hidden, mld } } } }
 --       id = UCI radio section ("radio1", or the phy when there is no wireless status); band "2.4"|"5"|"6"
---     wifi_p:stations() -> { [mac] = { ifname, radio, ssid, band, signal, signal_avg, noise, rx_bytes, tx_bytes,
+--     wifi_p:stations() -> { [mac] = { ifname, radio, ssid, band, channel, signal, signal_avg, noise, rx_bytes, tx_bytes,
 --                                       rx_packets, tx_packets, tx_retries, tx_failed, rx_rate, tx_rate, inactive_ms,
 --                                       connected_s, standard, nss, airtime_rx_us, airtime_tx_us, src, links } }
 --       bytes and packets are counted at the AP (rx = received from the station); rates in bits/s;
@@ -20,7 +20,7 @@
 local sys = require "lookout.sys"
 local U = require "lookout.probes.putil"
 
-local M = { id = "wifi_hostapd", domain = "wifi", TTL = 30 }
+local M = { DOMAIN = "wifi", SRC = "hostapd+iw", RETRIES = true, TTL = 30 }
 
 ------------------------------------------------------------------ parsers
 -- "866.7 MBit/s VHT-MCS 9 80MHz short GI VHT-NSS 2" -> bits/s, standard, nss
@@ -221,15 +221,16 @@ function M.new()
     local radios = M.build_radios(sys.ubus("network.wireless", "status"), statuses, iwinfo, surveys, objs)
     local map = {}
     for _, r in ipairs(radios) do
-      for _, b in ipairs(r.bss) do map[b.ifname] = { radio = r.id, ssid = b.ssid, band = r.band, noise = r.noise_dbm } end
+      for _, b in ipairs(r.bss) do map[b.ifname] = { radio = r.id, ssid = b.ssid, band = r.band, channel = r.channel, noise = r.noise_dbm } end
     end
-    o.objs, o.map, o.radios, o.at = objs, map, radios, now
+    -- not o.radios: that is the method below
+    o.objs, o.map, o.rlist, o.at = objs, map, radios, now
   end
 
   function o:radios()
     refresh(true)
-    if #self.radios == 0 then return nil, "no access point interfaces" end
-    return self.radios
+    if #self.rlist == 0 then return nil, "no access point interfaces" end
+    return self.rlist
   end
 
   function o:stations()
@@ -246,14 +247,14 @@ function M.new()
           for k, v in pairs(w) do if e[k] == nil then e[k] = v end end
           e.src = "hostapd+iw"
         else e.src = "hostapd" end
-        e.ifname, e.radio, e.ssid, e.band, e.noise = ifn, m.radio, m.ssid, m.band, m.noise
+        e.ifname, e.radio, e.ssid, e.band, e.channel, e.noise = ifn, m.radio, m.ssid, m.band, m.channel, m.noise
         e.authorized = nil
         out[mac] = e
       end
       for mac, w in pairs(iw) do
         if not out[mac] then
           local e = U.copy(w)
-          e.ifname, e.radio, e.ssid, e.band, e.noise, e.src = ifn, m.radio, m.ssid, m.band, m.noise, "iw"
+          e.ifname, e.radio, e.ssid, e.band, e.channel, e.noise, e.src = ifn, m.radio, m.ssid, m.band, m.channel, m.noise, "iw"
           out[mac] = e
         end
       end
