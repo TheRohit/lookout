@@ -4,6 +4,7 @@
 --
 --   lookout status                 service, setup state, address, directories
 --   lookout doctor [--json]        what was detected, what is missing (lib/lookout/doctor.lua)
+--   lookout doctor --report [--no-redact]   the shareable router report (JSON, redacted; plan 16.11)
 --   lookout setup                  setup state and code (the wizard itself is phase 7)
 --   lookout setup --show-token     print the one-time setup code
 --   lookout setup --reset          new setup code, back to setup mode (also "forgot the password")
@@ -254,7 +255,16 @@ local function doctor(a)
   end
   local run = D.run or D.report or D.detect
   if type(run) ~= "function" then err("lib/lookout/doctor.lua has no run() function; showing basic checks only."); return basic_checks() == 0 and 0 or 1 end
+  -- --report: record what the probes read while the doctor runs (lib/lookout/report.lua)
+  local REP, rec
+  if a.report then
+    REP = require "lookout.report"
+    rec = REP.record(sys, { base = BASE })
+    D = require "lookout.doctor"   -- reloaded, so its probes read through the recorder
+    run = D.run
+  end
   local cfg = cfgload()
+  if rec then rec.own({ run = cfg.run_dir, data = cfg.data_dir, etc = ETC }) end
   -- the same context lookoutd.lua builds at start-up (vendor modules answer vendor-only checks)
   local vendor = {}
   for _, m in ipairs(cfg.vendor or {}) do local okv, v = pcall(require, m); if okv and type(v) == "table" then vendor[#vendor + 1] = v end end
@@ -262,7 +272,18 @@ local function doctor(a)
   local run_dir, data_dir = cfg.run_dir or "/tmp/lookout", cfg.data_dir or (BASE .. "/data")
   local scriptenv = (run_dir ~= "/tmp/lookout" and ("LOOKOUT_RUN=" .. run_dir .. " ") or "") .. (data_dir ~= BASE .. "/data" and ("LOOKOUT_DATA=" .. data_dir .. " ") or "")
   local okr, rep = pcall(run, { cfg = cfg, sys = sys, full = true, vcall = vcall, vendor = vendor, base = BASE, scriptenv = scriptenv, probes = {} })
+  if rec then rec.stop() end
   if not okr or type(rep) ~= "table" then err("doctor failed: ", tostring(rep)); return 1 end
+  if a.report then
+    if a.no_redact then err("warning: --no-redact: this report shows MAC and IP addresses, network and device names. Do not post it publicly.") end
+    local doc = REP.build(rec, rep, { version = version(), date = sys.date("%Y-%m-%d"), redact = not a.no_redact })
+    say(sys.json.stringify(doc, true))
+    if not a.no_redact then
+      err("Router report written. Addresses, network and device names are replaced; read it before sharing.")
+      err("Attach it to a \"Router report\" issue: https://github.com/TheRohit/lookout/issues/new?template=router-report.yml")
+    end
+    return 0
+  end
   if a.json then say(sys.json.stringify(rep, true)); return 0 end
   local bad = 0
   if type(D.text) == "function" then
@@ -485,6 +506,7 @@ local function help()
   say("usage: lookout <command>")
   say("  status                 service, setup state, address, directories")
   say("  doctor [--json]        what was detected on this router and what is missing")
+  say("  doctor --report        a redacted report to attach to a \"Router report\" issue (--no-redact: unredacted)")
   say("  setup [--show-token | --reset]   setup state and the one-time setup code")
   say("  geo update [--url URL] [--sha256 HEX | --no-verify]   download the location database")
   say("  logs [-f] [-n N]       recent log lines")
@@ -507,6 +529,8 @@ local function parse(argv)
     elseif x == "--reset" then a.reset = true
     elseif x == "--show-token" then a.show_token = true
     elseif x == "--no-verify" then a.no_verify = true
+    elseif x == "--report" then a.report = true
+    elseif x == "--no-redact" then a.no_redact = true
     elseif x == "--new" then a.new = true
     elseif x == "-f" then a.f = true
     elseif x == "--url" or x == "--sha256" or x == "-n" then a[x:gsub("^%-+", "")] = argv[i + 1]; i = i + 1
