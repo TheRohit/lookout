@@ -12,8 +12,9 @@
 -- basename du readlink mktemp md5sum sha256sum cmp nohup setsid timeout flock find. A script that
 -- needs one of those fails under this PATH. (`command` is a shell builtin and cannot be removed
 -- here; tests grep for it instead.)
+-- Also a command for shell smoke tests:  lua tests/lib/minpath.lua <dir> [name=path ...]
+-- fills <dir> the same way (dev/openwrt-test/smoke-tarball.sh).
 local M = {}
-local T = require "t"
 
 M.AIRTEL = {
   "sh", "cat", "mkdir", "date", "sed", "cut", "awk", "grep", "head", "tail", "ls", "sleep", "df", "ping",
@@ -27,17 +28,23 @@ M.MISSING = { "sort", "dirname", "basename", "du", "readlink", "mktemp", "md5sum
 
 local function q(s) return "'" .. tostring(s):gsub("'", "'\\''") .. "'" end
 
--- a directory of links to the host's copies of `tools` (default AIRTEL), plus `extra`
+local function sh(cmd) local f = io.popen(cmd); local s = f:read("*a"); f:close(); return s end
+
+-- fill directory `d` with links to the host's copies of `tools` (default AIRTEL), plus `extra`
 -- ({ name = path }, e.g. test stubs). Tools the image does not have are left out.
-function M.dir(tools, extra)
-  local d = T.tmpdir() .. "/bin"
+function M.fill(d, tools, extra)
   os.execute("mkdir -p " .. q(d))
   for _, t in ipairs(tools or M.AIRTEL) do
-    local p = T.sh("command -v " .. q(t) .. " 2>/dev/null"):gsub("%s+$", "")
-    if p:sub(1, 1) == "/" then os.execute("ln -s " .. q(p) .. " " .. q(d .. "/" .. t)) end
+    local p = sh("command -v " .. q(t) .. " 2>/dev/null"):gsub("%s+$", "")
+    if p:sub(1, 1) == "/" then os.execute("ln -sf " .. q(p) .. " " .. q(d .. "/" .. t)) end
   end
   for name, p in pairs(extra or {}) do os.execute("rm -f " .. q(d .. "/" .. name) .. "; ln -s " .. q(p) .. " " .. q(d .. "/" .. name)) end
   return d
+end
+
+-- the same in a new temporary directory
+function M.dir(tools, extra)
+  return M.fill(require("t").tmpdir() .. "/bin", tools, extra)
 end
 
 -- lines of a shell script that call a tool from MISSING or the `command` builtin (comments and
@@ -62,4 +69,10 @@ function M.offenders(text, allow)
   return out
 end
 
+if arg and arg[0] and arg[0]:match("minpath%.lua$") and arg[1] then
+  local extra = {}
+  for k = 2, #arg do local n, p = arg[k]:match("^([^=]+)=(.+)$"); if n then extra[n] = p end end
+  M.fill(arg[1], nil, extra)
+  return
+end
 return M

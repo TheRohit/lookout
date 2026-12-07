@@ -1,8 +1,15 @@
 #!/bin/sh
-# smoke-tarball.sh <lookout.tgz>: install a `./build.sh generic-tarball` bundle in an OpenWrt test
-# container the way plan 11.2 describes (unpack, ./install.sh), check it serves, then uninstall.
-# dev/smoke-packages.sh runs it with --tarball. Setup codes and keys are masked.
+# smoke-tarball.sh <lookout.tgz> [airtel-path]: install a `./build.sh generic-tarball` bundle in an
+# OpenWrt test container the way plan 11.2 describes (unpack, ./install.sh), check it serves, then
+# uninstall. dev/smoke-packages.sh runs it with --tarball, once per mode. Setup codes and keys are masked.
+# airtel-path: every lookout script (install, start, stop, the collector and web server they
+# start, the CLI, uninstall) runs with PATH set to a directory holding only the programs the
+# Airtel AOT5222ZY's busybox-minimal firmware has (tests/lib/minpath.lua): no uhttpd, so start.sh
+# takes the tcpsvd + httpd.lua path (tcpsvd-shim.lua stands in for busybox tcpsvd), and no
+# sort/dirname/du/readlink/mktemp/md5sum/cmp/... The harness's own checks keep the full PATH.
 TGZ=$1
+MODE=${2:-}
+HERE=$(cd "${0%/*}" && pwd)
 fails=0; passes=0
 ok() { echo "  ok    $*"; passes=$((passes + 1)); }
 bad() { echo "  FAIL  $*"; fails=$((fails + 1)); }
@@ -11,6 +18,15 @@ mask() { sed -e 's/[0-9a-f]\{32\}/<setup-code>/g' -e 's/[0-9a-f]\{24\}/<key>/g';
 proc() { ps w | grep -v grep | grep "$1"; }
 code() { curl -s -o /dev/null -w '%{http_code}' "$@"; }
 B=/opt/lookout
+if [ "$MODE" = airtel-path ]; then
+  MP=/tmp/airtel-bin
+  printf '#!/bin/sh\nexec lua %s/tcpsvd-shim.lua "$@"\n' "$HERE" > /tmp/tcpsvd-shim; chmod 755 /tmp/tcpsvd-shim
+  lua "$HERE/../../tests/lib/minpath.lua" $MP tcpsvd=/tmp/tcpsvd-shim
+  run() { PATH=$MP "$@"; }
+  echo "== mode airtel-path: PATH=$MP ($(ls $MP | wc -l) programs, no uhttpd)"
+else
+  run() { "$@"; }
+fi
 
 echo "== unpack into $B, listen on 127.0.0.1:8088, ./install.sh"
 mkdir -p $B && tar xzf "$TGZ" -C $B
@@ -19,31 +35,39 @@ printf '#!/bin/sh\n# local commands\nexit 0\n' > /etc/rc.local
 # The container has no LAN interface; without one the collector stops at a pre-existing nil
 # device in probes/hosts_neigh.lua (ip -6 neigh show dev <nil>). Name lo as the LAN segment.
 printf "\nconfig interface 'smoke_lan'\n\toption role 'lan'\n\toption name 'lo'\n\toption kind 'device'\n" >> $B/lookout.conf
-$B/install.sh 2>&1 | mask
+run $B/install.sh 2>&1 | mask
 sleep 1
 check "rc.local boot hook above exit 0" eval "grep -q '^# BEGIN_LOOKOUT' /etc/rc.local && grep -q '$B/start.sh' /etc/rc.local && [ \"\$(tail -n 1 /etc/rc.local)\" = 'exit 0' ] && sh -n /etc/rc.local"
 check "setup code in the data dir, mode 600" eval "ls -l $B/data/setup-token | grep -q '^-rw-------' && grep -qx '[0-9a-f]\{32\}' $B/data/setup-token"
-check "uhttpd serving the UI on 127.0.0.1:8088" [ "$(code http://127.0.0.1:8088/)" = 200 ]
+check "web server serving the UI on 127.0.0.1:8088" [ "$(code http://127.0.0.1:8088/)" = 200 ]
 check "api.lua answers through www/api/x (401 without key)" [ "$(code 'http://127.0.0.1:8088/api/x?op=state')" = 401 ]
 check "no collector before setup" eval '! proc lookoutd.lua'
-check "./lookout wrapper works" eval "$B/lookout version | grep -q '^lookout [0-9]'"
+check "./lookout wrapper works" eval "run $B/lookout version | grep -q '^lookout [0-9]'"
+if [ "$MODE" = airtel-path ]; then
+  check "the web server is tcpsvd + httpd.lua" eval 'proc tcpsvd-shim && ! proc "uhttpd -f -S"'
+fi
 
 echo "== finish setup by hand, restart"
 sed -i "s/option state 'new'/option state 'complete'/" $B/lookout.conf
-$B/stop.sh; $B/start.sh; sleep 6
+run $B/stop.sh; run $B/start.sh; sleep 6
 K=$(cat $B/data/key)
 check "collector running" eval 'proc lookoutd.lua'
 # the collector writes state.json only while someone polls (api.lua touches run_dir/viewer): poll
 state() { curl -s -b lookout_key=$K 'http://127.0.0.1:8088/api/x?op=state'; }
 for _ in 1 2 3 4 5 6 7 8 9 10; do state | grep -q '^{"you"' && break; sleep 1; done
-check "state served (200)" eval "state | grep -q '^{\"you\":\"127.0.0.1\"'"
-$B/lookout status | mask
+# schema 2: "you":{"ip":...}; schema 1: "you":"..."
+check "state served (200)" eval "state | grep -Eq '^\\{\"you\":(\\{\"ip\":)?\"127\\.0\\.0\\.1\"'"
+run $B/lookout status | mask
+if [ "$MODE" = airtel-path ]; then
+  check "no missing-program errors in the run dir logs" eval "! grep -h 'not found' /tmp/lookout/*.log"
+  grep -h 'not found' /tmp/lookout/*.log 2>/dev/null | head -n 5 | sed 's/^/    /'
+fi
 
 echo "== uninstall"
-$B/uninstall.sh
+run $B/uninstall.sh
 check "everything removed (dir, run dir, boot hook)" eval "[ ! -e $B ] && [ ! -e /tmp/lookout ] && ! grep -q LOOKOUT /etc/rc.local && grep -q '# local commands' /etc/rc.local"
-check "no lookout process left" eval '! proc lookoutd.lua && ! proc "uhttpd -f -S"'
+check "no lookout process left" eval '! proc lookoutd.lua && ! proc "uhttpd -f -S" && ! proc tcpsvd-shim'
 
 echo
-echo "smoke (tarball): $passes passed, $fails failed ($(. /etc/openwrt_release; echo "$DISTRIB_DESCRIPTION"))"
+echo "smoke (tarball${MODE:+, $MODE}): $passes passed, $fails failed ($(. /etc/openwrt_release; echo "$DISTRIB_DESCRIPTION"))"
 [ $fails = 0 ]

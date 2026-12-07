@@ -86,7 +86,7 @@ uci set lookout.setup.state=complete; uci commit lookout
 /etc/init.d/lookout reload; sleep 6
 proc lookoutd.lua | sed 's/^/    /'
 check "collector runs as root, niced" eval 'proc lookoutd.lua | grep -q "^ *[0-9]* root .* SN "'
-check "api.lua serves state.json (200, JSON with you=127.0.0.1)" eval "curl -s -b lookout_key=$K 'http://127.0.0.1:8080/api/x?op=state' | grep -q '^{\"you\":\"127.0.0.1\"'"
+check "api.lua serves state.json (200, JSON with you=127.0.0.1)" eval "curl -s -b lookout_key=$K 'http://127.0.0.1:8080/api/x?op=state' | grep -Eq '^\\{\"you\":(\\{\"ip\":)?\"127\\.0\\.0\\.1\"'"
 check "uhttpd kept running across the reload" eval 'proc "uhttpd -f" | grep -q "lookout .*-p 127.0.0.1:8080"'
 lookout status | mask
 

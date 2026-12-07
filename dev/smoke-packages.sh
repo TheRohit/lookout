@@ -5,7 +5,9 @@
 #   dev/smoke-packages.sh             both (.apk in lookout-test:25.12.6, .ipk in :24.10.4)
 #   dev/smoke-packages.sh 24.10       one
 #   dev/smoke-packages.sh --tarball   also the generic tarball (./build.sh generic-tarball;
-#                                     dev/openwrt-test/smoke-tarball.sh) in each image
+#                                     dev/openwrt-test/smoke-tarball.sh) in each image, twice:
+#                                     with the image's PATH, and with an Airtel-like busybox-minimal
+#                                     PATH (smoke-tarball.log, smoke-tarball-airtel.log)
 # Transcripts: dist/packages/<version>/smoke.log (setup codes and keys masked).
 set -u
 cd "$(dirname "$0")/.."
@@ -31,6 +33,9 @@ for v in $VERS; do
     # shellcheck disable=SC2086
     docker run --rm --init $plat -v "$PWD":/src:ro "$img" sh /src/dev/openwrt-test/smoke-tarball.sh /src/dist/packages/lookout-generic.tgz > "dist/packages/$v/smoke-tarball.log" 2>&1 || rc=1
     grep -E "FAIL|^smoke" "dist/packages/$v/smoke-tarball.log" | sed 's/^/  /'
+    # shellcheck disable=SC2086
+    docker run --rm --init $plat -v "$PWD":/src:ro "$img" sh /src/dev/openwrt-test/smoke-tarball.sh /src/dist/packages/lookout-generic.tgz airtel-path > "dist/packages/$v/smoke-tarball-airtel.log" 2>&1 || rc=1
+    grep -E "FAIL|^smoke" "dist/packages/$v/smoke-tarball-airtel.log" | sed 's/^/  /'
   fi
 done
 exit $rc
