@@ -1031,6 +1031,8 @@ function render() {
   setOn('.rail button[data-view]', b => b.dataset.view === ({ wifi: 'radios', sync: 'settings', remote: 'settings' }[S.view] || S.view));
   document.querySelectorAll('.rail button[data-view]').forEach(b => { b.removeAttribute('aria-pressed'); if (b.classList.contains('on')) b.setAttribute('aria-current', 'page'); else b.removeAttribute('aria-current'); });
   document.querySelectorAll('.view').forEach(v => v.classList.toggle('on', v.id === 'v-' + S.view));
+  const page = document.querySelector('#v-' + S.view);
+  $('pageTitle').textContent = page.getAttribute('aria-label') || $('rTitle').textContent;
   if (!D) return;
   $('brandTitle').textContent = D.router.model || '';
   // a section this router can't fill stays reachable (it says why) but its button is greyed
@@ -1057,6 +1059,7 @@ function drawBanner() {
 let listTop = 0;
 const go = (view, mac) => {
   S.view = view; S.fopen = false; S.md = !!mac; if (mac) S.sel = mac; saveUI(); render(); $('main').scrollTop = 0; $('detail').scrollTop = 0;
+  document.querySelector('.rail button.on')?.scrollIntoView({ block: 'nearest', inline: 'nearest' });
   if (view === 'clients' && mac) document.querySelector('#clist li.sel')?.scrollIntoView({ block: 'nearest' });
 };
 const pick = mac => { S.sel = mac; S.md = true; listTop = $('main').scrollTop; drawFilters(); drawList(); drawDetail(); $('detail').scrollTop = 0; if ($('detail').offsetParent && !$('clist').offsetParent) $('main').scrollTop = 0; };
@@ -1164,6 +1167,7 @@ window.LK = { ask, appTile, svgI, devIcon, D: () => D, isp: () => D && D.isp, ho
       { t: 'Copy as text', go: () => copyText(evShown().map(evText).join('\n'), `${plural(evShown().length, 'event')} copied`) }],
     hrange: () => Object.keys(HR).map(k => ({ t: HR[k][2], on: S.range === k, go: () => { S.range = k; S.hi = null; saveUI(); drawChartHead(); drawChart(); } })) } };
 kitTheme(root.dataset.theme, false); setRedact(root.classList.contains('redact')); render();
+document.querySelector('.rail button.on')?.scrollIntoView({ block: 'nearest', inline: 'nearest' });
 // first run (plan 16.2): until setup is complete the dashboard is the wizard; #setup=<code> (installer
 // or the LuCI hand-off during setup) goes along. Otherwise poll, unless a LuCI hand-off (#luci=) polls
 // once it has signed in.

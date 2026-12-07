@@ -1076,6 +1076,7 @@
   #v-sync .seg2{align-self:stretch} #v-sync .seg2 button{flex:1; height:34px; padding:0 8px}
   #v-sync .acts .btn2{height:40px}
   #v-sync .btn2.ghost.dng{margin-left:0}
+}
 /* ---------- Settings → Remote access (remote.js): a card per way in; setup, progress and state inside it ---------- */
 #v-remote .rtitle{font-size:20px; line-height:28px; font-weight:600; letter-spacing:-.02em; margin:0 0 0 var(--s1)}
 #v-remote .rcols{display:grid; grid-template-columns:minmax(0,1fr) minmax(0,1fr); gap:var(--s4); align-items:start}

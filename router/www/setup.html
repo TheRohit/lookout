@@ -10,14 +10,11 @@
 <script>try{const u=JSON.parse(localStorage.getItem('lookout_ui')||'{}');document.documentElement.dataset.theme=u.theme||(matchMedia('(prefers-color-scheme:dark)').matches?'dark':'light');if(u.redact)document.documentElement.classList.add('redact')}catch(e){}</script>
 <link href="views.css" rel="stylesheet">
 <link href="setup.css" rel="stylesheet">
+<link href="design.css" rel="stylesheet">
 </head>
 <body>
 <header class="top">
-  <pre class="logo" role="img" aria-label="lookout">    __            __               __
-   / /___  ____  / /______  __  __/ /_
-  / / __ \/ __ \/ //_/ __ \/ / / / __/
- / / /_/ / /_/ / ,&lt; / /_/ / /_/ / /_
-/_/\____/\____/_/|_|\____/\__,_/\__/</pre>
+  <div class="logo" role="img" aria-label="lookout"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true"><rect x="3" y="3" width="18" height="18" rx="6"/><path d="M6.5 13h3l2-5 2.5 8 2-5h2" stroke-linecap="round" stroke-linejoin="round"/></svg>lookout</div>
   <div class="brand" id="brand">Setup</div>
   <div class="tright">
     <button class="iconbtn" id="redact" aria-pressed="false" aria-label="Hide sensitive details" title="Hide sensitive details (for screenshots)"><svg class="eye-on" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><path d="M2 12s3.6-7 10-7 10 7 10 7-3.6 7-10 7S2 12 2 12z"/><circle cx="12" cy="12" r="3"/></svg><svg class="eye-off" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><path d="M10.6 5.1A10.6 10.6 0 0 1 12 5c6.4 0 10 7 10 7a17.6 17.6 0 0 1-2.9 3.9M6.6 6.6C3.7 8.5 2 12 2 12s3.6 7 10 7a9.6 9.6 0 0 0 5.4-1.6M9.9 9.9a3 3 0 0 0 4.2 4.2M3 3l18 18"/></svg></button>
