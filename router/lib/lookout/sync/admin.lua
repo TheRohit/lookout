@@ -13,6 +13,7 @@
 --   apply(cfg, body) -> { ok, detail, need_consent?, token? }
 --   remove(cfg, body) -> { ok }
 --   hello(cfg) / history(cfg, from) -> the Worker's /lt/hello and /lt/days answers | nil, status, why
+--   peek(cfg, from?) -> the cached hello / days answer, or nil (no token needed)
 local sys = require "lookout.sys"
 local json = sys.json
 local LV = require "lookout.sync.levels"
@@ -42,7 +43,7 @@ function M.view(cfg)
   for _, s in ipairs(SINKS.list(cfg)) do
     out[#out + 1] = { id = s.id, label = s.label, type = s.type, enabled = s.enabled, url = s.type ~= "metrics" and s.url or nil, level = s.level,
                       interval = s.interval, header_name = s.header and s.header:match("^([^:]+)") or nil,
-                      has_token = SINKS.read_token(s) ~= nil, legacy = s.legacy or false, src = s.src, status = st[s.id],
+                      has_token = SINKS.has_token(s), legacy = s.legacy or false, src = s.src, status = st[s.id],
                       migrated_from = s.migrated_from or (s.legacy and "turso.env") or nil }
   end
   local set = SINKS.settings(cfg)
@@ -296,6 +297,15 @@ local function cached(cfg, name, fn)
   local v, why = fn()
   if v then pcall(sys.writef, p, json.stringify(v)) end
   return v, why
+end
+
+-- api.lua running unprivileged: the collector's cached answer, when the read-back is allowed and
+-- the copy is under an hour old (nil otherwise: then the collector is asked; it can read the token)
+function M.peek(cfg, from)
+  if not source(cfg) then return nil end
+  local p = cfg.run_dir .. "/history-" .. (from and ("days-" .. from) or "hello") .. ".json"
+  local st = sys.stat(p)
+  if st and sys.time() - st.mtime < 3600 then return sys.loadjson(p, nil) end
 end
 
 function M.hello(cfg)

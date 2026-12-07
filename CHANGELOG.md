@@ -15,7 +15,10 @@ vendor profile.
   and `luci-app-lookout`. A tarball for OpenWrt-based firmware without a package
   manager. Built with the OpenWrt SDK (`dev/build-packages.sh`).
 - The web server runs as an unprivileged `lookout` user and listens on the LAN address only.
-  Privileged actions go through a fixed list run by the collector (the command spool).
+  Privileged actions go through a fixed list run by the collector (the command spool): every
+  dashboard change (rename, block, capture, ad blocker, Wi-Fi rooms, Settings switches, Cloud
+  sync destinations, remote access) is checked, queued and run as root; the page waits for
+  the answer.
 - A new install records nothing until setup is finished; a one-time setup code guards it.
 - Setup wizard (`setup.html`): router check, interfaces, storage, features, privacy, review and
   apply, first data. The setup code is 26 characters, shown in groups of five; five wrong tries

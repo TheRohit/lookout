@@ -163,12 +163,22 @@ dlg.addEventListener('mousedown', e => { if (e.target === dlg) fin(null); });
 /* ---------- API ---------- */
 // Sign-in: POST op=login sets an HttpOnly cookie, so page scripts never hold the key. Every POST
 // carries X-Lookout: 1, which a form on another site cannot send (api.lua refuses POSTs without it).
+// On a package install the web server cannot change the router itself: it hands a change to
+// lookout's collector and normally has the answer within a few seconds. If not, it answers 202
+// { queued } and this keeps asking op=result until the collector has run it.
 async function api(op, body) {
   const opt = body ? { method: 'POST', headers: { 'Content-Type': 'application/json', 'X-Lookout': '1' }, body: JSON.stringify(body) } : {};
-  const r = await fetch(`${API}?op=${op}`, { cache: 'no-store', credentials: 'same-origin', ...opt });
+  let r = await fetch(`${API}?op=${op}`, { cache: 'no-store', credentials: 'same-origin', ...opt });
+  for (let n = 0; r.status === 202; n++) {
+    const q = await r.clone().json().catch(() => ({}));
+    if (!q.queued) break;
+    if (n >= 40) throw new Error('lookout did not get to it. Check that lookout is running (lookout status)');
+    await new Promise(res => setTimeout(res, 1500));
+    r = await fetch(`${API}?op=result&id=${encodeURIComponent(q.queued)}`, { cache: 'no-store', credentials: 'same-origin' });
+  }
   if (r.status === 401) { showKey(keyTried ? 'That key was not accepted. Check it and try again.' : ''); throw new Error('key'); }
   const j = await r.json().catch(() => ({}));
-  if (!r.ok) throw new Error(j.error || r.status);
+  if (!r.ok) throw new Error(j.error || j.detail || r.status);   // Cloud sync's refusals carry detail
   return j;
 }
 function showKey(err) {

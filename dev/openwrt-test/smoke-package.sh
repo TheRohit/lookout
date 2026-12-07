@@ -144,6 +144,14 @@ else
   echo "  (no luci-app-lookout package next to $PKG)"
 fi
 
+step "dashboard write actions as the web user (api.lua queues, the root collector runs; dev/openwrt-test/actions.lua)"
+# the ad block list download would reach the internet: a stub that fails stands in for it
+UF=$(command -v uclient-fetch); [ -n "$UF" ] && mv "$UF" "$UF.real" && printf '#!/bin/sh\nexit 1\n' > "$UF" && chmod 755 "$UF"
+lua "$HERE/actions.lua" http://127.0.0.1:8080 "$K" > /tmp/actions.out 2>&1
+[ -n "$UF" ] && mv -f "$UF.real" "$UF"
+while IFS= read -r l; do case "$l" in "PASS "*) ok "${l#PASS }" ;; "FAIL "*) bad "${l#FAIL }" ;; *) echo "    $l" ;; esac; done < /tmp/actions.out
+check "the actions driver ran to the end" grep -q "op=result with a path for an id" /tmp/actions.out
+
 step "command spool: the running collector picks requests up"
 cat > /tmp/spool.lua <<'EOF'
 package.path = "/usr/lib/lookout/lib/?.lua;" .. package.path

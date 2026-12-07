@@ -16,7 +16,7 @@
 --   ACTIONS                                   action name -> { arg = kind } (the fixed list)
 --   validate(action, args) -> clean | nil, why    same rules on both sides
 --   submit(run, action, args) -> id | nil, why    web server side
---   result(run, id) -> { id, ok, error, result, ts } | nil
+--   result(run, id) -> { id, action, ok, error, result, ts } | nil
 --   take(run) -> { { id, action, args } }, rejected   collector side; deletes what it read
 --   process(run, handlers) -> n                take, run handlers[action](args, req), record results
 --   prune(run)                                 drop results older than KEEP_S
@@ -138,9 +138,75 @@ function KIND.ropts(v)   -- Tailscale options: what to make reachable (remote/ta
   return out
 end
 
+-- Settings switches: { per_device_domains = true } (config.FEATURES: name -> Lua type)
+function KIND.features(v)
+  if type(v) ~= "table" then return nil, "features" end
+  local F, o, n = require("lookout.config").FEATURES, {}, 0
+  for k, x in pairs(v) do
+    if type(k) ~= "string" or not F[k] then return nil, "unknown feature " .. tostring(k):gsub("[^%w_]", ""):sub(1, 40) end
+    if type(x) ~= F[k] then return nil, k .. " must be a " .. F[k] end
+    o[k] = x; n = n + 1
+  end
+  if n == 0 then return nil, "no feature given" end
+  return o
+end
+
+-- Cloud sync (sync/admin.lua): a destination draft as Settings → Cloud sync sends it. Only these
+-- fields, each typed and shape-checked here; sinks.check() checks them again, with the config,
+-- before anything is saved.
+local SINK_TEXT = { label = 40, url = 300, header = 300 }
+function KIND.sinkid(v)
+  if type(v) == "string" and #v >= 1 and #v <= 24 and v:match("^[%w_]+$") then return v end
+  return nil, "id"
+end
+function KIND.sink(v)
+  if type(v) ~= "table" then return nil, "sink" end
+  local SINKS = require "lookout.sync.sinks"
+  local o = {}
+  if v.id ~= nil then local id = KIND.sinkid(v.id); if not id then return nil, "id" end; o.id = id end
+  if v.type ~= nil then
+    if type(v.type) ~= "string" or not SINKS.TYPES[v.type] then return nil, "type" end
+    o.type = v.type
+  end
+  for k, max in pairs(SINK_TEXT) do
+    local x = v[k]
+    if x ~= nil then
+      if type(x) ~= "string" or #x > max or x:find("[%c\\]") then return nil, k end
+      o[k] = x
+    end
+  end
+  if o.url and o.url ~= "" and not SINKS.parse_url(o.url) then return nil, "url" end
+  if v.level ~= nil then
+    local l = require("lookout.sync.levels").norm(v.level)
+    if not l then return nil, "level" end
+    o.level = l
+  end
+  if v.interval ~= nil then
+    local n = tonumber(v.interval)
+    if not n or n ~= n or n < 0 or n > 1e7 then return nil, "interval" end
+    o.interval = math.floor(n)
+  end
+  if v.enabled ~= nil then
+    if v.enabled == true or v.enabled == false then o.enabled = v.enabled
+    elseif v.enabled == "1" or v.enabled == "0" then o.enabled = v.enabled == "1"
+    else return nil, "enabled" end
+  end
+  return o
+end
+-- a token or shared secret: what sinks.save() accepts (no spaces or control characters)
+function KIND.token(v)
+  if type(v) == "string" and #v >= 1 and #v <= 4096 and not v:find("[%c%s]") then return v end
+  return nil, "token"
+end
+function KIND.date(v)
+  if type(v) == "string" and v:match("^%d%d%d%d%-%d%d%-%d%d$") then return v end
+  return nil, "date"
+end
+
 -- The fixed list (plan section 10: block, unblock, kick, capture, ad block on/off/update/allow,
 -- rename, settings). A trailing "?" makes an argument optional. Arguments not listed are dropped.
--- setup_* are the wizard's (phase 7).
+-- setup_* are the wizard's (phase 7); features and sync_* are Settings (api.lua sends them here
+-- when it runs unprivileged, actions.lua runs them).
 M.ACTIONS = {
   block = { mac = "mac" },
   unblock = { mac = "mac" },
@@ -153,6 +219,11 @@ M.ACTIONS = {
   wifi_save = { room = "room", band = "band?", sig = "num?", link = "num?", rt = "num?", dev = "mac?", only = "bool?" },
   wifi_del = { room = "room" },
   reload = {},
+  features = { set = "features" },
+  sync_apply = { sink = "sink", token = "token?", consents = "consents?" },
+  sync_remove = { id = "sinkid", forget_queue = "bool?" },
+  sync_test = { sink = "sink", token = "token?" },
+  sync_history = { from = "date?" },
   setup_detect = {},
   setup_apply = { job = "job", draft = "draft", consents = "consents?", schedule = "schedule?" },
   setup_retry = { job = "job" },
@@ -253,8 +324,8 @@ function M.take(run, max)
   return reqs, bad
 end
 
-local function record(done, id, ok, err, res)
-  sys.writef(done .. "/" .. id .. ".json", sys.json.stringify({ id = id, ok = ok, error = err, result = res, ts = sys.time() }))
+local function record(done, id, ok, err, res, action)
+  sys.writef(done .. "/" .. id .. ".json", sys.json.stringify({ id = id, action = action, ok = ok, error = err, result = res, ts = sys.time() }))
 end
 
 function M.prune(run)
@@ -284,12 +355,12 @@ function M.process(run, handlers)
   for _, b in ipairs(bad) do record(done, b.id, false, b.error) end
   for _, r in ipairs(reqs) do
     local h = handlers and handlers[r.action]
-    if not h then record(done, r.id, false, "unsupported")
+    if not h then record(done, r.id, false, "unsupported", nil, r.action)
     else
       local ok, res, err = pcall(h, r.args, r)
-      if not ok then record(done, r.id, false, "failed: " .. tostring(res):sub(1, 200))
-      elseif res == nil or res == false then record(done, r.id, false, tostring(err or "failed"))
-      else record(done, r.id, true, nil, type(res) == "table" and res or nil) end
+      if not ok then record(done, r.id, false, "failed: " .. tostring(res):sub(1, 200), nil, r.action)
+      elseif res == nil or res == false then record(done, r.id, false, tostring(err or "failed"), nil, r.action)
+      else record(done, r.id, true, nil, type(res) == "table" and res or nil, r.action) end
     end
   end
   return #reqs + #bad

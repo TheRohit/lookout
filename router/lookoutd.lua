@@ -447,7 +447,9 @@ local SPOOL = require "lookout.spool"
 local SPATHS, HANDLERS
 if not sys.replay then
   SPATHS = SETUPD.paths(cfg)
-  HANDLERS = require("lookout.actions").new({ cfg = cfg, base = BASE, data = DATA, run = RUN, scriptenv = SCRIPTENV, fw = FW, adblock = PR.adblock })
+  -- the dashboard's write actions, queued by api.lua when it runs unprivileged (package install)
+  HANDLERS = require("lookout.actions").new({ cfg = cfg, base = BASE, data = DATA, run = RUN, scriptenv = SCRIPTENV,
+                                              probe = function(dom) return PR[dom] end })
   for k, v in pairs(SETUPD.handlers({ cfg = cfg, base = BASE, run = RUN, refresh = run_doctor,
                                       report = function() return L.report or {} end, probes = function() return L.probes or {} end })) do HANDLERS[k] = v end
   -- remote access: long work starts as remote-job.lua in the background
@@ -463,10 +465,11 @@ while true do
   for _, v in ipairs(VENDOR) do
     if v.tick then ok, err = pcall(v.tick, now()); if not ok then warn((v.name or "vendor") .. ": ", err) end end
   end
+  -- the spool before reload(): a rename or block queued from the dashboard shows in this cycle
+  if not sys.replay then ok, err = pcall(SPOOL.process, RUN, HANDLERS); if not ok then warn("spool: ", err) end end
   remote_tick()
   reload()
   if not sys.replay then
-    ok, err = pcall(SPOOL.process, RUN, HANDLERS); if not ok then warn("spool: ", err) end
     ok, err = pcall(SETUPD.due, SPATHS, L.probes, sys.time()); if not ok then warn("scheduled: ", err) end
   end
   loops = loops + 1

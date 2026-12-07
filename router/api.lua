@@ -13,6 +13,12 @@
 -- Device blocking, Wi-Fi kicks, the coverage reading and the ad blocker go through the probes
 -- the collector's doctor chose (<run>/doctor.json "probes"; the profile pin or caps.FALLBACK
 -- when the collector has not written it yet).
+-- Write actions (rename, block, unblock, capture, adblock*, wifi_save/del, features, sync_apply,
+-- sync_remove, sync_test, history read-back) are lib/lookout/actions.lua, arguments checked by
+-- spool.validate(). As root (tarball installs) this script runs them itself. Unprivileged (a
+-- package install: uhttpd runs it as `lookout`) it queues them in the command spool for the root
+-- collector and waits up to 15 s for the outcome; after that it answers 202 { queued = id } and
+-- the page asks op=result&id= until the collector has run it.
 local HERE = (debug.getinfo(1, "S").source:match("^@(.*)/api%.lua$")) or "."
 local BASE = os.getenv("LOOKOUT_BASE") or HERE
 if not package.path:find(HERE .. "/lib/?.lua", 1, true) then package.path = HERE .. "/lib/?.lua;" .. package.path end
@@ -29,14 +35,9 @@ local readf, writef = sys.readf, sys.writef
 local function loadjson(p) return sys.loadjson(p, {}) end
 
 -- the probe object the collector chose for a domain (plan section 4)
-local function probe(dom)
-  local CAPS = require "lookout.caps"
-  local rep = sys.loadjson(RUN .. "/doctor.json", nil)
-  local prof = cfg.P or require("lookout.config").profile(cfg.profile or "generic") or {}
-  local name = (type(rep) == "table" and type(rep.probes) == "table" and rep.probes[dom]) or (prof.probes and prof.probes[dom]) or CAPS.FALLBACK[dom]
-  local mod = CAPS.load(name) or CAPS.load(CAPS.FALLBACK[dom])
-  return mod.new({ cfg = cfg, base = BASE, scriptenv = SCRIPTENV, probes = {} })
-end
+local ACT = require "lookout.actions"
+local probe = ACT.prober(cfg, BASE, SCRIPTENV)
+local SPOOLED, act   -- set once the caller is signed in (below)
 -- MAC of a LAN address from the neighbour table
 local function mac_of(ip)
   local arp = readf("/proc/net/arp") or ""
@@ -156,6 +157,40 @@ end
 -- rename-shim (one release): nd_key, or an old cookie the page set itself, becomes the HttpOnly one
 if old then setcookie = cookie(key, 31536000) end
 
+-- Write actions: run here as root; unprivileged, queue them for the root collector (spool.lua)
+-- and wait for its answer. LOOKOUT_API_SPOOL=1 forces the queue (tests); a request cannot set it.
+local SPOOL = require "lookout.spool"
+SPOOLED = os.getenv("LOOKOUT_API_SPOOL") == "1" or sys.getuid() ~= 0
+local WAIT = tonumber(os.getenv("LOOKOUT_API_WAIT") or "") or 15
+act = function(action, args)
+  local clean, why = SPOOL.validate(action, args)
+  if not clean then return out("400 Bad Request", { error = why }) end
+  if not SPOOLED then
+    local H = ACT.new({ cfg = cfg, base = BASE, data = DATA, run = RUN, scriptenv = SCRIPTENV, probe = probe })
+    local ok, res, err = pcall(H[action], clean)
+    if not ok then return out("500 Internal Server Error", { error = tostring(res):sub(1, 200) }) end
+    return out(ACT.answer(action, res ~= nil and res ~= false, res, err))
+  end
+  local id, e = SPOOL.submit(RUN, action, clean)
+  if not id then return out("503 Service Unavailable", { error = e == "spool" and "the request queue is not writable" or e }) end
+  sys.touch(RUN .. "/viewer")   -- someone is looking: the collector runs its next cycle within a second
+  for _ = 1, WAIT * 5 do
+    local r = SPOOL.result(RUN, id)
+    if r then return out(ACT.answer(action, r.ok, r.result, r.error)) end
+    sys.sleep(0.2)
+  end
+  return out("202 Accepted", { queued = id })
+end
+
+-- the outcome of a queued action (202 { queued } while the collector has not run it yet)
+if op == "result" then
+  local id = q("id") or ""
+  if not id:match("^[%w%-]+$") or #id > 64 then return out("400 Bad Request", { error = "id" }) end
+  local r = SPOOL.result(RUN, id)
+  if not r then return out("202 Accepted", { queued = id }) end
+  return out(ACT.answer(r.action, r.ok, r.result, r.error))
+end
+
 if op == "state" then
   -- mark that someone is watching; the collector speeds up from 10 s to 2 s cycles and
   -- writes fresh state within about a second, so wait briefly instead of serving old data
@@ -206,31 +241,32 @@ do
   local rn = op:match("^remote/([%w_]+)$")
   if rn then
     return out(require("lookout.remote.api").handle(rn, method, q, body, { sys = sys, cfg = cfg, base = BASE, run = RUN,
-      spool = sys.lstat(RUN .. "/cmd") ~= nil }))
+      spool = SPOOLED }))   -- unprivileged: through the collector, like every other write action
   end
 end
 
 -- Settings → Cloud sync (plan 17.7; lib/lookout/sync/admin.lua): sync (GET) lists the sinks;
 -- sync_test, sync_preview, sync_estimate, sync_apply, sync_remove are POSTs with a sink draft.
 -- history_hello / history&from= read old days back through the router (the Worker's answers).
+-- Saving, removing and testing (token files, the config) and the read-back (a token) are actions:
+-- run here as root, through the collector otherwise. Preview and estimate only read.
 if op == "sync" or op == "history" or op == "history_hello" or (op:match("^sync_") and method == "POST") then
   local ADM = require "lookout.sync.admin"
   if op == "sync" then return out("200 OK", ADM.view(cfg)) end
   if op == "history" or op == "history_hello" then
-    local v, st, why
-    if op == "history" then v, st, why = ADM.history(cfg, q("from")) else v, st, why = ADM.hello(cfg) end
-    if not v then return out(st, { error = why }) end
-    return out("200 OK", v)
+    local from = op == "history" and (q("from") or "") or nil
+    if from and not from:match("^%d%d%d%d%-%d%d%-%d%d$") then return out("400 Bad Request", { error = "from=YYYY-MM-DD" }) end
+    -- the collector's copy of the last answer (an hour), when it may be served
+    if SPOOLED then local v = ADM.peek(cfg, from); if v then return out("200 OK", v) end end
+    return act("sync_history", { from = from })
   end
-  local fn = ({ sync_test = function() return ADM.test(cfg, body.sink, body.token) end,
-                sync_preview = function() return ADM.preview(cfg, body.sink) end,
-                sync_estimate = function() return ADM.estimate(cfg, body.sink) end,
-                sync_apply = function() return ADM.apply(cfg, body) end,
-                sync_remove = function() return ADM.remove(cfg, body) end })[op]
+  if op == "sync_apply" or op == "sync_remove" or op == "sync_test" then return act(op, body) end
+  local fn = ({ sync_preview = function() return ADM.preview(cfg, body.sink) end,
+                sync_estimate = function() return ADM.estimate(cfg, body.sink) end })[op]
   if not fn then return out("400 Bad Request", { error = "op" }) end
   local ok, r = pcall(fn)
   if not ok then return out("500 Internal Server Error", { error = tostring(r):sub(1, 200) }) end
-  return out((op == "sync_apply" or op == "sync_remove") and r.ok == false and not r.need_consent and "400 Bad Request" or "200 OK", r)
+  return out("200 OK", r)
 end
 
 -- Insights rollups (see "insights" in lookoutd.lua): the /tmp copy is the freshest
@@ -251,33 +287,8 @@ end
 -- Wi-Fi coverage (www/wifi.js). "wifi" returns the saved rooms plus the requesting device's
 -- link as the router hears it (one reading; the page takes ten, a second apart, and keeps the
 -- median). Only works on the home LAN, where the router can tell which device is asking.
-if op == "wifi" or op == "wifi_save" or op == "wifi_del" then
-  local wf = DATA .. "/wifi.json"
-  local W = loadjson(wf); if type(W.rooms) ~= "table" then W.rooms = {} end
-  local function clean(n) return tostring(n or ""):gsub("[%c<>\"]", ""):gsub("^%s+", ""):gsub("%s+$", ""):sub(1, 32) end
-  local function find(n) for i, r in ipairs(W.rooms) do if r.n == n then return i end end end
-  if op == "wifi_save" then
-    if method ~= "POST" then return out("405 Method Not Allowed", { error = "POST" }) end
-    local n, band = clean(body.room), tostring(body.band or "")
-    local sig, link, rt = tonumber(body.sig), tonumber(body.link), tonumber(body.rt)
-    if n == "" or (band ~= "5" and band ~= "2.4") or not sig or sig < -100 or sig > -10 then return out("400 Bad Request", { error = "reading" }) end
-    local i = find(n)
-    if not i then
-      if #W.rooms >= 16 then return out("400 Bad Request", { error = "16 rooms at most" }) end
-      W.rooms[#W.rooms + 1] = { n = n, r = {} }; i = #W.rooms
-    end
-    local r = W.rooms[i]; if type(r.r) ~= "table" then r.r = {} end
-    if body.only then  -- adding a room without a reading yet
-    else r.r[band] = { sig = math.floor(sig + .5), link = link and math.floor(link) or nil, rt = rt and math.floor(rt * 10 + .5) / 10 or nil,
-                     dev = validmac(body.dev), t = sys.time() } end
-    writef(wf, jsonc.stringify(W))
-    return out("200 OK", W)
-  end
-  if op == "wifi_del" then
-    if method ~= "POST" then return out("405 Method Not Allowed", { error = "POST" }) end
-    local i = find(clean(body.room)); if i then table.remove(W.rooms, i); writef(wf, jsonc.stringify(W)) end
-    return out("200 OK", W)
-  end
+if op == "wifi" then
+  local W = loadjson(DATA .. "/wifi.json"); if type(W.rooms) ~= "table" then W.rooms = {} end
   local res = { rooms = W.rooms }
   local you = (os.getenv("REMOTE_ADDR") or ""):match("^%d+%.%d+%.%d+%.%d+$")
   if you then
@@ -308,77 +319,15 @@ end
 
 if method ~= "POST" then return out("405 Method Not Allowed", { error = "POST required" }) end
 
--- ad blocker: adblock {on}, adblock_update {}, adblock_allow {domain, allow}
-if op == "adblock" or op == "adblock_update" or op == "adblock_allow" then
-  local ab = probe("adblock")
-  if ab.read_only then return out("400 Bad Request", { error = "the ad blocker is managed by AdGuard Home" }) end
-  if op == "adblock" then
-    local on = body.on == true
-    ab:set(on); writef(RUN .. "/reload", "1")
-    return out("200 OK", { ok = true, on = on })
-  end
-  if op == "adblock_update" then ab:update(); return out("200 OK", { ok = true }) end
-  if not ab:allow(body.domain, body.allow ~= false) then return out("400 Bad Request", { error = "domain" }) end
-  return out("200 OK", { ok = true, allowed = body.allow ~= false })
-end
 -- Settings switches: features { per_device_domains = bool }. Stored in the lookout config
 -- (UCI, else lookout.conf: config.set_feature); the collector re-reads it on the next cycle.
-if op == "features" then
-  local CONFIG = require "lookout.config"
-  local n = 0
-  for k, v in pairs(body) do
-    if not CONFIG.FEATURES[k] then return out("400 Bad Request", { error = "unknown feature " .. tostring(k):sub(1, 40) }) end
-    if type(v) ~= CONFIG.FEATURES[k] then return out("400 Bad Request", { error = k .. " must be a " .. CONFIG.FEATURES[k] }) end
-    n = n + 1
-  end
-  if n == 0 then return out("400 Bad Request", { error = "no feature given" }) end
-  local done = {}
-  for k, v in pairs(body) do
-    local ok, err = CONFIG.set_feature(BASE, k, v)
-    if not ok then return out("500 Internal Server Error", { error = err }) end
-    done[k] = v
-  end
-  writef(RUN .. "/reload", "1")
-  return out("200 OK", { ok = true, features = done })
-end
+if op == "features" then return act("features", { set = body }) end
 
-local mac = validmac(body.mac)
-if not mac then return out("400 Bad Request", { error = "mac" }) end
-
-local function touch() writef(RUN .. "/reload", "1") end
-
-if op == "rename" then
-  local names = loadjson(DATA .. "/names.json")
-  local name = tostring(body.name or ""):gsub("[%c<>\"]", ""):sub(1, 40)
-  if name == "" then names[mac] = nil else names[mac] = name end
-  writef(DATA .. "/names.json", jsonc.stringify(names)); touch()
-  return out("200 OK", { ok = true, name = name })
-end
-
-if op == "block" or op == "unblock" then
-  local b = loadjson(DATA .. "/blocked.json")
-  local fw = probe("fw")
-  if op == "block" then
-    b[mac] = true
-    fw:block(mac)
-    -- kick it off Wi-Fi so flows already in the hardware fast path are dropped too
-    probe("wifi"):kick(mac)
-  else
-    b[mac] = nil
-    fw:unblock(mac)
-  end
-  writef(DATA .. "/blocked.json", jsonc.stringify(b)); touch()
-  return out("200 OK", { ok = true, blocked = b[mac] or false })
-end
-
-if op == "capture" then
-  local ip = tostring(body.ip or "")
-  if not (cfg.lan4 and ip:match(cfg.lan4 .. "[%d%.]+$") and ip:match("^%d+%.%d+%.%d+%.%d+$")) then return out("400 Bad Request", { error = "ip" }) end
-  local id = mac:gsub(":", "")
-  local f = RUN .. "/cap-" .. id .. ".pcap"
-  sys.exec("rm -f " .. RUN .. "/cap-*.pcap; (tcpdump -i " .. cfg.lan .. " -s 256 -c 30000 -U -w " .. f .. " host " .. ip ..
-             " >/dev/null 2>&1 & P=$!; sleep 30; kill $P 2>/dev/null) </dev/null >/dev/null 2>&1 &")
-  return out("200 OK", { ok = true, ready_in = 31, file = "cap-" .. id .. ".pcap" })
+-- rename, block, unblock, capture; adblock {on}, adblock_update {}, adblock_allow {domain, allow};
+-- Wi-Fi coverage rooms: wifi_save { room, band, sig, link, rt, dev, only }, wifi_del { room }
+if op == "rename" or op == "block" or op == "unblock" or op == "capture" or op == "adblock" or op == "adblock_update"
+   or op == "adblock_allow" or op == "wifi_save" or op == "wifi_del" then
+  return act(op, body)
 end
 
 out("400 Bad Request", { error = "op" })

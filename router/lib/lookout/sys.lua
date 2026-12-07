@@ -12,7 +12,7 @@
 --   sh(cmd) run(cmd) exec(cmd)            sh appends 2>/dev/null; run does not
 --   json.parse json.stringify loadjson(p, default)
 --   bit                                    nixio.bit (band bor bxor bnot lshift rshift), for sync/sha256.lua
---   kill(pid, sig) getpid() kmsg() udp() on_sleep(fn)
+--   kill(pid, sig) getpid() getuid() kmsg() udp() on_sleep(fn)
 --   ubus(obj, method, args) uci_show(config) getenv(k)
 --   http(url, opts) -> status, body, headers | nil, err   plain http:// only (AdGuard Home on the
 --                                          router, a self-hosted libSQL); never TLS, never a shell,
@@ -215,6 +215,8 @@ function M.reexec(interp, script)
 end
 function M.kill(pid, sig) if R then return false end; return nixio.kill(pid, sig) end
 function M.getpid() if R then return 4242 end; return nixio.getpid() end
+-- the real user id (api.lua: 0 runs the write actions itself, anything else queues them)
+function M.getuid() if R then return 0 end; return nixio.getuid() end
 
 -- non-blocking reader on /dev/kmsg, positioned at the end; nil if unavailable
 function M.kmsg()

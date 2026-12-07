@@ -202,3 +202,107 @@ T.test("api: a wrong cookie waits before 401", function()
   T.match(api({ QUERY_STRING = "op=state", HTTP_COOKIE = "lookout_key=guess" }), "^Status: 401")
   T.ok(os.time() - t0 >= 1, "delay")
 end)
+
+------------------------------------------------------------------ write actions, both paths
+-- As root (tarball installs) api.lua runs an action itself; unprivileged (package install,
+-- forced here with LOOKOUT_API_SPOOL=1) it only queues it for the collector (spool.lua) and
+-- reads the outcome back. LOOKOUT_API_WAIT=0: answer 202 at once instead of waiting.
+local spool, actions = require "lookout.spool", require "lookout.actions"
+local function site()
+  local tmp = T.tmpdir()
+  local base, run = tmp .. "/base", tmp .. "/run"
+  os.execute("mkdir -p " .. base .. "/data " .. run .. "/cmd")
+  T.writef(base .. "/lookout.conf", "config lookout 'main'\n\toption profile 'generic'\n\toption run_dir '" .. run .. "'\n\toption data_dir '" .. base .. "/data'\n")
+  T.writef(base .. "/data/key", "k3y\n")
+  local S = { tmp = tmp, base = base, run = run, data = base .. "/data" }
+  function S.call(op, body, env)
+    local e = { "LOOKOUT_BASE=" .. base, "REQUEST_METHOD=" .. (body and "POST" or "GET"), "QUERY_STRING='op=" .. op .. "'",
+                "HTTP_COOKIE=lookout_key=k3y", "CONTENT_TYPE=application/json", "CONTENT_LENGTH=" .. #(body or "") }
+    for k, v in pairs(env or {}) do e[#e + 1] = k .. "=" .. v end
+    T.writef(tmp .. "/body", body or "")
+    local out = T.sh("env -i PATH=$PATH " .. table.concat(e, " ") .. " lua " .. T.ROOT .. "/router/api.lua < " .. tmp .. "/body 2>&1")
+    return out, out:match("^Status: (%d+)"), out:match("\r\n\r\n(.*)$")
+  end
+  function S.spooled(op, body) return S.call(op, body, { LOOKOUT_API_SPOOL = 1, LOOKOUT_API_WAIT = 0 }) end
+  function S.pending() return #T.sh("ls " .. run .. "/cmd"):gsub("%s+$", "") > 0 and select(2, T.sh("ls " .. run .. "/cmd"):gsub("%S+", "")) or 0 end
+  function S.collector()   -- what lookoutd does each cycle
+    local cfg = require("lookout.config").load({ base = base })
+    return spool.process(run, actions.new({ cfg = cfg, base = base, data = S.data, run = run }))
+  end
+  return S
+end
+
+T.test("api: write actions as root run in the request (tarball path)", function()
+  local S = site()
+  local _, st, body = S.call("rename", '{"mac":"02:00:5E:00:00:01","name":"TV <x>"}')
+  T.eq(st, "200"); T.same(require("lookout.sys").json.parse(body), { ok = true, name = "TV x" })
+  T.same(require("lookout.sys").loadjson(S.data .. "/names.json"), { ["02:00:5e:00:00:01"] = "TV x" })
+  T.eq(S.pending(), 0, "nothing queued")
+  _, st, body = S.call("wifi_save", '{"room":"Hall","only":true,"band":"5","sig":-50}')
+  T.eq(st, "200"); T.match(body, '"n":"Hall"')
+  _, st, body = S.call("features", '{"per_device_domains":true}')
+  T.eq(st, "200"); T.match(body, '"per_device_domains":true')
+  _, st, body = S.call("block", '{"mac":"02:00:5e:00:00; reboot"}')
+  T.eq(st, "400"); T.match(body, '"mac"')
+  os.execute("rm -rf " .. S.tmp)
+end)
+
+T.test("api: unprivileged, write actions go through the spool; op=result answers as the direct path", function()
+  local S = site()
+  local J = require("lookout.sys").json
+  local _, st, body = S.spooled("rename", '{"mac":"02:00:5E:00:00:01","name":"TV","shell":"reboot"}')
+  T.eq(st, "202"); local id = J.parse(body).queued; T.match(id, "^[%w%-]+$")
+  T.eq(require("lookout.sys").readf(S.data .. "/names.json"), nil, "the web server wrote nothing itself")
+  local req = J.parse(T.readf(S.run .. "/cmd/" .. id .. ".json"))
+  T.same(req.args, { mac = "02:00:5e:00:00:01", name = "TV" }, "only validated arguments are queued")
+  _, st = S.spooled("result&id=" .. id); T.eq(st, "202", "still pending")
+  T.eq(S.collector(), 1)
+  _, st, body = S.spooled("result&id=" .. id)
+  T.eq(st, "200"); T.same(J.parse(body), { ok = true, name = "TV" })
+  T.same(require("lookout.sys").loadjson(S.data .. "/names.json"), { ["02:00:5e:00:00:01"] = "TV" })
+  -- every dashboard write: queued (202), none acted on by the web server
+  local ids = {}
+  for _, c in ipairs({ { "block", '{"mac":"02:00:5e:00:00:02"}' }, { "unblock", '{"mac":"02:00:5e:00:00:02"}' },
+                       { "capture", '{"mac":"02:00:5e:00:00:02","ip":"192.168.1.20"}' }, { "adblock", '{"on":true}' },
+                       { "adblock_update", '{}' }, { "adblock_allow", '{"domain":"ads.example"}' },
+                       { "wifi_save", '{"room":"Hall","only":true}' }, { "wifi_del", '{"room":"Hall"}' },
+                       { "features", '{"per_device_domains":true}' },
+                       { "sync_apply", '{"sink":{"id":"m","type":"metrics"}}' }, { "sync_remove", '{"id":"m"}' },
+                       { "sync_test", '{"sink":{"type":"webhook","url":"https://h.example/x"}}' } }) do
+    _, st, body = S.spooled(c[1], c[2])
+    T.eq(st, "202", c[1]); T.match(body, '^{"queued":"', c[1])
+    ids[c[1]] = J.parse(body).queued
+  end
+  _, st = S.spooled("history&from=2026-01-01"); T.eq(st, "202", "history read-back through the collector (it reads the token)")
+  T.eq(require("lookout.sys").readf(S.data .. "/blocked.json"), nil); T.ok(not T.readf(S.data .. "/wifi.json"))
+  T.ok(not T.readf(S.base .. "/lookout.conf"):find("features", 1, true), "config untouched by the web server")
+  T.eq(S.collector(), 13)
+  T.ok(T.readf(S.base .. "/lookout.conf"):find("per_device_domains '1'", 1, true), "the collector saved the switch")
+  for op, i in pairs(ids) do
+    local _, s2, b2 = S.spooled("result&id=" .. i)
+    T.ok(s2 ~= "202" and not b2:find("unsupported", 1, true), op .. " ran: " .. tostring(s2) .. " " .. tostring(b2))
+  end
+  local _, s3, b3 = S.spooled("result&id=" .. ids.sync_apply)
+  T.eq(s3, "200"); T.match(b3, '"ok":true', "the metrics destination was saved (and removed after)")
+  T.match(b3, '"token":"%x+"', "its generated token comes back once")
+  T.eq(select(2, S.spooled("result&id=" .. ids.sync_remove)), "200")
+  T.eq(select(2, S.spooled("result&id=" .. ids.capture)), "400", "capture refused: no LAN in this test config")
+  os.execute("rm -rf " .. S.tmp)
+end)
+
+T.test("api: unprivileged, bad arguments are refused before anything is queued", function()
+  local S = site()
+  for _, c in ipairs({ { "block", '{"mac":"02:00:5e:00:00:02; reboot"}', "mac" }, { "capture", '{"mac":"02:00:5e:00:00:02","ip":"1.2.3.4 -w /etc/passwd"}', "ip" },
+                       { "adblock", '{"on":"yes"}', "bool" }, { "adblock_allow", '{"domain":"$(reboot)"}', "domain" },
+                       { "wifi_save", '{"room":""}', "room" }, { "features", '{"debug":true}', "unknown feature" },
+                       { "sync_apply", '{"sink":{"id":"x","type":"webhook","url":"https://a.example/`id`"}}', "url" },
+                       { "sync_apply", '{"sink":{"id":"x"},"token":"a b"}', "token" }, { "sync_remove", '{"id":"x;y"}', "id" } }) do
+    local _, st, body = S.spooled(c[1], c[2])
+    T.eq(st, "400", c[1]); T.match(body, c[3], c[1])
+  end
+  local _, st = S.spooled("history&from=yesterday"); T.eq(st, "400")
+  _, st = S.spooled("result&id=../../etc/passwd"); T.eq(st, "400")
+  _, st = S.spooled("shell", '{"cmd":"reboot"}'); T.eq(st, "400")
+  T.eq(S.pending(), 0, "nothing queued")
+  os.execute("rm -rf " .. S.tmp)
+end)

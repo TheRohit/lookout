@@ -182,7 +182,8 @@ What exists:
 
 Status after phase 7: 1 (the collector runs the spool, actions plus setup), 3 (key file), 4
 (`setup_state`, `key_file`, `config_version` flattened) and 7 (setup mode) are done. 2 (the API
-submitting dashboard actions instead of acting) is still open.
+submitting dashboard actions instead of acting) is done since the phase 10/11 merge: see "Write
+actions on a package install" below.
 
 Phase 6 did not edit `lookoutd.lua` or `api.lua` logic (phases 3 to 5 own them). Until these are wired, on a **package** install the read-only dashboard works, but actions (rename, block, unblock, capture, ad block, Wi-Fi rooms) fail because the API runs unprivileged; `uci set lookout.server.user=root` is the stop-gap.
 
@@ -726,7 +727,6 @@ install <pkg>`, checked by the file the package provides), `fw_table` (`fw:sync(
 
 ### What is left of phase 7
 
-- Integration point 2 above: dashboard actions on package installs still run in the web server.
 - Settings has a Setup card with deep links into the wizard steps, not forms of its own.
 - Changing `server.listen`/`port` in the wizard takes effect at the next service restart (the
   web server is not restarted by apply).
@@ -778,9 +778,9 @@ Deviations from the plan:
   scrape config using `params: { op: [metrics] }`. Bearer token from the metrics sink's token file;
   the dashboard cookie is refused there.
 - The plan's level `aggregate` is called `totals` (`aggregate` still parses).
-- The page writes the config directly from the API process, like `op=features`, not through the
-  command spool. On a package install where the web server runs as `lookout` this needs the
-  spool wiring (phase 7/10's job); on tarball installs it works as is.
+- Saving, removing and testing a destination and the history read-back are spool actions
+  (`sync_apply`, `sync_remove`, `sync_test`, `sync_history`) when the API runs unprivileged; see
+  "Write actions on a package install". Preview and estimate only read and stay in the API.
 - `state.json` keeps the v1 `sync` shape (`on, queued, last_ok, err`) so the goldens stay put; per-sink
   status comes from `op=sync` / `<run>/sync.json`.
 - The moved sink keeps its token in `turso.env` rather than a new token file, so the upload command
@@ -850,6 +850,66 @@ Not verified on real hardware (check on the Jio JIDU6101):
   the token (the fake does, to test masking).
 - apk/opkg download and installed sizes as parsed, and real memory use of both daemons.
 - The Access check through uclient-fetch on a router without curl.
+
+## Write actions on a package install (integration point 2)
+
+On a package install uhttpd runs `api.lua` as `lookout`, which can write nothing the actions
+change (data dir, `/etc/lookout`, `/etc/config`, the run dir; the package smoke checks this with
+`setuid`). Every write action is one implementation, `lib/lookout/actions.lua`, reached two ways:
+
+- **As root** (tarball installs; a package with `server.user root`): `api.lua` validates the body
+  with `spool.validate` and calls the handler in the request. `sys.getuid() == 0` decides, not the
+  presence of `<run>/cmd` (lookoutd creates that on every install since phase 7).
+- **Unprivileged**: `api.lua` validates, `spool.submit`s, touches `<run>/viewer` (the collector
+  wakes within a second) and waits up to 15 s for `<run>/cmd-done/<id>.json`, then answers exactly
+  as the direct path would (`actions.answer`). Slower than that: `202 { queued }`, and `app.js`'s
+  `api()` asks `op=result&id=` every 1.5 s for up to a minute. In the containers an action takes
+  about 2 s (one collector cycle). lookoutd runs the spool before `reload()`, so a rename shows in
+  the same cycle.
+
+The fixed allowlist (`spool.ACTIONS`; anything else is refused before it is queued, and again
+when the collector reads it):
+
+| Action | Arguments (kinds) | Handler |
+|---|---|---|
+| `block`, `unblock`, `kick` | `mac` | chosen `fw` probe `:block/:unblock`, `wifi` probe `:kick`; `blocked.json` |
+| `rename` | `mac`, `name?` (no control chars, `<>"`, 40) | `names.json` |
+| `capture` | `mac`, `ip` (dotted quad, inside `lan4`; checked as root) | tcpdump 30 s into `<run>/cap-<mac>.pcap` |
+| `adblock`, `adblock_update`, `adblock_allow` | `on` bool; -; `domain` (`[a-z0-9.-_]`), `allow?` | chosen `adblock` probe (AdGuard Home: refused) |
+| `wifi_save`, `wifi_del` | `room`, `band?` 2.4/5/6, `sig? link? rt?` numbers, `dev?` mac, `only?` | `wifi.json` |
+| `features` | `set`: only `config.FEATURES` keys, each its Lua type | `config.set_feature` (UCI or `lookout.conf`) |
+| `sync_apply`, `sync_test` | `sink` (id `[%w_]` 24, type from `sinks.TYPES`, url via `sinks.parse_url`, label/header no control chars, level, interval, enabled), `token?` (no space/control, 4096), `consents?` | `sync/admin.lua` (`sinks.check` again before saving) |
+| `sync_remove` | `id`, `forget_queue?` | `sync/admin.lua` |
+| `sync_history` | `from?` YYYY-MM-DD | `admin.history` / `admin.hello` (reads the token) |
+| `reload` | - | touches `<run>/reload` |
+| `setup_*` (phase 7), `remote_*` (phase 10) | see `spool.lua` | `setupd.lua`, `remote/handlers.lua` |
+
+No request text reaches a shell: the only values in command lines are a validated MAC, an IPv4
+address inside the LAN, fixed words, and interface names from the router's own config. Phase 10's
+`/api/remote/*` already used the same spool and allowlist; `api.lua` now passes it the same
+root-or-not decision. Things that only read stay in the API: `state`, `day`, `ins`, `doctor`,
+`remote`, `wifi` (one `iw` station reading), `pcap`, `sync`, `sync_preview`, `sync_estimate`,
+`metrics`. Details:
+
+- The history read-back is served from the collector's cache file (`admin.peek`, under an hour
+  old) without a round trip; only a miss goes through the spool.
+- `op=sync` reports `has_token` from the token file's existence when the web user cannot read
+  it (`sinks.has_token`).
+- `/metrics` is answered by the web server, so the metrics sink's token file is `root:lookout
+  0640` on a package install (`sinks.save`); database and webhook secrets stay `0600 root`.
+- A generated metrics token comes back once in the action's result file (`cmd-done/`, root,
+  group `lookout`, pruned after 5 minutes): the web user can read that token anyway.
+- `actions.lua` used to call the firewall probe as `fw.block(mac)` (no `self`) and wrote
+  iptables rules itself; it now goes through the probe objects lookoutd chose, like api.lua did.
+- Errors change wording a little on the direct path: arguments are refused with the kind's name
+  (`mac`, `ip`, `room`, `bool`, ...), as `spool.validate` says.
+- There is no dashboard action for `lookout geo update` (CLI only, root); nothing to route.
+
+Tests: `spool_test` (every kind, rejections with shell text, the allowlist against `api.lua`'s
+`act()` calls and every handler, `actions.answer`, probes), `api_test` (both paths, 202 /
+`op=result`, refusals before queueing), and `dev/openwrt-test/actions.lua` in the package
+smoke: every action through uhttpd as `lookout` on both images, files written by root, the
+metrics token, secrets' modes, 9 requests with shell text refused and nothing queued.
 
 ## Why `collector.lua` still exists
 

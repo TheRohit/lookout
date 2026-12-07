@@ -34,6 +34,59 @@ T.test("validate: the fixed list, argument kinds, optional and dropped arguments
   T.eq(select(2, spool.validate("wifi_save", { room = "", band = "5" })), "room")
 end)
 
+T.test("validate: Settings (features, cloud sync): typed, shape-checked, the rest dropped", function()
+  T.same(spool.validate("features", { set = { per_device_domains = true } }), { set = { per_device_domains = true } })
+  T.eq(select(2, spool.validate("features", { set = { per_device_domains = "1" } })), "per_device_domains must be a boolean")
+  T.match(select(2, spool.validate("features", { set = { ["sites; reboot"] = true } })), "^unknown feature sitesreboot")
+  T.eq(select(2, spool.validate("features", { set = {} })), "no feature given")
+  T.eq(select(2, spool.validate("features", {})), "features")
+  local sink = { id = "home_db", label = "Home DB", type = "libsql", url = "libsql://db.example.com", level = "aggregate",
+                 interval = "3600", enabled = true, header = "X-Extra: 1", token_file = "/etc/shadow", migrated_from = "x", extra = { 1 } }
+  T.same(spool.validate("sync_apply", { sink = sink, token = "abc.def-123", consents = { "sync_migrate" }, other = 1 }),
+         { sink = { id = "home_db", label = "Home DB", type = "libsql", url = "libsql://db.example.com", level = "totals", interval = 3600,
+                    enabled = true, header = "X-Extra: 1" }, token = "abc.def-123", consents = { "sync_migrate" } })
+  T.same(spool.validate("sync_test", { sink = { type = "metrics", enabled = "0" } }), { sink = { type = "metrics", enabled = false } })
+  local function bad(field, value, why, extra)
+    local s = { id = "a", type = "webhook", url = "https://h.example/x" }
+    s[field] = value
+    local args = { sink = s }
+    for k, v in pairs(extra or {}) do args[k] = v end
+    T.eq(select(2, spool.validate("sync_apply", args)), why, field .. "=" .. tostring(value))
+  end
+  bad("id", "a; reboot", "id"); bad("id", string.rep("a", 25), "id"); bad("id", 7, "id")
+  bad("type", "shell", "type"); bad("type", true, "type")
+  bad("url", "https://h.example/$(reboot)", "url"); bad("url", "https://a b", "url"); bad("url", "no-scheme", "url")
+  bad("url", string.rep("a", 301), "url"); bad("url", { "x" }, "url")
+  bad("label", "line\nbreak", "label"); bad("label", string.rep("x", 41), "label")
+  bad("header", "X-A: 1\r\nHost: evil", "header"); bad("header", "a\\b", "header")
+  bad("level", "everything", "level"); bad("interval", "soon", "interval"); bad("enabled", "yes", "enabled")
+  bad("id", "a", "token", { token = "has space" }); bad("id", "a", "token", { token = "tab\tch" })
+  bad("id", "a", "token", { token = string.rep("t", 4097) }); bad("id", "a", "token", { token = "" })
+  bad("id", "a", "consents", { consents = { "$(x)" } })
+  T.eq(select(2, spool.validate("sync_apply", { token = "t" })), "sink", "a draft is required")
+  T.same(spool.validate("sync_remove", { id = "home_db", forget_queue = true }), { id = "home_db", forget_queue = true })
+  T.eq(select(2, spool.validate("sync_remove", { id = "../x" })), "id")
+  T.same(spool.validate("sync_history", { from = "2026-01-02" }), { from = "2026-01-02" })
+  T.same(spool.validate("sync_history", {}), {})
+  T.eq(select(2, spool.validate("sync_history", { from = "2026-01-02; x" })), "date")
+end)
+
+T.test("allowlist: every action api.lua runs is on the fixed list, and has a handler", function()
+  local src = T.readf(T.ROOT .. "/router/api.lua")
+  local H = actions.new({ cfg = {} })
+  -- lookoutd adds the setup wizard's and remote access's handlers to the same table
+  for k, v in pairs(require("lookout.remote.handlers").new({ cfg = { run_dir = T.tmpdir() } }).handlers) do H[k] = v end
+  local seen = 0
+  for name in src:gmatch('act%("([%w_]+)"') do seen = seen + 1; T.ok(spool.ACTIONS[name], name .. " listed"); T.ok(H[name], name .. " handled") end
+  for name in src:gmatch('op == "([%w_]+)"') do
+    if spool.ACTIONS[name] then T.ok(H[name], name .. " handled") end
+  end
+  T.ok(seen >= 2, "act() calls found")
+  for name in pairs(spool.ACTIONS) do
+    if not name:match("^setup_") then T.ok(H[name], name .. " has a handler") end
+  end
+end)
+
 T.test("submit -> take: atomic files, oldest first, deleted after reading", function()
   local _, run = fresh()
   local a = assert(spool.submit(run, "block", { mac = "02:00:5e:00:00:0a" }))
@@ -102,29 +155,76 @@ T.test("process: no spool directory (tarball install as root) is a no-op", funct
   T.eq(sys.lstat(d .. "/run/cmd-done"), nil)
 end)
 
-T.test("actions: names, blocks (iptables and a firewall probe), ad block allow list, Wi-Fi rooms", function()
+-- fake probe objects with the probes' method shape (fw_p:block(mac), wifi_p:kick(mac), ab_p:set(on))
+local function fakes(log, ro)
+  local function rec(what) return function(_, ...) log[#log + 1] = what .. " " .. table.concat({ ... }, " "); return true end end
+  return { fw = { block = rec("block"), unblock = rec("unblock") }, wifi = { kick = rec("kick") },
+           adblock = ro and { read_only = true } or { set = function(_, on) log[#log + 1] = "adblock " .. tostring(on); return true end,
+                                                      update = rec("update"),
+                                                      allow = function(_, d, yes) log[#log + 1] = "allow " .. d .. " " .. tostring(yes); return d ~= "bad" end } }
+end
+
+T.test("actions: names, blocks and kicks through the chosen probes, ad block, Wi-Fi rooms, capture", function()
   local _, run, data = fresh()
   local ran = {}
-  local fw = { block = function(m) ran[#ran + 1] = "block " .. m end, unblock = function(m) ran[#ran + 1] = "unblock " .. m end }
-  local H = actions.new({ cfg = { wifi = {}, lan4 = "^10%.0%.0%.", lan = "br-lan" }, base = "/nonexistent", data = data, run = run, fw = fw })
+  local P = fakes(ran)
+  local H = actions.new({ cfg = { wifi = {}, lan4 = "^10%.0%.0%.", lan = "br-lan" }, base = "/nonexistent", data = data, run = run,
+                          probe = function(dom) return P[dom] end })
   T.same(H.rename({ mac = "02:00:5e:00:00:0a", name = "Phone" }), { name = "Phone" })
   T.same(sys.loadjson(data .. "/names.json"), { ["02:00:5e:00:00:0a"] = "Phone" })
   T.ok(sys.exists(run .. "/reload"), "reload requested")
   H.rename({ mac = "02:00:5e:00:00:0a" })
   T.same(sys.loadjson(data .. "/names.json"), {})
-  H.block({ mac = "02:00:5e:00:00:0b" })
+  T.same(H.block({ mac = "02:00:5e:00:00:0b" }), { blocked = true })
   T.same(sys.loadjson(data .. "/blocked.json"), { ["02:00:5e:00:00:0b"] = true })
-  H.unblock({ mac = "02:00:5e:00:00:0b" })
+  T.same(H.unblock({ mac = "02:00:5e:00:00:0b" }), { blocked = false })
   T.same(sys.loadjson(data .. "/blocked.json"), {})
-  T.same(ran, { "block 02:00:5e:00:00:0b", "unblock 02:00:5e:00:00:0b" })
+  T.same(H.adblock({ on = true }), { on = true })
+  T.same(H.adblock_update({}), {})
+  T.same(H.adblock_allow({ domain = "a.example" }), { allowed = true })
+  T.same({ H.adblock_allow({ domain = "bad" }) }, { nil, "domain" })
+  T.same(ran, { "block 02:00:5e:00:00:0b", "kick 02:00:5e:00:00:0b", "unblock 02:00:5e:00:00:0b", "adblock true", "update ", "allow a.example true", "allow bad true" })
   T.eq(select(2, H.capture({ mac = "02:00:5e:00:00:0b", ip = "192.0.2.9" })), "ip", "capture only inside the LAN")
-  H.adblock_allow({ domain = "a.example" }); H.adblock_allow({ domain = "b.example" }); H.adblock_allow({ domain = "a.example", allow = false })
-  T.eq(T.readf(data .. "/adblock.allow"), "b.example\n")
   local W = H.wifi_save({ room = "Kitchen", band = "5", sig = -61.4, link = 866.7, rt = 2.44 })
   T.eq(W.rooms[1].n, "Kitchen"); T.eq(W.rooms[1].r["5"].sig, -61); T.eq(W.rooms[1].r["5"].link, 866); T.eq(W.rooms[1].r["5"].rt, 2.4)
   T.eq(select(2, H.wifi_save({ room = "Hall", band = "5" })), "reading")
   T.eq(#H.wifi_save({ room = "Hall", only = true }).rooms, 2)
   T.eq(#H.wifi_del({ room = "Kitchen" }).rooms, 1)
+  -- AdGuard Home manages the blocking: every ad block action is refused, nothing runs
+  local RO = fakes({}, true)
+  local H2 = actions.new({ cfg = {}, data = data, run = run, probe = function(dom) return RO[dom] end })
+  for _, a in ipairs({ { "adblock", { on = true } }, { "adblock_update", {} }, { "adblock_allow", { domain = "a.example" } } }) do
+    T.match(select(2, H2[a[1]](a[2])), "AdGuard Home", a[1])
+  end
+end)
+
+T.test("actions: the real ad block probe and the default probe choice (doctor.json, then the fallback)", function()
+  local d, run, data = fresh()
+  T.writef(run .. "/doctor.json", '{"probes":{"adblock":"adblock_hosts"}}')
+  local H = actions.new({ cfg = { run_dir = run, data_dir = data, profile = "generic" }, base = d, data = data, run = run })
+  T.same(H.adblock_allow({ domain = "a.example" }), { allowed = true })
+  H.adblock_allow({ domain = "b.example" }); H.adblock_allow({ domain = "a.example", allow = false })
+  T.eq(T.readf(data .. "/adblock.allow"), "b.example\n")
+  T.same(H.adblock({ on = true }), { on = true }); T.ok(sys.exists(data .. "/adblock.on"))
+  T.same(H.adblock({ on = false }), { on = false }); T.ok(not sys.exists(data .. "/adblock.on"))
+end)
+
+T.test("actions: features and the API answer for each action (same on both paths)", function()
+  local d, run, data = fresh()
+  T.writef(d .. "/lookout.conf", "config lookout 'main'\n\toption run_dir '" .. run .. "'\n")
+  local H = actions.new({ cfg = { run_dir = run, data_dir = data }, base = d, data = data, run = run })
+  T.same(H.features({ set = { per_device_domains = true } }), { features = { per_device_domains = true } })
+  T.eq(require("lookout.config").read_features(d).per_device_domains, true)
+  local A = actions.answer
+  T.same({ A("rename", true, { name = "x" }) }, { "200 OK", { ok = true, name = "x" } })
+  T.same({ A("adblock_update", true, {}) }, { "200 OK", { ok = true } })
+  T.same({ A("block", false, nil, "mac") }, { "400 Bad Request", { error = "mac" } })
+  T.same({ A("wifi_save", true, { rooms = {} }) }, { "200 OK", { rooms = {} } })
+  T.same({ A("sync_apply", true, { ok = false, detail = "Enter the database token." }) }, { "400 Bad Request", { ok = false, detail = "Enter the database token." } })
+  T.same({ A("sync_apply", true, { ok = false, need_consent = "sync_migrate" }) }, { "200 OK", { ok = false, need_consent = "sync_migrate" } })
+  T.same({ A("sync_test", true, { ok = false, detail = "x" }) }, { "200 OK", { ok = false, detail = "x" } })
+  T.same({ A("sync_history", true, { status = "404 Not Found", error = "no libSQL destination" }) }, { "404 Not Found", { error = "no libSQL destination" } })
+  T.same({ A("sync_history", true, { answer = { n = 3 } }) }, { "200 OK", { n = 3 } })
 end)
 
 T.test("spool + actions end to end, as lookoutd would run it", function()

@@ -156,6 +156,21 @@ function M.read_token(s)
   return v
 end
 
+-- whether a token is saved, without reading it: the web server (package install) may not read
+-- the token files, but it may see them (/etc/lookout is root:lookout 0750)
+function M.has_token(s)
+  if M.read_token(s) then return true end
+  if not s or not s.token_file then return false end
+  local st = sys.stat(s.token_file)
+  return st ~= nil and st.type == "reg" and (st.size or 0) > 1 and not sys.readf(s.token_file)
+end
+
+-- the unprivileged web server's group on a package install (it checks the metrics token)
+function M.web_group()
+  if M.where() ~= "uci" then return nil end
+  return ("\n" .. (sys.readf("/etc/group") or "")):find("\nlookout:", 1, true) and "lookout" or nil
+end
+
 function M.token_path(cfg, id)
   if M.where() == "uci" then return "/etc/lookout/sink-" .. id .. ".token" end
   return cfg.data_dir .. "/sink-" .. id .. ".token"
@@ -313,6 +328,10 @@ function M.save(cfg, s, token)
     s.token_file = s.token_file or M.token_path(cfg, s.id)
     local ok, why = write_secret(s.token_file, token)
     if not ok then return nil, why end
+    -- /metrics is answered by the web server itself: on a package install it runs as `lookout`
+    -- and must read this one token (group read; the database and webhook tokens stay root's)
+    local g = s.type == "metrics" and M.web_group()
+    if g then sys.exec("chgrp " .. g .. " '" .. s.token_file .. "' && chmod 640 '" .. s.token_file .. "'") end
   end
   local o = opts_of(s)
   if M.where() == "uci" then

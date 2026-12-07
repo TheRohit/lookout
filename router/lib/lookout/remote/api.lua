@@ -53,6 +53,7 @@ function M.submit(E, ctx, action, args)
   end
   local id, why = SPOOL.submit(E.run, action, args)
   if not id then return nil, why end
+  if sys.touch then sys.touch(E.run .. "/viewer") end   -- someone is looking: the collector runs its next cycle within a second
   local t0 = sys.now()
   while sys.now() - t0 < M.WAIT_S do
     local r = SPOOL.result(E.run, id)
