@@ -272,11 +272,17 @@ local function step()
   if t - lastdoc >= 300 then lastdoc = t; run_doctor() end
 end
 
--- reload names/blocks when the API touches them
+-- reload names/blocks and the Settings switches (api.lua op=features) when the API touches them
 local function reload()
   if readf(RUN .. "/reload") then
     sys.remove(RUN .. "/reload")
     L.names = loadjson(DATA .. "/names.json", {}); L.blocked = loadjson(DATA .. "/blocked.json", {})
+    local ok, f = pcall(CONFIG.read_features, BASE)
+    if ok and f.per_device_domains ~= nil and f.per_device_domains ~= N.truthy(cfg.per_device_domains) then
+      cfg.per_device_domains = f.per_device_domains; cfg.src.per_device_domains = "api"
+      L.perdom = f.per_device_domains
+      if not sys.replay then writef(RUN .. "/config.json", json.stringify(CONFIG.public(cfg))) end
+    end
   end
 end
 

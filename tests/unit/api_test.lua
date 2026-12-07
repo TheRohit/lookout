@@ -67,3 +67,57 @@ T.test("api: op=doctor serves doctor.json, 404 before the first run", function()
   local out = api({ QUERY_STRING = "op=doctor", HTTP_COOKIE = "lookout_key=k3y" }, nil, { ["doctor.json"] = '{"v":1,"checks":[]}' })
   T.match(out, '^Status: 200 OK.*{"v":1,"checks":%[%]}$')
 end)
+
+-- op=features (Settings switch for per-device site lists): authenticated POST, a boolean,
+-- written to the lookout config (here lookout.conf: the test image has no /etc/config/lookout),
+-- and the collector told to reload.
+local function features(body, opts)
+  opts = opts or {}
+  local tmp = T.tmpdir()
+  local base, run = tmp .. "/base", tmp .. "/run"
+  os.execute("mkdir -p " .. base .. "/data " .. run)
+  local conf = "config lookout 'main'\n\toption profile 'airtel-aot5222zy'\n\toption run_dir '" .. run .. "'\n"
+  T.writef(base .. "/lookout.conf", conf .. (opts.extra or ""))
+  T.writef(base .. "/data/key", "k3y\n")
+  local e = { "LOOKOUT_BASE=" .. base, "REQUEST_METHOD=" .. (opts.method or "POST"), "QUERY_STRING=op=features",
+              "HTTP_COOKIE=lookout_key=" .. (opts.key or "k3y"), "CONTENT_LENGTH=" .. #body }
+  T.writef(tmp .. "/body", body)
+  local out = T.sh("env -i PATH=$PATH " .. table.concat(e, " ") .. " lua " .. T.ROOT .. "/router/api.lua < " .. tmp .. "/body 2>&1")
+  local res = { out = out, conf = T.readf(base .. "/lookout.conf"), reload = T.readf(run .. "/reload") ~= nil }
+  local CONFIG = require "lookout.config"
+  res.read = CONFIG.read_features(base).per_device_domains
+  os.execute("rm -rf " .. tmp)
+  return res
+end
+
+T.test("api: op=features stores per_device_domains and asks the collector to reload", function()
+  local r = features('{"per_device_domains":true}')
+  T.match(r.out, "^Status: 200 OK")
+  T.match(r.out, '"per_device_domains":true')
+  T.eq(r.read, true); T.eq(r.reload, true)
+  T.match(r.conf, "^config lookout 'main'\n\toption profile 'airtel%-aot5222zy'\n")   -- the rest of the file is kept
+  T.match(r.conf, "\nconfig features 'features'\n\toption per_device_domains '1'\n$")
+  -- switching it off rewrites the same option, wherever the section is
+  r = features('{"per_device_domains":false}', { extra = "\nconfig features 'features'\n\toption per_device_domains '1'\n\nconfig network 'n'\n\toption isp_name 'X'\n" })
+  T.match(r.out, "^Status: 200 OK")
+  T.eq(r.read, false)
+  local _, n = r.conf:gsub("per_device_domains", "")
+  T.eq(n, 1, "one option, replaced in place")
+  T.match(r.conf, "config features 'features'\n\toption per_device_domains '0'\n\nconfig network 'n'\n\toption isp_name 'X'\n")
+end)
+
+T.test("api: op=features validates and needs the key and POST", function()
+  local function refused(body, opts, status, why)
+    local r = features(body, opts)
+    T.match(r.out, "^Status: " .. status)
+    if why then T.match(r.out, why) end
+    T.eq(r.reload, false, "no reload on " .. body)
+    T.ok(not r.conf:find("features", 1, true), "config untouched on " .. body)
+  end
+  refused('{"per_device_domains":"yes"}', nil, "400", "must be a boolean")
+  refused('{"per_device_domains":1}', nil, "400", "must be a boolean")
+  refused('{"sites":true}', nil, "400", "unknown feature")
+  refused('{}', nil, "400", "no feature")
+  refused('{"per_device_domains":true}', { key = "nope" }, "401")
+  refused('{"per_device_domains":true}', { method = "GET" }, "405")
+end)

@@ -1,7 +1,7 @@
 #!/usr/bin/lua
 -- lookout API (run by httpd.lua with CGI-style env). Every call needs the access key in the
 -- lookout_key cookie. Ops: state, day, ins, doctor, wifi, wifi_save, wifi_del, pcap, rename, block, unblock, capture,
--- adblock, adblock_update, adblock_allow.
+-- adblock, adblock_update, adblock_allow, features.
 -- op=state serves the schema v2 document (docs/schema.md) with "you": { ip, mac } added;
 -- op=state&v=1 serves the old v1 document, built from v2 by lib/lookout/v1.lua (one release).
 -- Device blocking, Wi-Fi kicks, the coverage reading and the ad blocker go through the probes
@@ -192,6 +192,27 @@ if op == "adblock" or op == "adblock_update" or op == "adblock_allow" then
   if not ab:allow(body.domain, body.allow ~= false) then return out("400 Bad Request", { error = "domain" }) end
   return out("200 OK", { ok = true, allowed = body.allow ~= false })
 end
+-- Settings switches: features { per_device_domains = bool }. Stored in the lookout config
+-- (UCI, else lookout.conf: config.set_feature); the collector re-reads it on the next cycle.
+if op == "features" then
+  local CONFIG = require "lookout.config"
+  local n = 0
+  for k, v in pairs(body) do
+    if not CONFIG.FEATURES[k] then return out("400 Bad Request", { error = "unknown feature " .. tostring(k):sub(1, 40) }) end
+    if type(v) ~= CONFIG.FEATURES[k] then return out("400 Bad Request", { error = k .. " must be a " .. CONFIG.FEATURES[k] }) end
+    n = n + 1
+  end
+  if n == 0 then return out("400 Bad Request", { error = "no feature given" }) end
+  local done = {}
+  for k, v in pairs(body) do
+    local ok, err = CONFIG.set_feature(BASE, k, v)
+    if not ok then return out("500 Internal Server Error", { error = err }) end
+    done[k] = v
+  end
+  writef(RUN .. "/reload", "1")
+  return out("200 OK", { ok = true, features = done })
+end
+
 local mac = validmac(body.mac)
 if not mac then return out("400 Bad Request", { error = "mac" }) end
 

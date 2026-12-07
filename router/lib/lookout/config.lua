@@ -23,6 +23,8 @@
 --   cfg.wan stays unset.
 --   lan_pattern(ip, mask) -> Lua pattern matching addresses in the LAN (e.g. "^10%.0%.0%.")
 --   public(cfg) -> the JSON-safe view written to config.json
+--   FEATURES, set_feature(base, key, value) -> true, "uci" | "file" | nil, reason   (api.lua op=features)
+--   read_features(base) -> { per_device_domains = bool | nil }   conf_set(text, type, name, key, value) -> text
 local sys = require "lookout.sys"
 local M = {}
 
@@ -207,7 +209,9 @@ local function sections_to_flat(secs)
   for _, s in ipairs(secs or {}) do
     local o = s.o
     if s.type == "lookout" then
-      for _, k in ipairs({ "profile", "data_dir", "run_dir", "tick_active", "tick_idle", "home_cc", "per_device_domains" }) do if o[k] and o[k] ~= "" then f[k] = o[k] end end
+      for _, k in ipairs({ "profile", "data_dir", "run_dir", "tick_active", "tick_idle", "home_cc" }) do if o[k] and o[k] ~= "" then f[k] = o[k] end end
+      -- older spelling; `config features` (what set_feature writes) wins wherever it is
+      if o.per_device_domains and o.per_device_domains ~= "" and f.per_device_domains == nil then f.per_device_domains = truthy(o.per_device_domains) end
     elseif s.type == "features" then
       if o.per_device_domains and o.per_device_domains ~= "" then f.per_device_domains = truthy(o.per_device_domains) end
     elseif s.type == "network" then
@@ -331,6 +335,70 @@ function M.load(o)
   cfg.tick_active, cfg.tick_idle = tonumber(cfg.tick_active) or 2, tonumber(cfg.tick_idle) or 10
   set("lan4", M.lan_pattern(cfg.lan_ip, cfg.lan_mask), "auto")
   return cfg
+end
+
+------------------------------------------------------------------ features (Settings switches)
+-- Switches the dashboard may change (api.lua op=features), with their type. Stored as options of
+-- `config features 'features'`: in UCI /etc/config/lookout when the router has it (package
+-- installs), else in <base>/lookout.conf (tarball installs). lookoutd re-reads them on reload.
+M.FEATURES = { per_device_domains = "boolean" }
+
+-- set `option <key> '<value>'` in the named section of a UCI-syntax file, adding the option or
+-- the section when missing; everything else is kept as it is
+function M.conf_set(text, typ, name, key, value)
+  local lines = {}
+  for line in ((text or "") .. (text and text ~= "" and not text:find("\n$") and "\n" or "")):gmatch("([^\n]*)\n") do lines[#lines + 1] = line end
+  local opt = "\toption " .. key .. " '" .. value .. "'"
+  local start, stop
+  for i, line in ipairs(lines) do
+    local t, n = line:match("^%s*config%s+(%S+)%s*(.-)%s*$")
+    if t then
+      if start and not stop then stop = i - 1 end
+      n = n:gsub("^['\"]", ""):gsub("['\"]$", "")
+      if not start and t == typ and (n == name or n == "") then start = i end
+    end
+  end
+  if start then
+    stop = stop or #lines
+    for i = start + 1, stop do
+      if lines[i]:match("^%s*option%s+" .. key:gsub("%p", "%%%0") .. "%s") then lines[i] = opt; return table.concat(lines, "\n") .. "\n" end
+    end
+    table.insert(lines, start + 1, opt)
+    return table.concat(lines, "\n") .. "\n"
+  end
+  if #lines > 0 and lines[#lines] ~= "" then lines[#lines + 1] = "" end
+  lines[#lines + 1] = "config " .. typ .. " '" .. name .. "'"
+  lines[#lines + 1] = opt
+  return table.concat(lines, "\n") .. "\n"
+end
+
+-- persist one feature switch; returns true, "uci" | "file", or nil, reason
+function M.set_feature(base, key, value)
+  if M.FEATURES[key] ~= "boolean" or type(value) ~= "boolean" then return nil, "bad feature" end
+  local v = value and "1" or "0"
+  if sys.exists("/etc/config/lookout") then
+    local ok = sys.exec("uci -q set lookout.features=features && uci -q set lookout.features." .. key .. "='" .. v .. "' && uci -q commit lookout")
+    if ok == true or ok == 0 then return true, "uci" end
+    return nil, "uci failed"
+  end
+  local p = base .. "/lookout.conf"
+  if not sys.writef(p, M.conf_set(sys.readf(p) or "", "features", "features", key, v)) then return nil, "cannot write " .. p end
+  return true, "file"
+end
+
+-- the feature switches as stored (UCI wins over the file, as in load); nil = not set there
+function M.read_features(base)
+  local u = sys.uci_show("lookout")
+  local uf = u ~= "" and sections_to_flat(M.parse_uci_show(u)) or {}
+  local file = sys.readf(base .. "/lookout.conf")
+  local ff = file and sections_to_flat(M.parse_conf(file)) or {}
+  local out = {}
+  for k in pairs(M.FEATURES) do
+    local v = uf[k]; if v == nil then v = ff[k] end
+    if type(v) == "string" then v = truthy(v) end
+    out[k] = v
+  end
+  return out
 end
 
 -- what config.json and Settings show (no functions, no profile table)

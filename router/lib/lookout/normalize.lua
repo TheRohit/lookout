@@ -253,6 +253,8 @@ function M.build(L, x)
     sync = { on = ss.on, queued = ss.queued, last_ok = ss.last_ok, err = ss.err },
     setup = setup, health = {}, vendor = vendor,
   }
+  -- Settings switches as in effect (the UI's switch state; api.lua op=features changes them)
+  doc.features = { per_device_domains = perdom }
   -- every WAN, when there is more than one (net_ubus); wan is the primary one
   local tws = x.topo and x.topo.wans
   if type(tws) == "table" and #tws > 1 then

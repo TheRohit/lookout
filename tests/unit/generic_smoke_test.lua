@@ -22,6 +22,7 @@ T.test("lookoutd --oneshot on generic-synthetic (v2, and v1 built from it)", fun
   T.eq(s.caps.profile, "generic")
   T.eq(s.caps.wifi.ok, true); T.eq(s.caps.wifi.src, "hostapd+iw")
   T.eq(s.wan.kind, "pppoe"); T.eq(s.wan.phys_ifname, "wan")
+  T.eq(s.features.per_device_domains, false)
   -- the bridge FDB (hosts_fdb): the NAS alone behind DSA port lan2 is wired, with that port's rate
   T.same(s.caps.wired_hosts, { ok = true, src = "neigh+fdb" })
   T.eq(s.caps.host_rates.wired, "port")
