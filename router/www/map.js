@@ -9,7 +9,20 @@ const $ = id => document.getElementById(id), esc = L.esc;
 L.menus = L.menus || {};
 const M = { data: null, at: 0, busy: false, err: '', when: 'today', dev: null, sig: '', G: { lam: 78, phi: 18 }, cloud: null, hist: null, herr: '' };
 const WN = { today: 1, week: 7, month: 30, year: 365 }, WL = { now: 'Right now', today: 'Today', week: 'Last 7 days', month: 'Last 30 days', year: 'Last 12 months' };
-const HOME = 'IN', HOMENAME = 'India';   // TODO(phase 8): the home country comes from the WAN address's geo lookup
+// the home country: the router's setting (home_cc in the insights reply, api.lua), else the country of
+// the WAN address (state wan.home_cc, analytics/geo.lua sethome), else the browser's region, else the
+// country most of the data goes to. Never a fixed country.
+const realCC = v => typeof v === 'string' && /^[A-Z]{2}$/.test(v) && !!W.c[v];
+const HOME = () => {
+  const v = (M.data && M.data.home_cc) || (L.homeCC && L.homeCC());
+  if (realCC(v)) return v;
+  const loc = (navigator.languages || [navigator.language || '']).map(l => (String(l).split('-')[1] || '').toUpperCase()).find(realCC);
+  if (loc) return loc;
+  const c = (M.data && M.data.days && Object.values(M.data.days).slice(-1)[0] || {}).geo || {};
+  const top = Object.entries(obj(c.c)).filter(([k]) => realCC(k)).sort((a, b) => b[1] - a[1])[0];
+  return top ? top[0] : 'US';
+};
+const HOMENAME = () => cname(HOME());
 const ISP = () => (M.data && M.data.home_org) || L.isp() || '';   // ins.json home_org (plan 5.2), else wan.isp
 const rad = Math.PI / 180;
 let names; try { names = new Intl.DisplayNames(['en'], { type: 'region' }); } catch (e) { names = null; }
@@ -63,7 +76,7 @@ function drawGlobe() {
   for (const [lon, sp, cp] of LAND) { const l = lon - l0, cl = Math.cos(l), Z = sf * sp + cf * cp * cl; if (Z <= 0) continue;
     const X = cp * Math.sin(l), Y = cf * sp - sf * cp * cl; c.globalAlpha = .25 + .75 * Z; c.beginPath(); c.arc(cx + R * X, cy - R * Y, ds * (.55 + .45 * Z), 0, 7); c.fill(); }
   c.globalAlpha = 1; c.strokeStyle = css('--pin'); c.lineCap = 'round';
-  const home = cen(HOME);
+  const home = cen(HOME());
   const homeUp = proj(home[0], home[1])[2] > .08;
   if (homeUp) ARCS.forEach(([to, p]) => { const N = 64; if (proj(to[0], to[1])[2] <= .08) return; c.lineWidth = 1.2 + Math.min(4, p / 10); c.globalAlpha = .35 + Math.min(.6, p / 25); c.beginPath(); let pen = false;
     for (let i = 0; i <= N; i++) { const t = i / N, [lo, la, d] = slerp(home, to, t), h = 1 + Math.sin(Math.PI * t) * Math.min(.1, d * .08), [x, y] = proj(lo, la, h);
@@ -112,11 +125,11 @@ function paint(force) {
   if (!T) { body.innerHTML = `<div class="wait"><div class="xbig">Nothing yet</div><div class="sub">No traffic measured ${P.label}${M.dev ? ' for ' + esc(devName(M.dev)) : ''}. ${X_GEO_HINT}</div></div>`; return; }
   const real = cc => /^[A-Z]{2}$/.test(cc);
   const ctry = Object.entries(P.c).filter(([cc, v]) => v > 0 && real(cc)).sort((a, b) => b[1] - a[1]);
-  const home = P.c[HOME] || 0, abroad = ctry.filter(([cc]) => cc !== HOME);
+  const home = P.c[HOME()] || 0, abroad = ctry.filter(([cc]) => cc !== HOME());
   const nC = ctry.length;
   const un = k => P.c[k] || 0, unA = un('?A'), unN = un('?N') + un('?U') + un('--'), unM = un('?M'), unT = unA + unN + unM;
   // pins: home, the 4 biggest foreign countries with labels, the rest as small dots
-  PINS = [{ ll: cen(HOME), lab: `<span class="flag">${flag(HOME)}</span>Home<em>${pf(pct(home, T))}</em>`, home: true, tip: `<b>${HOMENAME}</b> · ${pf(pct(home, T))} of data` }];
+  PINS = [{ ll: cen(HOME()), lab: `<span class="flag">${flag(HOME())}</span>Home<em>${pf(pct(home, T))}</em>`, home: true, tip: `<b>${HOMENAME()}</b> · ${pf(pct(home, T))} of data` }];
   ARCS = [];
   abroad.forEach(([cc, v], i) => { const ll = cen(cc); if (!ll) return; const p = pct(v, T);
     ARCS.push([ll, p]);
@@ -124,7 +137,7 @@ function paint(force) {
   // who carries it
   const air = Math.min(P.ai || 0, home), rest = Math.max(0, home - air), out = abroad.reduce((a, [, v]) => a + v, 0) + unA;
   const isp = ISP();
-  const W3 = [[isp ? `Inside ${esc(isp)}` : 'Inside your provider', air, 'var(--cat-1)', `servers in ${isp ? isp + "'s" : "your provider's"} own network. Netflix, YouTube and Hotstar often stream from cache servers there, so that traffic never leaves it`], [`Rest of ${HOMENAME}`, rest, 'var(--cat-3)', `other networks inside ${HOMENAME}`],
+  const W3 = [[isp ? `Inside ${esc(isp)}` : 'Inside your provider', air, 'var(--cat-1)', `servers in ${isp ? isp + "'s" : "your provider's"} own network. Netflix, YouTube and Hotstar often stream from cache servers there, so that traffic never leaves it`], [`Rest of ${HOMENAME()}`, rest, 'var(--cat-3)', `other networks inside ${HOMENAME()}`],
     ['Abroad', out, 'var(--cat-2)', abroad.slice(0, 2).map(([cc]) => cname(cc)).join(' and ') || 'other countries']];
   if (unN + unM > 0) W3.push(["Couldn't place", unN + unM, 'var(--cat-o)', unM ? 'still being measured, or the server doesn\'t answer' : "the server doesn't answer, or timing alone can't decide"]);
   let pcs = W3.map(w => Math.round(pct(w[1], T))); const fix = 100 - pcs.reduce((a, b) => a + b, 0); pcs[pcs.indexOf(Math.max(...pcs))] += fix;
@@ -134,7 +147,7 @@ function paint(force) {
   const cMax = ctry.length ? ctry[0][1] : 1;
   const appsOf = cc => Object.entries(obj(P.ca[cc])).filter(([a]) => a[0] !== '~').sort((a, b) => b[1] - a[1]).slice(0, 3).map(([a]) => L.appTile(a, 11, 'mini')).join('');
   body.innerHTML = `
-  <div class="card2 a-hero"><div class="hero"><div class="num">${pf(pct(home, T))}</div><div class="cap">of data stays in ${HOMENAME}</div></div>
+  <div class="card2 a-hero"><div class="hero"><div class="num">${pf(pct(home, T))}</div><div class="cap">of data stays in ${HOMENAME()}</div></div>
     <div class="facts end" tabindex="0" data-tip="${esc(METHOD)}"><div><span>Countries reached</span><b>${nC}</b></div><div><span>Period</span><b>${esc(WL[M.when])}</b></div>${M.dev ? `<div><span>Device</span><b>${esc(devName(M.dev))}</b></div>` : ''}</div>
     ${HOW(P.sr)}${M.when === 'year' && (M.herr || !M.hist) ? `<div class="note">${M.herr ? esc(M.herr) + ' Showing the 35 days on the router.' : 'Loading older days from the cloud copy…'}</div>` : ''}</div>
   <div class="card2 a-globe globe" id="mGlobe">
@@ -171,7 +184,7 @@ function TOP(top) {
   top = Array.isArray(top) ? top.filter(x => x && x.d) : []; if (!top.length) return '';
   const T = top.reduce((a, x) => a + (+x.s || 0), 0) || 1;
   const where = cc => /^[A-Z]{2}$/.test(cc) ? `<span class="flag">${flag(cc)}</span>${esc(cname(cc))}` : `<span class="flag">🌐</span>${cc === '?A' ? 'Abroad, country unknown' : cc === '?N' ? 'Nearby, not confirmed' : cc === '?M' ? 'Measuring…' : "Couldn't place"}`;
-  return `<div class="card2 a-top"><div class="th"><h2>Check the placements</h2><span class="note" tabindex="0" data-tip="Response time is the fastest of three pings (or a TCP connect) from the router. Under 35 ms rules out everywhere except ${HOMENAME} and its neighbours; light in fibre needs at least 40 ms to reach Singapore and 60 ms to reach Europe.">busiest servers right now, and how each was placed</span></div>
+  return `<div class="card2 a-top"><div class="th"><h2>Check the placements</h2><span class="note" tabindex="0" data-tip="Response time is the fastest of three pings (or a TCP connect) from the router. Under 35 ms rules out everywhere except ${HOMENAME()} and its neighbours; light in fibre needs at least 40 ms to reach Singapore and 60 ms to reach Europe.">busiest servers right now, and how each was placed</span></div>
     <div class="ctab">${top.map(x => `<div><span class="nm">${x.a ? L.appTile(x.a, 11, 'mini') : ''}<span class="dm">${esc(x.d)}</span></span><span class="wh">${where(x.cc)}</span><span class="ms">${x.ms != null ? `${x.ms < 10 ? (+x.ms).toFixed(1).replace(/\.0$/, '') : Math.round(x.ms)} ms` : '—'}</span><span class="hw">${esc(HOWK[x.h] || x.h)}${x.k && (x.h === 'hdr' || x.h === 'rdns') ? ` <b>${esc(x.k)}</b>` : ''}</span></div>`).join('')}</div></div>`;
 }
 const X_GEO_HINT = 'The map counts data while devices are online, from the next check (every 10 to 30 seconds).';

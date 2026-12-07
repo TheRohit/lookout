@@ -1183,7 +1183,7 @@ if (window.ResizeObserver) new ResizeObserver(() => { if (D && S.view === 'radio
 if (document.fonts && document.fonts.ready) document.fonts.ready.then(() => { if (D && S.view === 'dash') { drawChart(); drawWifi(); } if (D && S.view === 'radios') { drawRadioSwarms(); drawRadioCov(); } });
 // what the newer pages (insights.js) use from here
 // menus: other pages add theirs (see insights.js). logsFilter: set by a Home crash link, read and cleared by Logs.
-window.LK = { api, esc, toast, appTile, svgI, devIcon, D: () => D, isp: () => D && D.isp, logsFilter: null,
+window.LK = { api, esc, toast, appTile, svgI, devIcon, D: () => D, isp: () => D && D.isp, homeCC: () => D && D.wan && D.wan.home_cc, logsFilter: null,
   menus: { day: () => D.days.slice().reverse().map(d => ({ t: dayName(d), on: d === dayPick, go: () => setDay(d) })),
     evmore: () => [{ t: LG.f === 'all' && !LG.q.trim() ? 'Download events (CSV)' : `Download these ${evShown().length} (CSV)`, go: evDownload },
       { t: 'Copy as text', go: () => copyText(evShown().map(evText).join('\n'), `${plural(evShown().length, 'event')} copied`) }],
