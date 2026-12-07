@@ -17,7 +17,7 @@ verification screens can be seen. Start state with mock.py --remote=<state>:
   vendor           vendor firmware (Airtel): read-only, cloudflared set up outside lookout
 Bare --remote is `outside` (its meaning before phase 10). MOCK_VERIFY=public|unreachable makes a new
 tunnel setup end that way. No real network, tokens or keys: any token-shaped value is accepted."""
-import json, re, time
+import base64, json, re, time
 
 HOST = 'router.example.com'
 TS_URL = 'https://login.tailscale.com/a/0f1e2d3c4b5a'
@@ -269,6 +269,13 @@ def os_verify():
     import os
     return {'public': 'exposed', 'unreachable': 'unreachable'}.get(os.environ.get('MOCK_VERIFY', ''), 'verified')
 
+def valid_token(t):
+    """remote/cloudflare.lua valid_token: a tunnel token is base64 JSON with the account, tunnel and secret."""
+    if not isinstance(t, str) or not 80 <= len(t) <= 4096 or not re.fullmatch(r'eyJ[\w+/=-]+', t): return False
+    try: j = base64.b64decode(t + '=' * (-len(t) % 4), altchars=b'-_' if '-' in t or '_' in t else None).decode('utf-8', 'replace')
+    except ValueError: return False
+    return all(re.search(f'"{k}"\\s*:', j) for k in 'ats')
+
 def route(h, R, method, name, q, body):
     """h: the request handler (h.j(code, obj)); R: the Remote state; name: /api/remote/<name>."""
     R.advance()
@@ -306,11 +313,13 @@ def route(h, R, method, name, q, body):
         if st.get('installed') and not st.get('managed'): return h.j(409, {'error': 'outside'})
         if kind == 'cloudflare':
             t = b.get('token')
-            if t is not None and not re.match(r'^eyJ[\w+/=-]{20,}$', t): return h.j(400, {'error': 'token'})
+            if t is not None and not valid_token(t): return h.j(400, {'error': 'token'})
             if t is None and not st.get('token_set'): return h.j(400, {'error': 'token'})
             if not re.match(r'^[a-z0-9][a-z0-9.-]*\.[a-z][a-z0-9-]*$', b.get('hostname') or '') or (b.get('hostname') or '').endswith('trycloudflare.com'): return h.j(400, {'error': 'hostname'})
         return h.j(202, {'job': R.job(kind, 'apply', {'options': b.get('options'), 'hostname': b.get('hostname')})['id']})   # the token is dropped here, as on the router
-    if name == 'authkey':
+    if name == 'authkey':   # spool.validate first (jobid, secret), as the router does
+        if not re.fullmatch(r'[A-Za-z0-9-]{1,64}', str(b.get('job') or '')): return h.j(400, {'error': 'job'})
+        if not re.fullmatch(r'[\w+/=-]{8,4096}', str(b.get('authkey') or '')): return h.j(400, {'error': 'secret'})
         j = R.jobs.get(b.get('job') or '')
         if not j or j['done']: return h.j(400, {'error': 'job'})
         if not re.match(r'^tskey-[\w-]+$', b.get('authkey') or ''): return h.j(400, {'error': 'authkey'})

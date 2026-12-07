@@ -11,7 +11,7 @@ at the top of setup.js. The setup code for every scenario is SETUP_CODE below. M
 makes the map download fail during apply, to show the partial-failure screen. MOCK_INSTALL=fail makes
 the first package install fail. MOCK_PKG=offline or MOCK_PKG=full turns the Install button off (no
 internet, or too little free flash). MOCK_USB=unmounted: the stick has no mount entry (offers block-mount)."""
-import json, os, random, time, secrets
+import json, os, random, re, time, secrets
 
 SETUP_CODE = '7KQ2M9XD4WFPR3TZH8CNV6JEP2'      # 128 bits as 26 Crockford base32 characters
 PRETTY_CODE = '7kq2m-9xd4w-fpr3t-zh8cn-v6jep2'
@@ -233,6 +233,50 @@ def sc(path, kind, fstype, device, uuid, total, free, label, sub=None, persisten
 
 SCEN = {'jio': jio, 'ap': ap, 'bare': bare, 'airtel': airtel}
 
+# ---------------------------------------------------------------- the draft check
+# setup.clean_draft: which field the router refuses (the first it finds), or None. The contract
+# examples (tests/contract/setup.json) hold the two to the same answers.
+IFNAME = r'[A-Za-z0-9][\w.@-]*'
+ROLES = ('wan', 'lan', 'guest', 'uplink', 'ignore')
+MODES = ('usb', 'usb_fat', 'flash', 'flash_nand', 'flash_nor', 'emmc', 'extroot', 'ram', 'vendor', 'other')
+FEATS = ('dns', 'per_device_domains', 'adblock', 'geo_map', 'mdns', 'insights', 'blackbox', 'block_devices', 'capture')
+def draft_refusal(d):
+    s = lambda v, mx, pat: isinstance(v, str) and 0 < len(v) <= mx and re.fullmatch(pat, v)
+    if not isinstance(d, dict): return 'draft'
+    if d.get('topology', 'router') not in ('router', 'ap', 'unknown'): return 'topology'
+    for i, x in enumerate(d.get('interfaces') if isinstance(d.get('interfaces'), list) else []):
+        if i >= 16 or not isinstance(x, dict): return 'interfaces'
+        if not s(x.get('name'), 32, IFNAME): return 'interfaces.name'
+        if x.get('kind', 'logical') not in ('logical', 'device'): return 'interfaces.kind'
+        if x.get('role') not in ROLES: return 'interfaces.role'
+        if x.get('label') is not None and (not isinstance(x['label'], str) or len(x['label']) > 32 or re.search(r'[\x00-\x1f\x7f\'"<>\\]', x['label'])): return 'interfaces.label'
+        if x.get('origin', 'detected') not in ('detected', 'manual'): return 'interfaces.origin'
+    for i, x in enumerate(d.get('wifi') if isinstance(d.get('wifi'), list) else []):
+        if i >= 16 or not isinstance(x, dict): return 'wifi'
+        if not s(x.get('name'), 32, IFNAME): return 'wifi.name'
+    st = d.get('storage') if isinstance(d.get('storage'), dict) else {}
+    if not s(st.get('data_dir'), 128, r'/[\w.\-/]+') or '..' in st['data_dir'] or '//' in st['data_dir']: return 'storage.data_dir'
+    if st.get('mode') is not None and st['mode'] not in MODES: return 'storage.mode'
+    if st.get('preset') is not None and st['preset'] not in ('short', 'standard', 'long'): return 'storage.preset'
+    dns = d.get('dns') if isinstance(d.get('dns'), dict) else {}
+    if dns.get('source') not in (None, 'dnsmasq', 'adguard', 'none'): return 'dns.source'
+    for k, v in (d.get('features') if isinstance(d.get('features'), dict) else {}).items():
+        if k in FEATS and not isinstance(v, bool): return 'features.' + k
+    for i, p in enumerate(d.get('installs') if isinstance(d.get('installs'), list) else []):
+        if i >= len(INSTALL_ALLOW) or p not in INSTALL_ALLOW: return 'installs'
+    srv = d.get('server') if isinstance(d.get('server'), dict) else {}
+    port = srv.get('port', 8080)
+    if isinstance(port, bool) or not isinstance(port, (int, float)) or port != int(port) or not 1 <= port <= 65535: return 'server.port'
+    if srv.get('auth') not in (None, 'key'): return 'server.auth'
+    for i, l in enumerate(srv.get('listen') if isinstance(srv.get('listen'), list) else []):
+        if i >= 8 or not s(l, 45, r'[\w.:\-]+'): return 'server.listen'
+    p = srv.get('password')
+    if p not in (None, '') and (not isinstance(p, str) or not 10 <= len(p) <= 128 or re.search(r'[^\x21-\x7e]|["\';,\\]', p)): return 'server.password'
+    if d.get('tier', 'full') not in ('full', 'standard', 'light'): return 'tier'
+    return None
+def refusal_errors(field): return [{'field': field, 'step': 'review', 'why': f'This setting has a value the router does not accept ({field}).'}]
+VALID_JOB = re.compile(r'[0-9a-f]{8,32}')
+
 # ---------------------------------------------------------------- state
 class Setup:
     def __init__(self, name, active):
@@ -253,7 +297,7 @@ class Setup:
 
     # status, claim
     def status(self, has_session, has_dash):
-        return {'state': self.state, 'wizard_version': 1, 'version': '1.0.0', 'auth': {'token': True, 'luci': self.sc['status']['luci']},
+        return {'state': self.state, 'wizard_version': 1, 'version': '1.0.0', 'auth': {'token': self.state != 'complete', 'luci': self.sc['status']['luci']},
                 'session': bool(has_session or (self.state == 'complete' and has_dash))}
     def claim(self, token):
         now = time.time()
@@ -356,6 +400,11 @@ class Setup:
     def storage(self): return {'candidates': self.sc['storage']}
 
     def estimate(self, draft):
+        bad = draft_refusal(draft)
+        if bad: return 400, {'error': 'invalid', 'errors': refusal_errors(bad)}
+        return 200, self.estimate_ok(draft)
+
+    def estimate_ok(self, draft):
         st = draft.get('storage') or {}; f = draft.get('features') or {}
         per_day = 2.6 + (1.4 if f.get('insights') else 0) + (2.2 if f.get('per_device_domains') else 0) + (1.5 if f.get('adblock') else 0) + (.8 if f.get('blackbox') else 0)
         size = {'short': 7, 'standard': 31, 'long': 90}
@@ -379,6 +428,8 @@ class Setup:
                 'rewrite_days': cur['rewrite_days'], 'notes': [], 'candidates': cands}
 
     def plan(self, draft):
+        bad = draft_refusal(draft)
+        if bad: return {'valid': False, 'errors': refusal_errors(bad), 'actions': [], 'config_preview': ''}
         s = self.sc; f = draft.get('features') or {}; errs = []
         srv = draft.get('server') or {}
         if srv.get('auth', 'key') == 'key' and len(srv.get('password') or '') < 10 and not (self.state == 'complete' and not srv.get('password')): errs.append({'field': 'server.password', 'step': 'privacy', 'why': 'The dashboard password needs 10 characters or more.'})
@@ -403,13 +454,13 @@ class Setup:
                 *[{'id': f"install:{o['pkg']}", 'kind': 'install', 'pkg': o['pkg'],
                    'text': f"Install {o['pkg']} ({o['download_kb']} KB download, {o['installed_kb']} KB on flash)",
                    'impact': ('restarts ' + ', '.join(o['restarts'])) if o['restarts'] else 'nothing restarts' + ('; the package lists are refreshed first' if s['router']['pkg'] == 'opkg' else ''),
-                   'consent': f"install:{o['pkg']}"} for o in inst],
-                {'id': 'restart', 'text': 'Restart lookout (nothing else restarts)', 'impact': 'the dashboard pauses for about 1 s', 'consent': None}]
+                   'consent': f"install:{o['pkg']}"} for o in inst]]
         if f.get('block_devices') and s['router']['firmware'] == 'openwrt': acts.append({'id': 'fw_table', 'text': "Add lookout's own firewall table for device blocking", 'impact': 'none until you block a device', 'consent': 'fw_table'})
         if f.get('geo_map'): acts.append({'id': 'download_geo', 'text': 'Download map data (5 MB)', 'impact': 'uses about 5 MB of data', 'consent': 'download_geo'})
         if f.get('adblock'): acts.append({'id': 'download_adblock', 'text': 'Download the block list (1.5 MB)', 'impact': 'uses about 1.5 MB of data', 'consent': 'download_adblock'})
         if f.get('dns') and s['dns']['source'] == 'dnsmasq' and not s['dns']['logging']:
             acts.append({'id': 'dns_restart', 'text': 'Turn on DNS query logging', 'impact': 'DNS stops for about 1 second', 'consent': 'dns_restart', 'when': ['now', '04:00', 'never']})
+        acts.append({'id': 'restart', 'text': 'Restart lookout (nothing else restarts)', 'impact': 'the dashboard pauses for about 1 s', 'consent': None})   # last, as on the router
         preview = '\n'.join([f"config lookout 'main'", "\toption config_version '1'", f"\toption data_dir '{st.get('data_dir', '')}'", f"\toption retention '{st.get('preset', '')}'", '',
                              "config setup 'setup'", "\toption state 'complete'", f"\toption topology '{s['topology']}'", f"\toption tier '{draft.get('tier', s['tier'])}'", ''] +
                             sum(([ 'config interface', f"\toption name '{i['name']}'", f"\toption kind '{i.get('kind', 'logical')}'", f"\toption role '{i['role']}'"] +
@@ -418,7 +469,10 @@ class Setup:
         return {'valid': not errs, 'errors': errs, 'actions': acts, 'config_preview': preview}
 
     def apply(self, body):
-        draft = body.get('draft') or {}; consents = set(body.get('consents') or []); when = (body.get('schedule') or {}).get('dns_restart')
+        draft = body.get('draft')
+        bad = draft_refusal(draft)
+        if bad: return 400, {'error': 'invalid', 'errors': refusal_errors(bad)}
+        consents = set(body.get('consents') or []); when = (body.get('schedule') or {}).get('dns_restart')
         p = self.plan(draft)
         if not p['valid']: return 400, {'error': 'invalid', 'errors': p['errors']}
         steps = []
@@ -502,7 +556,8 @@ def route(h, setup, method, path, query, body_fn, dash_ok):
     if name == 'status': return h.j(200, setup.status(has_sess, dash_ok))
     # like api.lua (phase 9): X-Lookout: 1 or a JSON content type (uhttpd does not pass X-Lookout to CGI)
     if method == 'POST' and h.headers.get('X-Lookout') != '1' and not (h.headers.get('Content-Type') or '').lower().startswith('application/json'): return h.j(403, {'error': 'header'})
-    if name == 'claim' and method == 'POST':
+    if name == 'claim':
+        if method != 'POST': return h.j(405, {'error': 'POST'})
         r = setup.claim((body_fn() or {}).get('token', ''))
         if r[0] == 200: return h.j(200, r[1], {'Set-Cookie': f'lookout_setup={r[2]}; Path=/; HttpOnly; SameSite=Strict'})
         return h.j(r[0], r[1])
@@ -512,16 +567,19 @@ def route(h, setup, method, path, query, body_fn, dash_ok):
     if name == 'interfaces': return h.j(200, setup.interfaces())
     if name == 'netdevs': return h.j(200, setup.netdevs())
     if name == 'storage': return h.j(200, setup.storage())
-    if name == 'estimate' and method == 'POST': return h.j(200, setup.estimate(body_fn() or {}))
-    if name == 'plan' and method == 'POST': return h.j(200, setup.plan(body_fn() or {}))
+    if name in ('estimate', 'plan') and method != 'POST': return h.j(405, {'error': 'POST'})
+    if name == 'estimate': return h.j(*setup.estimate(body_fn() or {}))
+    if name == 'plan': return h.j(200, setup.plan(body_fn() or {}))
     if name == 'apply' and method == 'POST':
         b = body_fn() or {}
+        if (b.get('retry') or b.get('skip')) and not VALID_JOB.fullmatch(str(b.get('job') or '')): return h.j(400, {'error': 'job'})
         if b.get('retry'): return h.j(*setup.apply_status(b.get('job'), retry=True))
         if b.get('skip'): return h.j(*setup.apply_status(b.get('job'), skip=True))
         return h.j(*setup.apply(b))
     if name == 'apply':
+        if not VALID_JOB.fullmatch(q('job')): return h.j(400, {'error': 'job'})
         c, o = setup.apply_status(q('job'))
         # the browser that ran setup is signed in (plan 16.2)
-        return h.j(c, o, {'Set-Cookie': 'lookout_key=devkey; Path=/; Max-Age=31536000; SameSite=Strict'} if o.get('ok') else None)
+        return h.j(c, o, {'Set-Cookie': 'lookout_key=devkey; Path=/; Max-Age=31536000; HttpOnly; SameSite=Strict'} if o.get('ok') else None)
     if name == 'firstdata': return h.j(200, setup.firstdata())
     return h.j(404, {'error': 'unknown setup call'})

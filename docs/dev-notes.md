@@ -711,20 +711,18 @@ install <pkg>`, checked by the file the package provides), `fw_table` (`fw:sync(
 `download_geo` (`cli.lua geo update`), `download_adblock`, `dns_restart` (the `uci` commands of
 `dnsmasq_uci:setup(true)`, pattern-checked, then the restart; or scheduled for 04:00), `restart`.
 
-### Deviations from `www/setup.js` / `dev/mock_setup.py`
+### The mock and the router: `tests/contract/`
 
-- detect while running returns `checks: []` with `total` from the previous report (the mock
-  streams checks one by one); the collector answers within about a second.
-- opkg has no installed size in its lists: `installed_kb` is 2.5 x the download and the offer
-  carries `estimated: true`.
-- plan lists `restart` last (the mock had it before the optional actions); it is the last step.
-- `dns_restart` at 04:00 is `pending` until the job runs, then `scheduled`.
-- A draft `clean_draft` refuses: plan answers `{ valid: false, errors: [{ field, step: 'review', why }] }`,
-  estimate and apply 400 `{ error: 'invalid', errors }`. A refusal on the collector side shows as
-  `GET apply` `{ done: true, ok: false, steps: [], error }`.
-- The success answer sets only `lookout_key` (httpd.lua keeps one header per name); the setup
-  cookie stays in the browser but its session file is gone.
-- firstdata values are read from state.json, hist.json and the job; wording differs from the mock.
+The setup, dashboard and remote replies of `dev/mock*.py` are held to the router's by recorded
+examples (`tests/contract/*.json`, including refusals, 202 and sign-in): `tests/unit/contract_test.lua`
+replays them against `api.lua`, `dev/contract_test.py` against the mock. A difference is a failing
+test, not a list here. What the examples do not cover, on purpose:
+
+- Timing: detect on the router answers `running` with `checks: []` until the collector is done
+  (about a second); the mock streams the checks one by one. Apply steps run at the mock's pace.
+- Data: opkg has no installed size in its lists, so on 24.10 `installed_kb` is 2.5 x the download
+  and the offer says `estimated: true`; `dns_restart` at 04:00 is `pending` until the job runs, then
+  `scheduled`; firstdata values come from state.json, hist.json and the job, worded differently.
 
 ### What is left of phase 7
 
@@ -1010,7 +1008,13 @@ docker run --rm --init -v "$PWD":/w -w /w lookout-test:25.12.6 lua tests/run.lua
 UI on the Mac: `python3 dev/mock.py [port] [switches]` (default 8765, key `devkey`). The switches
 (`--device generic`, `--no-wifi`, `--wired-only`, `--no-dns`, `--no-flows`, `--no-adblock`,
 `--adguard`, `--no-geo`, `--sites`, `--health`, `--empty`, ...) are listed in its
-docstring; each turns off one capability so its unavailable state can be checked.
+docstring; each turns off one capability so its unavailable state can be checked. `--queue` makes
+every write answer `202 { queued }` (a slow collector on a package install) so the page's
+`op=result` polling shows; `--state=FILE` serves a real collector's document for `op=state` (a
+golden, or `dev/oneshot.sh <fixture>` output; plan 12.1), the other calls stay synthetic. Writes
+refuse bad arguments with the router's reasons (`dev/mock_spool.py`), and `dev/contract_test.py`
+(run by `dev/test.sh`) checks every mock reply against `tests/contract/` (see "The mock and the
+router").
 `dev/shoot.sh <url> <outdir> [prefix] [views...]` screenshots views in both themes at 1440 px and
 390 px (needs `agent-browser`).
 

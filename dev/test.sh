@@ -57,6 +57,8 @@ done
 [ -f dev/check-names.sh ] && { sh dev/check-names.sh || rc=1; }
 set -- "$also"/*.json
 if [ -f "$1" ]; then python3 dev/check-schema.py --also "$@" || rc=1; else python3 dev/check-schema.py || rc=1; fi
+# the API contract against the dev mock (tests/unit/contract_test.lua replays it against api.lua above)
+python3 dev/contract_test.py || rc=1
 # the history Worker's layout 1 / layout 2 queries against the same stand-in (Node 22+ runs .ts)
 if [ -n "$LIBSQL" ] && command -v node >/dev/null && [ "$NARGS" -eq 0 ]; then
   node dev/test-worker.mjs "http://127.0.0.1:$(cat "$also/standin.port")" || rc=1
