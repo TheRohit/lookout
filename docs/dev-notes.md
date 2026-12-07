@@ -1006,6 +1006,30 @@ docker run --rm --init -v "$PWD":/w -w /w lookout-test:25.12.6 lua tests/run.lua
   `tests/unit/schema_test.lua` does the same in Lua (goldens + generic fixtures) with
   `tests/lib/jsonschema.lua`.
 
+- `dev/test-ui.mjs` (run by `dev/test.sh` when Node is installed; no npm packages) loads the
+  browser modules that hold no page code into `node:vm` contexts, as the plain scripts they are:
+  `www/call.js` against a stubbed `fetch` (202 `{queued}` chains, 401 in the middle of a wait,
+  dropped connections, retry limits, `follow()` for remote and setup jobs), the redaction in
+  `www/kit.js` as pure strings, and `www/model.js` replaying `tests/golden/*/state.json` and
+  `stdout.json` (the v1 Airtel loop document must read the same as its v2 twin) plus the insights
+  loader. `node dev/test-ui.mjs` runs it alone in a fraction of a second.
+
+### The browser modules (`router/www/`)
+
+Plain scripts, no build step; `index.html` loads `icons.js kit.js call.js model.js app.js insights.js
+world.js map.js wifi.js sync.js remote.js`, `setup.html` loads `kit.js call.js setup.js`.
+
+| Script | Interface |
+|---|---|
+| `kit.js` (`LOOKOUT_KIT`) | `$ esc arr obj plural dkey ago` (one rounding rule: whole minutes, hours, days), `SI`/`si(k, px)` (the one status glyph set), `pcols` (pill-column chart), `toast copyText`, `ui saveUI setTheme` (the `lookout_ui` setting), `redact(text, names)` -> `[plain, hidden, plain, ...]` and `redaction()` -> `{ names(list), set(on) }`. Redaction hides IPv4 (with `/prefix`), IPv6 (checked, so times like `12:30:45` stay), MACs, domain names (not file names like `lookout.conf`) and the given names as whole words; `<code>` and `.sen` are skipped, SVG text gets `.sen`. |
+| `call.js` (`LOOKOUT_CALL`) | `call(endpoint, op, body, query)` with endpoint `x`, `remote`, `setup` or `lt` -> the reply, or a `Failure` `{ kind: auth\|network\|refused\|timeout, code, status, detail, body }`; `follow({ endpoint, id }, onStep, { live })` for remote and setup jobs; `login(body)`; `onAuth(fn)` (the page's sign-in, called on any 401); `say(failure, ownSentences)`: the one table of what an error code means ('' for auth). The three "still running" protocols (`api/x` 202 `{queued}` -> `op=result`, `api/remote` `{job}` -> `job?id=`, setup `apply?job=`) live only here. |
+| `model.js` (`LOOKOUT_MODEL`) | `load(raw)` (state v2, upgrades v1): events are objects `{ts, who, kind, text}`; the vendor SSH guard is `D.ssh_guard` (no raw `vendor` pass-through). `ins`: the one `op=ins` loader and cache for Insights and the map (`ins.load({ map, maxAge })`, `ins.data/err/at`), and the cloud copy's older days (`ins.hello/days/merge/off`). |
+
+Pages use these directly; `window.LK` (app.js) carries only page-level things (dialog, device icons,
+the current view model, menus); `window.LK_INS/LK_MAP/LK_WIFI/LK_SYNC/LK_REMOTE` are each page's own
+`draw` (and the Wi-Fi rooms and remote status app.js shows on other pages). No page reaches into
+another for helpers.
+
 UI on the Mac: `python3 dev/mock.py [port] [switches]` (default 8765, key `devkey`). The switches
 (`--device generic`, `--no-wifi`, `--wired-only`, `--no-dns`, `--no-flows`, `--no-adblock`,
 `--adguard`, `--no-geo`, `--sites`, `--health`, `--empty`, ...) are listed in its
