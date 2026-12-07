@@ -154,6 +154,12 @@ if op == "doctor" then
   return out("200 OK", s)
 end
 
+-- remote access set up outside lookout (Tailscale, a Cloudflare Tunnel): read only, for the
+-- Settings card (lib/lookout/remote_status.lua; no command lines or tokens in the answer)
+if op == "remote" then
+  return out("200 OK", require("lookout.remote_status").read(sys, {}))
+end
+
 -- Insights rollups (see "insights" in lookoutd.lua): the /tmp copy is the freshest
 if op == "ins" then
   local s = readf(RUN .. "/ins.json") or readf(DATA .. "/ins.json")

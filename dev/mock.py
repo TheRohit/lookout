@@ -17,6 +17,8 @@ plus synthetic history, DNS stats, events and flows.
     --no-geo         geo database missing (Map)
     --no-icons / --icons  icons.js answers 404 / is served. The icon pack is the optional
                      lookout-icons package: generic has none unless --icons; airtel has it
+    --remote         Tailscale and a Cloudflare Tunnel set up on the router (Settings → Remote access;
+                     default: neither installed)
     --sites          per-device site lists on (off by default, the public default)
     --health         a regression in health[] (the dashboard banner)
     --empty          a brand-new install: no devices, history, events or insights yet
@@ -32,7 +34,7 @@ HERE = os.path.dirname(os.path.abspath(__file__))
 WWW = os.path.join(HERE, '..', 'router', 'www')
 KEY = 'devkey'
 FX = json.load(open(os.path.join(HERE, 'fixture.json')))
-SWITCHES = ['no-wifi', 'wired-only', 'no-dns', 'no-flows', 'no-flow-bytes', 'no-adblock', 'adguard', 'no-block', 'no-capture', 'no-geo', 'no-icons', 'icons', 'sites', 'health', 'empty']
+SWITCHES = ['no-wifi', 'wired-only', 'no-dns', 'no-flows', 'no-flow-bytes', 'no-adblock', 'adguard', 'no-block', 'no-capture', 'no-geo', 'no-icons', 'icons', 'remote', 'sites', 'health', 'empty']
 OPT = {'device': 'airtel'}
 def configure(argv):
     """Set the switches (a list like ['--device', 'generic', '--no-dns']); returns the port, if one was given."""
@@ -356,6 +358,11 @@ class H(SimpleHTTPRequestHandler):
         if not self.auth(): return self.j(401, {'error': 'key'})
         if op == 'state': return self.j(200, state())
         if op == 'wifi': return self.j(200, wifi(op, {}))
+        if op == 'remote':   # lib/lookout/remote_status.lua: read only
+            if not OPT.get('remote'): return self.j(200, {'managed': False, 'tailscale': {'installed': False, 'running': False}, 'cloudflare': {'installed': False, 'running': False}})
+            return self.j(200, {'managed': False,
+                'tailscale': {'installed': True, 'running': True, 'rss_kb': 24576, 'state': 'Running', 'version': '1.80.3', 'name': 'home-router.tail1234.ts.net', 'ip4': '100.101.102.103'},
+                'cloudflare': {'installed': True, 'running': True, 'rss_kb': 30112, 'connections': 4, 'version': '2025.1.0'}})
         if op == 'ins':
             if os.environ.get('MOCK_INS') == 'none' or OPT.get('empty'): return self.j(404, {'error': 'no insights yet'})
             o = ins()

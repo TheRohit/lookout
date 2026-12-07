@@ -1006,7 +1006,7 @@ async function setSites(on) {
   drawSettings();
 }
 function drawSettings() {
-  drawAdSettings(); drawTheme();
+  drawAdSettings(); drawTheme(); loadRemote();
   const r = D.router, g = ssh(), down = g && g.ok === false, s = D.sync, bad = s && s.on && s.err, log = D.has('dns'), son = sitesOn();
   const sh = !g ? ['off', 'Not checked yet', ''] : down ? ['drop', g.iface && g.iface !== 'LAN' ? 'Switched off' : 'Not answering', '']
     : ['ok', `On for the LAN, port ${g.port || 22}${g.listening ? ', answering' : ''}`, `Checked ${ago(g.checked)}.`];
@@ -1027,6 +1027,31 @@ function drawSettings() {
   put('bNote', l.length ? plural(l.length, 'device') : '');
   put('bList', l.map(d => `<li><span class="who"><span class="sq">${devIcon(d, 16)}</span><span><span class="dm">${esc(d._c.label)}</span><small class="sen">${esc(d.mac)}</small></span></span><button class="btn2 ghost" data-dev="${esc(d.mac)}" aria-label="Open ${esc(d._c.label)} in Devices">Open</button></li>`).join(''));
   $('bList').hidden = !l.length; $('bNone').hidden = !!l.length;
+}
+
+/* ---------- Settings → Remote access: Tailscale / Cloudflare Tunnel found on the router (op=remote, read only) ---------- */
+const REMOTE = { at: 0, r: null, err: '' };
+const GUIDE = 'https://github.com/TheRohit/lookout/blob/main/docs/remote-access.md';
+function loadRemote() {
+  if (Date.now() - REMOTE.at < 30000) return drawRemote();
+  REMOTE.at = Date.now();
+  api('remote').then(r => { REMOTE.r = r; REMOTE.err = ''; drawRemote(); }, e => { REMOTE.err = e.message === 'key' ? '' : 'The router did not answer.'; drawRemote(); });
+}
+function drawRemote() {
+  const r = REMOTE.r;
+  if (!r) { if (REMOTE.err) put('sRemote', sRow('Remote access', `<span class="dimv">${esc(REMOTE.err)}</span>`)); return; }
+  const t = r.tailscale || {}, c = r.cloudflare || {};
+  const TS = { Running: ['ok', 'Connected'], NeedsLogin: ['slow', 'Needs sign-in'], NeedsMachineAuth: ['slow', 'Waiting for approval'], Stopped: ['off', 'Turned off'], Starting: ['slow', 'Starting'], NoState: ['slow', 'Starting'] };
+  const ts = !t.installed ? ['off', 'Not installed'] : !t.running ? ['drop', 'Installed, not running'] : TS[t.state] || ['slow', 'Running, state unknown'];
+  const tsTip = !t.installed ? 'Tailscale lets your own devices reach the router from anywhere, without opening a port.'
+    : [t.name && `Name ${esc(t.name)}.`, t.ip4 && `Address ${esc(t.ip4)}.`, t.version && `Tailscale ${esc(t.version)}.`, t.rss_kb && `Uses ${kb(t.rss_kb)} of memory.`, t.state === 'NeedsLogin' && 'Run tailscale up on the router to sign in.'].filter(Boolean).join(' ');
+  const n = c.connections;
+  const cf = !c.installed ? ['off', 'Not installed'] : !c.running ? ['drop', 'Installed, not running'] : n == null ? ['ok', 'Running'] : n > 0 ? ['ok', `Connected (${n} link${n === 1 ? '' : 's'})`] : ['drop', 'Running, no link to Cloudflare'];
+  const cfTip = !c.installed ? 'A Cloudflare Tunnel publishes the dashboard at your own address, behind a Cloudflare Access login.'
+    : [c.version && `cloudflared ${esc(c.version)}.`, c.rss_kb && `Uses ${kb(c.rss_kb)} of memory.`, n == null && c.running && 'Its metrics address is off, so the link count is unknown.'].filter(Boolean).join(' ');
+  put('sRemote', sRow('Tailscale', sSt(ts[0], esc(ts[1])), tsTip, 'rts')
+    + sRow('Cloudflare Tunnel', sSt(cf[0], esc(cf[1])), cfTip, 'rcf')
+    + (!t.installed && !c.installed ? `<div><span class="k"><a href="${GUIDE}" target="_blank" rel="noopener">How to set up remote access</a></span><span class="v"></span></div>` : ''));
 }
 
 /* ---------- redact (hide IPs, MACs, names, domains for screenshots) ---------- */
