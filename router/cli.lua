@@ -218,8 +218,12 @@ local function basic_checks()
     { "conntrack", ok(sys.exists("/proc/net/nf_conntrack"), "readable", "/proc/net/nf_conntrack missing: live connections are off") },
     { "firewall", ok(have("nft") or have("iptables"), have("nft") and "nft" or "iptables", "neither nft nor iptables: device blocking is off") },
     { "tcpdump", ok(have("tcpdump"), "found", "not found: packet capture is off (optional: tcpdump-mini)") },
-    { "downloads", ok((have("uclient-fetch") or have("wget") or have("curl")) and sys.exists("/etc/ssl/certs/ca-certificates.crt"),
-        "fetch tool and CA certificates", "no fetch tool or no CA certificates (optional: ca-bundle)") },
+    { "downloads", (function()
+        local t = require("lookout.fetch").tool()
+        local ca = sys.exists("/etc/ssl/certs/ca-certificates.crt")
+        return ok(t and ca, tostring(t) .. " and CA certificates",
+          not t and "no working download tool (uclient-fetch, wget, or a curl that runs)" or "no CA certificates (optional: ca-bundle)")
+      end)() },
     { "WAN", ok(cfg.wan, tostring(cfg.wan) .. " (" .. tostring(cfg.src.wan) .. ")", "no default route found") },
     { "LAN", ok(cfg.lan, tostring(cfg.lan) .. " " .. tostring(cfg.lan_ip or ""), "no LAN interface with a private address found") },
     { "Wi-Fi", ok(cfg.wifi and #cfg.wifi > 0, table.concat(cfg.wifi or {}, " "), "no access-point interfaces found") },
@@ -305,11 +309,12 @@ local function doctor(a)
 end
 
 ------------------------------------------------------------------ geo update (plan 9.4)
+-- uclient-fetch, wget, or a curl that runs (lookout/fetch.lua: some vendor curls cannot start)
 local function fetch(url, out)
-  if have("uclient-fetch") then return sys.exec("uclient-fetch -q -T 30 -O " .. q(out) .. " " .. q(url) .. " 2>/dev/null") end
-  if have("wget") then return sys.exec("wget -q -T 30 -O " .. q(out) .. " " .. q(url) .. " 2>/dev/null") end
-  if have("curl") then return sys.exec("curl -fsSL --max-time 300 -o " .. q(out) .. " " .. q(url) .. " 2>/dev/null") end
-  return nil, "no download tool (uclient-fetch, wget or curl)"
+  local F = require "lookout.fetch"
+  local name, prog = F.tool()
+  if not name then return nil, "no working download tool (uclient-fetch, wget, or a curl that runs)" end
+  return sys.exec(F.cmd(name, prog, url, out))
 end
 local function sha256(p)
   local o = sys.sh("sha256sum " .. q(p)); local h = o:match("^(%x+)")
