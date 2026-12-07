@@ -26,8 +26,17 @@ local P = {
   probes = { system = "system_proc", net = "net_proc", wifi = "wifi_iw", fw = "fw_iptables", hosts = "hosts_neigh",
              flows = "flows_procfs", dns = "dns_dnsmasq", dns_setup = "none", crash = "crash_pstore" },
   board = { model = "AOT5222ZY", soc = "Realtek RTL9607F", fw = "OpenWrt 22.03", vendor = "Airtel" },
-  -- registry metadata (plan 16.11): the doctor reports confidence "exact" for a tested profile
+  -- registry metadata (plan 16.11; docs/hardware.md is generated from it by dev/gen-hardware.lua).
+  -- The doctor reports confidence "exact" for a tested profile.
+  vendor_name = "Airtel", soc = "Realtek RTL9607F",
+  firmware = { vendor = "vendor firmware, OpenWrt 22.03 base" },   -- no firmware.openwrt: vendor firmware, no packages
+  install = { "tarball" },
   tested = { { firmware = "AOT5222ZY_V1.0.9", lookout = "phase 2", date = "2026-12", by = "owner", status = "works" } },
+  features = { wifi = "ok", wired = "list-only", flow_bytes = "estimated", crash = "ok+vendor", usb = "none" },
+  status = "daily use",
+  notes = "Locked vendor firmware: tarball install into /tmp/app, tcpsvd web server, no package manager. "
+       .. "The Wi-Fi driver's hardware fast path leaves conntrack byte counts stale, so per-app data is estimated from connection counts. "
+       .. "The worked example of a vendor profile (vendor/airtel/).",
   quirks = {
     flow_bytes = false,                 -- the hardware fast path leaves conntrack byte counters stale
     hostname_ignore = { "^Unknown_", "^wlan0$", "^wlan1$" },

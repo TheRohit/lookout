@@ -28,7 +28,9 @@
 local sys = require "lookout.sys"
 local M = {}
 
-M.PROFILES = { "airtel-aot5222zy" }   -- tried in order by detect_profile(); generic is the fallback
+-- The profile registry (plan 7 and 16.11), tried in order by detect_profile(); generic is the
+-- fallback. A profile with an empty match list is listed (docs/hardware.md) but never detected.
+M.PROFILES = { "airtel-aot5222zy", "jiorouter-ax6000-jidu6101", "openwrt-test-images" }
 
 M.DEFAULTS = {
   run_dir = "/tmp/lookout",
@@ -99,17 +101,70 @@ function M.parse_uci_show(text)
 end
 
 ------------------------------------------------------------------ profiles
+-- a profile with `extends = "<id>"` takes every field it does not set from that profile
+-- (tables such as quirks are merged key by key); registry-only profiles extend "generic"
+local merged = {}
 function M.profile(id)
+  if merged[id] then return merged[id] end
   local mod = "lookout.profiles." .. tostring(id):gsub("[^%w]", "_")
   local ok, p = pcall(require, mod)
-  if ok and type(p) == "table" then return p end
+  if not ok or type(p) ~= "table" then return nil end
+  if p.extends and p.extends ~= id then
+    local b = M.profile(p.extends)
+    if b then
+      local m = {}
+      for k, v in pairs(b) do m[k] = v end
+      for k, v in pairs(p) do
+        if type(v) == "table" and type(b[k]) == "table" and (k == "defaults" or k == "probes" or k == "quirks" or k == "board") then
+          local t = {}
+          for kk, vv in pairs(b[k]) do t[kk] = vv end
+          for kk, vv in pairs(v) do t[kk] = vv end
+          m[k] = t
+        else m[k] = v end
+      end
+      p = m
+    end
+  end
+  merged[id] = p
+  return p
+end
+
+-- declarative match rules (plan 16.11): any rule set may match; in a set every key must.
+-- board_name is compared exactly, the other keys (model, target, ...) as Lua patterns.
+-- Returns the first key of the rule set that matched, or nil.
+function M.match_rules(rules, ident)
+  if type(rules) ~= "table" then return nil end
+  for _, rule in ipairs(rules) do
+    local all, first = true, nil
+    for k, want in pairs(rule) do
+      local have = ident[k]
+      if have == nil then all = false; break end
+      if k == "board_name" then if have ~= want then all = false; break end
+      elseif not tostring(have):find(want) then all = false; break end
+      first = first and (first < k and first or k) or k
+    end
+    if all and first then return first end
+  end
   return nil
 end
 
+-- the identity config can afford on every load: files OpenWrt writes at boot, no ubus call
+function M.sysinfo()
+  local function trim(s) s = s and s:match("^%s*(.-)%s*$"); return s ~= "" and s or nil end
+  local rel = sys.readf("/etc/openwrt_release") or ""
+  return { board_name = trim(sys.readf("/tmp/sysinfo/board_name")), model = trim(sys.readf("/tmp/sysinfo/model")),
+           target = rel:match("DISTRIB_TARGET='([^']*)'"), release = rel:match("DISTRIB_RELEASE='([^']*)'") }
+end
+
 function M.detect_profile()
+  local ident
   for _, id in ipairs(M.PROFILES) do
     local p = M.profile(id)
-    if p and p.match then local ok, yes = pcall(p.match, sys); if ok and yes then return id end end
+    if p and type(p.match) == "function" then local ok, yes = pcall(p.match, sys); if ok and yes then return id end
+    elseif p and type(p.match) == "table" and #p.match > 0 then
+      ident = ident or M.sysinfo()
+      if M.match_rules(p.match, ident) then return id end
+    end
   end
   return "generic"
 end
