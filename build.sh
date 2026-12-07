@@ -1,13 +1,18 @@
 #!/bin/sh
-# Build dist/lookout.tgz, the bundle that gets unpacked on the router.
-#   ./build.sh                      Airtel AOT5222ZY tarball (unpacks into /tmp/app/lookout)
-#   ./build.sh generic              plain bundle, profile auto-detected (install scripts: phase 6)
-# The Airtel bundle carries the vendor's install/start/stop/uninstall scripts, the one-time
-# rename-from-netdash.sh and a lookout.conf that pins the profile, all at the bundle root.
+# Build dist/lookout.tgz, the tarball bundle (plan 11.2). The OpenWrt packages (.apk, .ipk) are
+# built by dev/build-packages.sh instead.
+#   ./build.sh                      same as ./build.sh airtel-aot5222zy
+#   ./build.sh airtel-aot5222zy     Airtel AOT5222ZY bundle (unpacks into /tmp/app/lookout)
+#   ./build.sh generic-tarball      OpenWrt-based firmware without packages: unpack anywhere
+#                                   persistent, run ./install.sh (uhttpd if present, else tcpsvd)
+# The bundle is router/ plus the lifecycle scripts rendered for the profile by
+# packaging/tarball/render.sh (values in packaging/tarball/profiles/<profile>.conf) and its
+# lookout.conf, all at the bundle root.
 set -e
 cd "$(dirname "$0")"
 PROFILE=${1:-airtel-aot5222zy}
-case "$PROFILE" in airtel-aot5222zy|generic) ;; *) echo "unknown profile: $PROFILE (airtel-aot5222zy, generic)" >&2; exit 1 ;; esac
+[ "$PROFILE" = generic ] && PROFILE=generic-tarball   # the name before phase 6
+case "$PROFILE" in airtel-aot5222zy|generic-tarball) ;; *) echo "unknown profile: $PROFILE (airtel-aot5222zy, generic-tarball)" >&2; exit 1 ;; esac
 mkdir -p dist
 find router -name '._*' -delete
 for f in geo.bin geohints.txt probe.lua; do
@@ -17,10 +22,17 @@ STAGE=dist/stage
 rm -rf $STAGE; mkdir -p $STAGE
 cp -R router/. $STAGE/
 rm -f $STAGE/schema.sql $STAGE/turso.env.example
-if [ "$PROFILE" = airtel-aot5222zy ]; then
-  cp router/lib/lookout/vendor/airtel/tarball/* $STAGE/ && rm -rf $STAGE/lib/lookout/vendor/airtel/tarball
-  chmod 755 $STAGE/*.sh $STAGE/lookoutd.lua $STAGE/collector.lua $STAGE/httpd.lua
+sh packaging/tarball/render.sh "$PROFILE" $STAGE
+if [ "$PROFILE" = generic-tarball ]; then
+  # uhttpd's CGI entry, the command-line wrapper, version and licence
+  mkdir -p $STAGE/www/api
+  cp packaging/openwrt/lookout/files/api-cgi $STAGE/www/api/x
+  cp packaging/tarball/lookout.sh $STAGE/lookout
+  cp packaging/VERSION $STAGE/VERSION
+  cp LICENSE $STAGE/LICENSE
+  chmod 755 $STAGE/www/api/x $STAGE/lookout $STAGE/cli.lua
 fi
+chmod 755 $STAGE/*.sh $STAGE/lookoutd.lua $STAGE/collector.lua $STAGE/httpd.lua
 COPYFILE_DISABLE=1 tar czf dist/lookout.tgz -C $STAGE .
 rm -rf $STAGE
 ls -l dist/lookout.tgz | awk -v p="$PROFILE" '{print "dist/lookout.tgz", $5, "bytes (" p ")"}'

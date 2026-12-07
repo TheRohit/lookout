@@ -14,7 +14,7 @@
 --   kill(pid, sig) getpid() kmsg() udp() on_sleep(fn)
 --   ubus(obj, method, args) uci_show(config) getenv(k)
 --   writes                                 bytes written per data-dir file class (accounting)
-local M = { replay = false, writes = {}, written = 0, own = {} }
+local M = { replay = false, writes = {}, written = 0, own = {} }   -- own: api.lua and cli.lua never call setup()
 
 local jsonc = require "luci.jsonc"
 local nixio = require "nixio"
