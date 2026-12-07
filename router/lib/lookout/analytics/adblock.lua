@@ -23,7 +23,7 @@ local function adblock_tick(t)
   M.st = s
   M.ab = { on = s.on, count = s.count or 0, updated = upd, busy = s.busy,
          msg = s.msg, allow = s.allow, today = P.today.blocked or 0, top = top }
-  if M.ab.on and not M.ab.busy and not ONESHOT and t - ab_try > 1800 and
+  if M.ab.on and not M.ab.busy and s.managed ~= false and not ONESHOT and t - ab_try > 1800 and
      (not upd or t - upd > 172800 or (t - upd > 72000 and sys.date("%H") == "04")) then
     ab_try = t; L.probes.adblock:update()
   end

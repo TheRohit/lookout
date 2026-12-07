@@ -154,7 +154,7 @@ function M.probe(t)
     insq.job = nil
   end
   if t - (insq.prsr or 0) >= 300 then insq.prsr = t; M.prsave(RUN .. "/geoprobe.txt") end
-  if t - (insq.prsd or t) >= 21600 then insq.prsd = t; M.prsave(DATA .. "/geoprobe.txt") end; insq.prsd = insq.prsd or t
+  if t - (insq.prsd or t) >= require("lookout.store").every(21600) then insq.prsd = t; M.prsave(DATA .. "/geoprobe.txt") end; insq.prsd = insq.prsd or t
   local mv = sys.stat(RUN .. "/mapview")
   if not mv or sys.time() - mv.mtime > 90 then insq.pqon = nil; return end   -- nobody is looking at the map
   local cq = insq.cq; for x = #cq, 1, -1 do if t - cq[x] > 60 then table.remove(cq, x) end end

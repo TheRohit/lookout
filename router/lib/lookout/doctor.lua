@@ -8,12 +8,14 @@
 -- read-only commands, so it is safe on any router at any time and in replay.
 --
 -- Public:
---   run(ctx) -> report, probes     ctx = { cfg, vcall, vendor (module list), base, scriptenv }
+--   run(ctx) -> report, probes     ctx = { cfg, vcall, vendor (module list), base, scriptenv,
+--                                  coverage (analytics/coverage.lua state, optional) }
 --                                  probes: domain -> chosen probe object (caps.select, the one
 --                                  probe selection mechanism)
 --   identity(cfg, sys_p) -> router table (board, release, RAM, CPUs, profile and confidence)
 --   check(id, group, status, why, src, arg) -> one check { id, group, status, src, why, summary, fix, affects }
 --   STATUS = { ok, degraded, unavailable }
+--   coverage(check, cov) -> the flows.offload check updated with a byte-coverage measurement
 --   text(report) -> plain-text rendering (for the CLI)
 --
 -- Report (version 1):
@@ -45,6 +47,22 @@ local function pkg(router, name)
   local a = rel_version(router.release_version)
   if not a then return nil end
   return (a >= 25 and "apk add " or "opkg install ") .. name
+end
+
+-- the measured byte coverage (analytics/coverage.lua state) on the flows.offload check: ok at
+-- 90 % and above, degraded below (partial_coverage, low_coverage), acct_off when conntrack keeps
+-- no byte counts. Without a measurement the check keeps what the offload settings say.
+function M.coverage(c, cov)
+  if not c or type(cov) ~= "table" or c.status == "unavailable" then return c end
+  local why
+  if cov.acct == false then why = "acct_off"
+  elseif cov.pct >= 90 then why = "measured_ok"
+  elseif cov.pct >= 30 then why = "partial_coverage"
+  else why = "low_coverage" end
+  c.status, c.why = why == "measured_ok" and "ok" or "degraded", why
+  c.summary, c.fix = TXT.say(c.id, why, cov.pct)
+  c.coverage_pct, c.measured = cov.acct ~= false and cov.pct or nil, cov.at
+  return c
 end
 
 ------------------------------------------------------------------ identity
@@ -178,6 +196,7 @@ function M.run(ctx)
                 or ((off.hardware == false and off.software == false) and nil or "not_measured")
     local c = add(check("flows.offload", "connections", why and "degraded" or "ok", why, probes.flows.SRC))
     c.offload = off
+    if q.flow_bytes ~= false then M.coverage(c, ctx.coverage) end
   else
     add(check("flows.offload", "connections", "unavailable", "no_flows"))
   end
@@ -188,9 +207,27 @@ function M.run(ctx)
   if dsrc == "none" or dd.score <= 1 then add(check("dns.source", "dns", "unavailable", dd.why == "fallback" and "no_dns_source" or dd.why or "no_dns_source"))
   elseif dd.score >= 10 then add(check("dns.source", "dns", "ok", nil, dsrc, dsrc))
   else add(check("dns.source", "dns", "degraded", dd.why, dsrc, dsrc)) end
+  do -- whether the source sees every client (AdGuard behind dnsmasq sees only the router)
+    local c = checks[#checks]
+    local st = c.status ~= "unavailable" and safe(probes.dns.status, probes.dns)
+    if type(st) == "table" then
+      c.all_clients = st.covers_all_clients
+      if st.covers_all_clients == false and c.status == "ok" then
+        c.status, c.why = "degraded", st.note or "not_all_clients"
+        c.summary, c.fix = TXT.say("dns.source", c.why, dsrc)
+      end
+    end
+  end
   local ad = det_of(dets, "adblock")
-  local ac = add(from_detect("adblock.engine", "adblock", ad, probes.adblock.SRC))
-  ac.managed = ac.status == "ok" or nil
+  local ac
+  if probes.adblock.read_only and ad.score > 0 then
+    -- AdGuard Home blocks; lookout shows its state and never changes it (plan 8.5)
+    ac = add(check("adblock.engine", "adblock", "ok", "read_only", probes.adblock.SRC))
+    ac.managed = false
+  else
+    ac = add(from_detect("adblock.engine", "adblock", ad, probes.adblock.SRC))
+    ac.managed = ac.status == "ok" or nil
+  end
 
   -- actions
   add(from_detect("fw.block", "actions", det_of(dets, "fw"), probes.fw.SRC, probes.fw.SRC))
@@ -204,7 +241,7 @@ function M.run(ctx)
              or check("crash.pstore", "crash", "unavailable", cd.why or "no_pstore")
   if cc.status == "ok" then cc.why = nil end
   add(cc)
-  add(sys.exists(cfg.base .. "/geo.bin") and check("geo.db", "map", "ok", nil, "geo.bin") or check("geo.db", "map", "unavailable", "geo_db_missing"))
+  add(require("lookout.analytics.geo").path(cfg) and check("geo.db", "map", "ok", nil, "geo.bin") or check("geo.db", "map", "unavailable", "geo_db_missing"))
   add(sys.exists(cfg.data_dir .. "/turso.env") and check("sync.config", "sync", "ok", nil, "turso", "Turso") or check("sync.config", "sync", "unavailable", "not_configured"))
   local n6 = #(safe(probes.hosts.neighbours, probes.hosts, { family = 6, ifname = cfg.lan }) or {})
   add(n6 > 0 and check("net.ipv6", "lan", "ok", nil, probes.hosts.SRC) or check("net.ipv6", "lan", "unavailable", "no_ipv6"))

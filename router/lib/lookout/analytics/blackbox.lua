@@ -56,7 +56,8 @@ local function bb_push(t, snap)
   pcall(bb_kmsg)
   ring(BB.snaps, { math.floor(t), snap }, 30)
   local since = t - BB.last
-  if (BB.dirty and since >= BB_MIN) or since >= BB_EVERY then
+  -- after a disconnect: always (the reason the file exists); the periodic flush stretches over budget
+  if (BB.dirty and since >= BB_MIN) or since >= require("lookout.store").every(BB_EVERY) then
     BB.dirty = false; BB.last = t
     writef(DATA .. "/blackbox.json", json.stringify({ saved = math.floor(t), snaps = BB.snaps, klog = BB.klog }))
   end

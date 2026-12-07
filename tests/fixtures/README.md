@@ -2,7 +2,7 @@
 
 Each folder is a replay fixture in the layout `router/lib/lookout/replay.lua` reads:
 `fs/<absolute path>` for system files, `cmd/<mangled command>` for command output,
-`frames/<n>/...` for what changes at tick n, `frames/<n>/append/<file>` for lines appended to
+`http/<mangled "METHOD url">` for HTTP replies (`sys.http`, e.g. AdGuard Home's API), `frames/<n>/...` for what changes at tick n, `frames/<n>/append/<file>` for lines appended to
 a run-dir file at tick n, `data/` and `run/` seeds for the data (flash) and run (RAM) dirs, and
 `clock` for the frozen start time. A command's file name is the command with redirections
 dropped, the base/run dirs replaced by `$BASE`/`$RUN`, and every other run of characters outside
@@ -19,7 +19,7 @@ are generic. Secrets are fake (`fixture-not-a-token`, `FIXTURE-NOT-A-REAL-HOST-K
 | `generic-synthetic/` | Stock OpenWrt 25.12 router: mt76 radios `phy0-ap0`/`phy1-ap0`, `br-lan`, PPPoE `wan` | **synthetic** (`dev/fixtures/gen_generic.py`), formats from the OpenWrt sources; `/proc` files without Wi-Fi from the 25.12 container |
 | `container-25.12.6/`, `container-24.10.4/` | `dev/capture-fixtures.sh` run inside the test images, then `dev/redact-fixture.lua` | real output of stock 25.12.6 / 24.10.4 user space (no Wi-Fi, no netifd: the container has no radios and no procd) |
 | `airtel-real/` | Airtel AOT5222ZY, the owner's router, 2026-12-07 | **real**: `dev/capture-fixtures.sh` run read-only on the router (no survey), redacted with `dev/redact-fixture.lua`, checked with `dev/check-redaction.lua` (0 leaks), built by `dev/fixtures/airtel-real.sh`; see below |
-| `generic/` | Phase 5 probe fixtures: Jio-shaped stock 25.12.6 router and AP (`jio-pppoe/`, `jio-ap/`), real netifd/fw4/dnsmasq/odhcpd lab captures (`container-*/`), WAN kinds, parser text | mixed; per-file provenance in [`generic/README.md`](generic/README.md) |
+| `generic/` | Phase 5 probe fixtures: Jio-shaped stock 25.12.6 router and AP (`jio-pppoe/`, `jio-ap/`), the same router with AdGuard Home and nlbwmon (`jio-adguard/`, phase 8), real netifd/fw4/dnsmasq/odhcpd lab captures (`container-*/`), WAN kinds, parser text | mixed; per-file provenance in [`generic/README.md`](generic/README.md) |
 
 ## `airtel/`
 

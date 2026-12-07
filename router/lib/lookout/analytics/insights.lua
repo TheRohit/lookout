@@ -69,7 +69,7 @@ function insx.day(ts)
   if not d then
     local z = insx.z24
     d = { p = z(), pn = z(), pl = z(), i = z(), ia = z(), dev = {}, rx = 0, tx = 0 }; INS.days[k] = d
-    local keep = {}; for j = 0, 35 do keep[sys.date("%Y-%m-%d", ts - j * 86400)] = true end
+    local keep = {}; for j = 0, require("lookout.store").insights_days() do keep[sys.date("%Y-%m-%d", ts - j * 86400)] = true end
     for kk, dd in pairs(INS.days) do if not keep[kk] then INS.days[kk] = nil elseif dd.geo then dd.geo.w = nil end end
     while #INS.out > 300 do table.remove(INS.out, 1) end
   end
@@ -172,7 +172,11 @@ function insx.cloud(t)
   for k in pairs(INS.days) do if k < today and k > (INS.cs or "") then ks[#ks + 1] = k end end
   if #ks == 0 then return end
   table.sort(ks)
-  local reqs = { { type = "execute", stmt = { sql = "CREATE TABLE IF NOT EXISTS days (day TEXT PRIMARY KEY, v INTEGER, j TEXT NOT NULL, ts INTEGER)" } } }
+  -- layout 2 (sync/libsql.lua): rows carry this router's id and the key is (router, day)
+  local v2 = Q.layout() >= 2
+  local rid = v2 and require("lookout.ident").router_id(L.cfg) or nil
+  local reqs = { { type = "execute", stmt = { sql = v2 and ("CREATE TABLE IF NOT EXISTS days (" .. require("lookout.sync.libsql").TABLES.days .. ")")
+                                                     or "CREATE TABLE IF NOT EXISTS days (day TEXT PRIMARY KEY, v INTEGER, j TEXT NOT NULL, ts INTEGER)" } } }
   for _, k in ipairs(ks) do
     local d, c = INS.days[k], {}
     for f, v in pairs(d) do c[f] = v end
@@ -181,9 +185,11 @@ function insx.cloud(t)
     local s0 = os.time({ year = tonumber(y), month = tonumber(m), day = tonumber(dd), hour = 0 })
     local out = {}; for _, o in ipairs(INS.out) do if o[1] >= s0 and o[1] < s0 + 86400 then out[#out + 1] = o end end
     c.out = out
-    reqs[#reqs + 1] = { type = "execute", stmt = { sql = "INSERT OR REPLACE INTO days(day, v, j, ts) VALUES (?, ?, ?, ?)",
-      args = { { type = "text", value = k }, { type = "integer", value = "1" }, { type = "text", value = json.stringify(c) },
-               { type = "integer", value = string.format("%d", sys.time()) } } } }
+    local args = { { type = "text", value = k }, { type = "integer", value = "1" }, { type = "text", value = json.stringify(c) },
+                   { type = "integer", value = string.format("%d", sys.time()) } }
+    if v2 then args[5] = { type = "text", value = rid } end
+    reqs[#reqs + 1] = { type = "execute", stmt = { sql = v2 and "INSERT OR REPLACE INTO days(day, v, j, ts, router) VALUES (?, ?, ?, ?, ?)"
+                                                          or "INSERT OR REPLACE INTO days(day, v, j, ts) VALUES (?, ?, ?, ?)", args = args } }
   end
   reqs[#reqs + 1] = { type = "close" }
   writef(Q.QDIR .. "/" .. string.format("%.0f", now() * 1000) .. "d.json", json.stringify({ requests = reqs }))
@@ -193,7 +199,7 @@ function insx.save(t, live_, force)
   if ONESHOT then return end
   if Q.SYNC and t - (insq.cst or 0) >= 600 then insq.cst = t; pcall(insx.cloud, t) end
   if force or t - insq.saved_r >= (live_ and 60 or 600) then writef(insq.fr, json.stringify(INS)); insq.saved_r = t end
-  if force or t - insq.saved_d >= 1800 then writef(insq.fd, json.stringify(INS)); insq.saved_d = t end
+  if force or t - insq.saved_d >= require("lookout.store").every(1800) then writef(insq.fd, json.stringify(INS)); insq.saved_d = t end
 end
 function insx.tick(t, nd)
   -- the PPP interface disappears when the line drops (only trusted once it has been seen)

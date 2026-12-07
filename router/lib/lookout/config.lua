@@ -35,6 +35,9 @@ M.DEFAULTS = {
   tick_active = 2, tick_idle = 10, send_every = 3600,
   fw_chain = "LOOKOUT_BLOCK",
   per_device_domains = false,   -- per-device site lists: off in the public version (plan 18.1 #6)
+  storage_mode = "auto",        -- auto | flash | usb | ram (store.lua, plan 9.2)
+  write_budget_mb = 25,         -- per day; over it, periodic saves stretch to twice their interval (plan 9.3)
+  ram_snapshot_hours = 6,       -- ram mode: compressed snapshot of the data dir to flash
   board = { model = "OpenWrt router", soc = "", fw = "OpenWrt" },
   quirks = { hostname_ignore = {}, klog_keep = { "anic", "Oops" }, klog_drop = {} },
 }
@@ -204,16 +207,38 @@ end
 ------------------------------------------------------------------ load
 local function truthy(v) return v == "1" or v == "true" or v == "yes" or v == "on" end
 
+-- UCI `source` / `engine` values -> probe pins (nil: auto)
+local SOURCE = {
+  dns = { dnsmasq = "dns_dnsmasq", adguard = "dns_adguard", none = "dns_none" },
+  adblock = { hosts = "adblock_hosts", adguard = "adblock_adguard" },
+  flows = { procfs = "flows_procfs", nlbwmon = "flows_nlbwmon" },
+}
+M.SOURCE = SOURCE
+
 local function sections_to_flat(secs)
   local f = {}
   for _, s in ipairs(secs or {}) do
     local o = s.o
     if s.type == "lookout" then
-      for _, k in ipairs({ "profile", "data_dir", "run_dir", "tick_active", "tick_idle", "home_cc" }) do if o[k] and o[k] ~= "" then f[k] = o[k] end end
+      for _, k in ipairs({ "profile", "data_dir", "run_dir", "tick_active", "tick_idle", "home_cc", "router_id", "low_memory" }) do if o[k] and o[k] ~= "" then f[k] = o[k] end end
       -- older spelling; `config features` (what set_feature writes) wins wherever it is
       if o.per_device_domains and o.per_device_domains ~= "" and f.per_device_domains == nil then f.per_device_domains = truthy(o.per_device_domains) end
     elseif s.type == "features" then
       if o.per_device_domains and o.per_device_domains ~= "" then f.per_device_domains = truthy(o.per_device_domains) end
+    elseif s.type == "dns" then
+      -- source auto | dnsmasq | adguard | none -> the dns probe pin (caps.select)
+      if o.source and SOURCE.dns[o.source] then f.probe_dns = SOURCE.dns[o.source] end
+      for _, k in ipairs({ "adguard_url", "adguard_user", "adguard_pass_file" }) do if o[k] and o[k] ~= "" then f[k] = o[k] end end
+    elseif s.type == "adblock" then
+      if o.engine and SOURCE.adblock[o.engine] then f.probe_adblock = SOURCE.adblock[o.engine] end
+    elseif s.type == "flows" then
+      if o.source and SOURCE.flows[o.source] then f.probe_flows = SOURCE.flows[o.source] end
+    elseif s.type == "storage" then
+      if o.mode and o.mode ~= "" then f.storage_mode = o.mode end
+      for _, k in ipairs({ "write_budget_mb", "ram_snapshot_hours", "snapshot_dir" }) do if o[k] and o[k] ~= "" then f[k] = tonumber(o[k]) or o[k] end end
+    elseif s.type == "history" then
+      if o.days and o.days ~= "" then f.history_days = tonumber(o.days) end
+      if o.insights_days and o.insights_days ~= "" then f.insights_days = tonumber(o.insights_days) end
     elseif s.type == "network" then
       if o.isp_name and o.isp_name ~= "" then f.isp_name = o.isp_name end
       if o.home_cc and o.home_cc ~= "" then f.home_cc = o.home_cc end

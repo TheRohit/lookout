@@ -15,6 +15,7 @@ the map of what exists.
 | 4 | UI on schema v2: `router/www/model.js` is the only reader of `op=state` (it also upgrades a v1 document, so the static files can ship before the backend). Views follow `caps`, take the ISP from `wan.isp`, list wired hosts, show the `health[]` banner, and fall back to coloured initials without `icons.js`. `dev/check-schema.py` validates against `docs/schema/state.v2.schema.json` (the stricter phase 4 draft `state-v2.json` was folded into it and removed); `dev/mock.py` serves v2 with capability switches. |
 | 5 | Stock-OpenWrt probes (ubus, hostapd, fw4/nft, DHCP leases, bridge FDB, dnsmasq UCI, storage candidates, ramoops). Integrated with phase 3: `caps.select` is the only selector, every probe has `SRC`/`DOMAIN`, lookoutd and `normalize.lua` read radios, stations, topology/WANs, leases, FDB ports (wired devices), offload, storage and crash through the chosen probes. `op=features` switches `per_device_domains` at run time. See "Integration notes". |
 | 6 | `packaging/openwrt/lookout/` (Makefile, procd init, UCI config, uci-defaults, keep list), `packaging/tarball/` (lifecycle script templates + `render.sh`), the `lookout` CLI (`router/cli.lua`), the command spool (`spool.lua`, `actions.lua`; collector and API hooks wired at merge, see "Phase 6 integration points"), `dev/build-packages.sh` (SDK in Docker), `dev/smoke-packages.sh`, MIT `LICENSE`. |
+| 8 | Pluggable sources and storage: AdGuard Home probes (`dns_adguard`, read-only `adblock_adguard`), `flows_nlbwmon`, byte-coverage measurement (`analytics/coverage.lua`, `caps.flow_bytes.coverage_pct`), storage modes with the USB guard, write budget and retention (`store.lua`), seek-based `geo.bin` lookup and `wan.home_cc`, Turso layout 2 (`sync/libsql.lua`, `lookout sync test|upgrade`, router column, the Worker filtering by router). See "Phase 8". |
 
 The Airtel router runs the pre-rename `netdash` bundle until the owner approves a deploy. The
 bundle built from this branch (`./build.sh`) is the one that `rename-from-netdash.sh` installs.
@@ -426,6 +427,115 @@ parses `cmd/df_-k_<path>`. `M.own` now defaults to `{}`, so `sys` works before `
    - The dnsmasq conf-dir id.
    - USB tether / modem interface names (`usb0`, `wwan0`).
 
+## Phase 8: pluggable sources and storage
+
+### Modules
+
+| Module | What it does |
+|---|---|
+| `probes/adguard.lua` | AdGuard Home's HTTP API (not a probe: `caps.select` never loads it). `sys.http` (a nixio socket, plain `http://` only) with basic auth from `dns.adguard_user` and the password file `dns.adguard_pass_file` (default `/etc/lookout/adguard.pass`); never a command line. Query-log entries become the same events `dns_dnsmasq` emits. |
+| `probes/dns_adguard.lua` | detect 90 (running, query log on, DNS on port 53), 8 (not on 53: behind dnsmasq), 3 (query log off / not running), 2 (401/403), 0. `poll()` pages `GET /control/querylog?limit=50[&older_than=]` back to the last entry seen (at most 10 pages a tick). `status().covers_all_clients` is false when AdGuard anonymises clients, is not on 53, or every client so far is the router itself. `setup()` refuses: AdGuard is managed in AdGuard. |
+| `probes/adblock_adguard.lua` | Read-only (owner's decision): detect 90 when the DNS source is AdGuard, 20 when AdGuard merely answers. `read_only = true`; `api.lua` and `actions.lua` answer 400 to the ad block writes. `status()` adds `link` (AdGuard's web UI, 127.0.0.1 replaced by the LAN address). |
+| `probes/flows_nlbwmon.lua` | `flows_procfs` plus per-host byte totals from `nlbw -c json -g ip,mac` (read by column name). detect 15 / 6 (no conntrack) / 0. Gives wired devices without a switch port of their own a rate (`rate_src: "nlbwmon"`, from deltas of the totals every 5 ticks). It reads the same conntrack accounting, so it does not fix offload undercounting. |
+| `analytics/coverage.lua` | Every 300 s: conntrack byte growth on internet-bound flows (from `using.lua`'s scan) against WAN counter growth over the same scans. `doctor.coverage` turns it into the `flows.offload` check (`measured_ok` / `partial_coverage` / `low_coverage` / `acct_off`); `caps.flow_bytes.ok` needs 90 %. Then `using.lua` keeps per-flow byte deltas, lookoutd fills `Days.DAY.ab` (per app) and per-device `ab`, and `normalize.lua` emits `app_bytes` and `rate_src: "flows"`. Profiles with `quirks.flow_bytes = false` (Airtel) never measure. |
+| `store.lua` | Storage mode (`storage.storage_mode`: `auto` \| `flash` \| `usb` \| `ram`), the USB guard, the write budget, retention. See below. |
+| `analytics/geo.lua` | `geo.bin` is no longer read into memory: `geoinit` reads the header and keeps the file open, lookups binary-search with seek + read through a 64 × 4 KB page cache (plus a 4096-entry answer cache). `sethome(wan)` sets `wan.home_cc`. `lookout geo update` writes `<run>/geo.reload` and the collector reopens the file; `lookout geo status` shows which file is used. |
+| `sync/libsql.lua` | Hrana over HTTP (`POST /v2/pipeline`): `https://` through `openssl s_client` like `turso-send.sh` (request in a mode-600 file, never the token on a command line), `http://` through `sys.http`. Layout inspection, the upgrade plan, the transactional batch, queue conversion. |
+| `ident.lua` | `router_id`: config, else `/etc/lookout/router-id` (package) or `<data>/router-id`, else 8 random hex digits written there. The Airtel profile pins `airtel`. |
+
+Config (`config.lua`, UCI section in brackets): `[dns] source` (`dnsmasq`/`adguard`/`none`),
+`adguard_url`, `adguard_user`, `adguard_pass_file`; `[adblock] engine` (`hosts`/`adguard`);
+`[flows] source` (`procfs`/`nlbwmon`); `[storage] mode`, `write_budget_mb` (25),
+`ram_snapshot_hours` (6), `snapshot_dir`; `[history] days`, `insights_days`; `[lookout] router_id`,
+`home_cc`, `low_memory`.
+
+### Storage modes (`store.lua`)
+
+- **auto** (default): `usb` when the data dir is on its own removable mount (or under `/mnt/`,
+  `/media/`), `ram` when it is on tmpfs, else `flash`.
+- **usb**: a marker `.lookout-store` (the router id) on the stick tells it from another stick at
+  the same mount point. Checked every 60 s. When the mount is gone, every file under the data dir
+  is redirected (`sys.redirect`, applied in every `sys` file call and in `mkdir -p`) to
+  `<run>/data-usb-missing`: nothing is ever written into the empty mount directory on the root
+  file system. An event, a `storage_missing` health item and `router.storage[].fallback`. When
+  the same stick is back, the RAM copy is copied onto it and the redirect dropped; a different
+  stick keeps the redirect (`text` says so). `<run>/store.json` tells `api.lua` (`store.attach`:
+  the redirect, and in ram mode the RAM data dir).
+- **ram**: history in `<run>/data`; a `tar.gz` snapshot to the configured dir every
+  `ram_snapshot_hours` and on a clean stop, unpacked at start when RAM is empty.
+- **Write budget**: `sys.count_write` counts bytes written under `sys.acct_root` (the data dir, or
+  in ram mode only the snapshot dir). Over `write_budget_mb` a day, `store.every()` doubles the
+  periodic save intervals (`hist`, `ins`, black box flush, geoprobe, snapshots), one event a day
+  and a `write_budget` health item. Black-box writes after a disconnect and clean-stop saves are
+  never stretched.
+- **Retention** (owner's decision): 31 days of history (35 of insights) on flash or USB, 7 in
+  RAM mode or on the light tier; `history.days` / `insights_days` override.
+
+### Turso layout 2 (plan 17.5)
+
+Layout 1 is `router/schema.sql` plus the `days` table, no router column. Layout 2:
+
+| Table | Change |
+|---|---|
+| `devices`, `router`, `days` | rebuilt: `router TEXT NOT NULL` first, primary key `(router, mac)`, `(router, ts)`, `(router, day)` |
+| `dns`, `flows`, `traffic`, `events` | `ADD COLUMN router TEXT NOT NULL DEFAULT '<old id>'` (existing rows labelled at once; a layout 1 straggler's plain rows get the old router's id) |
+| `meta(k, v)` | new: `layout = 2`, `old_rows_router`, `upgraded_at` |
+| indexes | `dns_router_ts`, `events_router_ts` added |
+
+- `lookout sync test`: reaches the database (`SELECT 1`), reports the layout and this router's
+  id; changes nothing on layout 1 (on layout 2 it switches this router to write layout 2).
+- `lookout sync upgrade [--yes] [--old-rows-router ID]`: prints the plan, advises an export
+  (`turso db shell <db> .dump`), asks for the word `upgrade` unless `--yes`. Takes
+  `<run>/send.lock` (waits for a running `turso-send.sh`), runs one Hrana batch
+  (`BEGIN IMMEDIATE`; every step conditioned on the previous one; `COMMIT`; `ROLLBACK` unless the
+  COMMIT ran), re-inspects, writes `<data>/turso.layout` = 2, rewrites queued batches in
+  `<run>/q` (`convert_queue`: router column and value added, `ON CONFLICT(x)` ->
+  `ON CONFLICT(router, x)`, the `days` upsert gains a fifth argument), unlocks. An empty
+  database gets the layout 2 tables directly. Nothing runs without that command.
+- The queue (`sync/queue.lua`) and the day upload (`insights.cloud`) write layout 1 until
+  `turso.layout` says 2 (Airtel's output stays byte-identical). When the layout changes under a
+  running collector, the next spill converts what is still queued. If another router upgraded a
+  shared database, `turso-send.sh` sees the rejection (`ON CONFLICT clause` / `NOT NULL
+  constraint failed: <t>.router`), writes `turso.layout` = 2 and keeps a day-summary batch for
+  re-sending (other rejected batches go to `q/bad` as before: their plain rows were inserted).
+- The Worker (`worker/src/index.ts`) reads `meta.layout` (cached 5 min). Layout 2: every query
+  has `WHERE router = ?` — `?router=<id>`, else `LOOKOUT_ROUTER` (optional binding in
+  `cloudflare.config.ts`), else the router with the newest day; `/lt/hello` also returns
+  `router` and `routers`. Layout 1 queries are unchanged.
+- Tests: `dev/libsql-standin.py` is a local stand-in (SQLite behind Hrana over HTTP, with
+  `/_reset`, `/_query`, `/_fail` (inject a failing statement) and `/_log`). `dev/test.sh` starts
+  it; `tests/unit/turso_test.lua` migrates a layout 1 database in both images (via
+  `host.docker.internal`): columns and keys, every row kept and labelled, meta, a second
+  router writing the same MAC/ts, the straggler behaviour, a failure late in the batch rolling
+  everything back, consent, an empty database, queued batches rewritten and accepted, a wrong
+  token. `dev/test-worker.mjs` runs the Worker (real Access JWT check with a local key) against
+  the same stand-in in layout 1, 2 and empty. No real database is ever contacted.
+
+### Golden files
+
+The v1 goldens are untouched. The v2 goldens changed by `wan.home_cc: "IN"` (Airtel profile
+`home_cc`), `router.storage[0].mode: "flash"` (pinned in the profile), and
+`router.self.write_budget_bytes`; `doctor.json` lists three more detections (`flows_nlbwmon`,
+`dns_adguard`, `adblock_adguard`, all score 0 on Airtel). The Airtel profile pins
+`adblock = "adblock_hosts"`, `router_id = "airtel"`, `storage_mode = "flash"`, and its
+`flow_bytes = false` quirk keeps coverage off.
+
+### Not verified on real hardware (check on the Jio JIDU6101 with AdGuard Home)
+
+- AdGuard Home's real replies (the fixture is synthetic, shaped from `openapi.yaml` v0.107):
+  `/control/querylog/config` vs the older `/control/querylog_info`, `older_than` paging with a
+  full log, the time format AdGuard writes (fraction digits, offset), `client` for IPv6 clients.
+- That clients really query AdGuard on :53 (`covers_all_clients`), and what dnsmasq does on 54.
+- nlbwmon's JSON on 25.12 (column names, `mac` per row) and whether `nlbw` answers fast enough
+  every 5 ticks on a busy network.
+- Coverage on the MT7986 with software and hardware (WED) offload on and off: how low it goes,
+  whether 300 s windows are stable, and whether `nf_conntrack_acct` is on by default.
+- A USB stick pulled while the collector writes (ext4 and FAT), and the move back.
+- RAM mode snapshot size and time on the router; `tar -z` is busybox there.
+- `openssl s_client` against Turso for `lookout sync test` (same path as `turso-send.sh`).
+- The seek-based geo lookup's speed on the router's flash (about 40 small reads per uncached
+  address).
+
 ## Integration notes (phases 3 + 5)
 
 - **One selector.** `probes/select.lua` is gone; `caps.select` (above) picks every domain, and
@@ -527,6 +637,8 @@ docstring; each turns off one capability so its unavailable state can be checked
 | `airtel_real_test.lua` | The real Airtel capture (`tests/fixtures/airtel-real`): v1 from v2 identical to the legacy collector (oneshot and loop), v2 valid and equal to `tests/golden/airtel-real/`, auto-detected profile, content (LAN br0 only, ppp111, two radios, capture via tcpdump), doctor golden and the profile's pins holding against higher-scored probes, the read-only command list (never a survey or scan), `quirks.wifi_survey`, and the new DNS watcher leaving the captured `dnsmasq.conf` alone. |
 | `capture_test.lua` | `dev/capture-fixtures.sh`: no tool the Airtel busybox lacks, no survey/scan, and a run under the Airtel-like PATH (layout, `df`, the `unknowns.txt` sections). |
 | `redact_test.lua` | `dev/redact-fixture.lua` on a synthetic raw capture with every MAC/DUID/IP/SSID/host-name spelling, and `dev/check-redaction.lua` finding a planted leak without printing it. |
+| `sources_test.lua` | Phase 8: AdGuard time parsing, events, filtering status; `dns_adguard` / `adblock_adguard` / `flows_nlbwmon` detect and use in replay on `generic/jio-adguard`; `caps.select` choices; coverage windows; `doctor.coverage` + `caps.flow_bytes`; `store.lua` mounts, modes, retention, budget, USB loss and return, RAM snapshots; the seek-based geo lookup against a full scan on a random `geo.bin`, `sethome`. |
+| `turso_test.lua` | Layout 2: `plan`, `batch`, `convert_stmt`, the queue's layout 1/2 output; against `dev/libsql-standin.py` (skipped without it): `lookout sync test|upgrade` migration, rollback, consent, empty database, queued batches. |
 
 Package build and install tests are outside `tests/run.lua` (they need the SDK images and procd): `dev/build-packages.sh` then `dev/smoke-packages.sh --tarball`. The tarball smoke runs twice per image, the second time (`smoke-tarball.sh <tgz> airtel-path`) with every lookout script on the Airtel-like PATH: no uhttpd, so it takes the tcpsvd + `httpd.lua` path, with `dev/openwrt-test/tcpsvd-shim.lua` standing in for busybox tcpsvd (the images lack it). Without packages built, run the tarball half by hand: `./build.sh generic-tarball`, then `docker run --rm --init -v "$PWD":/src:ro lookout-test:25.12.6 sh /src/dev/openwrt-test/smoke-tarball.sh /src/dist/lookout.tgz airtel-path`.
 

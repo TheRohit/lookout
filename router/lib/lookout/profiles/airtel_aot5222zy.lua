@@ -18,13 +18,15 @@ local P = {
     isp_name = "Airtel Fiber",          -- state.wan.isp (the dashboard said "Airtel Fiber" before schema v2)
     data_tier = "flash",                -- /tmp/app is the vendor's persistent area, not RAM
     per_device_domains = true,          -- owner's install keeps per-device site lists (public default: off)
+    router_id = "airtel",               -- cloud sync label; the existing Turso rows get it in the layout 2 upgrade
+    storage_mode = "flash",             -- the vendor's persistent area: no USB guard, no RAM mode
   },
   -- the probes this install has always used. system/net/crash are pinned too, so the stock-OpenWrt
   -- probes (system_ubus, net_ubus, crash_ramoops) never take over if the vendor firmware answers
   -- them; dns_setup is off because cf-dns.sh, not UCI, owns the dnsmasq config (the query log is
   -- <run>/dns.log). leases (hosts_leases) and ports (hosts_fdb) stay automatic.
   probes = { system = "system_proc", net = "net_proc", wifi = "wifi_iw", fw = "fw_iptables", hosts = "hosts_neigh",
-             flows = "flows_procfs", dns = "dns_dnsmasq", dns_setup = "none", crash = "crash_pstore" },
+             flows = "flows_procfs", dns = "dns_dnsmasq", dns_setup = "none", crash = "crash_pstore", adblock = "adblock_hosts" },
   board = { model = "AOT5222ZY", soc = "Realtek RTL9607F", fw = "OpenWrt 22.03", vendor = "Airtel" },
   -- registry metadata (plan 16.11): the doctor reports confidence "exact" for a tested profile
   tested = { { firmware = "AOT5222ZY_V1.0.9", lookout = "phase 2", date = "2026-12", by = "owner", status = "works" } },

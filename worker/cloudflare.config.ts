@@ -4,6 +4,8 @@
 //   LOOKOUT_ZONE=example.com                 its zone
 //   LOOKOUT_ACCESS_TEAM=team.cloudflareaccess.com
 //   LOOKOUT_ACCESS_AUD=<the Access application's AUD tag>
+//   LOOKOUT_ROUTER=<router id>               optional: which router's rows to show when the database
+//                                            (layout 2) holds several; default: the newest one
 // Secrets (TURSO_URL, TURSO_TOKEN) go in a .env file passed with --secrets-file.
 import { bindings, defineConfig, triggers } from "cf/config";
 import * as entrypoint from "./src/index.ts" with { type: "cf-worker" };
@@ -20,6 +22,7 @@ export default defineConfig({
     env: {
       ACCESS_TEAM: bindings.text(need("LOOKOUT_ACCESS_TEAM")),
       ACCESS_AUD: bindings.text(need("LOOKOUT_ACCESS_AUD")),
+      ...(process.env.LOOKOUT_ROUTER ? { LOOKOUT_ROUTER: bindings.text(process.env.LOOKOUT_ROUTER) } : {}),
       TURSO_URL: bindings.secret(),
       TURSO_TOKEN: bindings.secret(),
     },

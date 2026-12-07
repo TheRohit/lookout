@@ -27,14 +27,20 @@ when phases 3, 4 and 5 were integrated (see "Integration notes" in `docs/dev-not
    arrive with phase 8.
 2. `setup` has `topology` and `tier` only. `setup.state` (`complete`, ...) needs the onboarding
    wizard (phase 7) and is absent until then (the schema already lists its values).
-3. `health` is always `[]` (placeholder; phase 7 fills it).
+3. `health` is `[]` unless the storage layer (phase 8, `store.lua`) has something to say:
+   `storage_missing` (error: the USB stick holding history is gone, history goes to RAM) and
+   `write_budget` (warn: more than the daily write budget written). The rest arrives with phase 7.
 4. **Resolved.** `wans[]` is emitted when the net probe sees more than one WAN (`net_ubus`);
    `wan` is the primary one, and both share the schema's `wan` definition. `wan.kind` and
    `wan.gateway` are filled when the probe knows them.
-5. `caps.flow_bytes.ok` is always `false`: `coverage_pct` (share of WAN bytes conntrack saw)
-   is not measured yet (phase 8). `why` is `hw_fastpath` when the profile says the hardware
-   fast path hides bytes, otherwise `not_measured`; `offload` is present only when something
-   is known (Airtel: `{ "hardware": true }`).
+5. **Resolved (phase 8).** `caps.flow_bytes.coverage_pct` is measured every 5 minutes
+   (`analytics/coverage.lua`: growth of conntrack bytes on internet-bound connections against
+   growth of the WAN counters over the same scans; a window where the WAN moved less than 5 MB is
+   skipped). `ok` is true only at 90 % or more; then top-level `app_bytes`, `devices[].app_bytes`
+   and `rate_src: "flows"` appear. Below that `why` is `partial_coverage` (30–89 %),
+   `low_coverage` or `acct_off` (`nf_conntrack_acct` off); before the first measurement it stays
+   the offload reason or `not_measured`. A profile whose quirks say the counters are stale
+   (`flow_bytes = false`, Airtel) is never measured and keeps `why: "hw_fastpath"`.
 6. **Resolved** where a bridge FDB exists. Devices that are not Wi-Fi stations of this router
    come from the neighbour table. With `hosts_fdb`, one on a wired bridge port is
    `link = { type: "wired", port }`, with the port's rates (`rate_src: "port"`) when it is alone
@@ -179,10 +185,10 @@ degraded way). The doctor check each one comes from:
 | `wired_hosts` | `hosts.neigh` | | `no_proc_net_arp` |
 | `host_rates` | `wifi.stations`, `hosts.ports` | `wired` (`"port"` or absent) | `no_rate_source` |
 | `flows` | `flows.table` | | `conntrack_unreadable` |
-| `flow_bytes` | `flows.offload` | `coverage_pct` (absent: not measured), `offload { software, hardware, wed }` | `hw_fastpath`, `not_measured`, `no_flows` |
-| `dns` | `dns.source` | `all_clients` (absent: unknown) | `no_dns_source`, `no_dnsmasq`, `logging_off` |
+| `flow_bytes` | `flows.offload` | `coverage_pct` (absent: not measured), `measured` (ts), `offload { software, hardware, wed }` | `hw_fastpath`, `not_measured`, `no_flows`, `partial_coverage`, `low_coverage`, `acct_off` |
+| `dns` | `dns.source` | `all_clients` (absent: unknown; false: AdGuard sees only the router, or anonymises clients) | `no_dns_source`, `no_dnsmasq`, `logging_off`, `no_adguard`, `adguard_auth`, `querylog_off`, `adguard_not_on_53` |
 | `dns_blocked` | `dns` and `adblock` | | `no_dns`, `no_adblock` |
-| `adblock` | `adblock.engine` | `managed` (false: read-only, e.g. AdGuard) | `needs_dnsmasq` |
+| `adblock` | `adblock.engine` | `managed` (false: read-only, AdGuard Home) | `needs_dnsmasq`, `no_adguard` |
 | `block` | `fw.block` | | `iptables_missing` |
 | `capture` | `capture.tool` | | `tcpdump_missing` |
 | `crash` | `crash.pstore` | | `no_pstore`, `pstore_not_mounted` (degraded) |
@@ -205,8 +211,8 @@ degraded way). The doctor check each one comes from:
 | `mem_total_bytes`, `mem_avail_bytes` | int | | `mem_total`, `mem_avail` (kB) |
 | `conntrack` | object | `{ count, max }` connection-tracking entries. | `conntrack`, `conntrack_max` |
 | `cpu_hist`, `mem_hist` | number[] | Recent samples, percent. | `cpu_hist`, `mem_hist` |
-| `storage[]` | array | `{ role: "data" \| "run", path, tier, total_bytes, used_bytes, free_bytes }`; `tier` from config (`flash`, `ram`, ...), absent when unknown. | `flash`, `ramdisk` (kB) |
-| `self` | object | `{ collector_rss_bytes, httpd_rss_bytes, data_bytes, run_bytes, written_today_bytes }`. | `nd { collector_kb, httpd_kb, data_kb, tmp_kb }` (rename-shim: v1 name) |
+| `storage[]` | array | `{ role: "data" \| "run", path, tier, total_bytes, used_bytes, free_bytes }`; `tier` from config (`flash`, `ram`, ...), absent when unknown. The `data` entry has `mode` (`flash` \| `usb` \| `ram`, phase 8 `store.lua`) and `fallback: true` while a missing USB stick has sent history to RAM. | `flash`, `ramdisk` (kB) |
+| `self` | object | `{ collector_rss_bytes, httpd_rss_bytes, data_bytes, run_bytes, written_today_bytes, write_budget_bytes }`. `written_today_bytes` counts writes that reach the storage (in RAM mode only the snapshots); `write_budget_bytes` is the daily budget (`storage.write_budget_mb`). | `nd { collector_kb, httpd_kb, data_kb, tmp_kb }` (rename-shim: v1 name) |
 
 ### `wan`
 
@@ -218,6 +224,7 @@ degraded way). The doctor check each one comes from:
 | `up` | bool | | new |
 | `ip4`, `peer` | string | WAN address and the PPP peer / gateway. | `ip`, `peer` |
 | `isp` | string | `isp_name` from config or profile. | hard-coded in the UI |
+| `home_cc` | string | Home country, ISO 3166 alpha-2: config `home_cc`, else the `geo.bin` country of the WAN's public IPv4 address (not private or CGNAT), else of its global IPv6 address; absent when unknown. The data map's "home". | hard-coded `IN` in the map |
 | `down_bps`, `up_bps` | int | Current rate. | `down`, `up` (Mbps) |
 | `today_rx_bytes`, `today_tx_bytes` | int | Since local midnight. | `today_rx`, `today_tx` |
 | `spark_down_mbps` | number[] | Recent samples, Mbps. | `spark` |
@@ -255,6 +262,7 @@ OpenWrt radio name (`radio0`) with `wifi_hostapd`.
 | `flows` | array | `[[destination, proto, port, bytes, app?]]`, current connections. | `flows` |
 | `using` | object | `apps` `[[app, conns, last_ts, 0]]`, `sites`, `ips`, `p2p` `[port, peers]`, `cast { from, kind }`, `castto { to, kind }`. | `using`, `cast`, `castto` |
 | `mdns` | object | `{ name, model, maker, services[] }` from mDNS answers. | `md { n, m, mf, s }` |
+| `app_bytes` | array | `[[app, bytes]]` today, at most 10, from per-connection byte deltas. Only while `caps.flow_bytes.ok`. | new (phase 8) |
 
 `offline[]`: `{ mac, last_seen, name, ip4, blocked, mdns }` (v1 `last`, `ip`, `md`).
 
@@ -267,9 +275,15 @@ lookoutd applies it on its next tick; the document's `features` shows the value 
 ### `dns`, `adblock`
 
 `dns`: `{ source, logging, all_clients, today: { queries, cached, forwarded, failed, blocked },
-apps: [[app, lookups]] }`. `source` is the DNS probe's `src` (`dnsmasq`, `none`).
+apps: [[app, lookups]] }`. `source` is the DNS probe's `src` (`dnsmasq`, `adguard`, `none`).
 
-`adblock`: `{ on, managed, count, updated, busy, msg, allow[], blocked_today, top: [[domain, hits]] }`.
+`adblock`: `{ on, managed, count, updated, busy, msg, allow[], blocked_today, top: [[domain, hits]], link }`.
+With AdGuard Home (`managed: false`) the card is read-only: `count` is the rules in AdGuard's
+enabled lists, `allow` its `@@||domain^` user rules, `link` its web interface (127.0.0.1 replaced
+by the router's LAN address); the ad block writes answer 400.
+
+`app_bytes` (top level, phase 8): `[[app, bytes]]` today, biggest first, at most 20. Present only
+while `caps.flow_bytes.ok`; otherwise per-app figures stay the estimated shares of `insights`.
 
 ### `feed`, `history`, `days`, `events`
 
@@ -284,7 +298,8 @@ apps: [[app, lookups]] }`. `source` is the DNS probe's `src` (`dnsmasq`, `none`)
 
 - `sync`: `{ on, queued, last_ok, err }` (v1 shape, see deviation 1).
 - `setup`: `{ topology: "router" | "ap" | "unknown", tier: "full" | "standard" | "light" }`.
-- `health`: `[]` (phase 7: `{ id, level: info|warn|error, since, text, fix, action }`).
+- `health`: `[{ id, level: info|warn|error, since, text, fix }]`. Phase 8 raises `storage_missing`
+  and `write_budget`; phase 7 adds the rest and `action`.
 - `vendor`: `{ <cap>: table }`. Airtel: `ssh_guard { ok, listening, iface, type, port, firmware, checked }`.
 
 ## Schema 1 compatibility (`op=state&v=1`)
@@ -572,3 +587,4 @@ cut to two entries and number series to four, keys reordered for reading, `you` 
 | 1 | before the refactor | Airtel-only document (`v: 1`); still served on `op=state&v=1`. |
 | 2 | 3 (2026-12-07) | This document. |
 | 2 | 3 + 5 integration (2026-12-07) | Fields added, no version change: `features`, `wans[]`, wired `link.port` with `rate_src: "port"`, segment roles. |
+| 2 | 8 (2026-12-07) | Fields added, no version change: `wan.home_cc`, `app_bytes`, `devices[].app_bytes`, `router.storage[].mode` / `fallback`, `router.self.write_budget_bytes`, `caps.flow_bytes.measured`, `adblock.link`, `health` items `storage_missing` and `write_budget`, `dns.source` `adguard`, `rate_src` `flows` / `nlbwmon` in use. |

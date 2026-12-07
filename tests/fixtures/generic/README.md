@@ -44,6 +44,21 @@ MT7986A (Filogic 830), MT7531 switch with DSA ports `lan1..3` + `wan`, mt7915e/m
 | `jio-pppoe/cmd/uci_-q_show_{dhcp,firewall}`, `uci_-q_-X_show_dhcp` | stock defaults plus guest zone/pool, `flow_offloading_hw 1`, a static host |
 | `jio-ap/` | the same router as a wired access point: `lan` is `proto dhcp` with the default route, `dhcp.lan.ignore`, `wan` port bridged into `br-lan`, no guest network |
 
+## Synthetic, phase 8 sources (`jio-adguard/`)
+
+`dev/fixtures/gen_phase8.py` copies `jio-pppoe/` and adds what a Jio router running AdGuard Home
+on port 53 and nlbwmon would answer. Every value is invented; the shapes follow the sources below.
+
+| Path | Source of the format |
+|---|---|
+| `jio-adguard/http/GET_http_127.0.0.1_3000_control_status` | AdGuard Home `openapi/openapi.yaml` v0.107, `ServerStatus` (`dns_addresses`, `dns_port`, `http_port`, `protection_enabled`, `running`, `version`) |
+| `jio-adguard/http/..._control_querylog_config` | same, `GetQueryLogConfigResponse` (`enabled`, `interval` in ms, `anonymize_client_ip`, `ignored`) |
+| `jio-adguard/http/..._control_querylog_limit_50` | same, `QueryLog` / `QueryLogItem`: newest first, `oldest`, `time` RFC 3339 with microseconds, `question {class,name,type}`, `answer[] {type,value,ttl}`, `reason` (`NotFilteredNotFound`, `FilteredBlackList`, `NotFilteredError`), `status`, `cached`, `upstream`, `client`, `client_info`, `elapsedMs` (a string), `rules[]` |
+| `jio-adguard/http/..._control_filtering_status` | same, `FilterStatus` (`enabled`, `interval` in hours, `filters[] {enabled,id,last_updated,name,rules_count,url}`, `user_rules[]` with an `@@\|\|domain^` allow rule) |
+| `jio-adguard/cmd/uci_-q_show_dhcp` | jio-pppoe's, with `dhcp.@dnsmasq[0].port='54'` (AdGuard took 53) |
+| `jio-adguard/cmd/nlbw_-c_json_-g_ip_mac`, `fs/usr/sbin/nlbw` | nlbwmon `client.c` JSON output (`{"columns": [...], "data": [[...]]}`; columns `family proto port mac ip conns rx_bytes rx_pkts tx_bytes tx_pkts layer7`), IPv4 and IPv6 rows for one host and an all-zero MAC row |
+| `jio-adguard/fs/proc/net/nf_conntrack`, `fs/proc/sys/net/netfilter/nf_conntrack_{acct,max,count}` | kernel `nf_conntrack_standalone.c` with accounting on (`packets=`/`bytes=` per direction) |
+
 ## Synthetic, other shapes
 
 | Path | Source of the format |

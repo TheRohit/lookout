@@ -1,5 +1,6 @@
 -- analytics/days: the per-day history in <data>/days/YYYY-MM-DD.json (per device: bytes, DNS
--- lookups per domain, app counts, ad block hits). Kept 31 days.
+-- lookups per domain, app counts, ad block hits; `ab` app -> bytes while the connection counters
+-- are usable, analytics/coverage.lua). Kept store.days() days: 31, or 7 in RAM / light tier.
 -- Public:
 --   init(L)          make the dir, load or start today's record
 --   DAY              today's record (replaced at midnight by roll())
@@ -32,7 +33,8 @@ local function savedays()
 end
 local function prunedays()
   local keep = {}
-  for i = 0, 30 do keep[sys.date("%Y-%m-%d", sys.time() - i * 86400) .. ".json"] = true end
+  -- 31 days on flash or USB, 7 in RAM mode or on the light tier (store.lua)
+  for i = 0, require("lookout.store").days() - 1 do keep[sys.date("%Y-%m-%d", sys.time() - i * 86400) .. ".json"] = true end
   for _, f in ipairs(sys.ls(DAYS)) do if not keep[f] then sys.remove(DAYS .. "/" .. f) end end
 end
 

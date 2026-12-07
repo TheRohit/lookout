@@ -164,6 +164,17 @@
                   ]
                 }
               }
+            },
+            "measured": {
+              "anyOf": [
+                {
+                  "$ref": "#/$defs/ts"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "when coverage_pct was last measured"
             }
           }
         },
@@ -332,6 +343,10 @@
             },
             "written_today_bytes": {
               "$ref": "#/$defs/bytes"
+            },
+            "write_budget_bytes": {
+              "$ref": "#/$defs/bytes",
+              "description": "daily write budget (storage.write_budget_mb); over it periodic saves are stretched"
             }
           }
         }
@@ -491,6 +506,13 @@
         },
         "top": {
           "$ref": "#/$defs/count_pair"
+        },
+        "link": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "description": "AdGuard Home's web interface (read-only engine: managed is false)"
         }
       },
       "description": "absent when this router has no ad blocker lookout can show"
@@ -713,6 +735,24 @@
           "type": "boolean"
         }
       }
+    },
+    "app_bytes": {
+      "type": [
+        "array",
+        "null"
+      ],
+      "items": {
+        "type": "array",
+        "prefixItems": [
+          {
+            "type": "string"
+          },
+          {
+            "$ref": "#/$defs/bytes"
+          }
+        ]
+      },
+      "description": "[[app, bytes]] today, biggest first, from per-connection byte deltas; present only while caps.flow_bytes.ok (coverage measured at 90 % or more)"
     }
   },
   "$defs": {
@@ -979,6 +1019,26 @@
         },
         "free_bytes": {
           "$ref": "#/$defs/bytes"
+        },
+        "mode": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "enum": [
+            "flash",
+            "usb",
+            "ram",
+            null
+          ],
+          "description": "role data only: the storage mode (store.lua)"
+        },
+        "fallback": {
+          "type": [
+            "boolean",
+            "null"
+          ],
+          "description": "role data, mode usb: the stick is missing and history is kept in RAM"
         }
       },
       "required": [
@@ -1394,6 +1454,24 @@
         },
         "mdns": {
           "$ref": "#/$defs/mdns"
+        },
+        "app_bytes": {
+          "type": [
+            "array",
+            "null"
+          ],
+          "items": {
+            "type": "array",
+            "prefixItems": [
+              {
+                "type": "string"
+              },
+              {
+                "$ref": "#/$defs/bytes"
+              }
+            ]
+          },
+          "description": "[[app, bytes]] today for this device, at most 10; present only while caps.flow_bytes.ok"
         }
       },
       "required": [
@@ -1600,6 +1678,13 @@
             "boolean",
             "null"
           ]
+        },
+        "home_cc": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "description": "home country (ISO 3166 alpha-2): cfg.home_cc, else the registry country of the WAN's public address (geo.bin); null when unknown"
         }
       }
     }

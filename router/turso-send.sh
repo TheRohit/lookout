@@ -18,7 +18,16 @@ for f in $(ls $Q/*.json 2>/dev/null); do
        openssl s_client -quiet -connect "$H:443" -servername "$H" -CAfile /etc/ssl/certs/ca-certificates.crt -verify_return_error 2>/dev/null | head -c 65536)
   case "$R" in
     "HTTP/1.1 200"*)
-      if echo "$R" | grep -q '"type":"error"'; then mv "$f" $Q/bad/; ls -t $Q/bad/* 2>/dev/null | tail -n +6 | while read -r x; do rm -f "$x"; done
+      if echo "$R" | grep -q '"type":"error"'; then
+        # the database moved to table layout 2 (`lookout sync upgrade` on another router): write
+        # layout 2 from now on (the collector rewrites what is still queued at its next save).
+        # A day-summary batch (*d.json) is only INSERT OR REPLACE, so it is kept and sent again.
+        if [ "$(cat $D/turso.layout 2>/dev/null)" != 2 ] && echo "$R" | grep -q -e 'ON CONFLICT clause' -e 'NOT NULL constraint failed: [a-z]*\.router'; then
+          echo 2 > $D/turso.layout
+          logger -t lookout "the cloud database uses table layout 2; switching"
+          case "$f" in *d.json) break ;; esac
+        fi
+        mv "$f" $Q/bad/; ls -t $Q/bad/* 2>/dev/null | tail -n +6 | while read -r x; do rm -f "$x"; done
         logger -t lookout "turso rejected a batch: $(echo "$R" | grep -o '"message":"[^"]*"' | head -1)"
       else rm -f "$f" $RUN/sent.err; date +%s > $RUN/sent.ok; fi ;;
     *) echo "$(date +%s) $(echo "$R" | head -1)" > $RUN/sent.err; break ;;

@@ -8,6 +8,9 @@
 --   lookout setup --show-token     print the one-time setup code
 --   lookout setup --reset          new setup code, back to setup mode (also "forgot the password")
 --   lookout geo update [--url U] [--sha256 HEX | --no-verify]   download geo.bin to the data dir
+--   lookout geo status             which location database the collector uses
+--   lookout sync test              reach the cloud database (Turso / libSQL), report its table layout
+--   lookout sync upgrade [--yes] [--old-rows-router ID]   layout 2: router column, rebuilt keys (asks first)
 --   lookout logs [-f] [-n N]       the service's log lines
 --   lookout config                 the effective configuration and where each value came from
 --   lookout key [--new]            the dashboard access key
@@ -318,17 +321,112 @@ local function geo_update(a)
   sys.rename(part, dest)
   local st = sys.stat(dest)
   say("saved ", dest, " (", tostring(st and st.size or "?"), " bytes", want and ", checksum verified" or "", ")")
-  -- until the collector reads geo.bin from the data dir (plan phase 8), it looks next to itself
-  if dir ~= BASE and not sys.lstat(BASE .. "/geo.bin") then
-    if okexec(sys.exec("ln -s " .. q(dest) .. " " .. q(BASE .. "/geo.bin") .. " 2>/dev/null")) then say("linked ", BASE, "/geo.bin -> ", dest) end
-  end
+  -- the collector reads <data dir>/geo.bin (analytics/geo.lua, phase 8) and reopens it when
+  -- <run dir>/geo.reload appears; no restart. (Before phase 8 this linked it next to the program.)
   say("Location data: IP Geolocation by DB-IP (https://db-ip.com, CC BY 4.0) and iptoasn (https://iptoasn.com).")
-  say("Restart lookout to load it: ", sys.exists("/etc/init.d/lookout") and "/etc/init.d/lookout restart" or (BASE .. "/stop.sh; " .. BASE .. "/start.sh"))
+  if sys.writef(cfg.run_dir .. "/geo.reload", "1") then say("the collector loads it within a few seconds")
+  else say("Restart lookout to load it: ", sys.exists("/etc/init.d/lookout") and "/etc/init.d/lookout restart" or (BASE .. "/stop.sh; " .. BASE .. "/start.sh")) end
+  return 0
+end
+
+-- lookout geo status: which file the collector uses, its size, age and magic
+local function geo_status()
+  local cfg = cfgload()
+  local p = require("lookout.analytics.geo").path(cfg)
+  if not p then say("no location database (", cfg.data_dir, "/geo.bin); `lookout geo update` downloads it"); return 1 end
+  local st = sys.stat(p)
+  local f = sys.open(p, "rb"); local magic = f and f:read(7); if f then f:close() end
+  say(p, ": ", tostring(st and st.size or "?"), " bytes, ", st and st.mtime and sys.date("%Y-%m-%d", st.mtime) or "?",
+      ", ", (magic == "LKGEO1\n" or magic == "NDGEO1\n") and (magic:sub(1, 6) .. " format") or "NOT a lookout geo database")
+  if p ~= cfg.data_dir .. "/geo.bin" then say("(found next to the program; `lookout geo update` puts the next one in ", cfg.data_dir, ")") end
+  return 0
+end
+
+------------------------------------------------------------------ cloud sync layout (plan 17.5, phase 8)
+-- lookout sync test                 can the database be reached; which table layout it has
+-- lookout sync upgrade [--yes] [--old-rows-router ID]
+--   one transaction: router column everywhere, devices/router/days rebuilt with the router in
+--   the primary key, meta.layout = 2. Asks first (type "upgrade") unless --yes. Rows already in
+--   the database get --old-rows-router (default: this router's id). Queued batches are held
+--   (send lock) and rewritten for the new layout, so none is rejected.
+local function sync_conn()
+  local cfg = cfgload()
+  local LS = require "lookout.sync.libsql"
+  local c, why = LS.conf(cfg)
+  if not c then err("cloud sync is not configured (", cfg.data_dir, "/turso.env): ", why); return nil end
+  return cfg, LS, c
+end
+
+local function layout_text(info)
+  if info.layout == 0 then return "empty (`lookout sync upgrade` creates the layout 2 tables)" end
+  if info.layout >= 2 then return "layout 2 (router column, meta table)" end
+  return "layout 1 (before phase 8): no router column in " .. table.concat(info.missing_router, ", ")
+end
+
+local function sync_test()
+  local cfg, LS, c = sync_conn(); if not cfg then return 1 end
+  local r, why = LS.execute(c, "SELECT 1")
+  if not r then err("cannot reach the database: ", why); return 1 end
+  say("connection: ok (", c.url:gsub("^(https?://[^/]+).*$", "%1"), ")")
+  local info, w2 = LS.inspect(c)
+  if not info then err("cannot read the table layout: ", w2); return 1 end
+  say("tables: ", layout_text(info))
+  say("this router writes layout ", tostring(LS.local_layout(cfg)), "; its id is ", require("lookout.ident").router_id(cfg))
+  if info.layout <= 1 then say("run `lookout sync upgrade` to move to layout 2 (asks before changing anything)")
+  elseif info.layout >= 2 and LS.local_layout(cfg) < 2 then LS.save_layout(cfg, 2); say("now writing layout 2 rows") end
+  return 0
+end
+
+local function hold_send_lock(cfg)
+  local lock = cfg.run_dir .. "/send.lock"
+  for _ = 1, 120 do
+    local pid = tonumber((sys.readf(lock) or ""):match("%d+") or "")
+    if not pid or not sys.kill(pid, 0) then sys.exec("mkdir -p " .. q(cfg.run_dir)); sys.writef(lock, tostring(sys.getpid())); return lock end
+    sys.sleep(1)
+  end
+  return nil
+end
+
+local function sync_upgrade(a)
+  local cfg, LS, c = sync_conn(); if not cfg then return 1 end
+  local ID = require "lookout.ident"
+  local old = a.old_rows_router or ID.router_id(cfg)
+  if not ID.valid(old) then err("not a usable router id: ", tostring(old)); return 2 end
+  local info, why = LS.inspect(c)
+  if not info then err("cannot read the table layout: ", why); return 1 end
+  say("tables: ", layout_text(info))
+  if info.layout >= 2 then LS.save_layout(cfg, 2); say("nothing to do") return 0 end
+  local p = info.layout == 0 and { summary = { "create every table in layout 2" } } or LS.plan(info, old)
+  say("The upgrade will, in one transaction:")
+  for _, l in ipairs(p.summary) do say("  - ", l) end
+  say("  - record layout 2 in a new meta table")
+  if info.layout == 1 then
+    say("Export the database first (for Turso: turso db shell <db> .dump > lookout-backup.sql).")
+    say("Rows already in the database are labelled '", old, "'. If they came from another router, stop and pass --old-rows-router <its id>.")
+  end
+  if not a.yes then
+    io.write("Type upgrade to continue: "); io.flush()
+    local ans = io.read("*l")
+    if ans ~= "upgrade" then say("nothing changed"); return 1 end
+  end
+  local lock = hold_send_lock(cfg)
+  if not lock then err("an upload is still running; try again in a minute"); return 1 end
+  local ok, res = LS.upgrade(c, cfg, old)
+  if not ok then sys.remove(lock); err("upgrade failed, nothing was changed (the transaction was rolled back): ", res); return 1 end
+  local n = LS.convert_queue(cfg.run_dir .. "/q", ID.router_id(cfg))
+  sys.remove(lock)
+  say("done: layout 2", n > 0 and (", " .. n .. " queued batch(es) rewritten") or "")
   return 0
 end
 
 ------------------------------------------------------------------ commands
 local CMD = {}
+
+function CMD.sync(a)
+  if a[1] == "test" or a[1] == "status" then return sync_test() end
+  if a[1] == "upgrade" then return sync_upgrade(a) end
+  err("usage: lookout sync test | lookout sync upgrade [--yes] [--old-rows-router ID]"); return 2
+end
 
 function CMD.version() say("lookout ", version()); return 0 end
 
@@ -402,7 +500,8 @@ function CMD._init_token()
 end
 
 function CMD.geo(a)
-  if a[1] ~= "update" then err("usage: lookout geo update [--url URL] [--sha256 HEX | --no-verify]"); return 2 end
+  if a[1] == "status" then return geo_status() end
+  if a[1] ~= "update" then err("usage: lookout geo update [--url URL] [--sha256 HEX | --no-verify] | lookout geo status"); return 2 end
   return geo_update(a)
 end
 
@@ -493,6 +592,9 @@ local function help()
   say("  doctor [--json]        what was detected on this router and what is missing")
   say("  setup [--show-token | --reset]   setup state and the one-time setup code")
   say("  geo update [--url URL] [--sha256 HEX | --no-verify]   download the location database")
+  say("  geo status                     which location database is in use")
+  say("  sync test                      reach the cloud database, show its table layout")
+  say("  sync upgrade [--yes] [--old-rows-router ID]   move the cloud tables to layout 2 (asks first)")
   say("  logs [-f] [-n N]       recent log lines")
   say("  config                 the effective configuration")
   say("  key [--new]            the dashboard access key")
@@ -514,6 +616,8 @@ local function parse(argv)
     elseif x == "--show-token" then a.show_token = true
     elseif x == "--no-verify" then a.no_verify = true
     elseif x == "--new" then a.new = true
+    elseif x == "--yes" then a.yes = true
+    elseif x == "--old-rows-router" then a.old_rows_router = argv[i + 1]; i = i + 1
     elseif x == "-f" then a.f = true
     elseif x == "--url" or x == "--sha256" or x == "-n" then a[x:gsub("^%-+", "")] = argv[i + 1]; i = i + 1
     elseif x:match("^%-") then a.bad = x

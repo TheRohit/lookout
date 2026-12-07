@@ -4,8 +4,10 @@
 -- Where a server really is comes from geoprobe.lua.
 -- Public:
 --   init(L)
---   geoinit()              load geo.bin (LKGEO1, or NDGEO1 from before the rename)
---   where(ip) -> cc, owner pfx(ip) -> /24 or /48 key
+--   path(cfg) -> where geo.bin is (data dir, else next to the program) | nil
+--   geoinit()              open geo.bin (LKGEO1, or NDGEO1 from before the rename), read its header
+--   where(ip) -> cc, owner pfx(ip) -> /24 or /48 key   (seek-based binary search, small caches)
+--   sethome(wan) -> cc     home country: cfg.home_cc, else the WAN address's country
 --   step(t)                after each conntrack scan (uses insights.q.gb, the bytes per device)
 --   wadd(G, ...) wfix(G)   bytes waiting for a server to be placed, moved once it is
 local sys = require "lookout.sys"
@@ -16,8 +18,8 @@ local US = require "lookout.analytics.using"
 local dns, ct = DNS.dns, US.ct
 
 local M = {}
-local L, cfg, BASE, INS, insq
-function M.init(L_) L, cfg = L_, L_.cfg; BASE = cfg.base; INS, insq = I.INS, I.q end
+local L, cfg, INS, insq
+function M.init(L_) L, cfg = L_, L_.cfg; INS, insq = I.INS, I.q; if cfg.home_cc and cfg.home_cc ~= "" then L.home_cc = cfg.home_cc end end
 
 -- "Where your data goes". geo.bin (dev/build-geodb.py, DB-IP Lite + iptoasn) maps an address to
 -- a country and, for a curated list, the network that owns it. Each device's bytes in an
@@ -27,40 +29,91 @@ function M.init(L_) L, cfg = L_, L_.cfg; BASE = cfg.base; INS, insq = I.INS, I.q
 -- Per day: geo = { v = 2, c = {cc=bytes}, o = {owner=bytes}, ca = {cc={app=bytes}}, dg = {mac={c,o}},
 --   sr = {how placed=bytes}, ai = bytes served from inside the ISP (cfg.isp_org) };
 -- INS.now holds the same for the last interval only.
+-- The file is not loaded: geoinit() reads the header (country and owner names, where each
+-- section starts) and keeps the file open; gfind() binary-searches a section with seek + read
+-- through a small page cache (PAGES pages of PAGE bytes), and where() caches answers per address.
+-- About 40 small reads per uncached lookup instead of 5 MB held in the collector (plan 9.4).
+M.PAGE, M.PAGES, M.CACHE = 4096, 64, 4096
+
+-- where geo.bin is: the data dir (`lookout geo update` puts it there), else next to the program
+-- (installs from before phase 8). nil when neither exists.
+function M.path(c)
+  c = c or cfg
+  for _, d in ipairs({ c.data_dir, c.snapshot_dir, c.base }) do local p = d .. "/geo.bin"; if sys.exists(p) then return p end end
+  return nil
+end
+
+local function u16s(b) local a, c = b:byte(1, 2); return a * 256 + c end
+local function u32s(b, i) i = i or 1; local a, c, d, e = b:byte(i, i + 3); return ((a * 256 + c) * 256 + d) * 256 + e end
+
+-- n bytes at file offset off (0-based), through the page cache
+local function read_at(g, off, n)
+  local out, need = {}, n
+  while need > 0 do
+    local pg = math.floor(off / M.PAGE)
+    local page = g.pages[pg]
+    if not page then
+      if g.npages >= M.PAGES then g.pages, g.npages = {}, 0 end
+      if not g.f:seek("set", pg * M.PAGE) then return nil end
+      page = g.f:read(M.PAGE) or ""
+      g.pages[pg] = page; g.npages = g.npages + 1
+    end
+    local i = off - pg * M.PAGE + 1
+    local chunk = page:sub(i, i + need - 1)
+    if chunk == "" then return nil end
+    out[#out + 1] = chunk
+    need, off = need - #chunk, off + #chunk
+  end
+  return table.concat(out)
+end
+M.read_at = read_at
+
 function M.geoinit()
-  local f = sys.open(BASE .. "/geo.bin", "rb"); if not f then return end
-  local s = f:read("*a"); f:close()
-  local magic = s:sub(1, 7)
-  if magic ~= "LKGEO1\n" and magic ~= "NDGEO1\n" then return end   -- NDGEO1: files built before the rename
-  local function u16(o) local a, b = s:byte(o, o + 1); return a * 256 + b end
-  local function u32(o) local a, b, c, d = s:byte(o, o + 3); return ((a * 256 + b) * 256 + c) * 256 + d end
-  local o, g = 8, { s = s, cc = {}, org = {}, sec = {}, cache = {}, nc = 0 }
-  local n = u16(o); o = o + 2
-  for i = 0, n - 1 do g.cc[i] = s:sub(o + i * 2, o + i * 2 + 1) end; o = o + n * 2
-  n = u16(o); o = o + 2
-  for i = 0, n - 1 do local l = s:byte(o); g.org[i] = s:sub(o + 1, o + l); o = o + 1 + l end
+  if insq.geo and insq.geo.f then pcall(insq.geo.f.close, insq.geo.f) end
+  insq.geo = nil
+  local path = M.path(cfg); if not path then return end
+  local f = sys.open(path, "rb"); if not f then return end
+  local magic = f:read(7)
+  if magic ~= "LKGEO1\n" and magic ~= "NDGEO1\n" then f:close(); return end   -- NDGEO1: files built before the rename
+  local g = { f = f, path = path, cc = {}, org = {}, sec = {}, cache = {}, nc = 0, pages = {}, npages = 0 }
+  local function rd(n) local b = f:read(n); if not b or #b < n then error("geo.bin is cut short") end; return b end
+  local n = u16s(rd(2))
+  local ccs = n > 0 and rd(n * 2) or ""
+  for i = 0, n - 1 do g.cc[i] = ccs:sub(i * 2 + 1, i * 2 + 2) end
+  n = u16s(rd(2))
+  for i = 0, n - 1 do local l = rd(1):byte(); g.org[i] = l > 0 and rd(l) or "" end
   for k = 1, 4 do
     local w = k <= 2 and 4 or 8
-    n = u32(o); o = o + 4
-    g.sec[k] = { n = n, st = o, w = w, va = o + n * w }; o = o + n * w + n
+    n = u32s(rd(4))
+    local st = f:seek("cur")
+    g.sec[k] = { n = n, st = st, w = w, va = st + n * w }
+    if not f:seek("set", st + n * w + n) then error("geo.bin is cut short") end
   end
-  g.u32 = u32; insq.geo = g
+  g.size = f:seek("end")
+  insq.geo = g
 end
 -- last start <= (hi, lo) in section k; returns the value byte
 function M.gfind(k, hi, lo)
-  local g = insq.geo; local x = g.sec[k]; local u32, a, b = g.u32, 1, x.n
+  local g = insq.geo; local x = g.sec[k]; local a, b = 1, x.n
   if b < 1 then return 0 end
+  local function rec(m)
+    local r = read_at(g, x.st + (m - 1) * x.w, x.w); if not r then return nil end
+    return u32s(r, 1), x.w == 8 and u32s(r, 5) or 0
+  end
   while a < b do
-    local m = math.floor((a + b + 1) / 2); local p = x.st + (m - 1) * x.w
-    local h = u32(p); local le = h < hi or (h == hi and (x.w == 4 or u32(p + 4) <= lo))
+    local m = math.floor((a + b + 1) / 2)
+    local h, l = rec(m); if not h then return 0 end
+    local le = h < hi or (h == hi and (x.w == 4 or l <= lo))
     if le then a = m else b = m - 1 end
   end
-  local p = x.st + (a - 1) * x.w; local h = u32(p)
-  if h > hi or (h == hi and x.w == 8 and u32(p + 4) > lo) then return 0 end
-  return g.s:byte(x.va + a - 1)
+  local h, l = rec(a); if not h then return 0 end
+  if h > hi or (h == hi and x.w == 8 and l > lo) then return 0 end
+  local v = read_at(g, x.va + a - 1, 1)
+  return v and v:byte() or 0
 end
 function M.where(ip)
-  local g = insq.geo; local c = g.cache[ip]; if c then return c[1], c[2] end
+  local g = insq.geo; if not g then return nil end
+  local c = g.cache[ip]; if c then return c[1], c[2] end
   local cc, og
   local a, b, c3, d = ip:match("^(%d+)%.(%d+)%.(%d+)%.(%d+)$")
   if a then
@@ -74,9 +127,31 @@ function M.where(ip)
     cc, og = M.gfind(3, hi, lo), M.gfind(4, hi, lo)
   else return nil end
   cc, og = g.cc[cc] or "--", g.org[og] or ""
-  if g.nc > 20000 then g.cache, g.nc = {}, 0 end
+  if g.nc >= M.CACHE then g.cache, g.nc = {}, 0 end
   g.cache[ip] = { cc, og }; g.nc = g.nc + 1
   return cc, og
+end
+
+-- the home country: config (home_cc), else the registry country of the WAN's public address
+-- (IPv4 unless it is private or CGNAT, else the global IPv6 address). Sets insq.home (server
+-- placement) and L.home_cc (state wan.home_cc, the data map's "home").
+local function public4(ip)
+  local a, b = ip:match("^(%d+)%.(%d+)%.")
+  a, b = tonumber(a), tonumber(b)
+  if not a then return false end
+  return not (a == 10 or a == 127 or (a == 172 and b >= 16 and b < 32) or (a == 192 and b == 168) or (a == 100 and b >= 64 and b < 128) or (a == 169 and b == 254))
+end
+function M.sethome(wan)
+  local cc = cfg.home_cc
+  if (not cc or cc == "") and insq.geo and type(wan) == "table" then
+    local ip = type(wan.ip4) == "string" and wan.ip4:match("^[%d%.]+$") and public4(wan.ip4) and wan.ip4 or nil
+    local c
+    if ip then c = M.where(ip) end
+    if (not c or c == "--") and type(wan.ip6) == "string" and wan.ip6:match("^[23]") then c = M.where(require("lookout.util").full6(wan.ip6)) end
+    if c and c ~= "--" then cc = c end
+  end
+  if cc and cc ~= "" then insq.home = cc; L.home_cc = cc end
+  return L.home_cc
 end
 function M.pfx(ip) return ip:match("^(%d+%.%d+%.%d+)%.") or ip:sub(1, 14) end
 -- Traffic counted while its server was still unchecked goes to "Couldn't place" (?M). G.w keeps,
