@@ -24,19 +24,20 @@ local BASE = os.getenv("LOOKOUT_BASE") or HERE
 if not package.path:find(HERE .. "/lib/?.lua", 1, true) then package.path = HERE .. "/lib/?.lua;" .. package.path end
 local sys = require "lookout.sys"
 local jsonc = sys.json
-local cfg = require("lookout.config").load({ base = BASE, quick = true })
+local RUNTIME = require("lookout.runtime").open(BASE, { quick = true })
+local cfg = RUNTIME.cfg
 require("lookout.store").attach(cfg)   -- the collector's storage mode: RAM data dir, or a missing USB stick's redirect
 local DATA = cfg.data_dir
 local RUN = cfg.run_dir
 -- helper scripts need the paths when they are not the defaults (as in lookoutd.lua)
-local SCRIPTENV = (RUN ~= "/tmp/lookout" and ("LOOKOUT_RUN=" .. RUN .. " ") or "") .. (DATA ~= BASE .. "/data" and ("LOOKOUT_DATA=" .. DATA .. " ") or "")
+local SCRIPTENV = RUNTIME.scriptenv
 
 local readf, writef = sys.readf, sys.writef
 local function loadjson(p) return sys.loadjson(p, {}) end
 
 -- the probe object the collector chose for a domain (plan section 4)
 local ACT = require "lookout.actions"
-local probe = ACT.prober(cfg, BASE, SCRIPTENV)
+local function probe(dom) return RUNTIME:probe(dom) end
 local SPOOLED, act   -- set once the caller is signed in (below)
 -- MAC of a LAN address from the neighbour table
 local function mac_of(ip)

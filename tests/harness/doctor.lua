@@ -12,10 +12,8 @@ sys.setup({ own = { BASE = base, RUN = run } })
 local cfg = require("lookout.config").load({ base = base })
 if cfg.run_dir ~= run then sys.add_own("RUN", cfg.run_dir) end
 if cfg.data_dir:sub(1, #base + 1) ~= base .. "/" then sys.add_own("DATA", cfg.data_dir) end
-local VENDOR = {}
-for _, m in ipairs(cfg.vendor or {}) do local ok, v = pcall(require, m); if ok and type(v) == "table" then VENDOR[#VENDOR + 1] = v end end
-local function vcall(fn, ...) for _, v in ipairs(VENDOR) do if v[fn] then local a, b = v[fn](...); if a ~= nil then return a, b end end end end
+local RT = require("lookout.runtime").open(base, { cfg = cfg })
 local D = require "lookout.doctor"
-local rep = D.run({ cfg = cfg, vcall = vcall, vendor = VENDOR, base = base, scriptenv = "", probes = {} })
+local rep = RT:doctor()
 if sys.getenv("LOOKOUT_DOCTOR_TEXT") == "1" then io.write(D.text(rep))
 else io.write(sys.json.stringify(rep)) end

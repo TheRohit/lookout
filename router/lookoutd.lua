@@ -35,6 +35,8 @@ do
   if cfg.data_dir:sub(1, #base + 1) ~= base .. "/" then sys.add_own("DATA", cfg.data_dir) end
   if cfg.snapshot_dir and cfg.snapshot_dir:sub(1, #base + 1) ~= base .. "/" then sys.add_own("SNAP", cfg.snapshot_dir) end
 end
+-- vendor modules, their hooks, the helper-script environment, the doctor (runtime.lua)
+local RUNTIME = require("lookout.runtime").open(cfg.base, { cfg = cfg })
 
 -- start over in place (same pid: procd and the tarball's pid file keep following it), after setup
 local function restart_self() return sys.reexec(arg and arg[-1] or "lua", arg and arg[0] or (cfg.base .. "/lookoutd.lua")) end
@@ -52,9 +54,8 @@ if not sys.replay and not cfg.oneshot then
   if MIGRATED.status == "failed" then io.stderr:write("lookout: settings migration failed: " .. tostring(MIGRATED.why) .. "\n") end
   for _, n in ipairs(MIGRATED.notes or {}) do io.stderr:write("lookout: settings: " .. n .. "\n") end
   if not require("lookout.config").setup_complete(cfg) then
-    local senv = (cfg.run_dir ~= "/tmp/lookout" and ("LOOKOUT_RUN=" .. cfg.run_dir .. " ") or "") .. (cfg.data_dir ~= cfg.base .. "/data" and ("LOOKOUT_DATA=" .. cfg.data_dir .. " ") or "")
     local res = SETUPD.serve({ cfg = cfg, base = cfg.base, run = cfg.run_dir, ticks = cfg.ticks, doctor = function()
-      local okd, rep, pr = pcall(require("lookout.doctor").run, { cfg = cfg, vcall = function() end, vendor = {}, base = cfg.base, scriptenv = senv, probes = {} })
+      local okd, rep, pr = pcall(RUNTIME.doctor, RUNTIME)
       if okd then return rep, pr end
       io.stderr:write("lookout: doctor: " .. tostring(rep) .. "\n")
     end })
@@ -73,12 +74,10 @@ local TICK    = cfg.tick_active   -- seconds per cycle while someone has the das
 local IDLE    = cfg.tick_idle     -- seconds per cycle when nobody is looking (history, DNS and logs keep going)
 local VIEWF   = RUN .. "/viewer"  -- api.lua touches this on every dashboard poll
 -- vendor modules of the profile (hooks: init, tick, reboots, crash_where, disconnect_mac)
-local VENDOR = {}
-for _, m in ipairs(cfg.vendor or {}) do local ok, v = pcall(require, m); if ok and type(v) == "table" then VENDOR[#VENDOR + 1] = v end end
+local VENDOR, vcall = RUNTIME.vendor, RUNTIME.vcall
 local CONFIG = require "lookout.config"
-local function vcall(fn, ...) for _, v in ipairs(VENDOR) do if v[fn] then local r1_, r2_ = v[fn](...); if r1_ ~= nil then return r1_, r2_ end end end end
 -- the environment the helper scripts (adblock.sh, turso-send.sh) need when paths are not the defaults
-local SCRIPTENV = (RUN ~= "/tmp/lookout" and ("LOOKOUT_RUN=" .. RUN .. " ") or "") .. (DATA ~= BASE .. "/data" and ("LOOKOUT_DATA=" .. DATA .. " ") or "")
+local SCRIPTENV = RUNTIME.scriptenv
 
 local now, readf, writef, loadjson, sleep = sys.now, sys.readf, sys.writef, sys.loadjson, sys.sleep
 local function viewing() local st = sys.stat(VIEWF); return st ~= nil and sys.time() - st.mtime < 30 end
@@ -122,8 +121,7 @@ local L = { cfg = cfg, SCRIPTENV = SCRIPTENV, vcall = vcall, VENDOR = VENDOR, pe
 -- the probes chosen at start stay (a different choice needs a restart).
 local PR
 local function run_doctor()
-  local ok, rep, probes = pcall(DOC.run, { cfg = cfg, vcall = vcall, vendor = VENDOR, base = BASE, scriptenv = SCRIPTENV, probes = {},
-                                            coverage = COV.state() })
+  local ok, rep, probes = pcall(RUNTIME.doctor, RUNTIME, { coverage = COV.state() })
   if not ok then io.stderr:write("lookout: doctor: " .. tostring(rep) .. "\n"); return end
   L.report, L.caps = rep, CAPS.reduce(rep)
   ST.state.tier = rep.tier
@@ -439,7 +437,7 @@ if not sys.replay then
   SPATHS = SETUPD.paths(cfg)
   -- the dashboard's write actions, queued by api.lua when it runs unprivileged (package install)
   HANDLERS = require("lookout.actions").new({ cfg = cfg, base = BASE, data = DATA, run = RUN, scriptenv = SCRIPTENV,
-                                              probe = function(dom) return PR[dom] end })
+                                              probe = function(dom) return RUNTIME:probe(dom) end })
   for k, v in pairs(SETUPD.handlers({ cfg = cfg, base = BASE, run = RUN, refresh = run_doctor,
                                       report = function() return L.report or {} end, probes = function() return L.probes or {} end })) do HANDLERS[k] = v end
   -- remote access: long work starts as remote-job.lua in the background

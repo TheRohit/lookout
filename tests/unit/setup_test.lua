@@ -314,9 +314,10 @@ local base = os.getenv("LOOKOUT_BASE")
 sys.setup({ own = { BASE = base } })
 local cfg = require("lookout.config").load({ base = base })
 local SD = require "lookout.setupd"
+local RT = require("lookout.runtime").open(base, { cfg = cfg })
 local report, probes
 local function refresh()
-  report, probes = require("lookout.doctor").run({ cfg = cfg, vcall = function() end, vendor = {}, base = base, scriptenv = "", probes = {} })
+  report, probes = RT:doctor()
   sys.writef(cfg.run_dir .. "/doctor.json", sys.json.stringify(report))
 end
 refresh()

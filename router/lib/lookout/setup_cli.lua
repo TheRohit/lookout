@@ -28,9 +28,9 @@ function M.password()
   return c and c:sub(1, 20):lower() or nil
 end
 
+-- the doctor as lookoutd runs it, vendor hooks included (runtime.lua)
 local function detect(cfg, base)
-  local senv = (cfg.run_dir ~= "/tmp/lookout" and ("LOOKOUT_RUN=" .. cfg.run_dir .. " ") or "") .. (cfg.data_dir ~= base .. "/data" and ("LOOKOUT_DATA=" .. cfg.data_dir .. " ") or "")
-  local rep, probes = require("lookout.doctor").run({ cfg = cfg, vcall = function() end, vendor = {}, base = base, scriptenv = senv, probes = {} })
+  local rep, probes = require("lookout.runtime").open(base, { cfg = cfg }):doctor()
   local inv = SETUP.inventory({ cfg = cfg, probes = probes, report = rep, base = base })
   return rep, probes, inv
 end
