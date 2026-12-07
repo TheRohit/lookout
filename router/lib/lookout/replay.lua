@@ -5,7 +5,7 @@
 -- Fixture folder layout:
 --   clock                      start time, Unix seconds (default 1796488800)
 --   fs/<absolute path>         a system file, e.g. fs/proc/net/dev
---   cmd/<mangled command>      a command's stdout, e.g. cmd/iw_dev_wlan0_station_dump
+--   cmd/<mangled command>      a command's stdout, e.g. cmd/iw_dev_phy0-ap0_station_dump
 --   data/  run/                copied into the data and run dirs by the test runner
 --   frames/<n>/fs|cmd/...      overrides for tick n (n = 1 + number of sleeps so far).
 --                              A frame holds only what changed; lookups fall back to the

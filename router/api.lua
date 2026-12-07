@@ -1,17 +1,24 @@
 #!/usr/bin/lua
--- netdash API (run by httpd.lua with CGI-style env). Every call needs the access key in the
--- nd_key cookie. Ops: state, day, ins, wifi, wifi_save, wifi_del, pcap, rename, block, unblock, capture,
+-- lookout API (run by httpd.lua with CGI-style env). Every call needs the access key in the
+-- lookout_key cookie. Ops: state, day, ins, wifi, wifi_save, wifi_del, pcap, rename, block, unblock, capture,
 -- adblock, adblock_update, adblock_allow.
-local jsonc = require "luci.jsonc"
-local BASE = os.getenv("ND_BASE") or "/tmp/app/netdash"
-local DATA = BASE .. "/data"
-local RUN = "/tmp/netdash"
+local HERE = (debug.getinfo(1, "S").source:match("^@(.*)/api%.lua$")) or "."
+local BASE = os.getenv("LOOKOUT_BASE") or HERE
+if not package.path:find(HERE .. "/lib/?.lua", 1, true) then package.path = HERE .. "/lib/?.lua;" .. package.path end
+local sys = require "lookout.sys"
+local jsonc = sys.json
+local cfg = require("lookout.config").load({ base = BASE, quick = true })
+local DATA = cfg.data_dir
+local RUN = cfg.run_dir
+-- helper scripts need the paths when they are not the defaults (as in lookoutd.lua)
+local SCRIPTENV = (RUN ~= "/tmp/lookout" and ("LOOKOUT_RUN=" .. RUN .. " ") or "") .. (DATA ~= BASE .. "/data" and ("LOOKOUT_DATA=" .. DATA .. " ") or "")
 
-local function readf(p) local f = io.open(p, "r"); if not f then return nil end; local d = f:read("*a"); f:close(); return d end
-local function writef(p, d) local t = p .. ".tmp"; local f = io.open(t, "w"); if not f then return false end; f:write(d); f:close(); os.rename(t, p); return true end
-local function loadjson(p) local ok, v = pcall(jsonc.parse, readf(p) or ""); return (ok and type(v) == "table") and v or {} end
+local readf, writef = sys.readf, sys.writef
+local function loadjson(p) return sys.loadjson(p, {}) end
+local setcookie   -- rename-shim (one release): a browser that still sends nd_key gets lookout_key
 local function out(code, obj, ctype)
-  io.write("Status: " .. code .. "\r\nContent-Type: " .. (ctype or "application/json") .. "\r\nCache-Control: no-store\r\n\r\n")
+  io.write("Status: " .. code .. "\r\nContent-Type: " .. (ctype or "application/json") .. "\r\nCache-Control: no-store\r\n" ..
+           (setcookie and ("Set-Cookie: " .. setcookie .. "\r\n") or "") .. "\r\n")
   io.write(type(obj) == "string" and obj or jsonc.stringify(obj))
 end
 local function q(name)
@@ -23,9 +30,13 @@ local function validmac(m) return m and m:match("^%x%x:%x%x:%x%x:%x%x:%x%x:%x%x$
 
 -- auth
 local key = (readf(DATA .. "/key") or ""):gsub("%s", "")
-local ck = (os.getenv("HTTP_COOKIE") or ""):match("nd_key=([^;%s]+)")
+local cookies = os.getenv("HTTP_COOKIE") or ""
+local ck = cookies:match("lookout_key=([^;%s]+)")
+local old = not ck and cookies:match("%f[%w_]nd_key=([^;%s]+)")   -- rename-shim: accepted for one release
+ck = ck or old
 ck = ck and ck:gsub("%%(%x%x)", function(h) return string.char(tonumber(h, 16)) end)
 if key == "" or ck ~= key then return out("401 Unauthorized", { error = "key" }) end
+if old then setcookie = "lookout_key=" .. old .. "; Path=/; Max-Age=31536000; SameSite=Strict" end
 
 local op = q("op") or "state"
 local method = os.getenv("REQUEST_METHOD") or "GET"
@@ -38,11 +49,10 @@ end
 if op == "state" then
   -- mark that someone is watching; the collector speeds up from 10 s to 2 s cycles and
   -- writes fresh state within about a second, so wait briefly instead of serving old data
-  local fs = require "nixio.fs"
-  local vf = io.open(RUN .. "/viewer", "w"); if vf then vf:close() end
-  local st = fs.stat(RUN .. "/state.json")
-  if st and os.time() - st.mtime > 4 then
-    for _ = 1, 25 do require("nixio").nanosleep(0, 1e8); local n = fs.stat(RUN .. "/state.json"); if n and n.mtime ~= st.mtime then break end end
+  sys.touch(RUN .. "/viewer")
+  local st = sys.stat(RUN .. "/state.json")
+  if st and sys.time() - st.mtime > 4 then
+    for _ = 1, 25 do sys.sleep(0.1); local n = sys.stat(RUN .. "/state.json"); if n and n.mtime ~= st.mtime then break end end
   end
   local s = readf(RUN .. "/state.json")
   if not s then return out("503 Service Unavailable", { error = "collector not running" }) end
@@ -60,13 +70,13 @@ if op == "day" then
   return out("200 OK", s)
 end
 
--- Insights rollups (see "insights" in collector.lua): the /tmp copy is the freshest
+-- Insights rollups (see "insights" in lookoutd.lua): the /tmp copy is the freshest
 if op == "ins" then
   local s = readf(RUN .. "/ins.json") or readf(DATA .. "/ins.json")
   if not s then return out("404 Not Found", { error = "no insights yet" }) end
   -- the map page asks with map=1: the collector measures server locations only while it's open
   if q("map") == "1" then
-    local f = io.open(RUN .. "/mapview", "w"); if f then f:close() end
+    sys.touch(RUN .. "/mapview")
     local pq = readf(RUN .. "/probe.json")
     if pq and pq:match("^{[%w\":,]*}$") then s = s:gsub("^{", '{"pq":' .. pq .. ',', 1) end
   end
@@ -94,7 +104,7 @@ if op == "wifi" or op == "wifi_save" or op == "wifi_del" then
     local r = W.rooms[i]; if type(r.r) ~= "table" then r.r = {} end
     if body.only then  -- adding a room without a reading yet
     else r.r[band] = { sig = math.floor(sig + .5), link = link and math.floor(link) or nil, rt = rt and math.floor(rt * 10 + .5) / 10 or nil,
-                     dev = validmac(body.dev), t = os.time() } end
+                     dev = validmac(body.dev), t = sys.time() } end
     writef(wf, jsonc.stringify(W))
     return out("200 OK", W)
   end
@@ -112,13 +122,13 @@ if op == "wifi" or op == "wifi_save" or op == "wifi_del" then
     mac = validmac(mac)
     if mac then
       res.mac = mac
-      for _, ifn in ipairs({ "wlan0", "wlan1" }) do
-        local p = io.popen("iw dev " .. ifn .. " station get " .. mac .. " 2>/dev/null"); local o = p:read("*a"); p:close()
+      for _, ifn in ipairs(cfg.wifi or {}) do
+        local o = sys.sh("iw dev " .. ifn .. " station get " .. mac)
         local sig = tonumber(o:match("\n%s*signal:%s*(%-?%d+)") or "")
         if sig then
-          local p2 = io.popen("iw dev " .. ifn .. " info 2>/dev/null"); local inf = p2:read("*a"); p2:close()
+          local inf = sys.sh("iw dev " .. ifn .. " info")
           local mhz = tonumber(inf:match("channel %d+ %((%d+) MHz") or "")
-          res.sta = { sig = sig, avg = tonumber(o:match("signal avg:%s*(%-?%d+)") or ""), band = mhz and (mhz > 4000 and "5" or "2.4") or (ifn == "wlan1" and "5" or "2.4"),
+          res.sta = { sig = sig, avg = tonumber(o:match("signal avg:%s*(%-?%d+)") or ""), band = mhz and (mhz > 4000 and "5" or "2.4") or (cfg.wifi_band and cfg.wifi_band[ifn] or "2.4"),
             ssid = inf:match("ssid ([^\n]+)"), link = tonumber(o:match("tx bitrate:%s*([%d%.]+)") or ""), rx = tonumber(o:match("rx bitrate:%s*([%d%.]+)") or ""),
             txp = tonumber(o:match("tx packets:%s*(%d+)") or ""), txr = tonumber(o:match("tx retries:%s*(%d+)") or ""),
             idle = tonumber(o:match("inactive time:%s*(%d+)") or "") }
@@ -144,10 +154,10 @@ if method ~= "POST" then return out("405 Method Not Allowed", { error = "POST re
 
 -- ad blocker: adblock {on}, adblock_update {}, adblock_allow {domain, allow}
 if op == "adblock" or op == "adblock_update" or op == "adblock_allow" then
-  local function run(cmd) os.execute(BASE .. "/adblock.sh " .. cmd .. " </dev/null >/dev/null 2>&1 &") end
+  local function run(cmd) sys.exec(SCRIPTENV .. BASE .. "/adblock.sh " .. cmd .. " </dev/null >/dev/null 2>&1 &") end
   if op == "adblock" then
     local on = body.on == true
-    if on then writef(DATA .. "/adblock.on", "1") else os.remove(DATA .. "/adblock.on") end
+    if on then writef(DATA .. "/adblock.on", "1") else sys.remove(DATA .. "/adblock.on") end
     run(on and "on" or "off"); writef(RUN .. "/reload", "1")
     return out("200 OK", { ok = true, on = on })
   end
@@ -175,16 +185,18 @@ end
 
 if op == "block" or op == "unblock" then
   local b = loadjson(DATA .. "/blocked.json")
-  local rule = "NETDASH_BLOCK -m mac --mac-source " .. mac .. " -j DROP"
+  local rule = (cfg.fw_chain or "LOOKOUT_BLOCK") .. " -m mac --mac-source " .. mac .. " -j DROP"
   if op == "block" then
     b[mac] = true
-    os.execute("iptables -C " .. rule .. " 2>/dev/null || iptables -A " .. rule)
-    os.execute("ip6tables -C " .. rule .. " 2>/dev/null || ip6tables -A " .. rule)
+    sys.exec("iptables -C " .. rule .. " 2>/dev/null || iptables -A " .. rule)
+    sys.exec("ip6tables -C " .. rule .. " 2>/dev/null || ip6tables -A " .. rule)
     -- kick it off Wi-Fi so flows already in the hardware fast path are dropped too
-    os.execute("iw dev wlan0 station del " .. mac .. " 2>/dev/null; iw dev wlan1 station del " .. mac .. " 2>/dev/null")
+    local del = {}
+    for _, ifn in ipairs(cfg.wifi or {}) do del[#del + 1] = "iw dev " .. ifn .. " station del " .. mac .. " 2>/dev/null" end
+    if #del > 0 then sys.exec(table.concat(del, "; ")) end
   else
     b[mac] = nil
-    os.execute("while iptables -D " .. rule .. " 2>/dev/null; do :; done; while ip6tables -D " .. rule .. " 2>/dev/null; do :; done")
+    sys.exec("while iptables -D " .. rule .. " 2>/dev/null; do :; done; while ip6tables -D " .. rule .. " 2>/dev/null; do :; done")
   end
   writef(DATA .. "/blocked.json", jsonc.stringify(b)); touch()
   return out("200 OK", { ok = true, blocked = b[mac] or false })
@@ -192,10 +204,10 @@ end
 
 if op == "capture" then
   local ip = tostring(body.ip or "")
-  if not ip:match("^192%.168%.1%.%d+$") then return out("400 Bad Request", { error = "ip" }) end
+  if not (cfg.lan4 and ip:match(cfg.lan4 .. "[%d%.]+$") and ip:match("^%d+%.%d+%.%d+%.%d+$")) then return out("400 Bad Request", { error = "ip" }) end
   local id = mac:gsub(":", "")
   local f = RUN .. "/cap-" .. id .. ".pcap"
-  os.execute("rm -f " .. RUN .. "/cap-*.pcap; (tcpdump -i br0 -s 256 -c 30000 -U -w " .. f .. " host " .. ip ..
+  sys.exec("rm -f " .. RUN .. "/cap-*.pcap; (tcpdump -i " .. cfg.lan .. " -s 256 -c 30000 -U -w " .. f .. " host " .. ip ..
              " >/dev/null 2>&1 & P=$!; sleep 30; kill $P 2>/dev/null) </dev/null >/dev/null 2>&1 &")
   return out("200 OK", { ok = true, ready_in = 31, file = "cap-" .. id .. ".pcap" })
 end

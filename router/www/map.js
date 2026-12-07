@@ -4,7 +4,7 @@
    collector.lua). Shares are of estimated data: each device's bytes are split across the
    services it has open. */
 (() => {
-const L = window.LK, W = typeof ND_WORLD !== 'undefined' ? ND_WORLD : null; if (!L || !W) return;
+const L = window.LK, W = typeof LOOKOUT_WORLD !== 'undefined' ? LOOKOUT_WORLD : null; if (!L || !W) return;
 const $ = id => document.getElementById(id), esc = L.esc;
 L.menus = L.menus || {};
 const M = { data: null, at: 0, busy: false, err: '', when: 'today', dev: null, sig: '', G: { lam: 78, phi: 18 }, cloud: null, hist: null, herr: '' };

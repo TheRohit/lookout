@@ -1,12 +1,13 @@
 #!/usr/bin/lua
--- netdash web handler. busybox tcpsvd runs one copy per connection with the
--- socket on stdin/stdout:  tcpsvd 192.168.1.1 8080 lua httpd.lua
+-- lookout web handler for firmware without uhttpd. busybox tcpsvd runs one copy per
+-- connection with the socket on stdin/stdout:  tcpsvd <lan ip> 8080 lua httpd.lua
 -- Serves www/ as static files and /api/x through api.lua (in-process).
--- The firmware's mini_httpd is patched (vendor routes, referer checks, forced
--- CSP), so netdash doesn't use it.
+-- Some vendor firmware ships a patched mini_httpd (vendor routes, referer checks, forced
+-- CSP), so lookout doesn't use it. A standalone helper: it talks to the socket with nixio
+-- directly (the sys.lua rule covers lookoutd.lua, api.lua and lib/lookout/).
 local nixio = require "nixio"
 local fs = require "nixio.fs"
-local BASE = os.getenv("ND_BASE") or "/tmp/app/netdash"
+local BASE = os.getenv("LOOKOUT_BASE") or (debug.getinfo(1, "S").source:match("^@(.*)/httpd%.lua$")) or "."
 local WWW = BASE .. "/www"
 
 local function send(code, hdrs, body)

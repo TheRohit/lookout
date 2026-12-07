@@ -1,11 +1,11 @@
 #!/bin/sh
-# netdash ad blocker: blocks ad and malware domains for every device by having
+# lookout ad blocker: blocks ad and malware domains for every device by having
 # dnsmasq answer them with 0.0.0.0 (IPv4) and :: (IPv6).
 # List: StevenBlack Unified hosts (ads + malware), ~80k domains, refreshed daily.
 # dnsmasq reads $ACT through addn-hosts and re-reads it on SIGHUP, so turning
 # it on/off or updating never restarts DNS (a reload is ~1 s of dnsmasq CPU).
 # usage: adblock.sh on | off | apply | update
-B=${ND_BASE:-/tmp/app/netdash}; D=$B/data; R=${ND_RUN:-/tmp/netdash}
+B=${LOOKOUT_BASE:-$(cd "$(dirname "$0")" && pwd)}; D=${LOOKOUT_DATA:-$B/data}; R=${LOOKOUT_RUN:-/tmp/lookout}
 URL=https://raw.githubusercontent.com/StevenBlack/hosts/master/hosts
 LIST=$D/adblock.list     # last good download, one domain per line (flash)
 ALLOW=$D/adblock.allow   # domains you unblocked, one per line
@@ -18,7 +18,7 @@ st() {  # st <busy 0|1> <message>
   printf 'count=%s\nupdated=%s\nbusy=%s\nmsg=%s\n' "$(cat $R/adblock.count 2>/dev/null || echo 0)" \
     "$(cat $D/adblock.updated 2>/dev/null)" "$1" "$2" > $ST.tmp && mv -f $ST.tmp $ST
 }
-hup() { [ -n "$ND_NOHUP" ] && return; for p in $(pidof dnsmasq); do kill -HUP $p; done; }
+hup() { [ -n "$LOOKOUT_NOHUP" ] && return; for p in $(pidof dnsmasq); do kill -HUP $p; done; }
 
 apply() {
   if [ -f $D/adblock.on ] && [ -s $LIST ]; then
@@ -47,7 +47,7 @@ update() {
     fi
   fi
   rm -f $R/adblock.dl $R/adblock.new $LOCK
-  logger -t netdash "adblock: list download failed"
+  logger -t lookout "adblock: list download failed"
   apply "Could not download the block list.$([ -s $LIST ] && echo ' Still using the last good copy.')"
 }
 

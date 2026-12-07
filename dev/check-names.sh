@@ -1,0 +1,33 @@
+#!/bin/sh
+# Repository guards (plan sections 2 and 12.2), run by dev/test.sh:
+#  1. the old name (netdash, NETDASH, nd_, ND_) appears only in the rename tooling, its tests,
+#     the frozen v1 reference and lines marked "rename-shim" (the compatibility shims)
+#  2. Airtel-only strings appear in router/ code only inside the Airtel profile and vendor/airtel/
+#     (router/www/ is phase 4: the UI takes "Airtel" from wan.isp then)
+#  3. only sys.lua touches the OS: no nixio/jsonc require, io.popen or os.execute elsewhere in
+#     lookoutd.lua, api.lua or lib/lookout/ (httpd.lua and probe.lua are standalone socket helpers)
+set -u
+cd "$(dirname "$0")/.."
+rc=0
+files() { git ls-files -co --exclude-standard "$@" | while read -r f; do [ -f "$f" ] && echo "$f"; done; }
+report() { echo "check-names: $1"; printf '%s\n' "$2" | sed 's/^/  /'; rc=1; }
+
+OLDNAME='netdash|NETDASH|(^|[^A-Za-z0-9_])(nd_|ND_)'
+# the script's own name (rename-from-netdash.sh) is fine anywhere
+hits=$(files | grep -vE '^(tests/legacy/|tests/golden/)' |
+  grep -vE '^(docs/plan-generic-openwrt\.md|dev/check-names\.sh|tests/harness/legacy\.lua|tests/unit/golden_test\.lua|tests/unit/rename_test\.lua|tests/unit/api_test\.lua|router/lib/lookout/vendor/airtel/tarball/rename-from-netdash\.sh|dev/mockups/(home|new-views)\.html|router/geo\.bin|docs/.*\.png)$' |
+  while read -r f; do sed 's/rename-from-netdash//g' "$f" | grep -nIE "$OLDNAME" 2>/dev/null | grep -v 'rename-shim' | sed "s|^|$f:|"; done)
+[ -z "$hits" ] || report "old name outside the rename tooling (mark shims with rename-shim)" "$hits"
+
+AIRTEL='ppp111|br0|192\.168\.1\.|ccctest|rtk_wifi6|wlan0|wlan1|RTW|Airtel|/tmp/app'
+hits=$(files 'router/*.lua' 'router/*.sh' 'router/lib/*' | grep -vE '^router/lib/lookout/(profiles/airtel_aot5222zy\.lua|vendor/airtel/)' |
+  while read -r f; do grep -nE "$AIRTEL" "$f" | sed "s|^|$f:|"; done)
+[ -z "$hits" ] || report "Airtel-only strings outside profiles/airtel_aot5222zy.lua and vendor/airtel/" "$hits"
+
+OS='require *\(? *"(nixio|nixio\.fs|luci\.jsonc)"|io\.popen|os\.execute'
+hits=$(files router/lookoutd.lua router/api.lua 'router/lib/*.lua' | grep -vE '^router/lib/lookout/(sys|replay)\.lua$' |
+  while read -r f; do grep -nE "$OS" "$f" | sed "s|^|$f:|"; done)
+[ -z "$hits" ] || report "OS access outside sys.lua" "$hits"
+
+[ $rc = 0 ] && echo "check-names: ok"
+exit $rc

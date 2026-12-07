@@ -1,9 +1,11 @@
 #!/bin/sh
-# Push queued batches (/tmp/netdash/q/*.json, oldest first) to Turso over HTTPS.
-# Uses openssl s_client because the firmware's curl is broken. One run at a time.
-B=${ND_BASE:-/tmp/app/netdash}; Q=/tmp/netdash/q; L=/tmp/netdash/send.lock
-[ -f $B/data/turso.env ] || exit 0
-. $B/data/turso.env
+# Push queued batches (<run dir>/q/*.json, oldest first) to Turso over HTTPS.
+# Uses openssl s_client because some vendor firmware has a broken curl. One run at a time.
+# Paths: LOOKOUT_DATA / LOOKOUT_RUN when set (lookoutd passes them when not the defaults).
+B=${LOOKOUT_BASE:-$(cd "$(dirname "$0")" && pwd)}; D=${LOOKOUT_DATA:-$B/data}; RUN=${LOOKOUT_RUN:-/tmp/lookout}
+Q=$RUN/q; L=$RUN/send.lock
+[ -f $D/turso.env ] || exit 0
+. $D/turso.env
 if [ -f $L ] && kill -0 "$(cat $L)" 2>/dev/null; then exit 0; fi
 echo $$ > $L
 H=${TURSO_URL#https://}
@@ -15,9 +17,9 @@ for f in $(ls $Q/*.json 2>/dev/null); do
   case "$R" in
     "HTTP/1.1 200"*)
       if echo "$R" | grep -q '"type":"error"'; then mv "$f" $Q/bad/; ls -t $Q/bad/* 2>/dev/null | tail -n +6 | xargs rm -f 2>/dev/null
-        logger -t netdash "turso rejected a batch: $(echo "$R" | grep -o '"message":"[^"]*"' | head -1)"
-      else rm -f "$f" /tmp/netdash/sent.err; date +%s > /tmp/netdash/sent.ok; fi ;;
-    *) echo "$(date +%s) $(echo "$R" | head -1)" > /tmp/netdash/sent.err; break ;;
+        logger -t lookout "turso rejected a batch: $(echo "$R" | grep -o '"message":"[^"]*"' | head -1)"
+      else rm -f "$f" $RUN/sent.err; date +%s > $RUN/sent.ok; fi ;;
+    *) echo "$(date +%s) $(echo "$R" | head -1)" > $RUN/sent.err; break ;;
   esac
 done
 rm -f $L

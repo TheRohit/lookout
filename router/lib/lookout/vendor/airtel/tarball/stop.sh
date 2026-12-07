@@ -1,6 +1,6 @@
 #!/bin/sh
-# Stop netdash. The collector gets a few seconds to save its history first.
-R=/tmp/netdash
+# Stop lookout. The collector gets a few seconds to save its history first.
+R=${LOOKOUT_RUN:-/tmp/lookout}
 alive() { [ -f $R/collector.pid ] && kill -0 "$(cat $R/collector.pid 2>/dev/null)" 2>/dev/null; }
 if alive; then touch $R/stop; i=0; while [ $i -lt 8 ] && alive; do sleep 1; i=$((i + 1)); done; fi
 rm -f $R/stop

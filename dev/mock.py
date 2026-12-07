@@ -219,7 +219,7 @@ class H(SimpleHTTPRequestHandler):
         b = json.dumps(obj).encode(); self.send_response(code); self.send_header('Content-Type', 'application/json'); self.send_header('Content-Length', str(len(b))); self.end_headers(); self.wfile.write(b)
     def auth(self):
         ck = self.headers.get('Cookie', '')
-        return f'nd_key={KEY}' in ck
+        return f'lookout_key={KEY}' in ck or f'nd_key={KEY}' in ck  # nd_key: rename-shim, one release
     def route(self, method):
         u = urlparse(self.path)
         if u.path.startswith('/lt/'):   # stands in for the history Worker (worker/src/index.ts)

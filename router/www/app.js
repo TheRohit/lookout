@@ -1,4 +1,4 @@
-/* netdash UI: renders /api/x?op=state, refreshes every 2 s. */
+/* lookout UI: renders /api/x?op=state, refreshes every 2 s. */
 (() => {
 const $ = id => document.getElementById(id);
 const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
@@ -18,13 +18,13 @@ const ICON = {
   link:'<path d="M10 14a4 4 0 0 0 5.7 0l3-3a4 4 0 0 0-5.7-5.7l-1 1M14 10a4 4 0 0 0-5.7 0l-3 3a4 4 0 0 0 5.7 5.7l1-1"/>'
 };
 const svgI = (k, s = 20) => `<svg class="li" viewBox="0 0 24 24" width="${s}" height="${s}">${ICON[k] || ICON.unknown}</svg>`;
-const APPS = window.ND_APPS || {}, BRAND = window.ND_BRAND || {};
+const APPS = window.LOOKOUT_APPS || {}, BRAND = window.LOOKOUT_BRAND || {};
 const brandSvg = (b, s) => { const x = BRAND[b]; if (!x) return '';
   return x.img ? `<img src="${x.img}" width="${s}" height="${s}" alt="" class="bimg">`
     : `<svg class="brand" viewBox="0 0 24 24" width="${s}" height="${s}" style="fill:${x.c}"><path d="${x.p}"/></svg>`; };
 const appLogo = (n, s) => { const a = APPS[n];
   if (!a) return `<span class="ltr" style="font-size:${Math.round(s * .6)}px">${esc(n.slice(0, 2))}</span>`;
-  if (a.g) return window.ND_GOOGLE_G.replace(/SZ/g, s);
+  if (a.g) return window.LOOKOUT_GOOGLE_G.replace(/SZ/g, s);
   if (a.img) return `<img src="${a.img}" width="${s}" height="${s}" alt="" class="bimg">`;
   return `<svg class="brand" viewBox="0 0 24 24" width="${s}" height="${s}" style="fill:${a.fg || '#fff'}"><path d="${a.p}"/></svg>`; };
 const appTile = (n, s, cls = '') => { const a = APPS[n] || {};
@@ -111,9 +111,9 @@ const VIEWS = ['dash', 'ins', 'map', 'wifi', 'topo', 'radios', 'clients', 'flows
 const S = { view: 'dash', range: 'd1', series: 'wan', hi: null, show: { d: true, u: true, c: true }, sel: null, md: false, fopen: false, tab: 'logs', q: '', bands: { '5': true, '2.4': true }, rband: 'all', types: {}, status: { on: true, off: false }, caps: {} };
 const root = document.documentElement;
 let D = null, failCount = 0, busy = false, keyTried = false;
-try { const v = JSON.parse(localStorage.getItem('nd_ui') || '{}'); if (VIEWS.includes(v.view)) S.view = v.view; if (['h1', 'd1', 'w1', 'm1'].includes(v.range)) S.range = v.range; if (v.redact) root.classList.add('redact'); } catch (e) {}
+try { const v = JSON.parse(localStorage.getItem('lookout_ui') || '{}'); if (VIEWS.includes(v.view)) S.view = v.view; if (['h1', 'd1', 'w1', 'm1'].includes(v.range)) S.range = v.range; if (v.redact) root.classList.add('redact'); } catch (e) {}
 if (!root.dataset.theme) root.dataset.theme = 'light';
-const saveUI = () => { try { localStorage.setItem('nd_ui', JSON.stringify({ view: S.view, range: S.range, theme: root.dataset.theme, redact: root.classList.contains('redact') })); } catch (e) {} };
+const saveUI = () => { try { localStorage.setItem('lookout_ui', JSON.stringify({ view: S.view, range: S.range, theme: root.dataset.theme, redact: root.classList.contains('redact') })); } catch (e) {} };
 
 function toast(msg, kind = '') { const t = $('toast'); t.textContent = msg; t.className = 'toast show ' + kind; clearTimeout(toast.t); toast.t = setTimeout(() => t.className = 'toast', 3200); }
 
@@ -155,7 +155,7 @@ function showKey(err) {
 $('keyform').addEventListener('submit', e => {
   e.preventDefault(); const k = $('keyin').value.trim();
   if (!k) { $('keyerr').textContent = 'Enter the access key.'; return $('keyin').focus(); }
-  document.cookie = `nd_key=${encodeURIComponent(k)}; path=/; max-age=31536000; SameSite=Strict`;
+  document.cookie = `lookout_key=${encodeURIComponent(k)}; path=/; max-age=31536000; SameSite=Strict`;
   keyTried = true; $('keyerr').textContent = ''; $('keybox').hidden = true; $('app').inert = false; poll();
 });
 
@@ -1067,7 +1067,7 @@ $('allowForm').addEventListener('submit', e => {
   $('allowErr').textContent = ''; $('allowIn').removeAttribute('aria-invalid'); $('allowIn').value = ''; allowDomain(d, true);
 });
 $('allowIn').addEventListener('input', () => { $('allowErr').textContent = ''; $('allowIn').removeAttribute('aria-invalid'); });
-$('signout').addEventListener('click', () => { document.cookie = 'nd_key=; path=/; max-age=0; SameSite=Strict'; keyTried = false; $('keyin').value = ''; showKey('Signed out. Enter the key to sign back in.'); });
+$('signout').addEventListener('click', () => { document.cookie = 'lookout_key=; path=/; max-age=0; SameSite=Strict'; document.cookie = 'nd_key=; path=/; max-age=0; SameSite=Strict' /* rename-shim: old cookie, one release */; keyTried = false; $('keyin').value = ''; showKey('Signed out. Enter the key to sign back in.'); });
 // charts and the map are drawn in real pixels, so redraw them when their box changes width
 const watch = (el, fn) => { let w = 0; const f = () => { const n = el.clientWidth; if (n && n !== w) { w = n; if (D) fn(); } };
   if (window.ResizeObserver) new ResizeObserver(f).observe(el); else addEventListener('resize', f); };

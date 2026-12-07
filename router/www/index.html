@@ -6,7 +6,8 @@
 <meta name="color-scheme" content="light dark">
 <meta name="theme-color" content="#FFFFFF">
 <title>lookout</title>
-<script>try{document.documentElement.dataset.theme=JSON.parse(localStorage.getItem('nd_ui')||'{}').theme||(matchMedia('(prefers-color-scheme:dark)').matches?'dark':'light')}catch(e){}</script>
+<script>/* rename-shim (one release): move the old nd_* settings to lookout_* */try{for(let i=localStorage.length-1;i>=0;i--){const k=localStorage.key(i);if(k&&k.indexOf('nd_')===0){const n='lookout_'+k.slice(3);if(localStorage.getItem(n)===null)localStorage.setItem(n,localStorage.getItem(k));localStorage.removeItem(k)}}}catch(e){}</script>
+<script>try{document.documentElement.dataset.theme=JSON.parse(localStorage.getItem('lookout_ui')||'{}').theme||(matchMedia('(prefers-color-scheme:dark)').matches?'dark':'light')}catch(e){}</script>
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600&display=swap" rel="stylesheet">
 <link href="views.css" rel="stylesheet">
@@ -598,7 +599,7 @@ dialog::backdrop{background:var(--shade)}
  / / /_/ / /_/ / ,&lt; / /_/ / /_/ / /_
 /_/\____/\____/_/|_|\____/\__,_/\__/</pre>
     <h2 id="keyT">Enter access key</h2>
-    <p class="muted small">The key is on the router in /tmp/app/netdash/data/key. You only need it once per browser.</p>
+    <p class="muted small">The key is on the router in the file <code>key</code> in lookout's data folder (on Airtel: /tmp/app/lookout/data/key). You only need it once per browser.</p>
     <input class="field" id="keyin" type="password" autocomplete="current-password" autocapitalize="off" spellcheck="false" aria-label="Access key" aria-describedby="keyerr" placeholder="Access key">
     <p class="red small" id="keyerr" role="alert"></p>
     <button class="btn pri" type="submit">Sign in</button>

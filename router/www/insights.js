@@ -7,7 +7,7 @@ const L = window.LK; if (!L) return;
 const $ = id => document.getElementById(id), esc = L.esc;
 const I = { data: null, at: 0, busy: false, err: '', range: 30, dev: null, sig: '', cloud: null, hist: null, herr: '' };
 const RANGES = [7, 30, 90, 365];
-try { const s = JSON.parse(localStorage.getItem('nd_ins') || '{}'); if (RANGES.includes(s.range)) I.range = s.range; } catch (e) {}
+try { const s = JSON.parse(localStorage.getItem('lookout_ins') || '{}'); if (RANGES.includes(s.range)) I.range = s.range; } catch (e) {}
 const SLOW = 20;          // an evening peak above this many ms makes a "slow evening"
 const PK = [20, 21, 22];  // 8 to 11 pm
 const WD = ['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun'];
@@ -359,7 +359,7 @@ function closeMenu(back) { if (!menu.classList.contains('on')) return; menu.clas
 function menuItems(kind) {
   if (L.menus && L.menus[kind]) return L.menus[kind]();
   if (kind === 'range') return RANGES.map(n => ({ t: `Last ${rlong(n)}`, on: rng() === n, off: n > 35 && I.cloud === false, sub: n > 35 && I.cloud === false ? LK_HIST.off : '',
-    go: () => { I.range = n; try { localStorage.setItem('nd_ins', JSON.stringify({ range: n })); } catch (e) {}
+    go: () => { I.range = n; try { localStorage.setItem('lookout_ins', JSON.stringify({ range: n })); } catch (e) {}
       if (n > 35 && (!I.hist || I.hn < n)) { I.herr = ''; I.at = 0; draw(); } paint(true); } }));
   if (kind === 'dev') {
     const tot = {}; if (I.data) Object.values(obj(I.data.days)).forEach(d => Object.entries(obj(d.dev)).forEach(([m, v]) => tot[m] = (tot[m] || 0) + sum(arr(obj(v).h)) + sum(Object.values(obj(obj(v).s))) / 60));

@@ -8,6 +8,9 @@ local G = require "golden"
 -- golden text -> what the renamed code says instead (section 12.2 of the plan)
 local NORM = {
   { "NETDASH_BLOCK", "LOOKOUT_BLOCK" },
+  -- helper scripts are told the run dir when it is not the default /tmp/lookout (in the
+  -- tests it is a temp dir; on Airtel it is the default, so the command line is unchanged)
+  { "exec %$BASE/([%w%-]+)%.sh", "exec LOOKOUT_RUN=$RUN $BASE/%1.sh" },
 }
 
 local native = T.readf(T.ROOT .. "/router/lookoutd.lua") ~= nil

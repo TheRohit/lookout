@@ -305,12 +305,12 @@ const ICON = {
   radio:'<circle cx="12" cy="12" r="8.5"/><circle cx="12" cy="12" r="3"/>',
   unknown:'<circle cx="12" cy="12" r="9"/><path d="M9.5 9.5a2.5 2.5 0 1 1 3.5 2.3c-.6.3-1 .9-1 1.6v.6M12 17h.01"/>' };
 const svgI = (k, s = 20) => `<svg class="li" viewBox="0 0 24 24" width="${s}" height="${s}">${ICON[k] || ICON.unknown}</svg>`;
-const APPS = window.ND_APPS || {}, BRAND = window.ND_BRAND || {};
+const APPS = window.LOOKOUT_APPS || {}, BRAND = window.LOOKOUT_BRAND || {};
 const brandSvg = (b, s) => { const x = BRAND[b]; if (!x) return '';
   return x.img ? `<img src="${x.img}" width="${s}" height="${s}" alt="" class="bimg">` : `<svg class="brand" viewBox="0 0 24 24" width="${s}" height="${s}" style="fill:${x.c}"><path d="${x.p}"/></svg>`; };
 const appLogo = (n, s) => { const a = APPS[n];
   if (!a) return `<span class="ltr" style="font-size:${Math.round(s * .6)}px">${esc(n.slice(0, 2))}</span>`;
-  if (a.g) return window.ND_GOOGLE_G.replace(/SZ/g, s);
+  if (a.g) return window.LOOKOUT_GOOGLE_G.replace(/SZ/g, s);
   if (a.img) return `<img src="${a.img}" width="${s}" height="${s}" alt="" class="bimg">`;
   return `<svg class="brand" viewBox="0 0 24 24" width="${s}" height="${s}" style="fill:${a.fg || '#fff'}"><path d="${a.p}"/></svg>`; };
 const appTile = (n, s, cls = '') => { const a = APPS[n] || {}; const bg = a.img ? 'var(--card)' : (a.bg || 'var(--soft)');

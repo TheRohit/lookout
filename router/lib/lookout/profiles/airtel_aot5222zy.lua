@@ -1,0 +1,39 @@
+-- Airtel Xstream AOT5222ZY (vendor OpenWrt 22.03, Realtek RTL9607F, rtk_wifi6 driver).
+-- Everything that is true only of this router lives here and in vendor/airtel/ (plan section 7).
+-- The values are exactly what the pre-refactor collector hard-coded, so the Airtel install
+-- behaves as before (tests/golden/airtel).
+local P = {
+  id = "airtel-aot5222zy",
+  defaults = {
+    run_dir = "/tmp/lookout",          -- RAM
+    wan = "ppp111", wan_kind = "device",
+    lan = "br0", lan_kind = "device",
+    lan_ip = "192.168.1.1", lan_mask = 24,
+    wifi = { "wlan0", "wlan1" },
+    wifi_band = { wlan1 = "5" },        -- api.lua's guess when `iw info` shows no channel (pre-refactor value, kept)
+    home_cc = "IN",
+    isp_org = "Airtel",                 -- geo.bin owner name of the ISP's own network
+    reboot_log = "/tmp/app/rebootHistory",
+  },
+  probes = { wifi = "wifi_iw", fw = "fw_iptables", hosts = "hosts_neigh", flows = "flows_procfs", dns = "dns_dnsmasq" },
+  board = { model = "AOT5222ZY", soc = "Realtek RTL9607F", fw = "OpenWrt 22.03" },
+  quirks = {
+    flow_bytes = false,                 -- the hardware fast path leaves conntrack byte counters stale
+    hostname_ignore = { "^Unknown_", "^wlan0$", "^wlan1$" },
+    -- kernel lines kept in the black box: the Wi-Fi driver's (RTW...), panics and oopses,
+    -- minus the driver's chatty site-survey and MIB lines
+    klog_keep = { "RTW", "anic", "Oops" },
+    klog_drop = { "OM carried", "sitesurvey", "setmib" },
+  },
+  vendor = { "lookout.vendor.airtel.sshguard", "lookout.vendor.airtel.rebootlog", "lookout.vendor.airtel.klog" },
+}
+
+-- Claims the firmware when the vendor's own files are there. The tarball bundle also pins
+-- `option profile 'airtel-aot5222zy'` in lookout.conf, so this is only the fallback.
+function P.match(sys)
+  local b = (sys.readf("/tmp/sysinfo/board_name") or ""):lower()
+  if b:find("aot5222zy", 1, true) then return true end
+  return sys.exists("/tmp/app/rebootHistory") or sys.exists("/var/fyi/sys/dnsmasq.conf")
+end
+
+return P

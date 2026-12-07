@@ -82,26 +82,27 @@ Light and dark themes, responsive from 360 px phones to wide desktops, and keybo
 
 ```
  browser ──HTTP──▶ tcpsvd :8080 ──▶ httpd.lua ──┬──▶ www/  (static UI)
-                                                └──▶ api.lua ──reads──▶ /tmp/netdash/state.json
+                                                └──▶ api.lua ──reads──▶ /tmp/lookout/state.json
                                                                               ▲
- collector.lua (one long-running process) ────────────────────────────────────┘
+ lookoutd.lua (one long-running process) ─────────────────────────────────────┘
    reads /proc/net/dev, iw station dump, /proc/net/nf_conntrack,
    dnsmasq query log, ARP, /etc/hosts  ──▶ history on flash (hist.json, days/*.json)
-                                       ──▶ Turso queue (/tmp/netdash/q) ──▶ turso-send.sh (hourly)
+                                       ──▶ Turso queue (/tmp/lookout/q) ──▶ turso-send.sh (hourly)
 ```
 
 | File | Role |
 |---|---|
-| `router/collector.lua` | The engine. Samples counters, stations, conntrack and DNS; builds per-device stats, history, events and the "Using now" view; writes `state.json`; queues Turso rows. |
+| `router/lookoutd.lua` | The engine. Samples counters, stations, conntrack and DNS; builds per-device stats, history, events and the "Using now" view; writes `state.json`; queues Turso rows. (`collector.lua` is a shim that starts it.) |
+| `router/lib/lookout/` | `sys.lua` (the only module that touches the OS; replay mode for tests), `config.lua` (environment, UCI, `lookout.conf`, profile, auto-detection), `profiles/` (`generic`, `airtel-aot5222zy`), `vendor/airtel/` (SSH guard, reboot log, DNS watcher, tarball scripts). See `docs/dev-notes.md`. |
 | `router/httpd.lua` | Tiny per-connection HTTP handler run by busybox `tcpsvd`. Serves `www/` and runs `api.lua` in-process. |
 | `router/api.lua` | JSON API behind an access-key cookie: `state`, `day`, `rename`, `block`, `unblock`, `capture`, `pcap`, `adblock*`. |
 | `router/adblock.sh` | Downloads, filters and applies the block list as a dnsmasq `addn-hosts` file. Reload is a SIGHUP, so DNS never restarts. |
-| `router/cf-dns.sh` | Watcher that keeps dnsmasq pointed at Cloudflare DNS, with query logging and the ad-block hosts file (the firmware rewrites `dnsmasq.conf`). |
+| `router/lib/lookout/vendor/airtel/cf-dns.sh` | Airtel only: watcher that keeps dnsmasq pointed at Cloudflare DNS, with query logging and the ad-block hosts file (the firmware rewrites `dnsmasq.conf`). |
 | `router/turso-send.sh` | Pushes queued SQL batches to Turso's Hrana `/v2/pipeline` over `openssl s_client`. |
 | `router/probe.lua`, `router/geohints.txt`, `router/geo.bin` | The data map: server probe (TCP time + one HEAD request), per-country distance floors and airport codes, and the IP → country / network-owner table. |
 | `worker/` | Optional Cloudflare Worker that serves the 1-year history from Turso at `/lt/` on the dashboard's Cloudflare address. |
 | `router/www/` | The UI: one HTML file, one JS file and an icon pack. No framework, no build step. |
-| `router/{install,start,stop,uninstall}.sh` | Lifecycle. `stop.sh` is a clean stop that saves history and flushes the queue. |
+| `router/lib/lookout/vendor/airtel/tarball/` | Airtel lifecycle scripts (`install`, `start`, `stop`, `uninstall`, `rename-from-netdash.sh`), copied to the bundle root by `build.sh`. `stop.sh` is a clean stop that saves history and flushes the queue. |
 | `dev/mock.py` | Local mock server with a real snapshot, so the UI can be worked on without the router. |
 
 ### Light on the router
@@ -117,7 +118,7 @@ Light and dark themes, responsive from 360 px phones to wide desktops, and keybo
 - **The vendor `mini_httpd` is patched** (vendor routes, referer and session checks, forced CSP), so lookout brings its own server on `tcpsvd`. This busybox `tcpsvd` sets no env vars, so the client IP (for the **You** badge) comes from the socket inode looked up in `/proc/net/tcp`.
 - **Lua 5.1, 32-bit `%d`.** Large numbers are formatted with `%.0f`. `step()` is split to stay under the 60-upvalue limit.
 - **dnsmasq 2.84** scans `server=/domain/` rules linearly, so the ad blocker uses a hosts file (`0.0.0.0` and `::` per domain) instead.
-- The root filesystem is read-only squashfs; `/tmp/app` is persistent UBIFS, and `/tmp/netdash` is RAM.
+- The root filesystem is read-only squashfs; `/tmp/app` is persistent UBIFS, and `/tmp/lookout` is RAM.
 
 ## Data retention
 
@@ -142,18 +143,20 @@ Requirements: an OpenWrt-based router with `lua`, `luci.jsonc`, `nixio`, busybox
 ```sh
 # the data map needs router/geo.bin (not in git, it's 5 MB and refreshed monthly):
 python3 dev/build-geodb.py dbip-country-lite-YYYY-MM.csv.gz ip2asn-v4.tsv.gz ip2asn-v6.tsv.gz router/geo.bin
-./build.sh                                   # -> dist/netdash.tgz
+./build.sh                                   # -> dist/lookout.tgz (Airtel profile pinned)
 
 # the router's dropbear only offers ssh-rsa
 SSH="ssh -o HostKeyAlgorithms=+ssh-rsa -o PubkeyAcceptedAlgorithms=+ssh-rsa admin@192.168.1.1"
-cat dist/netdash.tgz | $SSH 'mkdir -p /tmp/app/netdash && tar xzf - -C /tmp/app/netdash && /tmp/app/netdash/install.sh'
+cat dist/lookout.tgz | $SSH 'mkdir -p /tmp/app/lookout && tar xzf - -C /tmp/app/lookout && /tmp/app/lookout/install.sh'
 ```
 
 The installer prints the URL (`http://192.168.1.1:8080/`) and a random access key. It also adds a boot hook to `/etc/rc.local`. Installing doesn't restart DNS or drop the network.
 
-**Change the access key:** write any string to `/tmp/app/netdash/data/key` (`chmod 600`). Browsers ask for it again on their next request.
+**Moving an older install to the new name:** an install made before the rename (in `/tmp/app/` under the old name) is moved once with `rename-from-netdash.sh` from the new bundle (`--check` first; it rolls itself back if anything looks wrong). See section 12.2 of `docs/plan-generic-openwrt.md`.
 
-**Cloud log (optional):** create a Turso database, run `router/schema.sql` against it, then copy `router/turso.env.example` to `/tmp/app/netdash/data/turso.env` with your URL and token (`chmod 600`) and restart the collector.
+**Change the access key:** write any string to `/tmp/app/lookout/data/key` (`chmod 600`). Browsers ask for it again on their next request.
+
+**Cloud log (optional):** create a Turso database, run `router/schema.sql` against it, then copy `router/turso.env.example` to `/tmp/app/lookout/data/turso.env` with your URL and token (`chmod 600`) and restart the collector.
 
 **1-year history (optional, needs the cloud log and a Cloudflare Access-protected hostname for the dashboard):** each finished day is uploaded to Turso's `days` table. To read it back, deploy the Worker in `worker/` on the same hostname:
 
@@ -166,11 +169,11 @@ LOOKOUT_ACCESS_TEAM=team.cloudflareaccess.com LOOKOUT_ACCESS_AUD=<Access app AUD
 
 The Insights and Map pages then offer 3 and 12 months when opened through that hostname. The Worker checks the Access token itself as well; on the router's own address only 35 days are offered.
 
-**Device discovery off:** `touch /tmp/app/netdash/data/mdns.off` stops the mDNS queries (no restart needed); delete the file to turn them back on.
+**Device discovery off:** `touch /tmp/app/lookout/data/mdns.off` stops the mDNS queries (no restart needed); delete the file to turn them back on.
 
-**Update:** copy changed files into `/tmp/app/netdash`, then `touch /tmp/netdash/stop` (clean stop, about 1 s) and run `start.sh`. Static UI files take effect on the next page load.
+**Update:** copy changed files into `/tmp/app/lookout`, then `touch /tmp/lookout/stop` (clean stop, about 1 s) and run `start.sh`. Static UI files take effect on the next page load.
 
-**Uninstall:** `/tmp/app/netdash/uninstall.sh` stops everything, removes the boot hook and restores the original DNS watcher.
+**Uninstall:** `/tmp/app/lookout/uninstall.sh` stops everything, removes the boot hook and restores the original DNS watcher.
 
 ## Develop locally
 
@@ -180,10 +183,10 @@ python3 dev/mock.py          # http://127.0.0.1:8765/   key: devkey
 
 The mock serves `router/www` and answers `/api/x` from `dev/fixture.json`, with synthetic history, flows, DNS and ad-block data. Edit `router/www/*` and reload.
 
+Tests run inside OpenWrt containers (Lua 5.1, like the router): `dev/test.sh` runs the suite in the 25.12 and 24.10 images and the repository guards. See `docs/dev-notes.md`.
+
 ## Security notes
 
 - LAN only: the server binds `192.168.1.1:8080`, with at most 16 connections (8 per client).
 - Every API call needs the access key cookie (`SameSite=Strict`). Static responses send `nosniff`, `X-Frame-Options: DENY` and `no-referrer`, and the static path has a traversal guard.
 - Secrets (`data/key`, `data/turso.env`) live only on the router with mode `600` and are never part of the bundle or this repo.
-
-<sub>Internally the project is still called <code>netdash</code>: paths like <code>/tmp/app/netdash</code> and the bundle name keep that name.</sub>

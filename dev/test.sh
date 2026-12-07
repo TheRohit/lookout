@@ -20,8 +20,9 @@ rc=0
 for img in $IMAGES; do
   docker image inspect "$img" >/dev/null 2>&1 || { echo "building $img ..."; build "$img" || { echo "could not build $img"; rc=1; continue; }; }
   echo "== $img"
+  # --init: a real init reaps exited background processes (the rename test starts some)
   # shellcheck disable=SC2046
-  out=$(docker run --rm $(plat "$img") -v "$PWD":/src -w /src "$img" lua tests/run.lua "$@" 2>&1); r=$?
+  out=$(docker run --rm --init $(plat "$img") -v "$PWD":/src -w /src "$img" lua tests/run.lua "$@" 2>&1); r=$?
   printf '%s\n' "$out" | tail -n 60
   [ $r -eq 0 ] || rc=1
 done
