@@ -21,6 +21,9 @@ served from a stock ISP-supplied OpenWrt router. No extra hardware, no cloud req
 - **Device discovery.** The router asks the LAN over mDNS who offers AirPlay, Google Cast, HomeKit, Spotify Connect and so on. Devices answer with their own name and model, so the TV shows up as "Living room TV, TCL 55C6K" and a Mac as a MacBook Air instead of a MAC address.
 - **AirPlay and casting.** When a TV or speaker found this way pulls a steady stream over Wi-Fi while another device sends about the same amount (and none of it goes to the internet), both get a line like *"Receiving AirPlay from MacBook Air, probably."*
 - **Wi-Fi health.** Signal strip, retries per device, link rates, weak-signal warnings, and both radios with channel and width.
+- **Insights.** 30 days of uptime, slow evenings, outages and power cuts, when devices are online, and time spent in apps.
+- **Where your data goes.** A globe of the countries your traffic reaches, how much stays at home, and who carries and serves it.
+- **Wi-Fi coverage by room.** Measure each room from your phone and get a plain answer on which band to use where.
 - **Topology map.** Internet → router → radios → devices, with live traffic dots.
 - **Throughput history.** Internet, Wi-Fi and open connections over 1 hour, 1 day, 1 week and 1 month, with the total data used in the selected range.
 - **Router health.** CPU, memory, flash, RAM disk, conntrack table, and lookout's own footprint.
@@ -40,13 +43,28 @@ Router status, throughput history (1H / 1D / 1W / 1M), top devices and apps, ret
 
 ![Dashboard](docs/dashboard.png)
 
+### Insights
+30 days at a glance: how many days were clean, slow evenings, outages and power cuts with their length, when devices are online across a typical week, evening ping, active time and time in apps.
+
+![Insights](docs/insights.png)
+
+### Where your data goes
+A globe with arcs from home to every country your traffic reaches, how much stays in the country, which networks carry it, who runs the servers, and how each server was placed.
+
+![Data map](docs/map.png)
+
+### Wi-Fi coverage by room
+Walk around with your phone and measure each room. lookout keeps the median of 10 readings per band, compares rooms against the "good" line and says what to do, like using the 2.4 GHz network in a room where 5 GHz is weak.
+
+![Coverage by room](docs/coverage.png)
+
 ### Topology
 Internet → router → radios → devices, with moving dots for live traffic. Click a device to open it.
 
 ![Topology](docs/topology.png)
 
 ### Wi-Fi radios
-Both bands with channel, width, transmit power, client count, average signal and traffic right now.
+Both bands with channel, width, transmit power, client count, average signal and traffic right now, a channel map, every device placed by signal strength, retries per device, the room coverage summary, and a table of every Wi-Fi device.
 
 ![Wi-Fi radios](docs/radios.png)
 
@@ -66,17 +84,9 @@ Per-device daily usage for the last 30 days (data, apps, top sites), plus the ev
 ![Logs](docs/logs.png)
 
 ### Settings
-Router details, lookout's own footprint, cloud log status, the ad blocker (toggle, list updates, allowlist) and sign-out.
+Router details and resources, what lookout records and its own footprint, cloud log status, the ad blocker (toggle, list updates, allowlist), blocked devices, theme and sign-out.
 
 ![Settings](docs/settings.png)
-
-### Light theme and phone
-
-Light and dark themes, responsive from 360 px phones to wide desktops, and keyboard accessible.
-
-| Light | Phone |
-|---|---|
-| ![Light theme](docs/dashboard-light.png) | ![Phone](docs/mobile.png) |
 
 ## How it works
 
