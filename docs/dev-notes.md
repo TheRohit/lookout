@@ -463,8 +463,10 @@ they come from `tests/legacy/collector_v1.lua`, the collector at commit 43e09cc.
 files come from the current code (`lua tests/golden/make_v2.lua` in an image, temp paths written
 as `$BASE`/`$RUN`); regenerate them only for an intended v2 change and review the diff.
 
-The golden runs need the fixtures' `turso.env` files (git-ignored: fake secrets, but the
-pattern is ignored everywhere). Without them sync is "not configured" and the golden tests fail.
+The golden runs need the fixtures' `turso.env` files (sync "configured"). They are committed:
+`.gitignore` ignores `*.env` everywhere except `tests/**/turso.env`, and `dev/check-names.sh`
+fails unless each of those holds exactly the fake values `gen_airtel.py` writes
+(`fixture.invalid`, `fixture-not-a-token`).
 
 ## Fixture provenance
 

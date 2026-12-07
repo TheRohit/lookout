@@ -7,6 +7,7 @@
 #     pack, may name the brand)
 #  3. only sys.lua touches the OS: no nixio/jsonc require, io.popen or os.execute elsewhere in
 #     lookoutd.lua, api.lua or lib/lookout/ (httpd.lua and probe.lua are standalone socket helpers)
+#  4. the only .env files git sees are tests/**/turso.env, and they hold the fixture's fake values
 set -u
 cd "$(dirname "$0")/.."
 rc=0
@@ -33,6 +34,13 @@ OS='require *\(? *"(nixio|nixio\.fs|luci\.jsonc)"|io\.popen|os\.execute'
 hits=$(files router/lookoutd.lua router/api.lua 'router/lib/*.lua' | grep -vE '^router/lib/lookout/(sys|replay)\.lua$' |
   while read -r f; do grep -nE "$OS" "$f" | sed "s|^|$f:|"; done)
 [ -z "$hits" ] || report "OS access outside sys.lua" "$hits"
+
+FAKE_ENV='TURSO_URL=https://fixture.invalid
+TURSO_TOKEN=fixture-not-a-token'
+hits=$(files | grep -E '\.env$' | while read -r f; do
+  if ! echo "$f" | grep -qE '^tests/.*/turso\.env$'; then echo "$f: .env file not ignored"
+  elif [ "$(cat "$f")" != "$FAKE_ENV" ]; then echo "$f: not the fake fixture values"; fi; done)
+[ -z "$hits" ] || report "secrets files git would pick up" "$hits"
 
 [ $rc = 0 ] && echo "check-names: ok"
 exit $rc

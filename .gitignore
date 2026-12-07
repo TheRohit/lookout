@@ -1,6 +1,9 @@
 # secrets: never commit
 *.env
 !*.env.example
+# test fixtures carry fake sync settings (fixture.invalid / fixture-not-a-token, written by
+# dev/fixtures/gen_airtel.py); dev/check-names.sh fails if one holds anything else
+!tests/**/turso.env
 secrets/
 router/data/
 
