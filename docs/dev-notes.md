@@ -33,8 +33,9 @@ Everything is Lua 5.1 under `router/`. `lookoutd.lua` adds `<its dir>/lib/?.lua`
 |---|---|
 | `lookoutd.lua` | Main loop: config, module start-up (in a fixed order, see below), `step()` every 2 s (10 s idle), `reload()` of names/blocks, vendor `tick`s, clean stop on `<run>/stop` or `LOOKOUT_TICKS`. Holds the shared state table `L`. |
 | `collector.lua` | 5-line shim that runs `lookoutd.lua`. See "Why collector.lua still exists". |
-| `api.lua` | The JSON API (CGI style; `httpd.lua` runs it in-process). Uses `sys` and `config.load{quick=true}`. `op=state` (v2 + `you` object), `op=state&v=1` (v1 via `v1.from_v2`, `you` string), `op=doctor`, `op=features` (POST, key-authenticated like the other writes; `{"per_device_domains": true}` -> `config.set_feature`, then `<run>/reload` so lookoutd applies it on its next tick). Actions (Wi-Fi station, ad block, block/unblock) go through the probe named in `doctor.json` (`probe(dom)`, else the profile pin, else `caps.FALLBACK`). |
-| `httpd.lua` | `tcpsvd` per-connection handler (vendor installs only). Still uses nixio directly: it is a standalone program and phase 6 replaces it with uhttpd on generic OpenWrt. |
+| `api.lua` | The JSON API entry: uhttpd runs it as CGI (`edge.cgi`); `httpd.lua` loads it as a module (`loadfile(api.lua)("module", { base, spool, wait })` -> `handler(req) -> res`, which tests use too). Holds the op table (`OPS`: op -> method, auth, `run(req)` or `action`) and the routes (`/api/x`, `/api/setup/<name>`, `/api/remote/<name>`). `op=state` (v2 + `you` object), `op=state&v=1` (v1 via `v1.from_v2`, `you` string), `op=doctor`; every write op is a command (`commands.lua`). Reads go through the probe named in `doctor.json` (`probe(dom)`, else the profile pin, else `caps.FALLBACK`). |
+| `edge.lua` | The HTTP edge: `request(getenv, read) -> req { method, route, name, q, body, cookie, secure, auth, remote_addr }`, `serve(req, routes) -> res { status, json, ctype, cookies[], headers, raw }`, `render`/`parts`/`cgi`. One body limit (`MAX_BODY` 16 KB, 413 above it, never a silent `{}`), the cross-site rule (POST needs `X-Lookout: 1` or a JSON content type), `same(a, b)` (constant time; the only copy), `cookie(name, value, age, secure)`. |
+| `httpd.lua` | `tcpsvd` per-connection handler (vendor installs only). Talks to the socket with nixio (a standalone program); builds the request with `edge.request` and sends `edge.parts(res)`, every `Set-Cookie` included. |
 | `probe.lua` | One-shot HTTP probe for the data map (`geoprobe.lua` starts it in the background). Standalone, nixio. |
 | `cli.lua` | The `lookout` command (`/usr/bin/lookout` wraps it on a package; `./lookout` in the generic tarball). Public: `status doctor setup [--show-token\|--reset] geo update logs config key url oneshot version`; internal for the init script and `start.sh`: `_listen` (uhttpd `-p` addresses from `server.listen`), `_get <sec>.<opt>`, `_init-token`, `_uninstall`. Settings: UCI when `/etc/config/lookout` has content, else `<base>/lookout.conf` (edited in place, comments kept). Setup code: `/etc/lookout/setup-token` (UCI) or `<data_dir>/setup-token` (tarball), 128-bit hex, mode 600. |
 | `adblock.sh`, `turso-send.sh` | Helpers. Paths from `LOOKOUT_BASE` / `LOOKOUT_DATA` / `LOOKOUT_RUN` (lookoutd passes them when they are not the defaults: `SCRIPTENV`). |
@@ -54,8 +55,10 @@ Everything is Lua 5.1 under `router/`. `lookoutd.lua` adds `<its dir>/lib/?.lua`
 | `doctor.lua` | `run(ctx)` -> report, probes; `identity(cfg, system_probe)`; `text(report)` (terminal rendering). Never calls `sys.exec`. `doctor_text.lua`: `TEXT[id][why]` = `{ summary, fix }`, `AFFECTS`, `say(id, why, arg)`. |
 | `v1.lua` | `from_v2(doc)` -> the v1 document for `op=state&v=1`. Every object is rebuilt with the v1 constructors (or assignment sequences) so the JSON bytes match the pre-refactor collector. Remove with phase 4. |
 | `sync/queue.lua` | `init(L)`, `SYNC`, `QDIR`, `uprow(table, ...)`, `pending()`, `spill()`, `flush()`, `sq(v)` |
-| `spool.lua` | Command spool (plan 10): `ACTIONS`, `validate(action, args)`, `submit(run, action, args) -> id` (web server), `result(run, id)`, `take(run)`, `process(run, handlers) -> n` (collector), `prune(run)`. `<run>/cmd/` is the web user's; `<run>/cmd-done/` is root's. Symlinks, temp files, oversize (4 kB) and stale (120 s) requests are deleted unread or refused. |
-| `actions.lua` | `new{cfg, base, data, run, scriptenv, fw} -> handlers` for every spool action: the privileged bodies of api.lua's ops (iptables or a `fw` probe, `iw station del`, tcpdump, `adblock.sh`, names/blocked/wifi files), each writing `<run>/reload`. |
+| `commands.lua` | Every privileged action, one way (plan 10). `LIST` (action -> feature module: the fixed allowlist), shared argument kinds, `validate`, `reply(action, outcome) -> status, body`, `handlers(ctx, have)` (the collector's merged table; a name a feature is not listed for raises), `new{ run, sys, root, ctx, handlers?, wait, transport }` -> `D.call/dispatch/result/outcome/pending`. Adapters: root (handler in the request) and spool (queue, wait `WAIT_S` 15 s, else 202). Features declare `COMMANDS` (args, `queue`, `reply`), `KINDS` and `handlers(ctx)` next to their code: `actions.lua`, `sync/admin.lua`, `setupd.lua`, `remote/handlers.lua`. |
+| `spool.lua` | The command spool's transport (plan 10): `newid()`, `submit(run, action, args) -> id` (web server; validates through `commands`), `result(run, id)`, `pending`, `take(run)`, `process(run, handlers) -> n` (collector, `commands.run` per request), `prune(run)` (`jobs.prune`). `<run>/cmd/` is the web user's; `<run>/cmd-done/` is root's. Symlinks, temp files, oversize (16 kB) and stale (120 s) requests are deleted unread or refused. |
+| `actions.lua` | The dashboard's actions: `COMMANDS`/`KINDS` and `handlers(ctx)` (`new`) for block, unblock, kick, rename, capture, ad block, Wi-Fi rooms, features, reload: the privileged bodies (a `fw` probe, `iw station del`, tcpdump, `adblock.sh`, names/blocked/wifi files), each writing `<run>/reload`; each returns the API's answer body. |
+| `jobs.lua` | The one job store: `store{ sys, dir, group }` -> `prepare read create save busy running claim step finish last put_secret take_secret prune`. A job records the pid running it; `running(kind)` finishes a lost (process gone) or stale job as `stopped`. Secrets go through `<dir>/private/` (0700, deleted on read). Setup (`<run>/setup`, run in the collector) and remote access (`<run>/remote`, `remote-job.lua`) use it; the spool's results use its `prune`. |
 
 ### `lib/lookout/probes/` (read the system; no history, no JSON)
 
@@ -697,13 +700,16 @@ card with the guided set-up; keep the parsers.
    `?refresh=1`) and answers `running: true` until the inventory is newer than the request.
 3. `POST plan` is computed in the web server from the same report and inventory; `POST apply`
    checks it, then submits `setup_apply { job, draft, consents, schedule }`. The collector checks
-   the draft again (`spool.validate` -> `clean_draft`), plans again and runs the steps; job status
-   goes to `<run>/setup/job-<id>.json` after every step (no password in it). `restart` runs last
+   the draft again (`commands.validate` -> `clean_draft`), plans again and runs the steps; the job
+   is in the job store (`jobs.lua`, `<run>/setup/job-<id>.json`, saved after every step, no password
+   in it; `setup_api` serves it through `setup.job_public`). `restart` runs last
    and only when nothing failed: state complete, baseline saved, collector re-executes.
 4. `GET apply?job=` once done and ok sets the dashboard cookie and removes the setup session file.
 
 The password travels to the collector inside the spool file (RAM, the web user's 0750 directory,
-deleted by the collector when read). Steps: `write_config` (state `in_progress`), `data_dir`
+deleted by the collector when read); the collector keeps the draft in the job store's private
+file (`<run>/setup/private/`, root only) until the job has finished without a failed step, so
+retry and "continue without it" work after lookout restarts. Steps: `write_config` (state `in_progress`), `data_dir`
 (write and rename test, chgrp on packages), `password` (key file via `writef_private`, chgrp 640 on
 packages, setup code deleted), `install:<pkg>` (`apk update; apk add <pkg>` / `opkg update; opkg
 install <pkg>`, checked by the file the package provides), `fw_table` (`fw:sync({})`),
@@ -721,8 +727,8 @@ install <pkg>`, checked by the file the package provides), `fw_table` (`fw:sync(
 - A draft `clean_draft` refuses: plan answers `{ valid: false, errors: [{ field, step: 'review', why }] }`,
   estimate and apply 400 `{ error: 'invalid', errors }`. A refusal on the collector side shows as
   `GET apply` `{ done: true, ok: false, steps: [], error }`.
-- The success answer sets only `lookout_key` (httpd.lua keeps one header per name); the setup
-  cookie stays in the browser but its session file is gone.
+- The success answer sets only `lookout_key`; the setup cookie stays in the browser but its
+  session file is gone.
 - firstdata values are read from state.json, hist.json and the job; wording differs from the mock.
 
 ### What is left of phase 7
@@ -756,9 +762,10 @@ gave it eth1 for the "Use as" path. Found and fixed:
   `in_progress`.
 - Right after a retry or skip, `GET apply` read the previous run's file and the page stopped
   polling. While the spool request is not yet taken (`spool.pending`) the answer is "running".
-- Jobs live in the collector's memory: after a restart the page polled a job that could never
-  finish. setupd marks open job files `error: "restarted"` at start (and on retry/skip of an
-  unknown job); the page goes back to Review and says so. A reload during apply now resumes
+- Jobs lived in the collector's memory: after a restart the page polled a job that could never
+  finish. They are in the job store now (the draft in its private file): a job the collector was
+  running when it stopped is finished as `error: "stopped"` (its pid is gone) and the page goes
+  back to Review and says so; a finished job can still be retried or skipped after a restart. A reload during apply now resumes
   polling the saved job.
 - The proposal names `lan` even when the router has no such network; with a port added by
   "Use as", Privacy showed it unchecked and Review listed "lan" while validation passed. The
@@ -914,18 +921,22 @@ On a package install uhttpd runs `api.lua` as `lookout`, which can write nothing
 change (data dir, `/etc/lookout`, `/etc/config`, the run dir; the package smoke checks this with
 `setuid`). Every write action is one implementation, `lib/lookout/actions.lua`, reached two ways:
 
-- **As root** (tarball installs; a package with `server.user root`): `api.lua` validates the body
-  with `spool.validate` and calls the handler in the request. `sys.getuid() == 0` decides, not the
-  presence of `<run>/cmd` (lookoutd creates that on every install since phase 7).
-- **Unprivileged**: `api.lua` validates, `spool.submit`s, touches `<run>/viewer` (the collector
-  wakes within a second) and waits up to 15 s for `<run>/cmd-done/<id>.json`, then answers exactly
-  as the direct path would (`actions.answer`). Slower than that: `202 { queued }`, and `app.js`'s
+- **As root** (tarball installs; a package with `server.user root`): the command module
+  (`commands.lua`, root adapter) validates the body and calls the handler in the request.
+  `sys.getuid() == 0` decides, not the presence of `<run>/cmd` (lookoutd creates that on every
+  install since phase 7). Setup's actions are the exception (`queue`): always the collector's.
+- **Unprivileged** (spool adapter): validates, `spool.submit`s, touches `<run>/viewer` (the
+  collector wakes within a second) and waits up to 15 s for `<run>/cmd-done/<id>.json`, then
+  answers exactly as the direct path would (the action's `reply`; `spool_test`'s contract test
+  runs both adapters against an in-memory transport). Dashboard, cloud sync and remote access share
+  this one wait (remote access waited 6 s before). Slower than that: `202 { queued }`, and `app.js`'s
   `api()` asks `op=result&id=` every 1.5 s for up to a minute. In the containers an action takes
   about 2 s (one collector cycle). lookoutd runs the spool before `reload()`, so a rename shows in
   the same cycle.
 
-The fixed allowlist (`spool.ACTIONS`; anything else is refused before it is queued, and again
-when the collector reads it):
+The fixed allowlist (`commands.LIST`, each action's arguments declared by its feature; anything
+else is refused before it is queued, and again when the collector reads it; lookoutd's merge
+refuses a handler for a name its feature is not listed for):
 
 | Action | Arguments (kinds) | Handler |
 |---|---|---|
@@ -939,7 +950,7 @@ when the collector reads it):
 | `sync_remove` | `id`, `forget_queue?` | `sync/admin.lua` |
 | `sync_history` | `from?` YYYY-MM-DD | `admin.history` / `admin.hello` (reads the token) |
 | `reload` | - | touches `<run>/reload` |
-| `setup_*` (phase 7), `remote_*` (phase 10) | see `spool.lua` | `setupd.lua`, `remote/handlers.lua` |
+| `setup_*` (phase 7), `remote_*` (phase 10) | see their `COMMANDS` | `setupd.lua`, `remote/handlers.lua` |
 
 No request text reaches a shell: the only values in command lines are a validated MAC, an IPv4
 address inside the LAN, fixed words, and interface names from the router's own config. Phase 10's
@@ -959,8 +970,25 @@ root-or-not decision. Things that only read stay in the API: `state`, `day`, `in
 - `actions.lua` used to call the firewall probe as `fw.block(mac)` (no `self`) and wrote
   iptables rules itself; it now goes through the probe objects lookoutd chose, like api.lua did.
 - Errors change wording a little on the direct path: arguments are refused with the kind's name
-  (`mac`, `ip`, `room`, `bool`, ...), as `spool.validate` says.
+  (`mac`, `ip`, `room`, `bool`, ...), as `commands.validate` says.
 - There is no dashboard action for `lookout geo update` (CLI only, root); nothing to route.
+
+### One command module, one job store, one HTTP edge (refactor)
+
+- `commands.lua` replaced api.lua's `act`, remote/api's `submit`, setup_api's spool calls and
+  `actions.answer`. What changed on the wire, all on error paths: a handler that raises answers
+  400 `failed: …` on both paths (the root path said 500); remote access answers 503 when the
+  queue is not writable (it said 400 `spool`) and waits 15 s like the dashboard (6 s before).
+- Bodies up to 16 KB are read on every route; above that 413 `{ error: "too large" }`. The
+  dashboard used to drop bodies of 4 KB or more to `{}` silently (a long sync token failed as
+  "sink").
+- Routes come from `SCRIPT_NAME` only (`/api/x`, `/api/setup`, `/api/remote`): a `PATH_INFO` on
+  `/api/x` no longer turns the call into a setup call. An unknown op answers 400 `op` (a GET of
+  one said 405 before).
+- `httpd.lua` sends every `Set-Cookie` (it kept one per header name).
+- Tests: `spool_test` runs both adapters against an in-memory transport (no grep of api.lua);
+  `jobs_test` the store; `api_test` loads api.lua in-process for the edge (body limit, routes, op
+  table, cookies); `setup_test` retries/skips a job after a "restart" from the store.
 
 Tests: `spool_test` (every kind, rejections with shell text, the allowlist against `api.lua`'s
 `act()` calls and every handler, `actions.answer`, probes), `api_test` (both paths, 202 /
