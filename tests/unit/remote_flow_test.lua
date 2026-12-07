@@ -311,8 +311,14 @@ T.test("remote flow: static cloudflared with a pinned checksum", with({}, functi
   T.writef(sb.root .. "/var/fake/static-cloudflared", T.readf(sb.fx .. "/bin/cloudflared"))
   local j = cf_apply(sb, "x1")
   T.eq(j.ok, false); T.eq(j.error, "install"); T.match(j.steps[3].detail, "checksum")
-  T.ok(not sb.sys.exists(PINS.PATH)); T.ok(not sb.sys.exists("/tmp/lookout-cloudflared.part"))
+  T.ok(not sb.sys.exists(PINS.PATH))
   T.match(sb:fakef("download.log"), "cloudflared%-linux%-arm64")
+  -- the download went to a random name in the job store's private directory (0700), not /tmp
+  local dl
+  for _, c in ipairs(sb.calls) do dl = dl or c:match("uclient%-fetch [^\n]-%-O '([^']+)'") end
+  T.ok(dl, "the download command"); T.match(dl, "^" .. sb.run:gsub("%p", "%%%0") .. "/remote/private/cloudflared%-%x+%.part$")
+  T.eq(T.sh("ls -ld '" .. sb.run .. "/remote/private' | cut -c1-10"), "drwx------\n")
+  T.eq(T.sh("ls '" .. sb.run .. "/remote/private' | grep -c part"), "0\n", "nothing left after the bad checksum")
   -- with the pin matching the (fake) file it installs and runs
   local saved = PINS.FILES.arm64
   local sum = T.sh("sha256sum '" .. sb.fx .. "/bin/cloudflared'"):match("^(%x+)")

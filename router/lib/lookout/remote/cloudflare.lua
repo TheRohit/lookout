@@ -209,8 +209,10 @@ local function install(J, E, chk)
   if d.source == "static" then
     local pin = PINS.pick(sys.sh("uname -m"))
     if not pin then J:step("install", "failed", "Cloudflare doesn't publish a build for this router's processor."); return false end
-    local part = "/tmp/lookout-cloudflared.part"
-    sys.remove(part)
+    -- downloaded into the job store's root-only directory under a name nobody can guess, so no
+    -- other user can plant or swap the file between the download, the checksum and the move
+    sys.exec("mkdir -p '" .. E.pdir .. "' && chmod 0700 '" .. E.pdir .. "'")
+    local part = E.pdir .. "/cloudflared-" .. C.random_hex(sys, 8) .. ".part"
     J:step("install", "running", "Downloading " .. mb(pin.size) .. " from Cloudflare…", nil, pin.url)
     sys.run("uclient-fetch -q -T 60 -O '" .. part .. "' '" .. pin.url .. "' 2>&1")
     local got = sha256(sys, part)
