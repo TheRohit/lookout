@@ -10,7 +10,7 @@
 Every device, what it's doing right now, Wi-Fi health, DNS, an ad blocker and a month of history,<br>
 served by the router itself. No extra hardware, no cloud account, no telemetry.</p>
 
-![lookout dashboard](docs/hero.png)
+![lookout dashboard](docs/screens/hero.png)
 
 <sub>Screenshots are taken with the redact button on, so addresses, names and domains are blurred.</sub>
 
@@ -44,15 +44,55 @@ What lookout can show depends on the router; `lookout doctor` says what it found
 
 ## Tour
 
-| Dashboard | Devices |
-|---|---|
-| ![Dashboard](docs/dashboard.png) | ![Devices](docs/devices.png) |
-| **Topology** | **Wi-Fi radios** |
-| ![Topology](docs/topology.png) | ![Wi-Fi radios](docs/radios.png) |
-| **Live connections** | **Logs** |
-| ![Live connections](docs/live.png) | ![Logs](docs/logs.png) |
-| **Light theme** | **Phone** |
-| ![Light theme](docs/dashboard-light.png) | ![Phone](docs/mobile.png) |
+### Dashboard
+Router status, throughput history (1H / 1D / 1W / 1M), top devices and apps, retries per device, Wi-Fi health, a signal strip with every device on it, router health, the ad blocker and DNS stats.
+
+![Dashboard](docs/screens/dashboard.png)
+
+### Insights
+30 days at a glance: how many days were clean, slow evenings, outages and power cuts with their length, when devices are online across a typical week, evening ping, active time and time in apps.
+
+![Insights](docs/screens/insights.png)
+
+### Where your data goes
+A globe with arcs from home to every country your traffic reaches, how much stays in the country, which networks carry it, who runs the servers, and how each server was placed.
+
+![Data map](docs/screens/map.png)
+
+### Wi-Fi coverage by room
+Walk around with your phone and measure each room. lookout keeps the median of 10 readings per band, compares rooms against the "good" line and says what to do, like using the 2.4 GHz network in a room where 5 GHz is weak.
+
+![Coverage by room](docs/screens/coverage.png)
+
+### Topology
+Internet → router → radios → devices, with moving dots for live traffic. Click a device to open it.
+
+![Topology](docs/screens/topology.png)
+
+### Wi-Fi radios
+Both bands with channel, width, transmit power, client count, average signal and traffic right now, a channel map, every device placed by signal strength, retries per device, the room coverage summary, and a table of every Wi-Fi device.
+
+![Wi-Fi radios](docs/screens/radios.png)
+
+### Devices
+Filter by status, band and device type, and search by name, IP, MAC or app. The list is sorted by bandwidth. Each device page shows the path to the internet, **Using now**, a 24-hour signal and activity chart, connectivity logs, connections and who it talks to. You can rename it, capture 30 seconds of traffic, or block its internet.
+
+![Devices](docs/screens/devices.png)
+
+### Live connections
+New internet connections as they open: device, destination, protocol, port and data.
+
+![Live connections](docs/screens/live.png)
+
+### Logs
+Per-device daily usage for the last 30 days (data, apps, top sites), plus the event feed: joins, leaves, weak signal and heavy downloads.
+
+![Logs](docs/screens/logs.png)
+
+### Settings
+Router details and resources, what lookout records and its own footprint, cloud log status, the ad blocker (toggle, list updates, allowlist), blocked devices, theme and sign-out.
+
+![Settings](docs/screens/settings.png)
 
 ## Install
 
