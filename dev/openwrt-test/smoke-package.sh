@@ -95,7 +95,7 @@ mkdir -p /tmp/geosrv && printf 'LKGEO1\nfake location table for the smoke test\n
 uhttpd -f -h /tmp/geosrv -p 127.0.0.1:8099 >/dev/null 2>&1 & GEO=$!; sleep 1
 lookout geo update --url http://127.0.0.1:8099/geo.bin
 check "geo.bin saved in the data dir, checksum verified" cmp -s /tmp/geosrv/geo.bin /srv/lookout/geo.bin
-check "collector's path linked to it (until phase 8)" test -L /usr/lib/lookout/geo.bin
+check "no link next to the program (the collector reads the data dir since phase 8)" eval '! test -L /usr/lib/lookout/geo.bin'
 check "a wrong checksum is refused" eval '! lookout geo update --url http://127.0.0.1:8099/geo.bin --sha256 0000000000000000000000000000000000000000000000000000000000000000'
 printf 'not a geo file\n' > /tmp/geosrv/bad.bin
 check "a file that is not a geo database is refused" eval '! lookout geo update --url http://127.0.0.1:8099/bad.bin --no-verify'
