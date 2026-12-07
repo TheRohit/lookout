@@ -1,6 +1,6 @@
 -- analytics/dnsstate: what the DNS log says. Per-IP lookups (decaying), the address -> name map
 -- that names conntrack destinations, apps looked up recently ("using now"), today's counters
--- and the per-day domain lists. The log itself is read by probes/dns_dnsmasq.lua.
+-- and the per-day domain lists. Events come from the DNS probe (L.probes.dns: poll / seed).
 -- Public:
 --   init(L)
 --   dns                     the state table: byip, apps, ip2dom/old (two generations), lastq,
@@ -14,12 +14,11 @@ local U = require "lookout.util"
 local Q = require "lookout.sync.queue"
 local A = require "lookout.analytics.apps"
 local Days = require "lookout.analytics.days"
-local D = require "lookout.probes.dns_dnsmasq"
 local full6, now = U.full6, sys.now
 
 local M = {}
-local L, P
-function M.init(L_) L, P = L_, L_.P; D.init(L.cfg) end
+local L, P, D
+function M.init(L_) L, P = L_, L_.P; D = L.probes.dns end
 
 local dns = { off = 0, byip = {}, apps = {}, ip2dom = {}, old = {}, ndom = 0, lastq = {}, nlq = 0, recent = {}, recentfg = {}, cn = nil, cnip = false,
               -- apps that keep connections open in the background; they never count as time in apps
@@ -51,72 +50,68 @@ end
 function dns.name(ip) local n = dns.ip2dom[ip]; if n then return n end
   n = dns.old[ip]; if n then dns.ip2dom[ip] = n; dns.ndom = dns.ndom + 1 end; return n end
 
+-- one poll of the DNS probe (L.probes.dns: dns_p:poll() events, plan section 4)
 local function dnsread()
-  local data, off, size = D.read(dns.off); if not data then return end
-  dns.off = off
-  for line in data:gmatch("[^\n]+") do
-    local qt, dom, ip = line:match("query%[(%w+)%] (%S+) from (%S+)")
-    if line:find("query[", 1, true) then dns.cn = nil end
-    if qt == "A" and ip and dom ~= "localhost" then
-      dom = dom:lower()
-      P.today.dns = P.today.dns + 1
-      if not dns.lastq[dom] then dns.nlq = dns.nlq + 1 end; dns.lastq[dom] = ip  -- who asked, for ad block counts
-      local t = dns.byip[ip]; if not t then t = {}; dns.byip[ip] = t end
-      t[dom] = (t[dom] or 0) + 1
-      local app = A.appof(dom)
-      if app then  -- for "using now"
-        local r = dns.recent[ip] or {}; dns.recent[ip] = r; r[app] = now()
-        if not A.background(dom) then local rf = dns.recentfg[ip] or {}; dns.recentfg[ip] = rf; rf[app] = now() end
+  local evs = D:poll()
+  local perdom = L.perdom
+  for _, e in ipairs(evs) do
+    local kind = e.kind
+    if kind == "query" then
+      dns.cn = nil
+      local dom, ip = e.name, e.client
+      if e.qtype == "A" and ip and dom ~= "localhost" then
+        P.today.dns = P.today.dns + 1
+        if not dns.lastq[dom] then dns.nlq = dns.nlq + 1 end; dns.lastq[dom] = ip  -- who asked, for ad block counts
+        local t = dns.byip[ip]; if not t then t = {}; dns.byip[ip] = t end
+        t[dom] = (t[dom] or 0) + 1
+        local app = A.appof(dom)
+        if app then  -- for "using now"
+          local r = dns.recent[ip] or {}; dns.recent[ip] = r; r[app] = now()
+          if not A.background(dom) then local rf = dns.recentfg[ip] or {}; dns.recentfg[ip] = rf; rf[app] = now() end
+        end
+        local mac = L.ip2mac[ip]
+        Q.uprow("dns", math.floor(now()), mac, ip, dom, app)
+        if mac then
+          local dd = Days.daydev(mac); dd.q = dd.q + 1
+          if perdom then   -- per-device site lists (cfg.per_device_domains)
+            if dd.dom[dom] then dd.dom[dom] = dd.dom[dom] + 1
+            elseif dd.nd < 400 then dd.dom[dom] = 1; dd.nd = dd.nd + 1
+            else dd.dom["(other)"] = (dd.dom["(other)"] or 0) + 1 end
+          end
+          if app then dd.app[app] = (dd.app[app] or 0) + 1 end
+        end
+        if app then Days.DAY.apps[app] = (Days.DAY.apps[app] or 0) + 1 end
+        if app then
+          dns.apps[app] = (dns.apps[app] or 0) + 1
+          local ta = t["@" .. app]; t["@" .. app] = (ta or 0) + 1
+        end
       end
-      local mac = L.ip2mac[ip]
-      Q.uprow("dns", math.floor(now()), mac, ip, dom, app)
-      if mac then
-        local dd = Days.daydev(mac); dd.q = dd.q + 1
-        if dd.dom[dom] then dd.dom[dom] = dd.dom[dom] + 1
-        elseif dd.nd < 400 then dd.dom[dom] = 1; dd.nd = dd.nd + 1
-        else dd.dom["(other)"] = (dd.dom["(other)"] or 0) + 1 end
-        if app then dd.app[app] = (dd.app[app] or 0) + 1 end
-      end
-      if app then Days.DAY.apps[app] = (Days.DAY.apps[app] or 0) + 1 end
-      if app then
-        dns.apps[app] = (dns.apps[app] or 0) + 1
-        local ta = t["@" .. app]; t["@" .. app] = (ta or 0) + 1
-      end
-    elseif not qt then
-      local bd = line:match("adblock%.hosts (%S+) is 0%.0%.0%.0")
-      local kind, d2, ans
-      if not bd then kind, d2, ans = line:match(" (%a+) (%S+) is (%S+)") end
-      if bd then  -- answered from the ad block list
-        bd = bd:lower()
-        P.today.blocked = (P.today.blocked or 0) + 1; Days.DAY.blocked = (Days.DAY.blocked or 0) + 1
-        local bk = Days.DAY.blk or {}; Days.DAY.blk = bk
-        if bk[bd] then bk[bd] = bk[bd] + 1 elseif (Days.DAY.nblk or 0) < 300 then bk[bd] = 1; Days.DAY.nblk = (Days.DAY.nblk or 0) + 1 end
-        local mac = L.ip2mac[dns.lastq[bd] or ""]
-        if mac then local dd = Days.daydev(mac); dd.blk = (dd.blk or 0) + 1 end
-      elseif kind == "reply" or kind == "cached" then
-        if kind == "cached" then P.today.cached = P.today.cached + 1 end
-        if ans == "SERVFAIL" or ans == "REFUSED" then P.today.fail = P.today.fail + 1 else dns.put(d2, ans) end
-      else
-        dns.cn = nil
-        if line:find(" forwarded ", 1, true) then P.today.fwd = P.today.fwd + 1 end
-      end
+    elseif kind == "blocked" then  -- answered from the ad block list
+      local bd = e.name
+      P.today.blocked = (P.today.blocked or 0) + 1; Days.DAY.blocked = (Days.DAY.blocked or 0) + 1
+      local bk = Days.DAY.blk or {}; Days.DAY.blk = bk
+      if bk[bd] then bk[bd] = bk[bd] + 1 elseif (Days.DAY.nblk or 0) < 300 then bk[bd] = 1; Days.DAY.nblk = (Days.DAY.nblk or 0) + 1 end
+      local mac = L.ip2mac[dns.lastq[bd] or ""]
+      if mac then local dd = Days.daydev(mac); dd.blk = (dd.blk or 0) + 1 end
+    elseif kind == "answer" or kind == "cname" or kind == "failed" then
+      if e.cached then P.today.cached = P.today.cached + 1 end
+      if kind == "failed" then P.today.fail = P.today.fail + 1 else dns.put(e.name, e.value) end
+    else
+      dns.cn = nil
+      if kind == "forwarded" then P.today.fwd = P.today.fwd + 1 end
     end
   end
   -- two generations, so a long stream whose address was learned an hour ago keeps its name
   if dns.ndom > 8000 then dns.old = dns.ip2dom; dns.ip2dom = {}; dns.ndom = 0 end
   if dns.nlq > 4000 then dns.lastq = {}; dns.nlq = 0 end
-  if size > 524288 then  -- keep the log small; dnsmasq appends with O_APPEND
-    D.trim(); dns.off = 0
-  end
 end
 
 -- on start, read the existing log only to learn which IP belongs to which name; counting it
 -- again would double today's lookups, re-send rows to Turso and mark every app "just looked up"
 local function dnsseed()
-  local off = D.each_line(function(line)
-    local kind, d2, ans = line:match(" (%a+) (%S+) is (%S+)")
-    if kind == "reply" or kind == "cached" then dns.put(d2, ans) else dns.cn = nil end
-  end); if off then dns.off = off end
+  for _, e in ipairs(D:seed()) do
+    if e.kind == "answer" or e.kind == "cname" or e.kind == "failed" then dns.put(e.name, e.value) else dns.cn = nil end
+  end
 end
 
 local function dnsdecay() -- ~37 min half-life so "recent" means roughly the last hour

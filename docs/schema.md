@@ -1,0 +1,545 @@
+# lookout state schema
+
+**Version: schema 2** (introduced in phase 3 of `docs/plan-generic-openwrt.md`, 2026-12-07).
+
+`lookoutd.lua` writes this document to `<run_dir>/state.json` every cycle (one-shot mode prints
+it on stdout). `api.lua` serves it on `GET /api?op=state`, with `you` added. For one release
+`op=state&v=1` serves the old schema 1 document, built from this one (`lib/lookout/v1.lua`).
+
+- JSON Schema: [`docs/schema/state.v2.schema.json`](schema/state.v2.schema.json) (draft 2020-12).
+- Produced by `lib/lookout/normalize.lua`; `caps` comes from the doctor report through
+  `caps.reduce` (`lib/lookout/caps.lua`), nothing else decides it.
+- Validated in the tests (`tests/unit/schema_test.lua`, validator `tests/lib/jsonschema.lua`)
+  against the golden v2 documents (`tests/golden/airtel-v2/`) and a generic-fixture run.
+
+## Deviations from the plan
+
+What phase 3 ships differs from plan sections 4, 5 and 16.3 in these points. Phases 4 to 8
+should read this list rather than assume the plan text.
+
+**Schema (section 5)**
+
+1. `sync` keeps the v1 shape `{ on, queued, last_ok, err }`. The plan's example shows
+   `sync: { sinks: [] }` (section 17.5), but its field table lists `sync` as unchanged; sinks
+   arrive with phase 8.
+2. `setup` has `topology` and `tier` only. `setup.state` (`complete`, ...) needs the onboarding
+   wizard (phase 7) and is absent until then.
+3. `health` is always `[]` (placeholder; phase 7 fills it).
+4. `wans[]` is never emitted: lookout reads one WAN.
+5. `caps.flow_bytes.ok` is always `false`: `coverage_pct` (share of WAN bytes conntrack saw)
+   is not measured yet (phase 8). `why` is `hw_fastpath` when the profile says the hardware
+   fast path hides bytes, otherwise `not_measured`; `offload` is present only when something
+   is known (Airtel: `{ "hardware": true }`).
+6. Devices that are not Wi-Fi stations of this router come from the neighbour table with
+   `link.type = "unknown"` and no rate (`rate_src` absent). `"wired"` needs bridge FDB evidence
+   (`hosts_fdb`, phase 5). They are listed only when `caps.wired_hosts.ok`, and a MAC seen on
+   this router's Wi-Fi in the last 24 hours is not listed again.
+7. `caps.mdns`, `caps.ipv6` carry a `src` too (`lookout`, `neigh`); the plan's example has none.
+8. Fields added beyond the plan's example: `router.storage[].used_bytes`,
+   `router.openwrt`, `router.target`, `devices[].link.channel` (the plan has the channel on
+   radios only), `radios[].bss[].stations`.
+9. Radios read with `iw` have no `phy`, `noise_dbm`, `standard` or `wifi_tx_bps`: unknown, so
+   absent. `bss[].hidden` is absent likewise.
+10. `wan.since`, `wan.proto`, `wan.phys_ifname`, `wan.ip6`, `wan.prefix6` are absent on both
+    fixtures (`net_proc` cannot tell; `net_ubus`, phase 5, can).
+11. `dns.today.queries` still counts A queries only, as v1 did (AAAA and other types are seen but
+    not counted), so v1 built from v2 stays byte-identical.
+12. `router.cpu_pct` is an integer percentage, as in v1 (`load1` is a number with two decimals).
+
+**Probe interface (section 4)**
+
+13. `ctx` is `{ cfg, vcall, vendor, base, scriptenv, probes }`. There is no `ctx.sys`: modules
+    `require "lookout.sys"` themselves (plan section 2 keeps OS access in one module, and replay
+    is switched there).
+14. `dns_p:poll()` event kinds are `query | answer | cname | blocked | failed | forwarded | other`.
+    `cached` is a boolean on `answer`/`cname`/`failed` events (a cached reply is still an
+    answer), not a kind of its own. `other` covers lines lookout does not use.
+15. `dns_p:seed()` is an extra method: the last part of the existing log, read once at start-up so
+    the domain -> IP map is warm (the v1 collector did this).
+16. `hosts_p:neighbours{ family, ifname }` takes an optional filter; without one it returns every
+    family on every interface as the plan says. `hosts_p:ports()` returns `nil, "no_fdb"` until
+    `hosts_fdb` exists.
+17. Not every probe method is wrapped in `pcall` by the main loop yet; `detect` is (in
+    `caps.select`), and the main `step()` is as a whole.
+18. Vendor modules keep their phase 1 interface `init(ctx)`, `tick(t)`, `state()`,
+    `firmware()`; `vendor.<cap>` in the state is `state()` of the module whose `cap` is that
+    name. The plan's `vendor:tick(t, sample) -> { [name] = table }` was not needed.
+19. Probe selection: when no candidate scores above 0 the domain's fallback module is used anyway
+    (`caps.FALLBACK`), so the analytics always have an object; the doctor reports the domain
+    unavailable with the fallback's own reason.
+
+**Doctor (section 16.3)**
+
+20. There is no 200 ms timing loop: `tier` comes from RAM and CPU count only
+    (`full` >= 256 MB and >= 2 CPUs, `standard` >= 128 MB, else `light`).
+21. Checks not implemented yet: `storage.*` (the storage step), `server.*` (uhttpd / tcpsvd),
+    `dns.clients` (whether every client uses the router for DNS). `sys.runtime` checks only for
+    CA certificates.
+22. `doctor.json` is written to the run dir at start-up and every 300 s, but not in one-shot or
+    replay runs (the golden files pin every file the collector writes; the report is pinned
+    separately as `tests/golden/airtel-v2/doctor.json`).
+23. `caps.capture` is `false` on Airtel: tcpdump is not on the firmware (and in the fixture its
+    presence is unknown). Fixes with a package command show none on vendor firmware ("This
+    firmware cannot install packages.").
+
+**Files and process**
+
+24. The JSON Schema file is `docs/schema/state.v2.schema.json` as the plan names it.
+25. The dashboard (`router/www/`) is unchanged and still reads v1. Until phase 4 merges it must
+    request `op=state&v=1`; phase 4 moves it to v2 through `www/model.js`.
+
+## Conventions
+
+- `schema` is an integer. Adding a field does not change it. Renaming or removing a field, or
+  changing its meaning or unit, does.
+- **Units are in the name:** `_bps` bits per second, `_bytes`, `_ms`, `_s`, `_dbm`, `_mhz`,
+  `_pct` (0 to 100), `_c` (degrees Celsius), `_mbps` (megabits per second, only in sparkline and
+  history series kept compact). Times named `ts`, `since`, `first_seen`, `last_seen`, `updated`,
+  `checked`, `last_ok` are Unix seconds, UTC, integers.
+- **Unknown is `null` or absent, never `0` or `""`.** Consumers treat both the same. `0` is a
+  measured zero. (The collector writes absent: Lua has no `null` inside tables.)
+- MAC addresses are lower-case, colon-separated. A device's identity is its MAC.
+- Bands are the strings `"2.4"`, `"5"`, `"6"`.
+- Lua encodes an empty table as `[]` (luci.jsonc). Consumers must accept `[]` and `{}` for any
+  collection; `vendor` on a router without vendor modules is `[]`.
+- Direction is from the device's point of view: `down_bps` is toward the device. For the WAN,
+  `down` is from the internet.
+- Compact tuple arrays (history series, events, feed, flows, app counts) keep the v1 layout to
+  save bytes; each is documented below.
+- Key order carries no meaning.
+
+## Top-level keys
+
+Emitted by the collector, in no particular order:
+
+`schema`, `ts`, `interval_s`, `caps`, `router`, `wan`, `lan`, `radios`, `devices`, `offline`,
+`wifi_health`, `dns`, `adblock`, `feed`, `history`, `days`, `events`, `sync`, `setup`,
+`health`, `vendor`. `api.lua` adds `you`. `wans` is reserved.
+
+| Field | Type | Meaning | v1 name |
+|---|---|---|---|
+| `schema` | int | 2. | `v` (1) |
+| `ts` | int | When the document was built. | `ts` |
+| `interval_s` | number | Sampling interval in effect (2 with a viewer, 10 idle by default). | new |
+| `you` | object | `{ ip, mac }` of the requesting client; added by `api.lua`, `mac` absent when not in the ARP table. | `you` (IP string) |
+| `caps` | object | What works on this router, see below. | new |
+| `router` | object | The router itself. | `router` |
+| `wan` | object | The internet connection. | `wan` |
+| `lan` | object | `{ segments: [...] }`. | `router.lan_ip` |
+| `radios` | array | Wi-Fi radios. | `radios` |
+| `devices` | array | Devices online now. | `devices` (Wi-Fi only) |
+| `offline` | array | Devices seen in the last 7 days, not online now. | `offline` |
+| `wifi_health` | object | `{ retry_hist: { <band>: [7 ints] } }`. | `retry` |
+| `dns` | object | DNS source and today's counters. | `dns` + top-level counters |
+| `adblock` | object | Ad blocker state. | `adblock` + `ab` |
+| `feed` | array | Recent connections. | `feed` |
+| `history` | object | Traffic series and totals. | `hist` |
+| `days` | array | Days with a per-day record (`YYYY-MM-DD`), oldest first; today last. | `days` |
+| `events` | array | Recent events. | `events` |
+| `sync` | object | Cloud sync status. | `sync` |
+| `setup` | object | `{ topology, tier }`. | new |
+| `health` | array | Always `[]` for now. | new |
+| `vendor` | object | Per-profile extras, keyed by capability name. | `router.ssh` |
+
+### `caps`
+
+`caps.profile` is the profile id (`generic`, `airtel-aot5222zy`). `caps.vendor` lists the
+vendor capability names present (`["ssh_guard", "reboot_log"]` on Airtel). Every other member is
+a feature `{ ok, src?, why? }`: `ok` whether the feature has data on this router, `src` which
+probe supplies it, `why` a machine-readable reason when `ok` is false (or when it works in a
+degraded way). The doctor check each one comes from:
+
+| Feature | From check | Extra fields | Typical `why` |
+|---|---|---|---|
+| `wifi` | `wifi.stations` | | `no_wifi_ifaces`, `iw_no_answer` |
+| `wifi_retries` | `wifi.stations` (`retries`) | | `not_reported` |
+| `wired_hosts` | `hosts.neigh` | | `no_proc_net_arp` |
+| `host_rates` | `wifi.stations`, `hosts.ports` | `wired` (`"port"` or absent) | `no_rate_source` |
+| `flows` | `flows.table` | | `conntrack_unreadable` |
+| `flow_bytes` | `flows.offload` | `coverage_pct` (absent: not measured), `offload { software, hardware, wed }` | `hw_fastpath`, `not_measured`, `no_flows` |
+| `dns` | `dns.source` | `all_clients` (absent: unknown) | `no_dns_source`, `no_dnsmasq`, `logging_off` |
+| `dns_blocked` | `dns` and `adblock` | | `no_dns`, `no_adblock` |
+| `adblock` | `adblock.engine` | `managed` (false: read-only, e.g. AdGuard) | `needs_dnsmasq` |
+| `block` | `fw.block` | | `iptables_missing` |
+| `capture` | `capture.tool` | | `tcpdump_missing` |
+| `crash` | `crash.pstore` | | `no_pstore`, `pstore_not_mounted` (degraded) |
+| `mdns` | `mdns.socket` | | `off` |
+| `geo` | `geo.db` | | `geo_db_missing` |
+| `sync` | `sync.config` | | `not_configured` |
+| `ipv6` | `net.ipv6` | | `no_ipv6` |
+
+### `router`
+
+| Field | Type | Meaning | v1 name |
+|---|---|---|---|
+| `model`, `vendor`, `soc`, `kernel`, `hostname` | string | Board identity (profile strings on vendor firmware). | `model`, `soc` |
+| `firmware` | string | Firmware version (vendor hook, else the OpenWrt release). | `fw` |
+| `openwrt`, `target` | string | OpenWrt release and target, when OpenWrt. | new |
+| `uptime_s` | int | | `uptime` |
+| `cpu_pct` | int | CPU use over the last interval. | `cpu` |
+| `load1` | number | 1-minute load average. | `load` (string) |
+| `temp_c` | number | SoC temperature, when a thermal zone exists. | new |
+| `mem_total_bytes`, `mem_avail_bytes` | int | | `mem_total`, `mem_avail` (kB) |
+| `conntrack` | object | `{ count, max }` connection-tracking entries. | `conntrack`, `conntrack_max` |
+| `cpu_hist`, `mem_hist` | number[] | Recent samples, percent. | `cpu_hist`, `mem_hist` |
+| `storage[]` | array | `{ role: "data" \| "run", path, tier, total_bytes, used_bytes, free_bytes }`; `tier` from config (`flash`, `ram`, ...), absent when unknown. | `flash`, `ramdisk` (kB) |
+| `self` | object | `{ collector_rss_bytes, httpd_rss_bytes, data_bytes, run_bytes, written_today_bytes }`. | `nd { collector_kb, httpd_kb, data_kb, tmp_kb }` (rename-shim: v1 name) |
+
+### `wan`
+
+| Field | Type | Meaning | v1 name |
+|---|---|---|---|
+| `ifname` | string | Configured WAN interface. | `ifname` |
+| `l3_ifname` | string | Interface carrying the IP (PPP device etc.). | new |
+| `phys_ifname`, `proto`, `since`, `ip6`, `prefix6` | | Absent until `net_ubus` (phase 5). | new |
+| `up` | bool | | new |
+| `ip4`, `peer` | string | WAN address and the PPP peer / gateway. | `ip`, `peer` |
+| `isp` | string | `isp_name` from config or profile. | hard-coded in the UI |
+| `down_bps`, `up_bps` | int | Current rate. | `down`, `up` (Mbps) |
+| `today_rx_bytes`, `today_tx_bytes` | int | Since local midnight. | `today_rx`, `today_tx` |
+| `spark_down_mbps` | number[] | Recent samples, Mbps. | `spark` |
+| `latency_ms` | object | `{ cloudflare, google, isp }`; a member is absent when the ping failed. | `lat { cf, g, isp }` |
+
+### `lan`, `radios`
+
+`lan.segments[]`: `{ id, ifname, role, ip4, cidr4, prefixes6 }`. Today one segment, `id` and
+`role` `"lan"`, from `cfg.lan` / `cfg.lan_ip`.
+
+`radios[]`: `{ id, band, channel, freq_mhz, width_mhz, txpower_dbm, bss[] }` (plus `phy`,
+`noise_dbm`, `standard` when a probe knows them). `id` is the AP interface with `iw`.
+`bss[]`: `{ ifname, ssid, bssid, segment, stations }`; `stations` is how many devices are on it.
+
+### `devices[]` and `offline[]`
+
+| Field | Type | Meaning | v1 name |
+|---|---|---|---|
+| `mac` | string | Identity. | `mac` |
+| `ip4` | string | | `ip` |
+| `ip6` | string[] | IPv6 addresses seen for it in the neighbour table. | new |
+| `host`, `name` | string | Hostname from DHCP / hosts; the owner's name for it. | `host`, `name` |
+| `segment` | string | `lan.segments[].id`. | new |
+| `first_seen` | int | | `first` |
+| `blocked` | bool | Internet blocked by lookout. | `blocked` |
+| `link` | object | `type` `"wifi"` \| `"wired"` \| `"unknown"`. Wi-Fi: `radio, ifname, ssid, band, channel, signal_dbm, tx_rate_bps, rx_rate_bps, retry_pct, inactive_ms, connected_s, standard`. Wired (phase 5): `port, speed_mbps`. | `band, channel, ssid, sig, link_tx, link_rx (Mbps), retry, inactive, conn` |
+| `down_bps`, `up_bps` | int | Current rate. | `down`, `up` (Mbps) |
+| `rate_src` | string | `station` \| `port` \| `flows` \| `nlbwmon`; absent: no rate. | new |
+| `spark_down_mbps` | number[] | | `spark` |
+| `act` | number[] | Recent activity samples. | `act` |
+| `sig_hist` | int[] | Signal samples, dBm. | `sigh` |
+| `dns` | object | `domains` `[[domain, lookups]]` (top 10; **absent when per-device site lists are off**, the public default), `apps` `[[app, lookups]]`, `blocked_today`. | `doms`, `apps`, `blk` |
+| `flows` | array | `[[destination, proto, port, bytes, app?]]`, current connections. | `flows` |
+| `using` | object | `apps` `[[app, conns, last_ts, 0]]`, `sites`, `ips`, `p2p` `[port, peers]`, `cast { from, kind }`, `castto { to, kind }`. | `using`, `cast`, `castto` |
+| `mdns` | object | `{ name, model, maker, services[] }` from mDNS answers. | `md { n, m, mf, s }` |
+
+`offline[]`: `{ mac, last_seen, name, ip4, blocked, mdns }` (v1 `last`, `ip`, `md`).
+
+Per-device site lists: config `option per_device_domains '1'` in the `lookout` section, or the
+`features` section. Off by default; the Airtel profile turns it on.
+
+### `dns`, `adblock`
+
+`dns`: `{ source, logging, all_clients, today: { queries, cached, forwarded, failed, blocked },
+apps: [[app, lookups]] }`. `source` is the DNS probe's `src` (`dnsmasq`, `none`).
+
+`adblock`: `{ on, managed, count, updated, busy, msg, allow[], blocked_today, top: [[domain, hits]] }`.
+
+### `feed`, `history`, `days`, `events`
+
+- `feed`: `[[ts, client_ip, destination, proto, port, bytes]]`, newest first.
+- `history.h1 | d1 | w1 | m1`: `{ d, u, w, c }`, one bar per bucket of the range (hour, day,
+  week, month): `d` down Mbps, `u` up Mbps, `w` Wi-Fi Mbps, `c` connections. Same layout as v1
+  `hist`.
+- `history.totals.<range>`: `{ rx_bytes, tx_bytes, wifi_bytes, span_s }`.
+- `events`: `[[ts, mac or "router", kind, text]]`, newest last.
+
+### `sync`, `setup`, `health`, `vendor`
+
+- `sync`: `{ on, queued, last_ok, err }` (v1 shape, see deviation 1).
+- `setup`: `{ topology: "router" | "ap" | "unknown", tier: "full" | "standard" | "light" }`.
+- `health`: `[]` (phase 7: `{ id, level: info|warn|error, since, text, fix, action }`).
+- `vendor`: `{ <cap>: table }`. Airtel: `ssh_guard { ok, listening, iface, type, port, firmware, checked }`.
+
+## Schema 1 compatibility (`op=state&v=1`)
+
+`lib/lookout/v1.lua` builds the v1 document from v2 (`from_v2(doc)`); `api.lua` serves it on
+`op=state&v=1` and puts `"you":"<ip>"` first, as before. For the Airtel profile the output is
+byte-identical to the pre-refactor collector (`tests/unit/golden_test.lua`, oneshot and 9-tick
+loop, and `api_test.lua` through the CGI). v1 lists Wi-Fi devices only. A v1 file left by an
+old collector is passed through unchanged. Removed after the dashboard moves to v2 (phase 4).
+
+## The doctor report (`op=doctor`)
+
+`lookoutd.lua` runs `lib/lookout/doctor.lua` at start-up and every 300 s and writes
+`<run_dir>/doctor.json`; `api.lua` serves it on `op=doctor` (404 before the first run).
+`tests/harness/doctor.lua` prints it for a fixture (phase 6's `lookout doctor` CLI calls
+`doctor.run` and `doctor.text` the same way).
+
+```
+{ v: 1, ts, running: false, duration_ms,
+  router: { board_name, model, release, release_version, target, kernel, hostname, ram_bytes, cpus,
+            profile: { id, name, confidence: exact|family|generic|unsupported,
+                       matched_by: config|match|<matching field>, tested[] } },   (absent = unknown)
+  topology, tier, probes: { <domain>: <module> }, detections: [ { domain, name, score, why, pinned, chosen } ],
+  checks: [ { id, group, status: ok|degraded|unavailable, src, why, summary, fix: { text, cmd, consent }, affects[] } ],
+  vendor: [ <cap> ] }
+```
+
+Check ids: `wan.detect wan.counters lan.segments hosts.neigh hosts.leases hosts.ports wifi.radios
+wifi.stations flows.table flows.offload dns.source adblock.engine fw.block capture.tool
+mdns.socket crash.pstore geo.db sync.config net.ipv6 sys.ram sys.cpu sys.clock sys.runtime`.
+
+## Example
+
+The Airtel fixture after a 9-tick loop (`tests/golden/airtel-v2/loop/run/state.json`), arrays
+cut to two entries and number series to four, keys reordered for reading, `you` added as
+`api.lua` does:
+
+```json
+{
+  "schema": 2,
+  "ts": 1796488866,
+  "interval_s": 2,
+  "you": {"mac": "02:00:5e:10:00:02", "ip": "192.168.1.12"},
+  "caps": {
+    "dns": {"ok": true, "src": "dnsmasq"},
+    "adblock": {"ok": true, "src": "hosts", "managed": true},
+    "sync": {"ok": true, "src": "turso"},
+    "vendor": ["ssh_guard", "reboot_log"],
+    "profile": "airtel-aot5222zy",
+    "wifi": {"ok": true, "src": "iw"},
+    "wifi_retries": {"ok": true, "src": "iw"},
+    "wired_hosts": {"ok": true, "src": "neigh"},
+    "host_rates": {"ok": true, "src": "station"},
+    "flows": {"ok": true, "src": "procfs"},
+    "flow_bytes": {"ok": false, "why": "hw_fastpath", "offload": {"hardware": true}},
+    "dns_blocked": {"ok": true},
+    "block": {"ok": true, "src": "iptables"},
+    "capture": {"ok": false, "why": "tcpdump_missing"},
+    "crash": {"ok": true, "src": "pstore"},
+    "mdns": {"ok": true, "src": "lookout"},
+    "geo": {"ok": false, "why": "geo_db_missing"},
+    "ipv6": {"ok": true, "src": "neigh"}
+  },
+  "router": {
+    "vendor": "Airtel",
+    "model": "AOT5222ZY",
+    "soc": "Realtek RTL9607F",
+    "firmware": "AOT5222ZY_V1.0.9",
+    "kernel": "5.10.138",
+    "uptime_s": 400,
+    "cpu_pct": 38,
+    "load1": 5.05,
+    "mem_total_bytes": 488062976,
+    "mem_avail_bytes": 219037696,
+    "conntrack": {"count": 34, "max": 30000},
+    "cpu_hist": [0, 38, 38, 38],
+    "mem_hist": [55.1, 55.1, 55.1, 55.1],
+    "storage": [
+      {
+        "role": "data",
+        "path": "/tmp/app/lookout",
+        "tier": "flash",
+        "total_bytes": 173600768,
+        "used_bytes": 19865600,
+        "free_bytes": 148783104
+      },
+      {
+        "role": "run",
+        "path": "/tmp",
+        "tier": "ram",
+        "total_bytes": 244031488,
+        "used_bytes": 9433088,
+        "free_bytes": 234598400
+      }
+    ],
+    "self": {"collector_rss_bytes": 6266880, "data_bytes": 21504, "run_bytes": 4096, "written_today_bytes": 34113}
+  },
+  "wan": {
+    "ifname": "ppp111",
+    "l3_ifname": "ppp111",
+    "up": true,
+    "ip4": "100.64.0.77",
+    "peer": "198.51.100.1",
+    "isp": "Airtel Fiber",
+    "down_bps": 128000000,
+    "up_bps": 4480000,
+    "today_rx_bytes": 80626349199,
+    "today_tx_bytes": 13016607558,
+    "spark_down_mbps": [0, 128, 128, 128],
+    "latency_ms": {"isp": 2.931, "cloudflare": 4.054, "google": 6.212}
+  },
+  "lan": {
+    "segments": [
+      {
+        "role": "lan",
+        "ifname": "br0",
+        "ip4": "192.168.1.1",
+        "id": "lan",
+        "cidr4": "192.168.1.0/24",
+        "prefixes6": []
+      }
+    ]
+  },
+  "radios": [
+    {
+      "id": "wlan0",
+      "band": "5",
+      "channel": 36,
+      "freq_mhz": 5180,
+      "width_mhz": 160,
+      "txpower_dbm": 12,
+      "bss": [{"ifname": "wlan0", "ssid": "ExampleNet-5G", "bssid": "02:00:5e:00:00:f0", "segment": "lan", "stations": 5}]
+    },
+    {
+      "id": "wlan1",
+      "band": "2.4",
+      "channel": 11,
+      "freq_mhz": 2462,
+      "width_mhz": 20,
+      "txpower_dbm": 12,
+      "bss": [{"ifname": "wlan1", "ssid": "ExampleNet-2G", "bssid": "02:00:5e:00:00:f1", "segment": "lan", "stations": 1}]
+    }
+  ],
+  "devices": [
+    {
+      "dns": {"domains": [["music.youtube.com", 1], ["i.ytimg.com", 1]], "apps": [["YouTube", 2]], "blocked_today": 3},
+      "flows": [
+        ["rr3---sn-ci5gup-qxa6.googlevideo.com", "tcp", 443, 81290555, "YouTube"],
+        ["rr3---sn-ci5gup-qxa6.googlevideo.com", "udp", 443, 21240555, "YouTube"]
+      ],
+      "ip4": "192.168.1.11",
+      "ip6": ["2001:db8:1c30:16fd:82cc:5eff:fe10:1", "fe80::0:5eff:fe10:1"],
+      "down_bps": 112000000,
+      "up_bps": 3600000,
+      "spark_down_mbps": [0, 112, 112, 112],
+      "segment": "lan",
+      "mac": "02:00:5e:10:00:01",
+      "host": "Phone-A",
+      "first_seen": 1796402850,
+      "blocked": false,
+      "link": {
+        "ifname": "wlan0",
+        "band": "5",
+        "channel": 36,
+        "ssid": "ExampleNet-5G",
+        "type": "wifi",
+        "radio": "wlan0",
+        "signal_dbm": -52,
+        "tx_rate_bps": 600400000,
+        "rx_rate_bps": 720600000,
+        "retry_pct": 13.5,
+        "inactive_ms": 130,
+        "standard": "ax"
+      },
+      "rate_src": "station",
+      "act": [0.5, 1.2, 3.4, 0],
+      "sig_hist": [-52, -51, -50, -53],
+      "using": {"apps": [["YouTube", 4, 1796488866, 0], ["WhatsApp", 1, 1796488866, 0]], "sites": [], "ips": 0}
+    },
+    {
+      "dns": {
+        "domains": [["api.github.com", 1], ["cdn.steamcontent.com", 1]],
+        "apps": [["GitHub", 1], ["Steam", 1]],
+        "blocked_today": 0
+      },
+      "flows": [["cdn.steamcontent.com", "tcp", 443, 52300000, "Steam"], ["claude.ai", "tcp", 443, 153000, "Claude"]],
+      "ip4": "192.168.1.12",
+      "ip6": ["2001:db8:1c30:16fd:82cc:5eff:fe10:2", "fe80::0:5eff:fe10:2"],
+      "down_bps": 2080000,
+      "up_bps": 328000,
+      "spark_down_mbps": [0, 2.08, 2.08, 2.08],
+      "segment": "lan",
+      "mac": "02:00:5e:10:00:02",
+      "host": "Laptop-B",
+      "first_seen": 1796488850,
+      "blocked": false,
+      "link": {
+        "ifname": "wlan0",
+        "band": "5",
+        "channel": 36,
+        "ssid": "ExampleNet-5G",
+        "type": "wifi",
+        "radio": "wlan0",
+        "signal_dbm": -47,
+        "tx_rate_bps": 433300000,
+        "rx_rate_bps": 780000000,
+        "retry_pct": 13.5,
+        "inactive_ms": 1200,
+        "standard": "ac"
+      },
+      "rate_src": "station",
+      "act": [],
+      "sig_hist": [],
+      "using": {
+        "apps": [["Claude", 1, 1796488866, 0], ["GitHub", 1, 1796488866, 0]],
+        "sites": [],
+        "ips": 16,
+        "p2p": [6881, 16]
+      }
+    }
+  ],
+  "offline": [
+    {"ip4": "192.168.1.16", "mac": "02:00:5e:10:00:06", "last_seen": 1796488852, "blocked": false},
+    {"ip4": "192.168.1.18", "mac": "02:00:5e:10:00:08", "last_seen": 1796481650, "blocked": true}
+  ],
+  "wifi_health": {"retry_hist": {"2.4": [0, 0, 0, 0], "5": [0, 0, 0, 0]}},
+  "dns": {
+    "apps": [["YouTube", 2], ["Netflix", 1]],
+    "source": "dnsmasq",
+    "logging": true,
+    "today": {"blocked": 78, "queries": 4107, "cached": 1203, "forwarded": 2803, "failed": 12}
+  },
+  "adblock": {
+    "managed": true,
+    "count": 81234,
+    "blocked_today": 78,
+    "on": true,
+    "updated": 1796480000,
+    "busy": false,
+    "allow": ["allowed.example.com"],
+    "top": [["ads.example.net", 40], ["tracker.example.net", 38]]
+  },
+  "feed": [
+    [1796488860, "192.168.1.12", "cdn.steamcontent.com", "tcp", 443, 52300000],
+    [1796488860, "192.168.1.17", "gateway.icloud.com", "tcp", 443, 11000]
+  ],
+  "history": {
+    "totals": {"h1": {"rx_bytes": 32782099389, "tx_bytes": 10199357748, "wifi_bytes": 10026960190, "span_s": 2466}},
+    "h1": {
+      "d": [12, 13.3, 14.6, 15.9],
+      "u": [0.8, 0.9, 1, 1.1],
+      "w": [30.1, 32.1, 34.1, 36.1],
+      "c": [900, 901, 902, 903]
+    },
+    "d1": {"d": [9, 9.9, 10.8, 11.7], "u": [0.6, 0.7, 0.8, 0.9], "w": [22, 23.5, 25, 26.5], "c": [850, 851, 852, 853]},
+    "w1": {"d": [6, 6.7, 7.4, 8.1], "u": [0.4, 0.5, 0.5, 0.6], "w": [15, 16, 17, 18], "c": [700, 701, 702, 703]},
+    "m1": {"d": [8.1, 8.2, 8.3, 8.5], "u": [0.6, 0.6, 0.6, 0.6], "w": [18, 18.2, 18.3, 18.5], "c": [706, 712, 718, 724]}
+  },
+  "days": ["2026-11-20", "2026-12-04", "2026-12-05"],
+  "events": [
+    [1795911185, "router", "reboot", "Router restarted remotely by the internet provider."],
+    [1795997880, "router", "reboot", "Router restarted after a power cut or a press of the power button."]
+  ],
+  "sync": {"on": true, "last_ok": 1796485000, "queued": 37},
+  "setup": {"tier": "full", "topology": "router"},
+  "health": [],
+  "vendor": {
+    "ssh_guard": {
+      "ok": true,
+      "firmware": "AOT5222ZY_V1.0.9",
+      "type": "all",
+      "listening": true,
+      "iface": "LAN",
+      "port": 22,
+      "checked": 1796488850
+    }
+  }
+}
+```
+
+## Version history
+
+| Schema | Phase | Change |
+|---|---|---|
+| 1 | before the refactor | Airtel-only document (`v: 1`); still served on `op=state&v=1`. |
+| 2 | 3 (2026-12-07) | This document. |

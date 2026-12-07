@@ -34,6 +34,7 @@ original install, anonymised:
 | `fs/proc/net/nf_conntrack`, `run/dns.log`, `cmd/ip_-6_neigh_show_dev_br0`, `fs/proc/net/arp`, `fs/etc/hosts` | real line formats (dnsmasq 2.84 log, kernel 5.10 conntrack), synthetic content |
 | `cmd/ccctest_-f_RUN_guard.ccc` | real reply format of the vendor settings tool, synthetic values |
 | `fs/dev/kmsg` (frames 1, 3, 5) | **synthetic**; `RTW:` prefix and wording from the real pstore dump, the `OnDisassoc ... ta=` form is assumed |
+| `fs/usr/sbin/iptables` | **synthetic**, empty: only its presence matters (the doctor's `fw.block` check). Airtel does use iptables; the path is assumed |
 | `fs/proc/stat`, `fs/proc/uptime`, `fs/proc/version`, `fs/proc/self/status`, `fs/proc/net/tcp*`, ping output | **synthetic**, standard formats |
 | `data/*`, `run/*` seeds (history, days, insights, black box, names, blocks) | **synthetic**, in the shapes the v1 collector writes |
 

@@ -1,6 +1,6 @@
 -- analytics/reboots: router restarts, checked once at startup. A vendor reboot log (profile
 -- module hook `reboots()`: every restart with its time and reason) becomes events with their
--- real time; on firmware without one, a fresh boot we haven't seen still gets an event. The
+-- real time (crash_p:reboots()); on firmware without one, a fresh boot we haven't seen still gets an event. The
 -- kernel keeps the last crash in pstore (probes/crash_pstore.lua).
 -- Public: init(L); check() (at startup, in a pcall); crashinfo() -> " Kernel crash in ..." or nil
 local sys = require "lookout.sys"
@@ -26,7 +26,8 @@ local function reboot_events()
   local up = SP.uptime() or 1e9
   local boot = math.floor(sys.time() - up)
   local since, new, newest = P.reboot_ts or (sys.time() - 7 * 86400), {}, P.reboot_ts or 0
-  for _, e in ipairs(L.vcall("reboots") or {}) do   -- { ts, { kind, text } }
+  for _, r in ipairs(L.probes.crash:reboots() or {}) do   -- { ts, kind, text }
+    local e = { r.ts, { r.kind, r.text } }
     if e[1] > since then new[#new + 1] = e end
     if e[1] > newest then newest = e[1] end
   end

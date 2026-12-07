@@ -24,13 +24,7 @@ function M.init(L_) L, cfg, P = L_, L_.cfg, L_.P; DATA = cfg.data_dir; CRASHD = 
 
 local BB_EVERY, BB_MIN = 300, 10
 -- kernel lines worth keeping: any of the profile's keep words, none of its drop words
-local function klog_keep(msg)
-  local q, keep = cfg.quirks, false
-  for _, w in ipairs(q.klog_keep or {}) do if msg:find(w, 1, true) then keep = true; break end end
-  if not keep then return false end
-  for _, w in ipairs(q.klog_drop or {}) do if msg:find(w, 1, true) then return false end end
-  return true
-end
+local function klog_keep(msg) return CP.klog_keep(cfg.quirks, msg) end
 local BB = { snaps = {}, klog = {}, last = 0, dirty = false }
 local function bb_kmsg()
   if BB.kfd == nil then

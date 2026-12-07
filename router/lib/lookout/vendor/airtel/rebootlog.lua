@@ -2,7 +2,7 @@
 -- restart, "TYPE DETAIL 2026-12-05T15:00:00" with times in UTC; each becomes an event with
 -- its real time and a reason in plain words (lookoutd.lua reboot_events()).
 local sys = require "lookout.sys"
-local M = { name = "reboot log" }
+local M = { name = "reboot log", cap = "reboot_log" }
 local PATH = "/tmp/app/rebootHistory"
 
 M.REASONS = {

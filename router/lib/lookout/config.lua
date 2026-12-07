@@ -26,6 +26,7 @@ M.DEFAULTS = {
   run_dir = "/tmp/lookout",
   tick_active = 2, tick_idle = 10, send_every = 3600,
   fw_chain = "LOOKOUT_BLOCK",
+  per_device_domains = false,   -- per-device site lists: off in the public version (plan 18.1 #6)
   board = { model = "OpenWrt router", soc = "", fw = "OpenWrt" },
   quirks = { hostname_ignore = {}, klog_keep = { "anic", "Oops" }, klog_drop = {} },
 }
@@ -182,7 +183,9 @@ local function sections_to_flat(secs)
   for _, s in ipairs(secs or {}) do
     local o = s.o
     if s.type == "lookout" then
-      for _, k in ipairs({ "profile", "data_dir", "run_dir", "tick_active", "tick_idle", "home_cc" }) do if o[k] and o[k] ~= "" then f[k] = o[k] end end
+      for _, k in ipairs({ "profile", "data_dir", "run_dir", "tick_active", "tick_idle", "home_cc", "per_device_domains" }) do if o[k] and o[k] ~= "" then f[k] = o[k] end end
+    elseif s.type == "features" then
+      if o.per_device_domains and o.per_device_domains ~= "" then f.per_device_domains = truthy(o.per_device_domains) end
     elseif s.type == "network" then
       if o.isp_name and o.isp_name ~= "" then f.isp_name = o.isp_name end
       if o.home_cc and o.home_cc ~= "" then f.home_cc = o.home_cc end
