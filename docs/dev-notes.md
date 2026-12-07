@@ -713,9 +713,11 @@ card with the guided set-up; keep the parsers.
 The password travels to the collector inside the spool file (RAM, the web user's 0750 directory,
 deleted by the collector when read); the collector keeps the draft in the job store's private
 file (`<run>/setup/private/`, root only) until the job has finished without a failed step, so
-retry and "continue without it" work after lookout restarts. Steps: `write_config` (state `in_progress`), `data_dir`
-(write and rename test, chgrp on packages), `password` (key file via `writef_private`, chgrp 640 on
-packages, setup code deleted), `install:<pkg>` (`apk update; apk add <pkg>` / `opkg update; opkg
+retry and "continue without it" work after lookout restarts. Steps: `write_config` (state `in_progress` on a
+first run; a run after setup keeps `complete`, so the dashboard key keeps opening the wizard and the
+dashboard while a step fails), `data_dir` (write and rename test, chgrp on packages), `password` (key file
+via `writef_private`, chgrp 640 on packages; without a new password the current key is kept, and moves
+with a changed data folder; setup code deleted), `install:<pkg>` (`apk update; apk add <pkg>` / `opkg update; opkg
 install <pkg>`, checked by the file the package provides), `fw_table` (`fw:sync({})`),
 `download_geo` (`cli.lua geo update`), `download_adblock`, `dns_restart` (the `uci` commands of
 `dnsmasq_uci:setup(true)`, pattern-checked, then the restart; or scheduled for 04:00), `restart`.

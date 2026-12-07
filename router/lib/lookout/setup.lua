@@ -539,7 +539,11 @@ end
 local STEP = {}
 function STEP.write_config(ctx)
   local st = S.load(ctx.base)
-  local okc, err = pcall(function() M.apply_config(st, ctx.draft); S.set(st, "setup", "setup", "state", "in_progress") end)
+  -- a first run is in progress until the restart step; a run after setup was complete ("Run
+  -- setup again", a Fix link) keeps it complete, so the dashboard and its key keep working
+  -- while a step fails or waits for a retry
+  local first = S.setup_state(st) ~= "complete"
+  local okc, err = pcall(function() M.apply_config(st, ctx.draft); if first then S.set(st, "setup", "setup", "state", "in_progress") end end)
   if not okc then return "failed", tostring(err) end
   local ok, why = S.commit(st, ctx.settings_backup)
   if not ok then return "failed", why end
@@ -557,11 +561,17 @@ function STEP.data_dir(ctx)
 end
 function STEP.password(ctx)
   local p = ctx.draft.server.password
-  if p then
+  local keep = not p and (sys.readf(ctx.key_path) or ""):match("%S")
+  if not p and not keep then
+    -- a run after setup that moved the data folder (tarball: the key lives there): the current
+    -- password moves with it, or the dashboard would lock its own user out
+    p = ctx.old_key_path and ctx.old_key_path ~= ctx.key_path and (sys.readf(ctx.old_key_path) or ""):match("^%s*(%S+)")
+    if not p then return "failed", "No password was given and there is no current one." end
+  end
+  if not keep then
     if not sys.writef_private(ctx.key_path, p) then return "failed", "Cannot write the key file." end
     if ctx.web_group then sys.exec("chgrp " .. ctx.web_group .. " '" .. ctx.key_path .. "' && chmod 640 '" .. ctx.key_path .. "'") end
-  elseif not (sys.readf(ctx.key_path) or ""):match("%S") then
-    return "failed", "No password was given and there is no current one."
+    if not ctx.draft.server.password then p = nil end
   end
   if ctx.token_path then sys.remove(ctx.token_path) end
   return "ok", p and "Password set; setup code deleted." or "Current password kept."

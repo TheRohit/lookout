@@ -76,6 +76,7 @@ function M.step_ctx(cfg, base, run, draft, probes, report, progress)
            settings_backup = p.backup,
            -- the key goes to server.key_file (package installs), else into the data dir the draft chose
            key_path = cfg.key_file or (draft and draft.storage and draft.storage.data_dir and (draft.storage.data_dir .. "/key")) or p.key, token_path = p.token, web_group = p.web_group,
+           old_key_path = p.key,   -- the key the dashboard uses now (setup.lua's password step carries it over)
            sched_path = p.sched, baseline_path = p.baseline, progress = progress }
 end
 

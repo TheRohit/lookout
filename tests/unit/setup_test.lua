@@ -318,7 +318,9 @@ local SD = require "lookout.setupd"
 local RT = require("lookout.runtime").open(base, { cfg = cfg })
 local report, probes
 local function refresh()
-  report, probes = RT:doctor()
+  -- REPORT_FILE: a fixed doctor report and no probes (steps that need a probe fail)
+  if os.getenv("REPORT_FILE") then report, probes = sys.loadjson(os.getenv("REPORT_FILE")), {}
+  else report, probes = RT:doctor() end
   sys.writef(cfg.run_dir .. "/doctor.json", sys.json.stringify(report))
 end
 refresh()
@@ -339,9 +341,9 @@ local function env_api(b, method, name, o)
   local ok, j = pcall(json.parse, rest or "")
   return tonumber((out:match("^Status: (%d+)"))), ok and j or rest, head or out
 end
-local function collector(b)
+local function collector(b, report_file)
   local sf = T.tmpdir() .. "/c.lua"; T.writef(sf, COLLECTOR)
-  return T.sh("REPO=" .. q(T.ROOT) .. " LOOKOUT_BASE=" .. q(b) .. " lua " .. q(sf) .. " 2>&1")
+  return T.sh((report_file and ("REPORT_FILE=" .. q(report_file) .. " ") or "") .. "REPO=" .. q(T.ROOT) .. " LOOKOUT_BASE=" .. q(b) .. " lua " .. q(sf) .. " 2>&1")
 end
 
 T.test("api: status and claim (403 left, 429 retry_s, 200 + HttpOnly cookie), POSTs need JSON", function()
@@ -451,6 +453,50 @@ T.test("api end to end: detect, interfaces, netdevs, storage, estimate, plan, ap
   T.eq(type(j.installs), "table")
   local out = T.sh("env -i PATH=$PATH LOOKOUT_BASE=" .. q(b) .. " REQUEST_METHOD=GET QUERY_STRING=op=doctor HTTP_COOKIE=lookout_key=correct-horse-1 lua " .. q(T.ROOT .. "/router/api.lua"))
   T.ok(out:match("^Status: 200"), "the dashboard API opens after setup: " .. out:sub(1, 80))
+end)
+
+T.test("api: Run setup again with the dashboard key; a failed optional step keeps the wizard and the dashboard open", function()
+  local b = install("complete")
+  T.writef(b .. "/data/key", "correct-horse-1\n")
+  T.writef(b .. "/run/state.json", '{"schema":2,"devices":[]}')
+  local rf = T.tmpdir() .. "/report.json"
+  T.writef(rf, json.stringify(REPORT))   -- dnsmasq with query logging off; no probes, so turning it on fails
+  local ck = { cookie = "lookout_key=correct-horse-1" }
+  local function dash() return (T.sh("env -i PATH=$PATH LOOKOUT_BASE=" .. q(b) .. " REQUEST_METHOD=GET QUERY_STRING=op=state HTTP_COOKIE=lookout_key=correct-horse-1 lua " .. q(T.ROOT .. "/router/api.lua")):match("^Status: (%d+)")) end
+  local c = env_api(b, "GET", "detect", ck); T.eq(c, 200)
+  collector(b, rf)
+  local j
+  c, j = env_api(b, "GET", "detect", ck); T.eq(c, 200); T.eq(j.running, false)
+  local d = j.proposal
+  d.interfaces = { { name = "wan", kind = "logical", role = "wan", primary = true, origin = "manual" }, { name = "lan", kind = "logical", role = "lan", origin = "manual" } }
+  d.features = { dns = true }
+  local _, sto = env_api(b, "GET", "storage", ck)
+  for _, x in ipairs(sto.candidates) do if x.offered then d.storage.data_dir = x.path; break end end
+  d.server.password = nil   -- the current password stays
+  c, j = env_api(b, "POST", "plan", { cookie = ck.cookie, body = d })
+  T.eq(c, 200); T.eq(j.valid, true, json.stringify(j.errors))
+  local acts = {}; for _, a in ipairs(j.actions) do acts[a.id] = a end
+  T.ok(acts.dns_restart, "the plan turns on query logging")
+  c, j = env_api(b, "POST", "apply", { cookie = ck.cookie, body = { draft = d, consents = { "dns_restart" }, schedule = { dns_restart = "now" } } })
+  T.eq(c, 200); local job = j.job
+  collector(b, rf)
+  c, j = env_api(b, "GET", "apply", { cookie = ck.cookie, query = "job=" .. job })
+  T.eq(c, 200); T.eq(j.done, true); T.eq(j.ok, false)
+  local st = {}; for _, s in ipairs(j.steps) do st[s.id] = s.status end
+  T.eq(st.write_config, "ok"); T.eq(st.dns_restart, "failed"); T.eq(st.restart, "pending")
+  T.eq(require("lookout.config").load({ base = b, quick = true }).setup_state, "complete", "a re-run keeps setup complete")
+  -- the key still opens everything: status, detect, the job, retry, skip, and the dashboard
+  c, j = env_api(b, "GET", "status", ck); T.eq(j.session, true)
+  T.eq((env_api(b, "GET", "detect", ck)), 200)
+  T.eq(dash(), "200", "the dashboard is not sent back to setup")
+  c, j = env_api(b, "POST", "apply", { cookie = ck.cookie, body = { job = job, retry = true } }); T.eq(c, 200)
+  collector(b, rf)
+  c, j = env_api(b, "GET", "apply", { cookie = ck.cookie, query = "job=" .. job }); T.eq(c, 200); T.eq(j.ok, false)
+  c, j = env_api(b, "POST", "apply", { cookie = ck.cookie, body = { job = job, skip = true } }); T.eq(c, 200)
+  collector(b, rf)
+  c, j = env_api(b, "GET", "apply", { cookie = ck.cookie, query = "job=" .. job })
+  T.eq(c, 200); T.eq(j.done, true); T.eq(j.ok, true, json.stringify(j.steps))
+  T.eq(dash(), "200")
 end)
 
 ------------------------------------------------------------------ lookoutd
