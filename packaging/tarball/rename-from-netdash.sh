@@ -34,8 +34,9 @@ BUNDLE=${1:-}
 # (tests/lib/minpath.lua): programs are found by walking PATH, checksums fall back to openssl,
 # then to Lua.
 have() { IFS_=$IFS; IFS=:; for d in $PATH; do [ -x "$d/$1" ] && { IFS=$IFS_; return 0; }; done; IFS=$IFS_; return 1; }
-say() { echo "rename: $*"; [ -d "$APP" ] && echo "$(date +%s) $*" >> "$LOG"; }
-die() { echo "rename: STOP: $*" >&2; [ -d "$APP" ] && echo "$(date +%s) STOP: $*" >> "$LOG"; exit 1; }
+# (--check writes nothing to flash: no log lines, and scratch files go to RAM)
+say() { echo "rename: $*"; [ -d "$APP" ] && [ "$MODE" != check ] && echo "$(date +%s) $*" >> "$LOG"; }
+die() { echo "rename: STOP: $*" >&2; [ -d "$APP" ] && [ "$MODE" != check ] && echo "$(date +%s) STOP: $*" >> "$LOG"; exit 1; }
 cks() {
   if have md5sum; then md5sum < "$1" | cut -c1-32
   elif have openssl; then openssl dgst -sha256 -r < "$1" | cut -d' ' -f1
@@ -48,7 +49,7 @@ cks() {
 same() { [ "$(cks "$1")" = "$(cks "$2")" ]; }
 # the cloudflared block of an rc.local (markers included), for checksums
 cfblock() { sed -n '/^# BEGIN_CLOUDFLARED/,/^# END_CLOUDFLARED/p' "$1"; }
-cfsum() { cfblock "$1" > "$1.cfb.$$"; cks "$1.cfb.$$"; rm -f "$1.cfb.$$"; }
+cfsum() { cfblock "$1" > "$ROOT/tmp/rename-cfb.$$"; cks "$ROOT/tmp/rename-cfb.$$"; rm -f "$ROOT/tmp/rename-cfb.$$"; }
 lastline() { sed -e '/^[[:space:]]*$/d' "$1" | tail -n 1; }
 alive() { [ -f "$1" ] && kill -0 "$(cat "$1" 2>/dev/null)" 2>/dev/null; }
 pid1() { pidof "$1" 2>/dev/null | cut -d' ' -f1; }

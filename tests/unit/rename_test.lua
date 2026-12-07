@@ -151,12 +151,17 @@ local function assert_old_layout(e, out)
   only_safe_calls(e)
 end
 
+-- every path under the fake root's flash areas (/etc and /tmp/app): --check must add none
+local function flash(e) return T.sh("cd " .. q(e.R) .. " && find etc tmp/app | sort") end
+
 T.test("rename --check: preconditions pass and nothing changes", function()
   local e = setup()
+  local before = flash(e)
   local rc, out = run(e, "--check " .. e.B)
   local ok, err = pcall(function()
     T.eq(rc, 0, "exit status\n" .. out)
     T.match(out, "%-%-check passed")
+    T.eq(flash(e), before, "files in /etc or /tmp/app")
     T.eq(T.readf(e.R .. "/etc/rc.local"), RC, "rc.local untouched")
     T.ok(exists(e.OLD .. "/data/hist.json") and not exists(e.NEW), "nothing moved")
     T.ok(alive(e.ORUN .. "/collector.pid"), "old collector still running")
@@ -170,12 +175,14 @@ T.test("rename --check names a missing program and changes nothing", function()
   local tools = {}
   for _, t in ipairs(MP.AIRTEL) do if t ~= "tar" then tools[#tools + 1] = t end end
   local path = e.S .. ":" .. MP.dir(tools)
+  local before = flash(e)
   local cmd = "cd " .. e.tmp .. " && env PATH=" .. path .. " ROOT=" .. e.R .. " sh " .. SCRIPT .. " --check " .. e.B .. " > " .. e.tmp .. "/out 2>&1"
   local rc = os.execute(cmd)
   local out = T.readf(e.tmp .. "/out") or ""
   local ok, err = pcall(function()
     T.ok(rc ~= 0, "must fail\n" .. out)
     T.match(out, "FAIL  programs present %(missing: tar%)")
+    T.eq(flash(e), before, "files in /etc or /tmp/app (no log line on a failed check)")
     T.eq(T.readf(e.R .. "/etc/rc.local"), RC, "rc.local untouched")
     T.ok(alive(e.ORUN .. "/collector.pid"), "old collector still running")
   end)
