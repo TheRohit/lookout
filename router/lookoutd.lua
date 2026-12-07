@@ -47,9 +47,10 @@ local SETUPD = require "lookout.setupd"
 local MIGRATED
 if not sys.replay and not cfg.oneshot then
   local p = SETUPD.paths(cfg)
-  local ok, r = pcall(require("lookout.migrate").run, cfg.base, { data_dir = cfg.data_dir, key_file = cfg.key_file, backup_dir = p.backup, web_group = p.web_group })
+  local ok, r = pcall(require("lookout.migrate").run, cfg.base, { data_dir = cfg.data_dir, key_file = cfg.key_file, backup_dir = p.backup, web_group = p.web_group, cfg = cfg })
   MIGRATED = ok and r or { status = "failed", why = tostring(r) }
   if MIGRATED.status == "failed" then io.stderr:write("lookout: settings migration failed: " .. tostring(MIGRATED.why) .. "\n") end
+  for _, n in ipairs(MIGRATED.notes or {}) do io.stderr:write("lookout: settings: " .. n .. "\n") end
   if not require("lookout.config").setup_complete(cfg) then
     local senv = (cfg.run_dir ~= "/tmp/lookout" and ("LOOKOUT_RUN=" .. cfg.run_dir .. " ") or "") .. (cfg.data_dir ~= cfg.base .. "/data" and ("LOOKOUT_DATA=" .. cfg.data_dir .. " ") or "")
     local res = SETUPD.serve({ cfg = cfg, base = cfg.base, run = cfg.run_dir, ticks = cfg.ticks, doctor = function()
@@ -416,17 +417,6 @@ if ONESHOT then
   step(); sleep(TICK); step()
   if Q.SYNC then Q.flush() end
   return
-end
-
--- config migration (plan 17.7): a router that still syncs from <data>/turso.env gets the same
--- destination written into its settings as the libsql sink "turso" at level full (what it sent
--- before); the token stays in turso.env. Nothing changes in what is sent.
-if not sys.replay then
-  local SK = require "lookout.sync.sinks"
-  local ok, list = pcall(SK.list, cfg)
-  for _, s in ipairs(ok and list or {}) do
-    if s.legacy then local okm, r = pcall(SK.migrate, cfg); if okm and r and r.done then warn("sync: ", "turso.env moved to the " .. (r.where == "uci" and "UCI config" or "lookout.conf") .. " as the sink 'turso' (level full)") end end
-  end
 end
 
 local PIDF = RUN .. "/collector.pid"

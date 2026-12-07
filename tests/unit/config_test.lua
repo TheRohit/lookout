@@ -3,8 +3,8 @@ local T = ...
 local sys = require "lookout.sys"
 local config = require "lookout.config"
 
-T.test("parse_conf reads config/option/list with quotes and comments", function()
-  local s = config.parse_conf([[
+T.test("settings.parse reads config/option/list with quotes and comments", function()
+  local s = require("lookout.settings").parse([[
 # a comment
 config lookout 'main'
 	option enabled '1'
@@ -19,8 +19,8 @@ config wifi 'wifi'
 	list ifname 'phy1-ap0'
 ]])
   T.eq(#s, 3)
-  T.same(s[1], { type = "lookout", name = "main", o = { enabled = "1", data_dir = "/srv/lookout", profile = "auto" } })
-  T.same(s[2], { type = "interface", o = { name = "wan", role = "wan" } })
+  T.eq(s[1].type, "lookout"); T.eq(s[1].name, "main"); T.same(s[1].o, { enabled = "1", data_dir = "/srv/lookout", profile = "auto" })
+  T.eq(s[2].type, "interface"); T.eq(s[2].name, nil); T.eq(s[2].key, "@interface[0]"); T.same(s[2].o, { name = "wan", role = "wan" })
   T.same(s[3].o.ifname, { "phy0-ap0", "phy1-ap0" })
 end)
 
@@ -129,14 +129,12 @@ T.test("real netifd (25.12 lab): two WANs ranked by metric", function()
   T.eq(c.wan, "wan"); T.same(c.wans, { "wan", "eth1.100" }); T.eq(c.topology, "router"); T.eq(c.lan, "br-lan")
 end)
 
-T.test("features: conf_set adds or replaces one option, read_features reads it back (file wins over the old spelling)", function()
-  T.eq(config.conf_set("", "features", "features", "per_device_domains", "1"), "config features 'features'\n\toption per_device_domains '1'\n")
-  local t = "config lookout 'main'\n\toption per_device_domains '1'\n\nconfig features\n\toption per_device_domains '1'\n"
-  T.eq(config.conf_set(t, "features", "features", "per_device_domains", "0"),
-       "config lookout 'main'\n\toption per_device_domains '1'\n\nconfig features\n\toption per_device_domains '0'\n")
-  T.eq(config.conf_set("config features 'features'\n", "features", "features", "per_device_domains", "0"),
-       "config features 'features'\n\toption per_device_domains '0'\n")
+T.test("features: set_feature writes one option, read_features reads it back (`config features` wins over the old spelling)", function()
   local tmp = T.tmpdir()
+  T.writef(tmp .. "/lookout.conf", "config lookout 'main'\n\toption per_device_domains '1'\n\nconfig features\n\toption per_device_domains '1'\n")
+  T.eq((config.set_feature(tmp, "per_device_domains", false)), true)
+  T.eq(T.readf(tmp .. "/lookout.conf"), "config lookout 'main'\n\toption per_device_domains '1'\n\nconfig features\n\toption per_device_domains '0'\n",
+       "the unnamed `config features` is edited in place")
   T.writef(tmp .. "/lookout.conf", "config features 'features'\n\toption per_device_domains '0'\nconfig lookout 'main'\n\toption per_device_domains '1'\n")
   T.eq(config.read_features(tmp).per_device_domains, false, "`config features` wins over the lookout section")
   T.writef(tmp .. "/lookout.conf", "config lookout 'main'\n\toption per_device_domains 'on'\n")

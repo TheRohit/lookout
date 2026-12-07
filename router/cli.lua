@@ -52,65 +52,21 @@ end
 local function okexec(r) return r == 0 or r == true end   -- os.execute: 0 (Lua 5.1) or true
 
 ------------------------------------------------------------------ settings (UCI or lookout.conf)
--- Where settings live: UCI when /etc/config/lookout has content, else <base>/lookout.conf.
+-- settings.lua decides where they live and edits them (comments in lookout.conf stay)
+local S = require "lookout.settings"
 local S_cache
-local function settings()
-  if S_cache then return S_cache end
-  local u = sys.uci_show("lookout")
-  if u ~= "" then S_cache = { src = "uci", secs = C.parse_uci_show(u) }
-  else S_cache = { src = "file", path = BASE .. "/lookout.conf", secs = C.parse_conf(sys.readf(BASE .. "/lookout.conf") or "") } end
-  return S_cache
-end
-local function section(name)
-  local secs = settings().secs
-  for _, s in ipairs(secs) do if s.name == name then return s end end
-  for _, s in ipairs(secs) do if s.type == name and not s.name then return s end end
-  return nil
-end
-local function get(sec, opt)
-  local s = section(sec)
-  local v = s and s.o[opt]
-  if v == "" then return nil end
-  return v
-end
-local function list(sec, opt)
-  local v = get(sec, opt)
-  if v == nil then return {} end
-  if type(v) == "string" then v = { v } end
-  local o = {}
-  for _, x in ipairs(v) do if x ~= "" then o[#o + 1] = x end end
-  return o
-end
-
--- set one option. UCI: uci set + commit. File: edit the option line in place (or add it), so
--- comments and the rest of the file stay as they are.
+local function settings() S_cache = S_cache or S.load(BASE); return S_cache end
+local function get(sec, opt) return S.get(settings(), sec, opt) end
+local function list(sec, opt) return S.list(settings(), sec, opt) end
 local function set(sec, typ, opt, val)
   local st = settings()
+  S.set(st, sec, typ, opt, val)
   S_cache = nil
-  if st.src == "uci" then
-    if not section(sec) then sys.exec("uci -q set lookout." .. sec .. "=" .. typ) end
-    sys.exec("uci -q set lookout." .. sec .. "." .. opt .. "=" .. q(val) .. " && uci -q commit lookout")
-    return true
-  end
-  local text = sys.readf(st.path) or ""
-  local out, insec, done = {}, false, false
-  for line in (text .. (text:sub(-1) == "\n" and "" or "\n")):gmatch("([^\n]*)\n") do
-    local t, n = line:match("^%s*config%s+(%S+)%s*['\"]?([^'\"%s]*)")
-    if t then
-      if insec and not done then out[#out + 1] = "\toption " .. opt .. " '" .. val .. "'"; done = true end
-      insec = (n == sec) or (n == "" and t == sec)
-    elseif insec and not done and line:match("^%s*option%s+" .. opt .. "%s") then
-      line = "\toption " .. opt .. " '" .. val .. "'"; done = true
-    end
-    out[#out + 1] = line
-  end
-  if insec and not done then out[#out + 1] = "\toption " .. opt .. " '" .. val .. "'"; done = true end
-  if not done then out[#out + 1] = "config " .. typ .. " '" .. sec .. "'"; out[#out + 1] = "\toption " .. opt .. " '" .. val .. "'" end
-  return sys.writef(st.path, table.concat(out, "\n") .. "\n")
+  return S.commit(st)
 end
 
 local function cfgload() return C.load({ base = BASE }) end
-local function setup_state() return get("setup", "state") or (section("setup") and "new" or "complete") end
+local function setup_state() return S.setup_state(settings()) end
 local function version()
   local v = sys.readf(BASE .. "/VERSION")
   return v and v:gsub("%s+$", "") or "dev"
@@ -550,7 +506,7 @@ function CMD.status()
   local age = sys.age(run .. "/state.json")
   local p = port()
   local addrs, missing = listen()
-  say("lookout ", version(), "  (settings: ", settings().src == "uci" and "/etc/config/lookout" or settings().path, ", profile ", tostring(cfg.profile), ")")
+  say("lookout ", version(), "  (settings: ", settings().path, ", profile ", tostring(cfg.profile), ")")
   say("  setup:      ", state, state ~= "complete" and "  (nothing is recorded until setup is finished: lookout setup)" or "")
   if alive then say("  collector:  running, pid ", tostring(pid), age and (", state written " .. age .. " s ago") or "")
   else say("  collector:  not running", state ~= "complete" and " (starts when setup is complete)" or "") end

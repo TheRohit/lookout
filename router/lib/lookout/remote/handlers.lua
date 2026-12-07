@@ -17,7 +17,7 @@ M.TICK_S = 60
 
 function M.mod(kind) return require(M.MOD[kind]) end
 
--- health items from the stored settings (no commands beyond `uci show` and a few file checks)
+-- health items from the stored settings (no commands, a few file checks)
 function M.health_items(E, now)
   local sys = E.sys
   local out = {}
@@ -101,8 +101,8 @@ function M.new(ctx)
   -- them), so the dashboard's Health items follow within a cycle
   local last, seen = 0, nil
   local function settings_mtime()
-    local s = E.sys
-    local st = (E.uci and s.stat("/etc/config/lookout")) or s.stat(E.base .. "/lookout.conf")
+    local _, path = require("lookout.settings").where(E.base, E.sys)
+    local st = E.sys.stat(path)
     return st and st.mtime
   end
   function R.tick(now)

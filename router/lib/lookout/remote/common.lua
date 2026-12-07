@@ -1,9 +1,9 @@
 -- remote/common: what the Tailscale and Cloudflare Tunnel modules share (plan 17.2).
 --
 --   env(o) -> E            the environment every remote function takes:
---                          { sys, cfg, base, run, uci (bool), port, web_user }
---   section(E, kind)       the `config remote '<kind>'` options as stored (UCI, else lookout.conf)
---   set(E, kind, t)        write options (string/number/bool; a table is a UCI list); root only
+--                          { sys, cfg, base, run, port, web_user }
+--   section(E, kind)       the `config remote '<kind>'` options as stored (settings.lua)
+--   set(E, kind, t)        write options (string/number/bool; a table is a list); root only
 --   pkg_manager(sys)       "apk" | "opkg" | nil
 --   firmware(E)            "openwrt" | "vendor" (no package manager, or a vendor profile)
 --   dry_run(E, pkg)        { pkg, source = "feed", packages = [ { name, version, download, installed } ],
@@ -47,8 +47,6 @@ function M.env(o)
   local base = (o.base or cfg.base or "."):gsub("/+$", "")
   local E = { sys = sys, cfg = cfg, base = base, run = (o.run or cfg.run_dir or "/tmp/lookout"):gsub("/+$", ""),
               data = o.data or cfg.data_dir or (base .. "/data"), scriptenv = o.scriptenv or "" }
-  E.uci = o.uci
-  if E.uci == nil then E.uci = sys.exists("/etc/config/lookout") and (sys.readf("/etc/config/lookout") or "") ~= "" end
   E.rdir = E.run .. "/remote"            -- job progress, results (root, group web user)
   E.pdir = E.rdir .. "/private"          -- requests with secrets in them (root only)
   local srv = M.section(E, "server", "server")
@@ -58,16 +56,11 @@ function M.env(o)
   return E
 end
 
-local function sections(E)
-  local CONFIG = require "lookout.config"
-  if E.uci then return CONFIG.parse_uci_show(E.sys.uci_show("lookout")) end
-  local f = E.sys.readf(E.base .. "/lookout.conf")
-  return f and CONFIG.parse_conf(f) or {}
-end
+local function store(E) return require("lookout.settings").load(E.base, { sys = E.sys }) end
 
 -- options of `config <typ> '<name>'`; typ defaults to "remote"
 function M.section(E, name, typ)
-  for _, s in ipairs(sections(E)) do
+  for _, s in ipairs(store(E).secs) do
     if s.type == (typ or "remote") and s.name == name then return s.o or {} end
   end
   return {}
@@ -82,32 +75,18 @@ end
 
 -- write options of `config remote '<kind>'` (or another section with typ); false/"" clears a list
 function M.set(E, kind, t, typ)
-  typ = typ or "remote"
-  local sys = E.sys
-  if E.uci then
-    local cmd = { "uci -q set lookout." .. kind .. "=" .. typ }
-    for k, v in pairs(t) do
-      assert(k:match("^[%w_]+$"), "option name")
-      if type(v) == "table" then
-        cmd[#cmd + 1] = "uci -q delete lookout." .. kind .. "." .. k
-        for _, x in ipairs(v) do local c = assert(M.clean(x), "value"); cmd[#cmd + 1] = "uci -q add_list lookout." .. kind .. "." .. k .. "='" .. c .. "'" end
-      else
-        local c = assert(M.clean(v), "value")
-        cmd[#cmd + 1] = "uci -q set lookout." .. kind .. "." .. k .. "='" .. c .. "'"
-      end
-    end
-    cmd[#cmd + 1] = "uci -q commit lookout"
-    sys.exec(table.concat(cmd, "; "))
-    return true
-  end
-  local CONFIG = require "lookout.config"
-  local p = E.base .. "/lookout.conf"
-  local text = sys.readf(p) or ""
+  local S = require "lookout.settings"
+  local st = store(E)
   for k, v in pairs(t) do
-    if type(v) == "table" then v = table.concat(v, " ") end
-    text = CONFIG.conf_set(text, typ, kind, k, assert(M.clean(v), "value"))
+    assert(k:match("^[%w_]+$"), "option name")
+    if type(v) == "table" then
+      local l = {}
+      for _, x in ipairs(v) do l[#l + 1] = assert(M.clean(x), "value") end
+      v = l
+    else v = assert(M.clean(v), "value") end
+    S.set(st, kind, typ or "remote", k, v)
   end
-  return sys.writef(p, text)
+  return S.commit(st)
 end
 
 ------------------------------------------------------------------ system

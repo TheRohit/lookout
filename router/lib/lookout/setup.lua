@@ -498,8 +498,7 @@ function M.apply_config(st, draft)
   end
   local wl = {}
   for _, w in ipairs(draft.wifi or {}) do if not w.ignore then wl[#wl + 1] = w.name end end
-  local wsec = S.find(st, "wifi")
-  if #(draft.wifi or {}) > 0 then S.set(st, "wifi", "wifi", "ifname", #wl > 0 and wl or nil) elseif wsec then wsec.o.ifname = nil end
+  S.set(st, "wifi", "wifi", "ifname", #wl > 0 and wl or nil)
   local mode = draft.storage.mode
   mode = (mode == "usb_fat" and "usb") or ((mode == "flash_nand" or mode == "flash_nor" or mode == "emmc" or mode == "vendor" or mode == "extroot" or mode == "other") and "flash") or mode
   if mode == "usb" or mode == "flash" or mode == "ram" then S.set(st, "storage", "storage", "mode", mode) end
@@ -519,9 +518,9 @@ function M.apply_config(st, draft)
 end
 
 function M.render_preview(draft)
-  local st = M.apply_config({ src = "file", path = "lookout.conf", secs = {} }, M.clean_draft(draft) or draft)
+  local st = M.apply_config(S.load(nil, { backend = "memory" }), M.clean_draft(draft) or draft)
   S.set(st, "setup", "setup", "state", "complete")
-  return (S.render(st.secs)) or ""
+  return S.render(st)
 end
 
 ------------------------------------------------------------------ jobs (collector side)
@@ -566,9 +565,9 @@ end
 local STEP = {}
 function STEP.write_config(ctx)
   local st = S.load(ctx.base)
-  M.apply_config(st, ctx.draft)
-  S.set(st, "setup", "setup", "state", "in_progress")
-  local ok, why = S.save(st, ctx.settings_backup)
+  local okc, err = pcall(function() M.apply_config(st, ctx.draft); S.set(st, "setup", "setup", "state", "in_progress") end)
+  if not okc then return "failed", tostring(err) end
+  local ok, why = S.commit(st, ctx.settings_backup)
   if not ok then return "failed", why end
   return "ok", "Saved."
 end
@@ -661,7 +660,7 @@ function STEP.restart(ctx)
   local st = S.load(ctx.base)
   S.set(st, "setup", "setup", "state", "complete")
   S.set(st, "setup", "setup", "completed", tostring(sys.time()))
-  local ok, why = S.save(st)
+  local ok, why = S.commit(st)
   if not ok then return "failed", why end
   if ctx.report and ctx.baseline_path then sys.writef(ctx.baseline_path, sys.json.stringify(ctx.report)) end
   ctx.restart = true
