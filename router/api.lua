@@ -5,7 +5,7 @@
 -- Sign-in (plan 10): POST op=login { key } or { handoff } sets lookout_key as an HttpOnly,
 -- SameSite=Strict cookie (compared in constant time, 1 s delay after a wrong key); POST op=logout
 -- clears it. A handoff is a one-time code (60 s) that `lookout _handoff` makes for a LuCI admin
--- (luci-app-lookout): the shared login. Every POST must carry the header X-Lookout: 1.
+-- (luci-app-lookout): the shared login. Every POST must carry X-Lookout: 1 or a JSON content type.
 -- op=state serves the schema v2 document (docs/schema.md) with "you": { ip, mac } added;
 -- op=state&v=1 serves the old v1 document, built from v2 by lib/lookout/v1.lua (one release).
 -- Device blocking, Wi-Fi kicks, the coverage reading and the ad blocker go through the probes
@@ -54,9 +54,14 @@ local function validmac(m) return m and m:match("^%x%x:%x%x:%x%x:%x%x:%x%x:%x%x$
 
 local op = q("op") or "state"
 local method = os.getenv("REQUEST_METHOD") or "GET"
--- cross-site requests: a page elsewhere cannot add this header without a CORS preflight, which
--- this API never answers (plan 10)
-if method == "POST" and os.getenv("HTTP_X_LOOKOUT") ~= "1" then return out("403 Forbidden", { error = "header" }) end
+-- cross-site requests: a page elsewhere cannot send X-Lookout: 1 or a JSON body without a CORS
+-- preflight, which this API never answers (plan 10). uhttpd passes only a fixed list of request
+-- headers to CGI programs and X-Lookout is not on it, so on uhttpd the JSON content type is what
+-- carries the check; httpd.lua passes both.
+local ctype = (os.getenv("CONTENT_TYPE") or ""):lower()
+if method == "POST" and os.getenv("HTTP_X_LOOKOUT") ~= "1" and not ctype:match("^application/json") then
+  return out("403 Forbidden", { error = "header" })
+end
 local body = {}
 if method == "POST" then
   local n = tonumber(os.getenv("CONTENT_LENGTH") or "0") or 0
@@ -74,7 +79,8 @@ local function same(a, b)
 end
 local function cookie(v, age)
   local c = "lookout_key=" .. v .. "; Path=/; Max-Age=" .. age .. "; HttpOnly; SameSite=Strict"
-  if os.getenv("HTTP_X_FORWARDED_PROTO") == "https" then c = c .. "; Secure" end   -- behind a tunnel
+  -- behind a tunnel: the proxy says so, or the page itself was https (uhttpd passes Origin, not X-Forwarded-*)
+  if os.getenv("HTTP_X_FORWARDED_PROTO") == "https" or (os.getenv("HTTP_ORIGIN") or ""):match("^https://") then c = c .. "; Secure" end
   return c
 end
 if op == "logout" then

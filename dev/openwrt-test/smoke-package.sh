@@ -67,7 +67,7 @@ check "key file root:lookout 0640" [ "$(owner /srv/lookout/key)" = "-rw-r----- r
 check "api.lua with the key, before setup: 503 collector not running" eval "curl -s -b lookout_key=$K 'http://127.0.0.1:8080/api/x?op=state' | grep -q 'collector not running'"
 
 step "sign-in: HttpOnly cookie, X-Lookout header"
-check "a POST without the X-Lookout header is refused (403)" [ "$(code -X POST -H "$J" -d "{\"key\":\"$K\"}" 'http://127.0.0.1:8080/api/x?op=login')" = 403 ]
+check "a POST a cross-site form could send (text/plain, no X-Lookout) is refused (403)" [ "$(code -X POST -H 'Content-Type: text/plain' -d "{\"key\":\"$K\"}" 'http://127.0.0.1:8080/api/x?op=login')" = 403 ]
 check "a wrong key: 401" [ "$(login '{"key":"nope"}')" = 401 ]
 HDR=$(curl -s -D - -o /dev/null -X POST -H "$J" -H 'X-Lookout: 1' -d "{\"key\":\"$K\"}" 'http://127.0.0.1:8080/api/x?op=login' | tr -d '\r')
 echo "$HDR" | grep -i '^set-cookie' | mask | sed 's/^/    /'
@@ -82,7 +82,7 @@ lookout version
 lookout status | mask
 echo "  -- lookout doctor"; lookout doctor 2>&1 | mask; echo "  (exit $?)"
 check "doctor runs and names the router" eval 'lookout doctor 2>&1 | grep -q "router\\|Router"'
-check "doctor --report is redacted JSON" eval 'lookout doctor --report 2>/dev/null | grep -q "\"redacted\":true"'
+check "doctor --report is redacted JSON" eval 'lookout doctor --report 2>/dev/null | grep -q "\"redacted\": *true"'
 echo "  -- lookout setup"; lookout setup | mask
 check "setup --show-token prints the code" eval '[ "$(lookout setup --show-token)" = "$(cat /etc/lookout/setup-token)" ]'
 echo "  -- lookout logs -n 3"; lookout logs -n 3 | mask
@@ -106,7 +106,7 @@ uci set lookout.setup.state=complete; uci commit lookout
 /etc/init.d/lookout reload; sleep 6
 proc lookoutd.lua | sed 's/^/    /'
 check "collector runs as root, niced" eval 'proc lookoutd.lua | grep -q "^ *[0-9]* root .* SN "'
-check "api.lua serves state.json (200, JSON with you=127.0.0.1)" eval "curl -s -b lookout_key=$K 'http://127.0.0.1:8080/api/x?op=state' | grep -q '^{\"you\":\"127.0.0.1\"'"
+check "api.lua serves state.json (200, JSON with you=127.0.0.1)" eval "curl -s -b lookout_key=$K 'http://127.0.0.1:8080/api/x?op=state' | grep -q '^{\"you\":{\"ip\":\"127.0.0.1\"'"
 check "uhttpd kept running across the reload" eval 'proc "uhttpd -f" | grep -q "lookout .*-p 127.0.0.1:8080"'
 lookout status | mask
 

@@ -24,7 +24,8 @@ plus synthetic history, DNS stats, events and flows.
     --empty          a brand-new install: no devices, history, events or insights yet
   MOCK_INS=fresh|none, MOCK_WIFI=none, MOCK_LT=none work as before.
 Sign-in works like api.lua: POST op=login {key} or {handoff} sets an HttpOnly cookie, op=logout
-clears it, and every POST needs the X-Lookout: 1 header. The LuCI hand-off code is
+clears it, and every POST needs the X-Lookout: 1 header
+or a JSON content type. The LuCI hand-off code is
 00000000000000000000000000000000 (once per mock start): open /#luci=<that>.
 `dev/check-schema.py` imports this file and validates state() in every switch combination."""
 import json, random, time, math, os, sys
@@ -346,7 +347,7 @@ class H(SimpleHTTPRequestHandler):
         if u.path == '/icons.js' and not icons_on(): return self.j(404, {'error': 'not found'})   # the optional icon pack is not installed
         if not u.path.startswith('/api/'): return super().do_GET() if method == 'GET' else self.j(405, {})
         q = parse_qs(u.query); op = q.get('op', ['state'])[0]
-        if method == 'POST' and self.headers.get('X-Lookout') != '1': return self.j(403, {'error': 'header'})
+        if method == 'POST' and self.headers.get('X-Lookout') != '1' and not (self.headers.get('Content-Type') or '').lower().startswith('application/json'): return self.j(403, {'error': 'header'})
         if op in ('login', 'logout'):   # like api.lua: the key never lives in a script-readable cookie
             if method != 'POST': return self.j(405, {'error': 'POST required'})
             n = int(self.headers.get('Content-Length', 0) or 0); body = json.loads(self.rfile.read(n) or b'{}')

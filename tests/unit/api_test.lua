@@ -140,6 +140,8 @@ local function post(op, body, opts)
   if not opts.noheader then e[#e + 1] = "HTTP_X_LOOKOUT=1" end
   if opts.cookie then e[#e + 1] = "HTTP_COOKIE='" .. opts.cookie .. "'" end
   if opts.proto then e[#e + 1] = "HTTP_X_FORWARDED_PROTO=" .. opts.proto end
+  if opts.ctype then e[#e + 1] = "CONTENT_TYPE='" .. opts.ctype .. "'" end
+  if opts.origin then e[#e + 1] = "HTTP_ORIGIN='" .. opts.origin .. "'" end
   T.writef(tmp .. "/body", body)
   local t0 = os.time()
   local out = T.sh("env -i PATH=$PATH " .. table.concat(e, " ") .. " lua " .. T.ROOT .. "/router/api.lua < " .. tmp .. "/body 2>&1")
@@ -154,6 +156,8 @@ T.test("api: login sets an HttpOnly, SameSite=Strict cookie; a wrong key waits a
   T.match(out, "^Status: 200 OK"); T.match(out, HC)
   T.match(post("login", '{"key":" k3y\\n"}'), HC, "surrounding space ignored")
   T.match(post("login", '{"key":"k3y"}', { proto = "https" }), "SameSite=Strict; Secure\r\n", "Secure behind an HTTPS tunnel")
+  T.match(post("login", '{"key":"k3y"}', { origin = "https://dash.example.com" }), "SameSite=Strict; Secure\r\n", "Secure when the page is https (uhttpd passes Origin)")
+  T.match(post("login", '{"key":"k3y"}', { origin = "http://192.168.1.1:8080" }), HC, "not Secure on plain http")
   local bad, took = post("login", '{"key":"k3x"}')
   T.match(bad, "^Status: 401"); T.ok(not bad:find("Set-Cookie", 1, true), "no cookie"); T.ok(took >= 1, "delay after a failure")
   T.match(post("login", '{"key":"k3"}'), "^Status: 401", "a prefix is not the key")
@@ -162,11 +166,18 @@ T.test("api: login sets an HttpOnly, SameSite=Strict cookie; a wrong key waits a
   T.match(post("login", '{"key":"k3y"}', { method = "GET" }), "^Status: 405")
 end)
 
-T.test("api: every POST needs X-Lookout: 1", function()
+T.test("api: every POST needs X-Lookout: 1 or a JSON content type (both force a CORS preflight)", function()
   local out = post("login", '{"key":"k3y"}', { noheader = true })
   T.match(out, "^Status: 403"); T.ok(not out:find("Set-Cookie", 1, true))
   T.match(features('{"per_device_domains":true}', { noheader = true }).out, "^Status: 403")
   T.match(post("rename", '{"mac":"02:00:5e:00:00:01","name":"x"}', { noheader = true, cookie = "lookout_key=k3y" }), "^Status: 403")
+  -- what a cross-site form can send: no preflight, so refused
+  for _, ct in ipairs({ "text/plain", "application/x-www-form-urlencoded", "multipart/form-data; boundary=x" }) do
+    T.match(post("login", '{"key":"k3y"}', { noheader = true, ctype = ct }), "^Status: 403", ct)
+  end
+  -- uhttpd drops X-Lookout from the CGI environment; the page's JSON content type carries the check there
+  T.match(post("login", '{"key":"k3y"}', { noheader = true, ctype = "application/json" }), "^Status: 200 OK")
+  T.match(post("login", '{"key":"k3y"}', { noheader = true, ctype = "Application/JSON; charset=utf-8" }), "^Status: 200 OK")
 end)
 
 T.test("api: logout clears the cookie", function()

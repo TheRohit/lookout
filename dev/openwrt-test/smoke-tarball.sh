@@ -36,7 +36,7 @@ check "collector running" eval 'proc lookoutd.lua'
 # the collector writes state.json only while someone polls (api.lua touches run_dir/viewer): poll
 state() { curl -s -b lookout_key=$K 'http://127.0.0.1:8088/api/x?op=state'; }
 for _ in 1 2 3 4 5 6 7 8 9 10; do state | grep -q '^{"you"' && break; sleep 1; done
-check "state served (200)" eval "state | grep -q '^{\"you\":\"127.0.0.1\"'"
+check "state served (200)" eval "state | grep -q '^{\"you\":{\"ip\":\"127.0.0.1\"'"
 $B/lookout status | mask
 
 echo "== uninstall"
