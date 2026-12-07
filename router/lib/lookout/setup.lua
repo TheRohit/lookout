@@ -328,7 +328,7 @@ function M.caps(report, inv)
     local ok = not c or c.status ~= "unavailable"
     if f == "geo_map" and c and c.status ~= "ok" then ok = false end
     local why = (c and not ok) and c.summary or nil
-    if ap and (f == "geo_map" or f == "dns" or f == "adblock" or f == "block_devices" or f == "per_device_domains") then
+    if ap and f == "geo_map" then   -- (as dev/mock_setup.py: the map needs the internet link)
       ok, why = false, "Runs on the router that connects to the internet. Install lookout there to get it."
     end
     local fx = c and c.fix or {}

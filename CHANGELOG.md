@@ -17,6 +17,17 @@ vendor profile.
 - The web server runs as an unprivileged `lookout` user and listens on the LAN address only.
   Privileged actions go through a fixed list run by the collector (the command spool).
 - A new install records nothing until setup is finished; a one-time setup code guards it.
+- Setup wizard (`setup.html`): router check, interfaces, storage, features, privacy, review and
+  apply, first data. The setup code is 26 characters, shown in groups of five; five wrong tries
+  pause it for a minute. Nothing changes on the router before Apply, and every change runs as
+  root in the collector from a fixed list of steps.
+- Optional packages lookout can install with consent (tcpdump-mini, iw, ca-bundle, block-mount),
+  sized by the package manager first; refused offline, without space or on vendor firmware.
+- dnsmasq query logging: Now, Tonight at 4:00 (lookout's own schedule, no cron) or Not now.
+- `lookout setup` without a browser: questions, `--auto`, `--answers FILE`, `--print-defaults`.
+- Existing installs (the Airtel bundle, early packages) are marked set up and never see the
+  wizard; the settings file carries a version for later migrations.
+- Settings → Setup opens the wizard at a step; the health banner's Fix links do the same.
 - `lookout` command: `status`, `doctor`, `setup`, `key`, `url`, `logs`, `config`, `geo update`,
   `version`.
 
@@ -57,6 +68,11 @@ vendor profile.
   trigger an action.
 - `luci-app-lookout`: LuCI's Status → lookout signs in with a one-time code (60 seconds, one use)
   made by rpcd as root; no key needed for a LuCI admin.
+
+### Fixes
+
+- A curl that cannot start (some vendor firmware ships a broken one) no longer counts as a
+  download tool: uclient-fetch and wget come first, and curl must answer `--version`.
 
 ### Docs
 
