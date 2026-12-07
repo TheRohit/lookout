@@ -5,8 +5,10 @@
 --   lookout status                 service, setup state, address, directories
 --   lookout doctor [--json]        what was detected, what is missing (lib/lookout/doctor.lua)
 --   lookout doctor --report [--no-redact]   the shareable router report (JSON, redacted; plan 16.11)
---   lookout setup                  setup state and code (the wizard itself is phase 7)
---   lookout setup --show-token     print the one-time setup code
+--   lookout setup                  set up without a browser (lib/lookout/setup_cli.lua): asks, or
+--                                  --auto [--consent a,b] [--password-file F], --answers FILE,
+--                                  --print-defaults; without a terminal: the setup state and code
+--   lookout setup --show-token     print the one-time setup code (xxxxx-xxxxx-xxxxx-xxxxx-xxxxxx)
 --   lookout setup --reset          new setup code, back to setup mode (also "forgot the password")
 --   lookout geo update [--url U] [--sha256 HEX | --no-verify]   download geo.bin to the data dir
 --   lookout geo status             which location database the collector uses
@@ -172,30 +174,17 @@ local function listening(p)
 end
 
 ------------------------------------------------------------------ setup code (plan 16.2)
-local function token_path(cfg)
-  if settings().src == "uci" then return ETC .. "/setup-token" end
-  return (cfg or cfgload()).data_dir .. "/setup-token"
-end
-local function newtoken()
-  local f = sys.open("/dev/urandom", "rb")
-  local b = f and f:read(16); if f then f:close() end
-  if not b or #b ~= 16 then return nil end
-  return (b:gsub(".", function(c) return string.format("%02x", c:byte()) end))
-end
+local function token_path(cfg) return require("lookout.setupcode").token_path(cfg or cfgload()) end
+-- 32 hex characters (LuCI sign-in hand-off codes, the generated access key)
+local function newtoken() return require("lookout.setupcode").hex(16) end
 local function user_exists(u) return ("\n" .. (sys.readf("/etc/passwd") or "")):find("\n" .. u .. ":", 1, true) ~= nil end
+-- the setup code: 26 Crockford base32 characters (lib/lookout/setupcode.lua), mode 600; the web
+-- server checks it, so on a package install it owns the file
 local function write_token(p)
-  local t = newtoken(); if not t then return nil, "no random source" end
-  local dir = p:match("^(.*)/[^/]+$")
-  -- created empty with mode 600 first, so the code is never readable by others, not even briefly
-  sys.exec("mkdir -p " .. q(dir) .. " && umask 077 && rm -f " .. q(p) .. " && : > " .. q(p))
-  local f = sys.open(p, "w"); if not f then return nil, "cannot write " .. p end
-  f:write(t, "\n"); f:close()
-  sys.exec("chmod 600 " .. q(p))
-  -- the web server (phase 7) checks the code, so on a package install it owns the file
-  if settings().src == "uci" and user_exists(WEB_USER) then sys.exec("chown " .. WEB_USER .. ":" .. WEB_USER .. " " .. q(p)) end
-  return t
+  return require("lookout.setupcode").write(p, (settings().src == "uci" and user_exists(WEB_USER)) and WEB_USER or nil)
 end
-local function read_token(p) local t = sys.readf(p); return t and t:match("^(%x+)") end
+local function read_token(p) return require("lookout.setupcode").read(p) end
+local function pretty(t) return require("lookout.setupcode").pretty(t) end
 
 local function restart_service()
   if sys.exists("/etc/init.d/lookout") then sys.exec("/etc/init.d/lookout restart >/dev/null 2>&1") return "restarted" end
@@ -492,8 +481,8 @@ function CMD.setup(a)
     if not t then err(why); return 1 end
     set("setup", "setup", "state", "new")
     say("setup reset: lookout is back in setup mode and records nothing until setup is finished.")
-    say("New setup code: ", t)
-    for _, u in ipairs(urls()) do say("Open ", u, "#setup=", t) end
+    say("New setup code: ", pretty(t))
+    for _, u in ipairs(urls()) do say("Open ", u, "#setup=", pretty(t)) end
     local r = restart_service()
     if r then say("service ", r) end
     return 0
@@ -501,19 +490,20 @@ function CMD.setup(a)
   if a.show_token then
     local t = read_token(p)
     if not t then err("no setup code (", setup_state() == "complete" and "setup is complete" or ("missing: " .. p), "); create one with lookout setup --reset"); return 1 end
-    say(t); return 0
+    say(pretty(t)); return 0
+  end
+  if a.auto or a.answers or a.print_defaults or a.interactive or okexec(sys.exec("test -t 0")) then
+    local cfg = cfgload()
+    require("lookout.migrate").run(BASE, { data_dir = cfg.data_dir, key_file = cfg.key_file })
+    S_cache = nil
+    return require("lookout.setup_cli").run(a, { base = BASE, cfg = cfgload(), say = say, err = err, restart = restart_service })
   end
   local state = setup_state()
-  say("The setup wizard arrives in phase 7 of lookout's plan; this build has only its first pieces.")
   say("  setup state: ", state)
   if state ~= "complete" then
     say("  setup code:  ", read_token(p) and ("in " .. p .. " (lookout setup --show-token)") or "none yet (lookout setup --reset)")
-    if settings().src == "uci" then
-      say("To finish setup by hand with the detected defaults (no DNS restart, no downloads):")
-      say("  uci set lookout.setup.state=complete && uci commit lookout && /etc/init.d/lookout restart")
-    else
-      say("To finish setup by hand: set option state 'complete' under config setup in ", settings().path, " and run ", BASE, "/start.sh")
-    end
+    for _, u in ipairs(urls()) do say("  wizard:      ", u, "setup.html") end
+    say("Or set up here: lookout setup --auto (detected defaults), or --answers FILE (see --print-defaults).")
   end
   return 0
 end
@@ -539,7 +529,7 @@ function CMD._handoff()
     return out({ setup = true, port = p, code = t })
   end
   local cfg = cfgload()
-  if (sys.readf(cfg.data_dir .. "/key") or ""):match("^%s*$") then return out({ error = "no access key yet: run lookout key --new", port = p }) end
+  if (sys.readf(C.key_path(cfg)) or ""):match("^%s*$") then return out({ error = "no access key yet: run lookout key --new", port = p }) end
   local dir = cfg.run_dir .. "/handoff"
   local web = get("server", "user") or (settings().src == "uci" and WEB_USER or "root")
   sys.exec("mkdir -p " .. q(dir) .. " && chmod 0700 " .. q(dir))
@@ -584,12 +574,12 @@ end
 
 function CMD.key(a)
   local cfg = cfgload()
-  local p = cfg.data_dir .. "/key"
+  -- server.key_file (package installs: /etc/lookout/key), else <data_dir>/key (config.key_path)
+  local p = a.new and (cfg.key_file or (cfg.data_dir .. "/key")) or C.key_path(cfg)
   if a.new then
     local t = newtoken(); if not t then err("no random source"); return 1 end
-    sys.exec("mkdir -p " .. q(cfg.data_dir) .. " && umask 077 && rm -f " .. q(p) .. " && : > " .. q(p))
-    local f = sys.open(p, "w"); if not f then err("cannot write ", p); return 1 end
-    f:write(t:sub(1, 24)); f:close()
+    sys.exec("mkdir -p " .. q(p:match("^(.*)/[^/]+$") or cfg.data_dir))
+    if not sys.writef_private(p, t:sub(1, 24)) then err("cannot write ", p); return 1 end
     -- the web server reads it: group lookout on a package install
     if settings().src == "uci" and user_exists(WEB_USER) then sys.exec("chgrp " .. WEB_USER .. " " .. q(p) .. " && chmod 640 " .. q(p)) end
   end
@@ -646,7 +636,8 @@ local function help()
   say("  status                 service, setup state, address, directories")
   say("  doctor [--json]        what was detected on this router and what is missing")
   say("  doctor --report        a redacted report to attach to a \"Router report\" issue (--no-redact: unredacted)")
-  say("  setup [--show-token | --reset]   setup state and the one-time setup code")
+  say("  setup                  set up here (asks; --auto: detected defaults; --answers FILE; --print-defaults)")
+  say("  setup [--show-token | --reset]   the one-time setup code for the browser wizard")
   say("  geo update [--url URL] [--sha256 HEX | --no-verify]   download the location database")
   say("  geo status                     which location database is in use")
   say("  sync test                      reach the cloud database, show its table layout")
@@ -675,6 +666,10 @@ local function parse(argv)
     elseif x == "--no-redact" then a.no_redact = true
     elseif x == "--new" then a.new = true
     elseif x == "--yes" then a.yes = true
+    elseif x == "--auto" then a.auto = true
+    elseif x == "--interactive" then a.interactive = true
+    elseif x == "--print-defaults" then a.print_defaults = true
+    elseif x == "--answers" or x == "--consent" or x == "--password-file" then a[(x:gsub("^%-+", ""):gsub("%-", "_"))] = argv[i + 1]; i = i + 1
     elseif x == "--old-rows-router" then a.old_rows_router = argv[i + 1]; i = i + 1
     elseif x == "-f" then a.f = true
     elseif x == "--url" or x == "--sha256" or x == "-n" then a[x:gsub("^%-+", "")] = argv[i + 1]; i = i + 1
