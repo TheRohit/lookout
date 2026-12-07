@@ -24,6 +24,7 @@ M.ALPHA = "0123456789ABCDEFGHJKMNPQRSTVWXYZ"
 M.LEN = 26
 M.LIMIT_N, M.LIMIT_WINDOW, M.LIMIT_PAUSE = 5, 60, 60
 M.SESSION_S = 12 * 3600      -- a claimed browser stays signed in to the wizard this long
+M.HANDOFF_S = 900            -- after setup, its session may still collect the dashboard cookie this long
 
 local function random(n)
   local f = sys.open("/dev/urandom", "rb")

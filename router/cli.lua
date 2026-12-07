@@ -524,6 +524,8 @@ function CMD.setup(a)
     local t, why = write_token(p)
     if not t then err(why); return 1 end
     set("setup", "setup", "state", "new")
+    -- setup sessions claimed before the reset end with it (the new code starts over)
+    require("lookout.setupcode").sessions_clear(cfgload().run_dir .. "/websetup")
     say("setup reset: lookout is back in setup mode and records nothing until setup is finished.")
     say("New setup code: ", pretty(t))
     for _, u in ipairs(urls()) do say("Open ", u, "#setup=", pretty(t)) end

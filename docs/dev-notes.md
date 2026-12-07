@@ -708,7 +708,9 @@ card with the guided set-up; keep the parsers.
    is in the job store (`jobs.lua`, `<run>/setup/job-<id>.json`, saved after every step, no password
    in it; `setup_api` serves it through `setup.job_public`). `restart` runs last
    and only when nothing failed: state complete, baseline saved, collector re-executes.
-4. `GET apply?job=` once done and ok sets the dashboard cookie and removes the setup session file.
+4. `GET apply?job=` once done and ok sets the dashboard cookie and ends every setup session. Once setup
+   is complete a session opens nothing else: only that answer, for the job that finished setup and
+   `setupcode.HANDOFF_S` (15 min) after it. `lookout setup --reset` ends the sessions too.
 
 The password travels to the collector inside the spool file (RAM, the web user's 0750 directory,
 deleted by the collector when read); the collector keeps the draft in the job store's private

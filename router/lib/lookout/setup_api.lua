@@ -11,8 +11,10 @@
 -- the wrong-code counter, the last netdev sample and which spool request carries which job.
 --
 -- Access: status and claim are open; everything else needs the setup session cookie
--- (lookout_setup, from claim with the setup code), or, once setup is complete, the dashboard's
--- lookout_key cookie ("Run setup again", the banner's Fix links).
+-- (lookout_setup, from claim with the setup code) while setup is not complete, or, once it is,
+-- the dashboard's lookout_key cookie ("Run setup again", the banner's Fix links). The browser
+-- that finished setup collects its dashboard cookie with its setup session (GET apply for that
+-- job, briefly); that answer ends every setup session, and `lookout setup --reset` does too.
 --
 --   handle(req, x) -> res   (edge.lua)   x = { cfg, base, key, keyfile, commands = the dispatcher }
 local sys = require "lookout.sys"
@@ -145,7 +147,14 @@ function M.handle(req, x)
   local st = S.load(x.base)
   local state = S.setup_state(st)
   local sid = req.cookie("lookout_setup")
-  local has_sess = CODE.session_ok(WS, sid, now)
+  -- Once setup is complete a setup session opens nothing (the dashboard key does), except the
+  -- one answer that hands the browser that ran setup its dashboard cookie: GET apply for the job
+  -- that finished setup, for HANDOFF_S after it finished. That answer ends every setup session.
+  local sess = CODE.session_ok(WS, sid, now)
+  local has_sess = sess and state ~= "complete"
+  local done_at = tonumber(S.get(st, "setup", "completed") or "")
+  local handoff = sess and state == "complete" and name == "apply" and method == "GET" and done_at ~= nil and now - done_at <= CODE.HANDOFF_S
+                  and req.q("job") ~= nil and req.q("job") == (sys.readf(WS .. "/last-job") or ""):match("^%x+")
   local key = x.key or ""
   local dash_ok = key ~= "" and EDGE.same(req.cookie("lookout_key") or "", key)
   local body = req.body or {}
@@ -175,7 +184,7 @@ function M.handle(req, x)
     return reply("403 Forbidden", { ok = false, error = "bad_token", left = left })
   end
 
-  if not (has_sess or (state == "complete" and dash_ok)) then return reply("401 Unauthorized", { error = "setup" }) end
+  if not (has_sess or handoff or (state == "complete" and dash_ok)) then return reply("401 Unauthorized", { error = "setup" }) end
 
   local rep = sys.loadjson(RUN .. "/doctor.json", nil)
   local inv = sys.loadjson(SD .. "/inventory.json", nil)
@@ -305,7 +314,7 @@ function M.handle(req, x)
       if k ~= "" then
         -- the stale setup cookie is harmless once its session file is gone
         cookies = { EDGE.cookie("lookout_key", pct(k), 31536000, req.secure) }
-        if has_sess and state == "complete" then sys.remove(WS .. "/s-" .. sid) end
+        if state == "complete" then CODE.sessions_clear(WS) end
       end
     end
     return reply("200 OK", { done = j.done, ok = j.ok, steps = j.steps or {}, error = j.error }, cookies)

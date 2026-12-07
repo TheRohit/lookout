@@ -443,6 +443,11 @@ T.test("api end to end: detect, interfaces, netdevs, storage, estimate, plan, ap
   T.ok(head2:find("Set-Cookie: lookout_key=correct-horse-1; Path=/; Max-Age=31536000; HttpOnly; SameSite=Strict", 1, true), head2)
   T.eq(require("lookout.config").load({ base = b, quick = true }).setup_state, "complete")
   T.ok(not sys.exists(b .. "/data/setup-token"))
+  -- the handoff ended every setup session: the old cookie opens nothing now, not even the job
+  for _, n in ipairs(sys.ls(b .. "/run/websetup")) do T.ok(not n:match("^s%-"), "session file left: " .. n) end
+  T.eq((env_api(b, "GET", "detect", { cookie = ck })), 401)
+  T.eq((env_api(b, "GET", "apply", { cookie = ck, query = "job=" .. job })), 401)
+  c, j = env_api(b, "GET", "status", { cookie = ck }); T.eq(j.session, false)
   -- after setup: the dashboard cookie opens the setup calls ("Run setup again"); firstdata
   c, j = env_api(b, "GET", "status", { cookie = "lookout_key=correct-horse-1" })
   T.eq(j.state, "complete"); T.eq(j.session, true)
@@ -497,6 +502,29 @@ T.test("api: Run setup again with the dashboard key; a failed optional step keep
   c, j = env_api(b, "GET", "apply", { cookie = ck.cookie, query = "job=" .. job })
   T.eq(c, 200); T.eq(j.done, true); T.eq(j.ok, true, json.stringify(j.steps))
   T.eq(dash(), "200")
+end)
+
+T.test("api: after setup a setup session only collects the cookie for the job that finished it, briefly", function()
+  local b = install("complete")
+  T.writef(b .. "/data/key", "correct-horse-1\n")
+  T.writef(b .. "/lookout.conf", T.readf(b .. "/lookout.conf") .. "\toption completed '" .. sys.time() .. "'\n")
+  os.execute("mkdir -p " .. q(b .. "/run/websetup") .. " " .. q(b .. "/run/setup"))
+  local sid = CODE.session_new(b .. "/run/websetup")
+  local ck = "lookout_setup=" .. sid
+  T.writef(b .. "/run/doctor.json", json.stringify(REPORT)); T.writef(b .. "/run/setup/inventory.json", json.stringify(inv_fixture()))
+  T.writef(b .. "/run/websetup/last-job", "0123abcd")
+  T.writef(b .. "/run/websetup/job-0123abcd", "1-2-3-abc")
+  T.writef(b .. "/run/setup/job-0123abcd.json", json.stringify({ id = "0123abcd", kind = "setup", done = true, steps = { { id = "restart", text = "Restart", status = "ok" } } }))
+  T.eq((env_api(b, "GET", "detect", { cookie = ck })), 401, "a session opens nothing once setup is complete")
+  T.eq((env_api(b, "GET", "apply", { cookie = ck, query = "job=feedbeef" })), 401, "only the job that finished setup")
+  local c, j, head = env_api(b, "GET", "apply", { cookie = ck, query = "job=0123abcd" })
+  T.eq(c, 200); T.eq(j.ok, true)
+  T.ok(head:find("Set-Cookie: lookout_key=correct-horse-1;", 1, true), head)
+  T.ok(not CODE.session_ok(b .. "/run/websetup", sid), "the handoff ends the session")
+  -- too late: a session left over from a setup that finished long ago
+  local sid2 = CODE.session_new(b .. "/run/websetup")
+  T.writef(b .. "/lookout.conf", (T.readf(b .. "/lookout.conf"):gsub("option completed '%d+'", "option completed '" .. (sys.time() - CODE.HANDOFF_S - 5) .. "'")))
+  T.eq((env_api(b, "GET", "apply", { cookie = "lookout_setup=" .. sid2, query = "job=0123abcd" })), 401)
 end)
 
 ------------------------------------------------------------------ lookoutd

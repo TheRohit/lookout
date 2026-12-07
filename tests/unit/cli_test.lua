@@ -71,8 +71,12 @@ T.test("setup code: created once, mode 600, shown, reset; state edited in place"
   -- finish setup by hand, then reset
   T.writef(d .. "/lookout.conf", T.readf(d .. "/lookout.conf"):gsub("option state 'new'", "option state 'complete'"))
   T.match(cli(d, "setup"), "setup state: complete")
+  -- a wizard session claimed with the old code (12 h) ends with the reset
+  os.execute("mkdir -p " .. q(d .. "/run/websetup"))
+  local sid = SC.session_new(d .. "/run/websetup"); T.ok(SC.session_ok(d .. "/run/websetup", sid))
   local o2, rc2 = cli(d, "setup --reset")
   T.eq(rc2, 0); T.match(o2, "back in setup mode")
+  T.ok(not SC.session_ok(d .. "/run/websetup", sid), "the reset ends setup sessions")
   local t2 = SC.read(tok)
   T.ok(t2 and t2 ~= t1, "new code")
   T.ok(o2:find("#setup=" .. SC.pretty(t2), 1, true), o2)
