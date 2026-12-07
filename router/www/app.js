@@ -129,7 +129,7 @@ function classify(d) {
 const devIcon = (d, s = 20) => d._c.brand && BRAND[d._c.brand] ? brandSvg(d._c.brand, s) : svgI(d._c.ic, s);
 
 /* ---------- state ---------- */
-const VIEWS = ['dash', 'ins', 'map', 'wifi', 'topo', 'radios', 'clients', 'flows', 'logs', 'settings'];
+const VIEWS = ['dash', 'ins', 'map', 'wifi', 'topo', 'radios', 'clients', 'flows', 'logs', 'settings', 'sync'];
 const S = { view: 'dash', range: 'd1', series: 'wan', hi: null, show: { d: true, u: true, c: true }, sel: null, md: false, fopen: false, tab: 'logs', q: '', bands: {}, rband: 'all', types: {}, status: { on: true, off: false }, caps: {} };   // bands: connection filter, key -> false when hidden
 const root = document.documentElement;
 let D = null, failCount = 0, busy = false, keyTried = false;
@@ -247,7 +247,7 @@ function healthRows(r) {
       tip: D.has('flows') ? '' : esc(D.why('flows')) }
   };
 }
-const syncTxt = s => !s || !s.on ? (D.cap('sync').why === 'not_configured' ? 'Not set up' : 'Off') : s.err ? `Upload failing, will retry (${esc(String(s.err).trim().split(' ').slice(1).join(' ') || 'no response')})` : s.last_ok ? `On, last upload ${ago(s.last_ok)}` : 'On, uploads once an hour';
+const syncTxt = s => !s || !s.on ? (D.cap('sync').why === 'not_configured' ? 'Not set up' : 'Off') : s.err ? 'Uploads failing, retrying' : s.last_ok ? `On, last sent ${ago(s.last_ok)}` : 'On, nothing sent yet';
 const ndTxt = r => { const n = r.self, ram = (n.collector_rss_bytes || 0) + (n.httpd_rss_bytes || 0) + (n.run_bytes || 0); const t = (r.storage.find(s => s.role === 'data') || {}).tier;
   return ram || n.data_bytes ? `${mb(ram)} RAM, ${mb(n.data_bytes || 0)} of ${t === 'usb' ? 'the USB stick' : t === 'ram' ? 'memory' : 'flash'}` : '—'; };
 
@@ -1020,7 +1020,7 @@ function drawSettings() {
   const sitesTip = 'Keeps the list of sites each device looked up (Devices → Talks to, Logs → Top sites). Anyone with the dashboard key can read them. Off keeps only app totals.';
   put('sData', sRow('DNS logging', sSt(log ? 'ok' : 'off', log ? 'On' : 'Off'), log ? 'The router notes which apps and sites devices look up. App stats come from this.' : esc(D.why('dns')), 'dns')
     + `<div><span class="k" tabindex="0" data-k="sites" data-tip="${sitesTip}">Per-device site lists</span><span class="v"><span${son && log ? '' : ' class="dimv"'}>${!log ? 'Needs DNS logging' : son ? 'On' : 'Off'}</span><label class="sw"><input type="checkbox" id="sitesOn" role="switch" aria-label="Per-device site lists"${son ? ' checked' : ''}${log ? '' : ' disabled'}><i aria-hidden="true"></i></label></span></div>`
-    + sRow('Cloud sync', sSt(!s.on ? 'off' : bad ? 'slow' : 'ok', syncTxt(s)), !s.on ? (D.has('sync') ? '' : esc(D.why('sync'))) : bad ? esc(syncTxt(s)) : `Uploads once an hour${s.sinks.length ? ` to ${esc(s.sinks.filter(x => x.on || x.enabled).map(x => x.id || x.type).join(', '))}` : ''}.`, 'sync')
+    + sRow('Cloud sync', sSt(!s.on ? 'off' : bad ? 'slow' : 'ok', syncTxt(s)) + '<button class="btn2 ghost" data-go="sync" aria-label="Manage cloud sync">Manage</button>', !s.on ? 'Nothing leaves the router until you add a destination.' : bad ? 'A destination is failing. lookout retries on its own. Open Manage to see why.' : (n => `Sending to ${n === 1 ? 'one destination' : n + ' destinations'}.`)((s.sinks || []).filter(x => x.on || x.enabled).length || 1), 'sync')
     + sRow('Dashboard footprint', `<span>${ndTxt(r)}</span>`, 'What lookout itself takes on the router: its collector, its web server and its working files.' + (num(r.self.written_today_bytes) ? ` Written to storage today: ${mb(r.self.written_today_bytes)}.` : ''), 'nd')
     + sRow('Data last updated', `<span>${clk(D.ts)}</span>`, 'This page refreshes from the router every 2 seconds.', 'ts'));
   const l = D.devices.concat(D.offline).filter(d => d.blocked);
@@ -1101,7 +1101,7 @@ function fkey(el) {
 }
 const keep = fn => { const k = fkey(document.activeElement); fn(); if (k && (!document.activeElement || document.activeElement === document.body)) document.querySelector(k)?.focus({ preventScroll: true }); };
 function render() {
-  setOn('.rail button[data-view]', b => b.dataset.view === (S.view === 'wifi' ? 'radios' : S.view));
+  setOn('.rail button[data-view]', b => b.dataset.view === ({ wifi: 'radios', sync: 'settings' }[S.view] || S.view));
   document.querySelectorAll('.rail button[data-view]').forEach(b => { b.removeAttribute('aria-pressed'); if (b.classList.contains('on')) b.setAttribute('aria-current', 'page'); else b.removeAttribute('aria-current'); });
   document.querySelectorAll('.view').forEach(v => v.classList.toggle('on', v.id === 'v-' + S.view));
   if (!D) return;
@@ -1111,7 +1111,7 @@ function render() {
   document.querySelectorAll('.rail button[data-view]').forEach(b => { const f = NEED[b.dataset.view], off = !!f && !D.has(f); b.classList.toggle('off', off);
     b.dataset.tip = b.getAttribute('aria-label') + (off ? ' (not available here)' : ''); });
   drawBanner();
-  keep({ dash: drawDash, clients: () => { drawFilters(); drawList(); drawDetail(); }, topo: drawTopo, radios: drawRadios, flows: drawFlows, logs: () => { drawEvents(); drawDays(); }, settings: drawSettings, ins: () => window.LK_INS && window.LK_INS.draw(), map: () => window.LK_MAP && window.LK_MAP.draw(), wifi: () => window.LK_WIFI && window.LK_WIFI.draw() }[S.view]);
+  keep({ dash: drawDash, clients: () => { drawFilters(); drawList(); drawDetail(); }, topo: drawTopo, radios: drawRadios, flows: drawFlows, logs: () => { drawEvents(); drawDays(); }, settings: drawSettings, ins: () => window.LK_INS && window.LK_INS.draw(), map: () => window.LK_MAP && window.LK_MAP.draw(), wifi: () => window.LK_WIFI && window.LK_WIFI.draw(), sync: () => window.LK_SYNC && window.LK_SYNC.draw() }[S.view]);
 }
 /* ---------- health banner: state.health[] (regressions since setup, plan 16.8). Dismissed items stay hidden until they clear and come back. ---------- */
 const HB = (() => { try { return JSON.parse(localStorage.getItem('lookout_health') || '{}'); } catch (e) { return {}; } })();

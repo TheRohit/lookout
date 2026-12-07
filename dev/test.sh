@@ -23,10 +23,14 @@ also=$(mktemp -d)
 # (tests/unit/turso_test.lua); the containers reach it as host.docker.internal. Never a real database.
 python3 dev/libsql-standin.py --db "$also/standin.db" --portfile "$also/standin.port" --token test-token &
 standin=$!
-trap 'kill $standin 2>/dev/null; wait $standin 2>/dev/null; rm -rf "$also"' EXIT
-for _ in 1 2 3 4 5 6 7 8 9 10; do [ -f "$also/standin.port" ] && break; sleep 0.2; done
-LIBSQL=""
+# a webhook receiver that checks lookout's HMAC signatures (tests/unit/sinks_test.lua); local only
+python3 dev/webhook-receiver.py --secret test-secret --portfile "$also/hook.port" &
+hook=$!
+trap 'kill $standin $hook 2>/dev/null; wait $standin $hook 2>/dev/null; rm -rf "$also"' EXIT
+for _ in 1 2 3 4 5 6 7 8 9 10; do [ -f "$also/standin.port" ] && [ -f "$also/hook.port" ] && break; sleep 0.2; done
+LIBSQL=""; HOOK=""
 [ -f "$also/standin.port" ] && LIBSQL="http://host.docker.internal:$(cat "$also/standin.port")"
+[ -f "$also/hook.port" ] && HOOK="http://host.docker.internal:$(cat "$also/hook.port")"
 rc=0
 first=1
 for img in $IMAGES; do
@@ -34,7 +38,7 @@ for img in $IMAGES; do
   echo "== $img"
   # --init: a real init reaps exited background processes (the rename test starts some)
   # shellcheck disable=SC2046
-  out=$(docker run --rm --init $(plat "$img") --add-host host.docker.internal:host-gateway -e LOOKOUT_LIBSQL_URL="$LIBSQL" \
+  out=$(docker run --rm --init $(plat "$img") --add-host host.docker.internal:host-gateway -e LOOKOUT_LIBSQL_URL="$LIBSQL" -e LOOKOUT_WEBHOOK_URL="$HOOK" \
          -v "$PWD":/src -w /src "$img" lua tests/run.lua "$@" 2>&1); r=$?
   printf '%s\n' "$out" | tail -n 60
   [ $r -eq 0 ] || rc=1

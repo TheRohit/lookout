@@ -735,6 +735,61 @@ install <pkg>`, checked by the file the package provides), `fw_table` (`fw:sync(
 - Not run against a real browser on the real backend (the smokes drive the API with curl:
   `dev/openwrt-test/wizard.lua`), and not on real hardware.
 
+## Phase 11: sync sinks
+
+User docs: `docs/cloud-sync.md`. Code: `lib/lookout/sync/{queue,levels,sinks,sink_libsql,sink_webhook,metrics,admin,sha256}.lua`,
+`router/sink-send.lua`, `www/sync.js`. Tests: `tests/unit/sinks_test.lua`.
+
+- **Queue.** One ring of batches in memory; each sink has a cursor (batch `seq`, ms since epoch).
+  `spill` (2,000 rows, or a sink due by its interval) turns pending rows into a batch; `take`
+  serialises every batch past a sink's cursor at that sink's level into its outbox. A sink whose
+  outbox holds 16 MB is `held` and takes nothing; others go on. `trim` drops batches every sink took
+  and, above `queue_mb`, the oldest (counted as `dropped` per sink → health `sync_backlog`).
+- **Byte identity for Airtel.** The old queue walked `pairs(UP)` over the constructor
+  `{ dns, flows, traffic, events, router, devices }`; the new one keeps that constructor, so Lua
+  5.1's hash order (and the INSERT order in every batch) is the same. The sink with id `turso`
+  keeps `run/q`, `sent.ok/err`, `send.lock`, `data/turso.layout`, and, while its token file is
+  `turso.env` and its URL the env's, the old no-argument `turso-send.sh` command line. Any other
+  libsql sink runs `turso-send.sh <outbox> <token file> <url> <id> <layout file>`.
+  `sinks_test` runs golden airtel/loop with the migrated `lookout.conf` and compares every `run/q`
+  batch and the exec trace byte for byte. The only other difference in that run is
+  `state.router.self.data_bytes` / v1 `nd.data_kb` (+1 KB: `lookout.conf` now sits in the base
+  dir); the test masks that one field. Goldens `airtel`, `airtel-real` and `airtel-v2` are unchanged.
+- **Migration** runs in `lookoutd.lua` before the PID file, never in replay (replay writes nothing
+  new). Until it succeeds `sinks.list` synthesises the legacy sink from `turso.env`.
+- **Levels** filter at serialisation (`levels.rows`, `levels.day`), so one ring serves every level.
+  `totals` keeps router events with `scrub()` (MACs → `<mac>`, IPv4 → `<ip>`, IPv6 only when the match
+  has `::` or a hex letter, so `14:02:33` survives).
+- **Webhook JSON is hand-built**: `luci.jsonc` has no `null` and drops trailing nils, which would
+  shift columns. `sha256.lua` rotates with arithmetic because `nixio.bit.lshift` raises an
+  overflow error on large values; about 1.2 MB/s in the container.
+- **Labels.** `option label` names a sink everywhere a person reads it (page, CLI, health text);
+  the id is only the UCI section name. The page makes ids from labels.
+- **Stand-ins.** `dev/test.sh` starts `dev/libsql-standin.py` and `dev/webhook-receiver.py`
+  (secret `test-secret`) and passes `LOOKOUT_LIBSQL_URL` / `LOOKOUT_WEBHOOK_URL`; the stand-in
+  tests skip without them. Plain `http://` to them goes through `nc` in `turso-send.sh` and
+  `sys.http` in the webhook sender (allowed only for private hosts).
+- **Mock.** `dev/mock.py --sync` (three destinations, one failing); `dev/mock_sync.py` mirrors the
+  admin ops. `THEMES=dark dev/shoot.sh ... sync settings` for dark-only shots.
+
+Deviations from the plan:
+
+- `/metrics` is `GET /api/x?op=metrics` (uhttpd's CGI prefix; there is no top-level path), with a
+  scrape config using `params: { op: [metrics] }`. Bearer token from the metrics sink's token file;
+  the dashboard cookie is refused there.
+- The plan's level `aggregate` is called `totals` (`aggregate` still parses).
+- The page writes the config directly from the API process, like `op=features`, not through the
+  command spool. On a package install where the web server runs as `lookout` this needs the
+  spool wiring (phase 7/10's job); on tarball installs it works as is.
+- `state.json` keeps the v1 `sync` shape (`on, queued, last_ok, err`) so the goldens stay put; per-sink
+  status comes from `op=sync` / `<run>/sync.json`.
+- The moved sink keeps its token in `turso.env` rather than a new token file, so the upload command
+  line stays byte-identical.
+- The webhook's `sent_at` is when the batch was queued for that sink; `X-Lookout-Timestamp` is the
+  attempt time (that is what the replay window checks).
+- Preview "struck columns": the levels remove whole tables (and fields inside the day record), not
+  single columns, so the page lists the tables never sent and notes what the day record keeps.
+
 ## Why `collector.lua` still exists
 
 It is a deliberate compatibility shim, not dead code. Plan section 2.1 says "collector.lua

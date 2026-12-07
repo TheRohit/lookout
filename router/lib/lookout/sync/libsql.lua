@@ -24,9 +24,9 @@
 --   inspect(c) -> { layout = 0 | 1 | 2 | nil, tables = { name = true }, columns = { t = { col = true } }, missing_router = { t } }
 --   plan(info, old_router) -> { steps = { sql | { sql, args } }, summary = { lines } }   (pure)
 --   batch(steps) -> the Hrana batch request (pure): BEGIN, steps, COMMIT, ROLLBACK when anything failed
---   upgrade(c, cfg, old_router) -> true, summary | nil, why
+--   upgrade(c, cfg, old_router, layout_file) -> true, summary | nil, why
 --   create_v2() -> statements for an empty database
---   local_layout(cfg) -> 1 | 2     what this router writes (turso.layout)
+--   local_layout(cfg, file) -> 1 | 2     what this router writes (turso.layout, or a sink's own file)
 --   convert_stmt(stmt, rid) convert_queue(dir, rid)   queued layout 1 requests -> layout 2
 local sys = require "lookout.sys"
 local json = sys.json
@@ -314,20 +314,21 @@ function M.convert_queue(dir, rid)
   return n
 end
 
-function M.local_layout(cfg) return tonumber((sys.readf(cfg.data_dir .. "/turso.layout") or ""):match("%d+") or "") or 1 end
-local function save_layout(cfg, v) sys.writef(cfg.data_dir .. "/turso.layout", tostring(v) .. "\n") end
+-- file: the sink's layout file (sync/sink_libsql.lua); default <data>/turso.layout (the sink "turso")
+function M.local_layout(cfg, file) return tonumber((sys.readf(file or (cfg.data_dir .. "/turso.layout")) or ""):match("%d+") or "") or 1 end
+local function save_layout(cfg, v, file) sys.writef(file or (cfg.data_dir .. "/turso.layout"), tostring(v) .. "\n") end
 M.save_layout = save_layout
 
-function M.upgrade(c, cfg, old_router)
+function M.upgrade(c, cfg, old_router, file)
   local info, why = M.inspect(c)
   if not info then return nil, why end
-  if info.layout >= 2 then save_layout(cfg, 2); return true, { "already layout 2" } end
+  if info.layout >= 2 then save_layout(cfg, 2, file); return true, { "already layout 2" } end
   local p = info.layout == 0 and { steps = M.create_v2(), summary = { "empty database: tables created in layout 2" } } or M.plan(info, old_router)
   local ok, err = M.run_batch(c, p.steps)
   if not ok then return nil, err end
   local after = M.inspect(c)
   if not after or after.layout ~= 2 then return nil, "the database does not report layout 2 after the upgrade" end
-  save_layout(cfg, 2)
+  save_layout(cfg, 2, file)
   return true, p.summary
 end
 

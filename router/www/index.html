@@ -537,6 +537,10 @@ dialog::backdrop{background:var(--shade)}
       </div></section>
 
       <!-- SETTINGS -->
+      <section class="view nv" id="v-sync" aria-label="Cloud sync"><div class="col fw">
+        <div class="fbar"><button class="icbtn" data-go="settings" aria-label="Back to Settings" data-tip="Back to Settings"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="m14.5 6-6 6 6 6"/></svg></button><h1 class="ytl">Cloud sync</h1></div>
+        <div id="syncBody" style="display:contents"></div>
+      </div></section>
       <section class="view nv" id="v-settings" aria-label="Settings"><div class="col fw">
         <h1 class="sr">Settings</h1>
         <div class="scol c1">
@@ -637,5 +641,6 @@ dialog::backdrop{background:var(--shade)}
 <script src="world.js"></script>
 <script src="map.js"></script>
 <script src="wifi.js"></script>
+<script src="sync.js"></script>
 </body>
 </html>

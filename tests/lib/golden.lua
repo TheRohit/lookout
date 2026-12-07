@@ -25,10 +25,12 @@ local function prepare(fixture, mode)
   return tmp, base, run
 end
 
--- mode: "oneshot" or "loop"; kind: "legacy" or "native"; opts.env: extra env (table)
+-- mode: "oneshot" or "loop"; kind: "legacy" or "native"; opts.env: extra env (table);
+-- opts.setup(base, run): change the prepared dirs before the run
 function M.run(kind, mode, fixture, opts)
   opts = opts or {}
   local tmp, base, run = prepare(fixture, mode)
+  if opts.setup then opts.setup(base, run) end   -- e.g. a migrated lookout.conf (sinks_test)
   local env = { "TZ=" .. M.TZ }
   local cmd
   if kind == "legacy" then

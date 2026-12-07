@@ -32,26 +32,30 @@ const plural = (n, w) => `${n} ${w}${n === 1 ? '' : 's'}`;
 const rlong = n => n === 90 ? '3 months' : n === 365 ? '12 months' : n + ' days';
 
 /* ---------- 1-year history ----------
-   The router keeps 35 days. Older days come from the cloud copy: the router uploads each finished
-   day to Turso and a Worker serves them at /lt/ on the dashboard's Cloudflare address (worker/).
-   Opened at home on the router's own address, /lt/ doesn't exist and only 35 days are offered.
+   The router keeps 35 days. Older days come from the cloud copy. First choice (plan 17.6): the
+   router reads them back from its database destination (Settings → Cloud sync; api op=history),
+   so this works on the router's own address too. Otherwise the hosted Worker serves them at /lt/
+   on the dashboard's Cloudflare address (worker/). Neither: only 35 days are offered.
    Shared with the map page. */
-const HC = { hello: null, hat: 0, days: null, from: '', dat: 0 };
+const HC = { hello: null, hat: 0, days: null, from: '', dat: 0, src: '' };
 const getJ = u => fetch(u, { credentials: 'same-origin', headers: { accept: 'application/json' }, redirect: 'error' })
   .then(r => r.ok ? r.json() : Promise.reject(new Error(r.status === 403 ? 'Sign in again to see older days.' : 'The cloud copy is not answering.')));
+const viaRouter = q => window.LK.api(q).catch(e => Promise.reject(e.message === 'key' ? e : new Error('The cloud copy is not answering.')));
+const isHello = j => j && typeof j.n === 'number';
 window.LK_HIST = {
   hello() { if (HC.hello && Date.now() - HC.hat < 600e3) return HC.hello; HC.hat = Date.now();
-    return HC.hello = getJ('/lt/hello').then(j => j && typeof j.n === 'number' ? j : false).catch(() => false); },
+    return HC.hello = viaRouter('history_hello').then(j => { if (!isHello(j)) throw 0; HC.src = 'router'; return j; })
+      .catch(() => getJ('/lt/hello').then(j => { if (!isHello(j)) return false; HC.src = 'lt'; return j; })).catch(() => false); },
   days(n) { const t = new Date(), from = dkey(new Date(t.getFullYear(), t.getMonth(), t.getDate() - (n - 1)));
     if (HC.days && HC.from <= from && Date.now() - HC.dat < 600e3) return HC.days;
     HC.from = from; HC.dat = Date.now();
-    return HC.days = getJ('/lt/days?from=' + from).catch(e => { HC.days = null; throw e; }); },
+    return HC.days = (HC.src === 'router' ? viaRouter('history&from=' + from) : getJ('/lt/days?from=' + from)).catch(e => { HC.days = null; throw e; }); },
   // router days win over cloud days (fresher); outages are joined and de-duplicated
   merge(X, h) { if (!X || !h) return X;
     const days = Object.assign({}, obj(h.days), obj(X.days)), seen = new Set(arr(X.out).map(o => o[0] + '|' + o[2]));
     const out = arr(h.out).filter(o => Array.isArray(o) && !seen.has(o[0] + '|' + o[2])).concat(arr(X.out)).sort((a, b) => a[0] - b[0]);
     return Object.assign({}, X, { days, out }); },
-  off: 'Open lookout through its Cloudflare address to see more than 35 days',
+  off: 'Add a database in Settings → Cloud sync to see more than 35 days',
 };
 const rng = () => I.range > 35 && I.cloud === false ? 30 : I.range;
 
