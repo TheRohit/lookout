@@ -14,19 +14,19 @@ const { $, esc, arr, obj, si, ago, toast } = window.LOOKOUT_KIT, { call, say } =
 const Y = { v: null, at: 0, err: '', sel: null, d: null, tok: '', prev: null, est: null, pk: '', test: null, busy: '', msg: null, made: null, rm: false, consent: false, sig: '' };
 
 // [type, kind shown in lists, default label, what it is]
-const TYPES = [['libsql', 'Database', 'Database', 'Turso or your own libSQL server. Keeps history beyond 35 days, and Insights can read it back.'],
-  ['webhook', 'Webhook', 'Webhook', 'Sends signed JSON to an HTTPS address you run.'],
-  ['metrics', 'Prometheus', 'Prometheus metrics', 'Your Prometheus server reads the router\'s figures. Whole-home totals only.']];
+const TYPES = [['libsql', 'Database', 'Database', 'Store history in Turso or a libSQL database and read it back in Insights.'],
+  ['webhook', 'Webhook', 'Webhook', 'Send signed JSON batches to your own HTTPS endpoint.'],
+  ['metrics', 'Prometheus', 'Prometheus metrics', 'Share network totals with your Prometheus server. Device details stay on the router.']];
 const TY = t => TYPES.find(x => x[0] === t) || TYPES[0];
-const LEVELS = [['totals', 'Totals only', 'Router load, internet speed, outages and daily totals for the whole home. No device names, addresses or sites.'],
-  ['devices', 'Per device', 'Adds each device\'s name, address and traffic, and device events. No sites.'],
-  ['full', 'Per device and sites', 'Adds every site each device looked up, its connections and where the servers are.']];
+const LEVELS = [['totals', 'Totals only', 'Router load, internet speed, outages, and daily network totals. No device names, addresses, or sites.'],
+  ['devices', 'By device', 'Adds device names, addresses, traffic, and events. No site history.'],
+  ['full', 'By device and site', 'Adds site history, connections, and server locations for each device.']];
 const LVL = k => (LEVELS.find(x => x[0] === k) || [k, k])[1];
 const EVERY = [[300, 'Every 5 minutes'], [900, 'Every 15 minutes'], [3600, 'Every hour'], [21600, 'Every 6 hours']];
 const TNAME = { router: 'Router', events: 'Events', days: 'Daily totals', devices: 'Devices', traffic: 'Traffic per device', dns: 'Sites looked up', flows: 'Connections' };
 const mins = s => { const m = Math.max(1, Math.round(s / 60)); return m < 90 ? `${m} min` : `${Math.round(m / 60)} h`; };
 const host = u => { try { return new URL(String(u).replace(/^libsql:/, 'https:')).hostname; } catch (e) { return ''; } };
-const mbd = x => x == null ? '' : x < 0.1 ? 'under 0.1 MB a day' : x < 10 ? `about ${x.toFixed(1)} MB a day` : `about ${Math.round(x)} MB a day`;
+const mbd = x => x == null ? '' : x < 0.1 ? 'Under 0.1 MB a day' : x < 10 ? `About ${x.toFixed(1)} MB a day` : `About ${Math.round(x)} MB a day`;
 const sinks = () => arr(obj(Y.v).sinks);
 const cur = () => sinks().find(s => s.id === Y.sel) || null;
 // scheme, host and port: a saved token or secret is only ever sent to the address it was saved for
@@ -133,7 +133,7 @@ function listCard() {
     : src ? `Insights and the map get days older than 35 from ${esc(name(src))}, through the router.`
     : 'Add a database to see more than 35 days in Insights and the map.';
   return `<div class="card2 a-list">
-    <div class="th"><h2>Destinations</h2><span class="note" tabindex="0" data-tip="Each destination has its own schedule and its own privacy level.">${S.length ? `${on} of ${S.length} on` : 'None yet'}</span></div>
+    <div class="th"><h2>Destinations</h2><span class="note" tabindex="0" data-tip="Each destination has its own schedule and its own privacy level.">${S.length ? `${on} of ${S.length} enabled` : 'No destinations'}</span></div>
     ${S.length ? `<div class="sks">${rows}</div>` : `<div class="nod"><b>Nothing leaves this router</b><span class="sub">Add a destination to keep history beyond 35 days or to feed your own tools.</span></div>`}
     <button class="chip add${Y.sel === '' ? ' on' : ''}" data-sk="">Add destination</button>
     <div class="facts end">

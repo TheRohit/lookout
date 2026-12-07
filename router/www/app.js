@@ -259,7 +259,7 @@ function drawAdSettings() {
   if (!a) return;
   const loading = a.on && a.busy && !a.count, busy = a.busy || Date.now() - adUpd.at < 4000, ro = !a.managed; $('adOn2').checked = a.on; $('adOn2').disabled = ro;
   $('allowForm').hidden = ro;
-  if (!a.on) put('sAdTop', `<div class="xstat"><div class="xbig">Off</div><div class="sub">Blocks ads, trackers and malware sites for every device on your network.</div></div>`);
+  if (!a.on) put('sAdTop', `<div class="xstat"><div class="xbig">Off</div><div class="sub">Blocks ads, trackers, and malicious sites across your network.</div></div>`);
   else if (loading) put('sAdTop', `<div class="xstat"><div class="xbig">Starting</div><div class="sub">Downloading the block list. This takes a few seconds.</div></div>`);
   else { const pct = q.queries ? a.blocked_today / q.queries * 100 : 0;
     put('sAdTop', `<div class="duo"><div class="xstat"${a.blocked_today && q.queries ? ` tabindex="0" data-k="today" data-tip="${pct < 10 ? pct.toFixed(1) : Math.round(pct)}% of today's ${q.queries.toLocaleString()} lookups"` : ''}><div class="k">Blocked today</div><div class="xbig">${(a.blocked_today || 0).toLocaleString()}</div></div>
@@ -273,9 +273,9 @@ function drawAdSettings() {
       + sRow('Router memory', '<span>About 17 MB while on</span>'))) && upd && $('adUpdate')) $('adUpdate').focus({ preventScroll: true });
   put('sAdMsg', a.msg ? esc(a.msg) : '');
   const l = a.allow || [];
-  put('alNote', ro ? 'set in AdGuard Home' : l.length ? `${plural(l.length, 'domain')}, never blocked` : 'never blocked');
+  put('alNote', ro ? 'Managed by AdGuard Home' : l.length ? `${plural(l.length, 'domain')} allowed` : 'Always allowed');
   put('allowList', l.map(d => `<li><span class="dm" data-tip="${esc(esc(d))}">${esc(d)}</span>${ro ? '' : `<button class="btn2 ghost" data-unallow="${esc(d)}" aria-label="Block ${esc(d)} again">Block again</button>`}</li>`).join(''));
-  $('allowList').hidden = !l.length; $('allowNone').hidden = !!l.length; put('allowNone', ro ? esc(AD_RO) : 'None yet.');
+  $('allowList').hidden = !l.length; $('allowNone').hidden = !!l.length; put('allowNone', ro ? esc(AD_RO) : 'No allowed domains.');
 }
 async function toggleAd(on) {
   adPend.on = on; adPend.at = Date.now(); drawAd(); drawAdSettings();
@@ -513,7 +513,7 @@ function drawHealth() {
   put('rWarn', (crashes.length ? `<div class="inset xr act">${SI('drop')}<div><b><span class="sr">Problem: </span>${crashes.length} ${crashes.length === 1 ? 'crash' : 'crashes'} in the last 24 h</b><small>Last at ${clk(crashes[0].ts)}. ${why ? `Cause: ${esc(why)}.` : 'The cause was not recorded.'}</small></div><button class="btn2 ghost" data-go="logs" data-lf="crash">Logs</button></div>` : '')
     + (g && g.ok === false ? `<div class="inset xr">${SI('drop')}<div><b><span class="sr">Problem: </span>SSH is down</b><small>${esc(sshTxt(g))}</small></div></div>` : ''));
   $('rWarn').hidden = !$('rWarn').__h;
-  put('rDuo', `<div class="xstat"><div class="k"><span>CPU</span></div><div class="bn2"><span class="xbig">${num(r.cpu_pct) ? Math.round(r.cpu_pct) + '%' : '—'}</span>${num(r.load1) ? `<span class="note" tabindex="0" data-tip="Load average. Above the number of cores means work is queueing.">load ${r.load1.toFixed(2)}</span>` : ''}</div><div class="spk sm q t" id="rCpu" tabindex="0" data-tip="CPU, last ${r.cpu_hist.length} samples">${SPK(28)}</div></div>
+  put('rDuo', `<div class="xstat"><div class="k"><span>CPU</span></div><div class="bn2"><span class="xbig">${num(r.cpu_pct) ? Math.round(r.cpu_pct) + '%' : '—'}</span>${num(r.load1) ? `<span class="note" tabindex="0" data-tip="Load average. Above the number of cores means work is queueing.">Load ${r.load1.toFixed(2)}</span>` : ''}</div><div class="spk sm q t" id="rCpu" tabindex="0" data-tip="CPU, last ${r.cpu_hist.length} samples">${SPK(28)}</div></div>
     <div class="xstat"><div class="k"><span>Memory</span></div><div class="bn2"><span class="xbig">${mp == null ? '—' : Math.round(mp) + '%'}</span>${used == null ? '' : `<span class="note">${mb(used).replace(/ MB$/, / MB$/.test(mb(r.mem_total_bytes)) ? '' : ' MB')} of ${mb(r.mem_total_bytes)}</span>`}</div><div class="spk sm q t" id="rMem" tabindex="0" data-tip="Memory, last ${r.mem_hist.length} samples">${SPK(28)}</div></div>`);
   sparkInto($('rCpu'), r.cpu_hist); sparkInto($('rMem'), r.mem_hist, 50);
   put('rBars', [rows.conn, ...rows.store].map(({ k, v, p }) => `<div><span>${k}</span><span class="v">${esc(v)}</span><span class="bar" role="img" aria-label="${k} ${p == null ? 'unknown' : Math.round(p) + '% used'}"><b style="width:${p == null ? 0 : Math.max(1, p)}%${p == null ? ';min-width:0' : ''}" class="${p >= 90 ? 'r' : p >= 75 ? 'y' : ''}"></b></span></div>`).join(''));

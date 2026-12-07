@@ -4,7 +4,7 @@
    barely-there lift. Status keeps its own four colours, always with an icon.
    Categories: validated order, CVD-checked in both modes.
    Space: 4px base (4 8 12 16 20 24 32 40). Radius: card 20 > inset 12 > control 10 > pill.
-   Type: hero 56 / headline 28 / stat 22 / title 14 / body 13 / caption 12 / micro 11. */
+   Type: metric 48 / page title 24 / stat 22 / section title 16 / body 14 / caption 13 / micro 12. */
 .nv{
   --page:#F4F5F7; --tile:#FFFFFF; --inset:#F4F5F7; --hair:rgba(17,24,39,.06); --hair-2:rgba(17,24,39,.14);
   --lift:0 0 0 1px var(--hair), 0 1px 2px rgba(17,24,39,.04), 0 8px 24px -12px rgba(17,24,39,.10);
@@ -18,7 +18,7 @@
   --tip-bg:#1D1F23; --tip-t:#fff;
   --s1:4px; --s2:8px; --s3:12px; --s4:16px; --s5:20px; --s6:24px; --s8:32px; --s10:40px;
   --r-card:20px; --r-in:12px; --r-ctl:10px; --r-pill:999px;
-  --fs-hero:56px; --fs-head:28px; --fs-stat:22px; --fs-title:14px; --fs-body:13px; --fs-cap:12px; --fs-micro:11px;
+  --fs-hero:48px; --fs-head:24px; --fs-stat:22px; --fs-title:16px; --fs-body:14px; --fs-cap:13px; --fs-micro:12px;
   --ctl:36px; --gut:24px;
 }
 :root[data-theme="dark"] .nv{
@@ -36,7 +36,7 @@
 
 /* ---------- shell ---------- */
 .view.nv{padding:0; background:var(--page); min-height:100%} .view.nv.on{display:block}
-.nv .col{max-width:1024px; margin:0 auto; padding:var(--s6) var(--gut) 80px; display:grid; grid-template-columns:minmax(0,1fr); gap:var(--s4); font-size:var(--fs-body); line-height:20px}
+.nv .col{max-width:1024px; margin:0 auto; padding:var(--s6) var(--gut) 80px; display:grid; grid-template-columns:minmax(0,1fr); gap:var(--s4); font-size:var(--fs-body); line-height:22px}
 .nv .fbar{display:flex; gap:var(--s2); align-items:center; flex-wrap:wrap}
 .nv .fbar .sp{flex:1}
 .nv .xpill{height:var(--ctl); padding:0 14px 0 12px; border-radius:var(--r-pill); border:0; background:var(--tile); box-shadow:var(--lift); color:var(--t1); display:inline-flex; align-items:center; gap:var(--s2); font:inherit; font-weight:500; cursor:pointer; white-space:nowrap; transition:box-shadow .15s, transform .1s}
@@ -61,21 +61,21 @@
 .nv .hero{display:grid; gap:var(--s2); justify-items:start}
 .nv .num{font-size:var(--fs-hero); line-height:1; font-weight:600; letter-spacing:-.045em; white-space:nowrap}
 .nv .num small{font-size:20px; font-weight:500; color:var(--t2); letter-spacing:-.01em; margin-left:6px}
-.nv .cap{color:var(--t2); font-size:14px; line-height:20px; text-wrap:pretty}
+.nv .cap{color:var(--t2); font-size:var(--fs-body); line-height:22px; text-wrap:pretty}
 .nv .cap b{color:var(--t1); font-weight:500}
 .nv .cap .dt{color:var(--t3); margin:0 6px}
 .nv .xbig{font-size:var(--fs-head); line-height:32px; font-weight:600; letter-spacing:-.03em}
-.nv .sub{font-size:var(--fs-body); line-height:20px; color:var(--t2); text-wrap:pretty}
+.nv .sub{font-size:var(--fs-body); line-height:22px; color:var(--t2); text-wrap:pretty}
 .nv .xstat{display:grid; gap:2px}
-.nv .note{font-size:var(--fs-cap); line-height:18px; color:var(--t3); text-wrap:pretty}
+.nv .note{font-size:var(--fs-cap); line-height:20px; color:var(--t3); text-wrap:pretty}
 .nv .xhero{display:grid; gap:var(--s5); margin:var(--s2) 0}
 
 /* cards */
-.nv .card2{background:var(--tile); border-radius:var(--r-card); box-shadow:var(--lift); padding:var(--s5); display:flex; flex-direction:column; gap:var(--s4); min-width:0}
+.nv .card2{background:var(--tile); border-radius:var(--r-card); box-shadow:var(--lift); padding:var(--s6); display:flex; flex-direction:column; gap:var(--s4); min-width:0}
 .nv .card2 > .end{margin-top:auto}
 .nv .th{display:flex; align-items:center; flex-wrap:wrap; gap:var(--s1) var(--s2); min-height:28px}
 .nv .th h2{min-width:0; white-space:normal; overflow-wrap:anywhere}
-.nv .th h2{font-size:var(--fs-title); line-height:20px; font-weight:600; margin:0; letter-spacing:-.006em}
+.nv .th h2{font-size:var(--fs-title); line-height:24px; font-weight:600; margin:0; letter-spacing:-.006em}
 .nv .th .note{padding-top:1px}
 .nv .th .r{margin-left:auto; display:flex; gap:var(--s2); align-items:center; flex-wrap:wrap; min-width:0}
 .nv .g2{display:grid; grid-template-columns:minmax(0,1fr) minmax(0,1fr); gap:var(--s4)}
@@ -110,7 +110,7 @@
 /* pill columns: the shared chart mark (thin rounded bars on a faint track).
    The reference line sits behind the tracks and is labelled in a right gutter. */
 .nv .pcols{position:relative; isolation:isolate; display:grid; grid-auto-flow:column; grid-auto-columns:minmax(0,1fr); align-items:end; padding-right:var(--pg,0px)}
-.nv .pc{position:relative; z-index:1; display:grid; justify-items:center; gap:var(--s2); min-width:0; border-radius:6px}
+.nv .pc{position:relative; z-index:1; display:grid; grid-template-columns:minmax(0,1fr); justify-items:center; gap:var(--s2); min-width:0; border-radius:6px}
 .nv .pc:focus-visible{outline:0}
 .nv .pc .trk{position:relative; width:var(--pw,10px); height:var(--ph,110px); border-radius:999px; background:var(--track); overflow:hidden; transition:box-shadow .12s}
 .nv .pc .trk.pair{background:none; overflow:visible; display:flex; gap:3px; width:auto}
@@ -177,6 +177,8 @@
 .nv .mon .pc .trk{--ph:148px}
 .nv .mon .pc .trk.pair > span{--pw:5px}
 .nv .mon .pc .trk.pair{gap:2px}
+.nv .mon > .pc:first-child .lb{justify-self:start}
+.nv .mon > .pc:last-child .lb{justify-self:end}
 .nv .mon.n7 .pc .trk.pair > span{--pw:12px}
 .nv .mon.n7 .pc .trk.pair{gap:4px}
 .nv .draft{background:var(--inset); border-radius:var(--r-in); padding:var(--s3) var(--s4) var(--s4); font-size:var(--fs-body); line-height:20px; color:var(--t2); display:none; gap:var(--s3)}
@@ -349,7 +351,7 @@
    .side .mainc   the two card stacks inside .fw.lr; under 900 px they dissolve and the cards stack in one column
    Cards are .card2 with a .th header; controls inside a card on these pages sit flat on the inset tone. */
 .nv{--lcol:clamp(340px,24vw,380px)}
-.nv .fw{max-width:none; margin:0; display:grid; grid-template-columns:minmax(0,1fr); gap:var(--s4); align-items:stretch; padding:var(--s4) var(--gut) 64px; font-size:var(--fs-body); line-height:20px}
+.nv .fw{max-width:none; margin:0; display:grid; grid-template-columns:minmax(0,1fr); gap:var(--s4); align-items:stretch; padding:var(--s4) var(--gut) 64px; font-size:var(--fs-body); line-height:22px}
 .nv .fw.lr{grid-template-columns:var(--lcol) minmax(0,1fr)}
 .nv .side,.nv .mainc{display:grid; gap:var(--s4); min-width:0; align-content:start}
 .nv .fw .card2 .chip,.nv .fw .card2 .xpill{height:32px; background:var(--inset); box-shadow:none}
@@ -630,14 +632,19 @@
   #v-map .a-who .waf .dots{--wd:6px}
 }
 
-/* ---------- Settings: three columns of content-sized cards; rows keep their natural spacing. ---------- */
-#v-settings .col{grid-template-columns:repeat(3,minmax(0,1fr)); max-width:1600px; margin-inline:auto; align-items:start}
+/* ---------- Settings: equal-width cards in aligned rows, with one shared heading and row scale. ---------- */
+#v-settings .col{grid-template-columns:repeat(6,minmax(0,1fr)); max-width:1600px; margin-inline:auto; align-items:stretch}
+#v-settings .col > .card2{grid-column:span 2}
+#v-settings #sAllowed,#v-settings #sBlocked{grid-column:span 3}
 #v-settings h1{grid-column:1 / -1}
-#v-settings .scol{display:flex; flex-direction:column; gap:var(--s4); min-width:0}
-#v-settings .scol > .card2{flex:none}
-#v-settings .grow > .nod{min-height:72px; color:var(--t3)}
+#v-settings .settings-title{font-size:var(--fs-head); line-height:32px; font-weight:600; letter-spacing:-.03em; margin:0 0 var(--s2)}
+#v-settings .nod{min-height:72px; color:var(--t3)}
+#v-settings .remote-summary{display:grid; gap:var(--s3); padding-top:var(--s4); border-top:1px solid var(--hair)}
+#v-settings .remote-summary h3{margin:0; font-size:var(--fs-body); line-height:22px; font-weight:600}
+#v-settings .remote-state{display:inline-flex; align-items:center; gap:6px; max-width:100%}
+#v-settings .remote-state > span{min-width:0}
 /* rows: label left, value or control right */
-#v-settings .kv > div{min-height:36px; border-radius:4px}
+#v-settings .kv > div{min-height:40px; padding:8px 0; border-radius:4px}
 #v-settings .kv .k{flex:none}
 #v-settings .kv .v{display:inline-flex; align-items:center; justify-content:flex-end; gap:6px; flex-wrap:wrap; overflow:visible}
 #v-settings .kv .v > span{white-space:normal; overflow-wrap:anywhere; min-width:0}
@@ -645,7 +652,7 @@
 #v-settings .kv a{white-space:nowrap}
 #v-settings .kv.ctl > div{min-height:48px}
 #v-settings .kv .btn2.ghost{margin-left:var(--s2); flex:none; align-self:center}
-#v-settings .hb2 > div{align-content:center; border-radius:4px}
+#v-settings .hb2 > div{align-content:center; min-height:44px; border-radius:4px}
 #v-settings .duo .xbig{font-size:var(--fs-head); line-height:32px; letter-spacing:-.03em}
 #v-settings .red2{color:var(--drop); font-size:var(--fs-cap); line-height:18px; margin:0}
 #v-settings .red2:empty{display:none}
@@ -672,15 +679,10 @@
 #v-settings .seg2 button:focus-visible{outline:2px solid var(--pin); outline-offset:1px}
 @media (max-width:1100px){
   #v-settings .col{grid-template-columns:repeat(2,minmax(0,1fr))}
-  #v-settings .scol.c3{display:grid; grid-column:1 / -1; grid-template-columns:repeat(2,minmax(0,1fr))}
-  #v-settings #sBrowser{grid-column:1 / -1}
-  #v-settings #sBrowser .kv{grid-template-columns:repeat(2,minmax(0,1fr)); column-gap:var(--s8)} #v-settings #sBrowser .kv > div{border-top:0}
+  #v-settings .col > .card2,#v-settings #sAllowed,#v-settings #sBlocked{grid-column:auto}
 }
 @media (max-width:760px){
   #v-settings .col{grid-template-columns:minmax(0,1fr)}
-  #v-settings .scol,#v-settings .scol.c3{display:flex; grid-column:auto}
-  #v-settings .scol > .card2.grow{flex:none}
-  #v-settings #sBrowser .kv{grid-template-columns:minmax(0,1fr)} #v-settings #sBrowser .kv > div + div{border-top:1px solid var(--hair)}
   #v-settings .kv .btn2.ghost,#v-settings .rows .btn2.ghost{height:36px}
   #v-settings .seg2 button{height:32px}
   #v-settings .xin{font-size:16px}
@@ -978,7 +980,7 @@
 #v-sync .col > .fbar{grid-area:bar}
 #v-sync .col .wait{grid-column:1 / -1}
 #v-sync .a-list{grid-area:list} #v-sync .a-edit{grid-area:edit} #v-sync .a-prev{grid-area:prev}
-#v-sync .ytl{font-size:var(--fs-title); line-height:20px; font-weight:600; margin:0 0 0 var(--s1); letter-spacing:-.006em}
+#v-sync .ytl{font-size:var(--fs-head); line-height:32px; font-weight:600; margin:0 0 0 var(--s1); letter-spacing:-.03em}
 #v-sync .sks{display:grid; gap:var(--s2); margin:0 calc(-1 * var(--s2))}
 #v-sync .sk{display:grid; grid-template-columns:32px minmax(0,1fr) auto; grid-template-areas:"ic nm lv" "ic st st"; column-gap:var(--s3); row-gap:2px; align-items:center; text-align:left; padding:var(--s2); border:0; border-radius:var(--r-in); background:none; color:var(--t1); font:inherit; cursor:pointer}
 #v-sync .sk:hover{background:var(--inset)}
@@ -1076,15 +1078,15 @@
   #v-sync .btn2.ghost.dng{margin-left:0}
 }
 /* ---------- Settings → Remote access (remote.js): a card per way in; setup, progress and state inside it ---------- */
-#v-remote .rtitle{font-size:20px; line-height:28px; font-weight:600; letter-spacing:-.02em; margin:0 0 0 var(--s1)}
+#v-remote .rtitle{font-size:var(--fs-head); line-height:32px; font-weight:600; letter-spacing:-.03em; margin:0 0 0 var(--s1)}
 #v-remote .col{max-width:1440px; margin-inline:auto}
-#v-remote .rcols{display:grid; grid-template-columns:minmax(0,1fr) minmax(0,1fr); gap:var(--s4); align-items:start}
+#v-remote .rcols{display:grid; grid-template-columns:minmax(0,1fr) minmax(0,1fr); gap:var(--s4); align-items:stretch}
 #v-remote .rcard{gap:var(--s4)}
 #v-remote .rico{width:30px; height:30px; border-radius:8px; margin-right:var(--s1)}
 #sRemote .k{display:inline-flex; align-items:center; gap:8px}
 #v-remote .rpill{display:inline-flex; align-items:center; gap:6px; min-height:26px; padding:4px 10px 4px 8px; border-radius:var(--r-pill); background:var(--inset); color:var(--t1); font-size:var(--fs-cap); line-height:18px; font-weight:500}
 #v-remote .rpill .si{width:14px; height:14px}
-#v-remote .rlead{margin:-4px 0 0}
+#v-remote .rlead{margin:0; min-height:44px}
 #v-remote .kv > div{min-height:36px}
 #v-remote .kv .k{flex:none}
 #v-remote .kv .v{display:inline-flex; align-items:center; justify-content:flex-end; gap:6px; overflow:visible; min-width:0}
@@ -1102,6 +1104,7 @@
 #v-remote .rbb .btn2{height:32px; padding:0 14px}
 /* buttons */
 #v-remote .rbar{display:flex; flex-wrap:wrap; align-items:center; gap:var(--s2)}
+#v-remote .rcard > .rbar{margin-top:auto}
 #v-remote .btn2:disabled{opacity:.4; cursor:not-allowed}
 #v-remote .btn2.danger{background:var(--drop); color:#fff}
 #v-remote .btn2.ghost.danger{background:var(--tile); color:var(--drop)}
@@ -1109,7 +1112,7 @@
 #v-remote .rlink{color:var(--t1); font-weight:500; text-decoration:underline; text-decoration-color:var(--hair-2); text-underline-offset:3px}
 #v-remote .rlink:hover{text-decoration-color:currentColor}
 #v-remote .rbar .rlink{margin-left:var(--s2); font-size:var(--fs-cap)}
-#v-remote .rfoot{margin:0; max-width:720px}
+#v-remote .rfoot{margin:0}
 /* job steps */
 #v-remote .rsteps{list-style:none; margin:0; padding:0; display:grid; gap:var(--s3)}
 #v-remote .rsteps li{display:grid; grid-template-columns:16px minmax(0,1fr); gap:var(--s3); align-items:start}

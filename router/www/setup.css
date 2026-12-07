@@ -27,7 +27,7 @@
 *,*::before,*::after{box-sizing:border-box}
 [hidden]{display:none !important}
 html{background:var(--page)}
-body{margin:0; min-height:100vh; min-height:100dvh; font-family:var(--font); font-size:13px; line-height:1.4; color:var(--t1); font-variant-numeric:tabular-nums; -webkit-font-smoothing:antialiased; -webkit-text-size-adjust:100%}
+body{margin:0; min-height:100vh; min-height:100dvh; font-family:var(--font); font-size:14px; line-height:1.5; color:var(--t1); font-variant-numeric:tabular-nums; -webkit-font-smoothing:antialiased; -webkit-text-size-adjust:100%}
 button,input,select{font:inherit; color:inherit}
 button{-webkit-tap-highlight-color:transparent; touch-action:manipulation}
 :focus-visible{outline:2px solid var(--blue); outline-offset:2px}
@@ -59,10 +59,10 @@ nd-r{transition:filter .15s}
    Wide: stepper | step content | "When you apply" ledger (sticky). Review and First data drop the
    ledger and use the full width. Below 1180px the ledger follows the content; below 900px the
    stepper becomes the "Step n of 7" bar.
-   Type scale: step title 28/32 600 · section title 15/20 600 · row label 13/20 500 · body 13/20 ·
-   caption 12/18 · mono 12 for paths and commands only. Spacing: 8 inside a group, 16 between cards,
+   Type scale: step title 24/32 600 · section title 16/24 600 · row label 14/22 500 · body 14/22 ·
+   caption 13/20 · mono 12 for paths and commands only. Spacing: 8 inside a group, 16 between cards,
    24-40 between regions. */
-.nv.su{background:var(--page); min-height:calc(100dvh - 48px); font-size:var(--fs-body); line-height:20px}
+.nv.su{background:var(--page); min-height:calc(100dvh - 48px); font-size:var(--fs-body); line-height:22px}
 .su .wz{max-width:1360px; margin:0 auto; padding:var(--s8) var(--gut) 0; display:grid; grid-template-columns:200px minmax(0,1fr); gap:var(--s8); align-items:start}
 .su .wmain{display:grid; grid-template-columns:minmax(0,1fr) 296px; grid-template-areas:"pbar pbar" "head ctx" "body ctx" "bar ctx"; column-gap:var(--s6); row-gap:var(--s4); min-width:0; align-items:start}
 .su .wmain.wide{grid-template-columns:minmax(0,1fr); grid-template-areas:"pbar" "head" "body" "bar"}
@@ -70,9 +70,9 @@ nd-r{transition:filter .15s}
 .su .whead{display:grid; gap:var(--s2); padding:0 0 var(--s2)}
 .su .whead h1{margin:0; font-size:var(--fs-head); line-height:32px; font-weight:600; letter-spacing:-.03em; text-wrap:balance}
 .su .whead h1:focus{outline:0}
-.su .whead .sub{font-size:14px; line-height:21px; max-width:64ch}
+.su .whead .sub{font-size:var(--fs-body); line-height:22px; max-width:64ch}
 .su .wbody{display:grid; gap:var(--s4); min-width:0}
-.su .card2 .th h2{font-size:15px; letter-spacing:-.01em}
+.su .card2 .th h2{font-size:var(--fs-title); line-height:24px; letter-spacing:-.006em}
 .su .ssum{display:inline-flex; gap:var(--s3); align-items:center; color:var(--t2); font-size:var(--fs-cap); white-space:nowrap}
 .su .ssum > span,.su .ssum{gap:6px}
 .su .ssum > span{display:inline-flex; align-items:center; gap:6px}
@@ -81,7 +81,7 @@ nd-r{transition:filter .15s}
 .su .ctx{position:sticky; top:72px; min-width:0}
 .su .led{display:grid; grid-template-columns:minmax(0,1fr); gap:var(--s3); padding:var(--s5); border-radius:var(--r-card); box-shadow:inset 0 0 0 1px var(--hair-2)}
 .su .ledh{display:flex; align-items:baseline; justify-content:space-between; gap:var(--s2)}
-.su .led h2{margin:0; font-size:15px; line-height:20px; font-weight:600; letter-spacing:-.01em}
+.su .led h2{margin:0; font-size:var(--fs-title); line-height:24px; font-weight:600; letter-spacing:-.006em}
 .su .ledl{list-style:none; margin:0; padding:0; display:grid; grid-template-columns:minmax(0,1fr); counter-reset:led; min-width:0}
 .su .ledl li{position:relative; display:grid; grid-template-columns:minmax(0,1fr); gap:1px; min-width:0; padding:var(--s2) 0 var(--s2) var(--s6); border-top:1px solid var(--hair); counter-increment:led; color:var(--t2)}
 .su .ledl li:first-child{border-top:0}
@@ -106,8 +106,8 @@ nd-r{transition:filter .15s}
 .su .stepper .done .n svg{width:12px; height:12px; fill:none; stroke:currentColor; stroke-width:2.4; stroke-linecap:round; stroke-linejoin:round}
 .su .stepper .ahead .t{color:var(--t3)}
 .su .pbar{display:none}
-/* action bar: stays at the bottom of the window while the step is longer than the screen */
-.su .abar{position:sticky; bottom:0; z-index:10; display:flex; align-items:center; gap:var(--s2); padding:var(--s4) 0 calc(var(--s6) + var(--sab)); margin-top:var(--s2); background:linear-gradient(to bottom, transparent, var(--page) 18px)}
+/* Desktop actions follow the complete step; the phone bar stays reachable without text bleed-through. */
+.su .abar{display:flex; align-items:center; gap:var(--s2); padding:var(--s2) 0 calc(var(--s6) + var(--sab)); margin:0}
 .su .abar .sp{flex:1}
 .su .abar .msg{color:var(--t2); font-size:var(--fs-cap); line-height:18px; text-align:right}
 .su .abar .btn2{height:40px; padding:0 var(--s5); align-self:auto}
@@ -354,7 +354,7 @@ nd-r{transition:filter .15s}
   .su .pbar .pbt span:last-child{color:var(--t3); font-weight:400}
   .su .pbar .pbg{height:4px; border-radius:999px; background:var(--track); overflow:hidden}
   .su .pbar .pbg b{display:block; height:100%; background:var(--t1); border-radius:999px; transition:width .25s}
-  .su .abar{margin:var(--s2) calc(var(--gut) * -1) 0; padding:var(--s3) var(--gut) calc(var(--s3) + var(--sab)); background:var(--page); box-shadow:0 -1px 0 var(--hair)}
+  .su .abar{position:sticky; bottom:0; z-index:10; margin:var(--s2) calc(var(--gut) * -1) 0; padding:var(--s3) var(--gut) calc(var(--s3) + var(--sab)); background:var(--page); box-shadow:0 -1px 0 var(--hair)}
   .su .abar .btn2{flex:1 1 0; justify-content:center}
   .su .abar .sp{display:none}
   .su .abar .msg{display:none}

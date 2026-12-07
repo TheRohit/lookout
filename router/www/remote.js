@@ -148,11 +148,11 @@ function removeForm(k) {
 }
 
 /* ---------- cards ---------- */
-const TSL = { absent: ['off', 'Not set up'], outside: ['off', 'Set up outside lookout'], missing: ['slow', 'Removed'], stopped: ['off', 'Off'], needs_login: ['slow', 'Needs sign-in'],
+const TSL = { absent: ['off', 'Not set up'], outside: ['off', 'Managed externally'], missing: ['slow', 'Removed'], stopped: ['off', 'Off'], needs_login: ['slow', 'Needs sign-in'],
   needs_approval: ['slow', 'Waiting for approval'], starting: ['slow', 'Starting'], running: ['ok', 'Connected'], error: ['drop', 'Not running'], working: ['slow', 'Working…'] };
 function cfLabel(c) {
   if (c.state === 'running') return c.verify === 'exposed' ? ['drop', 'Public'] : c.verified ? ['ok', 'Protected'] : ['slow', 'Not verified'];
-  return { absent: ['off', 'Not set up'], outside: ['off', 'Set up outside lookout'], missing: ['slow', 'Removed'], paused_public: ['drop', 'Stopped, was public'], stopped: ['off', 'Off'],
+  return { absent: ['off', 'Not set up'], outside: ['off', 'Managed externally'], missing: ['slow', 'Removed'], paused_public: ['drop', 'Stopped, was public'], stopped: ['off', 'Off'],
     error: ['drop', 'Not running'], connecting: ['slow', 'Connecting'], working: ['slow', 'Working…'] }[c.state] || ['off', c.state || 'Unknown'];
 }
 // the services' marks (Simple Icons, CC0), always shipped with this page; drawn like the app tiles elsewhere
@@ -162,8 +162,8 @@ const MARK = {
 };
 const mark = (k, s, cls) => `<span class="atile bd ${cls}" style="background:${MARK[k].bg}" aria-hidden="true"><svg class="brand" viewBox="0 0 24 24" width="${s}" height="${s}" style="fill:#fff"><path d="${MARK[k].p}"/></svg></span>`;
 const LEAD = {
-  tailscale: 'Reach this dashboard and router from your own devices, anywhere. Nothing is opened to the internet.',
-  cloudflare: 'Publish this dashboard at your own web address, behind a Cloudflare Access sign-in.',
+  tailscale: 'Connect privately from your own devices, wherever you are. No public ports.',
+  cloudflare: 'Connect at your own web address, protected by a Cloudflare Access sign-in.',
 };
 
 function card(k) {
@@ -197,7 +197,7 @@ function card(k) {
   }
   if (S === 'absent') { b += `<div class="rbar">${btn(`Set up ${NAME[k]}`, 'setup', k)}</div>`; return wrap(k, [lk, lt], b + msg); }
   if (S === 'outside') {
-    b += note('off', 'Set up outside lookout', `lookout found ${NAME[k]} on this router but didn't set it up, so it only shows its status here. Change it where it was set up.`);
+    b += note('off', 'Managed externally', 'Manage this service where it was originally set up. Only its status appears here.');
     b += `<div class="kv">${k === 'tailscale'
       ? row('State', s.running ? esc((TSL[{ Running: 'running', NeedsLogin: 'needs_login', NeedsMachineAuth: 'needs_approval', Stopped: 'stopped' }[s.backend]] || ['', s.running ? 'Running' : 'Not running'])[1]) : 'Not running') + (s.dns_name ? row('Name', `<span class="sen">${esc(s.dns_name)}</span>`) : '') + (s.ip4 ? row('Address', `<span class="sen">${esc(s.ip4)}</span>`) : '')
       : row('State', s.running ? (s.connections != null ? `Running, ${s.connections} connection${s.connections === 1 ? '' : 's'} to Cloudflare` : 'Running') : 'Not running')}${rss ? row('Memory', rss) : ''}</div>`;
@@ -262,7 +262,7 @@ function paint(force) {
   ['rHost', 'rHost2', 'rKey', 'rTok'].forEach(i => { if ($(i)) keepv[i] = $(i).value; });
   const fsel = !fid && a && body.contains(a) && a.dataset && (a.dataset.ract ? `[data-ract="${a.dataset.ract}"][data-rk="${a.dataset.rk}"]` : a.dataset.ropt ? `[data-ropt="${a.dataset.ropt}"]` : a.dataset.rcon ? `[data-rcon="${a.dataset.rcon}"]` : null);
   body.innerHTML = `<div class="rcols">${card('tailscale')}${card('cloudflare')}</div>
-    <p class="note rfoot">Both keep your dashboard password in front. lookout never opens a port on your internet connection. <a class="rlink" href="${GUIDE}" target="_blank" rel="noopener">Read the remote access guide</a></p>`;
+    <p class="note rfoot">Your dashboard password is still required. Neither option opens a port on your internet connection. <a class="rlink" href="${GUIDE}" target="_blank" rel="noopener">Read the remote access guide</a></p>`;
   Object.keys(keepv).forEach(i => { if ($(i)) $(i).value = keepv[i]; });
   if (fid && $(fid)) $(fid).focus(); else if (fsel) body.querySelector(fsel)?.focus();
 }
@@ -275,7 +275,8 @@ function summary() {
   if (!R.st) { if (R.err) el.innerHTML = row('Remote access', `<span class="dimv">${esc(R.err)}</span>`); return; }
   const t = obj(R.st.tailscale), c = obj(R.st.cloudflare);
   const tl = TSL[t.state] || ['off', ''], cl = cfLabel(c);
-  el.innerHTML = row(`${mark('tailscale', 11, 'mini')}Tailscale`, `${si(tl[0], 14)}<span>${esc(tl[1])}</span>`) + row(`${mark('cloudflare', 11, 'mini')}Cloudflare Tunnel`, `${si(cl[0], 14)}<span>${esc(cl[1])}</span>`);
+  const status = ([icon, label]) => `<span class="remote-state">${si(icon, 14)}<span>${esc(label)}</span></span>`;
+  el.innerHTML = row(`${mark('tailscale', 11, 'mini')}Tailscale`, status(tl)) + row(`${mark('cloudflare', 11, 'mini')}Cloudflare Tunnel`, status(cl));
 }
 function loadSummary() { if (Date.now() - R.at > 30000) load(true); else summary(); }
 

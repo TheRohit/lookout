@@ -121,7 +121,7 @@ function paint(force) {
     : bad ? `Evenings are the weak spot: ping ${E.ms >= R.ms * 2 ? 'more than doubles' : `rises ${Math.round((E.ms / R.ms - 1) * 100)}%`} from 8 to 11 pm`
     : 'Ping holds steady through the evening';
   const tally = [['ok', 'Clean'], ['slow', 'Slow evening'], ['drop', 'Internet dropped'], ['off', 'Power cut']].map(([k, l]) => [k, l, D.filter(d => d.st === k).length]);
-  const daysNote = N > 35 ? (I.herr ? esc(I.herr) + ' Showing the 35 days on the router.' : !I.hist ? 'Loading older days from the cloud copy…' : `each bar is coloured by its worst day${M.first && M.first > D[0].d.getTime() / 1000 + 86400 ? ` · recording started ${since}` : ''}`) : 'worst evening ping each day';
+  const daysNote = N > 35 ? (I.herr ? esc(I.herr) + ' Showing the 35 days on the router.' : !I.hist ? 'Loading older days from the cloud copy…' : `Each bar is coloured by its worst day${M.first && M.first > D[0].d.getTime() / 1000 + 86400 ? ` · recording started ${since}` : ''}`) : 'Worst evening ping each day';
   h += `<div class="card2 a-hero"><div class="hero">
     <div class="num">${up == null ? '—' : (up >= 99.995 ? '100' : up >= 99.9 ? up.toFixed(2) : up.toFixed(1)) + '%'}<small>online</small></div>
     <div class="cap">${scored ? `<b>${clean} of ${plural(scored, 'day')} clean</b><span class="dt">·</span>` : ''}${esc(evS)}</div></div>
@@ -132,8 +132,8 @@ function paint(force) {
   /* evenings + outages */
   const top = Math.max(10, ...M.A.filter(a => a != null)) * 1.15;
   const ph = E ? PK.reduce((b, x) => M.A[x] != null && (b == null || M.A[x] > M.A[b]) ? x : b, null) : null;
-  h += `<div class="g2"><div class="card2 a-eve"><div class="th"><h2>Evenings</h2><span class="note">ping to 1.1.1.1</span></div>`;
-  if (ph != null && R) h += `<div class="xstat"><div class="xbig">${Math.round(M.A[ph])} ms</div><div class="sub">average ping at ${hr(ph)}, against ${Math.round(R.ms)} ms the rest of the day</div></div>
+  h += `<div class="g2"><div class="card2 a-eve"><div class="th"><h2>Evenings</h2><span class="note">Ping to 1.1.1.1</span></div>`;
+  if (ph != null && R) h += `<div class="xstat"><div class="xbig">${Math.round(M.A[ph])} ms</div><div class="sub">Average ping at ${hr(ph)}, against ${Math.round(R.ms)} ms the rest of the day</div></div>
       <div class="legend"><span class="lg"><i style="background:var(--pin)"></i>8 to 11 pm</span><span class="lg"><i style="background:var(--pin-soft)"></i>Other hours</span><span class="lg"><i class="dsh"></i>Usual ${Math.round(R.ms)} ms</span></div>
       <div class="pcols hrs end" id="insHrs"></div>`;
   else h += nod('No evening pings yet. The first numbers show up after 8 pm.');
@@ -142,8 +142,8 @@ function paint(force) {
   const odur = o => Math.min(o[1], M.nowS) - o[0];
   const total = sum(M.inR.map(o => o[1] - o[0]));
   const drops = M.outs.filter(o => o[2] === 'drop');
-  h += `<div class="card2 a-out"><div class="th"><h2>Outages</h2><span class="note">longer than 45 s</span></div>
-    <div class="xstat"><div class="xbig">${M.outs.length ? dur(total) : 'None'}</div><div class="sub">${M.outs.length ? `offline in ${rlong(N)}, across ${plural(M.outs.length, 'outage')}` : `in the last ${rlong(N)}${since && withData < N ? `, measured since ${since}` : ''}`}</div></div>
+  h += `<div class="card2 a-out"><div class="th"><h2>Outages</h2><span class="note">Longer than 45 s</span></div>
+    <div class="xstat"><div class="xbig">${M.outs.length ? dur(total) : 'None'}</div><div class="sub">${M.outs.length ? `Offline in ${rlong(N)}, across ${plural(M.outs.length, 'outage')}` : `In the last ${rlong(N)}${since && withData < N ? `, measured since ${since}` : ''}`}</div></div>
     <div class="insets">${grp.map(([k, l, f]) => { const os = M.outs.filter(f);
       return `<div class="inset">${si(k, 18)}<div><b>${l}</b><small class="q">${os.length ? `${os.length} · ${dur(sum(os.map(odur)))}` : 'None'}</small><small>${os.length ? os.slice(-2).map(o => dshort(new Date(o[0] * 1000))).join(', ') : '&nbsp;'}</small></div></div>`; }).join('')}</div>`;
   if (bad || drops.length) h += `<button class="btn2 end" id="insCmp" aria-expanded="false" aria-controls="insDraft">Write complaint to ${esc(ispTo())}</button>
@@ -162,22 +162,22 @@ function paint(force) {
   else if (!dev) {
     const byH = [...Array(24).keys()].map(x => { const v = cell.map(r => r[x]).filter(v => v != null); return v.length ? sum(v) / v.length : 0; });
     const bh = byH.indexOf(Math.max(...byH)), n = Math.round(byH[bh]);
-    hmBig = byH[bh] > 0 ? hr(bh) : '—'; hmSub = byH[bh] > 0 ? `is the busiest hour at home, with ${plural(Math.max(1, n), 'device')} online on a typical day` : 'No device has been busy yet.';
+    hmBig = byH[bh] > 0 ? hr(bh) : '—'; hmSub = byH[bh] > 0 ? `The busiest hour at home, with ${plural(Math.max(1, n), 'device')} online on a typical day` : 'No device has been busy yet.';
   } else {
     const mins = sum(ds.map(d => sum(arr(obj(obj(d.x.dev)[dev]).h))));
     const wk = ds.length >= 7;
     hmBig = hm(mins * 60 * (wk ? 7 / ds.length : 1));
-    hmSub = `online ${wk ? 'in an average week' : ds.length === 1 ? 'today' : `in the last ${ds.length} days`}. ${when(ds, dev)}`;
+    hmSub = `Online ${wk ? 'in an average week' : ds.length === 1 ? 'today' : `in the last ${ds.length} days`}. ${when(ds, dev)}`;
   }
   const lvl = v => v == null || v <= mx * .02 ? '' : v < mx * .3 ? 's1' : v < mx * .55 ? 's2' : v < mx * .8 ? 's3' : 's4';
-  h += `<div class="card2 a-heat"><div class="th"><h2>${dev ? `When ${esc(devLb)} is online` : 'When devices are online'}</h2><span class="note">average week</span></div>
+  h += `<div class="card2 a-heat"><div class="th"><h2>${dev ? `When ${esc(devLb)} is online` : 'When devices are online'}</h2><span class="note">Average week</span></div>
     <div class="xsplit"><div class="lead"><div class="xstat"><div class="xbig">${esc(hmBig)}</div><div class="sub">${esc(hmSub)}</div></div>
       <div class="scale note">Idle<span class="dots"><i></i><i class="s1"></i><i class="s2"></i><i class="s3"></i><i class="s4"></i></span>Busy</div></div>
     <div class="xhm">${cell.map((r, w) => `<span>${WD[w]}</span><div class="dots">` + r.map((v, x) => `<i class="${lvl(v)}" data-tip="${esc(`<b>${WD[w]} ${hr(x)}</b> · ${v == null ? 'no data yet' : v <= mx * .02 ? 'idle' : dev ? Math.round(v) + ' min online on average' : (v < 1.5 ? v.toFixed(1) : Math.round(v)) + ' devices online on average'}`)}"></i>`).join('') + '</div>').join('')}
       <span></span><div class="hmx">${[...Array(24).keys()].map(x => `<span${x % 6 ? ' class="h3"' : ''}>${x % 3 === 0 ? hrs(x) : ''}</span>`).join('')}</div></div></div></div>`;
 
   /* active time + time in apps. "~bulk" = downloads and backups (not counted), "~other" = in use, app unknown */
-  const wk = ds.length >= 7, k = wk ? 7 / ds.length : 1, per = wk ? 'estimated, per week' : `estimated, ${ds.length <= 1 ? 'today' : `last ${ds.length} days`}`;
+  const wk = ds.length >= 7, k = wk ? 7 / ds.length : 1, per = wk ? 'Estimated, per week' : `Estimated, ${ds.length <= 1 ? 'today' : `last ${ds.length} days`}`;
   const st = {}, bulk = {};   // mac -> { c: {cat: s}, a: {app: s} }; mac -> s
   ds.forEach(d => Object.entries(obj(d.x.dev)).forEach(([mac, v]) => Object.entries(obj(obj(v).s)).forEach(([a, s]) => {
     if (a === '~bulk') { bulk[mac] = (bulk[mac] || 0) + s * k; return; }
@@ -208,7 +208,7 @@ function paint(force) {
   const estTip = 'Estimated from network traffic, not from the device. Streaming is measured well; chat and reading are undercounted, and anything on mobile data is not seen.';
   const ta = Object.entries(apps).filter(a => a[1] >= 60).sort((a, b) => b[1] - a[1]).slice(0, 7);
   if (ta.length) { const a0 = ta[0][1];
-    taH = `<div class="xstat"><div class="xbig">${hm(a0)}</div><div class="sub">on ${esc(ta[0][0])}, the most used app${dev ? ' on ' + esc(devLb) : ''}</div></div>
+    taH = `<div class="xstat"><div class="xbig">${hm(a0)}</div><div class="sub">On ${esc(ta[0][0])}, the most used app${dev ? ' on ' + esc(devLb) : ''}</div></div>
       <div class="xlist">${ta.map(([a, s]) => `<div class="xrow">${L.appTile(a, 15, 'md')}<span class="nm">${esc(a)}</span><div class="trk" tabindex="0" data-tip="${esc(`<b>${esc(a)}</b> · ${cl(catOf(a))}, ${hm(s)}`)}"><b style="width:${s / a0 * 100}%;background:${cc(catOf(a))}"></b></div><span class="v">${hm(s)}</span></div>`).join('')}</div>`; }
   else taH = nod('Apps show up here once a device has used one for a few minutes.');
   h += `<div class="g2"><div class="card2 a-act"><div class="th"><h2>Active time</h2><span class="note" tabindex="0" data-tip="${estTip}">${per}</span></div><div class="xbody">${stH}</div></div>
@@ -217,8 +217,8 @@ function paint(force) {
   /* data used per day */
   const rx = D.map(d => d.x ? +d.x.rx || 0 : 0), tx = D.map(d => d.x ? +d.x.tx || 0 : 0), used = D.filter((d, i) => rx[i] + tx[i] > 0).length;
   const all = sum(rx) + sum(tx);
-  h += `<div class="card2 a-data"><div class="th"><h2>Data used</h2><span class="note" tabindex="0" data-tip="Counted at the router's internet port. The router keeps daily totals for 35 days; older days come from the cloud copy.">${N > 35 ? (N === 90 ? 'per week' : 'per month') : 'per day'}, whole home</span><div class="r legend"><span class="lg"><i style="background:var(--cat-1)"></i>Download</span><span class="lg"><i style="background:var(--cat-2)"></i>Upload</span></div></div>
-    <div class="xsplit"><div class="lead"><div class="xstat"><div class="xbig">${all ? gb(all) : '—'}</div><div class="sub">${all ? `in the last ${rlong(N)}${used > 1 ? `, ${gb(all / used)} a day on average` : ''}` : 'Nothing counted yet.'}</div></div></div>
+  h += `<div class="card2 a-data"><div class="th"><h2>Data used</h2><span class="note" tabindex="0" data-tip="Counted at the router's internet port. The router keeps daily totals for 35 days; older days come from the cloud copy.">${N > 35 ? (N === 90 ? 'Per week' : 'Per month') : 'Per day'}, whole home</span><div class="r legend"><span class="lg"><i style="background:var(--cat-1)"></i>Download</span><span class="lg"><i style="background:var(--cat-2)"></i>Upload</span></div></div>
+    <div class="xsplit"><div class="lead"><div class="xstat"><div class="xbig">${all ? gb(all) : '—'}</div><div class="sub">${all ? `In the last ${rlong(N)}${used > 1 ? `, ${gb(all / used)} a day on average` : ''}` : 'Nothing counted yet.'}</div></div></div>
     <div class="pcols mon${N <= 7 || N > 35 ? ' n7' : ''}" id="insMon"></div></div></div>`;
 
   body.innerHTML = h;

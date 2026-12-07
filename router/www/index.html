@@ -39,7 +39,7 @@
 *,*::before,*::after{box-sizing:border-box}
 [hidden]{display:none !important}
 html,body{margin:0; height:100%; background:var(--page)}
-body{font-family:var(--font); font-size:13px; line-height:1.4; color:var(--t1); font-variant-numeric:tabular-nums; -webkit-font-smoothing:antialiased; -webkit-text-size-adjust:100%; overflow:hidden}
+body{font-family:var(--font); font-size:14px; line-height:1.5; color:var(--t1); font-variant-numeric:tabular-nums; -webkit-font-smoothing:antialiased; -webkit-text-size-adjust:100%; overflow:hidden}
 button,input{font:inherit; color:inherit}
 button{-webkit-tap-highlight-color:transparent; touch-action:manipulation}
 :focus-visible{outline:2px solid var(--blue); outline-offset:2px}
@@ -81,7 +81,7 @@ main{overflow:auto; min-height:0; min-width:0; overscroll-behavior:contain; padd
 .card{background:var(--card); border:1px solid var(--line); border-radius:10px; min-width:0}
 .pad{padding:14px 16px}
 .muted{color:var(--t2)} .dim{color:var(--t3)} .blue{color:var(--blue)} .green{color:var(--green-t)} .red{color:var(--red-t)} .yellow{color:var(--yellow-t)}
-.small{font-size:12px} .nowrap{white-space:nowrap} .brk{overflow-wrap:anywhere} .mono{font-family:ui-monospace,SFMono-Regular,Menlo,Consolas,monospace; font-size:11.5px}
+.small{font-size:13px; line-height:20px} .nowrap{white-space:nowrap} .brk{overflow-wrap:anywhere} .mono{font-family:ui-monospace,SFMono-Regular,Menlo,Consolas,monospace; font-size:12px}
 .grow{flex:1}
 a.lnk{color:var(--blue); text-decoration:none; cursor:pointer} a.lnk:hover{text-decoration:underline}
 .linkbtn{border:0; background:none; padding:0; cursor:pointer; color:inherit; display:inline-flex; align-items:center; gap:2px; border-radius:4px}
@@ -127,8 +127,8 @@ input[type=checkbox]{accent-color:var(--blue); margin:0; width:15px; height:15px
 .search input::placeholder{color:var(--t3); opacity:1}
 .search svg{width:14px; height:14px; fill:none; stroke:currentColor; stroke-width:2; flex:none}
 .fgroup{border-bottom:1px solid var(--line); padding:10px 12px}
-.fgroup h4{margin:0 0 4px; font-size:12.5px; font-weight:500}
-.fgroup label{display:flex; align-items:center; gap:8px; min-height:28px; padding:3px 0; cursor:pointer; font-size:12.5px}
+.fgroup h4{margin:0 0 8px; font-size:13px; line-height:20px; font-weight:600}
+.fgroup label{display:flex; align-items:center; gap:8px; min-height:32px; padding:4px 0; cursor:pointer; font-size:14px}
 .fgroup label span{color:var(--t3); margin-left:auto; padding-left:8px}
 .clist{list-style:none; margin:0; padding:4px 0}
 .clist li{display:flex; align-items:center; gap:8px; min-height:36px; padding:6px 12px; cursor:pointer}
@@ -153,8 +153,8 @@ input[type=checkbox]{accent-color:var(--blue); margin:0; width:15px; height:15px
 .dtitle{display:flex; align-items:center; gap:12px; min-width:0; flex:1 1 220px}
 .dtitle > div{min-width:0}
 .bigico{width:48px; height:48px; border-radius:12px; background:var(--soft); display:grid; place-items:center; color:var(--t2); flex:none}
-.dtitle h2{margin:0; font-size:17px; line-height:1.25; font-weight:600; overflow-wrap:anywhere}
-.dtitle p{margin:4px 0 0; color:var(--t3); font-size:12.5px; line-height:1.5; overflow-wrap:anywhere}
+.dtitle h2{margin:0; font-size:24px; line-height:32px; font-weight:600; overflow-wrap:anywhere}
+.dtitle p{margin:4px 0 0; color:var(--t3); font-size:13px; line-height:20px; overflow-wrap:anywhere}
 .dstats{display:grid; grid-template-columns:repeat(4,auto); gap:10px 24px}
 .dstats span{color:var(--t3); font-size:11.5px; white-space:nowrap}
 .dstats b{display:block; color:var(--t1); font-size:15px; font-weight:600; margin-top:2px}
@@ -215,8 +215,8 @@ input[type=checkbox]{accent-color:var(--blue); margin:0; width:15px; height:15px
 .tabsx button.on{color:var(--blue); background:var(--blue-soft)}
 .tblwrap{overflow-x:auto; -webkit-overflow-scrolling:touch}
 table{border-collapse:collapse; width:100%}
-th{font-weight:400; color:var(--t2); font-size:12.5px; text-align:left; padding:10px 12px; border-bottom:1px solid var(--line); white-space:nowrap}
-td{padding:10px 12px; border-bottom:1px solid var(--line); font-size:12.5px; line-height:1.5; vertical-align:middle}
+th{font-weight:500; color:var(--t2); font-size:13px; line-height:20px; text-align:left; padding:12px; border-bottom:1px solid var(--line); white-space:nowrap}
+td{padding:12px; border-bottom:1px solid var(--line); font-size:14px; line-height:22px; vertical-align:middle}
 th:first-child,td:first-child{padding-left:16px} th:last-child,td:last-child{padding-right:16px}
 tbody tr:last-child td{border-bottom:0}
 td.r,th.r{text-align:right}
@@ -227,7 +227,7 @@ td.r,th.r{text-align:right}
 /* ---------- other views ---------- */
 #v-topo,#v-flows{grid-template-columns:minmax(0,1fr); align-content:start}
 .vh{display:flex; flex-wrap:wrap; align-items:baseline; gap:4px 10px; min-height:26px}
-.vh h1{font-size:16px; font-weight:500; margin:0}
+.vh h1{font-size:24px; line-height:32px; font-weight:600; margin:0}
 .vh .leg{display:flex; flex-wrap:wrap; gap:6px; margin-left:auto; align-self:center}
 #topoBox{padding:16px; overflow:hidden}
 svg.topo{display:block}
@@ -350,7 +350,7 @@ dialog::backdrop{background:var(--shade)}
       <button data-view="dash" data-tip="Dashboard" aria-label="Dashboard"><svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="M12 12 16 8M7.5 15a5 5 0 0 1 8.5-5"/></svg><span aria-hidden="true">Home</span></button>
       <button data-view="ins" data-tip="Insights" aria-label="Insights"><svg viewBox="0 0 24 24"><path d="M4 20V10M10 20V4M16 20v-7M22 20H2"/></svg><span aria-hidden="true">Insights</span></button>
       <button data-view="map" data-tip="Where your data goes" aria-label="Where your data goes"><svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="M3 12h18M12 3c2.6 2.8 3.9 5.8 3.9 9s-1.3 6.2-3.9 9c-2.6-2.8-3.9-5.8-3.9-9S9.4 5.8 12 3Z"/></svg><span aria-hidden="true">Map</span></button>
-      <button data-view="topo" data-tip="Topology" aria-label="Topology"><svg viewBox="0 0 24 24"><circle cx="6" cy="12" r="2.5"/><circle cx="18" cy="5" r="2"/><circle cx="18" cy="12" r="2"/><circle cx="18" cy="19" r="2"/><path d="M8.5 12H16M8 10.5 16 6M8 13.5l8 4.5"/></svg><span aria-hidden="true">Topology</span></button>
+      <button data-view="topo" data-tip="Network topology" aria-label="Network topology"><svg viewBox="0 0 24 24"><circle cx="6" cy="12" r="2.5"/><circle cx="18" cy="5" r="2"/><circle cx="18" cy="12" r="2"/><circle cx="18" cy="19" r="2"/><path d="M8.5 12H16M8 10.5 16 6M8 13.5l8 4.5"/></svg><span aria-hidden="true">Network</span></button>
       <button data-view="radios" data-tip="Wi-Fi radios" aria-label="Wi-Fi radios"><svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="8.5"/><circle cx="12" cy="12" r="3"/></svg><span aria-hidden="true">Radios</span></button>
       <button data-view="clients" data-tip="Client devices" aria-label="Client devices"><svg viewBox="0 0 24 24"><rect x="3" y="4" width="13" height="10" rx="1.2"/><path d="M1.5 17h16"/><rect x="17.5" y="9" width="5" height="10" rx="1"/></svg><span aria-hidden="true">Devices</span></button>
       <button data-view="flows" data-tip="Live connections" aria-label="Live connections"><svg viewBox="0 0 24 24"><path d="M3 15c3-8 5 6 8-2s5 6 10-4"/></svg><span aria-hidden="true">Live</span></button>
@@ -539,66 +539,60 @@ dialog::backdrop{background:var(--shade)}
         <div class="fbar"><button class="icbtn" data-go="settings" aria-label="Back to Settings" data-tip="Back to Settings"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="m14.5 6-6 6 6 6"/></svg></button><h1 class="ytl">Cloud sync</h1></div>
         <div id="syncBody" style="display:contents"></div>
       </div></section>
-      <section class="view nv" id="v-settings" aria-label="Settings"><div class="col fw">
-        <h1 class="sr">Settings</h1>
-        <div class="scol c1">
-          <div class="card2">
-            <div class="th"><h2>Router</h2></div>
-            <div id="sWarn" hidden></div>
-            <div class="kv" id="sKv"></div>
+<section class="view nv" id="v-settings" aria-label="Settings"><div class="col fw">
+        <h1 class="settings-title">Settings</h1>
+        <div class="card2" id="sRouter">
+          <div class="th"><h2>Router</h2></div>
+          <div id="sWarn" hidden></div>
+          <div class="kv" id="sKv"></div>
+        </div>
+        <div class="card2" id="sResources">
+          <div class="th"><h2>Resources</h2></div>
+          <div class="hb2" id="sBars"></div>
+        </div>
+        <div class="card2" id="sRecording">
+          <div class="th"><h2>Data collection</h2></div>
+          <div class="kv" id="sData"></div>
+        </div>
+        <div class="card2" id="sAdCard">
+          <div class="th"><h2 id="adH2">Ad blocker</h2><div class="r"><label class="sw"><input type="checkbox" id="adOn2" role="switch" aria-labelledby="adH2"><i aria-hidden="true"></i></label></div></div>
+          <div id="sAdTop"></div>
+          <div class="kv" id="sAdKv"></div>
+          <p class="red2" id="sAdMsg" role="alert"></p>
+          <p class="note" style="margin:0">Private DNS, iCloud Private Relay, and secure browser DNS bypass network-wide blocking.</p>
+        </div>
+        <div class="card2" id="sSetup">
+          <div class="th"><h2>Setup</h2><span class="note" tabindex="0" data-tip="Each change opens the setup wizard at that step, with your current settings. Nothing changes until you apply on its Review step.">Opens the setup wizard</span></div>
+          <div class="kv ctl">
+            <div><span class="k">Interfaces</span><span class="v"><a class="btn2 ghost" href="setup.html#step=interfaces">Change</a></span></div>
+            <div><span class="k">Storage and history</span><span class="v"><a class="btn2 ghost" href="setup.html#step=storage">Change</a></span></div>
+            <div><span class="k">Features</span><span class="v"><a class="btn2 ghost" href="setup.html#step=features">Change</a></span></div>
+            <div><span class="k">Privacy and security</span><span class="v"><a class="btn2 ghost" href="setup.html#step=privacy">Change</a></span></div>
+            <div><span class="k">Full setup</span><span class="v"><a class="btn2 ghost" href="setup.html#step=router">Open setup</a></span></div>
           </div>
-          <div class="card2" id="sRemoteC">
-            <div class="th"><h2>Remote access</h2><div class="r"><button class="btn2 ghost" data-go="remote">Manage</button></div></div>
+        </div>
+        <div class="card2" id="sBrowser">
+          <div class="th"><h2>Access and appearance</h2></div>
+          <div class="kv ctl">
+            <div><span class="k">Theme</span><span class="v"><span class="seg2" id="thSeg" role="group" aria-label="Theme"><button data-th="light" aria-pressed="false">Light</button><button data-th="dark" aria-pressed="false">Dark</button></span></span></div>
+            <div><span class="k" tabindex="0" data-tip="This browser stays signed in for a year. Sign out on shared computers.">Access key</span><span class="v"><span>Signed in for a year</span><button class="btn2 ghost" id="signout">Sign out</button></span></div>
+          </div>
+          <div class="remote-summary" id="sRemoteC">
+            <div class="th"><h3>Remote access</h3><div class="r"><button class="btn2 ghost" data-go="remote">Manage</button></div></div>
             <div class="kv" id="sRemote"><div><span class="k">Checking…</span><span class="v"></span></div></div>
           </div>
-          <div class="card2 grow">
-            <div class="th"><h2>Resources</h2></div>
-            <div class="hb2" id="sBars"></div>
-          </div>
         </div>
-        <div class="scol c2">
-          <div class="card2">
-            <div class="th"><h2 id="adH2">Ad blocker</h2><div class="r"><label class="sw"><input type="checkbox" id="adOn2" role="switch" aria-labelledby="adH2"><i aria-hidden="true"></i></label></div></div>
-            <div id="sAdTop"></div>
-            <div class="kv" id="sAdKv"></div>
-            <p class="red2" id="sAdMsg" role="alert"></p>
-            <p class="note" style="margin:0">Not covered: devices using Private DNS (Android), iCloud Private Relay, or secure DNS in the browser look up names themselves, so their ads aren't blocked.</p>
-          </div>
-          <div class="card2 grow">
-            <div class="th"><h2>Allowed domains</h2><span class="note" id="alNote" tabindex="0" data-tip="These are never blocked. Add one if a site or app stops working."></span></div>
-            <form class="allowf" id="allowForm" novalidate><input class="xin" id="allowIn" type="text" inputmode="url" autocapitalize="off" autocomplete="off" spellcheck="false" placeholder="example.com" aria-label="Domain to allow" aria-describedby="allowErr"><button class="btn2" type="submit">Allow</button></form>
-            <p class="red2" id="allowErr" role="alert"></p>
-            <ul class="rows" id="allowList"></ul>
-            <div class="nod" id="allowNone" hidden>None yet.</div>
-          </div>
+        <div class="card2" id="sAllowed">
+          <div class="th"><h2>Allowed domains</h2><span class="note" id="alNote" tabindex="0" data-tip="These are never blocked. Add one if a site or app stops working."></span></div>
+          <form class="allowf" id="allowForm" novalidate><input class="xin" id="allowIn" type="text" inputmode="url" autocapitalize="off" autocomplete="off" spellcheck="false" placeholder="example.com" aria-label="Domain to allow" aria-describedby="allowErr"><button class="btn2" type="submit">Allow</button></form>
+          <p class="red2" id="allowErr" role="alert"></p>
+          <ul class="rows" id="allowList"></ul>
+          <div class="nod" id="allowNone" hidden>No allowed domains.</div>
         </div>
-        <div class="scol c3">
-          <div class="card2 grow">
-            <div class="th"><h2>Recording</h2></div>
-            <div class="kv" id="sData"></div>
-          </div>
-          <div class="card2 grow">
-            <div class="th"><h2>Blocked devices</h2><span class="note" id="bNote"></span></div>
-            <ul class="rows" id="bList"></ul>
-            <div class="nod" id="bNone" hidden>None</div>
-          </div>
-          <div class="card2" id="sSetup">
-            <div class="th"><h2>Setup</h2><span class="note" tabindex="0" data-tip="Each change opens the setup wizard at that step, with your current settings. Nothing changes until you apply on its Review step.">Opens the setup wizard</span></div>
-            <div class="kv ctl">
-              <div><span class="k">Interfaces</span><span class="v"><a class="btn2 ghost" href="setup.html#step=interfaces">Change</a></span></div>
-              <div><span class="k">Storage and history</span><span class="v"><a class="btn2 ghost" href="setup.html#step=storage">Change</a></span></div>
-              <div><span class="k">Features</span><span class="v"><a class="btn2 ghost" href="setup.html#step=features">Change</a></span></div>
-              <div><span class="k">Password and privacy</span><span class="v"><a class="btn2 ghost" href="setup.html#step=privacy">Change</a></span></div>
-              <div><span class="k">Everything</span><span class="v"><a class="btn2 ghost" href="setup.html#step=router">Run setup again</a></span></div>
-            </div>
-          </div>
-          <div class="card2 grow" id="sBrowser">
-            <div class="th"><h2>This browser</h2></div>
-            <div class="kv ctl">
-              <div><span class="k">Theme</span><span class="v"><span class="seg2" id="thSeg" role="group" aria-label="Theme"><button data-th="light" aria-pressed="false">Light</button><button data-th="dark" aria-pressed="false">Dark</button></span></span></div>
-              <div><span class="k" tabindex="0" data-tip="This browser stays signed in for a year. Sign out on shared computers.">Access key</span><span class="v"><span>Signed in for a year</span><button class="btn2 ghost" id="signout">Sign out</button></span></div>
-            </div>
-          </div>
+        <div class="card2" id="sBlocked">
+          <div class="th"><h2>Blocked devices</h2><span class="note" id="bNote"></span></div>
+          <ul class="rows" id="bList"></ul>
+          <div class="nod" id="bNone" hidden>No blocked devices.</div>
         </div>
       </div></section>
     </main>

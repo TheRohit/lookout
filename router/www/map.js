@@ -150,19 +150,19 @@ function paint(force) {
     ${HOW(P.sr)}${M.when === 'year' && (M.herr || !M.hist) ? `<div class="note">${M.herr ? esc(M.herr) + ' Showing the 35 days on the router.' : 'Loading older days from the cloud copy…'}</div>` : ''}</div>
   <div class="card2 a-globe globe" id="mGlobe">
     <canvas id="mCv" role="img" aria-label="Globe showing which countries this home's data goes to. Drag to turn it."></canvas>
-    <div class="th"><h2>Where it goes</h2><span class="note">arcs from home, thicker for more data</span></div><div class="behind" id="mBehind"></div>
+    <div class="th"><h2>Where it goes</h2><span class="note">Thicker arcs show more data</span></div><div class="behind" id="mBehind"></div>
     <div class="gpins" id="mPins">${PINS.map((p, i) => `<div class="gp hid ${p.home ? 'home' : p.lab ? '' : 'sm2'}" tabindex="0" data-tip="${esc(p.tip)}"><span class="gdot"></span>${p.lab ? `<span class="lab">${p.lab}</span>` : ''}</div>`).join('')}</div>
     <div class="ghint note"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 12h16M7.5 8.5 4 12l3.5 3.5M16.5 8.5 20 12l-3.5 3.5"/></svg>Drag to turn</div>
     <div class="credit"><a href="https://db-ip.com" target="_blank" rel="noopener">IP Geolocation by DB-IP</a> (CC BY 4.0)<br>Natural Earth · iptoasn.com · OurAirports</div>
   </div>
   <div class="card2 a-who">
-    <div class="th"><h2>Who carries it</h2><span class="note">share of data</span></div>
+    <div class="th"><h2>Who carries it</h2><span class="note">Share of data</span></div>
     <div class="waf w100${W3.length > 3 ? ' n4' : ''}">${W3.map((w, i) => `<div><div class="xbig">${pcs[i]}%</div><div class="k">${w[0]}</div><div class="dots" tabindex="0" data-tip="${esc(`<b>${w[0]}</b> · ${pcs[i]}%: ${esc(w[3])}`)}">${Array.from({ length: 100 }, (_, j) => `<i${j < pcs[i] ? ` style="background:${w[2]}"` : ''}></i>`).join('')}</div></div>`).join('')}</div>
   </div>
   <div class="g2">
-    <div class="card2 a-ctry"><div class="th"><h2>Countries</h2><span class="note">tap one to turn the globe</span></div>
+    <div class="card2 a-ctry"><div class="th"><h2>Countries</h2><span class="note">Tap a location to turn the globe</span></div>
       <div class="xrows tap" id="mCtry">${ctry.slice(0, unT ? 9 : 10).map(([cc, v]) => `<div data-cc="${esc(cc)}"><button class="nm"><span class="flag">${flag(cc)}</span><span>${esc(cname(cc))}</span><span class="icons">${M.dev ? '' : appsOf(cc)}</span></button><div class="bar" data-tip="${esc(`<b>${esc(cname(cc))}</b> · ${pf(pct(v, T))}`)}"><b style="width:${v / cMax * 100}%"></b></div><span class="v">${pf(pct(v, T))}</span></div>`).join('')}${unT ? `<div class="un"><span class="nm"><span class="flag">🌐</span><span>Couldn't place</span></span><div class="bar" data-tip="${esc(UNTIP(unA, unN, unM, T))}"><b style="width:${unT / cMax * 100}%;background:var(--cat-o)"></b></div><span class="v">${pf(pct(unT, T))}</span></div>` : ''}</div></div>
-    <div class="card2 a-own"><div class="th"><h2>Who runs the servers</h2><span class="note">share of data</span></div>
+    <div class="card2 a-own"><div class="th"><h2>Who runs the servers</h2><span class="note">Share of data</span></div>
       <div class="xrows">${own.map(([k, v]) => `<div><span class="nm"><span class="icons">${L.appTile(k, 11, 'mini')}</span><span>${esc(k)}</span></span><div class="bar" data-tip="${esc(`<b>${esc(k)}</b> · ${pf(pct(v, T))}`)}"><b style="width:${v / oMax * 100}%"></b></div><span class="v">${pf(pct(v, T))}</span></div>`).join('')}
         ${else_ > 0 ? `<div><span class="nm"><span>Everyone else</span></span><div class="bar"><b style="width:${else_ / oMax * 100}%;background:var(--cat-o)"></b></div><span class="v">${pf(pct(else_, T))}</span></div>` : ''}</div></div>
   </div>
@@ -182,7 +182,7 @@ function TOP(top) {
   top = Array.isArray(top) ? top.filter(x => x && x.d) : []; if (!top.length) return '';
   const T = top.reduce((a, x) => a + (+x.s || 0), 0) || 1;
   const where = cc => /^[A-Z]{2}$/.test(cc) ? `<span class="flag">${flag(cc)}</span>${esc(cname(cc))}` : `<span class="flag">🌐</span>${cc === '?A' ? 'Abroad, country unknown' : cc === '?N' ? 'Nearby, not confirmed' : cc === '?M' ? 'Measuring…' : "Couldn't place"}`;
-  return `<div class="card2 a-top"><div class="th"><h2>Check the placements</h2><span class="note" tabindex="0" data-tip="Response time is the fastest of three pings (or a TCP connect) from the router. Under 35 ms rules out everywhere except ${HOMENAME()} and its neighbours; light in fibre needs at least 40 ms to reach Singapore and 60 ms to reach Europe.">busiest servers right now, and how each was placed</span></div>
+  return `<div class="card2 a-top"><div class="th"><h2>Check the placements</h2><span class="note" tabindex="0" data-tip="Response time is the fastest of three pings (or a TCP connect) from the router. Under 35 ms rules out everywhere except ${HOMENAME()} and its neighbours; light in fibre needs at least 40 ms to reach Singapore and 60 ms to reach Europe.">Busiest servers and how their locations were found</span></div>
     <div class="ctab">${top.map(x => `<div><span class="nm">${x.a ? L.appTile(x.a, 11, 'mini') : ''}<span class="dm">${esc(x.d)}</span></span><span class="wh">${where(x.cc)}</span><span class="ms">${x.ms != null ? `${x.ms < 10 ? (+x.ms).toFixed(1).replace(/\.0$/, '') : Math.round(x.ms)} ms` : '—'}</span><span class="hw">${esc(HOWK[x.h] || x.h)}${x.k && (x.h === 'hdr' || x.h === 'rdns') ? ` <b>${esc(x.k)}</b>` : ''}</span></div>`).join('')}</div></div>`;
 }
 const X_GEO_HINT = 'The map counts data while devices are online, from the next check (every 10 to 30 seconds).';

@@ -86,13 +86,13 @@ const cmd = c => `<span class="cmd"><code>${esc(c)}</code><button type="button" 
 const msg = (kind, icon, html) => `<div class="msgx ${kind}">${icon}<div>${html}</div></div>`;
 
 const STEPS = [
-  { id: 'router', t: 'Your router', sub: 'lookout checked what it can read on this router. Nothing has been recorded yet, and nothing on the router has changed.' },
+  { id: 'router', t: 'Your router', sub: 'These are the features available on your router. Nothing has been recorded or changed.' },
   { id: 'interfaces', t: 'Interfaces', sub: 'Which connection leads to the internet and which networks are yours. Everything is filled in from the router’s own settings.' },
   { id: 'storage', t: 'Storage', sub: 'Where lookout keeps history, and for how long. Settings and the password stay on the router either way.' },
   { id: 'features', t: 'Features', sub: 'Each switch shows what it costs this router. You can change all of these later in Settings.' },
   { id: 'privacy', t: 'Privacy and security', sub: 'Who can open the dashboard, and what lookout keeps.' },
   { id: 'review', t: 'Review', sub: 'Nothing on the router has changed yet. Apply saves these settings.' },
-  { id: 'firstdata', t: 'First data', sub: 'lookout is running. These fill in as data arrives.' }];
+  { id: 'firstdata', t: 'First data', sub: 'Monitoring is running. Data appears here as it arrives.' }];
 const IDX = Object.fromEntries(STEPS.map((s, i) => [s.id, i]));
 
 /* wizard state */
@@ -330,7 +330,7 @@ function stepCap(id) {
   if (id === 'router') { const p = R().profile; return p ? (p.confidence === 'exact' ? 'Supported' : p.confidence === 'family' ? 'Similar routers work' : p.confidence === 'generic' ? 'Generic mode' : 'Not supported') : ''; }
   if (id === 'interfaces') { const w = d.interfaces.find(x => x.primary) || d.interfaces.find(x => x.role === 'wan'); return [w ? w.label || w.name : 'No internet link', lanSegs().map(x => x.name).join(', ')].filter(Boolean).join(' · '); }
   if (id === 'storage') { const c = cand(); return c ? `${c.label}, ${PRESET[d.storage.preset][1]}` : ''; }
-  if (id === 'features') { const on = Object.entries(d.features).filter(([k, v]) => v && avail(k)).length; return `${on} on`; }
+  if (id === 'features') { const on = Object.entries(d.features).filter(([k, v]) => v && avail(k)).length; return `${on} enabled`; }
   if (id === 'privacy') return d.server.auth === 'luci' ? 'Router login' : W.pw.length >= 10 || W.applied ? 'Password set' : rerun() && !W.pw ? 'Password unchanged' : 'Password not set';
   return '';
 }
