@@ -88,9 +88,10 @@ when phases 3, 4 and 5 were integrated (see "Integration notes" in `docs/dev-not
 22. `doctor.json` is written to the run dir at start-up and every 300 s, but not in one-shot or
     replay runs (the golden files pin every file the collector writes; the report is pinned
     separately as `tests/golden/airtel-v2/doctor.json`).
-23. `caps.capture` is `false` on Airtel: tcpdump is not on the firmware (and in the fixture its
-    presence is unknown). Fixes with a package command show none on vendor firmware ("This
-    firmware cannot install packages.").
+23. `caps.capture` is `true` on Airtel: the real capture (2026-12-07) found `/usr/sbin/tcpdump`, so
+    the packet-capture action the pre-refactor dashboard always offered stays available. (Phase 3
+    had it `false` because the synthetic fixture lacked the file.) Fixes with a package command
+    show none on vendor firmware ("This firmware cannot install packages.").
 
 **Files and process**
 
@@ -341,7 +342,7 @@ cut to two entries and number series to four, keys reordered for reading, `you` 
     "flow_bytes": {"ok": false, "why": "hw_fastpath", "offload": {"hardware": true}},
     "dns_blocked": {"ok": true},
     "block": {"ok": true, "src": "iptables"},
-    "capture": {"ok": false, "why": "tcpdump_missing"},
+    "capture": {"ok": true, "src": "tcpdump"},
     "crash": {"ok": true, "src": "pstore"},
     "mdns": {"ok": true, "src": "lookout"},
     "geo": {"ok": false, "why": "geo_db_missing"},

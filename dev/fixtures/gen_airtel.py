@@ -269,8 +269,10 @@ def main():
       + '   1: 0101A8C0:1F90 00000000:0000 0A 00000000:00000000 00:00000000 00000000     0        0 22345 1 0000000000000000 100 0 0 10 0\n')
     w('fs/proc/net/tcp6', '  sl  local_address                         remote_address                        st tx_queue rx_queue tr tm->when retrnsmt   uid  timeout inode\n')
     w('fs/tmp/app/ssh.rsa', ('FIXTURE-NOT-A-REAL-HOST-KEY ' * 6).strip() + '\n')
-    # presence only: the doctor's fw.block check looks for the binary (path assumed; Airtel uses iptables)
+    # presence only: the doctor's fw.block and capture.tool checks look for the binaries (paths from
+    # the real capture's `which` list, 2026-12-07: /usr/sbin/iptables, /usr/sbin/tcpdump)
     w('fs/usr/sbin/iptables', '')
+    w('fs/usr/sbin/tcpdump', '')
     w('cmd/iw_dev_wlan0_info', 'Interface wlan0\n\tifindex 11\n\twdev 0x1\n\taddr 02:00:5e:00:00:f0\n\tssid ExampleNet-5G\n\ttype AP\n\twiphy 0\n'
       '\tchannel 36 (5180 MHz), width: 160 MHz, center1: 5250 MHz\n\ttxpower 12.00 dBm\n')
     w('cmd/iw_dev_wlan1_info', 'Interface wlan1\n\tifindex 12\n\twdev 0x100000001\n\taddr 02:00:5e:00:00:f1\n\tssid ExampleNet-2G\n\ttype AP\n\twiphy 1\n'
