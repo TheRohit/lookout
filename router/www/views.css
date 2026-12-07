@@ -74,10 +74,10 @@
 .nv .card2{background:var(--tile); border-radius:var(--r-card); box-shadow:var(--lift); padding:var(--s5); display:flex; flex-direction:column; gap:var(--s4); min-width:0}
 .nv .card2 > .end{margin-top:auto}
 .nv .th{display:flex; align-items:center; flex-wrap:wrap; gap:var(--s1) var(--s2); min-height:28px}
-.nv .th h2{white-space:nowrap}
+.nv .th h2{min-width:0; white-space:normal; overflow-wrap:anywhere}
 .nv .th h2{font-size:var(--fs-title); line-height:20px; font-weight:600; margin:0; letter-spacing:-.006em}
 .nv .th .note{padding-top:1px}
-.nv .th .r{margin-left:auto; display:flex; gap:var(--s2); align-items:center}
+.nv .th .r{margin-left:auto; display:flex; gap:var(--s2); align-items:center; flex-wrap:wrap; min-width:0}
 .nv .g2{display:grid; grid-template-columns:minmax(0,1fr) minmax(0,1fr); gap:var(--s4)}
 .nv .g2.open{align-items:start}
 .nv .xsplit{display:grid; grid-template-columns:260px minmax(0,1fr); gap:var(--s8); align-items:stretch}
@@ -380,7 +380,7 @@
 .nv .spk.q polyline{stroke:var(--t2)} .nv .spk.q polygon{fill:var(--t2); opacity:.08} .nv .spk.q i{background:var(--t2); width:6px; height:6px; margin-top:-3px; right:-3px}
 /* key / value rows, two stats side by side, labelled bars */
 .nv .kv{display:grid}
-.nv .kv > div{display:flex; justify-content:space-between; align-items:center; gap:var(--s3); min-height:32px; border-top:1px solid var(--hair)}
+.nv .kv > div{display:flex; justify-content:space-between; align-items:center; gap:var(--s3); min-height:32px; padding:4px 0; border-top:1px solid var(--hair)}
 .nv .kv > div:first-child{border-top:0}
 .nv .kv .k{color:var(--t2); display:inline-flex; align-items:center; gap:6px; white-space:nowrap}
 .nv .kv .v{text-align:right; min-width:0; overflow:hidden; text-overflow:ellipsis; white-space:nowrap}
@@ -630,19 +630,17 @@
   #v-map .a-who .waf .dots{--wd:6px}
 }
 
-/* ---------- Settings: three columns of cards. One card per column takes the slack (.grow), so all three end level. ---------- */
-#v-settings .col{grid-template-columns:repeat(3,minmax(0,1fr))}
+/* ---------- Settings: three columns of content-sized cards; rows keep their natural spacing. ---------- */
+#v-settings .col{grid-template-columns:repeat(3,minmax(0,1fr)); max-width:1600px; margin-inline:auto; align-items:start}
 #v-settings h1{grid-column:1 / -1}
 #v-settings .scol{display:flex; flex-direction:column; gap:var(--s4); min-width:0}
 #v-settings .scol > .card2{flex:none}
-#v-settings .scol > .card2.grow{flex:1 1 auto}
-#v-settings .grow > .kv,#v-settings .grow > .hb2{flex:1; grid-auto-rows:1fr}
-#v-settings .grow > .nod{flex:1; color:var(--t3)}
+#v-settings .grow > .nod{min-height:72px; color:var(--t3)}
 /* rows: label left, value or control right */
 #v-settings .kv > div{min-height:36px; border-radius:4px}
 #v-settings .kv .k{flex:none}
-#v-settings .kv .v{display:inline-flex; align-items:center; justify-content:flex-end; gap:6px; overflow:visible}
-#v-settings .kv .v > span{overflow:hidden; text-overflow:ellipsis; white-space:nowrap; min-width:0}
+#v-settings .kv .v{display:inline-flex; align-items:center; justify-content:flex-end; gap:6px; flex-wrap:wrap; overflow:visible}
+#v-settings .kv .v > span{white-space:normal; overflow-wrap:anywhere; min-width:0}
 #v-settings .kv .v .dimv{color:var(--t3)}
 #v-settings .kv a{white-space:nowrap}
 #v-settings .kv.ctl > div{min-height:48px}
@@ -976,12 +974,12 @@
 .sw input:disabled{cursor:not-allowed} .sw input:disabled + i{opacity:.5}
 
 /* ---------- Settings → Cloud sync (sync.js): destinations | the one being edited, then exactly what it sends ---------- */
-#v-sync .col{grid-template-columns:clamp(320px,28vw,400px) minmax(0,1fr); grid-template-areas:"bar bar" "list edit" "prev prev"; align-items:start}
+#v-sync .col{grid-template-columns:clamp(320px,28vw,400px) minmax(0,1fr); grid-template-areas:"bar bar" "list edit" "prev prev"; align-items:start; max-width:1440px; margin-inline:auto}
 #v-sync .col > .fbar{grid-area:bar}
 #v-sync .col .wait{grid-column:1 / -1}
 #v-sync .a-list{grid-area:list} #v-sync .a-edit{grid-area:edit} #v-sync .a-prev{grid-area:prev}
 #v-sync .ytl{font-size:var(--fs-title); line-height:20px; font-weight:600; margin:0 0 0 var(--s1); letter-spacing:-.006em}
-#v-sync .sks{display:grid; gap:2px; margin:0 calc(-1 * var(--s2))}
+#v-sync .sks{display:grid; gap:var(--s2); margin:0 calc(-1 * var(--s2))}
 #v-sync .sk{display:grid; grid-template-columns:32px minmax(0,1fr) auto; grid-template-areas:"ic nm lv" "ic st st"; column-gap:var(--s3); row-gap:2px; align-items:center; text-align:left; padding:var(--s2); border:0; border-radius:var(--r-in); background:none; color:var(--t1); font:inherit; cursor:pointer}
 #v-sync .sk:hover{background:var(--inset)}
 #v-sync .sk.on{background:var(--inset); box-shadow:inset 0 0 0 1px var(--hair-2)}
@@ -1011,7 +1009,7 @@
 #v-sync .seg2 button[aria-pressed="true"]{background:var(--tile); color:var(--t1); box-shadow:0 0 0 1px var(--hair-2)}
 #v-sync .seg2 button:focus-visible{outline:2px solid var(--pin); outline-offset:1px}
 #v-sync .a-edit > .sub{margin:calc(-1 * var(--s2)) 0 0}
-#v-sync .fls{display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); gap:var(--s3) var(--s4)}
+#v-sync .fls{display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); gap:var(--s4)}
 #v-sync .fl{display:grid; gap:6px; min-width:0}
 #v-sync .fl > span{color:var(--t2); font-size:var(--fs-cap); line-height:16px; font-weight:500}
 #v-sync .fl > span i{font-style:normal; color:var(--t3); font-weight:400; margin-left:4px}
@@ -1079,17 +1077,18 @@
 }
 /* ---------- Settings → Remote access (remote.js): a card per way in; setup, progress and state inside it ---------- */
 #v-remote .rtitle{font-size:20px; line-height:28px; font-weight:600; letter-spacing:-.02em; margin:0 0 0 var(--s1)}
+#v-remote .col{max-width:1440px; margin-inline:auto}
 #v-remote .rcols{display:grid; grid-template-columns:minmax(0,1fr) minmax(0,1fr); gap:var(--s4); align-items:start}
 #v-remote .rcard{gap:var(--s4)}
 #v-remote .rico{width:30px; height:30px; border-radius:8px; margin-right:var(--s1)}
 #sRemote .k{display:inline-flex; align-items:center; gap:8px}
-#v-remote .rpill{display:inline-flex; align-items:center; gap:6px; height:26px; padding:0 10px 0 8px; border-radius:var(--r-pill); background:var(--inset); color:var(--t1); font-size:var(--fs-cap); font-weight:500; white-space:nowrap}
+#v-remote .rpill{display:inline-flex; align-items:center; gap:6px; min-height:26px; padding:4px 10px 4px 8px; border-radius:var(--r-pill); background:var(--inset); color:var(--t1); font-size:var(--fs-cap); line-height:18px; font-weight:500}
 #v-remote .rpill .si{width:14px; height:14px}
 #v-remote .rlead{margin:-4px 0 0}
 #v-remote .kv > div{min-height:36px}
 #v-remote .kv .k{flex:none}
 #v-remote .kv .v{display:inline-flex; align-items:center; justify-content:flex-end; gap:6px; overflow:visible; min-width:0}
-#v-remote .kv .v > *{min-width:0; overflow:hidden; text-overflow:ellipsis; white-space:nowrap}
+#v-remote .kv .v > *{min-width:0; white-space:normal; overflow-wrap:anywhere}
 #v-remote .kv .v .si{flex:none}
 #v-remote .dimv,#v-remote .dim{color:var(--t3); font-weight:400}
 /* notes: one tone per level, the same left edge as everything else in the card */

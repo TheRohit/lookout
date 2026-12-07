@@ -63,8 +63,8 @@ nd-r{transition:filter .15s}
    caption 12/18 · mono 12 for paths and commands only. Spacing: 8 inside a group, 16 between cards,
    24-40 between regions. */
 .nv.su{background:var(--page); min-height:calc(100dvh - 48px); font-size:var(--fs-body); line-height:20px}
-.su .wz{max-width:1360px; margin:0 auto; padding:var(--s8) var(--gut) 0; display:grid; grid-template-columns:200px minmax(0,1fr); gap:var(--s10); align-items:start}
-.su .wmain{display:grid; grid-template-columns:minmax(0,1fr) 296px; grid-template-areas:"pbar pbar" "head ctx" "body ctx" "bar ctx"; column-gap:var(--s8); row-gap:var(--s4); min-width:0; align-items:start}
+.su .wz{max-width:1360px; margin:0 auto; padding:var(--s8) var(--gut) 0; display:grid; grid-template-columns:200px minmax(0,1fr); gap:var(--s8); align-items:start}
+.su .wmain{display:grid; grid-template-columns:minmax(0,1fr) 296px; grid-template-areas:"pbar pbar" "head ctx" "body ctx" "bar ctx"; column-gap:var(--s6); row-gap:var(--s4); min-width:0; align-items:start}
 .su .wmain.wide{grid-template-columns:minmax(0,1fr); grid-template-areas:"pbar" "head" "body" "bar"}
 .su .pbar{grid-area:pbar} .su .whead{grid-area:head} .su .wbody{grid-area:body} .su .ctx{grid-area:ctx} .su .abar{grid-area:bar}
 .su .whead{display:grid; gap:var(--s2); padding:0 0 var(--s2)}
@@ -239,7 +239,7 @@ nd-r{transition:filter .15s}
 
 /* step 2: live device table */
 .su .ndt{display:grid}
-.su .ndr{display:grid; grid-template-columns:minmax(84px,.8fr) minmax(110px,1fr) 190px 150px; column-gap:var(--s3); align-items:center; min-height:44px; padding:6px 0; border-top:1px solid var(--hair)}
+.su .ndr{display:grid; grid-template-columns:minmax(72px,.8fr) minmax(84px,1fr) minmax(120px,190px) minmax(100px,150px); column-gap:var(--s3); align-items:center; min-height:44px; padding:var(--s2) 0; border-top:1px solid var(--hair)}
 .su .ndr.hd{min-height:28px; border-top:0; color:var(--t3); font-size:var(--fs-cap)}
 .su .ndr .dn{font-family:var(--mono); font-size:12.5px; font-weight:500; overflow-wrap:anywhere}
 .su .ndr .ds{color:var(--t2); font-size:var(--fs-cap); line-height:16px; text-wrap:pretty}

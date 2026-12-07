@@ -154,7 +154,7 @@ input[type=checkbox]{accent-color:var(--blue); margin:0; width:15px; height:15px
 .dtitle > div{min-width:0}
 .bigico{width:48px; height:48px; border-radius:12px; background:var(--soft); display:grid; place-items:center; color:var(--t2); flex:none}
 .dtitle h2{margin:0; font-size:17px; line-height:1.25; font-weight:600; overflow-wrap:anywhere}
-.dtitle p{margin:3px 0 0; color:var(--t3); font-size:12.5px}
+.dtitle p{margin:4px 0 0; color:var(--t3); font-size:12.5px; line-height:1.5; overflow-wrap:anywhere}
 .dstats{display:grid; grid-template-columns:repeat(4,auto); gap:10px 24px}
 .dstats span{color:var(--t3); font-size:11.5px; white-space:nowrap}
 .dstats b{display:block; color:var(--t1); font-size:15px; font-weight:600; margin-top:2px}
@@ -215,8 +215,8 @@ input[type=checkbox]{accent-color:var(--blue); margin:0; width:15px; height:15px
 .tabsx button.on{color:var(--blue); background:var(--blue-soft)}
 .tblwrap{overflow-x:auto; -webkit-overflow-scrolling:touch}
 table{border-collapse:collapse; width:100%}
-th{font-weight:400; color:var(--t2); font-size:12.5px; text-align:left; padding:9px 12px; border-bottom:1px solid var(--line); white-space:nowrap}
-td{padding:8px 12px; border-bottom:1px solid var(--line); font-size:12.5px; vertical-align:middle}
+th{font-weight:400; color:var(--t2); font-size:12.5px; text-align:left; padding:10px 12px; border-bottom:1px solid var(--line); white-space:nowrap}
+td{padding:10px 12px; border-bottom:1px solid var(--line); font-size:12.5px; line-height:1.5; vertical-align:middle}
 th:first-child,td:first-child{padding-left:16px} th:last-child,td:last-child{padding-right:16px}
 tbody tr:last-child td{border-bottom:0}
 td.r,th.r{text-align:right}
@@ -328,13 +328,16 @@ dialog::backdrop{background:var(--shade)}
   *,*::before,*::after{animation:none !important; transition:none !important; scroll-behavior:auto !important}
 }
 </style>
-<link href="design.css" rel="stylesheet">
 </head>
 <body>
 <div class="app" id="app">
   <header class="top">
-    <div class="logo" role="img" aria-label="lookout"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true"><rect x="3" y="3" width="18" height="18" rx="6"/><path d="M6.5 13h3l2-5 2.5 8 2-5h2" stroke-linecap="round" stroke-linejoin="round"/></svg>lookout</div>
-    <div class="brand"><span class="page-title" id="pageTitle">Dashboard</span><span class="router-name" id="brandTitle"></span></div>
+    <pre class="logo" role="img" aria-label="lookout">    __            __               __
+   / /___  ____  / /______  __  __/ /_
+  / / __ \/ __ \/ //_/ __ \/ / / / __/
+ / / /_/ / /_/ / ,&lt; / /_/ / /_/ / /_
+/_/\____/\____/_/|_|\____/\__,_/\__/</pre>
+    <div class="brand" id="brandTitle"></div>
     <div class="tright">
       <span class="pill" id="live" role="status"><span class="d"></span>Connecting</span>
       <button class="iconbtn" id="redact" aria-pressed="false" aria-label="Hide sensitive details" title="Hide sensitive details (for screenshots)"><svg class="eye-on" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><path d="M2 12s3.6-7 10-7 10 7 10 7-3.6 7-10 7S2 12 2 12z"/><circle cx="12" cy="12" r="3"/></svg><svg class="eye-off" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><path d="M10.6 5.1A10.6 10.6 0 0 1 12 5c6.4 0 10 7 10 7a17.6 17.6 0 0 1-2.9 3.9M6.6 6.6C3.7 8.5 2 12 2 12s3.6 7 10 7a9.6 9.6 0 0 0 5.4-1.6M9.9 9.9a3 3 0 0 0 4.2 4.2M3 3l18 18"/></svg></button>
@@ -462,7 +465,7 @@ dialog::backdrop{background:var(--shade)}
         <div id="wifiBody" style="display:contents"></div>
       </div></section>
       <section class="view nv" id="v-remote" aria-labelledby="rTitle"><div class="col fw">
-        <div class="fbar"><button class="icbtn" data-go="settings" aria-label="Back to Settings" data-tip="Back to Settings"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="m14.5 6-6 6 6 6"/></svg></button><div><h1 class="rtitle" id="rTitle">Remote access</h1><p class="page-description">Your dashboard, wherever you are. Choose how you connect.</p></div></div>
+        <div class="fbar"><button class="icbtn" data-go="settings" aria-label="Back to Settings" data-tip="Back to Settings"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="m14.5 6-6 6 6 6"/></svg></button><h1 class="rtitle" id="rTitle">Remote access</h1></div>
         <div id="remoteBody" style="display:contents"></div>
       </div></section>
       <section class="view" id="v-clients" aria-label="Client devices">
@@ -533,11 +536,11 @@ dialog::backdrop{background:var(--shade)}
 
       <!-- SETTINGS -->
       <section class="view nv" id="v-sync" aria-label="Cloud sync"><div class="col fw">
-        <div class="fbar"><button class="icbtn" data-go="settings" aria-label="Back to Settings" data-tip="Back to Settings"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="m14.5 6-6 6 6 6"/></svg></button><div><h1 class="ytl">Cloud sync</h1><p class="page-description">Keep a longer history. Control where it goes and what is shared.</p></div></div>
+        <div class="fbar"><button class="icbtn" data-go="settings" aria-label="Back to Settings" data-tip="Back to Settings"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="m14.5 6-6 6 6 6"/></svg></button><h1 class="ytl">Cloud sync</h1></div>
         <div id="syncBody" style="display:contents"></div>
       </div></section>
       <section class="view nv" id="v-settings" aria-label="Settings"><div class="col fw">
-        <div class="page-intro"><h1>Settings</h1><p class="page-description">Your router, your data, your preferences.</p></div>
+        <h1 class="sr">Settings</h1>
         <div class="scol c1">
           <div class="card2">
             <div class="th"><h2>Router</h2></div>
@@ -607,14 +610,16 @@ dialog::backdrop{background:var(--shade)}
 <div class="toast" id="toast" role="status" aria-live="polite"></div>
 <div class="keybox" id="keybox" role="dialog" aria-modal="true" aria-labelledby="keyT" hidden>
   <form class="card pad keycard" id="keyform">
-    <div class="logo big" role="img" aria-label="lookout"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true"><rect x="3" y="3" width="18" height="18" rx="6"/><path d="M6.5 13h3l2-5 2.5 8 2-5h2" stroke-linecap="round" stroke-linejoin="round"/></svg>lookout</div>
-    <h2 id="keyT">Your network, at a glance.</h2>
-    <p class="muted">Sign in with your router's access key to see what's happening on your network.</p>
-    <label class="key-label" for="keyin">Access key</label>
+    <pre class="logo big" role="img" aria-label="lookout">    __            __               __
+   / /___  ____  / /______  __  __/ /_
+  / / __ \/ __ \/ //_/ __ \/ / / / __/
+ / / /_/ / /_/ / ,&lt; / /_/ / /_/ / /_
+/_/\____/\____/_/|_|\____/\__,_/\__/</pre>
+    <h2 id="keyT">Enter access key</h2>
+    <p class="muted small">Run <code>lookout key</code> on the router to see it (or read the file <code>key</code> in lookout's data folder). With LuCI, <b>Status → lookout</b> signs you in without the key. You only need it once per browser.</p>
     <input class="field" id="keyin" type="password" autocomplete="current-password" autocapitalize="off" spellcheck="false" aria-label="Access key" aria-describedby="keyerr" placeholder="Access key">
     <p class="red small" id="keyerr" role="alert"></p>
     <button class="btn pri" type="submit">Sign in</button>
-    <p class="muted small key-help">Find your key with <code>lookout key</code> on the router, or in the <code>key</code> file in lookout's data folder. Using LuCI? Open <b>Status → lookout</b> to sign in directly.</p>
   </form>
 </div>
 <dialog id="dlg" aria-labelledby="dlgT" aria-describedby="dlgB">
