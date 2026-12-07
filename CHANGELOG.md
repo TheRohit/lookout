@@ -45,8 +45,15 @@ vendor profile.
 - Wired devices with their switch port, several WANs, guest networks.
 - Brand logos moved to the optional `lookout-icons` package; without it apps and ISPs get
   coloured initials.
-- Settings → Remote access: shows whether Tailscale or a Cloudflare Tunnel set up on the router is
-  installed, running and connected (read only).
+- Settings → Remote access sets up Tailscale or a Cloudflare Tunnel from the dashboard: a check of
+  the router, a plan with sizes and a consent for each change, background steps you can follow,
+  a sign-in link or auth key for Tailscale, `tailscale serve` for the dashboard, SSH and the home
+  network over an optional firewall zone. For Cloudflare: paste a token (stored mode 600, passed in
+  the environment, never shown again), install from the feed or a pinned static binary, run under
+  lookout's own `lookout-tunnel` service, and check that Cloudflare Access is in front; a public
+  hostname stops the tunnel until Access is added or you choose Run anyway, and the check runs
+  daily. Health items `remote_missing` (removed by a sysupgrade) and `remote_public`. Installs
+  lookout didn't make, and vendor firmware, are shown read only.
 - Settings switch for per-device site lists (off by default on new installs).
 
 ### Security
