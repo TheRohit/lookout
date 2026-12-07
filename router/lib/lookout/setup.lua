@@ -29,7 +29,12 @@ M.WIZARD_VERSION = 1
 M.NULL = "@@null@@"
 M.INSTALL_ALLOW = { "tcpdump-mini", "iw", "ca-bundle", "block-mount" }
 local ALLOW = {}; for _, p in ipairs(M.INSTALL_ALLOW) do ALLOW[p] = true end
-M.FEATURES = { "dns", "per_device_domains", "adblock", "geo_map", "mdns", "insights", "blackbox", "block_devices", "capture" }
+-- the wizard's switches: only what changes what lookout does. Everything else on the dashboard is
+-- always on; a part that needs a package or a download is offered as that (installs, downloads).
+-- Drafts and config files from before may still name capture, block_devices, mdns, geo_map,
+-- insights or blackbox: they are ignored.
+M.FEATURES = { "dns", "per_device_domains", "adblock" }
+M.DOWNLOADS = { geo = { mb = 5, text = "Download map data (5 MB)", impact = "uses about 5 MB of data" } }
 local FEAT = {}; for _, f in ipairs(M.FEATURES) do FEAT[f] = true end
 local MB = 1048576
 
@@ -46,8 +51,7 @@ M.LABEL = {
   ["sync.config"] = "Cloud sync", ["net.ipv6"] = "IPv6",
 }
 -- which check decides each feature (plan 16.6; caps in the state document does the same)
-local GATE = { dns = "dns.source", per_device_domains = "dns.source", adblock = "adblock.engine", geo_map = "sys.runtime",
-               mdns = "mdns.socket", insights = false, blackbox = "crash.pstore", block_devices = "fw.block", capture = "capture.tool" }
+local GATE = { dns = "dns.source", per_device_domains = "dns.source", adblock = "adblock.engine" }
 -- the package a check's fix installs (only names on INSTALL_ALLOW)
 local FIXPKG = { ["capture.tool"] = "tcpdump-mini", ["wifi.stations"] = "iw", ["sys.runtime"] = "ca-bundle", ["storage.candidates"] = "block-mount" }
 
@@ -103,6 +107,11 @@ function M.clean_draft(d)
   o.features = {}
   for k, v in pairs(type(d.features) == "table" and d.features or {}) do
     if FEAT[k] then if type(v) ~= "boolean" then return nil, "features." .. tostring(k) end; o.features[k] = v end
+  end
+  o.downloads = {}
+  for i, x in ipairs(type(d.downloads) == "table" and d.downloads or {}) do
+    if i > 4 or type(x) ~= "string" or not M.DOWNLOADS[x] then return nil, "downloads" end
+    o.downloads[#o.downloads + 1] = x
   end
   o.sync = { enabled = false }   -- cloud sync is set up in Settings (plan 17.5), never by the wizard
   o.installs = {}
@@ -300,11 +309,7 @@ function M.caps(report, inv)
   for f, cid in pairs(GATE) do
     local c = cid and by[cid] or nil
     local ok = not c or c.status ~= "unavailable"
-    if f == "geo_map" and c and c.status ~= "ok" then ok = false end
     local why = (c and not ok) and c.summary or nil
-    if ap and f == "geo_map" then   -- (as dev/mock_setup.py: the map needs the internet link)
-      ok, why = false, "Runs on the router that connects to the internet. Install lookout there to get it."
-    end
     local fx = c and c.fix or {}
     out[f] = { ok = ok, why = why or M.NULL, fix = (not ok and fx.cmd) or M.NULL, fix_text = (not ok and not fx.cmd and fx.text) or M.NULL }
     if not ok and c and c.install then out[f].install = c.install end
@@ -323,15 +328,12 @@ function M.proposal(report, inv)
   for _, l in ipairs(i.lan) do ifs[#ifs + 1] = { name = l.name, kind = "logical", role = l.role, origin = "detected" } end
   local wifi = {}
   for _, w in ipairs(i.wifi) do wifi[#wifi + 1] = { name = w.name, ignore = false } end
-  local feats = {}
-  for k, v in pairs(M.caps(report, inv)) do
-    feats[k] = (v.ok and (k == "dns" or k == "mdns" or k == "blackbox" or k == "block_devices")) or (k == "geo_map" and v.ok and not light) or (k == "insights" and not light)
-  end
+  local feats = { dns = M.caps(report, inv).dns.ok, per_device_domains = false, adblock = false }
   local dsrc = by_id(report)["dns.source"]
   return { wizard_version = M.WIZARD_VERSION, topology = inv.topology or "router", interfaces = ifs, wifi = wifi,
            storage = { mode = st.kind, data_dir = st.path, preset = (light or not st.persistent) and "short" or "standard" },
            dns = { source = dsrc and dsrc.src or M.NULL, logging = dsrc and dsrc.status == "ok" or false },
-           features = feats, sync = { enabled = false }, installs = {},
+           features = feats, sync = { enabled = false }, installs = {}, downloads = {},
            server = { port = 8080, listen = { (i.lan[1] or {}).name or "lan" }, auth = "key" }, tier = report.tier or "full" }
 end
 
@@ -349,6 +351,14 @@ function M.enrich(report, inv)
     if c.id == "dns.source" and c.why == "logging_off" then
       c.fix = c.fix or {}; c.fix.consent = "dns_restart"
       c.fix.text = "Turn on query logging. This restarts DNS (about 1 s without DNS). You choose when, on the Review step."
+    end
+    -- the map's location table: a download the user agrees to (needs the internet link and CA
+    -- certificates; an access point leaves the map to the main router)
+    if c.id == "geo.db" and c.status ~= "ok" then
+      local rt = by_id(report)["sys.runtime"]
+      if (inv.topology or r.topology) == "ap" then c.fix = { text = "Runs on the router that connects to the internet. Install lookout there to get it." }
+      elseif rt and rt.status ~= "ok" then c.fix = { text = "Needs the CA certificates (ca-bundle) to download it." }
+      else c.download = { id = "geo", mb = M.DOWNLOADS.geo.mb } end
     end
     if p and installed[p] then
       c.status, c.summary, c.src, c.why, c.fix = "ok", p .. " is installed.", "installed by lookout", nil, nil
@@ -370,8 +380,9 @@ end
 local DAYS = { short = 7, standard = 31, long = 90 }
 function M.estimate(draft, inv)
   local f = draft.features or {}
-  local per_day = 2.6 + (f.insights and 1.4 or 0) + (f.per_device_domains and 2.2 or 0) + (f.adblock and 1.5 or 0) + (f.blackbox and .8 or 0)
-  local function space(p) return math.floor((1.3 * DAYS[p] * (f.per_device_domains and 1.8 or 1) + (f.geo_map and 5 or 0)) * 10 + .5) / 10 end
+  local geo = 0; for _, x in ipairs(draft.downloads or {}) do if x == "geo" then geo = M.DOWNLOADS.geo.mb end end
+  local per_day = 2.6 + (draft.tier ~= "light" and 1.4 or 0) + (f.per_device_domains and 2.2 or 0) + (f.adblock and 1.5 or 0)
+  local function space(p) return math.floor((1.3 * DAYS[p] * (f.per_device_domains and 1.8 or 1) + geo) * 10 + .5) / 10 end
   local cands = {}
   for _, c in ipairs(inv.storage or {}) do
     local free = (c.free_bytes or 0) / MB
@@ -394,7 +405,7 @@ function M.estimate(draft, inv)
   cur = cur or { mb_day = 0, presets = {}, rewrite_days = M.NULL }
   local p = cur.presets[st.preset or "standard"] or {}
   return { flash_mb_day = cur.mb_day, space_mb = p.space_mb or M.NULL, days_fit = M.NULL,
-           ram_mb = 6 + (f.adblock and 6 or 0) + (f.geo_map and 5 or 0), rewrite_days = cur.rewrite_days, notes = {}, candidates = cands }
+           ram_mb = 6 + (f.adblock and 6 or 0) + geo, rewrite_days = cur.rewrite_days, notes = {}, candidates = cands }
 end
 
 ------------------------------------------------------------------ plan (plan 16.7)
@@ -441,11 +452,8 @@ function M.plan(draft, report, inv, o)
       text = ("Install %s (%d KB download, %d KB on flash)"):format(x.pkg, x.download_kb or 0, x.installed_kb or 0),
       impact = "nothing restarts" .. (mgr == "opkg" and "; the package lists are refreshed first" or ""), consent = "install:" .. x.pkg }
   end
-  local fwc = by_id(report)["fw.block"]
-  if f.block_devices and fwc and fwc.status == "ok" and (inv.router or {}).firmware == "openwrt" then
-    acts[#acts + 1] = { id = "fw_table", text = "Add lookout's own firewall table for device blocking", impact = "none until you block a device", consent = "fw_table" }
-  end
-  if f.geo_map then acts[#acts + 1] = { id = "download_geo", text = "Download map data (5 MB)", impact = "uses about 5 MB of data", consent = "download_geo" } end
+  local dl = {}; for _, x in ipairs(draft.downloads or {}) do dl[x] = true end
+  if dl.geo then acts[#acts + 1] = { id = "download_geo", text = M.DOWNLOADS.geo.text, impact = M.DOWNLOADS.geo.impact, consent = "download_geo" } end
   if f.adblock then acts[#acts + 1] = { id = "download_adblock", text = "Download the block list (1.5 MB)", impact = "uses about 1.5 MB of data", consent = "download_adblock" } end
   local dsrc = by_id(report)["dns.source"]
   if f.dns and dsrc and dsrc.src == "dnsmasq" and dsrc.why == "logging_off" then
@@ -479,10 +487,7 @@ function M.apply_config(st, draft)
   local days = DAYS[draft.storage.preset] or 31
   S.set(st, "history", "history", "days", tostring(days))
   S.set(st, "history", "history", "insights_days", tostring(days == 31 and 35 or days))
-  for _, k in ipairs(M.FEATURES) do
-    local v = draft.features[k]
-    if v ~= nil and k ~= "dns" and k ~= "adblock" then S.set(st, "features", "features", k, v and "1" or "0") end
-  end
+  if draft.features.per_device_domains ~= nil then S.set(st, "features", "features", "per_device_domains", draft.features.per_device_domains and "1" or "0") end
   if draft.features.adblock ~= nil then S.set(st, "adblock", "adblock", "enabled", draft.features.adblock and "1" or "0") end
   if draft.dns.source then S.set(st, "dns", "dns", "source", draft.features.dns == false and "none" or draft.dns.source) end
   S.set(st, "server", "server", "port", tostring(srv.port or 8080))
@@ -590,13 +595,6 @@ function STEP.install(ctx, pkg)
   if provided(pkg) or pl:installed(pkg) then return "ok", pkg .. " installed." end
   local last = (out:match("([^\n]+)\n*$") or ""):sub(1, 200)
   return "failed", mgr .. " could not install " .. pkg .. (last ~= "" and (": " .. last) or ".") .. " Nothing else was changed."
-end
-function STEP.fw_table(ctx)
-  local fw = ctx.probes and ctx.probes.fw
-  if not fw or not fw.sync then return "failed", "No firewall probe." end
-  local ok, r, why = pcall(fw.sync, fw, {})
-  if not ok or r == nil or r == false then return "failed", tostring(why or r or "could not add the table") end
-  return "ok", fw.NAME == "fw_nft" and "Table inet lookout added (empty)." or "Firewall chain added (empty)."
 end
 function STEP.download_geo(ctx)
   local out = sys.run_for("LOOKOUT_BASE='" .. ctx.base .. "' lua '" .. ctx.base .. "/cli.lua' geo update 2>&1", M.DOWNLOAD_S)

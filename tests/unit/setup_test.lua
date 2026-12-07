@@ -147,8 +147,8 @@ local function draft(o)
   o = o or {}
   local d = { topology = "router", interfaces = { { name = "wan", role = "wan", primary = true }, { name = "lan", role = "lan" } },
               storage = { data_dir = o.dir or "/srv/lookout", preset = "standard", mode = "flash" },
-              dns = { source = "dnsmasq", logging = true }, features = o.features or { dns = true, block_devices = true, geo_map = true },
-              installs = o.installs or {}, server = { port = 8080, listen = { "lan" }, password = o.password, auth = "key" }, tier = "full" }
+              dns = { source = "dnsmasq", logging = true }, features = o.features or { dns = true },
+              installs = o.installs or {}, downloads = o.downloads or { "geo" }, server = { port = 8080, listen = { "lan" }, password = o.password, auth = "key" }, tier = "full" }
   return d
 end
 
@@ -168,8 +168,13 @@ T.test("clean_draft: every field checked; nothing a shell could misread gets thr
   bad(function(d) d.server.password = "has'quote-0123" end, "quote in the password")
   bad(function(d) d.server.port = "80; x" end, "port")
   bad(function(d) d.features.dns = "yes" end, "feature not a bool")
+  bad(function(d) d.downloads = { "firmware" } end, "download not on the list")
   local c = SETUP.clean_draft(draft({ features = { dns = true, made_up = true } }))
   T.eq(c.features.made_up, nil, "unknown features dropped")
+  -- a page from before the switches went: the old ones are dropped, not refused
+  c = SETUP.clean_draft(draft({ features = { dns = true, capture = true, block_devices = true, mdns = false, geo_map = true, insights = true, blackbox = true } }))
+  T.ok(c, "an old draft still applies")
+  T.same(c.features, { dns = true })
   T.eq(c.sync.enabled, false, "the wizard never turns sync on")
 end)
 
@@ -193,7 +198,7 @@ T.test("plan: actions in the shape setup.js reads, restart last", function()
   T.eq(p.valid, true)
   local ids, by = {}, {}
   for _, a in ipairs(p.actions) do ids[#ids + 1] = a.id; by[a.id] = a; T.ok(a.text and a.impact, a.id) end
-  T.eq(table.concat(ids, " "), "write_config data_dir password install:tcpdump-mini fw_table download_geo dns_restart restart")
+  T.eq(table.concat(ids, " "), "write_config data_dir password install:tcpdump-mini download_geo dns_restart restart")
   T.eq(by.write_config.consent, SETUP.NULL)
   T.eq(by["install:tcpdump-mini"].kind, "install"); T.eq(by["install:tcpdump-mini"].pkg, "tcpdump-mini")
   T.eq(by["install:tcpdump-mini"].consent, "install:tcpdump-mini")
@@ -209,6 +214,48 @@ T.test("estimate: a figure for every candidate and preset", function()
   T.ok(e.flash_mb_day > 0)
   T.eq(e.candidates[2].presets.standard.ok, false, "memory only keeps 7 days")
   T.ok(e.candidates[1].presets.short.space_mb > 0)
+end)
+
+T.test("switches: only what changes what lookout does; the map data is a download, packet capture an install", function()
+  -- the router decides three switches; nothing else is offered as one
+  local rep = { tier = "full", topology = "router", router = { firmware = "openwrt", pkg = "apk" }, checks = {
+    { id = "dns.source", status = "ok", src = "dnsmasq" }, { id = "adblock.engine", status = "ok" },
+    { id = "fw.block", status = "ok" }, { id = "mdns.socket", status = "ok" }, { id = "crash.pstore", status = "ok" },
+    { id = "capture.tool", status = "unavailable", summary = "No tcpdump." },
+    { id = "geo.db", status = "unavailable", why = "geo_db_missing" }, { id = "sys.runtime", status = "ok" } } }
+  local inv = inv_fixture()
+  local r = SETUP.enrich(rep, inv)
+  local keys = {}; for k in pairs(r.caps) do keys[#keys + 1] = k end; table.sort(keys)
+  T.eq(table.concat(keys, " "), "adblock dns per_device_domains")
+  T.same(r.proposal.features, { dns = true, per_device_domains = false, adblock = false })
+  T.same(r.proposal.downloads, {})
+  local geo; for _, c in ipairs(r.checks) do if c.id == "geo.db" then geo = c end end
+  T.same(geo.download, { id = "geo", mb = 5 })
+  -- no offer where the download cannot work: an access point, or no CA certificates
+  inv.topology = "ap"
+  for _, c in ipairs(SETUP.enrich(rep, inv).checks) do if c.id == "geo.db" then T.eq(c.download, nil); T.match(c.fix.text, "connects to the internet") end end
+  inv.topology = "router"; rep.checks[8].status = "degraded"
+  for _, c in ipairs(SETUP.enrich(rep, inv).checks) do if c.id == "geo.db" then T.eq(c.download, nil); T.match(c.fix.text, "ca%-bundle") end end
+  -- the plan: the download only when chosen; no firewall table step (the collector makes it)
+  local p = SETUP.plan(SETUP.clean_draft(draft({ password = "correct-horse-1", downloads = {} })), REPORT, inv_fixture(), {})
+  for _, a in ipairs(p.actions) do T.ok(a.id ~= "download_geo" and a.id ~= "fw_table", a.id) end
+  local e0 = SETUP.estimate(SETUP.clean_draft(draft({ downloads = {} })), inv_fixture())
+  local e1 = SETUP.estimate(SETUP.clean_draft(draft({ downloads = { "geo" } })), inv_fixture())
+  T.eq(e1.ram_mb - e0.ram_mb, 5); T.ok(e1.candidates[1].presets.short.space_mb > e0.candidates[1].presets.short.space_mb)
+  -- the settings it writes: per-device site lists, and nothing for the removed switches
+  local cfgtext = SETUP.plan(SETUP.clean_draft(draft({ password = "correct-horse-1", features = { dns = true, per_device_domains = true, capture = true, mdns = false } })), REPORT, inv_fixture(), {}).config_preview
+  T.match(cfgtext, "option per_device_domains '1'")
+  for _, k in ipairs({ "capture", "block_devices", "mdns", "geo_map", "insights", "blackbox" }) do T.ok(not cfgtext:find("option " .. k .. " ", 1, true), k) end
+end)
+
+T.test("switches: a config written by the old wizard still loads", function()
+  local b = T.tmpdir()
+  os.execute("mkdir -p " .. q(b .. "/data"))
+  T.writef(b .. "/lookout.conf", ("config lookout 'main'\n\toption profile 'generic'\n\toption data_dir '%s/data'\n\toption config_version '1'\n\nconfig setup 'setup'\n\toption state 'complete'\n\nconfig features 'features'\n\toption per_device_domains '1'\n\toption capture '0'\n\toption block_devices '1'\n\toption mdns '1'\n\toption geo_map '1'\n\toption insights '0'\n\toption blackbox '1'\n"):format(b))
+  local C = require "lookout.config"
+  local cfg = C.load({ base = b })
+  T.ok(C.setup_complete(cfg))
+  T.same(C.read_features(b), { per_device_domains = true })
 end)
 
 -- a temporary tarball-style install for the steps: settings in <base>/lookout.conf
@@ -437,7 +484,7 @@ T.test("api end to end: detect, interfaces, netdevs, storage, estimate, plan, ap
   local d = det.proposal
   d.server.password = "correct-horse-1"
   d.storage.data_dir = cand.path
-  d.features = { dns = false, geo_map = false, adblock = false, block_devices = false, mdns = false, blackbox = false, insights = false }
+  d.features = { dns = false, adblock = false }
   if #d.interfaces == 0 or not (function() for _, i in ipairs(d.interfaces) do if i.role == "wan" then return true end end end)() then
     d.interfaces[#d.interfaces + 1] = { name = "wan", kind = "logical", role = "wan", primary = true, origin = "manual" }
   end
@@ -669,7 +716,7 @@ T.test("lookout setup --print-defaults, then --answers: the same draft and plan 
   T.eq(j.schedule.dns_restart, "never")
   j.draft.server.password = "correct-horse-1"
   j.draft.interfaces = IFACES
-  j.draft.features = { dns = false, geo_map = false, adblock = false, block_devices = false }
+  j.draft.features = { dns = false, adblock = false }
   j.consents = {}
   T.writef(b .. "/answers.json", json.stringify(j))
   local o2, rc2 = cli(b, "setup --answers " .. q(b .. "/answers.json"))
@@ -686,7 +733,7 @@ T.test("lookout setup: refuses what the plan refuses; without a password one is 
   local j = json.parse((cli(b, "setup --print-defaults")))
   local good = j.draft.storage.data_dir
   j.draft.interfaces = IFACES
-  j.draft.features = { dns = false, geo_map = false, adblock = false, block_devices = false }
+  j.draft.features = { dns = false, adblock = false }
   j.draft.storage.data_dir = "/proc/nowhere"
   T.writef(b .. "/answers.json", json.stringify(j))
   local o2, rc2 = cli(b, "setup --answers " .. q(b .. "/answers.json"))

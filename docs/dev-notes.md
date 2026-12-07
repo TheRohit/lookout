@@ -720,9 +720,18 @@ first run; a run after setup keeps `complete`, so the dashboard key keeps openin
 dashboard while a step fails), `data_dir` (write and rename test, chgrp on packages), `password` (key file
 via `writef_private`, chgrp 640 on packages; without a new password the current key is kept, and moves
 with a changed data folder; setup code deleted), `install:<pkg>` (`apk update; apk add <pkg>` / `opkg update; opkg
-install <pkg>`, checked by the file the package provides), `fw_table` (`fw:sync({})`),
-`download_geo` (`cli.lua geo update`), `download_adblock`, `dns_restart` (the `uci` commands of
+install <pkg>`, checked by the file the package provides; stopped after `INSTALL_S`, 600 s),
+`download_geo` (`cli.lua geo update`, stopped after `DOWNLOAD_S`, 300 s), `download_adblock`, `dns_restart` (the `uci` commands of
 `dnsmasq_uci:setup(true)`, pattern-checked, then the restart; or scheduled for 04:00), `restart`.
+
+The wizard's switches are only `dns`, `per_device_domains` and `adblock` (`setup.FEATURES`, the
+only keys of `caps`). Insights, device blocking, device discovery and crash records are always on
+(the collector makes its firewall table itself; there is no `fw_table` step any more). What needs
+something first is offered as that: packet capture as the `tcpdump-mini` install, the map as a
+download (the `geo.db` check carries `download: { id: "geo", mb: 5 }` when it can work there; the
+draft's `downloads: ["geo"]` adds the `download_geo` step). A draft or a config file from before
+may still name `capture`, `block_devices`, `mdns`, `geo_map`, `insights` or `blackbox`: they are
+ignored, and `write_config` writes only `per_device_domains` to the features section.
 
 ### The mock and the router: `tests/contract/`
 

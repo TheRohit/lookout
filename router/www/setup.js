@@ -22,7 +22,8 @@
    - GET  detect[?refresh=1]  the doctor report. Added per check: `label` (row title, worded by
                           doctor_text.lua like `summary`) and optional `detail`; added at the top:
                           `total` (number of checks, for progress while `running`) and, once
-                          done, `caps` = { feature: { ok, why, fix (a command), fix_text } } so availability is
+                          done, `caps` = { dns | per_device_domains | adblock: { ok, why, fix (a command),
+                          fix_text } } (the only switches; the rest of the dashboard is always on) so availability is
                           decided by the router, not guessed here. router gains `firmware`
                           ('openwrt' | 'vendor'), `pkg` ('apk' | 'opkg' | null), `readonly_root`,
                           `config_path`, `luci_app`.
@@ -32,9 +33,8 @@
                           no_pkg_manager | offline | no_space | not_allowed). `fix.cmd` stays as the
                           do-it-yourself command. caps[feature].install repeats it for a feature the
                           package would make available. router gains `overlay_free_kb` and `online`.
-                          The draft gains `installs: [pkg]`: Install on step 1, or turning such a
-                          feature on in step 4, adds the package (and Undo / switching off removes
-                          it, together with the features that need it). The router only installs
+                          The draft gains `installs: [pkg]`: Install (on step 1, or on step 4 for packet
+                          capture) adds the package, Undo removes it. The router only installs
                           packages from its own fixed list (for now tcpdump-mini, iw, ca-bundle,
                           block-mount) through the root command spool; no user text reaches a shell.
                           plan lists each as { id: 'install:<pkg>', kind: 'install', pkg, text,
@@ -42,6 +42,9 @@
                           offered, not allowed, or do not fit. firstdata gains `installs: [{ pkg,
                           ok, failed, value }]`. After apply the client reads detect again, so an
                           installed package shows as working.
+   - Downloads. The geo.db check carries `download: { id: 'geo', mb }` when the map's location
+                          table can be downloaded here; Download on step 4 adds it to the draft's
+                          `downloads: ['geo']`, and plan lists { id: 'download_geo', consent: 'download_geo' }.
    - GET  interfaces      (added) { wan: [ { name, device, phys, proto, kind, addr, up, primary,
                           private?, note?, rx_bps, tx_bps } ], lan: [ { name, device, subnet,
                           hosts, zone, dhcp, role, note? } ], wifi: [ { name, ssid, band, channel,
@@ -57,7 +60,7 @@
           GET apply?job=  { done, ok, steps: [ { id, text, status, detail } ] } with status
                           pending | running | ok | failed | skipped | scheduled;
           POST apply { job, retry: true } runs the failed steps again.
-          Turning a feature on counts as consent for what it needs (fw_table, downloads); only the
+          Choosing an install, a download or the ad blocker counts as consent for it; only the
           dnsmasq restart is asked separately, with Now / Tonight at 4 AM / Not now.
           When status.state is 'complete' (a Fix link or "Run setup again"), draft.server.password
           may be left out; the router then keeps the current password.
@@ -279,14 +282,13 @@ const rerun = () => !!(W.status && W.status.state === 'complete');
 
 /* ---------- the change ledger: what Apply will do, built up as the steps are answered ---------- */
 function ledger() {
-  const d = W.draft, rt = R(), c = cand(), e = W.est, L = [];
+  const d = W.draft, c = cand(), e = W.est, L = [];
   L.push({ s: 'router', t: 'Save settings', c: '' });
   if (c) L.push({ s: 'storage', t: `Keep ${PRESET[d.storage.preset][1]} of history on ${where(c)}`, c: e ? `about ${Math.max(1, Math.round(e.space_mb || 0))} MB${c.persistent && c.kind !== 'usb' ? `, ${e.flash_mb_day} MB a day` : ''}` : '' });
   const of = offers(); inst().forEach(pk => { const o = of[pk]; if (o) L.push({ s: 'router', t: `Install ${pk}`, c: `${kb(o.installed_kb)} on flash` }); });
   if (d.features.dns && avail('dns') && d.dns && d.dns.source === 'dnsmasq' && !d.dns.logging) L.push({ s: 'features', t: 'Turn on DNS query logging', c: 'restarts DNS for about 1 s, you choose when' });
-  if (d.features.geo_map && avail('geo_map')) L.push({ s: 'features', t: 'Download map data', c: '5 MB' });
+  if (dls().includes('geo') && geoOffer()) L.push({ s: 'features', t: 'Download map data', c: `${geoOffer().mb} MB` });
   if (d.features.adblock && avail('adblock')) L.push({ s: 'features', t: 'Download the block list', c: '1.5 MB, then daily' });
-  if (d.features.block_devices && avail('block_devices') && rt.firmware === 'openwrt') L.push({ s: 'features', t: 'Add a firewall table for blocking', c: 'empty until you block a device' });
   L.push({ s: 'privacy', t: d.server.auth === 'luci' ? 'Sign in with the router login' : rerun() && !W.pw ? 'Keep the dashboard password' : 'Set the dashboard password', c: `open from ${d.server.listen.length ? d.server.listen.join(', ') : 'no network yet'}` });
   L.push({ s: 'review', t: 'Restart lookout', c: 'about 1 s' });
   return L;
@@ -551,23 +553,21 @@ const inst = () => (W.draft && W.draft.installs) || [];
 const offers = () => { const o = {}; ((W.report && W.report.checks) || []).forEach(c => { if (c.install) o[c.install.pkg] = c.install; }); return o; };
 const installable = k => { const i = caps(k).install; return !caps(k).ok && !!(i && i.allowed); };
 const avail = k => caps(k).ok || (installable(k) && inst().includes(caps(k).install.pkg));
-function setInstall(pkg, on) {   // installing turns on what needs the package; Undo turns it off again
-  const d = W.draft; d.installs = on ? [...new Set(inst().concat(pkg))] : inst().filter(x => x !== pkg);
-  Object.keys((W.report && W.report.caps) || {}).forEach(k => { const i = caps(k).install; if (i && i.pkg === pkg && !caps(k).ok) d.features[k] = on; });
-  save();
+function setInstall(pkg, on) { const d = W.draft; d.installs = on ? [...new Set(inst().concat(pkg))] : inst().filter(x => x !== pkg); save(); }
+/* downloads the router offers (the map's location table) */
+const dls = () => (W.draft && W.draft.downloads) || [];
+const geoOffer = () => (check('geo.db') || {}).download || null;
+function setDownload(id, on) { const d = W.draft; d.downloads = on ? [...new Set(dls().concat(id))] : dls().filter(x => x !== id); save(); }
+function dlUI(o) {
+  if (dls().includes(o.id)) return `<div class="inst q"><span class="tg q">Will be downloaded on Apply</span><small>${o.mb} MB</small><button class="btn2 ghost sm" data-undl="${esc(o.id)}" aria-label="Undo: do not download the map data">Undo</button></div>`;
+  return `<div class="inst"><button class="btn2 sm" data-dl="${esc(o.id)}">Download</button><small>${o.mb} MB</small></div>`;
 }
 function FEAT() {
-  const c = cand(), dir = c ? c.path : 'the data folder', logOff = W.report && W.draft && W.draft.dns && W.draft.dns.source === 'dnsmasq' && !W.draft.dns.logging;
+  const logOff = W.report && W.draft && W.draft.dns && W.draft.dns.source === 'dnsmasq' && !W.draft.dns.logging;
   return [
     { k: 'dns', t: 'DNS activity', p: `Which apps are in use, as totals per device.${logOff ? ' Needs query logging, which you can turn on at the Review step.' : ''}`, ram: 'low', cpu: 'low', fl: 'none (kept in memory)' },
     { k: 'per_device_domains', t: 'Per-device site lists', p: 'Stores the sites each device looked up. Anyone with the dashboard password can read them.', ram: 'medium', cpu: 'low', fl: 'larger daily files', needs: 'dns' },
-    { k: 'adblock', t: 'Ad blocker', p: 'Blocks ads and trackers for every device, using a list of about 80,000 domains.', ram: 'medium, about 6 MB', cpu: 'brief on reload', fl: 'about 1.5 MB per daily refresh' },
-    { k: 'geo_map', t: 'Data map', p: `Shows which countries and companies your traffic goes to. Downloads a 5 MB location table to ${dir}.`, ram: '5 MB', cpu: 'low', fl: '5 MB a month' },
-    { k: 'mdns', t: 'Device discovery', p: 'Asks devices on the main network for their name and model every 15 minutes.', ram: 'low', cpu: 'none', fl: 'none' },
-    { k: 'insights', t: 'Insights', p: 'Outages, latency and time spent in apps, day by day.', ram: 'low', cpu: 'low', fl: 'small' },
-    { k: 'blackbox', t: 'Crash black box', p: 'Keeps the last minute of Wi-Fi activity so a crash can be explained.', ram: 'low', cpu: 'low', fl: 'every 5 minutes' },
-    { k: 'block_devices', t: 'Device blocking', p: 'Lets a signed-in user cut one device off the internet.', ram: 'none', cpu: 'none', fl: 'none' },
-    { k: 'capture', t: 'Packet capture', p: 'Lets a signed-in user record 30 s of one device’s traffic.', ram: 'up to 8 MB while capturing', cpu: 'medium while capturing', fl: 'none' }];
+    { k: 'adblock', t: 'Ad blocker', p: 'Blocks ads and trackers for every device, using a list of about 80,000 domains.', ram: 'medium, about 6 MB', cpu: 'brief on reload', fl: 'about 1.5 MB per daily refresh' }];
 }
 const fpick = ks => ks.map(k => FEAT().find(f => f.k === k)).filter(Boolean);
 const fcount = ks => { const on = ks.filter(k => W.draft.features[k] && avail(k)).length; return `<span class="ssum">${on} of ${ks.length} on</span>`; };
@@ -585,12 +585,16 @@ function vFeatures() {
       ${instT}${na ? `<div class="why" id="fw-${f.k}">${SI.off}<span>Not available here. ${esc(cp.why || 'This router cannot provide it.')}${fix ? `<br>${fix}` : ''}</span></div>` : needOff ? `<div class="why" id="fw-${f.k}">${SI.off}<span>Needs DNS activity.</span></div>` : ''}
       ${warnRam ? `<div class="why" id="fw-${f.k}">${SI.slow}<span>This router has ${ramMB} MB of memory. With this on, lookout may be restarted when memory runs short.</span></div>` : ''}</div>`;
   };
-  return `${light ? msg('', INFO, `<p><b>Light mode.</b> This router has ${ramMB} MB of memory and a slow processor, so the map and insights start off, devices are sampled every 5 s instead of 2 s, and history keeps 7 days.</p>`) : ''}
-  <section class="card2"><div class="th"><h2>What you see</h2><div class="r">${fcount(['dns', 'per_device_domains', 'insights', 'geo_map', 'mdns'])}</div></div><div>
-    <div class="ft"><div class="fh"><b>Traffic, devices and Wi-Fi health</b><p>The dashboard itself.</p><span class="cost"><span>Memory <em>low</em></span><span>CPU <em>low</em></span><span>Writes <em>history saves</em></span></span></div><span class="fx">Always on</span></div>
-    ${fpick(['dns', 'per_device_domains', 'insights', 'geo_map', 'mdns']).map(row).join('')}</div></section>
-  <section class="card2"><div class="th"><h2>Protection</h2><div class="r">${fcount(['adblock', 'block_devices'])}</div></div><div>${fpick(['adblock', 'block_devices']).map(row).join('')}</div></section>
-  <section class="card2"><div class="th"><h2>Troubleshooting</h2><div class="r">${fcount(['blackbox', 'capture'])}</div></div><div>${fpick(['blackbox', 'capture']).map(row).join('')}</div></section>
+  // parts of the dashboard that need something first: a download or a package, offered as that
+  const geo = geoOffer(), cap = check('capture.tool'), capOffer = cap && cap.install && cap.status !== 'ok' ? cap : null;
+  const offer = (t, p, ui) => `<div class="ft"><div class="fh"><b>${esc(t)}</b><p>${esc(p)}</p>${ui}</div></div>`;
+  return `${light ? msg('', INFO, `<p><b>Light mode.</b> This router has ${ramMB} MB of memory and a slow processor, so history starts at 7 days.</p>`) : ''}
+  <section class="card2"><div class="th"><h2>What you see</h2><div class="r">${fcount(['dns', 'per_device_domains'])}</div></div><div>
+    <div class="ft"><div class="fh"><b>Traffic, devices and Wi-Fi health</b><p>The dashboard itself, with insights, device blocking and crash records.</p><span class="cost"><span>Memory <em>low</em></span><span>CPU <em>low</em></span><span>Writes <em>history saves</em></span></span></div><span class="fx">Always on</span></div>
+    ${fpick(['dns', 'per_device_domains']).map(row).join('')}
+    ${geo ? offer('Data map', `Shows which countries and companies your traffic goes to. Needs a ${geo.mb} MB location table, saved with the history.`, dlUI(geo)) : ''}</div></section>
+  <section class="card2"><div class="th"><h2>Protection</h2><div class="r">${fcount(['adblock'])}</div></div><div>${fpick(['adblock']).map(row).join('')}</div></section>
+  ${capOffer ? `<section class="card2"><div class="th"><h2>Troubleshooting</h2></div><div>${offer('Packet capture', 'Lets a signed-in user record 30 s of one device’s traffic.', instUI(capOffer))}</div></section>` : ''}
   <section class="card2"><div class="th"><h2>Later</h2></div><div>
     <div class="ft"><div class="fh"><b>Cloud sync</b><p>Off. Nothing leaves this router. Add a destination later in Settings → Cloud sync.</p></div></div>
     <div class="ft"><div class="fh"><b>Remote access</b><p>Reach the dashboard from outside your home. Set up later in Settings → Remote access.</p></div></div></div></section>`;
@@ -732,6 +736,9 @@ document.addEventListener('click', e => {
   const g = t.closest('[data-go]'); if (g && !g.disabled) return go(g.dataset.go);
   const dt = t.closest('[data-det]'); if (dt) { const k = dt.dataset.det; W.ui.open[k] = !W.ui.open[k]; render(); return document.querySelector(`[data-det="${CSS.escape(k)}"]`)?.focus(); }
   const rn = t.closest('[data-ren]'); if (rn) { const k = rn.dataset.ren; W.ui.rename = W.ui.rename === k ? null : k; render(); return (W.ui.rename ? $(`ren-${k}`) : document.querySelector(`[data-ren="${CSS.escape(k)}"]`))?.focus(); }
+  const dl = t.closest('[data-dl],[data-undl]');
+  if (dl) { const id = dl.dataset.dl || dl.dataset.undl, on = !!dl.dataset.dl; setDownload(id, on); render(); live(on ? 'The map data will be downloaded when you apply.' : 'The map data will not be downloaded.');
+    return document.querySelector(`[data-${on ? 'undl' : 'dl'}="${CSS.escape(id)}"]`)?.focus(); }
   const ins = t.closest('[data-inst],[data-uninst]');
   if (ins && !ins.disabled) { const pkg = ins.dataset.inst || ins.dataset.uninst, on = !!ins.dataset.inst; setInstall(pkg, on); render(); live(on ? `${pkg} will be installed when you apply.` : `${pkg} will not be installed.`);
     return document.querySelector(`[data-${on ? 'uninst' : 'inst'}="${CSS.escape(pkg)}"]`)?.focus(); }

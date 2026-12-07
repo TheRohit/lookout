@@ -65,6 +65,7 @@ def jio():
         ck('capture.tool', 'actions', 'unavailable', 'Packet capture', 'Packet capture needs tcpdump, which is not installed.', why='tcpdump_missing',
            fix={'text': 'lookout can install tcpdump-mini for you when you apply, or you can run the command yourself.', 'cmd': 'apk add tcpdump-mini', 'pkg': 'tcpdump-mini'}, affects=['Device page: Capture']),
         ck('mdns.socket', 'discovery', 'ok', 'Device discovery', 'Can ask devices for their names on br-lan.'),
+        ck('geo.db', 'map', 'unavailable', 'Map data', 'No location table yet, so the map is empty.', why='geo_db_missing', affects=['Data map']),
         ck('crash.pstore', 'crash', 'ok', 'Crash records', 'Crash records survive a restart (ramoops).'),
         ck('sys.ram', 'system', 'ok', 'Memory', '496 MB of memory and 4 cores: full mode.'),
         ck('sys.clock', 'system', 'ok', 'Clock', 'Clock set by NTP.'),
@@ -157,7 +158,7 @@ def bare():
         ck('mdns.socket', 'discovery', 'ok', 'Device discovery', 'Can ask devices for their names on br-lan.'),
         ck('crash.pstore', 'crash', 'unavailable', 'Crash records', 'This router keeps no crash record across restarts.', why='no_pstore', affects=['Crash black box']),
         ck('sys.ram', 'system', 'degraded', 'Memory', '120 MB of memory and a slow CPU: light mode recommended.', why='light_tier',
-           detail='Light mode turns the map and insights off, samples every 5 s instead of 2 s and keeps 7 days of history.'),
+           detail='Light mode keeps 7 days of history.'),
         ck('sys.clock', 'system', 'ok', 'Clock', 'Clock set by NTP.'),
         ck('sys.runtime', 'system', 'ok', 'Downloads', 'uclient-fetch and CA certificates are present.'),
         ck('storage.candidates', 'storage', 'degraded', 'Storage', 'Only memory is available. History is wiped on reboot.', why='ram_only',
@@ -239,7 +240,8 @@ SCEN = {'jio': jio, 'ap': ap, 'bare': bare, 'airtel': airtel}
 IFNAME = r'[A-Za-z0-9][\w.@-]*'
 ROLES = ('wan', 'lan', 'guest', 'uplink', 'ignore')
 MODES = ('usb', 'usb_fat', 'flash', 'flash_nand', 'flash_nor', 'emmc', 'extroot', 'ram', 'vendor', 'other')
-FEATS = ('dns', 'per_device_domains', 'adblock', 'geo_map', 'mdns', 'insights', 'blackbox', 'block_devices', 'capture')
+FEATS = ('dns', 'per_device_domains', 'adblock')   # setup.FEATURES; other keys are ignored
+DOWNLOADS = ('geo',)
 def draft_refusal(d):
     s = lambda v, mx, pat: isinstance(v, str) and 0 < len(v) <= mx and re.fullmatch(pat, v)
     if not isinstance(d, dict): return 'draft'
@@ -264,6 +266,8 @@ def draft_refusal(d):
         if k in FEATS and not isinstance(v, bool): return 'features.' + k
     for i, p in enumerate(d.get('installs') if isinstance(d.get('installs'), list) else []):
         if i >= len(INSTALL_ALLOW) or p not in INSTALL_ALLOW: return 'installs'
+    for i, x in enumerate(d.get('downloads') if isinstance(d.get('downloads'), list) else []):
+        if i >= 4 or x not in DOWNLOADS: return 'downloads'
     srv = d.get('server') if isinstance(d.get('server'), dict) else {}
     port = srv.get('port', 8080)
     if isinstance(port, bool) or not isinstance(port, (int, float)) or port != int(port) or not 1 <= port <= 65535: return 'server.port'
@@ -335,6 +339,11 @@ class Setup:
                 c = ck(c['id'], c['group'], 'ok', c['label'], f'{pkg} is installed.', src='installed by lookout')
             elif pkg:
                 c = dict(c, install=self.install_info(pkg))
+            if c['id'] == 'geo.db' and c['status'] != 'ok':   # setup.enrich: the map data download offer
+                rt = next((x for x in self.sc['checks'] if x['id'] == 'sys.runtime'), None)
+                if self.sc['topology'] == 'ap': c = dict(c, fix={'text': 'Runs on the router that connects to the internet. Install lookout there to get it.'})
+                elif rt and rt['status'] != 'ok': c = dict(c, fix={'text': 'Needs the CA certificates (ca-bundle) to download it.'})
+                else: c = dict(c, download={'id': 'geo', 'mb': 5})
             out.append(c)
         return out
 
@@ -348,16 +357,13 @@ class Setup:
         return r
 
     # per feature: can this router provide it, and if not, why (the doctor report reduced, plan 16.9)
-    GATE = {'dns': 'dns.source', 'per_device_domains': 'dns.source', 'adblock': 'adblock.engine', 'geo_map': 'sys.runtime', 'mdns': 'mdns.socket',
-            'insights': None, 'blackbox': 'crash.pstore', 'block_devices': 'fw.block', 'capture': 'capture.tool'}
+    GATE = {'dns': 'dns.source', 'per_device_domains': 'dns.source', 'adblock': 'adblock.engine'}
     def caps(self):
         by = {c['id']: c for c in self.checks()}; ap = self.sc['topology'] == 'ap'; out = {}
         for f, cid in self.GATE.items():
             c = by.get(cid) if cid else None
             ok = not c or c['status'] != 'unavailable'
-            if f == 'geo_map' and c and c['status'] != 'ok': ok = False
             why = c['summary'] if c and not ok else None
-            if f == 'geo_map' and ap: ok, why = False, 'Runs on the router that connects to the internet. Install lookout there to get it.'
             fx = (c or {}).get('fix', {})
             out[f] = {'ok': ok, 'why': why, 'fix': fx.get('cmd') if not ok else None, 'fix_text': fx.get('text') if not ok and not fx.get('cmd') else None}
             if not ok and c and c.get('install'): out[f]['install'] = c['install']
@@ -372,10 +378,9 @@ class Setup:
                 'wifi': [{'name': w['name'], 'ignore': False} for w in s['ifaces']['wifi']],
                 'storage': {'mode': st['kind'], 'data_dir': st['path'], 'preset': 'short' if (light or not st['persistent']) else 'standard'},
                 'dns': {'source': s['dns']['source'], 'logging': s['dns']['logging']},
-                'features': {k: (v['ok'] and k in ('dns', 'mdns', 'blackbox', 'block_devices')) or (k == 'geo_map' and v['ok'] and not light) or (k == 'insights' and not light)
-                             for k, v in self.caps().items()},
+                'features': {'dns': self.caps()['dns']['ok'], 'per_device_domains': False, 'adblock': False},
                 'sync': {'enabled': False},
-                'installs': [],
+                'installs': [], 'downloads': [],
                 'server': {'port': 8080, 'listen': [s['ifaces']['lan'][0]['name']], 'auth': 'key'},
                 'tier': s['tier']}
 
@@ -405,10 +410,10 @@ class Setup:
         return 200, self.estimate_ok(draft)
 
     def estimate_ok(self, draft):
-        st = draft.get('storage') or {}; f = draft.get('features') or {}
-        per_day = 2.6 + (1.4 if f.get('insights') else 0) + (2.2 if f.get('per_device_domains') else 0) + (1.5 if f.get('adblock') else 0) + (.8 if f.get('blackbox') else 0)
+        st = draft.get('storage') or {}; f = draft.get('features') or {}; geo = 5 if 'geo' in (draft.get('downloads') or []) else 0
+        per_day = 2.6 + (1.4 if draft.get('tier') != 'light' else 0) + (2.2 if f.get('per_device_domains') else 0) + (1.5 if f.get('adblock') else 0)
         size = {'short': 7, 'standard': 31, 'long': 90}
-        space = lambda p: round(1.3 * size[p] * (1.8 if f.get('per_device_domains') else 1) + (5 if f.get('geo_map') else 0), 1)
+        space = lambda p: round(1.3 * size[p] * (1.8 if f.get('per_device_domains') else 1) + geo, 1)
         cands = []
         for c in self.sc['storage']:
             free = c['free_bytes'] / MB
@@ -424,7 +429,7 @@ class Setup:
             cands.append({'path': c['path'], 'mb_day': round(per_day, 1) if c['persistent'] else 0, 'rewrite_days': rw, 'presets': presets})
         cur = next((c for c in cands if c['path'] == st.get('data_dir')), cands[0])
         p = st.get('preset') or 'standard'
-        return {'flash_mb_day': cur['mb_day'], 'space_mb': cur['presets'].get(p, {}).get('space_mb'), 'days_fit': None, 'ram_mb': 6 + (6 if f.get('adblock') else 0) + (5 if f.get('geo_map') else 0),
+        return {'flash_mb_day': cur['mb_day'], 'space_mb': cur['presets'].get(p, {}).get('space_mb'), 'days_fit': None, 'ram_mb': 6 + (6 if f.get('adblock') else 0) + geo,
                 'rewrite_days': cur['rewrite_days'], 'notes': [], 'candidates': cands}
 
     def plan(self, draft):
@@ -455,8 +460,7 @@ class Setup:
                    'text': f"Install {o['pkg']} ({o['download_kb']} KB download, {o['installed_kb']} KB on flash)",
                    'impact': ('restarts ' + ', '.join(o['restarts'])) if o['restarts'] else 'nothing restarts' + ('; the package lists are refreshed first' if s['router']['pkg'] == 'opkg' else ''),
                    'consent': f"install:{o['pkg']}"} for o in inst]]
-        if f.get('block_devices') and s['router']['firmware'] == 'openwrt': acts.append({'id': 'fw_table', 'text': "Add lookout's own firewall table for device blocking", 'impact': 'none until you block a device', 'consent': 'fw_table'})
-        if f.get('geo_map'): acts.append({'id': 'download_geo', 'text': 'Download map data (5 MB)', 'impact': 'uses about 5 MB of data', 'consent': 'download_geo'})
+        if 'geo' in (draft.get('downloads') or []): acts.append({'id': 'download_geo', 'text': 'Download map data (5 MB)', 'impact': 'uses about 5 MB of data', 'consent': 'download_geo'})
         if f.get('adblock'): acts.append({'id': 'download_adblock', 'text': 'Download the block list (1.5 MB)', 'impact': 'uses about 1.5 MB of data', 'consent': 'download_adblock'})
         if f.get('dns') and s['dns']['source'] == 'dnsmasq' and not s['dns']['logging']:
             acts.append({'id': 'dns_restart', 'text': 'Turn on DNS query logging', 'impact': 'DNS stops for about 1 second', 'consent': 'dns_restart', 'when': ['now', '04:00', 'never']})
@@ -544,7 +548,7 @@ class Setup:
 INSTALLED = {'tcpdump-mini': 'tcpdump-mini installed. Capture is ready on each device page.', 'block-mount': 'block-mount installed. The USB stick now mounts at every start.',
              'ca-bundle': 'ca-bundle installed. Downloads can be verified.', 'iw': 'iw installed. Wi-Fi details are read directly.'}
 DETAIL = {'write_config': 'Saved.', 'data_dir': 'Created; write test passed.', 'password': 'Password set; setup code deleted.', 'restart': 'Collector restarted in 0.8 s.',
-          'fw_table': 'Table inet lookout added (empty).', 'download_geo': '5.1 MB, checksum verified.', 'download_adblock': '80,608 domains.', 'dns_restart': 'dnsmasq restarted; DNS was down for 0.9 s.'}
+          'download_geo': '5.1 MB, checksum verified.', 'download_adblock': '80,608 domains.', 'dns_restart': 'dnsmasq restarted; DNS was down for 0.9 s.'}
 
 # ---------------------------------------------------------------- HTTP glue, called from mock.py's handler
 def route(h, setup, method, path, query, body_fn, dash_ok):
