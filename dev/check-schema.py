@@ -1,0 +1,121 @@
+#!/usr/bin/env python3
+"""Validate state documents against docs/schema/state-v2.json (plan sections 5 and 13).
+
+  python3 dev/check-schema.py              dev/fixture.json, plus dev/mock.py's op=state for both
+                                           devices and every capability switch
+  python3 dev/check-schema.py a.json ...   only these files (for example replay output)
+
+Uses the `jsonschema` package when it is installed; otherwise a small built-in validator that
+covers the keywords the schema uses (draft-07 subset: type, const, enum, properties, required,
+additionalProperties, propertyNames, items incl. tuples, min/maxItems, minimum, maximum,
+exclusiveMinimum, pattern, $ref, allOf, anyOf). Before checking, an empty object is turned into
+an empty array wherever the schema expects an array: Lua cannot tell the two apart (plan 5.1).
+Run by dev/test.sh. Exit status 1 on any error."""
+import json, os, re, sys, importlib.util, itertools
+HERE = os.path.dirname(os.path.abspath(__file__))
+SCHEMA_PATH = os.path.join(HERE, '..', 'docs', 'schema', 'state-v2.json')
+SCHEMA = json.load(open(SCHEMA_PATH))
+
+def resolve(s):
+    while isinstance(s, dict) and '$ref' in s:
+        ref = s['$ref']; assert ref.startswith('#/'), ref
+        node = SCHEMA
+        for part in ref[2:].split('/'): node = node[part]
+        s = node
+    return s
+
+def types_of(s):
+    s = resolve(s); t = s.get('type')
+    out = set([t] if isinstance(t, str) else t or [])
+    for k in ('allOf', 'anyOf'):
+        for sub in s.get(k, []): out |= types_of(sub)
+    return out
+
+def normalise(s, v):
+    """{} -> [] where an array (and not an object) is expected, recursively."""
+    s = resolve(s)
+    t = types_of(s)
+    if v == {} and 'array' in t and 'object' not in t: return []
+    if isinstance(v, dict):
+        props, extra = s.get('properties', {}), s.get('additionalProperties')
+        for sub in s.get('allOf', []): props = {**resolve(sub).get('properties', {}), **props}
+        return {k: normalise(props[k], x) if k in props else normalise(extra, x) if isinstance(extra, dict) else x for k, x in v.items()}
+    if isinstance(v, list):
+        it = s.get('items')
+        if isinstance(it, list): return [normalise(it[i], x) if i < len(it) else x for i, x in enumerate(v)]
+        if isinstance(it, dict): return [normalise(it, x) for x in v]
+    return v
+
+TYPES = {'object': dict, 'array': list, 'string': str, 'boolean': bool, 'null': type(None)}
+def is_type(v, t):
+    if t == 'integer': return isinstance(v, int) and not isinstance(v, bool) or isinstance(v, float) and v.is_integer()
+    if t == 'number': return isinstance(v, (int, float)) and not isinstance(v, bool)
+    return isinstance(v, TYPES[t])
+
+def check(s, v, path, errs):
+    s = resolve(s)
+    if s is True or s == {}: return
+    t = s.get('type')
+    if t is not None:
+        ts = [t] if isinstance(t, str) else t
+        if not any(is_type(v, x) for x in ts): errs.append(f'{path}: expected {"/".join(ts)}, got {json.dumps(v)[:60]}'); return
+    if 'const' in s and v != s['const']: errs.append(f'{path}: must be {s["const"]!r}')
+    if 'enum' in s and v not in s['enum']: errs.append(f'{path}: {v!r} not one of {s["enum"]}')
+    for sub in s.get('allOf', []): check(sub, v, path, errs)
+    if 'anyOf' in s:
+        if not any(not (lambda e: (check(sub, v, path, e), e)[1])([]) for sub in s['anyOf']): errs.append(f'{path}: matches none of anyOf')
+    if isinstance(v, (int, float)) and not isinstance(v, bool):
+        if 'minimum' in s and v < s['minimum']: errs.append(f'{path}: {v} < {s["minimum"]}')
+        if 'maximum' in s and v > s['maximum']: errs.append(f'{path}: {v} > {s["maximum"]}')
+        if 'exclusiveMinimum' in s and v <= s['exclusiveMinimum']: errs.append(f'{path}: {v} <= {s["exclusiveMinimum"]}')
+    if isinstance(v, str) and 'pattern' in s and not re.search(s['pattern'], v): errs.append(f'{path}: {v!r} does not match {s["pattern"]}')
+    if isinstance(v, dict):
+        for k in s.get('required', []):
+            if k not in v: errs.append(f'{path}: missing {k}')
+        props, extra = s.get('properties', {}), s.get('additionalProperties', True)
+        for k, x in v.items():
+            if 'propertyNames' in s: check(s['propertyNames'], k, f'{path}.{k} (name)', errs)
+            if k in props: check(props[k], x, f'{path}.{k}', errs)
+            elif extra is False: errs.append(f'{path}: unexpected {k}')
+            elif isinstance(extra, dict): check(extra, x, f'{path}.{k}', errs)
+    if isinstance(v, list):
+        if 'minItems' in s and len(v) < s['minItems']: errs.append(f'{path}: fewer than {s["minItems"]} items')
+        if 'maxItems' in s and len(v) > s['maxItems']: errs.append(f'{path}: more than {s["maxItems"]} items')
+        it = s.get('items')
+        for i, x in enumerate(v):
+            sub = it[i] if isinstance(it, list) and i < len(it) else it if isinstance(it, dict) else None
+            if sub is not None: check(sub, x, f'{path}[{i}]', errs)
+
+def validate(doc):
+    doc = normalise(SCHEMA, doc)
+    try:
+        import jsonschema
+    except ImportError:
+        errs = []; check(SCHEMA, doc, '$', errs); return errs
+    v = jsonschema.Draft7Validator(SCHEMA)
+    return [f'$.{".".join(str(p) for p in e.absolute_path)}: {e.message}' for e in v.iter_errors(doc)]
+
+def mock_states():
+    spec = importlib.util.spec_from_file_location('lookout_mock', os.path.join(HERE, 'mock.py'))
+    mock = importlib.util.module_from_spec(spec); spec.loader.exec_module(mock)
+    sw = [s for s in mock.SWITCHES if s != 'no-icons']
+    for dev in ('airtel', 'generic'):
+        for combo in [()] + [(s,) for s in sw] + [tuple(sw)]:
+            argv = ['--device', dev] + [f'--{s}' for s in combo]
+            mock.configure(argv)
+            for _ in range(3): yield 'mock.py ' + ' '.join(argv), mock.state()   # a few ticks: the feed is random
+
+def main(paths):
+    docs = [(p, json.load(open(p))) for p in paths] if paths else \
+        [('dev/fixture.json', json.load(open(os.path.join(HERE, 'fixture.json'))))] + list(mock_states())
+    bad = 0
+    for name, doc in docs:
+        errs = validate(doc)
+        if errs:
+            bad += 1; print(f'check-schema: {name}'); [print('  ' + e) for e in errs[:20]]
+    seen = len({n for n, _ in docs})
+    print(f'check-schema: {"ok" if not bad else "FAILED"}, {seen} documents against {os.path.relpath(SCHEMA_PATH)}')
+    return 1 if bad else 0
+
+if __name__ == '__main__':
+    sys.exit(main(sys.argv[1:]))

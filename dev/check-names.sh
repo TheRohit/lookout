@@ -3,7 +3,8 @@
 #  1. the old name (netdash, NETDASH, nd_, ND_) appears only in the rename tooling, its tests,
 #     the frozen v1 reference and lines marked "rename-shim" (the compatibility shims)
 #  2. Airtel-only strings appear in router/ code only inside the Airtel profile and vendor/airtel/
-#     (router/www/ is phase 4: the UI takes "Airtel" from wan.isp then)
+#     and in router/www/ (the UI takes the ISP name from wan.isp; icons.js, the optional brand-logo
+#     pack, may name the brand)
 #  3. only sys.lua touches the OS: no nixio/jsonc require, io.popen or os.execute elsewhere in
 #     lookoutd.lua, api.lua or lib/lookout/ (httpd.lua and probe.lua are standalone socket helpers)
 set -u
@@ -23,6 +24,10 @@ AIRTEL='ppp111|br0|192\.168\.1\.|ccctest|rtk_wifi6|wlan0|wlan1|RTW|Airtel|/tmp/a
 hits=$(files 'router/*.lua' 'router/*.sh' 'router/lib/*' | grep -vE '^router/lib/lookout/(profiles/airtel_aot5222zy\.lua|vendor/airtel/)' |
   while read -r f; do grep -nE "$AIRTEL" "$f" | sed "s|^|$f:|"; done)
 [ -z "$hits" ] || report "Airtel-only strings outside profiles/airtel_aot5222zy.lua and vendor/airtel/" "$hits"
+WWW='Airtel|/tmp/app|AOT5222|ppp111|rtk_wifi6|ccctest'
+hits=$(files 'router/www/*' | grep -E '\.(js|html|css)$' | grep -vE '^router/www/icons\.js$' |
+  while read -r f; do grep -nE "$WWW" "$f" | sed "s|^|$f:|"; done)
+[ -z "$hits" ] || report "Airtel-only strings in router/www/ (take the ISP from wan.isp)" "$hits"
 
 OS='require *\(? *"(nixio|nixio\.fs|luci\.jsonc)"|io\.popen|os\.execute'
 hits=$(files router/lookoutd.lua router/api.lua 'router/lib/*.lua' | grep -vE '^router/lib/lookout/(sys|replay)\.lua$' |

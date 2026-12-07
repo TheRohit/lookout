@@ -26,6 +26,7 @@ for img in $IMAGES; do
   printf '%s\n' "$out" | tail -n 60
   [ $r -eq 0 ] || rc=1
 done
-# repository-wide guards (old name, Airtel-only strings outside the Airtel profile)
+# repository-wide guards (old name, Airtel-only strings) and the state schema check (dev/fixture.json, dev/mock.py)
 [ -f dev/check-names.sh ] && { sh dev/check-names.sh || rc=1; }
+python3 dev/check-schema.py || rc=1
 exit $rc

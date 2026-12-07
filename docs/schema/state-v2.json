@@ -1,0 +1,395 @@
+{
+  "$schema": "http://json-schema.org/draft-07/schema#",
+  "$id": "https://github.com/lookout/state-v2.json",
+  "title": "lookout state document, schema 2",
+  "description": "What api.lua serves for op=state (plan section 5). Unknown is null or absent, never 0 or \"\". Adding a field does not change the schema number, so objects allow extra keys. Lua may encode an empty collection as [] or {}: validators normalise {} to [] where an array is expected before checking (dev/check-schema.py does).",
+  "type": "object",
+  "required": ["schema", "ts", "caps"],
+  "properties": {
+    "schema": { "const": 2 },
+    "ts": { "$ref": "#/definitions/time" },
+    "interval_s": { "type": ["number", "null"], "exclusiveMinimum": 0 },
+    "you": {
+      "description": "The requesting client, added by api.lua.",
+      "type": ["object", "null"],
+      "properties": { "ip": { "type": ["string", "null"] }, "mac": { "$ref": "#/definitions/macOrNull" } }
+    },
+    "caps": { "$ref": "#/definitions/caps" },
+    "router": { "$ref": "#/definitions/router" },
+    "wan": { "$ref": "#/definitions/wan" },
+    "wans": { "type": "array", "items": { "$ref": "#/definitions/wan" } },
+    "lan": {
+      "type": "object",
+      "properties": { "segments": { "type": "array", "items": { "$ref": "#/definitions/segment" } } }
+    },
+    "radios": { "type": "array", "items": { "$ref": "#/definitions/radio" } },
+    "devices": { "type": "array", "items": { "$ref": "#/definitions/device" } },
+    "offline": { "type": "array", "items": { "$ref": "#/definitions/offline" } },
+    "wifi_health": {
+      "type": "object",
+      "properties": {
+        "retry_hist": {
+          "description": "Seven-bin histogram of per-device retry share, keyed by band.",
+          "type": "object",
+          "propertyNames": { "$ref": "#/definitions/band" },
+          "additionalProperties": { "type": "array", "items": { "type": "number", "minimum": 0 }, "maxItems": 7 }
+        }
+      }
+    },
+    "dns": { "$ref": "#/definitions/dns" },
+    "adblock": { "$ref": "#/definitions/adblock" },
+    "feed": {
+      "description": "New connections, oldest first: [ts, client ip, destination, proto, port, bytes].",
+      "type": "array",
+      "items": {
+        "type": "array", "minItems": 6,
+        "items": [
+          { "$ref": "#/definitions/time" }, { "type": "string" }, { "type": "string" }, { "type": "string" },
+          { "type": ["integer", "null"] }, { "type": ["number", "null"] }
+        ]
+      }
+    },
+    "history": { "$ref": "#/definitions/history" },
+    "days": { "type": "array", "items": { "type": "string", "pattern": "^\\d{4}-\\d{2}-\\d{2}$" } },
+    "events": {
+      "description": "[ts, mac or \"router\", kind, text], oldest first.",
+      "type": "array",
+      "items": {
+        "type": "array", "minItems": 4,
+        "items": [ { "$ref": "#/definitions/time" }, { "type": "string" }, { "type": "string" }, { "type": "string" } ]
+      }
+    },
+    "sync": { "description": "Unchanged in shape from v1 (plan 5.3); section 5.2 shows { sinks: [] }. Free-form here.", "type": ["object", "null"] },
+    "setup": {
+      "type": "object",
+      "properties": {
+        "state": { "enum": ["new", "in_progress", "complete"] },
+        "topology": { "enum": ["router", "ap", "unknown", null] },
+        "tier": { "enum": ["full", "standard", "light", null] }
+      }
+    },
+    "health": {
+      "description": "Regressions since setup; drives the dashboard banner (plan 16.8).",
+      "type": "array",
+      "items": {
+        "type": "object",
+        "required": ["id", "level", "text"],
+        "properties": {
+          "id": { "type": "string" },
+          "level": { "enum": ["info", "warn", "error"] },
+          "since": { "$ref": "#/definitions/timeOrNull" },
+          "text": { "type": "string" },
+          "fix": { "type": ["string", "null"] },
+          "action": {}
+        }
+      }
+    },
+    "vendor": { "description": "Free-form per profile; the UI renders only keys it knows.", "type": "object" }
+  },
+  "definitions": {
+    "time": { "type": "integer", "minimum": 0 },
+    "timeOrNull": { "type": ["integer", "null"], "minimum": 0 },
+    "num": { "type": ["number", "null"] },
+    "count": { "type": ["integer", "null"], "minimum": 0 },
+    "bytes": { "type": ["number", "null"], "minimum": 0 },
+    "str": { "type": ["string", "null"] },
+    "mac": { "type": "string", "pattern": "^[0-9a-f]{2}(:[0-9a-f]{2}){5}$" },
+    "macOrNull": { "type": ["string", "null"], "pattern": "^[0-9a-f]{2}(:[0-9a-f]{2}){5}$" },
+    "band": { "enum": ["2.4", "5", "6"] },
+    "numbers": { "type": "array", "items": { "type": ["number", "null"] } },
+    "tally": {
+      "description": "[[name, count], ...]",
+      "type": "array",
+      "items": { "type": "array", "minItems": 2, "items": [ { "type": "string" }, { "type": "number" } ] }
+    },
+    "cap": {
+      "type": "object",
+      "required": ["ok"],
+      "properties": {
+        "ok": { "type": "boolean" },
+        "src": { "type": ["string", "null"] },
+        "why": { "type": ["string", "null"] }
+      }
+    },
+    "caps": {
+      "type": "object",
+      "properties": {
+        "profile": { "type": "string" },
+        "vendor": { "type": "array", "items": { "type": "string" } },
+        "flow_bytes": {
+          "allOf": [ { "$ref": "#/definitions/cap" } ],
+          "properties": {
+            "coverage_pct": { "type": ["number", "null"], "minimum": 0, "maximum": 100 },
+            "offload": {
+              "type": ["object", "null"],
+              "properties": { "software": { "type": ["boolean", "null"] }, "hardware": { "type": ["boolean", "null"] }, "wed": { "type": ["boolean", "null"] } }
+            }
+          }
+        }
+      },
+      "additionalProperties": { "$ref": "#/definitions/cap" }
+    },
+    "router": {
+      "type": "object",
+      "properties": {
+        "model": { "$ref": "#/definitions/str" },
+        "soc": { "$ref": "#/definitions/str" },
+        "firmware": { "$ref": "#/definitions/str" },
+        "kernel": { "$ref": "#/definitions/str" },
+        "hostname": { "$ref": "#/definitions/str" },
+        "uptime_s": { "$ref": "#/definitions/count" },
+        "cpu_pct": { "type": ["number", "null"], "minimum": 0, "maximum": 100 },
+        "load1": { "type": ["number", "null"], "minimum": 0 },
+        "temp_c": { "$ref": "#/definitions/num" },
+        "mem_total_bytes": { "$ref": "#/definitions/bytes" },
+        "mem_avail_bytes": { "$ref": "#/definitions/bytes" },
+        "conntrack": {
+          "type": ["object", "null"],
+          "properties": { "count": { "$ref": "#/definitions/count" }, "max": { "$ref": "#/definitions/count" } }
+        },
+        "cpu_hist": { "$ref": "#/definitions/numbers" },
+        "mem_hist": { "$ref": "#/definitions/numbers" },
+        "storage": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "required": ["role", "path"],
+            "properties": {
+              "role": { "type": "string" },
+              "path": { "type": "string" },
+              "tier": { "enum": ["ram", "flash", "usb", null] },
+              "total_bytes": { "$ref": "#/definitions/bytes" },
+              "free_bytes": { "$ref": "#/definitions/bytes" }
+            }
+          }
+        },
+        "self": {
+          "type": ["object", "null"],
+          "properties": {
+            "collector_rss_bytes": { "$ref": "#/definitions/bytes" },
+            "httpd_rss_bytes": { "$ref": "#/definitions/bytes" },
+            "data_bytes": { "$ref": "#/definitions/bytes" },
+            "run_bytes": { "$ref": "#/definitions/bytes" },
+            "written_today_bytes": { "$ref": "#/definitions/bytes" }
+          }
+        }
+      }
+    },
+    "wan": {
+      "type": "object",
+      "properties": {
+        "ifname": { "$ref": "#/definitions/str" },
+        "phys_ifname": { "$ref": "#/definitions/str" },
+        "proto": { "$ref": "#/definitions/str" },
+        "up": { "type": ["boolean", "null"] },
+        "since": { "$ref": "#/definitions/timeOrNull" },
+        "ip4": { "$ref": "#/definitions/str" },
+        "ip6": { "$ref": "#/definitions/str" },
+        "prefix6": { "$ref": "#/definitions/str" },
+        "gateway": { "$ref": "#/definitions/str" },
+        "peer": { "$ref": "#/definitions/str" },
+        "isp": { "$ref": "#/definitions/str" },
+        "down_bps": { "$ref": "#/definitions/bytes" },
+        "up_bps": { "$ref": "#/definitions/bytes" },
+        "today_rx_bytes": { "$ref": "#/definitions/bytes" },
+        "today_tx_bytes": { "$ref": "#/definitions/bytes" },
+        "spark_down_mbps": { "$ref": "#/definitions/numbers" },
+        "latency_ms": {
+          "type": ["object", "null"],
+          "properties": { "cloudflare": { "$ref": "#/definitions/num" }, "google": { "$ref": "#/definitions/num" }, "isp": { "$ref": "#/definitions/num" } }
+        }
+      }
+    },
+    "segment": {
+      "type": "object",
+      "required": ["id"],
+      "properties": {
+        "id": { "type": "string" },
+        "ifname": { "$ref": "#/definitions/str" },
+        "role": { "enum": ["lan", "guest", "uplink", null] },
+        "ip4": { "$ref": "#/definitions/str" },
+        "cidr4": { "$ref": "#/definitions/str" },
+        "prefixes6": { "type": "array", "items": { "type": "string" } }
+      }
+    },
+    "radio": {
+      "type": "object",
+      "required": ["id", "band"],
+      "properties": {
+        "id": { "type": "string" },
+        "phy": { "$ref": "#/definitions/str" },
+        "band": { "$ref": "#/definitions/band" },
+        "channel": { "type": ["integer", "null"] },
+        "freq_mhz": { "type": ["integer", "null"] },
+        "width_mhz": { "type": ["integer", "null"] },
+        "txpower_dbm": { "$ref": "#/definitions/num" },
+        "noise_dbm": { "$ref": "#/definitions/num" },
+        "standard": { "$ref": "#/definitions/str" },
+        "wifi_tx_bps": { "$ref": "#/definitions/bytes" },
+        "bss": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "properties": {
+              "ifname": { "$ref": "#/definitions/str" },
+              "ssid": { "$ref": "#/definitions/str" },
+              "bssid": { "$ref": "#/definitions/macOrNull" },
+              "segment": { "$ref": "#/definitions/str" },
+              "hidden": { "type": ["boolean", "null"] },
+              "stations": { "$ref": "#/definitions/count" }
+            }
+          }
+        }
+      }
+    },
+    "link": {
+      "type": "object",
+      "required": ["type"],
+      "properties": {
+        "type": { "enum": ["wifi", "wired", "unknown"] },
+        "radio": { "$ref": "#/definitions/str" },
+        "ifname": { "$ref": "#/definitions/str" },
+        "ssid": { "$ref": "#/definitions/str" },
+        "band": { "anyOf": [ { "$ref": "#/definitions/band" }, { "type": "null" } ] },
+        "channel": { "type": ["integer", "null"] },
+        "signal_dbm": { "$ref": "#/definitions/num" },
+        "noise_dbm": { "$ref": "#/definitions/num" },
+        "tx_rate_bps": { "$ref": "#/definitions/bytes" },
+        "rx_rate_bps": { "$ref": "#/definitions/bytes" },
+        "retry_pct": { "type": ["number", "null"], "minimum": 0, "maximum": 100 },
+        "inactive_ms": { "$ref": "#/definitions/bytes" },
+        "connected_s": { "$ref": "#/definitions/count" },
+        "standard": { "$ref": "#/definitions/str" },
+        "port": { "$ref": "#/definitions/str" },
+        "speed_mbps": { "$ref": "#/definitions/num" }
+      }
+    },
+    "using": {
+      "type": ["object", "null"],
+      "properties": {
+        "apps": { "type": "array", "items": { "type": "array", "minItems": 3 } },
+        "sites": { "type": "array", "items": { "type": "array", "minItems": 2 } },
+        "ips": { "$ref": "#/definitions/count" },
+        "p2p": { "type": ["array", "null"] },
+        "cast": { "type": ["object", "null"] },
+        "castto": { "type": ["object", "null"] }
+      }
+    },
+    "device": {
+      "type": "object",
+      "required": ["mac", "link"],
+      "properties": {
+        "mac": { "$ref": "#/definitions/mac" },
+        "ip4": { "$ref": "#/definitions/str" },
+        "ip6": { "type": "array", "items": { "type": "string" } },
+        "host": { "$ref": "#/definitions/str" },
+        "name": { "$ref": "#/definitions/str" },
+        "segment": { "$ref": "#/definitions/str" },
+        "first_seen": { "$ref": "#/definitions/timeOrNull" },
+        "blocked": { "type": ["boolean", "null"] },
+        "link": { "$ref": "#/definitions/link" },
+        "down_bps": { "$ref": "#/definitions/bytes" },
+        "up_bps": { "$ref": "#/definitions/bytes" },
+        "rate_src": { "enum": ["station", "port", "flows", "nlbwmon", null] },
+        "spark_down_mbps": { "$ref": "#/definitions/numbers" },
+        "act": { "$ref": "#/definitions/numbers" },
+        "sig_hist": { "$ref": "#/definitions/numbers" },
+        "dns": {
+          "type": ["object", "null"],
+          "properties": {
+            "domains": { "$ref": "#/definitions/tally" },
+            "apps": { "$ref": "#/definitions/tally" },
+            "blocked_today": { "$ref": "#/definitions/count" }
+          }
+        },
+        "flows": {
+          "description": "Open internet connections: [destination, proto, port, bytes, app or null].",
+          "type": "array",
+          "items": {
+            "type": "array", "minItems": 4,
+            "items": [ { "type": "string" }, { "type": "string" }, { "type": ["integer", "null"] }, { "type": ["number", "null"] }, { "type": ["string", "null"] } ]
+          }
+        },
+        "using": { "$ref": "#/definitions/using" },
+        "mdns": {
+          "type": ["object", "null"],
+          "properties": {
+            "name": { "$ref": "#/definitions/str" },
+            "model": { "$ref": "#/definitions/str" },
+            "maker": { "$ref": "#/definitions/str" },
+            "services": { "type": "array", "items": { "type": "string" } }
+          }
+        }
+      }
+    },
+    "offline": {
+      "type": "object",
+      "required": ["mac"],
+      "properties": {
+        "mac": { "$ref": "#/definitions/mac" },
+        "last_seen": { "$ref": "#/definitions/timeOrNull" },
+        "name": { "$ref": "#/definitions/str" },
+        "host": { "$ref": "#/definitions/str" },
+        "ip4": { "$ref": "#/definitions/str" },
+        "blocked": { "type": ["boolean", "null"] }
+      }
+    },
+    "dns": {
+      "type": "object",
+      "properties": {
+        "source": { "$ref": "#/definitions/str" },
+        "logging": { "type": ["boolean", "null"] },
+        "today": {
+          "type": ["object", "null"],
+          "properties": {
+            "queries": { "$ref": "#/definitions/count" },
+            "cached": { "$ref": "#/definitions/count" },
+            "forwarded": { "$ref": "#/definitions/count" },
+            "failed": { "$ref": "#/definitions/count" },
+            "blocked": { "$ref": "#/definitions/count" }
+          }
+        },
+        "apps": { "$ref": "#/definitions/tally" }
+      }
+    },
+    "adblock": {
+      "type": "object",
+      "properties": {
+        "on": { "type": ["boolean", "null"] },
+        "managed": { "type": ["boolean", "null"] },
+        "count": { "$ref": "#/definitions/count" },
+        "updated": { "$ref": "#/definitions/timeOrNull" },
+        "busy": { "type": ["boolean", "null"] },
+        "msg": { "$ref": "#/definitions/str" },
+        "allow": { "type": "array", "items": { "type": "string" } },
+        "blocked_today": { "$ref": "#/definitions/count" },
+        "top": { "$ref": "#/definitions/tally" }
+      }
+    },
+    "series": {
+      "description": "One history range: d (down Mbps), u (up Mbps), w (Wi-Fi Mbps), c (open connections).",
+      "type": "object",
+      "properties": {
+        "d": { "$ref": "#/definitions/numbers" }, "u": { "$ref": "#/definitions/numbers" },
+        "w": { "$ref": "#/definitions/numbers" }, "c": { "$ref": "#/definitions/numbers" }
+      }
+    },
+    "history": {
+      "type": "object",
+      "properties": {
+        "h1": { "$ref": "#/definitions/series" }, "d1": { "$ref": "#/definitions/series" },
+        "w1": { "$ref": "#/definitions/series" }, "m1": { "$ref": "#/definitions/series" },
+        "totals": {
+          "type": "object",
+          "additionalProperties": {
+            "type": "object",
+            "properties": {
+              "rx_bytes": { "$ref": "#/definitions/bytes" }, "tx_bytes": { "$ref": "#/definitions/bytes" },
+              "wifi_bytes": { "$ref": "#/definitions/bytes" }, "span_s": { "$ref": "#/definitions/count" }
+            }
+          }
+        }
+      }
+    }
+  }
+}
