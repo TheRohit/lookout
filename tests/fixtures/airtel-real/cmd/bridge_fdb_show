@@ -1,0 +1,115 @@
+33:33:00:00:00:01 dev eth0 self permanent
+33:33:00:00:00:02 dev eth0 self permanent
+01:00:5e:00:00:01 dev eth0 self permanent
+33:33:ff:00:00:01 dev eth0 self permanent
+33:33:ff:00:00:00 dev eth0 self permanent
+33:33:00:00:00:01 dev nas0 self permanent
+33:33:00:00:00:02 dev nas0 self permanent
+01:00:5e:00:00:01 dev nas0 self permanent
+33:33:ff:ae:cf:69 dev nas0 self permanent
+33:33:ff:00:00:00 dev nas0 self permanent
+33:33:00:00:00:01 dev eth0.2 self permanent
+33:33:00:00:00:02 dev eth0.2 self permanent
+01:00:5e:00:00:01 dev eth0.2 self permanent
+33:33:00:00:00:01 dev eth0.3 self permanent
+33:33:00:00:00:02 dev eth0.3 self permanent
+01:00:5e:00:00:01 dev eth0.3 self permanent
+33:33:00:00:00:01 dev eth0.4 self permanent
+33:33:00:00:00:02 dev eth0.4 self permanent
+01:00:5e:00:00:01 dev eth0.4 self permanent
+33:33:00:00:00:01 dev eth0.5 self permanent
+33:33:00:00:00:02 dev eth0.5 self permanent
+01:00:5e:00:00:01 dev eth0.5 self permanent
+33:33:00:00:00:01 dev eth0.6 self permanent
+33:33:00:00:00:02 dev eth0.6 self permanent
+33:33:00:00:00:01 dev eth0.7 self permanent
+33:33:00:00:00:02 dev eth0.7 self permanent
+33:33:00:00:00:01 dev eth0.8 self permanent
+33:33:00:00:00:02 dev eth0.8 self permanent
+02:00:5e:10:00:09 dev wlan0 master br0 
+02:00:5e:10:00:0c dev wlan0 master br0 
+02:00:5e:10:00:0d dev wlan0 master br0 
+02:00:5e:10:00:0a dev wlan0 master br0 
+02:00:5e:10:00:10 dev wlan0 master br0 
+02:00:5e:10:00:06 dev wlan0 master br0 
+02:00:5e:10:00:0e dev wlan0 master br0 
+02:00:5e:10:00:0b dev wlan0 master br0 
+02:00:5e:10:00:08 dev wlan0 vlan 1 master br0 permanent
+02:00:5e:10:00:08 dev wlan0 master br0 permanent
+01:00:5e:00:00:01 dev wlan0 self permanent
+33:33:00:00:00:02 dev wlan0 self permanent
+33:33:00:00:00:01 dev wlan0 self permanent
+33:33:ff:ae:cf:6f dev wlan0 self permanent
+33:33:ff:00:00:00 dev wlan0 self permanent
+02:00:5e:10:00:0f dev wlan1 master br0 
+02:00:5e:10:00:07 dev wlan1 vlan 1 master br0 permanent
+02:00:5e:10:00:07 dev wlan1 master br0 permanent
+01:00:5e:00:00:01 dev wlan1 self permanent
+33:33:00:00:00:02 dev wlan1 self permanent
+33:33:00:00:00:01 dev wlan1 self permanent
+33:33:ff:ae:cf:6e dev wlan1 self permanent
+33:33:ff:00:00:00 dev wlan1 self permanent
+02:00:5e:10:00:01 dev eth0.2.0 vlan 1 master br0 permanent
+02:00:5e:10:00:01 dev eth0.2.0 master br0 permanent
+33:33:00:00:00:01 dev eth0.2.0 self permanent
+33:33:00:00:00:02 dev eth0.2.0 self permanent
+01:00:5e:00:00:01 dev eth0.2.0 self permanent
+02:00:5e:10:00:02 dev eth0.3.0 vlan 1 master br0 permanent
+02:00:5e:10:00:02 dev eth0.3.0 master br0 permanent
+33:33:00:00:00:01 dev eth0.3.0 self permanent
+33:33:00:00:00:02 dev eth0.3.0 self permanent
+01:00:5e:00:00:01 dev eth0.3.0 self permanent
+02:00:5e:10:00:03 dev eth0.4.0 vlan 1 master br0 permanent
+02:00:5e:10:00:03 dev eth0.4.0 master br0 permanent
+33:33:00:00:00:01 dev eth0.4.0 self permanent
+33:33:00:00:00:02 dev eth0.4.0 self permanent
+01:00:5e:00:00:01 dev eth0.4.0 self permanent
+02:00:5e:10:00:04 dev eth0.5.0 vlan 1 master br0 permanent
+02:00:5e:10:00:04 dev eth0.5.0 master br0 permanent
+33:33:00:00:00:01 dev eth0.5.0 self permanent
+33:33:00:00:00:02 dev eth0.5.0 self permanent
+01:00:5e:00:00:01 dev eth0.5.0 self permanent
+01:00:5e:00:00:6a dev br0 self permanent
+01:00:5e:00:00:01 dev br0 self permanent
+33:33:00:00:00:6a dev br0 self permanent
+33:33:00:00:00:02 dev br0 self permanent
+33:33:00:00:00:01 dev br0 self permanent
+33:33:ff:ae:cf:68 dev br0 self permanent
+33:33:ff:00:00:00 dev br0 self permanent
+33:33:00:01:00:02 dev br0 self permanent
+33:33:00:01:00:03 dev br0 self permanent
+02:00:5e:10:00:11 dev br0 vlan 1 master br0 permanent
+02:00:5e:10:00:11 dev br0 master br0 permanent
+33:33:00:00:00:01 dev br1 self permanent
+33:33:00:00:00:02 dev br1 self permanent
+01:00:5e:00:00:6a dev br1 self permanent
+33:33:00:00:00:6a dev br1 self permanent
+01:00:5e:00:00:01 dev br1 self permanent
+33:33:ff:61:18:63 dev br1 self permanent
+33:33:ff:00:00:00 dev br1 self permanent
+02:00:5e:10:00:12 dev br1 vlan 1 master br1 permanent
+33:33:00:00:00:01 dev br2 self permanent
+33:33:00:00:00:02 dev br2 self permanent
+01:00:5e:00:00:6a dev br2 self permanent
+33:33:00:00:00:6a dev br2 self permanent
+01:00:5e:00:00:01 dev br2 self permanent
+33:33:ff:5b:42:41 dev br2 self permanent
+33:33:ff:00:00:00 dev br2 self permanent
+02:00:5e:10:00:13 dev br2 vlan 1 master br2 permanent
+33:33:00:00:00:01 dev nas0_660 self permanent
+33:33:00:00:00:02 dev nas0_660 self permanent
+01:00:5e:00:00:01 dev nas0_660 self permanent
+33:33:ff:ae:cf:6a dev nas0_660 self permanent
+33:33:ff:00:00:00 dev nas0_660 self permanent
+33:33:00:00:00:01 dev nas0_100 self permanent
+33:33:00:00:00:02 dev nas0_100 self permanent
+01:00:5e:00:00:01 dev nas0_100 self permanent
+33:33:ff:ae:cf:69 dev nas0_100 self permanent
+33:33:ff:00:00:00 dev nas0_100 self permanent
+02:00:5e:10:00:05 dev wlan0-vap2 vlan 1 master br0 permanent
+02:00:5e:10:00:05 dev wlan0-vap2 master br0 permanent
+33:33:00:00:00:01 dev wlan0-vap2 self permanent
+33:33:00:00:00:02 dev wlan0-vap2 self permanent
+01:00:5e:00:00:01 dev wlan0-vap2 self permanent
+33:33:ff:ae:cf:6f dev wlan0-vap2 self permanent
+33:33:ff:00:00:00 dev wlan0-vap2 self permanent

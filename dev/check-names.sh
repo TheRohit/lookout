@@ -1,7 +1,8 @@
 #!/bin/sh
 # Repository guards (plan sections 2 and 12.2), run by dev/test.sh:
 #  1. the old name (netdash, NETDASH, nd_, ND_) appears only in the rename tooling, its tests,
-#     the frozen v1 reference and lines marked "rename-shim" (the compatibility shims)
+#     the frozen v1 reference, the real pre-rename Airtel capture and lines marked "rename-shim"
+#     (the compatibility shims)
 #  2. Airtel-only strings appear in router/ code only inside the Airtel profile and vendor/airtel/
 #     and in router/www/ (the UI takes the ISP name from wan.isp; icons.js, the optional brand-logo
 #     pack, may name the brand)
@@ -16,7 +17,9 @@ report() { echo "check-names: $1"; printf '%s\n' "$2" | sed 's/^/  /'; rc=1; }
 
 OLDNAME='netdash|NETDASH|(^|[^A-Za-z0-9_])(nd_|ND_)'
 # the script's own name (rename-from-netdash.sh) is fine anywhere
-hits=$(files | grep -vE '^(tests/legacy/|tests/golden/)' |
+# tests/fixtures/airtel-real/ is a recording of the router before the rename: its dnsmasq.conf and
+# rc.local markers name the old paths, as the live router does until rename-from-netdash.sh runs
+hits=$(files | grep -vE '^(tests/legacy/|tests/golden/|tests/fixtures/airtel-real/)' |
   grep -vE '^(docs/plan-generic-openwrt\.md|docs/dev-notes\.md|dev/check-names\.sh|tests/harness/legacy\.lua|tests/unit/golden_test\.lua|tests/unit/rename_test\.lua|tests/unit/api_test\.lua|packaging/tarball/rename-from-netdash\.sh|dev/mockups/(home|new-views)\.html|router/geo\.bin|docs/.*\.png)$' |
   while read -r f; do sed 's/rename-from-netdash//g' "$f" | grep -nIE "$OLDNAME" 2>/dev/null | grep -v 'rename-shim' | sed "s|^|$f:|"; done)
 [ -z "$hits" ] || report "old name outside the rename tooling (mark shims with rename-shim)" "$hits"

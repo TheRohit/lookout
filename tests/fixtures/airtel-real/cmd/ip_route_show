@@ -1,0 +1,8 @@
+default via 203.0.113.2 dev ppp111 
+10.2.19.149 via 10.185.128.1 dev nas0_660 
+10.5.68.245 via 10.185.128.1 dev nas0_660 
+10.185.128.0/21 dev nas0_660  proto kernel  scope link  src 10.185.135.181 
+203.0.113.3 via 203.0.113.2 dev ppp111 
+203.0.113.4 via 203.0.113.2 dev ppp111 
+192.168.1.0/24 dev br0  proto kernel  scope link  src 192.168.1.1 
+203.0.113.2 dev ppp111  proto kernel  scope link  src 100.64.0.1 

@@ -1,0 +1,9 @@
+nas0_660  Link encap:Ethernet  HWaddr 02:00:5E:10:00:16  
+          inet addr:10.185.135.181  Bcast:10.185.135.255  Mask:255.255.248.0
+          inet6 addr: fe80::5eff:fe10:7/64 Scope:Link
+          UP BROADCAST RUNNING ALLMULTI MULTICAST  MTU:1500  Metric:1
+          RX packets:1811 errors:0 dropped:0 overruns:0 frame:0
+          TX packets:1726 errors:0 dropped:0 overruns:0 carrier:0
+          collisions:0 txqueuelen:10 
+          RX bytes:583236 (569.5 KiB)  TX bytes:772081 (753.9 KiB)
+

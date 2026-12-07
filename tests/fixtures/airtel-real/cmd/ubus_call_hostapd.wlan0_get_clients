@@ -1,0 +1,357 @@
+{
+	"freq": 5180,
+	"clients": {
+		"02:00:5e:10:00:09": {
+			"auth": true,
+			"assoc": true,
+			"authorized": true,
+			"preauth": false,
+			"wds": false,
+			"wmm": false,
+			"ht": false,
+			"vht": false,
+			"he": false,
+			"wps": false,
+			"mfp": false,
+			"rrm": [
+				65,
+				8,
+				1,
+				0,
+				0
+			],
+			"extended_capabilities": [
+				
+			],
+			"aid": 0,
+			"bytes": {
+				"rx": 27767566,
+				"tx": 123958117
+			},
+			"airtime": {
+				"rx": 0,
+				"tx": 0
+			},
+			"packets": {
+				"rx": 38350,
+				"tx": 44812
+			},
+			"rate": {
+				"rx": 540300,
+				"tx": 720600
+			},
+			"signal": -64,
+			"capabilities": {
+				
+			}
+		},
+		"02:00:5e:10:00:0c": {
+			"auth": true,
+			"assoc": true,
+			"authorized": true,
+			"preauth": false,
+			"wds": false,
+			"wmm": false,
+			"ht": false,
+			"vht": false,
+			"he": false,
+			"wps": false,
+			"mfp": false,
+			"rrm": [
+				67,
+				8,
+				1,
+				0,
+				0
+			],
+			"extended_capabilities": [
+				
+			],
+			"aid": 0,
+			"bytes": {
+				"rx": 32792272,
+				"tx": 81050886
+			},
+			"airtime": {
+				"rx": 0,
+				"tx": 0
+			},
+			"packets": {
+				"rx": 79555,
+				"tx": 67540
+			},
+			"rate": {
+				"rx": 720600,
+				"tx": 864800
+			},
+			"signal": -62,
+			"capabilities": {
+				
+			}
+		},
+		"02:00:5e:10:00:0d": {
+			"auth": true,
+			"assoc": true,
+			"authorized": true,
+			"preauth": false,
+			"wds": false,
+			"wmm": false,
+			"ht": false,
+			"vht": false,
+			"he": false,
+			"wps": false,
+			"mfp": false,
+			"rrm": [
+				66,
+				0,
+				0,
+				0,
+				0
+			],
+			"extended_capabilities": [
+				
+			],
+			"aid": 0,
+			"bytes": {
+				"rx": 1773927,
+				"tx": 2656028
+			},
+			"airtime": {
+				"rx": 0,
+				"tx": 0
+			},
+			"packets": {
+				"rx": 3617,
+				"tx": 5742
+			},
+			"rate": {
+				"rx": 288200,
+				"tx": 720600
+			},
+			"signal": -75,
+			"capabilities": {
+				
+			}
+		},
+		"02:00:5e:10:00:0a": {
+			"auth": true,
+			"assoc": true,
+			"authorized": true,
+			"preauth": false,
+			"wds": false,
+			"wmm": false,
+			"ht": false,
+			"vht": false,
+			"he": false,
+			"wps": false,
+			"mfp": false,
+			"rrm": [
+				65,
+				8,
+				1,
+				0,
+				0
+			],
+			"extended_capabilities": [
+				
+			],
+			"aid": 0,
+			"bytes": {
+				"rx": 18663328,
+				"tx": 383883163
+			},
+			"airtime": {
+				"rx": 0,
+				"tx": 0
+			},
+			"packets": {
+				"rx": 39901,
+				"tx": 295293
+			},
+			"rate": {
+				"rx": 288200,
+				"tx": 489900
+			},
+			"signal": -77,
+			"capabilities": {
+				
+			}
+		},
+		"02:00:5e:10:00:10": {
+			"auth": true,
+			"assoc": true,
+			"authorized": true,
+			"preauth": false,
+			"wds": false,
+			"wmm": false,
+			"ht": false,
+			"vht": false,
+			"he": false,
+			"wps": false,
+			"mfp": false,
+			"rrm": [
+				66,
+				0,
+				0,
+				0,
+				0
+			],
+			"extended_capabilities": [
+				
+			],
+			"aid": 0,
+			"bytes": {
+				"rx": 181027941,
+				"tx": 1949769645
+			},
+			"airtime": {
+				"rx": 0,
+				"tx": 0
+			},
+			"packets": {
+				"rx": 581586,
+				"tx": 1878259
+			},
+			"rate": {
+				"rx": 720600,
+				"tx": 576400
+			},
+			"signal": -65,
+			"capabilities": {
+				
+			}
+		},
+		"02:00:5e:10:00:06": {
+			"auth": true,
+			"assoc": true,
+			"authorized": true,
+			"preauth": false,
+			"wds": false,
+			"wmm": false,
+			"ht": false,
+			"vht": false,
+			"he": false,
+			"wps": false,
+			"mfp": false,
+			"rrm": [
+				123,
+				0,
+				2,
+				0,
+				0
+			],
+			"extended_capabilities": [
+				
+			],
+			"aid": 0,
+			"bytes": {
+				"rx": 435028196,
+				"tx": 2361054913
+			},
+			"airtime": {
+				"rx": 0,
+				"tx": 0
+			},
+			"packets": {
+				"rx": 1376928,
+				"tx": 1752973
+			},
+			"rate": {
+				"rx": 780000,
+				"tx": 866700
+			},
+			"signal": -47,
+			"capabilities": {
+				
+			}
+		},
+		"02:00:5e:10:00:0e": {
+			"auth": true,
+			"assoc": true,
+			"authorized": true,
+			"preauth": false,
+			"wds": false,
+			"wmm": false,
+			"ht": false,
+			"vht": false,
+			"he": false,
+			"wps": false,
+			"mfp": false,
+			"rrm": [
+				113,
+				8,
+				1,
+				0,
+				0
+			],
+			"extended_capabilities": [
+				
+			],
+			"aid": 0,
+			"bytes": {
+				"rx": 643030773,
+				"tx": 32012771076
+			},
+			"airtime": {
+				"rx": 0,
+				"tx": 0
+			},
+			"packets": {
+				"rx": 2114150,
+				"tx": 6415627
+			},
+			"rate": {
+				"rx": 540300,
+				"tx": 1200900
+			},
+			"signal": -58,
+			"capabilities": {
+				
+			}
+		},
+		"02:00:5e:10:00:0b": {
+			"auth": true,
+			"assoc": true,
+			"authorized": true,
+			"preauth": false,
+			"wds": false,
+			"wmm": false,
+			"ht": false,
+			"vht": false,
+			"he": false,
+			"wps": false,
+			"mfp": false,
+			"rrm": [
+				67,
+				8,
+				1,
+				0,
+				0
+			],
+			"extended_capabilities": [
+				
+			],
+			"aid": 0,
+			"bytes": {
+				"rx": 164752240,
+				"tx": 4696417347
+			},
+			"airtime": {
+				"rx": 0,
+				"tx": 0
+			},
+			"packets": {
+				"rx": 326361,
+				"tx": 2496352
+			},
+			"rate": {
+				"rx": 680600,
+				"tx": 960700
+			},
+			"signal": -65,
+			"capabilities": {
+				
+			}
+		}
+	}
+}

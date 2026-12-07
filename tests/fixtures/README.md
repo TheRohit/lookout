@@ -18,6 +18,7 @@ are generic. Secrets are fake (`fixture-not-a-token`, `FIXTURE-NOT-A-REAL-HOST-K
 | `airtel/` | Airtel AOT5222ZY, vendor OpenWrt 22.03, Realtek RTL9607F, `rtk_wifi6` | see below |
 | `generic-synthetic/` | Stock OpenWrt 25.12 router: mt76 radios `phy0-ap0`/`phy1-ap0`, `br-lan`, PPPoE `wan` | **synthetic** (`dev/fixtures/gen_generic.py`), formats from the OpenWrt sources; `/proc` files without Wi-Fi from the 25.12 container |
 | `container-25.12.6/`, `container-24.10.4/` | `dev/capture-fixtures.sh` run inside the test images, then `dev/redact-fixture.lua` | real output of stock 25.12.6 / 24.10.4 user space (no Wi-Fi, no netifd: the container has no radios and no procd) |
+| `airtel-real/` | Airtel AOT5222ZY, the owner's router, 2026-12-07 | **real**: `dev/capture-fixtures.sh` run read-only on the router (no survey), redacted with `dev/redact-fixture.lua`, checked with `dev/check-redaction.lua` (0 leaks), built by `dev/fixtures/airtel-real.sh`; see below |
 | `generic/` | Phase 5 probe fixtures: Jio-shaped stock 25.12.6 router and AP (`jio-pppoe/`, `jio-ap/`), real netifd/fw4/dnsmasq/odhcpd lab captures (`container-*/`), WAN kinds, parser text | mixed; per-file provenance in [`generic/README.md`](generic/README.md) |
 
 ## `airtel/`
@@ -48,6 +49,26 @@ about 10 s, no restarts), redact with `dev/redact-fixture.lua`, add it as `airte
 compare its formats with this fixture (in particular `iw station dump` fields, `/dev/kmsg` lines
 for a disconnect, and whether `uci`, `nft`, `iw dev` listing work; `unknowns.txt` answers plan
 section 1). Also run `dev/flash-writes.lua` for a day to measure flash writes (plan 9.3).
+
+## `airtel-real/`
+
+A real capture of the Airtel router, taken read-only on 2026-12-07 with a hand-patched copy of
+`dev/capture-fixtures.sh` (the busybox fixes that are now in the script, and no `iw ... survey dump`:
+the rtk_wifi6 driver is crash-prone). One sample plus `frames/2` (counters 2 s later); no `data/` or
+`run/` seeds, so a replay starts from an empty history, like a fresh install.
+
+Built with `dev/fixtures/airtel-real.sh <raw dir>`: redaction, the independent leak check (it
+must print `0 leaks`; the build refuses to write the folder otherwise), then two additions derived
+from the capture: an empty `fs/<path>` for each program in `unknowns.txt`'s `which` list (the
+doctor looks for `/usr/sbin/tcpdump`, `/usr/sbin/iptables`, ...) and `cmd/df_-k_BASE` (= `df -k /tmp/app`).
+Kept on purpose: private addresses (192.168.1.x, the ISP's 10.x management network), public DNS
+resolvers, Cloudflare/Google IPv6 ranges, the default SSID `OpenWrt`, and host names that are an
+interface name or a generic word. The raw capture is not in the repository.
+
+What it shows (and the synthetic `airtel/` fixture did not): three bridges (`br0` with every LAN
+port and radio; `br1` and `br2` with no member ports, no IPv4, link-local IPv6 only and no
+received traffic), a third access point `wlan0-vap2` in `br0`, hostapd objects and netifd on
+ubus, `nft` with no tables, `tcpdump` present, no `conntrack` tool, no `uhttpd`.
 
 ## Golden outputs
 

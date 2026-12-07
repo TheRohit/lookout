@@ -1,0 +1,77 @@
+{
+	"model": {
+		"id": "",
+		"name": "Realtek 9607F ENG Board"
+	},
+	"led": {
+		"lan1": {
+			"name": "LAN1",
+			"sysfs": "LED_EPHY0",
+			"type": "netdev",
+			"device": "eth0.2",
+			"mode": "link tx rx"
+		},
+		"lan2": {
+			"name": "LAN2",
+			"sysfs": "LED_EPHY1",
+			"type": "netdev",
+			"device": "eth0.3",
+			"mode": "link tx rx"
+		},
+		"lan3": {
+			"name": "LAN3",
+			"sysfs": "LED_EPHY2",
+			"type": "netdev",
+			"device": "eth0.4",
+			"mode": "link tx rx"
+		},
+		"lan4": {
+			"name": "LAN4",
+			"sysfs": "LED_EPHY3",
+			"type": "netdev",
+			"device": "eth0.5",
+			"mode": "link tx rx"
+		},
+		"lan5": {
+			"name": "LAN5",
+			"sysfs": "LED_EPHY4",
+			"type": "netdev",
+			"device": "eth0.6",
+			"mode": "link tx rx"
+		},
+		"power": {
+			"name": "Power",
+			"sysfs": "LED_PWR_G",
+			"trigger": "default-on"
+		},
+		"usb0": {
+			"name": "USB0",
+			"sysfs": "LED_USB0",
+			"type": "usbport",
+			"ports": [
+				"usb1-port1",
+				"usb2-port1"
+			]
+		},
+		"usb1": {
+			"name": "USB1",
+			"sysfs": "LED_USB1",
+			"type": "usbport",
+			"ports": [
+				"usb1-port2"
+			]
+		}
+	},
+	"network": {
+		"lan": {
+			"ports": [
+				"eth0.2",
+				"eth0.3",
+				"eth0.4",
+				"eth0.5",
+				"eth0.6"
+			],
+			"protocol": "static"
+		}
+	}
+}

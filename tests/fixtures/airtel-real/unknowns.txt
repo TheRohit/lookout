@@ -1,0 +1,112 @@
+== which
+uci: /sbin/uci
+ubus: /bin/ubus
+ucode: -
+nft: /usr/sbin/nft
+iptables: /usr/sbin/iptables
+ip6tables: /usr/sbin/ip6tables
+conntrack: -
+tcpdump: /usr/sbin/tcpdump
+iw: /usr/sbin/iw
+iwinfo: /usr/bin/iwinfo
+uhttpd: -
+tcpsvd: /usr/bin/tcpsvd
+lua: /usr/bin/lua
+uclient-fetch: /bin/uclient-fetch
+curl: /bin/curl
+wget: /usr/bin/wget
+openssl: /usr/bin/openssl
+== /etc/config
+drwxrwxr-x    1 admin    root          1152 Dec  5 22:03 .
+drwxr-xr-x    1 admin    root          2664 Dec  7 20:08 ..
+-rw-r--r--    1 admin    root           377 Dec  5 22:02 fstab
+-rw-rw-r--    1 admin    root           687 Aug 21 07:01 luci
+-rw-r--r--    1 admin    root           185 Aug 21 08:37 network
+-rw-------    1 admin    root           146 Aug 21 07:01 omcproxy
+-rw-r--r--    1 admin    root             0 Aug 21 07:01 openssl
+-rw-r--r--    1 admin    root            67 Dec  5 22:03 rpcapd
+-rw-------    1 admin    root           167 Aug 21 07:01 rpcd
+-rwxr-xr-x    1 admin    root           289 Aug 21 07:01 rtkmap
+-rwxr-xr-x    1 admin    root           630 Aug 21 08:37 rtkmib
+-rw-r--r--    1 admin    root         14120 Aug 21 07:01 rtkvoip
+-rw-r--r--    1 admin    root         11002 Aug 21 07:01 rtkvoip_state
+-rw-r--r--    1 admin    root          1422 Aug 21 08:37 system
+-rw-r--r--    1 admin    root          1389 Dec  5 22:03 tcpdump
+-rw-rw-r--    1 admin    root           788 Aug 21 07:01 ucitrack
+-rw-r--r--    1 admin    root          3670 Aug 21 08:38 wireless
+== iw dev
+phy#1
+	Interface wlan1
+		ifindex 12
+		wdev 0x100000001
+		addr 02:00:5e:10:00:07
+		ssid ExampleNet-1
+		type AP
+		channel 11 (2462 MHz), width: 20 MHz, center1: 2462 MHz
+		txpower 12.00 dBm
+phy#0
+	Interface wlan0-vap2
+		ifindex 24
+		wdev 0x3
+		addr 02:00:5e:10:00:05
+		ssid ExampleNet-2
+		type AP
+		channel 36 (5180 MHz), width: 80 MHz, center1: 5210 MHz
+		txpower 12.00 dBm
+	Interface wlan0
+		ifindex 11
+		wdev 0x1
+		addr 02:00:5e:10:00:08
+		ssid ExampleNet-3
+		type AP
+		channel 36 (5180 MHz), width: 80 MHz, center1: 5210 MHz
+		txpower 12.00 dBm
+== ubus list
+file
+hostapd
+hostapd.wlan0
+hostapd.wlan0-vap2
+hostapd.wlan1
+hotplug.block
+hotplug.ieee80211
+hotplug.iface
+hotplug.net
+iwinfo
+luci-rpc
+network
+network.device
+network.interface
+network.interface.loopback
+network.rrdns
+network.wireless
+rc
+service
+session
+system
+uci
+== lua modules
+nixio	true
+luci.jsonc	true
+ubus	true
+uci	false
+iwinfo	false
+== mounts
+/dev/root / squashfs ro,relatime 0 0
+proc /proc proc rw,nosuid,nodev,noexec,noatime 0 0
+sysfs /sys sysfs rw,nosuid,nodev,noexec,noatime 0 0
+cgroup2 /sys/fs/cgroup cgroup2 rw,nosuid,nodev,noexec,relatime,nsdelegate 0 0
+tmpfs /tmp tmpfs rw,nosuid,nodev,noatime 0 0
+ubi0:ubi_Config /config ubifs rw,relatime,assert=read-only,ubi=0,vol=0 0 0
+overlay /etc overlay rw,relatime,lowerdir=/etc,upperdir=/config/openwrt_config/upper,workdir=/config/openwrt_config/work,xino=off 0 0
+tmpfs /dev tmpfs rw,nosuid,noexec,noatime,size=512k,mode=755 0 0
+devpts /dev/pts devpts rw,nosuid,noexec,noatime,mode=600,ptmxmode=000 0 0
+debugfs /sys/kernel/debug debugfs rw,noatime 0 0
+bpffs /sys/fs/bpf bpf rw,nosuid,nodev,noexec,noatime,mode=700 0 0
+pstore /sys/fs/pstore pstore rw,noatime 0 0
+ubi1:ubi_apps /tmp/app ubifs rw,relatime,assert=read-only,ubi=1,vol=0 0 0
+ubi1:solid_data /tmp/solid_data ubifs rw,relatime,assert=read-only,ubi=1,vol=4 0 0
+== flow offload
+ctrl
+hw_dump
+sw_dump
+trace

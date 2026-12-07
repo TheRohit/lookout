@@ -1,0 +1,9 @@
+Interface wlan1
+	ifindex 12
+	wdev 0x100000001
+	addr 02:00:5e:10:00:07
+	ssid ExampleNet-1
+	type AP
+	wiphy 1
+	channel 11 (2462 MHz), width: 20 MHz, center1: 2462 MHz
+	txpower 12.00 dBm

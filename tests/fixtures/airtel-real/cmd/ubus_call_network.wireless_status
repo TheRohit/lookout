@@ -1,0 +1,80 @@
+{
+	"phy0": {
+		"up": false,
+		"pending": false,
+		"autostart": true,
+		"disabled": false,
+		"retry_setup_failed": true,
+		"config": {
+			"path": "f4325000.pcie/pci0000:00/0000:00:00.0/0000:01:00.0",
+			"channel": "36",
+			"band": "5g",
+			"htmode": "HE160",
+			"country": "US"
+		},
+		"interfaces": [
+			{
+				"section": "default_radio00",
+				"config": {
+					"mode": "ap",
+					"ssid": "OpenWrt",
+					"encryption": "none",
+					"bss_load_update_period": 0,
+					"map_bss_type": 32,
+					"ifname": "wlan0",
+					"hairpin_mode": true,
+					"network": [
+						"lan"
+					],
+					"mode": "ap"
+				},
+				"vlans": [
+					
+				],
+				"stations": [
+					
+				]
+			}
+		]
+	},
+	"phy1": {
+		"up": false,
+		"pending": false,
+		"autostart": true,
+		"disabled": false,
+		"retry_setup_failed": true,
+		"config": {
+			"path": "f4327000.pcie/pci0001:00/0001:00:00.0/0001:01:00.0",
+			"channel": "1",
+			"band": "2g",
+			"htmode": "HE20",
+			"country": "US",
+			"legacy_rates": true,
+			"is_2g_256qam": true
+		},
+		"interfaces": [
+			{
+				"section": "default_radio10",
+				"config": {
+					"mode": "ap",
+					"ssid": "ExampleNet-8",
+					"encryption": "none",
+					"bss_load_update_period": 0,
+					"ifname": "wlan1",
+					"map_bss_type": 32,
+					"hairpin_mode": true,
+					"network": [
+						"lan"
+					],
+					"mode": "ap"
+				},
+				"vlans": [
+					
+				],
+				"stations": [
+					
+				]
+			}
+		]
+	}
+}

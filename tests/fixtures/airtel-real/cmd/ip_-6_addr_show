@@ -1,0 +1,40 @@
+1: lo: <LOOPBACK,UP,LOWER_UP> mtu 65536 state UNKNOWN qlen 1000
+    inet6 ::1/128 scope host 
+       valid_lft forever preferred_lft forever
+2: eth0: <BROADCAST,MULTICAST,UP,LOWER_UP> mtu 1500 state UNKNOWN qlen 1000
+    inet6 fe80::5eff:fe10:5/64 scope link 
+       valid_lft forever preferred_lft forever
+3: nas0: <BROADCAST,MULTICAST,UP,LOWER_UP> mtu 1500 state UP qlen 1000
+    inet6 fe80::5eff:fe10:6/64 scope link 
+       valid_lft forever preferred_lft forever
+11: wlan0: <BROADCAST,MULTICAST,UP,LOWER_UP> mtu 1500 state UP qlen 1000
+    inet6 fe80::5eff:fe10:9/64 scope link 
+       valid_lft forever preferred_lft forever
+12: wlan1: <BROADCAST,MULTICAST,UP,LOWER_UP> mtu 1500 state UP qlen 1000
+    inet6 fe80::5eff:fe10:b/64 scope link 
+       valid_lft forever preferred_lft forever
+17: br0: <BROADCAST,MULTICAST,UP,LOWER_UP> mtu 1500 state UP qlen 1000
+    inet6 2001:0db8:ffff:0000:0000:0000:0000:0001/64 scope global 
+       valid_lft forever preferred_lft forever
+    inet6 fe80::5eff:fe10:2/64 scope link 
+       valid_lft forever preferred_lft forever
+18: br1: <BROADCAST,MULTICAST,UP,LOWER_UP> mtu 1500 state UNKNOWN qlen 1000
+    inet6 fe80::5eff:fe10:3/64 scope link 
+       valid_lft forever preferred_lft forever
+19: br2: <BROADCAST,MULTICAST,UP,LOWER_UP> mtu 1500 state UNKNOWN qlen 1000
+    inet6 fe80::5eff:fe10:4/64 scope link 
+       valid_lft forever preferred_lft forever
+21: nas0_660: <BROADCAST,MULTICAST,ALLMULTI,UP,LOWER_UP> mtu 1500 state UP qlen 10
+    inet6 fe80::5eff:fe10:7/64 scope link 
+       valid_lft forever preferred_lft forever
+22: nas0_100: <BROADCAST,MULTICAST,ALLMULTI,UP,LOWER_UP> mtu 1500 state UP qlen 10
+    inet6 fe80::5eff:fe10:6/64 scope link 
+       valid_lft forever preferred_lft forever
+23: ppp111: <POINTOPOINT,MULTICAST,NOARP,UP,LOWER_UP> mtu 1480 state UNKNOWN qlen 3
+    inet6 2001:db8:ffff::8/64 scope global 
+       valid_lft forever preferred_lft forever
+    inet6 fe80::5eff:fe10:6/10 scope link 
+       valid_lft forever preferred_lft forever
+24: wlan0-vap2: <BROADCAST,MULTICAST,UP,LOWER_UP> mtu 1500 state UP qlen 1000
+    inet6 fe80::5eff:fe10:a/64 scope link 
+       valid_lft forever preferred_lft forever

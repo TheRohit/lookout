@@ -1,0 +1,13 @@
+Station 02:00:5e:10:00:0f (on wlan1)
+	inactive time:	4370 ms
+	rx bytes:	16447152
+	rx packets:	52165
+	tx bytes:	2408656
+	tx packets:	28429
+	tx retries:	5041
+	tx failed:	0
+	rx drop misc:	11
+	signal:  	-49 dBm
+	tx bitrate:	65.0 MBit/s MCS 6 short GI
+	rx bitrate:	21.7 MBit/s MCS 2 short GI
+	current time:	1796655730016 ms
