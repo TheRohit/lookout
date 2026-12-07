@@ -30,12 +30,13 @@ if [ "$PROFILE" = generic-tarball ]; then
   # uhttpd's CGI entry, the command-line wrapper, version and licence
   mkdir -p $STAGE/www/api
   cp packaging/openwrt/lookout/files/api-cgi $STAGE/www/api/x
+  cp packaging/openwrt/lookout/files/api-cgi $STAGE/www/api/remote
   cp packaging/tarball/lookout.sh $STAGE/lookout
   cp packaging/VERSION $STAGE/VERSION
   cp LICENSE $STAGE/LICENSE
-  chmod 755 $STAGE/www/api/x $STAGE/lookout $STAGE/cli.lua
+  chmod 755 $STAGE/www/api/x $STAGE/www/api/remote $STAGE/lookout $STAGE/cli.lua
 fi
-chmod 755 $STAGE/*.sh $STAGE/lookoutd.lua $STAGE/collector.lua $STAGE/httpd.lua
+chmod 755 $STAGE/*.sh $STAGE/lookoutd.lua $STAGE/collector.lua $STAGE/httpd.lua $STAGE/remote-job.lua
 COPYFILE_DISABLE=1 tar czf dist/lookout.tgz -C $STAGE .
 rm -rf $STAGE
 ls -l dist/lookout.tgz | awk -v p="$PROFILE" '{print "dist/lookout.tgz", $5, "bytes (" p ")"}'

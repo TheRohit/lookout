@@ -31,6 +31,7 @@ load_settings() {
 #   run_dir           root, world-readable (state.json, config.json); not writable by the web user
 #   run_dir/cmd       web user: command-spool requests (lib/lookout/spool.lua)
 #   run_dir/cmd-done  root, group web user: results of those requests
+#   run_dir/remote    root, group web user: remote-access job progress (private/: root only)
 #   run_dir/viewer, run_dir/mapview   owned by the web user (api.lua touches them on each poll)
 #   data_dir, /etc/lookout            root, group web user, no access for others
 prepare_dirs() {
@@ -44,6 +45,10 @@ prepare_dirs() {
 		# one-time LuCI sign-in codes: root writes them (lookout _handoff), the web server deletes them
 		chown "$u:$g" "$run_dir/handoff"; chmod 0700 "$run_dir/handoff"
 		chown "root:$g" "$run_dir/cmd-done"; chmod 0750 "$run_dir/cmd-done"
+		# remote access jobs (lib/lookout/remote/jobs.lua): progress readable by the web server,
+		# requests that may hold a token in private/ (root only)
+		mkdir -p "$run_dir/remote/private"
+		chown "root:$g" "$run_dir/remote"; chmod 0750 "$run_dir/remote"; chmod 0700 "$run_dir/remote/private"
 		for f in viewer mapview; do
 			[ -L "$run_dir/$f" ] && rm -f "$run_dir/$f"
 			[ -e "$run_dir/$f" ] || : > "$run_dir/$f"

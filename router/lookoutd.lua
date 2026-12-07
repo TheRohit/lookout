@@ -347,6 +347,29 @@ end
 
 local function warn(what, err) io.stderr:write("lookout: " .. what .. tostring(err) .. "\n") end
 
+-- the root command spool (plan 10, spool.lua): the unprivileged web server queues actions in
+-- <run>/cmd/ and this process runs them (actions.lua; remote access: remote/handlers.lua, which
+-- starts long work as remote-job.lua in the background). Without <run>/cmd (tarball installs,
+-- tests) process() is one lstat. The remote tick keeps the remote-access Health items and the
+-- tunnel's daily check; neither runs in one-shot or replay mode.
+local SPOOL = require "lookout.spool"
+local ACT, REMOTE
+if not ONESHOT and not sys.replay then
+  ACT = require("lookout.actions").new({ cfg = cfg, base = BASE, data = DATA, run = RUN, scriptenv = SCRIPTENV })
+  local ok, r = pcall(function() return require("lookout.remote.handlers").new({ cfg = cfg, base = BASE, data = DATA, run = RUN, scriptenv = SCRIPTENV }) end)
+  if ok then REMOTE = r; for k, v in pairs(r.handlers) do ACT[k] = v end else warn("remote: ", r) end
+end
+local function spool_tick()
+  if not ACT then return end
+  local ok, err = pcall(SPOOL.process, RUN, ACT)
+  if not ok then warn("spool: ", err) end
+  if REMOTE then
+    ok, err = pcall(REMOTE.tick, now())
+    if not ok then warn("remote: ", err) end
+    L.remote_health = REMOTE.health
+  end
+end
+
 -- reload names/blocks and the Settings switches (api.lua op=features) when the API touches them
 local function reload()
   -- `lookout geo update` installed a new location database
@@ -394,6 +417,7 @@ while true do
   for _, v in ipairs(VENDOR) do
     if v.tick then ok, err = pcall(v.tick, now()); if not ok then warn((v.name or "vendor") .. ": ", err) end end
   end
+  spool_tick()
   reload()
   loops = loops + 1
   -- clean stop (stop.sh touches this, or LOOKOUT_TICKS cycles are done): save history and

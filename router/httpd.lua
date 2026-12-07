@@ -50,8 +50,9 @@ local function peer()
 end
 
 -- API
-if path == "/api/x" then
-  local env = { REMOTE_ADDR = os.getenv("TCPREMOTEIP") or (query:find("op=state", 1, true) or query:find("op=wifi", 1, true) or query == "") and peer() or nil, QUERY_STRING = query, HTTP_COOKIE = hdr.cookie, REQUEST_METHOD = method, CONTENT_LENGTH = hdr["content-length"],
+local rname = path:match("^/api/remote/([%w_]+)$")   -- guided remote access (api.lua: SCRIPT_NAME + PATH_INFO, as uhttpd sets them)
+if path == "/api/x" or rname then
+  local env = { SCRIPT_NAME = rname and "/api/remote" or "/api/x", PATH_INFO = rname and ("/" .. rname) or nil, REMOTE_ADDR = os.getenv("TCPREMOTEIP") or (query:find("op=state", 1, true) or query:find("op=wifi", 1, true) or query == "") and peer() or nil, QUERY_STRING = query, HTTP_COOKIE = hdr.cookie, REQUEST_METHOD = method, CONTENT_LENGTH = hdr["content-length"],
                 HTTP_X_LOOKOUT = hdr["x-lookout"], HTTP_X_FORWARDED_PROTO = hdr["x-forwarded-proto"], CONTENT_TYPE = hdr["content-type"], HTTP_ORIGIN = hdr.origin }
   local getenv, write = os.getenv, io.write
   os.getenv = function(k) local v = env[k]; if v ~= nil then return v end; return getenv(k) end

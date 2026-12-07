@@ -1,6 +1,6 @@
 #!/usr/bin/lua
 -- lookout API (run by httpd.lua with CGI-style env). Every call needs the access key in the
--- lookout_key cookie. Ops: state, day, ins, doctor, remote, wifi, wifi_save, wifi_del, pcap, rename, block, unblock, capture,
+-- lookout_key cookie. Ops: state, day, ins, doctor, remote (and /api/remote/*), wifi, wifi_save, wifi_del, pcap, rename, block, unblock, capture,
 -- adblock, adblock_update, adblock_allow, features.
 -- Sign-in (plan 10): POST op=login { key } or { handoff } sets lookout_key as an HttpOnly,
 -- SameSite=Strict cookie (compared in constant time, 1 s delay after a wrong key); POST op=logout
@@ -54,6 +54,12 @@ end
 local function validmac(m) return m and m:match("^%x%x:%x%x:%x%x:%x%x:%x%x:%x%x$") and m:lower() end
 
 local op = q("op") or "state"
+-- /api/remote/<name> (plan 17.7): uhttpd runs www/api/remote with PATH_INFO=/<name>; httpd.lua
+-- sets the same two variables
+do
+  local rn = (os.getenv("SCRIPT_NAME") or ""):match("/api/remote$") and (os.getenv("PATH_INFO") or ""):match("^/([%w_]+)$")
+  if rn then op = "remote/" .. rn end
+end
 local method = os.getenv("REQUEST_METHOD") or "GET"
 -- cross-site requests: a page elsewhere cannot send X-Lookout: 1 or a JSON body without a CORS
 -- preflight, which this API never answers (plan 10). uhttpd passes only a fixed list of request
@@ -67,6 +73,13 @@ local body = {}
 if method == "POST" then
   local n = tonumber(os.getenv("CONTENT_LENGTH") or "0") or 0
   if n > 0 and n < 4096 then local ok, v = pcall(jsonc.parse, io.read(n)); if ok and type(v) == "table" then body = v end end
+end
+
+-- the Cloudflare Tunnel check (lib/lookout/remote/verify.lua) asks for this as an anonymous
+-- visitor from the internet: it answers only a nonce the running check wrote, and reveals nothing
+if op == "remote/probe" then
+  local C = require "lookout.remote.common"
+  return out(require("lookout.remote.api").probe(C.env({ sys = sys, cfg = cfg, base = BASE, run = RUN }), q("n")))
 end
 
 -- auth
@@ -161,10 +174,17 @@ if op == "doctor" then
   return out("200 OK", s)
 end
 
--- remote access set up outside lookout (Tailscale, a Cloudflare Tunnel): read only, for the
--- Settings card (lib/lookout/remote_status.lua; no command lines or tokens in the answer)
+-- remote access: the older read-only answer (lib/lookout/remote_status.lua), and the guided
+-- set-up under /api/remote/* (lib/lookout/remote/api.lua; tokens go in and never come back)
 if op == "remote" then
   return out("200 OK", require("lookout.remote_status").read(sys, {}))
+end
+do
+  local rn = op:match("^remote/([%w_]+)$")
+  if rn then
+    return out(require("lookout.remote.api").handle(rn, method, q, body, { sys = sys, cfg = cfg, base = BASE, run = RUN,
+      spool = sys.lstat(RUN .. "/cmd") ~= nil }))
+  end
 end
 
 -- Insights rollups (see "insights" in lookoutd.lua): the /tmp copy is the freshest
