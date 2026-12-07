@@ -435,9 +435,11 @@ do local ok, err = pcall(I.boot); if not ok then warn("insights boot: ", err) en
 -- runs unprivileged (package install). A name two features claim stops the merge (a code bug).
 -- (not in replay: the golden traces stay as they were)
 local SPOOL = require "lookout.spool"
-local SPATHS, HANDLERS
+local SPATHS, HANDLERS, START
 if not sys.replay then
   SPATHS = SETUPD.paths(cfg)
+  -- the slow ones (spec.background: cloud sync's network calls, setup's steps) run in command-job.lua
+  START = SPOOL.starter({ run = RUN, base = BASE, scriptenv = SCRIPTENV })
   -- remote access: long work starts as remote-job.lua in the background; its tick needs the same object
   local okR, r = pcall(function() return require("lookout.remote.handlers").new({ cfg = cfg, base = BASE, data = DATA, run = RUN, scriptenv = SCRIPTENV }) end)
   if okR then REMOTE = r else warn("remote: ", r) end
@@ -457,7 +459,10 @@ while true do
     if v.tick then ok, err = pcall(v.tick, now()); if not ok then warn((v.name or "vendor") .. ": ", err) end end
   end
   -- the spool before reload(): a rename or block queued from the dashboard shows in this cycle
-  if not sys.replay then ok, err = pcall(SPOOL.process, RUN, HANDLERS); if not ok then warn("spool: ", err) end end
+  if not sys.replay then
+    ok, err = pcall(SPOOL.process, RUN, HANDLERS, { start = START }); if not ok then warn("spool: ", err) end
+    SETUPD.restart_asked(SPATHS)
+  end
   remote_tick()
   reload()
   if not sys.replay then

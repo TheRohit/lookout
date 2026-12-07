@@ -380,11 +380,12 @@ local function saved(o)
   if o.ok and type(o.result) == "table" and o.result.ok == false and not o.result.need_consent then return "400 Bad Request", o.result end
 end
 M.COMMANDS = {
-  sync_apply = { args = { sink = "sink", token = "token?", consents = "consents?" }, reply = saved },
+  -- apply, test and the history read-back talk to the destination: in their own process
+  sync_apply = { args = { sink = "sink", token = "token?", consents = "consents?" }, reply = saved, background = "sync_apply" },
   sync_remove = { args = { id = "sinkid", forget_queue = "bool?" }, reply = saved },
-  sync_test = { args = { sink = "sink", token = "token?" } },
+  sync_test = { args = { sink = "sink", token = "token?" }, background = true },
   -- the Worker's answer as it came, or its status and error
-  sync_history = { args = { from = "date?" }, reply = function(o)
+  sync_history = { args = { from = "date?" }, background = true, reply = function(o)
     if not o.ok or type(o.result) ~= "table" then return nil end
     if o.result.status then return o.result.status, { error = o.result.error } end
     return "200 OK", o.result.answer or {}

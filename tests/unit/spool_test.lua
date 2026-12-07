@@ -247,6 +247,53 @@ T.test("process: handlers, results for the API, failures recorded, unsupported r
   T.eq(spool.process(run, {}), 0, "nothing pending")
 end)
 
+T.test("process: background actions go to their own process (command-job.lua); the cycle does not run them", function()
+  local d, run = fresh()
+  T.writef(d .. "/lookout.conf", ("config lookout 'main'\n\toption profile 'generic'\n\toption run_dir '%s'\n\toption data_dir '%s/data'\n"):format(run, d))
+  -- a webhook nobody listens on: the test fails fast, in the child
+  local sink = { id = "h1", type = "webhook", url = "http://127.0.0.1:9/in" }
+  local bg = spool.submit(run, "sync_test", { sink = sink, token = "s3cret-token" })
+  local fg = spool.submit(run, "rename", { mac = "02:00:5e:00:00:0a", name = "Phone" })
+  local started, ran = {}, {}
+  local real = spool.starter({ run = run, base = d, script = T.ROOT .. "/router/command-job.lua" })
+  local n = spool.process(run, { rename = function() ran[#ran + 1] = "rename"; return {} end,
+                                 sync_test = function() ran[#ran + 1] = "sync_test"; return {} end },
+                         { start = function(r) started[#started + 1] = r.action; return real(r) end })
+  T.eq(n, 2); T.same(started, { "sync_test" }); T.same(ran, { "rename" }, "only the quick one ran in the cycle")
+  T.eq(spool.result(run, fg).ok, true)
+  local r
+  for _ = 1, 100 do r = spool.result(run, bg); if r then break end; sys.sleep(0.1) end
+  T.ok(r, "the background process recorded its result")
+  T.eq(r.action, "sync_test"); T.eq(r.ok, true); T.eq(type(r.result), "table"); T.eq(r.result.ok, false, "nothing listens there")
+  T.eq(#files(run .. "/cmd-done/private"), 0, "the request (with its token) is gone")
+  T.ok(not T.sh("grep -rl s3cret-token " .. q(run) .. " 2>/dev/null"):find("%S"), "the token is nowhere in the run dir")
+  -- a start that cannot hand it over: the cycle runs it after all
+  local id = spool.submit(run, "sync_test", { sink = sink })
+  spool.process(run, { sync_test = function() ran[#ran + 1] = "inline"; return { ok = true } end }, { start = function() return false end })
+  T.eq(ran[#ran], "inline"); T.eq(spool.result(run, id).ok, true)
+end)
+
+T.test("process: a locked background action is refused busy while its process lives", function()
+  local d, run = fresh()
+  local start = spool.starter({ run = run, base = d, script = "/nonexistent/command-job.lua" })
+  os.execute("mkdir -p " .. q(run .. "/cmd-done/private"))
+  T.writef(run .. "/cmd-done/private/sync_apply.lock", "pid " .. sys.getpid())   -- this process: alive
+  local id = spool.submit(run, "sync_apply", { sink = { id = "h1", type = "webhook", url = "https://h.example.test/x" }, token = "t" })
+  spool.process(run, {}, { start = start })
+  T.eq(spool.result(run, id).error, "busy")
+  T.eq(#files(run .. "/cmd-done/private"), 1, "nothing handed over")
+  -- a lock whose process is gone does not block
+  T.writef(run .. "/cmd-done/private/sync_apply.lock", "pid 999999")
+  id = spool.submit(run, "sync_apply", { sink = { id = "h1", type = "webhook", url = "https://h.example.test/x" }, token = "t" })
+  spool.process(run, {}, { start = start })
+  T.eq(spool.result(run, id), nil, "handed over (the script does not exist here, so no answer)")
+  T.eq(T.readf(run .. "/cmd-done/private/sync_apply.lock"), "start " .. id)
+  T.writef(run .. "/cmd-done/private/sync_apply.lock", "start x")   -- just started, no pid yet: busy
+  id = spool.submit(run, "sync_apply", { sink = { id = "h1", type = "webhook", url = "https://h.example.test/x" }, token = "t" })
+  spool.process(run, {}, { start = start })
+  T.eq(spool.result(run, id).error, "busy")
+end)
+
 T.test("process: no spool directory (tarball install as root) is a no-op", function()
   local d = T.tmpdir()
   T.eq(spool.process(d .. "/run", {}), 0)

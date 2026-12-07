@@ -338,7 +338,17 @@ local function refresh()
 end
 refresh()
 local H = SD.handlers({ cfg = cfg, base = base, run = cfg.run_dir, refresh = refresh, report = function() return report end, probes = function() return probes end })
-print(require("lookout.spool").process(cfg.run_dir, H), SD.restart_wanted)
+local SP = require "lookout.spool"
+if os.getenv("BG") then
+  -- as lookoutd in normal mode: the steps run in command-job.lua; wait for its answer
+  local ids = {}
+  local start = SP.starter({ run = cfg.run_dir, base = base, script = os.getenv("REPO") .. "/router/command-job.lua" })
+  local n = SP.process(cfg.run_dir, H, { start = function(r) ids[#ids + 1] = r.id; return start(r) end })
+  for _, id in ipairs(ids) do for _ = 1, 600 do if SP.result(cfg.run_dir, id) then break end; sys.sleep(0.1) end end
+  print(n, #ids, SD.restart_wanted, SD.restart_asked(SD.paths(cfg)))
+else
+  print(SP.process(cfg.run_dir, H), SD.restart_wanted)
+end
 ]]
 
 local function env_api(b, method, name, o)
@@ -355,9 +365,9 @@ local function env_api(b, method, name, o)
   local ok, j = pcall(json.parse, rest or "")
   return tonumber((out:match("^Status: (%d+)"))), ok and j or rest, head or out
 end
-local function collector(b, report_file)
+local function collector(b, report_file, bg)
   local sf = T.tmpdir() .. "/c.lua"; T.writef(sf, COLLECTOR)
-  return T.sh((report_file and ("REPORT_FILE=" .. q(report_file) .. " ") or "") .. "REPO=" .. q(T.ROOT) .. " LOOKOUT_BASE=" .. q(b) .. " lua " .. q(sf) .. " 2>&1")
+  return T.sh((report_file and ("REPORT_FILE=" .. q(report_file) .. " ") or "") .. (bg and "BG=1 " or "") .. "REPO=" .. q(T.ROOT) .. " LOOKOUT_BASE=" .. q(b) .. " lua " .. q(sf) .. " 2>&1")
 end
 
 T.test("api: status and claim (403 left, 429 retry_s, 200 + HttpOnly cookie), POSTs need JSON", function()
@@ -521,6 +531,30 @@ T.test("api: Run setup again with the dashboard key; a failed optional step keep
   c, j = env_api(b, "GET", "apply", { cookie = ck.cookie, query = "job=" .. job })
   T.eq(c, 200); T.eq(j.done, true); T.eq(j.ok, true, json.stringify(j.steps))
   T.eq(dash(), "200")
+end)
+
+T.test("api: Run setup again in normal mode: the steps run in their own process, which asks the collector to restart", function()
+  local b = install("complete")
+  T.writef(b .. "/data/key", "correct-horse-1\n")
+  T.writef(b .. "/run/state.json", '{"schema":2,"devices":[]}')
+  local ck = { cookie = "lookout_key=correct-horse-1" }
+  T.eq((env_api(b, "GET", "detect", ck)), 200)
+  collector(b)
+  local c, j = env_api(b, "GET", "detect", ck); T.eq(c, 200)
+  local d = j.proposal
+  d.interfaces = { { name = "wan", kind = "logical", role = "wan", primary = true, origin = "manual" }, { name = "lan", kind = "logical", role = "lan", origin = "manual" } }
+  d.features = {}
+  local _, sto = env_api(b, "GET", "storage", ck)
+  for _, x in ipairs(sto.candidates) do if x.offered then d.storage.data_dir = x.path; break end end
+  d.server.password = nil
+  c, j = env_api(b, "POST", "apply", { cookie = ck.cookie, body = { draft = d, consents = {}, schedule = {} } })
+  T.eq(c, 200); local job = j.job
+  local out = collector(b, nil, true)
+  T.match(out, "^1\t1\tfalse\ttrue", "handed over; this process did not run setup itself; the restart was asked for: " .. out)
+  c, j = env_api(b, "GET", "apply", { cookie = ck.cookie, query = "job=" .. job })
+  T.eq(c, 200); T.eq(j.done, true); T.eq(j.ok, true, json.stringify(j.steps))
+  T.ok(not sys.exists(b .. "/run/setup/restart"), "the request to restart is taken once")
+  T.eq(#(sys.ls(b .. "/run/cmd-done/private") or {}), 0, "the draft (password and all) is not left behind")
 end)
 
 T.test("api: after setup a setup session only collects the cookie for the job that finished it, briefly", function()

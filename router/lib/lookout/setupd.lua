@@ -20,9 +20,10 @@
 --   * setup mode: while setup is not complete lookoutd records nothing and only runs serve(),
 --     which answers the spool once a second; after the final step it returns "restart" and
 --     lookoutd starts over in normal mode.
---   * normal mode ("Run setup again", a Fix link): lookoutd's main loop passes these handlers
---     (commands.handlers) to spool.process with the ordinary actions; M.restart_wanted asks it
---     to restart.
+--   * normal mode ("Run setup again", a Fix link): lookoutd's spool hands setup_apply, _retry and
+--     _skip to command-job.lua (spec.background), which builds these handlers with its own doctor
+--     run; a finished setup leaves <run>/setup/restart (ask_restart) and lookoutd restarts
+--     (restart_asked). setup_detect still runs in the collector (it refreshes its doctor report).
 --
 --   paths(cfg) -> { dir, inventory, sched, baseline, backup, key, token, web_group }
 --   jobs(paths) -> the job store for setup jobs
@@ -31,6 +32,7 @@
 --     ctx = { cfg, base, run, report = fn, probes = fn, refresh = fn }
 --   serve(ctx) -> "restart" | "stop" | "running" (another collector has the pid file)
 --   due(paths, probes, now)                       the 04:00 dnsmasq restart, when it is time
+--   ask_restart(paths) / restart_asked(paths) -> bool   a setup finished in command-job.lua
 --   health(report, baseline, o) -> { { id, level, text, action? } }  items for the dashboard banner (state.health)
 local sys = require "lookout.sys"
 local json = sys.json
@@ -98,13 +100,23 @@ function M.KINDS.schedule(v)
   if w ~= nil and w ~= "now" and w ~= "04:00" and w ~= "never" then return nil, "schedule" end
   return { dns_restart = w }
 end
--- always the collector's (queue): it has the doctor report and the probes, and it restarts
+-- always the collector's (queue): it has the doctor report and the probes, and it restarts.
+-- In normal mode the steps run in their own process (background; one at a time), which asks the
+-- collector to restart through ask_restart; setup mode (serve) runs them itself.
 M.COMMANDS = {
   setup_detect = { args = {}, queue = true },
-  setup_apply = { args = { job = "job", draft = "draft", consents = "consents?", schedule = "schedule?" }, queue = true },
-  setup_retry = { args = { job = "job" }, queue = true },
-  setup_skip = { args = { job = "job" }, queue = true },
+  setup_apply = { args = { job = "job", draft = "draft", consents = "consents?", schedule = "schedule?" }, queue = true, background = "setup" },
+  setup_retry = { args = { job = "job" }, queue = true, background = "setup" },
+  setup_skip = { args = { job = "job" }, queue = true, background = "setup" },
 }
+
+-- a setup job that ran in command-job.lua finished with "restart": the collector picks it up
+-- (restart_asked, once per cycle) and starts over with the new settings
+function M.ask_restart(p) sys.writef(p.dir .. "/restart", tostring(sys.time())) end
+function M.restart_asked(p)
+  if not M.restart_wanted and sys.exists(p.dir .. "/restart") then sys.remove(p.dir .. "/restart"); M.restart_wanted = true end
+  return M.restart_wanted
+end
 
 function M.handlers(ctx)
   local cfg = ctx.cfg

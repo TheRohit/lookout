@@ -18,7 +18,8 @@
 --                       download_bytes, installed_bytes, estimated, already } | nil, why
 --                     why: no_pkg_manager | offline | no_pkg. opkg lists only the download size: the
 --                     installed size is estimated (OPKG_SIZE_FACTOR times it)
---   p:install(pkgs, { update }) -> output     update: refresh the package lists first
+--   p:install(pkgs, { update, timeout }) -> output   update: refresh the package lists first;
+--                                 timeout: stop it after that many seconds
 --   p:remove(pkgs) -> output
 --   declared(P) -> "openwrt" | "vendor"     what the profile alone says (doctor: which tested entries count)
 --   parse_apk_simulate(text), parse_apk_query(text), parse_opkg_info(text)   pure; tests feed recorded output
@@ -186,6 +187,7 @@ function P_:install(pkgs, o)
   if not self.a.add then return "" end
   local c = self:install_cmd(pkgs)
   if o and o.update then c = self.a.update .. " >/dev/null 2>&1; " .. c end
+  if o and o.timeout and self.sys.run_for then return (self.sys.run_for(c .. " 2>&1", o.timeout)) end
   return self.sys.run(c .. " 2>&1")
 end
 

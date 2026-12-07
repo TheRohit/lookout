@@ -13,12 +13,14 @@
 -- and body. Each feature declares its actions next to its own code:
 --
 --   feature.COMMANDS = { name = { args = { arg = "kind" | "kind?" }, queue = true?,
---                                 reply = fn(outcome) -> status, body ? } }
+--                                 background = true | "lock"?, reply = fn(outcome) -> status, body ? } }
 --   feature.KINDS    = { kind = fn(value) -> clean | nil, why }     argument kinds of its own
 --   feature.handlers(ctx) -> { name = fn(args, req) -> result | nil, why }
 --
 -- queue: the action always goes to the collector, root or not (setup needs the collector's
--- doctor report and restarts it). An outcome is { ok, result, error } or { queued = id }.
+-- doctor report and restarts it). background: from the spool, the collector hands it to its own
+-- process (command-job.lua, spool.starter), so a slow network or package manager never holds up
+-- its cycle; a string names a lock (one at a time). An outcome is { ok, result, error } or { queued = id }.
 --
 --   LIST                       action -> feature module (the fixed allowlist, loaded once)
 --   spec(action) -> spec | nil

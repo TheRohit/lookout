@@ -21,7 +21,12 @@
 --   result(run, id) -> { id, action, ok, error, result, ts } | nil
 --   pending(run, id) -> true while the request waits for the collector (not yet taken)
 --   take(run) -> { { id, action, args } }, rejected   collector side; deletes what it read
---   process(run, handlers) -> n                take, run handlers[action](args, req), record results
+--   process(run, handlers[, o]) -> n           take, run handlers[action](args, req), record results;
+--                                              o.start(req) -> true hands a background action
+--                                              (commands.lua spec.background) to another process
+--   starter{ run, base, scriptenv, script? } -> start   that o.start: command-job.lua <id> in the background
+--   claim(run, id) -> req | nil                command-job.lua: its request (deleted on read)
+--   record(run, id, outcome, action)           write a result (the collector, command-job.lua)
 --   prune(run)                                 drop results older than KEEP_S (the job store's prune)
 local sys = require "lookout.sys"
 local M = {}
@@ -111,6 +116,49 @@ end
 local function record(done, id, ok, err, res, action)
   sys.writef(done .. "/" .. id .. ".json", sys.json.stringify({ id = id, action = action, ok = ok, error = err, result = res, ts = sys.time() }))
 end
+function M.record(run, id, o, action)
+  if not validid(id) then return end
+  local _, done = dirs(run)
+  record(done, id, o.ok, o.error, o.result, action)
+end
+
+-- Long actions (the network, a package manager) run in their own process, command-job.lua, so
+-- the collector's cycle never waits on them. The request (it may hold a token) waits in
+-- <run>/cmd-done/private/ (root only, 0700); command-job.lua takes it and records the result
+-- in cmd-done/ like the collector would. A spec.background that is a string is a lock: one
+-- process of that name at a time (a second request is refused "busy"); true runs any number.
+M.START_S = 30   -- a lock this young whose process has not written its pid yet still counts
+local function store(run) local _, done = dirs(run); return require("lookout.jobs").store({ sys = sys, dir = done }) end
+local function lockpath(run, name) return store(run).pdir .. "/" .. name .. ".lock" end
+local function locked(run, name)
+  local p = lockpath(run, name)
+  local pid = tonumber((sys.readf(p) or ""):match("^pid (%d+)") or "")
+  if pid then return sys.kill(pid, 0) and true or false end
+  local st = sys.stat(p)
+  return st ~= nil and sys.time() - (st.mtime or 0) < M.START_S
+end
+function M.starter(o)
+  local run, base, env = o.run, o.base, o.scriptenv or ""
+  local script = o.script or (base .. "/command-job.lua")
+  return function(r)
+    local spec = require("lookout.commands").spec(r.action)
+    local lock = spec and type(spec.background) == "string" and spec.background or nil
+    if lock and locked(run, lock) then M.record(run, r.id, { ok = false, error = "busy" }, r.action); return true end
+    local S = store(run)
+    if not S:put_secret(r.id, { action = r.action, args = r.args, lock = lock }) then return false end
+    if lock then sys.writef(lockpath(run, lock), "start " .. r.id) end
+    sys.exec(env .. "LOOKOUT_RUN='" .. run .. "' LOOKOUT_BASE='" .. base .. "' lua '" .. script .. "' " .. r.id .. " </dev/null >/dev/null 2>&1 &")
+    return true
+  end
+end
+-- command-job.lua: the request, once (the file is deleted); its lock now names this process
+function M.claim(run, id)
+  local r = store(run):take_secret(id)
+  if type(r) ~= "table" then return nil end
+  if type(r.lock) == "string" and r.lock:match("^[%w_]+$") then sys.writef(lockpath(run, r.lock), "pid " .. sys.getpid()) else r.lock = nil end
+  return r
+end
+function M.release(run, r) if r and r.lock then sys.remove(lockpath(run, r.lock)) end end
 
 function M.prune(run)
   local _, done = dirs(run)
@@ -121,7 +169,7 @@ end
 -- (commands.run: a handler returns a result table (or true), or nil and an error string; it may
 -- raise; an action with no handler is refused with "unsupported"). Returns the number seen.
 local lastprune = 0
-function M.process(run, handlers)
+function M.process(run, handlers, o)
   local cmd, done = dirs(run)
   if not sys.lstat(cmd) then return 0 end   -- no spool (tarball install as root): nothing to do
   local reqs, bad = M.take(run)
@@ -134,8 +182,11 @@ function M.process(run, handlers)
   for _, b in ipairs(bad) do record(done, b.id, false, b.error) end
   local CMD = require "lookout.commands"
   for _, r in ipairs(reqs) do
-    local o = CMD.run(handlers and handlers[r.action], r.args, r)
-    record(done, r.id, o.ok, o.error, o.result, r.action)
+    local spec = CMD.spec(r.action)
+    if not (o and o.start and spec and spec.background and o.start(r)) then
+      local out = CMD.run(handlers and handlers[r.action], r.args, r)
+      record(done, r.id, out.ok, out.error, out.result, r.action)
+    end
   end
   return #reqs + #bad
 end

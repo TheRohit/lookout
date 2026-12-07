@@ -44,6 +44,7 @@ packaging/openwrt/lookout/files/tunnel-run 755 /usr/lib/lookout/tunnel-run      
 # Lua and data
 router/api.lua                            644 /usr/lib/lookout/api.lua           644 api.lua
 router/sink-send.lua                      644 /usr/lib/lookout/sink-send.lua     644 sink-send.lua
+router/command-job.lua                    644 /usr/lib/lookout/command-job.lua   644 command-job.lua
 router/probe.lua                          644 /usr/lib/lookout/probe.lua         644 probe.lua
 router/geohints.txt                       644 /usr/lib/lookout/geohints.txt      644 geohints.txt
 # the data map's database: built by dev/build-geodb.py; a package downloads it (lookout geo update)

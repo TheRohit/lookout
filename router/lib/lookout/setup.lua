@@ -580,12 +580,13 @@ end
 local PROVIDES = { ["tcpdump-mini"] = { "/usr/sbin/tcpdump", "/usr/bin/tcpdump" }, iw = { "/usr/sbin/iw", "/usr/bin/iw" },
                    ["ca-bundle"] = { "/etc/ssl/certs/ca-certificates.crt" }, ["block-mount"] = { "/sbin/block", "/usr/sbin/block" } }
 local function provided(pkg) for _, p in ipairs(PROVIDES[pkg] or {}) do if sys.exists(p) then return true end end end
+M.INSTALL_S, M.DOWNLOAD_S = 600, 300   -- a step that takes longer is stopped and fails
 function STEP.install(ctx, pkg)
   if not ALLOW[pkg] then return "failed", "Not on the list of packages lookout installs." end
   local pl = PL.open({ sys = sys, cfg = ctx.cfg })
   local mgr = pl.manager
   if mgr == "none" then return "failed", "No package manager." end
-  local out = pl:install(pkg, { update = true })
+  local out = pl:install(pkg, { update = true, timeout = M.INSTALL_S })
   if provided(pkg) or pl:installed(pkg) then return "ok", pkg .. " installed." end
   local last = (out:match("([^\n]+)\n*$") or ""):sub(1, 200)
   return "failed", mgr .. " could not install " .. pkg .. (last ~= "" and (": " .. last) or ".") .. " Nothing else was changed."
@@ -598,7 +599,7 @@ function STEP.fw_table(ctx)
   return "ok", fw.NAME == "fw_nft" and "Table inet lookout added (empty)." or "Firewall chain added (empty)."
 end
 function STEP.download_geo(ctx)
-  local out = sys.run("LOOKOUT_BASE='" .. ctx.base .. "' lua '" .. ctx.base .. "/cli.lua' geo update 2>&1")
+  local out = sys.run_for("LOOKOUT_BASE='" .. ctx.base .. "' lua '" .. ctx.base .. "/cli.lua' geo update 2>&1", M.DOWNLOAD_S)
   if out:match("saved") or out:match("verified") or sys.exists(ctx.draft.storage.data_dir .. "/geo.bin") then return "ok", "Map data downloaded, checksum verified." end
   local why = (out:match("lookout: ([^\n]+)") or out:match("([^\n]+)\n*$") or "no answer"):sub(1, 160)
   -- the CLI's own advice (--sha256, --no-verify) is for a person at the shell, not for this page

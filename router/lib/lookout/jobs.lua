@@ -8,7 +8,7 @@
 --     last-<kind>              the last finished job of that kind (when the caller asks for it)
 --   <dir>/private/             root only, 0700: secrets handed to a job (deleted on read)
 --
--- Where a job runs is the caller's business: setup runs its steps inside the collector, remote
+-- Where a job runs is the caller's business: setup runs its steps in the collector (setup mode) or command-job.lua, remote
 -- access in a background process (remote/jobs.lua). Either way the job records the pid of the
 -- process running it, so a job whose process is gone is found out (lost) instead of spinning.
 --
