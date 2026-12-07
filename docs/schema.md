@@ -331,6 +331,76 @@ Check ids: `wan.detect wan.counters lan.segments hosts.neigh hosts.leases hosts.
 wifi.stations flows.table flows.offload dns.source adblock.engine fw.block capture.tool
 mdns.socket crash.pstore geo.db sync.config net.ipv6 sys.ram sys.cpu sys.clock sys.runtime`.
 
+## Reading lookout from another program
+
+This file is the contract for another front end or exporter. Everything goes through one CGI
+endpoint, `/api/x?op=<op>` on the dashboard's port (`lookout url` prints the address).
+
+**Signing in.** Send `POST /api/x?op=login` with the header `X-Lookout: 1` and the body
+`{"key":"<access key>"}` (`lookout key` prints it). The answer sets the cookie `lookout_key`
+(`HttpOnly; SameSite=Strict; Path=/`, a year; `Secure` when the request came through an https
+proxy that sets `X-Forwarded-Proto: https`). Send that cookie with every call. A wrong key
+answers 401 after a one-second delay. `POST op=logout` clears the cookie. Every `POST` needs
+`X-Lookout: 1`, or it is refused with 403 before anything else is looked at. Scripts on the router
+itself can read the key file instead of storing the key elsewhere.
+
+**LuCI hand-off.** `lookout _handoff` (root; `luci-app-lookout` calls it through rpcd as
+`ubus call lookout handoff`) prints `{ port, code }`: a 32-hex code valid for 60 seconds and one
+use. `POST op=login {"handoff":"<code>"}` signs in with it. While setup is unfinished it prints
+`{ setup: true, port, code }` with the setup code instead.
+
+| Op | Method | Answer |
+|---|---|---|
+| `state` | GET | this document, with `you: { ip, mac }` (`&v=1`: schema 1, one release) |
+| `doctor` | GET | the doctor report (below) |
+| `remote` | GET | remote access found on the router (below) |
+| `day&date=YYYY-MM-DD` | GET | one stored day (`days/<date>.json`) |
+| `ins` | GET | insights rollups (`&map=1` from the map page) |
+| `wifi` | GET | saved coverage rooms and the asking device's link |
+| `pcap&mac=` | GET | the last capture, as a `.pcap` file |
+| `login`, `logout` | POST | see above |
+| `rename`, `block`, `unblock`, `capture` | POST | `{ mac, ... }` → `{ ok }` |
+| `adblock`, `adblock_update`, `adblock_allow` | POST | ad blocker switch, list update, allowlist |
+| `features` | POST | `{ per_device_domains }` |
+| `wifi_save`, `wifi_del` | POST | coverage rooms |
+
+Errors are `{ "error": "<text>" }` with a 4xx or 5xx status. `503 {"error":"collector not running"}`
+means the collector has not written `state.json` (setup unfinished, or stopped).
+
+### Remote access (`op=remote`)
+
+Read only: Tailscale and a Cloudflare Tunnel that were set up outside lookout
+(`lib/lookout/remote_status.lua`). Command lines, tokens, auth URLs and the tailnet owner are never
+included.
+
+```
+{ managed: false,
+  tailscale:  { installed, running, state?: Running|NeedsLogin|NeedsMachineAuth|Stopped|Starting|NoState,
+                name?, ip4?, ip6?, version?, rss_kb? },
+  cloudflare: { installed, running, connections?, version?, rss_kb? } }
+```
+
+`connections` is cloudflared's open links to Cloudflare's edge (normally 4), from its metrics
+endpoint (`127.0.0.1:20241` to `:20245`); absent when that endpoint is off.
+
+### The router report (`lookout doctor --report`)
+
+A file people attach to a GitHub issue so a maintainer can add their router
+([docs/profiles.md](profiles.md)). Version 1:
+
+```
+{ lookout_report: 1, lookout: "<version>", generated: "YYYY-MM-DD", redacted: true,
+  redaction: { macs, ipv4, ipv6, names, ssids, domains, secrets },   (counts of replaced values)
+  doctor: <the doctor report, redacted>,
+  inputs: { "cmd/<command, as a replay file name>": "<output>", "fs/<path>": "<contents>", "fs/<dir>/": "" },
+  dropped?: <items left out over the 1 MB limit> }
+```
+
+`inputs` uses the replay fixture layout (`lib/lookout/replay.lua`), so
+`dev/report-to-fixture.lua` unpacks it into `tests/fixtures/<id>/`. lookout's own files
+(key, setup code, tokens, device names, DNS logs) and `/etc/shadow`, `/etc/passwd`,
+`/etc/dropbear` are never read into it.
+
 ## Example
 
 The Airtel fixture after a 9-tick loop (`tests/golden/airtel-v2/loop/run/state.json`), arrays
@@ -588,3 +658,4 @@ cut to two entries and number series to four, keys reordered for reading, `you` 
 | 2 | 3 (2026-12-07) | This document. |
 | 2 | 3 + 5 integration (2026-12-07) | Fields added, no version change: `features`, `wans[]`, wired `link.port` with `rate_src: "port"`, segment roles. |
 | 2 | 8 (2026-12-07) | Fields added, no version change: `wan.home_cc`, `app_bytes`, `devices[].app_bytes`, `router.storage[].mode` / `fallback`, `router.self.write_budget_bytes`, `caps.flow_bytes.measured`, `adblock.link`, `health` items `storage_missing` and `write_budget`, `dns.source` `adguard`, `rate_src` `flows` / `nlbwmon` in use. |
+| 2 | 9 (2026-12-07) | No change to the state document. API: `op=login`, `op=logout`, `op=remote`, `X-Lookout: 1` on every POST; router report version 1. |

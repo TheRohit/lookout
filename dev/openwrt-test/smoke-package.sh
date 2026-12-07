@@ -4,8 +4,12 @@
 # ubusd, procd and logd are started first: procd acts as a plain service manager when it is not
 # PID 1, so the real init script, uci-defaults and package scripts run as on a router. There is
 # no netifd, so the "lan" listen address cannot be resolved; the test uses 127.0.0.1.
-# Setup codes and keys are masked in the output.
+# Setup codes and keys are masked in the output. lookout-icons and luci-app-lookout are taken
+# from the same directory when they are there (dev/build-packages.sh builds all three).
 PKG=$1
+DIR=$(dirname "$PKG")
+ICONS=$(ls "$DIR"/lookout-icons[-_][0-9]* 2>/dev/null | head -n 1)
+LUCI=$(ls "$DIR"/luci-app-lookout[-_][0-9]* 2>/dev/null | head -n 1)
 fails=0; passes=0
 ok() { echo "  ok    $*"; passes=$((passes + 1)); }
 bad() { echo "  FAIL  $*"; fails=$((fails + 1)); }
@@ -14,6 +18,11 @@ mask() { sed -e 's/[0-9a-f]\{32\}/<setup-code>/g' -e 's/[0-9a-f]\{24\}/<key>/g';
 step() { echo; echo "== $*"; }
 inst() { case "$PKG" in *.apk) apk add --allow-untrusted "$PKG" ;; *) opkg install "$PKG" ;; esac; }
 rem() { case "$PKG" in *.apk) apk del lookout ;; *) opkg remove lookout ;; esac; }
+add() { case "$1" in *.apk) apk add --allow-untrusted "$1" ;; *) opkg install "$1" ;; esac; }
+del() { case "$PKG" in *.apk) apk del "$@" ;; *) opkg remove "$@" ;; esac; }
+J='Content-Type: application/json'
+login() { curl -s -o /dev/null -w '%{http_code}' -X POST -H "$J" -H 'X-Lookout: 1' -d "$1" 'http://127.0.0.1:8080/api/x?op=login'; }
+hcode() { sed -n 's/.*"code": *"\([0-9a-f]*\)".*/\1/p'; }
 proc() { ps w | grep -v grep | grep "$1"; }
 owner() { ls -ld "$1" | awk '{print $1 " " $3 ":" $4}'; }
 code() { curl -s -o /dev/null -w '%{http_code}' "$@"; }
@@ -56,13 +65,24 @@ lookout key --new >/dev/null
 K=$(lookout key)
 check "key file root:lookout 0640" [ "$(owner /srv/lookout/key)" = "-rw-r----- root:lookout" ]
 check "api.lua with the key, before setup: 503 collector not running" eval "curl -s -b lookout_key=$K 'http://127.0.0.1:8080/api/x?op=state' | grep -q 'collector not running'"
+
+step "sign-in: HttpOnly cookie, X-Lookout header"
+check "a POST a cross-site form could send (text/plain, no X-Lookout) is refused (403)" [ "$(code -X POST -H 'Content-Type: text/plain' -d "{\"key\":\"$K\"}" 'http://127.0.0.1:8080/api/x?op=login')" = 403 ]
+check "a wrong key: 401" [ "$(login '{"key":"nope"}')" = 401 ]
+HDR=$(curl -s -D - -o /dev/null -X POST -H "$J" -H 'X-Lookout: 1' -d "{\"key\":\"$K\"}" 'http://127.0.0.1:8080/api/x?op=login' | tr -d '\r')
+echo "$HDR" | grep -i '^set-cookie' | mask | sed 's/^/    /'
+check "op=login sets lookout_key as HttpOnly, SameSite=Strict" eval 'echo "$HDR" | grep -qi "^set-cookie: lookout_key=.*; HttpOnly; SameSite=Strict"'
+check "lookout _handoff during setup gives the setup code" eval 'lookout _handoff | grep -q "\"setup\":true" && [ "$(lookout _handoff | hcode)" = "$(cat /etc/lookout/setup-token)" ]'
+check "icons.js is not part of lookout: 404, the page draws initials" [ "$(code http://127.0.0.1:8080/icons.js)" = 404 ]
+check "index.html asks for icons.js at its plain address" eval 'curl -s http://127.0.0.1:8080/ | grep -q "src=\"icons.js\""'
 check "run dir: cmd/ lookout 0750, cmd-done/ root:lookout 0750" eval '[ "$(owner /tmp/lookout/cmd)" = "drwxr-x--- lookout:lookout" ] && [ "$(owner /tmp/lookout/cmd-done)" = "drwxr-x--- root:lookout" ]'
 
 step "lookout CLI"
 lookout version
 lookout status | mask
 echo "  -- lookout doctor"; lookout doctor 2>&1 | mask; echo "  (exit $?)"
-check "doctor degrades with a clear message while lib/lookout/doctor.lua is missing" eval 'lookout doctor 2>&1 | grep -q "not part of this build yet"'
+check "doctor runs and names the router" eval 'lookout doctor 2>&1 | grep -q "router\\|Router"'
+check "doctor --report is redacted JSON" eval 'lookout doctor --report 2>/dev/null | grep -q "\"redacted\": *true"'
 echo "  -- lookout setup"; lookout setup | mask
 check "setup --show-token prints the code" eval '[ "$(lookout setup --show-token)" = "$(cat /etc/lookout/setup-token)" ]'
 echo "  -- lookout logs -n 3"; lookout logs -n 3 | mask
@@ -89,6 +109,39 @@ check "collector runs as root, niced" eval 'proc lookoutd.lua | grep -q "^ *[0-9
 check "api.lua serves state.json (200, JSON with you=127.0.0.1)" eval "curl -s -b lookout_key=$K 'http://127.0.0.1:8080/api/x?op=state' | grep -Eq '^\\{\"you\":(\\{\"ip\":)?\"127\\.0\\.0\\.1\"'"
 check "uhttpd kept running across the reload" eval 'proc "uhttpd -f" | grep -q "lookout .*-p 127.0.0.1:8080"'
 lookout status | mask
+
+step "LuCI hand-off (lookout _handoff, then op=login {handoff})"
+C=$(lookout _handoff | hcode)
+check "a 32-hex code in a 0700 directory the web user owns" eval '[ ${#C} = 32 ] && [ "$(owner /tmp/lookout/handoff)" = "drwx------ lookout:lookout" ] && test -f /tmp/lookout/handoff/$C'
+check "the code signs in once (200)" [ "$(login "{\"handoff\":\"$C\"}")" = 200 ]
+check "and not twice (401)" [ "$(login "{\"handoff\":\"$C\"}")" = 401 ]
+
+if [ -n "$ICONS" ]; then
+  step "lookout-icons ($(basename "$ICONS"))"
+  add "$ICONS" 2>&1 | tail -n 2
+  check "icons.js served (200) after installing the pack, no restart" [ "$(code http://127.0.0.1:8080/icons.js)" = 200 ]
+  check "icons.js defines LOOKOUT_APPS" eval 'curl -s http://127.0.0.1:8080/icons.js | grep -q "window.LOOKOUT_APPS"'
+  del lookout-icons >/dev/null 2>&1
+  check "removing the pack: 404 again" [ "$(code http://127.0.0.1:8080/icons.js)" = 404 ]
+else
+  echo "  (no lookout-icons package next to $PKG)"
+fi
+if [ -n "$LUCI" ]; then
+  step "luci-app-lookout ($(basename "$LUCI"))"
+  add "$LUCI" 2>&1 | tail -n 2
+  check "menu entry Status → lookout (valid JSON)" eval 'jsonfilter -i /usr/share/luci/menu.d/luci-app-lookout.json -e "@[\"admin/status/lookout\"].action.path" | grep -qx lookout/dashboard'
+  check "ACL grants ubus lookout.handoff only" eval '[ "$(jsonfilter -i /usr/share/rpcd/acl.d/luci-app-lookout.json -e "@[\"luci-app-lookout\"].write.ubus.lookout[*]")" = handoff ]'
+  check "LuCI view installed" test -s /www/luci-static/resources/view/lookout/dashboard.js
+  check "rpcd plugin lists handoff" eval '/usr/libexec/rpcd/lookout list | grep -q handoff'
+  proc /sbin/rpcd >/dev/null || { rpcd >/dev/null 2>&1 & sleep 2; }
+  C=$(ubus call lookout handoff 2>/dev/null | hcode)
+  check "ubus call lookout handoff gives a code (rpcd, as root)" [ ${#C} = 32 ]
+  check "that code signs in to the dashboard" [ "$(login "{\"handoff\":\"$C\"}")" = 200 ]
+  del luci-app-lookout >/dev/null 2>&1
+  check "removed cleanly" eval '[ ! -e /usr/libexec/rpcd/lookout ] && [ ! -e /usr/share/luci/menu.d/luci-app-lookout.json ]'
+else
+  echo "  (no luci-app-lookout package next to $PKG)"
+fi
 
 step "command spool (library; the collector hook is wired at merge)"
 cat > /tmp/spool.lua <<'EOF'

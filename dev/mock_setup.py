@@ -495,7 +495,8 @@ def route(h, setup, method, path, query, body_fn, dash_ok):
     has_sess = sess in setup.sessions
     name = path[len('/api/setup/'):]
     if name == 'status': return h.j(200, setup.status(has_sess, dash_ok))
-    if method == 'POST' and h.headers.get('X-Lookout') != '1': return h.j(403, {'error': 'missing X-Lookout header'})
+    # like api.lua (phase 9): X-Lookout: 1 or a JSON content type (uhttpd does not pass X-Lookout to CGI)
+    if method == 'POST' and h.headers.get('X-Lookout') != '1' and not (h.headers.get('Content-Type') or '').lower().startswith('application/json'): return h.j(403, {'error': 'header'})
     if name == 'claim' and method == 'POST':
         r = setup.claim((body_fn() or {}).get('token', ''))
         if r[0] == 200: return h.j(200, r[1], {'Set-Cookie': f'lookout_setup={r[2]}; Path=/; HttpOnly; SameSite=Strict'})

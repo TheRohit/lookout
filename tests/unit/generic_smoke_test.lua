@@ -19,7 +19,7 @@ T.test("lookoutd --oneshot on generic-synthetic (v2, and v1 built from it)", fun
   T.eq(s.lan.segments[1].ip4, "192.168.1.1")
   T.eq(#s.radios, 2)
   T.eq(s.radios[1].id, "radio0"); T.eq(s.radios[1].bss[1].ifname, "phy0-ap0")
-  T.eq(s.caps.profile, "generic")
+  T.eq(s.caps.profile, "jiorouter-ax6000-jidu6101")   -- registry-only profile: generic behaviour
   T.eq(s.caps.wifi.ok, true); T.eq(s.caps.wifi.src, "hostapd+iw")
   T.eq(s.wan.kind, "pppoe"); T.eq(s.wan.phys_ifname, "wan")
   T.eq(s.features.per_device_domains, false)

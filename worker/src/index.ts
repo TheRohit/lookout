@@ -1,10 +1,12 @@
 // lookout history: GET /lt/hello  -> { n, first, last, router, routers }   (is the cloud copy reachable, how far back)
 //                  GET /lt/days?from=YYYY-MM-DD -> { days: { "YYYY-MM-DD": <day> }, out: [outages] }
-// The router uploads one row per finished day to Turso (collector.lua, insx.cloud). Cloudflare
-// Access guards the whole hostname; the Worker checks the Access token again before reading.
-// Table layout (plan 17.5): layout 2 (meta.layout = 2) has a router column; every query is then
-// filtered to one router: ?router=<id>, else LOOKOUT_ROUTER, else the router with the newest day.
-// Layout 1 (no meta table) has one router's rows only and is read as before.
+// The router uploads one row per finished day to Turso (the collector's cloud sync). Cloudflare
+// Access guards the whole hostname; the Worker checks the Access token again before reading, and
+// refuses to serve anything until ACCESS_TEAM and ACCESS_AUD are set. See README.md.
+//
+// Several routers can share one database: newer uploads carry a `router` column. LOOKOUT_ROUTER
+// picks one; when it is empty and only one router is present, that one is used. Tables from
+// before the column existed are read whole.
 interface Env { TURSO_URL: string; TURSO_TOKEN: string; ACCESS_TEAM: string; ACCESS_AUD: string; LOOKOUT_ROUTER?: string }
 type Cell = { type: string; value?: string };
 
@@ -55,55 +57,60 @@ async function query(env: Env, sql: string, args: string[] = []) {
   return res.response!.result.rows.map(row => row.map(c => c.value ?? null));
 }
 
-/* ---------- layout and router ---------- */
-let layoutAt = 0, layoutV = 1;
-async function layout(env: Env) {
-  if (Date.now() - layoutAt < 300e3) return layoutV;
-  try {
-    const [r] = await query(env, "SELECT v FROM meta WHERE k = 'layout'");
-    layoutV = Number(r?.[0] || 1) >= 2 ? 2 : 1;
-  } catch { layoutV = 1; }   // no meta table: layout 1
-  layoutAt = Date.now();
-  return layoutV;
+/* ---------- which router (the `router` column; absent in tables from before it existed) ---------- */
+// null: an old table without the column. Otherwise the router ids found.
+let idCache: { at: number; ids: string[] | null } | null = null;   // per isolate, five minutes
+async function routerIds(env: Env): Promise<string[] | null> {
+  if (idCache && Date.now() - idCache.at < 300e3) return idCache.ids;
+  let ids: string[] | null;
+  try { ids = (await query(env, "SELECT DISTINCT router FROM days WHERE router IS NOT NULL ORDER BY router LIMIT 50")).map(r => String(r[0])); }
+  catch (e) {
+    const m = (e as Error).message;
+    if (/no such table/i.test(m)) ids = [];          // nothing uploaded yet
+    else if (/no such column/i.test(m)) ids = null;
+    else throw e;
+  }
+  idCache = { at: Date.now(), ids };
+  return ids;
 }
+// the WHERE clause and its argument for this Worker's router, or an error to answer with.
+// ?router=<id> (phase 8) picks one for this request, else LOOKOUT_ROUTER, else the only one.
 const ROUTER_ID = /^[\w.-]{1,64}$/;
-async function routers(env: Env) {
-  return (await query(env, "SELECT router, max(day) AS last FROM days GROUP BY router ORDER BY last DESC")).map(r => String(r[0]));
+async function scope(env: Env, u: URL) {
+  const ask = u.searchParams.get("router");
+  if (ask !== null && !ROUTER_ID.test(ask)) return { ids: null, error: "router=<id>", status: 400 };
+  const ids = await routerIds(env), want = (ask || env.LOOKOUT_ROUTER || "").trim();
+  if (ids === null) return { ids, where: "", args: [] as string[], router: null };
+  const router = want || (ids.length === 1 ? ids[0] : "");
+  if (!router && ids.length > 1) return { ids, error: "several routers share this database: set LOOKOUT_ROUTER to one of them", status: 409 };
+  return { ids, where: router ? " AND router = ?" : "", args: router ? [router] : [], router: router || null };
 }
-async function pick(env: Env, u: URL, all?: string[]) {
-  const want = u.searchParams.get("router") || env.LOOKOUT_ROUTER || "";
-  if (want) return ROUTER_ID.test(want) ? want : null;
-  return (all || await routers(env))[0] || "";
-}
+
+// placeholders from wrangler.jsonc or an unset variable: the template does not run without Access
+const unset = (v?: string) => !v || /example|<|your-/i.test(v);
 
 export default {
   async fetch(req: Request, env: Env): Promise<Response> {
     const u = new URL(req.url);
+    if (unset(env.ACCESS_TEAM) || unset(env.ACCESS_AUD)) return json({ error: "ACCESS_TEAM and ACCESS_AUD are not set: this Worker only runs behind Cloudflare Access (see worker/README.md)" }, 500);
     if (req.method !== "GET") return json({ error: "method" }, 405);
     if (!await accessOk(req, env)) return json({ error: "forbidden" }, 403);
     try {
-      const v2 = await layout(env) === 2;
       if (u.pathname === "/lt/hello") {
-        if (!v2) {
-          const [r] = await query(env, "SELECT count(*), min(day), max(day) FROM days");
-          return json({ n: Number(r?.[0] || 0), first: r?.[1] || null, last: r?.[2] || null });
-        }
-        const all = await routers(env), rid = await pick(env, u, all);
-        if (rid === null) return json({ error: "router" }, 400);
-        const [r] = await query(env, "SELECT count(*), min(day), max(day) FROM days WHERE router = ?", [rid]);
-        return json({ n: Number(r?.[0] || 0), first: r?.[1] || null, last: r?.[2] || null, router: rid || null, routers: all });
+        const sc = await scope(env, u);
+        if ("error" in sc) return json({ error: sc.error, routers: sc.ids }, sc.status);
+        if (sc.ids !== null && !sc.ids.length && !sc.router) return json({ n: 0, first: null, last: null, router: null, routers: [] });
+        const [r] = await query(env, "SELECT count(*), min(day), max(day) FROM days WHERE 1 = 1" + sc.where, sc.args);
+        return json({ n: Number(r?.[0] || 0), first: r?.[1] || null, last: r?.[2] || null, router: sc.router, routers: sc.ids || [] });
       }
       if (u.pathname === "/lt/days") {
         const from = u.searchParams.get("from") || "";
         if (!/^\d{4}-\d{2}-\d{2}$/.test(from)) return json({ error: "from=YYYY-MM-DD" }, 400);
+        const sc = await scope(env, u);
+        if ("error" in sc) return json({ error: sc.error, routers: sc.ids }, sc.status);
+        if (sc.ids !== null && !sc.ids.length && !sc.router) return json({ days: {}, out: [] });
         const days: Record<string, unknown> = {}, out: unknown[] = [];
-        let rows: (string | null)[][];
-        if (v2) {
-          const rid = await pick(env, u);
-          if (rid === null) return json({ error: "router" }, 400);
-          rows = await query(env, "SELECT day, j FROM days WHERE router = ? AND day >= ? ORDER BY day LIMIT 400", [rid, from]);
-        } else rows = await query(env, "SELECT day, j FROM days WHERE day >= ? ORDER BY day LIMIT 400", [from]);
-        for (const [day, j] of rows) {
+        for (const [day, j] of await query(env, "SELECT day, j FROM days WHERE day >= ?" + sc.where + " ORDER BY day LIMIT 400", [from, ...sc.args])) {
           try { const d = JSON.parse(j as string); if (Array.isArray(d.out)) out.push(...d.out); delete d.out; days[day as string] = d; } catch { /* skip a bad row */ }
         }
         return json({ days, out });

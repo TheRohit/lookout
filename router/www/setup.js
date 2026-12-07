@@ -17,7 +17,8 @@
                           The code is 128 bits as 26 Crockford base32 characters, printed in
                           groups of 5 (7kq2m-9xd4w-fpr3t-zh8cn-v6jep2); case, dashes and spaces
                           are ignored, and O/I/L read as 0/1/1. Checked here for length first.
-   - Every POST carries X-Lookout: 1 (section 10).
+   - Every POST carries Content-Type: application/json and X-Lookout: 1 (section 10). uhttpd does not
+     pass X-Lookout to CGI, so the server accepts either; the JSON content type is what it relies on.
    - GET  detect[?refresh=1]  the doctor report. Added per check: `label` (row title, worded by
                           doctor_text.lua like `summary`) and optional `detail`; added at the top:
                           `total` (number of checks, for progress while `running`) and, once

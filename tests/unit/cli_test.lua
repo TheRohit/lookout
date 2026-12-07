@@ -153,3 +153,27 @@ T.test("doctor: a doctor.lua that fails to load is reported, basic checks still 
   local o = cli(d, "doctor")
   T.match(o, "detection engine failed to load"); T.match(o, "basic checks:")
 end)
+
+T.test("_handoff: the setup code during setup, then a one-time sign-in code api.lua accepts", function()
+  local d = base()
+  local json = require "luci.jsonc"
+  cli(d, "_init-token")
+  local o, rc = cli(d, "_handoff")
+  local j = json.parse(o)
+  T.eq(rc, 0); T.eq(j.setup, true); T.eq(j.port, 8099)
+  T.eq(j.code .. "\n", T.readf(d .. "/data/setup-token"), "the setup code, for the wizard")
+  -- setup finished: no key yet, then a key
+  T.writef(d .. "/lookout.conf", (T.readf(d .. "/lookout.conf"):gsub("option state 'new'", "option state 'complete'")))
+  o, rc = cli(d, "_handoff")
+  T.eq(rc, 1); T.match(json.parse(o).error, "no access key")
+  cli(d, "key --new")
+  o, rc = cli(d, "_handoff")
+  j = json.parse(o)
+  T.eq(rc, 0); T.eq(j.port, 8099); T.match(j.code, "^%x+$"); T.eq(#j.code, 32)
+  T.ok(T.readf(d .. "/run/handoff/" .. j.code), "code file written")
+  T.eq(T.sh("ls -ld " .. q(d .. "/run/handoff") .. " | cut -c1-10"), "drwx------\n")
+  local login = T.sh("cd " .. q(d) .. " && echo '{\"handoff\":\"" .. j.code .. "\"}' > body && env -i PATH=$PATH LOOKOUT_BASE=" .. q(d) ..
+    " REQUEST_METHOD=POST QUERY_STRING=op=login HTTP_X_LOOKOUT=1 CONTENT_LENGTH=" .. (#j.code + 15) .. " lua " .. q(REPO .. "/router/api.lua") .. " < body")
+  T.match(login, "^Status: 200 OK"); T.match(login, "HttpOnly")
+  T.eq(T.readf(d .. "/run/handoff/" .. j.code), nil, "used once")
+end)

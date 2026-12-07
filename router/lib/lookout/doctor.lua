@@ -41,9 +41,11 @@ local function rel_version(s)
   return tonumber(a), tonumber(b)
 end
 
--- package manager command for a fix, or nil on vendor firmware (nothing can be installed)
+-- package manager command for a fix, or nil on vendor firmware (nothing can be installed).
+-- Vendor firmware: a profile that is not generic and does not extend it.
+local vendor_fw = false
 local function pkg(router, name)
-  if router.profile.id ~= "generic" then return nil end
+  if vendor_fw then return nil end
   local a = rel_version(router.release_version)
   if not a then return nil end
   return (a >= 25 and "apk add " or "opkg install ") .. name
@@ -68,23 +70,23 @@ end
 ------------------------------------------------------------------ identity
 local function trim(s) s = s and s:match("^%s*(.-)%s*$"); return s ~= "" and s or nil end
 
-local function rule_matches(rule, r)
-  for k, want in pairs(rule) do
-    local have = r[k]
-    if have == nil then return false end
-    if k == "board_name" then if have ~= want then return false end
-    elseif not tostring(have):find(want) then return false end
-  end
-  return true
-end
-
 -- a profile's `match`: a function (vendor firmware) or a list of declarative rules (16.11)
 local function profile_matches(p, r)
   if type(p.match) == "function" then local ok, yes = pcall(p.match, sys); return ok and yes and "match" or nil end
-  if type(p.match) == "table" then
-    for _, rule in ipairs(p.match) do if rule_matches(rule, r) then return next(rule) end end
+  return require("lookout.config").match_rules(p.match, r)
+end
+
+-- "exact" needs a tested entry for this firmware family: the same OpenWrt major.minor for an
+-- OpenWrt profile, any entry for vendor firmware (a profile without firmware.openwrt)
+local function tested_here(P, r)
+  if not P.tested or #P.tested == 0 then return false end
+  if not (P.firmware and P.firmware.openwrt) then return true end
+  local mm = tostring(r.release_version or ""):match("^(%d+%.%d+)")
+  if not mm then return false end
+  for _, t in ipairs(P.tested) do
+    if (t.status == nil or t.status == "works") and tostring(t.firmware or ""):find(mm, 1, true) then return true end
   end
-  return nil
+  return false
 end
 
 function M.identity(cfg, sys_p)
@@ -112,12 +114,13 @@ function M.identity(cfg, sys_p)
   local matched_by = id ~= "generic" and ((cfg.src and cfg.src.profile == "auto") and profile_matches(P, r) or "config") or nil
   local confidence
   if id ~= "generic" then
-    confidence = (P.tested and #P.tested > 0) and "exact" or "family"
+    confidence = tested_here(P, r) and "exact" or "family"
   else
     local a, m = rel_version(r.release_version)
     -- registry-only profiles (data, no code) that claim this family of hardware
-    for _, pid in ipairs(require("lookout.config").PROFILES) do
-      local q = require("lookout.config").profile(pid)
+    local C = require "lookout.config"
+    for _, pid in ipairs(C.PROFILES) do
+      local q = C.profile(pid)
       if q and q.family and q.family.target and r.target and r.target == q.family.target then confidence = "family"; break end
     end
     if not confidence then
@@ -148,6 +151,8 @@ function M.run(ctx)
   local cfg = ctx.cfg
   local probes, dets, names = caps.select(ctx)
   local router = M.identity(cfg, probes.system)
+  local P = cfg.P or {}
+  vendor_fw = router.profile.id ~= "generic" and P.extends ~= "generic"
   local checks = {}
   local function add(c) checks[#checks + 1] = c; return c end
   local function safe(fn, ...) local ok, a, b = pcall(fn, ...); if ok then return a, b end; return nil, "error" end

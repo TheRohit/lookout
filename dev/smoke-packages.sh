@@ -22,7 +22,7 @@ for v in $VERS; do
     24.10) img=lookout-test:24.10.4; plat="--platform linux/aarch64_generic" ;;
     *) echo "unknown OpenWrt version $v" >&2; exit 2 ;;
   esac
-  pkg=$(ls dist/packages/$v/lookout*.apk dist/packages/$v/lookout*.ipk 2>/dev/null | head -n 1)
+  pkg=$(ls dist/packages/$v/lookout[-_][0-9]*.apk dist/packages/$v/lookout[-_][0-9]*.ipk 2>/dev/null | head -n 1)
   [ -n "$pkg" ] || { echo "no package in dist/packages/$v (run dev/build-packages.sh $v)"; rc=1; continue; }
   docker image inspect "$img" >/dev/null 2>&1 || LOOKOUT_IMAGES=$img dev/test.sh nothing-matches >/dev/null 2>&1
   echo "== $img: $(basename "$pkg")"

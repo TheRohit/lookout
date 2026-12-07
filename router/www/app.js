@@ -161,8 +161,10 @@ dlg.addEventListener('close', () => fin(null));
 dlg.addEventListener('mousedown', e => { if (e.target === dlg) fin(null); });
 
 /* ---------- API ---------- */
+// Sign-in: POST op=login sets an HttpOnly cookie, so page scripts never hold the key. Every POST
+// carries X-Lookout: 1, which a form on another site cannot send (api.lua refuses POSTs without it).
 async function api(op, body) {
-  const opt = body ? { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) } : {};
+  const opt = body ? { method: 'POST', headers: { 'Content-Type': 'application/json', 'X-Lookout': '1' }, body: JSON.stringify(body) } : {};
   const r = await fetch(`${API}?op=${op}`, { cache: 'no-store', credentials: 'same-origin', ...opt });
   if (r.status === 401) { showKey(keyTried ? 'That key was not accepted. Check it and try again.' : ''); throw new Error('key'); }
   const j = await r.json().catch(() => ({}));
@@ -174,12 +176,26 @@ function showKey(err) {
   const was = $('keybox').hidden; $('keybox').hidden = false; $('app').inert = true; $('keyerr').textContent = err || '';
   if (was || err) setTimeout(() => { $('keyin').focus(); $('keyin').select(); }, 50);
 }
-$('keyform').addEventListener('submit', e => {
+async function login(body) {
+  const r = await fetch(`${API}?op=login`, { method: 'POST', cache: 'no-store', credentials: 'same-origin', headers: { 'Content-Type': 'application/json', 'X-Lookout': '1' }, body: JSON.stringify(body) });
+  const j = await r.json().catch(() => ({}));
+  if (!r.ok) throw new Error(r.status === 401 ? 'key' : (j.error || r.status));
+}
+$('keyform').addEventListener('submit', async e => {
   e.preventDefault(); const k = $('keyin').value.trim();
   if (!k) { $('keyerr').textContent = 'Enter the access key.'; return $('keyin').focus(); }
-  document.cookie = `lookout_key=${encodeURIComponent(k)}; path=/; max-age=31536000; SameSite=Strict`;
-  keyTried = true; $('keyerr').textContent = ''; $('keybox').hidden = true; $('app').inert = false; poll();
+  $('keyerr').textContent = 'Checking…';
+  try { await login({ key: k }); }
+  catch (err) { $('keyerr').textContent = err.message === 'key' ? 'That key was not accepted. Check it and try again.' : `Could not sign in: ${err.message === 'Failed to fetch' ? 'the router is not answering' : err.message}`; return $('keyin').select(); }
+  $('keyin').value = ''; $('keyerr').textContent = ''; $('keybox').hidden = true; $('app').inert = false; poll();
 });
+// LuCI's Status → lookout opens the page with a one-time code in the fragment (luci-app-lookout)
+const luciCode = (location.hash.match(/^#luci=([0-9a-f]{32})$/) || [])[1];
+if (luciCode) {
+  history.replaceState(null, '', location.pathname + location.search);
+  login({ handoff: luciCode }).then(() => { $('keybox').hidden = true; $('app').inert = false; poll(); },
+    () => showKey('The sign-in link from LuCI has expired. Open lookout from LuCI again, or enter the key.'));
+}
 
 const setLive = (bad, txt) => { const l = $('live'); if (l.dataset.s === txt) return; l.dataset.s = txt; l.className = 'pill' + (bad ? ' bad' : ''); l.innerHTML = '<span class="d"></span>' + txt; };
 async function poll() {
@@ -990,7 +1006,7 @@ async function setSites(on) {
   drawSettings();
 }
 function drawSettings() {
-  drawAdSettings(); drawTheme();
+  drawAdSettings(); drawTheme(); loadRemote();
   const r = D.router, g = ssh(), down = g && g.ok === false, s = D.sync, bad = s && s.on && s.err, log = D.has('dns'), son = sitesOn();
   const sh = !g ? ['off', 'Not checked yet', ''] : down ? ['drop', g.iface && g.iface !== 'LAN' ? 'Switched off' : 'Not answering', '']
     : ['ok', `On for the LAN, port ${g.port || 22}${g.listening ? ', answering' : ''}`, `Checked ${ago(g.checked)}.`];
@@ -1011,6 +1027,31 @@ function drawSettings() {
   put('bNote', l.length ? plural(l.length, 'device') : '');
   put('bList', l.map(d => `<li><span class="who"><span class="sq">${devIcon(d, 16)}</span><span><span class="dm">${esc(d._c.label)}</span><small class="sen">${esc(d.mac)}</small></span></span><button class="btn2 ghost" data-dev="${esc(d.mac)}" aria-label="Open ${esc(d._c.label)} in Devices">Open</button></li>`).join(''));
   $('bList').hidden = !l.length; $('bNone').hidden = !!l.length;
+}
+
+/* ---------- Settings → Remote access: Tailscale / Cloudflare Tunnel found on the router (op=remote, read only) ---------- */
+const REMOTE = { at: 0, r: null, err: '' };
+const GUIDE = 'https://github.com/TheRohit/lookout/blob/main/docs/remote-access.md';
+function loadRemote() {
+  if (Date.now() - REMOTE.at < 30000) return drawRemote();
+  REMOTE.at = Date.now();
+  api('remote').then(r => { REMOTE.r = r; REMOTE.err = ''; drawRemote(); }, e => { REMOTE.err = e.message === 'key' ? '' : 'The router did not answer.'; drawRemote(); });
+}
+function drawRemote() {
+  const r = REMOTE.r;
+  if (!r) { if (REMOTE.err) put('sRemote', sRow('Remote access', `<span class="dimv">${esc(REMOTE.err)}</span>`)); return; }
+  const t = r.tailscale || {}, c = r.cloudflare || {};
+  const TS = { Running: ['ok', 'Connected'], NeedsLogin: ['slow', 'Needs sign-in'], NeedsMachineAuth: ['slow', 'Waiting for approval'], Stopped: ['off', 'Turned off'], Starting: ['slow', 'Starting'], NoState: ['slow', 'Starting'] };
+  const ts = !t.installed ? ['off', 'Not installed'] : !t.running ? ['drop', 'Installed, not running'] : TS[t.state] || ['slow', 'Running, state unknown'];
+  const tsTip = !t.installed ? 'Tailscale lets your own devices reach the router from anywhere, without opening a port.'
+    : [t.name && `Name ${esc(t.name)}.`, t.ip4 && `Address ${esc(t.ip4)}.`, t.version && `Tailscale ${esc(t.version)}.`, t.rss_kb && `Uses ${kb(t.rss_kb)} of memory.`, t.state === 'NeedsLogin' && 'Run tailscale up on the router to sign in.'].filter(Boolean).join(' ');
+  const n = c.connections;
+  const cf = !c.installed ? ['off', 'Not installed'] : !c.running ? ['drop', 'Installed, not running'] : n == null ? ['ok', 'Running'] : n > 0 ? ['ok', `Connected (${n} link${n === 1 ? '' : 's'})`] : ['drop', 'Running, no link to Cloudflare'];
+  const cfTip = !c.installed ? 'A Cloudflare Tunnel publishes the dashboard at your own address, behind a Cloudflare Access login.'
+    : [c.version && `cloudflared ${esc(c.version)}.`, c.rss_kb && `Uses ${kb(c.rss_kb)} of memory.`, n == null && c.running && 'Its metrics address is off, so the link count is unknown.'].filter(Boolean).join(' ');
+  put('sRemote', sRow('Tailscale', sSt(ts[0], esc(ts[1])), tsTip, 'rts')
+    + sRow('Cloudflare Tunnel', sSt(cf[0], esc(cf[1])), cfTip, 'rcf')
+    + (!t.installed && !c.installed ? `<div><span class="k"><a href="${GUIDE}" target="_blank" rel="noopener">How to set up remote access</a></span><span class="v"></span></div>` : ''));
 }
 
 /* ---------- redact (hide IPs, MACs, names, domains for screenshots) ---------- */
@@ -1175,7 +1216,11 @@ $('allowForm').addEventListener('submit', e => {
   $('allowErr').textContent = ''; $('allowIn').removeAttribute('aria-invalid'); $('allowIn').value = ''; allowDomain(d, true);
 });
 $('allowIn').addEventListener('input', () => { $('allowErr').textContent = ''; $('allowIn').removeAttribute('aria-invalid'); });
-$('signout').addEventListener('click', () => { document.cookie = 'lookout_key=; path=/; max-age=0; SameSite=Strict'; document.cookie = 'nd_key=; path=/; max-age=0; SameSite=Strict' /* rename-shim: old cookie, one release */; keyTried = false; $('keyin').value = ''; showKey('Signed out. Enter the key to sign back in.'); });
+$('signout').addEventListener('click', async () => {
+  try { await api('logout', {}); } catch (e) { if (e.message === 'Failed to fetch') return toast('The router is not answering, so you are still signed in', 'bad'); }
+  document.cookie = 'nd_key=; path=/; max-age=0; SameSite=Strict'; /* rename-shim: old script-set cookie, one release */
+  keyTried = false; $('keyin').value = ''; showKey('Signed out. Enter the key to sign back in.');
+});
 // charts and the map are drawn in real pixels, so redraw them when their box changes width
 const watch = (el, fn) => { let w = 0; const f = () => { const n = el.clientWidth; if (n && n !== w) { w = n; if (D) fn(); } };
   if (window.ResizeObserver) new ResizeObserver(f).observe(el); else addEventListener('resize', f); };
@@ -1192,7 +1237,9 @@ window.LK = { api, esc, toast, appTile, svgI, devIcon, D: () => D, isp: () => D 
       { t: 'Copy as text', go: () => copyText(evShown().map(evText).join('\n'), `${plural(evShown().length, 'event')} copied`) }],
     hrange: () => Object.keys(HR).map(k => ({ t: HR[k][2], on: S.range === k, go: () => { S.range = k; S.hi = null; saveUI(); drawChartHead(); drawChart(); } })) } };
 themeLabel(); setRedact(root.classList.contains('redact')); render();
-// first run (plan 16.2): until setup is complete the dashboard is the wizard; #setup=<code> from the installer goes along
+// first run (plan 16.2): until setup is complete the dashboard is the wizard; #setup=<code> (installer
+// or the LuCI hand-off during setup) goes along. Otherwise poll, unless a LuCI hand-off (#luci=) polls
+// once it has signed in.
 fetch('api/setup/status', { cache: 'no-store', credentials: 'same-origin' }).then(r => r.ok ? r.json() : null).catch(() => null)
-  .then(s => { if (s && s.state && s.state !== 'complete') location.replace('setup.html' + location.hash); else poll(); });
+  .then(s => { if (s && s.state && s.state !== 'complete') location.replace('setup.html' + location.hash); else if (!luciCode) poll(); });
 })();

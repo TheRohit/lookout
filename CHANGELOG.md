@@ -1,0 +1,85 @@
+# Changelog
+
+All notable changes to lookout. Versions follow `packaging/VERSION`; the packages are
+`<version>-r<release>`.
+
+## 0.9.0: first public preview (unreleased)
+
+lookout used to be a dashboard for one ISP router. This release runs it on OpenWrt 24.10 and
+25.12 in general, detects what each router can do, and keeps the original router working as a
+vendor profile.
+
+### Install
+
+- OpenWrt packages: `lookout` (`.apk` for 25.12, `.ipk` for 24.10, architecture `all`),
+  `luci-app-lookout` and `lookout-icons`. A tarball for OpenWrt-based firmware without a package
+  manager. Built with the OpenWrt SDK (`dev/build-packages.sh`).
+- The web server runs as an unprivileged `lookout` user and listens on the LAN address only.
+  Privileged actions go through a fixed list run by the collector (the command spool).
+- A new install records nothing until setup is finished; a one-time setup code guards it.
+- `lookout` command: `status`, `doctor`, `setup`, `key`, `url`, `logs`, `config`, `geo update`,
+  `version`.
+
+### Works on more routers
+
+- Probes for stock OpenWrt (ubus, hostapd, nftables/fw4, DHCP leases, bridge ports, dnsmasq
+  settings, pstore crash records), chosen per router by a detection engine. `lookout doctor`
+  says what it found, what is missing and the command that fixes it.
+- A supported-router registry in the profiles, with `docs/hardware.md` generated from it.
+  JioRouter AX6000 (JIDU6101) is listed, untested.
+- `lookout doctor --report`: a redacted file (addresses, names, Wi-Fi names, tokens replaced) to
+  attach to a GitHub issue so a router can be added; `dev/report-to-fixture.lua` turns it into a
+  test fixture.
+- AdGuard Home as a DNS source (query log and a read-only ad-block card), nlbwmon as a flow
+  source, and a measured byte coverage: with hardware offload on, per-app figures say they are
+  estimated instead of silently under-counting.
+- Storage modes (RAM, flash, USB) with a daily write budget, retention presets, a guard for a
+  USB stick that disappears (history continues in RAM and merges back), and RAM snapshots.
+- The map's home country comes from config or the WAN address instead of a fixed country;
+  `geo.bin` is read by seeking instead of loaded whole (`lookout geo update` fetches it).
+- State document schema 2 (`docs/schema.md`, with a JSON Schema). Schema 1 stays available for
+  one release.
+
+### Dashboard
+
+- Wired devices with their switch port, several WANs, guest networks.
+- Brand logos moved to the optional `lookout-icons` package; without it apps and ISPs get
+  coloured initials.
+- Settings → Remote access: shows whether Tailscale or a Cloudflare Tunnel set up on the router is
+  installed, running and connected (read only).
+- Settings switch for per-device site lists (off by default on new installs).
+
+### Security
+
+- Sign-in is a POST that sets an `HttpOnly; SameSite=Strict` cookie (`Secure` behind https);
+  page scripts no longer hold the key. A wrong key costs a second.
+- Every POST needs a JSON body or the `X-Lookout: 1` header, so a form on another site cannot
+  trigger an action.
+- `luci-app-lookout`: LuCI's Status → lookout signs in with a one-time code (60 seconds, one use)
+  made by rpcd as root; no key needed for a LuCI admin.
+
+### Docs
+
+- README rewritten for OpenWrt in general; the Airtel walk-through moved to `docs/airtel.md`.
+- `docs/remote-access.md` (Tailscale; Cloudflare Tunnel with Access), `docs/profiles.md`,
+  `docs/hardware.md`, `docs/schema.md`.
+- The history Worker is a deploy-your-own template (`worker/README.md`, `wrangler.jsonc`,
+  `LOOKOUT_ROUTER` for several routers in one database).
+
+### Cloud sync
+
+- Turso table layout 2: a `router` column so several routers can share one database.
+  `lookout sync test` checks the connection and layout; `lookout sync upgrade` moves a layout 1
+  database in one transaction (asks first). The sender switches by itself when another router has
+  upgraded the database. The Worker serves one router per request (`LOOKOUT_ROUTER` or `?router=`).
+- GitHub issue templates (router report, bug) and a pull-request checklist.
+
+### Upgrading from the Airtel bundle
+
+- The project was renamed from `netdash` to `lookout`; `rename-from-netdash.sh` moves an existing
+  install once (with `--check` first and an automatic rollback).
+- Browsers that still hold the old cookie are signed in once and moved to the new one.
+
+## Before 0.9
+
+A single-router dashboard for the Airtel AOT5222ZY, installed from a tarball. Not versioned.
