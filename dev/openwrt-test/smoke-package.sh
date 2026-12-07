@@ -8,13 +8,15 @@
 # from the same directory when they are there (dev/build-packages.sh builds all three).
 PKG=$1
 DIR=$(dirname "$PKG")
+HERE=$(cd "${0%/*}" && pwd)
 ICONS=$(ls "$DIR"/lookout-icons[-_][0-9]* 2>/dev/null | head -n 1)
 LUCI=$(ls "$DIR"/luci-app-lookout[-_][0-9]* 2>/dev/null | head -n 1)
 fails=0; passes=0
 ok() { echo "  ok    $*"; passes=$((passes + 1)); }
 bad() { echo "  FAIL  $*"; fails=$((fails + 1)); }
 check() { d=$1; shift; if "$@" >/dev/null 2>&1; then ok "$d"; else bad "$d"; fi; }
-mask() { sed -e 's/[0-9a-f]\{32\}/<setup-code>/g' -e 's/[0-9a-f]\{24\}/<key>/g'; }
+mask() { sed -e 's/[0-9a-f]\{32\}/<setup-code>/g' -e 's/[0-9a-f]\{24\}/<key>/g' -e 's/[0-9A-Z]\{26\}/<setup-code>/g' \
+             -e 's/[0-9a-z]\{5\}-[0-9a-z]\{5\}-[0-9a-z]\{5\}-[0-9a-z]\{5\}-[0-9a-z]\{6\}/<setup-code>/g'; }
 step() { echo; echo "== $*"; }
 inst() { case "$PKG" in *.apk) apk add --allow-untrusted "$PKG" ;; *) opkg install "$PKG" ;; esac; }
 rem() { case "$PKG" in *.apk) apk del lookout ;; *) opkg remove lookout ;; esac; }
@@ -22,7 +24,7 @@ add() { case "$1" in *.apk) apk add --allow-untrusted "$1" ;; *) opkg install "$
 del() { case "$PKG" in *.apk) apk del "$@" ;; *) opkg remove "$@" ;; esac; }
 J='Content-Type: application/json'
 login() { curl -s -o /dev/null -w '%{http_code}' -X POST -H "$J" -H 'X-Lookout: 1' -d "$1" 'http://127.0.0.1:8080/api/x?op=login'; }
-hcode() { sed -n 's/.*"code": *"\([0-9a-f]*\)".*/\1/p'; }
+hcode() { sed -n 's/.*"code": *"\([0-9A-Za-z]*\)".*/\1/p'; }
 proc() { ps w | grep -v grep | grep "$1"; }
 owner() { ls -ld "$1" | awk '{print $1 " " $3 ":" $4}'; }
 code() { curl -s -o /dev/null -w '%{http_code}' "$@"; }
@@ -38,7 +40,7 @@ check "init script installed" test -x /etc/init.d/lookout
 check "lookout CLI on PATH" test -x /usr/bin/lookout
 check "web user lookout (uid 383)" grep -q '^lookout:x:383:383:' /etc/passwd
 check "/etc/lookout is root:lookout 0750" [ "$(owner /etc/lookout)" = "drwxr-x--- root:lookout" ]
-check "setup code: 32 hex, mode 600, owned by lookout" eval '[ "$(owner /etc/lookout/setup-token)" = "-rw------- lookout:lookout" ] && grep -qx "[0-9a-f]\{32\}" /etc/lookout/setup-token'
+check "setup code: 26 Crockford base32 characters, mode 600, owned by lookout" eval '[ "$(owner /etc/lookout/setup-token)" = "-rw------- lookout:lookout" ] && grep -qx "[0-9A-HJKMNP-TV-Z]\{26\}" /etc/lookout/setup-token'
 check "setup.state is new" [ "$(uci -q get lookout.setup.state)" = new ]
 check "port stays 8080 (free)" [ "$(uci -q get lookout.server.port)" = 8080 ]
 check "/etc/config/lookout readable by the web user (0644) and keeps its comments" eval '[ "$(owner /etc/config/lookout | cut -c1-10)" = "-rw-r--r--" ] && grep -q "^# lookout settings" /etc/config/lookout'
@@ -49,7 +51,9 @@ if command -v sysupgrade >/dev/null 2>&1; then
   check "sysupgrade -l would keep config and setup code" eval 'sysupgrade -l 2>/dev/null | grep -q "^/etc/config/lookout$" && sysupgrade -l 2>/dev/null | grep -q "^/etc/lookout/setup-token$"'
 fi
 check "service registered with procd" eval 'ubus call service list "{\"name\":\"lookout\"}" | grep -q "\"lookout\""'
-check "no collector before setup (records nothing)" eval '! proc lookoutd.lua'
+sleep 4
+check "collector runs in setup mode: the doctor and the inventory for the wizard, nothing recorded" eval 'proc lookoutd.lua && test -s /tmp/lookout/doctor.json && test -s /tmp/lookout/setup/inventory.json && test ! -e /tmp/lookout/state.json && test ! -e /srv/lookout/hist.json'
+check "run dir: websetup/ lookout 0700, setup/ root:lookout 0750" eval '[ "$(owner /tmp/lookout/websetup)" = "drwx------ lookout:lookout" ] && [ "$(owner /tmp/lookout/setup)" = "drwxr-x--- root:lookout" ]'
 check "no web server: 'lan' has no address here, and it says so" eval 'logread | grep -q "no address found for server.listen"'
 
 step "listen on 127.0.0.1, reload"
@@ -60,11 +64,12 @@ check "uhttpd runs as lookout, bound to 127.0.0.1:8080" eval 'proc "uhttpd -f" |
 check "GET / serves the UI (200)" [ "$(code http://127.0.0.1:8080/)" = 200 ]
 check "index.html asks for versioned scripts (app.js?v=...)" eval 'curl -s http://127.0.0.1:8080/ | grep -q "src=\"app.js?v=[0-9a-f]\{8\}\""'
 check "no directory listing (-D)" [ "$(code http://127.0.0.1:8080/api/)" = 403 ]
-check "api.lua answers: 401 without the key" [ "$(code 'http://127.0.0.1:8080/api/x?op=state')" = 401 ]
+check "api.lua answers: 403 setup before setup is complete (key or not)" [ "$(code 'http://127.0.0.1:8080/api/x?op=state')" = 403 ]
 lookout key --new >/dev/null
 K=$(lookout key)
-check "key file root:lookout 0640" [ "$(owner /srv/lookout/key)" = "-rw-r----- root:lookout" ]
-check "api.lua with the key, before setup: 503 collector not running" eval "curl -s -b lookout_key=$K 'http://127.0.0.1:8080/api/x?op=state' | grep -q 'collector not running'"
+check "key file /etc/lookout/key (server.key_file) root:lookout 0640" [ "$(owner /etc/lookout/key)" = "-rw-r----- root:lookout" ]
+check "api.lua with the key, before setup: 403 setup (the page goes to the wizard)" eval "curl -s -b lookout_key=$K 'http://127.0.0.1:8080/api/x?op=state' | grep -q '\"setup\"'"
+check "api/setup/status answers through www/api/setup (uhttpd PATH_INFO)" eval "curl -s http://127.0.0.1:8080/api/setup/status | grep -q '\"state\":\"new\"'"
 
 step "sign-in: HttpOnly cookie, X-Lookout header"
 check "a POST a cross-site form could send (text/plain, no X-Lookout) is refused (403)" [ "$(code -X POST -H 'Content-Type: text/plain' -d "{\"key\":\"$K\"}" 'http://127.0.0.1:8080/api/x?op=login')" = 403 ]
@@ -84,7 +89,7 @@ echo "  -- lookout doctor"; lookout doctor 2>&1 | mask; echo "  (exit $?)"
 check "doctor runs and names the router" eval 'lookout doctor 2>&1 | grep -q "router\\|Router"'
 check "doctor --report is redacted JSON" eval 'lookout doctor --report 2>/dev/null | grep -q "\"redacted\": *true"'
 echo "  -- lookout setup"; lookout setup | mask
-check "setup --show-token prints the code" eval '[ "$(lookout setup --show-token)" = "$(cat /etc/lookout/setup-token)" ]'
+check "setup --show-token prints the code in groups of five" eval '[ "$(lookout setup --show-token | tr -d - | tr a-z A-Z)" = "$(cat /etc/lookout/setup-token)" ] && lookout setup --show-token | grep -qx "[0-9a-z]\{5\}-[0-9a-z]\{5\}-[0-9a-z]\{5\}-[0-9a-z]\{5\}-[0-9a-z]\{6\}"'
 echo "  -- lookout logs -n 3"; lookout logs -n 3 | mask
 check "lookout url" eval '[ "$(lookout url)" = "http://127.0.0.1:8080/" ]'
 check "unknown command exits 2" eval 'lookout frobnicate >/dev/null 2>&1; [ $? = 2 ]'
@@ -101,11 +106,18 @@ printf 'not a geo file\n' > /tmp/geosrv/bad.bin
 check "a file that is not a geo database is refused" eval '! lookout geo update --url http://127.0.0.1:8099/bad.bin --no-verify'
 kill $GEO
 
-step "finish setup by hand: the collector starts"
-uci set lookout.setup.state=complete; uci commit lookout
-/etc/init.d/lookout reload; sleep 6
+step "setup wizard API, claim to apply (dev/openwrt-test/wizard.lua)"
+PW=smoke-pass-0123
+CPID=$(cat /tmp/lookout/collector.pid)
+lua "$HERE/wizard.lua" http://127.0.0.1:8080 "$(lookout setup --show-token)" "$PW" 2>&1 | mask | tee /tmp/wizard.out
+check "the wizard's calls answered as setup.js expects, apply ok" grep -q '^  ok    setup wizard API' /tmp/wizard.out
+K=$PW
+check "setup.state complete, setup code deleted" eval '[ "$(uci -q get lookout.setup.state)" = complete ] && test ! -e /etc/lookout/setup-token'
+check "the password is the dashboard key: /etc/lookout/key root:lookout 0640" eval '[ "$(cat /etc/lookout/key)" = "$PW" ] && [ "$(owner /etc/lookout/key)" = "-rw-r----- root:lookout" ]'
+check "settings saved in UCI with config_version 1" eval '[ "$(uci -q get lookout.main.config_version)" = 1 ] && uci -q get lookout.setup.completed >/dev/null'
+sleep 3
 proc lookoutd.lua | sed 's/^/    /'
-check "collector runs as root, niced" eval 'proc lookoutd.lua | grep -q "^ *[0-9]* root .* SN "'
+check "collector restarted itself in place (same pid), runs as root, niced" eval '[ "$(cat /tmp/lookout/collector.pid)" = "$CPID" ] && proc lookoutd.lua | grep -q "^ *[0-9]* root .* SN "'
 check "api.lua serves state.json (200, JSON with you=127.0.0.1)" eval "curl -s -b lookout_key=$K 'http://127.0.0.1:8080/api/x?op=state' | grep -Eq '^\\{\"you\":(\\{\"ip\":)?\"127\\.0\\.0\\.1\"'"
 check "uhttpd kept running across the reload" eval 'proc "uhttpd -f" | grep -q "lookout .*-p 127.0.0.1:8080"'
 lookout status | mask
@@ -143,7 +155,7 @@ else
   echo "  (no luci-app-lookout package next to $PKG)"
 fi
 
-step "command spool (library; the collector hook is wired at merge)"
+step "command spool: the running collector picks requests up"
 cat > /tmp/spool.lua <<'EOF'
 package.path = "/usr/lib/lookout/lib/?.lua;" .. package.path
 local sys = require "lookout.sys"
@@ -151,12 +163,12 @@ local spool, actions = require "lookout.spool", require "lookout.actions"
 local cfg = require("lookout.config").load({ base = "/usr/lib/lookout" })
 local id = assert(spool.submit(cfg.run_dir, "rename", { mac = "02:00:5E:00:00:01", name = "Smoke <test>" }))
 local bad = spool.submit(cfg.run_dir, "shell", { cmd = "reboot" })
-local n = spool.process(cfg.run_dir, actions.new({ cfg = cfg }))
-local r = spool.result(cfg.run_dir, id)
-print(n, r and r.ok, r and r.result and r.result.name, bad)
+local r
+for _ = 1, 30 do r = spool.result(cfg.run_dir, id); if r then break end; sys.sleep(1) end
+print(r and r.ok, r and r.result and r.result.name, bad, actions ~= nil)
 EOF
 out=$(lua /tmp/spool.lua); echo "  $out"
-check "rename request ran in the collector's place and was recorded" [ "$out" = "1	true	Smoke test	nil" ]
+check "rename request ran in the collector and was recorded" [ "$out" = "true	Smoke test	nil	true" ]
 check "names.json updated" grep -q '"02:00:5e:00:00:01":"Smoke test"' /srv/lookout/names.json
 
 step "clean stop"
@@ -171,7 +183,11 @@ old=$(cat /etc/lookout/setup-token)
 lookout setup --reset | mask
 sleep 3
 check "new setup code" eval "[ \"\$(cat /etc/lookout/setup-token)\" != '$old' ]"
-check "back to setup mode, collector stopped, web server up" eval '[ "$(uci get lookout.setup.state)" = new ] && ! proc lookoutd.lua && proc "uhttpd -f -S" >/dev/null'
+proc lookoutd.lua | sed 's/^/    /'; logread | grep -i lookout | tail -n 5 | mask | sed 's/^/    /'
+check "back to setup mode" [ "$(uci get lookout.setup.state)" = new ]
+check "the collector runs, for the wizard only" eval 'proc lookoutd.lua'
+echo "    op=state answers $(code -b lookout_key=$K 'http://127.0.0.1:8080/api/x?op=state')"
+check "the dashboard API is closed (403), the web server up" eval '[ "$(code -b lookout_key=$K "http://127.0.0.1:8080/api/x?op=state")" = 403 ] && proc "uhttpd -f -S"'
 
 step "uninstall"
 rem 2>&1 | mask

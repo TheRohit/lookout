@@ -76,6 +76,8 @@ define Package/lookout/install
 	# brand logos are the optional lookout-icons package; without them the page draws initials
 	rm -f $(1)/usr/share/lookout/www/icons.js
 	$(INSTALL_BIN) $(PKG_BUILD_DIR)/pkgfiles/api-cgi $(1)/usr/share/lookout/www/api/x
+	# the setup wizard's calls: uhttpd runs this for /api/setup/<name> with PATH_INFO=/<name>
+	$(INSTALL_BIN) $(PKG_BUILD_DIR)/pkgfiles/api-cgi $(1)/usr/share/lookout/www/api/setup
 	$(INSTALL_DIR) $(1)/usr/bin
 	$(INSTALL_BIN) $(PKG_BUILD_DIR)/pkgfiles/lookout.cli $(1)/usr/bin/lookout
 	$(INSTALL_DIR) $(1)/etc/init.d

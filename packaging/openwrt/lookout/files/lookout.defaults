@@ -50,7 +50,7 @@ fi
 LOOKOUT_BASE=/usr/lib/lookout lua /usr/lib/lookout/cli.lua _init-token
 
 if [ "$(uci -q get lookout.setup.state)" != complete ] && [ -s /etc/lookout/setup-token ]; then
-	code=$(cat /etc/lookout/setup-token)
+	code=$(LOOKOUT_BASE=/usr/lib/lookout lua /usr/lib/lookout/cli.lua setup --show-token 2>/dev/null)
 	host=$(uci -q get network.lan.ipaddr | cut -d/ -f1)
 	port=$(uci -q get lookout.server.port || echo 8080)
 	echo ""
