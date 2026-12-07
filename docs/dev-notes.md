@@ -523,9 +523,12 @@ docstring; each turns off one capability so its unavailable state can be checked
 | `spool_test.lua` | Command spool: validation, atomic submit/take, planted symlinks/oversize/stale/temp files, results, handler failures; `actions.lua` bodies. |
 | `cli_test.lua` | `lookout` CLI on a temporary tarball-style install: `_get`, `_listen`, setup code create/show/reset (conf edited in place), key, version, status, doctor with a missing, failing and fake `doctor.lua`. |
 | `packaging_test.lua` | Airtel tarball scripts rendered byte-identical (md5 pinned), generic tarball scripts valid and Airtel-free, renderer errors, package files' syntax, Makefile/files consistency, default UCI config, index stamping, the CGI entry. |
-| `rename_test.lua` | `rename-from-netdash.sh` on a fake root: `--check`, a failed precondition, migrate, automatic rollback, manual rollback, `cf-dns.sh` path handling. |
+| `rename_test.lua` | `rename-from-netdash.sh` on a fake root, under the Airtel-like PATH (`tests/lib/minpath.lua`): `--check` (nothing written to `/etc` or `/tmp/app`), a failed precondition, a missing program, migrate with nobody viewing the dashboard, automatic rollback, manual rollback, `cf-dns.sh` path handling. |
+| `airtel_real_test.lua` | The real Airtel capture (`tests/fixtures/airtel-real`): v1 from v2 identical to the legacy collector (oneshot and loop), v2 valid and equal to `tests/golden/airtel-real/`, auto-detected profile, content (LAN br0 only, ppp111, two radios, capture via tcpdump), doctor golden and the profile's pins holding against higher-scored probes, the read-only command list (never a survey or scan), `quirks.wifi_survey`, and the new DNS watcher leaving the captured `dnsmasq.conf` alone. |
+| `capture_test.lua` | `dev/capture-fixtures.sh`: no tool the Airtel busybox lacks, no survey/scan, and a run under the Airtel-like PATH (layout, `df`, the `unknowns.txt` sections). |
+| `redact_test.lua` | `dev/redact-fixture.lua` on a synthetic raw capture with every MAC/DUID/IP/SSID/host-name spelling, and `dev/check-redaction.lua` finding a planted leak without printing it. |
 
-Package build and install tests are outside `tests/run.lua` (they need the SDK images and procd): `dev/build-packages.sh` then `dev/smoke-packages.sh --tarball`.
+Package build and install tests are outside `tests/run.lua` (they need the SDK images and procd): `dev/build-packages.sh` then `dev/smoke-packages.sh --tarball`. The tarball smoke runs twice per image, the second time (`smoke-tarball.sh <tgz> airtel-path`) with every lookout script on the Airtel-like PATH: no uhttpd, so it takes the tcpsvd + `httpd.lua` path, with `dev/openwrt-test/tcpsvd-shim.lua` standing in for busybox tcpsvd (the images lack it). Without packages built, run the tarball half by hand: `./build.sh generic-tarball`, then `docker run --rm --init -v "$PWD":/src:ro lookout-test:25.12.6 sh /src/dev/openwrt-test/smoke-tarball.sh /src/dist/lookout.tgz airtel-path`.
 
 Regenerating golden files is only for a fixture change (`lua tests/golden/make.lua` in an image);
 they come from `tests/legacy/collector_v1.lua`, the collector at commit 43e09cc. The v2 golden
@@ -545,8 +548,11 @@ install, anonymised (MACs `02:00:5e:...`, documentation address ranges, `Example
 secrets); the pstore panic and `rebootHistory` are real apart from redacted addresses, most counters
 are synthetic. `generic-synthetic/` is synthetic (`gen_generic.py`). `generic/` (phase 5) mixes real
 lab captures and Jio-shaped synthetic files; per-file sources in `tests/fixtures/generic/README.md`. `container-*` are real captures
-of the two test images. A real capture of the Airtel router (`dev/capture-fixtures.sh` +
-`dev/redact-fixture.lua`) is still to be done when the owner is home.
+of the two test images. `airtel-real/` is the real read-only capture of the Airtel router
+(2026-12-07, `dev/capture-fixtures.sh`), built by `dev/fixtures/airtel-real.sh`: redacted with
+`dev/redact-fixture.lua`, checked with `dev/check-redaction.lua` (counts only; nothing is written
+if a value leaks), plus replay markers derived from the capture. Its README lists what was kept on
+purpose (public resolver addresses, the word "OpenWrt"). The raw capture never enters the repo.
 
 ## Gotchas
 
@@ -554,6 +560,12 @@ of the two test images. A real capture of the Airtel router (`dev/capture-fixtur
   claims a slot. `luci.jsonc` emits keys in table order, so moving a field, or building a table
   field by field instead of with one constructor, changes the JSON bytes. Copy constructors as
   they are.
+- The Airtel busybox has no `command` builtin, `dirname`, `du`, `sort`, `nohup`, `setsid` or
+  `sha256sum`; `md5sum`, `cmp`, `xargs` are unverified. Scripts that run there find programs by
+  walking `$PATH`, take directories with `${0%/*}`, checksum with `openssl dgst -sha256 -r`.
+  `tests/lib/minpath.lua` (`AIRTEL`, `MISSING`) is the list the tests use; `packaging_test.lua`
+  greps every rendered router-side script against it. Its OpenWrt image busybox lists applets
+  only through `ls -l` links (no `--list`).
 - Busybox `sleep` takes whole seconds only. `lua -e '...' arg` treats `arg` as a script name; pass
   values through the environment.
 - `sys.sh` drops stderr; use `sys.run` when the command handles its own redirection (`2>&1`).
