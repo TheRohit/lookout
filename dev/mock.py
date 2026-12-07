@@ -21,6 +21,8 @@ plus synthetic history, DNS stats, events and flows.
                      default: neither installed)
     --sites          per-device site lists on (off by default, the public default)
     --health         a regression in health[] (the dashboard banner)
+    --sync           Settings → Cloud sync with three destinations (a failing webhook, Prometheus);
+                     default: airtel has the Turso moved from turso.env, generic none (dev/mock_sync.py)
     --empty          a brand-new install: no devices, history, events or insights yet
     --setup jio|ap|bare|airtel   first run: the dashboard is the setup wizard (www/setup.html) until
                      it is applied; setup code 7kq2m-9xd4w-fpr3t-zh8cn-v6jep2 (dev/mock_setup.py).
@@ -33,14 +35,14 @@ or a JSON content type. The LuCI hand-off code is
 `dev/check-schema.py` imports this file and validates state() in every switch combination."""
 import json, random, time, math, os, sys
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
-import mock_setup
+import mock_setup, mock_sync
 from http.server import ThreadingHTTPServer, SimpleHTTPRequestHandler
 from urllib.parse import urlparse, parse_qs
 HERE = os.path.dirname(os.path.abspath(__file__))
 WWW = os.path.join(HERE, '..', 'router', 'www')
 KEY = 'devkey'
 FX = json.load(open(os.path.join(HERE, 'fixture.json')))
-SWITCHES = ['no-wifi', 'wired-only', 'no-dns', 'no-flows', 'no-flow-bytes', 'no-adblock', 'adguard', 'no-block', 'no-capture', 'no-geo', 'no-icons', 'icons', 'remote', 'sites', 'health', 'empty']
+SWITCHES = ['no-wifi', 'wired-only', 'no-dns', 'no-flows', 'no-flow-bytes', 'no-adblock', 'adguard', 'no-block', 'no-capture', 'no-geo', 'no-icons', 'icons', 'remote', 'sites', 'health', 'sync', 'empty']
 OPT = {'device': 'airtel'}
 def configure(argv):
     """Set the switches (a list like ['--device', 'generic', '--no-dns']); returns the port, if one was given."""
@@ -56,6 +58,7 @@ def configure(argv):
     if OPT['device'] not in ('airtel', 'generic'): raise SystemExit('mock.py: --device is airtel or generic')
     if OPT.get('setup', 'jio') not in mock_setup.SCEN: raise SystemExit('mock.py: --setup is ' + '|'.join(mock_setup.SCEN))
     FEATURES['per_device_domains'] = bool(OPT.get('sites'))
+    mock_sync.reset(OPT['device'], bool(OPT.get('sync')), FX)
     SETUP[0] = mock_setup.Setup(OPT.get('setup') or ('airtel' if OPT['device'] == 'airtel' else 'jio'), bool(OPT.get('setup')))
     return port
 SETUP = [None]
@@ -326,7 +329,7 @@ def state():
         for d in s['devices']:
             if d.get('dns') and d['dns'].get('apps'): d['app_bytes'] = [[n, v * 9_000_000] for n, v in d['dns']['apps'][:3]]
     else: s.pop('app_bytes', None)
-    s['sync'] = {'sinks': [{'id': 'turso', 'type': 'libsql', 'on': True, 'level': 'full', 'queued': 412, 'last_ok': int(t - 140), 'err': None, 'dropped': 0}]} if c['sync']['ok'] else {'sinks': []}
+    s['sync'] = mock_sync.state_sync() if c['sync']['ok'] else {'sinks': []}
     s['wifi_health'] = {'retry_hist': {'5': [0, 0, 0, 1, 1, 2, 6], '2.4': [0, 0, 0, 0, 0, 0, 1]} if s['radios'] else {}}
     s['health'] = [{'id': 'offload_hides', 'level': 'warn', 'since': int(T0 - 600), 'text': 'Hardware offload is hiding traffic from the counters. Per-app data is estimated.',
                     'fix': 'Settings → Health', 'action': None}] if OPT.get('health') else []
@@ -382,6 +385,11 @@ class H(SimpleHTTPRequestHandler):
         if not self.auth(): return self.j(401, {'error': 'key'})
         if op == 'state': return self.j(200, state())
         if op == 'wifi': return self.j(200, wifi(op, {}))
+        if op == 'history':   # the router reading old days back from a libSQL destination (sync/admin.lua)
+            if not any(x['type'] == 'libsql' and x['enabled'] for x in mock_sync.S['sinks']): return self.j(404, {'error': 'no libSQL destination'})
+            H = LT.get('h') or LT.setdefault('h', ins(200, 30)); f = q.get('from', [''])[0]; time.sleep(.4)
+            return self.j(200, {'days': {k: v for k, v in H['days'].items() if k >= f}, 'out': []})
+        if op in ('sync', 'history_hello'): return self.j(*mock_sync.route(op, {}, FEATURES, len(FX['devices'])))
         if op == 'remote':   # lib/lookout/remote_status.lua: read only
             if not OPT.get('remote'): return self.j(200, {'managed': False, 'tailscale': {'installed': False, 'running': False}, 'cloudflare': {'installed': False, 'running': False}})
             return self.j(200, {'managed': False,
@@ -415,6 +423,9 @@ class H(SimpleHTTPRequestHandler):
         if method != 'POST': return self.j(405, {'error': 'POST required'})
         n = int(self.headers.get('Content-Length', 0) or 0); body = json.loads(self.rfile.read(n) or b'{}')
         if op in ('wifi_save', 'wifi_del'): return self.j(200, wifi(op, body))
+        if op.startswith('sync_'):
+            r = mock_sync.route(op, body, FEATURES, len(FX['devices']))
+            if r: return self.j(*r)
         if op == 'features':   # Settings switches; phase 7 replaces this with the setup plan/apply calls
             for k, v in body.items():
                 if k in FEATURES: FEATURES[k] = bool(v)

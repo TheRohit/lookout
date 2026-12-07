@@ -42,7 +42,8 @@ function M.view(cfg)
   for _, s in ipairs(SINKS.list(cfg)) do
     out[#out + 1] = { id = s.id, type = s.type, enabled = s.enabled, url = s.type ~= "metrics" and s.url or nil, level = s.level,
                       interval = s.interval, header_name = s.header and s.header:match("^([^:]+)") or nil,
-                      has_token = SINKS.read_token(s) ~= nil, legacy = s.legacy or false, src = s.src, status = st[s.id] }
+                      has_token = SINKS.read_token(s) ~= nil, legacy = s.legacy or false, src = s.src, status = st[s.id],
+                      migrated_from = s.migrated_from or (s.legacy and "turso.env") or nil }
   end
   local set = SINKS.settings(cfg)
   return { sinks = out, where = SINKS.where(), per_device_domains = perdom(cfg), history_source = set.history_source,

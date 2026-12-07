@@ -247,7 +247,12 @@ function M.run(ctx)
   if cc.status == "ok" then cc.why = nil end
   add(cc)
   add(require("lookout.analytics.geo").path(cfg) and check("geo.db", "map", "ok", nil, "geo.bin") or check("geo.db", "map", "unavailable", "geo_db_missing"))
-  add(sys.exists(cfg.data_dir .. "/turso.env") and check("sync.config", "sync", "ok", nil, "turso", "Turso") or check("sync.config", "sync", "unavailable", "not_configured"))
+  -- cloud sync: any enabled upload destination (sync/sinks.lua; turso.env counts until migrated)
+  local push
+  local okS, sinks = pcall(require("lookout.sync.sinks").list, cfg)
+  for _, s in ipairs(okS and sinks or {}) do if s.enabled and s.type ~= "metrics" then push = s; break end end
+  add(push and (push.id == "turso" and check("sync.config", "sync", "ok", nil, "turso", "Turso") or check("sync.config", "sync", "ok", nil, push.type, push.id))
+      or check("sync.config", "sync", "unavailable", "not_configured"))
   local n6 = #(safe(probes.hosts.neighbours, probes.hosts, { family = 6, ifname = cfg.lan }) or {})
   add(n6 > 0 and check("net.ipv6", "lan", "ok", nil, probes.hosts.SRC) or check("net.ipv6", "lan", "unavailable", "no_ipv6"))
 

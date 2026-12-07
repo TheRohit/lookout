@@ -972,3 +972,98 @@
 @media (max-width:760px){ .nv.hbanner{padding-top:var(--s3)} }
 /* a switch the router won't let lookout change (ad blocker managed by AdGuard Home) */
 .sw input:disabled{cursor:not-allowed} .sw input:disabled + i{opacity:.5}
+
+/* ---------- Settings → Cloud sync (sync.js): destinations | the one being edited, then exactly what it sends ---------- */
+#v-sync .col{grid-template-columns:clamp(320px,28vw,400px) minmax(0,1fr); grid-template-areas:"bar bar" "list edit" "prev prev"; align-items:start}
+#v-sync .col > .fbar{grid-area:bar}
+#v-sync .col .wait{grid-column:1 / -1}
+#v-sync .a-list{grid-area:list} #v-sync .a-edit{grid-area:edit} #v-sync .a-prev{grid-area:prev}
+#v-sync .ytl{font-size:var(--fs-title); line-height:20px; font-weight:600; margin:0 0 0 var(--s1); letter-spacing:-.006em}
+#v-sync .sks{display:grid; gap:2px; margin:0 calc(-1 * var(--s2))}
+#v-sync .sk{display:grid; grid-template-columns:32px minmax(0,1fr) auto; grid-template-areas:"ic nm lv" "ic st st"; column-gap:var(--s3); row-gap:2px; align-items:center; text-align:left; padding:var(--s2); border:0; border-radius:var(--r-in); background:none; color:var(--t1); font:inherit; cursor:pointer}
+#v-sync .sk:hover{background:var(--inset)}
+#v-sync .sk.on{background:var(--inset); box-shadow:inset 0 0 0 1px var(--hair-2)}
+#v-sync .sk:focus-visible{outline:2px solid var(--pin); outline-offset:1px}
+#v-sync .sk .sq{grid-area:ic; width:32px; height:32px; border-radius:10px; background:var(--tile); box-shadow:0 0 0 1px var(--hair); display:grid; place-items:center; color:var(--t2)}
+#v-sync .sk .sn{grid-area:nm; display:grid; min-width:0}
+#v-sync .sk .sn b{font-weight:500; overflow:hidden; text-overflow:ellipsis; white-space:nowrap}
+#v-sync .sk small{color:var(--t3); font-size:var(--fs-cap); line-height:16px; overflow:hidden; text-overflow:ellipsis; white-space:nowrap}
+#v-sync .sk .ss{grid-area:st; display:flex; align-items:center; gap:6px; flex-wrap:wrap; color:var(--t2); font-size:var(--fs-cap); line-height:18px; min-width:0}
+#v-sync .sk .ss small{flex-basis:100%; padding-left:18px}
+#v-sync .lv{grid-area:lv; font-size:var(--fs-micro); line-height:18px; padding:0 8px; border-radius:var(--r-pill); background:var(--tile); box-shadow:0 0 0 1px var(--hair-2); color:var(--t2); white-space:nowrap; justify-self:end}
+#v-sync .lv-full{color:var(--slow); box-shadow:0 0 0 1px color-mix(in srgb, var(--slow) 45%, transparent)}
+#v-sync .a-list .chip.add{align-self:flex-start; box-shadow:none}
+#v-sync .a-list .chip.add.on{border-style:solid; border-color:var(--t2); color:var(--t1); background:none}
+#v-sync .a-list .kv .v{white-space:normal; text-align:right}
+#v-sync .a-list .kv > div{min-height:40px}
+#v-sync .a-list .nod{justify-items:start; place-items:start; text-align:left; min-height:0}
+#v-sync .seg2{display:inline-flex; gap:2px; padding:2px; border-radius:var(--r-pill); background:var(--inset); align-self:flex-start}
+#v-sync .seg2 button{height:30px; padding:0 14px; border:0; border-radius:var(--r-pill); background:none; color:var(--t2); font:inherit; font-weight:500; cursor:pointer}
+#v-sync .seg2 button[aria-pressed="true"]{background:var(--tile); color:var(--t1); box-shadow:0 0 0 1px var(--hair-2)}
+#v-sync .seg2 button:focus-visible{outline:2px solid var(--pin); outline-offset:1px}
+#v-sync .a-edit > .sub{margin:calc(-1 * var(--s2)) 0 0}
+#v-sync .fls{display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); gap:var(--s3) var(--s4)}
+#v-sync .fl{display:grid; gap:6px; min-width:0}
+#v-sync .fl > span{color:var(--t2); font-size:var(--fs-cap); line-height:16px; font-weight:500}
+#v-sync .fl > span i{font-style:normal; color:var(--t3); font-weight:400; margin-left:4px}
+#v-sync .xin{width:100%; min-width:0; height:var(--ctl); padding:0 14px; border-radius:var(--r-ctl); border:0; box-shadow:inset 0 0 0 1px var(--hair-2); background:var(--inset); color:var(--t1); font:inherit}
+#v-sync select.xin{appearance:none; background-image:linear-gradient(45deg,transparent 50%,var(--t3) 50%),linear-gradient(135deg,var(--t3) 50%,transparent 50%); background-position:calc(100% - 18px) 50%,calc(100% - 13px) 50%; background-size:5px 5px; background-repeat:no-repeat; padding-right:32px}
+#v-sync .xin::placeholder{color:var(--t3)}
+#v-sync .xin:focus-visible{outline:2px solid var(--pin); outline-offset:1px}
+#v-sync .lvls{border:0; margin:0; padding:0; display:grid; grid-template-columns:repeat(3,minmax(0,1fr)); gap:var(--s2)}
+#v-sync .lvls legend{grid-column:1 / -1; display:flex; justify-content:space-between; gap:var(--s3); width:100%; padding:0; margin-bottom:var(--s2); color:var(--t2); font-size:var(--fs-cap); line-height:16px; font-weight:500}
+#v-sync .lvls legend .note{font-weight:400}
+#v-sync .lvl{position:relative; display:grid; gap:4px; align-content:start; padding:var(--s3); border-radius:var(--r-in); background:var(--inset); box-shadow:inset 0 0 0 1px transparent; cursor:pointer; transition:box-shadow .15s}
+#v-sync .lvl:hover{box-shadow:inset 0 0 0 1px var(--hair-2)}
+#v-sync .lvl.on{box-shadow:inset 0 0 0 1.5px var(--t1); background:var(--tile)}
+#v-sync .lvl.off{cursor:not-allowed; opacity:.55}
+#v-sync .lvl input{position:absolute; opacity:0; pointer-events:none}
+#v-sync .lvl:has(input:focus-visible){outline:2px solid var(--pin); outline-offset:1px}
+#v-sync .lvl .lt{display:flex; justify-content:space-between; align-items:baseline; gap:var(--s2); flex-wrap:wrap}
+#v-sync .lvl b{font-weight:600}
+#v-sync .lvl .mb{color:var(--t2); font-size:var(--fs-cap); font-variant-numeric:tabular-nums; white-space:nowrap}
+#v-sync .lvl small{color:var(--t3); font-size:var(--fs-cap); line-height:17px; text-wrap:pretty}
+#v-sync .lvl.on small{color:var(--t2)}
+#v-sync .acts{display:flex; gap:var(--s2); flex-wrap:wrap; align-items:center}
+#v-sync .acts .btn2[disabled]{opacity:.5; cursor:default}
+#v-sync .btn2.ghost.dng{color:var(--red-t); margin-left:auto}
+#v-sync .red2{color:var(--drop); font-size:var(--fs-cap); line-height:18px; margin:0}
+#v-sync p.note{margin:0}
+#v-sync .cns{display:flex; gap:var(--s2); align-items:center; font-size:var(--fs-cap); color:var(--t2)}
+#v-sync .inset.xr{grid-template-columns:auto minmax(0,1fr); align-items:start}
+#v-sync pre.code{margin:6px 0 0; padding:var(--s3); border-radius:var(--r-in); background:var(--page); box-shadow:inset 0 0 0 1px var(--hair); font:12px/18px ui-monospace,SFMono-Regular,Menlo,monospace; color:var(--t1); overflow:auto; max-height:280px; white-space:pre; user-select:all}
+#v-sync .ptb.raw pre.code{user-select:text; white-space:pre-wrap; overflow-wrap:anywhere}
+#v-sync .pts{display:grid; grid-template-columns:repeat(auto-fill,minmax(min(100%,440px),1fr)); gap:var(--s2); align-items:start}
+#v-sync details.ptb{background:var(--inset); border-radius:var(--r-in); padding:0 var(--s3); min-width:0}
+#v-sync details.ptb[open]{padding-bottom:var(--s3)}
+#v-sync details.ptb summary{display:flex; align-items:center; gap:var(--s2); min-height:44px; cursor:pointer; list-style:none}
+#v-sync details.ptb summary::-webkit-details-marker{display:none}
+#v-sync details.ptb summary::before{content:""; width:6px; height:6px; border-right:1.5px solid var(--t3); border-bottom:1.5px solid var(--t3); transform:rotate(-45deg); transition:transform .15s; flex:none; margin-right:2px}
+#v-sync details.ptb[open] summary::before{transform:rotate(45deg)}
+#v-sync details.ptb summary b{font-weight:500}
+#v-sync details.ptb summary .note{margin-left:auto; text-align:right}
+#v-sync details.ptb summary:focus-visible{outline:2px solid var(--pin); outline-offset:2px; border-radius:6px}
+#v-sync .cols{display:flex; flex-wrap:wrap; gap:4px; margin-bottom:var(--s2)}
+#v-sync .cols code,#v-sync .cols s{font:11px/20px ui-monospace,SFMono-Regular,Menlo,monospace; padding:0 7px; border-radius:6px}
+#v-sync .cols code{background:var(--tile); color:var(--t1); box-shadow:0 0 0 1px var(--hair)}
+#v-sync .cols s{color:var(--t3); text-decoration-color:var(--drop); text-decoration-thickness:1.5px}
+#v-sync .tw{overflow-x:auto; border-radius:8px; box-shadow:0 0 0 1px var(--hair); background:var(--tile)}
+#v-sync table{border-collapse:collapse; font:11px/16px ui-monospace,SFMono-Regular,Menlo,monospace; width:100%}
+#v-sync th,#v-sync td{padding:6px 10px; text-align:left; white-space:nowrap; border-top:1px solid var(--hair)}
+#v-sync th{color:var(--t3); font-weight:500; border-top:0}
+#v-sync td{color:var(--t1); font-variant-numeric:tabular-nums}
+#v-sync th.x,#v-sync td.x{display:none}
+#v-sync .gone{display:flex; flex-wrap:wrap; gap:4px var(--s2); align-items:center}
+#v-sync .gone s{color:var(--t3); font-size:var(--fs-cap); text-decoration-color:var(--drop); text-decoration-thickness:1.5px}
+@media (max-width:1100px){
+  #v-sync .lvls{grid-template-columns:minmax(0,1fr)}
+  #v-sync .lvl{grid-template-columns:minmax(0,1fr)}
+}
+@media (max-width:760px){
+  #v-sync .col{grid-template-columns:minmax(0,1fr); grid-template-areas:"bar" "list" "edit" "prev"}
+  #v-sync .fls{grid-template-columns:minmax(0,1fr)}
+  #v-sync .xin{font-size:16px}
+  #v-sync .seg2{align-self:stretch} #v-sync .seg2 button{flex:1; height:34px; padding:0 8px}
+  #v-sync .acts .btn2{height:40px}
+  #v-sync .btn2.ghost.dng{margin-left:0}
+}
