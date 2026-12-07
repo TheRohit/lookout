@@ -179,7 +179,7 @@ T.test("contract: not run within the wait, each action answers 202 its own way; 
   T.ok(D3.call("setup_detect", {}).queued, "queued, not run in the request")
   -- an unwritable queue
   local D4 = CMD.new({ run = "/nonexistent", sys = clock(), transport = { submit = function() return nil, "spool" end } })
-  T.same({ D4.dispatch("rename", { mac = "02:00:5e:00:00:0a" }) }, { "503 Service Unavailable", { error = "the request queue is not writable" } })
+  T.same({ D4.dispatch("rename", { mac = "02:00:5e:00:00:0a" }) }, { "503 Service Unavailable", { error = "spool" } })
 end)
 
 T.test("submit -> take: atomic files, oldest first, deleted after reading", function()

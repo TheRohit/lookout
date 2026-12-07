@@ -197,7 +197,7 @@ function M.new(o)
       return M.run(handler(action), clean, { id = T.newid(), action = action })
     end
     local id, e = T.submit(run, action, clean)
-    if not id then return { ok = false, error = e == "spool" and "the request queue is not writable" or e, status = "503 Service Unavailable" } end
+    if not id then return { ok = false, error = e, status = "503 Service Unavailable" } end
     if sys.touch then sys.touch(run .. "/viewer") end   -- someone is looking: the collector runs its next cycle within a second
     local t0, limit = sys.now(), wait or o.wait or M.WAIT_S
     while true do
