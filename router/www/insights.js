@@ -10,6 +10,8 @@ const RANGES = [7, 30, 90, 365];
 try { const s = JSON.parse(localStorage.getItem('lookout_ins') || '{}'); if (RANGES.includes(s.range)) I.range = s.range; } catch (e) {}
 const SLOW = 20;          // an evening peak above this many ms makes a "slow evening"
 const PK = [20, 21, 22];  // 8 to 11 pm
+const ISP = () => (I.data && I.data.home_org) || L.isp() || '';   // wan.isp (schema v2); never a hard-coded name
+const ispTo = () => ISP() || 'your provider';
 const WD = ['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun'];
 const MO = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
 
@@ -91,7 +93,7 @@ function pcols(el, cols, o = {}) {
 const OUTK = {
   drop: (o, d) => `Internet dropped ${dur(d)} at ${clock(new Date(o[0] * 1000))}`,
   power: (o, d) => `Power cut, ${dur(d)} at ${clock(new Date(o[0] * 1000))}`,
-  restart: (o, d) => `Restarted remotely by Airtel, ${dur(d)}`,
+  restart: (o, d) => `Restarted remotely by ${ispTo()}, ${dur(d)}`,
   reboot: (o, d) => `Router restarted, ${dur(d)} offline`,
   crash: (o, d) => `Router crashed, ${dur(d)} offline`,
 };
@@ -189,7 +191,7 @@ function paint(force) {
     <div class="xstat"><div class="xbig">${M.outs.length ? dur(total) : 'None'}</div><div class="sub">${M.outs.length ? `offline in ${rlong(N)}, across ${plural(M.outs.length, 'outage')}` : `in the last ${rlong(N)}${since && withData < N ? `, measured since ${since}` : ''}`}</div></div>
     <div class="insets">${grp.map(([k, l, f]) => { const os = M.outs.filter(f);
       return `<div class="inset">${si(k, 18)}<div><b>${l}</b><small class="q">${os.length ? `${os.length} · ${dur(sum(os.map(odur)))}` : 'None'}</small><small>${os.length ? os.slice(-2).map(o => dshort(new Date(o[0] * 1000))).join(', ') : '&nbsp;'}</small></div></div>`; }).join('')}</div>`;
-  if (bad || drops.length) h += `<button class="btn2 end" id="insCmp" aria-expanded="false" aria-controls="insDraft">Write complaint to Airtel</button>
+  if (bad || drops.length) h += `<button class="btn2 end" id="insCmp" aria-expanded="false" aria-controls="insDraft">Write complaint to ${esc(ispTo())}</button>
     <div class="draft" id="insDraft"><p id="insDraftT">${esc(complaint(M, bad, drops))}</p><button class="btn2 ghost" id="insCopy">Copy</button></div>`;
   h += `</div></div>`;
 
@@ -324,8 +326,8 @@ function when(ds, dev) {
 }
 
 function complaint(M, bad, drops) {
-  const D = L.D(), model = (D && D.router && D.router.model) || 'Airtel';
-  const t = [`Hello, my Airtel fibre connection (router ${model}) ${bad ? 'slows down every evening' : 'keeps dropping'}.`];
+  const D = L.D(), model = D && D.router && D.router.model, isp = ISP();
+  const t = [`Hello, my ${isp ? isp + ' ' : 'internet '}connection${model ? ` (router ${model})` : ''} ${bad ? 'slows down every evening' : 'keeps dropping'}.`];
   if (bad) t.push(`Over the last ${rlong(M.N)} the average ping between 8 and 11 pm was ${Math.round(M.E.ms)} ms with ${M.E.loss >= .0005 ? (M.E.loss * 100).toFixed(1) + '%' : 'no'} packet loss, against ${Math.round(M.R.ms)} ms and ${M.R.loss >= .0005 ? (M.R.loss * 100).toFixed(1) + '% loss' : 'no loss'} the rest of the day.`);
   if (drops.length) t.push(`The line ${bad ? 'also ' : ''}dropped ${drops.length === 1 ? 'once' : drops.length === 2 ? 'twice' : drops.length + ' times'} (${drops.slice(-5).map(o => { const d = new Date(o[0] * 1000); return `${dshort(d)}, ${clock(d)}, ${dur(Math.min(o[1], M.nowS) - o[0])}`; }).join('; ')}).`);
   t.push(bad ? "Please check congestion on my area's link." : 'Please check my line.');
@@ -375,7 +377,7 @@ document.addEventListener('click', e => {
   if (!b) {
     const it = t.closest('#xmenu button'); if (it && !it.disabled) { const f = menu._items[+it.dataset.i]; closeMenu(true); f && f.go(); return; }
     if (!t.closest('#xmenu')) closeMenu();
-    if (t.closest('#insCmp')) { const on = $('insDraft').classList.toggle('on'), c = $('insCmp'); c.setAttribute('aria-expanded', on); c.closest('.g2').classList.toggle('open', on); c.textContent = on ? 'Hide complaint' : 'Write complaint to Airtel'; }
+    if (t.closest('#insCmp')) { const on = $('insDraft').classList.toggle('on'), c = $('insCmp'); c.setAttribute('aria-expanded', on); c.closest('.g2').classList.toggle('open', on); c.textContent = on ? 'Hide complaint' : `Write complaint to ${ispTo()}`; }
     if (t.closest('#insCopy')) copy($('insDraftT').textContent);
     return;
   }

@@ -1,5 +1,5 @@
 /* lookout "Where your data goes": a whole dot globe in its own card, with arcs from home to the countries the
-   home's traffic goes to, who carries it (inside Airtel / rest of the country / abroad),
+   home's traffic goes to, who carries it (inside the ISP's own network / rest of the country / abroad),
    and the network owners. Data: api/x?op=ins, days[].geo and now (see insx.geostep in
    collector.lua). Shares are of estimated data: each device's bytes are split across the
    services it has open. */
@@ -9,7 +9,8 @@ const $ = id => document.getElementById(id), esc = L.esc;
 L.menus = L.menus || {};
 const M = { data: null, at: 0, busy: false, err: '', when: 'today', dev: null, sig: '', G: { lam: 78, phi: 18 }, cloud: null, hist: null, herr: '' };
 const WN = { today: 1, week: 7, month: 30, year: 365 }, WL = { now: 'Right now', today: 'Today', week: 'Last 7 days', month: 'Last 30 days', year: 'Last 12 months' };
-const HOME = 'IN', HOMENAME = 'India';
+const HOME = 'IN', HOMENAME = 'India';   // TODO(phase 8): the home country comes from the WAN address's geo lookup
+const ISP = () => (M.data && M.data.home_org) || L.isp() || '';   // ins.json home_org (plan 5.2), else wan.isp
 const rad = Math.PI / 180;
 let names; try { names = new Intl.DisplayNames(['en'], { type: 'region' }); } catch (e) { names = null; }
 const cname = cc => cc === '--' ? 'Unknown' : (names && names.of(cc)) || cc;
@@ -96,12 +97,14 @@ function devName(mac) { const D = L.D(), d = D && D.byMac[mac]; return d ? d._c.
 function devIco(mac, s) { const D = L.D(), d = D && D.byMac[mac]; return d ? L.devIcon(d, s) : L.svgI('unknown', s); }
 function paint(force) {
   const body = $('mapBody'); if (!body || !$('v-map').classList.contains('on')) return;
-  const sig = [M.data ? obj(M.data.now).t + '/' + Object.keys(obj(M.data.days)).length : 0, M.when, M.dev, M.err, M.hist ? 1 : 0, M.herr].join('|');
+  const sig = [M.data ? obj(M.data.now).t + '/' + Object.keys(obj(M.data.days)).length : 0, M.when, M.dev, M.err, M.hist ? 1 : 0, M.herr, L.D() && L.D().has('geo') ? 1 : 0].join('|');
   if (!force && sig === M.sig) { fit(); return; }
   M.sig = sig;
   if (M.when === 'year' && M.cloud === false) M.when = 'month';
   $('mWhen').querySelector('span').textContent = WL[M.when];
   const pill = $('mDev'); pill.querySelector('.dic').innerHTML = M.dev ? devIco(M.dev, 16) : L.svgI('pc', 16); pill.querySelector('span:not(.dic)').textContent = M.dev ? devName(M.dev) : 'All devices';
+  const LD = L.D();
+  if (LD && !LD.has('geo')) { body.innerHTML = `<div class="wait"><div class="xbig">The map isn't available</div><div class="sub">${esc(LD.why('geo'))}</div></div>`; return; }
   if (!M.data) { body.innerHTML = M.err && M.err !== 'none' ? `<div class="wait"><div class="xbig">The map didn't load</div><div class="sub">${esc(M.err === 'Failed to fetch' ? 'The router is not answering.' : M.err)} Trying again in a minute.</div></div>`
     : M.err === 'none' ? `<div class="wait"><div class="xbig">Collecting</div><div class="sub">The map fills in within a few minutes of the collector starting.</div></div>` : `<div class="wait"><div class="sub">Loading…</div></div>`; return; }
   const P = pick(), T = P.tot;
@@ -120,7 +123,8 @@ function paint(force) {
     PINS.push({ ll, lab: i < 4 && p >= 1 ? `<span class="flag">${flag(cc)}</span>${esc(cname(cc))}<em>${pf(p)}</em>` : '', tip: `<b>${esc(cname(cc))}</b> · ${pf(p)} of data`, cc }); });
   // who carries it
   const air = Math.min(P.ai || 0, home), rest = Math.max(0, home - air), out = abroad.reduce((a, [, v]) => a + v, 0) + unA;
-  const W3 = [['Inside Airtel', air, 'var(--cat-1)', "servers in Airtel's own network. Netflix, YouTube and Hotstar often stream from cache servers there, so that traffic never leaves it"], [`Rest of ${HOMENAME}`, rest, 'var(--cat-3)', `other networks inside ${HOMENAME}`],
+  const isp = ISP();
+  const W3 = [[isp ? `Inside ${esc(isp)}` : 'Inside your provider', air, 'var(--cat-1)', `servers in ${isp ? isp + "'s" : "your provider's"} own network. Netflix, YouTube and Hotstar often stream from cache servers there, so that traffic never leaves it`], [`Rest of ${HOMENAME}`, rest, 'var(--cat-3)', `other networks inside ${HOMENAME}`],
     ['Abroad', out, 'var(--cat-2)', abroad.slice(0, 2).map(([cc]) => cname(cc)).join(' and ') || 'other countries']];
   if (unN + unM > 0) W3.push(["Couldn't place", unN + unM, 'var(--cat-o)', unM ? 'still being measured, or the server doesn\'t answer' : "the server doesn't answer, or timing alone can't decide"]);
   let pcs = W3.map(w => Math.round(pct(w[1], T))); const fix = 100 - pcs.reduce((a, b) => a + b, 0); pcs[pcs.indexOf(Math.max(...pcs))] += fix;

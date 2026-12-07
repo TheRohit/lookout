@@ -951,3 +951,23 @@
   #v-logs .ev .btn2.ghost{height:32px}
 }
 @media (max-width:760px),(pointer:coarse){ #v-logs .card2 .icbtn{width:36px; height:36px} #v-logs .srch{height:36px} }
+
+/* ---------- states from caps and health[] (phase 4) ---------- */
+/* a card for a feature this router can't provide: only its title and the reason stay */
+.nv .card2.off > :not(.capnote){display:none !important}
+.nv .capnote{display:grid; gap:var(--s3)}
+.nv .capnote .wait{padding:0}
+.nv .capnote .xbig{font-size:var(--fs-stat); line-height:28px}
+/* health banner across the top of every page (plan 16.8) */
+.nv.hbanner{display:grid; gap:var(--s2); padding:var(--s4) var(--gut) 0; background:var(--page)}
+.nv.hbanner[hidden]{display:none}
+.nv.hbanner .hb{grid-template-columns:18px minmax(0,1fr) auto; align-items:center; background:var(--tile); box-shadow:var(--lift)}
+.nv.hbanner .hb.lv-warn{background:color-mix(in srgb, var(--slow) 12%, var(--tile))}
+.nv.hbanner .hb.lv-err{background:color-mix(in srgb, var(--drop) 12%, var(--tile))}
+.nv.hbanner .hb b{font-weight:500}
+.nv.hbanner .hbb{display:flex; gap:var(--s2); align-items:center}
+.nv.hbanner .icbtn{width:28px; height:28px; background:none; box-shadow:none}
+.nv.hbanner .icbtn svg{fill:none; stroke:currentColor; stroke-width:2; stroke-linecap:round}
+@media (max-width:760px){ .nv.hbanner{padding-top:var(--s3)} }
+/* a switch the router won't let lookout change (ad blocker managed by AdGuard Home) */
+.sw input:disabled{cursor:not-allowed} .sw input:disabled + i{opacity:.5}
