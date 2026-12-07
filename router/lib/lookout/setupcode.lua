@@ -8,14 +8,16 @@
 --
 -- POST /api/setup/claim exchanges the code for a session: a random id kept as an empty file
 -- named after it in a directory only the web server can write (<run>/websetup), sent back as
--- an HttpOnly cookie. Wrong codes: 5 within a minute, then checks pause for 60 s.
+-- an HttpOnly cookie. Wrong codes: 5 within a minute from one client address, then that
+-- address waits 60 s.
 --
 --   new() -> code | nil                 26 characters, from /dev/urandom
 --   pretty(code) -> "xxxxx-xxxxx-..."   norm(text) -> the 26 characters, or what is left
 --   valid(code) -> bool                 (compare codes with edge.same: no early exit)
 --   read(path) -> code | nil            a token file in the old 32-hex format reads as nil
 --   token_path(cfg) -> path             write(path[, owner]) -> code | nil, why
---   limit(dir, now) -> retry_s | nil    paused?   fail(dir, now) -> left, retry_s   ok(dir)
+--   limit(dir, now, addr) -> retry_s | nil    paused?   fail(dir, now, addr) -> left, retry_s
+--   ok(dir, addr)                       a right code clears that address
 --   session_new(dir) -> id | nil        session_ok(dir, id, now) -> bool   sessions_clear(dir)
 local sys = require "lookout.sys"
 local M = {}
@@ -92,27 +94,58 @@ function M.read(path)
 end
 
 ------------------------------------------------------------------ rate limit
--- <dir>/limit.json = { fails = { t, ... }, until = t }
-local function lim(dir) local j = sys.loadjson(dir .. "/limit.json", nil); return type(j) == "table" and j or { fails = {} } end
-function M.limit(dir, now)
-  local j = lim(dir)
-  local u = tonumber(j["until"])
+-- Per client address (REMOTE_ADDR), so a wrong guess elsewhere on the LAN never locks the owner
+-- out: <dir>/limit.json = { [address] = { fails = { t, ... }, until = t } }, LIMIT_CLIENTS at most
+-- (entries with nothing left to count go first, then the oldest). A request without a usable
+-- address shares the entry "?".
+M.LIMIT_CLIENTS = 32
+local function who(a) return (type(a) == "string" and #a <= 45 and a:match("^[%x%.:]+$")) and a or "?" end
+local function lim(dir)
+  local j = sys.loadjson(dir .. "/limit.json", nil)
+  local out = {}
+  for k, v in pairs(type(j) == "table" and j or {}) do   -- (the old single-entry file reads as empty)
+    if type(k) == "string" and type(v) == "table" and type(v.fails) == "table" then out[k] = v end
+  end
+  return out
+end
+local function last(e) local t = tonumber(e["until"]) or 0; for _, x in ipairs(e.fails) do if tonumber(x) and x > t then t = x end end; return t end
+local function save(dir, j, now)
+  local keep = {}
+  for k, e in pairs(j) do
+    local live = (tonumber(e["until"]) or 0) > now
+    for _, t in ipairs(e.fails) do if tonumber(t) and now - t < M.LIMIT_WINDOW then live = true end end
+    if live then keep[#keep + 1] = k end
+  end
+  table.sort(keep, function(a, b) return last(j[a]) > last(j[b]) end)
+  local out = {}
+  for i = 1, math.min(#keep, M.LIMIT_CLIENTS) do out[keep[i]] = j[keep[i]] end
+  if next(out) then sys.writef(dir .. "/limit.json", sys.json.stringify(out)) else sys.remove(dir .. "/limit.json") end
+end
+function M.limit(dir, now, client)
+  local e = lim(dir)[who(client)]
+  local u = e and tonumber(e["until"])
   if u and now < u then return math.max(1, math.ceil(u - now)) end
   return nil
 end
-function M.fail(dir, now)
-  local j = lim(dir)
+function M.fail(dir, now, client)
+  local j, k = lim(dir), who(client)
   local f = {}
-  for _, t in ipairs(type(j.fails) == "table" and j.fails or {}) do if tonumber(t) and now - t < M.LIMIT_WINDOW then f[#f + 1] = t end end
+  for _, t in ipairs(j[k] and j[k].fails or {}) do if tonumber(t) and now - t < M.LIMIT_WINDOW then f[#f + 1] = t end end
   f[#f + 1] = now
   if #f >= M.LIMIT_N then
-    sys.writef(dir .. "/limit.json", sys.json.stringify({ fails = {}, ["until"] = now + M.LIMIT_PAUSE }))
+    j[k] = { fails = {}, ["until"] = now + M.LIMIT_PAUSE }
+    save(dir, j, now)
     return 0, M.LIMIT_PAUSE
   end
-  sys.writef(dir .. "/limit.json", sys.json.stringify({ fails = f }))
+  j[k] = { fails = f }
+  save(dir, j, now)
   return M.LIMIT_N - #f
 end
-function M.ok(dir) sys.remove(dir .. "/limit.json") end
+function M.ok(dir, client, now)
+  local j = lim(dir)
+  j[who(client)] = nil
+  save(dir, j, now or sys.time())
+end
 
 ------------------------------------------------------------------ sessions
 local function sid_ok(id) return type(id) == "string" and #id == 32 and id:match("^%x+$") ~= nil end

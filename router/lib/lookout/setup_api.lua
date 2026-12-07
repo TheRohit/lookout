@@ -167,17 +167,20 @@ function M.handle(req, x)
 
   if name == "claim" then
     if method ~= "POST" then return reply("405 Method Not Allowed", { error = "POST" }) end
-    local wait = CODE.limit(WS, now)
+    local addr = req.remote_addr
+    local wait = CODE.limit(WS, now, addr)
     if wait then return reply("429 Too Many Requests", { ok = false, error = "rate_limited", retry_s = wait }) end
     local t = CODE.norm(body.token)
     local code = state ~= "complete" and CODE.read(tokenp) or nil
     if code and CODE.valid(t) and EDGE.same(t, code) then
-      CODE.ok(WS)
+      CODE.ok(WS, addr, now)
       local id = CODE.session_new(WS)
       if not id then return reply("500 Internal Server Error", { error = "session" }) end
       return reply("200 OK", { ok = true }, { EDGE.cookie("lookout_setup", id, nil, req.secure) })
     end
-    local left, retry = CODE.fail(WS, now)
+    -- a browser that holds a session already is not guessing: its typo does not count
+    if has_sess then return reply("403 Forbidden", { ok = false, error = "bad_token", left = CODE.LIMIT_N }) end
+    local left, retry = CODE.fail(WS, now, addr)
     if retry then return reply("429 Too Many Requests", { ok = false, error = "rate_limited", retry_s = retry }) end
     return reply("403 Forbidden", { ok = false, error = "bad_token", left = left })
   end

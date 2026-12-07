@@ -43,17 +43,30 @@ T.test("setup code file: mode 600, the old 32-hex format reads as no code", func
   T.eq(CODE.read(d .. "/old"), nil)
 end)
 
-T.test("wrong codes: 5 within a minute, then a 60 s pause", function()
+T.test("wrong codes: 5 within a minute from one address, then that address waits 60 s", function()
   local d = T.tmpdir()
-  T.eq(CODE.limit(d, 1000), nil)
-  for i = 1, 4 do local left, r = CODE.fail(d, 1000 + i); T.eq(left, 5 - i); T.eq(r, nil) end
-  local left, r = CODE.fail(d, 1005); T.eq(left, 0); T.eq(r, 60)
-  T.eq(CODE.limit(d, 1006), 59)
-  T.eq(CODE.limit(d, 1065), nil)
+  local A, B = "192.168.1.50", "192.168.1.60"
+  T.eq(CODE.limit(d, 1000, A), nil)
+  for i = 1, 4 do local left, r = CODE.fail(d, 1000 + i, A); T.eq(left, 5 - i); T.eq(r, nil) end
+  local left, r = CODE.fail(d, 1005, A); T.eq(left, 0); T.eq(r, 60)
+  T.eq(CODE.limit(d, 1006, A), 59)
+  T.eq(CODE.limit(d, 1006, B), nil, "another device on the LAN is not locked out")
+  T.eq((CODE.fail(d, 1006, B)), 4)
+  T.eq(CODE.limit(d, 1065, A), nil)
+  CODE.ok(d, B, 1066); T.eq((CODE.fail(d, 1067, B)), 4, "a right code clears that address")
   -- failures older than a minute do not count
   local d2 = T.tmpdir()
-  for i = 1, 4 do CODE.fail(d2, 1000 + i) end
-  local l2, r2 = CODE.fail(d2, 1100); T.eq(l2, 4); T.eq(r2, nil)
+  for i = 1, 4 do CODE.fail(d2, 1000 + i, A) end
+  local l2, r2 = CODE.fail(d2, 1100, A); T.eq(l2, 4); T.eq(r2, nil)
+  -- bounded: many addresses keep at most LIMIT_CLIENTS entries, the newest
+  local d3 = T.tmpdir()
+  for i = 1, CODE.LIMIT_CLIENTS + 10 do CODE.fail(d3, 2000 + i, "10.0.0." .. i) end
+  local n = 0; for _ in pairs(json.parse(T.readf(d3 .. "/limit.json"))) do n = n + 1 end
+  T.eq(n, CODE.LIMIT_CLIENTS)
+  T.eq((CODE.fail(d3, 2050, "10.0.0." .. (CODE.LIMIT_CLIENTS + 10))), 3, "the newest kept")
+  -- the file of an older lookout (one global entry) reads as nothing counted
+  T.writef(d2 .. "/limit.json", '{"fails":[1,2,3],"until":99999}')
+  T.eq(CODE.limit(d2, 1000, A), nil)
 end)
 
 T.test("setup sessions: random ids as files, expire after 12 h", function()
@@ -332,6 +345,7 @@ local function env_api(b, method, name, o)
   o = o or {}
   local e = { "LOOKOUT_BASE=" .. q(b), "REQUEST_METHOD=" .. method, "SCRIPT_NAME=/api/setup", "PATH_INFO=/" .. name }
   if o.cookie then e[#e + 1] = "HTTP_COOKIE=" .. q(o.cookie) end
+  if o.addr then e[#e + 1] = "REMOTE_ADDR=" .. q(o.addr) end
   if o.query then e[#e + 1] = "QUERY_STRING=" .. q(o.query) end
   local body = o.body and json.stringify(o.body) or ""
   if method == "POST" then e[#e + 1] = "CONTENT_TYPE=application/json"; e[#e + 1] = "CONTENT_LENGTH=" .. #body end
@@ -364,11 +378,16 @@ T.test("api: status and claim (403 left, 429 retry_s, 200 + HttpOnly cookie), PO
   T.ok(sid, head)
   c, j = env_api(b, "GET", "status", { cookie = "lookout_setup=" .. sid })
   T.eq(j.session, true)
-  for _ = 1, 4 do env_api(b, "POST", "claim", { body = { token = "nope" } }) end
-  c, j = env_api(b, "POST", "claim", { body = { token = "nope" } })
+  -- a browser with a session that mistypes is not counted
+  for _ = 1, 6 do c, j = env_api(b, "POST", "claim", { cookie = "lookout_setup=" .. sid, body = { token = "nope" } }) end
+  T.eq(c, 403); T.eq(j.left, 5)
+  for _ = 1, 4 do env_api(b, "POST", "claim", { addr = "192.168.1.66", body = { token = "nope" } }) end
+  c, j = env_api(b, "POST", "claim", { addr = "192.168.1.66", body = { token = "nope" } })
   T.eq(c, 429); T.eq(j.error, "rate_limited"); T.eq(j.retry_s, 60)
-  c, j = env_api(b, "POST", "claim", { body = { token = tok } })
+  c, j = env_api(b, "POST", "claim", { addr = "192.168.1.66", body = { token = tok } })
   T.eq(c, 429, "even the right code waits"); T.ok(j.retry_s > 0 and j.retry_s <= 60)
+  c, j = env_api(b, "POST", "claim", { addr = "192.168.1.20", body = { token = tok } })
+  T.eq(c, 200, "the owner's own device is not locked out by another one's guesses")
   -- no session, no setup calls
   c = env_api(b, "GET", "detect")
   T.eq(c, 401)
