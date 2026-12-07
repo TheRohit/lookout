@@ -957,7 +957,7 @@ refuses a handler for a name its feature is not listed for):
 | `adblock`, `adblock_update`, `adblock_allow` | `on` bool; -; `domain` (`[a-z0-9.-_]`), `allow?` | chosen `adblock` probe (AdGuard Home: refused) |
 | `wifi_save`, `wifi_del` | `room`, `band?` 2.4/5/6, `sig? link? rt?` numbers, `dev?` mac, `only?` | `wifi.json` |
 | `features` | `set`: only `config.FEATURES` keys, each its Lua type | `config.set_feature` (UCI or `lookout.conf`) |
-| `sync_apply`, `sync_test` | `sink` (id `[%w_]` 24, type from `sinks.TYPES`, url via `sinks.parse_url`, label/header no control chars, level, interval, enabled), `token?` (no space/control, 4096), `consents?` | `sync/admin.lua` (`sinks.check` again before saving) |
+| `sync_apply`, `sync_test` | `sink` (id `[%w_]` 24, type from `sinks.TYPES`, url via `sinks.parse_url`, label/header no control chars, level, interval, enabled), `token?` (no space/control, 4096), `consents?` | `sync/admin.lua` (`sinks.check` again before saving). A saved token, secret or extra header is used only at the scheme/host/port it was saved for (`origin`; libsql = https); a draft at another one without a token is refused `400 { error: "secret_again" }` before anything is sent, and the page puts the cursor in the token box |
 | `sync_remove` | `id`, `forget_queue?` | `sync/admin.lua` |
 | `sync_history` | `from?` YYYY-MM-DD | `admin.history` / `admin.hello` (reads the token) |
 | `reload` | - | touches `<run>/reload` |

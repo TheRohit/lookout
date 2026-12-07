@@ -113,6 +113,19 @@ def estimate(sink, ndev, sites):
 def find(i): return next((s for s in S['sinks'] if s['id'] == i), None)
 
 
+def origin(u):
+    m = re.match(r'^(\w+)://([\w.-]+)(?::(\d+))?', u or '')
+    if not m: return None
+    sch = 'https' if m.group(1).lower() == 'libsql' else m.group(1).lower()
+    return (sch, m.group(2).lower(), int(m.group(3) or (443 if sch == 'https' else 80)))
+
+
+def again(cur, sink, token):
+    """sync/admin.lua: a saved secret is used only at the address it was saved for"""
+    if not cur or token or cur.get('type') == 'metrics' or origin(sink.get('url')) == origin(cur.get('url')): return None
+    return 400, {'ok': False, 'error': 'secret_again', 'detail': 'The address changed. Enter the shared secret again.' if sink.get('type') == 'webhook' else 'The address changed. Enter the database token again.'}
+
+
 def route(op, body, features, ndev):
     """(status, json) for a sync op, or None when op isn't one of them."""
     if op == 'sync':
@@ -126,6 +139,7 @@ def route(op, body, features, ndev):
     sink = dict(cur); sink.update({k: v for k, v in d.items() if v is not None})
     if op == 'sync_preview': return 200, preview(sink)
     if op == 'sync_estimate': return 200, estimate(sink, ndev, features.get('per_device_domains'))
+    if op in ('sync_test', 'sync_apply') and again(cur, sink, (body or {}).get('token')): return again(cur, sink, body.get('token'))
     if op == 'sync_test':
         time.sleep(.5)
         if sink.get('type') == 'metrics':

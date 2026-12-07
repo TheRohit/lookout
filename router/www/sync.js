@@ -29,6 +29,12 @@ const host = u => { try { return new URL(String(u).replace(/^libsql:/, 'https:')
 const mbd = x => x == null ? '' : x < 0.1 ? 'under 0.1 MB a day' : x < 10 ? `about ${x.toFixed(1)} MB a day` : `about ${Math.round(x)} MB a day`;
 const sinks = () => arr(obj(Y.v).sinks);
 const cur = () => sinks().find(s => s.id === Y.sel) || null;
+// scheme, host and port: a saved token or secret is only ever sent to the address it was saved for
+const org = u => { const m = /^(\w+):\/\/([\w.-]+)(?::(\d+))?/.exec(u || ''); if (!m) return '';
+  const sch = m[1].toLowerCase() === 'libsql' ? 'https' : m[1].toLowerCase(); return `${sch}://${m[2].toLowerCase()}:${m[3] || (sch === 'https' ? 443 : 80)}`; };
+const moved = () => { const s = cur(); return !!s && s.type !== 'metrics' && Y.d.type !== 'metrics' && org(Y.d.url) !== org(s.url); };
+// the router asked for the secret again (secret_again): put the cursor in the box
+const askTok = f => { if (f.code === 'secret_again') setTimeout(() => { if ($('yTok')) $('yTok').focus(); }); };
 const name = s => (s && s.label) || TY(s && s.type)[2];
 // why a request failed ('' after a sign-in prompt)
 const errTxt = f => say(f, { op: 'This router runs an older lookout without cloud sync. Update lookout first.' });
@@ -81,7 +87,7 @@ const draft = () => { const d = Object.assign({}, Y.d); d.label = (d.label || ''
 async function test() {
   Y.busy = 'test'; Y.test = null; paint(true);
   try { Y.test = await call('x', 'sync_test', { sink: draft(), token: Y.tok || undefined }); }
-  catch (f) { if (f.kind !== 'auth') Y.test = { ok: false, detail: errTxt(f) }; }
+  catch (f) { if (f.kind !== 'auth') { Y.test = { ok: false, detail: errTxt(f) }; askTok(f); } }
   Y.busy = ''; paint(true);
 }
 async function save() {
@@ -92,7 +98,7 @@ async function save() {
     if (r.need_consent) { Y.consent = 'ask'; Y.msg = ['slow', r.detail]; }
     else { Y.msg = ['ok', r.token ? 'Saved. Copy the token below now. It is shown only once.' : d.enabled ? 'Saved. Sending starts within a minute.' : 'Saved. It is off, so nothing is sent.']; Y.made = r.token || null; Y.tok = ''; Y.consent = false; Y.test = null;
       toast(`Saved ${d.label}`); Y.sel = d.id; Y.v = null; await load(); }
-  } catch (f) { if (f.kind !== 'auth') Y.msg = ['bad', errTxt(f)]; }
+  } catch (f) { if (f.kind !== 'auth') { Y.msg = ['bad', errTxt(f)]; askTok(f); } }
   Y.busy = ''; paint(true);
 }
 async function remove() {
@@ -146,7 +152,7 @@ function editCard() {
   const d = Y.d, s = cur(), isNew = !s, V = obj(Y.v), pd = !!V.per_device_domains, keepFull = s && s.level === 'full';
   const E = obj(obj(Y.est).levels), met = d.type === 'metrics', st = obj(s && s.status);
   const tok = met ? '' : `<label class="fl"><span>${d.type === 'webhook' ? 'Shared secret' : 'Token'}</span>
-      <input class="xin" id="yTok" type="password" autocomplete="off" spellcheck="false" value="${esc(Y.tok)}" placeholder="${s && s.has_token ? 'Saved. Type a new one to replace it.' : d.type === 'webhook' ? 'Signs every batch (HMAC-SHA256)' : 'The database\'s auth token'}"></label>`;
+      <input class="xin" id="yTok" type="password" autocomplete="off" spellcheck="false" value="${esc(Y.tok)}" placeholder="${s && s.has_token ? (moved() ? 'Type it again for the new address.' : 'Saved. Type a new one to replace it.') : d.type === 'webhook' ? 'Signs every batch (HMAC-SHA256)' : 'The database\'s auth token'}"></label>`;
   const lv = LEVELS.map(([k, t, x]) => { const off = met && k !== 'totals' || k === 'full' && !pd && !keepFull, on = (met ? 'totals' : d.level) === k;
     return `<label class="lvl${on ? ' on' : ''}${off ? ' off' : ''}"><input type="radio" name="yLv" value="${k}"${on ? ' checked' : ''}${off ? ' disabled' : ''}>
       <span class="lt"><b>${t}</b>${E[k] && !met ? `<span class="mb">${mbd(E[k].mb_day)}</span>` : ''}</span><small>${esc(x)}${k === 'full' && !pd && !keepFull ? ' Turn on per-device site lists in Settings to choose this.' : ''}</small></label>`; }).join('');
@@ -160,7 +166,7 @@ function editCard() {
       <label class="fl"><span>Name</span><input class="xin" id="yLb" maxlength="40" autocomplete="off" value="${esc(d.label)}" placeholder="${esc(TY(d.type)[2])}"></label>
       ${met ? '' : `<label class="fl"><span>Address</span><input class="xin" id="yUrl" type="url" inputmode="url" autocomplete="off" spellcheck="false" value="${esc(d.url)}" placeholder="${d.type === 'webhook' ? 'https://example.com/lookout' : 'libsql://your-db.turso.io'}"></label>`}
       ${tok}
-      ${d.type === 'webhook' ? `<label class="fl"><span>Extra header <i>optional</i></span><input class="xin" id="yHdr" autocomplete="off" spellcheck="false" value="${esc(d.header)}" placeholder="${s && s.header_name ? esc(s.header_name) + ': (saved)' : 'Authorization: Bearer abc123'}"></label>` : ''}
+      ${d.type === 'webhook' ? `<label class="fl"><span>Extra header <i>optional</i></span><input class="xin" id="yHdr" autocomplete="off" spellcheck="false" value="${esc(d.header)}" placeholder="${s && s.header_name && !moved() ? esc(s.header_name) + ': (saved)' : 'Authorization: Bearer abc123'}"></label>` : ''}
       ${met ? '' : `<label class="fl"><span>Send</span><select class="xin" id="yEv">${EVERY.map(([v, t]) => `<option value="${v}"${+d.interval === v ? ' selected' : ''}>${t}</option>`).join('')}</select></label>`}
     </div>
     <fieldset class="lvls"><legend>What leaves the router${Y.est && !met ? `<span class="note">${est.basis === 'measured' ? `Measured over the last ${est.hours} hours` : `Estimated for ${est.devices || 'your'} devices`}</span>` : ''}</legend>${lv}</fieldset>

@@ -102,6 +102,7 @@ function callPage(routes) {
   const op = await (C.call("x", "features", {}).catch(f => f));
   check("call: a page's own sentence for a code", C.say(op, { op: "Not here." }), "Not here.");
   ok("call: op has a default sentence", /older lookout/.test(C.say(op)));
+  ok("call: a destination moved, its secret is asked for again", /address changed/.test(C.say(new C.Failure("refused", "secret_again", 400, {}))));
   check("call: unknown code", C.say(await (C.call("x", "weird").catch(f => f))), "That didn't work (500). Try again.");
   const { C: C2, auth } = callPage([["api/x?op=login", { status: 401, body: { error: "key" } }]]);
   check("call: a refused sign-in is auth", (await (C2.login({ key: "x" }).catch(f => f))).kind, "auth");

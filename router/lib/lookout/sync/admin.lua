@@ -7,7 +7,9 @@
 --
 -- Public:
 --   view(cfg) -> { sinks = [...], where, per_device_domains, history_source, levels }
---   test(cfg, draft, token) -> { ok, detail, layout?, scrape? }
+--   test(cfg, draft, token) -> { ok, detail, layout?, scrape? }   (test and apply: a saved token,
+--                     secret or header is used only at the address it was saved for; elsewhere
+--                     { ok = false, error = "secret_again" })
 --   preview(cfg, draft) -> { level, tables = { name = { cols, removed_cols, rows, note } }, order, body_sample }
 --   estimate(cfg, draft) -> { rows_day, mb_day, basis, hours, levels = { totals|devices|full = { rows_day, mb_day } } }
 --   apply(cfg, body) -> { ok, detail, need_consent?, token? }
@@ -53,12 +55,30 @@ function M.view(cfg)
            queue_mb = set.queue_mb, router_id = rid(cfg), collector = sj.t ~= nil, levels = LV.LABEL }
 end
 
+-- where a destination is: scheme (libsql is https), host, port. A saved token, shared secret or
+-- extra header was given for one place; it never goes to another without being typed again.
+local DEFPORT = { https = 443, http = 80 }
+local function origin(url)
+  local scheme, host, port = SINKS.parse_url(url)
+  if not scheme then return nil end
+  scheme = scheme == "libsql" and "https" or scheme
+  return scheme .. "://" .. host:lower() .. ":" .. tostring(port or DEFPORT[scheme] or "")
+end
+M.origin = origin
+local function moved(s, cur) return cur ~= nil and cur.type ~= "metrics" and origin(s.url) ~= origin(cur.url) end
+local function again(s)
+  return { ok = false, error = "secret_again",
+           detail = s.type == "webhook" and "The address changed. Enter the shared secret again." or "The address changed. Enter the database token again." }
+end
+
 local function draft_sink(cfg, d)
   local cur = type(d) == "table" and d.id and SINKS.get(cfg, tostring(d.id)) or nil
   local s = {}
   for k, v in pairs(cur or {}) do s[k] = v end
   for _, k in ipairs({ "id", "label", "type", "url", "level", "interval", "header" }) do if type(d) == "table" and d[k] ~= nil then s[k] = d[k] end end
   s.level = LV.norm(s.level) or "totals"
+  -- the saved extra header stays with the saved address
+  if moved(s, cur) and not (type(d) == "table" and d.header) then s.header = nil end
   return s, cur
 end
 
@@ -71,7 +91,10 @@ function M.test(cfg, d, token)
   end
   local ok, why = SINKS.parse_url(s.url)
   if not ok then return { ok = false, detail = why } end
-  if token == nil or token == "" then token = cur and SINKS.read_token(cur) or nil end
+  if token == nil or token == "" then
+    if moved(s, cur) then return again(s) end
+    token = cur and SINKS.read_token(cur) or nil
+  end
   if s.type == "libsql" then
     local r = LIB.test(s, token, cfg.run_dir)
     return r
@@ -231,6 +254,8 @@ function M.apply(cfg, body)
   draft.keep_full = cur and cur.level == "full"
   local s, why = SINKS.check(draft, cfg, perdom(cfg))
   if not s then return { ok = false, detail = why } end
+  local token0 = type(body.token) == "string" and body.token or nil
+  if moved(s, cur) and not token0 then return again(s) end
   s.token_file = cur and cur.token_file or nil
   s.migrated_from = cur and cur.migrated_from or (cur and cur.legacy and "turso.env") or nil
   local token = type(body.token) == "string" and body.token or nil
@@ -383,7 +408,9 @@ M.COMMANDS = {
   -- apply, test and the history read-back talk to the destination: in their own process
   sync_apply = { args = { sink = "sink", token = "token?", consents = "consents?" }, reply = saved, background = "sync_apply" },
   sync_remove = { args = { id = "sinkid", forget_queue = "bool?" }, reply = saved },
-  sync_test = { args = { sink = "sink", token = "token?" }, background = true },
+  sync_test = { args = { sink = "sink", token = "token?" }, background = true, reply = function(o)
+    if o.ok and type(o.result) == "table" and o.result.error == "secret_again" then return "400 Bad Request", o.result end
+  end },
   -- the Worker's answer as it came, or its status and error
   sync_history = { args = { from = "date?" }, background = true, reply = function(o)
     if not o.ok or type(o.result) ~= "table" then return nil end

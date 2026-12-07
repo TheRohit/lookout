@@ -103,6 +103,8 @@ const SAY = {
   'collector not running': 'lookout is stopped on the router. Start it with lookout start.',
   'collector not reachable': 'lookout is stopped on the router. Start it with lookout start.',
   'too large': 'That is too long for the router to accept.',
+  // Settings → Cloud sync
+  secret_again: 'The address changed. Enter the token or shared secret again; the saved one is only sent to the old address.',
   // Settings → Remote access
   outside: 'This was set up on the router outside lookout, so lookout leaves it as it is.',
   not_set_up: 'Set this up first.',

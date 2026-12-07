@@ -594,3 +594,39 @@ T.test("https senders: a server that never answers is given up on (no `timeout` 
     T.ok(not T.sh("ls " .. q(d)):find("req", 1, true), "request files removed")
   end)
 end)
+
+T.test("admin: a saved secret, token or extra header is used only at the address it was saved for", function()
+  local ADM = require "lookout.sync.admin"
+  local CMD = require "lookout.commands"
+  local _, cfg = base()
+  local URL = "https://hook.example.test/in"
+  local r = ADM.apply(cfg, { sink = { id = "h", type = "webhook", url = URL, header = "Authorization: Bearer hdr-secret" }, token = "saved-secret" })
+  T.eq(r.ok, true, r.detail)
+  with_stub("ok", function(d)
+    local function sent() local a = T.readf(d .. "/args"); os.remove(d .. "/args"); return a, T.readf(d .. "/req") or "" end
+    -- same place (another path, libsql/https spelling aside): the saved secret and header go
+    T.eq(ADM.test(cfg, { id = "h", url = "https://HOOK.example.test:443/other" }).ok, true)
+    local a, req = sent(); T.ok(a, "sent"); T.match(req, "Authorization: Bearer hdr%-secret")
+    -- another host, port or scheme: refused before anything is sent
+    for _, u in ipairs({ "https://evil.example.test/in", "https://hook.example.test:8443/in", "http://hook.example.test/in" }) do
+      local t = ADM.test(cfg, { id = "h", url = u })
+      T.eq(t.ok, false, u); T.eq(t.error, "secret_again", u); T.match(t.detail, "shared secret again")
+      T.eq(sent(), nil, "nothing sent to " .. u)
+      local st, body = CMD.reply("sync_test", { ok = true, result = t })
+      T.eq(st, "400 Bad Request"); T.eq(body.error, "secret_again")
+    end
+    -- with the secret typed again it goes, without the header saved for the old address
+    T.eq(ADM.test(cfg, { id = "h", url = "https://new.example.test/in" }, "new-secret").ok, true)
+    a, req = sent(); T.match(a, "%-connect new%.example%.test:443 ")
+    T.ok(not req:find("hdr-secret", 1, true), "the old header stays with the old address")
+  end)
+  -- saving: the same rule
+  r = ADM.apply(cfg, { sink = { id = "h", type = "webhook", url = "https://evil.example.test/in" } })
+  T.eq(r.ok, false); T.eq(r.error, "secret_again")
+  T.eq((CMD.reply("sync_apply", { ok = true, result = r })), "400 Bad Request")
+  T.eq(SK.get(cfg, "h").url, URL, "nothing saved")
+  T.eq(ADM.apply(cfg, { sink = { id = "h", type = "webhook", url = URL .. "/x" } }).ok, true, "same address: the saved secret is kept")
+  r = ADM.apply(cfg, { sink = { id = "h", type = "webhook", url = "https://new.example.test/in" }, token = "new-secret" })
+  T.eq(r.ok, true, r.detail); T.eq(SK.get(cfg, "h").url, "https://new.example.test/in")
+  T.eq(ADM.origin("libsql://DB.example.test"), ADM.origin("https://db.example.test:443/"))
+end)
