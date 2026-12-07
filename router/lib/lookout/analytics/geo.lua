@@ -39,7 +39,9 @@ M.PAGE, M.PAGES, M.CACHE = 4096, 64, 4096
 -- (installs from before phase 8). nil when neither exists.
 function M.path(c)
   c = c or cfg
-  for _, d in ipairs({ c.data_dir, c.snapshot_dir, c.base }) do local p = d .. "/geo.bin"; if sys.exists(p) then return p end end
+  for _, d in ipairs({ c.data_dir or false, c.snapshot_dir or false, c.base or false }) do   -- false, not nil: ipairs stops at a hole
+    if d then local p = d .. "/geo.bin"; if sys.exists(p) then return p end end
+  end
   return nil
 end
 

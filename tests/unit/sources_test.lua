@@ -398,3 +398,14 @@ T.test("geo: seek + page cache answers like a full scan; home country from the W
   I.INS, I.q = saved[1], saved[2]
   os.execute("rm -rf " .. tmp)
 end)
+
+T.test("geo: path finds geo.bin next to the program when the data dir has none and no snapshot dir is set", function()
+  local tmp = T.tmpdir()
+  os.execute("mkdir -p " .. tmp .. "/base " .. tmp .. "/data")
+  T.writef(tmp .. "/base/geo.bin", "x")
+  local GEO = require "lookout.analytics.geo"
+  T.eq(GEO.path({ data_dir = tmp .. "/data", base = tmp .. "/base" }), tmp .. "/base/geo.bin")   -- the Airtel tarball layout
+  T.writef(tmp .. "/data/geo.bin", "y")
+  T.eq(GEO.path({ data_dir = tmp .. "/data", base = tmp .. "/base" }), tmp .. "/data/geo.bin")   -- `lookout geo update` wins
+  os.execute("rm -rf " .. tmp)
+end)
