@@ -4,8 +4,7 @@
    rooms compare fairly only when measured with the same phone. */
 (() => {
 const L = window.LK; if (!L) return;
-const $ = id => document.getElementById(id), esc = L.esc;
-const I = () => window.LK_INS || {};
+const { $, esc, arr, obj, si, pcols, toast } = window.LOOKOUT_KIT, { call, say } = window.LOOKOUT_CALL;
 const W = { data: null, at: 0, busy: false, err: '', cur: null, meas: null, adding: false, sig: '' };
 const N = 10;                         // readings per measurement, one a second
 const GOOD = -67;                     // a common "good for video calls" line for Wi-Fi signal
@@ -14,9 +13,8 @@ const ZN = [[-90, -75, 'Poor'], [-75, -67, 'Weak'], [-67, -55, 'Good'], [-55, -3
 const st = d => d >= -55 ? ['ok', 'Excellent'] : d >= -67 ? ['ok', 'Good'] : d >= -75 ? ['slow', 'Weak'] : ['drop', 'Poor'];
 const med = a => { const s = a.slice().sort((x, y) => x - y), m = s.length >> 1; return s.length % 2 ? s[m] : (s[m - 1] + s[m]) / 2; };
 const dbm = d => `−${Math.abs(Math.round(d))}`;
-const arr = a => Array.isArray(a) ? a : [];
-const obj = o => o && typeof o === 'object' && !Array.isArray(o) ? o : {};
-const si = (k, px) => I().si ? I().si(k, px) : '';
+// a request that failed: say why, unless it was a sign-in (the sign-in box is already showing)
+const failed = (f, what) => { const t = say(f); if (t) toast(`${what} ${t}`, 'bad'); };
 const rooms = () => arr(obj(W.data).rooms).filter(r => r && r.n);
 const devName = mac => { const D = L.D(), d = D && D.byMac && D.byMac[mac]; return d ? d._c.label : 'this device'; };
 const ssidOf = band => { const D = L.D(), r = D && arr(D.radios).find(x => String(x.band) === (band === '5' ? '5' : '2.4')); return r ? r.ssid : ''; };
@@ -24,8 +22,8 @@ const ssidOf = band => { const D = L.D(), r = D && arr(D.radios).find(x => Strin
 /* ---------- data ---------- */
 async function poll() {
   if (W.busy) return; W.busy = true;
-  try { W.data = await L.api('wifi'); W.err = ''; }
-  catch (e) { if (e.message !== 'key') W.err = e.message; }
+  try { W.data = await call('x', 'wifi'); W.err = ''; }
+  catch (f) { if (f.kind !== 'auth') W.err = say(f); }
   W.busy = false; W.at = Date.now(); paint(false);
 }
 async function measure() {
@@ -33,32 +31,32 @@ async function measure() {
   W.meas = { room, s: [], tx: [], n: 0, t0: Date.now() }; paint(true);
   for (let i = 0; i < N && W.meas; i++) {
     const t = Date.now();
-    try { const r = await L.api('wifi'); W.data = r; const s = r.sta;
+    try { const r = await call('x', 'wifi'); W.data = r; const s = r.sta;
       if (s && s.sig) { W.meas.s.push(s.sig); if (s.link) W.meas.tx.push(s.link); W.meas.band = s.band; W.meas.dev = r.mac; if (i === 0) W.meas.p0 = [s.txp, s.txr]; W.meas.p1 = [s.txp, s.txr]; } }
-    catch (e) { if (e.message === 'key') { W.meas = null; return paint(true); } }
+    catch (f) { if (f.kind === 'auth') { W.meas = null; return paint(true); } }
     W.meas.n = i + 1; paint(true);
     await new Promise(r => setTimeout(r, Math.max(0, 1000 - (Date.now() - t))));
   }
   const m = W.meas; W.meas = null;
-  if (!m || m.s.length < 5) { L.toast(m ? "Couldn't measure: the router didn't hear this device. Open lookout over home Wi-Fi at 192.168.1.1:8080." : 'Measurement stopped', 'bad'); return paint(true); }
+  if (!m || m.s.length < 5) { toast(m ? "Couldn't measure: the router didn't hear this device. Open lookout over home Wi-Fi at 192.168.1.1:8080." : 'Measurement stopped', 'bad'); return paint(true); }
   const dp = m.p1 && m.p0 && m.p1[0] - m.p0[0], dr = m.p1 && m.p0 && m.p1[1] - m.p0[1];
   const rt = dp > 20 ? Math.round(Math.max(0, Math.min(100, dr / dp * 100)) * 10) / 10 : null;   // too few packets sent = no retry figure
-  try { W.data = await L.api('wifi_save', { room, band: m.band, sig: med(m.s), link: m.tx.length ? med(m.tx) : null, rt, dev: m.dev });
-    L.toast(`Saved ${room}: ${dbm(med(m.s))} dBm on ${m.band} GHz`); }
-  catch (e) { if (e.message !== 'key') L.toast(`Couldn't save the reading: ${e.message}`, 'bad'); }
+  try { W.data = await call('x', 'wifi_save', { room, band: m.band, sig: med(m.s), link: m.tx.length ? med(m.tx) : null, rt, dev: m.dev });
+    toast(`Saved ${room}: ${dbm(med(m.s))} dBm on ${m.band} GHz`); }
+  catch (f) { failed(f, "Couldn't save the reading."); }
   paint(true);
 }
 async function addRoom(n) {
   n = n.trim().slice(0, 32); W.adding = false;
   if (!n) return paint(true);
   if (rooms().some(r => r.n === n)) { W.cur = n; return paint(true); }
-  try { W.data = await L.api('wifi_save', { room: n, only: true, band: '5', sig: -50 }); W.cur = n; }
-  catch (e) { if (e.message !== 'key') L.toast(`Couldn't add the room: ${e.message}`, 'bad'); }
+  try { W.data = await call('x', 'wifi_save', { room: n, only: true, band: '5', sig: -50 }); W.cur = n; }
+  catch (f) { failed(f, "Couldn't add the room."); }
   paint(true);
 }
 async function delRoom(n) {
-  try { W.data = await L.api('wifi_del', { room: n }); if (W.cur === n) W.cur = null; L.toast(`Removed ${n}`); }
-  catch (e) { if (e.message !== 'key') L.toast(`Couldn't remove the room: ${e.message}`, 'bad'); }
+  try { W.data = await call('x', 'wifi_del', { room: n }); if (W.cur === n) W.cur = null; toast(`Removed ${n}`); }
+  catch (f) { failed(f, "Couldn't remove the room."); }
   paint(true);
 }
 
@@ -93,7 +91,7 @@ function paint(force) {
     + (W.adding ? `<input class="chipin" id="wRoomIn" maxlength="32" placeholder="Room name" aria-label="New room name" enterkeyhint="done">` : `<button class="chip add" id="wAdd">+ Add room</button>`);
   $('wChips').innerHTML = chips;
   if (W.adding) { const i = $('wRoomIn'); i.focus(); i.onkeydown = e => { if (e.key === 'Enter') addRoom(i.value); if (e.key === 'Escape') { W.adding = false; paint(true); } }; i.onblur = () => setTimeout(() => W.adding && addRoom(i.value), 0); }
-  if (!W.data) { body.innerHTML = W.err ? `<div class="wait"><div class="xbig">Coverage didn't load</div><div class="sub">${esc(W.err === 'Failed to fetch' ? 'The router is not answering.' : W.err)}</div></div>` : `<div class="wait"><div class="sub">Loading…</div></div>`; return; }
+  if (!W.data) { body.innerHTML = W.err ? `<div class="wait"><div class="xbig">Coverage didn't load</div><div class="sub">${esc(W.err)}</div></div>` : `<div class="wait"><div class="sub">Loading…</div></div>`; return; }
   // live reading
   const live = sta && sta.sig, [k, lb] = live ? st(sta.sig) : ['off', ''];
   const cap = live ? `${W.cur ? `<b>${esc(W.cur)}</b><span class="dt">·</span>` : ''}${si(k, 14).replace('<svg', '<svg style="display:inline-block;vertical-align:-2px;margin-right:4px"')}<b>${lb}</b><span class="dt">·</span>${esc(devName(W.data.mac))} on ${sta.band} GHz${sta.link ? `, ${Math.round(sta.link)} Mbps link` : ''}`
@@ -136,7 +134,7 @@ function paint(force) {
     <div class="th"><h2>What to do</h2></div>
     <div class="todo">${TD.map(t => `<div class="inset xr">${si(t[0], 18)}<div><b>${esc(t[1])}</b><small>${esc(t[2])}</small></div></div>`).join('')}</div>
   </div>` : ''}`;
-  if (done.length && I().pcols) I().pcols($('wRooms'), R.map(r => { const best = Math.max(r.a ? r.a.sig : -99, r.b ? r.b.sig : -99), k2 = r.a && r.a.sig >= GOOD ? 'ok' : best >= GOOD ? 'slow' : (r.a || r.b) ? st(best)[0] : 'off';
+  if (done.length) pcols($('wRooms'), R.map(r => { const best = Math.max(r.a ? r.a.sig : -99, r.b ? r.b.sig : -99), k2 = r.a && r.a.sig >= GOOD ? 'ok' : best >= GOOD ? 'slow' : (r.a || r.b) ? st(best)[0] : 'off';
     return { pair: [{ v: r.a ? pos(r.a.sig) : null, c: 'var(--cat-1)' }, { v: r.b ? pos(r.b.sig) : null, c: 'var(--cat-2)' }], ico: si(k2, 14), lb: esc(r.n), cur: r.n === W.cur,
       tip: `<b>${esc(r.n)}</b><br>5 GHz ${r.a ? `${dbm(r.a.sig)} dBm, ${st(r.a.sig)[1]}${r.a.link ? `, ${r.a.link} Mbps` : ''}${r.a.rt != null ? `, ${r.a.rt}% resent` : ''}` : 'not measured'}<br>2.4 GHz ${r.b ? `${dbm(r.b.sig)} dBm, ${st(r.b.sig)[1]}` : 'not measured'}` }; }), { thr: pos(GOOD), thrLb: dbm(GOOD) });
 }

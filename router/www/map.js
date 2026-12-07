@@ -5,7 +5,7 @@
    services it has open. */
 (() => {
 const L = window.LK, W = typeof LOOKOUT_WORLD !== 'undefined' ? LOOKOUT_WORLD : null; if (!L || !W) return;
-const $ = id => document.getElementById(id), esc = L.esc;
+const { $, esc, obj, dkey } = window.LOOKOUT_KIT, INS = window.LOOKOUT_MODEL.ins;
 L.menus = L.menus || {};
 const M = { data: null, at: 0, busy: false, err: '', when: 'today', dev: null, sig: '', G: { lam: 78, phi: 18 }, cloud: null, hist: null, herr: '' };
 const WN = { today: 1, week: 7, month: 30, year: 365 }, WL = { now: 'Right now', today: 'Today', week: 'Last 7 days', month: 'Last 30 days', year: 'Last 12 months' };
@@ -30,10 +30,8 @@ const cname = cc => cc === '--' ? 'Unknown' : (names && names.of(cc)) || cc;
 const flag = cc => /^[A-Z]{2}$/.test(cc) ? String.fromCodePoint(...[...cc].map(c => 0x1F1E6 + c.charCodeAt(0) - 65)) : '🌐';
 const pct = (v, t) => t ? v / t * 100 : 0;
 const pf = p => p >= 10 ? Math.round(p) + '%' : p >= 1 ? p.toFixed(1).replace(/\.0$/, '') + '%' : p > 0 ? '<1%' : '0%';
-const obj = o => o && typeof o === 'object' && !Array.isArray(o) ? o : {};
 const sum = o => Object.values(obj(o)).reduce((a, b) => a + (+b || 0), 0);
 const add = (a, b) => { Object.entries(obj(b)).forEach(([k, v]) => a[k] = (a[k] || 0) + (+v || 0)); return a; };
-const dkey = d => `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
 
 /* land dots, resampled so they keep the same ground spacing at every latitude */
 const LAND = [];
@@ -44,7 +42,7 @@ const cen = cc => W.c[cc];
 
 /* ---------- the numbers for the chosen time and device ---------- */
 function pick() {
-  const X = M.when === 'year' && M.hist && window.LK_HIST ? LK_HIST.merge(M.data, M.hist) : M.data, days = obj(X.days);
+  const X = M.when === 'year' && M.hist ? INS.merge(M.data, M.hist) : M.data, days = obj(X.days);
   let c = {}, o = {}, ca = {}, sr = {}, ai = 0, label;
   const take = g => { g = obj(g); if (g.v !== 2 && M.when !== 'now') return;
     if (M.dev) { const d = obj(obj(g.dg)[M.dev]); add(c, d.c); add(o, d.o); ai += +d.ai || 0; } else { add(c, g.c); add(o, g.o); ai += +g.ai || 0; add(sr, g.sr); }
@@ -118,7 +116,7 @@ function paint(force) {
   const pill = $('mDev'); pill.querySelector('.dic').innerHTML = M.dev ? devIco(M.dev, 16) : L.svgI('pc', 16); pill.querySelector('span:not(.dic)').textContent = M.dev ? devName(M.dev) : 'All devices';
   const LD = L.D();
   if (LD && !LD.has('geo')) { body.innerHTML = `<div class="wait"><div class="xbig">The map isn't available</div><div class="sub">${esc(LD.why('geo'))}</div></div>`; return; }
-  if (!M.data) { body.innerHTML = M.err && M.err !== 'none' ? `<div class="wait"><div class="xbig">The map didn't load</div><div class="sub">${esc(M.err === 'Failed to fetch' ? 'The router is not answering.' : M.err)} Trying again in a minute.</div></div>`
+  if (!M.data) { body.innerHTML = M.err && M.err !== 'none' ? `<div class="wait"><div class="xbig">The map didn't load</div><div class="sub">${esc(M.err)} Trying again in a minute.</div></div>`
     : M.err === 'none' ? `<div class="wait"><div class="xbig">Nothing yet</div><div class="sub">The map fills in a few minutes after lookout starts.</div></div>` : `<div class="wait"><div class="sub">Loading…</div></div>`; return; }
   const P = pick(), T = P.tot;
   const METHOD = "The router times how long each server takes to answer. Data can't travel faster than light in fibre, so a 5 ms answer must come from within about 500 km. Where timing alone can't decide, it uses the location the server reports (Cloudflare, CloudFront and Fastly name their site) or a city code in its host name, and the network's registered country only when timing allows it. This is the server that hands data to your home; a site's own back end may be elsewhere, and VPN or iCloud Private Relay traffic shows the relay. Shares are estimates: each device's traffic is split across the services it has open, because the router's hardware doesn't count bytes per connection.";
@@ -205,7 +203,7 @@ document.addEventListener('click', e => {
 
 /* ---------- menus ---------- */
 L.menus.when = () => Object.entries(WL).map(([k, t]) => { const off = k === 'year' && M.cloud === false;
-  return { t, on: M.when === k, off, sub: off && window.LK_HIST ? LK_HIST.off : '', go: () => { M.when = k; if (k === 'year' && !M.hist) { M.herr = ''; M.at = 0; draw(); } paint(true); } }; });
+  return { t, on: M.when === k, off, sub: off ? INS.off : '', go: () => { M.when = k; if (k === 'year' && !M.hist) { M.herr = ''; M.at = 0; draw(); } paint(true); } }; });
 L.menus.mdev = () => {
   const tot = {}; if (M.data) Object.values(obj(M.data.days)).forEach(d => Object.entries(obj(obj(obj(d).geo).dg)).forEach(([m, v]) => tot[m] = (tot[m] || 0) + sum(obj(v).c)));
   const macs = Object.keys(tot).filter(m => tot[m] > 0).sort((a, b) => tot[b] - tot[a]).slice(0, 14);
@@ -215,12 +213,10 @@ L.menus.mdev = () => {
 /* ---------- data ---------- */
 async function load() {
   if (M.busy) return; M.busy = true;
-  try { M.data = await L.api('ins&map=1'); M.err = ''; }
-  catch (e) { if (e.message !== 'key') M.err = /no insights/.test(e.message) ? 'none' : e.message; }
-  if (window.LK_HIST) {   // 12 months needs the cloud copy (see LK_HIST in insights.js)
-    if (M.cloud == null) M.cloud = await LK_HIST.hello();
-    if (M.when === 'year' && M.cloud) { try { M.hist = await LK_HIST.days(365); M.herr = ''; } catch (e) { M.herr = e.message; } }
-  }
+  await INS.load({ map: true }); M.data = INS.data; M.err = INS.err;
+  // 12 months needs the cloud copy
+  if (M.cloud == null) M.cloud = await INS.hello();
+  if (M.when === 'year' && M.cloud) { try { M.hist = await INS.days(365); M.herr = ''; } catch (f) { M.herr = window.LOOKOUT_CALL.say(f); } }
   M.busy = false; M.at = Date.now(); paintPq(); paint(false);
 }
 /* location check status. The router only measures servers while this page is open (so it sends

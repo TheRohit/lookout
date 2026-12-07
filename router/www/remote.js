@@ -5,95 +5,75 @@
    package and file names appear only inside "Technical details", in mono. */
 (() => {
 const L = window.LK; if (!L) return;
-const $ = id => document.getElementById(id), esc = L.esc;
-const I = () => window.LK_INS || {};
-const si = (k, px) => I().si ? I().si(k, px) : '';
+const { $, esc, arr, obj, si, ago, toast } = window.LOOKOUT_KIT, { call, follow, say } = window.LOOKOUT_CALL;
 const GUIDE = 'https://github.com/TheRohit/lookout/blob/main/docs/remote-access.md';
 const NAME = { tailscale: 'Tailscale', cloudflare: 'Cloudflare Tunnel' };
 const R = { st: null, at: 0, err: '', busy: false, job: {}, last: {}, open: {}, chk: {}, plan: {}, opt: { tailscale: { dashboard: true, ssh: false, routes: false, expose: 'serve' }, cloudflare: { hostname: '' } },
   consent: { tailscale: {}, cloudflare: {} }, logs: {}, msg: {}, sig: '', seen: {} };
 const DIS = (() => { try { return JSON.parse(localStorage.getItem('lookout_rdis') || '[]'); } catch (e) { return []; } })();   // dismissed job outcomes
-const obj = o => o && typeof o === 'object' && !Array.isArray(o) ? o : {};
-const arr = a => Array.isArray(a) ? a : [];
 const mb = b => b >= 1048576 ? `${Math.round(b / 1048576)} MB` : `${Math.max(1, Math.round((b || 0) / 1024))} KB`;
-const ago = t => { const s = Math.max(0, Date.now() / 1000 - t); return s < 90 ? 'just now' : s < 5400 ? `${Math.round(s / 60)} min ago` : s < 129600 ? `${Math.round(s / 3600)} h ago` : `${Math.round(s / 86400)} days ago`; };
-// what an API error code means, in a sentence (the API answers codes, never prose)
-const ERR = {
-  outside: 'This was set up on the router outside lookout, so lookout leaves it as it is.',
-  not_set_up: 'Set this up first.',
-  busy: 'Something is already running for this. Wait for it to finish.',
-  vendor_firmware: "This router's firmware can't add packages.",
-  token: 'Paste the tunnel token from the Cloudflare dashboard. It starts with "eyJ".',
-  hostname: 'Enter the public hostname you added to this tunnel, such as router.example.com.',
-  authkey: 'Paste a Tailscale auth key. It starts with "tskey-".',
-  job: 'That sign-in has already finished. Start again.',
-  spool: "The router didn't take the request. Try again.",
-};
-const errText = e => e === 'Failed to fetch' ? "The router isn't answering. Check your connection and try again." : ERR[e] || `That didn't work (${e}). Try again.`;
-
-/* ---------- API: /api/remote/<name> ---------- */
-async function rapi(name, q, body) {
-  const qs = q ? '?' + new URLSearchParams(q).toString() : '';
-  const opt = body ? { method: 'POST', headers: { 'Content-Type': 'application/json', 'X-Lookout': '1' }, body: JSON.stringify(body) } : {};
-  const r = await fetch(`api/remote/${name}${qs}`, { cache: 'no-store', credentials: 'same-origin', ...opt });
-  if (r.status === 401) { await L.api('state').catch(() => {}); throw new Error('key'); }   // app.js shows the sign-in box
-  const j = await r.json().catch(() => ({}));
-  if (!r.ok) throw new Error(j.error || r.status);
-  return j;
+/* ---------- API: /api/remote/<name> (call.js; what an error code means is call.js's table) ---------- */
+const open = () => !!$('v-remote') && $('v-remote').classList.contains('on');
+// follow a job until it is done (call.js asks job?id=); only while this page is showing
+const following = {}, gone = new Set();   // gone: jobs the router no longer knows, never followed again
+function followJob(k, id, verb) {
+  if (following[id] || gone.has(id)) return; following[id] = true;
+  R.job[k] = { id, kind: k, verb, steps: [] };
+  follow({ endpoint: 'remote', id }, j => { if (R.job[k] && R.job[k].id === id) { R.job[k] = j; paint(); } }, { live: open })
+    .then(j => { R.last[k] = j; if ((j.verb || verb) === 'check') { R.chk[k] = j.result; refreshPlan(k); } },
+      f => { if (f.kind === 'refused') gone.add(id); const t = say(f); if (t) R.msg[k] = t; })
+    .finally(() => { delete following[id]; if (R.job[k] && R.job[k].id === id) delete R.job[k]; R.at = 0; load(true); paint(true); });
 }
 async function load(force) {
   if (R.busy || (!force && Date.now() - R.at < 3000)) return;
   R.busy = true;
-  try { R.st = await rapi('status'); R.err = ''; }
-  catch (e) { if (e.message !== 'key') R.err = e.message; }
+  try { R.st = await call('remote', 'status'); R.err = ''; }
+  catch (f) { if (f.kind !== 'auth') R.err = say(f); }
   R.busy = false; R.at = Date.now();
   for (const k of ['tailscale', 'cloudflare']) {
     const s = obj(R.st && R.st[k]);
-    if (s.job && (!R.job[k] || R.job[k].id !== s.job)) R.job[k] = { id: s.job, steps: [] };
+    if (s.job && (!R.job[k] || R.job[k].id !== s.job)) followJob(k, s.job);
     // how the last action ended survives a reload, until dismissed
     if (s.last && !s.last.ok && !R.job[k] && (!R.last[k] || R.last[k].id !== s.last.id) && !DIS.includes(s.last.id) && R.seen[k] !== s.last.id) { R.last[k] = s.last; R.seen[k] = s.last.id; }
   }
   paint(); summary();
 }
-// follow the running jobs (1.5 s), then the status (4 s) while the page is open
+// the status, while the page is open: every 1.5 s while a job runs, else every 4 s
 let timer = null;
 function tick() {
   clearTimeout(timer);
-  if (!$('v-remote') || !$('v-remote').classList.contains('on')) { timer = null; return; }
-  const live = Object.keys(R.job).filter(k => R.job[k] && !R.job[k].done);
-  Promise.all(live.map(k => rapi('job', { id: R.job[k].id }).then(j => {
-    R.job[k] = j;
-    if (j.done) { R.last[k] = j; delete R.job[k]; if (j.verb === 'check') R.chk[k] = j.result; R.at = 0; if (j.verb === 'check') refreshPlan(k); }
-  }, () => {}))).then(() => load(live.length > 0)).finally(() => { paint(); timer = setTimeout(tick, live.length ? 1500 : 4000); });
+  if (!open()) { timer = null; return; }
+  const live = Object.keys(R.job).length > 0;
+  load(live).finally(() => { paint(); timer = setTimeout(tick, live ? 1500 : 4000); });
 }
 async function start(k, name, body) {
   R.msg[k] = '';
   try {
-    const r = await rapi(name, null, { kind: k, ...body });
-    if (r.job) { R.job[k] = { id: r.job, kind: k, steps: [] }; delete R.last[k]; }
+    const r = await call('remote', name, { kind: k, ...body });
+    if (r.job) { delete R.last[k]; followJob(k, r.job); }
     R.open[k] = null; R.at = 0; tick(); return r;
-  } catch (e) { if (e.message !== 'key') { R.msg[k] = errText(e.message); paint(true); } }
+  } catch (f) { const t = say(f); if (t) { R.msg[k] = t; paint(true); } }
 }
 async function check(k, refresh) {
   R.chk[k] = null; R.msg[k] = ''; paint(true);
   try {
-    const r = await rapi('check', { kind: k, ...(refresh ? { refresh: 1 } : {}) });
-    if (r.job) { R.job[k] = { id: r.job, kind: k, verb: 'check', steps: [] }; tick(); } else { R.chk[k] = r; refreshPlan(k); }
-  } catch (e) { if (e.message !== 'key') R.msg[k] = errText(e.message); }
+    const r = await call('remote', 'check', null, { kind: k, refresh: refresh ? 1 : null });
+    if (r.job) followJob(k, r.job, 'check'); else { R.chk[k] = r; refreshPlan(k); }
+  } catch (f) { const t = say(f); if (t) R.msg[k] = t; }
   paint(true);
 }
 let planT = null;
 function refreshPlan(k) {
   clearTimeout(planT);
   planT = setTimeout(async () => {
-    try { R.plan[k] = await rapi('plan', null, { kind: k, options: R.opt.tailscale, hostname: R.opt.cloudflare.hostname }); }
-    catch (e) { if (e.message !== 'key') R.msg[k] = errText(e.message); }
+    try { R.plan[k] = await call('remote', 'plan', { kind: k, options: R.opt.tailscale, hostname: R.opt.cloudflare.hostname }); }
+    catch (f) { const t = say(f); if (t) R.msg[k] = t; }
     paint(true);
   }, 120);
 }
 async function logs(k) {
   R.logs[k] = { lines: null };
-  try { R.logs[k] = await rapi('logs', { kind: k }); } catch (e) { R.logs[k] = { err: e.message }; }
+  try { R.logs[k] = await call('remote', 'logs', null, { kind: k }); } catch (f) { R.logs[k] = { err: say(f) }; }
   paint(true);
 }
 
@@ -262,7 +242,7 @@ function card(k) {
     ${k === 'tailscale' ? btn('Change options', 'setup', k, 'ghost') : btn('Change hostname or token', 'setup', k, 'ghost')}
     ${btn('Remove…', 'askremove', k, 'ghost danger')}</div>`;
   const lg = R.logs[k];
-  b += `<details class="rtech rlog" data-rlog="${k}"${lg ? ' open' : ''}><summary>Log</summary>${!lg ? '' : lg.err ? `<p class="note">${esc(errText(lg.err))}</p>` : !lg.lines ? '<p class="note">Loading…</p>' : lg.pending ? '<p class="note">The router is collecting the log. Open this again in a moment.</p>' : !lg.lines.length ? '<p class="note">Nothing logged yet.</p>' : `<pre class="mono">${esc(lg.lines.join('\n'))}</pre><p class="note">Sign-in links, keys, tokens and email addresses are hidden.</p>`}</details>`;
+  b += `<details class="rtech rlog" data-rlog="${k}"${lg ? ' open' : ''}><summary>Log</summary>${!lg ? '' : lg.err ? `<p class="note">${esc(lg.err)}</p>` : !lg.lines ? '<p class="note">Loading…</p>' : lg.pending ? '<p class="note">The router is collecting the log. Open this again in a moment.</p>' : !lg.lines.length ? '<p class="note">Nothing logged yet.</p>' : `<pre class="mono">${esc(lg.lines.join('\n'))}</pre><p class="note">Sign-in links, keys, tokens and email addresses are hidden.</p>`}</details>`;
   b += k === 'tailscale'
     ? tech(['service: tailscaled (/etc/init.d/tailscale)', s.version && `version ${s.version}`, s.fw_zone && 'firewall zone: lookout_ts (tailscale0)', s.expose === 'bind' ? 'dashboard: listens on the Tailscale address' : 'dashboard: tailscale serve → 127.0.0.1', 'DNS: --accept-dns=false'])
     : tech([`service: lookout-tunnel (cloudflared${s.version ? ' ' + s.version : ''})`, s.source && `installed from: ${s.source === 'static' ? "Cloudflare's official build (checksum verified)" : 'the package feed'}`, `memory limit: ${s.mem_limit_mb || 32} MB (GOMEMLIMIT)`, 'token: /etc/lookout/cloudflared.token (mode 600)']);
@@ -276,7 +256,7 @@ function paint(force) {
   const body = $('remoteBody'); if (!body || !$('v-remote').classList.contains('on')) return;
   const sig = JSON.stringify([R.st, R.job, R.last, R.open, R.chk, R.plan, R.opt, R.consent, R.logs, R.msg, R.err]);
   if (!force && sig === R.sig) return; R.sig = sig;
-  if (!R.st) { body.innerHTML = R.err ? `<div class="wait"><div class="xbig">Remote access didn't load</div><div class="sub">${esc(errText(R.err))}</div></div>` : '<div class="wait"><div class="sub">Loading…</div></div>'; return; }
+  if (!R.st) { body.innerHTML = R.err ? `<div class="wait"><div class="xbig">Remote access didn't load</div><div class="sub">${esc(R.err)}</div></div>` : '<div class="wait"><div class="sub">Loading…</div></div>'; return; }
   // keep focus and typed text across a repaint
   const a = document.activeElement, fid = a && body.contains(a) && a.id, keepv = {};
   ['rHost', 'rHost2', 'rKey', 'rTok'].forEach(i => { if ($(i)) keepv[i] = $(i).value; });
@@ -292,7 +272,7 @@ function draw() { paint(); if (!timer) { timer = -1; load(true).then(tick); } }
 /* ---------- Settings card: a summary and the way in ---------- */
 function summary() {
   const el = $('sRemote'); if (!el) return;
-  if (!R.st) { if (R.err) el.innerHTML = row('Remote access', `<span class="dimv">${esc(errText(R.err))}</span>`); return; }
+  if (!R.st) { if (R.err) el.innerHTML = row('Remote access', `<span class="dimv">${esc(R.err)}</span>`); return; }
   const t = obj(R.st.tailscale), c = obj(R.st.cloudflare);
   const tl = TSL[t.state] || ['off', ''], cl = cfLabel(c);
   el.innerHTML = row(`${mark('tailscale', 11, 'mini')}Tailscale`, `${si(tl[0], 14)}<span>${esc(tl[1])}</span>`) + row(`${mark('cloudflare', 11, 'mini')}Cloudflare Tunnel`, `${si(cl[0], 14)}<span>${esc(cl[1])}</span>`);
@@ -353,9 +333,9 @@ document.addEventListener('submit', async e => {
   e.preventDefault();
   if (f.dataset.rform === 'authkey') {
     const key = $('rKey').value.trim(), j = R.job.tailscale;
-    if (!/^tskey-[\w-]+$/.test(key)) { R.msg.tailscale = ERR.authkey; return paint(true); }
-    try { await rapi('authkey', null, { kind: 'tailscale', job: j && j.id, authkey: key }); $('rKey').value = ''; L.toast('Signing in with your auth key'); }
-    catch (err) { if (err.message !== 'key') { R.msg.tailscale = errText(err.message); paint(true); } }
+    if (!/^tskey-[\w-]+$/.test(key)) { R.msg.tailscale = say(new window.LOOKOUT_CALL.Failure('refused', 'authkey')); return paint(true); }
+    try { await call('remote', 'authkey', { kind: 'tailscale', job: j && j.id, authkey: key }); $('rKey').value = ''; toast('Signing in with your auth key'); }
+    catch (f) { const t = say(f); if (t) { R.msg.tailscale = t; paint(true); } }
   }
   if (f.dataset.rform === 'cfcheck') { const h = $('rHost2').value.trim().toLowerCase(); if (h) start('cloudflare', 'verify', { hostname: h }); }
   if (f.dataset.rform === 'cf') $('rTok') && $('rTok').focus();

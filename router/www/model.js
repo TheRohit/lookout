@@ -1,6 +1,7 @@
-/* lookout model: the only code in the UI that reads the raw state document (api/x?op=state).
-   Everything else (app.js, insights.js, map.js, wifi.js) reads the view model built here, so a
-   schema change is a change to this one file. The schema is docs/schema/state.v2.schema.json (plan
+/* lookout model: the only code in the UI that reads the raw state document (api/x?op=state) and
+   the one loader of the insights rollups (api/x?op=ins, shared by Insights and the map, with the
+   older days from the cloud copy). Everything else (app.js, insights.js, map.js, wifi.js) reads
+   what this builds, so a schema change is a change to this one file. The schema is docs/schema/state.v2.schema.json (plan
    section 5); LOOKOUT_MODEL.load(raw) returns the view model described below.
 
    Choices made where the plan leaves room (keep in step with the backend):
@@ -39,7 +40,20 @@
      D.byMac D.retry_hist D.dns {source logging today{queries cached forwarded failed blocked} apps}
      D.adblock (null when there is none) {on managed count updated busy msg allow top blocked_today}
      D.feed D.history {h1 d1 w1 m1: {d u w c}, totals{<range>: {rx_bytes tx_bytes wifi_bytes span_s}}}
-     D.days D.events D.sync {on queued last_ok err sinks[]} D.setup D.health[] D.vendor D.sites */
+     D.days D.events[] {ts who kind text} (who: a MAC or 'router'; oldest first)
+     D.sync {on queued last_ok err sinks[]} D.setup D.health[] D.sites
+     D.ssh_guard (vendor extra; null on stock OpenWrt) {ok iface port listening checked firmware}
+
+   Insights: LOOKOUT_MODEL.ins (needs call.js)
+     ins.load({ map, maxAge }) -> Promise; then ins.data (the op=ins reply, or null), ins.err ('' |
+       'none' before the first rollup | a sentence), ins.at. map: true asks with map=1 (the router
+       measures server locations only while the map is open) and always fetches; otherwise a reply
+       younger than maxAge ms is reused, whichever page fetched it.
+     ins.hello() -> Promise<summary | false>   is there a cloud copy (the router's database
+       destination first, else the hosted Worker at /lt/)?
+     ins.days(n) -> Promise<{ days, out }>    the cloud copy's last n days
+     ins.merge(local, cloud)                  router days win (fresher); outages joined
+     ins.off                                  why there is no more than 35 days */
 (() => {
 const arr = x => Array.isArray(x) ? x : [];
 const obj = x => x && typeof x === 'object' && !Array.isArray(x) ? x : {};
@@ -146,6 +160,10 @@ function syncOf(s) {
     return { on: on.length > 0, sinks, queued: on.reduce((a, x) => a + (num(x.queued) || 0), 0), last_ok: last || null, err: (on.find(x => x.err) || {}).err || null }; }
   return { on: !!s.on, sinks: [], queued: num(s.queued), last_ok: num(s.last_ok), err: s.err || null };
 }
+function sshGuard(g) {
+  if (!g || typeof g !== 'object' || Array.isArray(g)) return null;
+  return { ok: g.ok == null ? null : !!g.ok, iface: str(g.iface), port: num(g.port), listening: !!g.listening, checked: num(g.checked), firmware: str(g.firmware) };
+}
 function series(x) { x = obj(x); return { d: nums(x.d), u: nums(x.u), w: nums(x.w), c: nums(x.c) }; }
 function load(raw) {
   raw = obj(raw);
@@ -173,10 +191,11 @@ function load(raw) {
       today: { queries: num(qt.queries) || 0, cached: num(qt.cached) || 0, forwarded: num(qt.forwarded) || 0, failed: num(qt.failed) || 0, blocked: num(qt.blocked) } },
     adblock: ab && { on: !!ab.on, managed: ab.managed !== false, count: num(ab.count) || 0, updated: num(ab.updated), busy: !!ab.busy, msg: str(ab.msg),
       allow: arr(ab.allow), top: arr(ab.top), blocked_today: num(ab.blocked_today) || 0 },
-    feed: arr(raw.feed), days: arr(raw.days), events: arr(raw.events),
+    feed: arr(raw.feed), days: arr(raw.days),
+    events: arr(raw.events).filter(e => Array.isArray(e) && num(e[0]) != null && str(e[1]) && str(e[2])).map(e => ({ ts: e[0], who: e[1], kind: e[2], text: String(e[3] ?? '') })),
     history: { h1: series(h.h1), d1: series(h.d1), w1: series(h.w1), m1: series(h.m1),
       totals: Object.fromEntries(Object.entries(obj(h.totals)).map(([k, t]) => [k, { rx_bytes: num(obj(t).rx_bytes) || 0, tx_bytes: num(obj(t).tx_bytes) || 0, wifi_bytes: num(obj(t).wifi_bytes), span_s: num(obj(t).span_s) || 0 }])) },
-    sync: syncOf(raw.sync), setup: obj(raw.setup), health: arr(raw.health).map(obj).filter(x => str(x.id) && str(x.text)), vendor: obj(raw.vendor)
+    sync: syncOf(raw.sync), setup: obj(raw.setup), health: arr(raw.health).map(obj).filter(x => str(x.id) && str(x.text)), ssh_guard: sshGuard(obj(raw.vendor).ssh_guard)
   };
   D.isp = D.wan.isp;
   D.devices = arr(raw.devices).map(obj).filter(x => str(x.mac)).map(x => device(x, true, you));
@@ -187,5 +206,48 @@ function load(raw) {
   caps(raw, D);
   return D;
 }
-window.LOOKOUT_MODEL = { load, upgrade, WHY };
+
+/* ---------- insights (op=ins) and the cloud copy's older days ---------- */
+const CALL = () => (typeof window !== 'undefined' ? window : globalThis).LOOKOUT_CALL;
+const ins = { data: null, err: '', at: 0, off: 'Add a database in Settings → Cloud sync to see more than 35 days' };
+let insBusy = null;
+ins.load = (o = {}) => {
+  if (insBusy) return insBusy;
+  if (!o.map && ins.data && Date.now() - ins.at < (o.maxAge || 0)) return Promise.resolve(ins);
+  const C = CALL();
+  return insBusy = C.call('x', 'ins', null, o.map ? { map: 1 } : null)
+    .then(j => { ins.data = obj(j); ins.err = ''; },
+      f => { if (f.kind !== 'auth') ins.err = f.code === 'no insights yet' ? 'none' : C.say(f); })
+    .then(() => { ins.at = Date.now(); insBusy = null; return ins; });
+};
+// The router keeps 35 days. Older days come from the cloud copy. First choice (plan 17.6): the router
+// reads them back from its database destination (Settings → Cloud sync; op=history), so this works on
+// the router's own address too. Otherwise the hosted Worker serves them at /lt/ on the dashboard's
+// Cloudflare address (worker/). Neither: only 35 days are offered.
+const HC = { hello: null, hat: 0, days: null, from: '', dat: 0, src: '' };
+const isHello = j => j && typeof j.n === 'number';
+const cloud = (q, query) => { const C = CALL();
+  return (HC.src === 'router' ? C.call('x', q, null, query) : C.call('lt', q, null, query))
+    .catch(f => { throw f.kind === 'auth' ? f : new C.Failure('refused', HC.src !== 'router' && f.status === 403 ? 'cloud_signin' : 'cloud_down'); }); };
+ins.hello = () => {
+  if (HC.hello && Date.now() - HC.hat < 600e3) return HC.hello; HC.hat = Date.now();
+  const C = CALL();
+  return HC.hello = C.call('x', 'history_hello').then(j => { if (!isHello(j)) throw 0; HC.src = 'router'; return j; })
+    .catch(() => C.call('lt', 'hello').then(j => { if (!isHello(j)) return false; HC.src = 'lt'; return j; })).catch(() => false);
+};
+ins.days = n => {
+  const t = new Date(), d = new Date(t.getFullYear(), t.getMonth(), t.getDate() - (n - 1));
+  const from = `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
+  if (HC.days && HC.from <= from && Date.now() - HC.dat < 600e3) return HC.days;
+  HC.from = from; HC.dat = Date.now();
+  return HC.days = cloud(HC.src === 'router' ? 'history' : 'days', { from }).catch(e => { HC.days = null; throw e; });
+};
+ins.merge = (X, h) => {
+  if (!X || !h) return X;
+  const days = Object.assign({}, obj(h.days), obj(X.days)), seen = new Set(arr(X.out).map(o => o[0] + '|' + o[2]));
+  const out = arr(h.out).filter(o => Array.isArray(o) && !seen.has(o[0] + '|' + o[2])).concat(arr(X.out)).sort((a, b) => a[0] - b[0]);
+  return Object.assign({}, X, { days, out });
+};
+
+(typeof window !== 'undefined' ? window : globalThis).LOOKOUT_MODEL = { load, upgrade, WHY, ins };
 })();

@@ -10,10 +10,7 @@
      full     + every site each device looked up, connections and server locations */
 (() => {
 const L = window.LK; if (!L) return;
-const $ = id => document.getElementById(id), esc = L.esc;
-const I = () => window.LK_INS || {};
-const si = (k, px) => I().si ? I().si(k, px) : '';
-const arr = a => Array.isArray(a) ? a : [], obj = o => o && typeof o === 'object' && !Array.isArray(o) ? o : {};
+const { $, esc, arr, obj, si, ago, toast } = window.LOOKOUT_KIT, { call, say } = window.LOOKOUT_CALL;
 const Y = { v: null, at: 0, err: '', sel: null, d: null, tok: '', prev: null, est: null, pk: '', test: null, busy: '', msg: null, made: null, rm: false, consent: false, sig: '' };
 
 // [type, kind shown in lists, default label, what it is]
@@ -28,13 +25,13 @@ const LVL = k => (LEVELS.find(x => x[0] === k) || [k, k])[1];
 const EVERY = [[300, 'Every 5 minutes'], [900, 'Every 15 minutes'], [3600, 'Every hour'], [21600, 'Every 6 hours']];
 const TNAME = { router: 'Router', events: 'Events', days: 'Daily totals', devices: 'Devices', traffic: 'Traffic per device', dns: 'Sites looked up', flows: 'Connections' };
 const mins = s => { const m = Math.max(1, Math.round(s / 60)); return m < 90 ? `${m} min` : `${Math.round(m / 60)} h`; };
-const ago = t => { const s = Math.max(0, Date.now() / 1000 - t); return s < 90 ? 'just now' : s < 5400 ? `${Math.round(s / 60)} min ago` : s < 129600 ? `${Math.round(s / 3600)} h ago` : `${Math.round(s / 86400)} days ago`; };
 const host = u => { try { return new URL(String(u).replace(/^libsql:/, 'https:')).hostname; } catch (e) { return ''; } };
 const mbd = x => x == null ? '' : x < 0.1 ? 'under 0.1 MB a day' : x < 10 ? `about ${x.toFixed(1)} MB a day` : `about ${Math.round(x)} MB a day`;
 const sinks = () => arr(obj(Y.v).sinks);
 const cur = () => sinks().find(s => s.id === Y.sel) || null;
 const name = s => (s && s.label) || TY(s && s.type)[2];
-const errTxt = e => e.message === 'Failed to fetch' ? 'The router isn\'t answering. Check that you are on its network and try again.' : e.message === 'op' ? 'This router runs an older lookout without cloud sync. Update lookout first.' : e.message;
+// why a request failed ('' after a sign-in prompt)
+const errTxt = f => say(f, { op: 'This router runs an older lookout without cloud sync. Update lookout first.' });
 // an id for a new destination: from its label, unique, letters, digits and _ (a UCI section name)
 const slug = lb => { let b = String(lb || '').toLowerCase().replace(/[^a-z0-9]+/g, '_').replace(/^_+|_+$/g, '').slice(0, 20) || 'sink', id = b, n = 2;
   while (sinks().some(s => s.id === id)) id = `${b}_${n++}`; return id; };
@@ -55,8 +52,8 @@ const retry = st => st.next_retry ? `Retrying in ${mins(st.next_retry - Date.now
 /* ---------- data ---------- */
 async function load() {
   if (Y.busy === 'load') return; Y.busy = 'load';
-  try { Y.v = await L.api('sync'); Y.err = ''; }
-  catch (e) { if (e.message !== 'key') Y.err = errTxt(e); }
+  try { Y.v = await call('x', 'sync'); Y.err = ''; }
+  catch (f) { if (f.kind !== 'auth') Y.err = errTxt(f); }
   Y.busy = ''; Y.at = Date.now();
   if (Y.v && (Y.sel == null || (Y.sel !== '' && !cur()))) pick(sinks().length ? sinks()[0].id : '');
   paint(true);
@@ -74,8 +71,8 @@ function more() {
   const k = Y.d.type + '|' + Y.d.level + '|' + Y.d.id; if (k === Y.pk) return; Y.pk = k;
   clearTimeout(mt); mt = setTimeout(async () => {
     const sink = { id: Y.d.id || undefined, type: Y.d.type, level: Y.d.level };
-    try { const [p, e] = await Promise.all([L.api('sync_preview', { sink }), L.api('sync_estimate', { sink })]); if (Y.pk === k) { Y.prev = p; Y.est = e; } }
-    catch (e) { if (e.message !== 'key') { Y.prev = { error: errTxt(e) }; Y.est = null; } }
+    try { const [p, e] = await Promise.all([call('x', 'sync_preview', { sink }), call('x', 'sync_estimate', { sink })]); if (Y.pk === k) { Y.prev = p; Y.est = e; } }
+    catch (f) { if (f.kind !== 'auth') { Y.prev = { error: errTxt(f) }; Y.est = null; } }
     paint(true);
   }, 120);
 }
@@ -83,26 +80,26 @@ const draft = () => { const d = Object.assign({}, Y.d); d.label = (d.label || ''
   if (!d.header) delete d.header; if (d.type === 'metrics') { delete d.url; d.level = 'totals'; } return d; };
 async function test() {
   Y.busy = 'test'; Y.test = null; paint(true);
-  try { Y.test = await L.api('sync_test', { sink: draft(), token: Y.tok || undefined }); }
-  catch (e) { if (e.message !== 'key') Y.test = { ok: false, detail: errTxt(e) }; }
+  try { Y.test = await call('x', 'sync_test', { sink: draft(), token: Y.tok || undefined }); }
+  catch (f) { if (f.kind !== 'auth') Y.test = { ok: false, detail: errTxt(f) }; }
   Y.busy = ''; paint(true);
 }
 async function save() {
   const d = draft();
   Y.busy = 'save'; Y.msg = null; paint(true);
   try {
-    const r = await L.api('sync_apply', { sink: d, token: Y.tok || undefined, consents: Y.consent === true ? ['sync_migrate'] : [] });
+    const r = await call('x', 'sync_apply', { sink: d, token: Y.tok || undefined, consents: Y.consent === true ? ['sync_migrate'] : [] });
     if (r.need_consent) { Y.consent = 'ask'; Y.msg = ['slow', r.detail]; }
     else { Y.msg = ['ok', r.token ? 'Saved. Copy the token below now. It is shown only once.' : d.enabled ? 'Saved. Sending starts within a minute.' : 'Saved. It is off, so nothing is sent.']; Y.made = r.token || null; Y.tok = ''; Y.consent = false; Y.test = null;
-      L.toast(`Saved ${d.label}`); Y.sel = d.id; Y.v = null; await load(); }
-  } catch (e) { if (e.message !== 'key') Y.msg = ['bad', errTxt(e)]; }
+      toast(`Saved ${d.label}`); Y.sel = d.id; Y.v = null; await load(); }
+  } catch (f) { if (f.kind !== 'auth') Y.msg = ['bad', errTxt(f)]; }
   Y.busy = ''; paint(true);
 }
 async function remove() {
   if (!Y.rm) { Y.rm = true; return paint(true); }
   const n = name(cur()); Y.busy = 'rm';
-  try { await L.api('sync_remove', { id: Y.sel, forget_queue: true }); L.toast(`Removed ${n}`); Y.sel = null; Y.v = null; await load(); }
-  catch (e) { if (e.message !== 'key') L.toast(`Couldn't remove ${n}. ${errTxt(e)}`, 'bad'); }
+  try { await call('x', 'sync_remove', { id: Y.sel, forget_queue: true }); toast(`Removed ${n}`); Y.sel = null; Y.v = null; await load(); }
+  catch (f) { if (f.kind !== 'auth') toast(`Couldn't remove ${n}. ${errTxt(f)}`, 'bad'); }
   Y.busy = ''; paint(true);
 }
 

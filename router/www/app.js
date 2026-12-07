@@ -1,9 +1,8 @@
 /* lookout UI: renders /api/x?op=state, refreshes every 2 s. The state document is read only by
    model.js (LOOKOUT_MODEL.load); everything here works on the view model it returns. */
 (() => {
-const $ = id => document.getElementById(id);
-const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
-const API = 'api/x';
+const { $, esc, plural, dkey, ago, toast, copyText, saveUI: saveKit, setTheme: kitTheme } = window.LOOKOUT_KIT;   // kit.js
+const { call, say } = window.LOOKOUT_CALL;   // call.js
 const ICON = {
   pc:'<rect x="3" y="4" width="18" height="12" rx="1.5"/><path d="M8 20h8M12 16v4"/>',
   laptop:'<rect x="4" y="5" width="16" height="10" rx="1.5"/><path d="M2 19h20"/>',
@@ -40,12 +39,10 @@ const mbps = bps => { const v = bps / 1e6; return v >= 100 ? v.toFixed(0) : v >=
 const bytes = b => b >= 1e12 ? (b / 1e12).toFixed(2) + ' TB' : b >= 1e9 ? (b / 1e9).toFixed(1) + ' GB' : b >= 1e6 ? (b / 1e6).toFixed(1) + ' MB' : b >= 1e3 ? Math.round(b / 1e3) + ' KB' : b + ' B';
 const dur = s => { s = Math.max(0, Math.floor(s)); const d = Math.floor(s / 86400), h = Math.floor(s % 86400 / 3600), m = Math.floor(s % 3600 / 60);
   return d ? `${d}d ${h}h ${m}m` : h ? `${h}h ${String(m).padStart(2, '0')}m` : `${m}m ${String(s % 60).padStart(2, '0')}s`; };
-const ago = ts => { const s = Date.now() / 1000 - ts; return s < 60 ? 'just now' : s < 3600 ? `${Math.floor(s / 60)} min ago` : s < 86400 ? `${Math.floor(s / 3600)} h ago` : new Date(ts * 1000).toLocaleString(); };
 const clock = ts => new Date(ts * 1000).toTimeString().slice(0, 8);
 const isRandom = mac => /^.[26ae]/i.test(mac);
 const kb = k => { const v = k / 1000; return v >= 1000 ? (v / 1000).toFixed(1) + ' GB' : v >= 100 ? Math.round(v) + ' MB' : v >= 1 ? v.toFixed(1) + ' MB' : Math.round(k) + ' KB'; };
 const num = v => typeof v === 'number' && isFinite(v);
-const plural = (n, w) => `${n} ${w}${n === 1 ? '' : 's'}`;
 const mbpsOr = v => v == null ? '—' : mbps(v);   // a device with no rate source shows a dash, never 0
 const mb = b => kb(b / 1024);                      // bytes, shown the way the kB figures always were
 const BANDS = ['5', '2.4', '6'];
@@ -132,12 +129,10 @@ const devIcon = (d, s = 20) => d._c.brand && BRAND[d._c.brand] ? brandSvg(d._c.b
 const VIEWS = ['dash', 'ins', 'map', 'wifi', 'topo', 'radios', 'clients', 'flows', 'logs', 'settings', 'sync', 'remote'];
 const S = { view: 'dash', range: 'd1', series: 'wan', hi: null, show: { d: true, u: true, c: true }, sel: null, md: false, fopen: false, tab: 'logs', q: '', bands: {}, rband: 'all', types: {}, status: { on: true, off: false }, caps: {} };   // bands: connection filter, key -> false when hidden
 const root = document.documentElement;
-let D = null, failCount = 0, busy = false, keyTried = false;
-try { const v = JSON.parse(localStorage.getItem('lookout_ui') || '{}'); if (VIEWS.includes(v.view)) S.view = v.view; if (['h1', 'd1', 'w1', 'm1'].includes(v.range)) S.range = v.range; if (v.redact) root.classList.add('redact'); } catch (e) {}
+let D = null, failCount = 0, busy = false;
+{ const v = window.LOOKOUT_KIT.ui(); if (VIEWS.includes(v.view)) S.view = v.view; if (['h1', 'd1', 'w1', 'm1'].includes(v.range)) S.range = v.range; if (v.redact) root.classList.add('redact'); }
 if (!root.dataset.theme) root.dataset.theme = 'light';
-const saveUI = () => { try { localStorage.setItem('lookout_ui', JSON.stringify({ view: S.view, range: S.range, theme: root.dataset.theme, redact: root.classList.contains('redact') })); } catch (e) {} };
-
-function toast(msg, kind = '') { const t = $('toast'); t.textContent = msg; t.className = 'toast show ' + kind; clearTimeout(toast.t); toast.t = setTimeout(() => t.className = 'toast', 3200); }
+const saveUI = () => saveKit({ view: S.view, range: S.range });
 
 /* ---------- in-page dialog (replaces prompt/confirm) ---------- */
 const dlg = $('dlg');
@@ -160,50 +155,29 @@ dlg.addEventListener('cancel', e => { e.preventDefault(); fin(null); });
 dlg.addEventListener('close', () => fin(null));
 dlg.addEventListener('mousedown', e => { if (e.target === dlg) fin(null); });
 
-/* ---------- API ---------- */
-// Sign-in: POST op=login sets an HttpOnly cookie, so page scripts never hold the key. Every POST
-// carries X-Lookout: 1, which a form on another site cannot send (api.lua refuses POSTs without it).
-// On a package install the web server cannot change the router itself: it hands a change to
-// lookout's collector and normally has the answer within a few seconds. If not, it answers 202
-// { queued } and this keeps asking op=result until the collector has run it.
-async function api(op, body) {
-  const opt = body ? { method: 'POST', headers: { 'Content-Type': 'application/json', 'X-Lookout': '1' }, body: JSON.stringify(body) } : {};
-  let r = await fetch(`${API}?op=${op}`, { cache: 'no-store', credentials: 'same-origin', ...opt });
-  for (let n = 0; r.status === 202; n++) {
-    const q = await r.clone().json().catch(() => ({}));
-    if (!q.queued) break;
-    if (n >= 40) throw new Error('lookout did not get to it. Check that lookout is running (lookout status)');
-    await new Promise(res => setTimeout(res, 1500));
-    r = await fetch(`${API}?op=result&id=${encodeURIComponent(q.queued)}`, { cache: 'no-store', credentials: 'same-origin' });
-  }
-  if (r.status === 401) { showKey(keyTried ? 'That key was not accepted. Check it and try again.' : ''); throw new Error('key'); }
-  const j = await r.json().catch(() => ({}));
-  if (!r.ok) throw new Error(j.error || j.detail || r.status);   // Cloud sync's refusals carry detail
-  return j;
-}
+/* ---------- sign-in ---------- */
+// POST op=login sets an HttpOnly cookie, so page scripts never hold the key. Any request answered
+// 401 brings this box up (call.js onAuth); requests and their failures are call.js's.
 function showKey(err) {
   fin(null);
   const was = $('keybox').hidden; $('keybox').hidden = false; $('app').inert = true; $('keyerr').textContent = err || '';
   if (was || err) setTimeout(() => { $('keyin').focus(); $('keyin').select(); }, 50);
 }
-async function login(body) {
-  const r = await fetch(`${API}?op=login`, { method: 'POST', cache: 'no-store', credentials: 'same-origin', headers: { 'Content-Type': 'application/json', 'X-Lookout': '1' }, body: JSON.stringify(body) });
-  const j = await r.json().catch(() => ({}));
-  if (!r.ok) throw new Error(r.status === 401 ? 'key' : (j.error || r.status));
-}
+window.LOOKOUT_CALL.onAuth(() => showKey(''));
+const signedIn = () => { $('keyin').value = ''; $('keyerr').textContent = ''; $('keybox').hidden = true; $('app').inert = false; poll(); };
 $('keyform').addEventListener('submit', async e => {
   e.preventDefault(); const k = $('keyin').value.trim();
   if (!k) { $('keyerr').textContent = 'Enter the access key.'; return $('keyin').focus(); }
   $('keyerr').textContent = 'Checking…';
-  try { await login({ key: k }); }
-  catch (err) { $('keyerr').textContent = err.message === 'key' ? 'That key was not accepted. Check it and try again.' : `Could not sign in: ${err.message === 'Failed to fetch' ? 'the router is not answering' : err.message}`; return $('keyin').select(); }
-  $('keyin').value = ''; $('keyerr').textContent = ''; $('keybox').hidden = true; $('app').inert = false; poll();
+  try { await window.LOOKOUT_CALL.login({ key: k }); }
+  catch (f) { $('keyerr').textContent = f.kind === 'auth' ? 'That key was not accepted. Check it and try again.' : `Could not sign in. ${say(f)}`; return $('keyin').select(); }
+  signedIn();
 });
 // LuCI's Status → lookout opens the page with a one-time code in the fragment (luci-app-lookout)
 const luciCode = (location.hash.match(/^#luci=([0-9a-f]{32})$/) || [])[1];
 if (luciCode) {
   history.replaceState(null, '', location.pathname + location.search);
-  login({ handoff: luciCode }).then(() => { $('keybox').hidden = true; $('app').inert = false; poll(); },
+  window.LOOKOUT_CALL.login({ handoff: luciCode }).then(signedIn,
     () => showKey('The sign-in link from LuCI has expired. Open lookout from LuCI again, or enter the key.'));
 }
 
@@ -211,14 +185,12 @@ const setLive = (bad, txt) => { const l = $('live'); if (l.dataset.s === txt) re
 async function poll() {
   if (busy) return; busy = true;
   try {
-    const j = await api('state');
-    if (keyTried) { keyTried = false; $('keyin').value = ''; }
-    D = window.LOOKOUT_MODEL.load(j); failCount = 0; prep();
+    D = window.LOOKOUT_MODEL.load(await call('x', 'state')); failCount = 0; prep();
     const s = getSelection(); // don't wipe text the user is selecting to copy
     if (!(s && !s.isCollapsed && $('main').contains(s.anchorNode))) render();
     setLive(false, 'Live');
-  } catch (e) {
-    if (e.message !== 'key' && ++failCount > 1) setLive(true, e.message === 'collector not running' ? 'lookout stopped' : 'Reconnecting');
+  } catch (f) {
+    if (f.kind !== 'auth' && ++failCount > 1) setLive(true, f.code === 'collector not running' ? 'lookout stopped' : 'Reconnecting');
   }
   busy = false;
 }
@@ -307,19 +279,19 @@ function drawAdSettings() {
 }
 async function toggleAd(on) {
   adPend.on = on; adPend.at = Date.now(); drawAd(); drawAdSettings();
-  try { await api('adblock', { on }); toast(on ? 'Ad blocker turned on' : 'Ad blocker turned off'); }
-  catch (e) { adPend.on = null; if (e.message !== 'key') toast(`Couldn't change the ad blocker: ${e.message === 'Failed to fetch' ? 'the router is not answering' : e.message}`, 'bad'); }
+  try { await call('x', 'adblock', { on }); toast(on ? 'Ad blocker turned on' : 'Ad blocker turned off'); }
+  catch (f) { adPend.on = null; failed(f, "Couldn't change the ad blocker."); }
   drawAd(); drawAdSettings();
 }
 const DOMAIN = /^[a-z0-9]([a-z0-9-]*[a-z0-9])?(\.[a-z0-9]([a-z0-9-]*[a-z0-9])?)+$/;
 async function allowDomain(d, allow) {
   const a = D.adblock || {};
   try {
-    await api('adblock_allow', { domain: d, allow });
+    await call('x', 'adblock_allow', { domain: d, allow });
     a.allow = (a.allow || []).filter(x => x !== d).concat(allow ? [d] : []);
     if (allow) a.top = (a.top || []).filter(x => x[0] !== d);
     toast(allow ? `${d} is allowed` : `${d} is blocked again`);
-  } catch (e) { if (e.message !== 'key') toast(`That didn't work: ${e.message}`, 'bad'); }
+  } catch (f) { failed(f); }
   drawAd(); drawAdSettings();
 }
 
@@ -327,7 +299,9 @@ async function allowDomain(d, allow) {
 /* write only when something changed, so a 2 s refresh touches a handful of nodes */
 const put = (el, h) => { el = typeof el === 'string' ? $(el) : el; if (el.__h !== h) { el.innerHTML = h; el.__h = h; return true; } return false; };
 const nowS = () => Date.now() / 1000;
-const SI = k => window.LK_INS ? window.LK_INS.SI[k] : '';   // status glyphs live in insights.js
+const SI = k => window.LOOKOUT_KIT.SI[k];   // status glyphs (kit.js)
+// a request that failed: say why, unless it was a sign-in (the sign-in box is already showing)
+const failed = (f, what = "That didn't work.") => { const t = say(f); if (t) toast(`${what} ${t}`, 'bad'); };
 const SW = { ok: 'OK', slow: 'Needs a look', drop: 'Problem', off: 'Off' };
 const gl = k => `<span class="gl">${SI(k)}<span class="sr">${SW[k]}: </span></span>`;
 const clk = ts => { const d = new Date(ts * 1000), h = d.getHours(); return `${h % 12 || 12}:${String(d.getMinutes()).padStart(2, '0')} ${h < 12 ? 'am' : 'pm'}`; };
@@ -342,9 +316,9 @@ function sparkInto(box, a, lo) {
   box.querySelector('polyline').setAttribute('points', p); box.querySelector('polygon').setAttribute('points', `0,${H} ${p} ${W},${H}`);
   box.querySelector('i').style.top = (y(a.at(-1)) / H * 100) + '%';
 }
-const crashList = () => D.events.filter(e => e[1] === 'router' && e[2] === 'crash' && nowS() - e[0] < 86400).sort((a, b) => b[0] - a[0]);
+const crashList = () => D.events.filter(e => e.who === 'router' && e.kind === 'crash' && nowS() - e.ts < 86400).sort((a, b) => b[0] - a[0]);
 /* the cause is read out of the crash event's own text ("Kernel crash in the Wi-Fi driver (<module>), function ..."); no match, no claim */
-const crashWhy = e => { const m = /crash in (?:the )?(.+?)(?:,| function\b|\.\s|\.$|$)/i.exec(e && e[3] || ''); return m && m[1] ? m[1].trim() : ''; };
+const crashWhy = e => { const m = /crash in (?:the )?(.+?)(?:,| function\b|\.\s|\.$|$)/i.exec(e && e.text || ''); return m && m[1] ? m[1].trim() : ''; };
 
 /* 1. router card: the answer first, then what the line is doing, then identity */
 function drawHero() {
@@ -354,7 +328,7 @@ function drawHero() {
   put('hNum', med == null ? '—<small>no ping reply</small>' : `${Math.round(med)}<small>ms ping</small>`);
   $('hNum').dataset.tip = 'The middle of the three ping times below, measured from the router every few seconds.';
   put('hCap', `<span>${gl(st)}<b>${st === 'drop' ? 'Internet looks down' : st === 'slow' ? 'Internet is up, but slow to answer' : 'Internet is working'}</b></span>`
-    + (crashes.length ? `<span>${gl('drop')}<button class="hlink" data-go="logs" data-lf="crash" data-tip="Last crash ${esc(ago(crashes[0][0]))}, at ${clk(crashes[0][0])}. Details in Logs.">${crashes.length} ${crashes.length === 1 ? 'crash' : 'crashes'} in 24 h</button></span>` : ''));
+    + (crashes.length ? `<span>${gl('drop')}<button class="hlink" data-go="logs" data-lf="crash" data-tip="Last crash ${esc(ago(crashes[0].ts))}, at ${clk(crashes[0].ts)}. Details in Logs.">${crashes.length} ${crashes.length === 1 ? 'crash' : 'crashes'} in 24 h</button></span>` : ''));
   const lt = v => num(v) ? Math.round(v) + ' ms' : '—';
   put('hPings', [['Cloudflare', '1.1.1.1', L.cloudflare, appTile('Cloudflare', 11, 'mini')], ['Google', '8.8.8.8', L.google, appTile('Google', 11, 'mini')],
     [esc(ispShort()), `the first hop in ${D.isp ? esc(D.isp) + "'s" : 'your provider’s'} network`, L.isp, ispTile(11)]].map(([n, to, v, tile]) =>
@@ -424,11 +398,11 @@ function drawChart() {
     c.fillStyle = cssv('--cat-o'); cc.forEach((v, i) => { if (!v) return; const hh = Math.max(2, (SH - 16) * v / cm); c.beginPath(); if (c.roundRect) c.roundRect(x(i + o) - bw / 2, sy - hh, bw, hh, bw / 2); else c.rect(x(i + o) - bw / 2, sy - hh, bw, hh); c.fill(); });
     c.fillStyle = t3; c.textAlign = 'left'; c.fillText('Open connections', L, sy - SH + 6); c.fillText(cm >= 1e3 ? (cm / 1e3).toFixed(1) + 'k' : cm, x1 + 8, sy - (SH - 16)); }
   // crash markers: a dashed line down the plot, glyph on top (the glyph is a real button over the canvas)
-  const marks = D.events.filter(e => e[1] === 'router' && e[2] === 'crash' && now - e[0] < (N - 1) * step).map(e => [e, Math.round(x((N - 1) * (1 - (now - e[0]) / ((N - 1) * step)))) + .5]);
+  const marks = D.events.filter(e => e.who === 'router' && e.kind === 'crash' && now - e.ts < (N - 1) * step).map(e => [e, Math.round(x((N - 1) * (1 - (now - e.ts) / ((N - 1) * step)))) + .5]);
   marks.forEach(([, xx]) => { c.strokeStyle = rgba(cssv('--drop'), .7); c.setLineDash([3, 3]); c.beginPath(); c.moveTo(xx, 22); c.lineTo(xx, y0); c.stroke(); c.setLineDash([]); });
-  const mk = marks.map(([e]) => e[0]).join(), mtip = e => { const why = crashWhy(e); return `<b>Router crashed</b> at ${clk(e[0])}, ${esc(ago(e[0]))}.${why ? ` ${esc(why.replace(/^./, s => s.toUpperCase()))}.` : ''} Details in Logs.`; };
+  const mk = marks.map(([e]) => e.ts).join(), mtip = e => { const why = crashWhy(e); return `<b>Router crashed</b> at ${clk(e.ts)}, ${esc(ago(e.ts))}.${why ? ` ${esc(why.replace(/^./, s => s.toUpperCase()))}.` : ''} Details in Logs.`; };
   if (box.__m !== mk) { box.__m = mk; box.querySelectorAll('.mark').forEach(n => n.remove());
-    box.insertAdjacentHTML('beforeend', marks.map(([e]) => `<button class="mark" data-go="logs" data-lf="crash" data-at="${e[0]}" aria-label="Router crashed at ${clk(e[0])}">${SI('drop')}</button>`).join('')); }
+    box.insertAdjacentHTML('beforeend', marks.map(([e]) => `<button class="mark" data-go="logs" data-lf="crash" data-at="${e.ts}" aria-label="Router crashed at ${clk(e.ts)}">${SI('drop')}</button>`).join('')); }
   box.querySelectorAll('.mark').forEach((b, i) => { b.style.left = marks[i][1] + 'px'; b.dataset.tip = mtip(marks[i][0]); });
   // the series: thin lines, a soft fill under the main one
   ser.forEach(s => { const a = s.a, o = N - a.length, col = cssv(s.col); if (a.length < 2) return;
@@ -533,10 +507,10 @@ function drawRetry() {
 }
 
 /* 5. router health, ad blocker */
-const ssh = () => D.vendor.ssh_guard && typeof D.vendor.ssh_guard === 'object' ? D.vendor.ssh_guard : null;   // vendor extra (caps.vendor has 'ssh_guard'), absent on stock OpenWrt
+const ssh = () => D.ssh_guard;   // vendor extra (caps.vendor has 'ssh_guard'), absent on stock OpenWrt
 function drawHealth() {
   const r = D.router, rows = healthRows(r), crashes = crashList(), why = crashWhy(crashes[0]), used = num(r.mem_total_bytes) && num(r.mem_avail_bytes) ? r.mem_total_bytes - r.mem_avail_bytes : null, mp = rows.mem.p, g = ssh();
-  put('rWarn', (crashes.length ? `<div class="inset xr act">${SI('drop')}<div><b><span class="sr">Problem: </span>${crashes.length} ${crashes.length === 1 ? 'crash' : 'crashes'} in the last 24 h</b><small>Last at ${clk(crashes[0][0])}. ${why ? `Cause: ${esc(why)}.` : 'The cause was not recorded.'}</small></div><button class="btn2 ghost" data-go="logs" data-lf="crash">Logs</button></div>` : '')
+  put('rWarn', (crashes.length ? `<div class="inset xr act">${SI('drop')}<div><b><span class="sr">Problem: </span>${crashes.length} ${crashes.length === 1 ? 'crash' : 'crashes'} in the last 24 h</b><small>Last at ${clk(crashes[0].ts)}. ${why ? `Cause: ${esc(why)}.` : 'The cause was not recorded.'}</small></div><button class="btn2 ghost" data-go="logs" data-lf="crash">Logs</button></div>` : '')
     + (g && g.ok === false ? `<div class="inset xr">${SI('drop')}<div><b><span class="sr">Problem: </span>SSH is down</b><small>${esc(sshTxt(g))}</small></div></div>` : ''));
   $('rWarn').hidden = !$('rWarn').__h;
   put('rDuo', `<div class="xstat"><div class="k"><span>CPU</span></div><div class="bn2"><span class="xbig">${num(r.cpu_pct) ? Math.round(r.cpu_pct) + '%' : '—'}</span>${num(r.load1) ? `<span class="note" tabindex="0" data-tip="Load average. Above the number of cores means work is queueing.">load ${r.load1.toFixed(2)}</span>` : ''}</div><div class="spk sm q t" id="rCpu" tabindex="0" data-tip="CPU, last ${r.cpu_hist.length} samples">${SPK(28)}</div></div>
@@ -649,11 +623,11 @@ function drawDetail() {
   const am = Math.max(1, ...act);
   const health = act.length > 1 || sig.length > 1 ? `<svg viewBox="0 0 ${W} ${H}" preserveAspectRatio="none" role="img" aria-label="${wifi ? 'Signal and activity' : 'Activity'}, last 24 hours">${line(act, v => v / am, 'ln-d') + line(sig, v => v ? Math.min(1, Math.max(0, (v + 90) / 60)) : 0, 'ln-g')}</svg>`
     : `<p>${d.rate_src || wifi ? 'The 24-hour chart fills in every 15 minutes.' : 'No activity reading for this device: the router does not measure its traffic.'}</p>`;
-  const evs = D.events.filter(e => e[1] === d.mac).slice(-30).reverse();
+  const evs = D.events.filter(e => e.who === d.mac).slice(-30).reverse();
   const warnI = '<svg class="warn" viewBox="0 0 24 24" aria-label="Warning"><path d="M12 3 2 21h20L12 3zM12 10v4M12 17.5h.01"/></svg>';
   const fb = D.has('flow_bytes'), noSites = !D.has('dns') ? esc(D.why('dns')) : d.domains == null ? 'Per-device site lists are off, so only app totals are kept. <button class="linkbtn blue" data-go="settings">Change in Settings</button>' : '';
   const tbl = S.tab === 'logs'
-    ? `<table><thead><tr><th>Description</th><th class="r">When</th></tr></thead><tbody>${evs.map(e => `<tr><td>${e[2] === 'warn' ? warnI : ''}${esc(e[3])}</td><td class="r dim nowrap">${ago(e[0])}</td></tr>`).join('') || '<tr><td colspan="2" class="dim">Nothing logged for this device yet.</td></tr>'}</tbody></table>`
+    ? `<table><thead><tr><th>Description</th><th class="r">When</th></tr></thead><tbody>${evs.map(e => `<tr><td>${e.kind === 'warn' ? warnI : ''}${esc(e.text)}</td><td class="r dim nowrap">${ago(e.ts)}</td></tr>`).join('') || '<tr><td colspan="2" class="dim">Nothing logged for this device yet.</td></tr>'}</tbody></table>`
     : S.tab === 'flows'
     ? `<table><thead><tr><th>Destination</th><th>App</th><th>Protocol</th><th class="r">Port</th><th class="r"${fb ? '' : ` tabindex="0" data-tip="${esc(D.why('flow_bytes'))}"`}>Data</th></tr></thead><tbody>${D.has('flows') ? d.flows.map(f => `<tr><td class="brk">${esc(f[0])}</td><td>${f[4] ? `<span class="inl">${appTile(f[4], 10, 'mini')}${esc(f[4])}</span>` : '<span class="dim">—</span>'}</td><td>${esc(f[1]).toUpperCase()}</td><td class="r">${esc(f[2])}</td><td class="r nowrap">${fb && num(f[3]) ? bytes(f[3]) : '<span class="dim">—</span>'}</td></tr>`).join('') || '<tr><td colspan="5" class="dim">No open internet connections right now.</td></tr>' : `<tr><td colspan="5" class="dim">${esc(D.why('flows'))}</td></tr>`}</tbody></table>`
     : `<table><thead><tr><th>Domain</th><th class="r">Lookups (recent)</th></tr></thead><tbody>${noSites ? `<tr><td colspan="2" class="dim">${noSites}</td></tr>` : d.domains.map(x => `<tr><td class="brk">${esc(x[0])}</td><td class="r">${esc(x[1])}</td></tr>`).join('') || `<tr><td colspan="2" class="dim">${D.dns.logging ? 'No lookups recently.' : 'Turns on with DNS logging.'}</td></tr>`}</tbody></table>`;
@@ -860,7 +834,7 @@ function drawRadioSwarms() {
 // coverage entry: the saved room readings, the same numbers and rule as the coverage page (wifi.js keeps them)
 let covAt = 0;
 function drawRadioCov() {
-  const el = $('rCov'), WF = window.LK_WIFI, wd = WF && WF.data(), ins = window.LK_INS;
+  const el = $('rCov'), WF = window.LK_WIFI, wd = WF && WF.data(), ins = window.LOOKOUT_KIT;
   if (WF && Date.now() - covAt > 30000) { covAt = Date.now(); WF.load().then(() => { if (D && S.view === 'radios') keep(drawRadioCov); }); }
   const rd = (r, k) => r.r && r.r[k] && r.r[k].sig ? r.r[k] : null;
   const R = (wd && Array.isArray(wd.rooms) ? wd.rooms : []).filter(r => r && r.n).map(r => ({ n: r.n, a: rd(r, '5'), b: rd(r, '2.4') }));
@@ -874,7 +848,7 @@ function drawRadioCov() {
       ${worst ? `<div class="inset xr">${ins.si(worst.a && worst.a.sig < -75 && !(worst.b && worst.b.sig >= SIG_GOOD) ? 'drop' : 'slow', 18)}<div><b>${esc(worst.n)}</b><small>${worst.a ? `5 GHz is weak here, ${dbm(worst.a.sig)} dBm` : `Only measured on 2.4 GHz, ${dbm(worst.b.sig)} dBm`}${worst.b && worst.b.sig >= SIG_GOOD ? `. 2.4 GHz is steadier at ${dbm(worst.b.sig)} dBm.` : '.'}</small></div></div>` : ''}`
     : `<div class="wait" style="flex:1; align-content:center">${wd ? `<div class="xbig">${R.length ? 'Nothing measured yet' : 'No rooms yet'}</div>` : ''}<div class="sub">Walk to each room with your phone and the router records how strongly it hears it. You get a bar per room and advice for the weak ones.</div></div>`}
     <button class="btn2 end" data-go="wifi">Measure coverage by room</button>`;
-  if (done.length && ins) ins.pcols($('rRooms'), R.map(r => { const k2 = r.a && r.a.sig >= SIG_GOOD ? 'ok' : best(r) >= SIG_GOOD ? 'slow' : (r.a || r.b) ? sigSt(best(r))[0] : 'off';
+  if (done.length) ins.pcols($('rRooms'), R.map(r => { const k2 = r.a && r.a.sig >= SIG_GOOD ? 'ok' : best(r) >= SIG_GOOD ? 'slow' : (r.a || r.b) ? sigSt(best(r))[0] : 'off';
     return { pair: [{ v: r.a ? sigPos(r.a.sig) : null, c: 'var(--cat-1)' }, { v: r.b ? sigPos(r.b.sig) : null, c: 'var(--cat-2)' }], ico: ins.si(k2, 14), lb: esc(r.n),
       tip: `<b>${esc(r.n)}</b><br>5 GHz ${r.a ? `${dbm(r.a.sig)} dBm, ${sigSt(r.a.sig)[1]}${r.a.link ? `, ${esc(r.a.link)} Mbps` : ''}${r.a.rt != null ? `, ${esc(r.a.rt)}% resent` : ''}` : 'not measured'}<br>2.4 GHz ${r.b ? `${dbm(r.b.sig)} dBm, ${sigSt(r.b.sig)[1]}` : 'not measured'}` }; }), { thr: sigPos(SIG_GOOD), thrLb: dbm(SIG_GOOD) });
 }
@@ -909,15 +883,13 @@ function drawFlows() {
 }
 /* ---------- Logs: Events (newest 200, MACs in the text shown as device names) as a filtered list ---------- */
 const LG = { f: 'all', q: '', pane: 'day', key: '' };
-const isCrash = e => e[1] === 'router' && e[2] === 'crash';
-const FILTERS = [['all', 'All', () => true], ['crash', 'Crashes', e => e[2] === 'crash'], ['warn', 'Warnings', e => e[2] === 'warn'],
-  ['router', 'Router', e => e[1] === 'router' && e[2] !== 'crash'], ['conn', 'Joins and leaves', e => e[2] === 'join' || e[2] === 'leave' || e[2] === 'ip']];
+const isCrash = e => e.who === 'router' && e.kind === 'crash';
+const FILTERS = [['all', 'All', () => true], ['crash', 'Crashes', e => e.kind === 'crash'], ['warn', 'Warnings', e => e.kind === 'warn'],
+  ['router', 'Router', e => e.who === 'router' && e.kind !== 'crash'], ['conn', 'Joins and leaves', e => e.kind === 'join' || e.kind === 'leave' || e.kind === 'ip']];
 const KIND = { crash: ['drop', 'Crash', 'red'], warn: ['slow', 'Warning', 'yel'], reboot: ['off', 'Restart', ''], ssh: ['slow', 'SSH', 'red'], fw: ['slow', 'Firmware', 'red'], wan: ['drop', '', ''] };
 const KSR = { join: 'Joined', leave: 'Left', ip: 'Address', wan: 'Outage' };
-const dkey = x => `${x.getFullYear()}-${String(x.getMonth() + 1).padStart(2, '0')}-${String(x.getDate()).padStart(2, '0')}`;
 const names = t => String(t).replace(/\b([0-9a-f]{2}:){5}[0-9a-f]{2}\b/gi, m => (D.byMac[m.toLowerCase()] || {})._c?.label || m);
-const agoT = ts => { const s = nowS() - ts; return s < 60 ? 'just now' : s < 3600 ? `${Math.floor(s / 60)} min ago` : s < 86400 ? `${Math.floor(s / 3600)} h ago` : `${Math.floor(s / 86400)} d ago`; };
-const whoName = e => e[1] === 'router' ? (D.router.model || 'Router') : D.byMac[e[1]] ? D.byMac[e[1]]._c.label : e[1];
+const whoName = e => e.who === 'router' ? (D.router.model || 'Router') : D.byMac[e.who] ? D.byMac[e.who]._c.label : e.who;
 /* a crash entry reads "<what happened>. Kernel crash in <where>[, function <fn>]. [Just before: <what the Wi-Fi was doing>.]" (collector.lua);
    each part gets its own line, and anything that does not parse is shown as written */
 function crashParts(text) {
@@ -928,7 +900,7 @@ function crashParts(text) {
 }
 const evList = () => D.events.slice().reverse().slice(0, 200);
 const evShown = () => { const f = FILTERS.find(x => x[0] === LG.f)[2], s = LG.q.trim().toLowerCase();
-  return evList().filter(e => f(e) && (!s || (whoName(e) + ' ' + names(e[3]) + ' ' + ((KIND[e[2]] || [])[1] || '')).toLowerCase().includes(s))); };
+  return evList().filter(e => f(e) && (!s || (whoName(e) + ' ' + names(e.text) + ' ' + ((KIND[e.kind] || [])[1] || '')).toLowerCase().includes(s))); };
 function setPane(p) { LG.pane = p; $('lg2').dataset.pane = p; document.querySelectorAll('#v-logs .ptabs button').forEach(b => { const on = b.dataset.pane === p; b.classList.toggle('on', on); b.setAttribute('aria-selected', on); }); }
 function drawEvents() {
   const lf = window.LK && window.LK.logsFilter;   // set by Home's crash links: open on that filter, once
@@ -939,30 +911,25 @@ function drawEvents() {
   put('eNote', ev.length === all.length ? 'newest first' : `${ev.length} of ${all.length}`);
   put('tabN', c24 ? `<span class="n">${SI('drop')}${c24}</span>` : '');
   let h = '', day = '';
-  ev.forEach(e => { const dt = new Date(e[0] * 1000), k = dkey(dt), K = KIND[e[2]] || [], d = D.byMac[e[1]];
-    if (k !== day) { day = k; h += `<div class="evd" role="heading" aria-level="3"><b>${esc(dayName(k))}</b><span>${plural(ev.filter(x => dkey(new Date(x[0] * 1000)) === k).length, 'event')}</span></div>`; }
-    const g = K[0] ? SI(K[0]) : `<span class="kd ${esc(e[2])}"><i></i></span>`, sr = `<span class="sr">${esc(K[1] || KSR[e[2]] || 'Event')}: </span>`;
-    const who = e[1] === 'router' ? `${svgI('gw', 14)}<span>${esc(D.router.model || 'Router')}</span>` : d ? `${devIcon(d, 14)}<button class="sen" data-dev="${esc(e[1])}">${esc(d._c.label)}</button>` : `<span class="mono sen" style="font-weight:400">${esc(e[1])}</span>`;
+  ev.forEach(e => { const dt = new Date(e.ts * 1000), k = dkey(dt), K = KIND[e.kind] || [], d = D.byMac[e.who];
+    if (k !== day) { day = k; h += `<div class="evd" role="heading" aria-level="3"><b>${esc(dayName(k))}</b><span>${plural(ev.filter(x => dkey(new Date(x.ts * 1000)) === k).length, 'event')}</span></div>`; }
+    const g = K[0] ? SI(K[0]) : `<span class="kd ${esc(e.kind)}"><i></i></span>`, sr = `<span class="sr">${esc(K[1] || KSR[e.kind] || 'Event')}: </span>`;
+    const who = e.who === 'router' ? `${svgI('gw', 14)}<span>${esc(D.router.model || 'Router')}</span>` : d ? `${devIcon(d, 14)}<button class="sen" data-dev="${esc(e.who)}">${esc(d._c.label)}</button>` : `<span class="mono sen" style="font-weight:400">${esc(e.who)}</span>`;
     const tag = K[1] ? `<span class="tagx ${K[2]}" aria-hidden="true">${K[1]}</span>` : '';
     let body;
-    if (e[2] === 'crash') { const p = crashParts(names(e[3]));
+    if (e.kind === 'crash') { const p = crashParts(names(e.text));
       body = `<div class="msg">${sr}${tag}${esc(p.head)}${p.rest ? ' ' + esc(p.rest) : ''}</div><dl class="why"><dt>Cause</dt><dd>${p.where ? esc(p.where[0].toUpperCase() + p.where.slice(1)) : '<span class="dim">Not recorded</span>'}</dd>${p.fn ? `<dt>Function</dt><dd class="mono">${esc(p.fn)}</dd>` : ''}${p.before ? `<dt>Just before</dt><dd class="sen">${esc(p.before)}</dd>` : ''}</dl>
-        <button class="btn2 ghost" data-copy="${e[0]}">Copy details</button>`;
-    } else body = `<div class="msg">${sr}${tag}${esc(names(e[3]))}</div>`;
-    h += `<div class="ev${e[2] === 'crash' ? ' crash' : ''}">${g}<time datetime="${dt.toISOString()}" tabindex="0" data-tip="${esc(dt.toLocaleString())}, ${agoT(e[0])}">${clk(e[0])}</time><div class="bd"><div class="who">${who}</div>${body}</div></div>`; });
+        <button class="btn2 ghost" data-copy="${e.ts}">Copy details</button>`;
+    } else body = `<div class="msg">${sr}${tag}${esc(names(e.text))}</div>`;
+    h += `<div class="ev${e.kind === 'crash' ? ' crash' : ''}">${g}<time datetime="${dt.toISOString()}" tabindex="0" data-tip="${esc(dt.toLocaleString())}, ${ago(e.ts)}">${clk(e.ts)}</time><div class="bd"><div class="who">${who}</div>${body}</div></div>`; });
   const fl = FILTERS.find(x => x[0] === LG.f)[1].toLowerCase();
   const none = !all.length ? 'Events appear as devices join, leave, or have trouble.' : LG.q.trim() ? `Nothing matches "${LG.q.trim()}"${LG.f === 'all' ? '' : ' in ' + fl}.` : `No ${fl} in the last ${plural(all.length, 'event')}.`;
   put('eList', h || `<div class="nod"><span class="note">${esc(none)}</span></div>`);
   const key = LG.f + '|' + LG.q; if (key !== LG.key) { LG.key = key; $('eList').scrollTop = 0; }   // a new filter starts at the top; a refresh keeps your place
 }
-const evText = e => `${new Date(e[0] * 1000).toLocaleString()}  ${whoName(e)}  ${names(e[3])}`;
-async function copyText(t, ok) {   // the router is served over plain http, where navigator.clipboard does not exist
-  try { await navigator.clipboard.writeText(t); return toast(ok); } catch (e) {}
-  const a = document.createElement('textarea'); a.value = t; a.setAttribute('readonly', ''); a.style.cssText = 'position:fixed;top:0;left:0;opacity:0'; document.body.appendChild(a); a.select();
-  let done = false; try { done = document.execCommand('copy'); } catch (e) {} a.remove(); toast(done ? ok : 'Could not copy from this browser.', done ? '' : 'bad');
-}
+const evText = e => `${new Date(e.ts * 1000).toLocaleString()}  ${whoName(e)}  ${names(e.text)}`;
 function evDownload() { const ev = evShown(), c = v => `"${String(v).replace(/"/g, '""')}"`;
-  const csv = 'time,device,mac,kind,text\n' + ev.map(e => [new Date(e[0] * 1000).toISOString(), whoName(e), e[1], e[2], names(e[3])].map(c).join(',')).join('\n');
+  const csv = 'time,device,mac,kind,text\n' + ev.map(e => [new Date(e.ts * 1000).toISOString(), whoName(e), e.who, e.kind, names(e.text)].map(c).join(',')).join('\n');
   const a = document.createElement('a'); a.href = URL.createObjectURL(new Blob([csv], { type: 'text/csv' })); a.download = `lookout-events-${dkey(new Date())}.csv`; a.click(); setTimeout(() => URL.revokeObjectURL(a.href), 1000); }
 /* ---------- Logs: daily usage (the day files on the router) ---------- */
 const DAYC = {};
@@ -982,8 +949,8 @@ async function drawDays() {
   let j = DAYC[dayPick];
   if (!j || (dayPick === days[0] && Date.now() - j._at > 6e4)) {
     if (dayBusy) return; dayBusy = true; const want = dayPick;
-    try { const r = await api('day&date=' + want); r._at = Date.now(); DAYC[want] = r; }
-    catch (e) { if (e.message !== 'key' && !DAYC[want]) DAYC[want] = { _at: Date.now(), _err: /no data/.test(e.message) ? (want === days[0] ? 'Nothing saved for today yet. The router writes it every 30 minutes.' : 'No usage was saved for this day.') : 'Could not load this day. Try again in a moment.' }; }
+    try { const r = await call('x', 'day', null, { date: want }); r._at = Date.now(); DAYC[want] = r; }
+    catch (f) { if (f.kind !== 'auth' && !DAYC[want]) DAYC[want] = { _at: Date.now(), _err: f.code === 'no data for that day' ? (want === days[0] ? 'Nothing saved for today yet. The router writes it every 30 minutes.' : 'No usage was saved for this day.') : 'Could not load this day. Try again in a moment.' }; }
     dayBusy = false; if (S.view !== 'logs') return; if (want !== dayPick) return drawDays(); j = DAYC[want]; if (!j) return;
   }
   if (j._err) return show('', '', '', empty(j._err));
@@ -1011,8 +978,8 @@ const sitesPend = { on: null, at: 0 };   // the switch shows the new state until
 const sitesOn = () => { if (sitesPend.on != null && (D.sites === sitesPend.on || Date.now() - sitesPend.at > 20000)) sitesPend.on = null; return sitesPend.on ?? D.sites; };
 async function setSites(on) {
   sitesPend.on = on; sitesPend.at = Date.now(); drawSettings();
-  try { await api('features', { per_device_domains: on }); toast(on ? 'Per-device site lists turned on' : 'Per-device site lists turned off. App totals are still kept.'); }
-  catch (e) { sitesPend.on = null; if (e.message !== 'key') toast(e.message === 'op' ? "This router can't change that from the dashboard yet. Set features.per_device_domains in /etc/config/lookout." : `Couldn't change it: ${e.message === 'Failed to fetch' ? 'the router is not answering' : e.message}`, 'bad'); }
+  try { await call('x', 'features', { per_device_domains: on }); toast(on ? 'Per-device site lists turned on' : 'Per-device site lists turned off. App totals are still kept.'); }
+  catch (f) { sitesPend.on = null; const t = say(f, { op: "This router can't change that from the dashboard yet. Set features.per_device_domains in /etc/config/lookout." }); if (t) toast(f.code === 'op' ? t : `Couldn't change it. ${t}`, 'bad'); }
   drawSettings();
 }
 function drawSettings() {
@@ -1039,42 +1006,17 @@ function drawSettings() {
   $('bList').hidden = !l.length; $('bNone').hidden = !!l.length;
 }
 
-/* ---------- redact (hide IPs, MACs, names, domains for screenshots) ---------- */
-// Wraps sensitive text in <nd-r> (blurred by CSS while html.redact is on). A custom tag, so
-// container rules like `.x>span` never style it. SVG text can't hold HTML, so the <text> itself gets .sen.
-const RX_BASE = String.raw`\b(?:\d{1,3}\.){3}\d{1,3}\b|\b[0-9a-f]{2}(?::[0-9a-f]{2}){5}\b|\b(?:[a-z0-9](?:[a-z0-9-]*[a-z0-9])?\.)+[a-z]{2,}\b`;
-let RX = new RegExp(RX_BASE, 'gi'), rxKey = '';
-const SKIP = 'script,style,pre,textarea,input,select,nd-r,.sen,title,#redact';
+/* ---------- redact (hide IPs, MACs, names, domains for screenshots; kit.js does the hiding) ---------- */
+const redaction = window.LOOKOUT_KIT.redaction();
+// the names to hide besides addresses: device names and hostnames, and the Wi-Fi names (SSIDs)
 function redactNames() {
   const n = new Set();
   D.devices.concat(D.offline).forEach(d => { if (d.name || d.host || /^Device /.test(d._c.label)) n.add(d._c.label); if (d.name) n.add(d.name); if (d.host) n.add(d.host); if (d.mdns && d.mdns.name) n.add(d.mdns.name); });
   D.radios.forEach(r => (r.bss || []).concat(r).forEach(x => x.ssid && n.add(String(x.ssid))));
   const GENERIC = /^(i?phone|ipad|ipod|mac|imac|mac ?mini|macbook( pro| air)?|apple tv|android( phone| tv)?|tv|smart tv|laptop|desktop|pc|tablet|watch|printer|camera|speaker)$/i;
-  const list = [...n].filter(x => x && x.length > 2 && !GENERIC.test(x.trim())).sort((a, b) => b.length - a.length), key = list.join('\n');
-  if (key === rxKey) return; rxKey = key;
-  RX = new RegExp(list.map(x => '(?<![\\w])' + x.replace(/[.*+?^${}()|[\]\\]/g, '\\$&') + '(?![\\w])').concat(RX_BASE).join('|'), 'gi');
+  redaction.names([...n].filter(x => x && !GENERIC.test(x.trim())));
 }
-function redactText(t) {
-  const p = t.parentNode, v = t.nodeValue; if (!p || !v || !v.trim() || p.closest?.(SKIP)) return;
-  RX.lastIndex = 0; if (!RX.test(v)) return;
-  if (p.namespaceURI === 'http://www.w3.org/2000/svg') return p.classList.add('sen');
-  const f = document.createDocumentFragment(); let i = 0; RX.lastIndex = 0;
-  for (const m of v.matchAll(RX)) { if (m.index > i) f.append(v.slice(i, m.index)); const r = document.createElement('nd-r'); r.textContent = m[0]; f.append(r); i = m.index + m[0].length; }
-  if (i < v.length) f.append(v.slice(i)); p.replaceChild(f, t);
-}
-function redactScan(el) {
-  if (el.nodeType === 3) return redactText(el);
-  if (el.nodeType !== 1 || el.closest(SKIP)) return;
-  const w = document.createTreeWalker(el, NodeFilter.SHOW_TEXT), a = []; while (w.nextNode()) a.push(w.currentNode); a.forEach(redactText);
-}
-// MutationObserver callbacks run before paint, so re-rendered text never shows unblurred
-const redactMO = new MutationObserver(rs => rs.forEach(r => r.type === 'characterData' ? redactText(r.target) : r.addedNodes.forEach(redactScan)));
-function setRedact(on) {
-  root.classList.toggle('redact', on); const b = $('redact');
-  b.setAttribute('aria-pressed', on); b.title = on ? 'Show sensitive details' : 'Hide sensitive details (for screenshots)';
-  b.setAttribute('aria-label', on ? 'Show sensitive details' : 'Hide sensitive details');
-  if (on) { redactScan(document.body); redactMO.observe(document.body, { childList: true, subtree: true, characterData: true }); } else redactMO.disconnect();
-}
+const setRedact = on => redaction.set(on);
 
 /* ---------- render + wiring ---------- */
 // re-rendering replaces nodes, so remember which control had focus and give it back
@@ -1127,16 +1069,16 @@ async function act(kind) {
       let n = await ask({ title: `Rename ${d._c.label}`, body: `${mac}${d.ip ? ' · ' + d.ip : ''}. Leave empty to go back to the automatic name.`, input: true, label: 'Device name', hint: d.host || d._c.label, value: d.name || '', ok: 'Save' });
       if (n === null) return back(kind);
       n = n.replace(/[\x00-\x1f<>"]/g, '').trim().slice(0, 40);
-      await api('rename', { mac, name: n }); (D.byMac[mac] || d).name = n || null; toast(n ? `Renamed to ${n}` : 'Name reset');
+      await call('x', 'rename', { mac, name: n }); (D.byMac[mac] || d).name = n || null; toast(n ? `Renamed to ${n}` : 'Name reset');
     } else if ((kind === 'block' && !D.has('block')) || (kind === 'capture' && !D.has('capture'))) {
       return toast(D.why(kind), 'bad');
     } else if (kind === 'block' || kind === 'unblock') {
       if (kind === 'block' && !await ask({ title: `Block internet for ${d._c.label}?`, body: 'It gets kicked off Wi-Fi and can reconnect, but nothing reaches the internet until you unblock it.', ok: 'Block', danger: true })) return back(kind);
-      await api(kind, { mac }); (D.byMac[mac] || d).blocked = kind === 'block'; toast(`${d._c.label} ${kind}ed`);
+      await call('x', kind, { mac }); (D.byMac[mac] || d).blocked = kind === 'block'; toast(`${d._c.label} ${kind}ed`);
     } else if (kind === 'capture') {
       if (!d.ip) return toast('This device has no IP address yet.', 'bad');
       if (S.caps[mac] > Date.now()) return;
-      await api('capture', { mac, ip: d.ip }); const until = S.caps[mac] = Date.now() + 31000; toast('Capturing 30 seconds of traffic');
+      await call('x', 'capture', { mac, ip: d.ip }); const until = S.caps[mac] = Date.now() + 31000; toast('Capturing 30 seconds of traffic');
       const t = setInterval(() => {
         const done = Date.now() > until, here = S.view === 'clients' && S.sel === mac && !dlg.open;
         if (here) keep(drawDetail);
@@ -1144,7 +1086,7 @@ async function act(kind) {
       }, 1000);
     }
     prep(); render(); back(kind === 'block' ? 'unblock' : kind === 'unblock' ? 'block' : kind);
-  } catch (e) { if (e.message !== 'key') toast(`That didn't work: ${e.message === 'Failed to fetch' ? 'the router is not answering' : e.message}`, 'bad'); }
+  } catch (f) { failed(f); }
 }
 
 document.addEventListener('click', e => {
@@ -1155,7 +1097,7 @@ document.addEventListener('click', e => {
   const lc = t.closest('#eChips .chip'); if (lc) { LG.f = lc.dataset.f; drawEvents(); return $('eChips').querySelector('.on')?.focus(); }
   const ls = t.closest('#dPrev,#dNext'); if (ls) { const days = D.days.slice().reverse(), n = days[days.indexOf(dayPick) + (ls.id === 'dPrev' ? 1 : -1)]; if (n) setDay(n); return; }
   const hd = t.closest('[data-hdis]'); if (hd) { const h = D.health.find(x => x.id === hd.dataset.hdis); if (h) { HB[h.id] = h.since || 0; try { localStorage.setItem('lookout_health', JSON.stringify(HB)); } catch (e) {} } return drawBanner(); }
-  const cp = t.closest('#eList [data-copy]'); if (cp) { const ev = D.events.find(x => String(x[0]) === cp.dataset.copy && x[2] === 'crash'); return ev && copyText(evText(ev), 'Crash details copied'); }
+  const cp = t.closest('#eList [data-copy]'); if (cp) { const ev = D.events.find(x => String(x.ts) === cp.dataset.copy && x.kind === 'crash'); return ev && copyText(evText(ev), 'Crash details copied'); }
   const rb = t.closest('#rChips .chip'); if (rb) { S.rband = rb.dataset.rb; drawRadioDevs(); return $('rChips').querySelector('.on')?.focus(); }
   const c = t.closest('#cTab .chip'); if (c) { S.series = c.dataset.s; S.hi = null; drawChartHead(); return drawChart(); }
   const lg = t.closest('#cLeg .lgt'); if (lg) { const k = lg.dataset.k; S.show[k] = !S.show[k]; drawChartHead(); drawChart(); return $('cLeg').querySelector(`[data-k="${k}"]`)?.focus(); }
@@ -1169,7 +1111,7 @@ document.addEventListener('click', e => {
   const un = t.closest('[data-unallow]'); if (un) return allowDomain(un.dataset.unallow, false);
   const th = t.closest('#thSeg button'); if (th) return setTheme(th.dataset.th);
   if (t.closest('#adUpdate')) { adUpd.at = Date.now(); adUpd.focus = document.activeElement === t.closest('#adUpdate'); drawAdSettings();
-    return api('adblock_update', {}).then(() => toast('Updating the block list'), e => { adUpd.at = 0; drawAdSettings(); if (e.message !== 'key') toast(`That didn't work: ${e.message === 'Failed to fetch' ? 'the router is not answering' : e.message}`, 'bad'); }); }
+    return call('x', 'adblock_update', {}).then(() => toast('Updating the block list'), f => { adUpd.at = 0; drawAdSettings(); failed(f); }); }
   const ap = t.closest('[data-app]'); if (ap) { S.q = $('q').value = ap.dataset.app; go('clients'); const f = visible()[0]; if (f) { S.sel = f.mac; drawList(); drawDetail(); } return toast(`Showing devices that use ${ap.dataset.app}`); }
   const d = t.closest('[data-dev]'); if (d) { if (S.view === 'clients') pick(d.dataset.dev); else go('clients', d.dataset.dev); }
 });
@@ -1192,9 +1134,8 @@ $('q').addEventListener('input', e => { S.q = e.target.value.trim(); drawList();
 $('eQ').addEventListener('input', e => { LG.q = e.target.value; drawEvents(); });
 $('eQ').addEventListener('keydown', e => { if (e.key === 'Escape' && LG.q) { e.target.value = LG.q = ''; drawEvents(); } });
 ['dTbl', 'eList'].forEach(id => $(id).addEventListener('scroll', () => $('main').dispatchEvent(new Event('scroll')), { passive: true }));   // the lists scroll inside their cards: close the tooltip and menu as the page scroll does
-const themeLabel = () => { const dark = root.dataset.theme === 'dark'; $('theme').setAttribute('aria-label', `Switch to ${dark ? 'light' : 'dark'} theme`); document.querySelector('meta[name=theme-color]').content = dark ? '#1B1C1F' : '#FFFFFF'; };
-$('redact').addEventListener('click', () => { setRedact(!root.classList.contains('redact')); saveUI(); });
-const setTheme = t => { root.dataset.theme = t; themeLabel(); saveUI(); drawTheme(); if (S.view === 'dash' && D) drawChart(); };   // the topbar button and the Settings control both come here
+$('redact').addEventListener('click', () => setRedact(!root.classList.contains('redact')));
+const setTheme = t => { kitTheme(t); drawTheme(); if (S.view === 'dash' && D) drawChart(); };   // the topbar button and the Settings control both come here
 $('theme').addEventListener('click', () => setTheme(root.dataset.theme === 'dark' ? 'light' : 'dark'));
 $('allowForm').addEventListener('submit', e => {
   e.preventDefault(); const d = $('allowIn').value.trim().toLowerCase().replace(/^https?:\/\//, '').replace(/[/:].*$/, '');
@@ -1203,9 +1144,9 @@ $('allowForm').addEventListener('submit', e => {
 });
 $('allowIn').addEventListener('input', () => { $('allowErr').textContent = ''; $('allowIn').removeAttribute('aria-invalid'); });
 $('signout').addEventListener('click', async () => {
-  try { await api('logout', {}); } catch (e) { if (e.message === 'Failed to fetch') return toast('The router is not answering, so you are still signed in', 'bad'); }
+  try { await call('x', 'logout', {}); } catch (f) { if (f.kind === 'network') return toast('The router is not answering, so you are still signed in', 'bad'); }
   document.cookie = 'nd_key=; path=/; max-age=0; SameSite=Strict'; /* rename-shim: old script-set cookie, one release */
-  keyTried = false; $('keyin').value = ''; showKey('Signed out. Enter the key to sign back in.');
+  $('keyin').value = ''; showKey('Signed out. Enter the key to sign back in.');
 });
 // charts and the map are drawn in real pixels, so redraw them when their box changes width
 const watch = (el, fn) => { let w = 0; const f = () => { const n = el.clientWidth; if (n && n !== w) { w = n; if (D) fn(); } };
@@ -1217,15 +1158,15 @@ if (window.ResizeObserver) new ResizeObserver(() => { if (D && S.view === 'radio
 if (document.fonts && document.fonts.ready) document.fonts.ready.then(() => { if (D && S.view === 'dash') { drawChart(); drawWifi(); } if (D && S.view === 'radios') { drawRadioSwarms(); drawRadioCov(); } });
 // what the newer pages (insights.js) use from here
 // menus: other pages add theirs (see insights.js). logsFilter: set by a Home crash link, read and cleared by Logs.
-window.LK = { api, esc, toast, ask, appTile, svgI, devIcon, D: () => D, isp: () => D && D.isp, homeCC: () => D && D.wan && D.wan.home_cc, logsFilter: null,
+window.LK = { ask, appTile, svgI, devIcon, D: () => D, isp: () => D && D.isp, homeCC: () => D && D.wan && D.wan.home_cc, logsFilter: null,
   menus: { day: () => D.days.slice().reverse().map(d => ({ t: dayName(d), on: d === dayPick, go: () => setDay(d) })),
     evmore: () => [{ t: LG.f === 'all' && !LG.q.trim() ? 'Download events (CSV)' : `Download these ${evShown().length} (CSV)`, go: evDownload },
       { t: 'Copy as text', go: () => copyText(evShown().map(evText).join('\n'), `${plural(evShown().length, 'event')} copied`) }],
     hrange: () => Object.keys(HR).map(k => ({ t: HR[k][2], on: S.range === k, go: () => { S.range = k; S.hi = null; saveUI(); drawChartHead(); drawChart(); } })) } };
-themeLabel(); setRedact(root.classList.contains('redact')); render();
+kitTheme(root.dataset.theme, false); setRedact(root.classList.contains('redact')); render();
 // first run (plan 16.2): until setup is complete the dashboard is the wizard; #setup=<code> (installer
 // or the LuCI hand-off during setup) goes along. Otherwise poll, unless a LuCI hand-off (#luci=) polls
 // once it has signed in.
-fetch('api/setup/status', { cache: 'no-store', credentials: 'same-origin' }).then(r => r.ok ? r.json() : null).catch(() => null)
+call('setup', 'status').catch(() => null)
   .then(s => { if (s && s.state && s.state !== 'complete') location.replace('setup.html' + location.hash); else if (!luciCode) poll(); });
 })();

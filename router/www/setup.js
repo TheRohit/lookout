@@ -65,20 +65,14 @@
 */
 (() => {
 'use strict';
-const $ = id => document.getElementById(id);
+const { $, esc, plural, SI, toast, copyText, setTheme } = window.LOOKOUT_KIT;   // kit.js
+const { follow, say } = window.LOOKOUT_CALL;   // call.js
 const root = document.documentElement;
-const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
-const plural = (n, w, p) => `${n} ${n === 1 ? w : (p || w + 's')}`;
 const mb = b => b >= 2 ** 30 ? `${(b / 2 ** 30).toFixed(1)} GB` : `${Math.round(b / 2 ** 20)} MB`;
 const rate = v => !v ? '0' : v < 1e6 ? `${Math.max(1, Math.round(v / 1e3))} kb/s` : `${(v / 1e6).toFixed(v < 1e8 ? 1 : 0)} Mb/s`;
 const bandN = b => b === '2.4' ? '2.4 GHz' : b === '6' ? '6 GHz' : '5 GHz';
 
-/* status glyphs: the same marks as the dashboard (insights.js); the word always goes with them */
-const SI = {
-  ok: '<svg class="si" viewBox="0 0 16 16" aria-hidden="true"><circle cx="8" cy="8" r="7" fill="var(--ok)"/><path d="M5 8.3l2 2 4-4.3" fill="none" stroke="#fff" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/></svg>',
-  slow: '<svg class="si" viewBox="0 0 16 16" aria-hidden="true"><circle cx="8" cy="8" r="7" fill="var(--slow)"/><path d="M8 4.6v4.2" stroke="#fff" stroke-width="1.8" stroke-linecap="round"/><circle cx="8" cy="11.3" r="1.05" fill="#fff"/></svg>',
-  drop: '<svg class="si" viewBox="0 0 16 16" aria-hidden="true"><circle cx="8" cy="8" r="7" fill="var(--drop)"/><path d="M5.6 5.6l4.8 4.8M10.4 5.6l-4.8 4.8" stroke="#fff" stroke-width="1.8" stroke-linecap="round"/></svg>',
-  off: '<svg class="si" viewBox="0 0 16 16" aria-hidden="true"><circle cx="8" cy="8" r="6.2" fill="none" stroke="var(--off)" stroke-width="1.6"/><path d="M5.2 8h5.6" stroke="var(--off)" stroke-width="1.6" stroke-linecap="round"/></svg>' };
+/* status glyphs: kit.js, the same marks as the dashboard; the word always goes with them */
 const ST = { ok: ['ok', 'Working'], degraded: ['slow', 'Limited'], unavailable: ['off', 'Not available'], failed: ['drop', 'Failed'] };
 const gl = st => `<span class="gl">${SI[ST[st][0]]}<span class="sr">${ST[st][1]}: </span></span>`;
 const SPIN = '<svg class="spin" viewBox="0 0 16 16" aria-hidden="true"><circle cx="8" cy="8" r="6"/></svg>';
@@ -107,28 +101,13 @@ const save = () => { try { const d = W.draft && JSON.parse(JSON.stringify(W.draf
   sessionStorage.setItem(SKEY, JSON.stringify({ v: 1, draft: d, step: W.step, seen: W.seen, dnsWhen: W.dnsWhen, applied: W.applied, job: W.job })); } catch (e) {} };
 const restore = () => { try { const s = JSON.parse(sessionStorage.getItem(SKEY) || 'null'); if (s && s.v === 1) return s; } catch (e) {} return null; };
 
-/* ---------- API ---------- */
-async function call(name, body, q = '') {
-  const opt = body ? { method: 'POST', headers: { 'Content-Type': 'application/json', 'X-Lookout': '1' }, body: JSON.stringify(body) } : {};
-  let r;
-  try { r = await fetch(`api/setup/${name}${q}`, { cache: 'no-store', credentials: 'same-origin', ...opt }); }
-  catch (e) { const x = new Error('The router did not answer.'); x.net = true; throw x; }
-  const j = await r.json().catch(() => ({}));
-  if (!r.ok) { const x = new Error(j.error || String(r.status)); x.status = r.status; x.body = j; throw x; }
-  return j;
-}
-const failMsg = (e, what, act) => msg('err', SI.drop, `<p><b>${esc(what)}</b></p><p>${e && e.net ? 'The router did not answer. Check that this device is still on the router’s network.' : `The router answered with an error.`}${e && !e.net && e.message ? `<details class="diy"><summary>Technical details</summary><p><code>${esc(e.message)}</code></p></details>` : ''}</p><div class="act"><button class="btn2 ghost sm" data-act="${act}">Try again</button></div>`);
+/* ---------- API: api/setup/<name> through call.js ---------- */
+const call = (name, body, query) => window.LOOKOUT_CALL.call('setup', name, body, query);
+const failMsg = (f, what, act) => msg('err', SI.drop, `<p><b>${esc(what)}</b></p><p>${esc(say(f))}</p><div class="act"><button class="btn2 ghost sm" data-act="${act}">Try again</button></div>`);
+// the setup session ended (the router restarted, or the cookie expired): ask for the code again
+window.LOOKOUT_CALL.onAuth(() => { if ($('claim').hidden) { $('wz').hidden = true; $('claim').hidden = false; claimErr('<p>The setup session ended. Enter the setup code again.</p>'); $('code').focus(); } });
 
 /* ---------- small helpers ---------- */
-let toastT;
-function toast(t, bad) { const el = $('toast'); el.textContent = t; el.className = 'toast show' + (bad ? ' bad' : ''); clearTimeout(toastT); toastT = setTimeout(() => el.className = 'toast', 2400); }
-async function copyText(t) {
-  try { await navigator.clipboard.writeText(t); } catch (e) {
-    const a = document.createElement('textarea'); a.value = t; a.style.position = 'fixed'; a.style.opacity = '0'; document.body.append(a); a.select();
-    try { document.execCommand('copy'); } catch (e2) {} a.remove();
-  }
-  toast('Copied');
-}
 const live = t => { $('live').textContent = t; };
 const check = id => (W.report && W.report.checks || []).find(c => c.id === id);
 const R = () => (W.report && W.report.router) || {};
@@ -143,41 +122,12 @@ const fixListen = () => { const s = W.draft.server, ok = new Set(lanSegs().map(i
 const where = c => c ? ({ usb: 'the USB stick', flash: 'router flash', ram: 'memory', vendor: 'the vendor storage area' }[c.kind] || c.label) : '';
 const PRESET = { short: [7, '7 days'], standard: [31, '31 days'], long: [90, '90 days'] };
 
-/* ---------- theme, redact (same storage key and behaviour as the dashboard) ---------- */
-const ui = () => { try { return JSON.parse(localStorage.getItem('lookout_ui') || '{}'); } catch (e) { return {}; } };
-const saveUI = () => { try { localStorage.setItem('lookout_ui', JSON.stringify({ ...ui(), theme: root.dataset.theme, redact: root.classList.contains('redact') })); } catch (e) {} };
-const themeLabel = () => { const dark = root.dataset.theme === 'dark'; $('theme').setAttribute('aria-label', `Switch to ${dark ? 'light' : 'dark'} theme`); document.querySelector('meta[name=theme-color]').content = dark ? '#1B1C1F' : '#FFFFFF'; };
-$('theme').addEventListener('click', () => { root.dataset.theme = root.dataset.theme === 'dark' ? 'light' : 'dark'; themeLabel(); saveUI(); });
+/* ---------- theme, redact (kit.js; same storage key and behaviour as the dashboard) ---------- */
+$('theme').addEventListener('click', () => setTheme(root.dataset.theme === 'dark' ? 'light' : 'dark'));
 // redact: blur addresses, MACs, domains and the router's own names (SSIDs) so the wizard can be screenshotted for a bug report
-const RX_BASE = String.raw`\b(?:\d{1,3}\.){3}\d{1,3}(?:\/\d{1,2})?\b|\b[0-9a-f]{2}(?::[0-9a-f]{2}){5}\b|\b(?:[a-z0-9](?:[a-z0-9-]*[a-z0-9])?\.)+(?!(?:conf|json|lua|sh|txt|bin|js|css|html)\b)[a-z]{2,}\b`;
-let RX = new RegExp(RX_BASE, 'gi'), rxKey = '';
-const SKIP = 'script,style,pre,textarea,input,select,nd-r,title,#redact,code';
-function redactNames() {
-  const n = new Set(); ((W.ifaces && W.ifaces.wifi) || []).forEach(w => w.ssid && n.add(w.ssid));
-  const list = [...n].filter(x => x.length > 2).sort((a, b) => b.length - a.length), key = list.join('\n');
-  if (key === rxKey) return; rxKey = key;
-  RX = new RegExp(list.map(x => '(?<![\\w-])' + x.replace(/[.*+?^${}()|[\]\\]/g, '\\$&') + '(?![\\w-])').concat(RX_BASE).join('|'), 'gi');
-}
-function redactText(t) {
-  const p = t.parentNode, v = t.nodeValue; if (!p || !v || !v.trim() || p.closest?.(SKIP)) return;
-  RX.lastIndex = 0; if (!RX.test(v)) return;
-  const f = document.createDocumentFragment(); let i = 0; RX.lastIndex = 0;
-  for (const m of v.matchAll(RX)) { if (m.index > i) f.append(v.slice(i, m.index)); const r = document.createElement('nd-r'); r.textContent = m[0]; f.append(r); i = m.index + m[0].length; }
-  if (i < v.length) f.append(v.slice(i)); p.replaceChild(f, t);
-}
-function redactScan(el) {
-  if (el.nodeType === 3) return redactText(el);
-  if (el.nodeType !== 1 || el.closest(SKIP)) return;
-  const w = document.createTreeWalker(el, NodeFilter.SHOW_TEXT), a = []; while (w.nextNode()) a.push(w.currentNode); a.forEach(redactText);
-}
-const redactMO = new MutationObserver(rs => rs.forEach(r => r.type === 'characterData' ? redactText(r.target) : r.addedNodes.forEach(redactScan)));
-function setRedact(on) {
-  root.classList.toggle('redact', on); const b = $('redact');
-  b.setAttribute('aria-pressed', on); b.title = on ? 'Show sensitive details' : 'Hide sensitive details (for screenshots)';
-  b.setAttribute('aria-label', on ? 'Show sensitive details' : 'Hide sensitive details');
-  if (on) { redactNames(); redactScan(document.body); redactMO.observe(document.body, { childList: true, subtree: true, characterData: true }); } else redactMO.disconnect();
-}
-$('redact').addEventListener('click', () => { setRedact(!root.classList.contains('redact')); saveUI(); });
+const redaction = window.LOOKOUT_KIT.redaction();
+const redactNames = () => redaction.names(((W.ifaces && W.ifaces.wifi) || []).map(w => w.ssid).filter(Boolean));
+$('redact').addEventListener('click', () => redaction.set(!root.classList.contains('redact')));
 
 /* ---------- step 0: claim ---------- */
 const B32 = /^[0-9A-HJKMNP-TV-Z]{26}$/;
@@ -201,11 +151,13 @@ async function claim(raw, auto) {
   const b = $('claimB'); b.disabled = true; b.textContent = 'Checking…';
   try {
     await call('claim', { token: t });
-    clearHashKey('setup'); claimErr(''); $('claim').hidden = true; start();
+    clearHashKey('setup'); claimErr(''); $('claim').hidden = true;
+    if (W.started) return location.reload();   // signed in again mid-wizard: start over from the saved draft
+    start();
   } catch (e) {
     if (e.status === 429) return pause(e.body.retry_s || 60);
     if (e.status === 403) claimErr(`<p><b>That code is not right.</b></p><p>${auto ? 'The code in the link was not accepted; it may be from an earlier install. ' : ''}Check it against the installer’s output, or run <code>lookout setup --show-token</code> on the router.${e.body.left != null ? ` ${plural(e.body.left, 'try', 'tries')} left before a one-minute pause.` : ''}</p>`);
-    else claimErr(e.net ? '<p><b>The router did not answer.</b></p><p>Check that this device is on the router’s network, then try again.</p>' : '<p>Something went wrong on the router. Try again.</p>');
+    else claimErr(`<p>${esc(say(e))}</p>`);
     $('code').focus(); $('code').select();
   } finally { if (!$('code').disabled) { b.disabled = false; } b.textContent = 'Continue'; }
 }
@@ -234,7 +186,7 @@ async function boot() {
 $('downR').addEventListener('click', boot);
 
 async function start() {
-  $('wz').hidden = false;
+  $('wz').hidden = false; W.started = true;
   const s = restore(), want = hashP().get('step');
   if (s && s.draft) { W.draft = s.draft; W.seen = s.seen || 0; W.dnsWhen = s.dnsWhen || 'now'; W.applied = !!s.applied; W.job = s.job || null; }
   if (W.status.state === 'complete' && !W.applied && W.status.session && !s) W.seen = 5;   // "Run setup again" or a Fix link: every step is open
@@ -731,18 +683,21 @@ async function apply() {
   const body = { draft: { ...W.draft, server: { ...W.draft.server, password: W.pw || undefined } }, consents, schedule: W.dnsWhen !== 'never' ? { dns_restart: W.dnsWhen } : {} };
   W.run = { done: false, steps: W.plan.actions.map(a => ({ text: a.text, status: 'pending' })) }; render();
   try { const j = await call('apply', body); W.job = j.job; save(); pollApply(); }
-  catch (e) { W.run = null; render(); toast(e.net ? 'The router did not answer. Nothing was changed.' : `Apply failed: ${e.body && e.body.errors ? e.body.errors[0].why : e.message}`, true); }
+  catch (f) { W.run = null; render(); if (f.kind !== 'auth') toast(f.kind === 'network' ? 'The router did not answer. Nothing was changed.' : `Apply failed: ${f.body.errors ? f.body.errors[0].why : say(f)}`, 'bad'); }
 }
+// follow the apply job (call.js asks apply?job= until it is done, through lookout's restart)
 async function pollApply(retry) {
+  const lost = () => { W.run = null; W.job = null; save(); render(); toast('lookout restarted while applying. Press Apply again.', 'bad'); };
   try {
-    const r = retry ? await call('apply', { job: W.job, retry: true }) : await call('apply', null, `?job=${encodeURIComponent(W.job)}`);
-    if (r.error && r.error !== 'invalid') {   // the collector restarted and lost the job: back to Review to apply again
-      W.run = null; W.job = null; save(); render(); return toast('lookout restarted while applying. Press Apply again.', true);
-    }
-    W.run = r; render();
-    if (r.done && r.ok) { W.applied = true; save(); detect(false); setTimeout(() => { go('firstdata'); pollFirst(); }, 700); return; }
-    if (!r.done) setTimeout(() => pollApply(), 500);
-  } catch (e) { setTimeout(() => pollApply(), 1500); }
+    if (retry) { W.run = await call('apply', { job: W.job, retry: true }); render(); }
+    const r = await follow({ endpoint: 'setup', id: W.job }, j => { W.run = j; render(); });
+    if (r.error && r.error !== 'invalid') return lost();   // the collector restarted and lost the job: back to Review to apply again
+    if (r.ok) { W.applied = true; save(); detect(false); setTimeout(() => { go('firstdata'); pollFirst(); }, 700); }
+  } catch (f) {
+    if (f.kind === 'auth') return;
+    if (f.kind === 'refused' && !retry) return lost();   // the router no longer knows the job
+    W.run = { ...W.run, done: true, ok: false }; render(); toast(say(f), 'bad');
+  }
 }
 
 /* ---------- step 7: first data ---------- */
@@ -796,7 +751,7 @@ document.addEventListener('click', e => {
   if (k === 'skipfail') {   // the failed optional steps are left out and lookout restarts; settings, storage and the password cannot be
     W.run = { ...W.run, done: false, steps: W.run.steps.map(s => s.status === 'failed' ? { ...s, status: 'skipped' } : s) }; render();
     return call('apply', { job: W.job, skip: true }).then(() => pollApply(), e => { W.run = { ...W.run, done: true, ok: false }; render();
-      toast(e.body && e.body.error === 'required' ? 'That step is needed: settings, storage and the password cannot be left out. Retry it.' : 'The router did not answer. Try again.', true); });
+      const t = e.code === 'required' ? 'That step is needed: settings, storage and the password cannot be left out. Retry it.' : say(e); if (t) toast(t, 'bad'); });
   }
 });
 document.addEventListener('change', e => {
@@ -844,6 +799,6 @@ function addManual(name, role) {
   W.ui.addErr = ''; save(); render(); toast(`${name} added as ${(ROLE_T[role] || role).toLowerCase()}`);
 }
 
-themeLabel(); setRedact(root.classList.contains('redact'));
+setTheme(root.dataset.theme, false); redaction.set(root.classList.contains('redact'));
 boot();
 })();
