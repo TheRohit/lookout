@@ -39,8 +39,10 @@ prepare_dirs() {
 	chmod 0755 "$run_dir"
 	if [ "$u" != root ] && grep -q "^$u:" /etc/passwd; then
 		g=$(id -gn "$u" 2>/dev/null || echo "$u")
-		mkdir -p "$run_dir/cmd" "$run_dir/cmd-done"
+		mkdir -p "$run_dir/cmd" "$run_dir/cmd-done" "$run_dir/handoff"
 		chown "$u:$g" "$run_dir/cmd"; chmod 0750 "$run_dir/cmd"
+		# one-time LuCI sign-in codes: root writes them (lookout _handoff), the web server deletes them
+		chown "$u:$g" "$run_dir/handoff"; chmod 0700 "$run_dir/handoff"
 		chown "root:$g" "$run_dir/cmd-done"; chmod 0750 "$run_dir/cmd-done"
 		for f in viewer mapview; do
 			[ -L "$run_dir/$f" ] && rm -f "$run_dir/$f"

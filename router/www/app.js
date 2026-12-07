@@ -161,8 +161,10 @@ dlg.addEventListener('close', () => fin(null));
 dlg.addEventListener('mousedown', e => { if (e.target === dlg) fin(null); });
 
 /* ---------- API ---------- */
+// Sign-in: POST op=login sets an HttpOnly cookie, so page scripts never hold the key. Every POST
+// carries X-Lookout: 1, which a form on another site cannot send (api.lua refuses POSTs without it).
 async function api(op, body) {
-  const opt = body ? { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) } : {};
+  const opt = body ? { method: 'POST', headers: { 'Content-Type': 'application/json', 'X-Lookout': '1' }, body: JSON.stringify(body) } : {};
   const r = await fetch(`${API}?op=${op}`, { cache: 'no-store', credentials: 'same-origin', ...opt });
   if (r.status === 401) { showKey(keyTried ? 'That key was not accepted. Check it and try again.' : ''); throw new Error('key'); }
   const j = await r.json().catch(() => ({}));
@@ -174,12 +176,26 @@ function showKey(err) {
   const was = $('keybox').hidden; $('keybox').hidden = false; $('app').inert = true; $('keyerr').textContent = err || '';
   if (was || err) setTimeout(() => { $('keyin').focus(); $('keyin').select(); }, 50);
 }
-$('keyform').addEventListener('submit', e => {
+async function login(body) {
+  const r = await fetch(`${API}?op=login`, { method: 'POST', cache: 'no-store', credentials: 'same-origin', headers: { 'Content-Type': 'application/json', 'X-Lookout': '1' }, body: JSON.stringify(body) });
+  const j = await r.json().catch(() => ({}));
+  if (!r.ok) throw new Error(r.status === 401 ? 'key' : (j.error || r.status));
+}
+$('keyform').addEventListener('submit', async e => {
   e.preventDefault(); const k = $('keyin').value.trim();
   if (!k) { $('keyerr').textContent = 'Enter the access key.'; return $('keyin').focus(); }
-  document.cookie = `lookout_key=${encodeURIComponent(k)}; path=/; max-age=31536000; SameSite=Strict`;
-  keyTried = true; $('keyerr').textContent = ''; $('keybox').hidden = true; $('app').inert = false; poll();
+  $('keyerr').textContent = 'Checking…';
+  try { await login({ key: k }); }
+  catch (err) { $('keyerr').textContent = err.message === 'key' ? 'That key was not accepted. Check it and try again.' : `Could not sign in: ${err.message === 'Failed to fetch' ? 'the router is not answering' : err.message}`; return $('keyin').select(); }
+  $('keyin').value = ''; $('keyerr').textContent = ''; $('keybox').hidden = true; $('app').inert = false; poll();
 });
+// LuCI's Status → lookout opens the page with a one-time code in the fragment (luci-app-lookout)
+const luciCode = (location.hash.match(/^#luci=([0-9a-f]{32})$/) || [])[1];
+if (luciCode) {
+  history.replaceState(null, '', location.pathname + location.search);
+  login({ handoff: luciCode }).then(() => { $('keybox').hidden = true; $('app').inert = false; poll(); },
+    () => showKey('The sign-in link from LuCI has expired. Open lookout from LuCI again, or enter the key.'));
+}
 
 const setLive = (bad, txt) => { const l = $('live'); if (l.dataset.s === txt) return; l.dataset.s = txt; l.className = 'pill' + (bad ? ' bad' : ''); l.innerHTML = '<span class="d"></span>' + txt; };
 async function poll() {
@@ -1172,7 +1188,11 @@ $('allowForm').addEventListener('submit', e => {
   $('allowErr').textContent = ''; $('allowIn').removeAttribute('aria-invalid'); $('allowIn').value = ''; allowDomain(d, true);
 });
 $('allowIn').addEventListener('input', () => { $('allowErr').textContent = ''; $('allowIn').removeAttribute('aria-invalid'); });
-$('signout').addEventListener('click', () => { document.cookie = 'lookout_key=; path=/; max-age=0; SameSite=Strict'; document.cookie = 'nd_key=; path=/; max-age=0; SameSite=Strict' /* rename-shim: old cookie, one release */; keyTried = false; $('keyin').value = ''; showKey('Signed out. Enter the key to sign back in.'); });
+$('signout').addEventListener('click', async () => {
+  try { await api('logout', {}); } catch (e) { if (e.message === 'Failed to fetch') return toast('The router is not answering, so you are still signed in', 'bad'); }
+  document.cookie = 'nd_key=; path=/; max-age=0; SameSite=Strict'; /* rename-shim: old script-set cookie, one release */
+  keyTried = false; $('keyin').value = ''; showKey('Signed out. Enter the key to sign back in.');
+});
 // charts and the map are drawn in real pixels, so redraw them when their box changes width
 const watch = (el, fn) => { let w = 0; const f = () => { const n = el.clientWidth; if (n && n !== w) { w = n; if (D) fn(); } };
   if (window.ResizeObserver) new ResizeObserver(f).observe(el); else addEventListener('resize', f); };
@@ -1188,5 +1208,5 @@ window.LK = { api, esc, toast, appTile, svgI, devIcon, D: () => D, isp: () => D 
     evmore: () => [{ t: LG.f === 'all' && !LG.q.trim() ? 'Download events (CSV)' : `Download these ${evShown().length} (CSV)`, go: evDownload },
       { t: 'Copy as text', go: () => copyText(evShown().map(evText).join('\n'), `${plural(evShown().length, 'event')} copied`) }],
     hrange: () => Object.keys(HR).map(k => ({ t: HR[k][2], on: S.range === k, go: () => { S.range = k; S.hi = null; saveUI(); drawChartHead(); drawChart(); } })) } };
-themeLabel(); setRedact(root.classList.contains('redact')); render(); poll();
+themeLabel(); setRedact(root.classList.contains('redact')); render(); if (!luciCode) poll();   // a LuCI hand-off polls once it has signed in
 })();

@@ -102,7 +102,7 @@ def validate(doc):
 def mock_states():
     spec = importlib.util.spec_from_file_location('lookout_mock', os.path.join(HERE, 'mock.py'))
     mock = importlib.util.module_from_spec(spec); spec.loader.exec_module(mock)
-    sw = [s for s in mock.SWITCHES if s != 'no-icons']
+    sw = [s for s in mock.SWITCHES if s not in ('no-icons', 'icons')]
     for dev in ('airtel', 'generic'):
         for combo in [()] + [(s,) for s in sw] + [tuple(sw)]:
             argv = ['--device', dev] + [f'--{s}' for s in combo]

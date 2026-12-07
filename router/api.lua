@@ -1,7 +1,11 @@
 #!/usr/bin/lua
 -- lookout API (run by httpd.lua with CGI-style env). Every call needs the access key in the
--- lookout_key cookie. Ops: state, day, ins, doctor, wifi, wifi_save, wifi_del, pcap, rename, block, unblock, capture,
+-- lookout_key cookie. Ops: state, day, ins, doctor, remote, wifi, wifi_save, wifi_del, pcap, rename, block, unblock, capture,
 -- adblock, adblock_update, adblock_allow, features.
+-- Sign-in (plan 10): POST op=login { key } or { handoff } sets lookout_key as an HttpOnly,
+-- SameSite=Strict cookie (compared in constant time, 1 s delay after a wrong key); POST op=logout
+-- clears it. A handoff is a one-time code (60 s) that `lookout _handoff` makes for a LuCI admin
+-- (luci-app-lookout): the shared login. Every POST must carry the header X-Lookout: 1.
 -- op=state serves the schema v2 document (docs/schema.md) with "you": { ip, mac } added;
 -- op=state&v=1 serves the old v1 document, built from v2 by lib/lookout/v1.lua (one release).
 -- Device blocking, Wi-Fi kicks, the coverage reading and the ad blocker go through the probes
@@ -48,23 +52,66 @@ local function q(name)
 end
 local function validmac(m) return m and m:match("^%x%x:%x%x:%x%x:%x%x:%x%x:%x%x$") and m:lower() end
 
--- auth
-local key = (readf(DATA .. "/key") or ""):gsub("%s", "")
-local cookies = os.getenv("HTTP_COOKIE") or ""
-local ck = cookies:match("lookout_key=([^;%s]+)")
-local old = not ck and cookies:match("%f[%w_]nd_key=([^;%s]+)")   -- rename-shim: accepted for one release
-ck = ck or old
-ck = ck and ck:gsub("%%(%x%x)", function(h) return string.char(tonumber(h, 16)) end)
-if key == "" or ck ~= key then return out("401 Unauthorized", { error = "key" }) end
-if old then setcookie = "lookout_key=" .. old .. "; Path=/; Max-Age=31536000; SameSite=Strict" end
-
 local op = q("op") or "state"
 local method = os.getenv("REQUEST_METHOD") or "GET"
+-- cross-site requests: a page elsewhere cannot add this header without a CORS preflight, which
+-- this API never answers (plan 10)
+if method == "POST" and os.getenv("HTTP_X_LOOKOUT") ~= "1" then return out("403 Forbidden", { error = "header" }) end
 local body = {}
 if method == "POST" then
   local n = tonumber(os.getenv("CONTENT_LENGTH") or "0") or 0
   if n > 0 and n < 4096 then local ok, v = pcall(jsonc.parse, io.read(n)); if ok and type(v) == "table" then body = v end end
 end
+
+-- auth
+local key = (readf(DATA .. "/key") or ""):gsub("%s", "")
+-- compare without stopping at the first difference
+local function same(a, b)
+  if type(a) ~= "string" or type(b) ~= "string" or b == "" then return false end
+  local d = #a == #b and 0 or 1
+  for i = 1, #b do if a:byte(i) ~= b:byte(i) then d = d + 1 end end
+  return d == 0
+end
+local function cookie(v, age)
+  local c = "lookout_key=" .. v .. "; Path=/; Max-Age=" .. age .. "; HttpOnly; SameSite=Strict"
+  if os.getenv("HTTP_X_FORWARDED_PROTO") == "https" then c = c .. "; Secure" end   -- behind a tunnel
+  return c
+end
+if op == "logout" then
+  if method ~= "POST" then return out("405 Method Not Allowed", { error = "POST" }) end
+  setcookie = cookie("", 0)
+  return out("200 OK", { ok = true })
+end
+if op == "login" then
+  if method ~= "POST" then return out("405 Method Not Allowed", { error = "POST" }) end
+  if key == "" then return out("503 Service Unavailable", { error = "no key yet" }) end
+  local ok = false
+  if type(body.handoff) == "string" and body.handoff:match("^%x+$") and #body.handoff == 32 then
+    -- one-time code from `lookout _handoff` (root, for a LuCI admin): valid for 60 s, used once
+    local f = RUN .. "/handoff/" .. body.handoff
+    local st = sys.lstat(f)
+    if st and st.type == "reg" then
+      ok = sys.time() - st.mtime <= 60
+      sys.remove(f)
+    end
+  else
+    ok = same(tostring(body.key or ""):gsub("%s", ""), key)
+  end
+  if not ok then sys.sleep(1); return out("401 Unauthorized", { error = "key" }) end
+  setcookie = cookie(key, 31536000)
+  return out("200 OK", { ok = true })
+end
+local cookies = os.getenv("HTTP_COOKIE") or ""
+local ck = cookies:match("lookout_key=([^;%s]+)")
+local old = not ck and cookies:match("%f[%w_]nd_key=([^;%s]+)")   -- rename-shim: accepted for one release
+ck = ck or old
+ck = ck and ck:gsub("%%(%x%x)", function(h) return string.char(tonumber(h, 16)) end)
+if not same(ck, key) then
+  if ck and ck ~= "" then sys.sleep(1) end   -- a wrong key: slow down guessing
+  return out("401 Unauthorized", { error = "key" })
+end
+-- rename-shim (one release): nd_key, or an old cookie the page set itself, becomes the HttpOnly one
+if old then setcookie = cookie(key, 31536000) end
 
 if op == "state" then
   -- mark that someone is watching; the collector speeds up from 10 s to 2 s cycles and

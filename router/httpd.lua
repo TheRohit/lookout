@@ -51,7 +51,8 @@ end
 
 -- API
 if path == "/api/x" then
-  local env = { REMOTE_ADDR = os.getenv("TCPREMOTEIP") or (query:find("op=state", 1, true) or query:find("op=wifi", 1, true) or query == "") and peer() or nil, QUERY_STRING = query, HTTP_COOKIE = hdr.cookie, REQUEST_METHOD = method, CONTENT_LENGTH = hdr["content-length"] }
+  local env = { REMOTE_ADDR = os.getenv("TCPREMOTEIP") or (query:find("op=state", 1, true) or query:find("op=wifi", 1, true) or query == "") and peer() or nil, QUERY_STRING = query, HTTP_COOKIE = hdr.cookie, REQUEST_METHOD = method, CONTENT_LENGTH = hdr["content-length"],
+                HTTP_X_LOOKOUT = hdr["x-lookout"], HTTP_X_FORWARDED_PROTO = hdr["x-forwarded-proto"] }
   local getenv, write = os.getenv, io.write
   os.getenv = function(k) local v = env[k]; if v ~= nil then return v end; return getenv(k) end
   local buf = {}

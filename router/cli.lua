@@ -19,6 +19,8 @@
 --   lookout _listen                one "addr:port" per line (uhttpd -p form) from server.listen
 --   lookout _get <section>.<opt>   one value from /etc/config/lookout or <base>/lookout.conf
 --   lookout _init-token            create the setup code if setup is not complete and none exists
+--   lookout _handoff               JSON for luci-app-lookout's rpcd plugin (root): a one-time sign-in code
+--                                  for the dashboard (60 s), or the setup code while setup is not finished
 local HERE = (arg and arg[0] or ""):match("^(.*)/[^/]*$") or "."
 local BASE = (os.getenv("LOOKOUT_BASE") or HERE):gsub("/+$", "")
 package.path = BASE .. "/lib/?.lua;" .. package.path
@@ -414,6 +416,33 @@ function CMD._init_token()
   local t, why = write_token(p)
   if not t then err(why); return 1 end
   return 0
+end
+
+-- The shared login (plan 11.1, luci-app-lookout): rpcd runs this as root for a LuCI user whose
+-- ACL allows it. It writes <run>/handoff/<code> (an empty file; its age is the expiry) into a
+-- directory the web user owns, so api.lua (op=login {handoff}) can check and delete it.
+function CMD._handoff()
+  local function out(t) say(sys.json.stringify(t)) return t.error and 1 or 0 end
+  local p = port()
+  if setup_state() ~= "complete" then
+    local t = read_token(token_path())
+    if not t then return out({ error = "setup code missing: run lookout setup --reset", port = p }) end
+    return out({ setup = true, port = p, code = t })
+  end
+  local cfg = cfgload()
+  if (sys.readf(cfg.data_dir .. "/key") or ""):match("^%s*$") then return out({ error = "no access key yet: run lookout key --new", port = p }) end
+  local dir = cfg.run_dir .. "/handoff"
+  local web = get("server", "user") or (settings().src == "uci" and WEB_USER or "root")
+  sys.exec("mkdir -p " .. q(dir) .. " && chmod 0700 " .. q(dir))
+  if web ~= "root" and user_exists(web) then sys.exec("chown " .. q(web) .. " " .. q(dir)) end
+  -- old codes go (they are refused after 60 s anyway)
+  for _, n in ipairs(sys.ls(dir)) do local a = sys.age(dir .. "/" .. n); if not a or a > 120 then sys.remove(dir .. "/" .. n) end end
+  local c = newtoken()
+  if not c then return out({ error = "no random source" }) end
+  local f = sys.open(dir .. "/" .. c, "w")
+  if not f then return out({ error = "cannot write " .. dir }) end
+  f:close()
+  return out({ port = p, code = c })
 end
 
 function CMD.geo(a)

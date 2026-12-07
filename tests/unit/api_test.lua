@@ -29,7 +29,7 @@ end)
 T.test("api: old nd_key cookie still works and is swapped for lookout_key", function()
   local out = api({ QUERY_STRING = "op=state", HTTP_COOKIE = "theme=x; nd_key=k3y" })
   T.match(out, "^Status: 200 OK")
-  T.match(out, "Set%-Cookie: lookout_key=k3y; Path=/; Max%-Age=31536000; SameSite=Strict\r\n")
+  T.match(out, "Set%-Cookie: lookout_key=k3y; Path=/; Max%-Age=31536000; HttpOnly; SameSite=Strict\r\n")
 end)
 
 T.test("api: wrong or missing key is refused", function()
@@ -81,6 +81,7 @@ local function features(body, opts)
   T.writef(base .. "/data/key", "k3y\n")
   local e = { "LOOKOUT_BASE=" .. base, "REQUEST_METHOD=" .. (opts.method or "POST"), "QUERY_STRING=op=features",
               "HTTP_COOKIE=lookout_key=" .. (opts.key or "k3y"), "CONTENT_LENGTH=" .. #body }
+  if not opts.noheader then e[#e + 1] = "HTTP_X_LOOKOUT=1" end
   T.writef(tmp .. "/body", body)
   local out = T.sh("env -i PATH=$PATH " .. table.concat(e, " ") .. " lua " .. T.ROOT .. "/router/api.lua < " .. tmp .. "/body 2>&1")
   local res = { out = out, conf = T.readf(base .. "/lookout.conf"), reload = T.readf(run .. "/reload") ~= nil }
@@ -120,4 +121,73 @@ T.test("api: op=features validates and needs the key and POST", function()
   refused('{}', nil, "400", "no feature")
   refused('{"per_device_domains":true}', { key = "nope" }, "401")
   refused('{"per_device_domains":true}', { method = "GET" }, "405")
+end)
+
+------------------------------------------------------------------ sign-in (plan 10)
+-- POST op=<op> with a JSON body; files = { [path under run] = { data, age_s } }
+local function post(op, body, opts)
+  opts = opts or {}
+  local tmp = T.tmpdir()
+  local base, run = tmp .. "/base", tmp .. "/run"
+  os.execute("mkdir -p " .. base .. "/data " .. run .. "/handoff")
+  T.writef(base .. "/lookout.conf", "config lookout 'main'\n\toption profile 'generic'\n\toption run_dir '" .. run .. "'\n")
+  if opts.key ~= false then T.writef(base .. "/data/key", "k3y\n") end
+  for k, v in pairs(opts.files or {}) do
+    T.writef(run .. "/" .. k, v[1])
+    if v[2] then os.execute("touch -d @" .. (os.time() - v[2]) .. " " .. run .. "/" .. k) end
+  end
+  local e = { "LOOKOUT_BASE=" .. base, "REQUEST_METHOD=" .. (opts.method or "POST"), "QUERY_STRING=op=" .. op, "CONTENT_LENGTH=" .. #body }
+  if not opts.noheader then e[#e + 1] = "HTTP_X_LOOKOUT=1" end
+  if opts.cookie then e[#e + 1] = "HTTP_COOKIE='" .. opts.cookie .. "'" end
+  if opts.proto then e[#e + 1] = "HTTP_X_FORWARDED_PROTO=" .. opts.proto end
+  T.writef(tmp .. "/body", body)
+  local t0 = os.time()
+  local out = T.sh("env -i PATH=$PATH " .. table.concat(e, " ") .. " lua " .. T.ROOT .. "/router/api.lua < " .. tmp .. "/body 2>&1")
+  local left = T.sh("ls " .. run .. "/handoff")
+  os.execute("rm -rf " .. tmp)
+  return out, os.time() - t0, left
+end
+local HC = "Set%-Cookie: lookout_key=k3y; Path=/; Max%-Age=31536000; HttpOnly; SameSite=Strict\r\n"
+
+T.test("api: login sets an HttpOnly, SameSite=Strict cookie; a wrong key waits and fails", function()
+  local out = post("login", '{"key":"k3y"}')
+  T.match(out, "^Status: 200 OK"); T.match(out, HC)
+  T.match(post("login", '{"key":" k3y\\n"}'), HC, "surrounding space ignored")
+  T.match(post("login", '{"key":"k3y"}', { proto = "https" }), "SameSite=Strict; Secure\r\n", "Secure behind an HTTPS tunnel")
+  local bad, took = post("login", '{"key":"k3x"}')
+  T.match(bad, "^Status: 401"); T.ok(not bad:find("Set-Cookie", 1, true), "no cookie"); T.ok(took >= 1, "delay after a failure")
+  T.match(post("login", '{"key":"k3"}'), "^Status: 401", "a prefix is not the key")
+  T.match(post("login", '{"key":""}'), "^Status: 401")
+  T.match(post("login", '{"key":"k3y"}', { key = false }), "^Status: 503", "no key file yet")
+  T.match(post("login", '{"key":"k3y"}', { method = "GET" }), "^Status: 405")
+end)
+
+T.test("api: every POST needs X-Lookout: 1", function()
+  local out = post("login", '{"key":"k3y"}', { noheader = true })
+  T.match(out, "^Status: 403"); T.ok(not out:find("Set-Cookie", 1, true))
+  T.match(features('{"per_device_domains":true}', { noheader = true }).out, "^Status: 403")
+  T.match(post("rename", '{"mac":"02:00:5e:00:00:01","name":"x"}', { noheader = true, cookie = "lookout_key=k3y" }), "^Status: 403")
+end)
+
+T.test("api: logout clears the cookie", function()
+  local out = post("logout", "{}", { cookie = "lookout_key=k3y" })
+  T.match(out, "^Status: 200 OK")
+  T.match(out, "Set%-Cookie: lookout_key=; Path=/; Max%-Age=0; HttpOnly; SameSite=Strict\r\n")
+end)
+
+T.test("api: a LuCI handoff code signs in once, within 60 s", function()
+  local code = string.rep("ab", 16)
+  local out, _, left = post("login", '{"handoff":"' .. code .. '"}', { files = { ["handoff/" .. code] = { "" } } })
+  T.match(out, "^Status: 200 OK"); T.match(out, HC)
+  T.eq(left, "", "used up")
+  out, _, left = post("login", '{"handoff":"' .. code .. '"}', { files = { ["handoff/" .. code] = { "", 120 } } })
+  T.match(out, "^Status: 401", "expired"); T.eq(left, "", "an expired code is removed too")
+  T.match(post("login", '{"handoff":"' .. code .. '"}'), "^Status: 401", "unknown code")
+  T.match(post("login", '{"handoff":"../../data/key"}'), "^Status: 401", "not a code")
+end)
+
+T.test("api: a wrong cookie waits before 401", function()
+  local t0 = os.time()
+  T.match(api({ QUERY_STRING = "op=state", HTTP_COOKIE = "lookout_key=guess" }), "^Status: 401")
+  T.ok(os.time() - t0 >= 1, "delay")
 end)

@@ -14,11 +14,16 @@ plus synthetic history, DNS stats, events and flows.
     --no-flow-bytes  conntrack bytes unusable (hardware offload); airtel already reports this
     --no-adblock     ad blocker not installed      --adguard   ad blocker read-only (AdGuard Home)
     --no-block       device blocking unavailable   --no-capture  packet capture unavailable
-    --no-geo         geo database missing (Map)    --no-icons    icons.js answers 404
+    --no-geo         geo database missing (Map)
+    --no-icons / --icons  icons.js answers 404 / is served. The icon pack is the optional
+                     lookout-icons package: generic has none unless --icons; airtel has it
     --sites          per-device site lists on (off by default, the public default)
     --health         a regression in health[] (the dashboard banner)
     --empty          a brand-new install: no devices, history, events or insights yet
   MOCK_INS=fresh|none, MOCK_WIFI=none, MOCK_LT=none work as before.
+Sign-in works like api.lua: POST op=login {key} or {handoff} sets an HttpOnly cookie, op=logout
+clears it, and every POST needs the X-Lookout: 1 header. The LuCI hand-off code is
+00000000000000000000000000000000 (once per mock start): open /#luci=<that>.
 `dev/check-schema.py` imports this file and validates state() in every switch combination."""
 import json, random, time, math, os, sys
 from http.server import ThreadingHTTPServer, SimpleHTTPRequestHandler
@@ -27,7 +32,7 @@ HERE = os.path.dirname(os.path.abspath(__file__))
 WWW = os.path.join(HERE, '..', 'router', 'www')
 KEY = 'devkey'
 FX = json.load(open(os.path.join(HERE, 'fixture.json')))
-SWITCHES = ['no-wifi', 'wired-only', 'no-dns', 'no-flows', 'no-flow-bytes', 'no-adblock', 'adguard', 'no-block', 'no-capture', 'no-geo', 'no-icons', 'sites', 'health', 'empty']
+SWITCHES = ['no-wifi', 'wired-only', 'no-dns', 'no-flows', 'no-flow-bytes', 'no-adblock', 'adguard', 'no-block', 'no-capture', 'no-geo', 'no-icons', 'icons', 'sites', 'health', 'empty']
 OPT = {'device': 'airtel'}
 def configure(argv):
     """Set the switches (a list like ['--device', 'generic', '--no-dns']); returns the port, if one was given."""
@@ -42,6 +47,11 @@ def configure(argv):
     FEATURES['per_device_domains'] = bool(OPT.get('sites'))
     return port
 FEATURES = {'per_device_domains': False}
+HANDOFF = ['0' * 32]   # the one LuCI hand-off code this mock accepts (once)
+def icons_on():
+    """The lookout-icons package: the Airtel tarball ships it; a generic install has it only when added."""
+    if OPT.get('no-icons'): return False
+    return OPT['device'] == 'airtel' or bool(OPT.get('icons'))
 HOMEORG = lambda: 'Airtel' if OPT['device'] == 'airtel' else 'Example Fibre'   # who the WAN address belongs to (map: "inside <ISP>")
 rnd = random.Random(7)
 T0 = time.time()
@@ -314,7 +324,9 @@ class H(SimpleHTTPRequestHandler):
     def __init__(self, *a, **k): super().__init__(*a, directory=WWW, **k)
     def log_message(self, *a): pass
     def j(self, code, obj, extra=None):
-        b = json.dumps(obj).encode(); self.send_response(code); self.send_header('Content-Type', 'application/json'); self.send_header('Content-Length', str(len(b))); self.end_headers(); self.wfile.write(b)
+        b = json.dumps(obj).encode(); self.send_response(code); self.send_header('Content-Type', 'application/json'); self.send_header('Content-Length', str(len(b)))
+        for k, v in (extra or {}).items(): self.send_header(k, v)
+        self.end_headers(); self.wfile.write(b)
     def auth(self):
         ck = self.headers.get('Cookie', '')
         return f'lookout_key={KEY}' in ck or f'nd_key={KEY}' in ck  # nd_key: rename-shim, one release
@@ -329,10 +341,19 @@ class H(SimpleHTTPRequestHandler):
                 f = parse_qs(u.query).get('from', [''])[0]; time.sleep(.6)
                 return self.j(200, {'days': {k: v for k, v in H['days'].items() if k >= f}, 'out': [[int(time.time()) - 86400 * 120, int(time.time()) - 86400 * 120 + 1500, 'drop', 'line']]})
             return self.j(404, {})
-        if u.path == '/icons.js' and OPT.get('no-icons'): return self.j(404, {'error': 'not found'})   # the optional icon pack is not installed
+        if u.path == '/icons.js' and not icons_on(): return self.j(404, {'error': 'not found'})   # the optional icon pack is not installed
         if not u.path.startswith('/api/'): return super().do_GET() if method == 'GET' else self.j(405, {})
-        if not self.auth(): return self.j(401, {'error': 'key'})
         q = parse_qs(u.query); op = q.get('op', ['state'])[0]
+        if method == 'POST' and self.headers.get('X-Lookout') != '1': return self.j(403, {'error': 'header'})
+        if op in ('login', 'logout'):   # like api.lua: the key never lives in a script-readable cookie
+            if method != 'POST': return self.j(405, {'error': 'POST required'})
+            n = int(self.headers.get('Content-Length', 0) or 0); body = json.loads(self.rfile.read(n) or b'{}')
+            if op == 'logout': return self.j(200, {'ok': True}, {'Set-Cookie': 'lookout_key=; Path=/; Max-Age=0; HttpOnly; SameSite=Strict'})
+            ok = body.get('key') == KEY or (body.get('handoff') == HANDOFF[0] and HANDOFF[0] != '')
+            if body.get('handoff') == HANDOFF[0]: HANDOFF[0] = ''
+            if not ok: time.sleep(1); return self.j(401, {'error': 'key'})
+            return self.j(200, {'ok': True}, {'Set-Cookie': f'lookout_key={KEY}; Path=/; Max-Age=31536000; HttpOnly; SameSite=Strict'})
+        if not self.auth(): return self.j(401, {'error': 'key'})
         if op == 'state': return self.j(200, state())
         if op == 'wifi': return self.j(200, wifi(op, {}))
         if op == 'ins':
