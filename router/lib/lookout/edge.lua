@@ -13,7 +13,8 @@
 --   request(getenv, read) -> req       from CGI variables and a reader for the body
 --   serve(req, routes) -> res          the cross-site rule and the body limit, then
 --                                      routes[req.route](req); an unknown route is 404
---   parts(res) -> status, headers, cookies, body     what any server sends (httpd.lua)
+--   parts(res) -> status, headers, cookies, body     what any server sends (httpd.lua); headers
+--                                      include HEADERS (frame, sniffing and referrer rules)
 --   render(res) -> string              the CGI answer (Status line, headers, body)
 --   cgi(routes)                        request from the process environment, render to stdout
 --   same(a, b) -> bool                 compare a secret without stopping at the first difference
@@ -89,9 +90,14 @@ function M.serve(req, routes)
   return fn(req)
 end
 
+-- on every answer, whichever server sends it (uhttpd CGI or httpd.lua, which adds them to its
+-- static files too): no framing, no type sniffing, no address leaking to other sites
+M.HEADERS = { ["X-Frame-Options"] = "DENY", ["X-Content-Type-Options"] = "nosniff", ["Referrer-Policy"] = "same-origin" }
+
 function M.parts(res)
   local body = res.raw or (type(res.json) == "string" and res.json) or require("lookout.sys").json.stringify(res.json or {})
   local h = { ["Content-Type"] = res.ctype or "application/json" }
+  for k, v in pairs(M.HEADERS) do h[k] = v end
   if not res.raw then h["Cache-Control"] = "no-store" end
   for k, v in pairs(res.headers or {}) do h[k] = v end
   return res.status or "200 OK", h, res.cookies or {}, body
