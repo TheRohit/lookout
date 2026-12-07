@@ -7,7 +7,7 @@
 --   * commands the capture script ran there successfully (sh cat mkdir date sed cut awk grep head ls
 --     sleep df ping ip ifconfig brctl bridge pidof rm), and commands the running (pre-rename)
 --     install's scripts use (chmod cp kill nice touch tar)
---   * core busybox applets every OpenWrt build has (mv ln tail tr wc rmdir)
+--   * core busybox applets every OpenWrt build has (mv ln tail tr wc; no rmdir: the Airtel busybox lacks it)
 -- Deliberately absent, because the Airtel firmware lacks them or nobody has checked: sort dirname
 -- basename du readlink mktemp md5sum sha256sum cmp nohup setsid timeout flock find. A script that
 -- needs one of those fails under this PATH. (`command` is a shell builtin and cannot be removed
@@ -18,7 +18,7 @@ local M = {}
 
 M.AIRTEL = {
   "sh", "cat", "mkdir", "date", "sed", "cut", "awk", "grep", "head", "tail", "ls", "sleep", "df", "ping",
-  "ip", "ifconfig", "brctl", "bridge", "pidof", "rm", "rmdir", "cp", "mv", "ln", "chmod", "touch", "kill",
+  "ip", "ifconfig", "brctl", "bridge", "pidof", "rm", "cp", "mv", "ln", "chmod", "touch", "kill",
   "nice", "tr", "wc", "tar", "gzip", "zcat", "echo", "printf", "true", "false", "test", "[",
   "uci", "ubus", "nft", "iptables", "ip6tables", "tcpdump", "iw", "iwinfo", "tcpsvd", "lua",
   "uclient-fetch", "curl", "wget", "openssl", "logger", "killall",

@@ -130,7 +130,8 @@ rollback() {
     stop_watcher; cp "$OC" "$CFD"; chmod 755 "$CFD"; rm -f "$OC"
     [ -f "$CFD.pre-lookout" ] && [ ! -e "$CFD.pre-netdash" ] && mv "$CFD.pre-lookout" "$CFD.pre-netdash"
   fi
-  rmdir "$OLD/.old-code" 2>/dev/null
+  # no rmdir on the Airtel busybox: Lua os.remove() removes an empty directory
+  lua -e "os.remove([[$OLD/.old-code]])" 2>/dev/null
   alive "$CFPID" || start_watcher
   # old version back on
   if [ -x "$OLD/start.sh" ]; then "$OLD/start.sh" </dev/null >/dev/null 2>&1; fi
@@ -155,7 +156,7 @@ pre "rc.local has one BEGIN_NETDASH..END_NETDASH block" '[ "$(grep -c "^# BEGIN_
 pre "rc.local ends with exit 0" '[ "$(lastline "$RCL")" = "exit 0" ]'
 pre "SSH (port 22) is listening" 'ssh_up'
 # every program this script and the new start.sh run (shell builtins aside)
-TOOLS="lua tar df awk sed grep cut tr wc tail head cp mv ln chmod rm rmdir mkdir touch sleep date pidof iptables ip6tables nice tcpsvd"
+TOOLS="lua tar df awk sed grep cut tr wc tail head cp mv ln chmod rm mkdir touch sleep date pidof iptables ip6tables nice tcpsvd"
 missing=; for t in $TOOLS; do have "$t" || missing="$missing $t"; done
 pre "programs present (${missing:+missing:}${missing:-all})" '[ -z "$missing" ]'
 CFB_BEFORE=$(cfsum "$RCL")

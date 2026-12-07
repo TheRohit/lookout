@@ -21,7 +21,7 @@ local AIRTEL = {
   ["stop.sh"] = "15f196149a12ba56df2f8583d3876ebd",
   ["uninstall.sh"] = "e96f22dcec8027ee451d237d7c2fe800",
   ["lookout.conf"] = "f6b22794dde09376e0085eab0ff45e52",
-  ["rename-from-netdash.sh"] = "b8071427ceade5d3d506464e9510a9bc",   -- 2026-12-07: busybox-minimal fixes (PATH walk, no md5sum/cmp needed, programs precondition); step 9 acts as a viewer; 16 MB precondition; --check writes nothing to flash
+  ["rename-from-netdash.sh"] = "f56044410cdc8e75526eb4f0f84e9531",   -- 2026-12-07: busybox-minimal fixes (PATH walk, no md5sum/cmp needed, programs precondition); step 9 acts as a viewer; 16 MB precondition; --check writes nothing to flash
 }
 
 T.test("render airtel-aot5222zy: byte-identical to the scripts the router runs today", function()
