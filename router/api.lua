@@ -118,8 +118,9 @@ if op == "login" then
   return out("200 OK", { ok = true })
 end
 -- until setup is complete the dashboard has nothing to show (the collector records nothing):
--- app.js sends the browser to setup.html
-if not CONFIG.setup_complete(cfg) then return out("403 Forbidden", { error = "setup" }) end
+-- app.js sends the browser to setup.html. Read from the settings file itself: the quick config
+-- (run_dir/config.json) is the collector's last copy and can be older than `lookout setup --reset`.
+do local S = require "lookout.settings"; if S.setup_state(S.load(BASE)) ~= "complete" then return out("403 Forbidden", { error = "setup" }) end end
 local cookies = os.getenv("HTTP_COOKIE") or ""
 local ck = cookies:match("lookout_key=([^;%s]+)")
 local old = not ck and cookies:match("%f[%w_]nd_key=([^;%s]+)")   -- rename-shim: accepted for one release

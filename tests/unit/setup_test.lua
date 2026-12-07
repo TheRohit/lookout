@@ -531,3 +531,13 @@ T.test("lookout setup: refuses what the plan refuses; without a password one is 
   if haslan then T.eq(rc4, 0, o4)
   else T.eq(rc4, 2, o4); T.ok(o4:find("local network", 1, true), o4) end
 end)
+
+T.test("api: the setup gate reads the settings file, not the collector's config.json copy", function()
+  local b = install("complete")
+  T.writef(b .. "/data/key", "k3y-0123456789")
+  -- the collector's copy says complete; the file says new (lookout setup --reset since)
+  T.writef(b .. "/run/config.json", json.stringify({ run_dir = b .. "/run", data_dir = b .. "/data", base = b, setup_state = "complete" }))
+  T.writef(b .. "/lookout.conf", (T.readf(b .. "/lookout.conf"):gsub("option state 'complete'", "option state 'new'")))
+  local out = T.sh("env -i PATH=$PATH LOOKOUT_BASE=" .. q(b) .. " REQUEST_METHOD=GET QUERY_STRING=op=doctor HTTP_COOKIE=lookout_key=k3y-0123456789 lua " .. q(T.ROOT .. "/router/api.lua"))
+  T.ok(out:match("^Status: 403"), out)
+end)

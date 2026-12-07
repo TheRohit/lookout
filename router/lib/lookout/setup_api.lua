@@ -291,11 +291,10 @@ function M.handle(x)
       -- the browser that ran setup is signed in to the dashboard (plan 16.2); the setup session ends
       local k = (sys.readf(x.keyfile()) or ""):gsub("%s", "")
       if k ~= "" then
+        -- one Set-Cookie only (httpd.lua keeps one header per name); the stale setup cookie is
+        -- harmless once its session file is gone
         cookies = { sfx("lookout_key=" .. pct(k) .. "; Path=/; Max-Age=31536000; HttpOnly; SameSite=Strict") }
-        if has_sess and state == "complete" then
-          sys.remove(WS .. "/s-" .. sid)
-          cookies[2] = sfx("lookout_setup=; Path=/; Max-Age=0; HttpOnly; SameSite=Strict")
-        end
+        if has_sess and state == "complete" then sys.remove(WS .. "/s-" .. sid) end
       end
     end
     return reply("200 OK", { done = j.done, ok = j.ok, steps = j.steps or {}, error = j.error }, cookies)
