@@ -93,7 +93,8 @@ Light and dark themes, responsive from 360 px phones to wide desktops, and keybo
 | File | Role |
 |---|---|
 | `router/lookoutd.lua` | The engine's main loop: config, start-up, one 2 s cycle, clean stop. Samples counters, stations, conntrack and DNS through `lib/lookout/probes/`, keeps per-device stats, history, events and the "Using now" view in `lib/lookout/analytics/`, writes `state.json` (`lib/lookout/v1.lua`) and queues Turso rows (`lib/lookout/sync/queue.lua`). (`collector.lua` is a one-release shim that starts it.) |
-| `router/lib/lookout/` | `sys.lua` (the only module that touches the OS; replay mode for tests), `probes/` (read the system), `analytics/` (keep the state), `v1.lua` (the state document), `sync/queue.lua`, `config.lua` (environment, UCI, `lookout.conf`, profile, auto-detection), `profiles/` (`generic`, `airtel-aot5222zy`), `vendor/airtel/` (SSH guard, reboot log, DNS watcher, tarball scripts). See `docs/dev-notes.md`. |
+| `router/lib/lookout/` | `sys.lua` (the only module that touches the OS; replay mode for tests), `probes/` (read the system), `analytics/` (keep the state), `v1.lua` (the state document), `sync/queue.lua`, `config.lua` (environment, UCI, `lookout.conf`, profile, auto-detection), `profiles/` (`generic`, `airtel-aot5222zy`), `vendor/airtel/` (SSH guard, reboot log, DNS watcher), `spool.lua` + `actions.lua` (requests from the unprivileged web server, run by the collector). See `docs/dev-notes.md`. |
+| `router/cli.lua` | The `lookout` command: `status`, `doctor`, `setup`, `geo update`, `logs`, `config`, `key`, `url`, `oneshot`, `version`. |
 | `router/httpd.lua` | Tiny per-connection HTTP handler run by busybox `tcpsvd`. Serves `www/` and runs `api.lua` in-process. |
 | `router/api.lua` | JSON API behind an access-key cookie: `state`, `day`, `rename`, `block`, `unblock`, `capture`, `pcap`, `adblock*`. |
 | `router/adblock.sh` | Downloads, filters and applies the block list as a dnsmasq `addn-hosts` file. Reload is a SIGHUP, so DNS never restarts. |
@@ -102,7 +103,8 @@ Light and dark themes, responsive from 360 px phones to wide desktops, and keybo
 | `router/probe.lua`, `router/geohints.txt`, `router/geo.bin` | The data map: server probe (TCP time + one HEAD request), per-country distance floors and airport codes, and the IP → country / network-owner table. |
 | `worker/` | Optional Cloudflare Worker that serves the 1-year history from Turso at `/lt/` on the dashboard's Cloudflare address. |
 | `router/www/` | The UI: one HTML file, one JS file and an icon pack. No framework, no build step. |
-| `router/lib/lookout/vendor/airtel/tarball/` | Airtel lifecycle scripts (`install`, `start`, `stop`, `uninstall`, `rename-from-netdash.sh`), copied to the bundle root by `build.sh`. `stop.sh` is a clean stop that saves history and flushes the queue. |
+| `packaging/tarball/` | Tarball lifecycle scripts (`install`, `start`, `stop`, `uninstall`) as templates, rendered per profile by `render.sh` into the bundle root (`./build.sh airtel-aot5222zy` or `./build.sh generic-tarball`), plus `rename-from-netdash.sh`. `stop.sh` is a clean stop that saves history and flushes the queue. |
+| `packaging/openwrt/lookout/` | The OpenWrt package (`.apk` for 25.12, `.ipk` for 24.10): Makefile, procd init script, default UCI config, `uci-defaults`, keep list. Built by `dev/build-packages.sh`, tested by `dev/smoke-packages.sh`. |
 | `dev/mock.py` | Local mock server with a real snapshot, so the UI can be worked on without the router. |
 
 ### Light on the router
@@ -152,6 +154,8 @@ cat dist/lookout.tgz | $SSH 'mkdir -p /tmp/app/lookout && tar xzf - -C /tmp/app/
 
 The installer prints the URL (`http://192.168.1.1:8080/`) and a random access key. It also adds a boot hook to `/etc/rc.local`. Installing doesn't restart DNS or drop the network.
 
+**OpenWrt 24.10 / 25.12 package (preview):** `dev/build-packages.sh` builds `dist/packages/25.12/lookout-*.apk` and `dist/packages/24.10/lookout_*_all.ipk` with the OpenWrt SDK in Docker. Install with `apk add --allow-untrusted ./lookout-*.apk` or `opkg install ./lookout_*.ipk`; it prints the dashboard address and a one-time setup code, and records nothing until setup is finished (the setup wizard is the next phase; `lookout setup` says how to finish by hand). The web server runs as the unprivileged `lookout` user and listens on the LAN address only. `lookout status` and `lookout doctor` show what it found.
+
 **Moving an older install to the new name:** an install made before the rename (in `/tmp/app/` under the old name) is moved once with `rename-from-netdash.sh` from the new bundle (`--check` first; it rolls itself back if anything looks wrong). See section 12.2 of `docs/plan-generic-openwrt.md`.
 
 **Change the access key:** write any string to `/tmp/app/lookout/data/key` (`chmod 600`). Browsers ask for it again on their next request.
@@ -190,3 +194,7 @@ Tests run inside OpenWrt containers (Lua 5.1, like the router): `dev/test.sh` ru
 - LAN only: the server binds `192.168.1.1:8080`, with at most 16 connections (8 per client).
 - Every API call needs the access key cookie (`SameSite=Strict`). Static responses send `nosniff`, `X-Frame-Options: DENY` and `no-referrer`, and the static path has a traversal guard.
 - Secrets (`data/key`, `data/turso.env`) live only on the router with mode `600` and are never part of the bundle or this repo.
+
+## Licence
+
+MIT, see `LICENSE`. The location data that `lookout geo update` downloads is built from DB-IP Lite (CC BY 4.0, "IP Geolocation by DB-IP") and iptoasn (public domain), under their own terms.

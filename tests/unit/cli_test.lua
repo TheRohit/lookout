@@ -1,0 +1,144 @@
+-- router/cli.lua (the `lookout` command) against a temporary tarball-style install: settings in
+-- <base>/lookout.conf (the test images have no /etc/config/lookout), no service to restart.
+local T = ...
+local REPO = T.ROOT
+local function q(s) return "'" .. tostring(s):gsub("'", "'\\''") .. "'" end
+
+local CONF = [[
+# test settings
+config lookout 'main'
+	option profile 'generic'
+	option run_dir '%s/run'
+
+config setup 'setup'                   # comment kept
+	option state 'new'
+
+config server 'server'
+	option port '8099'
+	list listen '127.0.0.1'
+	list listen '::1'
+]]
+
+local function base(conf)
+  local d = T.tmpdir()
+  os.execute("cp -R " .. q(REPO .. "/router/lib") .. " " .. q(d .. "/lib") .. " && mkdir -p " .. q(d .. "/run"))
+  T.writef(d .. "/lookout.conf", (conf or CONF):format(d))
+  return d
+end
+-- run the CLI; returns stdout+stderr and the exit code
+local function cli(d, args)
+  local o = T.sh("cd " .. q(d) .. " && LOOKOUT_BASE=" .. q(d) .. " lua " .. q(REPO .. "/router/cli.lua") .. " " .. args .. " 2>&1; echo \"rc=$?\"")
+  local rc = tonumber(o:match("rc=(%d+)%s*$"))
+  return (o:gsub("rc=%d+%s*$", "")), rc
+end
+
+T.test("_get and _listen read lookout.conf (literal IPv4 and IPv6 addresses)", function()
+  local d = base()
+  T.eq(cli(d, "_get server.port"), "8099\n")
+  local _, rc = cli(d, "_get server.nothing"); T.eq(rc, 1)
+  local o, rc2 = cli(d, "_listen")
+  T.eq(rc2, 0); T.eq(o, "127.0.0.1:8099\n[::1]:8099\n")
+  T.eq(cli(d, "url"), "http://127.0.0.1:8099/\nhttp://[::1]:8099/\n")
+end)
+
+T.test("_listen: an interface with no address is reported, not guessed", function()
+  local d = base(CONF:gsub("list listen '127.0.0.1'\n\tlist listen '::1'", "list listen 'nosuch0'"))
+  local o, rc = cli(d, "_listen")
+  T.eq(rc, 1); T.match(o, "no address found for listen 'nosuch0'")
+  local o2 = cli(d, "_listen")
+  T.ok(not o2:find(":8099", 1, true), "no address printed")
+end)
+
+T.test("setup code: created once, mode 600, shown, reset; state edited in place", function()
+  local d = base()
+  local tok = d .. "/data/setup-token"
+  local _, rc = cli(d, "_init-token"); T.eq(rc, 0)
+  local t1 = (T.readf(tok) or ""):match("^(%x+)\n$")
+  T.ok(t1 and #t1 == 32, "128-bit hex code")
+  T.eq(T.sh("ls -l " .. q(tok) .. " | cut -c1-10"), "-rw-------\n")
+  cli(d, "_init-token")
+  T.eq(T.readf(tok), t1 .. "\n", "not replaced while one exists")
+  T.eq(cli(d, "setup --show-token"), t1 .. "\n")
+  local o = cli(d, "setup")
+  T.match(o, "setup wizard arrives in phase 7"); T.match(o, "setup state: new")
+  -- finish setup by hand, then reset
+  T.writef(d .. "/lookout.conf", T.readf(d .. "/lookout.conf"):gsub("option state 'new'", "option state 'complete'"))
+  T.match(cli(d, "setup"), "setup state: complete")
+  local o2, rc2 = cli(d, "setup --reset")
+  T.eq(rc2, 0); T.match(o2, "back in setup mode")
+  local t2 = T.readf(tok):match("^(%x+)")
+  T.ok(t2 ~= t1, "new code")
+  T.match(o2, "#setup=" .. t2)
+  local conf = T.readf(d .. "/lookout.conf")
+  T.match(conf, "config setup 'setup'                   # comment kept\n\toption state 'new'\n", "edited in place, comments kept")
+  T.match(conf, "^# test settings\n")
+end)
+
+T.test("setup --reset without a setup section adds one; no section means an existing install (complete)", function()
+  local d = base("config lookout 'main'\n\toption run_dir '%s/run'\n")
+  T.match(cli(d, "setup"), "setup state: complete")
+  local _, rc = cli(d, "_init-token"); T.eq(rc, 0)
+  T.eq(T.readf(d .. "/data/setup-token"), nil, "no code for a complete install")
+  cli(d, "setup --reset")
+  T.match(T.readf(d .. "/lookout.conf"), "config setup 'setup'\n\toption state 'new'\n$")
+end)
+
+T.test("version, key, unknown commands and options", function()
+  local d = base()
+  T.eq(cli(d, "version"), "lookout dev\n")
+  T.writef(d .. "/VERSION", "0.6.0-r1\n")
+  T.eq(cli(d, "version"), "lookout 0.6.0-r1\n")
+  local _, rc = cli(d, "key"); T.eq(rc, 1)
+  local k = cli(d, "key --new"):match("^(%x+)\n$")
+  T.ok(k and #k == 24, "24 hex characters, as install.sh makes them")
+  T.eq(cli(d, "key"), k .. "\n")
+  local _, r2 = cli(d, "frobnicate"); T.eq(r2, 2)
+  local _, r3 = cli(d, "status --bogus"); T.eq(r3, 2)
+  T.match(cli(d, "help"), "doctor %[%-%-json%]")
+end)
+
+T.test("status runs with nothing started", function()
+  local d = base()
+  local o, rc = cli(d, "status")
+  T.eq(rc, 0)
+  T.match(o, "setup:      new"); T.match(o, "collector:  not running %(starts when setup is complete%)")
+  T.match(o, "open:       http://127.0.0.1:8099/")
+end)
+
+T.test("doctor: clear message and basic checks while lib/lookout/doctor.lua is missing", function()
+  local d = base()
+  local o = cli(d, "doctor")
+  T.match(o, "detection engine %(lib/lookout/doctor.lua%) is not part of this build yet")
+  T.match(o, "basic checks:"); T.match(o, "ok%s+lua%s+Lua 5.1")
+end)
+
+T.test("doctor: renders a report from doctor.run() (plan 16.9 shape) and --json", function()
+  local d = base()
+  T.writef(d .. "/lib/lookout/doctor.lua", [[
+local M = {}
+function M.run(ctx)
+  assert(ctx.cfg and ctx.sys, "ctx")
+  return { v = 1, router = { model = "Test Router", release = "OpenWrt 25.12.6", profile = { id = "generic", confidence = "generic" } },
+           topology = "router", tier = "full",
+           checks = { { id = "wifi.stations", status = "ok", summary = "Reading 2 devices." },
+                      { id = "capture.tool", status = "unavailable", summary = "Packet capture needs tcpdump.",
+                        fix = { text = "Install it.", cmd = "apk add tcpdump-mini" } } } }
+end
+return M
+]])
+  local o, rc = cli(d, "doctor")
+  T.eq(rc, 1, "a missing capability is a non-zero exit")
+  T.match(o, "Router:   Test Router, OpenWrt 25.12.6")
+  T.match(o, "ok%s+wifi.stations%s+Reading 2 devices.")
+  T.match(o, "missing%s+capture.tool%s+Packet capture needs tcpdump.")
+  T.match(o, "fix: Install it."); T.match(o, "apk add tcpdump%-mini")
+  local j = cli(d, "doctor --json")
+  T.eq(require("lookout.sys").json.parse(j).router.model, "Test Router")
+end)
+
+T.test("doctor: a doctor.lua that fails to load is reported, basic checks still run", function()
+  local d = base()
+  T.writef(d .. "/lib/lookout/doctor.lua", "error('half written')\n")
+  local o = cli(d, "doctor")
+  T.match(o, "detection engine failed to load"); T.match(o, "basic checks:")
+end)

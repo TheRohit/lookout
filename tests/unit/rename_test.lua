@@ -5,7 +5,7 @@
 -- small shell loops that honour the stop file like the real one.
 local T = ...
 local REPO = T.ROOT
-local SCRIPT = REPO .. "/router/lib/lookout/vendor/airtel/tarball/rename-from-netdash.sh"
+local SCRIPT = REPO .. "/packaging/tarball/rename-from-netdash.sh"
 
 local function q(s) return "'" .. tostring(s):gsub("'", "'\\''") .. "'" end
 local function w(p, d, mode) os.execute("mkdir -p " .. q(p:match("^(.*)/[^/]+$"))); T.writef(p, d); if mode then os.execute("chmod " .. mode .. " " .. q(p)) end end
@@ -86,7 +86,7 @@ local function setup(opts)
   w(ORUN .. "/adblock.hosts", "")
   -- the new bundle: the real files, with start.sh replaced by one that starts the stand-ins
   local B = tmp .. "/bundle"
-  os.execute("mkdir -p " .. B .. " && cp -R " .. q(REPO .. "/router") .. "/. " .. B .. "/ && cp " .. B .. "/lib/lookout/vendor/airtel/tarball/*.sh " .. B .. "/")
+  os.execute("mkdir -p " .. B .. " && cp -R " .. q(REPO .. "/router") .. "/. " .. B .. "/ && sh " .. q(REPO .. "/packaging/tarball/render.sh") .. " airtel-aot5222zy " .. B)
   local NRUN, NEW = R .. "/tmp/lookout", R .. "/tmp/app/lookout"
   w(B .. "/start.sh", "#!/bin/sh\nmkdir -p " .. NRUN .. "\n" ..
     S .. "/fake-collector.sh " .. NRUN .. " " .. NEW .. "/data " .. NRUN .. "/state.json.seed </dev/null >/dev/null 2>&1 &\n" ..

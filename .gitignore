@@ -1,6 +1,9 @@
 # secrets: never commit
 *.env
 !*.env.example
+# fake values written by dev/fixtures/gen_airtel.py (fixture.invalid, fixture-not-a-token)
+!tests/fixtures/airtel/data/turso.env
+!tests/golden/airtel/*/base/data/turso.env
 secrets/
 router/data/
 

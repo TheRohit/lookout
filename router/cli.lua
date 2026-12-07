@@ -1,0 +1,520 @@
+#!/usr/bin/lua
+-- lookout command line. /usr/bin/lookout on a package install (a wrapper that runs this file);
+-- `lua <dir>/cli.lua ...` in a tarball install. Plan sections 11 and 16.2.
+--
+--   lookout status                 service, setup state, address, directories
+--   lookout doctor [--json]        what was detected, what is missing (lib/lookout/doctor.lua)
+--   lookout setup                  setup state and code (the wizard itself is phase 7)
+--   lookout setup --show-token     print the one-time setup code
+--   lookout setup --reset          new setup code, back to setup mode (also "forgot the password")
+--   lookout geo update [--url U] [--sha256 HEX | --no-verify]   download geo.bin to the data dir
+--   lookout logs [-f] [-n N]       the service's log lines
+--   lookout config                 the effective configuration and where each value came from
+--   lookout key [--new]            the dashboard access key
+--   lookout url                    the dashboard address(es)
+--   lookout oneshot                take two samples and print the state document
+--   lookout version
+-- Internal, for the init script and the tarball's start.sh:
+--   lookout _listen                one "addr:port" per line (uhttpd -p form) from server.listen
+--   lookout _get <section>.<opt>   one value from /etc/config/lookout or <base>/lookout.conf
+--   lookout _init-token            create the setup code if setup is not complete and none exists
+local HERE = (arg and arg[0] or ""):match("^(.*)/[^/]*$") or "."
+local BASE = (os.getenv("LOOKOUT_BASE") or HERE):gsub("/+$", "")
+package.path = BASE .. "/lib/?.lua;" .. package.path
+local sys = require "lookout.sys"
+local C = require "lookout.config"
+
+local GEO_URL = "https://github.com/TheRohit/lookout/releases/latest/download/geo.bin"
+local ETC = "/etc/lookout"          -- tier 2 on a package install (plan 9.1)
+local WEB_USER = "lookout"          -- the unprivileged web server user (plan 10)
+
+local function say(...) io.write(table.concat({ ... }), "\n") end
+local function err(...) io.stderr:write("lookout: ", table.concat({ ... }), "\n") end
+local function q(s) return "'" .. tostring(s):gsub("'", "'\\''") .. "'" end
+local function have(cmd) return sys.sh("command -v " .. cmd) ~= "" end
+local function okexec(r) return r == 0 or r == true end   -- os.execute: 0 (Lua 5.1) or true
+
+------------------------------------------------------------------ settings (UCI or lookout.conf)
+-- Where settings live: UCI when /etc/config/lookout has content, else <base>/lookout.conf.
+local S_cache
+local function settings()
+  if S_cache then return S_cache end
+  local u = sys.uci_show("lookout")
+  if u ~= "" then S_cache = { src = "uci", secs = C.parse_uci_show(u) }
+  else S_cache = { src = "file", path = BASE .. "/lookout.conf", secs = C.parse_conf(sys.readf(BASE .. "/lookout.conf") or "") } end
+  return S_cache
+end
+local function section(name)
+  local secs = settings().secs
+  for _, s in ipairs(secs) do if s.name == name then return s end end
+  for _, s in ipairs(secs) do if s.type == name and not s.name then return s end end
+  return nil
+end
+local function get(sec, opt)
+  local s = section(sec)
+  local v = s and s.o[opt]
+  if v == "" then return nil end
+  return v
+end
+local function list(sec, opt)
+  local v = get(sec, opt)
+  if v == nil then return {} end
+  if type(v) == "string" then v = { v } end
+  local o = {}
+  for _, x in ipairs(v) do if x ~= "" then o[#o + 1] = x end end
+  return o
+end
+
+-- set one option. UCI: uci set + commit. File: edit the option line in place (or add it), so
+-- comments and the rest of the file stay as they are.
+local function set(sec, typ, opt, val)
+  local st = settings()
+  S_cache = nil
+  if st.src == "uci" then
+    if not section(sec) then sys.exec("uci -q set lookout." .. sec .. "=" .. typ) end
+    sys.exec("uci -q set lookout." .. sec .. "." .. opt .. "=" .. q(val) .. " && uci -q commit lookout")
+    return true
+  end
+  local text = sys.readf(st.path) or ""
+  local out, insec, done = {}, false, false
+  for line in (text .. (text:sub(-1) == "\n" and "" or "\n")):gmatch("([^\n]*)\n") do
+    local t, n = line:match("^%s*config%s+(%S+)%s*['\"]?([^'\"%s]*)")
+    if t then
+      if insec and not done then out[#out + 1] = "\toption " .. opt .. " '" .. val .. "'"; done = true end
+      insec = (n == sec) or (n == "" and t == sec)
+    elseif insec and not done and line:match("^%s*option%s+" .. opt .. "%s") then
+      line = "\toption " .. opt .. " '" .. val .. "'"; done = true
+    end
+    out[#out + 1] = line
+  end
+  if insec and not done then out[#out + 1] = "\toption " .. opt .. " '" .. val .. "'"; done = true end
+  if not done then out[#out + 1] = "config " .. typ .. " '" .. sec .. "'"; out[#out + 1] = "\toption " .. opt .. " '" .. val .. "'" end
+  return sys.writef(st.path, table.concat(out, "\n") .. "\n")
+end
+
+local function cfgload() return C.load({ base = BASE }) end
+local function setup_state() return get("setup", "state") or (section("setup") and "new" or "complete") end
+local function version()
+  local v = sys.readf(BASE .. "/VERSION")
+  return v and v:gsub("%s+$", "") or "dev"
+end
+
+------------------------------------------------------------------ listen addresses (plan 10)
+local function is4(a) return a:match("^%d+%.%d+%.%d+%.%d+$") ~= nil end
+local function present4(ip)
+  return sys.sh("ip -o -4 addr show"):find(" inet " .. ip:gsub("%.", "%%.") .. "/", 1) ~= nil
+end
+-- addresses of one server.listen entry: a literal address, or a segment (netifd interface) id
+local function addrs_of(seg)
+  if is4(seg) then return { seg } end
+  if seg:find(":", 1, true) then return { "[" .. seg:gsub("^%[", ""):gsub("%]$", "") .. "]" } end
+  if not seg:match("^[%w_%-%.]+$") then return {} end
+  local out = {}
+  local s = sys.ubus("network.interface." .. seg, "status")
+  for _, a in ipairs(s and s["ipv4-address"] or {}) do if a.address then out[#out + 1] = a.address end end
+  if #out == 0 then
+    -- netifd not answering (early boot, firmware without ubus): the configured address, but only
+    -- if it is actually on an interface, so uhttpd does not fail to bind
+    local ip = (sys.sh("uci -q get network." .. seg .. ".ipaddr"):match("(%d+%.%d+%.%d+%.%d+)"))
+    if ip and present4(ip) then out[#out + 1] = ip end
+  end
+  if #out == 0 and seg == "lan" then
+    local ip = sys.sh("ip -4 addr show dev br-lan"):match("inet (%d+%.%d+%.%d+%.%d+)/")
+    if ip then out[#out + 1] = ip end
+  end
+  return out
+end
+local function port() return tonumber(get("server", "port") or "") or 8080 end
+local function listen()
+  local l = list("server", "listen")
+  if #l == 0 then l = { "lan" } end
+  local out, seen, missing = {}, {}, {}
+  for _, seg in ipairs(l) do
+    local a = addrs_of(seg)
+    if #a == 0 then missing[#missing + 1] = seg end
+    for _, x in ipairs(a) do if not seen[x] then seen[x] = true; out[#out + 1] = x end end
+  end
+  return out, missing
+end
+local function urls()
+  local a = listen()
+  local o = {}
+  for _, x in ipairs(a) do
+    local host = x
+    if x == "0.0.0.0" or x == "[::]" then host = "<router address>" end
+    o[#o + 1] = "http://" .. host .. ":" .. port() .. "/"
+  end
+  return o
+end
+
+-- is something listening on TCP port p (any address)?
+local function listening(p)
+  local hex = string.format(":%04X ", p)
+  for _, f in ipairs({ "/proc/net/tcp", "/proc/net/tcp6" }) do
+    for line in (sys.readf(f) or ""):gmatch("[^\n]+") do
+      local la, st = line:match("^%s*%d+:%s+(%x+:%x+)%s+%x+:%x+%s+(%x%x)")
+      if la and st == "0A" and (la .. " "):find(hex, 1, true) then return true end
+    end
+  end
+  return false
+end
+
+------------------------------------------------------------------ setup code (plan 16.2)
+local function token_path(cfg)
+  if settings().src == "uci" then return ETC .. "/setup-token" end
+  return (cfg or cfgload()).data_dir .. "/setup-token"
+end
+local function newtoken()
+  local f = sys.open("/dev/urandom", "rb")
+  local b = f and f:read(16); if f then f:close() end
+  if not b or #b ~= 16 then return nil end
+  return (b:gsub(".", function(c) return string.format("%02x", c:byte()) end))
+end
+local function user_exists(u) return ("\n" .. (sys.readf("/etc/passwd") or "")):find("\n" .. u .. ":", 1, true) ~= nil end
+local function write_token(p)
+  local t = newtoken(); if not t then return nil, "no random source" end
+  local dir = p:match("^(.*)/[^/]+$")
+  -- created empty with mode 600 first, so the code is never readable by others, not even briefly
+  sys.exec("mkdir -p " .. q(dir) .. " && umask 077 && rm -f " .. q(p) .. " && : > " .. q(p))
+  local f = sys.open(p, "w"); if not f then return nil, "cannot write " .. p end
+  f:write(t, "\n"); f:close()
+  sys.exec("chmod 600 " .. q(p))
+  -- the web server (phase 7) checks the code, so on a package install it owns the file
+  if settings().src == "uci" and user_exists(WEB_USER) then sys.exec("chown " .. WEB_USER .. ":" .. WEB_USER .. " " .. q(p)) end
+  return t
+end
+local function read_token(p) local t = sys.readf(p); return t and t:match("^(%x+)") end
+
+local function restart_service()
+  if sys.exists("/etc/init.d/lookout") then sys.exec("/etc/init.d/lookout restart >/dev/null 2>&1") return "restarted" end
+  if sys.exists(BASE .. "/stop.sh") and sys.exists(BASE .. "/start.sh") then
+    sys.exec(BASE .. "/stop.sh >/dev/null 2>&1; " .. BASE .. "/start.sh >/dev/null 2>&1"); return "restarted"
+  end
+  return nil
+end
+
+------------------------------------------------------------------ doctor
+local function basic_checks()
+  local cfg = cfgload()
+  local function ok(v, a, b) return v and { "ok", a } or { "missing", b or a } end
+  local c = {
+    { "lua", ok(_VERSION == "Lua 5.1", _VERSION, _VERSION .. " (lookout needs Lua 5.1)") },
+    { "luci-lib-jsonc, luci-lib-nixio", { "ok", "loaded" } },
+    { "iw", ok(have("iw"), "found", "not found: Wi-Fi details are off (install iw)") },
+    { "uhttpd", ok(have("uhttpd"), "found", "not found: no web server for the dashboard") },
+    { "uci", ok(have("uci"), "found", "not found: settings come from lookout.conf") },
+    { "conntrack", ok(sys.exists("/proc/net/nf_conntrack"), "readable", "/proc/net/nf_conntrack missing: live connections are off") },
+    { "firewall", ok(have("nft") or have("iptables"), have("nft") and "nft" or "iptables", "neither nft nor iptables: device blocking is off") },
+    { "tcpdump", ok(have("tcpdump"), "found", "not found: packet capture is off (optional: tcpdump-mini)") },
+    { "downloads", ok((have("uclient-fetch") or have("wget") or have("curl")) and sys.exists("/etc/ssl/certs/ca-certificates.crt"),
+        "fetch tool and CA certificates", "no fetch tool or no CA certificates (optional: ca-bundle)") },
+    { "WAN", ok(cfg.wan, tostring(cfg.wan) .. " (" .. tostring(cfg.src.wan) .. ")", "no default route found") },
+    { "LAN", ok(cfg.lan, tostring(cfg.lan) .. " " .. tostring(cfg.lan_ip or ""), "no LAN interface with a private address found") },
+    { "Wi-Fi", ok(cfg.wifi and #cfg.wifi > 0, table.concat(cfg.wifi or {}, " "), "no access-point interfaces found") },
+    { "profile", { "ok", tostring(cfg.profile) .. " (" .. tostring(cfg.src.profile) .. ")" } },
+  }
+  local bad = 0
+  for _, x in ipairs(c) do
+    say(string.format("  %-8s %-32s %s", x[2][1], x[1], x[2][2]))
+    if x[2][1] ~= "ok" then bad = bad + 1 end
+  end
+  return bad
+end
+
+local MARK = { ok = "ok", degraded = "degraded", unavailable = "missing", info = "info" }
+local function render(rep)
+  local r = rep.router or {}
+  local p = r.profile or {}
+  say("Router:   ", tostring(r.model or r.board_name or "unknown"), r.release and (", " .. r.release) or "", r.target and (" (" .. r.target .. ")") or "")
+  if p.id then say("Profile:  ", tostring(p.name or p.id), p.confidence and (" [" .. p.confidence .. "]") or "") end
+  if rep.topology or rep.tier then say("Topology: ", tostring(rep.topology or "?"), "   tier: ", tostring(rep.tier or "?")) end
+  say("")
+  local bad = 0
+  for _, c in ipairs(rep.checks or {}) do
+    local st = tostring(c.status or "?")
+    if st ~= "ok" and st ~= "info" then bad = bad + 1 end
+    say(string.format("  %-9s %-20s %s", MARK[st] or st, tostring(c.id or "?"), tostring(c.summary or c.why or "")))
+    local fx = type(c.fix) == "table" and c.fix or nil
+    if fx and fx.text then say(string.format("  %-9s %-20s fix: %s", "", "", fx.text)) end
+    if fx and fx.cmd then say(string.format("  %-9s %-20s     %s", "", "", fx.cmd)) end
+  end
+  return bad
+end
+
+local function doctor(a)
+  local ok, D = pcall(require, "lookout.doctor")
+  if not ok or type(D) ~= "table" then
+    if tostring(D):find("module 'lookout.doctor' not found", 1, true) then
+      err("the detection engine (lib/lookout/doctor.lua) is not part of this build yet; showing basic checks only.")
+    else
+      err("the detection engine failed to load: ", tostring(D):match("[^\n]*"), "; showing basic checks only.")
+    end
+    say("lookout ", version(), " basic checks:")
+    return basic_checks() == 0 and 0 or 1
+  end
+  local run = D.run or D.report or D.detect
+  if type(run) ~= "function" then err("lib/lookout/doctor.lua has no run() function; showing basic checks only."); return basic_checks() == 0 and 0 or 1 end
+  local cfg = cfgload()
+  local okr, rep = pcall(run, { cfg = cfg, sys = sys, full = true })
+  if not okr or type(rep) ~= "table" then err("doctor failed: ", tostring(rep)); return 1 end
+  if a.json then say(sys.json.stringify(rep, true)); return 0 end
+  local bad
+  if type(D.text) == "function" then local t = D.text(rep); io.write(t, t:sub(-1) == "\n" and "" or "\n"); bad = 0
+  else bad = render(rep) end
+  return bad == 0 and 0 or 1
+end
+
+------------------------------------------------------------------ geo update (plan 9.4)
+local function fetch(url, out)
+  if have("uclient-fetch") then return sys.exec("uclient-fetch -q -T 30 -O " .. q(out) .. " " .. q(url) .. " 2>/dev/null") end
+  if have("wget") then return sys.exec("wget -q -T 30 -O " .. q(out) .. " " .. q(url) .. " 2>/dev/null") end
+  if have("curl") then return sys.exec("curl -fsSL --max-time 300 -o " .. q(out) .. " " .. q(url) .. " 2>/dev/null") end
+  return nil, "no download tool (uclient-fetch, wget or curl)"
+end
+local function sha256(p)
+  local o = sys.sh("sha256sum " .. q(p)); local h = o:match("^(%x+)")
+  if not h then o = sys.sh("openssl dgst -sha256 -r " .. q(p)); h = o:match("^(%x+)") end
+  return h and h:lower()
+end
+local function geo_update(a)
+  local cfg = cfgload()
+  local url = a.url or get("geo", "url") or GEO_URL
+  if not url:match("^https?://[%w%-%._~:/%?#%[%]@!%$&%(%)%*%+,;=%%]+$") then err("not a usable URL: ", url); return 1 end
+  local dir = cfg.data_dir
+  sys.exec("mkdir -p " .. q(dir))
+  local part, dest = dir .. "/geo.bin.part", dir .. "/geo.bin"
+  local want = a.sha256 and a.sha256:lower()
+  if not want and not a.no_verify then
+    local sf = dir .. "/geo.bin.sha256.part"
+    local r = fetch(url .. ".sha256", sf)
+    want = okexec(r) and (sys.readf(sf) or ""):match("^%s*(%x%x%x%x%x%x%x%x%x%x%x%x%x%x%x%x%x%x%x%x%x%x%x%x%x%x%x%x%x%x%x%x%x%x%x%x%x%x%x%x%x%x%x%x%x%x%x%x%x%x%x%x%x%x%x%x%x%x%x%x%x%x%x%x)")
+    sys.remove(sf)
+    if not want then err("no checksum at ", url, ".sha256; pass --sha256 <hex>, or --no-verify to skip the check"); return 1 end
+    want = want:lower()
+  end
+  say("downloading ", url, " ...")
+  local r, why = fetch(url, part)
+  if not okexec(r) then sys.remove(part); err("download failed", why and (": " .. why) or ""); return 1 end
+  local f = sys.open(part, "rb"); local magic = f and f:read(7); if f then f:close() end
+  if magic ~= "LKGEO1\n" and magic ~= "NDGEO1\n" then sys.remove(part); err("the file is not a lookout geo database"); return 1 end
+  if want then
+    local got = sha256(part)
+    if got ~= want then sys.remove(part); err("checksum mismatch (expected ", want, ", got ", tostring(got), ")"); return 1 end
+  end
+  sys.rename(part, dest)
+  local st = sys.stat(dest)
+  say("saved ", dest, " (", tostring(st and st.size or "?"), " bytes", want and ", checksum verified" or "", ")")
+  -- until the collector reads geo.bin from the data dir (plan phase 8), it looks next to itself
+  if dir ~= BASE and not sys.lstat(BASE .. "/geo.bin") then
+    if okexec(sys.exec("ln -s " .. q(dest) .. " " .. q(BASE .. "/geo.bin") .. " 2>/dev/null")) then say("linked ", BASE, "/geo.bin -> ", dest) end
+  end
+  say("Location data: IP Geolocation by DB-IP (https://db-ip.com, CC BY 4.0) and iptoasn (https://iptoasn.com).")
+  say("Restart lookout to load it: ", sys.exists("/etc/init.d/lookout") and "/etc/init.d/lookout restart" or (BASE .. "/stop.sh; " .. BASE .. "/start.sh"))
+  return 0
+end
+
+------------------------------------------------------------------ commands
+local CMD = {}
+
+function CMD.version() say("lookout ", version()); return 0 end
+
+function CMD.status()
+  local cfg = cfgload()
+  local state = setup_state()
+  local run, data = cfg.run_dir, cfg.data_dir
+  local pid = tonumber((sys.readf(run .. "/collector.pid") or ""):match("%d+") or "")
+  local alive = pid and sys.kill(pid, 0)
+  local age = sys.age(run .. "/state.json")
+  local p = port()
+  local addrs, missing = listen()
+  say("lookout ", version(), "  (settings: ", settings().src == "uci" and "/etc/config/lookout" or settings().path, ", profile ", tostring(cfg.profile), ")")
+  say("  setup:      ", state, state ~= "complete" and "  (nothing is recorded until setup is finished: lookout setup)" or "")
+  if alive then say("  collector:  running, pid ", tostring(pid), age and (", state written " .. age .. " s ago") or "")
+  else say("  collector:  not running", state ~= "complete" and " (starts when setup is complete)" or "") end
+  local server = get("server", "server") or "own"
+  if server ~= "own" then say("  web:        server '", server, "' (not started by lookout)")
+  else
+    say("  web:        ", listening(p) and "listening" or "not listening", " on port ", tostring(p),
+        #addrs > 0 and (" (" .. table.concat(addrs, ", ") .. ")") or "", #missing > 0 and ("; no address for: " .. table.concat(missing, ", ")) or "")
+    for _, u in ipairs(urls()) do say("  open:       ", u) end
+  end
+  say("  data:       ", data, " (", tostring(sys.dirkb(data)), " kB)")
+  say("  run:        ", run, " (", tostring(sys.dirkb(run)), " kB)")
+  return 0
+end
+
+CMD.doctor = doctor
+
+function CMD.setup(a)
+  local p = token_path()
+  if a.reset then
+    local t, why = write_token(p)
+    if not t then err(why); return 1 end
+    set("setup", "setup", "state", "new")
+    say("setup reset: lookout is back in setup mode and records nothing until setup is finished.")
+    say("New setup code: ", t)
+    for _, u in ipairs(urls()) do say("Open ", u, "#setup=", t) end
+    local r = restart_service()
+    if r then say("service ", r) end
+    return 0
+  end
+  if a.show_token then
+    local t = read_token(p)
+    if not t then err("no setup code (", setup_state() == "complete" and "setup is complete" or ("missing: " .. p), "); create one with lookout setup --reset"); return 1 end
+    say(t); return 0
+  end
+  local state = setup_state()
+  say("The setup wizard arrives in phase 7 of lookout's plan; this build has only its first pieces.")
+  say("  setup state: ", state)
+  if state ~= "complete" then
+    say("  setup code:  ", read_token(p) and ("in " .. p .. " (lookout setup --show-token)") or "none yet (lookout setup --reset)")
+    if settings().src == "uci" then
+      say("To finish setup by hand with the detected defaults (no DNS restart, no downloads):")
+      say("  uci set lookout.setup.state=complete && uci commit lookout && /etc/init.d/lookout restart")
+    else
+      say("To finish setup by hand: set option state 'complete' under config setup in ", settings().path, " and run ", BASE, "/start.sh")
+    end
+  end
+  return 0
+end
+
+function CMD._init_token()
+  if setup_state() == "complete" then return 0 end
+  local p = token_path()
+  if read_token(p) then return 0 end
+  local t, why = write_token(p)
+  if not t then err(why); return 1 end
+  return 0
+end
+
+function CMD.geo(a)
+  if a[1] ~= "update" then err("usage: lookout geo update [--url URL] [--sha256 HEX | --no-verify]"); return 2 end
+  return geo_update(a)
+end
+
+function CMD.logs(a)
+  local n = tonumber(a.n or "") or 50
+  if have("logread") then
+    if a.f then return okexec(sys.exec("logread -f -e lookout")) and 0 or 1 end
+    io.write(sys.sh("logread -e lookout | tail -n " .. n))
+  end
+  local cfg = cfgload()
+  local e = cfg.run_dir .. "/err.log"
+  if sys.exists(e) then
+    say("== ", e)
+    if a.f then return okexec(sys.exec("tail -n " .. n .. " -f " .. q(e))) and 0 or 1 end
+    io.write(sys.sh("tail -n " .. n .. " " .. q(e)))
+  end
+  return 0
+end
+
+function CMD.config()
+  local cfg = cfgload()
+  say(sys.json.stringify(C.public(cfg), true))
+  return 0
+end
+
+function CMD.key(a)
+  local cfg = cfgload()
+  local p = cfg.data_dir .. "/key"
+  if a.new then
+    local t = newtoken(); if not t then err("no random source"); return 1 end
+    sys.exec("mkdir -p " .. q(cfg.data_dir) .. " && umask 077 && rm -f " .. q(p) .. " && : > " .. q(p))
+    local f = sys.open(p, "w"); if not f then err("cannot write ", p); return 1 end
+    f:write(t:sub(1, 24)); f:close()
+    -- the web server reads it: group lookout on a package install
+    if settings().src == "uci" and user_exists(WEB_USER) then sys.exec("chgrp " .. WEB_USER .. " " .. q(p) .. " && chmod 640 " .. q(p)) end
+  end
+  local k = sys.readf(p)
+  if not k or k:match("^%s*$") then err("no access key yet (", p, "); create one with lookout key --new"); return 1 end
+  say((k:gsub("%s", "")))
+  return 0
+end
+
+function CMD.url() for _, u in ipairs(urls()) do say(u) end; return 0 end
+
+function CMD.oneshot()
+  return okexec(sys.exec("LOOKOUT_ONESHOT=1 lua " .. q(BASE .. "/lookoutd.lua"))) and 0 or 1
+end
+
+-- package removal (prerm): lookout's own firewall rules and RAM directory. History and settings
+-- stay, so a reinstall needs no setup.
+function CMD._uninstall()
+  local cfg = cfgload()
+  local chain = cfg.fw_chain or "LOOKOUT_BLOCK"
+  if chain:match("^[%w_]+$") then
+    for _, t in ipairs({ "iptables", "ip6tables" }) do
+      if have(t) then sys.exec(t .. " -D FORWARD -j " .. chain .. " 2>/dev/null; " .. t .. " -F " .. chain .. " 2>/dev/null; " .. t .. " -X " .. chain .. " 2>/dev/null") end
+    end
+  end
+  if have("nft") then sys.exec("nft delete table inet lookout 2>/dev/null") end
+  local run = cfg.run_dir
+  if run:match("^/tmp/") or run:match("^/var/run/") then sys.exec("rm -rf " .. q(run)) end
+  local g = sys.lstat(BASE .. "/geo.bin")
+  if g and g.type == "lnk" then sys.remove(BASE .. "/geo.bin") end   -- the link `geo update` makes
+  say("lookout removed. History in ", cfg.data_dir, " and settings in ", ETC, " and /etc/config/lookout are kept;")
+  say("delete them by hand to remove everything: rm -rf ", cfg.data_dir, " ", ETC, " /etc/config/lookout")
+  return 0
+end
+
+function CMD._listen()
+  local a, missing = listen()
+  for _, seg in ipairs(missing) do err("no address found for listen '", seg, "'") end
+  for _, x in ipairs(a) do say(x, ":", port()) end
+  return #a > 0 and 0 or 1
+end
+
+function CMD._get(a)
+  local sec, opt = tostring(a[1] or ""):match("^([%w_]+)%.([%w_]+)$")
+  if not sec then err("usage: lookout _get <section>.<option>"); return 2 end
+  local v = get(sec, opt)
+  if v == nil then return 1 end
+  say(type(v) == "table" and table.concat(v, " ") or v)
+  return 0
+end
+
+local function help()
+  say("usage: lookout <command>")
+  say("  status                 service, setup state, address, directories")
+  say("  doctor [--json]        what was detected on this router and what is missing")
+  say("  setup [--show-token | --reset]   setup state and the one-time setup code")
+  say("  geo update [--url URL] [--sha256 HEX | --no-verify]   download the location database")
+  say("  logs [-f] [-n N]       recent log lines")
+  say("  config                 the effective configuration")
+  say("  key [--new]            the dashboard access key")
+  say("  url                    the dashboard address")
+  say("  oneshot                sample twice and print the state document")
+  say("  version")
+  return 0
+end
+CMD.help = help
+
+------------------------------------------------------------------ main
+local function parse(argv)
+  local a = {}
+  local i = 1
+  while i <= #argv do
+    local x = argv[i]
+    if x == "--json" then a.json = true
+    elseif x == "--reset" then a.reset = true
+    elseif x == "--show-token" then a.show_token = true
+    elseif x == "--no-verify" then a.no_verify = true
+    elseif x == "--new" then a.new = true
+    elseif x == "-f" then a.f = true
+    elseif x == "--url" or x == "--sha256" or x == "-n" then a[x:gsub("^%-+", "")] = argv[i + 1]; i = i + 1
+    elseif x:match("^%-") then a.bad = x
+    else a[#a + 1] = x end
+    i = i + 1
+  end
+  return a
+end
+
+local argv = {}
+for i = 1, #(arg or {}) do argv[i] = arg[i] end
+local name = table.remove(argv, 1) or "help"
+if name == "-h" or name == "--help" then name = "help" end
+local fn = CMD[(name:gsub("%-", "_"))]
+local a = parse(argv)
+if not fn then err("unknown command '", name, "'"); help(); os.exit(2) end
+if a.bad then err("unknown option '", a.bad, "' for ", name); os.exit(2) end
+os.exit(fn(a) or 0)

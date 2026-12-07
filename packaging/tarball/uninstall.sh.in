@@ -1,9 +1,16 @@
 #!/bin/sh
+#@if AIRTEL
 # Remove lookout completely and restore the previous DNS watcher.
-B=/tmp/app/lookout
+B=@@BASE@@
+#@else
+# Remove lookout completely: the boot hook, its firewall rules, the run dir and this directory
+# (history and settings included).
+B=$(cd "$(dirname "$0")" && pwd)
+#@endif
 $B/stop.sh 2>/dev/null
 sed -i '/# BEGIN_LOOKOUT/,/# END_LOOKOUT/d' /etc/rc.local
 for t in iptables ip6tables; do $t -D FORWARD -j LOOKOUT_BLOCK 2>/dev/null; $t -F LOOKOUT_BLOCK 2>/dev/null; $t -X LOOKOUT_BLOCK 2>/dev/null; done
+#@if AIRTEL
 if [ -f /etc/cf-dns.sh.pre-lookout ]; then
   mv /etc/cf-dns.sh.pre-lookout /etc/cf-dns.sh
   [ -f /var/run/cf-dns.pid ] && kill "$(cat /var/run/cf-dns.pid)" 2>/dev/null; rm -f /var/run/cf-dns.pid
@@ -12,5 +19,8 @@ if [ -f /etc/cf-dns.sh.pre-lookout ]; then
   /etc/cf-dns.sh </dev/null >/dev/null 2>&1 &
 fi
 [ -L /tmp/netdash ] && rm -f /tmp/netdash   # rename-shim link
-rm -rf /tmp/lookout $B
+#@else
+command -v nft >/dev/null 2>&1 && nft delete table inet lookout 2>/dev/null
+#@endif
+rm -rf @@RUN@@ $B
 echo "lookout removed"
