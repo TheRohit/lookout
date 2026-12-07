@@ -189,12 +189,13 @@ def device_profile(s):
     c = s['caps']; c['profile'] = 'generic'; c['vendor'] = []
     c['wifi'] = {'ok': True, 'src': 'hostapd+iw'}; c['wired_hosts'] = {'ok': True, 'src': 'neigh+fdb'}
     c['host_rates'] = {'ok': True, 'src': 'station,port', 'wired': 'port'}
-    c['flow_bytes'] = {'ok': True, 'coverage_pct': 97, 'offload': {'software': True, 'hardware': False, 'wed': False}}
+    c['flow_bytes'] = {'ok': True, 'coverage_pct': 97, 'measured': int(time.time() - 120), 'offload': {'software': True, 'hardware': False, 'wed': False}}
     c['block'] = {'ok': True, 'src': 'nft'}; c['capture'] = {'ok': False, 'why': 'tcpdump_missing'}; c['sync'] = {'ok': False, 'why': 'not_configured'}
     s['router'].update({'model': 'JioRouter AX6000 (JIDU6101)', 'soc': 'MediaTek MT7986A', 'firmware': 'OpenWrt 25.12.6', 'kernel': '6.12.31', 'hostname': 'OpenWrt', 'temp_c': 48.5})
-    s['router']['storage'] = [{'role': 'data', 'path': '/srv/lookout', 'tier': 'flash', 'total_bytes': 146800640, 'free_bytes': 120000000},
+    s['router']['storage'] = [{'role': 'data', 'path': '/srv/lookout', 'tier': 'flash', 'mode': 'flash', 'total_bytes': 146800640, 'free_bytes': 120000000},
                               {'role': 'run', 'path': '/tmp/lookout', 'tier': 'ram', 'total_bytes': 260046848, 'free_bytes': 255000000}]
-    s['wan'].update({'ifname': 'pppoe-wan', 'phys_ifname': 'wan', 'isp': 'Example Fibre', 'ip6': '2001:db8::7', 'prefix6': '2001:db8:1200::/56'})
+    s['wan'].update({'ifname': 'pppoe-wan', 'phys_ifname': 'wan', 'isp': 'Example Fibre', 'ip6': '2001:db8::7', 'prefix6': '2001:db8:1200::/56', 'home_cc': 'IN'})
+    s['router'].setdefault('self', {})['write_budget_bytes'] = 25 * 1048576
     s['lan']['segments'] = [{'id': 'lan', 'ifname': 'br-lan', 'role': 'lan', 'ip4': '192.168.1.1', 'cidr4': '192.168.1.0/24', 'prefixes6': ['2001:db8:1200::/64']},
                             {'id': 'guest', 'ifname': 'br-guest', 'role': 'guest', 'ip4': '192.168.5.1', 'cidr4': '192.168.5.0/24', 'prefixes6': []}]
     for i, r in enumerate(s['radios']):
@@ -296,6 +297,12 @@ def state():
     s['events'] = [] if empty else [e for e in EVENTS if OPT['device'] == 'airtel' or e[2] not in ('ssh',)]
     if c['adblock']['ok']: s['adblock'] = adstate()
     else: s.pop('adblock', None)
+    # per-app bytes (phase 8): only while the connection counters are measured usable
+    if OPT['device'] == 'generic' and c['flow_bytes']['ok'] and not empty:
+        s['app_bytes'] = [['YouTube', 2_400_000_000], ['Netflix', 1_100_000_000], ['Instagram', 380_000_000], ['WhatsApp', 52_000_000]]
+        for d in s['devices']:
+            if d.get('dns') and d['dns'].get('apps'): d['app_bytes'] = [[n, v * 9_000_000] for n, v in d['dns']['apps'][:3]]
+    else: s.pop('app_bytes', None)
     s['sync'] = {'sinks': [{'id': 'turso', 'type': 'libsql', 'on': True, 'level': 'full', 'queued': 412, 'last_ok': int(t - 140), 'err': None, 'dropped': 0}]} if c['sync']['ok'] else {'sinks': []}
     s['wifi_health'] = {'retry_hist': {'5': [0, 0, 0, 1, 1, 2, 6], '2.4': [0, 0, 0, 0, 0, 0, 1]} if s['radios'] else {}}
     s['health'] = [{'id': 'offload_hides', 'level': 'warn', 'since': int(T0 - 600), 'text': 'Hardware offload is hiding traffic from the counters. Per-app data is estimated.',
@@ -309,7 +316,8 @@ def adstate():
     on = AB['on'] or not managed; busy = on and time.time() - AB['since'] < 4
     top = [x for x in ABTOP if x[1] and x[0] not in AB['allow']]
     return {'on': on, 'managed': managed, 'busy': busy, 'count': 0 if busy or not on else 80608 - len(AB['allow']), 'updated': int(time.time() - 3 * 3600),
-            'blocked_today': 1873 if on and not busy else 0, 'top': top if on and not busy else [], 'allow': AB['allow'] if managed else [], 'msg': None}
+            'blocked_today': 1873 if on and not busy else 0, 'top': top if on and not busy else [], 'allow': AB['allow'] if managed else [], 'msg': None,
+            'link': None if managed else 'http://192.168.1.1:3000'}
 class H(SimpleHTTPRequestHandler):
     def __init__(self, *a, **k): super().__init__(*a, directory=WWW, **k)
     def log_message(self, *a): pass
