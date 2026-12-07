@@ -30,7 +30,7 @@
 --   budget_tick(t, event_fn)    logs the over-budget event once a day
 --   days() insights_days()      retention in days
 --   snapshot(t, force) -> true when a snapshot was written (ram mode)
---   health() -> { { id, level, since, text, fix } }
+--   health(o) -> { { id, level, since, text, fix } }   o = { data_free }; health.lua's storage source
 --   mount_of(path, mounts_text) -> { point, device, fstype } (pure; /proc/mounts layout)
 --   attach(cfg)                 other processes (api.lua): use the collector's data dir (ram mode)
 --                               and apply its redirect (USB stick missing), if any
@@ -202,8 +202,10 @@ function M.days() return tonumber(cfg and cfg.history_days) or (short() and 7 or
 function M.insights_days() return tonumber(cfg and cfg.insights_days) or (short() and 7 or 35) end
 
 ------------------------------------------------------------------ health (plan 16.8)
--- extra: more items (lookoutd's setup health: setupd.health), appended after the storage ones
-function M.health(extra)
+-- o = { data_free = bytes free where history is kept } (health.lua's storage source)
+M.FULL_BYTES = 5 * 1048576
+function M.health(o)
+  o = o or {}
   local h = {}
   if S.fallback then
     h[#h + 1] = { id = "storage_missing", level = "error", since = S.since,
@@ -216,7 +218,11 @@ function M.health(extra)
       text = string.format("More than %d MB written to storage today; periodic saves are stretched until midnight.", math.floor(M.budget_bytes() / 1048576)),
       fix = "Raise the daily write budget in Settings → Storage, or keep history on a USB stick." }
   end
-  for _, x in ipairs(extra or {}) do h[#h + 1] = x end
+  if not S.fallback and tonumber(o.data_free) and o.data_free < M.FULL_BYTES then
+    h[#h + 1] = { id = "storage_full", level = "warn",
+      text = string.format("Less than 5 MB is free where history is kept (%.1f MB). When it is full, new history is not saved.", o.data_free / 1048576),
+      fix = "Free some space, or choose another place in Settings → Storage." }
+  end
   return h
 end
 

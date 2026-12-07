@@ -46,6 +46,7 @@ local function restart_self() return sys.reexec(arg and arg[-1] or "lua", arg an
 -- lookoutd records nothing: setupd.serve only answers the wizard through the command spool, and
 -- starts lookoutd over once the wizard's last step is done. Never in replay or one-shot mode.
 local SETUPD = require "lookout.setupd"
+local HEALTH = require "lookout.health"
 local MIGRATED
 if not sys.replay and not cfg.oneshot then
   local p = SETUPD.paths(cfg)
@@ -133,7 +134,7 @@ local function run_doctor()
     writef(RUN .. "/doctor.json", json.stringify(rep))
     -- banner items: what changed since setup (setupd.health against the report saved at setup)
     local okh, h = pcall(SETUPD.health, rep, loadjson(SETUPD.paths(cfg).baseline, nil), { migrate = MIGRATED, setup_state = cfg.setup_state })
-    L.setup_health = okh and h or nil
+    HEALTH.register("setup", function() return okh and h or {} end)
   end
 end
 run_doctor()
@@ -380,11 +381,11 @@ local function warn(what, err) io.stderr:write("lookout: " .. what .. tostring(e
 -- remote access (remote/handlers.lua): its spool handlers join the others below; the tick keeps
 -- the remote-access Health items and the tunnel's daily check (not in one-shot or replay mode)
 local REMOTE
+HEALTH.register("remote", function() return REMOTE and REMOTE.health or {} end)
 local function remote_tick()
   if not REMOTE then return end
   local ok, err = pcall(REMOTE.tick, now())
   if not ok then warn("remote: ", err) end
-  L.remote_health = REMOTE.health
 end
 
 -- reload names/blocks and the Settings switches (api.lua op=features) when the API touches them
