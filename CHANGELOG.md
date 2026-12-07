@@ -72,6 +72,16 @@ vendor profile.
   `lookout sync test` checks the connection and layout; `lookout sync upgrade` moves a layout 1
   database in one transaction (asks first). The sender switches by itself when another router has
   upgraded the database. The Worker serves one router per request (`LOOKOUT_ROUTER` or `?router=`).
+- Destinations: any number of Turso or self-hosted libSQL databases, signed webhooks
+  (HMAC-SHA256 with a timestamp) and a Prometheus endpoint, each with its own schedule, queue
+  cursor and privacy level: Totals only (the default for new ones), Per device, or Per device and
+  sites. A failing destination retries with backoff and never holds the others back.
+- Settings → Cloud sync: add, test and remove destinations, see exactly what each one would send
+  (sample rows from the router, filtered for its level) and how many megabytes a day.
+- Insights and the map read days older than 35 back through the router; no Worker needed.
+- `turso.env` moves into the settings on first start, at level Per device and sites, and keeps
+  sending exactly the same batches. `lookout sync status|test|preview|estimate|migrate`.
+  See `docs/cloud-sync.md`.
 - GitHub issue templates (router report, bug) and a pull-request checklist.
 
 ### Upgrading from the Airtel bundle

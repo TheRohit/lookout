@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """A local webhook receiver for lookout's tests (sink_webhook): it checks every POST the way a
-real receiver should (docs/sync.md) and records what it saw. Never used against anything real.
+real receiver should (docs/cloud-sync.md) and records what it saw. Never used against anything real.
 
   dev/webhook-receiver.py --secret S [--port N] [--portfile F] [--window 300]
 

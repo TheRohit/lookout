@@ -524,7 +524,7 @@ local function sync_estimate(a)
   say(e.basis == "measured" and ("Measured over the last " .. e.hours .. " hours:") or ("Estimated from " .. e.devices .. " devices:"))
   for _, l in ipairs(require("lookout.sync.levels").LEVELS) do
     local x = e.levels[l]
-    say(string.format("  %-8s %8d rows  %7.2f MB a day", l, x.rows_day, x.mb_day))
+    say(string.format("  %-22s %8d rows  %7.2f MB a day", require("lookout.sync.levels").LABEL[l] .. " (" .. l .. ")", x.rows_day, x.mb_day))
   end
   return 0
 end
