@@ -1,7 +1,6 @@
 # Developer notes
 
-Where the code is after phases 0 to 3 of `docs/plan-generic-openwrt.md`, what each module
-Where the code is after phases 0 to 2 and 4 of `docs/plan-generic-openwrt.md`, what each module
+Where the code is after phases 0 to 5 of `docs/plan-generic-openwrt.md`, what each module
 exposes, where the next phases plug in, and how to test. The plan is the design; this file is
 the map of what exists.
 
@@ -14,6 +13,7 @@ the map of what exists.
 | 2 | The collector split into `probes/`, `analytics/`, `sync/queue.lua` and `v1.lua`; `lookoutd.lua` is the main loop only. Output is still v1, byte-identical to the golden files. |
 | 3 | Probes behind `detect(ctx)`/`new(ctx)` (plan section 4), `caps.lua` (probe selection, `caps`), `doctor.lua` (+ `doctor_text.lua`), `normalize.lua`: the collector writes **schema v2** (`docs/schema.md`, `docs/schema/state.v2.schema.json`). `api.lua` serves v2 on `op=state`, v1 built from v2 on `op=state&v=1` (byte-identical to the golden files), `doctor.json` on `op=doctor`. Per-device site lists are a config switch (`per_device_domains`, off by default, on in the Airtel profile). |
 | 4 | UI on schema v2: `router/www/model.js` is the only reader of `op=state` (it also upgrades a v1 document, so the static files can ship before the backend). Views follow `caps`, take the ISP from `wan.isp`, list wired hosts, show the `health[]` banner, and fall back to coloured initials without `icons.js`. `dev/check-schema.py` validates against `docs/schema/state.v2.schema.json` (the stricter phase 4 draft `state-v2.json` was folded into it and removed); `dev/mock.py` serves v2 with capability switches. |
+| 5 | Stock-OpenWrt probes (ubus, hostapd, fw4/nft, DHCP leases, bridge FDB, dnsmasq UCI, storage candidates, ramoops). Integrated with phase 3: `caps.select` is the only selector, every probe has `SRC`/`DOMAIN`, lookoutd and `normalize.lua` read radios, stations, topology/WANs, leases, FDB ports (wired devices), offload, storage and crash through the chosen probes. `op=features` switches `per_device_domains` at run time. See "Integration notes". |
 
 The Airtel router runs the pre-rename `netdash` bundle until the owner approves a deploy. The
 bundle built from this branch (`./build.sh`) is the one that `rename-from-netdash.sh` installs.
@@ -29,7 +29,7 @@ Everything is Lua 5.1 under `router/`. `lookoutd.lua` adds `<its dir>/lib/?.lua`
 |---|---|
 | `lookoutd.lua` | Main loop: config, module start-up (in a fixed order, see below), `step()` every 2 s (10 s idle), `reload()` of names/blocks, vendor `tick`s, clean stop on `<run>/stop` or `LOOKOUT_TICKS`. Holds the shared state table `L`. |
 | `collector.lua` | 5-line shim that runs `lookoutd.lua`. See "Why collector.lua still exists". |
-| `api.lua` | The JSON API (CGI style; `httpd.lua` runs it in-process). Uses `sys` and `config.load{quick=true}`. `op=state` (v2 + `you` object), `op=state&v=1` (v1 via `v1.from_v2`, `you` string), `op=doctor`. Actions (Wi-Fi station, ad block, block/unblock) go through the probe named in `doctor.json` (`probe(dom)`, else the profile pin, else `caps.FALLBACK`). |
+| `api.lua` | The JSON API (CGI style; `httpd.lua` runs it in-process). Uses `sys` and `config.load{quick=true}`. `op=state` (v2 + `you` object), `op=state&v=1` (v1 via `v1.from_v2`, `you` string), `op=doctor`, `op=features` (POST, key-authenticated like the other writes; `{"per_device_domains": true}` -> `config.set_feature`, then `<run>/reload` so lookoutd applies it on its next tick). Actions (Wi-Fi station, ad block, block/unblock) go through the probe named in `doctor.json` (`probe(dom)`, else the profile pin, else `caps.FALLBACK`). |
 | `httpd.lua` | `tcpsvd` per-connection handler (vendor installs only). Still uses nixio directly: it is a standalone program and phase 6 replaces it with uhttpd on generic OpenWrt. |
 | `probe.lua` | One-shot HTTP probe for the data map (`geoprobe.lua` starts it in the background). Standalone, nixio. |
 | `adblock.sh`, `turso-send.sh` | Helpers. Paths from `LOOKOUT_BASE` / `LOOKOUT_DATA` / `LOOKOUT_RUN` (lookoutd passes them when they are not the defaults: `SCRIPTENV`). |
@@ -40,51 +40,47 @@ Everything is Lua 5.1 under `router/`. `lookoutd.lua` adds `<its dir>/lib/?.lua`
 |---|---|
 | `sys.lua` | The only module that touches the OS (`nixio`, `luci.jsonc`, `io.open/popen`, `os.execute`). `setup{own, replay, trace, clock}`, `add_own(name, dir)`; clock `now time date(fmt,t) mktime sleep`; files `open readf writef appendf touch exists remove rename stat lstat age ls dirkb mkdir loadjson`; processes `sh` (adds `2>/dev/null`) `run exec kill getpid`; `kmsg udp on_sleep`; `ubus(obj, method, args) uci_show(config) getenv`; `json.parse/stringify`; write accounting `writes written writes_day`. `check-names.sh` fails the build if anything else under `lib/`, `lookoutd.lua` or `api.lua` calls the OS. |
 | `replay.lua` | The replay backend behind `sys` (fixture files, mangled command names, frames, frozen clock, exec trace). |
-| `config.lua` | `load{base, quick}` -> `cfg` (env -> UCI -> `<base>/lookout.conf` -> profile -> auto-detect -> defaults, with `cfg.src[key]` saying where each value came from); `public(cfg)`; `PROFILES DEFAULTS parse_conf parse_uci_show profile detect_profile detect_wan detect_lan detect_wifi lan_pattern`. |
+| `config.lua` | `load{base, quick}` -> `cfg` (env -> UCI -> `<base>/lookout.conf` -> profile -> auto-detect -> defaults, with `cfg.src[key]` saying where each value came from); `public(cfg)`; `PROFILES DEFAULTS parse_conf parse_uci_show profile detect_profile detect_wan detect_lan detect_wifi lan_pattern`; run-time switches `FEATURES` (name -> type), `read_features(base)`, `set_feature(base, key, value)` (UCI `lookout.features` when `/etc/config/lookout` exists, else a `config features` section in `<base>/lookout.conf`, edited by `conf_set`). |
 | `profiles/generic.lua`, `profiles/airtel_aot5222zy.lua` | Values, `board`, `quirks` (`flow_bytes`, `hostname_ignore`, `klog_keep`, `klog_drop`), `vendor` (module list). |
 | `vendor/airtel/` | `sshguard` (`init tick parse_ccc listening`), `rebootlog` (`init parse reboots REASONS`), `klog` (`crash_where disconnect_mac`), `cf-dns.sh`, `tarball/` (install, start, stop, uninstall, `lookout.conf`, `rename-from-netdash.sh`). Hooks are called through `vcall(name, ...)`: the first non-nil answer wins. |
 | `util.lua` | `ring(t, v, n)`, `r1(x)`, `r2(x)`, `full6(addr)` |
-| `normalize.lua` | `build(L, x)` -> the schema v2 table (`SCHEMA = 2`, `truthy(v)`). `x = { t, interval_s, up_s, cpu_pct, sample, stations, topo, dns_status, ... }` from `lookoutd.step()`. |
-| `caps.lua` | `DOMAINS`, `CANDIDATES`, `COMPANIONS`, `FALLBACK`, `FEATURES`, `load(name)`, `select(ctx)` -> chosen, detections, names; `reduce(report)` -> the v2 `caps` object. |
+| `normalize.lua` | `build(L, x)` -> the schema v2 table (`SCHEMA = 2`, `truthy(v)`). `x = { t, interval_s, up_s, cpu_pct, sample, stations, topo, dns_status, ports, portmeta, port_rates, ... }` from `lookoutd.step()`. Segments, `wan.kind`/`gateway`, `wans` (more than one WAN), wired devices from FDB ports, `data_tier` from the storage candidates, `features`. |
+| `caps.lua` | `DOMAINS`, `CANDIDATES`, `FALLBACK`, `FEATURES`, `load(name)`, `select(ctx, opts)` -> chosen, detections, names (the only probe selector; see "Probe selection"); `reduce(report)` -> the v2 `caps` object. |
 | `doctor.lua` | `run(ctx)` -> report, probes; `identity(cfg, system_probe)`; `text(report)` (terminal rendering). Never calls `sys.exec`. `doctor_text.lua`: `TEXT[id][why]` = `{ summary, fix }`, `AFFECTS`, `say(id, why, arg)`. |
 | `v1.lua` | `from_v2(doc)` -> the v1 document for `op=state&v=1`. Every object is rebuilt with the v1 constructors (or assignment sequences) so the JSON bytes match the pre-refactor collector. Remove with phase 4. |
 | `sync/queue.lua` | `init(L)`, `SYNC`, `QDIR`, `uprow(table, ...)`, `pending()`, `spill()`, `flush()`, `sq(v)` |
 
 ### `lib/lookout/probes/` (read the system; no history, no JSON)
 
-Every module has `M.SRC`, `M.DOMAIN`, `M.detect(ctx) -> score, why` and `M.new(ctx) -> object`
-(plan section 4; deviations in `docs/schema.md`). `ctx = { cfg, vcall, vendor, base, scriptenv,
-probes }`; `probes` holds the probes already chosen for earlier domains (`adblock_hosts` looks at
-`probes.dns`). `caps.select` picks one per domain; `lookoutd.lua` keeps them in `L.probes` and
-never re-selects during a run. The old plain functions and parsers stay (parsers_test pins them).
+Every module has `M.SRC` (what `caps.<feature>.src` shows), `M.DOMAIN`, `M.detect(ctx) -> score,
+why` and `M.new(ctx) -> object` (plan section 4; deviations in `docs/schema.md`). `ctx = { cfg,
+vcall, vendor, base, scriptenv, probes }`; `probes` holds the probes already chosen for earlier
+domains (`hosts_fdb` asks `probes.net` for bridges, `adblock_hosts` looks at `probes.dns`,
+`dns_dnsmasq` asks `probes.dns_setup` for the log path). `caps.select` picks one per domain;
+`lookoutd.lua` keeps them in `L.probes` and never re-selects during a run. The old plain functions
+and parsers stay (parsers_test pins them).
 
-| Module | Object methods | detect |
+| Domain | Candidates, best first (fallback) | Object methods lookoutd uses |
 |---|---|---|
-| `system_proc` | `board()`, `sample()` -> `{cpu_total, cpu_idle, mem_total, mem_avail (bytes), load1, uptime, temp_c}`, `storage(paths)` (bytes) | `/proc/stat` |
-| `net_proc` | `counters()` -> `{[ifname] = {rx_bytes, tx_bytes, rx_packets, tx_packets}}`, `topology()` -> `{wan, segments}`, `ping(host)` | `/proc/net/dev` |
-| `wifi_iw` | `radios()` (plan shape; band strings), `raw()`, `stations()` (keys in `iw` order; rates bit/s), `station(mac)`, `kick(mac)`; `RETRIES = true` | an interface answers `iw dev X info` |
-| `hosts_neigh` | `neighbours{family, ifname}`, `leases()` (`/etc/hosts`), `ports()` -> nil, "no_fdb" | `/proc/net/arp` |
-| `flows_procfs` | `scan(fn{proto, src, sport, dst, dport, bytes_out, bytes_in, offloaded})`, `limits()`, `offload()`, `host_bytes()` -> nil | conntrack readable |
-| `dns_dnsmasq` | `poll()` -> events (`parse_line`), `seed()`, `status()`, `setup()` | `dns.log` 10, dnsmasq binary 5 |
-| `dns_none` | `poll()`, `seed()` -> `{}`, `status()` | always 1 (`no_dns_source`) |
-| `adblock_hosts` | `status()`, `set(on)`, `update()`, `allow(domain, yes)` (all through `adblock.sh`) | DNS probe is dnsmasq |
-| `fw_iptables` | `sync(macs)`, `block(mac)`, `unblock(mac)` | an `iptables` binary |
-| `crash_pstore` | `reboots(since)` (vendor `reboots` hook), `last_crash()`, `klog(msg)` -> keep, disconnect | dump present 10, pstore 8/5 |
+| system | `system_ubus`, `system_proc` (fallback) | `board()`, `sample()` -> `{cpu_total, cpu_idle, mem_total, mem_avail (bytes), load1, uptime, temp_c}`, `storage(paths)` |
+| net | `net_ubus`, `net_proc` (fallback) | `counters()` -> `{[ifname] = {rx_bytes, tx_bytes, rx_packets, tx_packets}}`, `topology()` -> `{mode, wan, wans, segments, ...}` (`net_ubus` caches it for `TTL` s; `read_topology()` always reads), `ping(host)` |
+| wifi | `wifi_hostapd`, `wifi_iwinfo` (not written), `wifi_iw` (fallback) | `radios()` (`id`, band strings, `bss[]`), `stations()` (`[mac] = {ifname, radio, band, channel, signal, rates bit/s, ...}`), `station(mac)`, `kick(mac)`; `RETRIES = true` when retries are counted |
+| hosts | `hosts_neigh` (fallback) | `neighbours{family, ifname}`, and through `caps.select`'s composition `leases()` and `ports()` |
+| leases | `hosts_leases` | `leases()` -> `{ {mac, ip, hostname, expires, family, ...} }` (dnsmasq/odhcpd) |
+| ports | `hosts_fdb` | `ports()` -> `{[mac] = port}`, `{bridges, src, dsa, wired_ports, wifi = {[port] = true}}` |
+| flows | `flows_procfs` (fallback), `flows_nlbwmon` (not written) | `scan(fn)`, `limits()`, `offload()`, `host_bytes()` |
+| dns_setup | `dnsmasq_uci` | `status()`, `instances()`, `setup(on)` (returns commands, runs nothing), `log_path()` |
+| dns | `dns_adguard` (not written), `dns_dnsmasq`, `dns_none` (fallback) | `poll()` -> events, `seed()`, `status()`, `setup()` |
+| adblock | `adblock_adguard` (not written), `adblock_hosts` (fallback) | `status()`, `set(on)`, `update()`, `allow(domain, yes)` |
+| fw | `fw_nft`, `fw_iptables` (fallback) | `sync(macs)`, `block(mac)`, `unblock(mac)`; `fw_nft` also `offload()`, `list()`, `status()` |
+| crash | `crash_ramoops`, `crash_pstore` (fallback) | `reboots(since)`, `last_crash()`, `klog(msg)` -> keep, disconnect, `dump()` |
+| storage | `storage` | `candidates()` (best first), `write_test(dir)` |
 
-Phase 5 drops new files next to these; `caps.CANDIDATES` already names them and skips the ones
-that do not exist yet.
-| Module | Public |
-|---|---|
-| `system_proc.lua` | `cpu()` -> total, idle jiffies; `meminfo()` -> total, avail kB; `df(path)`; `rss(pid)`; `uptime()`; `loadavg()` |
-| `net_proc.lua` | `netdev()` -> `{ifname = {rx, tx}}`; `peer(if)`; `addr(if)`; `ping(host)` |
-| `wifi_iw.lua` | `radios(ifnames)`; `stations(radios)`; parsers `parse_info(if, text)`, `parse_stations(radio, text, out)` |
-| `hosts_neigh.lua` | `hosts()` -> ip2name, v6; `arp(dev, lan4)` -> mac2ip, ip2mac; `neigh6(dev)` -> `{{addr, mac}}`; parsers `parse_hosts parse_arp parse_neigh6` |
-| `flows_procfs.lua` | `each(fn(proto, src, dst, sport, dport, bytes))` -> line count or nil; `max()`; `parse(line)` |
-| `dns_dnsmasq.lua` | `init(cfg)`; `read(off)` -> text, new offset, size; `trim()`; `each_line(fn)` -> end offset; `logging()` |
-| `crash_pstore.lua` | `dump()`; `last_crash(text)` -> `{fn, module}`; `signature(text)` |
-| `fw_iptables.lua` | `sync(chain, blocked)` (start-up: chain, FORWARD hook, one DROP rule per blocked MAC). `api.lua` still adds/removes single rules itself. |
-| `select.lua`, `putil.lua` | Phase 5: probe selection (`choose`, `hosts`) and shared pure helpers. |
-| `system_ubus`, `net_ubus`, `wifi_hostapd`, `hosts_leases`, `hosts_fdb`, `fw_nft`, `dnsmasq_uci`, `storage`, `crash_ramoops` | Phase 5 stock-OpenWrt probes, already in the `detect`/`new` shape: see "Phase 5 probes". |
+Candidates that do not exist yet are skipped (`caps.load` returns nil). The plain phase 2
+functions are still in the same files: `system_proc.cpu/meminfo/df/rss/uptime/loadavg`,
+`net_proc.netdev/peer/addr`, `wifi_iw.parse_info/parse_stations`, `hosts_neigh.parse_*`,
+`flows_procfs.each/parse`, `dns_dnsmasq.init(cfg, path)/read/each_line`,
+`crash_pstore.last_crash(text)/signature`. `probes/putil.lua` holds shared pure helpers.
 
 ### `lib/lookout/analytics/` (keep the state)
 
@@ -149,9 +145,9 @@ otherwise every 5 min (`BB_MIN`, `BB_EVERY`). Unchanged from the single-file col
 
 ### Phase 5: generic probes
 
-Done; see "Phase 5 probes" below. Phase 3 calls `probes/select.lua` `choose(ctx)` instead of the
-fixed requires in `lookoutd.lua`; the phase 2 modules keep working as fallbacks once they gain
-`detect()`/`new()`.
+Done and integrated; see "Phase 5 probes" and "Integration notes" below. Still to write:
+`wifi_iwinfo`, `flows_nlbwmon`, `dns_adguard`, `adblock_adguard` (already listed in
+`caps.CANDIDATES`, skipped while missing).
 
 ### Phase 6: packaging
 
@@ -169,37 +165,34 @@ fixed requires in `lookoutd.lua`; the phase 2 modules keep working as fallbacks 
 ## Phase 5 probes
 
 Probes for stock OpenWrt 24.10 / 25.12 in `router/lib/lookout/probes/`, in the plan section 4
-shape: `M.id`, `M.domain`, `M.detect(ctx) -> score, reason` and `M.new(ctx) -> object`. Each keeps
+shape: `M.SRC`, `M.DOMAIN`, `M.detect(ctx) -> score, why` and `M.new(ctx) -> object`. Each keeps
 its parsers pure (`M.parse_*`, `M.build`, ...) and does all I/O through `sys.lua` (ubus and uci
 by shell-out, `sys.sh`, `sys.readf`, `sys.statvfs`), so it runs in replay. `ctx = { cfg, sys,
 probes }`; every module also works with `ctx = {}`. Scores: 85 hostapd, 80 ubus/fw4, 70 UCI or
 lease files, 60 weaker evidence, 50 always-there fallback, 0 not usable.
 Units follow the plan schema: bytes, bits/s, seconds, Unix time, band `"2.4" | "5" | "6"`, unknown = nil.
 
-### Selection: `probes/select.lua`
+### Probe selection: `caps.select`
 
 ```lua
-local SEL = require "lookout.probes.select"
-local probes, report = SEL.choose({ cfg = cfg, sys = sys })      -- probes.net, probes.wifi, ...
-local hosts_p = SEL.hosts(probes)                                -- neighbours() / leases() / ports()
+local CAPS = require "lookout.caps"
+local chosen, detections, names = CAPS.select({ cfg = cfg, vcall = vcall })   -- chosen.net, chosen.wifi, ...
 ```
 
-- Domains in order (`SEL.ORDER`): `system net wifi hosts leases ports fw flows dns_setup dns
-  adblock crash storage`. Candidates per domain (`SEL.CANDIDATES`), ubus/UCI first, `/proc` and
-  CLI after: `system_ubus, system_proc`; `net_ubus, net_proc`; `wifi_hostapd, wifi_iwinfo,
-  wifi_iw`; `hosts_neigh`; `hosts_leases`; `hosts_fdb`; `fw_nft, fw_iptables`; `flows_procfs,
-  flows_nlbwmon`; `dnsmasq_uci`; `dns_adguard, dns_dnsmasq, dns_none`; `adblock_adguard,
-  adblock_hosts`; `crash_ramoops, crash_pstore`; `storage`.
-- Highest score > 0 wins; ties go to the earlier candidate. A pin (`opts.pins`, else
-  `cfg.probes`, else the profile's `P.probes`, `{ [domain] = id }`) wins whatever its score if it
-  loads and `new()` succeeds. Modules that are missing, or still phase 2 shaped (no
-  `detect`/`new`), score 0 with a reason. `detect`/`new` errors are caught. If `new()` fails the
-  next one is tried. `ctx.probes` fills as domains are chosen, so `hosts_fdb` can ask
-  `ctx.probes.net` for bridges.
-- `report[domain] = { chosen = id | nil, pinned = bool, why = text | nil, candidates = { { id,
-  score, reason }, ... } }`: what `doctor.lua` shows.
-- Not done here (phase 3): giving the phase 2 modules `detect()`/`new()`, and wiring
-  `lookoutd.lua` to the chosen objects.
+- Domains in order (`CAPS.DOMAINS`): `system net wifi hosts leases ports flows dns_setup dns
+  adblock fw crash storage`; candidates per domain in `CAPS.CANDIDATES` (table above).
+- A pin wins whatever its score if it loads and `new()` succeeds. Pins come from `opts.pins`,
+  else `cfg.probe_<domain>`, else `cfg.probes`, else the profile's `P.probes`
+  (`{ [domain] = name }`). Pin `"none"` switches an optional domain off (detection
+  `why = "disabled"`); a pinned module that is missing gets `why = "not_installed"`.
+- Otherwise the highest score > 0 wins; ties go to the earlier candidate. Core domains with
+  nothing usable get their `FALLBACK`. `detect`/`new` errors are caught (`error` on the
+  detection); if `new()` fails the next candidate is tried.
+- The chosen object is stamped with `SRC`, `DOMAIN`, `NAME`, `SCORE`, `WHY`, `RETRIES`.
+  `ctx.probes` fills as domains are chosen. The hosts object is composed with the leases and
+  ports probes (`leases()` from both, `ports()` from `hosts_fdb`), so each source can fail on its own.
+- `detections` = `{ {domain, name, score, why, pinned, chosen, error} }`, every candidate that
+  loaded: what `doctor.json` lists and `caps.reduce` reads.
 
 ### Modules: detect() and exact return shapes
 
@@ -332,7 +325,7 @@ parses `cmd/df_-k_<path>`. `M.own` now defaults to `{}`, so `sys` works before `
   has `flags offload`. fw4 silently falls back to software when HW offload is unavailable (seen in
   the lab), so UCI alone is not trusted. `wed` is the mt7915e/mt7996e `wed_enable` parameter.
 - New domains `leases`, `ports`, `dns_setup` and `storage`. Plan section 4 puts neighbours,
-  leases and ports on one `hosts_p`; `select.hosts()` composes them back into one object, so
+  leases and ports on one `hosts_p`; `caps.select` composes them back into one object, so
   each source can fail on its own.
 - `crash_ramoops` is the generic `crash_p`. `crash_pstore` stays for Airtel. `klog()` is the
   generic filter, extended by `cfg.quirks.klog_keep` / `klog_drop`.
@@ -358,7 +351,7 @@ parses `cmd/df_-k_<path>`. `M.own` now defaults to `{}`, so `sys` works before `
   netifd/fw4/dnsmasq/odhcpd network: two WANs, a VLAN, a guest zone, DHCPv4/v6 clients and a
   lookout block table. dnsmasq is started by hand without ujail, because the jail crash-loops on
   cgroups in Docker.
-- `dev/probe-dump.lua [fixture]` runs `select.choose` and every read method, then prints JSON.
+- `dev/probe-dump.lua [fixture]` runs `caps.select` and every read method, then prints JSON.
   Live inside a container, or in replay on a fixture:
   `docker run --rm -v "$PWD":/src -w /src lookout-test:25.12.6 lua dev/probe-dump.lua tests/fixtures/generic/jio-pppoe`.
 - `dev/fixtures/gen_generic_p5.py` writes the synthetic Jio-shaped fixtures, `wan-kinds/` and
@@ -397,6 +390,41 @@ parses `cmd/df_-k_<path>`. `M.own` now defaults to `{}`, so `sys` works before `
    - The odhcpd lease-file format and path (the lab file was empty).
    - The dnsmasq conf-dir id.
    - USB tether / modem interface names (`usb0`, `wwan0`).
+
+## Integration notes (phases 3 + 5)
+
+- **One selector.** `probes/select.lua` is gone; `caps.select` (above) picks every domain, and
+  `doctor.json`'s `detections` lists every candidate that loaded (score, why, pinned, chosen), not
+  only the chosen ones. The Airtel profile pins its phase 2 probes (`system_proc net_proc wifi_iw
+  fw_iptables hosts_neigh flows_procfs dns_dnsmasq crash_pstore`) and `dns_setup = "none"`, so its
+  choices, and its v1 and v2 golden output, stay what they were.
+- **Radios and stations.** lookoutd reads `L.probes.wifi:radios()` / `:stations()`, whichever
+  probe won. `wifi_hostapd` keeps its radio list in `o.rlist` (a field named `radios` would hide
+  the method). Stations carry `channel`; v2 `radios[].id` is the probe's id (`radio0` on
+  OpenWrt, the ifname with `wifi_iw`).
+- **Topology and WANs.** `normalize.segments(topo)` projects net probe segments to `{id, ifname,
+  role, ip4, cidr4, prefixes6}` (roles outside the schema become `other`). `wan.kind` and
+  `wan.gateway` come from the primary WAN; `wans[]` is written only when there is more than one.
+  `net_ubus` caches `topology()` for `TTL` (5 s) so a 2 s tick does not dump ubus each time.
+- **Wired devices.** Every 5th tick lookoutd reads `L.probes.hosts:ports()` (`hosts_fdb`). A
+  neighbour whose MAC sits on a non-Wi-Fi bridge port (`hosts_fdb.is_wifi`, the radios' BSS
+  ifnames, `cfg.wifi`) is `link = {type = "wired", port = <port>}`. When it is the only MAC on
+  that port, its rates come from the port's `/proc/net/dev` counters (`rate_src = "port"`,
+  down = port tx). Without an FDB the type stays `unknown`. `caps.wired_hosts.src` gains `+fdb`.
+- **Leases, offload, storage, crash.** Host names merge `/etc/hosts` with DHCP leases. Offload in
+  `doctor.json` comes from `fw_nft:offload()` (projected to `{software, hardware, wed}`) when the
+  fw probe has it, else from the flows probe. `data_tier` comes from the storage probe's
+  candidate holding `<base>` (`ram`, `flash`, `usb`, `other`) unless `cfg.data_tier` is set.
+  `analytics/blackbox.lua` and `reboots.lua` use `L.probes.crash` (`klog`, `dump`,
+  `last_crash`), so ramoops works the same as Airtel's pstore. `dns_dnsmasq` follows
+  `dns_setup:log_path()` when dnsmasq logs somewhere else.
+- **Features.** `config.FEATURES` lists run-time switches (`per_device_domains`). `op=features`
+  stores them (`config.set_feature`) and touches `<run>/reload`; `lookoutd.reload()` re-reads them
+  with `config.read_features`, updates `L.perdom` and `config.json`. The v2 document reports them
+  as `features`.
+- **Schema.** `docs/schema/state.v2.schema.json` is the only state schema. `tests/unit/schema_test.lua`
+  and `dev/check-schema.py` both validate the Airtel v2 goldens and lookoutd output on every
+  generic fixture; check-schema also covers `dev/fixture.json` and `dev/mock.py`.
 
 ## Why `collector.lua` still exists
 
@@ -454,7 +482,7 @@ docstring; each turns off one capability so its unavailable state can be checked
 | `doctor_test.lua` | Doctor report on both fixtures (statuses, check ids, profile confidence, fix commands), `caps.reduce`, text rendering. |
 | `schema_test.lua` | The JSON Schema against the golden v2 documents and a generic run; the validator rejects broken documents. |
 | `generic_smoke_test.lua` | `lookoutd.lua` oneshot on the synthetic stock-OpenWrt fixture. |
-| `generic_probes_test.lua` | Phase 5 probes: every parser on `tests/fixtures/generic/text` and `wan-kinds`, each probe's `detect`/`new` in replay on `jio-pppoe`, `jio-ap` and the real `container-*` lab captures, `select.choose` with fake modules. |
+| `generic_probes_test.lua` | Phase 5 probes: every parser on `tests/fixtures/generic/text` and `wan-kinds`, each probe's `detect`/`new` in replay on `jio-pppoe`, `jio-ap` and the real `container-*` lab captures, `caps.select` with fake modules (pins, `none`, fallbacks, `new()` failures), and the Jio fixture choices. |
 | `api_test.lua` | Cookie rename shim (`nd_key` -> `lookout_key`). |
 | `rename_test.lua` | `rename-from-netdash.sh` on a fake root: `--check`, a failed precondition, migrate, automatic rollback, manual rollback, `cf-dns.sh` path handling. |
 

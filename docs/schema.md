@@ -10,12 +10,15 @@ it on stdout). `api.lua` serves it on `GET /api?op=state`, with `you` added. For
 - Produced by `lib/lookout/normalize.lua`; `caps` comes from the doctor report through
   `caps.reduce` (`lib/lookout/caps.lua`), nothing else decides it.
 - Validated in the tests (`tests/unit/schema_test.lua`, validator `tests/lib/jsonschema.lua`)
-  against the golden v2 documents (`tests/golden/airtel-v2/`) and a generic-fixture run.
+  against the golden v2 documents (`tests/golden/airtel-v2/`) and lookoutd runs on every generic
+  fixture; `dev/check-schema.py` (run by `dev/test.sh`) checks the same plus `dev/fixture.json`
+  and `dev/mock.py`'s output.
 
 ## Deviations from the plan
 
-What phase 3 ships differs from plan sections 4, 5 and 16.3 in these points. Phases 4 to 8
-should read this list rather than assume the plan text.
+What phase 3 shipped differs from plan sections 4, 5 and 16.3 in these points. Phases 6 to 8
+should read this list rather than assume the plan text. Items marked **Resolved** were closed
+when phases 3, 4 and 5 were integrated (see "Integration notes" in `docs/dev-notes.md`).
 
 **Schema (section 5)**
 
@@ -23,25 +26,30 @@ should read this list rather than assume the plan text.
    `sync: { sinks: [] }` (section 17.5), but its field table lists `sync` as unchanged; sinks
    arrive with phase 8.
 2. `setup` has `topology` and `tier` only. `setup.state` (`complete`, ...) needs the onboarding
-   wizard (phase 7) and is absent until then.
+   wizard (phase 7) and is absent until then (the schema already lists its values).
 3. `health` is always `[]` (placeholder; phase 7 fills it).
-4. `wans[]` is never emitted: lookout reads one WAN.
+4. **Resolved.** `wans[]` is emitted when the net probe sees more than one WAN (`net_ubus`);
+   `wan` is the primary one, and both share the schema's `wan` definition. `wan.kind` and
+   `wan.gateway` are filled when the probe knows them.
 5. `caps.flow_bytes.ok` is always `false`: `coverage_pct` (share of WAN bytes conntrack saw)
    is not measured yet (phase 8). `why` is `hw_fastpath` when the profile says the hardware
    fast path hides bytes, otherwise `not_measured`; `offload` is present only when something
    is known (Airtel: `{ "hardware": true }`).
-6. Devices that are not Wi-Fi stations of this router come from the neighbour table with
-   `link.type = "unknown"` and no rate (`rate_src` absent). `"wired"` needs bridge FDB evidence
-   (`hosts_fdb`, phase 5). They are listed only when `caps.wired_hosts.ok`, and a MAC seen on
-   this router's Wi-Fi in the last 24 hours is not listed again.
+6. **Resolved** where a bridge FDB exists. Devices that are not Wi-Fi stations of this router
+   come from the neighbour table. With `hosts_fdb`, one on a wired bridge port is
+   `link = { type: "wired", port }`, with the port's rates (`rate_src: "port"`) when it is alone
+   on the port, and `caps.wired_hosts.src` ends in `+fdb`. Without an FDB (Airtel) the type is
+   still `"unknown"` with no rate, and a MAC seen on this router's Wi-Fi in the last 24 hours is
+   not listed again. They are listed only when `caps.wired_hosts.ok`.
 7. `caps.mdns`, `caps.ipv6` carry a `src` too (`lookout`, `neigh`); the plan's example has none.
 8. Fields added beyond the plan's example: `router.storage[].used_bytes`,
    `router.openwrt`, `router.target`, `devices[].link.channel` (the plan has the channel on
    radios only), `radios[].bss[].stations`.
 9. Radios read with `iw` have no `phy`, `noise_dbm`, `standard` or `wifi_tx_bps`: unknown, so
-   absent. `bss[].hidden` is absent likewise.
-10. `wan.since`, `wan.proto`, `wan.phys_ifname`, `wan.ip6`, `wan.prefix6` are absent on both
-    fixtures (`net_proc` cannot tell; `net_ubus`, phase 5, can).
+   absent. `bss[].hidden` is absent likewise. (`wifi_hostapd`, phase 5, fills `phy`, `noise_dbm`,
+   `standard` and `hidden`; `radios[].id` is then the OpenWrt radio name, `radio0`.)
+10. `wan.since`, `wan.proto`, `wan.phys_ifname`, `wan.ip6`, `wan.prefix6` are absent on Airtel
+    (`net_proc` cannot tell). **Resolved** on stock OpenWrt: `net_ubus` fills them.
 11. `dns.today.queries` still counts A queries only, as v1 did (AAAA and other types are seen but
     not counted), so v1 built from v2 stays byte-identical.
 12. `router.cpu_pct` is an integer percentage, as in v1 (`load1` is a number with two decimals).
@@ -57,8 +65,8 @@ should read this list rather than assume the plan text.
 15. `dns_p:seed()` is an extra method: the last part of the existing log, read once at start-up so
     the domain -> IP map is warm (the v1 collector did this).
 16. `hosts_p:neighbours{ family, ifname }` takes an optional filter; without one it returns every
-    family on every interface as the plan says. `hosts_p:ports()` returns `nil, "no_fdb"` until
-    `hosts_fdb` exists.
+    family on every interface as the plan says. **Resolved:** `hosts_p:ports()` is `hosts_fdb`'s
+    map (composed in by `caps.select`), still `nil, "no_fdb"` without a bridge FDB.
 17. Not every probe method is wrapped in `pcall` by the main loop yet; `detect` is (in
     `caps.select`), and the main `step()` is as a whole.
 18. Vendor modules keep their phase 1 interface `init(ctx)`, `tick(t)`, `state()`,
@@ -66,7 +74,9 @@ should read this list rather than assume the plan text.
     name. The plan's `vendor:tick(t, sample) -> { [name] = table }` was not needed.
 19. Probe selection: when no candidate scores above 0 the domain's fallback module is used anyway
     (`caps.FALLBACK`), so the analytics always have an object; the doctor reports the domain
-    unavailable with the fallback's own reason.
+    unavailable with the fallback's own reason. `caps.select` is the only selector (phase 5's
+    `probes/select.lua` was folded into it); optional domains (`leases`, `ports`, `dns_setup`,
+    `storage`) have no fallback, and a profile can pin a domain to `"none"`.
 
 **Doctor (section 16.3)**
 
@@ -84,9 +94,19 @@ should read this list rather than assume the plan text.
 
 **Files and process**
 
-24. The JSON Schema file is `docs/schema/state.v2.schema.json` as the plan names it.
-25. The dashboard (`router/www/`) is unchanged and still reads v1. Until phase 4 merges it must
-    request `op=state&v=1`; phase 4 moves it to v2 through `www/model.js`.
+24. **Resolved.** The JSON Schema file is `docs/schema/state.v2.schema.json` as the plan names
+    it, and it is the only one: phase 4's stricter `docs/schema/state-v2.json` was merged into it
+    and deleted.
+25. **Resolved.** The dashboard reads v2 through `www/model.js` (phase 4).
+
+**Added at integration**
+
+26. `features` (top level): `{ per_device_domains: bool }`, the run-time switches, set with
+    `POST op=features` (authenticated like the other writes) and applied on the next tick.
+27. `segments[].role` is one of `lan`, `guest`, `vpn`, `uplink`, `other`; probe roles outside
+    that set (a firewall zone name) are reported as `other`.
+28. `adblock` is not required by the JSON Schema. lookoutd always writes it, but
+    `dev/mock.py --no-adblock` (and future ad blockers lookout cannot drive) leave it out.
 
 ## Conventions
 
@@ -114,7 +134,7 @@ Emitted by the collector, in no particular order:
 
 `schema`, `ts`, `interval_s`, `caps`, `router`, `wan`, `lan`, `radios`, `devices`, `offline`,
 `wifi_health`, `dns`, `adblock`, `feed`, `history`, `days`, `events`, `sync`, `setup`,
-`health`, `vendor`. `api.lua` adds `you`. `wans` is reserved.
+`health`, `vendor`, `features`, and `wans` when there is more than one WAN. `api.lua` adds `you`.
 
 | Field | Type | Meaning | v1 name |
 |---|---|---|---|
@@ -124,7 +144,9 @@ Emitted by the collector, in no particular order:
 | `you` | object | `{ ip, mac }` of the requesting client; added by `api.lua`, `mac` absent when not in the ARP table. | `you` (IP string) |
 | `caps` | object | What works on this router, see below. | new |
 | `router` | object | The router itself. | `router` |
-| `wan` | object | The internet connection. | `wan` |
+| `wan` | object | The internet connection (the primary one). | `wan` |
+| `wans` | array | Every WAN, primary first, same shape as `wan`; only with more than one. | new |
+| `features` | object | Run-time switches: `{ per_device_domains }` (see "Per-device site lists"). | new |
 | `lan` | object | `{ segments: [...] }`. | `router.lan_ip` |
 | `radios` | array | Wi-Fi radios. | `radios` |
 | `devices` | array | Devices online now. | `devices` (Wi-Fi only) |
@@ -202,11 +224,13 @@ degraded way). The doctor check each one comes from:
 
 ### `lan`, `radios`
 
-`lan.segments[]`: `{ id, ifname, role, ip4, cidr4, prefixes6 }`. Today one segment, `id` and
-`role` `"lan"`, from `cfg.lan` / `cfg.lan_ip`.
+`lan.segments[]`: `{ id, ifname, role, ip4, cidr4, prefixes6 }`, `role` one of `lan`, `guest`,
+`vpn`, `uplink`, `other`. From the net probe's topology (`net_ubus`: every LAN-side interface);
+with `net_proc` (Airtel) one segment, `id` and `role` `"lan"`, from `cfg.lan` / `cfg.lan_ip`.
 
 `radios[]`: `{ id, band, channel, freq_mhz, width_mhz, txpower_dbm, bss[] }` (plus `phy`,
-`noise_dbm`, `standard` when a probe knows them). `id` is the AP interface with `iw`.
+`noise_dbm`, `standard` when a probe knows them). `id` is the AP interface with `iw`, the
+OpenWrt radio name (`radio0`) with `wifi_hostapd`.
 `bss[]`: `{ ifname, ssid, bssid, segment, stations }`; `stations` is how many devices are on it.
 
 ### `devices[]` and `offline[]`
@@ -234,7 +258,10 @@ degraded way). The doctor check each one comes from:
 `offline[]`: `{ mac, last_seen, name, ip4, blocked, mdns }` (v1 `last`, `ip`, `md`).
 
 Per-device site lists: config `option per_device_domains '1'` in the `lookout` section, or the
-`features` section. Off by default; the Airtel profile turns it on.
+`features` section. Off by default; the Airtel profile turns it on. `POST op=features` with
+`{"per_device_domains": true|false}` (same key auth as the other writes; anything but a known
+key with a boolean is a 400) stores it (`uci lookout.features`, else `<base>/lookout.conf`) and
+lookoutd applies it on its next tick; the document's `features` shows the value in effect.
 
 ### `dns`, `adblock`
 
@@ -543,3 +570,4 @@ cut to two entries and number series to four, keys reordered for reading, `you` 
 |---|---|---|
 | 1 | before the refactor | Airtel-only document (`v: 1`); still served on `op=state&v=1`. |
 | 2 | 3 (2026-12-07) | This document. |
+| 2 | 3 + 5 integration (2026-12-07) | Fields added, no version change: `features`, `wans[]`, wired `link.port` with `rate_src: "port"`, segment roles. |
