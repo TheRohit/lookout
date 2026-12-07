@@ -15,7 +15,7 @@ report() { echo "check-names: $1"; printf '%s\n' "$2" | sed 's/^/  /'; rc=1; }
 OLDNAME='netdash|NETDASH|(^|[^A-Za-z0-9_])(nd_|ND_)'
 # the script's own name (rename-from-netdash.sh) is fine anywhere
 hits=$(files | grep -vE '^(tests/legacy/|tests/golden/)' |
-  grep -vE '^(docs/plan-generic-openwrt\.md|dev/check-names\.sh|tests/harness/legacy\.lua|tests/unit/golden_test\.lua|tests/unit/rename_test\.lua|tests/unit/api_test\.lua|router/lib/lookout/vendor/airtel/tarball/rename-from-netdash\.sh|dev/mockups/(home|new-views)\.html|router/geo\.bin|docs/.*\.png)$' |
+  grep -vE '^(docs/plan-generic-openwrt\.md|docs/dev-notes\.md|dev/check-names\.sh|tests/harness/legacy\.lua|tests/unit/golden_test\.lua|tests/unit/rename_test\.lua|tests/unit/api_test\.lua|router/lib/lookout/vendor/airtel/tarball/rename-from-netdash\.sh|dev/mockups/(home|new-views)\.html|router/geo\.bin|docs/.*\.png)$' |
   while read -r f; do sed 's/rename-from-netdash//g' "$f" | grep -nIE "$OLDNAME" 2>/dev/null | grep -v 'rename-shim' | sed "s|^|$f:|"; done)
 [ -z "$hits" ] || report "old name outside the rename tooling (mark shims with rename-shim)" "$hits"
 

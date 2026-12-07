@@ -13,8 +13,6 @@ local NORM = {
   { "exec %$BASE/([%w%-]+)%.sh", "exec LOOKOUT_RUN=$RUN $BASE/%1.sh" },
 }
 
-local native = T.readf(T.ROOT .. "/router/lookoutd.lua") ~= nil
-
 local function check(kind, mode, fixture, opts)
   local golden = G.load(T.ROOT .. "/tests/golden/" .. fixture .. "/" .. mode)
   T.ok(next(golden) ~= nil, "golden files exist for " .. fixture .. "/" .. mode)
@@ -28,16 +26,14 @@ end
 for _, mode in ipairs({ "oneshot", "loop" }) do
   -- the reference still produces the golden files (guards the harness and the fixture)
   T.test("legacy reference reproduces golden airtel/" .. mode, function() check("legacy", mode, "airtel") end)
-  if native then
-    T.test("router/lookoutd.lua matches golden airtel/" .. mode .. " (profile pinned)", function()
-      check("native", mode, "airtel", { env = { LOOKOUT_PROFILE = "airtel-aot5222zy" } })
-    end)
-    T.test("router/lookoutd.lua matches golden airtel/" .. mode .. " (profile auto-detected)", function()
-      check("native", mode, "airtel")
-    end)
-  else
-    T.test("router/collector.lua matches golden airtel/" .. mode, function()
-      check("legacy", mode, "airtel", { src = T.ROOT .. "/router/collector.lua" })
-    end)
-  end
+  T.test("router/lookoutd.lua matches golden airtel/" .. mode .. " (profile pinned)", function()
+    check("native", mode, "airtel", { env = { LOOKOUT_PROFILE = "airtel-aot5222zy" } })
+  end)
+  T.test("router/lookoutd.lua matches golden airtel/" .. mode .. " (profile auto-detected)", function()
+    check("native", mode, "airtel")
+  end)
 end
+-- collector.lua is the old entry point, kept as a shim for one release (plan section 2.1)
+T.test("router/collector.lua (shim) runs lookoutd.lua: golden airtel/oneshot", function()
+  check("native", "oneshot", "airtel", { src = T.ROOT .. "/router/collector.lua" })
+end)

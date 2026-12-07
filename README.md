@@ -92,8 +92,8 @@ Light and dark themes, responsive from 360 px phones to wide desktops, and keybo
 
 | File | Role |
 |---|---|
-| `router/lookoutd.lua` | The engine. Samples counters, stations, conntrack and DNS; builds per-device stats, history, events and the "Using now" view; writes `state.json`; queues Turso rows. (`collector.lua` is a shim that starts it.) |
-| `router/lib/lookout/` | `sys.lua` (the only module that touches the OS; replay mode for tests), `config.lua` (environment, UCI, `lookout.conf`, profile, auto-detection), `profiles/` (`generic`, `airtel-aot5222zy`), `vendor/airtel/` (SSH guard, reboot log, DNS watcher, tarball scripts). See `docs/dev-notes.md`. |
+| `router/lookoutd.lua` | The engine's main loop: config, start-up, one 2 s cycle, clean stop. Samples counters, stations, conntrack and DNS through `lib/lookout/probes/`, keeps per-device stats, history, events and the "Using now" view in `lib/lookout/analytics/`, writes `state.json` (`lib/lookout/v1.lua`) and queues Turso rows (`lib/lookout/sync/queue.lua`). (`collector.lua` is a one-release shim that starts it.) |
+| `router/lib/lookout/` | `sys.lua` (the only module that touches the OS; replay mode for tests), `probes/` (read the system), `analytics/` (keep the state), `v1.lua` (the state document), `sync/queue.lua`, `config.lua` (environment, UCI, `lookout.conf`, profile, auto-detection), `profiles/` (`generic`, `airtel-aot5222zy`), `vendor/airtel/` (SSH guard, reboot log, DNS watcher, tarball scripts). See `docs/dev-notes.md`. |
 | `router/httpd.lua` | Tiny per-connection HTTP handler run by busybox `tcpsvd`. Serves `www/` and runs `api.lua` in-process. |
 | `router/api.lua` | JSON API behind an access-key cookie: `state`, `day`, `rename`, `block`, `unblock`, `capture`, `pcap`, `adblock*`. |
 | `router/adblock.sh` | Downloads, filters and applies the block list as a dnsmasq `addn-hosts` file. Reload is a SIGHUP, so DNS never restarts. |
