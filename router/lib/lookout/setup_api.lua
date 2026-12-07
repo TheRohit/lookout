@@ -3,7 +3,7 @@
 --
 -- Runs inside api.lua, as the web server's user (`lookout` on package installs). It never
 -- changes the router: reading is done here, and every step that needs root goes to the collector
--- through the command spool (setup_detect, setup_apply, setup_retry; setupd.lua). The collector
+-- through the command spool (setup_detect, setup_apply, setup_retry, setup_skip; setupd.lua). The collector
 -- writes what it found and how a job is going to <run>/setup/, which this module reads.
 --
 -- Its own files live in <run>/websetup (the web user's, 0700): setup sessions (setupcode.lua),
@@ -25,8 +25,16 @@ local M = {}
 M.MAX_BODY = 16384
 local NULLQ = '"' .. SETUP.NULL .. '"'
 
--- JSON with setup.NULL written as null (luci.jsonc cannot put a null inside a table)
-function M.encode(o) return (json.stringify(o):gsub(NULLQ:gsub("%p", "%%%0"), "null")) end
+-- JSON with setup.NULL written as null (luci.jsonc cannot put a null inside a table).
+-- luci.jsonc also writes a table it meets a second time as null (the report's caps share each
+-- check's `install` offer), so the answer is copied into a tree first.
+local function tree(v, d)
+  if type(v) ~= "table" or d > 32 then return v end
+  local o = {}
+  for k, x in pairs(v) do o[k] = tree(x, d + 1) end
+  return setmetatable(o, getmetatable(v))
+end
+function M.encode(o) return (json.stringify(tree(o, 0)):gsub(NULLQ:gsub("%p", "%%%0"), "null")) end
 
 local function pct(s) return (tostring(s):gsub("[^%w%-%._~]", function(c) return string.format("%%%02X", c:byte()) end)) end
 local function cookie_val(name)
@@ -84,6 +92,11 @@ function M.netdevs(ws, inv)
 end
 
 -- what the wizard shows after apply (step 7): each item { ok (NULL: does not apply), value, hint }
+local function rate(bps)
+  bps = tonumber(bps) or 0
+  if bps >= 1e6 then return ("%.1f Mb/s"):format(bps / 1e6) end
+  return ("%d kb/s"):format(math.floor(bps / 1e3 + .5))
+end
 function M.firstdata(cfg, inv, job, completed)
   local run = cfg.run_dir
   local st = sys.loadjson(run .. "/state.json", nil) or {}
@@ -102,7 +115,7 @@ function M.firstdata(cfg, inv, job, completed)
   local r = {
     elapsed_s = el,
     wan = ap and { ok = SETUP.NULL, value = "No internet link on an access point", hint = SETUP.NULL }
-          or ((wan.down_bps or wan.up_bps) and item(true, ("%.1f Mb/s down, %.1f Mb/s up"):format((wan.down_bps or 0) / 1e6, (wan.up_bps or 0) / 1e6))
+          or ((wan.down_bps or wan.up_bps) and item(true, rate(wan.down_bps) .. " down, " .. rate(wan.up_bps) .. " up")
           or item(false, "Waiting for internet counters", "No traffic on the internet interface yet.")),
     devices = #devs > 0 and item(true, #devs .. (#devs == 1 and " device found" or " devices found")) or item(false, "Looking for devices", "No devices seen yet."),
     wifi = nradio == 0 and { ok = SETUP.NULL, value = "No Wi-Fi on this router", hint = SETUP.NULL }
@@ -251,14 +264,21 @@ function M.handle(x)
     local function jobfile(id) return sys.loadjson(SD .. "/job-" .. id .. ".json", nil) end
     local function valid_job(id) return type(id) == "string" and id:match("^%x+$") and #id >= 8 and #id <= 32 and id or nil end
     if method == "POST" then
-      if body.retry then
+      if body.retry or body.skip then
         local id = valid_job(body.job)
         if not id then return reply("400 Bad Request", { error = "job" }) end
-        local sp = submit("setup_retry", { job = id })
+        local j = jobfile(id) or { steps = {} }
+        if body.skip then   -- the same check the collector makes, so the page hears it now
+          for _, s in ipairs(j.steps or {}) do
+            if s.status == "failed" and SETUP.REQUIRED[s.id] then return reply("409 Conflict", { error = "required", step = s.id }) end
+          end
+        end
+        local sp = submit(body.skip and "setup_skip" or "setup_retry", { job = id })
         if not sp then return reply("503 Service Unavailable", { error = "collector not reachable" }) end
         sys.writef(WS .. "/job-" .. id, sp)
-        local j = jobfile(id) or { steps = {} }
-        for _, s in ipairs(j.steps or {}) do if s.status == "failed" then s.status, s.detail = "pending", SETUP.NULL end end
+        for _, s in ipairs(j.steps or {}) do
+          if s.status == "failed" then s.status, s.detail = body.skip and "skipped" or "pending", SETUP.NULL end
+        end
         return reply("200 OK", { job = id, done = false, ok = false, steps = j.steps or {} })
       end
       local d, e = draft_of(body.draft)
@@ -286,6 +306,12 @@ function M.handle(x)
       return reply("200 OK", { done = true, ok = false, steps = (j or {}).steps or {}, error = res.error })
     end
     if not j then return reply("200 OK", { done = false, ok = false, steps = {} }) end
+    -- a retry or "continue without it" the collector has not taken yet: the job file still shows
+    -- the last run, which is not the answer the page is waiting for
+    if j.done and SPOOL.pending(RUN, sp) then
+      for _, s in ipairs(j.steps or {}) do if s.status == "failed" then s.status, s.detail = "pending", SETUP.NULL end end
+      j.done, j.ok, j.error = false, false, nil
+    end
     local cookies
     if j.done and j.ok then
       -- the browser that ran setup is signed in to the dashboard (plan 16.2); the setup session ends
@@ -304,6 +330,7 @@ function M.handle(x)
     local id = (sys.readf(WS .. "/last-job") or ""):match("^%x+")
     local j = id and sys.loadjson(SD .. "/job-" .. id .. ".json", nil) or nil
     local completed = tonumber(S.get(st, "setup", "completed") or "")
+    sys.touch(RUN .. "/viewer")   -- someone is looking: the collector builds state.json again (as for the dashboard)
     return reply("200 OK", M.firstdata(cfg, inv, j, completed))
   end
 

@@ -49,6 +49,12 @@ T.test("_listen: an interface with no address is reported, not guessed", functio
   T.ok(not o2:find(":8099", 1, true), "no address printed")
 end)
 
+T.test("_listen: a device name (the wizard's \"Use as\" on a port) gives that device's address", function()
+  local d = base(CONF:gsub("list listen '127.0.0.1'\n\tlist listen '::1'", "list listen 'lo'"))
+  local o, rc = cli(d, "_listen")
+  T.eq(rc, 0); T.eq(o, "127.0.0.1:8099\n")
+end)
+
 T.test("setup code: created once, mode 600, shown, reset; state edited in place", function()
   local d = base()
   local tok = d .. "/data/setup-token"

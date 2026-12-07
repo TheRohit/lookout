@@ -432,9 +432,14 @@ class Setup:
                     'dns_now': 'dns_restart' in consents and when in (None, 'now')}
         return 200, {'job': self.job['id']}
 
-    def apply_status(self, job_id, retry=False):
+    def apply_status(self, job_id, retry=False, skip=False):
         j = self.job
         if not j or j['id'] != job_id: return 404, {'error': 'no such job'}
+        if skip:   # as setup.skip: optional failed steps are left out; settings, storage and the password cannot be
+            if any(s['status'] == 'failed' and s['id'] in ('write_config', 'data_dir', 'password') for s in j['steps']):
+                return 409, {'error': 'required'}
+            for s in j['steps']:
+                if s['status'] == 'failed': s['status'] = 'skipped'; s['detail'] = 'Left out: ' + (s['detail'] or 'it failed')
         if retry:
             j['t0'] = time.time() - .7 * sum(1 for s in j['steps'] if s['status'] == 'ok')
             for s in j['steps']:
@@ -471,7 +476,7 @@ class Setup:
         item = lambda at, value, hint=None, wait=None: {'ok': True, 'value': value, 'hint': None} if t > at else {'ok': False, 'value': wait, 'hint': hint if t > 60 else None}
         dns_on = s['dns']['logging'] or j.get('dns_now')
         return {'elapsed_s': int(t),
-                'wan': {'ok': None, 'value': 'No internet link on an access point', 'hint': None} if ap else item(1.5, '18.4 Mb/s down, 0.9 Mb/s up', 'No traffic on the internet interface yet.', 'Waiting for internet counters'),
+                'wan': {'ok': None, 'value': 'No internet link on an access point', 'hint': None} if ap else item(1.5, '18.4 Mb/s down, 920 kb/s up', 'No traffic on the internet interface yet.', 'Waiting for internet counters'),
                 'devices': item(3, f"{s['devices']} devices found", 'No devices seen yet.', 'Looking for devices'),
                 'wifi': {'ok': None, 'value': 'No Wi-Fi on this router', 'hint': None} if not s['radios'] else item(4, f"{s['wifi_devices']} Wi-Fi devices on {s['radios']} radios", 'No Wi-Fi devices read yet.', 'Reading Wi-Fi devices'),
                 'dns': {'ok': None, 'value': 'DNS runs on the main router', 'hint': None} if ap else item(6, 'First lookup: connectivitycheck.gstatic.com', 'No lookups yet. Is query logging on?', 'Waiting for the first DNS lookup') if dns_on else
@@ -512,6 +517,7 @@ def route(h, setup, method, path, query, body_fn, dash_ok):
     if name == 'apply' and method == 'POST':
         b = body_fn() or {}
         if b.get('retry'): return h.j(*setup.apply_status(b.get('job'), retry=True))
+        if b.get('skip'): return h.j(*setup.apply_status(b.get('job'), skip=True))
         return h.j(*setup.apply(b))
     if name == 'apply':
         c, o = setup.apply_status(q('job'))

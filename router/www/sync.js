@@ -93,7 +93,7 @@ async function save() {
   try {
     const r = await L.api('sync_apply', { sink: d, token: Y.tok || undefined, consents: Y.consent === true ? ['sync_migrate'] : [] });
     if (r.need_consent) { Y.consent = 'ask'; Y.msg = ['slow', r.detail]; }
-    else { Y.msg = ['ok', r.token ? 'Saved. Copy the token below now. It is shown only once.' : 'Saved. Sending starts within a minute.']; Y.made = r.token || null; Y.tok = ''; Y.consent = false;
+    else { Y.msg = ['ok', r.token ? 'Saved. Copy the token below now. It is shown only once.' : d.enabled ? 'Saved. Sending starts within a minute.' : 'Saved. It is off, so nothing is sent.']; Y.made = r.token || null; Y.tok = ''; Y.consent = false; Y.test = null;
       L.toast(`Saved ${d.label}`); Y.sel = d.id; Y.v = null; await load(); }
   } catch (e) { if (e.message !== 'key') Y.msg = ['bad', errTxt(e)]; }
   Y.busy = ''; paint(true);

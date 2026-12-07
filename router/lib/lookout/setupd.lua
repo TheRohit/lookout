@@ -5,6 +5,7 @@
 --   setup_detect {}                              run the doctor again and rebuild the inventory
 --   setup_apply  { job, draft, consents, schedule }   plan again from this side, then run the steps
 --   setup_retry  { job }                         run the failed steps of that job again
+--   setup_skip   { job }                         leave the failed optional steps out and finish
 --
 -- Files (all under <run>/setup, root:lookout 0750 on package installs, so the web server reads
 -- them and cannot write them): inventory.json (setup.inventory) and job-<id>.json (what
@@ -19,7 +20,7 @@
 --
 --   paths(cfg) -> { dir, inventory, sched, baseline, backup, key, token, web_group }
 --   step_ctx(cfg, base, run, draft, probes, report, progress) -> the context setup.run_job takes
---   handlers(ctx) -> { setup_detect, setup_apply, setup_retry }
+--   handlers(ctx) -> { setup_detect, setup_apply, setup_retry, setup_skip }
 --     ctx = { cfg, base, run, report = fn, probes = fn, refresh = fn }
 --   serve(ctx) -> "restart" | "stop" | "running" (another collector has the pid file)
 --   due(paths, probes, now)                       the 04:00 dnsmasq restart, when it is time
@@ -76,6 +77,14 @@ function M.handlers(ctx)
   local p = M.paths(cfg)
   local inv
   local jobs = {}
+  -- jobs live in this process only: a job file still open from before a restart can never finish
+  for _, f in ipairs(sys.ls(p.dir) or {}) do
+    local j = f:match("^job%-%x+%.json$") and sys.loadjson(p.dir .. "/" .. f, nil)
+    if type(j) == "table" and j.done == false then
+      j.done, j.ok, j.error = true, false, "restarted"
+      sys.writef(p.dir .. "/" .. f, json.stringify(j))
+    end
+  end
   local function inventory(fresh)
     if inv and not fresh then return inv end
     inv = SETUP.inventory({ cfg = cfg, probes = ctx.probes(), report = ctx.report(), base = ctx.base })
@@ -115,10 +124,25 @@ function M.handlers(ctx)
     writejob(p, j.job)
     return run(j)
   end
+  -- a job lives in memory (it holds the password until it runs); after a restart the page is told
+  -- through the job file, and applies again
+  local function lost(id)
+    prepdir(p)
+    sys.writef(p.dir .. "/job-" .. id .. ".json", json.stringify({ done = true, ok = false, steps = {}, error = "restarted" }))
+    return nil, "no such job (lookout restarted since; apply again)"
+  end
   function H.setup_retry(a)
     local j = jobs[a.job]
-    if not j then return nil, "no such job (lookout restarted since; apply again)" end
+    if not j then return lost(a.job) end
     SETUP.retry(j.job)
+    writejob(p, j.job)
+    return run(j)
+  end
+  function H.setup_skip(a)
+    local j = jobs[a.job]
+    if not j then return lost(a.job) end
+    local ok, why = SETUP.skip(j.job)
+    if not ok then return nil, why end
     writejob(p, j.job)
     return run(j)
   end

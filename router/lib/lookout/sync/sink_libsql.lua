@@ -127,10 +127,22 @@ local function conn(s, token, run)
 end
 M.conn = conn
 
+-- libsql.lua's reason codes, in words for the Test button
+local WHY = { no_answer = "no answer from that address", bad_url = "the address is not valid", bad_answer = "the answer was not from a database",
+              not_configured = "it is not set up", no_url = "there is no address" }
+local function words(why)
+  why = tostring(why)
+  local code = tonumber(why:match("^http_(%d+)$") or "")
+  if code == 401 or code == 403 then return "the token was refused (HTTP " .. code .. ")" end
+  if code then return "the server answered HTTP " .. code end
+  return WHY[why] or why
+end
+M.words = words
+
 function M.test(s, token, run)
   local c = conn(s, token, run)
   local rows, why = LS.execute(c, "SELECT 1")
-  if not rows then return { ok = false, detail = "Couldn't reach the database: " .. tostring(why) .. ". Check the address and the token." } end
+  if not rows then return { ok = false, detail = "Couldn't reach the database: " .. words(why) .. ". Check the address and the token." } end
   local info, why2 = LS.inspect(c)
   if not info then return { ok = false, detail = "Connected, but couldn't list the tables: " .. tostring(why2) .. ". Check that the token can read the database." } end
   local layout = info.layout == 0 and "none" or info.layout >= 2 and "current" or "old"

@@ -170,7 +170,7 @@ function M.run(ctx)
   -- hosts
   local hd = det_of(dets, "hosts")
   local n4 = hd.score > 0 and #(safe(probes.hosts.neighbours, probes.hosts, { family = 4 }) or {}) or 0
-  add(from_detect("hosts.neigh", "lan", hd, probes.hosts.SRC, n4))
+  add(from_detect("hosts.neigh", "lan", hd, probes.hosts.SRC, n4 == 1 and "1 device" or (n4 .. " devices")))
   local leases = safe(probes.hosts.leases, probes.hosts) or {}
   local srcs, seen = {}, {}
   for _, l in ipairs(leases) do if l.hostname and l.source and not seen[l.source] then seen[l.source] = true; srcs[#srcs + 1] = l.source end end

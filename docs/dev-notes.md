@@ -679,7 +679,7 @@ card with the guided set-up; keep the parsers.
   mock), `plan`, the steps and `run_job`.
 - `setupd.lua`: the collector side. `serve` is setup mode (no sampling; answers the spool once a
   second; returns "restart" after the last step and lookoutd re-executes itself in place, same
-  pid). `handlers` serve `setup_detect`, `setup_apply`, `setup_retry` in both modes. `due` runs the
+  pid). `handlers` serve `setup_detect`, `setup_apply`, `setup_retry`, `setup_skip` in both modes. `due` runs the
   04:00 dnsmasq restart from `<keydir>/scheduled.json` (no cron). `health` compares the doctor
   report with `<keydir>/baseline.json` (saved by the restart step) for `state.health[]`.
 - `setup_api.lua`: `/api/setup/*`, inside api.lua (`SCRIPT_NAME=/api/setup` + `PATH_INFO`). Reads
@@ -732,8 +732,65 @@ install <pkg>`, checked by the file the package provides), `fw_table` (`fw:sync(
   web server is not restarted by apply).
 - `lookout setup`'s interactive mode has no automated test (no terminal in the test images).
 - Health items not done: `iface_missing`, `iface_new`, `dns_silent`, `storage_full`.
-- Not run against a real browser on the real backend (the smokes drive the API with curl:
-  `dev/openwrt-test/wizard.lua`), and not on real hardware.
+- Not run on real hardware (see the real-browser run below for the container).
+
+### Real-browser run on the real backend (25.12.6 container)
+
+The package installed in a `lookout-test:25.12.6` container (web server as `lookout`), port
+8080 forwarded to the host, `setup.html` driven with agent-browser from claim to the dashboard,
+then Settings → Cloud sync. Screenshots (dark, 1440 and 390): `dev/shots-real-setup/`
+(gitignored). The container has one port (eth0, behind docker's NAT); a second docker network
+gave it eth1 for the "Use as" path. Found and fixed:
+
+- `luci.jsonc` writes a table it meets a second time as `null`: every `caps.*.install` offer
+  (the same table as the check's `install`) reached the page as `null`, so Features showed
+  "Not available" for packages step 1 offered to install. `setup_api.encode` copies the answer
+  into a tree first. Anything else that encodes a shared table with `sys.json` has the same trap.
+- tcpdump-mini on 25.12 installs `/usr/bin/tcpdump`; the install step only looked in
+  `/usr/sbin` and reported a failure after a good install. It now checks both and asks the
+  package manager.
+- A failed step left `restart` pending, so `GET apply` never said `done` and the page spun on
+  "Applying…" for ever. `job_public` now treats a finished run as done; "Continue without them"
+  is a real action (`setup_skip`, spool + `setup.skip`: optional steps only; settings, data
+  folder and password cannot be left out, 409 `required`), not a page-only jump that left setup
+  `in_progress`.
+- Right after a retry or skip, `GET apply` read the previous run's file and the page stopped
+  polling. While the spool request is not yet taken (`spool.pending`) the answer is "running".
+- Jobs live in the collector's memory: after a restart the page polled a job that could never
+  finish. setupd marks open job files `error: "restarted"` at start (and on retry/skip of an
+  unknown job); the page goes back to Review and says so. A reload during apply now resumes
+  polling the saved job.
+- The proposal names `lan` even when the router has no such network; with a port added by
+  "Use as", Privacy showed it unchecked and Review listed "lan" while validation passed. The
+  listen list follows the networks in the draft (`fixListen`), and validation ignores names
+  that are not in it.
+- `server.listen` can be a device name (`eth1` from "Use as"); `lookout _listen` only resolved
+  netifd interfaces and the web server did not start. It now falls back to the device's address.
+- Step 7 never filled in: the collector skips `state.json` when nobody is viewing and the
+  firstdata poll did not touch `<run>/viewer`. It does now. "Open dashboard" also unlocks after
+  two minutes (a network with no devices yet never fills in).
+- Wording and layout: "11 workings", "Checked in 0.0 s", "1 devices" (doctor text; the goldens
+  keep "N devices"), "rewritten roughly every 6605 days", "eth0 (undefined)" on Review (real WAN
+  rows can have no `kind`), "One step failed" for two, an empty Local networks card, the Install
+  button styled as disabled (`.su .ckr .sm` matched the `btn2 sm` button), long step details
+  overflowing at 390 px, the map download failure quoting CLI flags, firstdata "0.0 Mb/s",
+  the libsql Test answer showing the code `no_answer`, Cloud sync keeping a failed Test card
+  after a good save and saying "Sending starts" for a destination saved switched off.
+
+Still open from that run (not fixed):
+
+- The map download fails until a release publishes `geo.bin.sha256` (the wizard says so now).
+- In the container `nft` cannot run (no netlink privilege), so "firewall table" fails there;
+  "Continue without them" is the way through. Not a bug, but the wizard cannot tell "this
+  container/firmware forbids it" from a real failure.
+- Changing `server.listen` takes effect when lookout restarts; on a real router the browser
+  that ran setup may lose the page if it was on a network that is no longer listed.
+- The Review step offers "Install tcpdump-mini" from a fresh detect; after a lost job the
+  page re-plans from the router as it now is (fine), but steps that worked are run again
+  (settings, data folder, password: idempotent).
+- Cloud sync: a failed save shows the same text twice (the Test card and the red line).
+- The full-page screenshots catch the sticky action bar mid-page; a capture artefact, not a
+  layout bug.
 
 ## Phase 11: sync sinks
 

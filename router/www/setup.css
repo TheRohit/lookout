@@ -211,11 +211,11 @@ nd-r{transition:filter .15s}
 .su .ckr:first-child{border-top:0}
 .su .ckr > .gl{margin-top:2px}
 .su .ckr .lb{font-weight:500}
-.su .ckr .sm{color:var(--t2); text-wrap:pretty; min-width:0}
+.su .ckr > .sm{color:var(--t2); text-wrap:pretty; min-width:0}
 .su .ckr .sm .cmd{margin-top:6px; display:flex; width:max-content}
 .su .ckr .sm .hint{display:block; color:var(--t3); font-size:var(--fs-cap); line-height:18px; margin-top:2px}
 .su .ckr .ac{display:flex; gap:var(--s2); justify-content:flex-end}
-.su .ckr .sm{max-width:62ch}
+.su .ckr > .sm{max-width:62ch}
 /* install offer inside a check row */
 .su .inst{display:flex; flex-wrap:wrap; align-items:center; gap:var(--s1) var(--s3); margin-top:var(--s2)}
 .su .inst small{color:var(--t2); font-size:var(--fs-cap); line-height:18px}
@@ -313,7 +313,7 @@ nd-r{transition:filter .15s}
 .su .bl li{display:grid; grid-template-columns:18px minmax(0,1fr); gap:var(--s3); align-items:start}
 .su .bl li > :first-child{margin-top:2px}
 .su .bl .bdot{width:6px; height:6px; border-radius:50%; background:var(--t3); margin:8px 0 0 5px}
-.su .bl li small{display:block; color:var(--t2); font-size:var(--fs-cap); line-height:18px}
+.su .bl li small{display:block; color:var(--t2); font-size:var(--fs-cap); line-height:18px; overflow-wrap:anywhere}
 .su .bl li .err-t{margin-top:2px}
 .su .ask{display:grid; gap:var(--s3)}
 .su .ask .opts{display:flex; flex-wrap:wrap}
@@ -369,7 +369,7 @@ nd-r{transition:filter .15s}
   .su .whead .sub{font-size:var(--fs-body)}
   .su .ckr{grid-template-columns:18px minmax(0,1fr) auto}
   .su .ckr .lb{grid-column:2}
-  .su .ckr .sm{grid-column:2; grid-row:2}
+  .su .ckr > .sm{grid-column:2; grid-row:2}
   .su .ckr .ac{grid-column:3; grid-row:1 / span 2; align-self:start}
   .su .ckr .dt{grid-column:1 / -1}
   .su .ckr.sk{grid-template-columns:18px minmax(0,1fr)}

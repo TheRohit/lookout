@@ -19,7 +19,7 @@ M.TEXT = {
     no_lan = { summary = "No local network found. Add it in Settings." },
   },
   ["hosts.neigh"] = {
-    ok = { summary = "Reading the neighbour table: %s devices." },
+    ok = { summary = "Reading the neighbour table: %s." },
     no_proc_net_arp = { summary = "The neighbour table cannot be read, so devices are not listed." },
   },
   ["hosts.leases"] = {

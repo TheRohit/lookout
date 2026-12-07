@@ -248,8 +248,23 @@ T.test("steps: a failed step holds the restart back; retry runs both again", fun
   T.eq(st.data_dir.status, "failed"); T.eq(st.restart.status, "pending")
   T.ok(not ctx.restart)
   T.eq(require("lookout.config").load({ base = b, quick = true }).setup_state, "in_progress")
+  local pub = SETUP.job_public(job)
+  T.eq(pub.done, true, "the waiting restart does not keep the job open"); T.eq(pub.ok, false)
+  T.eq(select(2, SETUP.skip(job)), "required", "the data folder cannot be left out")
+  T.eq(st.data_dir.status, "failed")
   SETUP.retry(job)
   T.eq(st.data_dir.status, "pending"); T.eq(st.restart.status, "pending")
+end)
+
+T.test("steps: Continue without it leaves the failed optional step out and lets the restart run", function()
+  local job = SETUP.run_job({ steps = { { id = "install:dropbear", status = "pending" }, { id = "restart", status = "pending" } } }, {})
+  T.eq(job.steps[1].status, "failed"); T.eq(job.steps[2].status, "pending")
+  T.eq(SETUP.job_public(job).done, true)
+  T.ok(SETUP.skip(job))
+  T.eq(job.steps[1].status, "skipped"); T.ok(job.steps[1].detail:match("^Left out: "))
+  T.eq(job.steps[2].status, "pending")
+  local pub = SETUP.job_public(job)
+  T.eq(pub.done, false, "the restart runs next"); T.eq(pub.ok, false)
 end)
 
 T.test("install step: only packages on the list", function()
@@ -540,4 +555,14 @@ T.test("api: the setup gate reads the settings file, not the collector's config.
   T.writef(b .. "/lookout.conf", (T.readf(b .. "/lookout.conf"):gsub("option state 'complete'", "option state 'new'")))
   local out = T.sh("env -i PATH=$PATH LOOKOUT_BASE=" .. q(b) .. " REQUEST_METHOD=GET QUERY_STRING=op=doctor HTTP_COOKIE=lookout_key=k3y-0123456789 lua " .. q(T.ROOT .. "/router/api.lua"))
   T.ok(out:match("^Status: 403"), out)
+end)
+
+T.test("setup api JSON: a table the answer holds twice is written both times (caps share a check's install offer)", function()
+  local API = require "lookout.setup_api"
+  local offer = { pkg = "tcpdump-mini", allowed = true, restarts = {} }
+  local o = json.parse(API.encode({ checks = { { id = "capture.tool", install = offer } }, caps = { capture = { ok = false, install = offer, fix_text = SETUP.NULL } } }))
+  T.eq(o.checks[1].install.pkg, "tcpdump-mini")
+  T.eq(o.caps.capture.install.pkg, "tcpdump-mini")
+  T.eq(o.caps.capture.install.allowed, true)
+  T.eq(o.caps.capture.fix_text, nil)
 end)

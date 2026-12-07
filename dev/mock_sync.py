@@ -146,7 +146,7 @@ def route(op, body, features, ndev):
         sink.setdefault('legacy', False); sink.setdefault('src', 'file'); sink.setdefault('interval', 3600); sink.setdefault('enabled', True)
         if cur: S['sinks'][S['sinks'].index(cur)] = sink
         else: S['sinks'].append(sink)
-        return 200, {'ok': True, 'detail': 'Saved. Sending starts within a minute.', 'token': made}
+        return 200, {'ok': True, 'detail': 'Saved. Sending starts within a minute.' if sink.get('enabled') else 'Saved. It is off, so nothing is sent.', 'token': made}
     if op == 'sync_remove':
         c = find((body or {}).get('id') or '')
         if not c: return 400, {'ok': False, 'detail': 'That destination no longer exists. Reload the page.'}

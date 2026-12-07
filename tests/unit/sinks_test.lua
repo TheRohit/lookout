@@ -535,3 +535,11 @@ T.test("e2e: lookoutd (replay, generic fixture) queues for two sinks at their le
   T.ok(#json.parse(ctl(LIBURL, "/_query", json.stringify({ sql = "SELECT ts FROM router", args = {} }))).rows >= 1, "router rows in the database")
   G.cleanup(r)
 end)
+
+T.test("libsql Test button: reason codes in words", function()
+  local SL = require "lookout.sync.sink_libsql"
+  T.eq(SL.words("no_answer"), "no answer from that address")
+  T.eq(SL.words("http_401"), "the token was refused (HTTP 401)")
+  T.eq(SL.words("http_500"), "the server answered HTTP 500")
+  T.eq(SL.words("step 2: no such table"), "step 2: no such table")
+end)

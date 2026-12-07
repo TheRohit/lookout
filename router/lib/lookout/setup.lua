@@ -4,7 +4,7 @@
 -- apply steps.
 --
 -- Root work happens only in the collector, through the command spool (spool.lua) with a fixed
--- list of actions: setup_detect, setup_apply, setup_retry. A draft is checked field by field by
+-- list of actions: setup_detect, setup_apply, setup_retry, setup_skip. A draft is checked field by field by
 -- clean_draft() on both sides of the spool; no text from a request reaches a shell. Packages come
 -- from INSTALL_ALLOW only, by name, with the package manager's own commands.
 --
@@ -543,7 +543,8 @@ function M.job_public(job)
   local done, ok = true, true
   local steps = {}
   for _, s in ipairs(job.steps) do
-    if s.status == "pending" or s.status == "running" then done = false end
+    -- once run_job is through, a step still pending is the restart waiting for a failed step
+    if s.status == "running" or (s.status == "pending" and not job.done) then done = false end
     if s.status == "failed" then ok = false end
     steps[#steps + 1] = { id = s.id, text = s.text, status = s.status, detail = s.detail or M.NULL }
   end
@@ -593,13 +594,20 @@ function STEP.password(ctx)
   return "ok", p and "Password set; setup code deleted." or "Current password kept."
 end
 local INSTALL = { apk = "apk update >/dev/null 2>&1; apk add %s", opkg = "opkg update >/dev/null 2>&1; opkg install %s" }
-local PROVIDES = { ["tcpdump-mini"] = "/usr/sbin/tcpdump", iw = "/usr/sbin/iw", ["ca-bundle"] = "/etc/ssl/certs/ca-certificates.crt", ["block-mount"] = "/sbin/block" }
+-- what each package puts on the router (25.12's apk packages moved tcpdump to /usr/bin)
+local PROVIDES = { ["tcpdump-mini"] = { "/usr/sbin/tcpdump", "/usr/bin/tcpdump" }, iw = { "/usr/sbin/iw", "/usr/bin/iw" },
+                   ["ca-bundle"] = { "/etc/ssl/certs/ca-certificates.crt" }, ["block-mount"] = { "/sbin/block", "/usr/sbin/block" } }
+local function provided(pkg) for _, p in ipairs(PROVIDES[pkg] or {}) do if sys.exists(p) then return true end end end
+local function pkg_installed(mgr, pkg)
+  if mgr == "apk" then return sys.sh("apk info -e " .. pkg):match("%S") ~= nil end
+  return sys.sh("opkg status " .. pkg):match("Status:.-installed") ~= nil
+end
 function STEP.install(ctx, pkg)
   if not ALLOW[pkg] then return "failed", "Not on the list of packages lookout installs." end
   local mgr = pkgmgr()
   if not mgr then return "failed", "No package manager." end
   local out = sys.run(INSTALL[mgr]:format(pkg) .. " 2>&1")
-  if PROVIDES[pkg] and sys.exists(PROVIDES[pkg]) then return "ok", pkg .. " installed." end
+  if provided(pkg) or pkg_installed(mgr, pkg) then return "ok", pkg .. " installed." end
   local last = (out:match("([^\n]+)\n*$") or ""):sub(1, 200)
   return "failed", mgr .. " could not install " .. pkg .. (last ~= "" and (": " .. last) or ".") .. " Nothing else was changed."
 end
@@ -613,7 +621,10 @@ end
 function STEP.download_geo(ctx)
   local out = sys.run("LOOKOUT_BASE='" .. ctx.base .. "' lua '" .. ctx.base .. "/cli.lua' geo update 2>&1")
   if out:match("saved") or out:match("verified") or sys.exists(ctx.draft.storage.data_dir .. "/geo.bin") then return "ok", "Map data downloaded, checksum verified." end
-  return "failed", "The download did not finish: " .. ((out:match("lookout: ([^\n]+)") or out:match("([^\n]+)\n*$") or "no answer"):sub(1, 160))
+  local why = (out:match("lookout: ([^\n]+)") or out:match("([^\n]+)\n*$") or "no answer"):sub(1, 160)
+  -- the CLI's own advice (--sha256, --no-verify) is for a person at the shell, not for this page
+  if why:match("^no checksum") then return "failed", "The map data has no published checksum yet, so it was not downloaded. Try again later from Settings." end
+  return "failed", "The download did not finish: " .. why
 end
 function STEP.download_adblock(ctx)
   local d = ctx.draft.storage.data_dir
@@ -679,6 +690,21 @@ function M.run_job(job, ctx)
     elseif s.status == "failed" then failed = true end
   end
   job.done = true
+  return job
+end
+
+-- "Continue without it": the failed steps are marked skipped and the restart that waited for them
+-- runs. Only optional steps can be left out; settings, the data folder and the password cannot.
+M.REQUIRED = { write_config = true, data_dir = true, password = true }
+function M.skip(job)
+  for _, s in ipairs(job.steps) do
+    if s.status == "failed" and M.REQUIRED[s.id] then return nil, "required" end
+  end
+  for _, s in ipairs(job.steps) do
+    if s.status == "failed" then s.status, s.detail = "skipped", "Left out: " .. tostring(s.detail or "it failed")
+    elseif s.id == "restart" and s.status == "pending" then s.detail = nil end
+  end
+  job.done = false
   return job
 end
 

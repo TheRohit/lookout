@@ -135,9 +135,12 @@ local function addrs_of(seg)
     local ip = (sys.sh("uci -q get network." .. seg .. ".ipaddr"):match("(%d+%.%d+%.%d+%.%d+)"))
     if ip and present4(ip) then out[#out + 1] = ip end
   end
-  if #out == 0 and seg == "lan" then
-    local ip = sys.sh("ip -4 addr show dev br-lan"):match("inet (%d+%.%d+%.%d+%.%d+)/")
-    if ip then out[#out + 1] = ip end
+  -- a device name (the setup wizard's "Use as" on a port: eth1, br-lan), then br-lan for "lan"
+  for _, dev in ipairs({ seg, seg == "lan" and "br-lan" or nil }) do
+    if #out > 0 then break end
+    if sys.exists("/sys/class/net/" .. dev) then
+      for ip in sys.sh("ip -4 addr show dev " .. dev):gmatch("inet (%d+%.%d+%.%d+%.%d+)/") do out[#out + 1] = ip end
+    end
   end
   return out
 end

@@ -31,6 +31,9 @@ vendor profile.
 - Existing installs (the Airtel bundle, early packages) are marked set up and never see the
   wizard; the settings file carries a version for later migrations.
 - Settings → Setup opens the wizard at a step; the health banner's Fix links do the same.
+- When an optional apply step fails (a package, the firewall table, the map download), "Continue
+  without it" leaves it out and finishes setup; a reload or a lookout restart during apply is
+  picked up instead of spinning.
 - `lookout` command: `status`, `doctor`, `setup`, `key`, `url`, `logs`, `config`, `geo update`,
   `version`.
 

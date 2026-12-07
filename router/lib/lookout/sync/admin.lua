@@ -257,7 +257,7 @@ function M.apply(cfg, body)
   local ok, err = SINKS.save(cfg, s, token)
   if not ok then return { ok = false, detail = err } end
   sys.writef(cfg.run_dir .. "/sync.reload", "1")
-  return { ok = true, detail = "Saved. Sending starts within a minute.", token = made }
+  return { ok = true, detail = s.enabled and "Saved. Sending starts within a minute." or "Saved. It is off, so nothing is sent.", token = made }
 end
 
 function M.remove(cfg, body)

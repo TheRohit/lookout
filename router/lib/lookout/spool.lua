@@ -17,6 +17,7 @@
 --   validate(action, args) -> clean | nil, why    same rules on both sides
 --   submit(run, action, args) -> id | nil, why    web server side
 --   result(run, id) -> { id, action, ok, error, result, ts } | nil
+--   pending(run, id) -> true while the request waits for the collector (not yet taken)
 --   take(run) -> { { id, action, args } }, rejected   collector side; deletes what it read
 --   process(run, handlers) -> n                take, run handlers[action](args, req), record results
 --   prune(run)                                 drop results older than KEEP_S
@@ -227,6 +228,7 @@ M.ACTIONS = {
   setup_detect = {},
   setup_apply = { job = "job", draft = "draft", consents = "consents?", schedule = "schedule?" },
   setup_retry = { job = "job" },
+  setup_skip = { job = "job" },
   -- remote access (lib/lookout/remote/handlers.lua): long work runs as a background job
   remote_apply = { kind = "rkind", options = "ropts?", consents = "rconsents?", token = "secret?", hostname = "hostname?" },
   remote_job = { kind = "rkind", verb = "rverb", uninstall = "bool?", hostname = "hostname?" },
@@ -286,6 +288,12 @@ function M.result(run, id)
   if not validid(id) then return nil end
   local _, done = dirs(run)
   return sys.loadjson(done .. "/" .. id .. ".json", nil)
+end
+
+-- Is the request still waiting for the collector (not yet taken)?
+function M.pending(run, id)
+  if not validid(id) then return false end
+  return sys.exists(dirs(run) .. "/" .. id .. ".json")
 end
 
 -- Collector side: read and delete pending requests, oldest first. Returns the valid requests
