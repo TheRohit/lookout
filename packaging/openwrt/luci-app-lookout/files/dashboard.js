@@ -38,7 +38,7 @@ return view.extend({
 	render: function() {
 		return E('div', { 'class': 'cbi-map' }, [
 			E('h2', {}, _('lookout')),
-			E('div', { 'class': 'cbi-map-descr' }, _('Devices, apps, Wi-Fi and history for this network, in lookout\'s own dashboard. The button signs you in there with your LuCI login; the code it uses works once, for one minute.')),
+			E('div', { 'class': 'cbi-map-descr' }, _('Devices, apps, Wi-Fi and history for this network, in lookout\'s own dashboard. The button signs you in there with your LuCI login.')),
 			E('div', { 'class': 'cbi-section' }, [
 				E('button', { 'class': 'cbi-button cbi-button-action', 'click': ui.createHandlerFn(this, open) }, _('Open the lookout dashboard'))
 			])

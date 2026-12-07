@@ -374,7 +374,7 @@ function M.enrich(report, inv)
     local p = FIXPKG[c.id]
     if c.id == "dns.source" and c.why == "logging_off" then
       c.fix = c.fix or {}; c.fix.consent = "dns_restart"
-      c.fix.text = "Turn on query logging. This restarts dnsmasq (about 1 s without DNS). You choose when, on the Review step."
+      c.fix.text = "Turn on query logging. This restarts DNS (about 1 s without DNS). You choose when, on the Review step."
     end
     if p and installed[p] then
       c.status, c.summary, c.src, c.why, c.fix = "ok", p .. " is installed.", "installed by lookout", nil, nil
@@ -458,14 +458,14 @@ function M.plan(draft, report, inv, o)
   local mgr = (inv.router or {}).pkg
   local cfgp = (inv.router or {}).config_path or "the settings file"
   local acts = {
-    { id = "write_config", text = "Save settings to " .. cfgp, impact = "none", consent = M.NULL },
+    { id = "write_config", text = "Save settings", impact = "none", consent = M.NULL },
     { id = "data_dir", text = "Create " .. (st.data_dir or "the data folder") .. " and test a write", impact = "none", consent = M.NULL },
     { id = "password", text = (srv.password or o.state ~= "complete") and "Set the dashboard password and delete the setup code" or "Keep the current dashboard password", impact = "none", consent = M.NULL },
   }
   for _, x in ipairs(inst) do
     acts[#acts + 1] = { id = "install:" .. x.pkg, kind = "install", pkg = x.pkg,
       text = ("Install %s (%d KB download, %d KB on flash)"):format(x.pkg, x.download_kb or 0, x.installed_kb or 0),
-      impact = "nothing restarts" .. (mgr == "opkg" and "; opkg first refreshes its package lists" or ""), consent = "install:" .. x.pkg }
+      impact = "nothing restarts" .. (mgr == "opkg" and "; the package lists are refreshed first" or ""), consent = "install:" .. x.pkg }
   end
   local fwc = by_id(report)["fw.block"]
   if f.block_devices and fwc and fwc.status == "ok" and (inv.router or {}).firmware == "openwrt" then
@@ -475,7 +475,7 @@ function M.plan(draft, report, inv, o)
   if f.adblock then acts[#acts + 1] = { id = "download_adblock", text = "Download the block list (1.5 MB)", impact = "uses about 1.5 MB of data", consent = "download_adblock" } end
   local dsrc = by_id(report)["dns.source"]
   if f.dns and dsrc and dsrc.src == "dnsmasq" and dsrc.why == "logging_off" then
-    acts[#acts + 1] = { id = "dns_restart", text = "Turn on dnsmasq query logging", impact = "DNS stops for about 1 second", consent = "dns_restart", when = { "now", "04:00", "never" } }
+    acts[#acts + 1] = { id = "dns_restart", text = "Turn on DNS query logging", impact = "DNS stops for about 1 second", consent = "dns_restart", when = { "now", "04:00", "never" } }
   end
   -- last: the collector restarts itself once everything else is done
   acts[#acts + 1] = { id = "restart", text = "Restart lookout (nothing else restarts)", impact = "the dashboard pauses for about 1 s", consent = M.NULL }

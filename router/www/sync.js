@@ -18,7 +18,7 @@ const Y = { v: null, at: 0, err: '', sel: null, d: null, tok: '', prev: null, es
 
 // [type, kind shown in lists, default label, what it is]
 const TYPES = [['libsql', 'Database', 'Database', 'Turso or your own libSQL server. Keeps history beyond 35 days, and Insights can read it back.'],
-  ['webhook', 'Webhook', 'Webhook', 'lookout POSTs signed JSON batches to an HTTPS address you run.'],
+  ['webhook', 'Webhook', 'Webhook', 'Sends signed JSON to an HTTPS address you run.'],
   ['metrics', 'Prometheus', 'Prometheus metrics', 'Your Prometheus server reads the router\'s figures. Whole-home totals only.']];
 const TY = t => TYPES.find(x => x[0] === t) || TYPES[0];
 const LEVELS = [['totals', 'Totals only', 'Router load, internet speed, outages and daily totals for the whole home. No device names, addresses or sites.'],
@@ -130,12 +130,12 @@ function listCard() {
     : src ? `Insights and the map get days older than 35 from ${esc(name(src))}, through the router.`
     : 'Add a database to see more than 35 days in Insights and the map.';
   return `<div class="card2 a-list">
-    <div class="th"><h2>Destinations</h2><span class="note" tabindex="0" data-tip="Each destination has its own schedule, its own privacy level and its own copy of the queue.">${S.length ? `${on} of ${S.length} on` : 'None yet'}</span></div>
+    <div class="th"><h2>Destinations</h2><span class="note" tabindex="0" data-tip="Each destination has its own schedule and its own privacy level.">${S.length ? `${on} of ${S.length} on` : 'None yet'}</span></div>
     ${S.length ? `<div class="sks">${rows}</div>` : `<div class="nod"><b>Nothing leaves this router</b><span class="sub">Add a destination to keep history beyond 35 days or to feed your own tools.</span></div>`}
     <button class="chip add${Y.sel === '' ? ' on' : ''}" data-sk="">Add destination</button>
     <div class="facts end">
       <p>${hist}</p>
-      ${m ? `<p>${esc(name(m))} was moved here from turso.env. It sends exactly what it sent before.</p>` : ''}
+      ${m ? `<p>${esc(name(m))} carries over your earlier Turso settings. It sends exactly what it sent before.</p>` : ''}
       <p>If a destination falls behind, the router keeps up to ${V.queue_mb || 4} MB of rows for it, then drops the oldest.</p>
     </div></div>`;
 }
@@ -171,7 +171,7 @@ function editCard() {
     ${Y.made ? `<div class="inset xr" role="status">${si('ok', 16)}<div><b>Prometheus token</b><small class="q">Prometheus sends it as a bearer token. Copy it now: it is shown only once.</small><pre class="code">${esc(Y.made)}</pre></div></div>` : ''}
     ${M ? `<p class="${M[0] === 'bad' ? 'red2' : 'note'}" role="alert">${esc(M[1])}</p>` : ''}
     ${Y.consent ? `<label class="cns"><input type="checkbox" id="yCns"${Y.consent === true ? ' checked' : ''}> I exported the database. Upgrade its tables.</label>` : ''}
-    ${s ? `<details class="adv"><summary>Advanced</summary><div class="kv"><div><span class="k">Config id</span><span class="v"><code>${esc(s.id)}</code></span></div>${s.migrated_from ? `<div><span class="k">Moved from</span><span class="v"><code>${esc(s.migrated_from)}</code></span></div>` : ''}<div><span class="k">Stored in</span><span class="v"><code>${V.where === 'uci' ? '/etc/config/lookout' : 'lookout.conf'}</code></span></div></div></details>` : ''}
+    ${s ? `<details class="adv"><summary>Technical details</summary><div class="kv"><div><span class="k">Config id</span><span class="v"><code>${esc(s.id)}</code></span></div>${s.migrated_from ? `<div><span class="k">Moved from</span><span class="v"><code>${esc(s.migrated_from)}</code></span></div>` : ''}<div><span class="k">Stored in</span><span class="v"><code>${V.where === 'uci' ? '/etc/config/lookout' : 'lookout.conf'}</code></span></div></div></details>` : ''}
     <div class="acts end">
       <button class="btn2" id="ySave"${Y.busy ? ' disabled' : ''}>${Y.busy === 'save' ? 'Saving…' : isNew ? 'Add destination' : 'Save changes'}</button>
       <button class="btn2 ghost" id="yTest"${Y.busy ? ' disabled' : ''}>${Y.busy === 'test' ? 'Testing…' : met ? 'Show scrape config' : 'Test connection'}</button>
@@ -189,9 +189,9 @@ function previewCard() {
   const sent = order.filter(t => !/^not sent/i.test(obj(T[t]).note || '')), gone = order.filter(t => !sent.includes(t));
   const tbl = t => { const x = obj(T[t]), cols = arr(x.cols), rows = arr(x.rows).slice(0, 3);
     return `<details class="ptb"${t === sent[0] ? ' open' : ''}><summary><b>${esc(TNAME[t] || t)}</b><span class="note">${esc(x.note || `${cols.length} columns`)}</span></summary>
-      <div class="cols">${cols.map(c => `<code>${esc(c)}</code>`).join('')}</div>
+      ${rows.length ? '' : `<div class="cols">${cols.map(c => `<code>${esc(c)}</code>`).join('')}</div>`}
       ${rows.length ? `<div class="tw"><table><thead><tr>${cols.map(c => `<th>${esc(c)}</th>`).join('')}</tr></thead><tbody>${rows.map(r => `<tr>${arr(r).map(v => `<td>${esc(String(v).length > 60 ? String(v).slice(0, 57) + '…' : v)}</td>`).join('')}</tr>`).join('')}</tbody></table></div>`
-        : `<small class="note">${P.collector ? 'No rows like this in the last minute.' : 'Sample rows appear after the collector has run for a minute.'}</small>`}</details>`; };
+        : `<small class="note">${P.collector ? 'No rows like this in the last minute.' : 'Sample rows appear after lookout has run for a minute.'}</small>`}</details>`; };
   return `<div class="card2 a-prev">${head}
     <div class="pts">${sent.map(tbl).join('')}</div>
     ${gone.length ? `<div class="gone"><span class="note">Never sent at this level:</span>${gone.map(t => `<s>${esc(TNAME[t] || t)}</s>`).join('')}</div>` : ''}

@@ -349,7 +349,7 @@ function M.save(cfg, s, token)
     cmd[#cmd + 1] = "uci -q commit lookout"
     local r = sys.exec(table.concat(cmd, " && "))
     if r == true or r == 0 then return true end
-    return nil, "uci failed"
+    return nil, "Couldn't save the settings on the router."
   end
   local p = cfg.base .. "/lookout.conf"
   if not sys.writef(p, M.conf_put(sys.readf(p) or "", s.id, o)) then return nil, "cannot write " .. p end
@@ -364,7 +364,7 @@ function M.remove(cfg, id, forget_token)
     local key = uci_ref(id)
     if key then
       local r = sys.exec("uci -q delete lookout." .. key .. " && uci -q commit lookout")
-      if not (r == true or r == 0) then return nil, "uci failed" end
+      if not (r == true or r == 0) then return nil, "Couldn't save the settings on the router." end
     end
   else
     local p = cfg.base .. "/lookout.conf"

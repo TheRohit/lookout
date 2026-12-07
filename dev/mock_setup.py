@@ -57,7 +57,7 @@ def jio():
            fix={'text': 'Nothing to do. Offload keeps the router fast. Turning it off (Network, Firewall, Routing/NAT Offloading) makes per-app data exact but costs CPU.', 'doc': 'offload'},
            detail='fw4 flow_offloading_hw is 1 and the Wi-Fi driver uses WED, so most bytes skip the counters lookout reads. Connection counts are still exact.'),
         ck('dns.source', 'dns', 'degraded', 'DNS', 'dnsmasq is running but query logging is off.', why='logging_off', src='dnsmasq',
-           fix={'text': 'Turn on query logging. This restarts dnsmasq (about 1 s without DNS). You choose when, on the Review step.', 'consent': 'dns_restart', 'doc': 'dns'},
+           fix={'text': 'Turn on query logging. This restarts DNS (about 1 s without DNS). You choose when, on the Review step.', 'consent': 'dns_restart', 'doc': 'dns'},
            affects=['Using now', 'DNS', 'Insights']),
         ck('dns.clients', 'dns', 'ok', 'DNS clients', 'Each device asks this router directly.'),
         ck('adblock.engine', 'adblock', 'ok', 'Ad blocker', 'Can block with a dnsmasq hosts file.'),
@@ -149,7 +149,7 @@ def bare():
         ck('wifi.radios', 'wifi', 'unavailable', 'Wi-Fi', 'No Wi-Fi radios. That is fine on a wired-only router.', why='no_radios', affects=['Radios', 'Wi-Fi health']),
         ck('flows.table', 'flows', 'ok', 'Connections', '96 open connections.'),
         ck('dns.source', 'dns', 'degraded', 'DNS', 'dnsmasq is running but query logging is off.', why='logging_off',
-           fix={'text': 'Turn on query logging. This restarts dnsmasq (about 1 s without DNS). You choose when, on the Review step.', 'consent': 'dns_restart'}, affects=['Using now', 'DNS', 'Insights']),
+           fix={'text': 'Turn on query logging. This restarts DNS (about 1 s without DNS). You choose when, on the Review step.', 'consent': 'dns_restart'}, affects=['Using now', 'DNS', 'Insights']),
         ck('adblock.engine', 'adblock', 'ok', 'Ad blocker', 'Can block with a dnsmasq hosts file.'),
         ck('fw.block', 'actions', 'ok', 'Device blocking', 'nftables (fw4) found.'),
         ck('capture.tool', 'actions', 'unavailable', 'Packet capture', 'Packet capture needs tcpdump, which is not installed.', why='tcpdump_missing',
@@ -397,19 +397,19 @@ class Setup:
         if inst and free is not None and sum(o['installed_kb'] for o in inst) + 256 > free:
             errs.append({'field': 'installs', 'step': 'router', 'why': f"These packages need {sum(o['installed_kb'] for o in inst)} KB on flash and only {free} KB is free."})
         cfg = s['router']['config_path']
-        acts = [{'id': 'write_config', 'text': f'Save settings to {cfg}', 'impact': 'none', 'consent': None},
+        acts = [{'id': 'write_config', 'text': 'Save settings', 'impact': 'none', 'consent': None},
                 {'id': 'data_dir', 'text': f'Create {st.get("data_dir", "the data folder")} and test a write', 'impact': 'none', 'consent': None},
                 {'id': 'password', 'text': 'Set the dashboard password and delete the setup code' if srv.get('password') or self.state != 'complete' else 'Keep the current dashboard password', 'impact': 'none', 'consent': None},
                 *[{'id': f"install:{o['pkg']}", 'kind': 'install', 'pkg': o['pkg'],
                    'text': f"Install {o['pkg']} ({o['download_kb']} KB download, {o['installed_kb']} KB on flash)",
-                   'impact': ('restarts ' + ', '.join(o['restarts'])) if o['restarts'] else 'nothing restarts' + ('; opkg first refreshes its package lists' if s['router']['pkg'] == 'opkg' else ''),
+                   'impact': ('restarts ' + ', '.join(o['restarts'])) if o['restarts'] else 'nothing restarts' + ('; the package lists are refreshed first' if s['router']['pkg'] == 'opkg' else ''),
                    'consent': f"install:{o['pkg']}"} for o in inst],
                 {'id': 'restart', 'text': 'Restart lookout (nothing else restarts)', 'impact': 'the dashboard pauses for about 1 s', 'consent': None}]
         if f.get('block_devices') and s['router']['firmware'] == 'openwrt': acts.append({'id': 'fw_table', 'text': "Add lookout's own firewall table for device blocking", 'impact': 'none until you block a device', 'consent': 'fw_table'})
         if f.get('geo_map'): acts.append({'id': 'download_geo', 'text': 'Download map data (5 MB)', 'impact': 'uses about 5 MB of data', 'consent': 'download_geo'})
         if f.get('adblock'): acts.append({'id': 'download_adblock', 'text': 'Download the block list (1.5 MB)', 'impact': 'uses about 1.5 MB of data', 'consent': 'download_adblock'})
         if f.get('dns') and s['dns']['source'] == 'dnsmasq' and not s['dns']['logging']:
-            acts.append({'id': 'dns_restart', 'text': 'Turn on dnsmasq query logging', 'impact': 'DNS stops for about 1 second', 'consent': 'dns_restart', 'when': ['now', '04:00', 'never']})
+            acts.append({'id': 'dns_restart', 'text': 'Turn on DNS query logging', 'impact': 'DNS stops for about 1 second', 'consent': 'dns_restart', 'when': ['now', '04:00', 'never']})
         preview = '\n'.join([f"config lookout 'main'", "\toption config_version '1'", f"\toption data_dir '{st.get('data_dir', '')}'", f"\toption retention '{st.get('preset', '')}'", '',
                              "config setup 'setup'", "\toption state 'complete'", f"\toption topology '{s['topology']}'", f"\toption tier '{draft.get('tier', s['tier'])}'", ''] +
                             sum(([ 'config interface', f"\toption name '{i['name']}'", f"\toption kind '{i.get('kind', 'logical')}'", f"\toption role '{i['role']}'"] +
