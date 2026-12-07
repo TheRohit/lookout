@@ -1,5 +1,5 @@
 -- docs/schema/state.v2.schema.json against what the collector writes: the v2 golden documents
--- (Airtel fixture, one-shot and loop) and a fresh one-shot run on the generic fixture, with the
+-- (Airtel fixture, one-shot and loop) and fresh runs on the generic fixtures, with the
 -- validator in tests/lib/jsonschema.lua. Plus the validator itself catching broken documents.
 local T = ...
 local json = require "luci.jsonc"
@@ -28,12 +28,25 @@ for _, f in ipairs({ "oneshot/stdout.json", "loop/run/state.json" }) do
   end)
 end
 
-T.test("schema v2: lookoutd --oneshot on generic-synthetic validates", function()
-  local r = G.run("native", "oneshot", T.fixture("generic-synthetic"))
-  local out = T.readf(r.tmp .. "/stdout") or ""
+-- one-shot runs on every generic replay fixture (Jio PPPoE router and AP, the OpenWrt
+-- containers with multi-WAN and wired ports), and a loop run on the synthetic one
+for _, fx in ipairs({ "generic-synthetic", "generic/jio-pppoe", "generic/jio-ap",
+                      "generic/container-25.12.6", "generic/container-24.10.4" }) do
+  T.test("schema v2: lookoutd --oneshot on " .. fx .. " validates", function()
+    local r = G.run("native", "oneshot", T.fixture(fx))
+    local out = T.readf(r.tmp .. "/stdout") or ""
+    G.cleanup(r)
+    T.eq(r.stderr, "", "stderr")
+    valid(json.parse(out), fx)
+  end)
+end
+
+T.test("schema v2: lookoutd loop on generic-synthetic validates", function()
+  local r = G.run("native", "loop", T.fixture("generic-synthetic"))
+  local out = T.readf(r.run .. "/state.json") or ""
   G.cleanup(r)
   T.eq(r.stderr, "", "stderr")
-  valid(json.parse(out), "generic-synthetic")
+  valid(json.parse(out), "generic-synthetic loop")
 end)
 
 T.test("schema v2: the validator rejects broken documents", function()

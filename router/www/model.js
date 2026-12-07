@@ -1,6 +1,6 @@
 /* lookout model: the only code in the UI that reads the raw state document (api/x?op=state).
    Everything else (app.js, insights.js, map.js, wifi.js) reads the view model built here, so a
-   schema change is a change to this one file. The schema is docs/schema/state-v2.json (plan
+   schema change is a change to this one file. The schema is docs/schema/state.v2.schema.json (plan
    section 5); LOOKOUT_MODEL.load(raw) returns the view model described below.
 
    Choices made where the plan leaves room (keep in step with the backend):

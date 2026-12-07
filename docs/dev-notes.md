@@ -13,7 +13,7 @@ the map of what exists.
 | 1 | `sys.lua`, `config.lua`, profiles, Airtel vendor modules; `netdash` renamed to `lookout` everywhere; `rename-from-netdash.sh` (one-time Airtel migration, with rollback; deploy batched with phase 3) |
 | 2 | The collector split into `probes/`, `analytics/`, `sync/queue.lua` and `v1.lua`; `lookoutd.lua` is the main loop only. Output is still v1, byte-identical to the golden files. |
 | 3 | Probes behind `detect(ctx)`/`new(ctx)` (plan section 4), `caps.lua` (probe selection, `caps`), `doctor.lua` (+ `doctor_text.lua`), `normalize.lua`: the collector writes **schema v2** (`docs/schema.md`, `docs/schema/state.v2.schema.json`). `api.lua` serves v2 on `op=state`, v1 built from v2 on `op=state&v=1` (byte-identical to the golden files), `doctor.json` on `op=doctor`. Per-device site lists are a config switch (`per_device_domains`, off by default, on in the Airtel profile). |
-| 4 | UI on schema v2: `router/www/model.js` is the only reader of `op=state` (it also upgrades a v1 document, so the static files can ship before the backend). Views follow `caps`, take the ISP from `wan.isp`, list wired hosts, show the `health[]` banner, and fall back to coloured initials without `icons.js`. `docs/schema/state-v2.json` and `dev/check-schema.py`; `dev/mock.py` serves v2 with capability switches. |
+| 4 | UI on schema v2: `router/www/model.js` is the only reader of `op=state` (it also upgrades a v1 document, so the static files can ship before the backend). Views follow `caps`, take the ISP from `wan.isp`, list wired hosts, show the `health[]` banner, and fall back to coloured initials without `icons.js`. `dev/check-schema.py` validates against `docs/schema/state.v2.schema.json` (the stricter phase 4 draft `state-v2.json` was folded into it and removed); `dev/mock.py` serves v2 with capability switches. |
 
 The Airtel router runs the pre-rename `netdash` bundle until the owner approves a deploy. The
 bundle built from this branch (`./build.sh`) is the one that `rename-from-netdash.sh` installs.
@@ -427,9 +427,13 @@ docker run --rm --init -v "$PWD":/w -w /w lookout-test:25.12.6 lua tests/run.lua
 - `dev/check-names.sh` (run by `dev/test.sh`) fails on the old name, on Airtel-only strings
   outside the Airtel profile/vendor files (and anywhere in `router/www/` except `icons.js`), and
   on OS access outside `sys.lua`/`replay.lua`.
-- `dev/check-schema.py` (run by `dev/test.sh`, on the host) validates `dev/fixture.json` and
-  `dev/mock.py`'s state in every switch combination against `docs/schema/state-v2.json`; give it
-  file names to check other documents (replay output). Uses `jsonschema` when installed.
+- `dev/check-schema.py` (run by `dev/test.sh`, on the host) validates the Airtel v2 goldens,
+  `dev/fixture.json`, `dev/mock.py`'s state in every switch combination, and (`--also`) the
+  one-shot output of every generic fixture that `dev/test.sh` makes with `dev/oneshot.sh` in the
+  first image, against `docs/schema/state.v2.schema.json`. Give it file names to check only those.
+  Uses `jsonschema` (Draft 2020-12) when installed, else a built-in subset validator.
+  `tests/unit/schema_test.lua` does the same in Lua (goldens + generic fixtures) with
+  `tests/lib/jsonschema.lua`.
 
 UI on the Mac: `python3 dev/mock.py [port] [switches]` (default 8765, key `devkey`). The switches
 (`--device generic`, `--no-wifi`, `--wired-only`, `--no-dns`, `--no-flows`, `--no-adblock`,

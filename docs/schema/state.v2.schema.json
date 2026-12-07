@@ -2,7 +2,7 @@
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "$id": "https://lookout.invalid/schema/state.v2.schema.json",
   "title": "lookout state document, schema 2",
-  "description": "What lookoutd writes to <run>/state.json and api.lua serves on op=state. Field reference: docs/schema.md. Lua encodes an empty table as [] or {}: validators must accept either for any array or object (tests/lib/jsonschema.lua does).",
+  "description": "What lookoutd writes to <run>/state.json and api.lua serves on op=state (plan section 5). Field reference: docs/schema.md. Unknown is null or absent, never 0 or \"\". Adding a field does not change the schema number, so objects allow extra keys. Lua encodes an empty table as [] or {}: validators must accept either for any array or object (tests/lib/jsonschema.lua does; dev/check-schema.py turns {} into [] where an array is expected).",
   "type": "object",
   "required": [
     "schema",
@@ -16,7 +16,6 @@
     "devices",
     "offline",
     "dns",
-    "adblock",
     "history",
     "setup",
     "health",
@@ -31,7 +30,7 @@
     },
     "interval_s": {
       "type": "number",
-      "minimum": 0
+      "exclusiveMinimum": 0
     },
     "you": {
       "anyOf": [
@@ -141,16 +140,28 @@
               "maximum": 100
             },
             "offload": {
-              "type": "object",
+              "type": [
+                "object",
+                "null"
+              ],
               "properties": {
                 "software": {
-                  "type": "boolean"
+                  "type": [
+                    "boolean",
+                    "null"
+                  ]
                 },
                 "hardware": {
-                  "type": "boolean"
+                  "type": [
+                    "boolean",
+                    "null"
+                  ]
                 },
                 "wed": {
-                  "type": "boolean"
+                  "type": [
+                    "boolean",
+                    "null"
+                  ]
                 }
               }
             }
@@ -186,7 +197,10 @@
       },
       "required": [
         "profile"
-      ]
+      ],
+      "additionalProperties": {
+        "$ref": "#/$defs/cap"
+      }
     },
     "router": {
       "type": "object",
@@ -240,10 +254,7 @@
           ]
         },
         "uptime_s": {
-          "type": [
-            "integer",
-            "null"
-          ]
+          "$ref": "#/$defs/count"
         },
         "cpu_pct": {
           "type": [
@@ -257,7 +268,8 @@
           "type": [
             "number",
             "null"
-          ]
+          ],
+          "minimum": 0
         },
         "temp_c": {
           "type": [
@@ -266,31 +278,22 @@
           ]
         },
         "mem_total_bytes": {
-          "type": [
-            "integer",
-            "null"
-          ]
+          "$ref": "#/$defs/bytes"
         },
         "mem_avail_bytes": {
-          "type": [
-            "integer",
-            "null"
-          ]
+          "$ref": "#/$defs/bytes"
         },
         "conntrack": {
-          "type": "object",
+          "type": [
+            "object",
+            "null"
+          ],
           "properties": {
             "count": {
-              "type": [
-                "integer",
-                "null"
-              ]
+              "$ref": "#/$defs/count"
             },
             "max": {
-              "type": [
-                "integer",
-                "null"
-              ]
+              "$ref": "#/$defs/count"
             }
           }
         },
@@ -316,173 +319,33 @@
           "type": "object",
           "properties": {
             "collector_rss_bytes": {
-              "type": [
-                "integer",
-                "null"
-              ]
+              "$ref": "#/$defs/bytes"
             },
             "httpd_rss_bytes": {
-              "type": [
-                "integer",
-                "null"
-              ]
+              "$ref": "#/$defs/bytes"
             },
             "data_bytes": {
-              "type": [
-                "integer",
-                "null"
-              ]
+              "$ref": "#/$defs/bytes"
             },
             "run_bytes": {
-              "type": [
-                "integer",
-                "null"
-              ]
+              "$ref": "#/$defs/bytes"
             },
             "written_today_bytes": {
-              "type": [
-                "integer",
-                "null"
-              ]
+              "$ref": "#/$defs/bytes"
             }
           }
         }
       }
     },
     "wan": {
-      "type": "object",
-      "properties": {
-        "ifname": {
-          "type": [
-            "string",
-            "null"
-          ]
-        },
-        "l3_ifname": {
-          "type": [
-            "string",
-            "null"
-          ]
-        },
-        "phys_ifname": {
-          "type": [
-            "string",
-            "null"
-          ]
-        },
-        "proto": {
-          "type": [
-            "string",
-            "null"
-          ]
-        },
-        "up": {
-          "type": [
-            "boolean",
-            "null"
-          ]
-        },
-        "since": {
-          "anyOf": [
-            {
-              "$ref": "#/$defs/ts"
-            },
-            {
-              "type": "null"
-            }
-          ]
-        },
-        "ip4": {
-          "type": [
-            "string",
-            "null"
-          ]
-        },
-        "ip6": {
-          "type": [
-            "string",
-            "null"
-          ]
-        },
-        "prefix6": {
-          "type": [
-            "string",
-            "null"
-          ]
-        },
-        "peer": {
-          "type": [
-            "string",
-            "null"
-          ]
-        },
-        "isp": {
-          "type": [
-            "string",
-            "null"
-          ]
-        },
-        "down_bps": {
-          "type": [
-            "integer",
-            "null"
-          ]
-        },
-        "up_bps": {
-          "type": [
-            "integer",
-            "null"
-          ]
-        },
-        "today_rx_bytes": {
-          "type": [
-            "integer",
-            "null"
-          ]
-        },
-        "today_tx_bytes": {
-          "type": [
-            "integer",
-            "null"
-          ]
-        },
-        "spark_down_mbps": {
-          "type": "array",
-          "items": {
-            "type": "number"
-          }
-        },
-        "latency_ms": {
-          "type": "object",
-          "properties": {
-            "cloudflare": {
-              "type": [
-                "number",
-                "null"
-              ]
-            },
-            "google": {
-              "type": [
-                "number",
-                "null"
-              ]
-            },
-            "isp": {
-              "type": [
-                "number",
-                "null"
-              ]
-            }
-          }
-        }
-      }
+      "$ref": "#/$defs/wan"
     },
     "wans": {
       "type": "array",
       "items": {
-        "type": "object"
+        "$ref": "#/$defs/wan"
       },
-      "description": "one per WAN-role interface; omitted with a single WAN (not emitted yet)"
+      "description": "every WAN-role interface, best first; only when there is more than one (wan is the primary one)"
     },
     "lan": {
       "type": "object",
@@ -521,13 +384,18 @@
       "properties": {
         "retry_hist": {
           "type": "object",
+          "description": "seven-bin retry histogram, keyed by band",
+          "propertyNames": {
+            "$ref": "#/$defs/band"
+          },
           "additionalProperties": {
             "type": "array",
             "items": {
-              "type": "integer"
-            }
-          },
-          "description": "seven-bin retry histogram per band key"
+              "type": "integer",
+              "minimum": 0
+            },
+            "maxItems": 7
+          }
         }
       }
     },
@@ -553,22 +421,25 @@
           ]
         },
         "today": {
-          "type": "object",
+          "type": [
+            "object",
+            "null"
+          ],
           "properties": {
             "queries": {
-              "type": "integer"
+              "$ref": "#/$defs/count"
             },
             "cached": {
-              "type": "integer"
+              "$ref": "#/$defs/count"
             },
             "forwarded": {
-              "type": "integer"
+              "$ref": "#/$defs/count"
             },
             "failed": {
-              "type": "integer"
+              "$ref": "#/$defs/count"
             },
             "blocked": {
-              "type": "integer"
+              "$ref": "#/$defs/count"
             }
           }
         },
@@ -587,10 +458,7 @@
           "type": "boolean"
         },
         "count": {
-          "type": [
-            "integer",
-            "null"
-          ]
+          "$ref": "#/$defs/count"
         },
         "updated": {
           "anyOf": [
@@ -618,20 +486,49 @@
           }
         },
         "blocked_today": {
-          "type": "integer"
+          "type": "integer",
+          "minimum": 0
         },
         "top": {
           "$ref": "#/$defs/count_pair"
         }
-      }
+      },
+      "description": "absent when this router has no ad blocker lookout can show"
     },
     "feed": {
       "type": "array",
+      "description": "new connections, oldest first: [ts, client ip, destination, proto, port, bytes]",
       "items": {
         "type": "array",
-        "minItems": 6
-      },
-      "description": "[ts, client ip, destination, proto, port, bytes]"
+        "minItems": 6,
+        "prefixItems": [
+          {
+            "$ref": "#/$defs/ts"
+          },
+          {
+            "type": "string"
+          },
+          {
+            "type": "string"
+          },
+          {
+            "type": "string"
+          },
+          {
+            "type": [
+              "integer",
+              "null"
+            ]
+          },
+          {
+            "type": [
+              "number",
+              "null"
+            ],
+            "minimum": 0
+          }
+        ]
+      }
     },
     "history": {
       "type": "object",
@@ -663,6 +560,9 @@
             "m1": {
               "$ref": "#/$defs/total"
             }
+          },
+          "additionalProperties": {
+            "$ref": "#/$defs/total"
           }
         }
       }
@@ -676,11 +576,25 @@
     },
     "events": {
       "type": "array",
+      "description": "[ts, mac or \"router\", kind, text], oldest first",
       "items": {
         "type": "array",
-        "minItems": 4
-      },
-      "description": "[ts, mac or \"router\", kind, text]"
+        "minItems": 4,
+        "prefixItems": [
+          {
+            "$ref": "#/$defs/ts"
+          },
+          {
+            "type": "string"
+          },
+          {
+            "type": "string"
+          },
+          {
+            "type": "string"
+          }
+        ]
+      }
     },
     "sync": {
       "type": "object",
@@ -689,10 +603,7 @@
           "type": "boolean"
         },
         "queued": {
-          "type": [
-            "integer",
-            "null"
-          ]
+          "$ref": "#/$defs/count"
         },
         "last_ok": {
           "anyOf": [
@@ -709,6 +620,10 @@
             "string",
             "null"
           ]
+        },
+        "sinks": {
+          "type": "array",
+          "description": "phase 11 sinks (plan 17.5); the mock already sends them"
         }
       },
       "description": "v1 shape for now (plan 17.5 sinks[] comes with phase 8)"
@@ -720,6 +635,12 @@
           "type": [
             "string",
             "null"
+          ],
+          "enum": [
+            "new",
+            "in_progress",
+            "complete",
+            null
           ]
         },
         "topology": {
@@ -769,22 +690,29 @@
             ]
           },
           "action": {
-            "type": [
-              "string",
-              "null"
-            ]
+            "description": "free-form until phase 7"
           }
         },
         "required": [
           "id",
-          "level"
+          "level",
+          "text"
         ]
       },
-      "description": "placeholder: always [] until phase 7"
+      "description": "regressions since setup; drives the dashboard banner (plan 16.8)"
     },
     "vendor": {
       "type": "object",
       "description": "free-form per profile; empty on generic"
+    },
+    "features": {
+      "type": "object",
+      "description": "Settings switches as in effect (api.lua op=features changes them)",
+      "properties": {
+        "per_device_domains": {
+          "type": "boolean"
+        }
+      }
     }
   },
   "$defs": {
@@ -795,10 +723,16 @@
           "type": "boolean"
         },
         "src": {
-          "type": "string"
+          "type": [
+            "string",
+            "null"
+          ]
         },
         "why": {
-          "type": "string",
+          "type": [
+            "string",
+            "null"
+          ],
           "description": "machine-readable reason when ok is false"
         }
       },
@@ -867,7 +801,8 @@
         "c": {
           "type": "array",
           "items": {
-            "type": "integer"
+            "type": "integer",
+            "minimum": 0
           },
           "description": "devices online"
         }
@@ -878,16 +813,20 @@
       "type": "object",
       "properties": {
         "rx_bytes": {
-          "type": "integer"
+          "type": "integer",
+          "minimum": 0
         },
         "tx_bytes": {
-          "type": "integer"
+          "type": "integer",
+          "minimum": 0
         },
         "wifi_bytes": {
-          "type": "integer"
+          "type": "integer",
+          "minimum": 0
         },
         "span_s": {
-          "type": "integer"
+          "type": "integer",
+          "minimum": 0
         }
       },
       "required": [
@@ -903,13 +842,22 @@
           "type": "object",
           "properties": {
             "name": {
-              "type": "string"
+              "type": [
+                "string",
+                "null"
+              ]
             },
             "model": {
-              "type": "string"
+              "type": [
+                "string",
+                "null"
+              ]
             },
             "maker": {
-              "type": "string"
+              "type": [
+                "string",
+                "null"
+              ]
             },
             "services": {
               "type": "array",
@@ -943,7 +891,7 @@
           "description": "[site, connections, ...]"
         },
         "ips": {
-          "type": "integer"
+          "$ref": "#/$defs/count"
         },
         "p2p": {
           "anyOf": [
@@ -1024,22 +972,13 @@
           ]
         },
         "total_bytes": {
-          "type": [
-            "integer",
-            "null"
-          ]
+          "$ref": "#/$defs/bytes"
         },
         "used_bytes": {
-          "type": [
-            "integer",
-            "null"
-          ]
+          "$ref": "#/$defs/bytes"
         },
         "free_bytes": {
-          "type": [
-            "integer",
-            "null"
-          ]
+          "$ref": "#/$defs/bytes"
         }
       },
       "required": [
@@ -1054,7 +993,10 @@
           "type": "string"
         },
         "ifname": {
-          "type": "string"
+          "type": [
+            "string",
+            "null"
+          ]
         },
         "role": {
           "type": "string",
@@ -1062,6 +1004,8 @@
             "lan",
             "guest",
             "iot",
+            "vpn",
+            "uplink",
             "other"
           ]
         },
@@ -1120,6 +1064,12 @@
         "stations": {
           "type": "integer",
           "minimum": 0
+        },
+        "hidden": {
+          "type": [
+            "boolean",
+            "null"
+          ]
         }
       },
       "required": [
@@ -1185,10 +1135,7 @@
           ]
         },
         "wifi_tx_bps": {
-          "type": [
-            "integer",
-            "null"
-          ]
+          "$ref": "#/$defs/bytes"
         },
         "bss": {
           "type": "array",
@@ -1263,16 +1210,10 @@
           ]
         },
         "tx_rate_bps": {
-          "type": [
-            "integer",
-            "null"
-          ]
+          "$ref": "#/$defs/bytes"
         },
         "rx_rate_bps": {
-          "type": [
-            "integer",
-            "null"
-          ]
+          "$ref": "#/$defs/bytes"
         },
         "retry_pct": {
           "type": [
@@ -1283,16 +1224,10 @@
           "maximum": 100
         },
         "inactive_ms": {
-          "type": [
-            "integer",
-            "null"
-          ]
+          "$ref": "#/$defs/bytes"
         },
         "connected_s": {
-          "type": [
-            "integer",
-            "null"
-          ]
+          "$ref": "#/$defs/count"
         },
         "standard": {
           "type": [
@@ -1304,13 +1239,15 @@
           "type": [
             "string",
             "null"
-          ]
+          ],
+          "description": "wired: the bridge port the device sits behind (hosts_fdb)"
         },
         "speed_mbps": {
           "type": [
             "number",
             "null"
-          ]
+          ],
+          "minimum": 0
         }
       }
     },
@@ -1367,16 +1304,10 @@
           "$ref": "#/$defs/link"
         },
         "down_bps": {
-          "type": [
-            "integer",
-            "null"
-          ]
+          "$ref": "#/$defs/bytes"
         },
         "up_bps": {
-          "type": [
-            "integer",
-            "null"
-          ]
+          "$ref": "#/$defs/bytes"
         },
         "rate_src": {
           "enum": [
@@ -1406,7 +1337,10 @@
           }
         },
         "dns": {
-          "type": "object",
+          "type": [
+            "object",
+            "null"
+          ],
           "properties": {
             "domains": {
               "$ref": "#/$defs/count_pair"
@@ -1415,18 +1349,45 @@
               "$ref": "#/$defs/count_pair"
             },
             "blocked_today": {
-              "type": "integer"
+              "$ref": "#/$defs/count"
             }
           },
           "description": "domains is absent when per-device site lists are off"
         },
         "flows": {
           "type": "array",
+          "description": "open internet connections: [destination, proto, port, bytes, app or null]",
           "items": {
             "type": "array",
-            "minItems": 4
-          },
-          "description": "[dest, proto, port, bytes, app?]"
+            "minItems": 4,
+            "prefixItems": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "string"
+              },
+              {
+                "type": [
+                  "integer",
+                  "null"
+                ]
+              },
+              {
+                "type": [
+                  "number",
+                  "null"
+                ],
+                "minimum": 0
+              },
+              {
+                "type": [
+                  "string",
+                  "null"
+                ]
+              }
+            ]
+          }
         },
         "using": {
           "$ref": "#/$defs/using"
@@ -1466,12 +1427,181 @@
         },
         "mdns": {
           "$ref": "#/$defs/mdns"
+        },
+        "host": {
+          "type": [
+            "string",
+            "null"
+          ]
         }
       },
       "required": [
         "mac",
         "last_seen"
       ]
+    },
+    "bytes": {
+      "type": [
+        "integer",
+        "null"
+      ],
+      "minimum": 0,
+      "description": "bytes, or bits/s for *_bps; unknown = null/absent"
+    },
+    "count": {
+      "type": [
+        "integer",
+        "null"
+      ],
+      "minimum": 0
+    },
+    "wan": {
+      "type": "object",
+      "properties": {
+        "ifname": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "l3_ifname": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "phys_ifname": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "proto": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "up": {
+          "type": [
+            "boolean",
+            "null"
+          ]
+        },
+        "since": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/ts"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "ip4": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "ip6": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "prefix6": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "peer": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "isp": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "down_bps": {
+          "$ref": "#/$defs/bytes"
+        },
+        "up_bps": {
+          "$ref": "#/$defs/bytes"
+        },
+        "today_rx_bytes": {
+          "$ref": "#/$defs/bytes"
+        },
+        "today_tx_bytes": {
+          "$ref": "#/$defs/bytes"
+        },
+        "spark_down_mbps": {
+          "type": "array",
+          "items": {
+            "type": "number"
+          }
+        },
+        "latency_ms": {
+          "type": "object",
+          "properties": {
+            "cloudflare": {
+              "type": [
+                "number",
+                "null"
+              ]
+            },
+            "google": {
+              "type": [
+                "number",
+                "null"
+              ]
+            },
+            "isp": {
+              "type": [
+                "number",
+                "null"
+              ]
+            }
+          }
+        },
+        "id": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "description": "netifd interface name (wans[] only)"
+        },
+        "kind": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "description": "pppoe | dhcp | static | vlan | mobile | usb | wifi | tunnel | dhcpv6 | <proto> (net_ubus)"
+        },
+        "gateway": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "metric": {
+          "type": [
+            "integer",
+            "null"
+          ]
+        },
+        "primary": {
+          "type": [
+            "boolean",
+            "null"
+          ]
+        }
+      }
     }
   }
 }

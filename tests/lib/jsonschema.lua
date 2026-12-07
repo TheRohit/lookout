@@ -1,7 +1,7 @@
 -- A small JSON Schema (draft 2020-12) validator for the tests: the subset that
 -- docs/schema/state.v2.schema.json uses. Keywords: type, const, enum, properties, required,
--- additionalProperties, items, prefixItems, minItems, maxItems, minimum, maximum, pattern,
--- anyOf, allOf, $ref (to "#/$defs/<name>"). Annotations (title, description, $id, $schema)
+-- additionalProperties, propertyNames, items, prefixItems, minItems, maxItems, minimum, maximum,
+-- exclusiveMinimum, pattern, anyOf, allOf, $ref (to "#/$defs/<name>"). Annotations (title, description, $id, $schema)
 -- are ignored; any other keyword is an error, so the schema cannot quietly outgrow the
 -- validator.
 -- Lua specifics (plan section 5.1): luci.jsonc turns an empty JSON object or array into the
@@ -14,6 +14,7 @@ local M = {}
 local KNOWN = {
   type = true, const = true, enum = true, properties = true, required = true, additionalProperties = true,
   items = true, prefixItems = true, minItems = true, maxItems = true, minimum = true, maximum = true,
+  exclusiveMinimum = true, propertyNames = true,
   pattern = true, anyOf = true, allOf = true, ["$ref"] = true,
   title = true, description = true, ["$id"] = true, ["$schema"] = true, ["$defs"] = true,
 }
@@ -98,6 +99,7 @@ function M.validate(doc, root)
     if v == nil then return end
     if (k == "integer" or k == "number") then
       if s.minimum and v < s.minimum then err(path, v .. " < minimum " .. s.minimum) end
+      if s.exclusiveMinimum and v <= s.exclusiveMinimum then err(path, v .. " <= exclusiveMinimum " .. s.exclusiveMinimum) end
       if s.maximum and v > s.maximum then err(path, v .. " > maximum " .. s.maximum) end
     end
     if k == "string" and s.pattern then
@@ -112,6 +114,7 @@ function M.validate(doc, root)
       if k == "object" then
         for key, x in pairs(v) do
           local p = path .. "." .. tostring(key)
+          if s.propertyNames then check(key, s.propertyNames, p .. " (name)") end
           local sub = s.properties and s.properties[key]
           if sub ~= nil then check(x, sub, p)
           elseif s.additionalProperties ~= nil then check(x, s.additionalProperties, p) end

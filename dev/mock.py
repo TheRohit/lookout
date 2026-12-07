@@ -1,6 +1,6 @@
 """Local stand-in for the router API so the UI can be tested on the Mac.
 Serves ../router/www and answers /api/x like api.lua: op=state is a schema 2 document
-(docs/schema/state-v2.json) built from a real snapshot (fixture.json, Airtel, anonymised)
+(docs/schema/state.v2.schema.json) built from a real snapshot (fixture.json, Airtel, anonymised)
 plus synthetic history, DNS stats, events and flows.
 
   python3 dev/mock.py [port] [switches]

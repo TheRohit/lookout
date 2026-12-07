@@ -1,19 +1,23 @@
 #!/usr/bin/env python3
-"""Validate state documents against docs/schema/state-v2.json (plan sections 5 and 13).
+"""Validate state documents against docs/schema/state.v2.schema.json (plan sections 5 and 13).
 
-  python3 dev/check-schema.py              dev/fixture.json, plus dev/mock.py's op=state for both
+  python3 dev/check-schema.py              the real lookoutd output in tests/golden/airtel-v2/,
+                                           dev/fixture.json, and dev/mock.py's op=state for both
                                            devices and every capability switch
-  python3 dev/check-schema.py a.json ...   only these files (for example replay output)
+  python3 dev/check-schema.py --also a.json ...   the same plus these files (dev/test.sh passes
+                                           lookoutd --oneshot output for the generic fixtures)
+  python3 dev/check-schema.py a.json ...   only these files
 
-Uses the `jsonschema` package when it is installed; otherwise a small built-in validator that
-covers the keywords the schema uses (draft-07 subset: type, const, enum, properties, required,
-additionalProperties, propertyNames, items incl. tuples, min/maxItems, minimum, maximum,
+Uses the `jsonschema` package when it is installed (Draft 2020-12); otherwise a small built-in
+validator that covers the keywords the schema uses (type, const, enum, properties, required,
+additionalProperties, propertyNames, items, prefixItems, min/maxItems, minimum, maximum,
 exclusiveMinimum, pattern, $ref, allOf, anyOf). Before checking, an empty object is turned into
 an empty array wherever the schema expects an array: Lua cannot tell the two apart (plan 5.1).
 Run by dev/test.sh. Exit status 1 on any error."""
 import json, os, re, sys, importlib.util, itertools
 HERE = os.path.dirname(os.path.abspath(__file__))
-SCHEMA_PATH = os.path.join(HERE, '..', 'docs', 'schema', 'state-v2.json')
+SCHEMA_PATH = os.path.join(HERE, '..', 'docs', 'schema', 'state.v2.schema.json')
+GOLDEN = [os.path.join(HERE, '..', 'tests', 'golden', 'airtel-v2', p) for p in ('oneshot/stdout.json', 'loop/run/state.json')]
 SCHEMA = json.load(open(SCHEMA_PATH))
 
 def resolve(s):
@@ -32,18 +36,18 @@ def types_of(s):
     return out
 
 def normalise(s, v):
-    """{} -> [] where an array (and not an object) is expected, recursively."""
+    """{} -> [] where an array (and not an object) is expected, [] -> {} the other way round, recursively."""
     s = resolve(s)
     t = types_of(s)
     if v == {} and 'array' in t and 'object' not in t: return []
+    if v == [] and 'object' in t and 'array' not in t: return {}
     if isinstance(v, dict):
         props, extra = s.get('properties', {}), s.get('additionalProperties')
         for sub in s.get('allOf', []): props = {**resolve(sub).get('properties', {}), **props}
         return {k: normalise(props[k], x) if k in props else normalise(extra, x) if isinstance(extra, dict) else x for k, x in v.items()}
     if isinstance(v, list):
-        it = s.get('items')
-        if isinstance(it, list): return [normalise(it[i], x) if i < len(it) else x for i, x in enumerate(v)]
-        if isinstance(it, dict): return [normalise(it, x) for x in v]
+        pre, it = s.get('prefixItems', []), s.get('items')
+        return [normalise(pre[i], x) if i < len(pre) else normalise(it, x) if isinstance(it, dict) else x for i, x in enumerate(v)]
     return v
 
 TYPES = {'object': dict, 'array': list, 'string': str, 'boolean': bool, 'null': type(None)}
@@ -81,9 +85,9 @@ def check(s, v, path, errs):
     if isinstance(v, list):
         if 'minItems' in s and len(v) < s['minItems']: errs.append(f'{path}: fewer than {s["minItems"]} items')
         if 'maxItems' in s and len(v) > s['maxItems']: errs.append(f'{path}: more than {s["maxItems"]} items')
-        it = s.get('items')
+        pre, it = s.get('prefixItems', []), s.get('items')
         for i, x in enumerate(v):
-            sub = it[i] if isinstance(it, list) and i < len(it) else it if isinstance(it, dict) else None
+            sub = pre[i] if i < len(pre) else it if isinstance(it, dict) else None
             if sub is not None: check(sub, x, f'{path}[{i}]', errs)
 
 def validate(doc):
@@ -92,7 +96,7 @@ def validate(doc):
         import jsonschema
     except ImportError:
         errs = []; check(SCHEMA, doc, '$', errs); return errs
-    v = jsonschema.Draft7Validator(SCHEMA)
+    v = jsonschema.Draft202012Validator(SCHEMA)
     return [f'$.{".".join(str(p) for p in e.absolute_path)}: {e.message}' for e in v.iter_errors(doc)]
 
 def mock_states():
@@ -106,7 +110,12 @@ def mock_states():
             for _ in range(3): yield 'mock.py ' + ' '.join(argv), mock.state()   # a few ticks: the feed is random
 
 def main(paths):
-    docs = [(p, json.load(open(p))) for p in paths] if paths else \
+    also = paths[:1] == ['--also']
+    if also: paths = paths[1:]
+    files = [(p, json.load(open(p))) for p in paths]
+    rel = lambda p: os.path.relpath(p, os.path.join(HERE, '..'))
+    docs = files if paths and not also else \
+        [(rel(p), json.load(open(p))) for p in GOLDEN] + files + \
         [('dev/fixture.json', json.load(open(os.path.join(HERE, 'fixture.json'))))] + list(mock_states())
     bad = 0
     for name, doc in docs:
