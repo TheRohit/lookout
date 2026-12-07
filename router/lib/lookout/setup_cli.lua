@@ -55,6 +55,12 @@ local function merge(base, over)
   return d
 end
 
+-- the wizard's names for features and check states (setup.js), so the prompts match the browser
+local FEATURE_NAME = { dns = "DNS activity", per_device_domains = "per-device site lists", adblock = "the ad blocker",
+  geo_map = "the data map", mdns = "device discovery", insights = "insights", blackbox = "the crash black box",
+  block_devices = "device blocking", capture = "packet capture" }
+local STATUS_NAME = { ok = "working", degraded = "limited", unavailable = "not available", failed = "failed" }
+
 local function ask(say, prompt, default)
   io.write(prompt, default and default ~= "" and (" [" .. default .. "]") or "", ": "); io.flush()
   local l = io.read("*l")
@@ -97,7 +103,7 @@ function M.run(a, env)
   else
     -- interactive
     say("lookout setup. Detected on this router (", tostring((rep.router or {}).model or "unknown model"), "):")
-    for _, c in ipairs(e.checks or {}) do say(("  %-10s %-18s %s"):format(c.status, c.label, tostring(c.summary or ""))) end
+    for _, c in ipairs(e.checks or {}) do say(("  %-14s %-18s %s"):format(STATUS_NAME[c.status] or c.status, c.label, tostring(c.summary or ""))) end
     say("")
     local d = merge(prop, {})
     local cands = {}
@@ -114,7 +120,7 @@ function M.run(a, env)
     d.storage.preset = pr
     for _, f in ipairs(SETUP.FEATURES) do
       local c = e.caps[f]
-      if c and c.ok then d.features[f] = yes(say, "  Turn on " .. f:gsub("_", " ") .. "?", d.features[f] == true) end
+      if c and c.ok then d.features[f] = yes(say, "  Turn on " .. (FEATURE_NAME[f] or (f:gsub("_", " "))) .. "?", d.features[f] == true) end
     end
     if state ~= "complete" or yes(say, "Change the dashboard password?", false) then
       sys.exec("stty -echo 2>/dev/null")
@@ -149,7 +155,7 @@ function M.run(a, env)
   for _, c in ipairs(consents) do if c == "dns_restart" then has_dns = true end end
   for _, x in ipairs(p.actions) do
     if x.id == "dns_restart" and not a.auto and not a.answers and not has_dns then
-      local w = ask(say, "dnsmasq query logging restarts dnsmasq (about 1 s without DNS). now, 04:00 or never", "04:00")
+      local w = ask(say, "DNS activity restarts DNS once (about 1 s without DNS). When: now, 04:00 or never", "04:00")
       if w == "now" or w == "04:00" then consents[#consents + 1] = "dns_restart"; schedule.dns_restart = w end
     elseif x.consent ~= SETUP.NULL and x.consent and x.kind == "install" and not a.auto and not a.answers then
       if yes(say, x.text .. "?", false) then consents[#consents + 1] = x.consent end
@@ -171,7 +177,7 @@ function M.run(a, env)
   local okall = true
   for _, s in ipairs(job.steps) do if s.status == "failed" then okall = false end end
   if generated then say("Dashboard password: ", generated, "   (shown once; `lookout key` prints it again)") end
-  if not okall then err("some steps failed; nothing after them was done. Run lookout setup again to retry."); return 1 end
+  if not okall then err("some steps failed; nothing after them was done. Run lookout setup again to try them again."); return 1 end
   if ctx.restart and env.restart then local r = env.restart(); if r then say("service ", r) end end
   say("Setup complete.")
   return 0

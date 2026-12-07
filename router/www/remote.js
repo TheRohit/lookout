@@ -114,7 +114,7 @@ function steps(j) {
 function jobAsk(k, j) {
   if (k !== 'tailscale') return '';
   if (j.auth_url) return `<div class="rask"><a class="btn2" href="${esc(j.auth_url)}" target="_blank" rel="noopener">Sign in to Tailscale</a>
-    <p class="note">Opens Tailscale's sign-in page in a new tab. Setup continues here once you've signed in.</p>
+    <p class="note">Setup continues here once you've signed in.</p>
     <details class="rkey"${R.keyOpen ? ' open' : ''}><summary>Use an auth key instead</summary>
       <form class="rform" data-rform="authkey"><label class="rlab" for="rKey">Auth key</label><div class="rline"><input class="xin" id="rKey" type="password" autocomplete="off" autocapitalize="off" spellcheck="false" placeholder="tskey-auth-…" aria-describedby="rKeyH"><button class="btn2" type="submit">Use key</button></div>
       <small class="note" id="rKeyH">Create one under Settings → Keys in the Tailscale admin console. lookout uses it once and doesn't keep it.</small></form></details></div>`;
@@ -215,7 +215,7 @@ function card(k) {
     b += note('off', "This firmware can't add packages", 'lookout can only show remote access that was set up on the router another way.');
     return wrap(k, [lk, lt], b + msg);
   }
-  if (S === 'absent') { b += `<div class="rbar">${btn(`Set up ${NAME[k]}`, 'setup', k)}<a class="rlink" href="${GUIDE}" target="_blank" rel="noopener">Read the remote access guide</a></div>`; return wrap(k, [lk, lt], b + msg); }
+  if (S === 'absent') { b += `<div class="rbar">${btn(`Set up ${NAME[k]}`, 'setup', k)}</div>`; return wrap(k, [lk, lt], b + msg); }
   if (S === 'outside') {
     b += note('off', 'Set up outside lookout', `lookout found ${NAME[k]} on this router but didn't set it up, so it only shows its status here. Change it where it was set up.`);
     b += `<div class="kv">${k === 'tailscale'
@@ -268,7 +268,8 @@ function card(k) {
     : tech([`service: lookout-tunnel (cloudflared${s.version ? ' ' + s.version : ''})`, s.source && `installed from: ${s.source === 'static' ? "Cloudflare's official build (checksum verified)" : 'the package feed'}`, `memory limit: ${s.mem_limit_mb || 32} MB (GOMEMLIMIT)`, 'token: /etc/lookout/cloudflared.token (mode 600)']);
   return wrap(k, [lk, lt], b + msg);
 }
-const wrap = (k, l, body) => `<section class="card2 rcard" id="rc-${k}" aria-labelledby="rh-${k}"><div class="th">${mark(k, 18, 'rico')}<h2 id="rh-${k}">${NAME[k]}</h2><div class="r">${pill(l[0], l[1])}</div></div>${body}</section>`;
+// the state pill only when there is a state to report: a service that is not set up says so with its Set up button
+const wrap = (k, l, body) => `<section class="card2 rcard" id="rc-${k}" aria-labelledby="rh-${k}"><div class="th">${mark(k, 18, 'rico')}<h2 id="rh-${k}">${NAME[k]}</h2>${l[1] === 'Not set up' ? '' : `<div class="r">${pill(l[0], l[1])}</div>`}</div>${body}</section>`;
 
 /* ---------- page ---------- */
 function paint(force) {

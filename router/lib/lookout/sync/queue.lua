@@ -302,7 +302,7 @@ function M.health()
   for _, o in ipairs(PUSH) do
     if o.dropped > 0 then
       h[#h + 1] = { id = "sync_backlog", level = "warn", since = o.dropped_at,
-        text = string.format("%s fell behind, so lookout dropped %d queued rows. Check that it is reachable.", o.s.label or o.id, o.dropped),
+        text = string.format("%s fell behind, so lookout dropped %d rows that were waiting to be sent. Check that it is reachable.", o.s.label or o.id, o.dropped),
         fix = "Open Settings → Cloud sync and test the destination. A larger queue (queue_mb) holds more rows during an outage." }
       break
     end

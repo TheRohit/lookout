@@ -117,7 +117,7 @@ async function call(name, body, q = '') {
   if (!r.ok) { const x = new Error(j.error || String(r.status)); x.status = r.status; x.body = j; throw x; }
   return j;
 }
-const failMsg = (e, what, act) => msg('err', SI.drop, `<p><b>${esc(what)}</b></p><p>${e && e.net ? 'The router did not answer. Check that this device is still on the router’s network.' : `The router answered with an error (${esc(e && e.message)}).`}</p><div class="act"><button class="btn2 ghost sm" data-act="${act}">Try again</button></div>`);
+const failMsg = (e, what, act) => msg('err', SI.drop, `<p><b>${esc(what)}</b></p><p>${e && e.net ? 'The router did not answer. Check that this device is still on the router’s network.' : `The router answered with an error.`}${e && !e.net && e.message ? `<details class="diy"><summary>Technical details</summary><p><code>${esc(e.message)}</code></p></details>` : ''}</p><div class="act"><button class="btn2 ghost sm" data-act="${act}">Try again</button></div>`);
 
 /* ---------- small helpers ---------- */
 let toastT;
@@ -205,7 +205,7 @@ async function claim(raw, auto) {
   } catch (e) {
     if (e.status === 429) return pause(e.body.retry_s || 60);
     if (e.status === 403) claimErr(`<p><b>That code is not right.</b></p><p>${auto ? 'The code in the link was not accepted; it may be from an earlier install. ' : ''}Check it against the installer’s output, or run <code>lookout setup --show-token</code> on the router.${e.body.left != null ? ` ${plural(e.body.left, 'try', 'tries')} left before a one-minute pause.` : ''}</p>`);
-    else claimErr(e.net ? '<p><b>The router did not answer.</b></p><p>Check that this device is on the router’s network, then try again.</p>' : `<p>Something went wrong on the router (${esc(e.message)}). Try again.</p>`);
+    else claimErr(e.net ? '<p><b>The router did not answer.</b></p><p>Check that this device is on the router’s network, then try again.</p>' : '<p>Something went wrong on the router. Try again.</p>');
     $('code').focus(); $('code').select();
   } finally { if (!$('code').disabled) { b.disabled = false; } b.textContent = 'Continue'; }
 }
@@ -328,10 +328,10 @@ const rerun = () => !!(W.status && W.status.state === 'complete');
 /* ---------- the change ledger: what Apply will do, built up as the steps are answered ---------- */
 function ledger() {
   const d = W.draft, rt = R(), c = cand(), e = W.est, L = [];
-  L.push({ s: 'router', t: 'Save settings', c: rt.config_path || '/etc/config/lookout', mono: true });
+  L.push({ s: 'router', t: 'Save settings', c: '' });
   if (c) L.push({ s: 'storage', t: `Keep ${PRESET[d.storage.preset][1]} of history on ${where(c)}`, c: e ? `about ${Math.max(1, Math.round(e.space_mb || 0))} MB${c.persistent && c.kind !== 'usb' ? `, ${e.flash_mb_day} MB a day` : ''}` : '' });
   const of = offers(); inst().forEach(pk => { const o = of[pk]; if (o) L.push({ s: 'router', t: `Install ${pk}`, c: `${kb(o.installed_kb)} on flash` }); });
-  if (d.features.dns && avail('dns') && d.dns && d.dns.source === 'dnsmasq' && !d.dns.logging) L.push({ s: 'features', t: 'Turn on DNS query logging', c: 'restarts dnsmasq, you pick when' });
+  if (d.features.dns && avail('dns') && d.dns && d.dns.source === 'dnsmasq' && !d.dns.logging) L.push({ s: 'features', t: 'Turn on DNS query logging', c: 'restarts DNS for about 1 s, you choose when' });
   if (d.features.geo_map && avail('geo_map')) L.push({ s: 'features', t: 'Download map data', c: '5 MB' });
   if (d.features.adblock && avail('adblock')) L.push({ s: 'features', t: 'Download the block list', c: '1.5 MB, then daily' });
   if (d.features.block_devices && avail('block_devices') && rt.firmware === 'openwrt') L.push({ s: 'features', t: 'Add a firewall table for blocking', c: 'empty until you block a device' });
@@ -343,7 +343,7 @@ function vLedger() {
   if (!ready()) return `<div class="led"><h2>When you apply</h2><p class="note">Waiting for the checks…</p></div>`;
   const L = ledger();
   return `<div class="led"><div class="ledh"><h2>When you apply</h2><span class="note">${plural(L.length, 'change')}</span></div>
-  <ol class="ledl">${L.map(x => `<li class="${x.s === W.step ? 'here' : ''}"><span>${esc(x.t)}</span>${x.c ? `<small${x.mono ? ' class="mono"' : ''}>${esc(x.c)}</small>` : ''}</li>`).join('')}</ol>
+  <ol class="ledl">${L.map(x => `<li class="${x.s === W.step ? 'here' : ''}"><span>${esc(x.t)}</span>${x.c ? `<small>${esc(x.c)}</small>` : ''}</li>`).join('')}</ol>
   <p class="note">Nothing on the router changes until you press Apply on the Review step. The network, firewall and Wi-Fi services are never restarted.</p></div>`;
 }
 
@@ -523,7 +523,7 @@ function vNetdevs() {
         : `<select class="xsel" data-useas="${esc(x.name)}" aria-label="Use ${esc(x.name)} as"><option value="">Use as…</option><option value="wan">Internet</option><option value="lan">Main network</option><option value="guest">Guest network</option></select>`;
       return `<div class="ndr" data-nd="${esc(x.name)}"><span class="dn">${esc(x.name)}</span><span class="ds${x.up ? '' : ' down'}">${x.up ? `up${x.speed_mbps ? ` · ${x.speed_mbps} Mb/s` : ''}` : 'down'}${x.note ? ` · ${esc(x.note)}` : ''}</span>
       <span class="rr"><span class="rv">↓ ${rate(x.rx_bps)}<br>↑ ${rate(x.tx_bps)}</span><span class="bar"><b style="width:${actW(x)}%"></b></span></span><span class="na">${tag}</span></div>`; }).join('');
-  return `<section class="card2" id="ndCard"><div class="th"><h2>All ports</h2><div class="r"><span class="note live"><i aria-hidden="true"></i>Live</span></div></div>
+  return `<section class="card2" id="ndCard"><div class="th"><h2>All ports</h2></div>
   <p class="sub ndlead">Every network device on the router. To find a port, start a download or plug in a cable and watch which row moves. Devices already in a network are labelled; use “Use as” on the others.</p>
   <div class="ndt" role="table" aria-label="Network devices"><div class="ndr hd" role="row"><span>Device</span><span>State</span><span>Traffic</span><span style="text-align:right">Role</span></div>${rows}</div>
   ${hidden ? `<button class="lnk" data-act="showall">${W.ui.all ? 'Hide' : 'Show'} ${plural(hidden, 'system device')} (loopback, traffic shaping)</button>` : ''}
@@ -640,8 +640,8 @@ function vFeatures() {
   <section class="card2"><div class="th"><h2>Protection</h2><div class="r">${fcount(['adblock', 'block_devices'])}</div></div><div>${fpick(['adblock', 'block_devices']).map(row).join('')}</div></section>
   <section class="card2"><div class="th"><h2>Troubleshooting</h2><div class="r">${fcount(['blackbox', 'capture'])}</div></div><div>${fpick(['blackbox', 'capture']).map(row).join('')}</div></section>
   <section class="card2"><div class="th"><h2>Later</h2></div><div>
-    <div class="ft"><div class="fh"><b>Cloud sync</b><p>Off. Nothing leaves this router. Add a destination later in Settings → Cloud sync.</p></div><span class="fx">Later</span></div>
-    <div class="ft"><div class="fh"><b>Remote access</b><p>Reach the dashboard from outside your home. Set up later in Settings → Remote access.</p></div><span class="fx">Later</span></div></div></section>`;
+    <div class="ft"><div class="fh"><b>Cloud sync</b><p>Off. Nothing leaves this router. Add a destination later in Settings → Cloud sync.</p></div></div>
+    <div class="ft"><div class="fh"><b>Remote access</b><p>Reach the dashboard from outside your home. Set up later in Settings → Remote access.</p></div></div></div></section>`;
 }
 
 /* ---------- step 5: privacy and security ---------- */
@@ -710,8 +710,8 @@ function vReview() {
     <section class="card2"><div class="th"><h2>lookout will now</h2></div><ul class="bl">${now.map(a => `<li><span class="bdot" aria-hidden="true"></span><span>${esc(a.text)}${/^none$/i.test(a.impact) ? '' : `<small>${esc(a.impact.replace(/^./, x => x.toUpperCase()))}.</small>`}</span></li>`).join('')}</ul>
     <p class="note">Network, firewall and Wi-Fi services are never restarted.</p>
     <details class="cfg"><summary>Show the settings file</summary><pre>${esc(P.config_preview)}</pre></details></section>
-    ${dns ? `<section class="card2"><div class="th"><h2>Needs your OK</h2></div><div class="ask"><p style="margin:0"><b>Turn on DNS query logging.</b> DNS stops for about 1 second while dnsmasq restarts, so a page that is loading at that moment may fail once. Without it, DNS activity and “using now” stay empty.</p>
-      <div class="opts" role="radiogroup" aria-label="When to restart dnsmasq">${[['now', 'Now'], ['04:00', 'Tonight at 4 AM'], ['never', 'Not now']].map(([v, t]) => `<label class="opt${W.dnsWhen === v ? ' on' : ''}"><input type="radio" class="rb" name="dnsw" value="${v}" ${W.dnsWhen === v ? 'checked' : ''}><span class="ot"><b>${t}</b></span></label>`).join('')}</div>
+    ${dns ? `<section class="card2"><div class="th"><h2>Needs your OK</h2></div><div class="ask"><p style="margin:0"><b>Turn on DNS query logging.</b> DNS stops for about 1 second while it restarts, so a page that is loading at that moment may fail once. Without it, DNS activity and “using now” stay empty.</p>
+      <div class="opts" role="radiogroup" aria-label="When to turn on query logging">${[['now', 'Now'], ['04:00', 'Tonight at 4 AM'], ['never', 'Not now']].map(([v, t]) => `<label class="opt${W.dnsWhen === v ? ' on' : ''}"><input type="radio" class="rb" name="dnsw" value="${v}" ${W.dnsWhen === v ? 'checked' : ''}><span class="ot"><b>${t}</b></span></label>`).join('')}</div>
       ${W.dnsWhen === 'never' ? '<p class="note">The DNS card will say “Query logging is off” and offer the same choice later.</p>' : ''}</div></section>` : ''}`;
   }
   return `<div class="rvg"><div class="rvc"><section class="card2"><div class="th"><h2>Your settings</h2></div><div class="kv rv">${rows.map(([k, v, s]) => `<div><span class="k">${k}</span><span class="v">${esc(v)}</span>${s ? `<button class="btn2 ghost sm" data-go="${s}" aria-label="Edit ${k.toLowerCase()}">Edit</button>` : '<span class="nb"></span>'}</div>`).join('')}</div></section>
@@ -737,7 +737,7 @@ async function pollApply(retry) {
   try {
     const r = retry ? await call('apply', { job: W.job, retry: true }) : await call('apply', null, `?job=${encodeURIComponent(W.job)}`);
     if (r.error && r.error !== 'invalid') {   // the collector restarted and lost the job: back to Review to apply again
-      W.run = null; W.job = null; save(); render(); return toast('lookout restarted while applying, so it lost the job. Press Apply again.', true);
+      W.run = null; W.job = null; save(); render(); return toast('lookout restarted while applying. Press Apply again.', true);
     }
     W.run = r; render();
     if (r.done && r.ok) { W.applied = true; save(); detect(false); setTimeout(() => { go('firstdata'); pollFirst(); }, 700); return; }

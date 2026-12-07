@@ -62,9 +62,9 @@ token in the environment and limits its memory (`GOMEMLIMIT`, 32 MiB). The packa
 `cloudflared` service stays off. Where the feed has no cloudflared, lookout downloads the official
 static binary and installs it only if its SHA-256 matches the one pinned in this release.
 
-**The Access check.** When the tunnel is up, the router asks for a one-time probe address on your
+**The Access check.** When the tunnel is up, the router opens a one-time test address on your
 hostname without signing in. A Cloudflare Access sign-in page means the dashboard is protected. If
-the probe reaches lookout itself, **anyone on the internet can reach your dashboard's sign-in
+the test reaches lookout itself, **anyone on the internet can reach your dashboard's sign-in
 page**: lookout stops the tunnel, shows a red banner and raises a health item. Add the Access
 application and choose **Check again**, or **Run anyway** if you accept the risk. The check runs
 again every day.

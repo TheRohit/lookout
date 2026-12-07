@@ -42,7 +42,7 @@ never sent at that level, and the raw batch as the destination will receive it.
 ## Volume
 
 The page shows megabytes per day for each level. After an hour of running it is measured from
-what the collector actually queued (scaled to 24 hours). On a new install it is estimated from
+what this router actually recorded (scaled to 24 hours). On a new install it is estimated from
 the number of devices. The estimates for an hourly schedule:
 
 | Devices | `totals` | `devices` | `full` |
