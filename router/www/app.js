@@ -1074,13 +1074,16 @@ function render() {
 }
 /* ---------- health banner: state.health[] (regressions since setup, plan 16.8). Dismissed items stay hidden until they clear and come back. ---------- */
 const HB = (() => { try { return JSON.parse(localStorage.getItem('lookout_health') || '{}'); } catch (e) { return {}; } })();
+// Fix opens the setup step that owns the problem (setup.html#step=...); h.action 'setup:<step>' from the router wins over this table
+const HSTEP = { storage_missing: 'storage', storage_full: 'storage', iface_missing: 'interfaces', iface_new: 'interfaces', dns_silent: 'features', offload_hides: 'router', firmware_changed: 'router', low_memory: 'features', clock_unset: 'router' };
+const hstep = h => typeof h.action === 'string' && /^setup:[a-z]+$/.test(h.action) ? h.action.slice(6) : HSTEP[h.id];
 function drawBanner() {
   const live = D.health, ids = new Set(live.map(h => h.id));
   Object.keys(HB).forEach(k => { if (!ids.has(k)) delete HB[k]; });
   const show = live.filter(h => HB[h.id] !== (h.since || 0)), el = $('hBanner');
   el.hidden = !show.length;
   put(el, show.map(h => `<div class="inset xr act hb lv-${h.level === 'error' ? 'err' : h.level === 'info' ? 'info' : 'warn'}" role="status">${SI(h.level === 'error' ? 'drop' : h.level === 'info' ? 'ok' : 'slow')}<div><b><span class="sr">${h.level === 'error' ? 'Problem' : 'Note'}: </span>${esc(h.text)}</b></div>
-    <span class="hbb">${h.fix ? `<button class="btn2 ghost" data-go="settings" data-tip="${esc(h.fix)}">Fix</button>` : ''}<button class="icbtn" data-hdis="${esc(h.id)}" aria-label="Dismiss"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 6l12 12M18 6 6 18"/></svg></button></span></div>`).join(''));
+    <span class="hbb">${hstep(h) ? `<a class="btn2 ghost" href="setup.html#step=${hstep(h)}" data-tip="${esc(h.fix || 'Open the setup step for this')}">Fix</a>` : h.fix ? `<button class="btn2 ghost" data-go="settings" data-tip="${esc(h.fix)}">Fix</button>` : ''}<button class="icbtn" data-hdis="${esc(h.id)}" aria-label="Dismiss"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 6l12 12M18 6 6 18"/></svg></button></span></div>`).join(''));
 }
 let listTop = 0;
 const go = (view, mac) => {
@@ -1188,5 +1191,8 @@ window.LK = { api, esc, toast, appTile, svgI, devIcon, D: () => D, isp: () => D 
     evmore: () => [{ t: LG.f === 'all' && !LG.q.trim() ? 'Download events (CSV)' : `Download these ${evShown().length} (CSV)`, go: evDownload },
       { t: 'Copy as text', go: () => copyText(evShown().map(evText).join('\n'), `${plural(evShown().length, 'event')} copied`) }],
     hrange: () => Object.keys(HR).map(k => ({ t: HR[k][2], on: S.range === k, go: () => { S.range = k; S.hi = null; saveUI(); drawChartHead(); drawChart(); } })) } };
-themeLabel(); setRedact(root.classList.contains('redact')); render(); poll();
+themeLabel(); setRedact(root.classList.contains('redact')); render();
+// first run (plan 16.2): until setup is complete the dashboard is the wizard; #setup=<code> from the installer goes along
+fetch('api/setup/status', { cache: 'no-store', credentials: 'same-origin' }).then(r => r.ok ? r.json() : null).catch(() => null)
+  .then(s => { if (s && s.state && s.state !== 'complete') location.replace('setup.html' + location.hash); else poll(); });
 })();

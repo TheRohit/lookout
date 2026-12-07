@@ -18,9 +18,14 @@ plus synthetic history, DNS stats, events and flows.
     --sites          per-device site lists on (off by default, the public default)
     --health         a regression in health[] (the dashboard banner)
     --empty          a brand-new install: no devices, history, events or insights yet
+    --setup jio|ap|bare|airtel   first run: the dashboard is the setup wizard (www/setup.html) until
+                     it is applied; setup code 7kq2m-9xd4w-fpr3t-zh8cn-v6jep2 (dev/mock_setup.py).
+                     Without it, /api/setup/* still answers (state complete) for "Run setup again".
   MOCK_INS=fresh|none, MOCK_WIFI=none, MOCK_LT=none work as before.
 `dev/check-schema.py` imports this file and validates state() in every switch combination."""
 import json, random, time, math, os, sys
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+import mock_setup
 from http.server import ThreadingHTTPServer, SimpleHTTPRequestHandler
 from urllib.parse import urlparse, parse_qs
 HERE = os.path.dirname(os.path.abspath(__file__))
@@ -33,14 +38,19 @@ def configure(argv):
     """Set the switches (a list like ['--device', 'generic', '--no-dns']); returns the port, if one was given."""
     OPT.clear(); OPT['device'] = 'airtel'; port = None; it = iter(argv)
     for a in it:
-        if a == '--device': OPT['device'] = next(it, 'airtel')
+        if a == '--setup': OPT['setup'] = next(it, 'jio')
+        elif a.startswith('--setup='): OPT['setup'] = a.split('=', 1)[1]
+        elif a == '--device': OPT['device'] = next(it, 'airtel')
         elif a.startswith('--device='): OPT['device'] = a.split('=', 1)[1]
         elif a.startswith('--') and a[2:] in SWITCHES: OPT[a[2:]] = True
         elif a.isdigit(): port = int(a)
         else: raise SystemExit(f'mock.py: unknown argument {a}\n' + __doc__)
     if OPT['device'] not in ('airtel', 'generic'): raise SystemExit('mock.py: --device is airtel or generic')
+    if OPT.get('setup', 'jio') not in mock_setup.SCEN: raise SystemExit('mock.py: --setup is ' + '|'.join(mock_setup.SCEN))
     FEATURES['per_device_domains'] = bool(OPT.get('sites'))
+    SETUP[0] = mock_setup.Setup(OPT.get('setup') or ('airtel' if OPT['device'] == 'airtel' else 'jio'), bool(OPT.get('setup')))
     return port
+SETUP = [None]
 FEATURES = {'per_device_domains': False}
 HOMEORG = lambda: 'Airtel' if OPT['device'] == 'airtel' else 'Example Fibre'   # who the WAN address belongs to (map: "inside <ISP>")
 rnd = random.Random(7)
@@ -313,7 +323,9 @@ class H(SimpleHTTPRequestHandler):
     def __init__(self, *a, **k): super().__init__(*a, directory=WWW, **k)
     def log_message(self, *a): pass
     def j(self, code, obj, extra=None):
-        b = json.dumps(obj).encode(); self.send_response(code); self.send_header('Content-Type', 'application/json'); self.send_header('Content-Length', str(len(b))); self.end_headers(); self.wfile.write(b)
+        b = json.dumps(obj).encode(); self.send_response(code); self.send_header('Content-Type', 'application/json'); self.send_header('Content-Length', str(len(b)))
+        for k, v in (extra or {}).items(): self.send_header(k, v)
+        self.end_headers(); self.wfile.write(b)
     def auth(self):
         ck = self.headers.get('Cookie', '')
         return f'lookout_key={KEY}' in ck or f'nd_key={KEY}' in ck  # nd_key: rename-shim, one release
@@ -330,6 +342,11 @@ class H(SimpleHTTPRequestHandler):
             return self.j(404, {})
         if u.path == '/icons.js' and OPT.get('no-icons'): return self.j(404, {'error': 'not found'})   # the optional icon pack is not installed
         if not u.path.startswith('/api/'): return super().do_GET() if method == 'GET' else self.j(405, {})
+        if u.path.startswith('/api/setup/'):   # first-run wizard (plan 16.9), dev/mock_setup.py
+            def body():
+                n = int(self.headers.get('Content-Length', 0) or 0); return json.loads(self.rfile.read(n) or b'{}')
+            return mock_setup.route(self, SETUP[0], method, u.path, parse_qs(u.query), body, self.auth())
+        if SETUP[0].state != 'complete': return self.j(403, {'error': 'setup'})   # until setup is applied only /api/setup/* answers
         if not self.auth(): return self.j(401, {'error': 'key'})
         q = parse_qs(u.query); op = q.get('op', ['state'])[0]
         if op == 'state': return self.j(200, state())
@@ -386,4 +403,5 @@ if __name__ == '__main__':
     port = configure(sys.argv[1:]) or 8765
     on = ' '.join(f'--{k}' for k in OPT if k != 'device')
     print(f'http://127.0.0.1:{port}/  (key: {KEY})  device={OPT["device"]} {on}', flush=True)
+    if OPT.get('setup'): print(f'setup: http://127.0.0.1:{port}/#setup={mock_setup.PRETTY_CODE}', flush=True)
     ThreadingHTTPServer(('127.0.0.1', port), H).serve_forever()

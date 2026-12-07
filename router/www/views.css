@@ -100,6 +100,7 @@
 .nv .si{width:14px; height:14px; display:block; flex:none}
 .nv .btn2{height:var(--ctl); padding:0 var(--s4); border-radius:var(--r-pill); border:0; background:var(--t1); color:var(--tile); font:inherit; font-weight:500; cursor:pointer; align-self:flex-start; justify-self:start; white-space:nowrap; transition:opacity .15s, transform .1s, background .15s}
 .nv .btn2:hover{opacity:.86}
+.nv a.btn2{display:inline-flex; align-items:center; justify-content:center; text-decoration:none}
 .nv .btn2.ghost{background:var(--tile); color:var(--t1); box-shadow:0 0 0 1px var(--hair-2); height:32px; padding:0 14px}
 .nv .btn2.ghost:hover{opacity:1; background:var(--inset)}
 .nv .wait{display:grid; gap:var(--s2); justify-items:start; padding:var(--s2) 0}
