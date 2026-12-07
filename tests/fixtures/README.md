@@ -60,7 +60,8 @@ the rtk_wifi6 driver is crash-prone). One sample plus `frames/2` (counters 2 s l
 Built with `dev/fixtures/airtel-real.sh <raw dir>`: redaction, the independent leak check (it
 must print `0 leaks`; the build refuses to write the folder otherwise), then two additions derived
 from the capture: an empty `fs/<path>` for each program in `unknowns.txt`'s `which` list (the
-doctor looks for `/usr/sbin/tcpdump`, `/usr/sbin/iptables`, ...) and `cmd/df_-k_BASE` (= `df -k /tmp/app`).
+doctor looks for `/usr/sbin/tcpdump`, `/usr/sbin/iptables`, ...), `cmd/df_-k_BASE` (= `df -k /tmp/app`)
+and an empty `run/dns.log` (dnsmasq.conf logs queries there; the log itself is not captured).
 Kept on purpose: private addresses (192.168.1.x, the ISP's 10.x management network), public DNS
 resolvers, Cloudflare/Google IPv6 ranges, the default SSID `OpenWrt`, and host names that are an
 interface name or a generic word. The raw capture is not in the repository.

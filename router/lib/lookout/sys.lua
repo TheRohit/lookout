@@ -34,7 +34,8 @@ function M.setup(o)
   local dir = o.replay or os.getenv("LOOKOUT_REPLAY")
   if dir and dir ~= "" then
     R = require "lookout.replay"
-    R.init({ dir = dir, own = o.own or {}, trace = o.trace or os.getenv("LOOKOUT_REPLAY_TRACE"), clock = o.clock })
+    R.init({ dir = dir, own = o.own or {}, trace = o.trace or os.getenv("LOOKOUT_REPLAY_TRACE"), clock = o.clock,
+             hits = o.hits or os.getenv("LOOKOUT_REPLAY_HITS") == "1" })
     M.replay = true
   else
     R, M.replay = nil, false

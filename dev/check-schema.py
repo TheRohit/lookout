@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Validate state documents against docs/schema/state.v2.schema.json (plan sections 5 and 13).
 
-  python3 dev/check-schema.py              the real lookoutd output in tests/golden/airtel-v2/,
+  python3 dev/check-schema.py              the real lookoutd output in tests/golden/airtel-v2/ and airtel-real/,
                                            dev/fixture.json, and dev/mock.py's op=state for both
                                            devices and every capability switch
   python3 dev/check-schema.py --also a.json ...   the same plus these files (dev/test.sh passes
@@ -17,7 +17,7 @@ Run by dev/test.sh. Exit status 1 on any error."""
 import json, os, re, sys, importlib.util, itertools
 HERE = os.path.dirname(os.path.abspath(__file__))
 SCHEMA_PATH = os.path.join(HERE, '..', 'docs', 'schema', 'state.v2.schema.json')
-GOLDEN = [os.path.join(HERE, '..', 'tests', 'golden', 'airtel-v2', p) for p in ('oneshot/stdout.json', 'loop/run/state.json')]
+GOLDEN = [os.path.join(HERE, '..', 'tests', 'golden', g, p) for g in ('airtel-v2', 'airtel-real') for p in ('oneshot/stdout.json', 'loop/run/state.json')]
 SCHEMA = json.load(open(SCHEMA_PATH))
 
 def resolve(s):

@@ -30,6 +30,9 @@ local P = {
   tested = { { firmware = "AOT5222ZY_V1.0.9", lookout = "phase 2", date = "2026-12", by = "owner", status = "works" } },
   quirks = {
     flow_bytes = false,                 -- the hardware fast path leaves conntrack byte counters stale
+    -- never `iw ... survey dump` (or any scan): rtk_wifi6 is crash-prone. wifi_iw never surveys;
+    -- this keeps wifi_hostapd (which the firmware's ubus would otherwise rank first) from it too
+    wifi_survey = false,
     hostname_ignore = { "^Unknown_", "^wlan0$", "^wlan1$" },
     -- kernel lines kept in the black box: the Wi-Fi driver's (RTW...), panics and oopses,
     -- minus the driver's chatty site-survey and MIB lines

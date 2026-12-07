@@ -24,11 +24,13 @@ local io_open, io_popen, os_execute = io.open, io.popen, os.execute
 local function exists(p) local f = io_open(p, "r"); if f then f:close(); return true end; return false end
 local function readall(p) local f = io_open(p, "rb"); if not f then return nil end; local d = f:read("*a"); f:close(); return d end
 
--- o = { dir, own = { NAME = path, ... }, trace = path|nil, clock = number|nil }
+-- o = { dir, own = { NAME = path, ... }, trace = path|nil, clock = number|nil, hits = bool }
+-- hits: also trace commands that were answered ("cmd <mangled>"), not only misses; tests use it
+-- to list every command a run would have started (LOOKOUT_REPLAY_HITS=1 through sys.lua)
 function M.init(o)
   local dir = o.dir:gsub("/+$", "")
   local c = tonumber((readall(dir .. "/clock") or ""):match("[%d%.]+") or "")
-  R = { dir = dir, clock = o.clock or c or 1796488800, frame = 1, sleeps = 0, own = {}, trace = o.trace, log = {}, maxframe = 0 }
+  R = { dir = dir, clock = o.clock or c or 1796488800, frame = 1, sleeps = 0, own = {}, trace = o.trace, log = {}, maxframe = 0, hits = o.hits }
   for name, p in pairs(o.own or {}) do R.own[#R.own + 1] = { name = name, path = (p:gsub("/+$", "")) } end
   table.sort(R.own, function(a, b) return #a.path > #b.path end)   -- longest first
   local p = io_popen("ls " .. dir .. "/frames 2>/dev/null")
@@ -94,7 +96,7 @@ end
 function M.cmd(cmd)
   local m = M.mangle(cmd)
   local p = lookup("cmd/" .. m)
-  if not p then note("miss-cmd", m .. "    <- " .. cmd) end
+  if not p then note("miss-cmd", m .. "    <- " .. cmd) elseif R.hits then note("cmd", m) end
   return p
 end
 

@@ -205,8 +205,12 @@ function M.detect()
   return 0, "no hostapd objects on ubus"
 end
 
-function M.new()
+function M.new(ctx)
   local o = { map = nil, objs = nil, at = nil, last = {} }
+  -- quirks.wifi_survey = false: never run `iw ... survey dump` (a driver that crashes on it,
+  -- like the Airtel router's rtk_wifi6); radios then have no noise figure
+  local q = ctx and ctx.cfg and ctx.cfg.quirks or {}
+  local survey = q.wifi_survey ~= false
 
   local function refresh(force)
     local now = sys.time()
@@ -216,7 +220,7 @@ function M.new()
     for _, ifn in ipairs(objs) do
       statuses[ifn] = sys.ubus("hostapd." .. ifn, "get_status")
       iwinfo[ifn] = M.parse_iw_info(sys.sh("iw dev " .. ifn .. " info"))
-      surveys[ifn] = M.parse_survey(sys.sh("iw dev " .. ifn .. " survey dump"))
+      if survey then surveys[ifn] = M.parse_survey(sys.sh("iw dev " .. ifn .. " survey dump")) end
     end
     local radios = M.build_radios(sys.ubus("network.wireless", "status"), statuses, iwinfo, surveys, objs)
     local map = {}

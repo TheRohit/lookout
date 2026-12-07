@@ -5,12 +5,15 @@
 #   dev/fixtures/airtel-real.sh <raw capture dir>
 # Steps, all in the 25.12 test image (Lua 5.1):
 #   1. dev/redact-fixture.lua <raw> -> tests/fixtures/airtel-real
-#   2. dev/check-redaction.lua <raw> <out>: must report 0 leaks, or the output is deleted
+#   2. dev/check-redaction.lua <raw> <out>: must report 0 leaks, or nothing is written
 #   3. replay additions, all derived from the capture itself:
 #      - an empty marker file fs/<path> for each program the capture's `which` list found
 #        (doctor checks such as capture.tool and fw.block look for the file);
 #      - cmd/df_-k_BASE, the `df -k <base dir>` the collector runs (the base dir is /tmp/app/lookout,
-#        so it is the capture's `df -k /tmp/app`).
+#        so it is the capture's `df -k /tmp/app`);
+#      - an empty run/dns.log: the capture's dnsmasq.conf logs queries into the run dir, but the log
+#        itself (every domain looked up) is not captured; the empty file tells the doctor that
+#        logging is on, as it is on the router.
 # Prints counts only.
 set -eu
 cd "$(dirname "$0")/../.."
@@ -26,4 +29,5 @@ awk '/^== which/ { on = 1; next } /^== / { on = 0 } on && $2 ~ /^\// { print $2 
   mkdir -p "$OUT/fs${p%/*}"; : > "$OUT/fs$p"
 done
 cp "$OUT/cmd/df_-k_tmp_app" "$OUT/cmd/df_-k_BASE"
+mkdir -p "$OUT/run"; : > "$OUT/run/dns.log"
 echo "wrote $OUT ($(find "$OUT" -type f | wc -l | tr -d ' ') files)"
