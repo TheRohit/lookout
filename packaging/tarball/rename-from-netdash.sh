@@ -30,9 +30,22 @@ MODE=migrate
 case "${1:-}" in --check) MODE=check; shift ;; --rollback) MODE=rollback; shift ;; esac
 BUNDLE=${1:-}
 
+# The Airtel busybox lacks `command`, dirname, du and sort, and may lack md5sum and cmp
+# (tests/lib/minpath.lua): programs are found by walking PATH, checksums fall back to openssl,
+# then to Lua.
+have() { IFS_=$IFS; IFS=:; for d in $PATH; do [ -x "$d/$1" ] && { IFS=$IFS_; return 0; }; done; IFS=$IFS_; return 1; }
 say() { echo "rename: $*"; [ -d "$APP" ] && echo "$(date +%s) $*" >> "$LOG"; }
 die() { echo "rename: STOP: $*" >&2; [ -d "$APP" ] && echo "$(date +%s) STOP: $*" >> "$LOG"; exit 1; }
-cks() { if command -v md5sum >/dev/null 2>&1; then md5sum < "$1" | cut -c1-32; else openssl dgst -sha256 -r < "$1" | cut -d' ' -f1; fi; }
+cks() {
+  if have md5sum; then md5sum < "$1" | cut -c1-32
+  elif have openssl; then openssl dgst -sha256 -r < "$1" | cut -d' ' -f1
+  else F=$1 lua -e 'local f = io.open(os.getenv("F"), "rb"); if not f then print("none") return end
+    local a, b, h = 1, 0, 0
+    while true do local s = f:read(65536); if not s then break end
+      for i = 1, #s do local c = s:byte(i); a = (a + c) % 65521; b = (b + a) % 65521; h = (h * 31 + c) % 2147483647 end end
+    f:close(); print(a .. "-" .. b .. "-" .. h)'; fi
+}
+same() { [ "$(cks "$1")" = "$(cks "$2")" ]; }
 # the cloudflared block of an rc.local (markers included), for checksums
 cfblock() { sed -n '/^# BEGIN_CLOUDFLARED/,/^# END_CLOUDFLARED/p' "$1"; }
 cfsum() { cfblock "$1" > "$1.cfb.$$"; cks "$1.cfb.$$"; rm -f "$1.cfb.$$"; }
@@ -107,7 +120,7 @@ rollback() {
   if [ -d "$NEW" ] && [ ! -e "$OLD" ]; then mv "$NEW" "$OLD"; fi
   rm -rf "$STAGE"
   # boot hook back
-  if [ -f "$RCBAK" ] && ! cmp -s "$RCBAK" "$RCL"; then
+  if [ -f "$RCBAK" ] && ! same "$RCBAK" "$RCL"; then
     cp "$RCBAK" "$RCL.lookout.tmp" && chmod 755 "$RCL.lookout.tmp" && mv -f "$RCL.lookout.tmp" "$RCL"
   fi
   # DNS watcher back
@@ -139,6 +152,10 @@ pre "bundle given and readable" '[ -n "$BUNDLE" ] && [ -r "$BUNDLE" ]'
 pre "rc.local has one BEGIN_NETDASH..END_NETDASH block" '[ "$(grep -c "^# BEGIN_NETDASH" "$RCL")" = 1 ] && [ "$(grep -c "^# END_NETDASH" "$RCL")" = 1 ]'
 pre "rc.local ends with exit 0" '[ "$(lastline "$RCL")" = "exit 0" ]'
 pre "SSH (port 22) is listening" 'ssh_up'
+# every program this script and the new start.sh run (shell builtins aside)
+TOOLS="lua tar df awk sed grep cut tr wc tail head cp mv ln chmod rm rmdir mkdir touch sleep date pidof iptables ip6tables nice tcpsvd"
+missing=; for t in $TOOLS; do have "$t" || missing="$missing $t"; done
+pre "programs present (${missing:+missing:}${missing:-all})" '[ -z "$missing" ]'
 CFB_BEFORE=$(cfsum "$RCL")
 pre "cloudflared block found in rc.local" '[ -n "$(cfblock "$RCL")" ]'
 echo "  note  keep a second SSH session open until this finishes"
@@ -227,6 +244,9 @@ say "8 new DNS watcher running; dnsmasq untouched"
 "$NEW/start.sh" </dev/null >/dev/null 2>&1
 i=0; ok=
 while [ $i -lt "$WAIT" ]; do
+  # lookoutd writes state.json only while someone watches (the API touches <run>/viewer on
+  # every poll); with nobody on the dashboard it would never be fresh, so act as a viewer
+  touch "$NRUN/viewer"
   sleep 1; i=$((i + 1))
   alive "$NRUN/collector.pid" || continue
   [ "$(age "$NRUN/state.json")" -le 15 ] || continue

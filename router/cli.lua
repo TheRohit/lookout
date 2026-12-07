@@ -31,7 +31,13 @@ local WEB_USER = "lookout"          -- the unprivileged web server user (plan 10
 local function say(...) io.write(table.concat({ ... }), "\n") end
 local function err(...) io.stderr:write("lookout: ", table.concat({ ... }), "\n") end
 local function q(s) return "'" .. tostring(s):gsub("'", "'\\''") .. "'" end
-local function have(cmd) return sys.sh("command -v " .. cmd) ~= "" end
+-- a program on PATH (minimal vendor busybox sh builds have no `command -v`)
+local function have(cmd)
+  for d in ((sys.getenv("PATH") or "") .. ":/usr/sbin:/sbin:/usr/bin:/bin"):gmatch("[^:]+") do
+    if sys.exists(d .. "/" .. cmd) then return true end
+  end
+  return false
+end
 local function okexec(r) return r == 0 or r == true end   -- os.execute: 0 (Lua 5.1) or true
 
 ------------------------------------------------------------------ settings (UCI or lookout.conf)

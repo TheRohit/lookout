@@ -208,7 +208,7 @@ end
 function M.new(ctx)
   local o = { map = nil, objs = nil, at = nil, last = {} }
   -- quirks.wifi_survey = false: never run `iw ... survey dump` (a driver that crashes on it,
-  -- like the Airtel router's rtk_wifi6); radios then have no noise figure
+  -- like some vendor Wi-Fi 6 drivers); radios then have no noise figure
   local q = ctx and ctx.cfg and ctx.cfg.quirks or {}
   local survey = q.wifi_survey ~= false
 

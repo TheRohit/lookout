@@ -21,7 +21,7 @@ local AIRTEL = {
   ["stop.sh"] = "15f196149a12ba56df2f8583d3876ebd",
   ["uninstall.sh"] = "e96f22dcec8027ee451d237d7c2fe800",
   ["lookout.conf"] = "f6b22794dde09376e0085eab0ff45e52",
-  ["rename-from-netdash.sh"] = "a4da26fc0c864135b52989ac6d79ca3e",
+  ["rename-from-netdash.sh"] = "77e9abbc4ff960cd59fbb9b13b2c3a18",   -- 2026-12-07: busybox-minimal fixes (PATH walk, no md5sum/cmp needed, programs precondition); step 9 acts as a viewer
 }
 
 T.test("render airtel-aot5222zy: byte-identical to the scripts the router runs today", function()
@@ -29,6 +29,25 @@ T.test("render airtel-aot5222zy: byte-identical to the scripts the router runs t
   T.match(o, "rc=0")
   for f, sum in pairs(AIRTEL) do T.eq(md5(d .. "/" .. f), sum, f) end
   T.eq(T.sh("ls -l " .. q(d) .. " | awk '/\\.sh$/ {print $1}' | sort -u"), "-rwxr-xr-x\n", "scripts executable")
+end)
+
+-- every shell script that runs on the Airtel router, checked for programs its busybox lacks
+-- (tests/lib/minpath.lua): no `command -v`, dirname, du, sort, md5sum, cmp, readlink, mktemp, ...
+-- The rename script may name md5sum after `have md5sum` (a PATH walk with fallbacks).
+T.test("router-side scripts: nothing the Airtel busybox lacks", function()
+  local MP = require "minpath"
+  local d = render("airtel-aot5222zy")
+  local g = render("generic-tarball")
+  local files = {
+    d .. "/install.sh", d .. "/start.sh", d .. "/stop.sh", d .. "/uninstall.sh", d .. "/rename-from-netdash.sh",
+    g .. "/install.sh", g .. "/start.sh", g .. "/stop.sh", g .. "/uninstall.sh", PK .. "/tarball/lookout.sh",
+    REPO .. "/router/adblock.sh", REPO .. "/router/turso-send.sh", REPO .. "/router/lib/lookout/vendor/airtel/cf-dns.sh",
+  }
+  local bad = {}
+  for _, f in ipairs(files) do
+    for _, x in ipairs(MP.offenders(T.readf(f) or "", { "have md5sum", "^%s*TOOLS=" })) do bad[#bad + 1] = f:match("[^/]+/[^/]+$") .. ":" .. x end
+  end
+  T.eq(table.concat(bad, "\n"), "", "calls to programs the Airtel busybox lacks")
 end)
 
 T.test("render generic-tarball: valid shell, no template left, no Airtel pieces", function()

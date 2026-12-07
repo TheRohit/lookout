@@ -2,7 +2,9 @@
 # Push queued batches (<run dir>/q/*.json, oldest first) to Turso over HTTPS.
 # Uses openssl s_client because some vendor firmware has a broken curl. One run at a time.
 # Paths: LOOKOUT_DATA / LOOKOUT_RUN when set (lookoutd passes them when not the defaults).
-B=${LOOKOUT_BASE:-$(cd "$(dirname "$0")" && pwd)}; D=${LOOKOUT_DATA:-$B/data}; RUN=${LOOKOUT_RUN:-/tmp/lookout}
+# the bundle dir from $0 (no dirname: minimal vendor busybox builds lack it)
+case $0 in */*) H=${0%/*} ;; *) H=. ;; esac
+B=${LOOKOUT_BASE:-$(cd "$H" && pwd)}; D=${LOOKOUT_DATA:-$B/data}; RUN=${LOOKOUT_RUN:-/tmp/lookout}
 Q=$RUN/q; L=$RUN/send.lock
 [ -f $D/turso.env ] || exit 0
 . $D/turso.env
@@ -16,7 +18,7 @@ for f in $(ls $Q/*.json 2>/dev/null); do
        openssl s_client -quiet -connect "$H:443" -servername "$H" -CAfile /etc/ssl/certs/ca-certificates.crt -verify_return_error 2>/dev/null | head -c 65536)
   case "$R" in
     "HTTP/1.1 200"*)
-      if echo "$R" | grep -q '"type":"error"'; then mv "$f" $Q/bad/; ls -t $Q/bad/* 2>/dev/null | tail -n +6 | xargs rm -f 2>/dev/null
+      if echo "$R" | grep -q '"type":"error"'; then mv "$f" $Q/bad/; ls -t $Q/bad/* 2>/dev/null | tail -n +6 | while read -r x; do rm -f "$x"; done
         logger -t lookout "turso rejected a batch: $(echo "$R" | grep -o '"message":"[^"]*"' | head -1)"
       else rm -f "$f" $RUN/sent.err; date +%s > $RUN/sent.ok; fi ;;
     *) echo "$(date +%s) $(echo "$R" | head -1)" > $RUN/sent.err; break ;;

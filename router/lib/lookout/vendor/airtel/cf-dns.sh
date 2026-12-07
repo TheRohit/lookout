@@ -12,7 +12,7 @@
 C=${CF_DNS_CONF:-/var/fyi/sys/dnsmasq.conf}
 PIDF=${CF_DNS_PIDF:-/var/run/cf-dns.pid}
 R=${LOOKOUT_RUN:-/tmp/lookout}
-OLDR=$(dirname "$R")/netdash   # rename-shim
+OLDR=${R%/*}/netdash   # rename-shim (no dirname on this busybox)
 if [ -z "$CF_DNS_ONCE" ]; then
     if [ -f "$PIDF" ] && kill -0 "$(cat "$PIDF")" 2>/dev/null; then exit 0; fi
     echo $$ > "$PIDF"

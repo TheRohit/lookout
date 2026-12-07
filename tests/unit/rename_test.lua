@@ -4,6 +4,7 @@
 -- everything that must never be called (killall, dnsmasq, logger...). The "collectors" are
 -- small shell loops that honour the stop file like the real one.
 local T = ...
+local MP = require "minpath"
 local REPO = T.ROOT
 local SCRIPT = REPO .. "/packaging/tarball/rename-from-netdash.sh"
 
@@ -36,11 +37,16 @@ local DNSCONF = "server=1.1.1.1@ppp111\nserver=1.0.0.1@ppp111\nserver=2606:4700:
   "log-queries\nlog-facility=/tmp/netdash/dns.log\nlog-async=25\naddn-hosts=/tmp/netdash/adblock.hosts\n"
 local STATE = '{"v":1,"devices":[{"mac":"02:00:5e:10:00:01"},{"mac":"02:00:5e:10:00:02"},{"mac":"02:00:5e:10:00:03"}]}'
 
--- a stand-in collector: pid file, state.json every second, saves hist.json (same bytes) on stop
+-- a stand-in collector: pid file, state.json every second but only while someone watches (like
+-- lookoutd: the API touches <run>/viewer on each poll; here each write uses the touch up), saves
+-- hist.json (same bytes) on stop
 local FAKE_COLLECTOR = [[#!/bin/sh
 R=$1; D=$2
 echo $$ > $R/collector.pid
-while [ ! -f $R/stop ]; do [ -n "$3" ] && cp $3 $R/state.json.tmp && mv $R/state.json.tmp $R/state.json; sleep 1; done
+while [ ! -f $R/stop ]; do
+  if [ -n "$3" ] && [ -f $R/viewer ]; then cp $3 $R/state.json.tmp && mv $R/state.json.tmp $R/state.json; rm -f $R/viewer; fi
+  sleep 1
+done
 [ -f $D/hist.json ] && cp $D/hist.json $D/hist.json.tmp && mv $D/hist.json.tmp $D/hist.json
 rm -f $R/collector.pid
 ]]
@@ -57,7 +63,7 @@ local function setup(opts)
     w(tmp .. "/fw/" .. t .. "/NETDASH_BLOCK", "-A NETDASH_BLOCK -m mac --mac-source 02:00:5e:10:00:08 -j DROP\n")
   end
   stub("pidof", "case \"$1\" in dnsmasq) echo 1111 ;; cloudflared) echo 2222 ;; *) exit 1 ;; esac")
-  for _, n in ipairs({ "killall", "dnsmasq", "logger", "cloudflared", "dropbear", "wifi", "reboot" }) do stub(n, "exit 0") end
+  for _, n in ipairs({ "killall", "dnsmasq", "logger", "cloudflared", "dropbear", "wifi", "reboot", "tcpsvd" }) do stub(n, "exit 0") end
   w(S .. "/fake-collector.sh", FAKE_COLLECTOR, "755")
   w(S .. "/fake-httpd.sh", "#!/bin/sh\nwhile :; do sleep 1; done\n", "755")
   w(S .. "/fake-watcher.sh", "#!/bin/sh\necho $$ > " .. R .. "/var/run/cf-dns.pid\nwhile :; do sleep 1; done\n", "755")
@@ -95,11 +101,14 @@ local function setup(opts)
   os.execute(R .. "/etc/cf-dns.sh </dev/null >/dev/null 2>&1 &")
   os.execute(OLD .. "/start.sh </dev/null >/dev/null 2>&1")
   os.execute("sleep 1")
-  return { dnsconf = dnsconf, tmp = tmp, R = R, S = S, B = B, log = log, OLD = OLD, ORUN = ORUN, NEW = NEW, NRUN = NRUN }
+  -- the scripts run with the stubs first, then only what the Airtel firmware has (no md5sum,
+  -- cmp, dirname, sort, ...: tests/lib/minpath.lua)
+  local PATHV = S .. ":" .. MP.dir()
+  return { dnsconf = dnsconf, tmp = tmp, R = R, S = S, B = B, log = log, OLD = OLD, ORUN = ORUN, NEW = NEW, NRUN = NRUN, PATH = PATHV }
 end
 
 local function run(e, args, env)
-  local cmd = "cd " .. e.tmp .. " && env PATH=" .. e.S .. ":$PATH ROOT=" .. e.R .. " RENAME_WAIT=6 " .. (env or "") ..
+  local cmd = "cd " .. e.tmp .. " && env PATH=" .. e.PATH .. " ROOT=" .. e.R .. " RENAME_WAIT=6 " .. (env or "") ..
     " sh " .. SCRIPT .. " " .. args .. " > " .. e.tmp .. "/out 2>&1"
   local rc = os.execute(cmd)
   return rc, T.readf(e.tmp .. "/out") or ""
@@ -111,6 +120,7 @@ local function teardown(e)
   end
   os.execute("sleep 1")
   if e.tmp:match("^/tmp/lookout%-test%.") then os.execute("rm -rf " .. e.tmp) end
+  local mp = e.PATH:match(":(.*)/bin$"); if mp and mp:match("^/tmp/lookout%-test%.") then os.execute("rm -rf " .. mp) end
 end
 
 -- nothing but iptables/pidof may have been called: no restarts of anything
@@ -152,6 +162,24 @@ T.test("rename --check: preconditions pass and nothing changes", function()
     T.ok(alive(e.ORUN .. "/collector.pid"), "old collector still running")
     only_safe_calls(e)
   end)
+  teardown(e); if not ok then error(err, 0) end
+end)
+
+T.test("rename --check names a missing program and changes nothing", function()
+  local e = setup()
+  local tools = {}
+  for _, t in ipairs(MP.AIRTEL) do if t ~= "tar" then tools[#tools + 1] = t end end
+  local path = e.S .. ":" .. MP.dir(tools)
+  local cmd = "cd " .. e.tmp .. " && env PATH=" .. path .. " ROOT=" .. e.R .. " sh " .. SCRIPT .. " --check " .. e.B .. " > " .. e.tmp .. "/out 2>&1"
+  local rc = os.execute(cmd)
+  local out = T.readf(e.tmp .. "/out") or ""
+  local ok, err = pcall(function()
+    T.ok(rc ~= 0, "must fail\n" .. out)
+    T.match(out, "FAIL  programs present %(missing: tar%)")
+    T.eq(T.readf(e.R .. "/etc/rc.local"), RC, "rc.local untouched")
+    T.ok(alive(e.ORUN .. "/collector.pid"), "old collector still running")
+  end)
+  os.execute("rm -rf " .. q(path:match(":(.*)/bin$")))
   teardown(e); if not ok then error(err, 0) end
 end)
 
@@ -238,7 +266,7 @@ T.test("cf-dns.sh accepts the old paths and writes the new ones", function()
   local e = setup()
   local W = REPO .. "/router/lib/lookout/vendor/airtel/cf-dns.sh"
   local function once()
-    local cmd = "env PATH=" .. e.S .. ":$PATH CF_DNS_ONCE=1 CF_DNS_CONF=" .. e.R .. "/var/fyi/sys/dnsmasq.conf LOOKOUT_RUN=" .. e.NRUN ..
+    local cmd = "env PATH=" .. e.PATH .. " CF_DNS_ONCE=1 CF_DNS_CONF=" .. e.R .. "/var/fyi/sys/dnsmasq.conf LOOKOUT_RUN=" .. e.NRUN ..
       " sh " .. W .. " > " .. e.tmp .. "/w.out 2>&1"
     return os.execute(cmd)
   end

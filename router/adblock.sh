@@ -5,7 +5,9 @@
 # dnsmasq reads $ACT through addn-hosts and re-reads it on SIGHUP, so turning
 # it on/off or updating never restarts DNS (a reload is ~1 s of dnsmasq CPU).
 # usage: adblock.sh on | off | apply | update
-B=${LOOKOUT_BASE:-$(cd "$(dirname "$0")" && pwd)}; D=${LOOKOUT_DATA:-$B/data}; R=${LOOKOUT_RUN:-/tmp/lookout}
+# the bundle dir from $0 (no dirname: minimal vendor busybox builds lack it)
+case $0 in */*) H=${0%/*} ;; *) H=. ;; esac
+B=${LOOKOUT_BASE:-$(cd "$H" && pwd)}; D=${LOOKOUT_DATA:-$B/data}; R=${LOOKOUT_RUN:-/tmp/lookout}
 URL=https://raw.githubusercontent.com/StevenBlack/hosts/master/hosts
 LIST=$D/adblock.list     # last good download, one domain per line (flash)
 ALLOW=$D/adblock.allow   # domains you unblocked, one per line

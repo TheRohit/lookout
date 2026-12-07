@@ -5,7 +5,8 @@ B=@@BASE@@
 #@else
 # Remove lookout completely: the boot hook, its firewall rules, the run dir and this directory
 # (history and settings included).
-B=$(cd "$(dirname "$0")" && pwd)
+case $0 in */*) H=${0%/*} ;; *) H=. ;; esac   # (busybox builds without dirname exist)
+B=$(cd "$H" && pwd)
 #@endif
 $B/stop.sh 2>/dev/null
 sed -i '/# BEGIN_LOOKOUT/,/# END_LOOKOUT/d' /etc/rc.local
@@ -20,7 +21,7 @@ if [ -f /etc/cf-dns.sh.pre-lookout ]; then
 fi
 [ -L /tmp/netdash ] && rm -f /tmp/netdash   # rename-shim link
 #@else
-command -v nft >/dev/null 2>&1 && nft delete table inet lookout 2>/dev/null
+nft delete table inet lookout 2>/dev/null
 #@endif
 rm -rf @@RUN@@ $B
 echo "lookout removed"

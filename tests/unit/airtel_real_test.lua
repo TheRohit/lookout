@@ -17,7 +17,7 @@ local FX = "airtel-real"
 local GOLD = "tests/golden/airtel-real"
 local PIN = { LOOKOUT_PROFILE = "airtel-aot5222zy" }
 local NORM = {
-  { "NETDASH_BLOCK", "LOOKOUT_BLOCK" },
+  { "NETDASH_BLOCK", "LOOKOUT_BLOCK" },   -- rename-shim: the legacy collector names the chain the old way
   { "exec %$BASE/([%w%-]+)%.sh", "exec LOOKOUT_RUN=$RUN $BASE/%1.sh" },
 }
 local function schema() return json.parse(T.readf(T.ROOT .. "/docs/schema/state.v2.schema.json")) end
