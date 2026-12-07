@@ -70,7 +70,7 @@ define Package/lookout/install
 	rm -rf $(1)/usr/lib/lookout/lib/lookout/vendor/airtel/tarball
 	$(INSTALL_BIN) $(PKG_BUILD_DIR)/lookoutd.lua $(PKG_BUILD_DIR)/cli.lua \
 		$(PKG_BUILD_DIR)/adblock.sh $(PKG_BUILD_DIR)/turso-send.sh $(1)/usr/lib/lookout/
-	$(INSTALL_DATA) $(PKG_BUILD_DIR)/api.lua $(PKG_BUILD_DIR)/probe.lua $(PKG_BUILD_DIR)/geohints.txt $(1)/usr/lib/lookout/
+	$(INSTALL_DATA) $(PKG_BUILD_DIR)/api.lua $(PKG_BUILD_DIR)/sink-send.lua $(PKG_BUILD_DIR)/probe.lua $(PKG_BUILD_DIR)/geohints.txt $(1)/usr/lib/lookout/
 	echo "$(PKG_VERSION)-r$(PKG_RELEASE)" > $(1)/usr/lib/lookout/VERSION
 	$(CP) $(PKG_BUILD_DIR)/www/. $(1)/usr/share/lookout/www/
 	# brand logos are the optional lookout-icons package; without them the page draws initials

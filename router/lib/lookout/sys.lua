@@ -11,6 +11,7 @@
 --   stat(p) lstat(p) age(p) ls(dir) dirkb(dir) mkdir(dir, ...) statvfs(p)
 --   sh(cmd) run(cmd) exec(cmd)            sh appends 2>/dev/null; run does not
 --   json.parse json.stringify loadjson(p, default)
+--   bit                                    nixio.bit (band bor bxor bnot lshift rshift), for sync/sha256.lua
 --   kill(pid, sig) getpid() kmsg() udp() on_sleep(fn)
 --   ubus(obj, method, args) uci_show(config) getenv(k)
 --   http(url, opts) -> status, body, headers | nil, err   plain http:// only (AdGuard Home on the
@@ -31,6 +32,7 @@ local R   -- replay module when active
 
 M.json = { parse = jsonc.parse, stringify = jsonc.stringify }
 M.nixio = nil   -- deliberately not exported
+M.bit = nixio.bit   -- bit operations (sync/sha256.lua); not OS access
 
 local io_open, io_popen, os_execute = io.open, io.popen, os.execute
 

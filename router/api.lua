@@ -1,7 +1,8 @@
 #!/usr/bin/lua
 -- lookout API (run by httpd.lua with CGI-style env). Every call needs the access key in the
 -- lookout_key cookie. Ops: state, day, ins, doctor, remote, wifi, wifi_save, wifi_del, pcap, rename, block, unblock, capture,
--- adblock, adblock_update, adblock_allow, features.
+-- adblock, adblock_update, adblock_allow, features, sync, sync_test, sync_preview, sync_estimate, sync_apply,
+-- sync_remove, history, history_hello. op=metrics takes the metrics sink's bearer token instead.
 -- Sign-in (plan 10): POST op=login { key } or { handoff } sets lookout_key as an HttpOnly,
 -- SameSite=Strict cookie (compared in constant time, 1 s delay after a wrong key); POST op=logout
 -- clears it. A handoff is a one-time code (60 s) that `lookout _handoff` makes for a LuCI admin
@@ -67,6 +68,15 @@ local body = {}
 if method == "POST" then
   local n = tonumber(os.getenv("CONTENT_LENGTH") or "0") or 0
   if n > 0 and n < 4096 then local ok, v = pcall(jsonc.parse, io.read(n)); if ok and type(v) == "table" then body = v end end
+end
+
+-- Prometheus metrics (plan 17.5): only the metrics sink's own bearer token, never the cookie
+if op == "metrics" then
+  local MET = require "lookout.sync.metrics"
+  local ok, st, why = MET.check(cfg, os.getenv("HTTP_AUTHORIZATION"))
+  if not ok then if st:match("^401") then sys.sleep(1) end; return out(st, { error = why }) end
+  local state = sys.loadjson(RUN .. "/state.json", nil)
+  return out("200 OK", MET.render(state, sys.loadjson(RUN .. "/sync.json", nil), { router_id = require("lookout.ident").router_id(cfg) }), MET.CONTENT_TYPE)
 end
 
 -- auth
@@ -165,6 +175,29 @@ end
 -- Settings card (lib/lookout/remote_status.lua; no command lines or tokens in the answer)
 if op == "remote" then
   return out("200 OK", require("lookout.remote_status").read(sys, {}))
+end
+
+-- Settings → Cloud sync (plan 17.7; lib/lookout/sync/admin.lua): sync (GET) lists the sinks;
+-- sync_test, sync_preview, sync_estimate, sync_apply, sync_remove are POSTs with a sink draft.
+-- history_hello / history&from= read old days back through the router (the Worker's answers).
+if op == "sync" or op == "history" or op == "history_hello" or (op:match("^sync_") and method == "POST") then
+  local ADM = require "lookout.sync.admin"
+  if op == "sync" then return out("200 OK", ADM.view(cfg)) end
+  if op == "history" or op == "history_hello" then
+    local v, st, why
+    if op == "history" then v, st, why = ADM.history(cfg, q("from")) else v, st, why = ADM.hello(cfg) end
+    if not v then return out(st, { error = why }) end
+    return out("200 OK", v)
+  end
+  local fn = ({ sync_test = function() return ADM.test(cfg, body.sink, body.token) end,
+                sync_preview = function() return ADM.preview(cfg, body.sink) end,
+                sync_estimate = function() return ADM.estimate(cfg, body.sink) end,
+                sync_apply = function() return ADM.apply(cfg, body) end,
+                sync_remove = function() return ADM.remove(cfg, body) end })[op]
+  if not fn then return out("400 Bad Request", { error = "op" }) end
+  local ok, r = pcall(fn)
+  if not ok then return out("500 Internal Server Error", { error = tostring(r):sub(1, 200) }) end
+  return out((op == "sync_apply" or op == "sync_remove") and r.ok == false and not r.need_consent and "400 Bad Request" or "200 OK", r)
 end
 
 -- Insights rollups (see "insights" in lookoutd.lua): the /tmp copy is the freshest

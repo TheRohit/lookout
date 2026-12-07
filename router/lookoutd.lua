@@ -44,7 +44,6 @@ local LAN4    = cfg.lan4 or "^192%.168%."
 local ONESHOT = cfg.oneshot
 local TICK    = cfg.tick_active   -- seconds per cycle while someone has the dashboard open
 local IDLE    = cfg.tick_idle     -- seconds per cycle when nobody is looking (history, DNS and logs keep going)
-local SEND_EVERY = cfg.send_every -- upload queued rows to Turso once an hour
 local VIEWF   = RUN .. "/viewer"  -- api.lua touches this on every dashboard poll
 -- vendor modules of the profile (hooks: init, tick, reboots, crash_where, disconnect_mac)
 local VENDOR = {}
@@ -136,7 +135,7 @@ L.rsys = { cpuh = {}, memh = {}, flash = {}, ramdisk = {}, data_kb = 0 }   -- ro
 local live, lat = L.live, L.lat
 local sync_state = { on = false }
 local lastsave = now()
-local lastsend, lastct, lastping = now(), 0, 0
+local lastct, lastping = 0, 0
 
 I.init(L)
 GP.init(L)
@@ -150,12 +149,13 @@ RT.init(L)
 
 ---------------------------------------------------------------- one cycle
 local function tail_step(t, devs)
-  if Q.SYNC and L.tickn % 300 == 2 then
+  if Q.OBS and L.tickn % 300 == 2 then
     for _, d in ipairs(devs) do Q.uprow("devices", d.mac, d.name, d.host, d.ip, d.first, math.floor(t)) end
   end
-  if Q.SYNC and Q.pending() > 2000 then Q.spill() end
-  if Q.SYNC and t - lastsend >= SEND_EVERY then Q.flush(); lastsend = t end
-  sync_state = Q.SYNC and { on = true, queued = Q.pending(), last_ok = tonumber(readf(RUN .. "/sent.ok") or ""), err = readf(RUN .. "/sent.err") } or { on = false }
+  -- the queue spills at 2000 rows, starts each sink's sender at its interval (the old hourly
+  -- upload for a router migrated from turso.env), retries with backoff, writes <run>/sync.json
+  Q.tick(t)
+  sync_state = Q.state()
   if not ONESHOT and t - lastsave > ST.every(1800) then
     writef(DATA .. "/hist.json", json.stringify(P)); Days.save(); lastsave = t
   end
@@ -351,6 +351,8 @@ local function warn(what, err) io.stderr:write("lookout: " .. what .. tostring(e
 local function reload()
   -- `lookout geo update` installed a new location database
   if readf(RUN .. "/geo.reload") then sys.remove(RUN .. "/geo.reload"); local ok, err = pcall(G.geoinit); if not ok then warn("geo: ", err) end end
+  -- Settings → Cloud sync or `lookout sync` changed the destinations
+  if readf(RUN .. "/sync.reload") then sys.remove(RUN .. "/sync.reload"); local ok, err = pcall(Q.reload, L); if not ok then warn("sync: ", err) end end
   if readf(RUN .. "/reload") then
     sys.remove(RUN .. "/reload")
     L.names = loadjson(DATA .. "/names.json", {}); L.blocked = loadjson(DATA .. "/blocked.json", {})
@@ -373,6 +375,17 @@ if ONESHOT then
   step(); sleep(TICK); step()
   if Q.SYNC then Q.flush() end
   return
+end
+
+-- config migration (plan 17.7): a router that still syncs from <data>/turso.env gets the same
+-- destination written into its settings as the libsql sink "turso" at level full (what it sent
+-- before); the token stays in turso.env. Nothing changes in what is sent.
+if not sys.replay then
+  local SK = require "lookout.sync.sinks"
+  local ok, list = pcall(SK.list, cfg)
+  for _, s in ipairs(ok and list or {}) do
+    if s.legacy then local okm, r = pcall(SK.migrate, cfg); if okm and r and r.done then warn("sync: ", "turso.env moved to the " .. (r.where == "uci" and "UCI config" or "lookout.conf") .. " as the sink 'turso' (level full)") end end
+  end
 end
 
 local PIDF = RUN .. "/collector.pid"
@@ -402,7 +415,7 @@ while true do
     sys.remove(RUN .. "/stop"); writef(DATA .. "/hist.json", json.stringify(P)); Days.save(); I.save(now(), false, true)
     if not ONESHOT then local m = {}; for k, v in pairs(dns.old) do m[k] = v end; for k, v in pairs(dns.ip2dom) do m[k] = v end; writef(RUN .. "/ipdom.json", json.stringify(m)) end
     if not ONESHOT and I.q.floor then pcall(GP.prsave, DATA .. "/geoprobe.txt") end
-    if Q.SYNC and Q.pending() > 0 then Q.flush() end
+    Q.stop()   -- rows still pending: one last batch for every sink, senders started
     pcall(ST.snapshot, now(), true)
     sys.remove(PIDF); break
   end

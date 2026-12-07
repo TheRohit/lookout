@@ -165,18 +165,15 @@ function insx.screen(t)
   for mac in pairs(insq.st) do if not b[mac] then insq.st[mac] = nil end end   -- left the network
 end
 -- 1-year history: each finished day (the same record the Insights page reads, plus the outages
--- that started that day) is queued once for Turso's "days" table; turso-send.sh uploads it with
--- the hourly batch. INS.cs is the last day queued. The Worker in worker/ serves them back.
+-- that started that day) is queued once for the cloud "days" table (sync/queue.lua days(); the
+-- sinks filter it to their privacy level and send it with their next batch). INS.cs is the last
+-- day queued. The Worker in worker/, or the router's own read-back (op=history), serves them back.
 function insx.cloud(t)
   local today, ks = sys.date("%Y-%m-%d", t), {}
   for k in pairs(INS.days) do if k < today and k > (INS.cs or "") then ks[#ks + 1] = k end end
   if #ks == 0 then return end
   table.sort(ks)
-  -- layout 2 (sync/libsql.lua): rows carry this router's id and the key is (router, day)
-  local v2 = Q.layout() >= 2
-  local rid = v2 and require("lookout.ident").router_id(L.cfg) or nil
-  local reqs = { { type = "execute", stmt = { sql = v2 and ("CREATE TABLE IF NOT EXISTS days (" .. require("lookout.sync.libsql").TABLES.days .. ")")
-                                                     or "CREATE TABLE IF NOT EXISTS days (day TEXT PRIMARY KEY, v INTEGER, j TEXT NOT NULL, ts INTEGER)" } } }
+  local list = {}
   for _, k in ipairs(ks) do
     local d, c = INS.days[k], {}
     for f, v in pairs(d) do c[f] = v end
@@ -185,14 +182,9 @@ function insx.cloud(t)
     local s0 = os.time({ year = tonumber(y), month = tonumber(m), day = tonumber(dd), hour = 0 })
     local out = {}; for _, o in ipairs(INS.out) do if o[1] >= s0 and o[1] < s0 + 86400 then out[#out + 1] = o end end
     c.out = out
-    local args = { { type = "text", value = k }, { type = "integer", value = "1" }, { type = "text", value = json.stringify(c) },
-                   { type = "integer", value = string.format("%d", sys.time()) } }
-    if v2 then args[5] = { type = "text", value = rid } end
-    reqs[#reqs + 1] = { type = "execute", stmt = { sql = v2 and "INSERT OR REPLACE INTO days(day, v, j, ts, router) VALUES (?, ?, ?, ?, ?)"
-                                                          or "INSERT OR REPLACE INTO days(day, v, j, ts) VALUES (?, ?, ?, ?)", args = args } }
+    list[#list + 1] = { day = k, j = json.stringify(c), ts = string.format("%d", sys.time()) }
   end
-  reqs[#reqs + 1] = { type = "close" }
-  writef(Q.QDIR .. "/" .. string.format("%.0f", now() * 1000) .. "d.json", json.stringify({ requests = reqs }))
+  Q.days(list)
   INS.cs = ks[#ks]
 end
 function insx.save(t, live_, force)

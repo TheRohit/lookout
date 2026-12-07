@@ -10,8 +10,11 @@
 --   lookout setup --reset          new setup code, back to setup mode (also "forgot the password")
 --   lookout geo update [--url U] [--sha256 HEX | --no-verify]   download geo.bin to the data dir
 --   lookout geo status             which location database the collector uses
---   lookout sync test              reach the cloud database (Turso / libSQL), report its table layout
---   lookout sync upgrade [--yes] [--old-rows-router ID]   layout 2: router column, rebuilt keys (asks first)
+--   lookout sync [status]          cloud sync destinations (sinks), their level and queue
+--   lookout sync test [ID]         reach a destination; libSQL: report its table layout
+--   lookout sync upgrade [ID] [--yes] [--old-rows-router ID]   libSQL layout 2 (asks first)
+--   lookout sync migrate [--dry-run]   turso.env -> the sink "turso" in the settings (level full)
+--   lookout sync preview [ID] [--level L], lookout sync estimate [ID]
 --   lookout logs [-f] [-n N]       the service's log lines
 --   lookout config                 the effective configuration and where each value came from
 --   lookout key [--new]            the dashboard access key
@@ -365,19 +368,35 @@ local function geo_status()
   return 0
 end
 
------------------------------------------------------------------- cloud sync layout (plan 17.5, phase 8)
--- lookout sync test                 can the database be reached; which table layout it has
--- lookout sync upgrade [--yes] [--old-rows-router ID]
---   one transaction: router column everywhere, devices/router/days rebuilt with the router in
---   the primary key, meta.layout = 2. Asks first (type "upgrade") unless --yes. Rows already in
---   the database get --old-rows-router (default: this router's id). Queued batches are held
---   (send lock) and rewritten for the new layout, so none is rejected.
-local function sync_conn()
+------------------------------------------------------------------ cloud sync (plan 17.5-17.7, phases 8 and 11)
+-- lookout sync status                  every destination: type, level, last upload, queue
+-- lookout sync test [ID]               reach a destination; for libSQL also its table layout
+-- lookout sync upgrade [ID] [--yes] [--old-rows-router ID]
+--   libSQL layout 2, in one transaction: router column everywhere, devices/router/days rebuilt
+--   with the router in the primary key, meta.layout = 2. Asks first (type "upgrade") unless
+--   --yes. Rows already in the database get --old-rows-router (default: this router's id).
+--   Queued batches are held (the sink's send lock) and rewritten for the new layout.
+-- lookout sync migrate [--dry-run]     <data>/turso.env -> the libsql sink "turso" (level full)
+-- lookout sync preview [ID] [--level L]   exactly what the next batch would carry
+-- lookout sync estimate [ID]           rows and megabytes a day at each level
+local function sink_pick(cfg, id, typ)
+  local SK = require "lookout.sync.sinks"
+  for _, s in ipairs(SK.list(cfg)) do
+    if (id and s.id == id) or (not id and (not typ or s.type == typ) and s.enabled) then return s end
+  end
+  if not id then for _, s in ipairs(SK.list(cfg)) do if not typ or s.type == typ then return s end end end
+end
+
+local function sync_conn(id)
   local cfg = cfgload()
-  local LS = require "lookout.sync.libsql"
-  local c, why = LS.conf(cfg)
-  if not c then err("cloud sync is not configured (", cfg.data_dir, "/turso.env): ", why); return nil end
-  return cfg, LS, c
+  local s = sink_pick(cfg, id, "libsql")
+  if not s or s.type ~= "libsql" then
+    err("no libSQL destination", id and (" named '" .. id .. "'") or "", " (Settings → Cloud sync, or ", cfg.data_dir, "/turso.env)"); return nil
+  end
+  local SK, LIB = require "lookout.sync.sinks", require "lookout.sync.sink_libsql"
+  local c = LIB.conn(s, SK.read_token(s), cfg.run_dir)
+  local o = LIB.new(s, { cfg = cfg, run = cfg.run_dir, data = cfg.data_dir, base = BASE, scriptenv = "", persist = SK.settings(cfg).queue_persist })
+  return cfg, require("lookout.sync.libsql"), c, o
 end
 
 local function layout_text(info)
@@ -386,22 +405,29 @@ local function layout_text(info)
   return "layout 1 (before phase 8): no router column in " .. table.concat(info.missing_router, ", ")
 end
 
-local function sync_test()
-  local cfg, LS, c = sync_conn(); if not cfg then return 1 end
+local function sync_test(id)
+  local cfg0 = cfgload()
+  local s = sink_pick(cfg0, id)
+  if s and s.type ~= "libsql" then
+    local r = require("lookout.sync.admin").test(cfg0, { id = s.id }, nil)
+    say(s.id, " (", s.type, "): ", r.detail)
+    if r.scrape then say(r.scrape) end
+    return r.ok and 0 or 1
+  end
+  local cfg, LS, c, o = sync_conn(id); if not cfg then return 1 end
   local r, why = LS.execute(c, "SELECT 1")
   if not r then err("cannot reach the database: ", why); return 1 end
   say("connection: ok (", c.url:gsub("^(https?://[^/]+).*$", "%1"), ")")
   local info, w2 = LS.inspect(c)
   if not info then err("cannot read the table layout: ", w2); return 1 end
   say("tables: ", layout_text(info))
-  say("this router writes layout ", tostring(LS.local_layout(cfg)), "; its id is ", require("lookout.ident").router_id(cfg))
+  say("this router writes layout ", tostring(o:layout()), "; its id is ", require("lookout.ident").router_id(cfg))
   if info.layout <= 1 then say("run `lookout sync upgrade` to move to layout 2 (asks before changing anything)")
-  elseif info.layout >= 2 and LS.local_layout(cfg) < 2 then LS.save_layout(cfg, 2); say("now writing layout 2 rows") end
+  elseif info.layout >= 2 and o:layout() < 2 then LS.save_layout(cfg, 2, o.layout_file); say("now writing layout 2 rows") end
   return 0
 end
 
-local function hold_send_lock(cfg)
-  local lock = cfg.run_dir .. "/send.lock"
+local function hold_send_lock(cfg, lock)
   for _ = 1, 120 do
     local pid = tonumber((sys.readf(lock) or ""):match("%d+") or "")
     if not pid or not sys.kill(pid, 0) then sys.exec("mkdir -p " .. q(cfg.run_dir)); sys.writef(lock, tostring(sys.getpid())); return lock end
@@ -411,14 +437,14 @@ local function hold_send_lock(cfg)
 end
 
 local function sync_upgrade(a)
-  local cfg, LS, c = sync_conn(); if not cfg then return 1 end
+  local cfg, LS, c, o = sync_conn(a[2]); if not cfg then return 1 end
   local ID = require "lookout.ident"
   local old = a.old_rows_router or ID.router_id(cfg)
   if not ID.valid(old) then err("not a usable router id: ", tostring(old)); return 2 end
   local info, why = LS.inspect(c)
   if not info then err("cannot read the table layout: ", why); return 1 end
   say("tables: ", layout_text(info))
-  if info.layout >= 2 then LS.save_layout(cfg, 2); say("nothing to do") return 0 end
+  if info.layout >= 2 then LS.save_layout(cfg, 2, o.layout_file); say("nothing to do") return 0 end
   local p = info.layout == 0 and { summary = { "create every table in layout 2" } } or LS.plan(info, old)
   say("The upgrade will, in one transaction:")
   for _, l in ipairs(p.summary) do say("  - ", l) end
@@ -432,13 +458,67 @@ local function sync_upgrade(a)
     local ans = io.read("*l")
     if ans ~= "upgrade" then say("nothing changed"); return 1 end
   end
-  local lock = hold_send_lock(cfg)
+  local lock = hold_send_lock(cfg, o.lock)
   if not lock then err("an upload is still running; try again in a minute"); return 1 end
-  local ok, res = LS.upgrade(c, cfg, old)
+  local ok, res = LS.upgrade(c, cfg, old, o.layout_file)
   if not ok then sys.remove(lock); err("upgrade failed, nothing was changed (the transaction was rolled back): ", res); return 1 end
-  local n = LS.convert_queue(cfg.run_dir .. "/q", ID.router_id(cfg))
+  local n = LS.convert_queue(o.outbox, ID.router_id(cfg))
   sys.remove(lock)
   say("done: layout 2", n > 0 and (", " .. n .. " queued batch(es) rewritten") or "")
+  return 0
+end
+
+local function sync_status()
+  local cfg = cfgload()
+  local v = require("lookout.sync.admin").view(cfg)
+  if #v.sinks == 0 then say("cloud sync: no destinations (Settings → Cloud sync)"); return 0 end
+  for _, s in ipairs(v.sinks) do
+    local st = s.status or {}
+    local when = st.last_ok and os.date("%Y-%m-%d %H:%M", st.last_ok) or "never"
+    say(s.id, "  ", s.type, "  ", s.enabled and "on" or "off", "  level ", s.level, s.legacy and "  (from turso.env)" or "",
+        s.type ~= "metrics" and ("  last upload " .. when .. "  queued " .. tostring(st.queued_rows or 0) .. " rows, " .. tostring(st.queued_batches or 0) .. " batches") or "",
+        st.err and ("  failing: " .. tostring(st.err):gsub("%s+$", "")) or "", (st.dropped or 0) > 0 and ("  dropped " .. st.dropped .. " rows") or "")
+  end
+  if not v.collector then say("(the collector has not written its sync status yet)") end
+  return 0
+end
+
+local function sync_migrate(a)
+  local cfg = cfgload()
+  local SK = require "lookout.sync.sinks"
+  local r, why = SK.migrate(cfg, { dry = a.dry_run })
+  if not r then err(why); return 1 end
+  if r.already then say("already moved: the sink 'turso' is in the settings"); return 0 end
+  say(a.dry_run and "would add to " or "added to ", r.where == "uci" and "/etc/config/lookout" or (cfg.base .. "/lookout.conf"), ":")
+  io.write(r.text)
+  if not a.dry_run then sys.writef(cfg.run_dir .. "/sync.reload", "1") end
+  return 0
+end
+
+local function sync_preview(a)
+  local cfg = cfgload()
+  local s = sink_pick(cfg, a[2])
+  local d = { id = s and s.id, type = s and s.type or "libsql", level = a.level or (s and s.level) }
+  local p = require("lookout.sync.admin").preview(cfg, d)
+  say("level ", p.level, " (", require("lookout.sync.levels").LABEL[p.level] or "", ")", s and (", as " .. s.id .. " (" .. s.type .. ") sends it") or "")
+  for _, t in ipairs(p.order) do
+    local x = p.tables[t]
+    say(string.format("  %-8s %s%s", t, x.note == "not sent at this level" and "not sent" or (#x.rows .. " sample rows"), x.note and x.note ~= "not sent at this level" and (" (" .. x.note .. ")") or ""))
+  end
+  if not p.collector then say("(no sample rows yet: the collector writes them every minute)") end
+  if p.body_sample ~= "" then say(""); say(p.body_sample) end
+  return 0
+end
+
+local function sync_estimate(a)
+  local cfg = cfgload()
+  local s = sink_pick(cfg, a[2])
+  local e = require("lookout.sync.admin").estimate(cfg, { id = s and s.id, type = s and s.type or "libsql", level = s and s.level })
+  say("basis: ", e.basis, e.basis == "measured" and (" over the last " .. e.hours .. " h") or (" from " .. e.devices .. " devices"))
+  for _, l in ipairs(require("lookout.sync.levels").LEVELS) do
+    local x = e.levels[l]
+    say(string.format("  %-8s %8d rows  %7.2f MB a day", l, x.rows_day, x.mb_day))
+  end
   return 0
 end
 
@@ -446,9 +526,13 @@ end
 local CMD = {}
 
 function CMD.sync(a)
-  if a[1] == "test" or a[1] == "status" then return sync_test() end
+  if a[1] == "test" then return sync_test(a[2]) end
+  if a[1] == "status" or a[1] == nil then return sync_status() end
   if a[1] == "upgrade" then return sync_upgrade(a) end
-  err("usage: lookout sync test | lookout sync upgrade [--yes] [--old-rows-router ID]"); return 2
+  if a[1] == "migrate" then return sync_migrate(a) end
+  if a[1] == "preview" then return sync_preview(a) end
+  if a[1] == "estimate" then return sync_estimate(a) end
+  err("usage: lookout sync [status] | test [ID] | upgrade [ID] [--yes] [--old-rows-router ID] | migrate [--dry-run] | preview [ID] [--level L] | estimate [ID]"); return 2
 end
 
 function CMD.version() say("lookout ", version()); return 0 end
@@ -644,8 +728,12 @@ local function help()
   say("  setup [--show-token | --reset]   setup state and the one-time setup code")
   say("  geo update [--url URL] [--sha256 HEX | --no-verify]   download the location database")
   say("  geo status                     which location database is in use")
-  say("  sync test                      reach the cloud database, show its table layout")
-  say("  sync upgrade [--yes] [--old-rows-router ID]   move the cloud tables to layout 2 (asks first)")
+  say("  sync [status]                  cloud sync destinations: level, last upload, queue")
+  say("  sync test [ID]                 reach a destination (libSQL: show its table layout)")
+  say("  sync upgrade [ID] [--yes] [--old-rows-router ID]   move libSQL tables to layout 2 (asks first)")
+  say("  sync migrate [--dry-run]       move turso.env into the settings (level full, same rows)")
+  say("  sync preview [ID] [--level L]  what the next batch carries at a privacy level")
+  say("  sync estimate [ID]             rows and megabytes a day at each level")
   say("  logs [-f] [-n N]       recent log lines")
   say("  config                 the effective configuration")
   say("  key [--new]            the dashboard access key")
@@ -671,6 +759,8 @@ local function parse(argv)
     elseif x == "--new" then a.new = true
     elseif x == "--yes" then a.yes = true
     elseif x == "--old-rows-router" then a.old_rows_router = argv[i + 1]; i = i + 1
+    elseif x == "--dry-run" then a.dry_run = true
+    elseif x == "--level" then a.level = argv[i + 1]; i = i + 1
     elseif x == "-f" then a.f = true
     elseif x == "--url" or x == "--sha256" or x == "-n" then a[x:gsub("^%-+", "")] = argv[i + 1]; i = i + 1
     elseif x:match("^%-") then a.bad = x
