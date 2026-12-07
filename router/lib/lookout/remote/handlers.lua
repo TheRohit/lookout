@@ -61,7 +61,7 @@ function M.new(ctx)
     local mod = M.mod(a.kind)
     local st = mod.status(E)
     if st.installed and not st.managed then return nil, "outside" end
-    if C.firmware(E) == "vendor" then return nil, "vendor_firmware" end
+    if C.platform(E).firmware == "vendor" then return nil, "vendor_firmware" end
     return start("apply", a.kind, { options = a.options or {}, consents = a.consents or {}, token = a.token, hostname = a.hostname }, req.id)
   end
 

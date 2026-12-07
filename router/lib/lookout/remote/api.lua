@@ -67,7 +67,8 @@ function M.submit(E, ctx, action, args)
 end
 
 local function status(E)
-  local out = { firmware = C.firmware(E), pkg_manager = C.pkg_manager(E.sys), port = E.port, checks = {} }
+  local pl = C.platform(E)
+  local out = { firmware = pl.firmware, pkg_manager = C.pkg_manager(pl), port = E.port, checks = {} }
   for _, k in ipairs({ "tailscale", "cloudflare" }) do
     out[k] = mod(k).status(E, lock_job(E, k))
     out[k].last = JOBS.last(E, k)
@@ -98,7 +99,7 @@ function M.handle(name, method, q, body, ctx)
   end
   if name == "check" then
     local chk = E.sys.loadjson(E.rdir .. "/check-" .. kind .. ".json", nil)
-    if C.firmware(E) == "vendor" then
+    if C.platform(E).firmware == "vendor" then
       return "200 OK", { kind = kind, firmware = "vendor", ok = false, why = "vendor_firmware", why_text = C.why_text(kind, "vendor_firmware"), can_install = false, installed = mod(kind).status(E).installed }
     end
     if chk and q("refresh") ~= "1" and E.sys.time() - (chk.checked_at or 0) < M.CHECK_FRESH_S then return "200 OK", chk end

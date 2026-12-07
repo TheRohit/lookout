@@ -144,12 +144,7 @@ local NOTE = { wiped_on_reboot = "History is wiped on every reboot or power cut.
                low_space = "Little free space." }
 
 local function have(p) return sys.exists(p) end
-local function pkgmgr()
-  for _, p in ipairs({ "/usr/bin/apk", "/sbin/apk", "/bin/apk" }) do if have(p) then return "apk", p end end
-  for _, p in ipairs({ "/bin/opkg", "/usr/bin/opkg" }) do if have(p) then return "opkg", p end end
-  return nil
-end
-M.pkgmgr = pkgmgr
+local PL = require "lookout.platform"
 
 local function online()
   for line in (sys.readf("/proc/net/route") or ""):gmatch("[^\n]+") do
@@ -162,38 +157,16 @@ local function online()
   return false
 end
 
--- sizes from the package manager's dry run: { pkg, version, download_kb, installed_kb, deps = {} }
-function M.pkg_sizes(mgr, name)
+-- sizes from the package manager's dry run (platform.lua): { download_kb, installed_kb, deps, estimated },
+-- { installed = true } when it is already there, nil when the manager does not know it
+function M.pkg_sizes(pl, name)
   if not ALLOW[name] then return nil end
-  if mgr == "apk" then
-    local names = {}
-    for n in sys.sh("apk add --simulate " .. name):gmatch("Installing (%S+)") do names[#names + 1] = n end
-    if #names == 0 then
-      if sys.sh("apk info -e " .. name):match("%S") then return { installed = true } end
-      return nil
-    end
-    local ok, j = pcall(sys.json.parse, sys.sh("apk query --fields package,file-size,installed-size --format json " .. table.concat(names, " ")))
-    local dl, inst = 0, 0
-    if ok and type(j) == "table" then for _, p in ipairs(j) do dl = dl + (tonumber(p["file-size"]) or 0); inst = inst + (tonumber(p["installed-size"]) or 0) end end
-    return { download_kb = math.ceil(dl / 1024), installed_kb = math.ceil(inst / 1024), deps = names }
-  elseif mgr == "opkg" then
-    local names = {}
-    for n in sys.sh("opkg install --noaction " .. name):gmatch("Installing (%S+)") do names[#names + 1] = n end
-    if #names == 0 then
-      if sys.sh("opkg status " .. name):match("Status:.-installed") then return { installed = true } end
-      return nil
-    end
-    local dl, inst, est = 0, 0, false
-    for _, n in ipairs(names) do
-      local info = sys.sh("opkg info " .. n)
-      local sz, isz = tonumber(info:match("\nSize: (%d+)") or ""), tonumber(info:match("Installed%-Size: (%d+)") or "")
-      dl = dl + (sz or 0)
-      -- OpenWrt's package lists carry no installed size: about 2.5 times the compressed size
-      if isz then inst = inst + isz else inst = inst + (sz or 0) * 2.5; est = true end
-    end
-    return { download_kb = math.ceil(dl / 1024), installed_kb = math.ceil(inst / 1024), deps = names, estimated = est or nil }
-  end
-  return nil
+  local r = pl:dry_run(name)
+  if not r then return nil end
+  if r.already then return { installed = true } end
+  local deps = {}
+  for _, x in ipairs(r.packages) do deps[#deps + 1] = x.name end
+  return { download_kb = math.ceil(r.download_bytes / 1024), installed_kb = math.ceil(r.installed_bytes / 1024), deps = deps, estimated = r.estimated or nil }
 end
 
 -- which allowed packages would add something here: { [pkg] = true }
@@ -212,12 +185,13 @@ function M.inventory(ctx)
   local cfg, probes, report = ctx.cfg or {}, ctx.probes or {}, ctx.report or {}
   local inv = { ts = sys.time() }
   local P = cfg.P or {}
-  local vendor = P.id ~= nil and P.id ~= "generic" and not P.extends and (P.vendor and #P.vendor > 0)
-  local mgr = pkgmgr()
+  local pl = PL.open({ sys = sys, cfg = cfg })
+  local vendor = pl.firmware == "vendor"
+  local mgr = pl.manager ~= "none" and pl.manager or nil
   local st = S.load(ctx.base or cfg.base)
   local fs = sys.statvfs(sys.exists("/overlay") and "/overlay" or "/")
   inv.router = {
-    firmware = (vendor or not sys.exists("/etc/openwrt_release")) and "vendor" or "openwrt",
+    firmware = pl.firmware,
     pkg = mgr, readonly_root = vendor or not sys.exists("/etc/config") or nil,
     config_path = st.path, online = online(), luci_app = sys.exists("/usr/libexec/rpcd/lookout"),
     overlay_free_kb = (not vendor and fs and fs.free) and math.floor(fs.free / 1024) or nil,
@@ -300,7 +274,7 @@ function M.inventory(ctx)
     local o = { pkg = p, allowed = false }
     if not mgr or inv.router.readonly_root then o.why, o.why_text = "no_pkg_manager", "Can't install packages on this firmware."
     else
-      local sz = M.pkg_sizes(mgr, p)
+      local sz = M.pkg_sizes(pl, p)
       if sz and sz.installed then o = nil
       elseif not sz then o.why, o.why_text = "offline", "The package manager does not know this package; its package lists may be missing (no internet?)."
       else
@@ -592,21 +566,17 @@ function STEP.password(ctx)
   if ctx.token_path then sys.remove(ctx.token_path) end
   return "ok", p and "Password set; setup code deleted." or "Current password kept."
 end
-local INSTALL = { apk = "apk update >/dev/null 2>&1; apk add %s", opkg = "opkg update >/dev/null 2>&1; opkg install %s" }
 -- what each package puts on the router (25.12's apk packages moved tcpdump to /usr/bin)
 local PROVIDES = { ["tcpdump-mini"] = { "/usr/sbin/tcpdump", "/usr/bin/tcpdump" }, iw = { "/usr/sbin/iw", "/usr/bin/iw" },
                    ["ca-bundle"] = { "/etc/ssl/certs/ca-certificates.crt" }, ["block-mount"] = { "/sbin/block", "/usr/sbin/block" } }
 local function provided(pkg) for _, p in ipairs(PROVIDES[pkg] or {}) do if sys.exists(p) then return true end end end
-local function pkg_installed(mgr, pkg)
-  if mgr == "apk" then return sys.sh("apk info -e " .. pkg):match("%S") ~= nil end
-  return sys.sh("opkg status " .. pkg):match("Status:.-installed") ~= nil
-end
 function STEP.install(ctx, pkg)
   if not ALLOW[pkg] then return "failed", "Not on the list of packages lookout installs." end
-  local mgr = pkgmgr()
-  if not mgr then return "failed", "No package manager." end
-  local out = sys.run(INSTALL[mgr]:format(pkg) .. " 2>&1")
-  if provided(pkg) or pkg_installed(mgr, pkg) then return "ok", pkg .. " installed." end
+  local pl = PL.open({ sys = sys, cfg = ctx.cfg })
+  local mgr = pl.manager
+  if mgr == "none" then return "failed", "No package manager." end
+  local out = pl:install(pkg, { update = true })
+  if provided(pkg) or pl:installed(pkg) then return "ok", pkg .. " installed." end
   local last = (out:match("([^\n]+)\n*$") or ""):sub(1, 200)
   return "failed", mgr .. " could not install " .. pkg .. (last ~= "" and (": " .. last) or ".") .. " Nothing else was changed."
 end

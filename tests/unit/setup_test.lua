@@ -281,11 +281,11 @@ T.test("package offers: refused on read-only vendor firmware; sizes from the pac
   local o = inv.installs["tcpdump-mini"]
   T.eq(o.allowed, false); T.eq(o.why, "no_pkg_manager")
   -- on these images (apk on 25.12, opkg on 24.10) the dry run gives real sizes when the lists are there
-  local mgr = SETUP.pkgmgr()
-  T.ok(mgr == "apk" or mgr == "opkg")
-  local sz = SETUP.pkg_sizes(mgr, "tcpdump-mini")
+  local pl = require("lookout.platform").open({ cfg = {} })
+  T.ok(pl.manager == "apk" or pl.manager == "opkg")
+  local sz = SETUP.pkg_sizes(pl, "tcpdump-mini")
   if sz and not sz.installed then T.ok(sz.download_kb > 0 and sz.installed_kb >= sz.download_kb, json.stringify(sz)) end
-  T.eq(SETUP.pkg_sizes(mgr, "dropbear"), nil, "only packages on the list")
+  T.eq(SETUP.pkg_sizes(pl, "dropbear"), nil, "only packages on the list")
 end)
 
 ------------------------------------------------------------------ spool

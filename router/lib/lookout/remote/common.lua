@@ -4,10 +4,8 @@
 --                          { sys, cfg, base, run, port, web_user }
 --   section(E, kind)       the `config remote '<kind>'` options as stored (settings.lua)
 --   set(E, kind, t)        write options (string/number/bool; a table is a list); root only
---   pkg_manager(sys)       "apk" | "opkg" | nil
---   firmware(E)            "openwrt" | "vendor" (no package manager, or a vendor profile)
---   dry_run(E, pkg)        { pkg, source = "feed", packages = [ { name, version, download, installed } ],
---                            download_bytes, installed_bytes, estimated } | nil, why
+--   platform(E)            the package manager and firmware kind (platform.lua: manager,
+--                          firmware, dry_run, install, remove, install_cmd)
 --   mem(sys)               { total_kb, avail_kb }
 --   rss_kb(sys, name)      resident memory of a running program, or nil when it is not running
 --   overlay_free_kb(sys)
@@ -90,18 +88,9 @@ function M.set(E, kind, t, typ)
 end
 
 ------------------------------------------------------------------ system
-function M.pkg_manager(sys)
-  if sys.exists("/usr/bin/apk") or sys.exists("/sbin/apk") then return "apk" end
-  if sys.exists("/bin/opkg") or sys.exists("/usr/bin/opkg") then return "opkg" end
-  return nil
-end
-
-function M.firmware(E)
-  if not M.pkg_manager(E.sys) then return "vendor" end
-  local P = E.cfg.P
-  if type(P) == "table" and type(P.vendor) == "table" and #P.vendor > 0 then return "vendor" end
-  return "openwrt"
-end
+function M.platform(E) return require("lookout.platform").open({ sys = E.sys, cfg = E.cfg }) end
+-- the manager's name for a status reply (nil on vendor firmware)
+function M.pkg_manager(p) return p.manager ~= "none" and p.manager or nil end
 
 function M.parse_meminfo(text)
   local t = tonumber((text or ""):match("MemTotal:%s*(%d+)"))
@@ -126,105 +115,6 @@ function M.overlay_free_kb(sys)
 end
 
 function M.clock_ok(sys) return sys.time() > 1704067200 end   -- after 2024-01-01: TLS can work
-
------------------------------------------------------------------- package manager dry runs
--- apk 3 (OpenWrt 25.12): `apk add --simulate <pkg>` lists what would be installed
-function M.parse_apk_simulate(text)
-  local out = {}
-  for name, ver in (text or ""):gmatch("Installing ([%w%._%+%-]+) %(([^)]+)%)") do out[#out + 1] = { name = name, version = ver } end
-  local err = (text or ""):match("ERROR: ([^\n]+)")
-  return out, err
-end
--- `apk query --fields name,version,file-size,installed-size <names>`
-function M.parse_apk_query(text)
-  local out = {}
-  for block in ((text or "") .. "\n\n"):gmatch("(.-)\n%s*\n") do
-    local name = block:match("Name:%s*(%S+)")
-    if name then
-      out[name] = { version = block:match("Version:%s*(%S+)"), download = tonumber(block:match("File%-Size:%s*(%d+)")),
-                    installed = tonumber(block:match("Installed%-Size:%s*(%d+)")) }
-    end
-  end
-  return out
-end
--- `opkg info <pkg>` (OpenWrt 24.10). Index files have Size (the .ipk) but no installed size.
-function M.parse_opkg_info(text)
-  local out = {}
-  for block in ((text or "") .. "\n\n"):gmatch("(.-)\n%s*\n") do
-    local name = block:match("Package:%s*(%S+)")
-    if name then
-      local deps = {}
-      for d in (block:match("Depends:%s*([^\n]*)") or ""):gmatch("[^,]+") do
-        local n = d:match("^%s*([%w%._%+%-]+)")
-        if n then deps[#deps + 1] = n end
-      end
-      local status = block:match("Status:%s*([^\n]*)") or ""
-      out[name] = { version = block:match("Version:%s*(%S+)"), download = tonumber(block:match("Size:%s*(%d+)")),
-                    depends = deps, installed = status:find(" installed", 1, true) ~= nil and not status:find("not%-installed") }
-    end
-  end
-  return out
-end
-M.OPKG_SIZE_FACTOR = 3   -- installed size of an .ipk, estimated (apk's real figures run 2.6 to 2.9x)
-
-function M.dry_run(E, pkg)
-  local sys = E.sys
-  assert(pkg:match("^[%w%-]+$"), "package name")
-  local pm = M.pkg_manager(sys)
-  if not pm then return nil, "no_pkg_manager" end
-  local r = { pkg = pkg, source = "feed", packages = {}, download_bytes = 0, installed_bytes = 0, manager = pm }
-  if pm == "apk" then
-    local out = sys.run("apk add --simulate " .. pkg .. " 2>&1")
-    local list, err = M.parse_apk_simulate(out)
-    if #list == 0 then
-      local t = sys.sh("apk query --installed --fields name " .. pkg) or ""
-      if t:find("Name: " .. pkg, 1, true) then r.already = true; return r end
-      -- apk fetches its index itself; a failed fetch is a warning before "unable to select"
-      if out:find("WARNING: fetching", 1, true) or out:find("[Nn]etwork") or out:find("DNS", 1, true) then return nil, "offline" end
-      return nil, (err and err:find("unable to select", 1, true)) and "no_pkg" or "offline"
-    end
-    local names = {}
-    for _, p in ipairs(list) do names[#names + 1] = p.name end
-    local q = M.parse_apk_query(sys.sh("apk query --fields name,version,file-size,installed-size " .. table.concat(names, " ")))
-    for _, p in ipairs(list) do
-      local s = q[p.name] or {}
-      r.packages[#r.packages + 1] = { name = p.name, version = p.version, download = s.download, installed = s.installed }
-      r.download_bytes = r.download_bytes + (s.download or 0); r.installed_bytes = r.installed_bytes + (s.installed or 0)
-    end
-    return r
-  end
-  -- opkg: `opkg install --noaction` downloads the package, so walk the dependencies by hand
-  if #sys.ls("/var/opkg-lists") == 0 then sys.sh("opkg update >/dev/null 2>&1") end
-  local seen, todo = {}, { pkg }
-  while #todo > 0 do
-    local n = table.remove(todo, 1)
-    if not seen[n] and n ~= "libc" and n ~= "kernel" then
-      seen[n] = true
-      local info = M.parse_opkg_info(sys.sh("opkg info " .. n))[n]
-      if not info then
-        if n == pkg then return nil, #sys.ls("/var/opkg-lists") == 0 and "offline" or "no_pkg" end
-      elseif info.installed then
-        if n == pkg then r.already = true; return r end
-      else
-        local inst = (info.download or 0) * M.OPKG_SIZE_FACTOR
-        r.packages[#r.packages + 1] = { name = n, version = info.version, download = info.download, installed = inst }
-        r.download_bytes = r.download_bytes + (info.download or 0); r.installed_bytes = r.installed_bytes + inst
-        for _, d in ipairs(info.depends) do todo[#todo + 1] = d end
-      end
-    end
-  end
-  r.estimated = true
-  return r
-end
-
-function M.install_cmd(pm, pkg)
-  if pm == "apk" then return "apk add " .. pkg end
-  return "opkg install " .. pkg
-end
-function M.remove_cmd(pm, pkg)
-  if pm == "apk" then return "apk del " .. pkg end
-  return "opkg remove " .. pkg
-end
 
 ------------------------------------------------------------------ logs
 -- secrets that can appear in tailscaled / cloudflared log lines

@@ -1,5 +1,4 @@
--- lib/lookout/remote/*: the pure parts of guided remote access (phase 10): package-manager
--- output, `tailscale status`, cloudflared metrics, tunnel tokens, the Access check's verdicts,
+-- lib/lookout/remote/*: the pure parts of guided remote access (phase 10): `tailscale status`, cloudflared metrics, tunnel tokens, the Access check's verdicts,
 -- log masking, plans and consents, the firewall zone, the pinned static build, spool validation.
 local T = ...
 local json = require "luci.jsonc"
@@ -12,26 +11,6 @@ local SPOOL = require "lookout.spool"
 
 local SB = require "sandbox"
 local b64, TOKEN = SB.b64, SB.TOKEN
-
-T.test("remote: apk simulate and query parsers", function()
-  local list = C.parse_apk_simulate("(1/2) Installing kmod-tun (6.12.112-r1)\n(2/2) Installing tailscale (1.104.6-r1)\nOK: 39.9 MiB in 145 packages\n")
-  T.same(list, { { name = "kmod-tun", version = "6.12.112-r1" }, { name = "tailscale", version = "1.104.6-r1" } })
-  local _, err = C.parse_apk_simulate("ERROR: unable to select packages:\n  nope (no such package):\n")
-  T.match(err, "unable to select")
-  local q = C.parse_apk_query(T.readf(T.fixture("remote/pm/apk-query.txt")))
-  T.eq(q.tailscale.installed, 28356052); T.eq(q.tailscale.download, 10721976)
-  T.eq(q["kmod-tun"].download, 26140)
-end)
-
-T.test("remote: opkg info parser", function()
-  local i = C.parse_opkg_info(T.readf(T.fixture("remote/pm/opkg-info.txt")))
-  T.eq(i.tailscale.download, 8929132)
-  T.same(i.tailscale.depends, { "libc", "ca-bundle", "kmod-tun" })
-  T.eq(i.tailscale.installed, false)
-  T.eq(i["kmod-tun"].depends[1], "kernel")
-  local j = C.parse_opkg_info("Package: tailscale\nVersion: 1\nStatus: install user installed\nSize: 5\n")
-  T.eq(j.tailscale.installed, true)
-end)
 
 T.test("remote: meminfo, networks", function()
   local m = C.parse_meminfo("MemTotal:  60000 kB\nMemAvailable:  20000 kB\n")

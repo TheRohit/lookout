@@ -110,7 +110,8 @@ end
 function M.check(E)
   local sys = E.sys
   local mem = C.mem(sys)
-  local r = { kind = "cloudflare", firmware = C.firmware(E), pkg_manager = C.pkg_manager(sys), ram_total_kb = mem.total_kb,
+  local pl = C.platform(E)
+  local r = { kind = "cloudflare", firmware = pl.firmware, pkg_manager = C.pkg_manager(pl), ram_total_kb = mem.total_kb,
               clock = C.clock_ok(sys), overlay_free_kb = C.overlay_free_kb(sys), ram_kb = M.RAM_KB, port = E.port }
   r.installed = first(sys, M.BIN) ~= nil
   local why
@@ -119,7 +120,7 @@ function M.check(E)
   elseif not r.clock then why = "clock" end
   r.ram_warn = mem.total_kb and mem.total_kb < C.WARN_RAM_KB or false
   if not why and not r.installed then
-    local d, e = C.dry_run(E, M.PKG)
+    local d, e = pl:dry_run(M.PKG)
     if not d and e == "no_pkg" then
       local pin = PINS.pick(sys.sh("uname -m"))
       if pin then d = { pkg = M.PKG, source = "static", version = pin.version, arch = pin.arch, download_bytes = pin.size, installed_bytes = pin.size, packages = {} }
@@ -158,7 +159,7 @@ function M.plan(E, o, chk)
     else
       add("install", "Install Cloudflare Tunnel",
           string.format("Downloads %s and uses %s%s of storage. A firmware upgrade removes it; your settings are kept.", mb(d.download_bytes), d.estimated and "an estimated " or "about ", mb(d.installed_bytes)),
-          "install", (d.manager or "apk") .. " add " .. M.PKG)
+          "install", require("lookout.platform").install_cmd(d.manager, M.PKG) or M.PKG)
     end
   end
   add("service", "Run the tunnel as part of lookout",
@@ -220,7 +221,7 @@ local function install(J, E, chk)
     J:step("install", "ok", "Version " .. pin.version .. ", checksum verified", nil, PINS.PATH)
     return true
   end
-  local out = sys.run(C.install_cmd(C.pkg_manager(sys), M.PKG) .. " 2>&1")
+  local out = C.platform(E):install(M.PKG)
   local bin = first(sys, { "/usr/bin/cloudflared", "/usr/sbin/cloudflared" })
   if not bin then J:step("install", "failed", "Couldn't install Cloudflare Tunnel. Check the router's internet connection and try again.", nil, C.mask(out):sub(-300)); return false end
   -- the package's own service would pass the token on its command line: keep it off
@@ -374,8 +375,7 @@ function M.job(J, E, verb, a)
       J:step("uninstall", "running")
       if src == "static" then sys.exec("rm -f '" .. PINS.PATH .. "'"); J:step("uninstall", sys.exists(PINS.PATH) and "failed" or "ok", nil, nil, PINS.PATH)
       else
-        local pm = C.pkg_manager(sys)
-        local out = pm and sys.run(C.remove_cmd(pm, M.PKG) .. " 2>&1") or ""
+        local out = C.platform(E):remove(M.PKG)
         local left = first(sys, { "/usr/bin/cloudflared", "/usr/sbin/cloudflared" })
         if left then J:step("uninstall", "failed", "Couldn't uninstall Cloudflare Tunnel. Try again, or remove it in System → Software.", nil, C.mask(out):sub(-200))
         else J:step("uninstall", "ok") end
