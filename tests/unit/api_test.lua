@@ -207,7 +207,7 @@ end)
 -- As root (tarball installs) api.lua runs an action itself; unprivileged (package install,
 -- forced here with LOOKOUT_API_SPOOL=1) it only queues it for the collector (spool.lua) and
 -- reads the outcome back. LOOKOUT_API_WAIT=0: answer 202 at once instead of waiting.
-local spool, actions = require "lookout.spool", require "lookout.actions"
+local spool = require "lookout.spool"
 local function site()
   local tmp = T.tmpdir()
   local base, run = tmp .. "/base", tmp .. "/run"
@@ -227,7 +227,8 @@ local function site()
   function S.pending() return #T.sh("ls " .. run .. "/cmd"):gsub("%s+$", "") > 0 and select(2, T.sh("ls " .. run .. "/cmd"):gsub("%S+", "")) or 0 end
   function S.collector()   -- what lookoutd does each cycle
     local cfg = require("lookout.config").load({ base = base })
-    return spool.process(run, actions.new({ cfg = cfg, base = base, data = S.data, run = run }))
+    return spool.process(run, require("lookout.commands").handlers({ cfg = cfg, base = base, data = S.data, run = run,
+      report = function() return {} end, probes = function() return {} end }))
   end
   return S
 end
@@ -304,5 +305,58 @@ T.test("api: unprivileged, bad arguments are refused before anything is queued",
   _, st = S.spooled("result&id=../../etc/passwd"); T.eq(st, "400")
   _, st = S.spooled("shell", '{"cmd":"reboot"}'); T.eq(st, "400")
   T.eq(S.pending(), 0, "nothing queued")
+  os.execute("rm -rf " .. S.tmp)
+end)
+
+------------------------------------------------------------------ in process (edge.lua): req -> res
+-- api.lua loaded as httpd.lua loads it: a handler from request tables to response tables
+local EDGE = require "lookout.edge"
+local function inproc(base)
+  local handle = assert(loadfile(T.ROOT .. "/router/api.lua"))("module", { base = base, spool = true, wait = 0 })
+  return function(env, body)
+    local e = { REQUEST_METHOD = body and "POST" or "GET", CONTENT_TYPE = "application/json", CONTENT_LENGTH = body and tostring(#body) or nil }
+    for k, v in pairs(env) do e[k] = v end
+    local res = handle(EDGE.request(function(k) return e[k] end, function(n) return body:sub(1, n) end))
+    local j = res.json
+    if type(j) == "string" then local ok, v = pcall(require("lookout.sys").json.parse, j); j = ok and v or j end
+    return res.status, j, res
+  end
+end
+
+T.test("edge: one body limit for every route; a long token is read, a body over the limit is 413", function()
+  local S = site()
+  local call = inproc(S.base)
+  -- a 4090-character token (the spool takes up to 4096): the body is over 4 KB and still read
+  local body = '{"sink":{"id":"t","type":"webhook","url":"https://h.example/x"},"token":"' .. string.rep("t", 4090) .. '"}'
+  T.ok(#body > 4096)
+  local st, j = call({ QUERY_STRING = "op=sync_apply", HTTP_COOKIE = "lookout_key=k3y" }, body)
+  T.eq(st, "202 Accepted", "queued with its token"); T.ok(j.queued)
+  local big = '{"pad":"' .. string.rep("x", EDGE.MAX_BODY) .. '"}'
+  for _, env in ipairs({ { QUERY_STRING = "op=rename", HTTP_COOKIE = "lookout_key=k3y" }, { SCRIPT_NAME = "/api/setup", PATH_INFO = "/apply" },
+                         { SCRIPT_NAME = "/api/remote", PATH_INFO = "/apply", HTTP_COOKIE = "lookout_key=k3y" } }) do
+    st, j = call(env, big)
+    T.eq(st, "413 Payload Too Large", env.SCRIPT_NAME or "x"); T.same(j, { error = "too large" })
+  end
+  os.execute("rm -rf " .. S.tmp)
+end)
+
+T.test("edge: the route table (no PATH_INFO fallback to setup), the op table, cookies as a list", function()
+  local S = site()
+  local call = inproc(S.base)
+  local st, j = call({ SCRIPT_NAME = "/api/x", PATH_INFO = "/status", QUERY_STRING = "op=doctor" })
+  T.eq(st, "401 Unauthorized", "a dashboard call with a path is still the dashboard's"); T.same(j, { error = "key" })
+  T.eq((call({ SCRIPT_NAME = "/api/other" })), "404 Not Found")
+  st, j = call({ SCRIPT_NAME = "/api/setup", PATH_INFO = "/status" })
+  T.eq(st, "200 OK"); T.eq(j.state, "complete")
+  T.eq((call({ SCRIPT_NAME = "/api/remote", PATH_INFO = "/probe", QUERY_STRING = "n=" .. string.rep("a", 32) })), "404 Not Found", "the probe needs no sign-in")
+  T.eq((call({ SCRIPT_NAME = "/api/remote", PATH_INFO = "/status" })), "401 Unauthorized")
+  T.same({ call({ QUERY_STRING = "op=bogus", HTTP_COOKIE = "lookout_key=k3y" }) }, { "400 Bad Request", { error = "op" }, { status = "400 Bad Request", json = { error = "op" } } })
+  T.eq((call({ QUERY_STRING = "op=rename", HTTP_COOKIE = "lookout_key=k3y" })), "405 Method Not Allowed", "a write op needs POST")
+  st, j = call({ QUERY_STRING = "op=result&id=1-2-3-abc", HTTP_COOKIE = "lookout_key=k3y" })
+  T.eq(st, "202 Accepted"); T.same(j, { queued = "1-2-3-abc" })
+  local _, _, res = call({ QUERY_STRING = "op=doctor", HTTP_COOKIE = "nd_key=k3y" })
+  T.eq(res.status, "404 Not Found"); T.same(res.cookies, { "lookout_key=k3y; Path=/; Max-Age=31536000; HttpOnly; SameSite=Strict" })
+  _, _, res = call({ QUERY_STRING = "op=login", HTTP_X_FORWARDED_PROTO = "https" }, '{"key":"k3y"}')
+  T.same(res.cookies, { "lookout_key=k3y; Path=/; Max-Age=31536000; HttpOnly; SameSite=Strict; Secure" })
   os.execute("rm -rf " .. S.tmp)
 end)

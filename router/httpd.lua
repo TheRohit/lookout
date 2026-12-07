@@ -1,7 +1,7 @@
 #!/usr/bin/lua
 -- lookout web handler for firmware without uhttpd. busybox tcpsvd runs one copy per
 -- connection with the socket on stdin/stdout:  tcpsvd <lan ip> 8080 lua httpd.lua
--- Serves www/ as static files and /api/x, /api/setup/* through api.lua (in-process).
+-- Serves www/ as static files and /api/x, /api/setup/*, /api/remote/* through api.lua (in-process).
 -- Some vendor firmware ships a patched mini_httpd (vendor routes, referer checks, forced
 -- CSP), so lookout doesn't use it. A standalone helper: it talks to the socket with nixio
 -- directly (the sys.lua rule covers lookoutd.lua, api.lua and lib/lookout/).
@@ -10,10 +10,11 @@ local fs = require "nixio.fs"
 local BASE = os.getenv("LOOKOUT_BASE") or (debug.getinfo(1, "S").source:match("^@(.*)/httpd%.lua$")) or "."
 local WWW = BASE .. "/www"
 
-local function send(code, hdrs, body)
+local function send(code, hdrs, body, cookies)
   local h = { "HTTP/1.0 " .. code, "Content-Length: " .. #body, "Connection: close",
               "X-Content-Type-Options: nosniff", "X-Frame-Options: DENY", "Referrer-Policy: no-referrer" }
   for k, v in pairs(hdrs) do h[#h + 1] = k .. ": " .. v end
+  for _, c in ipairs(cookies or {}) do h[#h + 1] = "Set-Cookie: " .. c end
   io.write(table.concat(h, "\r\n"), "\r\n\r\n", body); io.flush()
 end
 
@@ -50,30 +51,24 @@ local function peer()
 end
 
 -- API
--- /api/x, the setup wizard's /api/setup/<name> and guided remote access's /api/remote/<name> (as
--- uhttpd runs www/api/setup and www/api/remote: SCRIPT_NAME and PATH_INFO)
+-- /api/x, the setup wizard's /api/setup/<name> and guided remote access's /api/remote/<name>:
+-- api.lua loaded as a module answers the request (lib/lookout/edge.lua builds it from the same
+-- variables uhttpd gives a CGI program: SCRIPT_NAME and PATH_INFO)
 local setup_call = path:match("^/api/setup(/[%w_]+)/?$")
 local rname = path:match("^/api/remote/([%w_]+)$")
 if path == "/api/x" or setup_call or rname then
   local env = { SCRIPT_NAME = setup_call and "/api/setup" or rname and "/api/remote" or "/api/x", PATH_INFO = setup_call or (rname and ("/" .. rname)) or nil,
                 REMOTE_ADDR = os.getenv("TCPREMOTEIP") or (query:find("op=state", 1, true) or query:find("op=wifi", 1, true) or query == "") and peer() or nil, QUERY_STRING = query, HTTP_COOKIE = hdr.cookie, REQUEST_METHOD = method, CONTENT_LENGTH = hdr["content-length"],
                 HTTP_X_LOOKOUT = hdr["x-lookout"], HTTP_AUTHORIZATION = hdr.authorization, HTTP_X_FORWARDED_PROTO = hdr["x-forwarded-proto"], CONTENT_TYPE = hdr["content-type"], HTTP_ORIGIN = hdr.origin }
-  local getenv, write = os.getenv, io.write
-  os.getenv = function(k) local v = env[k]; if v ~= nil then return v end; return getenv(k) end
-  local buf = {}
-  io.write = function(...) for i = 1, select("#", ...) do buf[#buf + 1] = tostring((select(i, ...))) end end
-  local okc, err = pcall(dofile, BASE .. "/api.lua")
-  io.write, os.getenv = write, getenv
-  if not okc then return send("500 Internal Server Error", { ["Content-Type"] = "application/json" }, '{"error":"server"}') end
-  local out = table.concat(buf)
-  local he = out:find("\r\n\r\n", 1, true)
-  if not he then return send("500 Internal Server Error", { ["Content-Type"] = "application/json" }, '{"error":"server"}') end
-  local status, hs = "200 OK", {}
-  for l in out:sub(1, he - 1):gmatch("[^\r\n]+") do
-    local k, v = l:match("^([^:]+):%s*(.*)$")
-    if k and k:lower() == "status" then status = v elseif k then hs[k] = v end
-  end
-  return send(status, hs, out:sub(he + 4))
+  local function fail() return send("500 Internal Server Error", { ["Content-Type"] = "application/json" }, '{"error":"server"}') end
+  local okl, handle = pcall(function() return assert(loadfile(BASE .. "/api.lua"))("module") end)
+  if not okl or type(handle) ~= "function" then return fail() end
+  local EDGE = require "lookout.edge"
+  local req = EDGE.request(function(k) return env[k] end, function(n) return io.read(n) end)
+  local okc, res = pcall(handle, req)
+  if not okc or type(res) ~= "table" then return fail() end
+  local status, hs, cookies, body = EDGE.parts(res)
+  return send(status, hs, body, cookies)
 end
 
 -- static files

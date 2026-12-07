@@ -1,9 +1,12 @@
--- lib/lookout/spool.lua (command spool, plan section 10) and lib/lookout/actions.lua.
--- Real files in a temp run dir; no replay (the spool is lookout's own files only).
+-- lib/lookout/commands.lua (the privileged actions: the fixed list, argument kinds, the root and
+-- spool adapters), lib/lookout/spool.lua (the command spool, plan section 10) and
+-- lib/lookout/actions.lua. Real files in a temp run dir; no replay (lookout's own files only).
 local T = ...
 local sys = require "lookout.sys"
 local spool = require "lookout.spool"
 local actions = require "lookout.actions"
+local CMD = require "lookout.commands"
+local validate = CMD.validate
 
 local function q(s) return "'" .. tostring(s):gsub("'", "'\\''") .. "'" end
 local function fresh()
@@ -14,44 +17,44 @@ end
 local function files(dir) local o = {}; for _, n in ipairs(sys.ls(dir)) do o[#o + 1] = n end; return o end
 
 T.test("validate: the fixed list, argument kinds, optional and dropped arguments", function()
-  T.same(spool.validate("block", { mac = "02:00:5E:00:00:0A", extra = "x" }), { mac = "02:00:5e:00:00:0a" })
-  T.eq(select(2, spool.validate("block", { mac = "02:00:5e:00:00" })), "mac")
-  T.eq(select(2, spool.validate("shell", { cmd = "reboot" })), "action")
-  T.eq(select(2, spool.validate(nil, {})), "action")
-  T.eq(select(2, spool.validate("block", "02:00:5e:00:00:0a")), "args")
-  T.same(spool.validate("rename", { mac = "02:00:5e:00:00:0a", name = 'TV <"living">\n' }), { mac = "02:00:5e:00:00:0a", name = "TV living" })
-  T.same(spool.validate("rename", { mac = "02:00:5e:00:00:0a" }), { mac = "02:00:5e:00:00:0a" })
-  T.same(spool.validate("capture", { mac = "02:00:5e:00:00:0a", ip = "10.0.0.7" }), { mac = "02:00:5e:00:00:0a", ip = "10.0.0.7" })
+  T.same(validate("block", { mac = "02:00:5E:00:00:0A", extra = "x" }), { mac = "02:00:5e:00:00:0a" })
+  T.eq(select(2, validate("block", { mac = "02:00:5e:00:00" })), "mac")
+  T.eq(select(2, validate("shell", { cmd = "reboot" })), "action")
+  T.eq(select(2, validate(nil, {})), "action")
+  T.eq(select(2, validate("block", "02:00:5e:00:00:0a")), "args")
+  T.same(validate("rename", { mac = "02:00:5e:00:00:0a", name = 'TV <"living">\n' }), { mac = "02:00:5e:00:00:0a", name = "TV living" })
+  T.same(validate("rename", { mac = "02:00:5e:00:00:0a" }), { mac = "02:00:5e:00:00:0a" })
+  T.same(validate("capture", { mac = "02:00:5e:00:00:0a", ip = "10.0.0.7" }), { mac = "02:00:5e:00:00:0a", ip = "10.0.0.7" })
   for _, ip in ipairs({ "10.0.0.256", "10.0.0", "010.0.0.1", "10.0.0.1; reboot" }) do
-    T.eq(select(2, spool.validate("capture", { mac = "02:00:5e:00:00:0a", ip = ip })), "ip", ip)
+    T.eq(select(2, validate("capture", { mac = "02:00:5e:00:00:0a", ip = ip })), "ip", ip)
   end
-  T.same(spool.validate("adblock", { on = true }), { on = true })
-  T.eq(select(2, spool.validate("adblock", { on = "yes" })), "bool")
-  T.same(spool.validate("adblock_allow", { domain = " Ads.Example.COM " }), { domain = "ads.example.com" })
-  T.eq(select(2, spool.validate("adblock_allow", { domain = "a.com; rm -rf /" })), "domain")
-  T.same(spool.validate("adblock_update"), {})
-  T.same(spool.validate("wifi_save", { room = "  Kitchen ", band = "5", sig = "-61" }), { room = "Kitchen", band = "5", sig = -61 })
-  T.eq(select(2, spool.validate("wifi_save", { room = "", band = "5" })), "room")
+  T.same(validate("adblock", { on = true }), { on = true })
+  T.eq(select(2, validate("adblock", { on = "yes" })), "bool")
+  T.same(validate("adblock_allow", { domain = " Ads.Example.COM " }), { domain = "ads.example.com" })
+  T.eq(select(2, validate("adblock_allow", { domain = "a.com; rm -rf /" })), "domain")
+  T.same(validate("adblock_update"), {})
+  T.same(validate("wifi_save", { room = "  Kitchen ", band = "5", sig = "-61" }), { room = "Kitchen", band = "5", sig = -61 })
+  T.eq(select(2, validate("wifi_save", { room = "", band = "5" })), "room")
 end)
 
 T.test("validate: Settings (features, cloud sync): typed, shape-checked, the rest dropped", function()
-  T.same(spool.validate("features", { set = { per_device_domains = true } }), { set = { per_device_domains = true } })
-  T.eq(select(2, spool.validate("features", { set = { per_device_domains = "1" } })), "per_device_domains must be a boolean")
-  T.match(select(2, spool.validate("features", { set = { ["sites; reboot"] = true } })), "^unknown feature sitesreboot")
-  T.eq(select(2, spool.validate("features", { set = {} })), "no feature given")
-  T.eq(select(2, spool.validate("features", {})), "features")
+  T.same(validate("features", { set = { per_device_domains = true } }), { set = { per_device_domains = true } })
+  T.eq(select(2, validate("features", { set = { per_device_domains = "1" } })), "per_device_domains must be a boolean")
+  T.match(select(2, validate("features", { set = { ["sites; reboot"] = true } })), "^unknown feature sitesreboot")
+  T.eq(select(2, validate("features", { set = {} })), "no feature given")
+  T.eq(select(2, validate("features", {})), "features")
   local sink = { id = "home_db", label = "Home DB", type = "libsql", url = "libsql://db.example.com", level = "aggregate",
                  interval = "3600", enabled = true, header = "X-Extra: 1", token_file = "/etc/shadow", migrated_from = "x", extra = { 1 } }
-  T.same(spool.validate("sync_apply", { sink = sink, token = "abc.def-123", consents = { "sync_migrate" }, other = 1 }),
+  T.same(validate("sync_apply", { sink = sink, token = "abc.def-123", consents = { "sync_migrate" }, other = 1 }),
          { sink = { id = "home_db", label = "Home DB", type = "libsql", url = "libsql://db.example.com", level = "totals", interval = 3600,
                     enabled = true, header = "X-Extra: 1" }, token = "abc.def-123", consents = { "sync_migrate" } })
-  T.same(spool.validate("sync_test", { sink = { type = "metrics", enabled = "0" } }), { sink = { type = "metrics", enabled = false } })
+  T.same(validate("sync_test", { sink = { type = "metrics", enabled = "0" } }), { sink = { type = "metrics", enabled = false } })
   local function bad(field, value, why, extra)
     local s = { id = "a", type = "webhook", url = "https://h.example/x" }
     s[field] = value
     local args = { sink = s }
     for k, v in pairs(extra or {}) do args[k] = v end
-    T.eq(select(2, spool.validate("sync_apply", args)), why, field .. "=" .. tostring(value))
+    T.eq(select(2, validate("sync_apply", args)), why, field .. "=" .. tostring(value))
   end
   bad("id", "a; reboot", "id"); bad("id", string.rep("a", 25), "id"); bad("id", 7, "id")
   bad("type", "shell", "type"); bad("type", true, "type")
@@ -63,28 +66,120 @@ T.test("validate: Settings (features, cloud sync): typed, shape-checked, the res
   bad("id", "a", "token", { token = "has space" }); bad("id", "a", "token", { token = "tab\tch" })
   bad("id", "a", "token", { token = string.rep("t", 4097) }); bad("id", "a", "token", { token = "" })
   bad("id", "a", "consents", { consents = { "$(x)" } })
-  T.eq(select(2, spool.validate("sync_apply", { token = "t" })), "sink", "a draft is required")
-  T.same(spool.validate("sync_remove", { id = "home_db", forget_queue = true }), { id = "home_db", forget_queue = true })
-  T.eq(select(2, spool.validate("sync_remove", { id = "../x" })), "id")
-  T.same(spool.validate("sync_history", { from = "2026-01-02" }), { from = "2026-01-02" })
-  T.same(spool.validate("sync_history", {}), {})
-  T.eq(select(2, spool.validate("sync_history", { from = "2026-01-02; x" })), "date")
+  T.eq(select(2, validate("sync_apply", { token = "t" })), "sink", "a draft is required")
+  T.same(validate("sync_remove", { id = "home_db", forget_queue = true }), { id = "home_db", forget_queue = true })
+  T.eq(select(2, validate("sync_remove", { id = "../x" })), "id")
+  T.same(validate("sync_history", { from = "2026-01-02" }), { from = "2026-01-02" })
+  T.same(validate("sync_history", {}), {})
+  T.eq(select(2, validate("sync_history", { from = "2026-01-02; x" })), "date")
 end)
 
-T.test("allowlist: every action api.lua runs is on the fixed list, and has a handler", function()
-  local src = T.readf(T.ROOT .. "/router/api.lua")
-  local H = actions.new({ cfg = {} })
-  -- lookoutd adds the setup wizard's and remote access's handlers to the same table
-  for k, v in pairs(require("lookout.remote.handlers").new({ cfg = { run_dir = T.tmpdir() } }).handlers) do H[k] = v end
-  local seen = 0
-  for name in src:gmatch('act%("([%w_]+)"') do seen = seen + 1; T.ok(spool.ACTIONS[name], name .. " listed"); T.ok(H[name], name .. " handled") end
-  for name in src:gmatch('op == "([%w_]+)"') do
-    if spool.ACTIONS[name] then T.ok(H[name], name .. " handled") end
+T.test("allowlist: one fixed list; every feature declares exactly its own actions, with handlers", function()
+  local declared = {}
+  for _, mod in ipairs(CMD.FEATURES) do
+    for name in pairs(require(mod).COMMANDS) do
+      T.eq(CMD.LIST[name], mod, name .. " declared by its listed feature")
+      T.ok(not declared[name], name .. " declared once"); declared[name] = true
+    end
   end
-  T.ok(seen >= 2, "act() calls found")
-  for name in pairs(spool.ACTIONS) do
-    if not name:match("^setup_") then T.ok(H[name], name .. " has a handler") end
+  for name, mod in pairs(CMD.LIST) do T.ok(declared[name], name .. " declared by " .. mod) end
+  local H = CMD.handlers({ cfg = { run_dir = T.tmpdir() }, report = function() return {} end, probes = function() return {} end })
+  for name in pairs(CMD.LIST) do T.eq(type(H[name]), "function", name .. " has a handler") end
+  -- a feature that hands in a handler for a name it is not listed for stops the merge
+  local ok, err = pcall(CMD.handlers, { cfg = { run_dir = T.tmpdir() } }, { ["lookout.remote.handlers"] = { block = function() end } })
+  T.eq(ok, false); T.match(err, "^command block: handled by lookout.remote.handlers but listed for lookout.actions")
+end)
+
+-- The same actions through both adapters: the root one runs the handler in the request, the
+-- spool one queues it in an in-memory transport whose "collector" runs the same handlers.
+local function memory(H, collector_runs)
+  local reqs, done, n = {}, {}, 0
+  local Tm = {}
+  function Tm.newid() n = n + 1; return "m-" .. n end
+  function Tm.submit(_, action, args) local id = Tm.newid(); reqs[#reqs + 1] = { id = id, action = action, args = args }; return id end
+  function Tm.pending(_, id) for _, r in ipairs(reqs) do if r.id == id then return true end end; return false end
+  function Tm.result(_, id)
+    if collector_runs then
+      for _, r in ipairs(reqs) do local o = CMD.run(H[r.action], r.args, r); o.action = r.action; done[r.id] = o end
+      reqs = {}
+    end
+    return done[id]
   end
+  return Tm
+end
+local function clock()
+  local t = 0
+  return { now = function() return t end, sleep = function(s) t = t + s end, touch = function() return true end }
+end
+
+T.test("contract: the root and spool adapters answer every action the same way", function()
+  local calls = {}
+  local H = {
+    rename = function(a) calls[#calls + 1] = "rename " .. a.mac; return { ok = true, name = a.name } end,
+    kick = function() return nil, "station not found" end,
+    block = function() error("boom") end,
+    wifi_del = function() return { rooms = {} } end,
+    sync_apply = function(a) return a.sink.id == "bad" and { ok = false, detail = "Enter the database token." } or { ok = false, need_consent = "sync_migrate" } end,
+    sync_history = function(a) return a.from and { answer = { n = 3 } } or { status = "404 Not Found", error = "no libSQL destination" } end,
+    remote_job = function(a) return a.kind == "cloudflare" and { job = "j-1" } or nil, "not_set_up" end,
+    remote_logs = function() return { lines = { "a" } } end,
+    remote_authkey = function() return { ok = true } end,
+  }
+  local root = CMD.new({ run = "/nonexistent", sys = clock(), root = true, handlers = H, transport = memory(H) })
+  local queued = CMD.new({ run = "/nonexistent", sys = clock(), handlers = H, transport = memory(H, true) })
+  local cases = {
+    { "rename", { mac = "02:00:5E:00:00:0A", name = "TV <x>" }, "200 OK", { ok = true, name = "TV x" } },
+    { "kick", { mac = "02:00:5e:00:00:0a" }, "400 Bad Request", { error = "station not found" } },
+    { "block", { mac = "02:00:5e:00:00:0a" }, "400 Bad Request" },
+    { "block", { mac = "nope" }, "400 Bad Request", { error = "mac" } },
+    { "shell", { cmd = "reboot" }, "400 Bad Request", { error = "action" } },
+    { "unblock", { mac = "02:00:5e:00:00:0a" }, "400 Bad Request", { error = "unsupported" } },
+    { "wifi_del", { room = "Hall" }, "200 OK", { rooms = {} } },
+    { "sync_apply", { sink = { id = "bad" } }, "400 Bad Request", { ok = false, detail = "Enter the database token." } },
+    { "sync_apply", { sink = { id = "x" } }, "200 OK", { ok = false, need_consent = "sync_migrate" } },
+    { "sync_history", {}, "404 Not Found", { error = "no libSQL destination" } },
+    { "sync_history", { from = "2026-01-02" }, "200 OK", { n = 3 } },
+    { "remote_job", { kind = "cloudflare", verb = "check" }, "202 Accepted", { job = "j-1" } },
+    { "remote_job", { kind = "tailscale", verb = "connect" }, "409 Conflict", { error = "not_set_up" } },
+    { "remote_job", { kind = "zerotier", verb = "connect" }, "400 Bad Request", { error = "kind" } },
+    { "remote_logs", { kind = "tailscale" }, "200 OK", { lines = { "a" } } },
+    { "remote_authkey", { kind = "tailscale", job = "j-1", authkey = "tskey-a-1" }, "200 OK", { ok = true } },
+  }
+  for _, c in ipairs(cases) do
+    local s1, b1 = root.dispatch(c[1], c[2])
+    local s2, b2 = queued.dispatch(c[1], c[2])
+    T.eq(s1, c[3], c[1] .. " (root)"); T.eq(s2, c[3], c[1] .. " (spool)")
+    T.same(b1, b2, c[1] .. ": the same body either way")
+    if c[4] then T.same(b1, c[4], c[1]) end
+  end
+  T.match(select(2, root.dispatch("block", { mac = "02:00:5e:00:00:0a" })).error, "^failed: .*boom")
+  T.same(calls, { "rename 02:00:5e:00:00:0a", "rename 02:00:5e:00:00:0a" })
+end)
+
+T.test("contract: not run within the wait, each action answers 202 its own way; op=result follows up", function()
+  local H = { rename = function(a) return { ok = true, name = a.name } end }
+  local Tm = memory(H)
+  local D = CMD.new({ run = "/nonexistent", sys = clock(), handlers = H, transport = Tm, wait = 1 })
+  local st, b = D.dispatch("rename", { mac = "02:00:5e:00:00:0a", name = "TV" })
+  T.eq(st, "202 Accepted"); T.match(b.queued, "^m%-")
+  T.eq(D.pending(b.queued), true)
+  T.same({ D.result(b.queued) }, { "202 Accepted", { queued = b.queued } })
+  T.same({ D.dispatch("remote_job", { kind = "tailscale", verb = "check" }) }, { "202 Accepted", { job = "m-2" } })
+  T.same({ D.dispatch("remote_logs", { kind = "tailscale" }) }, { "202 Accepted", { lines = {}, pending = true } })
+  T.same({ D.dispatch("remote_authkey", { kind = "tailscale", job = "m-1", authkey = "tskey-a-1" }) }, { "200 OK", { ok = true } })
+  local ran = Tm.result(nil, "none")   -- nothing ran yet
+  T.eq(ran, nil)
+  local Tr = memory(H, true)
+  local D2 = CMD.new({ run = "/nonexistent", sys = clock(), handlers = H, transport = Tr, wait = 0 })
+  local id = Tr.submit(nil, "rename", { mac = "02:00:5e:00:00:0a", name = "TV" })
+  T.same({ D2.result(id) }, { "200 OK", { ok = true, name = "TV" } })
+  T.same({ D2.result("../x") }, { "400 Bad Request", { error = "id" } })
+  -- setup's actions always go to the collector, even as root
+  local D3 = CMD.new({ run = "/nonexistent", sys = clock(), root = true, handlers = {}, transport = memory({}), wait = 0 })
+  T.ok(D3.call("setup_detect", {}).queued, "queued, not run in the request")
+  -- an unwritable queue
+  local D4 = CMD.new({ run = "/nonexistent", sys = clock(), transport = { submit = function() return nil, "spool" end } })
+  T.same({ D4.dispatch("rename", { mac = "02:00:5e:00:00:0a" }) }, { "503 Service Unavailable", { error = "the request queue is not writable" } })
 end)
 
 T.test("submit -> take: atomic files, oldest first, deleted after reading", function()
@@ -173,18 +268,18 @@ T.test("actions: names, blocks and kicks through the chosen probes, ad block, Wi
   local P = fakes(ran)
   local H = actions.new({ cfg = { wifi = {}, lan4 = "^10%.0%.0%.", lan = "br-lan" }, base = "/nonexistent", data = data, run = run,
                           probe = function(dom) return P[dom] end })
-  T.same(H.rename({ mac = "02:00:5e:00:00:0a", name = "Phone" }), { name = "Phone" })
+  T.same(H.rename({ mac = "02:00:5e:00:00:0a", name = "Phone" }), { ok = true, name = "Phone" })
   T.same(sys.loadjson(data .. "/names.json"), { ["02:00:5e:00:00:0a"] = "Phone" })
   T.ok(sys.exists(run .. "/reload"), "reload requested")
   H.rename({ mac = "02:00:5e:00:00:0a" })
   T.same(sys.loadjson(data .. "/names.json"), {})
-  T.same(H.block({ mac = "02:00:5e:00:00:0b" }), { blocked = true })
+  T.same(H.block({ mac = "02:00:5e:00:00:0b" }), { ok = true, blocked = true })
   T.same(sys.loadjson(data .. "/blocked.json"), { ["02:00:5e:00:00:0b"] = true })
-  T.same(H.unblock({ mac = "02:00:5e:00:00:0b" }), { blocked = false })
+  T.same(H.unblock({ mac = "02:00:5e:00:00:0b" }), { ok = true, blocked = false })
   T.same(sys.loadjson(data .. "/blocked.json"), {})
-  T.same(H.adblock({ on = true }), { on = true })
-  T.same(H.adblock_update({}), {})
-  T.same(H.adblock_allow({ domain = "a.example" }), { allowed = true })
+  T.same(H.adblock({ on = true }), { ok = true, on = true })
+  T.same(H.adblock_update({}), { ok = true })
+  T.same(H.adblock_allow({ domain = "a.example" }), { ok = true, allowed = true })
   T.same({ H.adblock_allow({ domain = "bad" }) }, { nil, "domain" })
   T.same(ran, { "block 02:00:5e:00:00:0b", "kick 02:00:5e:00:00:0b", "unblock 02:00:5e:00:00:0b", "adblock true", "update ", "allow a.example true", "allow bad true" })
   T.eq(select(2, H.capture({ mac = "02:00:5e:00:00:0b", ip = "192.0.2.9" })), "ip", "capture only inside the LAN")
@@ -205,35 +300,25 @@ T.test("actions: the real ad block probe and the default probe choice (doctor.js
   local d, run, data = fresh()
   T.writef(run .. "/doctor.json", '{"probes":{"adblock":"adblock_hosts"}}')
   local H = actions.new({ cfg = { run_dir = run, data_dir = data, profile = "generic" }, base = d, data = data, run = run })
-  T.same(H.adblock_allow({ domain = "a.example" }), { allowed = true })
+  T.same(H.adblock_allow({ domain = "a.example" }), { ok = true, allowed = true })
   H.adblock_allow({ domain = "b.example" }); H.adblock_allow({ domain = "a.example", allow = false })
   T.eq(T.readf(data .. "/adblock.allow"), "b.example\n")
-  T.same(H.adblock({ on = true }), { on = true }); T.ok(sys.exists(data .. "/adblock.on"))
-  T.same(H.adblock({ on = false }), { on = false }); T.ok(not sys.exists(data .. "/adblock.on"))
+  T.same(H.adblock({ on = true }), { ok = true, on = true }); T.ok(sys.exists(data .. "/adblock.on"))
+  T.same(H.adblock({ on = false }), { ok = true, on = false }); T.ok(not sys.exists(data .. "/adblock.on"))
 end)
 
-T.test("actions: features and the API answer for each action (same on both paths)", function()
+T.test("actions: features", function()
   local d, run, data = fresh()
   T.writef(d .. "/lookout.conf", "config lookout 'main'\n\toption run_dir '" .. run .. "'\n")
   local H = actions.new({ cfg = { run_dir = run, data_dir = data }, base = d, data = data, run = run })
-  T.same(H.features({ set = { per_device_domains = true } }), { features = { per_device_domains = true } })
+  T.same(H.features({ set = { per_device_domains = true } }), { ok = true, features = { per_device_domains = true } })
   T.eq(require("lookout.config").read_features(d).per_device_domains, true)
-  local A = actions.answer
-  T.same({ A("rename", true, { name = "x" }) }, { "200 OK", { ok = true, name = "x" } })
-  T.same({ A("adblock_update", true, {}) }, { "200 OK", { ok = true } })
-  T.same({ A("block", false, nil, "mac") }, { "400 Bad Request", { error = "mac" } })
-  T.same({ A("wifi_save", true, { rooms = {} }) }, { "200 OK", { rooms = {} } })
-  T.same({ A("sync_apply", true, { ok = false, detail = "Enter the database token." }) }, { "400 Bad Request", { ok = false, detail = "Enter the database token." } })
-  T.same({ A("sync_apply", true, { ok = false, need_consent = "sync_migrate" }) }, { "200 OK", { ok = false, need_consent = "sync_migrate" } })
-  T.same({ A("sync_test", true, { ok = false, detail = "x" }) }, { "200 OK", { ok = false, detail = "x" } })
-  T.same({ A("sync_history", true, { status = "404 Not Found", error = "no libSQL destination" }) }, { "404 Not Found", { error = "no libSQL destination" } })
-  T.same({ A("sync_history", true, { answer = { n = 3 } }) }, { "200 OK", { n = 3 } })
 end)
 
 T.test("spool + actions end to end, as lookoutd would run it", function()
   local _, run, data = fresh()
   local id = spool.submit(run, "rename", { mac = "02:00:5E:00:00:0C", name = "Laptop" })
-  spool.process(run, actions.new({ cfg = {}, data = data, run = run }))
+  spool.process(run, CMD.handlers({ cfg = { run_dir = run, data_dir = data }, data = data, run = run }))
   T.eq(spool.result(run, id).ok, true)
   T.same(sys.loadjson(data .. "/names.json"), { ["02:00:5e:00:00:0c"] = "Laptop" })
 end)

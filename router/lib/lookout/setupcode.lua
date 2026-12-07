@@ -12,7 +12,7 @@
 --
 --   new() -> code | nil                 26 characters, from /dev/urandom
 --   pretty(code) -> "xxxxx-xxxxx-..."   norm(text) -> the 26 characters, or what is left
---   valid(code) -> bool                 same(a, b) -> bool (no early exit)
+--   valid(code) -> bool                 (compare codes with edge.same: no early exit)
 --   read(path) -> code | nil            a token file in the old 32-hex format reads as nil
 --   token_path(cfg) -> path             write(path[, owner]) -> code | nil, why
 --   limit(dir, now) -> retry_s | nil    paused?   fail(dir, now) -> left, retry_s   ok(dir)
@@ -64,14 +64,6 @@ function M.pretty(c)
   for i = 1, 16, 5 do g[#g + 1] = c:sub(i, i + 4) end
   g[#g + 1] = c:sub(21)
   return table.concat(g, "-")
-end
-
--- compare without stopping at the first difference
-function M.same(a, b)
-  if type(a) ~= "string" or type(b) ~= "string" or b == "" then return false end
-  local d = #a == #b and 0 or 1
-  for i = 1, #b do if a:byte(i) ~= b:byte(i) then d = d + 1 end end
-  return d == 0
 end
 
 -- where the code is kept: /etc/lookout/setup-token on package installs (settings in UCI, the web

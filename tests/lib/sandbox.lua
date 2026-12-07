@@ -8,8 +8,9 @@
 --                            spool.lua, which uses the real sys, sees the same files)
 --   sb:fake(name, value)     write a behaviour switch (tests/fixtures/remote/README.md)
 --   sb:pump(n) / sb:until_(pred, n)   resume the background jobs (each sleep is a yield)
---   sb:api(name, method, q, body)     /api/remote/<name> through remote/api.lua; while it waits
---                            for the collector, the "collector" (spool.process) runs here
+--   sb:api(name, method, q, body)     /api/remote/<name> through remote/api.lua and the command
+--                            module; while it waits for the collector, the "collector"
+--                            (spool.process) runs here
 --   sb:close()               stop the fakes, delete the root
 --
 -- Background jobs (remote-job.lua) are not started as processes: the exec is caught and the job
@@ -164,7 +165,7 @@ function M:until_(pred, n)
   end
   return pred()
 end
-function M:job(id) return require("lookout.remote.jobs").read(self.E, id) end
+function M:job(id) return require("lookout.remote.jobs").store(self.E):read(id) end
 function M:finish(id, n) return self:until_(function() local j = self:job(id); return j and j.done and j end, n) end
 
 -- the collector: spool requests through remote/handlers.lua
@@ -185,10 +186,13 @@ function M:ps() return self.T.sh("ps w 2>/dev/null; cat /proc/[0-9]*/cmdline 2>/
 function M:api(name, method, q, body)
   local RA = require "lookout.remote.api"
   self.idle = function() self:collector() end
-  local qf = function(k) return (q or {})[k] end
-  local code, obj = RA.handle(name, method or "GET", qf, body or {}, { sys = self.sys, cfg = self.cfg, base = self.cfg.base, run = self.run, spool = self.spool ~= false })
+  local ctx = { sys = self.sys, cfg = self.cfg, base = self.cfg.base, run = self.run }
+  -- the command module as api.lua builds it: queued for the collector, or (tarball) run in the request
+  ctx.commands = require("lookout.commands").new({ run = self.run, sys = self.sys, root = self.spool == false, ctx = ctx })
+  local req = { name = name, method = method or "GET", q = function(k) return (q or {})[k] end, body = body or {} }
+  local res = RA.handle(req, ctx)
   self.idle = nil
-  return tonumber(code:match("^(%d+)")), obj
+  return tonumber(res.status:match("^(%d+)")), res.json
 end
 
 function M:close()

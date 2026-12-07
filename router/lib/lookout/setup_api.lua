@@ -3,8 +3,9 @@
 --
 -- Runs inside api.lua, as the web server's user (`lookout` on package installs). It never
 -- changes the router: reading is done here, and every step that needs root goes to the collector
--- through the command spool (setup_detect, setup_apply, setup_retry, setup_skip; setupd.lua). The collector
--- writes what it found and how a job is going to <run>/setup/, which this module reads.
+-- through the command module (setup_detect, setup_apply, setup_retry, setup_skip; setupd.lua;
+-- always queued, never waited for). The collector writes what it found to <run>/setup/ and how a
+-- job is going to its job store there (jobs.lua), which this module reads.
 --
 -- Its own files live in <run>/websetup (the web user's, 0700): setup sessions (setupcode.lua),
 -- the wrong-code counter, the last netdev sample and which spool request carries which job.
@@ -13,16 +14,14 @@
 -- (lookout_setup, from claim with the setup code), or, once setup is complete, the dashboard's
 -- lookout_key cookie ("Run setup again", the banner's Fix links).
 --
---   handle(x) -> nothing (writes the answer)   x = { cfg, base, out, method, query, key, keyfile }
+--   handle(req, x) -> res   (edge.lua)   x = { cfg, base, key, keyfile, commands = the dispatcher }
 local sys = require "lookout.sys"
 local json = sys.json
 local SETUP = require "lookout.setup"
 local CODE = require "lookout.setupcode"
-local SPOOL = require "lookout.spool"
+local EDGE = require "lookout.edge"
 local S = require "lookout.settings"
 local M = {}
-
-M.MAX_BODY = 16384
 local NULLQ = '"' .. SETUP.NULL .. '"'
 
 -- JSON with setup.NULL written as null (luci.jsonc cannot put a null inside a table).
@@ -37,13 +36,6 @@ end
 function M.encode(o) return (json.stringify(tree(o, 0)):gsub(NULLQ:gsub("%p", "%%%0"), "null")) end
 
 local function pct(s) return (tostring(s):gsub("[^%w%-%._~]", function(c) return string.format("%%%02X", c:byte()) end)) end
-local function cookie_val(name)
-  local v = (sys.getenv("HTTP_COOKIE") or ""):match("%f[%w_]" .. name .. "=([^;%s]+)")
-  return v and v:gsub("%%(%x%x)", function(h) return string.char(tonumber(h, 16)) end)
-end
-local function secure()
-  return sys.getenv("HTTP_X_FORWARDED_PROTO") == "https" or (sys.getenv("HTTP_ORIGIN") or ""):match("^https://") ~= nil
-end
 
 -- the network devices step 2 shows, with rates from the last call's sample
 function M.netdevs(ws, inv)
@@ -137,38 +129,27 @@ function M.firstdata(cfg, inv, job, completed)
   return r
 end
 
-function M.handle(x)
-  local cfg, out, method = x.cfg, x.out, x.method
+function M.handle(req, x)
+  local cfg, method = x.cfg, req.method
   local RUN = cfg.run_dir
   local WS = RUN .. "/websetup"
   local SD = RUN .. "/setup"
   local function reply(code, obj, cookies)
-    -- api.lua's out() writes one Set-Cookie; the setup answers may need two
-    local hs = ""
-    for _, c in ipairs(cookies or {}) do hs = hs .. "Set-Cookie: " .. c .. "\r\n" end
-    io.write("Status: " .. code .. "\r\nContent-Type: application/json\r\nCache-Control: no-store\r\n" .. hs .. "\r\n")
-    io.write(type(obj) == "string" and obj or M.encode(obj))
+    return { status = code, json = type(obj) == "string" and obj or M.encode(obj), cookies = cookies }
   end
-  local _ = out
-  local name = (sys.getenv("PATH_INFO") or ""):match("^/([%w_]+)/?$")
+  local name = req.name
   if not name then return reply("404 Not Found", { error = "unknown setup call" }) end
   if not sys.lstat(WS) then sys.exec("mkdir -p '" .. WS .. "' && chmod 0700 '" .. WS .. "'") end
-  local q = x.query
+  local q = req.q
   local now = sys.time()
   local st = S.load(x.base)
   local state = S.setup_state(st)
-  local sid = cookie_val("lookout_setup")
+  local sid = req.cookie("lookout_setup")
   local has_sess = CODE.session_ok(WS, sid, now)
   local key = x.key or ""
-  local dash_ok = key ~= "" and CODE.same(cookie_val("lookout_key") or "", key)
-  local body = {}
-  if method == "POST" then
-    local n = tonumber(sys.getenv("CONTENT_LENGTH") or "0") or 0
-    if n > M.MAX_BODY then return reply("413 Payload Too Large", { error = "too large" }) end
-    if n > 0 then local ok, v = pcall(json.parse, io.read(n)); if ok and type(v) == "table" then body = v end end
-  end
+  local dash_ok = key ~= "" and EDGE.same(req.cookie("lookout_key") or "", key)
+  local body = req.body or {}
   local tokenp = CODE.token_path(cfg)
-  local function sfx(c) return c .. (secure() and "; Secure" or "") end
 
   if name == "status" then
     local v = (sys.readf(x.base .. "/VERSION") or "dev"):gsub("%s+$", "")
@@ -183,11 +164,11 @@ function M.handle(x)
     if wait then return reply("429 Too Many Requests", { ok = false, error = "rate_limited", retry_s = wait }) end
     local t = CODE.norm(body.token)
     local code = state ~= "complete" and CODE.read(tokenp) or nil
-    if code and CODE.valid(t) and CODE.same(t, code) then
+    if code and CODE.valid(t) and EDGE.same(t, code) then
       CODE.ok(WS)
       local id = CODE.session_new(WS)
       if not id then return reply("500 Internal Server Error", { error = "session" }) end
-      return reply("200 OK", { ok = true }, { sfx("lookout_setup=" .. id .. "; Path=/; HttpOnly; SameSite=Strict") })
+      return reply("200 OK", { ok = true }, { EDGE.cookie("lookout_setup", id, nil, req.secure) })
     end
     local left, retry = CODE.fail(WS, now)
     if retry then return reply("429 Too Many Requests", { ok = false, error = "rate_limited", retry_s = retry }) end
@@ -198,9 +179,13 @@ function M.handle(x)
 
   local rep = sys.loadjson(RUN .. "/doctor.json", nil)
   local inv = sys.loadjson(SD .. "/inventory.json", nil)
+  -- the collector's actions: queued, never waited for (the page follows the job)
+  local D = x.commands
   local function submit(action, args)
-    local id, why = SPOOL.submit(RUN, action, args)
-    return id, why
+    local o = D.call(action, args, 0)
+    if o.queued then return o.queued end
+    if o.id then return o.id end   -- the collector answered at once
+    return nil, o.status and "spool" or o.error
   end
 
   if name == "detect" then
@@ -261,7 +246,8 @@ function M.handle(x)
   end
 
   if name == "apply" then
-    local function jobfile(id) return sys.loadjson(SD .. "/job-" .. id .. ".json", nil) end
+    local JS = require("lookout.jobs").store({ dir = SD })
+    local function jobfile(id) local j = JS:read(id); return j and SETUP.job_public(j) end
     local function valid_job(id) return type(id) == "string" and id:match("^%x+$") and #id >= 8 and #id <= 32 and id or nil end
     if method == "POST" then
       if body.retry or body.skip then
@@ -301,14 +287,14 @@ function M.handle(x)
     local j = jobfile(id)
     local sp = sys.readf(WS .. "/job-" .. id)
     if not sp then return reply("404 Not Found", { error = "no such job" }) end
-    local res = SPOOL.result(RUN, sp)
+    local res = D.outcome(sp)
     if res and res.ok == false and (not j or not j.done) then
       return reply("200 OK", { done = true, ok = false, steps = (j or {}).steps or {}, error = res.error })
     end
     if not j then return reply("200 OK", { done = false, ok = false, steps = {} }) end
     -- a retry or "continue without it" the collector has not taken yet: the job file still shows
     -- the last run, which is not the answer the page is waiting for
-    if j.done and SPOOL.pending(RUN, sp) then
+    if j.done and D.pending(sp) then
       for _, s in ipairs(j.steps or {}) do if s.status == "failed" then s.status, s.detail = "pending", SETUP.NULL end end
       j.done, j.ok, j.error = false, false, nil
     end
@@ -317,9 +303,8 @@ function M.handle(x)
       -- the browser that ran setup is signed in to the dashboard (plan 16.2); the setup session ends
       local k = (sys.readf(x.keyfile()) or ""):gsub("%s", "")
       if k ~= "" then
-        -- one Set-Cookie only (httpd.lua keeps one header per name); the stale setup cookie is
-        -- harmless once its session file is gone
-        cookies = { sfx("lookout_key=" .. pct(k) .. "; Path=/; Max-Age=31536000; HttpOnly; SameSite=Strict") }
+        -- the stale setup cookie is harmless once its session file is gone
+        cookies = { EDGE.cookie("lookout_key", pct(k), 31536000, req.secure) }
         if has_sess and state == "complete" then sys.remove(WS .. "/s-" .. sid) end
       end
     end
@@ -328,7 +313,7 @@ function M.handle(x)
 
   if name == "firstdata" then
     local id = (sys.readf(WS .. "/last-job") or ""):match("^%x+")
-    local j = id and sys.loadjson(SD .. "/job-" .. id .. ".json", nil) or nil
+    local j = id and require("lookout.jobs").store({ dir = SD }):read(id) or nil
     local completed = tonumber(S.get(st, "setup", "completed") or "")
     sys.touch(RUN .. "/viewer")   -- someone is looking: the collector builds state.json again (as for the dashboard)
     return reply("200 OK", M.firstdata(cfg, inv, j, completed))
