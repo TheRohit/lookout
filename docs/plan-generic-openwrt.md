@@ -803,7 +803,7 @@ A CI grep for `netdash`, `NETDASH`, `nd_` and `ND_` (outside the migration scrip
 
 | Step | Action | Check before moving on |
 |---|---|---|
-| 0 | Preconditions: old install present, new one absent, 10 MB free in `/tmp/app`, a second SSH session open. Copy `/etc/rc.local` to `/tmp/app/rc.local.pre-lookout`. Record the checksum of the cloudflared block and of `hist.json`. | all true |
+| 0 | Preconditions: old install present, new one absent, 16 MB free in `/tmp/app` (the bundle is staged, then copied: about 12 MB at the peak), a second SSH session open. Copy `/etc/rc.local` to `/tmp/app/rc.local.pre-lookout`. Record the checksum of the cloudflared block and of `hist.json`. | all true |
 | 1 | Unpack the new bundle to `/tmp/app/lookout.new` (code only). | files present |
 | 2 | Clean stop: `touch /tmp/netdash/stop`, wait up to 8 s, then stop the web server. | both processes gone, `hist.json` just written |
 | 3 | `mv /tmp/app/netdash /tmp/app/lookout`. Same filesystem, so it is a rename: instant, no copy, nothing can be half-moved. `data/` goes with it: `hist.json`, `days/`, `ins.json`, `blackbox.json`, `crashes/`, `geoprobe.txt`, `turso.env`, `key`, `names.json`, `blocked.json`, `wifi.json`, `adblock.*`, `ssh.rsa.bak`, `mdns.off`. | `hist.json` checksum unchanged |

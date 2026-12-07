@@ -147,7 +147,8 @@ echo "rename: preconditions"
 pre "old install present ($OLD/data)" '[ -d "$OLD/data" ]'
 pre "new install absent ($NEW, $NRUN)" '[ ! -e "$NEW" ] && [ ! -e "$NRUN" ] && [ ! -e "$STAGE" ]'
 pre "old run dir is a directory ($ORUN)" '[ -d "$ORUN" ] && [ ! -L "$ORUN" ]'
-pre "10 MB free in $APP" '[ "$(df -k "$APP" | tail -n 1 | awk "{print \$(NF-2)}")" -ge 10240 ] 2>/dev/null'
+# peak use: the unpacked bundle in $STAGE plus its copy in $NEW (about 6 MB each) until step 4 ends
+pre "16 MB free in $APP" '[ "$(df -k "$APP" | tail -n 1 | awk "{print \$(NF-2)}")" -ge 16384 ] 2>/dev/null'
 pre "bundle given and readable" '[ -n "$BUNDLE" ] && [ -r "$BUNDLE" ]'
 pre "rc.local has one BEGIN_NETDASH..END_NETDASH block" '[ "$(grep -c "^# BEGIN_NETDASH" "$RCL")" = 1 ] && [ "$(grep -c "^# END_NETDASH" "$RCL")" = 1 ]'
 pre "rc.local ends with exit 0" '[ "$(lastline "$RCL")" = "exit 0" ]'
