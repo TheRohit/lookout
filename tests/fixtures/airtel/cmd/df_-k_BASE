@@ -1,0 +1,2 @@
+Filesystem           1024-blocks    Used Available Use% Mounted on
+ubi1:ubi_apps           169532     19400    145296  12% /tmp/app

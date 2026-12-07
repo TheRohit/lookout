@@ -1,0 +1,7 @@
+{
+	"devices": [
+		"wlan0-vap2",
+		"wlan0",
+		"wlan1"
+	]
+}

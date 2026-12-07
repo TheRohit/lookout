@@ -1,0 +1,13 @@
+2001:db8:1c30:16fd:82cc:5eff:fe10:1 lladdr 02:00:5e:10:00:01 STALE
+fe80::0:5eff:fe10:1 lladdr 02:00:5e:10:00:01 STALE
+2001:db8:1c30:16fd:82cc:5eff:fe10:2 lladdr 02:00:5e:10:00:02 STALE
+fe80::0:5eff:fe10:2 lladdr 02:00:5e:10:00:02 STALE
+2001:db8:1c30:16fd:82cc:5eff:fe10:3 lladdr 02:00:5e:10:00:03 STALE
+fe80::0:5eff:fe10:3 lladdr 02:00:5e:10:00:03 STALE
+2001:db8:1c30:16fd:82cc:5eff:fe10:4 lladdr 02:00:5e:10:00:04 STALE
+fe80::0:5eff:fe10:4 lladdr 02:00:5e:10:00:04 STALE
+2001:db8:1c30:16fd:82cc:5eff:fe10:5 lladdr 02:00:5e:10:00:05 STALE
+fe80::0:5eff:fe10:5 lladdr 02:00:5e:10:00:05 STALE
+2001:db8:1c30:16fd:82cc:5eff:fe10:7 lladdr 02:00:5e:10:00:07 STALE
+fe80::0:5eff:fe10:7 lladdr 02:00:5e:10:00:07 STALE
+2001:db8:1c30:16fd::99 FAILED

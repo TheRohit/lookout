@@ -1,11 +1,23 @@
 #!/bin/sh
-# Build dist/netdash.tgz, the bundle that gets unpacked into /tmp/app/netdash on the router.
+# Build dist/lookout.tgz, the tarball bundle (plan 11.2). The OpenWrt packages (.apk, .ipk) are
+# built by dev/build-packages.sh instead.
+#   ./build.sh                      same as ./build.sh airtel-aot5222zy
+#   ./build.sh airtel-aot5222zy     Airtel AOT5222ZY bundle (unpacks into /tmp/app/lookout)
+#   ./build.sh generic-tarball      OpenWrt-based firmware without packages: unpack anywhere
+#                                   persistent, run ./install.sh (uhttpd if present, else tcpsvd)
+# The bundle's files, modes and places are packaging/manifest (the OpenWrt package uses the same
+# file): packaging/stage.sh lays them out, renders the lifecycle scripts for the profile (values in
+# packaging/tarball/profiles/<profile>.conf) and versions the pages' scripts and stylesheets.
 set -e
 cd "$(dirname "$0")"
+PROFILE=${1:-airtel-aot5222zy}
+[ "$PROFILE" = generic ] && PROFILE=generic-tarball   # the name before phase 6
+case "$PROFILE" in airtel-aot5222zy|generic-tarball) ;; *) echo "unknown profile: $PROFILE (airtel-aot5222zy, generic-tarball)" >&2; exit 1 ;; esac
 mkdir -p dist
-find router -name '._*' -delete
-for f in geo.bin geohints.txt probe.lua; do
-  [ -s router/$f ] || echo "warning: router/$f is missing; the data map will stay empty (see README, Install)" >&2
-done
-COPYFILE_DISABLE=1 tar czf dist/netdash.tgz -C router --exclude schema.sql --exclude turso.env.example .
-ls -l dist/netdash.tgz | awk '{print "dist/netdash.tgz", $5, "bytes"}'
+[ -s router/geo.bin ] || echo "warning: router/geo.bin is missing; the data map will stay empty (see README, Install)" >&2
+STAGE=dist/stage
+rm -rf $STAGE
+sh packaging/stage.sh "$PROFILE" $STAGE
+COPYFILE_DISABLE=1 tar czf dist/lookout.tgz -C $STAGE .
+rm -rf $STAGE
+ls -l dist/lookout.tgz | awk -v p="$PROFILE" '{print "dist/lookout.tgz", $5, "bytes (" p ")"}'

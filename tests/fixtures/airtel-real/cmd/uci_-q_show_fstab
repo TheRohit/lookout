@@ -1,0 +1,15 @@
+fstab.@global[0]=global
+fstab.@global[0].anon_swap='0'
+fstab.@global[0].anon_mount='0'
+fstab.@global[0].auto_swap='1'
+fstab.@global[0].auto_mount='1'
+fstab.@global[0].delay_root='5'
+fstab.@global[0].check_fs='0'
+fstab.@mount[0]=mount
+fstab.@mount[0].target='/'
+fstab.@mount[0].uuid='08e31fe1-bac395c7-340aba46-51e4d183'
+fstab.@mount[0].enabled='1'
+fstab.@mount[1]=mount
+fstab.@mount[1].target='/mnt/usb4294967245_1'
+fstab.@mount[1].uuid='08e31fe1-bac395c7-340aba46-51e4d183'
+fstab.@mount[1].enabled='1'

@@ -100,11 +100,12 @@
 .nv .si{width:14px; height:14px; display:block; flex:none}
 .nv .btn2{height:var(--ctl); padding:0 var(--s4); border-radius:var(--r-pill); border:0; background:var(--t1); color:var(--tile); font:inherit; font-weight:500; cursor:pointer; align-self:flex-start; justify-self:start; white-space:nowrap; transition:opacity .15s, transform .1s, background .15s}
 .nv .btn2:hover{opacity:.86}
+.nv a.btn2{display:inline-flex; align-items:center; justify-content:center; text-decoration:none}
 .nv .btn2.ghost{background:var(--tile); color:var(--t1); box-shadow:0 0 0 1px var(--hair-2); height:32px; padding:0 14px}
 .nv .btn2.ghost:hover{opacity:1; background:var(--inset)}
 .nv .wait{display:grid; gap:var(--s2); justify-items:start; padding:var(--s2) 0}
 .nv .wait .xbig{color:var(--t1)}
-.nv .nod{display:grid; place-items:center; min-height:96px; text-align:center; background:var(--inset); border-radius:var(--r-in); padding:var(--s4)}
+.nv .nod{display:grid; place-items:center; min-height:96px; text-align:center; padding:var(--s4)}
 
 /* pill columns: the shared chart mark (thin rounded bars on a faint track).
    The reference line sits behind the tracks and is labelled in a right gutter. */
@@ -368,7 +369,6 @@
 .nv .gl{display:inline-flex; vertical-align:-2px; margin-right:6px}
 .nv .hlink{border:0; background:none; padding:0; font:inherit; color:var(--t1); font-weight:500; cursor:pointer; border-radius:4px; text-decoration:underline; text-decoration-color:var(--hair-2); text-underline-offset:3px}
 .nv .hlink:hover{text-decoration-color:currentColor}
-.nv .gwdev{width:28px; height:28px; border-radius:8px; background:var(--inset); display:grid; place-items:center; color:var(--t2); flex:none}
 /* sparkline: <div class="spk"><svg viewBox="0 0 100 H" preserveAspectRatio="none"><polygon/><polyline/></svg><i></i></div> */
 .nv .spk{position:relative; height:48px}
 .nv .spk svg{position:absolute; inset:0; width:100%; height:100%; overflow:visible}
@@ -567,7 +567,9 @@
 #v-ins .a-days .days .pc .trk,#v-ins .a-eve .hrs .pc .trk{height:auto}
 #v-ins .a-days .days{--min:128px}
 #v-ins .a-out .insets{grid-template-columns:minmax(0,1fr)}
-#v-ins .a-out .insets .inset{grid-template-columns:18px minmax(0,1fr); gap:var(--s3); padding:10px var(--s3)}
+#v-ins .a-out .insets{gap:0}
+#v-ins .a-out .insets .inset{grid-template-columns:18px minmax(0,1fr); gap:var(--s3); padding:10px 0; background:none; border-radius:0; border-top:1px solid var(--hair)}
+#v-ins .a-out .insets .inset:first-child{border-top:0}
 #v-ins .a-out .inset > div{display:grid; grid-template-columns:minmax(0,1fr) auto; column-gap:var(--s3)}
 #v-ins .a-out .inset > div small:last-child{grid-column:1 / -1}
 #v-ins .a-out .inset > div small.q{text-align:right}
@@ -817,7 +819,8 @@
 #v-wifi .rl2 .icbtn{width:28px; height:28px; background:none; box-shadow:none}
 #v-wifi .rl2 .icbtn:hover{background:var(--inset)}
 #v-wifi .rl2 .icbtn svg{fill:none}
-#v-wifi .a-todo .todo{grid-template-columns:repeat(auto-fit,minmax(300px,1fr)); flex:none}
+#v-wifi .a-todo .todo{grid-template-columns:repeat(auto-fit,minmax(300px,1fr)); flex:none; column-gap:var(--s5)}
+#v-wifi .a-todo .inset{background:none; padding:var(--s2) 0}
 #v-wifi .fbar .icbtn svg{fill:none; stroke:currentColor; stroke-width:2; stroke-linecap:round; stroke-linejoin:round}
 @media (max-width:1700px){ #v-wifi .a-rooms .th .r.legend{flex-basis:100%; margin-left:0} }
 @media (max-width:1100px){
@@ -951,3 +954,228 @@
   #v-logs .ev .btn2.ghost{height:32px}
 }
 @media (max-width:760px),(pointer:coarse){ #v-logs .card2 .icbtn{width:36px; height:36px} #v-logs .srch{height:36px} }
+
+/* ---------- states from caps and health[] (phase 4) ---------- */
+/* a card for a feature this router can't provide: only its title and the reason stay */
+.nv .card2.off > :not(.capnote){display:none !important}
+.nv .capnote{display:grid; gap:var(--s3)}
+.nv .capnote .wait{padding:0}
+.nv .capnote .xbig{font-size:var(--fs-stat); line-height:28px}
+/* health banner across the top of every page (plan 16.8) */
+.nv.hbanner{display:grid; gap:var(--s2); padding:var(--s4) var(--gut) 0; background:var(--page)}
+.nv.hbanner[hidden]{display:none}
+.nv.hbanner .hb{grid-template-columns:18px minmax(0,1fr) auto; align-items:center; background:var(--tile); box-shadow:var(--lift)}
+.nv.hbanner .hb.lv-warn{background:color-mix(in srgb, var(--slow) 12%, var(--tile))}
+.nv.hbanner .hb.lv-err{background:color-mix(in srgb, var(--drop) 12%, var(--tile))}
+.nv.hbanner .hb b{font-weight:500}
+.nv.hbanner .hbb{display:flex; gap:var(--s2); align-items:center}
+.nv.hbanner .icbtn{width:28px; height:28px; background:none; box-shadow:none}
+.nv.hbanner .icbtn svg{fill:none; stroke:currentColor; stroke-width:2; stroke-linecap:round}
+@media (max-width:760px){ .nv.hbanner{padding-top:var(--s3)} }
+/* a switch the router won't let lookout change (ad blocker managed by AdGuard Home) */
+.sw input:disabled{cursor:not-allowed} .sw input:disabled + i{opacity:.5}
+
+/* ---------- Settings → Cloud sync (sync.js): destinations | the one being edited, then exactly what it sends ---------- */
+#v-sync .col{grid-template-columns:clamp(320px,28vw,400px) minmax(0,1fr); grid-template-areas:"bar bar" "list edit" "prev prev"; align-items:start}
+#v-sync .col > .fbar{grid-area:bar}
+#v-sync .col .wait{grid-column:1 / -1}
+#v-sync .a-list{grid-area:list} #v-sync .a-edit{grid-area:edit} #v-sync .a-prev{grid-area:prev}
+#v-sync .ytl{font-size:var(--fs-title); line-height:20px; font-weight:600; margin:0 0 0 var(--s1); letter-spacing:-.006em}
+#v-sync .sks{display:grid; gap:2px; margin:0 calc(-1 * var(--s2))}
+#v-sync .sk{display:grid; grid-template-columns:32px minmax(0,1fr) auto; grid-template-areas:"ic nm lv" "ic st st"; column-gap:var(--s3); row-gap:2px; align-items:center; text-align:left; padding:var(--s2); border:0; border-radius:var(--r-in); background:none; color:var(--t1); font:inherit; cursor:pointer}
+#v-sync .sk:hover{background:var(--inset)}
+#v-sync .sk.on{background:var(--inset); box-shadow:inset 0 0 0 1px var(--hair-2)}
+#v-sync .sk:focus-visible{outline:2px solid var(--pin); outline-offset:1px}
+#v-sync .sk .sq{grid-area:ic; width:32px; height:32px; border-radius:10px; background:var(--tile); box-shadow:0 0 0 1px var(--hair); display:grid; place-items:center; color:var(--t2)}
+#v-sync .sk .sn{grid-area:nm; display:grid; min-width:0}
+#v-sync .sk .sn b{font-weight:500; overflow:hidden; text-overflow:ellipsis; white-space:nowrap}
+#v-sync .sk small{color:var(--t3); font-size:var(--fs-cap); line-height:16px}
+#v-sync .sk .hn{display:inline-block; max-width:100%; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; vertical-align:bottom}
+#v-sync .sk .ss{grid-area:st; display:grid; gap:2px; color:var(--t2); font-size:var(--fs-cap); line-height:18px; min-width:0}
+#v-sync .sk .ss .l1{display:flex; align-items:flex-start; gap:6px} #v-sync .sk .ss .l1 .si{margin-top:3px}
+#v-sync .sk .ss small{color:var(--t3)}
+#v-sync .lv{grid-area:lv; font-size:var(--fs-micro); line-height:18px; padding:0 8px; border-radius:var(--r-pill); background:var(--tile); box-shadow:0 0 0 1px var(--hair-2); color:var(--t2); white-space:nowrap; justify-self:end}
+#v-sync .lv-full{color:var(--slow); box-shadow:0 0 0 1px color-mix(in srgb, var(--slow) 45%, transparent)}
+#v-sync .a-list .chip.add{align-self:flex-start; box-shadow:none}
+#v-sync .a-list .chip.add.on{border-style:solid; border-color:var(--t2); color:var(--t1); background:none}
+#v-sync .facts{display:grid; gap:var(--s2); padding-top:var(--s3); border-top:1px solid var(--hair)}
+#v-sync .facts p{margin:0; color:var(--t2); font-size:var(--fs-cap); line-height:18px; text-wrap:pretty}
+#v-sync .a-list .nod{justify-items:start; place-items:start; text-align:left; min-height:0; gap:4px}
+#v-sync .a-list .nod b{font-weight:500}
+#v-sync details.adv summary{cursor:pointer; color:var(--t2); font-size:var(--fs-cap); width:max-content}
+#v-sync details.adv summary:focus-visible{outline:2px solid var(--pin); outline-offset:2px; border-radius:4px}
+#v-sync details.adv .kv{margin-top:var(--s2)}
+#v-sync details.adv code{font:12px/18px ui-monospace,SFMono-Regular,Menlo,monospace; color:var(--t1)}
+#v-sync .seg2{display:inline-flex; gap:2px; padding:2px; border-radius:var(--r-pill); background:var(--inset); align-self:flex-start}
+#v-sync .seg2 button{height:30px; padding:0 14px; border:0; border-radius:var(--r-pill); background:none; color:var(--t2); font:inherit; font-weight:500; cursor:pointer}
+#v-sync .seg2 button[aria-pressed="true"]{background:var(--tile); color:var(--t1); box-shadow:0 0 0 1px var(--hair-2)}
+#v-sync .seg2 button:focus-visible{outline:2px solid var(--pin); outline-offset:1px}
+#v-sync .a-edit > .sub{margin:calc(-1 * var(--s2)) 0 0}
+#v-sync .fls{display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); gap:var(--s3) var(--s4)}
+#v-sync .fl{display:grid; gap:6px; min-width:0}
+#v-sync .fl > span{color:var(--t2); font-size:var(--fs-cap); line-height:16px; font-weight:500}
+#v-sync .fl > span i{font-style:normal; color:var(--t3); font-weight:400; margin-left:4px}
+#v-sync .xin{width:100%; min-width:0; height:var(--ctl); padding:0 14px; border-radius:var(--r-ctl); border:0; box-shadow:inset 0 0 0 1px var(--hair-2); background:var(--inset); color:var(--t1); font:inherit}
+#v-sync select.xin{appearance:none; background-image:linear-gradient(45deg,transparent 50%,var(--t3) 50%),linear-gradient(135deg,var(--t3) 50%,transparent 50%); background-position:calc(100% - 18px) 50%,calc(100% - 13px) 50%; background-size:5px 5px; background-repeat:no-repeat; padding-right:32px}
+#v-sync .xin::placeholder{color:var(--t3)}
+#v-sync .xin:focus-visible{outline:2px solid var(--pin); outline-offset:1px}
+#v-sync .lvls{border:0; margin:0; padding:0; display:grid; grid-template-columns:repeat(3,minmax(0,1fr)); gap:var(--s2)}
+#v-sync .lvls legend{grid-column:1 / -1; display:flex; justify-content:space-between; gap:var(--s3); width:100%; padding:0; margin-bottom:var(--s2); color:var(--t2); font-size:var(--fs-cap); line-height:16px; font-weight:500}
+#v-sync .lvls legend .note{font-weight:400}
+#v-sync .lvl{position:relative; display:grid; gap:4px; align-content:start; padding:var(--s3); border-radius:var(--r-in); background:var(--inset); box-shadow:inset 0 0 0 1px transparent; cursor:pointer; transition:box-shadow .15s}
+#v-sync .lvl:hover{box-shadow:inset 0 0 0 1px var(--hair-2)}
+#v-sync .lvl.on{box-shadow:inset 0 0 0 1.5px var(--t1); background:var(--tile)}
+#v-sync .lvl.off{cursor:not-allowed; opacity:.55}
+#v-sync .lvl input{position:absolute; opacity:0; pointer-events:none}
+#v-sync .lvl:has(input:focus-visible){outline:2px solid var(--pin); outline-offset:1px}
+#v-sync .lvl .lt{display:flex; justify-content:space-between; align-items:baseline; gap:var(--s2); flex-wrap:wrap}
+#v-sync .lvl b{font-weight:600}
+#v-sync .lvl .mb{color:var(--t2); font-size:var(--fs-cap); font-variant-numeric:tabular-nums; white-space:nowrap}
+#v-sync .lvl small{color:var(--t3); font-size:var(--fs-cap); line-height:17px; text-wrap:pretty}
+#v-sync .lvl.on small{color:var(--t2)}
+#v-sync .acts{display:flex; gap:var(--s2); flex-wrap:wrap; align-items:center}
+#v-sync .acts .btn2[disabled]{opacity:.5; cursor:default}
+#v-sync .btn2.ghost.dng{color:var(--red-t); margin-left:auto}
+#v-sync .red2{color:var(--drop); font-size:var(--fs-cap); line-height:18px; margin:0}
+#v-sync p.note{margin:0}
+#v-sync .cns{display:flex; gap:var(--s2); align-items:center; font-size:var(--fs-cap); color:var(--t2)}
+#v-sync .inset.xr{grid-template-columns:auto minmax(0,1fr); align-items:start}
+#v-sync pre.code{margin:6px 0 0; padding:var(--s3); border-radius:var(--r-in); background:var(--page); box-shadow:inset 0 0 0 1px var(--hair); font:12px/18px ui-monospace,SFMono-Regular,Menlo,monospace; color:var(--t1); overflow:auto; max-height:280px; white-space:pre; user-select:all}
+#v-sync .ptb.raw pre.code{user-select:text; white-space:pre-wrap; overflow-wrap:anywhere}
+#v-sync .pts{display:flex; flex-direction:column}
+#v-sync .pts details.ptb + details.ptb{border-top:1px solid var(--line)}
+#v-sync details.ptb{min-width:0}
+#v-sync details.ptb[open]{padding-bottom:var(--s3)}
+#v-sync details.ptb summary{display:flex; align-items:center; gap:var(--s2); min-height:44px; cursor:pointer; list-style:none}
+#v-sync details.ptb summary::-webkit-details-marker{display:none}
+#v-sync details.ptb summary::before{content:""; width:6px; height:6px; border-right:1.5px solid var(--t3); border-bottom:1.5px solid var(--t3); transform:rotate(-45deg); transition:transform .15s; flex:none; margin-right:2px}
+#v-sync details.ptb[open] summary::before{transform:rotate(45deg)}
+#v-sync details.ptb summary b{font-weight:500}
+#v-sync details.ptb summary .note{margin-left:auto; text-align:right}
+#v-sync details.ptb summary:focus-visible{outline:2px solid var(--pin); outline-offset:2px; border-radius:6px}
+#v-sync .cols{display:flex; flex-wrap:wrap; gap:4px; margin-bottom:var(--s2)}
+#v-sync .cols code,#v-sync .cols s{font:11px/20px ui-monospace,SFMono-Regular,Menlo,monospace; padding:0 7px; border-radius:6px}
+#v-sync .cols code{background:var(--tile); color:var(--t1); box-shadow:0 0 0 1px var(--hair)}
+#v-sync .cols s{color:var(--t3); text-decoration-color:var(--drop); text-decoration-thickness:1.5px}
+#v-sync .tw{overflow-x:auto; border-radius:8px; box-shadow:0 0 0 1px var(--hair); background:var(--tile)}
+#v-sync table{border-collapse:collapse; font:11px/16px ui-monospace,SFMono-Regular,Menlo,monospace; width:100%}
+#v-sync th,#v-sync td{padding:6px 10px; text-align:left; white-space:nowrap; border-top:1px solid var(--hair)}
+#v-sync th{color:var(--t3); font-weight:500; border-top:0}
+#v-sync td{color:var(--t1); font-variant-numeric:tabular-nums}
+#v-sync th.x,#v-sync td.x{display:none}
+#v-sync .gone{display:flex; flex-wrap:wrap; gap:4px var(--s2); align-items:center}
+#v-sync .gone s{color:var(--t3); font-size:var(--fs-cap); text-decoration-color:var(--drop); text-decoration-thickness:1.5px}
+@media (max-width:1100px){
+  #v-sync .lvls{grid-template-columns:minmax(0,1fr)}
+  #v-sync .lvl{grid-template-columns:minmax(0,1fr)}
+}
+@media (max-width:760px){
+  #v-sync .col{grid-template-columns:minmax(0,1fr); grid-template-areas:"bar" "list" "edit" "prev"}
+  #v-sync .fls{grid-template-columns:minmax(0,1fr)}
+  #v-sync .xin{font-size:16px}
+  #v-sync .seg2{align-self:stretch} #v-sync .seg2 button{flex:1; height:34px; padding:0 8px}
+  #v-sync .acts .btn2{height:40px}
+  #v-sync .btn2.ghost.dng{margin-left:0}
+/* ---------- Settings → Remote access (remote.js): a card per way in; setup, progress and state inside it ---------- */
+#v-remote .rtitle{font-size:20px; line-height:28px; font-weight:600; letter-spacing:-.02em; margin:0 0 0 var(--s1)}
+#v-remote .rcols{display:grid; grid-template-columns:minmax(0,1fr) minmax(0,1fr); gap:var(--s4); align-items:start}
+#v-remote .rcard{gap:var(--s4)}
+#v-remote .rico{width:30px; height:30px; border-radius:8px; margin-right:var(--s1)}
+#sRemote .k{display:inline-flex; align-items:center; gap:8px}
+#v-remote .rpill{display:inline-flex; align-items:center; gap:6px; height:26px; padding:0 10px 0 8px; border-radius:var(--r-pill); background:var(--inset); color:var(--t1); font-size:var(--fs-cap); font-weight:500; white-space:nowrap}
+#v-remote .rpill .si{width:14px; height:14px}
+#v-remote .rlead{margin:-4px 0 0}
+#v-remote .kv > div{min-height:36px}
+#v-remote .kv .k{flex:none}
+#v-remote .kv .v{display:inline-flex; align-items:center; justify-content:flex-end; gap:6px; overflow:visible; min-width:0}
+#v-remote .kv .v > *{min-width:0; overflow:hidden; text-overflow:ellipsis; white-space:nowrap}
+#v-remote .kv .v .si{flex:none}
+#v-remote .dimv,#v-remote .dim{color:var(--t3); font-weight:400}
+/* notes: one tone per level, the same left edge as everything else in the card */
+#v-remote .rnote{background:var(--inset)}
+#v-remote .rnote.lv-warn{background:color-mix(in srgb, var(--slow) 12%, var(--tile))}
+#v-remote .rnote.lv-err{background:color-mix(in srgb, var(--drop) 12%, var(--tile))}
+#v-remote .rnote.lv-ok{background:color-mix(in srgb, var(--ok) 10%, var(--tile))}
+#v-remote .rnote small{color:var(--t2)}
+#v-remote .rnote.act{grid-template-columns:18px minmax(0,1fr)}
+#v-remote .rbb{grid-column:2; display:flex; flex-wrap:wrap; gap:var(--s2); margin-top:var(--s1)}
+#v-remote .rbb .btn2{height:32px; padding:0 14px}
+/* buttons */
+#v-remote .rbar{display:flex; flex-wrap:wrap; align-items:center; gap:var(--s2)}
+#v-remote .btn2:disabled{opacity:.4; cursor:not-allowed}
+#v-remote .btn2.danger{background:var(--drop); color:#fff}
+#v-remote .btn2.ghost.danger{background:var(--tile); color:var(--drop)}
+#v-remote .btn2.ghost.danger:hover{background:color-mix(in srgb, var(--drop) 10%, var(--tile))}
+#v-remote .rlink{color:var(--t1); font-weight:500; text-decoration:underline; text-decoration-color:var(--hair-2); text-underline-offset:3px}
+#v-remote .rlink:hover{text-decoration-color:currentColor}
+#v-remote .rbar .rlink{margin-left:var(--s2); font-size:var(--fs-cap)}
+#v-remote .rfoot{margin:0; max-width:720px}
+/* job steps */
+#v-remote .rsteps{list-style:none; margin:0; padding:0; display:grid; gap:var(--s3)}
+#v-remote .rsteps li{display:grid; grid-template-columns:16px minmax(0,1fr); gap:var(--s3); align-items:start}
+#v-remote .rsteps li > .si,#v-remote .rsteps li > .spin,#v-remote .rsteps li > .dot{margin-top:2px}
+#v-remote .rsteps b{font-weight:500; display:block}
+#v-remote .rsteps small{display:block; color:var(--t2); font-size:var(--fs-cap); line-height:18px; margin-top:2px; text-wrap:pretty}
+#v-remote .rsteps li.s-pending b,#v-remote .rsteps li.s-skipped b{color:var(--t3); font-weight:400}
+#v-remote .spin{width:16px; height:16px; border-radius:50%; border:2px solid var(--track); border-top-color:var(--pin); animation:nvspin .9s linear infinite; display:block; box-sizing:border-box}
+#v-remote .dot{width:16px; height:16px; display:grid; place-items:center}
+#v-remote .dot::after{content:""; width:6px; height:6px; border-radius:50%; background:var(--off)}
+#v-remote .rwait{display:flex; align-items:center; gap:var(--s3); color:var(--t2)}
+@media (prefers-reduced-motion:reduce){ #v-remote .spin{animation-duration:3s} }
+/* sign in */
+#v-remote .rask{display:grid; gap:var(--s2); justify-items:start; padding:var(--s4); border-radius:var(--r-in); background:var(--inset)}
+#v-remote .rask > .btn2{height:40px; padding:0 var(--s5)}
+#v-remote .rkey{width:100%}
+#v-remote .rkey summary{cursor:pointer; color:var(--t2); font-size:var(--fs-cap); font-weight:500; list-style:none; display:inline-flex; align-items:center; gap:6px; border-radius:4px}
+#v-remote .rkey summary::-webkit-details-marker{display:none}
+#v-remote .rkey summary::before{content:""; width:6px; height:6px; border-right:1.5px solid currentColor; border-bottom:1.5px solid currentColor; transform:rotate(-45deg); transition:transform .15s; margin-right:2px}
+#v-remote .rkey[open] summary::before{transform:rotate(45deg)}
+#v-remote .rkey .rform{margin-top:var(--s3)}
+#v-remote .rask .note{margin:0}
+/* setup */
+#v-remote .ropts{border:0; margin:0; padding:0; display:grid}
+#v-remote .ropt{display:flex; align-items:center; justify-content:space-between; gap:var(--s4); padding:var(--s3) 0; border-top:1px solid var(--hair); cursor:pointer}
+#v-remote .ropt:first-of-type{border-top:0; padding-top:0}
+#v-remote .ropt b{font-weight:500; display:block}
+#v-remote .ropt small{display:block; color:var(--t2); font-size:var(--fs-cap); line-height:18px; margin-top:2px}
+#v-remote .rform{display:grid; gap:6px; margin:0}
+#v-remote .rlab{font-weight:500; margin-top:var(--s2)}
+#v-remote .rlab:first-child{margin-top:0}
+#v-remote .rline{display:flex; gap:var(--s2)}
+#v-remote .xin{flex:1; min-width:0; height:var(--ctl); padding:0 14px; border-radius:var(--r-pill); border:0; box-shadow:inset 0 0 0 1px var(--hair-2); background:var(--inset); color:var(--t1); font:inherit; box-sizing:border-box; width:100%}
+#v-remote .xin::placeholder{color:var(--t3)}
+#v-remote .xin:focus-visible{outline:2px solid var(--pin); outline-offset:1px}
+#v-remote .rform .rlink{font-size:var(--fs-cap); margin-top:var(--s1); justify-self:start}
+#v-remote .rplan{display:grid; gap:var(--s3); padding:var(--s4); border-radius:var(--r-in); background:var(--inset)}
+#v-remote .rplan h3{font-size:var(--fs-title); line-height:20px; font-weight:600; margin:0}
+#v-remote .rplan ul{list-style:none; margin:0; padding:0; display:grid; gap:var(--s3)}
+#v-remote .rplan li{display:grid; grid-template-columns:18px minmax(0,1fr); gap:var(--s3); align-items:start}
+#v-remote .rplan li b{font-weight:500; display:block}
+#v-remote .rplan li small{display:block; color:var(--t2); font-size:var(--fs-cap); line-height:18px; margin-top:2px; text-wrap:pretty}
+#v-remote .rplan .dot{width:18px; height:20px}
+#v-remote .ck{display:grid; place-items:center; height:20px}
+#v-remote .ck input,#v-remote .rck input{width:16px; height:16px; margin:0; accent-color:var(--pin); cursor:pointer}
+#v-remote .rck{display:flex; align-items:center; gap:var(--s2); cursor:pointer}
+#v-remote .rconfirm{display:grid; gap:var(--s3); padding:var(--s4); border-radius:var(--r-in); background:color-mix(in srgb, var(--drop) 8%, var(--tile)); box-shadow:inset 0 0 0 1px color-mix(in srgb, var(--drop) 30%, transparent)}
+#v-remote .rconfirm b{font-weight:600}
+#v-remote .rconfirm .note{margin:0; color:var(--t2)}
+/* technical details and the log: mono, out of the way */
+#v-remote .rtech{border-top:1px solid var(--hair); padding-top:var(--s3)}
+#v-remote .rtech + .rtech{border-top:0; padding-top:0}
+#v-remote .rtech summary{cursor:pointer; color:var(--t2); font-size:var(--fs-cap); font-weight:500; list-style:none; display:inline-flex; align-items:center; gap:6px; border-radius:4px}
+#v-remote .rtech summary::-webkit-details-marker{display:none}
+#v-remote .rtech summary::before{content:""; width:6px; height:6px; border-right:1.5px solid currentColor; border-bottom:1.5px solid currentColor; transform:rotate(-45deg); transition:transform .15s; margin-right:2px}
+#v-remote .rtech[open] summary::before{transform:rotate(45deg)}
+#v-remote .rtech summary:focus-visible{outline:2px solid var(--pin); outline-offset:2px}
+#v-remote .rtech > :not(summary){margin-top:var(--s2)}
+#v-remote .mono{font-family:ui-monospace,SFMono-Regular,Menlo,Consolas,monospace; font-size:12px; line-height:18px; color:var(--t2); overflow-wrap:anywhere}
+#v-remote pre.mono{margin:var(--s2) 0 0; padding:var(--s3); border-radius:var(--r-ctl); background:var(--inset); max-height:240px; overflow:auto; white-space:pre-wrap}
+#v-remote .xin.mono{font-size:13px; color:var(--t1)}
+#v-remote .rtech .rsteps{margin-top:var(--s3)}
+#v-remote .rchk .rform{margin-top:var(--s3)}
+@media (max-width:900px){ #v-remote .rcols{grid-template-columns:minmax(0,1fr)} }
+@media (max-width:760px){
+  #v-remote .btn2,#v-remote .rbb .btn2{height:40px}
+  #v-remote .xin{font-size:16px; height:44px}
+  #v-remote .rtech summary{min-height:32px}
+}

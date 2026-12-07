@@ -1,0 +1,57 @@
+#!/bin/sh
+#@if AIRTEL
+# Start lookout on the Airtel router: collector + web server on http://@@LISTEN@@:@@PORT@@ (LAN only).
+# Copied to the bundle root by build.sh; runs from @@BASE@@ (persistent) with the
+# run dir @@RUN@@ (RAM).
+B=${LOOKOUT_BASE:-@@BASE@@}
+R=${LOOKOUT_RUN:-@@RUN@@}
+mkdir -p $R
+# rename-shim (one release): dnsmasq's running config may still name the old run dir
+# (see cf-dns.sh); keep a link there until the firmware's boot-time rewrite replaces it
+C=/var/fyi/sys/dnsmasq.conf
+if [ -f $C ] && grep -q '/tmp/netdash/' $C && [ ! -e /tmp/netdash ]; then ln -s $R /tmp/netdash; fi   # rename-shim
+#@else
+# Start lookout from a tarball install (plan 11.2): the collector and the web server. The web server is uhttpd when the firmware has it (api.lua as CGI, like the package),
+# otherwise busybox tcpsvd with httpd.lua. Addresses and port: config server in lookout.conf.
+case $0 in */*) H=${0%/*} ;; *) H=. ;; esac   # (busybox builds without dirname exist)
+B=${LOOKOUT_BASE:-$(cd "$H" && pwd)}
+R=${LOOKOUT_RUN:-@@RUN@@}
+mkdir -p $R
+#@endif
+# rebuild the ad block hosts file (/tmp is wiped on reboot)
+[ -s $R/adblock.hosts ] || $B/adblock.sh apply </dev/null >/dev/null 2>&1
+#@if AIRTEL
+if ! { [ -f $R/collector.pid ] && kill -0 "$(cat $R/collector.pid)" 2>/dev/null; }; then
+  nice -n 10 lua $B/lookoutd.lua </dev/null >/dev/null 2>>$R/err.log &
+fi
+if ! { [ -f $R/httpd.pid ] && kill -0 "$(cat $R/httpd.pid)" 2>/dev/null; }; then
+  # LAN address only; at most 16 connections, 8 per client
+  tcpsvd -c 16 -C 8 @@LISTEN@@ @@PORT@@ lua $B/httpd.lua </dev/null >/dev/null 2>>$R/err.log &
+  echo $! > $R/httpd.pid
+fi
+#@else
+# a program on PATH? (busybox sh builds without `command` exist)
+have() { IFS_=$IFS; IFS=:; for d in $PATH; do [ -x "$d/$1" ] && { IFS=$IFS_; return 0; }; done; IFS=$IFS_; return 1; }
+# the collector always: before setup is finished it records nothing and only runs the setup
+# wizard's steps (plan 16.1; lookoutd.lua, setupd.lua)
+if ! { [ -f $R/collector.pid ] && kill -0 "$(cat $R/collector.pid)" 2>/dev/null; }; then
+  nice -n 10 lua $B/lookoutd.lua </dev/null >/dev/null 2>>$R/err.log &
+fi
+if ! { [ -f $R/httpd.pid ] && kill -0 "$(cat $R/httpd.pid)" 2>/dev/null; }; then
+  A=$(lua $B/cli.lua _listen 2>>$R/err.log)
+  if [ -z "$A" ]; then
+    echo "lookout: no address to listen on (config server, list listen in $B/lookout.conf)" >>$R/err.log
+  elif have uhttpd; then
+    set --; for a in $A; do set -- "$@" -p "$a"; done
+    uhttpd @@UHTTPD_ARGS@@ -h $B/www "$@" </dev/null >/dev/null 2>>$R/err.log &
+    echo $! > $R/httpd.pid
+  elif have tcpsvd; then
+    # tcpsvd takes one address: the first one; at most 16 connections, 8 per client
+    a=$(echo "$A" | head -n 1); P=${a##*:}; H=${a%:*}; H=${H#[}; H=${H%]}
+    tcpsvd -c 16 -C 8 "$H" "$P" lua $B/httpd.lua </dev/null >/dev/null 2>>$R/err.log &
+    echo $! > $R/httpd.pid
+  else
+    echo "lookout: neither uhttpd nor tcpsvd found; no web server" >>$R/err.log
+  fi
+fi
+#@endif

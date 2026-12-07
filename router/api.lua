@@ -1,203 +1,286 @@
 #!/usr/bin/lua
--- netdash API (run by httpd.lua with CGI-style env). Every call needs the access key in the
--- nd_key cookie. Ops: state, day, ins, wifi, wifi_save, wifi_del, pcap, rename, block, unblock, capture,
--- adblock, adblock_update, adblock_allow.
-local jsonc = require "luci.jsonc"
-local BASE = os.getenv("ND_BASE") or "/tmp/app/netdash"
-local DATA = BASE .. "/data"
-local RUN = "/tmp/netdash"
+-- lookout API. uhttpd runs this as a CGI program for /api/x, /api/setup/<name> and
+-- /api/remote/<name>; httpd.lua (firmware without uhttpd) loads it as a module and calls the
+-- returned handler. The HTTP plumbing (request, response, cookies, the body limit, the
+-- cross-site rule) is lib/lookout/edge.lua; every privileged action goes through
+-- lib/lookout/commands.lua, which runs it here as root (tarball installs) or queues it for the
+-- root collector and waits for the outcome (package installs: uhttpd runs this as `lookout`).
+--
+-- /api/setup/<name> is the setup wizard's (lib/lookout/setup_api.lua), /api/remote/<name> guided
+-- remote access (lib/lookout/remote/api.lua; probe needs no sign-in). /api/x?op=<op> is the
+-- dashboard: OPS below is the whole list. Every op needs the access key in the lookout_key cookie,
+-- except login and logout (open) and metrics (the metrics sink's bearer token, never the cookie),
+-- and until setup is complete the dashboard ops answer 403 { error = "setup" }.
+-- Sign-in (plan 10): POST op=login { key } or { handoff } sets lookout_key as an HttpOnly,
+-- SameSite=Strict cookie (compared in constant time, 1 s delay after a wrong key); POST op=logout
+-- clears it. A handoff is a one-time code (60 s) that `lookout _handoff` makes for a LuCI admin
+-- (luci-app-lookout): the shared login. Every POST must carry X-Lookout: 1 or a JSON content type.
+-- op=state serves the schema v2 document (docs/schema.md) with "you": { ip, mac } added;
+-- op=state&v=1 serves the old v1 document, built from v2 by lib/lookout/v1.lua (one release).
+-- Device blocking, Wi-Fi kicks, the coverage reading and the ad blocker go through the probes
+-- the collector's doctor chose (<run>/doctor.json "probes"; the profile pin or caps.FALLBACK
+-- when the collector has not written it yet). A queued action not done within the wait answers
+-- 202 { queued = id }; the page asks op=result&id= until the collector has run it.
+-- Loaded as a module: ("module", { base, spool, wait }) -> handler(req) -> res (edge.lua).
+local MODE, OPT = ...
+OPT = type(OPT) == "table" and OPT or {}
+local HERE = (debug.getinfo(1, "S").source:match("^@(.*)/api%.lua$")) or "."
+local BASE = OPT.base or os.getenv("LOOKOUT_BASE") or HERE
+if not package.path:find(HERE .. "/lib/?.lua", 1, true) then package.path = HERE .. "/lib/?.lua;" .. package.path end
+local sys = require "lookout.sys"
+local EDGE = require "lookout.edge"
+local jsonc = sys.json
+local CONFIG = require "lookout.config"
+local RUNTIME = require("lookout.runtime").open(BASE, { quick = true })
+local cfg = RUNTIME.cfg
+require("lookout.store").attach(cfg)   -- the collector's storage mode: RAM data dir, or a missing USB stick's redirect
+local DATA = cfg.data_dir
+local RUN = cfg.run_dir
+-- helper scripts need the paths when they are not the defaults (as in lookoutd.lua)
+local SCRIPTENV = RUNTIME.scriptenv
+local readf = sys.readf
+local function keyfile() return CONFIG.key_path(cfg) end
+local function thekey() return (readf(keyfile()) or ""):gsub("%s", "") end
 
-local function readf(p) local f = io.open(p, "r"); if not f then return nil end; local d = f:read("*a"); f:close(); return d end
-local function writef(p, d) local t = p .. ".tmp"; local f = io.open(t, "w"); if not f then return false end; f:write(d); f:close(); os.rename(t, p); return true end
-local function loadjson(p) local ok, v = pcall(jsonc.parse, readf(p) or ""); return (ok and type(v) == "table") and v or {} end
-local function out(code, obj, ctype)
-  io.write("Status: " .. code .. "\r\nContent-Type: " .. (ctype or "application/json") .. "\r\nCache-Control: no-store\r\n\r\n")
-  io.write(type(obj) == "string" and obj or jsonc.stringify(obj))
+-- the probe object the collector chose for a domain (plan section 4)
+local function probe(dom) return RUNTIME:probe(dom) end
+
+-- privileged actions: run here as root; unprivileged, queued for the root collector.
+-- LOOKOUT_API_SPOOL=1 forces the queue and LOOKOUT_API_WAIT the wait (tests); a request cannot set them.
+local SPOOLED = OPT.spool or os.getenv("LOOKOUT_API_SPOOL") == "1" or sys.getuid() ~= 0
+local D = require("lookout.commands").new({ run = RUN, sys = sys, root = not SPOOLED,
+  wait = OPT.wait or tonumber(os.getenv("LOOKOUT_API_WAIT") or ""),
+  ctx = { cfg = cfg, base = BASE, data = DATA, run = RUN, scriptenv = SCRIPTENV, probe = probe, sys = sys } })
+
+local function res(status, json, o)
+  o = o or {}
+  o.status, o.json = status, json
+  return o
 end
-local function q(name)
-  local qs = os.getenv("QUERY_STRING") or ""
-  local v = qs:match("[?&]?" .. name .. "=([^&]*)")
-  return v and v:gsub("%%(%x%x)", function(h) return string.char(tonumber(h, 16)) end):gsub("+", " ")
+-- MAC of a LAN address from the neighbour table
+local function mac_of(ip)
+  local arp = readf("/proc/net/arp") or ""
+  return arp:match("\n" .. ip:gsub("%.", "%%.") .. "%s+%S+%s+%S+%s+(%x%x:%x%x:%x%x:%x%x:%x%x:%x%x)")
 end
 local function validmac(m) return m and m:match("^%x%x:%x%x:%x%x:%x%x:%x%x:%x%x$") and m:lower() end
+local function you(req) return (req.remote_addr or ""):match("^%d+%.%d+%.%d+%.%d+$") end
+local function key_cookie(req, v, age) return EDGE.cookie("lookout_key", v, age, req.secure) end
 
--- auth
-local key = (readf(DATA .. "/key") or ""):gsub("%s", "")
-local ck = (os.getenv("HTTP_COOKIE") or ""):match("nd_key=([^;%s]+)")
-ck = ck and ck:gsub("%%(%x%x)", function(h) return string.char(tonumber(h, 16)) end)
-if key == "" or ck ~= key then return out("401 Unauthorized", { error = "key" }) end
-
-local op = q("op") or "state"
-local method = os.getenv("REQUEST_METHOD") or "GET"
-local body = {}
-if method == "POST" then
-  local n = tonumber(os.getenv("CONTENT_LENGTH") or "0") or 0
-  if n > 0 and n < 4096 then local ok, v = pcall(jsonc.parse, io.read(n)); if ok and type(v) == "table" then body = v end end
+------------------------------------------------------------------ ops
+local function login(req)
+  local key, body = thekey(), req.body
+  if key == "" then return res("503 Service Unavailable", { error = "no key yet" }) end
+  local ok = false
+  if type(body.handoff) == "string" and body.handoff:match("^%x+$") and #body.handoff == 32 then
+    -- one-time code from `lookout _handoff` (root, for a LuCI admin): valid for 60 s, used once
+    local f = RUN .. "/handoff/" .. body.handoff
+    local st = sys.lstat(f)
+    if st and st.type == "reg" then
+      ok = sys.time() - st.mtime <= 60
+      sys.remove(f)
+    end
+  else
+    ok = EDGE.same(tostring(body.key or ""):gsub("%s", ""), key)
+  end
+  if not ok then sys.sleep(1); return res("401 Unauthorized", { error = "key" }) end
+  return res("200 OK", { ok = true }, { cookies = { key_cookie(req, key, 31536000) } })
 end
 
-if op == "state" then
+local function logout(req) return res("200 OK", { ok = true }, { cookies = { key_cookie(req, "", 0) } }) end
+
+-- Prometheus metrics (plan 17.5): only the metrics sink's own bearer token, never the cookie
+local function metrics(req)
+  local MET = require "lookout.sync.metrics"
+  local ok, st, why = MET.check(cfg, req.auth)
+  if not ok then if st:match("^401") then sys.sleep(1) end; return res(st, { error = why }) end
+  local state = sys.loadjson(RUN .. "/state.json", nil)
+  return res("200 OK", MET.render(state, sys.loadjson(RUN .. "/sync.json", nil), { router_id = require("lookout.ident").router_id(cfg) }), { ctype = MET.CONTENT_TYPE })
+end
+
+local function state(req)
   -- mark that someone is watching; the collector speeds up from 10 s to 2 s cycles and
   -- writes fresh state within about a second, so wait briefly instead of serving old data
-  local fs = require "nixio.fs"
-  local vf = io.open(RUN .. "/viewer", "w"); if vf then vf:close() end
-  local st = fs.stat(RUN .. "/state.json")
-  if st and os.time() - st.mtime > 4 then
-    for _ = 1, 25 do require("nixio").nanosleep(0, 1e8); local n = fs.stat(RUN .. "/state.json"); if n and n.mtime ~= st.mtime then break end end
+  sys.touch(RUN .. "/viewer")
+  local st = sys.stat(RUN .. "/state.json")
+  if st and sys.time() - st.mtime > 4 then
+    for _ = 1, 25 do sys.sleep(0.1); local n = sys.stat(RUN .. "/state.json"); if n and n.mtime ~= st.mtime then break end end
   end
   local s = readf(RUN .. "/state.json")
-  if not s then return out("503 Service Unavailable", { error = "collector not running" }) end
+  if not s then return res("503 Service Unavailable", { error = "collector not running" }) end
   -- tell the page which device is looking at it, so it can mark "You"
-  local you = (os.getenv("REMOTE_ADDR") or ""):match("^%d+%.%d+%.%d+%.%d+$")
-  if you then s = s:gsub("^{", '{"you":"' .. you .. '",', 1) end
-  return out("200 OK", s)
+  local ip = you(req)
+  if req.q("v") == "1" then
+    local ok, doc = pcall(jsonc.parse, s)
+    if not ok or type(doc) ~= "table" then return res("503 Service Unavailable", { error = "state not readable" }) end
+    if doc.schema ~= nil then s = jsonc.stringify(require("lookout.v1").from_v2(doc)) end   -- (a v1 file from an old collector passes through)
+    if ip then s = s:gsub("^{", '{"you":"' .. ip .. '",', 1) end
+    return res("200 OK", s)
+  end
+  if ip then
+    local mac = mac_of(ip)
+    s = s:gsub("^{", '{"you":' .. jsonc.stringify({ ip = ip, mac = mac and mac:lower() or nil }) .. ',', 1)
+  end
+  return res("200 OK", s)
 end
 
-if op == "day" then
-  local d = q("date") or ""
-  if not d:match("^%d%d%d%d%-%d%d%-%d%d$") then return out("400 Bad Request", { error = "date" }) end
+local function day(req)
+  local d = req.q("date") or ""
+  if not d:match("^%d%d%d%d%-%d%d%-%d%d$") then return res("400 Bad Request", { error = "date" }) end
   local s = readf(DATA .. "/days/" .. d .. ".json")
-  if not s then return out("404 Not Found", { error = "no data for that day" }) end
-  return out("200 OK", s)
+  if not s then return res("404 Not Found", { error = "no data for that day" }) end
+  return res("200 OK", s)
 end
 
--- Insights rollups (see "insights" in collector.lua): the /tmp copy is the freshest
-if op == "ins" then
+-- the collector's doctor report (plan 16.3): checks with status, reason and fix
+local function doctor()
+  local s = readf(RUN .. "/doctor.json")
+  if not s then return res("404 Not Found", { error = "no doctor report yet" }) end
+  return res("200 OK", s)
+end
+
+-- Insights rollups (see "insights" in lookoutd.lua): the /tmp copy is the freshest
+local function ins(req)
   local s = readf(RUN .. "/ins.json") or readf(DATA .. "/ins.json")
-  if not s then return out("404 Not Found", { error = "no insights yet" }) end
+  if not s then return res("404 Not Found", { error = "no insights yet" }) end
   -- the map page asks with map=1: the collector measures server locations only while it's open
-  if q("map") == "1" then
-    local f = io.open(RUN .. "/mapview", "w"); if f then f:close() end
+  if req.q("map") == "1" then
+    sys.touch(RUN .. "/mapview")
     local pq = readf(RUN .. "/probe.json")
     if pq and pq:match("^{[%w\":,]*}$") then s = s:gsub("^{", '{"pq":' .. pq .. ',', 1) end
   end
-  return out("200 OK", s)
+  -- the configured home country for the map (www/map.js); without one the map uses wan.home_cc
+  if type(cfg.home_cc) == "string" and cfg.home_cc:match("^%u%u$") then s = s:gsub("^{", '{"home_cc":"' .. cfg.home_cc .. '",', 1) end
+  return res("200 OK", s)
 end
 
--- Wi-Fi coverage (www/wifi.js). "wifi" returns the saved rooms plus the requesting device's
--- link as the router hears it (one reading; the page takes ten, a second apart, and keeps the
--- median). Only works on the home LAN, where the router can tell which device is asking.
-if op == "wifi" or op == "wifi_save" or op == "wifi_del" then
-  local wf = DATA .. "/wifi.json"
-  local W = loadjson(wf); if type(W.rooms) ~= "table" then W.rooms = {} end
-  local function clean(n) return tostring(n or ""):gsub("[%c<>\"]", ""):gsub("^%s+", ""):gsub("%s+$", ""):sub(1, 32) end
-  local function find(n) for i, r in ipairs(W.rooms) do if r.n == n then return i end end end
-  if op == "wifi_save" then
-    if method ~= "POST" then return out("405 Method Not Allowed", { error = "POST" }) end
-    local n, band = clean(body.room), tostring(body.band or "")
-    local sig, link, rt = tonumber(body.sig), tonumber(body.link), tonumber(body.rt)
-    if n == "" or (band ~= "5" and band ~= "2.4") or not sig or sig < -100 or sig > -10 then return out("400 Bad Request", { error = "reading" }) end
-    local i = find(n)
-    if not i then
-      if #W.rooms >= 16 then return out("400 Bad Request", { error = "16 rooms at most" }) end
-      W.rooms[#W.rooms + 1] = { n = n, r = {} }; i = #W.rooms
-    end
-    local r = W.rooms[i]; if type(r.r) ~= "table" then r.r = {} end
-    if body.only then  -- adding a room without a reading yet
-    else r.r[band] = { sig = math.floor(sig + .5), link = link and math.floor(link) or nil, rt = rt and math.floor(rt * 10 + .5) / 10 or nil,
-                     dev = validmac(body.dev), t = os.time() } end
-    writef(wf, jsonc.stringify(W))
-    return out("200 OK", W)
-  end
-  if op == "wifi_del" then
-    if method ~= "POST" then return out("405 Method Not Allowed", { error = "POST" }) end
-    local i = find(clean(body.room)); if i then table.remove(W.rooms, i); writef(wf, jsonc.stringify(W)) end
-    return out("200 OK", W)
-  end
-  local res = { rooms = W.rooms }
-  local you = (os.getenv("REMOTE_ADDR") or ""):match("^%d+%.%d+%.%d+%.%d+$")
-  if you then
-    res.ip = you
-    local arp = readf("/proc/net/arp") or ""
-    local mac = arp:match("\n" .. you:gsub("%.", "%%.") .. "%s+%S+%s+%S+%s+(%x%x:%x%x:%x%x:%x%x:%x%x:%x%x)")
-    mac = validmac(mac)
+-- Wi-Fi coverage (www/wifi.js): the saved rooms plus the requesting device's link as the router
+-- hears it (one reading; the page takes ten, a second apart, and keeps the median). Only works
+-- on the home LAN, where the router can tell which device is asking.
+local function wifi(req)
+  local W = sys.loadjson(DATA .. "/wifi.json", {}); if type(W.rooms) ~= "table" then W.rooms = {} end
+  local r = { rooms = W.rooms }
+  local ip = you(req)
+  if ip then
+    r.ip = ip
+    local mac = validmac(mac_of(ip))
     if mac then
-      res.mac = mac
-      for _, ifn in ipairs({ "wlan0", "wlan1" }) do
-        local p = io.popen("iw dev " .. ifn .. " station get " .. mac .. " 2>/dev/null"); local o = p:read("*a"); p:close()
-        local sig = tonumber(o:match("\n%s*signal:%s*(%-?%d+)") or "")
-        if sig then
-          local p2 = io.popen("iw dev " .. ifn .. " info 2>/dev/null"); local inf = p2:read("*a"); p2:close()
-          local mhz = tonumber(inf:match("channel %d+ %((%d+) MHz") or "")
-          res.sta = { sig = sig, avg = tonumber(o:match("signal avg:%s*(%-?%d+)") or ""), band = mhz and (mhz > 4000 and "5" or "2.4") or (ifn == "wlan1" and "5" or "2.4"),
-            ssid = inf:match("ssid ([^\n]+)"), link = tonumber(o:match("tx bitrate:%s*([%d%.]+)") or ""), rx = tonumber(o:match("rx bitrate:%s*([%d%.]+)") or ""),
-            txp = tonumber(o:match("tx packets:%s*(%d+)") or ""), txr = tonumber(o:match("tx retries:%s*(%d+)") or ""),
-            idle = tonumber(o:match("inactive time:%s*(%d+)") or "") }
-          break
-        end
+      r.mac = mac
+      local e = probe("wifi"):station(mac)   -- wifi_p:station(): one fresh reading (plan 8.2)
+      if e and e.signal then
+        r.sta = { sig = e.signal, avg = e.signal_avg, band = e.band or "2.4", ssid = e.ssid,
+                  link = e.tx_rate and e.tx_rate / 1e6, rx = e.rx_rate and e.rx_rate / 1e6,
+                  txp = e.tx_packets, txr = e.tx_retries, idle = e.inactive_ms }
       end
     end
   end
-  return out("200 OK", res)
+  return res("200 OK", r)
 end
 
-if op == "pcap" then
-  local m = validmac(q("mac")); if not m then return out("400 Bad Request", { error = "mac" }) end
+local function pcap(req)
+  local m = validmac(req.q("mac")); if not m then return res("400 Bad Request", { error = "mac" }) end
   local id = m:gsub(":", "")
   local d = readf(RUN .. "/cap-" .. id .. ".pcap")
-  if not d then return out("404 Not Found", { error = "no capture" }) end
-  io.write("Status: 200 OK\r\nContent-Type: application/vnd.tcpdump.pcap\r\nContent-Disposition: attachment; filename=\"" ..
-           id .. ".pcap\"\r\n\r\n" .. d)
-  return
+  if not d then return res("404 Not Found", { error = "no capture" }) end
+  return res("200 OK", nil, { raw = d, ctype = "application/vnd.tcpdump.pcap", headers = { ["Content-Disposition"] = 'attachment; filename="' .. id .. '.pcap"' } })
 end
 
-if method ~= "POST" then return out("405 Method Not Allowed", { error = "POST required" }) end
+-- remote access: the older read-only answer (lib/lookout/remote_status.lua)
+local function remote_status() return res("200 OK", require("lookout.remote_status").read(sys, {})) end
 
--- ad blocker: adblock {on}, adblock_update {}, adblock_allow {domain, allow}
-if op == "adblock" or op == "adblock_update" or op == "adblock_allow" then
-  local function run(cmd) os.execute(BASE .. "/adblock.sh " .. cmd .. " </dev/null >/dev/null 2>&1 &") end
-  if op == "adblock" then
-    local on = body.on == true
-    if on then writef(DATA .. "/adblock.on", "1") else os.remove(DATA .. "/adblock.on") end
-    run(on and "on" or "off"); writef(RUN .. "/reload", "1")
-    return out("200 OK", { ok = true, on = on })
+-- the outcome of a queued action (202 { queued } while the collector has not run it yet)
+local function result(req) return res(D.result(req.q("id") or "")) end
+
+-- Settings → Cloud sync (plan 17.7; lib/lookout/sync/admin.lua): sync lists the sinks; preview
+-- and estimate only read. history_hello / history&from= read old days back through the router
+-- (the Worker's answers): the collector's copy of the last answer (an hour) when it may be
+-- served, else the sync_history action (it reads the token).
+local function ADM() return require "lookout.sync.admin" end
+local function sync_view() return res("200 OK", ADM().view(cfg)) end
+local function history(req)
+  local from = req.q("op") == "history" and (req.q("from") or "") or nil
+  if from and not from:match("^%d%d%d%d%-%d%d%-%d%d$") then return res("400 Bad Request", { error = "from=YYYY-MM-DD" }) end
+  if SPOOLED then local v = ADM().peek(cfg, from); if v then return res("200 OK", v) end end
+  return res(D.dispatch("sync_history", { from = from }))
+end
+local function reader(fn)
+  return function(req)
+    local ok, r = pcall(fn, cfg, req.body.sink)
+    if not ok then return res("500 Internal Server Error", { error = tostring(r):sub(1, 200) }) end
+    return res("200 OK", r)
   end
-  if op == "adblock_update" then run("update"); return out("200 OK", { ok = true }) end
-  local d = tostring(body.domain or ""):lower():gsub("^%s+", ""):gsub("%s+$", "")
-  if #d > 253 or not d:match("^[a-z0-9][a-z0-9%.%-_]*$") then return out("400 Bad Request", { error = "domain" }) end
-  local l = {}
-  for x in (readf(DATA .. "/adblock.allow") or ""):gmatch("[^\n]+") do if x ~= d then l[#l + 1] = x end end
-  if body.allow ~= false then l[#l + 1] = d end
-  writef(DATA .. "/adblock.allow", #l > 0 and table.concat(l, "\n") .. "\n" or ""); run("apply")
-  return out("200 OK", { ok = true, allowed = body.allow ~= false })
-end
-local mac = validmac(body.mac)
-if not mac then return out("400 Bad Request", { error = "mac" }) end
-
-local function touch() writef(RUN .. "/reload", "1") end
-
-if op == "rename" then
-  local names = loadjson(DATA .. "/names.json")
-  local name = tostring(body.name or ""):gsub("[%c<>\"]", ""):sub(1, 40)
-  if name == "" then names[mac] = nil else names[mac] = name end
-  writef(DATA .. "/names.json", jsonc.stringify(names)); touch()
-  return out("200 OK", { ok = true, name = name })
 end
 
-if op == "block" or op == "unblock" then
-  local b = loadjson(DATA .. "/blocked.json")
-  local rule = "NETDASH_BLOCK -m mac --mac-source " .. mac .. " -j DROP"
-  if op == "block" then
-    b[mac] = true
-    os.execute("iptables -C " .. rule .. " 2>/dev/null || iptables -A " .. rule)
-    os.execute("ip6tables -C " .. rule .. " 2>/dev/null || ip6tables -A " .. rule)
-    -- kick it off Wi-Fi so flows already in the hardware fast path are dropped too
-    os.execute("iw dev wlan0 station del " .. mac .. " 2>/dev/null; iw dev wlan1 station del " .. mac .. " 2>/dev/null")
-  else
-    b[mac] = nil
-    os.execute("while iptables -D " .. rule .. " 2>/dev/null; do :; done; while ip6tables -D " .. rule .. " 2>/dev/null; do :; done")
+-- The op table: op -> { method (when only one is accepted), auth ("open", "bearer"; default the
+-- key cookie), run(req) -> res | action (commands.lua) with args(req) (default the JSON body) }
+local function features(req) return { set = req.body } end
+local OPS = {
+  login = { method = "POST", why = "POST", auth = "open", run = login },
+  logout = { method = "POST", why = "POST", auth = "open", run = logout },
+  metrics = { auth = "bearer", run = metrics },
+  state = { run = state }, day = { run = day }, doctor = { run = doctor }, ins = { run = ins },
+  wifi = { run = wifi }, pcap = { run = pcap }, remote = { run = remote_status }, result = { run = result },
+  sync = { run = sync_view }, history = { run = history }, history_hello = { run = history },
+  sync_preview = { method = "POST", run = reader(function(c, s) return ADM().preview(c, s) end) },
+  sync_estimate = { method = "POST", run = reader(function(c, s) return ADM().estimate(c, s) end) },
+  -- privileged: Settings switches (stored in UCI, else lookout.conf), cloud sync destinations,
+  -- names, blocks, capture, the ad blocker, Wi-Fi coverage rooms
+  features = { method = "POST", action = "features", args = features },
+  sync_apply = { method = "POST", action = "sync_apply" }, sync_remove = { method = "POST", action = "sync_remove" },
+  sync_test = { method = "POST", action = "sync_test" },
+  rename = { method = "POST", action = "rename" }, block = { method = "POST", action = "block" },
+  unblock = { method = "POST", action = "unblock" }, capture = { method = "POST", action = "capture" },
+  adblock = { method = "POST", action = "adblock" }, adblock_update = { method = "POST", action = "adblock_update" },
+  adblock_allow = { method = "POST", action = "adblock_allow" },
+  wifi_save = { method = "POST", action = "wifi_save" }, wifi_del = { method = "POST", action = "wifi_del" },
+}
+
+------------------------------------------------------------------ routes
+-- the key cookie (and the setup gate) in front of fn; returns fn's answer
+local function signed_in(req, fn)
+  -- until setup is complete the dashboard has nothing to show (the collector records nothing):
+  -- app.js sends the browser to setup.html. Read from the settings file itself: the quick config
+  -- (run_dir/config.json) is the collector's last copy and can be older than `lookout setup --reset`.
+  local S = require "lookout.settings"
+  if S.setup_state(S.load(BASE)) ~= "complete" then return res("403 Forbidden", { error = "setup" }) end
+  local key = thekey()
+  local ck = req.cookie("lookout_key")
+  local old = not ck and req.cookie("nd_key")   -- rename-shim: accepted for one release
+  ck = ck or old
+  if not EDGE.same(ck, key) then
+    if ck and ck ~= "" then sys.sleep(1) end   -- a wrong key: slow down guessing
+    return res("401 Unauthorized", { error = "key" })
   end
-  writef(DATA .. "/blocked.json", jsonc.stringify(b)); touch()
-  return out("200 OK", { ok = true, blocked = b[mac] or false })
+  local r = fn()
+  -- rename-shim (one release): nd_key, or an old cookie the page set itself, becomes the HttpOnly one
+  if old then r.cookies = r.cookies or {}; table.insert(r.cookies, key_cookie(req, key, 31536000)) end
+  return r
 end
 
-if op == "capture" then
-  local ip = tostring(body.ip or "")
-  if not ip:match("^192%.168%.1%.%d+$") then return out("400 Bad Request", { error = "ip" }) end
-  local id = mac:gsub(":", "")
-  local f = RUN .. "/cap-" .. id .. ".pcap"
-  os.execute("rm -f " .. RUN .. "/cap-*.pcap; (tcpdump -i br0 -s 256 -c 30000 -U -w " .. f .. " host " .. ip ..
-             " >/dev/null 2>&1 & P=$!; sleep 30; kill $P 2>/dev/null) </dev/null >/dev/null 2>&1 &")
-  return out("200 OK", { ok = true, ready_in = 31, file = "cap-" .. id .. ".pcap" })
+local ROUTES = {}
+function ROUTES.x(req)
+  local op = req.q("op") or "state"
+  local o = OPS[op]
+  local function call()
+    if not o then return res("400 Bad Request", { error = "op" }) end
+    if o.method and req.method ~= o.method then return res("405 Method Not Allowed", { error = o.why or "POST required" }) end
+    if o.action then return res(D.dispatch(o.action, o.args and o.args(req) or req.body)) end
+    return o.run(req)
+  end
+  if o and (o.auth == "open" or o.auth == "bearer") then return call() end
+  return signed_in(req, call)
+end
+function ROUTES.setup(req)
+  return require("lookout.setup_api").handle(req, { cfg = cfg, base = BASE, key = thekey(), keyfile = keyfile, commands = D })
+end
+function ROUTES.remote(req)
+  local RA = require "lookout.remote.api"
+  local ctx = { sys = sys, cfg = cfg, base = BASE, run = RUN, commands = D }
+  -- the Cloudflare Tunnel check (remote/verify.lua) asks for this as an anonymous visitor from
+  -- the internet: it answers only a nonce the running check wrote, and reveals nothing
+  if req.name == "probe" then return res(RA.probe(require("lookout.remote.common").env(ctx), req.q("n"))) end
+  if not req.name then return res("404 Not Found", { error = "not found" }) end
+  return signed_in(req, function() return RA.handle(req, ctx) end)
 end
 
-out("400 Bad Request", { error = "op" })
+if MODE == "module" then return function(req) return EDGE.serve(req, ROUTES) end end
+EDGE.cgi(ROUTES)

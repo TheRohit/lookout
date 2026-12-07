@@ -1,9 +1,10 @@
-// lookout history Worker: serves the router's daily summaries from Turso at <host>/lt/*.
+// lookout history Worker (the `cf` CLI; wrangler.jsonc is the same for Wrangler): serves the router's daily summaries from Turso at <host>/lt/*.
 // Your own values come from the environment, so nothing personal lives in the repo:
 //   LOOKOUT_HOST=dash.example.com            the hostname the dashboard is served on (behind Access)
 //   LOOKOUT_ZONE=example.com                 its zone
 //   LOOKOUT_ACCESS_TEAM=team.cloudflareaccess.com
 //   LOOKOUT_ACCESS_AUD=<the Access application's AUD tag>
+//   LOOKOUT_ROUTER=<router id>               optional: which router, when several share the database
 // Secrets (TURSO_URL, TURSO_TOKEN) go in a .env file passed with --secrets-file.
 import { bindings, defineConfig, triggers } from "cf/config";
 import * as entrypoint from "./src/index.ts" with { type: "cf-worker" };
@@ -20,6 +21,7 @@ export default defineConfig({
     env: {
       ACCESS_TEAM: bindings.text(need("LOOKOUT_ACCESS_TEAM")),
       ACCESS_AUD: bindings.text(need("LOOKOUT_ACCESS_AUD")),
+      LOOKOUT_ROUTER: bindings.text(process.env.LOOKOUT_ROUTER || ""),
       TURSO_URL: bindings.secret(),
       TURSO_TOKEN: bindings.secret(),
     },

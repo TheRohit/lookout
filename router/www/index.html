@@ -6,7 +6,8 @@
 <meta name="color-scheme" content="light dark">
 <meta name="theme-color" content="#FFFFFF">
 <title>lookout</title>
-<script>try{document.documentElement.dataset.theme=JSON.parse(localStorage.getItem('nd_ui')||'{}').theme||(matchMedia('(prefers-color-scheme:dark)').matches?'dark':'light')}catch(e){}</script>
+<script>/* rename-shim (one release): move the old nd_* settings to lookout_* */try{for(let i=localStorage.length-1;i>=0;i--){const k=localStorage.key(i);if(k&&k.indexOf('nd_')===0){const n='lookout_'+k.slice(3);if(localStorage.getItem(n)===null)localStorage.setItem(n,localStorage.getItem(k));localStorage.removeItem(k)}}}catch(e){}</script>
+<script>try{document.documentElement.dataset.theme=JSON.parse(localStorage.getItem('lookout_ui')||'{}').theme||(matchMedia('(prefers-color-scheme:dark)').matches?'dark':'light')}catch(e){}</script>
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600&display=swap" rel="stylesheet">
 <link href="views.css" rel="stylesheet">
@@ -47,11 +48,6 @@ button{-webkit-tap-highlight-color:transparent; touch-action:manipulation}
 
 /* ---------- top bar ---------- */
 .top{display:flex; align-items:stretch; min-height:48px; background:var(--card); border-bottom:1px solid var(--line); padding:env(safe-area-inset-top,0px) var(--sar) 0 var(--sal)}
-.site{display:flex; align-items:center; gap:8px; padding:0 14px; width:210px; border-right:1px solid var(--line); font-weight:500}
-.site .dot{width:16px; height:16px; border-radius:50%; background:rgba(56,196,106,.16); display:grid; place-items:center}
-.site .dot i{width:7px; height:7px; border-radius:50%; background:var(--green)}
-.apptab{display:flex; align-items:center; gap:8px; padding:0 16px; color:var(--blue); font-weight:500; font-size:14px}
-.apptab .ring{width:16px; height:16px; border-radius:50%; border:4px solid var(--blue)}
 .logo{margin:0; padding:0 16px; align-self:center; font:600 6.4px/1.02 ui-monospace,SFMono-Regular,Menlo,Consolas,monospace; color:var(--t1); white-space:pre; letter-spacing:0; user-select:none}
 .logo.big{padding:0; margin:0 0 18px; font-size:11px; line-height:1.05; color:var(--blue); text-align:left}
 .brand{flex:1; min-width:0; display:flex; align-items:center; justify-content:center; color:var(--t3); font-weight:600; letter-spacing:.01em; white-space:nowrap; overflow:hidden}
@@ -76,6 +72,7 @@ nd-r{transition:filter .15s}
 .rail button span{display:none}
 .rail button:hover{color:var(--t1); background:var(--hover)}
 .rail button.on{color:var(--blue); background:var(--blue-soft)}
+.rail button.off:not(.on){opacity:.45}
 .rail svg{width:20px; height:20px; fill:none; stroke:currentColor; stroke-width:1.5; stroke-linecap:round; stroke-linejoin:round}
 .rail .sp{flex:1}
 .rail button:hover::after,.rail button:focus-visible::after{content:attr(data-tip); position:absolute; left:46px; top:50%; transform:translateY(-50%); background:var(--t1); color:var(--card); padding:5px 8px; border-radius:6px; font-size:12px; white-space:nowrap; z-index:40; pointer-events:none}
@@ -114,7 +111,7 @@ input[type=checkbox]{accent-color:var(--blue); margin:0; width:15px; height:15px
 .atile{display:grid; place-items:center; border-radius:9px; overflow:hidden; flex:none}
 .atile.bd,:root[data-theme="dark"] .atile{box-shadow:inset 0 0 0 1px var(--line-2)}
 .atile.mini{width:16px; height:16px; border-radius:4px}
-.atile .ltr{color:var(--t1); font-weight:700}
+.atile .ltr{color:var(--t1); font-weight:700} .atile .ltr.c{color:#fff; letter-spacing:-.02em}
 
 /* ---------- clients ---------- */
 #v-clients{grid-template-columns:230px 250px minmax(0,1fr); height:100%; padding:0; gap:0}
@@ -185,9 +182,9 @@ input[type=checkbox]{accent-color:var(--blue); margin:0; width:15px; height:15px
 .hhead b{font-weight:500; margin-right:6px}
 .atile.md{width:28px; height:28px; border-radius:7px}
 .atile.soft{background:var(--soft); color:var(--t2)} .atile.soft svg{stroke:currentColor; fill:none; stroke-width:1.7}
-.ulikely{display:flex; align-items:center; gap:10px; margin:10px 14px 0; padding:10px 12px; border-radius:10px; background:var(--soft); font-size:13px}
+.ulikely{display:flex; align-items:center; gap:10px; margin:10px 14px 0; font-size:13px}
 .ugrid{display:grid; grid-template-columns:repeat(auto-fill,minmax(178px,1fr)); gap:8px; padding:12px 14px 0}
-.uchip{display:flex; align-items:center; gap:10px; min-width:0; padding:8px 10px; border:1px solid var(--line); border-radius:10px}
+.uchip{display:flex; align-items:center; gap:10px; min-width:0; padding:4px 0}
 .uchip>div{min-width:0; display:flex; flex-direction:column}
 .uchip b{font-weight:500; white-space:nowrap; overflow:hidden; text-overflow:ellipsis}
 .uchip>div>span{display:flex; align-items:center; gap:5px; font-size:11.5px; color:var(--t3); white-space:nowrap; overflow:hidden; text-overflow:ellipsis}
@@ -197,7 +194,7 @@ input[type=checkbox]{accent-color:var(--blue); margin:0; width:15px; height:15px
 @media (max-width:600px){ .ugrid{grid-template-columns:minmax(0,1fr) minmax(0,1fr)} }
 .chipx{display:inline-flex; align-items:center; gap:6px; height:26px; padding:0 9px; border-radius:6px; background:var(--soft); color:var(--t2); font-size:12px; white-space:nowrap}
 .chipx i{width:10px; height:3px; border-radius:2px}
-.chipx .sw-g{background:var(--green)} .chipx .sw-d{background:var(--blue)} .chipx .sw-c{background:var(--cyan)} .chipx .sw-y{background:var(--yellow)}
+.chipx .sw-g{background:var(--green)} .chipx .sw-d{background:var(--blue)} .chipx .sw-c{background:var(--cyan)} .chipx .sw-y{background:var(--yellow)} .chipx .sw-w{background:var(--green)}
 .health{position:relative; margin:6px 14px 0; height:112px}
 .health svg{display:block; width:100%; height:100%}
 .health p{position:absolute; inset:0; margin:0; display:grid; place-items:center; text-align:center; color:var(--t3)}
@@ -241,7 +238,7 @@ svg.topo{display:block}
 .node:focus{outline:none} .node:focus-visible rect{stroke:var(--blue); stroke-width:2}
 .link{fill:none; stroke:var(--line-2); stroke-width:1.5}
 .flow{fill:none; stroke-width:2; stroke-linecap:round; stroke-dasharray:2 10; animation:dash linear infinite}
-.flow.f5{stroke:var(--blue)} .flow.f24{stroke:var(--cyan)} .flow.fhot{stroke:var(--yellow)}
+.flow.f5{stroke:var(--blue)} .flow.f24{stroke:var(--cyan)} .flow.fw{stroke:var(--green)} .flow.fhot{stroke:var(--yellow)}
 @keyframes dash{to{stroke-dashoffset:-48}}
 .log tr.new td{animation:flash 1.4s ease-out}
 @keyframes flash{from{background:var(--blue-soft)}}
@@ -276,7 +273,6 @@ dialog::backdrop{background:var(--shade)}
 #v-clients .tabsx{gap:8px; padding:14px 16px 6px}
 #v-clients .tabsx button{height:32px; padding:0 14px; border-radius:999px; background:var(--soft); font-weight:500}
 #v-clients .tabsx button.on{background:var(--t1); color:var(--card)}
-#v-clients :is(.uchip,.ulikely){border-radius:12px}
 #topoBox{padding:20px}
 #v-topo .vh .chipx{background:var(--card); box-shadow:var(--lift)}
 
@@ -364,11 +360,12 @@ dialog::backdrop{background:var(--shade)}
     </nav>
 
     <main id="main">
+      <div class="nv hbanner" id="hBanner" hidden></div>
       <!-- HOME: full width. Left column (router, health, ad blocker), wide main area -->
       <section class="view nv" id="v-dash" aria-label="Dashboard"><div class="fw lr hv2">
         <div class="side">
           <div class="card2" id="cardR">
-            <div class="th"><span class="gwdev" aria-hidden="true"><svg class="li" viewBox="0 0 24 24" width="16" height="16"><rect x="2.5" y="8" width="19" height="8" rx="1.5"/><path d="M6 12h.01M9 12h.01"/></svg></span><h2 id="gName"></h2><span class="note" id="gSub"></span></div>
+            <div class="th"><h2 id="gName"></h2><span class="note" id="gSub"></span></div>
             <div class="hero">
               <div class="num" id="hNum" tabindex="0"></div>
               <div class="cap" id="hCap"></div>
@@ -445,7 +442,7 @@ dialog::backdrop{background:var(--shade)}
         </div>
       </div></section>
 
-      <!-- CLIENTS -->
+      <!-- INSIGHTS, MAP, WI-FI COVERAGE, REMOTE -->
       <section class="view nv" id="v-ins" aria-label="Insights"><div class="col fw">
         <div class="fbar">
           <button class="xpill" data-menu="range" id="insRange" aria-haspopup="menu" aria-expanded="false"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="8.5"/><path d="M12 7.5V12l3 2"/></svg><span>Last 30 days</span><svg class="chev" viewBox="0 0 24 24" aria-hidden="true"><path d="m6 9 6 6 6-6"/></svg></button>
@@ -467,11 +464,15 @@ dialog::backdrop{background:var(--shade)}
         <div class="fbar"><button class="icbtn" data-go="radios" aria-label="Back to Radios" data-tip="Back to Radios"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="m14.5 6-6 6 6 6"/></svg></button><div class="chips" id="wChips"></div></div>
         <div id="wifiBody" style="display:contents"></div>
       </div></section>
+      <section class="view nv" id="v-remote" aria-labelledby="rTitle"><div class="col fw">
+        <div class="fbar"><button class="icbtn" data-go="settings" aria-label="Back to Settings" data-tip="Back to Settings"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="m14.5 6-6 6 6 6"/></svg></button><h1 class="rtitle" id="rTitle">Remote access</h1></div>
+        <div id="remoteBody" style="display:contents"></div>
+      </div></section>
       <section class="view" id="v-clients" aria-label="Client devices">
         <div class="pane filters" id="fpane">
           <div class="ph"><b>Filters</b><span class="r"><button class="linkbtn blue" id="fReset">Reset</button><button class="btn" id="fDone">Done</button></span></div>
           <div class="fgroup"><h4>Status</h4><label><input type="checkbox" data-status="on" checked>Online <span id="fOn"></span></label><label><input type="checkbox" data-status="off">Offline, last 24 h <span id="fOff"></span></label></div>
-          <div class="fgroup"><h4>Connection</h4><label><input type="checkbox" data-band="5" checked>5 GHz <span id="f5"></span></label><label><input type="checkbox" data-band="2.4" checked>2.4 GHz <span id="f24"></span></label></div>
+          <div class="fgroup"><h4>Connection</h4><div id="fConn"></div></div>
           <div class="fgroup"><h4>Device type</h4><div id="fType"></div></div>
         </div>
         <div class="pane list">
@@ -484,8 +485,8 @@ dialog::backdrop{background:var(--shade)}
 
       <!-- TOPOLOGY -->
       <section class="view" id="v-topo" aria-label="Topology">
-        <div class="vh"><h1>Topology</h1><span class="dim">Moving dots show live traffic. Select a device for details.</span>
-          <span class="leg"><span class="chipx"><i class="sw-d"></i>5 GHz</span><span class="chipx"><i class="sw-c"></i>2.4 GHz</span><span class="chipx"><i class="sw-y"></i>Heavy</span></span></div>
+        <div class="vh"><h1>Topology</h1><span class="dim">Moving dots show live traffic</span>
+          <span class="leg"><span class="chipx"><i class="sw-d"></i>5 GHz</span><span class="chipx"><i class="sw-c"></i>2.4 GHz</span><span class="chipx" id="legW" hidden><i class="sw-w"></i>Wired</span><span class="chipx"><i class="sw-y"></i>Heavy</span></span></div>
         <div class="card" id="topoBox"><svg class="topo" id="topo" role="group" aria-label="Network map"><g id="topoL"></g><g id="topoN"></g></svg></div>
       </section>
 
@@ -502,7 +503,7 @@ dialog::backdrop{background:var(--shade)}
       <!-- FLOWS -->
       <section class="view" id="v-flows" aria-label="Live connections">
         <div class="vh"><h1>Live connections</h1><span class="dim">New internet connections, newest first</span></div>
-        <div class="card tblwrap" tabindex="0" role="region" aria-label="Connections table"><table class="log t-wide"><thead><tr><th>Time</th><th>Device</th><th>Destination</th><th>Type</th><th class="r">Port</th><th class="r">Data</th></tr></thead><tbody id="log"></tbody></table></div>
+        <div class="card tblwrap" tabindex="0" role="region" aria-label="Connections table"><table class="log t-wide"><thead><tr><th>Time</th><th>Device</th><th>Destination</th><th>Type</th><th class="r">Port</th><th class="r" id="flowData">Data</th></tr></thead><tbody id="log"></tbody></table></div>
       </section>
 
       <!-- LOGS -->
@@ -534,13 +535,21 @@ dialog::backdrop{background:var(--shade)}
       </div></section>
 
       <!-- SETTINGS -->
+      <section class="view nv" id="v-sync" aria-label="Cloud sync"><div class="col fw">
+        <div class="fbar"><button class="icbtn" data-go="settings" aria-label="Back to Settings" data-tip="Back to Settings"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="m14.5 6-6 6 6 6"/></svg></button><h1 class="ytl">Cloud sync</h1></div>
+        <div id="syncBody" style="display:contents"></div>
+      </div></section>
       <section class="view nv" id="v-settings" aria-label="Settings"><div class="col fw">
         <h1 class="sr">Settings</h1>
         <div class="scol c1">
           <div class="card2">
-            <div class="th"><span class="gwdev" aria-hidden="true"><svg class="li" viewBox="0 0 24 24" width="16" height="16"><rect x="2.5" y="8" width="19" height="8" rx="1.5"/><path d="M6 12h.01M9 12h.01"/></svg></span><h2>Router</h2></div>
+            <div class="th"><h2>Router</h2></div>
             <div id="sWarn" hidden></div>
             <div class="kv" id="sKv"></div>
+          </div>
+          <div class="card2" id="sRemoteC">
+            <div class="th"><h2>Remote access</h2><div class="r"><button class="btn2 ghost" data-go="remote">Manage</button></div></div>
+            <div class="kv" id="sRemote"><div><span class="k">Checking…</span><span class="v"></span></div></div>
           </div>
           <div class="card2 grow">
             <div class="th"><h2>Resources</h2></div>
@@ -553,8 +562,7 @@ dialog::backdrop{background:var(--shade)}
             <div id="sAdTop"></div>
             <div class="kv" id="sAdKv"></div>
             <p class="red2" id="sAdMsg" role="alert"></p>
-            <div class="inset xr"><svg class="si" viewBox="0 0 16 16" aria-hidden="true"><circle cx="8" cy="8" r="6.2" fill="none" stroke="var(--t3)" stroke-width="1.6"/><path d="M8 7.4v3.6M8 5h.01" stroke="var(--t3)" stroke-width="1.6" stroke-linecap="round"/></svg>
-              <div><b>Not covered</b><small class="q">Devices using Private DNS (Android), iCloud Private Relay, or secure DNS in the browser look up names themselves, so their ads aren't blocked.</small></div></div>
+            <p class="note" style="margin:0">Not covered: devices using Private DNS (Android), iCloud Private Relay, or secure DNS in the browser look up names themselves, so their ads aren't blocked.</p>
           </div>
           <div class="card2 grow">
             <div class="th"><h2>Allowed domains</h2><span class="note" id="alNote" tabindex="0" data-tip="These are never blocked. Add one if a site or app stops working."></span></div>
@@ -573,6 +581,16 @@ dialog::backdrop{background:var(--shade)}
             <div class="th"><h2>Blocked devices</h2><span class="note" id="bNote"></span></div>
             <ul class="rows" id="bList"></ul>
             <div class="nod" id="bNone" hidden>None</div>
+          </div>
+          <div class="card2" id="sSetup">
+            <div class="th"><h2>Setup</h2><span class="note" tabindex="0" data-tip="Each change opens the setup wizard at that step, with your current settings. Nothing changes until you apply on its Review step.">Opens the setup wizard</span></div>
+            <div class="kv ctl">
+              <div><span class="k">Interfaces</span><span class="v"><a class="btn2 ghost" href="setup.html#step=interfaces">Change</a></span></div>
+              <div><span class="k">Storage and history</span><span class="v"><a class="btn2 ghost" href="setup.html#step=storage">Change</a></span></div>
+              <div><span class="k">Features</span><span class="v"><a class="btn2 ghost" href="setup.html#step=features">Change</a></span></div>
+              <div><span class="k">Password and privacy</span><span class="v"><a class="btn2 ghost" href="setup.html#step=privacy">Change</a></span></div>
+              <div><span class="k">Everything</span><span class="v"><a class="btn2 ghost" href="setup.html#step=router">Run setup again</a></span></div>
+            </div>
           </div>
           <div class="card2 grow" id="sBrowser">
             <div class="th"><h2>This browser</h2></div>
@@ -598,7 +616,7 @@ dialog::backdrop{background:var(--shade)}
  / / /_/ / /_/ / ,&lt; / /_/ / /_/ / /_
 /_/\____/\____/_/|_|\____/\__,_/\__/</pre>
     <h2 id="keyT">Enter access key</h2>
-    <p class="muted small">The key is on the router in /tmp/app/netdash/data/key. You only need it once per browser.</p>
+    <p class="muted small">Run <code>lookout key</code> on the router to see it (or read the file <code>key</code> in lookout's data folder). With LuCI, <b>Status → lookout</b> signs you in without the key. You only need it once per browser.</p>
     <input class="field" id="keyin" type="password" autocomplete="current-password" autocapitalize="off" spellcheck="false" aria-label="Access key" aria-describedby="keyerr" placeholder="Access key">
     <p class="red small" id="keyerr" role="alert"></p>
     <button class="btn pri" type="submit">Sign in</button>
@@ -613,11 +631,16 @@ dialog::backdrop{background:var(--shade)}
   </form>
 </dialog>
 
-<script src="icons.js"></script>
+<script src="icons.js"></script><!-- brand logos; apps and providers without one get coloured initials -->
+<script src="kit.js"></script>
+<script src="call.js"></script>
+<script src="model.js"></script>
 <script src="app.js"></script>
 <script src="insights.js"></script>
 <script src="world.js"></script>
 <script src="map.js"></script>
 <script src="wifi.js"></script>
+<script src="sync.js"></script>
+<script src="remote.js"></script>
 </body>
 </html>

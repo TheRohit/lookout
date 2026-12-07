@@ -1,0 +1,4 @@
+Dec  5 22:10:52 dnsmasq[30928]: query[A] logs.netflix.com from 192.168.1.13
+Dec  5 22:10:52 dnsmasq[30928]: cached logs.netflix.com is 203.0.113.22
+Dec  5 22:10:52 dnsmasq[30928]: query[A] api.github.com from 192.168.1.12
+Dec  5 22:10:52 dnsmasq[30928]: cached api.github.com is 203.0.113.31

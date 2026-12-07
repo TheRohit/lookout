@@ -19,3 +19,11 @@ AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
 LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
 OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
+
+---
+
+The location data that `lookout geo update` downloads (geo.bin) is built from
+third-party databases with their own terms, and is not covered by this licence:
+
+- IP to Country Lite by DB-IP (https://db-ip.com), CC BY 4.0: "IP Geolocation by DB-IP".
+- iptoasn (https://iptoasn.com), public domain (PDDL).

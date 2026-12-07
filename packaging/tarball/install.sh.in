@@ -1,0 +1,61 @@
+#!/bin/sh
+#@if AIRTEL
+# lookout installer for the Airtel router (idempotent). Files must already be in @@BASE@@.
+# Undo everything with @@BASE@@/uninstall.sh
+# An existing install under the old name is moved over with rename-from-netdash.sh instead (plan 12.2).
+#@else
+# lookout installer for OpenWrt-based firmware where packages cannot be installed (idempotent;
+# plan 11.2). The directory the bundle was unpacked into is lookout's home; it needs to survive
+# reboots, and /etc/rc.local must run at boot. Undo everything with uninstall.sh next to this.
+#@endif
+set -e
+B=@@BASE@@
+R=@@RUN@@
+#@if AIRTEL
+if [ -d /tmp/app/netdash ]; then echo "found the old install in /tmp/app/netdash: run $B/rename-from-netdash.sh instead" >&2; exit 1; fi   # rename-shim
+#@endif
+mkdir -p $B/data $R
+chmod 755 @@EXEC@@
+[ -f $R/adblock.hosts ] || : > $R/adblock.hosts
+# the data map needs these three; without them the rest of lookout works and the map stays empty
+for f in geo.bin geohints.txt probe.lua; do [ -s $B/$f ] || echo "note: $f is missing, so the data map will stay empty"; done
+# cloud log sync is on only when data/turso.env exists (copied in separately, never in the bundle)
+if [ -f $B/data/turso.env ]; then chmod 600 $B/data/turso.env; fi
+[ -s $B/data/key ] || lua -e 'local f=io.open("/dev/urandom","rb"); local s=f:read(12); f:close(); io.write((s:gsub(".",function(c) return string.format("%02x",c:byte()) end)))' > $B/data/key
+chmod 600 $B/data/key
+#@if AIRTEL
+rm -rf $B/mini_httpd.conf $B/www/api   # older layout
+# DNS logging for "talks to" + app stats: the cf-dns watcher keeps the lines in dnsmasq.conf
+[ -f /etc/cf-dns.sh.pre-lookout ] || cp /etc/cf-dns.sh /etc/cf-dns.sh.pre-lookout
+cp $B/lib/lookout/vendor/airtel/cf-dns.sh /etc/cf-dns.sh; chmod 755 /etc/cf-dns.sh
+[ -f /var/run/cf-dns.pid ] && kill "$(cat /var/run/cf-dns.pid)" 2>/dev/null || true
+rm -f /var/run/cf-dns.pid
+/etc/cf-dns.sh </dev/null >/dev/null 2>&1 &
+# boot hook
+if ! grep -q BEGIN_LOOKOUT /etc/rc.local; then
+  sed -i 's|^exit 0$|# BEGIN_LOOKOUT\n(sleep 20; [ -x @@BASE@@/start.sh ] \&\& @@BASE@@/start.sh) </dev/null >/dev/null 2>\&1 \&\n# END_LOOKOUT\nexit 0|' /etc/rc.local
+fi
+$B/start.sh
+echo "lookout running: http://@@LISTEN@@:@@PORT@@/  key: $(cat $B/data/key)"
+[ -f $B/data/turso.env ] && echo "cloud log sync: on (uploads hourly)" || echo "cloud log sync: off"
+#@else
+# the one-time setup code (plan 16.2): lookout records nothing until setup is finished
+lua $B/cli.lua _init-token
+# boot hook: a block in /etc/rc.local, above its final "exit 0"
+[ -f /etc/rc.local ] || printf '#!/bin/sh\nexit 0\n' > /etc/rc.local
+if ! grep -q BEGIN_LOOKOUT /etc/rc.local; then
+  grep -q '^exit 0$' /etc/rc.local || echo 'exit 0' >> /etc/rc.local
+  sed -i "s|^exit 0\$|# BEGIN_LOOKOUT\n(sleep 20; [ -x $B/start.sh ] \&\& $B/start.sh) </dev/null >/dev/null 2>\&1 \&\n# END_LOOKOUT\nexit 0|" /etc/rc.local
+fi
+$B/start.sh
+U=$(lua $B/cli.lua url | head -n 1)
+if [ "$(lua $B/cli.lua _get setup.state || echo complete)" = complete ]; then
+  echo "lookout running: ${U:-(no listen address; see lookout.conf)}  key: $(cat $B/data/key)"
+else
+  C=$(lua $B/cli.lua setup --show-token 2>/dev/null || true)
+  echo "lookout is installed and waits for setup; it records nothing until then."
+  echo "  Open:        ${U:-(no listen address; see lookout.conf)}#setup=$C"
+  echo "  Setup code:  $C"
+  echo "  Or run:      $B/lookout setup"
+fi
+#@endif

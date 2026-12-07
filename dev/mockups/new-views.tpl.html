@@ -391,7 +391,7 @@ main{overflow:visible; background:var(--page)}
     <div class="xsplit">
       <div class="lead">
         <div class="xstat"><div class="xbig">1.12 TB</div><div class="sub">in December, up 14% on November</div></div>
-        <div class="note">Kept in Turso, so a full year shows up when lookout is opened at openwrt.rohitm.dev. History starts 5 Dec 2026; this is what a year will look like.</div>
+        <div class="note">Kept in Turso, so a full year shows up when lookout is opened at its Cloudflare address (dash.example.com). History starts 5 Dec 2026; this is what a year will look like.</div>
       </div>
       <div class="pcols mon" id="mon"></div>
     </div>
@@ -462,10 +462,10 @@ main{overflow:visible; background:var(--page)}
 <script>
 const $ = id => document.getElementById(id);
 const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
-const APPS = window.ND_APPS || {};
+const APPS = window.LOOKOUT_APPS || {};
 const appLogo = (n, s) => { const a = APPS[n];
   if (!a) return `<span class="ltr" style="font-size:${Math.round(s * .6)}px">${esc(n.slice(0, 2))}</span>`;
-  if (a.g) return window.ND_GOOGLE_G ? window.ND_GOOGLE_G.replace(/SZ/g, s) : '';
+  if (a.g) return window.LOOKOUT_GOOGLE_G ? window.LOOKOUT_GOOGLE_G.replace(/SZ/g, s) : '';
   if (a.img) return `<img src="${a.img}" width="${s}" height="${s}" alt="" class="bimg">`;
   return `<svg class="brand" viewBox="0 0 24 24" width="${s}" height="${s}" style="fill:${a.fg || '#fff'}"><path d="${a.p}"/></svg>`; };
 const appTile = (n, s, cls = '') => { const a = APPS[n] || {};
@@ -622,7 +622,7 @@ pcols($('mon'), dn.map((x, i) => ({ pair: [{ v: x / 1250, c: 'var(--cat-1)' }, {
 
 /* ======================= MAP ======================= */
 if (v === 'map') {
-const W = ND_WORLD, rad = Math.PI / 180;
+const W = LOOKOUT_WORLD, rad = Math.PI / 180;
 const LAND = []; W.rows.forEach((r, ri) => { const lat = W.lat0 - ri * W.step, bits = [...r].map(h => parseInt(h, 16).toString(2).padStart(4, '0')).join('');
   const dl = W.step / Math.max(.2, Math.cos(lat * rad));   // same ground spacing at every latitude
   for (let lon = -180 + dl / 2; lon < 180; lon += dl) { const i = Math.floor((lon + 180) / W.step); if (bits[i] === '1') LAND.push([lon * rad, Math.sin(lat * rad), Math.cos(lat * rad)]); } });

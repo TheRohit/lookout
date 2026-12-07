@@ -1,0 +1,8 @@
+nas0_100  Link encap:Ethernet  HWaddr 02:00:5E:10:00:15  
+          inet6 addr: fe80::5eff:fe10:6/64 Scope:Link
+          UP BROADCAST RUNNING ALLMULTI MULTICAST  MTU:1500  Metric:1
+          RX packets:1065799 errors:0 dropped:0 overruns:0 frame:0
+          TX packets:939926 errors:0 dropped:0 overruns:0 carrier:0
+          collisions:0 txqueuelen:10 
+          RX bytes:343217880 (327.3 MiB)  TX bytes:661302316 (630.6 MiB)
+

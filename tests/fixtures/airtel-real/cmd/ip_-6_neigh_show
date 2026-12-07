@@ -1,0 +1,21 @@
+fe80::5eff:fe10:c dev br0 lladdr 02:00:5e:10:00:09 REACHABLE
+2001:0db8:ffff:0000:0000:0000:0000:000d dev br0 lladdr 02:00:5e:10:00:0a REACHABLE
+fe80::5eff:fe10:e dev br0 lladdr 02:00:5e:10:00:06 DELAY
+2001:db8:ffff::f dev br0  FAILED
+2001:0db8:ffff:0000:0000:0000:0000:0010 dev br0 lladdr 02:00:5e:10:00:0b STALE
+2001:0db8:ffff:0000:0000:0000:0000:0011 dev br0 lladdr 02:00:5e:10:00:10 STALE
+fe80::5eff:fe10:12 dev br0 lladdr 02:00:5e:10:00:0c DELAY
+fe80::5eff:fe10:13 dev br0 lladdr 02:00:5e:10:00:10 REACHABLE
+2001:db8:ffff::14 dev br0 lladdr 02:00:5e:10:00:09 REACHABLE
+fe80::5eff:fe10:15 dev br0 lladdr 02:00:5e:10:00:0b STALE
+2001:0db8:ffff:0000:0000:0000:0000:0016 dev br0 lladdr 02:00:5e:10:00:06 REACHABLE
+2001:0db8:ffff:0000:0000:0000:0000:0017 dev br0 lladdr 02:00:5e:10:00:0e STALE
+fe80::5eff:fe10:18 dev br0 lladdr 02:00:5e:10:00:0d STALE
+2001:db8:ffff::19 dev br0 lladdr 02:00:5e:10:00:0d REACHABLE
+fe80::5eff:fe10:1a dev br0 lladdr 02:00:5e:10:00:0a REACHABLE
+2001:0db8:ffff:0000:0000:0000:0000:001b dev br0  FAILED
+2001:0db8:ffff:0000:0000:0000:0000:001c dev br0 lladdr 02:00:5e:10:00:0c REACHABLE
+2001:0db8:ffff:0000:0000:0000:0000:001d dev br0  FAILED
+fe80::5eff:fe10:1e dev br0 lladdr 02:00:5e:10:00:0e REACHABLE
+fe80::5eff:fe10:2 dev br0 lladdr 02:00:5e:10:00:11 router STALE
+2001:db8:ffff::1f dev br0 lladdr 02:00:5e:10:00:0e STALE

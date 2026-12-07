@@ -1,0 +1,7 @@
+exec iptables -N NETDASH_BLOCK 2>/dev/null; ip6tables -N NETDASH_BLOCK 2>/dev/null
+exec iptables -C FORWARD -j NETDASH_BLOCK 2>/dev/null || iptables -I FORWARD 1 -j NETDASH_BLOCK
+exec ip6tables -C FORWARD -j NETDASH_BLOCK 2>/dev/null || ip6tables -I FORWARD 1 -j NETDASH_BLOCK
+exec iptables -F NETDASH_BLOCK 2>/dev/null; ip6tables -F NETDASH_BLOCK 2>/dev/null
+exec iptables -A NETDASH_BLOCK -m mac --mac-source 02:00:5e:10:00:08 -j DROP 2>/dev/null; ip6tables -A NETDASH_BLOCK -m mac --mac-source 02:00:5e:10:00:08 -j DROP 2>/dev/null
+exec chmod 600 $BASE/data/ssh.rsa.bak
+exec $BASE/turso-send.sh </dev/null >/dev/null 2>&1 &

@@ -1,0 +1,57 @@
+1: lo: <LOOPBACK,UP,LOWER_UP> mtu 65536 qdisc noqueue state UNKNOWN mode DEFAULT group default qlen 1000
+    link/loopback 00:00:00:00:00:00 brd 00:00:00:00:00:00 promiscuity 0 addrgenmode eui64 
+2: eth0: <BROADCAST,MULTICAST,UP,LOWER_UP> mtu 1500 qdisc fq_codel state UNKNOWN mode DEFAULT group default qlen 1000
+    link/ether 02:00:5e:10:00:14 brd ff:ff:ff:ff:ff:ff promiscuity 0 addrgenmode eui64 
+3: nas0: <BROADCAST,MULTICAST,UP,LOWER_UP> mtu 1500 qdisc fq_codel state UP mode DEFAULT group default qlen 1000
+    link/ether 02:00:5e:10:00:11 brd ff:ff:ff:ff:ff:ff promiscuity 0 addrgenmode eui64 
+4: eth0.2: <NO-CARRIER,BROADCAST,MULTICAST,UP> mtu 1500 qdisc fq_codel state DOWN mode DEFAULT group default qlen 1000
+    link/ether 02:00:5e:10:00:01 brd ff:ff:ff:ff:ff:ff promiscuity 0 addrgenmode eui64 
+5: eth0.3: <NO-CARRIER,BROADCAST,MULTICAST,UP> mtu 1500 qdisc fq_codel state DOWN mode DEFAULT group default qlen 1000
+    link/ether 02:00:5e:10:00:02 brd ff:ff:ff:ff:ff:ff promiscuity 0 addrgenmode eui64 
+6: eth0.4: <NO-CARRIER,BROADCAST,MULTICAST,UP> mtu 1500 qdisc fq_codel state DOWN mode DEFAULT group default qlen 1000
+    link/ether 02:00:5e:10:00:03 brd ff:ff:ff:ff:ff:ff promiscuity 0 addrgenmode eui64 
+7: eth0.5: <NO-CARRIER,BROADCAST,MULTICAST,UP> mtu 1500 qdisc fq_codel state DOWN mode DEFAULT group default qlen 1000
+    link/ether 02:00:5e:10:00:04 brd ff:ff:ff:ff:ff:ff promiscuity 0 addrgenmode eui64 
+8: eth0.6: <BROADCAST,MULTICAST> mtu 1500 qdisc noop state DOWN mode DEFAULT group default qlen 1000
+    link/ether 02:00:5e:10:00:01 brd ff:ff:ff:ff:ff:ff promiscuity 0 addrgenmode eui64 
+9: eth0.7: <BROADCAST,MULTICAST> mtu 1500 qdisc noop state DOWN mode DEFAULT group default qlen 1000
+    link/ether 02:00:5e:10:00:01 brd ff:ff:ff:ff:ff:ff promiscuity 0 addrgenmode eui64 
+10: eth0.8: <BROADCAST,MULTICAST> mtu 1500 qdisc noop state DOWN mode DEFAULT group default qlen 1000
+    link/ether 02:00:5e:10:00:01 brd ff:ff:ff:ff:ff:ff promiscuity 0 addrgenmode eui64 
+11: wlan0: <BROADCAST,MULTICAST,UP,LOWER_UP> mtu 1500 qdisc mq master br0 state UP mode DEFAULT group default qlen 1000
+    link/ether 02:00:5e:10:00:08 brd ff:ff:ff:ff:ff:ff promiscuity 1 
+    bridge_slave state forwarding priority 32 cost 100 hairpin on guard off root_block off fastleave off learning on flood on addrgenmode eui64 
+12: wlan1: <BROADCAST,MULTICAST,UP,LOWER_UP> mtu 1500 qdisc mq master br0 state UP mode DEFAULT group default qlen 1000
+    link/ether 02:00:5e:10:00:07 brd ff:ff:ff:ff:ff:ff promiscuity 1 
+    bridge_slave state forwarding priority 32 cost 100 hairpin on guard off root_block off fastleave off learning on flood on addrgenmode eui64 
+13: eth0.2.0: <NO-CARRIER,BROADCAST,MULTICAST,UP> mtu 1500 qdisc noqueue master br0 state DOWN mode DEFAULT group default qlen 1000
+    link/ether 02:00:5e:10:00:01 brd ff:ff:ff:ff:ff:ff promiscuity 1 
+    bridge_slave state disabled priority 32 cost 100 hairpin off guard off root_block off fastleave off learning on flood on addrgenmode eui64 
+14: eth0.3.0: <NO-CARRIER,BROADCAST,MULTICAST,UP> mtu 1500 qdisc noqueue master br0 state DOWN mode DEFAULT group default qlen 1000
+    link/ether 02:00:5e:10:00:02 brd ff:ff:ff:ff:ff:ff promiscuity 1 
+    bridge_slave state disabled priority 32 cost 100 hairpin off guard off root_block off fastleave off learning on flood on addrgenmode eui64 
+15: eth0.4.0: <NO-CARRIER,BROADCAST,MULTICAST,UP> mtu 1500 qdisc noqueue master br0 state DOWN mode DEFAULT group default qlen 1000
+    link/ether 02:00:5e:10:00:03 brd ff:ff:ff:ff:ff:ff promiscuity 1 
+    bridge_slave state disabled priority 32 cost 100 hairpin off guard off root_block off fastleave off learning on flood on addrgenmode eui64 
+16: eth0.5.0: <NO-CARRIER,BROADCAST,MULTICAST,UP> mtu 1500 qdisc noqueue master br0 state DOWN mode DEFAULT group default qlen 1000
+    link/ether 02:00:5e:10:00:04 brd ff:ff:ff:ff:ff:ff promiscuity 1 
+    bridge_slave state disabled priority 32 cost 100 hairpin off guard off root_block off fastleave off learning on flood on addrgenmode eui64 
+17: br0: <BROADCAST,MULTICAST,UP,LOWER_UP> mtu 1500 qdisc noqueue state UP mode DEFAULT group default qlen 1000
+    link/ether 02:00:5e:10:00:11 brd ff:ff:ff:ff:ff:ff promiscuity 0 
+    bridge forward_delay 1500 hello_time 200 max_age 2000 ageing_time 30000 stp_state 0 priority 32768 vlan_filtering 0 vlan_protocol 802.1Q addrgenmode eui64 
+18: br1: <BROADCAST,MULTICAST,UP,LOWER_UP> mtu 1500 qdisc noqueue state UNKNOWN mode DEFAULT group default qlen 1000
+    link/ether 02:00:5e:10:00:12 brd ff:ff:ff:ff:ff:ff promiscuity 0 
+    bridge forward_delay 1500 hello_time 200 max_age 2000 ageing_time 30000 stp_state 0 priority 32768 vlan_filtering 0 vlan_protocol 802.1Q addrgenmode eui64 
+19: br2: <BROADCAST,MULTICAST,UP,LOWER_UP> mtu 1500 qdisc noqueue state UNKNOWN mode DEFAULT group default qlen 1000
+    link/ether 02:00:5e:10:00:13 brd ff:ff:ff:ff:ff:ff promiscuity 0 
+    bridge forward_delay 1500 hello_time 200 max_age 2000 ageing_time 30000 stp_state 0 priority 32768 vlan_filtering 0 vlan_protocol 802.1Q addrgenmode eui64 
+21: nas0_660: <BROADCAST,MULTICAST,ALLMULTI,UP,LOWER_UP> mtu 1500 qdisc noqueue state UP mode DEFAULT group default qlen 10
+    link/ether 02:00:5e:10:00:16 brd ff:ff:ff:ff:ff:ff promiscuity 0 addrgenmode eui64 
+22: nas0_100: <BROADCAST,MULTICAST,ALLMULTI,UP,LOWER_UP> mtu 1500 qdisc noqueue state UP mode DEFAULT group default qlen 10
+    link/ether 02:00:5e:10:00:15 brd ff:ff:ff:ff:ff:ff promiscuity 0 addrgenmode eui64 
+23: ppp111: <POINTOPOINT,MULTICAST,NOARP,UP,LOWER_UP> mtu 1480 qdisc fq_codel state UNKNOWN mode DEFAULT group default qlen 3
+    link/ppp  promiscuity 0 
+    ppp addrgenmode eui64 
+24: wlan0-vap2: <BROADCAST,MULTICAST,UP,LOWER_UP> mtu 1500 qdisc mq master br0 state UP mode DEFAULT group default qlen 1000
+    link/ether 02:00:5e:10:00:05 brd ff:ff:ff:ff:ff:ff promiscuity 1 
+    bridge_slave state forwarding priority 32 cost 100 hairpin on guard off root_block off fastleave off learning on flood on addrgenmode eui64 

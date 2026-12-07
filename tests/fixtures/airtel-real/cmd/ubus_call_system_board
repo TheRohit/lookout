@@ -1,0 +1,22 @@
+{
+	"kernel": "5.10.138",
+	"hostname": "OpenWrt",
+	"system": "ARMv8 Processor rev 0",
+	"model": "Realtek 9607F ENG Board",
+	"rootfs_type": "squashfs",
+	"release": {
+		"distribution": "OpenWrt",
+		"version": "22.03.0",
+		"codename": "unknown",
+		"revision": "unknown",
+		"target": "realtek_bb/rtl9607f",
+		"description": "OpenWrt 22.03.0 unknown",
+		"menufaturer": "OpenWrt",
+		"menufaturerURL": "https://openwrt.org/",
+		"bugURL": "https://bugs.openwrt.org/",
+		"homeURL": "https://openwrt.org/",
+		"supportURL": "https://forum.openwrt.org/",
+		"product": "Generic",
+		"hwrevision": "v0"
+	}
+}

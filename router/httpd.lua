@@ -1,35 +1,81 @@
 #!/usr/bin/lua
--- netdash web handler. busybox tcpsvd runs one copy per connection with the
--- socket on stdin/stdout:  tcpsvd 192.168.1.1 8080 lua httpd.lua
--- Serves www/ as static files and /api/x through api.lua (in-process).
--- The firmware's mini_httpd is patched (vendor routes, referer checks, forced
--- CSP), so netdash doesn't use it.
+-- lookout web handler for firmware without uhttpd. busybox tcpsvd runs one copy per
+-- connection with the socket on stdin/stdout:  tcpsvd <lan ip> 8080 lua httpd.lua
+-- Serves www/ as static files and /api/x, /api/setup/*, /api/remote/* through api.lua (in-process).
+-- Some vendor firmware ships a patched mini_httpd (vendor routes, referer checks, forced
+-- CSP), so lookout doesn't use it. A standalone helper: it talks to the socket with nixio
+-- directly (the sys.lua rule covers lookoutd.lua, api.lua and lib/lookout/).
 local nixio = require "nixio"
 local fs = require "nixio.fs"
-local BASE = os.getenv("ND_BASE") or "/tmp/app/netdash"
+local BASE = os.getenv("LOOKOUT_BASE") or (debug.getinfo(1, "S").source:match("^@(.*)/httpd%.lua$")) or "."
 local WWW = BASE .. "/www"
+package.path = BASE .. "/lib/?.lua;" .. package.path
+local EDGE = require "lookout.edge"
 
-local function send(code, hdrs, body)
-  local h = { "HTTP/1.0 " .. code, "Content-Length: " .. #body, "Connection: close",
-              "X-Content-Type-Options: nosniff", "X-Frame-Options: DENY", "Referrer-Policy: no-referrer" }
-  for k, v in pairs(hdrs) do h[#h + 1] = k .. ": " .. v end
+-- every answer carries edge.HEADERS (the API's answers already hold them: one copy each)
+local function send(code, hdrs, body, cookies)
+  local all = {}
+  for k, v in pairs(EDGE.HEADERS) do all[k] = v end
+  for k, v in pairs(hdrs) do all[k] = v end
+  local h = { "HTTP/1.0 " .. code, "Content-Length: " .. #body, "Connection: close" }
+  for k, v in pairs(all) do h[#h + 1] = k .. ": " .. v end
+  for _, c in ipairs(cookies or {}) do h[#h + 1] = "Set-Cookie: " .. c end
   io.write(table.concat(h, "\r\n"), "\r\n\r\n", body); io.flush()
 end
 
--- drop idle connections: wait at most 10 s for the request to arrive
-local ok = nixio.poll({ { fd = nixio.stdin, events = nixio.poll_flags("in") } }, 10000)
-if not ok or ok == 0 then return end
+-- The request is read from the socket with limits, so a slow or endless client cannot hold this
+-- process (root on vendor firmware) for long: HEAD_S for the request line and headers together,
+-- MAX_LINE bytes per line, MAX_HEADERS lines, and BODY_S of silence while a body is read.
+local HEAD_S = tonumber(os.getenv("LOOKOUT_HTTPD_HEAD_S") or "") or 10
+local BODY_S = 10
+local MAX_LINE, MAX_HEADERS = 8192, 60
+local IN, buf = nixio.stdin, ""
+local function clock() local s, us = nixio.gettimeofday(); return s + us / 1e6 end
+local t0 = clock()
+-- more bytes within ms (nil: nothing came, or the client is gone)
+local function fill(ms)
+  if ms <= 0 then return nil end
+  local r = nixio.poll({ { fd = IN, events = nixio.poll_flags("in") } }, math.floor(ms))
+  if not r or r == 0 then return nil end
+  local d = IN:read(4096)
+  if not d or d == "" then return nil end
+  buf = buf .. d
+  return true
+end
+-- one line of the head without its line end; nil and 408 | 414 | 431 | "gone"
+local function line(too_long)
+  while true do
+    local i = buf:find("\n", 1, true)
+    if i then
+      if i - 1 > MAX_LINE then return nil, too_long end
+      local l = buf:sub(1, i - 1):gsub("\r$", ""); buf = buf:sub(i + 1)
+      return l
+    end
+    if #buf > MAX_LINE then return nil, too_long end
+    local left = (t0 + HEAD_S - clock()) * 1000
+    if left <= 0 then return nil, "408" end
+    if not fill(left) then return nil, clock() >= t0 + HEAD_S and "408" or "gone" end
+  end
+end
+local function body(n)
+  while #buf < n do if not fill(BODY_S * 1000) then break end end
+  local d = buf:sub(1, n); buf = buf:sub(n + 1)
+  return d
+end
+local REFUSE = { ["408"] = "408 Request Timeout", ["414"] = "414 URI Too Long", ["431"] = "431 Request Header Fields Too Large" }
+local function refuse(why) if REFUSE[why] then return send(REFUSE[why], { ["Content-Type"] = "text/plain" }, "") end end
 
-local line = io.read("*l")
-if not line then return end
-local method, target = line:match("^(%u+) (%S+) HTTP/%d%.%d\r?$")
+local first, why = line("414")
+if not first then return refuse(why) end
+local method, target = first:match("^(%u+) (%S+) HTTP/%d%.%d$")
 if not method then return send("400 Bad Request", { ["Content-Type"] = "text/plain" }, "bad request") end
 local hdr, n = {}, 0
 while true do
-  local l = io.read("*l")
-  if not l or l == "\r" or l == "" then break end
-  n = n + 1; if n > 60 then return send("431 Request Header Fields Too Large", {}, "") end
-  local k, v = l:match("^([^:]+):%s*(.-)\r?$")
+  local l, w = line("431")
+  if not l then return refuse(w) end
+  if l == "" then break end
+  n = n + 1; if n > MAX_HEADERS then return refuse("431") end
+  local k, v = l:match("^([^:]+):%s*(.-)$")
   if k then hdr[k:lower()] = v end
 end
 local path, query = target:match("^([^?]*)%??(.*)$")
@@ -49,24 +95,23 @@ local function peer()
 end
 
 -- API
-if path == "/api/x" then
-  local env = { REMOTE_ADDR = os.getenv("TCPREMOTEIP") or (query:find("op=state", 1, true) or query:find("op=wifi", 1, true) or query == "") and peer() or nil, QUERY_STRING = query, HTTP_COOKIE = hdr.cookie, REQUEST_METHOD = method, CONTENT_LENGTH = hdr["content-length"] }
-  local getenv, write = os.getenv, io.write
-  os.getenv = function(k) local v = env[k]; if v ~= nil then return v end; return getenv(k) end
-  local buf = {}
-  io.write = function(...) for i = 1, select("#", ...) do buf[#buf + 1] = tostring((select(i, ...))) end end
-  local okc, err = pcall(dofile, BASE .. "/api.lua")
-  io.write, os.getenv = write, getenv
-  if not okc then return send("500 Internal Server Error", { ["Content-Type"] = "application/json" }, '{"error":"server"}') end
-  local out = table.concat(buf)
-  local he = out:find("\r\n\r\n", 1, true)
-  if not he then return send("500 Internal Server Error", { ["Content-Type"] = "application/json" }, '{"error":"server"}') end
-  local status, hs = "200 OK", {}
-  for l in out:sub(1, he - 1):gmatch("[^\r\n]+") do
-    local k, v = l:match("^([^:]+):%s*(.*)$")
-    if k and k:lower() == "status" then status = v elseif k then hs[k] = v end
-  end
-  return send(status, hs, out:sub(he + 4))
+-- /api/x, the setup wizard's /api/setup/<name> and guided remote access's /api/remote/<name>:
+-- api.lua loaded as a module answers the request (lib/lookout/edge.lua builds it from the same
+-- variables uhttpd gives a CGI program: SCRIPT_NAME and PATH_INFO)
+local setup_call = path:match("^/api/setup(/[%w_]+)/?$")
+local rname = path:match("^/api/remote/([%w_]+)$")
+if path == "/api/x" or setup_call or rname then
+  local env = { SCRIPT_NAME = setup_call and "/api/setup" or rname and "/api/remote" or "/api/x", PATH_INFO = setup_call or (rname and ("/" .. rname)) or nil,
+                REMOTE_ADDR = os.getenv("TCPREMOTEIP") or (query:find("op=state", 1, true) or query:find("op=wifi", 1, true) or query == "") and peer() or nil, QUERY_STRING = query, HTTP_COOKIE = hdr.cookie, REQUEST_METHOD = method, CONTENT_LENGTH = hdr["content-length"],
+                HTTP_X_LOOKOUT = hdr["x-lookout"], HTTP_AUTHORIZATION = hdr.authorization, HTTP_X_FORWARDED_PROTO = hdr["x-forwarded-proto"], CONTENT_TYPE = hdr["content-type"], HTTP_ORIGIN = hdr.origin }
+  local function fail() return send("500 Internal Server Error", { ["Content-Type"] = "application/json" }, '{"error":"server"}') end
+  local okl, handle = pcall(function() return assert(loadfile(BASE .. "/api.lua"))("module") end)
+  if not okl or type(handle) ~= "function" then return fail() end
+  local req = EDGE.request(function(k) return env[k] end, body)
+  local okc, res = pcall(handle, req)
+  if not okc or type(res) ~= "table" then return fail() end
+  local status, hs, cookies, body = EDGE.parts(res)
+  return send(status, hs, body, cookies)
 end
 
 -- static files
@@ -81,12 +126,13 @@ local TYPES = { html = "text/html; charset=utf-8", js = "text/javascript; charse
                 svg = "image/svg+xml", png = "image/png", ico = "image/x-icon", json = "application/json", woff2 = "font/woff2" }
 local h = { ["Content-Type"] = TYPES[path:match("%.(%w+)$") or ""] or "application/octet-stream", ["Last-Modified"] = lm, ["Cache-Control"] = "no-cache" }
 -- Caches in between (Cloudflare's Browser Cache TTL) can override "no-cache" and keep old scripts for
--- hours. So the page is never cached, and it asks for each script and stylesheet by a version
+-- hours. So a page is never cached, and it asks for each script and stylesheet by a version
 -- (its file time): a changed file gets a new address, and a versioned address never changes.
-if path == "/index.html" then
+-- Every *.html, like packaging/stage.sh at build time; its content versions are replaced here.
+if path:match("%.html$") then
   local f = io.open(WWW .. path, "rb"); local body = f:read("*a"); f:close()
-  body = body:gsub('(src="([%w%-_]+%.js)")', function(all, file) local t = fs.stat(WWW .. "/" .. file); return t and ('src="' .. file .. "?v=" .. t.mtime .. '"') or all end)
-  body = body:gsub('(href="([%w%-_]+%.css)")', function(all, file) local t = fs.stat(WWW .. "/" .. file); return t and ('href="' .. file .. "?v=" .. t.mtime .. '"') or all end)
+  body = body:gsub('(src="([%w%-_]+%.js)[^"]*")', function(all, file) local t = fs.stat(WWW .. "/" .. file); return t and ('src="' .. file .. "?v=" .. t.mtime .. '"') or all end)
+  body = body:gsub('(href="([%w%-_]+%.css)[^"]*")', function(all, file) local t = fs.stat(WWW .. "/" .. file); return t and ('href="' .. file .. "?v=" .. t.mtime .. '"') or all end)
   h["Last-Modified"] = nil; h["Cache-Control"] = "no-store"
   return send("200 OK", h, method == "HEAD" and "" or body)
 end

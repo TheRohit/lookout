@@ -12,7 +12,7 @@ Only a curated list of network owners is kept (the big clouds, CDNs, platforms a
 ISPs): naming every one of the ~80k networks would cost megabytes for little gain.
 
 Format (all integers big-endian):
-  "NDGEO1\\n"
+  "LKGEO1\\n"
   u16 ncc, then ncc x 2-byte country codes (index 0 = unknown "--")
   u16 norg, then norg x (u8 len, name bytes)    (index 0 = not in the curated list)
   four sections, each: u32 n, n x start, n x u8 value
@@ -124,7 +124,7 @@ def main():
     c4.sort(key=lambda r: int(r[0])); c6.sort(key=lambda r: int(r[0]))
     secs = [boundaries(c4, 0, False), boundaries(o4, 0, False), boundaries(c6, 0, True), boundaries(o6, 0, True)]
     assert len(ccs) < 256 and len(names) < 256
-    blob = b'NDGEO1\n' + struct.pack('>H', len(ccs)) + ''.join(ccs).encode()
+    blob = b'LKGEO1\n' + struct.pack('>H', len(ccs)) + ''.join(ccs).encode()
     blob += struct.pack('>H', len(names)) + b''.join(bytes([len(n.encode())]) + n.encode() for n in names)
     blob += section(secs[0], False) + section(secs[1], False) + section(secs[2], True) + section(secs[3], True)
     open(out, 'wb').write(blob)

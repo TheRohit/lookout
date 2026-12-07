@@ -1,0 +1,72 @@
+#!/bin/sh
+# Prepare a release, as a dry run: check, build and collect everything a GitHub release needs into
+# dist/release/<version>/, then PRINT the tag and upload commands for a maintainer to run. This
+# script never creates a tag, pushes, or talks to GitHub; there is no option that makes it.
+#
+#   dev/release.sh                 checks + tests + package builds + smoke tests + artifacts
+#   dev/release.sh --quick         reuse dist/packages/ as built, skip tests and smoke tests
+#
+# Output: dist/release/<version>/{lookout-*.apk, lookout_*.ipk, luci-app-lookout*,
+# lookout-<version>-generic.tgz, lookout-<version>-airtel-aot5222zy.tgz, SHA256SUMS, NOTES.md}
+set -eu
+cd "$(dirname "$0")/.."
+QUICK=0
+[ "${1:-}" = --quick ] && QUICK=1
+V=$(cat packaging/VERSION)
+TAG="v$V"
+OUT="dist/release/$V"
+fails=0
+say() { printf '%s\n' "$*"; }
+bad() { say "  FAIL  $*"; fails=$((fails + 1)); }
+ok() { say "  ok    $*"; }
+
+say "== lookout $V (tag $TAG), dry run"
+
+say "== checks"
+echo "$V" | grep -qE '^[0-9]+\.[0-9]+\.[0-9]+$' && ok "version $V is x.y.z" || bad "packaging/VERSION is not x.y.z: $V"
+grep -q "^## $V" CHANGELOG.md && ok "CHANGELOG.md has a $V section" || bad "CHANGELOG.md has no '## $V' section"
+if git rev-parse -q --verify "refs/tags/$TAG" >/dev/null; then bad "tag $TAG already exists"; else ok "tag $TAG is free"; fi
+if [ -z "$(git status --porcelain --untracked-files=no)" ]; then ok "working tree clean ($(git rev-parse --short HEAD) on $(git rev-parse --abbrev-ref HEAD))"
+else bad "uncommitted changes (a release is built from a commit)"; fi
+sh dev/check-names.sh >/dev/null 2>&1 && ok "dev/check-names.sh" || bad "dev/check-names.sh (run it to see why)"
+docker run --rm -v "$PWD":/src:ro -w /src lookout-test:25.12.6 lua dev/gen-hardware.lua --check >/dev/null 2>&1 \
+  && ok "docs/hardware.md matches the profiles" || bad "docs/hardware.md is stale: lua dev/gen-hardware.lua"
+for f in worker/wrangler.jsonc worker/cloudflare.config.ts; do
+  grep -qE '[0-9a-fA-F]{32,}|account_id' "$f" && bad "$f holds an id or token" || ok "$f has example values only"
+done
+
+if [ $QUICK = 0 ]; then
+  say "== tests (dev/test.sh)"
+  sh dev/test.sh >"dist/release-tests.log" 2>&1 && ok "dev/test.sh ($(grep -c 'passed' dist/release-tests.log) suites)" || bad "dev/test.sh: see dist/release-tests.log"
+  say "== packages (dev/build-packages.sh, then dev/smoke-packages.sh --tarball)"
+  sh dev/build-packages.sh || bad "package build"
+  sh dev/smoke-packages.sh --tarball || bad "smoke tests"
+fi
+
+say "== artifacts in $OUT"
+rm -rf "$OUT"; mkdir -p "$OUT"
+for f in dist/packages/25.12/*.apk dist/packages/24.10/*.ipk; do
+  [ -f "$f" ] || continue
+  case "$(basename "$f")" in *"$V"*) cp "$f" "$OUT/" ;; *) bad "$f is not version $V (rebuild)";; esac
+done
+for p in lookout luci-app-lookout; do
+  ls "$OUT"/"$p"[-_]"$V"-r*.apk >/dev/null 2>&1 || bad "no $p .apk for $V"
+  ls "$OUT"/"$p"_"$V"-r*_all.ipk >/dev/null 2>&1 || bad "no $p .ipk for $V"
+done
+./build.sh generic-tarball >/dev/null 2>&1 && cp dist/lookout.tgz "$OUT/lookout-$V-generic.tgz" || bad "generic tarball"
+./build.sh airtel-aot5222zy >/dev/null 2>&1 && cp dist/lookout.tgz "$OUT/lookout-$V-airtel-aot5222zy.tgz" || bad "Airtel tarball"
+for t in "$OUT"/*.tgz; do
+  tar tzf "$t" | grep -qE '(^|/)(data/key|.*\.env|setup-token)$' && bad "$(basename "$t") contains a secret file" || true
+done
+awk -v v="$V" '$0 ~ "^## " v {on=1; next} on && /^## /{exit} on' CHANGELOG.md > "$OUT/NOTES.md"
+( cd "$OUT" && sha256sum -- *.apk *.ipk *.tgz > SHA256SUMS 2>/dev/null || shasum -a 256 -- *.apk *.ipk *.tgz > SHA256SUMS )
+ls -l "$OUT" | awk 'NR > 1 {printf "  %-48s %8d bytes\n", $NF, $5}'
+
+say ""
+if [ $fails -gt 0 ]; then say "release $V: $fails check(s) failed; fix them before tagging."; exit 1; fi
+say "release $V is ready. Nothing was tagged or uploaded. A maintainer runs:"
+say ""
+say "  git tag -a $TAG -m 'lookout $V (preview)' $(git rev-parse --short HEAD)"
+say "  git push origin $TAG"
+say "  gh release create $TAG --prerelease --title 'lookout $V (preview)' --notes-file $OUT/NOTES.md \\"
+say "    $OUT/*.apk $OUT/*.ipk $OUT/*.tgz $OUT/SHA256SUMS"

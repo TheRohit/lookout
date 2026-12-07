@@ -1,0 +1,12 @@
+1: lo: <LOOPBACK,UP,LOWER_UP> mtu 65536 qdisc noqueue state UNKNOWN group default qlen 1000
+    inet 127.0.0.1/8 scope host lo
+       valid_lft forever preferred_lft forever
+17: br0: <BROADCAST,MULTICAST,UP,LOWER_UP> mtu 1500 qdisc noqueue state UP group default qlen 1000
+    inet 192.168.1.1/24 brd 192.168.1.255 scope global br0
+       valid_lft forever preferred_lft forever
+21: nas0_660: <BROADCAST,MULTICAST,ALLMULTI,UP,LOWER_UP> mtu 1500 qdisc noqueue state UP group default qlen 10
+    inet 10.185.135.181/21 brd 10.185.135.255 scope global nas0_660
+       valid_lft forever preferred_lft forever
+23: ppp111: <POINTOPOINT,MULTICAST,NOARP,UP,LOWER_UP> mtu 1480 qdisc fq_codel state UNKNOWN group default qlen 3
+    inet 100.64.0.1 peer 203.0.113.2/32 scope global ppp111
+       valid_lft forever preferred_lft forever

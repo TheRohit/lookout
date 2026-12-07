@@ -1,0 +1,102 @@
+Panic#2 Part1
+<4>[ 3666.770263] RTW: OM carried in Qos Null data
+<4>[ 3669.709984] RTW: OM carried in Qos Null data
+<4>[ 3669.879262] RTW: [_rtw_sitesurvey_condition_check]Caller: rtw_opclass_trigger_site_survey on wlan1
+<4>[ 3673.631660] RTW: [_rtw_sitesurvey_condition_check]Caller: rtw_opclass_obtain_site_survey_result on wlan1
+<4>[ 3679.879311] RTW: [_rtw_sitesurvey_condition_check]Caller: rtw_opclass_trigger_site_survey on wlan0
+<4>[ 3681.451549] RTW: [_rtw_sitesurvey_condition_check]Caller: rtw_opclass_obtain_site_survey_result on wlan0
+<7>[ 3681.568472] RemoteMGNT: Action=DROP Unsecured Client Access Deny IN=ppp111 OUT= MAC= SRC=2606:4700:4700:0000:0000:0000:0000:1001 DST=2001:0db8:ffff:8fff:0000:0000:0028:5a90 LEN=213 TC=136 HOPLIMIT=60 FLOWLBL=127593 PROTO=UDP SPT=53 DPT=43219 LEN=173 
+<4>[ 3692.446050] RTW: OM carried in Qos Null data
+<4>[ 3700.122671] RTW: OM carried in Qos Null data
+<4>[ 3702.204843] RTW: OM carried in Qos Null data
+<4>[ 3705.096483] RTW: OM carried in Qos Null data
+<4>[ 3706.253968] RTW: OM carried in Qos Null data
+<4>[ 3709.201530] RTW: OM carried in Qos Null data
+<7>[ 3719.786320] RemoteMGNT: Action=DROP Unsecured Client Access Deny IN=br0 OUT= MAC=MAC:MAC:08:00 SRC=192.168.1.2 DST=255.255.255.255 LEN=200 TOS=0x00 PREC=0x00 TTL=255 ID=42017 PROTO=UDP SPT=50859 DPT=6667 LEN=180 
+<4>[ 3726.341369] RTW: OM carried in Qos Null data
+<7>[ 3742.154094] RemoteMGNT: Action=DROP Unsecured Client Access Deny IN=ppp111 OUT= MAC= SRC=2606:4700:4700:0000:0000:0000:0000:1111 DST=2001:0db8:ffff:8fff:0000:0000:0028:5a90 LEN=137 TC=136 HOPLIMIT=60 FLOWLBL=864705 PROTO=UDP SPT=53 DPT=43219 LEN=97 
+<4>[ 3768.405344] RTW: OM carried in Qos Null data
+<7>[ 3779.919120] RemoteMGNT: Action=DROP Unsecured Client Access Deny IN=br0 OUT= MAC=MAC:MAC:08:00 SRC=192.168.1.2 DST=255.255.255.255 LEN=200 TOS=0x00 PREC=0x00 TTL=255 ID=42033 PROTO=UDP SPT=50859 DPT=6667 LEN=180 
+<4>[ 3793.397072] RTW: OM carried in Qos Null data
+<4>[ 3796.345558] RTW: OM carried in Qos Null data
+<7>[ 3802.821103] RemoteMGNT: Action=DROP Unsecured Client Access Deny IN=br0 OUT= MAC=MAC:MAC:86:dd SRC=fe80:0000:0000:0000:0000:5eff:fe10:0002 DST=fe80:0000:0000:0000:0000:5eff:fe00:00ff LEN=64 TC=0 HOPLIMIT=255 FLOWLBL=0 PROTO=ICMPv6 TYPE=136 CODE=0 
+<4>[ 3806.489109] RTW: OM carried in Qos Null data
+<4>[ 3806.807660] RTW: OM carried in Qos Null data
+<4>[ 3807.475716] RTW: OM carried in Qos Null data
+<4>[ 3808.015654] RTW: OM carried in Qos Null data
+<4>[ 3809.656333] RTW: OM carried in Qos Null data
+<4>[ 3809.743849] RTW: OM carried in Qos Null data
+<4>[ 3810.371613] RTW: OM carried in Qos Null data
+<4>[ 3816.240043] RTW: OM carried in Qos Null data
+<4>[ 3818.275870] RTW: OM carried in Qos Null data
+<4>[ 3818.434371] RTW: OM carried in Qos Null data
+<4>[ 3821.128505] RTW: OM carried in Qos Null data
+<4>[ 3821.229802] RTW: OM carried in Qos Null data
+<4>[ 3828.926434] RTW: OM carried in Qos Null data
+<4>[ 3829.096857] RTW: OM carried in Qos Null data
+<4>[ 3831.778321] RTW: OM carried in Qos Null data
+<4>[ 3831.876985] RTW: OM carried in Qos Null data
+<4>[ 3838.650805] RTW: OM carried in Qos Null data
+<7>[ 3840.054735] RemoteMGNT: Action=DROP Unsecured Client Access Deny IN=br0 OUT= MAC=MAC:MAC:08:00 SRC=192.168.1.2 DST=255.255.255.255 LEN=200 TOS=0x00 PREC=0x00 TTL=255 ID=42049 PROTO=UDP SPT=50859 DPT=6667 LEN=180 
+<4>[ 3841.592126] RTW: OM carried in Qos Null data
+<7>[ 3863.234176] RemoteMGNT: Action=DROP Unsecured Client Access Deny IN=ppp111 OUT= MAC= SRC=2606:4700:4700:0000:0000:0000:0000:1111 DST=2001:0db8:ffff:8fff:0000:0000:0028:5a90 LEN=156 TC=136 HOPLIMIT=60 FLOWLBL=679171 PROTO=UDP SPT=53 DPT=43219 LEN=116 
+<4>[ 3868.428209] RTW: Keep alive MAC status: 0
+<1>[ 3868.433298] Unable to handle kernel NULL pointer dereference at virtual address 000000000000002c
+<1>[ 3868.442094] Mem abort info:
+<1>[ 3868.444829]   ESR = 0x96000006
+<1>[ 3868.447871]   EC = 0x25: DABT (current EL), IL = 32 bits
+<1>[ 3868.453181]   SET = 0, FnV = 0
+<1>[ 3868.456211]   EA = 0, S1PTW = 0
+<1>[ 3868.459350] Data abort info:
+<1>[ 3868.462206]   ISV = 0, ISS = 0x00000006
+<1>[ 3868.466027]   CM = 0, WnR = 0
+<1>[ 3868.468995] user pgtable: 4k pages, 39-bit VAs, pgdp=000000000d111000
+<1>[ 3868.475411] [000000000000002c] pgd=0000000005970003, p4d=0000000005970003, pud=0000000005970003, pmd=0000000000000000
+<0>[ 3868.486020] Internal error: Oops: 96000006 [#1] SMP
+<4>[ 3868.490877] Modules linked in: rtk_wifi6 pon_transceiver(P) voip_kernel pf_rt_fc omcidrv pppoe ppp_async pppox ppp_generic nft_fib_inet nf_flow_table_ipv6 nf_flow_table_ipv4 nf_flow_table_inet ipt_REJECT xt_u32 xt_mark2 xt_cgroup xt_bpf xt_LOG xt_HL xt_DSCP xt_CT slhc nft_reject_ipv6 nft_reject_ipv4 nft_reject_inet nft_reject nft_redir nft_quota nft_objref nft_numgen nft_nat nft_masq nft_log nft_limit nft_hash nft_flow_offload nft_fib_ipv6 nft_fib_ipv4 nft_fib nft_ct nft_counter nft_chain_nat nf_tables nf_reject_ipv4 nf_log_ipv6 nf_log_ipv4 nf_log_common nf_flow_table mac80211 libcrc32c iptable_raw iptable_mangle iptable_filter ipt_rpfilter ipt_ECN ip6t_rpfilter ebt_among crc_ccitt cfg80211 smuxdev aipc_char xhci_pci xhci_hcd ohci_pci ohci_platform ohci_hcd ledtrig_usbport ip6table_nat ip6t_NPT ehci_pci ip6table_mangle ip6table_filter ip6_tables ip6t_REJECT nf_reject_ipv6 fsl_mph_dr_of ehci_platform ehci_fsl ehci_hcd rtk_igmp_hook fc_mgr ca_rtk ca_ne libscfg ca_plat_kernel
+<4>[ 3868.577099] CPU: 1 PID: 0 Comm: swapper/1 Tainted: P                  5.10.138 #0
+<4>[ 3868.584564] Hardware name: Realtek 9607F ENG Board (DT)
+<4>[ 3868.589781] pstate: 60400009 (nZCv daif +PAN -UAO -TCO BTYPE=--)
+<4>[ 3868.595927] pc : rtw_core_upd_txreq_ts+0x34/0xd8 [rtk_wifi6]
+<4>[ 3868.601566] lr : rtw_core_tx_recycle+0x6c/0x634 [rtk_wifi6]
+<4>[ 3868.606981] sp : ffffffc010c13c80
+<4>[ 3868.610281] x29: ffffffc010c13c80 x28: ffffffc010ec1000 
+<4>[ 3868.615581] x27: ffffffc011753650 x26: ffffff8006001800 
+<4>[ 3868.620880] x25: 0000000000000000 x24: 0000000000000cca 
+<4>[ 3868.626180] x23: 0000000000000000 x22: ffffffc01174d000 
+<4>[ 3868.631480] x21: ffffffc0120f0000 x20: ffffff800eacdc00 
+<4>[ 3868.636779] x19: ffffff800f7dc000 x18: 0000000000000cec 
+<4>[ 3868.642078] x17: 0000000000000000 x16: 0000000000000000 
+<4>[ 3868.647379] x15: ffffffc010ace870 x14: 00000000000026c4 
+<4>[ 3868.652677] x13: 0000000000000cec x12: ffffffc010c13928 
+<4>[ 3868.657978] x11: ffffffc010b26870 x10: 00000000fffff000 
+<4>[ 3868.663277] x9 : ffffffc010b26870 x8 : 0000000000000000 
+<4>[ 3868.668577] x7 : 0000000000000000 x6 : 0000000000000001 
+<4>[ 3868.673877] x5 : 0000000000000000 x4 : 0000000000000008 
+<4>[ 3868.679177] x3 : 0000000000000000 x2 : ffffff800eacdc00 
+<4>[ 3868.684476] x1 : 0000000000000000 x0 : ffffffc01271c4a0 
+<4>[ 3868.689777] Call trace:
+<4>[ 3868.692360]  rtw_core_upd_txreq_ts+0x34/0xd8 [rtk_wifi6]
+<4>[ 3868.697656]  phl_recycle_payload+0x174/0x3b0 [rtk_wifi6]
+<4>[ 3868.702962]  _phl_rx_handle_wp_report+0x7c/0x5d4 [rtk_wifi6]
+<4>[ 3868.708619]  _phl_rx_handle_wp_report+0x2a0/0x5d4 [rtk_wifi6]
+<4>[ 3868.714356]  phl_get_single_pe_rx+0x4c8/0x57c [rtk_wifi6]
+<4>[ 3868.719746]  _phl_pe_isr_func+0x114/0x148 [rtk_wifi6]
+<4>[ 3868.724641]  tasklet_action_common.constprop.0+0x17c/0x184
+<4>[ 3868.730107]  tasklet_hi_action+0x2c/0x40
+<4>[ 3868.734015]  _stext+0x134/0x2a8
+<4>[ 3868.737143]  irq_exit+0xe0/0x100
+<4>[ 3868.740361]  __handle_domain_irq+0x84/0xe0
+<4>[ 3868.744445]  gic_handle_irq+0x8c/0x160
+<4>[ 3868.748178]  el1_irq+0xd0/0x180
+<4>[ 3868.751307]  arch_cpu_idle+0x1c/0x2c
+<4>[ 3868.754867]  do_idle+0xe0/0x15c
+<4>[ 3868.757994]  cpu_startup_entry+0x2c/0x60
+<4>[ 3868.761904]  secondary_start_kernel+0x134/0x160
+<0>[ 3868.766427] Code: b4000540 f9404800 b4000200 f940a441 (b9402c21) 
+<4>[ 3868.772503] ---[ end trace a92c843f7a4190f1 ]---
+<0>[ 3868.790352] Kernel panic - not syncing: Oops: Fatal exception in interrupt
+<2>[ 3868.797066] SMP: stopping secondary CPUs
+<0>[ 3868.800978] Kernel Offset: disabled
+<0>[ 3868.804448] CPU features: 0x0040026,2a00aa18
+<0>[ 3868.808702] Memory Limit:

@@ -1,0 +1,8 @@
+Dec  5 22:10:56 dnsmasq[30928]: query[A] gateway.icloud.com from 192.168.1.17
+Dec  5 22:10:56 dnsmasq[30928]: forwarded gateway.icloud.com to 1.1.1.1
+Dec  5 22:10:56 dnsmasq[30928]: reply gateway.icloud.com is 203.0.113.33
+Dec  5 22:10:56 dnsmasq[30928]: query[A] cdn.steamcontent.com from 192.168.1.12
+Dec  5 22:10:56 dnsmasq[30928]: forwarded cdn.steamcontent.com to 1.1.1.1
+Dec  5 22:10:56 dnsmasq[30928]: reply cdn.steamcontent.com is 203.0.113.35
+Dec  5 22:10:56 dnsmasq[30928]: query[A] tracker.example.net from 192.168.1.17
+Dec  5 22:10:56 dnsmasq[30928]: /tmp/lookout/adblock.hosts tracker.example.net is 0.0.0.0

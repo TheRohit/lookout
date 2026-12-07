@@ -1,0 +1,9 @@
+ppp111    Link encap:Point-to-Point Protocol  
+          inet addr:100.64.0.77  P-t-P:198.51.100.1  Mask:255.255.255.255
+          inet6 addr: fe80::200:5eff:fe00:ff/10 Scope:Link
+          UP POINTOPOINT RUNNING NOARP MULTICAST  MTU:1492  Metric:1
+          RX packets:21000101 errors:0 dropped:0 overruns:0 frame:0
+          TX packets:9100221 errors:0 dropped:0 overruns:0 carrier:0
+          collisions:0 txqueuelen:3 
+          RX bytes:28210349199 (26.2 GiB)  TX bytes:9902047558 (9.2 GiB)
+

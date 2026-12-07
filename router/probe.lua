@@ -1,10 +1,11 @@
 #!/usr/bin/lua
--- netdash server probe (run by collector.lua, one at a time, in the background):
+-- lookout server probe (run by lookoutd.lua, one at a time, in the background):
 --   lua probe.lua <ip>
 -- Times a TCP connect to port 80 (443 if 80 is closed) and, on 80, sends one bare HTTP
 -- request so CDN edges can name their site (Cloudflare CF-RAY, CloudFront X-Amz-Cf-Pop,
 -- Fastly X-Served-By). Prints "TC <seconds>" (0 = no connection) and the response headers.
--- The router's curl is a broken vendor wrapper and busybox nc can't time out, hence nixio.
+-- Some vendor firmware has a broken curl and busybox nc can't time out, hence nixio
+-- (a standalone helper, like httpd.lua).
 local nixio = require "nixio"
 local ip = arg[1] or ""
 if not (ip:match("^%d+%.%d+%.%d+%.%d+$") or ip:match("^[%x:]+$")) then os.exit(1) end
