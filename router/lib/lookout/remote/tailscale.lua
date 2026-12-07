@@ -131,6 +131,7 @@ function M.check(E)
   r.can_install = why == nil and not r.installed
   r.ok = why == nil
   r.why = why
+  r.why_text = why and C.why_text("tailscale", why, r) or nil
   r.lan_routes = C.lan_routes(E)
   r.dropbear = M.dropbear(E)
   r.checked_at = sys.time()

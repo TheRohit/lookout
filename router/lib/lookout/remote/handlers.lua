@@ -22,16 +22,16 @@ function M.health_items(E, now)
   local sys = E.sys
   local out = {}
   local ts, cf = C.section(E, "tailscale"), C.section(E, "cloudflare")
-  if ts.owner == "lookout" and ts.enabled == "1" and not M.mod("tailscale").bin(E) then
-    out[#out + 1] = { id = "remote_missing", level = "warn", since = now, action = "view:remote", fix = "Reinstall it from Settings → Remote access.",
-      text = "Tailscale is no longer installed, so remote access through it is off. Firmware upgrades remove added packages." }
-  end
+  -- one item for both (the banner keys items by id)
+  local gone = {}
+  if ts.owner == "lookout" and ts.enabled == "1" and not M.mod("tailscale").bin(E) then gone[#gone + 1] = "Tailscale" end
   if cf.owner == "lookout" and cf.enabled == "1" then
     local bin = cf.bin ~= "" and cf.bin or nil
-    if not (bin and sys.exists(bin)) and not sys.exists("/usr/bin/cloudflared") then
-      out[#out + 1] = { id = "remote_missing", level = "warn", since = now, action = "view:remote", fix = "Reinstall it from Settings → Remote access.",
-        text = "Cloudflare Tunnel is no longer installed, so remote access through it is off. Firmware upgrades remove added packages." }
-    end
+    if not (bin and sys.exists(bin)) and not sys.exists("/usr/bin/cloudflared") then gone[#gone + 1] = "Cloudflare Tunnel" end
+  end
+  if #gone > 0 then
+    out[#out + 1] = { id = "remote_missing", level = "warn", since = now, action = "view:remote", fix = (#gone > 1 and "Reinstall them" or "Reinstall it") .. " from Settings → Remote access.",
+      text = table.concat(gone, " and ") .. (#gone > 1 and " are" or " is") .. " no longer installed, so remote access through " .. (#gone > 1 and "them" or "it") .. " is off. Firmware upgrades remove added packages." }
   end
   if cf.owner == "lookout" and cf.verify == "exposed" then
     local paused = cf.public_stopped == "1" and cf.allow_public ~= "1"

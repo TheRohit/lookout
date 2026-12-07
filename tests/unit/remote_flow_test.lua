@@ -122,6 +122,10 @@ T.test("remote flow: tailscale serve failure suggests the Tailscale-address list
   local j = sb:finish("f1")
   T.eq(j.ok, false); T.eq(j.error, "serve"); T.eq(j.needs, "bind_fallback")
   T.match(steps(j).dashboard, "failed")
+  -- status keeps how the last action ended, so the page can offer the fallback after a reload
+  local _, st = sb:api("status")
+  T.eq(st.tailscale.last.id, "f1"); T.eq(st.tailscale.last.needs, "bind_fallback"); T.eq(st.tailscale.last.pid, nil)
+  T.eq(st.cloudflare.last, nil)
   -- the owner accepts the fallback (with the zone consent): bind on the Tailscale address
   j = sb:run_job("remote_apply", { kind = "tailscale", options = { dashboard = true, expose = "bind" }, consents = { "fw_zone" } }, "f2")
   T.eq(j.ok, true, tostring(j.error))

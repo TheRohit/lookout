@@ -104,6 +104,17 @@ function J:finish(ok, err, result)
   self:save()
   local lock = self.E.rdir .. "/" .. self.j.kind .. ".lock"
   if (self.E.sys.readf(lock) or ""):match("^([%w%-]+)") == self.j.id then self.E.sys.remove(lock) end
+  -- the page shows how the last action ended, even after a reload
+  if self.j.verb ~= "check" then self.E.sys.writef(self.E.rdir .. "/last-" .. self.j.kind, self.j.id) end
+end
+
+-- the last finished job of a kind (not checks), for a day
+function M.last(E, kind)
+  local id = (E.sys.readf(E.rdir .. "/last-" .. kind) or ""):match("^([%w%-]+)")
+  local j = id and M.read(E, id)
+  if not j or not j.done or E.sys.time() - (j.t1 or 0) > 86400 then return nil end
+  j.pid = nil
+  return j
 end
 
 -- the body of remote-job.lua: open the job, run the verb, record the outcome. Raises on a bug

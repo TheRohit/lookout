@@ -69,6 +69,7 @@ local function status(E)
   local out = { firmware = C.firmware(E), pkg_manager = C.pkg_manager(E.sys), port = E.port, checks = {} }
   for _, k in ipairs({ "tailscale", "cloudflare" }) do
     out[k] = mod(k).status(E, lock_job(E, k))
+    out[k].last = JOBS.last(E, k)
     local chk = E.sys.loadjson(E.rdir .. "/check-" .. k .. ".json", nil)
     if chk then out.checks[k] = chk end
   end
@@ -97,7 +98,7 @@ function M.handle(name, method, q, body, ctx)
   if name == "check" then
     local chk = E.sys.loadjson(E.rdir .. "/check-" .. kind .. ".json", nil)
     if C.firmware(E) == "vendor" then
-      return "200 OK", { kind = kind, firmware = "vendor", ok = false, why = "vendor_firmware", can_install = false, installed = mod(kind).status(E).installed }
+      return "200 OK", { kind = kind, firmware = "vendor", ok = false, why = "vendor_firmware", why_text = C.why_text(kind, "vendor_firmware"), can_install = false, installed = mod(kind).status(E).installed }
     end
     if chk and q("refresh") ~= "1" and E.sys.time() - (chk.checked_at or 0) < M.CHECK_FRESH_S then return "200 OK", chk end
     local running = lock_job(E, kind)
@@ -115,7 +116,7 @@ function M.handle(name, method, q, body, ctx)
     local chk = E.sys.loadjson(E.rdir .. "/check-" .. kind .. ".json", nil)
     local o = kind == "cloudflare" and { hostname = body.hostname } or (type(body.options) == "table" and body.options or {})
     local p = mod(kind).plan(E, o, chk)
-    p.check = chk and { ok = chk.ok, why = chk.why, installed = chk.installed } or nil
+    p.check = chk and { ok = chk.ok, why = chk.why, why_text = chk.why_text, installed = chk.installed } or nil
     return "200 OK", p
   end
   if name == "apply" then

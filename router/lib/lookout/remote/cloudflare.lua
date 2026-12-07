@@ -134,6 +134,7 @@ function M.check(E)
   r.can_install = why == nil and not r.installed
   r.ok = why == nil
   r.why = why
+  r.why_text = why and C.why_text("cloudflare", why, r) or nil
   r.checked_at = sys.time()
   return r
 end
