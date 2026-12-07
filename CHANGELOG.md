@@ -12,7 +12,7 @@ vendor profile.
 ### Install
 
 - OpenWrt packages: `lookout` (`.apk` for 25.12, `.ipk` for 24.10, architecture `all`),
-  `luci-app-lookout` and `lookout-icons`. A tarball for OpenWrt-based firmware without a package
+  and `luci-app-lookout`. A tarball for OpenWrt-based firmware without a package
   manager. Built with the OpenWrt SDK (`dev/build-packages.sh`).
 - The web server runs as an unprivileged `lookout` user and listens on the LAN address only.
   Privileged actions go through a fixed list run by the collector (the command spool).
@@ -54,8 +54,7 @@ vendor profile.
 ### Dashboard
 
 - Wired devices with their switch port, several WANs, guest networks.
-- Brand logos moved to the optional `lookout-icons` package; without it apps and ISPs get
-  coloured initials.
+- Apps and providers without a logo get coloured initials (the logos ship with every install).
 - Settings → Remote access: shows whether Tailscale or a Cloudflare Tunnel set up on the router is
   installed, running and connected (read only).
 - Settings switch for per-device site lists (off by default on new installs).

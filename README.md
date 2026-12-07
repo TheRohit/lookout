@@ -76,7 +76,6 @@ Optional extras, same way:
 | Package | What it adds |
 |---|---|
 | `luci-app-lookout` | **Status → lookout** in LuCI, which opens the dashboard already signed in with your LuCI login |
-| `lookout-icons` | brand logos for apps and ISPs (without it the dashboard draws coloured initials) |
 | `tcpdump-mini` | packet capture |
 | `nlbwmon` | per-device bytes on routers with hardware flow offload |
 | `libubus-lua`, `libuci-lua` | faster reads of Wi-Fi and settings (recommended) |
@@ -183,8 +182,8 @@ explains what it contains and how a report becomes an entry in [docs/hardware.md
 | `router/lib/lookout/` | `sys.lua` (the only module that touches the OS), `probes/` (read the system), `analytics/` (keep the state), `doctor.lua` (what works on this router), `profiles/` (the registry), `vendor/` (vendor-firmware code), `spool.lua` + `actions.lua` (requests from the unprivileged web server, run by the collector). |
 | `router/cli.lua` | The `lookout` command. |
 | `router/api.lua` | The JSON API behind the access key. |
-| `router/www/` | The UI. `icons.js` is the optional logo pack. |
-| `packaging/` | The OpenWrt packages (`lookout`, `luci-app-lookout`, `lookout-icons`) and the tarball scripts. |
+| `router/www/` | The UI. `icons.js` holds the app and provider logos. |
+| `packaging/` | The OpenWrt packages (`lookout`, `luci-app-lookout`) and the tarball scripts. |
 | `worker/` | The optional history Worker (deploy your own). |
 | `dev/` | Mock server, test runner, package builds, fixture tools. |
 
@@ -207,7 +206,7 @@ dashboard open; history is written every 30 minutes and on a clean stop.
 
 ```sh
 python3 dev/mock.py                         # http://127.0.0.1:8765/   key: devkey
-python3 dev/mock.py --device generic --remote --icons
+python3 dev/mock.py --device generic --remote
 ```
 
 The mock serves `router/www` and answers the API from a recorded snapshot; `--help` lists the
@@ -231,4 +230,5 @@ Report vulnerabilities privately through GitHub's security advisories for this r
 
 MIT, see [LICENSE](LICENSE). The location data that `lookout geo update` downloads is built from
 DB-IP Lite (CC BY 4.0, "IP Geolocation by DB-IP") and iptoasn (public domain), under their own
-terms. Brand logos in `lookout-icons` are trademarks of their owners, used only to label services.
+terms. The app and provider logos (`router/www/icons.js`) are trademarks of their owners, used only
+to label services; apps without a logo get coloured initials.

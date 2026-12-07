@@ -6,7 +6,7 @@
 #   dev/release.sh                 checks + tests + package builds + smoke tests + artifacts
 #   dev/release.sh --quick         reuse dist/packages/ as built, skip tests and smoke tests
 #
-# Output: dist/release/<version>/{lookout-*.apk, lookout_*.ipk, lookout-icons*, luci-app-lookout*,
+# Output: dist/release/<version>/{lookout-*.apk, lookout_*.ipk, luci-app-lookout*,
 # lookout-<version>-generic.tgz, lookout-<version>-airtel-aot5222zy.tgz, SHA256SUMS, NOTES.md}
 set -eu
 cd "$(dirname "$0")/.."
@@ -49,7 +49,7 @@ for f in dist/packages/25.12/*.apk dist/packages/24.10/*.ipk; do
   [ -f "$f" ] || continue
   case "$(basename "$f")" in *"$V"*) cp "$f" "$OUT/" ;; *) bad "$f is not version $V (rebuild)";; esac
 done
-for p in lookout lookout-icons luci-app-lookout; do
+for p in lookout luci-app-lookout; do
   ls "$OUT"/"$p"[-_]"$V"-r*.apk >/dev/null 2>&1 || bad "no $p .apk for $V"
   ls "$OUT"/"$p"_"$V"-r*_all.ipk >/dev/null 2>&1 || bad "no $p .ipk for $V"
 done

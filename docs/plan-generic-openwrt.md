@@ -28,7 +28,7 @@ Key decisions (details and reasons below):
 | First-run login | A one-time setup code printed by the installer, or a LuCI admin session. |
 | Public defaults | Per-device site lists off, cloud sync off, capture off. USB storage preferred when present. |
 | Supported versions | OpenWrt 24.10 and 25.12. |
-| Licence | MIT, with attribution for the geo data. Brand logos move to an optional icon pack; coloured initials by default. |
+| Licence | MIT, with attribution for the geo data. Brand logos ship in the main package; coloured initials only for apps without a logo. |
 | Remote access | Guided Tailscale and Cloudflare Tunnel set-up from Settings, after setup. A tunnel is not marked configured until a check shows Cloudflare Access in front of it. Section 17. |
 | Cloud sync | One queue, pluggable destinations: libSQL (Turso or self-hosted), signed webhook, Prometheus `/metrics`. Three privacy levels; default is totals only. |
 
@@ -145,7 +145,6 @@ router/
 packaging/
   openwrt/lookout/             Makefile, files/{lookout.init,lookout.config,lookout.defaults,lookout.keep}
   openwrt/luci-app-lookout/    menu entry, ACL
-  openwrt/lookout-icons/       optional brand-logo pack (the main package draws coloured initials)
   tarball/                     install.sh start.sh stop.sh uninstall.sh (today's scripts, parameterised), rename-from-netdash.sh
 tests/
   run.lua  unit/*.lua  fixtures/<device>/...  golden/
@@ -726,7 +725,7 @@ Phase 0 measures the real figure on Airtel for a day. For scale: 25 MB a day ont
 
 Depends: `lua luci-lib-nixio luci-lib-jsonc uhttpd`. Nothing else is required. `tailscale` and `cloudflared` are never dependencies; the remote-access page installs them from the feeds on request (section 17). The package also ships `/etc/init.d/lookout-tunnel` (disabled until a tunnel is set up) and adds `/etc/tailscale/` to its keep list.
 
-**`lookout-icons`** (optional, separate package): the brand logos for known apps. Without it the UI draws a coloured initial per app (owner's decision), so the main package carries no third-party marks.
+Brand logos for known apps and providers (`www/icons.js`) are part of the main package (owner's decision, revised in 18.1); the UI draws a coloured initial only for an app with no logo. The package description carries the trademark note.
 
 Post-install prints the URL, the setup code and the alternative `lookout setup`. The service starts in setup mode and records nothing until the wizard (browser or CLI) is finished. The intrusive choices live there: turning on DNS logging (states the 1 s DNS restart, asks) and the downloads. Section 16 has the full flow.
 
@@ -757,7 +756,7 @@ Rules for every phase: Airtel keeps running the previous version until the owner
 | 6 | Packaging | Makefile, init script, UCI config, `uci-defaults`, `lookout` CLI with `doctor`, uhttpd instance, command spool and non-root web server, CI builds of `.apk` and `.ipk`, tarball scripts parameterised, MIT `LICENSE` | low; tarball path re-tested on Airtel | 4 |
 | 7 | Onboarding | Setup mode and setup-code login; `setup.lua` (draft, plan, apply, consents); `/api/setup/*`; wizard UI (`www/setup.js`, seven steps, phone layout); `lookout setup` interactive, `--auto`, `--answers`; `migrate.lua` and config versions; baseline, `state.health[]` and the banner; Settings sections mirroring the wizard; Health page; mock switches for every wizard state | low; the existing install is migrated to "complete" and never sees the wizard. It gains the Health page. | 8 |
 | 8 | Pluggable sources and storage | `dns_adguard`, `adblock_adguard` (read-only), `flows_nlbwmon`, byte-coverage measurement and byte-based app figures, storage modes with USB guard and write budget, seek-based geo lookup, `geo update`, `router` column in the Turso tables and Worker queries | low; Airtel gains the write counter and the `router` column (one `ALTER TABLE` per table, old rows get the Airtel id) | 6 |
-| 9 | Registry, LuCI link, docs, **public preview** | Registry metadata on profiles, `doctor --report` with redaction, issue and PR templates, `dev/gen-hardware.lua`; `luci-app-lookout` (menu link + shared login only), HttpOnly login; `lookout-icons` split out, coloured initials in the main UI; README rewrite, `docs/schema.md`, `docs/profiles.md`, generated `docs/hardware.md`; remote-access guides (Cloudflare Tunnel, Tailscale) and read-only status cards for existing installs; Worker packaged as a deploy-your-own template (Wrangler config, README, `LOOKOUT_ROUTER`); first tagged preview | low | 6 |
+| 9 | Registry, LuCI link, docs, **public preview** | Registry metadata on profiles, `doctor --report` with redaction, issue and PR templates, `dev/gen-hardware.lua`; `luci-app-lookout` (menu link + shared login only), HttpOnly login; brand logos in the main package (the `lookout-icons` split was reverted, 18.1); README rewrite, `docs/schema.md`, `docs/profiles.md`, generated `docs/hardware.md`; remote-access guides (Cloudflare Tunnel, Tailscale) and read-only status cards for existing installs; Worker packaged as a deploy-your-own template (Wrangler config, README, `LOOKOUT_ROUTER`); first tagged preview | low | 6 |
 | 10 | Guided remote access | `remote/*.lua`, `/api/remote/*`, `www/remote.js`; Tailscale flow (install, options, sign-in link and polling, optional firewall zone); Cloudflare Tunnel flow (token, install or pinned static binary, `lookout-tunnel` service, Access verification check, daily re-check); status, logs, disconnect, remove; Health items; tested on the Jio | none; on Airtel the page shows the existing cloudflared as "set up outside lookout" | 6 |
 | 11 | Sync sinks | `sync/queue.lua` with per-sink cursors, limits and backoff; privacy levels; `sink_libsql` (Turso and self-hosted), `sink_webhook` with HMAC, `/metrics`; test, preview and volume estimate; router-side history read-back; config migration from `turso.env` | low; the existing Turso sync is migrated at level `full` and keeps sending the same rows | 5 |
 
@@ -872,7 +871,7 @@ Nothing else keeps the old name. The Turso tables and the Worker (`lookout-histo
 | Two install paths | Double maintenance | Same files, same config syntax; only the lifecycle scripts differ; tarball tested on Airtel each release |
 | Vendor forks behave unlike both test routers | Bug reports that cannot be reproduced | `lookout doctor` and `capture.sh` output become fixtures |
 | Public release of a tool that logs household browsing | Misuse, privacy complaints | Local-only by default, sync off, capture off, clear README section, one switch for per-device site lists |
-| App logos in a public package | Trademark questions | Decided: logos live in the optional `lookout-icons` package; the main package draws coloured initials |
+| App logos in a public package | Trademark questions | Decided (revised 2026-12-07): logos ship in the main package with a trademark note; nominative use only, to label services |
 | The wizard grows into a second product | Phase 7 overruns | Seven fixed steps, one draft object, no per-step server state; Settings reuses the same code |
 | A LAN client claims a fresh install before the owner does | Stranger sets the password | Setup code or LuCI session required; nothing is recorded in setup mode; `lookout setup --reset` from a root shell |
 | Detection is wrong on an unusual router and the user trusts it | Wrong WAN, empty dashboard | Live counters beside every interface, the first-data checklist, Health banner, manual override for every role |
@@ -1692,7 +1691,7 @@ Onboarding round:
 | # | Question | Answer | Where it lands |
 |---|---|---|---|
 | 1 | Which box routes | The Jio routes; the Airtel unit becomes the bridge. The plan applies as written. | — |
-| 2 | Brand logos | Separate optional icon pack; coloured initials by default | Section 11.1, phase 9 |
+| 2 | Brand logos | ~~Separate optional icon pack; coloured initials by default~~ Revised 2026-12-07: no optional icon pack. Logos ship in `lookout` (and both tarballs); coloured initials only for apps or devices with no logo | Section 11.1, phase 9 |
 | 3 | Before setup | Record nothing | Section 16.1 |
 | 4 | First login | Printed setup code (works on locked firmware without LuCI) | Section 16.2 |
 | 5 | Passwords | One in the first release; a read-only role later | Section 16.7 |

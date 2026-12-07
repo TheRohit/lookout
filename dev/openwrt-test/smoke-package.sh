@@ -4,12 +4,11 @@
 # ubusd, procd and logd are started first: procd acts as a plain service manager when it is not
 # PID 1, so the real init script, uci-defaults and package scripts run as on a router. There is
 # no netifd, so the "lan" listen address cannot be resolved; the test uses 127.0.0.1.
-# Setup codes and keys are masked in the output. lookout-icons and luci-app-lookout are taken
-# from the same directory when they are there (dev/build-packages.sh builds all three).
+# Setup codes and keys are masked in the output. luci-app-lookout is taken from the same
+# directory when it is there (dev/build-packages.sh builds both).
 PKG=$1
 DIR=$(dirname "$PKG")
 HERE=$(cd "${0%/*}" && pwd)
-ICONS=$(ls "$DIR"/lookout-icons[-_][0-9]* 2>/dev/null | head -n 1)
 LUCI=$(ls "$DIR"/luci-app-lookout[-_][0-9]* 2>/dev/null | head -n 1)
 fails=0; passes=0
 ok() { echo "  ok    $*"; passes=$((passes + 1)); }
@@ -78,8 +77,8 @@ HDR=$(curl -s -D - -o /dev/null -X POST -H "$J" -H 'X-Lookout: 1' -d "{\"key\":\
 echo "$HDR" | grep -i '^set-cookie' | mask | sed 's/^/    /'
 check "op=login sets lookout_key as HttpOnly, SameSite=Strict" eval 'echo "$HDR" | grep -qi "^set-cookie: lookout_key=.*; HttpOnly; SameSite=Strict"'
 check "lookout _handoff during setup gives the setup code" eval 'lookout _handoff | grep -q "\"setup\":true" && [ "$(lookout _handoff | hcode)" = "$(cat /etc/lookout/setup-token)" ]'
-check "icons.js is not part of lookout: 404, the page draws initials" [ "$(code http://127.0.0.1:8080/icons.js)" = 404 ]
-check "index.html asks for icons.js at its plain address" eval 'curl -s http://127.0.0.1:8080/ | grep -q "src=\"icons.js\""'
+check "brand logos ship with lookout: icons.js served (200), defines LOOKOUT_APPS" eval '[ "$(code http://127.0.0.1:8080/icons.js)" = 200 ] && curl -s http://127.0.0.1:8080/icons.js | grep -q "window.LOOKOUT_APPS"'
+check "index.html asks for icons.js with a content version" eval 'curl -s http://127.0.0.1:8080/ | grep -q "src=\"icons.js?v=[0-9a-f]\{8\}\""'
 check "run dir: cmd/ lookout 0750, cmd-done/ root:lookout 0750" eval '[ "$(owner /tmp/lookout/cmd)" = "drwxr-x--- lookout:lookout" ] && [ "$(owner /tmp/lookout/cmd-done)" = "drwxr-x--- root:lookout" ]'
 
 step "lookout CLI"
@@ -128,16 +127,6 @@ check "a 32-hex code in a 0700 directory the web user owns" eval '[ ${#C} = 32 ]
 check "the code signs in once (200)" [ "$(login "{\"handoff\":\"$C\"}")" = 200 ]
 check "and not twice (401)" [ "$(login "{\"handoff\":\"$C\"}")" = 401 ]
 
-if [ -n "$ICONS" ]; then
-  step "lookout-icons ($(basename "$ICONS"))"
-  add "$ICONS" 2>&1 | tail -n 2
-  check "icons.js served (200) after installing the pack, no restart" [ "$(code http://127.0.0.1:8080/icons.js)" = 200 ]
-  check "icons.js defines LOOKOUT_APPS" eval 'curl -s http://127.0.0.1:8080/icons.js | grep -q "window.LOOKOUT_APPS"'
-  del lookout-icons >/dev/null 2>&1
-  check "removing the pack: 404 again" [ "$(code http://127.0.0.1:8080/icons.js)" = 404 ]
-else
-  echo "  (no lookout-icons package next to $PKG)"
-fi
 if [ -n "$LUCI" ]; then
   step "luci-app-lookout ($(basename "$LUCI"))"
   add "$LUCI" 2>&1 | tail -n 2

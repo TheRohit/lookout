@@ -4,8 +4,8 @@
 #     the frozen v1 reference, the real pre-rename Airtel capture and lines marked "rename-shim"
 #     (the compatibility shims)
 #  2. Airtel-only strings appear in router/ code only inside the Airtel profile and vendor/airtel/
-#     and in router/www/ (the UI takes the ISP name from wan.isp; icons.js, the optional brand-logo
-#     pack, may name the brand)
+#     and in router/www/ (the UI takes the ISP name from wan.isp; icons.js, the brand logos, may
+#     name the brand)
 #  3. only sys.lua touches the OS: no nixio/jsonc require, io.popen or os.execute elsewhere in
 #     lookoutd.lua, api.lua or lib/lookout/ (httpd.lua and probe.lua are standalone socket helpers)
 #  4. the only .env files git sees are tests/**/turso.env, and they hold the fixture's fake values

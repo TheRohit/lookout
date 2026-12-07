@@ -2,7 +2,7 @@
 # Build the OpenWrt packages with the official SDK images (plan sections 11.1 and 13):
 #   dev/build-packages.sh              .apk with the 25.12 SDK and .ipk with the 24.10 SDK
 #   dev/build-packages.sh 25.12        one of them
-# Output: dist/packages/<version>/{lookout,lookout-icons,luci-app-lookout}*.apk or .ipk. All three
+# Output: dist/packages/<version>/{lookout,luci-app-lookout}*.apk or .ipk. Both
 # are architecture "all", so the armsr-armv8 SDK's output installs on every target.
 #
 # The SDK images (openwrt/sdk:armsr-armv8-25.12.6, -24.10.4) are amd64 only; on an arm64 Mac they
@@ -12,7 +12,7 @@
 # router's own package feeds at install time, and the SDK merely warns that it does not have
 # their recipes (luci-app-lookout is a plain package, not luci.mk, so it needs no LuCI feed).
 # CI can do the same with openwrt/gh-action-sdk (FEEDNAME=lookout,
-# PACKAGES="lookout lookout-icons luci-app-lookout").
+# PACKAGES="lookout luci-app-lookout").
 set -eu
 cd "$(dirname "$0")/.."
 VERS=${*:-"25.12 24.10"}
@@ -30,10 +30,10 @@ cd /builder
 [ -x ./scripts/feeds ] || ./setup.sh
 echo "src-link lookout /src/packaging/openwrt" > feeds.conf
 ./scripts/feeds update lookout
-./scripts/feeds install lookout lookout-icons luci-app-lookout
-printf 'CONFIG_PACKAGE_lookout=m\nCONFIG_PACKAGE_lookout-icons=m\nCONFIG_PACKAGE_luci-app-lookout=m\n' >> .config
+./scripts/feeds install lookout luci-app-lookout
+printf 'CONFIG_PACKAGE_lookout=m\nCONFIG_PACKAGE_luci-app-lookout=m\n' >> .config
 make defconfig
-for p in lookout lookout-icons luci-app-lookout; do make package/$p/compile V=s; done
+for p in lookout luci-app-lookout; do make package/$p/compile V=s; done
 find bin -type f \( -name 'lookout*.apk' -o -name 'lookout*.ipk' -o -name 'luci-app-lookout*.apk' -o -name 'luci-app-lookout*.ipk' \) -exec cp {} /out/ \;
 ls -l /out
 EOF

@@ -20,7 +20,7 @@ const ICON = {
   eth:'<rect x="3.5" y="5" width="17" height="14" rx="1.5"/><path d="M8 19v-4h8v4M8.5 9.5h.01M12 9.5h.01M15.5 9.5h.01"/>'
 };
 const svgI = (k, s = 20) => `<svg class="li" viewBox="0 0 24 24" width="${s}" height="${s}">${ICON[k] || ICON.unknown}</svg>`;
-const APPS = window.LOOKOUT_APPS || {}, BRAND = window.LOOKOUT_BRAND || {};   // icons.js: optional brand-logo pack
+const APPS = window.LOOKOUT_APPS || {}, BRAND = window.LOOKOUT_BRAND || {};   // icons.js (always shipped); an app missing from it gets coloured initials
 const initials = n => { const w = String(n).trim().split(/[\s._-]+/).filter(Boolean); return w.length > 1 ? (w[0][0] + w[1][0]).toUpperCase() : String(n).trim().slice(0, 2); };
 const initBg = n => { let h = 0; for (const c of String(n)) h = (h * 31 + c.charCodeAt(0)) >>> 0; return `hsl(${h % 360} 46% 46%)`; };
 const brandSvg = (b, s) => { const x = BRAND[b]; if (!x) return '';
@@ -54,7 +54,7 @@ const CONN = { '5': '5 GHz', '2.4': '2.4 GHz', '6': '6 GHz', wired: 'Wired', unk
 const connOf = d => d.link === 'wifi' ? d.band || 'unknown' : d.link;
 const linkTxt = d => d.link === 'wifi' ? `${d.band} GHz${d.sig ? `, ${d.sig} dBm` : ''}` : d.link === 'wired' ? `Wired${d.port ? `, port ${d.port}` : ''}` : 'Connection type not known';
 const wifiDevs = () => D.devices.filter(d => d.link === 'wifi');
-/* the ISP: wan.isp (config, else the owner of the WAN address); its logo only if the icon pack has one */
+/* the ISP: wan.isp (config, else the owner of the WAN address); its logo when icons.js has one, else initials */
 const ispName = () => D.isp || 'Your internet provider';
 const ispShort = () => D.isp || 'Provider';
 const ispKey = () => { const n = D.isp; if (!n) return null; const w = n.split(/\s+/)[0]; return APPS[n] ? n : APPS[w] ? w : null; };
