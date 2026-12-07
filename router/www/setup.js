@@ -25,6 +25,22 @@
                           decided by the router, not guessed here. router gains `firmware`
                           ('openwrt' | 'vendor'), `pkg` ('apk' | 'opkg' | null), `readonly_root`,
                           `config_path`, `luci_app`.
+   - Package installs (plan 17.2). A check whose fix is a package carries
+                          `install: { pkg, download_kb, installed_kb, ram_kb?, restarts: [], allowed,
+                          why?, why_text? }` (sizes from the package manager's dry run; why is
+                          no_pkg_manager | offline | no_space | not_allowed). `fix.cmd` stays as the
+                          do-it-yourself command. caps[feature].install repeats it for a feature the
+                          package would make available. router gains `overlay_free_kb` and `online`.
+                          The draft gains `installs: [pkg]`: Install on step 1, or turning such a
+                          feature on in step 4, adds the package (and Undo / switching off removes
+                          it, together with the features that need it). The router only installs
+                          packages from its own fixed list (for now tcpdump-mini, iw, ca-bundle,
+                          block-mount) through the root command spool; no user text reaches a shell.
+                          plan lists each as { id: 'install:<pkg>', kind: 'install', pkg, text,
+                          impact, consent: 'install:<pkg>' } and refuses packages that are not
+                          offered, not allowed, or do not fit. firstdata gains `installs: [{ pkg,
+                          ok, failed, value }]`. After apply the client reads detect again, so an
+                          installed package shows as working.
    - GET  interfaces      (added) { wan: [ { name, device, phys, proto, kind, addr, up, primary,
                           private?, note?, rx_bps, tx_bps } ], lan: [ { name, device, subnet,
                           hosts, zone, dhcp, role, note? } ], wifi: [ { name, ssid, band, channel,
@@ -238,7 +254,6 @@ async function detect(refresh) {
     if (!r.running) {
       if (!W.draft) W.draft = JSON.parse(JSON.stringify(r.proposal));
       W.draft.tier = W.draft.tier || r.tier;
-      if (W.ui.add == null) W.ui.add = (check('lan.segments') || {}).status === 'degraded';
       const m = R().profile && R().profile.confidence === 'exact' ? R().profile.name : R().model || 'this router';
       $('brand').textContent = `Setting up ${m}`;
       live(`Checks finished: ${summaryText()}`);
@@ -303,6 +318,28 @@ function validate(id) {
 // setup already finished: a Fix link or "Run setup again". The password may be left as it is.
 const rerun = () => !!(W.status && W.status.state === 'complete');
 
+/* ---------- the change ledger: what Apply will do, built up as the steps are answered ---------- */
+function ledger() {
+  const d = W.draft, rt = R(), c = cand(), e = W.est, L = [];
+  L.push({ s: 'router', t: 'Save settings', c: rt.config_path || '/etc/config/lookout', mono: true });
+  if (c) L.push({ s: 'storage', t: `Keep ${PRESET[d.storage.preset][1]} of history on ${where(c)}`, c: e ? `about ${Math.max(1, Math.round(e.space_mb || 0))} MB${c.persistent && c.kind !== 'usb' ? `, ${e.flash_mb_day} MB a day` : ''}` : '' });
+  const of = offers(); inst().forEach(pk => { const o = of[pk]; if (o) L.push({ s: 'router', t: `Install ${pk}`, c: `${kb(o.installed_kb)} on flash` }); });
+  if (d.features.dns && avail('dns') && d.dns && d.dns.source === 'dnsmasq' && !d.dns.logging) L.push({ s: 'features', t: 'Turn on DNS query logging', c: 'restarts dnsmasq, you pick when' });
+  if (d.features.geo_map && avail('geo_map')) L.push({ s: 'features', t: 'Download map data', c: '5 MB' });
+  if (d.features.adblock && avail('adblock')) L.push({ s: 'features', t: 'Download the block list', c: '1.5 MB, then daily' });
+  if (d.features.block_devices && avail('block_devices') && rt.firmware === 'openwrt') L.push({ s: 'features', t: 'Add a firewall table for blocking', c: 'empty until you block a device' });
+  L.push({ s: 'privacy', t: d.server.auth === 'luci' ? 'Sign in with the router login' : rerun() && !W.pw ? 'Keep the dashboard password' : 'Set the dashboard password', c: `open from ${d.server.listen.length ? d.server.listen.join(', ') : 'no network yet'}` });
+  L.push({ s: 'review', t: 'Restart lookout', c: 'about 1 s' });
+  return L;
+}
+function vLedger() {
+  if (!ready()) return `<div class="led"><h2>When you apply</h2><p class="note">Waiting for the checks…</p></div>`;
+  const L = ledger();
+  return `<div class="led"><div class="ledh"><h2>When you apply</h2><span class="note">${plural(L.length, 'change')}</span></div>
+  <ol class="ledl">${L.map(x => `<li class="${x.s === W.step ? 'here' : ''}"><span>${esc(x.t)}</span>${x.c ? `<small${x.mono ? ' class="mono"' : ''}>${esc(x.c)}</small>` : ''}</li>`).join('')}</ol>
+  <p class="note">Nothing on the router changes until you press Apply on the Review step. The network, firewall and Wi-Fi services are never restarted.</p></div>`;
+}
+
 /* ---------- render ---------- */
 function render(full) {
   if ($('wz').hidden) return;
@@ -321,6 +358,9 @@ function render(full) {
   const active = document.activeElement, aid = active && active.id, keep = active && active.closest && active.closest('#sBody') && aid;
   $('sBody').innerHTML = W.err.detect ? failMsg(W.err.detect, 'Could not read the router’s checks.', 'redetect') : ({ router: vRouter, interfaces: vIfaces, storage: vStorage, features: vFeatures, privacy: vPrivacy, review: vReview, firstdata: vFirst }[st.id])();
   $('abar').innerHTML = actionBar();
+  const wide = W.step === 'review' || W.step === 'firstdata';
+  document.querySelector('.wmain').classList.toggle('wide', wide);
+  $('ctx').hidden = wide; if (!wide) $('ctx').innerHTML = vLedger();
   if (keep && !full) { const n = $(aid); if (n) { n.focus(); if (n.setSelectionRange && n.type !== 'checkbox' && n.type !== 'radio') { try { const l = n.value.length; n.setSelectionRange(l, l); } catch (e) {} } } }
 }
 function stepCap(id) {
@@ -329,7 +369,7 @@ function stepCap(id) {
   if (id === 'router') { const p = R().profile; return p ? (p.confidence === 'exact' ? 'Supported' : p.confidence === 'family' ? 'Similar routers work' : p.confidence === 'generic' ? 'Generic mode' : 'Not supported') : ''; }
   if (id === 'interfaces') { const w = d.interfaces.find(x => x.primary) || d.interfaces.find(x => x.role === 'wan'); return [w ? w.label || w.name : 'No internet link', lanSegs().map(x => x.name).join(', ')].filter(Boolean).join(' · '); }
   if (id === 'storage') { const c = cand(); return c ? `${c.label}, ${PRESET[d.storage.preset][1]}` : ''; }
-  if (id === 'features') { const on = Object.entries(d.features).filter(([k, v]) => v && caps(k).ok).length; return `${on} on`; }
+  if (id === 'features') { const on = Object.entries(d.features).filter(([k, v]) => v && avail(k)).length; return `${on} on`; }
   if (id === 'privacy') return d.server.auth === 'luci' ? 'Router login' : W.pw.length >= 10 ? 'Password set' : rerun() && !W.pw ? 'Password unchanged' : 'Password not set';
   return '';
 }
@@ -356,21 +396,30 @@ function summaryText() {
   const c = (W.report && W.report.checks) || [], n = s => c.filter(x => x.status === s).length;
   return [`${plural(n('ok'), 'working')}`, n('degraded') && `${n('degraded')} limited`, n('unavailable') && `${n('unavailable')} not available`].filter(Boolean).join(', ');
 }
-/* one row per check that needs attention; the working checks of a group share one row (its first check), the rest are in Details */
-function checkRows(checks) {
-  const rows = [], byG = {};
-  checks.forEach(c => (byG[c.group] = byG[c.group] || []).push(c));
-  const gs = Object.keys(byG).sort((a, b) => (GROUP_ORDER.indexOf(a) + 99) % 99 - (GROUP_ORDER.indexOf(b) + 99) % 99);
-  gs.forEach(g => {
-    const ok = byG[g].filter(c => c.status === 'ok');
-    byG[g].forEach(c => { if (c.status !== 'ok') rows.push({ key: c.id, st: c.status, lead: c, more: [] }); else if (c === ok[0]) rows.push({ key: c.id, st: 'ok', lead: c, more: ok.slice(1) }); });
-  });
-  return rows;
+/* the checks in sections a person recognises; each check is its own row */
+const SECT = [['Network', ['internet', 'lan', 'discovery']], ['Wi-Fi', ['wifi']], ['Traffic and DNS', ['flows', 'dns']], ['Protection and tools', ['adblock', 'actions']], ['System', ['crash', 'system', 'storage', 'web']]];
+function sections(checks) {
+  const known = new Set(SECT.flatMap(x => x[1]));
+  return SECT.map(([t, gs], i) => [t, checks.filter(c => gs.includes(c.group) || (i === SECT.length - 1 && !known.has(c.group)))
+    .sort((a, b) => GROUP_ORDER.indexOf(a.group) - GROUP_ORDER.indexOf(b.group))]).filter(x => x[1].length);
 }
-function checkRow(r) {
-  const c = r.lead, open = !!W.ui.open[r.key], f = c.fix || {}, ro = R().readonly_root;
-  const extra = r.more.length || c.detail || (c.affects && c.affects.length && r.st !== 'ok') || (f.text && (f.cmd || f.consent));
-  const inline = f.cmd && !ro ? cmd(f.cmd) : f.consent ? `<span class="hint">You choose when on the Review step.</span>` : f.text && r.st !== 'ok' && !extra ? `<span class="hint">${esc(f.text)}</span>` : '';
+function sectSum(cs) {
+  const n = s => cs.filter(c => c.status === s).length;
+  if (n('ok') === cs.length) return `<span class="ssum">${gl('ok')}All working</span>`;
+  return `<span class="ssum">${[n('degraded') && `${gl('degraded')}${n('degraded')} limited`, n('unavailable') && `${gl('unavailable')}${n('unavailable')} not available`, n('failed') && `${gl('failed')}${n('failed')} failed`].filter(Boolean).map(x => `<span>${x}</span>`).join('')}</span>`;
+}
+function instUI(c) {   // a missing package: offer to install it, keep the command as the second choice
+  const o = c.install, f = c.fix || {};
+  if (o.why === 'no_pkg_manager') return `<span class="hint">${esc(o.why_text)}</span>`;
+  const diy = f.cmd ? `<details class="diy"><summary>Or run it yourself</summary>${cmd(f.cmd)}</details>` : '';
+  if (inst().includes(o.pkg)) return `<div class="inst q"><span class="tg q">Will be installed on Apply</span><small>${esc(o.pkg)} · ${esc(pkgCost(o))}</small><button class="btn2 ghost sm" data-uninst="${esc(o.pkg)}" aria-label="Undo: do not install ${esc(o.pkg)}">Undo</button></div>`;
+  return `<div class="inst"><button class="btn2 sm" data-inst="${esc(o.pkg)}" ${o.allowed ? '' : 'disabled'} aria-describedby="is-${esc(o.pkg)}">Install</button><small id="is-${esc(o.pkg)}">${esc(o.pkg)} · ${esc(pkgCost(o))}</small>${o.allowed ? '' : `<small class="nope">${esc(o.why_text)}</small>`}</div>${diy}`;
+}
+function checkRow(c) {
+  const r = { key: c.id, st: c.status, lead: c, more: [] };
+  const open = !!W.ui.open[r.key], f = c.fix || {}, ro = R().readonly_root;
+  const extra = c.detail || (c.affects && c.affects.length && r.st !== 'ok') || (f.text && (f.cmd || f.consent || c.install));
+  const inline = c.install ? instUI(c) : f.cmd && !ro ? cmd(f.cmd) : f.consent ? `<span class="hint">You choose when on the Review step.</span>` : f.text && r.st !== 'ok' && !extra ? `<span class="hint">${esc(f.text)}</span>` : '';
   const det = open ? `<div class="dt" id="dt-${esc(r.key)}">${[c].concat(r.more).map(x => `<div>${r.more.length ? `<b>${esc(x.label)}</b>` : ''}<p>${esc(x === c && r.more.length ? x.summary : x === c ? '' : x.summary)}</p>${x.detail ? `<p>${esc(x.detail)}</p>` : ''}${x.affects && x.affects.length && x.status !== 'ok' ? `<p>Affects: ${esc(x.affects.join(', '))}.</p>` : ''}${x.fix && x.fix.text ? `<p>${esc(x.fix.text)}</p>` : ''}${x.src ? `<p class="note">Read from ${esc(x.src)}.</p>` : ''}</div>`).join('').replace(/<p><\/p>/g, '')}</div>` : '';
   return `<div class="ckr st-${r.st}">${gl(r.st)}<b class="lb">${esc(c.label)}</b><span class="sm">${esc(c.summary)}${inline}</span><span class="ac">${extra ? `<button class="btn2 ghost sm" data-det="${esc(r.key)}" aria-expanded="${open}" aria-controls="dt-${esc(r.key)}">${open ? 'Hide' : 'Details'}</button>` : ''}</span>${det}</div>`;
 }
@@ -384,19 +433,24 @@ function vRouter() {
     family: [SI.ok, 'Similar routers work', `Looks like a ${p.name || fam} router on ${rel}. Similar routers work; this exact model has not been tested.`],
     generic: [SI.slow, 'Unknown router, using generic mode', 'Everything below was detected on this router directly.'],
     unsupported: [SI.drop, 'This firmware is not supported', 'lookout will try; expect gaps. You can send a report to get it added.'] }[p.confidence || 'generic'];
-  const board = rt.board_name && rt.board_name !== 'unknown' ? `board ${rt.board_name}` : 'board not recognised';
-  const meta = [p.confidence === 'exact' ? p.name : rt.model || board, rt.release, rt.target, ram, rt.cpus ? plural(rt.cpus, 'core') : null].filter(Boolean).join(' · ');
+  const board = rt.board_name && rt.board_name !== 'unknown' ? `board ${rt.board_name}` : 'Board not recognised';
+  const facts = [['Model', p.confidence === 'exact' ? p.name : rt.model || board], ['Firmware', rt.release], ['Platform', rt.target],
+    ['Memory', [ram && ram.replace(' memory', ''), rt.cpus ? plural(rt.cpus, 'core') : null].filter(Boolean).join(', ')],
+    ['Free flash', rt.overlay_free_kb != null ? kb(rt.overlay_free_kb) : rt.readonly_root ? 'Read-only system' : 'Unknown'],
+    ['Packages', rt.pkg ? `${rt.pkg}${rt.online === false ? ', offline' : ''}` : 'No package manager']].filter(x => x[1]);
   let notes = '';
   if (r.topology === 'ap') notes += msg('', INFO, '<p><b>This router is an access point.</b> Another router connects to the internet and hands out addresses. lookout shows Wi-Fi, wired ports and devices here; internet speed, connections, DNS, ad blocking, device blocking and the map belong to the main router, so install lookout there to get them.</p>');
   if (rt.readonly_root) notes += msg('', INFO, `<p><b>Vendor firmware with a read-only system.</b> Settings are saved to <code>${esc(rt.config_path)}</code> instead of <code>/etc/config</code>. Fixes that need a package manager are not possible on this firmware.</p>`);
   if (p.confidence === 'generic' || p.confidence === 'unsupported') notes += msg('', INFO, `<p><b>Help get this router listed.</b> Run this on the router and attach the file to a “Router report” issue. Addresses, names and SSIDs are replaced before anything is written; lookout never sends a report by itself.</p><p style="margin-top:8px">${cmd('lookout doctor --report > report.json')}</p>`);
-  const bad = (r.checks || []).filter(c => c.status !== 'ok').length;
-  const hdr = r.running ? `<span class="note">${SPIN.replace('class="spin"', 'class="spin" style="display:inline-block;vertical-align:-3px;margin-right:6px"')}Checking ${r.checks.length} of ${r.total}…</span>`
-    : `<span class="count"><span>${gl('ok')}${r.checks.filter(c => c.status === 'ok').length} working</span>${bad ? `<span>${gl('degraded')}${r.checks.filter(c => c.status === 'degraded').length} limited</span><span>${gl('unavailable')}${r.checks.filter(c => c.status === 'unavailable').length} not available</span>` : ''}</span>`;
-  const rows = checkRows(r.checks || []).map(checkRow).join('') + (r.running ? '<div class="ckr sk" aria-hidden="true"><i class="c"></i><i style="width:60%"></i><i style="width:80%"></i></div>'.repeat(Math.min(4, (r.total || 20) - r.checks.length)) : '');
-  return `<section class="card2" aria-labelledby="rT"><div class="rid">${head[0]}<div><h2 id="rT">${head[1]}</h2><p class="meta">${esc(meta)}</p><p class="sub">${esc(head[2])}</p></div></div>${notes}</section>
-  <section class="card2"><div class="th"><h2>What lookout can see here</h2><div class="r"><button class="btn2 ghost" data-act="redetect" ${r.running ? 'disabled' : ''}>Run checks again</button></div></div>
-  ${hdr}<div class="ckl">${rows}</div>${r.running ? '' : `<p class="note">${r.duration_ms ? `Checked in ${(r.duration_ms / 1000).toFixed(1)} s. ` : ''}Every check runs again later under Settings → Health.</p>`}</section>`;
+  const n = s => (r.checks || []).filter(c => c.status === s).length;
+  const status = r.running ? `<span class="note run">${SPIN}Checking ${r.checks.length} of ${r.total}…</span>`
+    : `<span class="count"><span>${gl('ok')}${n('ok')} working</span>${n('degraded') ? `<span>${gl('degraded')}${n('degraded')} limited</span>` : ''}${n('unavailable') ? `<span>${gl('unavailable')}${n('unavailable')} not available</span>` : ''}</span>`;
+  const secs = sections(r.checks || []).map(([t, cs]) => `<section class="card2 sect"><div class="th"><h2>${esc(t)}</h2><div class="r">${r.running ? '' : sectSum(cs)}</div></div><div class="ckl">${cs.map(checkRow).join('')}</div></section>`).join('');
+  const sk = r.running ? `<section class="card2 sect" aria-hidden="true"><div class="ckl">${'<div class="ckr sk"><i class="c"></i><i style="width:60%"></i><i style="width:80%"></i></div>'.repeat(Math.min(4, (r.total || 20) - r.checks.length))}</div></section>` : '';
+  return `<section class="card2 rcard" aria-labelledby="rT"><div class="rid">${head[0]}<div class="rh"><h2 id="rT">${head[1]}</h2><p class="sub">${esc(head[2])}</p></div><button class="btn2 ghost sm" data-act="redetect" ${r.running ? 'disabled' : ''}>Run checks again</button></div>
+  <dl class="facts">${facts.map(([k, v]) => `<div><dt>${k}</dt><dd>${esc(v)}</dd></div>`).join('')}</dl>
+  <div class="rstat">${status}${r.running || !r.duration_ms ? '' : `<span class="note">Checked in ${(r.duration_ms / 1000).toFixed(1)} s. Every check runs again later under Settings → Health.</span>`}</div>${notes}</section>
+  ${secs}${sk}`;
 }
 
 /* ---------- step 2: interfaces ---------- */
@@ -411,7 +465,7 @@ function vIfaces() {
   // internet
   let wan;
   if (isAP()) wan = msg('', INFO, '<p><b>No internet connection on this router.</b> It is an access point, so there is no internet figure here. Wi-Fi, wired ports and devices still work.</p><p>A later version will ask which port goes to your main router.</p>');
-  else if (!I.wan.length && !manual.some(x => x.role === 'wan')) wan = msg('warn', SI.slow, '<p><b>No internet connection found.</b> Use “Add an interface manually” below and pick the device that moves when you download something.</p>');
+  else if (!I.wan.length && !manual.some(x => x.role === 'wan')) wan = msg('warn', SI.slow, '<p><b>No internet connection found.</b> In “All ports” below, pick the device that moves when you download something.</p>');
   else {
     const prim = (d.interfaces.find(x => x.role === 'wan' && x.primary) || {}).name;
     wan = `<div class="lst" role="radiogroup" aria-label="Main internet connection">${I.wan.map(w => {
@@ -437,12 +491,10 @@ function vIfaces() {
     <label class="nm" for="wf-${esc(w.name)}"><b>${esc(w.ssid)}</b><small>${esc(`${bandN(w.band)} · channel ${w.channel} · ${w.name} → ${w.segment}`)}</small></label>
     <span class="rt"><span class="tg">${esc(seg ? ROLE_T[seg.role] : 'Not counted')}</span><span class="rate">${plural(w.clients, 'device')}</span></span></div>`; }).join('')}</div><p class="note">Each Wi-Fi network follows the role of the network it bridges into.</p>`
     : `<div class="nod"><span class="sub">No Wi-Fi radios found. That is fine on a wired-only router: devices are found through the wired ports instead.</span></div>`;
-  // add manually: every network device on the router with live rates
-  const add = W.ui.add ? vNetdevs() : '';
   return `<section class="card2"><div class="th"><h2>Internet</h2></div>${wan}</section>
   <section class="card2"><div class="th"><h2>Local networks</h2></div>${lan}</section>
-  <section class="card2"><div class="th"><h2>Wi-Fi</h2>${I.wifi.length ? `<span class="note">${plural(I.wifi.length, 'network')}</span>` : ''}</div>${wifi}</section>
-  ${W.ui.add ? add : '<div><button class="btn2 ghost" data-act="addopen">+ Add an interface manually</button></div>'}`;
+  <section class="card2"><div class="th"><h2>Wi-Fi</h2>${I.wifi.length ? `<div class="r"><span class="ssum">${plural(I.wifi.length, 'network')}</span></div>` : ''}</div>${wifi}</section>
+  ${vNetdevs()}`;
 }
 function manRow(m) {
   return `<div class="lr"><span class="gl" aria-hidden="true">${INFO}</span><span class="nm"><b>${esc(m.name)} <span class="tg">added by you</span></b><small>${esc(ROLE_T[m.role] || m.role)} · saved by device name</small></span><span class="rt"><button class="btn2 ghost sm" data-unman="${esc(m.name)}">Remove</button></span></div>`;
@@ -461,11 +513,11 @@ function vNetdevs() {
         : `<select class="xsel" data-useas="${esc(x.name)}" aria-label="Use ${esc(x.name)} as"><option value="">Use as…</option><option value="wan">Internet</option><option value="lan">Main network</option><option value="guest">Guest network</option></select>`;
       return `<div class="ndr" data-nd="${esc(x.name)}"><span class="dn">${esc(x.name)}</span><span class="ds${x.up ? '' : ' down'}">${x.up ? `up${x.speed_mbps ? ` · ${x.speed_mbps} Mb/s` : ''}` : 'down'}${x.note ? ` · ${esc(x.note)}` : ''}</span>
       <span class="rr"><span class="rv">↓ ${rate(x.rx_bps)}<br>↑ ${rate(x.tx_bps)}</span><span class="bar"><b style="width:${actW(x)}%"></b></span></span><span class="na">${tag}</span></div>`; }).join('');
-  return `<section class="card2" id="ndCard"><div class="th"><h2>All network devices</h2><span class="note">live, every second</span><div class="r"><button class="btn2 ghost sm" data-act="addclose">Close</button></div></div>
-  <p class="sub">Start a download or plug in a cable and watch which row moves. Devices already in a network are labelled; use “Use as” on the others.</p>
+  return `<section class="card2" id="ndCard"><div class="th"><h2>All ports</h2><div class="r"><span class="note live"><i aria-hidden="true"></i>Live</span></div></div>
+  <p class="sub ndlead">Every network device on the router. To find a port, start a download or plug in a cable and watch which row moves. Devices already in a network are labelled; use “Use as” on the others.</p>
   <div class="ndt" role="table" aria-label="Network devices"><div class="ndr hd" role="row"><span>Device</span><span>State</span><span>Traffic</span><span style="text-align:right">Role</span></div>${rows}</div>
   ${hidden ? `<button class="lnk" data-act="showall">${W.ui.all ? 'Hide' : 'Show'} ${plural(hidden, 'system device')} (loopback, traffic shaping)</button>` : ''}
-  <form class="addf" id="addF" novalidate><input class="xin sm" id="addN" placeholder="Or type a device name, like eth2 or wan.20" autocomplete="off" spellcheck="false" aria-label="Device name" aria-describedby="addE">
+  <form class="addf" id="addF" novalidate><label class="flab" for="addN">Add one by name</label><input class="xin sm" id="addN" placeholder="eth2 or wan.20" autocomplete="off" spellcheck="false" aria-label="Device name" aria-describedby="addE">
   <select class="xsel" id="addR" aria-label="Role"><option value="lan">Main network</option><option value="guest">Guest network</option><option value="wan">Internet</option></select><button class="btn2 ghost" type="submit">Add</button></form>
   <p class="err-t" id="addE" role="alert">${esc(W.ui.addErr)}</p></section>`;
 }
@@ -530,6 +582,18 @@ function patchStorage() {   // figures arrive after the first draw: redraw, keep
 
 /* ---------- step 4: features ---------- */
 const caps = k => (W.report && W.report.caps && W.report.caps[k]) || { ok: true };
+/* package installs (plan 17.2): the router offers them, the user agrees, Apply runs them */
+const kb = n => n >= 1024 ? `${(n / 1024).toFixed(1)} MB` : `${n} KB`;
+const pkgCost = o => o && o.download_kb != null ? `${kb(o.download_kb)} download, ${kb(o.installed_kb)} on flash` : '';
+const inst = () => (W.draft && W.draft.installs) || [];
+const offers = () => { const o = {}; ((W.report && W.report.checks) || []).forEach(c => { if (c.install) o[c.install.pkg] = c.install; }); return o; };
+const installable = k => { const i = caps(k).install; return !caps(k).ok && !!(i && i.allowed); };
+const avail = k => caps(k).ok || (installable(k) && inst().includes(caps(k).install.pkg));
+function setInstall(pkg, on) {   // installing turns on what needs the package; Undo turns it off again
+  const d = W.draft; d.installs = on ? [...new Set(inst().concat(pkg))] : inst().filter(x => x !== pkg);
+  Object.keys((W.report && W.report.caps) || {}).forEach(k => { const i = caps(k).install; if (i && i.pkg === pkg && !caps(k).ok) d.features[k] = on; });
+  save();
+}
 function FEAT() {
   const c = cand(), dir = c ? c.path : 'the data folder', logOff = W.report && W.draft && W.draft.dns && W.draft.dns.source === 'dnsmasq' && !W.draft.dns.logging;
   return [
@@ -543,23 +607,29 @@ function FEAT() {
     { k: 'block_devices', t: 'Device blocking', p: 'Lets a signed-in user cut one device off the internet.', ram: 'none', cpu: 'none', fl: 'none' },
     { k: 'capture', t: 'Packet capture', p: 'Lets a signed-in user record 30 s of one device’s traffic.', ram: 'up to 8 MB while capturing', cpu: 'medium while capturing', fl: 'none' }];
 }
+const fpick = ks => ks.map(k => FEAT().find(f => f.k === k)).filter(Boolean);
+const fcount = ks => { const on = ks.filter(k => W.draft.features[k] && avail(k)).length; return `<span class="ssum">${on} of ${ks.length} on</span>`; };
 function vFeatures() {
   if (!ready()) return loadingCard('Features', 6);
   const d = W.draft, light = d.tier === 'light', ramMB = Math.round((R().ram_bytes || 0) / 2 ** 20);
   const row = f => {
-    const cp = caps(f.k), needOff = f.needs && (!d.features[f.needs] || !caps(f.needs).ok), na = !cp.ok, on = !!d.features[f.k] && !na && !needOff;
+    const cp = caps(f.k), can = installable(f.k), ins = cp.install, needOff = f.needs && (!d.features[f.needs] || !avail(f.needs)), na = !cp.ok && !can, on = !!d.features[f.k] && avail(f.k) && !needOff;
     const warnRam = on && light && /medium/.test(f.ram);
-    const fix = cp.fix && !R().readonly_root ? cmd(cp.fix) : cp.fix_text ? esc(cp.fix_text) : '';
+    const fix = ins ? esc(ins.why_text || '') : cp.fix && !R().readonly_root ? cmd(cp.fix) : cp.fix_text ? esc(cp.fix_text) : '';
+    const instT = can ? `<div class="why inst-w" id="fw-${f.k}">${INFO}<span>${on ? `Installs <b>${esc(ins.pkg)}</b> on Apply: ${esc(pkgCost(ins))}. Nothing restarts.` : `Needs ${esc(ins.pkg)}, which is not installed. Turning this on installs it on Apply: ${esc(pkgCost(ins))}.`}</span></div>` : '';
     return `<div class="ft${na ? ' na' : ''}"><div class="fh"><b id="ft-${f.k}">${esc(f.t)}</b><p>${esc(f.p)}</p>
       <span class="cost"><span>Memory <em>${esc(f.ram)}</em></span><span>CPU <em>${esc(f.cpu)}</em></span><span>Writes <em>${esc(f.fl)}</em></span></span></div>
-      <label class="sw"><input type="checkbox" data-feat="${f.k}" ${on ? 'checked' : ''} ${na || needOff ? 'disabled' : ''} aria-labelledby="ft-${f.k}" aria-describedby="${na || needOff || warnRam ? `fw-${f.k}` : ''}"><i></i></label>
-      ${na ? `<div class="why" id="fw-${f.k}">${SI.off}<span>Not available here. ${esc(cp.why || 'This router cannot provide it.')}${fix ? `<br>${fix}` : ''}</span></div>` : needOff ? `<div class="why" id="fw-${f.k}">${SI.off}<span>Needs DNS activity.</span></div>` : ''}
+      <label class="sw"><input type="checkbox" data-feat="${f.k}" ${on ? 'checked' : ''} ${na || needOff ? 'disabled' : ''} aria-labelledby="ft-${f.k}" aria-describedby="${na || needOff || warnRam || can ? `fw-${f.k}` : ''}"><i></i></label>
+      ${instT}${na ? `<div class="why" id="fw-${f.k}">${SI.off}<span>Not available here. ${esc(cp.why || 'This router cannot provide it.')}${fix ? `<br>${fix}` : ''}</span></div>` : needOff ? `<div class="why" id="fw-${f.k}">${SI.off}<span>Needs DNS activity.</span></div>` : ''}
       ${warnRam ? `<div class="why" id="fw-${f.k}">${SI.slow}<span>This router has ${ramMB} MB of memory. With this on, lookout may be restarted when memory runs short.</span></div>` : ''}</div>`;
   };
   return `${light ? msg('', INFO, `<p><b>Light mode.</b> This router has ${ramMB} MB of memory and a slow processor, so the map and insights start off, devices are sampled every 5 s instead of 2 s, and history keeps 7 days.</p>`) : ''}
-  <section class="card2"><div class="th"><h2>Always on</h2></div><div class="ft"><div class="fh"><b>Traffic, devices and Wi-Fi health</b><p>The dashboard itself.</p><span class="cost"><span>Memory <em>low</em></span><span>CPU <em>low</em></span><span>Writes <em>history saves</em></span></span></div><span class="fx">Always on</span></div></section>
-  <section class="card2"><div class="th"><h2>Optional</h2></div><div>${FEAT().map(row).join('')}</div></section>
-  <section class="card2"><div class="th"><h2>After setup</h2></div><div>
+  <section class="card2"><div class="th"><h2>What you see</h2><div class="r">${fcount(['dns', 'per_device_domains', 'insights', 'geo_map', 'mdns'])}</div></div><div>
+    <div class="ft"><div class="fh"><b>Traffic, devices and Wi-Fi health</b><p>The dashboard itself.</p><span class="cost"><span>Memory <em>low</em></span><span>CPU <em>low</em></span><span>Writes <em>history saves</em></span></span></div><span class="fx">Always on</span></div>
+    ${fpick(['dns', 'per_device_domains', 'insights', 'geo_map', 'mdns']).map(row).join('')}</div></section>
+  <section class="card2"><div class="th"><h2>Protection</h2><div class="r">${fcount(['adblock', 'block_devices'])}</div></div><div>${fpick(['adblock', 'block_devices']).map(row).join('')}</div></section>
+  <section class="card2"><div class="th"><h2>Troubleshooting</h2><div class="r">${fcount(['blackbox', 'capture'])}</div></div><div>${fpick(['blackbox', 'capture']).map(row).join('')}</div></section>
+  <section class="card2"><div class="th"><h2>Later</h2></div><div>
     <div class="ft"><div class="fh"><b>Cloud sync</b><p>Off. Nothing leaves this router. Add a destination later in Settings → Cloud sync.</p></div><span class="fx">Later</span></div>
     <div class="ft"><div class="fh"><b>Remote access</b><p>Reach the dashboard from outside your home. Set up later in Settings → Remote access.</p></div><span class="fx">Later</span></div></div></section>`;
 }
@@ -615,8 +685,8 @@ function vReview() {
   const wanT = isAP() ? 'None: this router is an access point' : wan.length ? wan.map(w => { const x = I.wan.find(y => y.name === w.name); return `${w.label || w.name}${x ? ` (${x.kind})` : ' (added by you)'}${wan.length > 1 && w.primary ? ', main' : ''}`; }).join(', ') : 'Not chosen';
   const wifiN = d.wifi.filter(w => !w.ignore).length;
   const c = cand();
-  const fOn = FEAT().filter(f => d.features[f.k] && caps(f.k).ok), fOff = FEAT().filter(f => !d.features[f.k] && caps(f.k).ok);
-  const na = FEAT().filter(f => !caps(f.k).ok);
+  const fOn = FEAT().filter(f => d.features[f.k] && avail(f.k)), fOff = FEAT().filter(f => !fOn.some(x => x.k === f.k) && (caps(f.k).ok || installable(f.k)));
+  const na = FEAT().filter(f => !caps(f.k).ok && !installable(f.k));
   const routerT = `${p.confidence === 'exact' ? p.name : rt.model || 'Unknown router'} · ${{ exact: 'supported, tested', family: 'similar routers work', generic: 'generic mode', unsupported: 'not supported' }[p.confidence] || ''}`;
   const rows = [['Router', routerT, null], ['Internet', wanT, 'interfaces'], ['Networks', `${lanSegs().map(x => x.name).join(', ')}${I.wifi.length ? ` · ${plural(wifiN, 'Wi-Fi network')}` : ''}`, 'interfaces'],
     ['Storage', c ? `${c.label}, ${PRESET[d.storage.preset][1]}` : '', 'storage'], ['Features', `${fOn.length} on, ${fOff.length} off${fOn.length ? `: ${fOn.map(f => f.t.split(' ').map(w => /^[A-Z]{2,}/.test(w) ? w : w.toLowerCase()).join(' ')).join(', ')}` : ''}`, 'features'],
@@ -634,9 +704,9 @@ function vReview() {
       <div class="opts" role="radiogroup" aria-label="When to restart dnsmasq">${[['now', 'Now'], ['04:00', 'Tonight at 4 AM'], ['never', 'Not now']].map(([v, t]) => `<label class="opt${W.dnsWhen === v ? ' on' : ''}"><input type="radio" class="rb" name="dnsw" value="${v}" ${W.dnsWhen === v ? 'checked' : ''}><span class="ot"><b>${t}</b></span></label>`).join('')}</div>
       ${W.dnsWhen === 'never' ? '<p class="note">The DNS card will say “Query logging is off” and offer the same choice later.</p>' : ''}</div></section>` : ''}`;
   }
-  return `<section class="card2"><div class="kv rv">${rows.map(([k, v, s]) => `<div><span class="k">${k}</span><span class="v">${esc(v)}</span>${s ? `<button class="btn2 ghost sm" data-go="${s}" aria-label="Edit ${k.toLowerCase()}">Edit</button>` : ''}</div>`).join('')}</div></section>
-  ${na.length ? `<section class="card2"><div class="th"><h2>Not available here</h2></div><ul class="bl">${na.map(f => `<li>${SI.off}<span>${esc(f.t)}<small>${esc(caps(f.k).why || '')}</small></span></li>`).join('')}</ul></section>` : ''}
-  ${plan}`;
+  return `<div class="rvg"><div class="rvc"><section class="card2"><div class="th"><h2>Your settings</h2></div><div class="kv rv">${rows.map(([k, v, s]) => `<div><span class="k">${k}</span><span class="v">${esc(v)}</span>${s ? `<button class="btn2 ghost sm" data-go="${s}" aria-label="Edit ${k.toLowerCase()}">Edit</button>` : '<span class="nb"></span>'}</div>`).join('')}</div></section>
+  ${na.length ? `<section class="card2"><div class="th"><h2>Not available here</h2></div><ul class="bl">${na.map(f => `<li>${SI.off}<span>${esc(f.t)}<small>${esc(caps(f.k).why || '')}</small></span></li>`).join('')}</ul></section>` : ''}</div>
+  <div class="rvc">${plan}</div></div>`;
 }
 const RUNI = { ok: () => SI.ok, failed: () => SI.drop, running: () => SPIN, pending: () => '<span class="pend"></span>', skipped: () => SI.off, scheduled: () => SI.off };
 function vApply() {
@@ -657,7 +727,7 @@ async function pollApply(retry) {
   try {
     const r = retry ? await call('apply', { job: W.job, retry: true }) : await call('apply', null, `?job=${encodeURIComponent(W.job)}`);
     W.run = r; render();
-    if (r.done && r.ok) { W.applied = true; save(); setTimeout(() => { go('firstdata'); pollFirst(); }, 700); return; }
+    if (r.done && r.ok) { W.applied = true; save(); detect(false); setTimeout(() => { go('firstdata'); pollFirst(); }, 700); return; }
     if (!r.done) setTimeout(() => pollApply(), 500);
   } catch (e) { setTimeout(() => pollApply(), 1500); }
 }
@@ -674,10 +744,13 @@ function vFirst() {
   const f = W.first, c = cand();
   const item = (t, x) => {
     if (!x) return `<div>${SPIN}<span><b>${esc(t)}</b></span></div>`;
-    const ic = x.ok ? SI.ok : x.ok === null ? SI.off : /query logging/.test(x.value || '') ? SI.slow : SPIN;
-    return `<div>${ic}<span><b>${esc(t)}</b><small>${esc(x.value || '')}${x.ok === false && !/query logging/.test(x.value || '') ? '…' : ''}</small>${x.hint ? `<small>${esc(x.hint)} <a class="lnk" href="./">Open the dashboard’s Health page</a></small>` : ''}</span></div>`;
+    const wait = x.ok === false && !x.failed && !/query logging/.test(x.value || '');
+    const ic = x.ok ? SI.ok : x.ok === null ? SI.off : x.failed || /query logging/.test(x.value || '') ? SI.slow : SPIN;
+    return `<div>${ic}<span><b>${esc(t)}</b><small>${esc(x.value || '')}${wait ? '…' : ''}</small>${x.hint ? `<small>${esc(x.hint)} <a class="lnk" href="./">Open the dashboard’s Health page</a></small>` : ''}</span></div>`;
   };
-  const items = f ? [['Settings', { ok: true, value: 'Saved' }], ['Internet', f.wan], ['Devices', f.devices], ['Wi-Fi', f.wifi], ['DNS', f.dns], ['Storage', f.storage], ['History', f.history]] : [];
+  const PKG_T = { 'tcpdump-mini': 'Packet capture', 'block-mount': 'USB mounting', 'ca-bundle': 'Certificates', iw: 'Wi-Fi tools' };
+  const items = f ? [['Settings', { ok: true, value: 'Saved' }], ['Internet', f.wan], ['Devices', f.devices], ['Wi-Fi', f.wifi], ['DNS', f.dns], ['Storage', f.storage], ['History', f.history]]
+    .concat((f.installs || []).map(x => [PKG_T[x.pkg] || x.pkg, x])) : [];
   const later = W.dnsWhen === '04:00' ? msg('', INFO, '<p>DNS query logging turns on tonight at 4 AM. DNS activity starts filling in after that.</p>') : W.dnsWhen === 'never' && W.draft && W.draft.features.dns ? msg('', INFO, '<p>DNS query logging is still off. Turn it on from the DNS card on the dashboard when it suits you.</p>') : '';
   return `<section class="card2"><div class="th"><h2>Checklist</h2>${f ? `<span class="note">${f.elapsed_s < 3 ? 'just started' : `${f.elapsed_s} s since apply`}</span>` : ''}</div>
   ${f ? `<div class="fdg" aria-live="polite">${items.map(([t, x]) => item(t, x)).join('')}</div>` : loadingCard('Checklist', 3)}</section>${later}
@@ -691,6 +764,9 @@ document.addEventListener('click', e => {
   const g = t.closest('[data-go]'); if (g && !g.disabled) return go(g.dataset.go);
   const dt = t.closest('[data-det]'); if (dt) { const k = dt.dataset.det; W.ui.open[k] = !W.ui.open[k]; render(); return document.querySelector(`[data-det="${CSS.escape(k)}"]`)?.focus(); }
   const rn = t.closest('[data-ren]'); if (rn) { const k = rn.dataset.ren; W.ui.rename = W.ui.rename === k ? null : k; render(); return (W.ui.rename ? $(`ren-${k}`) : document.querySelector(`[data-ren="${CSS.escape(k)}"]`))?.focus(); }
+  const ins = t.closest('[data-inst],[data-uninst]');
+  if (ins && !ins.disabled) { const pkg = ins.dataset.inst || ins.dataset.uninst, on = !!ins.dataset.inst; setInstall(pkg, on); render(); live(on ? `${pkg} will be installed when you apply.` : `${pkg} will not be installed.`);
+    return document.querySelector(`[data-${on ? 'uninst' : 'inst'}="${CSS.escape(pkg)}"]`)?.focus(); }
   const um = t.closest('[data-unman]'); if (um) { W.draft.interfaces = W.draft.interfaces.filter(i => i.name !== um.dataset.unman); W.draft.server.listen = W.draft.server.listen.filter(n => n !== um.dataset.unman); save(); return render(); }
   const a = t.closest('[data-act]'); if (!a) return;
   const k = a.dataset.act;
@@ -700,13 +776,11 @@ document.addEventListener('click', e => {
   if (k === 'reifaces') return loadIfaces();
   if (k === 'restorage') return loadStorage();
   if (k === 'replan') return loadPlan();
-  if (k === 'addopen') { W.ui.add = true; startNd(); render(); return $('addN')?.focus(); }
-  if (k === 'addclose') { W.ui.add = false; render(); return document.querySelector('[data-act="addopen"]')?.focus(); }
   if (k === 'showall') { W.ui.all = !W.ui.all; return render(); }
   if (k === 'pwshow') { W.pwShow = !W.pwShow; render(); return document.querySelector('[data-act="pwshow"]')?.focus(); }
   if (k === 'pwgen') { W.pw = genPw(); W.pwShow = true; W.pwGen = true; W.err.v = {}; render(); return $('pw')?.select(); }
   if (k === 'retry') { W.run = { ...W.run, done: false, steps: W.run.steps.map(s => s.status === 'failed' ? { ...s, status: 'running', detail: null } : s) }; render(); return pollApply(true); }
-  if (k === 'skipfail') { W.applied = true; save(); go('firstdata'); return pollFirst(); }
+  if (k === 'skipfail') { W.applied = true; save(); detect(false); go('firstdata'); return pollFirst(); }
 });
 document.addEventListener('change', e => {
   const t = e.target, d = W.draft; if (!d) return;
@@ -723,7 +797,7 @@ document.addEventListener('change', e => {
   else if (t.name === 'st') { d.storage.data_dir = t.value; const c = cand(); d.storage.mode = c.kind; if (!c.persistent) d.storage.preset = 'short'; else if (d.storage.preset === 'short' && d.tier !== 'light') d.storage.preset = 'standard';
     W.err.v = {}; save(); render(); document.querySelector(`input[name="st"][value="${CSS.escape(t.value)}"]`)?.focus(); return estimate(); }
   else if (t.name === 'ret') { d.storage.preset = t.value; save(); render(); document.querySelector(`input[name="ret"][value="${t.value}"]`)?.focus(); return estimate(); }
-  else if (t.dataset.feat) { d.features[t.dataset.feat] = t.checked; if (t.dataset.feat === 'dns' && !t.checked) d.features.per_device_domains = false; save(); render(); return document.querySelector(`[data-feat="${t.dataset.feat}"]`)?.focus(); }
+  else if (t.dataset.feat) { const k = t.dataset.feat; if (installable(k)) setInstall(caps(k).install.pkg, t.checked); else d.features[k] = t.checked; if (t.dataset.feat === 'dns' && !t.checked) d.features.per_device_domains = false; save(); render(); return document.querySelector(`[data-feat="${t.dataset.feat}"]`)?.focus(); }
   else if (t.name === 'auth') { d.server.auth = t.value; W.err.v = {}; save(); render(); return document.querySelector(`input[name="auth"][value="${t.value}"]`)?.focus(); }
   else if (t.dataset.listen) { const n = t.dataset.listen; d.server.listen = t.checked ? [...new Set(d.server.listen.concat(n))] : d.server.listen.filter(x => x !== n); W.err.v = {}; }
   else if (t.name === 'dnsw') { W.dnsWhen = t.value; save(); render(); return document.querySelector(`input[name="dnsw"][value="${CSS.escape(t.value)}"]`)?.focus(); }

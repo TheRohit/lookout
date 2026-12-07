@@ -56,15 +56,42 @@ nd-r{transition:filter .15s}
 .toast.show{opacity:1; transform:translate(-50%,0)} .toast.bad{background:#D23535; color:#fff}
 @media (prefers-reduced-motion:reduce){ *,*::before,*::after{animation:none !important; transition:none !important} }
 
-/* ---------- wizard shell: stepper left, one column of cards, sticky action bar ---------- */
+/* ---------- wizard shell ----------
+   Wide: stepper | step content | "When you apply" ledger (sticky). Review and First data drop the
+   ledger and use the full width. Below 1180px the ledger follows the content; below 900px the
+   stepper becomes the "Step n of 7" bar.
+   Type scale: step title 28/32 600 · section title 15/20 600 · row label 13/20 500 · body 13/20 ·
+   caption 12/18 · mono 12 for paths and commands only. Spacing: 8 inside a group, 16 between cards,
+   24-40 between regions. */
 .nv.su{background:var(--page); min-height:calc(100dvh - 48px); font-size:var(--fs-body); line-height:20px}
-.su .wz{max-width:1080px; margin:0 auto; padding:var(--s6) var(--gut) 0; display:grid; grid-template-columns:220px minmax(0,1fr); gap:var(--s8); align-items:start}
-.su .wmain{display:grid; gap:var(--s4); min-width:0; max-width:780px}
-.su .whead{display:grid; gap:var(--s1); padding:var(--s1) 0 var(--s2)}
-.su .whead h1{margin:0; font-size:var(--fs-head); line-height:32px; font-weight:600; letter-spacing:-.03em}
+.su .wz{max-width:1360px; margin:0 auto; padding:var(--s8) var(--gut) 0; display:grid; grid-template-columns:200px minmax(0,1fr); gap:var(--s10); align-items:start}
+.su .wmain{display:grid; grid-template-columns:minmax(0,1fr) 296px; grid-template-areas:"pbar pbar" "head ctx" "body ctx" "bar ctx"; column-gap:var(--s8); row-gap:var(--s4); min-width:0; align-items:start}
+.su .wmain.wide{grid-template-columns:minmax(0,1fr); grid-template-areas:"pbar" "head" "body" "bar"}
+.su .pbar{grid-area:pbar} .su .whead{grid-area:head} .su .wbody{grid-area:body} .su .ctx{grid-area:ctx} .su .abar{grid-area:bar}
+.su .whead{display:grid; gap:var(--s2); padding:0 0 var(--s2)}
+.su .whead h1{margin:0; font-size:var(--fs-head); line-height:32px; font-weight:600; letter-spacing:-.03em; text-wrap:balance}
 .su .whead h1:focus{outline:0}
-.su .whead .sub{font-size:14px; max-width:62ch}
+.su .whead .sub{font-size:14px; line-height:21px; max-width:64ch}
 .su .wbody{display:grid; gap:var(--s4); min-width:0}
+.su .card2 .th h2{font-size:15px; letter-spacing:-.01em}
+.su .ssum{display:inline-flex; gap:var(--s3); align-items:center; color:var(--t2); font-size:var(--fs-cap); white-space:nowrap}
+.su .ssum > span,.su .ssum{gap:6px}
+.su .ssum > span{display:inline-flex; align-items:center; gap:6px}
+.su .ssum .gl .si{width:14px; height:14px}
+/* the change ledger */
+.su .ctx{position:sticky; top:72px; min-width:0}
+.su .led{display:grid; grid-template-columns:minmax(0,1fr); gap:var(--s3); padding:var(--s5); border-radius:var(--r-card); box-shadow:inset 0 0 0 1px var(--hair-2)}
+.su .ledh{display:flex; align-items:baseline; justify-content:space-between; gap:var(--s2)}
+.su .led h2{margin:0; font-size:15px; line-height:20px; font-weight:600; letter-spacing:-.01em}
+.su .ledl{list-style:none; margin:0; padding:0; display:grid; grid-template-columns:minmax(0,1fr); counter-reset:led; min-width:0}
+.su .ledl li{position:relative; display:grid; grid-template-columns:minmax(0,1fr); gap:1px; min-width:0; padding:var(--s2) 0 var(--s2) var(--s6); border-top:1px solid var(--hair); counter-increment:led; color:var(--t2)}
+.su .ledl li:first-child{border-top:0}
+.su .ledl li::before{content:counter(led); position:absolute; left:0; top:var(--s2); width:16px; text-align:right; color:var(--t3); font-size:var(--fs-cap); font-variant-numeric:tabular-nums}
+.su .ledl li > span{color:var(--t1)}
+.su .ledl li small{color:var(--t3); font-size:var(--fs-cap); line-height:18px; overflow-wrap:anywhere}
+.su .ledl li small.mono{font-family:var(--mono); font-size:11.5px}
+.su .ledl li.here::after{content:""; position:absolute; left:-21px; top:10px; bottom:10px; width:2px; border-radius:2px; background:var(--blue)}
+.su .ledl li.here > span{font-weight:500}
 /* stepper */
 .su .stepper{position:sticky; top:72px}
 .su .stepper ol{list-style:none; margin:0; padding:0; display:grid; gap:2px}
@@ -112,7 +139,7 @@ nd-r{transition:filter .15s}
 .su .msgx .act{margin-top:var(--s2); display:flex; gap:var(--s2); flex-wrap:wrap}
 .su .lnk{color:var(--t1); font-weight:500; text-decoration:underline; text-decoration-color:var(--hair-2); text-underline-offset:3px; border-radius:4px}
 .su .lnk:hover{text-decoration-color:currentColor}
-.su button.lnk{border:0; background:none; padding:0; font:inherit; cursor:pointer}
+.su button.lnk{border:0; background:none; padding:0; font:inherit; cursor:pointer; align-self:flex-start; text-align:start}
 .su .err-t{color:var(--red-t); font-size:var(--fs-cap); line-height:18px; margin:0}
 .su .err-t:empty{display:none}
 /* copyable command */
@@ -166,14 +193,21 @@ nd-r{transition:filter .15s}
 .su .grp{display:grid; gap:var(--s2)}
 .su .grp > h3{margin:0; font-size:var(--fs-cap); line-height:16px; font-weight:600; color:var(--t3); text-transform:none; letter-spacing:0}
 
-/* step 1: router card and checks */
-.su .rid{display:grid; grid-template-columns:28px minmax(0,1fr); gap:var(--s3); align-items:start}
+/* step 1: router card, facts, check sections */
+.su .rid{display:grid; grid-template-columns:28px minmax(0,1fr) auto; gap:var(--s3); align-items:start}
 .su .rid .si{width:28px; height:28px}
 .su .rid h2{margin:0; font-size:18px; line-height:26px; font-weight:600; letter-spacing:-.015em}
 .su .rid p{margin:0}
-.su .rid .meta{color:var(--t1); margin-top:2px}
+.su .rid .sub{margin-top:2px}
+.su .facts{margin:0; display:grid; grid-template-columns:repeat(3,minmax(0,1fr)); gap:var(--s3) var(--s4); padding:var(--s4); border-radius:var(--r-in); background:var(--inset)}
+.su .facts div{min-width:0}
+.su .facts dt{color:var(--t3); font-size:var(--fs-cap); line-height:18px}
+.su .facts dd{margin:0; color:var(--t1); font-weight:500; overflow-wrap:anywhere}
+.su .rstat{display:flex; flex-wrap:wrap; gap:var(--s1) var(--s5); align-items:center; justify-content:space-between}
+.su .note.run{display:inline-flex; gap:var(--s2); align-items:center}
+.su .sect{gap:var(--s2)}
 .su .ckl{display:grid}
-.su .ckr{display:grid; grid-template-columns:18px 150px minmax(0,1fr) auto; column-gap:var(--s3); row-gap:6px; align-items:start; padding:10px 0; border-top:1px solid var(--hair)}
+.su .ckr{display:grid; grid-template-columns:18px 168px minmax(0,1fr) 76px; column-gap:var(--s3); row-gap:6px; align-items:start; padding:10px 0; border-top:1px solid var(--hair)}
 .su .ckr:first-child{border-top:0}
 .su .ckr > .gl{margin-top:2px}
 .su .ckr .lb{font-weight:500}
@@ -181,12 +215,24 @@ nd-r{transition:filter .15s}
 .su .ckr .sm .cmd{margin-top:6px; display:flex; width:max-content}
 .su .ckr .sm .hint{display:block; color:var(--t3); font-size:var(--fs-cap); line-height:18px; margin-top:2px}
 .su .ckr .ac{display:flex; gap:var(--s2); justify-content:flex-end}
+.su .ckr .sm{max-width:62ch}
+/* install offer inside a check row */
+.su .inst{display:flex; flex-wrap:wrap; align-items:center; gap:var(--s1) var(--s3); margin-top:var(--s2)}
+.su .inst small{color:var(--t2); font-size:var(--fs-cap); line-height:18px}
+.su .inst small.nope{flex-basis:100%; color:var(--t2)}
+.su .inst .btn2[disabled]{opacity:.45}
+.su .tg.q{background:color-mix(in srgb, var(--blue) 14%, var(--tile)); color:var(--t1)}
+.su .btn2.sm:not(.ghost){height:28px; padding:0 14px; font-size:var(--fs-cap); align-self:auto}
+.su details.diy{margin-top:var(--s2)}
+.su details.diy summary{cursor:pointer; width:max-content; color:var(--t3); font-size:var(--fs-cap); line-height:18px; border-radius:4px}
+.su details.diy summary:hover{color:var(--t2)}
+.su details.diy .cmd{margin-top:6px; display:flex; width:max-content; max-width:100%}
 .su .ckr .dt{grid-column:2 / -1; display:grid; gap:var(--s2); background:var(--inset); border-radius:var(--r-in); padding:var(--s3) var(--s4); margin-top:2px}
 .su .ckr .dt > div{display:grid; gap:2px}
 .su .ckr .dt b{font-weight:500}
 .su .ckr .dt p{margin:0; color:var(--t2)}
 .su .ckr .dt .note{color:var(--t3)}
-.su .ckr.sk{grid-template-columns:18px 150px minmax(0,1fr); align-items:center}
+.su .ckr.sk{grid-template-columns:18px 168px minmax(0,1fr); align-items:center}
 .su .sk i{display:block; height:10px; border-radius:999px; background:var(--track); animation:supulse 1.2s ease-in-out infinite}
 .su .sk i.c{width:16px; height:16px; border-radius:50%}
 @keyframes supulse{50%{opacity:.45}}
@@ -205,7 +251,12 @@ nd-r{transition:filter .15s}
 .su .ndr .bar b{display:block; height:100%; width:0; border-radius:999px; background:var(--cat-1); transition:width .6s ease}
 .su .ndr .na{display:flex; justify-content:flex-end; align-items:center; gap:var(--s2); min-width:0}
 .su .ndr .na .tg{max-width:100%; overflow:hidden; text-overflow:ellipsis}
-.su .addf{display:grid; grid-template-columns:minmax(0,1fr) auto auto; gap:var(--s2); align-items:center}
+.su .addf{display:grid; grid-template-columns:auto minmax(0,1fr) auto auto; gap:var(--s2) var(--s3); align-items:center; padding-top:var(--s3); border-top:1px solid var(--hair)}
+.su .note.live{display:inline-flex; align-items:center; gap:6px}
+.su .note.live i{width:6px; height:6px; border-radius:50%; background:var(--ok); animation:supulse 1.6s ease-in-out infinite}
+.su .sub.ndlead{max-width:68ch}
+.su .ft .why b{font-weight:500; color:var(--t1)}
+.su .ft .why .ic{width:16px; height:16px; margin-top:1px}
 
 /* step 3: options */
 .su .opts{display:grid; gap:var(--s2)}
@@ -250,7 +301,10 @@ nd-r{transition:filter .15s}
 .su .pwr .btn2{align-self:auto; height:40px}
 .su .stmt{font-size:15px; line-height:23px; color:var(--t1); margin:0; text-wrap:pretty}
 
-/* step 6 */
+/* step 6: settings on the left, what happens on the right */
+.su .rvg{display:grid; grid-template-columns:minmax(0,1fr) minmax(0,1fr); gap:var(--s4); align-items:start}
+.su .rvc{display:grid; gap:var(--s4); min-width:0}
+.su .kv.rv .nb{width:46px; flex:none}
 .su .kv.rv > div{min-height:48px; align-items:center}
 .su .kv.rv .k{min-width:84px}
 .su .kv.rv .v{flex:1; text-align:left; white-space:normal; overflow:visible; color:var(--t1)}
@@ -262,15 +316,17 @@ nd-r{transition:filter .15s}
 .su .bl li small{display:block; color:var(--t2); font-size:var(--fs-cap); line-height:18px}
 .su .bl li .err-t{margin-top:2px}
 .su .ask{display:grid; gap:var(--s3)}
-.su .ask .opts{grid-template-columns:repeat(3,minmax(0,1fr))}
+.su .ask .opts{display:flex; flex-wrap:wrap}
+.su .ask .opt{flex:1 1 auto}
+.su .ask .opt b{white-space:nowrap}
 .su .ask .opt{grid-template-columns:18px minmax(0,1fr); align-items:center}
 .su details.cfg summary{cursor:pointer; color:var(--t2); font-weight:500; border-radius:4px; width:max-content}
 .su details.cfg pre{margin:var(--s3) 0 0; padding:var(--s3) var(--s4); background:var(--inset); border-radius:var(--r-in); font:12px/18px var(--mono); color:var(--t1); overflow:auto; max-height:320px; white-space:pre}
 
 /* step 7 */
-.su .fdg{display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); gap:0 var(--s6)}
+.su .fdg{display:grid; grid-template-columns:repeat(3,minmax(0,1fr)); gap:0 var(--s6)}
 .su .fdg > div{display:grid; grid-template-columns:18px minmax(0,1fr); gap:var(--s3); align-items:start; padding:var(--s3) 0; border-top:1px solid var(--hair)}
-.su .fdg > div:nth-child(-n+2){border-top:0}
+.su .fdg > div:nth-child(-n+3){border-top:0}
 .su .fdg > div > :first-child{margin-top:2px}
 .su .fdg b{font-weight:500; display:block}
 .su .fdg small{display:block; color:var(--t2); font-size:var(--fs-cap); line-height:18px}
@@ -283,16 +339,25 @@ nd-r{transition:filter .15s}
 .su .claim .btn2{justify-self:stretch; height:40px; align-self:auto}
 .su .claim .msgx{font-size:var(--fs-body)}
 
+/* ---------- medium: the ledger follows the step ---------- */
+@media (max-width:1180px){
+  .su .wmain{grid-template-columns:minmax(0,1fr); grid-template-areas:"pbar" "head" "body" "ctx" "bar"}
+  .su .ctx{position:static}
+  .su .rvg{grid-template-columns:minmax(0,1fr)}
+  .su .fdg{grid-template-columns:repeat(2,minmax(0,1fr))}
+  .su .fdg > div:nth-child(3){border-top:1px solid var(--hair)}
+  .su .ledl li.here::after{left:-12px}
+}
 /* ---------- phone ---------- */
 @media (max-width:900px){
   .su .wz{grid-template-columns:minmax(0,1fr); gap:0; padding-top:0}
+  .su .wmain,.su .wmain.wide{column-gap:0}
   .su .stepper{display:none}
   .su .pbar{display:grid; gap:var(--s2); position:sticky; top:48px; z-index:15; background:var(--page); padding:var(--s3) 0 var(--s3); margin-bottom:var(--s1)}
   .su .pbar .pbt{display:flex; justify-content:space-between; gap:var(--s3); color:var(--t2); font-size:var(--fs-cap); font-weight:500}
   .su .pbar .pbt span:last-child{color:var(--t3); font-weight:400}
   .su .pbar .pbg{height:4px; border-radius:999px; background:var(--track); overflow:hidden}
   .su .pbar .pbg b{display:block; height:100%; background:var(--t1); border-radius:999px; transition:width .25s}
-  .su .wmain{max-width:none}
   .su .abar{margin:var(--s2) calc(var(--gut) * -1) 0; padding:var(--s3) var(--gut) calc(var(--s3) + var(--sab)); background:var(--page); box-shadow:0 -1px 0 var(--hair)}
   .su .abar .btn2{flex:1 1 0; justify-content:center}
   .su .abar .sp{display:none}
@@ -322,6 +387,14 @@ nd-r{transition:filter .15s}
   .su .pwr .btn2{justify-self:stretch}
   .su .fdg{grid-template-columns:minmax(0,1fr)}
   .su .fdg > div:nth-child(2){border-top:1px solid var(--hair)}
+  .su .facts{grid-template-columns:repeat(2,minmax(0,1fr)); padding:var(--s3)}
+  .su .rid{grid-template-columns:28px minmax(0,1fr)}
+  .su .rid > .btn2{grid-column:1 / -1; justify-self:start}
+  .su .ckr{grid-template-columns:18px minmax(0,1fr) auto}
+  .su .addf{grid-template-columns:minmax(0,1fr) auto}
+  .su .addf .flab{grid-column:1 / -1}
+  .su .led{padding:var(--s4)}
+  .su .ssum{white-space:normal; flex-wrap:wrap; justify-content:flex-end}
   .su .xin,.su .xsel{font-size:16px}
   .su .claim{place-items:start center; padding-top:var(--s6)}
   .su .claim .card2{padding:var(--s5) var(--s4) var(--s4)}

@@ -8,13 +8,24 @@
 
 Every response shape here is what www/setup.js expects; the choices the plan left open are listed
 at the top of setup.js. The setup code for every scenario is SETUP_CODE below. MOCK_APPLY=fail
-makes the map download fail during apply, to show the partial-failure screen."""
+makes the map download fail during apply, to show the partial-failure screen. MOCK_INSTALL=fail makes
+the first package install fail. MOCK_PKG=offline or MOCK_PKG=full turns the Install button off (no
+internet, or too little free flash). MOCK_USB=unmounted: the stick has no mount entry (offers block-mount)."""
 import json, os, random, time, secrets
 
 SETUP_CODE = '7KQ2M9XD4WFPR3TZH8CNV6JEP2'      # 128 bits as 26 Crockford base32 characters
 PRETTY_CODE = '7kq2m-9xd4w-fpr3t-zh8cn-v6jep2'
 LIMIT_N, LIMIT_WINDOW, LIMIT_PAUSE = 5, 60, 60
 MB, GB = 1 << 20, 1 << 30
+
+# Packages lookout may install, after the user agrees (plan 17.2: consented, sizes from the package
+# manager's own dry run, run through the root command spool from this fixed list; no user text
+# reaches a shell). Sizes in KB as `apk add --simulate` / `opkg info` would report them.
+INSTALL_ALLOW = ('tcpdump-mini', 'iw', 'ca-bundle', 'block-mount')
+PKG = {'tcpdump-mini': {'download_kb': 180, 'installed_kb': 420, 'restarts': [], 'version': '4.99.5-r1'},
+       'iw':           {'download_kb': 46,  'installed_kb': 120, 'restarts': [], 'version': '6.9-r1'},
+       'ca-bundle':    {'download_kb': 132, 'installed_kb': 236, 'restarts': [], 'version': '20240203-r1'},
+       'block-mount':  {'download_kb': 28,  'installed_kb': 76,  'restarts': [], 'version': '2024.07.14-r1'}}
 
 def ck(id, group, status, label, summary, why=None, fix=None, affects=None, src=None, detail=None):
     c = {'id': id, 'group': group, 'status': status, 'label': label, 'summary': summary, 'affects': affects or []}
@@ -28,7 +39,7 @@ def ck(id, group, status, label, summary, why=None, fix=None, affects=None, src=
 def jio():
     router = {'board_name': 'jiorouter,ax6000-jidu6101', 'model': 'JioRouter AX6000 JIDU6101', 'release': 'OpenWrt 25.12.6',
               'target': 'mediatek/filogic', 'kernel': '6.12.48', 'ram_bytes': 520093696, 'cpus': 4,
-              'firmware': 'openwrt', 'pkg': 'apk', 'readonly_root': False, 'config_path': '/etc/config/lookout',
+              'firmware': 'openwrt', 'pkg': 'apk', 'readonly_root': False, 'config_path': '/etc/config/lookout', 'overlay_free_kb': 59392,
               'profile': {'id': 'jiorouter-ax6000-jidu6101', 'name': 'JioRouter AX6000 (JIDU6101)', 'confidence': 'exact',
                           'matched_by': 'board_name', 'tested': ['OpenWrt 25.12.6'], 'lookout': '1.0'}}
     checks = [
@@ -52,7 +63,7 @@ def jio():
         ck('adblock.engine', 'adblock', 'ok', 'Ad blocker', 'Can block with a dnsmasq hosts file.'),
         ck('fw.block', 'actions', 'ok', 'Device blocking', 'nftables (fw4) found. lookout adds its own table only when you block a device.'),
         ck('capture.tool', 'actions', 'unavailable', 'Packet capture', 'Packet capture needs tcpdump, which is not installed.', why='tcpdump_missing',
-           fix={'text': 'Install it, then run the checks again.', 'cmd': 'apk add tcpdump-mini'}, affects=['Device page: Capture']),
+           fix={'text': 'lookout can install tcpdump-mini for you when you apply, or you can run the command yourself.', 'cmd': 'apk add tcpdump-mini', 'pkg': 'tcpdump-mini'}, affects=['Device page: Capture']),
         ck('mdns.socket', 'discovery', 'ok', 'Device discovery', 'Can ask devices for their names on br-lan.'),
         ck('crash.pstore', 'crash', 'ok', 'Crash records', 'Crash records survive a restart (ramoops).'),
         ck('sys.ram', 'system', 'ok', 'Memory', '496 MB of memory and 4 cores: full mode.'),
@@ -86,7 +97,7 @@ def jio():
 def ap():
     router = {'board_name': 'xiaomi,mi-router-ax3000t', 'model': 'Xiaomi Mi Router AX3000T', 'release': 'OpenWrt 24.10.4',
               'target': 'mediatek/filogic', 'kernel': '6.6.93', 'ram_bytes': 254803968, 'cpus': 2,
-              'firmware': 'openwrt', 'pkg': 'opkg', 'readonly_root': False, 'config_path': '/etc/config/lookout',
+              'firmware': 'openwrt', 'pkg': 'opkg', 'readonly_root': False, 'config_path': '/etc/config/lookout', 'overlay_free_kb': 75776,
               'profile': {'id': None, 'name': 'MediaTek Filogic', 'confidence': 'family', 'matched_by': 'target', 'tested': [], 'lookout': None}}
     ap_why = 'Runs on the router that connects to the internet. Install lookout there to get it.'
     checks = [
@@ -125,13 +136,13 @@ def ap():
 
 def bare():
     router = {'board_name': 'unknown', 'model': None, 'release': 'OpenWrt 24.10.4', 'target': 'ramips/mt7621', 'kernel': '6.6.93',
-              'ram_bytes': 125829120, 'cpus': 2, 'firmware': 'openwrt', 'pkg': 'opkg', 'readonly_root': False, 'config_path': '/etc/config/lookout',
+              'ram_bytes': 125829120, 'cpus': 2, 'firmware': 'openwrt', 'pkg': 'opkg', 'readonly_root': False, 'config_path': '/etc/config/lookout', 'overlay_free_kb': 2150,
               'profile': {'id': 'generic', 'name': 'Generic OpenWrt', 'confidence': 'generic', 'matched_by': None, 'tested': [], 'lookout': None}}
     checks = [
         ck('wan.detect', 'internet', 'ok', 'Internet', 'DHCP on wan, address 192.168.0.23.', detail='This address is private, so this router is behind another one. Only devices connected here are visible.'),
         ck('wan.counters', 'internet', 'ok', 'Internet counters', 'Counters move on wan.'),
         ck('lan.segments', 'lan', 'degraded', 'Local networks', 'Found br-lan only. Add other networks manually if you have them.', why='one_segment',
-           fix={'text': 'Open "Add an interface manually" on the next step and watch which device moves.'}),
+           fix={'text': 'Use "All ports" on the next step and watch which device moves.'}),
         ck('hosts.neigh', 'lan', 'ok', 'Devices', '6 devices in the neighbour table.'),
         ck('hosts.leases', 'lan', 'ok', 'Device names', 'This router hands out addresses, so names come from its leases.'),
         ck('hosts.ports', 'lan', 'ok', 'Wired ports', 'Per-port counters on lan1 to lan4.'),
@@ -142,7 +153,7 @@ def bare():
         ck('adblock.engine', 'adblock', 'ok', 'Ad blocker', 'Can block with a dnsmasq hosts file.'),
         ck('fw.block', 'actions', 'ok', 'Device blocking', 'nftables (fw4) found.'),
         ck('capture.tool', 'actions', 'unavailable', 'Packet capture', 'Packet capture needs tcpdump, which is not installed.', why='tcpdump_missing',
-           fix={'text': 'Install it, then run the checks again.', 'cmd': 'opkg update && opkg install tcpdump-mini'}),
+           fix={'text': 'lookout can install tcpdump-mini for you when you apply, or you can run the command yourself.', 'cmd': 'opkg update && opkg install tcpdump-mini', 'pkg': 'tcpdump-mini'}),
         ck('mdns.socket', 'discovery', 'ok', 'Device discovery', 'Can ask devices for their names on br-lan.'),
         ck('crash.pstore', 'crash', 'unavailable', 'Crash records', 'This router keeps no crash record across restarts.', why='no_pstore', affects=['Crash black box']),
         ck('sys.ram', 'system', 'degraded', 'Memory', '120 MB of memory and a slow CPU: light mode recommended.', why='light_tier',
@@ -168,7 +179,7 @@ def bare():
 
 def airtel():
     router = {'board_name': 'rtl9607f', 'model': 'Airtel Xstream AOT5222ZY', 'release': 'Vendor firmware AOT5222ZY_R_1.3', 'target': 'realtek/rtl9607',
-              'kernel': '5.10.0', 'ram_bytes': 500170752, 'cpus': 4, 'firmware': 'vendor', 'pkg': None, 'readonly_root': True,
+              'kernel': '5.10.0', 'ram_bytes': 500170752, 'cpus': 4, 'firmware': 'vendor', 'pkg': None, 'readonly_root': True, 'overlay_free_kb': None,
               'config_path': '/tmp/app/lookout/lookout.conf',
               'profile': {'id': 'airtel_aot5222zy', 'name': 'Airtel Xstream AOT5222ZY', 'confidence': 'exact', 'matched_by': 'profile',
                           'tested': ['AOT5222ZY_R_1.3'], 'lookout': '1.0'}}
@@ -188,12 +199,12 @@ def airtel():
         ck('dns.source', 'dns', 'ok', 'DNS', 'dnsmasq query logging is already on.'),
         ck('adblock.engine', 'adblock', 'ok', 'Ad blocker', 'Can block with a dnsmasq hosts file.'),
         ck('fw.block', 'actions', 'ok', 'Device blocking', 'iptables found.'),
-        ck('capture.tool', 'actions', 'unavailable', 'Packet capture', 'Packet capture needs tcpdump.', why='tcpdump_missing', fix={'text': na}),
+        ck('capture.tool', 'actions', 'unavailable', 'Packet capture', 'Packet capture needs tcpdump, which is not installed.', why='tcpdump_missing', fix={'text': na, 'pkg': 'tcpdump-mini'}),
         ck('mdns.socket', 'discovery', 'degraded', 'Device discovery', 'The vendor mDNS service already answers; lookout will only listen.', why='listen_only'),
         ck('crash.pstore', 'crash', 'ok', 'Crash records', 'The vendor keeps the last kernel crash in flash.'),
         ck('sys.ram', 'system', 'ok', 'Memory', '477 MB of memory and 4 cores: full mode.'),
         ck('sys.clock', 'system', 'ok', 'Clock', 'Clock set by the vendor time service.'),
-        ck('sys.runtime', 'system', 'degraded', 'Downloads', 'No CA certificates, so map data cannot be downloaded. The block list comes from the vendor mirror.', why='no_ca', fix={'text': na},
+        ck('sys.runtime', 'system', 'degraded', 'Downloads', 'No CA certificates, so map data cannot be downloaded. The block list comes from the vendor mirror.', why='no_ca', fix={'text': na, 'pkg': 'ca-bundle'},
            affects=['Data map']),
         ck('storage.candidates', 'storage', 'ok', 'Storage', 'The vendor storage area at /tmp/app, 31 MB free.'),
         ck('server.port', 'web', 'ok', 'Web server', 'Listening on port 8080.'),
@@ -230,10 +241,15 @@ class Setup:
         self.sessions, self.fails, self.paused_until = set(), [], 0
         self.detect_t0 = time.time() - 60
         self.job = None
+        self.installed = set()
         self.rnd = random.Random(3)
+        if os.environ.get('MOCK_PKG') == 'full' and self.sc['router'].get('overlay_free_kb'): self.sc['router']['overlay_free_kb'] = 310
         if self.name == 'jio' and active and os.environ.get('MOCK_USB') == 'unmounted':   # stick mounted now, no fstab entry
             st = self.sc['storage'][0]; st['boot_mounted'] = False; st['recommended'] = False
-            st['warnings'] = ['Mounted now, but will not be mounted after a reboot. Fix: enable it under System, Mount Points, or install block-mount.']
+            st['warnings'] = ['Mounted now, but will not be mounted after a reboot. Install block-mount on the Your router step, or enable it under System, Mount Points.']
+            i = next(k for k, c in enumerate(self.sc['checks']) if c['id'] == 'storage.candidates')
+            self.sc['checks'][i] = ck('storage.candidates', 'storage', 'degraded', 'Storage', 'USB stick at /mnt/sda1 is mounted now, but nothing mounts it after a reboot.', why='no_block_mount',
+                                      fix={'text': 'block-mount mounts the stick at every start. lookout can install it when you apply.', 'cmd': 'apk add block-mount', 'pkg': 'block-mount'}, affects=['History after a reboot'])
 
     # status, claim
     def status(self, has_session, has_dash):
@@ -252,12 +268,38 @@ class Setup:
         return 403, {'ok': False, 'error': 'bad_token', 'left': LIMIT_N - len(self.fails)}
 
     # detect: checks arrive one by one over about 2.5 s after a refresh
+    def online(self):   # packages come from the internet: the WAN (or, on an access point, the main router) must be reachable
+        return os.environ.get('MOCK_PKG') != 'offline' and (self.sc['topology'] == 'ap' or any(w['up'] for w in self.sc['ifaces']['wan']))
+
+    def install_info(self, pkg):
+        r = self.sc['router']; free = r.get('overlay_free_kb')
+        o = {'pkg': pkg, 'allowed': False}
+        if not r.get('pkg') or r.get('readonly_root'):
+            return o | {'why': 'no_pkg_manager', 'why_text': "Can't install packages on this firmware."}
+        o |= {k: PKG[pkg][k] for k in ('download_kb', 'installed_kb', 'restarts')} if pkg in PKG else {}
+        if pkg not in INSTALL_ALLOW: return o | {'why': 'not_allowed', 'why_text': 'lookout only installs packages from its own short list.'}
+        if not self.online(): return o | {'why': 'offline', 'why_text': 'Needs an internet connection to download it, and the router is offline right now.'}
+        if free is not None and free < o['installed_kb'] + 256:
+            return o | {'why': 'no_space', 'why_text': f"Needs {o['installed_kb']} KB on flash and only {free} KB is free."}
+        return o | {'allowed': True}
+
+    def checks(self):
+        out = []
+        for c in self.sc['checks']:
+            pkg = (c.get('fix') or {}).get('pkg')
+            if pkg and pkg in self.installed:
+                c = ck(c['id'], c['group'], 'ok', c['label'], f'{pkg} is installed.', src='installed by lookout')
+            elif pkg:
+                c = dict(c, install=self.install_info(pkg))
+            out.append(c)
+        return out
+
     def detect(self, refresh):
         if refresh: self.detect_t0 = time.time()
-        checks = self.sc['checks']; n = min(len(checks), int((time.time() - self.detect_t0) / .12))
+        checks = self.checks(); n = min(len(checks), int((time.time() - self.detect_t0) / .12))
         done = n >= len(checks)
         r = {'v': 1, 'ts': int(time.time()), 'running': not done, 'duration_ms': 2100 if done else None, 'total': len(checks),
-             'router': self.sc['router'], 'topology': self.sc['topology'], 'tier': self.sc['tier'], 'checks': checks[:n]}
+             'router': self.sc['router'] | {'online': self.online()}, 'topology': self.sc['topology'], 'tier': self.sc['tier'], 'checks': checks[:n]}
         if done: r['proposal'] = self.proposal(); r['caps'] = self.caps()
         return r
 
@@ -265,7 +307,7 @@ class Setup:
     GATE = {'dns': 'dns.source', 'per_device_domains': 'dns.source', 'adblock': 'adblock.engine', 'geo_map': 'sys.runtime', 'mdns': 'mdns.socket',
             'insights': None, 'blackbox': 'crash.pstore', 'block_devices': 'fw.block', 'capture': 'capture.tool'}
     def caps(self):
-        by = {c['id']: c for c in self.sc['checks']}; ap = self.sc['topology'] == 'ap'; out = {}
+        by = {c['id']: c for c in self.checks()}; ap = self.sc['topology'] == 'ap'; out = {}
         for f, cid in self.GATE.items():
             c = by.get(cid) if cid else None
             ok = not c or c['status'] != 'unavailable'
@@ -274,12 +316,12 @@ class Setup:
             if f == 'geo_map' and ap: ok, why = False, 'Runs on the router that connects to the internet. Install lookout there to get it.'
             fx = (c or {}).get('fix', {})
             out[f] = {'ok': ok, 'why': why, 'fix': fx.get('cmd') if not ok else None, 'fix_text': fx.get('text') if not ok and not fx.get('cmd') else None}
+            if not ok and c and c.get('install'): out[f]['install'] = c['install']
         return out
 
     def proposal(self):
         s = self.sc; ap = s['topology'] == 'ap'; light = s['tier'] == 'light'
         st = next((c for c in s['storage'] if c['recommended']), s['storage'][0])
-        has = lambda cid: next((c['status'] != 'unavailable' for c in s['checks'] if c['id'] == cid), True)
         ifs = [{'name': w['name'], 'kind': 'logical', 'role': 'wan', 'primary': w['primary'], 'label': None, 'origin': 'detected'} for w in s['ifaces']['wan'] if w['up']]
         ifs += [{'name': l['name'], 'kind': 'logical', 'role': l['role'], 'origin': 'detected'} for l in s['ifaces']['lan']]
         return {'wizard_version': 1, 'topology': s['topology'], 'interfaces': ifs,
@@ -289,6 +331,7 @@ class Setup:
                 'features': {k: (v['ok'] and k in ('dns', 'mdns', 'blackbox', 'block_devices')) or (k == 'geo_map' and v['ok'] and not light) or (k == 'insights' and not light)
                              for k, v in self.caps().items()},
                 'sync': {'enabled': False},
+                'installs': [],
                 'server': {'port': 8080, 'listen': [s['ifaces']['lan'][0]['name']], 'auth': 'key'},
                 'tier': s['tier']}
 
@@ -342,10 +385,25 @@ class Setup:
         if s['topology'] != 'ap' and not any(i.get('role') == 'wan' for i in draft.get('interfaces', [])): errs.append({'field': 'interfaces', 'step': 'interfaces', 'why': 'Choose which interface connects to the internet.'})
         if not any(i.get('role') in ('lan', 'guest') for i in draft.get('interfaces', [])): errs.append({'field': 'interfaces', 'step': 'interfaces', 'why': 'Keep at least one local network.'})
         st = draft.get('storage') or {}
+        offers = {c['install']['pkg']: c['install'] for c in self.checks() if c.get('install')}
+        inst = []
+        for pkg in dict.fromkeys(draft.get('installs') or []):
+            o = offers.get(pkg)
+            if pkg not in INSTALL_ALLOW: errs.append({'field': 'installs', 'step': 'router', 'why': f'{pkg} is not on the list of packages lookout installs.'})
+            elif not o: continue   # already installed
+            elif not o['allowed']: errs.append({'field': 'installs', 'step': 'router', 'why': f"{pkg} cannot be installed: {o['why_text']}"})
+            else: inst.append(o)
+        free = s['router'].get('overlay_free_kb')
+        if inst and free is not None and sum(o['installed_kb'] for o in inst) + 256 > free:
+            errs.append({'field': 'installs', 'step': 'router', 'why': f"These packages need {sum(o['installed_kb'] for o in inst)} KB on flash and only {free} KB is free."})
         cfg = s['router']['config_path']
-        acts = [{'id': 'write_config', 'text': f'Save settings to {cfg}', 'impact': 'none outside lookout', 'consent': None},
+        acts = [{'id': 'write_config', 'text': f'Save settings to {cfg}', 'impact': 'none', 'consent': None},
                 {'id': 'data_dir', 'text': f'Create {st.get("data_dir", "the data folder")} and test a write', 'impact': 'none', 'consent': None},
                 {'id': 'password', 'text': 'Set the dashboard password and delete the setup code' if srv.get('password') or self.state != 'complete' else 'Keep the current dashboard password', 'impact': 'none', 'consent': None},
+                *[{'id': f"install:{o['pkg']}", 'kind': 'install', 'pkg': o['pkg'],
+                   'text': f"Install {o['pkg']} ({o['download_kb']} KB download, {o['installed_kb']} KB on flash)",
+                   'impact': ('restarts ' + ', '.join(o['restarts'])) if o['restarts'] else 'nothing restarts' + ('; opkg first refreshes its package lists' if s['router']['pkg'] == 'opkg' else ''),
+                   'consent': f"install:{o['pkg']}"} for o in inst],
                 {'id': 'restart', 'text': 'Restart lookout (nothing else restarts)', 'impact': 'the dashboard pauses for about 1 s', 'consent': None}]
         if f.get('block_devices') and s['router']['firmware'] == 'openwrt': acts.append({'id': 'fw_table', 'text': "Add lookout's own firewall table for device blocking", 'impact': 'none until you block a device', 'consent': 'fw_table'})
         if f.get('geo_map'): acts.append({'id': 'download_geo', 'text': 'Download map data (5 MB)', 'impact': 'uses about 5 MB of data', 'consent': 'download_geo'})
@@ -389,6 +447,13 @@ class Setup:
             if el > k * .7:
                 if s['id'] == 'download_geo' and os.environ.get('MOCK_APPLY') == 'fail' and not s.get('retried'):
                     s['status'] = 'failed'; s['detail'] = 'The download stopped: could not resolve the release server. Check the internet connection and retry.'
+                elif s['id'].startswith('install:') and os.environ.get('MOCK_INSTALL') == 'fail' and not s.get('retried'):
+                    pkg = s['id'][8:]; mgr = self.sc['router']['pkg']
+                    s['status'] = 'failed'; s['detail'] = f'{mgr} could not download {pkg}: the package server did not answer. Nothing was installed.'
+                elif s['id'].startswith('install:'):
+                    pkg = s['id'][8:]; self.installed.add(pkg)
+                    if pkg == 'block-mount': self.sc['storage'][0]['boot_mounted'] = True; self.sc['storage'][0]['warnings'] = []
+                    s['status'] = 'ok'; s['detail'] = f"{pkg} {PKG[pkg]['version']} installed, {PKG[pkg]['installed_kb']} KB."
                 else:
                     s['status'] = 'ok'; s['detail'] = DETAIL.get(s['id'])
             elif el > (k - 1) * .7: s['status'] = 'running'
@@ -412,8 +477,13 @@ class Setup:
                 'dns': {'ok': None, 'value': 'DNS runs on the main router', 'hint': None} if ap else item(6, 'First lookup: connectivitycheck.gstatic.com', 'No lookups yet. Is query logging on?', 'Waiting for the first DNS lookup') if dns_on else
                        {'ok': False, 'value': 'Waiting for query logging to be turned on', 'hint': None},
                 'storage': item(2, f'Write test passed on {where}', 'The write test has not finished.', 'Testing storage'),
-                'history': item(8, f'First history saved to {where}', None, 'Waiting for the first history save')}
+                'history': item(8, f'First history saved to {where}', None, 'Waiting for the first history save'),
+                'installs': [{'pkg': st_['id'][8:], 'ok': st_['status'] == 'ok', 'failed': st_['status'] != 'ok',
+                              'value': INSTALLED.get(st_['id'][8:], 'Installed') if st_['status'] == 'ok' else 'Not installed. Install it later from Settings → Health.'}
+                             for st_ in j.get('steps', []) if st_['id'].startswith('install:')]}
 
+INSTALLED = {'tcpdump-mini': 'tcpdump-mini installed. Capture is ready on each device page.', 'block-mount': 'block-mount installed. The USB stick now mounts at every start.',
+             'ca-bundle': 'ca-bundle installed. Downloads can be verified.', 'iw': 'iw installed. Wi-Fi details are read directly.'}
 DETAIL = {'write_config': 'Saved.', 'data_dir': 'Created; write test passed.', 'password': 'Password set; setup code deleted.', 'restart': 'Collector restarted in 0.8 s.',
           'fw_table': 'Table inet lookout added (empty).', 'download_geo': '5.1 MB, checksum verified.', 'download_adblock': '80,608 domains.', 'dns_restart': 'dnsmasq restarted; DNS was down for 0.9 s.'}
 
