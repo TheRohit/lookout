@@ -1,8 +1,9 @@
 #!/bin/sh
 # Capture a replay fixture from a router. READ-ONLY: it only reads files and runs listing
 # commands (cat, iw ... dump/info, ip ... show, ubus list/call ... status|dump|info|board|
-# get_clients, uci show, df, ping x1). It changes no setting, restarts nothing and writes only
-# into the output folder (default /tmp/lookout-capture, RAM).
+# get_clients|ipv6leases, uci show, nft list, bridge fdb show, brctl showmacs, pidof, df,
+# ping x1). It changes no setting, restarts nothing and writes only into the output folder
+# (default /tmp/lookout-capture, RAM).
 #
 #   sh capture-fixtures.sh [outdir]
 #   then on the laptop:  scp -r router:/tmp/lookout-capture tests/fixtures/<name>.raw
@@ -55,7 +56,13 @@ cmd "$OUT" "ip -6 neigh show"
 cmd "$OUT" "ip -d link show"
 cmd "$OUT" "bridge fdb show"
 for b in $(ls /sys/class/net 2>/dev/null); do
-  [ -d "/sys/class/net/$b/bridge" ] && cmd "$OUT" "ip -6 neigh show dev $b"
+  if [ -d "/sys/class/net/$b/bridge" ]; then
+    cmd "$OUT" "ip -6 neigh show dev $b"
+    # phase 5 hosts_fdb: bridge forwarding table, and port numbers of the members (brctl form)
+    cmd "$OUT" "bridge fdb show br $b"
+    cmd "$OUT" "brctl showmacs $b"
+    for p in /sys/class/net/$b/brif/*; do [ -e "$p" ] && cpf "$OUT" "/sys/class/net/${p##*/}/brport/port_no"; done
+  fi
   have ifconfig && cmd "$OUT" "ifconfig $b"
 done
 cmd "$OUT" "df -k /tmp"
@@ -66,17 +73,32 @@ cmd "$OUT" "ping -c 1 -W 1 1.1.1.1"
 if have ubus; then
   cmd "$OUT" "ubus list"
   for o in "system board" "system info" "network.interface dump" "network.device status" "network.wireless status" \
-           "dhcp ipv6leases" "luci-rpc getHostHints" "luci-rpc getDHCPLeases" "iwinfo devices"; do
+           "dhcp ipv6leases" "dhcp ipv4leases" "luci-rpc getHostHints" "luci-rpc getDHCPLeases" "iwinfo devices"; do
     cmd "$OUT" "ubus call $o"
   done
   for h in $(ubus list 'hostapd.*' 2>/dev/null); do cmd "$OUT" "ubus call $h get_clients"; cmd "$OUT" "ubus call $h get_status"; done
 fi
 if have uci; then
-  for c in network wireless dhcp firewall system lookout; do
+  for c in network wireless dhcp firewall system fstab lookout; do
     uci -q show "$c" 2>/dev/null | sed -E "s/^([^=]*\.(key|password|psk|sae_password|auth_secret|priv_key|wpa_passphrase))=.*/\1='REDACTED'/" \
       > "$OUT/cmd/$(mangle "uci -q show $c")"
   done
+  # section types only, with the real ids of anonymous sections (dnsmasq's conf-dir is named after it)
+  uci -q -X show dhcp 2>/dev/null | grep -E '^[^.=]+\.[^.=]+=' > "$OUT/cmd/$(mangle "uci -q -X show dhcp")"
 fi
+# phase 5 probes (all read-only): nftables state, dnsmasq, lease files named in UCI, SoC, sensors,
+# MediaTek WED, file system sizes of every mount (storage candidates; replay answers statvfs from df)
+if have nft; then for c in "nft list tables" "nft list flowtables" "nft list table inet lookout" "nft list set inet lookout blocked"; do cmd "$OUT" "$c"; done; fi
+cmd "$OUT" "pidof dnsmasq"
+cpf "$OUT" /proc/device-tree/compatible /sys/class/thermal/thermal_zone*/temp /sys/module/mt7915e/parameters/wed_enable \
+  /sys/module/mt7996e/parameters/wed_enable /sys/fs/pstore/dmesg-ramoops-0 /sys/fs/pstore/console-ramoops-0
+if have uci; then
+  for f in "$(uci -q get dhcp.@dnsmasq[0].leasefile)" "$(uci -q get dhcp.odhcpd.leasefile)"; do [ -n "$f" ] && cpf "$OUT" "$f"; done
+fi
+awk '{ print $2 }' /proc/mounts | sort -u | while read -r m; do
+  case "$m" in /proc*|/sys*|/dev*) ;; *) cmd "$OUT" "df -k $m" ;; esac
+done
+
 # Airtel settings service: GET only (the same read the SSH guard does every 30 min)
 if have ccctest; then
   printf 'RDMNAME config;\nREQUEST;\nSEL InternetGatewayDevice.DeviceInfo;\nGET SoftwareVersion;\nSEL InternetGatewayDevice.X_5067F0_RemoteMGMT.SSH;\nGET Type;\nGET Interface;\nGET Port;\nSEND;\n' > "$OUT/guard.ccc"

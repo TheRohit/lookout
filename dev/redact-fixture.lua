@@ -2,7 +2,8 @@
 -- Redact a raw capture (dev/capture-fixtures.sh) into a fixture that can be committed.
 --   lua dev/redact-fixture.lua <raw dir> <out dir>
 -- Replaces, consistently across every file (the same input always maps to the same output):
---   MAC addresses            -> 02:00:5e:10:xx:yy (locally administered)
+--   MAC addresses            -> 02:00:5e:10:xx:yy (locally administered), also inside DHCP client
+--                               ids (01:<mac>) and DUID-LL/LLT hex strings
 --   public IPv4              -> 203.0.113.n; CGNAT 100.64/10 -> 100.64.0.n
 --                               (private ranges, loopback and 1.1.1.1/1.0.0.1/8.8.8.8/8.8.4.4 kept)
 --   global/link-local IPv6   -> 2001:db8::/32 and fe80::n, keeping full or short notation
@@ -92,7 +93,15 @@ for _, rel in ipairs(files) do
     local i, j = d:find(l[1], 1, true)
     while i do d = d:sub(1, i - 1) .. l[2] .. d:sub(j + 1); i, j = d:find(l[1], i + #l[2], true) end
   end
-  d = d:gsub("%x%x:%x%x:%x%x:%x%x:%x%x:%x%x", mac)
+  -- MACs hidden in DHCP identifiers first: client id "01:<mac>", DUID-LL "00030001<mac hex>",
+  -- DUID-LLT "00010001<time><mac hex>" (odhcpd, dnsmasq DHCPv6, `config host` duid)
+  local M6 = "%x%x:%x%x:%x%x:%x%x:%x%x:%x%x"
+  local H12 = string.rep("%x", 12)
+  local function hexmac(h) return (mac(h:gsub("(%x%x)", "%1:"):sub(1, 17)):gsub(":", "")) end
+  d = d:gsub("%f[%x:]01:(" .. M6 .. ")%f[^%x:]", function(m) return "01:" .. mac(m) end)
+  d = d:gsub("%f[%x](00030001)(" .. H12 .. ")%f[^%x]", function(p, h) return p .. hexmac(h) end)
+  d = d:gsub("%f[%x](00010001%x%x%x%x%x%x%x%x)(" .. H12 .. ")%f[^%x]", function(p, h) return p .. hexmac(h) end)
+  d = d:gsub("%f[%x:]" .. M6 .. "%f[^%x:]", mac)   -- whole MACs only (not the tail of a client id)
   d = d:gsub("%f[%d]%d+%.%d+%.%d+%.%d+%f[^%d]", ipv4)
   d = d:gsub("[%x:]+", ipv6)
   local p = OUT .. "/" .. rel

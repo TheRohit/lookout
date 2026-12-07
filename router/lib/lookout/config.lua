@@ -15,6 +15,12 @@
 --   parse_uci_show(text) -> sections             `uci -q show <config>` output
 --   profile(id) -> profile table                 "airtel-aot5222zy" -> profiles/airtel_aot5222zy.lua
 --   detect_profile() -> id
+--   detect_wan(ifs) -> l3 device, logical    detect_lan(ifs, wan_logical) -> device, ip, mask
+--   detect_topology(ifs) -> probes/net_ubus build() result (mode, wan, wans, uplink, segments)
+--   detect_wifi() -> AP interface names
+--   Generic routers also get cfg.topology ("router" | "ap"), cfg.wans (more than one WAN, best
+--   first) and cfg.uplink (AP mode: the LAN interface holding the default route); in AP mode
+--   cfg.wan stays unset.
 --   lan_pattern(ip, mask) -> Lua pattern matching addresses in the LAN (e.g. "^10%.0%.0%.")
 --   public(cfg) -> the JSON-safe view written to config.json
 local sys = require "lookout.sys"
@@ -111,27 +117,42 @@ local function ubus_ifaces()
   return d and d.interface or nil
 end
 
+-- the WAN: the netifd interface holding the best default route (lowest metric, IPv4 before
+-- IPv6-only), else `ip route show default`. Returns l3 device, logical name.
 function M.detect_wan(ifs)
-  for _, i in ipairs(ifs or {}) do
-    for _, r in ipairs(i.route or {}) do
-      if r.target == "0.0.0.0" and r.mask == 0 and i.up then return i.l3_device or i.device, i.interface end
-    end
-  end
+  local c = require("lookout.probes.net_ubus").rank(ifs)[1]
+  if c then return c.i.l3_device or c.i.device, c.i.interface end
   local dev = sys.sh("ip route show default"):match("dev (%S+)")
   return dev
 end
 
+-- the main LAN: the logical interface "lan" when it has a private address, else the first other
+-- non-WAN interface with one, else br-lan from `ip`. Returns device, address, mask.
 function M.detect_lan(ifs, wan_logical)
+  local best
   for _, i in ipairs(ifs or {}) do
     local a = i["ipv4-address"] and i["ipv4-address"][1]
     if i.interface ~= wan_logical and a and a.address and M.private(a.address) then
-      return i.l3_device or i.device, a.address, a.mask
+      if i.interface == "lan" then best = i; break end
+      best = best or i
     end
+  end
+  if best then
+    local a = best["ipv4-address"][1]
+    return best.l3_device or best.device, a.address, a.mask
   end
   local o = sys.sh("ip -4 addr show dev br-lan")
   local ip, mask = o:match("inet (%d+%.%d+%.%d+%.%d+)/(%d+)")
   if ip then return "br-lan", ip, tonumber(mask) end
   return nil
+end
+
+-- router or access point, every WAN, the segments (probes/net_ubus.lua build(); plan 16.4, 16.12).
+-- Uses the firewall zones and DHCP pools from UCI to tell an AP's LAN uplink from a WAN.
+function M.detect_topology(ifs)
+  if not ifs then return nil end
+  local NU, U = require "lookout.probes.net_ubus", require "lookout.probes.putil"
+  return NU.build({ interface = ifs }, nil, U.uci(sys.uci_show("firewall")), U.uci(sys.uci_show("dhcp")), nil, sys.time())
 end
 
 function M.detect_wifi()
@@ -142,7 +163,10 @@ function M.detect_wifi()
     for r in pairs(w) do radios[#radios + 1] = r end
     table.sort(radios)
     for _, r in ipairs(radios) do
-      for _, i in ipairs(w[r].interfaces or {}) do if i.ifname then l[#l + 1] = i.ifname end end
+      for _, i in ipairs(w[r].interfaces or {}) do
+        local mode = type(i.config) == "table" and i.config.mode or "ap"
+        if i.ifname and mode == "ap" then l[#l + 1] = i.ifname end   -- not sta / mesh / monitor
+      end
     end
   end
   if #l == 0 then
@@ -268,10 +292,30 @@ function M.load(o)
   -- 5. auto-detection for what is still missing (generic routers)
   if not cfg.wan or not cfg.lan or not cfg.lan_ip then
     local ifs = ubus_ifaces()
-    local wan, wanl = M.detect_wan(ifs)
-    set("wan", wan, "auto")
-    local lan, ip, mask = M.detect_lan(ifs, wanl or cfg.logical_wan)
-    set("lan", lan, "auto"); set("lan_ip", ip, "auto"); set("lan_mask", mask, "auto")
+    local topo = M.detect_topology(ifs)
+    if topo then
+      set("topology", topo.mode, "auto")
+      local w = topo.wan
+      if w then set("wan", w.ifname, "auto") end
+      if #topo.wans > 1 then
+        local l = {}; for _, x in ipairs(topo.wans) do l[#l + 1] = x.ifname end
+        set("wans", l, "auto")
+      end
+      if topo.uplink then set("uplink", topo.uplink.ifname, "auto") end
+      local seg = topo.segments[1]
+      if seg and seg.ip4 and M.private(seg.ip4) then
+        set("lan", seg.ifname, "auto"); set("lan_ip", seg.ip4, "auto"); set("lan_mask", seg.mask4, "auto")
+      end
+    end
+    if not topo then
+      local wan, wanl = M.detect_wan(ifs)
+      set("wan", wan, "auto")
+      local lan, ip, mask = M.detect_lan(ifs, wanl or cfg.logical_wan)
+      set("lan", lan, "auto"); set("lan_ip", ip, "auto"); set("lan_mask", mask, "auto")
+    elseif not cfg.lan then
+      local lan, ip, mask = M.detect_lan(nil)
+      set("lan", lan, "auto"); set("lan_ip", ip, "auto"); set("lan_mask", mask, "auto")
+    end
   end
   cfg.wan = src.wan ~= "auto" and resolve(cfg.wan, cfg.wan_kind) or cfg.wan
   cfg.lan = src.lan ~= "auto" and resolve(cfg.lan, cfg.lan_kind) or cfg.lan
