@@ -129,7 +129,7 @@ function classify(d) {
 const devIcon = (d, s = 20) => d._c.brand && BRAND[d._c.brand] ? brandSvg(d._c.brand, s) : svgI(d._c.ic, s);
 
 /* ---------- state ---------- */
-const VIEWS = ['dash', 'ins', 'map', 'wifi', 'topo', 'radios', 'clients', 'flows', 'logs', 'settings'];
+const VIEWS = ['dash', 'ins', 'map', 'wifi', 'topo', 'radios', 'clients', 'flows', 'logs', 'settings', 'remote'];
 const S = { view: 'dash', range: 'd1', series: 'wan', hi: null, show: { d: true, u: true, c: true }, sel: null, md: false, fopen: false, tab: 'logs', q: '', bands: {}, rband: 'all', types: {}, status: { on: true, off: false }, caps: {} };   // bands: connection filter, key -> false when hidden
 const root = document.documentElement;
 let D = null, failCount = 0, busy = false, keyTried = false;
@@ -1006,7 +1006,7 @@ async function setSites(on) {
   drawSettings();
 }
 function drawSettings() {
-  drawAdSettings(); drawTheme(); loadRemote();
+  drawAdSettings(); drawTheme(); if (window.LK_REMOTE) window.LK_REMOTE.summary();
   const r = D.router, g = ssh(), down = g && g.ok === false, s = D.sync, bad = s && s.on && s.err, log = D.has('dns'), son = sitesOn();
   const sh = !g ? ['off', 'Not checked yet', ''] : down ? ['drop', g.iface && g.iface !== 'LAN' ? 'Switched off' : 'Not answering', '']
     : ['ok', `On for the LAN, port ${g.port || 22}${g.listening ? ', answering' : ''}`, `Checked ${ago(g.checked)}.`];
@@ -1027,31 +1027,6 @@ function drawSettings() {
   put('bNote', l.length ? plural(l.length, 'device') : '');
   put('bList', l.map(d => `<li><span class="who"><span class="sq">${devIcon(d, 16)}</span><span><span class="dm">${esc(d._c.label)}</span><small class="sen">${esc(d.mac)}</small></span></span><button class="btn2 ghost" data-dev="${esc(d.mac)}" aria-label="Open ${esc(d._c.label)} in Devices">Open</button></li>`).join(''));
   $('bList').hidden = !l.length; $('bNone').hidden = !!l.length;
-}
-
-/* ---------- Settings → Remote access: Tailscale / Cloudflare Tunnel found on the router (op=remote, read only) ---------- */
-const REMOTE = { at: 0, r: null, err: '' };
-const GUIDE = 'https://github.com/TheRohit/lookout/blob/main/docs/remote-access.md';
-function loadRemote() {
-  if (Date.now() - REMOTE.at < 30000) return drawRemote();
-  REMOTE.at = Date.now();
-  api('remote').then(r => { REMOTE.r = r; REMOTE.err = ''; drawRemote(); }, e => { REMOTE.err = e.message === 'key' ? '' : 'The router did not answer.'; drawRemote(); });
-}
-function drawRemote() {
-  const r = REMOTE.r;
-  if (!r) { if (REMOTE.err) put('sRemote', sRow('Remote access', `<span class="dimv">${esc(REMOTE.err)}</span>`)); return; }
-  const t = r.tailscale || {}, c = r.cloudflare || {};
-  const TS = { Running: ['ok', 'Connected'], NeedsLogin: ['slow', 'Needs sign-in'], NeedsMachineAuth: ['slow', 'Waiting for approval'], Stopped: ['off', 'Turned off'], Starting: ['slow', 'Starting'], NoState: ['slow', 'Starting'] };
-  const ts = !t.installed ? ['off', 'Not installed'] : !t.running ? ['drop', 'Installed, not running'] : TS[t.state] || ['slow', 'Running, state unknown'];
-  const tsTip = !t.installed ? 'Tailscale lets your own devices reach the router from anywhere, without opening a port.'
-    : [t.name && `Name ${esc(t.name)}.`, t.ip4 && `Address ${esc(t.ip4)}.`, t.version && `Tailscale ${esc(t.version)}.`, t.rss_kb && `Uses ${kb(t.rss_kb)} of memory.`, t.state === 'NeedsLogin' && 'Run tailscale up on the router to sign in.'].filter(Boolean).join(' ');
-  const n = c.connections;
-  const cf = !c.installed ? ['off', 'Not installed'] : !c.running ? ['drop', 'Installed, not running'] : n == null ? ['ok', 'Running'] : n > 0 ? ['ok', `Connected (${n} link${n === 1 ? '' : 's'})`] : ['drop', 'Running, no link to Cloudflare'];
-  const cfTip = !c.installed ? 'A Cloudflare Tunnel publishes the dashboard at your own address, behind a Cloudflare Access login.'
-    : [c.version && `cloudflared ${esc(c.version)}.`, c.rss_kb && `Uses ${kb(c.rss_kb)} of memory.`, n == null && c.running && 'Its metrics address is off, so the link count is unknown.'].filter(Boolean).join(' ');
-  put('sRemote', sRow('Tailscale', sSt(ts[0], esc(ts[1])), tsTip, 'rts')
-    + sRow('Cloudflare Tunnel', sSt(cf[0], esc(cf[1])), cfTip, 'rcf')
-    + (!t.installed && !c.installed ? `<div><span class="k"><a href="${GUIDE}" target="_blank" rel="noopener">How to set up remote access</a></span><span class="v"></span></div>` : ''));
 }
 
 /* ---------- redact (hide IPs, MACs, names, domains for screenshots) ---------- */
@@ -1101,7 +1076,7 @@ function fkey(el) {
 }
 const keep = fn => { const k = fkey(document.activeElement); fn(); if (k && (!document.activeElement || document.activeElement === document.body)) document.querySelector(k)?.focus({ preventScroll: true }); };
 function render() {
-  setOn('.rail button[data-view]', b => b.dataset.view === (S.view === 'wifi' ? 'radios' : S.view));
+  setOn('.rail button[data-view]', b => b.dataset.view === ({ wifi: 'radios', remote: 'settings' }[S.view] || S.view));
   document.querySelectorAll('.rail button[data-view]').forEach(b => { b.removeAttribute('aria-pressed'); if (b.classList.contains('on')) b.setAttribute('aria-current', 'page'); else b.removeAttribute('aria-current'); });
   document.querySelectorAll('.view').forEach(v => v.classList.toggle('on', v.id === 'v-' + S.view));
   if (!D) return;
@@ -1111,20 +1086,21 @@ function render() {
   document.querySelectorAll('.rail button[data-view]').forEach(b => { const f = NEED[b.dataset.view], off = !!f && !D.has(f); b.classList.toggle('off', off);
     b.dataset.tip = b.getAttribute('aria-label') + (off ? ' (not available here)' : ''); });
   drawBanner();
-  keep({ dash: drawDash, clients: () => { drawFilters(); drawList(); drawDetail(); }, topo: drawTopo, radios: drawRadios, flows: drawFlows, logs: () => { drawEvents(); drawDays(); }, settings: drawSettings, ins: () => window.LK_INS && window.LK_INS.draw(), map: () => window.LK_MAP && window.LK_MAP.draw(), wifi: () => window.LK_WIFI && window.LK_WIFI.draw() }[S.view]);
+  keep({ dash: drawDash, clients: () => { drawFilters(); drawList(); drawDetail(); }, topo: drawTopo, radios: drawRadios, flows: drawFlows, logs: () => { drawEvents(); drawDays(); }, settings: drawSettings, ins: () => window.LK_INS && window.LK_INS.draw(), map: () => window.LK_MAP && window.LK_MAP.draw(), wifi: () => window.LK_WIFI && window.LK_WIFI.draw(), remote: () => window.LK_REMOTE && window.LK_REMOTE.draw() }[S.view]);
 }
 /* ---------- health banner: state.health[] (regressions since setup, plan 16.8). Dismissed items stay hidden until they clear and come back. ---------- */
 const HB = (() => { try { return JSON.parse(localStorage.getItem('lookout_health') || '{}'); } catch (e) { return {}; } })();
 // Fix opens the setup step that owns the problem (setup.html#step=...); h.action 'setup:<step>' from the router wins over this table
 const HSTEP = { storage_missing: 'storage', storage_full: 'storage', iface_missing: 'interfaces', iface_new: 'interfaces', dns_silent: 'features', offload_hides: 'router', firmware_changed: 'router', low_memory: 'features', clock_unset: 'router' };
 const hstep = h => typeof h.action === 'string' && /^setup:[a-z]+$/.test(h.action) ? h.action.slice(6) : HSTEP[h.id];
+const hview = h => typeof h.action === 'string' && /^view:[a-z]+$/.test(h.action) && VIEWS.includes(h.action.slice(5)) ? h.action.slice(5) : '';   // 'view:remote': Fix opens that page
 function drawBanner() {
   const live = D.health, ids = new Set(live.map(h => h.id));
   Object.keys(HB).forEach(k => { if (!ids.has(k)) delete HB[k]; });
   const show = live.filter(h => HB[h.id] !== (h.since || 0)), el = $('hBanner');
   el.hidden = !show.length;
   put(el, show.map(h => `<div class="inset xr act hb lv-${h.level === 'error' ? 'err' : h.level === 'info' ? 'info' : 'warn'}" role="status">${SI(h.level === 'error' ? 'drop' : h.level === 'info' ? 'ok' : 'slow')}<div><b><span class="sr">${h.level === 'error' ? 'Problem' : 'Note'}: </span>${esc(h.text)}</b></div>
-    <span class="hbb">${hstep(h) ? `<a class="btn2 ghost" href="setup.html#step=${hstep(h)}" data-tip="${esc(h.fix || 'Open the setup step for this')}">Fix</a>` : h.fix ? `<button class="btn2 ghost" data-go="settings" data-tip="${esc(h.fix)}">Fix</button>` : ''}<button class="icbtn" data-hdis="${esc(h.id)}" aria-label="Dismiss"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 6l12 12M18 6 6 18"/></svg></button></span></div>`).join(''));
+    <span class="hbb">${hview(h) ? `<button class="btn2 ghost" data-go="${hview(h)}" data-tip="${esc(h.fix || '')}">Fix</button>` : hstep(h) ? `<a class="btn2 ghost" href="setup.html#step=${hstep(h)}" data-tip="${esc(h.fix || 'Open the setup step for this')}">Fix</a>` : h.fix ? `<button class="btn2 ghost" data-go="settings" data-tip="${esc(h.fix)}">Fix</button>` : ''}<button class="icbtn" data-hdis="${esc(h.id)}" aria-label="Dismiss"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 6l12 12M18 6 6 18"/></svg></button></span></div>`).join(''));
 }
 let listTop = 0;
 const go = (view, mac) => {
@@ -1231,7 +1207,7 @@ if (window.ResizeObserver) new ResizeObserver(() => { if (D && S.view === 'radio
 if (document.fonts && document.fonts.ready) document.fonts.ready.then(() => { if (D && S.view === 'dash') { drawChart(); drawWifi(); } if (D && S.view === 'radios') { drawRadioSwarms(); drawRadioCov(); } });
 // what the newer pages (insights.js) use from here
 // menus: other pages add theirs (see insights.js). logsFilter: set by a Home crash link, read and cleared by Logs.
-window.LK = { api, esc, toast, appTile, svgI, devIcon, D: () => D, isp: () => D && D.isp, homeCC: () => D && D.wan && D.wan.home_cc, logsFilter: null,
+window.LK = { api, esc, toast, ask, appTile, svgI, devIcon, D: () => D, isp: () => D && D.isp, homeCC: () => D && D.wan && D.wan.home_cc, logsFilter: null,
   menus: { day: () => D.days.slice().reverse().map(d => ({ t: dayName(d), on: d === dayPick, go: () => setDay(d) })),
     evmore: () => [{ t: LG.f === 'all' && !LG.q.trim() ? 'Download events (CSV)' : `Download these ${evShown().length} (CSV)`, go: evDownload },
       { t: 'Copy as text', go: () => copyText(evShown().map(evText).join('\n'), `${plural(evShown().length, 'event')} copied`) }],
