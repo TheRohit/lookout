@@ -130,17 +130,17 @@ M.conn = conn
 function M.test(s, token, run)
   local c = conn(s, token, run)
   local rows, why = LS.execute(c, "SELECT 1")
-  if not rows then return { ok = false, detail = "Could not reach the database: " .. tostring(why) } end
+  if not rows then return { ok = false, detail = "Couldn't reach the database: " .. tostring(why) .. ". Check the address and the token." } end
   local info, why2 = LS.inspect(c)
-  if not info then return { ok = false, detail = "Connected, but could not list the tables: " .. tostring(why2) } end
+  if not info then return { ok = false, detail = "Connected, but couldn't list the tables: " .. tostring(why2) .. ". Check that the token can read the database." } end
   local layout = info.layout == 0 and "none" or info.layout >= 2 and "current" or "old"
   local ids
   if layout == "current" then
     local r = LS.execute(c, "SELECT DISTINCT router FROM days LIMIT 20")
     if r then ids = {}; for _, x in ipairs(r) do ids[#ids + 1] = x[1] end end
   end
-  local detail = layout == "none" and "Connected. The database is empty; lookout creates its tables on the first upload."
-    or layout == "old" and "Connected. The tables use the old layout (no router column): upgrade them before several routers share this database."
+  local detail = layout == "none" and "Connected. The database is empty. lookout creates its tables when you save."
+    or layout == "old" and "Connected. The tables use the old layout. Saving upgrades them (export the database first)."
     or "Connected. The tables are up to date."
   return { ok = true, detail = detail, layout = layout, router_ids = ids }
 end

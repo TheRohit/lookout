@@ -410,7 +410,7 @@ local function sync_test(id)
   local s = sink_pick(cfg0, id)
   if s and s.type ~= "libsql" then
     local r = require("lookout.sync.admin").test(cfg0, { id = s.id }, nil)
-    say(s.id, " (", s.type, "): ", r.detail)
+    say(s.label or s.id, " [", s.id, "]: ", r.detail)
     if r.scrape then say(r.scrape) end
     return r.ok and 0 or 1
   end
@@ -471,15 +471,22 @@ end
 local function sync_status()
   local cfg = cfgload()
   local v = require("lookout.sync.admin").view(cfg)
-  if #v.sinks == 0 then say("cloud sync: no destinations (Settings → Cloud sync)"); return 0 end
-  for _, s in ipairs(v.sinks) do
+  if #v.sinks == 0 then say("Nothing leaves this router. Add a destination in Settings → Cloud sync."); return 0 end
+  local KIND = { libsql = "database", webhook = "webhook", metrics = "Prometheus scrape" }
+  local LVL = require("lookout.sync.levels").LABEL
+  for i, s in ipairs(v.sinks) do
     local st = s.status or {}
-    local when = st.last_ok and os.date("%Y-%m-%d %H:%M", st.last_ok) or "never"
-    say(s.id, "  ", s.type, "  ", s.enabled and "on" or "off", "  level ", s.level, s.legacy and "  (from turso.env)" or "",
-        s.type ~= "metrics" and ("  last upload " .. when .. "  queued " .. tostring(st.queued_rows or 0) .. " rows, " .. tostring(st.queued_batches or 0) .. " batches") or "",
-        st.err and ("  failing: " .. tostring(st.err):gsub("%s+$", "")) or "", (st.dropped or 0) > 0 and ("  dropped " .. st.dropped .. " rows") or "")
+    if i > 1 then say("") end
+    say(s.label or s.id, "  [", s.id, "]  ", KIND[s.type] or s.type, ", ", s.enabled and "on" or "off", ", ", LVL[s.level] or s.level,
+        s.migrated_from and ", moved from " .. s.migrated_from or "")
+    if s.type ~= "metrics" then
+      say("  last upload: ", st.last_ok and os.date("%Y-%m-%d %H:%M", st.last_ok) or "none yet",
+          "; waiting: ", tostring(st.queued_rows or 0), " rows in ", tostring(st.queued_batches or 0), " batches")
+      if st.err then say("  failing: ", (tostring(st.err):gsub("^%d+%s*", ""):gsub("%s+$", "")), " (retries on its own)") end
+      if (st.dropped or 0) > 0 then say("  dropped: ", st.dropped, " rows while it was behind") end
+    end
   end
-  if not v.collector then say("(the collector has not written its sync status yet)") end
+  if not v.collector then say("The collector hasn't reported its sync status yet. It does once a minute.") end
   return 0
 end
 
@@ -488,8 +495,8 @@ local function sync_migrate(a)
   local SK = require "lookout.sync.sinks"
   local r, why = SK.migrate(cfg, { dry = a.dry_run })
   if not r then err(why); return 1 end
-  if r.already then say("already moved: the sink 'turso' is in the settings"); return 0 end
-  say(a.dry_run and "would add to " or "added to ", r.where == "uci" and "/etc/config/lookout" or (cfg.base .. "/lookout.conf"), ":")
+  if r.already then say("Nothing to move: turso.env is already a destination (Turso) in the settings."); return 0 end
+  say(a.dry_run and "Would add to " or "Added to ", r.where == "uci" and "/etc/config/lookout" or (cfg.base .. "/lookout.conf"), ":")
   io.write(r.text)
   if not a.dry_run then sys.writef(cfg.run_dir .. "/sync.reload", "1") end
   return 0
@@ -500,12 +507,12 @@ local function sync_preview(a)
   local s = sink_pick(cfg, a[2])
   local d = { id = s and s.id, type = s and s.type or "libsql", level = a.level or (s and s.level) }
   local p = require("lookout.sync.admin").preview(cfg, d)
-  say("level ", p.level, " (", require("lookout.sync.levels").LABEL[p.level] or "", ")", s and (", as " .. s.id .. " (" .. s.type .. ") sends it") or "")
+  say(require("lookout.sync.levels").LABEL[p.level] or p.level, " (", p.level, ")", s and (", as " .. (s.label or s.id) .. " sends it") or "")
   for _, t in ipairs(p.order) do
     local x = p.tables[t]
-    say(string.format("  %-8s %s%s", t, x.note == "not sent at this level" and "not sent" or (#x.rows .. " sample rows"), x.note and x.note ~= "not sent at this level" and (" (" .. x.note .. ")") or ""))
+    say(string.format("  %-8s %s%s", t, x.note == "Not sent at this level" and "not sent" or (#x.rows .. " sample rows"), x.note and x.note ~= "Not sent at this level" and (" (" .. x.note .. ")") or ""))
   end
-  if not p.collector then say("(no sample rows yet: the collector writes them every minute)") end
+  if not p.collector then say("No sample rows yet. The collector writes them once a minute.") end
   if p.body_sample ~= "" then say(""); say(p.body_sample) end
   return 0
 end
@@ -514,7 +521,7 @@ local function sync_estimate(a)
   local cfg = cfgload()
   local s = sink_pick(cfg, a[2])
   local e = require("lookout.sync.admin").estimate(cfg, { id = s and s.id, type = s and s.type or "libsql", level = s and s.level })
-  say("basis: ", e.basis, e.basis == "measured" and (" over the last " .. e.hours .. " h") or (" from " .. e.devices .. " devices"))
+  say(e.basis == "measured" and ("Measured over the last " .. e.hours .. " hours:") or ("Estimated from " .. e.devices .. " devices:"))
   for _, l in ipairs(require("lookout.sync.levels").LEVELS) do
     local x = e.levels[l]
     say(string.format("  %-8s %8d rows  %7.2f MB a day", l, x.rows_day, x.mb_day))

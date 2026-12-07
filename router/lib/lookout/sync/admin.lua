@@ -40,7 +40,7 @@ function M.view(cfg)
   for _, x in ipairs(type(sj.sinks) == "table" and sj.sinks or {}) do st[x.id] = x end
   local out = {}
   for _, s in ipairs(SINKS.list(cfg)) do
-    out[#out + 1] = { id = s.id, type = s.type, enabled = s.enabled, url = s.type ~= "metrics" and s.url or nil, level = s.level,
+    out[#out + 1] = { id = s.id, label = s.label, type = s.type, enabled = s.enabled, url = s.type ~= "metrics" and s.url or nil, level = s.level,
                       interval = s.interval, header_name = s.header and s.header:match("^([^:]+)") or nil,
                       has_token = SINKS.read_token(s) ~= nil, legacy = s.legacy or false, src = s.src, status = st[s.id],
                       migrated_from = s.migrated_from or (s.legacy and "turso.env") or nil }
@@ -54,7 +54,7 @@ local function draft_sink(cfg, d)
   local cur = type(d) == "table" and d.id and SINKS.get(cfg, tostring(d.id)) or nil
   local s = {}
   for k, v in pairs(cur or {}) do s[k] = v end
-  for _, k in ipairs({ "id", "type", "url", "level", "interval", "header" }) do if type(d) == "table" and d[k] ~= nil then s[k] = d[k] end end
+  for _, k in ipairs({ "id", "label", "type", "url", "level", "interval", "header" }) do if type(d) == "table" and d[k] ~= nil then s[k] = d[k] end end
   s.level = LV.norm(s.level) or "totals"
   return s, cur
 end
@@ -63,7 +63,7 @@ end
 function M.test(cfg, d, token)
   local s, cur = draft_sink(cfg, d)
   if s.type == "metrics" then
-    return { ok = true, detail = "Prometheus reads /api/x?op=metrics with the bearer token. Paste this into prometheus.yml:",
+    return { ok = true, detail = "Prometheus reads /api/x?op=metrics with the bearer token. Add this to prometheus.yml:",
              scrape = M.scrape(cfg) }
   end
   local ok, why = SINKS.parse_url(s.url)
@@ -75,7 +75,7 @@ function M.test(cfg, d, token)
   elseif s.type == "webhook" then
     return HOOK.test(s, token, rid(cfg), cfg.run_dir)
   end
-  return { ok = false, detail = "type must be libsql, webhook or metrics" }
+  return { ok = false, detail = "Choose a database, a webhook or Prometheus." }
 end
 
 function M.scrape(cfg, host)
@@ -137,7 +137,7 @@ function M.preview(cfg, d)
       end
     end
     tables[t] = { cols = cols, removed_cols = removed, rows = rows, n = #rows,
-                  note = not LV.table_ok(level, t) and "not sent at this level" or (LV.NOTE[t] and LV.NOTE[t][level]) or nil }
+                  note = not LV.table_ok(level, t) and "Not sent at this level" or (LV.NOTE[t] and LV.NOTE[t][level]) or nil }
   end
   local body
   if s.type == "metrics" then
@@ -234,7 +234,7 @@ function M.apply(cfg, body)
   local made
   if s.type == "metrics" and not token and not (cur and SINKS.read_token(cur)) then token = random_hex(16); made = token end
   if s.type ~= "metrics" and not token and not (cur and SINKS.read_token(cur)) then
-    return { ok = false, detail = s.type == "webhook" and "A shared secret is needed." or "A token is needed." }
+    return { ok = false, detail = s.type == "webhook" and "Enter the shared secret. The receiver uses it to check each batch." or "Enter the database token." }
   end
   if s.type == "libsql" and s.enabled then
     local tk = token or SINKS.read_token(cur)
@@ -243,12 +243,12 @@ function M.apply(cfg, body)
     local o = LIB.new({ id = s.id, type = "libsql", url = s.url, token_file = s.token_file or SINKS.token_path(cfg, s.id) }, ctx(cfg))
     if t.layout == "old" and not has(body.consents, "sync_migrate") then
       return { ok = false, need_consent = "sync_migrate", layout = "old",
-               detail = "The tables use the old layout. Upgrading rebuilds three of them in one transaction; export the database first." }
+               detail = "This database uses the old table layout. Saving upgrades it: three tables are rebuilt in one transaction. Export the database first." }
     end
     if t.layout ~= "current" then
       local LS = require "lookout.sync.libsql"
       local okU, res = LS.upgrade(LIB.conn(s, tk, cfg.run_dir), cfg, rid(cfg), o.layout_file)
-      if not okU then return { ok = false, detail = "Upgrading the tables failed; nothing was changed: " .. tostring(res) } end
+      if not okU then return { ok = false, detail = "The table upgrade failed and nothing was changed: " .. tostring(res) } end
     else
       sys.writef(o.layout_file, "2\n")
     end
@@ -256,14 +256,14 @@ function M.apply(cfg, body)
   local ok, err = SINKS.save(cfg, s, token)
   if not ok then return { ok = false, detail = err } end
   sys.writef(cfg.run_dir .. "/sync.reload", "1")
-  return { ok = true, detail = "Saved.", token = made }
+  return { ok = true, detail = "Saved. Sending starts within a minute.", token = made }
 end
 
 function M.remove(cfg, body)
   local id = type(body) == "table" and tostring(body.id or "") or ""
   if not id:match(SINKS.ID_PAT) then return { ok = false, detail = "id" } end
   local s = SINKS.get(cfg, id)
-  if not s then return { ok = false, detail = "no such destination" } end
+  if not s then return { ok = false, detail = "That destination no longer exists. Reload the page." } end
   local ok, why = SINKS.remove(cfg, id, true)
   if not ok then return { ok = false, detail = why } end
   if body.forget_queue then

@@ -1,5 +1,5 @@
 -- sync/queue: the neutral cloud-sync queue between the analytics and the destinations
--- (plan 17.5, phase 11; docs/sync.md).
+-- (plan 17.5, phase 11; docs/cloud-sync.md).
 --
 --   analytics --uprow()--> rows in RAM --spill()--> numbered batches (RAM ring) --> each sink
 --
@@ -302,8 +302,8 @@ function M.health()
   for _, o in ipairs(PUSH) do
     if o.dropped > 0 then
       h[#h + 1] = { id = "sync_backlog", level = "warn", since = o.dropped_at,
-        text = string.format("Cloud sync to %s fell behind: %d rows were dropped from the queue.", o.id, o.dropped),
-        fix = "Check the destination in Settings → Cloud sync. A larger queue (queue_mb) holds more during an outage." }
+        text = string.format("%s fell behind, so lookout dropped %d queued rows. Check that it is reachable.", o.s.label or o.id, o.dropped),
+        fix = "Open Settings → Cloud sync and test the destination. A larger queue (queue_mb) holds more rows during an outage." }
       break
     end
   end

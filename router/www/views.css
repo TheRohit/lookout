@@ -987,16 +987,23 @@
 #v-sync .sk .sq{grid-area:ic; width:32px; height:32px; border-radius:10px; background:var(--tile); box-shadow:0 0 0 1px var(--hair); display:grid; place-items:center; color:var(--t2)}
 #v-sync .sk .sn{grid-area:nm; display:grid; min-width:0}
 #v-sync .sk .sn b{font-weight:500; overflow:hidden; text-overflow:ellipsis; white-space:nowrap}
-#v-sync .sk small{color:var(--t3); font-size:var(--fs-cap); line-height:16px; overflow:hidden; text-overflow:ellipsis; white-space:nowrap}
-#v-sync .sk .ss{grid-area:st; display:flex; align-items:center; gap:6px; flex-wrap:wrap; color:var(--t2); font-size:var(--fs-cap); line-height:18px; min-width:0}
-#v-sync .sk .ss small{flex-basis:100%; padding-left:18px}
+#v-sync .sk small{color:var(--t3); font-size:var(--fs-cap); line-height:16px}
+#v-sync .sk .hn{display:inline-block; max-width:100%; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; vertical-align:bottom}
+#v-sync .sk .ss{grid-area:st; display:grid; gap:2px; color:var(--t2); font-size:var(--fs-cap); line-height:18px; min-width:0}
+#v-sync .sk .ss .l1{display:flex; align-items:flex-start; gap:6px} #v-sync .sk .ss .l1 .si{margin-top:3px}
+#v-sync .sk .ss small{color:var(--t3)}
 #v-sync .lv{grid-area:lv; font-size:var(--fs-micro); line-height:18px; padding:0 8px; border-radius:var(--r-pill); background:var(--tile); box-shadow:0 0 0 1px var(--hair-2); color:var(--t2); white-space:nowrap; justify-self:end}
 #v-sync .lv-full{color:var(--slow); box-shadow:0 0 0 1px color-mix(in srgb, var(--slow) 45%, transparent)}
 #v-sync .a-list .chip.add{align-self:flex-start; box-shadow:none}
 #v-sync .a-list .chip.add.on{border-style:solid; border-color:var(--t2); color:var(--t1); background:none}
-#v-sync .a-list .kv .v{white-space:normal; text-align:right}
-#v-sync .a-list .kv > div{min-height:40px}
-#v-sync .a-list .nod{justify-items:start; place-items:start; text-align:left; min-height:0}
+#v-sync .facts{display:grid; gap:var(--s2); padding-top:var(--s3); border-top:1px solid var(--hair)}
+#v-sync .facts p{margin:0; color:var(--t2); font-size:var(--fs-cap); line-height:18px; text-wrap:pretty}
+#v-sync .a-list .nod{justify-items:start; place-items:start; text-align:left; min-height:0; gap:4px}
+#v-sync .a-list .nod b{font-weight:500}
+#v-sync details.adv summary{cursor:pointer; color:var(--t2); font-size:var(--fs-cap); width:max-content}
+#v-sync details.adv summary:focus-visible{outline:2px solid var(--pin); outline-offset:2px; border-radius:4px}
+#v-sync details.adv .kv{margin-top:var(--s2)}
+#v-sync details.adv code{font:12px/18px ui-monospace,SFMono-Regular,Menlo,monospace; color:var(--t1)}
 #v-sync .seg2{display:inline-flex; gap:2px; padding:2px; border-radius:var(--r-pill); background:var(--inset); align-self:flex-start}
 #v-sync .seg2 button{height:30px; padding:0 14px; border:0; border-radius:var(--r-pill); background:none; color:var(--t2); font:inherit; font-weight:500; cursor:pointer}
 #v-sync .seg2 button[aria-pressed="true"]{background:var(--tile); color:var(--t1); box-shadow:0 0 0 1px var(--hair-2)}

@@ -14,8 +14,8 @@ COLS = {'router': 'ts,wan_rx,wan_tx,cpu,mem,conns,clients', 'events': 'ts,mac,ki
         'dns': 'ts,mac,ip,domain,app', 'flows': 'ts,mac,ip,dst,proto,port,bytes'}
 NEED = {'router': 'totals', 'events': 'totals', 'days': 'totals', 'devices': 'devices', 'traffic': 'devices', 'dns': 'full', 'flows': 'full'}
 RANK = {'totals': 1, 'devices': 2, 'full': 3}
-LABEL = {'totals': 'Totals only', 'devices': 'Per device', 'full': 'Per device + sites'}
-NOTE = {'events': {'totals': 'router events only'}, 'days': {'totals': 'network-wide figures only', 'devices': 'without server locations'}}
+LABEL = {'totals': 'Totals only', 'devices': 'Per device', 'full': 'Per device and sites'}
+NOTE = {'events': {'totals': 'Router events only'}, 'days': {'totals': 'Whole-home figures only', 'devices': 'Without server locations'}}
 ORDER = ['router', 'events', 'days', 'devices', 'traffic', 'dns', 'flows']
 PER_ROW = {'router': 1440, 'events': 30, 'devices': 0, 'traffic': 1440, 'dns': 2500, 'flows': 900}
 BYTES = {'router': 70, 'events': 90, 'days': 2500, 'devices': 90, 'traffic': 60, 'dns': 85, 'flows': 95}
@@ -26,15 +26,15 @@ def reset(device, rich, fx):
     t = int(time.time()); S['fx'] = fx
     S['sinks'] = []
     if device == 'airtel':
-        S['sinks'].append({'id': 'turso', 'type': 'libsql', 'enabled': True, 'url': 'libsql://lookout-home.turso.io', 'level': 'full', 'interval': 3600,
+        S['sinks'].append({'id': 'turso', 'label': 'Turso', 'type': 'libsql', 'enabled': True, 'url': 'libsql://lookout-home.turso.io', 'level': 'full', 'interval': 3600,
                            'has_token': True, 'legacy': False, 'src': 'file', 'migrated_from': 'turso.env',
                            'status': {'id': 'turso', 'type': 'libsql', 'queued_rows': 412, 'queued_batches': 1, 'dropped': 0, 'last_ok': t - 140, 'fails': 0}})
     if rich:
-        S['sinks'].append({'id': 'home_hook', 'type': 'webhook', 'enabled': True, 'url': 'https://hooks.example.net/lookout', 'level': 'totals', 'interval': 900,
+        S['sinks'].append({'id': 'home_hook', 'label': 'Home webhook', 'type': 'webhook', 'enabled': True, 'url': 'https://hooks.example.net/lookout', 'level': 'totals', 'interval': 900,
                            'header_name': 'Authorization', 'has_token': True, 'legacy': False, 'src': 'file',
                            'status': {'id': 'home_hook', 'type': 'webhook', 'queued_rows': 1880, 'queued_batches': 3, 'dropped': 0, 'last_ok': t - 7400,
                                       'err': '%d HTTP 503' % (t - 200), 'fails': 3, 'next_retry': t + 420}})
-        S['sinks'].append({'id': 'prometheus', 'type': 'metrics', 'enabled': True, 'level': 'totals', 'interval': 3600, 'has_token': True, 'legacy': False, 'src': 'file', 'status': None})
+        S['sinks'].append({'id': 'prometheus', 'label': 'Prometheus metrics', 'type': 'metrics', 'enabled': True, 'level': 'totals', 'interval': 3600, 'has_token': True, 'legacy': False, 'src': 'file', 'status': None})
 
 
 def state_sync():
@@ -84,7 +84,7 @@ def preview(sink):
             rows = sm.get(t, []) if okt else []
             if okt and t == 'events' and level == 'totals': rows = [[r[0], r[1], r[2], scrub(r[3])] for r in rows if r[1] == 'router']
         tables[t] = {'cols': cols, 'removed_cols': [] if okt else sorted(cols), 'rows': [[('NULL' if v is None else str(v)) for v in r] for r in rows], 'n': len(rows),
-                     'note': 'not sent at this level' if not okt else NOTE.get(t, {}).get(level)}
+                     'note': 'Not sent at this level' if not okt else NOTE.get(t, {}).get(level)}
     body = ''
     if sink.get('type') == 'webhook':
         body = json.dumps({'router_id': 'home', 'schema': 1, 'seq': 1796488866000, 'sent_at': int(time.time()), 'level': level,
@@ -129,16 +129,16 @@ def route(op, body, features, ndev):
     if op == 'sync_test':
         time.sleep(.5)
         if sink.get('type') == 'metrics':
-            return 200, {'ok': True, 'detail': 'Prometheus reads /api/x?op=metrics with the bearer token. Paste this into prometheus.yml:',
+            return 200, {'ok': True, 'detail': 'Prometheus reads /api/x?op=metrics with the bearer token. Add this to prometheus.yml:',
                          'scrape': "scrape_configs:\n  - job_name: lookout\n    metrics_path: /api/x\n    params: { op: [metrics] }\n    authorization: { credentials_file: /etc/prometheus/lookout.token }\n    static_configs:\n      - targets: ['192.168.1.1:8080']"}
         u = sink.get('url') or ''
-        if not re.match(r'^(https|libsql)://[\w.-]+', u): return 200, {'ok': False, 'detail': 'Use an https:// or libsql:// address (http:// only on your own network).'}
-        if 'fail' in u: return 200, {'ok': False, 'detail': 'HTTP 401: the token was refused.'}
-        return 200, ({'ok': True, 'detail': 'SELECT 1 answered in 182 ms.', 'layout': 'current'} if sink.get('type') == 'libsql' else {'ok': True, 'detail': 'The receiver accepted a signed empty batch (HTTP 200).'})
+        if not re.match(r'^(https|libsql)://[\w.-]+', u): return 200, {'ok': False, 'detail': 'Start the address with https:// (or libsql:// for a database).'}
+        if 'fail' in u: return 200, {'ok': False, 'detail': 'The receiver answered HTTP 401. Check that it uses the same shared secret.'}
+        return 200, ({'ok': True, 'detail': 'Connected. The tables are up to date.', 'layout': 'current'} if sink.get('type') == 'libsql' else {'ok': True, 'detail': 'The receiver accepted a signed test batch (HTTP 200).'})
     if op == 'sync_apply':
-        if not re.fullmatch(r'[A-Za-z0-9_]{1,24}', sink.get('id') or ''): return 400, {'ok': False, 'detail': 'id: letters, digits and _ only'}
+        if not re.fullmatch(r'[A-Za-z0-9_]{1,24}', sink.get('id') or ''): return 400, {'ok': False, 'detail': 'Use only letters, digits and _ in the id, 24 at most.'}
         if sink.get('type') != 'metrics' and not body.get('token') and not cur.get('has_token'):
-            return 400, {'ok': False, 'detail': 'A shared secret is needed.' if sink.get('type') == 'webhook' else 'A token is needed.'}
+            return 400, {'ok': False, 'detail': 'Enter the shared secret. The receiver uses it to check each batch.' if sink.get('type') == 'webhook' else 'Enter the database token.'}
         made = None
         if sink.get('type') == 'metrics': sink['level'] = 'totals'; sink.pop('url', None)
         if sink.get('type') == 'metrics' and not cur: made = ''.join(random.choice('0123456789abcdef') for _ in range(32))
@@ -146,9 +146,9 @@ def route(op, body, features, ndev):
         sink.setdefault('legacy', False); sink.setdefault('src', 'file'); sink.setdefault('interval', 3600); sink.setdefault('enabled', True)
         if cur: S['sinks'][S['sinks'].index(cur)] = sink
         else: S['sinks'].append(sink)
-        return 200, {'ok': True, 'detail': 'Saved.', 'token': made}
+        return 200, {'ok': True, 'detail': 'Saved. Sending starts within a minute.', 'token': made}
     if op == 'sync_remove':
         c = find((body or {}).get('id') or '')
-        if not c: return 400, {'ok': False, 'detail': 'no such destination'}
+        if not c: return 400, {'ok': False, 'detail': 'That destination no longer exists. Reload the page.'}
         S['sinks'].remove(c); return 200, {'ok': True}
     return None

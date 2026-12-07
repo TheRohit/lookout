@@ -8,7 +8,7 @@
 -- Headers: X-Lookout-Timestamp: <unix seconds>, X-Lookout-Signature: sha256=<hex HMAC-SHA256 of
 -- "<timestamp>.<body>" with the shared secret>, X-Lookout-Router, X-Lookout-Seq, and the
 -- optional extra header from the config. A receiver checks the signature with a constant-time
--- compare and refuses timestamps more than 5 minutes away from its clock (docs/sync.md has a
+-- compare and refuses timestamps more than 5 minutes away from its clock (docs/cloud-sync.md has a
 -- receiver). Any 2xx is success; 408, 429, 5xx and network errors are retried with backoff;
 -- another 4xx is retried twice more and the batch is then dropped and reported.
 -- Sending happens in the background (router/sink-send.lua, which calls send_dir); the secret is
@@ -172,12 +172,12 @@ end
 
 -- a signed, empty test batch
 function M.test(s, secret, rid, run)
-  if not secret or secret == "" then return { ok = false, detail = "A shared secret is needed to sign the batches." } end
+  if not secret or secret == "" then return { ok = false, detail = "Enter the shared secret. The receiver uses it to check each batch." } end
   local body = json.stringify({ router_id = rid, schema = 1, seq = 0, sent_at = sys.time(), level = s.level, test = true, tables = {} })
   local st, why = M.post(s, secret, body, nil, run)
-  if not st then return { ok = false, detail = "No answer: " .. tostring(why) } end
-  if st >= 200 and st < 300 then return { ok = true, status = st, detail = "The endpoint accepted a signed test batch (HTTP " .. st .. ")." } end
-  return { ok = false, status = st, detail = "The endpoint answered HTTP " .. st .. ((st == 401 or st == 403) and " (check the secret)" or "") .. "." }
+  if not st then return { ok = false, detail = "No answer from the address: " .. tostring(why) .. ". Check it and that the server is running." } end
+  if st >= 200 and st < 300 then return { ok = true, status = st, detail = "The receiver accepted a signed test batch (HTTP " .. st .. ")." } end
+  return { ok = false, status = st, detail = "The receiver answered HTTP " .. st .. ((st == 401 or st == 403) and ". Check that it uses the same shared secret." or ". Check the address and the receiver's logs.") }
 end
 
 return M

@@ -1,4 +1,4 @@
--- sync/levels: what each privacy level lets leave the router (plan 17.5; docs/sync.md is the
+-- sync/levels: what each privacy level lets leave the router (plan 17.5; docs/cloud-sync.md is the
 -- reference). Filtering happens in the queue, before a sink sees a row, and a sink only ever
 -- serialises what filter() returned.
 --
@@ -28,7 +28,7 @@ local M = {}
 M.LEVELS = { "totals", "devices", "full" }
 M.RANK = { totals = 1, devices = 2, full = 3 }
 M.ALIAS = { aggregate = "totals", total = "totals", device = "devices" }
-M.LABEL = { totals = "Totals only", devices = "Per device", full = "Per device + sites" }
+M.LABEL = { totals = "Totals only", devices = "Per device", full = "Per device and sites" }
 
 function M.norm(l)
   l = type(l) == "string" and l:lower() or nil
@@ -42,12 +42,12 @@ M.COLS = { dns = "ts,mac,ip,domain,app", flows = "ts,mac,ip,dst,proto,port,bytes
            days = "day,v,j,ts" }
 -- the lowest level each table is sent at
 M.TABLES = { router = "totals", events = "totals", days = "totals", devices = "devices", traffic = "devices", dns = "full", flows = "full" }
-M.NOTE = { events = { totals = "router events only" }, days = { totals = "network-wide figures only", devices = "without server locations" } }
+M.NOTE = { events = { totals = "Router events only" }, days = { totals = "Whole-home figures only", devices = "Without server locations" } }
 
 function M.allowed(level, perdom)
   local l = M.norm(level)
-  if not l then return nil, "level must be totals, devices or full" end
-  if l == "full" and not perdom then return nil, "full needs per-device site lists switched on" end
+  if not l then return nil, "Choose Totals only, Per device, or Per device and sites." end
+  if l == "full" and not perdom then return nil, "Per device and sites needs per-device site lists. Turn them on in Settings first." end
   return true
 end
 

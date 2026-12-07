@@ -1,4 +1,4 @@
--- Phase 11, cloud-sync sinks (plan 17.5-17.7, docs/sync.md): SHA-256/HMAC, privacy levels (no
+-- Phase 11, cloud-sync sinks (plan 17.5-17.7, docs/cloud-sync.md): SHA-256/HMAC, privacy levels (no
 -- MAC, IP, name or domain leaves at "totals"), the queue's per-sink cursors, outbox limits, ring
 -- overflow and backoff, the sinks config and the turso.env migration (proved byte-identical on
 -- the Airtel golden run), /metrics, and, against local stand-ins that dev/test.sh starts
@@ -138,7 +138,7 @@ T.test("privacy: at totals no MAC, address, name or domain leaves, in either sin
     devices = { { n = 6, v = { MAC1, "Kitchen-iPad", "kitchen-ipad.lan", "192.168.7.21", 1, 2 } } } } }))
   local p = require("lookout.sync.admin").preview(cfg, { type = "webhook", level = "totals" })
   no_leaks(json.stringify(p.tables), "preview tables"); no_leaks(p.body_sample, "preview body")
-  T.eq(p.tables.dns.note, "not sent at this level"); T.same(p.tables.dns.removed_cols, { "app", "domain", "ip", "mac", "ts" })
+  T.eq(p.tables.dns.note, "Not sent at this level"); T.same(p.tables.dns.removed_cols, { "app", "domain", "ip", "mac", "ts" })
 end)
 
 T.test("privacy: devices adds devices, traffic and device events, never domains or destinations; full sends everything", function()
@@ -171,10 +171,10 @@ T.test("sinks: turso.env stands for sink 'turso' (full, hourly) until migrated; 
   local r = SK.migrate(cfg)
   T.ok(r.done); T.eq(r.where, "file")
   local conf = T.readf(d .. "/lookout.conf")
-  T.match(conf, "config sink 'turso'\n\toption id 'turso'\n\toption type 'libsql'\n\toption enabled '1'\n\toption url 'https://fixture.invalid'\n\toption token_file '" .. d:gsub("%p", "%%%0") .. "/data/turso.env'\n\toption level 'full'\n\toption interval '3600'\n\toption migrated_from 'turso.env'\n$")
+  T.match(conf, "config sink 'turso'\n\toption id 'turso'\n\toption label 'Turso'\n\toption type 'libsql'\n\toption enabled '1'\n\toption url 'https://fixture.invalid'\n\toption token_file '" .. d:gsub("%p", "%%%0") .. "/data/turso.env'\n\toption level 'full'\n\toption interval '3600'\n\toption migrated_from 'turso.env'\n$")
   T.match(conf, "^config lookout 'main'", "the rest of the file is kept")
   l = SK.list(cfg)
-  T.eq(#l, 1); T.ok(not l[1].legacy); T.eq(l[1].src, "file"); T.eq(l[1].level, "full")
+  T.eq(#l, 1); T.ok(not l[1].legacy); T.eq(l[1].src, "file"); T.eq(l[1].level, "full"); T.eq(l[1].label, "Turso")
   T.ok(SK.migrate(cfg).already, "a second run changes nothing")
   T.eq(T.readf(d .. "/lookout.conf"), conf)
 end)
@@ -191,6 +191,13 @@ T.test("sinks: check() refuses bad ids, plain http to the internet, full without
   T.ok(not SK.check({ id = "a", type = "webhook", url = "https://x.example", header = "Host: evil" }, cfg, true))
   local m = SK.check({ id = "m", type = "metrics", level = "full" }, cfg, true)
   T.eq(m.level, "totals", "/metrics is totals only")
+  -- a label names it on the page and in `lookout sync`; one by kind when none is given
+  T.eq(m.label, "Prometheus metrics")
+  T.eq(SK.check({ id = "a", type = "libsql", url = "libsql://x.turso.io" }, cfg, true).label, "Turso")
+  T.eq(SK.check({ id = "a", type = "libsql", url = "https://sqld.example" }, cfg, true).label, "Database")
+  T.eq(SK.check({ id = "a", type = "webhook", url = "https://x.example", label = "  Home webhook " }, cfg, true).label, "Home webhook")
+  local okq, whyq = SK.check({ id = "a", type = "webhook", url = "https://x.example", label = "it's" }, cfg, true)
+  T.ok(not okq); T.match(whyq, "without quotes")
   local text = "config lookout 'main'\n\toption x '1'\n\nconfig sink 'a'\n\toption type 'libsql'\n\nconfig sink\n\toption id 'b'\n\toption type 'webhook'\n"
   local t2 = SK.conf_put(text, "b", { id = "b", type = "webhook", level = "devices" })
   T.match(t2, "config sink 'b'\n\toption id 'b'\n\toption type 'webhook'\n\toption level 'devices'\n")
@@ -439,7 +446,7 @@ T.test("webhook: signed batches verified by a local receiver; tampering, stale t
   T.eq(#files(o.outbox), 0, "sink-send.lua sent the retried batch")
   local t = HOOK.test(s, "test-secret", "t1"); T.ok(t.ok, t.detail)
   T.ok(not HOOK.test(s, "nope", "t1").ok)
-  -- the same check in Lua (docs/sync.md's receiver logic)
+  -- the same check in Lua (docs/cloud-sync.md's receiver logic)
   local ts = sys.time()
   T.ok(HOOK.verify("k", ts, "b", HOOK.sign("k", ts, "b"), ts))
   T.ok(not HOOK.verify("k", ts, "b2", HOOK.sign("k", ts, "b"), ts))

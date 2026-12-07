@@ -1,6 +1,6 @@
 -- sync/sinks: the configured cloud-sync destinations (plan 17.7 `config sink` sections), the
 -- shared queue settings (`config sync`), the pre-phase-11 <data>/turso.env, its one-time
--- migration, and the writes the Settings page makes. docs/sync.md describes the options.
+-- migration, and the writes the Settings page makes. docs/cloud-sync.md describes the options.
 --
 -- Where sinks live: UCI /etc/config/lookout when the router has it (package installs), else
 -- <base>/lookout.conf (tarball installs). A section is `config sink '<id>'` (or an anonymous
@@ -24,6 +24,7 @@
 --   legacy_env(cfg) -> { url, token } | nil         <data>/turso.env
 --   read_token(sink) -> string | nil                the token / secret (bare file or env file)
 --   check(draft, cfg, perdom) -> clean sink | nil, why
+--   default_label(sink) -> "Turso" | "Database" | "Webhook" | "Prometheus metrics"   (option label wins)
 --   save(cfg, sink, token) -> true | nil, why      config section (+ token file, mode 600)
 --   remove(cfg, id, forget_token) -> true | nil, why
 --   migrate(cfg, { dry = bool }) -> { done, text, sink } | nil, why
@@ -36,7 +37,7 @@ local LV = require "lookout.sync.levels"
 local M = {}
 M.TYPES = { libsql = true, webhook = true, metrics = true }
 M.ID_PAT = "^[%w_]+$"   -- UCI section names: letters, digits, underscore
-M.ORDER = { "id", "type", "enabled", "url", "token_file", "level", "interval", "header", "migrated_from" }
+M.ORDER = { "id", "label", "type", "enabled", "url", "token_file", "level", "interval", "header", "migrated_from" }
 
 local function truthy(v) return v == "1" or v == "true" or v == "yes" or v == "on" or v == true end
 
@@ -90,6 +91,15 @@ function M.legacy_env(cfg)
   return { url = url, token = token }
 end
 
+-- what the page calls a destination when the config gives no label
+function M.default_label(s)
+  if s.type == "webhook" then return "Webhook" end
+  if s.type == "metrics" then return "Prometheus metrics" end
+  local host = type(s.url) == "string" and s.url:match("^%a+://([^/:]+)") or ""
+  if s.id == "turso" or host:match("turso%.io$") then return "Turso" end
+  return "Database"
+end
+
 local function shape(cfg, o, src, key)
   local typ = o.type or "libsql"
   local s = {
@@ -99,6 +109,7 @@ local function shape(cfg, o, src, key)
     header = (o.header and o.header ~= "") and o.header or nil, migrated_from = o.migrated_from,
     src = src, key = key,
   }
+  s.label = (type(o.label) == "string" and o.label:match("%S")) and o.label or M.default_label(s)
   if s.interval < 60 then s.interval = 60 end
   return s
 end
@@ -123,7 +134,8 @@ function M.list(cfg)
     local env = M.legacy_env(cfg)
     if env then
       local l = { id = "turso", type = "libsql", enabled = true, url = env.url or "", token_file = cfg.data_dir .. "/turso.env",
-                  level = "full", interval = tonumber(cfg.send_every) or 3600, src = "turso.env", legacy = true, key = t and t.key }
+                  level = "full", interval = tonumber(cfg.send_every) or 3600, src = "turso.env", legacy = true, key = t and t.key,
+                  label = "Turso" }
       if t then out[seen.turso] = l else out[#out + 1] = l end
     end
   end
@@ -162,50 +174,54 @@ M.private_host = private_host
 
 -- returns scheme, host, port, path or nil, why
 function M.parse_url(u)
-  if type(u) ~= "string" or u == "" then return nil, "a URL is needed" end
-  if #u > 300 or u:find("[%s%c'\"\\`$]") then return nil, "the URL has characters that are not allowed" end
+  if type(u) ~= "string" or u == "" then return nil, "Enter the address." end
+  if #u > 300 or u:find("[%s%c'\"\\`$]") then return nil, "Remove the spaces and quotes from the address." end
   local scheme, rest = u:match("^(%a[%w+]*)://(.+)$")
-  if not scheme then return nil, "the URL must start with https://" end
+  if not scheme then return nil, "Start the address with https:// (or libsql:// for a database)." end
   scheme = scheme:lower()
   local host, port, path = rest:match("^([%w%.%-]+):?(%d*)(/?.*)$")
   if not host or host == "" then host, port, path = rest:match("^(%[[%x:]+%]):?(%d*)(/?.*)$") end
-  if not host or host == "" then return nil, "the URL has no host name" end
+  if not host or host == "" then return nil, "Add the server name after https://." end
   return scheme, host, tonumber(port), path ~= "" and path or "/"
 end
 
 function M.check(d, cfg, perdom)
   if type(d) ~= "table" then return nil, "sink" end
   local id = tostring(d.id or "")
-  if not id:match(M.ID_PAT) or #id > 24 then return nil, "the name may use letters, digits and _ (24 at most)" end
+  if not id:match(M.ID_PAT) or #id > 24 then return nil, "Use only letters, digits and _ in the id, 24 at most." end
   local typ = d.type
-  if not M.TYPES[typ] then return nil, "type must be libsql, webhook or metrics" end
+  if not M.TYPES[typ] then return nil, "Choose a database, a webhook or Prometheus." end
   local s = { id = id, type = typ, enabled = d.enabled ~= false and d.enabled ~= "0" }
   if typ ~= "metrics" then
     local scheme, host = M.parse_url(d.url)
     if not scheme then return nil, host end
     local okscheme = scheme == "https" or (typ == "libsql" and scheme == "libsql")
     if scheme == "http" then
-      if not private_host(host) then return nil, "plain http:// is allowed only for addresses on your own network" end
+      if not private_host(host) then return nil, "Use https://. Plain http:// works only for addresses on your own network." end
       okscheme = true
     end
-    if not okscheme then return nil, "the URL must start with https://" end
+    if not okscheme then return nil, "Start the address with https://." end
     s.url = d.url
     local iv = tonumber(d.interval) or (typ == "webhook" and 300 or 3600)
-    if iv < 60 or iv > 86400 then return nil, "the interval must be between 60 and 86400 seconds" end
+    if iv < 60 or iv > 86400 then return nil, "Choose a schedule between 1 minute and 24 hours." end
     s.interval = math.floor(iv)
   end
   local lvl = LV.norm(d.level or "totals")
-  if not lvl then return nil, "level must be totals, devices or full" end
+  if not lvl then return nil, "Choose Totals only, Per device, or Per device and sites." end
   if typ == "metrics" then lvl = "totals" end   -- /metrics never carries per-device series
   local ok, why = LV.allowed(lvl, perdom)
   if not ok and not (d.keep_full and lvl == "full") then return nil, why end
   s.level = lvl
   if typ == "webhook" and d.header and d.header ~= "" then
     local hn, hv = tostring(d.header):match("^([%w%-]+):%s*([^%c]+)$")
-    if not hn or #d.header > 300 then return nil, "the extra header must look like Name: value" end
-    if hn:lower() == "host" or hn:lower() == "content-length" or hn:lower():match("^x%-lookout") then return nil, "that header is set by lookout" end
+    if not hn or #d.header > 300 then return nil, "Write the extra header as Name: value, for example Authorization: Bearer abc123." end
+    if hn:lower() == "host" or hn:lower() == "content-length" or hn:lower():match("^x%-lookout") then return nil, "lookout sets that header itself. Choose another one." end
     s.header = hn .. ": " .. hv
   end
+  local lb = type(d.label) == "string" and d.label:gsub("^%s+", ""):gsub("%s+$", "") or ""
+  if lb == "" then lb = M.default_label(s) end
+  if #lb > 40 or lb:find("[%c'\"\\]") then return nil, "Use a name of up to 40 characters, without quotes." end
+  s.label = lb
   s.token_file = d.token_file
   return s
 end
@@ -271,7 +287,7 @@ end
 
 ------------------------------------------------------------------ writes
 local function opts_of(s)
-  return { id = s.id, type = s.type, enabled = s.enabled, url = s.url, token_file = s.token_file, level = s.level,
+  return { id = s.id, label = s.label, type = s.type, enabled = s.enabled, url = s.url, token_file = s.token_file, level = s.level,
            interval = s.interval and tostring(s.interval) or nil, header = s.header, migrated_from = s.migrated_from }
 end
 
@@ -351,7 +367,7 @@ function M.migrate(cfg, o)
     if s.id == "turso" and not s.legacy and s.url ~= "" then return { done = false, already = true, sink = s } end
   end
   local s = { id = "turso", type = "libsql", enabled = true, url = env.url, token_file = cfg.data_dir .. "/turso.env",
-              level = "full", interval = tonumber(cfg.send_every) or 3600, migrated_from = "turso.env" }
+              level = "full", interval = tonumber(cfg.send_every) or 3600, migrated_from = "turso.env", label = "Turso" }
   local text = M.conf_put("", "turso", opts_of(s))
   if o.dry then return { done = false, text = text, sink = s, where = M.where() } end
   local ok, why = M.save(cfg, s)
