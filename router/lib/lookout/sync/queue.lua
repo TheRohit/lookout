@@ -152,7 +152,7 @@ local function dirbytes(d)
 end
 
 -- <outbox>/level: the highest privacy level of what waits in the outbox; no file means full
--- (outboxes from before it, and a full sink never writes one: the Airtel queue is unchanged).
+-- (outboxes from before it, and a full sink never writes one: a turso.env queue is unchanged).
 -- When a sink's level goes down, what it already serialised at the higher level is deleted
 -- unsent (the rows were cut for the old level; they cannot be cut again).
 local function outlevel(o) return LV.norm((readf(o.outbox .. "/level") or ""):match("%a+")) or "full" end
