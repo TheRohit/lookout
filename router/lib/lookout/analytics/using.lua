@@ -8,22 +8,35 @@
 --   scan(v6map)             one conntrack pass (v6map: IPv6 address -> device IPv4)
 --   now_for(ip, t)          -> ua, cu: the "using now" list of one device (apps by open
 --                           connections, then recent lookups) and its raw connection summary
+-- Byte deltas (phase 8): per internet-bound flow, the growth of its conntrack byte counters since
+-- the previous scan. Their sum goes to analytics/coverage.lua (how much of the WAN traffic the
+-- counters see); per device and per app they are kept in ct.dbytes / ct.appbytes for the last
+-- scan (ct.dt seconds), used only when coverage says the counters are usable.
+--   ct.dbytes[ip] = { up, down }   bytes since the last scan (up = original direction)
+--   ct.appbytes[ip] = { [app] = bytes }
 local sys = require "lookout.sys"
 local U = require "lookout.util"
 local Q = require "lookout.sync.queue"
 local A = require "lookout.analytics.apps"
 local DNS = require "lookout.analytics.dnsstate"
+local COV = require "lookout.analytics.coverage"
 local ring, now = U.ring, sys.now
 local dns = DNS.dns
 
 local M = {}
-local L, cfg, LAN4, F
-function M.init(L_) L, cfg = L_, L_.cfg; LAN4 = cfg.lan4 or "^192%.168%."; F = L.probes.flows end
+local L, cfg, LAN4, F, MEASURE
+function M.init(L_)
+  L, cfg = L_, L_.cfg; LAN4 = cfg.lan4 or "^192%.168%."; F = L.probes.flows
+  -- byte deltas are pointless where the profile says the counters are stale (hardware fast path)
+  MEASURE = not (cfg.quirks and cfg.quirks.flow_bytes == false)
+end
 
-local ct = { seen = {}, feed = {}, byip = {}, count = 0, max = 0, using = {} }
+local ct = { seen = {}, feed = {}, byip = {}, count = 0, max = 0, using = {}, dbytes = {}, appbytes = {} }
 M.ct = ct
+local prevb, lastscan = nil, nil   -- flow key -> { out, in } at the previous scan
 local function ctscan(v6map)
   local byip, seen, use, dls = {}, {}, {}, {}
+  local nowb, dbytes, appb, total, acct = {}, {}, {}, 0, false
   local n = F:scan(function(e)
     -- ports as the strings conntrack prints (they key tables below); bytes both directions
     local proto, src, dst = e.proto, e.src, e.dst
@@ -35,6 +48,23 @@ local function ctscan(v6map)
       seen[key] = true
       local name = dns.name(dst) or dst
       local app = name ~= dst and A.appof(name) or nil
+      -- byte growth since the last scan (flows new since then count from zero)
+      if MEASURE and (e.bytes_out or e.bytes_in) then
+        acct = true
+        local bo, bi = e.bytes_out or 0, e.bytes_in or 0
+        nowb[key] = { bo, bi }
+        if prevb then
+          local p = prevb[key]
+          local du, dd = bo - (p and p[1] or 0), bi - (p and p[2] or 0)
+          if du < 0 or dd < 0 then du, dd = bo, bi end   -- a reused tuple: a new flow
+          if du + dd > 0 then
+            total = total + du + dd
+            local db = dbytes[dev]; if not db then db = { up = 0, down = 0 }; dbytes[dev] = db end
+            db.up, db.down = db.up + du, db.down + dd
+            if app then local ab = appb[dev]; if not ab then ab = {}; appb[dev] = ab end; ab[app] = (ab[app] or 0) + du + dd end
+          end
+        end
+      end
       local t = byip[dev]; if not t then t = {}; byip[dev] = t end
       t[#t + 1] = { name, proto, tonumber(dport) or 0, bytes, app }
       -- "using now": open connections per app / site. Byte counters can't be used: the
@@ -55,6 +85,11 @@ local function ctscan(v6map)
     end
   end)
   if not n then return end
+  local tnow = now()
+  if prevb then COV.flows(total, acct) end
+  ct.dt = lastscan and (tnow - lastscan) or nil
+  ct.dbytes, ct.appbytes = prevb and dbytes or {}, prevb and appb or {}
+  if MEASURE then prevb, lastscan = nowb, tnow end
   for _, t in pairs(byip) do
     table.sort(t, function(a, b) return a[4] > b[4] end)
     while #t > 20 do table.remove(t) end

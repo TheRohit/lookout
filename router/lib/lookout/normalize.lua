@@ -21,6 +21,7 @@ local Days = require "lookout.analytics.days"
 local US = require "lookout.analytics.using"
 local AB = require "lookout.analytics.adblock"
 local DNS = require "lookout.analytics.dnsstate"
+local ST = require "lookout.store"
 local floor = math.floor
 
 local M = { SCHEMA = 2 }
@@ -62,6 +63,23 @@ local function ip6_of(L, ip4)
   return #l > 0 and l or nil
 end
 
+-- [[app, bytes]] biggest first, at most n (Days app -> bytes maps)
+local function topbytes(m, n)
+  if type(m) ~= "table" then return nil end
+  local l = {}
+  for k, v in pairs(m) do l[#l + 1] = { k, floor(v) } end
+  table.sort(l, function(a, b) if a[2] ~= b[2] then return a[2] > b[2] end; return a[1] < b[1] end)
+  while #l > n do table.remove(l) end
+  return #l > 0 and l or nil
+end
+M.topbytes = topbytes
+local function flow_bytes_ok(L) return L.caps and L.caps.flow_bytes and L.caps.flow_bytes.ok end
+local function dev_app_bytes(L, mac)
+  if not flow_bytes_ok(L) then return nil end
+  local dd = Days.DAY.dev and Days.DAY.dev[mac]
+  return dd and topbytes(dd.ab, 10) or nil
+end
+
 local function using_of(u)
   return { apps = u.apps, sites = u.sites, ips = u.ips, p2p = u.p2p,
            cast = u.cast and { from = u.cast.from, kind = u.cast.kind } or nil,
@@ -78,7 +96,7 @@ local function wifi_device(L, d, perdom)
     down_bps = d.down, up_bps = d.up, rate_src = "station",
     spark_down_mbps = d.spark, act = d.act, sig_hist = d.sigh,
     dns = { domains = perdom and d.doms or nil, apps = d.apps, blocked_today = d.blk },
-    flows = d.flows, using = using_of(d.using), mdns = mdns(d.md),
+    flows = d.flows, using = using_of(d.using), mdns = mdns(d.md), app_bytes = dev_app_bytes(L, d.mac),
   }
 end
 
@@ -140,6 +158,16 @@ local function other_devices(L, x, perdom, MD)
       local r = x.port_rates and x.port_rates[port]
       if r then d.down_bps, d.up_bps, d.rate_src = floor(r.down), floor(r.up), "port" end
     end
+    -- no port of its own: conntrack byte deltas when they are usable, else nlbwmon (plan 8.1)
+    if not d.rate_src then
+      local r = ip and flow_bytes_ok(L) and L.flowrate and L.flowrate[ip]
+      if r then d.down_bps, d.up_bps, d.rate_src = floor(r.down), floor(r.up), "flows"
+      else
+        r = L.nlbwrate and L.nlbwrate[mac]
+        if r then d.down_bps, d.up_bps, d.rate_src = floor(r.down), floor(r.up), "nlbwmon" end
+      end
+    end
+    d.app_bytes = dev_app_bytes(L, mac)
     out[#out + 1] = d
   end
   return out
@@ -183,6 +211,10 @@ function M.build(L, x)
              data_bytes = rsys.data_kb and rsys.data_kb * 1024 or nil, run_bytes = rsys.tmp_kb and rsys.tmp_kb * 1024 or nil,
              written_today_bytes = sys.written },
   }
+  -- storage mode (store.lua) and the day's write budget (plan 9.2, 9.3)
+  router.storage[1].mode = ST.state.mode
+  if ST.state.fallback then router.storage[1].fallback = true end
+  router.self.write_budget_bytes = ST.budget_bytes()
 
   -- WAN
   local tw = x.topo and x.topo.wan or {}
@@ -193,6 +225,8 @@ function M.build(L, x)
     down_bps = floor(x.down_bps), up_bps = floor(x.up_bps), today_rx_bytes = P.today.rx, today_tx_bytes = P.today.tx,
     spark_down_mbps = live.spark, latency_ms = { cloudflare = lat.cf, google = lat.g, isp = lat.isp },
   }
+  -- the home country for the data map: config, else the WAN address's geo lookup (geoprobe.lua)
+  wan.home_cc = L.home_cc
 
   -- radios (copies: the probe's list is reused between refreshes)
   local nsta = {}
@@ -246,13 +280,16 @@ function M.build(L, x)
             today = { queries = P.today.dns, cached = P.today.cached, forwarded = P.today.fwd, failed = P.today.fail, blocked = P.today.blocked },
             apps = x.apps },
     adblock = { on = st.on, managed = st.managed, count = st.count, updated = st.updated, busy = st.busy, msg = st.msg, allow = st.allow,
-                blocked_today = AB.ab.today, top = AB.ab.top },
+                blocked_today = AB.ab.today, top = AB.ab.top, link = st.link },
     feed = ct.feed,
     history = { h1 = P.h1, d1 = P.d1, w1 = P.w1, m1 = P.m1, totals = tot },
     days = Days.list(), events = P.events,
     sync = { on = ss.on, queued = ss.queued, last_ok = ss.last_ok, err = ss.err },
-    setup = setup, health = {}, vendor = vendor,
+    setup = setup, health = ST.health(), vendor = vendor,
   }
+  -- per-app bytes today, measured from connection byte deltas; only while caps.flow_bytes.ok
+  -- (otherwise app figures are the estimated ones: lookups and open connections)
+  if flow_bytes_ok(L) then doc.app_bytes = topbytes(Days.DAY.ab, 20) or {} end
   -- Settings switches as in effect (the UI's switch state; api.lua op=features changes them)
   doc.features = { per_device_domains = perdom }
   -- every WAN, when there is more than one (net_ubus); wan is the primary one

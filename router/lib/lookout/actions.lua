@@ -9,6 +9,7 @@
 --     scriptenv  prefix for helper scripts (lookoutd's SCRIPTENV)
 --     fw         optional firewall probe with block(mac)/unblock(mac) (phase 5 fw_nft); when
 --                absent, the iptables rules api.lua uses today
+--     adblock    optional ad block probe; a read-only one (AdGuard Home) refuses the ad block actions
 --   handlers[action](args) -> result table | nil, error
 --
 -- Every handler that changes names or blocks writes <run>/reload, so lookoutd re-reads them at
@@ -82,15 +83,18 @@ function M.new(ctx)
     return { ready_in = 31, file = "cap-" .. id .. ".pcap" }
   end
 
+  local RO = ctx.adblock and ctx.adblock.read_only
   function H.adblock(a)
+    if RO then return nil, "the ad blocker is managed by AdGuard Home" end
     if a.on then sys.writef(DATA .. "/adblock.on", "1") else sys.remove(DATA .. "/adblock.on") end
     adblock(a.on and "on" or "off"); touch()
     return { on = a.on }
   end
 
-  function H.adblock_update() adblock("update"); return { updating = true } end
+  function H.adblock_update() if RO then return nil, "the ad blocker is managed by AdGuard Home" end; adblock("update"); return { updating = true } end
 
   function H.adblock_allow(a)
+    if RO then return nil, "the ad blocker is managed by AdGuard Home" end
     local l = {}
     for x in (sys.readf(DATA .. "/adblock.allow") or ""):gmatch("[^\n]+") do if x ~= a.domain then l[#l + 1] = x end end
     if a.allow ~= false then l[#l + 1] = a.domain end

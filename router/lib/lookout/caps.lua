@@ -190,8 +190,12 @@ function M.reduce(report)
                       wired = ok(ports) and "port" or nil, why = not (ok(ws) or ok(ports)) and "no_rate_source" or nil }
   caps.flows = cap("flows.table")
   local fo = by["flows.offload"]
-  caps.flow_bytes = { ok = false, why = (not ok(by["flows.table"]) and "no_flows") or (fo and fo.why) or "not_measured",
-                      coverage_pct = nil, offload = (fo and fo.offload and next(fo.offload) ~= nil) and fo.offload or nil }
+  -- byte figures are usable only when measured: coverage_pct >= 90 (analytics/coverage.lua)
+  local good = ok(by["flows.table"]) and fo ~= nil and fo.status == "ok" and (fo.coverage_pct or 0) >= 90
+  caps.flow_bytes = { ok = good, why = not good and ((not ok(by["flows.table"]) and "no_flows") or (fo and fo.coverage_pct == nil and fo.status == "ok" and "not_measured")
+                                                       or (fo and fo.why) or "not_measured") or nil,
+                      coverage_pct = fo and fo.coverage_pct or nil, measured = fo and fo.measured or nil,
+                      offload = (fo and fo.offload and next(fo.offload) ~= nil) and fo.offload or nil }
   caps.dns = cap("dns.source")
   if by["dns.source"] then caps.dns.all_clients = by["dns.source"].all_clients end
   caps.adblock = cap("adblock.engine")

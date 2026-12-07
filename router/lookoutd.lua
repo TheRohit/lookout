@@ -29,7 +29,11 @@ do
   sys.setup({ own = { BASE = base, RUN = run } })
   cfg = require("lookout.config").load({ base = base })
   if cfg.run_dir ~= run then sys.add_own("RUN", cfg.run_dir) end
+  -- storage mode (store.lua): ram mode moves the data dir into the run dir; the USB guard
+  -- redirects it to RAM when the stick is missing, before anything creates the directory
+  require("lookout.store").setup(cfg)
   if cfg.data_dir:sub(1, #base + 1) ~= base .. "/" then sys.add_own("DATA", cfg.data_dir) end
+  if cfg.snapshot_dir and cfg.snapshot_dir:sub(1, #base + 1) ~= base .. "/" then sys.add_own("SNAP", cfg.snapshot_dir) end
 end
 
 local BASE    = cfg.base
@@ -76,6 +80,8 @@ local RT   = require "lookout.analytics.router"
 local N    = require "lookout.normalize"
 local DOC  = require "lookout.doctor"
 local CAPS = require "lookout.caps"
+local ST   = require "lookout.store"
+local COV  = require "lookout.analytics.coverage"
 local full6 = U.full6
 local dns, ct = DNS.dns, US.ct
 
@@ -90,9 +96,11 @@ local L = { cfg = cfg, SCRIPTENV = SCRIPTENV, vcall = vcall, VENDOR = VENDOR, pe
 -- the probes chosen at start stay (a different choice needs a restart).
 local PR
 local function run_doctor()
-  local ok, rep, probes = pcall(DOC.run, { cfg = cfg, vcall = vcall, vendor = VENDOR, base = BASE, scriptenv = SCRIPTENV, probes = {} })
+  local ok, rep, probes = pcall(DOC.run, { cfg = cfg, vcall = vcall, vendor = VENDOR, base = BASE, scriptenv = SCRIPTENV, probes = {},
+                                            coverage = COV.state() })
   if not ok then io.stderr:write("lookout: doctor: " .. tostring(rep) .. "\n"); return end
   L.report, L.caps = rep, CAPS.reduce(rep)
+  ST.state.tier = rep.tier
   if not PR then PR = probes; L.probes = probes end
   L.board = L.probes.system:board()
   -- storage candidates (probes/storage.lua): what kind of storage the data dir is on
@@ -115,6 +123,7 @@ if not ONESHOT then local l = {}; for mac in pairs(L.blocked) do l[#l + 1] = mac
 Days.init(L)
 DNS.init(L)
 US.init(L)
+COV.init(L)
 
 L.prev = { t = now() }
 L.rad, L.ip2name, L.v6map, L.mac2ip, L.ip2mac = {}, {}, {}, {}, {}
@@ -147,9 +156,68 @@ local function tail_step(t, devs)
   if Q.SYNC and Q.pending() > 2000 then Q.spill() end
   if Q.SYNC and t - lastsend >= SEND_EVERY then Q.flush(); lastsend = t end
   sync_state = Q.SYNC and { on = true, queued = Q.pending(), last_ok = tonumber(readf(RUN .. "/sent.ok") or ""), err = readf(RUN .. "/sent.err") } or { on = false }
-  if not ONESHOT and t - lastsave > 1800 then
+  if not ONESHOT and t - lastsave > ST.every(1800) then
     writef(DATA .. "/hist.json", json.stringify(P)); Days.save(); lastsave = t
   end
+  if not ONESHOT then ST.snapshot(t) end
+end
+
+-- USB guard (store.lua): every minute, and the stick's state changes are events
+local lastguard = 0
+local function guard(t)
+  if t - lastguard < 60 then return end
+  lastguard = t
+  local ev = ST.check(t)
+  if ev == "lost" then
+    -- the precious files are in memory: give the RAM copy of the data dir what reload() reads
+    writef(DATA .. "/names.json", json.stringify(L.names)); writef(DATA .. "/blocked.json", json.stringify(L.blocked))
+    E.event("router", "storage", "History storage (" .. tostring(ST.state.path) .. ") is missing. New history is kept in memory until it is back.")
+  elseif ev == "back" then
+    E.event("router", "storage", "History storage is back; what was kept in memory has been moved to it.")
+  end
+end
+
+-- the measured byte coverage changes the flows.offload check and caps.flow_bytes (doctor.coverage)
+local function apply_coverage()
+  for _, c in ipairs(L.report and L.report.checks or {}) do
+    if c.id == "flows.offload" then DOC.coverage(c, COV.state()); L.caps = CAPS.reduce(L.report) end
+  end
+end
+
+-- per-device rates and today's per-app bytes from the conntrack byte deltas of the last scan,
+-- only while the counters are known to be usable (coverage >= 90 %)
+local function flow_bytes(t)
+  L.flowrate = {}
+  if not COV.good() or not ct.dt or ct.dt <= 0 then return end
+  for ip, b in pairs(ct.dbytes or {}) do L.flowrate[ip] = { down = b.down * 8 / ct.dt, up = b.up * 8 / ct.dt } end
+  local day = Days.DAY
+  day.ab = day.ab or {}
+  for ip, apps in pairs(ct.appbytes or {}) do
+    local mac = L.ip2mac[ip]
+    local dd = mac and Days.daydev(mac)
+    for app, n in pairs(apps) do
+      day.ab[app] = (day.ab[app] or 0) + n
+      if dd then dd.ab = dd.ab or {}; dd.ab[app] = (dd.ab[app] or 0) + n end
+    end
+  end
+end
+
+-- nlbwmon (flows_nlbwmon): per-host byte totals -> rates, for devices with no other rate source
+local function nlbw_rates(t)
+  local F = L.probes.flows
+  if not F.host_bytes or F.NAME ~= "flows_nlbwmon" then return end
+  local ok, cur = pcall(F.host_bytes, F)
+  if not ok or type(cur) ~= "table" then return end
+  local prev, dt, r = L.nlbw, L.nlbw_t and (t - L.nlbw_t) or 0, {}
+  if prev and dt > 0 then
+    for mac, b in pairs(cur) do
+      local p = prev[mac]
+      if p and b.rx_bytes >= p.rx_bytes and b.tx_bytes >= p.tx_bytes then   -- a new accounting period starts from 0
+        r[mac] = { down = (b.rx_bytes - p.rx_bytes) * 8 / dt, up = (b.tx_bytes - p.tx_bytes) * 8 / dt }
+      end
+    end
+  end
+  L.nlbw, L.nlbw_t, L.nlbwrate = cur, t, r
 end
 
 local function step()
@@ -171,6 +239,7 @@ local function step()
   if tickn % 30 == 1 or #L.rad == 0 or (#L.rad < 2 and tickn % 3 == 0) then
     L.rad = WIFI:radios() or {}
     if not L.isp_peer then L.isp_peer = (NP:topology().wan or {}).peer end
+    if tickn % 30 == 1 then pcall(G.sethome, NP:topology().wan) end
   end
   local mac2ip, ip2mac = {}, {}
   for _, n in ipairs(HN:neighbours({ family = 4 }) or {}) do
@@ -179,7 +248,7 @@ local function step()
   L.mac2ip, L.ip2mac = mac2ip, ip2mac
   -- bridge forwarding table (hosts_fdb): which port each MAC sits behind; tells wired hosts from
   -- Wi-Fi ones. Every 5 cycles; nil on routers without one (hosts_neigh: no FDB)
-  if tickn % 5 == 1 then L.ports, L.portmeta = HN:ports() end
+  if tickn % 5 == 1 then L.ports, L.portmeta = HN:ports(); nlbw_rates(t) end
   local v6dev = {}
   for v6, n in pairs(L.v6map) do for ip, n4 in pairs(L.ip2name) do if n4 == n then v6dev[full6(v6)] = ip end end end
 
@@ -216,6 +285,7 @@ local function step()
   if prev.wan and dt > 0 then
     drx = math.max(0, wan.rx - prev.wan.rx); dtx = math.max(0, wan.tx - prev.wan.tx); dwl = math.max(0, wl - (prev.wl or wl))
     P.today.rx = P.today.rx + drx; P.today.tx = P.today.tx + dtx
+    COV.wan(drx + dtx)
   end
   I.tick(t, nd)
   local down_bps = dt > 0 and drx * 8 / dt or 0
@@ -237,6 +307,8 @@ local function step()
     end
     L.v6nb = nb
     US.scan(v6dev)
+    if COV.after_scan(t) then apply_coverage() end
+    flow_bytes(t)
     I.screen(t); G.step(t)
   end
   pcall(GP.probe, t)   -- every tick; paces itself (one server per 5 s, only while the map is open)
@@ -268,12 +340,17 @@ local function step()
   L.prev = { t = t, wan = { rx = wan.rx, tx = wan.tx }, wl = wl, st = st, ctot = ctot, cidle = cidle, ports = pcount }
 
   tail_step(t, devs)
+  if not ONESHOT then guard(t); ST.budget_tick(t, E.event) end
   I.save(t, live_)
   if t - lastdoc >= 300 then lastdoc = t; run_doctor() end
 end
 
+local function warn(what, err) io.stderr:write("lookout: " .. what .. tostring(err) .. "\n") end
+
 -- reload names/blocks and the Settings switches (api.lua op=features) when the API touches them
 local function reload()
+  -- `lookout geo update` installed a new location database
+  if readf(RUN .. "/geo.reload") then sys.remove(RUN .. "/geo.reload"); local ok, err = pcall(G.geoinit); if not ok then warn("geo: ", err) end end
   if readf(RUN .. "/reload") then
     sys.remove(RUN .. "/reload")
     L.names = loadjson(DATA .. "/names.json", {}); L.blocked = loadjson(DATA .. "/blocked.json", {})
@@ -291,7 +368,6 @@ end
 for _, v in ipairs(VENDOR) do
   if v.init then v.init({ cfg = cfg, P = P, status = L.rsys, event = E.event, save_hist = function() writef(DATA .. "/hist.json", json.stringify(P)) end }) end
 end
-local function warn(what, err) io.stderr:write("lookout: " .. what .. tostring(err) .. "\n") end
 
 if ONESHOT then
   step(); sleep(TICK); step()
@@ -307,7 +383,7 @@ writef(PIDF, tostring(sys.getpid()))
 do local o = loadjson(RUN .. "/ipdom.json", nil); if type(o) == "table" then dns.old = o end; sys.remove(RUN .. "/ipdom.json") end
 DNS.seed()
 do local ok, err = pcall(RB.check); if not ok then warn("reboot log: ", err) end end
-do local ok, err = pcall(G.geoinit); if not ok then warn("geo: ", err) end end
+do local ok, err = pcall(G.geoinit); if not ok then warn("geo: ", err) end; pcall(G.sethome, NP:topology().wan) end
 do local ok, err = pcall(GP.hintsinit); if ok then ok, err = pcall(GP.prload) end; if not ok then warn("geohints: ", err) end end
 do local ok, err = pcall(I.boot); if not ok then warn("insights boot: ", err) end end
 
@@ -327,6 +403,7 @@ while true do
     if not ONESHOT then local m = {}; for k, v in pairs(dns.old) do m[k] = v end; for k, v in pairs(dns.ip2dom) do m[k] = v end; writef(RUN .. "/ipdom.json", json.stringify(m)) end
     if not ONESHOT and I.q.floor then pcall(GP.prsave, DATA .. "/geoprobe.txt") end
     if Q.SYNC and Q.pending() > 0 then Q.flush() end
+    pcall(ST.snapshot, now(), true)
     sys.remove(PIDF); break
   end
   if viewing() then sleep(TICK)

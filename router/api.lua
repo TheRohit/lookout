@@ -13,6 +13,7 @@ if not package.path:find(HERE .. "/lib/?.lua", 1, true) then package.path = HERE
 local sys = require "lookout.sys"
 local jsonc = sys.json
 local cfg = require("lookout.config").load({ base = BASE, quick = true })
+require("lookout.store").attach(cfg)   -- the collector's storage mode: RAM data dir, or a missing USB stick's redirect
 local DATA = cfg.data_dir
 local RUN = cfg.run_dir
 -- helper scripts need the paths when they are not the defaults (as in lookoutd.lua)
@@ -117,6 +118,8 @@ if op == "ins" then
     local pq = readf(RUN .. "/probe.json")
     if pq and pq:match("^{[%w\":,]*}$") then s = s:gsub("^{", '{"pq":' .. pq .. ',', 1) end
   end
+  -- the configured home country for the map (www/map.js); without one the map uses wan.home_cc
+  if type(cfg.home_cc) == "string" and cfg.home_cc:match("^%u%u$") then s = s:gsub("^{", '{"home_cc":"' .. cfg.home_cc .. '",', 1) end
   return out("200 OK", s)
 end
 
@@ -183,6 +186,7 @@ if method ~= "POST" then return out("405 Method Not Allowed", { error = "POST re
 -- ad blocker: adblock {on}, adblock_update {}, adblock_allow {domain, allow}
 if op == "adblock" or op == "adblock_update" or op == "adblock_allow" then
   local ab = probe("adblock")
+  if ab.read_only then return out("400 Bad Request", { error = "the ad blocker is managed by AdGuard Home" }) end
   if op == "adblock" then
     local on = body.on == true
     ab:set(on); writef(RUN .. "/reload", "1")
