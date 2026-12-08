@@ -8,7 +8,8 @@
 #   tests     dev/test.sh on an arm64 runner (the OpenWrt test images are arm64)
 #   packages  dev/build-packages.sh on an x86 runner (the OpenWrt SDK images are x86_64)
 #   release   both passed: dev/release.sh --prebuilt (smoke tests in the test images, the
-#             installer test, artifacts), then push, tag and publish as Latest
+#             installer test, artifacts), then push, tag and publish as Latest, on the dist
+#             branch and on lookout.rohitm.dev (dev/publish-r2.sh)
 # Nothing is pushed, tagged or published unless all of it passes.
 name: Release
 
@@ -124,6 +125,21 @@ jobs:
           git add -A
           git commit -qm "lookout $V"
           git push --force origin HEAD:dist
+
+      # The same files on https://lookout.rohitm.dev (a Cloudflare R2 bucket), which keeps every
+      # release (/vX.Y.Z/<file>): install.sh downloads from there first, and from the dist branch
+      # when it cannot be reached. /latest/VERSION is written last and switches installs over.
+      # Secrets: CLOUDFLARE_API_TOKEN (R2 write on the lookout-dist bucket), CLOUDFLARE_ACCOUNT_ID.
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - name: Publish the files on lookout.rohitm.dev
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+        run: |
+          npm install --global cf@0.15.0
+          sh dev/publish-r2.sh dist/release/${{ steps.ver.outputs.version }} ${{ steps.ver.outputs.version }} --latest
 
       - name: Logs
         if: failure()

@@ -47,9 +47,10 @@ hits=$(files | grep -E '\.env$' | while read -r f; do
   elif [ "$(cat "$f")" != "$FAKE_ENV" ]; then echo "$f: not the fake fixture values"; fi; done)
 [ -z "$hits" ] || report "secrets files git would pick up" "$hits"
 
-# untracked design mockups (dev/mockups/*.html, local only) are skipped; a committed one is checked
+# untracked design mockups (dev/mockups/*.html, local only) are skipped; a committed one is checked.
+# lookout.rohitm.dev is public on purpose: the release files (install.sh, dev/publish-r2.sh)
 hits=$({ files | grep -v '^dev/mockups/'; git ls-files 'dev/mockups/*'; } | grep -vE '^(dev/check-names\.sh|tests/unit/registry_test\.lua|.*\.png|router/geo\.bin)$' |
-  while read -r f; do grep -nIF "rohitm.dev" "$f" 2>/dev/null | sed "s|^|$f:|"; done)
+  while read -r f; do sed 's/lookout[.]rohitm[.]dev//g' "$f" 2>/dev/null | grep -nIF "rohitm.dev" | sed "s|^|$f:|"; done)
 hits="$hits$(files 'worker/*' | grep -vE '(package-lock\.json|README\.md)$' |
   while read -r f; do grep -nIE '[0-9a-fA-F]{32,}|"?account_id"?[[:space:]]*[:=]|zone_id' "$f" 2>/dev/null | sed "s|^|$f:|"; done)"
 [ -z "$hits" ] || report "owner-specific values in a public file (use example.com and environment variables)" "$hits"

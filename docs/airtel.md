@@ -42,11 +42,11 @@ The quickest way, from your computer (it downloads and checks the files, copies 
 router over SSH, and installs; it allows the old `ssh-rsa` keys the router's dropbear offers):
 
 ```sh
-curl -fsSL https://raw.githubusercontent.com/TheRohit/lookout/dist/install.sh | sh -s -- --to admin@192.168.1.1
+curl -fsSL https://lookout.rohitm.dev/install.sh | sh -s -- --to admin@192.168.1.1
 ```
 
-Or on the router itself, when its `wget` can reach GitHub over HTTPS:
-`wget -qO- https://raw.githubusercontent.com/TheRohit/lookout/dist/install.sh | sh`.
+Or on the router itself, when its `wget` can download over HTTPS:
+`wget -qO- https://lookout.rohitm.dev/install.sh | sh`.
 
 By hand: download `lookout-0.9.1-airtel-aot5222zy.tgz` from the
 [releases page](https://github.com/TheRohit/lookout/releases/latest) (it includes `geo.bin`) and

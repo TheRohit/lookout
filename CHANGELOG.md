@@ -3,6 +3,34 @@
 All notable changes to lookout. Versions follow `packaging/VERSION`; the packages are
 `<version>-r<release>`.
 
+## 0.9.3: downloads from the project's own site
+
+### Install
+
+- The one-liner is shorter, `wget -qO- https://lookout.rohitm.dev/install.sh | sh`, and the
+  installer downloads the release from that site first. It is a storage bucket (Cloudflare R2)
+  behind the project's own address, filled by the release workflow with the same files as the
+  GitHub release, and it keeps every release under `/vX.Y.Z/`.
+- `--version X.Y.Z` no longer goes through GitHub's API, which answers 60 requests an hour for
+  one public address (a whole office or a carrier's shared address counts as one), and whose
+  download links OpenWrt's `wget` cannot follow. A pinned version comes from the site.
+- An install that starts while a release is being published can no longer stop with a checksum
+  mismatch: a release's files on the site never change, and "latest" switches in one step after
+  all of them are there. On the `dist` branch every release replaced the files in place.
+- When the site does not answer, the installer downloads the latest release from the `dist`
+  branch on raw.githubusercontent.com as before, file by file if need be, and only when that
+  branch holds the same version. The old one-liner (`.../lookout/dist/install.sh`) keeps working.
+- `LOOKOUT_SITE` and `LOOKOUT_RAW` name other download addresses (a mirror, a test).
+
+### Development
+
+- `dev/publish-r2.sh <release dir> <version> [--latest]` uploads a release to the bucket with
+  Cloudflare's `cf` CLI and checks that the site serves it; the Release workflow runs it after
+  the GitHub release (repository secrets `CLOUDFLARE_API_TOKEN`, `CLOUDFLARE_ACCOUNT_ID`).
+- `dev/openwrt-test/smoke-get.sh` tests the download order against two local web servers: the
+  site, a pinned version, a version that does not exist, a file missing on the site, the site
+  down, and both down.
+
 ## 0.9.2: installer fixes from an install audit
 
 ### Install

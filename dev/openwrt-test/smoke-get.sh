@@ -5,7 +5,9 @@
 # (LOOKOUT_KIND=generic): refuses system and foreign folders, installs, upgrades over itself,
 # uninstalls. Airtel path (the board's marker file, /tmp/app/lookout): on a router fresh from the
 # unlock and on one with a DNS watcher from before lookout, with only that firmware's programs and
-# a shell without the `command` builtin. dev/release.sh runs it in each image.
+# a shell without the `command` builtin. Downloads (two local web servers stand in for
+# lookout.rohitm.dev and GitHub's dist branch): the first, a pinned release, the second when the
+# first is down or lacks a file, and neither. dev/release.sh runs it in each image.
 R=$1
 fails=0; passes=0
 ok() { echo "  ok    $*"; passes=$((passes + 1)); }
@@ -84,6 +86,40 @@ PATH=$MP LOOKOUT_KIND=generic LOOKOUT_DIR=/srv/lka LOOKOUT_FROM=$R sh "$R/instal
 check "installs with the Airtel firmware's programs" eval "[ $rc = 0 ] && [ -f /srv/lka/cli.lua ] && grep -q 'checked against SHA256SUMS' /tmp/a1.raw"
 PATH=$MP LOOKOUT_KIND=generic LOOKOUT_DIR=/srv/lka LOOKOUT_FROM=$R sh "$R/install.sh" --uninstall > /tmp/a2.raw 2>&1; rc=$?
 check "and uninstalls" eval "[ $rc = 0 ] && [ ! -e /srv/lka ]"
+
+echo "== downloads: the project's site first, GitHub's branch second (local web servers stand in)"
+VER=$(ls "$R" | sed -n 's/^lookout-\(.*\)-generic\.tgz$/\1/p')
+mkdir -p /tmp/site/latest "/tmp/site/v$VER" /tmp/raw
+cp "$R"/* "/tmp/site/v$VER/"; echo "$VER" > /tmp/site/latest/VERSION
+cp "$R"/* /tmp/raw/; echo "$VER" > /tmp/raw/VERSION
+web() { uhttpd -f -p "127.0.0.1:$1" -h "$2" </dev/null >/dev/null 2>&1 & echo $!; }
+# the installer with those two addresses and no LOOKOUT_FROM: it downloads
+net() { LOOKOUT_KIND=generic LOOKOUT_DIR=/srv/lkn LOOKOUT_SITE=http://127.0.0.1:8201 LOOKOUT_RAW=http://127.0.0.1:8202 sh "$R/install.sh" "$@" > /tmp/net.raw 2>&1; r=$?; mask < /tmp/net.raw; return $r; }
+gone() { LOOKOUT_KIND=generic LOOKOUT_DIR=/srv/lkn LOOKOUT_FROM=$R sh "$R/install.sh" --uninstall >/dev/null 2>&1; sleep 1; }
+site=$(web 8201 /tmp/site); sleep 1
+net > /tmp/n1.out; rc=$?; tail -n 4 /tmp/n1.out
+check "the latest release from the site (nothing else is up)" eval "[ $rc = 0 ] && [ -f /srv/lkn/cli.lua ] && grep -q \"^lookout $VER for\" /tmp/n1.out"
+gone
+net --version "$VER" > /tmp/n2.out; rc=$?
+check "a release asked for by number, from the site" eval "[ $rc = 0 ] && [ -f /srv/lkn/cli.lua ]"
+gone
+net --version 9.9.9 > /tmp/n3.out; rc=$?; tail -n 4 /tmp/n3.out
+check "a release that does not exist: refused, nothing installed" eval "[ $rc = 1 ] && grep -q 'could not download SHA256SUMS of release 9.9.9' /tmp/n3.out && [ ! -e /srv/lkn ]"
+raw=$(web 8202 /tmp/raw); sleep 1
+mv "/tmp/site/v$VER/lookout-$VER-generic.tgz" /tmp/held.tgz
+net > /tmp/n4.out; rc=$?
+check "a file the site lacks comes from GitHub's branch, and is checked the same" eval "[ $rc = 0 ] && [ -f /srv/lkn/cli.lua ] && grep -q 'checked against SHA256SUMS' /tmp/n4.out"
+gone
+mv /tmp/held.tgz "/tmp/site/v$VER/lookout-$VER-generic.tgz"
+kill "$site"; sleep 1
+net > /tmp/n5.out; rc=$?
+check "the site down: the latest release from GitHub's branch" eval "[ $rc = 0 ] && [ -f /srv/lkn/cli.lua ]"
+gone
+net --version 0.0.1 > /tmp/n6.out; rc=$?; tail -n 1 /tmp/n6.out
+check "the site down and another release asked for: says where that one is" eval "[ $rc = 1 ] && grep -q 'release 0.0.1 is on http://127.0.0.1:8201 only' /tmp/n6.out && [ ! -e /srv/lkn ]"
+kill "$raw"; sleep 1
+net > /tmp/n7.out; rc=$?; tail -n 3 /tmp/n7.out
+check "both down: says so, nothing installed" eval "[ $rc = 1 ] && grep -q 'could not reach http://127.0.0.1:8201 or GitHub' /tmp/n7.out && [ ! -e /srv/lkn ]"
 
 echo "== Airtel AOT5222ZY, fresh from the unlock: kind airtel, that firmware's programs, no command builtin"
 # the LAN bridge is 127.0.0.1 here, so the installer's check of the web server can pass

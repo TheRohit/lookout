@@ -1,10 +1,10 @@
 #!/bin/sh
 # lookout: install or upgrade with one command, run on the router as root:
 #
-#   wget -qO- https://raw.githubusercontent.com/TheRohit/lookout/dist/install.sh | sh
+#   wget -qO- https://lookout.rohitm.dev/install.sh | sh
 #
-# (the "dist" branch holds the copy published with the latest release; this file on main is the
-# next one.) It picks the right build for this router, checks it against SHA256SUMS and installs it:
+# (that address holds the copy published with the latest release; this file on main is the next
+# one.) It picks the right build for this router, checks it against SHA256SUMS and installs it:
 #   apk (OpenWrt 25.12)             lookout .apk, plus luci-app-lookout when LuCI is installed
 #   opkg on OpenWrt 24.10 or newer  lookout .ipk, plus luci-app-lookout when LuCI is installed
 #   Airtel AOT5222ZY                the Airtel bundle in /tmp/app/lookout
@@ -15,18 +15,21 @@
 #   --uninstall       remove lookout (packages keep history and settings and say where)
 #
 # When the router cannot download over HTTPS, run it on a computer instead and name the router:
-#   curl -fsSL https://raw.githubusercontent.com/TheRohit/lookout/dist/install.sh | sh -s -- --to root@192.168.1.1
+#   curl -fsSL https://lookout.rohitm.dev/install.sh | sh -s -- --to root@192.168.1.1
 # The computer downloads and checks the files, copies them over SSH, and this script runs on the
 # router with all its checks. LOOKOUT_SSH_OPTS replaces the default ssh options (which allow the
 # old ssh-rsa keys that the Airtel router's dropbear offers).
 # LOOKOUT_FROM=/some/dir takes the release files from that folder instead of downloading them;
 # LOOKOUT_KIND=generic installs the standalone bundle even where packages would work.
 #
-# Downloads: the latest release's files from the repository's "dist" branch on
-# raw.githubusercontent.com (the release workflow puts them there), else through GitHub's API.
+# Downloads: from https://lookout.rohitm.dev (the project's own file store; the release workflow
+# puts every release there: /latest/VERSION, /vX.Y.Z/<file>), else the latest release's files from
+# the repository's "dist" branch on raw.githubusercontent.com, which has this script as well
+# (.../TheRohit/lookout/dist/install.sh), for when the first address cannot be reached.
 # Never github.com/.../releases/download/...: that redirect has a header line over 4 KB, and
-# uclient-fetch (OpenWrt's wget) hangs on it. The API allows 60 requests an hour per address,
-# which homes behind one shared address (CGNAT) can use up; raw.githubusercontent.com does not.
+# uclient-fetch (OpenWrt's wget) hangs on it. Never GitHub's API: it allows 60 requests an hour per
+# address, which homes behind one shared address (CGNAT) use up.
+# LOOKOUT_SITE and LOOKOUT_RAW name other copies of those two (a mirror, a test).
 #
 # Safe by design: nothing on the router changes until every file is downloaded and checked and
 # every check below passes. The packages change nothing outside lookout (no network, firewall or
@@ -41,8 +44,8 @@ set -eu
 
 V=
 REPO=https://github.com/TheRohit/lookout
-API=https://api.github.com/repos/TheRohit/lookout
-RAW=https://raw.githubusercontent.com/TheRohit/lookout/dist
+SITE=${LOOKOUT_SITE:-https://lookout.rohitm.dev}                              # every release
+RAW=${LOOKOUT_RAW:-https://raw.githubusercontent.com/TheRohit/lookout/dist}   # the latest one
 RESERVE=1024   # KB of flash that must stay free after installing
 LUCI=1
 UNINSTALL=0
@@ -250,20 +253,34 @@ set_files() {
   esac
   return 0
 }
-# which_release: sets V (the latest, or checks the pinned one) and src (raw: the dist branch has
-# it; api: GitHub's API)
+# which_release: sets V (the latest, or the one asked for) and src: site ($SITE, which has every
+# release) or raw (GitHub's "dist" branch: the latest release only)
 which_release() {
   if [ -n "${LOOKOUT_FROM:-}" ]; then
     [ -n "$V" ] || V=$(ls "$LOOKOUT_FROM" | sed -n 's/^lookout-\([0-9][0-9.]*[0-9]\)-generic\.tgz$/\1/p' | head -n 1)
     [ -n "$V" ] || die "no lookout-X.Y.Z-generic.tgz in $LOOKOUT_FROM to take the version from"
     return 0
   fi
-  src=api
-  if dl "$RAW/VERSION" "$tmp/VERSION" 1; then
-    latest=$(tr -d ' \r\n' < "$tmp/VERSION")
-    if printf '%s' "$latest" | grep -Eq '^[0-9]+\.[0-9]+\.[0-9]+$' && { [ -z "$V" ] || [ "$V" = "$latest" ]; }; then V=$latest; src=raw; fi
+  src=; rawv=
+  if latest_of "$SITE/latest/VERSION"; then
+    src=site; [ -n "$V" ] || V=$latest
+  elif latest_of "$RAW/VERSION"; then
+    rawv=$latest
+    [ -z "$V" ] || [ "$V" = "$latest" ] || die "release $V is on $SITE only, and that did not answer (GitHub has the latest, $latest); nothing was changed. Try again later"
+    src=raw; V=$latest
+  else
+    die "could not reach $SITE or GitHub; nothing was changed.
+  The router needs internet access over HTTPS (on OpenWrt: the ca-bundle package).
+  Or run this on a computer and name the router (--to): $REPO#install"
   fi
-  [ $src = raw ] || release_json
+}
+# latest_of URL: the release number in that file into $latest
+latest_of() {
+  latest=
+  dl "$1" "$tmp/VERSION" 2 || return 1
+  latest=$(tr -d ' \r\n' < "$tmp/VERSION")
+  if printf '%s' "$latest" | grep -Eq '^[0-9]+\.[0-9]+\.[0-9]+$'; then return 0; fi
+  latest=; return 1
 }
 # have NAME: is that program on PATH? A walk of PATH, because the Airtel firmware's sh has no
 # `command` builtin
@@ -320,7 +337,7 @@ push() {
           ${LOOKOUT_SSH_OPTS--o HostKeyAlgorithms=+ssh-rsa -o PubkeyAcceptedAlgorithms=+ssh-rsa} "$TO" "$@"; }
   # this script, to run on the router (when piped in, $0 is the shell: download it again)
   if [ -f "$0" ] && grep -q '^# lookout: install or upgrade' "$0" 2>/dev/null; then cp "$0" "$tmp/install.sh"
-  else dl https://raw.githubusercontent.com/TheRohit/lookout/dist/install.sh "$tmp/install.sh" || die "could not download install.sh"; fi
+  else dl "$SITE/install.sh" "$tmp/install.sh" 2 || dl "$RAW/install.sh" "$tmp/install.sh" || die "could not download install.sh from $SITE or GitHub"; fi
   nl=; [ $LUCI = 1 ] || nl=--no-luci
   if [ $UNINSTALL = 1 ]; then r "sh -s -- --uninstall" < "$tmp/install.sh"; return 0; fi
   which_release
@@ -346,7 +363,7 @@ say() { printf '%s\n' "$*"; }
 die() { printf 'lookout: %s\n' "$*" >&2; exit 1; }
 usage() { cat <<'EOF'
 lookout installer. On the router, as root:
-  wget -qO- https://raw.githubusercontent.com/TheRohit/lookout/dist/install.sh | sh
+  wget -qO- https://lookout.rohitm.dev/install.sh | sh
 Options go after "sh -s --", for example: wget -qO- <link> | sh -s -- --uninstall
   --version X.Y.Z   install that release instead of the latest
   --no-luci         skip luci-app-lookout
@@ -356,55 +373,38 @@ EOF
 }
 # kfree DIR: KB free on DIR's filesystem (-P: one line per filesystem, even with long device names)
 kfree() { df -kP "$1" 2>/dev/null | awk 'NR == 2 {print $4}'; }
-# dl URL OUT [HEADER|TRIES]: download with curl, uclient-fetch or wget; three tries (or TRIES
-# when the third argument is a number), 60 s each
+# dl URL OUT [TRIES]: download with curl, uclient-fetch or wget; three tries unless told, 60 s each
 dl() {
-  n=0; tries=3
-  case "${3:-}" in [0-9]*) tries=$3; set -- "$1" "$2" ;; esac
+  n=0; tries=${3:-3}
   while [ $n -lt $tries ]; do
     n=$((n + 1)); rm -f "$2"
     if have curl && curl --version 2>/dev/null | grep -q '^curl '; then
-      curl -fsSL --connect-timeout 20 --max-time 300 ${3:+-H "$3"} -o "$2" "$1" 2>/dev/null && return 0
+      curl -fsSL --connect-timeout 20 --max-time 300 -o "$2" "$1" 2>/dev/null && return 0
     elif have uclient-fetch; then
-      uclient-fetch -q -T 60 ${3:+--header="$3"} -O "$2" "$1" >/dev/null 2>&1 && [ -s "$2" ] && return 0
+      uclient-fetch -q -T 60 -O "$2" "$1" >/dev/null 2>&1 && [ -s "$2" ] && return 0
     else
-      wget -q -T 60 ${3:+--header="$3"} -O "$2" "$1" >/dev/null 2>&1 && [ -s "$2" ] && return 0
+      wget -q -T 60 -O "$2" "$1" >/dev/null 2>&1 && [ -s "$2" ] && return 0
     fi
     [ $n -lt $tries ] && sleep 3
   done
   return 1
 }
-# release_json: the release's description from GitHub's API into $tmp/release.json; sets V
-release_json() {
-  src=api
-  [ ! -s "$tmp/release.json" ] || return 0
-  if [ -n "$V" ]; then relurl="$API/releases/tags/v$V"; else relurl="$API/releases/latest"; fi
-  dl "$relurl" "$tmp/release.json" || die "could not reach GitHub ($relurl); nothing was changed.
-  The router needs internet access over HTTPS (on OpenWrt: the ca-bundle package).
-  Or download the files on a computer: $REPO#manual-install"
-  if grep -q 'rate limit' "$tmp/release.json"; then die "GitHub's API limit for this address (60 requests an hour) is used up; nothing was changed. Try again in an hour"; fi
-  tag=$(tr ',' '\n' < "$tmp/release.json" | sed -n 's/^[{ ]*"tag_name": *"v\{0,1\}\([^"]*\)".*/\1/p' | head -n 1)
-  [ -n "$tag" ] || die "${PINNED:+release v$PINNED was not found}${PINNED:-GitHub did not say which release is the latest}; nothing was changed"
-  [ -z "$V" ] || [ "$V" = "$tag" ] || die "GitHub's latest release is $tag, not $V; nothing was changed. Try again in a few minutes"
-  V=$tag
-}
-# fetch NAME: a release file into $tmp/NAME, from LOOKOUT_FROM, the dist branch or the API
+# fetch NAME: a release file into $tmp/NAME, from LOOKOUT_FROM, $SITE, or GitHub's "dist" branch
+# when that holds this release
 fetch() {
   if [ -n "${LOOKOUT_FROM:-}" ]; then
     cp "$LOOKOUT_FROM/$1" "$tmp/$1" 2>/dev/null || die "$1 is not in $LOOKOUT_FROM; nothing was changed"
     return 0
   fi
-  if [ "$src" = raw ]; then
-    dl "$RAW/$1" "$tmp/$1" && return 0
-    release_json   # the branch moved on, or is being updated: the API has this release
+  if [ "$src" = site ] && dl "$SITE/v$V/$1" "$tmp/$1"; then return 0; fi
+  if [ -z "$rawv" ]; then
+    if latest_of "$RAW/VERSION"; then rawv=$latest; else rawv=unknown; fi
   fi
-  # the JSON is one line to non-curl clients: the asset's "url" comes just before its "name"
-  u=$(tr ',' '\n' < "$tmp/release.json" | awk -v n="$1" -F'"' \
-      '$2 == "url" && $4 ~ /\/releases\/assets\// {u = $4} $2 == "name" && $4 == n {print u; exit}')
-  [ -n "$u" ] || die "release v$V has no $1; nothing was changed"
-  dl "$u" "$tmp/$1" "Accept: application/octet-stream" || die "could not download $1 from GitHub; nothing was changed.
+  if [ "$rawv" = "$V" ] && dl "$RAW/$1" "$tmp/$1"; then return 0; fi
+  die "could not download $1 of release $V from $SITE or GitHub; nothing was changed.
+  Is there a release $V? $REPO/releases
   The router needs internet access over HTTPS (on OpenWrt: the ca-bundle package).
-  Or download the files on a computer: $REPO#manual-install"
+  Or run this on a computer and name the router (--to): $REPO#install"
 }
 
 main "$@"
