@@ -7,7 +7,7 @@
 <meta name="theme-color" content="#FFFFFF">
 <title>lookout</title>
 <script>/* rename-shim (one release): move the old nd_* settings to lookout_* */try{for(let i=localStorage.length-1;i>=0;i--){const k=localStorage.key(i);if(k&&k.indexOf('nd_')===0){const n='lookout_'+k.slice(3);if(localStorage.getItem(n)===null)localStorage.setItem(n,localStorage.getItem(k));localStorage.removeItem(k)}}}catch(e){}</script>
-<script>try{const u=JSON.parse(localStorage.getItem('lookout_ui')||'{}');document.documentElement.dataset.theme=u.theme||(matchMedia('(prefers-color-scheme:dark)').matches?'dark':'light');if(u.design)document.documentElement.setAttribute('data-redesign','')}catch(e){}</script>
+<script>try{const u=JSON.parse(localStorage.getItem('lookout_ui')||'{}');document.documentElement.dataset.theme=u.theme||(matchMedia('(prefers-color-scheme:dark)').matches?'dark':'light');if(u.design!==false)document.documentElement.setAttribute('data-redesign','')}catch(e){}</script>
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600&display=swap" rel="stylesheet">
 <link href="views.css" rel="stylesheet">
@@ -748,7 +748,7 @@ dialog::backdrop{background:var(--shade)}
             <div class="th"><h2>This browser</h2></div>
             <div class="kv ctl">
               <div><span class="k">Theme</span><span class="v"><span class="seg2" id="thSeg" role="group" aria-label="Theme"><button data-th="light" aria-pressed="false">Light</button><button data-th="dark" aria-pressed="false">Dark</button></span></span></div>
-              <div><span class="k" id="dsK" tabindex="0" data-tip="Try the quieter design: tighter corners and fewer divider lines. Only this browser changes.">New design <span class="beta">Beta</span></span><span class="v"><label class="sw"><input type="checkbox" id="dsOn" role="switch" aria-labelledby="dsK"><i aria-hidden="true"></i></label></span></div>
+              <div><span class="k" id="dsK" tabindex="0" data-tip="On by default. Turn it off for the classic look. Only this browser changes.">New design</span><span class="v"><label class="sw"><input type="checkbox" id="dsOn" role="switch" aria-labelledby="dsK"><i aria-hidden="true"></i></label></span></div>
               <div><span class="k" tabindex="0" data-tip="This browser stays signed in for a year. Sign out on shared computers.">Access key</span><span class="v"><span>Signed in for a year</span><button class="btn2 ghost" id="signout">Sign out</button></span></div>
             </div>
           </div>

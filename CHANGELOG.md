@@ -3,6 +3,24 @@
 All notable changes to lookout. Versions follow `packaging/VERSION`; the packages are
 `<version>-r<release>`.
 
+## 0.9.1: the new design
+
+### Dashboard
+
+- The New design is now the default: new colours in light and dark, 12/8/6 corner
+  radii, 32px controls (36px on phones), one filled primary button and one style for selected
+  items, and a separate data blue for charts and maps. Settings → This browser → New design
+  turns it off for the classic look.
+- Settings is one column of sections with a sticky index, and each row explains itself under
+  its label. Devices panes are cards on the page. On phones the bar is five tabs plus More.
+- Text that follows an icon lines up with the text, not the icon (Sync status, Logs events,
+  Wi-Fi readings, Wi-Fi health, the ad blocker note). Stacked lines that touched get room.
+- Polish in both designs: one blue, green and red; tabular live numbers; quieter selected
+  chips; one back chevron; arrows drawn like the icon set; even day bars on phone Insights;
+  topology fits its space; empty lists read as one line under their title.
+- Cloud sync shows the Turso and Prometheus logos.
+- README screenshots show the new design.
+
 ## 0.9.0: first public preview (2026-12-08)
 
 lookout used to be a dashboard for one ISP router. This release runs it on OpenWrt 24.10 and

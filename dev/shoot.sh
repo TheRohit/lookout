@@ -1,11 +1,11 @@
 #!/bin/sh
 # Screenshot every dashboard view in light and dark, at desktop and phone width, from a running
-# dev/mock.py. Needs agent-browser (npm i -g agent-browser). THEMES="dark" limits the themes; DESIGN=1 turns on the beta New design.
+# dev/mock.py. Needs agent-browser (npm i -g agent-browser). THEMES="dark" limits the themes; CLASSIC=1 shoots the classic design (the New design is the default).
 #   dev/shoot.sh http://127.0.0.1:8765 dev/shots-phase4/after [prefix] [views...]
 set -u
 URL=${1:-http://127.0.0.1:8765}; OUT=${2:-dev/shots}; PRE=${3:-}; shift 3 2>/dev/null || shift $#
 VIEWS=${*:-"dash ins map wifi topo radios clients flows logs settings"}
-DX=; [ -n "${DESIGN:-}" ] && DX=',"design":true'
+DX=; [ -n "${CLASSIC:-}" ] && DX=',"design":false'
 S="lkshoot$$"; AB="agent-browser --session $S"
 mkdir -p "$OUT"
 $AB open "$URL/" >/dev/null
