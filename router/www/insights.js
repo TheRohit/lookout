@@ -302,7 +302,8 @@ const draw = () => { if (!I.busy && Date.now() - I.at > 60000) load(); paint(fal
 /* ---------- tooltip, menus ---------- */
 const tip = $('xtip');
 const showTip = e => { const t = e.target.closest && e.target.closest('.view.nv [data-tip]'); if (!t || !t.dataset.tip) return;
-  if (t.closest('[data-redesign] #v-settings .kv')) return;   // New design prints these under the row label instead tip.innerHTML = t.dataset.tip; tip.classList.add('on');
+  if (t.closest('#v-settings .kv')) return;   // Settings prints these under the row label instead
+  tip.innerHTML = t.dataset.tip; tip.classList.add('on');
   const r = t.getBoundingClientRect(), w = tip.offsetWidth, vw = document.documentElement.clientWidth || innerWidth; tip.style.left = Math.max(8, Math.min(vw - w - 8, r.left + r.width / 2 - w / 2)) + 'px'; tip.style.top = Math.max(8, r.top - tip.offsetHeight - 8) + 'px'; };
 const hideTip = () => tip.classList.remove('on');
 document.addEventListener('pointerover', showTip); document.addEventListener('focusin', showTip);

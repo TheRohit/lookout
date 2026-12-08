@@ -3,14 +3,14 @@
 # Settings → Cloud sync, Settings → Remote access, and the setup wizard's steps.
 # Needs agent-browser (npm i -g agent-browser). Starts and stops its own mock servers.
 #   dev/shoot-extras.sh [outdir]
-#   THEMES="dark light" WIDTHS="1440 390" choose the variants (default: both themes, both widths); CLASSIC=1 shoots the classic design (the New design is the default)
+#   THEMES="dark light" WIDTHS="1440 390" choose the variants (default: both themes, both widths)
 set -u
 cd "$(dirname "$0")/.."
 OUT=${1:-dev/shots-extras}
 THEMES=${THEMES:-"light dark"}; WIDTHS=${WIDTHS:-"1440 390"}
 CODE=7kq2m-9xd4w-fpr3t-zh8cn-v6jep2
 PORT=8772
-DX=; [ -n "${CLASSIC:-}" ] && DX=',"design":false'
+DX=
 S="lkextra$$"
 mkdir -p "$OUT"
 ab() { agent-browser --session "$S" "$@"; }
