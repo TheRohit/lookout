@@ -366,6 +366,134 @@ crash_ramoops crash_p:records() -> { { name, path, ts, kind, text } }
 - The Airtel profile supplies `wan`/`lan`/`lan_ip`/`wifi`, so it never reaches step 5 and its
   golden output is unchanged.
 
+### Router or access point (`cfg.topology`)
+
+- Decided once, in `config.load` step 4b, from what can be seen (`topology_evidence`):
+  - `"ap"`: the default route leaves through the LAN side. Stock OpenWrt: `net_ubus.build` says
+    `mode = "ap", why = "via_lan"`. A profile that names its interfaces (Airtel, no netifd):
+    `/proc/net/route` has the default route on `cfg.lan`.
+  - `"router"`: an internet link of its own is up.
+  - nothing (no default route: the line is down, or an access point started before its main
+    router): the mode seen last time, kept in `<data_dir>/topology`; without one, a router.
+- `option topology 'router' | 'ap'` in the main section overrides it and is never second-guessed.
+  Forced `router` on a box whose way out is the LAN bridge takes that bridge as its WAN. Forced
+  `ap` with no default route to read can be given `option gateway '<main router's address>'`.
+- The memory file's path is fixed at load (`cfg.topology_file`), before `store.setup` may move
+  `cfg.data_dir` into RAM, and is written at start as well as by the watch.
+- In AP mode `cfg.wan` is dropped (also a profile's), `cfg.uplink` is the LAN bridge,
+  `cfg.gateway` the main router, and a profile's fixed `lan_ip` is replaced by the bridge's real
+  address. Everything else asks `cfg.topology == "ap"`, never the probe.
+- `net_ubus.build`, with no WAN up, in this order:
+  1. the default route leaves through a bridge (or a VLAN on one, `bridge_of`), not a tunnel,
+     and this box serves no DHCP there or has no WAN-zone interface at all: access point,
+     `via_lan`. The stock config turned into an access point keeps its empty `wan` interface;
+     that used to read as "router, line down".
+  2. a WAN-zone interface is configured but down: router, `wan_down`. A router whose line is
+     down and whose LAN has a spare route out (backup router, stray `option gateway`) still
+     serves DHCP, so it lands here.
+  3. the default route leaves through something routed that is in no WAN zone (inner router
+     without NAT, a relay over Wi-Fi, a tunnel): router, and that interface is its WAN.
+  4. nothing at all: access point, `no_wan` (no evidence either way).
+  `config.detect_topology` passes `network.device status` like the running probe does: the two
+  must agree or the watch would restart into a mode the load then refuses.
+- Segments say which bridge they are on: `bridge = true` (the device is the bridge) or
+  `bridge_dev` + `vlan` (a VLAN device on a VLAN-aware bridge, `br-lan.99`). `hosts_fdb` reads
+  the bridge's table in both cases.
+- `lookoutd` counts the uplink in the WAN's place, so history, insights, sync and `/metrics`
+  keep working: the bridge port behind which the main router's MAC sits (`hosts_fdb`), else the
+  Wi-Fi interfaces (`uplink.counted`). A change of source skips one difference.
+- `topology_watch` (every 30 cycles): when the evidence says the other mode on three checks in a
+  row spanning 10 minutes or more, it logs a `router`/`mode` event and starts over
+  (`SETUPD.restart_wanted`). At most one such restart an hour (`<run_dir>/topo.flip`). An access
+  point that started before its main router (no gateway or LAN address at load) starts over once
+  when both can be seen (`<run_dir>/topo.late`).
+- An access point does not run the router's jobs: no conntrack scan, no per-flow bytes, no geo
+  step, no ad-blocker tick, no firewall block sync.
+- Outages on an access point (`insights.ping`): `uplink` when the main router went quiet,
+  `noinet` when it still answers. Before the internet has answered once since start (a
+  management network with no way out) there is no `noinet` outage, the pings keep their slow
+  pace, and the boot outage closes when the main router answers.
+- `uplink.shared` (normalize): the uplink port is the box's only wired interface (no DSA), so
+  its own cabled devices are behind it too. The dashboard then says "Cable or main router".
+- The doctor forces `doctor.AP_OFF` checks to `unavailable` / `ap_mode`; `caps.reduce` passes
+  that on. Conntrack on an access point holds only the box's own connections, and its dnsmasq
+  answers nobody, so a probe that "works" there would show nonsense.
+- Tests: `tests/unit/ap_mode_test.lua`. The Airtel-as-access-point fixture is made in the test
+  from `tests/fixtures/airtel` (no PPP interface, a route table, the main router in ARP).
+- Addresses and names (`analytics/sweep.lua`). A bridge only puts hosts that talk to it in its
+  neighbour table, so most devices would show by MAC alone. While a device seen here (a Wi-Fi
+  station, an entry in the bridge's table) has no address, the collector pings every address
+  of the LAN once in the background (32 at a time, `ping -c 1 -W 1`); the answers do not
+  matter, asking fills the neighbour table the hosts probe reads. A LAN larger than /22 is not
+  swept whole: the 254 addresses around this box and around the main router.
+  - Every address is asked, the known ones too. A sweep that skipped them filled the table
+    past `gc_thresh1` (128) with new entries and the kernel dropped the old ones.
+  - The collector keeps `mac -> address` itself (`SW.fill`, `st.ipof`), because the kernel
+    forgets an entry it is not using within minutes. A remembered address is shown while the
+    device is still seen (station or bridge table), dropped when another MAC holds it, when
+    two sweeps did not find the device there, or a day after the device left; one not
+    confirmed for an hour counts as missing again.
+  - Only devices on this box's own network count as missing (`SW.missing`): not a station on
+    a Wi-Fi name of another segment, not a bridge entry on another bridge or VLAN. Those
+    cannot be reached from here and would set off a sweep each time they join.
+  - Each device has its own schedule (`st.miss`): 10 s after it shows up, 60 s later, then
+    10 minutes, an hour, and every 6 hours for one that is never found (IPv6 only, another
+    subnet). Two sweeps are at least 60 s apart, none in the first 15 s after start.
+  - Names come from DNS: up to 12 reverse lookups a round (`nslookup <ip> <server>`, the main
+    router first, then one private resolver from the uplink's DNS list), each round into its
+    own file `<run>/sweep.names.<1..9>`, given up after 300 s. A name is merged into
+    `L.ip2name` at once where there is no lease name and kept only while the same MAC holds
+    the address. Names that spell out the address (`10-0-0-5`, `ip-10-0-0-5`) and `localhost`
+    are dropped. A main router that does not answer reverse lookups leaves the names to mDNS.
+  - Never in replay or one-shot mode; `option find_addresses '0'` in `config lookout` turns it
+    off. When this box's address is no longer the one it started with (the LAN was
+    renumbered) nothing is swept and `topology_watch` restarts the collector (`<run>/topo.addr`,
+    once an hour).
+- Cabled devices with no address yet are listed from the bridge's table (`other_devices`):
+  only those behind a port that is not the uplink port, and only once that port is known.
+  Everything behind the uplink port still needs an address to be listed (the table there holds
+  the whole network); a VLAN of that port (`lan1.20`) is the same cable. With a bridge table,
+  a host is listed only while the table has it or had it in the last 15 minutes
+  (`L.portseen`): its neighbour entry would keep a device that left listed for good.
+- Vendor firmware: on an access point `net_proc` marks the LAN segment as a bridge and lists
+  its members (`ls /sys/class/net/<lan>/brif`), so `hosts_fdb` reads the table and the uplink
+  port is found. A router's reading is unchanged (the Airtel golden files pin the commands it
+  runs). `hosts_fdb` falls back from `bridge fdb` to `brctl showmacs` to the kernel's
+  `/sys/class/net/<br>/brforward` (16 bytes an entry), for firmware with neither tool.
+- VLAN-aware access point: networks this box bridges without an address (`proto none` on
+  `br-lan.N` or on a bridge of their own) are listed in `segments`, after the one that leads to
+  the main router (the settings take `segments[1]` as the LAN) and the others with an address.
+  A Wi-Fi device's `segment` is its network's (`bss.segment`, from `network.wireless status`);
+  a cabled device with no address gets the segment of the VLAN its table entry was learned in
+  (`meta.vlan`, `bridge fdb` only), or of the only network on its bridge (`meta.bridge`). When
+  several networks share the bridge and the table gives no VLAN (busybox `brctl`), `segment`
+  is left out, not guessed. Devices on a VLAN where this box has no address never get one: it
+  cannot ask there.
+- `hosts_fdb:ports()`: a MAC in several bridges' tables (the main router, on every network)
+  keeps the port of the first bridge, the one with this box's address.
+- An alias interface (`lan6` on `@lan`) is not a second network, and a second interface name
+  on a device already listed is dropped. When the default route sits on the alias, the
+  network with the address on that device is still `segments[1]`.
+- A device's `blocked` is false on an access point, whatever `blocked.json` holds from its
+  time as a router.
+- `actions.lua` refuses `block`, `adblock`, `adblock_update` and `adblock_allow` on an access
+  point (`unblock` and `kick` still work).
+- Not checked on hardware (nobody here has the units in this role): what the Airtel firmware
+  prints for `brctl showmacs br0`, whether its `ping` takes `-W`, whether the main router
+  answers reverse lookups, a VLAN-aware access point end to end, `brforward` read from a real
+  bridge, and whether stock images ship `bridge` (without it there is no VLAN per MAC).
+- Known gaps:
+  - Byte figures: on a DSA switch with software counters the uplink port counts only frames
+    that pass the CPU; the Wi-Fi sum counts Wi-Fi-to-Wi-Fi traffic twice and broadcast once per
+    SSID. History keeps running across a mode change with no marker.
+  - IPv6-only default route on the vendor path (`/proc/net/route` is IPv4).
+  - An access point with no default route at all (management network with no gateway, or the
+    vendor firmware with an empty route table) is not recognised: set `option topology 'ap'`
+    and `option gateway '<main router>'`.
+  - The network a device is on shows only on its own page (when it is not the first
+    segment); the device list has no filter by network.
+  - A reverse lookup that hangs is not killed, only given up after 300 s.
+
 ### `sys.lua` additions
 
 `sys.statvfs(p) -> { total, used, free }` bytes (`free` = available to non-root). In replay it

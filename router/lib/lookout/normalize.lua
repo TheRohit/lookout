@@ -11,6 +11,7 @@
 --     L  lookoutd's shared state (cfg, P, rsys, rad, isp_peer, lat, live, names, blocked, mac2ip,
 --        ip2name, caps, board, VENDOR, vcall, v6nb, v6map)
 --     x  this cycle: t, interval_s, up_s, cpu_pct, sample, down_bps, up_bps, devs, offline, apps,
+--        uplink (access point: { gateway, mac, port, counted }, lookoutd),
 --        retryhist, sync_state, topo (net_p:topology()), dns_status, stations, ports (hosts_p:ports()
 --        mac -> port), portmeta, port_rates (port -> { down, up } bit/s, ports with one MAC)
 --     L.storage: storage_p:candidates() (data dir tier when the config does not set one)
@@ -86,9 +87,23 @@ local function using_of(u)
            castto = u.castto and { to = u.castto.to, kind = u.castto.kind } or nil }
 end
 
+-- lan.segments[].id of the network a Wi-Fi interface belongs to (the wifi probe knows it where
+-- the firmware says; "lan" otherwise)
+local function bss_segment(L, ifname)
+  for _, r in ipairs(L.rad or {}) do
+    for _, b in ipairs(r.bss or {}) do if b.ifname == ifname and b.segment then return b.segment end end
+  end
+  return "lan"
+end
+-- ... and of the network this box's own address is on (where the neighbour table is read)
+local function own_segment(L, topo)
+  for _, g in ipairs(topo and topo.segments or {}) do if g.ifname == L.cfg.lan and g.id then return g.id end end
+  return "lan"
+end
+
 local function wifi_device(L, d, perdom)
   return {
-    mac = d.mac, ip4 = d.ip, ip6 = ip6_of(L, d.ip), host = d.host, name = d.name, segment = "lan",
+    mac = d.mac, ip4 = d.ip, ip6 = ip6_of(L, d.ip), host = d.host, name = d.name, segment = bss_segment(L, d.ifname),
     first_seen = d.first, blocked = d.blocked,
     link = { type = "wifi", radio = d.radio, ifname = d.ifname, ssid = nz(d.ssid), band = bandstr(d.band), channel = d.channel,
              signal_dbm = d.sig, tx_rate_bps = d.ltx_bps or bps(d.link_tx), rx_rate_bps = d.lrx_bps or bps(d.link_rx),
@@ -120,14 +135,61 @@ end
 local function other_devices(L, x, perdom, MD)
   local out, macs, ports = {}, {}, {}
   local st = x.stations or {}
+  -- access point: the main router is not one of its devices (state.uplink has it)
+  local up = L.cfg.topology == "ap" and x.uplink or {}
+  local ap = L.cfg.topology == "ap"
+  -- access point with a bridge table: a neighbour entry outlives a device that left (nothing
+  -- here ever asks for it again), so a host is listed only while the bridge saw it lately
+  local function still(mac)
+    if not ap or not x.ports then return true end
+    local seen = x.portseen and x.portseen[mac]
+    return x.ports[mac] ~= nil or (seen ~= nil and x.t - seen < 900)
+  end
+  -- the port to the main router, and any VLAN of it ("lan1" and "lan1.20" are one cable)
+  local function base(p) return p and (tostring(p):gsub("%.%d+$", "")) or nil end
+  local upbase = base(up.port)
   for mac in pairs(L.mac2ip or {}) do
-    if not st[mac] then
+    if not st[mac] and mac ~= up.mac and still(mac) then
       ports[mac] = wired_port(L, x, mac)
       if ports[mac] or not (L.P.seen and L.P.seen[mac]) then macs[#macs + 1] = mac end
     end
   end
+  -- access point: a device cabled to this box shows before its address is known (on a network
+  -- this box has no address on, it never is): it is in the bridge's table, behind a port that
+  -- is not the one to the main router
+  local bare = {}
+  if ap and up.port and x.ports then
+    for mac, p in pairs(x.ports) do
+      if not (L.mac2ip or {})[mac] and not st[mac] and mac ~= up.mac and base(p) ~= upbase then
+        ports[mac] = wired_port(L, x, mac)
+        if ports[mac] then macs[#macs + 1] = mac; bare[mac] = true end
+      end
+    end
+  end
   table.sort(macs)
   local ct, dns = US.ct, DNS.dns
+  local own = own_segment(L, x.topo)
+  local pm = x.portmeta or {}
+  local vlan, brof = pm.vlan or {}, pm.bridge or {}
+  -- With an address it answered on this box's own network. With none, the network is the one
+  -- on the bridge (and VLAN) its entry was learned in; nil when that cannot be told: several
+  -- networks share the bridge and the table gives no VLAN (busybox brctl), or it is none of
+  -- the networks listed.
+  local function seg_of(mac)
+    if not bare[mac] then return own end
+    local br, v = brof[mac], vlan[mac]
+    local on = {}
+    for _, g in ipairs(x.topo and x.topo.segments or {}) do
+      local gb = g.bridge and g.ifname or g.bridge_dev
+      if gb and (not br or gb == br) then
+        on[#on + 1] = g
+        if v and g.vlan == v and g.id then return g.id end
+      end
+    end
+    if #on == 0 then return own end                 -- a probe that knows no bridges (vendor firmware): the one LAN
+    if #on == 1 and (not v or on[1].bridge) then return on[1].id end
+    return nil
+  end
   for _, mac in ipairs(macs) do
     local ip = L.mac2ip[mac]
     local hn = ip and L.ip2name[ip]
@@ -146,15 +208,21 @@ local function other_devices(L, x, perdom, MD)
     end
     local dd = Days.DAY.dev and Days.DAY.dev[mac]
     local d = {
-      mac = mac, ip4 = ip, ip6 = ip6_of(L, ip), host = hn, name = L.names[mac], segment = "lan", blocked = L.blocked[mac] or false,
+      mac = mac, ip4 = ip, ip6 = ip6_of(L, ip), host = hn, name = L.names[mac], segment = seg_of(mac), blocked = (L.cfg.topology ~= "ap" and L.blocked[mac]) or false,
       link = { type = "unknown" }, rate_src = nil,
       dns = { domains = perdom and doms or nil, apps = apps, blocked_today = dd and dd.blk or 0 },
       flows = ip and ct.byip[ip] or {}, using = { apps = ua, sites = cu.sites or {}, ips = cu.ips or 0, p2p = cu.p2p },
       mdns = mdns(MD.info(ip)),
     }
     local port = ports[mac]
+    -- access point whose way to the main router is a Wi-Fi link (a wireless bridge): hosts
+    -- behind that interface are on the main router's side, neither wired here nor its stations
+    if not port and up.port and x.ports and x.ports[mac] == up.port then d.link = { type = "unknown", via = "uplink" } end
     if port then
       d.link = { type = "wired", port = port }
+      -- access point: behind the uplink port means connected to the main router (or to something
+      -- else on its side), not to this box
+      if upbase and base(port) == upbase then d.link.via = "uplink" end
       local r = x.port_rates and x.port_rates[port]
       if r then d.down_bps, d.up_bps, d.rate_src = floor(r.down), floor(r.up), "port" end
     end
@@ -172,6 +240,8 @@ local function other_devices(L, x, perdom, MD)
   end
   return out
 end
+
+M.other_devices = other_devices   -- for the unit tests
 
 -- lan.segments: the plan's fields only (net_ubus adds zone, dhcp, bridge, members ...);
 -- roles outside the schema's list become "other"
@@ -269,6 +339,20 @@ function M.build(L, x)
 
   if tw.kind then wan.kind = tw.kind end
   if tw.gateway then wan.gateway = tw.gateway end
+  -- access point: no internet link here. wan keeps the byte and latency figures (what passes
+  -- through this box; latency_ms.isp is the main router), uplink says where they were counted
+  local uplink
+  if cfg.topology == "ap" then
+    local u, tu = x.uplink or {}, x.topo and x.topo.uplink or {}
+    wan.ifname, wan.l3_ifname, wan.phys_ifname, wan.proto, wan.up, wan.since, wan.ip4, wan.ip6, wan.prefix6, wan.peer, wan.kind, wan.gateway =
+      nil, nil, nil, nil, nil, nil, nil, nil, nil, nil, nil, nil
+    -- shared: without a switch that shows each port (portmeta.dsa), the uplink "port" is the one
+    -- wired interface, and this box's own cabled devices sit behind it too
+    local pm = x.portmeta or {}
+    uplink = { ifname = u.port, counted = u.counted, bridge = cfg.uplink or tu.ifname, ip4 = tu.ip4 or cfg.lan_ip,
+               gateway_ip4 = u.gateway or tu.gateway or cfg.gateway, gateway_mac = u.mac, latency_ms = lat.isp,
+               shared = (u.port ~= nil and u.counted == "port" and not pm.dsa and not (pm.wifi and pm.wifi[u.port])) or nil }
+  end
 
   -- health items (health.lua: storage, setup, remote access, cloud sync)
   local health = require("lookout.health").items({ data_free = sd.free })
@@ -289,6 +373,8 @@ function M.build(L, x)
     sync = { on = ss.on, queued = ss.queued, last_ok = ss.last_ok, err = ss.err },
     setup = setup, health = health, vendor = vendor,
   }
+  -- (added here, not in the constructor above: a router's document keeps its key order)
+  if uplink then doc.uplink = uplink end
   -- per-app bytes today, measured from connection byte deltas; only while caps.flow_bytes.ok
   -- (otherwise app figures are the estimated ones: lookups and open connections)
   if flow_bytes_ok(L) then doc.app_bytes = topbytes(Days.DAY.ab, 20) or {} end

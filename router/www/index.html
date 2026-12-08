@@ -249,7 +249,7 @@ svg.topo{display:block}
 .node rect{fill:var(--card); stroke:var(--line-2)}
 .node .nt{fill:var(--t1); font-size:12px; font-family:var(--font); font-weight:500} .node .ns{fill:var(--t3); font-size:11px; font-family:var(--font)}
 .node svg.li{color:var(--t2)}
-.node[data-dev]{cursor:pointer} .node[data-dev]:hover rect{stroke:var(--blue)}
+.node:is([data-dev],[data-upf]){cursor:pointer} .node:is([data-dev],[data-upf]):hover rect{stroke:var(--blue)}
 .node:focus{outline:none} .node:focus-visible rect{stroke:var(--blue); stroke-width:2}
 .link{fill:none; stroke:var(--line-2); stroke-width:1.5}
 .flow{fill:none; stroke-width:2; stroke-linecap:round; stroke-dasharray:2 10; animation:dash linear infinite}
@@ -535,11 +535,12 @@ dialog::backdrop{background:var(--shade)}
             <p class="note" id="hFoot" style="margin:0"></p>
           </div>
           <div class="card2" id="cardH">
-            <div class="th"><h2>Router health</h2></div>
+            <div class="th"><h2 id="rH2">Router health</h2></div>
             <div id="rWarn" style="display:grid; gap:var(--s2)" hidden></div>
             <div class="duo" id="rDuo"></div>
             <div class="hb2" id="rBars"></div>
           </div>
+          <div class="card2" id="cardRd" hidden></div>
           <div class="card2" id="cardA">
             <div class="th"><h2 id="adH">Ad blocker</h2><div class="r"><label class="sw"><input type="checkbox" id="adOn" role="switch" aria-labelledby="adH"><i aria-hidden="true"></i></label></div></div>
             <div class="xstat"><div class="xbig" id="adBig"></div><div class="sub" id="adSub"></div></div>
@@ -551,7 +552,7 @@ dialog::backdrop{background:var(--shade)}
         <div class="mainc">
           <div class="card2" id="cardT">
             <div class="th">
-              <h2>Traffic</h2>
+              <h2 id="cH2">Traffic</h2>
               <div class="chips" id="cTab" role="group" aria-label="What to chart">
                 <button class="chip" data-s="wan">Internet</button><button class="chip" data-s="wifi">Wi-Fi</button><button class="chip" data-s="flows">Connections</button>
               </div>
@@ -566,7 +567,7 @@ dialog::backdrop{background:var(--shade)}
 
           <div class="card2" id="cardTop"><div class="tops">
             <div class="tg"><div class="th"><h2>Radios</h2><span class="note" id="tRn"></span></div><div class="rad" id="tRad"></div></div>
-            <div class="tg"><div class="th"><h2>Top devices</h2><span class="note" id="tDn"></span></div><div class="tiles" id="tDev"></div></div>
+            <div class="tg"><div class="th"><h2>Top devices</h2><span class="note" id="tDn"></span><div class="r"><button class="btn2 ghost" id="tDall" data-go="clients" hidden></button></div></div><div class="tiles" id="tDev"></div></div>
             <div class="tg"><div class="th"><h2>Top apps</h2><span class="note" id="tAn"></span></div><div class="tiles" id="tApp"></div></div>
           </div></div>
 
@@ -584,7 +585,7 @@ dialog::backdrop{background:var(--shade)}
               </div>
             </div>
             <div class="sigh"><h2>Signal</h2><span class="note">every device by signal strength, dBm</span>
-              <div class="legend" style="margin-left:auto"><span class="lg"><i class="ring"></i>5 GHz</span><span class="lg"><i class="dash"></i>2.4 GHz</span><span class="lg"><i class="weak"></i>Far from the router</span></div></div>
+              <div class="legend" style="margin-left:auto"><span class="lg"><i class="ring"></i>5 GHz</span><span class="lg"><i class="dash"></i>2.4 GHz</span><span class="lg"><i class="weak"></i><span id="wFar">Far from the router</span></span></div></div>
             <div class="swrap">
               <div class="swarm" id="wSwarm"><div class="far"><span>Far, below −70</span></div><div class="ax"></div></div>
               <div class="sticks" id="wTicks" aria-hidden="true"></div>
@@ -681,7 +682,7 @@ dialog::backdrop{background:var(--shade)}
           <div class="dtbl" id="dTbl" role="table" aria-label="Daily usage by device" tabindex="0"></div>
         </div>
         <div class="card2" id="cardE">
-          <div class="th"><h2>Events</h2><span class="note" id="eNote" tabindex="0" data-tip="Joins, leaves, weak signal, heavy downloads, outages and router restarts. The newest 200 are listed."></span>
+          <div class="th"><h2>Events</h2><span class="note" id="eNote" tabindex="0" data-tip="Joins, leaves, weak signal, heavy downloads, outages and restarts. The newest 200 are listed."></span>
             <div class="r">
               <label class="srch"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="11" cy="11" r="6.5"/><path d="m16 16 4 4"/></svg><input id="eQ" type="search" placeholder="Search events" aria-label="Search events" autocomplete="off" spellcheck="false"></label>
               <button class="icbtn" data-menu="evmore" aria-label="More" aria-haspopup="menu" aria-expanded="false"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="5" cy="12" r="1.8"/><circle cx="12" cy="12" r="1.8"/><circle cx="19" cy="12" r="1.8"/></svg></button>
@@ -703,7 +704,7 @@ dialog::backdrop{background:var(--shade)}
         </nav>
         <div class="scol c1">
           <div class="card2" id="sRouter">
-            <div class="th"><h2>Router</h2></div>
+            <div class="th"><h2 id="sRouterH">Router</h2></div>
             <div id="sWarn" hidden></div>
             <div class="kv" id="sKv"></div>
           </div>

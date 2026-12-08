@@ -80,7 +80,7 @@ local function devices_step(t, dt, st)
       live.present[mac] = true
     end
     if ip and live.lastip[mac] ~= ip then
-      if live.lastip[mac] then E.event(mac, "ip", "Got IP address " .. ip .. " from the router.") end
+      if live.lastip[mac] then E.event(mac, "ip", cfg.topology == "ap" and ("Has IP address " .. ip .. ".") or ("Got IP address " .. ip .. " from the router.")) end
       live.lastip[mac] = ip
     end
     if sig and sig <= -75 and not live.sigwarn[mac] then
@@ -107,7 +107,7 @@ local function devices_step(t, dt, st)
       mac = mac, ip = ip, host = hn, name = L.names[mac], band = band, channel = s.channel, ssid = s.ssid,
       sig = sig, link_tx = link_tx, link_rx = link_rx, inactive = s.inactive_ms, conn = s.connected_s,
       down = math.floor(down), up = math.floor(up), retry = r1(pct), spark = sp,
-      act = pd.act, sigh = pd.sig, first = pd.first, blocked = L.blocked[mac] or false,
+      act = pd.act, sigh = pd.sig, first = pd.first, blocked = (cfg.topology ~= "ap" and L.blocked[mac]) or false,
       doms = doms, apps = apps, flows = ip and ct.byip[ip] or {}, blk = dd.blk or 0,
       using = { apps = ua, sites = cu.sites or {}, ips = cu.ips or 0, p2p = cu.p2p },
       md = MD.info(ip),
@@ -134,7 +134,7 @@ local function devices_step(t, dt, st)
   for mac, ts in pairs(P.seen) do
     if not st[mac] then
       if t - ts > 86400 then P.seen[mac] = nil; P.dev[mac] = nil
-      else offline[#offline + 1] = { mac = mac, last = ts, name = L.names[mac], ip = L.mac2ip[mac], blocked = L.blocked[mac] or false, md = MD.info(L.mac2ip[mac]) } end
+      else offline[#offline + 1] = { mac = mac, last = ts, name = L.names[mac], ip = L.mac2ip[mac], blocked = (cfg.topology ~= "ap" and L.blocked[mac]) or false, md = MD.info(L.mac2ip[mac]) } end
     end
   end
 

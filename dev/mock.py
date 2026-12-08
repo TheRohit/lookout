@@ -25,6 +25,8 @@ plus synthetic history, DNS stats, events and flows.
     --state=FILE     op=state serves FILE, a real collector's document (plan 12.1), for example
                      tests/golden/airtel-v2/oneshot/stdout.json or `dev/oneshot.sh tests/fixtures/generic/jio-pppoe`;
                      the other calls stay synthetic
+    --ap             an access point: another router has the internet link (no connections, DNS, ad blocker,
+                     blocking or map here; the uplink port is counted). Works with either --device
     --empty          a brand-new install: no devices, history, events or insights yet (Channels: no neighbours)
     --radar=N        Channels: radar hits on 5 GHz this week (default 1; 0: back at the set 160 MHz)
     --radar-min=N    Channels: the last radar hit N minutes ago (default 60; under 30: Restore must wait)
@@ -52,7 +54,7 @@ HERE = os.path.dirname(os.path.abspath(__file__))
 WWW = os.path.join(HERE, '..', 'router', 'www')
 KEY = 'devkey'
 FX = json.load(open(os.path.join(HERE, 'fixture.json')))
-SWITCHES = ['no-wifi', 'wired-only', 'no-dns', 'no-flows', 'no-flow-bytes', 'no-adblock', 'adguard', 'no-block', 'no-capture', 'no-geo', 'remote', 'sites', 'health', 'sync', 'empty', 'queue', 'read-only-channels', 'unread-busy']
+SWITCHES = ['no-wifi', 'wired-only', 'no-dns', 'no-flows', 'no-flow-bytes', 'no-adblock', 'adguard', 'no-block', 'no-capture', 'no-geo', 'remote', 'sites', 'health', 'sync', 'empty', 'queue', 'ap', 'read-only-channels', 'unread-busy']
 OPT = {'device': 'airtel'}
 def configure(argv):
     """Set the switches (a list like ['--device', 'generic', '--no-dns']); returns the port, if one was given."""
@@ -167,6 +169,11 @@ def ins(nd=None, skip=0):
     if mode != 'fresh' and not skip:
         for ago, h, m, mins, kind, how in [(25, 8, 25, 31, 'power', 'boot'), (16, 21, 12, 6, 'drop', 'line'), (11, 3, 12, 2, 'restart', 'boot'), (6, 23, 47, 3, 'drop', 'noinet'), (3, 10, 33, 41, 'power', 'boot')]:
             s0 = time.mktime((lt.tm_year, lt.tm_mon, lt.tm_mday - ago, h, m, 0, 0, 0, -1)); out.append([int(s0), int(s0 + mins * 60), kind, how])
+    if OPT.get('ap'):   # an access point: no app names (only "in use"), no provider, and a drop is the internet or the main router
+        for d in days.values():
+            for v in d['dev'].values(): v['s'] = {'~other': sum(v['s'].values())} if v['s'] else {}
+            d.pop('geo', None)
+        out = [[a, b, k, 'uplink' if how == 'line' else how] for a, b, k, how in out]
     if skip: return {'days': days, 'out': out}
     nowdev = {m: {'s': {a: v // 40 for a, v in x['s'].items()}} for m, x in list(days[time.strftime('%Y-%m-%d', lt)]['dev'].items())[:4]}
     now_ = geomock(r, nowdev); now_['t'] = int(now)
@@ -178,6 +185,7 @@ def ins(nd=None, skip=0):
                    {'d': 'auth.grammarly.com', 'a': 'Grammarly', 's': 120, 'cc': 'US', 'h': 'rdns', 'ms': 270, 'k': 'us-east-1', 'o': 'Amazon'},
                    {'d': 'gateway.icloud.com', 'a': 'iCloud', 's': 90, 'cc': '?N', 'h': 'lat', 'ms': 48, 'o': 'Apple'},
                    {'d': 'api.github.com', 'a': 'GitHub', 's': 60, 'cc': 'IN', 'h': 'regl', 'ms': 36, 'o': 'Microsoft'}]
+    if OPT.get('ap'): return {'v': 1, 'days': days, 'out': out}
     return {'v': 1, 'days': days, 'out': out, 'now': now_, 'home_org': HOMEORG()}
 # where each app's data goes in the mock: [(country, owner, share)]; '~' = owner not in the curated list
 GEOAPP = {'YouTube': [('IN', 'Airtel', .55), ('IN', 'Google', .4), ('SG', 'Google', .05)], 'Netflix': [('IN', 'Airtel', .8), ('IN', 'Netflix', .2)],
@@ -246,6 +254,43 @@ def device_profile(s):
         if k['type'] == 'wifi': k['ssid'] = 'Home'; k['ifname'] = 'phy%s-ap0' % k['radio'][-1]
         elif d['mac'] in GENERIC_WIRED: k['port'], k['speed_mbps'], _ = GENERIC_WIRED[d['mac']]; d['rate_src'] = 'port'
     s['vendor'] = {}
+AP_OFF = ('flows', 'flow_bytes', 'dns', 'dns_blocked', 'adblock', 'block', 'geo')
+def ap_mode(s):
+    """--ap: the document an access point writes (docs/schema.md "Access point"). Called last in state()."""
+    if not OPT.get('ap'): return
+    generic = OPT['device'] == 'generic'
+    s['setup'] = dict(s.get('setup') or {}, topology='ap')
+    for k in AP_OFF: s['caps'][k] = {'ok': False, 'why': 'ap_mode'}
+    w = s['wan']
+    for k in ('ifname', 'l3_ifname', 'phys_ifname', 'proto', 'up', 'since', 'ip4', 'ip6', 'prefix6', 'peer', 'kind', 'gateway', 'isp', 'home_cc'): w.pop(k, None)
+    w['latency_ms'] = dict(w.get('latency_ms') or {}, isp=0.6)
+    # stock OpenWrt finds the uplink port in the bridge's table; the vendor firmware has none to read
+    s['uplink'] = {'ifname': 'lan4' if generic else None, 'counted': 'port' if generic else 'wifi', 'bridge': 'br-lan' if generic else 'br0',
+                   'ip4': '192.168.1.2', 'gateway_ip4': '192.168.1.1', 'gateway_mac': '02:00:5e:20:00:fe', 'latency_ms': 0.6}
+    for g in s['lan']['segments']:
+        if g['id'] == 'lan': g['ip4'] = '192.168.1.2'
+    s['lan']['segments'] = [g for g in s['lan']['segments'] if g['id'] == 'lan']
+    s['router']['conntrack'] = None
+    keep = []
+    for d in s['devices']:
+        k = d['link']
+        d['dns'] = {'apps': [], 'blocked_today': 0}; d['flows'] = []; d.pop('app_bytes', None)
+        d['using'] = {'apps': [], 'sites': [], 'ips': None, 'p2p': None, 'cast': None, 'castto': None}
+        d['blocked'] = False
+        if k['type'] == 'wifi': keep.append(d); continue
+        # not on this box's Wi-Fi: behind the uplink port (connected to the main router) where the
+        # port is known, otherwise just "somewhere on the network"
+        if generic and k.get('port') in ('lan1', 'lan2'): keep.append(d); continue
+        d['link'] = {'type': 'wired', 'port': 'lan4', 'via': 'uplink'} if generic else {'type': 'unknown'}
+        d['rate_src'] = None; d['down_bps'] = d['up_bps'] = None; d.pop('spark_down_mbps', None); d.pop('act', None)
+        keep.append(d)
+    s['devices'] = keep
+    tot = sum(d.get('down_bps') or 0 for d in s['devices'])
+    w['down_bps'] = int(tot * 1.02) or w['down_bps']; w['up_bps'] = int(w['down_bps'] * .05)
+    w['spark_down_mbps'] = [round(w['down_bps'] / 1e6 * (0.9 + rnd.random() * .2), 1) for _ in range(60)]
+    s['dns'] = {'source': None, 'logging': False, 'today': {'queries': None, 'cached': None, 'forwarded': None, 'failed': None, 'blocked': None}, 'apps': []}
+    s['feed'] = []; s.pop('adblock', None); s.pop('app_bytes', None)
+    s['events'] = [e for e in s.get('events', []) if e[2] not in ('ssh', 'dns')]
 def caps_switches(s):
     c = s['caps']
     if OPT.get('no-wifi') or OPT.get('wired-only'):
@@ -348,6 +393,7 @@ def state():
                     'fix': 'Settings → Health', 'action': None}] if OPT.get('health') else []
     if REMOTE[0]: s['health'] += REMOTE[0].health()
     s['features'] = dict(FEATURES)   # the Settings switches as in effect (op=features changes them)
+    ap_mode(s)
     return s
 AB = {'on': False, 'since': 0, 'allow': ['spclient.wg.spotify.com']}
 ABTOP = [['googleads.g.doubleclick.net', 412], ['app-measurement.com', 298], ['graph.facebook.com', 0], ['ads.mopub.com', 141], ['analytics.tiktok.com', 96], ['securepubads.g.doubleclick.net', 77], ['data.mistat.xiaomi.com', 61]]
@@ -481,6 +527,9 @@ class H(SimpleHTTPRequestHandler):
                     if ap: app[ap] = app.get(ap, 0) + v * r.randint(5, 40)
                 dev[x['mac']] = {'b': int(r.random() * 9e9), 'q': r.randint(50, 9000), 'dom': {k: v * r.randint(5, 40) for k, v in doms} if FEATURES['per_device_domains'] else {}, 'app': app}
             dev['f8:ab:05:17:44:94'] = {'b': 12_000_000, 'q': 40, 'dom': [], 'app': []}
+            if OPT.get('ap'):   # an access point measures its Wi-Fi devices only, and sees no lookups
+                radio = {x['mac'] for x in FX['devices'] if (x.get('link') or {}).get('type') == 'wifi'}
+                dev = {m: {'b': v['b'], 'q': 0, 'dom': {}, 'app': {}} for m, v in dev.items() if m in radio}
             return self.j(200, {'day': d, 'dev': dev, 'rx': int(r.random() * 6e10), 'tx': int(r.random() * 5e9), 'dns': r.randint(9000, 40000)})
         if op == 'pcap':
             m = mock_spool.mac(q.get('mac', [''])[0])[0]

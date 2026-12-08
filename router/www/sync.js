@@ -23,6 +23,7 @@ const LEVELS = [['totals', 'Totals only', 'Router load, internet speed, outages 
   ['full', 'Per device and sites', 'Adds every site each device looked up, its connections and where the servers are.']];
 const LVL = k => (LEVELS.find(x => x[0] === k) || [k, k])[1];
 const EVERY = [[300, 'Every 5 minutes'], [900, 'Every 15 minutes'], [3600, 'Every hour'], [21600, 'Every 6 hours']];
+const tname = t => t === 'router' ? L.Box() : TNAME[t] || t;
 const TNAME = { router: 'Router', events: 'Events', days: 'Daily totals', devices: 'Devices', traffic: 'Traffic per device', dns: 'Sites looked up', flows: 'Connections' };
 const mins = s => { const m = Math.max(1, Math.round(s / 60)); return m < 90 ? `${m} min` : `${Math.round(m / 60)} h`; };
 const host = u => { try { return new URL(String(u).replace(/^libsql:/, 'https:')).hostname; } catch (e) { return ''; } };
@@ -37,7 +38,7 @@ const moved = () => { const s = cur(); return !!s && s.type !== 'metrics' && Y.d
 const askTok = f => { if (f.code === 'secret_again') setTimeout(() => { if ($('yTok')) $('yTok').focus(); }); };
 const name = s => (s && s.label) || TY(s && s.type)[2];
 // why a request failed ('' after a sign-in prompt)
-const errTxt = f => say(f, { op: 'This router runs an older lookout without cloud sync. Update lookout first.' });
+const errTxt = f => say(f, { op: 'This ' + L.box() + ' runs an older lookout without cloud sync. Update lookout first.' });
 // an id for a new destination: from its label, unique, letters, digits and _ (a UCI section name)
 const slug = lb => { let b = String(lb || '').toLowerCase().replace(/[^a-z0-9]+/g, '_').replace(/^_+|_+$/g, '').slice(0, 20) || 'sink', id = b, n = 2;
   while (sinks().some(s => s.id === id)) id = `${b}_${n++}`; return id; };
@@ -115,7 +116,7 @@ function status(s) {
   if (s.type === 'metrics') return s.enabled ? ['ok', 'Ready for Prometheus to read'] : ['off', 'Off'];
   if (!s.enabled) return ['off', 'Off. Nothing is sent.'];
   if (st.err && st.fails) return ['drop', `${why(s)} ${retry(st)}`];
-  if (st.held) return ['slow', `${host(s.url) || 'It'} is taking batches slowly. Rows wait on the router.`];
+  if (st.held) return ['slow', `${host(s.url) || 'It'} is taking batches slowly. Rows wait on the ${L.box()}.`];
   if (st.last_ok) return ['ok', `Last sent ${ago(st.last_ok)}`];
   return ['ok', 'Nothing sent yet. The first batch goes out on schedule.'];
 }
@@ -128,18 +129,19 @@ function listCard() {
       <span class="lv lv-${esc(s.level)}">${esc(LVL(s.level))}</span>
       <span class="ss"><span class="l1">${si(k, 12)}<span>${esc(t)}</span></span>${q ? `<small>${q === 1 ? '1 row' : `${q.toLocaleString()} rows`} waiting to be sent${st.dropped ? `, ${st.dropped.toLocaleString()} dropped while it was behind` : ''}</small>` : ''}</span></button>`; }).join('');
   const hs = V.history_source, src = S.find(s => s.type === 'libsql' && s.enabled), m = S.find(s => s.migrated_from);
-  const hist = hs === 'off' ? 'Insights and the map show the last 35 days only. Reading older days back is off.'
-    : hs === 'worker' ? 'Insights and the map get days older than 35 from the hosted Worker only.'
-    : src ? `Insights and the map get days older than 35 from ${esc(name(src))}, through the router.`
-    : 'Add a database to see more than 35 days in Insights and the map.';
+  const ap = !!(L.D() && L.D().ap), im = ap ? 'Insights' : 'Insights and the map';   // an access point has no map
+  const hist = hs === 'off' ? `${im} show the last 35 days only. Reading older days back is off.`
+    : hs === 'worker' ? `${im} get days older than 35 from the hosted Worker only.`
+    : src ? `${im} get days older than 35 from ${esc(name(src))}, through the ${L.box()}.`
+    : `Add a database to see more than 35 days in ${im}.`;
   return `<div class="card2 a-list">
     <div class="th"><h2>Destinations</h2><span class="note" tabindex="0" data-tip="Each destination has its own schedule and its own privacy level.">${S.length ? `${on} of ${S.length} on` : 'None yet'}</span></div>
-    ${S.length ? `<div class="sks">${rows}</div>` : `<div class="nod"><b>Nothing leaves this router</b><span class="sub">Add a destination to keep history beyond 35 days or to feed your own tools.</span></div>`}
+    ${S.length ? `<div class="sks">${rows}</div>` : `<div class="nod"><b>Nothing leaves this ${L.box()}</b><span class="sub">Add a destination to keep history beyond 35 days or to feed your own tools.</span></div>`}
     <button class="chip add${Y.sel === '' ? ' on' : ''}" data-sk="">Add destination</button>
     <div class="facts end">
       <p>${hist}</p>
       ${m ? `<p>${esc(name(m))} carries over your earlier Turso settings. It sends exactly what it sent before.</p>` : ''}
-      <p>If a destination falls behind, the router keeps up to ${V.queue_mb || 4} MB of rows for it, then drops the oldest.</p>
+      <p>If a destination falls behind, the ${L.box()} keeps up to ${V.queue_mb || 4} MB of rows for it, then drops the oldest.</p>
     </div></div>`;
 }
 // real marks where the destination is a known product (Simple Icons 16.39.0, CC0); a plain line icon otherwise
@@ -161,14 +163,15 @@ function editCard() {
   const E = obj(obj(Y.est).levels), met = d.type === 'metrics', st = obj(s && s.status);
   const tok = met ? '' : `<label class="fl"><span>${d.type === 'webhook' ? 'Shared secret' : 'Token'}</span>
       <input class="xin" id="yTok" type="password" autocomplete="off" spellcheck="false" value="${esc(Y.tok)}" placeholder="${s && s.has_token ? (moved() ? 'Type it again for the new address.' : 'Saved. Type a new one to replace it.') : d.type === 'webhook' ? 'Signs every batch (HMAC-SHA256)' : 'The database\'s auth token'}"></label>`;
-  const lv = LEVELS.map(([k, t, x]) => { const off = met && k !== 'totals' || k === 'full' && !pd && !keepFull, on = (met ? 'totals' : d.level) === k;
+  // an access point sees no sites and no connections: the level that adds them is not offered
+  const lv = LEVELS.filter(([k]) => !(L.D() && L.D().ap && k === 'full' && d.level !== 'full')).map(([k, t, x]) => { const off = met && k !== 'totals' || k === 'full' && !pd && !keepFull, on = (met ? 'totals' : d.level) === k;
     return `<label class="lvl${on ? ' on' : ''}${off ? ' off' : ''}"><input type="radio" name="yLv" value="${k}"${on ? ' checked' : ''}${off ? ' disabled' : ''}>
-      <span class="lt"><b>${t}</b>${E[k] && !met ? `<span class="mb">${mbd(E[k].mb_day)}</span>` : ''}</span><small>${esc(x)}${k === 'full' && !pd && !keepFull ? ' Turn on per-device site lists in Settings to choose this.' : ''}</small></label>`; }).join('');
+      <span class="lt"><b>${t}</b>${E[k] && !met ? `<span class="mb">${mbd(E[k].mb_day)}</span>` : ''}</span><small>${esc(L.boxed(x))}${k === 'full' && !pd && !keepFull ? ' Turn on per-device site lists in Settings to choose this.' : ''}</small></label>`; }).join('');
   const T = Y.test, M = Y.msg, est = obj(Y.est);
   return `<div class="card2 a-edit">
     <div class="th"><h2>${isNew ? 'New destination' : esc(name(s))}</h2>${!isNew ? `<div class="r"><label class="sw"><input type="checkbox" id="yOn" role="switch" aria-label="Send to ${esc(name(s))}"${d.enabled ? ' checked' : ''}><i aria-hidden="true"></i></label></div>` : ''}</div>
     ${isNew ? `<div class="seg2 ytype" role="group" aria-label="Kind of destination">${TYPES.map(([k, t]) => `<button data-ty="${k}" aria-pressed="${d.type === k}">${t}</button>`).join('')}</div>` : ''}
-    <p class="sub">${esc(TY(d.type)[3])}</p>
+    <p class="sub">${esc(L.boxed(TY(d.type)[3]))}</p>
     ${s && st.err && st.fails ? `<div class="inset xr" role="status">${si('drop', 16)}<div><b>${esc(why(s))}</b><small class="q">${esc(retry(st))} ${st.fails === 1 ? 'This was the first failed try' : `${st.fails} tries have failed`}${st.last_ok ? `. Last success ${ago(st.last_ok)}` : ''}. lookout waits longer after each failure, up to an hour, and keeps the rows meanwhile.</small></div></div>` : ''}
     <div class="fls">
       <label class="fl"><span>Name</span><input class="xin" id="yLb" maxlength="40" autocomplete="off" value="${esc(d.label)}" placeholder="${esc(TY(d.type)[2])}"></label>
@@ -177,7 +180,7 @@ function editCard() {
       ${d.type === 'webhook' ? `<label class="fl"><span>Extra header <i>optional</i></span><input class="xin" id="yHdr" autocomplete="off" spellcheck="false" value="${esc(d.header)}" placeholder="${s && s.header_name && !moved() ? esc(s.header_name) + ': (saved)' : 'Authorization: Bearer abc123'}"></label>` : ''}
       ${met ? '' : `<label class="fl"><span>Send</span><select class="xin" id="yEv">${EVERY.map(([v, t]) => `<option value="${v}"${+d.interval === v ? ' selected' : ''}>${t}</option>`).join('')}</select></label>`}
     </div>
-    <fieldset class="lvls"><legend>What leaves the router${Y.est && !met ? `<span class="note">${est.basis === 'measured' ? `Measured over the last ${est.hours} hours` : `Estimated for ${est.devices || 'your'} devices`}</span>` : ''}</legend>${lv}</fieldset>
+    <fieldset class="lvls"><legend>What leaves the ${L.box()}${Y.est && !met ? `<span class="note">${est.basis === 'measured' ? `Measured over the last ${est.hours} hours` : `Estimated for ${est.devices || 'your'} devices`}</span>` : ''}</legend>${lv}</fieldset>
     ${T ? `<div class="inset xr" role="status">${si(T.ok ? 'ok' : 'drop', 16)}<div><b>${met ? 'Scrape config' : T.ok ? 'Connected' : 'Couldn\'t connect'}</b><small class="q">${esc(T.detail || '')}</small>${T.scrape ? `<pre class="code">${esc(T.scrape)}</pre>` : ''}</div></div>` : ''}
     ${Y.made ? `<div class="inset xr" role="status">${si('ok', 16)}<div><b>Prometheus token</b><small class="q">Prometheus sends it as a bearer token. Copy it now: it is shown only once.</small><pre class="code">${esc(Y.made)}</pre></div></div>` : ''}
     ${M ? `<p class="${M[0] === 'bad' ? 'red2' : 'note'}" role="alert">${esc(M[1])}</p>` : ''}
@@ -192,20 +195,20 @@ function editCard() {
 function previewCard() {
   const P = Y.prev, met = Y.d && Y.d.type === 'metrics';
   if (met) return `<div class="card2 a-prev"><div class="th"><h2>What Prometheus can read</h2></div>
-    <p class="sub">Router processor, memory and load; connections; whether the internet is up, its speed and delay; devices online by connection type; each Wi-Fi radio's channel, power and devices; lookout's own memory and storage use; and how far behind each destination is. No figure names a device, an address, a Wi-Fi network or a site.</p></div>`;
-  const head = `<div class="th"><h2>Exactly what will be sent</h2><span class="note" tabindex="0" data-tip="Real rows from this router, filtered for the level you picked. Tables listed as never sent stay on the router.">Sample rows from this router</span></div>`;
+    <p class="sub">${L.Box()} processor, memory and load; connections; whether the internet is up, its speed and delay; devices online by connection type; each Wi-Fi radio's channel, power and devices; lookout's own memory and storage use; and how far behind each destination is. No figure names a device, an address, a Wi-Fi network or a site.</p></div>`;
+  const head = `<div class="th"><h2>Exactly what will be sent</h2><span class="note" tabindex="0" data-tip="Real rows from this ${L.box()}, filtered for the level you picked. Tables listed as never sent stay on the ${L.box()}.">Sample rows from this ${L.box()}</span></div>`;
   if (!P) return `<div class="card2 a-prev">${head}<div class="wait"><span class="sub">Loading…</span></div></div>`;
   if (P.error) return `<div class="card2 a-prev">${head}<p class="red2">${esc(P.error)}</p></div>`;
   const T = obj(P.tables), order = arr(P.order).filter(t => T[t]);
-  const sent = order.filter(t => !/^not sent/i.test(obj(T[t]).note || '')), gone = order.filter(t => !sent.includes(t));
+  const sent = order.filter(t => !/^not sent/i.test(obj(T[t]).note || '')), apd = L.D() && L.D().ap, gone = order.filter(t => !sent.includes(t) && !(apd && (t === 'dns' || t === 'flows')));   // an access point has neither to send
   const tbl = t => { const x = obj(T[t]), cols = arr(x.cols), rows = arr(x.rows).slice(0, 3);
-    return `<details class="ptb"${t === sent[0] ? ' open' : ''}><summary><b>${esc(TNAME[t] || t)}</b><span class="note">${esc(x.note || `${cols.length} columns`)}</span></summary>
+    return `<details class="ptb"${t === sent[0] ? ' open' : ''}><summary><b>${esc(tname(t))}</b><span class="note">${esc(L.boxed(x.note || '') || `${cols.length} columns`)}</span></summary>
       ${rows.length ? '' : `<div class="cols">${cols.map(c => `<code>${esc(c)}</code>`).join('')}</div>`}
       ${rows.length ? `<div class="tw"><table><thead><tr>${cols.map(c => `<th>${esc(c)}</th>`).join('')}</tr></thead><tbody>${rows.map(r => `<tr>${arr(r).map(v => `<td>${esc(String(v).length > 60 ? String(v).slice(0, 57) + '…' : v)}</td>`).join('')}</tr>`).join('')}</tbody></table></div>`
         : `<small class="note">${P.collector ? 'No rows like this in the last minute.' : 'Sample rows appear after lookout has run for a minute.'}</small>`}</details>`; };
   return `<div class="card2 a-prev">${head}
     <div class="pts">${sent.map(tbl).join('')}</div>
-    ${gone.length ? `<div class="gone"><span class="note">Never sent at this level:</span>${gone.map(t => `<s>${esc(TNAME[t] || t)}</s>`).join('')}</div>` : ''}
+    ${gone.length ? `<div class="gone"><span class="note">Never sent at this level:</span>${gone.map(t => `<s>${esc(tname(t))}</s>`).join('')}</div>` : ''}
     ${P.body_sample ? `<details class="ptb raw"><summary><b>${Y.d.type === 'webhook' ? 'Request body' : 'Database batch'}</b><span class="note">As sent, shortened</span></summary><pre class="code">${esc(P.body_sample)}</pre></details>` : ''}
   </div>`;
 }

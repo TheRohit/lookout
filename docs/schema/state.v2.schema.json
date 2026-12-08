@@ -753,6 +753,16 @@
         ]
       },
       "description": "[[app, bytes]] today, biggest first, from per-connection byte deltas; present only while caps.flow_bytes.ok (coverage measured at 90 % or more)"
+    },
+    "uplink": {
+      "anyOf": [
+        {
+          "$ref": "#/$defs/uplink"
+        },
+        {
+          "type": "null"
+        }
+      ]
     }
   },
   "$defs": {
@@ -1308,6 +1318,17 @@
             "null"
           ],
           "minimum": 0
+        },
+        "via": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "enum": [
+            "uplink",
+            null
+          ],
+          "description": "access point: uplink = the device is behind the port that leads to the main router, so it is not connected to this box"
         }
       }
     },
@@ -1685,6 +1706,73 @@
             "null"
           ],
           "description": "home country (ISO 3166 alpha-2): cfg.home_cc, else the registry country of the WAN's public address (geo.bin); null when unknown"
+        }
+      }
+    },
+    "uplink": {
+      "type": "object",
+      "description": "access point only (setup.topology = ap): the link to the main router. wan then holds what passed through this access point, counted here.",
+      "properties": {
+        "ifname": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "description": "the bridge port that leads to the main router (found from its MAC in the bridge's table, or named in the settings); null until known"
+        },
+        "counted": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "enum": [
+            "port",
+            "wifi",
+            null
+          ],
+          "description": "where wan's bytes are counted: the uplink port, or (port unknown) the Wi-Fi interfaces, which leaves out wired devices"
+        },
+        "bridge": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "description": "the LAN bridge holding the default route"
+        },
+        "ip4": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "description": "this access point's own address"
+        },
+        "gateway_ip4": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "description": "the main router"
+        },
+        "gateway_mac": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/mac"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "latency_ms": {
+          "type": [
+            "number",
+            "null"
+          ],
+          "description": "ping to the main router (also wan.latency_ms.isp)"
+        },
+        "shared": {
+          "type": "boolean",
+          "description": "true when the uplink port is this box's only wired interface (no per-port switch): its own cabled devices are behind it too, so via: uplink then means \"on a cable here or on the main router\""
         }
       }
     }

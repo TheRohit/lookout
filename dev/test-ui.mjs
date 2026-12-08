@@ -209,6 +209,14 @@ function callPage(routes) {
   }
   check("model: no vendor extra is null", M.load(json("tests/golden/airtel-v2/oneshot/stdout.json")).ssh_guard, null);
   check("model: odd events are dropped, not shown", M.load({ schema: 2, events: [[1, "router", "reboot", "ok"], "x", [2], [3, "", "warn", "y"]] }).events.length, 1);
+  // an access point (docs/schema.md "Access point"): the flag, the uplink, and which devices sit on the main router
+  const ap = M.load({ schema: 2, setup: { topology: "ap" }, caps: { flows: { ok: false, why: "ap_mode" } },
+    uplink: { ifname: "lan4", counted: "port", ip4: "192.168.1.2", gateway_ip4: "192.168.1.1", gateway_mac: "02:00:5E:20:00:FE", latency_ms: 0.6 },
+    devices: [{ mac: "02:00:5e:20:00:01", link: { type: "wifi", band: "5" } }, { mac: "02:00:5e:20:00:40", link: { type: "wired", port: "lan4", via: "uplink" } }, { mac: "02:00:5e:20:00:41", link: { type: "wired", port: "lan2" } }] });
+  check("model: access point flag and uplink", [ap.ap, ap.uplink.counted, ap.uplink.gateway_ip4, ap.uplink.gateway_mac], [true, "port", "192.168.1.1", "02:00:5e:20:00:fe"]);
+  check("model: only devices behind the uplink are on the main router", ap.devices.map(d => d.upstream), [false, true, false]);
+  check("model: the main router's features say why they are missing", [ap.has("flows"), ap.cap("flows").why], [false, "ap_mode"]);
+  check("model: a router has no uplink", [A.ap, A.uplink, A.devices.some(d => d.upstream)], [false, null, false]);
 }
 { // the one insights loader: one cache for Insights and the map
   const ins = json("tests/golden/airtel/loop/run/ins.json"), log = [];

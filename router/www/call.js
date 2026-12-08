@@ -111,7 +111,7 @@ const SAY = {
   busy: 'Something is already running for this. Wait for it to finish.',
   vendor_firmware: "This router's firmware can't add packages.",
   token: 'Paste the tunnel token from the Cloudflare dashboard. It starts with "eyJ".',
-  hostname: 'Enter the public hostname you added to this tunnel, such as router.example.com.',
+  hostname: 'Enter the public hostname you added to this tunnel, such as home.example.com.',
   authkey: 'Paste a Tailscale auth key. It starts with "tskey-".',
   job: 'That has already finished, or lookout restarted. Start again.',
   spool: "The router didn't take the request. Try again.",
@@ -124,7 +124,9 @@ function say(f, own) {
   if (!(f instanceof Failure)) return `That didn't work (${f.message || f}). Try again.`;
   if (f.kind === 'auth') return '';
   const k = f.kind === 'refused' ? f.code : f.kind;
-  return (own && own[k]) || SAY[k] || f.detail || `That didn't work (${f.code}). Try again.`;
+  // our own sentences say "this router"; on an access point they say what it is (LK.boxed, app.js)
+  const bx = t => t && G.LK && G.LK.boxed ? G.LK.boxed(t) : t;
+  return (own && own[k]) || bx(SAY[k]) || f.detail || `That didn't work (${f.code}). Try again.`;
 }
 
 G.LOOKOUT_CALL = { call, follow, login, say, Failure, onAuth: fn => { authFn = fn; }, config: C };

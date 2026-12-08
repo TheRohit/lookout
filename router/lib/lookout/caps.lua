@@ -192,7 +192,8 @@ function M.reduce(report)
   local fo = by["flows.offload"]
   -- byte figures are usable only when measured: coverage_pct >= 90 (analytics/coverage.lua)
   local good = ok(by["flows.table"]) and fo ~= nil and fo.status == "ok" and (fo.coverage_pct or 0) >= 90
-  caps.flow_bytes = { ok = good, why = not good and ((not ok(by["flows.table"]) and "no_flows") or (fo and fo.coverage_pct == nil and fo.status == "ok" and "not_measured")
+  local apm = by["flows.table"] and by["flows.table"].why == "ap_mode"
+  caps.flow_bytes = { ok = good, why = not good and ((apm and "ap_mode") or (not ok(by["flows.table"]) and "no_flows") or (fo and fo.coverage_pct == nil and fo.status == "ok" and "not_measured")
                                                        or (fo and fo.why) or "not_measured") or nil,
                       coverage_pct = fo and fo.coverage_pct or nil, measured = fo and fo.measured or nil,
                       offload = (fo and fo.offload and next(fo.offload) ~= nil) and fo.offload or nil }
@@ -200,7 +201,8 @@ function M.reduce(report)
   if by["dns.source"] then caps.dns.all_clients = by["dns.source"].all_clients end
   caps.adblock = cap("adblock.engine")
   if caps.adblock.ok then caps.adblock.managed = by["adblock.engine"].managed ~= false end
-  caps.dns_blocked = (caps.dns.ok and caps.adblock.ok) and { ok = true } or { ok = false, why = not caps.dns.ok and "no_dns" or "no_adblock" }
+  caps.dns_blocked = (caps.dns.ok and caps.adblock.ok) and { ok = true }
+                     or { ok = false, why = caps.dns.why == "ap_mode" and "ap_mode" or not caps.dns.ok and "no_dns" or "no_adblock" }
   caps.block = cap("fw.block")
   caps.capture = cap("capture.tool")
   caps.crash = cap("crash.pstore")

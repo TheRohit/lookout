@@ -3,6 +3,52 @@
 All notable changes to lookout. Versions follow `packaging/VERSION`; the packages are
 `<version>-r<release>`.
 
+## 0.9.6: access-point mode
+
+lookout now works on a box that is not the router: an access point (bridge mode), where
+another router has the internet link.
+
+### Access point
+
+- Recognised by itself: the way out is through the LAN bridge (or a VLAN on it) and this box
+  hands out no addresses. `option topology 'router'` or `'ap'` in `config lookout` overrides
+  it; `option gateway '<address>'` names the main router when there is no default route. The
+  mode seen last is remembered, so an access point that starts before its main router stays
+  one. A change that holds for 10 minutes restarts the collector in the other mode; history
+  is kept.
+- What it shows: its Wi-Fi and cabled devices, traffic through the port that leads to the
+  main router (or over Wi-Fi when that port cannot be told), signal, retries, coverage,
+  channels, crashes and restarts, and whether the main router and the internet answer.
+- What it hides: connections, apps, the map, the ad blocker and device blocking. Those need
+  the box that routes; the pages and cards are gone, not greyed out, and Settings says why.
+  The API refuses a block or an ad-blocker change on an access point, and a block left from
+  its time as a router is not shown as one.
+- Devices cabled to the main router, or on its Wi-Fi, are listed apart ("On the main
+  router") and are not counted as this box's.
+- Addresses and names. An access point leases no addresses, so it asks: one ping to each
+  address of the LAN while a device has none, and the main router's DNS for the names.
+  `option find_addresses '0'` turns that off. A device on a network where this box has no
+  address (another VLAN) shows without one.
+- Outages are told apart: "Internet drops" (the main router answers, the internet does not)
+  and "Main router not answering".
+- VLANs: an access point with its only address on a management VLAN is recognised; the
+  networks it bridges without an address are listed, each Wi-Fi device belongs to its Wi-Fi
+  name's network, and a device's page names its network when it is not the main one.
+- Vendor firmware (Airtel): the same, from the kernel's route table and the bridge's own
+  table.
+
+### Fixed
+
+- A router with a guest Wi-Fi reported every Wi-Fi device as on `lan`; `devices[].segment`
+  now names the network the device's Wi-Fi name belongs to.
+
+### Development
+
+- `python3 dev/mock.py 8765 --device generic --ap` (and `--device airtel --ap`) shows the
+  access-point dashboard; `tests/fixtures/generic/jio-ap` is the fixture behind it.
+- `state.uplink` (`ifname`, `counted`, `shared`, `gateway_ip4`, `gateway_mac`,
+  `latency_ms`) and `caps.*.why = "ap_mode"` in the state document; `docs/schema.md`.
+
 ## 0.9.5
 
 - Wi-Fi: link speeds on OpenWrt 24.10 and 25.12 were 100 times too high

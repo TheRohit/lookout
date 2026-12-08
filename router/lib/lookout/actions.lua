@@ -82,6 +82,10 @@ M.COMMANDS = {
 }
 
 local ADGUARD = "the ad blocker is managed by AdGuard Home"
+-- an access point routes nothing: a block or an ad blocker set here would do nothing (the
+-- dashboard hides both; this is for whoever calls the API directly). Unblocking still works, so
+-- blocks from its time as a router can be cleared.
+local AP_MODE = "this is an access point: the main router does that"
 
 function M.new(ctx)
   local cfg = ctx.cfg or {}
@@ -101,7 +105,10 @@ function M.new(ctx)
 
   local H = {}
 
+  local function ap() return cfg.topology == "ap" end
+
   function H.block(a)
+    if ap() then return nil, AP_MODE end
     local b = loadjson(DATA .. "/blocked.json")
     b[a.mac] = true
     probe("fw"):block(a.mac)
@@ -141,6 +148,7 @@ function M.new(ctx)
   end
 
   function H.adblock(a)
+    if ap() then return nil, AP_MODE end
     local ab = probe("adblock")
     if ab.read_only then return nil, ADGUARD end
     ab:set(a.on); touch()
@@ -148,6 +156,7 @@ function M.new(ctx)
   end
 
   function H.adblock_update()
+    if ap() then return nil, AP_MODE end
     local ab = probe("adblock")
     if ab.read_only then return nil, ADGUARD end
     ab:update()
@@ -155,6 +164,7 @@ function M.new(ctx)
   end
 
   function H.adblock_allow(a)
+    if ap() then return nil, AP_MODE end
     local ab = probe("adblock")
     if ab.read_only then return nil, ADGUARD end
     if not ab:allow(a.domain, a.allow ~= false) then return nil, "domain" end

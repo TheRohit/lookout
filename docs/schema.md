@@ -154,6 +154,7 @@ Emitted by the collector, in no particular order:
 | `wan` | object | The internet connection (the primary one). | `wan` |
 | `wans` | array | Every WAN, primary first, same shape as `wan`; only with more than one. | new |
 | `features` | object | Run-time switches: `{ per_device_domains }` (see "Per-device site lists"). | new |
+| `uplink` | object | Access point only: the link to the main router (see "Access point"). Absent on a router. | new |
 | `lan` | object | `{ segments: [...] }`. | `router.lan_ip` |
 | `radios` | array | Wi-Fi radios. | `radios` |
 | `devices` | array | Devices online now. | `devices` (Wi-Fi only) |
@@ -230,11 +231,41 @@ degraded way). The doctor check each one comes from:
 | `spark_down_mbps` | number[] | Recent samples, Mbps. | `spark` |
 | `latency_ms` | object | `{ cloudflare, google, isp }`; a member is absent when the ping failed. | `lat { cf, g, isp }` |
 
+### Access point (`setup.topology = "ap"`)
+
+A box whose default route leaves through its LAN side: another router has the internet link,
+hands out addresses and answers DNS. The document keeps its shape; these parts change:
+
+- `uplink`: `{ ifname, counted, bridge, ip4, gateway_ip4, gateway_mac, latency_ms, shared? }`. `ifname` is
+  the bridge port that leads to the main router, found from the main router's MAC in the
+  bridge's table (or `config interface` with `role 'uplink'`); `null` until it is known.
+  `counted` says where the byte figures come from: `"port"` (that port: received = down), or
+  `"wifi"` when no port is known (the Wi-Fi interfaces, so wired devices are left out).
+  `shared: true` when that port is the box's only wired interface (no switch that shows each
+  port): its own cabled devices are behind it as well.
+- `wan`: only the figures. `down_bps`, `up_bps`, `today_*`, `spark_down_mbps` and `history` are
+  what passed through this access point, not internet traffic; `latency_ms.isp` is the ping to
+  the main router. `ifname`, `ip4`, `up`, `peer`, `proto`, `kind` and `gateway` are absent.
+- `caps`: `flows`, `flow_bytes`, `dns`, `dns_blocked`, `adblock`, `block` and `geo` are
+  `{ ok: false, why: "ap_mode" }` whatever this box could read: they belong to the main router.
+- `devices[]`: the main router is not listed. A host behind the uplink port has
+  `link: { type: "wired", port, via: "uplink" }`: it is connected to the main router (or beyond),
+  not to this box, and has no rate. With `uplink.shared` it may also be on a cable of this box.
+  When the way to the main router is a Wi-Fi link, such a host is `{ type: "unknown", via: "uplink" }`.
+  A bridge only learns addresses of hosts that talk to it, so on an access point most devices have
+  no `ip4` or `host` yet.
+- Outages (`ins.json`): cause `"uplink"` when the main router stopped answering too, `"noinet"`
+  when it still answers. No `"line"` cause: there is no line here. An access point that has not
+  reached the internet since it started (a management network with no way out) records no
+  `"noinet"` outage.
+
 ### `lan`, `radios`
 
 `lan.segments[]`: `{ id, ifname, role, ip4, cidr4, prefixes6 }`, `role` one of `lan`, `guest`,
 `vpn`, `uplink`, `other`. From the net probe's topology (`net_ubus`: every LAN-side interface);
 with `net_proc` (Airtel) one segment, `id` and `role` `"lan"`, from `cfg.lan` / `cfg.lan_ip`.
+An access point also lists the networks it only bridges (one per VLAN): `ip4` and `cidr4` are
+null there. The first segment is the one that leads to the main router.
 
 `radios[]`: `{ id, band, channel, freq_mhz, width_mhz, txpower_dbm, bss[] }` (plus `phy`,
 `noise_dbm`, `standard` when a probe knows them). `id` is the AP interface with `iw`, the
@@ -248,8 +279,8 @@ OpenWrt radio name (`radio0`) with `wifi_hostapd`.
 | `mac` | string | Identity. | `mac` |
 | `ip4` | string | | `ip` |
 | `ip6` | string[] | IPv6 addresses seen for it in the neighbour table. | new |
-| `host`, `name` | string | Hostname from DHCP / hosts; the owner's name for it. | `host`, `name` |
-| `segment` | string | `lan.segments[].id`. | new |
+| `host`, `name` | string | Hostname from DHCP / hosts (on an access point: from the main router's DNS); the owner's name for it. | `host`, `name` |
+| `segment` | string | `lan.segments[].id`: the network its Wi-Fi name belongs to, or the one this box's own address is on; null for a cabled device with no address whose network cannot be told (a VLAN that is none of the listed networks, or several networks on one bridge and a table that gives no VLAN). | new |
 | `first_seen` | int | | `first` |
 | `blocked` | bool | Internet blocked by lookout. | `blocked` |
 | `link` | object | `type` `"wifi"` \| `"wired"` \| `"unknown"`. Wi-Fi: `radio, ifname, ssid, band, channel, signal_dbm, tx_rate_bps, rx_rate_bps, retry_pct, inactive_ms, connected_s, standard`. Wired (phase 5): `port, speed_mbps`. | `band, channel, ssid, sig, link_tx, link_rx (Mbps), retry, inactive, conn` |

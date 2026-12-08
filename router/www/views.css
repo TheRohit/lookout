@@ -499,6 +499,7 @@
 .nv .tops{display:grid; grid-template-columns:minmax(248px,.62fr) minmax(0,1fr) minmax(0,1fr); gap:var(--s6)}
 .nv .tg{display:flex; flex-direction:column; gap:var(--s3); min-width:0}
 .nv .tg + .tg{border-left:1px solid var(--hair); padding-left:var(--s6)}
+.nv .tops.one{grid-template-columns:minmax(0,1fr)}   /* an access point: no "Top apps", and the radios sit in the left column (#cardRd) */
 .nv .tiles{display:grid; grid-template-columns:repeat(var(--n,5),minmax(0,1fr)); gap:var(--s2) var(--s2)}
 .nv .tile{display:flex; flex-direction:column; align-items:center; gap:6px; min-width:0; padding:var(--s2) 2px; border:0; background:none; border-radius:var(--r-in); font:inherit; color:inherit; cursor:pointer; transition:background .12s}
 .nv .tile:hover{background:var(--inset)}
@@ -532,6 +533,7 @@
 .nv .wcol + .wcol{border-left:1px solid var(--hair); padding-left:var(--s8)}
 .nv .hscore{display:flex; align-items:baseline; gap:var(--s3); flex-wrap:wrap}
 .nv .c4{display:grid; grid-template-columns:repeat(4,minmax(0,1fr)); gap:var(--s4)}
+.nv .c4.two{grid-template-columns:repeat(2,minmax(0,1fr))}   /* an access point has two checks: no addresses, no DNS */
 .nv .c4 > div{display:grid; gap:6px; min-width:0; border-radius:6px}
 .nv .c4 .k{display:flex; align-items:center; gap:6px; color:var(--t2); font-size:var(--fs-cap); white-space:nowrap}
 .nv .c4 .k span{overflow:hidden; text-overflow:ellipsis; min-width:0}
@@ -540,10 +542,24 @@
 .nv .c4 .v{font-weight:500; display:flex; align-items:center; gap:6px; white-space:nowrap}
 .nv .sigh{display:flex; align-items:center; gap:var(--s1) var(--s4); flex-wrap:wrap; border-top:1px solid var(--hair); padding-top:var(--s4)}
 .nv .sigh h2{font-size:var(--fs-title); line-height:20px; font-weight:600; margin:0}
-@media (max-width:1180px){ .nv .tops{grid-template-columns:minmax(0,1fr) minmax(0,1fr)} .nv .tops .tg:first-child{grid-column:1 / -1} .nv .tops .tg:nth-child(2){border-left:0; padding-left:0} .nv .rad{grid-template-columns:1fr 1fr; column-gap:var(--s6)} .nv .rad > button + button{margin-top:0} }
+@media (max-width:1180px){ .nv .tops{grid-template-columns:minmax(0,1fr) minmax(0,1fr)} .nv .tops .tg:first-child{grid-column:1 / -1} .nv .tops .tg:nth-child(2){border-left:0; padding-left:0} .nv .rad{grid-template-columns:1fr 1fr; column-gap:var(--s6)} .nv .rad > button + button{margin-top:0} .nv .tops.one{grid-template-columns:minmax(0,1fr)} }
+/* The radios in a card of their own (an access point): one under the other in the left column,
+   three across where that card is as wide as the page, one again on a phone. */
+#cardRd .tg{gap:var(--s4)}
+@media (min-width:1100px) and (max-width:1180px){ #cardRd .rad{grid-template-columns:1fr; column-gap:0} #cardRd .rad > button + button{margin-top:2px} }
+@media (min-width:761px) and (max-width:1099px){ #cardRd .rad{grid-template-columns:repeat(3,minmax(0,1fr))} }
+/* An access point's left column is the shorter one (no ad blocker), and under 1100 wide the right
+   one grows past it, which left a hole in the last card on the left: one column from there, as
+   every dashboard is under 900. */
+@media (max-width:1099px){
+  :root[data-ap] #v-dash .fw.lr{grid-template-columns:minmax(0,1fr)}
+  :root[data-ap] #v-dash .fw.lr > .side,:root[data-ap] #v-dash .fw.lr > .mainc{display:contents}
+  :root[data-ap] #v-dash .plot{flex:none; height:320px}
+  :root[data-ap] #cardR{order:1} :root[data-ap] #cardT{order:2} :root[data-ap] #cardRd{order:3} :root[data-ap] #cardTop{order:4} :root[data-ap] #cardW{order:5} :root[data-ap] #cardH{order:6}
+}
 @media (max-width:900px){
   .nv .hv2 .plot{flex:none; height:320px}
-  #cardR{order:1} #cardT{order:2} #cardTop{order:3} #cardW{order:4} #cardH{order:5} #cardA{order:6}
+  #cardR{order:1} #cardT{order:2} #cardRd{order:3} #cardTop{order:4} #cardW{order:5} #cardH{order:6} #cardA{order:7}
 }
 @media (max-width:760px){
   .nv .th .chips{margin:0; order:3; flex:1 1 100%; flex-wrap:wrap; overflow:visible; -webkit-mask-image:none; mask-image:none; padding:0}
@@ -572,6 +588,7 @@
 #v-ins .col .g2{display:contents}
 #v-ins .a-hero{grid-area:hero} #v-ins .a-days{grid-area:days} #v-ins .a-out{grid-area:out} #v-ins .a-heat{grid-area:heat}
 #v-ins .a-eve{grid-area:eve} #v-ins .a-act{grid-area:act} #v-ins .a-apps{grid-area:apps} #v-ins .a-data{grid-area:data}
+#v-ins .col:has(.a-act.solo){grid-template-areas:"bar bar bar" "hero days days" "out heat heat" "eve act act" "data data data"}   /* an access point: no "Time in apps" */
 #v-ins .col .wait{grid-column:1 / -1}
 #v-ins .a-hero .num{font-size:48px}
 #v-ins .tally{display:grid}
@@ -601,10 +618,12 @@
 @media (min-width:1700px){ #v-ins .a-days .days .pc .trk{--pw:12px} #v-ins .a-data .mon .pc .trk.pair > span{--pw:7px} }
 @media (max-width:1100px){
   #v-ins .col{grid-template-columns:minmax(0,1fr) minmax(0,1fr); grid-template-areas:"bar bar" "hero out" "days days" "eve eve" "heat heat" "act apps" "data data"}
+  #v-ins .col:has(.a-act.solo){grid-template-areas:"bar bar" "hero out" "days days" "eve eve" "heat heat" "act act" "data data"}
   #v-ins .a-eve .hrs .pc .trk{--pw:8px}
 }
 @media (max-width:760px){
   #v-ins .col{grid-template-columns:minmax(0,1fr); grid-template-areas:"bar" "hero" "days" "out" "eve" "heat" "act" "apps" "data"}
+  #v-ins .col:has(.a-act.solo){grid-template-areas:"bar" "hero" "days" "out" "eve" "heat" "act" "data"}
   #v-ins .a-days .days{--min:104px}
   #v-ins .a-days .th .r.legend{flex-basis:auto; margin-left:auto}
   #v-ins .a-days .th .note{order:3; flex-basis:100%}
@@ -896,6 +915,8 @@
 #v-logs .dtbl > .hd .dv{grid-column:3 / span 2; text-align:right}
 #v-logs .dtbl > .full{display:block; grid-column:1 / -1; border-top:0}
 #v-logs .dtbl.nosites > .hd > :nth-child(4),#v-logs .dtbl.nosites > div:not(.hd):not(.full) > :nth-child(6){display:none}
+#v-logs .dtbl.noapps{grid-template-columns:28px minmax(96px,.7fr) minmax(40px,1fr) 64px}   /* an access point: no apps or sites to list */
+#v-logs .dtbl.noapps > .hd > :nth-child(n+3),#v-logs .dtbl.noapps .dapps,#v-logs .dtbl.noapps .dsites{display:none}
 #v-logs .dvt{width:28px; height:28px; border-radius:8px; background:var(--inset); display:grid; place-items:center; color:var(--t2); flex:none}
 #v-logs .dtbl .nm{min-width:0; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; font-weight:500}
 #v-logs button.nm,#v-logs .who button{border:0; background:none; padding:0; font:inherit; color:inherit; cursor:pointer; text-align:left; border-radius:4px}
@@ -970,7 +991,7 @@
   #v-logs #eChips{flex-wrap:wrap; overflow:visible; -webkit-mask-image:none; mask-image:none; padding:0; margin:0}
   #v-logs .dsum{display:grid; grid-template-columns:repeat(3,auto); justify-content:space-between; gap:var(--s2)}
   #v-logs .dsum .xbig{font-size:18px; line-height:24px}
-  #v-logs .dtbl{grid-template-columns:28px minmax(0,1fr) auto; column-gap:var(--s3)}
+  #v-logs .dtbl,#v-logs .dtbl.noapps{grid-template-columns:28px minmax(0,1fr) auto; column-gap:var(--s3)}
   #v-logs .dtbl > .hd{display:none}
   #v-logs .dtbl > div{align-items:center; padding:10px 0; row-gap:6px}
   #v-logs .dtbl > div:nth-child(2){border-top:0}

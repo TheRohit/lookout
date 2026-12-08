@@ -9,10 +9,12 @@ M.TEXT = {
   ["wan.detect"] = {
     ok = { summary = "Internet connection on %s." },
     no_wan = { summary = "No internet connection found on this router. It may be an access point." },
+    ap_mode = { summary = "This is an access point: %s connects to the internet and hands out addresses." },
   },
   ["wan.counters"] = {
     ok = { summary = "Counting internet traffic on %s." },
     not_counted = { summary = "The internet interface %s has no traffic counters." },
+    ap_mode = { summary = "No internet link to count here. lookout counts what passes through this access point." },
   },
   ["lan.segments"] = {
     ok = { summary = "Local network on %s." },
@@ -44,6 +46,7 @@ M.TEXT = {
     ok = { summary = "Reading connection tracking." },
     conntrack_unreadable = { summary = "Connection tracking is not readable. Live connections and 'using now' are off." },
     fallback = { summary = "Connection tracking is not readable. Live connections and 'using now' are off." },
+    ap_mode = { summary = "Traffic is bridged here, not routed, so there is no connection table to read. Runs on the router that connects to the internet. Install lookout there to get it." },
   },
   ["flows.offload"] = {
     ok = { summary = "No flow offload: connection byte counts are complete." },
@@ -52,6 +55,7 @@ M.TEXT = {
     hw_offload = { summary = "Hardware offload is on. Per-app data will be estimated until lookout has measured how much the counters see." },
     sw_offload = { summary = "Software offload is on. Per-app data will be estimated until lookout has measured how much the counters see." },
     measured_ok = { summary = "Connection counters saw %s%% of internet traffic: per-app data is measured." },
+    ap_mode = { summary = "Per-app data comes from the connection table, which an access point does not have." },
     partial_coverage = { summary = "Connection counters saw only %s%% of internet traffic. Per-app data is estimated.",
                          fix = { text = "Turn off hardware flow offload (Network → Firewall) for exact per-app data. Software offload usually keeps counters complete.", doc = "offload" } },
     low_coverage = { summary = "Connection counters saw %s%% of internet traffic: offload hides most of it. Per-app data is estimated.",
@@ -78,17 +82,20 @@ M.TEXT = {
     clients_anonymized = { summary = "AdGuard Home anonymizes client addresses, so lookups cannot be matched to devices.",
                            fix = { text = "Turn off 'Anonymize client IP' in AdGuard Home's log settings.", doc = "adguard" } },
     not_all_clients = { summary = "The %s log does not see every device's lookups." },
+    ap_mode = { summary = "Devices ask the main router for names, not this one. Runs on the router that connects to the internet. Install lookout there to get it." },
   },
   ["adblock.engine"] = {
     ok = { summary = "Ad blocking with a dnsmasq hosts file." },
     read_only = { summary = "Ad blocking by AdGuard Home. lookout shows its state; change it in AdGuard Home." },
     needs_dnsmasq = { summary = "The ad blocker needs dnsmasq as the DNS server." },
     fallback = { summary = "The ad blocker needs dnsmasq as the DNS server." },
+    ap_mode = { summary = "The ad blocker works where devices ask for names. Runs on the router that connects to the internet. Install lookout there to get it." },
   },
   ["fw.block"] = {
     ok = { summary = "Blocking devices with %s." },
     iptables_missing = { summary = "No firewall tool found, so 'block internet' is off." },
     fallback = { summary = "No firewall tool found, so 'block internet' is off." },
+    ap_mode = { summary = "Blocking a device is done where traffic is routed. Runs on the router that connects to the internet. Install lookout there to get it." },
   },
   ["capture.tool"] = {
     ok = { summary = "Packet capture with tcpdump." },
@@ -107,6 +114,7 @@ M.TEXT = {
   ["geo.db"] = {
     ok = { summary = "Location table present (data map)." },
     geo_db_missing = { summary = "No location table, so the data map is off.", fix = { text = "Download it from Settings (about 5 MB).", consent = "download_geo" } },
+    ap_mode = { summary = "The data map is drawn from the connection table. Runs on the router that connects to the internet. Install lookout there to get it." },
   },
   ["sync.config"] = {
     ok = { summary = "Cloud sync is configured (%s)." },

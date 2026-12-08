@@ -20,7 +20,8 @@
      wifi links. Bands are the strings "2.4", "5", "6"; numbers (v1) are converted.
    - Rates: `down_bps`/`up_bps` null (or `rate_src` null) means "no rate here" and is shown as
      a dash, never as 0.
-   - The gateway address is the IPv4 address of the first `lan` segment (else the first segment).
+   - The gateway address is the IPv4 address of the first `lan` segment that has one (else of the
+     first segment with an address: an access point lists networks it only bridges).
    - Empty collections may arrive as {} from Lua; every collection is read through arr().
 
    View model (the names the views use):
@@ -42,6 +43,7 @@
      D.feed D.history {h1 d1 w1 m1: {d u w c}, totals{<range>: {rx_bytes tx_bytes wifi_bytes span_s}}}
      D.days D.events[] {ts who kind text} (who: a MAC or 'router'; oldest first)
      D.sync {on queued last_ok err sinks[]} D.setup D.health[] D.sites
+     D.ap (an access point) D.uplink {ifname counted ip4 gateway_ip4 gateway_mac latency_ms} | null; devices[].upstream
      D.ssh_guard (vendor extra; null on stock OpenWrt) {ok iface port listening checked firmware}
 
    Insights: LOOKOUT_MODEL.ins (needs call.js)
@@ -113,7 +115,7 @@ const WHY = {
   not_installed: 'Not installed on this router.',
   firewall_unsupported: "lookout can't manage this router's firewall, so devices can't be blocked from here.",
   no_dns: 'No DNS source was found on the router.',
-  ap_mode: 'This router is an access point; another device handles the internet connection.'
+  ap_mode: 'This runs on your main router, the one that connects to the internet.'
 };
 function caps(raw, D) {
   const c = obj(raw.caps), has = (f, k) => k ? D.devices.some(d => d[f] === k) : false;
@@ -128,7 +130,8 @@ function caps(raw, D) {
   };
   D.cap = f => obj(c[f]);
   D.has = f => { const x = c[f]; return x && typeof x === 'object' ? x.ok === true : INFER[f] ? !!INFER[f]() : false; };
-  D.why = f => { if (D.has(f)) return ''; const w = str(obj(c[f]).why); return (w && WHY[w]) || 'Not available on this router.'; };
+  // the sentences name the box "router"; on an access point they name it that
+  D.why = f => { if (D.has(f)) return ''; const w = str(obj(c[f]).why), t = (w && WHY[w]) || 'Not available on this router.'; return D.ap ? t.replace(/\b([Tt]he|[Tt]his) router\b/g, '$1 access point') : t; };
   D.profile = str(c.profile);
   D.vendorCaps = arr(c.vendor);
 }
@@ -143,6 +146,8 @@ function device(x, online, you) {
     sig: wifi ? num(k.signal_dbm) : null, noise: wifi ? num(k.noise_dbm) : null, tx_bps: num(k.tx_rate_bps), rx_bps: num(k.rx_rate_bps),
     retry: wifi ? num(k.retry_pct) : null, inactive_ms: num(k.inactive_ms), connected_s: num(k.connected_s), standard: str(k.standard),
     port: type === 'wired' ? str(k.port) : null, speed_mbps: type === 'wired' ? num(k.speed_mbps) : null,
+    // access point: behind the port that leads to the main router, so not connected to this box
+    upstream: online && k.via === 'uplink',
     down_bps: num(x.down_bps), up_bps: num(x.up_bps), rate_src: str(x.rate_src),
     spark: nums(x.spark_down_mbps), act: nums(x.act), sig_hist: arr(x.sig_hist),
     apps: arr(dns.apps), domains: 'domains' in dns ? arr(dns.domains) : null, blocked_today: num(dns.blocked_today),
@@ -164,12 +169,15 @@ function sshGuard(g) {
   if (!g || typeof g !== 'object' || Array.isArray(g)) return null;
   return { ok: g.ok == null ? null : !!g.ok, iface: str(g.iface), port: num(g.port), listening: !!g.listening, checked: num(g.checked), firmware: str(g.firmware) };
 }
+// the collector's own events say "Router restarted." whatever the box is doing: on an access
+// point they are about the access point
+function evText(t, who, ap) { return ap && who === 'router' ? t.replace(/^Router (?=crashed|restarted|firmware)/, 'Access point ') : t; }
 function series(x) { x = obj(x); return { d: nums(x.d), u: nums(x.u), w: nums(x.w), c: nums(x.c) }; }
 function load(raw) {
   raw = obj(raw);
   if (raw.schema !== 2 && raw.v === 1) raw = upgrade(raw);
   const r = obj(raw.router), w = obj(raw.wan), lat = obj(w.latency_ms), you = raw.you && typeof raw.you === 'object' ? { ip: str(raw.you.ip), mac: str(raw.you.mac) && mac(raw.you.mac) } : null;
-  const segments = arr(obj(raw.lan).segments).map(obj), lanSeg = segments.find(s => s.role === 'lan') || segments[0] || {}, ct = obj(r.conntrack), h = obj(raw.history);
+  const segments = arr(obj(raw.lan).segments).map(obj), lanSeg = segments.find(s => s.role === 'lan' && s.ip4) || segments.find(s => s.ip4) || segments[0] || {}, ct = obj(r.conntrack), h = obj(raw.history);
   const q = obj(raw.dns), qt = obj(q.today), ab = raw.adblock && typeof raw.adblock === 'object' ? raw.adblock : null;
   const D = {
     schema: 2, ts: num(raw.ts) || Math.floor(Date.now() / 1000), interval_s: num(raw.interval_s), you,
@@ -192,9 +200,14 @@ function load(raw) {
     adblock: ab && { on: !!ab.on, managed: ab.managed !== false, count: num(ab.count) || 0, updated: num(ab.updated), busy: !!ab.busy, msg: str(ab.msg),
       allow: arr(ab.allow), top: arr(ab.top), blocked_today: num(ab.blocked_today) || 0 },
     feed: arr(raw.feed), days: arr(raw.days),
-    events: arr(raw.events).filter(e => Array.isArray(e) && num(e[0]) != null && str(e[1]) && str(e[2])).map(e => ({ ts: e[0], who: e[1], kind: e[2], text: String(e[3] ?? '') })),
+    events: arr(raw.events).filter(e => Array.isArray(e) && num(e[0]) != null && str(e[1]) && str(e[2])).map(e => ({ ts: e[0], who: e[1], kind: e[2], text: evText(String(e[3] ?? ''), e[1], obj(raw.setup).topology === 'ap') })),
     history: { h1: series(h.h1), d1: series(h.d1), w1: series(h.w1), m1: series(h.m1),
       totals: Object.fromEntries(Object.entries(obj(h.totals)).map(([k, t]) => [k, { rx_bytes: num(obj(t).rx_bytes) || 0, tx_bytes: num(obj(t).tx_bytes) || 0, wifi_bytes: num(obj(t).wifi_bytes), span_s: num(obj(t).span_s) || 0 }])) },
+    // access point (setup.topology 'ap'): another router has the internet link. wan then holds what
+    // passed through this box, and uplink says where to (docs/schema.md "Access point")
+    ap: obj(raw.setup).topology === 'ap',
+    uplink: (u => u && { ifname: str(u.ifname), shared: u.shared === true, counted: str(u.counted), ip4: str(u.ip4), gateway_ip4: str(u.gateway_ip4), gateway_mac: str(u.gateway_mac) && mac(u.gateway_mac),
+      latency_ms: num(u.latency_ms) })(raw.uplink && typeof raw.uplink === 'object' && !Array.isArray(raw.uplink) ? raw.uplink : null),
     sync: syncOf(raw.sync), setup: obj(raw.setup), health: arr(raw.health).map(obj).filter(x => str(x.id) && str(x.text)), ssh_guard: sshGuard(obj(raw.vendor).ssh_guard)
   };
   D.isp = D.wan.isp;

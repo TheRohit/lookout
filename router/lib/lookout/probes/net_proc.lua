@@ -3,7 +3,8 @@
 -- Probe interface (plan section 4):
 --   net_p:topology()  -> { wan = { ifname, l3_ifname, phys_ifname, proto, up, since, ip4, ip6, prefix6,
 --                                  gateway, peer, dns = {} },
---                          segments = { { id, ifname, role, ip4, cidr4, prefixes6 = {} } } }
+--                          segments = { { id, ifname, role, ip4, cidr4, prefixes6 = {} } },
+--                          mode = "router" | "ap", why, uplink = { ifname, ip4, gateway } (ap) }
 --   net_p:counters()  -> { [ifname] = { rx_bytes, tx_bytes, rx_packets, tx_packets } }
 --   net_p:ping(host)  -> round trip in ms, or nil   (not in section 4; the latency figures)
 -- Interface names come from cfg (wan, lan, lan_ip, lan_mask); this probe discovers nothing.
@@ -85,8 +86,26 @@ function P:topology()
   local segs = {}
   if cfg.lan then
     segs[1] = { id = "lan", ifname = cfg.lan, role = "lan", ip4 = cfg.lan_ip, cidr4 = M.cidr(cfg.lan_ip, cfg.lan_mask), prefixes6 = {} }
+    -- access point: the LAN bridge's forwarding table says which port each device is behind
+    -- (hosts_fdb), and so which port leads to the main router. Its members, from the kernel.
+    -- Only asked for on an access point: a router's reading stays as it was.
+    if cfg.topology == "ap" and cfg.lan:match("^[%w%._%-]+$") then
+      local m = {}
+      for n in sh("ls /sys/class/net/" .. cfg.lan .. "/brif"):gmatch("%S+") do m[#m + 1] = n end
+      if #m > 0 then table.sort(m); segs[1].bridge, segs[1].members = true, m end
+    end
   end
-  return { wan = wan, segments = segs }
+  local t = { wan = wan, segments = segs, mode = "router" }
+  -- access point (config.lua decides: the default route leaves through the LAN bridge)
+  if cfg.topology == "ap" then
+    -- the main router's address: the default route as it is now (an access point that started
+    -- first learns it later), else what the settings found or were given
+    local r = require("lookout.config").parse_proc_route(readf("/proc/net/route"))
+    local gw = (r and r.ifname == cfg.lan and r.gateway) or cfg.gateway
+    t.mode, t.why = "ap", gw and "via_lan" or "no_wan"
+    if cfg.uplink then t.uplink = { ifname = cfg.uplink, l3_ifname = cfg.uplink, up = true, ip4 = cfg.lan_ip, gateway = gw, dns = {} } end
+  end
+  return t
 end
 
 function P:ping(host) return M.ping(host) end
