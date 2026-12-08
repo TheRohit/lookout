@@ -32,11 +32,14 @@ local MAX_LINE, MAX_HEADERS = 8192, 60
 local IN, buf = nixio.stdin, ""
 local function clock() local s, us = nixio.gettimeofday(); return s + us / 1e6 end
 local t0 = clock()
--- more bytes within ms (nil: nothing came, or the client is gone)
+-- more bytes within ms; nil and "late" when none came in that time, nil when the client is gone
 local function fill(ms)
-  if ms <= 0 then return nil end
-  local r = nixio.poll({ { fd = IN, events = nixio.poll_flags("in") } }, math.floor(ms))
-  if not r or r == 0 then return nil end
+  if ms <= 0 then return nil, "late" end
+  -- rounded up: a poll that ends a fraction of a millisecond before the deadline looked like a
+  -- client that had left, and the answer was no 408 at all
+  local r = nixio.poll({ { fd = IN, events = nixio.poll_flags("in") } }, math.ceil(ms))
+  if r == false or r == 0 then return nil, "late" end
+  if not r then return nil end
   local d = IN:read(4096)
   if not d or d == "" then return nil end
   buf = buf .. d
@@ -54,7 +57,8 @@ local function line(too_long)
     if #buf > MAX_LINE then return nil, too_long end
     local left = (t0 + HEAD_S - clock()) * 1000
     if left <= 0 then return nil, "408" end
-    if not fill(left) then return nil, clock() >= t0 + HEAD_S and "408" or "gone" end
+    local ok, why = fill(left)
+    if not ok then return nil, (why == "late" or clock() >= t0 + HEAD_S) and "408" or "gone" end
   end
 end
 local function body(n)
