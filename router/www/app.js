@@ -1009,7 +1009,7 @@ function drawSettings() {
     return `<div${tip ? ` tabindex="0" data-k="r${i}" data-tip="${tip}"` : ''}><span class="k">${k}</span><span class="v">${val}</span><span class="bar" role="img" aria-label="${k} ${p == null ? 'unknown' : Math.round(p) + '%'}"><b style="width:${p == null ? 0 : Math.max(1, p)}%" class="${p >= 90 ? 'r' : p >= 75 ? 'y' : ''}"></b></span></div>`; }).join(''));
   const sitesTip = 'Keeps the list of sites each device looked up (Devices → Talks to, Logs → Top sites). Anyone with the dashboard key can read them. Off keeps only app totals.';
   put('sData', sRow('DNS logging', sSt(log ? 'ok' : 'off', log ? 'On' : 'Off'), log ? 'The router notes which apps and sites devices look up. App stats come from this.' : esc(D.why('dns')), 'dns')
-    + `<div><span class="k" tabindex="0" data-k="sites" data-tip="${sitesTip}">Per-device site lists</span><span class="v"><span${son && log ? '' : ' class="dimv"'}>${!log ? 'Needs DNS logging' : son ? 'On' : 'Off'}</span><label class="sw"><input type="checkbox" id="sitesOn" role="switch" aria-label="Per-device site lists"${son ? ' checked' : ''}${log ? '' : ' disabled'}><i aria-hidden="true"></i></label></span></div>`
+    + `<div><span class="k" tabindex="0" data-k="sites" data-tip="${sitesTip}">Per-device site lists</span><span class="v"><span class="${log ? 'swst' : ''}${son && log ? '' : ' dimv'}">${!log ? 'Needs DNS logging' : son ? 'On' : 'Off'}</span><label class="sw"><input type="checkbox" id="sitesOn" role="switch" aria-label="Per-device site lists"${son ? ' checked' : ''}${log ? '' : ' disabled'}><i aria-hidden="true"></i></label></span></div>`
     + sRow('Cloud sync', sSt(!s.on ? 'off' : bad ? 'slow' : 'ok', syncTxt(s)) + '<button class="btn2 ghost" data-go="sync" aria-label="Manage cloud sync">Manage</button>', !s.on ? 'Nothing leaves the router until you add a destination.' : bad ? 'A destination is failing. lookout retries on its own. Open Manage to see why.' : (n => `Sending to ${n === 1 ? 'one destination' : n + ' destinations'}.`)((s.sinks || []).filter(x => x.on || x.enabled).length || 1), 'sync')
     + sRow('Dashboard footprint', `<span>${ndTxt(r)}</span>`, 'Memory and storage lookout itself uses on the router.' + (num(r.self.written_today_bytes) ? ` Written to storage today: ${mb(r.self.written_today_bytes)}.` : ''), 'nd')
     + sRow('Data last updated', `<span>${clk(D.ts)}</span>`, 'This page refreshes from the router every 2 seconds.', 'ts'));
@@ -1017,6 +1017,7 @@ function drawSettings() {
   put('bNote', l.length ? plural(l.length, 'device') : '');
   put('bList', l.map(d => `<li><span class="who"><span class="sq">${devIcon(d, 16)}</span><span><span class="dm">${esc(d._c.label)}</span><small class="sen">${esc(d.mac)}</small></span></span><button class="btn2 ghost" data-dev="${esc(d.mac)}" aria-label="Open ${esc(d._c.label)} in Devices">Open</button></li>`).join(''));
   $('bList').hidden = !l.length; $('bNone').hidden = !!l.length;
+  sIdx();
 }
 
 /* ---------- redact (hide IPs, MACs, names, domains for screenshots; kit.js does the hiding) ---------- */
@@ -1159,6 +1160,16 @@ $('eQ').addEventListener('keydown', e => { if (e.key === 'Escape' && LG.q) { e.t
 $('redact').addEventListener('click', () => setRedact(!root.classList.contains('redact')));
 const setTheme = t => { kitTheme(t); drawTheme(); if (S.view === 'dash' && D) drawChart(); };   // the topbar button and the Settings control both come here
 $('theme').addEventListener('click', () => setTheme(root.dataset.theme === 'dark' ? 'light' : 'dark'));
+// Settings section index (New design): jump to a section without touching the URL hash, and mark the one in view
+function sIdx() { if (!root.hasAttribute('data-redesign') || S.view !== 'settings') return;
+  const m = $('main'), top = m.getBoundingClientRect().top + 48, ls = [...$('sIdx').children];
+  let on = ls[0]; for (const a of ls) { const c = $(a.hash.slice(1)); if (c && !c.hidden && c.getBoundingClientRect().top <= top) on = a; }
+  if (m.scrollTop + m.clientHeight >= m.scrollHeight - 2) on = ls[ls.length - 1];   // the last short sections can't reach the top
+  ls.forEach(a => a.classList.toggle('on', a === on)); }
+$('sIdx').addEventListener('click', e => { const a = e.target.closest('a'); if (!a) return; e.preventDefault();
+  const c = $(a.hash.slice(1)); c.scrollIntoView({ block: 'start', behavior: matchMedia('(prefers-reduced-motion: reduce)').matches ? 'auto' : 'smooth' });
+  (c.querySelector('h2') || c).setAttribute('tabindex', '-1'); (c.querySelector('h2') || c).focus({ preventScroll: true }); });
+$('main').addEventListener('scroll', sIdx, { passive: true });
 $('allowForm').addEventListener('submit', e => {
   e.preventDefault(); const d = $('allowIn').value.trim().toLowerCase().replace(/^https?:\/\//, '').replace(/[/:].*$/, '');
   if (!DOMAIN.test(d) || d.length > 253) { $('allowErr').textContent = 'Enter a domain like example.com.'; $('allowIn').setAttribute('aria-invalid', 'true'); return $('allowIn').focus(); }

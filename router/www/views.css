@@ -649,6 +649,7 @@
 /* ---------- Settings: three columns of cards, each card as tall as its content ---------- */
 #v-settings .col{grid-template-columns:repeat(3,minmax(0,1fr))}
 #v-settings h1{grid-column:1 / -1}
+#v-settings .sidx{display:none}   /* section index: New design only */
 #v-settings .scol{display:flex; flex-direction:column; gap:var(--s4); min-width:0}
 #v-settings .scol > .card2{flex:none}
 #v-settings .scol > .card2.grow{flex:none}   /* each card ends under its content */
