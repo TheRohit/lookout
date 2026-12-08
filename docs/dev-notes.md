@@ -122,7 +122,7 @@ module sees the current one; tables that are only changed are captured once.
 | `geoprobe.lua` | `hintsinit place decide prdone prsave prload probe rdnshint hdrhint iata ok awsreg` | insx placement parts |
 | `mdns.lua` | `state`, `tick(t)`, `info(ip)`, `parse(pkt, ip)`, `dnsname`, `SVC` | mdns |
 | `cast.lua` (no init) | `guess(devs, t, live)` | AirPlay/Cast guess in devices_step |
-| `blackbox.lua` | `BB`, `keep(msg)`, `kmsg()`, `push(t, snap)`, `summary(bb)`, `archive(crash_ts, boot)` | BB, bb_*, crash_archive |
+| `blackbox.lua` | `BB`, `keep(msg)`, `kmsg()`, `push(t, snap)`, `summary(bb)`, `archive(crash_ts, boot)`, `keep_prev(boot)` | BB, bb_*, crash_archive |
 | `reboots.lua` | `check()`, `crashinfo()` | reboot_events, crashinfo |
 | `devices.lua` | `step(t, dt, st)` -> devs, offline, apps, retryhist | devices_step |
 | `adblock.lua` | `tick(t)`, `ab`, `st` (probe status) | adblock_tick |
@@ -144,7 +144,11 @@ The golden test compares the commands run, in order, so moving an `exec` changes
 
 `blackbox.push` is called once per cycle from `devices.step`. The file is written right after a
 disconnect (a leave event or a kernel Disassoc/DeAuth/Keep alive line), at most every 10 s,
-otherwise every 5 min (`BB_MIN`, `BB_EVERY`). Unchanged from the single-file collector.
+otherwise every 5 min (`BB_MIN`, `BB_EVERY`). At startup `reboots.check` runs `archive` (a new
+kernel dump: the box goes to `crashes/` beside it) and, when there was no new dump, `keep_prev(boot)`:
+a file written before this boot becomes `<data>/blackbox-prev.json`, since a watchdog reset leaves
+no dump and the first push replaces the file. That reboot's event gets the box's summary when the
+file is at most 10 min older than the reboot.
 
 ## Seams for the next phases
 

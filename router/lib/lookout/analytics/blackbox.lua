@@ -2,7 +2,9 @@
 -- and the Wi-Fi driver's kernel messages (who disconnected and why). Kept in RAM and written to
 -- <data>/blackbox.json right after a disconnect (at most every 10 s), otherwise every 5 min, so
 -- it survives a crash without steady flash writes. After a crash, archive() copies the kernel
--- dump and the black box to <data>/crashes/ and summary() says what the Wi-Fi was doing.
+-- dump and the black box to <data>/crashes/ and summary() says what the Wi-Fi was doing. After
+-- a reboot with no new dump (a hang the watchdog reset leaves none), keep_prev() keeps the last
+-- file as <data>/blackbox-prev.json before the first write after boot replaces it.
 -- Public:
 --   init(L)
 --   BB                      { snaps, klog, last, dirty, kfd }
@@ -11,6 +13,7 @@
 --   push(t, snap)           add one cycle; writes the file when due
 --   summary(bb)             " Just before: ..." or nil
 --   archive(crash_ts, boot) copy a new crash dump (newest 10 kept); returns summary or "" or nil
+--   keep_prev(boot)         the file from before this boot -> <data>/blackbox-prev.json; returns it or nil
 local sys = require "lookout.sys"
 local U = require "lookout.util"
 local CP = require "lookout.probes.crash_pstore"
@@ -106,6 +109,15 @@ local function crash_archive(crash_ts, boot)
   for i = 1, #files - 10 do sys.remove(CRASHD .. "/" .. files[i] .. "-kernel.txt"); sys.remove(CRASHD .. "/" .. files[i] .. "-blackbox.json") end
   return summary or ""
 end
+-- at startup, before the first push: the black box written before this boot
+local function keep_prev(boot)
+  local raw = readf(DATA .. "/blackbox.json")
+  local bb = raw and json.parse(raw)
+  if type(bb) ~= "table" or not tonumber(bb.saved) or bb.saved >= boot then return nil end
+  writef(DATA .. "/blackbox-prev.json", raw)
+  return bb
+end
 M.BB, M.keep, M.kmsg, M.push, M.summary, M.archive = BB, klog_keep, bb_kmsg, bb_push, bb_summary, crash_archive
+M.keep_prev = keep_prev
 
 return M

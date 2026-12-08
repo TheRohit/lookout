@@ -42,11 +42,18 @@ local function reboot_events()
   local latest_crash
   for _, e in ipairs(new) do if e[2][1] == "crash" then latest_crash = e[1] end end
   local summary = BX.archive(latest_crash, boot)
+  -- no new crash dump (a watchdog reset leaves none): the black box of the boot that just ended
+  -- is kept anyway, before the first push replaces it. Its summary goes on that reboot when it
+  -- was written in the 10 min before it
+  local prev = summary == nil and BX.keep_prev(boot) or nil
   if #new == 0 then if summary then writef(DATA .. "/hist.json", json.stringify(P)) end; return end
   for _, e in ipairs(new) do
     local text = e[2][2]
     -- pstore only holds the latest crash, so its details go on the latest crash entry
-    if e == last and e[2][1] == "crash" and up < 3600 then text = text .. (crashinfo() or "") .. (summary or "") end
+    if e == last and e[2][1] == "crash" and up < 3600 then text = text .. (crashinfo() or "") .. (summary or "")
+    elseif e == last and up < 3600 and prev and e[1] - prev.saved <= 600 and math.abs(e[1] - boot) < 1800 then
+      text = text .. (BX.summary(prev) or "")
+    end
     P.events[#P.events + 1] = { e[1], "router", e[2][1], text }
     Q.uprow("events", e[1], "router", e[2][1], text)
   end

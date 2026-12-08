@@ -227,6 +227,26 @@ T.test("airtel rebootlog and ccctest parsers", function()
   T.eq(K.disconnect_mac("RTW: setmib ok"), nil)
 end)
 
+------------------------------------------------------------------ blackbox
+T.test("blackbox: the file from before a reboot is kept, whatever the reason", function()
+  local tmp = T.tmpdir()
+  local BX = require "lookout.analytics.blackbox"
+  local ok, err = pcall(function()
+    BX.init({ cfg = { data_dir = tmp }, P = {}, names = {} })
+    T.eq(BX.keep_prev(1000), nil)   -- no file yet
+    local raw = sys.json.stringify({ saved = 900, snaps = { { 890, { { "aa:bb:cc:dd:ee:01", "5", -82, 4000 } } } }, klog = {} })
+    sys.writef(tmp .. "/blackbox.json", raw)
+    T.eq(BX.keep_prev(800), nil)    -- written after this boot: a collector restart, not a reboot
+    T.eq(sys.readf(tmp .. "/blackbox-prev.json"), nil)
+    local bb = BX.keep_prev(1000)
+    T.eq(bb.saved, 900)
+    T.eq(sys.readf(tmp .. "/blackbox-prev.json"), raw)
+    T.match(BX.summary(bb), "^ Just before: aa:bb:cc:dd:ee:01 at %-82 dBm, quiet for 4 s%.$")
+  end)
+  os.execute("rm -rf " .. tmp)
+  if not ok then error(err, 0) end
+end)
+
 ------------------------------------------------------------------ history
 T.test("history: a finished minute becomes a bar", function()
   local tmp = T.tmpdir()
