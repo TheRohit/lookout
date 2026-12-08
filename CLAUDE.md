@@ -20,6 +20,15 @@ owner.
   (the design follows t3code's language; say "the new design").
 - Commit only when asked; the owner says when to push to main or open a PR.
 
+## UI rulebook
+
+Read `docs/ui-smells.md` before any UI work and audit each screen against its checklist. Summary
+rule: if a design choice only exists to show that its maker could make it, delete it. Every
+animation, gradient, border, badge and icon must communicate state or hierarchy. Badges are only
+for non-default states. Copy talks about the user's task, never our stack or our instructions,
+in plain words with no marketing verbs. No monospace eyebrows, emoji in controls or headings,
+purple/aurora gradients, or cards nested in cards.
+
 ## Dashboard (router/www)
 
 - Plain HTML/CSS/JS, no build step. `packaging/stage.sh` stamps a content version on every page's
