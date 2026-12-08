@@ -481,7 +481,7 @@ function drawWifi() {
   const dnsok = D.has('dns') && asked ? pct(asked - q.failed, asked) : 100;
   const all = Math.round((pct(good, n) + pct(fast, n) + pct(ipok, n) + dnsok) / 4), g = v => v >= 90 ? 'ok' : v >= 50 ? 'slow' : 'drop';   // amber for partial, red only when under half
   put('wBig', `${all}%<span class="sr"> Wi-Fi health</span>`);
-  put('wSub', weak ? `${gl('slow')}${weak} ${weak > 1 ? 'devices are' : 'device is'} far from the router (−70 dBm or weaker).` : `${gl('ok')}Every device has a good signal.`);
+  put('wSub', `<span class="itx">${weak ? `${gl('slow')}<span>${weak} ${weak > 1 ? 'devices are' : 'device is'} far from the router (−70 dBm or weaker).</span>` : `${gl('ok')}<span>Every device has a good signal.</span>`}</span>`);   // .itx: wrapped lines start under the text, not under the icon
   $('wBig').dataset.tip = 'Wi-Fi health: the average of the four checks below.'; $('wBig').tabIndex = 0;
   put('wChk', [['Good signal', pct(good, n), `${good} of ${n}`, 'Stronger than −70 dBm'], ['Fast link', pct(fast, n), `${fast} of ${n}`, 'Linked at 100 Mbps or more'], ['Has IP', pct(ipok, n), `${ipok} of ${n}`, 'Got an address from the router'], ['DNS answered', dnsok, !D.has('dns') ? '—' : (dnsok >= 99.95 ? '100' : dnsok.toFixed(1)) + '%', D.has('dns') ? `${q.failed} of ${asked.toLocaleString()} lookups went unanswered` : esc(D.why('dns')).replace(/\.$/, '')]]
     .map(([k, v, t, tip]) => `<div tabindex="0" data-tip="${k}: ${Math.round(v)}%. ${tip}."><div class="k"><span>${k}</span></div><div class="bar"><b style="width:${v}%;background:var(--${g(v)})"></b></div><div class="v">${SI(g(v))}<span class="sr">${SW[g(v)]}: </span>${t}</div></div>`).join(''));
@@ -531,7 +531,7 @@ function drawAd() {
   else { const pct = q.queries ? a.blocked_today / q.queries * 100 : 0;
     put('adBig', (a.blocked_today || 0).toLocaleString()); sub = `ads and trackers blocked today${a.blocked_today && q.queries ? `, ${pct < 10 ? pct.toFixed(1) : Math.round(pct)}% of all lookups` : ''}`;
     list = a.top.slice(0, 3).map(([d, c]) => `<div><span class="dm" data-tip="${esc(esc(d))}">${esc(d)}</span><span class="v">${c.toLocaleString()}</span>${a.managed ? `<button class="btn2 ghost" data-allow="${esc(d)}" aria-label="Allow ${esc(d)}">Allow</button>` : ''}</div>`).join('') || '<div><span class="note">Nothing blocked yet today.</span></div>'; }
-  put('adSub', sub + (a.managed ? '' : `<br>${esc(AD_RO)}`) + (a.msg ? `<br>${gl('drop')}${esc(a.msg)}` : '')); put('adList', list); $('adList').hidden = !list;
+  put('adSub', sub + (a.managed ? '' : `<br>${esc(AD_RO)}`) + (a.msg ? `<span class="itx">${gl('drop')}<span>${esc(a.msg)}</span></span>` : '')); put('adList', list); $('adList').hidden = !list;
   const tip = a.on && a.count ? `Block list: ${adDomains(a)}${a.busy ? ', updating' : ''}.` : ''; $('adBig').dataset.tip = tip; if (tip) $('adBig').tabIndex = 0; else $('adBig').removeAttribute('tabindex');
   put('adDuo', `<div class="xstat"><div class="k">Lookups today</div><div class="xbig">${D.has('dns') ? q.queries.toLocaleString() : '—'}</div></div><div class="xstat"><div class="k">Answered from cache</div><div class="xbig">${D.has('dns') && q.cached + q.forwarded ? Math.round(q.cached / (q.cached + q.forwarded) * 100) + '%' : '—'}</div></div>`);
 }

@@ -62,12 +62,12 @@
 .nv .hero{display:grid; gap:var(--s2); justify-items:start}
 .nv .num{font-size:var(--fs-hero); line-height:1; font-weight:600; letter-spacing:-.045em; white-space:nowrap}
 .nv .num small{font-size:20px; font-weight:500; color:var(--t2); letter-spacing:-.01em; margin-left:6px}
-.nv .cap{color:var(--t2); font-size:14px; line-height:20px; text-wrap:pretty}
+.nv .cap{color:var(--t2); font-size:14px; line-height:22px; text-wrap:pretty}
 .nv .cap b{color:var(--t1); font-weight:500}
 .nv .cap .dt{color:var(--t3); margin:0 6px}
 .nv .xbig{font-size:var(--fs-head); line-height:32px; font-weight:600; letter-spacing:-.03em}
 .nv .sub{font-size:var(--fs-body); line-height:20px; color:var(--t2); text-wrap:pretty}
-.nv .xstat{display:grid; gap:2px}
+.nv .xstat{display:grid; gap:var(--s1)}
 .nv .note{font-size:var(--fs-cap); line-height:18px; color:var(--t3); text-wrap:pretty}
 .nv .xhero{display:grid; gap:var(--s5); margin:var(--s2) 0}
 
@@ -88,7 +88,7 @@
 .nv .insets{display:grid; grid-template-columns:repeat(3,minmax(0,1fr)); gap:var(--s2)}
 .nv .inset{background:var(--inset); border-radius:var(--r-in); padding:var(--s3); display:grid; gap:var(--s2); align-content:start; min-width:0}
 .nv .inset b{font-weight:500; display:block}
-.nv .inset small{color:var(--t3); font-size:var(--fs-cap); line-height:18px; display:block}
+.nv .inset small{color:var(--t3); font-size:var(--fs-cap); line-height:18px; display:block; margin-top:2px}
 .nv .inset small.q{color:var(--t2)}
 .nv .legend{display:flex; gap:var(--s1) var(--s4); flex-wrap:wrap}
 .nv .lg{display:inline-flex; align-items:center; gap:6px; color:var(--t2); font-size:var(--fs-cap); line-height:18px; white-space:nowrap}
@@ -332,7 +332,7 @@
 .nv .ctab .hw{color:var(--t3); font-size:var(--fs-cap); white-space:nowrap; overflow:hidden; text-overflow:ellipsis}
 .nv .ctab .hw b{color:var(--t1); font-weight:600; letter-spacing:.02em}
 @media (max-width:760px){
-  .nv .ctab > div{grid-template-columns:minmax(0,1fr) auto; row-gap:2px; padding:var(--s2) 0}
+  .nv .ctab > div{grid-template-columns:minmax(0,1fr) auto; row-gap:var(--s1); padding:var(--s2) 0}
   .nv .ctab .wh{grid-column:1; grid-row:2; font-size:var(--fs-cap); color:var(--t2)}
   .nv .ctab .ms{grid-column:2; grid-row:1}
   .nv .ctab .hw{grid-column:2; grid-row:2; text-align:right}
@@ -379,6 +379,8 @@
 .nv.menu .ck{box-sizing:content-box}
 .nv .sr{position:absolute; width:1px; height:1px; overflow:hidden; clip-path:inset(50%); white-space:nowrap}
 .nv .gl{display:inline-flex; vertical-align:-2px; margin-right:6px}
+/* an icon leading a sentence: the icon is its own column, so a wrapped line starts under the text, not under the icon */
+.nv .itx{display:flex; align-items:flex-start} .nv .itx > .gl{flex:none; margin-top:2px; vertical-align:0} .nv .itx > span{min-width:0}
 .nv .hlink{border:0; background:none; padding:0; font:inherit; color:var(--t1); font-weight:500; cursor:pointer; border-radius:4px; text-decoration:underline; text-decoration-color:var(--hair-2); text-underline-offset:3px}
 .nv .hlink:hover{text-decoration-color:currentColor}
 /* sparkline: <div class="spk"><svg viewBox="0 0 100 H" preserveAspectRatio="none"><polygon/><polyline/></svg><i></i></div> */
@@ -717,7 +719,7 @@
 #v-radios .bandc{--bc:var(--cat-1)} #v-radios .bandc.b24{--bc:var(--cat-2)}
 #v-radios .bsq{width:28px; height:28px; border-radius:8px; background:var(--inset); color:var(--t2); display:grid; place-items:center; flex:none; margin-right:var(--s1)}
 #v-radios .st6{display:grid; grid-template-columns:repeat(3,minmax(0,1fr)); gap:var(--s4) var(--s4)}
-#v-radios .st6 > div{display:grid; gap:2px; min-width:0; border-radius:6px}
+#v-radios .st6 > div{display:grid; gap:var(--s1); min-width:0; border-radius:6px}
 #v-radios .st6 .k,#v-radios .sec > .k{color:var(--t2); font-size:var(--fs-cap); line-height:18px; white-space:nowrap}
 #v-radios .st6 .v{font-size:var(--fs-stat); line-height:28px; font-weight:600; letter-spacing:-.025em; white-space:nowrap; display:flex; align-items:baseline; gap:5px}
 #v-radios .st6 .v small{font-size:var(--fs-body); font-weight:500; color:var(--t2); letter-spacing:0}
@@ -741,7 +743,7 @@
 #v-radios .specl span.pri{color:var(--t1); font-weight:600}
 /* coverage entry */
 #v-radios .a-cov .rooms{flex:1; margin-top:0; align-items:stretch; grid-template-rows:minmax(0,1fr); --pg:32px}
-#v-radios .a-cov .rooms .pc .lb{font-size:var(--fs-micro); letter-spacing:-.02em; height:28px; line-height:14px}
+#v-radios .a-cov .rooms .pc .lb{font-size:var(--fs-micro); letter-spacing:-.02em; height:30px; line-height:15px}
 #v-radios .rooms.fill .pc{grid-template-rows:minmax(96px,1fr) auto auto}
 #v-radios .rooms.fill .pc .trk{height:auto}
 #v-radios .a-cov .btn2{height:var(--ctl)}
@@ -828,6 +830,7 @@
 #v-wifi .rl2 .rr.cur .rn::after{content:"Selected"; display:block; font-size:var(--fs-micro); line-height:14px; font-weight:400; color:var(--t3)}
 #v-wifi .rl2 .bd{display:grid; gap:6px; min-width:0; border-radius:6px}
 #v-wifi .rl2 .l1{display:flex; align-items:center; gap:6px; white-space:nowrap; line-height:18px}
+#v-wifi .rl2 .bd:has(> .l1 > :is(svg,.si)) > :not(.l1){margin-left:18px}   /* 12px icon + 6px gap */
 #v-wifi .rl2 .l1 b{font-weight:500} #v-wifi .rl2 .l1 span{color:var(--t2); font-size:var(--fs-cap)}
 #v-wifi .rl2 .bd.na .l1 span{color:var(--t3)}
 #v-wifi .rl2 .bar{position:relative; height:6px; border-radius:999px; background:var(--track)}
@@ -923,7 +926,8 @@
 #v-logs .kd i{width:8px; height:8px; border-radius:50%; background:var(--ok)}
 #v-logs .kd.leave i{background:none; box-shadow:inset 0 0 0 1.5px var(--off)} #v-logs .kd.ip i{background:var(--off)}
 #v-logs .ev time{color:var(--t3); font-size:var(--fs-cap); white-space:nowrap; border-radius:4px}
-#v-logs .ev .bd{display:grid; grid-template-columns:minmax(0,1fr); gap:2px var(--s3); min-width:0}
+#v-logs .ev .bd{display:grid; grid-template-columns:minmax(0,1fr); gap:var(--s1) var(--s3); min-width:0}
+#v-logs .ev .bd:has(> .who > :is(svg,img)) > :not(.who){margin-left:20px}   /* 14px icon + 6px gap */
 #v-logs .who{display:flex; align-items:center; gap:6px; min-width:0; font-weight:500; white-space:nowrap}
 #v-logs .who > span,#v-logs .who button{overflow:hidden; text-overflow:ellipsis; min-width:0}
 #v-logs .who > svg,#v-logs .who > img{flex:none; color:var(--t2)}
@@ -942,6 +946,7 @@
 @container ecard (min-width:680px){
   #v-logs .ev .bd{grid-template-columns:168px minmax(0,1fr)}
   #v-logs .ev .bd > *{grid-column:2} #v-logs .ev .bd > .who{grid-column:1; grid-row:1}
+  #v-logs .ev .bd:has(> .who > :is(svg,img)) > :not(.who){margin-left:0}
 }
 @container dcard (max-width:620px){ #v-logs .dtbl{grid-template-columns:28px minmax(84px,1fr) 0 64px auto minmax(0,1.5fr)} #v-logs .dtbl .bar{visibility:hidden} }
 /* narrower than two useful columns: one pane at a time, switched at the top; the page scrolls */
@@ -1004,20 +1009,22 @@
 #v-sync .col .wait{grid-column:1 / -1}
 #v-sync .a-list{grid-area:list} #v-sync .a-edit{grid-area:edit} #v-sync .a-prev{grid-area:prev}
 #v-sync .ytl{font-size:16px; line-height:24px; font-weight:600; margin:0 0 0 var(--s1); letter-spacing:-.01em}
-#v-sync .sks{display:grid; gap:2px; margin:0 calc(-1 * var(--s2))}
-#v-sync .sk{display:grid; grid-template-columns:32px minmax(0,1fr) auto; grid-template-areas:"ic nm lv" "ic sub sub" "ic st st"; column-gap:var(--s3); row-gap:2px; align-items:center; text-align:left; padding:var(--s2); border:0; border-radius:var(--r-in); background:none; color:var(--t1); font:inherit; cursor:pointer}
+#v-sync .sks{display:grid; gap:var(--s2); margin:0 calc(-1 * var(--s3))}
+#v-sync .sk{display:grid; grid-template-columns:32px minmax(0,1fr) auto; grid-template-areas:"ic nm lv" "ic sub sub" "ic st st"; column-gap:var(--s3); row-gap:var(--s1); align-items:start; text-align:left; padding:var(--s3); border:0; border-radius:var(--r-in); background:none; color:var(--t1); font:inherit; cursor:pointer}
 #v-sync .sk:hover{background:var(--inset)}
 #v-sync .sk.on{background:color-mix(in srgb, var(--pin) 6%, var(--tile)); box-shadow:inset 0 0 0 1.5px var(--pin)}
 #v-sync .sk:focus-visible{outline:2px solid var(--pin); outline-offset:1px}
-#v-sync .sk .sq{grid-area:ic; width:32px; height:32px; border-radius:10px; background:var(--tile); box-shadow:0 0 0 1px var(--hair); display:grid; place-items:center; color:var(--t2)}
+#v-sync .sk .sq{grid-area:ic; align-self:start; width:32px; height:32px; border-radius:10px; background:var(--tile); box-shadow:0 0 0 1px var(--hair); display:grid; place-items:center; color:var(--t2)}
 #v-sync .sk .sn{display:contents}
 #v-sync .sk .sn > b{grid-area:nm; min-width:0} #v-sync .sk .sn > small{grid-area:sub; min-width:0; line-height:18px}
-#v-sync .sk .ss{margin-top:4px}
+#v-sync .sk .ss{margin-top:var(--s2)}   /* status is its own group: 8px off the name and type */
 #v-sync .sk .sn b{font-weight:500; overflow:hidden; text-overflow:ellipsis; white-space:nowrap}
 #v-sync .sk small{color:var(--t3); font-size:var(--fs-cap); line-height:16px}
 #v-sync .sk .hn{display:inline-block; max-width:100%; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; vertical-align:bottom}
-#v-sync .sk .ss{grid-area:st; display:grid; gap:2px; color:var(--t2); font-size:var(--fs-cap); line-height:18px; min-width:0}
-#v-sync .sk .ss .l1{display:flex; align-items:flex-start; gap:6px} #v-sync .sk .ss .l1 .si{margin-top:3px}
+#v-sync .sk .ss{grid-area:st; display:grid; gap:var(--s1); color:var(--t2); font-size:var(--fs-cap); line-height:20px; min-width:0}
+#v-sync .sk .ss .l1{display:flex; align-items:flex-start; gap:6px} #v-sync .sk .ss .l1 .si{margin-top:4px}
+#v-sync .sk .ss > small{padding-left:18px}   /* follow-on lines sit under the status text, not under its icon (12px icon + 6px gap) */
+#v-sync .sk .sq.bm{box-shadow:none}
 #v-sync .sk .ss small{color:var(--t3)}
 #v-sync .lv{grid-area:lv; font-size:var(--fs-micro); font-weight:500; line-height:20px; padding:0 8px; border-radius:var(--r-pill); background:var(--inset); color:var(--t2); white-space:nowrap; justify-self:end}
 #v-sync .lv-full{color:var(--yellow-t); background:color-mix(in srgb, var(--slow) 16%, var(--tile))}
@@ -1191,6 +1198,7 @@
 /* technical details and the log: mono, out of the way */
 #v-remote .rtech{border-top:1px solid var(--hair); padding-top:var(--s3)}
 #v-remote .rtech + .rtech{border-top:0; padding-top:0}
+#v-remote .rtech .mono > div + div{margin-top:4px}
 #v-remote .rtech summary{cursor:pointer; color:var(--t2); font-size:var(--fs-cap); font-weight:500; list-style:none; display:inline-flex; align-items:center; gap:6px; border-radius:4px}
 #v-remote .rtech summary::-webkit-details-marker{display:none}
 #v-remote .rtech summary::before{content:""; width:6px; height:6px; border-right:1.5px solid currentColor; border-bottom:1.5px solid currentColor; transform:rotate(-45deg); transition:transform .15s; margin-right:2px}
