@@ -14,8 +14,8 @@ All notable changes to lookout. Versions follow `packaging/VERSION`; the package
   a package-manager dry run must not remove or replace other packages, it never unpacks over a
   folder that is not lookout's, and a failed standalone upgrade puts the previous version back.
   `--uninstall`, `--version X.Y.Z` and `--no-luci` after `sh -s --`.
-- Releases are built, tested and published by a GitHub workflow on every push to main
-  (`[skip release]` or `[skip ci]` in the commit message or PR title skips it).
+- Releases are built, tested and published by a GitHub workflow, run by hand from Actions →
+  Release.
 
 ### Dashboard
 
