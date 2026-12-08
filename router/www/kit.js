@@ -52,7 +52,7 @@ async function copyText(t, done = 'Copied') {
   let ok = false; try { ok = doc.execCommand('copy'); } catch (e) {} a.remove(); toast(ok ? done : 'Could not copy from this browser.', ok ? '' : 'bad');
 }
 
-/* ---------- the lookout_ui setting: { view, range, theme, redact, design } (design: the New design, on unless false; data-redesign on <html>) ---------- */
+/* ---------- the lookout_ui setting: { view, range, theme, redact } ---------- */
 const ui = () => { try { return obj(JSON.parse(localStorage.getItem('lookout_ui') || '{}')); } catch (e) { return {}; } };
 const saveUI = patch => { try { localStorage.setItem('lookout_ui', JSON.stringify({ ...ui(), ...patch })); } catch (e) {} };
 function setTheme(t, save = true) {

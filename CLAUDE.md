@@ -24,10 +24,10 @@ owner.
 
 - Plain HTML/CSS/JS, no build step. `packaging/stage.sh` stamps a content version on every page's
   css and js; new files need a line in `packaging/manifest`.
-- Two designs. `router/www/design.css`, loaded last by `index.html` and `setup.html`, is the New
-  design: it applies under `[data-redesign]` on `<html>`, which is set unless
-  `lookout_ui.design === false` (Settings → This browser → New design turns it off). Classic is
-  still supported: check both, and scope New-design rules under `[data-redesign]`.
+- One design. `router/www/design.css`, loaded last by `index.html` and `setup.html`, holds the
+  design's shared layer; `data-redesign` is fixed on their `<html>` (the classic design and its
+  switch were removed after 0.9.2). Rules under `[data-redesign]` win over the older base rules in
+  the inline style and `views.css`.
 - Specificity traps. `views.css` breakpoint and dark-theme rules can outrank `design.css`; use
   `:root[data-redesign] .nv …` chains and check dark mode. Devices, Topology and Live set their own
   local tokens, so override them in `design.css` (`:root[data-redesign] :is(#v-clients,#v-topo,#v-flows)`).
@@ -50,10 +50,9 @@ owner.
 ## Seeing and checking UI changes
 
 - Mock: `python3 dev/mock.py 8765` (sign-in cookie `lookout_key=devkey`), `--empty` for empty states.
-- Screenshots: `dev/shoot.sh URL OUT [prefix] [views]` (`THEMES=dark`, `CLASSIC=1` for the old
-  design), `dev/shoot-extras.sh OUT` (sign-in, empty dashboard, banner, sync, remote, setup).
+- Screenshots: `dev/shoot.sh URL OUT [prefix] [views]` (`THEMES=dark`), `dev/shoot-extras.sh OUT` (sign-in, empty dashboard, banner, sync, remote, setup).
   Keep before/after sets outside git.
-- README screenshots: `dev/shoot-readme.sh` (dark, redact on, default design); re-shoot them when
+- README screenshots: `dev/shoot-readme.sh` (dark, redact on); re-shoot them when
   a release changes how pages look.
 - Checks before handing back: `node dev/test-ui.mjs`, `python3 dev/contract_test.py`,
   `python3 dev/check-schema.py`, `bash dev/check-names.sh`; `dev/test.sh` needs Docker.

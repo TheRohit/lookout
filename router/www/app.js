@@ -986,7 +986,7 @@ async function drawDays() {
 const sshTxt = g => !g ? 'Not checked yet' : g.ok === false
   ? (g.iface && g.iface !== 'LAN' ? `Switched off (${g.iface}). lookout is switching it back on.` : 'Not answering on port 22. lookout restarts it after 2 minutes.')
   : `On for the LAN, port ${g.port || 22}${g.listening ? ', answering' : ''}. Checked ${ago(g.checked)}.`;
-function drawTheme() { const dark = root.dataset.theme === 'dark'; document.querySelectorAll('#thSeg button').forEach(b => b.setAttribute('aria-pressed', (b.dataset.th === 'dark') === dark)); $('dsOn').checked = root.hasAttribute('data-redesign'); }
+function drawTheme() { const dark = root.dataset.theme === 'dark'; document.querySelectorAll('#thSeg button').forEach(b => b.setAttribute('aria-pressed', (b.dataset.th === 'dark') === dark)); }
 const sitesPend = { on: null, at: 0 };   // the switch shows the new state until the router reports it
 const sitesOn = () => { if (sitesPend.on != null && (D.sites === sitesPend.on || Date.now() - sitesPend.at > 20000)) sitesPend.on = null; return sitesPend.on ?? D.sites; };
 async function setSites(on) {
@@ -1145,7 +1145,6 @@ document.addEventListener('keydown', e => {
 document.addEventListener('change', e => {
   const t = e.target;
   if (t.id === 'adOn' || t.id === 'adOn2') return toggleAd(t.checked);
-  if (t.id === 'dsOn') { root.toggleAttribute('data-redesign', t.checked); saveKit({ design: t.checked }); return render(); }
   if (t.id === 'sitesOn') return setSites(t.checked);
   if (t.dataset.band) S.bands[t.dataset.band] = t.checked;
   else if (t.dataset.type) S.types[t.dataset.type] = t.checked;
@@ -1161,7 +1160,7 @@ $('redact').addEventListener('click', () => setRedact(!root.classList.contains('
 const setTheme = t => { kitTheme(t); drawTheme(); if (S.view === 'dash' && D) drawChart(); };   // the topbar button and the Settings control both come here
 $('theme').addEventListener('click', () => setTheme(root.dataset.theme === 'dark' ? 'light' : 'dark'));
 // Settings section index (New design): jump to a section without touching the URL hash, and mark the one in view
-function sIdx() { if (!root.hasAttribute('data-redesign') || S.view !== 'settings') return;
+function sIdx() { if (S.view !== 'settings') return;
   const m = $('main'), top = m.getBoundingClientRect().top + 48, ls = [...$('sIdx').children];
   let on = ls[0]; for (const a of ls) { const c = $(a.hash.slice(1)); if (c && !c.hidden && c.getBoundingClientRect().top <= top) on = a; }
   if (m.scrollTop + m.clientHeight >= m.scrollHeight - 2) on = ls[ls.length - 1];   // the last short sections can't reach the top
