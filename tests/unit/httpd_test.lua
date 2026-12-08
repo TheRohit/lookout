@@ -44,6 +44,18 @@ T.test("httpd: static files and API answers carry the security headers once each
   T.match(out, "^HTTP/1.0 404"); T.eq(count(out, "X-Frame-Options"), 1)
 end)
 
+-- the dashboard's pages have their own addresses (/devices, /settings: www/app.js SLUG); like uhttpd's
+-- -E /index.html, an address with no file and no dot is the dashboard, which reads the page from it
+T.test("httpd: a page address is the dashboard, a missing file is still 404", function()
+  local d = bundle()
+  for _, p in ipairs({ "/devices", "/settings", "/devices/" }) do
+    local out = serve(d, "GET " .. p .. " HTTP/1.0\r\nHost: x\r\n\r\n")
+    T.match(out, "^HTTP/1.0 200 OK", p); T.match(out, "Content%-Type: text/html", p); T.match(out, 'src="app%.js%?v=%d+"', p)
+  end
+  T.match(serve(d, "GET /app.js HTTP/1.0\r\n\r\n"), "Content%-Type: text/javascript")
+  T.match(serve(d, "GET /nope.js HTTP/1.0\r\n\r\n"), "^HTTP/1.0 404")
+end)
+
 T.test("httpd: a long request line, a long header, too many headers are refused", function()
   local d = bundle()
   T.match((serve(d, "GET /" .. string.rep("a", 9000) .. " HTTP/1.0\r\n\r\n")), "^HTTP/1.0 414")

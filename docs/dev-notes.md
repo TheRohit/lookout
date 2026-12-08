@@ -1083,6 +1083,22 @@ the current view model, menus); `window.LK_INS/LK_MAP/LK_WIFI/LK_SYNC/LK_REMOTE`
 `draw` (and the Wi-Fi rooms and remote status app.js shows on other pages). No page reaches into
 another for helpers.
 
+Routes (app.js): Home is the bare address (`/`, also `/home` and `/index.html`), every other view has
+its own path (`/insights`, `/map`, `/wifi`, `/channels`, `/topology`, `/radios`, `/devices`, `/live`,
+`/logs`, `/settings`, `/sync`, `/remote`; `SLUG`), relative to where the dashboard lives (`BASE`).
+`go()` pushes an entry, so browser back/forward, the mouse back button and back gestures move between
+pages (`popstate`). The servers answer a page path with `index.html`: uhttpd through `-E /index.html`
+in `UHTTPD_ARGS` (any missing file gets it, with 200; checked on 24.10 and 25.12), `httpd.lua` and
+`dev/mock.py` for missing paths without a dot (a missing `.js` stays 404). The scripts and styles are
+relative, so `/devices/` or `/settings/x` would load them from the wrong folder: an inline script at
+the top of `index.html` (its own copy of the page names) replaces those with `/devices`. An unknown
+page shows Home and becomes `/`. The open device rides in `history.state` (`sel`, `md`), never the
+address, so a MAC address does not show in the address bar; on a phone a device gets its own entry,
+side by side with the list it replaces the current one. Entries keep `#main`'s scroll position (`top`)
+and the page they came from (`from`), which the in-page back buttons (`.bk`, `[data-back]`) use to
+step back instead of adding entries. `lookout_ui` no longer holds the page; the shoot scripts open
+each page's address (their `slug`). Fragments (`#setup=`, `#luci=`) are left alone.
+
 UI on the Mac: `python3 dev/mock.py [port] [switches]` (default 8765, key `devkey`). The switches
 (`--device generic`, `--no-wifi`, `--wired-only`, `--no-dns`, `--no-flows`, `--no-adblock`,
 `--adguard`, `--no-geo`, `--sites`, `--health`, `--empty`, ...) are listed in its
