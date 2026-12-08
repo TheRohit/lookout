@@ -21,7 +21,12 @@ GENERIC="generic-synthetic generic/jio-pppoe generic/jio-ap generic/jio-adguard 
 also=$(mktemp -d)
 # a local libSQL stand-in (SQLite behind the Hrana HTTP API) for the cloud-layout migration tests
 # (tests/unit/turso_test.lua); the containers reach it as host.docker.internal. Never a real database.
-python3 dev/libsql-standin.py --db "$also/standin.db" --portfile "$also/standin.port" --token test-token &
+# On Linux host.docker.internal is the bridge gateway, not the host's loopback: listen there too.
+BIND=127.0.0.1; WBIND=127.0.0.1
+if [ "$(uname -s)" = Linux ]; then
+  BIND=$(docker network inspect bridge -f '{{(index .IPAM.Config 0).Gateway}}' 2>/dev/null || true); BIND=${BIND:-127.0.0.1}; WBIND=$BIND
+fi
+python3 dev/libsql-standin.py --bind "$BIND" --db "$also/standin.db" --portfile "$also/standin.port" --token test-token &
 standin=$!
 # a webhook receiver that checks lookout's HMAC signatures (tests/unit/sinks_test.lua); local only
 python3 dev/webhook-receiver.py --secret test-secret --portfile "$also/hook.port" &
@@ -61,7 +66,7 @@ if [ -f "$1" ]; then python3 dev/check-schema.py --also "$@" || rc=1; else pytho
 python3 dev/contract_test.py || rc=1
 # the history Worker's layout 1 / layout 2 queries against the same stand-in (Node 22+ runs .ts)
 if [ -n "$LIBSQL" ] && command -v node >/dev/null && [ "$NARGS" -eq 0 ]; then
-  node dev/test-worker.mjs "http://127.0.0.1:$(cat "$also/standin.port")" || rc=1
+  node dev/test-worker.mjs "http://$WBIND:$(cat "$also/standin.port")" || rc=1
 fi
 # the browser modules (www/call.js, kit.js redaction, model.js on the goldens) in Node; no npm packages
 if command -v node >/dev/null && [ "$NARGS" -eq 0 ]; then

@@ -1,0 +1,70 @@
+#!/bin/sh
+# smoke-get.sh <release dir>: the one-command installer (install.sh, from packaging/get.sh.in)
+# in an OpenWrt test container, with LOOKOUT_FROM pointing at the release files instead of GitHub.
+# Package path: install, run again, a damaged download changes nothing, uninstall. Standalone path
+# (LOOKOUT_KIND=generic): refuses system and foreign folders, installs, upgrades over itself,
+# uninstalls. dev/smoke-packages.sh --get runs it in each image.
+R=$1
+fails=0; passes=0
+ok() { echo "  ok    $*"; passes=$((passes + 1)); }
+bad() { echo "  FAIL  $*"; fails=$((fails + 1)); }
+check() { d=$1; shift; if "$@" >/dev/null 2>&1; then ok "$d"; else bad "$d"; fi; }
+mask() { sed -e 's/[0-9a-z]\{5\}-[0-9a-z]\{5\}-[0-9a-z]\{5\}-[0-9a-z]\{5\}-[0-9a-z]\{6\}/<setup-code>/g' -e 's/[0-9A-Z]\{26\}/<setup-code>/g' -e 's/[0-9a-f]\{24\}/<key>/g'; }
+get() { LOOKOUT_FROM=$R sh "$R/install.sh" "$@" > /tmp/get.raw 2>&1; r=$?; mask < /tmp/get.raw; return $r; }
+if command -v apk >/dev/null 2>&1; then has() { apk info -e lookout; }; else has() { opkg status lookout | grep -q 'installed'; }; fi
+printf '#!/bin/sh\nexit 0\n' > /etc/rc.local
+
+echo "== package: install"
+get > /tmp/get1.out; rc1=$?; cat /tmp/get1.out
+check "install.sh exits 0" [ $rc1 = 0 ]
+check "the lookout package is installed" has
+check "the lookout command works" eval "lookout version | grep -q '^lookout [0-9]'"
+check "it said which files and that they matched SHA256SUMS" grep -q 'checked against SHA256SUMS' /tmp/get1.out
+check "no luci-app-lookout without LuCI's web files" eval "[ -d /www/luci-static ] || ! grep -q luci-app-lookout /tmp/get1.out"
+
+echo "== package: run again"
+get > /tmp/get2.out; rc2=$?; tail -n 3 /tmp/get2.out
+check "a second run exits 0" [ $rc2 = 0 ]
+check "still installed" has
+
+echo "== package: a damaged download changes nothing"
+mkdir -p /tmp/bad && cp "$R"/* /tmp/bad/
+for f in /tmp/bad/lookout*.apk /tmp/bad/lookout_*.ipk; do [ -f "$f" ] && printf 'x' >> "$f"; done
+LOOKOUT_FROM=/tmp/bad sh "$R/install.sh" > /tmp/get3.out 2>&1; rc3=$?; cat /tmp/get3.out
+check "refused (exit 1)" [ $rc3 = 1 ]
+check "said it does not match SHA256SUMS" grep -q 'does not match SHA256SUMS' /tmp/get3.out
+check "lookout is still installed" has
+
+echo "== package: unknown option"
+LOOKOUT_FROM=$R sh "$R/install.sh" --bogus > /tmp/get4.out 2>&1; rc4=$?
+check "an unknown option stops before anything (exit 1)" eval "[ $rc4 = 1 ] && grep -q 'unknown option' /tmp/get4.out"
+
+echo "== package: uninstall"
+get --uninstall > /tmp/get5.out; rc5=$?; cat /tmp/get5.out
+check "uninstall exits 0" [ $rc5 = 0 ]
+check "the package is gone" eval "! has"
+
+echo "== standalone: guards"
+LOOKOUT_KIND=generic LOOKOUT_DIR=/etc LOOKOUT_FROM=$R sh "$R/install.sh" > /tmp/g1.out 2>&1
+check "refuses a system folder" eval "grep -q 'system folder' /tmp/g1.out && [ ! -e /etc/cli.lua ]"
+mkdir -p /srv/other && echo mine > /srv/other/notes.txt
+LOOKOUT_KIND=generic LOOKOUT_DIR=/srv/other LOOKOUT_FROM=$R sh "$R/install.sh" > /tmp/g2.out 2>&1
+check "refuses a folder that holds something else, and leaves it alone" eval "grep -q 'not a lookout install' /tmp/g2.out && [ \"\$(ls /srv/other)\" = notes.txt ]"
+LOOKOUT_KIND=generic LOOKOUT_DIR=/tmp/lk LOOKOUT_FROM=$R sh "$R/install.sh" > /tmp/g3.out 2>&1
+check "refuses a folder in RAM" eval "grep -q 'empties at reboot' /tmp/g3.out && [ ! -e /tmp/lk/cli.lua ]"
+
+echo "== standalone: install, upgrade over itself, uninstall"
+export LOOKOUT_KIND=generic LOOKOUT_DIR=/srv/lookout
+get > /tmp/g4.out; rc=$?; cat /tmp/g4.out
+check "install.sh exits 0" [ $rc = 0 ]
+check "unpacked and installed in /srv/lookout" eval "[ -f /srv/lookout/cli.lua ] && grep -q BEGIN_LOOKOUT /etc/rc.local"
+echo keep > /srv/lookout/data/keep-me
+get > /tmp/g5.out; rc=$?; tail -n 3 /tmp/g5.out
+check "a second run (upgrade) exits 0" [ $rc = 0 ]
+check "the upgrade keeps data/" [ -f /srv/lookout/data/keep-me ]
+check "one boot hook, not two" [ "$(grep -c BEGIN_LOOKOUT /etc/rc.local)" = 1 ]
+get --uninstall > /tmp/g6.out; rc=$?; cat /tmp/g6.out
+check "uninstall exits 0, folder and boot hook gone" eval "[ $rc = 0 ] && [ ! -e /srv/lookout ] && ! grep -q BEGIN_LOOKOUT /etc/rc.local"
+
+echo "smoke install.sh: $passes passed, $fails failed"
+[ $fails = 0 ]

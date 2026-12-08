@@ -7,7 +7,9 @@
 #   dev/release.sh --quick         reuse dist/packages/ as built, skip tests and smoke tests
 #
 # Output: dist/release/<version>/{lookout-*.apk, lookout_*.ipk, luci-app-lookout*,
-# lookout-<version>-generic.tgz, lookout-<version>-airtel-aot5222zy.tgz, SHA256SUMS, NOTES.md}
+# lookout-<version>-generic.tgz, lookout-<version>-airtel-aot5222zy.tgz, install.sh (the
+# one-command installer, packaging/get.sh.in), geo.bin + geo.bin.sha256 when router/geo.bin is
+# there, SHA256SUMS, NOTES.md}. .github/workflows/release.yml runs it and publishes the result.
 set -eu
 cd "$(dirname "$0")/.."
 QUICK=0
@@ -16,6 +18,7 @@ V=$(cat packaging/VERSION)
 TAG="v$V"
 OUT="dist/release/$V"
 fails=0
+mkdir -p dist
 say() { printf '%s\n' "$*"; }
 bad() { say "  FAIL  $*"; fails=$((fails + 1)); }
 ok() { say "  ok    $*"; }
@@ -29,6 +32,7 @@ if git rev-parse -q --verify "refs/tags/$TAG" >/dev/null; then bad "tag $TAG alr
 if [ -z "$(git status --porcelain --untracked-files=no)" ]; then ok "working tree clean ($(git rev-parse --short HEAD) on $(git rev-parse --abbrev-ref HEAD))"
 else bad "uncommitted changes (a release is built from a commit)"; fi
 sh dev/check-names.sh >/dev/null 2>&1 && ok "dev/check-names.sh" || bad "dev/check-names.sh (run it to see why)"
+docker image inspect lookout-test:25.12.6 >/dev/null 2>&1 || LOOKOUT_IMAGES=lookout-test:25.12.6 sh dev/test.sh nothing-matches >/dev/null 2>&1 || true
 docker run --rm -v "$PWD":/src:ro -w /src lookout-test:25.12.6 lua dev/gen-hardware.lua --check >/dev/null 2>&1 \
   && ok "docs/hardware.md matches the profiles" || bad "docs/hardware.md is stale: lua dev/gen-hardware.lua"
 for f in worker/wrangler.jsonc worker/cloudflare.config.ts; do
@@ -58,15 +62,32 @@ done
 for t in "$OUT"/*.tgz; do
   tar tzf "$t" | grep -qE '(^|/)(data/key|.*\.env|setup-token)$' && bad "$(basename "$t") contains a secret file" || true
 done
+sed "s/@@VERSION@@/$V/g" packaging/get.sh.in > "$OUT/install.sh" && chmod 755 "$OUT/install.sh" && sh -n "$OUT/install.sh" || bad "install.sh"
+if [ -s router/geo.bin ]; then
+  cp router/geo.bin "$OUT/geo.bin" && ( cd "$OUT" && sha256sum geo.bin > geo.bin.sha256 ) || bad "geo.bin"
+else
+  say "  note  router/geo.bin is missing: no geo.bin in this release, and the bundles go without it"
+fi
 awk -v v="$V" '$0 ~ "^## " v {on=1; next} on && /^## /{exit} on' CHANGELOG.md > "$OUT/NOTES.md"
-( cd "$OUT" && sha256sum -- *.apk *.ipk *.tgz > SHA256SUMS 2>/dev/null || shasum -a 256 -- *.apk *.ipk *.tgz > SHA256SUMS )
+( cd "$OUT" && sha256sum -- *.apk *.ipk *.tgz install.sh > SHA256SUMS 2>/dev/null || shasum -a 256 -- *.apk *.ipk *.tgz install.sh > SHA256SUMS )
+if [ $QUICK = 0 ]; then
+  say "== the one-command installer (dev/openwrt-test/smoke-get.sh)"
+  for img in lookout-test:25.12.6 lookout-test:24.10.4; do
+    plat=; case $img in *24.10*) plat="--platform linux/aarch64_generic" ;; esac
+    log=dist/release-get-${img#*:}.log
+    # shellcheck disable=SC2086
+    if docker run --rm --init $plat -v "$PWD":/src:ro "$img" sh /src/dev/openwrt-test/smoke-get.sh "/src/$OUT" > "$log" 2>&1
+    then ok "install.sh in $img ($(tail -n 1 "$log"))"; else bad "install.sh in $img: see $log"; grep FAIL "$log" | sed 's/^/        /'; fi
+  done
+fi
 ls -l "$OUT" | awk 'NR > 1 {printf "  %-48s %8d bytes\n", $NF, $5}'
 
 say ""
 if [ $fails -gt 0 ]; then say "release $V: $fails check(s) failed; fix them before tagging."; exit 1; fi
-say "release $V is ready. Nothing was tagged or uploaded. A maintainer runs:"
+say "release $V is ready. Nothing was tagged or uploaded. A maintainer runs (or the Release workflow does):"
 say ""
 say "  git tag -a $TAG -m 'lookout $V (preview)' $(git rev-parse --short HEAD)"
 say "  git push origin $TAG"
-say "  gh release create $TAG --prerelease --title 'lookout $V (preview)' --notes-file $OUT/NOTES.md \\"
-say "    $OUT/*.apk $OUT/*.ipk $OUT/*.tgz $OUT/SHA256SUMS"
+say "  gh release create $TAG --latest --title 'lookout $V' --notes-file $OUT/NOTES.md \\"
+say "    $OUT/*.apk $OUT/*.ipk $OUT/*.tgz $OUT/install.sh $OUT/geo.bin* $OUT/SHA256SUMS"
+say "  (not --prerelease: install.sh and geo.bin are fetched through releases/latest)"

@@ -3,7 +3,19 @@
 All notable changes to lookout. Versions follow `packaging/VERSION`; the packages are
 `<version>-r<release>`.
 
-## 0.9.1: the new design
+## 0.9.1: the new design, one-command install
+
+### Install
+
+- One command on the router installs or upgrades lookout:
+  `wget -qO- https://github.com/TheRohit/lookout/releases/latest/download/install.sh | sh`.
+  It picks the `.apk`, `.ipk`, Airtel or standalone build, checks every file against
+  `SHA256SUMS`, and changes nothing until every check passes: 1 MB of flash always stays free,
+  a package-manager dry run must not remove or replace other packages, it never unpacks over a
+  folder that is not lookout's, and a failed standalone upgrade puts the previous version back.
+  `--uninstall`, `--version X.Y.Z` and `--no-luci` after `sh -s --`.
+- Releases are built, tested and published by a GitHub workflow on every push to main
+  (`[skip release]` or `[skip ci]` in the commit message or PR title skips it).
 
 ### Dashboard
 

@@ -44,6 +44,27 @@ Full tour with screenshots, and what each feature needs from your router:
 
 ## Install
 
+On the router, as root (over SSH), one command:
+
+```sh
+wget -qO- https://github.com/TheRohit/lookout/releases/latest/download/install.sh | sh
+```
+
+It picks the right build for your router (the `.apk` on OpenWrt 25.12, the `.ipk` on 24.10, the
+Airtel bundle on the AOT5222ZY, the standalone bundle elsewhere), checks every file against
+`SHA256SUMS`, and prints the setup link. Run it again to upgrade; `sh -s -- --uninstall` removes
+lookout, `--version X.Y.Z` picks a release, `--no-luci` skips the LuCI page.
+
+It changes nothing until every download is checked and every check passes: enough flash (1 MB
+always stays free), a dry run of the package manager that must not remove or replace any other
+package, and no unpacking over a folder that is not lookout's. A failed standalone upgrade puts
+the previous version back. Installing a package never touches your network, firewall or DNS
+settings; setup shows each change and makes none before you press Apply.
+
+To read the script first: `wget -O install.sh <the link above>`, read it, then `sh install.sh`.
+
+### Manual install
+
 Pick the route that matches your firmware. Everything is on the
 [releases page](https://github.com/TheRohit/lookout/releases/latest).
 
@@ -56,7 +77,7 @@ Pick the route that matches your firmware. Everything is on the
 You need about 1 MB of flash for the program, 5 MB for the data map's location table, and
 10–30 MB for a month of history (or a USB stick).
 
-### Package
+#### Package
 
 Copy the files to the router and install (one file fits every router):
 
@@ -74,7 +95,7 @@ Optional: `luci-app-lookout` (**Status → lookout** in LuCI, signed in with you
 A sysupgrade removes the package: install it again. Settings are kept, so there is no second
 setup; history in `/srv/lookout` is lost unless it is on a USB stick.
 
-### Standalone install
+#### Standalone install
 
 For firmware without OpenWrt 24.10+ packages. The router needs Lua 5.1, `luci-lib-jsonc`,
 `luci-lib-nixio`, and `uhttpd` or busybox `tcpsvd` already installed. Download
