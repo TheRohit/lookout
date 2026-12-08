@@ -165,7 +165,7 @@
 .nv .xrow .v{text-align:right; color:var(--t2); font-size:var(--fs-cap); font-variant-numeric:tabular-nums; white-space:nowrap}
 .nv .seg8{display:flex; gap:2px; height:100%; min-width:3px; border-radius:999px; overflow:hidden}
 .nv .seg8 b{display:block; height:100%; min-width:2px}
-.nv .seg8 b:focus-visible{outline:0; filter:brightness(.82)}
+.nv .seg8 b:focus-visible{outline:2px solid var(--pin); outline-offset:1px}
 .nv .xlist > .legend{min-height:40px; align-content:center; align-items:center}
 .nv .xrow .atile.md{color:var(--t2)}
 .nv .xrow .atile.dv{background:var(--inset); box-shadow:none}
@@ -503,7 +503,7 @@
 .nv .tile:focus-visible{outline:2px solid var(--pin); outline-offset:2px}
 .nv .tile .sq{position:relative; width:44px; height:44px; border-radius:12px; display:grid; place-items:center; background:var(--inset); color:var(--t2); flex:none; margin-bottom:2px}
 .nv .tile:hover .sq.dv{background:var(--track)}
-.nv .tile .atile.sq{box-shadow:none; overflow:hidden} :root[data-theme="dark"] .nv .tile .atile.sq,.nv .tile .atile.sq.bd{box-shadow:inset 0 0 0 1px var(--hair-2)}
+.nv .tile .atile.sq{box-shadow:inset 0 0 0 1px var(--hair-2); overflow:hidden}
 .nv .tile .you{position:absolute; top:-6px; right:-10px; font-size:10px; line-height:14px; padding:0 5px; border-radius:999px; background:var(--t1); color:var(--tile); font-weight:600; font-style:normal}
 .nv .tile .badge{position:absolute; right:-7px; bottom:-5px; width:20px; height:20px; border-radius:6px; box-shadow:0 0 0 2px var(--tile) !important}
 .nv .tile:hover .badge{box-shadow:0 0 0 2px var(--inset) !important}
@@ -581,6 +581,7 @@
 #v-ins .a-days .days .pc,#v-ins .a-eve .hrs .pc{grid-template-rows:minmax(var(--min),1fr)}
 #v-ins .a-days .days .pc .trk,#v-ins .a-eve .hrs .pc .trk{height:auto}
 #v-ins .a-days .days{--min:128px}
+@media (max-width:520px){ #v-ins .a-days .days .si:is(.okd,.no){visibility:hidden} }   /* phone: only the days worth a look carry an icon */
 #v-ins .a-out .insets{grid-template-columns:minmax(0,1fr)}
 #v-ins .a-out .insets{gap:0}
 #v-ins .a-out .insets .inset{grid-template-columns:18px minmax(0,1fr); gap:var(--s3); padding:10px 0; background:none; border-radius:0; border-top:1px solid var(--hair)}
@@ -1127,7 +1128,7 @@
 #v-remote .rbb .btn2{height:32px; padding:0 14px}
 /* buttons */
 #v-remote .rbar{display:flex; flex-wrap:wrap; align-items:center; gap:var(--s2)}
-#v-remote .btn2:disabled{opacity:.4; cursor:not-allowed}
+#v-remote .btn2:disabled{opacity:.45; cursor:not-allowed}
 #v-remote .btn2.danger{background:var(--drop); color:#fff}
 #v-remote .btn2.ghost.danger{background:var(--tile); color:var(--drop)}
 #v-remote .btn2.ghost.danger:hover{background:color-mix(in srgb, var(--drop) 10%, var(--tile))}

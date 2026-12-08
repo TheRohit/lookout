@@ -1040,7 +1040,8 @@ function fkey(el) {
 const keep = fn => { const k = fkey(document.activeElement); fn(); if (k && (!document.activeElement || document.activeElement === document.body)) document.querySelector(k)?.focus({ preventScroll: true }); };
 function render() {
   setOn('.rail button[data-view]', b => b.dataset.view === ({ wifi: 'radios', sync: 'settings', remote: 'settings' }[S.view] || S.view));
-  $('navMore').classList.toggle('on', ['map', 'topo', 'flows', 'logs', 'settings', 'sync', 'remote'].includes(S.view));   // New design, phone: the view sits under More
+  { const inMore = ['map', 'topo', 'flows', 'logs', 'settings', 'sync', 'remote'].includes(S.view), on = inMore && document.querySelector('.rail button.on[data-view] span');
+    $('navMore').classList.toggle('on', inMore); $('navMore').querySelector('span').textContent = on ? on.textContent : 'More'; }   // New design, phone: More names the page you're on
   document.querySelectorAll('.rail button[data-view]').forEach(b => { b.removeAttribute('aria-pressed'); if (b.classList.contains('on')) b.setAttribute('aria-current', 'page'); else b.removeAttribute('aria-current'); });
   document.querySelectorAll('.view').forEach(v => v.classList.toggle('on', v.id === 'v-' + S.view));
   if (!D) return;
@@ -1129,7 +1130,8 @@ document.addEventListener('click', e => {
   const d = t.closest('[data-dev]'); if (d) { if (S.view === 'clients') pick(d.dataset.dev); else go('clients', d.dataset.dev); }
 });
 /* New design, phone: the More sheet. A tap outside closes it and does nothing else; Escape closes it too */
-function setMore(open) { const r = $('navMore').closest('.rail'); r.classList.toggle('open', open); $('navMore').setAttribute('aria-expanded', open); }
+function setMore(open) { const r = $('navMore').closest('.rail'), was = r.classList.contains('open'); r.classList.toggle('open', open); $('navMore').setAttribute('aria-expanded', open);
+  if (open && !was) r.querySelector('button[data-view="map"]').focus(); }
 document.addEventListener('click', e => { const r = $('navMore').closest('.rail'); if (r.classList.contains('open') && !r.contains(e.target)) { e.stopPropagation(); e.preventDefault(); setMore(false); } }, true);
 document.addEventListener('keydown', e => { if (e.key === 'Escape' && $('navMore').closest('.rail').classList.contains('open')) { setMore(false); $('navMore').focus(); } });
 document.addEventListener('keydown', e => {

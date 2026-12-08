@@ -84,8 +84,9 @@ main{overflow:auto; min-height:0; min-width:0; overscroll-behavior:contain; padd
 .muted{color:var(--t2)} .dim{color:var(--t3)} .blue{color:var(--blue)} .green{color:var(--green-t)} .red{color:var(--red-t)} .yellow{color:var(--yellow-t)}
 .small{font-size:12px} .nowrap{white-space:nowrap} .brk{overflow-wrap:anywhere} .mono{font-family:ui-monospace,SFMono-Regular,Menlo,Consolas,monospace; font-size:11px}
 .grow{flex:1}
+p,.sub,.note,.small{text-wrap:pretty}
 /* tabular figures only where numbers line up or tick; in Inter they also widen every hyphen */
-.tnum,.dstats b,.clist li em,.fgroup label span,td.r,#log td:first-child,.hop span,.node .ns{font-variant-numeric:tabular-nums}
+.tnum,.dstats b,.clist li em,.fgroup label span,td.r,#log td:first-child,.hop span{font-variant-numeric:tabular-nums}
 a.lnk{color:var(--blue); text-decoration:none; cursor:pointer} a.lnk:hover{text-decoration:underline}
 .linkbtn{border:0; background:none; padding:0; cursor:pointer; color:inherit; display:inline-flex; align-items:center; gap:2px; border-radius:4px}
 .linkbtn:hover{color:var(--blue)}
@@ -101,7 +102,8 @@ svg.brand{stroke:none; display:block} img.bimg{display:block; border-radius:4px}
 .btn.pri{height:36px; background:var(--t1); color:var(--card); border-color:var(--t1)} .btn.pri:hover{background:var(--t1); opacity:.86}
 .btn.dng{color:var(--red-t)}
 .btn.dngf{background:#D23535; border-color:#D23535; color:#fff} .btn.dngf:hover{filter:brightness(1.08); background:#D23535}
-.btn[disabled],.btn[aria-disabled=true]{opacity:.6; cursor:default}
+.btn[disabled],.btn[aria-disabled=true]{opacity:.45; cursor:default}
+.btn:not([disabled]):not([aria-disabled=true]):active{transform:scale(.98)}
 .tag{display:inline-flex; align-items:center; height:20px; padding:0 7px; border-radius:5px; font-size:12px; font-weight:500; background:var(--soft); color:var(--t2); white-space:nowrap; vertical-align:middle}
 .tag.b{background:var(--blue-soft); color:var(--blue)}
 .tag.red{background:rgba(239,90,90,.14); color:var(--red-t)} .tag.yel{background:rgba(242,179,61,.18); color:var(--yellow-t)}
@@ -111,7 +113,7 @@ input[type=checkbox]{accent-color:var(--blue); margin:0; width:15px; height:15px
 .fa-d{fill:var(--blue-fill); opacity:.55} .ln-d{fill:none; stroke:var(--blue); stroke-width:1.4; stroke-linejoin:round; vector-effect:non-scaling-stroke}
 .ln-g{fill:none; stroke:var(--green); stroke-width:1.4; stroke-linejoin:round; vector-effect:non-scaling-stroke}
 .atile{display:grid; place-items:center; border-radius:9px; overflow:hidden; flex:none}
-.atile.bd,:root[data-theme="dark"] .atile{box-shadow:inset 0 0 0 1px var(--line-2)}
+.atile{box-shadow:inset 0 0 0 1px rgba(128,128,128,.22)}
 .atile.mini{width:16px; height:16px; border-radius:4px}
 .atile .ltr{color:var(--t1); font-weight:700} .atile .ltr.c{color:#fff; letter-spacing:-.02em}
 
@@ -151,6 +153,7 @@ input[type=checkbox]{accent-color:var(--blue); margin:0; width:15px; height:15px
 #v-clients.nodev .fgroup label{opacity:.5}
 #v-clients .btn.dng:not([disabled]){background:var(--card); box-shadow:0 0 0 1px var(--line-2); color:var(--red-t)}
 #v-clients .btn.dng:not([disabled]):hover{background:var(--hover)}
+#v-clients .hhead .chipx{background:none; padding:0 4px; height:auto; color:var(--t2)}
 .hax{display:flex; justify-content:space-between; margin:4px 20px 0; font-size:11px; color:var(--t3)}
 .dnone{max-width:720px; display:grid; gap:4px} .dnone b{font-size:14px; font-weight:600} .dnone p{margin:0; color:var(--t2); max-width:520px}
 .clist li .chev{display:none; width:14px; height:14px; fill:none; stroke:var(--t3); stroke-width:1.5; flex:none}
@@ -189,7 +192,7 @@ input[type=checkbox]{accent-color:var(--blue); margin:0; width:15px; height:15px
 .hhead b{font-weight:500; margin-right:6px}
 .atile.md{width:28px; height:28px; border-radius:7px}
 .atile.soft{background:var(--soft); color:var(--t2)} .atile.soft svg{stroke:currentColor; fill:none; stroke-width:1.7}
-.ulikely{display:flex; align-items:center; gap:10px; margin:10px 14px 0; font-size:13px}
+.ulikely{display:flex; align-items:center; gap:10px; margin:10px 14px 0; font-size:14px; font-weight:500}
 .ugrid{display:grid; grid-template-columns:repeat(auto-fill,minmax(178px,1fr)); gap:8px; padding:12px 14px 0}
 .uchip{display:flex; align-items:center; gap:10px; min-width:0; padding:4px 0}
 .uchip>div{min-width:0; display:flex; flex-direction:column}
@@ -382,17 +385,17 @@ dialog::backdrop{background:var(--shade)}
   [data-redesign] .rail button span{font-size:11px; letter-spacing:0}
   [data-redesign] .rail .more{display:flex}
   [data-redesign] .rail button:is([data-view=map],[data-view=topo],[data-view=flows],[data-view=logs],[data-view=settings]){display:none}
-  [data-redesign] .rail.open{flex-wrap:wrap; position:relative; z-index:30; box-shadow:0 0 0 100vmax var(--shade)}
+  [data-redesign] .rail.open{flex-wrap:wrap; position:relative; z-index:30; border-radius:14px 14px 0 0; box-shadow:0 0 0 100vmax var(--shade)}
   [data-redesign] .rail.open > button{flex:1 1 20%}   /* the five tabs keep their own row under the sheet */
-  [data-redesign] .rail.open button:is([data-view=map],[data-view=topo],[data-view=flows],[data-view=logs],[data-view=settings]){display:flex; order:-1; flex:0 0 33.33%; height:60px}
+  [data-redesign] .rail.open button:is([data-view=map],[data-view=topo],[data-view=flows],[data-view=logs],[data-view=settings]){display:flex; order:-1; flex:1 1 20%; height:60px}
   [data-redesign] .rail.open::after{content:""; order:-1; flex:1 1 100%; height:1px; margin:4px 0; background:var(--line)}
   [data-redesign] .rail .more.on{color:var(--blue)}
 }
 /* Devices on the newer pages' parts: filters and list are cards on the page, rows are rounded, selection is a quiet fill */
 @media (min-width:601px){
   [data-redesign] #v-clients{padding:16px 24px 24px; gap:16px}
-  [data-redesign] #v-clients .pane{border:0; border-radius:14px; box-shadow:var(--lift); background:var(--card)}
-  [data-redesign] #v-clients .detail{padding:1px 1px 24px}
+  [data-redesign] #v-clients .pane{border:0; border-radius:14px; box-shadow:var(--lift); background:var(--card); height:auto; max-height:100%; align-self:start}   /* ends under its rows, scrolls when long */
+  [data-redesign] #v-clients .detail{padding:1px 1px 24px; margin-top:-1px}   /* 1px so card rings aren't clipped, pulled back so tops line up */
 }
 [data-redesign] #v-clients .pane .ph{border-bottom:0; min-height:52px; padding:12px 16px 4px; border-radius:14px 14px 0 0}
 [data-redesign] #v-clients .pane .ph b{font-size:14px; font-weight:600}
@@ -401,7 +404,8 @@ dialog::backdrop{background:var(--shade)}
 [data-redesign] #v-clients .search{margin:4px 12px 8px; border-radius:999px}
 [data-redesign] #v-clients .clist{padding:0 8px 8px}
 [data-redesign] #v-clients .clist li{border-radius:10px; padding:6px 8px}
-[data-redesign] #v-clients .clist li.sel{background:var(--soft)} [data-redesign] #v-clients .clist li.sel b{font-weight:600}
+[data-redesign] #v-clients .clist li:hover{background:var(--soft)}
+[data-redesign] #v-clients .clist li.sel{background:var(--hover)} [data-redesign] #v-clients .clist li.sel b{font-weight:600}
 [data-redesign] #v-clients .clist li.me{box-shadow:none}
 [data-redesign] #v-clients .detail th{font-size:11px; color:var(--t3)}
 @media (max-width:600px){
