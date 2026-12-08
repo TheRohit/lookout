@@ -84,7 +84,7 @@ main{overflow:auto; min-height:0; min-width:0; overscroll-behavior:contain; padd
 .small{font-size:12px} .nowrap{white-space:nowrap} .brk{overflow-wrap:anywhere} .mono{font-family:ui-monospace,SFMono-Regular,Menlo,Consolas,monospace; font-size:11px}
 .grow{flex:1}
 /* tabular figures only where numbers line up or tick; in Inter they also widen every hyphen */
-.tnum,.dstats b,.clist li em,.fgroup label span,td.r,#log td:first-child{font-variant-numeric:tabular-nums}
+.tnum,.dstats b,.clist li em,.fgroup label span,td.r,#log td:first-child,.hop span,.node .ns{font-variant-numeric:tabular-nums}
 a.lnk{color:var(--blue); text-decoration:none; cursor:pointer} a.lnk:hover{text-decoration:underline}
 .linkbtn{border:0; background:none; padding:0; cursor:pointer; color:inherit; display:inline-flex; align-items:center; gap:2px; border-radius:4px}
 .linkbtn:hover{color:var(--blue)}
@@ -147,6 +147,8 @@ input[type=checkbox]{accent-color:var(--blue); margin:0; width:15px; height:15px
 .clist li em{margin-left:auto; font-style:normal; color:var(--t3); font-size:12px; white-space:nowrap; padding-left:6px}
 .clist li.offl b{color:var(--t2)}
 .clist li.empty-li{color:var(--t3); cursor:default; background:none}
+#v-clients.nodev .fgroup label{opacity:.5}
+.dnone{display:grid; gap:4px} .dnone b{font-size:14px; font-weight:600} .dnone p{margin:0; color:var(--t2); max-width:520px}
 .clist li .chev{display:none; width:14px; height:14px; fill:none; stroke:var(--t3); stroke-width:2; flex:none}
 .detail{overflow:auto; height:100%; padding:12px; display:grid; gap:12px; align-content:start; min-width:0; container-type:inline-size}
 .dback{display:none}
@@ -292,11 +294,13 @@ dialog::backdrop{background:var(--shade)}
 @media (max-width:600px){
   #v-flows .tblwrap table{min-width:0; table-layout:fixed}
   #v-flows :is(th,td):nth-child(n+5){display:none}
-  #v-flows th:nth-child(1){width:76px} #v-flows th:nth-child(2){width:36%} #v-flows th:nth-child(4){width:64px}
-  #v-flows :is(th,td):nth-child(4){text-align:right; padding-right:12px}
+  #v-flows :is(th,td):nth-child(4){display:none}
+  #v-flows th:nth-child(1){width:84px} #v-flows th:nth-child(2){width:36%}
+  #v-flows td:first-child{font-size:12px}
   #v-flows td{white-space:nowrap; overflow:hidden; text-overflow:ellipsis}
   #v-flows th:first-child,#v-flows td:first-child{padding-left:12px} #v-flows :is(th,td){padding-left:8px; padding-right:8px}
-  #v-flows td .linkbtn,#v-flows td .inl{display:inline; min-height:0}
+  #v-flows td .linkbtn{display:inline-block; max-width:100%; min-height:0; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; vertical-align:middle}
+  #v-flows td .inl{display:inline}
   #v-flows td .inl svg,#v-flows td .inl img{display:inline-block; vertical-align:-2px; margin-right:6px}
 }
 #v-topo .vh .chipx{background:var(--card); box-shadow:var(--lift)}
@@ -359,7 +363,9 @@ dialog::backdrop{background:var(--shade)}
 [data-redesign] .card,[data-redesign] :is(#v-clients,#v-topo,#v-flows) .card,[data-redesign] .keycard,[data-redesign] .dlgc{border-radius:14px}
 [data-redesign] .nv .kv > div,[data-redesign] .nv .hb2 > div{border-top:0}
 [data-redesign] .nv .kv > div{min-height:36px}
-[data-redesign] #v-remote .kv{max-width:560px}
+/* selected chip or tab is a quiet raised state, so it never reads as the filled primary button beside it */
+[data-redesign] .nv .chip.on,[data-redesign] .nv .fw .card2 .chip.on,[data-redesign] #v-clients .tabsx button.on{background:var(--inset); color:var(--t1); font-weight:600; box-shadow:0 0 0 1px var(--hair-2)}
+[data-redesign] .nv .chip.on{background:var(--tile)}
 </style>
 </head>
 <body>

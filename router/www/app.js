@@ -567,7 +567,8 @@ function drawList() {
   const v = visible();
   $('clist').innerHTML = v.map(d => `<li data-dev="${esc(d.mac)}" tabindex="0" class="${d.mac === S.sel ? 'sel' : ''} ${d.offline ? 'offl' : ''} ${d.me ? 'me' : ''}" role="option" aria-selected="${d.mac === S.sel}">
     <span class="st ${d.offline ? 'off' : d.blocked ? 'blk' : ''}"></span><span class="ic">${devIcon(d, 16)}</span><b>${esc(d._c.label)}</b>${d.me ? '<span class="you">You</span>' : ''}<em>${d.blocked ? 'Blocked' : d.offline ? (d.last_seen ? ago(d.last_seen) : 'Offline') : d.down_bps == null ? (d.link === 'wired' ? 'Wired' : '—') : mbps(d._s ?? d._t) + ' Mbps'}</em><svg class="chev" viewBox="0 0 24 24" aria-hidden="true"><path d="m9 6 6 6-6 6"/></svg></li>`).join('')
-    || `<li class="empty-li">${S.q ? `Nothing matches “${esc(S.q)}”.` : D.devices.length + D.offline.length ? 'No devices match these filters.' : 'No devices seen yet. They show up here as they join Wi-Fi or plug in.'}</li>`;
+    || `<li class="empty-li">${S.q ? `Nothing matches “${esc(S.q)}”.` : D.devices.length + D.offline.length ? 'No devices match these filters.' : 'No devices yet.'}</li>`;
+  $('v-clients').classList.toggle('nodev', !(D.devices.length + D.offline.length));
   $('clistCount').textContent = `${v.length} shown`;
 }
 /* ---------- using now (open connections + lookups in the last 10 min) ---------- */
@@ -617,7 +618,8 @@ function mdLine(md) {
 }
 function drawDetail() {
   const d = D.byMac[S.sel], box = $('detail');
-  if (!d) { box.innerHTML = D.devices.length + D.offline.length ? '<div class="card pad dim">Pick a device from the list.</div>' : ''; return; }
+  if (!d) { box.innerHTML = D.devices.length + D.offline.length ? '<div class="card pad dim">Pick a device from the list.</div>'
+    : '<div class="card pad dnone"><b>No devices seen yet</b><p>Phones, laptops and TVs show up here within a minute of joining Wi-Fi or plugging in, with their speed, signal and apps.</p></div>'; return; }
   const r = D.radios.find(x => x.band === d.band) || {}, wifi = d.link === 'wifi', wired = d.link === 'wired';
   const act = d.act, sig = wifi ? d.sig_hist : [];
   const W = 1000, H = 110;

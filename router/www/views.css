@@ -104,6 +104,7 @@
 .nv a.btn2{display:inline-flex; align-items:center; justify-content:center; text-decoration:none}
 /* a state word (Off, Starting) is not a number: it reads at title size, not headline size */
 .nv .beta{font-size:var(--fs-micro); font-weight:500; line-height:18px; padding:0 6px; border-radius:var(--r-pill); background:var(--inset); color:var(--t2)}
+.nv :is(.num,.xbig,.hrate b,.bn2,.st6 .v,.tile .v,.hb2 .v,.dtab .n,.dtab .lk,.dtab .rt,.lat3){font-variant-numeric:tabular-nums}
 .nv .xbig.xstate{font-size:var(--fs-title); line-height:20px; letter-spacing:-.006em}
 .nv .btn2.ghost{background:var(--tile); color:var(--t1); box-shadow:0 0 0 1px var(--hair-2); height:32px; padding:0 14px}
 .nv .btn2.ghost:hover{opacity:1; background:var(--inset)}
@@ -112,7 +113,7 @@
 /* a page with nothing to show yet: one plain card that says what will appear, not a headline on the bare page */
 :is(#insBody,#mapBody,#wifiBody,#remoteBody,#syncBody) > .wait{background:var(--tile); border-radius:var(--r-card); box-shadow:var(--lift); padding:var(--s5); gap:var(--s1)}
 :is(#insBody,#mapBody,#wifiBody,#remoteBody,#syncBody) > .wait .xbig{font-size:var(--fs-title); line-height:20px; letter-spacing:-.006em}
-:is(#insBody,#mapBody,#wifiBody,#remoteBody,#syncBody) > .wait .sub{max-width:620px}
+:is(#insBody,#mapBody,#wifiBody,#remoteBody,#syncBody) > .wait{max-width:720px}
 .nv .nod{display:grid; place-items:center; min-height:96px; text-align:center; padding:var(--s4)}
 
 /* pill columns: the shared chart mark (thin rounded bars on a faint track).
@@ -433,6 +434,7 @@
 .nv .swarm .far{position:absolute; left:0; top:0; bottom:0; border-right:1px dashed var(--line-2); background:linear-gradient(to right, transparent, color-mix(in srgb, var(--slow) 9%, transparent)); border-radius:8px 0 0 0; pointer-events:none}
 .nv .swarm .far span{position:absolute; left:0; top:0; font-size:var(--fs-micro); line-height:14px; color:var(--t3); white-space:nowrap}
 .nv .swarm .ax{position:absolute; left:0; right:0; bottom:0; height:2px; border-radius:2px; background:var(--track)}
+.nv .swarm:not(:has(.pt)) .far{display:none}
 .nv .swarm:not(:has(.pt))::after{content:"No devices on this band right now."; position:absolute; inset:0 0 2px; display:grid; place-items:center; color:var(--t3); font-size:var(--fs-cap)}
 #wSwarm:not(:has(.pt))::after{content:"No devices on Wi-Fi right now."}
 .nv .pt{position:absolute; width:var(--d,28px); height:var(--d,28px); margin-left:calc(var(--d,28px) / -2); padding:0; border-radius:50%; border:0; background:var(--tile); color:var(--t2); box-shadow:0 0 0 1.5px var(--hair-2); cursor:pointer; display:grid; place-items:center; transition:transform .12s}
@@ -640,12 +642,12 @@
   #v-map .a-who .waf .dots{--wd:6px}
 }
 
-/* ---------- Settings: three columns of cards. One card per column takes the slack (.grow), so all three end level. ---------- */
+/* ---------- Settings: three columns of cards, each card as tall as its content ---------- */
 #v-settings .col{grid-template-columns:repeat(3,minmax(0,1fr))}
 #v-settings h1{grid-column:1 / -1}
 #v-settings .scol{display:flex; flex-direction:column; gap:var(--s4); min-width:0}
 #v-settings .scol > .card2{flex:none}
-#v-settings .scol > .card2.grow{flex:1 1 auto}
+#v-settings .scol > .card2.grow{flex:none}   /* each card ends under its content */
 #v-settings .grow > .kv{flex:1; grid-auto-rows:1fr}
 #v-settings .grow > .hb2{align-content:start}
 #v-settings .grow > .nod{flex:1; color:var(--t3)}
@@ -804,7 +806,7 @@
 #v-wifi .a-live .gauge{margin-top:0}
 #v-wifi .a-live .gauge .gbar i{background:var(--tile)}
 #v-wifi .a-live .gauge .mk{box-shadow:0 0 0 3px var(--tile)}
-#v-wifi .a-live .meas{display:grid; grid-template-columns:minmax(0,1fr) auto; gap:var(--s3); align-items:center; flex:none}
+#v-wifi .a-live .meas{display:grid; grid-template-columns:minmax(0,1fr) auto; gap:var(--s3); align-items:center; flex:none; margin-top:var(--s1)}   /* sits under the gauge, not pinned to the card's foot */
 #v-wifi .a-live .meas .btn2{grid-column:1 / -1; justify-self:start; height:40px}
 #v-wifi .a-rooms .rooms{flex:1; margin-top:0; align-items:stretch; grid-template-rows:minmax(0,1fr); --pg:40px}
 #v-wifi .a-rooms .rooms .pc{grid-template-rows:minmax(148px,1fr) auto auto}
@@ -896,6 +898,7 @@
 #v-logs .dtbl .bar b{display:block; height:100%; min-width:3px; border-radius:999px; background:var(--pin)}
 #v-logs .dtbl .v{text-align:right; white-space:nowrap; font-variant-numeric:tabular-nums}
 #v-logs .dapps{display:flex; flex-wrap:wrap; gap:4px var(--s3); min-width:0}
+#v-logs .dapps .dash{opacity:.5}
 #v-logs .dapps > span{display:inline-flex; align-items:center; gap:6px; white-space:nowrap; border-radius:6px}
 #v-logs .dapps .atile.mini{width:20px; height:20px; border-radius:6px}
 #v-logs .dsites{color:var(--t2); font-size:var(--fs-cap); line-height:18px; min-width:0; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; border-radius:4px}
@@ -995,11 +998,11 @@
 #v-sync .col > .fbar{grid-area:bar}
 #v-sync .col .wait{grid-column:1 / -1}
 #v-sync .a-list{grid-area:list} #v-sync .a-edit{grid-area:edit} #v-sync .a-prev{grid-area:prev}
-#v-sync .ytl{font-size:var(--fs-title); line-height:20px; font-weight:600; margin:0 0 0 var(--s1); letter-spacing:-.006em}
+#v-sync .ytl{font-size:16px; line-height:24px; font-weight:600; margin:0 0 0 var(--s1); letter-spacing:-.01em}
 #v-sync .sks{display:grid; gap:2px; margin:0 calc(-1 * var(--s2))}
 #v-sync .sk{display:grid; grid-template-columns:32px minmax(0,1fr) auto; grid-template-areas:"ic nm lv" "ic st st"; column-gap:var(--s3); row-gap:2px; align-items:center; text-align:left; padding:var(--s2); border:0; border-radius:var(--r-in); background:none; color:var(--t1); font:inherit; cursor:pointer}
 #v-sync .sk:hover{background:var(--inset)}
-#v-sync .sk.on{background:var(--inset); box-shadow:inset 0 0 0 1px var(--hair-2)}
+#v-sync .sk.on{background:color-mix(in srgb, var(--pin) 6%, var(--tile)); box-shadow:inset 0 0 0 1.5px var(--pin)}
 #v-sync .sk:focus-visible{outline:2px solid var(--pin); outline-offset:1px}
 #v-sync .sk .sq{grid-area:ic; width:32px; height:32px; border-radius:10px; background:var(--tile); box-shadow:0 0 0 1px var(--hair); display:grid; place-items:center; color:var(--t2)}
 #v-sync .sk .sn{grid-area:nm; display:grid; min-width:0}
@@ -1096,7 +1099,7 @@
   #v-sync .btn2.ghost.dng{margin-left:0}
 }
 /* ---------- Settings → Remote access (remote.js): a card per way in; setup, progress and state inside it ---------- */
-#v-remote .rtitle{font-size:20px; line-height:28px; font-weight:600; letter-spacing:-.02em; margin:0 0 0 var(--s1)}
+#v-remote .rtitle{font-size:16px; line-height:24px; font-weight:600; letter-spacing:-.01em; margin:0 0 0 var(--s1)}
 #v-remote .rcols{display:grid; grid-template-columns:minmax(0,1fr) minmax(0,1fr); gap:var(--s4); align-items:start}
 #v-remote .rcard{gap:var(--s4)}
 #v-remote .rico{width:30px; height:30px; border-radius:8px; margin-right:var(--s1)}
@@ -1125,10 +1128,10 @@
 #v-remote .btn2.danger{background:var(--drop); color:#fff}
 #v-remote .btn2.ghost.danger{background:var(--tile); color:var(--drop)}
 #v-remote .btn2.ghost.danger:hover{background:color-mix(in srgb, var(--drop) 10%, var(--tile))}
-#v-remote .rlink{color:var(--t1); font-weight:500; text-decoration:underline; text-decoration-color:var(--hair-2); text-underline-offset:3px}
+#v-remote .rlink{color:var(--t1); font-weight:500; white-space:nowrap; text-decoration:underline; text-decoration-color:var(--hair-2); text-underline-offset:3px}
 #v-remote .rlink:hover{text-decoration-color:currentColor}
 #v-remote .rbar .rlink{margin-left:var(--s2); font-size:var(--fs-cap)}
-#v-remote .rfoot{margin:0; max-width:720px}
+#v-remote .rfoot{margin:0; max-width:860px}
 /* job steps */
 #v-remote .rsteps{list-style:none; margin:0; padding:0; display:grid; gap:var(--s3)}
 #v-remote .rsteps li{display:grid; grid-template-columns:16px minmax(0,1fr); gap:var(--s3); align-items:start}
