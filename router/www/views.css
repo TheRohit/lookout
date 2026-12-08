@@ -650,7 +650,7 @@
 #v-settings .scol > .card2.grow{flex:none}   /* each card ends under its content */
 #v-settings .grow > .kv{flex:1; grid-auto-rows:1fr}
 #v-settings .grow > .hb2{align-content:start}
-#v-settings .grow > .nod{flex:1; color:var(--t3)}
+#v-settings .nod{place-items:start; text-align:left; min-height:0; padding:0; color:var(--t2)}
 /* rows: label left, value or control right */
 #v-settings .kv > div{min-height:36px; border-radius:4px}
 #v-settings .kv .k{flex:none}
