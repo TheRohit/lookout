@@ -16,7 +16,10 @@ All notable changes to lookout. Versions follow `packaging/VERSION`; the package
   the previous version back. Downloads come from the `dist` branch on raw.githubusercontent.com
   (the release workflow puts the latest release's files there), else GitHub's API: OpenWrt's
   `wget` (uclient-fetch) hangs on the over-4 KB header line of GitHub's release-download redirect.
-  `--uninstall`, `--version X.Y.Z` and `--no-luci` after `sh -s --`.
+  `--uninstall`, `--version X.Y.Z` and `--no-luci` after `sh -s --`. Where the router cannot
+  download over HTTPS, `--to user@router` runs it from a computer: the computer downloads and
+  checks the files, copies them over SSH, and the router runs the same checks. It works with
+  the Airtel firmware's programs (no `id`, `mktemp` or `sha256sum`; `openssl` checks the files).
 - Releases are built, tested and published by a GitHub workflow, run by hand from Actions →
   Release.
 - `lookout geo update` (and setup's location-table download) gets `geo.bin` from the `dist`

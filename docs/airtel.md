@@ -36,7 +36,17 @@ vendor router ([docs/profiles.md](profiles.md)).
 
 First unlock the router (root SSH): https://github.com/sanidhyy/unlock-airtel-router
 
-The quickest way: download `lookout-0.9.1-airtel-aot5222zy.tgz` from the
+The quickest way, from your computer (it downloads and checks the files, copies them to the
+router over SSH, and installs; it allows the old `ssh-rsa` keys the router's dropbear offers):
+
+```sh
+curl -fsSL https://raw.githubusercontent.com/TheRohit/lookout/main/install.sh | sh -s -- --to admin@192.168.1.1
+```
+
+Or on the router itself, when its `wget` can reach GitHub over HTTPS:
+`wget -qO- https://raw.githubusercontent.com/TheRohit/lookout/main/install.sh | sh`.
+
+By hand: download `lookout-0.9.1-airtel-aot5222zy.tgz` from the
 [releases page](https://github.com/TheRohit/lookout/releases/latest) (it includes `geo.bin`) and
 use it as `dist/lookout.tgz` in the last command below. To build it yourself instead, on your
 computer, in a clone of this repository:

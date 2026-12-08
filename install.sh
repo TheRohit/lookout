@@ -12,6 +12,12 @@
 #   --version X.Y.Z   install that release instead of the latest
 #   --no-luci         skip luci-app-lookout
 #   --uninstall       remove lookout (packages keep history and settings and say where)
+#
+# When the router cannot download over HTTPS, run it on a computer instead and name the router:
+#   curl -fsSL https://raw.githubusercontent.com/TheRohit/lookout/main/install.sh | sh -s -- --to root@192.168.1.1
+# The computer downloads and checks the files, copies them over SSH, and this script runs on the
+# router with all its checks. LOOKOUT_SSH_OPTS replaces the default ssh options (which allow the
+# old ssh-rsa keys that the Airtel router's dropbear offers).
 # LOOKOUT_FROM=/some/dir takes the release files from that folder instead of downloading them;
 # LOOKOUT_KIND=generic installs the standalone bundle even where packages would work.
 #
@@ -39,8 +45,13 @@ RAW=https://raw.githubusercontent.com/TheRohit/lookout/dist
 RESERVE=1024   # KB of flash that must stay free after installing
 LUCI=1
 UNINSTALL=0
+TO=
+LIST=0
 while [ $# -gt 0 ]; do
   case "$1" in
+    --to) TO=${2:?--to needs user@router}; shift ;;
+    --to=*) TO=${1#*=} ;;
+    --list-files) LIST=1 ;;   # (used by --to) print the files this router needs, then stop
     --version) V=${2:?--version needs X.Y.Z}; shift ;;
     --version=*) V=${1#*=} ;;
     --no-luci) LUCI=0 ;;
@@ -52,7 +63,10 @@ while [ $# -gt 0 ]; do
 done
 PINNED=$V
 [ -z "$V" ] || printf '%s' "$V" | grep -Eq '^[0-9]+\.[0-9]+\.[0-9]+$' || die "--version wants X.Y.Z, not $V"
-[ "$(id -u 2>/dev/null)" = 0 ] || die "run this as root on the router (id -u is not 0)"
+if [ -n "$TO" ]; then push; return 0; fi
+# root: id -u, or /proc where there is no id (the Airtel firmware's busybox may lack it)
+uid=$(id -u 2>/dev/null || awk '/^Uid:/ {print $2; exit}' /proc/$$/status 2>/dev/null || true)
+[ "$uid" = 0 ] || die "run this as root on the router"
 
 # ---- what kind of router is this ----
 board=$(cat /tmp/sysinfo/board_name 2>/dev/null || true)
@@ -84,10 +98,8 @@ if [ $UNINSTALL = 1 ]; then
 fi
 
 # ---- checks that need nothing downloaded ----
-SHA=
-if command -v sha256sum >/dev/null 2>&1; then SHA=sha256sum
-elif command -v openssl >/dev/null 2>&1; then SHA=openssl
-else die "this router has neither sha256sum nor openssl, so downloads cannot be checked; nothing was changed. Install by hand: $REPO#manual-install"; fi
+sha_of /dev/null >/dev/null 2>&1 || die "this router has neither sha256sum nor openssl, so downloads cannot be checked; nothing was changed.
+  Install from a computer instead (see --to in: $REPO#install)"
 case $kind in
   airtel|generic)
     if ! command -v lua >/dev/null 2>&1; then
@@ -119,33 +131,20 @@ esac
 case $kind in apk|ipk) tmpneed=4096 ;; *) tmpneed=8192 ;; esac
 tmpfree=$(kfree /tmp)
 [ -z "$tmpfree" ] || [ "$tmpfree" -ge "$tmpneed" ] || die "/tmp has ${tmpfree} KB free; downloading needs about $((tmpneed / 1024)) MB; nothing was changed"
-
-# ---- which release ----
-tmp=$(mktemp -d /tmp/lookout-get.XXXXXX)
-trap 'rm -rf "$tmp"' EXIT
-trap 'rm -rf "$tmp"; exit 130' INT TERM
-if [ -n "${LOOKOUT_FROM:-}" ]; then
-  [ -n "$V" ] || V=$(ls "$LOOKOUT_FROM" | sed -n 's/^lookout-\([0-9][0-9.]*[0-9]\)-generic\.tgz$/\1/p' | head -n 1)
-  [ -n "$V" ] || die "no lookout-X.Y.Z-generic.tgz in $LOOKOUT_FROM to take the version from"
-else
-  # the dist branch holds the latest release; use it when it has the version wanted
-  src=api
-  if dl "$RAW/VERSION" "$tmp/VERSION" 1; then
-    latest=$(tr -d ' \r\n' < "$tmp/VERSION")
-    if printf '%s' "$latest" | grep -Eq '^[0-9]+\.[0-9]+\.[0-9]+$' && { [ -z "$V" ] || [ "$V" = "$latest" ]; }; then V=$latest; src=raw; fi
-  fi
-  [ $src = raw ] || release_json
+if [ $LIST = 1 ]; then
+  [ -n "$V" ] || die "--list-files needs --version"
+  set_files; echo $files
+  return 0
 fi
 
+# ---- which release ----
+tmp=$(newtmp /tmp/lookout-get)
+trap 'rm -rf "$tmp"' EXIT
+trap 'rm -rf "$tmp"; exit 130' INT TERM
+which_release
+
 # ---- the files this router needs ----
-luci=0
-if [ $LUCI = 1 ] && [ -d /www/luci-static ]; then luci=1; fi   # LuCI's web files, not just its Lua libraries
-case $kind in
-  apk) files="lookout-$V-r1.apk"; [ $luci = 1 ] && files="$files luci-app-lookout-$V-r1.apk" ;;
-  ipk) files="lookout_$V-r1_all.ipk"; [ $luci = 1 ] && files="$files luci-app-lookout_$V-r1_all.ipk" ;;
-  airtel) files="lookout-$V-airtel-aot5222zy.tgz" ;;
-  generic) files="lookout-$V-generic.tgz" ;;
-esac
+set_files
 say "lookout $V for ${board:-this router}${rel:+, OpenWrt $rel}"
 
 # ---- download and check ----
@@ -155,7 +154,7 @@ for f in $files; do
   fetch "$f"
   want=$(awk -v f="$f" '$2 == f || $2 == "*" f {print $1}' "$tmp/SHA256SUMS")
   [ -n "$want" ] || die "$f is not listed in SHA256SUMS; nothing was changed"
-  if [ $SHA = sha256sum ]; then got=$(sha256sum "$tmp/$f" | cut -d' ' -f1); else got=$(openssl dgst -sha256 -r "$tmp/$f" | cut -d' ' -f1); fi
+  got=$(sha_of "$tmp/$f")
   [ "$got" = "$want" ] || die "$f does not match SHA256SUMS (damaged or changed download); nothing was changed"
   size=$(( size + $(wc -c < "$tmp/$f") / 1024 + 1 ))
 done
@@ -233,6 +232,79 @@ esac
 return 0
 }
 
+# set_files: $files, the release files this router needs (from $kind, $V, $LUCI)
+set_files() {
+  luci=0
+  if [ $LUCI = 1 ] && [ -d /www/luci-static ]; then luci=1; fi   # LuCI's web files, not just its Lua libraries
+  case $kind in
+    apk) files="lookout-$V-r1.apk"; [ $luci = 1 ] && files="$files luci-app-lookout-$V-r1.apk" ;;
+    ipk) files="lookout_$V-r1_all.ipk"; [ $luci = 1 ] && files="$files luci-app-lookout_$V-r1_all.ipk" ;;
+    airtel) files="lookout-$V-airtel-aot5222zy.tgz" ;;
+    generic) files="lookout-$V-generic.tgz" ;;
+  esac
+  return 0
+}
+# which_release: sets V (the latest, or checks the pinned one) and src (raw: the dist branch has
+# it; api: GitHub's API)
+which_release() {
+  if [ -n "${LOOKOUT_FROM:-}" ]; then
+    [ -n "$V" ] || V=$(ls "$LOOKOUT_FROM" | sed -n 's/^lookout-\([0-9][0-9.]*[0-9]\)-generic\.tgz$/\1/p' | head -n 1)
+    [ -n "$V" ] || die "no lookout-X.Y.Z-generic.tgz in $LOOKOUT_FROM to take the version from"
+    return 0
+  fi
+  src=api
+  if dl "$RAW/VERSION" "$tmp/VERSION" 1; then
+    latest=$(tr -d ' \r\n' < "$tmp/VERSION")
+    if printf '%s' "$latest" | grep -Eq '^[0-9]+\.[0-9]+\.[0-9]+$' && { [ -z "$V" ] || [ "$V" = "$latest" ]; }; then V=$latest; src=raw; fi
+  fi
+  [ $src = raw ] || release_json
+}
+# newtmp PREFIX: a new private directory (mktemp where there is one; the Airtel firmware has none)
+newtmp() {
+  d=$(mktemp -d "$1.XXXXXX" 2>/dev/null) && { echo "$d"; return 0; }
+  d=$1.$$
+  [ ! -e "$d" ] || die "$d is in the way; remove it and run this again"
+  mkdir -m 700 "$d" && echo "$d"
+}
+# sha_of FILE: its SHA-256 in hex (sha256sum, shasum on macOS, or openssl)
+sha_of() {
+  if command -v sha256sum >/dev/null 2>&1; then sha256sum "$1" | cut -d' ' -f1
+  elif command -v shasum >/dev/null 2>&1; then shasum -a 256 "$1" | cut -d' ' -f1
+  elif command -v openssl >/dev/null 2>&1; then openssl dgst -sha256 -r "$1" | cut -d' ' -f1
+  else return 1; fi
+}
+# push: run on a computer (--to user@router). Downloads and checks the release files here, copies
+# them to the router over SSH, and runs this script there on them (LOOKOUT_FROM).
+push() {
+  command -v ssh >/dev/null 2>&1 || die "--to needs ssh on this computer"
+  tmp=$(newtmp "${TMPDIR:-/tmp}/lookout-push")
+  sock="$tmp/ssh.sock"
+  trap 'ssh -o ControlPath="$sock" -O exit "$TO" >/dev/null 2>&1; rm -rf "$tmp"' EXIT
+  trap 'exit 130' INT TERM
+  # shellcheck disable=SC2086
+  r() { ssh -o ControlMaster=auto -o ControlPath="$sock" -o ControlPersist=120 \
+          ${LOOKOUT_SSH_OPTS--o HostKeyAlgorithms=+ssh-rsa -o PubkeyAcceptedAlgorithms=+ssh-rsa} "$TO" "$@"; }
+  # this script, to run on the router (when piped in, $0 is the shell: download it again)
+  if [ -f "$0" ] && grep -q '^# lookout: install or upgrade' "$0" 2>/dev/null; then cp "$0" "$tmp/install.sh"
+  else dl https://raw.githubusercontent.com/TheRohit/lookout/main/install.sh "$tmp/install.sh" || die "could not download install.sh"; fi
+  nl=; [ $LUCI = 1 ] || nl=--no-luci
+  if [ $UNINSTALL = 1 ]; then r "sh -s -- --uninstall" < "$tmp/install.sh"; return 0; fi
+  which_release
+  say "lookout $V, installing on $TO"
+  files=$(r "sh -s -- --list-files --version $V $nl" < "$tmp/install.sh") || die "the router's checks stopped the install (above); nothing was changed"
+  [ -n "$files" ] || die "the router did not say which files it needs; nothing was changed"
+  fetch SHA256SUMS
+  for f in $files; do
+    fetch "$f"
+    want=$(awk -v f="$f" '$2 == f || $2 == "*" f {print $1}' "$tmp/SHA256SUMS")
+    [ -n "$want" ] && [ "$(sha_of "$tmp/$f")" = "$want" ] || die "$f does not match SHA256SUMS; nothing was changed"
+  done
+  say "  downloaded $(echo $files | sed 's/ /, /g'), checked against SHA256SUMS; copying to the router"
+  rd=/tmp/lookout-from
+  r "rm -rf $rd && mkdir -m 700 $rd" || die "could not make $rd on the router; nothing was changed"
+  for f in SHA256SUMS $files; do r "cat > $rd/$f" < "$tmp/$f" || die "could not copy $f to the router; nothing was changed"; done
+  r "LOOKOUT_FROM=$rd sh -s -- --version $V $nl; rc=\$?; rm -rf $rd; exit \$rc" < "$tmp/install.sh"
+}
 say() { printf '%s\n' "$*"; }
 die() { printf 'lookout: %s\n' "$*" >&2; exit 1; }
 usage() { cat <<'EOF'
@@ -242,6 +314,7 @@ Options go after "sh -s --", for example: wget -qO- <link> | sh -s -- --uninstal
   --version X.Y.Z   install that release instead of the latest
   --no-luci         skip luci-app-lookout
   --uninstall       remove lookout
+  --to USER@ROUTER  run on a computer: download here, install on the router over SSH
 EOF
 }
 # kfree DIR: KB free on DIR's filesystem (-P: one line per filesystem, even with long device names)

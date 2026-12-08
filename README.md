@@ -61,6 +61,14 @@ package, and no unpacking over a folder that is not lookout's. A failed standalo
 the previous version back. Installing a package never touches your network, firewall or DNS
 settings; setup shows each change and makes none before you press Apply.
 
+**Router can't download over HTTPS?** Run it on your computer instead and name the router. The
+computer downloads and checks the files, copies them over SSH, and the same checks run on the
+router:
+
+```sh
+curl -fsSL https://raw.githubusercontent.com/TheRohit/lookout/main/install.sh | sh -s -- --to root@192.168.1.1
+```
+
 To read the script first: `wget -O install.sh <the link above>`, read it, then `sh install.sh`.
 It is [install.sh](install.sh) in this repository. It downloads the latest release's files from
 this repository's `dist` branch (or through GitHub's API): OpenWrt's `wget` cannot follow

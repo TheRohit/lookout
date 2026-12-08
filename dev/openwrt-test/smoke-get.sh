@@ -67,7 +67,21 @@ check "the upgrade keeps lookout.conf (setup state, port)" eval "grep -q \"optio
 check "the bundle's files belong to root" [ "$(stat -c %u /srv/lookout/cli.lua 2>/dev/null || ls -ln /srv/lookout/cli.lua | awk '{print $3}')" = 0 ]
 check "one boot hook, not two" [ "$(grep -c BEGIN_LOOKOUT /etc/rc.local)" = 1 ]
 get --uninstall > /tmp/g6.out; rc=$?; cat /tmp/g6.out
+sleep 2   # a collector that was saving its history as it stopped can lag a moment
 check "uninstall exits 0, folder and boot hook gone" eval "[ $rc = 0 ] && [ ! -e /srv/lookout ] && ! grep -q BEGIN_LOOKOUT /etc/rc.local"
+
+echo "== standalone with only the Airtel firmware's programs (no id, mktemp or sha256sum; openssl)"
+HERE=$(cd "${0%/*}" && pwd)
+MP=/tmp/airtel-bin
+printf '#!/bin/sh\nexec lua %s/tcpsvd-shim.lua "$@"\n' "$HERE" > /tmp/tcpsvd-shim
+printf '#!/bin/sh\n# openssl dgst -sha256 -r FILE, as the Airtel firmware has it\n[ "$1 $2 $3" = "dgst -sha256 -r" ] || exit 1\nh=$(/usr/bin/sha256sum "$4" | cut -d" " -f1); echo "$h *$4"\n' > /tmp/openssl-shim
+chmod 755 /tmp/tcpsvd-shim /tmp/openssl-shim
+lua "$HERE/../../tests/lib/minpath.lua" $MP tcpsvd=/tmp/tcpsvd-shim openssl=/tmp/openssl-shim >/dev/null
+check "the Airtel-like PATH has no id, mktemp or sha256sum" eval "[ ! -e $MP/id ] && [ ! -e $MP/mktemp ] && [ ! -e $MP/sha256sum ]"
+PATH=$MP LOOKOUT_KIND=generic LOOKOUT_DIR=/srv/lka LOOKOUT_FROM=$R sh "$R/install.sh" > /tmp/a1.raw 2>&1; rc=$?; mask < /tmp/a1.raw
+check "installs with the Airtel firmware's programs" eval "[ $rc = 0 ] && [ -f /srv/lka/cli.lua ] && grep -q 'checked against SHA256SUMS' /tmp/a1.raw"
+PATH=$MP LOOKOUT_KIND=generic LOOKOUT_DIR=/srv/lka LOOKOUT_FROM=$R sh "$R/install.sh" --uninstall > /tmp/a2.raw 2>&1; rc=$?
+check "and uninstalls" eval "[ $rc = 0 ] && [ ! -e /srv/lka ]"
 
 echo "smoke install.sh: $passes passed, $fails failed"
 [ $fails = 0 ]
