@@ -1,6 +1,6 @@
 #!/bin/sh
 #@if AIRTEL
-# Start lookout on the Airtel router: collector + web server on http://@@LISTEN@@:@@PORT@@ (LAN only).
+# Start lookout on the Airtel router: collector + web server on the LAN address, port @@PORT@@.
 # Copied to the bundle root by build.sh; runs from @@BASE@@ (persistent) with the
 # run dir @@RUN@@ (RAM).
 B=${LOOKOUT_BASE:-@@BASE@@}
@@ -23,10 +23,15 @@ mkdir -p $R
 #@if AIRTEL
 if ! { [ -f $R/collector.pid ] && kill -0 "$(cat $R/collector.pid)" 2>/dev/null; }; then
   nice -n 10 lua $B/lookoutd.lua </dev/null >/dev/null 2>>$R/err.log &
+  # its pid at once (the collector writes the same a few seconds in): stop.sh can then stop a
+  # collector that is still starting, and a second start.sh does not start another
+  echo $! > $R/collector.pid
 fi
 if ! { [ -f $R/httpd.pid ] && kill -0 "$(cat $R/httpd.pid)" 2>/dev/null; }; then
-  # LAN address only; at most 16 connections, 8 per client
-  tcpsvd -c 16 -C 8 @@LISTEN@@ @@PORT@@ lua $B/httpd.lua </dev/null >/dev/null 2>>$R/err.log &
+  # LAN address only (the bridge's; the firmware's default when it has none yet); at most 16
+  # connections, 8 per client
+  A=$(ifconfig br0 2>/dev/null | sed -n 's/.*inet addr:\([0-9.]*\).*/\1/p' | head -n 1)
+  tcpsvd -c 16 -C 8 ${A:-@@LISTEN@@} @@PORT@@ lua $B/httpd.lua </dev/null >/dev/null 2>>$R/err.log &
   echo $! > $R/httpd.pid
 fi
 #@else
@@ -36,6 +41,9 @@ have() { IFS_=$IFS; IFS=:; for d in $PATH; do [ -x "$d/$1" ] && { IFS=$IFS_; ret
 # wizard's steps (plan 16.1; lookoutd.lua, setupd.lua)
 if ! { [ -f $R/collector.pid ] && kill -0 "$(cat $R/collector.pid)" 2>/dev/null; }; then
   nice -n 10 lua $B/lookoutd.lua </dev/null >/dev/null 2>>$R/err.log &
+  # its pid at once (the collector writes the same a few seconds in): stop.sh can then stop a
+  # collector that is still starting, and a second start.sh does not start another
+  echo $! > $R/collector.pid
 fi
 if ! { [ -f $R/httpd.pid ] && kill -0 "$(cat $R/httpd.pid)" 2>/dev/null; }; then
   A=$(lua $B/cli.lua _listen 2>>$R/err.log)

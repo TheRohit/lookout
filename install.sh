@@ -1,9 +1,10 @@
 #!/bin/sh
 # lookout: install or upgrade with one command, run on the router as root:
 #
-#   wget -qO- https://raw.githubusercontent.com/TheRohit/lookout/main/install.sh | sh
+#   wget -qO- https://raw.githubusercontent.com/TheRohit/lookout/dist/install.sh | sh
 #
-# It picks the right build for this router, checks it against SHA256SUMS and installs it:
+# (the "dist" branch holds the copy published with the latest release; this file on main is the
+# next one.) It picks the right build for this router, checks it against SHA256SUMS and installs it:
 #   apk (OpenWrt 25.12)             lookout .apk, plus luci-app-lookout when LuCI is installed
 #   opkg on OpenWrt 24.10 or newer  lookout .ipk, plus luci-app-lookout when LuCI is installed
 #   Airtel AOT5222ZY                the Airtel bundle in /tmp/app/lookout
@@ -14,7 +15,7 @@
 #   --uninstall       remove lookout (packages keep history and settings and say where)
 #
 # When the router cannot download over HTTPS, run it on a computer instead and name the router:
-#   curl -fsSL https://raw.githubusercontent.com/TheRohit/lookout/main/install.sh | sh -s -- --to root@192.168.1.1
+#   curl -fsSL https://raw.githubusercontent.com/TheRohit/lookout/dist/install.sh | sh -s -- --to root@192.168.1.1
 # The computer downloads and checks the files, copies them over SSH, and this script runs on the
 # router with all its checks. LOOKOUT_SSH_OPTS replaces the default ssh options (which allow the
 # old ssh-rsa keys that the Airtel router's dropbear offers).
@@ -76,9 +77,9 @@ if [ "${LOOKOUT_KIND:-}" = generic ]; then   # the standalone bundle even where 
   kind=generic; dir=${LOOKOUT_DIR:-/opt/lookout}
 elif printf '%s' "$board" | grep -qi aot5222zy || [ -e /tmp/app/rebootHistory ]; then
   kind=airtel; dir=/tmp/app/lookout
-elif command -v apk >/dev/null 2>&1 && [ -e /etc/openwrt_release ]; then
+elif have apk && [ -e /etc/openwrt_release ]; then
   kind=apk
-elif command -v opkg >/dev/null 2>&1 && [ "${major:-0}" -ge 24 ]; then
+elif have opkg && [ "${major:-0}" -ge 24 ]; then
   kind=ipk
 else
   kind=generic; dir=${LOOKOUT_DIR:-/opt/lookout}
@@ -102,15 +103,15 @@ sha_of /dev/null >/dev/null 2>&1 || die "this router has neither sha256sum nor o
   Install from a computer instead (see --to in: $REPO#install)"
 case $kind in
   airtel|generic)
-    if ! command -v lua >/dev/null 2>&1; then
-      command -v opkg >/dev/null 2>&1 && die "this router has no Lua. Install it, then run this again:
+    if ! have lua; then
+      have opkg && die "this router has no Lua. Install it, then run this again:
   opkg update && opkg install lua luci-lib-jsonc luci-lib-nixio"
       die "this router has no Lua. The standalone install needs Lua 5.1, luci-lib-jsonc and luci-lib-nixio: $REPO#standalone-install"
     fi
     for m in luci.jsonc nixio; do
       lua -e "require('$m')" >/dev/null 2>&1 || die "Lua module $m is missing. The standalone install needs luci-lib-jsonc and luci-lib-nixio${major:+ (opkg install luci-lib-jsonc luci-lib-nixio)}: $REPO#standalone-install"
     done
-    command -v uhttpd >/dev/null 2>&1 || busybox tcpsvd 2>&1 | grep -qi usage || command -v tcpsvd >/dev/null 2>&1 \
+    have uhttpd || busybox tcpsvd 2>&1 | grep -qi usage || have tcpsvd \
       || die "no web server: the standalone install needs uhttpd or busybox tcpsvd"
     case "$dir" in
       /*) ;; *) die "LOOKOUT_DIR must be an absolute path" ;;
@@ -139,8 +140,11 @@ fi
 
 # ---- which release ----
 tmp=$(newtmp /tmp/lookout-get)
-trap 'rm -rf "$tmp"' EXIT
-trap 'rm -rf "$tmp"; exit 130' INT TERM
+# while this file is there, the package's first-install script does not print the setup link
+# (apk hands its scripts no environment, so it is a file; in /var/run, which only root writes)
+QUIET=/var/run/lookout-installer
+trap 'rm -rf "$tmp" "$QUIET"' EXIT
+trap 'rm -rf "$tmp" "$QUIET"; exit 130' INT TERM
 which_release
 
 # ---- the files this router needs ----
@@ -173,23 +177,23 @@ free=$(kfree "$where")
 set --; for f in $files; do set -- "$@" "$tmp/$f"; done
 case $kind in
   apk)
-    apk update >/dev/null 2>&1 || say "  note: apk update failed; using the package lists already on the router"
+    lists=new; refresh apk update || lists=old
     # dry run: it must resolve, and must not remove, replace or change anything that is not lookout
-    plan=$(apk add --simulate --allow-untrusted "$@" 2>&1) || die "the package manager cannot install lookout here; nothing was changed:
-$plan"
+    plan=$(apk add --simulate --allow-untrusted "$@" 2>&1) || cannot apk "$plan"
+    [ $lists = new ] || say "  note: apk update failed; using the package lists already on the router"
     other=$(printf '%s\n' "$plan" | grep -Ei 'purging|replacing|downgrading|upgrading|removing' | grep -vi lookout || true)
     [ -z "$other" ] || die "installing would change other packages; nothing was changed:
 $other"
-    apk add --allow-untrusted "$@" ;;
+    : > "$QUIET" 2>/dev/null || true; apk add --allow-untrusted "$@" ;;
   ipk)
-    opkg update >/dev/null 2>&1 || say "  note: opkg update failed; using the package lists already on the router"
+    lists=new; refresh opkg update || lists=old
     down=; [ -n "$PINNED" ] && down=--force-downgrade   # --version may go back to an older release
-    plan=$(opkg install $down --noaction "$@" 2>&1) || die "the package manager cannot install lookout here; nothing was changed:
-$plan"
+    plan=$(opkg install $down --noaction "$@" 2>&1) || cannot opkg "$plan"
+    [ $lists = new ] || say "  note: opkg update failed; using the package lists already on the router"
     other=$(printf '%s\n' "$plan" | grep -Ei 'removing|replac|conflict|downgrad|upgrading' | grep -vi lookout || true)
     [ -z "$other" ] || die "installing would change other packages; nothing was changed:
 $other"
-    opkg install $down "$@"
+    : > "$QUIET" 2>/dev/null || true; opkg install $down "$@"
     opkg status lookout 2>/dev/null | grep -q "^Version: $V-" || die "opkg did not install lookout $V (installed: $(opkg status lookout | sed -n 's/^Version: //p'))" ;;
   airtel|generic)
     tgz=$1
@@ -216,7 +220,8 @@ $other"
     fi ;;
 esac
 
-# ---- packages: say where to go (a new install's package also printed the setup link) ----
+# ---- packages: say where to go (the package left the setup link to this, the last lines the
+# user sees: $QUIET) ----
 case $kind in
   apk|ipk)
     url=$(lookout url 2>/dev/null | head -n 1 || true)
@@ -226,6 +231,7 @@ case $kind in
       code=$(lookout setup --show-token 2>/dev/null || true)
       say "lookout $V is installed and waits for setup; it records nothing until then."
       [ -n "$code" ] && [ -n "$url" ] && say "  Open:        $url#setup=$code"
+      [ -n "$code" ] && say "  Setup code:  $code"
       say "  Or run:      lookout setup"
     fi ;;
 esac
@@ -259,6 +265,34 @@ which_release() {
   fi
   [ $src = raw ] || release_json
 }
+# have NAME: is that program on PATH? A walk of PATH, because the Airtel firmware's sh has no
+# `command` builtin
+have() {
+  _ifs=$IFS; IFS=:
+  for _d in $PATH; do
+    if [ -x "${_d:-.}/$1" ] && [ ! -d "${_d:-.}/$1" ]; then IFS=$_ifs; return 0; fi
+  done
+  IFS=$_ifs; return 1
+}
+# refresh CMD...: the package lists (apk update, opkg update), three tries. They live in RAM, so a
+# router has none after a reboot.
+refresh() {
+  n=0
+  while [ $n -lt 3 ]; do
+    n=$((n + 1))
+    if "$@" >/dev/null 2>&1; then return 0; fi
+    if [ $n -lt 3 ]; then sleep 3; fi
+  done
+  return 1
+}
+# cannot MANAGER PLAN: the dry run failed. Without fresh package lists that is the reason.
+cannot() {
+  [ $lists = new ] || die "the router could not download its package lists ($1 update failed three times), and lookout needs packages from them (lua, luci-lib-jsonc, luci-lib-nixio, iw, uhttpd); nothing was changed.
+  Check that the router is online and reaches its package feeds (downloads.openwrt.org), then run this again.
+$2"
+  die "the package manager cannot install lookout here; nothing was changed:
+$2"
+}
 # newtmp PREFIX: a new private directory (mktemp where there is one; the Airtel firmware has none)
 newtmp() {
   d=$(mktemp -d "$1.XXXXXX" 2>/dev/null) && { echo "$d"; return 0; }
@@ -268,30 +302,33 @@ newtmp() {
 }
 # sha_of FILE: its SHA-256 in hex (sha256sum, shasum on macOS, or openssl)
 sha_of() {
-  if command -v sha256sum >/dev/null 2>&1; then sha256sum "$1" | cut -d' ' -f1
-  elif command -v shasum >/dev/null 2>&1; then shasum -a 256 "$1" | cut -d' ' -f1
-  elif command -v openssl >/dev/null 2>&1; then openssl dgst -sha256 -r "$1" | cut -d' ' -f1
+  if have sha256sum; then sha256sum "$1" | cut -d' ' -f1
+  elif have shasum; then shasum -a 256 "$1" | cut -d' ' -f1
+  elif have openssl; then openssl dgst -sha256 -r "$1" | cut -d' ' -f1
   else return 1; fi
 }
 # push: run on a computer (--to user@router). Downloads and checks the release files here, copies
 # them to the router over SSH, and runs this script there on them (LOOKOUT_FROM).
 push() {
-  command -v ssh >/dev/null 2>&1 || die "--to needs ssh on this computer"
+  have ssh || die "--to needs ssh on this computer"
   tmp=$(newtmp "${TMPDIR:-/tmp}/lookout-push")
   sock="$tmp/ssh.sock"
-  trap 'ssh -o ControlPath="$sock" -O exit "$TO" >/dev/null 2>&1; rm -rf "$tmp"' EXIT
+  trap 'ssh -o ControlPath="$sock" -O exit "$TO" >/dev/null 2>&1 || true; rm -rf "$tmp"' EXIT
   trap 'exit 130' INT TERM
   # shellcheck disable=SC2086
   r() { ssh -o ControlMaster=auto -o ControlPath="$sock" -o ControlPersist=120 \
           ${LOOKOUT_SSH_OPTS--o HostKeyAlgorithms=+ssh-rsa -o PubkeyAcceptedAlgorithms=+ssh-rsa} "$TO" "$@"; }
   # this script, to run on the router (when piped in, $0 is the shell: download it again)
   if [ -f "$0" ] && grep -q '^# lookout: install or upgrade' "$0" 2>/dev/null; then cp "$0" "$tmp/install.sh"
-  else dl https://raw.githubusercontent.com/TheRohit/lookout/main/install.sh "$tmp/install.sh" || die "could not download install.sh"; fi
+  else dl https://raw.githubusercontent.com/TheRohit/lookout/dist/install.sh "$tmp/install.sh" || die "could not download install.sh"; fi
   nl=; [ $LUCI = 1 ] || nl=--no-luci
   if [ $UNINSTALL = 1 ]; then r "sh -s -- --uninstall" < "$tmp/install.sh"; return 0; fi
   which_release
   say "lookout $V, installing on $TO"
-  files=$(r "sh -s -- --list-files --version $V $nl" < "$tmp/install.sh") || die "the router's checks stopped the install (above); nothing was changed"
+  files=$(r "sh -s -- --list-files --version $V $nl" < "$tmp/install.sh") || {
+    [ $? != 255 ] || die "could not reach $TO over SSH (above); nothing was changed"
+    die "the router's checks stopped the install (above); nothing was changed"
+  }
   [ -n "$files" ] || die "the router did not say which files it needs; nothing was changed"
   fetch SHA256SUMS
   for f in $files; do
@@ -309,7 +346,7 @@ say() { printf '%s\n' "$*"; }
 die() { printf 'lookout: %s\n' "$*" >&2; exit 1; }
 usage() { cat <<'EOF'
 lookout installer. On the router, as root:
-  wget -qO- https://raw.githubusercontent.com/TheRohit/lookout/main/install.sh | sh
+  wget -qO- https://raw.githubusercontent.com/TheRohit/lookout/dist/install.sh | sh
 Options go after "sh -s --", for example: wget -qO- <link> | sh -s -- --uninstall
   --version X.Y.Z   install that release instead of the latest
   --no-luci         skip luci-app-lookout
@@ -326,9 +363,9 @@ dl() {
   case "${3:-}" in [0-9]*) tries=$3; set -- "$1" "$2" ;; esac
   while [ $n -lt $tries ]; do
     n=$((n + 1)); rm -f "$2"
-    if command -v curl >/dev/null 2>&1 && curl --version 2>/dev/null | grep -q '^curl '; then
+    if have curl && curl --version 2>/dev/null | grep -q '^curl '; then
       curl -fsSL --connect-timeout 20 --max-time 300 ${3:+-H "$3"} -o "$2" "$1" 2>/dev/null && return 0
-    elif command -v uclient-fetch >/dev/null 2>&1; then
+    elif have uclient-fetch; then
       uclient-fetch -q -T 60 ${3:+--header="$3"} -O "$2" "$1" >/dev/null 2>&1 && [ -s "$2" ] && return 0
     else
       wget -q -T 60 ${3:+--header="$3"} -O "$2" "$1" >/dev/null 2>&1 && [ -s "$2" ] && return 0

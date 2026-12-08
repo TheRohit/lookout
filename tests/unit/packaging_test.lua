@@ -62,18 +62,24 @@ local function staged(d)
   return got
 end
 
--- md5 of the Airtel scripts as they were at 8ba41c3 (router/lib/lookout/vendor/airtel/tarball/).
--- The router runs these; a change here must be deliberate (update the sum in the same commit).
+-- md5 of the Airtel scripts: as they were at 8ba41c3 (router/lib/lookout/vendor/airtel/tarball/),
+-- except where a dated note says what changed. The router runs these; a change here must be
+-- deliberate (update the sum in the same commit).
 local AIRTEL = {
-  ["install.sh"] = "818ffc093a4a55908887b3543f18fb93",
-  ["start.sh"] = "7e2d5bcb0089fd9975abf6234c274971",
+  -- 2026-12-08 (install, start, uninstall): a router fresh from the unlock has no /etc/cf-dns.sh and
+  -- no BEGIN_CF_DNS block, so install.sh no longer needs the first and adds the second, and
+  -- uninstall.sh removes a watcher that lookout itself put there; the web server listens on br0's
+  -- address (192.168.1.1 when it has none); install.sh checks that it answers before it says so;
+  -- start.sh writes the collector's pid at once, so stop.sh can stop one that is still starting
+  ["install.sh"] = "17e72925ef3a7dd2208d83c52a599112",
+  ["start.sh"] = "021dda49c569cb9e8f05b793b58b346a",
   ["stop.sh"] = "15f196149a12ba56df2f8583d3876ebd",
-  ["uninstall.sh"] = "e96f22dcec8027ee451d237d7c2fe800",
+  ["uninstall.sh"] = "08e7503d36713b53e9dc080b466717c1",
   ["lookout.conf"] = "f6b22794dde09376e0085eab0ff45e52",
   ["rename-from-netdash.sh"] = "f56044410cdc8e75526eb4f0f84e9531",   -- 2026-12-07: busybox-minimal fixes (PATH walk, no md5sum/cmp needed, programs precondition); step 9 acts as a viewer; 16 MB precondition; --check writes nothing to flash
 }
 
-T.test("stage airtel-aot5222zy: scripts byte-identical to the ones the router runs today", function()
+T.test("stage airtel-aot5222zy: scripts byte-identical to the pinned ones", function()
   local d, o = render("airtel-aot5222zy")
   T.match(o, "rc=0")
   for f, sum in pairs(AIRTEL) do T.eq(md5(d .. "/" .. f), sum, f) end
@@ -97,6 +103,20 @@ T.test("router-side scripts: nothing the Airtel busybox lacks", function()
     for _, x in ipairs(MP.offenders(T.readf(f) or "", { "have md5sum", "^%s*TOOLS=" })) do bad[#bad + 1] = f:match("[^/]+/[^/]+$") .. ":" .. x end
   end
   T.eq(table.concat(bad, "\n"), "", "calls to programs the Airtel busybox lacks")
+end)
+
+-- the one-command installer (install.sh at the repository root) runs on that router as well: it
+-- finds programs with its own PATH walk (`have`), and names mktemp and sha256sum only with a
+-- fallback beside them
+T.test("install.sh: valid shell, no `command -v`, nothing the Airtel busybox lacks without a fallback", function()
+  local f = REPO .. "/install.sh"
+  local s = T.readf(f)
+  T.eq(T.sh("sh -n " .. q(f) .. " 2>&1; echo $?"), "0\n", "syntax")
+  T.ok(not s:find("command %-v"), "command -v (the Airtel sh has no `command` builtin)")
+  local MP = require "minpath"
+  T.eq(table.concat(MP.offenders(s, { "have sha256sum", "neither sha256sum nor openssl", "mktemp %-d .* 2>/dev/null%) &&" }), "\n"), "", "calls to programs the Airtel busybox lacks")
+  T.match(s, "raw%.githubusercontent%.com/TheRohit/lookout/dist/install%.sh")
+  T.ok(not s:find("lookout/main/install.sh", 1, true), "the one-liner runs the released copy (dist), not main's")
 end)
 
 T.test("stage generic-tarball: valid shell, no template left, no Airtel pieces", function()

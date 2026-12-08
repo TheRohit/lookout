@@ -1151,7 +1151,9 @@ purpose (public resolver addresses, the word "OpenWrt"). The raw capture never e
   `sha256sum`; `md5sum`, `cmp`, `xargs` are unverified. Scripts that run there find programs by
   walking `$PATH`, take directories with `${0%/*}`, checksum with `openssl dgst -sha256 -r`.
   `tests/lib/minpath.lua` (`AIRTEL`, `MISSING`) is the list the tests use; `packaging_test.lua`
-  greps every rendered router-side script against it. Its OpenWrt image busybox lists applets
+  greps every rendered router-side script against it, and the one-command installer at the
+  repository root (`install.sh`, its `have`). A builtin cannot be taken off `PATH`, so
+  `dev/openwrt-test/smoke-get.sh` runs that installer with a `command` function that fails. Its OpenWrt image busybox lists applets
   only through `ls -l` links (no `--list`).
 - Busybox `sleep` takes whole seconds only. `lua -e '...' arg` treats `arg` as a script name; pass
   values through the environment.
