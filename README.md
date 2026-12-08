@@ -12,8 +12,10 @@ Served by the router itself. No extra hardware, no cloud account, no telemetry.<
 
 ![lookout dashboard](docs/screens/hero.png)
 
-> **Preview (0.9).** Runs daily on an Airtel AOT5222ZY and in CI on OpenWrt 24.10 and 25.12.
-> Other routers are untested until someone [reports one](#add-your-router).
+> **Preview (0.9).** Runs daily on an Airtel AOT5222ZY (Airtel's own OpenWrt 22.03 build) and in
+> CI on OpenWrt 24.10 and 25.12. Only the package needs 24.10 or newer; older and vendor OpenWrt
+> builds use the standalone install. Other routers are untested until someone
+> [reports one](#add-your-router).
 
 ## What it shows
 
@@ -37,70 +39,86 @@ Served by the router itself. No extra hardware, no cloud account, no telemetry.<
   </tr>
 </table>
 
-Full tour with screenshots: [docs/features.md](docs/features.md).
+Full tour with screenshots, and what each feature needs from your router:
+[docs/features.md](docs/features.md). Screenshots are taken with redact mode on.
 
 ## Install
 
-Pick the route that matches your firmware:
+Pick the route that matches your firmware. Everything is on the
+[releases page](https://github.com/TheRohit/lookout/releases/latest).
 
 | Firmware | Install | Guide |
 |---|---|---|
 | OpenWrt 24.10 / 25.12 | `.ipk` / `.apk` package | [below](#package) |
-| OpenWrt-based, no package manager | standalone install | [below](#standalone-install) |
+| Older or vendor OpenWrt with Lua, no 24.10+ packages | standalone install | [below](#standalone-install) |
 | Airtel AOT5222ZY (vendor OpenWrt 22.03) | standalone install with Airtel profile | [docs/airtel.md](docs/airtel.md) |
 
-You need Lua 5.1, `luci-lib-jsonc` and `luci-lib-nixio` (stock OpenWrt has them), about 1 MB of
-flash, and 10–30 MB for a month of history (or a USB stick). Older vendor firmware can work
-through a profile; see [supported hardware](docs/hardware.md).
+You need about 1 MB of flash for the program, 5 MB for the data map's location table, and
+10–30 MB for a month of history (or a USB stick).
 
 ### Package
 
-Get the files from the [releases page](https://github.com/TheRohit/lookout/releases) (one file
-fits every router), copy them over and install:
+Copy the files to the router and install (one file fits every router):
 
 ```sh
 apk add --allow-untrusted ./lookout-0.9.0-r1.apk     # OpenWrt 25.12
-opkg install ./lookout_0.9.0-r1_all.ipk               # OpenWrt 24.10
+opkg update && opkg install ./lookout_0.9.0-r1_all.ipk   # OpenWrt 24.10
 ```
 
-The packages are not signed by OpenWrt; check the SHA-256 sums on the releases page. Optional:
-`luci-app-lookout` (sign in from LuCI), `tcpdump-mini` (packet capture), `nlbwmon` (byte counts
-with hardware offload), `libubus-lua` + `libuci-lua` (faster).
+The package pulls in `lua`, `luci-lib-jsonc`, `luci-lib-nixio`, `iw` and `uhttpd`, so the router
+needs internet access. The packages are not signed by OpenWrt; check them against `SHA256SUMS`.
+Optional: `luci-app-lookout` (**Status → lookout** in LuCI, signed in with your LuCI login),
+`tcpdump-mini` (packet capture), `nlbwmon` (byte counts with hardware offload), `libubus-lua` +
+`libuci-lua` (faster).
 
-A sysupgrade removes the package: install it again. Settings are kept; history in `/srv/lookout`
-is not, unless it is on a USB stick.
+A sysupgrade removes the package: install it again. Settings are kept, so there is no second
+setup; history in `/srv/lookout` is lost unless it is on a USB stick.
 
 ### Standalone install
 
-No package manager needed: build an archive, unpack it on the router and run its installer.
+For firmware without OpenWrt 24.10+ packages. The router needs Lua 5.1, `luci-lib-jsonc`,
+`luci-lib-nixio`, and `uhttpd` or busybox `tcpsvd` already installed. Download
+`lookout-0.9.0-generic.tgz` and unpack it in a folder that survives a reboot:
 
 ```sh
-./build.sh generic-tarball        # -> dist/lookout.tgz
-# on the router, in a folder that survives a reboot:
-mkdir -p /opt/lookout && tar xzf lookout.tgz -C /opt/lookout && /opt/lookout/install.sh
+mkdir -p /opt/lookout && tar xzf lookout-0.9.0-generic.tgz -C /opt/lookout && /opt/lookout/install.sh
 ```
 
-`./uninstall.sh` in that folder undoes everything.
+The archive already includes the data map's location table. To build it yourself instead:
+`./build.sh generic-tarball` (put `router/geo.bin` in place first, see [docs/airtel.md](docs/airtel.md#install)).
+`./uninstall.sh` in the same folder undoes everything.
 
 ### First run
 
-The install prints a setup link (`http://192.168.1.1:8080/#setup=…`). Nothing is recorded until
-setup is done. After that:
+The installer prints a setup link (`http://192.168.1.1:8080/#setup=…`). Nothing is recorded until
+setup is done; if the data map's location table is missing, setup offers to download it.
+The Airtel bundle has no setup step: its installer prints the address and the access key.
 
 ```sh
-lookout key        # dashboard access key (--new to rotate)
+lookout key        # dashboard access key (--new makes a new one)
 lookout doctor     # what works on this router, and how to fix what doesn't
-lookout status | url | logs | setup
+lookout status     # service, setup state, address
+lookout setup      # show the setup code, or finish setup from the shell
+lookout url        # the dashboard address
+lookout logs       # recent log lines
 ```
+
+On a standalone install, run `./lookout …` from the install folder (Airtel:
+`lua /tmp/app/lookout/cli.lua …`).
 
 The dashboard listens on the LAN only. For remote access (Tailscale, Cloudflare Tunnel) see
 [docs/remote-access.md](docs/remote-access.md).
 
 ## Privacy
 
-lookout records what devices on your network do. **Tell the people who use it that it is
-monitored.** Defaults are minimal: nothing recorded before setup, per-device site lists off,
-packet capture and cloud sync off, no telemetry.
+lookout records what devices on your network do: which apps and sites they look up, how much they
+download, and when they come and go. **Tell the people who use your network that it is
+monitored.** The defaults keep it small:
+
+- Nothing is recorded until setup is finished.
+- Per-device site lists are off until you turn them on in Settings.
+- Packet capture and cloud sync are off. Nothing leaves the router unless you add a destination.
+- No telemetry. A router report is a file you send yourself, after reading it.
 
 ## Add your router
 
@@ -109,16 +127,19 @@ lookout doctor --report > report.json
 ```
 
 Attach it to a [router report](https://github.com/TheRohit/lookout/issues/new?template=router-report.yml).
-It is redacted by default; [docs/profiles.md](docs/profiles.md) explains what it contains.
+It is redacted by default (addresses, names, Wi-Fi names, tokens); [docs/profiles.md](docs/profiles.md)
+explains what it contains.
 
 ## More
 
 - [How it works](docs/architecture.md): architecture, data retention, security model
-- [Long-term history](worker/README.md): optional cloud log and history Worker
-- Develop: `python3 dev/mock.py` (key `devkey`), tests with `dev/test.sh`, see [docs/dev-notes.md](docs/dev-notes.md)
-- Security issues: report privately through GitHub security advisories
+- [Cloud log](docs/cloud-sync.md) and [long-term history Worker](worker/README.md), both optional
+- Develop: `python3 dev/mock.py` (key `devkey`, `--help` for switches), tests with `dev/test.sh`,
+  packages with `dev/build-packages.sh`; see [docs/dev-notes.md](docs/dev-notes.md) and the
+  [contributing checklist](.github/pull_request_template.md)
+- Security issues: report privately through a [security advisory](https://github.com/TheRohit/lookout/security/advisories/new)
 
 ## Licence
 
 MIT, see [LICENSE](LICENSE). Location data from DB-IP Lite (CC BY 4.0, "IP Geolocation by DB-IP")
-and iptoasn (public domain). App logos are trademarks of their owners, used only as labels.
+and iptoasn (public domain), shipped as `geo.bin` and fetched by `lookout geo update`. App logos are trademarks of their owners, used only as labels.
