@@ -259,14 +259,14 @@ function drawAdSettings() {
   if (!a) return;
   const loading = a.on && a.busy && !a.count, busy = a.busy || Date.now() - adUpd.at < 4000, ro = !a.managed; $('adOn2').checked = a.on; $('adOn2').disabled = ro;
   $('allowForm').hidden = ro;
-  if (!a.on) put('sAdTop', `<div class="xstat"><div class="xbig">Off</div><div class="sub">Blocks ads, trackers and malware sites for every device on your network.</div></div>`);
-  else if (loading) put('sAdTop', `<div class="xstat"><div class="xbig">Starting</div><div class="sub">Downloading the block list. This takes a few seconds.</div></div>`);
+  if (!a.on) put('sAdTop', `<div class="xstat"><div class="xbig xstate">Off</div><div class="sub">Blocks ads, trackers and malware sites for every device on your network.</div></div>`);
+  else if (loading) put('sAdTop', `<div class="xstat"><div class="xbig xstate">Starting</div><div class="sub">Downloading the block list. This takes a few seconds.</div></div>`);
   else { const pct = q.queries ? a.blocked_today / q.queries * 100 : 0;
     put('sAdTop', `<div class="duo"><div class="xstat"${a.blocked_today && q.queries ? ` tabindex="0" data-k="today" data-tip="${pct < 10 ? pct.toFixed(1) : Math.round(pct)}% of today's ${q.queries.toLocaleString()} lookups"` : ''}><div class="k">Blocked today</div><div class="xbig">${(a.blocked_today || 0).toLocaleString()}</div></div>
       <div class="xstat"><div class="k">Domains on the list</div><div class="xbig">${(a.count || 0).toLocaleString()}</div></div></div>`); }
   const ae = document.activeElement, upd = ae && ae.id === 'adUpdate' || adUpd.focus && !busy && S.view === 'settings' && (!ae || ae === document.body);   // a disabled button drops focus; hand it back
   if (!busy) adUpd.focus = false;
-  if (put('sAdKv', sRow('Status', sSt(!a.on ? 'off' : loading ? 'slow' : 'ok', !a.on ? 'Off' : loading ? 'Downloading the block list' : 'On'))
+  if (put('sAdKv', (a.on && !loading ? sRow('Status', sSt('ok', 'On')) : '')
     + (ro ? sRow('Managed by', '<span>AdGuard Home</span>', AD_RO, 'ro')
       : sRow('Block list', `<a href="https://github.com/StevenBlack/hosts" target="_blank" rel="noopener">StevenBlack Unified ↗</a>`, 'Ads and malware. Refreshed daily around 4 AM.', 'list')
       + `<div><span class="k">List updated</span><span class="v"><span${a.updated && !busy ? '' : ' class="dimv"'}>${busy ? 'Updating' : a.updated ? esc(ago(a.updated)) : 'Not yet'}</span><button class="btn2 ghost" id="adUpdate"${busy ? ' disabled' : ''}>${busy ? 'Updating' : 'Update now'}</button></span></div>`
@@ -523,6 +523,7 @@ function drawAd() {
   if (offCard('cardA', 'Ad blocker', a ? '' : D.why('adblock'))) return;
   $('adOn').checked = a.on; $('adOn').disabled = !a.managed;
   let list = '', sub;
+  $('adBig').classList.toggle('xstate', !a.on || !!(a.busy && !a.count));
   if (!a.on) { put('adBig', 'Off'); sub = 'Blocks ads, trackers and malware sites for every device on your network.'; }
   else if (a.busy && !a.count) { put('adBig', 'On'); sub = 'Downloading the block list. This takes a few seconds.'; }
   else { const pct = q.queries ? a.blocked_today / q.queries * 100 : 0;
@@ -553,6 +554,7 @@ function drawFilters() {
   const kinds = {}; [...devs, ...(S.status.off ? D.offline : [])].forEach(d => kinds[d._c.kind] = (kinds[d._c.kind] || 0) + 1);
   const html = Object.entries(kinds).sort((a, b) => b[1] - a[1] || a[0].localeCompare(b[0])).map(([k, n]) => `<label><input type="checkbox" data-type="${esc(k)}" ${S.types[k] !== false ? 'checked' : ''}>${esc(k)} <span>${n}</span></label>`).join('');
   if (drawFilters.h !== html) $('fType').innerHTML = drawFilters.h = html;
+  $('fType').parentNode.hidden = !html;   // no devices yet: no empty Device type heading
   document.querySelectorAll('#fpane input[data-status]').forEach(i => i.checked = S.status[i.dataset.status]);
   document.querySelectorAll('#fpane input[data-band]').forEach(i => i.checked = S.bands[i.dataset.band] !== false);
   const n = (!S.status.on) + S.status.off + Object.values(S.bands).filter(v => v === false).length + Object.values(S.types).filter(v => v === false).length;
@@ -565,7 +567,7 @@ function drawList() {
   const v = visible();
   $('clist').innerHTML = v.map(d => `<li data-dev="${esc(d.mac)}" tabindex="0" class="${d.mac === S.sel ? 'sel' : ''} ${d.offline ? 'offl' : ''} ${d.me ? 'me' : ''}" role="option" aria-selected="${d.mac === S.sel}">
     <span class="st ${d.offline ? 'off' : d.blocked ? 'blk' : ''}"></span><span class="ic">${devIcon(d, 16)}</span><b>${esc(d._c.label)}</b>${d.me ? '<span class="you">You</span>' : ''}<em>${d.blocked ? 'Blocked' : d.offline ? (d.last_seen ? ago(d.last_seen) : 'Offline') : d.down_bps == null ? (d.link === 'wired' ? 'Wired' : '—') : mbps(d._s ?? d._t) + ' Mbps'}</em><svg class="chev" viewBox="0 0 24 24" aria-hidden="true"><path d="m9 6 6 6-6 6"/></svg></li>`).join('')
-    || `<li class="empty-li">${S.q ? `Nothing matches “${esc(S.q)}”.` : 'No devices match these filters.'}</li>`;
+    || `<li class="empty-li">${S.q ? `Nothing matches “${esc(S.q)}”.` : D.devices.length + D.offline.length ? 'No devices match these filters.' : 'No devices seen yet. They show up here as they join Wi-Fi or plug in.'}</li>`;
   $('clistCount').textContent = `${v.length} shown`;
 }
 /* ---------- using now (open connections + lookups in the last 10 min) ---------- */
@@ -615,7 +617,7 @@ function mdLine(md) {
 }
 function drawDetail() {
   const d = D.byMac[S.sel], box = $('detail');
-  if (!d) { box.innerHTML = '<div class="card pad dim">Pick a device from the list.</div>'; return; }
+  if (!d) { box.innerHTML = D.devices.length + D.offline.length ? '<div class="card pad dim">Pick a device from the list.</div>' : ''; return; }
   const r = D.radios.find(x => x.band === d.band) || {}, wifi = d.link === 'wifi', wired = d.link === 'wired';
   const act = d.act, sig = wifi ? d.sig_hist : [];
   const W = 1000, H = 110;
@@ -683,6 +685,9 @@ function drawDetail() {
 }
 
 /* ---------- topology: fixed-size nodes on a tree, laid out to fit the width ---------- */
+/* text that fits a width in the page font, ending in "…" when it doesn't (SVG text can't ellipsis itself) */
+const fitTxt = (t, max, f) => { t = String(t); if (fitTxt.w(t, f) <= max) return t; while (t.length > 1 && fitTxt.w(t + '…', f) > max) t = t.slice(0, -1); return t.trimEnd() + '…'; };
+fitTxt.w = (t, f) => { const c = fitTxt.c || (fitTxt.c = document.createElement('canvas').getContext('2d')); c.font = `${f} ${getComputedStyle(document.body).fontFamily}`; return c.measureText(t).width; };
 function drawTopo() {
   const box = $('topoBox'), cw = Math.floor(box.clientWidth - 34); if (cw < 120 || !D) return;
   const NH = 44, G = 22, RG = 12, BUS = 26, R = 7, RW = 196;
@@ -696,10 +701,10 @@ function drawTopo() {
   const gsvg = inner => `<svg width="20" height="20" viewBox="0 0 24 24" class="li">${inner}</svg>`;
   const glyphFor = d => { const br = d._c.brand && BRAND[d._c.brand];
     return br ? (br.img ? `<image href="${br.img}" width="20" height="20"/>` : `<svg width="20" height="20" viewBox="0 0 24 24"><path d="${br.p}" style="fill:${br.c}"/></svg>`) : gsvg(ICON[d._c.ic] || ICON.unknown); };
-  // node: x,y = top-left corner
-  const node = (x, y, w, label, sub, glyph, mac) => `<g class="node" ${mac ? `data-dev="${esc(mac)}" tabindex="0" role="button" aria-label="${esc(label + ', ' + sub)}"` : ''} transform="translate(${x} ${y})"><title>${esc(label)}</title>
+  // node: x,y = top-left corner; long names end in an ellipsis instead of being cut mid-letter by the clip
+  const node = (x, y, w, label, sub, glyph, mac, tail = '') => `<g class="node" ${mac ? `data-dev="${esc(mac)}" tabindex="0" role="button" aria-label="${esc(label + tail + ', ' + sub)}"` : ''} transform="translate(${x} ${y})"><title>${esc(label + tail)}</title>
     <rect x=".5" y=".5" width="${w - 1}" height="${NH - 1}" rx="9"/><g transform="translate(11 12)">${glyph}</g>
-    <svg x="40" width="${w - 48}" height="${NH}"><text y="19" class="nt">${esc(label)}</text><text y="33" class="ns">${esc(sub)}</text></svg></g>`;
+    <svg x="40" width="${w - 48}" height="${NH}"><text y="19" class="nt">${esc(fitTxt(label, w - 48 - (tail ? fitTxt.w(tail, '500 12px') + 4 : 0), '500 12px') + tail)}</text><text y="33" class="ns">${esc(fitTxt(sub, w - 48, '400 11px'))}</text></svg></g>`;
   // rounded polyline through points
   const rp = pts => { let d = `M${pts[0][0]} ${pts[0][1]}`;
     for (let i = 1; i < pts.length - 1; i++) { const [x0, y0] = pts[i - 1], [x1, y1] = pts[i], [x2, y2] = pts[i + 1], a = Math.hypot(x1 - x0, y1 - y0), b = Math.hypot(x2 - x1, y2 - y1), q = Math.min(R, a / 2, b / 2);
@@ -716,7 +721,7 @@ function drawTopo() {
     g.list.forEach((d, i) => { const row = Math.floor(i / cols), c = i % cols, y = top + BUS + row * (NH + RG), yc = y + NH / 2;
       link(rp([[tx(c), row ? yc - NH - RG - R : busY], [tx(c), yc], [tx(c) + G / 2, yc]]), d._t, d.down_bps > 50e6 ? 'fhot' : g.cls);
       const at = d.sig ? d.sig + ' dBm, ' : d.port ? d.port + ', ' : '';
-      out += node(tx(c) + G / 2, y, NW, d._c.label + (d.me ? ' (you)' : ''), d.down_bps == null ? at.replace(/, $/, '') || 'no speed reading' : `${at}↓ ${mbps(d.down_bps)} Mbps`, glyphFor(d), d.mac); });
+      out += node(tx(c) + G / 2, y, NW, d._c.label, d.down_bps == null ? at.replace(/, $/, '') || 'no speed reading' : `${at}↓ ${mbps(d.down_bps)} Mbps`, glyphFor(d), d.mac, d.me ? ' (you)' : ''); });
     return top + BUS + Math.ceil(n / cols) * (NH + RG);
   };
   groups.forEach(g => g.bps = g.list.reduce((s, d) => s + d._t, 0));
@@ -877,8 +882,9 @@ function drawFlows() {
   const f = D.feed.slice().reverse(), ip2 = {}, now = new Set(), fb = D.has('flow_bytes'); D.devices.forEach(d => { if (d.ip) ip2[d.ip] = d; });
   $('flowData').dataset.tip = fb ? '' : D.why('flow_bytes'); if (fb) $('flowData').removeAttribute('tabindex'); else $('flowData').tabIndex = 0;
   $('log').innerHTML = f.map(r => { const d = ip2[r[1]], k = r.join('|'); now.add(k);
-    return `<tr class="${seenFlows && !seenFlows.has(k) ? 'new' : ''}"><td class="dim nowrap">${clock(r[0])}</td><td class="nowrap">${d ? `<button class="linkbtn" data-dev="${esc(d.mac)}"><span class="inl">${devIcon(d, 14)}${esc(d._c.label)}</span></button>` : esc(r[1])}</td><td class="brk">${esc(r[2])}</td><td><span class="tag ${r[3] === 'tcp' ? 'b' : ''}">${esc(r[3]).toUpperCase()}</span></td><td class="r">${esc(r[4])}</td><td class="r nowrap">${fb && num(r[5]) ? bytes(r[5]) : '<span class="dim">—</span>'}</td></tr>`; }).join('')
+    return `<tr class="${seenFlows && !seenFlows.has(k) ? 'new' : ''}"><td class="dim nowrap">${clock(r[0])}</td><td class="nowrap">${d ? `<button class="linkbtn" data-dev="${esc(d.mac)}"><span class="inl">${devIcon(d, 14)}${esc(d._c.label)}</span></button>` : esc(r[1])}</td><td class="brk">${esc(r[2])}</td><td><span class="tag">${esc(r[3]).toUpperCase()}</span></td><td class="r muted">${esc(r[4])}</td><td class="r nowrap">${fb && num(r[5]) ? bytes(r[5]) : '<span class="dim">—</span>'}</td></tr>`; }).join('')
     || '<tr><td colspan="6" class="dim">New connections show up here as devices open them.</td></tr>';
+  $('log').closest('table').classList.toggle('nodata', !(fb && f.some(r => num(r[5]))));
   seenFlows = now;
 }
 /* ---------- Logs: Events (newest 200, MACs in the text shown as device names) as a filtered list ---------- */
@@ -960,7 +966,7 @@ async function drawDays() {
     <div class="xstat"><div class="k">${ARW.up}Uploaded</div><div class="xbig">${bytes(j.tx || 0)}</div></div>
     <div class="xstat"><div class="k">DNS lookups</div><div class="xbig">${(j.dns || 0).toLocaleString()}</div></div>`;
   const max = Math.max(1, ...devs.map(([, x]) => x.b || 0)), all = devs.reduce((s, [, x]) => s + (x.b || 0), 0) || 1;
-  const rows = `<div class="hd" role="row"><span role="columnheader">Device</span><span class="dv" role="columnheader">Data</span><span role="columnheader" tabindex="0" data-tip="The apps each device looked up most, by DNS lookups.">Apps</span><span role="columnheader" tabindex="0" data-tip="${D.sites ? 'The sites each device looked up most.' : 'Per-device site lists are off, so sites are not kept per device.'}">Top sites</span></div>`
+  let rows = `<div class="hd" role="row"><span role="columnheader">Device</span><span class="dv" role="columnheader">Data</span><span role="columnheader" tabindex="0" data-tip="The apps each device looked up most, by DNS lookups.">Apps</span><span role="columnheader" tabindex="0" data-tip="${D.sites ? 'The sites each device looked up most.' : 'Per-device site lists are off, so sites are not kept per device.'}">Top sites</span></div>`
     + (devs.map(([mac, x]) => { const d = D.byMac[mac], b = x.b || 0, pc = Math.round(b / all * 100);
       const who = d ? `<span class="dvt" aria-hidden="true">${devIcon(d, 16)}</span><button class="nm sen" data-dev="${esc(mac)}">${esc(d._c.label)}</button>` : `<span class="dvt" aria-hidden="true">${svgI('unknown', 16)}</span><span class="nm mono sen" style="font-weight:400">${esc(mac)}</span>`;
       const apps = top(x.app, 4).map(([n, c]) => `<span tabindex="0" data-tip="<b>${esc(esc(n))}</b>: ${c.toLocaleString()} lookups">${appTile(n, 12, 'mini')}<span class="an">${esc(n)}</span></span>`).join('');
@@ -968,12 +974,15 @@ async function drawDays() {
       return `<div role="row">${who}<span class="bar" role="img" aria-label="${pc}% of the day's device data" data-tip="${pc}% of the data devices used that day"><b style="width:${(b / max * 100).toFixed(1)}%"></b></span><span class="v">${bytes(b)}</span>
         <div class="dapps">${apps || '<span class="dim dash">—</span>'}</div>${sites ? `<span class="dsites sen" tabindex="0" data-tip="${st.map(([k, c]) => `${esc(esc(k))}: ${c.toLocaleString()} lookups`).join('<br>')}">${sites}</span>` : '<span class="dsites dim dash">—</span>'}</div>`; }).join('')
       || empty('No device traffic recorded for this day.'));
+  const noSites = devs.length && !devs.some(([, x]) => top(x.dom, 1).length);   // site lists off (or none that day): no column of dashes
+  $('dTbl').classList.toggle('nosites', !!noSites);
+  if (noSites && !sitesOn()) rows += empty('Top sites show here when per-device site lists are on in Settings.');
   show(plural(devs.length, 'device'), dayPick === days[0] ? 'Today updates every 30 minutes. The router keeps the last 30 days.' : 'The router keeps the last 30 days.', sum, rows);
 }
 const sshTxt = g => !g ? 'Not checked yet' : g.ok === false
   ? (g.iface && g.iface !== 'LAN' ? `Switched off (${g.iface}). lookout is switching it back on.` : 'Not answering on port 22. lookout restarts it after 2 minutes.')
   : `On for the LAN, port ${g.port || 22}${g.listening ? ', answering' : ''}. Checked ${ago(g.checked)}.`;
-function drawTheme() { const dark = root.dataset.theme === 'dark'; document.querySelectorAll('#thSeg button').forEach(b => b.setAttribute('aria-pressed', (b.dataset.th === 'dark') === dark)); }
+function drawTheme() { const dark = root.dataset.theme === 'dark'; document.querySelectorAll('#thSeg button').forEach(b => b.setAttribute('aria-pressed', (b.dataset.th === 'dark') === dark)); $('dsOn').checked = root.hasAttribute('data-redesign'); }
 const sitesPend = { on: null, at: 0 };   // the switch shows the new state until the router reports it
 const sitesOn = () => { if (sitesPend.on != null && (D.sites === sitesPend.on || Date.now() - sitesPend.at > 20000)) sitesPend.on = null; return sitesPend.on ?? D.sites; };
 async function setSites(on) {
@@ -1123,6 +1132,7 @@ document.addEventListener('keydown', e => {
 document.addEventListener('change', e => {
   const t = e.target;
   if (t.id === 'adOn' || t.id === 'adOn2') return toggleAd(t.checked);
+  if (t.id === 'dsOn') { root.toggleAttribute('data-redesign', t.checked); saveKit({ design: t.checked }); return render(); }
   if (t.id === 'sitesOn') return setSites(t.checked);
   if (t.dataset.band) S.bands[t.dataset.band] = t.checked;
   else if (t.dataset.type) S.types[t.dataset.type] = t.checked;

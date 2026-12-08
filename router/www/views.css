@@ -100,11 +100,19 @@
 .nv .si{width:14px; height:14px; display:block; flex:none}
 .nv .btn2{height:var(--ctl); padding:0 var(--s4); border-radius:var(--r-pill); border:0; background:var(--t1); color:var(--tile); font:inherit; font-weight:500; cursor:pointer; align-self:flex-start; justify-self:start; white-space:nowrap; transition:opacity .15s, transform .1s, background .15s}
 .nv .btn2:hover{opacity:.86}
+:root[data-theme="dark"] .nv .btn2:not(.ghost){background:#D9DBDF}
 .nv a.btn2{display:inline-flex; align-items:center; justify-content:center; text-decoration:none}
+/* a state word (Off, Starting) is not a number: it reads at title size, not headline size */
+.nv .beta{font-size:var(--fs-micro); font-weight:500; line-height:18px; padding:0 6px; border-radius:var(--r-pill); background:var(--inset); color:var(--t2)}
+.nv .xbig.xstate{font-size:var(--fs-title); line-height:20px; letter-spacing:-.006em}
 .nv .btn2.ghost{background:var(--tile); color:var(--t1); box-shadow:0 0 0 1px var(--hair-2); height:32px; padding:0 14px}
 .nv .btn2.ghost:hover{opacity:1; background:var(--inset)}
 .nv .wait{display:grid; gap:var(--s2); justify-items:start; padding:var(--s2) 0}
 .nv .wait .xbig{color:var(--t1)}
+/* a page with nothing to show yet: one plain card that says what will appear, not a headline on the bare page */
+:is(#insBody,#mapBody,#wifiBody,#remoteBody,#syncBody) > .wait{background:var(--tile); border-radius:var(--r-card); box-shadow:var(--lift); padding:var(--s5); gap:var(--s1)}
+:is(#insBody,#mapBody,#wifiBody,#remoteBody,#syncBody) > .wait .xbig{font-size:var(--fs-title); line-height:20px; letter-spacing:-.006em}
+:is(#insBody,#mapBody,#wifiBody,#remoteBody,#syncBody) > .wait .sub{max-width:620px}
 .nv .nod{display:grid; place-items:center; min-height:96px; text-align:center; padding:var(--s4)}
 
 /* pill columns: the shared chart mark (thin rounded bars on a faint track).
@@ -384,8 +392,8 @@
 .nv .kv > div:first-child{border-top:0}
 .nv .kv .k{color:var(--t2); display:inline-flex; align-items:center; gap:6px; white-space:nowrap}
 .nv .kv .v{text-align:right; min-width:0; overflow:hidden; text-overflow:ellipsis; white-space:nowrap}
-.nv .kv a{color:var(--t1); font-weight:500; text-decoration:underline; text-decoration-color:var(--hair-2); text-underline-offset:3px; border-radius:4px}
-.nv .kv a:hover{text-decoration-color:currentColor}
+.nv .kv a:not(.btn2){color:var(--t1); font-weight:500; text-decoration:underline; text-decoration-color:var(--hair-2); text-underline-offset:3px; border-radius:4px}
+.nv .kv a:not(.btn2):hover{text-decoration-color:currentColor}
 .nv .duo{display:grid; grid-template-columns:minmax(0,1fr) minmax(0,1fr); gap:var(--s5)}
 .nv .duo .xbig{font-size:var(--fs-stat); line-height:28px; letter-spacing:-.025em}
 .nv .duo .k{color:var(--t2); display:flex; justify-content:space-between; gap:var(--s2)}
@@ -425,6 +433,8 @@
 .nv .swarm .far{position:absolute; left:0; top:0; bottom:0; border-right:1px dashed var(--line-2); background:linear-gradient(to right, transparent, color-mix(in srgb, var(--slow) 9%, transparent)); border-radius:8px 0 0 0; pointer-events:none}
 .nv .swarm .far span{position:absolute; left:0; top:0; font-size:var(--fs-micro); line-height:14px; color:var(--t3); white-space:nowrap}
 .nv .swarm .ax{position:absolute; left:0; right:0; bottom:0; height:2px; border-radius:2px; background:var(--track)}
+.nv .swarm:not(:has(.pt))::after{content:"No devices on this band right now."; position:absolute; inset:0 0 2px; display:grid; place-items:center; color:var(--t3); font-size:var(--fs-cap)}
+#wSwarm:not(:has(.pt))::after{content:"No devices on Wi-Fi right now."}
 .nv .pt{position:absolute; width:var(--d,28px); height:var(--d,28px); margin-left:calc(var(--d,28px) / -2); padding:0; border-radius:50%; border:0; background:var(--tile); color:var(--t2); box-shadow:0 0 0 1.5px var(--hair-2); cursor:pointer; display:grid; place-items:center; transition:transform .12s}
 .nv .pt > *{width:14px; height:14px; pointer-events:none}
 .nv .pt.b24{box-shadow:none; outline:1.5px dashed var(--t3); outline-offset:-1px}
@@ -636,7 +646,8 @@
 #v-settings .scol{display:flex; flex-direction:column; gap:var(--s4); min-width:0}
 #v-settings .scol > .card2{flex:none}
 #v-settings .scol > .card2.grow{flex:1 1 auto}
-#v-settings .grow > .kv,#v-settings .grow > .hb2{flex:1; grid-auto-rows:1fr}
+#v-settings .grow > .kv{flex:1; grid-auto-rows:1fr}
+#v-settings .grow > .hb2{align-content:start}
 #v-settings .grow > .nod{flex:1; color:var(--t3)}
 /* rows: label left, value or control right */
 #v-settings .kv > div{min-height:36px; border-radius:4px}
@@ -697,7 +708,7 @@
 #v-radios .a-cov{grid-column:3; grid-row:1}
 #v-radios .a-dev{grid-column:1 / -1}
 #v-radios .bandc{--bc:var(--cat-1)} #v-radios .bandc.b24{--bc:var(--cat-2)}
-#v-radios .bsq{width:28px; height:28px; border-radius:8px; background:color-mix(in srgb, var(--bc) 14%, var(--tile)); color:var(--bc); display:grid; place-items:center; flex:none; margin-right:var(--s1)}
+#v-radios .bsq{width:28px; height:28px; border-radius:8px; background:var(--inset); color:var(--t2); display:grid; place-items:center; flex:none; margin-right:var(--s1)}
 #v-radios .st6{display:grid; grid-template-columns:repeat(3,minmax(0,1fr)); gap:var(--s4) var(--s4)}
 #v-radios .st6 > div{display:grid; gap:2px; min-width:0; border-radius:6px}
 #v-radios .st6 .k,#v-radios .sec > .k{color:var(--t2); font-size:var(--fs-cap); line-height:18px; white-space:nowrap}
@@ -726,7 +737,7 @@
 #v-radios .a-cov .rooms .pc .lb{font-size:var(--fs-micro); letter-spacing:-.02em; height:28px; line-height:14px}
 #v-radios .rooms.fill .pc{grid-template-rows:minmax(96px,1fr) auto auto}
 #v-radios .rooms.fill .pc .trk{height:auto}
-#v-radios .a-cov .btn2{align-self:stretch; width:100%; height:40px}
+#v-radios .a-cov .btn2{height:40px}
 #v-radios .a-cov .inset.xr{padding:10px var(--s3)}
 /* devices */
 #v-radios .dtab{display:grid; grid-template-columns:minmax(200px,1.5fr) 76px minmax(180px,1.3fr) minmax(96px,.7fr) minmax(130px,.9fr) minmax(150px,.8fr); column-gap:var(--s5)}
@@ -743,7 +754,7 @@
 #v-radios .dtab .nm b{font-weight:500; overflow:hidden; text-overflow:ellipsis; white-space:nowrap}
 #v-radios .you{flex:none; font-size:10px; line-height:14px; padding:0 5px; border-radius:999px; background:var(--t1); color:var(--tile); font-weight:600}
 #v-radios .btag{justify-self:start; display:inline-flex; align-items:center; gap:6px; font-size:var(--fs-cap); color:var(--t2); white-space:nowrap}
-#v-radios .btag i{width:8px; height:8px; border-radius:50%; background:var(--cat-1)} #v-radios .btag.b24 i{background:var(--cat-2)}
+#v-radios .btag i{display:none}   /* the band is written out; its colour stays in the chart legends */
 #v-radios .dtab .sg{display:grid; grid-template-columns:minmax(0,1fr) 58px 62px; gap:var(--s3); align-items:center}
 #v-radios .dtab .bar{position:relative; height:6px; border-radius:999px; background:var(--track)}
 #v-radios .dtab .bar b{display:block; height:100%; min-width:3px; border-radius:999px}
@@ -794,7 +805,7 @@
 #v-wifi .a-live .gauge .gbar i{background:var(--tile)}
 #v-wifi .a-live .gauge .mk{box-shadow:0 0 0 3px var(--tile)}
 #v-wifi .a-live .meas{display:grid; grid-template-columns:minmax(0,1fr) auto; gap:var(--s3); align-items:center; flex:none}
-#v-wifi .a-live .meas .btn2{grid-column:1 / -1; justify-self:stretch; height:40px}
+#v-wifi .a-live .meas .btn2{grid-column:1 / -1; justify-self:start; height:40px}
 #v-wifi .a-rooms .rooms{flex:1; margin-top:0; align-items:stretch; grid-template-rows:minmax(0,1fr); --pg:40px}
 #v-wifi .a-rooms .rooms .pc{grid-template-rows:minmax(148px,1fr) auto auto}
 #v-wifi .a-rooms .rooms .pc .trk{height:auto}
@@ -875,6 +886,7 @@
 #v-logs .dtbl > .hd > :first-child{grid-column:1 / span 2}
 #v-logs .dtbl > .hd .dv{grid-column:3 / span 2; text-align:right}
 #v-logs .dtbl > .full{display:block; grid-column:1 / -1; border-top:0}
+#v-logs .dtbl.nosites > .hd > :nth-child(4),#v-logs .dtbl.nosites > div:not(.hd):not(.full) > :nth-child(6){display:none}
 #v-logs .dvt{width:28px; height:28px; border-radius:8px; background:var(--inset); display:grid; place-items:center; color:var(--t2); flex:none}
 #v-logs .dtbl .nm{min-width:0; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; font-weight:500}
 #v-logs button.nm,#v-logs .who button{border:0; background:none; padding:0; font:inherit; color:inherit; cursor:pointer; text-align:left; border-radius:4px}
@@ -916,6 +928,9 @@
 #v-logs .ev .btn2.ghost{height:28px; padding:0 12px; font-size:var(--fs-cap); margin-top:var(--s2); background:none}
 #v-logs .ev .btn2.ghost:hover{background:var(--tile)}
 #v-logs .nod .note{max-width:36ch}
+/* nothing logged yet: the card ends under its message instead of running the full height */
+#v-logs .lg2:has(#eList > .nod):has(.dtbl > .full){align-items:start; height:auto}
+#v-logs .lg2 .nod{place-items:start; text-align:left; min-height:0; padding:var(--s2) 0}
 @container ecard (min-width:680px){
   #v-logs .ev .bd{grid-template-columns:168px minmax(0,1fr)}
   #v-logs .ev .bd > *{grid-column:2} #v-logs .ev .bd > .who{grid-column:1; grid-row:1}
@@ -994,15 +1009,18 @@
 #v-sync .sk .ss{grid-area:st; display:grid; gap:2px; color:var(--t2); font-size:var(--fs-cap); line-height:18px; min-width:0}
 #v-sync .sk .ss .l1{display:flex; align-items:flex-start; gap:6px} #v-sync .sk .ss .l1 .si{margin-top:3px}
 #v-sync .sk .ss small{color:var(--t3)}
-#v-sync .lv{grid-area:lv; font-size:var(--fs-micro); line-height:18px; padding:0 8px; border-radius:var(--r-pill); background:var(--tile); box-shadow:0 0 0 1px var(--hair-2); color:var(--t2); white-space:nowrap; justify-self:end}
-#v-sync .lv-full{color:var(--slow); box-shadow:0 0 0 1px color-mix(in srgb, var(--slow) 45%, transparent)}
+#v-sync .lv{grid-area:lv; font-size:var(--fs-micro); font-weight:500; line-height:20px; padding:0 8px; border-radius:var(--r-pill); background:var(--inset); color:var(--t2); white-space:nowrap; justify-self:end}
+#v-sync .lv-full{color:var(--yellow-t); background:color-mix(in srgb, var(--slow) 16%, var(--tile))}
 #v-sync .a-list .chip.add{align-self:flex-start; box-shadow:none}
 #v-sync .a-list .chip.add.on{border-style:solid; border-color:var(--t2); color:var(--t1); background:none}
 #v-sync .facts{display:grid; gap:var(--s2); padding-top:var(--s3); border-top:1px solid var(--hair)}
 #v-sync .facts p{margin:0; color:var(--t2); font-size:var(--fs-cap); line-height:18px; text-wrap:pretty}
 #v-sync .a-list .nod{justify-items:start; place-items:start; text-align:left; min-height:0; gap:4px}
 #v-sync .a-list .nod b{font-weight:500}
-#v-sync details.adv summary{cursor:pointer; color:var(--t2); font-size:var(--fs-cap); width:max-content}
+#v-sync details.adv summary{cursor:pointer; color:var(--t2); font-size:var(--fs-cap); font-weight:500; width:max-content; list-style:none; display:inline-flex; align-items:center; gap:6px; border-radius:4px}
+#v-sync details.adv summary::-webkit-details-marker{display:none}
+#v-sync details.adv summary::before{content:""; width:6px; height:6px; border-right:1.5px solid currentColor; border-bottom:1.5px solid currentColor; transform:rotate(-45deg); transition:transform .15s; margin-right:2px}
+#v-sync details.adv[open] summary::before{transform:rotate(45deg)}
 #v-sync details.adv summary:focus-visible{outline:2px solid var(--pin); outline-offset:2px; border-radius:4px}
 #v-sync details.adv .kv{margin-top:var(--s2)}
 #v-sync details.adv code{font:12px/18px ui-monospace,SFMono-Regular,Menlo,monospace; color:var(--t1)}
@@ -1024,7 +1042,7 @@
 #v-sync .lvls legend .note{font-weight:400}
 #v-sync .lvl{position:relative; display:grid; gap:4px; align-content:start; padding:var(--s3); border-radius:var(--r-in); background:var(--inset); box-shadow:inset 0 0 0 1px transparent; cursor:pointer; transition:box-shadow .15s}
 #v-sync .lvl:hover{box-shadow:inset 0 0 0 1px var(--hair-2)}
-#v-sync .lvl.on{box-shadow:inset 0 0 0 1.5px var(--t1); background:var(--tile)}
+#v-sync .lvl.on{box-shadow:inset 0 0 0 1.5px var(--pin); background:color-mix(in srgb, var(--pin) 6%, var(--tile))}
 #v-sync .lvl.off{cursor:not-allowed; opacity:.55}
 #v-sync .lvl input{position:absolute; opacity:0; pointer-events:none}
 #v-sync .lvl:has(input:focus-visible){outline:2px solid var(--pin); outline-offset:1px}
@@ -1076,6 +1094,7 @@
   #v-sync .seg2{align-self:stretch} #v-sync .seg2 button{flex:1; height:34px; padding:0 8px}
   #v-sync .acts .btn2{height:40px}
   #v-sync .btn2.ghost.dng{margin-left:0}
+}
 /* ---------- Settings → Remote access (remote.js): a card per way in; setup, progress and state inside it ---------- */
 #v-remote .rtitle{font-size:20px; line-height:28px; font-weight:600; letter-spacing:-.02em; margin:0 0 0 var(--s1)}
 #v-remote .rcols{display:grid; grid-template-columns:minmax(0,1fr) minmax(0,1fr); gap:var(--s4); align-items:start}

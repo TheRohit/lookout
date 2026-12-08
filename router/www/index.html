@@ -7,7 +7,7 @@
 <meta name="theme-color" content="#FFFFFF">
 <title>lookout</title>
 <script>/* rename-shim (one release): move the old nd_* settings to lookout_* */try{for(let i=localStorage.length-1;i>=0;i--){const k=localStorage.key(i);if(k&&k.indexOf('nd_')===0){const n='lookout_'+k.slice(3);if(localStorage.getItem(n)===null)localStorage.setItem(n,localStorage.getItem(k));localStorage.removeItem(k)}}}catch(e){}</script>
-<script>try{document.documentElement.dataset.theme=JSON.parse(localStorage.getItem('lookout_ui')||'{}').theme||(matchMedia('(prefers-color-scheme:dark)').matches?'dark':'light')}catch(e){}</script>
+<script>try{const u=JSON.parse(localStorage.getItem('lookout_ui')||'{}');document.documentElement.dataset.theme=u.theme||(matchMedia('(prefers-color-scheme:dark)').matches?'dark':'light');if(u.design)document.documentElement.setAttribute('data-redesign','')}catch(e){}</script>
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600&display=swap" rel="stylesheet">
 <link href="views.css" rel="stylesheet">
@@ -16,7 +16,7 @@
   color-scheme:light;
   --page:#F4F5F7; --card:#FFFFFF; --soft:#F3F4F7; --hover:#EEF1F6;
   --line:#E9EBEF; --line-2:#D5D9E0;
-  --t1:#212327; --t2:#5B626C; --t3:#70767F;
+  --t1:#212327; --t2:#5B626C; --t3:#676D76;
   --blue:#006FFF; --blue-soft:#E5F0FF; --blue-fill:#BFD9FF;
   --purple:#8E6CF0; --purple-fill:#E4DCFD;
   --green:#38C46A; --green-bar:#7AD69A; --red:#EF5A5A; --yellow:#F2B33D; --cyan:#1DB5C4;
@@ -27,7 +27,7 @@
 }
 :root[data-theme="dark"]{
   color-scheme:dark;
-  --page:#121315; --card:#1B1C1F; --soft:#232428; --hover:#292B30;
+  --page:#0E0F11; --card:#18191C; --soft:#212327; --hover:#26282D;
   --line:#2A2C31; --line-2:#3A3D45;
   --t1:#E8E9EB; --t2:#A9AFB7; --t3:#8A9099;
   --blue:#4A95FF; --blue-soft:rgba(74,149,255,.16); --blue-fill:rgba(74,149,255,.35);
@@ -39,7 +39,7 @@
 *,*::before,*::after{box-sizing:border-box}
 [hidden]{display:none !important}
 html,body{margin:0; height:100%; background:var(--page)}
-body{font-family:var(--font); font-size:13px; line-height:1.4; color:var(--t1); font-variant-numeric:tabular-nums; -webkit-font-smoothing:antialiased; -webkit-text-size-adjust:100%; overflow:hidden}
+body{font-family:var(--font); font-size:13px; line-height:1.4; color:var(--t1); -webkit-font-smoothing:antialiased; -webkit-text-size-adjust:100%; overflow:hidden}
 button,input{font:inherit; color:inherit}
 button{-webkit-tap-highlight-color:transparent; touch-action:manipulation}
 :focus-visible{outline:2px solid var(--blue); outline-offset:2px}
@@ -49,7 +49,7 @@ button{-webkit-tap-highlight-color:transparent; touch-action:manipulation}
 /* ---------- top bar ---------- */
 .top{display:flex; align-items:stretch; min-height:48px; background:var(--card); border-bottom:1px solid var(--line); padding:env(safe-area-inset-top,0px) var(--sar) 0 var(--sal)}
 .logo{margin:0; padding:0 16px; align-self:center; font:600 6.4px/1.02 ui-monospace,SFMono-Regular,Menlo,Consolas,monospace; color:var(--t1); white-space:pre; letter-spacing:0; user-select:none}
-.logo.big{padding:0; margin:0 0 18px; font-size:11px; line-height:1.05; color:var(--blue); text-align:left}
+.logo.big{padding:0; margin:0 0 18px; font-size:11px; line-height:1.05; color:var(--t1); text-align:left}
 .brand{flex:1; min-width:0; display:flex; align-items:center; justify-content:center; color:var(--t3); font-weight:600; letter-spacing:.01em; white-space:nowrap; overflow:hidden}
 .tright{display:flex; align-items:center; gap:8px; padding:0 12px; margin-left:auto}
 .iconbtn{width:32px; height:32px; border-radius:50%; border:0; background:none; color:var(--t2); display:grid; place-items:center; cursor:pointer; flex:none}
@@ -81,8 +81,10 @@ main{overflow:auto; min-height:0; min-width:0; overscroll-behavior:contain; padd
 .card{background:var(--card); border:1px solid var(--line); border-radius:10px; min-width:0}
 .pad{padding:14px 16px}
 .muted{color:var(--t2)} .dim{color:var(--t3)} .blue{color:var(--blue)} .green{color:var(--green-t)} .red{color:var(--red-t)} .yellow{color:var(--yellow-t)}
-.small{font-size:12px} .nowrap{white-space:nowrap} .brk{overflow-wrap:anywhere} .mono{font-family:ui-monospace,SFMono-Regular,Menlo,Consolas,monospace; font-size:11.5px}
+.small{font-size:12px} .nowrap{white-space:nowrap} .brk{overflow-wrap:anywhere} .mono{font-family:ui-monospace,SFMono-Regular,Menlo,Consolas,monospace; font-size:11px}
 .grow{flex:1}
+/* tabular figures only where numbers line up or tick; in Inter they also widen every hyphen */
+.tnum,.dstats b,.clist li em,.fgroup label span,td.r,#log td:first-child{font-variant-numeric:tabular-nums}
 a.lnk{color:var(--blue); text-decoration:none; cursor:pointer} a.lnk:hover{text-decoration:underline}
 .linkbtn{border:0; background:none; padding:0; cursor:pointer; color:inherit; display:inline-flex; align-items:center; gap:2px; border-radius:4px}
 .linkbtn:hover{color:var(--blue)}
@@ -93,14 +95,13 @@ svg.brand{stroke:none; display:block} img.bimg{display:block; border-radius:4px}
 .seg button{border:0; background:none; height:26px; padding:0 10px; border-radius:6px; cursor:pointer; color:var(--t2); white-space:nowrap}
 .seg button:hover{color:var(--t1)}
 .seg button.on{background:var(--card); color:var(--blue); box-shadow:0 0 0 1px var(--line)}
-.btn{height:32px; padding:0 14px; border-radius:8px; border:1px solid var(--line-2); background:var(--card); cursor:pointer; font-weight:500; white-space:nowrap; display:inline-flex; align-items:center; justify-content:center; gap:6px; text-decoration:none; color:var(--t1)}
+.btn{height:32px; padding:0 14px; border-radius:999px; border:1px solid var(--line-2); background:var(--card); cursor:pointer; font-weight:500; white-space:nowrap; display:inline-flex; align-items:center; justify-content:center; gap:6px; text-decoration:none; color:var(--t1)}
 .btn:hover{background:var(--hover)}
-.btn.pri{background:var(--blue); color:#fff; border-color:var(--blue)} .btn.pri:hover{filter:brightness(1.08)}
-:root[data-theme="dark"] .btn.pri{background:#1F6FE5; border-color:#1F6FE5}
+.btn.pri{background:var(--t1); color:var(--card); border-color:var(--t1)} .btn.pri:hover{background:var(--t1); opacity:.86}
 .btn.dng{color:var(--red-t)}
 .btn.dngf{background:#D23535; border-color:#D23535; color:#fff} .btn.dngf:hover{filter:brightness(1.08); background:#D23535}
 .btn[disabled],.btn[aria-disabled=true]{opacity:.6; cursor:default}
-.tag{display:inline-flex; align-items:center; height:20px; padding:0 7px; border-radius:5px; font-size:11.5px; font-weight:500; background:var(--soft); color:var(--t2); white-space:nowrap; vertical-align:middle}
+.tag{display:inline-flex; align-items:center; height:20px; padding:0 7px; border-radius:5px; font-size:12px; font-weight:500; background:var(--soft); color:var(--t2); white-space:nowrap; vertical-align:middle}
 .tag.b{background:var(--blue-soft); color:var(--blue)}
 .tag.red{background:rgba(239,90,90,.14); color:var(--red-t)} .tag.yel{background:rgba(242,179,61,.18); color:var(--yellow-t)}
 
@@ -127,8 +128,8 @@ input[type=checkbox]{accent-color:var(--blue); margin:0; width:15px; height:15px
 .search input::placeholder{color:var(--t3); opacity:1}
 .search svg{width:14px; height:14px; fill:none; stroke:currentColor; stroke-width:2; flex:none}
 .fgroup{border-bottom:1px solid var(--line); padding:10px 12px}
-.fgroup h4{margin:0 0 4px; font-size:12.5px; font-weight:500}
-.fgroup label{display:flex; align-items:center; gap:8px; min-height:28px; padding:3px 0; cursor:pointer; font-size:12.5px}
+.fgroup h4{margin:0 0 4px; font-size:13px; font-weight:500}
+.fgroup label{display:flex; align-items:center; gap:8px; min-height:28px; padding:3px 0; cursor:pointer; font-size:13px}
 .fgroup label span{color:var(--t3); margin-left:auto; padding-left:8px}
 .clist{list-style:none; margin:0; padding:4px 0}
 .clist li{display:flex; align-items:center; gap:8px; min-height:36px; padding:6px 12px; cursor:pointer}
@@ -139,11 +140,11 @@ input[type=checkbox]{accent-color:var(--blue); margin:0; width:15px; height:15px
 .clist li .st.off{background:var(--t3)} .clist li .st.blk{background:var(--red)}
 .clist li .ic{width:16px; height:16px; color:var(--t2); flex:none}
 .clist li b{font-weight:400; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; min-width:0}
-.you{flex:none; font-style:normal; font-size:10.5px; font-weight:600; line-height:1; padding:3px 6px; border-radius:999px; background:var(--blue); color:#fff}
+.you{flex:none; font-style:normal; font-size:11px; font-weight:600; line-height:1; padding:3px 6px; border-radius:999px; background:var(--blue); color:#fff}
 .clist li.me{box-shadow:inset 3px 0 0 var(--blue)}
 .tag.blu{background:rgba(0,111,255,.14); color:var(--blue)}
 .node.me rect{stroke:var(--blue); stroke-width:2}
-.clist li em{margin-left:auto; font-style:normal; color:var(--t3); font-size:11.5px; white-space:nowrap; padding-left:6px}
+.clist li em{margin-left:auto; font-style:normal; color:var(--t3); font-size:12px; white-space:nowrap; padding-left:6px}
 .clist li.offl b{color:var(--t2)}
 .clist li.empty-li{color:var(--t3); cursor:default; background:none}
 .clist li .chev{display:none; width:14px; height:14px; fill:none; stroke:var(--t3); stroke-width:2; flex:none}
@@ -154,16 +155,16 @@ input[type=checkbox]{accent-color:var(--blue); margin:0; width:15px; height:15px
 .dtitle > div{min-width:0}
 .bigico{width:48px; height:48px; border-radius:12px; background:var(--soft); display:grid; place-items:center; color:var(--t2); flex:none}
 .dtitle h2{margin:0; font-size:17px; line-height:1.25; font-weight:600; overflow-wrap:anywhere}
-.dtitle p{margin:3px 0 0; color:var(--t3); font-size:12.5px}
+.dtitle p{margin:3px 0 0; color:var(--t3); font-size:13px}
 .dstats{display:grid; grid-template-columns:repeat(4,auto); gap:10px 24px}
-.dstats span{color:var(--t3); font-size:11.5px; white-space:nowrap}
+.dstats span{color:var(--t3); font-size:12px; white-space:nowrap}
 .dstats b{display:block; color:var(--t1); font-size:15px; font-weight:600; margin-top:2px}
 .dstats b.yellow{color:var(--yellow-t)}
 .path{display:flex; align-items:flex-start; gap:8px; padding:16px 18px 14px}
 .hop{display:flex; flex-direction:column; align-items:center; text-align:center; font-size:12px; color:var(--t3); min-width:0; flex:0 1 auto}
 .hop .hi{width:20px; height:20px; color:var(--t3); flex:none}
 .hop .hx{min-width:0; max-width:100%}
-.hop b{display:block; color:var(--t1); font-weight:500; font-size:12.5px; margin-top:6px; white-space:nowrap; overflow:hidden; text-overflow:ellipsis}
+.hop b{display:block; color:var(--t1); font-weight:500; font-size:13px; margin-top:6px; white-space:nowrap; overflow:hidden; text-overflow:ellipsis}
 .hop span{display:block; white-space:nowrap; overflow:hidden; text-overflow:ellipsis}
 .wire{flex:1 1 24px; min-width:24px; height:0; border-top:1.5px solid var(--green); margin-top:10px; position:relative}
 .wire span{position:absolute; bottom:4px; left:50%; transform:translateX(-50%); font-size:11px; color:var(--green-t); white-space:nowrap}
@@ -187,7 +188,7 @@ input[type=checkbox]{accent-color:var(--blue); margin:0; width:15px; height:15px
 .uchip{display:flex; align-items:center; gap:10px; min-width:0; padding:4px 0}
 .uchip>div{min-width:0; display:flex; flex-direction:column}
 .uchip b{font-weight:500; white-space:nowrap; overflow:hidden; text-overflow:ellipsis}
-.uchip>div>span{display:flex; align-items:center; gap:5px; font-size:11.5px; color:var(--t3); white-space:nowrap; overflow:hidden; text-overflow:ellipsis}
+.uchip>div>span{display:flex; align-items:center; gap:5px; font-size:12px; color:var(--t3); white-space:nowrap; overflow:hidden; text-overflow:ellipsis}
 .uchip.on>div>span{color:var(--t2)}
 .uchip .ud{width:6px; height:6px; border-radius:50%; background:var(--green); flex:none}
 .upad{margin:12px 14px 0} .unote{margin:10px 14px 12px}
@@ -215,8 +216,8 @@ input[type=checkbox]{accent-color:var(--blue); margin:0; width:15px; height:15px
 .tabsx button.on{color:var(--blue); background:var(--blue-soft)}
 .tblwrap{overflow-x:auto; -webkit-overflow-scrolling:touch}
 table{border-collapse:collapse; width:100%}
-th{font-weight:400; color:var(--t2); font-size:12.5px; text-align:left; padding:9px 12px; border-bottom:1px solid var(--line); white-space:nowrap}
-td{padding:8px 12px; border-bottom:1px solid var(--line); font-size:12.5px; vertical-align:middle}
+th{font-weight:400; color:var(--t2); font-size:13px; text-align:left; padding:9px 12px; border-bottom:1px solid var(--line); white-space:nowrap}
+td{padding:8px 12px; border-bottom:1px solid var(--line); font-size:13px; vertical-align:middle}
 th:first-child,td:first-child{padding-left:16px} th:last-child,td:last-child{padding-right:16px}
 tbody tr:last-child td{border-bottom:0}
 td.r,th.r{text-align:right}
@@ -232,7 +233,7 @@ td.r,th.r{text-align:right}
 #topoBox{padding:16px; overflow:hidden}
 svg.topo{display:block}
 .node rect{fill:var(--card); stroke:var(--line-2)}
-.node .nt{fill:var(--t1); font-size:12px; font-family:var(--font); font-weight:500} .node .ns{fill:var(--t3); font-size:10.5px; font-family:var(--font)}
+.node .nt{fill:var(--t1); font-size:12px; font-family:var(--font); font-weight:500} .node .ns{fill:var(--t3); font-size:11px; font-family:var(--font)}
 .node svg.li{color:var(--t2)}
 .node[data-dev]{cursor:pointer} .node[data-dev]:hover rect{stroke:var(--blue)}
 .node:focus{outline:none} .node:focus-visible rect{stroke:var(--blue); stroke-width:2}
@@ -247,14 +248,15 @@ svg.topo{display:block}
 .toast{position:fixed; left:50%; bottom:calc(24px + var(--sab)); transform:translate(-50%,20px); opacity:0; background:var(--t1); color:var(--card); padding:10px 14px; border-radius:9px; z-index:95; transition:opacity .2s, transform .2s; pointer-events:none; width:max-content; max-width:calc(100vw - 32px); text-align:center}
 .toast.show{opacity:1; transform:translate(-50%,0)} .toast.bad{background:#D23535; color:#fff}
 .keybox{position:fixed; inset:0; background:var(--shade); display:grid; place-items:center; z-index:90; padding:16px}
-.keycard{width:min(380px,100%); display:grid; gap:10px; box-shadow:0 12px 40px rgba(0,0,0,.18)}
+.keycard{width:min(380px,100%); display:grid; gap:12px; padding:24px; border-radius:20px; box-shadow:0 12px 40px rgba(0,0,0,.18)}
+.keycard .btn,.dlgc .btn{height:36px}
 .keycard h2,.dlgc h2{margin:0; font-size:16px; font-weight:600}
 .keycard p,.dlgc p{margin:0}
-.field{height:38px; width:100%; border-radius:8px; border:1px solid var(--line-2); padding:0 12px; background:var(--card); color:var(--t1)}
+.field{height:38px; width:100%; border-radius:10px; border:1px solid var(--line-2); padding:0 12px; background:var(--card); color:var(--t1)}
 .field:focus{outline:2px solid var(--blue); outline-offset:-1px; border-color:transparent}
 dialog{border:0; padding:0; background:none; color:inherit; width:min(400px,calc(100vw - 32px)); max-height:calc(100dvh - 32px); overflow:visible}
 dialog::backdrop{background:var(--shade)}
-.dlgc{display:grid; gap:10px; padding:18px; box-shadow:0 12px 40px rgba(0,0,0,.18)}
+.dlgc{display:grid; gap:10px; padding:20px; border-radius:20px; box-shadow:0 12px 40px rgba(0,0,0,.18)}
 .dlgc p{overflow-wrap:anywhere}
 .dlgb{display:flex; justify-content:flex-end; gap:8px; margin-top:6px}
 .dlgb .btn{min-width:84px}
@@ -270,10 +272,33 @@ dialog::backdrop{background:var(--shade)}
 #v-clients .btn:not(.pri):not(.dngf){border-color:transparent; background:var(--soft)}
 #v-clients .btn:not(.pri):not(.dngf):not([disabled]):hover{box-shadow:0 0 0 1px var(--line-2)}
 #v-clients .search{height:36px; padding:0 12px}
-#v-clients .tabsx{gap:8px; padding:14px 16px 6px}
+/* device detail cards: one 20px inset, like every other card */
+#v-clients .dhead,#v-clients .path{padding:20px}
+#v-clients .hhead{padding:16px 20px 0}
+#v-clients :is(.ulikely,.upad){margin-left:20px; margin-right:20px}
+#v-clients .ugrid{padding:12px 20px 0}
+#v-clients .unote{margin:10px 20px 16px}
+#v-clients .appsrow{padding:10px 20px 16px}
+#v-clients .detail :is(th,td):first-child{padding-left:20px} #v-clients .detail :is(th,td):last-child{padding-right:20px}
+#v-clients .detail .btns{padding:12px 20px 16px}
+#v-clients .detail .health{margin:6px 20px 0}
+#v-clients .tabsx{gap:8px; padding:16px 20px 6px}
 #v-clients .tabsx button{height:32px; padding:0 14px; border-radius:999px; background:var(--soft); font-weight:500}
 #v-clients .tabsx button.on{background:var(--t1); color:var(--card)}
 #topoBox{padding:20px}
+/* Live connections: destination takes the slack; Type, Port and Data stay narrow and right-aligned; Data hides when no row has bytes */
+#v-flows th:nth-child(1){width:96px} #v-flows th:nth-child(4){width:72px} #v-flows th:nth-child(5){width:64px} #v-flows th:nth-child(6){width:88px}
+#v-flows .nodata :is(th,td):nth-child(6){display:none}
+@media (max-width:600px){
+  #v-flows .tblwrap table{min-width:0; table-layout:fixed}
+  #v-flows :is(th,td):nth-child(n+5){display:none}
+  #v-flows th:nth-child(1){width:76px} #v-flows th:nth-child(2){width:36%} #v-flows th:nth-child(4){width:64px}
+  #v-flows :is(th,td):nth-child(4){text-align:right; padding-right:12px}
+  #v-flows td{white-space:nowrap; overflow:hidden; text-overflow:ellipsis}
+  #v-flows th:first-child,#v-flows td:first-child{padding-left:12px} #v-flows :is(th,td){padding-left:8px; padding-right:8px}
+  #v-flows td .linkbtn,#v-flows td .inl{display:inline; min-height:0}
+  #v-flows td .inl svg,#v-flows td .inl img{display:inline-block; vertical-align:-2px; margin-right:6px}
+}
 #v-topo .vh .chipx{background:var(--card); box-shadow:var(--lift)}
 
 /* ---------- responsive ---------- */
@@ -289,7 +314,7 @@ dialog::backdrop{background:var(--shade)}
   .body{grid-template-columns:minmax(0,1fr); grid-template-rows:minmax(0,1fr) auto}
   .rail{order:2; flex-direction:row; align-items:stretch; gap:0; border-right:0; border-top:1px solid var(--line); padding:4px max(4px,var(--sar)) calc(4px + var(--sab)) max(4px,var(--sal))}
   .rail button{flex:1 1 0; width:auto; min-width:0; height:48px; display:flex; flex-direction:column; align-items:center; justify-content:center; gap:3px; padding:0}
-  .rail button span{display:block; font-size:10px; line-height:12px; max-width:100%; overflow:hidden; text-overflow:ellipsis; white-space:nowrap}
+  .rail button span{display:block; font-size:10px; line-height:12px; letter-spacing:-.02em; max-width:100%; overflow:hidden; text-overflow:ellipsis; white-space:nowrap}
   .rail button.on,.rail button:hover{background:none}
   .rail .sp{display:none}
   .rail button::after{display:none}
@@ -327,6 +352,14 @@ dialog::backdrop{background:var(--shade)}
 @media (prefers-reduced-motion:reduce){
   *,*::before,*::after{animation:none !important; transition:none !important; scroll-behavior:auto !important}
 }
+
+/* ---------- New design (Settings → This browser → New design, beta): data-redesign on <html> ----------
+   Tighter radius scale (card 14 > inset 10 > control 8) and no hairline under every key/value row. */
+[data-redesign] .nv{--r-card:14px; --r-in:10px; --r-ctl:8px}
+[data-redesign] .card,[data-redesign] :is(#v-clients,#v-topo,#v-flows) .card,[data-redesign] .keycard,[data-redesign] .dlgc{border-radius:14px}
+[data-redesign] .nv .kv > div,[data-redesign] .nv .hb2 > div{border-top:0}
+[data-redesign] .nv .kv > div{min-height:36px}
+[data-redesign] #v-remote .kv{max-width:560px}
 </style>
 </head>
 <body>
@@ -580,7 +613,7 @@ dialog::backdrop{background:var(--shade)}
           <div class="card2 grow">
             <div class="th"><h2>Blocked devices</h2><span class="note" id="bNote"></span></div>
             <ul class="rows" id="bList"></ul>
-            <div class="nod" id="bNone" hidden>None</div>
+            <div class="nod" id="bNone" hidden>No devices are blocked. Block one from its page in Devices.</div>
           </div>
           <div class="card2" id="sSetup">
             <div class="th"><h2>Setup</h2><span class="note" tabindex="0" data-tip="Each change opens the setup wizard at that step, with your current settings. Nothing changes until you apply on its Review step.">Opens the setup wizard</span></div>
@@ -596,6 +629,7 @@ dialog::backdrop{background:var(--shade)}
             <div class="th"><h2>This browser</h2></div>
             <div class="kv ctl">
               <div><span class="k">Theme</span><span class="v"><span class="seg2" id="thSeg" role="group" aria-label="Theme"><button data-th="light" aria-pressed="false">Light</button><button data-th="dark" aria-pressed="false">Dark</button></span></span></div>
+              <div><span class="k" id="dsK" tabindex="0" data-tip="Try the quieter design: tighter corners and fewer divider lines. Only this browser changes.">New design <span class="beta">Beta</span></span><span class="v"><label class="sw"><input type="checkbox" id="dsOn" role="switch" aria-labelledby="dsK"><i aria-hidden="true"></i></label></span></div>
               <div><span class="k" tabindex="0" data-tip="This browser stays signed in for a year. Sign out on shared computers.">Access key</span><span class="v"><span>Signed in for a year</span><button class="btn2 ghost" id="signout">Sign out</button></span></div>
             </div>
           </div>
