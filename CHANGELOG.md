@@ -3,7 +3,7 @@
 All notable changes to lookout. Versions follow `packaging/VERSION`; the packages are
 `<version>-r<release>`.
 
-## 0.9.0: first public preview (unreleased)
+## 0.9.0: first public preview (2026-12-08)
 
 lookout used to be a dashboard for one ISP router. This release runs it on OpenWrt 24.10 and
 25.12 in general, detects what each router can do, and keeps the original router working as a
