@@ -7,7 +7,7 @@
 <meta name="theme-color" content="#FFFFFF">
 <title>lookout</title>
 <script>/* rename-shim (one release): move the old nd_* settings to lookout_* */try{for(let i=localStorage.length-1;i>=0;i--){const k=localStorage.key(i);if(k&&k.indexOf('nd_')===0){const n='lookout_'+k.slice(3);if(localStorage.getItem(n)===null)localStorage.setItem(n,localStorage.getItem(k));localStorage.removeItem(k)}}}catch(e){}</script>
-<script>try{document.documentElement.dataset.theme=JSON.parse(localStorage.getItem('lookout_ui')||'{}').theme||(matchMedia('(prefers-color-scheme:dark)').matches?'dark':'light')}catch(e){}</script>
+<script>try{const u=JSON.parse(localStorage.getItem('lookout_ui')||'{}');document.documentElement.dataset.theme=u.theme||(matchMedia('(prefers-color-scheme:dark)').matches?'dark':'light');if(u.design)document.documentElement.setAttribute('data-redesign','')}catch(e){}</script>
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600&display=swap" rel="stylesheet">
 <link href="views.css" rel="stylesheet">
@@ -16,10 +16,10 @@
   color-scheme:light;
   --page:#F4F5F7; --card:#FFFFFF; --soft:#F3F4F7; --hover:#EEF1F6;
   --line:#E9EBEF; --line-2:#D5D9E0;
-  --t1:#212327; --t2:#5B626C; --t3:#70767F;
+  --t1:#212327; --t2:#5B626C; --t3:#676D76;
   --blue:#006FFF; --blue-soft:#E5F0FF; --blue-fill:#BFD9FF;
   --purple:#8E6CF0; --purple-fill:#E4DCFD;
-  --green:#38C46A; --green-bar:#7AD69A; --red:#EF5A5A; --yellow:#F2B33D; --cyan:#1DB5C4;
+  --green:#38C46A; --green-bar:#7AD69A; --red:#E5484D; --yellow:#F2B33D; --cyan:#1DB5C4;
   --green-t:#1A8544; --red-t:#D23535; --yellow-t:#96610F;
   --shade:rgba(15,17,21,.45);
   --font:"Inter",system-ui,-apple-system,"Segoe UI",Roboto,sans-serif;
@@ -27,19 +27,19 @@
 }
 :root[data-theme="dark"]{
   color-scheme:dark;
-  --page:#121315; --card:#1B1C1F; --soft:#232428; --hover:#292B30;
+  --page:#0E0F11; --card:#18191C; --soft:#212327; --hover:#26282D;
   --line:#2A2C31; --line-2:#3A3D45;
   --t1:#E8E9EB; --t2:#A9AFB7; --t3:#8A9099;
   --blue:#4A95FF; --blue-soft:rgba(74,149,255,.16); --blue-fill:rgba(74,149,255,.35);
   --purple:#A285FF; --purple-fill:rgba(162,133,255,.28);
-  --green:#3FD072; --green-bar:#2E9E57;
+  --green:#3FD072; --green-bar:#2E9E57; --red:#FF6B6B;
   --green-t:#4FD883; --red-t:#FF7F7F; --yellow-t:#F2B33D;
   --shade:rgba(0,0,0,.6);
 }
 *,*::before,*::after{box-sizing:border-box}
 [hidden]{display:none !important}
 html,body{margin:0; height:100%; background:var(--page)}
-body{font-family:var(--font); font-size:13px; line-height:1.4; color:var(--t1); font-variant-numeric:tabular-nums; -webkit-font-smoothing:antialiased; -webkit-text-size-adjust:100%; overflow:hidden}
+body{font-family:var(--font); font-size:13px; line-height:1.4; color:var(--t1); -webkit-font-smoothing:antialiased; -webkit-text-size-adjust:100%; overflow:hidden}
 button,input{font:inherit; color:inherit}
 button{-webkit-tap-highlight-color:transparent; touch-action:manipulation}
 :focus-visible{outline:2px solid var(--blue); outline-offset:2px}
@@ -49,7 +49,7 @@ button{-webkit-tap-highlight-color:transparent; touch-action:manipulation}
 /* ---------- top bar ---------- */
 .top{display:flex; align-items:stretch; min-height:48px; background:var(--card); border-bottom:1px solid var(--line); padding:env(safe-area-inset-top,0px) var(--sar) 0 var(--sal)}
 .logo{margin:0; padding:0 16px; align-self:center; font:600 6.4px/1.02 ui-monospace,SFMono-Regular,Menlo,Consolas,monospace; color:var(--t1); white-space:pre; letter-spacing:0; user-select:none}
-.logo.big{padding:0; margin:0 0 18px; font-size:11px; line-height:1.05; color:var(--blue); text-align:left}
+.logo.big{padding:0; margin:0 0 18px; font-size:11px; line-height:1.05; color:var(--t1); text-align:left}
 .brand{flex:1; min-width:0; display:flex; align-items:center; justify-content:center; color:var(--t3); font-weight:600; letter-spacing:.01em; white-space:nowrap; overflow:hidden}
 .tright{display:flex; align-items:center; gap:8px; padding:0 12px; margin-left:auto}
 .iconbtn{width:32px; height:32px; border-radius:50%; border:0; background:none; color:var(--t2); display:grid; place-items:center; cursor:pointer; flex:none}
@@ -75,14 +75,18 @@ nd-r{transition:filter .15s}
 .rail button.off:not(.on){opacity:.45}
 .rail svg{width:20px; height:20px; fill:none; stroke:currentColor; stroke-width:1.5; stroke-linecap:round; stroke-linejoin:round}
 .rail .sp{flex:1}
+.rail .more{display:none}
 .rail button:hover::after,.rail button:focus-visible::after{content:attr(data-tip); position:absolute; left:46px; top:50%; transform:translateY(-50%); background:var(--t1); color:var(--card); padding:5px 8px; border-radius:6px; font-size:12px; white-space:nowrap; z-index:40; pointer-events:none}
 main{overflow:auto; min-height:0; min-width:0; overscroll-behavior:contain; padding-right:var(--sar)}
 .view{display:none; padding:14px; gap:12px; min-width:0} .view.on{display:grid}
 .card{background:var(--card); border:1px solid var(--line); border-radius:10px; min-width:0}
 .pad{padding:14px 16px}
 .muted{color:var(--t2)} .dim{color:var(--t3)} .blue{color:var(--blue)} .green{color:var(--green-t)} .red{color:var(--red-t)} .yellow{color:var(--yellow-t)}
-.small{font-size:12px} .nowrap{white-space:nowrap} .brk{overflow-wrap:anywhere} .mono{font-family:ui-monospace,SFMono-Regular,Menlo,Consolas,monospace; font-size:11.5px}
+.small{font-size:12px} .nowrap{white-space:nowrap} .brk{overflow-wrap:anywhere} .mono{font-family:ui-monospace,SFMono-Regular,Menlo,Consolas,monospace; font-size:11px}
 .grow{flex:1}
+p,.sub,.note,.small{text-wrap:pretty}
+/* tabular figures only where numbers line up or tick; in Inter they also widen every hyphen */
+.tnum,.dstats b,.clist li em,.fgroup label span,td.r,#log td:first-child,.hop span{font-variant-numeric:tabular-nums}
 a.lnk{color:var(--blue); text-decoration:none; cursor:pointer} a.lnk:hover{text-decoration:underline}
 .linkbtn{border:0; background:none; padding:0; cursor:pointer; color:inherit; display:inline-flex; align-items:center; gap:2px; border-radius:4px}
 .linkbtn:hover{color:var(--blue)}
@@ -93,14 +97,14 @@ svg.brand{stroke:none; display:block} img.bimg{display:block; border-radius:4px}
 .seg button{border:0; background:none; height:26px; padding:0 10px; border-radius:6px; cursor:pointer; color:var(--t2); white-space:nowrap}
 .seg button:hover{color:var(--t1)}
 .seg button.on{background:var(--card); color:var(--blue); box-shadow:0 0 0 1px var(--line)}
-.btn{height:32px; padding:0 14px; border-radius:8px; border:1px solid var(--line-2); background:var(--card); cursor:pointer; font-weight:500; white-space:nowrap; display:inline-flex; align-items:center; justify-content:center; gap:6px; text-decoration:none; color:var(--t1)}
+.btn{height:32px; padding:0 14px; border-radius:999px; border:1px solid var(--line-2); background:var(--card); cursor:pointer; font-weight:500; white-space:nowrap; display:inline-flex; align-items:center; justify-content:center; gap:6px; text-decoration:none; color:var(--t1)}
 .btn:hover{background:var(--hover)}
-.btn.pri{background:var(--blue); color:#fff; border-color:var(--blue)} .btn.pri:hover{filter:brightness(1.08)}
-:root[data-theme="dark"] .btn.pri{background:#1F6FE5; border-color:#1F6FE5}
+.btn.pri{height:36px; background:var(--t1); color:var(--card); border-color:var(--t1)} .btn.pri:hover{background:var(--t1); opacity:.86}
 .btn.dng{color:var(--red-t)}
 .btn.dngf{background:#D23535; border-color:#D23535; color:#fff} .btn.dngf:hover{filter:brightness(1.08); background:#D23535}
-.btn[disabled],.btn[aria-disabled=true]{opacity:.6; cursor:default}
-.tag{display:inline-flex; align-items:center; height:20px; padding:0 7px; border-radius:5px; font-size:11.5px; font-weight:500; background:var(--soft); color:var(--t2); white-space:nowrap; vertical-align:middle}
+.btn[disabled],.btn[aria-disabled=true]{opacity:.45; cursor:default}
+.btn:not([disabled]):not([aria-disabled=true]):active{transform:scale(.98)}
+.tag{display:inline-flex; align-items:center; height:20px; padding:0 7px; border-radius:5px; font-size:12px; font-weight:500; background:var(--soft); color:var(--t2); white-space:nowrap; vertical-align:middle}
 .tag.b{background:var(--blue-soft); color:var(--blue)}
 .tag.red{background:rgba(239,90,90,.14); color:var(--red-t)} .tag.yel{background:rgba(242,179,61,.18); color:var(--yellow-t)}
 
@@ -109,12 +113,12 @@ input[type=checkbox]{accent-color:var(--blue); margin:0; width:15px; height:15px
 .fa-d{fill:var(--blue-fill); opacity:.55} .ln-d{fill:none; stroke:var(--blue); stroke-width:1.4; stroke-linejoin:round; vector-effect:non-scaling-stroke}
 .ln-g{fill:none; stroke:var(--green); stroke-width:1.4; stroke-linejoin:round; vector-effect:non-scaling-stroke}
 .atile{display:grid; place-items:center; border-radius:9px; overflow:hidden; flex:none}
-.atile.bd,:root[data-theme="dark"] .atile{box-shadow:inset 0 0 0 1px var(--line-2)}
+.atile{box-shadow:inset 0 0 0 1px rgba(128,128,128,.22)}
 .atile.mini{width:16px; height:16px; border-radius:4px}
 .atile .ltr{color:var(--t1); font-weight:700} .atile .ltr.c{color:#fff; letter-spacing:-.02em}
 
 /* ---------- clients ---------- */
-#v-clients{grid-template-columns:230px 250px minmax(0,1fr); height:100%; padding:0; gap:0}
+#v-clients{grid-template-columns:208px 272px minmax(0,1fr); height:100%; padding:0; gap:0}
 .pane{background:var(--card); border-right:1px solid var(--line); height:100%; overflow:auto; min-width:0}
 .pane .ph{display:flex; align-items:center; gap:8px; min-height:44px; padding:6px 12px; border-bottom:1px solid var(--line); position:sticky; top:0; background:var(--card); z-index:2}
 .pane .ph b{font-weight:500}
@@ -125,10 +129,10 @@ input[type=checkbox]{accent-color:var(--blue); margin:0; width:15px; height:15px
 .search:focus-within{box-shadow:0 0 0 2px var(--blue)}
 .search input{appearance:none; -webkit-appearance:none; border:0; background:none; outline:0; padding:0; flex:1; min-width:0; height:100%; color:var(--t1)}
 .search input::placeholder{color:var(--t3); opacity:1}
-.search svg{width:14px; height:14px; fill:none; stroke:currentColor; stroke-width:2; flex:none}
+.search svg{width:14px; height:14px; fill:none; stroke:currentColor; stroke-width:1.5; flex:none}
 .fgroup{border-bottom:1px solid var(--line); padding:10px 12px}
-.fgroup h4{margin:0 0 4px; font-size:12.5px; font-weight:500}
-.fgroup label{display:flex; align-items:center; gap:8px; min-height:28px; padding:3px 0; cursor:pointer; font-size:12.5px}
+.fgroup h4{margin:0 0 4px; font-size:13px; font-weight:500}
+.fgroup label{display:flex; align-items:center; gap:8px; min-height:28px; padding:3px 0; cursor:pointer; font-size:13px}
 .fgroup label span{color:var(--t3); margin-left:auto; padding-left:8px}
 .clist{list-style:none; margin:0; padding:4px 0}
 .clist li{display:flex; align-items:center; gap:8px; min-height:36px; padding:6px 12px; cursor:pointer}
@@ -139,14 +143,21 @@ input[type=checkbox]{accent-color:var(--blue); margin:0; width:15px; height:15px
 .clist li .st.off{background:var(--t3)} .clist li .st.blk{background:var(--red)}
 .clist li .ic{width:16px; height:16px; color:var(--t2); flex:none}
 .clist li b{font-weight:400; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; min-width:0}
-.you{flex:none; font-style:normal; font-size:10.5px; font-weight:600; line-height:1; padding:3px 6px; border-radius:999px; background:var(--blue); color:#fff}
+.you{flex:none; font-style:normal; font-size:11px; font-weight:600; line-height:1; padding:3px 6px; border-radius:999px; background:var(--t1); color:var(--card)}
 .clist li.me{box-shadow:inset 3px 0 0 var(--blue)}
 .tag.blu{background:rgba(0,111,255,.14); color:var(--blue)}
 .node.me rect{stroke:var(--blue); stroke-width:2}
-.clist li em{margin-left:auto; font-style:normal; color:var(--t3); font-size:11.5px; white-space:nowrap; padding-left:6px}
+.clist li em{margin-left:auto; font-style:normal; color:var(--t3); font-size:12px; white-space:nowrap; padding-left:6px}
 .clist li.offl b{color:var(--t2)}
 .clist li.empty-li{color:var(--t3); cursor:default; background:none}
-.clist li .chev{display:none; width:14px; height:14px; fill:none; stroke:var(--t3); stroke-width:2; flex:none}
+#v-clients.nodev .fgroup label{opacity:.5}
+#v-clients .btn.dng:not([disabled]){background:var(--card); box-shadow:0 0 0 1px var(--line-2); color:var(--red-t)}
+#v-clients .btn.dng:not([disabled]):hover{background:var(--hover)}
+#v-clients .hhead .chipx{background:none; padding:0 4px; height:auto; color:var(--t2)}
+.arr{width:12px; height:12px; display:inline-block; vertical-align:-1px; margin-right:2px; fill:none; stroke:currentColor; stroke-width:1.5; stroke-linecap:round; stroke-linejoin:round}
+.hax{display:flex; justify-content:space-between; margin:4px 20px 0; font-size:11px; color:var(--t3)}
+.dnone{max-width:720px; display:grid; gap:4px} .dnone b{font-size:14px; font-weight:600} .dnone p{margin:0; color:var(--t2); max-width:520px}
+.clist li .chev{display:none; width:14px; height:14px; fill:none; stroke:var(--t3); stroke-width:1.5; flex:none}
 .detail{overflow:auto; height:100%; padding:12px; display:grid; gap:12px; align-content:start; min-width:0; container-type:inline-size}
 .dback{display:none}
 .dhead{display:flex; flex-wrap:wrap; align-items:center; justify-content:space-between; gap:14px 24px; padding:14px 16px}
@@ -154,17 +165,17 @@ input[type=checkbox]{accent-color:var(--blue); margin:0; width:15px; height:15px
 .dtitle > div{min-width:0}
 .bigico{width:48px; height:48px; border-radius:12px; background:var(--soft); display:grid; place-items:center; color:var(--t2); flex:none}
 .dtitle h2{margin:0; font-size:17px; line-height:1.25; font-weight:600; overflow-wrap:anywhere}
-.dtitle p{margin:3px 0 0; color:var(--t3); font-size:12.5px}
+.dtitle p{margin:3px 0 0; color:var(--t3); font-size:13px}
 .dstats{display:grid; grid-template-columns:repeat(4,auto); gap:10px 24px}
-.dstats span{color:var(--t3); font-size:11.5px; white-space:nowrap}
+.dstats span{color:var(--t3); font-size:12px; white-space:nowrap}
 .dstats b{display:block; color:var(--t1); font-size:15px; font-weight:600; margin-top:2px}
 .dstats b.yellow{color:var(--yellow-t)}
 .path{display:flex; align-items:flex-start; gap:8px; padding:16px 18px 14px}
 .hop{display:flex; flex-direction:column; align-items:center; text-align:center; font-size:12px; color:var(--t3); min-width:0; flex:0 1 auto}
 .hop .hi{width:20px; height:20px; color:var(--t3); flex:none}
 .hop .hx{min-width:0; max-width:100%}
-.hop b{display:block; color:var(--t1); font-weight:500; font-size:12.5px; margin-top:6px; white-space:nowrap; overflow:hidden; text-overflow:ellipsis}
-.hop span{display:block; white-space:nowrap; overflow:hidden; text-overflow:ellipsis}
+.hop b{display:block; color:var(--t1); font-weight:500; font-size:13px; margin-top:6px; white-space:nowrap; overflow:hidden; text-overflow:ellipsis}
+.hop span{display:block; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; margin-top:2px}
 .wire{flex:1 1 24px; min-width:24px; height:0; border-top:1.5px solid var(--green); margin-top:10px; position:relative}
 .wire span{position:absolute; bottom:4px; left:50%; transform:translateX(-50%); font-size:11px; color:var(--green-t); white-space:nowrap}
 .wire.dash{border-top:1.5px dashed var(--line-2)} .wire.dash span{color:var(--t2)}
@@ -182,12 +193,12 @@ input[type=checkbox]{accent-color:var(--blue); margin:0; width:15px; height:15px
 .hhead b{font-weight:500; margin-right:6px}
 .atile.md{width:28px; height:28px; border-radius:7px}
 .atile.soft{background:var(--soft); color:var(--t2)} .atile.soft svg{stroke:currentColor; fill:none; stroke-width:1.7}
-.ulikely{display:flex; align-items:center; gap:10px; margin:10px 14px 0; font-size:13px}
+.ulikely{display:flex; align-items:center; gap:10px; margin:10px 14px 0; font-size:14px; font-weight:500}
 .ugrid{display:grid; grid-template-columns:repeat(auto-fill,minmax(178px,1fr)); gap:8px; padding:12px 14px 0}
 .uchip{display:flex; align-items:center; gap:10px; min-width:0; padding:4px 0}
-.uchip>div{min-width:0; display:flex; flex-direction:column}
+.uchip>div{min-width:0; display:flex; flex-direction:column; gap:2px}
 .uchip b{font-weight:500; white-space:nowrap; overflow:hidden; text-overflow:ellipsis}
-.uchip>div>span{display:flex; align-items:center; gap:5px; font-size:11.5px; color:var(--t3); white-space:nowrap; overflow:hidden; text-overflow:ellipsis}
+.uchip>div>span{display:flex; align-items:center; gap:5px; font-size:12px; color:var(--t3); white-space:nowrap; overflow:hidden; text-overflow:ellipsis}
 .uchip.on>div>span{color:var(--t2)}
 .uchip .ud{width:6px; height:6px; border-radius:50%; background:var(--green); flex:none}
 .upad{margin:12px 14px 0} .unote{margin:10px 14px 12px}
@@ -215,10 +226,11 @@ input[type=checkbox]{accent-color:var(--blue); margin:0; width:15px; height:15px
 .tabsx button.on{color:var(--blue); background:var(--blue-soft)}
 .tblwrap{overflow-x:auto; -webkit-overflow-scrolling:touch}
 table{border-collapse:collapse; width:100%}
-th{font-weight:400; color:var(--t2); font-size:12.5px; text-align:left; padding:9px 12px; border-bottom:1px solid var(--line); white-space:nowrap}
-td{padding:8px 12px; border-bottom:1px solid var(--line); font-size:12.5px; vertical-align:middle}
+th{font-weight:400; color:var(--t2); font-size:13px; text-align:left; padding:9px 12px; border-bottom:1px solid var(--line); white-space:nowrap}
+td{padding:8px 12px; border-bottom:1px solid var(--line); font-size:13px; vertical-align:middle}
 th:first-child,td:first-child{padding-left:16px} th:last-child,td:last-child{padding-right:16px}
 tbody tr:last-child td{border-bottom:0}
+table:has(> tbody > tr:only-child > td[colspan]) > thead{display:none}   /* one message row: no column headers over it */
 td.r,th.r{text-align:right}
 .t-wide{min-width:640px} .t-mid{min-width:600px}
 .warn{display:inline-block; width:14px; height:14px; margin-right:6px; vertical-align:-2px; fill:none; stroke:var(--yellow-t); stroke-width:1.8; stroke-linejoin:round; stroke-linecap:round}
@@ -229,10 +241,11 @@ td.r,th.r{text-align:right}
 .vh{display:flex; flex-wrap:wrap; align-items:baseline; gap:4px 10px; min-height:26px}
 .vh h1{font-size:16px; font-weight:500; margin:0}
 .vh .leg{display:flex; flex-wrap:wrap; gap:6px; margin-left:auto; align-self:center}
+@media (max-width:600px){ .vh .leg{gap:8px; margin:8px 0 4px} }   /* phone: the legend wraps under the title with room to breathe */
 #topoBox{padding:16px; overflow:hidden}
 svg.topo{display:block}
 .node rect{fill:var(--card); stroke:var(--line-2)}
-.node .nt{fill:var(--t1); font-size:12px; font-family:var(--font); font-weight:500} .node .ns{fill:var(--t3); font-size:10.5px; font-family:var(--font)}
+.node .nt{fill:var(--t1); font-size:12px; font-family:var(--font); font-weight:500} .node .ns{fill:var(--t3); font-size:11px; font-family:var(--font)}
 .node svg.li{color:var(--t2)}
 .node[data-dev]{cursor:pointer} .node[data-dev]:hover rect{stroke:var(--blue)}
 .node:focus{outline:none} .node:focus-visible rect{stroke:var(--blue); stroke-width:2}
@@ -247,14 +260,15 @@ svg.topo{display:block}
 .toast{position:fixed; left:50%; bottom:calc(24px + var(--sab)); transform:translate(-50%,20px); opacity:0; background:var(--t1); color:var(--card); padding:10px 14px; border-radius:9px; z-index:95; transition:opacity .2s, transform .2s; pointer-events:none; width:max-content; max-width:calc(100vw - 32px); text-align:center}
 .toast.show{opacity:1; transform:translate(-50%,0)} .toast.bad{background:#D23535; color:#fff}
 .keybox{position:fixed; inset:0; background:var(--shade); display:grid; place-items:center; z-index:90; padding:16px}
-.keycard{width:min(380px,100%); display:grid; gap:10px; box-shadow:0 12px 40px rgba(0,0,0,.18)}
+.keycard{width:min(380px,100%); display:grid; gap:12px; padding:24px; border-radius:20px; box-shadow:0 12px 40px rgba(0,0,0,.18)}
+.keycard .btn,.dlgc .btn{height:36px}
 .keycard h2,.dlgc h2{margin:0; font-size:16px; font-weight:600}
 .keycard p,.dlgc p{margin:0}
-.field{height:38px; width:100%; border-radius:8px; border:1px solid var(--line-2); padding:0 12px; background:var(--card); color:var(--t1)}
+.field{height:38px; width:100%; border-radius:10px; border:1px solid var(--line-2); padding:0 12px; background:var(--card); color:var(--t1)}
 .field:focus{outline:2px solid var(--blue); outline-offset:-1px; border-color:transparent}
 dialog{border:0; padding:0; background:none; color:inherit; width:min(400px,calc(100vw - 32px)); max-height:calc(100dvh - 32px); overflow:visible}
 dialog::backdrop{background:var(--shade)}
-.dlgc{display:grid; gap:10px; padding:18px; box-shadow:0 12px 40px rgba(0,0,0,.18)}
+.dlgc{display:grid; gap:10px; padding:20px; border-radius:20px; box-shadow:0 12px 40px rgba(0,0,0,.18)}
 .dlgc p{overflow-wrap:anywhere}
 .dlgb{display:flex; justify-content:flex-end; gap:8px; margin-top:6px}
 .dlgb .btn{min-width:84px}
@@ -265,20 +279,46 @@ dialog::backdrop{background:var(--shade)}
 :is(#v-clients,#v-topo,#v-flows) .card{border:0; border-radius:20px; box-shadow:var(--lift)}
 :is(#v-topo,#v-flows){padding:16px; gap:16px}
 :is(#v-topo,#v-flows) .vh h1{font-weight:600}
-@media (min-width:761px){ :is(#v-topo,#v-flows){padding:16px 24px 40px} #v-clients .detail{padding:16px 24px 40px 16px; gap:16px} }
+@media (min-width:761px){ :is(#v-topo,#v-flows){padding:16px 24px 40px} #v-clients .detail{padding:16px 24px 40px; gap:16px} }
 :is(#v-clients,#v-topo,#v-flows) :is(.btn,.tag,.chipx,.search){border-radius:999px}
 #v-clients .btn:not(.pri):not(.dngf){border-color:transparent; background:var(--soft)}
 #v-clients .btn:not(.pri):not(.dngf):not([disabled]):hover{box-shadow:0 0 0 1px var(--line-2)}
 #v-clients .search{height:36px; padding:0 12px}
-#v-clients .tabsx{gap:8px; padding:14px 16px 6px}
-#v-clients .tabsx button{height:32px; padding:0 14px; border-radius:999px; background:var(--soft); font-weight:500}
-#v-clients .tabsx button.on{background:var(--t1); color:var(--card)}
+/* device detail cards: one 20px inset, like every other card */
+#v-clients .dhead,#v-clients .path{padding:20px}
+#v-clients .hhead{padding:16px 20px 0}
+#v-clients :is(.ulikely,.upad){margin-left:20px; margin-right:20px}
+#v-clients .ugrid{padding:12px 20px 0}
+#v-clients .unote{margin:10px 20px 16px}
+#v-clients .appsrow{padding:10px 20px 16px}
+#v-clients .detail :is(th,td):first-child{padding-left:20px} #v-clients .detail :is(th,td):last-child{padding-right:20px}
+#v-clients .detail .btns{padding:12px 20px 16px}
+#v-clients .detail .health{margin:6px 20px 0}
+#v-clients .tabsx{gap:8px; padding:16px 20px 6px}
+#v-clients .tabsx button{height:32px; padding:0 14px; border-radius:999px; background:none; color:var(--t2); font-weight:500}
+#v-clients .tabsx button:hover{background:var(--soft); color:var(--t1)}
+#v-clients .tabsx button.on{background:var(--soft); color:var(--t1); font-weight:600}   /* a quiet fill, so the selected tab never looks like the primary button below it */
 #topoBox{padding:20px}
+/* Live connections: destination takes the slack; Type, Port and Data stay narrow and right-aligned; Data hides when no row has bytes */
+#v-flows th:nth-child(1){width:96px} #v-flows th:nth-child(4){width:72px} #v-flows th:nth-child(5){width:64px} #v-flows th:nth-child(6){width:88px}
+#v-flows .nodata :is(th,td):nth-child(6){display:none}
+@media (max-width:600px){
+  #v-flows .tblwrap table{min-width:0; table-layout:fixed}
+  #v-flows :is(th,td):nth-child(n+5){display:none}
+  #v-flows :is(th,td):nth-child(4){display:none}
+  #v-flows th:nth-child(1){width:72px} #v-flows th:nth-child(2){width:41%} #v-flows td:first-child{padding-right:4px}
+  #v-flows td:first-child{font-size:11px}
+  #v-flows td{white-space:nowrap; overflow:hidden; text-overflow:ellipsis}
+  #v-flows th:first-child,#v-flows td:first-child{padding-left:12px} #v-flows :is(th,td){padding-left:8px; padding-right:8px}
+  #v-flows td .linkbtn{display:inline-block; max-width:100%; min-height:0; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; vertical-align:middle}
+  #v-flows td .inl{display:inline}
+  #v-flows td .inl svg,#v-flows td .inl img{display:inline-block; vertical-align:-2px; margin-right:6px}
+}
 #v-topo .vh .chipx{background:var(--card); box-shadow:var(--lift)}
 
 /* ---------- responsive ---------- */
 @media (max-width:1100px){
-  #v-clients{grid-template-columns:250px minmax(0,1fr)}
+  #v-clients{grid-template-columns:272px minmax(0,1fr)}
   #fToggle,#fDone{display:inline-flex}
   .pane.filters{display:none}
   #v-clients.fopen .pane.filters{display:block}
@@ -289,7 +329,7 @@ dialog::backdrop{background:var(--shade)}
   .body{grid-template-columns:minmax(0,1fr); grid-template-rows:minmax(0,1fr) auto}
   .rail{order:2; flex-direction:row; align-items:stretch; gap:0; border-right:0; border-top:1px solid var(--line); padding:4px max(4px,var(--sar)) calc(4px + var(--sab)) max(4px,var(--sal))}
   .rail button{flex:1 1 0; width:auto; min-width:0; height:48px; display:flex; flex-direction:column; align-items:center; justify-content:center; gap:3px; padding:0}
-  .rail button span{display:block; font-size:10px; line-height:12px; max-width:100%; overflow:hidden; text-overflow:ellipsis; white-space:nowrap}
+  .rail button span{display:block; font-size:10px; line-height:12px; letter-spacing:-.02em; max-width:100%; overflow:hidden; text-overflow:ellipsis; white-space:nowrap}
   .rail button.on,.rail button:hover{background:none}
   .rail .sp{display:none}
   .rail button::after{display:none}
@@ -302,7 +342,7 @@ dialog::backdrop{background:var(--shade)}
   #v-clients.showd .pane{display:none !important}
   #v-clients.showd .detail{display:grid}
   .dback{display:inline-flex; justify-self:start; height:36px; padding:0 10px 0 4px; margin:-4px 0; color:var(--blue); font-weight:500}
-  .dback svg{width:18px; height:18px; fill:none; stroke:currentColor; stroke-width:2}
+  .dback svg{width:18px; height:18px; fill:none; stroke:currentColor; stroke-width:1.5}
   .clist li .chev{display:block}
   .clist li.sel{background:none}
   .toast{bottom:calc(72px + var(--sab))}
@@ -327,7 +367,115 @@ dialog::backdrop{background:var(--shade)}
 @media (prefers-reduced-motion:reduce){
   *,*::before,*::after{animation:none !important; transition:none !important; scroll-behavior:auto !important}
 }
+
+/* ---------- New design: the shared layer is design.css; page-specific New design rules follow ---------- */
+
+/* phone: five tabs (Home, Insights, Radios, Devices, More); More opens the other five above the bar */
+@media (max-width:600px){
+  [data-redesign] .rail button span{font-size:11px; letter-spacing:0}
+  [data-redesign] .rail .more{display:flex}
+  [data-redesign] .rail button:is([data-view=map],[data-view=topo],[data-view=flows],[data-view=logs],[data-view=settings]){display:none}
+  [data-redesign] .rail.open{flex-wrap:wrap; position:relative; z-index:30; border-radius:14px 14px 0 0; box-shadow:0 0 0 100vmax var(--shade)}
+  [data-redesign] .rail.open > button{flex:1 1 20%}   /* the five tabs keep their own row under the sheet */
+  [data-redesign] .rail.open button:is([data-view=map],[data-view=topo],[data-view=flows],[data-view=logs],[data-view=settings]){display:flex; order:-1; flex:1 1 20%; height:60px}
+  [data-redesign] .rail.open::after{content:""; order:-1; flex:1 1 100%; height:1px; margin:4px 0; background:var(--line)}
+}
+/* Devices on the newer pages' parts: filters and list are cards on the page, rows are rounded, selection is a quiet fill */
+@media (min-width:601px){
+  [data-redesign] #v-clients{padding:16px 24px 24px; gap:16px}
+  [data-redesign] #v-clients .pane{border:0; border-radius:14px; box-shadow:var(--lift); background:var(--card); height:auto; max-height:100%; align-self:start}   /* ends under its rows, scrolls when long */
+  [data-redesign] #v-clients .detail{padding:1px 1px 24px; margin-top:-1px}   /* 1px so card rings aren't clipped, pulled back so tops line up */
+}
+[data-redesign] #v-clients .pane .ph{border-bottom:0; min-height:52px; padding:12px 16px 4px; border-radius:14px 14px 0 0}
+[data-redesign] #v-clients .pane .ph b{font-size:14px; font-weight:600}
+[data-redesign] #v-clients .fgroup{border-bottom:0; padding:8px 16px}
+[data-redesign] #v-clients .fgroup h4{font-size:12px; font-weight:500; color:var(--t3); margin-bottom:2px}
+[data-redesign] #v-clients .search{margin:4px 12px 8px; border-radius:999px}
+[data-redesign] #v-clients .clist{padding:0 8px 8px}
+[data-redesign] #v-clients .clist li{border-radius:10px; padding:6px 8px}
+[data-redesign] #v-clients .clist li:hover{background:var(--soft)}
+[data-redesign] #v-clients .clist li.sel{background:var(--hover)} [data-redesign] #v-clients .clist li.sel b{font-weight:600}
+[data-redesign] #v-clients .clist li.me{box-shadow:none}
+[data-redesign] #v-clients .detail th{font-size:11px; color:var(--t3)}
+@media (max-width:600px){
+  [data-redesign] #v-clients{padding:12px; gap:12px}
+  [data-redesign] #v-clients .pane{border:0; border-radius:14px; box-shadow:var(--lift); background:var(--card)}
+  [data-redesign] #v-clients .detail{padding:0}
+  [data-redesign] #v-clients .clist li.sel{background:none} [data-redesign] #v-clients .clist li.sel b{font-weight:400}
+}
+/* New design, Settings (after t3code's settings page): one readable column of sections. Each section is a title
+   outside its card, then one card of rows split by hairlines; a row is its label with a muted description under it,
+   and the value or control on the right. A sticky section index sits beside the column on wide screens. */
+[data-redesign] #v-settings .col{grid-template-columns:168px minmax(0,720px); justify-content:center; column-gap:48px; row-gap:0; padding-top:24px}
+[data-redesign] #v-settings .scol.scol{display:contents}   /* beats the 1100/760 px column rules in views.css */
+[data-redesign] #sRouter{order:1} [data-redesign] #sRes{order:2} [data-redesign] #sAd{order:3} [data-redesign] #sAllow{order:4}
+[data-redesign] #sBlk{order:5} [data-redesign] #sRec{order:6} [data-redesign] #sRemoteC{order:7} [data-redesign] #sSetup{order:8} [data-redesign] #sBrowser{order:9}
+[data-redesign] #v-settings .scol > .card2,[data-redesign] #v-settings #sBrowser{grid-column:2; position:relative; margin:68px 0 0; padding:0 16px; gap:0;
+  background:var(--tile); border-radius:12px; box-shadow:0 0 0 1px var(--hair), 0 1px 2px rgba(0,0,0,.04); scroll-margin-top:64px}
+[data-redesign] #v-settings #sRouter{margin-top:40px}
+[data-redesign] #v-settings :is(#sRes,#sAllow){margin-top:44px}   /* a part of the section above: 16px gap, smaller title */
+[data-redesign] #v-settings :is(#sRes,#sAllow) > .th{min-height:20px}
+[data-redesign] #v-settings :is(#sRes,#sAllow) > .th h2{font-size:13px; color:var(--t2)}
+[data-redesign] #v-settings .card2 > .th{position:absolute; left:16px; right:16px; bottom:calc(100% + 8px); min-height:28px}
+[data-redesign] #v-settings .card2 > .th h2{font-size:15px; line-height:20px}
+/* rows */
+[data-redesign] #v-settings .kv > div,[data-redesign] #v-settings .kv.ctl > div{display:grid; grid-template-columns:minmax(0,1fr) auto; align-items:center; column-gap:32px; row-gap:2px;
+  min-height:44px; padding:10px 0; border-top:1px solid var(--hair); border-radius:0}
+[data-redesign] #v-settings .kv .btn2.ghost{height:32px}
+[data-redesign] #v-settings .kv > div:first-child{border-top:0}
+[data-redesign] #v-settings .grow > .kv{grid-auto-rows:auto}   /* rows as tall as their own text */
+[data-redesign] #v-settings .kv > div > .k{grid-column:1; color:var(--t1); font-weight:500; white-space:normal}
+[data-redesign] #v-settings .kv > div > .v{grid-column:2; grid-row:1 / span 2; color:var(--t1); font-weight:500; font-variant-numeric:tabular-nums}
+[data-redesign] #v-settings .kv .v .dimv{font-weight:400}
+[data-redesign] #v-settings .kv .v .swst{display:none}   /* the switch already says on or off */
+[data-redesign] #v-settings .kv .v a:not(.btn2){color:var(--t1)}
+[data-redesign] #v-settings .kv > div[data-tip]::after,[data-redesign] #v-settings .kv .k[data-tip]::after{content:attr(data-tip); grid-column:1; grid-row:2; font-size:12px; line-height:17px; font-weight:400; color:var(--t3); text-wrap:pretty}
+[data-redesign] #v-settings .kv > div:not([data-tip]) > .k{grid-row:1 / span 2}   /* no description: centre the label on the value */
+[data-redesign] #v-settings .kv > div[data-tip] > .k{align-self:end} [data-redesign] #v-settings .kv > div[data-tip]::after{align-self:start}
+[data-redesign] #v-settings .kv .k[data-tip]{display:block} [data-redesign] #v-settings .kv .k[data-tip]::after{display:block; margin-top:2px}
+[data-redesign] #v-settings .kv > div:focus-visible,[data-redesign] #v-settings .kv .k:focus-visible{outline:none}
+[data-redesign] #v-settings .hb2 > div{padding:12px 0; row-gap:8px; border-top:0; border-radius:0}   /* bars, no hairlines: a line under each bar read double */
+[data-redesign] #v-settings .hb2 .bar{height:4px}
+:root[data-redesign][data-theme="dark"] #v-settings .hb2 .bar{background:var(--inset)}
+[data-redesign] #v-settings .hb2 .k{font-weight:500}
+[data-redesign] #v-settings #sBrowser .kv{grid-template-columns:minmax(0,1fr)} [data-redesign] #v-settings #sBrowser .kv > div + div{border-top:1px solid var(--hair)}
+/* ad blocker: the switch sits by the title, so the big Off/Starting word goes; its line reads as the section description */
+[data-redesign] #v-settings #sAdTop:not(:empty){padding:12px 0}
+[data-redesign] #v-settings #sAdTop .xbig.xstate{display:none}
+[data-redesign] #v-settings #sAdTop .sub{margin:0; color:var(--t2)}
+[data-redesign] #v-settings #sAdTop:not(:empty) + #sAdKv > div:first-child{border-top:1px solid var(--hair)}
+[data-redesign] #v-settings #sAd > .red2:not(:empty){padding:12px 0; border-top:1px solid var(--hair)}
+[data-redesign] #v-settings #sAd > .note{padding:2px 0 14px}
+[data-redesign] #v-settings .allowf{padding:12px 0}
+[data-redesign] #v-settings #sAllow .rows > li:first-child{border-top:1px solid var(--hair)}
+[data-redesign] #v-settings .rows > li{min-height:0; padding:10px 0}
+[data-redesign] #v-settings .nod{padding:12px 0}
+[data-redesign] #v-settings #allowNone{border-top:1px solid var(--hair)}
+[data-redesign] #v-settings #allowErr:not(:empty){padding-bottom:12px; margin-top:-4px}
+[data-redesign] #v-settings .capnote{padding:12px 0}
+/* section index */
+[data-redesign] #v-settings .sidx{display:flex; flex-direction:column; gap:2px; grid-column:1; grid-row:1 / span 9; align-self:start; position:sticky; top:24px; margin-top:4px}
+[data-redesign] #v-settings .sidx a{display:flex; align-items:center; height:32px; padding:0 12px; border-radius:8px; color:var(--t2); text-decoration:none; font-weight:500}
+[data-redesign] #v-settings .sidx a:hover{background:var(--hover); color:var(--t1)}
+[data-redesign] #v-settings .sidx a.on{background:var(--tile); color:var(--t1); box-shadow:0 0 0 1px var(--hair)}
+[data-redesign] #v-settings .sidx a:focus-visible{outline:2px solid var(--pin); outline-offset:-2px}
+@media (max-width:1000px){
+  [data-redesign] #v-settings .col{grid-template-columns:minmax(0,720px)}
+  [data-redesign] #v-settings .sidx{display:none}
+  [data-redesign] #v-settings .scol > .card2,[data-redesign] #v-settings #sBrowser{grid-column:1}
+}
+@media (max-width:600px){
+  [data-redesign] #v-settings .col{padding-top:8px}
+  [data-redesign] #v-settings .kv > div,[data-redesign] #v-settings .kv.ctl > div{column-gap:16px}
+  /* a row with a description stacks: label, description, then its value or control under them, as t3code does on narrow rows */
+  [data-redesign] #v-settings .kv > div:is([data-tip], :has(> .k[data-tip])):not(:has(> .v > .sw), [data-k="dns"]) > .v{grid-column:1 / -1; grid-row:3; justify-content:flex-start; margin-top:8px}
+  [data-redesign] #v-settings .kv > div:is([data-tip], :has(> .k[data-tip])):not(:has(> .v > .sw), [data-k="dns"]) > .k{grid-column:1 / -1}
+  [data-redesign] #v-settings .kv > div[data-tip]:not([data-k="dns"])::after{grid-column:1 / -1}
+  [data-redesign] #v-settings .kv .btn2.ghost{height:36px}
+  [data-redesign] #v-settings .kv .v .btn2.ghost:first-child{margin-left:0}
+}
 </style>
+<link href="design.css" rel="stylesheet">
 </head>
 <body>
 <div class="app" id="app">
@@ -357,6 +505,7 @@ dialog::backdrop{background:var(--shade)}
       <button data-view="logs" data-tip="Logs" aria-label="Logs"><svg viewBox="0 0 24 24"><rect x="5" y="3" width="14" height="18" rx="1.5"/><path d="M8.5 8h7M8.5 12h7M8.5 16h4"/></svg><span aria-hidden="true">Logs</span></button>
       <div class="sp"></div>
       <button data-view="settings" data-tip="Settings" aria-label="Settings"><svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="3"/><path d="M12 2.5v3M12 18.5v3M2.5 12h3M18.5 12h3M5.3 5.3l2.1 2.1M16.6 16.6l2.1 2.1M5.3 18.7l2.1-2.1M16.6 7.4l2.1-2.1"/></svg><span aria-hidden="true">Settings</span></button>
+      <button class="more" id="navMore" aria-expanded="false" aria-label="More sections"><svg viewBox="0 0 24 24"><circle cx="5" cy="12" r="1.3"/><circle cx="12" cy="12" r="1.3"/><circle cx="19" cy="12" r="1.3"/></svg><span aria-hidden="true">More</span></button>
     </nav>
 
     <main id="main">
@@ -461,11 +610,11 @@ dialog::backdrop{background:var(--shade)}
         <div id="mapBody" style="display:contents"></div>
       </div></section>
       <section class="view nv" id="v-wifi" aria-label="Wi-Fi coverage"><div class="col fw">
-        <div class="fbar"><button class="icbtn" data-go="radios" aria-label="Back to Radios" data-tip="Back to Radios"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="m14.5 6-6 6 6 6"/></svg></button><div class="chips" id="wChips"></div></div>
+        <div class="fbar"><button class="icbtn bk" data-go="radios" aria-label="Back to Radios" data-tip="Back to Radios"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="m14.5 6-6 6 6 6"/></svg></button><div class="chips" id="wChips"></div></div>
         <div id="wifiBody" style="display:contents"></div>
       </div></section>
       <section class="view nv" id="v-remote" aria-labelledby="rTitle"><div class="col fw">
-        <div class="fbar"><button class="icbtn" data-go="settings" aria-label="Back to Settings" data-tip="Back to Settings"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="m14.5 6-6 6 6 6"/></svg></button><h1 class="rtitle" id="rTitle">Remote access</h1></div>
+        <div class="fbar"><button class="icbtn bk" data-go="settings" aria-label="Back to Settings" data-tip="Back to Settings"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="m14.5 6-6 6 6 6"/></svg></button><h1 class="rtitle" id="rTitle">Remote access</h1></div>
         <div id="remoteBody" style="display:contents"></div>
       </div></section>
       <section class="view" id="v-clients" aria-label="Client devices">
@@ -536,13 +685,16 @@ dialog::backdrop{background:var(--shade)}
 
       <!-- SETTINGS -->
       <section class="view nv" id="v-sync" aria-label="Cloud sync"><div class="col fw">
-        <div class="fbar"><button class="icbtn" data-go="settings" aria-label="Back to Settings" data-tip="Back to Settings"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="m14.5 6-6 6 6 6"/></svg></button><h1 class="ytl">Cloud sync</h1></div>
+        <div class="fbar"><button class="icbtn bk" data-go="settings" aria-label="Back to Settings" data-tip="Back to Settings"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="m14.5 6-6 6 6 6"/></svg></button><h1 class="ytl">Cloud sync</h1></div>
         <div id="syncBody" style="display:contents"></div>
       </div></section>
       <section class="view nv" id="v-settings" aria-label="Settings"><div class="col fw">
         <h1 class="sr">Settings</h1>
+        <nav class="sidx" id="sIdx" aria-label="Settings sections">
+          <a href="#sRouter">Router</a><a href="#sAd">Ad blocker</a><a href="#sBlk">Blocked devices</a><a href="#sRec">Recording</a><a href="#sRemoteC">Remote access</a><a href="#sSetup">Setup</a><a href="#sBrowser">This browser</a>
+        </nav>
         <div class="scol c1">
-          <div class="card2">
+          <div class="card2" id="sRouter">
             <div class="th"><h2>Router</h2></div>
             <div id="sWarn" hidden></div>
             <div class="kv" id="sKv"></div>
@@ -551,20 +703,20 @@ dialog::backdrop{background:var(--shade)}
             <div class="th"><h2>Remote access</h2><div class="r"><button class="btn2 ghost" data-go="remote">Manage</button></div></div>
             <div class="kv" id="sRemote"><div><span class="k">Checking…</span><span class="v"></span></div></div>
           </div>
-          <div class="card2 grow">
+          <div class="card2 grow" id="sRes">
             <div class="th"><h2>Resources</h2></div>
             <div class="hb2" id="sBars"></div>
           </div>
         </div>
         <div class="scol c2">
-          <div class="card2">
+          <div class="card2" id="sAd">
             <div class="th"><h2 id="adH2">Ad blocker</h2><div class="r"><label class="sw"><input type="checkbox" id="adOn2" role="switch" aria-labelledby="adH2"><i aria-hidden="true"></i></label></div></div>
             <div id="sAdTop"></div>
             <div class="kv" id="sAdKv"></div>
             <p class="red2" id="sAdMsg" role="alert"></p>
             <p class="note" style="margin:0">Not covered: devices using Private DNS (Android), iCloud Private Relay, or secure DNS in the browser look up names themselves, so their ads aren't blocked.</p>
           </div>
-          <div class="card2 grow">
+          <div class="card2 grow" id="sAllow">
             <div class="th"><h2>Allowed domains</h2><span class="note" id="alNote" tabindex="0" data-tip="These are never blocked. Add one if a site or app stops working."></span></div>
             <form class="allowf" id="allowForm" novalidate><input class="xin" id="allowIn" type="text" inputmode="url" autocapitalize="off" autocomplete="off" spellcheck="false" placeholder="example.com" aria-label="Domain to allow" aria-describedby="allowErr"><button class="btn2" type="submit">Allow</button></form>
             <p class="red2" id="allowErr" role="alert"></p>
@@ -573,14 +725,14 @@ dialog::backdrop{background:var(--shade)}
           </div>
         </div>
         <div class="scol c3">
-          <div class="card2 grow">
+          <div class="card2 grow" id="sRec">
             <div class="th"><h2>Recording</h2></div>
             <div class="kv" id="sData"></div>
           </div>
-          <div class="card2 grow">
+          <div class="card2 grow" id="sBlk">
             <div class="th"><h2>Blocked devices</h2><span class="note" id="bNote"></span></div>
             <ul class="rows" id="bList"></ul>
-            <div class="nod" id="bNone" hidden>None</div>
+            <div class="nod" id="bNone" hidden>No devices are blocked. Block one from its page in Devices.</div>
           </div>
           <div class="card2" id="sSetup">
             <div class="th"><h2>Setup</h2><span class="note" tabindex="0" data-tip="Each change opens the setup wizard at that step, with your current settings. Nothing changes until you apply on its Review step.">Opens the setup wizard</span></div>
@@ -596,6 +748,7 @@ dialog::backdrop{background:var(--shade)}
             <div class="th"><h2>This browser</h2></div>
             <div class="kv ctl">
               <div><span class="k">Theme</span><span class="v"><span class="seg2" id="thSeg" role="group" aria-label="Theme"><button data-th="light" aria-pressed="false">Light</button><button data-th="dark" aria-pressed="false">Dark</button></span></span></div>
+              <div><span class="k" id="dsK" tabindex="0" data-tip="Try the quieter design: tighter corners and fewer divider lines. Only this browser changes.">New design <span class="beta">Beta</span></span><span class="v"><label class="sw"><input type="checkbox" id="dsOn" role="switch" aria-labelledby="dsK"><i aria-hidden="true"></i></label></span></div>
               <div><span class="k" tabindex="0" data-tip="This browser stays signed in for a year. Sign out on shared computers.">Access key</span><span class="v"><span>Signed in for a year</span><button class="btn2 ghost" id="signout">Sign out</button></span></div>
             </div>
           </div>

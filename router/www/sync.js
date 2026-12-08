@@ -123,7 +123,7 @@ function listCard() {
   const S = sinks(), V = obj(Y.v), on = S.filter(s => s.enabled).length;
   const rows = S.map(s => { const [k, t] = status(s), st = obj(s.status), q = st.queued_rows || 0, h = host(s.url);
     return `<button class="sk${s.id === Y.sel ? ' on' : ''}" data-sk="${esc(s.id)}" aria-pressed="${s.id === Y.sel}">
-      <span class="sq">${typeIcon(s.type)}</span>
+      ${sinkTile(s.type, h)}
       <span class="sn"><b>${esc(name(s))}</b><small>${esc(TY(s.type)[1])}${h ? ` on <span class="hn" title="${esc(h)}">${esc(h)}</span>` : ''}</small></span>
       <span class="lv lv-${esc(s.level)}">${esc(LVL(s.level))}</span>
       <span class="ss"><span class="l1">${si(k, 12)}<span>${esc(t)}</span></span>${q ? `<small>${q === 1 ? '1 row' : `${q.toLocaleString()} rows`} waiting to be sent${st.dropped ? `, ${st.dropped.toLocaleString()} dropped while it was behind` : ''}</small>` : ''}</span></button>`; }).join('');
@@ -142,6 +142,14 @@ function listCard() {
       <p>If a destination falls behind, the router keeps up to ${V.queue_mb || 4} MB of rows for it, then drops the oldest.</p>
     </div></div>`;
 }
+// real marks where the destination is a known product (Simple Icons 16.39.0, CC0); a plain line icon otherwise
+const SMARK = {
+  turso: { bg: '#4FF8D2', fg: '#0B1F1A', p: 'm23.31.803-.563-.42-1.11 1.189-.891-1.286-.512.235.704 1.798-.326.35L18.082 0l-.574.284 2.25 4.836-2.108.741h-.05l-1.143-1.359-1.144 1.36H8.687l-1.144-1.36-1.146 1.363H6.36l-2.12-.745L6.491.284 5.919 0l-2.53 2.668-.327-.349.705-1.798-.512-.236-.89 1.287L1.253.382.69.804 2.42 3.69l-.89.939.311 2.375 2.061.787L3.9 8.817H1.947v.444l.755 1.078 1.197.433v6.971l3.057 4.55L7.657 24l1.101-1.606L9.9 24l.999-1.606L12 24l1.102-1.606L14.1 24l1.141-1.606L16.343 24l.701-1.706 3.058-4.55v-6.972l1.196-.433.756-1.078v-.444h-1.952l.003-1.03 2.054-.784.311-2.375-.89-.939zm-8.93 18.718H8.033l.793-1.615.794 1.615.793-1.083.793 1.083.794-1.083.793 1.083.794-1.083.793 1.083.793-1.615.794 1.615zm3.886-7.39-3.3 1.084-.143 3.061-2.827.627-2.826-.627-.142-3.06-3.3-1.085v-1.635l4.266 1.21-.052 4.126h4.109l-.052-4.127 4.266-1.209z' },
+  prometheus: { bg: '#E6522C', fg: '#fff', p: 'M12 0C5.373 0 0 5.372 0 12c0 6.627 5.373 12 12 12s12-5.373 12-12c0-6.628-5.373-12-12-12zm0 22.46c-1.885 0-3.414-1.26-3.414-2.814h6.828c0 1.553-1.528 2.813-3.414 2.813zm5.64-3.745H6.36v-2.046h11.28v2.046zm-.04-3.098H6.391c-.037-.043-.075-.086-.111-.13-1.155-1.401-1.427-2.133-1.69-2.879-.005-.025 1.4.287 2.395.511 0 0 .513.119 1.262.255-.72-.843-1.147-1.915-1.147-3.01 0-2.406 1.845-4.508 1.18-6.207.648.053 1.34 1.367 1.387 3.422.689-.951.977-2.69.977-3.755 0-1.103.727-2.385 1.454-2.429-.648 1.069.168 1.984.894 4.256.272.854.237 2.29.447 3.201.07-1.892.395-4.652 1.595-5.605-.529 1.2.079 2.702.494 3.424.671 1.164 1.078 2.047 1.078 3.716a4.642 4.642 0 01-1.11 2.996c.792-.149 1.34-.283 1.34-.283l2.573-.502s-.374 1.538-1.81 3.019z' },
+};
+const markOf = (t, h) => t === 'metrics' ? SMARK.prometheus : t === 'libsql' && /(^|\.)turso\.(io|tech)$/i.test(h || '') ? SMARK.turso : null;
+const sinkTile = (t, h) => { const m = markOf(t, h);
+  return m ? `<span class="sq bm" style="background:${m.bg}" aria-hidden="true"><svg viewBox="0 0 24 24" width="18" height="18" style="fill:${m.fg}"><path d="${m.p}"/></svg></span>` : `<span class="sq">${typeIcon(t)}</span>`; };
 function typeIcon(t) {
   const p = t === 'webhook' ? '<path d="M9 7a3 3 0 1 1 3 3l-3 5M15 17h-6a3 3 0 1 1-1.5-2.6M15 17a3 3 0 1 0 2.6-1.5L14 10"/>'
     : t === 'metrics' ? '<path d="M4 19V9M9.3 19V5M14.6 19v-7M20 19V7"/>'

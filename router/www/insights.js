@@ -235,7 +235,7 @@ function paint(force) {
   } else
   pcols($('insDays'), D.map((d, i) => { const k = d.st;
     const ev = d.outs.length ? d.outs.slice(0, 2).map(o => OUTK[o[2]] ? OUTK[o[2]](o, odur(o)) : 'Outage').join('<br>') + (d.outs.length > 2 ? `<br>and ${d.outs.length - 2} more` : '') : k === 'slow' ? 'Slow evening' : k === 'ok' ? 'Clean day' : 'No data yet';
-    return { v: k === 'off' || !d.has ? null : (d.peak || 0) / dTop, c: k ? SC[k] : 'var(--off)', gone: k === 'off', ico: k ? SI[k] : SI.ok.replace('class="si"', 'class="si no"'),
+    return { v: k === 'off' || !d.has ? null : (d.peak || 0) / dTop, c: k ? SC[k] : 'var(--off)', gone: k === 'off', ico: k === 'ok' ? SI.ok.replace('class="si"', 'class="si okd"') : k ? SI[k] : SI.ok.replace('class="si"', 'class="si no"'),
       nd: !k, lb: lbl(d.d, i), cur: i === N - 1, tip: `<b>${dlong(d.d)}</b><br>${ev}${d.peak != null && k !== 'off' ? `<br>${d.peakLb} ${Math.round(d.peak)} ms` : ''}` }; }), { thr: SLOW / dTop, thrLb: SLOW + ' ms' });
   if ($('insHrs')) pcols($('insHrs'), M.A.map((a, x) => { const pk = PK.includes(x), loss = M.PN[x] + M.PL[x] ? M.PL[x] / (M.PN[x] + M.PL[x]) : 0;
     return { v: a == null ? null : a / top, c: pk ? 'var(--pin)' : 'var(--pin-soft)', lb: x % 6 === 0 ? hrs(x) : '',
@@ -301,7 +301,8 @@ const draw = () => { if (!I.busy && Date.now() - I.at > 60000) load(); paint(fal
 
 /* ---------- tooltip, menus ---------- */
 const tip = $('xtip');
-const showTip = e => { const t = e.target.closest && e.target.closest('.view.nv [data-tip]'); if (!t || !t.dataset.tip) return; tip.innerHTML = t.dataset.tip; tip.classList.add('on');
+const showTip = e => { const t = e.target.closest && e.target.closest('.view.nv [data-tip]'); if (!t || !t.dataset.tip) return;
+  if (t.closest('[data-redesign] #v-settings .kv')) return;   // New design prints these under the row label instead tip.innerHTML = t.dataset.tip; tip.classList.add('on');
   const r = t.getBoundingClientRect(), w = tip.offsetWidth, vw = document.documentElement.clientWidth || innerWidth; tip.style.left = Math.max(8, Math.min(vw - w - 8, r.left + r.width / 2 - w / 2)) + 'px'; tip.style.top = Math.max(8, r.top - tip.offsetHeight - 8) + 'px'; };
 const hideTip = () => tip.classList.remove('on');
 document.addEventListener('pointerover', showTip); document.addEventListener('focusin', showTip);

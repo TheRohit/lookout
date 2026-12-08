@@ -11,8 +11,8 @@
   --lift-h:0 0 0 1px var(--hair-2), 0 1px 2px rgba(17,24,39,.05), 0 8px 24px -12px rgba(17,24,39,.14);
   --pop:0 0 0 1px var(--hair), 0 12px 32px -8px rgba(17,24,39,.22);
   --track:#EEF0F3; --dot-idle:#E9EBEF;
-  --ok:#2FB65F; --slow:#E8A317; --drop:#E5484D; --off:#B3B9C2;
-  --pin:#3B8BF0; --pin-soft:#BFD8FA;
+  --ok:var(--green); --slow:#E8A317; --drop:var(--red); --off:#B3B9C2;
+  --pin:var(--blue); --pin-soft:#BFD8FA;
   --cat-1:#257de0; --cat-2:#f47230; --cat-3:#00b894; --cat-4:#f2a600; --cat-5:#ee7fac; --cat-o:#B9BEC7;
   --seq-1:#D3E5FD; --seq-2:#9CC5FA; --seq-3:#4F96F2; --seq-4:#1767D6;
   --tip-bg:#1D1F23; --tip-t:#fff;
@@ -27,8 +27,8 @@
   --lift-h:0 0 0 1px var(--hair-2), inset 0 1px 0 rgba(255,255,255,.03);
   --pop:0 0 0 1px var(--hair-2), 0 16px 40px -8px rgba(0,0,0,.7);
   --track:#26282D; --dot-idle:#26282D;
-  --ok:#3FD072; --slow:#F2B33D; --drop:#FF6B6B; --off:#5A6069;
-  --pin:#4C9BFF; --pin-soft:#22416E;
+  --ok:var(--green); --slow:#F2B33D; --drop:var(--red); --off:#5A6069;
+  --pin:var(--blue); --pin-soft:#22416E;
   --cat-1:#338ced; --cat-2:#e76624; --cat-3:#00a888; --cat-4:#d28e05; --cat-5:#e24d8b; --cat-o:#5D636C;
   --seq-1:#1D2C44; --seq-2:#22477F; --seq-3:#2F72D6; --seq-4:#63A6FF;
   --tip-bg:#E8E9EB; --tip-t:#121315;
@@ -46,6 +46,7 @@
 .nv .xpill:active,.nv .btn2:active{transform:scale(.98)}
 .nv .icbtn{position:relative; width:var(--ctl); height:var(--ctl); border-radius:50%; border:0; background:var(--tile); box-shadow:var(--lift); color:var(--t2); display:grid; place-items:center; cursor:pointer; flex:none; transition:box-shadow .15s, color .15s}
 .nv .icbtn svg{width:16px; height:16px; fill:currentColor}
+.nv .icbtn.bk svg{fill:none; stroke:currentColor; stroke-width:1.5; stroke-linecap:round; stroke-linejoin:round}
 .nv .icbtn:hover,.nv .icbtn[aria-expanded="true"]{color:var(--t1); box-shadow:var(--lift-h)}
 .nv .xpill:focus-visible,.nv .icbtn:focus-visible,.nv .btn2:focus-visible,.nv.menu button:focus-visible,.nv [data-tip]:focus-visible{outline:2px solid var(--pin); outline-offset:2px}
 .nv.menu{position:absolute; z-index:50; min-width:200px; background:var(--tile); color:var(--t1); border-radius:14px; box-shadow:var(--pop); padding:var(--s1); display:none; font-size:var(--fs-body); font-family:var(--font)}
@@ -61,12 +62,12 @@
 .nv .hero{display:grid; gap:var(--s2); justify-items:start}
 .nv .num{font-size:var(--fs-hero); line-height:1; font-weight:600; letter-spacing:-.045em; white-space:nowrap}
 .nv .num small{font-size:20px; font-weight:500; color:var(--t2); letter-spacing:-.01em; margin-left:6px}
-.nv .cap{color:var(--t2); font-size:14px; line-height:20px; text-wrap:pretty}
+.nv .cap{color:var(--t2); font-size:14px; line-height:22px; text-wrap:pretty}
 .nv .cap b{color:var(--t1); font-weight:500}
 .nv .cap .dt{color:var(--t3); margin:0 6px}
 .nv .xbig{font-size:var(--fs-head); line-height:32px; font-weight:600; letter-spacing:-.03em}
 .nv .sub{font-size:var(--fs-body); line-height:20px; color:var(--t2); text-wrap:pretty}
-.nv .xstat{display:grid; gap:2px}
+.nv .xstat{display:grid; gap:var(--s1)}
 .nv .note{font-size:var(--fs-cap); line-height:18px; color:var(--t3); text-wrap:pretty}
 .nv .xhero{display:grid; gap:var(--s5); margin:var(--s2) 0}
 
@@ -87,7 +88,7 @@
 .nv .insets{display:grid; grid-template-columns:repeat(3,minmax(0,1fr)); gap:var(--s2)}
 .nv .inset{background:var(--inset); border-radius:var(--r-in); padding:var(--s3); display:grid; gap:var(--s2); align-content:start; min-width:0}
 .nv .inset b{font-weight:500; display:block}
-.nv .inset small{color:var(--t3); font-size:var(--fs-cap); line-height:18px; display:block}
+.nv .inset small{color:var(--t3); font-size:var(--fs-cap); line-height:18px; display:block; margin-top:2px}
 .nv .inset small.q{color:var(--t2)}
 .nv .legend{display:flex; gap:var(--s1) var(--s4); flex-wrap:wrap}
 .nv .lg{display:inline-flex; align-items:center; gap:6px; color:var(--t2); font-size:var(--fs-cap); line-height:18px; white-space:nowrap}
@@ -100,11 +101,20 @@
 .nv .si{width:14px; height:14px; display:block; flex:none}
 .nv .btn2{height:var(--ctl); padding:0 var(--s4); border-radius:var(--r-pill); border:0; background:var(--t1); color:var(--tile); font:inherit; font-weight:500; cursor:pointer; align-self:flex-start; justify-self:start; white-space:nowrap; transition:opacity .15s, transform .1s, background .15s}
 .nv .btn2:hover{opacity:.86}
+:root[data-theme="dark"] .nv .btn2:not(.ghost){background:#D9DBDF}
 .nv a.btn2{display:inline-flex; align-items:center; justify-content:center; text-decoration:none}
+/* a state word (Off, Starting) is not a number: it reads at title size, not headline size */
+.nv .beta{font-size:var(--fs-micro); font-weight:500; line-height:18px; padding:0 6px; border-radius:var(--r-pill); background:var(--inset); color:var(--t2)}
+.nv :is(.num,.xbig,.hrate b,.bn2,.st6 .v,.tile .v,.hb2 .v,.dtab .n,.dtab .lk,.dtab .rt,.lat3){font-variant-numeric:tabular-nums}
+.nv .xbig.xstate{font-size:var(--fs-title); line-height:20px; letter-spacing:-.006em}
 .nv .btn2.ghost{background:var(--tile); color:var(--t1); box-shadow:0 0 0 1px var(--hair-2); height:32px; padding:0 14px}
 .nv .btn2.ghost:hover{opacity:1; background:var(--inset)}
 .nv .wait{display:grid; gap:var(--s2); justify-items:start; padding:var(--s2) 0}
 .nv .wait .xbig{color:var(--t1)}
+/* a page with nothing to show yet: one plain card that says what will appear, not a headline on the bare page */
+:is(#insBody,#mapBody,#wifiBody,#remoteBody,#syncBody) > .wait{background:var(--tile); border-radius:var(--r-card); box-shadow:var(--lift); padding:var(--s5); gap:var(--s1)}
+:is(#insBody,#mapBody,#wifiBody,#remoteBody,#syncBody) > .wait .xbig{font-size:var(--fs-title); line-height:20px; letter-spacing:-.006em}
+:is(#insBody,#mapBody,#wifiBody,#remoteBody,#syncBody) > .wait{max-width:720px}
 .nv .nod{display:grid; place-items:center; min-height:96px; text-align:center; padding:var(--s4)}
 
 /* pill columns: the shared chart mark (thin rounded bars on a faint track).
@@ -148,14 +158,14 @@
 
 /* lists: icon / name / bar / value on one shared grid */
 .nv .xlist{display:grid}
-.nv .xrow{display:grid; grid-template-columns:28px 112px minmax(0,1fr) 60px; column-gap:var(--s3); align-items:center; min-height:40px}
+.nv .xrow{display:grid; grid-template-columns:28px 148px minmax(0,1fr) 60px; column-gap:var(--s3); align-items:center; min-height:40px}
 .nv .xrow .nm{white-space:nowrap; overflow:hidden; text-overflow:ellipsis}
 .nv .xrow .trk{height:8px; border-radius:999px; background:var(--track); overflow:hidden}
 .nv .xrow .trk > b{display:block; height:100%; min-width:3px; border-radius:999px}
 .nv .xrow .v{text-align:right; color:var(--t2); font-size:var(--fs-cap); font-variant-numeric:tabular-nums; white-space:nowrap}
 .nv .seg8{display:flex; gap:2px; height:100%; min-width:3px; border-radius:999px; overflow:hidden}
 .nv .seg8 b{display:block; height:100%; min-width:2px}
-.nv .seg8 b:focus-visible{outline:0; filter:brightness(.82)}
+.nv .seg8 b:focus-visible{outline:2px solid var(--pin); outline-offset:1px}
 .nv .xlist > .legend{min-height:40px; align-content:center; align-items:center}
 .nv .xrow .atile.md{color:var(--t2)}
 .nv .xrow .atile.dv{background:var(--inset); box-shadow:none}
@@ -322,12 +332,12 @@
 .nv .ctab .hw{color:var(--t3); font-size:var(--fs-cap); white-space:nowrap; overflow:hidden; text-overflow:ellipsis}
 .nv .ctab .hw b{color:var(--t1); font-weight:600; letter-spacing:.02em}
 @media (max-width:760px){
-  .nv .ctab > div{grid-template-columns:minmax(0,1fr) auto; row-gap:2px; padding:var(--s2) 0}
+  .nv .ctab > div{grid-template-columns:minmax(0,1fr) auto; row-gap:var(--s1); padding:var(--s2) 0}
   .nv .ctab .wh{grid-column:1; grid-row:2; font-size:var(--fs-cap); color:var(--t2)}
   .nv .ctab .ms{grid-column:2; grid-row:1}
   .nv .ctab .hw{grid-column:2; grid-row:2; text-align:right}
 }
-.nv .pqs{display:inline-flex; align-items:center; gap:var(--s2); min-height:var(--ctl); font-size:var(--fs-cap); color:var(--t2); white-space:nowrap; border-radius:var(--r-pill)}
+.nv .pqs{display:inline-flex; align-items:center; gap:var(--s2); min-height:var(--ctl); padding-left:2px; font-size:var(--fs-cap); color:var(--t2); white-space:nowrap; border-radius:var(--r-pill)}
 .nv .pqs:empty{display:none}
 .nv .pqs svg{width:14px; height:14px; flex:none}
 .nv .pqs .spin{width:12px; height:12px; border-radius:50%; border:2px solid var(--track); border-top-color:var(--pin); animation:nvspin .9s linear infinite; flex:none}
@@ -355,6 +365,8 @@
 .nv .fw .card2 .chip,.nv .fw .card2 .xpill{height:32px; background:var(--inset); box-shadow:none}
 .nv .fw .card2 .chip:hover,.nv .fw .card2 .xpill:hover,.nv .fw .card2 .xpill[aria-expanded="true"]{box-shadow:0 0 0 1px var(--hair-2)}
 .nv .fw .card2 .chip.on{background:var(--t1); color:var(--tile)}
+@media (max-width:760px){ .nv .fw .card2 .chip,.nv .chip{height:36px} }
+#v-radios .dtab:not(:has(.dr)) .hd{display:none}
 @media (max-width:900px){
   .nv .fw{padding-bottom:var(--s10)}
   .nv .fw.lr{grid-template-columns:minmax(0,1fr)}
@@ -367,6 +379,8 @@
 .nv.menu .ck{box-sizing:content-box}
 .nv .sr{position:absolute; width:1px; height:1px; overflow:hidden; clip-path:inset(50%); white-space:nowrap}
 .nv .gl{display:inline-flex; vertical-align:-2px; margin-right:6px}
+/* an icon leading a sentence: the icon is its own column, so a wrapped line starts under the text, not under the icon */
+.nv .itx{display:flex; align-items:flex-start} .nv .itx > .gl{flex:none; margin-top:2px; vertical-align:0} .nv .itx > span{min-width:0}
 .nv .hlink{border:0; background:none; padding:0; font:inherit; color:var(--t1); font-weight:500; cursor:pointer; border-radius:4px; text-decoration:underline; text-decoration-color:var(--hair-2); text-underline-offset:3px}
 .nv .hlink:hover{text-decoration-color:currentColor}
 /* sparkline: <div class="spk"><svg viewBox="0 0 100 H" preserveAspectRatio="none"><polygon/><polyline/></svg><i></i></div> */
@@ -384,8 +398,8 @@
 .nv .kv > div:first-child{border-top:0}
 .nv .kv .k{color:var(--t2); display:inline-flex; align-items:center; gap:6px; white-space:nowrap}
 .nv .kv .v{text-align:right; min-width:0; overflow:hidden; text-overflow:ellipsis; white-space:nowrap}
-.nv .kv a{color:var(--t1); font-weight:500; text-decoration:underline; text-decoration-color:var(--hair-2); text-underline-offset:3px; border-radius:4px}
-.nv .kv a:hover{text-decoration-color:currentColor}
+.nv .kv a:not(.btn2){color:var(--t1); font-weight:500; text-decoration:underline; text-decoration-color:var(--hair-2); text-underline-offset:3px; border-radius:4px}
+.nv .kv a:not(.btn2):hover{text-decoration-color:currentColor}
 .nv .duo{display:grid; grid-template-columns:minmax(0,1fr) minmax(0,1fr); gap:var(--s5)}
 .nv .duo .xbig{font-size:var(--fs-stat); line-height:28px; letter-spacing:-.025em}
 .nv .duo .k{color:var(--t2); display:flex; justify-content:space-between; gap:var(--s2)}
@@ -425,6 +439,9 @@
 .nv .swarm .far{position:absolute; left:0; top:0; bottom:0; border-right:1px dashed var(--line-2); background:linear-gradient(to right, transparent, color-mix(in srgb, var(--slow) 9%, transparent)); border-radius:8px 0 0 0; pointer-events:none}
 .nv .swarm .far span{position:absolute; left:0; top:0; font-size:var(--fs-micro); line-height:14px; color:var(--t3); white-space:nowrap}
 .nv .swarm .ax{position:absolute; left:0; right:0; bottom:0; height:2px; border-radius:2px; background:var(--track)}
+.nv .swarm:not(:has(.pt)) .far{display:none}
+.nv .swarm:not(:has(.pt))::after{content:"No devices on this band right now."; position:absolute; inset:0 0 2px; display:grid; place-items:center; color:var(--t3); font-size:var(--fs-cap)}
+#wSwarm:not(:has(.pt))::after{content:"No devices on Wi-Fi right now."}
 .nv .pt{position:absolute; width:var(--d,28px); height:var(--d,28px); margin-left:calc(var(--d,28px) / -2); padding:0; border-radius:50%; border:0; background:var(--tile); color:var(--t2); box-shadow:0 0 0 1.5px var(--hair-2); cursor:pointer; display:grid; place-items:center; transition:transform .12s}
 .nv .pt > *{width:14px; height:14px; pointer-events:none}
 .nv .pt.b24{box-shadow:none; outline:1.5px dashed var(--t3); outline-offset:-1px}
@@ -482,19 +499,19 @@
 .nv .tops{display:grid; grid-template-columns:minmax(248px,.62fr) minmax(0,1fr) minmax(0,1fr); gap:var(--s6)}
 .nv .tg{display:flex; flex-direction:column; gap:var(--s3); min-width:0}
 .nv .tg + .tg{border-left:1px solid var(--hair); padding-left:var(--s6)}
-.nv .tiles{display:grid; grid-template-columns:repeat(var(--n,5),minmax(0,1fr)); gap:var(--s1)}
+.nv .tiles{display:grid; grid-template-columns:repeat(var(--n,5),minmax(0,1fr)); gap:var(--s2) var(--s2)}
 .nv .tile{display:flex; flex-direction:column; align-items:center; gap:6px; min-width:0; padding:var(--s2) 2px; border:0; background:none; border-radius:var(--r-in); font:inherit; color:inherit; cursor:pointer; transition:background .12s}
 .nv .tile:hover{background:var(--inset)}
 .nv .tile:focus-visible{outline:2px solid var(--pin); outline-offset:2px}
 .nv .tile .sq{position:relative; width:44px; height:44px; border-radius:12px; display:grid; place-items:center; background:var(--inset); color:var(--t2); flex:none; margin-bottom:2px}
 .nv .tile:hover .sq.dv{background:var(--track)}
-.nv .tile .atile.sq{box-shadow:none; overflow:hidden} :root[data-theme="dark"] .nv .tile .atile.sq,.nv .tile .atile.sq.bd{box-shadow:inset 0 0 0 1px var(--hair-2)}
+.nv .tile .atile.sq{box-shadow:inset 0 0 0 1px var(--hair-2); overflow:hidden}
 .nv .tile .you{position:absolute; top:-6px; right:-10px; font-size:10px; line-height:14px; padding:0 5px; border-radius:999px; background:var(--t1); color:var(--tile); font-weight:600; font-style:normal}
 .nv .tile .badge{position:absolute; right:-7px; bottom:-5px; width:20px; height:20px; border-radius:6px; box-shadow:0 0 0 2px var(--tile) !important}
 .nv .tile:hover .badge{box-shadow:0 0 0 2px var(--inset) !important}
 .nv .tile .v{font-size:var(--fs-cap); line-height:16px; font-weight:500; white-space:nowrap}
 .nv .tile.idle .v{color:var(--t3); font-weight:400}
-.nv .tile .nm{font-size:var(--fs-micro); line-height:14px; color:var(--t2); text-align:center; max-width:100%; overflow-wrap:anywhere; display:-webkit-box; -webkit-box-orient:vertical; -webkit-line-clamp:2; overflow:hidden; min-height:28px}
+.nv .tile .nm{font-size:var(--fs-micro); line-height:15px; color:var(--t2); text-align:center; max-width:100%; overflow-wrap:anywhere; display:-webkit-box; -webkit-box-orient:vertical; -webkit-line-clamp:2; overflow:hidden; min-height:28px}
 .nv .rad{display:grid}
 .nv .rad > button{display:grid; grid-template-columns:36px minmax(0,1fr); gap:2px var(--s3); align-items:center; text-align:left; border:0; background:none; font:inherit; color:inherit; cursor:pointer; padding:var(--s3) var(--s2); margin:0 calc(var(--s2) * -1); border-radius:var(--r-in); transition:background .12s}
 .nv .rad > button:hover{background:var(--inset)}
@@ -566,6 +583,7 @@
 #v-ins .a-days .days .pc,#v-ins .a-eve .hrs .pc{grid-template-rows:minmax(var(--min),1fr)}
 #v-ins .a-days .days .pc .trk,#v-ins .a-eve .hrs .pc .trk{height:auto}
 #v-ins .a-days .days{--min:128px}
+@media (max-width:520px){ #v-ins .a-days .days .si:is(.okd,.no){visibility:hidden} #v-ins .a-days .days .pc .trk{width:min(5px, calc(100% - 4px))} #v-ins .a-days .days .pc{gap:6px} #v-ins .a-days .days .pc .lb{width:0; display:flex; justify-content:center; overflow:visible} }   /* phone: only the days worth a look carry an icon; date labels hang over their column (width 0), so every column is equal and the bars stay thin */
 #v-ins .a-out .insets{grid-template-columns:minmax(0,1fr)}
 #v-ins .a-out .insets{gap:0}
 #v-ins .a-out .insets .inset{grid-template-columns:18px minmax(0,1fr); gap:var(--s3); padding:10px 0; background:none; border-radius:0; border-top:1px solid var(--hair)}
@@ -608,7 +626,7 @@
 #v-map .a-globe > .th,#v-map .a-globe > .behind{position:relative; z-index:2; pointer-events:none}
 #v-map .a-globe > .behind{pointer-events:auto}
 #v-map .a-globe .behind .xpill{height:28px; background:var(--tile); box-shadow:var(--lift)}
-#v-map .a-globe .credit{position:absolute; right:var(--s5); bottom:var(--s5); z-index:2; font-size:var(--fs-micro); line-height:14px; color:var(--t3); max-width:46%; text-align:right}
+#v-map .a-globe .credit{position:absolute; right:var(--s5); bottom:var(--s5); z-index:2; font-size:var(--fs-micro); line-height:16px; color:var(--t3); max-width:46%; text-align:right}
 #v-map .a-globe .credit a{color:inherit}
 /* who carries it: one row per carrier, number and name beside its 100-dot waffle */
 #v-map .a-who .waf{grid-template-columns:minmax(0,1fr); gap:var(--s4); flex:1; align-content:space-between}
@@ -630,14 +648,16 @@
   #v-map .a-who .waf .dots{--wd:6px}
 }
 
-/* ---------- Settings: three columns of cards. One card per column takes the slack (.grow), so all three end level. ---------- */
+/* ---------- Settings: three columns of cards, each card as tall as its content ---------- */
 #v-settings .col{grid-template-columns:repeat(3,minmax(0,1fr))}
 #v-settings h1{grid-column:1 / -1}
+#v-settings .sidx{display:none}   /* section index: New design only */
 #v-settings .scol{display:flex; flex-direction:column; gap:var(--s4); min-width:0}
 #v-settings .scol > .card2{flex:none}
-#v-settings .scol > .card2.grow{flex:1 1 auto}
-#v-settings .grow > .kv,#v-settings .grow > .hb2{flex:1; grid-auto-rows:1fr}
-#v-settings .grow > .nod{flex:1; color:var(--t3)}
+#v-settings .scol > .card2.grow{flex:none}   /* each card ends under its content */
+#v-settings .grow > .kv{flex:1; grid-auto-rows:1fr}
+#v-settings .grow > .hb2{align-content:start}
+#v-settings .nod{place-items:start; text-align:left; min-height:0; padding:0; color:var(--t2)}
 /* rows: label left, value or control right */
 #v-settings .kv > div{min-height:36px; border-radius:4px}
 #v-settings .kv .k{flex:none}
@@ -697,9 +717,9 @@
 #v-radios .a-cov{grid-column:3; grid-row:1}
 #v-radios .a-dev{grid-column:1 / -1}
 #v-radios .bandc{--bc:var(--cat-1)} #v-radios .bandc.b24{--bc:var(--cat-2)}
-#v-radios .bsq{width:28px; height:28px; border-radius:8px; background:color-mix(in srgb, var(--bc) 14%, var(--tile)); color:var(--bc); display:grid; place-items:center; flex:none; margin-right:var(--s1)}
+#v-radios .bsq{width:28px; height:28px; border-radius:8px; background:var(--inset); color:var(--t2); display:grid; place-items:center; flex:none; margin-right:var(--s1)}
 #v-radios .st6{display:grid; grid-template-columns:repeat(3,minmax(0,1fr)); gap:var(--s4) var(--s4)}
-#v-radios .st6 > div{display:grid; gap:2px; min-width:0; border-radius:6px}
+#v-radios .st6 > div{display:grid; gap:var(--s1); min-width:0; border-radius:6px}
 #v-radios .st6 .k,#v-radios .sec > .k{color:var(--t2); font-size:var(--fs-cap); line-height:18px; white-space:nowrap}
 #v-radios .st6 .v{font-size:var(--fs-stat); line-height:28px; font-weight:600; letter-spacing:-.025em; white-space:nowrap; display:flex; align-items:baseline; gap:5px}
 #v-radios .st6 .v small{font-size:var(--fs-body); font-weight:500; color:var(--t2); letter-spacing:0}
@@ -723,10 +743,10 @@
 #v-radios .specl span.pri{color:var(--t1); font-weight:600}
 /* coverage entry */
 #v-radios .a-cov .rooms{flex:1; margin-top:0; align-items:stretch; grid-template-rows:minmax(0,1fr); --pg:32px}
-#v-radios .a-cov .rooms .pc .lb{font-size:var(--fs-micro); letter-spacing:-.02em; height:28px; line-height:14px}
+#v-radios .a-cov .rooms .pc .lb{font-size:var(--fs-micro); letter-spacing:-.02em; height:30px; line-height:15px}
 #v-radios .rooms.fill .pc{grid-template-rows:minmax(96px,1fr) auto auto}
 #v-radios .rooms.fill .pc .trk{height:auto}
-#v-radios .a-cov .btn2{align-self:stretch; width:100%; height:40px}
+#v-radios .a-cov .btn2{height:var(--ctl)}
 #v-radios .a-cov .inset.xr{padding:10px var(--s3)}
 /* devices */
 #v-radios .dtab{display:grid; grid-template-columns:minmax(200px,1.5fr) 76px minmax(180px,1.3fr) minmax(96px,.7fr) minmax(130px,.9fr) minmax(150px,.8fr); column-gap:var(--s5)}
@@ -743,7 +763,7 @@
 #v-radios .dtab .nm b{font-weight:500; overflow:hidden; text-overflow:ellipsis; white-space:nowrap}
 #v-radios .you{flex:none; font-size:10px; line-height:14px; padding:0 5px; border-radius:999px; background:var(--t1); color:var(--tile); font-weight:600}
 #v-radios .btag{justify-self:start; display:inline-flex; align-items:center; gap:6px; font-size:var(--fs-cap); color:var(--t2); white-space:nowrap}
-#v-radios .btag i{width:8px; height:8px; border-radius:50%; background:var(--cat-1)} #v-radios .btag.b24 i{background:var(--cat-2)}
+#v-radios .btag i{display:none}   /* the band is written out; its colour stays in the chart legends */
 #v-radios .dtab .sg{display:grid; grid-template-columns:minmax(0,1fr) 58px 62px; gap:var(--s3); align-items:center}
 #v-radios .dtab .bar{position:relative; height:6px; border-radius:999px; background:var(--track)}
 #v-radios .dtab .bar b{display:block; height:100%; min-width:3px; border-radius:999px}
@@ -793,8 +813,8 @@
 #v-wifi .a-live .gauge{margin-top:0}
 #v-wifi .a-live .gauge .gbar i{background:var(--tile)}
 #v-wifi .a-live .gauge .mk{box-shadow:0 0 0 3px var(--tile)}
-#v-wifi .a-live .meas{display:grid; grid-template-columns:minmax(0,1fr) auto; gap:var(--s3); align-items:center; flex:none}
-#v-wifi .a-live .meas .btn2{grid-column:1 / -1; justify-self:stretch; height:40px}
+#v-wifi .a-live .meas{display:grid; grid-template-columns:minmax(0,1fr) auto; gap:var(--s3); align-items:center; flex:none; margin-top:var(--s1)}   /* sits under the gauge, not pinned to the card's foot */
+#v-wifi .a-live .meas .btn2{grid-column:1 / -1; justify-self:start}
 #v-wifi .a-rooms .rooms{flex:1; margin-top:0; align-items:stretch; grid-template-rows:minmax(0,1fr); --pg:40px}
 #v-wifi .a-rooms .rooms .pc{grid-template-rows:minmax(148px,1fr) auto auto}
 #v-wifi .a-rooms .rooms .pc .trk{height:auto}
@@ -808,20 +828,21 @@
 #v-wifi .rl2 .rn{font-weight:500; overflow-wrap:anywhere}
 #v-wifi .rl2 .rr.cur .rn{font-weight:600}
 #v-wifi .rl2 .rr.cur .rn::after{content:"Selected"; display:block; font-size:var(--fs-micro); line-height:14px; font-weight:400; color:var(--t3)}
-#v-wifi .rl2 .bd{display:grid; gap:4px; min-width:0; border-radius:6px}
+#v-wifi .rl2 .bd{display:grid; gap:6px; min-width:0; border-radius:6px}
 #v-wifi .rl2 .l1{display:flex; align-items:center; gap:6px; white-space:nowrap; line-height:18px}
+#v-wifi .rl2 .bd:has(> .l1 > :is(svg,.si)) > :not(.l1){margin-left:18px}   /* 12px icon + 6px gap */
 #v-wifi .rl2 .l1 b{font-weight:500} #v-wifi .rl2 .l1 span{color:var(--t2); font-size:var(--fs-cap)}
 #v-wifi .rl2 .bd.na .l1 span{color:var(--t3)}
 #v-wifi .rl2 .bar{position:relative; height:6px; border-radius:999px; background:var(--track)}
 #v-wifi .rl2 .bar b{display:block; height:100%; border-radius:999px}
 #v-wifi .rl2 .bar i{position:absolute; top:-3px; bottom:-3px; width:0; border-left:1.5px dashed var(--t3); opacity:.7}
-#v-wifi .rl2 small{font-size:var(--fs-micro); line-height:14px; color:var(--t3)}
+#v-wifi .rl2 small{font-size:var(--fs-micro); line-height:16px; color:var(--t3)}
 #v-wifi .rl2 .icbtn{width:28px; height:28px; background:none; box-shadow:none}
 #v-wifi .rl2 .icbtn:hover{background:var(--inset)}
 #v-wifi .rl2 .icbtn svg{fill:none}
 #v-wifi .a-todo .todo{grid-template-columns:repeat(auto-fit,minmax(300px,1fr)); flex:none; column-gap:var(--s5)}
 #v-wifi .a-todo .inset{background:none; padding:var(--s2) 0}
-#v-wifi .fbar .icbtn svg{fill:none; stroke:currentColor; stroke-width:2; stroke-linecap:round; stroke-linejoin:round}
+#v-wifi .fbar .icbtn svg{fill:none; stroke:currentColor; stroke-width:1.5; stroke-linecap:round; stroke-linejoin:round}
 @media (max-width:1700px){ #v-wifi .a-rooms .th .r.legend{flex-basis:100%; margin-left:0} }
 @media (max-width:1100px){
   #v-wifi .col{grid-template-columns:minmax(0,1fr) minmax(0,1.2fr); grid-template-areas:"bar bar" "live rooms" "read read" "todo todo"}
@@ -875,6 +896,7 @@
 #v-logs .dtbl > .hd > :first-child{grid-column:1 / span 2}
 #v-logs .dtbl > .hd .dv{grid-column:3 / span 2; text-align:right}
 #v-logs .dtbl > .full{display:block; grid-column:1 / -1; border-top:0}
+#v-logs .dtbl.nosites > .hd > :nth-child(4),#v-logs .dtbl.nosites > div:not(.hd):not(.full) > :nth-child(6){display:none}
 #v-logs .dvt{width:28px; height:28px; border-radius:8px; background:var(--inset); display:grid; place-items:center; color:var(--t2); flex:none}
 #v-logs .dtbl .nm{min-width:0; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; font-weight:500}
 #v-logs button.nm,#v-logs .who button{border:0; background:none; padding:0; font:inherit; color:inherit; cursor:pointer; text-align:left; border-radius:4px}
@@ -884,6 +906,7 @@
 #v-logs .dtbl .bar b{display:block; height:100%; min-width:3px; border-radius:999px; background:var(--pin)}
 #v-logs .dtbl .v{text-align:right; white-space:nowrap; font-variant-numeric:tabular-nums}
 #v-logs .dapps{display:flex; flex-wrap:wrap; gap:4px var(--s3); min-width:0}
+#v-logs .dapps .dash{opacity:.5}
 #v-logs .dapps > span{display:inline-flex; align-items:center; gap:6px; white-space:nowrap; border-radius:6px}
 #v-logs .dapps .atile.mini{width:20px; height:20px; border-radius:6px}
 #v-logs .dsites{color:var(--t2); font-size:var(--fs-cap); line-height:18px; min-width:0; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; border-radius:4px}
@@ -903,7 +926,8 @@
 #v-logs .kd i{width:8px; height:8px; border-radius:50%; background:var(--ok)}
 #v-logs .kd.leave i{background:none; box-shadow:inset 0 0 0 1.5px var(--off)} #v-logs .kd.ip i{background:var(--off)}
 #v-logs .ev time{color:var(--t3); font-size:var(--fs-cap); white-space:nowrap; border-radius:4px}
-#v-logs .ev .bd{display:grid; grid-template-columns:minmax(0,1fr); gap:2px var(--s3); min-width:0}
+#v-logs .ev .bd{display:grid; grid-template-columns:minmax(0,1fr); gap:var(--s1) var(--s3); min-width:0}
+#v-logs .ev .bd:has(> .who > :is(svg,img)) > :not(.who){margin-left:20px}   /* 14px icon + 6px gap */
 #v-logs .who{display:flex; align-items:center; gap:6px; min-width:0; font-weight:500; white-space:nowrap}
 #v-logs .who > span,#v-logs .who button{overflow:hidden; text-overflow:ellipsis; min-width:0}
 #v-logs .who > svg,#v-logs .who > img{flex:none; color:var(--t2)}
@@ -916,9 +940,13 @@
 #v-logs .ev .btn2.ghost{height:28px; padding:0 12px; font-size:var(--fs-cap); margin-top:var(--s2); background:none}
 #v-logs .ev .btn2.ghost:hover{background:var(--tile)}
 #v-logs .nod .note{max-width:36ch}
+/* nothing logged yet: the card ends under its message instead of running the full height */
+#v-logs .lg2:has(#eList > .nod):has(.dtbl > .full){align-items:start; height:auto}
+#v-logs .lg2 .nod{place-items:start; text-align:left; min-height:0; padding:var(--s2) 0}
 @container ecard (min-width:680px){
   #v-logs .ev .bd{grid-template-columns:168px minmax(0,1fr)}
   #v-logs .ev .bd > *{grid-column:2} #v-logs .ev .bd > .who{grid-column:1; grid-row:1}
+  #v-logs .ev .bd:has(> .who > :is(svg,img)) > :not(.who){margin-left:0}
 }
 @container dcard (max-width:620px){ #v-logs .dtbl{grid-template-columns:28px minmax(84px,1fr) 0 64px auto minmax(0,1.5fr)} #v-logs .dtbl .bar{visibility:hidden} }
 /* narrower than two useful columns: one pane at a time, switched at the top; the page scrolls */
@@ -980,29 +1008,36 @@
 #v-sync .col > .fbar{grid-area:bar}
 #v-sync .col .wait{grid-column:1 / -1}
 #v-sync .a-list{grid-area:list} #v-sync .a-edit{grid-area:edit} #v-sync .a-prev{grid-area:prev}
-#v-sync .ytl{font-size:var(--fs-title); line-height:20px; font-weight:600; margin:0 0 0 var(--s1); letter-spacing:-.006em}
-#v-sync .sks{display:grid; gap:2px; margin:0 calc(-1 * var(--s2))}
-#v-sync .sk{display:grid; grid-template-columns:32px minmax(0,1fr) auto; grid-template-areas:"ic nm lv" "ic st st"; column-gap:var(--s3); row-gap:2px; align-items:center; text-align:left; padding:var(--s2); border:0; border-radius:var(--r-in); background:none; color:var(--t1); font:inherit; cursor:pointer}
+#v-sync .ytl{font-size:16px; line-height:24px; font-weight:600; margin:0 0 0 var(--s1); letter-spacing:-.01em}
+#v-sync .sks{display:grid; gap:var(--s2); margin:0 calc(-1 * var(--s3))}
+#v-sync .sk{display:grid; grid-template-columns:32px minmax(0,1fr) auto; grid-template-areas:"ic nm lv" "ic sub sub" "ic st st"; column-gap:var(--s3); row-gap:var(--s1); align-items:start; text-align:left; padding:var(--s3); border:0; border-radius:var(--r-in); background:none; color:var(--t1); font:inherit; cursor:pointer}
 #v-sync .sk:hover{background:var(--inset)}
-#v-sync .sk.on{background:var(--inset); box-shadow:inset 0 0 0 1px var(--hair-2)}
+#v-sync .sk.on{background:color-mix(in srgb, var(--pin) 6%, var(--tile)); box-shadow:inset 0 0 0 1.5px var(--pin)}
 #v-sync .sk:focus-visible{outline:2px solid var(--pin); outline-offset:1px}
-#v-sync .sk .sq{grid-area:ic; width:32px; height:32px; border-radius:10px; background:var(--tile); box-shadow:0 0 0 1px var(--hair); display:grid; place-items:center; color:var(--t2)}
-#v-sync .sk .sn{grid-area:nm; display:grid; min-width:0}
+#v-sync .sk .sq{grid-area:ic; align-self:start; width:32px; height:32px; border-radius:10px; background:var(--tile); box-shadow:0 0 0 1px var(--hair); display:grid; place-items:center; color:var(--t2)}
+#v-sync .sk .sn{display:contents}
+#v-sync .sk .sn > b{grid-area:nm; min-width:0} #v-sync .sk .sn > small{grid-area:sub; min-width:0; line-height:18px}
+#v-sync .sk .ss{margin-top:var(--s2)}   /* status is its own group: 8px off the name and type */
 #v-sync .sk .sn b{font-weight:500; overflow:hidden; text-overflow:ellipsis; white-space:nowrap}
 #v-sync .sk small{color:var(--t3); font-size:var(--fs-cap); line-height:16px}
 #v-sync .sk .hn{display:inline-block; max-width:100%; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; vertical-align:bottom}
-#v-sync .sk .ss{grid-area:st; display:grid; gap:2px; color:var(--t2); font-size:var(--fs-cap); line-height:18px; min-width:0}
-#v-sync .sk .ss .l1{display:flex; align-items:flex-start; gap:6px} #v-sync .sk .ss .l1 .si{margin-top:3px}
+#v-sync .sk .ss{grid-area:st; display:grid; gap:var(--s1); color:var(--t2); font-size:var(--fs-cap); line-height:20px; min-width:0}
+#v-sync .sk .ss .l1{display:flex; align-items:flex-start; gap:6px} #v-sync .sk .ss .l1 .si{margin-top:4px}
+#v-sync .sk .ss > small{padding-left:18px}   /* follow-on lines sit under the status text, not under its icon (12px icon + 6px gap) */
+#v-sync .sk .sq.bm{box-shadow:none}
 #v-sync .sk .ss small{color:var(--t3)}
-#v-sync .lv{grid-area:lv; font-size:var(--fs-micro); line-height:18px; padding:0 8px; border-radius:var(--r-pill); background:var(--tile); box-shadow:0 0 0 1px var(--hair-2); color:var(--t2); white-space:nowrap; justify-self:end}
-#v-sync .lv-full{color:var(--slow); box-shadow:0 0 0 1px color-mix(in srgb, var(--slow) 45%, transparent)}
+#v-sync .lv{grid-area:lv; font-size:var(--fs-micro); font-weight:500; line-height:20px; padding:0 8px; border-radius:var(--r-pill); background:var(--inset); color:var(--t2); white-space:nowrap; justify-self:end}
+#v-sync .lv-full{color:var(--yellow-t); background:color-mix(in srgb, var(--slow) 16%, var(--tile))}
 #v-sync .a-list .chip.add{align-self:flex-start; box-shadow:none}
 #v-sync .a-list .chip.add.on{border-style:solid; border-color:var(--t2); color:var(--t1); background:none}
 #v-sync .facts{display:grid; gap:var(--s2); padding-top:var(--s3); border-top:1px solid var(--hair)}
 #v-sync .facts p{margin:0; color:var(--t2); font-size:var(--fs-cap); line-height:18px; text-wrap:pretty}
 #v-sync .a-list .nod{justify-items:start; place-items:start; text-align:left; min-height:0; gap:4px}
 #v-sync .a-list .nod b{font-weight:500}
-#v-sync details.adv summary{cursor:pointer; color:var(--t2); font-size:var(--fs-cap); width:max-content}
+#v-sync details.adv summary{cursor:pointer; color:var(--t2); font-size:var(--fs-cap); font-weight:500; width:max-content; list-style:none; display:inline-flex; align-items:center; gap:6px; border-radius:4px}
+#v-sync details.adv summary::-webkit-details-marker{display:none}
+#v-sync details.adv summary::before{content:""; width:6px; height:6px; border-right:1.5px solid currentColor; border-bottom:1.5px solid currentColor; transform:rotate(-45deg); transition:transform .15s; margin-right:2px}
+#v-sync details.adv[open] summary::before{transform:rotate(45deg)}
 #v-sync details.adv summary:focus-visible{outline:2px solid var(--pin); outline-offset:2px; border-radius:4px}
 #v-sync details.adv .kv{margin-top:var(--s2)}
 #v-sync details.adv code{font:12px/18px ui-monospace,SFMono-Regular,Menlo,monospace; color:var(--t1)}
@@ -1024,7 +1059,7 @@
 #v-sync .lvls legend .note{font-weight:400}
 #v-sync .lvl{position:relative; display:grid; gap:4px; align-content:start; padding:var(--s3); border-radius:var(--r-in); background:var(--inset); box-shadow:inset 0 0 0 1px transparent; cursor:pointer; transition:box-shadow .15s}
 #v-sync .lvl:hover{box-shadow:inset 0 0 0 1px var(--hair-2)}
-#v-sync .lvl.on{box-shadow:inset 0 0 0 1.5px var(--t1); background:var(--tile)}
+#v-sync .lvl.on{box-shadow:inset 0 0 0 1.5px var(--pin); background:color-mix(in srgb, var(--pin) 6%, var(--tile))}
 #v-sync .lvl.off{cursor:not-allowed; opacity:.55}
 #v-sync .lvl input{position:absolute; opacity:0; pointer-events:none}
 #v-sync .lvl:has(input:focus-visible){outline:2px solid var(--pin); outline-offset:1px}
@@ -1076,8 +1111,9 @@
   #v-sync .seg2{align-self:stretch} #v-sync .seg2 button{flex:1; height:34px; padding:0 8px}
   #v-sync .acts .btn2{height:40px}
   #v-sync .btn2.ghost.dng{margin-left:0}
+}
 /* ---------- Settings → Remote access (remote.js): a card per way in; setup, progress and state inside it ---------- */
-#v-remote .rtitle{font-size:20px; line-height:28px; font-weight:600; letter-spacing:-.02em; margin:0 0 0 var(--s1)}
+#v-remote .rtitle{font-size:16px; line-height:24px; font-weight:600; letter-spacing:-.01em; margin:0 0 0 var(--s1)}
 #v-remote .rcols{display:grid; grid-template-columns:minmax(0,1fr) minmax(0,1fr); gap:var(--s4); align-items:start}
 #v-remote .rcard{gap:var(--s4)}
 #v-remote .rico{width:30px; height:30px; border-radius:8px; margin-right:var(--s1)}
@@ -1102,14 +1138,14 @@
 #v-remote .rbb .btn2{height:32px; padding:0 14px}
 /* buttons */
 #v-remote .rbar{display:flex; flex-wrap:wrap; align-items:center; gap:var(--s2)}
-#v-remote .btn2:disabled{opacity:.4; cursor:not-allowed}
+#v-remote .btn2:disabled{opacity:.45; cursor:not-allowed}
 #v-remote .btn2.danger{background:var(--drop); color:#fff}
 #v-remote .btn2.ghost.danger{background:var(--tile); color:var(--drop)}
 #v-remote .btn2.ghost.danger:hover{background:color-mix(in srgb, var(--drop) 10%, var(--tile))}
-#v-remote .rlink{color:var(--t1); font-weight:500; text-decoration:underline; text-decoration-color:var(--hair-2); text-underline-offset:3px}
+#v-remote .rlink{color:var(--t1); font-weight:500; white-space:nowrap; text-decoration:underline; text-decoration-color:var(--hair-2); text-underline-offset:3px}
 #v-remote .rlink:hover{text-decoration-color:currentColor}
 #v-remote .rbar .rlink{margin-left:var(--s2); font-size:var(--fs-cap)}
-#v-remote .rfoot{margin:0; max-width:720px}
+#v-remote .rfoot{margin:0; max-width:860px}
 /* job steps */
 #v-remote .rsteps{list-style:none; margin:0; padding:0; display:grid; gap:var(--s3)}
 #v-remote .rsteps li{display:grid; grid-template-columns:16px minmax(0,1fr); gap:var(--s3); align-items:start}
@@ -1124,7 +1160,7 @@
 @media (prefers-reduced-motion:reduce){ #v-remote .spin{animation-duration:3s} }
 /* sign in */
 #v-remote .rask{display:grid; gap:var(--s2); justify-items:start; padding:var(--s4); border-radius:var(--r-in); background:var(--inset)}
-#v-remote .rask > .btn2{height:40px; padding:0 var(--s5)}
+#v-remote .rask > .btn2{padding:0 var(--s5)}
 #v-remote .rkey{width:100%}
 #v-remote .rkey summary{cursor:pointer; color:var(--t2); font-size:var(--fs-cap); font-weight:500; list-style:none; display:inline-flex; align-items:center; gap:6px; border-radius:4px}
 #v-remote .rkey summary::-webkit-details-marker{display:none}
@@ -1162,6 +1198,7 @@
 /* technical details and the log: mono, out of the way */
 #v-remote .rtech{border-top:1px solid var(--hair); padding-top:var(--s3)}
 #v-remote .rtech + .rtech{border-top:0; padding-top:0}
+#v-remote .rtech .mono > div + div{margin-top:4px}
 #v-remote .rtech summary{cursor:pointer; color:var(--t2); font-size:var(--fs-cap); font-weight:500; list-style:none; display:inline-flex; align-items:center; gap:6px; border-radius:4px}
 #v-remote .rtech summary::-webkit-details-marker{display:none}
 #v-remote .rtech summary::before{content:""; width:6px; height:6px; border-right:1.5px solid currentColor; border-bottom:1.5px solid currentColor; transform:rotate(-45deg); transition:transform .15s; margin-right:2px}
