@@ -49,7 +49,8 @@ fi
 # the one-time setup code (only while setup is not complete)
 LOOKOUT_BASE=/usr/lib/lookout lua /usr/lib/lookout/cli.lua _init-token
 
-if [ "$(uci -q get lookout.setup.state)" != complete ] && [ -s /etc/lookout/setup-token ]; then
+# (not under install.sh, which prints this itself after the package manager's lines: its marker file)
+if [ ! -e /var/run/lookout-installer ] && [ "$(uci -q get lookout.setup.state)" != complete ] && [ -s /etc/lookout/setup-token ]; then
 	code=$(LOOKOUT_BASE=/usr/lib/lookout lua /usr/lib/lookout/cli.lua setup --show-token 2>/dev/null)
 	host=$(uci -q get network.lan.ipaddr | cut -d/ -f1)
 	port=$(uci -q get lookout.server.port || echo 8080)

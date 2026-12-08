@@ -3,6 +3,41 @@
 All notable changes to lookout. Versions follow `packaging/VERSION`; the packages are
 `<version>-r<release>`.
 
+## 0.9.2: installer fixes from an install audit
+
+### Install
+
+- Airtel AOT5222ZY: the one-command installer now runs there. It found programs with
+  `command -v`, and that firmware's shell has no `command` builtin, so it stopped with "neither
+  sha256sum nor openssl" (on the router and through `--to`). It walks `PATH` itself now.
+- Airtel AOT5222ZY, a router fresh from the unlock: the bundle's installer needed an
+  `/etc/cf-dns.sh` that only a router set up by hand had, and never started the DNS watcher at
+  boot. It now installs the watcher by itself, adds its boot block to `/etc/rc.local` (unless the
+  file starts it already), and `uninstall.sh` removes both again. A watcher from before lookout is
+  still kept and put back.
+- Airtel AOT5222ZY: the dashboard listens on the LAN bridge's address instead of a fixed
+  `192.168.1.1` (still the fallback), for routers whose LAN address was changed. The installer
+  says what it does to DNS (Cloudflare upstream, query logging, one dnsmasq restart of about a
+  second on a first install); docs/airtel.md said it restarted nothing.
+- The standalone and Airtel installers check that the dashboard answers before they print its
+  address, and show the last lines of the error log when it does not.
+- Standalone and Airtel: `start.sh` records the collector's process id as it starts it. Before,
+  `stop.sh` could not stop a collector in its first seconds, so an uninstall right after a start
+  left it running in a deleted folder, and two quick starts could run two collectors.
+- Packages: `apk update` / `opkg update` get three tries, and when they still fail the installer
+  says the router could not download its package lists, instead of "the package manager cannot
+  install lookout here" with a list of missing packages.
+- `--to user@router`: the temporary folder on the computer is removed when the SSH connection
+  fails too, and a failed connection is reported as that, not as the router's checks.
+- The one-command link is now the installer published with the latest release
+  (`raw.githubusercontent.com/TheRohit/lookout/dist/install.sh`), tested with that release's
+  files; before, it was whatever `main` held. The old link keeps working.
+- The installer prints the setup link once, as its last lines (the package printed it as well, in
+  the middle of the package manager's output).
+- Tests: the installer smoke test installs, upgrades and uninstalls the Airtel bundle the way that
+  router does (its marker file, its programs, a shell without `command`), on a fresh router and on
+  one with a watcher from before.
+
 ## 0.9.1: the new design, one-command install
 
 ### Install

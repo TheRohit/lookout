@@ -47,7 +47,7 @@ Full tour with screenshots, and what each feature needs from your router:
 On the router, as root (over SSH), one command:
 
 ```sh
-wget -qO- https://raw.githubusercontent.com/TheRohit/lookout/main/install.sh | sh
+wget -qO- https://raw.githubusercontent.com/TheRohit/lookout/dist/install.sh | sh
 ```
 
 It picks the right build for your router (the `.apk` on OpenWrt 25.12, the `.ipk` on 24.10, the
@@ -66,13 +66,14 @@ computer downloads and checks the files, copies them over SSH, and the same chec
 router:
 
 ```sh
-curl -fsSL https://raw.githubusercontent.com/TheRohit/lookout/main/install.sh | sh -s -- --to root@192.168.1.1
+curl -fsSL https://raw.githubusercontent.com/TheRohit/lookout/dist/install.sh | sh -s -- --to root@192.168.1.1
 ```
 
 To read the script first: `wget -O install.sh <the link above>`, read it, then `sh install.sh`.
-It is [install.sh](install.sh) in this repository. It downloads the latest release's files from
-this repository's `dist` branch (or through GitHub's API): OpenWrt's `wget` cannot follow
-GitHub's release-download links.
+It is [install.sh](install.sh) in this repository; the link is the copy published with the latest
+release (the `dist` branch), tested with that release's files. It downloads those files from the
+same branch (or through GitHub's API): OpenWrt's `wget` cannot follow GitHub's release-download
+links.
 
 ### Manual install
 
@@ -124,7 +125,8 @@ The archive already includes the data map's location table. To build it yourself
 
 The installer prints a setup link (`http://192.168.1.1:8080/#setup=…`). Nothing is recorded until
 setup is done; if the data map's location table is missing, setup offers to download it.
-The Airtel bundle has no setup step: its installer prints the address and the access key.
+The Airtel bundle has no setup step: its installer prints the address and the access key, after
+checking that the dashboard answers there.
 
 ```sh
 lookout key        # dashboard access key (--new makes a new one)

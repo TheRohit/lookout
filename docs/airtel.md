@@ -11,8 +11,8 @@ vendor router ([docs/profiles.md](profiles.md)).
 |---|---|
 | Install | standalone, `./build.sh airtel-aot5222zy` |
 | Location | `/tmp/app/lookout` (persistent UBIFS); RAM files in `/tmp/lookout` |
-| Web server | its own (`tcpsvd` + `httpd.lua`) on `192.168.1.1:8080` |
-| Start at boot | a block in `/etc/rc.local` (above `exit 0`) |
+| Web server | its own (`tcpsvd` + `httpd.lua`) on the LAN address (`br0`, normally `192.168.1.1`), port 8080 |
+| Start at boot | blocks in `/etc/rc.local` (above `exit 0`): lookout, and the DNS watcher |
 | Brand logos | included (the bundle carries `www/icons.js`) |
 | Setup | none: the profile pins everything, there is no setup code |
 
@@ -24,8 +24,10 @@ vendor router ([docs/profiles.md](profiles.md)).
 - **The vendor `mini_httpd` is patched** (vendor routes, referer and session checks, forced CSP),
   so lookout brings its own server on busybox `tcpsvd`. That `tcpsvd` sets no environment, so the
   client address (for the **You** badge) comes from the socket inode in `/proc/net/tcp`.
-- **The firmware rewrites `dnsmasq.conf`.** A watcher (`vendor/airtel/cf-dns.sh`) keeps dnsmasq
-  on Cloudflare DNS with query logging and the ad-block hosts file.
+- **The firmware rewrites `dnsmasq.conf`.** A watcher (`vendor/airtel/cf-dns.sh`, installed as
+  `/etc/cf-dns.sh`) keeps dnsmasq on Cloudflare DNS with query logging and the ad-block hosts
+  file. The installer puts it there and starts it at boot (a `BEGIN_CF_DNS` block in
+  `/etc/rc.local`); a watcher that was there before lookout is kept as `/etc/cf-dns.sh.pre-lookout`.
 - **SSH guard.** Every minute lookout checks that root SSH answers on the LAN and turns it back on
   or restarts it if not (`vendor/airtel/sshguard.lua`), with an event either way.
 - **Reboot causes** come from the vendor's reboot log (`vendor/airtel/rebootlog.lua`).
@@ -40,11 +42,11 @@ The quickest way, from your computer (it downloads and checks the files, copies 
 router over SSH, and installs; it allows the old `ssh-rsa` keys the router's dropbear offers):
 
 ```sh
-curl -fsSL https://raw.githubusercontent.com/TheRohit/lookout/main/install.sh | sh -s -- --to admin@192.168.1.1
+curl -fsSL https://raw.githubusercontent.com/TheRohit/lookout/dist/install.sh | sh -s -- --to admin@192.168.1.1
 ```
 
 Or on the router itself, when its `wget` can reach GitHub over HTTPS:
-`wget -qO- https://raw.githubusercontent.com/TheRohit/lookout/main/install.sh | sh`.
+`wget -qO- https://raw.githubusercontent.com/TheRohit/lookout/dist/install.sh | sh`.
 
 By hand: download `lookout-0.9.1-airtel-aot5222zy.tgz` from the
 [releases page](https://github.com/TheRohit/lookout/releases/latest) (it includes `geo.bin`) and
@@ -61,8 +63,15 @@ SSH="ssh -o HostKeyAlgorithms=+ssh-rsa -o PubkeyAcceptedAlgorithms=+ssh-rsa admi
 cat dist/lookout.tgz | $SSH 'mkdir -p /tmp/app/lookout && tar xzf - -C /tmp/app/lookout && /tmp/app/lookout/install.sh'
 ```
 
-The installer prints the address (`http://192.168.1.1:8080/`) and a random access key, and adds
-the boot block to `/etc/rc.local`. It does not restart DNS or drop the network.
+The installer prints the address (`http://192.168.1.1:8080/`, or the router's LAN address when
+you changed it) and a random access key, once the dashboard answers there, and adds the boot
+blocks to `/etc/rc.local`.
+
+**What it does to DNS.** The first install switches dnsmasq's upstream to Cloudflare (1.1.1.1,
+1.0.0.1 and their IPv6 addresses) and turns on query logging. For that the watcher writes
+`dnsmasq.conf` and restarts dnsmasq once: about 1 second without DNS lookups; Wi-Fi, the WAN
+link and open connections are not touched. A router whose `dnsmasq.conf` already has those lines
+(an upgrade, or a watcher set up before) is left alone: no restart.
 
 ## Day to day
 
@@ -73,9 +82,11 @@ the boot block to `/etc/rc.local`. It does not restart DNS or drop the network.
   effect on the next page load.
 - **Device discovery off:** `touch /tmp/app/lookout/data/mdns.off` stops the mDNS queries; delete
   the file to turn them back on.
-- **Uninstall:** `/tmp/app/lookout/uninstall.sh` stops everything, removes the boot block and
-  restores the original DNS watcher. It deletes `/tmp/app/lookout`, history in `data/` included:
-  copy `data/` somewhere first to keep it.
+- **Uninstall:** `/tmp/app/lookout/uninstall.sh` stops everything, removes the boot block, takes
+  the query-log lines out of `dnsmasq.conf` (dnsmasq restarts once, about 1 second) and restores
+  the DNS watcher from before lookout. When there was none, lookout's watcher and its boot block
+  go too, and the firmware's own upstream DNS is back after the next reboot. It deletes
+  `/tmp/app/lookout`, history in `data/` included: copy `data/` somewhere first to keep it.
 - **Moving an install made under the project's old name**: run
   `rename-from-netdash.sh --check` from the new bundle, then without `--check`. It rolls itself
   back if anything looks wrong (plan section 12.2).

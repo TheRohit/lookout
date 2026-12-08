@@ -419,8 +419,9 @@ if ONESHOT then
 end
 
 local PIDF = RUN .. "/collector.pid"
-local op = readf(PIDF)
-if op and sys.kill(tonumber(op) or 0, 0) then return end
+local op = tonumber(readf(PIDF) or "")
+-- another collector is running (not this one: start.sh writes the pid of the one it starts)
+if op and op ~= sys.getpid() and sys.kill(op, 0) then return end
 writef(PIDF, tostring(sys.getpid()))
 -- names learned before a restart (kept in RAM only), so long-running streams keep their app
 do local o = loadjson(RUN .. "/ipdom.json", nil); if type(o) == "table" then dns.old = o end; sys.remove(RUN .. "/ipdom.json") end
