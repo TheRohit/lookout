@@ -36,7 +36,7 @@ local P = {
   tested = { { firmware = "AOT5222ZY_V1.0.9", lookout = "phase 2", date = "2026-12", by = "owner", status = "works" } },
   features = { wifi = "ok", wired = "list-only", flow_bytes = "estimated", crash = "ok+vendor", usb = "none" },
   status = "daily use",
-  notes = "Locked vendor firmware: tarball install into /tmp/app, tcpsvd web server, no package manager. "
+  notes = "Locked vendor firmware: standalone install into /tmp/app, tcpsvd web server, no package manager. "
        .. "The Wi-Fi driver's hardware fast path leaves conntrack byte counts stale, so per-app data is estimated from connection counts. "
        .. "The worked example of a vendor profile (vendor/airtel/).",
   quirks = {

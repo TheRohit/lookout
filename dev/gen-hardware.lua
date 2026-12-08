@@ -46,9 +46,10 @@ w("router listed, send a router report (`lookout doctor --report`, see [docs/pro
 w("")
 w("| Router | Chip | Firmware | Install | ", (function() local h = {}; for _, c in ipairs(COLS) do h[#h + 1] = c[2] end; return table.concat(h, " | ") end)(), " | Tested | Status |")
 w("|---|---|---|---|", string.rep("---|", #COLS), "---|---|")
+local INSTALL = { tarball = "standalone" }   -- display names for profile install values
 for _, id in ipairs(ids) do
   local p = assert(C.profile(id), "profile " .. id .. " does not load")
-  local row = { cell(p.name or id), cell(p.soc ~= "" and p.soc or nil), cell(firmware(p)), cell(table.concat(p.install or {}, ", ")) }
+  local row = { cell(p.name or id), cell(p.soc ~= "" and p.soc or nil), cell(firmware(p)), cell(table.concat((function() local t = {}; for i, v in ipairs(p.install or {}) do t[i] = INSTALL[v] or v end; return t end)(), ", ")) }
   for _, c in ipairs(COLS) do local v = (p.features or {})[c[1]]; row[#row + 1] = cell(v and (FEATURE[v] or v) or nil) end
   row[#row + 1] = cell(tested(p))
   row[#row + 1] = cell(p.status)

@@ -9,9 +9,9 @@ router listed, send a router report (`lookout doctor --report`, see [docs/profil
 
 | Router | Chip | Firmware | Install | Wi-Fi | Wired devices | Per-app data | Crash info | USB storage | Tested | Status |
 |---|---|---|---|---|---|---|---|---|---|---|
-| Airtel Xstream AOT5222ZY | Realtek RTL9607F | vendor firmware, OpenWrt 22.03 base | tarball | yes | list only | estimated | yes + vendor log | no | AOT5222ZY_V1.0.9 (owner, 2026-12) | daily use |
+| Airtel Xstream AOT5222ZY | Realtek RTL9607F | vendor firmware, OpenWrt 22.03 base | standalone | yes | list only | estimated | yes + vendor log | no | AOT5222ZY_V1.0.9 (owner, 2026-12) | daily use |
 | JioRouter AX6000 (JIDU6101) | MediaTek MT7986A | OpenWrt 25.12 or newer | apk | expected | expected | to be measured | expected | expected | not yet | untested |
-| OpenWrt test images (armsr-armv8, Docker) | ARMv8 (emulated) | OpenWrt 24.10 or newer | apk, ipk, tarball | no | yes | yes | no | no | OpenWrt 25.12.6 (CI, 2026-12); OpenWrt 24.10.4 (CI, 2026-12) | CI |
+| OpenWrt test images (armsr-armv8, Docker) | ARMv8 (emulated) | OpenWrt 24.10 or newer | apk, ipk, standalone | no | yes | yes | no | no | OpenWrt 25.12.6 (CI, 2026-12); OpenWrt 24.10.4 (CI, 2026-12) | CI |
 | Any other OpenWrt router | — | OpenWrt 24.10 or newer | apk, ipk | detected | detected | detected | detected | detected | not yet | generic mode |
 
 What the columns mean:
@@ -23,7 +23,7 @@ What the columns mean:
 
 ## Notes
 
-**Airtel Xstream AOT5222ZY** (`airtel-aot5222zy`). Locked vendor firmware: tarball install into /tmp/app, tcpsvd web server, no package manager. The Wi-Fi driver's hardware fast path leaves conntrack byte counts stale, so per-app data is estimated from connection counts. The worked example of a vendor profile (vendor/airtel/).
+**Airtel Xstream AOT5222ZY** (`airtel-aot5222zy`). Locked vendor firmware: standalone install into /tmp/app, tcpsvd web server, no package manager. The Wi-Fi driver's hardware fast path leaves conntrack byte counts stale, so per-app data is estimated from connection counts. The worked example of a vendor profile (vendor/airtel/).
 
 **JioRouter AX6000 (JIDU6101)** (`jiorouter-ax6000-jidu6101`). Supported by OpenWrt from 25.12. Per-app byte figures with hardware offload (WED) are to be measured on the device (plan section 13); until then lookout measures byte coverage at run time.
 

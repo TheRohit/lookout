@@ -15,7 +15,7 @@ body:
         lookout doctor --report > /tmp/report.json
         ```
 
-        (Tarball install: `./lookout doctor --report` in the folder you unpacked.) Copy the file to your
+        (Standalone install: `./lookout doctor --report` in the folder you unpacked.) Copy the file to your
         computer (`scp root@192.168.1.1:/tmp/report.json .`) and attach it below.
 
         The report is **redacted by default**: MAC addresses keep only their vendor prefix, public IP
@@ -54,7 +54,7 @@ body:
       options:
         - apk package (OpenWrt 25.12)
         - ipk package (OpenWrt 24.10)
-        - tarball
+        - standalone install (no package manager)
         - other (say below)
     validations:
       required: true

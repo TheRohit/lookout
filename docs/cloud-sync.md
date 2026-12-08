@@ -55,7 +55,7 @@ Webhook bodies are about 10 % larger than libSQL batches.
 ## Destinations
 
 The config lives in `/etc/config/lookout` on package installs (UCI) and in `<base>/lookout.conf`
-on tarball installs, in the same syntax:
+on standalone installs, in the same syntax:
 
 ```
 config sync 'sync'
@@ -77,7 +77,7 @@ config sink 'turso'
 The section name is the id: letters, digits and `_`, up to 24 characters. The page makes it from
 the label and shows it only under Advanced. Without a `label`, a destination is called Turso (a
 `*.turso.io` address), Database, Webhook or Prometheus metrics. Secrets live in files
-of mode 600 (`/etc/lookout/sink-<id>.token`, or `<data>/sink-<id>.token` on a tarball install).
+of mode 600 (`/etc/lookout/sink-<id>.token`, or `<data>/sink-<id>.token` on a standalone install).
 The page and `lookout sync` write them; no answer from the router ever contains one.
 
 Addresses must be `https://` or `libsql://`. Plain `http://` is accepted only for addresses on

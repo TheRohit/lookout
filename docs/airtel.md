@@ -1,15 +1,15 @@
-# Worked example: Airtel AOT5222ZY (vendor firmware, tarball install)
+# Worked example: Airtel AOT5222ZY (vendor firmware, standalone install)
 
 lookout started on this router: an ISP-supplied Airtel Xstream Fiber unit running Airtel's own
 OpenWrt 22.03 build on a Realtek RTL9607F. It has no package manager, a read-only root file
-system and a patched web server, so it runs lookout from the tarball with a vendor profile
+system and a patched web server, so it runs lookout as a standalone install with a vendor profile
 (`router/lib/lookout/profiles/airtel_aot5222zy.lua` and `router/lib/lookout/vendor/airtel/`).
 This page is the install walk-through for it, and an example for anyone adding another locked
 vendor router ([docs/profiles.md](profiles.md)).
 
 | | |
 |---|---|
-| Install | tarball, `./build.sh airtel-aot5222zy` |
+| Install | standalone, `./build.sh airtel-aot5222zy` |
 | Location | `/tmp/app/lookout` (persistent UBIFS); RAM files in `/tmp/lookout` |
 | Web server | its own (`tcpsvd` + `httpd.lua`) on `192.168.1.1:8080` |
 | Start at boot | a block in `/etc/rc.local` (above `exit 0`) |

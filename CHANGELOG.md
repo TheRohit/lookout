@@ -12,7 +12,7 @@ vendor profile.
 ### Install
 
 - OpenWrt packages: `lookout` (`.apk` for 25.12, `.ipk` for 24.10, architecture `all`),
-  and `luci-app-lookout`. A tarball for OpenWrt-based firmware without a package
+  and `luci-app-lookout`. A standalone install for OpenWrt-based firmware without a package
   manager. Built with the OpenWrt SDK (`dev/build-packages.sh`).
 - The web server runs as an unprivileged `lookout` user and listens on the LAN address only.
   Privileged actions go through a fixed list run by the collector (the command spool): every
