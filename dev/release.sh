@@ -5,8 +5,11 @@
 #
 #   dev/release.sh                 checks + tests + package builds + smoke tests + artifacts
 #   dev/release.sh --quick         reuse dist/packages/ as built, skip tests and smoke tests
-#   dev/release.sh --prebuilt      reuse dist/packages/ as built and skip dev/test.sh (the release
-#                                  workflow runs both in their own jobs); smoke tests still run
+#   dev/release.sh --prebuilt      reuse dist/packages/ as built and skip dev/test.sh; smoke
+#                                  tests still run
+#   dev/release.sh --artifacts     checks and artifacts only, from dist/packages/ as built: the
+#                                  release workflow runs the tests, the package builds and every
+#                                  smoke test in their own jobs, side by side
 #
 # Output: dist/release/<version>/{lookout-*.apk, lookout_*.ipk, luci-app-lookout*,
 # lookout-<version>-generic.tgz, lookout-<version>-airtel-aot5222zy.tgz, install.sh (a copy of
@@ -14,8 +17,8 @@
 # required unless --quick), SHA256SUMS, NOTES.md}. .github/workflows/release.yml runs it and publishes the result.
 set -eu
 cd "$(dirname "$0")/.."
-QUICK=0; PREBUILT=0
-case "${1:-}" in --quick) QUICK=1 ;; --prebuilt) PREBUILT=1 ;; esac
+QUICK=0; PREBUILT=0; SMOKE=1
+case "${1:-}" in --quick) QUICK=1; SMOKE=0 ;; --prebuilt) PREBUILT=1 ;; --artifacts) PREBUILT=1; SMOKE=0 ;; esac
 V=$(cat packaging/VERSION)
 TAG="v$V"
 OUT="dist/release/$V"
@@ -48,7 +51,7 @@ if [ $QUICK = 0 ] && [ $PREBUILT = 0 ]; then
   say "== packages (dev/build-packages.sh)"
   sh dev/build-packages.sh || bad "package build"
 fi
-if [ $QUICK = 0 ]; then
+if [ $SMOKE = 1 ]; then
   say "== smoke tests (dev/smoke-packages.sh --tarball)"
   sh dev/smoke-packages.sh --tarball || bad "smoke tests"
 fi
@@ -78,7 +81,7 @@ else
 fi
 awk -v v="$V" '$0 ~ "^## " v {on=1; next} on && /^## /{exit} on' CHANGELOG.md > "$OUT/NOTES.md"
 ( cd "$OUT" && sha256sum -- *.apk *.ipk *.tgz install.sh > SHA256SUMS 2>/dev/null || shasum -a 256 -- *.apk *.ipk *.tgz install.sh > SHA256SUMS )
-if [ $QUICK = 0 ]; then
+if [ $SMOKE = 1 ]; then
   say "== the one-command installer (dev/openwrt-test/smoke-get.sh)"
   for img in lookout-test:25.12.6 lookout-test:24.10.4; do
     plat=; case $img in *24.10*) plat="--platform linux/aarch64_generic" ;; esac

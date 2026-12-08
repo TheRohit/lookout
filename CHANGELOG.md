@@ -3,9 +3,9 @@
 All notable changes to lookout. Versions follow `packaging/VERSION`; the packages are
 `<version>-r<release>`.
 
-## 0.9.3: downloads from the project's own site
+## 0.9.2: downloads from the project's own site, and installer fixes from an install audit
 
-### Install
+### Downloads
 
 - The one-liner is shorter, `wget -qO- https://lookout.rohitm.dev/install.sh | sh`, and the
   installer downloads the release from that site first. It is a storage bucket (Cloudflare R2)
@@ -27,11 +27,12 @@ All notable changes to lookout. Versions follow `packaging/VERSION`; the package
 - `dev/publish-r2.sh <release dir> <version> [--latest]` uploads a release to the bucket with
   Cloudflare's `cf` CLI and checks that the site serves it; the Release workflow runs it after
   the GitHub release (repository secrets `CLOUDFLARE_API_TOKEN`, `CLOUDFLARE_ACCOUNT_ID`).
+- The Release workflow runs its tests and smoke tests side by side, one job per OpenWrt version
+  and suite, instead of ten suites one after another in one job (`dev/release.sh --artifacts`
+  collects the files once they have all passed).
 - `dev/openwrt-test/smoke-get.sh` tests the download order against two local web servers: the
   site, a pinned version, a version that does not exist, a file missing on the site, the site
   down, and both down.
-
-## 0.9.2: installer fixes from an install audit
 
 ### Install
 
