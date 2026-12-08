@@ -241,6 +241,7 @@ td.r,th.r{text-align:right}
 .vh{display:flex; flex-wrap:wrap; align-items:baseline; gap:4px 10px; min-height:26px}
 .vh h1{font-size:16px; font-weight:500; margin:0}
 .vh .leg{display:flex; flex-wrap:wrap; gap:6px; margin-left:auto; align-self:center}
+@media (max-width:600px){ .vh .leg{gap:8px; margin:8px 0 4px} }   /* phone: the legend wraps under the title with room to breathe */
 #topoBox{padding:16px; overflow:hidden}
 svg.topo{display:block}
 .node rect{fill:var(--card); stroke:var(--line-2)}
@@ -305,8 +306,8 @@ dialog::backdrop{background:var(--shade)}
   #v-flows .tblwrap table{min-width:0; table-layout:fixed}
   #v-flows :is(th,td):nth-child(n+5){display:none}
   #v-flows :is(th,td):nth-child(4){display:none}
-  #v-flows th:nth-child(1){width:84px} #v-flows th:nth-child(2){width:36%}
-  #v-flows td:first-child{font-size:12px}
+  #v-flows th:nth-child(1){width:72px} #v-flows th:nth-child(2){width:41%} #v-flows td:first-child{padding-right:4px}
+  #v-flows td:first-child{font-size:11px}
   #v-flows td{white-space:nowrap; overflow:hidden; text-overflow:ellipsis}
   #v-flows th:first-child,#v-flows td:first-child{padding-left:12px} #v-flows :is(th,td){padding-left:8px; padding-right:8px}
   #v-flows td .linkbtn{display:inline-block; max-width:100%; min-height:0; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; vertical-align:middle}
@@ -368,7 +369,6 @@ dialog::backdrop{background:var(--shade)}
 }
 
 /* ---------- New design: the shared layer is design.css; page-specific New design rules follow ---------- */
-[data-redesign] #v-clients input[type=checkbox]{accent-color:var(--t1)}
 
 /* phone: five tabs (Home, Insights, Radios, Devices, More); More opens the other five above the bar */
 @media (max-width:600px){
@@ -379,7 +379,6 @@ dialog::backdrop{background:var(--shade)}
   [data-redesign] .rail.open > button{flex:1 1 20%}   /* the five tabs keep their own row under the sheet */
   [data-redesign] .rail.open button:is([data-view=map],[data-view=topo],[data-view=flows],[data-view=logs],[data-view=settings]){display:flex; order:-1; flex:1 1 20%; height:60px}
   [data-redesign] .rail.open::after{content:""; order:-1; flex:1 1 100%; height:1px; margin:4px 0; background:var(--line)}
-  [data-redesign] .rail .more.on{color:var(--blue)}
 }
 /* Devices on the newer pages' parts: filters and list are cards on the page, rows are rounded, selection is a quiet fill */
 @media (min-width:601px){

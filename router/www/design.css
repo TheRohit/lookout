@@ -45,7 +45,7 @@
 /* chrome: top bar on the canvas tone; the rail is t3's sidebar (zinc-50, rows 8 px, selected row on the card tone) */
 [data-redesign] .top{background:var(--page)}
 [data-redesign] .rail{background:#FAFAFA}
-[data-redesign][data-theme="dark"] .rail{background:var(--card)}
+[data-redesign][data-theme="dark"] .rail{background:#0A0A0A; border-color:var(--line)}
 [data-redesign] .rail button{border-radius:8px; color:var(--t3)}
 [data-redesign] .rail button:hover{background:var(--soft); color:var(--t1)}
 [data-redesign] .rail button.on{background:var(--card); color:var(--t1); box-shadow:0 0 0 1px var(--line), 0 1px 2px rgba(0,0,0,.04)}
@@ -100,19 +100,18 @@
 [data-redesign] .tag{background:var(--soft); color:var(--t2); box-shadow:inset 0 0 0 1px var(--line)}
 
 /* tables: 12 px medium heads in the foreground tone, a border under every row, a muted hover */
-[data-redesign] th{font-size:12px; font-weight:500; color:var(--t1)}
-[data-redesign] .nv th{font-size:12px; font-weight:500; color:var(--t2)}
+[data-redesign] th,[data-redesign] .nv th{font-size:12px; font-weight:500; color:var(--t3)}
 [data-redesign] tbody tr:hover > td{background:color-mix(in srgb, var(--soft) 60%, transparent)}
 
 /* popovers: tooltips and menus are the card tone with a border, not an inverted slab */
 [data-redesign] .nv.xtip{border-radius:6px; box-shadow:0 0 0 1px var(--hair-2), 0 6px 16px -6px rgba(0,0,0,.18); font-size:12px}
-[data-redesign] .nv.menu{border-radius:10px}
+[data-redesign] .nv.menu{border-radius:8px}
 
 /* the older pages' pills: buttons, search and chips are 8 px; tags and the You marker are badges */
 [data-redesign] :is(#v-clients,#v-topo,#v-flows) :is(.btn,.chipx,.search){border-radius:8px}
 [data-redesign] :is(#v-clients,#v-topo,#v-flows) .tag{border-radius:6px}
 [data-redesign] .pill{border-radius:6px}
-[data-redesign] .you{border-radius:4px; padding:3px 5px; background:var(--blue-soft); color:var(--blue)}
+[data-redesign] .you{border-radius:6px; padding:3px 5px; background:var(--blue-soft); color:var(--blue)}
 
 /* Devices, Topology and Live set their own surface tokens; give them the same ones */
 :root[data-redesign] :is(#v-clients,#v-topo,#v-flows){--card:#FFFFFF; --soft:#F4F4F5; --line:#E4E4E7; --line-2:#D4D4D8;
@@ -128,3 +127,27 @@
   [data-redesign] .rail button.on,[data-redesign][data-theme="dark"] .rail button.on{background:none; box-shadow:none; color:var(--t1)}
   [data-redesign] .rail button.on span{font-weight:600}
 }
+
+/* data: one blue family for charts, maps and ramps (--viz), a lighter step of the primary; --blue stays for actions */
+:root[data-redesign] .nv,:root[data-redesign] #v-dash{--viz:#3B82F6; --pin:var(--viz); --pin-soft:#BFDBFE; --cat-1:var(--viz);
+  --seq-1:#DBEAFE; --seq-2:#93C5FD; --seq-3:#3B82F6; --seq-4:#1D4ED8}
+:root[data-redesign][data-theme="dark"] .nv,:root[data-redesign][data-theme="dark"] #v-dash{--viz:#60A5FA; --pin-soft:#1E3A8A; --seq-1:#172554; --seq-2:#1E3A8A; --seq-3:#2563EB; --seq-4:#60A5FA}
+[data-redesign] .nv :focus-visible{outline-color:var(--blue) !important}   /* focus is an action colour, not the data blue */
+
+/* one checkbox colour, the primary */
+[data-redesign] input[type=checkbox],[data-redesign] #v-remote :is(.ck,.rck) input{accent-color:var(--blue)}
+
+/* disabled is one opacity everywhere */
+[data-redesign] .nv .meas .btn2:disabled,[data-redesign] #v-sync .acts .btn2[disabled],[data-redesign] #v-remote .btn2:disabled{opacity:.64}
+
+/* Sync: a chosen destination or level is the selected toggle item (border + quiet fill), not a blue slab */
+[data-redesign] #v-sync :is(.sk,.lvl).on{background:var(--soft); box-shadow:inset 0 0 0 1px var(--line-2)}
+
+/* Devices: secondary actions (Rename, Connections...) are standard outline buttons */
+[data-redesign] #v-clients .btn:not(.pri):not(.dngf){border:1px solid var(--line-2); background:var(--card); box-shadow:0 1px 2px rgba(0,0,0,.05)}
+[data-redesign][data-theme="dark"] #v-clients .btn:not(.pri):not(.dngf){background:rgba(255,255,255,.035); box-shadow:none}
+[data-redesign] #v-clients .btn:not(.pri):not(.dngf):not([disabled]):hover{background:var(--soft); box-shadow:none}
+[data-redesign] #v-clients .tabsx button:not(.on){border-color:transparent; background:none; box-shadow:none}
+
+/* the You marker floating on a tile is a solid primary badge (a tint would sink into the icon) */
+[data-redesign] .nv .tile .you{border-radius:6px; background:var(--blue); color:#fff}
