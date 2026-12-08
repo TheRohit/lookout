@@ -189,9 +189,9 @@ function drawMine(R) {
   const act = c => c.now ? '<span class="st">In use now</span>' : can ? btn(c, c === best) : '';
   let vh = '', vp = '', vb = '';
   if (!best) { vh = ''; }
-  else if (!nets && b === '5' && narrow) { vh = `Restore ${set} MHz on ${wantCs[0]}–${wantCs[wantCs.length - 1]}`; vp = `No other ${b} GHz networks were heard, so the wider channel is clear.${restart}`;
+  else if (!nets && b === '5' && narrow) { vh = `Restore ${set} MHz on ${wantCs[0]}–${wantCs[wantCs.length - 1]}`; vp = `Radar narrowed the radio from your ${set} MHz setting. Restoring brings that width back.${restart}`;
     if (can) vb = until ? `<button class="btn2" aria-disabled="true" data-chwait="1" data-tip="Radar channels are usable again at ${clock(until)}">Restore ${set} MHz</button>` : `<button class="btn2" data-chrestore="1"${busyNow ? ' disabled' : ''}>Restore ${set} MHz</button>`; }
-  else if (!nets) { vh = `Stay on ${label(b, cur || best, 1)}`; vp = `No other ${b} GHz networks were heard, so every channel is clear.`; }
+  else if (!nets) { vh = `Stay on ${label(b, cur || best, 1)}`; vp = `The router lists no other ${b} GHz networks. It lists only what its own scans heard, and it may not have scanned since the radio started, so this does not show that the channels are clear.`; }
   else if (V.unread) { vh = `No busy reading for ${label(b, cur, 1)} yet`; vp = `The router measures how busy each channel is during its own scans, and it has not measured the ${cur.cs.length > 1 ? 'channels' : 'channel'} in use since it last restarted. Until it does, there is nothing to compare the other choices against.`; }
   else if (b === '5' && best.set && narrow) { vh = `Restore ${best.w} MHz on ${best.cs[0]}–${best.cs[best.cs.length - 1]}`; vp = `It is busy ${best.busy}% of the time at most, so the wider channel is worth it.${restart}`; }
   else if (V.stay && cur) { vh = `Stay on ${label(b, cur, 1)}`; vp = b === '5' ? `It is busy ${cur.busy}% of the time, and no choice is clearly quieter.` : `No channel is clearly better than ${ch}. ${rated.length === V.cs.length ? 'All three are' : 'They are'} busy about ${Math.round(rated.reduce((s, c) => s + c.busy, 0) / rated.length / 5) * 5}% of the time.`; }
@@ -239,7 +239,7 @@ async function change1(body) {
 /* ---------- networks ---------- */
 function drawNets(R) {
   const b = R.band, mine = range(b, +R.channel, +R.width_mhz), N = routers(R).sort((x, y) => y.signal_dbm - x.signal_dbm);
-  if (!N.length) return put('chNets', `<div class="th"><h2>Networks nearby</h2></div><p class="empt">The last scan heard no other ${b} GHz networks.</p>`);
+  if (!N.length) return put('chNets', `<div class="th"><h2>Networks nearby</h2></div><p class="empt">None listed.</p>`);
   const ov = N.filter(r => crosses(mine, range(b, r.ch, r.width_mhz, r.below))), rest = N.filter(r => !ov.includes(r));
   const all = [...ov.map(r => ['o', r]), ...rest.map(r => ['e', r])], show = C.more ? all : all.slice(0, 8);
   const gen = r => r.gen ? `Wi-Fi ${r.gen}` : 'Older';

@@ -412,6 +412,9 @@ first ask waits up to 3 s for it. Building it scans nothing and changes nothing.
   surveyed (`quirks.wifi_survey = false`) and has no module of its own answers `unsupported`.
 - Radar heard is logged to `<data>/radar.json` (a month, at most 100 events) about once a minute
   whatever the page is doing; `radar_week` is the last 7 days of it.
+- `nets` is what the driver holds from its own last scan, and many radios only scan when they
+  start (hostapd with auto channel, or 2.4 GHz coexistence). An empty `nets` with no `scanned_at`
+  may mean no scan, so the page never calls the band clear from it.
 - A channel missing from `busy` has no reading. The page lists that choice without a number and
   recommends no move while the channels in use have none.
 - Empty lists can arrive as `{}` (Lua cannot tell an empty list from an empty object).
