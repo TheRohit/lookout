@@ -3,6 +3,12 @@
 All notable changes to lookout. Versions follow `packaging/VERSION`; the packages are
 `<version>-r<release>`.
 
+## 0.9.3
+
+- Wi-Fi channels page, channel changes, and a blackbox fix
+- Remove the classic design; fix hover tooltips; UI rulebook
+- CLAUDE.md: what the UI revamp taught; dev/shoot-readme.sh for the README screenshots
+
 ## 0.9.2: downloads from the project's own site, and installer fixes from an install audit
 
 ### Downloads
