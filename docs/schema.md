@@ -363,6 +363,7 @@ use. `POST op=login {"handoff":"<code>"}` signs in with it. While setup is unfin
 | `adblock`, `adblock_update`, `adblock_allow` | POST | ad blocker switch, list update, allowlist |
 | `features` | POST | `{ per_device_domains }` |
 | `wifi_save`, `wifi_del` | POST | coverage rooms |
+| `chan_set` | POST | `{ band, ch?, width?, restore? }`: a radio's channel and width (Channels, below) |
 
 Errors are `{ "error": "<text>" }` with a 4xx or 5xx status. `503 {"error":"collector not running"}`
 means the collector has not written `state.json` (setup unfinished, or stopped).
@@ -382,6 +383,58 @@ included.
 
 `connections` is cloudflared's open links to Cloudflare's edge (normally 4), from its metrics
 endpoint (`127.0.0.1:20241` to `:20245`); absent when that endpoint is off.
+
+### Wi-Fi channels (`op=channels`)
+
+The Channels page's document ([schema/channels.v1.schema.json](schema/channels.v1.schema.json)),
+built by `lib/lookout/wifienv.lua`. The collector rebuilds `<run>/channels.json` at most once a
+minute (every 15 s for 5 min after a change), and only while this op keeps being asked; the
+first ask waits up to 3 s for it. Building it scans nothing and changes nothing.
+
+```
+{ v: 1, t, unsupported?: true, pending?: true, error?, can_change?: true,
+  change?: { at, radio, band, ch, width?, restore?: true, eta_s },
+  radios: [ { id, band: "2.4"|"5"|"6", ssid?, channel, width_mhz, width_set_mhz?, channel_set?: <ch>|"auto",
+              allowed: [ { ch, dfs?: true, barred?: true } ],
+              busy: { "<ch>": <% of time busy> }, busy_src?: "survey"|"chan_info",
+              nets: [ { bssid, ssid?, ch, width_mhz, below?: true, signal_dbm, gen?: 4|5|6|7 } ],
+              scanned_at? } ],
+  radar_week: [ { at, radio, ch? } ] }
+```
+
+- `width_set_mhz` wider than `width_mhz`: on 5 GHz the radio heard radar and narrowed (many
+  drivers stay narrow until the radio restarts); on 2.4 GHz neighbours forced 20/40 MHz
+  coexistence.
+- Sources: a profile's own module (`wifi_env`; the Airtel AOT5222ZY reads its Realtek driver's
+  proc files: `busy` is 100 minus the driver's per-channel clear score; a score of 0 is no reading,
+  as after a reboot), else `iw` scan and survey
+  dumps, `iw phy` and hostapd's `DFS-RADAR-DETECTED` log lines. A router whose driver must not be
+  surveyed (`quirks.wifi_survey = false`) and has no module of its own answers `unsupported`.
+- Radar heard is logged to `<data>/radar.json` (a month, at most 100 events) about once a minute
+  whatever the page is doing; `radar_week` is the last 7 days of it.
+- `nets` is what the driver holds from its own last scan, and many radios only scan when they
+  start (hostapd with auto channel, or 2.4 GHz coexistence). An empty `nets` with no `scanned_at`
+  may mean no scan, so the page never calls the band clear from it.
+- A channel missing from `busy` has no reading. The page lists that choice without a number and
+  recommends no move while the channels in use have none.
+- Empty lists can arrive as `{}` (Lua cannot tell an empty list from an empty object).
+
+**Changing a channel** (`POST op=chan_set { band, ch?, width?, restore? }`, when `can_change`):
+moves a radio to `ch` at `width` (5 GHz: the set width when left out; 2.4 GHz: left alone), or
+with `restore: true` back to its set channel and width (the cure for a radio narrowed by radar).
+`wifienv.plan` checks it against the last document: every 20 MHz channel of the block must be
+allowed and not `barred`, a radar channel is refused for 30 min after radar on that radio
+(`radar`), one change per 90 s (`busy`), and a document older than 10 min is `stale`. The answer
+`{ ok, ch, width?, restore?, eta_s }` comes back before the radio goes down (the change starts
+2 s later in the background); `change` in the document then says it is under way, and that radio
+is missing from `radios` while it restarts. Devices on that band lose Wi-Fi for about `eta_s`.
+The Airtel AOT5222ZY changes it through the vendor settings service (`ccctest`, auto channel off).
+Its Wi-Fi daemon ignores a request that rewrites the same values, so a restore there moves the
+primary to another non-radar channel of the same block (36 <-> 40 for 36-64): one restart of that
+radio only (checked on the router 2026-12-08: 80 -> 160 MHz, the 2.4 GHz radio kept running).
+The router reset itself (watchdog) 3.5 min after that restore, so its profile sets
+`wifi_change = false`: no `can_change`, and `chan_set` answers `unsupported`.
+Stock OpenWrt changes it through UCI `wireless` and `wifi down/up <radio>`.
 
 ### The router report (`lookout doctor --report`)
 
@@ -659,3 +712,4 @@ cut to two entries and number series to four, keys reordered for reading, `you` 
 | 2 | 3 + 5 integration (2026-12-07) | Fields added, no version change: `features`, `wans[]`, wired `link.port` with `rate_src: "port"`, segment roles. |
 | 2 | 8 (2026-12-07) | Fields added, no version change: `wan.home_cc`, `app_bytes`, `devices[].app_bytes`, `router.storage[].mode` / `fallback`, `router.self.write_budget_bytes`, `caps.flow_bytes.measured`, `adblock.link`, `health` items `storage_missing` and `write_budget`, `dns.source` `adguard`, `rate_src` `flows` / `nlbwmon` in use. |
 | 2 | 9 (2026-12-07) | No change to the state document. API: `op=login`, `op=logout`, `op=remote`, `X-Lookout: 1` on every POST; router report version 1. |
+| 2 | Channels (2026-12-08) | No change to the state document. API: `op=channels` (channels document version 1) and `POST op=chan_set`. |

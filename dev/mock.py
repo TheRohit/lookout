@@ -25,7 +25,11 @@ plus synthetic history, DNS stats, events and flows.
     --state=FILE     op=state serves FILE, a real collector's document (plan 12.1), for example
                      tests/golden/airtel-v2/oneshot/stdout.json or `dev/oneshot.sh tests/fixtures/generic/jio-pppoe`;
                      the other calls stay synthetic
-    --empty          a brand-new install: no devices, history, events or insights yet
+    --empty          a brand-new install: no devices, history, events or insights yet (Channels: no neighbours)
+    --radar=N        Channels: radar hits on 5 GHz this week (default 1; 0: back at the set 160 MHz)
+    --radar-min=N    Channels: the last radar hit N minutes ago (default 60; under 30: Restore must wait)
+    --read-only-channels  Channels: a router that cannot change channels (no buttons)
+    --unread-busy    Channels: no busy reading for the 5 GHz channels in use or any 2.4 GHz channel (after a reboot)
     --queue          a package install whose collector is slow: every write answers 202 { queued }
                      and the page asks op=result&id= for the outcome (dev/mock_spool.py)
     --setup jio|ap|bare|airtel   first run: the dashboard is the setup wizard (www/setup.html) until
@@ -41,14 +45,14 @@ or a JSON content type. The LuCI hand-off code is
 `dev/check-schema.py` imports this file and validates state() in every switch combination."""
 import json, random, re, time, math, os, sys
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
-import mock_setup, mock_sync, mock_remote, mock_spool
+import mock_setup, mock_sync, mock_remote, mock_spool, mock_channels
 from http.server import ThreadingHTTPServer, SimpleHTTPRequestHandler
 from urllib.parse import urlparse, parse_qs
 HERE = os.path.dirname(os.path.abspath(__file__))
 WWW = os.path.join(HERE, '..', 'router', 'www')
 KEY = 'devkey'
 FX = json.load(open(os.path.join(HERE, 'fixture.json')))
-SWITCHES = ['no-wifi', 'wired-only', 'no-dns', 'no-flows', 'no-flow-bytes', 'no-adblock', 'adguard', 'no-block', 'no-capture', 'no-geo', 'remote', 'sites', 'health', 'sync', 'empty', 'queue']
+SWITCHES = ['no-wifi', 'wired-only', 'no-dns', 'no-flows', 'no-flow-bytes', 'no-adblock', 'adguard', 'no-block', 'no-capture', 'no-geo', 'remote', 'sites', 'health', 'sync', 'empty', 'queue', 'read-only-channels', 'unread-busy']
 OPT = {'device': 'airtel'}
 def configure(argv):
     """Set the switches (a list like ['--device', 'generic', '--no-dns']); returns the port, if one was given."""
@@ -58,6 +62,8 @@ def configure(argv):
         elif a.startswith('--setup='): OPT['setup'] = a.split('=', 1)[1]
         elif a.startswith('--remote='): OPT['remote'] = a.split('=', 1)[1]
         elif a.startswith('--state='): OPT['state'] = a.split('=', 1)[1]
+        elif a.startswith('--radar='): OPT['radar'] = int(a.split('=', 1)[1])
+        elif a.startswith('--radar-min='): OPT['radar_min'] = int(a.split('=', 1)[1])
         elif a == '--device': OPT['device'] = next(it, 'airtel')
         elif a.startswith('--device='): OPT['device'] = a.split('=', 1)[1]
         elif a.startswith('--') and a[2:] in SWITCHES: OPT[a[2:]] = True
@@ -353,10 +359,11 @@ def adstate():
             'blocked_today': 1873 if on and not busy else 0, 'top': top if on and not busy else [], 'allow': AB['allow'] if managed else [], 'msg': None,
             'link': None if managed else 'http://192.168.1.1:3000'}
 WRITES = ('rename', 'block', 'unblock', 'capture', 'adblock', 'adblock_update', 'adblock_allow', 'wifi_save', 'wifi_del',
-          'features', 'sync_apply', 'sync_remove', 'sync_test')
+          'features', 'sync_apply', 'sync_remove', 'sync_test', 'chan_set')
 def write(op, a):
     """(status, body) of a write whose arguments passed mock_spool.validate (actions.lua's answers)."""
     if op in ('wifi_save', 'wifi_del'): return 200, wifi(op, a)
+    if op == 'chan_set': return mock_channels.change(a, OPT)   # dev/mock_channels.py
     if op.startswith('sync_'): return mock_sync.route(op, a, FEATURES, len(FX['devices']))
     if op == 'features':   # Settings switches
         FEATURES.update(a['set']); return 200, {'ok': True, 'features': FEATURES}
@@ -432,6 +439,7 @@ class H(SimpleHTTPRequestHandler):
             doc = json.load(open(OPT['state'])) if OPT.get('state') else state()
             return self.j(200, doc | {'you': {'ip': '192.168.1.15', 'mac': '7e:29:99:fd:af:e5'}})
         if op == 'wifi': return self.j(200, wifi(op, {}))
+        if op == 'channels': return self.j(200, mock_channels.channels(OPT))   # dev/mock_channels.py
         if op == 'history':   # the router reading old days back from a libSQL destination (sync/admin.lua)
             f = q.get('from', [''])[0]
             if not re.fullmatch(r'\d{4}-\d\d-\d\d', f): return self.j(400, {'error': 'from=YYYY-MM-DD'})

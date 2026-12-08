@@ -251,6 +251,29 @@ local function nlbw_rates(t)
   L.nlbw, L.nlbw_t, L.nlbwrate = cur, t, r
 end
 
+-- the Channels page (wifienv.lua): radar heard is logged about once a minute (every 5 minutes when
+-- idle) whatever the page is doing; <run>/channels.json is rebuilt at most once a minute, and only
+-- while api.lua's op=channels keeps touching <run>/channels.want
+local WENV = require "lookout.wifienv"
+local WSRC = WENV.source(cfg)
+local wenv_last = -1e9
+local function wifi_env(t, tickn)
+  if not WSRC or ONESHOT then return end
+  local ctx = { cfg = cfg, now = math.floor(t) }
+  local want = sys.stat(RUN .. "/channels.want")
+  -- every minute while the page is open; every 15 s for 5 min after a change, to show it land
+  local ch = sys.stat(RUN .. "/chan.last")
+  local every = (ch and t - ch.mtime < WENV.CHANGE_S) and 15 or 60
+  if want and t - want.mtime < 30 and t - wenv_last >= every then
+    wenv_last = t
+    local ok, doc = pcall(WENV.build, ctx, DATA, WSRC)
+    if ok then writef(RUN .. "/channels.json", json.stringify(doc)) else io.stderr:write("lookout: channels: " .. tostring(doc) .. "\n") end
+  elseif tickn % 30 == 5 then
+    local ok, err = pcall(WENV.radar_tick, ctx, DATA, WSRC)
+    if not ok then io.stderr:write("lookout: radar: " .. tostring(err) .. "\n") end
+  end
+end
+
 local function step()
   local t = now()
   local dt = t - L.prev.t
@@ -345,6 +368,7 @@ local function step()
   pcall(GP.probe, t)   -- every tick; paces itself (one server per 5 s, only while the map is open)
   if tickn % 300 == 0 then DNS.decay() end
   if tickn % 3 == 1 then AB.tick(t) end
+  wifi_env(t, tickn)
   -- every 2 min (30 s while watched); every 15 s while the internet looks down, to time the outage
   if t - lastping >= I.pingevery(live_) then lastping = t
     lat.cf = NP:ping("1.1.1.1"); lat.g = NP:ping("8.8.8.8"); if L.isp_peer then lat.isp = NP:ping(L.isp_peer) end

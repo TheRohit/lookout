@@ -14,8 +14,9 @@ local function api(env, state, files)
   for k, v in pairs(env) do e[#e + 1] = k .. "='" .. v .. "'" end
   local out = T.sh("env -i PATH=$PATH " .. table.concat(e, " ") .. " lua " .. T.ROOT .. "/router/api.lua 2>&1")
   local viewer = T.readf(run .. "/viewer") ~= nil
+  local want = T.readf(run .. "/channels.want") ~= nil
   os.execute("rm -rf " .. tmp)
-  return out, viewer
+  return out, viewer, want
 end
 
 T.test("api: lookout_key cookie opens the state", function()
@@ -60,6 +61,15 @@ T.test("api: op=state&v=1 serves the v1 document built from v2, byte-identical t
   -- a v1 file from an older collector passes through unchanged
   out = api({ QUERY_STRING = "op=state&v=1", HTTP_COOKIE = "lookout_key=k3y" }, '{"v":1,"devices":[]}')
   T.match(out, '{"v":1,"devices":%[%]}$')
+end)
+
+T.test("api: op=channels serves channels.json and asks the collector to keep it fresh", function()
+  local doc = '{"v":1,"t":1,"radios":[],"radar_week":[]}'
+  local out, viewer, want = api({ QUERY_STRING = "op=channels", HTTP_COOKIE = "lookout_key=k3y" }, nil, { ["channels.json"] = doc })
+  T.match(out, "^Status: 200 OK")
+  T.ok(out:find(doc, 1, true), "the collector's document as it is")
+  T.ok(viewer and want, "viewer and channels.want touched")
+  T.match(api({ QUERY_STRING = "op=channels" }), "^Status: 401")
 end)
 
 T.test("api: op=doctor serves doctor.json, 404 before the first run", function()
@@ -267,7 +277,7 @@ T.test("api: unprivileged, write actions go through the spool; op=result answers
                        { "capture", '{"mac":"02:00:5e:00:00:02","ip":"192.168.1.20"}' }, { "adblock", '{"on":true}' },
                        { "adblock_update", '{}' }, { "adblock_allow", '{"domain":"ads.example"}' },
                        { "wifi_save", '{"room":"Hall","only":true}' }, { "wifi_del", '{"room":"Hall"}' },
-                       { "features", '{"per_device_domains":true}' },
+                       { "features", '{"per_device_domains":true}' }, { "chan_set", '{"band":"5","restore":true}' },
                        { "sync_apply", '{"sink":{"id":"m","type":"metrics"}}' }, { "sync_remove", '{"id":"m"}' },
                        { "sync_test", '{"sink":{"type":"webhook","url":"https://h.example/x"}}' } }) do
     _, st, body = S.spooled(c[1], c[2])
@@ -277,7 +287,7 @@ T.test("api: unprivileged, write actions go through the spool; op=result answers
   _, st = S.spooled("history&from=2026-01-01"); T.eq(st, "202", "history read-back through the collector (it reads the token)")
   T.eq(require("lookout.sys").readf(S.data .. "/blocked.json"), nil); T.ok(not T.readf(S.data .. "/wifi.json"))
   T.ok(not T.readf(S.base .. "/lookout.conf"):find("features", 1, true), "config untouched by the web server")
-  T.eq(S.collector(), 13)
+  T.eq(S.collector(), 14)
   T.ok(T.readf(S.base .. "/lookout.conf"):find("per_device_domains '1'", 1, true), "the collector saved the switch")
   for op, i in pairs(ids) do
     local _, s2, b2 = S.spooled("result&id=" .. i)
@@ -297,7 +307,8 @@ T.test("api: unprivileged, bad arguments are refused before anything is queued",
                        { "adblock", '{"on":"yes"}', "bool" }, { "adblock_allow", '{"domain":"$(reboot)"}', "domain" },
                        { "wifi_save", '{"room":""}', "room" }, { "features", '{"debug":true}', "unknown feature" },
                        { "sync_apply", '{"sink":{"id":"x","type":"webhook","url":"https://a.example/`id`"}}', "url" },
-                       { "sync_apply", '{"sink":{"id":"x"},"token":"a b"}', "token" }, { "sync_remove", '{"id":"x;y"}', "id" } }) do
+                       { "sync_apply", '{"sink":{"id":"x"},"token":"a b"}', "token" }, { "sync_remove", '{"id":"x;y"}', "id" },
+                       { "chan_set", '{"band":"5; reboot"}', "band" }, { "chan_set", '{"band":"5","ch":"36; reboot"}', "number" } }) do
     local _, st, body = S.spooled(c[1], c[2])
     T.eq(st, "400", c[1]); T.match(body, c[3], c[1])
   end
