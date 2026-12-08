@@ -35,6 +35,17 @@ dashboard open; history is written every 30 minutes and on a clean stop.
 | Insights and data map, per day | 35 days (a year with the cloud log and [history Worker](../worker/README.md)) |
 | Live connections | last 80, in RAM |
 
+## Install details
+
+- **Package:** `/usr/bin/lookout` wraps `cli.lua`; settings in `/etc/config/lookout` (UCI) and
+  `/etc/lookout/`, both kept across a sysupgrade; history in `/srv/lookout` by default. uhttpd
+  serves the dashboard on the LAN address, port 8080 or the next free one.
+  Build the packages yourself with `dev/build-packages.sh` (OpenWrt SDK in Docker).
+- **Standalone install:** the unpacked folder is lookout's home: program, settings in
+  `lookout.conf` (same syntax as the UCI file), history. A block in `/etc/rc.local` starts it at
+  boot. It uses uhttpd if the firmware has it, else busybox `tcpsvd` with `httpd.lua`. `./lookout`
+  in that folder is the same command as on a package install.
+
 ## Security
 
 - LAN only by default; the WAN is never chosen for you. For remote access see [remote-access.md](remote-access.md).
@@ -46,3 +57,5 @@ dashboard open; history is written every 30 minutes and on a clean stop.
 - Secrets (access key, setup code, tokens) are mode-600 files on the router and never part of a
   bundle, a report or this repository.
 - Everyone with the access key sees everything; there is one role in this release.
+
+Back to the [README](../README.md); the dashboard page by page: [features.md](features.md).
