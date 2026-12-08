@@ -50,6 +50,12 @@ local P = {
     klog_keep = { "RTW", "anic", "Oops" },
     klog_drop = { "OM carried", "sitesurvey", "setmib" },
   },
+  -- the Channels page reads the Realtek driver's proc files (never iw: see quirks.wifi_survey)
+  wifi_env = "lookout.vendor.airtel.wifienv",
+  -- no channel buttons: a restore here (36 -> 40 at 160 MHz, 2026-12-08 22:33) was followed by a
+  -- watchdog reboot 3.5 min later, the first reset in 3 days. vendor/airtel/wifienv.apply stays
+  -- (tested) for when that is understood.
+  wifi_change = false,
   vendor = { "lookout.vendor.airtel.sshguard", "lookout.vendor.airtel.rebootlog", "lookout.vendor.airtel.klog" },
   -- `lookout doctor --report` never records these (the vendor config tool prints passwords)
   report_skip = { "^ccctest" },

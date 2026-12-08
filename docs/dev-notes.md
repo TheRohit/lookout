@@ -974,6 +974,7 @@ refuses a handler for a name its feature is not listed for):
 | `sync_remove` | `id`, `forget_queue?` | `sync/admin.lua` |
 | `sync_history` | `from?` YYYY-MM-DD | `admin.history` / `admin.hello` (reads the token) |
 | `reload` | - | touches `<run>/reload` |
+| `chan_set` | `band` 2.4/5/6, `ch?`, `width?` numbers, `restore?` | `wifienv.plan` against `<run>/channels.json`, then the source's `apply` (Airtel: `ccctest` in the background; OpenWrt: UCI + `wifi down/up <radio>`); `<run>/chan.last` |
 | `setup_*` (phase 7), `remote_*` (phase 10) | see their `COMMANDS` | `setupd.lua`, `remote/handlers.lua` |
 
 No request text reaches a shell: the only values in command lines are a validated MAC, an IPv4

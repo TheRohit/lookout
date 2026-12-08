@@ -85,6 +85,7 @@ ACTIONS = {
     'wifi_del': {'room': room}, 'features': {'set': features},
     'sync_apply': {'sink': sink, 'token?': token, 'consents?': consents}, 'sync_remove': {'id': sinkid, 'forget_queue?': boolean},
     'sync_test': {'sink': sink, 'token?': token}, 'sync_history': {'from?': date},
+    'chan_set': {'band': band, 'ch?': num, 'width?': num, 'restore?': boolean},
 }
 
 def validate(action, args):

@@ -39,8 +39,8 @@ local M = {}
 
 M.WAIT_S = 15
 
-local A, SY, SU, R = "lookout.actions", "lookout.sync.admin", "lookout.setupd", "lookout.remote.handlers"
-M.FEATURES = { A, SY, SU, R }
+local A, SY, SU, R, WE = "lookout.actions", "lookout.sync.admin", "lookout.setupd", "lookout.remote.handlers", "lookout.wifienv"
+M.FEATURES = { A, SY, SU, R, WE }
 M.LIST = {
   -- the dashboard (actions.lua): block, unblock, kick, capture, ad block, rename, Wi-Fi rooms, switches
   block = A, unblock = A, kick = A, rename = A, capture = A, adblock = A, adblock_update = A, adblock_allow = A,
@@ -51,6 +51,8 @@ M.LIST = {
   setup_detect = SU, setup_apply = SU, setup_retry = SU, setup_skip = SU,
   -- remote access (remote/handlers.lua)
   remote_apply = R, remote_job = R, remote_authkey = R, remote_logs = R,
+  -- the Channels page (wifienv.lua): switch a radio's channel and width, or restore its set width
+  chan_set = WE,
 }
 
 -- Argument kinds every feature may use. Each returns the cleaned value, or nil and a reason.

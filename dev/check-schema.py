@@ -19,6 +19,8 @@ HERE = os.path.dirname(os.path.abspath(__file__))
 SCHEMA_PATH = os.path.join(HERE, '..', 'docs', 'schema', 'state.v2.schema.json')
 GOLDEN = [os.path.join(HERE, '..', 'tests', 'golden', g, p) for g in ('airtel-v2', 'airtel-real') for p in ('oneshot/stdout.json', 'loop/run/state.json')]
 SCHEMA = json.load(open(SCHEMA_PATH))
+CHANNELS_PATH = os.path.join(HERE, '..', 'docs', 'schema', 'channels.v1.schema.json')
+STATE_SCHEMA, CHANNELS_SCHEMA = SCHEMA, json.load(open(CHANNELS_PATH))
 
 def resolve(s):
     while isinstance(s, dict) and '$ref' in s:
@@ -90,7 +92,13 @@ def check(s, v, path, errs):
             sub = pre[i] if i < len(pre) else it if isinstance(it, dict) else None
             if sub is not None: check(sub, x, f'{path}[{i}]', errs)
 
-def validate(doc):
+def validate(doc, schema=None):
+    global SCHEMA
+    SCHEMA = schema or STATE_SCHEMA   # resolve() and the rest read the global
+    try: return _validate(doc)
+    finally: SCHEMA = STATE_SCHEMA
+
+def _validate(doc):
     doc = normalise(SCHEMA, doc)
     try:
         import jsonschema
@@ -109,6 +117,18 @@ def mock_states():
             mock.configure(argv)
             for _ in range(3): yield 'mock.py ' + ' '.join(argv), mock.state()   # a few ticks: the feed is random
 
+def mock_channels():
+    import importlib
+    sys.path.insert(0, HERE)
+    mc = importlib.import_module('mock_channels')
+    for opt in ({}, {'empty': True}, {'radar': 0}, {'radar': 3}, {'read-only-channels': True}, {'unread-busy': True}):
+        yield 'mock_channels ' + json.dumps(opt), mc.channels(opt)
+    # a change under way (op=chan_set): the document reports it and leaves the restarting radio out
+    saved = dict(mc.LAST), dict(mc.SET)
+    mc.change({'band': '5', 'ch': 149, 'width': 80}, {})
+    yield 'mock_channels after chan_set', mc.channels({})
+    mc.LAST.clear(); mc.LAST.update(saved[0]); mc.SET.clear(); mc.SET.update(saved[1])
+
 def main(paths):
     also = paths[:1] == ['--also']
     if also: paths = paths[1:]
@@ -117,13 +137,15 @@ def main(paths):
     docs = files if paths and not also else \
         [(rel(p), json.load(open(p))) for p in GOLDEN] + files + \
         [('dev/fixture.json', json.load(open(os.path.join(HERE, 'fixture.json'))))] + list(mock_states())
+    chans = [] if paths and not also else list(mock_channels())
     bad = 0
-    for name, doc in docs:
-        errs = validate(doc)
+    for name, doc, schema in [(n, d, None) for n, d in docs] + [(n, d, CHANNELS_SCHEMA) for n, d in chans]:
+        errs = validate(doc, schema)
         if errs:
             bad += 1; print(f'check-schema: {name}'); [print('  ' + e) for e in errs[:20]]
     seen = len({n for n, _ in docs})
-    print(f'check-schema: {"ok" if not bad else "FAILED"}, {seen} documents against {os.path.relpath(SCHEMA_PATH)}')
+    print(f'check-schema: {"ok" if not bad else "FAILED"}, {seen} documents against {os.path.relpath(SCHEMA_PATH)}'
+          + (f', {len(chans)} against {os.path.relpath(CHANNELS_PATH)}' if chans else ''))
     return 1 if bad else 0
 
 if __name__ == '__main__':

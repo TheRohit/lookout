@@ -15,6 +15,8 @@
 -- SameSite=Strict cookie (compared in constant time, 1 s delay after a wrong key); POST op=logout
 -- clears it. A handoff is a one-time code (60 s) that `lookout _handoff` makes for a LuCI admin
 -- (luci-app-lookout): the shared login. Every POST must carry X-Lookout: 1 or a JSON content type.
+-- op=channels serves the Channels page's document (<run>/channels.json, lib/lookout/wifienv.lua);
+-- POST op=chan_set { band, ch?, width?, restore? } changes a radio (wifienv.plan checks it).
 -- op=state serves the schema v2 document (docs/schema.md) with "you": { ip, mac } added;
 -- op=state&v=1 serves the old v1 document, built from v2 by lib/lookout/v1.lua (one release).
 -- Device blocking, Wi-Fi kicks, the coverage reading and the ad blocker go through the probes
@@ -210,6 +212,20 @@ local function reader(fn)
   end
 end
 
+-- the Channels page (lib/lookout/wifienv.lua): <run>/channels.json, which the collector rebuilds
+-- about once a minute while this keeps <run>/channels.want fresh. The first ask waits up to 3 s.
+local function channels(req)
+  if not require("lookout.wifienv").source(cfg) then return res("200 OK", { v = 1, unsupported = true, radios = {} }) end
+  sys.touch(RUN .. "/viewer"); sys.touch(RUN .. "/channels.want")
+  local st = sys.stat(RUN .. "/channels.json")
+  if not st or sys.time() - st.mtime > 90 then   -- none yet, or from an earlier visit: wait for a fresh one
+    for _ = 1, 30 do sys.sleep(0.1); local n = sys.stat(RUN .. "/channels.json"); if n and (not st or n.mtime ~= st.mtime) then break end end
+  end
+  local s = readf(RUN .. "/channels.json")
+  if not s then return res("200 OK", { v = 1, pending = true, radios = {} }) end
+  return res("200 OK", s)
+end
+
 -- The op table: op -> { method (when only one is accepted), auth ("open", "bearer"; default the
 -- key cookie), run(req) -> res | action (commands.lua) with args(req) (default the JSON body) }
 local function features(req) return { set = req.body } end
@@ -218,12 +234,12 @@ local OPS = {
   logout = { method = "POST", why = "POST", auth = "open", run = logout },
   metrics = { auth = "bearer", run = metrics },
   state = { run = state }, day = { run = day }, doctor = { run = doctor }, ins = { run = ins },
-  wifi = { run = wifi }, pcap = { run = pcap }, remote = { run = remote_status }, result = { run = result },
+  wifi = { run = wifi }, channels = { run = channels }, pcap = { run = pcap }, remote = { run = remote_status }, result = { run = result },
   sync = { run = sync_view }, history = { run = history }, history_hello = { run = history },
   sync_preview = { method = "POST", run = reader(function(c, s) return ADM().preview(c, s) end) },
   sync_estimate = { method = "POST", run = reader(function(c, s) return ADM().estimate(c, s) end) },
   -- privileged: Settings switches (stored in UCI, else lookout.conf), cloud sync destinations,
-  -- names, blocks, capture, the ad blocker, Wi-Fi coverage rooms
+  -- names, blocks, capture, the ad blocker, Wi-Fi coverage rooms, a radio's channel (Channels page)
   features = { method = "POST", action = "features", args = features },
   sync_apply = { method = "POST", action = "sync_apply" }, sync_remove = { method = "POST", action = "sync_remove" },
   sync_test = { method = "POST", action = "sync_test" },
@@ -232,6 +248,7 @@ local OPS = {
   adblock = { method = "POST", action = "adblock" }, adblock_update = { method = "POST", action = "adblock_update" },
   adblock_allow = { method = "POST", action = "adblock_allow" },
   wifi_save = { method = "POST", action = "wifi_save" }, wifi_del = { method = "POST", action = "wifi_del" },
+  chan_set = { method = "POST", action = "chan_set" },
 }
 
 ------------------------------------------------------------------ routes
