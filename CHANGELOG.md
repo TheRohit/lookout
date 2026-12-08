@@ -27,6 +27,15 @@ All notable changes to lookout. Versions follow `packaging/VERSION`; the package
 - Packages: `apk update` / `opkg update` get three tries, and when they still fail the installer
   says the router could not download its package lists, instead of "the package manager cannot
   install lookout here" with a list of missing packages.
+- Packages: `/etc/init.d/lookout reload` (and `stop`) in the collector's first seconds stopped
+  nothing, because the collector had not written its pid file yet; it then kept the settings it
+  had read at its start, for example it stayed in setup mode after setup was marked complete.
+  The init script asks procd for the collector's pid when there is no pid file. A slow release
+  runner hit this (the remote access smoke test on 24.10 failed after 22 minutes).
+- Standalone and Airtel web server: a client that stopped sending its request was sometimes cut
+  off with no answer instead of `408`, when the wait ended a fraction of a millisecond before
+  the deadline (the time-out was rounded down). It is rounded up, and a time-out is told apart
+  from a client that left.
 - `--to user@router`: the temporary folder on the computer is removed when the SSH connection
   fails too, and a failed connection is reported as that, not as the router's checks.
 - The one-command link is now the installer published with the latest release
