@@ -294,8 +294,9 @@ dialog::backdrop{background:var(--shade)}
 #v-clients .detail .btns{padding:12px 20px 16px}
 #v-clients .detail .health{margin:6px 20px 0}
 #v-clients .tabsx{gap:8px; padding:16px 20px 6px}
-#v-clients .tabsx button{height:32px; padding:0 14px; border-radius:999px; background:var(--soft); font-weight:500}
-#v-clients .tabsx button.on{background:var(--t1); color:var(--card)}
+#v-clients .tabsx button{height:32px; padding:0 14px; border-radius:999px; background:none; color:var(--t2); font-weight:500}
+#v-clients .tabsx button:hover{background:var(--soft); color:var(--t1)}
+#v-clients .tabsx button.on{background:var(--soft); color:var(--t1); font-weight:600}   /* a quiet fill, so the selected tab never looks like the primary button below it */
 #topoBox{padding:20px}
 /* Live connections: destination takes the slack; Type, Port and Data stay narrow and right-aligned; Data hides when no row has bytes */
 #v-flows th:nth-child(1){width:96px} #v-flows th:nth-child(4){width:72px} #v-flows th:nth-child(5){width:64px} #v-flows th:nth-child(6){width:88px}
@@ -373,11 +374,9 @@ dialog::backdrop{background:var(--shade)}
 [data-redesign] .nv .kv > div,[data-redesign] .nv .hb2 > div{border-top:0}
 [data-redesign] .nv .kv > div{min-height:36px}
 /* chips and tabs: unselected is plain text, selected sits on a quiet fill, so neither reads as the filled primary button beside it */
-[data-redesign] .nv .chip,[data-redesign] .nv .fw .card2 .chip,[data-redesign] #v-clients .tabsx button{background:none; box-shadow:none; color:var(--t2); font-weight:500}
+[data-redesign] .nv .chip,[data-redesign] .nv .fw .card2 .chip{background:none; box-shadow:none; color:var(--t2); font-weight:500}
 [data-redesign] .nv .chip:hover,[data-redesign] .nv .fw .card2 .chip:hover{background:var(--inset); box-shadow:none; color:var(--t1)}
 [data-redesign] .nv .fw .card2 .chip.on{background:var(--inset); color:var(--t1); font-weight:600; box-shadow:none}
-[data-redesign] #v-clients .tabsx button:hover{background:var(--soft); color:var(--t1)}
-[data-redesign] #v-clients .tabsx button.on{background:var(--soft); color:var(--t1); font-weight:600}
 [data-redesign] .nv .chip.on{background:var(--tile); color:var(--t1); font-weight:600; box-shadow:var(--lift)}   /* on the page, not in a card: the raised tile */
 [data-redesign] #v-clients input[type=checkbox]{accent-color:var(--t1)}
 
