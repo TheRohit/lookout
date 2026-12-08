@@ -47,7 +47,7 @@ Full tour with screenshots, and what each feature needs from your router:
 On the router, as root (over SSH), one command:
 
 ```sh
-wget -qO- https://github.com/TheRohit/lookout/releases/latest/download/install.sh | sh
+wget -qO- https://raw.githubusercontent.com/TheRohit/lookout/main/install.sh | sh
 ```
 
 It picks the right build for your router (the `.apk` on OpenWrt 25.12, the `.ipk` on 24.10, the
@@ -62,6 +62,9 @@ the previous version back. Installing a package never touches your network, fire
 settings; setup shows each change and makes none before you press Apply.
 
 To read the script first: `wget -O install.sh <the link above>`, read it, then `sh install.sh`.
+It is [install.sh](install.sh) in this repository. It downloads the latest release's files from
+this repository's `dist` branch (or through GitHub's API): OpenWrt's `wget` cannot follow
+GitHub's release-download links.
 
 ### Manual install
 

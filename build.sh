@@ -18,6 +18,9 @@ mkdir -p dist
 STAGE=dist/stage
 rm -rf $STAGE
 sh packaging/stage.sh "$PROFILE" $STAGE
-COPYFILE_DISABLE=1 tar czf dist/lookout.tgz -C $STAGE .
+# files owned by root in the archive (root unpacks it on the router; GNU tar here, bsdtar on macOS)
+if tar --version 2>/dev/null | grep -q GNU; then OWN="--owner=0 --group=0 --numeric-owner"; else OWN="--uid 0 --gid 0"; fi
+# shellcheck disable=SC2086
+COPYFILE_DISABLE=1 tar czf dist/lookout.tgz $OWN -C $STAGE .
 rm -rf $STAGE
 ls -l dist/lookout.tgz | awk -v p="$PROFILE" '{print "dist/lookout.tgz", $5, "bytes (" p ")"}'

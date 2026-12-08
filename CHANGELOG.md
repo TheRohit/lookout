@@ -8,14 +8,22 @@ All notable changes to lookout. Versions follow `packaging/VERSION`; the package
 ### Install
 
 - One command on the router installs or upgrades lookout:
-  `wget -qO- https://github.com/TheRohit/lookout/releases/latest/download/install.sh | sh`.
+  `wget -qO- https://raw.githubusercontent.com/TheRohit/lookout/main/install.sh | sh`.
   It picks the `.apk`, `.ipk`, Airtel or standalone build, checks every file against
   `SHA256SUMS`, and changes nothing until every check passes: 1 MB of flash always stays free,
   a package-manager dry run must not remove or replace other packages, it never unpacks over a
-  folder that is not lookout's, and a failed standalone upgrade puts the previous version back.
+  folder that is not lookout's, a standalone upgrade keeps `lookout.conf`, and a failed one puts
+  the previous version back. Downloads come from the `dist` branch on raw.githubusercontent.com
+  (the release workflow puts the latest release's files there), else GitHub's API: OpenWrt's
+  `wget` (uclient-fetch) hangs on the over-4 KB header line of GitHub's release-download redirect.
   `--uninstall`, `--version X.Y.Z` and `--no-luci` after `sh -s --`.
 - Releases are built, tested and published by a GitHub workflow, run by hand from Actions →
   Release.
+- `lookout geo update` (and setup's location-table download) gets `geo.bin` from the `dist`
+  branch, and resolves GitHub release links through the API, so it works with OpenWrt's `wget`.
+- Package upgrades: apk now restarts the collector (it kept running the old version until a
+  reboot), and opkg no longer runs the uninstall steps in the middle of an upgrade.
+- The standalone and Airtel bundles' files belong to root, not the user who built them.
 
 ### Dashboard
 

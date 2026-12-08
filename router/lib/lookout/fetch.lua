@@ -38,9 +38,40 @@ function M.tool(path)
   return nil
 end
 
-function M.cmd(name, prog, url, out)
-  if name == "uclient-fetch" or name == "wget" then return q(prog) .. " -q -T 30 -O " .. q(out) .. " " .. q(url) .. " 2>/dev/null" end
-  if name == "curl" then return q(prog) .. " -fsSL --max-time 300 -o " .. q(out) .. " " .. q(url) .. " 2>/dev/null" end
+-- header: one extra request header ("Accept: application/octet-stream" for GitHub's API)
+function M.cmd(name, prog, url, out, header)
+  if name == "uclient-fetch" or name == "wget" then
+    return q(prog) .. " -q -T 30" .. (header and (" --header=" .. q(header)) or "") .. " -O " .. q(out) .. " " .. q(url) .. " 2>/dev/null"
+  end
+  if name == "curl" then
+    return q(prog) .. " -fsSL --max-time 300" .. (header and (" -H " .. q(header)) or "") .. " -o " .. q(out) .. " " .. q(url) .. " 2>/dev/null"
+  end
+  return nil
+end
+
+-- GitHub release downloads (github.com/<o>/<r>/releases/latest/download/<name>, or
+-- .../releases/download/<tag>/<name>) answer with a redirect whose Content-Security-Policy header
+-- line is over 4 KB, and uclient-fetch (OpenWrt's wget) hangs on header lines that long. Such
+-- URLs go through the API instead: the release's JSON, then the asset's API URL with
+-- "Accept: application/octet-stream".
+--   github(url) -> release API URL, asset name | nil
+--   asset_url(json text, name) -> the asset's API URL | nil
+function M.github(url)
+  local o, r, n = url:match("^https://github%.com/([%w%-%._]+)/([%w%-%._]+)/releases/latest/download/([^/?#]+)$")
+  if o then return "https://api.github.com/repos/" .. o .. "/" .. r .. "/releases/latest", n end
+  local t
+  o, r, t, n = url:match("^https://github%.com/([%w%-%._]+)/([%w%-%._]+)/releases/download/([^/?#]+)/([^/?#]+)$")
+  if o then return "https://api.github.com/repos/" .. o .. "/" .. r .. "/releases/tags/" .. t, n end
+  return nil
+end
+
+function M.asset_url(text, name)
+  local ok, jc = pcall(require, "luci.jsonc")
+  local t = ok and jc.parse(text or "")
+  if type(t) ~= "table" or type(t.assets) ~= "table" then return nil end
+  for _, a in ipairs(t.assets) do
+    if type(a) == "table" and a.name == name and type(a.url) == "string" then return a.url end
+  end
   return nil
 end
 

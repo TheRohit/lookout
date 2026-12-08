@@ -5,15 +5,17 @@
 #
 #   dev/release.sh                 checks + tests + package builds + smoke tests + artifacts
 #   dev/release.sh --quick         reuse dist/packages/ as built, skip tests and smoke tests
+#   dev/release.sh --prebuilt      reuse dist/packages/ as built and skip dev/test.sh (the release
+#                                  workflow runs both in their own jobs); smoke tests still run
 #
 # Output: dist/release/<version>/{lookout-*.apk, lookout_*.ipk, luci-app-lookout*,
-# lookout-<version>-generic.tgz, lookout-<version>-airtel-aot5222zy.tgz, install.sh (the
-# one-command installer, packaging/get.sh.in), geo.bin + geo.bin.sha256 when router/geo.bin is
-# there, SHA256SUMS, NOTES.md}. .github/workflows/release.yml runs it and publishes the result.
+# lookout-<version>-generic.tgz, lookout-<version>-airtel-aot5222zy.tgz, install.sh (a copy of
+# the one-command installer at the repository root), geo.bin + geo.bin.sha256 (router/geo.bin,
+# required unless --quick), SHA256SUMS, NOTES.md}. .github/workflows/release.yml runs it and publishes the result.
 set -eu
 cd "$(dirname "$0")/.."
-QUICK=0
-[ "${1:-}" = --quick ] && QUICK=1
+QUICK=0; PREBUILT=0
+case "${1:-}" in --quick) QUICK=1 ;; --prebuilt) PREBUILT=1 ;; esac
 V=$(cat packaging/VERSION)
 TAG="v$V"
 OUT="dist/release/$V"
@@ -39,11 +41,15 @@ for f in worker/wrangler.jsonc worker/cloudflare.config.ts; do
   grep -qE '[0-9a-fA-F]{32,}|account_id' "$f" && bad "$f holds an id or token" || ok "$f has example values only"
 done
 
-if [ $QUICK = 0 ]; then
+if [ $QUICK = 0 ] && [ $PREBUILT = 0 ]; then
   say "== tests (dev/test.sh)"
-  sh dev/test.sh >"dist/release-tests.log" 2>&1 && ok "dev/test.sh ($(grep -c 'passed' dist/release-tests.log) suites)" || bad "dev/test.sh: see dist/release-tests.log"
-  say "== packages (dev/build-packages.sh, then dev/smoke-packages.sh --tarball)"
+  if sh dev/test.sh >"dist/release-tests.log" 2>&1; then ok "dev/test.sh ($(grep -c 'passed' dist/release-tests.log) suites)"
+  else bad "dev/test.sh: see dist/release-tests.log"; grep -A2 'FAIL' dist/release-tests.log | head -n 60 | sed 's/^/        /'; fi
+  say "== packages (dev/build-packages.sh)"
   sh dev/build-packages.sh || bad "package build"
+fi
+if [ $QUICK = 0 ]; then
+  say "== smoke tests (dev/smoke-packages.sh --tarball)"
   sh dev/smoke-packages.sh --tarball || bad "smoke tests"
 fi
 
@@ -62,9 +68,11 @@ done
 for t in "$OUT"/*.tgz; do
   tar tzf "$t" | grep -qE '(^|/)(data/key|.*\.env|setup-token)$' && bad "$(basename "$t") contains a secret file" || true
 done
-sed "s/@@VERSION@@/$V/g" packaging/get.sh.in > "$OUT/install.sh" && chmod 755 "$OUT/install.sh" && sh -n "$OUT/install.sh" || bad "install.sh"
+cp install.sh "$OUT/install.sh" && chmod 755 "$OUT/install.sh" && sh -n "$OUT/install.sh" || bad "install.sh"
 if [ -s router/geo.bin ]; then
   cp router/geo.bin "$OUT/geo.bin" && ( cd "$OUT" && sha256sum geo.bin > geo.bin.sha256 ) || bad "geo.bin"
+elif [ $QUICK = 0 ]; then
+  bad "router/geo.bin is missing: the bundles would ship without the data map, and releases/latest would lose geo.bin"
 else
   say "  note  router/geo.bin is missing: no geo.bin in this release, and the bundles go without it"
 fi

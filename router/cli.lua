@@ -35,7 +35,7 @@ package.path = BASE .. "/lib/?.lua;" .. package.path
 local sys = require "lookout.sys"
 local C = require "lookout.config"
 
-local GEO_URL = "https://github.com/TheRohit/lookout/releases/latest/download/geo.bin"
+local GEO_URL = "https://raw.githubusercontent.com/TheRohit/lookout/dist/geo.bin"   -- the latest release's files (release workflow)
 local ETC = "/etc/lookout"          -- tier 2 on a package install (plan 9.1)
 local WEB_USER = "lookout"          -- the unprivileged web server user (plan 10)
 
@@ -259,6 +259,15 @@ local function fetch(url, out)
   local F = require "lookout.fetch"
   local name, prog = F.tool()
   if not name then return nil, "no working download tool (uclient-fetch, wget, or a curl that runs)" end
+  local api, asset = F.github(url)   -- GitHub release links go through the API (fetch.lua says why)
+  if api then
+    local j = out .. ".release.json"
+    local r = sys.exec(F.cmd(name, prog, api, j))
+    local u = okexec(r) and F.asset_url(sys.readf(j), asset)
+    sys.remove(j)
+    if not u then return nil, "could not find " .. asset .. " in the release (" .. api .. ")" end
+    return sys.exec(F.cmd(name, prog, u, out, "Accept: application/octet-stream"))
+  end
   return sys.exec(F.cmd(name, prog, url, out))
 end
 local function sha256(p)

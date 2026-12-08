@@ -57,3 +57,20 @@ T.test("geo update with only a broken curl says so, and runs nothing", function(
     .. " geo update --sha256 " .. string.rep("0", 64) .. " 2>&1")
   T.ok(o:find("no working download tool", 1, true), o)
 end)
+
+-- GitHub's release-download redirect carries a header line over 4 KB that uclient-fetch hangs on,
+-- so release links go through the API: the release JSON, then the asset with an Accept header
+T.test("GitHub release links resolve through the API", function()
+  local api, n = F.github("https://github.com/TheRohit/lookout/releases/latest/download/geo.bin")
+  T.eq(api, "https://api.github.com/repos/TheRohit/lookout/releases/latest"); T.eq(n, "geo.bin")
+  api, n = F.github("https://github.com/TheRohit/lookout/releases/download/v0.9.1/geo.bin.sha256")
+  T.eq(api, "https://api.github.com/repos/TheRohit/lookout/releases/tags/v0.9.1"); T.eq(n, "geo.bin.sha256")
+  T.eq(F.github("https://example.com/geo.bin"), nil)
+  local j = '{"tag_name":"v0.9.1","assets":[{"url":"https://api.github.com/repos/o/r/releases/assets/1","name":"geo.bin",'
+    .. '"uploader":{"url":"https://api.github.com/users/x"}},{"url":"https://api.github.com/repos/o/r/releases/assets/2","name":"geo.bin.sha256"}]}'
+  T.eq(F.asset_url(j, "geo.bin.sha256"), "https://api.github.com/repos/o/r/releases/assets/2")
+  T.eq(F.asset_url(j, "nope"), nil)
+  T.eq(F.asset_url("not json", "geo.bin"), nil)
+  local c = F.cmd("uclient-fetch", "/bin/uclient-fetch", "https://api.github.com/x", "/tmp/o", "Accept: application/octet-stream")
+  T.eq(c, "'/bin/uclient-fetch' -q -T 30 --header='Accept: application/octet-stream' -O '/tmp/o' 'https://api.github.com/x' 2>/dev/null")
+end)

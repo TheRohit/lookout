@@ -70,13 +70,25 @@ define Package/lookout/install
 	echo "$(PKG_VERSION)-r$(PKG_RELEASE)" > $(1)/usr/lib/lookout/VERSION
 endef
 
+# Upgrade: the default post-upgrade only starts the service, and procd leaves a running instance
+# alone, so the old collector would keep running next to the new web pages until a reboot (apk
+# runs no prerm on upgrade). Restart it.
+define Package/lookout/postinst
+#!/bin/sh
+[ -n "$${IPKG_INSTROOT}" ] && exit 0
+[ "$${PKG_UPGRADE:-0}" = 1 ] && /etc/init.d/lookout restart >/dev/null 2>&1
+exit 0
+endef
+
 # Removal: the default prerm stops and disables the service (a clean stop that saves history).
 # This also drops lookout's own firewall rules and its RAM directory. History (data_dir) and
-# settings (/etc/lookout, /etc/config/lookout) stay, so a reinstall needs no setup.
+# settings (/etc/lookout, /etc/config/lookout) stay, so a reinstall needs no setup. On an opkg
+# upgrade (PKG_UPGRADE=1) it only stops the service: the new version starts it again.
 define Package/lookout/prerm
 #!/bin/sh
 [ -n "$${IPKG_INSTROOT}" ] && exit 0
 /etc/init.d/lookout stop >/dev/null 2>&1
+[ "$${PKG_UPGRADE:-0}" = 1 ] && exit 0
 /usr/lib/lookout/cli.lua _uninstall 2>/dev/null || true
 exit 0
 endef

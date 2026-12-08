@@ -1,5 +1,5 @@
 #!/bin/sh
-# smoke-get.sh <release dir>: the one-command installer (install.sh, from packaging/get.sh.in)
+# smoke-get.sh <release dir>: the one-command installer (install.sh at the repository root)
 # in an OpenWrt test container, with LOOKOUT_FROM pointing at the release files instead of GitHub.
 # Package path: install, run again, a damaged download changes nothing, uninstall. Standalone path
 # (LOOKOUT_KIND=generic): refuses system and foreign folders, installs, upgrades over itself,
@@ -59,9 +59,12 @@ get > /tmp/g4.out; rc=$?; cat /tmp/g4.out
 check "install.sh exits 0" [ $rc = 0 ]
 check "unpacked and installed in /srv/lookout" eval "[ -f /srv/lookout/cli.lua ] && grep -q BEGIN_LOOKOUT /etc/rc.local"
 echo keep > /srv/lookout/data/keep-me
+sed -i -e "s/option state 'new'/option state 'complete'/" -e "s/option port '8080'/option port '9090'/" /srv/lookout/lookout.conf
 get > /tmp/g5.out; rc=$?; tail -n 3 /tmp/g5.out
 check "a second run (upgrade) exits 0" [ $rc = 0 ]
 check "the upgrade keeps data/" [ -f /srv/lookout/data/keep-me ]
+check "the upgrade keeps lookout.conf (setup state, port)" eval "grep -q \"option state 'complete'\" /srv/lookout/lookout.conf && grep -q \"option port '9090'\" /srv/lookout/lookout.conf"
+check "the bundle's files belong to root" [ "$(stat -c %u /srv/lookout/cli.lua 2>/dev/null || ls -ln /srv/lookout/cli.lua | awk '{print $3}')" = 0 ]
 check "one boot hook, not two" [ "$(grep -c BEGIN_LOOKOUT /etc/rc.local)" = 1 ]
 get --uninstall > /tmp/g6.out; rc=$?; cat /tmp/g6.out
 check "uninstall exits 0, folder and boot hook gone" eval "[ $rc = 0 ] && [ ! -e /srv/lookout ] && ! grep -q BEGIN_LOOKOUT /etc/rc.local"

@@ -64,7 +64,8 @@ the boot block to `/etc/rc.local`. It does not restart DNS or drop the network.
 - **Device discovery off:** `touch /tmp/app/lookout/data/mdns.off` stops the mDNS queries; delete
   the file to turn them back on.
 - **Uninstall:** `/tmp/app/lookout/uninstall.sh` stops everything, removes the boot block and
-  restores the original DNS watcher. History in `/tmp/app/lookout/data` stays until you delete it.
+  restores the original DNS watcher. It deletes `/tmp/app/lookout`, history in `data/` included:
+  copy `data/` somewhere first to keep it.
 - **Moving an install made under the project's old name**: run
   `rename-from-netdash.sh --check` from the new bundle, then without `--check`. It rolls itself
   back if anything looks wrong (plan section 12.2).
