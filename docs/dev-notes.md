@@ -1155,6 +1155,13 @@ purpose (public resolver addresses, the word "OpenWrt"). The raw capture never e
   repository root (`install.sh`, its `have`). A builtin cannot be taken off `PATH`, so
   `dev/openwrt-test/smoke-get.sh` runs that installer with a `command` function that fails. Its OpenWrt image busybox lists applets
   only through `ls -l` links (no `--list`).
+- Release downloads: `install.sh` reads `$SITE/latest/VERSION` and takes `$SITE/v<version>/<file>`
+  (`https://lookout.rohitm.dev`, an R2 bucket; `dev/publish-r2.sh` fills it and writes
+  `latest/VERSION` last), then falls back to the `dist` branch (`$RAW/VERSION`, `$RAW/<file>`),
+  which holds one release only, so a file is taken from it only when its `VERSION` is the one
+  being installed. Never GitHub's API (60 requests an hour for one address) and never a
+  release-download link (uclient-fetch hangs on the redirect's header). That host name is the one
+  owner-specific value allowed in public files (`dev/check-names.sh` lets it through by name).
 - Busybox `sleep` takes whole seconds only. `lua -e '...' arg` treats `arg` as a script name; pass
   values through the environment.
 - `sys.sh` drops stderr; use `sys.run` when the command handles its own redirection (`2>&1`).

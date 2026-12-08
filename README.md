@@ -47,7 +47,7 @@ Full tour with screenshots, and what each feature needs from your router:
 On the router, as root (over SSH), one command:
 
 ```sh
-wget -qO- https://raw.githubusercontent.com/TheRohit/lookout/dist/install.sh | sh
+wget -qO- https://lookout.rohitm.dev/install.sh | sh
 ```
 
 It picks the right build for your router (the `.apk` on OpenWrt 25.12, the `.ipk` on 24.10, the
@@ -66,14 +66,17 @@ computer downloads and checks the files, copies them over SSH, and the same chec
 router:
 
 ```sh
-curl -fsSL https://raw.githubusercontent.com/TheRohit/lookout/dist/install.sh | sh -s -- --to root@192.168.1.1
+curl -fsSL https://lookout.rohitm.dev/install.sh | sh -s -- --to root@192.168.1.1
 ```
 
 To read the script first: `wget -O install.sh <the link above>`, read it, then `sh install.sh`.
 It is [install.sh](install.sh) in this repository; the link is the copy published with the latest
-release (the `dist` branch), tested with that release's files. It downloads those files from the
-same branch (or through GitHub's API): OpenWrt's `wget` cannot follow GitHub's release-download
-links.
+release, tested with that release's files. `lookout.rohitm.dev` is the project's download site
+(a storage bucket that holds every release's files, the same ones as on the
+[releases page](https://github.com/TheRohit/lookout/releases)); OpenWrt's `wget` cannot follow
+GitHub's release-download links. When the site does not answer, the installer downloads the
+latest release from this repository's `dist` branch instead, and the same script is there:
+`https://raw.githubusercontent.com/TheRohit/lookout/dist/install.sh`.
 
 ### Manual install
 

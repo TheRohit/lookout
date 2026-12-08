@@ -115,8 +115,13 @@ T.test("install.sh: valid shell, no `command -v`, nothing the Airtel busybox lac
   T.ok(not s:find("command %-v"), "command -v (the Airtel sh has no `command` builtin)")
   local MP = require "minpath"
   T.eq(table.concat(MP.offenders(s, { "have sha256sum", "neither sha256sum nor openssl", "mktemp %-d .* 2>/dev/null%) &&" }), "\n"), "", "calls to programs the Airtel busybox lacks")
-  T.match(s, "raw%.githubusercontent%.com/TheRohit/lookout/dist/install%.sh")
-  T.ok(not s:find("lookout/main/install.sh", 1, true), "the one-liner runs the released copy (dist), not main's")
+  -- the one-liner is the released copy on the project's site; downloads try that site first and
+  -- the dist branch second, and never GitHub's API (60 requests an hour for one address)
+  T.match(s, "wget %-qO%- https://lookout%.rohitm%.dev/install%.sh | sh")
+  T.match(s, "\nSITE=%${LOOKOUT_SITE:%-https://lookout%.rohitm%.dev} ")
+  T.match(s, "\nRAW=%${LOOKOUT_RAW:%-https://raw%.githubusercontent%.com/TheRohit/lookout/dist} ")
+  T.ok(not s:find("lookout/main/install.sh", 1, true), "the one-liner runs the released copy, not main's")
+  T.ok(not s:find("api.github.com", 1, true), "no download through GitHub's API")
 end)
 
 T.test("stage generic-tarball: valid shell, no template left, no Airtel pieces", function()
@@ -154,6 +159,7 @@ T.test("package files: shell syntax", function()
   for _, f in ipairs({ FILES .. "/lookout.init.in", FILES .. "/lookout.defaults", FILES .. "/lookout.cli", PK .. "/stage.sh",
                        PK .. "/tarball/lookout.sh", REPO .. "/build.sh", REPO .. "/dev/build-packages.sh",
                        REPO .. "/dev/smoke-packages.sh", REPO .. "/dev/openwrt-test/smoke-package.sh", REPO .. "/dev/openwrt-test/smoke-tarball.sh",
+                       REPO .. "/dev/openwrt-test/smoke-get.sh", REPO .. "/dev/publish-r2.sh", REPO .. "/dev/release.sh",
                        FILES .. "/lookout-tunnel.init", FILES .. "/tunnel-run" }) do
     T.eq(T.sh("sh -n " .. q(f) .. " 2>&1; echo $?"), "0\n", f)
   end
