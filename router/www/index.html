@@ -367,17 +367,7 @@ dialog::backdrop{background:var(--shade)}
   *,*::before,*::after{animation:none !important; transition:none !important; scroll-behavior:auto !important}
 }
 
-/* ---------- New design (Settings → This browser → New design, beta): data-redesign on <html> ----------
-   Tighter radius scale (card 14 > inset 10 > control 8) and no hairline under every key/value row. */
-[data-redesign] .nv{--r-card:14px; --r-in:10px; --r-ctl:8px}
-[data-redesign] .card,[data-redesign] :is(#v-clients,#v-topo,#v-flows) .card,[data-redesign] .keycard,[data-redesign] .dlgc{border-radius:14px}
-[data-redesign] .nv .kv > div,[data-redesign] .nv .hb2 > div{border-top:0}
-[data-redesign] .nv .kv > div{min-height:36px}
-/* chips and tabs: unselected is plain text, selected sits on a quiet fill, so neither reads as the filled primary button beside it */
-[data-redesign] .nv .chip,[data-redesign] .nv .fw .card2 .chip{background:none; box-shadow:none; color:var(--t2); font-weight:500}
-[data-redesign] .nv .chip:hover,[data-redesign] .nv .fw .card2 .chip:hover{background:var(--inset); box-shadow:none; color:var(--t1)}
-[data-redesign] .nv .fw .card2 .chip.on{background:var(--inset); color:var(--t1); font-weight:600; box-shadow:none}
-[data-redesign] .nv .chip.on{background:var(--tile); color:var(--t1); font-weight:600; box-shadow:var(--lift)}   /* on the page, not in a card: the raised tile */
+/* ---------- New design: the shared layer is design.css; page-specific New design rules follow ---------- */
 [data-redesign] #v-clients input[type=checkbox]{accent-color:var(--t1)}
 
 /* phone: five tabs (Home, Insights, Radios, Devices, More); More opens the other five above the bar */
@@ -486,6 +476,7 @@ dialog::backdrop{background:var(--shade)}
   [data-redesign] #v-settings .kv .v .btn2.ghost:first-child{margin-left:0}
 }
 </style>
+<link href="design.css" rel="stylesheet">
 </head>
 <body>
 <div class="app" id="app">

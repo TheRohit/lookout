@@ -581,7 +581,7 @@
 #v-ins .a-days .days .pc,#v-ins .a-eve .hrs .pc{grid-template-rows:minmax(var(--min),1fr)}
 #v-ins .a-days .days .pc .trk,#v-ins .a-eve .hrs .pc .trk{height:auto}
 #v-ins .a-days .days{--min:128px}
-@media (max-width:520px){ #v-ins .a-days .days .si:is(.okd,.no){visibility:hidden} #v-ins .a-days .days .pc{justify-items:stretch} #v-ins .a-days .days .pc .trk{width:auto; margin:0 1.5px} }   /* phone: only the days worth a look carry an icon; bars fill equal columns */   /* phone: only the days worth a look carry an icon */
+@media (max-width:520px){ #v-ins .a-days .days .si:is(.okd,.no){visibility:hidden} #v-ins .a-days .days .pc .trk{width:min(var(--pw,10px), calc(100% - 3px))} #v-ins .a-days .days .pc .lb{width:0; display:flex; justify-content:center; overflow:visible} }   /* phone: only the days worth a look carry an icon; date labels hang over their column (width 0), so every column is equal and the bars stay thin */
 #v-ins .a-out .insets{grid-template-columns:minmax(0,1fr)}
 #v-ins .a-out .insets{gap:0}
 #v-ins .a-out .insets .inset{grid-template-columns:18px minmax(0,1fr); gap:var(--s3); padding:10px 0; background:none; border-radius:0; border-top:1px solid var(--hair)}
