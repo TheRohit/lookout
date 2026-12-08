@@ -11,8 +11,8 @@
   --lift-h:0 0 0 1px var(--hair-2), 0 1px 2px rgba(17,24,39,.05), 0 8px 24px -12px rgba(17,24,39,.14);
   --pop:0 0 0 1px var(--hair), 0 12px 32px -8px rgba(17,24,39,.22);
   --track:#EEF0F3; --dot-idle:#E9EBEF;
-  --ok:#2FB65F; --slow:#E8A317; --drop:#E5484D; --off:#B3B9C2;
-  --pin:#3B8BF0; --pin-soft:#BFD8FA;
+  --ok:var(--green); --slow:#E8A317; --drop:var(--red); --off:#B3B9C2;
+  --pin:var(--blue); --pin-soft:#BFD8FA;
   --cat-1:#257de0; --cat-2:#f47230; --cat-3:#00b894; --cat-4:#f2a600; --cat-5:#ee7fac; --cat-o:#B9BEC7;
   --seq-1:#D3E5FD; --seq-2:#9CC5FA; --seq-3:#4F96F2; --seq-4:#1767D6;
   --tip-bg:#1D1F23; --tip-t:#fff;
@@ -27,8 +27,8 @@
   --lift-h:0 0 0 1px var(--hair-2), inset 0 1px 0 rgba(255,255,255,.03);
   --pop:0 0 0 1px var(--hair-2), 0 16px 40px -8px rgba(0,0,0,.7);
   --track:#26282D; --dot-idle:#26282D;
-  --ok:#3FD072; --slow:#F2B33D; --drop:#FF6B6B; --off:#5A6069;
-  --pin:#4C9BFF; --pin-soft:#22416E;
+  --ok:var(--green); --slow:#F2B33D; --drop:var(--red); --off:#5A6069;
+  --pin:var(--blue); --pin-soft:#22416E;
   --cat-1:#338ced; --cat-2:#e76624; --cat-3:#00a888; --cat-4:#d28e05; --cat-5:#e24d8b; --cat-o:#5D636C;
   --seq-1:#1D2C44; --seq-2:#22477F; --seq-3:#2F72D6; --seq-4:#63A6FF;
   --tip-bg:#E8E9EB; --tip-t:#121315;
@@ -46,6 +46,7 @@
 .nv .xpill:active,.nv .btn2:active{transform:scale(.98)}
 .nv .icbtn{position:relative; width:var(--ctl); height:var(--ctl); border-radius:50%; border:0; background:var(--tile); box-shadow:var(--lift); color:var(--t2); display:grid; place-items:center; cursor:pointer; flex:none; transition:box-shadow .15s, color .15s}
 .nv .icbtn svg{width:16px; height:16px; fill:currentColor}
+.nv .icbtn.bk svg{fill:none; stroke:currentColor; stroke-width:1.5; stroke-linecap:round; stroke-linejoin:round}
 .nv .icbtn:hover,.nv .icbtn[aria-expanded="true"]{color:var(--t1); box-shadow:var(--lift-h)}
 .nv .xpill:focus-visible,.nv .icbtn:focus-visible,.nv .btn2:focus-visible,.nv.menu button:focus-visible,.nv [data-tip]:focus-visible{outline:2px solid var(--pin); outline-offset:2px}
 .nv.menu{position:absolute; z-index:50; min-width:200px; background:var(--tile); color:var(--t1); border-radius:14px; box-shadow:var(--pop); padding:var(--s1); display:none; font-size:var(--fs-body); font-family:var(--font)}
@@ -364,6 +365,8 @@
 .nv .fw .card2 .chip,.nv .fw .card2 .xpill{height:32px; background:var(--inset); box-shadow:none}
 .nv .fw .card2 .chip:hover,.nv .fw .card2 .xpill:hover,.nv .fw .card2 .xpill[aria-expanded="true"]{box-shadow:0 0 0 1px var(--hair-2)}
 .nv .fw .card2 .chip.on{background:var(--t1); color:var(--tile)}
+@media (max-width:760px){ .nv .fw .card2 .chip,.nv .chip{height:36px} }
+#v-radios .dtab:not(:has(.dr)) .hd{display:none}
 @media (max-width:900px){
   .nv .fw{padding-bottom:var(--s10)}
   .nv .fw.lr{grid-template-columns:minmax(0,1fr)}
@@ -739,7 +742,7 @@
 #v-radios .a-cov .rooms .pc .lb{font-size:var(--fs-micro); letter-spacing:-.02em; height:28px; line-height:14px}
 #v-radios .rooms.fill .pc{grid-template-rows:minmax(96px,1fr) auto auto}
 #v-radios .rooms.fill .pc .trk{height:auto}
-#v-radios .a-cov .btn2{height:40px}
+#v-radios .a-cov .btn2{height:var(--ctl)}
 #v-radios .a-cov .inset.xr{padding:10px var(--s3)}
 /* devices */
 #v-radios .dtab{display:grid; grid-template-columns:minmax(200px,1.5fr) 76px minmax(180px,1.3fr) minmax(96px,.7fr) minmax(130px,.9fr) minmax(150px,.8fr); column-gap:var(--s5)}
@@ -807,7 +810,7 @@
 #v-wifi .a-live .gauge .gbar i{background:var(--tile)}
 #v-wifi .a-live .gauge .mk{box-shadow:0 0 0 3px var(--tile)}
 #v-wifi .a-live .meas{display:grid; grid-template-columns:minmax(0,1fr) auto; gap:var(--s3); align-items:center; flex:none; margin-top:var(--s1)}   /* sits under the gauge, not pinned to the card's foot */
-#v-wifi .a-live .meas .btn2{grid-column:1 / -1; justify-self:start; height:40px}
+#v-wifi .a-live .meas .btn2{grid-column:1 / -1; justify-self:start}
 #v-wifi .a-rooms .rooms{flex:1; margin-top:0; align-items:stretch; grid-template-rows:minmax(0,1fr); --pg:40px}
 #v-wifi .a-rooms .rooms .pc{grid-template-rows:minmax(148px,1fr) auto auto}
 #v-wifi .a-rooms .rooms .pc .trk{height:auto}
@@ -834,7 +837,7 @@
 #v-wifi .rl2 .icbtn svg{fill:none}
 #v-wifi .a-todo .todo{grid-template-columns:repeat(auto-fit,minmax(300px,1fr)); flex:none; column-gap:var(--s5)}
 #v-wifi .a-todo .inset{background:none; padding:var(--s2) 0}
-#v-wifi .fbar .icbtn svg{fill:none; stroke:currentColor; stroke-width:2; stroke-linecap:round; stroke-linejoin:round}
+#v-wifi .fbar .icbtn svg{fill:none; stroke:currentColor; stroke-width:1.5; stroke-linecap:round; stroke-linejoin:round}
 @media (max-width:1700px){ #v-wifi .a-rooms .th .r.legend{flex-basis:100%; margin-left:0} }
 @media (max-width:1100px){
   #v-wifi .col{grid-template-columns:minmax(0,1fr) minmax(0,1.2fr); grid-template-areas:"bar bar" "live rooms" "read read" "todo todo"}
@@ -1146,7 +1149,7 @@
 @media (prefers-reduced-motion:reduce){ #v-remote .spin{animation-duration:3s} }
 /* sign in */
 #v-remote .rask{display:grid; gap:var(--s2); justify-items:start; padding:var(--s4); border-radius:var(--r-in); background:var(--inset)}
-#v-remote .rask > .btn2{height:40px; padding:0 var(--s5)}
+#v-remote .rask > .btn2{padding:0 var(--s5)}
 #v-remote .rkey{width:100%}
 #v-remote .rkey summary{cursor:pointer; color:var(--t2); font-size:var(--fs-cap); font-weight:500; list-style:none; display:inline-flex; align-items:center; gap:6px; border-radius:4px}
 #v-remote .rkey summary::-webkit-details-marker{display:none}

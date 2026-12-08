@@ -11,7 +11,7 @@
   --line:#E9EBEF; --line-2:#D5D9E0;
   --t1:#212327; --t2:#5B626C; --t3:#676D76;
   --blue:#006FFF; --blue-soft:#E5F0FF;
-  --green:#38C46A; --red-t:#D23535;
+  --green:#38C46A; --red:#E5484D; --red-t:#D23535;
   --font:"Inter",system-ui,-apple-system,"Segoe UI",Roboto,sans-serif;
   --mono:ui-monospace,SFMono-Regular,Menlo,Consolas,monospace;
   --sab:env(safe-area-inset-bottom,0px); --sal:env(safe-area-inset-left,0px); --sar:env(safe-area-inset-right,0px);
@@ -22,7 +22,7 @@
   --line:#2A2C31; --line-2:#3A3D45;
   --t1:#E8E9EB; --t2:#A9AFB7; --t3:#8A9099;
   --blue:#4A95FF; --blue-soft:rgba(74,149,255,.16);
-  --green:#3FD072; --red-t:#FF7F7F;
+  --green:#3FD072; --red:#FF6B6B; --red-t:#FF7F7F;
 }
 *,*::before,*::after{box-sizing:border-box}
 [hidden]{display:none !important}
@@ -335,7 +335,7 @@ nd-r{transition:filter .15s}
 .su .claim .card2{width:min(460px,100%); padding:var(--s6) var(--s6) var(--s5); gap:var(--s4)}
 .su .claim h1{margin:0; font-size:22px; line-height:28px; font-weight:600; letter-spacing:-.02em}
 .su .claim p{margin:0; color:var(--t2); text-wrap:pretty}
-.su .claim .btn2{height:40px; padding:0 var(--s5); align-self:flex-end}
+.su .claim .btn2{padding:0 var(--s5); align-self:flex-end}
 .su .claim .msgx{font-size:var(--fs-body)}
 
 /* ---------- medium: the ledger follows the step ---------- */
