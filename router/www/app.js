@@ -1040,6 +1040,7 @@ function fkey(el) {
 const keep = fn => { const k = fkey(document.activeElement); fn(); if (k && (!document.activeElement || document.activeElement === document.body)) document.querySelector(k)?.focus({ preventScroll: true }); };
 function render() {
   setOn('.rail button[data-view]', b => b.dataset.view === ({ wifi: 'radios', sync: 'settings', remote: 'settings' }[S.view] || S.view));
+  $('navMore').classList.toggle('on', ['map', 'topo', 'flows', 'logs', 'settings', 'sync', 'remote'].includes(S.view));   // New design, phone: the view sits under More
   document.querySelectorAll('.rail button[data-view]').forEach(b => { b.removeAttribute('aria-pressed'); if (b.classList.contains('on')) b.setAttribute('aria-current', 'page'); else b.removeAttribute('aria-current'); });
   document.querySelectorAll('.view').forEach(v => v.classList.toggle('on', v.id === 'v-' + S.view));
   if (!D) return;
@@ -1102,7 +1103,8 @@ async function act(kind) {
 
 document.addEventListener('click', e => {
   const t = e.target; if (!t.closest) return;
-  const v = t.closest('.rail button[data-view]'); if (v) return go(v.dataset.view);
+  if (t.closest('#navMore')) return setMore(!$('navMore').closest('.rail').classList.contains('open'));
+  const v = t.closest('.rail button[data-view]'); if (v) { setMore(false); return go(v.dataset.view); }
   const g = t.closest('[data-go]'); if (g) { if (g.dataset.lf) window.LK.logsFilter = g.dataset.lf; return go(g.dataset.go); }   // data-lf: which filter Logs should open with
   const lp = t.closest('#v-logs .ptabs button'); if (lp) return setPane(lp.dataset.pane);
   const lc = t.closest('#eChips .chip'); if (lc) { LG.f = lc.dataset.f; drawEvents(); return $('eChips').querySelector('.on')?.focus(); }
@@ -1126,6 +1128,10 @@ document.addEventListener('click', e => {
   const ap = t.closest('[data-app]'); if (ap) { S.q = $('q').value = ap.dataset.app; go('clients'); const f = visible()[0]; if (f) { S.sel = f.mac; drawList(); drawDetail(); } return toast(`Showing devices that use ${ap.dataset.app}`); }
   const d = t.closest('[data-dev]'); if (d) { if (S.view === 'clients') pick(d.dataset.dev); else go('clients', d.dataset.dev); }
 });
+/* New design, phone: the More sheet. A tap outside closes it and does nothing else; Escape closes it too */
+function setMore(open) { const r = $('navMore').closest('.rail'); r.classList.toggle('open', open); $('navMore').setAttribute('aria-expanded', open); }
+document.addEventListener('click', e => { const r = $('navMore').closest('.rail'); if (r.classList.contains('open') && !r.contains(e.target)) { e.stopPropagation(); e.preventDefault(); setMore(false); } }, true);
+document.addEventListener('keydown', e => { if (e.key === 'Escape' && $('navMore').closest('.rail').classList.contains('open')) { setMore(false); $('navMore').focus(); } });
 document.addEventListener('keydown', e => {
   const t = e.target; if (!t.matches || !t.matches('li[data-dev], g[data-dev]')) return;
   if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); t.dispatchEvent(new MouseEvent('click', { bubbles: true })); document.querySelector(`#clist li[data-dev="${t.dataset.dev}"]`)?.focus(); }

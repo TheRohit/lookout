@@ -75,6 +75,7 @@ nd-r{transition:filter .15s}
 .rail button.off:not(.on){opacity:.45}
 .rail svg{width:20px; height:20px; fill:none; stroke:currentColor; stroke-width:1.5; stroke-linecap:round; stroke-linejoin:round}
 .rail .sp{flex:1}
+.rail .more{display:none}
 .rail button:hover::after,.rail button:focus-visible::after{content:attr(data-tip); position:absolute; left:46px; top:50%; transform:translateY(-50%); background:var(--t1); color:var(--card); padding:5px 8px; border-radius:6px; font-size:12px; white-space:nowrap; z-index:40; pointer-events:none}
 main{overflow:auto; min-height:0; min-width:0; overscroll-behavior:contain; padding-right:var(--sar)}
 .view{display:none; padding:14px; gap:12px; min-width:0} .view.on{display:grid}
@@ -369,14 +370,45 @@ dialog::backdrop{background:var(--shade)}
 [data-redesign] .nv .kv > div{min-height:36px}
 /* chips and tabs: unselected is plain text, selected sits on a quiet fill, so neither reads as the filled primary button beside it */
 [data-redesign] .nv .chip,[data-redesign] .nv .fw .card2 .chip,[data-redesign] #v-clients .tabsx button{background:none; box-shadow:none; color:var(--t2); font-weight:500}
-[data-redesign] .nv .chip:hover,[data-redesign] .nv .fw .card2 .chip:hover,[data-redesign] #v-clients .tabsx button:hover{background:var(--inset); box-shadow:none; color:var(--t1)}
-[data-redesign] .nv .fw .card2 .chip.on,[data-redesign] #v-clients .tabsx button.on{background:var(--inset); color:var(--t1); font-weight:600; box-shadow:none}
+[data-redesign] .nv .chip:hover,[data-redesign] .nv .fw .card2 .chip:hover{background:var(--inset); box-shadow:none; color:var(--t1)}
+[data-redesign] .nv .fw .card2 .chip.on{background:var(--inset); color:var(--t1); font-weight:600; box-shadow:none}
+[data-redesign] #v-clients .tabsx button:hover{background:var(--soft); color:var(--t1)}
+[data-redesign] #v-clients .tabsx button.on{background:var(--soft); color:var(--t1); font-weight:600}
 [data-redesign] .nv .chip.on{background:var(--tile); color:var(--t1); font-weight:600; box-shadow:var(--lift)}   /* on the page, not in a card: the raised tile */
 [data-redesign] #v-clients input[type=checkbox]{accent-color:var(--t1)}
+
+/* phone: five tabs (Home, Insights, Radios, Devices, More); More opens the other five above the bar */
 @media (max-width:600px){
-  /* nine tabs: icons for all, the label only under the one you're on */
-  [data-redesign] .rail button span{font-size:11px; letter-spacing:0; visibility:hidden}
-  [data-redesign] .rail button.on span{visibility:visible; overflow:visible}
+  [data-redesign] .rail button span{font-size:11px; letter-spacing:0}
+  [data-redesign] .rail .more{display:flex}
+  [data-redesign] .rail button:is([data-view=map],[data-view=topo],[data-view=flows],[data-view=logs],[data-view=settings]){display:none}
+  [data-redesign] .rail.open{flex-wrap:wrap; position:relative; z-index:30; box-shadow:0 0 0 100vmax var(--shade)}
+  [data-redesign] .rail.open > button{flex:1 1 20%}   /* the five tabs keep their own row under the sheet */
+  [data-redesign] .rail.open button:is([data-view=map],[data-view=topo],[data-view=flows],[data-view=logs],[data-view=settings]){display:flex; order:-1; flex:0 0 33.33%; height:60px}
+  [data-redesign] .rail.open::after{content:""; order:-1; flex:1 1 100%; height:1px; margin:4px 0; background:var(--line)}
+  [data-redesign] .rail .more.on{color:var(--blue)}
+}
+/* Devices on the newer pages' parts: filters and list are cards on the page, rows are rounded, selection is a quiet fill */
+@media (min-width:601px){
+  [data-redesign] #v-clients{padding:16px 24px 24px; gap:16px}
+  [data-redesign] #v-clients .pane{border:0; border-radius:14px; box-shadow:var(--lift); background:var(--card)}
+  [data-redesign] #v-clients .detail{padding:1px 1px 24px}
+}
+[data-redesign] #v-clients .pane .ph{border-bottom:0; min-height:52px; padding:12px 16px 4px; border-radius:14px 14px 0 0}
+[data-redesign] #v-clients .pane .ph b{font-size:14px; font-weight:600}
+[data-redesign] #v-clients .fgroup{border-bottom:0; padding:8px 16px}
+[data-redesign] #v-clients .fgroup h4{font-size:12px; font-weight:500; color:var(--t3); margin-bottom:2px}
+[data-redesign] #v-clients .search{margin:4px 12px 8px; border-radius:999px}
+[data-redesign] #v-clients .clist{padding:0 8px 8px}
+[data-redesign] #v-clients .clist li{border-radius:10px; padding:6px 8px}
+[data-redesign] #v-clients .clist li.sel{background:var(--soft)} [data-redesign] #v-clients .clist li.sel b{font-weight:600}
+[data-redesign] #v-clients .clist li.me{box-shadow:none}
+[data-redesign] #v-clients .detail th{font-size:11px; color:var(--t3)}
+@media (max-width:600px){
+  [data-redesign] #v-clients{padding:12px; gap:12px}
+  [data-redesign] #v-clients .pane{border:0; border-radius:14px; box-shadow:var(--lift); background:var(--card)}
+  [data-redesign] #v-clients .detail{padding:0}
+  [data-redesign] #v-clients .clist li.sel{background:none} [data-redesign] #v-clients .clist li.sel b{font-weight:400}
 }
 </style>
 </head>
@@ -408,6 +440,7 @@ dialog::backdrop{background:var(--shade)}
       <button data-view="logs" data-tip="Logs" aria-label="Logs"><svg viewBox="0 0 24 24"><rect x="5" y="3" width="14" height="18" rx="1.5"/><path d="M8.5 8h7M8.5 12h7M8.5 16h4"/></svg><span aria-hidden="true">Logs</span></button>
       <div class="sp"></div>
       <button data-view="settings" data-tip="Settings" aria-label="Settings"><svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="3"/><path d="M12 2.5v3M12 18.5v3M2.5 12h3M18.5 12h3M5.3 5.3l2.1 2.1M16.6 16.6l2.1 2.1M5.3 18.7l2.1-2.1M16.6 7.4l2.1-2.1"/></svg><span aria-hidden="true">Settings</span></button>
+      <button class="more" id="navMore" aria-expanded="false" aria-label="More sections"><svg viewBox="0 0 24 24"><circle cx="5" cy="12" r="1.3"/><circle cx="12" cy="12" r="1.3"/><circle cx="19" cy="12" r="1.3"/></svg><span aria-hidden="true">More</span></button>
     </nav>
 
     <main id="main">
