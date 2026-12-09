@@ -295,8 +295,11 @@ local function at_least(v, min)
 end
 M.at_least = at_least
 
--- the one line to paste on the access point as root. In a subshell (an `exit` in it never closes
--- the owner's SSH session), and in this order, nothing changed until the last step that needs it:
+-- What the owner pastes on the access point as root, over SSH: a script on short lines for `sh -e`
+-- in a here-document, as aps.lua's (OpenWrt's shell keeps 511 characters of a pasted line; every
+-- line here is at most aps.MAX_LINE). The prompt reads every line before anything runs, so a
+-- paste cut short runs nothing, and the first step that fails stops it. In this order, nothing
+-- changed until the last step that needs it:
 --   1. it is OpenWrt, else NOT_HERE;
 --   2. a lookout that can pair is already there (/usr/bin/lookout from a package, /opt/lookout/lookout
 --      from the standalone install): use it. Else (none, or one too old: it is upgraded)
@@ -306,43 +309,73 @@ M.at_least = at_least
 --      last line, so a cut-off download never runs), else NO_DOWNLOAD;
 --   5. the installer run (--no-luci; --version only when this router's release can pair:
 --      FEEDER_MIN, so a development build never pins a release without the feature); its own
---      checks print their own line and change nothing when they stop it;
+--      checks print their own line and change nothing when they stop it; the download goes either way;
 --   6. the lookout now there must be able to pair, else TOO_OLD;
 --   7. `lookout feeder <code>` (the role, the hash, a restart; it refuses a box that runs its own
---      dashboard as a router).
--- Fixed text and the checked code and version only.
+--      dashboard as a router), which alone prints "lookout: access point ready".
+-- The installer and lookout read nothing from the script's input (</dev/null): `sh` reads its
+-- script from there as it goes. Fixed text and the checked code and version only.
 M.NOT_HERE = "lookout: this is not an OpenWrt access point; nothing was changed"
 M.NO_ROOM = "this access point does not have room for lookout (it needs about 2 MB of free storage and has %s KB). Nothing was changed. In lookout, pick the other way instead: read its device list."
 M.NO_DOWNLOAD = "could not download the installer. This access point needs to reach the internet over HTTPS. Nothing was changed."
 M.TOO_OLD = "the lookout installed here cannot pair yet. It needs release " .. M.FEEDER_MIN .. " or newer."
+M.NOT_PAIRED = "lookout: this box is not paired with a main router; nothing was changed"
+-- `say` with a long sentence: its words on lines of at most 100 characters, continued with \
+local function say(text)
+  local parts, line = {}, ""
+  for w in text:gmatch("%S+") do
+    if line ~= "" and #line + 1 + #w > 100 then parts[#parts + 1] = line; line = w
+    else line = line == "" and w or (line .. " " .. w) end
+  end
+  parts[#parts + 1] = line
+  return "say \"" .. table.concat(parts, "\" \\\n\"") .. "\""
+end
+-- L: the lookout on this box (a package's, else the standalone install's), or empty
+local WHERE = "where() { L=; for p in /usr/bin/lookout /opt/lookout/lookout; do if [ -x $p ]; then L=$p; break; fi; done; }"
 function M.setup_command(o)
   o = o or {}
   if not FD.code_ok(o.code) then return nil end
   local v = type(o.version) == "string" and o.version:match("^%d+%.%d+%.%d+$") or nil
   local ver = v and at_least(v, M.FEEDER_MIN) and (" --version " .. v) or ""
-  local find = "L=; for p in /usr/bin/lookout /opt/lookout/lookout; do [ -x $p ] && { L=$p; break; }; done"
-  return table.concat({
-    "(",
-    "say() { echo \"lookout: $*\" >&2; };",
-    "[ -f /etc/openwrt_release ] || { echo '" .. M.NOT_HERE .. "' >&2; exit 1; };",
-    find .. ";",
-    "can() { [ -n \"$L\" ] && \"$L\" help 2>/dev/null | grep -q 'feeder <code>'; };",
+  return A.script({
+    "say() { echo \"lookout: $*\" >&2; }",
+    "[ -f /etc/openwrt_release ] || { echo '" .. M.NOT_HERE .. "' >&2; exit 1; }",
+    WHERE,
+    "can() { [ -n \"$L\" ] && \"$L\" help 2>/dev/null | grep -q 'feeder <code>'; }",
+    "where",
     "if ! can; then",
-    "F=$(df -kP /overlay 2>/dev/null | awk 'NR==2 {print $4}'); [ -n \"$F\" ] || F=$(df -kP / 2>/dev/null | awk 'NR==2 {print $4}');",
-    "[ -z \"$F\" ] || [ \"$F\" -ge " .. M.NEED_KB .. " ] || { say \"" .. M.NO_ROOM:format("$F") .. "\"; exit 1; };",
-    "T=$(mktemp -d /tmp/lookout-pair.XXXXXX) || exit 1;",
-    "if ! { wget -q -T 30 -O \"$T/install.sh\" " .. M.INSTALL .. " && head -n 2 \"$T/install.sh\" | grep -q '^# lookout: install or upgrade' && tail -n 1 \"$T/install.sh\" | grep -qx 'main \"$@\"'; };"
-      .. " then rm -rf \"$T\"; say \"" .. M.NO_DOWNLOAD .. "\"; exit 1; fi;",
-    "sh \"$T/install.sh\" --no-luci" .. ver .. "; r=$?; rm -rf \"$T\"; [ $r = 0 ] || exit 1;",
-    find .. ";",
-    "can || { say \"" .. M.TOO_OLD .. "\"; exit 1; };",
-    "fi;",
-    "\"$L\" feeder " .. o.code:lower(),
-    ")",
-  }, " ")
+    "F=$(df -kP /overlay 2>/dev/null | awk 'NR==2 {print $4}')",
+    "[ -n \"$F\" ] || F=$(df -kP / 2>/dev/null | awk 'NR==2 {print $4}')",
+    "if [ -n \"$F\" ] && ! [ \"$F\" -ge " .. M.NEED_KB .. " ] 2>/dev/null; then",
+    say(M.NO_ROOM:format("$F")),
+    "exit 1",
+    "fi",
+    "T=$(mktemp -d /tmp/lookout-pair.XXXXXX)",
+    "if ! { wget -q -T 30 -O \"$T/install.sh\" " .. M.INSTALL .. " </dev/null &&",
+    "head -n 2 \"$T/install.sh\" | grep -q '^# lookout: install or upgrade' &&",
+    "tail -n 1 \"$T/install.sh\" | grep -qx 'main \"$@\"'; }; then",
+    "rm -rf \"$T\"",
+    say(M.NO_DOWNLOAD),
+    "exit 1",
+    "fi",
+    "r=0; sh \"$T/install.sh\" --no-luci" .. ver .. " </dev/null || r=$?",
+    "rm -rf \"$T\"; [ $r = 0 ] || exit 1",
+    "where",
+    "can || { " .. say(M.TOO_OLD) .. "; exit 1; }",
+    "fi",
+    "\"$L\" feeder " .. o.code:lower() .. " </dev/null",
+  })
 end
--- what takes the pairing off the access point; on one that only shared its devices (no dashboard)
--- `lookout feeder off` says how to remove lookout too
-function M.removal_command() return "lookout feeder off" end
+-- what takes the pairing off the access point, pasted the same way: only on a box that is paired
+-- (`lookout feeder` says so; anywhere else it changes nothing). On one that only shared its devices
+-- (no dashboard) `lookout feeder off` says how to remove lookout too.
+function M.removal_command()
+  return A.script({
+    WHERE,
+    "where",
+    "[ -n \"$L\" ] && \"$L\" feeder </dev/null 2>/dev/null | grep -qx 'paired: yes' || { echo '" .. M.NOT_PAIRED .. "' >&2; exit 1; }",
+    "\"$L\" feeder off </dev/null",
+  })
+end
 
 return M

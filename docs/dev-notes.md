@@ -1329,14 +1329,20 @@ the access point never connects out. Tests: `tests/unit/feeder_test.lua`.
 - **Pairing.** `op=ap_pair` (router): refuses `cannot_host` when the last known specs say lookout
   does not fit; a token from `/dev/urandom` written under the lock with `writef_private` (root,
   600), kept until `renew: true` (Connect again) makes a new one; `code` = its SHA-256, `command` =
-  `feedc.setup_command`. The command, a subshell that changes nothing on any failure: OpenWrt
-  check; finds lookout (`/usr/bin/lookout`, or `/opt/lookout/lookout` for a standalone install);
+  `feedc.setup_command`. The command is a script in the same form as the sign-in's (`sh -e
+  <<'EOF'`, lines of at most `aps.MAX_LINE`, see "Setup / removal commands"), so a paste over SSH
+  is never cut, and it changes nothing on any failure: OpenWrt check (`NOT_HERE`); finds lookout (`/usr/bin/lookout`, or `/opt/lookout/lookout` for a standalone install);
   when it is missing or cannot pair (`lookout help` has no `feeder <code>`, an older lookout):
   free space (`df -kP /overlay`, else `/`) of at least `NEED_KB` before any download, else one
   sentence; the installer downloaded to a `mktemp -d` file and checked (its marker on line 2,
   `main "$@"` last) before it runs (`--no-luci`, apk or opkg as `install.sh` picks; `--version`
   only when this router's is at least `FEEDER_MIN`, so a dev build does not pin a version without
-  the feature); then checks again that the result can pair; then `lookout feeder <code>`. On the
+  the feature); then checks again that the result can pair; then `lookout feeder <code>`, the only
+  step that prints "lookout: access point ready". The installer and lookout get `</dev/null`
+  (`sh` reads the rest of the script from its input as it goes). `removal_command()` (unpairing)
+  runs `lookout feeder off` only where `lookout feeder` says `paired: yes`, else `NOT_PAIRED` and
+  nothing changes. `feeder_test` pastes both into a terminal's `busybox ash -i` (`tests/lib/pty.lua`)
+  with df, wget, the installer and lookout stood in for. On the
   access point the hash goes next to the access key (`feeder.hash_path`:
   `/etc/lookout/feed.hash`), 640 with the web user's group so `api.lua` (running as `lookout`) can
   read it.

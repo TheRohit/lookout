@@ -48,7 +48,11 @@ function M.paste(text, o)
     m:close(); s:close()
     local env = { HOME = "/root", PATH = "/usr/sbin:/usr/bin:/sbin:/bin", TERM = "xterm", PS1 = "root@ap:~# " }
     for k, v in pairs(o.env or {}) do env[k] = v end
-    nixio.exece("/bin/busybox", { "ash", "-i" }, env)
+    -- through env -i: nixio.exece's environment table does not reach the shell whole
+    local args = { "env", "-i" }
+    for k, v in pairs(env) do args[#args + 1] = k .. "=" .. v end
+    args[#args + 1] = "/bin/busybox"; args[#args + 1] = "ash"; args[#args + 1] = "-i"
+    nixio.exec("/bin/busybox", unpack(args))
     os.exit(112)
   end
   sleep(0.3)                                      -- the shell up and its line editor waiting

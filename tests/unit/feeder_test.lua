@@ -2,7 +2,7 @@
 -- the ring of joins and leaves, the document, the token's hash, the gate, the feeder role in
 -- lookoutd), the main router's side (lib/lookout/feedc.lua: the checks on what comes back, the
 -- conversation, the commands; ap-poll.lua with via "lookout" against a small server), the actions
--- behind Settings › Access points (ap_pair, ap_check's via, feed_pair), the joins and leaves in
+-- behind the Access points page (ap_pair, ap_check's via, feed_pair), the joins and leaves in
 -- roaming (apfeed.lua), and the node (nodes.lua: one source a node).
 local T = ...
 local sys = require "lookout.sys"
@@ -364,23 +364,38 @@ end)
 T.test("feedc: the command checks OpenWrt, then a lookout that can pair, then room before any download; pins only a release that can pair", function()
   T.eq(FC.setup_command({ code = "x" }), nil)
   local c = FC.setup_command({ code = CODE:upper(), version = "0.9.5" })
-  T.match(c, "^%( "); T.match(c, " %)$", "a subshell: an exit in it never closes the SSH session")
+  -- a script for `sh -e` in a here-document, on short lines (OpenWrt's shell keeps 511 characters
+  -- of a pasted line): nothing runs before the last line is in, the first failure stops it
+  T.eq(c:sub(1, 14), "sh -e <<'EOF'\n"); T.eq(c:sub(-4), "\nEOF")
+  local n = 0; for l in (c .. "\n"):gmatch("([^\n]*)\n") do if l == "EOF" then n = n + 1 end end; T.eq(n, 1, "one EOF line, the last")
   local function at(s) return assert(c:find(s, 1, true), s) end
   T.ok(at("[ -f /etc/openwrt_release ]") < at("for p in /usr/bin/lookout /opt/lookout/lookout"), "OpenWrt first")
   T.ok(at("grep -q 'feeder <code>'") < at("df -kP /overlay"), "a lookout that can pair needs nothing more")
   T.ok(at("-ge " .. FC.NEED_KB) < at("wget -q"), "room is checked before anything is downloaded")
-  T.ok(at("wget -q -T 30 -O \"$T/install.sh\" " .. FC.INSTALL) < at("sh \"$T/install.sh\" --no-luci --version 0.9.5"), "downloaded to a file, checked, then run")
+  T.ok(at("wget -q -T 30 -O \"$T/install.sh\" " .. FC.INSTALL) < at("sh \"$T/install.sh\" --no-luci --version 0.9.5 </dev/null"), "downloaded to a file, checked, then run")
   T.ok(at("tail -n 1 \"$T/install.sh\" | grep -qx 'main \"$@\"'"), "a cut-off download never runs")
-  T.match(c, "\"%$L\" feeder " .. CODE .. " %)$")
+  T.match(c, "\n\"%$L\" feeder " .. CODE .. " </dev/null\nEOF$", "pairing is the last step; nothing reads the script's input")
   T.eq(c:find(TOKEN, 1, true), nil, "never the token")
   T.eq(c:find("--force", 1, true), nil, "never forces past the wrong-box check")
+  T.eq(c:find("[\t\r]"), nil, "no tab (the line editor completes on it) or carriage return")
   -- a development build (0.9.4 is the release before pairing) or none: no pin, the newest
   T.eq(FC.setup_command({ code = CODE, version = "0.9.4" }):find("--version", 1, true), nil)
   T.eq(FC.setup_command({ code = CODE }):find("--version", 1, true), nil)
   T.ok(FC.setup_command({ code = CODE, version = "1.0.0" }):find("--version 1.0.0", 1, true))
   T.eq(FC.setup_command({ code = CODE, version = "1.0; reboot" }):find("reboot", 1, true), nil)
   T.eq(FC.at_least("0.10.0", "0.9.5"), true); T.eq(FC.at_least("0.9.4", "0.9.5"), false)
-  T.eq(FC.removal_command(), "lookout feeder off")
+  local rm = FC.removal_command()
+  T.eq(rm:sub(1, 14), "sh -e <<'EOF'\n"); T.match(rm, "\n\"%$L\" feeder off </dev/null\nEOF$")
+  T.ok(rm:find("grep -qx 'paired: yes' || { echo '" .. FC.NOT_PAIRED .. "' >&2; exit 1; }", 1, true), "only on a paired box")
+end)
+
+T.test("feedc: every line of the pairing and unpairing commands fits OpenWrt's shell", function()
+  local A = require "lookout.aps"
+  for _, v in ipairs({ "0.9.5", "0.9.4", "10.20.30", false }) do
+    for _, c in ipairs({ FC.setup_command({ code = CODE, version = v or nil }), FC.removal_command() }) do
+      for l in (c .. "\n"):gmatch("([^\n]*)\n") do T.ok(#l <= A.MAX_LINE, #l .. ": " .. l) end
+    end
+  end
 end)
 
 -- The pasted command, run as root in the test image (OpenWrt 25.12 with apk, 24.10 with opkg) with
@@ -388,9 +403,12 @@ end)
 local FAKE_LOOKOUT = [[#!/bin/sh
 case "$1" in
   help) echo "lookout: usage"; [ -n "%s" ] && echo "  feeder <code> | off    share this access point's devices" ;;
-  feeder) echo "$*" > "%s/feeder.args"; echo "lookout: access point ready" ;;
+  feeder) if [ -z "$2" ]; then [ -f @S@/paired ] && echo "paired: yes" || echo "paired: no"
+    elif [ "$2" = off ]; then rm -f @S@/paired; echo "$*" > @S@/off.args; echo "lookout: this access point no longer shares its devices"
+    else echo "$*" > "@S@/feeder.args"; touch @S@/paired; echo "lookout: access point ready"; fi ;;
 esac
 ]]
+local function fake(flag, S) return (FAKE_LOOKOUT:format(flag):gsub("@S@", S)) end
 local function shims(S, o)
   os.execute("mkdir -p " .. S)
   T.writef(S .. "/df", "#!/bin/sh\necho 'Filesystem 1024-blocks Used Available Capacity Mounted on'\necho '/dev/root 384 240 " .. o.free .. " 63% /overlay'\n")
@@ -401,7 +419,7 @@ local function shims(S, o)
   T.writef(S .. "/install.sh", "#!/bin/sh\n# lookout: install or upgrade with one command, run on the router as root:\n"
     .. "main() {\necho \"$*\" > " .. S .. "/install.args\n"
     .. (o.install == "fail" and "echo 'lookout: not enough flash; nothing was changed' >&2; exit 1\n"
-        or ("cat > " .. (o.into or "/usr/bin/lookout") .. " <<'EOF'\n" .. FAKE_LOOKOUT:format(o.install == "old" and "" or "x", S) .. "EOF\nchmod 755 " .. (o.into or "/usr/bin/lookout") .. "\n"))
+        or ("cat > " .. (o.into or "/usr/bin/lookout") .. " <<'EOF'\n" .. fake(o.install == "old" and "" or "x", S) .. "EOF\nchmod 755 " .. (o.into or "/usr/bin/lookout") .. "\n"))
     .. "}\nmain \"$@\"\n")
   os.execute("chmod 755 " .. S .. "/df " .. S .. "/wget")
 end
@@ -449,14 +467,14 @@ T.test("the pasted command in the test image: no room, no download, a cut-off do
   clean(S)
   -- 6. an older lookout already installed (it cannot pair): upgraded, then paired
   shims(S, { free = 50000 })
-  T.writef("/usr/bin/lookout", FAKE_LOOKOUT:format("", S)); os.execute("chmod 755 /usr/bin/lookout")
+  T.writef("/usr/bin/lookout", fake("", S)); os.execute("chmod 755 /usr/bin/lookout")
   out, rc = paste(S, REL)
   T.eq(rc, 0, out); T.eq(T.readf(S .. "/install.args"), "--no-luci --version 0.9.5\n"); T.eq(T.readf(S .. "/feeder.args"), "feeder " .. CODE .. "\n")
   T.eq(pairdirs(), "", "the download is removed")
   clean(S)
   -- 7. a lookout that can pair is there: nothing checked or downloaded, just paired
   shims(S, { free = 144 })
-  T.writef("/usr/bin/lookout", FAKE_LOOKOUT:format("x", S)); os.execute("chmod 755 /usr/bin/lookout")
+  T.writef("/usr/bin/lookout", fake("x", S)); os.execute("chmod 755 /usr/bin/lookout")
   out, rc = paste(S, REL)
   T.eq(rc, 0, out); T.eq(T.readf(S .. "/wget.log"), nil); T.eq(T.readf(S .. "/feeder.args"), "feeder " .. CODE .. "\n")
   clean(S)
@@ -468,6 +486,61 @@ T.test("the pasted command in the test image: no room, no download, a cut-off do
   out, rc = paste(S, REL)
   T.eq(rc, 0); T.eq(select(2, (T.readf(S .. "/wget.log") or ""):gsub("\n", "")), 1, "the second time: not installed again")
   clean(S)
+end)
+
+-- The same commands pasted the way the owner pastes them over SSH: into root's interactive shell
+-- on a terminal (busybox ash -i, whose line editor keeps 511 characters of a line), the stand-ins
+-- first on PATH; `echo rc=$?` and `exit` typed after.
+local P = require "pty"
+T.test("the pairing and unpairing commands pasted into the access point's shell on a terminal", function()
+  if not T.readf("/.dockerenv") or T.sh("id -u"):match("^%d+") ~= "0" or not T.readf("/etc/openwrt_release") then T.skip("needs root in the OpenWrt test image") end
+  if sys.stat("/usr/bin/lookout") or sys.stat("/opt/lookout") then T.skip("lookout is installed in this image") end
+  local ok, why = P.available(); if not ok then T.skip(why) end
+  local S = T.tmpdir() .. "/p"
+  local function term(cmd)
+    local out = assert(P.paste(cmd .. "\necho rc=$?\nexit\n", { secs = 20, env = { PATH = S .. ":/usr/sbin:/usr/bin:/sbin:/bin" } }))
+    if os.getenv("LOOKOUT_SHOW_PASTE") then io.stderr:write(out, "\n-----\n") end
+    return out
+  end
+  local function said(out, line) return ("\n" .. out):find("\n" .. line .. "\n", 1, true) ~= nil end
+  local function clean() os.execute("rm -rf " .. S .. " /usr/bin/lookout /opt/lookout /tmp/lookout-pair.*") end
+  local REL = FC.setup_command({ code = CODE, version = "0.9.5" })
+  local READY = "lookout: access point ready"
+  -- the wrong box (not OpenWrt): it says so, exits 1, nothing downloaded or installed
+  shims(S, { free = 50000 })
+  os.rename("/etc/openwrt_release", "/etc/openwrt_release.away")
+  local got = term(REL)
+  os.rename("/etc/openwrt_release.away", "/etc/openwrt_release")
+  T.ok(said(got, FC.NOT_HERE), got); T.ok(said(got, "rc=1"), got); T.ok(not said(got, READY), got)
+  T.eq(T.readf(S .. "/wget.log"), nil, "nothing downloaded"); T.eq(sys.stat("/usr/bin/lookout"), nil)
+  clean()
+  -- no room: one sentence, nothing downloaded
+  shims(S, { free = 144 })
+  got = term(REL)
+  T.ok(got:find("does not have room for lookout", 1, true), got); T.ok(said(got, "rc=1"), got); T.ok(not said(got, READY), got)
+  T.eq(T.readf(S .. "/wget.log"), nil, "nothing downloaded")
+  clean()
+  -- the installer stops: the first failure ends it, nothing paired
+  shims(S, { free = 50000, install = "fail" })
+  got = term(REL)
+  T.ok(got:find("not enough flash", 1, true), got); T.ok(said(got, "rc=1"), got); T.ok(not said(got, READY), got)
+  T.eq(T.readf(S .. "/feeder.args"), nil)
+  clean()
+  -- room and internet: installed, paired, the one success line; pasted again, paired again without a download
+  shims(S, { free = 50000 })
+  for i = 1, 2 do
+    got = term(REL)
+    T.ok(said(got, READY), got); T.ok(said(got, "rc=0"), got)
+    T.eq(T.readf(S .. "/feeder.args"), "feeder " .. CODE .. "\n")
+  end
+  T.eq(select(2, (T.readf(S .. "/wget.log") or ""):gsub("\n", "")), 1, "downloaded once")
+  -- unpairing: on a paired box it turns sharing off; on a box that is not paired it changes nothing
+  got = term(FC.removal_command())
+  T.ok(said(got, "rc=0"), got); T.eq(T.readf(S .. "/off.args"), "feeder off\n")
+  os.remove(S .. "/off.args")
+  got = term(FC.removal_command())
+  T.ok(said(got, FC.NOT_PAIRED), got); T.ok(said(got, "rc=1"), got); T.eq(T.readf(S .. "/off.args"), nil, "nothing turned off")
+  clean()
 end)
 
 ------------------------------------------------------------------ ap-poll.lua with via lookout, against a small server
@@ -576,7 +649,7 @@ T.test("ap actions (Round E): pairing keeps a 128-bit token only root reads; the
   local pf = tmp .. "/pass/ap-" .. ID .. ".token"
   local tok = T.readf(pf):match("^(%x+)\n$")
   T.eq(#tok, 32); T.eq(mode(pf), 600)
-  T.eq(r.code, SHA.hex(tok)); T.match(r.command, "\"%$L\" feeder " .. r.code .. " %)$"); T.ok(r.command:find("--version 0.9.5", 1, true))
+  T.eq(r.code, SHA.hex(tok)); T.match(r.command, "\n\"%$L\" feeder " .. r.code .. " </dev/null\nEOF$"); T.ok(r.command:find("--version 0.9.5", 1, true))
   T.eq(r.command:find(tok, 1, true), nil, "the token is never shown")
   T.eq(T.readf(tmp .. "/lookout.conf"), UPSTAIRS, "nothing changes until Check")
   local again = H.ap_pair({ id = ID })
@@ -610,7 +683,7 @@ T.test("ap actions (Round E): Check with via switches the way cleanly (one node,
   T.same(N.read_aps(S.sections(S.load(tmp, { backend = "file" }), "ap")),
          { { id = ID, name = "Upstairs", mac = APMAC, address = "10.0.0.2", source = "lookout", port = 8080 } })
   local u = assert(H.ap_unlink({ id = ID }))
-  T.eq(u.removal, "lookout feeder off")
+  T.eq(u.removal, FC.removal_command())
   T.match(T.readf(tmp .. "/lookout.conf"), "option source 'none'"); T.eq(sys.stat(tmp .. "/pass/ap-" .. ID .. ".pass"), nil)
   T.eq(sys.stat(tmp .. "/pass/ap-" .. ID .. ".token"), nil, "the token goes too")
   T.ok(r.asked)

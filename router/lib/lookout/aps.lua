@@ -928,6 +928,7 @@ local KEEP = "/etc/sysupgrade.conf"
 M.NOT_HERE = "lookout: this is not an OpenWrt access point with rpcd; nothing was changed"
 M.MAX_LINE = 200
 local function script(lines) return "sh -e <<'EOF'\n" .. table.concat(lines, "\n") .. "\nEOF" end
+M.script = script   -- (feedc.lua's pairing commands are pasted the same way)
 function M.setup_command(o)
   o = o or {}
   local user = o.user or M.USER

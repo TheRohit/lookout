@@ -435,15 +435,19 @@ access points the owner named in Settings › Access points (`config ap` section
   line that takes the sign-in off the access point. `op=ap_remove` hands that line back too
   (`removal`) when it had a sign-in.
 - API, lookout on the access point (a feeder; a router only, as above):
-  `POST op=ap_pair { id }` -> `{ ok, id, code, command }`: a 128-bit token kept in
-  `/etc/lookout/ap-<id>.pass` (root only, 600; one already there, the ubus password included, is
-  kept, so the command shown again never breaks a pairing that works). `code` is its SHA-256, the
-  only thing the access point keeps; `command` is the one line to run there over SSH: it checks for
-  OpenWrt, installs lookout when it is missing (this router's release when known) and runs
-  `lookout feeder <code>`. Cheap: not queued. Refusals: `id`, `gone`, `mac`.
+  `POST op=ap_pair { id, renew? }` -> `{ ok, id, code, command, renewed? }`: a 128-bit token kept
+  in `/etc/lookout/ap-<id>.token` (root only, 600; one already there is kept, so the command shown
+  again never breaks a pairing that works; `renew: true` makes a new one and answers `renewed`).
+  `code` is its SHA-256, the only thing the access point keeps; `command` is the script to paste
+  there over SSH (`sh -e <<'EOF'` ... `EOF`, no line over 200 characters; it stops at the first
+  step that fails): it checks for OpenWrt, installs lookout when it is missing or too old to pair
+  (free space first; this router's release when known) and runs `lookout feeder <code>`. Cheap:
+  not queued. Refusals: `id`, `gone`, `mac`, `cannot_host` (its last known storage or system
+  cannot hold lookout).
   `op=ap_check { id, via?, port? }`: `via` `"ubus"` | `"lookout"` sets `source 'ubus'` or
   `'lookout'` (port 80 or 8080 unless `port` is given; refusals `via`, `port`). `op=ap_unlink` and
-  `op=ap_remove` give `removal: "lookout feeder off"` for a feeder.
+  `op=ap_remove` give a feeder's `removal` as a script of the same form: `lookout feeder off`,
+  only on a box that is paired.
 - API on the access point: `GET op=feed&since=<seq>&boot=<id>` with
   `Authorization: Bearer <token>` (no cookie): only to a caller on a private IPv4 address (else
   404 `not found`), at most 30 in 10 s (429 `busy`), 403 `unpaired` while no code is stored, 401

@@ -370,17 +370,24 @@ Access points have a page of their own, between Wi-Fi and Devices (under More on
   table was looked up under the VLAN's name. It is read from the bridge now.
 - A device that left the Wi-Fi and was still on the network by cable or through another
   access point was listed twice, once as connected and once as offline.
-- The access point setup command, pasted into the access point's shell over SSH, was cut short
-  after about 500 characters and left the shell waiting at a `>` prompt: OpenWrt's shell keeps
-  at most 511 characters of a line. The setup and removal commands are now a few short lines
-  that run only once all of them are in, and stop at the first step that fails.
-- Copy in the access point setup dialog copied nothing when the dashboard was opened over plain
-  http (as it is at the router's address). It copies now, the "Command copied" message shows
-  above the dialog, and if the browser still refuses, the command is selected so Ctrl+C (Cmd+C
-  on a Mac) copies it.
+- The commands to paste on an access point over SSH were cut short after about 500 characters
+  and left the shell waiting at a `>` prompt: OpenWrt's shell keeps at most 511 characters of a
+  line. Every one of them (the sign-in and its removal, installing and pairing lookout, and
+  unpairing it) is now a few short lines that run only once all of them are in, stop at the
+  first step that fails, and say "access point ready" only when everything worked. Unpairing
+  changes nothing on a box that is not paired.
+- Copy in the access point dialog copied nothing when the dashboard was opened over plain http
+  (as it is at the router's address). It copies now, the "Command copied" message shows above
+  the dialog, and if the browser still refuses, the command is selected so Ctrl+C (Cmd+C on a
+  Mac) copies it.
 
 ### Development
 
+- `tests/lib/pty.lua` pastes text into `busybox ash -i` on a pseudo-terminal, as an owner
+  pastes over SSH. `ap_poll_test` pastes the sign-in commands and `feeder_test` the pairing and
+  unpairing commands (with df, wget, the installer and lookout stood in for); the old one-line
+  command is shown to be cut. Every command the pages give to paste is checked for lines of at
+  most 200 characters.
 - `python3 dev/mock.py 8765 --device generic --ap` (and `--device airtel --ap`) shows the
   access-point dashboard; `tests/fixtures/generic/jio-ap` is the fixture behind it.
 - `state.uplink` (`ifname`, `counted`, `shared`, `gateway_ip4`, `gateway_mac`,

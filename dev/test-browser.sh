@@ -264,7 +264,7 @@ echo "test-browser: lookout on the access point, on the Access points page (--ap
 start --aps=6 --feeder
 js "LK.ap.go('aps', '5ea1ab01')" >/dev/null; ab wait 700 >/dev/null
 check "a feeder's page: connected by lookout on it, no live-feed line" "$(js "[document.querySelector('#v-aps h1').textContent, document.querySelector('#v-aps .cconn .kv .v').textContent, /Joins and leaves/.test(document.querySelector('#v-aps .cconn').textContent)].join()")" '"Garage,lookout, installed on it,false"'
-again() { js "LK.menus.ap().find(x => x.t === 'Connect again').go()" >/dev/null; until_js "/ feeder [0-9a-f]{64}$/m.test(document.getElementById('addCmd').textContent)" >/dev/null; js "document.getElementById('addCmd').textContent.match(/feeder ([0-9a-f]{64})/)[1]"; }
+again() { js "LK.menus.ap().find(x => x.t === 'Connect again').go()" >/dev/null; until_js "/ feeder [0-9a-f]{64} <\/dev\/null$/m.test(document.getElementById('addCmd').textContent)" >/dev/null; js "document.getElementById('addCmd').textContent.match(/feeder ([0-9a-f]{64})/)[1]"; }
 c1=$(again)
 check "Connect again: a new pairing code, the old one stops working" "$(js "[document.getElementById('addT').textContent, /new pairing code/.test(document.querySelector('#addDlg .k2').textContent)].join()")" '"Connect Garage again,true"'
 js "document.querySelector('#addDlg [data-f=\"close\"]').click()" >/dev/null; ab wait 300 >/dev/null
@@ -272,14 +272,14 @@ c2=$(again)
 check "Connect again twice: two different codes" "$([ -n "$c1" ] && [ "$c1" != "$c2" ] && echo yes)" "yes"
 js "document.querySelector('#addDlg [data-f=\"close\"]').click()" >/dev/null; ab wait 300 >/dev/null
 js "LK.ap.go('aps', '5ea1ab04')" >/dev/null; ab wait 700 >/dev/null
-js "document.querySelector('#v-aps .state [data-apact=\"update\"]').click()" >/dev/null; until_js "/ feeder [0-9a-f]{64}$/m.test(document.getElementById('addCmd').textContent)" >/dev/null
+js "document.querySelector('#v-aps .state [data-apact=\"update\"]').click()" >/dev/null; until_js "/ feeder [0-9a-f]{64} <\/dev\/null$/m.test(document.getElementById('addCmd').textContent)" >/dev/null
 check "too old: Update it gives the pairing command, which updates lookout there" "$(js "[document.getElementById('addT').textContent, /keeps its settings/.test(document.querySelector('#addBody').textContent)].join()")" '"Update lookout on Hallway,true"'
 js "document.querySelector('#addDlg [data-f=\"close\"]').click()" >/dev/null; ab wait 300 >/dev/null
 js "LK.ap.go('aps', '5ea1ab00')" >/dev/null; ab wait 700 >/dev/null
 js "document.querySelector('#v-aps [data-apact=\"switch\"]').click()" >/dev/null; ab wait 500 >/dev/null
 check "Change connection: room for lookout, so installing is offered" "$(js "[document.getElementById('addT').textContent, document.querySelector('#addDlg input[value=\"lookout\"]').disabled, /Has room for lookout/.test(document.querySelector('#addDlg input[value=\"lookout\"]').closest('.opt').textContent)].join()")" '"How lookout connects to Upstairs,false,true"'
 js "document.querySelector('#addDlg input[value=\"lookout\"]').click()" >/dev/null; ab wait 200 >/dev/null
-js "document.querySelector('#addDlg [data-f=\"next2\"]').click()" >/dev/null; until_js "/ feeder [0-9a-f]{64}$/m.test(document.getElementById('addCmd').textContent)" >/dev/null
+js "document.querySelector('#addDlg [data-f=\"next2\"]').click()" >/dev/null; until_js "/ feeder [0-9a-f]{64} <\/dev\/null$/m.test(document.getElementById('addCmd').textContent)" >/dev/null
 until_js "document.getElementById('addT').textContent.endsWith('is connected')"
 check "switched to lookout on it: connected the new way" "$(js "[document.getElementById('addT').textContent, /wired ports/.test(document.querySelector('#addBody').textContent)].join()")" '"Upstairs is connected,true"'
 js "document.querySelector('#addDlg [data-f=\"done\"]').click()" >/dev/null; ab wait 900 >/dev/null
