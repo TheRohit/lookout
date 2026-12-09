@@ -80,10 +80,29 @@ function M.parse_survey(text)
   return nil
 end
 
+-- hostapd's rate unit depends on its version: kbit/s on older and vendor builds, 10 bit/s on the
+-- hostapd of OpenWrt 24.10 and 25.12 (its bitrate is kbit/s and ubus.c multiplies it by 100 again;
+-- an Archer C6 v2 on 25.12.6 sent 26330000 for iwinfo's 263.3 MBit/s). No single station's link
+-- reaches 12 Gbit/s, so one rate above 12000000 in an answer marks the whole answer as 10 bit/s.
+-- -> the factor that turns this answer's rates into bit/s
+local RATE_10BPS = 12000000
+local function rate_scale(cl)
+  local function big(r) r = type(r) == "table" and r or {}; return (tonumber(r.rx) or 0) > RATE_10BPS or (tonumber(r.tx) or 0) > RATE_10BPS end
+  for _, c in pairs(cl) do
+    if type(c) == "table" then
+      if big(c.rate) then return 10 end
+      if type(c.links) == "table" then for _, l in pairs(c.links) do if type(l) == "table" and big(l.rate) then return 10 end end end
+    end
+  end
+  return 1000
+end
+M.rate_scale = rate_scale
+
 -- `ubus call hostapd.<if> get_clients` -> { [mac] = {...} }
 function M.parse_clients(j)
   local out = {}
   local cl = type(j) == "table" and type(j.clients) == "table" and j.clients or {}
+  local k = rate_scale(cl)
   for mac, c in pairs(cl) do
     local m = U.mac(mac)
     if m and type(c) == "table" then
@@ -93,7 +112,7 @@ function M.parse_clients(j)
       local a = type(c.airtime) == "table" and c.airtime or {}
       local e = {
         rx_bytes = tonumber(b.rx), tx_bytes = tonumber(b.tx), rx_packets = tonumber(p.rx), tx_packets = tonumber(p.tx),
-        rx_rate = tonumber(r.rx) and tonumber(r.rx) * 1000 or nil, tx_rate = tonumber(r.tx) and tonumber(r.tx) * 1000 or nil,
+        rx_rate = tonumber(r.rx) and tonumber(r.rx) * k or nil, tx_rate = tonumber(r.tx) and tonumber(r.tx) * k or nil,
         signal = tonumber(c.signal), airtime_rx_us = tonumber(a.rx), airtime_tx_us = tonumber(a.tx),
         standard = c.eht and "be" or c.he and "ax" or c.vht and "ac" or c.ht and "n" or nil,
         authorized = c.authorized,
@@ -105,8 +124,8 @@ function M.parse_clients(j)
           if type(l) == "table" then
             local lr = type(l.rate) == "table" and l.rate or {}
             links[#links + 1] = { band = U.band(tonumber(l.freq)), signal = tonumber(l.signal),
-                                  rx_rate = tonumber(lr.rx) and tonumber(lr.rx) * 1000 or nil,
-                                  tx_rate = tonumber(lr.tx) and tonumber(lr.tx) * 1000 or nil }
+                                  rx_rate = tonumber(lr.rx) and tonumber(lr.rx) * k or nil,
+                                  tx_rate = tonumber(lr.tx) and tonumber(lr.tx) * k or nil }
           end
         end
         if #links > 0 then e.links = links end
@@ -249,6 +268,8 @@ function M.new(ctx)
         local w = iw[mac]
         if w then
           for k, v in pairs(w) do if e[k] == nil then e[k] = v end end
+          -- iw prints the link rate with its unit; it wins over hostapd's number
+          e.rx_rate, e.tx_rate = w.rx_rate or e.rx_rate, w.tx_rate or e.tx_rate
           e.src = "hostapd+iw"
         else e.src = "hostapd" end
         e.ifname, e.radio, e.ssid, e.band, e.channel, e.noise = ifn, m.radio, m.ssid, m.band, m.channel, m.noise
