@@ -230,5 +230,21 @@ function callPage(routes) {
   check("ins: before the first rollup", [P2.LOOKOUT_MODEL.ins.err, P2.LOOKOUT_MODEL.ins.data], ["none", null]);
 }
 
+/* ---------- page addresses: the copies of app.js's SLUG ---------- */
+// index.html's first script sends /devices/ and deeper to /devices before any script loads, so it keeps
+// its own list of page names; the shoot scripts map view ids to addresses with slug(). Both must
+// follow SLUG, or a new or renamed page loads its scripts from the wrong folder / shoots the wrong page.
+{
+  const SLUG = vm.runInNewContext("(" + read("router/www/app.js").match(/const SLUG = (\{[^}]*\});/)[1] + ")");
+  const pages = Object.values(SLUG).filter(Boolean);
+  const guard = (read("router/www/index.html").match(/\(\.\*\?\\\/\)\(([a-z|]+)\)\\\//) || [])[1];
+  check("index.html: its page names are SLUG's (and home)", (guard || "").split("|").sort(), [...pages, "home"].sort());
+  for (const f of ["shoot.sh", "shoot-readme.sh", "shoot-extras.sh", "shoot-remote.sh"]) {
+    const arms = Object.fromEntries([...read(`dev/${f}`).match(/^slug\(\) \{ case \$1 in (.*) esac; \}$/m)[1].matchAll(/(\S+)\)\s*(?:echo "?([^";]*)"?\s*)?;;/g)].map(m => [m[1], (m[2] || "").trim()]));
+    const slug = v => v in arms ? arms[v] : arms["*"] === "$1" ? v : undefined;
+    check(`${f}: slug() gives SLUG's address for every view`, Object.keys(SLUG).map(slug), Object.values(SLUG));
+  }
+}
+
 console.log(failed ? `ui: ${failed} of ${n} failed` : `ui: ${n} passed`);
 process.exit(failed ? 1 : 0);

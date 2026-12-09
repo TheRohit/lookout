@@ -16,7 +16,7 @@ bad() { echo "  FAIL  $*"; fails=$((fails + 1)); }
 check() { d=$1; shift; if "$@" >/dev/null 2>&1; then ok "$d"; else bad "$d"; fi; }
 mask() { sed -e 's/[0-9a-f]\{32\}/<setup-code>/g' -e 's/[0-9a-f]\{24\}/<key>/g' -e 's/[0-9A-Z]\{26\}/<setup-code>/g' \
              -e 's/[0-9a-z]\{5\}-[0-9a-z]\{5\}-[0-9a-z]\{5\}-[0-9a-z]\{5\}-[0-9a-z]\{6\}/<setup-code>/g'; }
-proc() { ps w | grep -v grep | grep "$1"; }
+proc() { ps ww | grep -v grep | grep "$1"; }   # ww: busybox ps w cuts lines at 132 columns
 code() { curl -s -o /dev/null -w '%{http_code}' "$@"; }
 B=/opt/lookout
 if [ "$MODE" = airtel-path ]; then

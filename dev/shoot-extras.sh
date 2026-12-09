@@ -28,7 +28,7 @@ U="http://127.0.0.1:$PORT/"
 slug() { case $1 in dash) ;; ins) echo insights ;; topo) echo topology ;; clients) echo devices ;; flows) echo live ;; *) echo "$1" ;; esac; }
 page() { ab open about:blank >/dev/null; ab open "$U$(slug "$1")" >/dev/null; }
 size() { case $1 in 1440) ab set viewport 1440 1000 >/dev/null ;; 390) ab set viewport 390 844 >/dev/null ;; esac; }
-ui() { ab storage local set lookout_ui "{\"range\":\"d1\",\"theme\":\"$2\"$DX}" >/dev/null; }   # $1: the page, opened with page
+ui() { ab storage local set lookout_ui "{\"range\":\"d1\",\"theme\":\"$1\"$DX}" >/dev/null; }   # $1: the theme; page() opens the page
 shot() { ab wait 300 >/dev/null; f="$OUT/$1.png"; ab screenshot "$f" >/dev/null && echo "$f"; }
 signin() { ab open "$U" >/dev/null; ab cookies set lookout_key devkey --url "$U" >/dev/null; }
 
@@ -36,25 +36,25 @@ signin() { ab open "$U" >/dev/null; ab cookies set lookout_key devkey --url "$U"
 mock
 ab open "$U" >/dev/null
 for t in $THEMES; do for w in $WIDTHS; do
-  size "$w"; ui dash "$t"; ab cookies clear >/dev/null; ab open "$U" >/dev/null; ab wait 1500 >/dev/null; shot "signin-$t-$w"
+  size "$w"; ui "$t"; ab cookies clear >/dev/null; ab open "$U" >/dev/null; ab wait 1500 >/dev/null; shot "signin-$t-$w"
 done; done
 
 # empty install, generic router
 mock --empty --device generic; signin
-for t in $THEMES; do for w in $WIDTHS; do size "$w"; ui dash "$t"; ab open "$U" >/dev/null; ab wait 2200 >/dev/null; shot "empty-dash-$t-$w"; done; done
+for t in $THEMES; do for w in $WIDTHS; do size "$w"; ui "$t"; ab open "$U" >/dev/null; ab wait 2200 >/dev/null; shot "empty-dash-$t-$w"; done; done
 
 # health banner
 mock --health --device generic; signin
-for t in $THEMES; do size 1440; ui dash "$t"; ab open "$U" >/dev/null; ab wait 2200 >/dev/null; shot "banner-$t-1440"; done
+for t in $THEMES; do size 1440; ui "$t"; ab open "$U" >/dev/null; ab wait 2200 >/dev/null; shot "banner-$t-1440"; done
 
 # cloud sync
 mock --sync; signin
-for t in $THEMES; do for w in $WIDTHS; do size "$w"; ui sync "$t"; page sync; ab wait 2200 >/dev/null; shot "sync-$t-$w"; done; done
+for t in $THEMES; do for w in $WIDTHS; do size "$w"; ui "$t"; page sync; ab wait 2200 >/dev/null; shot "sync-$t-$w"; done; done
 
 # remote access
 for st in fresh running; do
   mock --device generic "--remote=$st"; signin
-  for t in $THEMES; do for w in $WIDTHS; do size "$w"; ui remote "$t"; page remote; ab wait 2500 >/dev/null; shot "remote-$st-$t-$w"; done; done
+  for t in $THEMES; do for w in $WIDTHS; do size "$w"; ui "$t"; page remote; ab wait 2500 >/dev/null; shot "remote-$st-$t-$w"; done; done
 done
 
 # setup wizard
