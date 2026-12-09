@@ -41,6 +41,10 @@ another router has the internet link.
 
 - A router with a guest Wi-Fi reported every Wi-Fi device as on `lan`; `devices[].segment`
   now names the network the device's Wi-Fi name belongs to.
+- A router whose LAN is a VLAN on the bridge (`br-lan.N`) saw no cabled devices: the bridge's
+  table was looked up under the VLAN's name. It is read from the bridge now.
+- A device that left the Wi-Fi and was still on the network by cable or through another
+  access point was listed twice, once as connected and once as offline.
 
 ### Development
 

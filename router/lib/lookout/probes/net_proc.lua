@@ -103,7 +103,16 @@ function P:topology()
     local r = require("lookout.config").parse_proc_route(readf("/proc/net/route"))
     local gw = (r and r.ifname == cfg.lan and r.gateway) or cfg.gateway
     t.mode, t.why = "ap", gw and "via_lan" or "no_wan"
-    if cfg.uplink then t.uplink = { ifname = cfg.uplink, l3_ifname = cfg.uplink, up = true, ip4 = cfg.lan_ip, gateway = gw, dns = {} } end
+    -- its own address as it is now (asked every half minute): the one the settings loaded
+    -- with may be the old one after the main router was replaced, and lookoutd starts over
+    -- when the two differ
+    local now = sys.time()
+    if not self.own_t or now - self.own_t >= 30 then
+      self.own_t = now
+      local ip = cfg.lan:match("^[%w%._%-]+$") and require("lookout.config").addr_of(cfg.lan) or nil
+      self.own_ip = ip or self.own_ip
+    end
+    if cfg.uplink then t.uplink = { ifname = cfg.uplink, l3_ifname = cfg.uplink, up = true, ip4 = self.own_ip or cfg.lan_ip, gateway = gw, dns = {} } end
   end
   return t
 end

@@ -381,11 +381,13 @@ def jio(root, ap=False):
         # an access point: the main router (192.168.1.1) is behind the "wan" port, which is the
         # uplink. The neighbour table holds the main router (this box pings it), two of its own
         # Wi-Fi devices and a wired PC plugged into the main router. Two seconds later 2.5 MB
-        # have come down the uplink and 250 kB gone up.
+        # have come down the uplink and 250 kB gone up. The last row is an address the cabled
+        # device no longer answers on (flags 0x0): not its address.
         W('fs/proc/net/arp', 'IP address       HW type     Flags       HW address            Mask     Device\n' + ''.join(
             '%-16s 0x1         0x2         %s     *        br-lan\n' % r for r in [
                 ('192.168.1.1', '02:00:5e:20:00:fe'), ('192.168.1.21', mac(1)), ('192.168.1.22', mac(2)),
-                ('192.168.1.40', '02:00:5e:20:00:40')]))
+                ('192.168.1.40', '02:00:5e:20:00:40')]) +
+            '%-16s 0x1         0x0         %s     *        br-lan\n' % ('192.168.1.77', '02:00:5e:20:00:30'))
         W('frames/2/fs/proc/net/dev', proc_net_dev([
             ('lo', 1000, 1000), ('eth0', 9302500000, 900250000), ('lan1', 700000000, 8800000000), ('lan2', 1000000, 2000000),
             ('lan3', 0, 0), ('wan', 9102500000, 820250000), ('br-lan', 700000000, 8800000000), ('br-guest', 450000, 3300000),

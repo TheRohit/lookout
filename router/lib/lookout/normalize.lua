@@ -317,9 +317,15 @@ function M.build(L, x)
   if L.caps and L.caps.wired_hosts and L.caps.wired_hosts.ok then
     for _, d in ipairs(other_devices(L, x, perdom, MD)) do devices[#devices + 1] = d end
   end
+  -- A device that left this box's Wi-Fi and is still on the network (it moved to the main
+  -- router's Wi-Fi, or to a cable) is listed above as connected: not as offline too.
+  local listed = {}
+  for _, d in ipairs(devices) do listed[d.mac] = true end
   local offline = {}
   for _, o in ipairs(x.offline) do
-    offline[#offline + 1] = { mac = o.mac, last_seen = o.last, name = o.name, ip4 = o.ip, blocked = o.blocked, mdns = mdns(o.md) }
+    if not listed[o.mac] then
+      offline[#offline + 1] = { mac = o.mac, last_seen = o.last, name = o.name, ip4 = o.ip, blocked = o.blocked, mdns = mdns(o.md) }
+    end
   end
 
   local rh = {}

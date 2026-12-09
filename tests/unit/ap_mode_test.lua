@@ -51,6 +51,19 @@ T.test("net_ubus: an access point whose unused internet port is still configured
   T.eq(t.mode, "ap"); T.eq(t.why, "via_lan"); T.eq(t.wan, nil); T.eq(#t.wans, 0)
   T.eq(t.uplink.ifname, "br-lan"); T.eq(t.uplink.gateway, "192.168.1.1")
   T.eq(t.segments[1].id, "lan"); T.eq(t.segments[1].ip4, "192.168.1.2")
+  -- the other usual way to make one: the DHCP service switched off, its settings left alone
+  local on = PU.uci("dhcp.lan=dhcp\ndhcp.lan.interface='lan'\n")
+  local dv = { ["br-lan"] = { type = "bridge", ["bridge-members"] = { "lan1", "lan2", "phy0-ap0" } } }
+  t = NU.build({ interface = ifs }, dv, fw, on, nil, 1000)
+  T.eq(t.mode, "router", "nobody to ask: the settings are believed"); T.eq(t.why, "wan_down")
+  t = NU.build({ interface = ifs }, dv, fw, on, nil, 1000, function() return true end)
+  T.eq(t.mode, "router", "a DHCP server runs: a router whose line is down")
+  local asked = 0
+  t = NU.build({ interface = ifs }, dv, fw, on, nil, 1000, function() asked = asked + 1; return false end)
+  T.eq(t.mode, "ap"); T.eq(t.why, "via_lan"); T.eq(t.uplink.gateway, "192.168.1.1"); T.eq(asked, 1)
+  asked = 0
+  NU.build({ interface = ifs }, dv, fw, dhcp, nil, 1000, function() asked = asked + 1; return false end)
+  T.eq(asked, 0, "not asked where the settings already say it")
   -- the same box with no route through lan is a router whose line is down, as before
   ifs[2].route = nil
   t = NU.build({ interface = ifs }, {}, fw, dhcp, nil, 1000)
@@ -202,6 +215,14 @@ T.test("option topology overrides the detection, both ways", function()
   os.execute("rm -rf " .. fx)
   c = load_on(T.fixture("generic/jio-pppoe"), "config lookout 'main'\n\toption topology 'ap'\n")
   T.eq(c.topology, "ap"); T.eq(c.wan, nil); T.eq(c.uplink, "br-lan")
+  T.eq(c.gateway, nil, "its default route is its own line: no main router to name")
+  -- told to be an access point where the probe reads a router: the route through the LAN names the main router
+  fx = T.tmpdir()
+  os.execute("cp -R " .. q(T.fixture("generic/jio-pppoe")) .. "/. " .. q(fx) .. "/ && mkdir -p " .. q(fx .. "/fs/proc/net"))
+  T.writef(fx .. "/fs/proc/net/route", (VIA_LAN:gsub("br0", "br-lan")))
+  c = load_on(fx, "config lookout 'main'\n\toption topology 'ap'\n")
+  T.eq(c.topology, "ap"); T.eq(c.gateway, "192.168.1.1")
+  os.execute("rm -rf " .. fx)
   c = load_on(T.fixture("generic/jio-pppoe"), "config lookout 'main'\n\toption topology 'mesh'\n")
   T.eq(c.topology, "router", "an unknown value is ignored"); T.eq(c.src.topology, "auto")
 end)
@@ -290,6 +311,7 @@ T.test("stock OpenWrt access point: counts the uplink port, knows the main route
   T.same(by["02:00:5e:20:00:40"].link, { type = "wired", port = "wan", via = "uplink" })
   T.eq(by["02:00:5e:20:00:40"].down_bps, nil, "no rate for what is not connected here")
   -- cabled to this box, never spoke to it: in the bridge's table, so listed before its address is known
+  -- (its row in the neighbour table is a failed one, flags 0x0: an address it no longer answers on)
   T.same(by["02:00:5e:20:00:30"].link, { type = "wired", port = "lan1" }); T.eq(by["02:00:5e:20:00:30"].ip4, nil)
   T.eq(by["02:00:5e:20:00:30"].segment, "lan")
   T.eq(by["02:00:5e:20:00:03"].link.type, "wifi", "an entry behind a Wi-Fi port is that Wi-Fi device, not a cabled one")
@@ -370,7 +392,7 @@ T.test("sweep: the commands take addresses only, and run in the background", fun
   T.match(c, "for i in 192%.168%.1%.3 192%.168%.1%.4; do ping %-c 1 %-W 1 %$i"); T.match(c, "</dev/null >/dev/null 2>&1 &$")
   T.eq(SW.ping_cmd({}), nil); T.eq(SW.ping_cmd({ "192.168.1.3", "1.1.1.1; reboot" }), nil); T.eq(SW.ping_cmd({ "$(reboot)" }), nil)
   c = SW.names_cmd({ "192.168.1.21" }, { "192.168.1.1", "192.168.1.53" }, "/tmp/lookout/sweep.names.1")
-  T.match(c, "for s in 192%.168%.1%.1 192%.168%.1%.53; do nslookup %$i %$s", "each server in turn")
+  T.match(c, "for s in 192%.168%.1%.1 192%.168%.1%.53; do nslookup %$i %$s 2>/dev/null && break; done", "each server in turn, until one knows the name")
   T.match(c, "> /tmp/lookout/sweep%.names%.1%.tmp; mv /tmp/lookout/sweep%.names%.1%.tmp /tmp/lookout/sweep%.names%.1%)"); T.match(c, "&$")
   T.match(SW.names_cmd({ "192.168.1.21" }, "192.168.1.1", "/tmp/x"), "for s in 192%.168%.1%.1; do", "one server as a string")
   T.eq(SW.names_cmd({ "192.168.1.21" }, "192.168.1.1; reboot", "/tmp/x"), nil); T.eq(SW.names_cmd({ "192.168.1.21" }, nil, "/tmp/x"), nil)
@@ -408,6 +430,7 @@ local function with_sweep(fn)
   local st = SW.state
   local function reset(cfg)
     st.start, st.last, st.miss, st.ipof, st.names, st.asked, st.pending, st.round = nil, -1e9, {}, {}, {}, {}, nil, 0
+    st.conf, st.conf_due = nil, nil
     for k in pairs(ran) do ran[k] = nil end
     SW.init({ cfg = cfg or { topology = "ap", run_dir = tmp, lan_ip = "192.168.1.2", lan_mask = 24 } })
   end
@@ -429,7 +452,7 @@ T.test("sweep: each device has its own schedule; off where it has no business", 
       for _, t in ipairs({ 0, 100, 200 }) do SW.tick(t, { a = true }, arp, GW, K) end
       T.eq(#ran, 0, "off")
     end
-    e.reset()
+    e.reset(); st.conf_due = 1e12   -- the half-hourly ping of the known addresses has its own test
     SW.tick(1000, { a = true }, arp, GW, K); T.eq(#ran, 0, "the first seconds: what is already known is read first")
     SW.tick(1016, {}, arp, GW, K); T.eq(#ran, 0, "every device has an address: nothing is asked")
     SW.tick(1020, { a = true }, arp, GW, K); T.eq(#ran, 0, "just showed up: still getting its address")
@@ -450,8 +473,12 @@ T.test("sweep: each device has its own schedule; off where it has no business", 
     SW.tick(t0 + 21, { a = true, b = true }, arp, GW, K); T.eq(#ran, 5, "due, but the last sweep was seconds ago")
     SW.tick(t0 + 61, { a = true, b = true }, arp, GW, K); T.eq(#ran, 6)
     T.eq(st.miss.b.n, 1); T.eq(st.miss.a.n, 6, "one sweep is for all of them")
-    -- found: its schedule is gone, and starts over should it lose its address again
-    SW.tick(t0 + 70, { a = true }, arp, GW, K); T.eq(st.miss.b, nil)
+    -- found (it has an address now): its schedule is gone, and starts over should it lose the address
+    SW.tick(t0 + 70, { a = true }, { [GW] = "gw", ["192.168.1.9"] = "b" }, GW, K); T.eq(st.miss.b, nil)
+    -- not found and no longer seen: the schedule is kept for a day, so its next visit does not start over
+    SW.tick(t0 + 80, {}, arp, GW, K); T.eq(st.miss.a.n, 6)
+    SW.tick(t0 + 80 + 86399, {}, arp, GW, K); T.ok(st.miss.a)
+    SW.tick(t0 + 80 + 86401, {}, arp, GW, K); T.eq(st.miss.a, nil)
     -- this box's own address changed: the LAN it knows is the old one, nothing is asked
     e.reset(); st.start = 0
     SW.tick(100, { a = true }, arp, GW, K, "192.168.50.7"); SW.tick(200, { a = true }, arp, GW, K, "192.168.50.7"); T.eq(#ran, 0)
@@ -490,7 +517,8 @@ T.test("sweep: an address found is remembered while the device is still seen", f
     SW.fill(100, { m21 = "192.168.1.21" }, { ["192.168.1.21"] = "m21" }, { m21 = true })
     st.start = 0
     for _, t in ipairs({ 4000, 4011, 4072, 4073 }) do SW.tick(t, { m21 = true }, {}, "192.168.1.1") end
-    T.eq(#e.ran, 2); T.eq(st.ipof.m21, nil)
+    T.eq(#e.ran, 2); T.ok(st.ipof.m21, "the second sweep's answers are still on their way")
+    SW.tick(4093, { m21 = true }, {}, "192.168.1.1"); T.eq(st.ipof.m21, nil)
   end)
 end)
 
@@ -504,16 +532,82 @@ T.test("sweep: only devices on this box's own network are asked about", function
     local rad = { { bss = { { ifname = "phy0-ap0", segment = "lan" }, { ifname = "phy0-ap1", segment = "mgmt" }, { ifname = "phy0-ap2", segment = "guest" }, { ifname = "phy0-ap3" } } } }
     local o = { t = 100, lan = "br-lan.99", segments = segs, rad = rad, mac2ip = {},
       stations = { s_lan = { ifname = "phy0-ap0" }, s_mgmt = { ifname = "phy0-ap1" }, s_guest = { ifname = "phy0-ap2" }, s_unknown = { ifname = "phy0-ap3" } },
-      ports = { p99 = "lan1", p10 = "lan2", pguest = "lan1.20", pplain = "lan3" },
-      meta = { vlan = { p99 = 99, p10 = 10 }, bridge = { p99 = "br-lan", p10 = "br-lan", pguest = "br-guest", pplain = "br-lan" } } }
-    T.same(SW.missing(o), { s_mgmt = true, s_unknown = true, p99 = true, pplain = true })
+      -- a Wi-Fi station is in the bridge's table as well
+      ports = { p99 = "lan1", p10 = "lan2", pguest = "lan1.20", pplain = "lan3", s_lan = "phy0-ap0", s_guest = "phy0-ap2", s_mgmt = "phy0-ap1" },
+      meta = { vlan = { p99 = 99, p10 = 10 }, bridge = { p99 = "br-lan", p10 = "br-lan", pguest = "br-guest", pplain = "br-lan", s_lan = "br-lan", s_guest = "br-guest", s_mgmt = "br-lan" } } }
+    -- pplain: two networks share the bridge and its entry names no VLAN, so it may be on either
+    T.same(SW.missing(o), { s_mgmt = true, s_unknown = true, p99 = true, pplain = "maybe" })
+    -- a table that gives no VLAN at all (no `bridge` tool): a station on another network is still not asked about
+    o.meta.vlan = nil
+    T.same(SW.missing(o), { s_mgmt = true, s_unknown = true, p99 = "maybe", p10 = "maybe", pplain = "maybe" })
+    o.meta.vlan = { p99 = 99, p10 = 10 }
     -- a plain access point (one network, or a probe that tells nothing): everything seen counts
     o.segments = { { id = "lan", ifname = "br-lan", bridge = true, ip4 = "192.168.1.2" } }; o.lan = "br-lan"; o.meta = { bridge = { p99 = "br-lan", p10 = "br-lan", pguest = "br-lan", pplain = "br-lan" } }
-    local n = 0; for _ in pairs(SW.missing(o)) do n = n + 1 end
+    local n = 0; for _, how in pairs(SW.missing(o)) do n = n + 1; T.eq(how, true) end
     T.eq(n, 8)
     o.segments, o.meta, o.rad = nil, nil, nil
-    n = 0; for _ in pairs(SW.missing(o)) do n = n + 1 end
+    n = 0; for _, how in pairs(SW.missing(o)) do n = n + 1; T.eq(how, true) end
     T.eq(n, 8)
+  end)
+end)
+
+-- What a day costs. Before, a device's schedule was forgotten the moment it was not seen, so
+-- every visit of one that is never found started with two sweeps again.
+T.test("sweep: a device that comes and goes does not start over; one that may be out of reach is asked twice", function()
+  with_sweep(function(e)
+    local ran, st, GW = e.ran, e.st, "192.168.1.1"
+    local K, arp = { [GW] = "named already" }, { [GW] = "gw" }
+    -- a sensor awake for 5 seconds every 10 minutes, asleep before a sweep can reach it
+    e.reset(); st.start = 0; st.conf_due = 1e12
+    for wake = 1000, 1000 + 86400, 600 do
+      for t = wake, wake + 4, 2 do SW.tick(t, { sensor = true }, arp, GW, K) end
+      SW.tick(wake + 6, {}, arp, GW, K); SW.tick(wake + 300, {}, arp, GW, K)
+    end
+    T.ok(#ran >= 4 and #ran <= 8, "sweeps in a day: " .. #ran)
+    -- a phone on Wi-Fi that reconnects every 3 minutes and is never found
+    e.reset(); st.start = 0; st.conf_due = 1e12
+    for on = 1000, 1000 + 86400, 180 do
+      for t = on, on + 120, 10 do SW.tick(t, { phone = true }, arp, GW, K) end
+      SW.tick(on + 130, {}, arp, GW, K)
+    end
+    T.ok(#ran <= 8, "sweeps in a day: " .. #ran)
+    -- a cabled device that may be on another VLAN: asked about twice, then once a day
+    e.reset(); st.start = 0; st.conf_due = 1e12
+    local miss = { cabled = "maybe" }
+    for _, t in ipairs({ 1000, 1011, 1072 }) do SW.tick(t, miss, arp, GW, K) end
+    T.eq(#ran, 2)
+    for _, t in ipairs({ 1072 + 601, 1072 + 3601, 1072 + 21601, 1072 + 86399 }) do SW.tick(t, miss, arp, GW, K) end
+    T.eq(#ran, 2, "not on this network, most likely: no third sweep the same day")
+    SW.tick(1072 + 86401, miss, arp, GW, K); T.eq(#ran, 3)
+  end)
+end)
+
+-- The kernel keeps an entry it does not use while its table is small, so a device that changed
+-- its address showed the old one for good.
+T.test("sweep: the known addresses are pinged every half hour; one that no longer answers there is looked for", function()
+  with_sweep(function(e)
+    local ran, st, GW = e.ran, e.st, "192.168.1.1"
+    e.reset(); st.start = 0
+    local K = { [GW] = "x", ["192.168.1.21"] = "x", ["192.168.1.22"] = "x", ["192.168.1.60"] = "x" }   -- named already: only pings are counted
+    local present = { m21 = true, m22 = true }
+    local function table_of(l) local m2i, i2m = {}, { ["192.168.1.2"] = "self", [GW] = "gw" }; for mac, ip in pairs(l) do m2i[mac] = ip; i2m[ip] = mac end; return m2i, i2m end
+    local m2i, i2m = table_of({ m21 = "192.168.1.21", m22 = "192.168.1.22" })
+    SW.fill(100, m2i, i2m, present); SW.tick(100, {}, i2m, GW, K)
+    SW.fill(1898, m2i, i2m, present); SW.tick(1898, {}, i2m, GW, K); T.eq(#ran, 0)
+    SW.tick(1900, {}, i2m, GW, K)
+    T.eq(#ran, 1); T.match(ran[1], "for i in 192%.168%.1%.1 192%.168%.1%.21 192%.168%.1%.22; do ping", "those only, not itself")
+    -- m21 answered; m22's entry failed (lookoutd does not take a failed entry for an address)
+    m2i, i2m = table_of({ m21 = "192.168.1.21" })
+    local o = { stations = { m21 = {}, m22 = {} }, mac2ip = m2i }
+    o.t = 1920; T.same(SW.missing(o), {}, "the answers are still on their way")
+    SW.fill(1920, m2i, i2m, present); T.eq(m2i.m22, "192.168.1.22", "still shown where it was, for now")
+    m2i, i2m = table_of({ m21 = "192.168.1.21" }); o.mac2ip = m2i
+    o.t = 1931; T.same(SW.missing(o), { m22 = true })
+    -- the sweep finds it at its new address
+    m2i, i2m = table_of({ m21 = "192.168.1.21", m22 = "192.168.1.60" })
+    SW.fill(2000, m2i, i2m, present); T.eq(st.ipof.m22.ip, "192.168.1.60")
+    o.mac2ip = m2i; o.t = 2001; T.same(SW.missing(o), {})
+    SW.tick(3699, {}, i2m, GW, K); T.eq(#ran, 1); SW.tick(3700, {}, i2m, GW, K); T.eq(#ran, 2, "half an hour later, again")
   end)
 end)
 
@@ -649,6 +743,17 @@ T.test("vendor firmware access point: the uplink port from the bridge's table, w
     T.eq(s.caps.wired_hosts.ok, true, how)
     os.execute("rm -rf " .. fx)
   end
+  -- its own address as it is now, not the one the settings loaded with (lookoutd starts over when they differ)
+  local fx = airtel_as_ap()
+  local ca = load_on(fx)
+  T.eq(ca.lan_ip, "192.168.1.2")
+  T.writef(fx .. "/cmd/ifconfig_br0", "br0       Link encap:Ethernet  HWaddr 02:00:5E:10:FE:01  \n          inet addr:192.168.50.7  Bcast:192.168.50.255  Mask:255.255.255.0\n")
+  local pa = require("lookout.probes.net_proc").new({ cfg = ca })
+  sys.setup({ replay = fx })
+  local oka, ta = pcall(pa.topology, pa)
+  sys.setup({})
+  os.execute("rm -rf " .. fx)
+  T.ok(oka, tostring(ta)); T.eq(ta.uplink.ip4, "192.168.50.7")
   -- as a router nothing new is run
   local c = load_on(T.fixture("airtel"))
   local t = require("lookout.probes.net_proc").new({ cfg = c })

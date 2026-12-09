@@ -309,8 +309,10 @@ local function topology_watch(t)
     end
     -- an access point whose own address changed (the main router was replaced, the LAN
     -- renumbered): the LAN it knows is the old one. Start over, at most once an hour.
-    local up = AP and NP.read_topology and (NP:topology() or {}).uplink or nil
-    if up and up.ip4 and cfg.lan_ip and up.ip4 ~= cfg.lan_ip then
+    -- (only where the address was found, not given: a start with the same settings would
+    -- read the same address again)
+    local up = AP and (NP:topology() or {}).uplink or nil
+    if up and up.ip4 and cfg.lan_ip and up.ip4 ~= cfg.lan_ip and (cfg.src or {}).lan_ip == "auto" then
       local last = sys.stat(RUN .. "/topo.addr")
       if not last or sys.time() - last.mtime >= 3600 then
         writef(RUN .. "/topo.addr", tostring(math.floor(t))); SETUPD.restart_wanted = true
@@ -361,7 +363,10 @@ local function step()
   end
   local mac2ip, ip2mac = {}, {}
   for _, n in ipairs(HN:neighbours({ family = 4 }) or {}) do
-    if n.ifname == cfg.lan and n.ip:match(LAN4) then mac2ip[n.mac] = n.ip; ip2mac[n.ip] = n.mac end
+    -- access point: an entry the kernel could not confirm (the device did not answer there:
+    -- it left, or has another address now) is not its address; the sweep's own memory keeps
+    -- the address of a device that is still here. A router's reading stays as it was.
+    if n.ifname == cfg.lan and n.ip:match(LAN4) and not (AP and n.state == "incomplete") then mac2ip[n.mac] = n.ip; ip2mac[n.ip] = n.mac end
   end
   L.mac2ip, L.ip2mac = mac2ip, ip2mac
   -- bridge forwarding table (hosts_fdb): which port each MAC sits behind; tells wired hosts from

@@ -438,9 +438,23 @@ crash_ramoops crash_p:records() -> { { name, path, ts, kind, text } }
     cannot be reached from here and would set off a sweep each time they join.
   - Each device has its own schedule (`st.miss`): 10 s after it shows up, 60 s later, then
     10 minutes, an hour, and every 6 hours for one that is never found (IPv6 only, another
-    subnet). Two sweeps are at least 60 s apart, none in the first 15 s after start.
+    subnet). Two sweeps are at least 60 s apart, none in the first 15 s after start. The
+    schedule ends when the device has an address and is kept for a day after the device was
+    last seen: a sensor awake for seconds every few minutes, or a phone that keeps
+    reconnecting, costs about 7 sweeps a day, not two per visit.
+  - `missing[mac]` is `"maybe"` for a cabled device that may be on a network this box cannot
+    reach (several networks share the bridge and the table names no VLAN: busybox `brctl`,
+    which is all the stock images ship). It is asked about twice, then once a day. A Wi-Fi
+    station is never judged from the bridge's table: its Wi-Fi name says which network.
+  - Every half hour (`CONFIRM`) the addresses known are pinged, those only. Below 128 entries
+    the kernel keeps an entry it never uses, so a device that changed its address would show
+    the old one for good. An address that does not answer goes to "failed" in the kernel's
+    table; `lookoutd` does not take a failed row (`/proc/net/arp` flags `0x0`) for an address
+    on an access point, the device counts as missing 30 s after the ping, and the sweep finds
+    it where it is now. (A router reads the table as it always did.)
   - Names come from DNS: up to 12 reverse lookups a round (`nslookup <ip> <server>`, the main
-    router first, then one private resolver from the uplink's DNS list), each round into its
+    router first, then one private resolver from the uplink's DNS list, asked only when the
+    first knows no name: a server that is not there costs 5 s a lookup), each round into its
     own file `<run>/sweep.names.<1..9>`, given up after 300 s. A name is merged into
     `L.ip2name` at once where there is no lease name and kept only while the same MAC holds
     the address. Names that spell out the address (`10-0-0-5`, `ip-10-0-0-5`) and `localhost`
@@ -476,6 +490,19 @@ crash_ramoops crash_p:records() -> { { name, path, ts, kind, text } }
   network with the address on that device is still `segments[1]`.
 - A device's `blocked` is false on an access point, whatever `blocked.json` holds from its
   time as a router.
+- Detection, two cases found in review. A box made an access point by switching the DHCP
+  service off (settings untouched, the unused `wan` interface still there) read as a router
+  with its line down: `net_ubus.build` takes a `serving` function and asks it (`pidof dnsmasq`,
+  or odhcpd as main DHCP server) only where the pool would decide. And with
+  `option topology 'ap'` where the probe still reads a router, the main router comes from the
+  default route in `/proc/net/route` when it leaves through the LAN.
+- Vendor firmware: `net_proc` reads the box's own address as it is now (`config.addr_of`,
+  every 30 s) for `uplink.ip4`, so a changed address stops the sweep and restarts the
+  collector there too. The restart only happens where the address was found, not set in the
+  config.
+- A device that left this box's Wi-Fi and is still on the network (on the main router's Wi-Fi
+  now) is listed once, as connected through the uplink; `normalize.build` drops it from
+  `offline`.
 - `actions.lua` refuses `block`, `adblock`, `adblock_update` and `adblock_allow` on an access
   point (`unblock` and `kick` still work).
 - Not checked on hardware (nobody here has the units in this role): what the Airtel firmware
@@ -492,7 +519,13 @@ crash_ramoops crash_p:records() -> { { name, path, ts, kind, text } }
     and `option gateway '<main router>'`.
   - The network a device is on shows only on its own page (when it is not the first
     segment); the device list has no filter by network.
-  - A reverse lookup that hangs is not killed, only given up after 300 s.
+  - A reverse lookup that hangs is not killed, only given up after 300 s. A round is taken
+    only when all of it finished, so a firmware whose `nslookup` takes more than about 12 s a
+    lookup with two servers loses the round.
+  - A cabled device on the main router's side that says nothing for 15 minutes drops off the
+    list until it speaks again (`still()`): the bridge's table is all an access point has.
+  - A device that holds its address but does not answer a ping there twice (asleep through
+    both sweeps) shows without an address until it is found again.
 
 ### `sys.lua` additions
 

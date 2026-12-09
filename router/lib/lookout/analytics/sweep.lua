@@ -17,7 +17,11 @@
 --   * Each device has its own schedule: first asked about 10 s after it shows up (a phone is
 --     still getting its address before that), again a minute later, then after 10 minutes, an
 --     hour, and every 6 hours. A device that can never be found here (IPv6 only, another
---     subnet, a switch's own MAC) costs that and no more.
+--     subnet, a switch's own MAC) costs that and no more. The schedule outlives the device's
+--     visits: a sensor that wakes for seconds every few minutes does not start it over.
+--   * The kernel keeps an entry it never uses for as long as the table is small, so a device
+--     that changed its address would show the old one for good. Every half hour the addresses
+--     known are pinged (those only); one that no longer answers there is looked for again.
 -- Only on an access point, never in replay or one-shot mode. `option find_addresses '0'` in
 -- `config lookout` turns it off.
 -- Public:
@@ -25,8 +29,10 @@
 --   fill(t, mac2ip, ip2mac, present)   adds the remembered addresses of devices still present
 --   missing(o) -> { mac -> true }      devices on this box's own network with no address
 --   tick(t, missing, ip2mac, servers, known, own_ip) -> true when new names arrived
+--     (missing[mac] is true, or "maybe" for a device that may be on a network this box cannot
+--      reach: asked about twice, then once a day)
 --   names(ip2mac)                      ip -> name, for addresses still held by the same device
---   state                              { last, miss, ipof, names, asked, pending, round }
+--   state                              { last, conf, miss, ipof, names, asked, pending, round }
 -- Plain functions (pinned by tests):
 --   targets(ip, mask, extra)       -> { ip }   the addresses to ask
 --   ping_cmd(list)                 -> shell command, or nil
@@ -38,6 +44,9 @@ local M = {}
 M.WAIT = { 10, 60, 600, 3600 }; M.SLOWEST = 21600   -- seconds before a device's 1st, 2nd ... sweep; then every 6 hours
 M.GAP = 60                                         -- at least this long between two sweeps
 M.REFRESH = 3600                                   -- a remembered address the kernel dropped is looked for again after an hour
+M.CONFIRM, M.CONFIRM_MAX = 1800, 256               -- the known addresses are pinged this often, at most this many
+M.MAYBE = 86400                                    -- a device that may be out of reach: after two sweeps, once a day
+M.KEEP = 86400                                     -- a device's schedule is kept this long after it was last seen
 M.BATCH, M.LOOKUPS, M.MAX_BITS = 32, 12, 22        -- pings at once, names per round, the largest LAN swept whole (/22)
 M.REASK, M.REASK_NONE = 86400, 21600               -- a name is asked again after a day; a missing one after 6 hours
 
@@ -107,13 +116,14 @@ function M.ping_cmd(list)
          "[ $((n % " .. M.BATCH .. ")) -eq 0 ] && wait; done; wait) </dev/null >/dev/null 2>&1 &"
 end
 
--- reverse lookups, one address after the other, each server in turn, in the background; the
--- answers land in `out` when all are done
+-- reverse lookups, one address after the other, each server in turn until one knows the name
+-- (a server that is not there costs seconds each time), in the background; the answers land in
+-- `out` when all are done
 function M.names_cmd(list, servers, out)
   if type(servers) == "string" then servers = { servers } end
   if not all_ips(list) or not all_ips(servers) or type(out) ~= "string" or out:find("[^%w%._/%-]") then return nil end
   return "(for i in " .. table.concat(list, " ") .. "; do echo \"## $i\"; for s in " .. table.concat(servers, " ") ..
-         "; do nslookup $i $s 2>/dev/null; done; done > " .. out .. ".tmp; " ..
+         "; do nslookup $i $s 2>/dev/null && break; done; done > " .. out .. ".tmp; " ..
          "mv " .. out .. ".tmp " .. out .. ") </dev/null >/dev/null 2>&1 &"
 end
 
@@ -196,10 +206,13 @@ function M.missing(o)
   local segof = {}
   for _, r in ipairs(o.rad or {}) do for _, b in ipairs(r.bss or {}) do if b.ifname then segof[b.ifname] = b.segment end end end
   local known = o.mac2ip or {}
+  local t = o.t or 0
   local function wanted(mac)
     if known[mac] then return false end
     local e = st.ipof[mac]
-    return not e or (o.t or 0) - e.t >= M.REFRESH
+    if not e or t - e.t >= M.REFRESH then return true end
+    -- remembered, but it did not answer there when the known addresses were last pinged
+    return st.conf ~= nil and t - st.conf >= 30 and e.t < st.conf + 15
   end
   for mac, s in pairs(o.stations or {}) do
     local seg = type(s) == "table" and s.ifname and segof[s.ifname] or nil
@@ -207,10 +220,19 @@ function M.missing(o)
   end
   local meta = o.meta or {}
   local own_br = own and (own.bridge and own.ifname or own.bridge_dev) or nil
+  -- how many networks share the bridge this box's address is on
+  local shared = 0
+  for _, g in ipairs(o.segments or {}) do if own_br and (g.bridge and g.ifname or g.bridge_dev) == own_br then shared = shared + 1 end end
+  local sta = o.stations or {}
   for mac in pairs(o.ports or {}) do
-    local v, br = meta.vlan and meta.vlan[mac], meta.bridge and meta.bridge[mac]
-    local other = (own_br and br and br ~= own_br) or (own and own.vlan and v and v ~= own.vlan)
-    if wanted(mac) and not other then out[mac] = true end
+    -- a Wi-Fi station is in the bridge's table too: its Wi-Fi name said which network it is on
+    if not sta[mac] then
+      local v, br = meta.vlan and meta.vlan[mac], meta.bridge and meta.bridge[mac]
+      local other = (own_br and br and br ~= own_br) or (own and own.vlan and v and v ~= own.vlan)
+      -- several networks on the bridge and a table that gives no VLAN (busybox brctl): it may
+      -- be on any of them
+      if wanted(mac) and not other then out[mac] = (shared > 1 and not v) and "maybe" or true end
+    end
   end
   return out
 end
@@ -276,19 +298,55 @@ function M.tick(t, missing, ip2mac, servers, known, own_ip)
   local new = collect(t, ip2mac)
   -- each device's own schedule: how often it was swept for, and when last
   local due = false
-  for mac in pairs(missing) do
+  for mac, how in pairs(missing) do
     local m = st.miss[mac]
     if not m then m = { since = t, n = 0, t = t }; st.miss[mac] = m end
-    if t - (m.n == 0 and m.since or m.t) >= (M.WAIT[m.n + 1] or M.SLOWEST) then due = true end
-    if m.n >= 2 then st.ipof[mac] = nil end   -- two sweeps did not find it at the address remembered: it has another now
+    m.gone = nil
+    local wait = M.WAIT[m.n + 1] or M.SLOWEST
+    if how == "maybe" and m.n >= 2 then wait = M.MAYBE end
+    if t - (m.n == 0 and m.since or m.t) >= wait then due = true end
+    -- two sweeps (and time for the second's answers) did not find it at the address remembered: it has another now
+    if m.n >= 2 and t - m.t >= 20 then st.ipof[mac] = nil end
   end
-  for mac in pairs(st.miss) do if not missing[mac] then st.miss[mac] = nil end end
+  -- A device no longer missing was found (it has an address): its schedule is over. One that is
+  -- just not seen now keeps it, or every visit of a device that is never found (a sensor awake
+  -- for seconds, a phone on another network) would start with two sweeps again.
+  local have = {}
+  for _, mac in pairs(ip2mac) do have[mac] = true end
+  for mac, m in pairs(st.miss) do
+    if not missing[mac] then
+      if have[mac] then st.miss[mac] = nil
+      else
+        m.gone = m.gone or t
+        if t - m.gone > M.KEEP then st.miss[mac] = nil end
+      end
+    end
+  end
   if due and t - st.last >= M.GAP then
     local cmd = M.ping_cmd(M.targets(cfg.lan_ip, cfg.lan_mask, servers and servers[1]))
     if cmd then
       -- this sweep was for all of them (but one that showed up seconds ago is asked again soon)
-      for _, m in pairs(st.miss) do if t - m.since >= M.WAIT[1] then m.n = m.n + 1; m.t = t end end
+      for mac in pairs(missing) do
+        local m = st.miss[mac]
+        if t - m.since >= M.WAIT[1] then m.n = m.n + 1; m.t = t end
+      end
       st.last = t
+      sys.exec(cmd)
+      return new
+    end
+  end
+  -- the addresses known, pinged where they are: one that moved stops answering there and is
+  -- looked for again (missing()); one the kernel dropped is back in its table
+  st.conf_due = st.conf_due or t + M.CONFIRM
+  if t >= st.conf_due and t - st.last >= M.GAP then
+    st.conf_due = t + M.CONFIRM
+    local list = {}
+    for ip in pairs(ip2mac) do if ip ~= cfg.lan_ip and ip4n(ip) then list[#list + 1] = ip end end
+    table.sort(list)
+    while #list > M.CONFIRM_MAX do table.remove(list) end
+    local cmd = M.ping_cmd(list)
+    if cmd then
+      st.conf, st.last = t, t
       sys.exec(cmd)
       return new
     end

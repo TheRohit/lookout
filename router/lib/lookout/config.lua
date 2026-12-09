@@ -327,7 +327,9 @@ function M.topology_remember(cfg, mode)
 end
 
 -- an interface's own IPv4 address and prefix length, where there is no netifd to ask
-local function addr_of(ifname)
+local addr_of
+function M.addr_of(ifname) return addr_of(ifname) end
+addr_of = function(ifname)
   local o = sys.sh("ifconfig " .. ifname)
   local ip, mask = o:match("inet addr:(%S+)"), o:match("Mask:(%S+)")
   if not ip then ip, mask = sys.sh("ip -4 addr show dev " .. ifname):match("inet (%d+%.%d+%.%d+%.%d+)/(%d+)") end
@@ -511,6 +513,12 @@ function M.load(o)
     end
     if not cfg.gateway then
       local _, gw = M.topology_evidence(cfg, topo)
+      -- told to be an access point where the probe reads a router (so it names no main
+      -- router): the default route through the LAN still does
+      if not gw then
+        local r = M.parse_proc_route(sys.readf("/proc/net/route"))
+        if r and r.gateway and r.ifname == cfg.lan then gw = r.gateway end
+      end
       set("gateway", gw, "auto")
     end
     -- a profile's fixed LAN address is the router-mode one; an access point is usually given

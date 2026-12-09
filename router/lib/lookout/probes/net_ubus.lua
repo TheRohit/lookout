@@ -22,7 +22,8 @@
 --     net_p:counters() -> { [ifname] = { rx_bytes, tx_bytes, rx_packets, tx_packets } }   /proc/net/dev
 --     net_p:ping(host) -> ms | nil   (net_proc.ping)
 --     topology() is cached for TTL seconds (lookoutd asks every cycle); read_topology() always reads
---   pure (tests): build(dump, devstatus, fw_secs, dhcp_secs, sta_ifnames, now) -> topology
+--   pure (tests): build(dump, devstatus, fw_secs, dhcp_secs, sta_ifnames, now, serving) -> topology
+--     serving: optional function, false when no DHCP server runs (asked only when it decides)
 --     classify(iface, byname, dev, sta) -> kind, vlan;  phys(iface, byname, dev) -> phys_ifname, vlan
 --     rank(ifaces) -> default-route holders, best first;  parse_netdev(text) -> counters
 local sys = require "lookout.sys"
@@ -235,7 +236,7 @@ end
 ------------------------------------------------------------------ the topology
 -- dump: `network.interface dump` (table with .interface); dev: `network.device status`;
 -- fw, dhcp: parsed `uci show firewall/dhcp`; sta: set of Wi-Fi client ifnames; now: Unix time
-function M.build(dump, dev, fw, dhcp, sta, now)
+function M.build(dump, dev, fw, dhcp, sta, now, serving)
   local ifs = type(dump) == "table" and (dump.interface or dump) or {}
   dev = type(dev) == "table" and dev or {}
   now = now or 0
@@ -287,7 +288,12 @@ function M.build(dump, dev, fw, dhcp, sta, now)
     -- one) that still holds, as long as this box hands out no addresses there: a router whose
     -- line is down and whose LAN has a spare route out keeps serving DHCP, and stays a router.
     local bridged = uplink and not TUNNEL[uplink.proto or ""] and bridge_of(uplink.l3_device or uplink.device, dev) ~= nil
-    if bridged and (pool[uplink.interface] ~= true or not down) then
+    -- The settings say this box hands out addresses there: only true while a DHCP server runs
+    -- (the other usual way to make an access point is to switch the service off and leave the
+    -- settings alone). Asked only here, where it decides.
+    local served = bridged and down and pool[uplink.interface] == true
+    if served and serving and serving() == false then served = false end
+    if bridged and not served then
       t.mode, t.why = "ap", "via_lan"
       t.uplink = wan_entry(uplink, byname, dev, sta, zone_of, now); used[uplink.interface] = false
     elseif down then
@@ -427,7 +433,13 @@ function M.new()
         sta = M.sta_ifnames(sys.ubus("network.wireless", "status")); break
       end
     end
-    return M.build(dump, dev, fw, dhcp, sta, sys.time())
+    -- is anything handing out IPv4 addresses: dnsmasq, or odhcpd when it is the main DHCP server
+    local function serving()
+      if sys.sh("pidof dnsmasq"):match("%d") then return true end
+      local od = (U.all(dhcp, "odhcpd")[1] or {}).o or {}
+      return od.maindhcp == "1" and sys.sh("pidof odhcpd"):match("%d") ~= nil
+    end
+    return M.build(dump, dev, fw, dhcp, sta, sys.time(), serving)
   end
   function o:counters()
     local d = sys.readf("/proc/net/dev")
