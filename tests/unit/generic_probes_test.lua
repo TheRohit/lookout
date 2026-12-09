@@ -209,13 +209,18 @@ T.test("wifi_hostapd: get_clients (rates kbit/s -> bit/s, MLO links)", function(
   local c = WH.parse_clients({ freq = 5180, clients = {
     ["02:00:5E:20:00:01"] = { he = true, vht = true, ht = true, bytes = { rx = 10, tx = 20 }, packets = { rx = 1, tx = 2 },
                               rate = { rx = 864800, tx = 1200900 }, signal = -50, airtime = { rx = 5, tx = 6 } },
-    ["02:00:5e:20:00:02"] = { eht = true, he = true, signal = -40, rate = { rx = 1, tx = 2 },
-                              links = { { freq = 5955, signal = -45, rate = { rx = 2882400, tx = 5764700 } }, { freq = 2437, signal = -60 } } },
+    -- OpenWrt main's shape for a non-AP MLD (hostapd ubus.c, hostapd_ubus_sta_mld_add)
+    ["02:00:5e:20:00:02"] = { eht = true, he = true, signal = -40, rate = { rx = 1, tx = 2 }, wds = false,
+                              ap_mld_address = "02:00:5E:20:FF:A0", assoc_link_id = 1,
+                              links = { { link_id = 0, address = "02:00:5e:20:00:12", bssid = "02:00:5e:20:ff:a1" },
+                                        { link_id = 1, address = "02:00:5e:20:00:22", bssid = "02:00:5e:20:ff:a2" } } },
     ["bad"] = {} } })
   T.same(c["02:00:5e:20:00:01"], { rx_bytes = 10, tx_bytes = 20, rx_packets = 1, tx_packets = 2, rx_rate = 864800000,
     tx_rate = 1200900000, signal = -50, airtime_rx_us = 5, airtime_tx_us = 6, standard = "ax" })
   local m = c["02:00:5e:20:00:02"]
-  T.eq(m.standard, "be"); T.eq(#m.links, 2); T.eq(m.links[1].band, "6"); T.eq(m.links[1].tx_rate, 5764700000); T.eq(m.links[2].band, "2.4")
+  T.eq(m.standard, "be"); T.eq(m.mld, "02:00:5e:20:ff:a0"); T.eq(m.assoc_link, 1); T.eq(m.wds, nil)
+  T.same(m.links, { { id = 0, address = "02:00:5e:20:00:12", bssid = "02:00:5e:20:ff:a1" }, { id = 1, address = "02:00:5e:20:00:22", bssid = "02:00:5e:20:ff:a2" } })
+  T.eq(WH.parse_clients({ clients = { ["02:00:5e:20:00:03"] = { wds = true } } })["02:00:5e:20:00:03"].wds, true)
   T.eq(c.bad, nil)
   T.same(WH.bss_objects("dhcp\nhostapd\nhostapd.phy1-ap0\nhostapd.phy0-ap0\nhostapd.wlan1\nnetwork\n"), { "phy0-ap0", "phy1-ap0", "wlan1" })
 end)

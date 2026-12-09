@@ -1,0 +1,10 @@
+{ "freq": 5955, "clients": {
+	"02:00:5e:30:00:41": { "auth": true, "assoc": true, "authorized": true, "preauth": false, "wds": false, "wmm": true, "ht": true, "vht": true, "he": true,
+	  "wps": false, "mfp": true, "mbo": false, "rrm": [ 0, 0, 0, 0, 0 ], "extended_capabilities": [ ], "aid": 1,
+	  "bytes": { "rx": 1000, "tx": 2000 }, "airtime": { "rx": 10, "tx": 20 }, "packets": { "rx": 5, "tx": 6 },
+	  "rate": { "rx": 2882400, "tx": 5764700 }, "signal": -41,
+	  "security": { "akm": "SAE", "pairwise_cipher": "GCMP-256" }, "capabilities": { },
+	  "ap_mld_address": "02:00:5e:30:ff:a0", "assoc_link_id": 1,
+	  "links": [ { "link_id": 0, "address": "02:00:5e:30:00:42", "bssid": "02:00:5e:30:ff:a1" },
+	             { "link_id": 1, "address": "02:00:5e:30:00:43", "bssid": "02:00:5e:30:ff:a2" } ] }
+} }

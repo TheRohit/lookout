@@ -1,0 +1,30 @@
+# Stock access point answers (synthetic)
+
+**Synthetic.** No OpenWrt access point with radios was available, so these are the `data` part of
+each ubus answer, written by hand from the shapes in the upstream sources (fields, nesting, units,
+signedness), with made-up values. `tests/unit/aps_test.lua` serves them from a simulated
+uhttpd + rpcd; `tests/unit/ap_poll_test.lua` publishes them as ubus objects (ucode) behind the
+real rpcd and uhttpd-mod-ubus of the test image.
+
+| File | ubus call | Shape from |
+|---|---|---|
+| `system-info.json`, `system-board.json` | `system info`, `system board` | procd `system.c` |
+| `iwinfo-devices.json` | `iwinfo devices` | rpcd `iwinfo.c` `rpc_iwinfo_devices` |
+| `iwinfo-info.json` | `iwinfo info {device}`, one answer per interface (keyed by interface here) | `rpc_iwinfo_info` |
+| `iwinfo-assoclist.json` | `iwinfo assoclist {device}`, per interface | `rpc_iwinfo_assoclist` + `rpc_iwinfo_add_rateinfo` (rates kbit/s, `mhz` = width) |
+| `hostapd-get-clients.json` | `hostapd.<if> get_clients`, per interface | hostapd `ubus.c` 24.10 / 25.12 (no `connected_time`, no `inactive`; rates kbit/s) |
+| `hostapd-get-status.json` | `hostapd.<if> get_status`, per interface | hostapd `ubus.c` 24.10 / 25.12 (`airtime.utilization` 0..255) |
+| `hostapd-get-clients-mld.json` | `hostapd.<if> get_clients` of an MLD BSS | hostapd `ubus.c` on OpenWrt main (`hostapd_ubus_sta_mld_add`: `ap_mld_address`, `assoc_link_id`, `links[{link_id,address,bssid}]`; the MLD is listed once, under its MLD address) |
+
+The access point: `phy0` 2.4 GHz with `phy0-ap0` (ExampleNet), `phy1` 5 GHz with `phy1-ap0`
+(ExampleNet) and `phy1-ap1` (ExampleNet-guest), and `phy1-sta0`, a client uplink (no hostapd
+object). Stations:
+
+| MAC | Where | What it tests |
+|---|---|---|
+| `02:00:5e:30:00:01` | phy0-ap0 | HT station in both sources |
+| `02:00:5e:30:00:02` | phy0-ap0 | not authorized (left out) |
+| `02:00:5e:30:00:03` | phy1-ap0 | HE station in both sources |
+| `02:00:5e:30:00:04` | phy1-ap0 | `wds: true`, a repeater (uplink) |
+| `02:00:5e:30:00:05` | phy1-ap1 | hostapd only |
+| `02:00:5e:30:00:06` | phy1-ap1 | iwinfo only |

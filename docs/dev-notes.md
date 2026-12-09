@@ -38,6 +38,7 @@ Everything is Lua 5.1 under `router/`. `lookoutd.lua` adds `<its dir>/lib/?.lua`
 | `httpd.lua` | `tcpsvd` per-connection handler (vendor installs only). Talks to the socket with nixio (a standalone program); builds the request with `edge.request` and sends `edge.parts(res)`, every `Set-Cookie` included. |
 | `probe.lua` | One-shot HTTP probe for the data map (`geoprobe.lua` starts it in the background). Standalone, nixio. |
 | `hello-ask.lua` | `lua hello-ask.lua <ipv4> <port> [<port>]`: one `GET /api/x?op=hello` per port, 2 s to connect and 2 s to answer, prints the port and at most 1024 bytes of a 200 answer's body, exit 0; anything else (a redirect too) exit 2. `peers.lua` starts it in the background on an access point whose main router does not answer on UDP. Standalone, nixio. |
+| `ap-poll.lua` | `lua ap-poll.lua <job.json>`: polls the stock OpenWrt access points due this round over their ubus HTTP endpoint (`lib/lookout/aps.lua`), all at once, writes `<run>/ap/<id>.json` and `<run>/ap/<id>.session`. Not started by anything yet (Round C integration). Standalone, nixio. See "Stock access points over ubus". |
 | `cli.lua` | The `lookout` command (`/usr/bin/lookout` wraps it on a package; `./lookout` in the generic tarball). Public: `status doctor setup [--show-token\|--reset] geo update logs config key url oneshot version`; internal for the init script and `start.sh`: `_listen` (uhttpd `-p` addresses from `server.listen`), `_get <sec>.<opt>`, `_init-token`, `_uninstall`. Settings through `settings.lua` (`lookout config get|set|list`). Setup code: `/etc/lookout/setup-token` (UCI) or `<data_dir>/setup-token` (tarball), 128-bit hex, mode 600. |
 | `adblock.sh`, `turso-send.sh` | Helpers. Paths from `LOOKOUT_BASE` / `LOOKOUT_DATA` / `LOOKOUT_RUN` (`runtime.scriptenv`, passed when they are not the defaults). |
 
@@ -64,6 +65,7 @@ Everything is Lua 5.1 under `router/`. `lookoutd.lua` adds `<its dir>/lib/?.lua`
 | `spool.lua` | The command spool's transport (plan 10): `newid()`, `submit(run, action, args) -> id` (web server; validates through `commands`), `result(run, id)`, `pending`, `take(run)`, `process(run, handlers, { start }) -> n` (collector, `commands.run` per request; an action whose spec has `background` goes to `start` instead), `starter{ run, base, scriptenv }` (that `start`: the request waits in `<run>/cmd-done/private/` (0700) and `command-job.lua <id>` runs it as root in the background, recording the result where the API reads it; a string `background` is a lock, one process at a time, a second request answered `busy`), `claim`/`record`/`release` (command-job.lua's side), `prune(run)` (`jobs.prune`). In the background: `sync_apply` (lock), `sync_test`, `sync_history`, and in normal mode `setup_apply`/`setup_retry`/`setup_skip` (lock `setup`; the child runs the doctor for its report and probes, and a finished setup asks the collector to restart through `<run>/setup/restart`, `setupd.ask_restart`/`restart_asked`). Setup mode (`setupd.serve`) still runs the steps itself: the collector does nothing else then. `<run>/cmd/` is the web user's; `<run>/cmd-done/` is root's. Symlinks, temp files, oversize (16 kB) and stale (120 s) requests are deleted unread or refused. |
 | `actions.lua` | The dashboard's actions: `COMMANDS`/`KINDS` and `handlers(ctx)` (`new`) for block, unblock, kick, rename, capture, ad block, Wi-Fi rooms, features, reload: the privileged bodies (a `fw` probe, `iw station del`, tcpdump, `adblock.sh`, names/blocked/wifi files), each writing `<run>/reload`; each returns the API's answer body. |
 | `jobs.lua` | The one job store: `store{ sys, dir, group }` -> `prepare read create save busy running claim step finish last put_secret take_secret prune`. A job records the pid running it; `running(kind)` finishes a lost (process gone) or stale job as `stopped`. Secrets go through `<dir>/private/` (0700, deleted on read). Setup (`<run>/setup`, run in the collector in setup mode, in `command-job.lua` after it) and remote access (`<run>/remote`, `remote-job.lua`) use it; the spool's results use its `prune`. |
+| `aps.lua` | Stock OpenWrt access points over ubus HTTP, pure: `poll(o)` (one poll as a conversation), the radio facts document, `pick`/`owners` (a MAC several nodes claim), `probe_body`/`classify_probe`, `credentials`/`crypt_sha256`, `setup_command`/`removal_command`, `addr_ok`. See "Stock access points over ubus". |
 
 ### `lib/lookout/probes/` (read the system; no history, no JSON)
 
@@ -811,6 +813,120 @@ come later and can sit on top (the id below is the handle to pair with).
   - IPv4 only. A LAN segment with a public address is skipped.
   - A box whose LAN is named in `config interface` but has no netifd and no profile gets no
     `cfg.lan_ip` (an older gap in `config.load`), so nothing is announced there.
+
+### Stock access points over ubus (`aps.lua`, `ap-poll.lua`; Round C core)
+
+The library and the helper of "connect an access point" (plan `plan-multi-ap.md`, layer 3 and
+"Revisions after outside review"). Nothing calls them yet: the collector, `nodes[]`, `config ap`
+and the page come with the integration round, after Round B.
+
+- **Transport.** `POST /ubus` (uhttpd-mod-ubus, legacy answers `"result": [status, data]`),
+  HTTP/1.0, one connection per request. A read-only rpcd login (`USER` `lookout`, ACL
+  `lookout-read`, exactly the plan's: `hostapd.*` get_clients/get_status, `iwinfo`
+  devices/info/assoclist, `system` board/info). Sign-in asks for `timeout` 900 s
+  (`aps.TIMEOUT`); rpcd's default 300 s would die during a five-minute back-off.
+- **One poll** (`aps.poll(o)`, a pure conversation: `request() -> body, signed`,
+  `answer(resp)`, `result() -> doc, cache`). Steady state is one batch: system info + board,
+  iwinfo devices, iwinfo info for every remembered interface, and for each remembered "Master"
+  one assoclist + hostapd get_clients + get_status. A new interface costs one batch (info, for
+  its mode) and one for its stations; without a session, a sign-in first. hostapd is asked
+  only where iwinfo says "Master" (a client uplink or mesh interface has no hostapd object).
+  No iwinfo object (-32000 on `iwinfo devices`): `list hostapd.*` (unsigned) finds the AP
+  interfaces and only hostapd is asked. The cache (`{ mac, addr, session, ifaces = { name =
+  mode }, seen = { station = { rx, at } } }`) lives in `<run>/ap/<id>.session`, owner-only. It
+  is bound to the AP's MAC and address (`poll{ mac, addr }`): a cache written for another one
+  is dropped whole, so a session never goes to a box that took the address over.
+  `aps.forget(id, run, pass_dir)` removes an AP's document, cache and password file (call it
+  when the AP is removed).
+- **Error map.** -32002 in a batch: sign in once and ask again; refused again with a fresh
+  session = the ACL is gone -> `auth`. Sign-in `[6]` -> `auth`. -32000 / `[4]` for an item:
+  that interface is gone, dropped, not a failure. 404 -> `unsupported`, 3xx -> `https_only`,
+  refused / timeout -> `down`, too large or not JSON-RPC or ids that were not sent ->
+  `invalid`; `moved` (helper): the address no longer maps to the AP's MAC, nothing sent.
+- **Merge rules.** hostapd's fields first (bytes, packets, airtime, rate, signal, wds,
+  authorized), iwinfo fills the rest (connected and inactive time, signal_avg, noise,
+  retries/failed, MCS, NSS, width). `src` says which. Not authorized: left out. `wds: true`:
+  `uplink = true`. Channel busy: `get_status.airtime.utilization` (0..255) -> `busy_pct`, nil
+  when `airtime.time` is 0 (never measured). Times: `assoc_at`/`seen_at` on this router's
+  uptime at receipt (helper reads `/proc/uptime` per answer), `assoc_id` = AP uptime -
+  connected_s (stable per association to about 2 s; a change means counters restarted).
+  hostapd-only stations (no iwinfo, so no inactive time): `seen_at` = receipt time of the first
+  poll whose received-packet count differs from the one before (counts kept in the cache's
+  `seen`), else the time kept from then; unknown on first sight.
+- **A failed poll** (`aps.carry(doc, last)`, done by the helper): for `down` and `invalid`
+  only (passing trouble), the document keeps its own state and why, plus the last good
+  answer's node, radios and stations for `GRACE` (300 s) after that answer (`last_ok`, router
+  uptime; `up - last_ok` is their age). Later, nothing. `auth`, `moved`, `unsupported`,
+  `https_only`: the stations go at once (the AP is not ours to read any more).
+- **Untrusted input.** Every field checked for type and range (counters to 2^53: jsonc turns
+  anything past int64 into 2^63), names through `peers.text_ok`; a bad field is dropped, a bad
+  MAC drops the station, a malformed batch the whole answer. Caps: 512 KB per answer (the
+  helper stops reading there), 8192 arrays + objects per answer, counted on the text before
+  `json.parse` (`aps.decode`; a busy AP's poll is ~15 per station, so this is ten times a
+  50-station answer; 512 KB of `[],` would otherwise be 170k Lua tables, ~45 MB) and 65536
+  values (commas; ~75 per station, so ~19k for 256 stations and ~33k for the most 512 KB of
+  real answer holds; 512 KB of `1,` would be 260k values, ~28 MB), 32 interfaces, 16 AP
+  interfaces, 256 stations (least recently active dropped, `truncated.stations` = how many
+  there were), 15 MLO links per station (ids 0..14, each once). The helper runs a full GC
+  after each answer.
+- **Very busy APs.** A station costs ~1.1 KB of answer, so past ~440 stations on one AP the
+  answer is over 512 KB and the whole poll is `invalid` ("answer too large"): nothing is
+  trimmed, the 256-station cap only applies to answers that fit.
+- **Several claims** (`pick`, `owners`): this router's radios are one node among the others.
+  Newest association wins beyond `JITTER` (3 s); inside it (or without a connected time) the
+  one that heard the station last; then the previous owner, then the smallest id. An owner
+  change between polls is a roam (`owners` returns them; a first sighting is not one).
+  `owners(byMac, prev, { down = { node = last_ok }, now })`: a device whose previous owner is
+  a node whose poll failed stays with it for `GRACE` from that node's last good answer, even
+  unclaimed, unless another node associated it or heard it after that answer (`assoc_at` or
+  `seen_at` > last_ok + `JITTER`; an AP without iwinfo has only `seen_at`): then it moved.
+- **Helper** (`ap-poll.lua <job.json>`, job = `{ run, pass_dir?, deadline_s?,
+  session_timeout?, aps = { { id, addr, port?, mac, dev?, user? } }, neigh = { addr = mac } }`).
+  All APs at once in one `nixio.poll` loop: 2 s to connect, 4 s per AP for the whole
+  conversation, the job's deadline (default 5 s, at most 10) for the run, all on
+  `/proc/uptime` (a wall-clock step moves no deadline; unreadable mid-run, the round ends:
+  APs already done keep their result, the rest are `down`, every file is still written). At
+  most 8 APs.
+  Password from `<pass_dir>/ap-<id>.pass` (default `/etc/lookout`), only when a sign-in is due,
+  and only from a regular file (lstat: no symlink) owned by uid 0 with mode 600 or 400; the
+  opened file must be the checked one (same dev + inode). Before every connection that carries
+  the password or the session: the address must map to the stored MAC in `/proc/net/arp` (read
+  after connecting, the whole table up to 1 MB, the AP's `dev` column, and with `dev` an entry
+  on another interface only is a failure; without `dev` every entry for the address must
+  agree) or, when ARP has no entry for it, in the job's `neigh` (lease-churn protection; ARP
+  spoofing defeats it). Prints `<id> <state>` lines only.
+- **Sign-in hash.** `aps.credentials()` reads 32 bytes of `/dev/urandom` itself (nothing from
+  the caller; no source -> nil, "no random source"): 128-bit password (32 hex digits) and
+  `$5$rounds=1000$<16-char salt>$...` (SHA-256 crypt in Lua on `sync/sha256.lua`; vectors
+  checked against `openssl passwd -5`, and rpcd/musl accept it in both images). Not
+  `uhttpd -m`: unsalted MD5, and a command on the router. Rounds at the format's minimum: a
+  random 128-bit password gains nothing from stretching, and pure Lua does ~2000 SHA-256
+  blocks: 0.12 s in the arm64 test containers, likely several seconds on a slow MIPS router
+  (soft-float Lua; not measured). Once per access point set up: the integration should run it
+  in a background job, not inside an API request.
+- **Setup / removal commands** (`setup_command{ hash }`, `removal_command()`): one line for
+  the owner to paste on the AP as root. First `[ -f /etc/config/rpcd ] && [ -x /sbin/rpcd ]`,
+  else it prints `aps.NOT_HERE` and stops (pasted on the wrong machine, nothing is written).
+  The ACL file via `printf` in single quotes (its apostrophe written `'`), a named uci
+  section `rpcd.lookout` (pasting twice replaces it), the ACL path in `/etc/sysupgrade.conf`
+  once and on its own line (a newline first when the file does not end in one),
+  `/etc/init.d/rpcd reload`. Only fixed text and the checked hash and user in it; the user is
+  never `root` (LuCI's login) or another system account.
+- **MLO.** `wifi_hostapd.parse_clients` now reads main's shape: an MLD listed once under its
+  MLD address with `ap_mld_address`, `assoc_link_id`, `links[{link_id,address,bssid}]` ->
+  `mld`, `assoc_link`, `links[{id,address,bssid}]` (+ `band` from our BSSIDs). 24.10 and 25.12
+  send none of it. It also passes `wds` (the local probe drops it, as it does `authorized`).
+- **Verified live** (`ap_poll_test.lua`, both images): rpcd accepting the `$5$` hash, the ACL
+  (del_client and uci refused), session expiry and the re-sign-in, wrong password `[6]`, a
+  missing hostapd object (-32000) and a gone interface (`[4]` from rpcd's real iwinfo in
+  24.10) inside a batch, 404 without the plugin, 307 with `-q`, the unsigned `list`, the setup
+  command pasted twice (on a sysupgrade.conf without a final newline) and where rpcd's config
+  is missing, and the removal command. Against small Lua servers: the table-count refusal,
+  password-file checks, the per-connection address check (ARP file swapped mid-poll), carry
+  and the session binding. **Synthetic**: every hostapd/iwinfo/system
+  answer (`tests/fixtures/aps/`, shapes from upstream source). **Not verified**: a real AP
+  (utilization non-zero per driver, assoclist on an MLD interface, counter reset on
+  reassociation, `network.wireless status` carrying keys), the helper's cost on a slow router.
 
 ### `sys.lua` additions
 
@@ -1583,6 +1699,8 @@ router").
 | `sources_test.lua` | Phase 8: AdGuard time parsing, events, filtering status; `dns_adguard` / `adblock_adguard` / `flows_nlbwmon` detect and use in replay on `generic/jio-adguard`; `caps.select` choices; coverage windows; `doctor.coverage` + `caps.flow_bytes`; `store.lua` mounts, modes, retention, budget, USB loss and return, RAM snapshots; the seek-based geo lookup against a full scan on a random `geo.bin`, `sethome`. |
 | `turso_test.lua` | Layout 2: `plan`, `batch`, `convert_stmt`, the queue's layout 1/2 output; against `dev/libsql-standin.py` (skipped without it): `lookout sync test|upgrade` migration, rollback, consent, empty database, queued batches. |
 | `peers_test.lua` | Other lookouts: `check_hello`/`parse_hello` accept and refuse, the 512-byte datagrams, `lan_segments` (never guest, VPN, another zone or the WAN), remember/forget/evict, a simulated LAN of fake sockets (a router and an access point find each other; nothing sent or heard on a guest network; forged senders, wrong and old nonces, floods), the HTTP fallback's back-off, `ask_cmd`, `option discovery '0'`, `node_id`, `op=hello` through `api.lua` as CGI, and `hello-ask.lua` against a real socket (redirect, long answer, silent server); one id at two addresses, invisible and reordering characters, the Host check, one spelling of an address, pending asks that never answer, the two rate budgets, a new ifindex and a failed send, the clock set back, this node's own id heard elsewhere; a quiet peer kept beside a new address with its id, answers to live peers past the 5 s gate, retries, a full list (confirmed first, `more`), forged announcement trickles against the waiting pool and the known-device reserve, the name rules (with `tests/lib/peer-names.json`), the untied-socket log line, `peers.json` read/write, the `peer_confirm` action and its requests (one writer: a stamp and a confirm in one cycle both kept), one stamp write a day for all, expiry by running time (a 31-day clock step at boot keeps every confirmation), `missing()`, the turned-away table replacing its oldest, and a crowd of 90 answering addresses against a new box. `httpd_test.lua` runs `op=hello` behind a tcpsvd-like listener (no `TCPREMOTEIP`). |
+| `aps_test.lua` | Stock access points (`aps.lua`): a poll as a conversation with a simulated uhttpd + rpcd serving `tests/fixtures/aps/` (first poll, steady poll, expired session, wrong password, ACL gone, an interface gone and back, a missing hostapd object, no iwinfo plugin), the error map, `http_response`, the probe, field checks and caps, MLO, `pick`/`owners`, `addr_ok`, `crypt_sha256` vectors, credentials, the setup and removal commands. |
+| `ap_poll_test.lua` | `ap-poll.lua` against the image's real ubusd, rpcd and uhttpd (container only, root; fake objects from `tests/lib/fake-ap.uc`, standalone in 25.12, inside rpcd in 24.10): setup command pasted twice, sign-in with the `$5$` hash, read-only ACL, poll and session reuse, session expiry, wrong password, a password file others can read, an address that moved, 404, 307, refused, the unsigned list, the removal command. Against small Lua servers: an answer over 512 KB, a silent server, several APs within the deadline, bad job entries. About 15 s. |
 
 Package build and install tests are outside `tests/run.lua` (they need the SDK images and procd): `dev/build-packages.sh` then `dev/smoke-packages.sh --tarball`. The tarball smoke runs twice per image, the second time (`smoke-tarball.sh <tgz> airtel-path`) with every lookout script on the Airtel-like PATH: no uhttpd, so it takes the tcpsvd + `httpd.lua` path, with `dev/openwrt-test/tcpsvd-shim.lua` standing in for busybox tcpsvd (the images lack it). Without packages built, run the tarball half by hand: `./build.sh generic-tarball`, then `docker run --rm --init -v "$PWD":/src:ro lookout-test:25.12.6 sh /src/dev/openwrt-test/smoke-tarball.sh /src/dist/lookout.tgz airtel-path`.
 

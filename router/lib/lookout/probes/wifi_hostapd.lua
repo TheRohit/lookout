@@ -10,10 +10,11 @@
 --       id = UCI radio section ("radio1", or the phy when there is no wireless status); band "2.4"|"5"|"6"
 --     wifi_p:stations() -> { [mac] = { ifname, radio, ssid, band, channel, signal, signal_avg, noise, rx_bytes, tx_bytes,
 --                                       rx_packets, tx_packets, tx_retries, tx_failed, rx_rate, tx_rate, inactive_ms,
---                                       connected_s, standard, nss, airtime_rx_us, airtime_tx_us, src, links } }
+--                                       connected_s, standard, nss, airtime_rx_us, airtime_tx_us, src, links, mld, assoc_link } }
 --       bytes and packets are counted at the AP (rx = received from the station); rates in bits/s;
---       src = "hostapd+iw" | "hostapd" | "iw"; links = nil, or per-link { band, signal, rx_rate, tx_rate }
---       when hostapd reports multi-link (MLO) data
+--       src = "hostapd+iw" | "hostapd" | "iw"; links = nil, or for a multi-link (MLO) station keyed by
+--       its MLD address: { { id, address, bssid, band } } with mld = our AP MLD address and assoc_link
+--       = the association link's id (OpenWrt main only; band from the BSSID of one of our BSS)
 --     wifi_p:station(mac) -> one entry, fresh;  wifi_p:kick(mac) -> true | nil, reason
 --   pure (tests): parse_iw_stations(text) parse_iw_info(text) parse_survey(text) parse_clients(json)
 --     bss_objects(ubus_list_text) build_radios(wireless, statuses, iwinfo, surveys)
@@ -115,20 +116,28 @@ function M.parse_clients(j)
         rx_rate = tonumber(r.rx) and tonumber(r.rx) * k or nil, tx_rate = tonumber(r.tx) and tonumber(r.tx) * k or nil,
         signal = tonumber(c.signal), airtime_rx_us = tonumber(a.rx), airtime_tx_us = tonumber(a.tx),
         standard = c.eht and "be" or c.he and "ax" or c.vht and "ac" or c.ht and "n" or nil,
-        authorized = c.authorized,
+        authorized = c.authorized, wds = c.wds == true or nil,
       }
-      -- multi-link: accept a "links" list/table of { freq, signal, rate = { rx, tx } } when hostapd sends one
+      -- multi-link (OpenWrt main with 802.11be; 24.10 and 25.12 send none of this): a non-AP MLD
+      -- is listed once, under its MLD address, with the counters of its association link and
+      -- ap_mld_address, assoc_link_id, links = [ { link_id, address, bssid } ] (address: the
+      -- station's on that link, bssid: ours). hostapd's ubus.c, hostapd_ubus_sta_mld_add.
       if type(c.links) == "table" then
-        local links = {}
-        for _, l in pairs(c.links) do
-          if type(l) == "table" then
-            local lr = type(l.rate) == "table" and l.rate or {}
-            links[#links + 1] = { band = U.band(tonumber(l.freq)), signal = tonumber(l.signal),
-                                  rx_rate = tonumber(lr.rx) and tonumber(lr.rx) * k or nil,
-                                  tx_rate = tonumber(lr.tx) and tonumber(lr.tx) * k or nil }
+        -- link ids are 0..14, each once: at most 15 links, a repeated id keeps its first entry
+        local links, ids = {}, {}
+        for _, l in ipairs(c.links) do
+          local id = type(l) == "table" and tonumber(l.link_id)
+          if id and id >= 0 and id <= 14 and id == math.floor(id) and not ids[id] then
+            ids[id] = true
+            links[#links + 1] = { id = id, address = U.mac(l.address), bssid = U.mac(l.bssid) }
+            if #links >= 15 then break end
           end
         end
-        if #links > 0 then e.links = links end
+        if #links > 0 then
+          e.links, e.mld = links, U.mac(c.ap_mld_address)
+          local a = tonumber(c.assoc_link_id)
+          e.assoc_link = a and a >= 0 and a <= 14 and a == math.floor(a) and a or nil
+        end
       end
       out[m] = e
     end
@@ -258,7 +267,8 @@ function M.new(ctx)
 
   function o:stations()
     refresh(false)
-    local out = {}
+    local out, bands = {}, {}
+    for _, r in ipairs(self.rlist or {}) do for _, b in ipairs(r.bss) do if b.bssid then bands[b.bssid] = r.band end end end
     for _, ifn in ipairs(self.objs) do
       local m = self.map[ifn] or {}
       local hc = M.parse_clients(sys.ubus("hostapd." .. ifn, "get_clients"))
@@ -273,7 +283,8 @@ function M.new(ctx)
           e.src = "hostapd+iw"
         else e.src = "hostapd" end
         e.ifname, e.radio, e.ssid, e.band, e.channel, e.noise = ifn, m.radio, m.ssid, m.band, m.channel, m.noise
-        e.authorized = nil
+        e.authorized, e.wds = nil, nil
+        for _, l in ipairs(e.links or {}) do l.band = l.bssid and bands[l.bssid] or nil end
         out[mac] = e
       end
       for mac, w in pairs(iw) do

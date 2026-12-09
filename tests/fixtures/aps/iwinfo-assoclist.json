@@ -1,0 +1,40 @@
+{
+	"phy0-ap0": { "results": [
+		{ "mac": "02:00:5E:30:00:01", "signal": -55, "signal_avg": -54, "noise": -95, "inactive": 120, "connected_time": 3600, "thr": 0,
+		  "authorized": true, "authenticated": true, "preamble": "short", "wme": true, "mfp": false, "tdls": false,
+		  "mesh llid": 0, "mesh plid": 0, "mesh plink": "", "mesh local PS": "", "mesh peer PS": "", "mesh non-peer PS": "",
+		  "rx": { "drop_misc": 0, "packets": 1200, "bytes": 650000, "ht": true, "vht": false, "he": false, "eht": false, "mhz": 20, "rate": 65000, "mcs": 6, "40mhz": false, "short_gi": false },
+		  "tx": { "failed": 3, "retries": 40, "packets": 1500, "bytes": 2100000, "ht": true, "vht": false, "he": false, "eht": false, "mhz": 20, "rate": 72200, "mcs": 7, "40mhz": false, "short_gi": true } },
+		{ "mac": "02:00:5E:30:00:02", "signal": -80, "signal_avg": -80, "noise": -95, "inactive": 900, "connected_time": 2, "thr": 0,
+		  "authorized": false, "authenticated": true, "preamble": "long", "wme": true, "mfp": false, "tdls": false,
+		  "mesh llid": 0, "mesh plid": 0, "mesh plink": "", "mesh local PS": "", "mesh peer PS": "", "mesh non-peer PS": "",
+		  "rx": { "drop_misc": 0, "packets": 3, "bytes": 400, "ht": false, "vht": false, "he": false, "eht": false, "mhz": 20, "rate": 1000 },
+		  "tx": { "failed": 0, "retries": 0, "packets": 3, "bytes": 300, "ht": false, "vht": false, "he": false, "eht": false, "mhz": 20, "rate": 1000 } }
+	] },
+	"phy1-ap0": { "results": [
+		{ "mac": "02:00:5E:30:00:03", "signal": -48, "signal_avg": -47, "noise": -92, "inactive": 40, "connected_time": 600, "thr": 0,
+		  "authorized": true, "authenticated": true, "preamble": "short", "wme": true, "mfp": true, "tdls": false,
+		  "mesh llid": 0, "mesh plid": 0, "mesh plink": "", "mesh local PS": "", "mesh peer PS": "", "mesh non-peer PS": "",
+		  "rx": { "drop_misc": 0, "packets": 90000, "bytes": 81000000, "ht": false, "vht": false, "he": true, "eht": false, "mhz": 80, "rate": 864800, "mcs": 9, "nss": 2, "he_gi": 0, "he_dcm": 0 },
+		  "tx": { "failed": 12, "retries": 3400, "packets": 120000, "bytes": 920000000, "ht": false, "vht": false, "he": true, "eht": false, "mhz": 80, "rate": 1201000, "mcs": 11, "nss": 2, "he_gi": 0, "he_dcm": 0 } },
+		{ "mac": "02:00:5E:30:00:04", "signal": -62, "signal_avg": -61, "noise": -92, "inactive": 10, "connected_time": 86000, "thr": 0,
+		  "authorized": true, "authenticated": true, "preamble": "short", "wme": true, "mfp": true, "tdls": false,
+		  "mesh llid": 0, "mesh plid": 0, "mesh plink": "", "mesh local PS": "", "mesh peer PS": "", "mesh non-peer PS": "",
+		  "rx": { "drop_misc": 0, "packets": 4000000, "bytes": 5000000000, "ht": false, "vht": true, "he": false, "eht": false, "mhz": 80, "rate": 866700, "mcs": 9, "nss": 2, "short_gi": true },
+		  "tx": { "failed": 100, "retries": 20000, "packets": 3000000, "bytes": 3000000000, "ht": false, "vht": true, "he": false, "eht": false, "mhz": 80, "rate": 866700, "mcs": 9, "nss": 2, "short_gi": true } }
+	] },
+	"phy1-ap1": { "results": [
+		{ "mac": "02:00:5E:30:00:06", "signal": -70, "signal_avg": -71, "noise": -92, "inactive": 2000, "connected_time": 30, "thr": 0,
+		  "authorized": true, "authenticated": true, "preamble": "short", "wme": true, "mfp": false, "tdls": false,
+		  "mesh llid": 0, "mesh plid": 0, "mesh plink": "", "mesh local PS": "", "mesh peer PS": "", "mesh non-peer PS": "",
+		  "rx": { "drop_misc": 0, "packets": 50, "bytes": 9000, "ht": false, "vht": true, "he": false, "eht": false, "mhz": 40, "rate": 200000, "mcs": 9, "nss": 1, "short_gi": false },
+		  "tx": { "failed": 0, "retries": 5, "packets": 60, "bytes": 12000, "ht": false, "vht": true, "he": false, "eht": false, "mhz": 40, "rate": 180000, "mcs": 8, "nss": 1, "short_gi": false } }
+	] },
+	"phy1-sta0": { "results": [
+		{ "mac": "02:00:5E:30:EE:01", "signal": -60, "signal_avg": -60, "noise": -92, "inactive": 0, "connected_time": 86300, "thr": 0,
+		  "authorized": true, "authenticated": true, "preamble": "short", "wme": true, "mfp": true, "tdls": false,
+		  "mesh llid": 0, "mesh plid": 0, "mesh plink": "", "mesh local PS": "", "mesh peer PS": "", "mesh non-peer PS": "",
+		  "rx": { "drop_misc": 0, "packets": 1, "bytes": 1, "ht": false, "vht": false, "he": true, "eht": false, "mhz": 80, "rate": 864800, "mcs": 9, "nss": 2, "he_gi": 0, "he_dcm": 0 },
+		  "tx": { "failed": 0, "retries": 0, "packets": 1, "bytes": 1, "ht": false, "vht": false, "he": true, "eht": false, "mhz": 80, "rate": 864800, "mcs": 9, "nss": 2, "he_gi": 0, "he_dcm": 0 } }
+	] }
+}
