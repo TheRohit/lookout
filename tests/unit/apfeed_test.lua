@@ -683,7 +683,7 @@ T.test("apfeed: one banner names the ones that shared their devices once and no 
   T.eq(#h, 1)
   T.eq(h[1].id, "ap_feed"); T.eq(h[1].level, "warn")
   T.eq(h[1].text, "Garage, Loft and Upstairs stopped sharing which devices are on them.", "not Attic: the setup command not run yet")
-  T.match(h[1].fix, "Settings › Access points"); T.match(h[1].fix, "setup command")
+  T.match(h[1].fix, "The Access points page"); T.match(h[1].fix, "setup command")
   F.state.aps[ID2], F.state.aps["0c0c0c0c"] = nil, nil
   T.eq(F.health()[1].text, "Upstairs stopped sharing which devices are on it.")
   local IDS = require("lookout.health").IDS

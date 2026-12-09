@@ -1562,7 +1562,7 @@ with any brand; nothing is asked of or changed on the access point. Round C can 
   its `since` moves only when one joins the set that was not down in the last 30 min
   (`BANNER_GAP`), so a dismissed banner stays dismissed while one box flaps or one of several
   comes back. The dashboard's Fix opens Settings › Other lookouts when only router-mode lookouts
-  are down (`apFix`), else Settings › Access points.
+  are down (`apFix`), else the Access points page (the box's own page when one is down).
 - **`nodes[]`.** `list(t, lookouts)`: this box first (`self`), then each confirmed lookout from
   `peers.lua` (`source: lookout`, kind from its hello's mode, its MAC from the neighbour table),
   then the named access points (`source: manual`). One source per node: a lookout at a named
@@ -1572,7 +1572,8 @@ with any brand; nothing is asked of or changed on the access point. Round C can 
   `devices` and `offline` (never an address: it may be another device's by now), and the radio's
   station count goes down with each Wi-Fi one; Topology draws them under this box.
 - **The dashboard.** Home: an Access points card once one is named (name, address, Answering /
-  Not answering, its delay or when it last answered). Settings › Access points: every node of D.aps
+  Not answering, its delay or when it last answered). (Until 0.9.5's Round E; now the Access points
+  page, below.) Settings › Access points: every node of D.aps
   (Rename and Remove for a named one; "Name it" for another lookout working as one, which adds
   its entry), an intro while it is empty, Add (a form with the devices, online first, none
   preselected unless opened from one, never yours or a blocked one: `apPick`; and "Type an
@@ -1587,7 +1588,46 @@ with any brand; nothing is asked of or changed on the access point. Round C can 
   A box on another VLAN than the router's LAN is found only through a
   typed address.
 
-### `sys.lua` additions
+### The Access points page (`aps.js`, `aps.css`; Round E)
+
+- **Where.** View `aps` (`SLUG` `access-points`), between Wi-Fi and Devices in the rail, under More
+  on phones, hidden on an access point (`AP_PAGES`). A box's page is `go('aps', id)`: the id
+  (`'self'` for this router, else the node id) rides in `history.state.ap` like a device page's
+  `sel`, not in the URL; `here()` adds `+` so Back from a box goes back to the list when it came
+  from there. `window.LK.ap` (app.js `apKit`) hands `aps.js` the router's helpers; `aps.js` draws
+  `#apPage` (diffed `innerHTML`), owns `#addDlg` and `#renDlg`, and adds `LK.menus.ap` (the ⋯
+  menu, insights.js). `data-apgo="<id>"` anywhere opens a box's page (Home's card, Topology, the
+  Wi-Fi page's group headings, the banner's Fix, Settings' one row); the device page's "Mark as
+  access point" opens Add with that device picked (`LK_APS.add`). The `ap_down` and `ap_feed`
+  banners hide on this page (`AP_BANNER`).
+- **Words.** `model.js`: `apNeed(node, {clk, dur, went, name})` is every state's row text, page
+  sentence, Connection fix line and one action (`check`, `again`, `install`, `update`, `addr`,
+  `switch`); `watch` marks a box only pinged (a quiet strip, not a problem). `apOrder` (this router,
+  then problems by `NEED_ORDER`, then by name). `apSpan`/`apClash`/`apChanFix`: 2.4 GHz channels
+  under 5 apart overlap (a same-channel pair is flagged only while 1, 6 or 11 is free; otherwise
+  sharing is the best there is), 5 GHz spans are the 40/80/160 MHz blocks from 36 and 149, 6 GHz
+  from 1; the fix names the wide one and a block no box uses. `apLooks` (a device whose name says
+  router or access point). `apCanHost(node)` (free writable flash, about 2 MB needed; a stub until
+  the backend change that reports `flash_avail_kb` lands, which replaces it).
+- **Add.** Step 1 adds it (`ap_add`, watched only) and waits up to 15 s for the first ping: an
+  address typed by hand that is then down is removed again with "Nothing answers at …". Step 2
+  chooses: See its devices (`ap_setup`, default), See its devices, wired ports and exact times
+  (`ap_pair`: offered only when `apCanHost` is not false; unknown: the read-only sign-in goes first
+  and the install command follows when there is room), Only know if it is on (closes with a toast).
+  Step 3 shows the command and asks at once (`ap_check {via}`); the answer is the poll whose
+  `checked >= asked`; each failing state shows its sentence and its action. A lookout found as an
+  access point (`D.lookouts` mode `ap`) skips to its pairing code. Commands do not expire, so the
+  page never says they do.
+- **Backend it needed.** `op=ap_addr {id, addr}` (Change address: `nodes.lan_ok`, not another
+  one's address); `op=ap_pair {update}` (`feedc.setup_command{update}`: the installer runs even when
+  lookout is there, for state `old`).
+- **Mock.** `dev/mock.py --aps=3 --ubus --roams --feeder`: Upstairs reads its list (room for
+  lookout), Garage runs lookout (wired ports), Garden office is down (one device moved off it, two
+  offline), a 5 GHz overlap with this router, and Archer_A7 (a look-alike; 144 KB free once added).
+  `--ap-states[=list]` gives one box per state, `--ap-slow` leaves the first Check unanswered, and an
+  address no device has never answers. `--nodes=2` with no access points: the empty page with a
+  lookout found as one.
+
 
 `sys.statvfs(p) -> { total, used, free }` bytes (`free` = available to non-root). In replay it
 parses `cmd/df_-k_<path>`. `M.own` now defaults to `{}`, so `sys` works before `setup()`.

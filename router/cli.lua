@@ -537,7 +537,7 @@ function CMD.feeder(a)
     return 0
   end
   local code = tostring(x):lower()
-  if not FD.code_ok(code) then err("that is not a pairing code (64 hex digits from the main router's Settings › Access points)"); return 2 end
+  if not FD.code_ok(code) then err("that is not a pairing code (64 hex digits from the main router's Access points page)"); return 2 end
   local role = get("main", "role")
   -- a lookout already set up as an access point keeps its own dashboard and also shares its devices
   -- (the same as op=feed_pair there); any other becomes a feeder: no dashboard, nothing written to flash

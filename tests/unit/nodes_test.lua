@@ -331,6 +331,13 @@ T.test("ap actions: add, rename and remove write one `config ap` section each an
   T.same(H.ap_rename({ id = r.id, name = "Landing" }), { ok = true, id = r.id, name = "Landing" })
   T.eq(aps_in(tmp)[1].name, "Landing"); T.eq(aps_in(tmp)[1].mac, "02:00:5e:00:00:0a", "the rest kept")
   T.same({ H.ap_rename({ id = "ffffffff", name = "x" }) }, { nil, "gone" })
+  -- Change address (the Access points page): a home network address, not this router's or another one's
+  T.same(H.ap_addr({ id = r.id, addr = "10.0.0.9" }), { ok = true, id = r.id, addr = "10.0.0.9" })
+  T.eq(aps_in(tmp)[1].address, "10.0.0.9"); T.eq(aps_in(tmp)[1].name, "Landing", "the rest kept")
+  T.same({ H.ap_addr({ id = r.id, addr = "10.0.0.3" }) }, { nil, "exists" }, "Garage's")
+  T.same({ H.ap_addr({ id = r.id, addr = "10.0.0.1" }) }, { nil, "self" })
+  T.same({ H.ap_addr({ id = r.id, addr = "203.0.113.5" }) }, { nil, "addr" })
+  T.same({ H.ap_addr({ id = "ffffffff", addr = "10.0.0.8" }) }, { nil, "gone" })
   T.same(H.ap_remove({ id = r2.id }), { ok = true, id = r2.id, removed = true })
   T.same({ H.ap_remove({ id = r2.id }) }, { nil, "gone" })
   T.eq(#aps_in(tmp), 1)

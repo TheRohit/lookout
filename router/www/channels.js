@@ -263,7 +263,9 @@ function message(title, sub) {
 function paint() {
   if (!$('v-channels') || !$('v-channels').classList.contains('on')) return;
   const LD = L.D(), d = obj(C.data);
-  if (LD && LD.has && !LD.has('wifi')) return message('No Wi-Fi on this ' + L.box() + '', esc(LD.why('wifi')));
+  if (LD && LD.has && !LD.has('wifi')) return (LD.apRadios || []).length   // (no Wi-Fi of its own; its access points share theirs)
+    ? message('This ' + L.box() + ' has no Wi-Fi of its own', 'Nearby networks are read by its own radios. The channels your access points use, and any clash between them, are on the <a href="#" data-apgo="">Access points</a> page.')
+    : message('No Wi-Fi on this ' + L.box() + '', esc(LD.why('wifi')));
   if (!C.data) return message(C.err ? 'Could not read the channels' : 'Reading the channels…', esc(C.err || 'This takes a few seconds.'));
   if (d.unsupported) return message('Not available on this ' + L.box() + '', 'Its Wi-Fi driver does not report the networks around it.');
   if (d.error && !radios().length) return message('Could not read the channels', esc(d.error));

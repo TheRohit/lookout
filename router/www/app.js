@@ -66,6 +66,8 @@ const liveAps = () => feedAps().filter(n => D.devices.some(d => d.node === PM.no
    card; Settings says it once. Devices behind the uplink port (d.upstream) are connected to the
    main router, so they are not counted as this box's. */
 const apOff = f => D.ap && D.cap(f).why === 'ap_mode';
+// Wi-Fi anywhere in the home: this box's own, or an access point's that shares its radios
+const wifiAny = () => D.has('wifi') || D.apRadios.length > 0;
 const BOX = () => D.ap ? 'access point' : 'router', Box = () => D.ap ? 'Access point' : 'Router';
 // When the port to the main router is not known (vendor firmware), only Wi-Fi devices are surely this box's:
 // the rest are on one of its cable ports or on the main router, and it cannot tell which.
@@ -175,13 +177,13 @@ function classify(d) {
 const devIcon = (d, s = 20) => d._c.brand && BRAND[d._c.brand] ? brandSvg(d._c.brand, s) : svgI(d._c.ic, s);
 
 /* ---------- state ---------- */
-const VIEWS = ['dash', 'ins', 'map', 'wifi', 'channels', 'topo', 'radios', 'clients', 'flows', 'logs', 'settings', 'sync', 'remote'];
-const S = { view: 'dash', range: 'd1', series: 'wan', hi: null, show: { d: true, u: true, c: true }, sel: null, md: false, fopen: false, tab: 'logs', q: '', bands: {}, rband: 'all', types: {}, status: { on: true, off: false }, caps: {}, nets: {}, aps: {} };   // bands, nets, aps: connection, network and access point filters, key -> false when hidden
+const VIEWS = ['dash', 'ins', 'map', 'wifi', 'channels', 'topo', 'radios', 'aps', 'clients', 'flows', 'logs', 'settings', 'sync', 'remote'];
+const S = { view: 'dash', ap: null, range: 'd1', series: 'wan', hi: null, show: { d: true, u: true, c: true }, sel: null, md: false, fopen: false, tab: 'logs', q: '', bands: {}, rband: 'all', types: {}, status: { on: true, off: false }, caps: {}, nets: {}, aps: {} };   // bands, nets, aps: connection, network and access point filters, key -> false when hidden
 const root = document.documentElement;
 let D = null, failCount = 0, busy = false;
 /* Before the first answer the page shows what it showed last time. An access point is remembered
    (per browser), so its dashboard does not open as a router's and then rearrange itself. */
-const AP_KEY = 'lookout_ap', AP_PAGES = ['flows', 'map'];
+const AP_KEY = 'lookout_ap', AP_PAGES = ['flows', 'map', 'aps'];   // (aps: the access points are named on the main router)
 const apNote = on => { document.documentElement.toggleAttribute('data-ap', !!on); try { on ? localStorage.setItem(AP_KEY, '1') : localStorage.removeItem(AP_KEY); } catch (e) { /* private window */ } };
 function apFirstPaint() {
   let was = false; try { was = localStorage.getItem(AP_KEY) === '1'; } catch (e) { /* private window */ }
@@ -651,7 +653,7 @@ function drawAps() {
   $('cardAp').hidden = !l.length; if (!l.length) return;
   put('apNote', down ? `${down} of ${l.length} not answering` : plural(l.length, 'access point'));
   put('apList', l.map(n => { const st = PM.apState(n), w = apWhen(n);
-    return `<li${n.state === 'down' ? ' class="down"' : ''}><span class="sq">${svgI('ap', 16)}</span><span class="apn"><b>${esc(n.name)}</b><small class="nw">${esc(apAddr(n))}</small></span>`
+    return `<li${n.state === 'down' ? ' class="down"' : ''} data-apgo="${esc(n.id)}" tabindex="0" role="link" aria-label="${esc(n.name)}: ${esc(st.t)}. Open its page."><span class="sq">${svgI('ap', 16)}</span><span class="apn"><b>${esc(n.name)}</b><small class="nw">${esc(apAddr(n))}</small></span>`
       + `<span class="aps"><span class="itx">${gl(st.k)}<span>${st.t}</span></span>${w ? `<small>${esc(w)}</small>` : ''}</span></li>`; }).join(''));
 }
 function drawDash() { drawHero(); drawChartHead(); drawChart(); drawWho(); drawWifi(); drawRetry(); drawHealth(); drawAd(); drawAps(); }
@@ -666,10 +668,11 @@ function visible() {
     .sort((a, b) => (a.offline - b.offline) || (pos(a) - pos(b)) || byTraffic(a, b));
 }
 const pos = d => { const i = ord.indexOf(d.mac); return i < 0 ? 1e9 : i; };
-// the access point filter: shown once an access point shares its devices; 'self' is this box (and every device not on one)
-const apKey = d => d.node || 'self';
+// the access point filter: shown once an access point shares its devices; 'self' is this box's own Wi-Fi. Only Wi-Fi
+// devices belong to one: a wired or unknown link has no key, is not counted, and the filter leaves it alone
+const apKey = d => d.node || (d.link === 'wifi' ? 'self' : null);
 const apsOn = () => liveAps().length > 0;
-const apPass = d => S.aps[apKey(d)] !== false;
+const apPass = d => { const k = apKey(d); return !k || S.aps[k] !== false; };
 const apL = d => apsOn() && d.node && !d.offline ? `<span class="netl">${esc(apName(d))}</span>` : '';
 function drawFilters() {
   const devs = D.devices;
@@ -687,8 +690,8 @@ function drawFilters() {
   if (drawFilters.n !== nh) $('fNet').innerHTML = drawFilters.n = nh;   // (ticks set below: a toggle keeps its focus)
   $('fNet').parentNode.hidden = !nf;
   // access point: this box, then each one that shares its devices, with how many are on each
-  const af = apsOn(), ac = {}; [...devs, ...(S.status.off ? D.offline : [])].forEach(d => { const k = apKey(d); ac[k] = (ac[k] || 0) + 1; });
-  const ah = (af ? [{ id: 'self', name: D.ap ? 'This access point' : 'This router' }, ...liveAps()] : []).map(n => `<label><input type="checkbox" data-apf="${esc(PM.nodeKey(n))}">${esc(n.name)} <span>${ac[PM.nodeKey(n)] || 0}</span></label>`).join('');
+  const af = apsOn(), ac = {}; [...devs, ...(S.status.off ? D.offline : [])].forEach(d => { const k = apKey(d); if (k) ac[k] = (ac[k] || 0) + 1; });
+  const ah = (af ? [...(D.radios.length ? [{ id: 'self', name: D.ap ? 'This access point' : 'This router' }] : []), ...liveAps()] : []).map(n => `<label><input type="checkbox" data-apf="${esc(PM.nodeKey(n))}">${esc(n.name)} <span>${ac[PM.nodeKey(n)] || 0}</span></label>`).join('');
   if (drawFilters.a !== ah) $('fAp').innerHTML = drawFilters.a = ah;
   $('fAp').parentNode.hidden = !af;
   document.querySelectorAll('#fpane input[data-apf]').forEach(i => i.checked = S.aps[i.dataset.apf] !== false);
@@ -975,7 +978,7 @@ function drawTopo() {
     if (used > 1 || dropX > tx(0)) links += `<path class="link" d="M${tx(0)} ${busY} H${Math.max(dropX, tx(used - 1))}"/>`;
     g.list.forEach((d, i) => { const row = Math.floor(i / cols), c = i % cols, y = top + BUS + row * (NH + RG), yc = y + NH / 2;
       link(rp([[tx(c), row ? yc - NH - RG - R : busY], [tx(c), yc], [tx(c) + G / 2, yc]]), d._t, d.down_bps > 50e6 ? 'fhot' : g.cls);
-      if (d._ap) { out += node(tx(c) + G / 2, y, NW, d._c.label, d._sub, gsvg(ICON.ap), null, '', `data-apsec tabindex="0" role="button" aria-label="${esc(`${d._c.label}, access point, ${d._sub}. Open in Settings`)}"`)
+      if (d._ap) { out += node(tx(c) + G / 2, y, NW, d._c.label, d._sub, gsvg(ICON.ap), null, '', `data-apgo="${esc(d._ap.id)}" tabindex="0" role="button" aria-label="${esc(`${d._c.label}, access point, ${d._sub}. Open its page`)}"`)
         .replace('class="node"', `class="node${d._ap.state === 'down' ? ' apdown' : ''}"`); return; }
       const at = away(d) ? (d.ip ? d.ip + ', ' : '') : d.held ? 'link unknown, ' : d.sig ? d.sig + ' dBm, ' : d.port ? d.port + ', ' : '';
       out += node(tx(c) + G / 2, y, NW, d._c.label, d.down_bps == null ? at.replace(/, $/, '') || 'no speed reading' : `${at}↓ ${mbps(d.down_bps)} Mbps`, glyphFor(d), d.mac, d.me ? ' (you)' : ''); });
@@ -996,7 +999,7 @@ function drawTopo() {
     if (cols2 === 1) NW = Math.max(120, Math.min(300, cw - x - G));
     g.list.forEach((a, i) => { const yc = yy + NH / 2, n = a._ap;
       link(rp([[G + G / 2, i ? prev - R : prev], [G + G / 2, yc], [x, yc]]), a._t, 'f5'); prev = yc;
-      out += node(x, yy, w, a._c.label, a._sub, gsvg(ICON.ap), null, '', `data-apsec tabindex="0" role="button" aria-label="${esc(`${a._c.label}, access point, ${a._sub}. Open in Settings`)}"`)
+      out += node(x, yy, w, a._c.label, a._sub, gsvg(ICON.ap), null, '', `data-apgo="${esc(a._ap.id)}" tabindex="0" role="button" aria-label="${esc(`${a._c.label}, access point, ${a._sub}. Open its page`)}"`)
         .replace('class="node"', `class="node${n.state === 'down' ? ' apdown' : ''}"`);
       yy = a._devs.length ? block({ list: a._devs, bps: a._t, cls: 'f5' }, x, yy + NH, cols2, x + G / 2) : yy + NH + RG; });
     NW = keep;
@@ -1072,7 +1075,8 @@ function chMap(r) {
 }
 function drawRadioBands() {
   const TH = [0, 5, 10, 15, 20, 25, 35], LB = ['0%', '5%', '10%', '15%', '20%', '25%', '35%+'], devs = ownWifi(), none = !D.radios.length;
-  $('rCov').hidden = none; $('rDevs').closest('.card2').hidden = none;
+  $('rCov').hidden = none; $('rDevs').closest('.card2').hidden = none && !D.apRadios.length;
+  if (none && D.apRadios.length) return put('rBands', `<div class="card2" style="grid-column:1 / 3"><div class="th"><h2>Wi-Fi radios</h2></div><p class="note" style="margin:0">This ${BOX()} has no Wi-Fi of its own; showing your access points.</p></div>`);
   if (none) return put('rBands', `<div class="card2" style="grid-column:1 / 3"><div class="th"><h2>Wi-Fi radios</h2></div><div class="wait"><div class="xbig">${D.has('wifi') ? 'No radios reported' : 'Not available'}</div><div class="sub">${D.has('wifi') ? `The ${BOX()} did not list any Wi-Fi radios.` : esc(D.why('wifi'))}</div></div></div>`);
   put('rBands', D.radios.map(r => { const b = r.band, ds = devs.filter(d => d.band === b), ws = ds.filter(d => d.sig), avg = ws.length ? Math.round(ws.reduce((s, d) => s + d.sig, 0) / ws.length) : null;
     const dn = ds.reduce((s, d) => s + (d.down_bps || 0), 0), up = ds.reduce((s, d) => s + (d.up_bps || 0), 0), on = chOn(r), opts = widths(b), mhz = r.freq_mhz || chMhz(b, r.channel);
@@ -1143,16 +1147,20 @@ function drawRadioCov() {
 function drawRadioAps() {
   const l = liveAps().concat(feedAps().filter(n => !liveAps().includes(n) && n.state !== 'unknown')), el = $('rAps');
   el.hidden = !l.length; if (!l.length) return put(el, '');
-  put(el, `<div class="th"><h2>Access points</h2><span class="note">${plural(D.devices.filter(d => d.node).length, 'device')} on ${plural(liveAps().length, 'access point')}</span><div class="r"><button class="btn2 ghost" data-apsec aria-label="Manage access points">Manage</button></div></div>`
+  put(el, `<div class="th"><h2>Access points</h2><span class="note">${plural(D.devices.filter(d => d.node).length, 'device')} on ${plural(liveAps().length, 'access point')}</span><div class="r"><button class="btn2 ghost" data-apgo="" aria-label="Open Access points">Open</button></div></div>`
     + `<div class="apgrid">${l.map(n => { const rs = D.apRadios.filter(r => r.node === PM.nodeKey(n)).sort((a, b) => BANDS.indexOf(a.band) - BANDS.indexOf(b.band)), ds = D.devices.filter(d => d.node === PM.nodeKey(n)), f = PM.apFeed(n) || PM.apState(n);
       const held = ds.filter(d => d.held).length;
-      return `<div class="apb" role="group" aria-label="${esc(n.name)}"><div class="aph"><span class="sq">${svgI('ap', 16)}</span><span class="apn"><b>${esc(n.name)}</b><small class="itx">${gl(f.k)}<span>${esc(f.t)}</span></small></span></div>`
+      return `<div class="apb" role="group" aria-label="${esc(n.name)}"><div class="aph"><span class="sq">${svgI('ap', 16)}</span><span class="apn"><b><a class="apl" href="#" data-apgo="${esc(n.id)}">${esc(n.name)}</a></b><small class="itx">${gl(f.k)}<span>${esc(f.t)}</span></small></span></div>`
         + rs.map(r => { const on = ds.filter(d => d.radio === r.id).length, bp = r.busy_pct, bk = bp == null ? 'off' : bp >= 70 ? 'drop' : bp >= 40 ? 'slow' : 'ok';
           return `<div class="apr"><div class="k"><span><b>${r.band} GHz</b> · channel ${esc(r.channel)}${r.width_mhz ? ` · ${esc(r.width_mhz)} MHz` : ''}</span><span class="note">${plural(on, 'device')}</span></div>`
             + (bp == null ? '' : `<div class="busy" tabindex="0" data-tip="${esc(`Channel busy ${bp}% of the time: this access point's own traffic, its neighbours' and interference. Above 70% devices wait to talk.`)}"><span class="bar" role="img" aria-label="Channel busy ${bp}%"><b style="width:${Math.max(1, bp)}%;background:var(--${bk})"></b></span><span class="bk">Channel busy ${bp}%</span></div>`)
             + '</div>'; }).join('')
         + (held ? `<p class="note">${plural(held, 'device')} kept as “link unknown”</p>` : '') + '</div>'; }).join('')}</div>`);
 }
+// a group heading's counts on the Wi-Fi page: weak devices and today's moves, the same numbers as the access point's own page
+const grpNote = id => { const ds = wifiDevs().filter(d => (d.node || 'self') === id), w = ds.filter(d => d.sig && d.sig < SIG_GOOD).length, r = D.roaming && D.roaming.nodes.find(n => n.id === id);
+  const p = [plural(ds.length, 'device'), w ? `${w} weak` : '', r && (r.moves_in || r.moves_out) ? `${r.moves_in} in, ${r.moves_out} out today` : ''].filter(Boolean);
+  return `<span class="gn">${p.join(' · ')}</span>`; };
 function drawRadioDevs() {
   const UP = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 20V5M5.5 11 12 4.5l6.5 6.5"/></svg>', DN = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 4v15M5.5 13l6.5 6.5 6.5-6.5"/></svg>';
   const all = wifiDevs(), bands = D.radios.map(x => x.band);
@@ -1164,7 +1172,7 @@ function drawRadioDevs() {
   const rate = v => v == null ? '<span class="idle">—</span>' : v < 8e4 ? `<span class="idle">${v > 0 ? '<0.1' : '0'}</span>` : mbps(v);
   put('rDevs', `<div class="hd"><span>Device</span><span>Band</span><span>Signal</span><span>Link speed</span><span>Retries</span><span class="rt">Traffic now, Mbps</span></div>` + (list.map((d, i) => { const [k, w] = d.sig ? sigSt(d.sig) : ['off', d.held ? 'Link unknown' : 'No reading'], rt = d.retry || 0, rk = rt >= 25 ? 'drop' : rt >= 10 ? 'slow' : 'ok', lb = esc(d._c.label);
     const tag = `<span class="btag${d.band === '5' ? '' : ' b24'}"><i></i>${d.band} GHz</span>`;
-    const head = grouped && (!i || where(list[i - 1]) !== where(d)) ? `<div class="grp">${d.node ? esc(apName(d)) : D.ap ? 'This access point' : 'This router'}</div>` : '';
+    const head = grouped && (!i || where(list[i - 1]) !== where(d)) ? `<div class="grp"><a class="apl" href="#" data-apgo="${esc(d.node || (D.ap ? '' : 'self'))}">${d.node ? esc(apName(d)) : D.ap ? 'This access point' : 'This router'}</a>${grpNote(d.node || 'self')}</div>` : '';
     return `${head}<button class="dr" data-dev="${esc(d.mac)}" aria-label="${lb}, ${d.band} GHz, ${d.sig ? d.sig + ' dBm, ' : ''}${w}. Open in Devices.">
       <span class="nm"><span class="ic">${devIcon(d, 16)}</span><span class="nmt"><b>${lb}</b>${d.me ? '<i class="you">You</i>' : ''}${tag}</span></span>
       ${tag}
@@ -1417,226 +1425,40 @@ function drawPeers() {
   // yours (in the menu, then gone) above the line "Not in the menu"; with none of yours, the line above the rows says it
   $('pUnH').hidden = !un.length || (!rows.length && !mrows.length);
 }
-/* Settings › Access points: the ones the owner named (nodes[] with an ap_id), Rename and Remove, and Add (a device
-   the router sees, or an address). The router pings them; nothing is changed on them. */
-const AP_ERR = { name: "Use letters or digits, up to 48 characters, without < > \" ' ` or \\.", exists: 'That one is already on the list.',
-  full: 'The list holds 8 access points. Remove one first.', mac: 'That device has no usable hardware address. Type its address instead.',
-  need: 'Pick a device or type an address.', busy: 'The router is busy. Try again.', gone: 'It is no longer on the list.',
-  blocked: 'That device is blocked. Unblock it first: an access point leaves the device list, and its Unblock button with it.' };
 const AP_BLOCKED = 'Unblock it first. An access point leaves the device list, and its Unblock button with it.';
-const apEg = () => (D.router.lan_ip || '').replace(/\.\d+$/, '.20') || '10.0.0.20';
-const apErrAddr = () => `Enter a local network address (10.x, 172.16–31.x or 192.168.x), like ${apEg()}.`;
-const apErrSelf = () => `That is this ${BOX()}'s own address.`;
+/* Access points live on their own page (aps.js). Settings keeps one row that opens it; on an access point, its
+   pairing with the main router (op=feed_pair). Every link that went to Settings › Access points opens the page:
+   data-apgo="<node id>" opens that access point's page ('' the list); data-apsec="sPeers" is Settings › Other lookouts. */
 function drawApSettings() {
-  const l = D.aps, down = l.filter(n => n.state === 'down').length;
-  // (on an access point that also shares its devices with its main router: that line instead)
-  put('aNote', D.ap && PM.feedingLine(D.feeding) ? PM.feedingLine(D.feeding) : !l.length ? '' : down ? `${down} of ${l.length} not answering` : plural(l.length, 'access point'));
-  $('aIntro').hidden = !!l.length; $('aList').hidden = !l.length;
-  put('aList', l.map(n => { const st = PM.apState(n), w = apWhen(n), f = PM.apFeed(n);
-    // one the owner named: Rename, Remove. Another lookout working as an access point: listed as found, Name it adds it
-    const how = n.ap_id ? (n.mac ? '' : 'By address') : 'Another lookout';
-    return `<li${n.state === 'down' ? ' class="quiet"' : ''}><span class="who"><span class="sq">${svgI('ap', 16)}</span><span><span class="dm">${esc(n.name)}</span>`
-      + `<small>${subHtml(how, n.ip || (n.why === 'no_address' ? 'address not found' : ''))}${n.mac ? `${how || n.ip || n.why === 'no_address' ? ' · ' : ''}<span class="sen nw">${esc(n.mac)}</span>` : ''}</small>`
-      + (f ? `<small class="itx ast">${gl(f.k)}<span>${esc(f.t)}</span></small>` : `<small class="itx ast">${gl(st.k)}<span>${st.t}${w ? ' · ' + esc(w) : ''}</span></small>`)
-      // its devices: one the owner named by its device (a MAC), not another lookout (that one lists its own) unless it
-      // shares its devices with this router (via lookout), not on an access point
-      + (n.ap_id && n.mac && (n.source !== 'lookout' || n.via === 'lookout') && !D.ap ? `<button class="linkbtn blue apsl" data-aset="${esc(n.ap_id)}">${f ? 'Check or change' : 'Show which devices are on it'}</button>` : '')
-      + '</span></span>'
-      + (n.ap_id ? `<span class="pact"><button class="btn2 ghost" data-aren="${esc(n.ap_id)}" aria-label="Rename ${esc(n.name)}">Rename</button><button class="btn2 ghost" data-arem="${esc(n.ap_id)}" aria-label="Remove ${esc(n.name)}">Remove</button></span>`
-        : `<span class="pact"><button class="btn2 ghost" data-aname="${esc(n.id)}" aria-label="Name ${esc(n.name)}">Name it</button></span>`) + '</li>'; }).join(''));
-  clampTitles($('aList'), '.dm');
+  const l = D.aps.filter(n => n.ap_id), down = l.filter(n => n.state === 'down').length;
+  put('aNote', D.ap ? '' : !l.length ? '' : down ? `${down} of ${l.length} not answering` : plural(l.length, 'access point'));
+  $('sAps').querySelector('h2').textContent = D.ap ? 'Main router' : 'Access points';
+  put('aRows', D.ap ? apPairRow() : sRow('Access points', '<button class="btn2 ghost" data-apgo="" id="apOpen">Open</button>', 'Add, rename and connect them, and see the devices on each, on the Access points page.', 'aps'));
 }
-// another lookout working as an access point: naming it adds it to the list like one the owner added (by its MAC and address)
-async function apNameIt(id) {
-  const n = D.aps.find(x => x.id === id && !x.ap_id); if (!n) return;
-  const back = () => document.querySelector(`#aList [data-aname="${id}"]`)?.focus();
-  let v = await ask({ title: `Name ${n.name}`, body: 'The name shows on Home, in Topology and in Logs. Nothing changes on that lookout.', input: true, max: 48, label: 'Access point name', value: n.name.slice(0, 48), ok: 'Save' });
-  if (v === null) return back();
-  v = v.trim();
-  if (PM.apCheck(v, null)) { toast(v ? AP_ERR.name : 'Give it a name.', 'bad'); return back(); }
-  try { await call('x', 'ap_add', { name: v, ...(n.mac ? { mac: n.mac } : {}), ...(n.ip ? { addr: n.ip } : {}) }); n.name = v; toast(`Named ${v}`); drawApSettings(); }
-  catch (f) { failed(f, "Couldn't name it.", AP_ERR); }
-  back();
+/* an access point's own lookout: share its devices with the main router. The main router's Access points page gives the code. */
+function apPairRow() {
+  const f = D.feeding;
+  if (f && f.paired) return sRow('Pair with a router', '<button class="btn2 ghost" id="feedOff">Stop sharing</button>', esc(f.router ? `Its devices show on the main router at ${f.router}.` : 'Its devices show on the main router’s Access points page.'), 'feed');
+  return sRow('Pair with a router', '<form class="feedf" id="feedF" novalidate><input class="field" id="feedCode" autocomplete="off" spellcheck="false" aria-label="Pairing code" placeholder="Pairing code"><button class="btn2 ghost" type="submit">Pair</button></form>',
+    'Paste the code from the main router’s Access points page, so its devices, wired ports and exact join and leave times show there.', 'feed');
 }
-const apDlg = $('apDlg');
-let apBack = null;
-// the devices to pick from: online ones first, by name, not the ones already on the list
-function apOpen(pre = {}) {
-  if (!apDlg.showModal) return toast('This browser cannot open the form. Update it to add an access point.', 'bad');
-  apBack = pre.back || null;
-  const { list, value } = PM.apPick(D.devices.concat(D.offline), D.aps.map(n => n.mac).filter(Boolean), pre);
-  const sel = $('apDev');
-  // nothing chosen until the owner picks: a device the page was not opened from is never guessed
-  sel.innerHTML = (list.length ? '<option value="" disabled>Choose a device…</option>' : '')
-    + list.map(d => `<option value="${esc(d.mac)}">${esc(d._c.label)}${d.ip ? ' · ' + esc(d.ip) : ''}${d.offline ? ' (offline)' : ''}</option>`).join('') + '<option value="addr">Type an address…</option>';
-  sel.value = value || (list.length ? '' : 'addr');
-  $('apName').value = pre.name ? String(pre.name).replace(/[<>"'`\\]/g, '').trim().slice(0, 48) : '';
-  $('apName').dataset.auto = pre.name ? '' : '1';
-  $('apAddr').value = ''; $('apAddr').placeholder = apEg();
-  apErr(''); apMode(); apDlg.showModal();
-  (sel.value === 'addr' ? ($('apName').value ? $('apAddr') : $('apName')) : sel.value ? ($('apName').value ? $('apOk') : $('apName')) : sel).focus();
-}
-function apMode() {
-  const byAddr = $('apDev').value === 'addr';
-  $('apAddrL').hidden = !byAddr;
-  if ($('apName').dataset.auto && !byAddr && $('apDev').value) { const d = D.byMac[$('apDev').value]; $('apName').value = d ? (d.name || d._c.label).replace(/[<>"'`\\]/g, '').slice(0, 48) : ''; }
-}
-function apErr(t, el) {
-  $('apErr').textContent = t; $('apErr').hidden = !t;
-  ['apDev', 'apName', 'apAddr'].forEach(id => { if (el === id) $(id).setAttribute('aria-invalid', 'true'); else $(id).removeAttribute('aria-invalid'); });
-  if (el) $(el).focus();
-}
-function apClose() { if (apDlg.open) apDlg.close(); const b = apBack; apBack = null; if (b) b(); else $('apAdd')?.focus(); }
-$('apDev').addEventListener('change', () => { apMode(); apErr(''); });
-$('apName').addEventListener('input', () => { $('apName').dataset.auto = ''; apErr(''); });
-$('apAddr').addEventListener('input', () => apErr(''));
-$('apX').addEventListener('click', apClose);
-apDlg.addEventListener('cancel', e => { e.preventDefault(); apClose(); });
-apDlg.addEventListener('mousedown', e => { if (e.target === apDlg) apClose(); });
-$('apF').addEventListener('submit', async e => {
-  e.preventDefault();
-  const v = $('apDev').value, mac = v && v !== 'addr' ? v : null, name = $('apName').value.trim(), addr = v === 'addr' ? $('apAddr').value.trim() : null;
-  if (!v) return apErr(AP_ERR.need, 'apDev');
-  const bad = PM.apCheck(name, addr);
-  if (bad) return apErr(bad === 'name' ? (name ? AP_ERR.name : 'Give it a name.') : addr ? apErrAddr() : 'Type its address.', bad === 'name' ? 'apName' : 'apAddr');
-  if (addr && addr === D.router.lan_ip) return apErr(apErrSelf(), 'apAddr');
-  const ok = $('apOk'); ok.disabled = true;
-  try {
-    // with the MAC, the address the device has now: an access point with a fixed address has no lease to be found by
-    const ip = mac && D.byMac[mac]?.ip;
-    await call('x', 'ap_add', mac ? { name, mac, ...(ip && PM.peerHome(ip) ? { addr: ip } : {}) } : { name, addr });
-    apClose(); toast(`${name} added. lookout checks every few seconds whether it answers.`);
-  } catch (f) {
-    const c = f && f.code, t = c === 'addr' || c === 'ip' ? apErrAddr() : c === 'self' ? apErrSelf() : AP_ERR[c] || say(f) || "That didn't work.";
-    apErr(t, c === 'name' ? 'apName' : c === 'addr' || c === 'ip' || c === 'self' ? 'apAddr' : null);
-  } finally { ok.disabled = false; }
+document.addEventListener('submit', async e => {
+  if (e.target.id !== 'feedF') return; e.preventDefault();
+  const c = $('feedCode').value.replace(/[\s-]/g, '').toLowerCase();
+  if (!/^[0-9a-f]{64}$/.test(c)) { toast('That is not a pairing code. Copy it again from the main router.', 'bad'); return $('feedCode').focus(); }
+  try { await call('x', 'feed_pair', { code: c }); toast('Paired. Its devices show on the main router within a minute.'); poll(); }
+  catch (f) { failed(f, "Couldn't pair it."); }
 });
-async function apRename(id) {
-  const n = D.aps.find(x => x.ap_id === id); if (!n) return;
-  const back = () => document.querySelector(`#aList [data-aren="${id}"]`)?.focus();
-  let v = await ask({ title: `Rename ${n.name}`, body: 'The name shows on Home, in Topology and in Logs.', input: true, max: 48, label: 'Access point name', value: n.name, ok: 'Save' });
-  if (v === null) return back();
-  v = v.trim(); if (v === n.name) return back();
-  if (PM.apCheck(v, null)) { toast(v ? AP_ERR.name : 'Give it a name.', 'bad'); return back(); }
-  try { await call('x', 'ap_rename', { id, name: v }); n.name = v; toast(`Renamed to ${v}`); drawApSettings(); }
-  catch (f) { failed(f, "Couldn't rename it.", { name: AP_ERR.name, gone: AP_ERR.gone }); }
-  back();
-}
-async function apRemove(id) {
-  const n = D.aps.find(x => x.ap_id === id); if (!n) return;
-  // (a lookout the owner named keeps its place under Other lookouts; one named by its device goes back to the device list)
-  const body = n.source === 'lookout' ? 'It stays under Other lookouts, by its own name. Nothing changes on it.' : 'It goes back to the device list. Nothing changes on the access point.';
-  if (!await ask({ title: `Remove ${n.name}?`, body, ok: 'Remove', danger: true }))
-    return document.querySelector(`#aList [data-arem="${id}"]`)?.focus();
-  try { const r = await call('x', 'ap_remove', { id }); D.aps = D.aps.filter(x => x.ap_id !== id); toast(`${n.name} removed`); drawApSettings();
-    if (r && r.removal) return apsOpen(n, 'removed', r.removal); }
-  catch (f) { failed(f, "Couldn't remove it.", { gone: AP_ERR.gone }); }
-  $('apAdd').focus();
-}
-document.addEventListener('click', e => {
+document.addEventListener('click', async e => {
   if (!e.target.closest) return;
-  if (e.target.closest('#apAdd')) return apOpen();
-  const r = e.target.closest('#aList [data-aren]'); if (r) return apRename(r.dataset.aren);
-  const m = e.target.closest('#aList [data-arem]'); if (m) return apRemove(m.dataset.arem);
-  const nm = e.target.closest('#aList [data-aname]'); if (nm) return apNameIt(nm.dataset.aname);
-  const st = e.target.closest('#aList [data-aset]'); if (st) { const n = D.aps.find(x => x.ap_id === st.dataset.aset); if (n) apsOpen(n, PM.apShares(n) ? 'manage' : 'setup'); return; }
+  if (e.target.closest('#feedOff')) { try { await call('x', 'feed_unpair', {}); toast('It no longer shares its devices with the main router.'); poll(); } catch (f) { failed(f, "Couldn't stop it."); } return; }
+  const g = e.target.closest('[data-apgo]'); if (g) { e.preventDefault(); return go('aps', g.dataset.apgo || null); }
   const sec = e.target.closest('[data-apsec]');
-  if (sec) { go('settings'); const c = $(sec.dataset.apsec === 'sPeers' && !$('sPeers').hidden ? 'sPeers' : 'sAps'); c.scrollIntoView({ block: 'start' }); (c.querySelector('h2') || c).setAttribute('tabindex', '-1'); (c.querySelector('h2') || c).focus({ preventScroll: true }); }
+  if (sec) { if (sec.dataset.apsec !== 'sPeers') return go('aps');
+    go('settings'); if ($('sPeers').hidden) return go('aps');   // (Settings draws Other lookouts as it opens)
+    const c = $('sPeers'); c.scrollIntoView({ block: 'start' }); (c.querySelector('h2') || c).setAttribute('tabindex', '-1'); (c.querySelector('h2') || c).focus({ preventScroll: true }); }
 });
-document.addEventListener('keydown', e => { if ((e.key === 'Enter' || e.key === ' ') && e.target.matches && e.target.matches('g[data-apsec]')) { e.preventDefault(); e.target.dispatchEvent(new MouseEvent('click', { bubbles: true })); } });
-/* Show which devices are on it, two ways (apsCur.via):
-   ubus: the router makes a sign-in that can only read the list of connected devices (a background job makes its
-     password's hash, so it may take a few seconds) and the owner runs the command it gives on the access point;
-   lookout: the router makes a pairing code (op=ap_pair) and the command installs lookout on the access point, which
-     then keeps its devices, wired ports and joins and leaves for this router to read.
-   Then Check asks the access point once (op=ap_check, with the way) and says what it answered. modes: setup (the
-   command), manage (one already sharing: check again, the command again, stop), removed (the command that takes the
-   sign-in or lookout's pairing off it) */
-const apsDlg = $('apsDlg'), APS_COPY = 'Run this once on the access point, over SSH. It adds a sign-in that can only read the list of connected devices. It cannot change settings or read Wi-Fi passwords.';
-const APS_LK = 'Run this once on the access point, over SSH. It installs lookout there, or uses the one it has, and pairs it with this router. lookout then also sees its wired ports and the exact time a device moves to or from it.';
-const APS_NEXT = 'When it prints “lookout: access point ready”, press Check.';
-// (installing lookout: what it needs, and whether its last known specs say it fits: PM.apMethods / PM.apCanHost)
-const apsVia = v => { apsCur.via = v; $('apsVia').querySelectorAll('button').forEach(b => { const on = b.dataset.via === v; b.classList.toggle('on', on); b.setAttribute('aria-pressed', on); });
-  $('apsB').textContent = v === 'lookout' ? `${APS_LK} ${PM.apMethods(apsCur.n).lookout.need}` : APS_COPY; };
-const apsFits = c => c.via !== 'lookout' || PM.apCanHost(c.n).ok !== false;
-const APS_ERR = { setup: 'Run the setup command on it first.', cannot_host: 'Its storage or memory is too small for lookout. Read its device list instead.', ap_mode: 'Only the main router can do this.', gone: AP_ERR.gone, mac: 'lookout needs its hardware address for this. Remove it and add it again by picking it from the devices.' };
-let apsCur = null;
-const apsRes = (k, t) => { const el = $('apsRes'); el.hidden = !t; el.innerHTML = t ? `<span class="itx">${gl(k)}<span>${esc(t)}</span></span>` : ''; };
-const apsCmd = (t, wait) => { $('apsCmdW').hidden = !t && !wait; $('apsCmd').textContent = t || wait || ''; $('apsCmd').classList.toggle('wait', !t); $('apsCopy').disabled = !t; apsCur.cmd = t || ''; };
-async function apsOpen(n, mode, removal) {
-  if (!apsDlg.showModal) return toast('This browser cannot open the form. Update it to set this up.', 'bad');
-  const id = n.ap_id; apsCur = { id, n, name: n.name, mode, via: n.via === 'lookout' || n.source === 'feed' ? 'lookout' : 'ubus', back: document.querySelector(`#aList [data-aset="${id}"]`) };
-  // (the two ways stay on offer while it shares its devices: picking the other one makes its command)
-  $('apsVia').hidden = mode === 'removed'; if (mode === 'manage') apsVia(apsCur.via);
-  $('apsStop').hidden = mode !== 'manage'; $('apsAgain').hidden = mode !== 'manage'; $('apsOk').hidden = mode === 'removed'; $('apsOk').textContent = mode === 'manage' ? 'Check again' : 'Check';
-  $('apsX').textContent = mode === 'removed' ? 'Done' : 'Close'; $('apsNext').hidden = mode !== 'setup';
-  apsRes('', ''); apsCmd('');
-  if (mode === 'removed') {
-    const lk = /feeder off/.test(removal || '');
-    $('apsT').textContent = lk ? `Unpair ${n.name}` : `Take lookout's sign-in off ${n.name}`;
-    $('apsB').textContent = lk ? 'lookout no longer reads its devices. To stop lookout on the access point sharing them, run this on it over SSH.'
-      : 'lookout no longer asks it for its devices. To remove the sign-in from the access point too, run this on it over SSH.';
-    apsCmd(removal); apsDlg.showModal(); return $('apsCopy').focus();
-  }
-  if (mode === 'manage') {
-    $('apsT').textContent = `Devices on ${n.name}`;
-    $('apsB').textContent = apsCur.via === 'lookout' ? 'lookout runs on it and keeps its devices, wired ports and joins and leaves. This router reads them every few seconds while this page is open.'
-      : 'lookout asks it for its list of connected devices every few seconds while this page is open.';
-    $('apsAgain').textContent = apsCur.via === 'lookout' ? 'Connect again' : 'Set up again';
-    const f = PM.apFeed(n); apsRes(f.k, f.t); apsDlg.showModal(); return $('apsOk').focus();
-  }
-  $('apsT').textContent = `Show which devices are on ${n.name}`; apsVia(apsCur.via);
-  $('apsNext').textContent = APS_NEXT;
-  apsDlg.showModal(); return apsSetup();
-}
-// renew (Connect again): a new pairing code, the old one stops working. Installing lookout where its specs say it cannot
-// fit makes no command: the sentence says why.
-async function apsSetup(renew) {
-  const c = apsCur; apsRes('', '');
-  if (!apsFits(c)) { apsCmd(''); $('apsNext').hidden = true; return apsRes('slow', `${PM.apCanHost(c.n).why} Read its device list instead.`); }
-  $('apsNext').hidden = false; apsCmd('', c.via === 'lookout' ? 'Making a pairing code…' : 'Making a sign-in for it…'); $('apsOk').disabled = true;
-  try { const r = await call('x', c.via === 'lookout' ? 'ap_pair' : 'ap_setup', c.via === 'lookout' && renew ? { id: c.id, renew: true } : { id: c.id }); if (apsCur !== c) return; apsCmd(r.command || ''); $('apsCopy').focus(); }
-  catch (f) { if (apsCur !== c) return; apsCmd(''); apsRes('drop', `Couldn't make it. ${f && f.code === 'cannot_host' && PM.apCanHost(c.n).ok === false ? PM.apCanHost(c.n).why + ' Read its device list instead.' : APS_ERR[f && f.code] || say(f) || 'Try again.'}`); }
-  finally { if (apsCur === c) $('apsOk').disabled = false; }
-}
-async function apsCheck() {
-  const c = apsCur, ok = $('apsOk'); ok.disabled = true; apsRes('off', 'Asking it…');
-  try {
-    const r = await call('x', 'ap_check', { id: c.id, via: c.via }), asked = (r && r.asked) || Math.floor(nowS()), t0 = Date.now();
-    // the answer: the poll that began after this Check (nodes[].checked, the start of the round it asked for) has landed; the page refreshes every 2 s
-    while (apsCur === c && Date.now() - t0 < 30000) {
-      await new Promise(res => setTimeout(res, 1000));
-      const n = D.aps.find(x => x.ap_id === c.id);
-      if (n && PM.apShares(n) && n.checked != null && n.checked >= asked && n.state !== 'unknown') { const f = PM.apFeed(n); apsRes(f.k, f.t); return; }
-    }
-    if (apsCur === c) apsRes('slow', 'No answer yet. lookout keeps asking, and this list shows the result within a minute.');
-  } catch (f) { if (apsCur === c) apsRes('drop', APS_ERR[f && f.code] || say(f) || "That didn't work."); }
-  finally { if (apsCur === c) ok.disabled = false; }
-}
-async function apsStop() {
-  const c = apsCur; if (!c) return;
-  try { const r = await call('x', 'ap_unlink', { id: c.id }); toast(`lookout no longer asks ${c.name} for its devices`); drawApSettings();
-    if (r && r.removal) { apsDlg.close(); apsOpen({ ap_id: c.id, name: c.name }, 'removed', r.removal); } else apsClose(); }
-  catch (f) { apsRes('drop', APS_ERR[f && f.code] || say(f) || "That didn't work."); }
-}
-function apsClose() { if (apsDlg.open) apsDlg.close(); const b = apsCur && apsCur.back; apsCur = null; (b && b.isConnected ? b : $('apAdd'))?.focus(); }
-$('apsX').addEventListener('click', apsClose);
-$('apsOk').addEventListener('click', apsCheck);
-$('apsStop').addEventListener('click', apsStop);
-// manage -> setup: the command again (again: the same way), or the other way's command (picked in #apsVia)
-const apsToSetup = again => { const c = apsCur; c.mode = 'setup'; $('apsStop').hidden = $('apsAgain').hidden = true; $('apsOk').textContent = 'Check';
-  $('apsT').textContent = !again ? `Show which devices are on ${c.name}` : c.via === 'lookout' ? `Connect ${c.name} again` : `Set up ${c.name} again`;
-  $('apsNext').textContent = APS_NEXT; $('apsNext').hidden = false; };
-$('apsAgain').addEventListener('click', () => { const c = apsCur; apsToSetup(true);
-  $('apsB').textContent = c.via === 'lookout' ? `${APS_LK} It makes a new pairing code: the old one stops working.` : APS_COPY + ' Run it again after a firmware upgrade too: the password stays the same.';
-  apsSetup(c.via === 'lookout'); });
-// the way it shares its devices: each choice makes its own command (from manage too, which then becomes setup)
-$('apsVia').addEventListener('click', e => { const b = e.target.closest('button[data-via]'); if (!b || !apsCur || apsCur.mode === 'removed' || b.dataset.via === apsCur.via) return;
-  if (apsCur.mode === 'manage') apsToSetup(false);
-  apsVia(b.dataset.via); apsSetup(); });
-$('apsCopy').addEventListener('click', () => apsCur && apsCur.cmd && copyText(apsCur.cmd, 'Command copied'));
-apsDlg.addEventListener('cancel', e => { e.preventDefault(); apsClose(); });
-apsDlg.addEventListener('mousedown', e => { if (e.target === apsDlg) apsClose(); });
+document.addEventListener('keydown', e => { if ((e.key === 'Enter' || e.key === ' ') && e.target.matches && e.target.matches('g[data-apsec], g[data-apgo], li[data-apgo]')) { e.preventDefault(); e.target.dispatchEvent(new MouseEvent('click', { bubbles: true })); } });
 // a name cut to its lines gets its whole self as a tooltip; one shown whole gets none (a screen reader would read it twice)
 function clampTitles(root, sel) { root.querySelectorAll(sel).forEach(el => { if (el.scrollHeight > el.clientHeight + 1 || el.scrollWidth > el.clientWidth + 1) el.title = el.textContent; else el.removeAttribute('title'); }); }
 document.addEventListener('click', e => {
@@ -1717,7 +1539,7 @@ function fkey(el) {
 const keep = fn => { const k = fkey(document.activeElement); fn(); if (k && (!document.activeElement || document.activeElement === document.body)) document.querySelector(k)?.focus({ preventScroll: true }); };
 function render() {
   setOn('.rail button[data-view]', b => b.dataset.view === ({ wifi: 'radios', channels: 'radios', sync: 'settings', remote: 'settings' }[S.view] || S.view));
-  { const inMore = ['map', 'topo', 'flows', 'logs', 'settings', 'sync', 'remote'].includes(S.view), on = inMore && document.querySelector('.rail button.on[data-view] span');
+  { const inMore = ['map', 'topo', 'aps', 'flows', 'logs', 'settings', 'sync', 'remote'].includes(S.view), on = inMore && document.querySelector('.rail button.on[data-view] span');
     $('navMore').classList.toggle('on', inMore); $('navMore').querySelector('span').textContent = on ? on.textContent : 'More'; }   // New design, phone: More names the page you're on
   document.querySelectorAll('.rail button[data-view]').forEach(b => { b.removeAttribute('aria-pressed'); if (b.classList.contains('on')) b.setAttribute('aria-current', 'page'); else b.removeAttribute('aria-current'); });
   document.querySelectorAll('.view').forEach(v => v.classList.toggle('on', v.id === 'v-' + S.view));
@@ -1725,13 +1547,15 @@ function render() {
   drawBrand();
   // a section this router can't fill stays reachable (it says why) but its button is greyed
   const NEED = { radios: 'wifi', wifi: 'wifi', channels: 'wifi', flows: 'flows', map: 'geo' };
+  // (a router with no Wi-Fi of its own whose access points share theirs keeps its Wi-Fi pages: they say so)
+  const can = f => f === 'wifi' ? wifiAny() : D.has(f);
   // …except on an access point: the pages only the main router can fill are not in its menu at all
-  if (NEED[S.view] && apOff(NEED[S.view])) { S.view = 'dash'; return render(); }
-  document.querySelectorAll('.rail button[data-view]').forEach(b => { const f = NEED[b.dataset.view], off = !!f && !D.has(f); b.classList.toggle('off', off); b.hidden = !!f && apOff(f);
+  if ((NEED[S.view] && apOff(NEED[S.view])) || (S.view === 'aps' && D.ap)) { S.view = 'dash'; S.ap = null; return render(); }
+  document.querySelectorAll('.rail button[data-view]').forEach(b => { const f = NEED[b.dataset.view], off = !!f && !can(f); b.classList.toggle('off', off); b.hidden = (!!f && apOff(f)) || (b.dataset.view === 'aps' && D.ap);
     b.dataset.tip = b.getAttribute('aria-label') + (off ? ' (not available here)' : ''); });
   drawBanner();
   if (S.view !== 'settings') peerReset();   // Settings left: Other lookouts takes its order again
-  keep({ dash: drawDash, clients: () => { drawFilters(); drawList(); drawDetail(); }, topo: drawTopo, radios: drawRadios, flows: drawFlows, logs: () => { drawEvents(); drawDays(); }, settings: drawSettings, ins: () => window.LK_INS && window.LK_INS.draw(), map: () => window.LK_MAP && window.LK_MAP.draw(), wifi: () => window.LK_WIFI && window.LK_WIFI.draw(), channels: () => window.LK_CHAN && window.LK_CHAN.draw(), sync: () => window.LK_SYNC && window.LK_SYNC.draw(), remote: () => window.LK_REMOTE && window.LK_REMOTE.draw() }[S.view]);
+  keep({ dash: drawDash, clients: () => { drawFilters(); drawList(); drawDetail(); }, topo: drawTopo, radios: drawRadios, flows: drawFlows, logs: () => { drawEvents(); drawDays(); }, settings: drawSettings, aps: () => window.LK_APS && window.LK_APS.draw(), ins: () => window.LK_INS && window.LK_INS.draw(), map: () => window.LK_MAP && window.LK_MAP.draw(), wifi: () => window.LK_WIFI && window.LK_WIFI.draw(), channels: () => window.LK_CHAN && window.LK_CHAN.draw(), sync: () => window.LK_SYNC && window.LK_SYNC.draw(), remote: () => window.LK_REMOTE && window.LK_REMOTE.draw() }[S.view]);
 }
 /* ---------- health banner: state.health[] (regressions since setup, plan 16.8). Dismissed items stay hidden until they clear and come back. ---------- */
 const HB = (() => { try { return JSON.parse(localStorage.getItem('lookout_health') || '{}'); } catch (e) { return {}; } })();
@@ -1752,13 +1576,17 @@ function peerHint() {
     <span class="hbb"><button class="btn2 ghost" data-apsec="sPeers" data-phint aria-label="Review other lookouts">Review</button><button class="icbtn" data-phint aria-label="Dismiss"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 6l12 12M18 6 6 18"/></svg></button></span></div>`;
 }
 document.addEventListener('click', e => { if (e.target.closest && e.target.closest('[data-phint]')) { peerHintDone(); drawBanner(); } });
+/* ap_down and ap_feed: Fix opens the Access points page, on the one access point when only one is in trouble */
+const AP_BANNER = ['ap_down', 'ap_feed'], AP_FEED_BAD = ['auth', 'unsupported', 'https_only', 'old'];
+const apFixId = id => { const l = D.aps.filter(n => n.ap_id && (id === 'ap_down' ? n.state === 'down' : PM.apShares(n) && AP_FEED_BAD.includes(n.state))); return l.length === 1 ? l[0].id : ''; };
 function drawBanner() {
   const live = D.health, ids = new Set(live.map(h => h.id));
   Object.keys(HB).forEach(k => { if (!ids.has(k)) delete HB[k]; });
-  const show = live.filter(h => HB[h.id] !== (h.since || 0)), el = $('hBanner'), ph = peerHint();
+  // (the Access points page says the same in its own header and rows: no banner there for them)
+  const show = live.filter(h => HB[h.id] !== (h.since || 0) && !(S.view === 'aps' && AP_BANNER.includes(h.id))), el = $('hBanner'), ph = peerHint();
   el.hidden = !show.length && !ph;
   put(el, ph + show.map(h => `<div class="inset xr act hb lv-${h.level === 'error' ? 'err' : h.level === 'info' ? 'info' : 'warn'}" role="status">${SI(h.level === 'error' ? 'drop' : h.level === 'info' ? 'ok' : 'slow')}<div><b><span class="sr">${h.level === 'error' ? 'Problem' : 'Note'}: </span>${esc(h.text)}</b></div>
-    <span class="hbb">${['ap_down', 'ap_feed'].includes(h.id) ? `<button class="btn2 ghost" data-apsec="${h.id === 'ap_down' ? PM.apFix(D.nodes) : 'sAps'}" data-tip="${esc(h.fix || '')}">Fix</button>` : hview(h) ? `<button class="btn2 ghost" data-go="${hview(h)}" data-tip="${esc(h.fix || '')}">Fix</button>` : hstep(h) ? `<a class="btn2 ghost" href="setup.html#step=${hstep(h)}" data-tip="${esc(h.fix || 'Open the setup step for this')}">Fix</a>` : h.fix ? `<button class="btn2 ghost" data-go="settings" data-tip="${esc(h.fix)}">Fix</button>` : ''}<button class="icbtn" data-hdis="${esc(h.id)}" aria-label="Dismiss"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 6l12 12M18 6 6 18"/></svg></button></span></div>`).join(''));
+    <span class="hbb">${AP_BANNER.includes(h.id) ? (h.id === 'ap_down' && PM.apFix(D.nodes) === 'sPeers' ? `<button class="btn2 ghost" data-apsec="sPeers" data-tip="${esc(h.fix || '')}">Fix</button>` : `<button class="btn2 ghost" data-apgo="${esc(apFixId(h.id))}" data-tip="${esc(h.fix || '')}">Fix</button>`) : hview(h) ? `<button class="btn2 ghost" data-go="${hview(h)}" data-tip="${esc(h.fix || '')}">Fix</button>` : hstep(h) ? `<a class="btn2 ghost" href="setup.html#step=${hstep(h)}" data-tip="${esc(h.fix || 'Open the setup step for this')}">Fix</a>` : h.fix ? `<button class="btn2 ghost" data-go="settings" data-tip="${esc(h.fix)}">Fix</button>` : ''}<button class="icbtn" data-hdis="${esc(h.id)}" aria-label="Dismiss"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 6l12 12M18 6 6 18"/></svg></button></span></div>`).join(''));
 }
 /* ---------- routes: Home is the bare address (/), every other page has its own (/devices, /settings, ...), so the browser's back and
    forward, the mouse back button and back gestures move between pages. The open device rides in
@@ -1767,14 +1595,15 @@ function drawBanner() {
    '+' when a device was open), so the in-page back buttons step back through history instead of piling
    up new entries. The web server answers a page address with index.html (uhttpd -E, packaging/values.conf;
    router/httpd.lua; dev/mock.py), and index.html sends /devices/ and deeper addresses back to /devices. ---------- */
-const SLUG = { dash: '', ins: 'insights', map: 'map', wifi: 'wifi', channels: 'channels', topo: 'topology', radios: 'radios', clients: 'devices', flows: 'live', logs: 'logs', settings: 'settings', sync: 'sync', remote: 'remote' };
+const SLUG = { dash: '', ins: 'insights', map: 'map', wifi: 'wifi', channels: 'channels', topo: 'topology', radios: 'radios', aps: 'access-points', clients: 'devices', flows: 'live', logs: 'logs', settings: 'settings', sync: 'sync', remote: 'remote' };
 const BYSLUG = { ...Object.fromEntries(Object.entries(SLUG).map(([v, s]) => [s, v])), home: 'dash', 'index.html': 'dash' };   // /home and /index.html are Home too
 // the page is the address's last part; what comes before it is where the dashboard lives (/ on a router)
 const BASE = location.pathname.replace(/[^/]*$/, '');
 const routeView = () => location.pathname.startsWith(BASE) ? BYSLUG[location.pathname.slice(BASE.length)] : undefined;
 const routeURL = view => BASE + SLUG[view] + location.search;
-const here = () => S.view + (S.view === 'clients' && S.md ? '+' : '');
-const entry = (from, top) => ({ lk: 1, view: S.view, sel: S.view === 'clients' ? S.sel : null, md: S.view === 'clients' && S.md, from, top });
+const here = () => S.view + ((S.view === 'clients' && S.md) || (S.view === 'aps' && S.ap) ? '+' : '');
+// (an access point's page rides in history.state like a device's: ap, its node id)
+const entry = (from, top) => ({ lk: 1, view: S.view, sel: S.view === 'clients' ? S.sel : null, md: S.view === 'clients' && S.md, ap: S.view === 'aps' ? S.ap : null, from, top });
 // leaving a page: write its scroll position into its entry, then add the new page's entry
 function record(push, from) {
   const url = routeURL(S.view) + (push ? '' : location.hash), st = history.state && history.state.lk ? history.state : null;
@@ -1784,9 +1613,10 @@ function record(push, from) {
 const remember = () => { if (history.state && history.state.lk) history.replaceState({ ...history.state, top: $('main').scrollTop }, ''); };
 let listTop = 0;
 const go = (view, mac) => {
-  const from = here(), push = view !== S.view || !!mac !== S.md || (!!mac && mac !== S.sel);
+  const ap = view === 'aps' ? mac || null : null; if (view === 'aps') mac = undefined;   // go('aps', id): an access point's page
+  const from = here(), push = view !== S.view || !!mac !== S.md || (!!mac && mac !== S.sel) || ap !== (S.view === 'aps' ? S.ap : null);
   if (push) remember();
-  S.view = view; S.fopen = false; S.md = !!mac; if (mac) S.sel = mac; render(); $('main').scrollTop = 0; $('detail').scrollTop = 0;
+  S.view = view; S.ap = ap; S.fopen = false; S.md = !!mac; if (mac) S.sel = mac; render(); $('main').scrollTop = 0; $('detail').scrollTop = 0;
   record(push, from);
   if (view === 'clients' && mac) document.querySelector('#clist li.sel')?.scrollIntoView({ block: 'nearest' });
 };
@@ -1802,7 +1632,7 @@ addEventListener('popstate', e => {
   if (!view || !VIEWS.includes(view)) return record(false);   // an address no page owns: show it as the page on screen
   if (dlg.open) fin(null); setMore(false);
   const closing = S.view === 'clients' && S.md && !(st && st.md);
-  S.view = view; S.fopen = false; S.md = !!(st && st.md); if (S.md && st.sel) S.sel = st.sel; render();   // back to the list keeps the last device marked
+  S.view = view; S.ap = view === 'aps' && st && st.ap || null; S.fopen = false; S.md = !!(st && st.md); if (S.md && st.sel) S.sel = st.sel; render();   // back to the list keeps the last device marked
   if (!st) record(false);   // a fragment typed after the address: give the entry the page's state
   $('main').scrollTop = st ? st.top || 0 : 0; $('detail').scrollTop = 0;
   if (closing) (document.querySelector('#clist li.sel') || $('q')).focus({ preventScroll: true });
@@ -1813,7 +1643,7 @@ async function act(kind) {
   const d = D.byMac[S.sel]; if (!d) return;
   const mac = d.mac, back = k => document.querySelector(`#detail [data-act="${k}"]`)?.focus();
   if (kind === 'apmark') { if (d.me) return; if (d.blocked) return toast(AP_BLOCKED, 'bad');
-    return apOpen({ mac, name: d.name || d._c.label, back: () => back(kind) }); }
+    return window.LK_APS && window.LK_APS.add({ mac, name: d.name || d._c.label, back: () => back(kind) }); }
   try {
     if (kind === 'rename') {
       let n = await ask({ title: `Rename ${d._c.label}`, body: `${mac}${d.ip ? ' · ' + d.ip : ''}. Leave empty to go back to the automatic name.`, input: true, label: 'Device name', hint: d.host || d._c.label, value: d.name || '', ok: 'Save' });
@@ -1944,7 +1774,10 @@ if (document.fonts && document.fonts.ready) document.fonts.ready.then(() => { if
 const boxed = t => !(D && D.ap) ? t : String(t)
   .replace(/\b(this|the|your|This|The|Your) router\b/g, '$1 access point')
   .replace(/\bRouter (?=load\b|events\b)/g, 'Access point ').replace(/\bdashboard and router\b/g, 'dashboard and access point');
-window.LK = { ask, appTile, svgI, devIcon, D: () => D, box: () => D ? BOX() : 'router', Box: () => D ? Box() : 'Router', boxed, isp: () => D && D.isp, homeCC: () => D && D.wan && D.wan.home_cc, logsFilter: null, chanBand: null,
+// the Access points page (aps.js): its place in the history (go('aps', id), back), and the shared helpers it draws with
+const apKit = { go, back, cur: () => S.view === 'aps' ? S.ap : null, view: () => S.view, refresh: () => poll(), gl, clk, durH, dayName, dbm, sigSt, sigPos, mbps, mbpsOr, nodeNm, andList, failed,
+  brandSvg, BRAND, SIG_GOOD, clampTitles, nowS, Box: () => Box(), BOX: () => BOX(), AP_BLOCKED, ownName: () => ownName() };
+window.LK = { ask, appTile, svgI, devIcon, D: () => D, ap: apKit, box: () => D ? BOX() : 'router', Box: () => D ? Box() : 'Router', boxed, isp: () => D && D.isp, homeCC: () => D && D.wan && D.wan.home_cc, logsFilter: null, chanBand: null,
   menus: { nodes: nodeMenu, day: () => D.days.slice().reverse().map(d => ({ t: dayName(d), on: d === dayPick, go: () => setDay(d) })),
     evmore: () => [{ t: LG.f === 'all' && !LG.q.trim() ? 'Download events (CSV)' : `Download these ${evShown().length} (CSV)`, go: evDownload },
       { t: 'Copy as text', go: () => copyText(evShown().map(evText).join('\n'), `${plural(evShown().length, 'event')} copied`) }],
@@ -1960,7 +1793,7 @@ function feederPage(main, port) {
 // the address picks the page (an address no page owns shows Home and becomes /); on a reload history.state
 // still holds the open device. A fragment (#setup=<code> for the wizard) stays for the code below.
 { const v = routeView() || 'dash', st = history.state && history.state.lk && history.state.view === v ? history.state : null;
-  S.view = v; if (st) { if (st.sel) S.sel = st.sel; S.md = !!st.md; } record(false); }
+  S.view = v; if (st) { if (st.sel) S.sel = st.sel; S.md = !!st.md; if (v === 'aps') S.ap = st.ap || null; } record(false); }
 kitTheme(root.dataset.theme, false); setRedact(root.classList.contains('redact')); apFirstPaint(); render();
 // first run (plan 16.2): until setup is complete the dashboard is the wizard; #setup=<code> (installer
 // or the LuCI hand-off during setup) goes along. Otherwise poll, unless a LuCI hand-off (#luci=) polls

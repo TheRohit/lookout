@@ -255,6 +255,12 @@ joins or leaves it.
   newer than this router's: update that one, a pairing turned down: connect again). Connect again
   makes a new pairing code. Stop showing its devices hands back the command that ends the pairing
   there.
+- Adding an access point (the Access points page) offers "See its devices, wired ports and exact
+  times": a one-line command to run once on the access point over SSH that installs lookout there
+  when it is missing and pairs it with this router. lookout sees by itself when it has run, or says
+  in one sentence what is wrong (lookout not running there, a lookout too old to share its devices:
+  update it, a pairing turned down: connect again). Taking it off hands back the command that ends
+  the pairing there.
 - An access point paired this way runs lookout with no dashboard of its own: it reads its radios,
   Wi-Fi devices, wired ports and system figures, keeps the last 256 joins and leaves in memory, and
   writes nothing to flash but its settings and the pairing. Its page says in one line where its
@@ -306,6 +312,47 @@ leaves it, with nothing installed on it.
   is open, like the polling.
 - State document: `nodes[].live` (`on`, `off`, `needs_permission`), `offline[].left_at` and
   `left_why` (schema 2, additive).
+
+### The Access points page
+
+Access points have a page of their own, between Wi-Fi and Devices (under More on phones), at
+`/access-points`. Settings keeps one row that opens it.
+
+- The list: this router first, then any box that needs attention, then the rest. Each row shows
+  its devices (and how many have a weak signal) and its channels; a box with a problem says it in
+  one sentence with one action: not answering (Check now), not connected yet (Finish connecting),
+  sign-in refused (Connect again), last device list kept, admin page HTTPS only (Install lookout
+  instead), another device at its address (Change address), lookout on it too old (Update it),
+  just checking that it is on, waiting for its first answer. The header names the box that is down.
+- A line above the rows flags boxes that share a channel or overlap: the same channel, wide 5 GHz
+  channels that cover another box's, 2.4 GHz channels closer than 1, 6 and 11. It says which to
+  change and to what.
+- A line suggests a device whose name says it is a router or access point, or another lookout
+  running as an access point, with Add it. A page with none yet explains what adding one gives.
+- Each box has a page (back and forward work): its model, address, uptime, memory and firmware;
+  its devices weakest first with a weak filter; its radios with how busy each channel is; its wired
+  ports when lookout runs on it; today's moves to and from it; its activity from Logs; and how
+  lookout is connected to it. When it is down, the fix comes first and its devices say where they
+  went: on another box now, or offline.
+- Add access point is three steps: pick a device lookout found (or type an address; an address
+  nothing answers at is caught), choose what to see ("See its devices" by default, "See its
+  devices, wired ports and exact times", or "Only know if it is on"), then paste one command.
+  lookout notices by itself when it has run and opens the box's page. A box lookout already pairs
+  with as another lookout needs only a pairing code.
+- Installing lookout on an access point is offered only where it fits: once lookout can read the
+  box, it knows its free storage, and a box without about 2 MB free (one with 8 MB of flash) keeps
+  reading its device list instead, with the reason. A box with room gets one quiet line on its page.
+- Rename, Change address, Check now, Connect again, Open its admin page and Remove are on the box's
+  page. The banners for access points open the box's page and hide while you are on it. Home's
+  access points, Topology and the Wi-Fi page's groups open it too.
+- API: `op=ap_addr` (Change address); `op=ap_pair` takes `update` (the installer runs again).
+  `nodes[]` `flash_avail_kb`, `flash_total_kb` (schema 2, additive).
+- Fixed: a main router with no Wi-Fi of its own whose access points share theirs had its Wi-Fi,
+  Radios and Channels pages greyed out and "Not available". They stay open and say that this
+  router has no Wi-Fi of its own; Wi-Fi radios shows the access points'.
+- Fixed: the Devices filter counted wired devices, and ones whose link is unknown, under "Access
+  point › This router". Only Wi-Fi devices belong to an access point; This router is left out of
+  that filter when it has no Wi-Fi.
 
 ### Fixed
 

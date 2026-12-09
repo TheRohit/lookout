@@ -791,7 +791,7 @@ function M.health()
   table.sort(l)
   local who = #l == 1 and l[1] or #l <= 3 and (table.concat(l, ", ", 1, #l - 1) .. " and " .. l[#l]) or (#l .. " access points")
   return { { id = "ap_feed", level = "warn", text = who .. " stopped sharing which devices " .. (#l == 1 and "are on it." or "are on them."),
-             fix = "Settings › Access points says what each one needs: often the setup command run again after a firmware upgrade." } }
+             fix = "The Access points page says what each one needs: often the setup command run again after a firmware upgrade." } }
 end
 
 function M.init(L, o)

@@ -243,44 +243,7 @@
 [data-redesign] #detail .apmk .linkbtn{color:var(--blue); font-size:inherit; line-height:inherit; padding:0; min-height:32px; height:auto; display:inline-flex; align-items:center; vertical-align:middle}
 @media (max-width:760px){ [data-redesign] #detail .apmk .linkbtn{min-height:36px} }
 [data-redesign] #cardAp li.down .apn b,[data-redesign] #cardAp li.down .sq{color:var(--t3)}
-[data-redesign] #sAps .rows .dm{white-space:normal; display:-webkit-box; -webkit-box-orient:vertical; -webkit-line-clamp:2; line-clamp:2; overflow-wrap:anywhere}
-[data-redesign] #sAps .rows small{overflow-wrap:break-word}
-[data-redesign] #sAps .rows small.ast{color:var(--t2)}
-[data-redesign] #sAps .rows li.quiet .dm,[data-redesign] #sAps .rows li.quiet .sq{color:var(--t3)}
-[data-redesign] #sAps .nw{white-space:nowrap}
-[data-redesign] #sAps .pact{display:flex; flex:none; align-items:center; gap:8px}
-[data-redesign] #sAps .pintro{margin:0; padding:12px 0 0; color:var(--t2)}
-[data-redesign] #sAps .aadd{padding:12px 0 14px}
-[data-redesign] #sAps .rows:not([hidden]) + .aadd{border-top:1px solid var(--hair)}
-@media (max-width:600px){
-  [data-redesign] #sAps .rows > li{flex-wrap:wrap; row-gap:10px}
-  [data-redesign] #sAps .rows .who{flex:1 1 100%}
-  [data-redesign] #sAps .pact{margin-left:44px}
-  [data-redesign] #sAps .aadd .btn2{height:36px}
-}
 [data-redesign] #topo .node.apdown .nt,[data-redesign] #topo .node.apdown .ns{fill:var(--t3)}
-[data-redesign] #apDlg .fl{display:grid; gap:6px; min-width:0}
-[data-redesign] #apDlg .fl > span{color:var(--t2); font-size:var(--fs-cap, 12px); line-height:16px; font-weight:500}
-[data-redesign] #apDlg select.field{appearance:auto; padding:0 8px}
-[data-redesign] #apDlg .field[aria-invalid="true"]{border-color:var(--red)}
-[data-redesign] #apDlg #apErr{margin:0}
-/* Settings › Access points: "Show which devices are on it" under a row's state, and its dialog (the command to run,
-   Copy beside it, what Check heard back) */
-[data-redesign] #sAps .rows .apsl{color:var(--blue); font-size:var(--fs-cap, 12px); line-height:16px; min-height:28px; width:max-content; max-width:100%; text-align:left}
-@media (max-width:760px){ [data-redesign] #sAps .rows .apsl{min-height:36px} }
-[data-redesign] #apsDlg{width:min(560px,calc(100vw - 32px)); --ok:var(--green); --slow:var(--yellow); --drop:var(--red); --off:#A1A1AA}
-:root[data-redesign][data-theme="dark"] #apsDlg{--off:#525252}
-[data-redesign] #apsDlg .apcmd{display:grid; grid-template-columns:minmax(0,1fr) auto; gap:8px; align-items:start}
-[data-redesign] #apsDlg pre{margin:0; padding:8px 12px; border-radius:8px; background:var(--soft); box-shadow:inset 0 0 0 1px var(--line); font:12px/18px var(--mono, ui-monospace, SFMono-Regular, Menlo, monospace); color:var(--t1); white-space:pre-wrap; overflow-wrap:anywhere; max-height:128px; overflow:auto; user-select:all}
-[data-redesign] #apsDlg pre.wait{color:var(--t2); font:inherit; line-height:18px; user-select:none}
-[data-redesign] #apsDlg .apcmd .btn{height:32px; min-width:0}
-[data-redesign] #apsDlg .apsres{color:var(--t1); line-height:18px}
-[data-redesign] #apsDlg .si{width:14px; height:14px; display:block; flex:none}
-[data-redesign] #apsDlg .sr{position:absolute; width:1px; height:1px; overflow:hidden; clip-path:inset(50%); white-space:nowrap}
-[data-redesign] #apsDlg .itx{display:flex; align-items:flex-start} [data-redesign] #apsDlg .itx > .gl{display:inline-flex; flex:none; margin:2px 6px 0 0} [data-redesign] #apsDlg .itx > span{min-width:0}
-[data-redesign] #apsDlg .dlgb{flex-wrap:wrap; align-items:center}
-[data-redesign] #apsDlg .dlgb .grow{flex:1}
-[data-redesign] #apsDlg .dlgb .btn{min-width:0}
 /* Wi-Fi: the access points that share their devices, each one's radios with the devices on each */
 [data-redesign] #v-radios .a-aps{grid-column:1 / -1}
 [data-redesign] #v-radios .apgrid{display:grid; grid-template-columns:repeat(auto-fill,minmax(min(300px,100%),1fr)); gap:var(--s5) var(--s6, 32px)}
@@ -337,7 +300,6 @@
 [data-redesign] #v-radios .rmnone{margin:0}
 [data-redesign] #v-logs .kd.roam i{background:var(--off)}
 /* Show which devices are on it: the way lookout reads them (a device list sign-in, or lookout installed on it) */
-[data-redesign] #apsDlg #apsVia{margin:0 0 12px; width:max-content; max-width:100%}
 /* lookout on an access point paired with its main router (the feeder role): one line, no dashboard */
 [data-redesign] main.feeder{max-width:560px; margin:20vh auto 0; padding:0 16px; font-size:15px; line-height:1.5; color:var(--t1)}
 [data-redesign] main.feeder a{color:var(--blue)}

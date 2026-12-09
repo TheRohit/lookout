@@ -82,7 +82,10 @@ function advice(R) {
 function paint(force) {
   const body = $('wifiBody'); if (!body || !$('v-wifi').classList.contains('on')) return;
   const LD = L.D();
-  if (LD && LD.has && !LD.has('wifi')) { W.sig = 'off'; body.innerHTML = `<div class="wait"><div class="xbig">No Wi-Fi on this ${L.box()}</div><div class="sub">${esc(LD.why('wifi'))}</div></div>`; return; }
+  if (LD && LD.has && !LD.has('wifi')) { W.sig = 'off';
+    // (no Wi-Fi of its own, but access points that share theirs: room coverage is measured on this box's Wi-Fi only)
+    body.innerHTML = (LD.apRadios || []).length ? `<div class="wait"><div class="xbig">This ${L.box()} has no Wi-Fi of its own</div><div class="sub">Room coverage is measured on its own Wi-Fi. Your access points’ devices and their signal are on the <a href="#" data-apgo="">Access points</a> page.</div></div>`
+      : `<div class="wait"><div class="xbig">No Wi-Fi on this ${L.box()}</div><div class="sub">${esc(LD.why('wifi'))}</div></div>`; return; }
   const sta = obj(W.data).sta, R0 = rooms();
   const sig = JSON.stringify([W.at, W.cur, W.meas && W.meas.n, W.adding, W.err, R0.length]);
   if (!force && sig === W.sig) return; W.sig = sig;

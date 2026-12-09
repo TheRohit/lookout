@@ -128,6 +128,8 @@ M.COMMANDS = {
   -- address the owner typed), rename one, or take it off the list
   ap_add = { args = { name = "ap_name", mac = "mac?", addr = "ip4?" } },
   ap_rename = { args = { id = "ap_id", name = "ap_name" } },
+  -- (the Access points page's Change address: the address it is asked at, for one that moved)
+  ap_addr = { args = { id = "ap_id", addr = "ip4" } },
   ap_remove = { args = { id = "ap_id" } },
   -- ... and let one share its station list (apfeed.lua, aps.lua): make its read-only sign-in (the
   -- password hash takes seconds of pure Lua on a slow router: always in its own process, never
@@ -420,6 +422,29 @@ function M.new(ctx)
       return { ok = true, id = a.id, name = a.name }
     end)
   end
+  -- the address an access point is asked at (one that moved): a home network address, not
+  -- another one's; its MAC stays, so the neighbour table can still follow it
+  function H.ap_addr(a)
+    local addr, why = require("lookout.nodes").lan_ok(a.addr, cfg.lan_ip, cfg.lan_mask)
+    if not addr then return nil, why end
+    return locked(function()
+      local S, st, secs = ap_sections()
+      local s = ap_find(secs, a.id)
+      if not s then return nil, "gone" end
+      for _, x in ipairs(secs) do
+        if x ~= s and x.o.address == addr then return nil, "exists" end
+      end
+      local o = {}
+      for k, v in pairs(s.o) do if type(k) == "string" and k:match("^[%w_]+$") and type(v) == "string" and not v:find("['\r\n]") then o[k] = v end end
+      o.id, o.address = a.id, addr
+      local put = pcall(S.put, st, "ap_" .. a.id, "ap", o, s.key, AP_ORDER)
+      if not put then return nil, "busy" end
+      local ok, err = S.commit(st)
+      if not ok then return nil, err end
+      touch()
+      return { ok = true, id = a.id, addr = addr }
+    end)
+  end
   -- an access point's sign-in (apfeed.lua): the password in <pass_dir>/ap-<id>.pass, root's
   -- alone (ap-poll.lua reads nothing else); the page shows the command with its hash only
   local PASS = ctx.pass_dir or cfg.ap_pass_dir or "/etc/lookout"
@@ -590,7 +615,7 @@ function M.new(ctx)
     end
     local code = require("lookout.sync.sha256").hex(tok)
     local ver = (sys.readf(BASE .. "/VERSION") or ""):match("^%s*(%d+%.%d+%.%d+)")
-    local cmd = require("lookout.feedc").setup_command({ code = code, version = ver })
+    local cmd = require("lookout.feedc").setup_command({ code = code, version = ver, update = a.update == true })
     if not cmd then return nil, "failed" end
     return { ok = true, id = a.id, code = code, command = cmd, renewed = a.renew and true or nil }
   end

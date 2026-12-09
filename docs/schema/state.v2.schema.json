@@ -2368,6 +2368,16 @@
           "type": "integer",
           "minimum": 0
         },
+        "flash_avail_kb": {
+          "type": "integer",
+          "minimum": 0,
+          "description": "source ubus or feed: free writable storage, in KB"
+        },
+        "flash_total_kb": {
+          "type": "integer",
+          "minimum": 0,
+          "description": "source ubus or feed: writable storage, in KB"
+        },
         "firmware": {
           "type": "string",
           "description": "source ubus or feed: what its firmware calls itself"

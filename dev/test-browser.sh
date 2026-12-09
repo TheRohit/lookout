@@ -13,8 +13,14 @@
 #     50 moves kept, Show all, a run cut while still switching), one 24-hour chart with a line per
 #     access point and labelled dBm lines, Connectivity logs without the moves, an access point
 #     removed since in a colour of its own, an offline device's card and a one-reading series.
-#   - lookout on the access point (--aps=6 --feeder): a feeder's row and dialog, a lookout too old,
-#     and setting one up the new way (the choice of way, the pairing command, Check).
+#   - The Access points page (--aps=3 --ubus --roams --feeder): the banner's Fix lands on the box's page
+#     (its banner hidden there), a box down (the fix first, where its devices went), the list's order,
+#     header, channel clash and look-alike, a box's page (devices weakest first, the weak filter, room
+#     for lookout), back and forward, wired ports, Add (step 1's errors, an address nobody answers at,
+#     the look-alike connected by itself, Done opens its page, no room: install disabled), Settings'
+#     one row; and the page with none yet (--nodes=2: the lookout found as an access point).
+#   - A main router with no Wi-Fi of its own (--no-wifi --aps=3 --ubus): its Wi-Fi pages stay open and
+#     say so, and the Devices filter counts only Wi-Fi devices under an access point.
 #     sh dev/test-browser.sh          (skipped when agent-browser is not installed)
 set -u
 cd "$(dirname "$0")/.." || exit 1
@@ -48,6 +54,8 @@ capture() {
   js "(async () => document.getElementById('toast').textContent + ' | ' + (await fetch('api/x?op=pcap&mac=$1')).status)()"
 }
 errs() { js "JSON.stringify(window.__errs)"; }
+# wait until a page condition holds (up to N quarter seconds, default 80): the mock answers a first ping after 4 s
+until_js() { i=0; while [ $i -lt "${2:-80}" ]; do [ "$(js "$1")" = true ] && return 0; ab wait 250 >/dev/null; i=$((i + 1)); done; return 1; }
 trap 'stop; ab close >/dev/null 2>&1' EXIT
 
 echo "test-browser: every network (--vlans)"
@@ -139,26 +147,75 @@ else
 fi
 check "no page errors" "$(errs)" '"[]"'
 
-echo "test-browser: lookout on the access point (--aps=6 --feeder)"
-start --aps=6 --feeder
-js "document.querySelector('button[data-view=\"settings\"]').click()" >/dev/null; ab wait 700 >/dev/null
-check "a feeder's row: connected, like one read over its admin page" "$(js "document.querySelectorAll('#aList > li .ast > span:last-child')[1].textContent.startsWith('Connected')")" true
-check "a lookout too old: one sentence, update it or read its list" "$(js "document.querySelectorAll('#aList > li .ast > span:last-child')[4].textContent")" '"Its lookout is too old to share its devices. Run the command on it again: it updates lookout there. Or read its device list instead."'
-js "document.querySelector('#aList [data-aset=\"5ea1ab01\"]').click()" >/dev/null; ab wait 400 >/dev/null
-check "a feeder's dialog: both ways on offer (its own picked), Connect again" "$(js "[document.getElementById('apsVia').hidden, document.querySelector('#apsVia .on').dataset.via, document.getElementById('apsAgain').textContent, /lookout runs on it/.test(document.getElementById('apsB').textContent)].join()")" '"false,lookout,Connect again,true"'
-js "document.getElementById('apsAgain').click()" >/dev/null; ab wait 600 >/dev/null
-check "Connect again: a new pairing code, the old one stops working" "$(js "[/new pairing code/.test(document.getElementById('apsB').textContent), /feeder [0-9a-f]{64} \\)$/.test(document.getElementById('apsCmd').textContent)].join()")" '"true,true"'
-js "document.getElementById('apsX').click()" >/dev/null; ab wait 300 >/dev/null
-js "document.querySelector('#aList [data-aset=\"5ea1ab00\"]').click()" >/dev/null; ab wait 400 >/dev/null
-js "document.getElementById('apsStop').click()" >/dev/null; ab wait 600 >/dev/null
-# (the list shows the stop once the page has read the state again: it reads every 2 s)
-js "document.getElementById('apsX').click()" >/dev/null; ab wait 2500 >/dev/null
-js "document.querySelector('#aList [data-aset=\"5ea1ab00\"]').click()" >/dev/null; ab wait 1500 >/dev/null
-check "set up: two ways, the device list first" "$(js "[document.getElementById('apsVia').hidden, document.querySelector('#apsVia .on').dataset.via, /rpcd/.test(document.getElementById('apsCmd').textContent)].join()")" '"false,ubus,true"'
-js "document.querySelector('#apsVia [data-via=\"lookout\"]').click()" >/dev/null; ab wait 600 >/dev/null
-check "Install lookout on it: the pairing command" "$(js "[document.querySelector('#apsVia [data-via=\"lookout\"]').getAttribute('aria-pressed'), / feeder [0-9a-f]{64} \)$/.test(document.getElementById('apsCmd').textContent), /about 2 MB of free storage/.test(document.getElementById('apsB').textContent)].join()")" '"true,true,true"'
-js "document.getElementById('apsOk').click()" >/dev/null; ab wait 6000 >/dev/null
-check "Check: connected the new way" "$(js "document.querySelector('#apsRes .itx > span:last-child').textContent.replace(/ · .*/, '')")" '"Connected"'
+echo "test-browser: the Access points page (--aps=3 --ubus --roams --feeder)"
+start --aps=3 --ubus --roams --feeder
+js "document.querySelector('button[data-view=\"dash\"]').click()" >/dev/null; ab wait 700 >/dev/null
+js "document.querySelector('#hBanner [data-apgo]').click()" >/dev/null; ab wait 900 >/dev/null
+check "the banner's Fix opens the page of the one not answering, and its banner hides there" \
+  "$(js "[location.pathname, document.querySelector('#v-aps h1').textContent, !!document.querySelector('#hBanner [data-apgo]'), document.querySelector('#v-aps .state').className].join()")" '"/access-points,Garden office,false,state drop"'
+check "a box down: the fix comes first, and where its devices went" \
+  "$(js "[document.querySelector('#v-aps .dgrid').classList.contains('brk'), document.querySelector('#v-aps .dside h2').textContent, [...document.querySelectorAll('#v-aps .wl li')].map(l => l.lastElementChild.textContent).join('/')].join()")" '"true,Connection,Now on Upstairs/Offline/Offline"'
+js "document.querySelector('#v-aps [data-apact=\"back\"]').click()" >/dev/null; ab wait 700 >/dev/null
+check "the list: this router first, the one needing attention, then the rest by name" "$(js "[...document.querySelectorAll('#v-aps .apt .row')].map(r => r.dataset.row).join()")" '"self,5ea1ab02,5ea1ab01,5ea1ab00"'
+check "the header names the broken box; a channel clash and a look-alike above the rows" \
+  "$(js "[document.querySelector('#v-aps .th .hx').textContent, document.querySelector('#v-aps .chl .bd').textContent, document.querySelectorAll('#v-aps .chl .cm.f').length, /Archer A7/.test(document.querySelector('#v-aps .sugg').textContent)].join()")" '"Problem: Garden office is not answering,5 GHz,2,true"'
+js "document.querySelector('#v-aps [data-apopen=\"5ea1ab00\"]').click()" >/dev/null; ab wait 700 >/dev/null
+check "a box's page: its devices weakest first, radios, moves, activity, connection" \
+  "$(js "[document.querySelector('#v-aps h1').textContent, (s => s.every((v, i) => !i || v >= s[i - 1]))([...document.querySelectorAll('#v-aps .dtab .dr .sg .n')].map(e => parseInt(e.textContent.replace('−', '-')))), [...document.querySelectorAll('#v-aps .card2 h2')].map(h => h.textContent.replace(/ on .*/, '')).join('/')].join()")" \
+  '"Upstairs,true,Devices/Radios/Moves today/Activity/Connection"'
+js "document.querySelector('#v-aps [data-apact=\"weak\"]').click()" >/dev/null; ab wait 300 >/dev/null
+check "the weak filter shows only the weak ones" "$(js "[document.querySelector('#v-aps [data-apact=\"weak\"]').getAttribute('aria-pressed'), document.querySelectorAll('#v-aps .dtab .dr').length, document.querySelector('#v-aps [data-apact=\"weak\"]').textContent].join()")" '"true,2,2 weak"'
+check "room for lookout: one quiet suggestion in Connection" "$(js "[document.querySelectorAll('#v-aps .sugg2').length, /Has room for lookout/.test(document.querySelector('#v-aps .sugg2').textContent)].join()")" '"1,true"'
+js "history.back()" >/dev/null; ab wait 700 >/dev/null
+check "back: the list" "$(js "[!!document.querySelector('#v-aps .apt'), !!document.querySelector('#v-aps h1')].join()")" '"true,false"'
+js "history.forward()" >/dev/null; ab wait 700 >/dev/null
+check "forward: the box's page again" "$(js "document.querySelector('#v-aps h1').textContent")" '"Upstairs"'
+js "LK.ap.go('aps', '5ea1ab01')" >/dev/null; ab wait 700 >/dev/null
+check "lookout on it: its wired ports, the one to this router first" "$(js "[...document.querySelectorAll('#v-aps .ports .pr .pn')].map(e => e.textContent).join('/')")" '"LAN 1 (to this router)/LAN 2/LAN 3/LAN 4"'
+js "LK.ap.go('aps')" >/dev/null; ab wait 600 >/dev/null
+# Add: the errors of step 1, an address nobody answers at, then the look-alike, connected
+js "document.querySelector('#v-aps [data-apact=\"add\"]').click()" >/dev/null; ab wait 400 >/dev/null
+js "document.querySelector('#addDlg [data-f=\"next1\"]').click()" >/dev/null; ab wait 300 >/dev/null
+check "Add, step 1: nothing picked" "$(js "[document.getElementById('addT').textContent, document.querySelector('#addDlg .res').textContent.trim()].join()")" '"Add access point,Problem: Pick a device or type an address."'
+js "document.querySelector('#addDlg input[value=\"addr\"]').click()" >/dev/null; ab wait 200 >/dev/null
+addr() { js "(() => { const i = document.getElementById('addAddr'); i.value = '$1'; i.dispatchEvent(new Event('input', { bubbles: true })); document.getElementById('addName').value = 'Hall'; document.querySelector('#addDlg [data-f=\"next1\"]').click(); })()" >/dev/null; ab wait "${2:-400}" >/dev/null; js "(document.getElementById('addErrA') || {}).textContent || ''"; }
+check "Add: not a home network address" "$(addr 8.8.8.8)" '"Enter a local network address (10.x, 172.16–31.x or 192.168.x), like 192.168.1.20."'
+check "Add: this router's own address" "$(addr 192.168.1.1)" '"That is this router’s own address."'
+check "Add: an address nobody answers at" "$(addr 192.168.1.99 300 >/dev/null; until_js "!!document.getElementById('addErrA')" >/dev/null; js "(document.getElementById('addErrA') || {}).textContent || ''")" '"Nothing answers at 192.168.1.99. Check the address, and that the box is on."'
+js "document.querySelector('#addDlg input[name=\"dev\"][value=\"9a:31:c2:5e:60:01\"]').click()" >/dev/null; ab wait 200 >/dev/null
+js "document.querySelector('#addDlg [data-f=\"next1\"]').click()" >/dev/null; until_js "document.getElementById('addT').textContent.startsWith('What should')" 
+check "Add, step 2: See its devices by default; installing says lookout checks for room first" \
+  "$(js "[document.getElementById('addT').textContent, document.querySelector('#addDlg input[name=\"how\"]:checked').value, /checks first whether it has room/.test(document.querySelector('#addDlg input[value=\"lookout\"]').closest('.opt').textContent)].join()")" '"What should lookout show about Archer A7?,ubus,true"'
+js "document.querySelector('#addDlg [data-f=\"next2\"]').click()" >/dev/null; until_js "/rpcd/.test(document.getElementById('addCmd').textContent)" 
+check "Add, step 3: the command, Copy, waiting" "$(js "[/rpcd/.test(document.getElementById('addCmd').textContent), document.querySelector('#addDlg [data-f=\"copy\"]').disabled].join()")" '"true,false"'
+until_js "document.getElementById('addT').textContent.endsWith('is connected')"
+check "Add: connected by itself" "$(js "document.getElementById('addT').textContent")" '"Archer A7 is connected"'
+js "document.querySelector('#addDlg [data-f=\"done\"]').click()" >/dev/null; ab wait 900 >/dev/null
+check "Done opens its page" "$(js "[document.querySelector('#v-aps h1').textContent, !!document.querySelector('#v-aps .fresh')].join()")" '"Archer A7,true"'
+js "document.querySelector('#v-aps [data-apact=\"switch\"]').click()" >/dev/null; ab wait 400 >/dev/null
+check "no room on it: installing is offered disabled, with the reason" \
+  "$(js "[document.querySelector('#addDlg input[value=\"lookout\"]').disabled, /Not enough room for lookout: it needs about 2 MB free storage and this one has 144 KB/.test(document.querySelector('#addDlg input[value=\"lookout\"]').closest('.opt').textContent)].join()")" '"true,true"'
+js "document.querySelector('#addDlg [data-f=\"close\"]').click()" >/dev/null; ab wait 300 >/dev/null
+js "document.querySelector('button[data-view=\"settings\"]').click()" >/dev/null; ab wait 600 >/dev/null
+js "document.querySelector('#sAps [data-apgo]').click()" >/dev/null; ab wait 600 >/dev/null
+check "Settings keeps one row; it opens the page" "$(js "[document.querySelectorAll('#aRows > *').length, location.pathname].join()")" '"1,/access-points"'
+check "no page errors" "$(errs)" '"[]"'
+
+echo "test-browser: a main router with no Wi-Fi of its own, its access points sharing theirs (--no-wifi --aps=3 --ubus)"
+start --no-wifi --aps=3 --ubus
+check "Devices: the access point filter counts Wi-Fi devices only, no This router without Wi-Fi" "$(js "[...document.querySelectorAll('#fAp label')].map(l => l.textContent).join('|')")" '"Upstairs 9|Garage 3|Garden office 2"'
+check "the Wi-Fi pages are not greyed out" "$(js "[...document.querySelectorAll('.rail button.off')].map(b => b.dataset.view).join()")" '""'
+js "document.querySelector('button[data-view=\"radios\"]').click()" >/dev/null; ab wait 800 >/dev/null
+check "Wi-Fi radios: no Wi-Fi of its own, the access points shown" "$(js "[document.querySelector('#rBands .note').textContent, document.getElementById('rDevs').closest('.card2').hidden].join()")" '"This router has no Wi-Fi of its own; showing your access points.,false"'
+js "LK.ap.go('aps')" >/dev/null; ab wait 700 >/dev/null
+check "Access points: this router's row says it has no Wi-Fi" "$(js "document.querySelector('#v-aps .row[data-row=\"self\"] .dvn').textContent")" '"No Wi-Fi of its own"'
+check "no page errors" "$(errs)" '"[]"'
+
+echo "test-browser: the Access points page with none yet (--nodes=2)"
+start --nodes=2
+js "LK.ap.go('aps')" >/dev/null; ab wait 700 >/dev/null
+check "empty: one sentence, the lookout found as an access point, Add" \
+  "$(js "[!!document.querySelector('#v-aps .emp .lead'), /attic at 192.168.1.3 runs lookout as an access point/.test(document.querySelector('#v-aps .sugg').textContent), document.querySelector('#v-aps .emp [data-apact=\"add\"]').textContent].join()")" '"true,true,Add access point"'
 check "no page errors" "$(errs)" '"[]"'
 
 echo "test-browser: $((n - bad)) of $n passed"
