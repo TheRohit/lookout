@@ -391,7 +391,7 @@ access points the owner named in Settings › Access points (`config ap` section
   address), `self`, `need` (neither a MAC nor an address), `exists`, `full` (8), `id`, `gone`.
 - API, sharing its devices (a router only; on an access point 400 with the `ap_mode` sentence):
   `POST op=ap_setup { id }` -> `{ ok, id, user, command }`: a new read-only sign-in; the password
-  goes to `/etc/lookout/ap-<id>.pass` (root only, 600) and `command` is the one line to run on the
+  goes to `/etc/lookout/ap-<id>.pass` (root only, 600) and `command` is the script (short lines) to paste on the
   access point over SSH (it adds the sign-in with the password's hash and an ACL that reads the
   Wi-Fi device list only). The hash takes seconds: the request is queued (`queued`, then
   `op=result`) and runs in its own process; the settings do not change. Refusals: `id`, `gone`,

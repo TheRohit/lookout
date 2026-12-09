@@ -172,7 +172,7 @@ VLANs on the LAN bridge) now lists the devices on all of them.
 An access point on stock OpenWrt (21.02 or later, with its web admin page) can now tell the
 router which devices are on it, so every Wi-Fi device shows with the access point it is on.
 
-- Settings › Access points › Show which devices are on it gives a one-line command to run once
+- Settings › Access points › Show which devices are on it gives a short command to run once
   on the access point over SSH. It adds a sign-in that can only read the list of connected
   devices: it cannot change settings or read Wi-Fi passwords. Check then says "Connected" with
   how many devices and radios it has, or in one sentence what is wrong (the sign-in is gone,
@@ -239,6 +239,14 @@ point (or the router's own radios) to another.
   table was looked up under the VLAN's name. It is read from the bridge now.
 - A device that left the Wi-Fi and was still on the network by cable or through another
   access point was listed twice, once as connected and once as offline.
+- The access point setup command, pasted into the access point's shell over SSH, was cut short
+  after about 500 characters and left the shell waiting at a `>` prompt: OpenWrt's shell keeps
+  at most 511 characters of a line. The setup and removal commands are now a few short lines
+  that run only once all of them are in, and stop at the first step that fails.
+- Copy in the access point setup dialog copied nothing when the dashboard was opened over plain
+  http (as it is at the router's address). It copies now, the "Command copied" message shows
+  above the dialog, and if the browser still refuses, the command is selected so Ctrl+C (Cmd+C
+  on a Mac) copies it.
 
 ### Development
 

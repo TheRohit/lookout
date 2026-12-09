@@ -1603,7 +1603,7 @@ $('apsStop').addEventListener('click', apsStop);
 $('apsAgain').addEventListener('click', () => { const c = apsCur; c.mode = 'setup'; $('apsStop').hidden = $('apsAgain').hidden = true; $('apsOk').textContent = 'Check';
   $('apsT').textContent = `Set up ${c.name} again`; $('apsB').textContent = APS_COPY + ' Run it again after a firmware upgrade too: the password stays the same.';
   $('apsNext').textContent = 'When it prints “lookout: access point ready”, press Check.'; $('apsNext').hidden = false; apsRes('', ''); apsSetup(); });
-$('apsCopy').addEventListener('click', () => apsCur && apsCur.cmd && copyText(apsCur.cmd, 'Command copied'));
+$('apsCopy').addEventListener('click', () => apsCur && apsCur.cmd && copyText(apsCur.cmd, 'Command copied', $('apsCmd')));
 apsDlg.addEventListener('cancel', e => { e.preventDefault(); apsClose(); });
 apsDlg.addEventListener('mousedown', e => { if (e.target === apsDlg) apsClose(); });
 // a name cut to its lines gets its whole self as a tooltip; one shown whole gets none (a screen reader would read it twice)
