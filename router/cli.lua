@@ -24,7 +24,7 @@
 --   lookout oneshot                take two samples and print the state document
 --   lookout version
 --   lookout feeder <code> [--force]  this access point shares its devices with the main router: the
---                                  command Settings › Access points gives there pastes this (the code
+--                                  command the Access points page gives there pastes this (the code
 --                                  is the hash of the main router's token); role feeder, no dashboard.
 --                                  Refused on a box set up as a router or with access points of its
 --                                  own (it would lose its dashboard) unless --force

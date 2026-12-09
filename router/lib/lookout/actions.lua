@@ -652,7 +652,7 @@ function M.new(ctx)
     end
     local code = require("lookout.sync.sha256").hex(tok)
     local ver = (sys.readf(BASE .. "/VERSION") or ""):match("^%s*(%d+%.%d+%.%d+)")
-    local cmd = require("lookout.feedc").setup_command({ code = code, version = ver, update = a.update == true })
+    local cmd = require("lookout.feedc").setup_command({ code = code, version = ver })
     if not cmd then return nil, "failed" end
     return { ok = true, id = a.id, code = code, command = cmd, renewed = a.renew and true or nil }
   end

@@ -82,15 +82,15 @@
             the boxes of this network (docs/schema.md "Access points and other boxes"), this one first; [] when
             the router sends none. D.aps: the access points among the others (kind ap), the ones the owner named
             (ap_id) and the confirmed lookouts working as one
-     apCheck(name, addr) -> '' | 'name' | 'addr'   Settings › Access points › Add, before it is sent
+     apCheck(name, addr) -> '' | 'name' | 'addr'   the Access points page's Add, before it is sent
      apState(n) -> { k: 'ok'|'slow'|'drop'|'off', t }  Answering / Not answering / Not checked yet, or what its shared device list says
      apFeed(n) -> { k, t, live } | null               one sentence about an access point's shared device list (null: it shares none);
                                                       live: one more about its join/leave feed when it needs the owner, else null
      apShares(n) -> bool                             it shares its devices (via 'ubus' or 'lookout')
      nodeKey(n) -> id                                the id its devices and radios name (ap_id when it has one)
-     apCanHost(n) -> { ok: true|false|null, why, code? } whether lookout can be installed on it, from its last known specs (the
-                                                     router's aps.can_host, word for word); null: not known, the command checks
-     apMethods(n) -> { ubus: {t, d}, lookout: {t, d, need, ok, why} }   the two ways to read its devices, with what each needs
+     apCanHost(n) -> { ok: true|false|null, why, code?, warn? } whether lookout can be installed on it, from its last known specs
+                                                     (the router's aps.can_host, word for word); null: not known, the command
+                                                     checks; code 'memory': low free memory, a warning only (warn: that sentence)
      feederLine(main, port) -> { t, href? }          the one line lookout shows on an access point paired as a feeder
      feedingLine(feeding) -> string | null           the one line on a paired access point's own dashboard
      apPick(devs, taken, pre) -> { list, value }     Add access point: the devices offered, and the one preselected
@@ -228,7 +228,6 @@ function nodesOf(list) {
       last_ok: num(x.last_ok), latency_ms: num(x.latency_ms) != null && x.latency_ms >= 0 ? x.latency_ms : null,
       ap_id: AP_ID.test(str(x.ap_id) || '') ? x.ap_id : null,
       last_poll: num(x.last_poll), uptime_s: num(x.uptime_s), load1: num(x.load1), mem_total_bytes: num(x.mem_total_bytes), mem_avail_bytes: num(x.mem_avail_bytes),
-      flash_avail_kb: num(x.flash_avail_kb), flash_total_kb: num(x.flash_total_kb),
       firmware: str(x.firmware) && peerText(x.firmware) ? x.firmware : null, stations: cnt(x.stations), radios: cnt(x.radios), checked: num(x.checked),
       ports: viaLk(x) ? arr(x.ports).slice(0, 16).map(portOf).filter(Boolean) : [],
       flash_total_kb: cnt(x.flash_total_kb), flash_avail_kb: cnt(x.flash_avail_kb),
@@ -240,7 +239,7 @@ function nodesOf(list) {
   }
   return out;
 }
-// Settings › Access points › Add: the router's own checks, so a wrong name or address is caught as it is typed
+// the Access points page's Add: the router's own checks, so a wrong name or address is caught as it is typed
 // (actions.lua K.ap_name: peers.text_ok in 48 bytes, no quote; nodes.lua lan_ok: a home network address)
 function apCheck(name, addr) {
   const n = String(name ?? '').trim();
@@ -266,7 +265,7 @@ const AP_ST = { ok: ['ok', 'Answering'], down: ['drop', 'Not answering'], stale:
   invalid: ['slow', 'Answer not readable'], setup: ['off', 'Setup command not run yet'], old: ['slow', 'Update lookout on it'],
   newer: ['slow', 'Update lookout on this router'] };
 const apState = n => { const s = AP_ST[n.state]; return s ? { k: s[0], t: s[1] } : { k: 'off', t: 'Not checked yet' }; };
-/* Settings › Access points (and the Access points page): what an access point's shared device list says, in one
+/* The Access points page: what an access point's shared device list says, in one
    sentence (also the result of Check). n.ts: the time of the state it came with. null: it shares none. lookout installed
    on it (via lookout) has its own words for setup, auth, unsupported and the two version states; a sentence that ends a
    way names the other one. */
@@ -308,16 +307,10 @@ function apCanHost(n) {
   const low = mem != null && mem < HOST_MEM ? ` Its free memory was low when last read (${sizeKb(Math.floor(mem / 1024))}; lookout needs about 16 MB), so it may run slowly there.` : '';
   const v = /^(\d+)\.(\d+)/.exec(osv || '');
   if (v && (+v[1] < 24 || (+v[1] === 24 && +v[2] < 10))) return { ok: false, code: 'os', why: `lookout installs itself on OpenWrt 24.10 or newer; this one runs ${osv}.` };
-  if (fav == null) return { ok: null, ...(low ? { code: 'memory' } : {}), why: unknown.why + low };
-  return { ok: true, ...(low ? { code: 'memory' } : {}), why: `Has room for lookout (${sizeKb(fav)} free).${low}` };
+  // (warn: the memory sentence alone, for a page that words the rest itself)
+  if (fav == null) return { ok: null, ...(low ? { code: 'memory', warn: low.trim() } : {}), why: unknown.why + low };
+  return { ok: true, ...(low ? { code: 'memory', warn: low.trim() } : {}), why: `Has room for lookout (${sizeKb(fav)} free).${low}` };
 }
-/* The two ways lookout reads an access point's devices, with what each needs (the Access points page's choice; the
-   Settings dialog's). lookout.ok false: its specs say it cannot be installed there (why says so). */
-const apMethods = n => { const h = apCanHost(n); return {
-  ubus: { t: 'Read its device list', d: 'Adds a sign-in on it that can only read the list of connected devices. Nothing is installed. Works on OpenWrt 21.02 or newer.' },
-  lookout: { t: 'Install lookout on it', ok: h.ok !== false, why: h.why,
-    d: 'Adds wired ports and the exact time a device moves to or from it.',
-    need: 'It needs about 2 MB of free storage, which most access points with 8 MB of flash do not have. The command checks first and changes nothing when there is no room.' } }; };
 /* lookout in the feeder role on an access point (no dashboard there): the one line, with a link to the main router's
    dashboard when the access point knows where it is (its own route; the port the main router named). */
 const feederLine = (main, port) => { const a = typeof main === 'string' && peerHome(main) ? main : null, p = Number.isInteger(port) && port > 0 && port < 65536 ? port : 8080;
@@ -334,7 +327,7 @@ const feedingLine = f => !f || !f.paired ? null : f.router ? `This access point'
    where its devices went ('' when none), name } */
 function apNeed(n, o = {}) {
   if (!n || n.self) return null;
-  const lk = n.source === 'feed', f = apFeed(n), nm = o.name || n.name, since = n.last_ok && o.clk ? o.clk(n.last_ok) : '';
+  const lk = viaLk(n), f = apFeed(n), nm = o.name || n.name, since = n.last_ok && o.clk ? o.clk(n.last_ok) : '';
   const ago = n.last_ok && n.ts ? Math.max(0, n.ts - n.last_ok) : null;
   const R = (st, k, row, full, fix, act) => ({ st, k, row, full, fix, act, watch: false });
   switch (n.state) {
@@ -357,6 +350,7 @@ function apNeed(n, o = {}) {
     case 'moved': return R('moved', 'slow', 'Another device at its address', `Another device answers at ${n.ip || 'its address'} now. Check that the address is right.`,
       'Access points that get their address from this router can move. Give it a fixed address to stop this.', ['Change address', 'addr']);
     case 'old': return R('old', 'slow', 'lookout on it is too old', 'lookout on it is too old to pair with this router. Update lookout on it.', 'The update command keeps its settings.', ['Update it', 'update']);
+    case 'newer': return R('newer', 'slow', 'lookout on it is newer', f.t, 'An access point’s lookout pairs with a router running the same release or a newer one.', null);
     case 'unsupported': return lk ? R('unsupported', 'slow', 'lookout not running on it', f.t, 'The command starts lookout on it again.', ['Connect again', 'again'])
       : R('unsupported', 'slow', 'Doesn’t share its devices', f.t, 'Its web admin page lets lookout read the device list. A box that doesn’t run OpenWrt can still be watched.', ['Change connection', 'switch']);
     case 'invalid': return R('invalid', 'slow', 'Answer not readable', f.t, lk ? 'The update command keeps its settings.' : 'Boxes on older firmware can still be watched.', lk ? ['Update it', 'update'] : ['Change connection', 'switch']);
@@ -365,7 +359,7 @@ function apNeed(n, o = {}) {
 }
 // the list's order: this router, then the ones that need something (not answering first, in the order the states are
 // listed above), then the rest by name. rows: [{ id, self, name, need }] (need: apNeed's, or null)
-const NEED_ORDER = ['down', 'setup', 'auth', 'stale', 'https_only', 'moved', 'old', 'unsupported', 'invalid', 'waiting'];
+const NEED_ORDER = ['down', 'setup', 'auth', 'stale', 'https_only', 'moved', 'old', 'newer', 'unsupported', 'invalid', 'waiting'];
 const apBad = r => !!(r.need && !r.need.watch);
 const apOrder = rows => { const l = arr(rows), by = (a, b) => String(a.name).localeCompare(String(b.name));
   return [...l.filter(r => r.self), ...l.filter(r => !r.self && apBad(r)).sort((a, b) => NEED_ORDER.indexOf(a.need.st) - NEED_ORDER.indexOf(b.need.st) || by(a, b)),
@@ -733,5 +727,5 @@ ins.merge = (X, h) => {
   return Object.assign({}, X, { days, out });
 };
 
-(typeof window !== 'undefined' ? window : globalThis).LOOKOUT_MODEL = { load, upgrade, WHY, ins, peerHome, peerText, peerKeep, peerAction, peerToast, apCheck, apState, apFeed, apShares, nodeKey, apCanHost, apMethods, feederLine, feedingLine, apPick, apFix, apNeed, apOrder, apBad, apSpan, apClash, apChanFix, apChanFixes, apLooks, roamRuns };
+(typeof window !== 'undefined' ? window : globalThis).LOOKOUT_MODEL = { load, upgrade, WHY, ins, peerHome, peerText, peerKeep, peerAction, peerToast, apCheck, apState, apFeed, apShares, nodeKey, apCanHost, feederLine, feedingLine, apPick, apFix, apNeed, apOrder, apBad, apSpan, apClash, apChanFix, apChanFixes, apLooks, roamRuns };
 })();

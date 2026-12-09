@@ -1438,7 +1438,7 @@ function drawApSettings() {
 /* an access point's own lookout: share its devices with the main router. The main router's Access points page gives the code. */
 function apPairRow() {
   const f = D.feeding;
-  if (f && f.paired) return sRow('Pair with a router', '<button class="btn2 ghost" id="feedOff">Stop sharing</button>', esc(f.router ? `Its devices show on the main router at ${f.router}.` : 'Its devices show on the main router’s Access points page.'), 'feed');
+  if (f && f.paired) return sRow('Pair with a router', '<button class="btn2 ghost" id="feedOff">Stop sharing</button>', esc(PM.feedingLine(f)), 'feed');
   return sRow('Pair with a router', '<form class="feedf" id="feedF" novalidate><input class="field" id="feedCode" autocomplete="off" spellcheck="false" aria-label="Pairing code" placeholder="Pairing code"><button class="btn2 ghost" type="submit">Pair</button></form>',
     'Paste the code from the main router’s Access points page, so its devices, wired ports and exact join and leave times show there.', 'feed');
 }

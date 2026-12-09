@@ -1014,7 +1014,7 @@ The library and the helper of "connect an access point" (plan `plan-multi-ap.md`
 ### Access points that share their devices (`apfeed.lua`; Round C integration)
 
 What calls `aps.lua` and `ap-poll.lua`: a named access point (`config ap`, nodes.lua) set up from
-Settings › Access points gets `option source 'ubus'`, `user`, `port`, and the collector asks it
+the Access points page gets `option source 'ubus'`, `user`, `port`, and the collector asks it
 for its radios and stations. Plain test coverage: `tests/unit/apfeed_test.lua`.
 
 - **Setup.** `op=ap_setup { id }` (commands spec `queue`, `background = "ap_setup"`: the
@@ -1451,8 +1451,9 @@ installed on the access point; the ACL gains `":subscribe"` on `hostapd.*` (`aps
   RSS about 2 MB (peak 2.1 MB). A 300 KB line and garbage: RSS stays under 8 MB (the test's cap).
   The real Archer (refused, two interfaces): VmRSS = VmHWM 1996 kB.
 - **UI.** `model.js` `apFeed`: an access point that answers but `live: "needs_permission"` adds
-  "Connect again to see joins and leaves as they happen." (`live` field for the page). No other
-  page work.
+  "Connect again to see joins and leaves as they happen." (`live` field for the page). The Access
+  points page's Connection card (`aps.js connCard`) shows it with a Connect again link, and a
+  "Joins and leaves" line (`on`: as they happen; else each time lookout asks it).
 - **Mock.** `python3 dev/mock.py --aps=3 --ubus --live`: one access point `on`, one
   `needs_permission`, a drop-out line, an offline device with `left_at`/`left_why` and its leave
   line.
@@ -1615,8 +1616,18 @@ with any brand; nothing is asked of or changed on the access point. Round C can 
   from 1; the fix names the wide one and a block no box uses. `apChanFixes` writes one sentence per group of
   boxes linked by clashes (three on one channel are one group, "Spread them over 1, 6 and 11"), and
   never sends two groups to the same free channel. `apLooks` (a device whose name says
-  router or access point). `apCanHost(node)` (free writable flash, about 2 MB needed; a stub until
-  the backend change that reports `flash_avail_kb` lands, which replaces it).
+  router or access point). `apCanHost(node)` is `aps.can_host`'s mirror (storage and an OpenWrt
+  older than 24.10 refuse with the reason in `why`; low memory is `code: "memory"`, a warning only,
+  its sentence also in `warn` for Add's "storage not known yet" line).
+- **Merged with Round E** (the page was built on an early feeder snapshot). Settings' Access points
+  dialog (`apsDlg`, `PM.apMethods`) is gone: the page's dialog is the one flow and keeps its
+  behaviours: the method choice from the specs (`hostOf`/`OPTS`; `ap_pair`'s `cannot_host` shows
+  `apCanHost`'s reason), Connect again on a paired box sends `renew` (a new code; not for a box whose
+  command never ran, nor for Update it: the pairing command itself upgrades a lookout too old to
+  pair, so `ap_pair` has no `update`), `via` before `source` (`viaOf`), the `newer` state, the live
+  feed on the Connection card, AP speeds (`down_bps`/`up_bps`, `rate_src` `ap`) in the device list.
+  A named box that is also a confirmed lookout has the lookout's id; `named()` gives it its `ap_id`
+  (`PM.nodeKey`) so its devices, radios and moves match.
 - **Add.** Step 1 adds it (`ap_add`, watched only), asks what it runs (`ap_probe {addr}`, the
   pre-check) and waits up to 15 s for that or the first ping: an address typed by hand that is then
   down is removed again with "Nothing answers at …". Cancel, Esc, a click outside or Back during
@@ -1645,8 +1656,7 @@ with any brand; nothing is asked of or changed on the access point. Round C can 
   `list hostapd.*` POST to `/ubus` through `aps.classify_probe`, then its front page for LuCI, or a
   connect to 443; `sys.ask` is the bounded exchange: a connect that gives up, a capped read; never
   a redirect followed, nothing signed). `op=ap_addr {id, addr}` (Change address: `nodes.lan_ok`, not another
-  one's address); `op=ap_pair {update}` (`feedc.setup_command{update}`: the installer runs even when
-  lookout is there, for state `old`).
+  one's address).
 - **Mock.** `dev/mock.py --aps=3 --ubus --roams --feeder`: Upstairs reads its list (room for
   lookout), Garage runs lookout (wired ports), Garden office is down (one device moved off it, two
   offline), a 5 GHz overlap with this router, and Archer_A7 (a look-alike; 144 KB free once added).

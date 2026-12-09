@@ -15,7 +15,8 @@ const AP_ERR = { name: "Use letters or digits, up to 48 characters, without < > 
   full: 'The list holds 8 access points. Remove one first.', mac: 'That device has no usable hardware address. Type its address instead.',
   need: 'Pick a device or type an address.', busy: 'The router is busy. Try again.', gone: 'It is no longer on the list.',
   blocked: 'That device is blocked. Unblock it first: an access point leaves the device list, and its Unblock button with it.',
-  setup: 'Run the setup command on it first.', ap_mode: 'Only the main router can do this.' };
+  setup: 'Run the setup command on it first.', ap_mode: 'Only the main router can do this.',
+  cannot_host: 'There isn’t room for lookout on it. Read its device list instead.' };
 const MAX = 8;
 const apEg = () => (D().router.lan_ip || '').replace(/\.\d+$/, '.20') || '10.0.0.20';
 const apErrAddr = () => `Enter a local network address (10.x, 172.16–31.x or 192.168.x), like ${apEg()}.`;
@@ -23,7 +24,8 @@ const apErrSelf = () => 'That is this router’s own address.';
 const VIA = { ubus: 'Its device list, read-only', lookout: 'lookout, installed on it', ping: 'Answering checks only' };
 const GIVES = { ubus: 'lookout reads its device list over a sign-in that can only read.', lookout: 'lookout on it reports its devices, radios and wired ports to this router.',
   ping: 'lookout checks every minute that it answers.' };
-const viaOf = n => n.self ? 'self' : n.source === 'feed' ? 'lookout' : n.source === 'ubus' ? 'ubus' : 'ping';
+// (via, and source for an older router's document: one also confirmed as another lookout keeps source 'lookout')
+const viaOf = n => n.self ? 'self' : n.via === 'lookout' || n.source === 'feed' ? 'lookout' : n.via === 'ubus' || n.source === 'ubus' ? 'ubus' : 'ping';
 // a clock time never breaks across lines ("9:00 / pm")
 const nwT = t => esc(t).replace(/\b(\d{1,2}:\d{2}(?:\s?[ap]m)?)/gi, '<span class="nw">$1</span>');
 const gl = K.gl, itx = (k, t, cls = '') => `<span class="itx${cls ? ' ' + cls : ''}">${gl(k)}<span>${t}</span></span>`;
@@ -51,7 +53,9 @@ function selfNode() {
   return { ...n, id: 'self', self: true, title: 'This router', model: d.router.model, ip: d.router.lan_ip, state: 'ok',
     uptime_s: d.router.uptime_s, mem_total_bytes: d.router.mem_total_bytes, mem_avail_bytes: d.router.mem_avail_bytes, firmware: d.router.firmware };
 }
-const named = () => D().aps.filter(n => n.ap_id);
+// (one that is also a confirmed other lookout has that lookout's id, while its devices, radios and moves name its ap_id:
+// the page goes by the ap_id, PM.nodeKey)
+const named = () => D().aps.filter(n => n.ap_id).map(n => n.id === n.ap_id ? n : { ...n, id: n.ap_id });
 const nodeOf = id => id === 'self' ? selfNode() : named().find(n => n.id === id) || null;
 const radiosOf = n => (n.self ? D().radios : D().apRadios.filter(r => r.node === n.id)).slice().sort((a, b) => ['5', '2.4', '6'].indexOf(a.band) - ['5', '2.4', '6'].indexOf(b.band));
 const devsOf = n => D().devices.filter(d => d.link === 'wifi' && (n.self ? !d.node : d.node === n.id));
@@ -301,12 +305,16 @@ function actCard(n) {
 function connCard(n, need) {
   if (n.self) return '';
   const v = viaOf(n);
-  const h = hostOf(n);
+  const h = hostOf(n), fd = PM.apFeed(n), lv = v === 'ubus' && n.state === 'ok' ? n.live : null;
+  // (joins and leaves: as they happen over its Wi-Fi's own feed, else at each read; a sign-in made before that feed lacks
+  // the permission: Connect again adds it)
   return `<div class="card2 cconn"><div class="th"><h2>Connection</h2></div>
     <div class="kv"><div><span class="k">Connected by</span><span class="v">${esc(VIA[v])}</span></div>
-      ${n.state === 'down' || n.state === 'moved' ? '' : `<div><span class="k">Last answer</span><span class="v">${n.last_ok ? esc(when(n.last_ok)) : 'Not yet'}</span></div>`}</div>
+      ${n.state === 'down' || n.state === 'moved' ? '' : `<div><span class="k">Last answer</span><span class="v">${n.last_ok ? esc(when(n.last_ok)) : 'Not yet'}</span></div>`}
+      ${lv ? `<div><span class="k">Joins and leaves</span><span class="v">${lv === 'on' ? 'As they happen' : 'Each time lookout asks it'}</span></div>` : ''}</div>
     <p class="hint">${esc(need ? need.fix : GIVES[v])}</p>
-    ${v === 'ubus' && n.state === 'ok' && h.ok === true ? `<p class="sugg2">${esc(h.why)}: install it to also see devices on its cable ports. <button class="linkb" type="button" data-apact="install" data-id="${esc(n.id)}">Install lookout</button></p>` : ''}
+    ${fd && fd.live ? `<p class="sugg2">${esc(fd.live)} <button class="linkb" type="button" data-apact="again" data-id="${esc(n.id)}">Connect again</button></p>` : ''}
+    ${v === 'ubus' && n.state === 'ok' && h.ok === true ? `<p class="sugg2">${esc(h.why)} Installed, it also shows the devices on its wired ports. <button class="linkb" type="button" data-apact="install" data-id="${esc(n.id)}">Install lookout</button></p>` : ''}
     <div class="cacts"><button class="btn2 ghost" type="button" data-apact="switch" data-id="${esc(n.id)}">Change connection</button></div></div>`;
 }
 function detailHTML(n) {
@@ -351,7 +359,7 @@ L.menus = L.menus || {};
 L.menus.ap = () => { const n = nodeOf(K.cur()); if (!n || n.self) return [];
   const sh = PM.apShares(n), v = viaOf(n);
   return [{ t: 'Rename', cls: 'ph', go: () => rename(n.id) }, { t: 'Check now', go: () => checkNow(n.id) },
-    ...(sh ? [{ t: 'Connect again', sub: v === 'lookout' ? 'Shows the pairing command again' : 'Shows the setup command again', go: () => openFlow({ mode: 'again', id: n.id }) }] : []),
+    ...(sh ? [{ t: 'Connect again', sub: v === 'lookout' ? 'Makes a new pairing command' : 'Shows the setup command again', go: () => openFlow({ mode: 'again', id: n.id }) }] : []),
     ...(n.ip ? [{ t: 'Open its admin page', sub: n.ip, go: () => window.open(`${n.state === 'https_only' ? 'https' : 'http'}://${n.ip}/`, '_blank', 'noopener') }] : []),
     ...(n.mac ? [{ t: 'Copy hardware address', sub: n.mac, go: () => copyText(n.mac, 'Hardware address copied') }] : []),
     { t: 'Remove', cls: 'dng', go: () => remove(n.id) }]; };
@@ -408,7 +416,7 @@ ren.addEventListener('submit', async e => {
   }
   if (v === n.name) return renClose();
   if (PM.apCheck(v, null)) return renErr(v ? AP_ERR.name : 'Give it a name.');
-  try { await call('x', 'ap_rename', { id: n.ap_id, name: v }); n.name = v; toast(`Renamed to ${v}`); renClose(); A.drawn = ''; draw(); }
+  try { await call('x', 'ap_rename', { id: n.ap_id, name: v }); const o = D().aps.find(x => x.ap_id === n.ap_id); if (o) o.name = v; toast(`Renamed to ${v}`); renClose(); A.drawn = ''; draw(); }
   catch (f) { renErr(AP_ERR[f && f.code] || say(f) || "That didn't work."); }
 });
 
@@ -429,14 +437,15 @@ const RUNS = {
   other: { k: 'slow', t: nm => `${nm} answers, but it doesn’t seem to run OpenWrt, so lookout can only check that it is on.`, off: { ubus: 'Needs OpenWrt 21.02 or newer', lookout: 'Needs OpenWrt 21.02 or newer' }, sel: 'ping' } };
 // the install option only where lookout fits: model.js apCanHost reads the free storage its system info reports once
 // its device list can be read. Unknown: lookout reads it first (a second command), then installs if there is room.
+// (low free memory is a warning, never a refusal: h.why carries it when the room is known, h.warn when it is not)
 const OPTS = (h, pre) => [['ubus', 'See its devices', 'lookout reads its device list over a sign-in that can only read. Nothing is installed. Needs OpenWrt and one command pasted on it over SSH.'],
-  ['lookout', 'See its devices, wired ports and exact times', `Installs lookout on it, without its dashboard. ${h.ok === true ? `${h.why}. Needs one command pasted on it over SSH.` : h.ok === false ? `${h.why}.`
-    : pre ? 'Needs OpenWrt and two commands over SSH: one to check its free storage, one to install.' : 'Needs OpenWrt and one command over SSH; it stops without changing anything if there isn’t about 2 MB free.'}`, h.ok === false],
+  ['lookout', 'See its devices, wired ports and exact times', `Installs lookout on it, without its dashboard. ${h.ok === true ? `${h.why} Needs one command pasted on it over SSH.` : h.ok === false ? h.why
+    : `${pre ? 'Needs OpenWrt and two commands over SSH: one to check its free storage, one to install.' : 'Needs OpenWrt and one command over SSH; it stops without changing anything if there isn’t about 2 MB free.'}${h.warn ? ' ' + h.warn : ''}`}`, h.ok === false],
   ['ping', 'Only know if it is on', 'lookout checks every minute that it answers. Works with any brand.']];
-const hostOf = n => (n && PM.apCanHost(n)) || { ok: null, why: '' };
+const hostOf = n => n ? PM.apCanHost(n) : { ok: null, why: '' };
 const stp = (s, of = 3) => `<span class="stp">Step ${s} of ${of}</span>`;
 const opt = (name, v, on, ic, t, s2, dis) => `<label class="opt${dis ? ' dis' : ''}"><input type="radio" name="${name}" value="${esc(v)}"${on ? ' checked' : ''}${dis ? ' disabled' : ''}><span class="ot">${ic ? `<span class="sq">${ic}</span>` : ''}<span><b>${t}</b><small>${s2}</small></span></span></label>`;
-const fNode = () => F && F.id ? D().nodes.find(n => n.id === F.id) || null : null;
+const fNode = () => F && F.id ? named().find(n => n.id === F.id) || null : null;
 // installing before lookout knows the box's storage: the read-only sign-in first, to read it. Not on a box whose admin
 // page can't give its device list (HTTPS only, OpenWrt without it): there the install command checks the room itself.
 const preIf = () => { const n = fNode(); return hostOf(n).ok == null && !(n && PM.apShares(n) && n.state === 'ok') && F.was !== 'lookout' && !['luci', 'https'].includes(F.runs); };
@@ -520,6 +529,7 @@ function failOf(n) {
     case 'https_only': return ['slow', `${nm}’s admin page opens over HTTPS only, which lookout can’t read yet.`, ['Install lookout instead', 'inst']];
     case 'moved': return ['slow', `Another device answers at ${esc(n.ip || 'its address')} now. Check ${nm}’s address.`, ['Change address', 'addr3']];
     case 'old': return ['slow', `lookout on ${nm} is too old to pair with this router.`, ['Update it', 'upd']];
+    case 'newer': return ['slow', `lookout on ${nm} is newer than this router’s. Update lookout on this router, then check again.`, null];
     default: return null;
   }
 }
@@ -545,7 +555,7 @@ function step3() {
   const body = F.upd ? `${sshTo(nm)} It updates lookout on it and keeps its settings.`
     : lk ? `${sshTo(nm)} It installs lookout on it without its dashboard and pairs it with this router.${hostOf(fNode()).ok === true ? '' : ' It stops without changing anything if there isn’t about 2 MB of free storage.'}`
     : `${sshTo(nm)} It adds a sign-in for lookout that can only read its devices, radios and system status: it can’t change settings or see Wi‑Fi passwords.`;
-  const k2 = F.upd ? '' : again ? `The command stays the same until you remove ${nm}.` : `${nm} is on your list now, and the command stays the same until you remove it. Close this and finish later from its row.`;
+  const k2 = F.upd ? '' : renewOf(F) ? 'It carries a new pairing code: the one before stops working once this runs.' : again ? `The command stays the same until you remove ${nm}.` : `${nm} is on your list now, and the command stays the same until you remove it. Close this and finish later from its row.`;
   return `<div class="dth"><h2 id="addT" tabindex="-1">${title}</h2>${again ? '' : F.after ? stp(4, 4) : stp(3)}</div><p>${body}</p>
     ${cmdBox()}${cmdTail({ res: cmdRes(nm, 'Reading its devices…', lk ? 'Making the pairing command…' : 'Making a sign-in for it…'), k2, back: !again })}`;
 }
@@ -629,10 +639,13 @@ async function next1() {
 }
 // the command for the way chosen (a sign-in's hash takes a few seconds on a slow router), then ask it at once: lookout
 // then sees by itself when the owner has run it
+// Connect again on one paired already (not one whose command never ran, nor an update): a new pairing code. The
+// command itself updates a lookout too old to pair, so an update is the same command.
+const renewOf = f => f.mode === 'again' && f.via === 'lookout' && f.was === 'lookout' && !f.setup && !f.upd && !f.pre;
 async function make() {
   const f = F; f.phase = 'make'; f.cmd = ''; f.code = ''; f.fail = null; fRender();
   try {
-    const lk = f.via === 'lookout' && !f.pre, r = await call('x', lk ? 'ap_pair' : 'ap_setup', lk && f.upd ? { id: f.ap, update: true } : { id: f.ap });
+    const lk = f.via === 'lookout' && !f.pre, r = await call('x', lk ? 'ap_pair' : 'ap_setup', renewOf(f) ? { id: f.ap, renew: true } : { id: f.ap });
     if (F !== f) return;
     f.cmd = r.command || ''; f.code = r.code || '';
     const c = await call('x', 'ap_check', { id: f.ap, via: lk ? 'lookout' : 'ubus' });
@@ -640,7 +653,8 @@ async function make() {
     if (F !== f) return;
     f.asked = (c && c.asked) || Math.floor(K.nowS()); f.t0 = Date.now(); f.phase = 'wait'; fRender();
     if (f.step === 3) document.querySelector('#addBody [data-f="copy"]')?.focus();
-  } catch (e) { if (F !== f) return; f.phase = 'fail'; f.fail = ['drop', `Couldn't make it. ${esc(AP_ERR[e && e.code] || say(e) || 'Try again.')}`, null]; fRender(); }
+  } catch (e) { if (F !== f) return; const h = hostOf(fNode());
+    f.phase = 'fail'; f.fail = ['drop', `Couldn't make it. ${esc(e && e.code === 'cannot_host' && h.ok === false ? `${h.why} Read its device list instead.` : AP_ERR[e && e.code] || say(e) || 'Try again.')}`, null]; fRender(); }
 }
 async function check3() {
   const f = F; if (!f || !f.ap) return;
@@ -665,7 +679,7 @@ function flowTick() {
     return;
   }
   if (!['wait', 'read'].includes(f.phase) || (f.step !== 3 && f.step !== 'pair')) return;
-  const answered = n && PM.apShares(n) && (f.cvia !== 'lookout' || n.source === 'feed') && n.checked != null && n.checked >= f.asked;
+  const answered = n && PM.apShares(n) && (f.cvia !== 'lookout' || viaOf(n) === 'lookout') && n.checked != null && n.checked >= f.asked;
   if (answered && n.state === 'ok') {
     if (f.phase !== 'read') { f.phase = 'read'; f.fail = null; fRender(); clearTimeout(fClose.t);
       fClose.t = setTimeout(() => { if (F !== f) return;

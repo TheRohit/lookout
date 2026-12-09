@@ -377,7 +377,7 @@ function callPage(routes) {
     check("ui: a device whose name says access point is suggested, never yours", [M.apLooks({ host: "Archer_A7" }), M.apLooks({ host: "OpenWrt" }), M.apLooks({ host: "iPhone" }), M.apLooks({ host: "Archer_A7", me: true }), M.apLooks({ name: "RT-AX58U" })],
       ["Its name says it is a TP-Link router or access point", "Its name says it runs OpenWrt", null, null, "Its name says it is an ASUS router or access point"]);
     check("ui: lookout is offered for installing only where it fits (about 2 MB free)", [M.apCanHost({ flash_avail_kb: 12288 }), M.apCanHost({ flash_avail_kb: 144 }), M.apCanHost({}).ok],
-      [{ ok: true, why: "Has room for lookout (12 MB free)" }, { ok: false, why: "Not enough room for lookout: it needs about 2 MB free storage and this one has 144 KB" }, null]);
+      [{ ok: true, why: "Has room for lookout (12 MB free)." }, { ok: false, code: "storage", why: "Not enough room for lookout: it needs about 2 MB of free storage and this one has 144 KB." }, null]);
     const L2 = M.load({ schema: 2, ts: 10, nodes: [{ id: "self", kind: "router", name: "R", source: "self", state: "ok", self: true },
       { id: "5ea1ab00", ap_id: "5ea1ab00", kind: "ap", name: "Up", source: "ubus", via: "ubus", state: "ok", flash_avail_kb: 144, flash_total_kb: 384 }] });
     check("model: an access point's free storage is kept", [L2.nodes[1].flash_avail_kb, L2.nodes[1].flash_total_kb], [144, 384]);
@@ -495,8 +495,9 @@ function callPage(routes) {
     const den = F.nodes[1];
     check("model: a folded access point shares its devices (via lookout) and is found by its ap_id", [M.apShares(den), F.nodeById["5ea1ab07"] === den, F.nodeById["b0b0000000000000"] === den, M.nodeKey(den), den.state, den.ports.map(p => p.name)],
       [true, true, true, "5ea1ab07", "auth", ["lan1"]]);
-    check("ui: a folded access point keeps Check or change; an access point's own Settings says where its devices also show",
-      [/\(n\.source !== 'lookout' \|\| n\.via === 'lookout'\)/.test(app), /D\.ap && PM\.feedingLine\(D\.feeding\)/.test(app)], [true, true]);
+    const apsSrc = read("router/www/aps.js");
+    check("ui: a folded access point is found on the page by its ap_id; an access point's own Settings says where its devices also show",
+      [/\.map\(n => n\.id === n\.ap_id \? n : \{ \.\.\.n, id: n\.ap_id \}\)/.test(apsSrc), /n\.via === 'lookout' \|\| n\.source === 'feed' \? 'lookout'/.test(apsSrc), /esc\(PM\.feedingLine\(f\)\)/.test(app)], [true, true, true]);
     check("model: newer only from lookout's device list", F.nodes.slice(2).map(n => n.state), ["unknown", "newer"]);
     check("ui: lookout's own words for a refused pairing code, and the two version states", [/pairing code/.test(M.apFeed(den).t), /Connect again/.test(M.apFeed(den).t),
       /Update lookout on this router/.test(M.apFeed(F.nodes[3]).t), M.apState(F.nodes[3]).t, /read its device list instead/i.test(M.apFeed({ ...den, state: "old" }).t), M.apState({ state: "old" }).t],
@@ -507,17 +508,15 @@ function callPage(routes) {
     check("model: apCanHost: the Archer has no room, a 128 MB NAND box fits", [M.apCanHost(archer), M.apCanHost(nand)],
       [{ ok: false, code: "storage", why: "Not enough room for lookout: it needs about 2 MB of free storage and this one has 144 KB." }, { ok: true, why: "Has room for lookout (102 MB free)." }]);
     check("model: apCanHost: low free memory warns, never refuses (as aps.can_host)", [M.apCanHost({ ...nand, mem_avail_bytes: 9 * 1048576 }).ok, M.apCanHost({ ...nand, mem_avail_bytes: 9 * 1048576 }).code, M.apCanHost({ mem_avail_bytes: 9 * 1048576 })],
-      [true, "memory", { ok: null, code: "memory", why: "Its free storage is not known yet. The command checks it before it installs anything. Its free memory was low when last read (9 MB; lookout needs about 16 MB), so it may run slowly there." }]);
+      [true, "memory", { ok: null, code: "memory", warn: "Its free memory was low when last read (9 MB; lookout needs about 16 MB), so it may run slowly there.", why: "Its free storage is not known yet. The command checks it before it installs anything. Its free memory was low when last read (9 MB; lookout needs about 16 MB), so it may run slowly there." }]);
     check("model: apCanHost: memory, an older OpenWrt, nothing known", [M.apCanHost({ ...nand, mem_avail_bytes: 9 * 1048576 }).why, M.apCanHost({ ...nand, os_version: "23.05.5" }).why, M.apCanHost({}).ok, M.apCanHost(null).ok, M.apCanHost({ flash_avail_kb: 12288 }).why],
       ["Has room for lookout (102 MB free). Its free memory was low when last read (9 MB; lookout needs about 16 MB), so it may run slowly there.", "lookout installs itself on OpenWrt 24.10 or newer; this one runs 23.05.5.", null, null, "Has room for lookout (12 MB free)."]);
     const sp = M.load({ schema: 2, ts: 1, nodes: [{ ...ap, ...archer }, { ...ap, id: "5ea1ab09", ap_id: "5ea1ab09", target: "../x", rootfs_type: "a b", os_version: "<b>", flash_avail_kb: -1 }] }).nodes;
     check("model: an access point's specs, checked", [[sp[0].flash_total_kb, sp[0].flash_avail_kb, sp[0].target, sp[0].rootfs_type, sp[0].os_version], [sp[1].target, sp[1].rootfs_type, sp[1].os_version, sp[1].flash_avail_kb]],
       [[384, 144, "ath79/generic", "squashfs", "25.12.6"], [null, null, null, null]]);
-    const me = M.apMethods({ ...ap, ...archer });
-    check("ui: installing lookout says what it needs, and why not here", [/about 2 MB of free storage/.test(me.lookout.need), /8 MB of flash/.test(me.lookout.need), me.lookout.ok, me.lookout.why, M.apMethods({ ...ap, ...nand }).lookout.ok],
-      [true, true, false, "Not enough room for lookout: it needs about 2 MB of free storage and this one has 144 KB.", true]);
-    check("ui: the dialog offers both ways while it shares, makes no command where lookout cannot fit, renews on Connect again", [/\$\('apsVia'\)\.hidden = mode === 'removed'/.test(app), /apsCur\.mode !== 'setup'/.test(app), /if \(!apsFits\(c\)\)/.test(app),
-      /renew: true/.test(app), /Making a pairing code/.test(app), /stays the same\.' : APS_COPY/.test(app)], [true, false, true, true, true, false]);
+    check("ui: Add offers installing from the specs: the reason when it cannot fit, a warning only for low memory", [/h\.ok === false \? h\.why/.test(apsSrc), /h\.warn \? ' ' \+ h\.warn/.test(apsSrc), /e\.code === 'cannot_host' && h\.ok === false/.test(apsSrc)], [true, true, true]);
+    check("ui: Connect again on a paired one makes a new pairing code; an update is the same command", [/renewOf\(f\) \? \{ id: f\.ap, renew: true \}/.test(apsSrc), /update: true/.test(apsSrc), /!f\.setup && !f\.upd/.test(apsSrc)], [true, false, true]);
+    check("ui: the Connection card says how joins and leaves are seen, and asks for Connect again when the sign-in lacks the feed", [/Joins and leaves/.test(apsSrc), /fd && fd\.live \? /.test(apsSrc), M.apFeed({ ...ap, state: "ok", live: "needs_permission" }).live], [true, true, "Connect again to see joins and leaves as they happen."]);
     check("ui: the feeder page links to the main router's dashboard at its port", [M.feederLine("192.168.1.1", 8099).href, M.feederLine("192.168.1.1").href, M.feederLine("192.168.1.1", 80).href, M.feederLine("8.8.8.8", 8080).href, M.feederLine(null).href,
       /feederPage\(f\.body && f\.body\.main, f\.body && f\.body\.port\)/.test(app)], ["http://192.168.1.1:8099/", "http://192.168.1.1:8080/", "http://192.168.1.1/", undefined, undefined, true]);
     check("model: an access point with its own dashboard says where its devices also show", [M.feedingLine(M.load({ schema: 2, ts: 1, feeding: { paired: true, router: "192.168.1.1" } }).feeding), M.feedingLine(null)],

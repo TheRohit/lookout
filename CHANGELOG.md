@@ -148,14 +148,14 @@ VLANs on the LAN bridge) now lists the devices on all of them.
 
 ### Access points
 
-- Name the access points on your network, whatever their brand: Settings › Access points ›
-  Add picks one from the devices the router sees, or takes a typed address; a device's page
-  has Mark as access point. Up to 8. A blocked device has to be unblocked first.
+- Name the access points on your network, whatever their brand: Add on the Access points page
+  picks one from the devices the router sees, or takes a typed address; a device's page has
+  Mark as access point. Up to 8. A blocked device has to be unblocked first.
 - Home gets an Access points card once one is named: its name, address, whether it answers,
   its delay, and when it last answered. Logs notes when one stops answering and when it is back,
   and the banner says so while one is down.
 - Named access points leave the device list and show in Topology under the router. Rename and
-  Remove are in Settings; Remove puts it back in the device list and changes nothing on the
+  Remove are on the access point's page; Remove puts it back in the device list and changes nothing on the
   access point.
 - lookout only pings them, in the background, every 10 seconds while the dashboard is open
   (every minute otherwise, less often while one is down). An access point is known by its
@@ -163,7 +163,8 @@ VLANs on the LAN bridge) now lists the devices on all of them.
   by the hardware address that first answers there. A flapping link notes at most 6 changes an
   hour in Logs.
 - Another lookout you confirmed shows the same way, is checked the same way, and keeps the
-  name you gave it; one working as an access point is listed in Settings with Name it.
+  name you gave it; one working as an access point is suggested on the Access points page with
+  Add it.
 - The state document gains `nodes[]` (schema 2, additive) and the API `op=ap_add`,
   `op=ap_rename` and `op=ap_remove`.
 
@@ -172,13 +173,13 @@ VLANs on the LAN bridge) now lists the devices on all of them.
 An access point on stock OpenWrt (21.02 or later, with its web admin page) can now tell the
 router which devices are on it, so every Wi-Fi device shows with the access point it is on.
 
-- Settings › Access points › Show which devices are on it gives a one-line command to run once
-  on the access point over SSH. It adds a sign-in that can only read the list of connected
-  devices: it cannot change settings or read Wi-Fi passwords. Check then says "Connected" with
-  how many devices and radios it has, or in one sentence what is wrong (the sign-in is gone,
-  the admin page is off or answers over HTTPS only, it does not answer, another device answers
-  at its address). Stop showing its devices, and Remove, hand back the command that takes the
-  sign-in off the access point.
+- "See its devices" (Add on the Access points page, or Change connection) gives a command to
+  paste once on the access point over SSH. It adds a sign-in that can only read the list of
+  connected devices: it cannot change settings or read Wi-Fi passwords. lookout notices by itself
+  when it has run and says "connected" with how many devices and radios it has, or in one sentence
+  what is wrong (the sign-in is gone, the admin page is off or answers over HTTPS only, it does
+  not answer, another device answers at its address). Going back to checks only, and Remove, hand
+  back the command that takes the sign-in off the access point.
 - The password stays on the router (`/etc/lookout/ap-<id>.pass`, readable by root only); the
   command holds only its hash, made in the background so the page never waits on it.
 - Wi-Fi groups the radios by access point, this router's first, with each radio's devices and
@@ -202,7 +203,7 @@ router which devices are on it, so every Wi-Fi device shows with the access poin
   hardware forwards traffic on its own has none to give).
 - One banner names the access points that shared their devices and no longer can (often a
   sign-in gone after a firmware upgrade). One whose setup command has not been run yet is not
-  in it: Settings says so.
+  in it: its page says so.
 - Not yet: HTTPS-only admin pages, and finding access points by themselves.
 
 ### Moves between access points
@@ -242,24 +243,20 @@ An access point can now run lookout itself and share its devices with the main r
 of a sign-in to its admin page. It also shares its wired ports and the exact moment each device
 joins or leaves it.
 
-- Settings › Access points › Show which devices are on it offers two ways: "Read its device
-  list" (as before) or "Install lookout on it", while it already shares its devices too. The
-  second needs about 2 MB of free storage, which most access points with 8 MB of flash do not
-  have: lookout reads the access point's free storage, memory and OpenWrt version when it can and
-  offers the install only when there is room and the version is new enough, else it says why in
-  one sentence. Low free memory is mentioned but does not stop it. The command, run once on
-  the access point over SSH, checks the free space before it downloads anything and changes
-  nothing when there is no room; it installs or updates lookout there when needed and pairs it with
-  this router. When it prints "lookout: access point ready", Check says "Connected", or in one
-  sentence what is wrong (lookout not running there, a lookout too old to share its devices or one
-  newer than this router's: update that one, a pairing turned down: connect again). Connect again
-  makes a new pairing code. Stop showing its devices hands back the command that ends the pairing
-  there.
-- Adding an access point (the Access points page) offers "See its devices, wired ports and exact
-  times": a one-line command to run once on the access point over SSH that installs lookout there
-  when it is missing and pairs it with this router. lookout sees by itself when it has run, or says
-  in one sentence what is wrong (lookout not running there, a lookout too old to share its devices:
-  update it, a pairing turned down: connect again). Taking it off hands back the command that ends
+- Adding an access point, or Change connection on its page, offers "See its devices, wired ports
+  and exact times" next to "See its devices". It needs about 2 MB of free storage, which most
+  access points with 8 MB of flash do not have: lookout reads the access point's free storage,
+  memory and OpenWrt version when it can and offers the install only when there is room and the
+  version is new enough, else it says why in one sentence. Low free memory is mentioned but does
+  not stop it. When nothing is known yet, lookout first adds the read-only sign-in to read the
+  storage, then gives the install command if there is room.
+- The command, pasted once on the access point over SSH, checks the free space before it
+  downloads anything and changes nothing when there is no room; it installs lookout there, or
+  updates one too old to pair, and pairs it with this router. lookout notices by itself when it
+  prints "lookout: access point ready", or says in one sentence what is wrong (lookout not running
+  there, a lookout too old to share its devices: Update it; one newer than this router's: update
+  this router; a pairing turned down: Connect again). Connect again makes a new pairing code: the
+  old one stops working. Going back to checks only, and Remove, hand back the command that ends
   the pairing there.
 - An access point paired this way runs lookout with no dashboard of its own: it reads its radios,
   Wi-Fi devices, wired ports and system figures, keeps the last 256 joins and leaves in memory, and
@@ -294,8 +291,9 @@ leaves it, with nothing installed on it.
 
 - The setup command gives the access point's read-only sign-in one more permission: to follow
   its joins and leaves. It still cannot change settings or read Wi-Fi passwords. Access points
-  set up before keep working as they did; Settings says "Connect again to see joins and leaves
-  as they happen" until the command is run on them again.
+  set up before keep working as they did; the Connection card on the access point's page says
+  "Connect again to see joins and leaves as they happen", with Connect again, until the command
+  is run on them again, and says whether joins and leaves are seen as they happen.
 - A device that joins an access point is listed at once (its signal and link rate follow within
   seconds), and a move between access points is timed to the second it joined the new one.
 - A device that drops off Wi-Fi for a few seconds and comes back is no longer a leave and a join:
@@ -345,8 +343,18 @@ Access points have a page of their own, between Wi-Fi and Devices (under More on
 - Rename, Change address, Check now, Connect again, Open its admin page and Remove are on the box's
   page. The banners for access points open the box's page and hide while you are on it. Home's
   access points, Topology and the Wi-Fi page's groups open it too.
-- API: `op=ap_addr` (Change address); `op=ap_pair` takes `update` (the installer runs again).
-  `nodes[]` `flash_avail_kb`, `flash_total_kb` (schema 2, additive).
+- Before Add offers a way, lookout asks the box what it runs: OpenWrt with its device list over
+  the web (all three ways), OpenWrt without it or an admin page over HTTPS only (installing lookout
+  is picked; it checks the room itself), or not OpenWrt (only knowing whether it is on, with "It
+  runs OpenWrt" for when you know better). It asks without signing in and follows no redirect.
+- Fixes from a design review of the page: the page no longer redraws under the pointer every
+  2 seconds (the ⋯ menu, hover and focus stay), Back never gets stuck on a removed box, closing
+  Add at its first step takes the box off again while a later step keeps it and says where to
+  finish, the dialog moves on by itself from any page (Add from a device's page), and waiting for
+  the command to run is never shown as a failure. Three boxes on one 2.4 GHz channel get one
+  sentence that spreads them over 1, 6 and 11. Devices on a box down "show as offline"; a box
+  whose sign-in is refused keeps no device list.
+- API: `op=ap_addr` (Change address), `op=ap_probe` (what the box at an address runs).
 - Fixed: a main router with no Wi-Fi of its own whose access points share theirs had its Wi-Fi,
   Radios and Channels pages greyed out and "Not available". They stay open and say that this
   router has no Wi-Fi of its own; Wi-Fi radios shows the access points'.

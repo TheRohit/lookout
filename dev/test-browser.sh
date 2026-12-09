@@ -194,7 +194,7 @@ js "document.querySelector('#addDlg [data-f=\"done\"]').click()" >/dev/null; ab 
 check "Done opens its page" "$(js "[document.querySelector('#v-aps h1').textContent, !!document.querySelector('#v-aps .fresh')].join()")" '"Archer A7,true"'
 js "document.querySelector('#v-aps [data-apact=\"switch\"]').click()" >/dev/null; ab wait 400 >/dev/null
 check "no room on it: installing is offered disabled, with the reason" \
-  "$(js "[document.querySelector('#addDlg input[value=\"lookout\"]').disabled, /Not enough room for lookout: it needs about 2 MB free storage and this one has 144 KB/.test(document.querySelector('#addDlg input[value=\"lookout\"]').closest('.opt').textContent)].join()")" '"true,true"'
+  "$(js "[document.querySelector('#addDlg input[value=\"lookout\"]').disabled, /Not enough room for lookout: it needs about 2 MB of free storage and this one has 144 KB/.test(document.querySelector('#addDlg input[value=\"lookout\"]').closest('.opt').textContent)].join()")" '"true,true"'
 js "document.querySelector('#addDlg [data-f=\"close\"]').click()" >/dev/null; ab wait 300 >/dev/null
 js "document.querySelector('button[data-view=\"settings\"]').click()" >/dev/null; ab wait 600 >/dev/null
 js "document.querySelector('#sAps [data-apgo]').click()" >/dev/null; ab wait 600 >/dev/null
@@ -254,6 +254,49 @@ rm_ap
 check "Remove from a box opened from another box: the list in its place" "$(js "[location.pathname, !!document.querySelector('#v-aps .apt')].join()")" '"/access-points,true"'
 js "history.back()" >/dev/null; ab wait 600 >/dev/null
 check "… then Back goes to the page before it, not to the removed box" "$(js "[location.pathname, (document.querySelector('#v-aps h1') || {}).textContent].join()")" '"/access-points,This router"'
+check "no page errors" "$(errs)" '"[]"'
+
+echo "test-browser: lookout on the access point, on the Access points page (--aps=6 --feeder)"
+start --aps=6 --feeder
+js "LK.ap.go('aps', '5ea1ab01')" >/dev/null; ab wait 700 >/dev/null
+check "a feeder's page: connected by lookout on it, no live-feed line" "$(js "[document.querySelector('#v-aps h1').textContent, document.querySelector('#v-aps .cconn .kv .v').textContent, /Joins and leaves/.test(document.querySelector('#v-aps .cconn').textContent)].join()")" '"Garage,lookout, installed on it,false"'
+again() { js "LK.menus.ap().find(x => x.t === 'Connect again').go()" >/dev/null; until_js "/ feeder [0-9a-f]{64}$/m.test(document.getElementById('addCmd').textContent)" >/dev/null; js "document.getElementById('addCmd').textContent.match(/feeder ([0-9a-f]{64})/)[1]"; }
+c1=$(again)
+check "Connect again: a new pairing code, the old one stops working" "$(js "[document.getElementById('addT').textContent, /new pairing code/.test(document.querySelector('#addDlg .k2').textContent)].join()")" '"Connect Garage again,true"'
+js "document.querySelector('#addDlg [data-f=\"close\"]').click()" >/dev/null; ab wait 300 >/dev/null
+c2=$(again)
+check "Connect again twice: two different codes" "$([ -n "$c1" ] && [ "$c1" != "$c2" ] && echo yes)" "yes"
+js "document.querySelector('#addDlg [data-f=\"close\"]').click()" >/dev/null; ab wait 300 >/dev/null
+js "LK.ap.go('aps', '5ea1ab04')" >/dev/null; ab wait 700 >/dev/null
+js "document.querySelector('#v-aps .state [data-apact=\"update\"]').click()" >/dev/null; until_js "/ feeder [0-9a-f]{64}$/m.test(document.getElementById('addCmd').textContent)" >/dev/null
+check "too old: Update it gives the pairing command, which updates lookout there" "$(js "[document.getElementById('addT').textContent, /keeps its settings/.test(document.querySelector('#addBody').textContent)].join()")" '"Update lookout on Hallway,true"'
+js "document.querySelector('#addDlg [data-f=\"close\"]').click()" >/dev/null; ab wait 300 >/dev/null
+js "LK.ap.go('aps', '5ea1ab00')" >/dev/null; ab wait 700 >/dev/null
+js "document.querySelector('#v-aps [data-apact=\"switch\"]').click()" >/dev/null; ab wait 500 >/dev/null
+check "Change connection: room for lookout, so installing is offered" "$(js "[document.getElementById('addT').textContent, document.querySelector('#addDlg input[value=\"lookout\"]').disabled, /Has room for lookout/.test(document.querySelector('#addDlg input[value=\"lookout\"]').closest('.opt').textContent)].join()")" '"How lookout connects to Upstairs,false,true"'
+js "document.querySelector('#addDlg input[value=\"lookout\"]').click()" >/dev/null; ab wait 200 >/dev/null
+js "document.querySelector('#addDlg [data-f=\"next2\"]').click()" >/dev/null; until_js "/ feeder [0-9a-f]{64}$/m.test(document.getElementById('addCmd').textContent)" >/dev/null
+until_js "document.getElementById('addT').textContent.endsWith('is connected')"
+check "switched to lookout on it: connected the new way" "$(js "[document.getElementById('addT').textContent, /wired ports/.test(document.querySelector('#addBody').textContent)].join()")" '"Upstairs is connected,true"'
+js "document.querySelector('#addDlg [data-f=\"done\"]').click()" >/dev/null; ab wait 900 >/dev/null
+check "its page now: connected by lookout on it" "$(js "document.querySelector('#v-aps .cconn .kv .v').textContent")" '"lookout, installed on it"'
+js "document.querySelector('#v-aps [data-apact=\"switch\"]').click()" >/dev/null; ab wait 500 >/dev/null
+js "document.querySelector('#addDlg input[value=\"ping\"]').click()" >/dev/null; ab wait 200 >/dev/null
+js "document.querySelector('#addDlg [data-f=\"next2\"]').click()" >/dev/null; ab wait 800 >/dev/null
+check "back to checks only: the command that ends the pairing there" "$(js "[document.getElementById('addT').textContent, /feeder off/.test(document.querySelector('#addBody pre').textContent)].join()")" '"Unpair Upstairs,true"'
+js "document.querySelector('#addDlg [data-f=\"close\"]').click()" >/dev/null; ab wait 300 >/dev/null
+check "no page errors" "$(errs)" '"[]"'
+
+echo "test-browser: joins and leaves as they happen, and speeds, on the Access points page (--aps=3 --ubus --live)"
+start --aps=3 --ubus --live
+js "LK.ap.go('aps', '5ea1ab00')" >/dev/null; ab wait 900 >/dev/null
+check "followed live: as they happen, no ask" "$(js "[[...document.querySelectorAll('#v-aps .cconn .kv > div')].map(d => d.textContent).find(t => /Joins/.test(t)), /Connect again to see/.test(document.querySelector('#v-aps .cconn').textContent)].join()")" '"Joins and leavesAs they happen,false"'
+check "its devices' speeds, from the access point's counters" "$(js "[...document.querySelectorAll('#v-aps .dtab .dr .rt .dn')].some(e => /\\d/.test(e.textContent))")" true
+js "LK.ap.go('aps', '5ea1ab01')" >/dev/null; ab wait 900 >/dev/null
+check "a sign-in from before the live feed: asks for Connect again on its Connection card" "$(js "[/Connect again to see joins and leaves as they happen\\./.test(document.querySelector('#v-aps .cconn').textContent), !!document.querySelector('#v-aps .cconn [data-apact=\"again\"]')].join()")" '"true,true"'
+js "document.querySelector('#v-aps .cconn [data-apact=\"again\"]').click()" >/dev/null; until_js "/rpcd/.test(document.getElementById('addCmd').textContent)" >/dev/null
+check "Connect again: the setup command, with the live feed's permission" "$(js "[document.getElementById('addT').textContent, /:subscribe/.test(document.getElementById('addCmd').textContent)].join()")" '"Connect Garage again,true"'
+js "document.querySelector('#addDlg [data-f=\"close\"]').click()" >/dev/null; ab wait 300 >/dev/null
 check "no page errors" "$(errs)" '"[]"'
 
 echo "test-browser: a main router with no Wi-Fi of its own, its access points sharing theirs (--no-wifi --aps=3 --ubus)"
