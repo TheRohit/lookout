@@ -16,6 +16,7 @@ local BX = require "lookout.analytics.blackbox"
 local US = require "lookout.analytics.using"
 local DNS = require "lookout.analytics.dnsstate"
 local C = require "lookout.analytics.cast"
+local LANS = require "lookout.lans"
 local ring, r1, r2 = U.ring, U.r1, U.r2
 local now = sys.now
 local mdns, BB, ct, dns = MD.state, BX.BB, US.ct, DNS.dns
@@ -61,6 +62,7 @@ local function devices_step(t, dt, st)
 
     bbs[#bbs + 1] = { mac, band, sig or 0, s.inactive_ms or 0, math.floor(down / 1e3), math.floor(up / 1e3) }
     local ip = L.mac2ip[mac]
+    local key = ip or LANS.key(L, mac)   -- the tables below: its IPv4 address, or its MAC with IPv6 only
     local hn = ip and L.ip2name[ip]
     if hn then for _, pat in ipairs(cfg.quirks.hostname_ignore or {}) do if hn:match(pat) then hn = nil; break end end end
     local mm = H.minute.dev[mac] or { d = 0, u = 0 }; H.minute.dev[mac] = mm
@@ -69,6 +71,9 @@ local function devices_step(t, dt, st)
     local sp = live.devspark[mac] or {}; ring(sp, r2(down / 1e6), 30); live.devspark[mac] = sp
 
     local pd = P.dev[mac] or { act = {}, sig = {}, first = math.floor(t) }; P.dev[mac] = pd
+    -- a router that reads every network it serves: the network it is on, kept with its history
+    -- (hist.json) so the offline list still says which network it was on
+    if L.lans then pd.seg = LANS.wifi_segment(L, s.ifname, mac) end
     local da = devacc.b[mac] or { bytes = 0, sig = 0, n = 0 }; devacc.b[mac] = da
     insq.bsince[mac] = (insq.bsince[mac] or 0) + (down + up) * dt / 8; insq.usince[mac] = (insq.usince[mac] or 0) + up * dt / 8
     da.bytes = da.bytes + (down + up) * dt / 8; local dd = Days.daydev(mac); dd.b = dd.b + math.floor((down + up) * dt / 8); if sig then da.sig = da.sig + sig; da.n = da.n + 1 end
@@ -91,8 +96,8 @@ local function devices_step(t, dt, st)
     elseif down < 20e6 and live.heavy[mac] and t - live.heavy[mac] > 900 then live.heavy[mac] = nil end
     P.seen[mac] = math.floor(t)
 
-    local ua, cu = US.now_for(ip, t)   -- "using now"
-    local dq = ip and dns.byip[ip]
+    local ua, cu = US.now_for(key, t)   -- "using now"
+    local dq = key and dns.byip[key]
     local doms, apps = {}, {}
     if dq then
       for k, v in pairs(dq) do
@@ -104,11 +109,11 @@ local function devices_step(t, dt, st)
     end
 
     devs[#devs + 1] = {
-      mac = mac, ip = ip, host = hn, name = L.names[mac], band = band, channel = s.channel, ssid = s.ssid,
+      mac = mac, ip = ip, key = key, host = hn, name = L.names[mac], band = band, channel = s.channel, ssid = s.ssid,
       sig = sig, link_tx = link_tx, link_rx = link_rx, inactive = s.inactive_ms, conn = s.connected_s,
       down = math.floor(down), up = math.floor(up), retry = r1(pct), spark = sp,
       act = pd.act, sigh = pd.sig, first = pd.first, blocked = (cfg.topology ~= "ap" and L.blocked[mac]) or false,
-      doms = doms, apps = apps, flows = ip and ct.byip[ip] or {}, blk = dd.blk or 0,
+      doms = doms, apps = apps, flows = key and ct.byip[key] or {}, blk = dd.blk or 0,
       using = { apps = ua, sites = cu.sites or {}, ips = cu.ips or 0, p2p = cu.p2p },
       md = MD.info(ip),
       ifname = s.ifname, radio = s.radio, standard = s.standard, ltx_bps = s.tx_rate, lrx_bps = s.rx_rate,
@@ -134,7 +139,8 @@ local function devices_step(t, dt, st)
   for mac, ts in pairs(P.seen) do
     if not st[mac] then
       if t - ts > 86400 then P.seen[mac] = nil; P.dev[mac] = nil
-      else offline[#offline + 1] = { mac = mac, last = ts, name = L.names[mac], ip = L.mac2ip[mac], blocked = (cfg.topology ~= "ap" and L.blocked[mac]) or false, md = MD.info(L.mac2ip[mac]) } end
+      else offline[#offline + 1] = { mac = mac, last = ts, name = L.names[mac], ip = L.mac2ip[mac], blocked = (cfg.topology ~= "ap" and L.blocked[mac]) or false, md = MD.info(L.mac2ip[mac]),
+                                     seg = P.dev[mac] and P.dev[mac].seg } end
     end
   end
 

@@ -1,0 +1,11 @@
+2001:db8:aa:10::101 dev br-lan lladdr 02:00:5e:20:00:01 REACHABLE
+2001:db8:aa:10::102 dev br-lan lladdr 02:00:5e:20:00:02 REACHABLE
+2001:db8:aa:10::103 dev br-lan lladdr 02:00:5e:20:00:03 REACHABLE
+2001:db8:aa:20::31 dev br-iot lladdr 02:00:5e:20:01:01 REACHABLE
+2001:db8:aa:20::9 dev br-iot lladdr 02:00:5e:20:01:09 REACHABLE
+fe80::5eff:fe20:109 dev br-iot lladdr 02:00:5e:20:01:09 STALE
+2001:db8:aa:20::77 dev br-iot FAILED
+2001:db8:aa:20::78 dev br-iot INCOMPLETE
+2001:db8:aa:20::76 dev br-iot lladdr 02:00:5e:20:01:06 FAILED
+fe80::2 dev wan lladdr 02:00:5e:20:0f:01 router STALE
+2001:db8:aa:77::5 dev br-spare lladdr 02:00:5e:20:0f:02 REACHABLE

@@ -17,8 +17,14 @@
 --       phys_ifname = lowest device below it ("wan" under PPPoE, "eth1" under "eth1.100"),
 --       kind = "pppoe" | "dhcp" | "static" | "vlan" | "mobile" | "usb" | "wifi" | "tunnel" | "dhcpv6" | <proto>
 --       vlan = VLAN id when the WAN rides on a tagged device, id6 = the merged IPv6 sibling ("wan6")
---     <segment> = { id, ifname, role, zone, up, ip4, mask4, cidr4, ip6, prefixes6 = {}, dhcp, bridge, members }
+--     <segment> = { id, ifname, role, zone, up, ip4, mask4, cidr4, ip6, prefixes6 = {}, dhcp, bridge, members, not_lan }
 --       role = "lan" | "guest" | "vpn" | <zone name>; dhcp = true/false when UCI says, nil when unknown
+--       not_lan = true: no network of devices this router serves (lans.lua leaves it out): an
+--       interface in a masquerading (WAN) zone that is not the chosen WAN and gets no DHCP from
+--       this router (a modem's address, an IPTV link), a container bridge (docker0, LXC and
+--       libvirt bridges, Docker's br-<id>), or, with firewall zones known, one in no zone or in a
+--       zone other than lan that no forwarding connects (none leaves it, none from a LAN-side
+--       zone leads to it) and that gets no DHCP from this router
 --     net_p:counters() -> { [ifname] = { rx_bytes, tx_bytes, rx_packets, tx_packets } }   /proc/net/dev
 --     net_p:ping(host) -> ms | nil   (net_proc.ping)
 --     topology() is cached for TTL seconds (lookoutd asks every cycle); read_topology() always reads
@@ -121,9 +127,11 @@ function M.rank(ifs)
   return c
 end
 
--- firewall: network name -> zone name; set of zones that masquerade (WAN-like)
+-- firewall: network name -> zone name; set of zones that masquerade (WAN-like); and the zones
+-- that forwarding connects: one a forwarding leaves from (its devices reach somewhere), or one a
+-- forwarding from a LAN-side zone leads to (an isolated camera zone that only lan reaches)
 local function zones(fw)
-  local of, wanz = {}, {}
+  local of, wanz, fwd = {}, {}, {}
   for _, z in ipairs(U.all(fw, "zone")) do
     local name = z.o.name
     if name then
@@ -131,7 +139,12 @@ local function zones(fw)
       if z.o.masq == "1" or name == "wan" then wanz[name] = true end
     end
   end
-  return of, wanz
+  for _, f in ipairs(U.all(fw, "forwarding")) do
+    local src, dest = f.o.src, f.o.dest
+    if src then fwd[src] = true end
+    if src and dest and not wanz[src] and not wanz[dest] then fwd[dest] = true end
+  end
+  return of, wanz, fwd
 end
 
 -- DHCP pool per logical interface: true (serving), false (ignore / disabled), absent = unknown
@@ -202,7 +215,12 @@ local function bridge_of(l3, dev)
 end
 M.bridge_of = bridge_of
 
-local function segment(i, zone_of, pool, dev)
+-- container bridges: Docker's docker0 and br-<12 hex>, LXC's lxcbr*, libvirt's virbr*, veth pairs
+local function container(l3)
+  return l3:match("^docker") or l3:match("^lxcbr") or l3:match("^virbr") or l3:match("^veth") or l3:match("^br%-%x%x%x%x%x%x%x%x%x%x%x%x$")
+end
+
+local function segment(i, zone_of, pool, dev, wanz, fwd, have_fw)
   local a = first_addr(i["ipv4-address"])
   local pf6 = {}
   for _, p in ipairs(type(i["ipv6-prefix-assignment"]) == "table" and i["ipv6-prefix-assignment"] or {}) do
@@ -230,6 +248,10 @@ local function segment(i, zone_of, pool, dev)
     ip4 = a and a.address, mask4 = a and tonumber(a.mask), cidr4 = a and U.cidr4(a.address, a.mask) or nil,
     ip6 = la, prefixes6 = pf6, dhcp = pool[id],
     bridge = (br ~= nil and br == l3) or nil, bridge_dev = br ~= l3 and br or nil, vlan = vid, members = members,
+    -- (a masquerading zone this router hands out addresses on is a network of devices: some
+    -- guides set masq on a kids' or guest zone)
+    not_lan = ((zone and wanz and wanz[zone] and pool[id] ~= true) or container(tostring(l3 or "")) ~= nil
+               or (have_fw and role ~= "vpn" and zone ~= "lan" and not (zone and fwd and fwd[zone]) and pool[id] ~= true)) or nil,
   }
 end
 
@@ -242,7 +264,7 @@ function M.build(dump, dev, fw, dhcp, sta, now, serving)
   now = now or 0
   local byname = {}
   for _, i in ipairs(ifs) do if i.interface then byname[i.interface] = i end end
-  local zone_of, wanz = zones(fw)
+  local zone_of, wanz, fwd = zones(fw)
   local pool = pools(dhcp)
   local have_fw = next(zone_of) ~= nil
 
@@ -330,7 +352,7 @@ function M.build(dump, dev, fw, dhcp, sta, now, serving)
 
   for _, i in ipairs(ifs) do
     if not used[i.interface] and i.interface ~= "loopback" and i.l3_device ~= "lo" and not parent_of(i, byname) then
-      local s = segment(i, zone_of, pool, dev)
+      local s = segment(i, zone_of, pool, dev, wanz, fwd, have_fw)
       -- An access point bridges networks it has no address on (one per VLAN, each with its own
       -- Wi-Fi name; its only address is on the management one): they are its networks too.
       -- (not an alias of another interface: "lan6" on "@lan" is the same network as "lan")

@@ -113,6 +113,7 @@ local DOC  = require "lookout.doctor"
 local CAPS = require "lookout.caps"
 local ST   = require "lookout.store"
 local COV  = require "lookout.analytics.coverage"
+local LANS = require "lookout.lans"
 local full6 = U.full6
 local dns, ct = DNS.dns, US.ct
 
@@ -144,6 +145,11 @@ local function run_doctor()
 end
 run_doctor()
 local SP, NP, WIFI, HN, FW = PR.system, PR.net, PR.wifi, PR.hosts, PR.fw
+-- every network (lans.lua): a router on stock firmware (netifd) reads its neighbours on every
+-- network it serves, not only the main LAN. The vendor path (one LAN, net_proc) and an access
+-- point read cfg.lan only, as before.
+local EVERY = not AP and NP.read_topology ~= nil
+local HOLD4 = 600   -- seconds a device keeps its IPv4 address as its key after the entry goes (IPv6 still seen)
 local lastdoc = now()
 L.names   = loadjson(DATA .. "/names.json", {})     -- mac -> custom name
 L.blocked = loadjson(DATA .. "/blocked.json", {})   -- mac -> true
@@ -239,7 +245,7 @@ local function flow_bytes(t)
   local day = Days.DAY
   day.ab = day.ab or {}
   for ip, apps in pairs(ct.appbytes or {}) do
-    local mac = L.ip2mac[ip]
+    local mac = LANS.mac(L, ip)
     local dd = mac and Days.daydev(mac)
     for app, n in pairs(apps) do
       day.ab[app] = (day.ab[app] or 0) + n
@@ -357,6 +363,12 @@ local function step()
       ip2name = all
     end
     L.ip2name, L.v6map = ip2name, v6
+    if EVERY then
+      L.lans = LANS.list((NP:topology() or {}).segments, cfg.lan)
+      -- conntrack (using.lua): an address on any of them is a device here, never the internet
+      local nets = L.lans
+      L.lanip = nets and function(ip) return LANS.find(nets, ip) ~= nil end or nil
+    end
   end
   -- after a reboot or Wi-Fi restart one radio can come up later than the collector; re-check every 3 cycles until both are there
   if tickn % 30 == 1 or #L.rad == 0 or (#L.rad < 2 and tickn % 3 == 0) then
@@ -365,13 +377,52 @@ local function step()
     if tickn % 30 == 1 then pcall(G.sethome, NP:topology().wan) end
   end
   local mac2ip, ip2mac = {}, {}
+  local nets, netof, per, other = EVERY and L.lans, {}, {}, {}
   for _, n in ipairs(HN:neighbours({ family = 4 }) or {}) do
     -- access point: an entry the kernel could not confirm (the device did not answer there:
     -- it left, or has another address now) is not its address; the sweep's own memory keeps
     -- the address of a device that is still here. A router's reading stays as it was.
-    if n.ifname == cfg.lan and n.ip:match(LAN4) and not (AP and n.state == "incomplete") then mac2ip[n.mac] = n.ip; ip2mac[n.ip] = n.mac end
+    if n.ifname == cfg.lan and n.ip:match(LAN4) and not (AP and n.state == "incomplete") then mac2ip[n.mac] = n.ip; ip2mac[n.ip] = n.mac
+    elseif nets then
+      -- another network this router serves (a guest bridge, a VLAN): an entry the kernel
+      -- confirmed, inside that network's subnet (taken after the main LAN's, below)
+      local g = nets.byif[n.ifname]
+      if g and not g.main and n.state ~= "incomplete" and n.state ~= "failed" and LANS.inside(g, n.ip) then other[#other + 1] = { n, g } end
+    end
+  end
+  if nets then
+    -- At most PER_NET per network, the devices kept last time first (the kernel's table order
+    -- changes: the same devices stay listed). A device with addresses on several networks is
+    -- listed with the main LAN's, else with the one kept last time, else the first one read.
+    local was = L.netof or {}
+    for pass = 1, 2 do
+      for _, e in ipairs(other) do
+        local n, g = e[1], e[2]
+        if (pass == 2 or was[n.mac] == g.id) and not mac2ip[n.mac] and not ip2mac[n.ip] and (per[g] or 0) < LANS.PER_NET then
+          per[g] = (per[g] or 0) + 1
+          mac2ip[n.mac] = n.ip; ip2mac[n.ip] = n.mac; netof[n.mac] = g.id
+        end
+      end
+    end
+    -- A device whose IPv4 entry has gone while its IPv6 neighbour stays (read at the last
+    -- connection scan) keeps its IPv4 address as its key for HOLD4 seconds: its connections,
+    -- lookups and rates stay under one key instead of moving to its MAC and back.
+    local held, seen6 = L.held4 or {}, L.v6macs or {}
+    for mac, ip in pairs(mac2ip) do
+      local h = held[mac]   -- (updated in place: no new table per device per tick)
+      if h then h.ip, h.t, h.net = ip, t, netof[mac] else held[mac] = { ip = ip, t = t, net = netof[mac] } end
+    end
+    for mac, h in pairs(held) do
+      if t - h.t > HOLD4 then held[mac] = nil
+      elseif not mac2ip[mac] and seen6[mac] and not ip2mac[h.ip] then
+        mac2ip[mac] = h.ip; ip2mac[h.ip] = mac; netof[mac] = h.net
+      end
+    end
+    L.held4 = held
   end
   L.mac2ip, L.ip2mac = mac2ip, ip2mac
+  -- the network each device on another network is on (normalize.lua: devices[].segment)
+  if nets then L.netof = netof end
   -- bridge forwarding table (hosts_fdb): which port each MAC sits behind; tells wired hosts from
   -- Wi-Fi ones. Every 5 cycles; nil on routers without one (hosts_neigh: no FDB)
   if tickn % 5 == 1 then
@@ -478,9 +529,34 @@ local function step()
     -- phones, Macs and TVs use several rotating IPv6 addresses that aren't in /etc/hosts;
     -- the neighbour table maps each one to a MAC, and the MAC to the device's IPv4 address
     local nb = {}
-    for _, x in ipairs(HN:neighbours({ family = 6, ifname = cfg.lan }) or {}) do
-      local a, m = x.ip, x.mac
-      if mac2ip[m] then v6dev[full6(a)] = mac2ip[m]; nb[a] = mac2ip[m] end
+    if EVERY and L.lans then
+      -- every network, in one read: a device with no IPv4 address is keyed by its MAC
+      -- (lans.key), so its IPv6 connections and lookups still find it; at most V6ONLY of them
+      -- (the ones kept last time first: the same devices stay listed whatever the table's order)
+      local v6only, k6, n6, byif, was, macs = {}, {}, 0, L.lans.byif, L.v6only or {}, {}
+      local live6 = {}
+      for _, x in ipairs(HN:neighbours({ family = 6 }) or {}) do
+        local g = byif[x.ifname]
+        if g and x.state ~= "failed" and x.state ~= "incomplete" and x.mac then live6[#live6 + 1] = { x, g }; macs[x.mac] = true end
+      end
+      for pass = 1, 2 do
+        for _, e in ipairs(live6) do
+          local x, g = e[1], e[2]
+          local a, m = x.ip, x.mac
+          local key = mac2ip[m]
+          if not key and (pass == 2 or was[m]) and (v6only[m] or n6 < LANS.V6ONLY) then
+            if not v6only[m] then n6 = n6 + 1; v6only[m] = g.id end
+            key = m
+          end
+          if key then local f = full6(a); v6dev[f] = key; k6[f] = key; nb[a] = key end
+        end
+      end
+      L.v6only, L.v6key, L.v6macs = v6only, k6, macs
+    else
+      for _, x in ipairs(HN:neighbours({ family = 6, ifname = cfg.lan }) or {}) do
+        local a, m = x.ip, x.mac
+        if mac2ip[m] then v6dev[full6(a)] = mac2ip[m]; nb[a] = mac2ip[m] end
+      end
     end
     L.v6nb = nb
     -- an access point's connection table holds only its own connections: not scanned, not mapped

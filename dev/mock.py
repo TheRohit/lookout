@@ -25,6 +25,9 @@ plus synthetic history, DNS stats, events and flows.
     --state=FILE     op=state serves FILE, a real collector's document (plan 12.1), for example
                      tests/golden/airtel-v2/oneshot/stdout.json or `dev/oneshot.sh tests/fixtures/generic/jio-pppoe`;
                      the other calls stay synthetic
+    --vlans          a router that is the gateway for several networks (implies --device generic): the main LAN,
+                     an IoT and a guest VLAN and a camera network, with devices on each behind access points and a
+                     switch (one IPv6-only), and a work network with nothing on it; Devices gets its Network filter
     --ap             an access point: another router has the internet link (no connections, DNS, ad blocker,
                      blocking or map here; the uplink port is counted). Works with either --device
     --nodes=N        N lookouts on this network, this one included (the header switcher, Settings →
@@ -68,12 +71,12 @@ HERE = os.path.dirname(os.path.abspath(__file__))
 WWW = os.path.join(HERE, '..', 'router', 'www')
 KEY = 'devkey'
 FX = json.load(open(os.path.join(HERE, 'fixture.json')))
-SWITCHES = ['no-wifi', 'wired-only', 'no-dns', 'no-flows', 'no-flow-bytes', 'no-adblock', 'adguard', 'no-block', 'no-capture', 'no-geo', 'remote', 'sites', 'health', 'sync', 'empty', 'queue', 'ap', 'read-only-channels', 'unread-busy', 'no-discovery', 'same-id']
+SWITCHES = ['no-wifi', 'wired-only', 'no-dns', 'no-flows', 'no-flow-bytes', 'no-adblock', 'adguard', 'no-block', 'no-capture', 'no-geo', 'remote', 'sites', 'health', 'sync', 'empty', 'queue', 'ap', 'read-only-channels', 'unread-busy', 'no-discovery', 'same-id', 'vlans']
 OPT = {'device': 'airtel'}
 def configure(argv):
     """Set the switches (a list like ['--device', 'generic', '--no-dns']); returns the port, if one was given."""
     global CONF
-    OPT.clear(); OPT['device'] = 'airtel'; port = None; it = iter(argv); CONF = None
+    OPT.clear(); OPT['device'] = 'airtel'; port = None; it = iter(argv); CONF = None; dev_given = False
     for a in it:
         if a == '--setup': OPT['setup'] = next(it, 'jio')
         elif a.startswith('--setup='): OPT['setup'] = a.split('=', 1)[1]
@@ -86,11 +89,12 @@ def configure(argv):
         elif a.startswith('--confirmed='): OPT['confirmed'] = a.split('=', 1)[1]
         elif a.startswith('--same-id='): OPT['same-id'] = int(a.split('=', 1)[1])
         elif a.startswith('--missing='): OPT['missing'] = int(a.split('=', 1)[1])
-        elif a == '--device': OPT['device'] = next(it, 'airtel')
-        elif a.startswith('--device='): OPT['device'] = a.split('=', 1)[1]
+        elif a == '--device': OPT['device'] = next(it, 'airtel'); dev_given = True
+        elif a.startswith('--device='): OPT['device'] = a.split('=', 1)[1]; dev_given = True
         elif a.startswith('--') and a[2:] in SWITCHES: OPT[a[2:]] = True
         elif a.isdigit(): port = int(a)
         else: raise SystemExit(f'mock.py: unknown argument {a}\n' + __doc__)
+    if OPT.get('vlans') and not dev_given: OPT['device'] = 'generic'   # the vendor firmware has one LAN
     if OPT['device'] not in ('airtel', 'generic'): raise SystemExit('mock.py: --device is airtel or generic')
     if OPT.get('setup', 'jio') not in mock_setup.SCEN: raise SystemExit('mock.py: --setup is ' + '|'.join(mock_setup.SCEN))
     FEATURES['per_device_domains'] = bool(OPT.get('sites'))
@@ -117,9 +121,14 @@ DOMS = {
  '192.168.1.14': [('www.youtube.com', 40), ('connectivitycheck.gstatic.com', 10)],
  '192.168.1.6': [('gateway.icloud.com', 20), ('open.spotify.com', 18)],
  '192.168.1.2': [('a1.tuyain.com', 6)],
+ '192.168.20.12': [('a1.tuyain.com', 6)], '192.168.20.33': [('a1.tuyain.com', 9)],
+ '192.168.20.31': [('avs-alexa-4-na.amazon.com', 40), ('device-metrics-us.amazon.com', 12)],
+ '192.168.20.32': [('api-eu.roborock.com', 8)],
+ '192.168.30.101': [('i.instagram.com', 70), ('www.youtube.com', 30)], '192.168.30.102': [('mmg.whatsapp.net', 30), ('gateway.icloud.com', 12)],
+ '192.168.40.10': [('p2p.hik-connect.com', 18)],
 }
 APP = {'steam':'Steam','discord':'Discord','msftconnecttest':'Microsoft','anthropic':'Claude','github':'GitHub','google':'Google','gstatic':'Google','icloud':'iCloud',
-       'youtube':'YouTube','googlevideo':'YouTube','netflix':'Netflix','grammarly':'Grammarly','instagram':'Instagram','whatsapp':'WhatsApp','spotify':'Spotify','tuya':'Tuya'}
+       'youtube':'YouTube','googlevideo':'YouTube','netflix':'Netflix','grammarly':'Grammarly','instagram':'Instagram','whatsapp':'WhatsApp','spotify':'Spotify','tuya':'Tuya','amazon':'Amazon'}
 def appof(d):
     for k, v in APP.items():
         if k in d: return v
@@ -263,8 +272,8 @@ def device_profile(s):
                               {'role': 'run', 'path': '/tmp/lookout', 'tier': 'ram', 'total_bytes': 260046848, 'free_bytes': 255000000}]
     s['wan'].update({'ifname': 'pppoe-wan', 'phys_ifname': 'wan', 'isp': 'Example Fibre', 'ip6': '2001:db8::7', 'prefix6': '2001:db8:1200::/56', 'home_cc': 'IN'})
     s['router'].setdefault('self', {})['write_budget_bytes'] = 25 * 1048576
-    s['lan']['segments'] = [{'id': 'lan', 'ifname': 'br-lan', 'role': 'lan', 'ip4': '192.168.1.1', 'cidr4': '192.168.1.0/24', 'prefixes6': ['2001:db8:1200::/64']},
-                            {'id': 'guest', 'ifname': 'br-guest', 'role': 'guest', 'ip4': '192.168.5.1', 'cidr4': '192.168.5.0/24', 'prefixes6': []}]
+    s['lan']['segments'] = [{'id': 'lan', 'ifname': 'br-lan', 'role': 'lan', 'ip4': '192.168.1.1', 'cidr4': '192.168.1.0/24', 'prefixes6': ['2001:db8:1200::/64'], 'listed': True},
+                            {'id': 'guest', 'ifname': 'br-guest', 'role': 'guest', 'ip4': '192.168.5.1', 'cidr4': '192.168.5.0/24', 'prefixes6': [], 'listed': True}]
     for i, r in enumerate(s['radios']):
         r['phy'] = f'phy{i}'; r['noise_dbm'] = -92
         for j, b in enumerate(r['bss']): b['ifname'] = f'phy{i}-ap{j}'; b['ssid'] = 'Home'
@@ -274,6 +283,43 @@ def device_profile(s):
         if k['type'] == 'wifi': k['ssid'] = 'Home'; k['ifname'] = 'phy%s-ap0' % k['radio'][-1]
         elif d['mac'] in GENERIC_WIRED: k['port'], k['speed_mbps'], _ = GENERIC_WIRED[d['mac']]; d['rate_src'] = 'port'
     s['vendor'] = {}
+# --vlans: the networks a router serves besides its main LAN (VLANs on br-lan), and the devices on
+# them: most sit behind access points and a switch on lan1, so the router sees them on that port
+# with others (no rate of their own: the connection counters give one). One has only IPv6 addresses.
+VLANS = [{'id': 'iot', 'ifname': 'br-lan.20', 'role': 'iot', 'ip4': '192.168.20.1', 'cidr4': '192.168.20.0/24', 'prefixes6': ['2001:db8:1220::/64']},
+         {'id': 'guest', 'ifname': 'br-lan.30', 'role': 'guest', 'ip4': '192.168.30.1', 'cidr4': '192.168.30.0/24', 'prefixes6': []},
+         {'id': 'cameras', 'ifname': 'br-lan.40', 'role': 'other', 'ip4': '192.168.40.1', 'cidr4': '192.168.40.0/24', 'prefixes6': []},
+         {'id': 'work', 'ifname': 'br-lan.50', 'role': 'other', 'ip4': '192.168.50.1', 'cidr4': '192.168.50.0/24', 'prefixes6': []}]   # nothing on it now
+for _g in VLANS: _g['listed'] = True   # a router on stock firmware lists the devices on each
+# mac, segment, IPv4 (None: IPv6 only), host, port
+VLAN_DEVS = [('44:65:0d:2a:71:c3', 'iot', '192.168.20.31', 'Echo-Dot', 'lan1'), ('50:ec:50:3b:8e:14', 'iot', '192.168.20.32', 'roborock-vacuum-s7', 'lan1'),
+             ('d4:a6:51:02:c9:7e', 'iot', '192.168.20.33', 'tuya-plug-desk', 'lan1'), ('00:55:da:61:4f:20', 'iot', None, None, 'lan1'),
+             ('a8:34:6a:5e:90:12', 'guest', '192.168.30.101', 'Galaxy-S24', 'lan1'), ('8a:1f:4e:c2:07:9b', 'guest', '192.168.30.102', 'iPhone', 'lan1'),
+             ('24:0f:9b:10:aa:01', 'cameras', '192.168.40.10', 'NVR', 'lan3'), ('bc:32:5f:44:0a:21', 'cameras', '192.168.40.21', 'cam-garage', 'lan1'),
+             ('bc:32:5f:44:0a:22', 'cameras', '192.168.40.22', 'cam-door', 'lan1')]
+VLAN_V6 = {'00:55:da:61:4f:20': ['2001:db8:1220::5a1c', 'fe80::255:daff:fe61:4f20']}
+def vlans(s):
+    """--vlans: VLAN networks and their devices (after device_profile, before the rates are made up)."""
+    if not OPT.get('vlans') or OPT['device'] != 'generic' or OPT.get('ap'): return
+    s['lan']['segments'] = [g for g in s['lan']['segments'] if g['id'] == 'lan'] + [dict(g) for g in VLANS]
+    if not OPT.get('no-capture'): s['caps']['capture'] = {'ok': True, 'src': 'tcpdump'}   # tcpdump installed: capture on every network
+    for r in s['radios']:
+        for b in r['bss']:
+            if b['ssid'] == 'Home-guest': b['segment'] = 'guest'
+    two = next((r for r in s['radios'] if r['band'] == '2.4'), None)
+    if two: two['bss'].append({'ifname': 'phy1-ap1', 'ssid': 'Home-IoT', 'bssid': None, 'segment': 'iot', 'hidden': False, 'stations': 1})
+    for d in s['devices']:   # the smart plug is on the IoT Wi-Fi name
+        if d['mac'] == 'd8:d6:68:99:7f:5c':
+            d['ip4'], d['segment'] = '192.168.20.12', 'iot'; d['link'].update(ssid='Home-IoT', ifname='phy1-ap1')
+    for mac, seg, ip, host, port in VLAN_DEVS:
+        s['devices'].append({'mac': mac, 'ip4': ip, 'ip6': VLAN_V6.get(mac, []), 'host': host, 'name': None, 'segment': seg, 'first_seen': int(T0 - 86400 * 4),
+                             'blocked': False, 'link': {'type': 'wired', 'port': port}, 'down_bps': None, 'up_bps': None, 'rate_src': 'flows',
+                             'dns': {'apps': [], 'blocked_today': None}, 'flows': [], 'mdns': None})
+def vlans_offline(s):
+    if not OPT.get('vlans') or OPT['device'] != 'generic' or OPT.get('ap'): return
+    for o in s['offline']: o['segment'] = 'guest' if o['mac'] == '60:32:b1:18:25:30' else 'lan'
+    for o in s['offline']:
+        if o['segment'] == 'guest': o['ip4'] = '192.168.30.103'
 AP_OFF = ('flows', 'flow_bytes', 'dns', 'dns_blocked', 'adblock', 'block', 'geo')
 def ap_mode(s):
     """--ap: the document an access point writes (docs/schema.md "Access point"). Called last in state()."""
@@ -289,6 +335,7 @@ def ap_mode(s):
                    'ip4': '192.168.1.2', 'gateway_ip4': '192.168.1.1', 'gateway_mac': '02:00:5e:20:00:fe', 'latency_ms': 0.6}
     for g in s['lan']['segments']:
         if g['id'] == 'lan': g['ip4'] = '192.168.1.2'
+        g.pop('listed', None)   # an access point lists only what it sees itself
     s['lan']['segments'] = [g for g in s['lan']['segments'] if g['id'] == 'lan']
     s['router']['conntrack'] = None
     keep = []
@@ -305,6 +352,9 @@ def ap_mode(s):
         d['rate_src'] = None; d['down_bps'] = d['up_bps'] = None; d.pop('spark_down_mbps', None); d.pop('act', None)
         keep.append(d)
     s['devices'] = keep
+    # one Wi-Fi device whose address the access point has not found yet (its ping sweep asks for it)
+    nip = [d for d in keep if d['link']['type'] == 'wifi' and not d.get('me')]
+    if nip: nip[-1]['ip4'] = None
     tot = sum(d.get('down_bps') or 0 for d in s['devices'])
     w['down_bps'] = int(tot * 1.02) or w['down_bps']; w['up_bps'] = int(w['down_bps'] * .05)
     w['spark_down_mbps'] = [round(w['down_bps'] / 1e6 * (0.9 + rnd.random() * .2), 1) for _ in range(60)]
@@ -412,7 +462,7 @@ def caps_switches(s):
 def state():
     t = time.time()
     s = json.loads(json.dumps(FX))
-    device_profile(s); caps_switches(s)
+    device_profile(s); vlans(s); caps_switches(s)
     c, empty, logging, flows_ok = s['caps'], OPT.get('empty'), not OPT.get('no-dns'), not OPT.get('no-flows')
     s['ts'] = int(t)
     r = s['router']
@@ -458,6 +508,7 @@ def state():
     s['offline'] = [] if empty else [
         {'mac': 'f8:ab:05:17:44:94', 'ip4': '192.168.1.7', 'last_seen': int(t - 5400), 'name': names.get('f8:ab:05:17:44:94'), 'blocked': blocked.get('f8:ab:05:17:44:94', False)},
         {'mac': '60:32:b1:18:25:30', 'ip4': '192.168.1.3', 'last_seen': int(t - 20000), 'name': None, 'blocked': False}]
+    vlans_offline(s)
     w = s['wan']
     tot = tot or 2.4e6
     w['down_bps'] = int(tot * 1.02); w['up_bps'] = int(tot * .05)
@@ -524,6 +575,8 @@ def write(op, a):
     if op == 'rename': names[m] = a.get('name') or None; return 200, {'ok': True, 'name': a.get('name', '')}
     if op in ('block', 'unblock') and OPT.get('no-block'): return 400, {'error': 'blocking is not available on this router'}
     if op == 'capture' and OPT.get('no-capture'): return 400, {'error': 'tcpdump is not installed'}
+    # without an address only a router that reads every network captures (by MAC); the vendor firmware and an access point refuse
+    if op == 'capture' and not a.get('ip') and (OPT['device'] != 'generic' or OPT.get('ap')): return 400, {'error': 'ip'}
     if op == 'block': blocked[m] = True; return 200, {'ok': True, 'blocked': True}
     if op == 'unblock': blocked.pop(m, None); return 200, {'ok': True, 'blocked': False}
     caps[m] = time.time(); return 200, {'ok': True, 'ready_in': 31}

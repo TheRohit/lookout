@@ -57,6 +57,7 @@ Everything is Lua 5.1 under `router/`. `lookoutd.lua` adds `<its dir>/lib/?.lua`
 | `vendor/airtel/` | `sshguard` (`init tick parse_ccc listening`), `rebootlog` (`init parse reboots REASONS`), `klog` (`crash_where disconnect_mac`), `cf-dns.sh` (the tarball scripts moved to `packaging/tarball/` in phase 6). Hooks are called through `runtime`'s `vcall(name, ...)`: the first non-nil answer wins. |
 | `util.lua` | `ring(t, v, n)`, `r1(x)`, `r2(x)`, `full6(addr)` |
 | `normalize.lua` | `build(L, x)` -> the schema v2 table (`SCHEMA = 2`, `truthy(v)`). `x = { t, interval_s, up_s, cpu_pct, sample, stations, topo, dns_status, ports, portmeta, port_rates, ... }` from `lookoutd.step()`. Segments, `wan.kind`/`gateway`, `wans` (more than one WAN), wired devices from FDB ports, `data_tier` from the storage candidates, `features`. |
+| `lans.lua` | Every network a stock-OpenWrt router serves (round A of several access points). Pure. `list(segments, cfg.lan)` -> nets (main LAN first, `byif`), `inside`, `find(nets, ip)`, `key(L, mac)` / `mac(L, key)` (the IPv4 address, else the MAC of a device seen over IPv6 only), caps `MAX_NETS` `PER_NET` `V6ONLY`. See "Every network". |
 | `caps.lua` | `DOMAINS`, `CANDIDATES`, `FALLBACK`, `FEATURES`, `load(name)`, `select(ctx, opts)` -> chosen, detections, names (the only probe selector; see "Probe selection"); `reduce(report)` -> the v2 `caps` object. |
 | `doctor.lua` | `run(ctx)` -> report, probes; `identity(cfg, system_probe)`; `text(report)` (terminal rendering). Never calls `sys.exec`. `doctor_text.lua`: `TEXT[id][why]` = `{ summary, fix }`, `AFFECTS`, `say(id, why, arg)`. |
 | `v1.lua` | `from_v2(doc)` -> the v1 document for `op=state&v=1`. Every object is rebuilt with the v1 constructors (or assignment sequences) so the JSON bytes match the pre-refactor collector. Remove with phase 4. |
@@ -529,6 +530,59 @@ crash_ramoops crash_p:records() -> { { name, path, ts, kind, text } }
     list until it speaks again (`still()`): the bridge's table is all an access point has.
   - A device that holds its address but does not answer a ping there twice (asleep through
     both sweeps) shows without an address until it is found again.
+
+### Every network (`lans.lua`, round A of several access points)
+
+A router on stock OpenWrt is often the gateway for more than its main LAN: separate bridges
+(`br-guest`, `br-iot`) or VLANs on the LAN bridge (`br-lan.20`). lookoutd reads them all when
+`EVERY = not AP and NP.read_topology ~= nil` (the `net_ubus` probe). The vendor path (`net_proc`,
+one LAN) and an access point are unchanged: the golden exec traces did not move.
+
+- Which networks: `lans.list(topology.segments, cfg.lan)` every 30 ticks, with the leases.
+  `l3_device` names (the topology's `ifname`); LAN side only (role not `vpn` or `uplink`, and not
+  `not_lan`: `net_ubus` marks an interface in a masquerading zone that is not the chosen WAN and
+  has no DHCP pool (a modem's address on the WAN port, an IPTV link; a masqueraded kids' zone with
+  a pool stays), a container bridge (`docker*`, `lxcbr*`, `virbr*`, `veth*`, Docker's
+  `br-<12 hex>`), and, with firewall zones known, one in no zone or in a zone other than `lan`
+  that no `forwarding` connects (none leaves it, none from a LAN-side zone leads to it: an
+  isolated camera zone that only `lan` reaches stays) and that has no DHCP pool); this box has an address there
+  (IPv4, or an IPv6 prefix); a name a command line may carry; at most 16. A network only bridged
+  here adds nothing. `normalize.lua` marks those segments `listed`, which is what the dashboard
+  reads (filter, capture by MAC).
+- IPv4 neighbours: the main LAN as before; on another network an entry counts when its device
+  is that network's, its state is not incomplete or failed, its address is inside that
+  network's subnet and the MAC is not seen already; at most `PER_NET` (512) per network, the
+  MACs kept on the previous tick first (the kernel's table order changes; without that the kept
+  set flickered). `L.netof[mac]` is the network's id (`normalize.lua` gives it as `segment`).
+- IPv4 hold: a device whose ARP entry goes while its IPv6 neighbour stays (`L.v6macs`, from the
+  last connection scan) keeps its IPv4 address as its key for `HOLD4` (600 s, `L.held4`), so its
+  connections, lookups and rates do not move to its MAC and back.
+- IPv6: one `ip -6 neigh show` for every network (`HN:neighbours{family=6}`). A MAC with no
+  IPv4 address is kept by MAC (`L.v6only[mac] = id`, at most `V6ONLY` 256, all networks, the
+  ones kept last time first).
+  `L.v6key[full6(addr)]` maps each IPv6 address to the device's key so DNS lookups over IPv6
+  count under it.
+- Keys: the per-device tables (`ct.byip`, `ct.using`, `ct.dl`, `dns.byip`, `dns.recent`, flow
+  rates, app bytes) are keyed by the IPv4 address, else by the MAC; `lans.key/mac` convert.
+  `using.lua` takes a source inside any network as a device (`L.lanip`) and leaves traffic to
+  another network the router serves out of the internet flows.
+- Offline devices keep the network they were last seen on: `analytics/devices.lua` writes
+  `P.dev[mac].seg` (`lans.wifi_segment`) every tick for each Wi-Fi station, saved with
+  `hist.json`; `normalize.lua` gives it as `offline[].segment` (only where `L.lans` is set, so the
+  vendor documents keep their bytes).
+- Capture (`actions.lua`): an address on another network captures on that network's device; no
+  address captures by MAC (`ether host`) on the network the device's IPv6 neighbour is on.
+  Overlapping subnets: the longest prefix wins (`lans.find`). Refused on an access point and on
+  the vendor path outside the main LAN, as before; the page asks for an address there too.
+- Nothing new listens on the other networks; DHCP leases and names come from the same files.
+- Mock: `python3 dev/mock.py 8765 --vlans`. Fixtures: `tests/fixtures/generic/every-net-bridges`,
+  `every-net-vlans`, `every-net-wanside` (`dev/fixtures/gen_every_network.py`, which runs
+  `gen_generic.py` first: restore `generic-synthetic/fs/usr/bin/apk` with `git checkout --` if it
+  goes). Tests: `every_network_test.lua`; in a browser, `sh dev/test-browser.sh` (agent-browser
+  against the mock: Capture on every path, the Network filter shown or hidden). The Jio fixture
+  (`generic/jio-pppoe`) has no `ip -6 neigh show` file: its router reads no IPv6 neighbours.
+- Not verified on hardware: a DSA VLAN router with several networks, and how many neighbours a
+  busy guest network holds.
 
 ### Other lookouts (`peers.lua`, round 2 of several nodes)
 
@@ -1687,6 +1741,7 @@ router").
 | `doctor_test.lua` | Doctor report on both fixtures (statuses, check ids, profile confidence, fix commands), `caps.reduce`, text rendering. |
 | `schema_test.lua` | The JSON Schema against the golden v2 documents and a generic run; the validator rejects broken documents. |
 | `generic_smoke_test.lua` | `lookoutd.lua` oneshot on the synthetic stock-OpenWrt fixture. |
+| `every_network_test.lua` | `lans.lua`; oneshot on `every-net-bridges` and `every-net-vlans` (networks, ports, entries that are not devices, a device seen over IPv6 only, internet-only flows); the per-network caps; capture on another network and by MAC. |
 | `generic_probes_test.lua` | Phase 5 probes: every parser on `tests/fixtures/generic/text` and `wan-kinds`, each probe's `detect`/`new` in replay on `jio-pppoe`, `jio-ap` and the real `container-*` lab captures, `caps.select` with fake modules (pins, `none`, fallbacks, `new()` failures), and the Jio fixture choices. |
 | `api_test.lua` | Cookie rename shim (`nd_key` -> `lookout_key`). |
 | `spool_test.lua` | Command spool: validation, atomic submit/take, planted symlinks/oversize/stale/temp files, results, handler failures; `actions.lua` bodies. |

@@ -29,9 +29,11 @@ for _, f in ipairs({ "oneshot/stdout.json", "loop/run/state.json" }) do
 end
 
 -- one-shot runs on every generic replay fixture (Jio PPPoE router and AP, the OpenWrt
--- containers with multi-WAN and wired ports), and a loop run on the synthetic one
+-- containers with multi-WAN and wired ports, a router serving several networks), and a loop
+-- run on the synthetic one
 for _, fx in ipairs({ "generic-synthetic", "generic/jio-pppoe", "generic/jio-ap",
-                      "generic/container-25.12.6", "generic/container-24.10.4" }) do
+                      "generic/container-25.12.6", "generic/container-24.10.4",
+                      "generic/every-net-bridges", "generic/every-net-vlans", "generic/every-net-wanside" }) do
   T.test("schema v2: lookoutd --oneshot on " .. fx .. " validates", function()
     local r = G.run("native", "oneshot", T.fixture(fx))
     local out = T.readf(r.tmp .. "/stdout") or ""

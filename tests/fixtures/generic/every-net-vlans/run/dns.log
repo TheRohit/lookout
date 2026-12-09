@@ -1,0 +1,13 @@
+Dec  7 10:00:01 dnsmasq[2201]: 1 192.168.1.21/53001 query[A] www.youtube.com from 192.168.1.21
+Dec  7 10:00:01 dnsmasq[2201]: 1 192.168.1.21/53001 forwarded www.youtube.com to 1.1.1.1
+Dec  7 10:00:01 dnsmasq[2201]: 1 192.168.1.21/53001 reply www.youtube.com is <CNAME>
+Dec  7 10:00:01 dnsmasq[2201]: 1 192.168.1.21/53001 reply youtube-ui.l.google.com is 203.0.113.11
+Dec  7 10:00:02 dnsmasq[2201]: 2 192.168.1.22/41000 query[A] www.netflix.com from 192.168.1.22
+Dec  7 10:00:02 dnsmasq[2201]: 2 192.168.1.22/41000 cached www.netflix.com is 203.0.113.20
+Dec  7 10:00:03 dnsmasq[2201]: 3 192.168.1.21/53002 query[AAAA] www.youtube.com from 192.168.1.21
+Dec  7 10:00:04 dnsmasq[2201]: 4 192.168.20.31/53003 query[A] www.youtube.com from 192.168.20.31
+Dec  7 10:00:04 dnsmasq[2201]: 4 192.168.20.31/53003 cached www.youtube.com is 203.0.113.40
+Dec  7 10:00:05 dnsmasq[2201]: 5 192.168.30.101/41001 query[A] www.netflix.com from 192.168.30.101
+Dec  7 10:00:05 dnsmasq[2201]: 5 192.168.30.101/41001 cached www.netflix.com is 203.0.113.20
+Dec  7 10:00:06 dnsmasq[2201]: 6 2001:db8:aa:20::9/41002 query[AAAA] www.youtube.com from 2001:db8:aa:20::9
+Dec  7 10:00:06 dnsmasq[2201]: 6 2001:db8:aa:20::9/41002 cached www.youtube.com is 2001:db8::5000

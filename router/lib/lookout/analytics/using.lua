@@ -5,7 +5,11 @@
 -- Public:
 --   init(L)
 --   ct                      { seen, feed, byip, count, max, using, dl }
---   scan(v6map)             one conntrack pass (v6map: IPv6 address -> device IPv4)
+--   scan(v6map)             one conntrack pass (v6map: IPv6 address -> device key: its IPv4
+--                           address, or its MAC when it has none, lans.lua)
+-- A device's source address is on the LAN (cfg.lan4), or, on a router that reads every network it
+-- serves (lookoutd: L.lanip, lans.lua), on one of those; a destination on any of them is not the
+-- internet (traffic between two of its networks).
 --   now_for(ip, t)          -> ua, cu: the "using now" list of one device (apps by open
 --                           connections, then recent lookups) and its raw connection summary
 -- Byte deltas (phase 8): per internet-bound flow, the growth of its conntrack byte counters since
@@ -18,6 +22,7 @@ local sys = require "lookout.sys"
 local U = require "lookout.util"
 local Q = require "lookout.sync.queue"
 local A = require "lookout.analytics.apps"
+local LANS = require "lookout.lans"
 local DNS = require "lookout.analytics.dnsstate"
 local COV = require "lookout.analytics.coverage"
 local ring, now = U.ring, sys.now
@@ -42,8 +47,9 @@ local function ctscan(v6map)
     local proto, src, dst = e.proto, e.src, e.dst
     local sport, dport = e.sport and tostring(e.sport), e.dport and tostring(e.dport)
     local bytes = (e.bytes_out or 0) + (e.bytes_in or 0)
-    local dev = src:match(LAN4) and src or v6map[src]
-    if dev and not dst:match(LAN4) and not v6map[dst] and not dst:match("^fe80") and not dst:match("^ff0") and dst ~= cfg.lan_ip then
+    local lanip = L.lanip
+    local dev = (src:match(LAN4) or (lanip and lanip(src))) and src or v6map[src]
+    if dev and not dst:match(LAN4) and not v6map[dst] and not dst:match("^fe80") and not dst:match("^ff0") and dst ~= cfg.lan_ip and not (lanip and lanip(dst)) then
       local key = proto .. src .. (sport or "") .. dst .. (dport or "")
       seen[key] = true
       local name = dns.name(dst) or dst
@@ -80,7 +86,8 @@ local function ctscan(v6map)
       end
       if not ct.seen[key] and next(ct.seen) ~= nil then
         ring(ct.feed, { math.floor(now()), dev, name, proto, tonumber(dport) or 0, bytes }, 80)
-        Q.uprow("flows", math.floor(now()), L.ip2mac[dev], dev, name, proto, tonumber(dport) or 0, bytes)
+        local mac = LANS.mac(L, dev)
+        Q.uprow("flows", math.floor(now()), mac, mac == dev and src or dev, name, proto, tonumber(dport) or 0, bytes)
       end
     end
   end)

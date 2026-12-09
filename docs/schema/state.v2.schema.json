@@ -519,7 +519,7 @@
     },
     "feed": {
       "type": "array",
-      "description": "new connections, oldest first: [ts, client ip, destination, proto, port, bytes]",
+      "description": "new connections, oldest first: [ts, client ip (the MAC of a device that has IPv6 addresses only), destination, proto, port, bytes]",
       "items": {
         "type": "array",
         "minItems": 6,
@@ -1282,6 +1282,10 @@
           "items": {
             "type": "string"
           }
+        },
+        "listed": {
+          "const": true,
+          "description": "devices on this network are listed: a router on stock firmware that reads every network it serves (absent otherwise)"
         }
       },
       "required": [
@@ -1718,6 +1722,13 @@
             "string",
             "null"
           ]
+        },
+        "segment": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "description": "lan.segments[].id of the network it was last seen on; only on a router that reads every network it serves"
         }
       },
       "required": [

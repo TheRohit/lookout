@@ -106,6 +106,34 @@ A home with a router and access points can run lookout on each one. They now fin
 - Known limit: a main router whose firewall drops UDP port 28561 from the LAN is found by its
   access points, but does not list them.
 
+### Every network
+
+A router on stock OpenWrt that serves more than its main LAN (a guest network, an IoT network,
+VLANs on the LAN bridge) now lists the devices on all of them.
+
+- Devices on each network the router has an address on are listed with their address, name,
+  traffic, apps, lookups and connections, and can be blocked like any other. A VPN, the
+  internet side (the modem's address, an IPTV link) and containers are not networks of
+  devices (unless the router hands out addresses there); a network the router only bridges
+  adds nothing.
+- Devices shows a Network filter when devices are on more than one network, each network with
+  its subnet under its name. Networks are named the same everywhere: Main, Guest, IoT, any
+  other as it is named in the router's settings. Each row names its network when it is not
+  the main one. A network with nothing on it right now says so, with a way back to every
+  network. A device that went offline keeps the network it was on.
+- A device seen over IPv6 only is listed by its MAC, with its IPv6 addresses, its connections
+  and its lookups.
+- Packet capture works on the network the device is on, and by MAC for a device seen over
+  IPv6 only.
+- Bounded: at most 16 networks, 512 devices per network besides the main LAN, and 256
+  devices seen over IPv6 only; past those, the devices already listed stay listed. Nothing
+  new listens on the guest or IoT networks.
+- A device that keeps its IPv6 address while its IPv4 entry lapses keeps its address, and its
+  traffic and apps, for 10 minutes. So a dual-stack device that has left stays listed with its
+  old IPv4 address for up to 10 minutes while the router still holds its IPv6 neighbour entry,
+  then as a device seen over IPv6 only until the router drops that entry too.
+- Vendor firmware (Airtel) and an access point read their one LAN, as before.
+
 ### Fixed
 
 - A router with a guest Wi-Fi reported every Wi-Fi device as on `lan`; `devices[].segment`
@@ -130,6 +158,12 @@ A home with a router and access points can run lookout on each one. They now fin
   `state.lookouts[].confirmed`, `state.lookouts[].confirmed_addr`, `state.lookouts_more` and
   `state.lookouts_unlisted`. `state.lookouts` in the state
   document; `docs/schema.md`, "Other lookouts".
+- `python3 dev/mock.py 8765 --vlans` shows a router with IoT, guest and camera VLANs and an
+  empty one. `tests/fixtures/generic/every-net-bridges`, `every-net-vlans` and
+  `every-net-wanside` (`dev/fixtures/gen_every_network.py`) are the fixtures behind it.
+  `lan.segments[].listed`, `offline[].segment`; a `feed` row names a device seen over IPv6
+  only by its MAC; `op=capture` takes `{ mac }` without `ip`. `sh dev/test-browser.sh` checks
+  the dashboard in a browser against the mock.
 
 ## 0.9.5
 

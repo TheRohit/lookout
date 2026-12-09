@@ -13,6 +13,7 @@ local U = require "lookout.util"
 local Q = require "lookout.sync.queue"
 local E = require "lookout.analytics.events"
 local DNS = require "lookout.analytics.dnsstate"
+local LANS = require "lookout.lans"
 local US = require "lookout.analytics.using"
 local SP = require "lookout.probes.system_proc"
 local json = sys.json
@@ -150,7 +151,7 @@ function insx.screen(t)
   if dtc <= 0 or dtc > 120 then insq.st = {}; return end
   local d, decay, k = insx.day(t), 0.5 ^ (dtc / 180), 1 - 0.5 ^ (dtc / 60)
   for mac, n in pairs(b) do
-    local ip = L.mac2ip[mac]
+    local ip = LANS.key(L, mac)   -- the IPv4 address, or the MAC of a device with IPv6 only
     local u, fg = ip and ct.using[ip] or {}, ip and dns.recentfg[ip] or {}
     local s = insq.st[mac]; if not s then s = { e = 0, sc = {}, pend = 0, gap = 0 }; insq.st[mac] = s end
     local r, up = n / dtc, (ub[mac] or 0) / dtc

@@ -66,6 +66,30 @@ const away = d => !d.offline && (d.upstream || (D.ap && !portKnown() && d.link !
 const AWAY = () => portSure() ? 'On the main router' : 'Cable or main router';
 const onMain = d => d.upstream && portSure();
 const localDevs = () => D.devices.filter(d => !away(d));
+/* Every network a router serves (a guest bridge, IoT and camera VLANs): devices carry the segment
+   they are on, and lan.segments[].listed marks the networks whose devices the router lists (only a
+   router on stock firmware reads more than its main LAN: none is marked on the vendor firmware or
+   an access point). The Devices filter lists those networks, and shows only when devices online
+   here are on two of them or more. */
+const lanNets = () => D.ap ? [] : D.segments.filter(s => s.id && s.listed);
+const everyNet = () => lanNets().length > 0;
+const netKey = d => d.segment || '';
+const netsOn = () => {
+  const ids = new Set(lanNets().map(s => s.id));
+  return new Set(D.devices.filter(d => !away(d) && ids.has(d.segment)).map(d => d.segment)).size > 1;
+};
+// a device on none of the listed networks passes the network filter only while it filters nothing
+const netPass = d => lanNets().some(s => s.id === d.segment) ? S.nets[d.segment] !== false : !Object.values(S.nets).includes(false);
+/* One name per network, everywhere (filter, row tag, device page): the first network is "Main",
+   the only guest or IoT network "Guest" / "IoT", any other as the owner named it in the settings. */
+const netLabel = id => {
+  const s = D.segments.find(x => x.id === id);
+  if (!s) return id || '';
+  if (s === D.segments[0]) return 'Main';
+  const one = r => D.segments.filter(x => x.role === r).length === 1;
+  return s.role === 'guest' && one('guest') ? 'Guest' : s.role === 'iot' && one('iot') ? 'IoT' : s.id;
+};
+const segOf = d => D.segments.find(s => s.id === d.segment) || null;
 const wanName = () => !D.ap ? 'Internet' : D.uplink && D.uplink.counted === 'wifi' ? 'Wi-Fi' : 'Main router';
 /* the ISP: wan.isp (config, else the owner of the WAN address); its logo when icons.js has one, else initials */
 const ispName = () => D.isp || 'Your internet provider';
@@ -143,7 +167,7 @@ const devIcon = (d, s = 20) => d._c.brand && BRAND[d._c.brand] ? brandSvg(d._c.b
 
 /* ---------- state ---------- */
 const VIEWS = ['dash', 'ins', 'map', 'wifi', 'channels', 'topo', 'radios', 'clients', 'flows', 'logs', 'settings', 'sync', 'remote'];
-const S = { view: 'dash', range: 'd1', series: 'wan', hi: null, show: { d: true, u: true, c: true }, sel: null, md: false, fopen: false, tab: 'logs', q: '', bands: {}, rband: 'all', types: {}, status: { on: true, off: false }, caps: {} };   // bands: connection filter, key -> false when hidden
+const S = { view: 'dash', range: 'd1', series: 'wan', hi: null, show: { d: true, u: true, c: true }, sel: null, md: false, fopen: false, tab: 'logs', q: '', bands: {}, rband: 'all', types: {}, status: { on: true, off: false }, caps: {}, nets: {} };   // bands, nets: connection and network filters, key -> false when hidden
 const root = document.documentElement;
 let D = null, failCount = 0, busy = false;
 /* Before the first answer the page shows what it showed last time. An access point is remembered
@@ -611,7 +635,8 @@ function drawDash() { drawHero(); drawChartHead(); drawChart(); drawWho(); drawW
 /* ---------- clients ---------- */
 function visible() {
   const q = S.q.toLowerCase();
-  return [...D.devices, ...D.offline].filter(d => (d.offline ? S.status.off : S.status.on && S.bands[connOf(d)] !== false) && S.types[d._c.kind] !== false &&
+  const nf = netsOn();
+  return [...D.devices, ...D.offline].filter(d => (d.offline ? S.status.off : S.status.on && S.bands[connOf(d)] !== false) && S.types[d._c.kind] !== false && (!nf || netPass(d)) &&
     (!q || [d._c.label, d.ip, d.mac, d._c.kind, d.host, d.port, ...d.apps.map(x => x[0]), ...(d.domains || []).map(x => x[0])].join(' ').toLowerCase().includes(q)))
     .sort((a, b) => (a.offline - b.offline) || (pos(a) - pos(b)) || byTraffic(a, b));
 }
@@ -625,13 +650,20 @@ function drawFilters() {
   const ck = ['5', '2.4', '6', 'wired', 'up', 'unknown'].filter(k => cn[k] || D.radios.some(x => x.band === k) || (k === 'wired' && D.has('wired_hosts') && D.cap('wired_hosts').ok && !(D.ap && !portKnown())));   // port unknown: nothing can be told to be on a cable here
   const ch = ck.map(k => `<label><input type="checkbox" data-band="${k}" ${S.bands[k] !== false ? 'checked' : ''}>${connName(k)} <span>${cn[k] || 0}</span></label>`).join('');
   if (drawFilters.c !== ch) $('fConn').innerHTML = drawFilters.c = ch;
+  // network: every network the router serves, with how many devices are on each (offline ones too when shown)
+  const nf = netsOn(), nc = {}; [...devs, ...(S.status.off ? D.offline : [])].forEach(d => { const k = netKey(d); nc[k] = (nc[k] || 0) + 1; });
+  // (each with its subnet under the name: shown on phones too, not only on hover)
+  const nh = (nf ? lanNets() : []).map(s => `<label class="netf"><input type="checkbox" data-net="${esc(s.id)}"><i>${esc(netLabel(s.id))}${s.cidr4 ? `<small>${esc(s.cidr4)}</small>` : ''}</i> <span>${nc[s.id] || 0}</span></label>`).join('');
+  if (drawFilters.n !== nh) $('fNet').innerHTML = drawFilters.n = nh;   // (ticks set below: a toggle keeps its focus)
+  $('fNet').parentNode.hidden = !nf;
   const kinds = {}; [...devs, ...(S.status.off ? D.offline : [])].forEach(d => kinds[d._c.kind] = (kinds[d._c.kind] || 0) + 1);
   const html = Object.entries(kinds).sort((a, b) => b[1] - a[1] || a[0].localeCompare(b[0])).map(([k, n]) => `<label><input type="checkbox" data-type="${esc(k)}" ${S.types[k] !== false ? 'checked' : ''}>${esc(k)} <span>${n}</span></label>`).join('');
   if (drawFilters.h !== html) $('fType').innerHTML = drawFilters.h = html;
   $('fType').parentNode.hidden = !html;   // no devices yet: no empty Device type heading
   document.querySelectorAll('#fpane input[data-status]').forEach(i => i.checked = S.status[i.dataset.status]);
   document.querySelectorAll('#fpane input[data-band]').forEach(i => i.checked = S.bands[i.dataset.band] !== false);
-  const n = (!S.status.on) + S.status.off + Object.values(S.bands).filter(v => v === false).length + Object.values(S.types).filter(v => v === false).length;
+  document.querySelectorAll('#fpane input[data-net]').forEach(i => i.checked = S.nets[i.dataset.net] !== false);
+  const n = (!S.status.on) + S.status.off + Object.values(S.bands).filter(v => v === false).length + Object.values(S.types).filter(v => v === false).length + (nf ? lanNets().filter(s => S.nets[s.id] === false).length : 0);
   $('fToggle').textContent = n ? `Filters (${n})` : 'Filters'; $('fToggle').setAttribute('aria-expanded', S.fopen); $('fReset').hidden = !n;
   $('v-clients').classList.toggle('fopen', S.fopen); $('v-clients').classList.toggle('showd', S.md);
 }
@@ -640,7 +672,8 @@ function drawList() {
   if (!held || !ord.length) ord = [...D.devices].sort(byTraffic).map(d => d.mac);
   const v = visible();
   $('clist').innerHTML = v.map(d => `<li data-dev="${esc(d.mac)}" tabindex="0" class="${d.mac === S.sel ? 'sel' : ''} ${d.offline ? 'offl' : ''} ${d.me ? 'me' : ''}" role="option" aria-selected="${d.mac === S.sel}">
-    <span class="st ${d.offline ? 'off' : d.blocked ? 'blk' : ''}"></span><span class="ic">${devIcon(d, 16)}</span><b>${esc(d._c.label)}</b>${d.me ? '<span class="you">You</span>' : ''}<em>${d.blocked ? 'Blocked' : d.offline ? (d.last_seen ? ago(d.last_seen) : 'Offline') : d.down_bps == null ? (away(d) ? (onMain(d) ? 'Main router' : '—') : d.link === 'wired' ? 'Wired' : '—') : mbps(d._s ?? d._t) + ' Mbps'}</em><svg class="chev" viewBox="0 0 24 24" aria-hidden="true"><path d="m9 6 6 6-6 6"/></svg></li>`).join('')
+    <span class="st ${d.offline ? 'off' : d.blocked ? 'blk' : ''}"></span><span class="ic">${devIcon(d, 16)}</span><b>${esc(d._c.label)}</b>${d.me ? '<span class="you">You</span>' : ''}${netL(d)}<em>${d.blocked ? 'Blocked' : d.offline ? (d.last_seen ? ago(d.last_seen) : 'Offline') : d.down_bps == null ? (away(d) ? (onMain(d) ? 'Main router' : '—') : d.link === 'wired' ? 'Wired' : '—') : mbps(d._s ?? d._t) + ' Mbps'}</em><svg class="chev" viewBox="0 0 24 24" aria-hidden="true"><path d="m9 6 6 6-6 6"/></svg></li>`).join('')
+    || netEmpty()
     || `<li class="empty-li">${S.q ? `Nothing matches “${esc(S.q)}”.` : D.devices.length + D.offline.length ? 'No devices match these filters.' : 'No devices yet.'}</li>`;
   $('v-clients').classList.toggle('nodev', !(D.devices.length + D.offline.length));
   $('clistCount').textContent = `${v.length} shown`;
@@ -692,7 +725,18 @@ function mdLine(md) {
 }
 // Which of the box's networks a device is on (guest, a VLAN's name), said only when it is not
 // the main one (the first segment), and not for a device that is not connected here.
-const netOf = d => D.segments.length > 1 && d.segment && d.segment !== D.segments[0].id && !d.offline && !away(d) ? ` · ${esc(d.segment)} network` : '';
+const netOf = d => D.segments.length > 1 && d.segment && d.segment !== D.segments[0].id && !d.offline && !away(d) ? ` · ${esc(netLabel(d.segment))} network` : '';
+// ... and in the Devices list, while the network filter shows
+const netL = d => netsOn() && netOf(d) ? `<span class="netl">${esc(netLabel(d.segment))}</span>` : '';
+// the network filter leaves nothing (the other filters alone would show something): say which networks are empty, offer the rest
+function netEmpty() {
+  if (S.q || !netsOn() || !Object.values(S.nets).includes(false)) return '';
+  const keep = S.nets; S.nets = {}; const any = visible().length; S.nets = keep;
+  if (!any) return '';
+  const names = lanNets().filter(s => S.nets[s.id] !== false).map(s => netLabel(s.id));
+  const what = names.length === 1 ? `the ${names[0]} network` : names.length ? `the ${names.slice(0, -1).join(', ')} or ${names.at(-1)} networks` : 'any network';
+  return `<li class="empty-li netsnone"><div class="dnone"><b>Nothing on ${esc(what)} right now</b><p>Devices show up here within a minute of connecting to it.</p><button class="linkbtn blue" data-netall>Show every network</button></div></li>`;
+}
 function drawDetail() {
   const d = D.byMac[S.sel], box = $('detail');
   if (!d) { box.innerHTML = D.devices.length + D.offline.length ? '<div class="card pad dim">Pick a device from the list.</div>'
@@ -740,11 +784,11 @@ function drawDetail() {
       </div>
     </div>
     <div class="card path" role="group" aria-label="Path to the internet">
-      ${hop(devIcon(d), esc(d._c.label), esc(d.ip || '—'), `<span class="mono">${esc(d.mac)}</span>${isRandom(d.mac) ? ' (private)' : ''}`)}
+      ${hop(devIcon(d), esc(d._c.label), esc(d.ip || d.ip6.find(a => !/^fe80:/i.test(a)) || '—'), `<span class="mono">${esc(d.mac)}</span>${isRandom(d.mac) ? ' (private)' : ''}`)}
       ${up ? `<div class="wire"></div>${hop(svgI('gw'), 'Main router', esc(U.gateway_ip4 || ''))}` : `<div class="wire dash"><span>${wire1}</span></div>
       ${via}
       <div class="wire"></div>
-      ${hop(svgI(D.ap ? 'radio' : 'gw'), esc(D.router.model || (D.ap ? 'Access point' : 'Router')), esc(D.ap ? U.ip4 || D.router.lan_ip || '' : D.router.lan_ip || ''))}
+      ${hop(svgI(D.ap ? 'radio' : 'gw'), esc(D.router.model || (D.ap ? 'Access point' : 'Router')), esc(D.ap ? U.ip4 || D.router.lan_ip || '' : (segOf(d) || {}).ip4 || D.router.lan_ip || ''))}
       <div class="wire"><span>${num(D.wan.latency_ms.isp) ? Math.round(D.wan.latency_ms.isp) + ' ms' : ''}</span></div>
       ${D.ap ? hop(svgI('gw'), 'Main router', esc(U.gateway_ip4 || '')) : hop(ispGlyph(20), esc(ispName()), esc(D.wan.ip4 || ''))}`}
     </div>
@@ -981,7 +1025,7 @@ function drawRadios() { drawRadioBands(); drawRadioCov(); drawRadioDevs(); }
 let seenFlows = null;
 function drawFlows() {
   if (!D.has('flows')) { $('log').innerHTML = `<tr><td colspan="6" class="dim">${esc(D.why('flows'))}</td></tr>`; return; }
-  const f = D.feed.slice().reverse(), ip2 = {}, now = new Set(), fb = D.has('flow_bytes'); D.devices.forEach(d => { if (d.ip) ip2[d.ip] = d; });
+  const f = D.feed.slice().reverse(), ip2 = {}, now = new Set(), fb = D.has('flow_bytes'); D.devices.forEach(d => { if (d.ip) ip2[d.ip] = d; else ip2[d.mac] = d; });
   $('flowData').dataset.tip = fb ? '' : D.why('flow_bytes'); if (fb) $('flowData').removeAttribute('tabindex'); else $('flowData').tabIndex = 0;
   $('log').innerHTML = f.map(r => { const d = ip2[r[1]], k = r.join('|'); now.add(k);
     return `<tr class="${seenFlows && !seenFlows.has(k) ? 'new' : ''}"><td class="dim nowrap">${clock(r[0])}</td><td class="nowrap">${d ? `<button class="linkbtn" data-dev="${esc(d.mac)}"><span class="inl">${devIcon(d, 14)}${esc(d._c.label)}</span></button>` : esc(r[1])}</td><td class="brk">${esc(r[2])}</td><td><span class="tag">${esc(r[3]).toUpperCase()}</span></td><td class="r muted">${esc(r[4])}</td><td class="r nowrap">${fb && num(r[5]) ? bytes(r[5]) : '<span class="dim">—</span>'}</td></tr>`; }).join('')
@@ -1360,9 +1404,12 @@ async function act(kind) {
       if (kind === 'block' && !await ask({ title: `Block internet for ${d._c.label}?`, body: 'It gets kicked off Wi-Fi and can reconnect, but nothing reaches the internet until you unblock it.', ok: 'Block', danger: true })) return back(kind);
       await call('x', kind, { mac }); (D.byMac[mac] || d).blocked = kind === 'block'; toast(`${d._c.label} ${kind}ed`);
     } else if (kind === 'capture') {
-      if (!d.ip) return toast('This device has no IP address yet.', 'bad');
+      // no IPv4 address: a router that reads every network captures by MAC; an access point and
+      // the vendor firmware need the address
+      if (!d.ip && !everyNet()) return toast('This device has no IP address yet.', 'bad');
       if (S.caps[mac] > Date.now()) return;
-      await call('x', 'capture', { mac, ip: d.ip }); const until = S.caps[mac] = Date.now() + 31000; toast('Capturing 30 seconds of traffic');
+      await call('x', 'capture', d.ip ? { mac, ip: d.ip } : { mac });
+      const until = S.caps[mac] = Date.now() + 31000; toast('Capturing 30 seconds of traffic');
       const t = setInterval(() => {
         const done = Date.now() > until, here = S.view === 'clients' && S.sel === mac && !dlg.open;
         if (here) keep(drawDetail);
@@ -1392,14 +1439,15 @@ document.addEventListener('click', e => {
     S.md = false; drawFilters(); $('main').scrollTop = listTop; record(false); return (document.querySelector('#clist li.sel') || $('q')).focus({ preventScroll: true }); }
   if (t.closest('#fToggle')) { S.fopen = true; drawFilters(); return $('fDone').focus(); }
   if (t.closest('#fDone')) { S.fopen = false; drawFilters(); return $('fToggle').focus(); }
-  if (t.closest('#fReset')) { S.status = { on: true, off: false }; S.bands = {}; S.types = {}; drawFilters.h = drawFilters.c = ''; drawFilters(); return drawList(); }
+  if (t.closest('#fReset')) { S.status = { on: true, off: false }; S.bands = {}; S.types = {}; S.nets = {}; drawFilters.h = drawFilters.c = drawFilters.n = ''; drawFilters(); return drawList(); }
+  if (t.closest('[data-netall]')) { S.nets = {}; drawFilters.n = ''; drawFilters(); drawList(); return $('q').focus(); }
   const al = t.closest('[data-allow]'); if (al) return allowDomain(al.dataset.allow, true);
   const un = t.closest('[data-unallow]'); if (un) return allowDomain(un.dataset.unallow, false);
   const th = t.closest('#thSeg button'); if (th) return setTheme(th.dataset.th);
   if (t.closest('#adUpdate')) { adUpd.at = Date.now(); adUpd.focus = document.activeElement === t.closest('#adUpdate'); drawAdSettings();
     return call('x', 'adblock_update', {}).then(() => toast('Updating the block list'), f => { adUpd.at = 0; drawAdSettings(); failed(f); }); }
   const ap = t.closest('[data-app]'); if (ap) { S.q = $('q').value = ap.dataset.app; go('clients'); const f = visible()[0]; if (f) { S.sel = f.mac; drawList(); drawDetail(); } return toast(`Showing devices that use ${ap.dataset.app}`); }
-  if (t.closest('[data-upf]')) { S.status = { on: true, off: false }; S.bands = { 5: false, 2.4: false, 6: false, wired: false, unknown: false }; S.types = {}; drawFilters.h = drawFilters.c = ''; return go('clients'); }
+  if (t.closest('[data-upf]')) { S.status = { on: true, off: false }; S.bands = { 5: false, 2.4: false, 6: false, wired: false, unknown: false }; S.types = {}; S.nets = {}; drawFilters.h = drawFilters.c = drawFilters.n = ''; return go('clients'); }
   const d = t.closest('[data-dev]'); if (d) { if (S.view === 'clients') pick(d.dataset.dev); else go('clients', d.dataset.dev); }
 });
 /* New design, phone: the More sheet. A tap outside closes it and does nothing else; Escape closes it too */
@@ -1419,6 +1467,7 @@ document.addEventListener('change', e => {
   if (t.id === 'sitesOn') return setSites(t.checked);
   if (t.dataset.band) S.bands[t.dataset.band] = t.checked;
   else if (t.dataset.type) S.types[t.dataset.type] = t.checked;
+  else if (t.dataset.net != null) S.nets[t.dataset.net] = t.checked;
   else if (t.dataset.status) S.status[t.dataset.status] = t.checked;
   else return;
   drawFilters(); drawList();

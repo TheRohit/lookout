@@ -1,0 +1,164 @@
+{
+	"br-lan": {
+		"external": false,
+		"present": true,
+		"type": "bridge",
+		"devtype": "bridge",
+		"up": true,
+		"carrier": true,
+		"bridge-members": [
+			"lan1",
+			"lan2",
+			"phy0-ap0",
+			"phy1-ap0"
+		]
+	},
+	"eth0": {
+		"external": false,
+		"present": true,
+		"type": "Network device",
+		"up": true,
+		"carrier": true
+	},
+	"lan1": {
+		"external": false,
+		"present": true,
+		"type": "Network device",
+		"devtype": "dsa",
+		"up": true,
+		"carrier": false
+	},
+	"lan2": {
+		"external": false,
+		"present": true,
+		"type": "Network device",
+		"devtype": "dsa",
+		"up": true,
+		"carrier": true,
+		"speed": "1000F"
+	},
+	"wan": {
+		"external": false,
+		"present": true,
+		"type": "Network device",
+		"devtype": "dsa",
+		"up": true,
+		"carrier": true
+	},
+	"phy0-ap0": {
+		"external": false,
+		"present": true,
+		"type": "Network device",
+		"devtype": "wlan",
+		"up": true,
+		"carrier": true
+	},
+	"phy1-ap0": {
+		"external": false,
+		"present": true,
+		"type": "Network device",
+		"devtype": "wlan",
+		"up": true,
+		"carrier": true
+	},
+	"br-guest": {
+		"external": false,
+		"present": true,
+		"type": "bridge",
+		"devtype": "bridge",
+		"up": true,
+		"carrier": true,
+		"bridge-members": [
+			"lan3"
+		]
+	},
+	"br-iot": {
+		"external": false,
+		"present": true,
+		"type": "bridge",
+		"devtype": "bridge",
+		"up": true,
+		"carrier": true,
+		"bridge-members": [
+			"lan4"
+		]
+	},
+	"br-spare": {
+		"external": false,
+		"present": true,
+		"type": "bridge",
+		"devtype": "bridge",
+		"up": true,
+		"carrier": false,
+		"bridge-members": []
+	},
+	"lan3": {
+		"external": false,
+		"present": true,
+		"type": "Network device",
+		"devtype": "dsa",
+		"up": true,
+		"carrier": true
+	},
+	"lan4": {
+		"external": false,
+		"present": true,
+		"type": "Network device",
+		"devtype": "dsa",
+		"up": true,
+		"carrier": true
+	},
+	"wg0": {
+		"external": false,
+		"present": true,
+		"type": "Network device",
+		"up": true,
+		"carrier": true
+	},
+	"docker0": {
+		"external": false,
+		"present": true,
+		"type": "bridge",
+		"devtype": "bridge",
+		"up": true,
+		"carrier": true,
+		"bridge-members": []
+	},
+	"lxcbr0": {
+		"external": false,
+		"present": true,
+		"type": "bridge",
+		"devtype": "bridge",
+		"up": true,
+		"carrier": true,
+		"bridge-members": []
+	},
+	"br-lab": {
+		"external": false,
+		"present": true,
+		"type": "bridge",
+		"devtype": "bridge",
+		"up": true,
+		"carrier": true,
+		"bridge-members": []
+	},
+	"br-cams": {
+		"external": false,
+		"present": true,
+		"type": "bridge",
+		"devtype": "bridge",
+		"up": true,
+		"carrier": true,
+		"bridge-members": []
+	},
+	"wan.3": {
+		"external": false,
+		"present": true,
+		"type": "VLAN",
+		"devtype": "vlan",
+		"up": true,
+		"carrier": true,
+		"parent": "wan",
+		"vid": 3
+	}
+}

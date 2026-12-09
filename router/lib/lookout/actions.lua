@@ -10,8 +10,9 @@
 -- Which of the two runs it is commands.lua's business: this module declares the actions
 -- (COMMANDS, with their argument kinds) and their handlers. Arguments arrive already validated
 -- (commands.validate) on either path. No argument reaches a shell except values of fixed shapes
--- (a MAC, an IPv4 address inside the LAN, fixed words); the interface names in command lines
--- come from the router's own config. A handler returns the API's answer body.
+-- (a MAC, an IPv4 address inside the LAN or another network the router serves, fixed words); the
+-- interface names in command lines come from the router's own config and topology. A handler
+-- returns the API's answer body.
 --
 --   COMMANDS, KINDS           the dashboard's actions and argument kinds (commands.lua)
 --   handlers(ctx) / new(ctx) -> handlers      ctx = { cfg, base, data, run, scriptenv, probe }
@@ -81,7 +82,7 @@ M.COMMANDS = {
   unblock = { args = { mac = "mac" } },
   kick = { args = { mac = "mac" } },
   rename = { args = { mac = "mac", name = "name?" } },
-  capture = { args = { mac = "mac", ip = "ip4" } },
+  capture = { args = { mac = "mac", ip = "ip4?" } },   -- no ip: a device with IPv6 addresses only
   adblock = { args = { on = "bool" } },
   adblock_update = { args = {} },
   adblock_allow = { args = { domain = "domain", allow = "bool?" } },
@@ -150,13 +151,44 @@ function M.new(ctx)
     return { ok = true, name = name }
   end
 
-  -- 30 s of the device's traffic into <run>/cap-<mac>.pcap (op=pcap serves it)
+  -- the networks a router on stock firmware serves (lans.lua, from the net probe's topology); nil
+  -- on the vendor path (one LAN) and on an access point
+  local function nets()
+    if ap() or not cfg.lan then return nil end
+    local ok, net = pcall(probe, "net")
+    if not ok or type(net) ~= "table" or not net.read_topology then return nil end
+    local ok2, t = pcall(net.topology, net)
+    return ok2 and type(t) == "table" and require("lookout.lans").list(t.segments, cfg.lan) or nil
+  end
+
+  -- 30 s of the device's traffic into <run>/cap-<mac>.pcap (op=pcap serves it). On the LAN's
+  -- device for an address inside the LAN; on another network the router serves, that network's
+  -- device; a device with IPv6 addresses only (no ip) by its MAC, on the network it was seen on.
   function H.capture(a)
-    if not require("lookout.config").in_lan(cfg, a.ip) then return nil, "ip" end
-    if not cfg.lan or not tostring(cfg.lan):match("^[%w%.%-_@]+$") then return nil, "no_lan" end
+    local dev, filter
+    if a.ip then
+      -- every network: the one whose subnet holds the address most closely (a guest 10.5.0.0/24
+      -- inside a main LAN of 10.0.0.0/8 is the guest's); else the main LAN as before
+      local g = require("lookout.lans").find(nets(), a.ip)
+      if g then dev = g.ifname
+      elseif require("lookout.config").in_lan(cfg, a.ip) then dev = cfg.lan
+      else return nil, "ip" end
+      filter = "host " .. a.ip
+    else
+      local ns = nets()
+      if not ns then return nil, "ip" end
+      local okh, hp = pcall(probe, "hosts")
+      local okn, l = pcall(function() return hp:neighbours({ family = 6 }) end)
+      for _, n in ipairs(okh and okn and type(l) == "table" and l or {}) do
+        if n.mac == a.mac and ns.byif[n.ifname] then dev = n.ifname; break end
+      end
+      if not dev then return nil, "ip" end
+      filter = "ether host " .. a.mac
+    end
+    if not dev or not tostring(dev):match("^[%w%.%-_@]+$") then return nil, "no_lan" end
     local id = a.mac:gsub(":", "")
     local f = RUN .. "/cap-" .. id .. ".pcap"
-    sys.exec("rm -f " .. RUN .. "/cap-*.pcap; (tcpdump -i " .. cfg.lan .. " -s 256 -c 30000 -U -w " .. f .. " host " .. a.ip ..
+    sys.exec("rm -f " .. RUN .. "/cap-*.pcap; (tcpdump -i " .. dev .. " -s 256 -c 30000 -U -w " .. f .. " " .. filter ..
                " >/dev/null 2>&1 & P=$!; sleep 30; kill $P 2>/dev/null) </dev/null >/dev/null 2>&1 &")
     return { ok = true, ready_in = 31, file = "cap-" .. id .. ".pcap" }
   end

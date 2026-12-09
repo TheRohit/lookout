@@ -330,6 +330,8 @@ data and its own sign-in.
 with `net_proc` (Airtel) one segment, `id` and `role` `"lan"`, from `cfg.lan` / `cfg.lan_ip`.
 An access point also lists the networks it only bridges (one per VLAN): `ip4` and `cidr4` are
 null there. The first segment is the one that leads to the main router.
+`listed: true` marks the networks whose devices are listed (a router on stock firmware that reads
+every network it serves); absent on the vendor firmware and on an access point.
 
 `radios[]`: `{ id, band, channel, freq_mhz, width_mhz, txpower_dbm, bss[] }` (plus `phy`,
 `noise_dbm`, `standard` when a probe knows them). `id` is the AP interface with `iw`, the
@@ -344,7 +346,7 @@ OpenWrt radio name (`radio0`) with `wifi_hostapd`.
 | `ip4` | string | | `ip` |
 | `ip6` | string[] | IPv6 addresses seen for it in the neighbour table. | new |
 | `host`, `name` | string | Hostname from DHCP / hosts (on an access point: from the main router's DNS); the owner's name for it. | `host`, `name` |
-| `segment` | string | `lan.segments[].id`: the network its Wi-Fi name belongs to, or the one this box's own address is on; null for a cabled device with no address whose network cannot be told (a VLAN that is none of the listed networks, or several networks on one bridge and a table that gives no VLAN). | new |
+| `segment` | string | `lan.segments[].id`: the network its Wi-Fi name belongs to, or the one this box's own address is on (on a router with stock firmware, the network the router saw it on: guest, IoT and VLAN networks as well as the main LAN); null for a cabled device with no address whose network cannot be told (a VLAN that is none of the listed networks, or several networks on one bridge and a table that gives no VLAN). | new |
 | `first_seen` | int | | `first` |
 | `blocked` | bool | Internet blocked by lookout. | `blocked` |
 | `link` | object | `type` `"wifi"` \| `"wired"` \| `"unknown"`. Wi-Fi: `radio, ifname, ssid, band, channel, signal_dbm, tx_rate_bps, rx_rate_bps, retry_pct, inactive_ms, connected_s, standard`. Wired (phase 5): `port, speed_mbps`. | `band, channel, ssid, sig, link_tx, link_rx (Mbps), retry, inactive, conn` |
@@ -360,6 +362,17 @@ OpenWrt radio name (`radio0`) with `wifi_hostapd`.
 | `app_bytes` | array | `[[app, bytes]]` today, at most 10, from per-connection byte deltas. Only while `caps.flow_bytes.ok`. | new (phase 8) |
 
 `offline[]`: `{ mac, last_seen, name, ip4, blocked, mdns }` (v1 `last`, `ip`, `md`).
+A router with stock firmware adds `segment`: the network it was last seen on.
+
+Every network (stock firmware, not an access point): devices on each network of devices the
+router has an address on (`lan.segments[].listed`; at most 16) are listed, at most 512 IPv4
+neighbours per network besides the main LAN, the ones listed before kept first. Not a network of
+devices: a VPN, an interface in a masquerading (WAN) zone other than the chosen WAN that gets no
+DHCP from the router (a modem's address, an IPTV link), a container bridge, and, with firewall
+zones known, one in no zone or in a zone other than `lan` that no forwarding connects (none leaves
+it, none from a LAN-side zone leads to it) and that gets no DHCP. A device seen over IPv6 only has no
+`ip4` (at most 256 of them); its connections and lookups are its own, and `feed` names it by MAC.
+A device whose IPv4 entry goes while its IPv6 neighbour stays keeps its `ip4` for 10 minutes.
 
 Per-device site lists: config `option per_device_domains '1'` in the `lookout` section, or the
 `features` section. Off by default; the Airtel profile turns it on. `POST op=features` with
@@ -382,7 +395,7 @@ while `caps.flow_bytes.ok`; otherwise per-app figures stay the estimated shares 
 
 ### `feed`, `history`, `days`, `events`
 
-- `feed`: `[[ts, client_ip, destination, proto, port, bytes]]`, newest first.
+- `feed`: `[[ts, client_ip, destination, proto, port, bytes]]`, newest first; `client_ip` is the MAC of a device with IPv6 addresses only.
 - `history.h1 | d1 | w1 | m1`: `{ d, u, w, c }`, one bar per bucket of the range (hour, day,
   week, month): `d` down Mbps, `u` up Mbps, `w` Wi-Fi Mbps, `c` connections. Same layout as v1
   `hist`.
@@ -454,7 +467,8 @@ use. `POST op=login {"handoff":"<code>"}` signs in with it. While setup is unfin
 | `wifi` | GET | saved coverage rooms and the asking device's link |
 | `pcap&mac=` | GET | the last capture, as a `.pcap` file |
 | `login`, `logout` | POST | see above |
-| `rename`, `block`, `unblock`, `capture` | POST | `{ mac, ... }` → `{ ok }` |
+| `rename`, `block`, `unblock` | POST | `{ mac, ... }` → `{ ok }` |
+| `capture` | POST | `{ mac, ip? }` → `{ ok }`: with `ip`, on the network that holds it (the main LAN, or another one a router with stock firmware serves); without, by MAC, for a device seen over IPv6 only |
 | `adblock`, `adblock_update`, `adblock_allow` | POST | ad blocker switch, list update, allowlist |
 | `features` | POST | `{ per_device_domains }` |
 | `wifi_save`, `wifi_del` | POST | coverage rooms |

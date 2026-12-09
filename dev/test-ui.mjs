@@ -217,6 +217,15 @@ function callPage(routes) {
   check("model: only devices behind the uplink are on the main router", ap.devices.map(d => d.upstream), [false, true, false]);
   check("model: the main router's features say why they are missing", [ap.has("flows"), ap.cap("flows").why], [false, "ap_mode"]);
   check("model: a router has no uplink", [A.ap, A.uplink, A.devices.some(d => d.upstream)], [false, null, false]);
+  // every network a router serves (docs/schema.md devices[].segment): each device with its network,
+  // a device with IPv6 addresses only, a device gone offline on another network
+  const ev = M.load({ schema: 2, lan: { segments: [{ id: "lan", role: "lan", ifname: "br-lan.1", ip4: "192.168.1.1", listed: true }, { id: "iot", role: "iot", ifname: "br-lan.20", ip4: "192.168.20.1", cidr4: "192.168.20.0/24", listed: true }, { id: "modem", role: "other", ifname: "eth0.2", ip4: "192.168.100.2" }] },
+    devices: [{ mac: "02:00:5e:20:00:01", ip4: "192.168.1.21", segment: "lan" }, { mac: "02:00:5e:20:01:01", ip4: "192.168.20.31", segment: "iot" }, { mac: "02:00:5e:20:01:09", ip6: ["2001:db8:aa:20::9"], segment: "iot" }],
+    offline: [{ mac: "02:00:5e:20:01:02", ip4: "192.168.20.32", last_seen: 900, segment: "iot" }] });
+  check("model: every network: segments in order, the ones whose devices are listed marked", ev.segments.map(s => [s.id, !!s.listed]), [["lan", true], ["iot", true], ["modem", false]]);
+  check("model: every network: devices keep their network", ev.devices.map(d => [d.segment, d.ip]), [["lan", "192.168.1.21"], ["iot", "192.168.20.31"], ["iot", null]]);
+  check("model: every network: an IPv6-only device keeps its addresses", ev.byMac["02:00:5e:20:01:09"].ip6, ["2001:db8:aa:20::9"]);
+  check("model: every network: an offline device keeps its network", [ev.offline[0].segment, ev.offline[0].ip, ev.offline[0].offline], ["iot", "192.168.20.32", true]);
   // the other lookouts on the network (docs/schema.md "Other lookouts"): what a peer said about itself is not trusted here either
   const peer = { id: "0123456789abcdef", name: "attic", model: "Example AX3000", mode: "ap", url: "http://192.168.1.3:8080/", last_seen: 1000, found: "lan" };
   const pe = (over, ts) => M.load({ schema: 2, ts: ts || 1040, lookouts: [{ ...peer, ...over }] }).lookouts;

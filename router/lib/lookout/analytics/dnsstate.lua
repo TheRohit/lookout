@@ -13,6 +13,7 @@ local sys = require "lookout.sys"
 local U = require "lookout.util"
 local Q = require "lookout.sync.queue"
 local A = require "lookout.analytics.apps"
+local LANS = require "lookout.lans"
 local Days = require "lookout.analytics.days"
 local full6, now = U.full6, sys.now
 
@@ -59,6 +60,10 @@ local function dnsread()
     if kind == "query" then
       dns.cn = nil
       local dom, ip = e.name, e.client
+      -- a device that asks over IPv6 counts under its own key (its IPv4 address, or its MAC when
+      -- it has none): lookoutd's L.v6key, on a router that reads every network it serves
+      local k6 = L.v6key
+      if k6 and ip and ip:find(":", 1, true) then ip = k6[full6(ip)] or ip end
       if e.qtype == "A" and ip and dom ~= "localhost" then
         P.today.dns = P.today.dns + 1
         if not dns.lastq[dom] then dns.nlq = dns.nlq + 1 end; dns.lastq[dom] = ip  -- who asked, for ad block counts
@@ -69,8 +74,8 @@ local function dnsread()
           local r = dns.recent[ip] or {}; dns.recent[ip] = r; r[app] = now()
           if not A.background(dom) then local rf = dns.recentfg[ip] or {}; dns.recentfg[ip] = rf; rf[app] = now() end
         end
-        local mac = L.ip2mac[ip]
-        Q.uprow("dns", math.floor(now()), mac, ip, dom, app)
+        local mac = LANS.mac(L, ip)
+        Q.uprow("dns", math.floor(now()), mac, mac == ip and e.client or ip, dom, app)
         if mac then
           local dd = Days.daydev(mac); dd.q = dd.q + 1
           if perdom then   -- per-device site lists (cfg.per_device_domains)
@@ -91,7 +96,7 @@ local function dnsread()
       P.today.blocked = (P.today.blocked or 0) + 1; Days.DAY.blocked = (Days.DAY.blocked or 0) + 1
       local bk = Days.DAY.blk or {}; Days.DAY.blk = bk
       if bk[bd] then bk[bd] = bk[bd] + 1 elseif (Days.DAY.nblk or 0) < 300 then bk[bd] = 1; Days.DAY.nblk = (Days.DAY.nblk or 0) + 1 end
-      local mac = L.ip2mac[dns.lastq[bd] or ""]
+      local mac = LANS.mac(L, dns.lastq[bd] or "")
       if mac then local dd = Days.daydev(mac); dd.blk = (dd.blk or 0) + 1 end
     elseif kind == "answer" or kind == "cname" or kind == "failed" then
       if e.cached then P.today.cached = P.today.cached + 1 end
