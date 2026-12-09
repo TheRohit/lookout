@@ -134,6 +134,27 @@ VLANs on the LAN bridge) now lists the devices on all of them.
   then as a device seen over IPv6 only until the router drops that entry too.
 - Vendor firmware (Airtel) and an access point read their one LAN, as before.
 
+### Access points
+
+- Name the access points on your network, whatever their brand: Settings › Access points ›
+  Add picks one from the devices the router sees, or takes a typed address; a device's page
+  has Mark as access point. Up to 8. A blocked device has to be unblocked first.
+- Home gets an Access points card once one is named: its name, address, whether it answers,
+  its delay, and when it last answered. Logs notes when one stops answering and when it is back,
+  and the banner says so while one is down.
+- Named access points leave the device list and show in Topology under the router. Rename and
+  Remove are in Settings; Remove puts it back in the device list and changes nothing on the
+  access point.
+- lookout only pings them, in the background, every 10 seconds while the dashboard is open
+  (every minute otherwise, less often while one is down). An access point is known by its
+  hardware address, so a new address from DHCP does not lose it; one added by address is known
+  by the hardware address that first answers there. A flapping link notes at most 6 changes an
+  hour in Logs.
+- Another lookout you confirmed shows the same way, is checked the same way, and keeps the
+  name you gave it; one working as an access point is listed in Settings with Name it.
+- The state document gains `nodes[]` (schema 2, additive) and the API `op=ap_add`,
+  `op=ap_rename` and `op=ap_remove`.
+
 ### Fixed
 
 - A router with a guest Wi-Fi reported every Wi-Fi device as on `lan`; `devices[].segment`

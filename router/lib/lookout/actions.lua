@@ -62,6 +62,18 @@ function K.peer_url(v)
   if type(v) ~= "string" or #v > 96 or not v:match("^http://[%d%.]+:%d+/[%w%-%._~/]*$") then return nil, "url" end
   return v
 end
+-- an access point's name (nodes.lua check_name: the rules of another lookout's name, peers.text_ok,
+-- 48 bytes), without the quote the settings file cannot hold
+function K.ap_name(v)
+  local n = require("lookout.nodes").check_name(v)
+  if not n or n:find("'", 1, true) then return nil, "name" end
+  return n
+end
+-- an access point's entry (nodes.lua: 8 hex digits)
+function K.ap_id(v)
+  if type(v) ~= "string" or not v:match("^%x%x%x%x%x%x%x%x$") then return nil, "id" end
+  return v:lower()
+end
 -- Settings switches: { per_device_domains = true } (config.FEATURES: name -> Lua type)
 function K.features(v)
   if type(v) ~= "table" then return nil, "features" end
@@ -94,6 +106,11 @@ M.COMMANDS = {
   -- link; replace: the address that id is confirmed at now, to move it) or removes it from the
   -- header menu
   peer_confirm = { args = { id = "peer_id", addr = "ip4", on = "bool", url = "peer_url?", replace = "ip4?" } },
+  -- Settings › Access points (nodes.lua): name a device as an access point (its MAC, else the
+  -- address the owner typed), rename one, or take it off the list
+  ap_add = { args = { name = "ap_name", mac = "mac?", addr = "ip4?" } },
+  ap_rename = { args = { id = "ap_id", name = "ap_name" } },
+  ap_remove = { args = { id = "ap_id" } },
 }
 
 local ADGUARD = "the ad blocker is managed by AdGuard Home"
@@ -293,6 +310,96 @@ function M.new(ctx)
     if not ok then return nil, err end
     touch()
     return { ok = true, id = a.id, addr = a.addr, confirmed = a.on, queued = true }
+  end
+
+  -- Access points (nodes.lua): one `config ap` section each, written here (the collector reads
+  -- them at its next reload, and writes only the MAC it latches for one added by address).
+  -- Identity is the MAC; an address is kept with it as where it was (the router looks it up again
+  -- each round; a static address with no lease is still found after a reboot). A typed address
+  -- alone gets the MAC the neighbour table holds for it now, when it holds one. With a MAC, an
+  -- address that fails the checks is left out rather than refused. Refused: no MAC and no address
+  -- ("need"), a group or empty MAC ("mac"), a typed address outside the private networks or not a
+  -- host's address on this LAN ("addr"), this box's own ("self"), a blocked device ("blocked":
+  -- it would leave Blocked devices with no Unblock), one already listed by its MAC or its address
+  -- ("exists"), more than nodes.MAX ("full"); an id not listed ("gone").
+  local AP_ORDER = { "id", "name", "mac", "address", "source" }
+  local function ap_sections()
+    local S = require "lookout.settings"
+    local st = S.load(BASE)
+    return S, st, S.sections(st, "ap")
+  end
+  local function ap_find(secs, id) for _, s in ipairs(secs) do if type(s.o.id) == "string" and s.o.id:lower() == id then return s end end end
+  local function ap_id(secs)
+    local raw = ((sys.readf("/proc/sys/kernel/random/uuid") or ""):gsub("[^%x]", "")):lower()
+    for i = 1, 8 do
+      local id = raw:sub(i * 2 - 1, i * 2 + 6)
+      if #id < 8 then id = string.format("%08x", (math.floor(sys.now() * 1000) + i * 7919) % 4294967296) end
+      if not ap_find(secs, id) then return id end
+    end
+  end
+  -- (each under the settings lock the collector takes to write a latched MAC: nodes.locked)
+  local function locked(fn) return require("lookout.nodes").locked(RUN, fn) end
+  local function add(a, mac, addr)
+    local N = require "lookout.nodes"
+    local S, st, secs = ap_sections()
+    local listed = N.read_aps(secs)
+    for _, x in ipairs(listed) do
+      -- the same box: its MAC, or (one of the two known only by an address) its address
+      if (mac and x.mac == mac) or (addr and x.address == addr and not (mac and x.mac)) then return nil, "exists" end
+    end
+    -- (the entries the collector reads: a hand-made duplicate or broken one does not take a place)
+    if #listed >= N.MAX then return nil, "full" end
+    local id = ap_id(secs)
+    if not id then return nil, "busy" end
+    S.put(st, "ap_" .. id, "ap", { id = id, name = a.name, mac = mac, address = addr, source = "none" }, nil, AP_ORDER)
+    local ok, err = S.commit(st)
+    if not ok then return nil, err end
+    touch()
+    return { ok = true, id = id, name = a.name }
+  end
+  function H.ap_add(a)
+    local N = require "lookout.nodes"
+    if not a.mac and not a.addr then return nil, "need" end
+    local mac = a.mac and N.mac_ok(a.mac)
+    if a.mac and not mac then return nil, "mac" end
+    local addr
+    if a.addr then
+      local why; addr, why = N.lan_ok(a.addr, cfg.lan_ip, cfg.lan_mask)
+      if not addr and not mac then return nil, why end
+    end
+    mac = mac or (addr and N.arp_mac(addr, ctx.arp))
+    if mac and loadjson(DATA .. "/blocked.json")[mac] then return nil, "blocked" end
+    return locked(function() return add(a, mac, addr) end)
+  end
+  function H.ap_rename(a)
+    return locked(function()
+      local S, st, secs = ap_sections()
+      local s = ap_find(secs, a.id)
+      if not s then return nil, "gone" end
+      -- (an option edited by hand into something the file cannot hold, a quote or a line break, is
+      -- left out rather than refused: the rename still works)
+      local o = {}
+      for k, v in pairs(s.o) do if type(k) == "string" and k:match("^[%w_]+$") and type(v) == "string" and not v:find("['\r\n]") then o[k] = v end end
+      o.id, o.name = a.id, a.name
+      local put = pcall(S.put, st, "ap_" .. a.id, "ap", o, s.key, AP_ORDER)
+      if not put then return nil, "busy" end
+      local ok, err = S.commit(st)
+      if not ok then return nil, err end
+      touch()
+      return { ok = true, id = a.id, name = a.name }
+    end)
+  end
+  function H.ap_remove(a)
+    return locked(function()
+      local S, st, secs = ap_sections()
+      local s = ap_find(secs, a.id)
+      if not s then return nil, "gone" end
+      S.delete(st, s.key)
+      local ok, err = S.commit(st)
+      if not ok then return nil, err end
+      touch()
+      return { ok = true, id = a.id, removed = true }
+    end)
   end
 
   return H

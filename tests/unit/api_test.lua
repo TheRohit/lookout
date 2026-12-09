@@ -280,7 +280,8 @@ T.test("api: unprivileged, write actions go through the spool; op=result answers
                        { "features", '{"per_device_domains":true}' }, { "chan_set", '{"band":"5","restore":true}' },
                        { "sync_apply", '{"sink":{"id":"m","type":"metrics"}}' }, { "sync_remove", '{"id":"m"}' },
                        { "sync_test", '{"sink":{"type":"webhook","url":"https://h.example/x"}}' },
-                       { "peer_confirm", '{"id":"0123456789abcdef","addr":"192.168.1.3","on":true,"url":"http://192.168.1.3:8080/"}' } }) do
+                       { "peer_confirm", '{"id":"0123456789abcdef","addr":"192.168.1.3","on":true,"url":"http://192.168.1.3:8080/"}' },
+                       { "ap_add", '{"name":"Upstairs","mac":"02:00:5e:00:00:0a"}' } }) do
     _, st, body = S.spooled(c[1], c[2])
     T.eq(st, "202", c[1]); T.match(body, '^{"queued":"', c[1])
     ids[c[1]] = J.parse(body).queued
@@ -290,8 +291,9 @@ T.test("api: unprivileged, write actions go through the spool; op=result answers
   -- (the box to confirm is one the collector lists: <run>/peers.found.json)
   T.writef(S.run .. "/peers.found.json", '{"found":[{"id":"0123456789abcdef","addr":"192.168.1.3","port":8080,"path":"/"}]}')
   T.ok(not T.readf(S.base .. "/lookout.conf"):find("features", 1, true), "config untouched by the web server")
-  T.eq(S.collector(), 15)
+  T.eq(S.collector(), 16)
   T.ok(T.readf(S.base .. "/lookout.conf"):find("per_device_domains '1'", 1, true), "the collector saved the switch")
+  T.ok(T.readf(S.base .. "/lookout.conf"):find("option name 'Upstairs'", 1, true), "the collector saved the access point")
   for op, i in pairs(ids) do
     local _, s2, b2 = S.spooled("result&id=" .. i)
     T.ok(s2 ~= "202" and not b2:find("unsupported", 1, true), op .. " ran: " .. tostring(s2) .. " " .. tostring(b2))
@@ -317,7 +319,9 @@ T.test("api: unprivileged, bad arguments are refused before anything is queued",
                        { "sync_apply", '{"sink":{"id":"x","type":"webhook","url":"https://a.example/`id`"}}', "url" },
                        { "sync_apply", '{"sink":{"id":"x"},"token":"a b"}', "token" }, { "sync_remove", '{"id":"x;y"}', "id" },
                        { "chan_set", '{"band":"5; reboot"}', "band" }, { "chan_set", '{"band":"5","ch":"36; reboot"}', "number" },
-                       { "peer_confirm", '{"id":"../../x","addr":"192.168.1.3","on":true}', "id" }, { "peer_confirm", '{"id":"0123456789abcdef","addr":"192.168.1.3 -x","on":true}', "ip" } }) do
+                       { "peer_confirm", '{"id":"../../x","addr":"192.168.1.3","on":true}', "id" }, { "peer_confirm", '{"id":"0123456789abcdef","addr":"192.168.1.3 -x","on":true}', "ip" },
+                       { "ap_add", '{"name":"<script>","mac":"02:00:5e:00:00:0a"}', "name" }, { "ap_add", '{"name":"Upstairs","addr":"192.168.1.2; reboot"}', "ip" },
+                       { "ap_rename", '{"id":"../../x","name":"Hall"}', "id" }, { "ap_remove", '{"id":"0a0b0c0d0e"}', "id" } }) do
     local _, st, body = S.spooled(c[1], c[2])
     T.eq(st, "400", c[1]); T.match(body, c[3], c[1])
   end

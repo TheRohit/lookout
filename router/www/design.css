@@ -218,3 +218,43 @@
 }
 /* the sign-in box names the box it signs in to (its hello), so one lookout's box is told from another's */
 [data-redesign] .keycard .kwho{margin-top:-8px; color:var(--t2); overflow-wrap:anywhere}
+/* Access points (nodes[]). Overview: one row each, its name and address on the left, whether it answers and its delay
+   (or when it last answered) on the right; a card only once one is named. Settings: the rows of Other lookouts with
+   Rename and Remove, an intro while the list is empty, and Add under the rows. Topology: one that does not answer is
+   muted. The Add form: a label over each control. */
+[data-redesign] #cardAp .aprows{list-style:none; margin:0; padding:0; display:grid}
+[data-redesign] #cardAp .aprows > li{display:flex; align-items:center; gap:12px; padding:10px 0; border-top:1px solid var(--hair); min-width:0}
+[data-redesign] #cardAp .aprows > li:first-child{border-top:0; padding-top:2px}
+[data-redesign] #cardAp .aprows > li:last-child{padding-bottom:0}
+[data-redesign] #cardAp .sq{width:32px; height:32px; border-radius:8px; background:var(--inset); display:grid; place-items:center; color:var(--t2); flex:none}
+[data-redesign] #cardAp .apn{display:grid; gap:4px; min-width:0; flex:1}
+[data-redesign] #cardAp .apn b{font-weight:500; line-height:18px; overflow:hidden; text-overflow:ellipsis; white-space:nowrap}
+[data-redesign] #cardAp small{color:var(--t3); font-size:var(--fs-cap, 12px); line-height:16px}
+[data-redesign] #cardAp .apn small{overflow:hidden; text-overflow:ellipsis}
+[data-redesign] #cardAp .aps{display:grid; gap:4px; justify-items:end; text-align:right; flex:none; line-height:18px}
+/* the device page: marking it as an access point is a quiet line under the actions, not another button */
+[data-redesign] #detail .apmk{margin:-8px 0 0; padding:0 20px 8px; color:var(--t3); font-size:var(--fs-cap, 12px); line-height:18px}
+[data-redesign] #detail .apmk .linkbtn{color:var(--blue); font-size:inherit; line-height:inherit; padding:0; min-height:32px; height:auto; display:inline-flex; align-items:center; vertical-align:middle}
+@media (max-width:760px){ [data-redesign] #detail .apmk .linkbtn{min-height:36px} }
+[data-redesign] #cardAp li.down .apn b,[data-redesign] #cardAp li.down .sq{color:var(--t3)}
+[data-redesign] #sAps .rows .dm{white-space:normal; display:-webkit-box; -webkit-box-orient:vertical; -webkit-line-clamp:2; line-clamp:2; overflow-wrap:anywhere}
+[data-redesign] #sAps .rows small{overflow-wrap:break-word}
+[data-redesign] #sAps .rows small.ast{color:var(--t2)}
+[data-redesign] #sAps .rows li.quiet .dm,[data-redesign] #sAps .rows li.quiet .sq{color:var(--t3)}
+[data-redesign] #sAps .nw{white-space:nowrap}
+[data-redesign] #sAps .pact{display:flex; flex:none; align-items:center; gap:8px}
+[data-redesign] #sAps .pintro{margin:0; padding:12px 0 0; color:var(--t2)}
+[data-redesign] #sAps .aadd{padding:12px 0 14px}
+[data-redesign] #sAps .rows:not([hidden]) + .aadd{border-top:1px solid var(--hair)}
+@media (max-width:600px){
+  [data-redesign] #sAps .rows > li{flex-wrap:wrap; row-gap:10px}
+  [data-redesign] #sAps .rows .who{flex:1 1 100%}
+  [data-redesign] #sAps .pact{margin-left:44px}
+  [data-redesign] #sAps .aadd .btn2{height:36px}
+}
+[data-redesign] #topo .node.apdown .nt,[data-redesign] #topo .node.apdown .ns{fill:var(--t3)}
+[data-redesign] #apDlg .fl{display:grid; gap:6px; min-width:0}
+[data-redesign] #apDlg .fl > span{color:var(--t2); font-size:var(--fs-cap, 12px); line-height:16px; font-weight:500}
+[data-redesign] #apDlg select.field{appearance:auto; padding:0 8px}
+[data-redesign] #apDlg .field[aria-invalid="true"]{border-color:var(--red)}
+[data-redesign] #apDlg #apErr{margin:0}

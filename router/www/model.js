@@ -54,6 +54,14 @@
      D.lookouts_unlisted[]  the latest of those (at most 8), entries as in D.lookouts (no twins, never main)
      D.lookouts_missing[]   confirmed boxes not in the list (at most 32): {id name mode url addr last_seen confirmed: true, missing: true};
             name is "Unnamed lookout" and mode null when the router kept none
+     D.nodes[] {id kind('router'|'ap') name model mac ip self source state('ok'|'down'|'unknown') why last_ok latency_ms ap_id}:
+            the boxes of this network (docs/schema.md "Access points and other boxes"), this one first; [] when
+            the router sends none. D.aps: the access points among the others (kind ap), the ones the owner named
+            (ap_id) and the confirmed lookouts working as one
+     apCheck(name, addr) -> '' | 'name' | 'addr'   Settings › Access points › Add, before it is sent
+     apState(n) -> { k: 'ok'|'drop'|'off', t }      Answering / Not answering / Not checked yet
+     apPick(devs, taken, pre) -> { list, value }     Add access point: the devices offered, and the one preselected
+     apFix(nodes) -> 'sAps' | 'sPeers'               where the banner's Fix for ap_down opens
      peerHome(host) -> bool  host is a home network's IPv4 address (the page's own, for its links)
      peerText(s) -> bool     s may be shown as a lookout's name (the sign-in box: this box's own hello)
      peerKeep(now, was), peerAction(p, confirmed), peerToast(p, o)   Settings › Other lookouts (below)
@@ -150,6 +158,49 @@ function missingOf(list, ts) {
   });
   return lookouts(l, ts, 32, false).map(p => Object.assign(p, { mode: mode.get(p.id), quiet: true, missing: true }));
 }
+
+/* The boxes of this network (nodes[]): this one first, then the other lookouts the owner confirmed and the access
+   points the owner named. An entry is kept only when its id, kind, source and state are known words, its name is
+   readable text (peerText) and its address is an IPv4 address in its one spelling; at most 25. */
+const NODE_ID = /^(self|[0-9a-f]{8}|[0-9a-f]{16,32})$/, MAC = /^[0-9a-f]{2}(:[0-9a-f]{2}){5}$/;
+function nodesOf(list) {
+  const out = [], ids = new Set();
+  for (const x of arr(list)) {
+    if (out.length >= 25) break;
+    if (!x || typeof x !== 'object') continue;
+    const id = str(x.id), name = str(x.name), ip = str(x.ip4), m = str(x.mac) && mac(x.mac);
+    if (!id || !NODE_ID.test(id) || ids.has(id) || !['router', 'ap'].includes(x.kind) || !peerText(name)) continue;
+    if (!['self', 'lookout', 'ubus', 'manual'].includes(x.source) || (ip && !peerHome(ip))) continue;
+    ids.add(id);
+    out.push({ id, kind: x.kind, name, model: str(x.model) && peerText(x.model) ? x.model : null, mac: m && MAC.test(m) ? m : null, ip, self: x.self === true,
+      source: x.source, state: ['ok', 'down'].includes(x.state) ? x.state : 'unknown', why: ['no_answer', 'no_address'].includes(x.why) ? x.why : null,
+      last_ok: num(x.last_ok), latency_ms: num(x.latency_ms) != null && x.latency_ms >= 0 ? x.latency_ms : null,
+      ap_id: /^[0-9a-f]{8}$/.test(str(x.ap_id) || '') ? x.ap_id : null });
+  }
+  return out;
+}
+// Settings › Access points › Add: the router's own checks, so a wrong name or address is caught as it is typed
+// (actions.lua K.ap_name: peers.text_ok in 48 bytes, no quote; nodes.lua lan_ok: a home network address)
+function apCheck(name, addr) {
+  const n = String(name ?? '').trim();
+  let bytes = 0; for (const ch of n) { const cp = ch.codePointAt(0); bytes += cp < 0x80 ? 1 : cp < 0x800 ? 2 : cp < 0x10000 ? 3 : 4; }
+  if (!peerText(n) || n.includes("'") || bytes > 48) return 'name';
+  if (addr != null && !peerHome(String(addr).trim())) return 'addr';
+  return '';
+}
+// Add access point: the devices to offer (not this one you are using, not one already on the list, not a blocked one:
+// it would leave the device list and its Unblock with it), online first, by name; the one to preselect: pre.mac only
+// when it is offered, else none
+function apPick(devs, taken, pre = {}) {
+  const t = new Set(arr(taken)), list = arr(devs).filter(d => d && d.mac && !d.me && !d.blocked && !t.has(d.mac))
+    .sort((a, b) => (!!a.offline - !!b.offline) || String(a._c?.label || '').localeCompare(String(b._c?.label || '')));
+  return { list, value: pre.mac && list.some(d => d.mac === pre.mac) ? pre.mac : '' };
+}
+// the banner's Fix for ap_down: Settings › Other lookouts when only router-mode lookouts are down
+// (they are not on the Access points list), else Settings › Access points
+const apFix = nodes => { const d = arr(nodes).filter(n => n && !n.self && n.state === 'down');
+  return d.length && d.every(n => n.kind === 'router' && !n.ap_id) ? 'sPeers' : 'sAps'; };
+const apState = n => n.state === 'ok' ? { k: 'ok', t: 'Answering' } : n.state === 'down' ? { k: 'drop', t: 'Not answering' } : { k: 'off', t: 'Not checked yet' };
 
 /* Settings › Other lookouts, the parts that are plain functions (app.js draws them; dev/test-ui.mjs tests them).
    peerKeep(now, was): the rows to draw while the pointer or focus is on the card: the ones drawn before in the same
@@ -324,9 +375,13 @@ function load(raw) {
     lookouts_more: raw.lookouts && Number.isInteger(raw.lookouts_more) && raw.lookouts_more > 0 ? Math.min(raw.lookouts_more, 64) : 0,
     lookouts_unlisted: raw.lookouts && raw.lookouts_unlisted && typeof raw.lookouts_unlisted === 'object' ? lookouts(raw.lookouts_unlisted, raw.ts, 8, false) : [],
     lookouts_missing: raw.lookouts && raw.lookouts_missing && typeof raw.lookouts_missing === 'object' ? missingOf(raw.lookouts_missing, raw.ts) : [],
+    nodes: nodesOf(raw.nodes),
     sync: syncOf(raw.sync), setup: obj(raw.setup), health: arr(raw.health).map(obj).filter(x => str(x.id) && str(x.text)), ssh_guard: sshGuard(obj(raw.vendor).ssh_guard)
   };
   D.isp = D.wan.isp;
+  // every other box with an access point's role: kind ap, or one the owner named (an ap_id) whatever it says it is
+  D.aps = D.nodes.filter(n => !n.self && (n.kind === 'ap' || n.ap_id));
+  D.nodeByMac = {}; D.nodes.forEach(n => { if (!n.self && n.mac) D.nodeByMac[n.mac] = n; });
   D.devices = arr(raw.devices).map(obj).filter(x => str(x.mac)).map(x => device(x, true, you));
   D.offline = arr(raw.offline).map(obj).filter(x => str(x.mac)).map(x => device({ ...x, link: null }, false, you));
   D.byMac = {}; D.devices.concat(D.offline).forEach(d => D.byMac[d.mac] = d);
@@ -378,5 +433,5 @@ ins.merge = (X, h) => {
   return Object.assign({}, X, { days, out });
 };
 
-(typeof window !== 'undefined' ? window : globalThis).LOOKOUT_MODEL = { load, upgrade, WHY, ins, peerHome, peerText, peerKeep, peerAction, peerToast };
+(typeof window !== 'undefined' ? window : globalThis).LOOKOUT_MODEL = { load, upgrade, WHY, ins, peerHome, peerText, peerKeep, peerAction, peerToast, apCheck, apState, apPick, apFix };
 })();

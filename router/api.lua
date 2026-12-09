@@ -266,6 +266,9 @@ local OPS = {
   chan_set = { method = "POST", action = "chan_set" },
   -- Settings › Other lookouts: confirm a box (it then shows in the header menu) or forget it
   peer_confirm = { method = "POST", action = "peer_confirm" },
+  -- Settings › Access points: name a device as an access point, rename one, take one off the list
+  ap_add = { method = "POST", action = "ap_add" }, ap_rename = { method = "POST", action = "ap_rename" },
+  ap_remove = { method = "POST", action = "ap_remove" },
 }
 
 ------------------------------------------------------------------ routes

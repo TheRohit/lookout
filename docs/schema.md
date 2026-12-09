@@ -159,6 +159,7 @@ Emitted by the collector, in no particular order:
 | `lookouts_more` | integer | How many more lookouts answered in the last 10 minutes than `lookouts` holds (16). Absent when none. | new |
 | `lookouts_unlisted` | array | The latest of those (at most 8), so the owner can confirm a real one into the list (see "Other lookouts"). Absent when none. | new |
 | `lookouts_missing` | array | Boxes the owner confirmed that are not in `lookouts` (see "Other lookouts"). Absent when none. | new |
+| `nodes` | array | The boxes of this network: this one, the confirmed lookouts and the access points the owner named (see "Access points"). Absent when there are none of those. | new |
 | `lan` | object | `{ segments: [...] }`. | `router.lan_ip` |
 | `radios` | array | Wi-Fi radios. | `radios` |
 | `devices` | array | Devices online now. | `devices` (Wi-Fi only) |
@@ -322,6 +323,50 @@ data and its own sign-in.
   (`op=peer_confirm { on: false }`), so one that is gone for good can be taken off.
 - Absent (not `[]`) when `option discovery '0'` is set, and in replay and one-shot runs.
 - The list is kept in memory: it starts empty after a restart and fills again within two minutes.
+
+### Access points (`nodes`)
+
+The boxes that make up this network (`lib/lookout/nodes.lua`), at most 25: this one first, then
+the other lookouts the owner confirmed (`lookouts[]` with `confirmed`, the first 16), then the
+access points the owner named in Settings › Access points (`config ap` sections, at most 8).
+
+- `nodes[]`: `{ id, kind, name, model?, mac?, ip4?, self?, source, ap_id?, state, why?, last_ok?, latency_ms? }`.
+  - `id`: `self` for this box; a lookout's node id (16 to 32 hex digits); else the access
+    point's entry (8 hex digits, the same as `ap_id`).
+  - `kind`: `router` | `ap`. A lookout's comes from its hello's mode; one the owner named (with
+    `ap_id`) is `ap` whatever its mode.
+  - `name`: the owner's name for it, else the lookout's host name; for `self` the host name,
+    else the model. `model`: a lookout's or this box's.
+  - `mac`: the one the owner named it by; for one added by address, the MAC that first answered
+    there (latched and written to its entry), then followed wherever it goes; a lookout's: the one
+    at its address in the neighbour table. An address now held by another MAC is not it.
+    `ip4`: where it answers now, looked up again each round (the neighbour table, the leases,
+    the address it last answered at, the typed address); absent while none is known.
+  - `source`: `self` | `lookout` | `manual` (named by the owner, pinged) | `ubus` (reserved for
+    an access point's own API). One source per node: a confirmed lookout at a named access
+    point's MAC or address wins and carries that name and `ap_id`.
+  - `ap_id`: its entry in Settings (`op=ap_rename` and `op=ap_remove` take it); absent for a
+    lookout the owner did not name.
+  - `state`: `ok` (it answered; after `down`, two answers in a row) | `down` (no answer twice in
+    a row; a confirmed lookout is pinged the same way, and read from its hellos only until the
+    first answer) | `unknown` (not asked yet). `why` with `down`: `no_answer` | `no_address` (no
+    address for 30 s). `last_ok`: its last answer. `latency_ms`: that answer's round trip.
+- The devices of the others are left out of `devices` and `offline` by MAC only, and the Wi-Fi
+  station counts in `radios` go down with them.
+- Events: `[ts, "router", "ap", "Access point <name> stopped answering."]` (kind `lookout` and
+  `Router <name>` for a router-mode lookout) and `"... is back after <duration>."`, at most 6 an
+  hour each, then one `"... keeps dropping; its changes are not logged for the rest of this
+  hour."`; when that hour is over, `"... is not answering."` or `"... is answering again."` if the
+  state differs from the last line logged. Durations on the uptime clock. Health: `ap_down`
+  (`warn`) while one or more do not answer, by name up to three ("Den and Main router are not
+  answering."), else a count; its `since` moves only when one not down in the last 30 min joins
+  the set.
+- Absent (not `[]`) while there is neither a named access point nor a confirmed lookout, and in
+  replay and one-shot runs.
+- API: `POST op=ap_add { name, mac? | addr? }` -> `{ ok, id, name }`, `op=ap_rename { id, name }`
+  -> `{ ok, id, name }`, `op=ap_remove { id }` -> `{ ok, id, removed }`. Refusals (400):
+  `name`, `mac`, `ip`, `addr` (not a home network address, or this LAN's network or broadcast
+  address), `self`, `need` (neither a MAC nor an address), `exists`, `full` (8), `id`, `gone`.
 
 ### `lan`, `radios`
 
@@ -823,3 +868,4 @@ cut to two entries and number series to four, keys reordered for reading, `you` 
 | 2 | 8 (2026-12-07) | Fields added, no version change: `wan.home_cc`, `app_bytes`, `devices[].app_bytes`, `router.storage[].mode` / `fallback`, `router.self.write_budget_bytes`, `caps.flow_bytes.measured`, `adblock.link`, `health` items `storage_missing` and `write_budget`, `dns.source` `adguard`, `rate_src` `flows` / `nlbwmon` in use. |
 | 2 | 9 (2026-12-07) | No change to the state document. API: `op=login`, `op=logout`, `op=remote`, `X-Lookout: 1` on every POST; router report version 1. |
 | 2 | Channels (2026-12-08) | No change to the state document. API: `op=channels` (channels document version 1) and `POST op=chan_set`. |
+| 2 | Access points (2026-12-09) | Field added, no version change: `nodes[]`, event kind `ap`, health item `ap_down`. API: `POST op=ap_add`, `op=ap_rename`, `op=ap_remove`. |

@@ -108,6 +108,7 @@ local AB   = require "lookout.analytics.adblock"
 local RT   = require "lookout.analytics.router"
 local SW   = require "lookout.analytics.sweep"
 local PE   = require "lookout.peers"
+local NODES = require "lookout.nodes"
 local N    = require "lookout.normalize"
 local DOC  = require "lookout.doctor"
 local CAPS = require "lookout.caps"
@@ -197,6 +198,7 @@ AB.init(L)
 RT.init(L)
 SW.init(L)
 PE.init(L)
+NODES.init(L)   -- the access points the owner named (Settings › Access points): up or down, latency
 
 ---------------------------------------------------------------- one cycle
 local function tail_step(t, devs)
@@ -573,6 +575,9 @@ local function step()
   -- networks; where a profile names the interfaces (no netifd) that is the one LAN it names.
   -- (the topology is asked for only when the networks are looked at again, twice a minute)
   do local ok, err = pcall(PE.tick, t, function() return NP.read_topology and NP:topology() or nil end); if not ok then io.stderr:write("lookout: peers: " .. tostring(err) .. "\n") end end
+  -- the access points the owner named: one ping each when due, in the background (nodes.lua)
+  local lk_ = PE.list(t)   -- (once a tick: the pings and the state document see the same list)
+  do local ok, err = pcall(function() NODES.tick(t, live_, lk_) end); if not ok then io.stderr:write("lookout: access points: " .. tostring(err) .. "\n") end end
   -- every 2 min (30 s while watched); every 15 s while the internet looks down, to time the outage
   if t - lastping >= I.pingevery(live_) then lastping = t
     lat.cf = NP:ping("1.1.1.1"); lat.g = NP:ping("8.8.8.8"); if L.isp_peer then lat.isp = NP:ping(L.isp_peer) end
@@ -585,12 +590,13 @@ local function step()
 
   -- nobody looking: skip building state.json (shell-outs + a big JSON encode)
   if live_ then
+    local lk = lk_
     local state = N.build(L, { t = t, interval_s = live_ and TICK or IDLE, up_s = up_s, cpu_pct = cpu_pct, sample = smp,
                                down_bps = down_bps, up_bps = up_bps, devs = devs, offline = offline, apps = apps,
                                retryhist = retryhist, sync_state = sync_state, stations = st,
                                topo = NP:topology(), dns_status = L.probes.dns:status(), uplink = L.uplink,
                                ports = L.ports, portmeta = L.portmeta, portseen = L.portseen, port_rates = prates,
-                               lookouts = PE.list(t), lookouts_more = PE.more(t), lookouts_unlisted = PE.unlisted(t), lookouts_missing = PE.missing() })
+                               lookouts = lk, nodes = (function() local ok, n = pcall(NODES.list, t, lk); return ok and n or nil end)(), lookouts_more = PE.more(t), lookouts_unlisted = PE.unlisted(t), lookouts_missing = PE.missing() })
     if ONESHOT then
       if prev.st then io.write(json.stringify(state)); if Q.SYNC then tail_step(t, devs) end; return true end
     else
@@ -628,6 +634,7 @@ local function reload()
     sys.remove(RUN .. "/reload")
     L.names = loadjson(DATA .. "/names.json", {}); L.blocked = loadjson(DATA .. "/blocked.json", {})
     pcall(PE.reload)   -- the other lookouts the owner confirmed: apply what op=peer_confirm asked for
+    pcall(NODES.reload)   -- the access points the owner named (op=ap_add, ap_rename, ap_remove)
     local ok, f = pcall(CONFIG.read_features, BASE)
     if ok and f.per_device_domains ~= nil and f.per_device_domains ~= N.truthy(cfg.per_device_domains) then
       cfg.per_device_domains = f.per_device_domains; cfg.src.per_device_domains = "api"

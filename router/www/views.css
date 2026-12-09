@@ -555,11 +555,11 @@
   :root[data-ap] #v-dash .fw.lr{grid-template-columns:minmax(0,1fr)}
   :root[data-ap] #v-dash .fw.lr > .side,:root[data-ap] #v-dash .fw.lr > .mainc{display:contents}
   :root[data-ap] #v-dash .plot{flex:none; height:320px}
-  :root[data-ap] #cardR{order:1} :root[data-ap] #cardT{order:2} :root[data-ap] #cardRd{order:3} :root[data-ap] #cardTop{order:4} :root[data-ap] #cardW{order:5} :root[data-ap] #cardH{order:6}
+  :root[data-ap] #cardR{order:1} :root[data-ap] #cardT{order:2} :root[data-ap] #cardRd{order:3} :root[data-ap] #cardTop{order:4} :root[data-ap] #cardW{order:5} :root[data-ap] #cardH{order:6} :root[data-ap] #cardAp{order:6}
 }
 @media (max-width:900px){
   .nv .hv2 .plot{flex:none; height:320px}
-  #cardR{order:1} #cardT{order:2} #cardRd{order:3} #cardTop{order:4} #cardW{order:5} #cardH{order:6} #cardA{order:7}
+  #cardR{order:1} #cardT{order:2} #cardRd{order:3} #cardTop{order:4} #cardW{order:5} #cardH{order:6} #cardAp{order:6} #cardA{order:7}
 }
 @media (max-width:760px){
   .nv .th .chips{margin:0; order:3; flex:1 1 100%; flex-wrap:wrap; overflow:visible; -webkit-mask-image:none; mask-image:none; padding:0}

@@ -65,6 +65,7 @@ Everything is Lua 5.1 under `router/`. `lookoutd.lua` adds `<its dir>/lib/?.lua`
 | `commands.lua` | Every privileged action, one way (plan 10). `LIST` (action -> feature module: the fixed allowlist), shared argument kinds, `validate`, `reply(action, outcome) -> status, body`, `handlers(ctx, have)` (the collector's merged table; a name a feature is not listed for raises), `new{ run, sys, root, ctx, handlers?, wait, transport }` -> `D.call/dispatch/result/outcome/pending`. Adapters: root (handler in the request) and spool (queue, wait `WAIT_S` 15 s, else 202). Features declare `COMMANDS` (args, `queue`, `reply`), `KINDS` and `handlers(ctx)` next to their code: `actions.lua`, `sync/admin.lua`, `setupd.lua`, `remote/handlers.lua`. |
 | `spool.lua` | The command spool's transport (plan 10): `newid()`, `submit(run, action, args) -> id` (web server; validates through `commands`), `result(run, id)`, `pending`, `take(run)`, `process(run, handlers, { start }) -> n` (collector, `commands.run` per request; an action whose spec has `background` goes to `start` instead), `starter{ run, base, scriptenv }` (that `start`: the request waits in `<run>/cmd-done/private/` (0700) and `command-job.lua <id>` runs it as root in the background, recording the result where the API reads it; a string `background` is a lock, one process at a time, a second request answered `busy`), `claim`/`record`/`release` (command-job.lua's side), `prune(run)` (`jobs.prune`). In the background: `sync_apply` (lock), `sync_test`, `sync_history`, and in normal mode `setup_apply`/`setup_retry`/`setup_skip` (lock `setup`; the child runs the doctor for its report and probes, and a finished setup asks the collector to restart through `<run>/setup/restart`, `setupd.ask_restart`/`restart_asked`). Setup mode (`setupd.serve`) still runs the steps itself: the collector does nothing else then. `<run>/cmd/` is the web user's; `<run>/cmd-done/` is root's. Symlinks, temp files, oversize (16 kB) and stale (120 s) requests are deleted unread or refused. |
 | `actions.lua` | The dashboard's actions: `COMMANDS`/`KINDS` and `handlers(ctx)` (`new`) for block, unblock, kick, rename, capture, ad block, Wi-Fi rooms, features, reload: the privileged bodies (a `fw` probe, `iw station del`, tcpdump, `adblock.sh`, names/blocked/wifi files), each writing `<run>/reload`; each returns the API's answer body. |
+| `nodes.lua` | Access points the owner named (`config ap`) and the boxes of this network (`nodes[]`): `init(L, o)` (off in replay and one-shot), `reload()`, `tick(t, live)` (a background ping round, never waits), `list(t, lookouts)`, `attach(doc, nodes)` (normalize: the access points leave `devices`/`offline`), `health()` (the `aps` source: `ap_down`); checks `check_name mac_ok addr_ok lan_ok read_aps`, helpers `ping_cmd parse_ping due answer merge fmt_dur`. See "Access points". |
 | `jobs.lua` | The one job store: `store{ sys, dir, group }` -> `prepare read create save busy running claim step finish last put_secret take_secret prune`. A job records the pid running it; `running(kind)` finishes a lost (process gone) or stale job as `stopped`. Secrets go through `<dir>/private/` (0700, deleted on read). Setup (`<run>/setup`, run in the collector in setup mode, in `command-job.lua` after it) and remote access (`<run>/remote`, `remote-job.lua`) use it; the spool's results use its `prune`. |
 | `aps.lua` | Stock OpenWrt access points over ubus HTTP, pure: `poll(o)` (one poll as a conversation), the radio facts document, `pick`/`owners` (a MAC several nodes claim), `probe_body`/`classify_probe`, `credentials`/`crypt_sha256`, `setup_command`/`removal_command`, `addr_ok`. See "Stock access points over ubus". |
 
@@ -981,6 +982,90 @@ and the page come with the integration round, after Round B.
   answer (`tests/fixtures/aps/`, shapes from upstream source). **Not verified**: a real AP
   (utilization non-zero per driver, assoclist on an MLD interface, counter reset on
   reassociation, `network.wireless status` carrying keys), the helper's cost on a slow router.
+
+### Access points (`nodes.lua`, round B of several nodes)
+
+The owner names a device as an access point (Devices › "Is this one of your access points?", not
+on the device you are using; or Settings ›
+Access points › Add: a device the router sees, or a typed address) and lookout pings it. Works
+with any brand; nothing is asked of or changed on the access point. Round C can add `source
+'ubus'` with credentials; the settings leave room for it.
+
+- **Settings.** One `config ap 'ap_<id>'` each: `id` (8 hex digits, from the kernel's random
+  uuid), `name`, `mac` (the identity), `address` (only when typed and no MAC is known), `source
+  'none'`. At most 8 (`MAX`). `read_aps` drops a section that fails a check (name: peers'
+  `text_ok`, 48 bytes; MAC: a unicast one, not all zero; address: a home network's IPv4 in its
+  one spelling), a repeated id, MAC or (MAC-less) address.
+- **Actions.** `ap_add { name, mac?, addr? }`, `ap_rename { id, name }`, `ap_remove { id }` in
+  `actions.lua`, POST like the others (the API on a tarball install, the spool on a package).
+  `ap_add`: `need` (neither), `mac`, `addr` (not a home network address, or this LAN's network or
+  broadcast address), `self` (this box's address), `blocked` (a blocked device: it would leave the
+  device list and its Unblock with it), `exists` (the same MAC, or the same address unless both
+  have different MACs), `full`; `gone` for an id not listed. With a MAC, a bad address is dropped
+  (the page sends the device's current address with its MAC). By address alone, the MAC the
+  neighbour table holds there (`/proc/net/arp`, complete entries) is written too.
+  `ap_rename` copies only the clean options of the section (a hand-edited one with a quote is
+  dropped, never raised on).
+  A name with a quote is refused (`name`): the settings file cannot hold one. Each touches
+  `<run>/reload`; `lookoutd` calls `nodes.reload()`.
+- **The address.** Re-read every round: the neighbour table for the MAC, then the DHCP leases
+  (read at most every 30 s), then the address it last answered at, then the typed one; an address
+  another MAC holds now is skipped. An answer from an address that another MAC took meanwhile
+  counts as a miss. One added by address with no MAC known latches the MAC of its first answer
+  (`save` writes it to its section) and from then on follows that MAC: DHCP handing its old
+  address to a phone never makes the phone the access point. A MAC another entry has is never
+  latched. The ap actions and that write take one lock (`nodes.locked`: `mkdir <run>/aps.lock`,
+  one older than 10 s taken as left over): an action waits up to 2 s (else `busy`), the
+  collector does not wait and writes on a later cycle. `full` counts the entries `read_aps`
+  keeps.
+- **The ping.** One background shell line per round (`ping_cmd`: `ping -c 1 -W 1` to each due
+  address in parallel, output to `<run>/aps.ping.<round>`, moved into place when all are done; a
+  numbered file so a round given up never answers for the next); the confirmed lookouts that
+  `nodes[]` lists are pinged the same way (the first 16, `LK_MAX`, so the 8 named keep their
+  places), so a powered-off one is `down` in seconds; `lookoutd` reads `peers.list` once a cycle
+  for both; the next
+  tick reads it (`parse_ping`). The 2 s cycle never waits. Every 10 s while the dashboard is open,
+  60 s otherwise; a first miss asks again after 5 s; two misses in a row is `down`, then the
+  wait grows 10, 30, 60, 120 s (`BACKOFF`), at most 300 s. A round not finished in 15 s is
+  given up and counts as a miss for each. No address for 30 s after start (or after its last
+  answer) is `down` with `why: no_address`. Back from `down` takes two answers in a row. Every
+  interval is on the uptime clock (`/proc/uptime`), so the clock being set at boot changes
+  nothing; `last_ok` and `down_since` stay wall-clock times. A failed settings read keeps the list
+  and the run state.
+- **Events.** `router`, kind `ap`: "Access point X stopped answering." (only from `ok`) and
+  "Access point X is back after N min." (only when it had answered before); "Router X" for a
+  router-mode lookout, with event kind `lookout`. At most 6 an hour each (`EVENTS_HOUR`), so a
+  flapping link cannot flush the event ring; the 7th is one closing line ("keeps dropping; its
+  changes are not logged for the rest of this hour"), and when that hour is over a line for the
+  state it is in now, when that differs from the last one logged. Health: one `ap_down` item
+  (`warn`), by name up to three, else "N access points / routers / access points and routers";
+  its `since` moves only when one joins the set that was not down in the last 30 min
+  (`BANNER_GAP`), so a dismissed banner stays dismissed while one box flaps or one of several
+  comes back. The dashboard's Fix opens Settings › Other lookouts when only router-mode lookouts
+  are down (`apFix`), else Settings › Access points.
+- **`nodes[]`.** `list(t, lookouts)`: this box first (`self`), then each confirmed lookout from
+  `peers.lua` (`source: lookout`, kind from its hello's mode, its MAC from the neighbour table),
+  then the named access points (`source: manual`). One source per node: a lookout at a named
+  access point's MAC or address wins and takes its name, its `ap_id` and kind `ap`. Absent while there is
+  neither a named access point nor a confirmed lookout, and in replay and one-shot runs, so the
+  golden files are unchanged. `normalize.build` calls `attach` last: a node's MAC leaves
+  `devices` and `offline` (never an address: it may be another device's by now), and the radio's
+  station count goes down with each Wi-Fi one; Topology draws them under this box.
+- **The dashboard.** Home: an Access points card once one is named (name, address, Answering /
+  Not answering, its delay or when it last answered). Settings › Access points: every node of D.aps
+  (Rename and Remove for a named one; "Name it" for another lookout working as one, which adds
+  its entry), an intro while it is empty, Add (a form with the devices, online first, none
+  preselected unless opened from one, never yours or a blocked one: `apPick`; and "Type an
+  address…"). Logs name an access point's MAC by `D.nodeByMac`. `model.js` checks `nodes[]` entry by entry (`D.nodes`, `D.aps`,
+  `apCheck`, `apState`; tests in `dev/test-ui.mjs`). The mock: `dev/mock.py --aps=N` (the last
+  of 2 and more not answering, with its event and banner item); add, rename and remove are kept
+  in memory with the router's refusals (`tests/contract/api.json`).
+- **Not verified on real hardware.** Busybox `ping` output (`time=1.23 ms`, and `time<1 ms`
+  on some builds) is read by pattern; an access point that drops ICMP reads as not answering;
+  `ping -W 1` exists on busybox and iputils; the leases come from the `hosts` probe (on an
+  access point, which leases nothing, only the neighbour table and the typed address are used).
+  A box on another VLAN than the router's LAN is found only through a
+  typed address.
 
 ### `sys.lua` additions
 

@@ -793,6 +793,15 @@
         "$ref": "#/$defs/lookout_missing"
       },
       "description": "the boxes the owner confirmed that are not in lookouts (this collector has not heard them for 10 minutes of its own running time and does not list them), by name. The dashboard shows them muted with Remove from menu (op=peer_confirm on false). Absent when none"
+    },
+    "nodes": {
+      "type": "array",
+      "minItems": 1,
+      "maxItems": 25,
+      "items": {
+        "$ref": "#/$defs/node"
+      },
+      "description": "the boxes that make up this network (lib/lookout/nodes.lua): this one first (self), then the other lookouts the owner confirmed, then the access points the owner named in Settings › Access points. The devices of the others (by MAC, or by address for one known only by its address) are left out of devices and offline. Absent when there are none of those, and in replay and one-shot runs"
     }
   },
   "$defs": {
@@ -1972,6 +1981,96 @@
           "description": "true when the uplink port is this box's only wired interface (no per-port switch): its own cabled devices are behind it too, so via: uplink then means \"on a cable here or on the main router\""
         }
       }
+    },
+    "node": {
+      "type": "object",
+      "description": "one box of this network: a router or an access point. One source each; a confirmed lookout wins over an access point the owner named at the same MAC or address (it then carries that name and ap_id)",
+      "required": [
+        "id",
+        "kind",
+        "name",
+        "source",
+        "state"
+      ],
+      "properties": {
+        "id": {
+          "type": "string",
+          "pattern": "^(self|[0-9a-f]{8}|[0-9a-f]{16,32})$",
+          "description": "self for this box; a lookout's node id; else the access point's entry (ap_id)"
+        },
+        "kind": {
+          "type": "string",
+          "enum": [
+            "router",
+            "ap"
+          ]
+        },
+        "name": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 64,
+          "description": "the owner's name for it; else the lookout's host name; for self the host name, else the model"
+        },
+        "model": {
+          "type": "string",
+          "minLength": 1
+        },
+        "mac": {
+          "type": "string",
+          "pattern": "^[0-9a-f]{2}(:[0-9a-f]{2}){5}$",
+          "description": "its MAC: the one the owner named it by, else the one at its address in the neighbour table"
+        },
+        "ip4": {
+          "type": "string",
+          "description": "the address it answers at now (re-read from the leases and the neighbour table each round); absent while none is known"
+        },
+        "self": {
+          "const": true,
+          "description": "this box"
+        },
+        "source": {
+          "type": "string",
+          "enum": [
+            "self",
+            "lookout",
+            "ubus",
+            "manual"
+          ],
+          "description": "where it comes from: this box, another lookout's answer, (later) the access point's own API, the owner naming it (pinged)"
+        },
+        "ap_id": {
+          "type": "string",
+          "pattern": "^[0-9a-f]{8}$",
+          "description": "its entry in Settings › Access points (op=ap_rename and op=ap_remove take it); absent for a lookout the owner did not name"
+        },
+        "state": {
+          "type": "string",
+          "enum": [
+            "ok",
+            "down",
+            "unknown"
+          ],
+          "description": "ok: it answered; down: no answer twice in a row (or no address for 30 s, or a lookout not heard for 10 minutes); unknown: not asked yet"
+        },
+        "why": {
+          "type": "string",
+          "enum": [
+            "no_answer",
+            "no_address"
+          ],
+          "description": "with down: what is missing"
+        },
+        "last_ok": {
+          "$ref": "#/$defs/ts",
+          "description": "its last answer"
+        },
+        "latency_ms": {
+          "type": "number",
+          "minimum": 0,
+          "description": "its last answer's round trip"
+        }
+      },
+      "additionalProperties": false
     }
   }
 }

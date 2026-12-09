@@ -43,6 +43,9 @@ plus synthetic history, DNS stats, events and flows.
                      counted (lookouts_more) and the latest 8 of them listed (lookouts_unlisted)
     --missing=N      with --nodes: N more boxes the owner confirmed that are not found any more (lookouts_missing:
                      muted rows in Settings with Remove from menu)
+    --aps=N          N access points the owner named (Settings › Access points, the Overview card, Topology);
+                     with 2 and more the last one is not answering (an event and a health item). Add, Rename
+                     and Remove change them (op=ap_add, ap_rename, ap_remove); at most 8
     --no-discovery   finding other lookouts is switched off (option discovery '0'): no list in the document
     --empty          a brand-new install: no devices, history, events or insights yet (Channels: no neighbours)
     --radar=N        Channels: radar hits on 5 GHz this week (default 1; 0: back at the set 160 MHz)
@@ -75,8 +78,8 @@ SWITCHES = ['no-wifi', 'wired-only', 'no-dns', 'no-flows', 'no-flow-bytes', 'no-
 OPT = {'device': 'airtel'}
 def configure(argv):
     """Set the switches (a list like ['--device', 'generic', '--no-dns']); returns the port, if one was given."""
-    global CONF
-    OPT.clear(); OPT['device'] = 'airtel'; port = None; it = iter(argv); CONF = None; dev_given = False
+    global CONF, APS
+    OPT.clear(); OPT['device'] = 'airtel'; port = None; it = iter(argv); CONF = None; APS = None; dev_given = False
     for a in it:
         if a == '--setup': OPT['setup'] = next(it, 'jio')
         elif a.startswith('--setup='): OPT['setup'] = a.split('=', 1)[1]
@@ -89,6 +92,7 @@ def configure(argv):
         elif a.startswith('--confirmed='): OPT['confirmed'] = a.split('=', 1)[1]
         elif a.startswith('--same-id='): OPT['same-id'] = int(a.split('=', 1)[1])
         elif a.startswith('--missing='): OPT['missing'] = int(a.split('=', 1)[1])
+        elif a.startswith('--aps='): OPT['aps'] = int(a.split('=', 1)[1])
         elif a == '--device': OPT['device'] = next(it, 'airtel'); dev_given = True
         elif a.startswith('--device='): OPT['device'] = a.split('=', 1)[1]; dev_given = True
         elif a.startswith('--') and a[2:] in SWITCHES: OPT[a[2:]] = True
@@ -441,6 +445,91 @@ def lookouts(s):
                                   for p in sorted(away, key=lambda p: (-p['last_seen'], p['url']))[:8]]
     miss = [dict(p) for i, p in MISS.items() if CONF.get(i) == addr(p)]
     if miss: s['lookouts_missing'] = sorted(miss, key=lambda p: (p['name'], p['url']))
+# --aps=N: the access points the owner named (<base>/lookout.conf `config ap`; lib/lookout/nodes.lua):
+# (name, MAC, address, latency in ms). The last of 2 and more stopped answering 25 minutes ago.
+AP_SEED = [('Upstairs', '02:5a:11:3c:00:21', '192.168.1.230', 1.8), ('Garage', '02:5a:11:3c:00:22', '192.168.1.231', 3.4),
+           ('Garden office', '02:5a:11:3c:00:23', '192.168.1.232', 6.1), ('Loft', '02:5a:11:3c:00:24', '192.168.1.233', 2.6)]
+APS = None   # [{id, name, mac, address, ip4, added, down}] in the order added
+def seed_aps():
+    global APS
+    if APS is not None: return
+    APS = []; n = min(8, int(OPT.get('aps') or 0))
+    for i in range(n):
+        name, m, ip, ms = AP_SEED[i] if i < len(AP_SEED) else ('Access point %d' % (i + 1), '02:5a:11:3c:00:%02x' % (0x21 + i), '192.168.1.%d' % (230 + i), 2.0 + i)
+        APS.append({'id': '%08x' % (0x5ea1ab00 + i), 'name': name, 'mac': m, 'address': None, 'ip4': ip, 'ms': ms,
+                    'added': T0 - 86400, 'down': n >= 2 and i == n - 1})
+def ap_private(ip):
+    o = [int(x) for x in ip.split('.')]
+    return o[0] == 10 or (o[0] == 172 and 16 <= o[1] < 32) or (o[0] == 192 and o[1] == 168)
+def ap_write(op, a):
+    """op=ap_add, ap_rename, ap_remove (actions.lua H.ap_add and on): the same refusals, kept in memory."""
+    seed_aps()
+    if op == 'ap_add':
+        if not a.get('mac') and not a.get('addr'): return 400, {'error': 'need'}
+        m = a.get('mac')
+        if m and (m == '00:00:00:00:00:00' or int(m[:2], 16) % 2): return 400, {'error': 'mac'}
+        ip = a.get('addr')
+        bad = ip and (not ap_private(ip) or ip in ('192.168.1.0', '192.168.1.255') or ip == ('192.168.1.2' if OPT.get('ap') else '192.168.1.1'))
+        if bad and m: ip = None   # the page sends a device's address with its MAC: a bad one is left out
+        elif bad: return 400, {'error': 'self' if ip == ('192.168.1.2' if OPT.get('ap') else '192.168.1.1') else 'addr'}
+        known = FX['devices'] + [{'mac': o['mac'], 'ip4': o['ip4']} for o in OFFLINE]
+        # by address: the MAC the neighbour table holds there is latched (nodes.arp_mac)
+        m = m or next((d['mac'] for d in known if ip and d.get('ip4') == ip), None)
+        if m and blocked.get(m): return 400, {'error': 'blocked'}
+        for x in APS:
+            if (m and x['mac'] == m) or (ip and (x['address'] or x['ip4']) == ip and not (m and x['mac'])): return 400, {'error': 'exists'}
+        if len(APS) >= 8: return 400, {'error': 'full'}
+        dev = next((d for d in known if m and d['mac'] == m), None)
+        i = '%08x' % random.getrandbits(32)
+        APS.append({'id': i, 'name': a['name'], 'mac': m, 'address': ip, 'ip4': (dev or {}).get('ip4') or ip,
+                    'ms': 2.4, 'added': time.time(), 'down': False})
+        return 200, {'ok': True, 'id': i, 'name': a['name']}
+    x = next((x for x in APS if x['id'] == a['id']), None)
+    if not x: return 400, {'error': 'gone'}
+    if op == 'ap_rename': x['name'] = a['name']; return 200, {'ok': True, 'id': x['id'], 'name': x['name']}
+    APS.remove(x); return 200, {'ok': True, 'id': x['id'], 'removed': True}
+def nodes(s):
+    """nodes[] (lib/lookout/nodes.lua list and attach): this box first, the confirmed lookouts, then the access
+    points the owner named; their devices leave devices[] and offline[]. None while there are neither."""
+    seed_aps(); t = s['ts']
+    conf = [p for p in s.get('lookouts', []) if p.get('confirmed')]
+    if not APS and not conf: return
+    r = s['router']; ap = OPT.get('ap')
+    out = [{'id': 'self', 'kind': 'ap' if ap else 'router', 'name': r.get('hostname') or r.get('model') or ('Access point' if ap else 'Router'),
+            'model': r.get('model'), 'ip4': '192.168.1.2' if ap else '192.168.1.1', 'self': True, 'source': 'self', 'state': 'ok', 'last_ok': t}]
+    out[0] = {k: v for k, v in out[0].items() if v is not None}
+    def apstate(x):
+        if x['down']: return {'state': 'down', 'why': 'no_answer', 'last_ok': int(T0 - 1500)}
+        if t - x['added'] < 4: return {'state': 'unknown'}   # the first ping round is still out
+        return {'state': 'ok', 'last_ok': t - rnd.randint(1, 9), 'latency_ms': round(x['ms'] * (0.8 + rnd.random() * .4), 1)}
+    used = set()
+    for k, p in enumerate(conf[:16]):   # nodes.LK_MAX: room kept for the 8 named
+        ip = addr(p)
+        n = {'id': p['id'], 'kind': 'ap' if p.get('mode') == 'ap' else 'router', 'name': p['name'], 'model': p.get('model'),
+             'mac': '02:10:00:00:00:%02x' % (k + 1), 'ip4': ip, 'source': 'lookout', 'state': 'ok' if t - p['last_seen'] <= 600 else 'down', 'last_ok': p['last_seen']}
+        if n['state'] == 'down': n['why'] = 'no_answer'
+        for x in APS:
+            if x['id'] not in used and (x['ip4'] == ip or (x['mac'] and x['mac'] == n['mac'])):
+                used.add(x['id']); n.update(name=x['name'], ap_id=x['id'], kind='ap', **apstate(x))   # named: an access point
+        out.append({k: v for k, v in n.items() if v is not None})
+    for x in APS:
+        if x['id'] in used or len(out) > 24: continue
+        n = {'id': x['id'], 'ap_id': x['id'], 'kind': 'ap', 'name': x['name'], 'mac': x['mac'], 'ip4': x['ip4'], 'source': 'manual'}
+        n.update(apstate(x))
+        out.append({k: v for k, v in n.items() if v is not None})
+    s['nodes'] = out
+    macs = {n['mac'] for n in out[1:] if n.get('mac')}   # by MAC only: an address can belong to another device by now
+    for key in ('devices', 'offline'): s[key] = [d for d in s[key] if d['mac'] not in macs]
+    down = [x for x in APS if x['down']]
+    if down:   # lookoutd.lua: events "stopped answering", the health banner (nodes.health)
+        s['events'] = sorted(s['events'] + [[int(T0 - 1500), 'router', 'ap', 'Access point %s stopped answering.' % x['name']] for x in down])
+        s['health'].append({'id': 'ap_down', 'level': 'warn', 'since': int(T0 - 1500),
+                            'text': (down[0]['name'] + ' is not answering.') if len(down) == 1 else
+                                    (', '.join(sorted(x['name'] for x in down)[:-1]) + ' and ' + sorted(x['name'] for x in down)[-1] + ' are not answering.') if len(down) <= 3 else
+                                    '%d access points are not answering.' % len(down),
+                            'fix': 'Check that it has power and is still connected to the network.' if len(down) == 1 else 'Check that they have power and are still connected to the network.', 'action': None})
+    if len(APS) >= 2 and not OPT.get('empty'):
+        x = APS[0]; s['events'] = sorted(s['events'] + [[int(T0 - 7200), 'router', 'ap', 'Access point %s is back after 3 min.' % x['name']]])
 def caps_switches(s):
     c = s['caps']
     if OPT.get('no-wifi') or OPT.get('wired-only'):
@@ -505,9 +594,8 @@ def state():
         tv, mac = by['192.168.1.8'], by['192.168.1.5']
         if tv['down_bps'] is not None: mac['up_bps'] = int(tv['down_bps'] * 1.05)
         tv['using']['cast'] = {'from': mac['mac'], 'kind': 'AirPlay'}; mac['using']['castto'] = {'to': tv['mac'], 'kind': 'AirPlay'}
-    s['offline'] = [] if empty else [
-        {'mac': 'f8:ab:05:17:44:94', 'ip4': '192.168.1.7', 'last_seen': int(t - 5400), 'name': names.get('f8:ab:05:17:44:94'), 'blocked': blocked.get('f8:ab:05:17:44:94', False)},
-        {'mac': '60:32:b1:18:25:30', 'ip4': '192.168.1.3', 'last_seen': int(t - 20000), 'name': None, 'blocked': False}]
+    s['offline'] = [] if empty else [dict(o, last_seen=int(t - o['ago']), name=names.get(o['mac']), blocked=blocked.get(o['mac'], False)) for o in OFFLINE]
+    for o in s['offline']: o.pop('ago')
     vlans_offline(s)
     w = s['wan']
     tot = tot or 2.4e6
@@ -546,7 +634,9 @@ def state():
     s['features'] = dict(FEATURES)   # the Settings switches as in effect (op=features changes them)
     ap_mode(s)
     lookouts(s)
+    nodes(s)
     return s
+OFFLINE = [{'mac': 'f8:ab:05:17:44:94', 'ip4': '192.168.1.7', 'ago': 5400}, {'mac': '60:32:b1:18:25:30', 'ip4': '192.168.1.3', 'ago': 20000}]
 AB = {'on': False, 'since': 0, 'allow': ['spclient.wg.spotify.com']}
 ABTOP = [['googleads.g.doubleclick.net', 412], ['app-measurement.com', 298], ['graph.facebook.com', 0], ['ads.mopub.com', 141], ['analytics.tiktok.com', 96], ['securepubads.g.doubleclick.net', 77], ['data.mistat.xiaomi.com', 61]]
 def adstate():
@@ -557,12 +647,13 @@ def adstate():
             'blocked_today': 1873 if on and not busy else 0, 'top': top if on and not busy else [], 'allow': AB['allow'] if managed else [], 'msg': None,
             'link': None if managed else 'http://192.168.1.1:3000'}
 WRITES = ('rename', 'block', 'unblock', 'capture', 'adblock', 'adblock_update', 'adblock_allow', 'wifi_save', 'wifi_del',
-          'features', 'sync_apply', 'sync_remove', 'sync_test', 'chan_set', 'peer_confirm')
+          'features', 'sync_apply', 'sync_remove', 'sync_test', 'chan_set', 'peer_confirm', 'ap_add', 'ap_rename', 'ap_remove')
 def write(op, a):
     """(status, body) of a write whose arguments passed mock_spool.validate (actions.lua's answers)."""
     if op in ('wifi_save', 'wifi_del'): return 200, wifi(op, a)
     if op == 'chan_set': return mock_channels.change(a, OPT)   # dev/mock_channels.py
     if op == 'peer_confirm': return confirm(a)
+    if op.startswith('ap_'): return ap_write(op, a)
     if op.startswith('sync_'): return mock_sync.route(op, a, FEATURES, len(FX['devices']))
     if op == 'features':   # Settings switches
         FEATURES.update(a['set']); return 200, {'ok': True, 'features': FEATURES}

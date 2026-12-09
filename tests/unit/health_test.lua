@@ -3,7 +3,7 @@
 local T = ...
 local HEALTH = require "lookout.health"
 
-T.test("health: sources in order (storage, setup, remote, sync); a failing source is left out", function()
+T.test("health: sources in order (storage, setup, remote, sync, aps); a failing source is left out", function()
   HEALTH.register("remote", function() return { { id = "remote_missing", level = "warn", text = "r" } } end)
   HEALTH.register("setup", function() return { { id = "setup_unfinished", level = "warn", text = "s" } } end)
   local ids = {}
@@ -26,7 +26,7 @@ end)
 
 -- every id a source can raise is in health.IDS, and every listed id is raised somewhere
 T.test("health: one list of ids", function()
-  local files = { "router/lib/lookout/store.lua", "router/lib/lookout/setupd.lua", "router/lib/lookout/remote/handlers.lua", "router/lib/lookout/sync/queue.lua" }
+  local files = { "router/lib/lookout/store.lua", "router/lib/lookout/setupd.lua", "router/lib/lookout/remote/handlers.lua", "router/lib/lookout/sync/queue.lua", "router/lib/lookout/nodes.lua" }
   local found = {}
   for _, f in ipairs(files) do
     local src = T.readf(T.ROOT .. "/" .. f)

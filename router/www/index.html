@@ -415,7 +415,7 @@ dialog::backdrop{background:var(--shade)}
 [data-redesign] #v-settings .col{grid-template-columns:168px minmax(0,720px); justify-content:center; column-gap:48px; row-gap:0; padding-top:24px}
 [data-redesign] #v-settings .scol.scol{display:contents}   /* beats the 1100/760 px column rules in views.css */
 [data-redesign] #sRouter{order:1} [data-redesign] #sRes{order:2} [data-redesign] #sAd{order:3} [data-redesign] #sAllow{order:4}
-[data-redesign] #sBlk{order:5} [data-redesign] #sRec{order:6} [data-redesign] #sRemoteC{order:7} [data-redesign] #sPeers{order:8} [data-redesign] #sSetup{order:9} [data-redesign] #sBrowser{order:10}
+[data-redesign] #sBlk{order:5} [data-redesign] #sRec{order:6} [data-redesign] #sRemoteC{order:7} [data-redesign] #sAps{order:8} [data-redesign] #sPeers{order:9} [data-redesign] #sSetup{order:10} [data-redesign] #sBrowser{order:11}
 [data-redesign] #v-settings .scol > .card2,[data-redesign] #v-settings #sBrowser{grid-column:2; position:relative; margin:68px 0 0; padding:0 16px; gap:0;
   background:var(--tile); border-radius:12px; box-shadow:0 0 0 1px var(--hair), 0 1px 2px rgba(0,0,0,.04); scroll-margin-top:64px}
 [data-redesign] #v-settings #sRouter{margin-top:40px}
@@ -460,7 +460,7 @@ dialog::backdrop{background:var(--shade)}
 [data-redesign] #v-settings #allowErr:not(:empty){padding-bottom:12px; margin-top:-4px}
 [data-redesign] #v-settings .capnote{padding:12px 0}
 /* section index */
-[data-redesign] #v-settings .sidx{display:flex; flex-direction:column; gap:2px; grid-column:1; grid-row:1 / span 9; align-self:start; position:sticky; top:24px; margin-top:4px}
+[data-redesign] #v-settings .sidx{display:flex; flex-direction:column; gap:2px; grid-column:1; grid-row:1 / span 10; align-self:start; position:sticky; top:24px; margin-top:4px}
 [data-redesign] #v-settings .sidx a{display:flex; align-items:center; height:32px; padding:0 12px; border-radius:8px; color:var(--t2); text-decoration:none; font-weight:500}
 [data-redesign] #v-settings .sidx a:hover{background:var(--hover); color:var(--t1)}
 [data-redesign] #v-settings .sidx a.on{background:var(--tile); color:var(--t1); box-shadow:0 0 0 1px var(--hair)}
@@ -548,6 +548,10 @@ dialog::backdrop{background:var(--shade)}
             <div id="rWarn" style="display:grid; gap:var(--s2)" hidden></div>
             <div class="duo" id="rDuo"></div>
             <div class="hb2" id="rBars"></div>
+          </div>
+          <div class="card2" id="cardAp" hidden>
+            <div class="th"><h2>Access points</h2><span class="note" id="apNote"></span><div class="r"><button class="btn2 ghost" data-apsec aria-label="Manage access points">Manage</button></div></div>
+            <ul class="aprows" id="apList" aria-label="Access points"></ul>
           </div>
           <div class="card2" id="cardRd" hidden></div>
           <div class="card2" id="cardA">
@@ -710,7 +714,7 @@ dialog::backdrop{background:var(--shade)}
       <section class="view nv" id="v-settings" aria-label="Settings"><div class="col fw">
         <h1 class="sr">Settings</h1>
         <nav class="sidx" id="sIdx" aria-label="Settings sections">
-          <a href="#sRouter">Router</a><a href="#sAd">Ad blocker</a><a href="#sBlk">Blocked devices</a><a href="#sRec">Recording</a><a href="#sRemoteC">Remote access</a><a href="#sPeers" hidden>Other lookouts</a><a href="#sSetup">Setup</a><a href="#sBrowser">This browser</a>
+          <a href="#sRouter">Router</a><a href="#sAd">Ad blocker</a><a href="#sBlk">Blocked devices</a><a href="#sRec">Recording</a><a href="#sRemoteC">Remote access</a><a href="#sAps">Access points</a><a href="#sPeers" hidden>Other lookouts</a><a href="#sSetup">Setup</a><a href="#sBrowser">This browser</a>
         </nav>
         <div class="scol c1">
           <div class="card2" id="sRouter">
@@ -752,6 +756,12 @@ dialog::backdrop{background:var(--shade)}
             <div class="th"><h2>Blocked devices</h2><span class="note" id="bNote"></span></div>
             <ul class="rows" id="bList"></ul>
             <div class="nod" id="bNone" hidden>No devices are blocked. Block one from its page in Devices.</div>
+          </div>
+          <div class="card2 grow" id="sAps">
+            <div class="th"><h2>Access points</h2><span class="note" id="aNote"></span></div>
+            <p class="pintro" id="aIntro">Name the access points on your network to see on Home whether each one is answering, and get a note in Logs when one stops. Any brand works: lookout only pings them and changes nothing on them.</p>
+            <ul class="rows" id="aList" hidden></ul>
+            <div class="aadd"><button class="btn2 ghost" id="apAdd">Add access point</button></div>
           </div>
           <div class="card2 grow" id="sPeers" hidden>
             <div class="th"><h2>Other lookouts</h2><span class="note" id="pNote"></span></div>
@@ -810,6 +820,18 @@ dialog::backdrop{background:var(--shade)}
     <p class="muted" id="dlgB"></p>
     <input class="field" id="dlgI" maxlength="40" autocomplete="off" spellcheck="false" enterkeyhint="done">
     <div class="dlgb"><button class="btn" type="button" id="dlgX">Cancel</button><button class="btn pri" type="submit" id="dlgOk">OK</button></div>
+  </form>
+</dialog>
+
+<dialog id="apDlg" aria-labelledby="apT" aria-describedby="apB">
+  <form class="card dlgc" id="apF" novalidate>
+    <h2 id="apT">Add access point</h2>
+    <p class="muted" id="apB">Pick it from the devices on your network, or type its address. lookout pings it to see that it is on, and changes nothing on it.</p>
+    <label class="fl"><span>Device</span><select class="field" id="apDev"></select></label>
+    <label class="fl" id="apAddrL" hidden><span>Address</span><input class="field" id="apAddr" inputmode="decimal" autocomplete="off" spellcheck="false" aria-describedby="apErr"></label>
+    <label class="fl"><span>Name</span><input class="field" id="apName" maxlength="48" autocomplete="off" spellcheck="false" placeholder="Upstairs" aria-describedby="apErr"></label>
+    <p class="red small" id="apErr" role="alert" hidden></p>
+    <div class="dlgb"><button class="btn" type="button" id="apX">Cancel</button><button class="btn pri" type="submit" id="apOk">Add</button></div>
   </form>
 </dialog>
 

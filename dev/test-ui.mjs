@@ -297,6 +297,51 @@ function callPage(routes) {
   check("model: names refused as by the router", names.refused.filter(n => M.peerText(n)), []);
   check("model: names taken as by the router", names.taken.filter(n => !M.peerText(n)), []);
   check("model: a lone surrogate is broken text", [M.peerText("a\ud800b"), M.peerText("\udc00")], [false, false]);
+  // access points (nodes[]): this box first, the others checked one by one; D.aps the access points among the others
+  const nd = M.load({ schema: 2, ts: 5000, nodes: [
+    { id: "self", kind: "router", name: "OpenWrt", ip4: "192.168.1.1", self: true, source: "self", state: "ok", last_ok: 5000 },
+    { id: "5ea1ab00", ap_id: "5ea1ab00", kind: "ap", name: "Upstairs", mac: "02:5A:11:3C:00:21", ip4: "192.168.1.230", source: "manual", state: "ok", last_ok: 4998, latency_ms: 1.8 },
+    { id: "5ea1ab01", ap_id: "5ea1ab01", kind: "ap", name: "Garage", ip4: "192.168.1.231", source: "manual", state: "down", why: "no_answer", last_ok: 3000 },
+    { id: "a11ce00000000000", kind: "router", name: "attic", ip4: "192.168.1.3", source: "lookout", state: "ok" },
+    { id: "5ea1ab02", kind: "ap", name: "<b>x</b>", source: "manual", state: "ok" }, { id: "../x", kind: "ap", name: "Loft", source: "manual", state: "ok" },
+    { id: "5ea1ab03", kind: "ap", name: "Shed", ip4: "8.8.8.8", source: "manual", state: "ok" }, { id: "5ea1ab04", kind: "switch", name: "Hall", source: "manual", state: "ok" },
+    { id: "5ea1ab05", kind: "ap", name: "Porch", source: "manual", state: "up", latency_ms: -1 }] });
+  check("model: nodes checked one by one", nd.nodes.map(n => [n.id, n.name, n.mac, n.state, n.latency_ms]),
+    [["self", "OpenWrt", null, "ok", null], ["5ea1ab00", "Upstairs", "02:5a:11:3c:00:21", "ok", 1.8], ["5ea1ab01", "Garage", null, "down", null], ["a11ce00000000000", "attic", null, "ok", null], ["5ea1ab05", "Porch", null, "unknown", null]]);
+  check("model: the access points are the others of kind ap", nd.aps.map(n => n.name), ["Upstairs", "Garage", "Porch"]);
+  check("model: no nodes, no access points", [M.load({ schema: 2 }).nodes, M.load({ schema: 2, nodes: {} }).aps], [[], []]);
+  // review 3, 8: one the owner named stays an access point whatever kind it reports; an unnamed lookout access point is listed too
+  const nd2 = M.load({ schema: 2, ts: 5000, nodes: [
+    { id: "self", kind: "router", name: "OpenWrt", self: true, source: "self", state: "ok" },
+    { id: "b0b0000000000000", ap_id: "5ea1ab07", kind: "router", name: "Den", mac: "02:5a:11:3c:00:27", ip4: "192.168.1.7", source: "lookout", state: "ok" },
+    { id: "c0c0000000000000", kind: "ap", name: "attic", ip4: "192.168.1.8", source: "lookout", state: "down", why: "no_answer" }] });
+  check("model: a named one is an access point; an unnamed lookout one is too (Settings lists both)", nd2.aps.map(n => [n.name, n.ap_id]), [["Den", "5ea1ab07"], ["attic", null]]);
+  // review 7a: Logs name an access point's MAC (it left the device list)
+  check("model: access points by MAC for Logs", Object.keys(nd2.nodeByMac).map(m => [m, nd2.nodeByMac[m].name]), [["02:5a:11:3c:00:27", "Den"]]);
+  // review 2, 7b: the devices offered; nothing preselected unless the page was opened from one that is offered
+  const dv = [{ mac: "02:00:00:00:00:01", _c: { label: "Zed" } }, { mac: "02:00:00:00:00:02", _c: { label: "Laptop" }, me: true },
+    { mac: "02:00:00:00:00:03", _c: { label: "Blocked TV" }, blocked: true }, { mac: "02:00:00:00:00:04", _c: { label: "Alpha" }, offline: true },
+    { mac: "02:00:00:00:00:05", _c: { label: "Beta" } }, { mac: "02:00:00:00:00:06", _c: { label: "Taken" } }];
+  const pk = (pre) => { const r = M.apPick(dv, ["02:00:00:00:00:06"], pre); return [r.list.map(d => d._c.label), r.value]; };
+  check("ui: Add access point offers no device of yours, none blocked, none taken; online first", pk()[0], ["Beta", "Zed", "Alpha"]);
+  check("ui: Add access point preselects only the device it was opened from", [pk()[1], pk({ mac: "02:00:00:00:00:05" })[1], pk({ mac: "02:00:00:00:00:02" })[1], pk({ mac: "02:00:00:00:00:03" })[1]],
+    ["", "02:00:00:00:00:05", "", ""]);
+  // re-review N1: Fix opens Other lookouts when only router-mode lookouts are down
+  const nn = (kind, state, ap_id) => ({ kind, state, ap_id: ap_id || null, self: false });
+  check("ui: the banner's Fix goes where the ones down are listed", [M.apFix([nn("router", "down")]), M.apFix([nn("router", "down"), nn("ap", "down")]),
+    M.apFix([nn("router", "down", "5ea1ab07")]), M.apFix([nn("router", "down"), nn("ap", "ok")]), M.apFix([])], ["sPeers", "sAps", "sAps", "sPeers", "sAps"]);
+  {
+    const app = read("router/www/app.js"), css = read("router/www/design.css");
+    // re-review N6
+    check("ui: a router lookout's events read as an other lookout's; removing a named lookout says it stays", [/lookout: 'Other lookout'/.test(app), /It stays under Other lookouts/.test(app)], [true, true]);
+    check("ui: the quiet Mark as access point link is a 32px target, 36px on phones", [/#detail \.apmk \.linkbtn\{[^}]*min-height:32px/.test(css), /max-width:760px\)\{ \[data-redesign\] #detail \.apmk \.linkbtn\{min-height:36px\}/.test(css)], [true, true]);
+    check("ui: Mark as access point is a quiet line, never on your own device", [/data-act="apmark"/.test(app.match(/\$\{d\.me \? '' : `<p class="apmk">[^\n]*/)?.[0] || ''), /class="btn" data-act="apmark"/.test(app)], [true, false]);
+    check("ui: marking a device sends its address with its MAC", /ap_add', mac \? \{ name, mac, \.\.\.\(ip && PM\.peerHome\(ip\) \? \{ addr: ip \}/.test(app), true);
+    check("ui: access points have their own glyph in Topology, Home and Settings", [(app.match(/ICON\.ap\b/g) || []).length, (app.match(/svgI\('ap', 16\)/g) || []).length], [2, 2]);
+  }
+  check("ui: an access point's name and address before they are sent", [M.apCheck(" Upstairs ", null), M.apCheck("", null), M.apCheck("Bob's AP", null), M.apCheck("x".repeat(49), null),
+    M.apCheck("Upstairs", "192.168.1.20"), M.apCheck("Upstairs", "192.168.001.20"), M.apCheck("Upstairs", "203.0.113.5"), M.apCheck("Upstairs", "")], ["", "name", "name", "name", "", "addr", "addr", "addr"]);
+  check("ui: an access point's state in words", ["ok", "down", "unknown"].map(state => M.apState({ state })), [{ k: "ok", t: "Answering" }, { k: "drop", t: "Not answering" }, { k: "off", t: "Not checked yet" }]);
   check("model: a lookout whose name looks empty is left out", [pe({ name: "\u00a0" }).length, pe({ name: "\u3164" }).length, pe({ name: "a\u0301\u0301\u0301" }).length, pe({ name: "---" }).length], [0, 0, 0, 0]);
   const ord = M.load({ schema: 2, ts: 5000, lookouts: [
     { ...peer, id: "a000000000000001", name: "ap-10", url: "http://10.0.0.10:8080/", last_seen: 4990 }, { ...peer, id: "a000000000000002", name: "ap-9", url: "http://10.0.0.9:8080/", last_seen: 4990 },
