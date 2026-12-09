@@ -111,10 +111,16 @@ M.USER = "lookout"
 M.ACL_NAME = "lookout-read"
 M.ACL_PATH = "/usr/share/rpcd/acl.d/lookout-read.json"
 M.NULL = string.rep("0", 32)
--- the apostrophe is written ': the setup command carries the file in single quotes
-M.ACL = '{ "lookout-read": { "description": "Station lists for the main router\\u0027s dashboard", '
-     .. '"read": { "ubus": { "hostapd.*": [ "get_clients", "get_status" ], '
-     .. '"iwinfo": [ "devices", "info", "assoclist" ], "system": [ "board", "info" ] } } } }'
+-- the ACL file, on short lines (the setup command carries it); the apostrophe is written \u0027 so
+-- that every single quote in the command opens or closes a quoted word of its own
+M.ACL = table.concat({
+  '{ "lookout-read": {',
+  '  "description": "Station lists for the main router\\u0027s dashboard",',
+  '  "read": { "ubus": {',
+  '    "hostapd.*": [ "get_clients", "get_status" ],',
+  '    "iwinfo": [ "devices", "info", "assoclist" ],',
+  '    "system": [ "board", "info" ]',
+  '} } } }' }, "\n")
 
 ------------------------------------------------------------------ checks
 local floor = math.floor
@@ -842,42 +848,50 @@ local function user_ok(u)
 end
 local KEEP = "/etc/sysupgrade.conf"
 
--- the one line the owner pastes on the access point (over SSH, as root): first a check that this
--- is an OpenWrt box with rpcd (pasted on the wrong machine, it says so and changes nothing),
--- then the ACL file, the sign-in (a named uci section, so running it again replaces it), the ACL
--- kept across firmware upgrades (on a line of its own, whatever the file ended with), rpcd told.
--- Everything in it is fixed text or checked here; nothing is the owner's.
+-- What the owner pastes on the access point, over SSH, as root. OpenWrt's shell keeps at most 511
+-- characters of each line typed or pasted at its prompt (busybox FEATURE_EDITING_MAX_LEN=512), so
+-- the commands are a script on short lines (M.MAX_LINE) handed to `sh -e` in a here-document: the
+-- prompt reads every line before anything runs (a paste cut short runs nothing), and the first
+-- step that fails stops it. Setup first checks that this is an OpenWrt box with rpcd (pasted on
+-- the wrong machine, it says so and changes nothing), then writes the ACL file, the sign-in (a
+-- named uci section, so running it again replaces it), keeps the ACL across firmware upgrades (on
+-- a line of its own, whatever the file ended with) and tells rpcd. Everything in them is fixed
+-- text or checked here; nothing is the owner's.
 M.NOT_HERE = "lookout: this is not an OpenWrt access point with rpcd; nothing was changed"
+M.MAX_LINE = 200
+local function script(lines) return "sh -e <<'EOF'\n" .. table.concat(lines, "\n") .. "\nEOF" end
 function M.setup_command(o)
   o = o or {}
   local user = o.user or M.USER
   if not hash_ok(o.hash) or not user_ok(user) then return nil end
-  return table.concat({
-    "{ [ -f /etc/config/rpcd ] && [ -x /sbin/rpcd ] || { echo '" .. M.NOT_HERE .. "' >&2; false; }; }",
+  return script({
+    "[ -f /etc/config/rpcd ] && [ -x /sbin/rpcd ] || { echo '" .. M.NOT_HERE .. "' >&2; exit 1; }",
     "mkdir -p /usr/share/rpcd/acl.d",
-    "printf '%s\\n' '" .. M.ACL .. "' > " .. M.ACL_PATH,
-    "{ uci -q delete rpcd.lookout || :; }",
+    "cat > " .. M.ACL_PATH .. " <<'ACL'",
+    M.ACL,
+    "ACL",
+    "uci -q delete rpcd.lookout || :",
     "uci set rpcd.lookout=login",
     "uci set rpcd.lookout.username='" .. user .. "'",
     "uci set rpcd.lookout.password='" .. o.hash .. "'",
     "uci add_list rpcd.lookout.read='" .. M.ACL_NAME .. "'",
     "uci commit rpcd",
-    "{ [ ! -s " .. KEEP .. " ] || [ -z \"$(tail -c 1 " .. KEEP .. ")\" ] || echo >> " .. KEEP .. "; }",
-    "{ grep -qxF '" .. M.ACL_PATH .. "' " .. KEEP .. " 2>/dev/null || echo '" .. M.ACL_PATH .. "' >> " .. KEEP .. "; }",
+    "[ ! -s " .. KEEP .. " ] || [ -z \"$(tail -c 1 " .. KEEP .. ")\" ] || echo >> " .. KEEP,
+    "grep -qxF '" .. M.ACL_PATH .. "' " .. KEEP .. " 2>/dev/null || echo '" .. M.ACL_PATH .. "' >> " .. KEEP,
     "/etc/init.d/rpcd reload",
     "echo 'lookout: access point ready'",
-  }, " && ")
+  })
 end
 
 function M.removal_command()
-  return table.concat({
-    "{ uci -q delete rpcd.lookout || :; }",
+  return script({
+    "uci -q delete rpcd.lookout || :",
     "uci commit rpcd",
     "rm -f " .. M.ACL_PATH,
-    "{ sed -i '\\#^/usr/share/rpcd/acl\\.d/lookout-read\\.json$#d' " .. KEEP .. " 2>/dev/null || :; }",
+    "sed -i '\\#^/usr/share/rpcd/acl\\.d/lookout-read\\.json$#d' " .. KEEP .. " 2>/dev/null || :",
     "/etc/init.d/rpcd reload",
     "echo 'lookout: sign-in removed'",
-  }, " && ")
+  })
 end
 
 ------------------------------------------------------------------ files (the one part that touches the disk)

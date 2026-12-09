@@ -13,6 +13,10 @@
 #     50 moves kept, Show all, a run cut while still switching), one 24-hour chart with a line per
 #     access point and labelled dBm lines, Connectivity logs without the moves, an access point
 #     removed since in a colour of its own, an offline device's card and a one-reading series.
+#   - Copy in the access point setup dialog (--aps=3) the way the router serves the page: plain http
+#     on a LAN address, so no navigator.clipboard (taken away here, as 127.0.0.1 counts as secure).
+#     The whole command is copied from inside the modal dialog, the toast shows above it, focus
+#     comes back to Copy; when copying fails the command is selected for Ctrl+C.
 #     sh dev/test-browser.sh          (skipped when agent-browser is not installed)
 set -u
 cd "$(dirname "$0")/.." || exit 1
@@ -135,6 +139,30 @@ if [ "$m" = true ]; then
 else
   check "the offline device with moves is listed" "$m" true
 fi
+check "no page errors" "$(errs)" '"[]"'
+
+echo "test-browser: copy in the access point setup dialog, no navigator.clipboard (--aps=3)"
+start --aps=3
+js "document.querySelector('button[data-view=\"settings\"]').click()" >/dev/null; ab wait 700 >/dev/null
+js "document.querySelector('#aList [data-aset]').click()" >/dev/null; ab wait 1800 >/dev/null
+check "the setup dialog shows the command, no line over 200 characters" \
+  "$(js "(() => { const c = document.getElementById('apsCmd').textContent; return [document.getElementById('apsDlg').open, c.startsWith(\"sh -e <<'EOF'\\n\") && c.endsWith('\\nEOF'), c.split('\\n').every(l => l.length <= 200)].join() })()")" '"true,true,true"'
+js "Object.defineProperty(Navigator.prototype, 'clipboard', { get: () => undefined, configurable: true });
+  window.__copied = null; document.addEventListener('copy', () => { const a = document.activeElement;
+  window.__copied = a && a.value != null ? a.value.slice(a.selectionStart, a.selectionEnd) : String(getSelection()); window.__inDlg = !!(a && a.tagName === 'TEXTAREA' && a.closest('#apsDlg')); })" >/dev/null
+ab click "#apsCopy" >/dev/null; ab wait 400 >/dev/null
+check "Copy: the whole command, copied from inside the dialog" \
+  "$(js "[navigator.clipboard === undefined, window.__copied === document.getElementById('apsCmd').textContent, window.__copied.length > 900, window.__inDlg].join()")" '"true,true,true,true"'
+check "Copy: the toast shows inside the dialog, focus back on Copy, no textarea left" \
+  "$(js "[document.getElementById('toast').closest('dialog')?.id, document.getElementById('toast').className, document.getElementById('toast').textContent, document.activeElement.id, document.querySelectorAll('textarea[aria-hidden]').length].join()")" \
+  '"apsDlg,toast show ,Command copied,apsCopy,0"'
+js "document.execCommand = () => false" >/dev/null
+ab click "#apsCopy" >/dev/null; ab wait 400 >/dev/null
+check "Copy that fails: the command is selected for Ctrl+C, and the toast says so" \
+  "$(js "[String(getSelection()) === document.getElementById('apsCmd').textContent, document.getElementById('toast').className, document.getElementById('toast').textContent].join()")" \
+  "\"true,toast show bad,Couldn't copy it here. It is selected: press Ctrl+C (Cmd+C on a Mac).\""
+ab click "#apsX" >/dev/null; ab wait 300 >/dev/null
+check "the dialog closed, the toast is back on the page" "$(js "[document.getElementById('apsDlg').open, document.getElementById('toast').parentNode === document.body].join()")" '"false,true"'
 check "no page errors" "$(errs)" '"[]"'
 
 echo "test-browser: $((n - bad)) of $n passed"

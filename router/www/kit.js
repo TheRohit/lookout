@@ -2,7 +2,7 @@
    A plain script, loaded before the page's own scripts; no build step. window.LOOKOUT_KIT:
      $ esc arr obj plural(n, w[, p]) dkey(date) ago(ts)       formatting, one rule each
      SI.ok|slow|drop|off  si(k, px)                           status glyphs (colour + shape)
-     toast(msg[, 'bad'])  copyText(text[, done])              feedback
+     toast(msg[, 'bad'])  copyText(text[, done, sel]) -> ok    feedback (shown inside an open dialog)
      ui() saveUI(patch) setTheme(t[, save])                   the lookout_ui setting (theme, redact, ...)
      pcols(el, cols[, o])                                     the pill-column chart (Insights, Wi-Fi)
      redact(text, names) -> [plain, hidden, plain, ...]       what "Hide sensitive details" hides
@@ -44,12 +44,34 @@ function pcols(el, cols, o = {}) {
 }
 
 /* ---------- feedback ---------- */
-function toast(msg, kind = '') { const t = $('toast'); if (!t) return; t.textContent = msg; t.className = 'toast show ' + (kind || ''); clearTimeout(toast.t); toast.t = setTimeout(() => t.className = 'toast', 3200); }
-// the router is served over plain http, where navigator.clipboard does not exist
-async function copyText(t, done = 'Copied') {
-  try { await navigator.clipboard.writeText(t); return toast(done); } catch (e) {}
-  const a = doc.createElement('textarea'); a.value = t; a.setAttribute('readonly', ''); a.style.cssText = 'position:fixed;top:0;left:0;opacity:0'; doc.body.appendChild(a); a.select();
-  let ok = false; try { ok = doc.execCommand('copy'); } catch (e) {} a.remove(); toast(ok ? done : 'Could not copy from this browser.', ok ? '' : 'bad');
+// a modal dialog covers the page and makes the rest of it inert: the toast shows inside the topmost
+// open dialog (it is position:fixed and dialogs have no transform, so it stays at the bottom of the
+// window) and goes back to the page when that dialog closes
+const topDialog = () => doc && [...doc.querySelectorAll('dialog[open]')].pop();
+function toast(msg, kind = '') { const t = $('toast'); if (!t) return; const home = topDialog() || doc.body; if (t.parentNode !== home) home.appendChild(t);
+  t.textContent = msg; t.className = 'toast show ' + (kind || ''); clearTimeout(toast.t); toast.t = setTimeout(() => t.className = 'toast', 3200); }
+if (doc) doc.addEventListener('close', e => { const t = $('toast'); if (t && e.target.contains && e.target.contains(t)) (topDialog() || doc.body).appendChild(t); }, true);
+// The router is served over plain http, where navigator.clipboard does not exist: then the text is
+// copied from a hidden textarea, put inside the open dialog when there is one (outside it nothing
+// can take focus or a selection). sel: an element showing the text, selected when copying fails so
+// that Ctrl+C or Cmd+C still works. -> true when it was copied
+async function copyText(t, done = 'Copied', sel) {
+  let ok = false;
+  try { await navigator.clipboard.writeText(t); ok = true; } catch (e) {}
+  if (!ok) {
+    const prev = doc.activeElement, a = doc.createElement('textarea');
+    a.value = t; a.setAttribute('readonly', ''); a.setAttribute('aria-hidden', 'true'); a.tabIndex = -1;
+    a.style.cssText = 'position:fixed;top:0;left:0;width:1px;height:1px;padding:0;border:0;opacity:0;pointer-events:none';
+    (topDialog() || doc.body).appendChild(a);
+    try { a.focus({ preventScroll: true }); a.select(); a.setSelectionRange(0, t.length); ok = doc.execCommand('copy'); } catch (e) {}
+    a.remove(); if (prev && prev.focus) prev.focus({ preventScroll: true });
+  }
+  if (ok) { toast(done); return true; }
+  if (sel) {
+    try { const r = doc.createRange(); r.selectNodeContents(sel); const s = getSelection(); s.removeAllRanges(); s.addRange(r); sel.focus({ preventScroll: true }); } catch (e) {}
+    toast("Couldn't copy it here. It is selected: press Ctrl+C (Cmd+C on a Mac).", 'bad');
+  } else toast('Could not copy from this browser.', 'bad');
+  return false;
 }
 
 /* ---------- the lookout_ui setting: { range, theme, redact } (the page comes from the address) ---------- */
