@@ -1390,7 +1390,14 @@ installed on the access point; the ACL gains `":subscribe"` on `hostapd.*` (`aps
     `{"code":-13,"message":"Permission denied"}`, never a 403. `apevents.answer` -> `denied`.
   - An object that does not exist: 200 with `{"code":4}` (`missing`). The object going away while
     followed (Wi-Fi off, `wifi reload`): the chunked end `0\r\n\r\n`, then the close.
-  - An idle stream stays open (no keep-alive lines; 150 s seen idle and still delivering).
+  - An idle stream is closed by uhttpd's network timeout (`-T`, uci `uhttpd.main.network_timeout`,
+    30 s by default), counted from the last bytes sent: measured on the Archer (OpenWrt 25.12.6)
+    the 5 GHz stream, quiet at night, closed 30 s after its last event every time, abruptly (no
+    `0\r\n\r\n`; curl exit 18). The 2.4 GHz stream stays open because passing phones' probe
+    requests keep it busy (they are dropped by the listener, but they are bytes on the wire). No
+    keep-alive lines are sent, and none can be asked for. uhttpd itself keeps running. The
+    listener treats such an end as normal (below); an earlier note here ("150 s idle and still
+    open") was a stream that probes kept busy.
 - **The listener** (`ap-listen.lua <job>`; `aplive` writes the job only when it changes and starts
   the helper when its heartbeat is missing or older than `DEAD_S` 30 s, back-off 10/30/60/300 s; a
   stale one is killed only if its cmdline holds `ap-listen.lua`). Job: `{ v=1, run, pass_dir,
@@ -1405,7 +1412,17 @@ installed on the access point; the ACL gains `":subscribe"` on `hostapd.*` (`aps
   and tries again; refused again: `needs_permission` (all streams stopped, tried again after
   `RETRY_S` 30 min or at once after a Check, which changes `chk`). A stream's session is compared
   with the current one, so two streams refused on the same old session sign in once. Reconnect
-  back-off 2, 5, 10, 30, 60, 120, 300 s, reset after a stream lived 60 s. `{"code":4}` (`missing`:
+  back-off 2, 5, 10, 30, 60, 120, 300 s, reset after a stream lived 60 s. **The idle close** is not
+  a failure: a stream that delivered its head and ended after `QUIET_S` 20 s or more (abruptly or
+  with the last chunk) is opened again at once (`s.reopen`, at most one a stream every `QUICK_S`
+  10 s), keeps reporting `on` while it does, resets its back-off and never counts toward
+  `missing` or `needs_permission`; the reopened head goes through `stream_answer` again (it sets
+  `opened`, clears `reopen`), and a reopen that is refused, missing or not answered within `REQ_S`
+  turns `connecting` and takes the back-off. Before this a quiet band's stream sat in `connecting`
+  for minutes (2, 5, 10, 30, 60 s waits, none of them living 60 s) and its joins and leaves came
+  only from polling. An event sent in the moment between the close and the reopen is lost; the
+  next poll catches the device. Tests: `fake-ap-http.lua` `idle_s` and `abrupt`; job `quiet_s`,
+  `quick_s`. `{"code":4}` (`missing`:
   for a moment after a Wi-Fi reload, for good while a radio is off) waits `MISSING` 5, 15, 60,
   300 s, one step further each miss in a row, back to the start once the stream opens; a missing
   stream counts as fine in the access point's state only at the last step (radio off), so the
@@ -1677,6 +1694,51 @@ with any brand; nothing is asked of or changed on the access point. Round C can 
   address no device has never answers; typed .96, .97 and .98 answer the pre-check as OpenWrt
   without the web device list, HTTPS only and not OpenWrt. `--nodes=2` with no access points: the empty page with a
   lookout found as one.
+
+
+### Access points everywhere (the parity audit; Round E)
+
+An access point's devices count wherever this router's own do. What changed, by module:
+
+- **`nodes.attach(doc, nodes, own)`** folds a box's other MACs into its node (`node.macs`, at most
+  16) instead of listing them as devices: its BSSIDs and a feeder's interface MACs
+  (`apfeed.own()`, from the last answer; `feeder.own_macs` from `network.device status`), and the
+  device at its own address or host name. A nameless device next to the box's MAC (`M.sibling`: the
+  same first five bytes, the last within `SIB_NEAR` 4) folds when it has no IPv4, or when its IPv4
+  is within `SIB_WEAK` 2 of the box's and it has no host name or mDNS name (a TP-Link's WAN port
+  that took its own lease: the Archer's `…:8a` next to `…:89`). A device with a name is
+  never folded. Devices cabled to a feeder's LAN ports get `link = { type = "wired", node, port }`.
+- **`apfeed.lease_fill`**: a station on an access point with no neighbour entry here (an idle plug)
+  takes its address from this router's own DHCP lease, unless that address is another device's
+  now or the station is `held`. **`apfeed.heard(run, mac, up)`**: Coverage by room (`op=wifi`) for
+  a phone on an access point uses that box's last answer (no older than `HEARD_S` 60 s; the newest
+  association wins); the reading names `node`, and `wifi_save` keeps it.
+- **`.ever`** (a box whose sign-in worked once) is also written next to its password
+  (`<pass_dir>/ap-<id>.ever`, once), so a refusal after this router restarts still reads as the
+  sign-in that went away (the banner), not as the setup command never run.
+- **Joins, leaves, offline.** `devices.lua`: a device first seen with no address that gets one
+  within `JOIN_QUIET_S` 120 s of joining logs its join (the access point's join comes before its
+  DHCP request); a leave names the box ("Disconnected from Wi-Fi on Upstairs."); `P.dev[mac].n`
+  keeps the box it was last on, and `normalize` lists it on the network after a restart until that
+  box answers again (it was shown offline).
+- **`FEEDER_MIN` 0.9.6**: a 0.9.5 lookout cannot send `macs` or wired ports.
+- **Dashboard.** `model.js`: `device().node` (Wi-Fi or a feeder's cable), `nodesOf().macs`,
+  `yourAps(D)`/`yourAp` (own BSSIDs and MACs, plus the first four bytes for a box's other radios),
+  `apOui`/`apLooks` (a nameless TP-Link box on a cable is suggested on the Access points page once
+  `ap_probe` says it runs OpenWrt or nothing on the web), `apHint` (Add's Name placeholder never
+  repeats a name in use). Channels marks own access points apart from routers nearby (`.yap`, "Your
+  access points (n)") and counts only this router's devices for its own change. Home's Wi-Fi health
+  and retries (`homeWifi()`) include the boxes' devices and say which box. The Block dialog on a
+  device on a box says it stays connected to it. The Access points page's radios list their Wi-Fi
+  names, the Connection card has "Also seen as", Activity reads joins and leaves by their text.
+  A text selection holds the 2 s redraw for at most `SEL_HOLD` 15 s (it held it for good, so a box
+  added in another tab never appeared), cleared when the tab is shown again.
+- **Empty states** sit centred in their card (design.css, "Empty states"; tokens with fallbacks:
+  `--s*` exist only inside `.nv`).
+- **Mock switches**: `--ap-sibling` (the Archer and its WAN-port MAC, plus a feeder's other MAC),
+  `--ap-quiet` (stations with no neighbour entry, one with no lease), `--ap-nearby` (own BSSIDs in
+  the channel scan), `--no-hostapd`, `--you-on-ap` (Coverage by room from a box). `check-schema`
+  runs them; `test-browser` walks them.
 
 
 `sys.statvfs(p) -> { total, used, free }` bytes (`free` = available to non-root). In replay it

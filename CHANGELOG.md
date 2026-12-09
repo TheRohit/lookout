@@ -305,7 +305,10 @@ leaves it, with nothing installed on it.
   requests are dropped as they arrive and never stored.
 - The router keeps one connection per Wi-Fi network of each access point (at most 8 access
   points), signs in again before the sign-in expires, and reconnects with growing waits when an
-  access point restarts, reloads or turns its Wi-Fi off. Polling stays for signal, rates and
+  access point restarts, reloads or turns its Wi-Fi off. An access point closes a connection that
+  had nothing to say for 30 seconds (a 5 GHz network at night, most of the time): lookout opens it
+  again at once and keeps showing joins and leaves as they happen, instead of waiting longer each
+  time and missing them. Polling stays for signal, rates and
   radios. With `option ap_poll_idle '0'`, joins and leaves are followed only while the dashboard
   is open, like the polling.
 - State document: `nodes[].live` (`on`, `off`, `needs_permission`), `offline[].left_at` and
@@ -362,6 +365,35 @@ Access points have a page of their own, between Wi-Fi and Devices (under More on
   point › This router". Only Wi-Fi devices belong to an access point; This router is left out of
   that filter when it has no Wi-Fi.
 
+### Access points' devices count everywhere
+
+Devices on an access point now count wherever the router's own Wi-Fi devices do.
+
+- An access point shows once: its other hardware addresses (each Wi-Fi network's, a second port
+  that took an address of its own, the ports of a box that runs lookout) are part of it, not
+  devices of their own. Its page lists them under "Also seen as".
+- A nameless TP-Link box on a cable is suggested on the Access points page when it answers as
+  OpenWrt or not at all on the web. A device with no name is called by its maker where lookout
+  knows it ("TP-Link 70:93:89" rather than "Device 70:93:89").
+- Devices on an access point that are idle (a plug, a printer) keep their name and address from
+  the router's own leases. After lookout restarts, a device on an access point is listed on the
+  network, not as offline, until that box answers again.
+- Home's Wi-Fi health and retries include the access points' devices and say which box each is on.
+  Coverage by room works for a phone on an access point, measured by that box (every 10 seconds).
+- Channels shows your own access points apart from routers nearby, says when one uses a channel
+  you look at, and counts only this router's devices when you change its own channel.
+- Logs and the access point's Activity: a device that joins an access point is logged as it gets
+  its address, and a leave names the box ("Disconnected from Wi-Fi on Upstairs.").
+- Devices cabled to an access point that runs lookout show on that box, with the port.
+- The Block dialog for a device on an access point says that it stays connected to that box.
+- The Access points page lists each radio's Wi-Fi names, and Add's suggested name is never one
+  already in use. The page updates when an access point is added in another tab; a text selection
+  holds it still for at most 15 seconds.
+- An access point whose sign-in worked once still reads as "sign-in gone" after this router
+  restarts, not as never set up.
+- Pairing needs lookout 0.9.6 on the access point.
+- Empty states sit centred in their card on every page.
+
 ### Fixed
 
 - A router with a guest Wi-Fi reported every Wi-Fi device as on `lan`; `devices[].segment`
@@ -415,6 +447,11 @@ Access points have a page of their own, between Wi-Fi and Devices (under More on
   `devices[].link.node`, `age_s`, `held`, `devices[].roams`, event kind `roam`, `caps.aps`,
   health item `ap_feed`, `nodes[]` state `setup`, `why` `helper` / `not_asked`, `checked`;
   `docs/schema.md`.
+- `python3 dev/mock.py 8765 --aps=3 --ubus` with `--ap-sibling`, `--ap-quiet`, `--ap-nearby`,
+  `--no-hostapd` and `--you-on-ap` show a box with a second address, idle devices on an access
+  point, your own access points in the channel scan, a router without hostapd and a phone on an
+  access point; `nodes[].macs` in the state document. `tests/lib/fake-ap-http.lua` closes idle
+  streams as an access point does (`idle_s`, `abrupt`).
 
 ## 0.9.5
 
