@@ -339,7 +339,7 @@ function callPage(routes) {
     check("ui: the quiet Mark as access point link is a 32px target, 36px on phones", [/#detail \.apmk \.linkbtn\{[^}]*min-height:32px/.test(css), /max-width:760px\)\{ \[data-redesign\] #detail \.apmk \.linkbtn\{min-height:36px\}/.test(css)], [true, true]);
     check("ui: Mark as access point is a quiet line, never on your own device", [/data-act="apmark"/.test(app.match(/\$\{d\.me \? '' : `<p class="apmk">[^\n]*/)?.[0] || ''), /class="btn" data-act="apmark"/.test(app)], [true, false]);
     check("ui: marking a device sends its address with its MAC", /ap_add', mac \? \{ name, mac, \.\.\.\(ip && PM\.peerHome\(ip\) \? \{ addr: ip \}/.test(app), true);
-    check("ui: access points have their own glyph in Topology, Home and Settings", [(app.match(/ICON\.ap\b/g) || []).length, (app.match(/svgI\('ap', 16\)/g) || []).length], [2, 2]);
+    check("ui: access points have their own glyph in Topology, Home and Settings", [(app.match(/ICON\.ap\b/g) || []).length, (app.match(/svgI\('ap', 16\)/g) || []).length], [3, 3]);
     // round 6 of Other lookouts: one access point icon (rows and the switcher), the switcher's menu named and its focus ring blue,
     // Tab out of the menu moves on from its button, the Settings index marks a section a jump put in view
     const ins = read("router/www/insights.js");
@@ -352,6 +352,38 @@ function callPage(routes) {
   check("ui: an access point's name and address before they are sent", [M.apCheck(" Upstairs ", null), M.apCheck("", null), M.apCheck("Bob's AP", null), M.apCheck("x".repeat(49), null),
     M.apCheck("Upstairs", "192.168.1.20"), M.apCheck("Upstairs", "192.168.001.20"), M.apCheck("Upstairs", "203.0.113.5"), M.apCheck("Upstairs", "")], ["", "name", "name", "name", "", "addr", "addr", "addr"]);
   check("ui: an access point's state in words", ["ok", "down", "unknown"].map(state => M.apState({ state })), [{ k: "ok", t: "Answering" }, { k: "drop", t: "Not answering" }, { k: "off", t: "Not checked yet" }]);
+  // Round C: access points that share their devices (nodes[] source ubus, devices[].link.node, radios[].node)
+  const app = read("router/www/app.js");
+  {
+    const ap = { id: "5ea1ab00", ap_id: "5ea1ab00", kind: "ap", name: "Upstairs", mac: "02:5a:11:3c:00:21", ip4: "192.168.1.230", source: "ubus" };
+    const X = M.load({ schema: 2, ts: 10000, radios: [{ id: "radio0", band: "5", channel: 36, bss: [] }, { id: "5ea1ab00:phy1", node: "5ea1ab00", band: "5", channel: 44, busy_pct: 23, bss: [] }, { id: "x:phy0", node: "nope", band: "2.4", busy_pct: 140, bss: [] }],
+      nodes: [{ id: "self", kind: "router", name: "Router", source: "self", state: "ok", self: true }, { ...ap, state: "auth", stations: 9, radios: 2, last_poll: 9990, firmware: "OpenWrt 24.10.4" },
+        { id: "5ea1ab01", ap_id: "5ea1ab01", kind: "ap", name: "Garage", source: "manual", state: "auth" }],
+      devices: [{ mac: "aa:bb:cc:00:00:01", link: { type: "wifi", band: "5", node: "5ea1ab00", radio: "5ea1ab00:phy1", signal_dbm: -60, age_s: 4 }, roams: [[9000, "self", "5ea1ab00", "5", -64], "junk"] },
+        { mac: "aa:bb:cc:00:00:02", link: { type: "wifi", band: "2.4", node: "5ea1ab00", held: true } }, { mac: "aa:bb:cc:00:00:03", link: { type: "wifi", band: "5", node: "../x" } }] });
+    check("model: this box's radios apart from the access points' (node, busy_pct)", [X.radios.map(r => r.id), X.apRadios.map(r => [r.id, r.node, r.busy_pct])], [["radio0"], [["5ea1ab00:phy1", "5ea1ab00", 23]]]);
+    check("model: a shared device list's states only for source ubus", X.nodes.map(n => n.state), ["ok", "auth", "unknown"]);
+    check("model: what an access point that shares its devices reports", [X.nodes[1].stations, X.nodes[1].radios, X.nodes[1].last_poll, X.nodes[1].firmware], [9, 2, 9990, "OpenWrt 24.10.4"]);
+    check("model: the access point a Wi-Fi device is on", X.devices.map(d => [d.node, d.held, d.age_s, d.roams.length]), [["5ea1ab00", false, 4, 1], ["5ea1ab00", true, null, 0], [null, false, null, 0]]);
+    check("ui: a shared device list in one sentence", [M.apFeed({ ...ap, state: "ok", stations: 14, radios: 2 }).t, M.apFeed({ ...ap, state: "ok", stations: 1, radios: 1 }).t, M.apFeed({ ...ap, source: "manual", state: "ok" }),
+      ["auth", "unsupported", "https_only", "moved", "invalid", "down"].map(state => M.apFeed({ ...ap, state }).k), M.apFeed({ ...ap, state: "stale", ts: 1000, last_poll: 990, last_ok: 640 }).t],
+      ["Connected · 14 devices · 2 radios", "Connected · 1 device · 1 radio", null, ["slow", "slow", "slow", "slow", "slow", "drop"], "Its device list is 6 min old. lookout keeps asking."]);
+    check("ui: a failing device list names the fix", [/setup command/.test(M.apFeed({ ...ap, state: "auth" }).t), /HTTPS/.test(M.apFeed({ ...ap, state: "https_only" }).t), /admin page/.test(M.apFeed({ ...ap, state: "unsupported" }).t)], [true, true, true]);
+    check("ui: Settings, Devices and the Wi-Fi page offer the access point's devices", [/data-aset/.test(app), /data-apf/.test(app), /function drawRadioAps/.test(app), /'ap_setup'/.test(app) && /'ap_check'/.test(app) && /'ap_unlink'/.test(app)], [true, true, true, true]);
+    check("ui: the setup dialog says what the sign-in can do", /It adds a sign-in that can only read the list of connected devices\. It cannot change settings or read Wi-Fi passwords\./.test(app), true);
+    // review round: a Check before the command was run, a hiccup on this router's side, the round a Check asked for
+    const Y = M.load({ schema: 2, ts: 10000, nodes: [{ ...ap, state: "setup", checked: 9990 }, { ...ap, id: "5ea1ab01", ap_id: "5ea1ab01", state: "stale", why: "helper" },
+      { ...ap, id: "5ea1ab02", ap_id: "5ea1ab02", state: "stale", why: "not_asked" }, { ...ap, id: "5ea1ab03", ap_id: "5ea1ab03", source: "manual", state: "setup", why: "helper" }] }).nodes;
+    check("model: setup, helper and not_asked only for a shared device list", Y.map(n => [n.state, n.why, n.checked]), [["setup", null, 9990], ["stale", "helper", null], ["stale", "not_asked", null], ["unknown", null, null]]);
+    check("ui: a Check before the setup command ran is not a lost sign-in", [M.apFeed(Y[0]).k, /Run the setup command on it, then check again/.test(M.apFeed(Y[0]).t), /firmware upgrade/.test(M.apFeed(Y[0]).t), M.apState(Y[0]).k], ["off", true, false, "off"]);
+    check("ui: a hiccup on this router's side does not blame the access point", [M.apFeed(Y[1]).t, /link unknown/.test(M.apFeed(Y[2]).t)], ["lookout couldn't ask it this time. Its last list is kept.", true]);
+    check("ui: Check waits for the round it asked for, not the last poll", [/n\.checked != null && n\.checked >= asked/.test(app), /last_poll >= asked/.test(app)], [true, false]);
+    check("ui: one banner for access points that stopped sharing, its Fix opens Settings", /\['ap_down', 'ap_feed'\]\.includes\(h\.id\)/.test(app), true);
+    check("ui: Home's Wi-Fi health and retries count this router's own devices", [/function drawWifi\(\) \{[^]*?const devs = ownWifi\(\)/.test(app), /function drawRetry\(\) \{[^]*?devs = ownWifi\(\)/.test(app)], [true, true]);
+    check("ui: blocking a device on an access point does not promise to kick it off Wi-Fi", /d\.node \? 'Nothing reaches the internet until you unblock it\. It stays on its access point\.'/.test(app), true);
+    check("ui: the Wi-Fi page's access point card shows radios, the table the devices", [/class="apd"/.test(app), /<div class="grp">/.test(app)], [false, true]);
+    check("ui: Topology draws every access point in one group, devices under each", [/groups\.splice\(/.test(app), /const apTree = /.test(app)], [false, true]);
+  }
   check("model: a lookout whose name looks empty is left out", [pe({ name: "\u00a0" }).length, pe({ name: "\u3164" }).length, pe({ name: "a\u0301\u0301\u0301" }).length, pe({ name: "---" }).length], [0, 0, 0, 0]);
   const ord = M.load({ schema: 2, ts: 5000, lookouts: [
     { ...peer, id: "a000000000000001", name: "ap-10", url: "http://10.0.0.10:8080/", last_seen: 4990 }, { ...peer, id: "a000000000000002", name: "ap-9", url: "http://10.0.0.9:8080/", last_seen: 4990 },

@@ -32,12 +32,17 @@
      D.wan {ifname phys_ifname proto up since ip4 ip6 prefix6 peer isp down_bps up_bps
             today_rx_bytes today_tx_bytes spark_down_mbps[] latency_ms{cloudflare google isp}}
      D.isp (string or null) D.segments[] D.radios[] {id phy band channel freq_mhz width_mhz
-            txpower_dbm noise_dbm standard wifi_tx_bps bss[] ssid}
+            txpower_dbm noise_dbm standard wifi_tx_bps bss[] ssid}: this box's own radios
+     D.apRadios[] the radios of the access points that share their devices: as D.radios, plus node (the access
+            point's id) and busy_pct (the share of time its channel is busy)
      D.devices[] (online) and D.offline[]: {mac ip ip6 host name segment first_seen last_seen
             blocked offline me link('wifi'|'wired'|'unknown') band ssid channel radio sig noise
             tx_bps rx_bps retry inactive_ms connected_s standard port speed_mbps down_bps up_bps
             rate_src spark act sig_hist apps domains(null = site lists off) blocked_today flows
-            using mdns{name model maker services}}
+            using mdns{name model maker services} node age_s held roams[]}: node is the id of the access point a
+            Wi-Fi device is on (null: this box); age_s how old that access point's reading is; held: the last
+            link of a device on an access point that stopped answering ("link unknown"); roams
+            [[ts, from, to, band, dBm]] its last moves between access points (from/to: 'self' or an id)
      D.byMac D.retry_hist D.dns {source logging today{queries cached forwarded failed blocked} apps}
      D.adblock (null when there is none) {on managed count updated busy msg allow top blocked_today}
      D.feed D.history {h1 d1 w1 m1: {d u w c}, totals{<range>: {rx_bytes tx_bytes wifi_bytes span_s}}}
@@ -54,12 +59,16 @@
      D.lookouts_unlisted[]  the latest of those (at most 8), entries as in D.lookouts (no twins, never main)
      D.lookouts_missing[]   confirmed boxes not in the list (at most 32): {id name mode url addr last_seen confirmed: true, missing: true};
             name is "Unnamed lookout" and mode null when the router kept none
-     D.nodes[] {id kind('router'|'ap') name model mac ip self source state('ok'|'down'|'unknown') why last_ok latency_ms ap_id}:
+     D.nodes[] {id kind('router'|'ap') name model mac ip self source state why last_ok latency_ms ap_id last_poll uptime_s load1
+            mem_total_bytes mem_avail_bytes firmware stations radios}: state 'ok'|'down'|'unknown', and for an access
+            point that shares its devices (source 'ubus') also 'stale'|'auth'|'unsupported'|'https_only'|'moved'|'invalid';
+            D.nodeById
             the boxes of this network (docs/schema.md "Access points and other boxes"), this one first; [] when
             the router sends none. D.aps: the access points among the others (kind ap), the ones the owner named
             (ap_id) and the confirmed lookouts working as one
      apCheck(name, addr) -> '' | 'name' | 'addr'   Settings › Access points › Add, before it is sent
-     apState(n) -> { k: 'ok'|'drop'|'off', t }      Answering / Not answering / Not checked yet
+     apState(n) -> { k: 'ok'|'slow'|'drop'|'off', t }  Answering / Not answering / Not checked yet, or what its shared device list says
+     apFeed(n) -> { k, t } | null                     one sentence about an access point's shared device list (null: it shares none)
      apPick(devs, taken, pre) -> { list, value }     Add access point: the devices offered, and the one preselected
      apFix(nodes) -> 'sAps' | 'sPeers'               where the banner's Fix for ap_down opens
      peerHome(host) -> bool  host is a home network's IPv4 address (the page's own, for its links)
@@ -162,7 +171,9 @@ function missingOf(list, ts) {
 /* The boxes of this network (nodes[]): this one first, then the other lookouts the owner confirmed and the access
    points the owner named. An entry is kept only when its id, kind, source and state are known words, its name is
    readable text (peerText) and its address is an IPv4 address in its one spelling; at most 25. */
-const NODE_ID = /^(self|[0-9a-f]{8}|[0-9a-f]{16,32})$/, MAC = /^[0-9a-f]{2}(:[0-9a-f]{2}){5}$/;
+const NODE_ID = /^(self|[0-9a-f]{8}|[0-9a-f]{16,32})$/, MAC = /^[0-9a-f]{2}(:[0-9a-f]{2}){5}$/, AP_ID = /^[0-9a-f]{8}$/;
+const NODE_STATES = ['ok', 'down', 'stale', 'auth', 'unsupported', 'https_only', 'moved', 'invalid', 'setup'];
+const cnt = v => Number.isInteger(v) && v >= 0 ? v : null;
 function nodesOf(list) {
   const out = [], ids = new Set();
   for (const x of arr(list)) {
@@ -173,9 +184,13 @@ function nodesOf(list) {
     if (!['self', 'lookout', 'ubus', 'manual'].includes(x.source) || (ip && !peerHome(ip))) continue;
     ids.add(id);
     out.push({ id, kind: x.kind, name, model: str(x.model) && peerText(x.model) ? x.model : null, mac: m && MAC.test(m) ? m : null, ip, self: x.self === true,
-      source: x.source, state: ['ok', 'down'].includes(x.state) ? x.state : 'unknown', why: ['no_answer', 'no_address'].includes(x.why) ? x.why : null,
+      // (the states past ok and down are a shared device list's: source ubus)
+      source: x.source, state: NODE_STATES.includes(x.state) && (x.source === 'ubus' || ['ok', 'down'].includes(x.state)) ? x.state : 'unknown',
+      why: ['no_answer', 'no_address'].includes(x.why) || (x.source === 'ubus' && ['helper', 'not_asked'].includes(x.why)) ? x.why : null,
       last_ok: num(x.last_ok), latency_ms: num(x.latency_ms) != null && x.latency_ms >= 0 ? x.latency_ms : null,
-      ap_id: /^[0-9a-f]{8}$/.test(str(x.ap_id) || '') ? x.ap_id : null });
+      ap_id: AP_ID.test(str(x.ap_id) || '') ? x.ap_id : null,
+      last_poll: num(x.last_poll), uptime_s: num(x.uptime_s), load1: num(x.load1), mem_total_bytes: num(x.mem_total_bytes), mem_avail_bytes: num(x.mem_avail_bytes),
+      firmware: str(x.firmware) && peerText(x.firmware) ? x.firmware : null, stations: cnt(x.stations), radios: cnt(x.radios), checked: num(x.checked) });
   }
   return out;
 }
@@ -200,7 +215,28 @@ function apPick(devs, taken, pre = {}) {
 // (they are not on the Access points list), else Settings › Access points
 const apFix = nodes => { const d = arr(nodes).filter(n => n && !n.self && n.state === 'down');
   return d.length && d.every(n => n.kind === 'router' && !n.ap_id) ? 'sPeers' : 'sAps'; };
-const apState = n => n.state === 'ok' ? { k: 'ok', t: 'Answering' } : n.state === 'down' ? { k: 'drop', t: 'Not answering' } : { k: 'off', t: 'Not checked yet' };
+const AP_ST = { ok: ['ok', 'Answering'], down: ['drop', 'Not answering'], stale: ['slow', 'Device list out of date'], auth: ['slow', 'Sign-in refused'],
+  unsupported: ['slow', "Can't share its devices"], https_only: ['slow', 'Answers over HTTPS only'], moved: ['slow', 'Another device at its address'],
+  invalid: ['slow', 'Answer not readable'], setup: ['off', 'Setup command not run yet'] };
+const apState = n => { const s = AP_ST[n.state]; return s ? { k: s[0], t: s[1] } : { k: 'off', t: 'Not checked yet' }; };
+/* Settings › Access points: what an access point's shared device list says, in one sentence (also the result of
+   Check). n.ts: the time of the state it came with. null: it shares none (source is not 'ubus'). */
+function apFeed(n) {
+  if (!n || n.source !== 'ubus') return null;
+  const many = (v, w) => v === 1 ? `1 ${w}` : `${v} ${w}s`, m = n.last_ok && n.ts ? Math.max(1, Math.round((n.ts - n.last_ok) / 60)) : null;
+  switch (n.state) {
+    case 'ok': return { k: 'ok', t: ['Connected', n.stations != null ? many(n.stations, 'device') : '', n.radios ? many(n.radios, 'radio') : ''].filter(Boolean).join(' · ') };
+    case 'setup': return { k: 'off', t: "lookout can't read its devices yet. Run the setup command on it, then check again." };
+    case 'auth': return { k: 'slow', t: "It refused lookout's sign-in, which often happens after a firmware upgrade. Run the setup command on it again." };
+    case 'unsupported': return { k: 'slow', t: "It doesn't offer its list of devices. Turn on its web admin page, then check again." };
+    case 'https_only': return { k: 'slow', t: 'It answers over HTTPS only, which lookout cannot read yet.' };
+    case 'moved': return { k: 'slow', t: 'Another device answers at its address now. Check that the address is right, then check again.' };
+    case 'invalid': return { k: 'slow', t: "It answered with something lookout can't read. It needs OpenWrt 21.02 or newer." };
+    case 'stale': return n.why === 'helper' ? { k: 'slow', t: "lookout couldn't ask it this time. Its last list is kept." } : n.why === 'not_asked' ? { k: 'slow', t: 'Not asked for a while: it has no address, or lookout asks only while this page is open. Its devices show as “link unknown”.' } : { k: 'slow', t: m ? `Its device list is ${m} min old. lookout keeps asking.` : 'Its device list is out of date. lookout keeps asking.' };
+    case 'down': return { k: 'drop', t: 'Not answering. Its devices show as “link unknown” until it is back.' };
+    default: return { k: 'off', t: 'Waiting for its first answer.' };
+  }
+}
 
 /* Settings › Other lookouts, the parts that are plain functions (app.js draws them; dev/test-ui.mjs tests them).
    peerKeep(now, was): the rows to draw while the pointer or focus is on the card: the ones drawn before in the same
@@ -304,6 +340,8 @@ function device(x, online, you) {
     mac: mac(x.mac), ip: str(x.ip4), ip6: arr(x.ip6), host: str(x.host), name: str(x.name), segment: str(x.segment),
     first_seen: num(x.first_seen), last_seen: num(x.last_seen), blocked: !!x.blocked, offline: !online,
     link: online ? type : 'unknown', band: wifi ? band(k.band) : null, ssid: wifi ? str(k.ssid) : null, channel: wifi ? num(k.channel) : null, radio: wifi ? str(k.radio) : null,
+    node: wifi && AP_ID.test(str(k.node) || '') ? k.node : null, age_s: wifi ? num(k.age_s) : null, held: wifi && k.held === true,
+    roams: arr(x.roams).filter(r => Array.isArray(r) && num(r[0]) != null).slice(-20),
     sig: wifi ? num(k.signal_dbm) : null, noise: wifi ? num(k.noise_dbm) : null, tx_bps: num(k.tx_rate_bps), rx_bps: num(k.rx_rate_bps),
     retry: wifi ? num(k.retry_pct) : null, inactive_ms: num(k.inactive_ms), connected_s: num(k.connected_s), standard: str(k.standard),
     port: type === 'wired' ? str(k.port) : null, speed_mbps: type === 'wired' ? num(k.speed_mbps) : null,
@@ -353,8 +391,10 @@ function load(raw) {
     segments,
     radios: arr(raw.radios).map(obj).map(x => { const bss = arr(x.bss).map(obj);
       return { id: str(x.id), phy: str(x.phy), band: band(x.band), channel: num(x.channel), freq_mhz: num(x.freq_mhz), width_mhz: num(x.width_mhz), txpower_dbm: num(x.txpower_dbm),
-        noise_dbm: num(x.noise_dbm), standard: str(x.standard), wifi_tx_bps: num(x.wifi_tx_bps), bss, ssid: str((bss.find(b => b.ssid && !b.hidden) || bss[0] || {}).ssid) }; })
-      .filter(x => x.band),
+        noise_dbm: num(x.noise_dbm), standard: str(x.standard), wifi_tx_bps: num(x.wifi_tx_bps), bss, ssid: str((bss.find(b => b.ssid && !b.hidden) || bss[0] || {}).ssid),
+        // (an access point's: its id; one with an id that is not one is left out, not taken for this box's)
+        node: x.node == null ? null : AP_ID.test(str(x.node) || '') ? x.node : false, busy_pct: num(x.busy_pct) != null && x.busy_pct >= 0 && x.busy_pct <= 100 ? x.busy_pct : null }; })
+      .filter(x => x.band && x.node !== false),
     retry_hist: obj(obj(raw.wifi_health).retry_hist),
     dns: { source: str(q.source), logging: q.logging == null ? null : !!q.logging, apps: arr(q.apps),
       today: { queries: num(qt.queries) || 0, cached: num(qt.cached) || 0, forwarded: num(qt.forwarded) || 0, failed: num(qt.failed) || 0, blocked: num(qt.blocked) } },
@@ -378,9 +418,13 @@ function load(raw) {
     sync: syncOf(raw.sync), setup: obj(raw.setup), health: arr(raw.health).map(obj).filter(x => str(x.id) && str(x.text)), ssh_guard: sshGuard(obj(raw.vendor).ssh_guard)
   };
   D.isp = D.wan.isp;
+  // this box's radios; the access points' (radios[].node) apart, by access point
+  D.apRadios = D.radios.filter(x => x.node); D.radios = D.radios.filter(x => !x.node);
+  D.nodes.forEach(n => n.ts = D.ts);
   // every other box with an access point's role: kind ap, or one the owner named (an ap_id) whatever it says it is
   D.aps = D.nodes.filter(n => !n.self && (n.kind === 'ap' || n.ap_id));
   D.nodeByMac = {}; D.nodes.forEach(n => { if (!n.self && n.mac) D.nodeByMac[n.mac] = n; });
+  D.nodeById = {}; D.nodes.forEach(n => D.nodeById[n.id] = n);
   D.devices = arr(raw.devices).map(obj).filter(x => str(x.mac)).map(x => device(x, true, you));
   D.offline = arr(raw.offline).map(obj).filter(x => str(x.mac)).map(x => device({ ...x, link: null }, false, you));
   D.byMac = {}; D.devices.concat(D.offline).forEach(d => D.byMac[d.mac] = d);
@@ -432,5 +476,5 @@ ins.merge = (X, h) => {
   return Object.assign({}, X, { days, out });
 };
 
-(typeof window !== 'undefined' ? window : globalThis).LOOKOUT_MODEL = { load, upgrade, WHY, ins, peerHome, peerText, peerKeep, peerAction, peerToast, apCheck, apState, apPick, apFix };
+(typeof window !== 'undefined' ? window : globalThis).LOOKOUT_MODEL = { load, upgrade, WHY, ins, peerHome, peerText, peerKeep, peerAction, peerToast, apCheck, apState, apFeed, apPick, apFix };
 })();

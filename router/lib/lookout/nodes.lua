@@ -10,20 +10,25 @@
 --            what it said it is. It wins over a manual entry for the same MAC or address: the two
 --            are one node then, with the owner's name for it, the manual entry's id (ap_id) and
 --            kind "ap" (the owner said it is one).
---   ubus     (Round C: an OpenWrt access point that shares its station list; not here yet)
+--   ubus     a named access point that shares its station list (`source 'ubus'`, set up from
+--            Settings › Access points; apfeed.lua asks it, ap-poll.lua talks to it). Still pinged
+--            like a manual one; its state is the poll's when that says more (auth, ...). A lookout
+--            at the same MAC or address wins: it is never asked over ubus (one source per node)
 --
 -- Settings, one section an access point:
 --   config ap 'ap_<id>'
 --     option id '<8 hex digits>'   option name '<what the owner called it>'
---     option mac '<its MAC>'       option address '<IPv4>'    option source 'none'
+--     option mac '<its MAC>'       option address '<IPv4>'    option source 'none' | 'ubus'
+--     option user 'lookout'        option port '80'           (source 'ubus': its read-only sign-in;
+--                                                              the password is /etc/lookout/ap-<id>.pass)
 -- The MAC is who it is. Its address is looked up again every round: this router's neighbour
 -- table, then its DHCP leases, then the last address it answered on (memory), then `address`;
 -- an address another MAC holds now is not it. Without a MAC (the owner typed an address and the
 -- router had none for it) the first answer that the neighbour table can put a MAC to latches that
 -- MAC: it is written to the section (`save`) and followed from then on, so a phone that later gets
 -- the same address from DHCP is not taken for the access point. Until then the node has no MAC
--- and nothing leaves the device list for it. `source 'none'`: nothing but a ping (Round C adds
--- 'ubus' and a sign-in; read here only to leave it alone). actions.lua writes the sections; the
+-- and nothing leaves the device list for it. `source 'none'`: nothing but a ping; 'ubus': a ping
+-- and its station list (apfeed.lua). actions.lua writes the sections; the
 -- collector reads them at start and when <run>/reload is touched, and writes only a latched MAC.
 --
 -- Up or down: one ping each (`ping -c 1 -W 1`), all due at once, in the background (the sweep's
@@ -56,7 +61,10 @@
 -- Plain functions (pinned by tests):
 --   check_name(s) -> name | nil        mac_ok(s) -> mac | nil      addr_ok(s) -> ip | nil
 --   lan_ok(ip, lan_ip, mask) -> ip | nil, why      arp_mac(ip, text) -> mac | nil
---   read_aps(sections) -> { { id, name, mac, address, source } }   (bad ones dropped, at most MAX)
+--   read_aps(sections) -> { { id, name, mac, address, source, user?, port? } }   (bad ones dropped, at most MAX;
+--                                      user and port only with source ubus, defaults lookout and 80)
+--   ubus_list(lookouts) -> { { id, name, mac, addr, how, dev, user, port } }   what apfeed.lua asks
+--                                      (with a MAC; not one a confirmed lookout stands for)
 --   ping_cmd(list, out) -> shell line | nil     parse_ping(text) -> { ip -> ms | false }
 --   due(a, now, live) -> bool          answer(a, now, ms, live, name, wall) -> event text | nil
 --   merge(self, aps, lookouts, ctx) -> nodes
@@ -171,7 +179,13 @@ function M.read_aps(secs)
       if id_ok(id) and name and (mac or addr) and not ids[id] and not (mac and macs[mac]) and not (not mac and addrs[addr]) then
         ids[id] = true
         if mac then macs[mac] = true else addrs[addr] = true end
-        out[#out + 1] = { id = id, name = name, mac = mac, address = addr, source = o.source == "ubus" and "ubus" or "none" }
+        local e = { id = id, name = name, mac = mac, address = addr, source = o.source == "ubus" and "ubus" or "none" }
+        if e.source == "ubus" then
+          local port = tonumber(o.port)
+          e.user = type(o.user) == "string" and o.user:match("^[a-z][a-z0-9_]*$") and #o.user <= 32 and o.user ~= "root" and o.user or "lookout"
+          e.port = port and port >= 1 and port <= 65535 and port == math.floor(port) and port or 80
+        end
+        out[#out + 1] = e
       end
     end
   end
@@ -434,8 +448,8 @@ function M.tick(t, live, lookouts)
       local a = run_state(x.key)
       a.name, a.kind = x.name, x.kind
       unmute(a, now)
-      local ip = M.where(x, a, ctx)
-      a.addr = ip
+      local ip, how = M.where(x, a, ctx)
+      a.addr, a.how = ip, how
       if not ip then
         -- (not found for NOADDR_S since start, or since its last answer)
         if a.state ~= "down" and now - math.max(st.start, a.ok_m or 0) >= M.NOADDR_S then
@@ -480,8 +494,84 @@ function M.tick(t, live, lookouts)
   st.bset = set
 end
 
+-- the named access points a confirmed lookout stands for (merge makes them one node: the lookout)
+local function folded(lookouts)
+  local ip2mac, out, nlk = LL and LL.ip2mac or {}, {}, 0
+  for _, p in ipairs(lookouts or {}) do
+    if p.confirmed then
+      nlk = nlk + 1
+      if nlk > M.LK_MAX then break end
+      local ip = lookout_addr(p)
+      local mac = ip and ip2mac[ip]
+      for _, ap in ipairs(st.conf) do
+        local m, a = mac_of(ap), st.aps[ap.id] or {}
+        if (m and m == mac) or (ip and (a.addr == ip or (not m and ap.address == ip))) then out[ap.id] = true end
+      end
+    end
+  end
+  return out
+end
+
+-- the access points set up to share their station lists (apfeed.lua asks them): with a MAC (the
+-- address is checked against it before anything signed is sent), and not one a lookout stands for
+function M.ubus_list(lookouts)
+  if not on then return {} end
+  local f, out = folded(lookouts), {}
+  for _, ap in ipairs(st.conf) do
+    local a = st.aps[ap.id] or {}
+    if ap.source == "ubus" and ap.mac and not f[ap.id] then
+      out[#out + 1] = { id = ap.id, name = ap.name, mac = ap.mac, addr = a.addr, how = a.how, dev = (LL.mac2dev or {})[ap.mac], user = ap.user, port = ap.port }
+    end
+  end
+  return out
+end
+
 ------------------------------------------------------------------ the state document
--- self: this box's node; aps: { ap + run state }; lookouts: peers.list(); ctx = { t, ip2mac, runs = { key -> run state } }
+-- A connected access point's state: what its poll says when that says more than the ping
+-- (feed = apfeed.node(): ok | stale | down | auth | unsupported | https_only | moved | invalid | setup)
+function M.ubus_state(ping, feed)
+  local f = feed and feed.state
+  if not f then return ping end
+  if f == "ok" or f == "auth" or f == "unsupported" or f == "https_only" or f == "moved" or f == "invalid" or f == "setup" then return f end
+  -- (no answer over HTTP: not answering pings either is down; answering them with its last list
+  -- kept, that list is old; with none, its admin page is not answering: unsupported)
+  if ping == "down" then return "down" end
+  if f == "down" then return "unsupported" end
+  return "stale"
+end
+local FEED = { "last_poll", "checked", "uptime_s", "load1", "mem_total_bytes", "mem_avail_bytes", "firmware", "stations", "radios" }
+
+-- the uplink a repeater hangs off, by its MAC. A WDS station is listed under its radio's MAC, which
+-- on most OpenWrt devices is the LAN MAC with the locally administered bit set or the last octet
+-- a few higher (vendors differ; not checked on hardware): the same MAC first, then the one
+-- uplink that close to it
+local function hexmac(m)
+  local o = {}
+  for h in tostring(m):gmatch("%x%x") do o[#o + 1] = tonumber(h, 16) end
+  return #o == 6 and o or nil
+end
+function M.near_mac(a, b)
+  local x, y = hexmac(a), hexmac(b)
+  if not x or not y then return false end
+  if x[1] - x[1] % 4 ~= y[1] - y[1] % 4 or x[1] % 2 ~= y[1] % 2 then return false end   -- bit 0x02 may differ
+  for i = 2, 5 do if x[i] ~= y[i] then return false end end
+  return math.abs(x[6] - y[6]) <= 8
+end
+local function uplink_of(mac, ups)
+  if not mac or not ups then return nil end
+  if ups[mac] then return ups[mac] end
+  local hit
+  for m, u in pairs(ups) do
+    if M.near_mac(mac, m) then
+      if hit then return nil end   -- (two close ones: neither is taken)
+      hit = u
+    end
+  end
+  return hit
+end
+
+-- self: this box's node; aps: { ap + run state }; lookouts: peers.list(); ctx = { t, ip2mac, runs = { key -> run state },
+-- feed = function(id) -> apfeed.node() | nil, uplinks = { [mac] = { node, band, signal_dbm } } }
 function M.merge(self, aps, lookouts, ctx)
   local ip2mac, runs = ctx.ip2mac or {}, ctx.runs or {}
   local out = { self }
@@ -517,9 +607,27 @@ function M.merge(self, aps, lookouts, ctx)
   for _, ap in ipairs(aps) do
     if not used[ap.id] and #out <= M.MAX_OTHERS then
       -- (no MAC: none is filled in from the address, which may be another device's by now)
-      out[#out + 1] = { id = ap.id, ap_id = ap.id, kind = "ap", name = ap.name, mac = ap.mac, ip4 = ap.ip4,
-                        source = "manual", state = ap.state, last_ok = ap.last_ok, latency_ms = ap.latency_ms, why = ap.why }
+      local n = { id = ap.id, ap_id = ap.id, kind = "ap", name = ap.name, mac = ap.mac, ip4 = ap.ip4,
+                  source = "manual", state = ap.state, last_ok = ap.last_ok, latency_ms = ap.latency_ms, why = ap.why }
+      if ap.source == "ubus" then
+        n.source = "ubus"
+        local f = ctx.feed and ctx.feed(ap.id)
+        if f then
+          n.state = M.ubus_state(ap.state, f)
+          -- (stale for this router's sake, not the access point's: why says which)
+          if n.state ~= "down" then n.why = n.state == "stale" and f.code or nil end
+          for _, k in ipairs(FEED) do n[k] = f[k] end
+          n.model = f.model
+          if f.last_ok and (not n.last_ok or f.last_ok > n.last_ok) then n.last_ok = f.last_ok end
+        end
+      end
+      out[#out + 1] = n
     end
+  end
+  -- a repeater's Wi-Fi link to the access point it hangs off (a WDS station there)
+  for _, n in ipairs(out) do
+    local u = uplink_of(n.mac, ctx.uplinks)
+    if u and u.node ~= n.id then n.uplink = { node = u.node, band = u.band, signal_dbm = u.signal_dbm } end
   end
   return out
 end
@@ -531,7 +639,7 @@ function M.list(t, lookouts)
   local aps = {}
   for _, ap in ipairs(st.conf) do
     local a = st.aps[ap.id] or {}
-    aps[#aps + 1] = { id = ap.id, name = ap.name, mac = mac_of(ap), address = ap.address, ip4 = a.addr, state = a.state or "unknown",
+    aps[#aps + 1] = { id = ap.id, name = ap.name, mac = mac_of(ap), address = ap.address, ip4 = a.addr, state = a.state or "unknown", source = ap.source,
                       why = a.why, last_ok = a.last_ok and math.floor(a.last_ok) or nil, latency_ms = r1(a.latency) }
   end
   local any = #aps > 0
@@ -544,7 +652,8 @@ function M.list(t, lookouts)
   local b = LL.board or {}
   local self = { id = "self", kind = cfg.topology == "ap" and "ap" or "router", name = b.hostname or b.model or (cfg.topology == "ap" and "Access point" or "Router"),
                  model = b.model, ip4 = cfg.lan_ip, self = true, source = "self", state = "ok", last_ok = math.floor(t) }
-  return M.merge(self, aps, lookouts, { t = t, ip2mac = LL.ip2mac, runs = runs })
+  local F = require "lookout.apfeed"
+  return M.merge(self, aps, lookouts, { t = t, ip2mac = LL.ip2mac, runs = runs, feed = function(id) return F.node(id, t) end, uplinks = F.uplinks() })
 end
 
 -- the access points leave the device list, by MAC (one known only by an address it was typed at
@@ -559,14 +668,14 @@ function M.attach(doc, nodes)
     local o = {}
     for _, d in ipairs(l or {}) do
       if not macs[d.mac] then o[#o + 1] = d
-      elseif type(d.link) == "table" and d.link.type == "wifi" and d.link.ifname then gone[d.link.ifname] = (gone[d.link.ifname] or 0) + 1 end
+      elseif type(d.link) == "table" and d.link.type == "wifi" and d.link.ifname and not d.link.node then gone[d.link.ifname] = (gone[d.link.ifname] or 0) + 1 end
     end
     return o
   end
   doc.devices = keep(doc.devices)
   doc.offline = keep(doc.offline)
   for _, r in ipairs(doc.radios or {}) do
-    for _, b in ipairs(r.bss or {}) do
+    for _, b in ipairs(not r.node and r.bss or {}) do
       if b.ifname and gone[b.ifname] and type(b.stations) == "number" then b.stations = math.max(0, b.stations - gone[b.ifname]) end
     end
   end
@@ -576,6 +685,8 @@ end
 -- the banner: one item for every target that does not answer
 function M.health()
   if not on then return {} end
+  local more = {}
+  do local ok, h = pcall(function() return require("lookout.apfeed").health() end); if ok and type(h) == "table" then more = h end end
   local l, aps, routers = {}, 0, 0
   for _, a in pairs(st.aps) do
     if a.state == "down" then
@@ -583,14 +694,16 @@ function M.health()
       if a.kind == "router" then routers = routers + 1 else aps = aps + 1 end
     end
   end
-  if #l == 0 then return {} end
+  if #l == 0 then return more end
   table.sort(l)
   local text
   if #l == 1 then text = l[1] .. " is not answering."
   elseif #l <= 3 then text = table.concat(l, ", ", 1, #l - 1) .. " and " .. l[#l] .. " are not answering."
   else text = #l .. " " .. (routers == 0 and "access points" or aps == 0 and "routers" or "access points and routers") .. " are not answering." end
-  return { { id = "ap_down", level = "warn", since = st.bsince, text = text,
-             fix = #l == 1 and "Check that it has power and is still connected to the network." or "Check that they have power and are still connected to the network." } }
+  local items = { { id = "ap_down", level = "warn", since = st.bsince, text = text,
+                    fix = #l == 1 and "Check that it has power and is still connected to the network." or "Check that they have power and are still connected to the network." } }
+  for _, x in ipairs(more) do items[#items + 1] = x end
+  return items
 end
 
 function M.init(L, o)
@@ -621,7 +734,7 @@ function M.init(L, o)
           local v = {}
           for k, val in pairs(x.o) do if type(k) == "string" and k:match("^[%w_]+$") and type(val) == "string" and not val:find("['\r\n]") then v[k] = val end end
           v.mac = mac
-          S.put(s, "ap_" .. id, "ap", v, x.key, { "id", "name", "mac", "address", "source" })
+          S.put(s, "ap_" .. id, "ap", v, x.key, { "id", "name", "mac", "address", "source", "user", "port" })
           S.commit(s)
         end
       end

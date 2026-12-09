@@ -51,8 +51,16 @@ const widths = b => b === '2.4' ? [20, 40] : b === '6' ? [20, 40, 80, 160, 320] 
 const CONN = { '5': '5 GHz', '2.4': '2.4 GHz', '6': '6 GHz', wired: 'Wired', up: 'On the main router', unknown: 'Other' };
 const connOf = d => away(d) ? 'up' : d.link === 'wifi' ? d.band || 'unknown' : d.link;
 const connName = k => k === 'up' ? AWAY() : CONN[k];
-const linkTxt = d => away(d) ? AWAY() : d.link === 'wifi' ? `${d.band} GHz${d.sig ? `, ${d.sig} dBm` : ''}` : d.link === 'wired' ? `Wired${d.port ? `, port ${d.port}` : ''}` : 'Connection type not known';
+const linkTxt = d => away(d) ? AWAY() : d.link === 'wifi' ? `${d.node ? apName(d) + ', ' : ''}${d.held ? 'link unknown' : `${d.band} GHz${d.sig ? `, ${d.sig} dBm` : ''}`}` : d.link === 'wired' ? `Wired${d.port ? `, port ${d.port}` : ''}` : 'Connection type not known';
 const wifiDevs = () => D.devices.filter(d => d.link === 'wifi');
+/* Access points that share their devices (nodes[] source ubus): a Wi-Fi device on one carries its id (d.node; null: on
+   this box). Their radios are D.apRadios. ownWifi: the devices on this box's own radios. */
+const apOf = d => d && d.node ? D.nodeById[d.node] || null : null;
+const apName = d => (apOf(d) || {}).name || 'Access point';
+const ownWifi = () => wifiDevs().filter(d => !d.node);
+const feedAps = () => D.aps.filter(n => n.source === 'ubus');
+// the ones with something to show: devices or radios (an access point that never answered has neither)
+const liveAps = () => feedAps().filter(n => D.devices.some(d => d.node === n.id) || D.apRadios.some(r => r.node === n.id));
 /* An access point (D.ap): another router has the internet link. What only that router can show
    (connections, DNS, the ad blocker, blocking, the map) is left out here, not explained on every
    card; Settings says it once. Devices behind the uplink port (d.upstream) are connected to the
@@ -168,7 +176,7 @@ const devIcon = (d, s = 20) => d._c.brand && BRAND[d._c.brand] ? brandSvg(d._c.b
 
 /* ---------- state ---------- */
 const VIEWS = ['dash', 'ins', 'map', 'wifi', 'channels', 'topo', 'radios', 'clients', 'flows', 'logs', 'settings', 'sync', 'remote'];
-const S = { view: 'dash', range: 'd1', series: 'wan', hi: null, show: { d: true, u: true, c: true }, sel: null, md: false, fopen: false, tab: 'logs', q: '', bands: {}, rband: 'all', types: {}, status: { on: true, off: false }, caps: {}, nets: {} };   // bands, nets: connection and network filters, key -> false when hidden
+const S = { view: 'dash', range: 'd1', series: 'wan', hi: null, show: { d: true, u: true, c: true }, sel: null, md: false, fopen: false, tab: 'logs', q: '', bands: {}, rband: 'all', types: {}, status: { on: true, off: false }, caps: {}, nets: {}, aps: {} };   // bands, nets, aps: connection, network and access point filters, key -> false when hidden
 const root = document.documentElement;
 let D = null, failCount = 0, busy = false;
 /* Before the first answer the page shows what it showed last time. An access point is remembered
@@ -539,7 +547,7 @@ function drawWho() {
   placeRadios(alone);
   const wired = devs.filter(d => d.link === 'wired').length;
   put('tRn', D.radios.length ? plural(D.radios.length, 'radio') : '');
-  put('tRad', D.radios.map(x => { const b = x.band, n = devs.filter(d => d.band === b).length, opts = widths(b);
+  put('tRad', D.radios.map(x => { const b = x.band, n = devs.filter(d => d.band === b && !d.node).length, opts = widths(b);
     return `<button data-go="radios" aria-label="${b} GHz, ${esc(x.ssid)}, channel ${esc(x.channel)}, ${esc(x.width_mhz)} MHz wide, ${plural(n, 'device')}"><span class="sq">${svgI('radio', 18)}</span>
       <span class="l1"><b>${b} GHz</b><span>${plural(n, 'device')}</span></span>
       <span class="l2"><span><span class="sen">${esc(x.ssid)}</span> · channel ${esc(x.channel)}</span></span>
@@ -567,7 +575,7 @@ function drawWho() {
 /* 4. Wi-Fi: retries per device, four health checks, every device along the signal axis */
 function drawWifi() {
   if (offCard('cardW', 'Wi-Fi', D.has('wifi') ? '' : D.why('wifi'))) return;
-  const devs = wifiDevs(), q = D.dns.today, n = devs.length, pct = (a, b) => b ? a / b * 100 : 100, asked = q.forwarded + q.cached;
+  const devs = ownWifi(), q = D.dns.today, n = devs.length, pct = (a, b) => b ? a / b * 100 : 100, asked = q.forwarded + q.cached;
   const good = devs.filter(d => d.sig > -70).length, fast = devs.filter(d => (d.tx_bps || 0) >= 1e8).length, ipok = devs.filter(d => d.ip).length, weak = devs.filter(d => d.sig != null && d.sig <= -70).length;
   const dnsok = D.has('dns') && asked ? pct(asked - q.failed, asked) : 100;
   const chk = [['Good signal', pct(good, n), `${good} of ${n}`, 'Stronger than −70 dBm'], ['Fast link', pct(fast, n), `${fast} of ${n}`, 'Linked at 100 Mbps or more']].concat(D.ap ? [] : [['Has IP', pct(ipok, n), `${ipok} of ${n}`, 'Got an address from the router'], ['DNS answered', dnsok, !D.has('dns') ? '—' : (dnsok >= 99.95 ? '100' : dnsok.toFixed(1)) + '%', D.has('dns') ? `${q.failed} of ${asked.toLocaleString()} lookups went unanswered` : esc(D.why('dns')).replace(/\.$/, '')]]);
@@ -595,7 +603,7 @@ function drawRetry() {
   // one row per band on a shared scale; one dot per device, so one device still reads as a position on the scale
   if (!D.has('wifi')) return;
   if (!D.has('wifi_retries')) { put('wRet', ''); return put('wRetN', esc(D.why('wifi_retries'))); }
-  const TH = [0, 5, 10, 15, 20, 25, 35], LB = ['0%', '5%', '10%', '15%', '20%', '25%', '35%+'], devs = wifiDevs();
+  const TH = [0, 5, 10, 15, 20, 25, 35], LB = ['0%', '5%', '10%', '15%', '20%', '25%', '35%+'], devs = ownWifi();
   put('wRet', '<span></span>' + LB.map(l => `<span class="h">${l}</span>`).join('') + D.radios.map(x => { const b = x.band, ds = devs.filter(d => d.band === b);
     return `<span class="bn">${b} GHz</span>` + TH.map((t, i) => { const a = ds.filter(d => (d.retry || 0) >= t && (i === 6 || (d.retry || 0) < TH[i + 1])), cls = i >= 5 ? ' d' : i >= 2 ? ' s' : '', show = a.slice(0, a.length > 8 ? 7 : 8);
       return `<span class="c${a.length ? ' on' : ''}${cls}" role="img" aria-label="${b} GHz, ${LB[i]} retries: ${plural(a.length, 'device')}">${show.map(d => `<i tabindex="0" data-tip="${esc(`<b>${esc(d._c.label)}</b><br>${(d.retry || 0).toFixed(1)}% of packets resent, ${b} GHz`)}"></i>`).join('')}${a.length > show.length ? `<span style="font-size:8px">+${a.length - show.length}</span>` : ''}</span>`; }).join(''); }).join(''));
@@ -634,7 +642,7 @@ function drawAd() {
 /* 6. access points (nodes[]): only once the owner named one, or confirmed another lookout working as one */
 // "1.8 ms" under Answering; when it is not: when it last answered
 const apLat = n => n.latency_ms == null ? '' : `${n.latency_ms < 10 ? n.latency_ms.toFixed(1) : Math.round(n.latency_ms)} ms`;
-const apWhen = n => n.state === 'down' ? (n.last_ok ? `Last answered ${ago(n.last_ok)}` : 'Has not answered yet') : n.state === 'ok' ? apLat(n) : '';
+const apWhen = n => n.state === 'down' ? (n.last_ok ? `Last answered ${ago(n.last_ok)}` : 'Has not answered yet') : n.state === 'ok' ? (n.source === 'ubus' && n.stations != null ? plural(n.stations, 'device') : apLat(n)) : '';
 const apAddr = n => n.ip || (n.why === 'no_address' ? 'Address not found' : 'Looking for its address');
 function drawAps() {
   const l = D.aps, down = l.filter(n => n.state === 'down').length;
@@ -650,11 +658,17 @@ function drawDash() { drawHero(); drawChartHead(); drawChart(); drawWho(); drawW
 function visible() {
   const q = S.q.toLowerCase();
   const nf = netsOn();
-  return [...D.devices, ...D.offline].filter(d => (d.offline ? S.status.off : S.status.on && S.bands[connOf(d)] !== false) && S.types[d._c.kind] !== false && (!nf || netPass(d)) &&
+  const af = apsOn();
+  return [...D.devices, ...D.offline].filter(d => (d.offline ? S.status.off : S.status.on && S.bands[connOf(d)] !== false) && S.types[d._c.kind] !== false && (!nf || netPass(d)) && (!af || apPass(d)) &&
     (!q || [d._c.label, d.ip, d.mac, d._c.kind, d.host, d.port, ...d.apps.map(x => x[0]), ...(d.domains || []).map(x => x[0])].join(' ').toLowerCase().includes(q)))
     .sort((a, b) => (a.offline - b.offline) || (pos(a) - pos(b)) || byTraffic(a, b));
 }
 const pos = d => { const i = ord.indexOf(d.mac); return i < 0 ? 1e9 : i; };
+// the access point filter: shown once an access point shares its devices; 'self' is this box (and every device not on one)
+const apKey = d => d.node || 'self';
+const apsOn = () => liveAps().length > 0;
+const apPass = d => S.aps[apKey(d)] !== false;
+const apL = d => apsOn() && d.node && !d.offline ? `<span class="netl">${esc(apName(d))}</span>` : '';
 function drawFilters() {
   const devs = D.devices;
   document.getElementById('q').placeholder = apOff('dns') ? 'Search name, IP, MAC' : 'Search name, IP, MAC, app';
@@ -670,6 +684,12 @@ function drawFilters() {
   const nh = (nf ? lanNets() : []).map(s => `<label class="netf"><input type="checkbox" data-net="${esc(s.id)}"><i>${esc(netLabel(s.id))}${s.cidr4 ? `<small>${esc(s.cidr4)}</small>` : ''}</i> <span>${nc[s.id] || 0}</span></label>`).join('');
   if (drawFilters.n !== nh) $('fNet').innerHTML = drawFilters.n = nh;   // (ticks set below: a toggle keeps its focus)
   $('fNet').parentNode.hidden = !nf;
+  // access point: this box, then each one that shares its devices, with how many are on each
+  const af = apsOn(), ac = {}; [...devs, ...(S.status.off ? D.offline : [])].forEach(d => { const k = apKey(d); ac[k] = (ac[k] || 0) + 1; });
+  const ah = (af ? [{ id: 'self', name: D.ap ? 'This access point' : 'This router' }, ...liveAps()] : []).map(n => `<label><input type="checkbox" data-apf="${esc(n.id)}">${esc(n.name)} <span>${ac[n.id] || 0}</span></label>`).join('');
+  if (drawFilters.a !== ah) $('fAp').innerHTML = drawFilters.a = ah;
+  $('fAp').parentNode.hidden = !af;
+  document.querySelectorAll('#fpane input[data-apf]').forEach(i => i.checked = S.aps[i.dataset.apf] !== false);
   const kinds = {}; [...devs, ...(S.status.off ? D.offline : [])].forEach(d => kinds[d._c.kind] = (kinds[d._c.kind] || 0) + 1);
   const html = Object.entries(kinds).sort((a, b) => b[1] - a[1] || a[0].localeCompare(b[0])).map(([k, n]) => `<label><input type="checkbox" data-type="${esc(k)}" ${S.types[k] !== false ? 'checked' : ''}>${esc(k)} <span>${n}</span></label>`).join('');
   if (drawFilters.h !== html) $('fType').innerHTML = drawFilters.h = html;
@@ -677,7 +697,8 @@ function drawFilters() {
   document.querySelectorAll('#fpane input[data-status]').forEach(i => i.checked = S.status[i.dataset.status]);
   document.querySelectorAll('#fpane input[data-band]').forEach(i => i.checked = S.bands[i.dataset.band] !== false);
   document.querySelectorAll('#fpane input[data-net]').forEach(i => i.checked = S.nets[i.dataset.net] !== false);
-  const n = (!S.status.on) + S.status.off + Object.values(S.bands).filter(v => v === false).length + Object.values(S.types).filter(v => v === false).length + (nf ? lanNets().filter(s => S.nets[s.id] === false).length : 0);
+  const n = (!S.status.on) + S.status.off + Object.values(S.bands).filter(v => v === false).length + Object.values(S.types).filter(v => v === false).length + (nf ? lanNets().filter(s => S.nets[s.id] === false).length : 0)
+    + (af ? ['self', ...liveAps().map(n => n.id)].filter(k => S.aps[k] === false).length : 0);
   $('fToggle').textContent = n ? `Filters (${n})` : 'Filters'; $('fToggle').setAttribute('aria-expanded', S.fopen); $('fReset').hidden = !n;
   $('v-clients').classList.toggle('fopen', S.fopen); $('v-clients').classList.toggle('showd', S.md);
 }
@@ -686,7 +707,7 @@ function drawList() {
   if (!held || !ord.length) ord = [...D.devices].sort(byTraffic).map(d => d.mac);
   const v = visible();
   $('clist').innerHTML = v.map(d => `<li data-dev="${esc(d.mac)}" tabindex="0" class="${d.mac === S.sel ? 'sel' : ''} ${d.offline ? 'offl' : ''} ${d.me ? 'me' : ''}" role="option" aria-selected="${d.mac === S.sel}">
-    <span class="st ${d.offline ? 'off' : d.blocked ? 'blk' : ''}"></span><span class="ic">${devIcon(d, 16)}</span><b>${esc(d._c.label)}</b>${d.me ? '<span class="you">You</span>' : ''}${netL(d)}<em>${d.blocked ? 'Blocked' : d.offline ? (d.last_seen ? ago(d.last_seen) : 'Offline') : d.down_bps == null ? (away(d) ? (onMain(d) ? 'Main router' : '—') : d.link === 'wired' ? 'Wired' : '—') : mbps(d._s ?? d._t) + ' Mbps'}</em><svg class="chev" viewBox="0 0 24 24" aria-hidden="true"><path d="m9 6 6 6-6 6"/></svg></li>`).join('')
+    <span class="st ${d.offline ? 'off' : d.blocked ? 'blk' : ''}"></span><span class="ic">${devIcon(d, 16)}</span><b>${esc(d._c.label)}</b>${d.me ? '<span class="you">You</span>' : ''}${netL(d)}${apL(d)}<em>${d.blocked ? 'Blocked' : d.offline ? (d.last_seen ? ago(d.last_seen) : 'Offline') : d.down_bps == null ? (away(d) ? (onMain(d) ? 'Main router' : '—') : d.link === 'wired' ? 'Wired' : '—') : mbps(d._s ?? d._t) + ' Mbps'}</em><svg class="chev" viewBox="0 0 24 24" aria-hidden="true"><path d="m9 6 6 6-6 6"/></svg></li>`).join('')
     || netEmpty()
     || `<li class="empty-li">${S.q ? `Nothing matches “${esc(S.q)}”.` : D.devices.length + D.offline.length ? 'No devices match these filters.' : 'No devices yet.'}</li>`;
   $('v-clients').classList.toggle('nodev', !(D.devices.length + D.offline.length));
@@ -755,7 +776,8 @@ function drawDetail() {
   const d = D.byMac[S.sel], box = $('detail');
   if (!d) { box.innerHTML = D.devices.length + D.offline.length ? '<div class="card pad dim">Pick a device from the list.</div>'
     : '<div class="card pad dnone"><b>No devices seen yet</b><p>Phones, laptops and TVs show up here within a minute of joining Wi-Fi or plugging in, with their speed' + (apOff('dns') ? ' and signal' : ', signal and apps') + '.</p></div>'; return; }
-  const r = D.radios.find(x => x.band === d.band) || {}, wifi = d.link === 'wifi', wired = d.link === 'wired';
+  const wifi = d.link === 'wifi', wired = d.link === 'wired', apn = wifi ? apOf(d) : null;
+  const r = (d.node ? D.apRadios.find(x => x.id === d.radio) : D.radios.find(x => x.band === d.band)) || {};
   const act = d.act, sig = wifi ? d.sig_hist : [];
   const W = 1000, H = 110;
   const line = (a, f, cls) => a.length > 1 ? `<path d="${a.map((v, i) => `${i ? 'L' : 'M'}${(W - (a.length - 1 - i) * (W / 95)).toFixed(1)} ${(H - 6 - f(v) * (H - 16)).toFixed(1)}`).join(' ')}" class="${cls}"/>` : '';
@@ -779,19 +801,20 @@ function drawDetail() {
   const up = away(d), U = D.uplink || {}, bare = up && d.down_bps == null;   // bare: nothing about it is measured here
   const when = d.offline ? (d.last_seen ? 'Last seen ' + ago(d.last_seen) : 'Offline') : d.connected_s ? 'Connected ' + dur(d.connected_s) : d.first_seen ? 'First seen ' + ago(d.first_seen) : '';
   const stats = up ? `<span>Connected to<b>${onMain(d) ? 'Main router' : 'Not known'}</b></span>${bare && d.first_seen ? `<span>First seen<b>${ago(d.first_seen)}</b></span>` : ''}`
-    : wifi ? `<span>Signal<b class="${d.sig <= -70 ? 'yellow' : ''}">${d.sig ? d.sig + ' dBm' : '—'}</b></span><span>Link<b>${d.tx_bps ? Math.round(d.tx_bps / 1e6) + ' Mbps' : '—'}</b></span>`
+    : wifi ? `${d.node ? `<span>Access point<b>${esc(apName(d))}</b></span>` : ''}<span>Signal<b class="${d.sig <= -70 ? 'yellow' : ''}">${d.sig ? d.sig + ' dBm' : '—'}</b></span><span>Link<b>${d.held ? 'Unknown' : d.tx_bps ? Math.round(d.tx_bps / 1e6) + ' Mbps' : '—'}</b></span>`
     : wired ? `<span>Port<b>${esc(d.port || '—')}</b></span><span>Link<b>${d.speed_mbps ? d.speed_mbps + ' Mbps' : '—'}</b></span>`
     : `<span>Connection<b>${d.offline ? '—' : 'Not known'}</b></span><span>Link<b>—</b></span>`;
   const via = d.offline ? hop(svgI('radio'), 'Network', 'Not connected')
     : up ? ''
+    : wifi && d.node ? hop(svgI('ap'), esc(apName(d)), d.held ? `Link unknown${apn && apn.last_ok ? `: it last answered ${ago(apn.last_ok)}` : ''}` : `${d.band} GHz, ch. ${esc(d.channel || r.channel || '—')}${r.width_mhz ? `, ${esc(r.width_mhz)} MHz` : ''}`)
     : wifi ? hop(svgI('radio'), `${d.band} GHz radio`, `Ch. ${esc(d.channel || r.channel || '—')}, ${esc(r.width_mhz || '—')} MHz`)
     : wired ? hop(svgI('eth'), 'Wired', d.port ? `Port ${esc(d.port)}` : 'Connected by cable')
     : hop(svgI('unknown'), 'Local network', D.has('wifi') ? 'Wi-Fi or cable, not known' : esc(D.why('wifi')));
-  const wire1 = wifi && d.tx_bps ? Math.round(d.tx_bps / 1e6) + ' Mbps' : wired && d.speed_mbps ? d.speed_mbps + ' Mbps' : '';
+  const wire1 = wifi && d.tx_bps && !d.held ? Math.round(d.tx_bps / 1e6) + ' Mbps' : wired && d.speed_mbps ? d.speed_mbps + ' Mbps' : '';
   box.innerHTML = `
     <button class="linkbtn dback" data-back><svg viewBox="0 0 24 24" aria-hidden="true"><path d="m15 6-6 6 6 6"/></svg>Devices</button>
     <div class="card dhead">
-      <div class="dtitle"><span class="bigico">${devIcon(d, 28)}</span><div><h2>${esc(d._c.label)}</h2><p>${esc(d._c.kind)}${d._c.guess ? ' (guessed from its traffic)' : ''}${netOf(d)}${d.me ? ' <span class="tag blu">This device</span>' : ''}${d.blocked ? ' <span class="tag red">Blocked</span>' : ''}${d.offline ? ' <span class="tag">Offline</span>' : ''}</p>${up ? `<p class="dim small mdl">${onMain(d) ? 'On the main router, not on this access point.' : 'On a cable here or on the main router. This access point can only tell for Wi-Fi.'}</p>` : ''}${mdLine(d.mdns)}</div></div>
+      <div class="dtitle"><span class="bigico">${devIcon(d, 28)}</span><div><h2>${esc(d._c.label)}</h2><p>${esc(d._c.kind)}${d._c.guess ? ' (guessed from its traffic)' : ''}${netOf(d)}${d.node && !d.offline ? ` · on ${esc(apName(d))}` : ''}${d.me ? ' <span class="tag blu">This device</span>' : ''}${d.blocked ? ' <span class="tag red">Blocked</span>' : ''}${d.offline ? ' <span class="tag">Offline</span>' : ''}</p>${up ? `<p class="dim small mdl">${onMain(d) ? 'On the main router, not on this access point.' : 'On a cable here or on the main router. This access point can only tell for Wi-Fi.'}</p>` : ''}${mdLine(d.mdns)}</div></div>
       <div class="dstats">
         ${bare ? '' : `<span>Download<b>${rate(d.down_bps)}</b></span><span>Upload<b>${rate(d.up_bps)}</b></span>`}
         ${stats}
@@ -842,11 +865,14 @@ function drawTopo() {
   // one group per radio band, then devices on a cable, then devices whose link is not known
   const groups = [['5', 'f5'], ['2.4', 'f24'], ['6', 'f5'], ['wired', 'fw'], ['unknown', 'fw']].map(([b, cls]) => { const r = D.radios.find(x => x.band === b);
     return { b, label: b === 'wired' ? 'Wired' : b === 'unknown' ? 'Other devices' : b + ' GHz radio', cls, r, glyph: r || BANDS.includes(b) ? ICON.radio : b === 'wired' ? ICON.eth : ICON.unknown,
-      list: D.devices.filter(d => connOf(d) === b).sort(byName) }; }).filter(g => g.r || g.list.length);
-  // the access points the owner named (and the confirmed lookouts working as one): drawn like devices, a click opens
-  // Settings › Access points
-  const apl = D.aps.map(n => ({ _c: { label: n.name }, _ap: n, _t: 0, mac: '', _sub: n.state === 'ok' ? [n.ip, apLat(n)].filter(Boolean).join(', ') : n.state === 'down' ? 'Not answering' : 'Not checked yet' }));
-  if (apl.length) groups.unshift({ b: 'aps', label: 'Access points', cls: '', glyph: ICON.ap, list: apl, aps: true });
+      list: D.devices.filter(d => connOf(d) === b && !d.node).sort(byName) }; }).filter(g => g.r || g.list.length);
+  // the access points the owner named (and the confirmed lookouts working as one), in one group: drawn like devices, a click
+  // opens Settings › Access points. One that shares its devices has them under it (the map is then an indented tree).
+  const live = liveAps(), apDevs = n => D.devices.filter(d => d.node === n.id).sort(byName);
+  const apl = D.aps.map(n => { const on = live.includes(n), ds = on ? apDevs(n) : [];
+    return { _c: { label: n.name }, _ap: n, _t: ds.reduce((s, d) => s + d._t, 0), mac: '', _devs: ds,
+      _sub: on && n.state === 'ok' ? plural(ds.length, 'device') : n.state === 'ok' ? [n.ip, apLat(n)].filter(Boolean).join(', ') : PM.apState(n).t }; });
+  if (apl.length) groups.unshift({ b: 'aps', label: 'Access points', cls: live.length ? 'f5' : '', glyph: ICON.ap, list: apl, aps: true });
   // an access point: the main router sits above it, and the devices that are on the main router hang off that, not off this box
   // (or, with the port to the main router unknown, the ones that are on a cable or over there). A long list folds
   // into one node that opens Devices: the main router usually has more devices than this box, and this is this box's map.
@@ -877,7 +903,7 @@ function drawTopo() {
       link(rp([[tx(c), row ? yc - NH - RG - R : busY], [tx(c), yc], [tx(c) + G / 2, yc]]), d._t, d.down_bps > 50e6 ? 'fhot' : g.cls);
       if (d._ap) { out += node(tx(c) + G / 2, y, NW, d._c.label, d._sub, gsvg(ICON.ap), null, '', `data-apsec tabindex="0" role="button" aria-label="${esc(`${d._c.label}, access point, ${d._sub}. Open in Settings`)}"`)
         .replace('class="node"', `class="node${d._ap.state === 'down' ? ' apdown' : ''}"`); return; }
-      const at = away(d) ? (d.ip ? d.ip + ', ' : '') : d.sig ? d.sig + ' dBm, ' : d.port ? d.port + ', ' : '';
+      const at = away(d) ? (d.ip ? d.ip + ', ' : '') : d.held ? 'link unknown, ' : d.sig ? d.sig + ' dBm, ' : d.port ? d.port + ', ' : '';
       out += node(tx(c) + G / 2, y, NW, d._c.label, d.down_bps == null ? at.replace(/, $/, '') || 'no speed reading' : `${at}↓ ${mbps(d.down_bps)} Mbps`, glyphFor(d), d.mac, d.me ? ' (you)' : ''); });
     return top + BUS + Math.ceil(n / cols) * (NH + RG);
   };
@@ -886,10 +912,23 @@ function drawTopo() {
   const self = [D.router.model || (ap ? 'Access point' : 'Router'), `${(ap && U.ip4) || D.router.lan_ip || ''}, ${localDevs().length} online`, gsvg(ap ? ICON.radio : ICON.gw)];
   const wanBps = (D.wan.down_bps || 0) + (D.wan.up_bps || 0);
   const rsub = g => g.r ? `Ch. ${g.r.channel}, ${g.r.width_mhz} MHz, ${g.list.length} online` : g === up ? plural(g.n, 'device')
-    : g.aps ? `${g.list.filter(d => d._ap.state === 'ok').length} of ${g.list.length} answering` : `${g.list.length} online`;
+    : g.aps ? `${g.list.filter(d => !['down', 'unknown'].includes(d._ap.state)).length} of ${g.list.length} answering` : `${g.list.length} online`;
   const GAP = 26, unit = NW + G, maxCols = Math.floor((cw - G / 2 - GAP * (all.length - 1)) / unit);
   let hgt;
-  if (groups.length && maxCols >= all.length && cw >= 600) {
+  // an access point's devices under it: drawn under its node in the group, one level further in
+  const apTree = (g, top, gw) => {
+    const x = 2 * G, w = Math.min(gw, cw - x), keep = NW, cols2 = Math.max(1, Math.floor((cw - x) / unit));
+    let yy = top + NH + RG, prev = top + NH;
+    if (cols2 === 1) NW = Math.max(120, Math.min(300, cw - x - G));
+    g.list.forEach((a, i) => { const yc = yy + NH / 2, n = a._ap;
+      link(rp([[G + G / 2, i ? prev - R : prev], [G + G / 2, yc], [x, yc]]), a._t, 'f5'); prev = yc;
+      out += node(x, yy, w, a._c.label, a._sub, gsvg(ICON.ap), null, '', `data-apsec tabindex="0" role="button" aria-label="${esc(`${a._c.label}, access point, ${a._sub}. Open in Settings`)}"`)
+        .replace('class="node"', `class="node${n.state === 'down' ? ' apdown' : ''}"`);
+      yy = a._devs.length ? block({ list: a._devs, bps: a._t, cls: 'f5' }, x, yy + NH, cols2, x + G / 2) : yy + NH + RG; });
+    NW = keep;
+    return yy;
+  };
+  if (groups.length && maxCols >= all.length && cw >= 600 && !live.length) {
     // wide: radios side by side, spare columns go to the group with the most rows
     if (up && up.n > 6) up.list = [];
     all.forEach(g => g.cols = 1);
@@ -907,7 +946,7 @@ function drawTopo() {
     all.forEach(g => { const rcx = Math.round(bx + G + (g.cols * unit - G) / 2), my = (gy + ry) / 2;
       if (g === up) link(rp([[cx + TW / 2, 1 + NH / 2], [rcx, 1 + NH / 2], [rcx, ry]]), 0, '');
       else link(`M${cx} ${gy} C${cx} ${my + 8}, ${rcx} ${my - 8}, ${rcx} ${ry}`, g.bps, g.cls);
-      out += node(rcx - RW / 2, ry, RW, g.label, rsub(g), gsvg(g.glyph), null, '', g === up && !g.list.length ? upAct : '');
+      out += node(rcx - RW / 2, ry, RW, g.label, rsub(g), gsvg(g.glyph), null, '', g.act || (g === up && !g.list.length ? upAct : ''));
       hgt = Math.max(hgt, block(g, bx, ry + NH, g.cols, rcx)); bx += g.cols * unit + GAP; });
   } else {
     // narrow: an indented tree, one level per step
@@ -922,8 +961,8 @@ function drawTopo() {
     let y = at + NH, prev = y; hgt = y + RG;
     groups.forEach((g, i) => { const top = (i ? hgt : y + RG), yc = top + NH / 2;
       link(rp([[G / 2, i ? prev - R : y], [G / 2, yc], [G, yc]]), g.bps, g.cls); prev = yc;
-      out += node(G, top, gw, g.label, rsub(g), gsvg(g.glyph));
-      hgt = Math.max(top + NH + RG, block(g, G, top + NH, cols, G + G / 2)); });
+      out += node(G, top, gw, g.label, rsub(g), gsvg(g.glyph), null, '', g.act || '');
+      hgt = Math.max(top + NH + RG, g.aps && live.length ? apTree(g, top, gw) : block(g, G, top + NH, cols, G + G / 2)); });
   }
   hgt = Math.ceil(hgt - RG + 2);
   const svg = $('topo'); svg.setAttribute('viewBox', `0 0 ${cw + 2} ${hgt}`); svg.setAttribute('width', cw + 2); svg.setAttribute('height', hgt);
@@ -958,7 +997,7 @@ function chMap(r) {
   return `<div class="spec" role="img" aria-label="Channels ${on[0]} to ${on[on.length - 1]} in use, primary channel ${esc(r.channel)}">${cells}</div><div class="specl" aria-hidden="true">${labs}</div>`;
 }
 function drawRadioBands() {
-  const TH = [0, 5, 10, 15, 20, 25, 35], LB = ['0%', '5%', '10%', '15%', '20%', '25%', '35%+'], devs = wifiDevs(), none = !D.radios.length;
+  const TH = [0, 5, 10, 15, 20, 25, 35], LB = ['0%', '5%', '10%', '15%', '20%', '25%', '35%+'], devs = ownWifi(), none = !D.radios.length;
   $('rCov').hidden = none; $('rDevs').closest('.card2').hidden = none;
   if (none) return put('rBands', `<div class="card2" style="grid-column:1 / 3"><div class="th"><h2>Wi-Fi radios</h2></div><div class="wait"><div class="xbig">${D.has('wifi') ? 'No radios reported' : 'Not available'}</div><div class="sub">${D.has('wifi') ? `The ${BOX()} did not list any Wi-Fi radios.` : esc(D.why('wifi'))}</div></div></div>`);
   put('rBands', D.radios.map(r => { const b = r.band, ds = devs.filter(d => d.band === b), ws = ds.filter(d => d.sig), avg = ws.length ? Math.round(ws.reduce((s, d) => s + d.sig, 0) / ws.length) : null;
@@ -991,7 +1030,7 @@ function drawRadioSwarms() {
   // one marker per device on a dBm axis; markers that would collide stack upwards. Both cards get the taller card's height.
   const plans = D.radios.map(r => { const b = r.band, tr = $('rSw' + rid(b)), TW = tr && tr.clientWidth; if (!TW) return null;
     const dia = innerWidth <= 760 ? 24 : 28, PAD = dia / 2 + 2, GAP = dia + 4, px = s => PAD + sigPos(s) * (TW - 2 * PAD), end = [];
-    const pts = wifiDevs().filter(d => d.band === b && d.sig).sort((x, y) => x.sig - y.sig || x.mac.localeCompare(y.mac)).map(d => { const x = px(d.sig); let l = 0; while (end[l] != null && x - end[l] < GAP) l++; end[l] = x; return { d, x, l }; });
+    const pts = ownWifi().filter(d => d.band === b && d.sig).sort((x, y) => x.sig - y.sig || x.mac.localeCompare(y.mac)).map(d => { const x = px(d.sig); let l = 0; while (end[l] != null && x - end[l] < GAP) l++; end[l] = x; return { d, x, l }; });
     return { b, tr, TW, GAP, px, pts, lanes: Math.max(1, end.length) }; }).filter(Boolean);
   const stack = innerWidth > 760, lanesAll = Math.max(1, ...plans.map(p => p.lanes));
   plans.forEach(({ b, tr, TW, GAP, px, pts, lanes }) => {
@@ -1025,16 +1064,34 @@ function drawRadioCov() {
     return { pair: [{ v: r.a ? sigPos(r.a.sig) : null, c: 'var(--cat-1)' }, { v: r.b ? sigPos(r.b.sig) : null, c: 'var(--cat-2)' }], ico: ins.si(k2, 14), lb: esc(r.n),
       tip: `<b>${esc(r.n)}</b><br>5 GHz ${r.a ? `${dbm(r.a.sig)} dBm, ${sigSt(r.a.sig)[1]}${r.a.link ? `, ${esc(r.a.link)} Mbps` : ''}${r.a.rt != null ? `, ${esc(r.a.rt)}% resent` : ''}` : 'not measured'}<br>2.4 GHz ${r.b ? `${dbm(r.b.sig)} dBm, ${sigSt(r.b.sig)[1]}` : 'not measured'}` }; }), { thr: sigPos(SIG_GOOD), thrLb: dbm(SIG_GOOD) });
 }
+/* the access points that share their devices: each one's radios (channel, width, how busy the channel is, how many
+   devices); one whose list failed says why in one line. The devices themselves are in the table below, by access point. */
+function drawRadioAps() {
+  const l = liveAps().concat(feedAps().filter(n => !liveAps().includes(n) && n.state !== 'unknown')), el = $('rAps');
+  el.hidden = !l.length; if (!l.length) return put(el, '');
+  put(el, `<div class="th"><h2>Access points</h2><span class="note">${plural(D.devices.filter(d => d.node).length, 'device')} on ${plural(liveAps().length, 'access point')}</span><div class="r"><button class="btn2 ghost" data-apsec aria-label="Manage access points">Manage</button></div></div>`
+    + `<div class="apgrid">${l.map(n => { const rs = D.apRadios.filter(r => r.node === n.id).sort((a, b) => BANDS.indexOf(a.band) - BANDS.indexOf(b.band)), ds = D.devices.filter(d => d.node === n.id), f = PM.apFeed(n) || PM.apState(n);
+      const held = ds.filter(d => d.held).length;
+      return `<div class="apb" role="group" aria-label="${esc(n.name)}"><div class="aph"><span class="sq">${svgI('ap', 16)}</span><span class="apn"><b>${esc(n.name)}</b><small class="itx">${gl(f.k)}<span>${esc(f.t)}</span></small></span></div>`
+        + rs.map(r => { const on = ds.filter(d => d.radio === r.id).length, bp = r.busy_pct, bk = bp == null ? 'off' : bp >= 70 ? 'drop' : bp >= 40 ? 'slow' : 'ok';
+          return `<div class="apr"><div class="k"><span><b>${r.band} GHz</b> · channel ${esc(r.channel)}${r.width_mhz ? ` · ${esc(r.width_mhz)} MHz` : ''}</span><span class="note">${plural(on, 'device')}</span></div>`
+            + (bp == null ? '' : `<div class="busy" tabindex="0" data-tip="${esc(`Channel busy ${bp}% of the time: this access point's own traffic, its neighbours' and interference. Above 70% devices wait to talk.`)}"><span class="bar" role="img" aria-label="Channel busy ${bp}%"><b style="width:${Math.max(1, bp)}%;background:var(--${bk})"></b></span><span class="bk">Channel busy ${bp}%</span></div>`)
+            + '</div>'; }).join('')
+        + (held ? `<p class="note">${plural(held, 'device')} kept as “link unknown”</p>` : '') + '</div>'; }).join('')}</div>`);
+}
 function drawRadioDevs() {
   const UP = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 20V5M5.5 11 12 4.5l6.5 6.5"/></svg>', DN = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 4v15M5.5 13l6.5 6.5 6.5-6.5"/></svg>';
   const all = wifiDevs(), bands = D.radios.map(x => x.band);
   if (S.rband !== 'all' && !bands.includes(S.rband)) S.rband = 'all';
   put('rChips', [['all', 'All', all.length], ...bands.map(b => [b, b + ' GHz', all.filter(d => d.band === b).length])].map(([k, l, n]) => `<button class="chip${S.rband === k ? ' on' : ''}" data-rb="${k}" aria-pressed="${S.rband === k}">${l} <span style="opacity:.6; font-weight:400">${n}</span></button>`).join(''));
-  const list = all.filter(d => S.rband === 'all' || d.band === S.rband).sort((a, b) => (a.band === b.band ? 0 : a.band === '5' ? -1 : 1) || b._t - a._t || (b.sig || -99) - (a.sig || -99) || a.mac.localeCompare(b.mac));
+  // with access points that share their devices: this box's first, then each one's, under its name
+  const where = d => d.node ? 1 + Math.max(0, D.aps.findIndex(n => n.id === d.node)) : 0, grouped = all.some(d => d.node);
+  const list = all.filter(d => S.rband === 'all' || d.band === S.rband).sort((a, b) => where(a) - where(b) || (a.band === b.band ? 0 : a.band === '5' ? -1 : 1) || b._t - a._t || (b.sig || -99) - (a.sig || -99) || a.mac.localeCompare(b.mac));
   const rate = v => v == null ? '<span class="idle">—</span>' : v < 8e4 ? `<span class="idle">${v > 0 ? '<0.1' : '0'}</span>` : mbps(v);
-  put('rDevs', `<div class="hd"><span>Device</span><span>Band</span><span>Signal</span><span>Link speed</span><span>Retries</span><span class="rt">Traffic now, Mbps</span></div>` + (list.map(d => { const [k, w] = d.sig ? sigSt(d.sig) : ['off', 'No reading'], rt = d.retry || 0, rk = rt >= 25 ? 'drop' : rt >= 10 ? 'slow' : 'ok', lb = esc(d._c.label);
+  put('rDevs', `<div class="hd"><span>Device</span><span>Band</span><span>Signal</span><span>Link speed</span><span>Retries</span><span class="rt">Traffic now, Mbps</span></div>` + (list.map((d, i) => { const [k, w] = d.sig ? sigSt(d.sig) : ['off', d.held ? 'Link unknown' : 'No reading'], rt = d.retry || 0, rk = rt >= 25 ? 'drop' : rt >= 10 ? 'slow' : 'ok', lb = esc(d._c.label);
     const tag = `<span class="btag${d.band === '5' ? '' : ' b24'}"><i></i>${d.band} GHz</span>`;
-    return `<button class="dr" data-dev="${esc(d.mac)}" aria-label="${lb}, ${d.band} GHz, ${d.sig ? d.sig + ' dBm, ' : ''}${w}. Open in Devices.">
+    const head = grouped && (!i || where(list[i - 1]) !== where(d)) ? `<div class="grp">${d.node ? esc(apName(d)) : D.ap ? 'This access point' : 'This router'}</div>` : '';
+    return `${head}<button class="dr" data-dev="${esc(d.mac)}" aria-label="${lb}, ${d.band} GHz, ${d.sig ? d.sig + ' dBm, ' : ''}${w}. Open in Devices.">
       <span class="nm"><span class="ic">${devIcon(d, 16)}</span><span class="nmt"><b>${lb}</b>${d.me ? '<i class="you">You</i>' : ''}${tag}</span></span>
       ${tag}
       <span class="sg"><span class="bar"><b style="width:${d.sig ? sigPos(d.sig) * 100 : 0}%;background:var(--${k});${d.sig ? '' : 'min-width:0'}"></b></span><span class="n">${d.sig ? `${dbm(d.sig)} <span class="u">dBm</span>` : '—'}</span><span class="w">${d.sig ? SI(k).replace('class="si"', 'class="si" style="width:12px;height:12px"') : ''}${w}</span></span>
@@ -1043,7 +1100,7 @@ function drawRadioDevs() {
       <span class="rt"><span class="dn">${DN}${rate(d.down_bps)}</span><span class="up">${UP}${rate(d.up_bps)}</span></span>
       <span class="ex">${d.tx_bps ? `${Math.round(d.tx_bps / 1e6)} Mbps link · ` : ''}${rt ? rt.toFixed(1) + '% resent' : 'no retries'}</span></button>`; }).join('') || `<span class="note" style="padding:var(--s3) 0">Nothing is connected on ${S.rband === 'all' ? 'Wi-Fi' : S.rband + ' GHz'}.</span>`));
 }
-function drawRadios() { drawRadioBands(); drawRadioCov(); drawRadioDevs(); }
+function drawRadios() { drawRadioBands(); drawRadioCov(); drawRadioAps(); drawRadioDevs(); }
 let seenFlows = null;
 function drawFlows() {
   if (!D.has('flows')) { $('log').innerHTML = `<tr><td colspan="6" class="dim">${esc(D.why('flows'))}</td></tr>`; return; }
@@ -1059,9 +1116,9 @@ function drawFlows() {
 const LG = { f: 'all', q: '', pane: 'day', key: '' };
 const isCrash = e => e.who === 'router' && e.kind === 'crash';
 const FILTERS = [['all', 'All', () => true], ['crash', 'Crashes', e => e.kind === 'crash'], ['warn', 'Warnings', e => e.kind === 'warn'],
-  ['router', () => Box(), e => e.who === 'router' && e.kind !== 'crash'], ['conn', 'Joins and leaves', e => e.kind === 'join' || e.kind === 'leave' || e.kind === 'ip']];
+  ['router', () => Box(), e => e.who === 'router' && e.kind !== 'crash'], ['conn', 'Joins and leaves', e => e.kind === 'join' || e.kind === 'leave' || e.kind === 'ip' || e.kind === 'roam']];
 const KIND = { crash: ['drop', 'Crash', 'red'], warn: ['slow', 'Warning', 'yel'], reboot: ['off', 'Restart', ''], ssh: ['slow', 'SSH', 'red'], fw: ['slow', 'Firmware', 'red'], wan: ['drop', '', ''] };
-const KSR = { join: 'Joined', leave: 'Left', ip: 'Address', wan: 'Outage', ap: 'Access point', lookout: 'Other lookout' };
+const KSR = { join: 'Joined', leave: 'Left', ip: 'Address', wan: 'Outage', ap: 'Access point', lookout: 'Other lookout', roam: 'Moved' };
 // a MAC in an event's text or as its who: the device's name, else the access point's (it left the device list)
 const macName = m => D.byMac[m]?._c?.label || D.nodeByMac?.[m]?.name || null;
 const names = t => String(t).replace(/\b([0-9a-f]{2}:){5}[0-9a-f]{2}\b/gi, m => macName(m.toLowerCase()) || m);
@@ -1287,12 +1344,15 @@ function drawApSettings() {
   const l = D.aps, down = l.filter(n => n.state === 'down').length;
   put('aNote', !l.length ? '' : down ? `${down} of ${l.length} not answering` : plural(l.length, 'access point'));
   $('aIntro').hidden = !!l.length; $('aList').hidden = !l.length;
-  put('aList', l.map(n => { const st = PM.apState(n), w = apWhen(n);
+  put('aList', l.map(n => { const st = PM.apState(n), w = apWhen(n), f = PM.apFeed(n);
     // one the owner named: Rename, Remove. Another lookout working as an access point: listed as found, Name it adds it
     const how = n.ap_id ? (n.mac ? '' : 'By address') : 'Another lookout';
     return `<li${n.state === 'down' ? ' class="quiet"' : ''}><span class="who"><span class="sq">${svgI('ap', 16)}</span><span><span class="dm">${esc(n.name)}</span>`
       + `<small>${subHtml(how, n.ip || (n.why === 'no_address' ? 'address not found' : ''))}${n.mac ? `${how || n.ip || n.why === 'no_address' ? ' · ' : ''}<span class="sen nw">${esc(n.mac)}</span>` : ''}</small>`
-      + `<small class="itx ast">${gl(st.k)}<span>${st.t}${w ? ' · ' + esc(w) : ''}</span></small></span></span>`
+      + (f ? `<small class="itx ast">${gl(f.k)}<span>${esc(f.t)}</span></small>` : `<small class="itx ast">${gl(st.k)}<span>${st.t}${w ? ' · ' + esc(w) : ''}</span></small>`)
+      // its devices: one the owner named by its device (a MAC), not another lookout (that one lists its own), not on an access point
+      + (n.ap_id && n.mac && n.source !== 'lookout' && !D.ap ? `<button class="linkbtn blue apsl" data-aset="${esc(n.ap_id)}">${f ? 'Check or change' : 'Show which devices are on it'}</button>` : '')
+      + '</span></span>'
       + (n.ap_id ? `<span class="pact"><button class="btn2 ghost" data-aren="${esc(n.ap_id)}" aria-label="Rename ${esc(n.name)}">Rename</button><button class="btn2 ghost" data-arem="${esc(n.ap_id)}" aria-label="Remove ${esc(n.name)}">Remove</button></span>`
         : `<span class="pact"><button class="btn2 ghost" data-aname="${esc(n.id)}" aria-label="Name ${esc(n.name)}">Name it</button></span>`) + '</li>'; }).join(''));
   clampTitles($('aList'), '.dm');
@@ -1379,7 +1439,8 @@ async function apRemove(id) {
   const body = n.source === 'lookout' ? 'It stays under Other lookouts, by its own name. Nothing changes on it.' : 'It goes back to the device list. Nothing changes on the access point.';
   if (!await ask({ title: `Remove ${n.name}?`, body, ok: 'Remove', danger: true }))
     return document.querySelector(`#aList [data-arem="${id}"]`)?.focus();
-  try { await call('x', 'ap_remove', { id }); D.aps = D.aps.filter(x => x.ap_id !== id); toast(`${n.name} removed`); drawApSettings(); }
+  try { const r = await call('x', 'ap_remove', { id }); D.aps = D.aps.filter(x => x.ap_id !== id); toast(`${n.name} removed`); drawApSettings();
+    if (r && r.removal) return apsOpen(n, 'removed', r.removal); }
   catch (f) { failed(f, "Couldn't remove it.", { gone: AP_ERR.gone }); }
   $('apAdd').focus();
 }
@@ -1389,10 +1450,75 @@ document.addEventListener('click', e => {
   const r = e.target.closest('#aList [data-aren]'); if (r) return apRename(r.dataset.aren);
   const m = e.target.closest('#aList [data-arem]'); if (m) return apRemove(m.dataset.arem);
   const nm = e.target.closest('#aList [data-aname]'); if (nm) return apNameIt(nm.dataset.aname);
+  const st = e.target.closest('#aList [data-aset]'); if (st) { const n = D.aps.find(x => x.ap_id === st.dataset.aset); if (n) apsOpen(n, n.source === 'ubus' ? 'manage' : 'setup'); return; }
   const sec = e.target.closest('[data-apsec]');
   if (sec) { go('settings'); const c = $(sec.dataset.apsec === 'sPeers' && !$('sPeers').hidden ? 'sPeers' : 'sAps'); c.scrollIntoView({ block: 'start' }); (c.querySelector('h2') || c).setAttribute('tabindex', '-1'); (c.querySelector('h2') || c).focus({ preventScroll: true }); }
 });
 document.addEventListener('keydown', e => { if ((e.key === 'Enter' || e.key === ' ') && e.target.matches && e.target.matches('g[data-apsec]')) { e.preventDefault(); e.target.dispatchEvent(new MouseEvent('click', { bubbles: true })); } });
+/* Show which devices are on it: the router makes a sign-in that can only read the list of connected devices (a
+   background job makes its password's hash, so it may take a few seconds), the owner runs the command it gives on the
+   access point, then Check asks the access point once and says what it answered. modes: setup (the command), manage
+   (one already sharing: check again, the command again, stop), removed (the command that takes the sign-in off it) */
+const apsDlg = $('apsDlg'), APS_COPY = 'Run this once on the access point, over SSH. It adds a sign-in that can only read the list of connected devices. It cannot change settings or read Wi-Fi passwords.';
+const APS_ERR = { setup: 'Run the setup command on it first.', ap_mode: 'Only the main router can do this.', gone: AP_ERR.gone, mac: 'lookout needs its hardware address for this. Remove it and add it again by picking it from the devices.' };
+let apsCur = null;
+const apsRes = (k, t) => { const el = $('apsRes'); el.hidden = !t; el.innerHTML = t ? `<span class="itx">${gl(k)}<span>${esc(t)}</span></span>` : ''; };
+const apsCmd = (t, wait) => { $('apsCmdW').hidden = !t && !wait; $('apsCmd').textContent = t || wait || ''; $('apsCmd').classList.toggle('wait', !t); $('apsCopy').disabled = !t; apsCur.cmd = t || ''; };
+async function apsOpen(n, mode, removal) {
+  if (!apsDlg.showModal) return toast('This browser cannot open the form. Update it to set this up.', 'bad');
+  const id = n.ap_id; apsCur = { id, name: n.name, mode, back: document.querySelector(`#aList [data-aset="${id}"]`) };
+  $('apsStop').hidden = mode !== 'manage'; $('apsAgain').hidden = mode !== 'manage'; $('apsOk').hidden = mode === 'removed'; $('apsOk').textContent = mode === 'manage' ? 'Check again' : 'Check';
+  $('apsX').textContent = mode === 'removed' ? 'Done' : 'Close'; $('apsNext').hidden = mode !== 'setup';
+  apsRes('', ''); apsCmd('');
+  if (mode === 'removed') {
+    $('apsT').textContent = `Take lookout's sign-in off ${n.name}`;
+    $('apsB').textContent = 'lookout no longer asks it for its devices. To remove the sign-in from the access point too, run this on it over SSH.';
+    apsCmd(removal); apsDlg.showModal(); return $('apsCopy').focus();
+  }
+  if (mode === 'manage') {
+    $('apsT').textContent = `Devices on ${n.name}`; $('apsB').textContent = 'lookout asks it for its list of connected devices every few seconds while this page is open.';
+    const f = PM.apFeed(n); apsRes(f.k, f.t); apsDlg.showModal(); return $('apsOk').focus();
+  }
+  $('apsT').textContent = `Show which devices are on ${n.name}`; $('apsB').textContent = APS_COPY;
+  $('apsNext').textContent = 'When it prints “lookout: access point ready”, press Check.';
+  apsDlg.showModal(); return apsSetup();
+}
+async function apsSetup() {
+  const c = apsCur; apsCmd('', 'Making a sign-in for it…'); $('apsOk').disabled = true;
+  try { const r = await call('x', 'ap_setup', { id: c.id }); if (apsCur !== c) return; apsCmd(r.command || ''); $('apsCopy').focus(); }
+  catch (f) { if (apsCur !== c) return; apsCmd(''); apsRes('drop', `Couldn't make it. ${APS_ERR[f && f.code] || say(f) || 'Try again.'}`); }
+  finally { if (apsCur === c) $('apsOk').disabled = false; }
+}
+async function apsCheck() {
+  const c = apsCur, ok = $('apsOk'); ok.disabled = true; apsRes('off', 'Asking it…');
+  try {
+    const r = await call('x', 'ap_check', { id: c.id }), asked = (r && r.asked) || Math.floor(nowS()), t0 = Date.now();
+    // the answer: the poll that began after this Check (nodes[].checked, the start of the round it asked for) has landed; the page refreshes every 2 s
+    while (apsCur === c && Date.now() - t0 < 30000) {
+      await new Promise(res => setTimeout(res, 1000));
+      const n = D.aps.find(x => x.ap_id === c.id);
+      if (n && n.source === 'ubus' && n.checked != null && n.checked >= asked && n.state !== 'unknown') { const f = PM.apFeed(n); apsRes(f.k, f.t); return; }
+    }
+    if (apsCur === c) apsRes('slow', 'No answer yet. lookout keeps asking, and this list shows the result within a minute.');
+  } catch (f) { if (apsCur === c) apsRes('drop', APS_ERR[f && f.code] || say(f) || "That didn't work."); }
+  finally { if (apsCur === c) ok.disabled = false; }
+}
+async function apsStop() {
+  const c = apsCur; if (!c) return;
+  try { const r = await call('x', 'ap_unlink', { id: c.id }); toast(`lookout no longer asks ${c.name} for its devices`); drawApSettings();
+    if (r && r.removal) { apsDlg.close(); apsOpen({ ap_id: c.id, name: c.name }, 'removed', r.removal); } else apsClose(); }
+  catch (f) { apsRes('drop', APS_ERR[f && f.code] || say(f) || "That didn't work."); }
+}
+function apsClose() { if (apsDlg.open) apsDlg.close(); const b = apsCur && apsCur.back; apsCur = null; (b && b.isConnected ? b : $('apAdd'))?.focus(); }
+$('apsX').addEventListener('click', apsClose);
+$('apsOk').addEventListener('click', apsCheck);
+$('apsStop').addEventListener('click', apsStop);
+$('apsAgain').addEventListener('click', () => { const c = apsCur; c.mode = 'setup'; $('apsStop').hidden = $('apsAgain').hidden = true; $('apsOk').textContent = 'Check';
+  $('apsT').textContent = `Set up ${c.name} again`; $('apsB').textContent = APS_COPY + ' Run it again after a firmware upgrade too: the password stays the same.';
+  $('apsNext').textContent = 'When it prints “lookout: access point ready”, press Check.'; $('apsNext').hidden = false; apsRes('', ''); apsSetup(); });
+$('apsCopy').addEventListener('click', () => apsCur && apsCur.cmd && copyText(apsCur.cmd, 'Command copied'));
+apsDlg.addEventListener('cancel', e => { e.preventDefault(); apsClose(); });
+apsDlg.addEventListener('mousedown', e => { if (e.target === apsDlg) apsClose(); });
 // a name cut to its lines gets its whole self as a tooltip; one shown whole gets none (a screen reader would read it twice)
 function clampTitles(root, sel) { root.querySelectorAll(sel).forEach(el => { if (el.scrollHeight > el.clientHeight + 1 || el.scrollWidth > el.clientWidth + 1) el.title = el.textContent; else el.removeAttribute('title'); }); }
 document.addEventListener('click', e => {
@@ -1514,7 +1640,7 @@ function drawBanner() {
   const show = live.filter(h => HB[h.id] !== (h.since || 0)), el = $('hBanner'), ph = peerHint();
   el.hidden = !show.length && !ph;
   put(el, ph + show.map(h => `<div class="inset xr act hb lv-${h.level === 'error' ? 'err' : h.level === 'info' ? 'info' : 'warn'}" role="status">${SI(h.level === 'error' ? 'drop' : h.level === 'info' ? 'ok' : 'slow')}<div><b><span class="sr">${h.level === 'error' ? 'Problem' : 'Note'}: </span>${esc(h.text)}</b></div>
-    <span class="hbb">${h.id === 'ap_down' ? `<button class="btn2 ghost" data-apsec="${PM.apFix(D.nodes)}" data-tip="${esc(h.fix || '')}">Fix</button>` : hview(h) ? `<button class="btn2 ghost" data-go="${hview(h)}" data-tip="${esc(h.fix || '')}">Fix</button>` : hstep(h) ? `<a class="btn2 ghost" href="setup.html#step=${hstep(h)}" data-tip="${esc(h.fix || 'Open the setup step for this')}">Fix</a>` : h.fix ? `<button class="btn2 ghost" data-go="settings" data-tip="${esc(h.fix)}">Fix</button>` : ''}<button class="icbtn" data-hdis="${esc(h.id)}" aria-label="Dismiss"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 6l12 12M18 6 6 18"/></svg></button></span></div>`).join(''));
+    <span class="hbb">${['ap_down', 'ap_feed'].includes(h.id) ? `<button class="btn2 ghost" data-apsec="${h.id === 'ap_down' ? PM.apFix(D.nodes) : 'sAps'}" data-tip="${esc(h.fix || '')}">Fix</button>` : hview(h) ? `<button class="btn2 ghost" data-go="${hview(h)}" data-tip="${esc(h.fix || '')}">Fix</button>` : hstep(h) ? `<a class="btn2 ghost" href="setup.html#step=${hstep(h)}" data-tip="${esc(h.fix || 'Open the setup step for this')}">Fix</a>` : h.fix ? `<button class="btn2 ghost" data-go="settings" data-tip="${esc(h.fix)}">Fix</button>` : ''}<button class="icbtn" data-hdis="${esc(h.id)}" aria-label="Dismiss"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 6l12 12M18 6 6 18"/></svg></button></span></div>`).join(''));
 }
 /* ---------- routes: Home is the bare address (/), every other page has its own (/devices, /settings, ...), so the browser's back and
    forward, the mouse back button and back gestures move between pages. The open device rides in
@@ -1579,7 +1705,7 @@ async function act(kind) {
     } else if ((kind === 'block' && !D.has('block')) || (kind === 'capture' && !D.has('capture'))) {
       return toast(D.why(kind), 'bad');
     } else if (kind === 'block' || kind === 'unblock') {
-      if (kind === 'block' && !await ask({ title: `Block internet for ${d._c.label}?`, body: 'It gets kicked off Wi-Fi and can reconnect, but nothing reaches the internet until you unblock it.', ok: 'Block', danger: true })) return back(kind);
+      if (kind === 'block' && !await ask({ title: `Block internet for ${d._c.label}?`, body: d.node ? 'Nothing reaches the internet until you unblock it. It stays on its access point.' : 'It gets kicked off Wi-Fi and can reconnect, but nothing reaches the internet until you unblock it.', ok: 'Block', danger: true })) return back(kind);
       await call('x', kind, { mac }); (D.byMac[mac] || d).blocked = kind === 'block'; toast(`${d._c.label} ${kind}ed`);
     } else if (kind === 'capture') {
       // no IPv4 address: a router that reads every network captures by MAC; an access point and
@@ -1617,7 +1743,7 @@ document.addEventListener('click', e => {
     S.md = false; drawFilters(); $('main').scrollTop = listTop; record(false); return (document.querySelector('#clist li.sel') || $('q')).focus({ preventScroll: true }); }
   if (t.closest('#fToggle')) { S.fopen = true; drawFilters(); return $('fDone').focus(); }
   if (t.closest('#fDone')) { S.fopen = false; drawFilters(); return $('fToggle').focus(); }
-  if (t.closest('#fReset')) { S.status = { on: true, off: false }; S.bands = {}; S.types = {}; S.nets = {}; drawFilters.h = drawFilters.c = drawFilters.n = ''; drawFilters(); return drawList(); }
+  if (t.closest('#fReset')) { S.status = { on: true, off: false }; S.bands = {}; S.types = {}; S.nets = {}; S.aps = {}; drawFilters.h = drawFilters.c = drawFilters.n = drawFilters.a = ''; drawFilters(); return drawList(); }
   if (t.closest('[data-netall]')) { S.nets = {}; drawFilters.n = ''; drawFilters(); drawList(); return $('q').focus(); }
   const al = t.closest('[data-allow]'); if (al) return allowDomain(al.dataset.allow, true);
   const un = t.closest('[data-unallow]'); if (un) return allowDomain(un.dataset.unallow, false);
@@ -1625,7 +1751,7 @@ document.addEventListener('click', e => {
   if (t.closest('#adUpdate')) { adUpd.at = Date.now(); adUpd.focus = document.activeElement === t.closest('#adUpdate'); drawAdSettings();
     return call('x', 'adblock_update', {}).then(() => toast('Updating the block list'), f => { adUpd.at = 0; drawAdSettings(); failed(f); }); }
   const ap = t.closest('[data-app]'); if (ap) { S.q = $('q').value = ap.dataset.app; go('clients'); const f = visible()[0]; if (f) { S.sel = f.mac; drawList(); drawDetail(); } return toast(`Showing devices that use ${ap.dataset.app}`); }
-  if (t.closest('[data-upf]')) { S.status = { on: true, off: false }; S.bands = { 5: false, 2.4: false, 6: false, wired: false, unknown: false }; S.types = {}; S.nets = {}; drawFilters.h = drawFilters.c = drawFilters.n = ''; return go('clients'); }
+  if (t.closest('[data-upf]')) { S.status = { on: true, off: false }; S.bands = { 5: false, 2.4: false, 6: false, wired: false, unknown: false }; S.types = {}; S.nets = {}; S.aps = {}; drawFilters.h = drawFilters.c = drawFilters.n = drawFilters.a = ''; return go('clients'); }
   const d = t.closest('[data-dev]'); if (d) { if (S.view === 'clients') pick(d.dataset.dev); else go('clients', d.dataset.dev); }
 });
 /* New design, phone: the More sheet. A tap outside closes it and does nothing else; Escape closes it too */
@@ -1646,6 +1772,7 @@ document.addEventListener('change', e => {
   if (t.dataset.band) S.bands[t.dataset.band] = t.checked;
   else if (t.dataset.type) S.types[t.dataset.type] = t.checked;
   else if (t.dataset.net != null) S.nets[t.dataset.net] = t.checked;
+  else if (t.dataset.apf) S.aps[t.dataset.apf] = t.checked;
   else if (t.dataset.status) S.status[t.dataset.status] = t.checked;
   else return;
   drawFilters(); drawList();

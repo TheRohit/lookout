@@ -110,6 +110,7 @@ ACTIONS = {
     'chan_set': {'band': band, 'ch?': num, 'width?': num, 'restore?': boolean},
     'peer_confirm': {'id': peer_id, 'addr': ip4, 'on': boolean, 'url?': peer_url, 'replace?': ip4},
     'ap_add': {'name': ap_name, 'mac?': mac, 'addr?': ip4}, 'ap_rename': {'id': ap_id, 'name': ap_name}, 'ap_remove': {'id': ap_id},
+    'ap_setup': {'id': ap_id}, 'ap_check': {'id': ap_id}, 'ap_unlink': {'id': ap_id},
 }
 
 def validate(action, args):

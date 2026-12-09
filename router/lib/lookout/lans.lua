@@ -88,7 +88,8 @@ function M.find(nets, ip)
 end
 
 function M.wifi_segment(L, ifname, mac)
-  for _, r in ipairs(L.rad or {}) do
+  -- (ifname nil: a station of another access point, whose interfaces are not this router's)
+  for _, r in ipairs(ifname and L.rad or {}) do
     for _, b in ipairs(r.bss or {}) do if b.ifname == ifname and b.segment then return b.segment end end
   end
   return (L.netof and L.netof[mac]) or "lan"

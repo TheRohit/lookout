@@ -269,6 +269,10 @@ local OPS = {
   -- Settings › Access points: name a device as an access point, rename one, take one off the list
   ap_add = { method = "POST", action = "ap_add" }, ap_rename = { method = "POST", action = "ap_rename" },
   ap_remove = { method = "POST", action = "ap_remove" },
+  -- ... and let one share which devices are on it: make its sign-in (the command to run on it),
+  -- check it, stop it (apfeed.lua)
+  ap_setup = { method = "POST", action = "ap_setup" }, ap_check = { method = "POST", action = "ap_check" },
+  ap_unlink = { method = "POST", action = "ap_unlink" },
 }
 
 ------------------------------------------------------------------ routes

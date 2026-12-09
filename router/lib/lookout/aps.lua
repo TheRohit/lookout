@@ -815,12 +815,16 @@ end
 -- -> { password, hash } | nil, why: a 128-bit password (32 hex digits) and its hash with a
 -- 16-character salt, from 32 bytes of the kernel's /dev/urandom read here (nothing a caller
 -- hands in, no math.random); no random source, no sign-in
-function M.credentials()
+-- pw: the password this access point already has (32 hex digits), kept so that showing the command
+-- again never breaks a sign-in that works; a new salt either way
+function M.credentials(pw)
   local f = io.open("/dev/urandom", "rb")
   if not f then return nil, "no random source" end
   local rand = f:read(32); f:close()
   if type(rand) ~= "string" or #rand ~= 32 then return nil, "no random source" end
-  local pw = rand:sub(1, 16):gsub(".", function(ch) return string.format("%02x", ch:byte()) end)
+  if not (type(pw) == "string" and pw:match("^%x+$") and #pw == 32) then
+    pw = rand:sub(1, 16):gsub(".", function(ch) return string.format("%02x", ch:byte()) end)
+  end
   local salt = rand:sub(17, 32):gsub(".", function(ch) local x = ch:byte() % 64; return B64:sub(x + 1, x + 1) end)
   return { password = pw, hash = M.crypt_sha256(pw, salt, M.ROUNDS) }
 end
@@ -880,15 +884,15 @@ end
 function M.id_ok(s) return type(s) == "string" and s:match("^[%w][%w_%-]*$") ~= nil and #s <= 32 end
 function M.dir_ok(p) return type(p) == "string" and p:match("^/[%w%._/%-]*$") ~= nil and not p:find("..", 1, true) end
 
--- an access point removed from the list: its document, cache (with its session) and password
--- go. run = the helper's run directory (files in <run>/ap/), pass_dir = where its password is
+-- an access point removed from the list: its document, cache (with its session), its first-answer
+-- marker (.ever) and password go. run = the helper's run directory (files in <run>/ap/), pass_dir = where its password is
 -- (default /etc/lookout). -> the paths that were there and are gone | nil, why
 function M.forget(id, run, pass_dir)
   pass_dir = pass_dir or "/etc/lookout"
   if not M.id_ok(id) or not M.dir_ok(run) or not M.dir_ok(pass_dir) then return nil, "bad id or directory" end
   local base = run:gsub("/+$", "") .. "/ap/" .. id
   local gone = {}
-  for _, p in ipairs({ base .. ".json", base .. ".json.tmp", base .. ".session", base .. ".session.tmp",
+  for _, p in ipairs({ base .. ".json", base .. ".json.tmp", base .. ".session", base .. ".session.tmp", base .. ".ever",
                        pass_dir:gsub("/+$", "") .. "/ap-" .. id .. ".pass" }) do
     if os.remove(p) then gone[#gone + 1] = p end
   end

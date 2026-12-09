@@ -237,7 +237,7 @@
 [data-redesign] #cardAp .apn b{font-weight:500; line-height:18px; overflow:hidden; text-overflow:ellipsis; white-space:nowrap}
 [data-redesign] #cardAp small{color:var(--t3); font-size:var(--fs-cap, 12px); line-height:16px}
 [data-redesign] #cardAp .apn small{overflow:hidden; text-overflow:ellipsis}
-[data-redesign] #cardAp .aps{display:grid; gap:4px; justify-items:end; text-align:right; flex:none; line-height:18px}
+[data-redesign] #cardAp .aps{display:grid; gap:4px; justify-items:end; text-align:right; flex:0 1 auto; min-width:0; max-width:55%; line-height:18px}   /* a long state ("Answers over HTTPS only") wraps; the address keeps its room */
 /* the device page: marking it as an access point is a quiet line under the actions, not another button */
 [data-redesign] #detail .apmk{margin:-8px 0 0; padding:0 20px 8px; color:var(--t3); font-size:var(--fs-cap, 12px); line-height:18px}
 [data-redesign] #detail .apmk .linkbtn{color:var(--blue); font-size:inherit; line-height:inherit; padding:0; min-height:32px; height:auto; display:inline-flex; align-items:center; vertical-align:middle}
@@ -264,3 +264,40 @@
 [data-redesign] #apDlg select.field{appearance:auto; padding:0 8px}
 [data-redesign] #apDlg .field[aria-invalid="true"]{border-color:var(--red)}
 [data-redesign] #apDlg #apErr{margin:0}
+/* Settings › Access points: "Show which devices are on it" under a row's state, and its dialog (the command to run,
+   Copy beside it, what Check heard back) */
+[data-redesign] #sAps .rows .apsl{color:var(--blue); font-size:var(--fs-cap, 12px); line-height:16px; min-height:28px; width:max-content; max-width:100%; text-align:left}
+@media (max-width:760px){ [data-redesign] #sAps .rows .apsl{min-height:36px} }
+[data-redesign] #apsDlg{width:min(560px,calc(100vw - 32px)); --ok:var(--green); --slow:var(--yellow); --drop:var(--red); --off:#A1A1AA}
+:root[data-redesign][data-theme="dark"] #apsDlg{--off:#525252}
+[data-redesign] #apsDlg .apcmd{display:grid; grid-template-columns:minmax(0,1fr) auto; gap:8px; align-items:start}
+[data-redesign] #apsDlg pre{margin:0; padding:8px 12px; border-radius:8px; background:var(--soft); box-shadow:inset 0 0 0 1px var(--line); font:12px/18px var(--mono, ui-monospace, SFMono-Regular, Menlo, monospace); color:var(--t1); white-space:pre-wrap; overflow-wrap:anywhere; max-height:128px; overflow:auto; user-select:all}
+[data-redesign] #apsDlg pre.wait{color:var(--t2); font:inherit; line-height:18px; user-select:none}
+[data-redesign] #apsDlg .apcmd .btn{height:32px; min-width:0}
+[data-redesign] #apsDlg .apsres{color:var(--t1); line-height:18px}
+[data-redesign] #apsDlg .si{width:14px; height:14px; display:block; flex:none}
+[data-redesign] #apsDlg .sr{position:absolute; width:1px; height:1px; overflow:hidden; clip-path:inset(50%); white-space:nowrap}
+[data-redesign] #apsDlg .itx{display:flex; align-items:flex-start} [data-redesign] #apsDlg .itx > .gl{display:inline-flex; flex:none; margin:2px 6px 0 0} [data-redesign] #apsDlg .itx > span{min-width:0}
+[data-redesign] #apsDlg .dlgb{flex-wrap:wrap; align-items:center}
+[data-redesign] #apsDlg .dlgb .grow{flex:1}
+[data-redesign] #apsDlg .dlgb .btn{min-width:0}
+/* Wi-Fi: the access points that share their devices, each one's radios with the devices on each */
+[data-redesign] #v-radios .a-aps{grid-column:1 / -1}
+[data-redesign] #v-radios .apgrid{display:grid; grid-template-columns:repeat(auto-fill,minmax(min(300px,100%),1fr)); gap:var(--s5) var(--s6, 32px)}
+[data-redesign] #v-radios .apb{display:grid; gap:var(--s3); align-content:start; min-width:0}
+[data-redesign] #v-radios .aph{display:flex; align-items:center; gap:12px; min-width:0}
+[data-redesign] #v-radios .aph .sq{width:32px; height:32px; border-radius:8px; background:var(--inset); display:grid; place-items:center; color:var(--t2); flex:none}
+[data-redesign] #v-radios .aph .apn{display:grid; gap:4px; min-width:0}
+[data-redesign] #v-radios .aph .apn b{font-weight:600; line-height:18px; overflow:hidden; text-overflow:ellipsis; white-space:nowrap}
+[data-redesign] #v-radios .aph small{color:var(--t2); font-size:var(--fs-cap, 12px); line-height:16px}
+[data-redesign] #v-radios .apr{display:grid; gap:var(--s2); border-top:1px solid var(--hair); padding-top:var(--s3); min-width:0}
+[data-redesign] #v-radios .apr > .k{display:flex; justify-content:space-between; align-items:baseline; gap:var(--s3); line-height:18px; min-width:0}
+[data-redesign] #v-radios .apr > .k b{font-weight:600}
+[data-redesign] #v-radios .apr .note{white-space:nowrap}
+[data-redesign] #v-radios .busy{display:grid; grid-template-columns:minmax(0,1fr) auto; gap:var(--s3); align-items:center; border-radius:6px}
+[data-redesign] #v-radios .busy .bar{height:6px; border-radius:999px; background:var(--track)}
+[data-redesign] #v-radios .busy .bar b{display:block; height:100%; border-radius:999px}
+[data-redesign] #v-radios .busy .bk{font-size:var(--fs-cap, 12px); line-height:16px; color:var(--t2); white-space:nowrap; font-variant-numeric:tabular-nums}
+[data-redesign] #v-radios .apb > .note,[data-redesign] #v-radios .apr > .note{margin:0; color:var(--t3)}
+[data-redesign] #v-radios .dtab .grp{display:block; font-size:var(--fs-cap, 12px); line-height:16px; font-weight:600; color:var(--t2); padding:var(--s4) 0 var(--s2); border-top:1px solid var(--hair)}
+[data-redesign] #v-radios .dtab .hd + .grp{border-top:0; padding-top:0}

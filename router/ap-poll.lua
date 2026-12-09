@@ -37,7 +37,7 @@ local fs = require "nixio.fs"
 local jsonc = require "luci.jsonc"
 local A = require "lookout.aps"
 
-local CONNECT, PER_AP, LIMIT, MAX_APS = 2, 4, 10, 8
+local CONNECT, PER_AP, LIMIT, MAX_APS = 2, 6, 10, 8
 local MAX_READ = A.MAX_ANSWER + 8192   -- the answer and its head
 local band = nixio.bit.band
 local IN, OUT = nixio.poll_flags("in", "hup", "err"), nixio.poll_flags("out", "hup", "err")
@@ -235,15 +235,21 @@ while true do
 end
 
 for _, st in ipairs(list) do
-  local doc, cache = st.conv:result()
-  doc.id, doc.latency_ms = st.ap.id, st.ms
-  doc.t, doc.up = doc.t or os.time(), doc.up or now()
-  if doc.state ~= "ok" then
-    -- what this file said before (written here, owner root, in the run directory)
-    doc = A.carry(doc, jsonc.parse(readf(outdir .. "/" .. st.ap.id .. ".json", A.MAX_ANSWER) or ""))
+  -- Stop or Remove ran while this round was out (the password file is gone): nothing is written
+  -- for it, so its answer and session do not come back after they were deleted
+  if not fs.lstat(pass_dir .. "/ap-" .. st.ap.id .. ".pass") then
+    io.write(st.ap.id, " gone\n")
+  else
+    local doc, cache = st.conv:result()
+    doc.id, doc.latency_ms = st.ap.id, st.ms
+    doc.t, doc.up = doc.t or os.time(), doc.up or now()
+    if doc.state ~= "ok" then
+      -- what this file said before (written here, owner root, in the run directory)
+      doc = A.carry(doc, jsonc.parse(readf(outdir .. "/" .. st.ap.id .. ".json", A.MAX_ANSWER) or ""))
+    end
+    writef(outdir .. "/" .. st.ap.id .. ".json", jsonc.stringify(doc) or "{}")
+    writef(outdir .. "/" .. st.ap.id .. ".session", jsonc.stringify(cache) or "{}", true)
+    io.write(st.ap.id, " ", doc.state, "\n")
   end
-  writef(outdir .. "/" .. st.ap.id .. ".json", jsonc.stringify(doc) or "{}")
-  writef(outdir .. "/" .. st.ap.id .. ".session", jsonc.stringify(cache) or "{}", true)
-  io.write(st.ap.id, " ", doc.state, "\n")
 end
 os.exit(0)

@@ -109,6 +109,7 @@ local RT   = require "lookout.analytics.router"
 local SW   = require "lookout.analytics.sweep"
 local PE   = require "lookout.peers"
 local NODES = require "lookout.nodes"
+local APF  = require "lookout.apfeed"
 local N    = require "lookout.normalize"
 local DOC  = require "lookout.doctor"
 local CAPS = require "lookout.caps"
@@ -199,6 +200,7 @@ RT.init(L)
 SW.init(L)
 PE.init(L)
 NODES.init(L)   -- the access points the owner named (Settings › Access points): up or down, latency
+APF.init(L)     -- ... and the ones that share their station lists: asked in the background, merged with this router's
 
 ---------------------------------------------------------------- one cycle
 local function tail_step(t, devs)
@@ -378,13 +380,13 @@ local function step()
     if not L.isp_peer or AP then L.isp_peer = first_hop() or L.isp_peer end
     if tickn % 30 == 1 then pcall(G.sethome, NP:topology().wan) end
   end
-  local mac2ip, ip2mac = {}, {}
+  local mac2ip, ip2mac, mac2dev = {}, {}, {}
   local nets, netof, per, other = EVERY and L.lans, {}, {}, {}
   for _, n in ipairs(HN:neighbours({ family = 4 }) or {}) do
     -- access point: an entry the kernel could not confirm (the device did not answer there:
     -- it left, or has another address now) is not its address; the sweep's own memory keeps
     -- the address of a device that is still here. A router's reading stays as it was.
-    if n.ifname == cfg.lan and n.ip:match(LAN4) and not (AP and n.state == "incomplete") then mac2ip[n.mac] = n.ip; ip2mac[n.ip] = n.mac
+    if n.ifname == cfg.lan and n.ip:match(LAN4) and not (AP and n.state == "incomplete") then mac2ip[n.mac] = n.ip; ip2mac[n.ip] = n.mac; mac2dev[n.mac] = n.ifname
     elseif nets then
       -- another network this router serves (a guest bridge, a VLAN): an entry the kernel
       -- confirmed, inside that network's subnet (taken after the main LAN's, below)
@@ -402,7 +404,7 @@ local function step()
         local n, g = e[1], e[2]
         if (pass == 2 or was[n.mac] == g.id) and not mac2ip[n.mac] and not ip2mac[n.ip] and (per[g] or 0) < LANS.PER_NET then
           per[g] = (per[g] or 0) + 1
-          mac2ip[n.mac] = n.ip; ip2mac[n.ip] = n.mac; netof[n.mac] = g.id
+          mac2ip[n.mac] = n.ip; ip2mac[n.ip] = n.mac; netof[n.mac] = g.id; mac2dev[n.mac] = n.ifname
         end
       end
     end
@@ -422,7 +424,7 @@ local function step()
     end
     L.held4 = held
   end
-  L.mac2ip, L.ip2mac = mac2ip, ip2mac
+  L.mac2ip, L.ip2mac, L.mac2dev = mac2ip, ip2mac, mac2dev
   -- the network each device on another network is on (normalize.lua: devices[].segment)
   if nets then L.netof = netof end
   -- bridge forwarding table (hosts_fdb): which port each MAC sits behind; tells wired hosts from
@@ -578,6 +580,8 @@ local function step()
   -- the access points the owner named: one ping each when due, in the background (nodes.lua)
   local lk_ = PE.list(t)   -- (once a tick: the pings and the state document see the same list)
   do local ok, err = pcall(function() NODES.tick(t, live_, lk_) end); if not ok then io.stderr:write("lookout: access points: " .. tostring(err) .. "\n") end end
+  -- the connected ones: a poll of their station lists when due, in the background (apfeed.lua, ap-poll.lua)
+  do local ok, err = pcall(function() APF.tick(t, live_, NODES.ubus_list(lk_)) end); if not ok then io.stderr:write("lookout: access point lists: " .. tostring(err) .. "\n") end end
   -- every 2 min (30 s while watched); every 15 s while the internet looks down, to time the outage
   if t - lastping >= I.pingevery(live_) then lastping = t
     lat.cf = NP:ping("1.1.1.1"); lat.g = NP:ping("8.8.8.8"); if L.isp_peer then lat.isp = NP:ping(L.isp_peer) end
@@ -585,6 +589,8 @@ local function step()
   end
 
   live.wanup = up_bps
+  -- the stations of the connected access points join this router's own, one owner each (apfeed.lua)
+  do local ok, m = pcall(APF.merge, nil, st, { mac2ip = mac2ip, now = t }); if ok then st = m else io.stderr:write("lookout: access point lists: " .. tostring(m) .. "\n") end end
   local devs, offline, apps, retryhist = DV.step(t, dt, st)
   local cpu_pct, up_s = RT.step(st, ctot, cidle, mt, ma, smp.uptime)
 

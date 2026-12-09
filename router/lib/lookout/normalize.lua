@@ -106,8 +106,8 @@ local function own_segment(L, topo)
 end
 
 local function wifi_device(L, d, perdom)
-  return {
-    mac = d.mac, ip4 = d.ip, ip6 = ip6_of(L, d.key or d.ip), host = d.host, name = d.name, segment = bss_segment(L, d.ifname, d.mac),
+  local e = {
+    mac = d.mac, ip4 = d.ip, ip6 = ip6_of(L, d.key or d.ip), host = d.host, name = d.name, segment = bss_segment(L, not d.node and d.ifname or nil, d.mac),
     first_seen = d.first, blocked = d.blocked,
     link = { type = "wifi", radio = d.radio, ifname = d.ifname, ssid = nz(d.ssid), band = bandstr(d.band), channel = d.channel,
              signal_dbm = d.sig, tx_rate_bps = d.ltx_bps or bps(d.link_tx), rx_rate_bps = d.lrx_bps or bps(d.link_rx),
@@ -117,7 +117,20 @@ local function wifi_device(L, d, perdom)
     dns = { domains = perdom and d.doms or nil, apps = d.apps, blocked_today = d.blk },
     flows = d.flows, using = using_of(d.using), mdns = mdns(d.md), app_bytes = dev_app_bytes(L, d.mac),
   }
+  -- (set after: this router's own stations keep their key order, byte for byte)
+  if d.node then
+    -- a station of another access point (apfeed.lua): which one, how old its answer is; rates from
+    -- this router's connection counters (devices.lua), none when they are not usable
+    e.link.node, e.link.age_s = d.node, d.age_s
+    if d.held then e.link.held, e.link.retry_pct = true, nil end
+    e.rate_src = d.rsrc
+    if not d.rsrc then e.down_bps, e.up_bps = nil, nil end
+  end
+  local roams = require("lookout.apfeed").roams(d.mac)
+  if roams and #roams > 0 then e.roams = roams end
+  return e
 end
+M.wifi_device = wifi_device   -- for the unit tests
 
 -- the bridge port a MAC sits behind, when it is a wired port (hosts_fdb); nil otherwise
 local function wired_port(L, x, mac)
@@ -155,7 +168,10 @@ local function other_devices(L, x, perdom, MD)
   for mac in pairs(L.mac2ip or {}) do
     if not st[mac] and mac ~= up.mac and still(mac) then
       ports[mac] = wired_port(L, x, mac)
-      if ports[mac] or not (L.P.seen and L.P.seen[mac]) then macs[#macs + 1] = mac end
+      -- (seen on an access point that no longer shares its devices: listed from the neighbour table;
+      -- one whose list is good and lacks it, it left)
+      local on_ap = L.apseen and L.apseen[mac]
+      if ports[mac] or not (L.P.seen and L.P.seen[mac]) or (on_ap and not require("lookout.apfeed").feed_ok(on_ap)) then macs[#macs + 1] = mac end
     end
   end
   -- a router that reads every network it serves (lans.lua): devices seen with IPv6 addresses only
@@ -316,7 +332,7 @@ function M.build(L, x)
 
   -- radios (copies: the probe's list is reused between refreshes)
   local nsta = {}
-  for _, d in ipairs(x.devs) do if d.ifname then nsta[d.ifname] = (nsta[d.ifname] or 0) + 1 end end
+  for _, d in ipairs(x.devs) do if d.ifname and not d.node then nsta[d.ifname] = (nsta[d.ifname] or 0) + 1 end end
   local radios = {}
   for _, r in ipairs(L.rad or {}) do
     local bss = {}
@@ -326,6 +342,8 @@ function M.build(L, x)
     radios[#radios + 1] = { id = r.id, phy = r.phy, band = r.band, channel = r.channel, freq_mhz = r.freq_mhz, width_mhz = r.width_mhz,
                             txpower_dbm = r.txpower_dbm, noise_dbm = r.noise_dbm, standard = r.standard, bss = bss }
   end
+  -- the connected access points' radios (apfeed.lua), after this router's: node says whose
+  if x.nodes then for _, r in ipairs(require("lookout.apfeed").radios(x.stations)) do radios[#radios + 1] = r end end
 
   -- devices: Wi-Fi stations, then other LAN hosts
   local devices = {}
@@ -407,7 +425,14 @@ function M.build(L, x)
   if x.lookouts and type(x.lookouts_unlisted) == "table" and #x.lookouts_unlisted > 0 then doc.lookouts_unlisted = x.lookouts_unlisted end
   if x.lookouts and type(x.lookouts_missing) == "table" and #x.lookouts_missing > 0 then doc.lookouts_missing = x.lookouts_missing end
   -- this box and the access points (nodes.lua); those leave the device list
-  if x.nodes then require("lookout.nodes").attach(doc, x.nodes) end
+  if x.nodes then
+    require("lookout.nodes").attach(doc, x.nodes)
+    -- whether this box can ask access points for their station lists (only a router does)
+    local c = {}
+    for k, v in pairs(doc.caps or {}) do c[k] = v end
+    c.aps = cfg.topology == "ap" and { ok = false, why = "ap_mode" } or { ok = true }
+    doc.caps = c
+  end
   -- per-app bytes today, measured from connection byte deltas; only while caps.flow_bytes.ok
   -- (otherwise app figures are the estimated ones: lookups and open connections)
   if flow_bytes_ok(L) then doc.app_bytes = topbytes(Days.DAY.ab, 20) or {} end

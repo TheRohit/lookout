@@ -644,6 +644,7 @@ dialog::backdrop{background:var(--shade)}
           <div class="ph"><b>Filters</b><span class="r"><button class="linkbtn blue" id="fReset">Reset</button><button class="btn" id="fDone">Done</button></span></div>
           <div class="fgroup"><h4>Status</h4><label><input type="checkbox" data-status="on" checked>Online <span id="fOn"></span></label><label><input type="checkbox" data-status="off">Offline, last 24 h <span id="fOff"></span></label></div>
           <div class="fgroup" hidden><h4>Network</h4><div id="fNet"></div></div>
+          <div class="fgroup" hidden><h4>Access point</h4><div id="fAp"></div></div>
           <div class="fgroup"><h4>Connection</h4><div id="fConn"></div></div>
           <div class="fgroup"><h4>Device type</h4><div id="fType"></div></div>
         </div>
@@ -666,6 +667,7 @@ dialog::backdrop{background:var(--shade)}
       <section class="view nv" id="v-radios" aria-label="Wi-Fi radios"><div class="col fw">
         <div id="rBands"></div>
         <div class="card2 a-cov" id="rCov"></div>
+        <div class="card2 a-aps" id="rAps" hidden></div>
         <div class="card2 a-dev">
           <div class="th"><h2>Devices on Wi-Fi</h2><div class="chips" id="rChips" role="group" aria-label="Band"></div></div>
           <div class="dtab" id="rDevs"></div>
@@ -759,7 +761,7 @@ dialog::backdrop{background:var(--shade)}
           </div>
           <div class="card2 grow" id="sAps">
             <div class="th"><h2>Access points</h2><span class="note" id="aNote"></span></div>
-            <p class="pintro" id="aIntro">Name the access points on your network to see on Home whether each one is answering, and get a note in Logs when one stops. Any brand works: lookout only pings them and changes nothing on them.</p>
+            <p class="pintro" id="aIntro">Name the access points on your network to see on Home whether each one is answering, and get a note in Logs when one stops. Any brand works: lookout only pings them and changes nothing on them. On one that runs OpenWrt, lookout can also show which devices are on it.</p>
             <ul class="rows" id="aList" hidden></ul>
             <div class="aadd"><button class="btn2 ghost" id="apAdd">Add access point</button></div>
           </div>
@@ -834,6 +836,17 @@ dialog::backdrop{background:var(--shade)}
     <p class="red small" id="apErr" role="alert" hidden></p>
     <div class="dlgb"><button class="btn" type="button" id="apX">Cancel</button><button class="btn pri" type="submit" id="apOk">Add</button></div>
   </form>
+</dialog>
+
+<dialog id="apsDlg" aria-labelledby="apsT" aria-describedby="apsB">
+  <div class="card dlgc">
+    <h2 id="apsT"></h2>
+    <p class="muted" id="apsB"></p>
+    <div class="apcmd" id="apsCmdW" hidden><pre id="apsCmd" tabindex="0" aria-label="Command"></pre><button class="btn" type="button" id="apsCopy">Copy</button></div>
+    <p class="small muted" id="apsNext" hidden></p>
+    <p class="small apsres" id="apsRes" role="status" aria-live="polite" hidden></p>
+    <div class="dlgb"><button class="btn dng" type="button" id="apsStop" hidden>Stop showing its devices</button><button class="btn" type="button" id="apsAgain" hidden>Set up again</button><span class="grow"></span><button class="btn" type="button" id="apsX">Close</button><button class="btn pri" type="button" id="apsOk">Check</button></div>
+  </div>
 </dialog>
 
 <script src="icons.js"></script><!-- brand logos; apps and providers without one get coloured initials -->

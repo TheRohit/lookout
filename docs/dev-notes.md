@@ -896,8 +896,7 @@ come later and can sit on top (the id below is the handle to pair with).
 ### Stock access points over ubus (`aps.lua`, `ap-poll.lua`; Round C core)
 
 The library and the helper of "connect an access point" (plan `plan-multi-ap.md`, layer 3 and
-"Revisions after outside review"). Nothing calls them yet: the collector, `nodes[]`, `config ap`
-and the page come with the integration round, after Round B.
+"Revisions after outside review"). The collector side is `apfeed.lua` (next section).
 
 - **Transport.** `POST /ubus` (uhttpd-mod-ubus, legacy answers `"result": [status, data]`),
   HTTP/1.0, one connection per request. A read-only rpcd login (`USER` `lookout`, ACL
@@ -961,11 +960,12 @@ and the page come with the integration round, after Round B.
   `seen_at` > last_ok + `JITTER`; an AP without iwinfo has only `seen_at`): then it moved.
 - **Helper** (`ap-poll.lua <job.json>`, job = `{ run, pass_dir?, deadline_s?,
   session_timeout?, aps = { { id, addr, port?, mac, dev?, user? } }, neigh = { addr = mac } }`).
-  All APs at once in one `nixio.poll` loop: 2 s to connect, 4 s per AP for the whole
-  conversation, the job's deadline (default 5 s, at most 10) for the run, all on
+  All APs at once in one `nixio.poll` loop: 2 s to connect, 6 s per AP for the whole
+  conversation, the job's deadline (default 7 s, at most 10; apfeed sends 8) for the run, all on
   `/proc/uptime` (a wall-clock step moves no deadline; unreadable mid-run, the round ends:
   APs already done keep their result, the rest are `down`, every file is still written). At
-  most 8 APs.
+  most 8 APs. One whose password file is gone by the end of the run (Stop or Remove meanwhile)
+  gets nothing written (`<id> gone` on stdout), so its files do not come back.
   Password from `<pass_dir>/ap-<id>.pass` (default `/etc/lookout`), only when a sign-in is due,
   and only from a regular file (lstat: no symlink) owned by uid 0 with mode 600 or 400; the
   opened file must be the checked one (same dev + inode). Before every connection that carries
@@ -1006,6 +1006,92 @@ and the page come with the integration round, after Round B.
   answer (`tests/fixtures/aps/`, shapes from upstream source). **Not verified**: a real AP
   (utilization non-zero per driver, assoclist on an MLD interface, counter reset on
   reassociation, `network.wireless status` carrying keys), the helper's cost on a slow router.
+
+### Access points that share their devices (`apfeed.lua`; Round C integration)
+
+What calls `aps.lua` and `ap-poll.lua`: a named access point (`config ap`, nodes.lua) set up from
+Settings › Access points gets `option source 'ubus'`, `user`, `port`, and the collector asks it
+for its radios and stations. Plain test coverage: `tests/unit/apfeed_test.lua`.
+
+- **Setup.** `op=ap_setup { id }` (commands spec `queue`, `background = "ap_setup"`: the
+  `$5$` hash is seconds of pure Lua on a slow router, so it runs in command-job.lua, never in
+  the API request; the page polls `op=result`). It writes the password to
+  `<pass_dir>/ap-<id>.pass` (default `/etc/lookout`, dir made with umask 077,
+  `sys.writef_private`: mode 600, root) and answers `{ user, command }` (`aps.setup_command`);
+  the settings are not touched. A password already there is kept (a new salt only): the command
+  shown again never breaks a working sign-in, and run after a firmware upgrade it mends one; the
+  session file goes only with a new password, written under the nodes lock after the section is
+  looked up again (a Remove that ran while the hash was made: `gone`, no password left behind).
+  `op=ap_check { id }` needs that
+  file (else 400 `setup`), sets `source 'ubus'` (with `user` default `lookout`, `port` default
+  80), drops `<run>/ap/<id>.check` (due at once) and touches reload; the page waits for the
+  node's `checked` >= `asked` (`checked`: the wall-clock start of the round that consumed the
+  marker; the marker is read only between rounds, so a round already out never counts). `op=ap_unlink` sets `source 'none'`, drops user/port and
+  `aps.forget`s (document, session, password); `op=ap_remove` forgets too. Both answer
+  `removal` (`aps.removal_command`) when there was a sign-in. All three refuse on an access
+  point's own lookout (`ap_mode`).
+- **When.** `apfeed.tick(t, live, nodes.ubus_list(lookouts))` each cycle: one background
+  `ap-poll.lua` run (`apfeed.cmd`, never waited for) for every access point that is due:
+  every 10 s while the dashboard is open (`EVERY`), 60 s otherwise (`IDLE`;
+  `option ap_poll_idle '0'` in `config lookout`: not at all while nobody looks; no Settings
+  switch), after a failure 10, 30, 60, 120 s then 300 s (`BACKOFF`, `SLOWEST`). On the uptime
+  clock. A run not finished in `ROUND_S` (20 s) is given up: each of its access points counts
+  as `down` (with `aps.carry` of its last answer). A document is this round's when its `up`
+  (the helper's uptime) is at least the round's start on the collector's uptime (wall time is
+  not compared: an NTP step changes nothing) and it is not the one read last. One the helper
+  did not write (it crashed, ran out of memory or /tmp) is this router's failure: `down` with
+  `code = "helper"`, carried like a missed answer, `stale` with `why: "helper"` on the node.
+  One not asked (no address, or `ap_poll_idle '0'` while nobody looks) keeps its last answer
+  for `aps.GRACE`, then reads as `down` with `code = "not_asked"` (`stale`, `why: "not_asked"`)
+  and its devices are held as for one that stopped answering. An id no longer listed loses its
+  state and its files (`json`, `session`, `ever`, `check`).
+- **Who is asked.** Only on a router (`topology ~= "ap"`), not in replay or one-shot runs.
+  `ubus_list` leaves out an access point without a MAC and one a confirmed lookout stands for
+  (one source per node: a lookout node is never polled over ubus). The job's `neigh` evidence
+  is the address only when nodes.lua found it in the neighbour table or the leases.
+- **The merge** (`apfeed.merge(up, st, { mac2ip, now })`, before `devices.step`): this
+  router's radios are node `"self"`; every claim of a MAC goes through `aps.owners`. At most
+  `MAX_STATIONS` (512) remote stations are taken in all, in MAC order per access point. A remote
+  station gets `node`, `node_name`, `radio = "<apid>:<phy>"`, `age_s` (the answer's age, router
+  uptime). `link.node` absent = this box, so this router's own stations (and the golden files)
+  stay byte for byte; apfeed returns `st` untouched while no access point is connected.
+  Remote radios follow this router's in `radios[]` (`node`, `busy_pct`, `bss[].stations`
+  counted from the merge); this router's station counts count only its own. WDS stations are
+  the access point's `uplink`, never devices (`nodes[].uplink` on the repeater). The WDS
+  station's MAC is the repeater's radio MAC, not the LAN MAC it is named by: the same MAC is
+  taken first, else the one uplink within 8 of it in the last octet with the locally
+  administered bit ignored (`nodes.near_mac`; two that close: none). Not checked on hardware;
+  vendors derive radio MACs differently.
+- **Rates.** A remote station's byte counters arrive every 10 to 60 s, so rates come from this
+  router's connection counters (`L.flowrate`, `rate_src: "flows"`; else nlbwmon), like a device
+  behind a switch; never from the access point's counters. Retries from its packet counter
+  deltas (decay 0.9).
+- **Held.** A device whose access point stopped answering, or is no longer ours to read (auth,
+  unsupported, ...), stays a Wi-Fi device of it with `held: true`, no signal, rates or retries,
+  for `HOLD_S` (30 min) after it was last claimed, while it still has an address on this router
+  ("link unknown" on the page). No leave event when a held device goes. A remote station with
+  no address on this router is listed while it is there, but gets no history (P.seen, P.dev,
+  day files, minute buckets), no events and no offline entry: an access point could list any
+  MAC. `L.apseen[mac]` holds the access point it was last seen on (normalize lists it from the
+  neighbour table again only while that one's list is not good: `apfeed.feed_ok`); it goes
+  when the device is neither listed nor in the offline list.
+- **Roams.** An owner change between two merges: in RAM only, the last 20 per device (512
+  devices), `devices[].roams` `[ts, from, to, band, signal_dbm]`; event kind `roam` ("Moved
+  from X to Y.") at most once a device every 5 min (that limit's entries go after 5 min). Round D builds on these.
+- **nodes[].** `nodes.ubus_state(ping, feed)`: the poll's state when it says more than the ping
+  (`auth`, `unsupported`, `https_only`, `moved`, `invalid`, `ok`, `setup`); no HTTP answer: `down` if
+  pings fail too; pings answered: `stale` while a last list is kept, else `unsupported` (its admin
+  page does not answer); a good answer older than `STALE_S` (180 s) is `stale`. `why`
+  stays the ping's enum, plus `helper` / `not_asked` with `stale` (apfeed's `code`). `setup`:
+  `auth` before the access point ever answered (`a.ever`, kept in `<run>/ap/<id>.ever` so a
+  restart does not forget it; `aps.forget` removes it): the setup command not run yet, which
+  is no banner. Fields from `apfeed.node`: `last_poll`, `checked`, `uptime_s`, `load1`,
+  `mem_*`, `firmware`, `model`, `stations` (owned now), `radios`. `caps.aps` with `nodes[]`
+  (`ap_mode` on an access point). Health: one `ap_feed` item (`auth`, `unsupported`,
+  `https_only`, only for ones that answered before), appended by `nodes.health`.
+- **Not verified on hardware**: a real access point end to end (only the test images' rpcd and
+  uhttpd with synthetic hostapd/iwinfo answers), the cost of a round on a slow router, roam
+  timing with real reassociations, `busy_pct` per driver.
 
 ### Access points (`nodes.lua`, round B of several nodes)
 

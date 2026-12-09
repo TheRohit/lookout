@@ -111,6 +111,12 @@ M.COMMANDS = {
   ap_add = { args = { name = "ap_name", mac = "mac?", addr = "ip4?" } },
   ap_rename = { args = { id = "ap_id", name = "ap_name" } },
   ap_remove = { args = { id = "ap_id" } },
+  -- ... and let one share its station list (apfeed.lua, aps.lua): make its read-only sign-in (the
+  -- password hash takes seconds of pure Lua on a slow router: always in its own process, never
+  -- in the request), check it, or stop it
+  ap_setup = { args = { id = "ap_id" }, queue = true, background = "ap_setup" },
+  ap_check = { args = { id = "ap_id" } },
+  ap_unlink = { args = { id = "ap_id" } },
 }
 
 local ADGUARD = "the ad blocker is managed by AdGuard Home"
@@ -322,7 +328,7 @@ function M.new(ctx)
   -- host's address on this LAN ("addr"), this box's own ("self"), a blocked device ("blocked":
   -- it would leave Blocked devices with no Unblock), one already listed by its MAC or its address
   -- ("exists"), more than nodes.MAX ("full"); an id not listed ("gone").
-  local AP_ORDER = { "id", "name", "mac", "address", "source" }
+  local AP_ORDER = { "id", "name", "mac", "address", "source", "user", "port" }
   local function ap_sections()
     local S = require "lookout.settings"
     local st = S.load(BASE)
@@ -389,16 +395,115 @@ function M.new(ctx)
       return { ok = true, id = a.id, name = a.name }
     end)
   end
+  -- an access point's sign-in (apfeed.lua): the password in <pass_dir>/ap-<id>.pass, root's
+  -- alone (ap-poll.lua reads nothing else); the page shows the command with its hash only
+  local PASS = ctx.pass_dir or cfg.ap_pass_dir or "/etc/lookout"
+  local function pass_file(id) return PASS .. "/ap-" .. id .. ".pass" end
+  local function had_signin(s, id) return s.o.source == "ubus" or sys.stat(pass_file(id)) ~= nil end
+  local function forget(id)
+    local A = require "lookout.aps"
+    A.forget(id, RUN, PASS)
+    sys.remove(RUN .. "/ap/" .. id .. ".check")
+  end
   function H.ap_remove(a)
     return locked(function()
       local S, st, secs = ap_sections()
       local s = ap_find(secs, a.id)
       if not s then return nil, "gone" end
+      local signin = had_signin(s, a.id)
       S.delete(st, s.key)
       local ok, err = S.commit(st)
       if not ok then return nil, err end
+      -- its sign-in goes with it: the password, the session and what it said last
+      forget(a.id)
       touch()
-      return { ok = true, id = a.id, removed = true }
+      return { ok = true, id = a.id, removed = true, removal = signin and require("lookout.aps").removal_command() or nil }
+    end)
+  end
+
+  -- Show which devices are on it: a read-only sign-in for this access point (128 random bits;
+  -- the hash for the command). Runs in command-job.lua (spec.background). The settings are not
+  -- touched: the owner runs the command on the access point, then Check (ap_check) starts the polls.
+  function H.ap_setup(a)
+    if ap() then return nil, AP_MODE end
+    local A = require "lookout.aps"
+    local secs = select(3, ap_sections())
+    local s = ap_find(secs, a.id)
+    if not s then return nil, "gone" end
+    if not require("lookout.nodes").mac_ok(s.o.mac) then return nil, "mac" end
+    local user = (s.o.user and s.o.user:match("^[a-z][a-z0-9_]*$") and s.o.user ~= "root") and s.o.user or A.USER
+    -- (the password, once made, is kept: the command shown again sets the same one, so showing it
+    -- never breaks a sign-in that works, and running it after a firmware upgrade mends one)
+    local had = sys.readf(pass_file(a.id))
+    had = had and had:match("^(%x+)%s*$")
+    local c, why = A.credentials(had)
+    if not c then return nil, why end
+    local cmd = A.setup_command({ hash = c.hash, user = user })
+    if not cmd then return nil, "failed" end
+    if c.password ~= had then
+      -- (under the lock, the section looked up again: a Remove that ran meanwhile has deleted it,
+      -- and a password written now would outlive it)
+      local ok, why2 = locked(function()
+        if not ap_find(select(3, ap_sections()), a.id) then return nil, "gone" end
+        if not sys.stat(PASS) then sys.exec("umask 077; mkdir -p '" .. PASS:gsub("'", "") .. "'") end
+        if not sys.writef_private(pass_file(a.id), c.password .. "\n") then return nil, "write" end
+        -- (a session made with another password: the next poll signs in again)
+        sys.remove(RUN .. "/ap/" .. a.id .. ".session")
+        return true
+      end)
+      if not ok then return nil, why2 end
+    end
+    return { ok = true, id = a.id, user = user, command = cmd }
+  end
+
+  -- Check: from now on the router asks it for its station list (source 'ubus'), and at once
+  -- (<run>/ap/<id>.check); the page reads the outcome from nodes[] (last_poll, state)
+  function H.ap_check(a)
+    if ap() then return nil, AP_MODE end
+    if not sys.stat(pass_file(a.id)) then return nil, "setup" end
+    return locked(function()
+      local S, st, secs = ap_sections()
+      local s = ap_find(secs, a.id)
+      if not s then return nil, "gone" end
+      if not require("lookout.nodes").mac_ok(s.o.mac) then return nil, "mac" end
+      if s.o.source ~= "ubus" then
+        local o = {}
+        for k, v in pairs(s.o) do if type(k) == "string" and k:match("^[%w_]+$") and type(v) == "string" and not v:find("['\r\n]") then o[k] = v end end
+        o.id, o.source = a.id, "ubus"
+        o.user = (o.user and o.user:match("^[a-z][a-z0-9_]*$") and o.user ~= "root") and o.user or "lookout"
+        local port = tonumber(o.port)
+        o.port = tostring(port and port >= 1 and port <= 65535 and port == math.floor(port) and port or 80)
+        local put = pcall(S.put, st, "ap_" .. a.id, "ap", o, s.key, AP_ORDER)
+        if not put then return nil, "busy" end
+        local ok, err = S.commit(st)
+        if not ok then return nil, err end
+      end
+      sys.mkdir(RUN .. "/ap")
+      sys.writef(RUN .. "/ap/" .. a.id .. ".check", "1")
+      touch()
+      return { ok = true, id = a.id, asked = sys.time() }
+    end)
+  end
+
+  -- Stop showing which devices are on it: back to a ping only; the password, session and last
+  -- answer go; the answer carries the command that takes the sign-in off the access point
+  function H.ap_unlink(a)
+    return locked(function()
+      local S, st, secs = ap_sections()
+      local s = ap_find(secs, a.id)
+      if not s then return nil, "gone" end
+      if s.o.source == "ubus" then
+        local o = {}
+        for k, v in pairs(s.o) do if type(k) == "string" and k:match("^[%w_]+$") and type(v) == "string" and not v:find("['\r\n]") then o[k] = v end end
+        o.id, o.source, o.user, o.port = a.id, "none", nil, nil
+        local put = pcall(S.put, st, "ap_" .. a.id, "ap", o, s.key, AP_ORDER)
+        if not put then return nil, "busy" end
+        local ok, err = S.commit(st)
+        if not ok then return nil, err end
+      end
+      forget(a.id)
+      touch()
+      return { ok = true, id = a.id, removal = require("lookout.aps").removal_command() }
     end)
   end
 

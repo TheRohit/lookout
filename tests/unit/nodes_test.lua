@@ -59,7 +59,7 @@ T.test("nodes: the settings sections are read back field by field; a bad one is 
   })
   T.same(l, { { id = "0a0b0c0d", name = "Upstairs", mac = "02:00:5e:00:00:0a", address = "10.0.0.2", source = "none" },
               { id = "1a1b1c1d", name = "Garage", address = "10.0.0.3", source = "none" },
-              { id = "6a6b6c6d", name = "Porch", mac = "02:00:5e:00:00:0f", source = "ubus" } })
+              { id = "6a6b6c6d", name = "Porch", mac = "02:00:5e:00:00:0f", source = "ubus", user = "lookout", port = 80 } })
   local many = {}
   for i = 1, 12 do many[i] = sec({ id = string.format("%08x", i), name = "AP " .. i, mac = string.format("02:00:5e:00:01:%02x", i) }) end
   T.eq(#N.read_aps(many), N.MAX)

@@ -430,13 +430,21 @@ T.test("ap-poll.lua: a failed poll keeps the last good stations for GRACE; the s
   os.execute("rm -rf " .. t1)
 end)
 
+T.test("ap-poll.lua: the password file gone by the end of the run (Stop, Remove): nothing written for it", function()
+  local docs, out = run({ { id = "kept", addr = "127.0.0.1", port = port(), mac = MAC }, { id = "dropped", addr = "127.0.0.1", port = port(), mac = MAC } },
+    nil, { prep = function(tmp) os.remove(tmp .. "/pass/ap-dropped.pass") end })
+  T.eq(docs.kept.state, "down"); T.eq(docs.dropped, nil, "no answer written again after it was deleted")
+  T.match(out, "dropped gone"); T.match(out, "kept down")
+  T.match(T.readf(T.ROOT .. "/router/ap-poll.lua"), "local CONNECT, PER_AP, LIMIT, MAX_APS = 2, 6, 10, 8")
+end)
+
 T.test("ap-poll.lua: an answer too large is cut off while it is read; a silent one is left", function()
   local big, t1 = server("HTTP/1.0 200 OK\r\n\r\n[" .. string.rep(" ", A.MAX_ANSWER + 10000) .. "]")
   local quiet, t2 = server("hang")
   local docs, _, secs = run({ { id = "big", addr = "127.0.0.1", port = big, mac = MAC }, { id = "quiet", addr = "127.0.0.1", port = quiet, mac = MAC } })
   T.eq(docs.big.state, "invalid"); T.eq(docs.big.why, "answer too large")
   T.eq(docs.quiet.state, "down")
-  T.ok(secs < 6, "all at once, within the per-AP limit: " .. secs)
+  T.ok(secs < 7.5, "all at once, within the per-AP limit: " .. secs)
   os.execute("rm -rf " .. t1 .. " " .. t2)
 end)
 

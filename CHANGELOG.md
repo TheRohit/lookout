@@ -167,6 +167,39 @@ VLANs on the LAN bridge) now lists the devices on all of them.
 - The state document gains `nodes[]` (schema 2, additive) and the API `op=ap_add`,
   `op=ap_rename` and `op=ap_remove`.
 
+### Access points that share their devices
+
+An access point on stock OpenWrt (21.02 or later, with its web admin page) can now tell the
+router which devices are on it, so every Wi-Fi device shows with the access point it is on.
+
+- Settings › Access points › Show which devices are on it gives a one-line command to run once
+  on the access point over SSH. It adds a sign-in that can only read the list of connected
+  devices: it cannot change settings or read Wi-Fi passwords. Check then says "Connected" with
+  how many devices and radios it has, or in one sentence what is wrong (the sign-in is gone,
+  the admin page is off or answers over HTTPS only, it does not answer, another device answers
+  at its address). Stop showing its devices, and Remove, hand back the command that takes the
+  sign-in off the access point.
+- The password stays on the router (`/etc/lookout/ap-<id>.pass`, readable by root only); the
+  command holds only its hash, made in the background so the page never waits on it.
+- Wi-Fi groups the radios by access point, this router's first, with each radio's devices and
+  how busy its channel is. Devices can be filtered by access point; a device's row and page
+  name its access point, band and signal. Topology draws each device under its access point,
+  and Home's Access points card counts their devices.
+- The router asks each one every 10 seconds while the dashboard is open and once a minute
+  otherwise (`option ap_poll_idle '0'` in `config lookout`: only while it is open), and waits
+  longer, up to 5 minutes, while one fails. A device seen by two radios belongs to the one it
+  joined last; a move is noted. When an access point stops answering, or has not been asked
+  for 5 minutes, its devices stay listed as "link unknown" for up to 30 minutes while they
+  still have an address. A device an access point lists that has no address on the router is
+  shown while it is there but leaves no history, events or offline entry, and at most 512 of
+  the access points' devices are taken in all.
+- Rates for devices on an access point come from the router's own connection counters, as for a
+  device behind a switch.
+- One banner names the access points that shared their devices and no longer can (often a
+  sign-in gone after a firmware upgrade). One whose setup command has not been run yet is not
+  in it: Settings says so.
+- Not yet: HTTPS-only admin pages, and finding access points by themselves.
+
 ### Fixed
 
 - A router with a guest Wi-Fi reported every Wi-Fi device as on `lan`; `devices[].segment`
@@ -197,6 +230,14 @@ VLANs on the LAN bridge) now lists the devices on all of them.
   `lan.segments[].listed`, `offline[].segment`; a `feed` row names a device seen over IPv6
   only by its MAC; `op=capture` takes `{ mac }` without `ip`. `sh dev/test-browser.sh` checks
   the dashboard in a browser against the mock.
+- `python3 dev/mock.py 8765 --device generic --aps=6 --ubus` shows access points that share
+  their devices: two connected, one whose sign-in is gone, one answering over HTTPS only, one
+  not set up yet (Show which devices are on it and Check work) and one not answering whose
+  devices show as "link unknown". `POST op=ap_setup`, `op=ap_check`, `op=ap_unlink`;
+  `nodes[]` `source: "ubus"` with its states and figures, `radios[].node`, `busy_pct`,
+  `devices[].link.node`, `age_s`, `held`, `devices[].roams`, event kind `roam`, `caps.aps`,
+  health item `ap_feed`, `nodes[]` state `setup`, `why` `helper` / `not_asked`, `checked`;
+  `docs/schema.md`.
 
 ## 0.9.5
 

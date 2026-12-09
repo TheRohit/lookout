@@ -359,6 +359,9 @@ local function sections_to_flat(secs)
       if type(o.gateway) == "string" and o.gateway:match("^%d+%.%d+%.%d+%.%d+$") then f.gateway = o.gateway end
       -- access point: '0' stops it asking the LAN for its devices' addresses (analytics/sweep)
       if o.find_addresses == "0" or o.find_addresses == "1" then f.find_addresses = o.find_addresses end
+      -- '0': the access points that share their devices are asked only while the dashboard is open
+      -- (apfeed.lua; not set: also once a minute while nobody looks). No switch in Settings.
+      if o.ap_poll_idle == "0" or o.ap_poll_idle == "1" then f.ap_poll_idle = o.ap_poll_idle end
       -- '0': this node neither answers the other lookouts on the network nor looks for them (peers.lua).
       -- Only a plain yes turns it on; any other value set here ('off', 'no', '', a typo) means off,
       -- so a mistyped "off" never leaves it answering. Not set at all: on.
