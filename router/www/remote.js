@@ -98,7 +98,7 @@ function jobAsk(k, j) {
     <details class="rkey"${R.keyOpen ? ' open' : ''}><summary>Use an auth key instead</summary>
       <form class="rform" data-rform="authkey"><label class="rlab" for="rKey">Auth key</label><div class="rline"><input class="xin" id="rKey" type="password" autocomplete="off" autocapitalize="off" spellcheck="false" placeholder="tskey-auth-…" aria-describedby="rKeyH"><button class="btn2" type="submit">Use key</button></div>
       <small class="note" id="rKeyH">Create one under Settings → Keys in the Tailscale admin console. lookout uses it once and doesn't keep it.</small></form></details></div>`;
-  if (j.needs === 'approval') return note('warn', 'Approve this router in the Tailscale admin console', 'Your tailnet asks an admin to approve new devices. Setup continues once it is approved.', `<a class="btn2 ghost" href="https://login.tailscale.com/admin/machines" target="_blank" rel="noopener">Open admin console</a>`);
+  if (j.needs === 'approval') return note('warn', 'Approve this ' + L.box() + ' in the Tailscale admin console', 'Your tailnet asks an admin to approve new devices. Setup continues once it is approved.', `<a class="btn2 ghost" href="https://login.tailscale.com/admin/machines" target="_blank" rel="noopener">Open admin console</a>`);
   if (j.needs === 'serve_enable' && j.needs_url) return note('warn', 'Turn on HTTPS for your tailnet', 'Sharing the dashboard needs HTTPS certificates. Setup continues once they are on.', `<a class="btn2 ghost" href="${esc(j.needs_url)}" target="_blank" rel="noopener">Turn on HTTPS</a>`);
   return '';
 }
@@ -114,24 +114,24 @@ function setupForm(k) {
   const live = R.job[k] && !R.job[k].done;
   let h = '';
   if (k === 'tailscale') {
-    h += `<fieldset class="ropts"><legend class="sr">Choose what Tailscale does</legend>${TS_OPT.map(([id, t, d]) => `<label class="ropt"><span><b>${t}</b><small>${d}</small></span><span class="sw"><input type="checkbox" role="switch" data-ropt="${id}"${R.opt.tailscale[id] ? ' checked' : ''}><i aria-hidden="true"></i></span></label>`).join('')}</fieldset>`;
-    if (R.opt.tailscale.expose === 'bind') h += note('off', "The dashboard will use the router's Tailscale address", 'Sharing over HTTPS didn\'t work on this router, so the dashboard listens on its Tailscale address instead, behind a firewall zone.');
+    h += `<fieldset class="ropts"><legend class="sr">Choose what Tailscale does</legend>${TS_OPT.map(([id, t, d]) => `<label class="ropt"><span><b>${L.boxed(t)}</b><small>${L.boxed(d)}</small></span><span class="sw"><input type="checkbox" role="switch" data-ropt="${id}"${R.opt.tailscale[id] ? ' checked' : ''}><i aria-hidden="true"></i></span></label>`).join('')}</fieldset>`;
+    if (R.opt.tailscale.expose === 'bind') h += note('off', "The dashboard will use the " + L.box() + "'s Tailscale address", 'Sharing over HTTPS didn\'t work on this ' + L.box() + ', so the dashboard listens on its Tailscale address instead, behind a firewall zone.');
   } else {
     h += `<form class="rform" data-rform="cf" novalidate>
-      <label class="rlab" for="rHost">Public hostname</label><input class="xin" id="rHost" type="text" inputmode="url" autocomplete="off" autocapitalize="off" spellcheck="false" placeholder="router.example.com" value="${esc(R.opt.cloudflare.hostname)}" aria-describedby="rHostH">
+      <label class="rlab" for="rHost">Public hostname</label><input class="xin" id="rHost" type="text" inputmode="url" autocomplete="off" autocapitalize="off" spellcheck="false" placeholder="home.example.com" value="${esc(R.opt.cloudflare.hostname)}" aria-describedby="rHostH">
       <small class="note" id="rHostH">The address you added to this tunnel under Public hostnames, pointing to http://localhost:${esc(obj(R.st).port || 8080)}.</small>
       <label class="rlab" for="rTok">Tunnel token</label><input class="xin mono" id="rTok" type="password" autocomplete="off" autocapitalize="off" spellcheck="false" placeholder="eyJ…" aria-describedby="rTokH">
-      <small class="note" id="rTokH">From the tunnel's install command in the Cloudflare dashboard. It's saved on the router, readable only by its administrator, and never shown again.${obj(obj(R.st).cloudflare).token_set ? ' Leave it empty to keep the saved token.' : ''}</small>
+      <small class="note" id="rTokH">From the tunnel's install command in the Cloudflare dashboard. It's saved on the ${L.box()}, readable only by its administrator, and never shown again.${obj(obj(R.st).cloudflare).token_set ? ' Leave it empty to keep the saved token.' : ''}</small>
       <a class="rlink" href="${GUIDE}#cloudflare-tunnel" target="_blank" rel="noopener">How to create a tunnel and an Access application</a></form>`;
   }
-  if (live && R.job[k].verb === 'check') h += `<div class="rwait"><i class="spin" aria-hidden="true"></i><span>Checking this router…</span></div>`;
+  if (live && R.job[k].verb === 'check') h += `<div class="rwait"><i class="spin" aria-hidden="true"></i><span>Checking this ${L.box()}…</span></div>`;
   else if (!chk) h += '';
-  else if (!chk.ok && !(chk.installed && !chk.why)) h += note('err', `${NAME[k]} can't be set up on this router`, esc(chk.why_text || ''), btn('Check again', 'recheck', k, 'ghost'));
+  else if (!chk.ok && !(chk.installed && !chk.why)) h += note('err', `${NAME[k]} can't be set up on this ${L.box()}`, esc(chk.why_text || ''), btn('Check again', 'recheck', k, 'ghost'));
   else if (p) {
     h += `<div class="rplan"><h3>What lookout will do</h3><ul>${arr(p.actions).map(a => `<li>${a.consent ? `<label class="ck"><input type="checkbox" data-rcon="${esc(a.consent)}"${C[a.consent] ? ' checked' : ''}><span class="sr">I agree: </span></label>` : '<i class="dot" aria-hidden="true"></i>'}
       <div><b>${esc(a.text)}</b><small>${esc(a.impact || '')}</small></div></li>`).join('')}</ul>
       ${need.length ? `<p class="note">Tick each change marked with a box to agree to it.</p>` : ''}${tech(arr(p.actions).map(a => a.tech && `${a.text}: ${a.tech}`))}</div>`;
-    if (chk.ram_warn) h += note('warn', 'This router has little memory', `${NAME[k]} needs about ${Math.round((chk.ram_kb || 0) / 1024)} MB while it runs. Other features may slow down.`);
+    if (chk.ram_warn) h += note('warn', 'This ' + L.box() + ' has little memory', `${NAME[k]} needs about ${Math.round((chk.ram_kb || 0) / 1024)} MB while it runs. Other features may slow down.`);
   }
   const ready = chk && p && (chk.ok || chk.installed) && need.every(c => C[c]);
   const go = chk && chk.installed ? 'Connect' : 'Install and connect';
@@ -140,9 +140,9 @@ function setupForm(k) {
 }
 
 function removeForm(k) {
-  const what = k === 'tailscale' ? 'lookout signs this router out of Tailscale, turns it off, and removes the firewall zone and settings it added.'
+  const what = k === 'tailscale' ? 'lookout signs this ' + L.box() + ' out of Tailscale, turns it off, and removes the firewall zone and settings it added.'
     : 'lookout stops the tunnel and deletes the saved token and its settings. The tunnel itself stays in your Cloudflare account.';
-  return `<div class="rconfirm"><b>Remove ${NAME[k]} from this router?</b><p class="note">${what}</p>
+  return `<div class="rconfirm"><b>Remove ${NAME[k]} from this ${L.box()}?</b><p class="note">${what}</p>
     <label class="rck"><input type="checkbox" id="rUn-${k}"><span>Also uninstall ${NAME[k]} to free its storage</span></label>
     <div class="rbar">${btn(`Remove ${NAME[k]}`, 'remove', k, 'danger')}${btn('Cancel', 'cancel', k, 'ghost')}</div></div>`;
 }
@@ -170,7 +170,7 @@ function card(k) {
   const st = obj(R.st), s = obj(st[k]), vendor = st.firmware === 'vendor';
   const j = R.job[k], last = R.last[k], open = R.open[k];
   const [lk, lt] = k === 'tailscale' ? (TSL[s.state] || ['off', s.state || '']) : cfLabel(s);
-  let b = `<p class="sub rlead">${LEAD[k]}</p>`;
+  let b = `<p class="sub rlead">${L.boxed(LEAD[k])}</p>`;
   const msg = R.msg[k] ? note('err', esc(R.msg[k]), '') : '';
   const rss = s.rss_bytes ? mb(s.rss_bytes) : '';
   // a job in progress (setup, connect, check …)
@@ -184,7 +184,7 @@ function card(k) {
   if (last && !last.ok) {
     const fb = k === 'tailscale' && last.needs === 'bind_fallback';
     b += note(fb ? 'warn' : 'err', fb ? "The dashboard couldn't be shared over HTTPS" : `${last.verb === 'apply' ? 'Setup' : 'That'} didn't finish`,
-      fb ? "Tailscale is connected. You can open the dashboard at the router's Tailscale address instead; that needs a firewall zone." : esc((arr(last.steps).find(x => x.status === 'failed') || {}).detail || ''),
+      fb ? "Tailscale is connected. You can open the dashboard at the " + L.box() + "'s Tailscale address instead; that needs a firewall zone." : esc((arr(last.steps).find(x => x.status === 'failed') || {}).detail || ''),
       (fb ? btn('Use the Tailscale address', 'bind', k) : '') + btn('Dismiss', 'dismiss', k, 'ghost'));
     b += `<details class="rtech"><summary>Steps</summary>${steps(last)}</details>`;
   } else if (last && last.ok && last.verb !== 'check' && Date.now() / 1000 - (last.t1 || 0) < 60) {
@@ -192,16 +192,16 @@ function card(k) {
   }
   const S = s.state;
   if (vendor && (S === 'absent' || !s.installed)) {
-    b += note('off', "This firmware can't add packages", 'lookout can only show remote access that was set up on the router another way.');
+    b += note('off', "This firmware can't add packages", 'lookout can only show remote access that was set up on the ' + L.box() + ' another way.');
     return wrap(k, [lk, lt], b + msg);
   }
   if (S === 'absent') { b += `<div class="rbar">${btn(`Set up ${NAME[k]}`, 'setup', k)}</div>`; return wrap(k, [lk, lt], b + msg); }
   if (S === 'outside') {
-    b += note('off', 'Set up outside lookout', `lookout found ${NAME[k]} on this router but didn't set it up, so it only shows its status here. Change it where it was set up.`);
+    b += note('off', 'Set up outside lookout', `lookout found ${NAME[k]} on this ${L.box()} but didn't set it up, so it only shows its status here. Change it where it was set up.`);
     b += `<div class="kv">${k === 'tailscale'
       ? row('State', s.running ? esc((TSL[{ Running: 'running', NeedsLogin: 'needs_login', NeedsMachineAuth: 'needs_approval', Stopped: 'stopped' }[s.backend]] || ['', s.running ? 'Running' : 'Not running'])[1]) : 'Not running') + (s.dns_name ? row('Name', `<span class="sen">${esc(s.dns_name)}</span>`) : '') + (s.ip4 ? row('Address', `<span class="sen">${esc(s.ip4)}</span>`) : '')
       : row('State', s.running ? (s.connections != null ? `Running, ${s.connections} connection${s.connections === 1 ? '' : 's'} to Cloudflare` : 'Running') : 'Not running')}${rss ? row('Memory', rss) : ''}</div>`;
-    if (k === 'cloudflare' && !vendor) b += `<details class="rtech rchk"><summary>Check whether Cloudflare Access protects it</summary><form class="rform" data-rform="cfcheck"><label class="rlab" for="rHost2">Public hostname</label><div class="rline"><input class="xin" id="rHost2" type="text" inputmode="url" autocomplete="off" autocapitalize="off" spellcheck="false" placeholder="router.example.com"><button class="btn2" type="submit">Check</button></div></form>${last && last.verb === 'verify' && last.result ? `<p class="note">${esc((arr(last.steps).find(x => x.id === 'verify') || {}).detail || '')}</p>` : ''}</details>`;
+    if (k === 'cloudflare' && !vendor) b += `<details class="rtech rchk"><summary>Check whether Cloudflare Access protects it</summary><form class="rform" data-rform="cfcheck"><label class="rlab" for="rHost2">Public hostname</label><div class="rline"><input class="xin" id="rHost2" type="text" inputmode="url" autocomplete="off" autocapitalize="off" spellcheck="false" placeholder="home.example.com"><button class="btn2" type="submit">Check</button></div></form>${last && last.verb === 'verify' && last.result ? `<p class="note">${esc((arr(last.steps).find(x => x.id === 'verify') || {}).detail || '')}</p>` : ''}</details>`;
     b += tech([k === 'tailscale' ? 'service: tailscaled' : 'service: cloudflared', s.version && `version ${s.version}`]);
     return wrap(k, [lk, lt], b + msg);
   }
@@ -221,7 +221,7 @@ function card(k) {
       s.verify === 'unreachable' ? 'Check its public hostname route in the Cloudflare dashboard, then check again.' : 'Check again after you add the Access application.', btn('Check again', 'verify', k, 'ghost'));
   if (k === 'tailscale' && S === 'needs_login') b += note('warn', 'Tailscale needs you to sign in again', '', btn('Sign in', 'connect', k));
   if (S === 'error') b += note('err', `${NAME[k]} isn't running`, 'It may have stopped after an error. Turn it on again, or open the log below.', btn('Turn on', 'connect', k));
-  if (S === 'stopped') b += note('off', `${NAME[k]} is off`, k === 'tailscale' ? "Your tailnet can't reach this router until you turn it on." : 'The dashboard is not reachable at your address until you turn it on.', btn('Turn on', 'connect', k));
+  if (S === 'stopped') b += note('off', `${NAME[k]} is off`, k === 'tailscale' ? "Your tailnet can't reach this " + L.box() + " until you turn it on." : 'The dashboard is not reachable at your address until you turn it on.', btn('Turn on', 'connect', k));
   if (k === 'tailscale') {
     const rt = arr(s.routes);
     b += `<div class="kv">${s.url ? row('Dashboard', `<a class="sen" href="${esc(s.url)}" target="_blank" rel="noopener">${esc(s.url.replace(/^https?:\/\//, '').replace(/\/$/, ''))}</a>`) : ''}
@@ -242,7 +242,7 @@ function card(k) {
     ${k === 'tailscale' ? btn('Change options', 'setup', k, 'ghost') : btn('Change hostname or token', 'setup', k, 'ghost')}
     ${btn('Remove…', 'askremove', k, 'ghost danger')}</div>`;
   const lg = R.logs[k];
-  b += `<details class="rtech rlog" data-rlog="${k}"${lg ? ' open' : ''}><summary>Log</summary>${!lg ? '' : lg.err ? `<p class="note">${esc(lg.err)}</p>` : !lg.lines ? '<p class="note">Loading…</p>' : lg.pending ? '<p class="note">The router is collecting the log. Open this again in a moment.</p>' : !lg.lines.length ? '<p class="note">Nothing logged yet.</p>' : `<pre class="mono">${esc(lg.lines.join('\n'))}</pre><p class="note">Sign-in links, keys, tokens and email addresses are hidden.</p>`}</details>`;
+  b += `<details class="rtech rlog" data-rlog="${k}"${lg ? ' open' : ''}><summary>Log</summary>${!lg ? '' : lg.err ? `<p class="note">${esc(lg.err)}</p>` : !lg.lines ? '<p class="note">Loading…</p>' : lg.pending ? '<p class="note">The ' + L.box() + ' is collecting the log. Open this again in a moment.</p>' : !lg.lines.length ? '<p class="note">Nothing logged yet.</p>' : `<pre class="mono">${esc(lg.lines.join('\n'))}</pre><p class="note">Sign-in links, keys, tokens and email addresses are hidden.</p>`}</details>`;
   b += k === 'tailscale'
     ? tech(['service: tailscaled (/etc/init.d/tailscale)', s.version && `version ${s.version}`, s.fw_zone && 'firewall zone: lookout_ts (tailscale0)', s.expose === 'bind' ? 'dashboard: listens on the Tailscale address' : 'dashboard: tailscale serve → 127.0.0.1', 'DNS: --accept-dns=false'])
     : tech([`service: lookout-tunnel (cloudflared${s.version ? ' ' + s.version : ''})`, s.source && `installed from: ${s.source === 'static' ? "Cloudflare's official build (checksum verified)" : 'the package feed'}`, `memory limit: ${s.mem_limit_mb || 32} MB (GOMEMLIMIT)`, 'token: /etc/lookout/cloudflared.token (mode 600)']);

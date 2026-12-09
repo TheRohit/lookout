@@ -1,0 +1,31 @@
+{
+	"phy0-ap0": {
+		"phy": "phy0", "ssid": "ExampleNet", "bssid": "02:00:5E:30:FF:01", "country": "DE", "mode": "Master",
+		"channel": 6, "center_chan1": 6, "frequency": 2437, "frequency_offset": 0, "txpower": 20, "txpower_offset": 0,
+		"quality": 0, "quality_max": 70, "signal": 0, "noise": -95, "bitrate": 0,
+		"encryption": { "enabled": true, "wpa": [ 2, 3 ], "authentication": [ "psk", "sae" ], "ciphers": [ "ccmp" ] },
+		"htmodes": [ "HT20", "HT40", "HE20", "HE40" ], "hwmodes": [ "b", "g", "n", "ax" ], "hwmodes_text": "802.11bgn/ax",
+		"hwmode": "ax", "htmode": "HE20", "hardware": { "id": [ 5315, 31233, 5315, 31233 ], "name": "MediaTek MT7981" }
+	},
+	"phy1-ap0": {
+		"phy": "phy1", "ssid": "ExampleNet", "bssid": "02:00:5E:30:FF:02", "country": "DE", "mode": "Master",
+		"channel": 36, "center_chan1": 42, "frequency": 5180, "frequency_offset": 0, "txpower": 23, "txpower_offset": 0,
+		"quality": 0, "quality_max": 70, "signal": 0, "noise": -92, "bitrate": 0,
+		"encryption": { "enabled": true, "wpa": [ 2, 3 ], "authentication": [ "psk", "sae" ], "ciphers": [ "ccmp" ] },
+		"htmodes": [ "HT20", "HT40", "VHT20", "VHT40", "VHT80", "HE20", "HE40", "HE80", "HE160" ], "hwmodes": [ "a", "n", "ac", "ax" ],
+		"hwmodes_text": "802.11an/ac/ax", "hwmode": "ax", "htmode": "HE80", "hardware": { "id": [ 5315, 31233, 5315, 31233 ], "name": "MediaTek MT7981" }
+	},
+	"phy1-ap1": {
+		"phy": "phy1", "ssid": "ExampleNet-guest", "bssid": "02:00:5E:30:FF:03", "country": "DE", "mode": "Master",
+		"channel": 36, "center_chan1": 42, "frequency": 5180, "frequency_offset": 0, "txpower": 23, "txpower_offset": 0,
+		"quality": 0, "quality_max": 70, "signal": 0, "noise": -92, "bitrate": 0,
+		"encryption": { "enabled": true, "wpa": [ 2 ], "authentication": [ "psk" ], "ciphers": [ "ccmp" ] },
+		"htmodes": [ "HT20", "HT40", "VHT20", "VHT40", "VHT80", "HE20", "HE40", "HE80", "HE160" ], "hwmodes": [ "a", "n", "ac", "ax" ],
+		"hwmodes_text": "802.11an/ac/ax", "hwmode": "ax", "htmode": "HE80", "hardware": { "id": [ 5315, 31233, 5315, 31233 ], "name": "MediaTek MT7981" }
+	},
+	"phy1-sta0": {
+		"phy": "phy1", "ssid": "ExampleNet-backhaul", "bssid": "02:00:5E:30:EE:01", "country": "DE", "mode": "Client",
+		"channel": 36, "frequency": 5180, "txpower": 23, "quality": 50, "quality_max": 70, "signal": -60, "noise": -92, "bitrate": 864800,
+		"htmode": "HE80", "hwmode": "ax"
+	}
+}

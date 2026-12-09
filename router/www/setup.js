@@ -402,7 +402,7 @@ function vRouter() {
     ['Free flash', rt.overlay_free_kb != null ? kb(rt.overlay_free_kb) : rt.readonly_root ? 'Read-only system' : 'Unknown'],
     ['Packages', rt.pkg ? `${rt.pkg}${rt.online === false ? ', offline' : ''}` : 'No package manager']].filter(x => x[1]);
   let notes = '';
-  if (r.topology === 'ap') notes += msg('', INFO, '<p><b>This router is an access point.</b> Another router connects to the internet and hands out addresses. lookout shows Wi-Fi, wired ports and devices here; internet speed, connections, DNS, ad blocking, device blocking and the map belong to the main router, so install lookout there to get them.</p>');
+  if (r.topology === 'ap') notes += msg('', INFO, '<p><b>This is an access point.</b> Another router connects to the internet and hands out addresses. lookout shows its Wi-Fi, its devices and the traffic passing through it; connections, apps, the map, ad blocking and device blocking belong to the main router, so install lookout there to get them.</p>');
   if (rt.readonly_root) notes += msg('', INFO, `<p><b>Vendor firmware with a read-only system.</b> Settings are saved to <code>${esc(rt.config_path)}</code> instead of <code>/etc/config</code>. Fixes that need a package manager are not possible on this firmware.</p>`);
   if (p.confidence === 'generic' || p.confidence === 'unsupported') notes += msg('', INFO, `<p><b>Help get this router listed.</b> Run this on the router and attach the file to a “Router report” issue. Addresses, names and SSIDs are replaced before anything is written; lookout never sends a report by itself.</p><p style="margin-top:8px">${cmd('lookout doctor --report > report.json')}</p>`);
   const n = s => (r.checks || []).filter(c => c.status === s).length;
@@ -427,7 +427,7 @@ function vIfaces() {
   const manual = d.interfaces.filter(x => x.origin === 'manual');
   // internet
   let wan;
-  if (isAP()) wan = msg('', INFO, '<p><b>No internet connection on this router.</b> It is an access point, so there is no internet figure here. Wi-Fi, wired ports and devices still work.</p><p>A later version will ask which port goes to your main router.</p>');
+  if (isAP()) wan = msg('', INFO, '<p><b>No internet connection of its own.</b> This is an access point, so lookout counts traffic on the link to your main router instead, or on Wi-Fi when it cannot find that port.</p>');
   else if (!I.wan.length && !manual.some(x => x.role === 'wan')) wan = msg('warn', SI.slow, '<p><b>No internet connection found.</b> In “All ports” below, pick the device that moves when you download something.</p>');
   else {
     const prim = (d.interfaces.find(x => x.role === 'wan' && x.primary) || {}).name;
@@ -648,7 +648,7 @@ function vReview() {
   if (!ready()) return loadingCard('Review', 4);
   const d = W.draft, rt = R(), p = rt.profile || {};
   const wan = d.interfaces.filter(i => i.role === 'wan'), I = W.ifaces || { wan: [], wifi: [] };
-  const wanT = isAP() ? 'None: this router is an access point' : wan.length ? wan.map(w => { const x = I.wan.find(y => y.name === w.name); return `${w.label || w.name}${x ? (x.kind ? ` (${x.kind})` : '') : ' (added by you)'}${wan.length > 1 && w.primary ? ', main' : ''}`; }).join(', ') : 'Not chosen';
+  const wanT = isAP() ? 'None: this is an access point' : wan.length ? wan.map(w => { const x = I.wan.find(y => y.name === w.name); return `${w.label || w.name}${x ? (x.kind ? ` (${x.kind})` : '') : ' (added by you)'}${wan.length > 1 && w.primary ? ', main' : ''}`; }).join(', ') : 'Not chosen';
   const wifiN = d.wifi.filter(w => !w.ignore).length;
   const c = cand();
   const fOn = FEAT().filter(f => d.features[f.k] && avail(f.k)), fOff = FEAT().filter(f => !fOn.some(x => x.k === f.k) && (caps(f.k).ok || installable(f.k)));

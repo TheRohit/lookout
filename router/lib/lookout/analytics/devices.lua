@@ -3,7 +3,13 @@
 -- black box snapshot, "using now", the offline list and the global app ranking.
 -- Public:
 --   init(L)
---   step(t, dt, st) -> devs, offline, apps, retryhist     (st: wifi_p:stations(), plan section 4 shape)
+--   step(t, dt, st) -> devs, offline, apps, retryhist     (st: wifi_p:stations(), plan section 4 shape,
+--                     with the connected access points' stations merged in: apfeed.merge, s.node set)
+-- A station of another access point (s.node): its rates come from this router's connection
+-- counters (L.flowrate, else nlbwmon), not from the access point's byte counters, which arrive
+-- every 10 to 60 s; its retries count only between two answers of the same association. One held
+-- by an access point that stopped answering (s.held) has no signal; when it goes, no "Disconnected"
+-- is logged (nobody knows it left).
 -- The device records are internal (normalize.lua turns them into schema v2 devices).
 local sys = require "lookout.sys"
 local U = require "lookout.util"
@@ -16,6 +22,7 @@ local BX = require "lookout.analytics.blackbox"
 local US = require "lookout.analytics.using"
 local DNS = require "lookout.analytics.dnsstate"
 local C = require "lookout.analytics.cast"
+local LANS = require "lookout.lans"
 local ring, r1, r2 = U.ring, U.r1, U.r2
 local now = sys.now
 local mdns, BB, ct, dns = MD.state, BX.BB, US.ct, DNS.dns
@@ -39,11 +46,34 @@ local function devices_step(t, dt, st)
   local bbs = {}
   for mac, s in pairs(st) do
     local p = L.prev.st and L.prev.st[mac]
+    -- (another access point's counters, or another association's: no difference to take)
+    -- (an access point's association time is rounded to the second on its side and in its poll:
+    -- a few seconds apart is the same association)
+    if p and (p.node ~= s.node or (p.assoc_id ~= s.assoc_id and not (tonumber(p.assoc_id) and tonumber(s.assoc_id)
+      and math.abs(p.assoc_id - s.assoc_id) <= 3))) then p = nil end
     local band = tonumber(s.band)                    -- 5 or 2.4: the retry histogram and black box keys
     local sig = s.signal
     local link_tx, link_rx = s.tx_rate and s.tx_rate / 1e6, s.rx_rate and s.rx_rate / 1e6   -- Mbit/s as iw printed them
     local down, up = 0, 0
-    if p and dt > 0 then
+    local ip = L.mac2ip[mac]
+    local key = ip or LANS.key(L, mac)   -- the tables below: its IPv4 address, or its MAC with IPv6 only
+    -- another access point's station with no address on this router: listed while it is there,
+    -- but no history, no events and no offline entry (an access point could list any MAC)
+    local quiet = s.node ~= nil and not ip and not (L.v6only and L.v6only[mac])
+    local rsrc = "station"
+    if s.node then
+      -- another access point's station: this router's connection counters, like a device behind a switch
+      rsrc = nil
+      local fr = key and L.flowrate and L.flowrate[key] or (L.nlbwrate and L.nlbwrate[mac])
+      if fr then down, up, rsrc = fr.down or 0, fr.up or 0, (L.flowrate and L.flowrate[key]) and "flows" or "nlbwmon" end
+      if p and dt > 0 then
+        local dp, dr = math.max(0, (s.tx_packets or 0) - (p.tx_packets or 0)), math.max(0, (s.tx_retries or 0) - (p.tx_retries or 0))
+        if dp + dr > 0 then
+          local r = live.retry[mac] or { p = 0, r = 0 }
+          r.p = r.p * 0.9 + dp; r.r = r.r * 0.9 + dr; live.retry[mac] = r
+        end
+      end
+    elseif p and dt > 0 then
       down = math.max(0, (s.tx_bytes or 0) - (p.tx_bytes or 0)) * 8 / dt
       up = math.max(0, (s.rx_bytes or 0) - (p.rx_bytes or 0)) * 8 / dt
       local dp, dr = math.max(0, (s.tx_packets or 0) - (p.tx_packets or 0)), math.max(0, (s.tx_retries or 0) - (p.tx_retries or 0))
@@ -60,39 +90,61 @@ local function devices_step(t, dt, st)
     end
 
     bbs[#bbs + 1] = { mac, band, sig or 0, s.inactive_ms or 0, math.floor(down / 1e3), math.floor(up / 1e3) }
-    local ip = L.mac2ip[mac]
     local hn = ip and L.ip2name[ip]
     if hn then for _, pat in ipairs(cfg.quirks.hostname_ignore or {}) do if hn:match(pat) then hn = nil; break end end end
-    local mm = H.minute.dev[mac] or { d = 0, u = 0 }; H.minute.dev[mac] = mm
-    mm.d = mm.d + down * dt / 8; mm.u = mm.u + up * dt / 8; mm.sig = sig
-    if (down + up) / 8 > 2000 then mm.a = (mm.a or 0) + dt end  -- seconds with real traffic
+    if not quiet then
+      local mm = H.minute.dev[mac] or { d = 0, u = 0 }; H.minute.dev[mac] = mm
+      mm.d = mm.d + down * dt / 8; mm.u = mm.u + up * dt / 8; mm.sig = sig
+      if (down + up) / 8 > 2000 then mm.a = (mm.a or 0) + dt end  -- seconds with real traffic
+    end
     local sp = live.devspark[mac] or {}; ring(sp, r2(down / 1e6), 30); live.devspark[mac] = sp
 
-    local pd = P.dev[mac] or { act = {}, sig = {}, first = math.floor(t) }; P.dev[mac] = pd
-    local da = devacc.b[mac] or { bytes = 0, sig = 0, n = 0 }; devacc.b[mac] = da
-    insq.bsince[mac] = (insq.bsince[mac] or 0) + (down + up) * dt / 8; insq.usince[mac] = (insq.usince[mac] or 0) + up * dt / 8
-    da.bytes = da.bytes + (down + up) * dt / 8; local dd = Days.daydev(mac); dd.b = dd.b + math.floor((down + up) * dt / 8); if sig then da.sig = da.sig + sig; da.n = da.n + 1 end
+    local pd = P.dev[mac] or { act = {}, sig = {}, first = math.floor(t) }
+    if not quiet then P.dev[mac] = pd end
+    -- a router that reads every network it serves: the network it is on, kept with its history
+    -- (hist.json) so the offline list still says which network it was on
+    if L.lans then pd.seg = LANS.wifi_segment(L, not s.node and s.ifname or nil, mac) end
+    local dd = quiet and { b = 0 } or nil
+    if not quiet then
+      local da = devacc.b[mac] or { bytes = 0, sig = 0, n = 0 }; devacc.b[mac] = da
+      insq.bsince[mac] = (insq.bsince[mac] or 0) + (down + up) * dt / 8; insq.usince[mac] = (insq.usince[mac] or 0) + up * dt / 8
+      da.bytes = da.bytes + (down + up) * dt / 8; dd = Days.daydev(mac); dd.b = dd.b + math.floor((down + up) * dt / 8); if sig then da.sig = da.sig + sig; da.n = da.n + 1 end
+    end
 
     -- events
-    if not live.present[mac] then
-      if L.prev.st then E.event(mac, "join", string.format("Connected to %s at %s dBm on channel %d.", s.ssid, sig or "?", s.channel)) end
+    if quiet then
+      live.present[mac] = live.present[mac] or "quiet"
+    elseif live.present[mac] ~= true then
+      -- (an access point's first good answer, after a restart or after it was gone: its devices
+      -- were there already, they are not joining; nor is one that just got an address)
+      if not live.present[mac] and L.prev.st and not (s.node and not (live.nodeseen or {})[s.node]) then
+        local where = s.node and (" on " .. tostring(s.node_name or "an access point")) or ""
+        E.event(mac, "join", string.format("Connected to %s%s at %s dBm%s.", tostring(s.ssid or "Wi-Fi"), where, sig or "?", s.channel and (" on channel " .. math.floor(s.channel)) or ""))
+      end
       mdns.last = math.min(mdns.last, t - 880)  -- ask who it is in about 20 s
       live.present[mac] = true
     end
-    if ip and live.lastip[mac] ~= ip then
-      if live.lastip[mac] then E.event(mac, "ip", "Got IP address " .. ip .. " from the router.") end
+    if quiet then -- (no events, no history)
+    elseif ip and live.lastip[mac] ~= ip then
+      if live.lastip[mac] then E.event(mac, "ip", cfg.topology == "ap" and ("Has IP address " .. ip .. ".") or ("Got IP address " .. ip .. " from the router.")) end
       live.lastip[mac] = ip
     end
-    if sig and sig <= -75 and not live.sigwarn[mac] then
+    if quiet then -- (as above)
+    elseif sig and sig <= -75 and not live.sigwarn[mac] then
       E.event(mac, "warn", string.format("Weak signal: %d dBm. Link rate %s Mbps.", sig, link_tx or "?")); live.sigwarn[mac] = t
     elseif sig and sig > -70 and live.sigwarn[mac] and t - live.sigwarn[mac] > 600 then live.sigwarn[mac] = nil end
-    if down > 100e6 and not live.heavy[mac] then
+    if quiet then -- (as above)
+    elseif down > 100e6 and not live.heavy[mac] then
       E.event(mac, "warn", string.format("Heavy download: %d Mbps.", math.floor(down / 1e6))); live.heavy[mac] = t
     elseif down < 20e6 and live.heavy[mac] and t - live.heavy[mac] > 900 then live.heavy[mac] = nil end
-    P.seen[mac] = math.floor(t)
+    if not quiet then P.seen[mac] = math.floor(t) end
+    -- (one on another access point is not on this box's Wi-Fi: once that one no longer shares its
+    -- devices, it is listed from the neighbour table again, normalize.lua other_devices; the
+    -- access point's id, so one whose list is good does not bring back a device that left it)
+    L.apseen = L.apseen or {}; L.apseen[mac] = s.node
 
-    local ua, cu = US.now_for(ip, t)   -- "using now"
-    local dq = ip and dns.byip[ip]
+    local ua, cu = US.now_for(key, t)   -- "using now"
+    local dq = key and dns.byip[key]
     local doms, apps = {}, {}
     if dq then
       for k, v in pairs(dq) do
@@ -104,19 +156,33 @@ local function devices_step(t, dt, st)
     end
 
     devs[#devs + 1] = {
-      mac = mac, ip = ip, host = hn, name = L.names[mac], band = band, channel = s.channel, ssid = s.ssid,
+      mac = mac, ip = ip, key = key, host = hn, name = L.names[mac], band = band, channel = s.channel, ssid = s.ssid,
       sig = sig, link_tx = link_tx, link_rx = link_rx, inactive = s.inactive_ms, conn = s.connected_s,
       down = math.floor(down), up = math.floor(up), retry = r1(pct), spark = sp,
-      act = pd.act, sigh = pd.sig, first = pd.first, blocked = L.blocked[mac] or false,
-      doms = doms, apps = apps, flows = ip and ct.byip[ip] or {}, blk = dd.blk or 0,
+      act = pd.act, sigh = pd.sig, first = pd.first, blocked = (cfg.topology ~= "ap" and L.blocked[mac]) or false,
+      doms = doms, apps = apps, flows = key and ct.byip[key] or {}, blk = dd.blk or 0,
       using = { apps = ua, sites = cu.sites or {}, ips = cu.ips or 0, p2p = cu.p2p },
       md = MD.info(ip),
       ifname = s.ifname, radio = s.radio, standard = s.standard, ltx_bps = s.tx_rate, lrx_bps = s.rx_rate,
+      node = s.node, age_s = s.age_s, held = s.held, rsrc = rsrc,
     }
   end
-  for mac in pairs(live.present) do
-    if not st[mac] then live.present[mac] = nil; E.event(mac, "leave", "Disconnected from Wi-Fi."); BB.dirty = true end
+  -- the access points whose devices are in this tick (an access point gone altogether: stopped
+  -- sharing, or held too long; its devices did not leave)
+  local nodes_now = {}
+  for _, s in pairs(st) do if s.node then nodes_now[s.node] = true end end
+  live.nodeseen = nodes_now
+  for mac, how in pairs(live.present) do
+    if not st[mac] then
+      live.present[mac] = nil
+      local was = L.prev.st and L.prev.st[mac]
+      if how == "quiet" then live.devspark[mac], live.retry[mac] = nil, nil
+      elseif not (was and (was.held or (was.node and not nodes_now[was.node]))) then E.event(mac, "leave", "Disconnected from Wi-Fi.") end
+      BB.dirty = true
+    end
   end
+  -- (a device seen on an access point: kept while it is listed or in the offline list)
+  for mac in pairs(L.apseen or {}) do if not st[mac] and not P.seen[mac] then L.apseen[mac] = nil end end
   BX.push(t, bbs)
   if roll then
     for mac, da in pairs(devacc.b) do
@@ -134,7 +200,8 @@ local function devices_step(t, dt, st)
   for mac, ts in pairs(P.seen) do
     if not st[mac] then
       if t - ts > 86400 then P.seen[mac] = nil; P.dev[mac] = nil
-      else offline[#offline + 1] = { mac = mac, last = ts, name = L.names[mac], ip = L.mac2ip[mac], blocked = L.blocked[mac] or false, md = MD.info(L.mac2ip[mac]) } end
+      else offline[#offline + 1] = { mac = mac, last = ts, name = L.names[mac], ip = L.mac2ip[mac], blocked = (cfg.topology ~= "ap" and L.blocked[mac]) or false, md = MD.info(L.mac2ip[mac]),
+                                     seg = P.dev[mac] and P.dev[mac].seg } end
     end
   end
 

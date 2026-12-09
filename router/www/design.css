@@ -129,9 +129,9 @@
 }
 
 /* data: one blue family for charts, maps and ramps (--viz), a lighter step of the primary; --blue stays for actions */
-:root[data-redesign] .nv,:root[data-redesign] #v-dash{--viz:#3B82F6; --pin:var(--viz); --pin-soft:#BFDBFE; --cat-1:var(--viz);
+:root[data-redesign] .nv,:root[data-redesign] #v-dash,:root[data-redesign] #v-clients{--viz:#3B82F6; --pin:var(--viz); --pin-soft:#BFDBFE; --cat-1:var(--viz);
   --seq-1:#DBEAFE; --seq-2:#93C5FD; --seq-3:#3B82F6; --seq-4:#1D4ED8}
-:root[data-redesign][data-theme="dark"] .nv,:root[data-redesign][data-theme="dark"] #v-dash{--viz:#60A5FA; --pin-soft:#1E3A8A; --seq-1:#172554; --seq-2:#1E3A8A; --seq-3:#2563EB; --seq-4:#60A5FA}
+:root[data-redesign][data-theme="dark"] .nv,:root[data-redesign][data-theme="dark"] #v-dash,:root[data-redesign][data-theme="dark"] #v-clients{--viz:#60A5FA; --pin-soft:#1E3A8A; --seq-1:#172554; --seq-2:#1E3A8A; --seq-3:#2563EB; --seq-4:#60A5FA}
 [data-redesign] .nv :focus-visible{outline-color:var(--blue) !important}   /* focus is an action colour, not the data blue */
 
 /* one checkbox colour, the primary */
@@ -151,3 +151,188 @@
 
 /* the You marker floating on a tile is a solid primary badge (a tint would sink into the icon) */
 [data-redesign] .nv .tile .you{border-radius:6px; background:var(--blue); color:#fff}
+
+/* Header: the lookout switcher. Only there when other lookouts were found on the network; alone, the title stays plain text.
+   Its own height and focus ring match the icon buttons beside it; a long name ends in an ellipsis at about 320px. */
+[data-redesign] .top{min-width:0}
+[data-redesign] .brand.nodesw{overflow:visible; padding:0 8px}
+[data-redesign] .brand .bsw{display:inline-flex; align-items:center; gap:6px; min-width:0; max-width:min(320px, 100%); height:32px; padding:0 8px 0 10px; border:0; border-radius:8px; background:none;
+  color:var(--t2); font:inherit; font-weight:600; letter-spacing:inherit; cursor:pointer}
+[data-redesign] .brand .bsw > span{min-width:0; overflow:hidden; text-overflow:ellipsis; white-space:nowrap}
+[data-redesign] .brand .bsw .chev{flex:none; width:12px; height:12px; margin-left:-2px; fill:none; stroke:currentColor; stroke-width:1.7; stroke-linecap:round; stroke-linejoin:round; color:var(--t3)}
+[data-redesign] .brand .bsw:hover,[data-redesign] .brand .bsw[aria-expanded="true"]{background:var(--hover); color:var(--t1)}
+[data-redesign] .brand .bsw:focus-visible{outline:2px solid var(--blue); outline-offset:2px}
+[data-redesign] .logo.mark{display:none}
+@media (max-width:600px){
+  /* phones hide the title. With the switcher the wordmark gives way to its mark (its first letter, .logo.mark), so a
+     name of about 20 characters fits at 390px and 16 at 360px before it ends in an ellipsis */
+  [data-redesign] .top.hasw .logo:not(.mark){display:none}
+  [data-redesign] .top.hasw .logo.mark{display:block; margin-right:0; padding:0 4px 0 16px}
+  [data-redesign] .brand.nodesw{display:flex; flex:0 1 auto; min-width:0; justify-content:flex-start; padding:0 0 0 4px}
+  [data-redesign] .brand .bsw{height:38px; max-width:100%}
+}
+/* the switcher's menu: each row a link to that lookout's dashboard. A name wraps to two lines at most (the whole name is in
+   the tooltip then); under it what it is and its address (never broken), and for one that stopped answering, that. Taller
+   than other menus (a home may have many access points); a longer list still ends half way through a row (insights.js) */
+[data-redesign] .nv.menu[data-kind="nodes"]{width:max-content; min-width:240px; max-width:min(420px, calc(100vw - 16px)); max-height:min(640px, calc(100dvh - 120px))}
+[data-redesign] .nv.menu a[role="menuitem"]{display:flex; align-items:flex-start; gap:var(--s2); width:100%; min-height:36px; padding:7px 10px; box-sizing:border-box; border-radius:var(--r-ctl);
+  color:var(--t1); text-decoration:none; font:inherit; cursor:pointer}
+[data-redesign] .nv.menu a[role="menuitem"] .mic{margin-top:1px}
+[data-redesign] .nv.menu a[role="menuitem"]:hover{background:var(--inset)}
+[data-redesign] .nv.menu a[role="menuitem"]:focus-visible{outline:2px solid var(--blue); outline-offset:2px}
+[data-redesign] .nv.menu a[role="menuitem"].on{font-weight:500}
+[data-redesign] .nv.menu a[role="menuitem"].on .ck{visibility:visible}
+[data-redesign] .nv.menu a[role="menuitem"] .ck{align-self:center}
+[data-redesign] .nv.menu a[role="menuitem"] > span:not(.mic){display:grid; min-width:0; flex:1}
+[data-redesign] .nv.menu a[role="menuitem"] .mt{display:-webkit-box; -webkit-box-orient:vertical; -webkit-line-clamp:2; line-clamp:2; overflow:hidden; overflow-wrap:anywhere; line-height:18px}
+[data-redesign] .nv.menu a[role="menuitem"] small{display:block; margin-top:4px; font-size:var(--fs-cap, 12px); line-height:16px; color:var(--t3); white-space:normal; overflow-wrap:break-word; font-weight:400}
+[data-redesign] .nv.menu a[role="menuitem"] .nw,[data-redesign] #sPeers .nw{white-space:nowrap}
+/* a state line with its glyph, as in Settings (.itx: a wrapped line starts under the text) */
+[data-redesign] .nv.menu a[role="menuitem"] small.itx{display:flex}
+[data-redesign] .nv.menu a[role="menuitem"] .mst.slow{color:var(--yellow-t)}
+/* one that stopped answering reads as out of reach: its name, icon and lines all muted */
+[data-redesign] .nv.menu a[role="menuitem"].quiet .mt,[data-redesign] .nv.menu a[role="menuitem"].quiet .mic{color:var(--t3)}
+@media (max-width:600px){ [data-redesign] .nv.menu a[role="menuitem"]{min-height:44px} }
+/* Settings, Other lookouts: the rows of Blocked devices. A name wraps to two lines at most; under it what it is and its
+   address; then its state lines with their glyphs, as Access points has them (not answering, gone, and another address
+   answering as the same box: yellow on a box not in the menu). Yours first: the ones in the menu, then the ones gone
+   (muted, Remove only); the others follow the line "Not in the menu". Add to menu (or "Use this address") or Remove
+   from menu, then Open; on a phone the buttons go under the text. The boxes turned away from a full list follow the
+   line that says so, in the same rows */
+[data-redesign] #v-settings .rows .who small{margin-top:4px}
+[data-redesign] #sPeers .rows .dm{white-space:normal; display:-webkit-box; -webkit-box-orient:vertical; -webkit-line-clamp:2; line-clamp:2; overflow-wrap:anywhere}
+[data-redesign] #sPeers .rows small{overflow-wrap:break-word}
+[data-redesign] #sPeers .rows small.pst{color:var(--t2)}
+[data-redesign] #sPeers .rows small.pst.slow{color:var(--yellow-t)}
+[data-redesign] #sPeers .rows li.quiet .dm,[data-redesign] #sPeers .rows li.quiet .sq{color:var(--t3)}
+[data-redesign] #sPeers .pact{display:flex; flex:none; align-items:center; gap:8px}
+[data-redesign] #sPeers .pact .btn2{white-space:normal; text-align:center}
+/* Add to menu and Remove from menu start at one edge down the column: the first button is as wide as "Remove from menu"
+   (148px at 13px), and a row with no Open (a box no longer found) keeps Open's room */
+[data-redesign] #sPeers .pact > .btn2:first-child{min-width:11.5em}
+[data-redesign] #sPeers .pact .pgap{visibility:hidden}
+[data-redesign] #sPeers .paway,[data-redesign] #sPeers .pmiss{border-top:1px solid var(--hair)}
+[data-redesign] #sPeers #pList[hidden] + .pmiss{border-top:0}   /* first under the line above the rows, which has its own */
+[data-redesign] #sPeers .pintro{margin:0; padding:12px 0; color:var(--t2); border-bottom:1px solid var(--hair)}
+[data-redesign] #sPeers .pmore{padding:4px 0 14px; border-top:1px solid var(--hair); padding-top:12px}
+[data-redesign] #sPeers .nod{border-top:1px solid var(--hair)}
+[data-redesign] #sPeers #pUnH{padding-bottom:0}   /* the group's title, close over its rows */
+@media (max-width:600px){
+  [data-redesign] #sPeers .rows > li{flex-wrap:wrap; row-gap:10px}
+  [data-redesign] #sPeers .rows .who{flex:1 1 100%}
+  [data-redesign] #sPeers .pact{margin-left:44px; flex-wrap:wrap; row-gap:8px; max-width:calc(100% - 44px)}
+}
+/* the sign-in box names the box it signs in to (its hello), so one lookout's box is told from another's */
+[data-redesign] .keycard .kwho{margin-top:-8px; color:var(--t2); overflow-wrap:anywhere}
+/* Access points (nodes[]). Overview: one row each, its name and address on the left, whether it answers and its delay
+   (or when it last answered) on the right; a card only once one is named. Settings: the rows of Other lookouts with
+   Rename and Remove, an intro while the list is empty, and Add under the rows. Topology: one that does not answer is
+   muted. The Add form: a label over each control. */
+[data-redesign] #cardAp .aprows{list-style:none; margin:0; padding:0; display:grid}
+[data-redesign] #cardAp .aprows > li{display:flex; align-items:center; gap:12px; padding:10px 0; border-top:1px solid var(--hair); min-width:0}
+[data-redesign] #cardAp .aprows > li:first-child{border-top:0; padding-top:2px}
+[data-redesign] #cardAp .aprows > li:last-child{padding-bottom:0}
+[data-redesign] #cardAp .sq{width:32px; height:32px; border-radius:8px; background:var(--inset); display:grid; place-items:center; color:var(--t2); flex:none}
+[data-redesign] #cardAp .apn{display:grid; gap:4px; min-width:0; flex:1}
+[data-redesign] #cardAp .apn b{font-weight:500; line-height:18px; overflow:hidden; text-overflow:ellipsis; white-space:nowrap}
+[data-redesign] #cardAp small{color:var(--t3); font-size:var(--fs-cap, 12px); line-height:16px}
+[data-redesign] #cardAp .apn small{overflow:hidden; text-overflow:ellipsis}
+[data-redesign] #cardAp .aps{display:grid; gap:4px; justify-items:end; text-align:right; flex:0 1 auto; min-width:0; max-width:55%; line-height:18px}   /* a long state ("Answers over HTTPS only") wraps; the address keeps its room */
+/* the device page: marking it as an access point is a quiet line under the actions, not another button */
+[data-redesign] #detail .apmk{margin:-8px 0 0; padding:0 20px 8px; color:var(--t3); font-size:var(--fs-cap, 12px); line-height:18px}
+[data-redesign] #detail .apmk .linkbtn{color:var(--blue); font-size:inherit; line-height:inherit; padding:0; min-height:32px; height:auto; display:inline-flex; align-items:center; vertical-align:middle}
+@media (max-width:760px){ [data-redesign] #detail .apmk .linkbtn{min-height:36px} }
+[data-redesign] #cardAp li.down .apn b,[data-redesign] #cardAp li.down .sq{color:var(--t3)}
+[data-redesign] #sAps .rows .dm{white-space:normal; display:-webkit-box; -webkit-box-orient:vertical; -webkit-line-clamp:2; line-clamp:2; overflow-wrap:anywhere}
+[data-redesign] #sAps .rows small{overflow-wrap:break-word}
+[data-redesign] #sAps .rows small.ast{color:var(--t2)}
+[data-redesign] #sAps .rows li.quiet .dm,[data-redesign] #sAps .rows li.quiet .sq{color:var(--t3)}
+[data-redesign] #sAps .nw{white-space:nowrap}
+[data-redesign] #sAps .pact{display:flex; flex:none; align-items:center; gap:8px}
+[data-redesign] #sAps .pintro{margin:0; padding:12px 0 0; color:var(--t2)}
+[data-redesign] #sAps .aadd{padding:12px 0 14px}
+[data-redesign] #sAps .rows:not([hidden]) + .aadd{border-top:1px solid var(--hair)}
+@media (max-width:600px){
+  [data-redesign] #sAps .rows > li{flex-wrap:wrap; row-gap:10px}
+  [data-redesign] #sAps .rows .who{flex:1 1 100%}
+  [data-redesign] #sAps .pact{margin-left:44px}
+  [data-redesign] #sAps .aadd .btn2{height:36px}
+}
+[data-redesign] #topo .node.apdown .nt,[data-redesign] #topo .node.apdown .ns{fill:var(--t3)}
+[data-redesign] #apDlg .fl{display:grid; gap:6px; min-width:0}
+[data-redesign] #apDlg .fl > span{color:var(--t2); font-size:var(--fs-cap, 12px); line-height:16px; font-weight:500}
+[data-redesign] #apDlg select.field{appearance:auto; padding:0 8px}
+[data-redesign] #apDlg .field[aria-invalid="true"]{border-color:var(--red)}
+[data-redesign] #apDlg #apErr{margin:0}
+/* Settings › Access points: "Show which devices are on it" under a row's state, and its dialog (the command to run,
+   Copy beside it, what Check heard back) */
+[data-redesign] #sAps .rows .apsl{color:var(--blue); font-size:var(--fs-cap, 12px); line-height:16px; min-height:28px; width:max-content; max-width:100%; text-align:left}
+@media (max-width:760px){ [data-redesign] #sAps .rows .apsl{min-height:36px} }
+[data-redesign] #apsDlg{width:min(560px,calc(100vw - 32px)); --ok:var(--green); --slow:var(--yellow); --drop:var(--red); --off:#A1A1AA}
+:root[data-redesign][data-theme="dark"] #apsDlg{--off:#525252}
+[data-redesign] #apsDlg .apcmd{display:grid; grid-template-columns:minmax(0,1fr) auto; gap:8px; align-items:start}
+[data-redesign] #apsDlg pre{margin:0; padding:8px 12px; border-radius:8px; background:var(--soft); box-shadow:inset 0 0 0 1px var(--line); font:12px/18px var(--mono, ui-monospace, SFMono-Regular, Menlo, monospace); color:var(--t1); white-space:pre-wrap; overflow-wrap:anywhere; max-height:128px; overflow:auto; user-select:all}
+[data-redesign] #apsDlg pre.wait{color:var(--t2); font:inherit; line-height:18px; user-select:none}
+[data-redesign] #apsDlg .apcmd .btn{height:32px; min-width:0}
+[data-redesign] #apsDlg .apsres{color:var(--t1); line-height:18px}
+[data-redesign] #apsDlg .si{width:14px; height:14px; display:block; flex:none}
+[data-redesign] #apsDlg .sr{position:absolute; width:1px; height:1px; overflow:hidden; clip-path:inset(50%); white-space:nowrap}
+[data-redesign] #apsDlg .itx{display:flex; align-items:flex-start} [data-redesign] #apsDlg .itx > .gl{display:inline-flex; flex:none; margin:2px 6px 0 0} [data-redesign] #apsDlg .itx > span{min-width:0}
+[data-redesign] #apsDlg .dlgb{flex-wrap:wrap; align-items:center}
+[data-redesign] #apsDlg .dlgb .grow{flex:1}
+[data-redesign] #apsDlg .dlgb .btn{min-width:0}
+/* Wi-Fi: the access points that share their devices, each one's radios with the devices on each */
+[data-redesign] #v-radios .a-aps{grid-column:1 / -1}
+[data-redesign] #v-radios .apgrid{display:grid; grid-template-columns:repeat(auto-fill,minmax(min(300px,100%),1fr)); gap:var(--s5) var(--s6, 32px)}
+[data-redesign] #v-radios .apb{display:grid; gap:var(--s3); align-content:start; min-width:0}
+[data-redesign] #v-radios .aph{display:flex; align-items:center; gap:12px; min-width:0}
+[data-redesign] #v-radios .aph .sq{width:32px; height:32px; border-radius:8px; background:var(--inset); display:grid; place-items:center; color:var(--t2); flex:none}
+[data-redesign] #v-radios .aph .apn{display:grid; gap:4px; min-width:0}
+[data-redesign] #v-radios .aph .apn b{font-weight:600; line-height:18px; overflow:hidden; text-overflow:ellipsis; white-space:nowrap}
+[data-redesign] #v-radios .aph small{color:var(--t2); font-size:var(--fs-cap, 12px); line-height:16px}
+[data-redesign] #v-radios .apr{display:grid; gap:var(--s2); border-top:1px solid var(--hair); padding-top:var(--s3); min-width:0}
+[data-redesign] #v-radios .apr > .k{display:flex; justify-content:space-between; align-items:baseline; gap:var(--s3); line-height:18px; min-width:0}
+[data-redesign] #v-radios .apr > .k b{font-weight:600}
+[data-redesign] #v-radios .apr .note{white-space:nowrap}
+[data-redesign] #v-radios .busy{display:grid; grid-template-columns:minmax(0,1fr) auto; gap:var(--s3); align-items:center; border-radius:6px}
+[data-redesign] #v-radios .busy .bar{height:6px; border-radius:999px; background:var(--track)}
+[data-redesign] #v-radios .busy .bar b{display:block; height:100%; border-radius:999px}
+[data-redesign] #v-radios .busy .bk{font-size:var(--fs-cap, 12px); line-height:16px; color:var(--t2); white-space:nowrap; font-variant-numeric:tabular-nums}
+[data-redesign] #v-radios .apb > .note,[data-redesign] #v-radios .apr > .note{margin:0; color:var(--t3)}
+[data-redesign] #v-radios .dtab .grp{display:block; font-size:var(--fs-cap, 12px); line-height:16px; font-weight:600; color:var(--t2); padding:var(--s4) 0 var(--s2); border-top:1px solid var(--hair)}
+[data-redesign] #v-radios .dtab .hd + .grp{border-top:0; padding-top:0}
+
+/* Roaming. Devices: the 24-hour chart's signal on each access point (a colour each, labelled dBm lines), and the Roaming
+   card: today's moves in a sentence, then the moves of the last 24 h */
+[data-redesign] #v-clients .ln-r{fill:none; stroke-width:1.6; stroke-linejoin:round; stroke-linecap:round; vector-effect:non-scaling-stroke}
+[data-redesign] #v-clients .health .dot{stroke-width:5; stroke-linecap:round}   /* a lone reading */
+[data-redesign] #v-clients .health .gl{fill:none; stroke:var(--line); stroke-width:1; vector-effect:non-scaling-stroke}
+[data-redesign] #v-clients .health .sgy{position:absolute; left:0; padding:1px 4px 0 0; background:var(--card); color:var(--t3); font-size:11px; line-height:13px; font-variant-numeric:tabular-nums; white-space:nowrap; pointer-events:none}
+[data-redesign] #v-clients .rmcard{padding-bottom:16px}
+[data-redesign] #v-clients .rmsum{margin:8px 20px 0; line-height:20px; color:var(--t1)}
+[data-redesign] #v-clients .rmhint{margin:4px 20px 0; line-height:18px}
+[data-redesign] #v-clients .rmt{list-style:none; margin:12px 20px 0; padding:0}
+[data-redesign] #v-clients .rmt li{display:grid; grid-template-columns:72px minmax(0,1fr); gap:12px; padding:8px 0; border-top:1px solid var(--line)}
+[data-redesign] #v-clients .rmt time{color:var(--t3); font-size:12px; line-height:18px; font-variant-numeric:tabular-nums}
+[data-redesign] #v-clients .rmt b{display:block; font-weight:500; line-height:18px}
+[data-redesign] #v-clients .rmt div > span{display:block; margin-top:4px; color:var(--t2); font-size:12px; line-height:16px; font-variant-numeric:tabular-nums}
+[data-redesign] #v-clients .rmt .nw{white-space:nowrap}
+[data-redesign] #v-clients .rmall{margin:8px 20px 0}
+/* Wi-Fi: today's moves, in and out of each access point and the devices that move most */
+[data-redesign] #v-radios .a-roam{grid-column:1 / -1}
+[data-redesign] #v-radios .rmgrid{display:grid; grid-template-columns:minmax(0,1fr) minmax(0,1.5fr); gap:var(--s4) var(--s6, 24px)}
+@media (max-width:700px){ [data-redesign] #v-radios .rmgrid{grid-template-columns:minmax(0,1fr)} }
+[data-redesign] #v-radios .rmcol{min-width:0}
+[data-redesign] #v-radios .rmcol h3{margin:0 0 var(--s2); font-size:var(--fs-cap, 12px); line-height:16px; font-weight:600; color:var(--t2)}
+[data-redesign] #v-radios .rmrow{display:flex; justify-content:space-between; align-items:baseline; gap:var(--s3); padding:var(--s2) 0; border-top:1px solid var(--hair); line-height:18px; min-width:0}
+[data-redesign] #v-radios .rmrow b{font-weight:500; overflow:hidden; text-overflow:ellipsis; white-space:nowrap}
+[data-redesign] #v-radios .rmrow .note{white-space:nowrap; font-variant-numeric:tabular-nums}
+[data-redesign] #v-radios .rmdev{display:grid; gap:4px; width:100%; padding:var(--s2) 0; border:0; border-top:1px solid var(--hair); background:none; color:inherit; font:inherit; text-align:left; cursor:pointer; min-width:0}
+[data-redesign] #v-radios .rmdev .rmn{display:flex; align-items:center; gap:8px; min-width:0; line-height:18px}
+[data-redesign] #v-radios .rmdev .rmn .ic{display:grid; flex:none; color:var(--t2)}
+[data-redesign] #v-radios .rmdev .rmn b{font-weight:500; overflow:hidden; text-overflow:ellipsis; white-space:nowrap}
+[data-redesign] #v-radios .rmdev .rmn .note{margin-left:auto; white-space:nowrap; font-variant-numeric:tabular-nums}
+[data-redesign] #v-radios .rmdev small{padding-left:24px; color:var(--t2); font-size:var(--fs-cap, 12px); line-height:16px}
+[data-redesign] #v-radios .rmdev:hover b{color:var(--blue)}
+[data-redesign] #v-radios .rmnone{margin:0}
+[data-redesign] #v-logs .kd.roam i{background:var(--off)}

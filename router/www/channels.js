@@ -136,7 +136,7 @@ function drawSpec(R) {
       <div class="r"><span class="legend">${set > width ? `<span class="lg"><i class="sw2" style="outline:1.5px dashed var(--bc); outline-offset:-1.5px"></i>Set to ${set} MHz</span>` : ''}
         ${N.length ? `<span class="lg"><i class="sw2" style="background:color-mix(in srgb, var(--t3) 20%, transparent); box-shadow:inset 0 0 0 1px var(--t3)"></i>Neighbours</span>` : ''}</span></div></div>
     <div class="spx" style="--bc:${bc}" role="img" aria-label="${esc(`${plural(N.length, 'neighbour router')} on ${b} GHz${loud ? `, loudest ${dbm(loud.signal_dbm)} dBm on channel ${loud.ch}` : ''}. Your Wi-Fi uses channel ${ch} at ${width} MHz.`)}">
-      <div class="cap">Signal at your router, dBm. Higher is louder.</div>
+      <div class="cap">Signal at your ${L.box()}, dBm. Higher is louder.</div>
       ${tops}
       <div class="yl" style="grid-row:3">${[-40, -50, -60, -70, -80, -90].map(v => `<span style="top:${Y(v)}%">${dbm(v)}</span>`).join('')}</div>
       <div class="pl" style="grid-row:3">${svg}</div>
@@ -159,11 +159,11 @@ function changeNote(R) {
     return '';
   }
   if (settling(c)) {
-    return `<div class="inset xr chg"><svg class="si" width="18" height="18" viewBox="0 0 16 16" aria-hidden="true"><circle cx="8" cy="8" r="6" fill="none" stroke="var(--hair-2)" stroke-width="2"/><path d="M8 2a6 6 0 0 1 6 6" fill="none" stroke="var(--blue)" stroke-width="2" stroke-linecap="round"/></svg><div role="status"><b>${c.restore ? `Restoring ${what} on ${b} GHz` : `Switching ${b} GHz to ${what}`}</b><small>Devices on ${b} GHz reconnect ${soon(c)}.${+c.eta_s > 60 ? ' The router listens for radar for a minute before it may send.' : ''} This page updates by itself.</small></div></div>`;
+    return `<div class="inset xr chg"><svg class="si" width="18" height="18" viewBox="0 0 16 16" aria-hidden="true"><circle cx="8" cy="8" r="6" fill="none" stroke="var(--hair-2)" stroke-width="2"/><path d="M8 2a6 6 0 0 1 6 6" fill="none" stroke="var(--blue)" stroke-width="2" stroke-linecap="round"/></svg><div role="status"><b>${c.restore ? `Restoring ${what} on ${b} GHz` : `Switching ${b} GHz to ${what}`}</b><small>Devices on ${b} GHz reconnect ${soon(c)}.${+c.eta_s > 60 ? ' The ' + L.box() + ' listens for radar for a minute before it may send.' : ''} This page updates by itself.</small></div></div>`;
   }
   return `<div class="inset xr">${si('slow', 18)}<div><b>Still on ${span(chans(b, +R.channel, +R.width_mhz))}, ${R.width_mhz} MHz</b><small>${c.restore
-    ? `The router took the restore at ${clock(c.at)} but kept the radio running as it was. Restarting the router brings ${what} back.`
-    : `The router took the change to ${what} at ${clock(c.at)} but the radio did not move.`}</small></div></div>`;
+    ? `The ${L.box()} took the restore at ${clock(c.at)} but kept the radio running as it was. Restarting the ${L.box()} brings ${what} back.`
+    : `The ${L.box()} took the change to ${what} at ${clock(c.at)} but the radio did not move.`}</small></div></div>`;
 }
 function drawMine(R) {
   const b = R.band, V = verdict(R), width = +R.width_mhz, set = +R.width_set_mhz || width, narrow = set > width, ch = +R.channel, nets = arr(R.nets).length;
@@ -176,7 +176,7 @@ function drawMine(R) {
   const rdNote = cn || b !== '5' || !narrow ? '' : last
     ? `<div class="inset xr">${si('slow', 18)}<div><b>Radar was heard on ${rdChs} at ${clock(last.at)} ${day(last.at) === 'today' ? 'today' : `on ${day(last.at)}`}</b><small>So the radio dropped to ${width} MHz on ${mineLbl}. It stays there until the radio restarts. Those channels ${now() < last.at + 1800 ? 'become' : 'became'} usable again at ${clock(last.at + 1800)}. ${times}</small></div></div>`
     : `<div class="inset xr">${si('slow', 18)}<div><b>Running at ${width} MHz, set to ${set}</b><small>Radios narrow like this after hearing radar on ${rdChs}, and stay narrow until they restart. No radar was logged in the last 7 days.</small></div></div>`;
-  const coex = b === '2.4' && narrow ? `<p class="stl">Other networks overlap the extra 20 MHz your router would need (channel ${ch > 7 ? ch - 4 : ch + 4}), so the Wi-Fi standard keeps it at 20 MHz. In a block this crowded, 20 MHz is usually faster anyway.</p>` : '';
+  const coex = b === '2.4' && narrow ? `<p class="stl">Other networks overlap the extra 20 MHz your ${L.box()} would need (channel ${ch > 7 ? ch - 4 : ch + 4}), so the Wi-Fi standard keeps it at 20 MHz. In a block this crowded, 20 MHz is usually faster anyway.</p>` : '';
   const rated = V.cs.filter(c => c.busy != null), bz9 = c => c.busy == null ? 101 : c.busy;   // no reading sorts last
   const best = V.best, cur = V.cur, restart = can ? '' : ' Restarting the 5 GHz radio brings it back; devices on it drop for about a minute.';
   // a choice's button: Restore for the set width the radio lost, Use this for the others; radar channels wait out their 30 min
@@ -191,8 +191,8 @@ function drawMine(R) {
   if (!best) { vh = ''; }
   else if (!nets && b === '5' && narrow) { vh = `Restore ${set} MHz on ${wantCs[0]}–${wantCs[wantCs.length - 1]}`; vp = `Radar narrowed the radio from your ${set} MHz setting. Restoring brings that width back.${restart}`;
     if (can) vb = until ? `<button class="btn2" aria-disabled="true" data-chwait="1" data-tip="Radar channels are usable again at ${clock(until)}">Restore ${set} MHz</button>` : `<button class="btn2" data-chrestore="1"${busyNow ? ' disabled' : ''}>Restore ${set} MHz</button>`; }
-  else if (!nets) { vh = `Stay on ${label(b, cur || best, 1)}`; vp = `The router lists no other ${b} GHz networks. It lists only what its own scans heard, and it may not have scanned since the radio started, so this does not show that the channels are clear.`; }
-  else if (V.unread) { vh = `No busy reading for ${label(b, cur, 1)} yet`; vp = `The router measures how busy each channel is during its own scans, and it has not measured the ${cur.cs.length > 1 ? 'channels' : 'channel'} in use since it last restarted. Until it does, there is nothing to compare the other choices against.`; }
+  else if (!nets) { vh = `Stay on ${label(b, cur || best, 1)}`; vp = `The ${L.box()} lists no other ${b} GHz networks. It lists only what its own scans heard, and it may not have scanned since the radio started, so this does not show that the channels are clear.`; }
+  else if (V.unread) { vh = `No busy reading for ${label(b, cur, 1)} yet`; vp = `The ${L.box()} measures how busy each channel is during its own scans, and it has not measured the ${cur.cs.length > 1 ? 'channels' : 'channel'} in use since it last restarted. Until it does, there is nothing to compare the other choices against.`; }
   else if (b === '5' && best.set && narrow) { vh = `Restore ${best.w} MHz on ${best.cs[0]}–${best.cs[best.cs.length - 1]}`; vp = `It is busy ${best.busy}% of the time at most, so the wider channel is worth it.${restart}`; }
   else if (V.stay && cur) { vh = `Stay on ${label(b, cur, 1)}`; vp = b === '5' ? `It is busy ${cur.busy}% of the time, and no choice is clearly quieter.` : `No channel is clearly better than ${ch}. ${rated.length === V.cs.length ? 'All three are' : 'They are'} busy about ${Math.round(rated.reduce((s, c) => s + c.busy, 0) / rated.length / 5) * 5}% of the time.`; }
   else { vh = b === '5' ? `Move to ${label(b, best)}` : `Channel ${best.ch} is quieter than ${ch}`; vp = b === '5' && ev.length >= 3 ? `Radar pushed this radio off ${set} MHz ${ev.length} times in the last 7 days. ${best.cs[0]}–${best.cs[best.cs.length - 1]} is never shared with radar.` : cur ? `Busy ${best.busy}% of the time against ${cur.busy}% now.` : `Busy ${best.busy}% of the time.`; }
@@ -221,7 +221,7 @@ async function change1(body) {
   const me = arr(obj(L.D()).devices).some(d => d.me && d.link === 'wifi' && d.band === b);
   const what = b === '5' ? `${span(cs)} at ${w} MHz` : `channel ${ch}`;
   const ok = await L.ask({ title: restore ? `Restore ${w} MHz on ${b} GHz?` : `Switch ${b} GHz to ${what}?`,
-    body: `${nd ? plural(nd, 'device') : 'Devices'} on ${b} GHz lose Wi-Fi for about ${dfs ? 'a minute and a half while the router listens for radar' : '30 seconds'}, then reconnect by themselves.${me ? ' This device is one of them, so this page pauses too.' : ''}`,
+    body: `${nd ? plural(nd, 'device') : 'Devices'} on ${b} GHz lose Wi-Fi for about ${dfs ? 'a minute and a half while the ' + L.box() + ' listens for radar' : '30 seconds'}, then reconnect by themselves.${me ? ' This device is one of them, so this page pauses too.' : ''}`,
     ok: restore ? 'Restore' : 'Switch' });
   if (!ok) return;
   C.sending = true; paint();
@@ -231,7 +231,7 @@ async function change1(body) {
     C.data = Object.assign({}, C.data, { change: { at: Math.floor(now()), radio: R.id, band: b, ch: r.ch, width: r.width, restore: r.restore, eta_s: r.eta_s } });
     C.at = Date.now() - 25000;
   } catch (f) {
-    if (f.kind !== 'auth') toast(REFUSED[f.code] ? (f.code === 'radar' && radarUntil(R) ? `${REFUSED.radar} Try again after ${clock(radarUntil(R))}.` : REFUSED[f.code]) : `Could not change the channel. ${say(f)}`, 'bad');
+    if (f.kind !== 'auth') toast(REFUSED[f.code] ? (f.code === 'radar' && radarUntil(R) ? `${REFUSED.radar} Try again after ${clock(radarUntil(R))}.` : L.boxed(REFUSED[f.code])) : `Could not change the channel. ${say(f)}`, 'bad');
   }
   C.sending = false; paint();
 }
@@ -250,7 +250,7 @@ function drawNets(R) {
   let h = '', g = '';
   show.forEach(([k, r]) => { if (k !== g) { g = k; h += `<div class="grp">${k === 'o' ? `Overlap your channel (${ov.length})` : `Elsewhere on ${b} GHz (${rest.length})`}</div>`; } h += row(r); });
   put('chNets', `<div class="th"><h2>Networks nearby</h2><span class="note">${plural(N.length, 'router')}, loudest first</span></div>
-    <div class="ntab"><div class="hd"><span>Name</span><span>Channel</span><span>Width</span><span>Signal at your router</span><span>Generation</span></div>${h}</div>
+    <div class="ntab"><div class="hd"><span>Name</span><span>Channel</span><span>Width</span><span>Signal at your ${L.box()}</span><span>Generation</span></div>${h}</div>
     ${all.length > 8 ? `<button class="btn2 ghost more" id="chMore">${C.more ? 'Show fewer' : `Show all ${all.length}`}</button>` : ''}`);
 }
 
@@ -263,9 +263,9 @@ function message(title, sub) {
 function paint() {
   if (!$('v-channels') || !$('v-channels').classList.contains('on')) return;
   const LD = L.D(), d = obj(C.data);
-  if (LD && LD.has && !LD.has('wifi')) return message('No Wi-Fi on this router', esc(LD.why('wifi')));
+  if (LD && LD.has && !LD.has('wifi')) return message('No Wi-Fi on this ' + L.box() + '', esc(LD.why('wifi')));
   if (!C.data) return message(C.err ? 'Could not read the channels' : 'Reading the channels…', esc(C.err || 'This takes a few seconds.'));
-  if (d.unsupported) return message('Not available on this router', 'Its Wi-Fi driver does not report the networks around it.');
+  if (d.unsupported) return message('Not available on this ' + L.box() + '', 'Its Wi-Fi driver does not report the networks around it.');
   if (d.error && !radios().length) return message('Could not read the channels', esc(d.error));
   if (!radios().length) return message('Reading the channels…', 'This takes a few seconds.');
   // a radio restarting for a change is missing until it is back: hold its band

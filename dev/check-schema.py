@@ -116,6 +116,10 @@ def mock_states():
             argv = ['--device', dev] + [f'--{s}' for s in combo]
             mock.configure(argv)
             for _ in range(3): yield 'mock.py ' + ' '.join(argv), mock.state()   # a few ticks: the feed is random
+        for extra in (['--nodes=3'], ['--ap', '--nodes=3'], ['--nodes=5'], ['--ap', '--nodes=17'], ['--nodes=4', '--names=dup', '--same-id'], ['--ap', '--nodes=4', '--names=long', '--same-id'], ['--nodes=20', '--confirmed=all'], ['--nodes=5', '--confirmed=none', '--same-id'], ['--nodes=30', '--confirmed=mix', '--same-id=2'], ['--nodes=3', '--confirmed=all', '--same-id=2'], ['--nodes=4', '--missing=3'], ['--nodes=1', '--missing=2'], ['--aps=1'], ['--aps=3'], ['--empty', '--aps=2'], ['--ap', '--nodes=3', '--aps=2'], ['--nodes=5', '--confirmed=all', '--aps=8'], ['--aps=6', '--ubus'], ['--empty', '--aps=6', '--ubus'], ['--ap', '--aps=3', '--ubus'], ['--aps=3', '--ubus', '--roams'], ['--empty', '--aps=3', '--ubus', '--roams'], ['--nodes=3', '--confirmed=all', '--aps=8', '--ubus']):   # other lookouts on the network, access points
+            argv = ['--device', dev] + extra
+            mock.configure(argv)
+            yield 'mock.py ' + ' '.join(argv), mock.state()
 
 def mock_channels():
     import importlib
@@ -128,6 +132,14 @@ def mock_channels():
     mc.change({'band': '5', 'ch': 149, 'width': 80}, {})
     yield 'mock_channels after chan_set', mc.channels({})
     mc.LAST.clear(); mc.LAST.update(saved[0]); mc.SET.clear(); mc.SET.update(saved[1])
+
+def roam_lines():
+    """dev/mock.py writes roaming.lua's Logs lines itself: the cases roaming_test.lua checks the router against"""
+    sys.path.insert(0, HERE)
+    import mock
+    f = json.load(open(os.path.join(HERE, '..', 'tests', 'fixtures', 'roam-lines.json')))
+    return [f'mock.roam_text case {i}: want {c["want"]!r}, got {got!r}' for i, c in enumerate(f['cases'], 1)
+            for got in [mock.roam_text(c['p'], c['cut'], lambda x: f['names'].get(x, x))] if got != c['want']]
 
 def main(paths):
     also = paths[:1] == ['--also']
@@ -143,6 +155,8 @@ def main(paths):
         errs = validate(doc, schema)
         if errs:
             bad += 1; print(f'check-schema: {name}'); [print('  ' + e) for e in errs[:20]]
+    if not paths or also:
+        for e in roam_lines(): bad += 1; print('check-schema: ' + e)
     seen = len({n for n, _ in docs})
     print(f'check-schema: {"ok" if not bad else "FAILED"}, {seen} documents against {os.path.relpath(SCHEMA_PATH)}'
           + (f', {len(chans)} against {os.path.relpath(CHANNELS_PATH)}' if chans else ''))

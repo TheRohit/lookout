@@ -27,6 +27,12 @@ local function site(given)
     T.writef(S.run .. "/state.json", T.readf(GOLDEN))
     T.writef(S.data .. "/days/2026-11-28.json", '{"day":"2026-11-28","dev":{},"rx":0,"tx":0,"dns":0}')
   end
+  if given.peers then   -- the collector lists two lookouts, one id at two addresses; that id is confirmed at the first
+    T.writef(S.run .. "/peers.found.json", J.stringify({ found = {
+      { id = "0000a11ce0000000", addr = "192.168.1.3", port = 8080, path = "/" }, { id = "0000a11ce0000001", addr = "192.168.1.4", port = 8080, path = "/" },
+      { id = "0000a11ce0000001", addr = "192.168.1.66", port = 8080, path = "/" } } }))
+    T.writef(S.data .. "/peers.json", J.stringify({ confirmed = { ["0000a11ce0000001"] = { addr = "192.168.1.4", port = 8080, path = "/", seen = 1800000000 } } }))
+  end
   if given.detected then
     T.writef(S.run .. "/doctor.json", T.readf(DOCTOR))
     T.writef(S.run .. "/setup/inventory.json", T.readf(INVENTORY))

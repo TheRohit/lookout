@@ -1,0 +1,2 @@
+Dec  7 10:00:07 dnsmasq[2201]: 7 2001:db8:aa:20::9/41003 query[A] www.netflix.com from 2001:db8:aa:20::9
+Dec  7 10:00:07 dnsmasq[2201]: 7 2001:db8:aa:20::9/41003 cached www.netflix.com is 203.0.113.20

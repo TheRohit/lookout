@@ -152,6 +152,10 @@ input[type=checkbox]{accent-color:var(--blue); margin:0; width:15px; height:15px
 .clist li em{margin-left:auto; font-style:normal; color:var(--t3); font-size:12px; white-space:nowrap; padding-left:6px}
 .clist li.offl b{color:var(--t2)}
 .clist li.empty-li{color:var(--t3); cursor:default; background:none}
+.clist li.netsnone{display:block; padding:12px; cursor:default}
+.clist li.netsnone b{white-space:normal; overflow:visible; color:var(--t1)} .clist li.netsnone .linkbtn{color:var(--blue); justify-self:start; margin-top:4px}
+.clist li .netl{flex:0 1000 auto; min-width:2em; font-size:12px; color:var(--t3); white-space:nowrap; overflow:hidden; text-overflow:ellipsis}
+.fgroup label.netf{align-items:flex-start} .fgroup label.netf input{margin-top:2px} .fgroup label.netf i{font-style:normal; display:flex; flex-direction:column; gap:4px; min-width:0; line-height:1.3} .fgroup label.netf small{font-size:12px; line-height:1.35; color:var(--t3); font-variant-numeric:tabular-nums}
 #v-clients.nodev .fgroup label{opacity:.5}
 #v-clients .btn.dng:not([disabled]){background:var(--card); box-shadow:0 0 0 1px var(--line-2); color:var(--red-t)}
 #v-clients .btn.dng:not([disabled]):hover{background:var(--hover)}
@@ -249,7 +253,7 @@ svg.topo{display:block}
 .node rect{fill:var(--card); stroke:var(--line-2)}
 .node .nt{fill:var(--t1); font-size:12px; font-family:var(--font); font-weight:500} .node .ns{fill:var(--t3); font-size:11px; font-family:var(--font)}
 .node svg.li{color:var(--t2)}
-.node[data-dev]{cursor:pointer} .node[data-dev]:hover rect{stroke:var(--blue)}
+.node:is([data-dev],[data-upf]){cursor:pointer} .node:is([data-dev],[data-upf]):hover rect{stroke:var(--blue)}
 .node:focus{outline:none} .node:focus-visible rect{stroke:var(--blue); stroke-width:2}
 .link{fill:none; stroke:var(--line-2); stroke-width:1.5}
 .flow{fill:none; stroke-width:2; stroke-linecap:round; stroke-dasharray:2 10; animation:dash linear infinite}
@@ -411,7 +415,7 @@ dialog::backdrop{background:var(--shade)}
 [data-redesign] #v-settings .col{grid-template-columns:168px minmax(0,720px); justify-content:center; column-gap:48px; row-gap:0; padding-top:24px}
 [data-redesign] #v-settings .scol.scol{display:contents}   /* beats the 1100/760 px column rules in views.css */
 [data-redesign] #sRouter{order:1} [data-redesign] #sRes{order:2} [data-redesign] #sAd{order:3} [data-redesign] #sAllow{order:4}
-[data-redesign] #sBlk{order:5} [data-redesign] #sRec{order:6} [data-redesign] #sRemoteC{order:7} [data-redesign] #sSetup{order:8} [data-redesign] #sBrowser{order:9}
+[data-redesign] #sBlk{order:5} [data-redesign] #sRec{order:6} [data-redesign] #sRemoteC{order:7} [data-redesign] #sAps{order:8} [data-redesign] #sPeers{order:9} [data-redesign] #sSetup{order:10} [data-redesign] #sBrowser{order:11}
 [data-redesign] #v-settings .scol > .card2,[data-redesign] #v-settings #sBrowser{grid-column:2; position:relative; margin:68px 0 0; padding:0 16px; gap:0;
   background:var(--tile); border-radius:12px; box-shadow:0 0 0 1px var(--hair), 0 1px 2px rgba(0,0,0,.04); scroll-margin-top:64px}
 [data-redesign] #v-settings #sRouter{margin-top:40px}
@@ -456,7 +460,7 @@ dialog::backdrop{background:var(--shade)}
 [data-redesign] #v-settings #allowErr:not(:empty){padding-bottom:12px; margin-top:-4px}
 [data-redesign] #v-settings .capnote{padding:12px 0}
 /* section index */
-[data-redesign] #v-settings .sidx{display:flex; flex-direction:column; gap:2px; grid-column:1; grid-row:1 / span 9; align-self:start; position:sticky; top:24px; margin-top:4px}
+[data-redesign] #v-settings .sidx{display:flex; flex-direction:column; gap:2px; grid-column:1; grid-row:1 / span 10; align-self:start; position:sticky; top:24px; margin-top:4px}
 [data-redesign] #v-settings .sidx a{display:flex; align-items:center; height:32px; padding:0 12px; border-radius:8px; color:var(--t2); text-decoration:none; font-weight:500}
 [data-redesign] #v-settings .sidx a:hover{background:var(--hover); color:var(--t1)}
 [data-redesign] #v-settings .sidx a.on{background:var(--tile); color:var(--t1); box-shadow:0 0 0 1px var(--hair)}
@@ -487,6 +491,11 @@ dialog::backdrop{background:var(--shade)}
   / / __ \/ __ \/ //_/ __ \/ / / / __/
  / / /_/ / /_/ / ,&lt; / /_/ / /_/ / /_
 /_/\____/\____/_/|_|\____/\__,_/\__/</pre>
+    <pre class="logo mark" role="img" aria-label="lookout">    __
+   / /
+  / /
+ / /
+/_/</pre>
     <div class="brand" id="brandTitle"></div>
     <div class="tright">
       <span class="pill" id="live" role="status"><span class="d"></span>Connecting</span>
@@ -535,11 +544,16 @@ dialog::backdrop{background:var(--shade)}
             <p class="note" id="hFoot" style="margin:0"></p>
           </div>
           <div class="card2" id="cardH">
-            <div class="th"><h2>Router health</h2></div>
+            <div class="th"><h2 id="rH2">Router health</h2></div>
             <div id="rWarn" style="display:grid; gap:var(--s2)" hidden></div>
             <div class="duo" id="rDuo"></div>
             <div class="hb2" id="rBars"></div>
           </div>
+          <div class="card2" id="cardAp" hidden>
+            <div class="th"><h2>Access points</h2><span class="note" id="apNote"></span><div class="r"><button class="btn2 ghost" data-apsec aria-label="Manage access points">Manage</button></div></div>
+            <ul class="aprows" id="apList" aria-label="Access points"></ul>
+          </div>
+          <div class="card2" id="cardRd" hidden></div>
           <div class="card2" id="cardA">
             <div class="th"><h2 id="adH">Ad blocker</h2><div class="r"><label class="sw"><input type="checkbox" id="adOn" role="switch" aria-labelledby="adH"><i aria-hidden="true"></i></label></div></div>
             <div class="xstat"><div class="xbig" id="adBig"></div><div class="sub" id="adSub"></div></div>
@@ -551,7 +565,7 @@ dialog::backdrop{background:var(--shade)}
         <div class="mainc">
           <div class="card2" id="cardT">
             <div class="th">
-              <h2>Traffic</h2>
+              <h2 id="cH2">Traffic</h2>
               <div class="chips" id="cTab" role="group" aria-label="What to chart">
                 <button class="chip" data-s="wan">Internet</button><button class="chip" data-s="wifi">Wi-Fi</button><button class="chip" data-s="flows">Connections</button>
               </div>
@@ -566,7 +580,7 @@ dialog::backdrop{background:var(--shade)}
 
           <div class="card2" id="cardTop"><div class="tops">
             <div class="tg"><div class="th"><h2>Radios</h2><span class="note" id="tRn"></span></div><div class="rad" id="tRad"></div></div>
-            <div class="tg"><div class="th"><h2>Top devices</h2><span class="note" id="tDn"></span></div><div class="tiles" id="tDev"></div></div>
+            <div class="tg"><div class="th"><h2>Top devices</h2><span class="note" id="tDn"></span><div class="r"><button class="btn2 ghost" id="tDall" data-go="clients" hidden></button></div></div><div class="tiles" id="tDev"></div></div>
             <div class="tg"><div class="th"><h2>Top apps</h2><span class="note" id="tAn"></span></div><div class="tiles" id="tApp"></div></div>
           </div></div>
 
@@ -584,7 +598,7 @@ dialog::backdrop{background:var(--shade)}
               </div>
             </div>
             <div class="sigh"><h2>Signal</h2><span class="note">every device by signal strength, dBm</span>
-              <div class="legend" style="margin-left:auto"><span class="lg"><i class="ring"></i>5 GHz</span><span class="lg"><i class="dash"></i>2.4 GHz</span><span class="lg"><i class="weak"></i>Far from the router</span></div></div>
+              <div class="legend" style="margin-left:auto"><span class="lg"><i class="ring"></i>5 GHz</span><span class="lg"><i class="dash"></i>2.4 GHz</span><span class="lg"><i class="weak"></i><span id="wFar">Far from the router</span></span></div></div>
             <div class="swrap">
               <div class="swarm" id="wSwarm"><div class="far"><span>Far, below −70</span></div><div class="ax"></div></div>
               <div class="sticks" id="wTicks" aria-hidden="true"></div>
@@ -629,6 +643,8 @@ dialog::backdrop{background:var(--shade)}
         <div class="pane filters" id="fpane">
           <div class="ph"><b>Filters</b><span class="r"><button class="linkbtn blue" id="fReset">Reset</button><button class="btn" id="fDone">Done</button></span></div>
           <div class="fgroup"><h4>Status</h4><label><input type="checkbox" data-status="on" checked>Online <span id="fOn"></span></label><label><input type="checkbox" data-status="off">Offline, last 24 h <span id="fOff"></span></label></div>
+          <div class="fgroup" hidden><h4>Network</h4><div id="fNet"></div></div>
+          <div class="fgroup" hidden><h4>Access point</h4><div id="fAp"></div></div>
           <div class="fgroup"><h4>Connection</h4><div id="fConn"></div></div>
           <div class="fgroup"><h4>Device type</h4><div id="fType"></div></div>
         </div>
@@ -651,6 +667,8 @@ dialog::backdrop{background:var(--shade)}
       <section class="view nv" id="v-radios" aria-label="Wi-Fi radios"><div class="col fw">
         <div id="rBands"></div>
         <div class="card2 a-cov" id="rCov"></div>
+        <div class="card2 a-aps" id="rAps" hidden></div>
+        <div class="card2 a-roam" id="rRoam" hidden></div>
         <div class="card2 a-dev">
           <div class="th"><h2>Devices on Wi-Fi</h2><div class="chips" id="rChips" role="group" aria-label="Band"></div></div>
           <div class="dtab" id="rDevs"></div>
@@ -681,7 +699,7 @@ dialog::backdrop{background:var(--shade)}
           <div class="dtbl" id="dTbl" role="table" aria-label="Daily usage by device" tabindex="0"></div>
         </div>
         <div class="card2" id="cardE">
-          <div class="th"><h2>Events</h2><span class="note" id="eNote" tabindex="0" data-tip="Joins, leaves, weak signal, heavy downloads, outages and router restarts. The newest 200 are listed."></span>
+          <div class="th"><h2>Events</h2><span class="note" id="eNote" tabindex="0" data-tip="Joins, leaves, weak signal, heavy downloads, outages and restarts. The newest 200 are listed."></span>
             <div class="r">
               <label class="srch"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="11" cy="11" r="6.5"/><path d="m16 16 4 4"/></svg><input id="eQ" type="search" placeholder="Search events" aria-label="Search events" autocomplete="off" spellcheck="false"></label>
               <button class="icbtn" data-menu="evmore" aria-label="More" aria-haspopup="menu" aria-expanded="false"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="5" cy="12" r="1.8"/><circle cx="12" cy="12" r="1.8"/><circle cx="19" cy="12" r="1.8"/></svg></button>
@@ -699,11 +717,11 @@ dialog::backdrop{background:var(--shade)}
       <section class="view nv" id="v-settings" aria-label="Settings"><div class="col fw">
         <h1 class="sr">Settings</h1>
         <nav class="sidx" id="sIdx" aria-label="Settings sections">
-          <a href="#sRouter">Router</a><a href="#sAd">Ad blocker</a><a href="#sBlk">Blocked devices</a><a href="#sRec">Recording</a><a href="#sRemoteC">Remote access</a><a href="#sSetup">Setup</a><a href="#sBrowser">This browser</a>
+          <a href="#sRouter">Router</a><a href="#sAd">Ad blocker</a><a href="#sBlk">Blocked devices</a><a href="#sRec">Recording</a><a href="#sRemoteC">Remote access</a><a href="#sAps">Access points</a><a href="#sPeers" hidden>Other lookouts</a><a href="#sSetup">Setup</a><a href="#sBrowser">This browser</a>
         </nav>
         <div class="scol c1">
           <div class="card2" id="sRouter">
-            <div class="th"><h2>Router</h2></div>
+            <div class="th"><h2 id="sRouterH">Router</h2></div>
             <div id="sWarn" hidden></div>
             <div class="kv" id="sKv"></div>
           </div>
@@ -742,6 +760,23 @@ dialog::backdrop{background:var(--shade)}
             <ul class="rows" id="bList"></ul>
             <div class="nod" id="bNone" hidden>No devices are blocked. Block one from its page in Devices.</div>
           </div>
+          <div class="card2 grow" id="sAps">
+            <div class="th"><h2>Access points</h2><span class="note" id="aNote"></span></div>
+            <p class="pintro" id="aIntro">Name the access points on your network to see on Home whether each one is answering, and get a note in Logs when one stops. Any brand works: lookout only pings them and changes nothing on them. On one that runs OpenWrt, lookout can also show which devices are on it.</p>
+            <ul class="rows" id="aList" hidden></ul>
+            <div class="aadd"><button class="btn2 ghost" id="apAdd">Add access point</button></div>
+          </div>
+          <div class="card2 grow" id="sPeers" hidden>
+            <div class="th"><h2>Other lookouts</h2><span class="note" id="pNote"></span></div>
+            <p class="pintro" id="pIntro" hidden></p>
+            <ul class="rows" id="pList" aria-label="In the menu"></ul>
+            <ul class="rows pmiss" id="pMiss" aria-label="Gone from your network" hidden></ul>
+            <div class="nod" id="pUnH" aria-hidden="true" hidden>Not in the menu</div>
+            <ul class="rows pun" id="pUn" aria-label="Not in the menu" hidden></ul>
+            <div class="pmore" id="pMore" hidden></div>
+            <div class="nod" id="pFull" hidden></div>
+            <ul class="rows paway" id="pAway" aria-label="Turned away from the list" hidden></ul>
+          </div>
           <div class="card2" id="sSetup">
             <div class="th"><h2>Setup</h2><span class="note" tabindex="0" data-tip="Each change opens the setup wizard at that step, with your current settings. Nothing changes until you apply on its Review step.">Opens the setup wizard</span></div>
             <div class="kv ctl">
@@ -776,6 +811,7 @@ dialog::backdrop{background:var(--shade)}
  / / /_/ / /_/ / ,&lt; / /_/ / /_/ / /_
 /_/\____/\____/_/|_|\____/\__,_/\__/</pre>
     <h2 id="keyT">Enter access key</h2>
+    <p class="kwho" id="keyWho" hidden></p>
     <p class="muted small">Run <code>lookout key</code> on the router to see it (or read the file <code>key</code> in lookout's data folder). With LuCI, <b>Status → lookout</b> signs you in without the key. You only need it once per browser.</p>
     <input class="field" id="keyin" type="password" autocomplete="current-password" autocapitalize="off" spellcheck="false" aria-label="Access key" aria-describedby="keyerr" placeholder="Access key">
     <p class="red small" id="keyerr" role="alert"></p>
@@ -789,6 +825,29 @@ dialog::backdrop{background:var(--shade)}
     <input class="field" id="dlgI" maxlength="40" autocomplete="off" spellcheck="false" enterkeyhint="done">
     <div class="dlgb"><button class="btn" type="button" id="dlgX">Cancel</button><button class="btn pri" type="submit" id="dlgOk">OK</button></div>
   </form>
+</dialog>
+
+<dialog id="apDlg" aria-labelledby="apT" aria-describedby="apB">
+  <form class="card dlgc" id="apF" novalidate>
+    <h2 id="apT">Add access point</h2>
+    <p class="muted" id="apB">Pick it from the devices on your network, or type its address. lookout pings it to see that it is on, and changes nothing on it.</p>
+    <label class="fl"><span>Device</span><select class="field" id="apDev"></select></label>
+    <label class="fl" id="apAddrL" hidden><span>Address</span><input class="field" id="apAddr" inputmode="decimal" autocomplete="off" spellcheck="false" aria-describedby="apErr"></label>
+    <label class="fl"><span>Name</span><input class="field" id="apName" maxlength="48" autocomplete="off" spellcheck="false" placeholder="Upstairs" aria-describedby="apErr"></label>
+    <p class="red small" id="apErr" role="alert" hidden></p>
+    <div class="dlgb"><button class="btn" type="button" id="apX">Cancel</button><button class="btn pri" type="submit" id="apOk">Add</button></div>
+  </form>
+</dialog>
+
+<dialog id="apsDlg" aria-labelledby="apsT" aria-describedby="apsB">
+  <div class="card dlgc">
+    <h2 id="apsT"></h2>
+    <p class="muted" id="apsB"></p>
+    <div class="apcmd" id="apsCmdW" hidden><pre id="apsCmd" tabindex="0" aria-label="Command"></pre><button class="btn" type="button" id="apsCopy">Copy</button></div>
+    <p class="small muted" id="apsNext" hidden></p>
+    <p class="small apsres" id="apsRes" role="status" aria-live="polite" hidden></p>
+    <div class="dlgb"><button class="btn dng" type="button" id="apsStop" hidden>Stop showing its devices</button><button class="btn" type="button" id="apsAgain" hidden>Set up again</button><span class="grow"></span><button class="btn" type="button" id="apsX">Close</button><button class="btn pri" type="button" id="apsOk">Check</button></div>
+  </div>
 </dialog>
 
 <script src="icons.js"></script><!-- brand logos; apps and providers without one get coloured initials -->

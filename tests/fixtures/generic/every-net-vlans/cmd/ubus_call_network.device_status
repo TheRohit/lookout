@@ -1,0 +1,114 @@
+{
+	"br-lan": {
+		"external": false,
+		"present": true,
+		"type": "bridge",
+		"devtype": "bridge",
+		"up": true,
+		"carrier": true,
+		"bridge-members": [
+			"lan1",
+			"lan2",
+			"lan3",
+			"phy0-ap0",
+			"phy1-ap0"
+		],
+		"vlan_filtering": true
+	},
+	"eth0": {
+		"external": false,
+		"present": true,
+		"type": "Network device",
+		"up": true,
+		"carrier": true
+	},
+	"lan1": {
+		"external": false,
+		"present": true,
+		"type": "Network device",
+		"devtype": "dsa",
+		"up": true,
+		"carrier": false
+	},
+	"lan2": {
+		"external": false,
+		"present": true,
+		"type": "Network device",
+		"devtype": "dsa",
+		"up": true,
+		"carrier": true,
+		"speed": "1000F"
+	},
+	"wan": {
+		"external": false,
+		"present": true,
+		"type": "Network device",
+		"devtype": "dsa",
+		"up": true,
+		"carrier": true
+	},
+	"phy0-ap0": {
+		"external": false,
+		"present": true,
+		"type": "Network device",
+		"devtype": "wlan",
+		"up": true,
+		"carrier": true
+	},
+	"phy1-ap0": {
+		"external": false,
+		"present": true,
+		"type": "Network device",
+		"devtype": "wlan",
+		"up": true,
+		"carrier": true
+	},
+	"br-lan.1": {
+		"external": false,
+		"present": true,
+		"type": "VLAN",
+		"devtype": "vlan",
+		"up": true,
+		"carrier": true,
+		"parent": "br-lan",
+		"vid": 1
+	},
+	"br-lan.20": {
+		"external": false,
+		"present": true,
+		"type": "VLAN",
+		"devtype": "vlan",
+		"up": true,
+		"carrier": true,
+		"parent": "br-lan",
+		"vid": 20
+	},
+	"br-lan.30": {
+		"external": false,
+		"present": true,
+		"type": "VLAN",
+		"devtype": "vlan",
+		"up": true,
+		"carrier": true,
+		"parent": "br-lan",
+		"vid": 30
+	},
+	"br-lan.40": {
+		"external": false,
+		"present": true,
+		"type": "VLAN",
+		"devtype": "vlan",
+		"up": true,
+		"carrier": true,
+		"parent": "br-lan",
+		"vid": 40
+	},
+	"lan3": {
+		"external": false,
+		"present": true,
+		"type": "Network device",
+		"devtype": "dsa",
+		"up": true,
+		"carrier": true
+	}
+}

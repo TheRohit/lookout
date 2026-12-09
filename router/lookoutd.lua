@@ -68,7 +68,10 @@ end
 local BASE    = cfg.base
 local DATA    = cfg.data_dir
 local RUN     = cfg.run_dir
-local WAN     = cfg.wan or "wan"
+-- access point (config.lua): no internet link of its own. What it counts instead is what
+-- passes through it: the port that leads to the main router, else its Wi-Fi interfaces.
+local AP      = cfg.topology == "ap"
+local WAN     = cfg.wan or (not AP and "wan" or nil)
 local LAN4    = cfg.lan4 or "^192%.168%."
 local ONESHOT = cfg.oneshot
 local TICK    = cfg.tick_active   -- seconds per cycle while someone has the dashboard open
@@ -103,11 +106,16 @@ local RB   = require "lookout.analytics.reboots"
 local DV   = require "lookout.analytics.devices"
 local AB   = require "lookout.analytics.adblock"
 local RT   = require "lookout.analytics.router"
+local SW   = require "lookout.analytics.sweep"
+local PE   = require "lookout.peers"
+local NODES = require "lookout.nodes"
+local APF  = require "lookout.apfeed"
 local N    = require "lookout.normalize"
 local DOC  = require "lookout.doctor"
 local CAPS = require "lookout.caps"
 local ST   = require "lookout.store"
 local COV  = require "lookout.analytics.coverage"
+local LANS = require "lookout.lans"
 local full6 = U.full6
 local dns, ct = DNS.dns, US.ct
 
@@ -139,6 +147,11 @@ local function run_doctor()
 end
 run_doctor()
 local SP, NP, WIFI, HN, FW = PR.system, PR.net, PR.wifi, PR.hosts, PR.fw
+-- every network (lans.lua): a router on stock firmware (netifd) reads its neighbours on every
+-- network it serves, not only the main LAN. The vendor path (one LAN, net_proc) and an access
+-- point read cfg.lan only, as before.
+local EVERY = not AP and NP.read_topology ~= nil
+local HOLD4 = 600   -- seconds a device keeps its IPv4 address as its key after the entry goes (IPv6 still seen)
 local lastdoc = now()
 L.names   = loadjson(DATA .. "/names.json", {})     -- mac -> custom name
 L.blocked = loadjson(DATA .. "/blocked.json", {})   -- mac -> true
@@ -149,7 +162,7 @@ L.P = P
 -- firewall chain, days dir.
 Q.init(L)
 E.init(L)
-if not ONESHOT then local l = {}; for mac in pairs(L.blocked) do l[#l + 1] = mac end; FW:sync(l) end   -- re-apply blocks after a reboot
+if not ONESHOT and not AP then local l = {}; for mac in pairs(L.blocked) do l[#l + 1] = mac end; FW:sync(l) end   -- re-apply blocks after a reboot (an access point blocks nothing)
 Days.init(L)
 DNS.init(L)
 US.init(L)
@@ -158,7 +171,14 @@ COV.init(L)
 L.prev = { t = now() }
 L.rad, L.ip2name, L.v6map, L.mac2ip, L.ip2mac = {}, {}, {}, {}, {}
 L.lat = {}
-L.isp_peer = (NP:topology().wan or {}).peer
+-- the first hop that is pinged: the ISP's end of the line, or an access point's main router
+local function first_hop()
+  local tp = NP:topology() or {}
+  if AP then return (tp.uplink and tp.uplink.gateway) or cfg.gateway end
+  return (tp.wan or {}).peer
+end
+L.isp_peer = first_hop()
+L.uplink = AP and { gateway = L.isp_peer, port = cfg.uplink_port } or nil
 L.v6nb = {}
 L.live = { spark = {}, devspark = {}, sigwarn = {}, heavy = {}, present = {}, lastip = {}, retry = {} }
 L.tickn = 0
@@ -177,6 +197,10 @@ RB.init(L)
 DV.init(L)
 AB.init(L)
 RT.init(L)
+SW.init(L)
+PE.init(L)
+NODES.init(L)   -- the access points the owner named (Settings › Access points): up or down, latency
+APF.init(L)     -- ... and the ones that share their station lists: asked in the background, merged with this router's
 
 ---------------------------------------------------------------- one cycle
 local function tail_step(t, devs)
@@ -202,6 +226,7 @@ local function guard(t)
   if ev == "lost" then
     -- the precious files are in memory: give the RAM copy of the data dir what reload() reads
     writef(DATA .. "/names.json", json.stringify(L.names)); writef(DATA .. "/blocked.json", json.stringify(L.blocked))
+    pcall(PE.save)   -- and the other lookouts the owner confirmed
     E.event("router", "storage", "History storage (" .. tostring(ST.state.path) .. ") is missing. New history is kept in memory until it is back.")
   elseif ev == "back" then
     E.event("router", "storage", "History storage is back; what was kept in memory has been moved to it.")
@@ -224,7 +249,7 @@ local function flow_bytes(t)
   local day = Days.DAY
   day.ab = day.ab or {}
   for ip, apps in pairs(ct.appbytes or {}) do
-    local mac = L.ip2mac[ip]
+    local mac = LANS.mac(L, ip)
     local dd = mac and Days.daydev(mac)
     for app, n in pairs(apps) do
       day.ab[app] = (day.ab[app] or 0) + n
@@ -274,6 +299,51 @@ local function wifi_env(t, tickn)
   end
 end
 
+-- Router or access point is decided at start (config.lua). When what can be seen says the other
+-- mode on three checks in a row spanning 10 minutes or more (a cable moved, the box was
+-- re-purposed; not a phone tethered for a moment), note it and start over; history is kept.
+-- Nothing to see (no default route) changes nothing, and an explicit `option topology` is never
+-- second-guessed. At most one such restart an hour: if the fresh start decides the old mode
+-- again, the two would otherwise take turns for ever.
+local topo_n, topo_t0 = 0, nil
+-- what was seen when the settings loaded is remembered straight away, not at the first check
+if not sys.replay and not ONESHOT and cfg.src.topology == "auto" and cfg.topology_seen then CONFIG.topology_remember(cfg, cfg.topology_seen) end
+local function topology_watch(t)
+  if sys.replay or ONESHOT or (cfg.src.topology ~= nil and cfg.src.topology ~= "auto") then return end
+  local ev, gw = CONFIG.topology_evidence(cfg, NP.read_topology and NP:topology() or nil)
+  local cur = AP and "ap" or "router"
+  if not ev then return end
+  if ev == cur then
+    topo_n, topo_t0 = 0, nil; CONFIG.topology_remember(cfg, ev)
+    -- an access point that started before its main router (no address, no gateway yet) and can
+    -- see both now: start over once, so the LAN and the main router are known
+    if AP and gw and (not cfg.gateway or not cfg.lan_ip) and not sys.stat(RUN .. "/topo.late") then
+      writef(RUN .. "/topo.late", tostring(math.floor(t))); SETUPD.restart_wanted = true
+    end
+    -- an access point whose own address changed (the main router was replaced, the LAN
+    -- renumbered): the LAN it knows is the old one. Start over, at most once an hour.
+    -- (only where the address was found, not given: a start with the same settings would
+    -- read the same address again)
+    local up = AP and (NP:topology() or {}).uplink or nil
+    if up and up.ip4 and cfg.lan_ip and up.ip4 ~= cfg.lan_ip and (cfg.src or {}).lan_ip == "auto" then
+      local last = sys.stat(RUN .. "/topo.addr")
+      if not last or sys.time() - last.mtime >= 3600 then
+        writef(RUN .. "/topo.addr", tostring(math.floor(t))); SETUPD.restart_wanted = true
+      end
+    end
+    return
+  end
+  topo_n = topo_n + 1; topo_t0 = topo_t0 or t
+  if topo_n < 3 or t - topo_t0 < 600 then return end
+  local last = sys.stat(RUN .. "/topo.flip")
+  if last and sys.time() - last.mtime < 3600 then return end
+  writef(RUN .. "/topo.flip", tostring(math.floor(t)))
+  CONFIG.topology_remember(cfg, ev)
+  E.event("router", "mode", ev == "ap" and "This router is now an access point: another router connects to the internet. History from before is kept."
+                                       or "This router now connects to the internet itself. History from before is kept.")
+  SETUPD.restart_wanted = true
+end
+
 local function step()
   local t = now()
   local dt = t - L.prev.t
@@ -287,36 +357,142 @@ local function step()
     for _, h in ipairs(HN:leases() or {}) do
       if h.hostname and h.ip then if h.ip:find(":") then v6[h.ip] = h.hostname else ip2name[h.ip] = h.hostname end end
     end
+    -- access point: nobody leases addresses here; names the main router gave for the addresses
+    -- found (analytics/sweep) fill in where there is none
+    L.leased = ip2name
+    if AP then
+      local all = {}
+      for ip, n in pairs(ip2name) do all[ip] = n end
+      for ip, n in pairs(SW.names(L.ip2mac)) do if not all[ip] then all[ip] = n end end
+      ip2name = all
+    end
     L.ip2name, L.v6map = ip2name, v6
+    if EVERY then
+      L.lans = LANS.list((NP:topology() or {}).segments, cfg.lan)
+      -- conntrack (using.lua): an address on any of them is a device here, never the internet
+      local nets = L.lans
+      L.lanip = nets and function(ip) return LANS.find(nets, ip) ~= nil end or nil
+    end
   end
   -- after a reboot or Wi-Fi restart one radio can come up later than the collector; re-check every 3 cycles until both are there
   if tickn % 30 == 1 or #L.rad == 0 or (#L.rad < 2 and tickn % 3 == 0) then
     L.rad = WIFI:radios() or {}
-    if not L.isp_peer then L.isp_peer = (NP:topology().wan or {}).peer end
+    if not L.isp_peer or AP then L.isp_peer = first_hop() or L.isp_peer end
     if tickn % 30 == 1 then pcall(G.sethome, NP:topology().wan) end
   end
-  local mac2ip, ip2mac = {}, {}
+  local mac2ip, ip2mac, mac2dev = {}, {}, {}
+  local nets, netof, per, other = EVERY and L.lans, {}, {}, {}
   for _, n in ipairs(HN:neighbours({ family = 4 }) or {}) do
-    if n.ifname == cfg.lan and n.ip:match(LAN4) then mac2ip[n.mac] = n.ip; ip2mac[n.ip] = n.mac end
+    -- access point: an entry the kernel could not confirm (the device did not answer there:
+    -- it left, or has another address now) is not its address; the sweep's own memory keeps
+    -- the address of a device that is still here. A router's reading stays as it was.
+    if n.ifname == cfg.lan and n.ip:match(LAN4) and not (AP and n.state == "incomplete") then mac2ip[n.mac] = n.ip; ip2mac[n.ip] = n.mac; mac2dev[n.mac] = n.ifname
+    elseif nets then
+      -- another network this router serves (a guest bridge, a VLAN): an entry the kernel
+      -- confirmed, inside that network's subnet (taken after the main LAN's, below)
+      local g = nets.byif[n.ifname]
+      if g and not g.main and n.state ~= "incomplete" and n.state ~= "failed" and LANS.inside(g, n.ip) then other[#other + 1] = { n, g } end
+    end
   end
-  L.mac2ip, L.ip2mac = mac2ip, ip2mac
+  if nets then
+    -- At most PER_NET per network, the devices kept last time first (the kernel's table order
+    -- changes: the same devices stay listed). A device with addresses on several networks is
+    -- listed with the main LAN's, else with the one kept last time, else the first one read.
+    local was = L.netof or {}
+    for pass = 1, 2 do
+      for _, e in ipairs(other) do
+        local n, g = e[1], e[2]
+        if (pass == 2 or was[n.mac] == g.id) and not mac2ip[n.mac] and not ip2mac[n.ip] and (per[g] or 0) < LANS.PER_NET then
+          per[g] = (per[g] or 0) + 1
+          mac2ip[n.mac] = n.ip; ip2mac[n.ip] = n.mac; netof[n.mac] = g.id; mac2dev[n.mac] = n.ifname
+        end
+      end
+    end
+    -- A device whose IPv4 entry has gone while its IPv6 neighbour stays (read at the last
+    -- connection scan) keeps its IPv4 address as its key for HOLD4 seconds: its connections,
+    -- lookups and rates stay under one key instead of moving to its MAC and back.
+    local held, seen6 = L.held4 or {}, L.v6macs or {}
+    for mac, ip in pairs(mac2ip) do
+      local h = held[mac]   -- (updated in place: no new table per device per tick)
+      if h then h.ip, h.t, h.net = ip, t, netof[mac] else held[mac] = { ip = ip, t = t, net = netof[mac] } end
+    end
+    for mac, h in pairs(held) do
+      if t - h.t > HOLD4 then held[mac] = nil
+      elseif not mac2ip[mac] and seen6[mac] and not ip2mac[h.ip] then
+        mac2ip[mac] = h.ip; ip2mac[h.ip] = mac; netof[mac] = h.net
+      end
+    end
+    L.held4 = held
+  end
+  L.mac2ip, L.ip2mac, L.mac2dev = mac2ip, ip2mac, mac2dev
+  -- the network each device on another network is on (normalize.lua: devices[].segment)
+  if nets then L.netof = netof end
   -- bridge forwarding table (hosts_fdb): which port each MAC sits behind; tells wired hosts from
   -- Wi-Fi ones. Every 5 cycles; nil on routers without one (hosts_neigh: no FDB)
-  if tickn % 5 == 1 then L.ports, L.portmeta = HN:ports(); nlbw_rates(t) end
+  if tickn % 5 == 1 then
+    L.ports, L.portmeta = HN:ports(); nlbw_rates(t)
+    -- when each MAC was last in the table (an access point lists a host with a neighbour
+    -- entry only while the bridge still sees it: the entry outlives a device that left)
+    L.portseen = L.portseen or {}
+    for mac in pairs(L.ports or {}) do L.portseen[mac] = t end
+    if tickn % 300 == 1 then for mac, ts in pairs(L.portseen) do if t - ts > 86400 then L.portseen[mac] = nil end end end
+  end
+  -- access point: the main router's MAC (it is in the neighbour table: this box pings it) and
+  -- the bridge port it sits behind, which is the uplink port
+  if AP then
+    local u = L.uplink
+    u.gateway = L.isp_peer or u.gateway
+    u.mac = u.gateway and ip2mac[u.gateway] or u.mac
+    if not cfg.uplink_port then u.port = (u.mac and L.ports and L.ports[u.mac]) or u.port end
+  end
   local v6dev = {}
   for v6, n in pairs(L.v6map) do for ip, n4 in pairs(L.ip2name) do if n4 == n then v6dev[full6(v6)] = ip end end end
 
   local nd = NP:counters() or {}
   local st = WIFI:stations() or {}
+  -- access point: the devices seen here (on its Wi-Fi, in the bridge's table) with no address
+  -- yet are asked for (analytics/sweep); a router knows them from its own leases
+  if AP then
+    local tp = NP:topology() or {}
+    local up = tp.uplink or {}
+    -- which of them to ask about, before the addresses found earlier are filled in
+    local missing = SW.missing({ t = t, stations = st, ports = L.ports, meta = L.portmeta, rad = L.rad, segments = tp.segments, lan = cfg.lan, mac2ip = mac2ip })
+    local present = {}
+    for mac in pairs(st) do present[mac] = true end
+    for mac in pairs(L.ports or {}) do present[mac] = true end
+    SW.fill(t, mac2ip, ip2mac, present)
+    -- names: the main router first, then a DNS server the uplink was given (a LAN whose names
+    -- another box keeps)
+    local servers = {}
+    if L.uplink.gateway then servers[1] = L.uplink.gateway end
+    for _, d in ipairs(type(up.dns) == "table" and up.dns or {}) do
+      if #servers < 2 and type(d) == "string" and d:match("^%d+%.%d+%.%d+%.%d+$") and d ~= servers[1] and CONFIG.private(d) then servers[#servers + 1] = d end
+    end
+    local ok, new = pcall(SW.tick, t, missing, ip2mac, servers, L.leased, up.ip4)
+    -- names that just arrived show now, not at the next reading of the leases
+    if ok and new then for ip, n in pairs(SW.names(ip2mac)) do if not (L.leased or {})[ip] then L.ip2name[ip] = n end end end
+  end
   local smp = SP:sample() or {}
   local ctot, cidle = smp.cpu_total or 0, smp.cpu_idle or 0
   local mt, ma = (smp.mem_total or 0) / 1024, (smp.mem_avail or 0) / 1024
 
   -- WAN + Wi-Fi totals
   local prev = L.prev
-  local wc = nd[WAN]
+  local wc = WAN and nd[WAN]
   local wan = { rx = wc and wc.rx_bytes or 0, tx = wc and wc.tx_bytes or 0 }
   local wl = 0; for _, i in ipairs(cfg.wifi or {}) do wl = wl + (nd[i] and nd[i].tx_bytes or 0) end
+  if AP then
+    -- the uplink port: received = from the main router = down. Without a known port, the Wi-Fi
+    -- interfaces the other way round (sent = toward the devices = down): Wi-Fi traffic only
+    local u = L.uplink
+    local c = u.port and nd[u.port]
+    if c then wan = { rx = c.rx_bytes or 0, tx = c.tx_bytes or 0, src = "port:" .. u.port }; u.counted = "port"
+    else
+      local rx, tx, any = 0, 0, false
+      for _, i in ipairs(cfg.wifi or {}) do local w = nd[i]; if w then any = true; rx = rx + (w.tx_bytes or 0); tx = tx + (w.rx_bytes or 0) end end
+      wan = { rx = rx, tx = tx, src = "wifi" }; u.counted = any and "wifi" or nil
+    end
+  end
   -- per-port rates for wired devices: a port with exactly one MAC behind it is that device
   -- (tx at the port = toward the device = down)
   local prates, pcount = {}, nil
@@ -336,10 +512,12 @@ local function step()
     end
   end
   local drx, dtx, dwl = 0, 0, 0
-  if prev.wan and dt > 0 then
+  -- (an access point that just found its uplink port starts counting there: no difference
+  -- between two different counters)
+  if prev.wan and dt > 0 and prev.wan.src == wan.src then
     drx = math.max(0, wan.rx - prev.wan.rx); dtx = math.max(0, wan.tx - prev.wan.tx); dwl = math.max(0, wl - (prev.wl or wl))
     P.today.rx = P.today.rx + drx; P.today.tx = P.today.tx + dtx
-    COV.wan(drx + dtx)
+    if not AP then COV.wan(drx + dtx) end
   end
   I.tick(t, nd)
   local down_bps = dt > 0 and drx * 8 / dt or 0
@@ -355,20 +533,55 @@ local function step()
     -- phones, Macs and TVs use several rotating IPv6 addresses that aren't in /etc/hosts;
     -- the neighbour table maps each one to a MAC, and the MAC to the device's IPv4 address
     local nb = {}
-    for _, x in ipairs(HN:neighbours({ family = 6, ifname = cfg.lan }) or {}) do
-      local a, m = x.ip, x.mac
-      if mac2ip[m] then v6dev[full6(a)] = mac2ip[m]; nb[a] = mac2ip[m] end
+    if EVERY and L.lans then
+      -- every network, in one read: a device with no IPv4 address is keyed by its MAC
+      -- (lans.key), so its IPv6 connections and lookups still find it; at most V6ONLY of them
+      -- (the ones kept last time first: the same devices stay listed whatever the table's order)
+      local v6only, k6, n6, byif, was, macs = {}, {}, 0, L.lans.byif, L.v6only or {}, {}
+      local live6 = {}
+      for _, x in ipairs(HN:neighbours({ family = 6 }) or {}) do
+        local g = byif[x.ifname]
+        if g and x.state ~= "failed" and x.state ~= "incomplete" and x.mac then live6[#live6 + 1] = { x, g }; macs[x.mac] = true end
+      end
+      for pass = 1, 2 do
+        for _, e in ipairs(live6) do
+          local x, g = e[1], e[2]
+          local a, m = x.ip, x.mac
+          local key = mac2ip[m]
+          if not key and (pass == 2 or was[m]) and (v6only[m] or n6 < LANS.V6ONLY) then
+            if not v6only[m] then n6 = n6 + 1; v6only[m] = g.id end
+            key = m
+          end
+          if key then local f = full6(a); v6dev[f] = key; k6[f] = key; nb[a] = key end
+        end
+      end
+      L.v6only, L.v6key, L.v6macs = v6only, k6, macs
+    else
+      for _, x in ipairs(HN:neighbours({ family = 6, ifname = cfg.lan }) or {}) do
+        local a, m = x.ip, x.mac
+        if mac2ip[m] then v6dev[full6(a)] = mac2ip[m]; nb[a] = mac2ip[m] end
+      end
     end
     L.v6nb = nb
-    US.scan(v6dev)
+    -- an access point's connection table holds only its own connections: not scanned, not mapped
+    if not AP then US.scan(v6dev) end
     if COV.after_scan(t) then apply_coverage() end
-    flow_bytes(t)
-    I.screen(t); G.step(t)
+    if not AP then flow_bytes(t) end
+    I.screen(t); if not AP then G.step(t) end
   end
   pcall(GP.probe, t)   -- every tick; paces itself (one server per 5 s, only while the map is open)
   if tickn % 300 == 0 then DNS.decay() end
-  if tickn % 3 == 1 then AB.tick(t) end
+  if tickn % 3 == 1 and not AP then AB.tick(t) end
   wifi_env(t, tickn)
+  -- the other lookouts on this network (peers.lua): listen, answer, announce. Only on the LAN
+  -- networks; where a profile names the interfaces (no netifd) that is the one LAN it names.
+  -- (the topology is asked for only when the networks are looked at again, twice a minute)
+  do local ok, err = pcall(PE.tick, t, function() return NP.read_topology and NP:topology() or nil end); if not ok then io.stderr:write("lookout: peers: " .. tostring(err) .. "\n") end end
+  -- the access points the owner named: one ping each when due, in the background (nodes.lua)
+  local lk_ = PE.list(t)   -- (once a tick: the pings and the state document see the same list)
+  do local ok, err = pcall(function() NODES.tick(t, live_, lk_) end); if not ok then io.stderr:write("lookout: access points: " .. tostring(err) .. "\n") end end
+  -- the connected ones: a poll of their station lists when due, in the background (apfeed.lua, ap-poll.lua)
+  do local ok, err = pcall(function() APF.tick(t, live_, NODES.ubus_list(lk_)) end); if not ok then io.stderr:write("lookout: access point lists: " .. tostring(err) .. "\n") end end
   -- every 2 min (30 s while watched); every 15 s while the internet looks down, to time the outage
   if t - lastping >= I.pingevery(live_) then lastping = t
     lat.cf = NP:ping("1.1.1.1"); lat.g = NP:ping("8.8.8.8"); if L.isp_peer then lat.isp = NP:ping(L.isp_peer) end
@@ -376,28 +589,33 @@ local function step()
   end
 
   live.wanup = up_bps
+  -- the stations of the connected access points join this router's own, one owner each (apfeed.lua)
+  do local ok, m = pcall(APF.merge, nil, st, { mac2ip = mac2ip, v6only = L.v6only, now = t }); if ok then st = m else io.stderr:write("lookout: access point lists: " .. tostring(m) .. "\n") end end
   local devs, offline, apps, retryhist = DV.step(t, dt, st)
   local cpu_pct, up_s = RT.step(st, ctot, cidle, mt, ma, smp.uptime)
 
   -- nobody looking: skip building state.json (shell-outs + a big JSON encode)
   if live_ then
+    local lk = lk_
     local state = N.build(L, { t = t, interval_s = live_ and TICK or IDLE, up_s = up_s, cpu_pct = cpu_pct, sample = smp,
                                down_bps = down_bps, up_bps = up_bps, devs = devs, offline = offline, apps = apps,
                                retryhist = retryhist, sync_state = sync_state, stations = st,
-                               topo = NP:topology(), dns_status = L.probes.dns:status(),
-                               ports = L.ports, portmeta = L.portmeta, port_rates = prates })
+                               topo = NP:topology(), dns_status = L.probes.dns:status(), uplink = L.uplink,
+                               ports = L.ports, portmeta = L.portmeta, portseen = L.portseen, port_rates = prates,
+                               lookouts = lk, nodes = (function() local ok, n = pcall(NODES.list, t, lk); return ok and n or nil end)(), lookouts_more = PE.more(t), lookouts_unlisted = PE.unlisted(t), lookouts_missing = PE.missing() })
     if ONESHOT then
       if prev.st then io.write(json.stringify(state)); if Q.SYNC then tail_step(t, devs) end; return true end
     else
       writef(RUN .. "/state.json", json.stringify(state))
     end
   end
-  L.prev = { t = t, wan = { rx = wan.rx, tx = wan.tx }, wl = wl, st = st, ctot = ctot, cidle = cidle, ports = pcount }
+  L.prev = { t = t, wan = { rx = wan.rx, tx = wan.tx, src = wan.src }, wl = wl, st = st, ctot = ctot, cidle = cidle, ports = pcount }
 
   tail_step(t, devs)
   if not ONESHOT then guard(t); ST.budget_tick(t, E.event) end
   I.save(t, live_)
   if t - lastdoc >= 300 then lastdoc = t; run_doctor() end
+  if tickn % 30 == 7 then topology_watch(t) end
 end
 
 local function warn(what, err) io.stderr:write("lookout: " .. what .. tostring(err) .. "\n") end
@@ -421,6 +639,8 @@ local function reload()
   if readf(RUN .. "/reload") then
     sys.remove(RUN .. "/reload")
     L.names = loadjson(DATA .. "/names.json", {}); L.blocked = loadjson(DATA .. "/blocked.json", {})
+    pcall(PE.reload)   -- the other lookouts the owner confirmed: apply what op=peer_confirm asked for
+    pcall(NODES.reload)   -- the access points the owner named (op=ap_add, ap_rename, ap_remove)
     local ok, f = pcall(CONFIG.read_features, BASE)
     if ok and f.per_device_domains ~= nil and f.per_device_domains ~= N.truthy(cfg.per_device_domains) then
       cfg.per_device_domains = f.per_device_domains; cfg.src.per_device_domains = "api"
@@ -501,11 +721,12 @@ while true do
     if not ONESHOT then local m = {}; for k, v in pairs(dns.old) do m[k] = v end; for k, v in pairs(dns.ip2dom) do m[k] = v end; writef(RUN .. "/ipdom.json", json.stringify(m)) end
     if not ONESHOT and I.q.floor then pcall(GP.prsave, DATA .. "/geoprobe.txt") end
     Q.stop()   -- rows still pending: one last batch for every sink, senders started
+    pcall(PE.stop)   -- no hello from a collector that is not running
     pcall(ST.snapshot, now(), true)
     sys.remove(PIDF)
     if SETUPD.restart_wanted then restart_self() end   -- "Run setup again" finished: start over with the new settings
     break
   end
   if viewing() then sleep(TICK)
-  else for _ = 1, IDLE do sleep(1); if viewing() then break end end end  -- wake within 1 s when someone opens it
+  else for _ = 1, IDLE do sleep(1); pcall(PE.pump, now()); if viewing() then break end end end  -- wake within 1 s when someone opens it; another lookout's question is answered within that second too
 end

@@ -28,6 +28,11 @@ local caps = require "lookout.caps"
 local TXT = require "lookout.doctor_text"
 
 local M = { V = 1, STATUS = { ok = true, degraded = true, unavailable = true } }
+-- checks an access point always fails with why = "ap_mode": traffic is bridged here, not routed,
+-- so the connection table, DNS, the firewall and the map belong to the router that has the
+-- internet link
+M.AP_OFF = { ["wan.detect"] = true, ["wan.counters"] = true, ["flows.table"] = true, ["flows.offload"] = true, ["dns.source"] = true,
+             ["adblock.engine"] = true, ["fw.block"] = true, ["geo.db"] = true }
 
 ------------------------------------------------------------------ checks
 function M.check(id, group, status, why, src, arg)
@@ -155,10 +160,15 @@ function M.run(ctx)
   -- internet and local network
   local topo = safe(probes.net.topology, probes.net) or {}
   local counters = safe(probes.net.counters, probes.net) or {}
-  local wan_ok = cfg.wan ~= nil and topo.wan ~= nil
-  add(wan_ok and check("wan.detect", "internet", "ok", nil, cfg.src and cfg.src.wan, cfg.wan) or check("wan.detect", "internet", "unavailable", "no_wan"))
+  -- access point (config.lua): another router has the internet link, hands out addresses and
+  -- answers DNS. What only that router can see is reported as ap_mode, whatever a probe found here
+  local ap = cfg.topology == "ap"
+  local wan_ok = not ap and cfg.wan ~= nil and topo.wan ~= nil
+  local gw = ap and ((topo.uplink and topo.uplink.gateway) or cfg.gateway) or nil
+  add(wan_ok and check("wan.detect", "internet", "ok", nil, cfg.src and cfg.src.wan, cfg.wan)
+      or check("wan.detect", "internet", "unavailable", ap and "ap_mode" or "no_wan", nil, gw and ("the router at " .. gw) or "another router"))
   if wan_ok and counters[cfg.wan] then add(check("wan.counters", "internet", "ok", nil, probes.net.SRC, cfg.wan))
-  else add(check("wan.counters", "internet", "unavailable", wan_ok and "not_counted" or "no_wan", nil, cfg.wan)) end
+  else add(check("wan.counters", "internet", "unavailable", ap and "ap_mode" or wan_ok and "not_counted" or "no_wan", nil, cfg.wan)) end
   local segs = topo.segments or {}
   add(#segs > 0 and check("lan.segments", "lan", "ok", nil, probes.net.SRC, segs[1].ifname) or check("lan.segments", "lan", "unavailable", "no_lan"))
 
@@ -261,7 +271,16 @@ function M.run(ctx)
 
   -- hardware tier and topology
   local tier = not router.ram_bytes and "standard" or (mb >= 256 and (router.cpus or 2) >= 2) and "full" or mb >= 128 and "standard" or "light"
-  local topology = wan_ok and "router" or (#segs > 0 and "ap") or "unknown"
+  local topology = ap and "ap" or (wan_ok or cfg.topology == "router") and "router" or (#segs > 0 and "ap") or "unknown"
+  if ap then
+    for _, c in ipairs(checks) do
+      if M.AP_OFF[c.id] and c.why ~= "ap_mode" then
+        c.status, c.why, c.src = "unavailable", "ap_mode", nil
+        c.summary, c.fix = TXT.say(c.id, "ap_mode")
+        c.offload, c.coverage_pct, c.measured, c.managed, c.all_clients = nil, nil, nil, nil, nil
+      end
+    end
+  end
 
   local vendor = {}
   for _, v in ipairs(ctx.vendor or {}) do if v.cap then vendor[#vendor + 1] = v.cap end end

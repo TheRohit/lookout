@@ -20,6 +20,15 @@
 --   Generic routers also get cfg.topology ("router" | "ap"), cfg.wans (more than one WAN, best
 --   first) and cfg.uplink (AP mode: the LAN interface holding the default route); in AP mode
 --   cfg.wan stays unset.
+--   A profile that names its interfaces (vendor firmware, no netifd) never reaches that
+--   detection: there the kernel's route table decides (parse_proc_route). The default route
+--   leaving through the LAN bridge means access point; cfg.wan is then dropped, cfg.uplink is the
+--   bridge and cfg.gateway the main router. `option topology 'router' | 'ap'` in lookout's main
+--   section overrides either detection.
+--   topology_evidence(cfg, topo) -> "ap" | "router" | nil, gateway    what can be seen right now
+--   topology_remembered(cfg) -> mode | nil;  topology_remember(cfg, mode)   <data_dir>/topology
+--   cfg.topology_seen: the evidence at load (nil: the mode is remembered or assumed)
+--   parse_proc_route(text) -> { ifname, gateway } of the best IPv4 default route in /proc/net/route
 --   lan_pattern(ip, mask) -> Lua pattern matching addresses in the LAN (e.g. "^10%.0%.0%.")
 --   public(cfg) -> the JSON-safe view written to config.json
 --   FEATURES, set_feature(base, key, value) -> true, "uci" | "file" | nil, reason   (api.lua op=features)
@@ -183,7 +192,9 @@ end
 function M.detect_topology(ifs)
   if not ifs then return nil end
   local NU, U = require "lookout.probes.net_ubus", require "lookout.probes.putil"
-  return NU.build({ interface = ifs }, nil, U.uci(sys.uci_show("firewall")), U.uci(sys.uci_show("dhcp")), nil, sys.time())
+  -- with the device status, like the running probe (net_ubus topology()): the two must agree,
+  -- or lookoutd's topology_watch would restart into a mode this function then refuses
+  return NU.build({ interface = ifs }, sys.ubus("network.device", "status"), U.uci(sys.uci_show("firewall")), U.uci(sys.uci_show("dhcp")), nil, sys.time())
 end
 
 function M.detect_wifi()
@@ -262,6 +273,69 @@ function M.lan_pattern(ip, mask)
   return "^" .. table.concat(p, "%.") .. "%."
 end
 
+-- /proc/net/route: "Iface Destination Gateway Flags RefCnt Use Metric Mask ..." with addresses as
+-- little-endian hex. The IPv4 default route with the lowest metric: { ifname, gateway }; gateway
+-- is nil on a point-to-point link (PPP). nil when there is no default route (the line is down).
+function M.parse_proc_route(text)
+  local best
+  for line in (text or ""):gmatch("[^\n]+") do
+    local ifn, dst, gw, flags, _, _, metric, mask = line:match("^(%S+)%s+(%x+)%s+(%x+)%s+(%x+)%s+(%d+)%s+(%d+)%s+(%d+)%s+(%x+)")
+    flags = tonumber(flags or "", 16)
+    if ifn and #dst == 8 and tonumber(dst, 16) == 0 and tonumber(mask, 16) == 0 and flags and flags % 2 == 1 then
+      metric = tonumber(metric) or 0
+      if not best or metric < best.metric then
+        local g
+        if #gw == 8 and tonumber(gw, 16) ~= 0 then
+          g = string.format("%d.%d.%d.%d", tonumber(gw:sub(7, 8), 16), tonumber(gw:sub(5, 6), 16), tonumber(gw:sub(3, 4), 16), tonumber(gw:sub(1, 2), 16))
+        end
+        best = { ifname = ifn, gateway = g, metric = metric }
+      end
+    end
+  end
+  return best
+end
+
+-- What can be seen right now about this box's place in the network:
+--   "ap"      the default route leaves through the LAN side (another router is the gateway)
+--   "router"  an internet link of its own is up
+--   nil       nothing to go by: no default route (line down, cable out, main router off)
+-- topo is a net_ubus topology (stock OpenWrt); without one the kernel's route table is read
+-- (vendor firmware: cfg.lan names the LAN bridge). Second result: the gateway, in "ap".
+function M.topology_evidence(cfg, topo)
+  if type(topo) == "table" then
+    if topo.mode == "ap" and topo.why == "via_lan" then return "ap", topo.uplink and topo.uplink.gateway or nil end
+    if topo.mode ~= "ap" and type(topo.wan) == "table" and topo.wan.up then return "router" end
+    return nil
+  end
+  if not cfg.lan then return nil end
+  local r = M.parse_proc_route(sys.readf("/proc/net/route"))
+  if not r then return nil end
+  if r.ifname == cfg.lan then return "ap", r.gateway end
+  return "router"
+end
+
+-- the mode seen at an earlier start (<data_dir>/topology; lookoutd writes it). The path is
+-- fixed when the settings load (cfg.topology_file): the storage mode may move cfg.data_dir into
+-- RAM afterwards, and the answer has to be read after a reboot from where it was written.
+local function topology_file(cfg) return cfg.topology_file or ((cfg.data_dir or ((cfg.base or ".") .. "/data")) .. "/topology") end
+function M.topology_remembered(cfg)
+  local m = (sys.readf(topology_file(cfg)) or ""):match("^%s*(%a+)")
+  return (m == "ap" or m == "router") and m or nil
+end
+function M.topology_remember(cfg, mode)
+  if (mode == "ap" or mode == "router") and M.topology_remembered(cfg) ~= mode then sys.writef(topology_file(cfg), mode .. "\n") end
+end
+
+-- an interface's own IPv4 address and prefix length, where there is no netifd to ask
+local addr_of
+function M.addr_of(ifname) return addr_of(ifname) end
+addr_of = function(ifname)
+  local o = sys.sh("ifconfig " .. ifname)
+  local ip, mask = o:match("inet addr:(%S+)"), o:match("Mask:(%S+)")
+  if not ip then ip, mask = sys.sh("ip -4 addr show dev " .. ifname):match("inet (%d+%.%d+%.%d+%.%d+)/(%d+)") end
+  return ip, prefixlen(mask)
+end
+
 ------------------------------------------------------------------ load
 local function truthy(v) return v == "1" or v == "true" or v == "yes" or v == "on" end
 
@@ -279,6 +353,19 @@ local function sections_to_flat(secs)
     local o = s.o
     if s.type == "lookout" then
       for _, k in ipairs({ "profile", "data_dir", "run_dir", "tick_active", "tick_idle", "home_cc", "router_id", "low_memory", "config_version" }) do if o[k] and o[k] ~= "" then f[k] = o[k] end end
+      -- router or access point, when the detection gets it wrong (anything else: detect)
+      if o.topology == "router" or o.topology == "ap" then f.topology = o.topology end
+      -- access point: the main router's address, when there is no default route to read it from
+      if type(o.gateway) == "string" and o.gateway:match("^%d+%.%d+%.%d+%.%d+$") then f.gateway = o.gateway end
+      -- access point: '0' stops it asking the LAN for its devices' addresses (analytics/sweep)
+      if o.find_addresses == "0" or o.find_addresses == "1" then f.find_addresses = o.find_addresses end
+      -- '0': the access points that share their devices are asked only while the dashboard is open
+      -- (apfeed.lua; not set: also once a minute while nobody looks). No switch in Settings.
+      if o.ap_poll_idle == "0" or o.ap_poll_idle == "1" then f.ap_poll_idle = o.ap_poll_idle end
+      -- '0': this node neither answers the other lookouts on the network nor looks for them (peers.lua).
+      -- Only a plain yes turns it on; any other value set here ('off', 'no', '', a typo) means off,
+      -- so a mistyped "off" never leaves it answering. Not set at all: on.
+      if o.discovery ~= nil then local v = tostring(o.discovery):lower(); f.discovery = (truthy(v) or v == "enabled") and "1" or "0" end
       -- older spelling; `config features` (what set_feature writes) wins wherever it is
       if o.per_device_domains and o.per_device_domains ~= "" and f.per_device_domains == nil then f.per_device_domains = truthy(o.per_device_domains) end
     elseif s.type == "setup" then
@@ -286,6 +373,9 @@ local function sections_to_flat(secs)
       f.setup_state = require("lookout.settings").setup_state({ secs = { s } })
     elseif s.type == "server" then
       if o.key_file and o.key_file ~= "" then f.key_file = o.key_file end
+      -- the dashboard's port, which this node tells the other lookouts (peers.lua)
+      local port = tonumber(o.port or "")
+      if port and port >= 1 and port <= 65535 and port == math.floor(port) then f.server_port = port end
     elseif s.type == "features" then
       if o.per_device_domains and o.per_device_domains ~= "" then f.per_device_domains = truthy(o.per_device_domains) end
     elseif s.type == "dns" then
@@ -310,6 +400,9 @@ local function sections_to_flat(secs)
       if o.kind ~= "device" then f["logical_" .. (o.role or "")] = o.name end
       if o.role == "wan" and (o.primary == "1" or not f.wan) then f.wan = dev; f.wan_kind = o.kind end
       if o.role == "lan" and not f.lan then f.lan = dev; f.lan_kind = o.kind end
+      -- access point: the port that leads to the main router, when the owner names it (a kernel
+      -- device; otherwise it is found from the main router's MAC in the bridge's table)
+      if o.role == "uplink" and not f.uplink_port then f.uplink_port = dev; f.uplink_kind = o.kind end
     elseif s.type == "wifi" then
       local l = o.ifname
       if type(l) == "string" then l = { l } end
@@ -377,18 +470,18 @@ function M.load(o)
   cfg.vendor = P.vendor or {}
 
   -- 4. auto-detection for what is still missing (generic routers)
+  local topo
   if not cfg.wan or not cfg.lan or not cfg.lan_ip then
     local ifs = ubus_ifaces()
-    local topo = M.detect_topology(ifs)
+    topo = M.detect_topology(ifs)
     if topo then
-      set("topology", topo.mode, "auto")
       local w = topo.wan
       if w then set("wan", w.ifname, "auto") end
       if #topo.wans > 1 then
         local l = {}; for _, x in ipairs(topo.wans) do l[#l + 1] = x.ifname end
         set("wans", l, "auto")
       end
-      if topo.uplink then set("uplink", topo.uplink.ifname, "auto") end
+      if topo.uplink then set("uplink", topo.uplink.ifname, "auto"); set("gateway", topo.uplink.gateway, "auto") end
       local seg = topo.segments[1]
       if seg and seg.ip4 and M.private(seg.ip4) then
         set("lan", seg.ifname, "auto"); set("lan_ip", seg.ip4, "auto"); set("lan_mask", seg.mask4, "auto")
@@ -406,6 +499,45 @@ function M.load(o)
   end
   cfg.wan = src.wan ~= "auto" and resolve(cfg.wan, cfg.wan_kind) or cfg.wan
   cfg.lan = src.lan ~= "auto" and resolve(cfg.lan, cfg.lan_kind) or cfg.lan
+  -- 4b. router or access point (topology_evidence). What is seen now wins; with nothing to see
+  -- (no default route: the line is down, or the main router is off) the mode seen last time is
+  -- kept, so an access point that starts before its main router stays one.
+  cfg.topology_file = topology_file(cfg)
+  if cfg.topology == nil then
+    local ev, gw = M.topology_evidence(cfg, topo)
+    local mode = ev or M.topology_remembered(cfg) or (topo and topo.mode) or nil
+    if mode then cfg.topology, src.topology = mode, "auto" end
+    cfg.topology_seen = ev
+    if gw then set("gateway", gw, "auto") end
+  end
+  -- told to be a router while the way out is on the LAN side: that way out is the WAN
+  if cfg.topology == "router" and not cfg.wan and topo and topo.uplink then set("wan", topo.uplink.ifname, "auto") end
+  if cfg.topology == "ap" then
+    cfg.wan, src.wan, cfg.wans, src.wans = nil, nil, nil, nil
+    set("uplink", cfg.lan, "auto")
+    -- a named uplink port must be a port: an interface name ("lan") resolves to the bridge, which
+    -- carries everything, so it is dropped and the port is found from the main router's MAC
+    if cfg.uplink_port and cfg.uplink_kind ~= "device" then
+      local d = resolve(cfg.uplink_port, cfg.uplink_kind)
+      cfg.uplink_port = (d ~= cfg.lan and d ~= cfg.uplink_port) and d or nil
+    end
+    if not cfg.gateway then
+      local _, gw = M.topology_evidence(cfg, topo)
+      -- told to be an access point where the probe reads a router (so it names no main
+      -- router): the default route through the LAN still does
+      if not gw then
+        local r = M.parse_proc_route(sys.readf("/proc/net/route"))
+        if r and r.gateway and r.ifname == cfg.lan then gw = r.gateway end
+      end
+      set("gateway", gw, "auto")
+    end
+    -- a profile's fixed LAN address is the router-mode one; an access point is usually given
+    -- another address to fit the main router's network
+    if cfg.lan and src.lan_ip == "profile" then
+      local ip, mask = addr_of(cfg.lan)
+      if ip then cfg.lan_ip, cfg.lan_mask, src.lan_ip, src.lan_mask = ip, mask or cfg.lan_mask, "auto", "auto" end
+    end
+  end
   if not cfg.wifi then set("wifi", M.detect_wifi(), "auto") end
 
   -- 5. built-in defaults

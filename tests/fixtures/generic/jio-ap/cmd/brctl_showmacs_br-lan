@@ -11,3 +11,4 @@ port no	mac addr		is local?	ageing timer
   5	02:00:5e:20:fe:05	yes		   0.00
   6	02:00:5e:20:fe:06	yes		   0.00
   4	02:00:5e:20:00:fe	no		   0.20
+  4	02:00:5e:20:00:40	no		   4.00

@@ -7,9 +7,12 @@
 --   known(id) -> bool
 --   item = { id, level = "error" | "warn" | "info", text, fix?, action?, since? }
 --
--- storage (store.lua) and sync (sync/queue.lua) are registered here. setup (setupd.health, the
--- doctor report against the one saved at setup) and remote (remote/handlers.lua) are registered
--- by lookoutd, which holds their state. ctx = { data_free = bytes free where history is kept }
+-- storage (store.lua), sync (sync/queue.lua) and aps (nodes.lua: an access point the owner named,
+-- or another lookout the owner confirmed, that does not answer, by name up to three; apfeed.lua: a
+-- connected access point whose sign-in is gone or whose admin page cannot be read) are registered
+-- here. setup (setupd.health, the doctor report against the
+-- one saved at setup) and remote (remote/handlers.lua) are registered by lookoutd, which holds
+-- their state. ctx = { data_free = bytes free where history is kept }
 -- (normalize.build).
 --
 -- Plan 16.8 ids not produced yet: iface_missing (needs a fallback interface, which config.load
@@ -17,7 +20,7 @@
 -- dns_silent (needs the time of the last DNS line, analytics), offload_hides (coverage).
 local M = {}
 
-M.SOURCES = { "storage", "setup", "remote", "sync" }
+M.SOURCES = { "storage", "setup", "remote", "sync", "aps" }
 
 M.IDS = {
   storage_missing = "storage", write_budget = "storage", storage_full = "storage",
@@ -25,6 +28,7 @@ M.IDS = {
   clock_unset = "setup", low_memory = "setup",
   remote_missing = "remote", remote_public = "remote",
   sync_backlog = "sync",
+  ap_down = "aps", ap_feed = "aps",
 }
 
 function M.known(id)
@@ -34,6 +38,7 @@ end
 local FN = {
   storage = function(ctx) return require("lookout.store").health(ctx) end,
   sync = function() return require("lookout.sync.queue").health() end,
+  aps = function() return require("lookout.nodes").health() end,
 }
 
 function M.register(source, fn)

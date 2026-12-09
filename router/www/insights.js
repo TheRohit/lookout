@@ -12,6 +12,8 @@ const SLOW = 20;          // an evening peak above this many ms makes a "slow ev
 const PK = [20, 21, 22];  // 8 to 11 pm
 const ISP = () => (I.data && I.data.home_org) || L.isp() || '';   // wan.isp (schema v2); never a hard-coded name
 const ispTo = () => ISP() || 'your provider';
+// an access point (docs/schema.md "Access point"): its outages are either the internet or the main router, and it sees no app names
+const AP = () => { const D = L.D(); return !!(D && D.ap); }, BOX = () => AP() ? 'access point' : 'router';
 const WD = ['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun'];
 const MO = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
 
@@ -46,11 +48,11 @@ const cc = c => `var(--cat-${CAT.find(x => x[0] === c)[2]})`, cl = c => CAT.find
 
 /* ---------- the numbers ---------- */
 const OUTK = {
-  drop: (o, d) => `Internet dropped ${dur(d)} at ${clock(new Date(o[0] * 1000))}`,
+  drop: (o, d) => `${o[3] === 'uplink' ? 'Lost the main router for' : 'Internet dropped'} ${dur(d)} at ${clock(new Date(o[0] * 1000))}`,
   power: (o, d) => `Power cut, ${dur(d)} at ${clock(new Date(o[0] * 1000))}`,
   restart: (o, d) => `Restarted remotely by ${ispTo()}, ${dur(d)}`,
-  reboot: (o, d) => `Router restarted, ${dur(d)} offline`,
-  crash: (o, d) => `Router crashed, ${dur(d)} offline`,
+  reboot: (o, d) => `${AP() ? 'Access point' : 'Router'} restarted, ${dur(d)} offline`,
+  crash: (o, d) => `${AP() ? 'Access point' : 'Router'} crashed, ${dur(d)} offline`,
 };
 function model() {
   const N = rng(), X = N > 35 && I.hist ? INS.merge(I.data, I.hist) : I.data, days = obj(X.days), now = new Date(), nowS = Date.now() / 1000;
@@ -120,8 +122,8 @@ function paint(force) {
   const evS = !E || !R || withData < 2 ? `Recording since ${since || 'today'}; the picture fills in over the next days`
     : bad ? `Evenings are the weak spot: ping ${E.ms >= R.ms * 2 ? 'more than doubles' : `rises ${Math.round((E.ms / R.ms - 1) * 100)}%`} from 8 to 11 pm`
     : 'Ping holds steady through the evening';
-  const tally = [['ok', 'Clean'], ['slow', 'Slow evening'], ['drop', 'Internet dropped'], ['off', 'Power cut']].map(([k, l]) => [k, l, D.filter(d => d.st === k).length]);
-  const daysNote = N > 35 ? (I.herr ? esc(I.herr) + ' Showing the 35 days on the router.' : !I.hist ? 'Loading older days from the cloud copy…' : `each bar is coloured by its worst day${M.first && M.first > D[0].d.getTime() / 1000 + 86400 ? ` · recording started ${since}` : ''}`) : 'worst evening ping each day';
+  const tally = [['ok', 'Clean'], ['slow', 'Slow evening'], ['drop', AP() ? 'Connection dropped' : 'Internet dropped'], ['off', 'Power cut']].map(([k, l]) => [k, l, D.filter(d => d.st === k).length]);
+  const daysNote = N > 35 ? (I.herr ? esc(I.herr) + ` Showing the 35 days on the ${BOX()}.` : !I.hist ? 'Loading older days from the cloud copy…' : `each bar is coloured by its worst day${M.first && M.first > D[0].d.getTime() / 1000 + 86400 ? ` · recording started ${since}` : ''}`) : 'worst evening ping each day';
   h += `<div class="card2 a-hero"><div class="hero">
     <div class="num">${up == null ? '—' : (up >= 99.995 ? '100' : up >= 99.9 ? up.toFixed(2) : up.toFixed(1)) + '%'}<small>online</small></div>
     <div class="cap">${scored ? `<b>${clean} of ${plural(scored, 'day')} clean</b><span class="dt">·</span>` : ''}${esc(evS)}</div></div>
@@ -138,10 +140,11 @@ function paint(force) {
       <div class="pcols hrs end" id="insHrs"></div>`;
   else h += nod('No evening pings yet. The first numbers show up after 8 pm.');
   h += `</div>`;
-  const grp = [['drop', 'Line drops', o => o[2] === 'drop'], ['off', 'Power cuts', o => o[2] === 'power'], ['slow', 'Restarts', o => /^(restart|reboot|crash)$/.test(o[2])]];
+  const lost = o => o[2] === 'drop' && o[3] === 'uplink';   // the main router went quiet: not the provider's fault
+  const grp = [['drop', AP() ? 'Internet drops' : 'Line drops', o => o[2] === 'drop' && !lost(o)], ...(AP() ? [['drop', 'Main router not answering', lost]] : []), ['off', 'Power cuts', o => o[2] === 'power'], ['slow', 'Restarts', o => /^(restart|reboot|crash)$/.test(o[2])]];
   const odur = o => Math.min(o[1], M.nowS) - o[0];
   const total = sum(M.inR.map(o => o[1] - o[0]));
-  const drops = M.outs.filter(o => o[2] === 'drop');
+  const drops = M.outs.filter(o => o[2] === 'drop' && !lost(o));
   h += `<div class="card2 a-out"><div class="th"><h2>Outages</h2><span class="note">longer than 45 s</span></div>
     <div class="xstat"><div class="xbig">${M.outs.length ? dur(total) : 'None'}</div><div class="sub">${M.outs.length ? `offline in ${rlong(N)}, across ${plural(M.outs.length, 'outage')}` : `in the last ${rlong(N)}${since && withData < N ? `, measured since ${since}` : ''}`}</div></div>
     <div class="insets">${grp.map(([k, l, f]) => { const os = M.outs.filter(f);
@@ -162,7 +165,7 @@ function paint(force) {
   else if (!dev) {
     const byH = [...Array(24).keys()].map(x => { const v = cell.map(r => r[x]).filter(v => v != null); return v.length ? sum(v) / v.length : 0; });
     const bh = byH.indexOf(Math.max(...byH)), n = Math.round(byH[bh]);
-    hmBig = byH[bh] > 0 ? hr(bh) : '—'; hmSub = byH[bh] > 0 ? `is the busiest hour at home, with ${plural(Math.max(1, n), 'device')} online on a typical day` : 'No device has been busy yet.';
+    hmBig = byH[bh] > 0 ? hr(bh) : '—'; hmSub = byH[bh] > 0 ? `is the busiest hour ${AP() ? 'on this access point' : 'at home'}, with ${plural(Math.max(1, n), 'device')} online on a typical day` : 'No device has been busy yet.';
   } else {
     const mins = sum(ds.map(d => sum(arr(obj(obj(d.x.dev)[dev]).h))));
     const wk = ds.length >= 7;
@@ -192,7 +195,7 @@ function paint(force) {
     if (rows.length) {
       const m0 = rows[0][2], present = CAT.filter(([c]) => rows.some(r => r[1].c[c]));
       stH = `<div class="xstat"><div class="xbig">${hm(sum(rows.map(r => r[2])))}</div><div class="sub">across ${plural(rows.length, 'device')}</div></div>
-        <div class="xlist"><div class="legend">${present.map(([c, l]) => `<span class="lg"><i style="background:${cc(c)}"></i>${l}</span>`).join('')}</div>
+        <div class="xlist">${present.length > 1 || !AP() ? `<div class="legend">${present.map(([c, l]) => `<span class="lg"><i style="background:${cc(c)}"></i>${l}</span>`).join('')}</div>` : ''}
         ${rows.slice(0, 6).map(([m, r, t]) => `<div class="xrow">${tile(m)}<span class="nm">${esc(devName(m))}</span><div class="trk"><div class="seg8" style="width:${t / m0 * 100}%">${CAT.filter(([c]) => r.c[c]).map(([c, l]) => `<b style="flex:${r.c[c]};background:${cc(c)}" tabindex="0" data-tip="${esc(`<b>${esc(devName(m))}</b> · ${l} ${hm(r.c[c])}`)}"></b>`).join('')}</div></div><span class="v">${hm(t)}</span></div>`).join('')}</div>`;
     }
     Object.values(st).forEach(r => Object.entries(r.a).forEach(([a, s]) => apps[a] = (apps[a] || 0) + s));
@@ -211,13 +214,13 @@ function paint(force) {
     taH = `<div class="xstat"><div class="xbig">${hm(a0)}</div><div class="sub">on ${esc(ta[0][0])}, the most used app${dev ? ' on ' + esc(devLb) : ''}</div></div>
       <div class="xlist">${ta.map(([a, s]) => `<div class="xrow">${L.appTile(a, 15, 'md')}<span class="nm">${esc(a)}</span><div class="trk" tabindex="0" data-tip="${esc(`<b>${esc(a)}</b> · ${cl(catOf(a))}, ${hm(s)}`)}"><b style="width:${s / a0 * 100}%;background:${cc(catOf(a))}"></b></div><span class="v">${hm(s)}</span></div>`).join('')}</div>`; }
   else taH = nod('Apps show up here once a device has used one for a few minutes.');
-  h += `<div class="g2"><div class="card2 a-act"><div class="th"><h2>Active time</h2><span class="note" tabindex="0" data-tip="${estTip}">${per}</span></div><div class="xbody">${stH}</div></div>
-    <div class="card2 a-apps"><div class="th"><h2>Time in apps</h2><span class="note" tabindex="0" data-tip="${estTip}">${per}</span></div><div class="xbody">${taH}</div></div></div>`;
+  h += `<div class="g2"><div class="card2 a-act${AP() ? ' solo' : ''}"><div class="th"><h2>Active time</h2><span class="note" tabindex="0" data-tip="${estTip}">${per}</span></div><div class="xbody">${stH}</div></div>
+    ${AP() ? '' : `<div class="card2 a-apps"><div class="th"><h2>Time in apps</h2><span class="note" tabindex="0" data-tip="${estTip}">${per}</span></div><div class="xbody">${taH}</div></div>`}</div>`;
 
   /* data used per day */
   const rx = D.map(d => d.x ? +d.x.rx || 0 : 0), tx = D.map(d => d.x ? +d.x.tx || 0 : 0), used = D.filter((d, i) => rx[i] + tx[i] > 0).length;
   const all = sum(rx) + sum(tx);
-  h += `<div class="card2 a-data"><div class="th"><h2>Data used</h2><span class="note" tabindex="0" data-tip="Counted at the router's internet port. The router keeps daily totals for 35 days; older days come from the cloud copy.">${N > 35 ? (N === 90 ? 'per week' : 'per month') : 'per day'}, whole home</span><div class="r legend"><span class="lg"><i style="background:var(--cat-1)"></i>Download</span><span class="lg"><i style="background:var(--cat-2)"></i>Upload</span></div></div>
+  h += `<div class="card2 a-data"><div class="th"><h2>Data used</h2><span class="note" tabindex="0" data-tip="${AP() ? 'Counted on the link to the main router, or on Wi-Fi when that port is not known. The access point' : "Counted at the router's internet port. The router"} keeps daily totals for 35 days; older days come from the cloud copy.">${N > 35 ? (N === 90 ? 'per week' : 'per month') : 'per day'}, ${AP() ? 'through this access point' : 'whole home'}</span><div class="r legend"><span class="lg"><i style="background:var(--cat-1)"></i>Download</span><span class="lg"><i style="background:var(--cat-2)"></i>Upload</span></div></div>
     <div class="xsplit"><div class="lead"><div class="xstat"><div class="xbig">${all ? gb(all) : '—'}</div><div class="sub">${all ? `in the last ${rlong(N)}${used > 1 ? `, ${gb(all / used)} a day on average` : ''}` : 'Nothing counted yet.'}</div></div></div>
     <div class="pcols mon${N <= 7 || N > 35 ? ' n7' : ''}" id="insMon"></div></div></div>`;
 
@@ -282,7 +285,7 @@ function when(ds, dev) {
 
 function complaint(M, bad, drops) {
   const D = L.D(), model = D && D.router && D.router.model, isp = ISP();
-  const t = [`Hello, my ${isp ? isp + ' ' : 'internet '}connection${model ? ` (router ${model})` : ''} ${bad ? 'slows down every evening' : 'keeps dropping'}.`];
+  const t = [`Hello, my ${isp ? isp + ' ' : 'internet '}connection${model && !AP() ? ` (router ${model})` : ''} ${bad ? 'slows down every evening' : 'keeps dropping'}.`];
   if (bad) t.push(`Over the last ${rlong(M.N)} the average ping between 8 and 11 pm was ${Math.round(M.E.ms)} ms with ${M.E.loss >= .0005 ? (M.E.loss * 100).toFixed(1) + '%' : 'no'} packet loss, against ${Math.round(M.R.ms)} ms and ${M.R.loss >= .0005 ? (M.R.loss * 100).toFixed(1) + '% loss' : 'no loss'} the rest of the day.`);
   if (drops.length) t.push(`The line ${bad ? 'also ' : ''}dropped ${drops.length === 1 ? 'once' : drops.length === 2 ? 'twice' : drops.length + ' times'} (${drops.slice(-5).map(o => { const d = new Date(o[0] * 1000); return `${dshort(d)}, ${clock(d)}, ${dur(Math.min(o[1], M.nowS) - o[0])}`; }).join('; ')}).`);
   t.push(bad ? "Please check congestion on my area's link." : 'Please check my line.');
@@ -329,8 +332,11 @@ function menuItems(kind) {
 }
 document.addEventListener('click', e => {
   const t = e.target; if (!t.closest) return;
-  const b = t.closest('.view.nv [data-menu]');
+  const b = t.closest('.view.nv [data-menu], .top [data-menu]');   // .top: the lookout switcher in the header (app.js drawBrand)
   if (!b) {
+    // a row that is a link (the lookout switcher) opens it the browser's own way, in this tab or,
+    // with a modifier key, in another; the row of the page already open only closes the menu
+    const a = t.closest('#xmenu a[href]'); if (a) { if (a.hasAttribute('aria-current')) { e.preventDefault(); closeMenu(true); } else closeMenu(); return; }
     const it = t.closest('#xmenu button'); if (it && !it.disabled) { const f = menu._items[+it.dataset.i]; closeMenu(true); f && f.go(); return; }
     if (!t.closest('#xmenu')) closeMenu();
     if (t.closest('#insCmp')) { const on = $('insDraft').classList.toggle('on'), c = $('insCmp'); c.setAttribute('aria-expanded', on); c.closest('.g2').classList.toggle('open', on); c.textContent = on ? 'Hide complaint' : `Write complaint to ${ispTo()}`; }
@@ -340,18 +346,43 @@ document.addEventListener('click', e => {
   if (menuFor === b) return closeMenu();
   closeMenu(); menuFor = b; b.setAttribute('aria-expanded', 'true');
   const items = menu._items = menuItems(b.dataset.menu), sel = items.some(x => 'on' in x);
-  menu.innerHTML = items.map((x, i) => `<button role="${sel ? 'menuitemradio' : 'menuitem'}" ${sel ? `aria-checked="${!!x.on}"` : ''} class="${x.on ? 'on' : ''}" data-i="${i}"${x.off ? ' disabled aria-disabled="true"' : ''}>${x.ic ? `<span class="mic">${x.ic}</span>` : ''}<span>${esc(x.t)}${x.sub ? `<small>${esc(x.sub)}</small>` : ''}</span>${sel ? CK : ''}</button>`).join('');
-  menu.classList.add('on');
-  const r = b.getBoundingClientRect(), w = menu.offsetWidth;
-  menu.style.top = (r.bottom + scrollY + 6) + 'px'; menu.style.left = Math.max(8, Math.min(r.left + scrollX, (document.documentElement.clientWidth || innerWidth) - w - 8)) + 'px';
-  if (e.detail === 0) (menu.querySelector('button.on:not([disabled])') || menu.querySelector('button:not([disabled])')).focus();   // opened from the keyboard
+  if (b.dataset.menu === 'nodes') menu.setAttribute('aria-label', 'Switch dashboard'); else menu.removeAttribute('aria-label');
+  // an item with href is a link (the lookout switcher): a menuitem that opens another page, its
+  // title on up to two lines (the whole of it in the tooltip when it is cut), what it is and its
+  // address (kept on one line), and a line for each state ({ t, k, g }: k is the class, g its glyph, markup app.js made)
+  menu.innerHTML = items.map((x, i) => x.href
+    ? `<a role="menuitem" href="${esc(x.href)}" class="${x.on ? 'on' : ''}${x.quiet ? ' quiet' : ''}" data-i="${i}"${x.on ? ' aria-current="page"' : ''}>${x.ic ? `<span class="mic">${x.ic}</span>` : ''}<span><span class="mt">${esc(x.t)}</span>`
+      + (x.sub || x.addr ? `<small>${esc(x.sub || '')}${x.addr ? `${x.sub ? ' · ' : ''}<span class="nw">${esc(x.addr)}</span>` : ''}</small>` : '')
+      + (x.notes || []).map(n => n.g ? `<small class="mst itx ${esc(n.k || '')}">${n.g}<span>${esc(n.t)}</span></small>` : `<small class="mst">${esc(n.t)}</small>`).join('') + `</span>${sel ? CK : ''}</a>`
+    : `<button role="${sel ? 'menuitemradio' : 'menuitem'}" ${sel ? `aria-checked="${!!x.on}"` : ''} class="${x.on ? 'on' : ''}" data-i="${i}"${x.off ? ' disabled aria-disabled="true"' : ''}>${x.ic ? `<span class="mic">${x.ic}</span>` : ''}<span>${esc(x.t)}${x.sub ? `<small>${esc(x.sub)}</small>` : ''}</span>${sel ? CK : ''}</button>`).join('');
+  menu.dataset.kind = b.dataset.menu; menu.style.maxHeight = ''; menu.scrollTop = 0; menu.classList.add('on');   // data-kind: a menu may be styled by what it lists (design.css: nodes)
+  // a title cut to its two lines gets the whole of it as a tooltip; one shown whole gets none (read twice otherwise)
+  menu.querySelectorAll('a[role="menuitem"] .mt').forEach(m => { if (m.scrollHeight > m.clientHeight + 1) m.parentElement.parentElement.title = m.textContent; });
+  // a list longer than the menu ends half way through a row, so it is plain there is more below
+  if (menu.scrollHeight > menu.clientHeight + 1) {
+    const rows = [...menu.children], h = menu.clientHeight;
+    let k = 0; while (k + 1 < rows.length && rows[k + 1].offsetTop + rows[k + 1].offsetHeight <= h) k++;
+    const cut = rows[k + 1] && rows[k + 1].offsetTop + rows[k + 1].offsetHeight / 2 <= h ? rows[k + 1] : rows[k];
+    menu.style.maxHeight = Math.round(cut.offsetTop + cut.offsetHeight / 2) + 'px';
+  }
+  // under the button: from its left edge, or (a button in the right half of the screen) to its right edge
+  const r = b.getBoundingClientRect(), w = menu.offsetWidth, vw = document.documentElement.clientWidth || innerWidth;
+  const x = r.left + r.width / 2 > vw / 2 && r.right - w >= 8 ? r.right - w : r.left;
+  menu.style.top = (r.bottom + scrollY + 6) + 'px'; menu.style.left = Math.max(8, Math.min(x + scrollX, vw - w - 8)) + 'px';
+  if (e.detail === 0) (menu.querySelector('.on:not([disabled])') || menu.querySelector('button:not([disabled]), a[href]')).focus();   // opened from the keyboard
 });
 document.addEventListener('keydown', e => {
+  // ArrowDown on the closed switcher opens it, as Enter does (the focus goes into the menu)
+  if (!menu.classList.contains('on') && e.key === 'ArrowDown' && e.target.matches && e.target.matches('.top [data-menu="nodes"]')) { e.preventDefault(); return e.target.click(); }
   if (!menu.classList.contains('on')) return;
   if (e.key === 'Escape') { e.preventDefault(); return closeMenu(true); }
-  if (e.key === 'ArrowDown' || e.key === 'ArrowUp') { e.preventDefault(); const bs = [...menu.querySelectorAll('button:not([disabled])')], i = bs.indexOf(document.activeElement);
-    bs[(i + (e.key === 'ArrowDown' ? 1 : -1) + bs.length) % bs.length].focus(); }
-  if (e.key === 'Tab') closeMenu();
+  const bs = [...menu.querySelectorAll('button:not([disabled]), a[href]')], i = bs.indexOf(document.activeElement);
+  const to = e.key === 'ArrowDown' ? (i + 1) % bs.length : e.key === 'ArrowUp' ? (i - 1 + bs.length) % bs.length : e.key === 'Home' ? 0 : e.key === 'End' ? bs.length - 1 : -1;
+  if (to >= 0 && bs.length) { e.preventDefault(); bs[to].focus(); bs[to].scrollIntoView({ block: 'nearest' }); }
+  // Space opens a row that is a link as Enter does (a link alone would scroll the page)
+  if (e.key === ' ' && i >= 0 && bs[i].matches('a[href]')) { e.preventDefault(); bs[i].click(); }
+  // Tab leaves the menu from its button, so the focus moves on from there (not from the page's start)
+  if (e.key === 'Tab') closeMenu(true);
 });
 
 // the reference lines are placed in pixels, so redraw when the column changes width

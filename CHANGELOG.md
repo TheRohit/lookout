@@ -3,6 +3,273 @@
 All notable changes to lookout. Versions follow `packaging/VERSION`; the packages are
 `<version>-r<release>`.
 
+## 0.9.6: access-point mode
+
+lookout now works on a box that is not the router: an access point (bridge mode), where
+another router has the internet link.
+
+### Access point
+
+- Recognised by itself: the way out is through the LAN bridge (or a VLAN on it) and this box
+  hands out no addresses. `option topology 'router'` or `'ap'` in `config lookout` overrides
+  it; `option gateway '<address>'` names the main router when there is no default route. The
+  mode seen last is remembered, so an access point that starts before its main router stays
+  one. A change that holds for 10 minutes restarts the collector in the other mode; history
+  is kept.
+- What it shows: its Wi-Fi and cabled devices, traffic through the port that leads to the
+  main router (or over Wi-Fi when that port cannot be told), signal, retries, coverage,
+  channels, crashes and restarts, and whether the main router and the internet answer.
+- What it hides: connections, apps, the map, the ad blocker and device blocking. Those need
+  the box that routes; the pages and cards are gone, not greyed out, and Settings says why.
+  The API refuses a block or an ad-blocker change on an access point, and a block left from
+  its time as a router is not shown as one.
+- Devices cabled to the main router, or on its Wi-Fi, are listed apart ("On the main
+  router") and are not counted as this box's.
+- Addresses and names. An access point leases no addresses, so it asks: one ping to each
+  address of the LAN while a device has none, and the main router's DNS for the names.
+  `option find_addresses '0'` turns that off. A device on a network where this box has no
+  address (another VLAN) shows without one.
+- Outages are told apart: "Internet drops" (the main router answers, the internet does not)
+  and "Main router not answering".
+- VLANs: an access point with its only address on a management VLAN is recognised; the
+  networks it bridges without an address are listed, each Wi-Fi device belongs to its Wi-Fi
+  name's network, and a device's page names its network when it is not the main one.
+- Vendor firmware (Airtel): the same, from the kernel's route table and the bridge's own
+  table.
+
+### Other lookouts
+
+A home with a router and access points can run lookout on each one. They now find each other.
+
+- Settings has a new section, Other lookouts, when there are any: every other router or
+  access point on this network that runs lookout, with what it is, its model and address, and
+  a link to its dashboard. One that stopped answering is marked so, listed last, and stays for
+  a day with the time it was last seen.
+- Add to menu once: lookout can't check who another box is, so each one starts out of the
+  menu, with its address and an Add to menu button in Settings. Once added, the name in the
+  header becomes a menu to switch to its dashboard. The boxes in the menu are listed first, the
+  others under "Not in the menu". The choice is kept on the router, for every browser, and
+  holds for that box at that address and dashboard port: if it turns up at another address,
+  that row says the other address answers as the same box and offers "Use this address", and
+  if it answers there with another port it has to be added again. A box this router has not
+  heard from for 30 days of its own running time is taken off (a clock that jumps ahead at
+  start-up does not count). Remove from menu takes it out of the menu. A box you added that is
+  no longer found stays in the list, greyed out ("Gone from your network · Last seen 3 d
+  ago"), with Remove, so one that is gone for good can be taken off. The header shows this
+  box's name (its host name, else its model) either way; on a phone the wordmark shrinks to
+  its first letter to leave the name room.
+- On Home, one line says when other boxes answer as lookout and none was ever added to the
+  menu, with Review and a close button; it shows once per browser and names no box.
+- A box that stopped answering, one gone, and one whose identity also answers at another
+  address each carry a status glyph with their line, as access points do, in Settings and in
+  the menu.
+- The list holds still while Settings is open, on touch screens too, so a box that just
+  appeared never slides under a tap; it takes its order again when you leave Settings or press
+  Show all. A box that left, or now answers on another port, before the click is not confirmed.
+- Add to menu and Remove from menu line up in one column, and Open stays beside them on a
+  phone.
+- The switch menu fits the screen on phones and laptops, a row that does not fit shows that
+  there is more, Space opens the focused row, and a box that stopped answering looks muted.
+  Screen readers hear it as "Switch dashboard"; the Down arrow opens it, and Tab moves on from
+  its button.
+- Links to the others appear only when this dashboard was opened by its local address; through
+  remote access the line above the list names that address.
+- The Settings index marks the section a jump just brought into view.
+- The sign-in box says which box it signs in to.
+- Each lookout keeps its own password and its own data. Switching is a plain link; nothing is
+  shared between them yet.
+- How they find each other: every lookout announces itself on its LAN networks about every
+  two minutes (rarer while it is alone) and answers a short question from the others, on UDP
+  port 28561. An access point also asks its main router directly, and falls back to a web
+  request when that router's firewall drops the port. Nothing is sent or answered on a guest
+  network, a VPN or the internet side.
+- What one lookout tells another: a random id, its host name, model, whether it is a router or
+  an access point, and the port of its dashboard. No version, no devices, no addresses, no
+  settings. The same answer is at `/api/x?op=hello` without sign-in, for callers on the LAN
+  that ask for the box by its LAN address only.
+- What another lookout says is checked before it is listed, and the link always points at the
+  LAN address the answer came from. A device that only claims to be a lookout can get itself
+  listed under its own address and nothing more: two addresses answering as one lookout are
+  both listed and marked ("192.168.1.66 answers as this same box"), even after one stops
+  answering; every entry shows its address; names need a letter or digit, and names with
+  invisible, blank-looking or direction-changing characters, or piled-up accents, are refused;
+  the main router always keeps its place.
+- A flood of fake announcements cannot crowd out real ones: boxes already listed are always
+  answered and asked again after a lost reply, and with 17 lookouts on one network none shows
+  as not answering by mistake. Some of the question budget is kept for listed and confirmed
+  boxes; addresses that were asked and never answered wait behind new ones, so a device
+  announcing from many made-up addresses runs out of new ones and a real box that starts later
+  is found within seconds; the random choices differ on every box and every start. When more
+  boxes answer than the list holds (16), confirmed ones keep their place, and Settings lists
+  the latest 8 that found no place so one that is yours can be added to the menu and so to
+  the list.
+- Limits, plainly: boxes you confirmed are not affected by such a device, but while it answers
+  from many addresses a new, unconfirmed box may take minutes to show up, or not show up; the
+  figures above are for a home network of up to 254 addresses, and a wider one gives such a
+  device more room. Confirming pins a box to its address, port and identity, not to a key: a
+  device that takes a confirmed box's address while that box is off, and repeats its identity
+  and port, stays confirmed.
+- A router where a socket cannot be tied to its LAN network logs one line saying so.
+- A box that hears its own id from another address (a backup restored onto a second box)
+  makes itself a new one.
+- `option discovery '0'` in `config lookout` turns all of it off: nothing is announced, no
+  question is answered, the section is not shown. Any value other than `1`, `on`, `yes`,
+  `true` or `enabled` counts as off.
+- Known limit: a main router whose firewall drops UDP port 28561 from the LAN is found by its
+  access points, but does not list them.
+
+### Every network
+
+A router on stock OpenWrt that serves more than its main LAN (a guest network, an IoT network,
+VLANs on the LAN bridge) now lists the devices on all of them.
+
+- Devices on each network the router has an address on are listed with their address, name,
+  traffic, apps, lookups and connections, and can be blocked like any other. A VPN, the
+  internet side (the modem's address, an IPTV link) and containers are not networks of
+  devices (unless the router hands out addresses there); a network the router only bridges
+  adds nothing.
+- Devices shows a Network filter when devices are on more than one network, each network with
+  its subnet under its name. Networks are named the same everywhere: Main, Guest, IoT, any
+  other as it is named in the router's settings. Each row names its network when it is not
+  the main one. A network with nothing on it right now says so, with a way back to every
+  network. A device that went offline keeps the network it was on.
+- A device seen over IPv6 only is listed by its MAC, with its IPv6 addresses, its connections
+  and its lookups.
+- Packet capture works on the network the device is on, and by MAC for a device seen over
+  IPv6 only.
+- Bounded: at most 16 networks, 512 devices per network besides the main LAN, and 256
+  devices seen over IPv6 only; past those, the devices already listed stay listed. Nothing
+  new listens on the guest or IoT networks.
+- A device that keeps its IPv6 address while its IPv4 entry lapses keeps its address, and its
+  traffic and apps, for 10 minutes. So a dual-stack device that has left stays listed with its
+  old IPv4 address for up to 10 minutes while the router still holds its IPv6 neighbour entry,
+  then as a device seen over IPv6 only until the router drops that entry too.
+- Vendor firmware (Airtel) and an access point read their one LAN, as before.
+
+### Access points
+
+- Name the access points on your network, whatever their brand: Settings › Access points ›
+  Add picks one from the devices the router sees, or takes a typed address; a device's page
+  has Mark as access point. Up to 8. A blocked device has to be unblocked first.
+- Home gets an Access points card once one is named: its name, address, whether it answers,
+  its delay, and when it last answered. Logs notes when one stops answering and when it is back,
+  and the banner says so while one is down.
+- Named access points leave the device list and show in Topology under the router. Rename and
+  Remove are in Settings; Remove puts it back in the device list and changes nothing on the
+  access point.
+- lookout only pings them, in the background, every 10 seconds while the dashboard is open
+  (every minute otherwise, less often while one is down). An access point is known by its
+  hardware address, so a new address from DHCP does not lose it; one added by address is known
+  by the hardware address that first answers there. A flapping link notes at most 6 changes an
+  hour in Logs.
+- Another lookout you confirmed shows the same way, is checked the same way, and keeps the
+  name you gave it; one working as an access point is listed in Settings with Name it.
+- The state document gains `nodes[]` (schema 2, additive) and the API `op=ap_add`,
+  `op=ap_rename` and `op=ap_remove`.
+
+### Access points that share their devices
+
+An access point on stock OpenWrt (21.02 or later, with its web admin page) can now tell the
+router which devices are on it, so every Wi-Fi device shows with the access point it is on.
+
+- Settings › Access points › Show which devices are on it gives a one-line command to run once
+  on the access point over SSH. It adds a sign-in that can only read the list of connected
+  devices: it cannot change settings or read Wi-Fi passwords. Check then says "Connected" with
+  how many devices and radios it has, or in one sentence what is wrong (the sign-in is gone,
+  the admin page is off or answers over HTTPS only, it does not answer, another device answers
+  at its address). Stop showing its devices, and Remove, hand back the command that takes the
+  sign-in off the access point.
+- The password stays on the router (`/etc/lookout/ap-<id>.pass`, readable by root only); the
+  command holds only its hash, made in the background so the page never waits on it.
+- Wi-Fi groups the radios by access point, this router's first, with each radio's devices and
+  how busy its channel is. Devices can be filtered by access point; a device's row and page
+  name its access point, band and signal. Topology draws each device under its access point,
+  and Home's Access points card counts their devices.
+- The router asks each one every 10 seconds while the dashboard is open and once a minute
+  otherwise (`option ap_poll_idle '0'` in `config lookout`: only while it is open), and waits
+  longer, up to 5 minutes, while one fails. A device seen by two radios belongs to the one it
+  joined last; a move is noted. When an access point stops answering, or has not been asked
+  for 5 minutes, its devices stay listed as "link unknown" for up to 30 minutes while they
+  still have an address. A device an access point lists that has no address on the router is
+  shown while it is there but leaves no history, events or offline entry, and at most 512 of
+  the access points' devices are taken in all.
+- Rates for devices on an access point come from the router's own connection counters, as for a
+  device behind a switch.
+- One banner names the access points that shared their devices and no longer can (often a
+  sign-in gone after a firmware upgrade). One whose setup command has not been run yet is not
+  in it: Settings says so.
+- Not yet: HTTPS-only admin pages, and finding access points by themselves.
+
+### Moves between access points
+
+With an access point sharing its devices, lookout follows each Wi-Fi device from one access
+point (or the router's own radios) to another.
+
+- A device's page has a Roaming section once it has moved in the last 24 hours, whether it is
+  on Wi-Fi now, on a cable or offline: how many times it moved today and between which, and its
+  moves with the time, band and signal before and after (the six newest, then "Show all"); they
+  are listed there rather than twice in Connectivity logs. A device that keeps switching between
+  two it hears about as well says so. Its Last 24 hours chart draws the signal on each access
+  point as a line of its own, with a dBm scale.
+- Signal values keep their unit on one line ("-69 dBm" never wraps before "dBm").
+- Wi-Fi has a "Moves between access points" card: moves in and out of each today, and the
+  devices that moved most, with the same hint. It says so when nothing moved.
+- Logs read "Moved from Den to Upstairs · 5 GHz, -61 dBm." Moves less than a minute apart are
+  one line ("Switched between Den and Upstairs 4 times in 2 min, then stayed on Den."), and a
+  device logs at most 6 lines an hour, then one line saying it keeps moving, then a count when
+  the hour is over. A device still switching after 10 minutes is logged then ("... and is still
+  switching.").
+- A move is timed by when the device joined the new access point. Missing one answer, an access
+  point that stops answering, a device that drops off and comes back to the same one, and a
+  first sighting are not moves; a device that drops off one and turns up on another within two
+  minutes is.
+- The last 24 hours of moves (at most 50 a device, 2048 in all) and of signal per access point
+  are kept with the rest of the history, written on the same schedule, so a restart keeps them.
+  A router with no clock battery that starts on an old date and then sets its clock keeps today's
+  counts and the signal history; so does a clock stepping back a few seconds.
+- State document: `devices[].roams` keeps 24 hours and gains the signal before; new
+  `devices[].roams_today`, `devices[].roam_sig` (run-length coded) and `roaming`, on any device
+  with moves, offline ones too (schema 2, additive).
+
+### Fixed
+
+- A router with a guest Wi-Fi reported every Wi-Fi device as on `lan`; `devices[].segment`
+  now names the network the device's Wi-Fi name belongs to.
+- A router whose LAN is a VLAN on the bridge (`br-lan.N`) saw no cabled devices: the bridge's
+  table was looked up under the VLAN's name. It is read from the bridge now.
+- A device that left the Wi-Fi and was still on the network by cable or through another
+  access point was listed twice, once as connected and once as offline.
+
+### Development
+
+- `python3 dev/mock.py 8765 --device generic --ap` (and `--device airtel --ap`) shows the
+  access-point dashboard; `tests/fixtures/generic/jio-ap` is the fixture behind it.
+- `state.uplink` (`ifname`, `counted`, `shared`, `gateway_ip4`, `gateway_mac`,
+  `latency_ms`) and `caps.*.why = "ap_mode"` in the state document; `docs/schema.md`.
+- `python3 dev/mock.py 8765 --nodes=3` (with or without `--ap`) shows a network with several
+  lookouts; `--names=dup|long` and `--same-id` show look-alike names, long names and one
+  identity at two addresses (`--same-id=N` for the Nth); `--confirmed=mix|all|none` sets
+  which are confirmed (Add to menu, "Use this address" and Remove from menu work in the
+  mock), `--nodes` above 17 shows the "more" line and the boxes turned away; `--no-discovery`
+  turns it off. `POST /api/x?op=peer_confirm` (`replace`; `400 gone`, `400 moved`),
+  `state.lookouts[].confirmed`, `state.lookouts[].confirmed_addr`, `state.lookouts_more` and
+  `state.lookouts_unlisted`. `state.lookouts` in the state
+  document; `docs/schema.md`, "Other lookouts".
+- `python3 dev/mock.py 8765 --vlans` shows a router with IoT, guest and camera VLANs and an
+  empty one. `tests/fixtures/generic/every-net-bridges`, `every-net-vlans` and
+  `every-net-wanside` (`dev/fixtures/gen_every_network.py`) are the fixtures behind it.
+  `lan.segments[].listed`, `offline[].segment`; a `feed` row names a device seen over IPv6
+  only by its MAC; `op=capture` takes `{ mac }` without `ip`. `sh dev/test-browser.sh` checks
+  the dashboard in a browser against the mock.
+- `python3 dev/mock.py 8765 --device generic --aps=6 --ubus` shows access points that share
+  their devices: two connected, one whose sign-in is gone, one answering over HTTPS only, one
+  not set up yet (Show which devices are on it and Check work) and one not answering whose
+  devices show as "link unknown". `POST op=ap_setup`, `op=ap_check`, `op=ap_unlink`;
+  `nodes[]` `source: "ubus"` with its states and figures, `radios[].node`, `busy_pct`,
+  `devices[].link.node`, `age_s`, `held`, `devices[].roams`, event kind `roam`, `caps.aps`,
+  health item `ap_feed`, `nodes[]` state `setup`, `why` `helper` / `not_asked`, `checked`;
+  `docs/schema.md`.
+
 ## 0.9.5
 
 - Wi-Fi: link speeds on OpenWrt 24.10 and 25.12 were 100 times too high

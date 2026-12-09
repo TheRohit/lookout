@@ -17,12 +17,19 @@
 --       phys_ifname = lowest device below it ("wan" under PPPoE, "eth1" under "eth1.100"),
 --       kind = "pppoe" | "dhcp" | "static" | "vlan" | "mobile" | "usb" | "wifi" | "tunnel" | "dhcpv6" | <proto>
 --       vlan = VLAN id when the WAN rides on a tagged device, id6 = the merged IPv6 sibling ("wan6")
---     <segment> = { id, ifname, role, zone, up, ip4, mask4, cidr4, ip6, prefixes6 = {}, dhcp, bridge, members }
+--     <segment> = { id, ifname, role, zone, up, ip4, mask4, cidr4, ip6, prefixes6 = {}, dhcp, bridge, members, not_lan }
 --       role = "lan" | "guest" | "vpn" | <zone name>; dhcp = true/false when UCI says, nil when unknown
+--       not_lan = true: no network of devices this router serves (lans.lua leaves it out): an
+--       interface in a masquerading (WAN) zone that is not the chosen WAN and gets no DHCP from
+--       this router (a modem's address, an IPTV link), a container bridge (docker0, LXC and
+--       libvirt bridges, Docker's br-<id>), or, with firewall zones known, one in no zone or in a
+--       zone other than lan that no forwarding connects (none leaves it, none from a LAN-side
+--       zone leads to it) and that gets no DHCP from this router
 --     net_p:counters() -> { [ifname] = { rx_bytes, tx_bytes, rx_packets, tx_packets } }   /proc/net/dev
 --     net_p:ping(host) -> ms | nil   (net_proc.ping)
 --     topology() is cached for TTL seconds (lookoutd asks every cycle); read_topology() always reads
---   pure (tests): build(dump, devstatus, fw_secs, dhcp_secs, sta_ifnames, now) -> topology
+--   pure (tests): build(dump, devstatus, fw_secs, dhcp_secs, sta_ifnames, now, serving) -> topology
+--     serving: optional function, false when no DHCP server runs (asked only when it decides)
 --     classify(iface, byname, dev, sta) -> kind, vlan;  phys(iface, byname, dev) -> phys_ifname, vlan
 --     rank(ifaces) -> default-route holders, best first;  parse_netdev(text) -> counters
 local sys = require "lookout.sys"
@@ -120,9 +127,11 @@ function M.rank(ifs)
   return c
 end
 
--- firewall: network name -> zone name; set of zones that masquerade (WAN-like)
+-- firewall: network name -> zone name; set of zones that masquerade (WAN-like); and the zones
+-- that forwarding connects: one a forwarding leaves from (its devices reach somewhere), or one a
+-- forwarding from a LAN-side zone leads to (an isolated camera zone that only lan reaches)
 local function zones(fw)
-  local of, wanz = {}, {}
+  local of, wanz, fwd = {}, {}, {}
   for _, z in ipairs(U.all(fw, "zone")) do
     local name = z.o.name
     if name then
@@ -130,7 +139,12 @@ local function zones(fw)
       if z.o.masq == "1" or name == "wan" then wanz[name] = true end
     end
   end
-  return of, wanz
+  for _, f in ipairs(U.all(fw, "forwarding")) do
+    local src, dest = f.o.src, f.o.dest
+    if src then fwd[src] = true end
+    if src and dest and not wanz[src] and not wanz[dest] then fwd[dest] = true end
+  end
+  return of, wanz, fwd
 end
 
 -- DHCP pool per logical interface: true (serving), false (ignore / disabled), absent = unknown
@@ -188,7 +202,25 @@ local function merge6(w, i)
   end
 end
 
-local function segment(i, zone_of, pool, dev)
+-- the bridge an L3 device sits on: itself, or the parent of a VLAN device on a VLAN-aware bridge
+-- ("br-lan.99", the management address of an access point that carries several VLANs). Second
+-- result: that VLAN id. nil when the device is not on a bridge (a routed port, a tunnel).
+local function bridge_of(l3, dev)
+  if type(l3) ~= "string" then return nil end
+  local function is_br(n) return (dev[n] or {}).type == "bridge" or n:match("^br%-[^.]*$") ~= nil end
+  if is_br(l3) then return l3 end
+  local base, vid = l3:match("^(.+)%.(%d+)$")
+  if base and is_br(base) then return base, tonumber(vid) end
+  return nil
+end
+M.bridge_of = bridge_of
+
+-- container bridges: Docker's docker0 and br-<12 hex>, LXC's lxcbr*, libvirt's virbr*, veth pairs
+local function container(l3)
+  return l3:match("^docker") or l3:match("^lxcbr") or l3:match("^virbr") or l3:match("^veth") or l3:match("^br%-%x%x%x%x%x%x%x%x%x%x%x%x$")
+end
+
+local function segment(i, zone_of, pool, dev, wanz, fwd, have_fw)
   local a = first_addr(i["ipv4-address"])
   local pf6 = {}
   for _, p in ipairs(type(i["ipv6-prefix-assignment"]) == "table" and i["ipv6-prefix-assignment"] or {}) do
@@ -205,27 +237,34 @@ local function segment(i, zone_of, pool, dev)
   elseif (zone or id):lower():find("guest", 1, true) then role = "guest"
   else role = zone or id end
   local l3 = i.l3_device or i.device
-  local st = dev[l3] or {}
+  -- bridge: this device is the bridge; bridge_dev + vlan: it is a VLAN on that bridge (the
+  -- forwarding table and the member ports belong to the bridge either way: hosts_fdb)
+  local br, vid = bridge_of(l3, dev)
+  local st = dev[br or l3] or {}
   local members
   if type(st["bridge-members"]) == "table" then members = {}; for _, m in ipairs(st["bridge-members"]) do members[#members + 1] = m end end
   return {
     id = id, ifname = l3, role = role, zone = zone, up = i.up == true,
     ip4 = a and a.address, mask4 = a and tonumber(a.mask), cidr4 = a and U.cidr4(a.address, a.mask) or nil,
     ip6 = la, prefixes6 = pf6, dhcp = pool[id],
-    bridge = st.type == "bridge" or (type(l3) == "string" and l3:match("^br%-") ~= nil) or nil, members = members,
+    bridge = (br ~= nil and br == l3) or nil, bridge_dev = br ~= l3 and br or nil, vlan = vid, members = members,
+    -- (a masquerading zone this router hands out addresses on is a network of devices: some
+    -- guides set masq on a kids' or guest zone)
+    not_lan = ((zone and wanz and wanz[zone] and pool[id] ~= true) or container(tostring(l3 or "")) ~= nil
+               or (have_fw and role ~= "vpn" and zone ~= "lan" and not (zone and fwd and fwd[zone]) and pool[id] ~= true)) or nil,
   }
 end
 
 ------------------------------------------------------------------ the topology
 -- dump: `network.interface dump` (table with .interface); dev: `network.device status`;
 -- fw, dhcp: parsed `uci show firewall/dhcp`; sta: set of Wi-Fi client ifnames; now: Unix time
-function M.build(dump, dev, fw, dhcp, sta, now)
+function M.build(dump, dev, fw, dhcp, sta, now, serving)
   local ifs = type(dump) == "table" and (dump.interface or dump) or {}
   dev = type(dev) == "table" and dev or {}
   now = now or 0
   local byname = {}
   for _, i in ipairs(ifs) do if i.interface then byname[i.interface] = i end end
-  local zone_of, wanz = zones(fw)
+  local zone_of, wanz, fwd = zones(fw)
   local pool = pools(dhcp)
   local have_fw = next(zone_of) ~= nil
 
@@ -266,15 +305,31 @@ function M.build(dump, dev, fw, dhcp, sta, now)
       if not down and i.interface ~= "loopback" and i.proto ~= "dhcpv6" and type(i.device) == "string" and i.device:sub(1, 1) ~= "@"
          and ((z and wanz[z]) or (not have_fw and i.interface == "wan")) then down = i end
     end
-    if down then
+    -- An access point's way out is its LAN bridge (or a VLAN on it): never a tunnel or a routed
+    -- port. With an unused internet port still configured (the usual way to turn a router into
+    -- one) that still holds, as long as this box hands out no addresses there: a router whose
+    -- line is down and whose LAN has a spare route out keeps serving DHCP, and stays a router.
+    local bridged = uplink and not TUNNEL[uplink.proto or ""] and bridge_of(uplink.l3_device or uplink.device, dev) ~= nil
+    -- The settings say this box hands out addresses there: only true while a DHCP server runs
+    -- (the other usual way to make an access point is to switch the service off and leave the
+    -- settings alone). Asked only here, where it decides.
+    local served = bridged and down and pool[uplink.interface] == true
+    if served and serving and serving() == false then served = false end
+    if bridged and not served then
+      t.mode, t.why = "ap", "via_lan"
+      t.uplink = wan_entry(uplink, byname, dev, sta, zone_of, now); used[uplink.interface] = false
+    elseif down then
       local w = wan_entry(down, byname, dev, sta, zone_of, now)
       w.up = false; w.since = nil
       t.wans[1] = w; used[down.interface] = true; byl3[down.l3_device or down.device or ""] = w
       t.why = "wan_down"
+    elseif uplink then
+      -- a routed way out that is in no WAN zone (an inner router without NAT, a relay over
+      -- Wi-Fi, a tunnel as the default route): this box still routes, and that is its WAN
+      local w = wan_entry(uplink, byname, dev, sta, zone_of, now)
+      t.wans[1] = w; used[uplink.interface] = true; byl3[uplink.l3_device or uplink.device or ""] = w
     else
-      t.mode = "ap"
-      t.why = uplink and "via_lan" or "no_wan"
-      if uplink then t.uplink = wan_entry(uplink, byname, dev, sta, zone_of, now); used[uplink.interface] = false end
+      t.mode, t.why = "ap", "no_wan"
     end
   end
   -- IPv6 siblings without a default route of their own, and aliases ("@wan")
@@ -297,12 +352,42 @@ function M.build(dump, dev, fw, dhcp, sta, now)
 
   for _, i in ipairs(ifs) do
     if not used[i.interface] and i.interface ~= "loopback" and i.l3_device ~= "lo" and not parent_of(i, byname) then
-      local s = segment(i, zone_of, pool, dev)
-      if s.ip4 or #s.prefixes6 > 0 then t.segments[#t.segments + 1] = s end
+      local s = segment(i, zone_of, pool, dev, wanz, fwd, have_fw)
+      -- An access point bridges networks it has no address on (one per VLAN, each with its own
+      -- Wi-Fi name; its only address is on the management one): they are its networks too.
+      -- (not an alias of another interface: "lan6" on "@lan" is the same network as "lan")
+      local alias = type(i.device) == "string" and i.device:sub(1, 1) == "@"
+      local bridged = t.mode == "ap" and (s.bridge or s.bridge_dev) and not TUNNEL[i.proto or ""] and not alias
+      s.bare = not (s.ip4 or #s.prefixes6 > 0) or nil
+      if not s.bare or bridged then t.segments[#t.segments + 1] = s end
     end
   end
+  -- ... and not a second name for a device that is already listed
+  do
+    local named, keep = {}, {}
+    for _, s in ipairs(t.segments) do if not s.bare and s.ifname then named[s.ifname] = true end end
+    for _, s in ipairs(t.segments) do
+      if not (s.bare and s.ifname and named[s.ifname]) then keep[#keep + 1] = s; if s.ifname then named[s.ifname] = true end end
+      s.bare = nil
+    end
+    t.segments = keep
+  end
   local rank = { lan = 1, guest = 2, vpn = 4 }
+  -- access point: the network that leads to the main router first (the settings take the first
+  -- one as "the LAN"), then the others it has an address on, then the ones it only bridges
+  local ap = t.mode == "ap"
+  local first = ap and t.uplink and t.uplink.id or nil
+  -- (when the way out is an IPv6 sibling, "lan6", the network is the one with the IPv4 address
+  -- on the same device)
+  if first then
+    local hit
+    for _, s in ipairs(t.segments) do if s.id == first and s.ip4 then hit = s.id end end
+    if not hit then for _, s in ipairs(t.segments) do if not hit and s.ip4 and s.ifname == t.uplink.ifname then hit = s.id end end end
+    first = hit or first
+  end
   table.sort(t.segments, function(a, b)
+    if first and (a.id == first) ~= (b.id == first) then return a.id == first end
+    if ap and (a.ip4 ~= nil) ~= (b.ip4 ~= nil) then return a.ip4 ~= nil end
     if (a.id == "lan") ~= (b.id == "lan") then return a.id == "lan" end
     local ra, rb = rank[a.role] or 3, rank[b.role] or 3
     if ra ~= rb then return ra < rb end
@@ -370,7 +455,13 @@ function M.new()
         sta = M.sta_ifnames(sys.ubus("network.wireless", "status")); break
       end
     end
-    return M.build(dump, dev, fw, dhcp, sta, sys.time())
+    -- is anything handing out IPv4 addresses: dnsmasq, or odhcpd when it is the main DHCP server
+    local function serving()
+      if sys.sh("pidof dnsmasq"):match("%d") then return true end
+      local od = (U.all(dhcp, "odhcpd")[1] or {}).o or {}
+      return od.maindhcp == "1" and sys.sh("pidof odhcpd"):match("%d") ~= nil
+    end
+    return M.build(dump, dev, fw, dhcp, sta, sys.time(), serving)
   end
   function o:counters()
     local d = sys.readf("/proc/net/dev")

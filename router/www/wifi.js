@@ -4,6 +4,8 @@
    rooms compare fairly only when measured with the same phone. */
 (() => {
 const L = window.LK; if (!L) return;
+// where this box answers on the home network (its own address, not the main router's)
+const addr = () => { const d = L.D(), ip = d && d.router && d.router.lan_ip; return `${ip || location.hostname}:${ip ? 8080 : location.port || 80}`; };
 const { $, esc, arr, obj, si, pcols, toast } = window.LOOKOUT_KIT, { call, say } = window.LOOKOUT_CALL;
 const W = { data: null, at: 0, busy: false, err: '', cur: null, meas: null, adding: false, sig: '' };
 const N = 10;                         // readings per measurement, one a second
@@ -38,7 +40,7 @@ async function measure() {
     await new Promise(r => setTimeout(r, Math.max(0, 1000 - (Date.now() - t))));
   }
   const m = W.meas; W.meas = null;
-  if (!m || m.s.length < 5) { toast(m ? "Couldn't measure: the router didn't hear this device. Open lookout over home Wi-Fi at 192.168.1.1:8080." : 'Measurement stopped', 'bad'); return paint(true); }
+  if (!m || m.s.length < 5) { toast(m ? "Couldn't measure: the " + L.box() + " didn't hear this device. Open lookout over home Wi-Fi at " + addr() + "." : 'Measurement stopped', 'bad'); return paint(true); }
   const dp = m.p1 && m.p0 && m.p1[0] - m.p0[0], dr = m.p1 && m.p0 && m.p1[1] - m.p0[1];
   const rt = dp > 20 ? Math.round(Math.max(0, Math.min(100, dr / dp * 100)) * 10) / 10 : null;   // too few packets sent = no retry figure
   try { W.data = await call('x', 'wifi_save', { room, band: m.band, sig: med(m.s), link: m.tx.length ? med(m.tx) : null, rt, dev: m.dev });
@@ -70,7 +72,7 @@ function advice(R) {
     if (a && a.sig >= GOOD && a.rt != null && a.rt >= 15) out.push(['slow', r.n, `Signal is good but ${Math.round(a.rt)}% of packets had to be resent. That points to interference (a microwave, a neighbour on the same channel), not distance.`]);
     else if (a && a.sig < GOOD && b && b.sig >= GOOD) out.push(['slow', r.n, `5 GHz is weak here (${dbm(a.sig)} dBm). The 2.4 GHz network${s24 ? ` "${s24}"` : ''} is steadier at ${dbm(b.sig)} dBm: use it for devices that stay in this room.`]);
     else if (a && a.sig < GOOD && a.sig >= -75 && !b) out.push(['slow', r.n, `5 GHz is weak here (${dbm(a.sig)} dBm). 2.4 GHz reaches further: join${s24 ? ` "${s24}"` : ' the 2.4 GHz network'} and measure again to compare.`]);
-    else if ((a && a.sig < -75 || !a && b && b.sig < GOOD) && !(b && b.sig >= GOOD)) out.push(['drop', r.n, `${a && b ? 'Both bands are' : 'The signal is'} weak. Expect slow speeds and drops. Moving the router closer, or a mesh point between it and ${r.n.toLowerCase()}, would fix it.`]);
+    else if ((a && a.sig < -75 || !a && b && b.sig < GOOD) && !(b && b.sig >= GOOD)) out.push(['drop', r.n, `${a && b ? 'Both bands are' : 'The signal is'} weak. Expect slow speeds and drops. Moving the ${L.box()} closer, or a mesh point between it and ${r.n.toLowerCase()}, would fix it.`]);
     else if (!a && b && b.sig >= GOOD) out.push(['ok', r.n, `Good on 2.4 GHz (${dbm(b.sig)} dBm). Measure on 5 GHz too to see if the faster band reaches.`]);
   });
   return out;
@@ -80,7 +82,7 @@ function advice(R) {
 function paint(force) {
   const body = $('wifiBody'); if (!body || !$('v-wifi').classList.contains('on')) return;
   const LD = L.D();
-  if (LD && LD.has && !LD.has('wifi')) { W.sig = 'off'; body.innerHTML = `<div class="wait"><div class="xbig">No Wi-Fi on this router</div><div class="sub">${esc(LD.why('wifi'))}</div></div>`; return; }
+  if (LD && LD.has && !LD.has('wifi')) { W.sig = 'off'; body.innerHTML = `<div class="wait"><div class="xbig">No Wi-Fi on this ${L.box()}</div><div class="sub">${esc(LD.why('wifi'))}</div></div>`; return; }
   const sta = obj(W.data).sta, R0 = rooms();
   const sig = JSON.stringify([W.at, W.cur, W.meas && W.meas.n, W.adding, W.err, R0.length]);
   if (!force && sig === W.sig) return; W.sig = sig;
@@ -95,21 +97,21 @@ function paint(force) {
   // live reading
   const live = sta && sta.sig, [k, lb] = live ? st(sta.sig) : ['off', ''];
   const cap = live ? `${W.cur ? `<b>${esc(W.cur)}</b><span class="dt">·</span>` : ''}${si(k, 14).replace('<svg', '<svg style="display:inline-block;vertical-align:-2px;margin-right:4px"')}<b>${lb}</b><span class="dt">·</span>${esc(devName(W.data.mac))} on ${sta.band} GHz${sta.link ? `, ${Math.round(sta.link)} Mbps link` : ''}`
-    : W.data.mac ? `This device isn't on the router's Wi-Fi (wired, or joined to another access point). Measure from a phone on home Wi-Fi.`
-    : `The router can't tell which device this is. Open lookout on your phone over home Wi-Fi at <b>192.168.1.1:8080</b>, not through the remote link.`;
+    : W.data.mac ? `This device isn't on the ${L.box()}'s Wi-Fi (wired, or joined to ${L.D() && L.D().ap ? 'the main router or another access point' : 'another access point'}). Measure from a phone on home Wi-Fi.`
+    : `The ${L.box()} can't tell which device this is. Open lookout on your phone over home Wi-Fi at <b>${esc(addr())}</b>, not through the remote link.`;
   const m = W.meas, prog = m ? m.n / N : 0;
   const R = R0.map(r => ({ n: r.n, a: obj(r.r)['5'] && obj(r.r)['5'].sig ? r.r['5'] : null, b: obj(r.r)['2.4'] && obj(r.r)['2.4'].sig ? r.r['2.4'] : null }));
   const done = R.filter(r => r.a || r.b), good5 = R.filter(r => r.a && r.a.sig >= GOOD).length, n5 = R.filter(r => r.a).length;
   const devs = new Set(done.flatMap(r => [r.a && r.a.dev, r.b && r.b.dev]).filter(Boolean));
   const TD = advice(R);
   const s24 = ssidOf('2.4'), joinTip = `Each band is measured on whichever one the phone is joined to. To measure 2.4 GHz, join ${s24 ? `"${esc(s24)}"` : 'the 2.4 GHz network'} and measure again.`;
-  const howTip = `How strongly the router hears this device. A saved reading is the median of ${N} one-second readings. It moves by about ±5 dB with how you hold the phone, so compare rooms measured with the same phone.`;
+  const howTip = `How strongly the ${L.box()} hears this device. A saved reading is the median of ${N} one-second readings. It moves by about ±5 dB with how you hold the phone, so compare rooms measured with the same phone.`;
   const bar = (x, c) => `<div class="bar"><b style="width:${x ? pos(x.sig) * 100 : 0}%;background:${c}"></b><i style="left:${pos(GOOD) * 100}%"></i></div>`;
   const cell = (x, b5) => x ? `<div class="bd"><div class="l1">${si(st(x.sig)[0], 12)}<b>${dbm(x.sig)} dBm</b><span>${st(x.sig)[1]}</span></div>${bar(x, b5 ? 'var(--cat-1)' : 'var(--cat-2)')}<small>${[x.link ? `${x.link} Mbps` : '', x.rt != null ? `${x.rt}% resent` : ''].filter(Boolean).join(' · ') || '&nbsp;'}</small></div>`
     : `<div class="bd na" tabindex="0" data-tip="${esc(b5 ? 'Join the 5 GHz network and measure this room to fill it in.' : joinTip)}"><div class="l1"><span>Not measured</span></div>${bar(null, '')}<small>&nbsp;</small></div>`;
   body.innerHTML = `
   <div class="card2 a-live">
-    <div class="th"><h2>Signal now</h2><span class="note" tabindex="0" data-tip="${esc(howTip)}">as the router hears this device</span></div>
+    <div class="th"><h2>Signal now</h2><span class="note" tabindex="0" data-tip="${esc(howTip)}">as the ${L.box()} hears this device</span></div>
     <div class="hero"><div class="num ${live ? '' : 'na'}">${live ? `${dbm(sta.sig)}<small>dBm</small>` : '—'}</div><div class="cap">${cap}</div></div>
     <div class="gauge"><div class="gbar">${ZN.slice(1).map(([a]) => `<i style="left:${pos(a) * 100}%"></i>`).join('')}</div><div class="mk" ${live ? '' : 'hidden'} style="left:${live ? pos(sta.sig) * 100 : 0}%"></div>
       <div class="ticks">${[-90, -75, -67, -55, -30].map((d, i) => `<i class="${i === 0 ? 't0' : i === 4 ? 't9' : ''}" style="left:${pos(d) * 100}%">${dbm(d)}</i>`).join('')}${ZN.map(([a, b, l]) => `<span class="${live && sta.sig >= a && sta.sig < b ? 'on' : ''}" style="left:${pos(a) * 100}%;width:${(pos(b) - pos(a)) * 100}%">${l}</span>`).join('')}</div></div>
@@ -123,7 +125,7 @@ function paint(force) {
     <div class="th"><h2>Rooms</h2>${done.length ? `<div class="r legend"><span class="lg"><i style="background:var(--cat-1)"></i>5 GHz, faster</span><span class="lg"><i style="background:var(--cat-2)"></i>2.4 GHz, reaches further</span><span class="lg"><i class="dsh"></i>Good above ${dbm(GOOD)} dBm</span></div>` : ''}</div>
     ${done.length ? `<div class="xstat"><div class="xbig">${good5} of ${n5}</div><div class="sub">${n5 === 1 ? 'room gets' : 'rooms get'} a good 5 GHz signal</div></div>
     <div class="pcols rooms end" id="wRooms"></div>`
-    : `<div class="wait"><div class="xbig">${R0.length ? 'Nothing measured yet' : 'No rooms yet'}</div><div class="sub">Add the rooms you use, then walk to each one with your phone and tap Measure. Start next to the router so you have a baseline. Advice shows up after the first room is measured.</div></div>`}
+    : `<div class="wait"><div class="xbig">${R0.length ? 'Nothing measured yet' : 'No rooms yet'}</div><div class="sub">Add the rooms you use, then walk to each one with your phone and tap Measure. Start next to the ${L.box()} so you have a baseline. Advice shows up after the first room is measured.</div></div>`}
   </div>
   ${R0.length ? `<div class="card2 a-read">
     <div class="th"><h2>Saved readings</h2>${devs.size > 1 ? `<span class="note warn" tabindex="0" data-tip="These readings come from ${devs.size} different devices. Rooms compare fairly only when measured with the same phone.">${si('slow', 12)}measured with ${devs.size} devices</span>` : `<span class="note" tabindex="0" data-tip="${esc(howTip)}">median of ${N} readings each</span>`}</div>

@@ -77,3 +77,51 @@ T.test("httpd: a client that stops sending the head is cut off after the deadlin
   T.match(T.readf(d .. "/out") or "", "^HTTP/1.0 408")
   T.ok(took <= 3, "answered after " .. took .. " s, not when the client gave up")
 end)
+
+-- S4/S6: op=hello behind busybox tcpsvd, which sets no TCPREMOTEIP: httpd.lua finds the caller's
+-- address itself for hello (as for state and wifi), reads the op exactly as api.lua does, and
+-- passes the Host header on. A real socket on stdin, like tcpsvd gives it.
+local SVD = [[
+local nixio = require "nixio"
+local s = nixio.socket("inet", "stream"); s:setopt("socket", "reuseaddr", 1)
+assert(s:bind(os.getenv("IP"), tonumber(os.getenv("P")))); s:listen(8)
+local f = io.open(os.getenv("READY"), "w"); f:write("x"); f:close()
+for _ = 1, tonumber(os.getenv("N")) do
+  local c = s:accept()
+  if c then
+    local pid = nixio.fork()
+    if pid == 0 then nixio.dup(c, nixio.stdin); nixio.dup(c, nixio.stdout); c:close(); s:close(); nixio.exec("/usr/bin/env", "lua", os.getenv("B") .. "/httpd.lua") end
+    c:close(); nixio.waitpid(pid)
+  end
+end
+s:close()
+]]
+T.test("S4 httpd: op=hello gets the caller's address without TCPREMOTEIP; the op is matched exactly; the Host is passed on", function()
+  local ip = T.sh("ip -4 -o addr show dev eth0 2>/dev/null | sed -n 's/.* inet \\([0-9.]*\\)\\/.*/\\1/p' | head -1"):gsub("%s+", "")
+  local P = require "lookout.peers"
+  if not P.private(ip) then T.skip("no private IPv4 address on eth0 here") end
+  local d = bundle()
+  local port = 21000 + (os.time() * 13 + math.random(0, 999)) % 9000
+  T.writef(d .. "/run/hello.json", '{"hello":{"lookout":1,"id":"0123456789abcdef","name":"attic","mode":"ap","port":8080,"path":"/"},"nets":[["' .. ip .. '",24]]}')
+  T.writef(d .. "/svd.lua", SVD)
+  local cases = {
+    { "GET /api/x?op=hello HTTP/1.0\r\nHost: " .. ip .. ":" .. port .. "\r\n\r\n", "^HTTP/1.0 200", "hello, from the LAN, by the LAN address" },
+    { "GET /api/x?op=hello&x=op=state HTTP/1.0\r\nHost: " .. ip .. "\r\n\r\n", "^HTTP/1.0 200", "op is hello, whatever else the query holds" },
+    { "GET /api/x?op=hello HTTP/1.0\r\nHost: attacker.example:" .. port .. "\r\n\r\n", "^HTTP/1.0 404", "another name for this node" },
+    { "GET /api/x?op=hello HTTP/1.0\r\n\r\n", "^HTTP/1.0 404", "no Host" },
+    { "GET /api/x?xop=hello HTTP/1.0\r\nHost: " .. ip .. "\r\n\r\n", "^HTTP/1.0 [45]%d%d", "not op=hello" },
+  }
+  os.execute("cd " .. q(d) .. " && IP=" .. ip .. " P=" .. port .. " N=" .. #cases .. " B=" .. q(d) .. " READY=" .. q(d .. "/ready") ..
+             " LOOKOUT_BASE=" .. q(d) .. " lua svd.lua >/dev/null 2>&1 &")
+  for _ = 1, 50 do if T.readf(d .. "/ready") then break end; nixio.nanosleep(0, 100000000) end
+  for _, c in ipairs(cases) do
+    local s = nixio.socket("inet", "stream")
+    T.ok(s:connect(ip, port), "connected")
+    s:send(c[1])
+    local buf = ""
+    while true do local x = s:recv(4096); if not x or x == "" then break end; buf = buf .. x end
+    s:close()
+    T.match(buf, c[2], c[3] .. ": " .. (buf:match("^[^\r\n]*") or ""))
+    if c[2]:find("200") then T.match(buf, '"name":"attic"') end
+  end
+end)

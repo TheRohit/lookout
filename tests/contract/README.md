@@ -35,6 +35,7 @@ Lua test prints the real replies.
 | `queue: true` | unprivileged: writes go through the spool and answer 202 at once | `--queue` |
 | `empty: true` | no state, insights, day or doctor files | `--empty` |
 | `detected: true` | the collector's doctor report and setup inventory (`router/`) | always (the mock detects at once) |
+| `peers: true` | the collector lists lookouts `0000a11ce0000000` at 192.168.1.3 and `0000a11ce0000001` at 192.168.1.4 and .66 (`<run>/peers.found.json`); the second is confirmed at .4 | `--nodes=3 --confirmed=all --same-id=2` |
 
 The mock always runs as `--device generic`.
 

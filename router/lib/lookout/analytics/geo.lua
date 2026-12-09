@@ -14,6 +14,7 @@ local sys = require "lookout.sys"
 local I = require "lookout.analytics.insights"
 local GP = require "lookout.analytics.geoprobe"
 local DNS = require "lookout.analytics.dnsstate"
+local LANS = require "lookout.lans"
 local US = require "lookout.analytics.using"
 local dns, ct = DNS.dns, US.ct
 
@@ -204,7 +205,7 @@ function M.step(t)
   local function add(m, k, v) m[k] = (m[k] or 0) + v end
   local tp, tx = {}, {}
   for mac, n in pairs(b) do
-    local l = n >= 1000 and ct.dl[L.mac2ip[mac] or ""]
+    local l = n >= 1000 and ct.dl[LANS.key(L, mac) or ""]
     if l and #l > 0 then
       local grp, ng = {}, 0
       for _, x in ipairs(l) do local q = grp[x[2]]; if not q then q = {}; grp[x[2]] = q; ng = ng + 1 end; q[#q + 1] = x end

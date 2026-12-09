@@ -1,0 +1,17 @@
+{
+  "about": "Names of other lookouts: refused or taken, the same by lib/lookout/peers.lua text_ok (tests/unit/peers_test.lua) and model.js peerText (dev/test-ui.mjs).",
+  "refused": [
+    "", " attic", "attic ", "a<b", "a>b", "a\"b", "a`b", "a\\b", "a\nb", "a\u0001b", "a\u001b[31m", "a\u007f", "x\u0085y",
+    "att​ic", "att‌ic", "att‍ic", "‎attic", "‏attic", "‪attic", "‮attic", "⁦attic", "⁩attic",
+    "⁠attic", "﻿attic", "؜attic", "a­ttic", "attic x", "᠎attic",
+    " ", "att ic", " attic", "att ic", "attic x", "a b", "　", "aㅤ", "ᅟ", "ᅠx",
+    "⠀", "xﾠ", "attic󠁁", "󠀠",
+    "á́́", "x͏̀́̂", "́",
+    "-", "---", "...", "★★", "🏠",
+    "nnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnnn", "ééééééééééééééééééééééééééééééééé"
+  ],
+  "taken": [
+    "attic", "AP-1", "1", "客厅", "Dachgeschoß 2", "café", "á́b", "Ωmega", "x · y", "garden-office",
+    "living-room-wall-mounted-access-point-second-floor-east-wing-01", "Tom & Jerry's AP", "éééééééééééééééééééééééééééééééé"
+  ]
+}

@@ -1,33 +1,40 @@
 -- probes/hosts_fdb: which bridge port each MAC sits behind (wired port, or a Wi-Fi interface that
 -- is a bridge member), from the bridge forwarding table. `bridge fdb show br <br>` (package
--- ip-bridge) when present, else busybox `brctl showmacs <br>` with the port numbers mapped to
--- names through /sys/class/net/<member>/brport/port_no. Plan section 4 hosts_p:ports(), 8.1.
+-- ip-bridge) when present, else busybox `brctl showmacs <br>`, else the kernel's
+-- /sys/class/net/<br>/brforward; the last two give port numbers, mapped to names through
+-- /sys/class/net/<member>/brport/port_no. Plan section 4 hosts_p:ports(), 8.1.
 --
 --   detect(ctx) -> score, reason   60 when a bridge answers with forwarding entries, else 0
 --   new(ctx) -> fdb_p
 --     fdb_p:ports() -> { [mac] = port_ifname }, meta
---       meta = { bridges = { "br-lan", ... }, src = "bridge" | "brctl", dsa = bool, wired_ports = n,
---                wifi = { [port] = true } }   bridge members that are Wi-Fi interfaces (is_wifi)
+--       meta = { bridges = { "br-lan", ... }, src = "bridge" | "brctl" | "sysfs", dsa = bool, wired_ports = n,
+--                wifi = { [port] = true },    bridge members that are Wi-Fi interfaces (is_wifi)
+--                bridge = { [mac] = bridge }, the bridge whose table the MAC was found in
+--                vlan = { [mac] = id } }      on a VLAN-aware bridge (`bridge fdb` only); else absent
 --       Local (the router's own) and permanent entries are left out. The map is returned even without a
 --       DSA switch (deviation from plan section 4, which says nil): a Wi-Fi member port still tells
 --       wired from wireless; meta.dsa says whether per-port counters can be trusted per device.
---   pure (tests): parse_bridge_fdb(text, br) parse_showmacs(text) bridges(devstatus, segments)
+--   pure (tests): parse_bridge_fdb(text, br) parse_showmacs(text) parse_brforward(bytes) bridges(devstatus, segments)
 --     is_wifi(port, devstatus_of_port) -> bool
 local sys = require "lookout.sys"
 
 local M = { DOMAIN = "ports", SRC = "fdb" }
 
 -- `bridge fdb show br <br>`: "<mac> dev <port> [vlan N] master <br> [permanent|static|extern_learn|offload]"
+-- Second result: mac -> VLAN id, on a VLAN-aware bridge (the entry it was learned in).
 function M.parse_bridge_fdb(text, br)
-  local out = {}
+  local out, vlans = {}, {}
   for line in (text or ""):gmatch("[^\n]+") do
     local mac, port = line:match("^(%x%x:%x%x:%x%x:%x%x:%x%x:%x%x)%s+dev%s+(%S+)")
     if mac and port ~= br and line:find(" master ", 1, true) and not line:find("permanent", 1, true) then
       mac = mac:lower()
-      if not mac:match("^33:33:") and not mac:match("^01:00:5e:") then out[mac] = port end
+      if not mac:match("^33:33:") and not mac:match("^01:00:5e:") then
+        out[mac] = port
+        vlans[mac] = tonumber(line:match(" vlan (%d+)"))
+      end
     end
   end
-  return out
+  return out, vlans
 end
 
 -- busybox `brctl showmacs <br>`: "port no\tmac addr\t\tis local?\tageing timer" then "  1\t<mac>\tno\t\t  1.23"
@@ -40,12 +47,30 @@ function M.parse_showmacs(text)
   return out
 end
 
+-- /sys/class/net/<br>/brforward: the kernel's own copy of the table, for firmware with neither
+-- tool. 16 bytes an entry: mac[6], port_no, is_local, ageing[4], port_hi, pad[3].
+function M.parse_brforward(data)
+  local out = {}
+  data = data or ""
+  for i = 1, #data - 15, 16 do
+    local a, b, c, d, e, f, no, loc = data:byte(i, i + 7)
+    local hi = data:byte(i + 12) or 0
+    if loc == 0 and a % 2 == 0 then
+      out[string.format("%02x:%02x:%02x:%02x:%02x:%02x", a, b, c, d, e, f)] = no + hi * 256
+    end
+  end
+  return out
+end
+
 -- bridge names and their members: from net_p segments when given, else every bridge in `network.device status`
 function M.bridges(dev, segments)
   local l, members = {}, {}
   for _, s in ipairs(segments or {}) do
-    if s.bridge and s.ifname then l[#l + 1] = s.ifname; members[s.ifname] = s.members end
+    -- a segment on a VLAN of a bridge ("br-lan.99") is looked up in that bridge's table
+    local b = s.bridge and s.ifname or s.bridge_dev
+    if b and not members[b] and not l[b] then l[#l + 1] = b; l[b] = true; members[b] = s.members end
   end
+  for k in pairs(l) do if type(k) == "string" then l[k] = nil end end
   if #l == 0 and type(dev) == "table" then
     local names = {}
     for n, d in pairs(dev) do if type(d) == "table" and d.type == "bridge" then names[#names + 1] = n end end
@@ -72,9 +97,10 @@ local function segments_of(ctx)
 end
 
 local function read(br, members)
-  local fdb = M.parse_bridge_fdb(sys.sh("bridge fdb show br " .. br), br)
-  if next(fdb) then return fdb, "bridge" end
-  local by = M.parse_showmacs(sys.sh("brctl showmacs " .. br))
+  local fdb, vlans = M.parse_bridge_fdb(sys.sh("bridge fdb show br " .. br), br)
+  if next(fdb) then return fdb, "bridge", vlans end
+  local by, src = M.parse_showmacs(sys.sh("brctl showmacs " .. br)), "brctl"
+  if not next(by) then by, src = M.parse_brforward(sys.readf("/sys/class/net/" .. br .. "/brforward")), "sysfs" end
   if not next(by) then return {}, nil end
   local name = {}
   for _, m in ipairs(members or {}) do
@@ -83,7 +109,7 @@ local function read(br, members)
   end
   local out = {}
   for mac, no in pairs(by) do out[mac] = name[no] or ("port" .. no) end
-  return out, "brctl"
+  return out, src
 end
 
 -- a bridge member that is a Wi-Fi interface (netifd devtype, or the usual mac80211 / vendor names)
@@ -108,11 +134,18 @@ function M.new(ctx)
     local dev = sys.ubus("network.device", "status")
     local brs, members = M.bridges(dev, segments_of(ctx))
     if #brs == 0 then return nil, "no bridge" end
-    local out, meta = {}, { bridges = brs, dsa = false, wired_ports = 0, wifi = {} }
+    local out, meta = {}, { bridges = brs, dsa = false, wired_ports = 0, wifi = {}, bridge = {} }
     for _, b in ipairs(brs) do
-      local m, src = read(b, members[b])
+      local m, src, vlans = read(b, members[b])
       meta.src = meta.src or src
-      for mac, port in pairs(m) do out[mac] = port end
+      -- A MAC seen on several bridges (the main router, on every network) keeps the port of the
+      -- first: the bridges come in the net probe's order, the one with this box's address first
+      for mac, port in pairs(m) do
+        if out[mac] == nil then
+          out[mac] = port; meta.bridge[mac] = b
+          if vlans and vlans[mac] then meta.vlan = meta.vlan or {}; meta.vlan[mac] = vlans[mac] end
+        end
+      end
       for _, p in ipairs(members[b] or {}) do
         local d = type(dev) == "table" and dev[p] or {}
         if d.devtype == "dsa" then meta.dsa = true end

@@ -9,8 +9,9 @@
 -- /api/setup/<name> is the setup wizard's (lib/lookout/setup_api.lua), /api/remote/<name> guided
 -- remote access (lib/lookout/remote/api.lua; probe needs no sign-in). /api/x?op=<op> is the
 -- dashboard: OPS below is the whole list. Every op needs the access key in the lookout_key cookie,
--- except login and logout (open) and metrics (the metrics sink's bearer token, never the cookie),
--- and until setup is complete the dashboard ops answer 403 { error = "setup" }.
+-- except login and logout (open), hello (open, read-only: what this node tells the other lookouts
+-- on its LAN, lib/lookout/peers.lua) and metrics (the metrics sink's bearer token, never the
+-- cookie), and until setup is complete the dashboard ops answer 403 { error = "setup" }.
 -- Sign-in (plan 10): POST op=login { key } or { handoff } sets lookout_key as an HttpOnly,
 -- SameSite=Strict cookie (compared in constant time, 1 s delay after a wrong key); POST op=logout
 -- clears it. A handoff is a one-time code (60 s) that `lookout _handoff` makes for a LuCI admin
@@ -226,12 +227,26 @@ local function channels(req)
   return res("200 OK", s)
 end
 
+-- What this node tells the other lookouts on its network (lib/lookout/peers.lua): its id, name,
+-- model, mode and where its dashboard is. No sign-in, so nothing else, ever: the collector
+-- writes the answer (<run>/hello.json) and this only hands it to a caller inside one of this
+-- node's LAN networks that asked for this node by its own address there (the Host header: a
+-- page that points a name of its own at this node gets nothing). Anyone else, a stopped
+-- collector and `option discovery '0'` get the same 404. Nothing is written here and no
+-- argument is read.
+local function hello(req)
+  local doc = require("lookout.peers").answer(sys.loadjson(RUN .. "/hello.json", nil), req.remote_addr, sys.age(RUN .. "/hello.json"), req.host)
+  if not doc then return res("404 Not Found", { error = "not found" }) end
+  return res("200 OK", doc)
+end
+
 -- The op table: op -> { method (when only one is accepted), auth ("open", "bearer"; default the
 -- key cookie), run(req) -> res | action (commands.lua) with args(req) (default the JSON body) }
 local function features(req) return { set = req.body } end
 local OPS = {
   login = { method = "POST", why = "POST", auth = "open", run = login },
   logout = { method = "POST", why = "POST", auth = "open", run = logout },
+  hello = { method = "GET", why = "GET", auth = "open", run = hello },
   metrics = { auth = "bearer", run = metrics },
   state = { run = state }, day = { run = day }, doctor = { run = doctor }, ins = { run = ins },
   wifi = { run = wifi }, channels = { run = channels }, pcap = { run = pcap }, remote = { run = remote_status }, result = { run = result },
@@ -249,6 +264,15 @@ local OPS = {
   adblock_allow = { method = "POST", action = "adblock_allow" },
   wifi_save = { method = "POST", action = "wifi_save" }, wifi_del = { method = "POST", action = "wifi_del" },
   chan_set = { method = "POST", action = "chan_set" },
+  -- Settings › Other lookouts: confirm a box (it then shows in the header menu) or forget it
+  peer_confirm = { method = "POST", action = "peer_confirm" },
+  -- Settings › Access points: name a device as an access point, rename one, take one off the list
+  ap_add = { method = "POST", action = "ap_add" }, ap_rename = { method = "POST", action = "ap_rename" },
+  ap_remove = { method = "POST", action = "ap_remove" },
+  -- ... and let one share which devices are on it: make its sign-in (the command to run on it),
+  -- check it, stop it (apfeed.lua)
+  ap_setup = { method = "POST", action = "ap_setup" }, ap_check = { method = "POST", action = "ap_check" },
+  ap_unlink = { method = "POST", action = "ap_unlink" },
 }
 
 ------------------------------------------------------------------ routes

@@ -11,6 +11,8 @@
 -- the fastest writer (the black box: 10 s after a disconnect). At the end it prints bytes per
 -- file and the total extrapolated to 24 h, plus the UBI erase counters before and after.
 -- The collector also keeps its own count (sys.lua write accounting, run_dir/writes.json).
+-- hist.json carries the moves between access points too (P.roam, roaming.lua): nothing without one,
+-- about 20 KB for a home of busy roamers, 206 KB at the caps (docs/dev-notes.md "Roaming").
 local fs = require "nixio.fs"
 local nixio = require "nixio"
 local DIR, MIN, IV = arg[1], tonumber(arg[2] or "60"), tonumber(arg[3] or "5")

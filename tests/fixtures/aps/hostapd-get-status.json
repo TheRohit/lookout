@@ -1,0 +1,17 @@
+{
+	"phy0-ap0": { "status": "ENABLED", "bssid": "02:00:5e:30:ff:01", "ssid": "ExampleNet", "freq": 2437, "channel": 6, "op_class": 81,
+		"beacon_interval": 100, "bss_color": 17, "phy": "phy0", "rrm": { "neighbor_report_tx": 0 },
+		"wnm": { "bss_transition_query_rx": 0, "bss_transition_request_tx": 0, "bss_transition_response_rx": 0 },
+		"airtime": { "time": 10000, "time_busy": 4400, "utilization": 112 },
+		"dfs": { "cac_seconds": 0, "cac_active": false, "cac_seconds_left": 0 } },
+	"phy1-ap0": { "status": "ENABLED", "bssid": "02:00:5e:30:ff:02", "ssid": "ExampleNet", "freq": 5180, "channel": 36, "op_class": 128,
+		"beacon_interval": 100, "bss_color": 33, "phy": "phy1", "rrm": { "neighbor_report_tx": 2 },
+		"wnm": { "bss_transition_query_rx": 0, "bss_transition_request_tx": 0, "bss_transition_response_rx": 0 },
+		"airtime": { "time": 10000, "time_busy": 1500, "utilization": 38 },
+		"dfs": { "cac_seconds": 60, "cac_active": false, "cac_seconds_left": 0 } },
+	"phy1-ap1": { "status": "ENABLED", "bssid": "02:00:5e:30:ff:03", "ssid": "ExampleNet-guest", "freq": 5180, "channel": 36, "op_class": 128,
+		"beacon_interval": 100, "bss_color": 33, "phy": "phy1", "rrm": { "neighbor_report_tx": 0 },
+		"wnm": { "bss_transition_query_rx": 0, "bss_transition_request_tx": 0, "bss_transition_response_rx": 0 },
+		"airtime": { "time": 0, "time_busy": 0, "utilization": 0 },
+		"dfs": { "cac_seconds": 60, "cac_active": false, "cac_seconds_left": 0 } }
+}

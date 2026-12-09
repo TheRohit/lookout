@@ -97,6 +97,8 @@ def main():
       '    inet 192.168.1.1/24 brd 192.168.1.255 scope global br-lan\n       valid_lft forever preferred_lft forever\n')
     w('cmd/iw_reg_get', 'global\ncountry IN: DFS-FCC\n\t(2402 - 2482 @ 40), (N/A, 30), (N/A)\n')
     w('cmd/ip_-6_neigh_show_dev_br-lan', ''.join('2001:db8:aa:10::%x lladdr %s REACHABLE\n' % (s[0] + 0x100, mac(s[0])) for s in STA))
+    # every network at once (lookoutd on stock firmware, lans.lua): the same entries, with their device
+    w('cmd/ip_-6_neigh_show', ''.join('2001:db8:aa:10::%x dev br-lan lladdr %s REACHABLE\n' % (s[0] + 0x100, mac(s[0])) for s in STA))
     w('cmd/ubus_call_system_board', json.dumps({'kernel': '6.12.40', 'hostname': 'OpenWrt', 'system': 'ARMv8 Processor rev 4', 'model': 'JioRouter AX6000 JIDU6101',
       'board_name': 'jio,jidu6101', 'rootfs_type': 'ubifs', 'release': {'distribution': 'OpenWrt', 'version': '25.12.6', 'revision': 'r33311-981c978eff',
       'target': 'mediatek/filogic', 'description': 'OpenWrt 25.12.6 r33311-981c978eff'}}, indent='\t'))

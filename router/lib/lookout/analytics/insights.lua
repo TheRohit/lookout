@@ -13,6 +13,7 @@ local U = require "lookout.util"
 local Q = require "lookout.sync.queue"
 local E = require "lookout.analytics.events"
 local DNS = require "lookout.analytics.dnsstate"
+local LANS = require "lookout.lans"
 local US = require "lookout.analytics.using"
 local SP = require "lookout.probes.system_proc"
 local json = sys.json
@@ -20,7 +21,7 @@ local now, readf, writef, loadjson = sys.now, sys.readf, sys.writef, sys.loadjso
 local r1 = U.r1
 local dns, ct = DNS.dns, US.ct
 
-local L, P, RUN, DATA, WAN, ONESHOT
+local L, P, RUN, DATA, WAN, ONESHOT, AP
 local INS, insq
 -- Small daily rollups for the Insights page, kept 35 days in data/ins.json. The API reads a
 -- copy in /tmp, refreshed every minute while someone is looking (every 10 min otherwise).
@@ -37,7 +38,10 @@ local INS, insq
 local insx = {}
 function insx.init(L_)
   L, P = L_, L_.P
-  RUN, DATA, WAN, ONESHOT = L.cfg.run_dir, L.cfg.data_dir, L.cfg.wan or "wan", L.cfg.oneshot
+  RUN, DATA, ONESHOT = L.cfg.run_dir, L.cfg.data_dir, L.cfg.oneshot
+  -- an access point has no internet link of its own to watch (no "line dropped" there)
+  AP = L.cfg.topology == "ap"
+  WAN = L.cfg.wan or (not AP and "wan" or nil)
   INS = loadjson(RUN .. "/ins.json", nil) or loadjson(DATA .. "/ins.json", {})
   INS.v, INS.days, INS.out = 1, INS.days or {}, INS.out or {}
   insq = { saved_r = 0, saved_d = now(), hb = 0, fails = 0, first_fail = nil, bsince = {}, scan = nil,
@@ -85,17 +89,25 @@ function insx.up(t)
   if dur < 45 then return end
   INS.out[#INS.out + 1] = { o[1], math.floor(t), o[2], o[3] }
   if o[2] == "drop" then
-    E.event("router", "wan", (o[3] == "line" and "Internet line dropped" or "Internet stopped answering") .. " for " .. insx.fmin(dur) .. ".")
+    E.event("router", "wan", (o[3] == "line" and "Internet line dropped" or o[3] == "uplink" and "Lost the main router" or "Internet stopped answering") .. " for " .. insx.fmin(dur) .. ".")
   end
 end
 function insx.ping(t, cf, g, isp)
   local d, h = insx.day(t)
   if cf then d.p[h] = r1(d.p[h] + cf); d.pn[h] = d.pn[h] + 1 else d.pl[h] = d.pl[h] + 1 end
-  if isp then d.i[h] = r1(d.i[h] + isp); d.ia[h] = d.ia[h] + 1 end
-  if cf or g then insq.fails, insq.first_fail = 0, nil; insx.up(t)
+  if isp then d.i[h] = r1(d.i[h] + isp); d.ia[h] = d.ia[h] + 1; insq.gwseen = true end
+  if cf or g then insq.inetseen = true; insq.fails, insq.first_fail = 0, nil; insx.up(t)
+  elseif AP and not insq.inetseen and (isp or not insq.gwseen) then
+    -- an access point that has not reached the internet since it started (an address on a
+    -- management network with no way out, or the main router is still dialling): there is no
+    -- internet outage to time. Its main router answering is what "up" means until then.
+    insq.fails, insq.first_fail = 0, nil
+    if isp then insx.up(t) end
   else
     insq.fails = insq.fails + 1; insq.first_fail = insq.first_fail or math.floor(t)
-    if insq.fails >= 2 and not INS.down then INS.down = { insq.first_fail, "drop", "noinet" } end
+    -- an access point whose main router answered before and is silent now lost its uplink;
+    -- with the main router still answering, the internet beyond it is what stopped
+    if insq.fails >= 2 and not INS.down then INS.down = { insq.first_fail, "drop", (AP and insq.gwseen and not isp) and "uplink" or "noinet" } end
   end
 end
 -- once at startup: was the router off or restarting since the last heartbeat?
@@ -139,7 +151,7 @@ function insx.screen(t)
   if dtc <= 0 or dtc > 120 then insq.st = {}; return end
   local d, decay, k = insx.day(t), 0.5 ^ (dtc / 180), 1 - 0.5 ^ (dtc / 60)
   for mac, n in pairs(b) do
-    local ip = L.mac2ip[mac]
+    local ip = LANS.key(L, mac)   -- the IPv4 address, or the MAC of a device with IPv6 only
     local u, fg = ip and ct.using[ip] or {}, ip and dns.recentfg[ip] or {}
     local s = insq.st[mac]; if not s then s = { e = 0, sc = {}, pend = 0, gap = 0 }; insq.st[mac] = s end
     local r, up = n / dtc, (ub[mac] or 0) / dtc
@@ -195,7 +207,7 @@ function insx.save(t, live_, force)
 end
 function insx.tick(t, nd)
   -- the PPP interface disappears when the line drops (only trusted once it has been seen)
-  if nd[WAN] then insq.wanseen = true elseif insq.wanseen and not INS.down then INS.down = { math.floor(t), "drop", "line" } end
+  if WAN and nd[WAN] then insq.wanseen = true elseif WAN and insq.wanseen and not INS.down then INS.down = { math.floor(t), "drop", "line" } end
   local d = insx.day(t); d.rx, d.tx = P.today.rx, P.today.tx
   if not ONESHOT and t - insq.hb >= 120 then writef(insq.hbf, tostring(sys.time())); insq.hb = t end
 end

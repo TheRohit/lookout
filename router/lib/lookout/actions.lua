@@ -10,8 +10,9 @@
 -- Which of the two runs it is commands.lua's business: this module declares the actions
 -- (COMMANDS, with their argument kinds) and their handlers. Arguments arrive already validated
 -- (commands.validate) on either path. No argument reaches a shell except values of fixed shapes
--- (a MAC, an IPv4 address inside the LAN, fixed words); the interface names in command lines
--- come from the router's own config. A handler returns the API's answer body.
+-- (a MAC, an IPv4 address inside the LAN or another network the router serves, fixed words); the
+-- interface names in command lines come from the router's own config and topology. A handler
+-- returns the API's answer body.
 --
 --   COMMANDS, KINDS           the dashboard's actions and argument kinds (commands.lua)
 --   handlers(ctx) / new(ctx) -> handlers      ctx = { cfg, base, data, run, scriptenv, probe }
@@ -51,6 +52,28 @@ function K.band(v)
   if v == "2.4" or v == "5" or v == "6" then return v end
   return nil, "band"
 end
+-- another lookout's id (peers.lua): 16 to 32 hex digits
+function K.peer_id(v)
+  if type(v) ~= "string" or #v < 16 or #v > 32 or not v:match("^%x+$") then return nil, "id" end
+  return v:lower()
+end
+-- the link of another lookout's row as the page showed it (peers.url's shape: http://<IPv4>:<port><path>)
+function K.peer_url(v)
+  if type(v) ~= "string" or #v > 96 or not v:match("^http://[%d%.]+:%d+/[%w%-%._~/]*$") then return nil, "url" end
+  return v
+end
+-- an access point's name (nodes.lua check_name: the rules of another lookout's name, peers.text_ok,
+-- 48 bytes), without the quote the settings file cannot hold
+function K.ap_name(v)
+  local n = require("lookout.nodes").check_name(v)
+  if not n or n:find("'", 1, true) then return nil, "name" end
+  return n
+end
+-- an access point's entry (nodes.lua: 8 hex digits)
+function K.ap_id(v)
+  if type(v) ~= "string" or not v:match("^%x%x%x%x%x%x%x%x$") then return nil, "id" end
+  return v:lower()
+end
 -- Settings switches: { per_device_domains = true } (config.FEATURES: name -> Lua type)
 function K.features(v)
   if type(v) ~= "table" then return nil, "features" end
@@ -71,7 +94,7 @@ M.COMMANDS = {
   unblock = { args = { mac = "mac" } },
   kick = { args = { mac = "mac" } },
   rename = { args = { mac = "mac", name = "name?" } },
-  capture = { args = { mac = "mac", ip = "ip4" } },
+  capture = { args = { mac = "mac", ip = "ip4?" } },   -- no ip: a device with IPv6 addresses only
   adblock = { args = { on = "bool" } },
   adblock_update = { args = {} },
   adblock_allow = { args = { domain = "domain", allow = "bool?" } },
@@ -79,9 +102,28 @@ M.COMMANDS = {
   wifi_del = { args = { room = "room" } },
   reload = { args = {} },
   features = { args = { set = "features" } },
+  -- Settings › Other lookouts: the owner confirms a box (its id at that address, url: its row's
+  -- link; replace: the address that id is confirmed at now, to move it) or removes it from the
+  -- header menu
+  peer_confirm = { args = { id = "peer_id", addr = "ip4", on = "bool", url = "peer_url?", replace = "ip4?" } },
+  -- Settings › Access points (nodes.lua): name a device as an access point (its MAC, else the
+  -- address the owner typed), rename one, or take it off the list
+  ap_add = { args = { name = "ap_name", mac = "mac?", addr = "ip4?" } },
+  ap_rename = { args = { id = "ap_id", name = "ap_name" } },
+  ap_remove = { args = { id = "ap_id" } },
+  -- ... and let one share its station list (apfeed.lua, aps.lua): make its read-only sign-in (the
+  -- password hash takes seconds of pure Lua on a slow router: always in its own process, never
+  -- in the request), check it, or stop it
+  ap_setup = { args = { id = "ap_id" }, queue = true, background = "ap_setup" },
+  ap_check = { args = { id = "ap_id" } },
+  ap_unlink = { args = { id = "ap_id" } },
 }
 
 local ADGUARD = "the ad blocker is managed by AdGuard Home"
+-- an access point routes nothing: a block or an ad blocker set here would do nothing (the
+-- dashboard hides both; this is for whoever calls the API directly). Unblocking still works, so
+-- blocks from its time as a router can be cleared.
+local AP_MODE = "this is an access point: the main router does that"
 
 function M.new(ctx)
   local cfg = ctx.cfg or {}
@@ -101,7 +143,10 @@ function M.new(ctx)
 
   local H = {}
 
+  local function ap() return cfg.topology == "ap" end
+
   function H.block(a)
+    if ap() then return nil, AP_MODE end
     local b = loadjson(DATA .. "/blocked.json")
     b[a.mac] = true
     probe("fw"):block(a.mac)
@@ -129,18 +174,50 @@ function M.new(ctx)
     return { ok = true, name = name }
   end
 
-  -- 30 s of the device's traffic into <run>/cap-<mac>.pcap (op=pcap serves it)
+  -- the networks a router on stock firmware serves (lans.lua, from the net probe's topology); nil
+  -- on the vendor path (one LAN) and on an access point
+  local function nets()
+    if ap() or not cfg.lan then return nil end
+    local ok, net = pcall(probe, "net")
+    if not ok or type(net) ~= "table" or not net.read_topology then return nil end
+    local ok2, t = pcall(net.topology, net)
+    return ok2 and type(t) == "table" and require("lookout.lans").list(t.segments, cfg.lan) or nil
+  end
+
+  -- 30 s of the device's traffic into <run>/cap-<mac>.pcap (op=pcap serves it). On the LAN's
+  -- device for an address inside the LAN; on another network the router serves, that network's
+  -- device; a device with IPv6 addresses only (no ip) by its MAC, on the network it was seen on.
   function H.capture(a)
-    if not require("lookout.config").in_lan(cfg, a.ip) then return nil, "ip" end
-    if not cfg.lan or not tostring(cfg.lan):match("^[%w%.%-_@]+$") then return nil, "no_lan" end
+    local dev, filter
+    if a.ip then
+      -- every network: the one whose subnet holds the address most closely (a guest 10.5.0.0/24
+      -- inside a main LAN of 10.0.0.0/8 is the guest's); else the main LAN as before
+      local g = require("lookout.lans").find(nets(), a.ip)
+      if g then dev = g.ifname
+      elseif require("lookout.config").in_lan(cfg, a.ip) then dev = cfg.lan
+      else return nil, "ip" end
+      filter = "host " .. a.ip
+    else
+      local ns = nets()
+      if not ns then return nil, "ip" end
+      local okh, hp = pcall(probe, "hosts")
+      local okn, l = pcall(function() return hp:neighbours({ family = 6 }) end)
+      for _, n in ipairs(okh and okn and type(l) == "table" and l or {}) do
+        if n.mac == a.mac and ns.byif[n.ifname] then dev = n.ifname; break end
+      end
+      if not dev then return nil, "ip" end
+      filter = "ether host " .. a.mac
+    end
+    if not dev or not tostring(dev):match("^[%w%.%-_@]+$") then return nil, "no_lan" end
     local id = a.mac:gsub(":", "")
     local f = RUN .. "/cap-" .. id .. ".pcap"
-    sys.exec("rm -f " .. RUN .. "/cap-*.pcap; (tcpdump -i " .. cfg.lan .. " -s 256 -c 30000 -U -w " .. f .. " host " .. a.ip ..
+    sys.exec("rm -f " .. RUN .. "/cap-*.pcap; (tcpdump -i " .. dev .. " -s 256 -c 30000 -U -w " .. f .. " " .. filter ..
                " >/dev/null 2>&1 & P=$!; sleep 30; kill $P 2>/dev/null) </dev/null >/dev/null 2>&1 &")
     return { ok = true, ready_in = 31, file = "cap-" .. id .. ".pcap" }
   end
 
   function H.adblock(a)
+    if ap() then return nil, AP_MODE end
     local ab = probe("adblock")
     if ab.read_only then return nil, ADGUARD end
     ab:set(a.on); touch()
@@ -148,6 +225,7 @@ function M.new(ctx)
   end
 
   function H.adblock_update()
+    if ap() then return nil, AP_MODE end
     local ab = probe("adblock")
     if ab.read_only then return nil, ADGUARD end
     ab:update()
@@ -155,6 +233,7 @@ function M.new(ctx)
   end
 
   function H.adblock_allow(a)
+    if ap() then return nil, AP_MODE end
     local ab = probe("adblock")
     if ab.read_only then return nil, ADGUARD end
     if not ab:allow(a.domain, a.allow ~= false) then return nil, "domain" end
@@ -203,6 +282,230 @@ function M.new(ctx)
   end
 
   function H.reload() touch(); return { ok = true } end
+
+  -- Other lookouts (peers.lua): on, this id at this address is the owner's box and goes in the
+  -- header menu. Only an entry the collector lists (or turned away from a full list) at that
+  -- moment, <run>/peers.found.json, and with the port and path the page's row showed (`url`):
+  -- "gone" otherwise (the row has since left, or now answers with another port or path). One
+  -- address an id: an id confirmed at another address moves only when `replace` names that
+  -- address ("moved" otherwise: the page says "use this address instead of ..."). Off: removed
+  -- (only while it is still at that address). The collector is the one writer of
+  -- <data>/peers.json: this leaves the change in <run> (peers.request) and touches <run>/reload,
+  -- and the collector applies it at the end of its cycle, checked again against what it lists
+  -- then. The answer says it was taken (queued); the next state shows it.
+  function H.peer_confirm(a)
+    local P = require "lookout.peers"
+    if not P.private(a.addr) then return nil, "addr" end
+    local hello = sys.loadjson(RUN .. "/hello.json", nil)
+    local nets = type(hello) == "table" and type(hello.nets) == "table" and hello.nets or nil
+    local c = P.read_confirmed(DATA .. "/peers.json", nets)
+    local r = { id = a.id, addr = a.addr, on = a.on }
+    if a.on then
+      if not a.url then return nil, "url" end
+      local at = P.found(sys.loadjson(RUN .. "/peers.found.json", nil), sys.age(RUN .. "/peers.found.json"), a.id, a.addr)
+      if not at or P.url(a.addr, at.port, at.path) ~= a.url then return nil, "gone" end
+      local old = c[a.id]
+      if old and old.addr ~= a.addr and a.replace ~= old.addr then return nil, "moved" end
+      if not old then
+        local n = 0; for _ in pairs(c) do n = n + 1 end
+        if n >= P.MAX_CONFIRMED then return nil, "full" end
+      end
+      r.port, r.path, r.replace = at.port, at.path, a.replace
+    end
+    local ok, err = P.request(RUN, r)
+    if not ok then return nil, err end
+    touch()
+    return { ok = true, id = a.id, addr = a.addr, confirmed = a.on, queued = true }
+  end
+
+  -- Access points (nodes.lua): one `config ap` section each, written here (the collector reads
+  -- them at its next reload, and writes only the MAC it latches for one added by address).
+  -- Identity is the MAC; an address is kept with it as where it was (the router looks it up again
+  -- each round; a static address with no lease is still found after a reboot). A typed address
+  -- alone gets the MAC the neighbour table holds for it now, when it holds one. With a MAC, an
+  -- address that fails the checks is left out rather than refused. Refused: no MAC and no address
+  -- ("need"), a group or empty MAC ("mac"), a typed address outside the private networks or not a
+  -- host's address on this LAN ("addr"), this box's own ("self"), a blocked device ("blocked":
+  -- it would leave Blocked devices with no Unblock), one already listed by its MAC or its address
+  -- ("exists"), more than nodes.MAX ("full"); an id not listed ("gone").
+  local AP_ORDER = { "id", "name", "mac", "address", "source", "user", "port" }
+  local function ap_sections()
+    local S = require "lookout.settings"
+    local st = S.load(BASE)
+    return S, st, S.sections(st, "ap")
+  end
+  local function ap_find(secs, id) for _, s in ipairs(secs) do if type(s.o.id) == "string" and s.o.id:lower() == id then return s end end end
+  local function ap_id(secs)
+    local raw = ((sys.readf("/proc/sys/kernel/random/uuid") or ""):gsub("[^%x]", "")):lower()
+    for i = 1, 8 do
+      local id = raw:sub(i * 2 - 1, i * 2 + 6)
+      if #id < 8 then id = string.format("%08x", (math.floor(sys.now() * 1000) + i * 7919) % 4294967296) end
+      if not ap_find(secs, id) then return id end
+    end
+  end
+  -- (each under the settings lock the collector takes to write a latched MAC: nodes.locked)
+  local function locked(fn) return require("lookout.nodes").locked(RUN, fn) end
+  local function add(a, mac, addr)
+    local N = require "lookout.nodes"
+    local S, st, secs = ap_sections()
+    local listed = N.read_aps(secs)
+    for _, x in ipairs(listed) do
+      -- the same box: its MAC, or (one of the two known only by an address) its address
+      if (mac and x.mac == mac) or (addr and x.address == addr and not (mac and x.mac)) then return nil, "exists" end
+    end
+    -- (the entries the collector reads: a hand-made duplicate or broken one does not take a place)
+    if #listed >= N.MAX then return nil, "full" end
+    local id = ap_id(secs)
+    if not id then return nil, "busy" end
+    S.put(st, "ap_" .. id, "ap", { id = id, name = a.name, mac = mac, address = addr, source = "none" }, nil, AP_ORDER)
+    local ok, err = S.commit(st)
+    if not ok then return nil, err end
+    touch()
+    return { ok = true, id = id, name = a.name }
+  end
+  function H.ap_add(a)
+    local N = require "lookout.nodes"
+    if not a.mac and not a.addr then return nil, "need" end
+    local mac = a.mac and N.mac_ok(a.mac)
+    if a.mac and not mac then return nil, "mac" end
+    local addr
+    if a.addr then
+      local why; addr, why = N.lan_ok(a.addr, cfg.lan_ip, cfg.lan_mask)
+      if not addr and not mac then return nil, why end
+    end
+    mac = mac or (addr and N.arp_mac(addr, ctx.arp))
+    if mac and loadjson(DATA .. "/blocked.json")[mac] then return nil, "blocked" end
+    return locked(function() return add(a, mac, addr) end)
+  end
+  function H.ap_rename(a)
+    return locked(function()
+      local S, st, secs = ap_sections()
+      local s = ap_find(secs, a.id)
+      if not s then return nil, "gone" end
+      -- (an option edited by hand into something the file cannot hold, a quote or a line break, is
+      -- left out rather than refused: the rename still works)
+      local o = {}
+      for k, v in pairs(s.o) do if type(k) == "string" and k:match("^[%w_]+$") and type(v) == "string" and not v:find("['\r\n]") then o[k] = v end end
+      o.id, o.name = a.id, a.name
+      local put = pcall(S.put, st, "ap_" .. a.id, "ap", o, s.key, AP_ORDER)
+      if not put then return nil, "busy" end
+      local ok, err = S.commit(st)
+      if not ok then return nil, err end
+      touch()
+      return { ok = true, id = a.id, name = a.name }
+    end)
+  end
+  -- an access point's sign-in (apfeed.lua): the password in <pass_dir>/ap-<id>.pass, root's
+  -- alone (ap-poll.lua reads nothing else); the page shows the command with its hash only
+  local PASS = ctx.pass_dir or cfg.ap_pass_dir or "/etc/lookout"
+  local function pass_file(id) return PASS .. "/ap-" .. id .. ".pass" end
+  local function had_signin(s, id) return s.o.source == "ubus" or sys.stat(pass_file(id)) ~= nil end
+  local function forget(id)
+    local A = require "lookout.aps"
+    A.forget(id, RUN, PASS)
+    sys.remove(RUN .. "/ap/" .. id .. ".check")
+  end
+  function H.ap_remove(a)
+    return locked(function()
+      local S, st, secs = ap_sections()
+      local s = ap_find(secs, a.id)
+      if not s then return nil, "gone" end
+      local signin = had_signin(s, a.id)
+      S.delete(st, s.key)
+      local ok, err = S.commit(st)
+      if not ok then return nil, err end
+      -- its sign-in goes with it: the password, the session and what it said last
+      forget(a.id)
+      touch()
+      return { ok = true, id = a.id, removed = true, removal = signin and require("lookout.aps").removal_command() or nil }
+    end)
+  end
+
+  -- Show which devices are on it: a read-only sign-in for this access point (128 random bits;
+  -- the hash for the command). Runs in command-job.lua (spec.background). The settings are not
+  -- touched: the owner runs the command on the access point, then Check (ap_check) starts the polls.
+  function H.ap_setup(a)
+    if ap() then return nil, AP_MODE end
+    local A = require "lookout.aps"
+    local secs = select(3, ap_sections())
+    local s = ap_find(secs, a.id)
+    if not s then return nil, "gone" end
+    if not require("lookout.nodes").mac_ok(s.o.mac) then return nil, "mac" end
+    local user = (s.o.user and s.o.user:match("^[a-z][a-z0-9_]*$") and s.o.user ~= "root") and s.o.user or A.USER
+    -- (the password, once made, is kept: the command shown again sets the same one, so showing it
+    -- never breaks a sign-in that works, and running it after a firmware upgrade mends one)
+    local had = sys.readf(pass_file(a.id))
+    had = had and had:match("^(%x+)%s*$")
+    local c, why = A.credentials(had)
+    if not c then return nil, why end
+    local cmd = A.setup_command({ hash = c.hash, user = user })
+    if not cmd then return nil, "failed" end
+    if c.password ~= had then
+      -- (under the lock, the section looked up again: a Remove that ran meanwhile has deleted it,
+      -- and a password written now would outlive it)
+      local ok, why2 = locked(function()
+        if not ap_find(select(3, ap_sections()), a.id) then return nil, "gone" end
+        if not sys.stat(PASS) then sys.exec("umask 077; mkdir -p '" .. PASS:gsub("'", "") .. "'") end
+        if not sys.writef_private(pass_file(a.id), c.password .. "\n") then return nil, "write" end
+        -- (a session made with another password: the next poll signs in again)
+        sys.remove(RUN .. "/ap/" .. a.id .. ".session")
+        return true
+      end)
+      if not ok then return nil, why2 end
+    end
+    return { ok = true, id = a.id, user = user, command = cmd }
+  end
+
+  -- Check: from now on the router asks it for its station list (source 'ubus'), and at once
+  -- (<run>/ap/<id>.check); the page reads the outcome from nodes[] (last_poll, state)
+  function H.ap_check(a)
+    if ap() then return nil, AP_MODE end
+    if not sys.stat(pass_file(a.id)) then return nil, "setup" end
+    return locked(function()
+      local S, st, secs = ap_sections()
+      local s = ap_find(secs, a.id)
+      if not s then return nil, "gone" end
+      if not require("lookout.nodes").mac_ok(s.o.mac) then return nil, "mac" end
+      if s.o.source ~= "ubus" then
+        local o = {}
+        for k, v in pairs(s.o) do if type(k) == "string" and k:match("^[%w_]+$") and type(v) == "string" and not v:find("['\r\n]") then o[k] = v end end
+        o.id, o.source = a.id, "ubus"
+        o.user = (o.user and o.user:match("^[a-z][a-z0-9_]*$") and o.user ~= "root") and o.user or "lookout"
+        local port = tonumber(o.port)
+        o.port = tostring(port and port >= 1 and port <= 65535 and port == math.floor(port) and port or 80)
+        local put = pcall(S.put, st, "ap_" .. a.id, "ap", o, s.key, AP_ORDER)
+        if not put then return nil, "busy" end
+        local ok, err = S.commit(st)
+        if not ok then return nil, err end
+      end
+      sys.mkdir(RUN .. "/ap")
+      sys.writef(RUN .. "/ap/" .. a.id .. ".check", "1")
+      touch()
+      return { ok = true, id = a.id, asked = sys.time() }
+    end)
+  end
+
+  -- Stop showing which devices are on it: back to a ping only; the password, session and last
+  -- answer go; the answer carries the command that takes the sign-in off the access point
+  function H.ap_unlink(a)
+    return locked(function()
+      local S, st, secs = ap_sections()
+      local s = ap_find(secs, a.id)
+      if not s then return nil, "gone" end
+      if s.o.source == "ubus" then
+        local o = {}
+        for k, v in pairs(s.o) do if type(k) == "string" and k:match("^[%w_]+$") and type(v) == "string" and not v:find("['\r\n]") then o[k] = v end end
+        o.id, o.source, o.user, o.port = a.id, "none", nil, nil
+        local put = pcall(S.put, st, "ap_" .. a.id, "ap", o, s.key, AP_ORDER)
+        if not put then return nil, "busy" end
+        local ok, err = S.commit(st)
+        if not ok then return nil, err end
+      end
+      forget(a.id)
+      touch()
+      return { ok = true, id = a.id, removal = require("lookout.aps").removal_command() }
+    end)
+  end
 
   return H
 end

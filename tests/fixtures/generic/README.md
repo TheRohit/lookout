@@ -44,6 +44,18 @@ MT7986A (Filogic 830), MT7531 switch with DSA ports `lan1..3` + `wan`, mt7915e/m
 | `jio-pppoe/cmd/uci_-q_show_{dhcp,firewall}`, `uci_-q_-X_show_dhcp` | stock defaults plus guest zone/pool, `flow_offloading_hw 1`, a static host |
 | `jio-ap/` | the same router as a wired access point: `lan` is `proto dhcp` with the default route, `dhcp.lan.ignore`, `wan` port bridged into `br-lan`, no guest network |
 
+## Synthetic, a router that serves several networks
+
+Written by `dev/fixtures/gen_every_network.py` on top of `generic-synthetic/` (`gen_generic.py`):
+the same router, formats from the same sources. Used by `tests/unit/every_network_test.lua`.
+
+| Path | What it shows |
+|---|---|
+| `every-net-bridges/` | separate bridges: `br-lan`, `br-iot` (IPv4 and an IPv6 prefix), `br-guest`, a WireGuard `wg0` VPN, `br-spare` with no address; devices behind `lan4`/`lan3` in each bridge's table |
+| `every-net-vlans/` | VLANs on the LAN bridge (DSA): the main LAN on `br-lan.1`, `br-lan.20` IoT, `br-lan.30` guest, `br-lan.40` cameras; a VLAN-aware bridge table, devices behind `lan1` |
+| `every-net-wanside/` | `every-net-bridges/` plus interfaces that are no network of devices: the modem's address on the WAN port (zone `wan`), an IPTV link (`wan.3`, its own masquerading zone), Docker (`docker0`, zone `docker` with no forwarding), LXC (`lxcbr0`, no zone), a lab bridge in a zone that forwards nowhere and gets no DHCP, a neighbour on each; and a camera zone (`br-cams`) that only lan reaches, static addresses, whose camera is listed |
+| all three, `fs/proc/net/arp`, `cmd/ip_-6_neigh_show` | entries that are not devices (incomplete, flags `0x0`, link-local IPv4, `FAILED`/`INCOMPLETE` IPv6, the WAN side), a device seen over IPv6 only, connections to the internet, to the main LAN and to the router, lookups over IPv6 (`frames/2/append/dns.log`) |
+
 ## Synthetic, phase 8 sources (`jio-adguard/`)
 
 `dev/fixtures/gen_phase8.py` copies `jio-pppoe/` and adds what a Jio router running AdGuard Home

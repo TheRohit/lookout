@@ -9,10 +9,18 @@
 --   SCHEMA = 2
 --   build(L, x) -> state table
 --     L  lookoutd's shared state (cfg, P, rsys, rad, isp_peer, lat, live, names, blocked, mac2ip,
---        ip2name, caps, board, VENDOR, vcall, v6nb, v6map)
+--        ip2name, caps, board, VENDOR, vcall, v6nb, v6map; on a router that reads every network it
+--        serves (lans.lua): lans, netof (mac -> segment id off the main LAN), v6only (mac ->
+--        segment id of a device with IPv6 addresses only))
 --     x  this cycle: t, interval_s, up_s, cpu_pct, sample, down_bps, up_bps, devs, offline, apps,
+--        uplink (access point: { gateway, mac, port, counted }, lookoutd),
 --        retryhist, sync_state, topo (net_p:topology()), dns_status, stations, ports (hosts_p:ports()
---        mac -> port), portmeta, port_rates (port -> { down, up } bit/s, ports with one MAC)
+--        mac -> port), portmeta, port_rates (port -> { down, up } bit/s, ports with one MAC),
+--        lookouts (peers.list(): the other lookouts found; nil when finding them is off),
+--        lookouts_more (peers.more(): how many more answered than the list holds),
+--        lookouts_unlisted (peers.unlisted(): the latest of those),
+--        lookouts_missing (peers.missing(): confirmed boxes not in the list),
+--        nodes (nodes.list(): this box, the access points named and the lookouts confirmed; nil when none)
 --     L.storage: storage_p:candidates() (data dir tier when the config does not set one)
 local sys = require "lookout.sys"
 local U = require "lookout.util"
@@ -54,7 +62,8 @@ local function mdns(md)
   return { name = md.n, model = md.m, maker = md.mf, services = md.s }
 end
 
--- IPv6 addresses of a device (IPv4 key) from /etc/hosts names and the last neighbour scan
+-- IPv6 addresses of a device (its key: the IPv4 address, or the MAC of a device with IPv6 only)
+-- from /etc/hosts names and the last neighbour scan
 local function ip6_of(L, ip4)
   if not ip4 then return nil end
   local l = {}
@@ -86,9 +95,28 @@ local function using_of(u)
            castto = u.castto and { to = u.castto.to, kind = u.castto.kind } or nil }
 end
 
+-- lan.segments[].id of the network a Wi-Fi interface belongs to (the wifi probe knows it where
+-- the firmware says; else the network its address is on, on a router that reads every network;
+-- "lan" otherwise)
+local bss_segment = require("lookout.lans").wifi_segment
+-- ... and of the network this box's own address is on (where the neighbour table is read)
+local function own_segment(L, topo)
+  for _, g in ipairs(topo and topo.segments or {}) do if g.ifname == L.cfg.lan and g.id then return g.id end end
+  return "lan"
+end
+
+-- a device's moves between this router and the access points (24 h), then its moves today and its
+-- signal on each (roaming.lua): on any device with moves, Wi-Fi now or not, online or not
+local function roam_of(e)
+  local F = require("lookout.apfeed")
+  local roams = F.roams(e.mac)
+  if roams and #roams > 0 then e.roams, e.roams_today, e.roam_sig = roams, F.roams_today(e.mac) or 0, F.roam_sig(e.mac) end
+  return e
+end
+
 local function wifi_device(L, d, perdom)
-  return {
-    mac = d.mac, ip4 = d.ip, ip6 = ip6_of(L, d.ip), host = d.host, name = d.name, segment = "lan",
+  local e = {
+    mac = d.mac, ip4 = d.ip, ip6 = ip6_of(L, d.key or d.ip), host = d.host, name = d.name, segment = bss_segment(L, not d.node and d.ifname or nil, d.mac),
     first_seen = d.first, blocked = d.blocked,
     link = { type = "wifi", radio = d.radio, ifname = d.ifname, ssid = nz(d.ssid), band = bandstr(d.band), channel = d.channel,
              signal_dbm = d.sig, tx_rate_bps = d.ltx_bps or bps(d.link_tx), rx_rate_bps = d.lrx_bps or bps(d.link_rx),
@@ -98,7 +126,18 @@ local function wifi_device(L, d, perdom)
     dns = { domains = perdom and d.doms or nil, apps = d.apps, blocked_today = d.blk },
     flows = d.flows, using = using_of(d.using), mdns = mdns(d.md), app_bytes = dev_app_bytes(L, d.mac),
   }
+  -- (set after: this router's own stations keep their key order, byte for byte)
+  if d.node then
+    -- a station of another access point (apfeed.lua): which one, how old its answer is; rates from
+    -- this router's connection counters (devices.lua), none when they are not usable
+    e.link.node, e.link.age_s = d.node, d.age_s
+    if d.held then e.link.held, e.link.retry_pct = true, nil end
+    e.rate_src = d.rsrc
+    if not d.rsrc then e.down_bps, e.up_bps = nil, nil end
+  end
+  return roam_of(e)
 end
+M.wifi_device = wifi_device   -- for the unit tests
 
 -- the bridge port a MAC sits behind, when it is a wired port (hosts_fdb); nil otherwise
 local function wired_port(L, x, mac)
@@ -120,22 +159,80 @@ end
 local function other_devices(L, x, perdom, MD)
   local out, macs, ports = {}, {}, {}
   local st = x.stations or {}
+  -- access point: the main router is not one of its devices (state.uplink has it)
+  local up = L.cfg.topology == "ap" and x.uplink or {}
+  local ap = L.cfg.topology == "ap"
+  -- access point with a bridge table: a neighbour entry outlives a device that left (nothing
+  -- here ever asks for it again), so a host is listed only while the bridge saw it lately
+  local function still(mac)
+    if not ap or not x.ports then return true end
+    local seen = x.portseen and x.portseen[mac]
+    return x.ports[mac] ~= nil or (seen ~= nil and x.t - seen < 900)
+  end
+  -- the port to the main router, and any VLAN of it ("lan1" and "lan1.20" are one cable)
+  local function base(p) return p and (tostring(p):gsub("%.%d+$", "")) or nil end
+  local upbase = base(up.port)
   for mac in pairs(L.mac2ip or {}) do
-    if not st[mac] then
+    if not st[mac] and mac ~= up.mac and still(mac) then
+      ports[mac] = wired_port(L, x, mac)
+      -- (seen on an access point that no longer shares its devices: listed from the neighbour table;
+      -- one whose list is good and lacks it, it left)
+      local on_ap = L.apseen and L.apseen[mac]
+      if ports[mac] or not (L.P.seen and L.P.seen[mac]) or (on_ap and not require("lookout.apfeed").feed_ok(on_ap)) then macs[#macs + 1] = mac end
+    end
+  end
+  -- a router that reads every network it serves (lans.lua): devices seen with IPv6 addresses only
+  for mac in pairs(L.v6only or {}) do
+    if not (L.mac2ip or {})[mac] and not st[mac] then
       ports[mac] = wired_port(L, x, mac)
       if ports[mac] or not (L.P.seen and L.P.seen[mac]) then macs[#macs + 1] = mac end
     end
   end
+  -- access point: a device cabled to this box shows before its address is known (on a network
+  -- this box has no address on, it never is): it is in the bridge's table, behind a port that
+  -- is not the one to the main router
+  local bare = {}
+  if ap and up.port and x.ports then
+    for mac, p in pairs(x.ports) do
+      if not (L.mac2ip or {})[mac] and not st[mac] and mac ~= up.mac and base(p) ~= upbase then
+        ports[mac] = wired_port(L, x, mac)
+        if ports[mac] then macs[#macs + 1] = mac; bare[mac] = true end
+      end
+    end
+  end
   table.sort(macs)
   local ct, dns = US.ct, DNS.dns
+  local own = own_segment(L, x.topo)
+  local pm = x.portmeta or {}
+  local vlan, brof = pm.vlan or {}, pm.bridge or {}
+  -- With an address it answered on this box's own network. With none, the network is the one
+  -- on the bridge (and VLAN) its entry was learned in; nil when that cannot be told: several
+  -- networks share the bridge and the table gives no VLAN (busybox brctl), or it is none of
+  -- the networks listed.
+  local function seg_of(mac)
+    if not bare[mac] then return (L.netof and L.netof[mac]) or (L.v6only and L.v6only[mac]) or own end
+    local br, v = brof[mac], vlan[mac]
+    local on = {}
+    for _, g in ipairs(x.topo and x.topo.segments or {}) do
+      local gb = g.bridge and g.ifname or g.bridge_dev
+      if gb and (not br or gb == br) then
+        on[#on + 1] = g
+        if v and g.vlan == v and g.id then return g.id end
+      end
+    end
+    if #on == 0 then return own end                 -- a probe that knows no bridges (vendor firmware): the one LAN
+    if #on == 1 and (not v or on[1].bridge) then return on[1].id end
+    return nil
+  end
   for _, mac in ipairs(macs) do
     local ip = L.mac2ip[mac]
+    local key = ip or (L.v6only and L.v6only[mac] and mac)   -- what the tables below are keyed by
     local hn = ip and L.ip2name[ip]
     if hn then for _, pat in ipairs(L.cfg.quirks.hostname_ignore or {}) do if hn:match(pat) then hn = nil; break end end end
-    local cu = ip and ct.using[ip] or {}
+    local cu = key and ct.using[key] or {}
     local ua = {}
     for _, a in ipairs(cu.apps or {}) do ua[#ua + 1] = { a[1], a[2], floor(x.t), 0 } end
-    local dq = ip and dns.byip[ip]
+    local dq = key and dns.byip[key]
     local doms, apps = {}, {}
     if dq then
       for k, v in pairs(dq) do
@@ -146,21 +243,27 @@ local function other_devices(L, x, perdom, MD)
     end
     local dd = Days.DAY.dev and Days.DAY.dev[mac]
     local d = {
-      mac = mac, ip4 = ip, ip6 = ip6_of(L, ip), host = hn, name = L.names[mac], segment = "lan", blocked = L.blocked[mac] or false,
+      mac = mac, ip4 = ip, ip6 = ip6_of(L, key), host = hn, name = L.names[mac], segment = seg_of(mac), blocked = (L.cfg.topology ~= "ap" and L.blocked[mac]) or false,
       link = { type = "unknown" }, rate_src = nil,
       dns = { domains = perdom and doms or nil, apps = apps, blocked_today = dd and dd.blk or 0 },
-      flows = ip and ct.byip[ip] or {}, using = { apps = ua, sites = cu.sites or {}, ips = cu.ips or 0, p2p = cu.p2p },
+      flows = key and ct.byip[key] or {}, using = { apps = ua, sites = cu.sites or {}, ips = cu.ips or 0, p2p = cu.p2p },
       mdns = mdns(MD.info(ip)),
     }
     local port = ports[mac]
+    -- access point whose way to the main router is a Wi-Fi link (a wireless bridge): hosts
+    -- behind that interface are on the main router's side, neither wired here nor its stations
+    if not port and up.port and x.ports and x.ports[mac] == up.port then d.link = { type = "unknown", via = "uplink" } end
     if port then
       d.link = { type = "wired", port = port }
+      -- access point: behind the uplink port means connected to the main router (or to something
+      -- else on its side), not to this box
+      if upbase and base(port) == upbase then d.link.via = "uplink" end
       local r = x.port_rates and x.port_rates[port]
       if r then d.down_bps, d.up_bps, d.rate_src = floor(r.down), floor(r.up), "port" end
     end
     -- no port of its own: conntrack byte deltas when they are usable, else nlbwmon (plan 8.1)
     if not d.rate_src then
-      local r = ip and flow_bytes_ok(L) and L.flowrate and L.flowrate[ip]
+      local r = key and flow_bytes_ok(L) and L.flowrate and L.flowrate[key]
       if r then d.down_bps, d.up_bps, d.rate_src = floor(r.down), floor(r.up), "flows"
       else
         r = L.nlbwrate and L.nlbwrate[mac]
@@ -173,13 +276,19 @@ local function other_devices(L, x, perdom, MD)
   return out
 end
 
+M.other_devices = other_devices   -- for the unit tests
+
 -- lan.segments: the plan's fields only (net_ubus adds zone, dhcp, bridge, members ...);
 -- roles outside the schema's list become "other"
 local ROLE = { lan = "lan", guest = "guest", iot = "iot", vpn = "vpn", uplink = "uplink" }
-local function segments(topo)
+-- listed: devices on it are listed (a router that reads every network it serves, lans.lua)
+local function segments(topo, lans)
   local out = {}
   for _, g in ipairs(topo and topo.segments or {}) do
-    out[#out + 1] = { id = g.id, ifname = g.ifname, role = ROLE[g.role] or "other", ip4 = g.ip4, cidr4 = g.cidr4, prefixes6 = g.prefixes6 or {} }
+    local s = { id = g.id, ifname = g.ifname, role = ROLE[g.role] or "other", ip4 = g.ip4, cidr4 = g.cidr4, prefixes6 = g.prefixes6 or {} }
+    -- (set after: the vendor firmware's documents keep their key order, byte for byte)
+    if lans and g.ifname and lans.byif[g.ifname] then s.listed = true end
+    out[#out + 1] = s
   end
   return out
 end
@@ -230,7 +339,7 @@ function M.build(L, x)
 
   -- radios (copies: the probe's list is reused between refreshes)
   local nsta = {}
-  for _, d in ipairs(x.devs) do if d.ifname then nsta[d.ifname] = (nsta[d.ifname] or 0) + 1 end end
+  for _, d in ipairs(x.devs) do if d.ifname and not d.node then nsta[d.ifname] = (nsta[d.ifname] or 0) + 1 end end
   local radios = {}
   for _, r in ipairs(L.rad or {}) do
     local bss = {}
@@ -240,16 +349,28 @@ function M.build(L, x)
     radios[#radios + 1] = { id = r.id, phy = r.phy, band = r.band, channel = r.channel, freq_mhz = r.freq_mhz, width_mhz = r.width_mhz,
                             txpower_dbm = r.txpower_dbm, noise_dbm = r.noise_dbm, standard = r.standard, bss = bss }
   end
+  -- the connected access points' radios (apfeed.lua), after this router's: node says whose
+  if x.nodes then for _, r in ipairs(require("lookout.apfeed").radios(x.stations)) do radios[#radios + 1] = r end end
 
   -- devices: Wi-Fi stations, then other LAN hosts
   local devices = {}
   for _, d in ipairs(x.devs) do devices[#devices + 1] = wifi_device(L, d, perdom) end
   if L.caps and L.caps.wired_hosts and L.caps.wired_hosts.ok then
-    for _, d in ipairs(other_devices(L, x, perdom, MD)) do devices[#devices + 1] = d end
+    for _, d in ipairs(other_devices(L, x, perdom, MD)) do devices[#devices + 1] = roam_of(d) end
   end
+  -- A device that left this box's Wi-Fi and is still on the network (it moved to the main
+  -- router's Wi-Fi, or to a cable) is listed above as connected: not as offline too.
+  local listed = {}
+  for _, d in ipairs(devices) do listed[d.mac] = true end
   local offline = {}
   for _, o in ipairs(x.offline) do
-    offline[#offline + 1] = { mac = o.mac, last_seen = o.last, name = o.name, ip4 = o.ip, blocked = o.blocked, mdns = mdns(o.md) }
+    if not listed[o.mac] then
+      -- segment: on a router that reads every network it serves (lans.lua), the network it was
+      -- last on (analytics/devices.lua keeps it with the device's history, every tick)
+      local e = { mac = o.mac, last_seen = o.last, name = o.name, ip4 = o.ip, blocked = o.blocked, mdns = mdns(o.md) }
+      if L.lans then e.segment = o.seg end   -- (set after: the vendor documents keep their key order)
+      offline[#offline + 1] = roam_of(e)
+    end
   end
 
   local rh = {}
@@ -269,13 +390,27 @@ function M.build(L, x)
 
   if tw.kind then wan.kind = tw.kind end
   if tw.gateway then wan.gateway = tw.gateway end
+  -- access point: no internet link here. wan keeps the byte and latency figures (what passes
+  -- through this box; latency_ms.isp is the main router), uplink says where they were counted
+  local uplink
+  if cfg.topology == "ap" then
+    local u, tu = x.uplink or {}, x.topo and x.topo.uplink or {}
+    wan.ifname, wan.l3_ifname, wan.phys_ifname, wan.proto, wan.up, wan.since, wan.ip4, wan.ip6, wan.prefix6, wan.peer, wan.kind, wan.gateway =
+      nil, nil, nil, nil, nil, nil, nil, nil, nil, nil, nil, nil
+    -- shared: without a switch that shows each port (portmeta.dsa), the uplink "port" is the one
+    -- wired interface, and this box's own cabled devices sit behind it too
+    local pm = x.portmeta or {}
+    uplink = { ifname = u.port, counted = u.counted, bridge = cfg.uplink or tu.ifname, ip4 = tu.ip4 or cfg.lan_ip,
+               gateway_ip4 = u.gateway or tu.gateway or cfg.gateway, gateway_mac = u.mac, latency_ms = lat.isp,
+               shared = (u.port ~= nil and u.counted == "port" and not pm.dsa and not (pm.wifi and pm.wifi[u.port])) or nil }
+  end
 
   -- health items (health.lua: storage, setup, remote access, cloud sync)
   local health = require("lookout.health").items({ data_free = sd.free })
   local doc = {
     schema = M.SCHEMA, ts = floor(t), interval_s = x.interval_s,
     caps = L.caps,
-    router = router, wan = wan, lan = { segments = segments(x.topo) },
+    router = router, wan = wan, lan = { segments = segments(x.topo, L.lans) },
     radios = radios, devices = devices, offline = offline,
     wifi_health = { retry_hist = rh },
     dns = { source = ds.source, logging = ds.logging, all_clients = ds.covers_all_clients,
@@ -289,6 +424,24 @@ function M.build(L, x)
     sync = { on = ss.on, queued = ss.queued, last_ok = ss.last_ok, err = ss.err },
     setup = setup, health = health, vendor = vendor,
   }
+  -- (added here, not in the constructor above: a router's document keeps its key order)
+  if uplink then doc.uplink = uplink end
+  -- the other lookouts found on this network (peers.lua); absent when finding them is off
+  if x.lookouts then doc.lookouts = x.lookouts end
+  if x.lookouts and type(x.lookouts_more) == "number" and x.lookouts_more > 0 then doc.lookouts_more = x.lookouts_more end
+  if x.lookouts and type(x.lookouts_unlisted) == "table" and #x.lookouts_unlisted > 0 then doc.lookouts_unlisted = x.lookouts_unlisted end
+  if x.lookouts and type(x.lookouts_missing) == "table" and #x.lookouts_missing > 0 then doc.lookouts_missing = x.lookouts_missing end
+  -- this box and the access points (nodes.lua); those leave the device list
+  if x.nodes then
+    require("lookout.nodes").attach(doc, x.nodes)
+    -- whether this box can ask access points for their station lists (only a router does)
+    local c = {}
+    for k, v in pairs(doc.caps or {}) do c[k] = v end
+    c.aps = cfg.topology == "ap" and { ok = false, why = "ap_mode" } or { ok = true }
+    doc.caps = c
+    -- today's moves between this router and the access points that share their devices
+    doc.roaming = require("lookout.apfeed").roaming(t)
+  end
   -- per-app bytes today, measured from connection byte deltas; only while caps.flow_bytes.ok
   -- (otherwise app figures are the estimated ones: lookups and open connections)
   if flow_bytes_ok(L) then doc.app_bytes = topbytes(Days.DAY.ab, 20) or {} end

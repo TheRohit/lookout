@@ -27,6 +27,8 @@ def domain(v):
     d = v.lower().strip() if isinstance(v, str) else ''
     return (d, None) if len(d) <= 253 and re.fullmatch(r'[a-z0-9][a-z0-9.\-_]*', d) else (None, 'domain')
 def boolean(v): return (v, None) if isinstance(v, bool) else (None, 'bool')
+def peer_url(v): return (v, None) if isinstance(v, str) and len(v) <= 96 and re.fullmatch(r'http://[0-9.]+:[0-9]+/[A-Za-z0-9._~/-]*', v) else (None, 'url')
+def peer_id(v): return (v.lower(), None) if isinstance(v, str) and re.fullmatch(r'[0-9A-Fa-f]{16,32}', v) else (None, 'id')
 def band(v):
     v = '' if v is None else str(v)
     return (v, None) if v in ('2.4', '5', '6') else (None, 'band')
@@ -34,6 +36,26 @@ def num(v):
     try: v = float(v)
     except (TypeError, ValueError): return None, 'number'
     return (v, None) if -1e9 < v < 1e9 else (None, 'number')
+# peers.lua text_ok (model.js peerText): a name a person can read and tell apart
+HIDDEN = [0x00, 0x1f, 0x7f, 0x9f, 0xad, 0xad, 0x061c, 0x061c, 0x180e, 0x180e, 0x200b, 0x200f, 0x2028, 0x202e, 0x2060, 0x206f, 0xfeff, 0xfeff]
+BLANK = [0xa0, 0xa0, 0x115f, 0x1160, 0x2000, 0x200a, 0x202f, 0x202f, 0x205f, 0x205f, 0x2800, 0x2800, 0x3000, 0x3000, 0x3164, 0x3164, 0xffa0, 0xffa0, 0xe0000, 0xe007f]
+MARK = [0x0300, 0x036f, 0x0483, 0x0489, 0x0591, 0x05bd, 0x0610, 0x061a, 0x064b, 0x065f, 0x0e31, 0x0e31, 0x0e34, 0x0e3a, 0x0e47, 0x0e4e, 0x1ab0, 0x1aff, 0x1dc0, 0x1dff, 0x20d0, 0x20ff, 0xfe20, 0xfe2f]
+SYMBOL = [0x80, 0xbf, 0xd7, 0xd7, 0xf7, 0xf7, 0x2000, 0x2bff, 0x2e00, 0x2e7f, 0x3000, 0x303f, 0xe000, 0xf8ff, 0xfe00, 0xfe1f, 0xfe30, 0xfe6f, 0xfff0, 0xffff, 0x1f000, 0x1faff]
+within = lambda cp, r: any(r[i] <= cp <= r[i + 1] for i in range(0, len(r), 2))
+def text_ok(s, most):
+    if not isinstance(s, str) or not s or len(s.encode('utf-8', 'surrogatepass')) > most or s[0] == ' ' or s[-1] == ' ' or re.search(r'[<>"`\\]', s): return False
+    run, seen = 0, False
+    for ch in s:
+        cp = ord(ch)
+        if 0xd800 <= cp <= 0xdfff or within(cp, HIDDEN) or within(cp, BLANK): return False
+        mark = within(cp, MARK); run = run + 1 if mark else 0
+        if run > 2: return False
+        seen = seen or 48 <= cp <= 57 or 65 <= cp <= 90 or 97 <= cp <= 122 or (cp >= 0xc0 and not mark and not within(cp, SYMBOL))
+    return seen
+def ap_name(v):   # actions.lua K.ap_name: nodes.check_name (spaces off the ends, text_ok, 48 bytes), no quote
+    v = v.strip(' ') if isinstance(v, str) else None
+    return (v, None) if v and text_ok(v, 48) and "'" not in v else (None, 'name')
+def ap_id(v): return (v.lower(), None) if isinstance(v, str) and re.fullmatch(r'[0-9A-Fa-f]{8}', v) else (None, 'id')
 FEATURES = {'per_device_domains': bool}
 def features(v):
     if not isinstance(v, dict): return None, 'features'
@@ -79,13 +101,16 @@ def consents(v):
 
 # spool.lua ACTIONS, the dashboard's part ("?": optional)
 ACTIONS = {
-    'block': {'mac': mac}, 'unblock': {'mac': mac}, 'rename': {'mac': mac, 'name?': name}, 'capture': {'mac': mac, 'ip': ip4},
+    'block': {'mac': mac}, 'unblock': {'mac': mac}, 'rename': {'mac': mac, 'name?': name}, 'capture': {'mac': mac, 'ip?': ip4},
     'adblock': {'on': boolean}, 'adblock_update': {}, 'adblock_allow': {'domain': domain, 'allow?': boolean},
     'wifi_save': {'room': room, 'band?': band, 'sig?': num, 'link?': num, 'rt?': num, 'dev?': mac, 'only?': boolean},
     'wifi_del': {'room': room}, 'features': {'set': features},
     'sync_apply': {'sink': sink, 'token?': token, 'consents?': consents}, 'sync_remove': {'id': sinkid, 'forget_queue?': boolean},
     'sync_test': {'sink': sink, 'token?': token}, 'sync_history': {'from?': date},
     'chan_set': {'band': band, 'ch?': num, 'width?': num, 'restore?': boolean},
+    'peer_confirm': {'id': peer_id, 'addr': ip4, 'on': boolean, 'url?': peer_url, 'replace?': ip4},
+    'ap_add': {'name': ap_name, 'mac?': mac, 'addr?': ip4}, 'ap_rename': {'id': ap_id, 'name': ap_name}, 'ap_remove': {'id': ap_id},
+    'ap_setup': {'id': ap_id}, 'ap_check': {'id': ap_id}, 'ap_unlink': {'id': ap_id},
 }
 
 def validate(action, args):

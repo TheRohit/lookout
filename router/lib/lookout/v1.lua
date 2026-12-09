@@ -59,7 +59,9 @@ function M.from_v2(doc)
   local r, w, c = doc.router or {}, doc.wan or {}, (doc.router or {}).conntrack or {}
   local self = r.self or {}
   local lan_ip
-  for _, s in ipairs(arr(doc.lan and doc.lan.segments)) do if s.role == "lan" then lan_ip = s.ip4; break end end
+  -- (an access point lists networks it only bridges: no address there)
+  for _, s in ipairs(arr(doc.lan and doc.lan.segments)) do if s.role == "lan" and s.ip4 then lan_ip = s.ip4; break end end
+  if not lan_ip then for _, s in ipairs(arr(doc.lan and doc.lan.segments)) do if s.ip4 then lan_ip = s.ip4; break end end end
   local lm = w.latency_ms or {}
   local lat = {}
   lat.cf = lm.cloudflare; lat.g = lm.google; lat.isp = lm.isp

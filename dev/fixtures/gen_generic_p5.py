@@ -357,6 +357,7 @@ def jio(root, ap=False):
         rows.append((n, '02:00:5e:20:fe:%02x' % n, 'yes', '0.00'))
     if ap:
         rows.append((ports['wan'], '02:00:5e:20:00:fe', 'no', '0.20'))
+        rows.append((ports['wan'], '02:00:5e:20:00:40', 'no', '4.00'))
     W('cmd/brctl_showmacs_br-lan', 'port no\tmac addr\t\tis local?\tageing timer\n' + ''.join('%3d\t%s\t%s\t\t%7s\n' % r for r in rows))
     if not ap:
         W('fs/sys/class/net/phy1-ap1/brport/port_no', '0x1\n')
@@ -376,6 +377,22 @@ def jio(root, ap=False):
         ('lan3', 0, 0), ('wan', 9100000000, 820000000), ('br-lan', 700000000, 8800000000), ('br-guest', 450000, 3300000),
         ('pppoe-wan', 9000000000, 800000000), ('phy0-ap0', 23002, 12001), ('phy1-ap0', 8970269, 100648403),
         ('phy1-ap1', 450000, 3300000)]))
+    if ap:
+        # an access point: the main router (192.168.1.1) is behind the "wan" port, which is the
+        # uplink. The neighbour table holds the main router (this box pings it), two of its own
+        # Wi-Fi devices and a wired PC plugged into the main router. Two seconds later 2.5 MB
+        # have come down the uplink and 250 kB gone up. The last row is an address the cabled
+        # device no longer answers on (flags 0x0): not its address.
+        W('fs/proc/net/arp', 'IP address       HW type     Flags       HW address            Mask     Device\n' + ''.join(
+            '%-16s 0x1         0x2         %s     *        br-lan\n' % r for r in [
+                ('192.168.1.1', '02:00:5e:20:00:fe'), ('192.168.1.21', mac(1)), ('192.168.1.22', mac(2)),
+                ('192.168.1.40', '02:00:5e:20:00:40')]) +
+            '%-16s 0x1         0x0         %s     *        br-lan\n' % ('192.168.1.77', '02:00:5e:20:00:30'))
+        W('frames/2/fs/proc/net/dev', proc_net_dev([
+            ('lo', 1000, 1000), ('eth0', 9302500000, 900250000), ('lan1', 700000000, 8800000000), ('lan2', 1000000, 2000000),
+            ('lan3', 0, 0), ('wan', 9102500000, 820250000), ('br-lan', 700000000, 8800000000), ('br-guest', 450000, 3300000),
+            ('pppoe-wan', 9000000000, 800000000), ('phy0-ap0', 23002, 12001), ('phy1-ap0', 9220269, 103148403),
+            ('phy1-ap1', 450000, 3300000)]))
 
 
 # ------------------------------------------------------------------ WAN kinds

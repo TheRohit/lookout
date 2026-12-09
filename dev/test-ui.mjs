@@ -209,6 +209,214 @@ function callPage(routes) {
   }
   check("model: no vendor extra is null", M.load(json("tests/golden/airtel-v2/oneshot/stdout.json")).ssh_guard, null);
   check("model: odd events are dropped, not shown", M.load({ schema: 2, events: [[1, "router", "reboot", "ok"], "x", [2], [3, "", "warn", "y"]] }).events.length, 1);
+  // an access point (docs/schema.md "Access point"): the flag, the uplink, and which devices sit on the main router
+  const ap = M.load({ schema: 2, setup: { topology: "ap" }, caps: { flows: { ok: false, why: "ap_mode" } },
+    uplink: { ifname: "lan4", counted: "port", ip4: "192.168.1.2", gateway_ip4: "192.168.1.1", gateway_mac: "02:00:5E:20:00:FE", latency_ms: 0.6 },
+    devices: [{ mac: "02:00:5e:20:00:01", link: { type: "wifi", band: "5" } }, { mac: "02:00:5e:20:00:40", link: { type: "wired", port: "lan4", via: "uplink" } }, { mac: "02:00:5e:20:00:41", link: { type: "wired", port: "lan2" } }] });
+  check("model: access point flag and uplink", [ap.ap, ap.uplink.counted, ap.uplink.gateway_ip4, ap.uplink.gateway_mac], [true, "port", "192.168.1.1", "02:00:5e:20:00:fe"]);
+  check("model: only devices behind the uplink are on the main router", ap.devices.map(d => d.upstream), [false, true, false]);
+  check("model: the main router's features say why they are missing", [ap.has("flows"), ap.cap("flows").why], [false, "ap_mode"]);
+  check("model: a router has no uplink", [A.ap, A.uplink, A.devices.some(d => d.upstream)], [false, null, false]);
+  // every network a router serves (docs/schema.md devices[].segment): each device with its network,
+  // a device with IPv6 addresses only, a device gone offline on another network
+  const ev = M.load({ schema: 2, lan: { segments: [{ id: "lan", role: "lan", ifname: "br-lan.1", ip4: "192.168.1.1", listed: true }, { id: "iot", role: "iot", ifname: "br-lan.20", ip4: "192.168.20.1", cidr4: "192.168.20.0/24", listed: true }, { id: "modem", role: "other", ifname: "eth0.2", ip4: "192.168.100.2" }] },
+    devices: [{ mac: "02:00:5e:20:00:01", ip4: "192.168.1.21", segment: "lan" }, { mac: "02:00:5e:20:01:01", ip4: "192.168.20.31", segment: "iot" }, { mac: "02:00:5e:20:01:09", ip6: ["2001:db8:aa:20::9"], segment: "iot" }],
+    offline: [{ mac: "02:00:5e:20:01:02", ip4: "192.168.20.32", last_seen: 900, segment: "iot" }] });
+  check("model: every network: segments in order, the ones whose devices are listed marked", ev.segments.map(s => [s.id, !!s.listed]), [["lan", true], ["iot", true], ["modem", false]]);
+  check("model: every network: devices keep their network", ev.devices.map(d => [d.segment, d.ip]), [["lan", "192.168.1.21"], ["iot", "192.168.20.31"], ["iot", null]]);
+  check("model: every network: an IPv6-only device keeps its addresses", ev.byMac["02:00:5e:20:01:09"].ip6, ["2001:db8:aa:20::9"]);
+  check("model: every network: an offline device keeps its network", [ev.offline[0].segment, ev.offline[0].ip, ev.offline[0].offline], ["iot", "192.168.20.32", true]);
+  // the other lookouts on the network (docs/schema.md "Other lookouts"): what a peer said about itself is not trusted here either
+  const peer = { id: "0123456789abcdef", name: "attic", model: "Example AX3000", mode: "ap", url: "http://192.168.1.3:8080/", last_seen: 1000, found: "lan" };
+  const pe = (over, ts) => M.load({ schema: 2, ts: ts || 1040, lookouts: [{ ...peer, ...over }] }).lookouts;
+  check("model: a lookout is read field by field (a version an older node sends is not kept)", pe({ version: "0.9.4" }), [{ id: "0123456789abcdef", name: "attic", model: "Example AX3000", mode: "ap", url: "http://192.168.1.3:8080/", addr: "192.168.1.3", last_seen: 1000, main: false, quiet: false, same_id: false, twins: [], confirmed: false, confirmed_addr: null }]);
+  check("model: the main router, a path, one that stopped answering", [pe({ found: "gateway", mode: "router" })[0].main, pe({ url: "http://10.0.0.2:8081/lookout/" })[0].url, pe({}, 1000 + 601)[0].quiet, pe({ last_seen: null })[0].quiet], [true, "http://10.0.0.2:8081/lookout/", true, true]);
+  check("model: finding lookouts switched off, none found, an empty Lua table", [M.load({ schema: 2 }).lookouts, M.load({ schema: 2, lookouts: [] }).lookouts, M.load({ schema: 2, lookouts: {} }).lookouts], [null, [], []]);
+  const bad = [{ url: "https://192.168.1.3:8080/" }, { url: "http://example.com:8080/" }, { url: "http://192.168.1.3:8080//example.com" }, { url: "http://192.168.1.3:8080/a/../b" },
+    { url: "http://192.168.1.3:8080/?next=http://example.com" }, { url: "http://192.168.1.3:8080/#x" }, { url: "http://192.168.1.3@example.com:8080/" }, { url: "http://192.168.1.3:99999/" },
+    { url: "http://192.168.1.3:0/" }, { url: "http://192.168.1.3/" }, { url: "http://203.0.113.5:8080/" }, { url: "http://127.0.0.1:8080/" }, { url: "http://192.168.1.300:8080/" },
+    { url: "javascript:alert(1)" }, { url: "http://192.168.1.3:8080/\"onmouseover=alert(1)" }, { url: " http://192.168.1.3:8080/" }, { url: "http://192.168.1.3:8080/\nx" }, { url: 5 }, { url: null },
+    { name: "<img src=x onerror=alert(1)>" }, { name: "a\"b" }, { name: "a\nb" }, { name: "abc\u202etxt.exe" }, { name: "" }, { name: "n".repeat(65) }, { name: 7 }, { name: ["attic"] },
+    { id: "abc" }, { id: "0123456789ABCDEF" }, { id: "0123456789abcdeg" }, { id: 5 }, { mode: "gateway" }, { mode: null },
+    // S1: characters that cannot be seen or that reorder the line, a space at either end
+    { name: "att\u200bic" }, { name: "att\u200cic" }, { name: "att\u200dic" }, { name: "\u200eattic" }, { name: "\u200fattic" }, { name: "\u202aattic" }, { name: "\u2066attic" },
+    { name: "\u2069attic" }, { name: "\u2060attic" }, { name: "\ufeffattic" }, { name: "\u061cattic" }, { name: "a\u00adttic" }, { name: "attic\u2028" }, { name: " attic" }, { name: "attic " },
+    // S11: one spelling of each number in the link
+    { url: "http://010.0.0.2:8080/" }, { url: "http://10.00.0.2:8080/" }, { url: "http://10.0.0.02:8080/" }, { url: "http://192.168.1.3:08080/" }, { url: "http://192.168.001.3:8080/" }];
+  check("model: a lookout with anything unexpected in its link, name, id or mode is left out", bad.map(o => pe(o).length), bad.map(() => 0));
+  check("model: an odd model is dropped, the lookout stays", [pe({ model: "<b>x</b>" })[0].model, pe({ model: "Ex\u202eample" })[0].model, pe({ model: 5 }).length], [null, null, 1]);
+  check("model: the link is written out again from its parts", [pe({ url: "http://10.0.0.2:8081/lookout/" })[0].url, pe({ url: "http://10.0.0.0:80/" })[0].url], ["http://10.0.0.2:8081/lookout/", "http://10.0.0.0:80/"]);
+  const many = M.load({ schema: 2, ts: 1040, lookouts: [peer, peer, "x", null, 5, ...Array.from({ length: 40 }, (_, i) => ({ ...peer, id: (1000 + i).toString(16).padStart(16, "0"), url: `http://10.1.${i}.2:8080/` }))] }).lookouts;
+  check("model: one entry an address, at most 16, junk skipped", [many.length, new Set(many.map(p => p.addr)).size], [16, 16]);
+  // S1: two addresses with one id are both kept and marked; the main router first, the quiet last, names in number order
+  const two = M.load({ schema: 2, ts: 1040, lookouts: [peer, { ...peer, url: "http://192.168.1.66:8080/" }, { ...peer, id: "1111111111111111", url: "http://192.168.1.9:8080/" }] }).lookouts;
+  check("model: one id at two addresses: both listed, both marked, each names the other", two.map(p => [p.addr, p.same_id, p.twins]), [["192.168.1.3", true, ["192.168.1.66"]], ["192.168.1.9", false, []], ["192.168.1.66", true, ["192.168.1.3"]]]);
+  // R2: confirmed only when the router says so (the owner confirmed this id at this address)
+  check("model: confirmed is the router's true, nothing else", [pe({ confirmed: true })[0].confirmed, pe({ confirmed: "yes" })[0].confirmed, pe({ confirmed: 1 })[0].confirmed, pe({})[0].confirmed], [true, false, false, false]);
+  // R3: more answered than the list holds
+  check("model: lookouts_more, a positive whole number or 0", [5, 0, -1, 1.5, "3", null, 999].map(v => M.load({ schema: 2, lookouts: [], lookouts_more: v }).lookouts_more), [5, 0, 0, 0, 0, 0, 64]);
+  check("model: no lookouts_more without the list", M.load({ schema: 2, lookouts_more: 3 }).lookouts_more, 0);
+  // R4: an id confirmed at another address names it (a home network address in its one spelling, never its own)
+  check("model: confirmed_addr, a home address that is another one, else null",
+    ["192.168.1.9", "192.168.1.3", "8.8.8.8", "010.0.0.2", ["192.168.1.9"], 5, null].map(v => pe({ confirmed_addr: v })[0].confirmed_addr), ["192.168.1.9", null, null, null, null, null, null]);
+  check("model: no confirmed_addr on a confirmed entry", pe({ confirmed: true, confirmed_addr: "192.168.1.9" })[0].confirmed_addr, null);
+  // R8: the ones turned away from a full list, checked as the list is; at most 8, in the router's order, never the main router or twins
+  const un = M.load({ schema: 2, ts: 1040, lookouts: [peer], lookouts_more: 12, lookouts_unlisted: [
+    ...Array.from({ length: 10 }, (_, i) => ({ ...peer, id: (2000 + i).toString(16).padStart(16, "0"), name: "ap-" + i, url: `http://10.2.0.${i + 2}:8080/`, found: "gateway" })),
+    { ...peer, name: "<b>" }] });
+  check("model: lookouts_unlisted", [un.lookouts_unlisted.length, un.lookouts_unlisted[0].name, un.lookouts_unlisted.every(p => !p.main && !p.same_id)], [8, "ap-0", true]);
+  check("model: lookouts_unlisted junk and absent", [M.load({ schema: 2, lookouts: [], lookouts_unlisted: [{ ...peer, name: "<b>" }, 5] }).lookouts_unlisted, M.load({ schema: 2, lookouts: [] }).lookouts_unlisted, M.load({ schema: 2, lookouts_unlisted: [peer] }).lookouts_unlisted], [[], [], []]);
+  // R5: while the card is held, rows keep their order; newcomers go below, one that left stays
+  const r = (id, addr, name) => ({ id, addr, name });
+  const was = [r("a", "10.0.0.2", "attic"), r("b", "10.0.0.3", "barn"), r("c", "10.0.0.4", "cellar")];
+  const now = [r("n", "10.0.0.9", "aaa-new"), r("c", "10.0.0.4", "cellar-2"), r("a", "10.0.0.2", "attic")];
+  check("ui: peerKeep keeps the order drawn, refreshes the data, keeps one that left, puts a newcomer last", M.peerKeep(now, was).map(p => p.id + p.name), ["aattic", "bbarn", "ccellar-2", "naaa-new"]);
+  check("ui: peerKeep with nothing drawn yet is the list", M.peerKeep(now, []).map(p => p.id), ["n", "c", "a"]);
+  check("ui: one id at a new address is another row", M.peerKeep([r("a", "10.0.0.66", "attic")], [r("a", "10.0.0.2", "attic")]).map(p => p.addr), ["10.0.0.2", "10.0.0.66"]);
+  // R4: the button
+  const tw = { id: "0123456789abcdef", name: "attic", addr: "192.168.1.66", confirmed_addr: "192.168.1.3" };
+  // round 6: a short label that fits the column (the old address in the aria-label and the row's line)
+  check("ui: a twin of a confirmed id: Use this address, the old one named to a screen reader", M.peerAction(tw, false), { on: true, replace: "192.168.1.3", label: "Use this address", aria: "Use 192.168.1.66 for attic instead of 192.168.1.3" });
+  check("ui: Add to menu and Remove from menu, a pair; Remove alone for a box gone (it is not in the menu)",
+    [M.peerAction({ ...tw, confirmed_addr: null }, false), M.peerAction(tw, true), M.peerAction({ ...tw, missing: true }, true)],
+    [{ on: true, label: "Add to menu", aria: "Add attic at 192.168.1.66 to the menu" }, { on: false, label: "Remove from menu", aria: "Remove attic at 192.168.1.66 from the menu" },
+     { on: false, label: "Remove", aria: "Remove attic at 192.168.1.66 from this list" }]);
+  check("ui: no label is wider than Remove from menu (the first button's 11.5em column)", ["Add to menu", "Use this address", "Remove"].every(t => t.length <= "Remove from menu".length), true);
+  // round 6: the toast says what happened, once; where the menu is, the line above the rows says (on a page opened anywhere)
+  const p1 = { name: "attic", addr: "192.168.1.3" };
+  check("ui: toast, added", M.peerToast(p1, { on: true }), "attic added to the menu.");
+  // confirmed boxes no longer found: muted rows to remove them from; a name the router did not keep reads as such
+  const ms = M.load({ schema: 2, ts: 5000, lookouts: [], lookouts_missing: [{ id: "5555555555555555", name: "garage", mode: "router", url: "http://192.168.1.200:8080/", last_seen: 1000 },
+    { id: "6666666666666666", url: "http://192.168.1.201:8081/l/" }, { id: "7777777777777777", name: "<b>", url: "http://8.8.8.8:8080/" }, 5] }).lookouts_missing;
+  check("model: lookouts_missing", ms.map(p => [p.name, p.mode, p.addr, p.confirmed, p.quiet, p.missing, p.main]),
+    [["garage", "router", "192.168.1.200", true, true, true, false], ["Unnamed lookout", null, "192.168.1.201", true, true, true, false]]);
+  check("model: no lookouts_missing without the list", [M.load({ schema: 2, lookouts_missing: [ms[0]] }).lookouts_missing, M.load({ schema: 2, lookouts: [] }).lookouts_missing], [[], []]);
+  check("ui: toast, moved, turned away, removed, a box gone removed",
+    [M.peerToast(p1, { on: true, replace: "192.168.1.9" }), M.peerToast(p1, { on: true, away: true }), M.peerToast(p1, { on: false }), M.peerToast({ ...p1, missing: true }, { on: false })],
+    ["attic at 192.168.1.3 added to the menu.", "attic added to the menu. It joins the list the next time it answers, within two minutes.", "attic removed from the menu", "attic removed"]);
+  // R5: names that would look empty or like another are refused, the same cases as lib/lookout/peers.lua (tests/lib/peer-names.json)
+  const names = json("tests/lib/peer-names.json");
+  check("model: names refused as by the router", names.refused.filter(n => M.peerText(n)), []);
+  check("model: names taken as by the router", names.taken.filter(n => !M.peerText(n)), []);
+  check("model: a lone surrogate is broken text", [M.peerText("a\ud800b"), M.peerText("\udc00")], [false, false]);
+  // access points (nodes[]): this box first, the others checked one by one; D.aps the access points among the others
+  const nd = M.load({ schema: 2, ts: 5000, nodes: [
+    { id: "self", kind: "router", name: "OpenWrt", ip4: "192.168.1.1", self: true, source: "self", state: "ok", last_ok: 5000 },
+    { id: "5ea1ab00", ap_id: "5ea1ab00", kind: "ap", name: "Upstairs", mac: "02:5A:11:3C:00:21", ip4: "192.168.1.230", source: "manual", state: "ok", last_ok: 4998, latency_ms: 1.8 },
+    { id: "5ea1ab01", ap_id: "5ea1ab01", kind: "ap", name: "Garage", ip4: "192.168.1.231", source: "manual", state: "down", why: "no_answer", last_ok: 3000 },
+    { id: "a11ce00000000000", kind: "router", name: "attic", ip4: "192.168.1.3", source: "lookout", state: "ok" },
+    { id: "5ea1ab02", kind: "ap", name: "<b>x</b>", source: "manual", state: "ok" }, { id: "../x", kind: "ap", name: "Loft", source: "manual", state: "ok" },
+    { id: "5ea1ab03", kind: "ap", name: "Shed", ip4: "8.8.8.8", source: "manual", state: "ok" }, { id: "5ea1ab04", kind: "switch", name: "Hall", source: "manual", state: "ok" },
+    { id: "5ea1ab05", kind: "ap", name: "Porch", source: "manual", state: "up", latency_ms: -1 }] });
+  check("model: nodes checked one by one", nd.nodes.map(n => [n.id, n.name, n.mac, n.state, n.latency_ms]),
+    [["self", "OpenWrt", null, "ok", null], ["5ea1ab00", "Upstairs", "02:5a:11:3c:00:21", "ok", 1.8], ["5ea1ab01", "Garage", null, "down", null], ["a11ce00000000000", "attic", null, "ok", null], ["5ea1ab05", "Porch", null, "unknown", null]]);
+  check("model: the access points are the others of kind ap", nd.aps.map(n => n.name), ["Upstairs", "Garage", "Porch"]);
+  check("model: no nodes, no access points", [M.load({ schema: 2 }).nodes, M.load({ schema: 2, nodes: {} }).aps], [[], []]);
+  // review 3, 8: one the owner named stays an access point whatever kind it reports; an unnamed lookout access point is listed too
+  const nd2 = M.load({ schema: 2, ts: 5000, nodes: [
+    { id: "self", kind: "router", name: "OpenWrt", self: true, source: "self", state: "ok" },
+    { id: "b0b0000000000000", ap_id: "5ea1ab07", kind: "router", name: "Den", mac: "02:5a:11:3c:00:27", ip4: "192.168.1.7", source: "lookout", state: "ok" },
+    { id: "c0c0000000000000", kind: "ap", name: "attic", ip4: "192.168.1.8", source: "lookout", state: "down", why: "no_answer" }] });
+  check("model: a named one is an access point; an unnamed lookout one is too (Settings lists both)", nd2.aps.map(n => [n.name, n.ap_id]), [["Den", "5ea1ab07"], ["attic", null]]);
+  // review 7a: Logs name an access point's MAC (it left the device list)
+  check("model: access points by MAC for Logs", Object.keys(nd2.nodeByMac).map(m => [m, nd2.nodeByMac[m].name]), [["02:5a:11:3c:00:27", "Den"]]);
+  // review 2, 7b: the devices offered; nothing preselected unless the page was opened from one that is offered
+  const dv = [{ mac: "02:00:00:00:00:01", _c: { label: "Zed" } }, { mac: "02:00:00:00:00:02", _c: { label: "Laptop" }, me: true },
+    { mac: "02:00:00:00:00:03", _c: { label: "Blocked TV" }, blocked: true }, { mac: "02:00:00:00:00:04", _c: { label: "Alpha" }, offline: true },
+    { mac: "02:00:00:00:00:05", _c: { label: "Beta" } }, { mac: "02:00:00:00:00:06", _c: { label: "Taken" } }];
+  const pk = (pre) => { const r = M.apPick(dv, ["02:00:00:00:00:06"], pre); return [r.list.map(d => d._c.label), r.value]; };
+  check("ui: Add access point offers no device of yours, none blocked, none taken; online first", pk()[0], ["Beta", "Zed", "Alpha"]);
+  check("ui: Add access point preselects only the device it was opened from", [pk()[1], pk({ mac: "02:00:00:00:00:05" })[1], pk({ mac: "02:00:00:00:00:02" })[1], pk({ mac: "02:00:00:00:00:03" })[1]],
+    ["", "02:00:00:00:00:05", "", ""]);
+  // re-review N1: Fix opens Other lookouts when only router-mode lookouts are down
+  const nn = (kind, state, ap_id) => ({ kind, state, ap_id: ap_id || null, self: false });
+  check("ui: the banner's Fix goes where the ones down are listed", [M.apFix([nn("router", "down")]), M.apFix([nn("router", "down"), nn("ap", "down")]),
+    M.apFix([nn("router", "down", "5ea1ab07")]), M.apFix([nn("router", "down"), nn("ap", "ok")]), M.apFix([])], ["sPeers", "sAps", "sAps", "sPeers", "sAps"]);
+  {
+    const app = read("router/www/app.js"), css = read("router/www/design.css");
+    // re-review N6
+    check("ui: a router lookout's events read as an other lookout's; removing a named lookout says it stays", [/lookout: 'Other lookout'/.test(app), /It stays under Other lookouts/.test(app)], [true, true]);
+    check("ui: the quiet Mark as access point link is a 32px target, 36px on phones", [/#detail \.apmk \.linkbtn\{[^}]*min-height:32px/.test(css), /max-width:760px\)\{ \[data-redesign\] #detail \.apmk \.linkbtn\{min-height:36px\}/.test(css)], [true, true]);
+    check("ui: Mark as access point is a quiet line, never on your own device", [/data-act="apmark"/.test(app.match(/\$\{d\.me \? '' : `<p class="apmk">[^\n]*/)?.[0] || ''), /class="btn" data-act="apmark"/.test(app)], [true, false]);
+    check("ui: marking a device sends its address with its MAC", /ap_add', mac \? \{ name, mac, \.\.\.\(ip && PM\.peerHome\(ip\) \? \{ addr: ip \}/.test(app), true);
+    check("ui: access points have their own glyph in Topology, Home and Settings", [(app.match(/ICON\.ap\b/g) || []).length, (app.match(/svgI\('ap', 16\)/g) || []).length], [3, 3]);
+    // round 6 of Other lookouts: one access point icon (rows and the switcher), the switcher's menu named and its focus ring blue,
+    // Tab out of the menu moves on from its button, the Settings index marks a section a jump put in view
+    const ins = read("router/www/insights.js");
+    check("ui: Other lookouts and the switcher draw an access point with the access point icon", [/const peerIc = mode => svgI\(mode === 'ap' \? 'ap' : 'gw', 16\)/.test(app), /svgI\(p\.mode === 'ap' \? 'radio'/.test(app), /ic: peerIc\(D\.ap \? 'ap' : 'router'\)/.test(app)], [true, false, true]);
+    check("ui: the switcher's menu: named, ArrowDown opens it, Tab leaves it from its button, a blue focus ring",
+      [/menu\.setAttribute\('aria-label', 'Switch dashboard'\)/.test(ins), /e\.key === 'ArrowDown' && e\.target\.matches && e\.target\.matches\('\.top \[data-menu="nodes"\]'\)/.test(ins), /if \(e\.key === 'Tab'\) closeMenu\(true\)/.test(ins),
+       /menuitem"\]:focus-visible\{outline:2px solid var\(--blue\)/.test(css)], [true, true, true, true]);
+    check("ui: the Settings index counts a section reached within its scroll margin", /getComputedStyle\(c\)\.scrollMarginTop/.test(app), true);
+  }
+  check("ui: an access point's name and address before they are sent", [M.apCheck(" Upstairs ", null), M.apCheck("", null), M.apCheck("Bob's AP", null), M.apCheck("x".repeat(49), null),
+    M.apCheck("Upstairs", "192.168.1.20"), M.apCheck("Upstairs", "192.168.001.20"), M.apCheck("Upstairs", "203.0.113.5"), M.apCheck("Upstairs", "")], ["", "name", "name", "name", "", "addr", "addr", "addr"]);
+  check("ui: an access point's state in words", ["ok", "down", "unknown"].map(state => M.apState({ state })), [{ k: "ok", t: "Answering" }, { k: "drop", t: "Not answering" }, { k: "off", t: "Not checked yet" }]);
+  // Round C: access points that share their devices (nodes[] source ubus, devices[].link.node, radios[].node)
+  const app = read("router/www/app.js");
+  {
+    const ap = { id: "5ea1ab00", ap_id: "5ea1ab00", kind: "ap", name: "Upstairs", mac: "02:5a:11:3c:00:21", ip4: "192.168.1.230", source: "ubus" };
+    const X = M.load({ schema: 2, ts: 10000, radios: [{ id: "radio0", band: "5", channel: 36, bss: [] }, { id: "5ea1ab00:phy1", node: "5ea1ab00", band: "5", channel: 44, busy_pct: 23, bss: [] }, { id: "x:phy0", node: "nope", band: "2.4", busy_pct: 140, bss: [] }],
+      nodes: [{ id: "self", kind: "router", name: "Router", source: "self", state: "ok", self: true }, { ...ap, state: "auth", stations: 9, radios: 2, last_poll: 9990, firmware: "OpenWrt 24.10.4" },
+        { id: "5ea1ab01", ap_id: "5ea1ab01", kind: "ap", name: "Garage", source: "manual", state: "auth" }],
+      devices: [{ mac: "aa:bb:cc:00:00:01", link: { type: "wifi", band: "5", node: "5ea1ab00", radio: "5ea1ab00:phy1", signal_dbm: -60, age_s: 4 }, roams: [[9000, "self", "5ea1ab00", "5", -64], "junk"] },
+        { mac: "aa:bb:cc:00:00:02", link: { type: "wifi", band: "2.4", node: "5ea1ab00", held: true } }, { mac: "aa:bb:cc:00:00:03", link: { type: "wifi", band: "5", node: "../x" } }] });
+    check("model: this box's radios apart from the access points' (node, busy_pct)", [X.radios.map(r => r.id), X.apRadios.map(r => [r.id, r.node, r.busy_pct])], [["radio0"], [["5ea1ab00:phy1", "5ea1ab00", 23]]]);
+    check("model: a shared device list's states only for source ubus", X.nodes.map(n => n.state), ["ok", "auth", "unknown"]);
+    check("model: what an access point that shares its devices reports", [X.nodes[1].stations, X.nodes[1].radios, X.nodes[1].last_poll, X.nodes[1].firmware], [9, 2, 9990, "OpenWrt 24.10.4"]);
+    check("model: the access point a Wi-Fi device is on", X.devices.map(d => [d.node, d.held, d.age_s, d.roams.length]), [["5ea1ab00", false, 4, 1], ["5ea1ab00", true, null, 0], [null, false, null, 0]]);
+    check("ui: a shared device list in one sentence", [M.apFeed({ ...ap, state: "ok", stations: 14, radios: 2 }).t, M.apFeed({ ...ap, state: "ok", stations: 1, radios: 1 }).t, M.apFeed({ ...ap, source: "manual", state: "ok" }),
+      ["auth", "unsupported", "https_only", "moved", "invalid", "down"].map(state => M.apFeed({ ...ap, state }).k), M.apFeed({ ...ap, state: "stale", ts: 1000, last_poll: 990, last_ok: 640 }).t],
+      ["Connected · 14 devices · 2 radios", "Connected · 1 device · 1 radio", null, ["slow", "slow", "slow", "slow", "slow", "drop"], "Its device list is 6 min old. lookout keeps asking."]);
+    check("ui: a failing device list names the fix", [/setup command/.test(M.apFeed({ ...ap, state: "auth" }).t), /HTTPS/.test(M.apFeed({ ...ap, state: "https_only" }).t), /admin page/.test(M.apFeed({ ...ap, state: "unsupported" }).t)], [true, true, true]);
+    // Round D: roaming (devices[].roams with the signal before, roam_sig, roaming)
+    const RY = M.load({ schema: 2, ts: 10000, radios: [], nodes: [{ id: "self", kind: "router", name: "Router", source: "self", state: "ok", self: true }, { ...ap, state: "ok" }],
+      roaming: { since: 3600, moves: 7, nodes: [{ id: "self", moves_in: 3, moves_out: 4 }, { id: "../x", moves_in: 1 }, { id: "5ea1ab00", moves_in: 4, moves_out: -2 }],
+        top: [{ mac: "AA:BB:CC:00:00:01", moves: 7, between: ["self", "5ea1ab00", "x"], similar: true }, { mac: "junk", moves: 3 }, { mac: "aa:bb:cc:00:00:02", moves: 0 }] },
+      devices: [{ mac: "aa:bb:cc:00:00:01", link: { type: "wifi", band: "5", node: "5ea1ab00" },
+        roams: Array.from({ length: 60 }, (_, i) => [5000 + i * 30, i % 2 ? "5ea1ab00" : "self", i % 2 ? "self" : "5ea1ab00", "5", -60, -66]).concat([[9999, "self", "self"], [9999, "self", "../x"]]),
+        roams_today: 61, roam_sig: { step: 300, t: 9600, len: 6, nodes: [{ id: "self", v: [-60, 0, "x", -61, 2] }, { id: "5ea1ab00", v: [3, -70, -71] }, { id: "../x", v: [-1] }, { id: "5ea1ab01", v: [6] }] } },
+        { mac: "aa:bb:cc:00:00:02", link: { type: "wifi", band: "5" }, roam_sig: { step: 0, t: 1, nodes: [] }, roams_today: -1 }],
+      offline: [{ mac: "aa:bb:cc:00:00:03", last_seen: 9000, roams: [[8000, "self", "5ea1ab00"]], roams_today: 1, roam_sig: { step: 300, t: 8700, len: 1, nodes: [{ id: "self", v: [-66] }] } }] });
+    const yd = RY.devices[0];
+    check("model: a device's moves (24 h, at most 50, the signal before), only real ones", [yd.roams.length, yd.roams[0], yd.roams.every(r => r[1] !== r[2])], [50, [5300, "self", "5ea1ab00", "5", -60, -66], true]);
+    check("model: a device's signal on each node, run-length lists decoded, as long as the series, a bad reading or a node with none dropped", [yd.roam_sig.nodes.map(n => [n.id, n.v]), RY.devices[1].roam_sig],
+      [[["self", [-60, 0, 0, -61, 0, 0]], ["5ea1ab00", [0, 0, 0, 0, -70, -71]]], null]);
+    check("model: today's moves are the router's count; any device with moves has them, offline too", [yd.roams_today, RY.devices[1].roams_today, RY.offline[0].roams.length, RY.offline[0].roams_today, RY.offline[0].roam_sig.nodes[0].v],
+      [61, null, 1, 1, [-66]]);
+    check("model: a run still going 10 min after it began is cut there, as the router logs it", M.roamRuns(Array.from({ length: 25 }, (_, i) => [1000 + i * 30, i % 2 ? "b" : "a", i % 2 ? "a" : "b"])).map(r => [r.n, !!r.cut]), [[20, true], [5, false]]);
+    check("model: today's moves for the Wi-Fi page", [RY.roaming.moves, RY.roaming.nodes, RY.roaming.top], [7, [{ id: "self", moves_in: 3, moves_out: 4 }, { id: "5ea1ab00", moves_in: 4, moves_out: 0 }],
+      [{ mac: "aa:bb:cc:00:00:01", moves: 7, between: ["self", "5ea1ab00"], similar: true }]]);
+    check("model: no roaming without an access point that shares its devices", [M.load({ schema: 2, ts: 1, devices: [] }).roaming, M.load({ schema: 2, ts: 1, roaming: [] }).roaming], [null, null]);
+    check("model: moves under a minute apart are one run, as the router logs them", M.roamRuns([[100, "a", "b", "5", -61, -70], [130, "b", "a", "5", -64], [175, "a", "b", "2.4", -58], [400, "b", "c", null, null, -60]]),
+      [{ ts: 100, end: 175, from: "a", to: "b", n: 3, nodes: ["a", "b"], band: "2.4", sig: -58, sig0: -70 }, { ts: 400, end: 400, from: "b", to: "c", n: 1, nodes: ["b", "c"], band: null, sig: null, sig0: -60 }]);
+    check("ui: the device page and the Wi-Fi page show moves", [/function roamCard/.test(app), /function drawRadioRoam/.test(app), /id="rRoam"/.test(read("router/www/index.html")), /drawRadioRoam\(\)/.test(app)], [true, true, true, true]);
+    check("ui: Settings, Devices and the Wi-Fi page offer the access point's devices", [/data-aset/.test(app), /data-apf/.test(app), /function drawRadioAps/.test(app), /'ap_setup'/.test(app) && /'ap_check'/.test(app) && /'ap_unlink'/.test(app)], [true, true, true, true]);
+    check("ui: the setup dialog says what the sign-in can do", /It adds a sign-in that can only read the list of connected devices\. It cannot change settings or read Wi-Fi passwords\./.test(app), true);
+    // review round: a Check before the command was run, a hiccup on this router's side, the round a Check asked for
+    const Y = M.load({ schema: 2, ts: 10000, nodes: [{ ...ap, state: "setup", checked: 9990 }, { ...ap, id: "5ea1ab01", ap_id: "5ea1ab01", state: "stale", why: "helper" },
+      { ...ap, id: "5ea1ab02", ap_id: "5ea1ab02", state: "stale", why: "not_asked" }, { ...ap, id: "5ea1ab03", ap_id: "5ea1ab03", source: "manual", state: "setup", why: "helper" }] }).nodes;
+    check("model: setup, helper and not_asked only for a shared device list", Y.map(n => [n.state, n.why, n.checked]), [["setup", null, 9990], ["stale", "helper", null], ["stale", "not_asked", null], ["unknown", null, null]]);
+    check("ui: a Check before the setup command ran is not a lost sign-in", [M.apFeed(Y[0]).k, /Run the setup command on it, then check again/.test(M.apFeed(Y[0]).t), /firmware upgrade/.test(M.apFeed(Y[0]).t), M.apState(Y[0]).k], ["off", true, false, "off"]);
+    check("ui: a hiccup on this router's side does not blame the access point", [M.apFeed(Y[1]).t, /link unknown/.test(M.apFeed(Y[2]).t)], ["lookout couldn't ask it this time. Its last list is kept.", true]);
+    check("ui: Check waits for the round it asked for, not the last poll", [/n\.checked != null && n\.checked >= asked/.test(app), /last_poll >= asked/.test(app)], [true, false]);
+    check("ui: one banner for access points that stopped sharing, its Fix opens Settings", /\['ap_down', 'ap_feed'\]\.includes\(h\.id\)/.test(app), true);
+    check("ui: Home's Wi-Fi health and retries count this router's own devices", [/function drawWifi\(\) \{[^]*?const devs = ownWifi\(\)/.test(app), /function drawRetry\(\) \{[^]*?devs = ownWifi\(\)/.test(app)], [true, true]);
+    check("ui: blocking a device on an access point does not promise to kick it off Wi-Fi", /d\.node \? 'Nothing reaches the internet until you unblock it\. It stays on its access point\.'/.test(app), true);
+    check("ui: the Wi-Fi page's access point card shows radios, the table the devices", [/class="apd"/.test(app), /<div class="grp">/.test(app)], [false, true]);
+    check("ui: Topology draws every access point in one group, devices under each", [/groups\.splice\(/.test(app), /const apTree = /.test(app)], [false, true]);
+  }
+  check("model: a lookout whose name looks empty is left out", [pe({ name: "\u00a0" }).length, pe({ name: "\u3164" }).length, pe({ name: "a\u0301\u0301\u0301" }).length, pe({ name: "---" }).length], [0, 0, 0, 0]);
+  const ord = M.load({ schema: 2, ts: 5000, lookouts: [
+    { ...peer, id: "a000000000000001", name: "ap-10", url: "http://10.0.0.10:8080/", last_seen: 4990 }, { ...peer, id: "a000000000000002", name: "ap-9", url: "http://10.0.0.9:8080/", last_seen: 4990 },
+    { ...peer, id: "a000000000000003", name: "Attic", url: "http://10.0.0.3:8080/", last_seen: 100 }, { ...peer, id: "a000000000000004", name: "zulu", url: "http://10.0.0.1:8080/", last_seen: 100, found: "gateway", mode: "router" }] }).lookouts;
+  check("model: main router first, not answering last, names in number order", ord.map(p => p.name), ["zulu", "ap-9", "ap-10", "Attic"]);
+  // S10: links only on a page opened by a home network address
+  check("model: peerHome", ["192.168.1.1", "10.0.0.2", "172.16.4.1", "lookout.lan", "203.0.113.5", "127.0.0.1", "010.0.0.2", "192.168.1.256", "", "[::1]"].map(M.peerHome),
+    [true, true, true, false, false, false, false, false, false, false]);
+  // what the page writes for them: the name as text, the link as it was checked
+  const pg = M.load({ schema: 2, ts: 1040, lookouts: [{ ...peer, name: "Tom & Jerry's AP" }] }).lookouts[0];
+  check("kit: a lookout's name is escaped where the page prints it", page(["kit.js"]).LOOKOUT_KIT.esc(pg.name), "Tom &amp; Jerry&#39;s AP");
 }
 { // the one insights loader: one cache for Insights and the map
   const ins = json("tests/golden/airtel/loop/run/ins.json"), log = [];
