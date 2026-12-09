@@ -6,6 +6,7 @@
 <meta name="color-scheme" content="light dark">
 <meta name="theme-color" content="#FFFFFF">
 <title>lookout</title>
+<script>/* a page address with more after it (/devices/, /settings/x) would load the scripts and styles from the wrong folder: open the page itself. Page names: SLUG in app.js */{const m=location.pathname.match(/^(.*?\/)(home|insights|map|wifi|channels|topology|radios|devices|live|logs|settings|sync|remote)\/.*$/);if(m)location.replace(m[1]+m[2]+location.search+location.hash)}</script>
 <script>/* rename-shim (one release): move the old nd_* settings to lookout_* */try{for(let i=localStorage.length-1;i>=0;i--){const k=localStorage.key(i);if(k&&k.indexOf('nd_')===0){const n='lookout_'+k.slice(3);if(localStorage.getItem(n)===null)localStorage.setItem(n,localStorage.getItem(k));localStorage.removeItem(k)}}}catch(e){}</script>
 <script>try{const u=JSON.parse(localStorage.getItem('lookout_ui')||'{}');document.documentElement.dataset.theme=u.theme||(matchMedia('(prefers-color-scheme:dark)').matches?'dark':'light')}catch(e){}</script>
 <link rel="preconnect" href="https://fonts.googleapis.com">

@@ -402,7 +402,11 @@ class H(SimpleHTTPRequestHandler):
                 f = parse_qs(u.query).get('from', [''])[0]; time.sleep(.6)
                 return self.j(200, {'days': {k: v for k, v in H['days'].items() if k >= f}, 'out': [[int(time.time()) - 86400 * 120, int(time.time()) - 86400 * 120 + 1500, 'drop', 'line']]})
             return self.j(404, {})
-        if not u.path.startswith('/api/'): return super().do_GET() if method == 'GET' else self.j(405, {})
+        if not u.path.startswith('/api/'):
+            if method != 'GET': return self.j(405, {})
+            # a page address (/devices, /settings) is the dashboard, like uhttpd's -E /index.html on the router
+            if '.' not in u.path and not os.path.isfile(os.path.join(WWW, u.path.lstrip('/'))): self.path = '/index.html' + (('?' + u.query) if u.query else '')
+            return super().do_GET()
         if u.path.startswith('/api/setup/'):   # first-run wizard (plan 16.9), dev/mock_setup.py
             def body():
                 n = int(self.headers.get('Content-Length', 0) or 0); return json.loads(self.rfile.read(n) or b'{}')

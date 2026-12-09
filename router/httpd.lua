@@ -124,6 +124,9 @@ if path == "/" then path = "/index.html" end
 path = path:gsub("%%(%x%x)", function(h) return string.char(tonumber(h, 16)) end)
 if path:find("..", 1, true) or not path:match("^/[%w%-%._/]+$") then return send("404 Not Found", { ["Content-Type"] = "text/plain" }, "not found") end
 local st = fs.stat(WWW .. path)
+-- a page address (/devices, /settings: router/www/app.js SLUG) is the dashboard, which reads the page
+-- from the address; like uhttpd's -E /index.html (packaging/values.conf), but only for names without a dot
+if (not st or st.type ~= "reg") and not path:find(".", 1, true) then path = "/index.html"; st = fs.stat(WWW .. path) end
 if not st or st.type ~= "reg" then return send("404 Not Found", { ["Content-Type"] = "text/plain" }, "not found") end
 local lm = os.date("!%a, %d %b %Y %H:%M:%S GMT", st.mtime)
 local TYPES = { html = "text/html; charset=utf-8", js = "text/javascript; charset=utf-8", css = "text/css; charset=utf-8",

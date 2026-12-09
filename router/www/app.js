@@ -130,9 +130,9 @@ const VIEWS = ['dash', 'ins', 'map', 'wifi', 'channels', 'topo', 'radios', 'clie
 const S = { view: 'dash', range: 'd1', series: 'wan', hi: null, show: { d: true, u: true, c: true }, sel: null, md: false, fopen: false, tab: 'logs', q: '', bands: {}, rband: 'all', types: {}, status: { on: true, off: false }, caps: {} };   // bands: connection filter, key -> false when hidden
 const root = document.documentElement;
 let D = null, failCount = 0, busy = false;
-{ const v = window.LOOKOUT_KIT.ui(); if (VIEWS.includes(v.view)) S.view = v.view; if (['h1', 'd1', 'w1', 'm1'].includes(v.range)) S.range = v.range; if (v.redact) root.classList.add('redact'); }
+{ const v = window.LOOKOUT_KIT.ui(); if (['h1', 'd1', 'w1', 'm1'].includes(v.range)) S.range = v.range; if (v.redact) root.classList.add('redact'); }   // the page comes from the address (routes below)
 if (!root.dataset.theme) root.dataset.theme = 'light';
-const saveUI = () => saveKit({ view: S.view, range: S.range });
+const saveUI = () => saveKit({ range: S.range });
 
 /* ---------- in-page dialog (replaces prompt/confirm) ---------- */
 const dlg = $('dlg');
@@ -1070,12 +1070,54 @@ function drawBanner() {
   put(el, show.map(h => `<div class="inset xr act hb lv-${h.level === 'error' ? 'err' : h.level === 'info' ? 'info' : 'warn'}" role="status">${SI(h.level === 'error' ? 'drop' : h.level === 'info' ? 'ok' : 'slow')}<div><b><span class="sr">${h.level === 'error' ? 'Problem' : 'Note'}: </span>${esc(h.text)}</b></div>
     <span class="hbb">${hview(h) ? `<button class="btn2 ghost" data-go="${hview(h)}" data-tip="${esc(h.fix || '')}">Fix</button>` : hstep(h) ? `<a class="btn2 ghost" href="setup.html#step=${hstep(h)}" data-tip="${esc(h.fix || 'Open the setup step for this')}">Fix</a>` : h.fix ? `<button class="btn2 ghost" data-go="settings" data-tip="${esc(h.fix)}">Fix</button>` : ''}<button class="icbtn" data-hdis="${esc(h.id)}" aria-label="Dismiss"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 6l12 12M18 6 6 18"/></svg></button></span></div>`).join(''));
 }
+/* ---------- routes: Home is the bare address (/), every other page has its own (/devices, /settings, ...), so the browser's back and
+   forward, the mouse back button and back gestures move between pages. The open device rides in
+   history.state, not the address, so a MAC address never shows in the address bar. Each entry remembers
+   where the page was scrolled (#main scrolls, not the window) and which page it came from (from: view,
+   '+' when a device was open), so the in-page back buttons step back through history instead of piling
+   up new entries. The web server answers a page address with index.html (uhttpd -E, packaging/values.conf;
+   router/httpd.lua; dev/mock.py), and index.html sends /devices/ and deeper addresses back to /devices. ---------- */
+const SLUG = { dash: '', ins: 'insights', map: 'map', wifi: 'wifi', channels: 'channels', topo: 'topology', radios: 'radios', clients: 'devices', flows: 'live', logs: 'logs', settings: 'settings', sync: 'sync', remote: 'remote' };
+const BYSLUG = { ...Object.fromEntries(Object.entries(SLUG).map(([v, s]) => [s, v])), home: 'dash', 'index.html': 'dash' };   // /home and /index.html are Home too
+// the page is the address's last part; what comes before it is where the dashboard lives (/ on a router)
+const BASE = location.pathname.replace(/[^/]*$/, '');
+const routeView = () => location.pathname.startsWith(BASE) ? BYSLUG[location.pathname.slice(BASE.length)] : undefined;
+const routeURL = view => BASE + SLUG[view] + location.search;
+const here = () => S.view + (S.view === 'clients' && S.md ? '+' : '');
+const entry = (from, top) => ({ lk: 1, view: S.view, sel: S.view === 'clients' ? S.sel : null, md: S.view === 'clients' && S.md, from, top });
+// leaving a page: write its scroll position into its entry, then add the new page's entry
+function record(push, from) {
+  const url = routeURL(S.view) + (push ? '' : location.hash), st = history.state && history.state.lk ? history.state : null;
+  if (push) history.pushState(entry(from, 0), '', url);
+  else history.replaceState(entry(st ? st.from : null, $('main').scrollTop), '', url);
+}
+const remember = () => { if (history.state && history.state.lk) history.replaceState({ ...history.state, top: $('main').scrollTop }, ''); };
 let listTop = 0;
 const go = (view, mac) => {
-  S.view = view; S.fopen = false; S.md = !!mac; if (mac) S.sel = mac; saveUI(); render(); $('main').scrollTop = 0; $('detail').scrollTop = 0;
+  const from = here(), push = view !== S.view || !!mac !== S.md || (!!mac && mac !== S.sel);
+  if (push) remember();
+  S.view = view; S.fopen = false; S.md = !!mac; if (mac) S.sel = mac; render(); $('main').scrollTop = 0; $('detail').scrollTop = 0;
+  record(push, from);
   if (view === 'clients' && mac) document.querySelector('#clist li.sel')?.scrollIntoView({ block: 'nearest' });
 };
-const pick = mac => { S.sel = mac; S.md = true; listTop = $('main').scrollTop; drawFilters(); drawList(); drawDetail(); $('detail').scrollTop = 0; if ($('detail').offsetParent && !$('clist').offsetParent) $('main').scrollTop = 0; };
+// in-page back buttons: step back when the page before this one is where they lead, else go there
+const back = (view, md = false) => { const st = history.state; if (st && st.lk && st.from === view + (md ? '+' : '')) history.back(); else go(view); };
+// a device: on a phone it covers the list, so it gets its own entry (back returns to the list); side by side
+// with the list, picking another device only updates the current entry
+const pick = mac => { const cover = !S.md && !$('detail').offsetParent; if (cover) remember();
+  S.sel = mac; S.md = true; listTop = $('main').scrollTop; drawFilters(); drawList(); drawDetail(); $('detail').scrollTop = 0; if ($('detail').offsetParent && !$('clist').offsetParent) $('main').scrollTop = 0;
+  record(cover, 'clients'); };
+addEventListener('popstate', e => {
+  const st = e.state && e.state.lk ? e.state : null, view = st ? st.view : routeView();
+  if (!view || !VIEWS.includes(view)) return record(false);   // an address no page owns: show it as the page on screen
+  if (dlg.open) fin(null); setMore(false);
+  const closing = S.view === 'clients' && S.md && !(st && st.md);
+  S.view = view; S.fopen = false; S.md = !!(st && st.md); if (S.md && st.sel) S.sel = st.sel; render();   // back to the list keeps the last device marked
+  if (!st) record(false);   // a fragment typed after the address: give the entry the page's state
+  $('main').scrollTop = st ? st.top || 0 : 0; $('detail').scrollTop = 0;
+  if (closing) (document.querySelector('#clist li.sel') || $('q')).focus({ preventScroll: true });
+});
+if ('scrollRestoration' in history) history.scrollRestoration = 'manual';
 
 async function act(kind) {
   const d = D.byMac[S.sel]; if (!d) return;
@@ -1109,7 +1151,7 @@ document.addEventListener('click', e => {
   const t = e.target; if (!t.closest) return;
   if (t.closest('#navMore')) return setMore(!$('navMore').closest('.rail').classList.contains('open'));
   const v = t.closest('.rail button[data-view]'); if (v) { setMore(false); return go(v.dataset.view); }
-  const g = t.closest('[data-go]'); if (g) { if (g.dataset.lf) window.LK.logsFilter = g.dataset.lf; if (g.dataset.band) window.LK.chanBand = g.dataset.band; return go(g.dataset.go); }   // data-lf: which filter Logs should open with; data-band: the Channels page's band
+  const g = t.closest('[data-go]'); if (g) { if (g.dataset.lf) window.LK.logsFilter = g.dataset.lf; if (g.dataset.band) window.LK.chanBand = g.dataset.band; return g.classList.contains('bk') ? back(g.dataset.go) : go(g.dataset.go); }   // data-lf: which filter Logs should open with; data-band: the Channels page's band
   const lp = t.closest('#v-logs .ptabs button'); if (lp) return setPane(lp.dataset.pane);
   const lc = t.closest('#eChips .chip'); if (lc) { LG.f = lc.dataset.f; drawEvents(); return $('eChips').querySelector('.on')?.focus(); }
   const ls = t.closest('#dPrev,#dNext'); if (ls) { const days = D.days.slice().reverse(), n = days[days.indexOf(dayPick) + (ls.id === 'dPrev' ? 1 : -1)]; if (n) setDay(n); return; }
@@ -1120,7 +1162,8 @@ document.addEventListener('click', e => {
   const lg = t.closest('#cLeg .lgt'); if (lg) { const k = lg.dataset.k; S.show[k] = !S.show[k]; drawChartHead(); drawChart(); return $('cLeg').querySelector(`[data-k="${k}"]`)?.focus(); }
   const tb = t.closest('[data-tab]'); if (tb) { S.tab = tb.dataset.tab; drawDetail(); return document.querySelector(`#detail [data-tab="${S.tab}"]`)?.focus(); }
   const a = t.closest('[data-act]'); if (a) return act(a.dataset.act);
-  if (t.closest('[data-back]')) { S.md = false; drawFilters(); $('main').scrollTop = listTop; return (document.querySelector('#clist li.sel') || $('q')).focus({ preventScroll: true }); }
+  if (t.closest('[data-back]')) { const st = history.state; if (st && st.lk && st.md && st.from === 'clients') return history.back();
+    S.md = false; drawFilters(); $('main').scrollTop = listTop; record(false); return (document.querySelector('#clist li.sel') || $('q')).focus({ preventScroll: true }); }
   if (t.closest('#fToggle')) { S.fopen = true; drawFilters(); return $('fDone').focus(); }
   if (t.closest('#fDone')) { S.fopen = false; drawFilters(); return $('fToggle').focus(); }
   if (t.closest('#fReset')) { S.status = { on: true, off: false }; S.bands = {}; S.types = {}; drawFilters.h = drawFilters.c = ''; drawFilters(); return drawList(); }
@@ -1195,6 +1238,10 @@ window.LK = { ask, appTile, svgI, devIcon, D: () => D, isp: () => D && D.isp, ho
     evmore: () => [{ t: LG.f === 'all' && !LG.q.trim() ? 'Download events (CSV)' : `Download these ${evShown().length} (CSV)`, go: evDownload },
       { t: 'Copy as text', go: () => copyText(evShown().map(evText).join('\n'), `${plural(evShown().length, 'event')} copied`) }],
     hrange: () => Object.keys(HR).map(k => ({ t: HR[k][2], on: S.range === k, go: () => { S.range = k; S.hi = null; saveUI(); drawChartHead(); drawChart(); } })) } };
+// the address picks the page (an address no page owns shows Home and becomes /); on a reload history.state
+// still holds the open device. A fragment (#setup=<code> for the wizard) stays for the code below.
+{ const v = routeView() || 'dash', st = history.state && history.state.lk && history.state.view === v ? history.state : null;
+  S.view = v; if (st) { if (st.sel) S.sel = st.sel; S.md = !!st.md; } record(false); }
 kitTheme(root.dataset.theme, false); setRedact(root.classList.contains('redact')); render();
 // first run (plan 16.2): until setup is complete the dashboard is the wizard; #setup=<code> (installer
 // or the LuCI hand-off during setup) goes along. Otherwise poll, unless a LuCI hand-off (#luci=) polls
