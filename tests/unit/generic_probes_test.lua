@@ -225,7 +225,7 @@ T.test("wifi_hostapd: get_clients (rates kbit/s -> bit/s, MLO links)", function(
   T.same(WH.bss_objects("dhcp\nhostapd\nhostapd.phy1-ap0\nhostapd.phy0-ap0\nhostapd.wlan1\nnetwork\n"), { "phy0-ap0", "phy1-ap0", "wlan1" })
 end)
 
-T.test("wifi_hostapd: get_clients rates in 10 bit/s (hostapd on OpenWrt 24.10 / 25.12)", function()
+T.test("wifi_hostapd: get_clients rates in 10 bit/s (hostapd on OpenWrt 23.05 / 24.10 / 25.12)", function()
   -- an Archer C6 v2 on 25.12.6: iwinfo said RX 260.0 / TX 263.3 MBit/s for this station
   local c = WH.parse_clients({ clients = {
     ["02:00:5e:20:00:31"] = { vht = true, rate = { rx = 26000000, tx = 26330000 }, signal = -61 },

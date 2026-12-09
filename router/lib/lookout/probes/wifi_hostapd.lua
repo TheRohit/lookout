@@ -81,9 +81,10 @@ function M.parse_survey(text)
   return nil
 end
 
--- hostapd's rate unit depends on its version: kbit/s on older and vendor builds, 10 bit/s on the
--- hostapd of OpenWrt 24.10 and 25.12 (its bitrate is kbit/s and ubus.c multiplies it by 100 again;
--- an Archer C6 v2 on 25.12.6 sent 26330000 for iwinfo's 263.3 MBit/s). No single station's link
+-- hostapd's rate unit depends on its build: kbit/s on older and vendor builds, 10 bit/s on stock
+-- OpenWrt 23.05, 24.10 and 25.12 (driver_nl80211.c already turns the kernel's 100 kbit/s into kbit/s,
+-- and OpenWrt's ubus.c multiplies by 100 again; an Archer C6 v2 on 25.12.6 sent 26330000 for
+-- iwinfo's 263.3 MBit/s). No single station's link
 -- reaches 12 Gbit/s, so one rate above 12000000 in an answer marks the whole answer as 10 bit/s.
 -- -> the factor that turns this answer's rates into bit/s
 local RATE_10BPS = 12000000
