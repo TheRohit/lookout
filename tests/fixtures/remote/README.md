@@ -16,6 +16,7 @@ Behaviour switches are files in `$FAKE_ROOT/var/fake/`:
 |---|---|---|
 | `pm` | `feed` (default), `nocf` (no cloudflared in the feed), `offline` | `apk` / `opkg` |
 | `ts.login` | `wait` (default), `approval` | what `tailscale up` does after the sign-in link |
+| `ts.status-slow` | present | a keyed `up` waits until `tailscale status` has read the state, and that status answers only after the `up` ended (an old answer) |
 | `ts.serve` | `ok` (default), `enable` (waits for HTTPS to be turned on), `fail` | `tailscale serve` |
 | `cf.conns` | number (default 4) | `cloudflared_tunnel_ha_connections` |
 | `verify` | `access` (default), `public`, `unreachable`, `530` | the anonymous request to the hostname |

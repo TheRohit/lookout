@@ -16,6 +16,9 @@ status)
     [ -f "$F/ts.approved" ] && for r in $(cat "$F/ts.routes" 2>/dev/null | tr , ' '); do allowed="$allowed, \"$r\""; done
     self="\"ID\": \"nFAKE\", \"HostName\": \"home-router\", \"DNSName\": \"home-router.tail1234.ts.net.\", \"TailscaleIPs\": [\"100.101.102.103\", \"fd7a:115c:a1e0::1\"], \"AllowedIPs\": [$allowed], \"Online\": true"
   fi
+  if [ -f "$F/ts.status-slow" ]; then   # the state is read; a keyed `up` ends before this answers
+    : > "$F/ts.status-read"; i=0; while [ $i -lt 5 ] && [ ! -f "$F/ts.up-done" ]; do sleep 1; i=$((i + 1)); done
+  fi
   printf '{ "Version": "1.80.3-tfake", "BackendState": "%s", "AuthURL": "%s", "Self": { %s }, "CurrentTailnet": { "Name": "someone@example.com" } }\n' "$s" "$auth" "$self"
   ;;
 up)
@@ -25,7 +28,10 @@ up)
   for a in "$@"; do case "$a" in --advertise-routes=*) routes=${a#*=} ;; --auth-key=file:*) key=$(cat "${a#--auth-key=file:}") ;; --auth-key=*) echo "auth key on the command line" >&2; exit 3 ;; esac; done
   echo "$routes" > "$F/ts.routes"
   if [ -n "$key" ]; then
-    case "$key" in tskey-good*) echo Running > "$F/ts.state"; rm -f "$F/ts.authurl"; log "authenticated with an auth key"; exit 0 ;;
+    case "$key" in tskey-good*)
+        if [ -f "$F/ts.status-slow" ]; then i=0; while [ $i -lt 5 ] && [ ! -f "$F/ts.status-read" ]; do sleep 1; i=$((i + 1)); done; fi
+        echo Running > "$F/ts.state"; rm -f "$F/ts.authurl"; log "authenticated with an auth key"
+        [ -f "$F/ts.status-slow" ] && : > "$F/ts.up-done"; exit 0 ;;
       *) echo "backend error: invalid key: unable to validate API key" >&2; exit 1 ;; esac
   fi
   [ "$(st)" = Running ] && exit 0

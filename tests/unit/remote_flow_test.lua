@@ -149,6 +149,15 @@ T.test("remote flow: tailscale auth key while waiting; the key never reaches a c
   T.eq(#sb.sys.ls(sb.E.pdir), #(function() local o = {}; for _, n in ipairs(sb.sys.ls(sb.E.pdir)) do if not n:find("authkey") then o[#o + 1] = n end end; return o end)(), "key file deleted")
 end))
 
+T.test("remote flow: an auth key accepted while the status is being read signs in", with({}, function(sb)
+  sb:H().remote_apply({ kind = "tailscale", options = { dashboard = false }, consents = { "install" } }, { id = "q1" })
+  wait_for(sb, "q1", "auth_url")
+  sb:fake("ts.status-slow", "1")   -- the keyed `up` ends before the status read does
+  sb:H().remote_authkey({ kind = "tailscale", job = "q1", authkey = "tskey-good-0123456789" })
+  local j = sb:finish("q1")
+  T.eq(j.ok, true, tostring(j.error)); T.eq(steps(j).signin, "ok")
+end))
+
 T.test("remote flow: a bad auth key fails the sign-in", with({}, function(sb)
   sb:H().remote_apply({ kind = "tailscale", options = { dashboard = false }, consents = { "install" } }, { id = "b1" })
   wait_for(sb, "b1", "auth_url")
