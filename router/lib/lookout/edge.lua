@@ -4,7 +4,7 @@
 --
 --   req = { method, route = "x" | "setup" | "remote", name (the /<name> after setup or remote),
 --           query (raw), q(name), body (the JSON object, or {}), raw_body, cookie(name),
---           secure (the page is https), auth (Authorization), remote_addr }
+--           secure (the page is https), auth (Authorization), remote_addr, host (the Host header) }
 --   res = { status, json = table | string, ctype?, cookies = { "name=value; ..." }?,
 --           headers = { name = value }?, raw = string? (a body sent as it is) }
 --
@@ -54,7 +54,7 @@ function M.request(getenv, read)
   local req = {
     method = env("REQUEST_METHOD") or "GET", route = route, name = name, query = query,
     ctype = (env("CONTENT_TYPE") or ""):lower(), xlookout = env("HTTP_X_LOOKOUT"),
-    auth = env("HTTP_AUTHORIZATION"), remote_addr = env("REMOTE_ADDR"),
+    auth = env("HTTP_AUTHORIZATION"), remote_addr = env("REMOTE_ADDR"), host = env("HTTP_HOST"),
     -- behind a tunnel: the proxy says so, or the page itself was https (uhttpd passes Origin, not X-Forwarded-*)
     secure = env("HTTP_X_FORWARDED_PROTO") == "https" or (env("HTTP_ORIGIN") or ""):match("^https://") ~= nil,
     length = tonumber(env("CONTENT_LENGTH") or "0") or 0,

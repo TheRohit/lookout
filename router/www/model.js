@@ -45,6 +45,11 @@
      D.sync {on queued last_ok err sinks[]} D.setup D.health[] D.sites
      D.ap (an access point) D.uplink {ifname counted ip4 gateway_ip4 gateway_mac latency_ms} | null; devices[].upstream
      D.ssh_guard (vendor extra; null on stock OpenWrt) {ok iface port listening checked firmware}
+     D.lookouts[] {id name model mode url addr last_seen main quiet same_id} | null (finding them is off):
+            the other lookouts on this network (docs/schema.md "Other lookouts"), the main router
+            first, the ones not answering last, the rest by name
+     peerHome(host) -> bool  host is a home network's IPv4 address (the page's own, for its links)
+     peerText(s) -> bool     s may be shown as a lookout's name (the sign-in box: this box's own hello)
 
    Insights: LOOKOUT_MODEL.ins (needs call.js)
      ins.load({ map, maxAge }) -> Promise; then ins.data (the op=ins reply, or null), ins.err ('' |
@@ -64,6 +69,47 @@ const str = v => typeof v === 'string' && v !== '' ? v : null;
 const nums = a => arr(a).filter(v => typeof v === 'number' && isFinite(v));
 const band = b => { const s = b == null ? '' : String(b); return s === '5' || s === '6' || s === '2.4' ? s : null; };
 const mac = m => typeof m === 'string' ? m.toLowerCase() : '';
+/* The other lookouts on this network. Each one described itself to the router, which checked
+   every field; they are checked again here, because the page puts them in links and text:
+   a name is plain text of the expected length, with no character that cannot be seen or that
+   reorders the line (so one name cannot pass for another; lib/lookout/peers.lua refuses the
+   same ones), and a link is http://<private IPv4>:<port>/<path>, each number in its one
+   spelling, written out again from the parts. An entry that fails is left out. Two entries
+   with one id are both kept (one may be a device repeating the other's id): same_id. */
+const PEER_RE = /^[^\u0000-\u001f\u007f-\u009f\u00ad\u061c\u200b-\u200f\u2028-\u202e\u2060-\u206f\ufeff<>"`\\]{1,64}$/;
+const peerText = s => typeof s === 'string' && PEER_RE.test(s) && s[0] !== ' ' && s[s.length - 1] !== ' ';
+const OCT = '(0|[1-9]\\d{0,2})';
+const PEER_URL = new RegExp(`^http://${OCT}\\.${OCT}\\.${OCT}\\.${OCT}:([1-9]\\d{0,4})(/[A-Za-z0-9._~/-]{0,63})$`);
+const PEER_QUIET = 600, PEER_MAX = 16;
+const homeIP = (a, b) => a === 10 || (a === 172 && b >= 16 && b < 32) || (a === 192 && b === 168);
+function peerHome(host) {
+  const m = new RegExp(`^${OCT}\\.${OCT}\\.${OCT}\\.${OCT}$`).exec(String(host || ''));
+  if (!m) return false;
+  const o = m.slice(1, 5).map(Number);
+  return o.every(x => x <= 255) && homeIP(o[0], o[1]);
+}
+function lookouts(list, ts) {
+  const out = [], addrs = new Set();
+  for (const p of arr(list)) {
+    if (out.length >= PEER_MAX) break;
+    if (!p || typeof p !== 'object') continue;
+    const id = str(p.id), name = str(p.name), m = PEER_URL.exec(str(p.url) || '');
+    if (!id || !/^[0-9a-f]{16,32}$/.test(id) || !peerText(name) || !m) continue;
+    const [a, b, c, d] = m.slice(1, 5).map(Number), port = +m[5], path = m[6];
+    if (a > 255 || b > 255 || c > 255 || d > 255 || port > 65535 || path.includes('//') || path.includes('..')) continue;
+    if (!homeIP(a, b)) continue;   // a home network address
+    if (p.mode !== 'router' && p.mode !== 'ap') continue;
+    const addr = `${a}.${b}.${c}.${d}`;
+    if (addrs.has(addr)) continue;   // one entry an address
+    addrs.add(addr);
+    const last = num(p.last_seen);
+    out.push({ id, name, model: peerText(p.model) ? p.model : null, mode: p.mode, url: `http://${addr}:${port}${path}`, addr, last_seen: last,
+      main: p.found === 'gateway', quiet: last == null || (num(ts) || 0) - last > PEER_QUIET, same_id: false });
+  }
+  for (const p of out) p.same_id = out.some(q => q !== p && q.id === p.id);
+  const cmp = new Intl.Collator(undefined, { numeric: true, sensitivity: 'base' }).compare;
+  return out.sort((x, y) => (y.main - x.main) || (x.quiet - y.quiet) || cmp(x.name, y.name) || cmp(x.addr, y.addr));
+}
 
 /* ---------- schema 1 -> schema 2 ---------- */
 function upgrade(v) {
@@ -208,6 +254,8 @@ function load(raw) {
     ap: obj(raw.setup).topology === 'ap',
     uplink: (u => u && { ifname: str(u.ifname), shared: u.shared === true, counted: str(u.counted), ip4: str(u.ip4), gateway_ip4: str(u.gateway_ip4), gateway_mac: str(u.gateway_mac) && mac(u.gateway_mac),
       latency_ms: num(u.latency_ms) })(raw.uplink && typeof raw.uplink === 'object' && !Array.isArray(raw.uplink) ? raw.uplink : null),
+    // absent: finding them is switched off; {} (an empty Lua table) or []: none found
+    lookouts: raw.lookouts && typeof raw.lookouts === 'object' ? lookouts(raw.lookouts, raw.ts) : null,
     sync: syncOf(raw.sync), setup: obj(raw.setup), health: arr(raw.health).map(obj).filter(x => str(x.id) && str(x.text)), ssh_guard: sshGuard(obj(raw.vendor).ssh_guard)
   };
   D.isp = D.wan.isp;
@@ -262,5 +310,5 @@ ins.merge = (X, h) => {
   return Object.assign({}, X, { days, out });
 };
 
-(typeof window !== 'undefined' ? window : globalThis).LOOKOUT_MODEL = { load, upgrade, WHY, ins };
+(typeof window !== 'undefined' ? window : globalThis).LOOKOUT_MODEL = { load, upgrade, WHY, ins, peerHome, peerText };
 })();

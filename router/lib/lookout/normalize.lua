@@ -13,7 +13,8 @@
 --     x  this cycle: t, interval_s, up_s, cpu_pct, sample, down_bps, up_bps, devs, offline, apps,
 --        uplink (access point: { gateway, mac, port, counted }, lookoutd),
 --        retryhist, sync_state, topo (net_p:topology()), dns_status, stations, ports (hosts_p:ports()
---        mac -> port), portmeta, port_rates (port -> { down, up } bit/s, ports with one MAC)
+--        mac -> port), portmeta, port_rates (port -> { down, up } bit/s, ports with one MAC),
+--        lookouts (peers.list(): the other lookouts found; nil when finding them is off)
 --     L.storage: storage_p:candidates() (data dir tier when the config does not set one)
 local sys = require "lookout.sys"
 local U = require "lookout.util"
@@ -381,6 +382,8 @@ function M.build(L, x)
   }
   -- (added here, not in the constructor above: a router's document keeps its key order)
   if uplink then doc.uplink = uplink end
+  -- the other lookouts found on this network (peers.lua); absent when finding them is off
+  if x.lookouts then doc.lookouts = x.lookouts end
   -- per-app bytes today, measured from connection byte deltas; only while caps.flow_bytes.ok
   -- (otherwise app figures are the estimated ones: lookups and open connections)
   if flow_bytes_ok(L) then doc.app_bytes = topbytes(Days.DAY.ab, 20) or {} end

@@ -27,6 +27,14 @@ plus synthetic history, DNS stats, events and flows.
                      the other calls stay synthetic
     --ap             an access point: another router has the internet link (no connections, DNS, ad blocker,
                      blocking or map here; the uplink port is counted). Works with either --device
+    --nodes=N        N lookouts on this network, this one included (the header switcher, Settings →
+                     Other lookouts); 4 and more (5 with --ap) add one that stopped answering, 5 and more one with a
+                     long name. Default 1: none found. With --ap the first one is the main router
+    --names=dup|long with --nodes: every lookout, this one too, named OpenWrt (dup); or names of 9, 20 and
+                     63 characters, this one's the longest (long)
+    --same-id        with --nodes: one more address answers with the first lookout's id (a copy, or a device
+                     repeating it)
+    --no-discovery   finding other lookouts is switched off (option discovery '0'): no list in the document
     --empty          a brand-new install: no devices, history, events or insights yet (Channels: no neighbours)
     --radar=N        Channels: radar hits on 5 GHz this week (default 1; 0: back at the set 160 MHz)
     --radar-min=N    Channels: the last radar hit N minutes ago (default 60; under 30: Restore must wait)
@@ -54,7 +62,7 @@ HERE = os.path.dirname(os.path.abspath(__file__))
 WWW = os.path.join(HERE, '..', 'router', 'www')
 KEY = 'devkey'
 FX = json.load(open(os.path.join(HERE, 'fixture.json')))
-SWITCHES = ['no-wifi', 'wired-only', 'no-dns', 'no-flows', 'no-flow-bytes', 'no-adblock', 'adguard', 'no-block', 'no-capture', 'no-geo', 'remote', 'sites', 'health', 'sync', 'empty', 'queue', 'ap', 'read-only-channels', 'unread-busy']
+SWITCHES = ['no-wifi', 'wired-only', 'no-dns', 'no-flows', 'no-flow-bytes', 'no-adblock', 'adguard', 'no-block', 'no-capture', 'no-geo', 'remote', 'sites', 'health', 'sync', 'empty', 'queue', 'ap', 'read-only-channels', 'unread-busy', 'no-discovery', 'same-id']
 OPT = {'device': 'airtel'}
 def configure(argv):
     """Set the switches (a list like ['--device', 'generic', '--no-dns']); returns the port, if one was given."""
@@ -66,6 +74,8 @@ def configure(argv):
         elif a.startswith('--state='): OPT['state'] = a.split('=', 1)[1]
         elif a.startswith('--radar='): OPT['radar'] = int(a.split('=', 1)[1])
         elif a.startswith('--radar-min='): OPT['radar_min'] = int(a.split('=', 1)[1])
+        elif a.startswith('--nodes='): OPT['nodes'] = int(a.split('=', 1)[1])
+        elif a.startswith('--names='): OPT['names'] = a.split('=', 1)[1]
         elif a == '--device': OPT['device'] = next(it, 'airtel')
         elif a.startswith('--device='): OPT['device'] = a.split('=', 1)[1]
         elif a.startswith('--') and a[2:] in SWITCHES: OPT[a[2:]] = True
@@ -291,6 +301,34 @@ def ap_mode(s):
     s['dns'] = {'source': None, 'logging': False, 'today': {'queries': None, 'cached': None, 'forwarded': None, 'failed': None, 'blocked': None}, 'apps': []}
     s['feed'] = []; s.pop('adblock', None); s.pop('app_bytes', None)
     s['events'] = [e for e in s.get('events', []) if e[2] not in ('ssh', 'dns')]
+# the other lookouts of --nodes: (name, model, port, path, seconds since it last answered)
+NODES = [('attic', 'GL.iNet GL-MT6000', 8080, '/', 40), ('garden-office', 'TP-Link Archer C7 v5', 8080, '/', 95),
+         ('basement', 'Xiaomi AX3000T', 8080, '/', 3 * 3600 + 400),
+         ('living-room-wall-mounted-access-point-second-floor-east-wing-01', None, 8081, '/lookout/', 12)]
+LONG = ['cellar-ap', 'garden-office-annex1', 'living-room-wall-mounted-access-point-second-floor-east-wing-01']   # 9, 20 and 63 characters
+def lookouts(s):
+    """--nodes=N, --names=, --same-id, --no-discovery: the other lookouts found on the LAN (docs/schema.md "Other lookouts").
+    Called last in state(). Sorted like lib/lookout/peers.lua: the main router first, the ones not answering last."""
+    if OPT.get('no-discovery'): return
+    n = max(0, min(int(OPT.get('nodes') or 1), 17) - 1); t = s['ts']; ap = OPT.get('ap'); out = []; names = OPT.get('names')
+    if n and names == 'dup': s['router']['hostname'] = 'OpenWrt'
+    if n and names == 'long': s['router']['hostname'] = 'upstairs-hallway-ceiling-mounted-access-point-north-wing-main-0'
+    if ap and n:   # an access point asks its main router first
+        out.append({'id': '5d0c1f7a9b3e4f60', 'name': 'OpenWrt', 'model': 'Linksys E8450', 'mode': 'router',
+                    'url': 'http://192.168.1.1:8080/', 'last_seen': t - 20, 'found': 'gateway'})
+    for i in range(n - len(out)):
+        name, model, port, path, gone = NODES[i] if i < len(NODES) else ('ap-%d' % (i + 1), 'OpenWrt One', 8080, '/', 30 + i)
+        if names == 'dup': name = 'OpenWrt'
+        if names == 'long': name = LONG[i % len(LONG)]
+        p = {'id': '%016x' % (0xa11ce0000000 + i), 'name': name, 'mode': 'ap', 'url': 'http://192.168.1.%d:%d%s' % (i + 3, port, path), 'last_seen': t - gone, 'found': 'lan'}
+        if model: p['model'] = model
+        out.append(p)
+    if out and OPT.get('same-id'):   # another address answering with the first one's id
+        out.append(dict(out[0], url='http://192.168.1.66:8080/', found='lan', last_seen=t - 15))
+    q = lambda p: t - p['last_seen'] > 600
+    for p in out:
+        if sum(1 for x in out if x['id'] == p['id'] and (not q(x) or x is p)) > 1: p['same_id'] = True
+    s['lookouts'] = sorted(out, key=lambda p: (p['found'] != 'gateway', q(p), p['name'], p['url']))
 def caps_switches(s):
     c = s['caps']
     if OPT.get('no-wifi') or OPT.get('wired-only'):
@@ -394,6 +432,7 @@ def state():
     if REMOTE[0]: s['health'] += REMOTE[0].health()
     s['features'] = dict(FEATURES)   # the Settings switches as in effect (op=features changes them)
     ap_mode(s)
+    lookouts(s)
     return s
 AB = {'on': False, 'since': 0, 'allow': ['spclient.wg.spotify.com']}
 ABTOP = [['googleads.g.doubleclick.net', 412], ['app-measurement.com', 298], ['graph.facebook.com', 0], ['ads.mopub.com', 141], ['analytics.tiktok.com', 96], ['securepubads.g.doubleclick.net', 77], ['data.mistat.xiaomi.com', 61]]
@@ -471,6 +510,9 @@ class H(SimpleHTTPRequestHandler):
         if op == 'metrics':   # the Prometheus scrape (sync/metrics.lua): its own bearer token, never the cookie
             if not any(x['type'] == 'metrics' and x.get('enabled') for x in mock_sync.S['sinks']): return self.j(404, {'error': 'metrics are off (Settings → Cloud sync)'})
             return self.j(401, {'error': 'token'})
+        if op == 'hello':   # what one lookout answers another (lib/lookout/peers.lua): only to a caller on its LAN, which the Mac's loopback is not
+            if method != 'GET': return self.j(405, {'error': 'GET'})
+            return self.j(404, {'error': 'not found'})
         if op in ('login', 'logout'):   # like api.lua: the key never lives in a script-readable cookie
             if method != 'POST': return self.j(405, {'error': 'POST'})
             n = int(self.headers.get('Content-Length', 0) or 0); body = json.loads(self.rfile.read(n) or b'{}')

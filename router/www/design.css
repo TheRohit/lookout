@@ -151,3 +151,48 @@
 
 /* the You marker floating on a tile is a solid primary badge (a tint would sink into the icon) */
 [data-redesign] .nv .tile .you{border-radius:6px; background:var(--blue); color:#fff}
+
+/* Header: the lookout switcher. Only there when other lookouts were found on the network; alone, the title stays plain text.
+   Its own height and focus ring match the icon buttons beside it; a long name ends in an ellipsis at about 320px. */
+[data-redesign] .top{min-width:0}
+[data-redesign] .brand.nodesw{overflow:visible; padding:0 8px}
+[data-redesign] .brand .bsw{display:inline-flex; align-items:center; gap:6px; min-width:0; max-width:min(320px, 100%); height:32px; padding:0 8px 0 10px; border:0; border-radius:8px; background:none;
+  color:var(--t2); font:inherit; font-weight:600; letter-spacing:inherit; cursor:pointer}
+[data-redesign] .brand .bsw > span{min-width:0; overflow:hidden; text-overflow:ellipsis; white-space:nowrap}
+[data-redesign] .brand .bsw .chev{flex:none; width:12px; height:12px; margin-left:-2px; fill:none; stroke:currentColor; stroke-width:1.7; stroke-linecap:round; stroke-linejoin:round; color:var(--t3)}
+[data-redesign] .brand .bsw:hover,[data-redesign] .brand .bsw[aria-expanded="true"]{background:var(--hover); color:var(--t1)}
+[data-redesign] .brand .bsw:focus-visible{outline:2px solid var(--blue); outline-offset:2px}
+@media (max-width:600px){
+  /* phones hide the title; the switcher takes the room between the logo and the buttons */
+  [data-redesign] .brand.nodesw{display:flex; flex:0 1 auto; min-width:0; justify-content:flex-end; margin-left:auto; padding:0 0 0 4px}
+  [data-redesign] .brand.nodesw + .tright{margin-left:0; padding-left:4px}
+  [data-redesign] .brand .bsw{height:38px}
+}
+/* the switcher's menu: each row a link to that lookout's dashboard. A name wraps to two lines at most (the whole name is in
+   the tooltip); under it what it is and its address, and for one that stopped answering, that */
+[data-redesign] .nv.menu[data-kind="nodes"]{width:max-content; min-width:240px; max-width:min(420px, calc(100vw - 16px))}
+[data-redesign] .nv.menu a[role="menuitem"]{display:flex; align-items:flex-start; gap:var(--s2); width:100%; min-height:36px; padding:7px 10px; box-sizing:border-box; border-radius:var(--r-ctl);
+  color:var(--t1); text-decoration:none; font:inherit; cursor:pointer}
+[data-redesign] .nv.menu a[role="menuitem"] .mic{margin-top:1px}
+[data-redesign] .nv.menu a[role="menuitem"]:hover{background:var(--inset)}
+[data-redesign] .nv.menu a[role="menuitem"]:focus-visible{outline:2px solid var(--pin); outline-offset:2px}
+[data-redesign] .nv.menu a[role="menuitem"].on{font-weight:500}
+[data-redesign] .nv.menu a[role="menuitem"].on .ck{visibility:visible}
+[data-redesign] .nv.menu a[role="menuitem"] .ck{align-self:center}
+[data-redesign] .nv.menu a[role="menuitem"] > span:not(.mic){display:grid; min-width:0; flex:1}
+[data-redesign] .nv.menu a[role="menuitem"] .mt{display:-webkit-box; -webkit-box-orient:vertical; -webkit-line-clamp:2; line-clamp:2; overflow:hidden; overflow-wrap:anywhere; line-height:18px}
+[data-redesign] .nv.menu a[role="menuitem"] small{display:block; margin-top:4px; font-size:var(--fs-cap, 12px); line-height:16px; color:var(--t3); white-space:normal; overflow-wrap:anywhere; font-weight:400}
+[data-redesign] .nv.menu a[role="menuitem"] .mst{color:var(--yellow-t)}
+[data-redesign] .nv.menu a[role="menuitem"].quiet .mt{color:var(--t2)}
+@media (max-width:600px){ [data-redesign] .nv.menu a[role="menuitem"]{min-height:44px} }
+/* Settings, Other lookouts: the rows of Blocked devices. A name wraps to two lines at most; under it what it is and its
+   address, and for one that stopped answering, that, muted */
+[data-redesign] #v-settings .rows .who small{margin-top:4px}
+[data-redesign] #sPeers .rows .dm{white-space:normal; display:-webkit-box; -webkit-box-orient:vertical; -webkit-line-clamp:2; line-clamp:2; overflow-wrap:anywhere}
+[data-redesign] #sPeers .rows .pst.late{color:var(--yellow-t)}
+[data-redesign] #sPeers .rows li.quiet .dm{color:var(--t2)}
+[data-redesign] #sPeers .rows li.quiet .sq{color:var(--t3)}
+[data-redesign] #sPeers .pmore{padding:4px 0 14px; border-top:1px solid var(--hair); padding-top:12px}
+[data-redesign] #sPeers .nod{border-top:1px solid var(--hair)}
+/* the sign-in box names the box it signs in to (its hello), so one lookout's box is told from another's */
+[data-redesign] .keycard .kwho{margin-top:-8px; color:var(--t2); overflow-wrap:anywhere}

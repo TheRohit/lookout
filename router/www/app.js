@@ -189,6 +189,17 @@ function showKey(err) {
   fin(null);
   const was = $('keybox').hidden; $('keybox').hidden = false; $('app').inert = true; $('keyerr').textContent = err || '';
   if (was || err) setTimeout(() => { $('keyin').focus(); $('keyin').select(); }, 50);
+  if (was) keyWho();
+}
+// which box this is, before signing in: with several lookouts on one network, their sign-in boxes
+// look alike. Its hello (op=hello, no sign-in) answers only on the home network, by its address.
+function keyWho() {
+  const w = $('keyWho');
+  fetch('api/x?op=hello', { credentials: 'omit', cache: 'no-store' }).then(r => r.ok ? r.json() : null).then(h => {
+    const M = window.LOOKOUT_MODEL;
+    if (!h || !M.peerText(h.name) || (h.mode !== 'ap' && h.mode !== 'router')) return;
+    w.textContent = `${h.name} · ${h.mode === 'ap' ? 'Access point' : 'Router'}${M.peerHome(location.hostname) ? ' · ' + location.hostname : ''}`; w.hidden = false;
+  }).catch(() => {});
 }
 window.LOOKOUT_CALL.onAuth(() => showKey(''));
 const signedIn = () => { $('keyin').value = ''; $('keyerr').textContent = ''; $('keybox').hidden = true; $('app').inert = false; poll(); };
@@ -1082,12 +1093,57 @@ async function setSites(on) {
   catch (f) { sitesPend.on = null; const t = say(f, { op: "This router can't change that from the dashboard yet. Set features.per_device_domains in /etc/config/lookout." }); if (t) toast(f.code === 'op' ? t : `Couldn't change it. ${t}`, 'bad'); }
   drawSettings();
 }
+/* The other lookouts on this network (D.lookouts; model.js checked every field, and lists the
+   main router first and the ones not answering last). Each links to its own dashboard, which
+   has its own sign-in: nothing of theirs is shown here. Every entry shows its address: two
+   boxes may share a name, and a device may repeat another's identity (same_id). Links only on
+   a page opened by a home network address (S10): from anywhere else they would not open, and
+   would hand the network's layout to the page that asked. */
+const peerRole = p => p.main ? 'Main router' : p.mode === 'ap' ? 'Access point' : 'Router';
+const ownName = () => D.router.hostname || D.router.model || Box();   // the one name of this box: the header, the menu, Settings › Router
+const peerLinks = () => window.LOOKOUT_MODEL.peerHome(location.hostname);
+const peerSub = (role, model, addr, name) => [role, model !== name && model, addr].filter(Boolean).join(' · ');
+const ownSub = () => peerSub(Box(), D.router.model, D.router.lan_ip, ownName());
+const peerState = p => p.quiet ? `Not answering · last seen ${p.last_seen ? ago(p.last_seen) : 'a while ago'}` : p.same_id ? 'Two addresses answer as this one' : '';
+let peersAll = false;   // Settings: every lookout, not the first PEER_ROWS
+const PEER_ROWS = 6;
+function drawPeers() {
+  const l = D.lookouts || [], show = l.length > 0, links = peerLinks(), q = l.filter(p => p.quiet).length;
+  $('sPeers').hidden = !show; document.querySelectorAll('#sIdx a[href="#sPeers"]').forEach(a => a.hidden = !show);
+  if (!show) return;
+  put('pNote', `${l.length} found` + (q ? ` · ${q} not answering` : ''));
+  const rows = peersAll ? l : l.slice(0, PEER_ROWS);
+  put('pList', rows.map(p => { const st = peerState(p);
+    return `<li${p.quiet ? ' class="quiet"' : ''}><span class="who"><span class="sq">${svgI(p.mode === 'ap' ? 'radio' : 'gw', 16)}</span><span><span class="dm" title="${esc(p.name)}">${esc(p.name)}</span><small>${esc(peerSub(peerRole(p), p.model, p.addr, p.name))}</small>${st ? `<small class="pst${p.quiet || p.same_id ? ' late' : ''}">${esc(st)}</small>` : ''}</span></span>`
+      + (links ? `<a class="btn2 ghost" href="${esc(p.url)}" target="_blank" rel="noopener" aria-label="Open ${esc(p.name)} (${esc(p.addr)}) in a new tab">Open ↗</a>` : '') + '</li>'; }).join(''));
+  put('pMore', l.length > PEER_ROWS ? `<button class="btn2 ghost" id="pAll" aria-expanded="${peersAll}">${peersAll ? 'Show fewer' : `Show all ${l.length}`}</button>` : '');
+  $('pMore').hidden = l.length <= PEER_ROWS;
+  put('pNone', links ? '' : `<span>To open them, use this dashboard from your home network by its address${D.router.lan_ip ? `, ${esc(D.router.lan_ip)}` : ''}.</span>`);
+  $('pNone').hidden = links;
+}
+document.addEventListener('click', e => { if (e.target.closest && e.target.closest('#pAll')) { peersAll = !peersAll; drawPeers(); const b = $('pAll'); if (b) b.focus(); } });
+/* Header: the name of this box, always the same one. With other lookouts on the network (and a
+   page they can be opened from) it is also the way to switch to one (the menu itself is
+   insights.js's). The button is kept across refreshes so an open menu and the focus stay put. */
+const CHEV = '<svg class="chev" viewBox="0 0 24 24" aria-hidden="true"><path d="m6 9 6 6 6-6"/></svg>';
+function drawBrand() {
+  const b = $('brandTitle'), sw = !!(D.lookouts && D.lookouts.length) && peerLinks(), t = ownName();
+  b.classList.toggle('nodesw', sw);
+  if (!sw) { if (b.firstElementChild || b.textContent !== t) b.textContent = t; return; }
+  let btn = b.firstElementChild;
+  if (!btn) { b.innerHTML = `<button class="bsw" data-menu="nodes" aria-haspopup="menu" aria-expanded="false" title="Switch dashboard"><span></span>${CHEV}</button>`; btn = b.firstElementChild; }
+  if (btn.firstElementChild.textContent !== t) btn.firstElementChild.textContent = t;
+  btn.setAttribute('aria-label', `${t}. Switch dashboard`);
+}
+const nodeMenu = () => [{ t: ownName(), sub: ownSub(), ic: svgI(D.ap ? 'radio' : 'gw', 16), on: true, href: location.pathname + location.search },
+  ...(D.lookouts || []).map(p => ({ t: p.name, sub: peerSub(peerRole(p), p.model, p.addr, p.name), note: peerState(p), quiet: p.quiet,
+    ic: svgI(p.mode === 'ap' ? 'radio' : 'gw', 16), on: false, href: p.url }))];
 function drawSettings() {
   drawAdSettings(); drawTheme(); if (window.LK_REMOTE) window.LK_REMOTE.summary();
   const r = D.router, g = ssh(), down = g && g.ok === false, s = D.sync, bad = s && s.on && s.err, log = D.has('dns'), son = sitesOn();
   const sh = !g ? ['off', 'Not checked yet', ''] : down ? ['drop', g.iface && g.iface !== 'LAN' ? 'Switched off' : 'Not answering', '']
     : ['ok', `On for the LAN, port ${g.port || 22}${g.listening ? ', answering' : ''}`, `Checked ${ago(g.checked)}.`];
-  put('sKv', sRow('Model', `<span>${esc(r.model || '—')}</span>`) + sRow('Chip', `<span>${esc(r.soc || '—')}</span>`) + sRow('Firmware', `<span>${esc(r.firmware || '—')}</span>`)
+  put('sKv', (r.hostname ? sRow('Name', `<span>${esc(r.hostname)}</span>`) : '') + sRow('Model', `<span>${esc(r.model || '—')}</span>`) + sRow('Chip', `<span>${esc(r.soc || '—')}</span>`) + sRow('Firmware', `<span>${esc(r.firmware || '—')}</span>`)
     + sRow('Uptime', `<span>${durH(r.uptime_s || 0)}</span>`)
     + (D.ap ? sRow('Works as', '<span>Access point</span>', `The main router${D.uplink && D.uplink.gateway_ip4 ? ' at ' + esc(D.uplink.gateway_ip4) : ''} connects to the internet, so connections, apps, the map, the ad blocker and device blocking live there. Install lookout on it to get them.`, 'mode') : '')
     + (g ? sRow('SSH', sSt(sh[0], esc(sh[1])), esc(sh[2]), 'ssh') : ''));
@@ -1102,6 +1158,7 @@ function drawSettings() {
     + sRow('Cloud sync', sSt(!s.on ? 'off' : bad ? 'slow' : 'ok', syncTxt(s)) + '<button class="btn2 ghost" data-go="sync" aria-label="Manage cloud sync">Manage</button>', !s.on ? `Nothing leaves the ${BOX()} until you add a destination.` : bad ? 'A destination is failing. lookout retries on its own. Open Manage to see why.' : (n => `Sending to ${n === 1 ? 'one destination' : n + ' destinations'}.`)((s.sinks || []).filter(x => x.on || x.enabled).length || 1), 'sync')
     + sRow('Dashboard footprint', `<span>${ndTxt(r)}</span>`, `Memory and storage lookout itself uses on the ${BOX()}.` + (num(r.self.written_today_bytes) ? ` Written to storage today: ${mb(r.self.written_today_bytes)}.` : ''), 'nd')
     + sRow('Data last updated', `<span>${clk(D.ts)}</span>`, `This page refreshes from the ${BOX()} every 2 seconds.`, 'ts'));
+  drawPeers();
   const l = D.devices.concat(D.offline).filter(d => d.blocked);
   put('bNote', l.length ? plural(l.length, 'device') : '');
   put('bList', l.map(d => `<li><span class="who"><span class="sq">${devIcon(d, 16)}</span><span><span class="dm">${esc(d._c.label)}</span><small class="sen">${esc(d.mac)}</small></span></span><button class="btn2 ghost" data-dev="${esc(d.mac)}" aria-label="Open ${esc(d._c.label)} in Devices">Open</button></li>`).join(''));
@@ -1118,6 +1175,7 @@ function redactNames() {
   const n = new Set();
   D.devices.concat(D.offline).forEach(d => { if (d.name || d.host || /^Device /.test(d._c.label)) n.add(d._c.label); if (d.name) n.add(d.name); if (d.host) n.add(d.host); if (d.mdns && d.mdns.name) n.add(d.mdns.name); });
   D.radios.forEach(r => (r.bss || []).concat(r).forEach(x => x.ssid && n.add(String(x.ssid))));
+  (D.lookouts || []).forEach(p => p.name !== 'OpenWrt' && n.add(p.name)); if (D.router.hostname && D.router.hostname !== 'OpenWrt') n.add(D.router.hostname);   // the other lookouts' host names, and this one's (the header shows it)
   const GENERIC = /^(i?phone|ipad|ipod|mac|imac|mac ?mini|macbook( pro| air)?|apple tv|android( phone| tv)?|tv|smart tv|laptop|desktop|pc|tablet|watch|printer|camera|speaker)$/i;
   redaction.names([...n].filter(x => x && !GENERIC.test(x.trim())));
 }
@@ -1139,7 +1197,7 @@ function render() {
   document.querySelectorAll('.rail button[data-view]').forEach(b => { b.removeAttribute('aria-pressed'); if (b.classList.contains('on')) b.setAttribute('aria-current', 'page'); else b.removeAttribute('aria-current'); });
   document.querySelectorAll('.view').forEach(v => v.classList.toggle('on', v.id === 'v-' + S.view));
   if (!D) return;
-  $('brandTitle').textContent = D.router.model || '';
+  drawBrand();
   // a section this router can't fill stays reachable (it says why) but its button is greyed
   const NEED = { radios: 'wifi', wifi: 'wifi', channels: 'wifi', flows: 'flows', map: 'geo' };
   // …except on an access point: the pages only the main router can fill are not in its menu at all
@@ -1336,7 +1394,7 @@ const boxed = t => !(D && D.ap) ? t : String(t)
   .replace(/\b(this|the|your|This|The|Your) router\b/g, '$1 access point')
   .replace(/\bRouter (?=load\b|events\b)/g, 'Access point ').replace(/\bdashboard and router\b/g, 'dashboard and access point');
 window.LK = { ask, appTile, svgI, devIcon, D: () => D, box: () => D ? BOX() : 'router', Box: () => D ? Box() : 'Router', boxed, isp: () => D && D.isp, homeCC: () => D && D.wan && D.wan.home_cc, logsFilter: null, chanBand: null,
-  menus: { day: () => D.days.slice().reverse().map(d => ({ t: dayName(d), on: d === dayPick, go: () => setDay(d) })),
+  menus: { nodes: nodeMenu, day: () => D.days.slice().reverse().map(d => ({ t: dayName(d), on: d === dayPick, go: () => setDay(d) })),
     evmore: () => [{ t: LG.f === 'all' && !LG.q.trim() ? 'Download events (CSV)' : `Download these ${evShown().length} (CSV)`, go: evDownload },
       { t: 'Copy as text', go: () => copyText(evShown().map(evText).join('\n'), `${plural(evShown().length, 'event')} copied`) }],
     hrange: () => Object.keys(HR).map(k => ({ t: HR[k][2], on: S.range === k, go: () => { S.range = k; S.hi = null; saveUI(); drawChartHead(); drawChart(); } })) } };

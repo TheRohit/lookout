@@ -763,9 +763,76 @@
           "type": "null"
         }
       ]
+    },
+    "lookouts": {
+      "type": "array",
+      "maxItems": 16,
+      "items": {
+        "$ref": "#/$defs/lookout"
+      },
+      "description": "the other lookouts found on this network's LAN segments (a router and its access points each run one): the main router of an access point first, the ones not heard for 10 minutes last, then by name. Empty when none was found; absent when finding them is switched off (option discovery '0')"
     }
   },
   "$defs": {
+    "lookout": {
+      "type": "object",
+      "description": "another lookout on the LAN, as it described itself in answer to a question sent to its own address. Each field was checked for type, length and alphabet by this node; url was built by this node. Nothing here is trusted: it is a list of links, not a source of data",
+      "required": [
+        "id",
+        "name",
+        "mode",
+        "url",
+        "last_seen",
+        "found"
+      ],
+      "properties": {
+        "id": {
+          "type": "string",
+          "pattern": "^[0-9a-f]{16,32}$",
+          "description": "that node's own random id (its <data dir>/node-id); stable across restarts and upgrades, not a secret"
+        },
+        "name": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 64,
+          "description": "its host name; no control characters, no < > \" ` or backslash, no character that cannot be seen or that reorders the line"
+        },
+        "model": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 64
+        },
+        "mode": {
+          "type": "string",
+          "enum": [
+            "router",
+            "ap"
+          ]
+        },
+        "url": {
+          "type": "string",
+          "pattern": "^http://(0|[1-9][0-9]{0,2})\\.(0|[1-9][0-9]{0,2})\\.(0|[1-9][0-9]{0,2})\\.(0|[1-9][0-9]{0,2}):[1-9][0-9]{0,4}/[A-Za-z0-9._~/-]*$",
+          "description": "its dashboard: the private IPv4 address its answer came from (always inside one of this node's LAN segments, each number written without leading zeros), the port and path it gave. Each node keeps its own sign-in"
+        },
+        "same_id": {
+          "type": "boolean",
+          "const": true,
+          "description": "present when another address, also answering, gives the same id: one of them may be a device repeating the other's id. Both are listed; nothing tells which is real"
+        },
+        "last_seen": {
+          "$ref": "#/$defs/ts",
+          "description": "when it last answered; one not heard for a day is dropped"
+        },
+        "found": {
+          "type": "string",
+          "enum": [
+            "gateway",
+            "lan"
+          ],
+          "description": "gateway: it is this access point's main router; lan: it answered on a LAN segment"
+        }
+      }
+    },
     "cap": {
       "type": "object",
       "properties": {

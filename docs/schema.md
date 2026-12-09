@@ -155,6 +155,7 @@ Emitted by the collector, in no particular order:
 | `wans` | array | Every WAN, primary first, same shape as `wan`; only with more than one. | new |
 | `features` | object | Run-time switches: `{ per_device_domains }` (see "Per-device site lists"). | new |
 | `uplink` | object | Access point only: the link to the main router (see "Access point"). Absent on a router. | new |
+| `lookouts` | array | The other lookouts found on this network (see "Other lookouts"). `[]` when none; absent when finding them is switched off. | new |
 | `lan` | object | `{ segments: [...] }`. | `router.lan_ip` |
 | `radios` | array | Wi-Fi radios. | `radios` |
 | `devices` | array | Devices online now. | `devices` (Wi-Fi only) |
@@ -258,6 +259,35 @@ hands out addresses and answers DNS. The document keeps its shape; these parts c
   when it still answers. No `"line"` cause: there is no line here. An access point that has not
   reached the internet since it started (a management network with no way out) records no
   `"noinet"` outage.
+
+### Other lookouts (`lookouts`)
+
+A home with a router and access points can run lookout on each. Every node finds the others on
+its LAN segments (never a guest network, never the internet side) and lists them here, so the
+dashboard can link to them. Nothing else is shared in this version: each node keeps its own
+data and its own sign-in.
+
+- `lookouts[]`: `{ id, name, model?, mode, url, last_seen, found, same_id? }`, at most 16, an
+  access point's main router first, the ones not heard for 10 minutes last, then by name.
+  - `id`: the other node's own random id, 16 to 32 hex digits. Stable across restarts and
+    upgrades. Not a secret, and not proof of anything: a device can repeat another node's id.
+  - `name`, `model`: as that node gave them, after this node checked type, length and alphabet
+    (no control characters, no `<`, `>`, `"`, backtick or backslash, no character that cannot be
+    seen or that reorders the line, no space at either end). Show them as text. Names are not
+    unique: show the address beside them.
+  - `mode`: `"router"` or `"ap"`.
+  - `url`: `http://<IPv4>:<port><path>`. This node builds it from the address the answer came
+    from (a private address, always inside one of its own LAN segments, written without leading
+    zeros), the port and the path; the other node cannot put a host name or another address in it.
+  - `last_seen`: Unix seconds of its last answer. A node not heard for a day is dropped; the
+    dashboard shows the time for one not heard in the last 10 minutes.
+  - `found`: `"gateway"` when it is this access point's main router, else `"lan"`. The main
+    router's entry is always kept.
+  - `same_id`: `true` when another address that also answers gives the same `id`. Both are listed
+    (one of them may be a device repeating the other's id); one that stopped answering while
+    another answers with its id is a node that moved, and only the one answering is listed.
+- Absent (not `[]`) when `option discovery '0'` is set, and in replay and one-shot runs.
+- The list is kept in memory: it starts empty after a restart and fills again within two minutes.
 
 ### `lan`, `radios`
 

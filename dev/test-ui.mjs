@@ -217,6 +217,41 @@ function callPage(routes) {
   check("model: only devices behind the uplink are on the main router", ap.devices.map(d => d.upstream), [false, true, false]);
   check("model: the main router's features say why they are missing", [ap.has("flows"), ap.cap("flows").why], [false, "ap_mode"]);
   check("model: a router has no uplink", [A.ap, A.uplink, A.devices.some(d => d.upstream)], [false, null, false]);
+  // the other lookouts on the network (docs/schema.md "Other lookouts"): what a peer said about itself is not trusted here either
+  const peer = { id: "0123456789abcdef", name: "attic", model: "Example AX3000", mode: "ap", url: "http://192.168.1.3:8080/", last_seen: 1000, found: "lan" };
+  const pe = (over, ts) => M.load({ schema: 2, ts: ts || 1040, lookouts: [{ ...peer, ...over }] }).lookouts;
+  check("model: a lookout is read field by field (a version an older node sends is not kept)", pe({ version: "0.9.4" }), [{ id: "0123456789abcdef", name: "attic", model: "Example AX3000", mode: "ap", url: "http://192.168.1.3:8080/", addr: "192.168.1.3", last_seen: 1000, main: false, quiet: false, same_id: false }]);
+  check("model: the main router, a path, one that stopped answering", [pe({ found: "gateway", mode: "router" })[0].main, pe({ url: "http://10.0.0.2:8081/lookout/" })[0].url, pe({}, 1000 + 601)[0].quiet, pe({ last_seen: null })[0].quiet], [true, "http://10.0.0.2:8081/lookout/", true, true]);
+  check("model: finding lookouts switched off, none found, an empty Lua table", [M.load({ schema: 2 }).lookouts, M.load({ schema: 2, lookouts: [] }).lookouts, M.load({ schema: 2, lookouts: {} }).lookouts], [null, [], []]);
+  const bad = [{ url: "https://192.168.1.3:8080/" }, { url: "http://example.com:8080/" }, { url: "http://192.168.1.3:8080//example.com" }, { url: "http://192.168.1.3:8080/a/../b" },
+    { url: "http://192.168.1.3:8080/?next=http://example.com" }, { url: "http://192.168.1.3:8080/#x" }, { url: "http://192.168.1.3@example.com:8080/" }, { url: "http://192.168.1.3:99999/" },
+    { url: "http://192.168.1.3:0/" }, { url: "http://192.168.1.3/" }, { url: "http://203.0.113.5:8080/" }, { url: "http://127.0.0.1:8080/" }, { url: "http://192.168.1.300:8080/" },
+    { url: "javascript:alert(1)" }, { url: "http://192.168.1.3:8080/\"onmouseover=alert(1)" }, { url: " http://192.168.1.3:8080/" }, { url: "http://192.168.1.3:8080/\nx" }, { url: 5 }, { url: null },
+    { name: "<img src=x onerror=alert(1)>" }, { name: "a\"b" }, { name: "a\nb" }, { name: "abc\u202etxt.exe" }, { name: "" }, { name: "n".repeat(65) }, { name: 7 }, { name: ["attic"] },
+    { id: "abc" }, { id: "0123456789ABCDEF" }, { id: "0123456789abcdeg" }, { id: 5 }, { mode: "gateway" }, { mode: null },
+    // S1: characters that cannot be seen or that reorder the line, a space at either end
+    { name: "att\u200bic" }, { name: "att\u200cic" }, { name: "att\u200dic" }, { name: "\u200eattic" }, { name: "\u200fattic" }, { name: "\u202aattic" }, { name: "\u2066attic" },
+    { name: "\u2069attic" }, { name: "\u2060attic" }, { name: "\ufeffattic" }, { name: "\u061cattic" }, { name: "a\u00adttic" }, { name: "attic\u2028" }, { name: " attic" }, { name: "attic " },
+    // S11: one spelling of each number in the link
+    { url: "http://010.0.0.2:8080/" }, { url: "http://10.00.0.2:8080/" }, { url: "http://10.0.0.02:8080/" }, { url: "http://192.168.1.3:08080/" }, { url: "http://192.168.001.3:8080/" }];
+  check("model: a lookout with anything unexpected in its link, name, id or mode is left out", bad.map(o => pe(o).length), bad.map(() => 0));
+  check("model: an odd model is dropped, the lookout stays", [pe({ model: "<b>x</b>" })[0].model, pe({ model: "Ex\u202eample" })[0].model, pe({ model: 5 }).length], [null, null, 1]);
+  check("model: the link is written out again from its parts", [pe({ url: "http://10.0.0.2:8081/lookout/" })[0].url, pe({ url: "http://10.0.0.0:80/" })[0].url], ["http://10.0.0.2:8081/lookout/", "http://10.0.0.0:80/"]);
+  const many = M.load({ schema: 2, ts: 1040, lookouts: [peer, peer, "x", null, 5, ...Array.from({ length: 40 }, (_, i) => ({ ...peer, id: (1000 + i).toString(16).padStart(16, "0"), url: `http://10.1.${i}.2:8080/` }))] }).lookouts;
+  check("model: one entry an address, at most 16, junk skipped", [many.length, new Set(many.map(p => p.addr)).size], [16, 16]);
+  // S1: two addresses with one id are both kept and marked; the main router first, the quiet last, names in number order
+  const two = M.load({ schema: 2, ts: 1040, lookouts: [peer, { ...peer, url: "http://192.168.1.66:8080/" }, { ...peer, id: "1111111111111111", url: "http://192.168.1.9:8080/" }] }).lookouts;
+  check("model: one id at two addresses: both listed, both marked", two.map(p => [p.addr, p.same_id]), [["192.168.1.3", true], ["192.168.1.9", false], ["192.168.1.66", true]]);
+  const ord = M.load({ schema: 2, ts: 5000, lookouts: [
+    { ...peer, id: "a000000000000001", name: "ap-10", url: "http://10.0.0.10:8080/", last_seen: 4990 }, { ...peer, id: "a000000000000002", name: "ap-9", url: "http://10.0.0.9:8080/", last_seen: 4990 },
+    { ...peer, id: "a000000000000003", name: "Attic", url: "http://10.0.0.3:8080/", last_seen: 100 }, { ...peer, id: "a000000000000004", name: "zulu", url: "http://10.0.0.1:8080/", last_seen: 100, found: "gateway", mode: "router" }] }).lookouts;
+  check("model: main router first, not answering last, names in number order", ord.map(p => p.name), ["zulu", "ap-9", "ap-10", "Attic"]);
+  // S10: links only on a page opened by a home network address
+  check("model: peerHome", ["192.168.1.1", "10.0.0.2", "172.16.4.1", "lookout.lan", "203.0.113.5", "127.0.0.1", "010.0.0.2", "192.168.1.256", "", "[::1]"].map(M.peerHome),
+    [true, true, true, false, false, false, false, false, false, false]);
+  // what the page writes for them: the name as text, the link as it was checked
+  const pg = M.load({ schema: 2, ts: 1040, lookouts: [{ ...peer, name: "Tom & Jerry's AP" }] }).lookouts[0];
+  check("kit: a lookout's name is escaped where the page prints it", page(["kit.js"]).LOOKOUT_KIT.esc(pg.name), "Tom &amp; Jerry&#39;s AP");
 }
 { // the one insights loader: one cache for Insights and the map
   const ins = json("tests/golden/airtel/loop/run/ins.json"), log = [];

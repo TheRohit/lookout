@@ -411,7 +411,7 @@ dialog::backdrop{background:var(--shade)}
 [data-redesign] #v-settings .col{grid-template-columns:168px minmax(0,720px); justify-content:center; column-gap:48px; row-gap:0; padding-top:24px}
 [data-redesign] #v-settings .scol.scol{display:contents}   /* beats the 1100/760 px column rules in views.css */
 [data-redesign] #sRouter{order:1} [data-redesign] #sRes{order:2} [data-redesign] #sAd{order:3} [data-redesign] #sAllow{order:4}
-[data-redesign] #sBlk{order:5} [data-redesign] #sRec{order:6} [data-redesign] #sRemoteC{order:7} [data-redesign] #sSetup{order:8} [data-redesign] #sBrowser{order:9}
+[data-redesign] #sBlk{order:5} [data-redesign] #sRec{order:6} [data-redesign] #sRemoteC{order:7} [data-redesign] #sPeers{order:8} [data-redesign] #sSetup{order:9} [data-redesign] #sBrowser{order:10}
 [data-redesign] #v-settings .scol > .card2,[data-redesign] #v-settings #sBrowser{grid-column:2; position:relative; margin:68px 0 0; padding:0 16px; gap:0;
   background:var(--tile); border-radius:12px; box-shadow:0 0 0 1px var(--hair), 0 1px 2px rgba(0,0,0,.04); scroll-margin-top:64px}
 [data-redesign] #v-settings #sRouter{margin-top:40px}
@@ -700,7 +700,7 @@ dialog::backdrop{background:var(--shade)}
       <section class="view nv" id="v-settings" aria-label="Settings"><div class="col fw">
         <h1 class="sr">Settings</h1>
         <nav class="sidx" id="sIdx" aria-label="Settings sections">
-          <a href="#sRouter">Router</a><a href="#sAd">Ad blocker</a><a href="#sBlk">Blocked devices</a><a href="#sRec">Recording</a><a href="#sRemoteC">Remote access</a><a href="#sSetup">Setup</a><a href="#sBrowser">This browser</a>
+          <a href="#sRouter">Router</a><a href="#sAd">Ad blocker</a><a href="#sBlk">Blocked devices</a><a href="#sRec">Recording</a><a href="#sRemoteC">Remote access</a><a href="#sPeers" hidden>Other lookouts</a><a href="#sSetup">Setup</a><a href="#sBrowser">This browser</a>
         </nav>
         <div class="scol c1">
           <div class="card2" id="sRouter">
@@ -743,6 +743,12 @@ dialog::backdrop{background:var(--shade)}
             <ul class="rows" id="bList"></ul>
             <div class="nod" id="bNone" hidden>No devices are blocked. Block one from its page in Devices.</div>
           </div>
+          <div class="card2 grow" id="sPeers" hidden>
+            <div class="th"><h2>Other lookouts</h2><span class="note" id="pNote"></span></div>
+            <ul class="rows" id="pList"></ul>
+            <div class="pmore" id="pMore" hidden></div>
+            <div class="nod" id="pNone" hidden></div>
+          </div>
           <div class="card2" id="sSetup">
             <div class="th"><h2>Setup</h2><span class="note" tabindex="0" data-tip="Each change opens the setup wizard at that step, with your current settings. Nothing changes until you apply on its Review step.">Opens the setup wizard</span></div>
             <div class="kv ctl">
@@ -777,6 +783,7 @@ dialog::backdrop{background:var(--shade)}
  / / /_/ / /_/ / ,&lt; / /_/ / /_/ / /_
 /_/\____/\____/_/|_|\____/\__,_/\__/</pre>
     <h2 id="keyT">Enter access key</h2>
+    <p class="kwho" id="keyWho" hidden></p>
     <p class="muted small">Run <code>lookout key</code> on the router to see it (or read the file <code>key</code> in lookout's data folder). With LuCI, <b>Status → lookout</b> signs you in without the key. You only need it once per browser.</p>
     <input class="field" id="keyin" type="password" autocomplete="current-password" autocapitalize="off" spellcheck="false" aria-label="Access key" aria-describedby="keyerr" placeholder="Access key">
     <p class="red small" id="keyerr" role="alert"></p>

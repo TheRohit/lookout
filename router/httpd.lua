@@ -104,10 +104,16 @@ end
 -- variables uhttpd gives a CGI program: SCRIPT_NAME and PATH_INFO)
 local setup_call = path:match("^/api/setup(/[%w_]+)/?$")
 local rname = path:match("^/api/remote/([%w_]+)$")
+-- The caller's address is looked up (a walk of /proc/net/tcp) only for the ops that use it:
+-- the dashboard's own (state, wifi) and hello (answered only to a caller on the LAN). The op is
+-- the query's op= value exactly, as api.lua reads it: "op=hello&x=op=state" is hello.
+local api_op = (("&" .. query):match("&op=([^&]*)"))
+local WANTS_ADDR = { state = true, wifi = true, hello = true }
 if path == "/api/x" or setup_call or rname then
   local env = { SCRIPT_NAME = setup_call and "/api/setup" or rname and "/api/remote" or "/api/x", PATH_INFO = setup_call or (rname and ("/" .. rname)) or nil,
-                REMOTE_ADDR = os.getenv("TCPREMOTEIP") or (query:find("op=state", 1, true) or query:find("op=wifi", 1, true) or query == "") and peer() or nil, QUERY_STRING = query, HTTP_COOKIE = hdr.cookie, REQUEST_METHOD = method, CONTENT_LENGTH = hdr["content-length"],
-                HTTP_X_LOOKOUT = hdr["x-lookout"], HTTP_AUTHORIZATION = hdr.authorization, HTTP_X_FORWARDED_PROTO = hdr["x-forwarded-proto"], CONTENT_TYPE = hdr["content-type"], HTTP_ORIGIN = hdr.origin }
+                REMOTE_ADDR = os.getenv("TCPREMOTEIP") or (path == "/api/x" and (WANTS_ADDR[api_op] or query == "")) and peer() or nil, QUERY_STRING = query, HTTP_COOKIE = hdr.cookie, REQUEST_METHOD = method, CONTENT_LENGTH = hdr["content-length"],
+                HTTP_X_LOOKOUT = hdr["x-lookout"], HTTP_AUTHORIZATION = hdr.authorization, HTTP_X_FORWARDED_PROTO = hdr["x-forwarded-proto"], CONTENT_TYPE = hdr["content-type"], HTTP_ORIGIN = hdr.origin,
+                HTTP_HOST = hdr.host }
   local function fail() return send("500 Internal Server Error", { ["Content-Type"] = "application/json" }, '{"error":"server"}') end
   local okl, handle = pcall(function() return assert(loadfile(BASE .. "/api.lua"))("module") end)
   if not okl or type(handle) ~= "function" then return fail() end

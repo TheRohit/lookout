@@ -116,6 +116,10 @@ def mock_states():
             argv = ['--device', dev] + [f'--{s}' for s in combo]
             mock.configure(argv)
             for _ in range(3): yield 'mock.py ' + ' '.join(argv), mock.state()   # a few ticks: the feed is random
+        for extra in (['--nodes=3'], ['--ap', '--nodes=3'], ['--nodes=5'], ['--ap', '--nodes=17'], ['--nodes=4', '--names=dup', '--same-id'], ['--ap', '--nodes=4', '--names=long', '--same-id']):   # other lookouts on the network
+            argv = ['--device', dev] + extra
+            mock.configure(argv)
+            yield 'mock.py ' + ' '.join(argv), mock.state()
 
 def mock_channels():
     import importlib

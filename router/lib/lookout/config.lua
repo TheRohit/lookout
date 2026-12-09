@@ -359,6 +359,10 @@ local function sections_to_flat(secs)
       if type(o.gateway) == "string" and o.gateway:match("^%d+%.%d+%.%d+%.%d+$") then f.gateway = o.gateway end
       -- access point: '0' stops it asking the LAN for its devices' addresses (analytics/sweep)
       if o.find_addresses == "0" or o.find_addresses == "1" then f.find_addresses = o.find_addresses end
+      -- '0': this node neither answers the other lookouts on the network nor looks for them (peers.lua).
+      -- Only a plain yes turns it on; any other value set here ('off', 'no', '', a typo) means off,
+      -- so a mistyped "off" never leaves it answering. Not set at all: on.
+      if o.discovery ~= nil then local v = tostring(o.discovery):lower(); f.discovery = (truthy(v) or v == "enabled") and "1" or "0" end
       -- older spelling; `config features` (what set_feature writes) wins wherever it is
       if o.per_device_domains and o.per_device_domains ~= "" and f.per_device_domains == nil then f.per_device_domains = truthy(o.per_device_domains) end
     elseif s.type == "setup" then
@@ -366,6 +370,9 @@ local function sections_to_flat(secs)
       f.setup_state = require("lookout.settings").setup_state({ secs = { s } })
     elseif s.type == "server" then
       if o.key_file and o.key_file ~= "" then f.key_file = o.key_file end
+      -- the dashboard's port, which this node tells the other lookouts (peers.lua)
+      local port = tonumber(o.port or "")
+      if port and port >= 1 and port <= 65535 and port == math.floor(port) then f.server_port = port end
     elseif s.type == "features" then
       if o.per_device_domains and o.per_device_domains ~= "" then f.per_device_domains = truthy(o.per_device_domains) end
     elseif s.type == "dns" then

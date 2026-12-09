@@ -37,6 +37,43 @@ another router has the internet link.
 - Vendor firmware (Airtel): the same, from the kernel's route table and the bridge's own
   table.
 
+### Other lookouts
+
+A home with a router and access points can run lookout on each one. They now find each other.
+
+- Settings has a new section, Other lookouts, when there are any: every other router or
+  access point on this network that runs lookout, with what it is, its model and address, and
+  a link to its dashboard. One that stopped answering is marked so, listed last, and stays for
+  a day with the time it was last seen.
+- With others on the network, the name in the header becomes a menu to switch to another
+  one's dashboard. The header shows this box's name (its host name, else its model) either way.
+- Links to the others appear only when this dashboard was opened by its local address; through
+  remote access the list says so.
+- The sign-in box says which box it signs in to.
+- Each lookout keeps its own password and its own data. Switching is a plain link; nothing is
+  shared between them yet.
+- How they find each other: every lookout announces itself on its LAN networks about every
+  two minutes (rarer while it is alone) and answers a short question from the others, on UDP
+  port 28561. An access point also asks its main router directly, and falls back to a web
+  request when that router's firewall drops the port. Nothing is sent or answered on a guest
+  network, a VPN or the internet side.
+- What one lookout tells another: a random id, its host name, model, whether it is a router or
+  an access point, and the port of its dashboard. No version, no devices, no addresses, no
+  settings. The same answer is at `/api/x?op=hello` without sign-in, for callers on the LAN
+  that ask for the box by its LAN address only.
+- What another lookout says is checked before it is listed, and the link always points at the
+  LAN address the answer came from. A device that only claims to be a lookout can get itself
+  listed under its own address and nothing more: two addresses answering as one lookout are
+  both listed and marked, every entry shows its address, names with invisible or
+  direction-changing characters are refused, and the main router always keeps its place.
+- A box that hears its own id from another address (a backup restored onto a second box)
+  makes itself a new one.
+- `option discovery '0'` in `config lookout` turns all of it off: nothing is announced, no
+  question is answered, the section is not shown. Any value other than `1`, `on`, `yes`,
+  `true` or `enabled` counts as off.
+- Known limit: a main router whose firewall drops UDP port 28561 from the LAN is found by its
+  access points, but does not list them.
+
 ### Fixed
 
 - A router with a guest Wi-Fi reported every Wi-Fi device as on `lan`; `devices[].segment`
@@ -52,6 +89,10 @@ another router has the internet link.
   access-point dashboard; `tests/fixtures/generic/jio-ap` is the fixture behind it.
 - `state.uplink` (`ifname`, `counted`, `shared`, `gateway_ip4`, `gateway_mac`,
   `latency_ms`) and `caps.*.why = "ap_mode"` in the state document; `docs/schema.md`.
+- `python3 dev/mock.py 8765 --nodes=3` (with or without `--ap`) shows a network with several
+  lookouts; `--names=dup|long` and `--same-id` show look-alike names, long names and one
+  identity at two addresses; `--no-discovery` turns it off. `state.lookouts` in the state
+  document; `docs/schema.md`, "Other lookouts".
 
 ## 0.9.5
 

@@ -107,6 +107,7 @@ local DV   = require "lookout.analytics.devices"
 local AB   = require "lookout.analytics.adblock"
 local RT   = require "lookout.analytics.router"
 local SW   = require "lookout.analytics.sweep"
+local PE   = require "lookout.peers"
 local N    = require "lookout.normalize"
 local DOC  = require "lookout.doctor"
 local CAPS = require "lookout.caps"
@@ -189,6 +190,7 @@ DV.init(L)
 AB.init(L)
 RT.init(L)
 SW.init(L)
+PE.init(L)
 
 ---------------------------------------------------------------- one cycle
 local function tail_step(t, devs)
@@ -490,6 +492,10 @@ local function step()
   if tickn % 300 == 0 then DNS.decay() end
   if tickn % 3 == 1 and not AP then AB.tick(t) end
   wifi_env(t, tickn)
+  -- the other lookouts on this network (peers.lua): listen, answer, announce. Only on the LAN
+  -- networks; where a profile names the interfaces (no netifd) that is the one LAN it names.
+  -- (the topology is asked for only when the networks are looked at again, twice a minute)
+  do local ok, err = pcall(PE.tick, t, function() return NP.read_topology and NP:topology() or nil end); if not ok then io.stderr:write("lookout: peers: " .. tostring(err) .. "\n") end end
   -- every 2 min (30 s while watched); every 15 s while the internet looks down, to time the outage
   if t - lastping >= I.pingevery(live_) then lastping = t
     lat.cf = NP:ping("1.1.1.1"); lat.g = NP:ping("8.8.8.8"); if L.isp_peer then lat.isp = NP:ping(L.isp_peer) end
@@ -506,7 +512,8 @@ local function step()
                                down_bps = down_bps, up_bps = up_bps, devs = devs, offline = offline, apps = apps,
                                retryhist = retryhist, sync_state = sync_state, stations = st,
                                topo = NP:topology(), dns_status = L.probes.dns:status(), uplink = L.uplink,
-                               ports = L.ports, portmeta = L.portmeta, portseen = L.portseen, port_rates = prates })
+                               ports = L.ports, portmeta = L.portmeta, portseen = L.portseen, port_rates = prates,
+                               lookouts = PE.list(t) })
     if ONESHOT then
       if prev.st then io.write(json.stringify(state)); if Q.SYNC then tail_step(t, devs) end; return true end
     else
@@ -623,11 +630,12 @@ while true do
     if not ONESHOT then local m = {}; for k, v in pairs(dns.old) do m[k] = v end; for k, v in pairs(dns.ip2dom) do m[k] = v end; writef(RUN .. "/ipdom.json", json.stringify(m)) end
     if not ONESHOT and I.q.floor then pcall(GP.prsave, DATA .. "/geoprobe.txt") end
     Q.stop()   -- rows still pending: one last batch for every sink, senders started
+    pcall(PE.stop)   -- no hello from a collector that is not running
     pcall(ST.snapshot, now(), true)
     sys.remove(PIDF)
     if SETUPD.restart_wanted then restart_self() end   -- "Run setup again" finished: start over with the new settings
     break
   end
   if viewing() then sleep(TICK)
-  else for _ = 1, IDLE do sleep(1); if viewing() then break end end end  -- wake within 1 s when someone opens it
+  else for _ = 1, IDLE do sleep(1); pcall(PE.pump, now()); if viewing() then break end end end  -- wake within 1 s when someone opens it; another lookout's question is answered within that second too
 end

@@ -332,8 +332,11 @@ function menuItems(kind) {
 }
 document.addEventListener('click', e => {
   const t = e.target; if (!t.closest) return;
-  const b = t.closest('.view.nv [data-menu]');
+  const b = t.closest('.view.nv [data-menu], .top [data-menu]');   // .top: the lookout switcher in the header (app.js drawBrand)
   if (!b) {
+    // a row that is a link (the lookout switcher) opens it the browser's own way, in this tab or,
+    // with a modifier key, in another; the row of the page already open only closes the menu
+    const a = t.closest('#xmenu a[href]'); if (a) { if (a.hasAttribute('aria-current')) { e.preventDefault(); closeMenu(true); } else closeMenu(); return; }
     const it = t.closest('#xmenu button'); if (it && !it.disabled) { const f = menu._items[+it.dataset.i]; closeMenu(true); f && f.go(); return; }
     if (!t.closest('#xmenu')) closeMenu();
     if (t.closest('#insCmp')) { const on = $('insDraft').classList.toggle('on'), c = $('insCmp'); c.setAttribute('aria-expanded', on); c.closest('.g2').classList.toggle('open', on); c.textContent = on ? 'Hide complaint' : `Write complaint to ${ispTo()}`; }
@@ -343,17 +346,31 @@ document.addEventListener('click', e => {
   if (menuFor === b) return closeMenu();
   closeMenu(); menuFor = b; b.setAttribute('aria-expanded', 'true');
   const items = menu._items = menuItems(b.dataset.menu), sel = items.some(x => 'on' in x);
-  menu.innerHTML = items.map((x, i) => `<button role="${sel ? 'menuitemradio' : 'menuitem'}" ${sel ? `aria-checked="${!!x.on}"` : ''} class="${x.on ? 'on' : ''}" data-i="${i}"${x.off ? ' disabled aria-disabled="true"' : ''}>${x.ic ? `<span class="mic">${x.ic}</span>` : ''}<span>${esc(x.t)}${x.sub ? `<small>${esc(x.sub)}</small>` : ''}</span>${sel ? CK : ''}</button>`).join('');
-  menu.classList.add('on');
-  const r = b.getBoundingClientRect(), w = menu.offsetWidth;
-  menu.style.top = (r.bottom + scrollY + 6) + 'px'; menu.style.left = Math.max(8, Math.min(r.left + scrollX, (document.documentElement.clientWidth || innerWidth) - w - 8)) + 'px';
-  if (e.detail === 0) (menu.querySelector('button.on:not([disabled])') || menu.querySelector('button:not([disabled])')).focus();   // opened from the keyboard
+  // an item with href is a link (the lookout switcher): a menuitem that opens another page, its
+  // title on up to two lines with the whole of it in the tooltip, and a third line for a state
+  menu.innerHTML = items.map((x, i) => x.href
+    ? `<a role="menuitem" href="${esc(x.href)}" class="${x.on ? 'on' : ''}${x.quiet ? ' quiet' : ''}" data-i="${i}" title="${esc(x.t)}"${x.on ? ' aria-current="page"' : ''}>${x.ic ? `<span class="mic">${x.ic}</span>` : ''}<span><span class="mt">${esc(x.t)}</span>${x.sub ? `<small>${esc(x.sub)}</small>` : ''}${x.note ? `<small class="mst">${esc(x.note)}</small>` : ''}</span>${sel ? CK : ''}</a>`
+    : `<button role="${sel ? 'menuitemradio' : 'menuitem'}" ${sel ? `aria-checked="${!!x.on}"` : ''} class="${x.on ? 'on' : ''}" data-i="${i}"${x.off ? ' disabled aria-disabled="true"' : ''}>${x.ic ? `<span class="mic">${x.ic}</span>` : ''}<span>${esc(x.t)}${x.sub ? `<small>${esc(x.sub)}</small>` : ''}</span>${sel ? CK : ''}</button>`).join('');
+  menu.dataset.kind = b.dataset.menu; menu.style.maxHeight = ''; menu.scrollTop = 0; menu.classList.add('on');   // data-kind: a menu may be styled by what it lists (design.css: nodes)
+  // a list longer than the menu ends half way through a row, so it is plain there is more below
+  if (menu.scrollHeight > menu.clientHeight + 1) {
+    const rows = [...menu.children], h = menu.clientHeight;
+    let k = 0; while (k + 1 < rows.length && rows[k + 1].offsetTop + rows[k + 1].offsetHeight <= h) k++;
+    const cut = rows[k + 1] && rows[k + 1].offsetTop + rows[k + 1].offsetHeight / 2 <= h ? rows[k + 1] : rows[k];
+    menu.style.maxHeight = Math.round(cut.offsetTop + cut.offsetHeight / 2) + 'px';
+  }
+  // under the button: from its left edge, or (a button in the right half of the screen) to its right edge
+  const r = b.getBoundingClientRect(), w = menu.offsetWidth, vw = document.documentElement.clientWidth || innerWidth;
+  const x = r.left + r.width / 2 > vw / 2 && r.right - w >= 8 ? r.right - w : r.left;
+  menu.style.top = (r.bottom + scrollY + 6) + 'px'; menu.style.left = Math.max(8, Math.min(x + scrollX, vw - w - 8)) + 'px';
+  if (e.detail === 0) (menu.querySelector('.on:not([disabled])') || menu.querySelector('button:not([disabled]), a[href]')).focus();   // opened from the keyboard
 });
 document.addEventListener('keydown', e => {
   if (!menu.classList.contains('on')) return;
   if (e.key === 'Escape') { e.preventDefault(); return closeMenu(true); }
-  if (e.key === 'ArrowDown' || e.key === 'ArrowUp') { e.preventDefault(); const bs = [...menu.querySelectorAll('button:not([disabled])')], i = bs.indexOf(document.activeElement);
-    bs[(i + (e.key === 'ArrowDown' ? 1 : -1) + bs.length) % bs.length].focus(); }
+  const bs = [...menu.querySelectorAll('button:not([disabled]), a[href]')], i = bs.indexOf(document.activeElement);
+  const to = e.key === 'ArrowDown' ? (i + 1) % bs.length : e.key === 'ArrowUp' ? (i - 1 + bs.length) % bs.length : e.key === 'Home' ? 0 : e.key === 'End' ? bs.length - 1 : -1;
+  if (to >= 0 && bs.length) { e.preventDefault(); bs[to].focus(); bs[to].scrollIntoView({ block: 'nearest' }); }
   if (e.key === 'Tab') closeMenu();
 });
 

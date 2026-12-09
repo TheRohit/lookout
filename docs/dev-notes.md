@@ -37,6 +37,7 @@ Everything is Lua 5.1 under `router/`. `lookoutd.lua` adds `<its dir>/lib/?.lua`
 | `edge.lua` | The HTTP edge: `request(getenv, read) -> req { method, route, name, q, body, cookie, secure, auth, remote_addr }`, `serve(req, routes) -> res { status, json, ctype, cookies[], headers, raw }`, `render`/`parts`/`cgi`. One body limit (`MAX_BODY` 16 KB, 413 above it, never a silent `{}`), the cross-site rule (POST needs `X-Lookout: 1` or a JSON content type), `same(a, b)` (constant time; the only copy), `cookie(name, value, age, secure)`. |
 | `httpd.lua` | `tcpsvd` per-connection handler (vendor installs only). Talks to the socket with nixio (a standalone program); builds the request with `edge.request` and sends `edge.parts(res)`, every `Set-Cookie` included. |
 | `probe.lua` | One-shot HTTP probe for the data map (`geoprobe.lua` starts it in the background). Standalone, nixio. |
+| `hello-ask.lua` | `lua hello-ask.lua <ipv4> <port> [<port>]`: one `GET /api/x?op=hello` per port, 2 s to connect and 2 s to answer, prints the port and at most 1024 bytes of a 200 answer's body, exit 0; anything else (a redirect too) exit 2. `peers.lua` starts it in the background on an access point whose main router does not answer on UDP. Standalone, nixio. |
 | `cli.lua` | The `lookout` command (`/usr/bin/lookout` wraps it on a package; `./lookout` in the generic tarball). Public: `status doctor setup [--show-token\|--reset] geo update logs config key url oneshot version`; internal for the init script and `start.sh`: `_listen` (uhttpd `-p` addresses from `server.listen`), `_get <sec>.<opt>`, `_init-token`, `_uninstall`. Settings through `settings.lua` (`lookout config get|set|list`). Setup code: `/etc/lookout/setup-token` (UCI) or `<data_dir>/setup-token` (tarball), 128-bit hex, mode 600. |
 | `adblock.sh`, `turso-send.sh` | Helpers. Paths from `LOOKOUT_BASE` / `LOOKOUT_DATA` / `LOOKOUT_RUN` (`runtime.scriptenv`, passed when they are not the defaults). |
 
@@ -527,6 +528,161 @@ crash_ramoops crash_p:records() -> { { name, path, ts, kind, text } }
   - A device that holds its address but does not answer a ping there twice (asleep through
     both sweeps) shows without an address until it is found again.
 
+### Other lookouts (`peers.lua`, round 2 of several nodes)
+
+Round 1 was the access-point mode above. This round lets the lookouts of one home find each
+other and link to each other. Nothing is shared and nobody is trusted yet; pairing and merging
+come later and can sit on top (the id below is the handle to pair with).
+
+- **The id.** `ident.node_id(cfg)`: 16 hex digits from `/proc/sys/kernel/random/uuid`, written
+  once to `node-id` beside `router-id` (`/etc/lookout/node-id` on a package, which the upgrade
+  keep list covers; `<data_dir>/node-id` on a tarball). Not `router_id`: that one is the cloud
+  label, a profile pins it (every Airtel box is `airtel`) and the owner may type anything into
+  it. Not derived from a MAC or serial, so it says nothing about the box. It is not a secret
+  and proves nothing: a device can repeat it. A node that hears its own id from another
+  address (a backup restored onto a second box) makes itself a new one (`node_id(cfg, true)`),
+  once a run, and logs `lookout: peers: <ip> gives this node's id ...`; that answer is not listed.
+- **Hello.** `{ lookout = 1, id, name, model, mode = "router"|"ap", port, path }`, the
+  same over both ways of asking. No version (it told a stranger which bugs to try); a
+  `version` an older node still sends is ignored. `name` is the host name, cleaned by `make_hello`; `port` is
+  `server.port` (`cfg.server_port`, new in `config.lua`).
+  - HTTP: `GET /api/x?op=hello`, auth `open`, GET only, no arguments read. `api.lua` serves
+    `<run>/hello.json` (`{ hello, nets = { { ip, bits } } }`, written by the collector) through
+    `peers.answer`: only to a caller whose address is inside one of `nets` (the LAN segments)
+    and whose Host header is one of `nets`' own addresses, as an IPv4 literal (with or without
+    a port; a page elsewhere that points a name of its own at this box gets nothing), only
+    while the file's age is 0 to `HELLO_AGE` (300 s; the collector rewrites it every minute; a
+    negative age is a file dated by a clock since set back), fields copied one by one.
+    `hello-ask.lua` sends `Host: <address asked>:<port>`. `httpd.lua` (busybox tcpsvd sets no
+    `TCPREMOTEIP`) looks the caller's address up in `/proc/net/tcp` for `op` exactly `state`,
+    `wifi` or `hello` (the query's `op=` value, read like `req.q`), and passes `HTTP_HOST`. Everyone else gets `404 { error = "not found" }`: the
+    same answer for "off", "collector stopped" and "not on the LAN", so a remote-access tunnel
+    (its requests arrive from 127.0.0.1) never sees it. Asking does not touch `<run>/viewer`.
+  - UDP port 28561 (`peers.PORT`), below.
+- **Finding.** Three datagrams, each exactly 512 bytes (space padded, so an answer is never
+  larger than the question): `announce` (broadcast; believed for nothing, it only makes the
+  listeners ask), `ask <nonce>` (to one address), `here <nonce>` + the hello (to the asker).
+  A node is listed only after it answered an ask sent to its own address with that ask's
+  nonce (60 s), so a forged sender address lists nothing. Replies go to port 28561, never to
+  the sender's port.
+  - Sockets: one per LAN segment, `SO_BINDTODEVICE` to its interface and bound to
+    `0.0.0.0:28561`. A segment is the same one only while its interface is: name, address,
+    prefix and ifindex (`/sys/class/net/<if>/ifindex`), so a bridge removed and made again
+    under the same name gets new sockets at the next 30 s look. A send that fails marks the
+    sockets broken and they are opened again on a following tick (at most every `REOPEN`, 5 s). Checked in both test images: nixio has `bindtodevice` and `broadcast`
+    (`setopt` raises on a name it does not know, hence the `pcall`). Where tying fails the
+    module binds the segment's own address and a second socket on the subnet broadcast address
+    (hears announcements); that path is unit-tested, not seen on a real box.
+  - Which segments (`lan_segments`): `role == "lan"` with a private IPv4 address and a prefix
+    of /8 to /30, at most 4. On an access point the segment that holds the main router also
+    counts (a management VLAN in a zone called anything), unless its role is `guest` or `vpn`.
+    Without a topology (a profile names the interfaces): `cfg.lan` with `cfg.lan_ip` and
+    `cfg.lan_mask`. Never a guest segment, a tunnel, another zone or the WAN. Looked at again
+    every 30 s through a function, so `NP:topology()` is not called for it each cycle, and not
+    at all where the net probe has no `read_topology` (`net_proc` runs `ifconfig` per call).
+  - Cadence: an announcement 5 s after the sockets open, then every 120 s while a peer
+    answers, else 30, 60, 120, 300, 600 and then every 900 s. Known peers are asked again when
+    their last answer is older than 100 s; quiet ones every 10 minutes.
+  - An access point asks its gateway (`topo.uplink.gateway` or `cfg.gateway`) with every
+    announcement, when the gateway is a host of one of its LAN segments (a main router reached
+    through a guest network is never asked, by UDP or HTTP). While that gets no UDP answer it starts `hello-ask.lua` in the background:
+    first after 20 s, then 120 s, 600 s and hourly while it fails, every 300 s while HTTP is
+    the only way that works. One helper at a time; one that has not finished in 30 s is given
+    up on. Ports tried: this node's own `server.port`, then 8080. The answer comes back in
+    `<run>/hello.asked` (read only when it is at most `MAX_HELLO + 16` bytes, then removed).
+  - `tick(t, topo)` runs once a cycle; `pump(t)` (receive and answer only) runs every second
+    of the idle wait in `lookoutd`, so a question is answered within about a second even with
+    no dashboard open. At most `READS` (24) datagrams are read per socket per call; the rest
+    wait in the kernel's buffer or are dropped there.
+- **What is kept.** `st.peers`, keyed by the address that answered, in memory only: at most 16.
+  When full, a newcomer replaces the entry not heard for longest, but only one that is quiet
+  (10 minutes) and not the main router; the main router itself always gets a place (the entry
+  not heard for longest makes room, quiet or not). Dropped after a day without an answer.
+  `list(t)` never makes one entry of two addresses that both answer with one id: both are
+  listed, each `same_id`, and the page shows each one's address (folding them let a device
+  repeating the main router's id stand in for it). A quiet entry gives way to one answering
+  with its id (the node moved); among quiet ones the last heard is kept; the main router's
+  entry is always kept. Sorted: the main router, the ones answering, the quiet ones.
+- **The clock.** A clock set back (NTP fixing one that ran ahead) moves every time kept back
+  by as much (`clock(t)`, run by `tick` and `pump`): peers' times, pending asks, the rate
+  windows, the announcement and HTTP schedules; the hello file is written again at once. A
+  clock that moves on a lot is time passing.
+  After a restart the list is empty; a peer comes back when it next announces or asks (120 s
+  at most).
+- **The link** is built here: `http://<address the answer came from>:<port><path>`. The address
+  is inside a LAN segment by construction and must be a private one (`url` refuses others); `port` is an integer 1 to 65535; `path` matches
+  `^/[%w%-%._~/]*$`, at most 64, no `//`, no `..`. Over HTTP the port is the one that
+  answered, not the one claimed. `model.js` checks the same shape again (and that the address
+  is a private one) before it puts the link in the page.
+- **State.** `doc.lookouts` (`normalize.build` copies `x.lookouts`): see docs/schema.md. Absent
+  when off, and in replay and one-shot runs, so the golden files are unchanged.
+- **The page.** The header shows this box's one name (`hostname`, else the model) alone or not;
+  with others found it is a button (`title` "Switch dashboard") opening a menu of links
+  (`<a role="menuitem" href>`, same tab), this box first, then the main router, the others
+  by name in number order, the quiet ones last; each row: name (two lines at most, the whole
+  in `title`), then role · model · address, and "Not answering · last seen …" when quiet.
+  Settings › Other lookouts lists six (then "Show all N") with "Open ↗" links in a new tab;
+  it and its index entry are absent when nothing was found or finding is off. Links (and the
+  header menu) only when the page itself was opened by a private IPv4 address
+  (`LOOKOUT_MODEL.peerHome(location.hostname)`); elsewhere (a tunnel, a name) the list says in
+  one sentence to open the dashboard by its local address. The sign-in box asks `op=hello`
+  and names the box when it answers. Mock: `--nodes=N`, `--names=dup|long`, `--same-id`,
+  `--no-discovery`; the links show only when the mock page is opened at a private address (a
+  forward proxy that sends `http://192.168.x.y:<port>/` to 127.0.0.1 does it).
+- **Off.** `option discovery '0'` in `config lookout` (any value but `1`, `on`, `yes`, `true` or
+  `enabled` is off; not set is on): no socket, no helper, `hello.json`
+  removed at start, `op=hello` answers 404, `lookouts` absent, no `node-id` is made. A clean
+  stop (`<run>/stop`) removes `hello.json` too; a killed collector's hello is answered for up
+  to 300 s more.
+- **What a peer can do** (everything it sends is untrusted; `tests/unit/peers_test.lua`):
+  - `check_hello` refuses the whole hello on any field of the wrong type, length or alphabet:
+    control characters, `<`, `>`, `"`, backtick, backslash, C1 controls, characters that cannot
+    be seen or that reorder the line (U+00AD, U+061C, U+200B..F, U+2028..E, U+2060..F, U+FEFF),
+    a space at either end, and broken UTF-8 in `name`/`model`; `model.js` refuses the same.
+    Unknown fields are ignored and never passed on. Spaces are trimmed a byte at a time
+    (`trim`, and `decode`'s padding): a pattern like `" +$"` costs seconds on a crafted datagram.
+  - Addresses: one spelling only (`ip4n` refuses a leading zero: `010` is 8 to some readers),
+    and the link is written out again from the parsed number, never copied.
+  - Nothing a peer sends reaches a command line: `ask_cmd` takes the gateway address from this
+    node's route table (must parse as IPv4), numeric ports and this node's own paths, and
+    returns nil for anything else. No HTTP request is ever made because of a datagram.
+  - Traffic: a received datagram causes at most two (the answer and an ask back), all 512
+    bytes. One answer per source per 5 s; caused by hosts that are not known live peers: 8
+    asks and 8 answers per 10 s, counted apart (a crowd asking cannot stop this node asking,
+    and the other way round). At most 16 asks pending, one place kept for the main router;
+    when the other 15 are full the oldest gives way, so addresses that announce and never
+    answer cannot keep a real node from being asked. Sources outside the socket's subnet, the subnet's
+    network and broadcast addresses (an answer there would reach every host) and this
+    node's own addresses are dropped before anything else.
+  - Memory: 16 peers, 16 pending asks, `replied` entries expire after 60 s (bounded by the
+    rate limit). Nothing is written to flash; `hello.json` and `hello.asked` live in `<run>`.
+- **Real backend check** (four `lookout-test` containers booted with procd, netifd and fw4 on
+  two Docker networks: a router with a LAN bridge and a guest bridge, two access points on the
+  LAN (25.12.6 and 24.10.4), one lookout on the guest network; the generic tarball installed
+  in each): all three LAN nodes listed each other within seconds, the access points with the
+  router as `gateway`; the router's `nets` held only the LAN; the guest-side node found
+  nobody and was not listed; with the guest zone's input opened it could load the router's
+  sign-in page but `op=hello` answered 404, and its datagrams to the router's guest and LAN
+  addresses were neither counted nor answered (the socket is tied to `br-lan`); a flood of
+  6,000 datagrams from one LAN host produced 2; with `nft insert rule inet fw4 input udp
+  dport 28561 drop` on the router the access points listed it after about 21 s through the
+  HTTP helper, and the router listed nobody; `option discovery '0'` and a clean stop both
+  gave 404 and no socket.
+- **Not determined / not verified.**
+  - Vendor firmware (Airtel): its fixtures hold no firewall rules, so whether its LAN lets UDP
+    port 28561 in is unknown. If it does not, the direct ask is what is left: an access point
+    still finds that main router over HTTP, the router does not list the access points (the
+    HTTP hello is read-only by design; there is no unauthenticated way to tell a node
+    anything). Whether its busybox/nixio build has `SO_BINDTODEVICE` is also unseen; the
+    fallback bind covers it.
+  - Stock OpenWrt hardware: not run on a real router. The default `lan` zone accepts input, so
+    the port should be reachable; a LAN zone set to `input REJECT` needs a rule for it.
+  - Wi-Fi client isolation or a switch that filters broadcast between access points stops the
+    announcements; the access point's direct ask to its gateway still works.
+  - IPv4 only. A LAN segment with a public address is skipped.
+  - A box whose LAN is named in `config interface` but has no netifd and no profile gets no
+    `cfg.lan_ip` (an older gap in `config.load`), so nothing is announced there.
+
 ### `sys.lua` additions
 
 `sys.statvfs(p) -> { total, used, free }` bytes (`free` = available to non-root). In replay it
@@ -621,7 +777,7 @@ parses `cmd/df_-k_<path>`. `M.own` now defaults to `{}`, so `sys` works before `
 | `store.lua` | Storage mode (`storage.storage_mode`: `auto` \| `flash` \| `usb` \| `ram`), the USB guard, the write budget, retention. See below. |
 | `analytics/geo.lua` | `geo.bin` is no longer read into memory: `geoinit` reads the header and keeps the file open, lookups binary-search with seek + read through a 64 × 4 KB page cache (plus a 4096-entry answer cache). `sethome(wan)` sets `wan.home_cc`. `lookout geo update` writes `<run>/geo.reload` and the collector reopens the file; `lookout geo status` shows which file is used. |
 | `sync/libsql.lua` | Hrana over HTTP (`POST /v2/pipeline`): `https://` through `openssl s_client` like `turso-send.sh` (request in a mode-600 file, never the token on a command line; `-verify_hostname` so the certificate must name the host; the URL's port goes to `-connect` and `Host:`; `sys.run_for` kills it after `TIMEOUT_S`, 30 s, without a `timeout` binary), `http://` through `sys.http`. Layout inspection, the upgrade plan, the transactional batch, queue conversion. |
-| `ident.lua` | `router_id`: config, else `/etc/lookout/router-id` (package) or `<data>/router-id`, else 8 random hex digits written there. The Airtel profile pins `airtel`. |
+| `ident.lua` | `router_id`: config, else `/etc/lookout/router-id` (package) or `<data>/router-id`, else 8 random hex digits written there. The Airtel profile pins `airtel`. `node_id(cfg)`: 16 random hex digits in `node-id` next to it, made once; what a node calls itself toward other lookouts (see "Other lookouts"). |
 
 Config (`config.lua`, UCI section in brackets): `[dns] source` (`dnsmasq`/`adguard`/`none`),
 `adguard_url`, `adguard_user`, `adguard_pass_file`; `[adblock] engine` (`hosts`/`adguard`);
@@ -1296,6 +1452,7 @@ router").
 | `redact_test.lua` | `dev/redact-fixture.lua` on a synthetic raw capture with every MAC/DUID/IP/SSID/host-name spelling, and `dev/check-redaction.lua` finding a planted leak without printing it. |
 | `sources_test.lua` | Phase 8: AdGuard time parsing, events, filtering status; `dns_adguard` / `adblock_adguard` / `flows_nlbwmon` detect and use in replay on `generic/jio-adguard`; `caps.select` choices; coverage windows; `doctor.coverage` + `caps.flow_bytes`; `store.lua` mounts, modes, retention, budget, USB loss and return, RAM snapshots; the seek-based geo lookup against a full scan on a random `geo.bin`, `sethome`. |
 | `turso_test.lua` | Layout 2: `plan`, `batch`, `convert_stmt`, the queue's layout 1/2 output; against `dev/libsql-standin.py` (skipped without it): `lookout sync test|upgrade` migration, rollback, consent, empty database, queued batches. |
+| `peers_test.lua` | Other lookouts: `check_hello`/`parse_hello` accept and refuse, the 512-byte datagrams, `lan_segments` (never guest, VPN, another zone or the WAN), remember/forget/evict, a simulated LAN of fake sockets (a router and an access point find each other; nothing sent or heard on a guest network; forged senders, wrong and old nonces, floods), the HTTP fallback's back-off, `ask_cmd`, `option discovery '0'`, `node_id`, `op=hello` through `api.lua` as CGI, and `hello-ask.lua` against a real socket (redirect, long answer, silent server); one id at two addresses, invisible and reordering characters, the Host check, one spelling of an address, pending asks that never answer, the two rate budgets, a new ifindex and a failed send, the clock set back, this node's own id heard elsewhere. `httpd_test.lua` runs `op=hello` behind a tcpsvd-like listener (no `TCPREMOTEIP`). |
 
 Package build and install tests are outside `tests/run.lua` (they need the SDK images and procd): `dev/build-packages.sh` then `dev/smoke-packages.sh --tarball`. The tarball smoke runs twice per image, the second time (`smoke-tarball.sh <tgz> airtel-path`) with every lookout script on the Airtel-like PATH: no uhttpd, so it takes the tcpsvd + `httpd.lua` path, with `dev/openwrt-test/tcpsvd-shim.lua` standing in for busybox tcpsvd (the images lack it). Without packages built, run the tarball half by hand: `./build.sh generic-tarball`, then `docker run --rm --init -v "$PWD":/src:ro lookout-test:25.12.6 sh /src/dev/openwrt-test/smoke-tarball.sh /src/dist/lookout.tgz airtel-path`.
 
