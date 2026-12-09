@@ -3,6 +3,12 @@
 All notable changes to lookout. Versions follow `packaging/VERSION`; the packages are
 `<version>-r<release>`.
 
+## 0.9.5
+
+- Wi-Fi: link speeds on OpenWrt 24.10 and 25.12 were 100 times too high
+- Remote access: a sign-in key accepted mid-check no longer counts as refused
+- Public demo on sample data; a favicon for the dashboard
+
 ## 0.9.4
 
 - Smoke tests read whole process lines; page names checked against SLUG
