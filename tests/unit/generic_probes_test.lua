@@ -220,6 +220,19 @@ T.test("wifi_hostapd: get_clients (rates kbit/s -> bit/s, MLO links)", function(
   T.same(WH.bss_objects("dhcp\nhostapd\nhostapd.phy1-ap0\nhostapd.phy0-ap0\nhostapd.wlan1\nnetwork\n"), { "phy0-ap0", "phy1-ap0", "wlan1" })
 end)
 
+T.test("wifi_hostapd: get_clients rates in 10 bit/s (hostapd on OpenWrt 24.10 / 25.12)", function()
+  -- an Archer C6 v2 on 25.12.6: iwinfo said RX 260.0 / TX 263.3 MBit/s for this station
+  local c = WH.parse_clients({ clients = {
+    ["02:00:5e:20:00:31"] = { vht = true, rate = { rx = 26000000, tx = 26330000 }, signal = -61 },
+    ["02:00:5e:20:00:32"] = { ht = true, rate = { rx = 65000, tx = 72200 }, signal = -70 } } })
+  T.eq(c["02:00:5e:20:00:31"].rx_rate, 260000000); T.eq(c["02:00:5e:20:00:31"].tx_rate, 263300000)
+  T.eq(c["02:00:5e:20:00:32"].tx_rate, 722000, "the same answer: the same unit")
+  -- kbit/s builds (vendor firmware, older OpenWrt): unchanged
+  T.eq(WH.parse_clients({ clients = { ["02:00:5e:20:00:33"] = { rate = { rx = 720600, tx = 864800 } } } })["02:00:5e:20:00:33"].tx_rate, 864800000)
+  T.eq(WH.rate_scale({}), 1000)
+  T.eq(WH.rate_scale({ x = { links = { { rate = { tx = 57647000 } } } } }), 10, "a link's rate counts too")
+end)
+
 T.test("wifi_hostapd: radios and stations on the Jio fixture (two SSIDs on radio1)", function()
   replay(G .. "jio-pppoe", function()
     local s, why = WH.detect(); T.eq(s, 85); T.eq(why, "3 hostapd BSS on ubus")
