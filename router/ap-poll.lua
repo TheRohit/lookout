@@ -4,8 +4,13 @@
 -- and reads what it writes):
 --   lua ap-poll.lua <job.json>
 -- job = { run, pass_dir?, deadline_s?, session_timeout?,
---         aps = { { id, addr, port?, mac, dev?, user? } },  the access points due this round (at most MAX_APS);
---                                                           dev: the interface they are on (br-lan)
+--         aps = { { id, addr, port?, mac, dev?, user?, via?, cursor?, dash? } },  the access points due this round (at most MAX_APS);
+--                                                           dev: the interface they are on (br-lan);
+--                                                           via "lookout": lookout runs there as a feeder
+--                                                           (lib/lookout/feedc.lua: one GET op=feed with the
+--                                                           token as a bearer, from ap-<id>.token), else its ubus API
+--                                                           (aps.lua); cursor { boot, seq }: the events the collector
+--                                                           has taken (feedc.lua); dash: this router's dashboard port
 --         neigh = { [addr] = mac },                         this router's leases and neighbours, now
 --         arp_file?, clock_file? }                          tests only: read instead of /proc/net/arp, /proc/uptime
 -- For each access point it writes <run>/ap/<id>.json (the radio facts document, aps.lua, with id
@@ -20,7 +25,7 @@
 -- /proc/uptime, which a wall-clock step does not move. HTTP/1.0 (the web server closes after
 -- each answer); an answer is cut off at aps.MAX_ANSWER while it is read, and memory is given
 -- back after each one.
--- The password is read from <pass_dir>/ap-<id>.pass only when a sign-in is needed, and only
+-- The password is read from <pass_dir>/ap-<id>.pass (a feeder's token: ap-<id>.token) only when a sign-in is needed, and only
 -- from a regular file (not a link) that root owns and only root can read (mode 600 or 400); it
 -- goes nowhere but the request body; this never prints it or the session.
 -- Before every connection that carries the password or the session, the address must still
@@ -36,6 +41,7 @@ local nixio = require "nixio"
 local fs = require "nixio.fs"
 local jsonc = require "luci.jsonc"
 local A = require "lookout.aps"
+local FC = require "lookout.feedc"
 
 local CONNECT, PER_AP, LIMIT, MAX_APS = 2, 6, 10, 8
 local MAX_READ = A.MAX_ANSWER + 8192   -- the answer and its head
@@ -102,8 +108,9 @@ if timeout then timeout = math.max(1, math.min(math.floor(timeout), 86400)) end
 
 -- the password, only when a sign-in needs it: one line, from a regular file (not a link) that
 -- root owns and only root can read; the file opened is the one checked (same device and inode)
-local function password(id)
-  local p = pass_dir .. "/ap-" .. id .. ".pass"
+-- (ext: ".pass", the device-list sign-in's password; ".token", lookout's pairing token there)
+local function password(id, ext)
+  local p = pass_dir .. "/ap-" .. id .. (ext or ".pass")
   local st = fs.lstat(p)
   if type(st) ~= "table" or st.type ~= "reg" or st.uid ~= 0 or (st.modedec ~= 600 and st.modedec ~= 400) then return nil end
   local f = nixio.open(p, "r")
@@ -123,11 +130,15 @@ for _, ap in ipairs(job.aps) do
   if type(ap) == "table" and id_ok(ap.id) and ip_ok(ap.addr) and port and port >= 1 and port <= 65535 and port == math.floor(port) then
     local cache = jsonc.parse(readf(outdir .. "/" .. ap.id .. ".session", 65536) or "")
     local id = ap.id
-    list[#list + 1] = {
-      ap = ap, port = port, ends = t0 + PER_AP, dev = A.ifname_ok(ap.dev) and ap.dev or nil,
+    local conv
+    if ap.via == "lookout" then
+      conv = FC.poll({ cache = cache, mac = ap.mac, addr = ap.addr, password = function() return password(id, ".token") end,
+                       cursor = ap.cursor, dash = ap.dash })
+    else
       conv = A.poll({ cache = cache, mac = ap.mac, addr = ap.addr, user = type(ap.user) == "string" and ap.user or nil,
-                      timeout = timeout, password = function() return password(id) end }),
-    }
+                      timeout = timeout, password = function() return password(id) end })
+    end
+    list[#list + 1] = { ap = ap, port = port, ends = t0 + PER_AP, dev = A.ifname_ok(ap.dev) and ap.dev or nil, conv = conv }
   end
 end
 
@@ -147,7 +158,8 @@ end
 local function start(st)
   local body, signed = st.conv:request()
   if not body then st.done = true; return end
-  st.out = A.http_request(st.ap.addr, st.port, body)
+  -- (a feeder's request carries its token as a bearer: built by its conversation)
+  st.out = st.conv.wire and st.conv:wire(st.ap.addr, st.port) or A.http_request(st.ap.addr, st.port, body)
   st.signed, st.checked, st.sent, st.buf, st.started = signed, false, 0, {}, now()
   st.got = 0
   local s = nixio.socket("inet", "stream")
@@ -237,7 +249,7 @@ end
 for _, st in ipairs(list) do
   -- Stop or Remove ran while this round was out (the password file is gone): nothing is written
   -- for it, so its answer and session do not come back after they were deleted
-  if not fs.lstat(pass_dir .. "/ap-" .. st.ap.id .. ".pass") then
+  if not fs.lstat(pass_dir .. "/ap-" .. st.ap.id .. (st.ap.via == "lookout" and ".token" or ".pass")) then
     io.write(st.ap.id, " gone\n")
   else
     local doc, cache = st.conv:result()

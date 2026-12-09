@@ -16,7 +16,8 @@
 --       its MLD address: { { id, address, bssid, band } } with mld = our AP MLD address and assoc_link
 --       = the association link's id (OpenWrt main only; band from the BSSID of one of our BSS)
 --     wifi_p:station(mac) -> one entry, fresh;  wifi_p:kick(mac) -> true | nil, reason
---   pure (tests): parse_iw_stations(text) parse_iw_info(text) parse_survey(text) parse_clients(json)
+--   pure (tests): parse_iw_stations(text) parse_iw_info(text) parse_survey(text) parse_clients(json, ref, rel)
+--                 rate_scale(clients, ref, rel) fw_scale(rel) release_of(text)
 --     bss_objects(ubus_list_text) build_radios(wireless, statuses, iwinfo, surveys)
 local sys = require "lookout.sys"
 local U = require "lookout.probes.putil"
@@ -83,28 +84,76 @@ end
 
 -- hostapd's rate unit depends on its build: kbit/s on older and vendor builds, 10 bit/s on stock
 -- OpenWrt 23.05, 24.10 and 25.12 (driver_nl80211.c already turns the kernel's 100 kbit/s into kbit/s,
--- and OpenWrt's ubus.c multiplies by 100 again; an Archer C6 v2 on 25.12.6 sent 26330000 for
--- iwinfo's 263.3 MBit/s). No single station's link
--- reaches 12 Gbit/s, so one rate above 12000000 in an answer marks the whole answer as 10 bit/s.
--- -> the factor that turns this answer's rates into bit/s
+-- and OpenWrt's ubus.c multiplies by 100 again; an Archer C6 v2 on 25.12.6 sent tx 13000000 /
+-- rx 8670000 for iwinfo's 130.0 / 86.7 MBit/s). One unit per answer, decided in this order:
+--   1. iw / iwinfo list some of its stations with a rate (in their own unit): the ratio of theirs to
+--      hostapd's number, about 10 for 10 bit/s and about 1000 for kbit/s, decides for the whole
+--      answer, the stations they don't list too (theirs still win for the ones they list);
+--   2. the firmware: stock OpenWrt 23.05 or later, or a snapshot -> 10 bit/s; an older release or
+--      another distribution -> kbit/s (release: { distribution, version }, as `system board`
+--      gives it; release_of() reads /etc/openwrt_release the same way);
+--   3. only then the size: no station's link reaches 12 Gbit/s, so a number above 12000000 means
+--      10 bit/s (an answer whose stations are all under 120 Mbit/s, often on 2.4 GHz, looks like
+--      kbit/s here: why it comes last).
+-- -> the factor that turns this answer's rates into bit/s, and which rule decided (ref|fw|size)
 local RATE_10BPS = 12000000
-local function rate_scale(cl)
+local function by_ratio(cl, ref)
+  if type(ref) ~= "table" then return nil end
+  local v10, v1000 = 0, 0
+  for mac, c in pairs(cl) do
+    local m, r = U.mac(mac), type(c) == "table" and type(c.rate) == "table" and c.rate or nil
+    local w = m and r and type(ref[m]) == "table" and ref[m] or nil
+    if w then
+      for _, d in ipairs({ "rx", "tx" }) do
+        local raw, bps = tonumber(r[d]), tonumber(w[d .. "_rate"])
+        if raw and raw > 0 and bps and bps > 0 then
+          local q = bps / raw
+          if q > 3 and q < 30 then v10 = v10 + 1 elseif q > 300 and q < 3000 then v1000 = v1000 + 1 end
+        end
+      end
+    end
+  end
+  if v10 > v1000 then return 10 elseif v1000 > v10 then return 1000 end
+end
+function M.fw_scale(rel)
+  rel = type(rel) == "table" and rel or {}
+  local v, d = rel.version, rel.distribution
+  if type(v) ~= "string" then return nil end
+  if type(d) == "string" and d ~= "OpenWrt" then return 1000 end
+  if v:match("^SNAPSHOT") then return 10 end
+  local a, b = v:match("^(%d+)%.(%d+)")
+  a, b = tonumber(a), tonumber(b)
+  if not a then return nil end
+  return (a > 23 or (a == 23 and b >= 5)) and 10 or 1000
+end
+-- /etc/openwrt_release -> { distribution, version } (DISTRIB_ID, DISTRIB_RELEASE)
+function M.release_of(text)
+  text = type(text) == "string" and text or ""
+  return { distribution = text:match("DISTRIB_ID='([^']*)'"), version = text:match("DISTRIB_RELEASE='([^']*)'") }
+end
+local function rate_scale(cl, ref, rel)
+  local k = by_ratio(cl, ref)
+  if k then return k, "ref" end
+  k = M.fw_scale(rel)
+  if k then return k, "fw" end
   local function big(r) r = type(r) == "table" and r or {}; return (tonumber(r.rx) or 0) > RATE_10BPS or (tonumber(r.tx) or 0) > RATE_10BPS end
   for _, c in pairs(cl) do
     if type(c) == "table" then
-      if big(c.rate) then return 10 end
-      if type(c.links) == "table" then for _, l in pairs(c.links) do if type(l) == "table" and big(l.rate) then return 10 end end end
+      if big(c.rate) then return 10, "size" end
+      if type(c.links) == "table" then for _, l in pairs(c.links) do if type(l) == "table" and big(l.rate) then return 10, "size" end end end
     end
   end
-  return 1000
+  return 1000, "size"
 end
 M.rate_scale = rate_scale
 
--- `ubus call hostapd.<if> get_clients` -> { [mac] = {...} }
-function M.parse_clients(j)
+-- `ubus call hostapd.<if> get_clients` -> { [mac] = {...} }, the factor its rates were read with
+-- ref: iw's or iwinfo's stations on the same interface ({ [mac] = { rx_rate, tx_rate } } in bit/s);
+-- rel: the firmware's { distribution, version } (rate_scale above)
+function M.parse_clients(j, ref, rel)
   local out = {}
   local cl = type(j) == "table" and type(j.clients) == "table" and j.clients or {}
-  local k = rate_scale(cl)
+  local k = rate_scale(cl, ref, rel)
   for mac, c in pairs(cl) do
     local m = U.mac(mac)
     if m and type(c) == "table" then
@@ -143,7 +192,7 @@ function M.parse_clients(j)
       out[m] = e
     end
   end
-  return out
+  return out, k
 end
 
 -- `ubus list` -> sorted BSS interface names that have a hostapd.<ifname> object
@@ -270,10 +319,12 @@ function M.new(ctx)
     refresh(false)
     local out, bands = {}, {}
     for _, r in ipairs(self.rlist or {}) do for _, b in ipairs(r.bss) do if b.bssid then bands[b.bssid] = r.band end end end
+    -- the firmware's word on hostapd's rate unit (read once; it does not change while running)
+    self.rel = self.rel or M.release_of(sys.readf("/etc/openwrt_release"))
     for _, ifn in ipairs(self.objs) do
       local m = self.map[ifn] or {}
-      local hc = M.parse_clients(sys.ubus("hostapd." .. ifn, "get_clients"))
       local iw = M.parse_iw_stations(sys.sh("iw dev " .. ifn .. " station dump"))
+      local hc = M.parse_clients(sys.ubus("hostapd." .. ifn, "get_clients"), iw, self.rel)
       for mac, h in pairs(hc) do
         local e = U.copy(h)
         local w = iw[mac]

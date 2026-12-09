@@ -18,8 +18,9 @@ local function sim(o)
   o = o or {}
   local S = { sessions = {}, logins = 0, bodies = {}, password = o.password or "pw", acl = o.acl ~= false, n = 0 }
   local devices = o.devices or DEVICES.devices
+  local ASSOC = o.assoc or ASSOC
   local objs = {
-    system = function(fn) if fn == "info" then return 0, SYSINFO elseif fn == "board" then return 0, BOARD end end,
+    system = function(fn) if fn == "info" then return 0, SYSINFO elseif fn == "board" then return 0, o.board or BOARD end end,
   }
   local function has(d) for _, x in ipairs(devices) do if x == d then return true end end; return false end
   if o.iwinfo ~= false then
@@ -106,8 +107,9 @@ T.test("first poll: sign in, interfaces, their modes, the AP interfaces' station
   for _, b in ipairs(S.bodies) do T.ok(not b:find("hostapd.phy1-sta0", 1, true), "no hostapd call for a client interface") end
   -- the node
   T.same(doc.node, { hostname = "ExampleAP-attic", model = "Example AX3000", board = "example,ax3000",
-    firmware = "OpenWrt 24.10.4 r28959-29397011cc", uptime_s = 86400, load1 = 0.2, mem_total_bytes = 254000000,
-    mem_avail_bytes = 150000000, stations = 5 })
+    firmware = "OpenWrt 25.12.6 r32000-0123456789", uptime_s = 86400, load1 = 0.2, mem_total_bytes = 254000000,
+    mem_avail_bytes = 150000000, stations = 5, flash_total_kb = 9000, flash_avail_kb = 8000, target = "mediatek/filogic",
+    rootfs_type = "squashfs", os_version = "25.12.6" })
   -- radios by phy, the wifi probe's fields, channel busy from hostapd (0..255 -> %)
   T.eq(#doc.radios, 2)
   local r0, r1 = doc.radios[1], doc.radios[2]
@@ -138,6 +140,66 @@ T.test("first poll: sign in, interfaces, their modes, the AP interfaces' station
   T.near(a.seen_at, (5000 + 0.4) - 0.12, 1e-6)
   T.eq(a.assoc_id, 86400 + 0 - 3600, "AP uptime - connected_s (the detail batch came 0.2 s after system info)")
   T.eq(doc.up, 5000.4); T.eq(doc.t, 1796900000)
+end)
+
+-- stock OpenWrt 23.05 to 25.12: hostapd's rates in 10 bit/s (tests/fixtures/aps/README.md). iwinfo's
+-- (kbit/s on every build) win in the merge; a 2.4 GHz answer of slow stations only cannot be told
+-- from a kbit/s one by its numbers, so hostapd alone would be 100 times too high there.
+T.test("rates: stock 24.10/25.12 get_clients (10 bit/s) through the merge; iwinfo's rate wins", function()
+  local STOCK = fx("hostapd-get-clients-stock.json")
+  local assoc = copy(ASSOC)
+  for _, r in ipairs(assoc["phy1-ap0"].results) do
+    if r.mac == "02:00:5E:30:00:03" then r.rx.rate, r.tx.rate = 260000, 263300 end   -- iwinfo: 260.0 / 263.3 MBit/s
+  end
+  local doc = run(sim({ clients = { ["phy0-ap0"] = STOCK["phy0-ap0"], ["phy1-ap0"] = STOCK["phy1-ap0"] }, assoc = assoc }))
+  T.eq(doc.state, "ok")
+  local fast, slow = doc.stations["02:00:5e:30:00:03"], doc.stations["02:00:5e:30:00:01"]
+  T.eq(fast.tx_rate, 263300000, "263.3 Mbit/s"); T.eq(fast.rx_rate, 260000000)
+  T.eq(slow.tx_rate, 72200000, "72.2 Mbit/s: iwinfo's, not hostapd's guess"); T.eq(slow.rx_rate, 65000000)
+  T.eq(slow.src, "hostapd+iwinfo")
+  -- hostapd alone (no iwinfo plugin): the fast answer is still read right from its size
+  local h = run(sim({ iwinfo = false, clients = { ["phy1-ap0"] = STOCK["phy1-ap0"] } }))
+  T.eq(h.stations["02:00:5e:30:00:03"].tx_rate, 263300000)
+  -- the Archer's 2.4 GHz numbers (hostapd tx 13000000 / rx 8670000, iwinfo 130.0 / 86.7 MBit/s) with a station iwinfo
+  -- does not list, on firmware that says nothing: iwinfo's ratio gives the unit for both
+  local a24 = copy(ASSOC)
+  for _, r in ipairs(a24["phy0-ap0"].results) do if r.mac == "02:00:5E:30:00:01" then r.rx.rate, r.tx.rate = 86700, 130000 end end
+  local cl = copy(STOCK["phy0-ap0"])
+  cl.clients["02:00:5e:30:00:01"].rate = { rx = 8670000, tx = 13000000 }
+  cl.clients["02:00:5e:30:00:07"] = { authorized = true, ht = true, rate = { rx = 600000, tx = 7220000 }, signal = -70 }
+  local r24 = run(sim({ board = { model = "Vendor AP" }, clients = { ["phy0-ap0"] = cl }, assoc = a24 }))
+  T.eq(r24.stations["02:00:5e:30:00:01"].tx_rate, 130000000); T.eq(r24.stations["02:00:5e:30:00:01"].rx_rate, 86700000)
+  T.eq(r24.stations["02:00:5e:30:00:07"].tx_rate, 72200000, "hostapd only: 72.2 Mbit/s, not 7.2 Gbit/s")
+  -- no common station (phy1-ap1: iwinfo lists another one): the board's release (25.12.6) says 10 bit/s
+  T.eq(run(sim()).stations["02:00:5e:30:00:05"].tx_rate, 433300000)
+  -- a rate past 50 Gbit/s is a unit gone wrong: dropped
+  local c = copy(STOCK["phy1-ap0"]); c.clients["02:00:5e:30:00:03"].rate = { rx = 8667000000, tx = 8667000000 }
+  local bad = run(sim({ iwinfo = false, clients = { ["phy1-ap0"] = c } }))
+  T.eq(bad.stations["02:00:5e:30:00:03"].tx_rate, nil)
+end)
+
+-- whether lookout fits on an access point, from what its device list sign-in reads (system info's
+-- root: the writable overlay in KB; memory in bytes; board's release)
+local ARCHER = { flash_total_kb = 384, flash_avail_kb = 144, mem_total_bytes = 124 * 1048576, mem_avail_bytes = 70 * 1048576,
+                 target = "ath79/generic", rootfs_type = "squashfs", os_version = "25.12.6" }
+local NAND = { flash_total_kb = 98304, flash_avail_kb = 12 * 1024, mem_total_bytes = 256 * 1048576, mem_avail_bytes = 180 * 1048576,
+               target = "mediatek/filogic", rootfs_type = "ubifs", os_version = "24.10.4" }
+T.test("can_host: an 8 MB-flash Archer C6 v2 has no room; a 128 MB NAND box does; memory, release, unknown", function()
+  local n = A.parse_system({ uptime = 100, memory = { total = 130023424, available = 73400320 }, root = { total = 384, free = 144, used = 240, avail = 144 },
+                             tmp = { total = 61000, free = 60000 } },
+                           { model = "TP-Link Archer C6 v2", rootfs_type = "squashfs", release = { version = "25.12.6", target = "ath79/generic" } })
+  T.eq(n.flash_avail_kb, 144); T.eq(n.flash_total_kb, 384); T.eq(n.target, "ath79/generic"); T.eq(n.rootfs_type, "squashfs"); T.eq(n.os_version, "25.12.6")
+  T.same(A.can_host(n), { ok = false, code = "storage", why = "Not enough room for lookout: it needs about 2 MB of free storage and this one has 144 KB." })
+  T.same(A.can_host(ARCHER), A.can_host(n))
+  T.same(A.can_host(NAND), { ok = true, why = "Has room for lookout (12 MB free)." })
+  local low = copy(NAND); low.mem_avail_bytes = 9 * 1048576
+  T.same(A.can_host(low), { ok = false, code = "memory", why = "Not enough free memory for lookout: it needs about 16 MB and this one has 9 MB." })
+  local old = copy(NAND); old.os_version = "23.05.5"
+  T.same(A.can_host(old), { ok = false, code = "os", why = "lookout installs itself on OpenWrt 24.10 or newer; this one runs 23.05.5." })
+  T.eq(A.can_host(nil).ok, nil, "nothing known: the command checks"); T.eq(A.can_host({ os_version = "25.12.6" }).ok, nil)
+  -- hostile specs are dropped
+  local h = A.parse_system({ root = { total = -1, avail = "lots" } }, { rootfs_type = "squash fs;", release = { target = "../x", version = "1; reboot" } })
+  T.same({ h.flash_total_kb, h.flash_avail_kb, h.target, h.rootfs_type, h.os_version }, {})
 end)
 
 T.test("steady poll: one batch with the session kept; the same answer", function()
@@ -649,12 +711,14 @@ T.test("the cache is bound to the access point's MAC and address; forget removes
   -- forget
   local tmp = T.tmpdir()
   os.execute("mkdir -p " .. tmp .. "/run/ap " .. tmp .. "/pass")
-  for _, p in ipairs({ "/run/ap/attic.json", "/run/ap/attic.session", "/run/ap/attic.session.tmp", "/pass/ap-attic.pass", "/run/ap/other.json" }) do
+  for _, p in ipairs({ "/run/ap/attic.json", "/run/ap/attic.session", "/run/ap/attic.session.tmp", "/pass/ap-attic.pass", "/run/ap/other.json",
+                      "/pass/ap-attic.token", "/run/ap/attic.cursor", "/run/ap/attic.specs" }) do
     T.writef(tmp .. p, "x")
   end
   local gone = A.forget("attic", tmp .. "/run", tmp .. "/pass")
   table.sort(gone)
-  T.same(gone, { tmp .. "/pass/ap-attic.pass", tmp .. "/run/ap/attic.json", tmp .. "/run/ap/attic.session", tmp .. "/run/ap/attic.session.tmp" })
+  T.same(gone, { tmp .. "/pass/ap-attic.pass", tmp .. "/pass/ap-attic.token", tmp .. "/run/ap/attic.cursor", tmp .. "/run/ap/attic.json",
+                 tmp .. "/run/ap/attic.session", tmp .. "/run/ap/attic.session.tmp", tmp .. "/run/ap/attic.specs" })
   T.ok(T.readf(tmp .. "/run/ap/other.json"), "another access point's files stay")
   T.same(A.forget("attic", tmp .. "/run", tmp .. "/pass"), {})
   T.eq(A.forget("../attic", tmp .. "/run"), nil); T.eq(A.forget("attic", tmp .. "/../run"), nil); T.eq(A.forget("attic", "run"), nil)

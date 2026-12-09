@@ -18,6 +18,7 @@
 --        mac -> port), portmeta, port_rates (port -> { down, up } bit/s, ports with one MAC),
 --        lookouts (peers.list(): the other lookouts found; nil when finding them is off),
 --        lookouts_more (peers.more(): how many more answered than the list holds),
+--        feeding (an access point paired with its main router: { paired, router?, last? }),
 --        lookouts_unlisted (peers.unlisted(): the latest of those),
 --        lookouts_missing (peers.missing(): confirmed boxes not in the list),
 --        nodes (nodes.list(): this box, the access points named and the lookouts confirmed; nil when none)
@@ -428,6 +429,8 @@ function M.build(L, x)
   if uplink then doc.uplink = uplink end
   -- the other lookouts found on this network (peers.lua); absent when finding them is off
   if x.lookouts then doc.lookouts = x.lookouts end
+  -- an access point that shares its devices with its main router (feeder.lua): { paired, router?, last? }
+  if type(x.feeding) == "table" then doc.feeding = x.feeding end
   if x.lookouts and type(x.lookouts_more) == "number" and x.lookouts_more > 0 then doc.lookouts_more = x.lookouts_more end
   if x.lookouts and type(x.lookouts_unlisted) == "table" and #x.lookouts_unlisted > 0 then doc.lookouts_unlisted = x.lookouts_unlisted end
   if x.lookouts and type(x.lookouts_missing) == "table" and #x.lookouts_missing > 0 then doc.lookouts_missing = x.lookouts_missing end

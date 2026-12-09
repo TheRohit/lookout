@@ -99,6 +99,12 @@ def consents(v):
     if not isinstance(v, list) or len(v) > 16 or any(not isinstance(c, str) or len(c) > 40 or not re.fullmatch(r'[\w:\-]+', c) for c in v): return None, 'consents'
     return list(v), None
 
+def ap_via(v): return (v, None) if v in ('ubus', 'lookout') else (None, 'via')
+def ap_port(v): return (v, None) if isinstance(v, int) and not isinstance(v, bool) and 1 <= v <= 65535 else (None, 'port')
+def feed_code(v):
+    v = re.sub(r'\s', '', v).lower() if isinstance(v, str) else None
+    return (v, None) if v and re.fullmatch(r'[0-9a-f]{64}', v) else (None, 'code')
+
 # spool.lua ACTIONS, the dashboard's part ("?": optional)
 ACTIONS = {
     'block': {'mac': mac}, 'unblock': {'mac': mac}, 'rename': {'mac': mac, 'name?': name}, 'capture': {'mac': mac, 'ip?': ip4},
@@ -110,7 +116,8 @@ ACTIONS = {
     'chan_set': {'band': band, 'ch?': num, 'width?': num, 'restore?': boolean},
     'peer_confirm': {'id': peer_id, 'addr': ip4, 'on': boolean, 'url?': peer_url, 'replace?': ip4},
     'ap_add': {'name': ap_name, 'mac?': mac, 'addr?': ip4}, 'ap_rename': {'id': ap_id, 'name': ap_name}, 'ap_remove': {'id': ap_id},
-    'ap_setup': {'id': ap_id}, 'ap_check': {'id': ap_id}, 'ap_unlink': {'id': ap_id},
+    'ap_setup': {'id': ap_id}, 'ap_check': {'id': ap_id, 'via?': ap_via, 'port?': ap_port}, 'ap_unlink': {'id': ap_id},
+    'ap_pair': {'id': ap_id}, 'feed_pair': {'code': feed_code}, 'feed_unpair': {},
 }
 
 def validate(action, args):

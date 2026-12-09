@@ -108,7 +108,7 @@ local rname = path:match("^/api/remote/([%w_]+)$")
 -- the dashboard's own (state, wifi) and hello (answered only to a caller on the LAN). The op is
 -- the query's op= value exactly, as api.lua reads it: "op=hello&x=op=state" is hello.
 local api_op = (("&" .. query):match("&op=([^&]*)"))
-local WANTS_ADDR = { state = true, wifi = true, hello = true }
+local WANTS_ADDR = { state = true, wifi = true, hello = true, feed = true }
 if path == "/api/x" or setup_call or rname then
   local env = { SCRIPT_NAME = setup_call and "/api/setup" or rname and "/api/remote" or "/api/x", PATH_INFO = setup_call or (rname and ("/" .. rname)) or nil,
                 REMOTE_ADDR = os.getenv("TCPREMOTEIP") or (path == "/api/x" and (WANTS_ADDR[api_op] or query == "")) and peer() or nil, QUERY_STRING = query, HTTP_COOKIE = hdr.cookie, REQUEST_METHOD = method, CONTENT_LENGTH = hdr["content-length"],

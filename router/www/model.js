@@ -66,16 +66,30 @@
      D.lookouts_unlisted[]  the latest of those (at most 8), entries as in D.lookouts (no twins, never main)
      D.lookouts_missing[]   confirmed boxes not in the list (at most 32): {id name mode url addr last_seen confirmed: true, missing: true};
             name is "Unnamed lookout" and mode null when the router kept none
-     D.nodes[] {id kind('router'|'ap') name model mac ip self source state why last_ok latency_ms ap_id last_poll uptime_s load1
-            mem_total_bytes mem_avail_bytes firmware stations radios}: state 'ok'|'down'|'unknown', and for an access
-            point that shares its devices (source 'ubus') also 'stale'|'auth'|'unsupported'|'https_only'|'moved'|'invalid';
-            D.nodeById
+     D.nodes[] {id kind('router'|'ap') name model mac ip self source via state why last_ok latency_ms ap_id last_poll uptime_s load1
+            mem_total_bytes mem_avail_bytes firmware stations radios ports flash_total_kb flash_avail_kb target rootfs_type
+            os_version}: state 'ok'|'down'|'unknown', and for an access point that shares its devices (apShares: via 'ubus' or
+            'lookout') also 'stale'|'auth'|'unsupported'|'https_only'|'moved'|'invalid'|'setup', and 'old' / 'newer' (via
+            lookout: its lookout needs an update / this router's does). via: 'ping'|'ubus'|'lookout' (null for this box).
+            A named access point that is also a confirmed other lookout is one node with that lookout's id and source and
+            the access point's ap_id: its devices name the ap_id (d.node), so D.nodeById holds it under both.
+            ports (via lookout): its wired ports [{name up speed_mbps uplink n macs[]}]; flash_* (KB) .. os_version: its last
+            known specs from the device list sign-in (apCanHost);
+     D.feeding {paired router last} | null   this access point shares its devices with its main router (op=feed_pair);
+            D.nodeById (by id, and by ap_id too)
             the boxes of this network (docs/schema.md "Access points and other boxes"), this one first; [] when
             the router sends none. D.aps: the access points among the others (kind ap), the ones the owner named
             (ap_id) and the confirmed lookouts working as one
      apCheck(name, addr) -> '' | 'name' | 'addr'   Settings › Access points › Add, before it is sent
      apState(n) -> { k: 'ok'|'slow'|'drop'|'off', t }  Answering / Not answering / Not checked yet, or what its shared device list says
      apFeed(n) -> { k, t } | null                     one sentence about an access point's shared device list (null: it shares none)
+     apShares(n) -> bool                             it shares its devices (via 'ubus' or 'lookout')
+     nodeKey(n) -> id                                the id its devices and radios name (ap_id when it has one)
+     apCanHost(n) -> { ok: true|false|null, why, code? } whether lookout can be installed on it, from its last known specs (the
+                                                     router's aps.can_host, word for word); null: not known, the command checks
+     apMethods(n) -> { ubus: {t, d}, lookout: {t, d, need, ok, why} }   the two ways to read its devices, with what each needs
+     feederLine(main, port) -> { t, href? }          the one line lookout shows on an access point paired as a feeder
+     feedingLine(feeding) -> string | null           the one line on a paired access point's own dashboard
      apPick(devs, taken, pre) -> { list, value }     Add access point: the devices offered, and the one preselected
      apFix(nodes) -> 'sAps' | 'sPeers'               where the banner's Fix for ap_down opens
      peerHome(host) -> bool  host is a home network's IPv4 address (the page's own, for its links)
@@ -179,7 +193,15 @@ function missingOf(list, ts) {
    points the owner named. An entry is kept only when its id, kind, source and state are known words, its name is
    readable text (peerText) and its address is an IPv4 address in its one spelling; at most 25. */
 const NODE_ID = /^(self|[0-9a-f]{8}|[0-9a-f]{16,32})$/, MAC = /^[0-9a-f]{2}(:[0-9a-f]{2}){5}$/, AP_ID = /^[0-9a-f]{8}$/;
-const NODE_STATES = ['ok', 'down', 'stale', 'auth', 'unsupported', 'https_only', 'moved', 'invalid', 'setup'];
+const NODE_STATES = ['ok', 'down', 'stale', 'auth', 'unsupported', 'https_only', 'moved', 'invalid', 'setup', 'old', 'newer'];
+// (via says how its devices are read; source alone misses one that is also a confirmed other lookout)
+const apShares = n => !!n && (n.via === 'ubus' || n.via === 'lookout' || n.source === 'ubus' || n.source === 'feed');
+const viaLk = n => !!n && (n.via === 'lookout' || n.source === 'feed');
+const nodeKey = n => (n && (n.ap_id || n.id)) || null;
+// a wired port of an access point that runs lookout (nodes[].ports): checked, or null
+const portOf = p => p && typeof p === 'object' && str(p.name) && peerText(p.name) && p.name.length <= 15 ? { name: p.name, up: p.up === true,
+  speed_mbps: Number.isInteger(p.speed_mbps) && p.speed_mbps > 0 ? p.speed_mbps : null, uplink: p.uplink === true, n: cnt(p.n) ?? 0,
+  macs: arr(p.macs).filter(m => typeof m === 'string' && MAC.test(m)).slice(0, 64) } : null;
 const cnt = v => Number.isInteger(v) && v >= 0 ? v : null;
 function nodesOf(list) {
   const out = [], ids = new Set();
@@ -188,16 +210,22 @@ function nodesOf(list) {
     if (!x || typeof x !== 'object') continue;
     const id = str(x.id), name = str(x.name), ip = str(x.ip4), m = str(x.mac) && mac(x.mac);
     if (!id || !NODE_ID.test(id) || ids.has(id) || !['router', 'ap'].includes(x.kind) || !peerText(name)) continue;
-    if (!['self', 'lookout', 'ubus', 'manual'].includes(x.source) || (ip && !peerHome(ip))) continue;
+    if (!['self', 'lookout', 'ubus', 'manual', 'feed'].includes(x.source) || (ip && !peerHome(ip))) continue;
     ids.add(id);
     out.push({ id, kind: x.kind, name, model: str(x.model) && peerText(x.model) ? x.model : null, mac: m && MAC.test(m) ? m : null, ip, self: x.self === true,
-      // (the states past ok and down are a shared device list's: source ubus)
-      source: x.source, state: NODE_STATES.includes(x.state) && (x.source === 'ubus' || ['ok', 'down'].includes(x.state)) ? x.state : 'unknown',
-      why: ['no_answer', 'no_address'].includes(x.why) || (x.source === 'ubus' && ['helper', 'not_asked'].includes(x.why)) ? x.why : null,
+      // (the states past ok and down are a shared device list's: via ubus or lookout; old and newer only from lookout's)
+      source: x.source, via: ['ping', 'ubus', 'lookout'].includes(x.via) ? x.via : null,
+      state: NODE_STATES.includes(x.state) && (apShares(x) || ['ok', 'down'].includes(x.state)) && (!['old', 'newer'].includes(x.state) || viaLk(x)) ? x.state : 'unknown',
+      why: ['no_answer', 'no_address'].includes(x.why) || (apShares(x) && ['helper', 'not_asked'].includes(x.why)) ? x.why : null,
       last_ok: num(x.last_ok), latency_ms: num(x.latency_ms) != null && x.latency_ms >= 0 ? x.latency_ms : null,
       ap_id: AP_ID.test(str(x.ap_id) || '') ? x.ap_id : null,
       last_poll: num(x.last_poll), uptime_s: num(x.uptime_s), load1: num(x.load1), mem_total_bytes: num(x.mem_total_bytes), mem_avail_bytes: num(x.mem_avail_bytes),
-      firmware: str(x.firmware) && peerText(x.firmware) ? x.firmware : null, stations: cnt(x.stations), radios: cnt(x.radios), checked: num(x.checked) });
+      firmware: str(x.firmware) && peerText(x.firmware) ? x.firmware : null, stations: cnt(x.stations), radios: cnt(x.radios), checked: num(x.checked),
+      ports: viaLk(x) ? arr(x.ports).slice(0, 16).map(portOf).filter(Boolean) : [],
+      flash_total_kb: cnt(x.flash_total_kb), flash_avail_kb: cnt(x.flash_avail_kb),
+      target: str(x.target) && /^[\w-]+\/[\w-]+$/.test(x.target) && x.target.length <= 64 ? x.target : null,
+      rootfs_type: str(x.rootfs_type) && /^\w{1,16}$/.test(x.rootfs_type) ? x.rootfs_type : null,
+      os_version: str(x.os_version) && /^[\w.-]{1,32}$/.test(x.os_version) ? x.os_version : null });
   }
   return out;
 }
@@ -224,26 +252,63 @@ const apFix = nodes => { const d = arr(nodes).filter(n => n && !n.self && n.stat
   return d.length && d.every(n => n.kind === 'router' && !n.ap_id) ? 'sPeers' : 'sAps'; };
 const AP_ST = { ok: ['ok', 'Answering'], down: ['drop', 'Not answering'], stale: ['slow', 'Device list out of date'], auth: ['slow', 'Sign-in refused'],
   unsupported: ['slow', "Can't share its devices"], https_only: ['slow', 'Answers over HTTPS only'], moved: ['slow', 'Another device at its address'],
-  invalid: ['slow', 'Answer not readable'], setup: ['off', 'Setup command not run yet'] };
+  invalid: ['slow', 'Answer not readable'], setup: ['off', 'Setup command not run yet'], old: ['slow', 'Update lookout on it'],
+  newer: ['slow', 'Update lookout on this router'] };
 const apState = n => { const s = AP_ST[n.state]; return s ? { k: s[0], t: s[1] } : { k: 'off', t: 'Not checked yet' }; };
-/* Settings › Access points: what an access point's shared device list says, in one sentence (also the result of
-   Check). n.ts: the time of the state it came with. null: it shares none (source is not 'ubus'). */
+/* Settings › Access points (and the Access points page): what an access point's shared device list says, in one
+   sentence (also the result of Check). n.ts: the time of the state it came with. null: it shares none. lookout installed
+   on it (via lookout) has its own words for setup, auth, unsupported and the two version states; a sentence that ends a
+   way names the other one. */
 function apFeed(n) {
-  if (!n || n.source !== 'ubus') return null;
+  if (!apShares(n)) return null;
+  const lk = viaLk(n);
   const many = (v, w) => v === 1 ? `1 ${w}` : `${v} ${w}s`, m = n.last_ok && n.ts ? Math.max(1, Math.round((n.ts - n.last_ok) / 60)) : null;
   switch (n.state) {
     case 'ok': return { k: 'ok', t: ['Connected', n.stations != null ? many(n.stations, 'device') : '', n.radios ? many(n.radios, 'radio') : ''].filter(Boolean).join(' · ') };
     case 'setup': return { k: 'off', t: "lookout can't read its devices yet. Run the setup command on it, then check again." };
-    case 'auth': return { k: 'slow', t: "It refused lookout's sign-in, which often happens after a firmware upgrade. Run the setup command on it again." };
-    case 'unsupported': return { k: 'slow', t: "It doesn't offer its list of devices. Turn on its web admin page, then check again." };
+    case 'auth': return lk ? { k: 'slow', t: 'It turned down the pairing code: it was set up again or paired with another router. Choose Connect again and run the new command on it.' }
+      : { k: 'slow', t: "It refused lookout's sign-in, which often happens after a firmware upgrade. Run the setup command on it again." };
+    case 'old': return { k: 'slow', t: 'Its lookout is too old to share its devices. Run the command on it again: it updates lookout there. Or read its device list instead.' };
+    case 'newer': return { k: 'slow', t: "Its lookout is newer than this router's. Update lookout on this router, then check again." };
+    case 'unsupported': return { k: 'slow', t: lk ? "lookout isn't running on it. Run the command on it, then check again. If it can't be installed there, read its device list instead."
+      : "It doesn't offer its list of devices. Turn on its web admin page, then check again." };
     case 'https_only': return { k: 'slow', t: 'It answers over HTTPS only, which lookout cannot read yet.' };
     case 'moved': return { k: 'slow', t: 'Another device answers at its address now. Check that the address is right, then check again.' };
-    case 'invalid': return { k: 'slow', t: "It answered with something lookout can't read. It needs OpenWrt 21.02 or newer." };
+    case 'invalid': return { k: 'slow', t: lk ? "It answered with something lookout can't read. Run the command on it again to update lookout there." : "It answered with something lookout can't read. It needs OpenWrt 21.02 or newer." };
     case 'stale': return n.why === 'helper' ? { k: 'slow', t: "lookout couldn't ask it this time. Its last list is kept." } : n.why === 'not_asked' ? { k: 'slow', t: 'Not asked for a while: it has no address, or lookout asks only while this page is open. Its devices show as “link unknown”.' } : { k: 'slow', t: m ? `Its device list is ${m} min old. lookout keeps asking.` : 'Its device list is out of date. lookout keeps asking.' };
     case 'down': return { k: 'drop', t: 'Not answering. Its devices show as “link unknown” until it is back.' };
     default: return { k: 'off', t: 'Waiting for its first answer.' };
   }
 }
+/* Whether lookout can be installed on an access point: the router's aps.can_host, the same numbers and words. From the
+   specs its device list sign-in read last (flash_avail_kb: its free writable storage, KB). */
+const HOST_FLASH_KB = 2048, HOST_MEM = 16 * 1048576;
+const sizeKb = kb => kb < 1024 ? `${Math.floor(kb)} KB` : kb / 1024 < 10 ? `${(kb / 1024).toFixed(1).replace(/\.0$/, '')} MB` : `${Math.round(kb / 1024)} MB`;
+function apCanHost(n) {
+  const fav = n ? n.flash_avail_kb : null, mem = n ? n.mem_avail_bytes : null, osv = n ? n.os_version : null;
+  const unknown = { ok: null, why: 'Its free storage is not known yet. The command checks it before it installs anything.' };
+  if (fav == null && mem == null && osv == null) return unknown;
+  if (fav != null && fav < HOST_FLASH_KB) return { ok: false, code: 'storage', why: `Not enough room for lookout: it needs about 2 MB of free storage and this one has ${sizeKb(fav)}.` };
+  if (mem != null && mem < HOST_MEM) return { ok: false, code: 'memory', why: `Not enough free memory for lookout: it needs about 16 MB and this one has ${sizeKb(Math.floor(mem / 1024))}.` };
+  const v = /^(\d+)\.(\d+)/.exec(osv || '');
+  if (v && (+v[1] < 24 || (+v[1] === 24 && +v[2] < 10))) return { ok: false, code: 'os', why: `lookout installs itself on OpenWrt 24.10 or newer; this one runs ${osv}.` };
+  if (fav == null) return unknown;
+  return { ok: true, why: `Has room for lookout (${sizeKb(fav)} free).` };
+}
+/* The two ways lookout reads an access point's devices, with what each needs (the Access points page's choice; the
+   Settings dialog's). lookout.ok false: its specs say it cannot be installed there (why says so). */
+const apMethods = n => { const h = apCanHost(n); return {
+  ubus: { t: 'Read its device list', d: 'Adds a sign-in on it that can only read the list of connected devices. Nothing is installed. Works on OpenWrt 21.02 or newer.' },
+  lookout: { t: 'Install lookout on it', ok: h.ok !== false, why: h.why,
+    d: 'Adds wired ports and the exact time a device moves to or from it.',
+    need: 'It needs about 2 MB of free storage, which most access points with 8 MB of flash do not have. The command checks first and changes nothing when there is no room.' } }; };
+/* lookout in the feeder role on an access point (no dashboard there): the one line, with a link to the main router's
+   dashboard when the access point knows where it is (its own route; the port the main router named). */
+const feederLine = (main, port) => { const a = typeof main === 'string' && peerHome(main) ? main : null, p = Number.isInteger(port) && port > 0 && port < 65536 ? port : 8080;
+  return a ? { t: "This access point shares its devices with your main router. They show on its dashboard at", href: `http://${a}${p === 80 ? '' : ':' + p}/`, a: `${a}${p === 80 ? '' : ':' + p}` }
+    : { t: "This access point shares its devices with your main router. They show on your main router's lookout dashboard." }; };
+/* an access point with its own dashboard that also shares its devices (D.feeding): one line */
+const feedingLine = f => !f || !f.paired ? null : f.router ? `This access point's devices also show on your main router (${f.router}).` : "This access point's devices also show on your main router once it reads them.";
 
 /* Settings › Other lookouts, the parts that are plain functions (app.js draws them; dev/test-ui.mjs tests them).
    peerKeep(now, was): the rows to draw while the pointer or focus is on the card: the ones drawn before in the same
@@ -460,6 +525,7 @@ function load(raw) {
     lookouts_unlisted: raw.lookouts && raw.lookouts_unlisted && typeof raw.lookouts_unlisted === 'object' ? lookouts(raw.lookouts_unlisted, raw.ts, 8, false) : [],
     lookouts_missing: raw.lookouts && raw.lookouts_missing && typeof raw.lookouts_missing === 'object' ? missingOf(raw.lookouts_missing, raw.ts) : [],
     nodes: nodesOf(raw.nodes), roaming: roamingOf(raw.roaming),
+    feeding: raw.feeding && raw.feeding.paired === true ? { paired: true, router: str(raw.feeding.router) && peerHome(raw.feeding.router) ? raw.feeding.router : null, last: num(raw.feeding.last) } : null,
     sync: syncOf(raw.sync), setup: obj(raw.setup), health: arr(raw.health).map(obj).filter(x => str(x.id) && str(x.text)), ssh_guard: sshGuard(obj(raw.vendor).ssh_guard)
   };
   D.isp = D.wan.isp;
@@ -469,7 +535,7 @@ function load(raw) {
   // every other box with an access point's role: kind ap, or one the owner named (an ap_id) whatever it says it is
   D.aps = D.nodes.filter(n => !n.self && (n.kind === 'ap' || n.ap_id));
   D.nodeByMac = {}; D.nodes.forEach(n => { if (!n.self && n.mac) D.nodeByMac[n.mac] = n; });
-  D.nodeById = {}; D.nodes.forEach(n => D.nodeById[n.id] = n);
+  D.nodeById = {}; D.nodes.forEach(n => { D.nodeById[n.id] = n; if (n.ap_id && !D.nodeById[n.ap_id]) D.nodeById[n.ap_id] = n; });
   D.devices = arr(raw.devices).map(obj).filter(x => str(x.mac)).map(x => device(x, true, you));
   D.offline = arr(raw.offline).map(obj).filter(x => str(x.mac)).map(x => device({ ...x, link: null }, false, you));
   D.byMac = {}; D.devices.concat(D.offline).forEach(d => D.byMac[d.mac] = d);
@@ -521,5 +587,5 @@ ins.merge = (X, h) => {
   return Object.assign({}, X, { days, out });
 };
 
-(typeof window !== 'undefined' ? window : globalThis).LOOKOUT_MODEL = { load, upgrade, WHY, ins, peerHome, peerText, peerKeep, peerAction, peerToast, apCheck, apState, apFeed, apPick, apFix, roamRuns };
+(typeof window !== 'undefined' ? window : globalThis).LOOKOUT_MODEL = { load, upgrade, WHY, ins, peerHome, peerText, peerKeep, peerAction, peerToast, apCheck, apState, apFeed, apShares, nodeKey, apCanHost, apMethods, feederLine, feedingLine, apPick, apFix, roamRuns };
 })();

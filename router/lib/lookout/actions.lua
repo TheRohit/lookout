@@ -69,6 +69,24 @@ function K.ap_name(v)
   if not n or n:find("'", 1, true) then return nil, "name" end
   return n
 end
+-- how an access point shares its devices: its ubus API (a read-only sign-in), or lookout on it (a feeder)
+function K.ap_via(v)
+  if v == "ubus" or v == "lookout" then return v end
+  return nil, "via"
+end
+-- a port number
+function K.ap_port(v)
+  v = tonumber(v)
+  if not v or v < 1 or v > 65535 or v ~= math.floor(v) then return nil, "port" end
+  return v
+end
+-- the pairing code an access point takes from the main router: the token's SHA-256, 64 hex digits
+function K.feed_code(v)
+  if type(v) ~= "string" then return nil, "code" end
+  v = v:gsub("%s", ""):lower()
+  if not require("lookout.feeder").code_ok(v) then return nil, "code" end
+  return v
+end
 -- an access point's entry (nodes.lua: 8 hex digits)
 function K.ap_id(v)
   if type(v) ~= "string" or not v:match("^%x%x%x%x%x%x%x%x$") then return nil, "id" end
@@ -115,8 +133,15 @@ M.COMMANDS = {
   -- password hash takes seconds of pure Lua on a slow router: always in its own process, never
   -- in the request), check it, or stop it
   ap_setup = { args = { id = "ap_id" }, queue = true, background = "ap_setup" },
-  ap_check = { args = { id = "ap_id" } },
+  ap_check = { args = { id = "ap_id", via = "ap_via?", port = "ap_port?" } },
   ap_unlink = { args = { id = "ap_id" } },
+  -- ... or install lookout on it (feeder.lua there, feedc.lua here): a 128-bit token for it, kept
+  -- here, and the command that pairs it with the token's hash; Check with via 'lookout' starts it
+  ap_pair = { args = { id = "ap_id", renew = "bool?" } },
+  -- on an access point that runs lookout with its dashboard: share its devices with the main
+  -- router (the code its Settings › Access points shows), or stop
+  feed_pair = { args = { code = "feed_code" } },
+  feed_unpair = { args = {} },
 }
 
 local ADGUARD = "the ad blocker is managed by AdGuard Home"
@@ -399,7 +424,14 @@ function M.new(ctx)
   -- alone (ap-poll.lua reads nothing else); the page shows the command with its hash only
   local PASS = ctx.pass_dir or cfg.ap_pass_dir or "/etc/lookout"
   local function pass_file(id) return PASS .. "/ap-" .. id .. ".pass" end
-  local function had_signin(s, id) return s.o.source == "ubus" or sys.stat(pass_file(id)) ~= nil end
+  -- lookout's pairing token for it (a feeder): a secret of its own, never the sign-in's password
+  local function token_file(id) return PASS .. "/ap-" .. id .. ".token" end
+  local function had_signin(s, id) return s.o.source == "ubus" or s.o.source == "lookout" or sys.stat(pass_file(id)) ~= nil or sys.stat(token_file(id)) ~= nil end
+  -- the line that takes the sharing off the access point: lookout's own (a feeder), else the sign-in
+  local function removal_for(s)
+    if s.o.source == "lookout" then return require("lookout.feedc").removal_command() end
+    return require("lookout.aps").removal_command()
+  end
   local function forget(id)
     local A = require "lookout.aps"
     A.forget(id, RUN, PASS)
@@ -417,7 +449,7 @@ function M.new(ctx)
       -- its sign-in goes with it: the password, the session and what it said last
       forget(a.id)
       touch()
-      return { ok = true, id = a.id, removed = true, removal = signin and require("lookout.aps").removal_command() or nil }
+      return { ok = true, id = a.id, removed = true, removal = signin and removal_for(s) or nil }
     end)
   end
 
@@ -458,25 +490,40 @@ function M.new(ctx)
 
   -- Check: from now on the router asks it for its station list (source 'ubus'), and at once
   -- (<run>/ap/<id>.check); the page reads the outcome from nodes[] (last_poll, state)
+  -- via: "ubus" (the default for one that shares none yet) or "lookout" (paired with ap_pair); a
+  -- change of method keeps the node (its id), so no device is listed twice: only the poll's cursor
+  -- or session goes
   function H.ap_check(a)
     if ap() then return nil, AP_MODE end
-    if not sys.stat(pass_file(a.id)) then return nil, "setup" end
+    if not sys.stat(pass_file(a.id)) and not sys.stat(token_file(a.id)) then return nil, "setup" end
     return locked(function()
       local S, st, secs = ap_sections()
       local s = ap_find(secs, a.id)
       if not s then return nil, "gone" end
       if not require("lookout.nodes").mac_ok(s.o.mac) then return nil, "mac" end
-      if s.o.source ~= "ubus" then
+      local via = a.via or (s.o.source == "lookout" and "lookout" or "ubus")
+      local want = via == "lookout" and "lookout" or "ubus"
+      -- (its secret must be there: the sign-in's password, or the pairing token)
+      if not sys.stat(want == "lookout" and token_file(a.id) or pass_file(a.id)) then return nil, "setup" end
+      if s.o.source ~= want or (a.port and tostring(a.port) ~= s.o.port) then
         local o = {}
         for k, v in pairs(s.o) do if type(k) == "string" and k:match("^[%w_]+$") and type(v) == "string" and not v:find("['\r\n]") then o[k] = v end end
-        o.id, o.source = a.id, "ubus"
-        o.user = (o.user and o.user:match("^[a-z][a-z0-9_]*$") and o.user ~= "root") and o.user or "lookout"
+        local was = o.source
+        o.id, o.source = a.id, want
         local port = tonumber(o.port)
-        o.port = tostring(port and port >= 1 and port <= 65535 and port == math.floor(port) and port or 80)
+        port = port and port >= 1 and port <= 65535 and port == math.floor(port) and port or nil
+        if want == "lookout" then
+          o.user = nil
+          o.port = tostring(a.port or (was == "lookout" and port) or 8080)
+        else
+          o.user = (o.user and o.user:match("^[a-z][a-z0-9_]*$") and o.user ~= "root") and o.user or "lookout"
+          o.port = tostring(a.port or (was == "ubus" and port) or 80)
+        end
         local put = pcall(S.put, st, "ap_" .. a.id, "ap", o, s.key, AP_ORDER)
         if not put then return nil, "busy" end
         local ok, err = S.commit(st)
         if not ok then return nil, err end
+        if was ~= want then sys.remove(RUN .. "/ap/" .. a.id .. ".session"); sys.remove(RUN .. "/ap/" .. a.id .. ".cursor") end
       end
       sys.mkdir(RUN .. "/ap")
       sys.writef(RUN .. "/ap/" .. a.id .. ".check", "1")
@@ -492,7 +539,8 @@ function M.new(ctx)
       local S, st, secs = ap_sections()
       local s = ap_find(secs, a.id)
       if not s then return nil, "gone" end
-      if s.o.source == "ubus" then
+      local removal = removal_for(s)
+      if s.o.source == "ubus" or s.o.source == "lookout" then
         local o = {}
         for k, v in pairs(s.o) do if type(k) == "string" and k:match("^[%w_]+$") and type(v) == "string" and not v:find("['\r\n]") then o[k] = v end end
         o.id, o.source, o.user, o.port = a.id, "none", nil, nil
@@ -503,8 +551,67 @@ function M.new(ctx)
       end
       forget(a.id)
       touch()
-      return { ok = true, id = a.id, removal = require("lookout.aps").removal_command() }
+      return { ok = true, id = a.id, removal = removal }
     end)
+  end
+
+  -- Install lookout on it: a 128-bit token, kept here (<pass_dir>/ap-<id>.token, root's alone, the
+  -- file ap-poll.lua reads for it); the access point is given only its SHA-256 (`code`), in the
+  -- command. Its own secret: never the device-list sign-in's password (which stays valid on the
+  -- access point, and must not go over plain HTTP as a bearer). A token already there is kept, so
+  -- the command shown again never breaks a pairing that works; renew (Connect again) makes a new
+  -- one, and the old one stops working at once. Refused (`cannot_host`; the page says why from the
+  -- same specs in nodes[]: model.js apCanHost) when its last known specs (<run>/ap/<id>.specs,
+  -- apfeed.lua) say lookout does not fit on it (aps.can_host); with none known the command checks
+  -- on the box before it downloads anything. Cheap: no job.
+  function H.ap_pair(a)
+    if ap() then return nil, AP_MODE end
+    local s = ap_find(select(3, ap_sections()), a.id)
+    if not s then return nil, "gone" end
+    if not require("lookout.nodes").mac_ok(s.o.mac) then return nil, "mac" end
+    local sp = sys.loadjson(RUN .. "/ap/" .. a.id .. ".specs", nil)
+    local fit = require("lookout.aps").can_host(type(sp) == "table" and sp or nil)
+    if fit.ok == false then return nil, "cannot_host" end
+    local had = not a.renew and sys.readf(token_file(a.id))
+    had = had and had:match("^(%x+)%s*$")
+    local tok = had and #had == 32 and had:lower() or nil
+    if not tok then
+      local f = io.open("/dev/urandom", "rb")
+      local r = f and f:read(16); if f then f:close() end
+      if not r or #r ~= 16 then return nil, "no random source" end
+      tok = r:gsub(".", function(ch) return string.format("%02x", ch:byte()) end)
+      local ok, why = locked(function()
+        if not ap_find(select(3, ap_sections()), a.id) then return nil, "gone" end
+        if not sys.stat(PASS) then sys.exec("umask 077; mkdir -p '" .. PASS:gsub("'", "") .. "'") end
+        if not sys.writef_private(token_file(a.id), tok .. "\n") then return nil, "write" end
+        return true
+      end)
+      if not ok then return nil, why end
+    end
+    local code = require("lookout.sync.sha256").hex(tok)
+    local ver = (sys.readf(BASE .. "/VERSION") or ""):match("^%s*(%d+%.%d+%.%d+)")
+    local cmd = require("lookout.feedc").setup_command({ code = code, version = ver })
+    if not cmd then return nil, "failed" end
+    return { ok = true, id = a.id, code = code, command = cmd, renewed = a.renew and true or nil }
+  end
+
+  -- on an access point that runs lookout with its dashboard: share its devices with the main router
+  -- (the code is the hash of the main router's token: this box keeps only that), or stop
+  local FD = function() return require "lookout.feeder" end
+  local function web_group()
+    return require("lookout.settings").load(BASE).src == "uci" and ("\n" .. (sys.readf("/etc/group") or "")):find("\nlookout:", 1, true) and "lookout" or nil
+  end
+  function H.feed_pair(a)
+    if not ap() then return nil, "router_mode" end
+    local ok, why = FD().store(FD().hash_path(cfg), a.code, web_group())
+    if not ok then return nil, why end
+    touch()
+    return { ok = true, paired = true }
+  end
+  function H.feed_unpair()
+    sys.remove(FD().hash_path(cfg))
+    touch()
+    return { ok = true, paired = false }
   end
 
   return H

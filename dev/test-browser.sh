@@ -13,6 +13,8 @@
 #     50 moves kept, Show all, a run cut while still switching), one 24-hour chart with a line per
 #     access point and labelled dBm lines, Connectivity logs without the moves, an access point
 #     removed since in a colour of its own, an offline device's card and a one-reading series.
+#   - lookout on the access point (--aps=6 --feeder): a feeder's row and dialog, a lookout too old,
+#     and setting one up the new way (the choice of way, the pairing command, Check).
 #     sh dev/test-browser.sh          (skipped when agent-browser is not installed)
 set -u
 cd "$(dirname "$0")/.." || exit 1
@@ -135,6 +137,28 @@ if [ "$m" = true ]; then
 else
   check "the offline device with moves is listed" "$m" true
 fi
+check "no page errors" "$(errs)" '"[]"'
+
+echo "test-browser: lookout on the access point (--aps=6 --feeder)"
+start --aps=6 --feeder
+js "document.querySelector('button[data-view=\"settings\"]').click()" >/dev/null; ab wait 700 >/dev/null
+check "a feeder's row: connected, like one read over its admin page" "$(js "document.querySelectorAll('#aList > li .ast > span:last-child')[1].textContent.startsWith('Connected')")" true
+check "a lookout too old: one sentence, update it or read its list" "$(js "document.querySelectorAll('#aList > li .ast > span:last-child')[4].textContent")" '"Its lookout is too old to share its devices. Run the command on it again: it updates lookout there. Or read its device list instead."'
+js "document.querySelector('#aList [data-aset=\"5ea1ab01\"]').click()" >/dev/null; ab wait 400 >/dev/null
+check "a feeder's dialog: both ways on offer (its own picked), Connect again" "$(js "[document.getElementById('apsVia').hidden, document.querySelector('#apsVia .on').dataset.via, document.getElementById('apsAgain').textContent, /lookout runs on it/.test(document.getElementById('apsB').textContent)].join()")" '"false,lookout,Connect again,true"'
+js "document.getElementById('apsAgain').click()" >/dev/null; ab wait 600 >/dev/null
+check "Connect again: a new pairing code, the old one stops working" "$(js "[/new pairing code/.test(document.getElementById('apsB').textContent), /feeder [0-9a-f]{64} \\)$/.test(document.getElementById('apsCmd').textContent)].join()")" '"true,true"'
+js "document.getElementById('apsX').click()" >/dev/null; ab wait 300 >/dev/null
+js "document.querySelector('#aList [data-aset=\"5ea1ab00\"]').click()" >/dev/null; ab wait 400 >/dev/null
+js "document.getElementById('apsStop').click()" >/dev/null; ab wait 600 >/dev/null
+# (the list shows the stop once the page has read the state again: it reads every 2 s)
+js "document.getElementById('apsX').click()" >/dev/null; ab wait 2500 >/dev/null
+js "document.querySelector('#aList [data-aset=\"5ea1ab00\"]').click()" >/dev/null; ab wait 1500 >/dev/null
+check "set up: two ways, the device list first" "$(js "[document.getElementById('apsVia').hidden, document.querySelector('#apsVia .on').dataset.via, /rpcd/.test(document.getElementById('apsCmd').textContent)].join()")" '"false,ubus,true"'
+js "document.querySelector('#apsVia [data-via=\"lookout\"]').click()" >/dev/null; ab wait 600 >/dev/null
+check "Install lookout on it: the pairing command" "$(js "[document.querySelector('#apsVia [data-via=\"lookout\"]').getAttribute('aria-pressed'), / feeder [0-9a-f]{64} \)$/.test(document.getElementById('apsCmd').textContent), /about 2 MB of free storage/.test(document.getElementById('apsB').textContent)].join()")" '"true,true,true"'
+js "document.getElementById('apsOk').click()" >/dev/null; ab wait 6000 >/dev/null
+check "Check: connected the new way" "$(js "document.querySelector('#apsRes .itx > span:last-child').textContent.replace(/ · .*/, '')")" '"Connected"'
 check "no page errors" "$(errs)" '"[]"'
 
 echo "test-browser: $((n - bad)) of $n passed"

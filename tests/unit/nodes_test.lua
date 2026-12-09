@@ -156,7 +156,7 @@ T.test("nodes (collector): the round runs in the background and is read back the
   T.eq(#R.cmds, 1)
   l = M.list(1002)
   T.same(l[1], { id = "self", kind = "router", name = "gateway", model = "Example AX3000", ip4 = "10.0.0.1", self = true, source = "self", state = "ok", last_ok = 1002 })
-  T.same(l[2], { id = "0a0b0c0d", ap_id = "0a0b0c0d", kind = "ap", name = "Upstairs", mac = "02:00:5e:00:00:0a", ip4 = "10.0.0.12", source = "manual", state = "ok", last_ok = 1002, latency_ms = 0.7 })
+  T.same(l[2], { id = "0a0b0c0d", ap_id = "0a0b0c0d", kind = "ap", name = "Upstairs", mac = "02:00:5e:00:00:0a", ip4 = "10.0.0.12", source = "manual", via = "ping", state = "ok", last_ok = 1002, latency_ms = 0.7 })
   T.eq(l[3].state, "unknown", "one miss: not judged yet"); T.eq(l[3].ip4, "10.0.0.3"); T.eq(l[3].mac, nil)
   R.tick(1008); R.tick(1009)
   T.eq(M.list(1009)[3].state, "down"); T.eq(M.list(1009)[3].why, "no_answer")
@@ -251,9 +251,9 @@ T.test("nodes: a confirmed lookout is a node of its own kind; it wins over the o
   local l = N.merge(self, aps, lk, { t = 100, ip2mac = { ["10.0.0.2"] = "02:00:5e:00:00:0a" } })
   T.eq(#l, 4, "this box, three confirmed lookouts; the unconfirmed one is not a node")
   T.same(l[2], { id = "0123456789abcdef", ap_id = "0a0b0c0d", kind = "ap", name = "Upstairs", model = "Example AX3000", mac = "02:00:5e:00:00:0a", ip4 = "10.0.0.2",
-                 source = "lookout", state = "ok", last_ok = 95, latency_ms = 0.8 })
+                 source = "lookout", via = "ping", state = "ok", last_ok = 95, latency_ms = 0.8 })
   T.eq(l[3].source, "lookout"); T.eq(l[3].name, "Garage", "the owner's name"); T.eq(l[3].ap_id, "1a1b1c1d"); T.eq(l[3].state, "down")
-  T.same(l[4], { id = "2222222222222222", kind = "router", name = "spare", ip4 = "10.0.0.9", source = "lookout", state = "ok", last_ok = 95 })
+  T.same(l[4], { id = "2222222222222222", kind = "router", name = "spare", ip4 = "10.0.0.9", source = "lookout", via = "ping", state = "ok", last_ok = 95 })
   -- a router-mode lookout the owner named as an access point is one: kind ap, so it is listed and managed
   l = N.merge(self, { { id = "4a4b4c4d", name = "Loft", mac = "02:00:5e:00:00:44", ip4 = "10.0.0.9", state = "unknown" } }, lk, { t = 100, ip2mac = {} })
   T.eq(l[4].id, "2222222222222222"); T.eq(l[4].kind, "ap"); T.eq(l[4].ap_id, "4a4b4c4d"); T.eq(l[4].name, "Loft")

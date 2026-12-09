@@ -51,6 +51,11 @@ plus synthetic history, DNS stats, events and flows.
                      (auth), the fourth answering over HTTPS only, the fifth and on not set up yet (Show which
                      devices are on it: op=ap_setup, ap_check, ap_unlink work), and the last of 2 and more,
                      not answering, keeps its devices as "link unknown". --aps=6 --ubus shows every case
+    --feeder         with --aps (implies --ubus): the second access point runs lookout and shares its devices
+                     that way (nodes[].source 'feed', via 'lookout': its wired ports, joins and leaves), and
+                     with 5 and more the fifth runs a lookout too old to share them (state old). op=ap_pair
+                     gives the pairing command; with --ap, op=feed_pair and feed_unpair pair this access point
+                     (the state document's feeding)
     --roams          with --aps and --ubus: devices that moved between this router and the access points today
                      (lib/lookout/roaming.lua): a phone that moved a few times, a tablet that keeps switching
                      between two access points with about the same signal, a laptop that moved once; their
@@ -75,7 +80,7 @@ clears it, and every POST needs the X-Lookout: 1 header
 or a JSON content type. The LuCI hand-off code is
 00000000000000000000000000000000 (once per mock start): open /#luci=<that>.
 `dev/check-schema.py` imports this file and validates state() in every switch combination."""
-import json, random, re, time, math, os, sys
+import json, random, re, time, math, os, sys, hashlib
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import mock_setup, mock_sync, mock_remote, mock_spool, mock_channels
 from http.server import ThreadingHTTPServer, SimpleHTTPRequestHandler
@@ -84,7 +89,7 @@ HERE = os.path.dirname(os.path.abspath(__file__))
 WWW = os.path.join(HERE, '..', 'router', 'www')
 KEY = 'devkey'
 FX = json.load(open(os.path.join(HERE, 'fixture.json')))
-SWITCHES = ['ubus', 'no-wifi', 'wired-only', 'no-dns', 'no-flows', 'no-flow-bytes', 'no-adblock', 'adguard', 'no-block', 'no-capture', 'no-geo', 'remote', 'sites', 'health', 'sync', 'empty', 'queue', 'ap', 'read-only-channels', 'unread-busy', 'no-discovery', 'same-id', 'vlans', 'roams']
+SWITCHES = ['ubus', 'no-wifi', 'wired-only', 'no-dns', 'no-flows', 'no-flow-bytes', 'no-adblock', 'adguard', 'no-block', 'no-capture', 'no-geo', 'remote', 'sites', 'health', 'sync', 'empty', 'queue', 'ap', 'read-only-channels', 'unread-busy', 'no-discovery', 'same-id', 'vlans', 'roams', 'feeder']
 OPT = {'device': 'airtel'}
 def configure(argv):
     """Set the switches (a list like ['--device', 'generic', '--no-dns']); returns the port, if one was given."""
@@ -108,6 +113,8 @@ def configure(argv):
         elif a.startswith('--') and a[2:] in SWITCHES: OPT[a[2:]] = True
         elif a.isdigit(): port = int(a)
         else: raise SystemExit(f'mock.py: unknown argument {a}\n' + __doc__)
+    if OPT.get('feeder'): OPT['ubus'] = True
+    FEEDING['paired'] = bool(OPT.get('feeder') and OPT.get('ap')); FEEDING['last'] = None
     if OPT.get('vlans') and not dev_given: OPT['device'] = 'generic'   # the vendor firmware has one LAN
     if OPT['device'] not in ('airtel', 'generic'): raise SystemExit('mock.py: --device is airtel or generic')
     if OPT.get('setup', 'jio') not in mock_setup.SCEN: raise SystemExit('mock.py: --setup is ' + '|'.join(mock_setup.SCEN))
@@ -470,8 +477,11 @@ def seed_aps():
         name, m, ip, ms = AP_SEED[i] if i < len(AP_SEED) else ('Access point %d' % (i + 1), '02:5a:11:3c:00:%02x' % (0x21 + i), '192.168.1.%d' % (230 + i), 2.0 + i)
         down = n >= 2 and i == n - 1
         role = ('down' if down else UBUS_ROLE[i] if i < len(UBUS_ROLE) else None) if OPT.get('ubus') and not OPT.get('ap') else None
+        via = None
+        if OPT.get('feeder') and not OPT.get('ap') and not down and i in (1, 4):   # --feeder: lookout runs on these two
+            via = 'lookout'; role = 'ok' if i == 1 else 'old'
         APS.append({'id': '%08x' % (0x5ea1ab00 + i), 'name': name, 'mac': m, 'address': None, 'ip4': ip, 'ms': ms,
-                    'added': T0 - 86400, 'down': down, 'ubus': role, 'setup': role is not None, 'seed': i, 'polled': T0 - 4})
+                    'added': T0 - 86400, 'down': down, 'ubus': role, 'setup': role is not None, 'seed': i, 'polled': T0 - 4, 'via': via})
 def ap_private(ip):
     o = [int(x) for x in ip.split('.')]
     return o[0] == 10 or (o[0] == 172 and 16 <= o[1] < 32) or (o[0] == 192 and o[1] == 168)
@@ -499,7 +509,7 @@ def ap_write(op, a):
                     'ms': 2.4, 'added': time.time(), 'down': False})
         return 200, {'ok': True, 'id': i, 'name': a['name']}
     x = next((x for x in APS if x['id'] == a['id']), None)
-    if op in ('ap_setup', 'ap_check', 'ap_unlink') and OPT.get('ap'): return 400, {'error': 'ap_mode'}
+    if op in ('ap_setup', 'ap_check', 'ap_unlink', 'ap_pair') and OPT.get('ap'): return 400, {'error': 'ap_mode'}
     if op == 'ap_check' and not (x and (x.get('setup') or x.get('ubus'))): return 400, {'error': 'setup'}   # no password file yet
     if not x: return 400, {'error': 'gone'}
     if op == 'ap_rename': x['name'] = a['name']; return 200, {'ok': True, 'id': x['id'], 'name': x['name']}
@@ -507,19 +517,35 @@ def ap_write(op, a):
         if not x['mac']: return 400, {'error': 'mac'}
         time.sleep(0.8); x['setup'] = True
         return 200, {'ok': True, 'id': x['id'], 'user': 'lookout', 'command': setup_command(x['id'])}
-    if op == 'ap_check':   # the next poll answers in about two seconds
-        x['ubus'] = 'ok' if x.get('ubus') in (None, 'down') else x['ubus']; x['polled'] = time.time() + 1.5; x['checked'] = int(time.time()) + 1; x['down'] = False
+    if op == 'ap_pair':   # actions.lua H.ap_pair: the token is kept (renew: a new one), the command carries its hash
+        if not x['mac']: return 400, {'error': 'mac'}
+        if x.get('specs') and x['specs'][1] < 2048: return 400, {'error': 'cannot_host'}   # its last known specs (aps.can_host)
+        if a.get('renew') is True: x['renew'] = x.get('renew', 0) + 1
+        x['setup'] = True; code = hashlib.sha256(('mock-token-%s-%d' % (x['id'], x.get('renew', 0))).encode()).hexdigest()
+        r = {'ok': True, 'id': x['id'], 'code': code, 'command': FEED_SETUP.replace('CODE', code)}
+        if a.get('renew') is True: r['renewed'] = True
+        return 200, r
+    if op == 'ap_check':   # the next poll answers in about two seconds; via switches the way it shares (one node, no device twice)
+        via = a.get('via') or x.get('via') or 'ubus'
+        if (via == 'lookout') != (x.get('via') == 'lookout'): x['ubus'] = None
+        x['via'] = 'lookout' if via == 'lookout' else None
+        x['ubus'] = 'ok' if x.get('ubus') in (None, 'down', 'old') else x['ubus']; x['polled'] = time.time() + 1.5; x['checked'] = int(time.time()) + 1; x['down'] = False
         return 200, {'ok': True, 'id': x['id'], 'asked': int(time.time())}
+    removal = FEED_REMOVAL if x.get('via') == 'lookout' else AP_REMOVAL
     if op == 'ap_unlink':
-        x['ubus'] = None; x['setup'] = False
-        return 200, {'ok': True, 'id': x['id'], 'removal': AP_REMOVAL}
+        x['ubus'] = None; x['setup'] = False; x['via'] = None
+        return 200, {'ok': True, 'id': x['id'], 'removal': removal}
     signin = bool(x.get('ubus') or x.get('setup'))
     APS.remove(x); out = {'ok': True, 'id': x['id'], 'removed': True}
-    if signin: out['removal'] = AP_REMOVAL
+    if signin: out['removal'] = removal
     return 200, out
 # aps.lua setup_command and removal_command as the router prints them, with a made-up hash
 AP_SETUP = '{ [ -f /etc/config/rpcd ] && [ -x /sbin/rpcd ] || { echo \'lookout: this is not an OpenWrt access point with rpcd; nothing was changed\' >&2; false; }; } && mkdir -p /usr/share/rpcd/acl.d && printf \'%s\\n\' \'{ "lookout-read": { "description": "Station lists for the main router\\u0027s dashboard", "read": { "ubus": { "hostapd.*": [ "get_clients", "get_status" ], "iwinfo": [ "devices", "info", "assoclist" ], "system": [ "board", "info" ] } } } }\' > /usr/share/rpcd/acl.d/lookout-read.json && { uci -q delete rpcd.lookout || :; } && uci set rpcd.lookout=login && uci set rpcd.lookout.username=\'lookout\' && uci set rpcd.lookout.password=\'HASH\' && uci add_list rpcd.lookout.read=\'lookout-read\' && uci commit rpcd && { [ ! -s /etc/sysupgrade.conf ] || [ -z "$(tail -c 1 /etc/sysupgrade.conf)" ] || echo >> /etc/sysupgrade.conf; } && { grep -qxF \'/usr/share/rpcd/acl.d/lookout-read.json\' /etc/sysupgrade.conf 2>/dev/null || echo \'/usr/share/rpcd/acl.d/lookout-read.json\' >> /etc/sysupgrade.conf; } && /etc/init.d/rpcd reload && echo \'lookout: access point ready\''
 AP_REMOVAL = "{ uci -q delete rpcd.lookout || :; } && uci commit rpcd && rm -f /usr/share/rpcd/acl.d/lookout-read.json && { sed -i '\\#^/usr/share/rpcd/acl\\.d/lookout-read\\.json$#d' /etc/sysupgrade.conf 2>/dev/null || :; } && /etc/init.d/rpcd reload && echo 'lookout: sign-in removed'"
+# feedc.lua setup_command and removal_command (lookout installed on the access point, paired with this router)
+FEED_SETUP = '( say() { echo "lookout: $*" >&2; }; [ -f /etc/openwrt_release ] || { echo \'lookout: this is not an OpenWrt access point; nothing was changed\' >&2; exit 1; }; L=; for p in /usr/bin/lookout /opt/lookout/lookout; do [ -x $p ] && { L=$p; break; }; done; can() { [ -n "$L" ] && "$L" help 2>/dev/null | grep -q \'feeder <code>\'; }; if ! can; then F=$(df -kP /overlay 2>/dev/null | awk \'NR==2 {print $4}\'); [ -n "$F" ] || F=$(df -kP / 2>/dev/null | awk \'NR==2 {print $4}\'); [ -z "$F" ] || [ "$F" -ge 2048 ] || { say "this access point does not have room for lookout (it needs about 2 MB of free storage and has $F KB). Nothing was changed. In lookout, pick the other way instead: read its device list."; exit 1; }; T=$(mktemp -d /tmp/lookout-pair.XXXXXX) || exit 1; if ! { wget -q -T 30 -O "$T/install.sh" https://lookout.rohitm.dev/install.sh && head -n 2 "$T/install.sh" | grep -q \'^# lookout: install or upgrade\' && tail -n 1 "$T/install.sh" | grep -qx \'main "$@"\'; }; then rm -rf "$T"; say "could not download the installer. This access point needs to reach the internet over HTTPS. Nothing was changed."; exit 1; fi; sh "$T/install.sh" --no-luci --version 0.9.5; r=$?; rm -rf "$T"; [ $r = 0 ] || exit 1; L=; for p in /usr/bin/lookout /opt/lookout/lookout; do [ -x $p ] && { L=$p; break; }; done; can || { say "the lookout installed here cannot pair yet. It needs release 0.9.5 or newer."; exit 1; }; fi; "$L" feeder CODE )'   # feedc.setup_command for 0.9.5
+FEED_REMOVAL = 'lookout feeder off'
+FEEDING = {'paired': False, 'last': None}   # --ap: this access point paired with its main router (op=feed_pair)
 def setup_command(i):
     r = random.Random(i + repr(time.time())); b64 = './0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz'
     return AP_SETUP.replace('HASH', '$5$rounds=5000$' + ''.join(r.choice(b64) for _ in range(16)) + '$' + ''.join(r.choice(b64) for _ in range(43)))
@@ -537,6 +563,11 @@ AP_STA = {
 AP_HELD = [('9a:31:c2:5e:50:01', 'Echo-Show', '2.4'), ('9a:31:c2:5e:50:02', 'LG-Fridge', '2.4')]   # on the one that stopped answering
 AP_RADIOS = {0: [('phy0', '2.4', 6, 20, 41), ('phy1', '5', 44, 80, 23)], 1: [('phy0', '2.4', 1, 20, 58)],
              4: [('phy0', '2.4', 11, 20, 12), ('phy1', '5', 149, 80, 6)]}   # (phy, band, channel, width, busy %)
+# nodes[] specs by seed (aps.parse_system): writable storage total and free (KB), target, root filesystem. The first has
+# a 128 MB NAND chip; the second, read over its admin page, has too little room for lookout (aps.can_host: op=ap_pair
+# answers cannot_host); one that runs lookout has room (AP_SPECS[0]).
+AP_SPECS = [(113664, 104448, 'mediatek/filogic', 'ubifs'), (1536, 412, 'ramips/mt7621', 'squashfs'), (98304, 90112, 'mediatek/mt7622', 'ubifs'),
+            (384, 144, 'ath79/generic', 'squashfs'), (30720, 27648, 'mediatek/filogic', 'squashfs'), (3584, 1200, 'ath79/generic', 'squashfs')]
 AP_MODEL = ['Ubiquiti UniFi 6 Lite', 'GL.iNet GL-MT3000', 'Linksys E8450', 'Netgear WAX202', 'Cudy WR3000', 'TP-Link EAP225']
 def ap_live(x, t):
     """its poll has landed (a check asked for one about two seconds ago)"""
@@ -583,7 +614,8 @@ def ubus_node(x, n, t):
     """nodes[] for an access point that shares its devices (nodes.lua merge with apfeed.node)"""
     role = x.get('ubus')
     if not role: return
-    n['source'] = 'ubus'
+    lk = x.get('via') == 'lookout'
+    n['source'] = 'feed' if lk else 'ubus'; n['via'] = 'lookout' if lk else 'ubus'
     if role in ('ok', 'down') and x['polled'] > t: return   # a check on its way: the ping's word until the poll lands
     n['last_poll'] = int(t - 30) if role == 'down' else int(x['polled'] if role == 'ok' else t - 8)
     if role == 'down':
@@ -596,6 +628,18 @@ def ubus_node(x, n, t):
     n.update(model=AP_MODEL[sd % 6], firmware='OpenWrt 24.10.4 r28959-29397011cc', uptime_s=int(86400 * 6 + 3600 * (sd + 1) + t - T0),
              load1=round(0.12 + 0.07 * sd, 2), mem_total_bytes=244 * 1048576, mem_avail_bytes=(150 - 12 * sd) * 1048576,
              stations=0 if OPT.get('empty') else len(AP_STA.get(k, AP_STA[4])), radios=len(rad))
+    sp = AP_SPECS[0] if lk else AP_SPECS[sd % 6]; x['specs'] = sp
+    n.update(flash_total_kb=sp[0], flash_avail_kb=sp[1], target=sp[2], rootfs_type=sp[3], os_version='24.10.4')
+    if lk: n['ports'] = feed_ports(x)
+def feed_ports(x):
+    """nodes[].ports of an access point that runs lookout (feeder.lua ports_of): its wired bridge ports, the one
+    to the main router first (no devices listed), then two with devices behind them and one unplugged"""
+    wired = [d['mac'] for d in FX['devices'] if (d.get('link') or {}).get('type') == 'wired'][:3]
+    if OPT.get('empty'): wired = []
+    return [{'name': 'lan1', 'up': True, 'speed_mbps': 1000, 'uplink': True, 'n': 0, 'macs': []},
+            {'name': 'lan2', 'up': bool(wired[:2]), **({'speed_mbps': 1000} if wired[:2] else {}), 'n': len(wired[:2]), 'macs': wired[:2]},
+            {'name': 'lan3', 'up': bool(wired[2:]), **({'speed_mbps': 100} if wired[2:] else {}), 'n': len(wired[2:]), 'macs': wired[2:]},
+            {'name': 'lan4', 'up': False, 'n': 0, 'macs': []}]
 def nodes(s):
     """nodes[] (lib/lookout/nodes.lua list and attach): this box first, the confirmed lookouts, then the access
     points the owner named; their devices leave devices[] and offline[]. None while there are neither."""
@@ -614,7 +658,7 @@ def nodes(s):
     for k, p in enumerate(conf[:16]):   # nodes.LK_MAX: room kept for the 8 named
         ip = addr(p)
         n = {'id': p['id'], 'kind': 'ap' if p.get('mode') == 'ap' else 'router', 'name': p['name'], 'model': p.get('model'),
-             'mac': '02:10:00:00:00:%02x' % (k + 1), 'ip4': ip, 'source': 'lookout', 'state': 'ok' if t - p['last_seen'] <= 600 else 'down', 'last_ok': p['last_seen']}
+             'mac': '02:10:00:00:00:%02x' % (k + 1), 'ip4': ip, 'source': 'lookout', 'via': 'ping', 'state': 'ok' if t - p['last_seen'] <= 600 else 'down', 'last_ok': p['last_seen']}
         if n['state'] == 'down': n['why'] = 'no_answer'
         for x in APS:
             if x['id'] not in used and (x['ip4'] == ip or (x['mac'] and x['mac'] == n['mac'])):
@@ -622,7 +666,7 @@ def nodes(s):
         out.append({k: v for k, v in n.items() if v is not None})
     for x in APS:
         if x['id'] in used or len(out) > 24: continue
-        n = {'id': x['id'], 'ap_id': x['id'], 'kind': 'ap', 'name': x['name'], 'mac': x['mac'], 'ip4': x['ip4'], 'source': 'manual'}
+        n = {'id': x['id'], 'ap_id': x['id'], 'kind': 'ap', 'name': x['name'], 'mac': x['mac'], 'ip4': x['ip4'], 'source': 'manual', 'via': 'ping'}
         n.update(apstate(x)); ubus_node(x, n, t)
         out.append({k: v for k, v in n.items() if v is not None})
     s['nodes'] = out
@@ -640,7 +684,7 @@ def nodes(s):
     if len(APS) >= 2 and not OPT.get('empty'):
         x = APS[0]; s['events'] = sorted(s['events'] + [[int(T0 - 7200), 'router', 'ap', 'Access point %s is back after 3 min.' % x['name']]])
     def names_(l): return l[0] if len(l) == 1 else ', '.join(l[:-1]) + ' and ' + l[-1] if len(l) <= 3 else '%d access points' % len(l)
-    l = sorted(x['name'] for x in APS if x.get('ubus') in ('auth', 'unsupported', 'https_only'))   # apfeed.health: one item
+    l = sorted(x['name'] for x in APS if x.get('ubus') in ('auth', 'unsupported', 'https_only', 'old'))   # apfeed.health: one item
     if l: s['health'].append({'id': 'ap_feed', 'level': 'warn', 'since': int(T0 - 900),
                               'text': '%s stopped sharing which devices %s' % (names_(l), 'are on it.' if len(l) == 1 else 'are on them.'),
                               'fix': 'Settings › Access points says what each one needs: often the setup command run again after a firmware upgrade.', 'action': None})
@@ -877,6 +921,8 @@ def state():
     lookouts(s)
     nodes(s)
     roaming(s)
+    if OPT.get('ap') and FEEDING['paired']:   # lookoutd feed.doc: paired, and the main router that read it last (api.lua op=feed)
+        s['feeding'] = {'paired': True, 'router': '192.168.1.1', 'last': int(s['ts']) - 3}
     return s
 OFFLINE = [{'mac': 'f8:ab:05:17:44:94', 'ip4': '192.168.1.7', 'ago': 5400}, {'mac': '60:32:b1:18:25:30', 'ip4': '192.168.1.3', 'ago': 20000}]
 AB = {'on': False, 'since': 0, 'allow': ['spclient.wg.spotify.com']}
@@ -890,13 +936,17 @@ def adstate():
             'link': None if managed else 'http://192.168.1.1:3000'}
 WRITES = ('rename', 'block', 'unblock', 'capture', 'adblock', 'adblock_update', 'adblock_allow', 'wifi_save', 'wifi_del',
           'features', 'sync_apply', 'sync_remove', 'sync_test', 'chan_set', 'peer_confirm', 'ap_add', 'ap_rename', 'ap_remove',
-          'ap_setup', 'ap_check', 'ap_unlink')
+          'ap_setup', 'ap_check', 'ap_unlink', 'ap_pair', 'feed_pair', 'feed_unpair')
 def write(op, a):
     """(status, body) of a write whose arguments passed mock_spool.validate (actions.lua's answers)."""
     if op in ('wifi_save', 'wifi_del'): return 200, wifi(op, a)
     if op == 'chan_set': return mock_channels.change(a, OPT)   # dev/mock_channels.py
     if op == 'peer_confirm': return confirm(a)
     if op.startswith('ap_'): return ap_write(op, a)
+    if op in ('feed_pair', 'feed_unpair'):   # actions.lua H.feed_pair: only on an access point
+        if op == 'feed_pair' and not OPT.get('ap'): return 400, {'error': 'router_mode'}
+        FEEDING['paired'] = op == 'feed_pair'; FEEDING['last'] = None
+        return 200, {'ok': True, 'paired': FEEDING['paired']}
     if op.startswith('sync_'): return mock_sync.route(op, a, FEATURES, len(FX['devices']))
     if op == 'features':   # Settings switches
         FEATURES.update(a['set']); return 200, {'ok': True, 'features': FEATURES}
@@ -960,6 +1010,9 @@ class H(SimpleHTTPRequestHandler):
         if op == 'metrics':   # the Prometheus scrape (sync/metrics.lua): its own bearer token, never the cookie
             if not any(x['type'] == 'metrics' and x.get('enabled') for x in mock_sync.S['sinks']): return self.j(404, {'error': 'metrics are off (Settings → Cloud sync)'})
             return self.j(401, {'error': 'token'})
+        if op == 'feed':   # what lookout on an access point answers its main router (api.lua feed): only to a caller on its LAN
+            if method != 'GET': return self.j(405, {'error': 'GET'})
+            return self.j(404, {'error': 'not found'})
         if op == 'hello':   # what one lookout answers another (lib/lookout/peers.lua): only to a caller on its LAN, which the Mac's loopback is not
             if method != 'GET': return self.j(405, {'error': 'GET'})
             return self.j(404, {'error': 'not found'})

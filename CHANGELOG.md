@@ -231,6 +231,49 @@ point (or the router's own radios) to another.
   `devices[].roams_today`, `devices[].roam_sig` (run-length coded) and `roaming`, on any device
   with moves, offline ones too (schema 2, additive).
 
+### lookout on the access point
+
+An access point can now run lookout itself and share its devices with the main router, instead
+of a sign-in to its admin page. It also shares its wired ports and the exact moment each device
+joins or leaves it.
+
+- Settings › Access points › Show which devices are on it offers two ways: "Read its device
+  list" (as before) or "Install lookout on it", while it already shares its devices too. The
+  second needs about 2 MB of free storage, which most access points with 8 MB of flash do not
+  have: lookout reads the access point's free storage, memory and OpenWrt version when it can and
+  offers the install only when it fits, else it says why in one sentence. The command, run once on
+  the access point over SSH, checks the free space before it downloads anything and changes
+  nothing when there is no room; it installs or updates lookout there when needed and pairs it with
+  this router. When it prints "lookout: access point ready", Check says "Connected", or in one
+  sentence what is wrong (lookout not running there, a lookout too old to share its devices or one
+  newer than this router's: update that one, a pairing turned down: connect again). Connect again
+  makes a new pairing code. Stop showing its devices hands back the command that ends the pairing
+  there.
+- An access point paired this way runs lookout with no dashboard of its own: it reads its radios,
+  Wi-Fi devices, wired ports and system figures, keeps the last 256 joins and leaves in memory, and
+  writes nothing to flash but its settings and the pairing. Its page says in one line where its
+  devices show, with a link. It costs about 3 MB of memory and well under a millisecond of CPU
+  every 5 seconds. An access point that already runs lookout with its dashboard keeps it and also
+  shares its devices. Pasting the command on the main router by mistake changes nothing.
+- The main router reads it every 10 seconds while the dashboard is open, the same way and with
+  the same limits as the device-list sign-in. Moves between access points are timed by the moment
+  the device joined, and a trip to another access point and back between two reads is a move
+  each way. While the main router is off, the joins and leaves wait on the access point; the
+  router picks them up from where it stopped, and a restart on either side never counts a move
+  twice.
+- Switching an access point from one way to the other keeps it one entry: no device is listed
+  twice.
+- Security: the router keeps a 128-bit pairing token readable by root only; the access point keeps
+  only its hash and compares it in constant time. The access point answers only callers on its
+  own networks and stops counting wrong tokens after 20 in 10 seconds; the right one always works.
+- State document: `nodes[]` `source: "feed"`, `via`, `ports`, states `old` and `newer`, and the
+  access point's specs (`flash_total_kb`, `flash_avail_kb`, `target`, `rootfs_type`,
+  `os_version`); `feeding` on a paired access point (schema 2, additive). API: `op=ap_pair`
+  (`renew`, error `cannot_host`), `op=feed` (bearer token), `op=feed_pair`, `op=feed_unpair`;
+  `op=ap_check` takes `via`.
+- Wi-Fi link rates from stock OpenWrt 23.05 and later are read in the right unit, on the router
+  and from access points, also when every device on a radio is slower than 120 Mbit/s.
+
 ### Fixed
 
 - A router with a guest Wi-Fi reported every Wi-Fi device as on `lan`; `devices[].segment`

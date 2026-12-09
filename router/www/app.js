@@ -58,7 +58,7 @@ const wifiDevs = () => D.devices.filter(d => d.link === 'wifi');
 const apOf = d => d && d.node ? D.nodeById[d.node] || null : null;
 const apName = d => (apOf(d) || {}).name || 'Access point';
 const ownWifi = () => wifiDevs().filter(d => !d.node);
-const feedAps = () => D.aps.filter(n => n.source === 'ubus');
+const feedAps = () => D.aps.filter(PM.apShares);
 // the ones with something to show: devices or radios (an access point that never answered has neither)
 const liveAps = () => feedAps().filter(n => D.devices.some(d => d.node === n.id) || D.apRadios.some(r => r.node === n.id));
 /* An access point (D.ap): another router has the internet link. What only that router can show
@@ -644,7 +644,7 @@ function drawAd() {
 /* 6. access points (nodes[]): only once the owner named one, or confirmed another lookout working as one */
 // "1.8 ms" under Answering; when it is not: when it last answered
 const apLat = n => n.latency_ms == null ? '' : `${n.latency_ms < 10 ? n.latency_ms.toFixed(1) : Math.round(n.latency_ms)} ms`;
-const apWhen = n => n.state === 'down' ? (n.last_ok ? `Last answered ${ago(n.last_ok)}` : 'Has not answered yet') : n.state === 'ok' ? (n.source === 'ubus' && n.stations != null ? plural(n.stations, 'device') : apLat(n)) : '';
+const apWhen = n => n.state === 'down' ? (n.last_ok ? `Last answered ${ago(n.last_ok)}` : 'Has not answered yet') : n.state === 'ok' ? (PM.apShares(n) && n.stations != null ? plural(n.stations, 'device') : apLat(n)) : '';
 const apAddr = n => n.ip || (n.why === 'no_address' ? 'Address not found' : 'Looking for its address');
 function drawAps() {
   const l = D.aps, down = l.filter(n => n.state === 'down').length;
@@ -778,7 +778,7 @@ function netEmpty() {
    Each node keeps one colour on every device: this box, then the access points in Settings order (never the blue of
    the activity line); a node no longer listed (an access point removed) takes a colour no listed one has, else grey. */
 const ROAM_PAL = [2, 4, 5, 9, 6, 8, 10, 7, 3, 1];   // (the first ones the most apart)
-const roamIds = () => ['self', ...D.nodes.filter(n => !n.self && n.source === 'ubus').map(n => n.id)];
+const roamIds = () => ['self', ...D.nodes.filter(n => !n.self && PM.apShares(n)).map(n => n.id)];
 const roamCols = ids => {
   const l = roamIds(), out = {}, free = ROAM_PAL.slice(l.length);
   for (const id of ids) { const i = l.indexOf(id); out[id] = i >= 0 && i < ROAM_PAL.length ? `var(--cat-${ROAM_PAL[i]})` : free.length ? `var(--cat-${free.shift()})` : 'var(--cat-o)'; }
@@ -1429,7 +1429,8 @@ const apErrAddr = () => `Enter a local network address (10.x, 172.16–31.x or 1
 const apErrSelf = () => `That is this ${BOX()}'s own address.`;
 function drawApSettings() {
   const l = D.aps, down = l.filter(n => n.state === 'down').length;
-  put('aNote', !l.length ? '' : down ? `${down} of ${l.length} not answering` : plural(l.length, 'access point'));
+  // (on an access point that also shares its devices with its main router: that line instead)
+  put('aNote', D.ap && PM.feedingLine(D.feeding) ? PM.feedingLine(D.feeding) : !l.length ? '' : down ? `${down} of ${l.length} not answering` : plural(l.length, 'access point'));
   $('aIntro').hidden = !!l.length; $('aList').hidden = !l.length;
   put('aList', l.map(n => { const st = PM.apState(n), w = apWhen(n), f = PM.apFeed(n);
     // one the owner named: Rename, Remove. Another lookout working as an access point: listed as found, Name it adds it
@@ -1437,8 +1438,9 @@ function drawApSettings() {
     return `<li${n.state === 'down' ? ' class="quiet"' : ''}><span class="who"><span class="sq">${svgI('ap', 16)}</span><span><span class="dm">${esc(n.name)}</span>`
       + `<small>${subHtml(how, n.ip || (n.why === 'no_address' ? 'address not found' : ''))}${n.mac ? `${how || n.ip || n.why === 'no_address' ? ' · ' : ''}<span class="sen nw">${esc(n.mac)}</span>` : ''}</small>`
       + (f ? `<small class="itx ast">${gl(f.k)}<span>${esc(f.t)}</span></small>` : `<small class="itx ast">${gl(st.k)}<span>${st.t}${w ? ' · ' + esc(w) : ''}</span></small>`)
-      // its devices: one the owner named by its device (a MAC), not another lookout (that one lists its own), not on an access point
-      + (n.ap_id && n.mac && n.source !== 'lookout' && !D.ap ? `<button class="linkbtn blue apsl" data-aset="${esc(n.ap_id)}">${f ? 'Check or change' : 'Show which devices are on it'}</button>` : '')
+      // its devices: one the owner named by its device (a MAC), not another lookout (that one lists its own) unless it
+      // shares its devices with this router (via lookout), not on an access point
+      + (n.ap_id && n.mac && (n.source !== 'lookout' || n.via === 'lookout') && !D.ap ? `<button class="linkbtn blue apsl" data-aset="${esc(n.ap_id)}">${f ? 'Check or change' : 'Show which devices are on it'}</button>` : '')
       + '</span></span>'
       + (n.ap_id ? `<span class="pact"><button class="btn2 ghost" data-aren="${esc(n.ap_id)}" aria-label="Rename ${esc(n.name)}">Rename</button><button class="btn2 ghost" data-arem="${esc(n.ap_id)}" aria-label="Remove ${esc(n.name)}">Remove</button></span>`
         : `<span class="pact"><button class="btn2 ghost" data-aname="${esc(n.id)}" aria-label="Name ${esc(n.name)}">Name it</button></span>`) + '</li>'; }).join(''));
@@ -1537,54 +1539,75 @@ document.addEventListener('click', e => {
   const r = e.target.closest('#aList [data-aren]'); if (r) return apRename(r.dataset.aren);
   const m = e.target.closest('#aList [data-arem]'); if (m) return apRemove(m.dataset.arem);
   const nm = e.target.closest('#aList [data-aname]'); if (nm) return apNameIt(nm.dataset.aname);
-  const st = e.target.closest('#aList [data-aset]'); if (st) { const n = D.aps.find(x => x.ap_id === st.dataset.aset); if (n) apsOpen(n, n.source === 'ubus' ? 'manage' : 'setup'); return; }
+  const st = e.target.closest('#aList [data-aset]'); if (st) { const n = D.aps.find(x => x.ap_id === st.dataset.aset); if (n) apsOpen(n, PM.apShares(n) ? 'manage' : 'setup'); return; }
   const sec = e.target.closest('[data-apsec]');
   if (sec) { go('settings'); const c = $(sec.dataset.apsec === 'sPeers' && !$('sPeers').hidden ? 'sPeers' : 'sAps'); c.scrollIntoView({ block: 'start' }); (c.querySelector('h2') || c).setAttribute('tabindex', '-1'); (c.querySelector('h2') || c).focus({ preventScroll: true }); }
 });
 document.addEventListener('keydown', e => { if ((e.key === 'Enter' || e.key === ' ') && e.target.matches && e.target.matches('g[data-apsec]')) { e.preventDefault(); e.target.dispatchEvent(new MouseEvent('click', { bubbles: true })); } });
-/* Show which devices are on it: the router makes a sign-in that can only read the list of connected devices (a
-   background job makes its password's hash, so it may take a few seconds), the owner runs the command it gives on the
-   access point, then Check asks the access point once and says what it answered. modes: setup (the command), manage
-   (one already sharing: check again, the command again, stop), removed (the command that takes the sign-in off it) */
+/* Show which devices are on it, two ways (apsCur.via):
+   ubus: the router makes a sign-in that can only read the list of connected devices (a background job makes its
+     password's hash, so it may take a few seconds) and the owner runs the command it gives on the access point;
+   lookout: the router makes a pairing code (op=ap_pair) and the command installs lookout on the access point, which
+     then keeps its devices, wired ports and joins and leaves for this router to read.
+   Then Check asks the access point once (op=ap_check, with the way) and says what it answered. modes: setup (the
+   command), manage (one already sharing: check again, the command again, stop), removed (the command that takes the
+   sign-in or lookout's pairing off it) */
 const apsDlg = $('apsDlg'), APS_COPY = 'Run this once on the access point, over SSH. It adds a sign-in that can only read the list of connected devices. It cannot change settings or read Wi-Fi passwords.';
-const APS_ERR = { setup: 'Run the setup command on it first.', ap_mode: 'Only the main router can do this.', gone: AP_ERR.gone, mac: 'lookout needs its hardware address for this. Remove it and add it again by picking it from the devices.' };
+const APS_LK = 'Run this once on the access point, over SSH. It installs lookout there, or uses the one it has, and pairs it with this router. lookout then also sees its wired ports and the exact time a device moves to or from it.';
+const APS_NEXT = 'When it prints “lookout: access point ready”, press Check.';
+// (installing lookout: what it needs, and whether its last known specs say it fits: PM.apMethods / PM.apCanHost)
+const apsVia = v => { apsCur.via = v; $('apsVia').querySelectorAll('button').forEach(b => { const on = b.dataset.via === v; b.classList.toggle('on', on); b.setAttribute('aria-pressed', on); });
+  $('apsB').textContent = v === 'lookout' ? `${APS_LK} ${PM.apMethods(apsCur.n).lookout.need}` : APS_COPY; };
+const apsFits = c => c.via !== 'lookout' || PM.apCanHost(c.n).ok !== false;
+const APS_ERR = { setup: 'Run the setup command on it first.', cannot_host: 'Its storage or memory is too small for lookout. Read its device list instead.', ap_mode: 'Only the main router can do this.', gone: AP_ERR.gone, mac: 'lookout needs its hardware address for this. Remove it and add it again by picking it from the devices.' };
 let apsCur = null;
 const apsRes = (k, t) => { const el = $('apsRes'); el.hidden = !t; el.innerHTML = t ? `<span class="itx">${gl(k)}<span>${esc(t)}</span></span>` : ''; };
 const apsCmd = (t, wait) => { $('apsCmdW').hidden = !t && !wait; $('apsCmd').textContent = t || wait || ''; $('apsCmd').classList.toggle('wait', !t); $('apsCopy').disabled = !t; apsCur.cmd = t || ''; };
 async function apsOpen(n, mode, removal) {
   if (!apsDlg.showModal) return toast('This browser cannot open the form. Update it to set this up.', 'bad');
-  const id = n.ap_id; apsCur = { id, name: n.name, mode, back: document.querySelector(`#aList [data-aset="${id}"]`) };
+  const id = n.ap_id; apsCur = { id, n, name: n.name, mode, via: n.via === 'lookout' || n.source === 'feed' ? 'lookout' : 'ubus', back: document.querySelector(`#aList [data-aset="${id}"]`) };
+  // (the two ways stay on offer while it shares its devices: picking the other one makes its command)
+  $('apsVia').hidden = mode === 'removed'; if (mode === 'manage') apsVia(apsCur.via);
   $('apsStop').hidden = mode !== 'manage'; $('apsAgain').hidden = mode !== 'manage'; $('apsOk').hidden = mode === 'removed'; $('apsOk').textContent = mode === 'manage' ? 'Check again' : 'Check';
   $('apsX').textContent = mode === 'removed' ? 'Done' : 'Close'; $('apsNext').hidden = mode !== 'setup';
   apsRes('', ''); apsCmd('');
   if (mode === 'removed') {
-    $('apsT').textContent = `Take lookout's sign-in off ${n.name}`;
-    $('apsB').textContent = 'lookout no longer asks it for its devices. To remove the sign-in from the access point too, run this on it over SSH.';
+    const lk = /feeder off/.test(removal || '');
+    $('apsT').textContent = lk ? `Unpair ${n.name}` : `Take lookout's sign-in off ${n.name}`;
+    $('apsB').textContent = lk ? 'lookout no longer reads its devices. To stop lookout on the access point sharing them, run this on it over SSH.'
+      : 'lookout no longer asks it for its devices. To remove the sign-in from the access point too, run this on it over SSH.';
     apsCmd(removal); apsDlg.showModal(); return $('apsCopy').focus();
   }
   if (mode === 'manage') {
-    $('apsT').textContent = `Devices on ${n.name}`; $('apsB').textContent = 'lookout asks it for its list of connected devices every few seconds while this page is open.';
+    $('apsT').textContent = `Devices on ${n.name}`;
+    $('apsB').textContent = apsCur.via === 'lookout' ? 'lookout runs on it and keeps its devices, wired ports and joins and leaves. This router reads them every few seconds while this page is open.'
+      : 'lookout asks it for its list of connected devices every few seconds while this page is open.';
+    $('apsAgain').textContent = apsCur.via === 'lookout' ? 'Connect again' : 'Set up again';
     const f = PM.apFeed(n); apsRes(f.k, f.t); apsDlg.showModal(); return $('apsOk').focus();
   }
-  $('apsT').textContent = `Show which devices are on ${n.name}`; $('apsB').textContent = APS_COPY;
-  $('apsNext').textContent = 'When it prints “lookout: access point ready”, press Check.';
+  $('apsT').textContent = `Show which devices are on ${n.name}`; apsVia(apsCur.via);
+  $('apsNext').textContent = APS_NEXT;
   apsDlg.showModal(); return apsSetup();
 }
-async function apsSetup() {
-  const c = apsCur; apsCmd('', 'Making a sign-in for it…'); $('apsOk').disabled = true;
-  try { const r = await call('x', 'ap_setup', { id: c.id }); if (apsCur !== c) return; apsCmd(r.command || ''); $('apsCopy').focus(); }
-  catch (f) { if (apsCur !== c) return; apsCmd(''); apsRes('drop', `Couldn't make it. ${APS_ERR[f && f.code] || say(f) || 'Try again.'}`); }
+// renew (Connect again): a new pairing code, the old one stops working. Installing lookout where its specs say it cannot
+// fit makes no command: the sentence says why.
+async function apsSetup(renew) {
+  const c = apsCur; apsRes('', '');
+  if (!apsFits(c)) { apsCmd(''); $('apsNext').hidden = true; return apsRes('slow', `${PM.apCanHost(c.n).why} Read its device list instead.`); }
+  $('apsNext').hidden = false; apsCmd('', c.via === 'lookout' ? 'Making a pairing code…' : 'Making a sign-in for it…'); $('apsOk').disabled = true;
+  try { const r = await call('x', c.via === 'lookout' ? 'ap_pair' : 'ap_setup', c.via === 'lookout' && renew ? { id: c.id, renew: true } : { id: c.id }); if (apsCur !== c) return; apsCmd(r.command || ''); $('apsCopy').focus(); }
+  catch (f) { if (apsCur !== c) return; apsCmd(''); apsRes('drop', `Couldn't make it. ${f && f.code === 'cannot_host' && PM.apCanHost(c.n).ok === false ? PM.apCanHost(c.n).why + ' Read its device list instead.' : APS_ERR[f && f.code] || say(f) || 'Try again.'}`); }
   finally { if (apsCur === c) $('apsOk').disabled = false; }
 }
 async function apsCheck() {
   const c = apsCur, ok = $('apsOk'); ok.disabled = true; apsRes('off', 'Asking it…');
   try {
-    const r = await call('x', 'ap_check', { id: c.id }), asked = (r && r.asked) || Math.floor(nowS()), t0 = Date.now();
+    const r = await call('x', 'ap_check', { id: c.id, via: c.via }), asked = (r && r.asked) || Math.floor(nowS()), t0 = Date.now();
     // the answer: the poll that began after this Check (nodes[].checked, the start of the round it asked for) has landed; the page refreshes every 2 s
     while (apsCur === c && Date.now() - t0 < 30000) {
       await new Promise(res => setTimeout(res, 1000));
       const n = D.aps.find(x => x.ap_id === c.id);
-      if (n && n.source === 'ubus' && n.checked != null && n.checked >= asked && n.state !== 'unknown') { const f = PM.apFeed(n); apsRes(f.k, f.t); return; }
+      if (n && PM.apShares(n) && n.checked != null && n.checked >= asked && n.state !== 'unknown') { const f = PM.apFeed(n); apsRes(f.k, f.t); return; }
     }
     if (apsCur === c) apsRes('slow', 'No answer yet. lookout keeps asking, and this list shows the result within a minute.');
   } catch (f) { if (apsCur === c) apsRes('drop', APS_ERR[f && f.code] || say(f) || "That didn't work."); }
@@ -1600,9 +1623,17 @@ function apsClose() { if (apsDlg.open) apsDlg.close(); const b = apsCur && apsCu
 $('apsX').addEventListener('click', apsClose);
 $('apsOk').addEventListener('click', apsCheck);
 $('apsStop').addEventListener('click', apsStop);
-$('apsAgain').addEventListener('click', () => { const c = apsCur; c.mode = 'setup'; $('apsStop').hidden = $('apsAgain').hidden = true; $('apsOk').textContent = 'Check';
-  $('apsT').textContent = `Set up ${c.name} again`; $('apsB').textContent = APS_COPY + ' Run it again after a firmware upgrade too: the password stays the same.';
-  $('apsNext').textContent = 'When it prints “lookout: access point ready”, press Check.'; $('apsNext').hidden = false; apsRes('', ''); apsSetup(); });
+// manage -> setup: the command again (again: the same way), or the other way's command (picked in #apsVia)
+const apsToSetup = again => { const c = apsCur; c.mode = 'setup'; $('apsStop').hidden = $('apsAgain').hidden = true; $('apsOk').textContent = 'Check';
+  $('apsT').textContent = !again ? `Show which devices are on ${c.name}` : c.via === 'lookout' ? `Connect ${c.name} again` : `Set up ${c.name} again`;
+  $('apsNext').textContent = APS_NEXT; $('apsNext').hidden = false; };
+$('apsAgain').addEventListener('click', () => { const c = apsCur; apsToSetup(true);
+  $('apsB').textContent = c.via === 'lookout' ? `${APS_LK} It makes a new pairing code: the old one stops working.` : APS_COPY + ' Run it again after a firmware upgrade too: the password stays the same.';
+  apsSetup(c.via === 'lookout'); });
+// the way it shares its devices: each choice makes its own command (from manage too, which then becomes setup)
+$('apsVia').addEventListener('click', e => { const b = e.target.closest('button[data-via]'); if (!b || !apsCur || apsCur.mode === 'removed' || b.dataset.via === apsCur.via) return;
+  if (apsCur.mode === 'manage') apsToSetup(false);
+  apsVia(b.dataset.via); apsSetup(); });
 $('apsCopy').addEventListener('click', () => apsCur && apsCur.cmd && copyText(apsCur.cmd, 'Command copied'));
 apsDlg.addEventListener('cancel', e => { e.preventDefault(); apsClose(); });
 apsDlg.addEventListener('mousedown', e => { if (e.target === apsDlg) apsClose(); });
@@ -1918,6 +1949,14 @@ window.LK = { ask, appTile, svgI, devIcon, D: () => D, box: () => D ? BOX() : 'r
     evmore: () => [{ t: LG.f === 'all' && !LG.q.trim() ? 'Download events (CSV)' : `Download these ${evShown().length} (CSV)`, go: evDownload },
       { t: 'Copy as text', go: () => copyText(evShown().map(evText).join('\n'), `${plural(evShown().length, 'event')} copied`) }],
     hrange: () => Object.keys(HR).map(k => ({ t: HR[k][2], on: S.range === k, go: () => { S.range = k; S.hi = null; saveUI(); drawChartHead(); drawChart(); } })) } };
+// lookout on an access point paired with its main router (the feeder role) has no dashboard: one line says where
+// its devices show (its main router's address and dashboard port, when the access point knows them: PM.feederLine)
+function feederPage(main, port) {
+  const l = PM.feederLine(main, port);
+  document.title = 'lookout';
+  document.body.innerHTML = `<main class="feeder"><p>${esc(l.t)}${l.href ? ` <a href="${esc(l.href)}">${esc(l.a)}</a>.` : ''}</p></main>`;
+  return 'feeder';
+}
 // the address picks the page (an address no page owns shows Home and becomes /); on a reload history.state
 // still holds the open device. A fragment (#setup=<code> for the wizard) stays for the code below.
 { const v = routeView() || 'dash', st = history.state && history.state.lk && history.state.view === v ? history.state : null;
@@ -1926,6 +1965,6 @@ kitTheme(root.dataset.theme, false); setRedact(root.classList.contains('redact')
 // first run (plan 16.2): until setup is complete the dashboard is the wizard; #setup=<code> (installer
 // or the LuCI hand-off during setup) goes along. Otherwise poll, unless a LuCI hand-off (#luci=) polls
 // once it has signed in.
-call('setup', 'status').catch(() => null)
-  .then(s => { if (s && s.state && s.state !== 'complete') location.replace('setup.html' + location.hash); else if (!luciCode) poll(); });
+call('setup', 'status').catch(f => f && f.code === 'feeder' ? feederPage(f.body && f.body.main, f.body && f.body.port) : null)
+  .then(s => { if (s === 'feeder') return; if (s && s.state && s.state !== 'complete') location.replace('setup.html' + location.hash); else if (!luciCode) poll(); });
 })();

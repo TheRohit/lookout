@@ -336,3 +336,8 @@
 [data-redesign] #v-radios .rmdev:hover b{color:var(--blue)}
 [data-redesign] #v-radios .rmnone{margin:0}
 [data-redesign] #v-logs .kd.roam i{background:var(--off)}
+/* Show which devices are on it: the way lookout reads them (a device list sign-in, or lookout installed on it) */
+[data-redesign] #apsDlg #apsVia{margin:0 0 12px; width:max-content; max-width:100%}
+/* lookout on an access point paired with its main router (the feeder role): one line, no dashboard */
+[data-redesign] main.feeder{max-width:560px; margin:20vh auto 0; padding:0 16px; font-size:15px; line-height:1.5; color:var(--t1)}
+[data-redesign] main.feeder a{color:var(--blue)}

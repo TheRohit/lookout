@@ -28,6 +28,19 @@
 -- lines (one per run of moves; at most a few a device an hour). A device with no address on this
 -- router has none of it (an access point could list any MAC).
 --
+-- A feeder's joins and leaves (feedc.lua: events, on this router's uptime clock) are taken once,
+-- when its answer is read (settle), and used at the next merge: a device that moved between
+-- feeders is moved at the time it joined the new one, also when it went A -> B -> A between two
+-- polls (each join a move), and no earlier than it left the old one. A move from events at or
+-- before the device's last recorded move is not made (it is one already counted, or one too old
+-- to place). The feed's cursor (boot, seq) is this module's: kept once settle has taken the
+-- events (st.aps[id].cursor, and <run>/ap/<id>.cursor so a restart of the collector keeps it),
+-- handed to ap-poll.lua with each job. Without one (first answer, this router started again, the
+-- way of asking changed) the answer brings no events (feedc.lua), so nothing is replayed.
+--
+-- Specs: the last good answer's node facts that tell whether lookout fits on it (storage, memory,
+-- OpenWrt release: aps.can_host) are kept in <run>/ap/<id>.specs; actions.lua (ap_pair) reads them.
+--
 -- Traffic: a remote station's byte counters arrive every 10 to 60 s and are not used for rates;
 -- its rates come from this router's connection counters (normalize/devices.lua: L.flowrate),
 -- like a device behind a switch. The access point's counters give the link: band, channel,
@@ -35,7 +48,9 @@
 --
 -- Public:
 --   init(L, o)          o (tests): { on, exec, mono, base, run, pass_dir, idle }
---   tick(t, live, list) list = nodes.ubus_list(): { { id, name, mac, addr, how, dev, user, port } }
+--   tick(t, live, list) list = nodes.ubus_list(): { { id, name, mac, addr, how, dev, user, port, via } }
+--                       via "lookout": lookout runs on it as a feeder (feedc.lua: op=feed, its joins
+--                       and leaves come with exact times), else "ubus" (aps.lua)
 --   merge(up, st, ctx) -> stations      st = this router's wifi_p:stations(); ctx = { mac2ip, v6only?, now = t }
 --                       every station this router or an access point owns, keyed by MAC; an access
 --                       point's: { node, node_name, radio = "<id>:<phy>", ifname, ssid, band, channel,
@@ -43,8 +58,12 @@
 --                       tx_packets, tx_retries, tx_failed, assoc_id, age_s, held? }
 --   radios() -> { radio }               the access points' radios, schema v2 radio + node, busy_pct
 --   node(id, t) -> fields for nodes[]   state, code, why, last_ok, last_poll, checked, uptime_s, load1,
---                                       mem_*, firmware, model, stations, radios. state: ok | stale |
---                                       down | auth | unsupported | https_only | moved | invalid | setup
+--                                       mem_*, firmware, model, stations, radios, via, ports, flash_total_kb,
+--                                       flash_avail_kb, target, rootfs_type, os_version (the last known: specs).
+--                                       state: ok | stale | down | auth | unsupported | https_only | moved |
+--                                       invalid | setup | old | newer
+--                                       (old: its lookout cannot share yet; newer: it speaks a newer version
+--                                       than this router's lookout)
 --                                       (auth before any good answer: the setup command not run yet);
 --                                       code (nodes[].why with stale): helper (this router could not ask
 --                                       it this time) | not_asked (not asked for GRACE: no address, or
@@ -62,6 +81,7 @@
 local sys = require "lookout.sys"
 local A = require "lookout.aps"
 local RM = require "lookout.roaming"
+local FC = require "lookout.feedc"
 local json = sys.json
 
 local M = {}
@@ -76,9 +96,9 @@ M.MAX = 8                        -- access points asked (ap-poll.lua's own limit
 M.SELF = "self"                  -- this router's radios as a node
 M.MAX_STATIONS = 512             -- the access points' stations taken in all (a flood stops here)
 
-local st = { aps = {}, round = nil, n = 0, prev = {}, last = {}, gone = {}, sig = {}, up = {} }
+local st = { aps = {}, round = nil, n = 0, prev = {}, last = {}, gone = {}, sig = {}, up = {}, left = {} }
 M.state = st
-local cfg, RUN, BASE, PASS, on, exec, mono_fn, idle_on, event, ROUND_FILE
+local cfg, RUN, BASE, PASS, on, exec, mono_fn, idle_on, event, ROUND_FILE, DASH
 local age_out
 
 local function mono()
@@ -107,7 +127,9 @@ function M.job(list, o)
   for _, x in ipairs(list) do
     if #aps >= M.MAX then break end
     if A.id_ok(x.id) and x.addr and x.mac then
-      aps[#aps + 1] = { id = x.id, addr = x.addr, port = x.port or 80, mac = x.mac, dev = A.ifname_ok(x.dev) and x.dev or nil, user = x.user }
+      local via = x.via == "lookout" and "lookout" or nil
+      aps[#aps + 1] = { id = x.id, addr = x.addr, port = x.port or (via and 8080 or 80), mac = x.mac, dev = A.ifname_ok(x.dev) and x.dev or nil,
+                        user = not via and x.user or nil, via = via, cursor = via and FC.cursor(x.cursor) or nil, dash = via and o.dash or nil }
       -- (an address found in the neighbour table or the leases for this MAC; a typed or remembered
       -- one is no evidence: ap-poll.lua then needs the ARP table to agree)
       if x.how == "neigh" or x.how == "lease" then neigh[x.addr] = x.mac end
@@ -124,7 +146,9 @@ function M.cmd(base, jobf, out)
 end
 
 ------------------------------------------------------------------ reading what the helper wrote
-local STATES = { ok = true, down = true, auth = true, unsupported = true, https_only = true, invalid = true, moved = true }
+local STATES = { ok = true, down = true, auth = true, unsupported = true, https_only = true, invalid = true, moved = true, old = true, newer = true }
+M.SPECS = { "flash_total_kb", "flash_avail_kb", "mem_total_bytes", "mem_avail_bytes", "target", "rootfs_type", "os_version" }
+M.EVQ = 512                      -- a feeder's joins and leaves waiting for the next merge
 local function readdoc(id)
   local p = RUN .. "/ap/" .. id .. ".json"
   local s = sys.stat(p)
@@ -138,10 +162,40 @@ end
 -- so a restart of the collector does not forget it. Before that, a refused sign-in is the setup
 -- command not run yet, not a sign-in that went away)
 local function ever_file(id) return RUN .. "/ap/" .. id .. ".ever" end
+local function cursor_file(id) return RUN .. "/ap/" .. id .. ".cursor" end
+local function specs_file(id) return RUN .. "/ap/" .. id .. ".specs" end
+-- the feed's cursor this collector has taken the events up to: { mac, boot, seq } (bound to the MAC)
+local function cursor_of(a, id)
+  if a.cursor == nil and RUN and A.id_ok(id) then
+    local c = sys.loadjson(cursor_file(id), nil)
+    a.cursor = type(c) == "table" and c.mac == a.mac and FC.cursor(c) or false
+  end
+  return a.cursor or nil
+end
 local function settle(a, now, doc, live)
   a.doc, a.polled = doc, sys.time()
   if a.check_round and st.round and a.check_round == st.round.n then a.checked, a.check_round = st.round.t, nil end
   if doc.state == "ok" then
+    -- a feeder's joins and leaves: each answer brings only the ones after the cursor (feedc.lua);
+    -- the cursor moves only now that they are taken
+    if type(doc.events) == "table" and #doc.events > 0 then
+      local q = a.evq or {}
+      for _, e in ipairs(doc.events) do if #q < M.EVQ then q[#q + 1] = e end end
+      a.evq = q
+    end
+    local c = doc.via == "lookout" and FC.cursor(doc) or nil
+    if c and doc.id and RUN then
+      a.cursor = c
+      sys.writef(cursor_file(doc.id), json.stringify({ mac = a.mac, boot = c.boot, seq = c.seq }))
+    end
+    -- what tells whether lookout fits on it (a device list sign-in reads them; a feeder sends none)
+    local nd = type(doc.node) == "table" and doc.node or {}
+    if nd.flash_avail_kb ~= nil or nd.os_version ~= nil then
+      local sp = {}
+      for _, k in ipairs(M.SPECS) do sp[k] = nd[k] end
+      a.specs = sp
+      if doc.id and RUN then sys.writef(specs_file(doc.id), json.stringify(sp)) end
+    end
     if not a.ever and doc.id and RUN then sys.writef(ever_file(doc.id), "1\n") end
     a.fails, a.ok_m, a.ever = 0, now, true
     a.next = now + (live and M.EVERY or M.IDLE)
@@ -218,6 +272,13 @@ function M.tick(t, live, list)
     local a = st.aps[x.id]
     if not a then a = { fails = 0 }; st.aps[x.id] = a end
     a.name, a.mac, a.addr = x.name, x.mac, x.addr
+    -- another way of asking it (ubus <-> lookout): the same node, so no device is listed twice and
+    -- none moves; the last answer's devices stay until the new way answers. Only the cursor goes.
+    local via = x.via == "lookout" and "lookout" or "ubus"
+    if a.via and a.via ~= via and A.id_ok(x.id) then
+      sys.remove(RUN .. "/ap/" .. x.id .. ".session"); sys.remove(cursor_file(x.id)); a.evq, a.cursor = nil, false
+    end
+    a.via = via
     local chk = RUN .. "/ap/" .. x.id .. ".check"
     if sys.stat(chk) then sys.remove(chk); a.check = true end
   end
@@ -226,7 +287,7 @@ function M.tick(t, live, list)
   for id in pairs(st.aps) do
     if not keep[id] then
       st.aps[id] = nil
-      if A.id_ok(id) then for _, e in ipairs({ ".json", ".json.tmp", ".session", ".session.tmp", ".ever", ".check" }) do sys.remove(RUN .. "/ap/" .. id .. e) end end
+      if A.id_ok(id) then for _, e in ipairs({ ".json", ".json.tmp", ".session", ".session.tmp", ".ever", ".check", ".cursor", ".specs" }) do sys.remove(RUN .. "/ap/" .. id .. e) end end
     end
   end
   local due = {}
@@ -238,7 +299,8 @@ function M.tick(t, live, list)
     elseif not can or (not live and idle_on == false) then age_out(x.id, a, now) end
   end
   if #due == 0 then return end
-  local job = M.job(due, { run = RUN, pass_dir = PASS })
+  for _, x in ipairs(due) do if x.via == "lookout" then x.cursor = cursor_of(st.aps[x.id], x.id) end end
+  local job = M.job(due, { run = RUN, pass_dir = PASS, dash = DASH })
   if not job then return end
   sys.mkdir(RUN .. "/ap")
   st.n = st.n + 1
@@ -295,7 +357,7 @@ function M.merge(up, local_st, ctx)
   local_st = local_st or {}
   local t = math.floor(ctx.now or sys.time())
   if not on or not next(st.aps) then
-    st.prev, st.last, st.up, st.gone, st.sig = {}, {}, {}, {}, {}
+    st.prev, st.last, st.up, st.gone, st.sig, st.left = {}, {}, {}, {}, {}, {}
     -- (the moves kept still age out, and a run of moves still gets its Logs line)
     RM.keep_nodes({ [M.SELF] = true }); RM.tick(t)
     return local_st
@@ -388,7 +450,11 @@ function M.merge(up, local_st, ctx)
   -- it reconnected. A first sighting is no move (nothing before it), and neither is one off an
   -- access point no longer listed (removed in Settings: nothing to have moved from)
   local function listed(id) return id == M.SELF or st.aps[id] ~= nil end
+  local before = st.prev
   for mac, g in pairs(st.gone) do if not listed(g.node) then st.gone[mac] = nil end end
+  -- (the node a device dropped off within REJOIN_S, before this merge: where a rejoin moved it from)
+  local gone0 = {}
+  for mac, g in pairs(st.gone) do if up - g.at <= M.REJOIN_S then gone0[mac] = g end end
   for mac, node in pairs(owners) do
     local g = st.gone[mac]
     if st.prev[mac] == nil and g and g.node ~= node and up - g.at <= M.REJOIN_S then roams[#roams + 1] = { mac = mac, from = g.node, to = node, sig = g.sig, seen = g.seen } end
@@ -415,12 +481,81 @@ function M.merge(up, local_st, ctx)
   RM.tick(t)
   -- (an up time read on this router: its wall time)
   local function wall(u) return u and up and t - math.floor(up - u + 0.5) or nil end
+  -- the feeders' joins and leaves since the last merge, by device, in time order (a leave before a
+  -- join at the same moment); each taken once
+  local evs, leaves = {}, {}
+  for id, a in pairs(st.aps) do
+    for _, e in ipairs(a.evq or {}) do
+      if type(e) == "table" and type(e.mac) == "string" and n(e.at) and known(e.mac) then
+        local l = evs[e.mac]; if not l then l = {}; evs[e.mac] = l end
+        l[#l + 1] = { node = id, ev = e.ev, at = e.at, band = e.band }
+        if e.ev == "leave" then
+          local lv = leaves[e.mac]; if not lv then lv = {}; leaves[e.mac] = lv end
+          if not lv[id] or e.at > lv[id] then lv[id] = e.at end
+          -- (kept for REJOIN_S: the join on the next one may come with a later answer)
+          local k = st.left[e.mac]
+          if not k or e.at >= k.at then st.left[e.mac] = { node = id, at = e.at } end
+        end
+      end
+    end
+    a.evq = nil
+  end
+  for mac, k in pairs(st.left) do if up - k.at > M.REJOIN_S or not listed(k.node) then st.left[mac] = nil end end
+  local function left_at(mac, node, left)
+    if left[node] then return left[node] end
+    local k = st.left[mac]
+    return k and k.node == node and k.at or nil
+  end
+  local handled = {}
+  local function sig_of(mac) local s = out[mac]; return s and not s.held and n(s.signal) or nil end
+  -- (the time of the device's last recorded move: a move from events at or before it is not made)
+  local function after_last(mac, ts)
+    local mv = RM.moves(mac)
+    local last = mv and mv[#mv] and mv[#mv][1]
+    return not last or (ts and ts > last)
+  end
+  for mac, l in pairs(evs) do
+    table.sort(l, function(x, y) if x.at ~= y.at then return x.at < y.at end; return x.ev == "leave" and y.ev ~= "leave" end)
+    local cur = before[mac] or (gone0[mac] and gone0[mac].node) or nil
+    local left, first, any = {}, true, false
+    for _, e in ipairs(l) do
+      if e.ev == "leave" then left[e.node] = e.at
+      elseif e.ev == "join" then
+        if cur and e.node ~= cur and listed(cur) and listed(e.node) then
+          -- joined another one: a move at that moment, no earlier than it left the one before
+          local ts, lv = wall(e.at), left_at(mac, cur, left)
+          if lv and lv > e.at then ts = wall(lv) end
+          if after_last(mac, ts) then
+            RM.move(mac, ts, cur, e.node, { band = e.band, sig_from = first and (st.sig[mac] or (gone0[mac] and gone0[mac].sig)) or nil,
+                                           sig_to = e.node == owners[mac] and sig_of(mac) or nil }, t)
+            first, any = false, true
+          end
+        end
+        cur = e.node
+      end
+    end
+    if any then
+      handled[mac] = true
+      -- where the joins end is not where it is now (it went on to this router's own Wi-Fi)
+      local w = owners[mac]
+      if w and cur and w ~= cur then
+        local ts = t
+        for _, c in ipairs(byMac[mac] or {}) do if c.node == w and c.assoc_at and up and up - c.assoc_at >= 0 then ts = wall(c.assoc_at) end end
+        local lv = left_at(mac, cur, left)
+        lv = lv and wall(lv)
+        if lv and ts < lv then ts = math.min(lv, t) end
+        local s = out[mac]
+        if after_last(mac, ts) then RM.move(mac, ts, cur, w, { band = s and s.band, sig_to = sig_of(mac) }, t) end
+      end
+    end
+  end
   for _, r in ipairs(roams) do
-    if known(r.mac) then
+    if known(r.mac) and not handled[r.mac] then
       -- when: the new association, as the answer said (on this router's clock), else now. An old
       -- association (the new node's answers were missing, or it was held on the old one) is no
       -- earlier than the last time the old node really saw it: listed by it now (heard at), its
-      -- last real answer for it, or the last merge it was there (roaming keeps it after its last move)
+      -- last real answer for it, the last merge it was there, or (a feeder) the moment it left
+      -- (roaming keeps it after its last move)
       local ts, floor = t, r.seen
       local function later(v) if v and (not floor or v > floor) then floor = v end end
       for _, c in ipairs(byMac[r.mac] or {}) do
@@ -429,6 +564,8 @@ function M.merge(up, local_st, ctx)
       end
       local l = was[r.mac]
       if r.from ~= M.SELF and l and l.node == r.from and l.at then later(wall(l.at)) end
+      local lv = left_at(r.mac, r.from, leaves[r.mac] or {})
+      if lv then later(wall(lv)) end
       if floor and ts < floor then ts = math.min(floor, t) end
       local s = out[r.mac]
       RM.move(r.mac, ts, r.from, r.to, { band = s and s.band, sig_to = s and not s.held and n(s.signal) or nil, sig_from = r.sig or st.sig[r.mac] }, t)
@@ -490,7 +627,16 @@ function M.node(id, t)
   if not a then return nil end
   local now = mono()
   local d = a.doc
-  local o = { state = node_state(a, now), last_poll = a.polled, checked = a.checked }
+  local o = { state = node_state(a, now), last_poll = a.polled, checked = a.checked, via = a.via or "ubus" }
+  -- (its last known specs, whatever it answers now: whether lookout fits on it)
+  if a.specs == nil and RUN and A.id_ok(id) then
+    local sp = sys.loadjson(specs_file(id), nil)
+    a.specs = type(sp) == "table" and sp or false
+  end
+  for _, k in ipairs(M.SPECS) do
+    local v = a.specs and a.specs[k]
+    if (type(v) == "number" and v >= 0) or (type(v) == "string" and #v <= 64) then o[k] = v end
+  end
   if not d then return o end
   if d.state ~= "ok" then o.why = type(d.why) == "string" and d.why:sub(1, 120) or nil end
   if d.code == "helper" or d.code == "not_asked" then o.code = d.code end
@@ -504,6 +650,17 @@ function M.node(id, t)
     for mac, s in pairs(d.stations) do if type(s) == "table" and not s.uplink and st.prev[mac] == id then cnt = cnt + 1 end end
     o.stations = cnt
     o.radios = type(d.radios) == "table" and #d.radios or 0
+    -- a feeder's wired ports (feedc.lua checked them): name, link, speed, the devices behind each
+    if type(d.ports) == "table" and #d.ports > 0 then
+      local ps = {}
+      for _, p in ipairs(d.ports) do
+        if type(p) == "table" and type(p.name) == "string" then
+          ps[#ps + 1] = { name = p.name, up = p.up == true, speed_mbps = n(p.speed_mbps), uplink = p.uplink == true or nil, n = n(p.n) or 0,
+                          macs = type(p.macs) == "table" and p.macs or {} }
+        end
+      end
+      o.ports = ps
+    end
   end
   return o
 end
@@ -530,7 +687,7 @@ function M.health()
   local l = {}
   for _, a in pairs(st.aps) do
     local d = a.doc
-    if a.ever and d and (d.state == "auth" or d.state == "unsupported" or d.state == "https_only") then l[#l + 1] = a.name or "?" end
+    if a.ever and d and (d.state == "auth" or d.state == "unsupported" or d.state == "https_only" or d.state == "old" or d.state == "newer") then l[#l + 1] = a.name or "?" end
   end
   if #l == 0 then return {} end
   table.sort(l)
@@ -545,7 +702,9 @@ function M.init(L, o)
   RUN = o.run or cfg.run_dir
   BASE = o.base or cfg.base
   PASS = o.pass_dir or cfg.ap_pass_dir or "/etc/lookout"
-  st.aps, st.round, st.n, st.prev, st.last, st.gone, st.sig, st.up, st.at = {}, nil, 0, {}, {}, {}, {}, {}, nil
+  -- (this router's dashboard port: a feeder's one-line page links to it)
+  DASH = tonumber(cfg.server_port) or 8080
+  st.aps, st.round, st.n, st.prev, st.last, st.gone, st.sig, st.up, st.at, st.left = {}, nil, 0, {}, {}, {}, {}, {}, nil, {}
   on = not sys.replay and not cfg.oneshot and cfg.topology ~= "ap"
   if o.on ~= nil then on = o.on end
   exec = o.exec or sys.exec

@@ -12,8 +12,9 @@ real rpcd and uhttpd-mod-ubus of the test image.
 | `iwinfo-devices.json` | `iwinfo devices` | rpcd `iwinfo.c` `rpc_iwinfo_devices` |
 | `iwinfo-info.json` | `iwinfo info {device}`, one answer per interface (keyed by interface here) | `rpc_iwinfo_info` |
 | `iwinfo-assoclist.json` | `iwinfo assoclist {device}`, per interface | `rpc_iwinfo_assoclist` + `rpc_iwinfo_add_rateinfo` (rates kbit/s, `mhz` = width) |
-| `hostapd-get-clients.json` | `hostapd.<if> get_clients`, per interface | hostapd `ubus.c` 24.10 / 25.12 (no `connected_time`, no `inactive`; rates kbit/s) |
+| `hostapd-get-clients.json` | `hostapd.<if> get_clients`, per interface | hostapd `ubus.c` 24.10 / 25.12 (no `connected_time`, no `inactive`; rates in 10 bit/s, the stock unit, as on the Archer C6 v2 below; `system-board.json` says 25.12.6, which settles the unit for `phy1-ap1`, whose station iwinfo does not list) |
 | `hostapd-get-status.json` | `hostapd.<if> get_status`, per interface | hostapd `ubus.c` 24.10 / 25.12 (`airtime.utilization` 0..255) |
+| `hostapd-get-clients-stock.json` | `hostapd.<if> get_clients` on stock OpenWrt 23.05 / 24.10 / 25.12 | hostapd `ubus.c` there (rates in 10 bit/s: the kernel's 100 kbit/s turned into kbit/s by `driver_nl80211.c`, then times 100). Real numbers from a TP-Link Archer C6 v2 on 25.12.6: 26000000 / 26330000 where iwinfo said 260.0 / 263.3 MBit/s; the 2.4 GHz station's 6500000 / 7220000 (65 / 72.2 MBit/s) is all slow, so the size of the numbers cannot tell the unit there |
 | `hostapd-get-clients-mld.json` | `hostapd.<if> get_clients` of an MLD BSS | hostapd `ubus.c` on OpenWrt main (`hostapd_ubus_sta_mld_add`: `ap_mld_address`, `assoc_link_id`, `links[{link_id,address,bssid}]`; the MLD is listed once, under its MLD address) |
 
 The access point: `phy0` 2.4 GHz with `phy0-ap0` (ExampleNet), `phy1` 5 GHz with `phy1-ap0`

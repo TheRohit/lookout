@@ -14,13 +14,20 @@
 --            Settings › Access points; apfeed.lua asks it, ap-poll.lua talks to it). Still pinged
 --            like a manual one; its state is the poll's when that says more (auth, ...). A lookout
 --            at the same MAC or address wins: it is never asked over ubus (one source per node)
+--   feed     a named access point that runs lookout as a feeder (`source 'lookout'`: feeder.lua
+--            there, feedc.lua here). Asked like a ubus one, over op=feed; it is asked even when a
+--            confirmed lookout stands for it (that lookout is the same box: the node is that
+--            lookout's, with the feed's state and fields). The feed wins over ubus: one entry has
+--            one source, so switching (op=ap_check with via) changes the method, never the node.
+-- nodes[].via: how its devices are learned: "ping" (none, it is only pinged), "ubus", "lookout".
 --
 -- Settings, one section an access point:
 --   config ap 'ap_<id>'
 --     option id '<8 hex digits>'   option name '<what the owner called it>'
---     option mac '<its MAC>'       option address '<IPv4>'    option source 'none' | 'ubus'
+--     option mac '<its MAC>'       option address '<IPv4>'    option source 'none' | 'ubus' | 'lookout'
 --     option user 'lookout'        option port '80'           (source 'ubus': its read-only sign-in;
---                                                              the password is /etc/lookout/ap-<id>.pass)
+--                                                              the password is /etc/lookout/ap-<id>.pass;
+--                                                              source 'lookout': port '8080', its token there)
 -- The MAC is who it is. Its address is looked up again every round: this router's neighbour
 -- table, then its DHCP leases, then the last address it answered on (memory), then `address`;
 -- an address another MAC holds now is not it. Without a MAC (the owner typed an address and the
@@ -179,8 +186,11 @@ function M.read_aps(secs)
       if id_ok(id) and name and (mac or addr) and not ids[id] and not (mac and macs[mac]) and not (not mac and addrs[addr]) then
         ids[id] = true
         if mac then macs[mac] = true else addrs[addr] = true end
-        local e = { id = id, name = name, mac = mac, address = addr, source = o.source == "ubus" and "ubus" or "none" }
-        if e.source == "ubus" then
+        local e = { id = id, name = name, mac = mac, address = addr, source = (o.source == "ubus" or o.source == "lookout") and o.source or "none" }
+        if e.source == "lookout" then
+          local port = tonumber(o.port)
+          e.port = port and port >= 1 and port <= 65535 and port == math.floor(port) and port or 8080
+        elseif e.source == "ubus" then
           local port = tonumber(o.port)
           e.user = type(o.user) == "string" and o.user:match("^[a-z][a-z0-9_]*$") and #o.user <= 32 and o.user ~= "root" and o.user or "lookout"
           e.port = port and port >= 1 and port <= 65535 and port == math.floor(port) and port or 80
@@ -513,14 +523,16 @@ local function folded(lookouts)
 end
 
 -- the access points set up to share their station lists (apfeed.lua asks them): with a MAC (the
--- address is checked against it before anything signed is sent), and not one a lookout stands for
+-- address is checked against it before anything signed is sent); over ubus not one a lookout
+-- stands for, over lookout's own feed always (that lookout is the one asked)
 function M.ubus_list(lookouts)
   if not on then return {} end
   local f, out = folded(lookouts), {}
   for _, ap in ipairs(st.conf) do
     local a = st.aps[ap.id] or {}
-    if ap.source == "ubus" and ap.mac and not f[ap.id] then
-      out[#out + 1] = { id = ap.id, name = ap.name, mac = ap.mac, addr = a.addr, how = a.how, dev = (LL.mac2dev or {})[ap.mac], user = ap.user, port = ap.port }
+    if ap.mac and (ap.source == "lookout" or (ap.source == "ubus" and not f[ap.id])) then
+      out[#out + 1] = { id = ap.id, name = ap.name, mac = ap.mac, addr = a.addr, how = a.how, dev = (LL.mac2dev or {})[ap.mac], user = ap.user, port = ap.port,
+                        via = ap.source == "lookout" and "lookout" or "ubus" }
     end
   end
   return out
@@ -532,14 +544,24 @@ end
 function M.ubus_state(ping, feed)
   local f = feed and feed.state
   if not f then return ping end
-  if f == "ok" or f == "auth" or f == "unsupported" or f == "https_only" or f == "moved" or f == "invalid" or f == "setup" then return f end
+  if f == "ok" or f == "auth" or f == "unsupported" or f == "https_only" or f == "moved" or f == "invalid" or f == "setup" or f == "old" or f == "newer" then return f end
   -- (no answer over HTTP: not answering pings either is down; answering them with its last list
   -- kept, that list is old; with none, its admin page is not answering: unsupported)
   if ping == "down" then return "down" end
   if f == "down" then return "unsupported" end
   return "stale"
 end
-local FEED = { "last_poll", "checked", "uptime_s", "load1", "mem_total_bytes", "mem_avail_bytes", "firmware", "stations", "radios" }
+local FEED = { "last_poll", "checked", "uptime_s", "load1", "mem_total_bytes", "mem_avail_bytes", "firmware", "stations", "radios", "ports",
+               "flash_total_kb", "flash_avail_kb", "target", "rootfs_type", "os_version" }
+-- a node's state and fields from its shared device list (feed = apfeed.node())
+local function apply_feed(n, f, ping)
+  n.state = M.ubus_state(ping, f)
+  -- (stale for this router's sake, not the access point's: why says which)
+  if n.state ~= "down" then n.why = n.state == "stale" and f.code or nil end
+  for _, k in ipairs(FEED) do n[k] = f[k] end
+  n.model = f.model or n.model
+  if f.last_ok and (not n.last_ok or f.last_ok > n.last_ok) then n.last_ok = f.last_ok end
+end
 
 -- the uplink a repeater hangs off, by its MAC. A WDS station is listed under its radio's MAC, which
 -- on most OpenWrt devices is the LAN MAC with the locally administered bit set or the last octet
@@ -582,7 +604,7 @@ function M.merge(self, aps, lookouts, ctx)
     if p.confirmed and nlk <= M.LK_MAX then
       local ip = lookout_addr(p)
       local mac = ip and ip2mac[ip] or nil
-      local n = { id = p.id, kind = p.mode == "ap" and "ap" or "router", name = p.name, model = p.model, mac = mac, ip4 = ip, source = "lookout" }
+      local n = { id = p.id, kind = p.mode == "ap" and "ap" or "router", name = p.name, model = p.model, mac = mac, ip4 = ip, source = "lookout", via = "ping" }
       local r = runs["lk:" .. p.id]
       if r and r.state ~= "unknown" then
         n.state, n.why, n.last_ok, n.latency_ms = r.state, r.why, r.last_ok, r.latency_ms
@@ -599,6 +621,12 @@ function M.merge(self, aps, lookouts, ctx)
           if ap.state ~= "unknown" then n.state, n.why, n.latency_ms = ap.state, ap.why, ap.latency_ms end
           if ap.last_ok and (not n.last_ok or ap.last_ok > n.last_ok) then n.last_ok = ap.last_ok end
           n.mac = n.mac or ap.mac
+          -- (that lookout shares its devices with this router: the feed's state and fields)
+          if ap.source == "lookout" then
+            n.via = "lookout"
+            local f = ctx.feed and ctx.feed(ap.id)
+            if f then apply_feed(n, f, n.state) end
+          end
         end
       end
       out[#out + 1] = n
@@ -608,18 +636,11 @@ function M.merge(self, aps, lookouts, ctx)
     if not used[ap.id] and #out <= M.MAX_OTHERS then
       -- (no MAC: none is filled in from the address, which may be another device's by now)
       local n = { id = ap.id, ap_id = ap.id, kind = "ap", name = ap.name, mac = ap.mac, ip4 = ap.ip4,
-                  source = "manual", state = ap.state, last_ok = ap.last_ok, latency_ms = ap.latency_ms, why = ap.why }
-      if ap.source == "ubus" then
-        n.source = "ubus"
+                  source = "manual", via = "ping", state = ap.state, last_ok = ap.last_ok, latency_ms = ap.latency_ms, why = ap.why }
+      if ap.source == "ubus" or ap.source == "lookout" then
+        n.source, n.via = ap.source == "lookout" and "feed" or "ubus", ap.source == "lookout" and "lookout" or "ubus"
         local f = ctx.feed and ctx.feed(ap.id)
-        if f then
-          n.state = M.ubus_state(ap.state, f)
-          -- (stale for this router's sake, not the access point's: why says which)
-          if n.state ~= "down" then n.why = n.state == "stale" and f.code or nil end
-          for _, k in ipairs(FEED) do n[k] = f[k] end
-          n.model = f.model
-          if f.last_ok and (not n.last_ok or f.last_ok > n.last_ok) then n.last_ok = f.last_ok end
-        end
+        if f then apply_feed(n, f, ap.state) end
       end
       out[#out + 1] = n
     end

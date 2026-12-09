@@ -842,6 +842,7 @@ dialog::backdrop{background:var(--shade)}
 <dialog id="apsDlg" aria-labelledby="apsT" aria-describedby="apsB">
   <div class="card dlgc">
     <h2 id="apsT"></h2>
+    <div class="seg" id="apsVia" role="group" aria-label="How lookout reads its devices" hidden><button type="button" data-via="ubus" aria-pressed="true">Read its device list</button><button type="button" data-via="lookout" aria-pressed="false">Install lookout on it</button></div>
     <p class="muted" id="apsB"></p>
     <div class="apcmd" id="apsCmdW" hidden><pre id="apsCmd" tabindex="0" aria-label="Command"></pre><button class="btn" type="button" id="apsCopy">Copy</button></div>
     <p class="small muted" id="apsNext" hidden></p>

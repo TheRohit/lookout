@@ -405,6 +405,41 @@ function callPage(routes) {
     check("ui: blocking a device on an access point does not promise to kick it off Wi-Fi", /d\.node \? 'Nothing reaches the internet until you unblock it\. It stays on its access point\.'/.test(app), true);
     check("ui: the Wi-Fi page's access point card shows radios, the table the devices", [/class="apd"/.test(app), /<div class="grp">/.test(app)], [false, true]);
     check("ui: Topology draws every access point in one group, devices under each", [/groups\.splice\(/.test(app), /const apTree = /.test(app)], [false, true]);
+    // Round E review: lookout on the access point (via lookout)
+    // a named access point that is also a confirmed other lookout: one node (the lookout's id and source), its devices name the ap_id
+    const F = M.load({ schema: 2, ts: 10000, nodes: [{ id: "self", kind: "router", name: "Router", source: "self", state: "ok", self: true },
+      { id: "b0b0000000000000", ap_id: "5ea1ab07", kind: "ap", name: "Den", ip4: "192.168.1.7", source: "lookout", via: "lookout", state: "auth", stations: 3,
+        ports: [{ name: "lan1", up: true, speed_mbps: 1000, uplink: true, n: 0, macs: [] }, { name: "<b>", up: true, n: 1, macs: [] }] },
+      { ...ap, via: "ubus", state: "newer" }, { ...ap, id: "5ea1ab02", ap_id: "5ea1ab02", source: "feed", via: "lookout", state: "newer" }],
+      devices: [{ mac: "aa:bb:cc:00:00:09", link: { type: "wifi", band: "5", node: "5ea1ab07" } }] });
+    const den = F.nodes[1];
+    check("model: a folded access point shares its devices (via lookout) and is found by its ap_id", [M.apShares(den), F.nodeById["5ea1ab07"] === den, F.nodeById["b0b0000000000000"] === den, M.nodeKey(den), den.state, den.ports.map(p => p.name)],
+      [true, true, true, "5ea1ab07", "auth", ["lan1"]]);
+    check("ui: a folded access point keeps Check or change; an access point's own Settings says where its devices also show",
+      [/\(n\.source !== 'lookout' \|\| n\.via === 'lookout'\)/.test(app), /D\.ap && PM\.feedingLine\(D\.feeding\)/.test(app)], [true, true]);
+    check("model: newer only from lookout's device list", F.nodes.slice(2).map(n => n.state), ["unknown", "newer"]);
+    check("ui: lookout's own words for a refused pairing code, and the two version states", [/pairing code/.test(M.apFeed(den).t), /Connect again/.test(M.apFeed(den).t),
+      /Update lookout on this router/.test(M.apFeed(F.nodes[3]).t), M.apState(F.nodes[3]).t, /read its device list instead/i.test(M.apFeed({ ...den, state: "old" }).t), M.apState({ state: "old" }).t],
+      [true, true, true, "Update lookout on this router", true, "Update lookout on it"]);
+    // whether lookout fits on it: the same numbers and words as aps.can_host (tests/unit/aps_test.lua)
+    const archer = { flash_total_kb: 384, flash_avail_kb: 144, mem_avail_bytes: 34 * 1048576, os_version: "25.12.6", target: "ath79/generic", rootfs_type: "squashfs" };
+    const nand = { flash_total_kb: 113664, flash_avail_kb: 104448, mem_avail_bytes: 180 * 1048576, os_version: "24.10.4", target: "mediatek/filogic", rootfs_type: "ubifs" };
+    check("model: apCanHost: the Archer has no room, a 128 MB NAND box fits", [M.apCanHost(archer), M.apCanHost(nand)],
+      [{ ok: false, code: "storage", why: "Not enough room for lookout: it needs about 2 MB of free storage and this one has 144 KB." }, { ok: true, why: "Has room for lookout (102 MB free)." }]);
+    check("model: apCanHost: memory, an older OpenWrt, nothing known", [M.apCanHost({ ...nand, mem_avail_bytes: 9 * 1048576 }).why, M.apCanHost({ ...nand, os_version: "23.05.5" }).why, M.apCanHost({}).ok, M.apCanHost(null).ok, M.apCanHost({ flash_avail_kb: 12288 }).why],
+      ["Not enough free memory for lookout: it needs about 16 MB and this one has 9 MB.", "lookout installs itself on OpenWrt 24.10 or newer; this one runs 23.05.5.", null, null, "Has room for lookout (12 MB free)."]);
+    const sp = M.load({ schema: 2, ts: 1, nodes: [{ ...ap, ...archer }, { ...ap, id: "5ea1ab09", ap_id: "5ea1ab09", target: "../x", rootfs_type: "a b", os_version: "<b>", flash_avail_kb: -1 }] }).nodes;
+    check("model: an access point's specs, checked", [[sp[0].flash_total_kb, sp[0].flash_avail_kb, sp[0].target, sp[0].rootfs_type, sp[0].os_version], [sp[1].target, sp[1].rootfs_type, sp[1].os_version, sp[1].flash_avail_kb]],
+      [[384, 144, "ath79/generic", "squashfs", "25.12.6"], [null, null, null, null]]);
+    const me = M.apMethods({ ...ap, ...archer });
+    check("ui: installing lookout says what it needs, and why not here", [/about 2 MB of free storage/.test(me.lookout.need), /8 MB of flash/.test(me.lookout.need), me.lookout.ok, me.lookout.why, M.apMethods({ ...ap, ...nand }).lookout.ok],
+      [true, true, false, "Not enough room for lookout: it needs about 2 MB of free storage and this one has 144 KB.", true]);
+    check("ui: the dialog offers both ways while it shares, makes no command where lookout cannot fit, renews on Connect again", [/\$\('apsVia'\)\.hidden = mode === 'removed'/.test(app), /apsCur\.mode !== 'setup'/.test(app), /if \(!apsFits\(c\)\)/.test(app),
+      /renew: true/.test(app), /Making a pairing code/.test(app), /stays the same\.' : APS_COPY/.test(app)], [true, false, true, true, true, false]);
+    check("ui: the feeder page links to the main router's dashboard at its port", [M.feederLine("192.168.1.1", 8099).href, M.feederLine("192.168.1.1").href, M.feederLine("192.168.1.1", 80).href, M.feederLine("8.8.8.8", 8080).href, M.feederLine(null).href,
+      /feederPage\(f\.body && f\.body\.main, f\.body && f\.body\.port\)/.test(app)], ["http://192.168.1.1:8099/", "http://192.168.1.1:8080/", "http://192.168.1.1/", undefined, undefined, true]);
+    check("model: an access point with its own dashboard says where its devices also show", [M.feedingLine(M.load({ schema: 2, ts: 1, feeding: { paired: true, router: "192.168.1.1" } }).feeding), M.feedingLine(null)],
+      ["This access point's devices also show on your main router (192.168.1.1).", null]);
   }
   check("model: a lookout whose name looks empty is left out", [pe({ name: "\u00a0" }).length, pe({ name: "\u3164" }).length, pe({ name: "a\u0301\u0301\u0301" }).length, pe({ name: "---" }).length], [0, 0, 0, 0]);
   const ord = M.load({ schema: 2, ts: 5000, lookouts: [
