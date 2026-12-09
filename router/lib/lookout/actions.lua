@@ -136,6 +136,9 @@ M.COMMANDS = {
   -- in the request), check it, or stop it
   ap_setup = { args = { id = "ap_id" }, queue = true, background = "ap_setup" },
   ap_check = { args = { id = "ap_id", via = "ap_via?", port = "ap_port?" } },
+  -- (Add, before it offers a way: what the box at that address runs; a few seconds of waiting on
+  -- the network at most, so in its own process)
+  ap_probe = { args = { addr = "ip4" }, queue = true, background = "ap_probe" },
   ap_unlink = { args = { id = "ap_id" } },
   -- ... or install lookout on it (feeder.lua there, feedc.lua here): a 128-bit token for it, kept
   -- here, and the command that pairs it with the token's hash; Check with via 'lookout' starts it
@@ -555,6 +558,40 @@ function M.new(ctx)
       touch()
       return { ok = true, id = a.id, asked = sys.time() }
     end)
+  end
+
+  -- What a box runs, asked before the Add dialog offers a way to connect it: one unsigned
+  -- `list hostapd.*` at http://<addr>/ubus (aps.lua classify_probe: OpenWrt's JSON-RPC answers
+  -- even without a session), and when that is not it, its front page (LuCI's, without the ubus
+  -- plugin) or whether it takes connections on 443 only. Nothing is signed, no redirect is
+  -- followed, every read is capped. -> { ok, runs }
+  --   runs: "openwrt" (its device list can be read) | "luci" (OpenWrt, no device list over the
+  --   web) | "https" (its web page is HTTPS only) | "other" (a web page, not OpenWrt's) | "none"
+  --   (no web page: nothing to tell)
+  function H.ap_probe(a)
+    if ap() then return nil, AP_MODE end
+    local addr, why = require("lookout.nodes").lan_ok(a.addr, cfg.lan_ip, cfg.lan_mask)
+    if not addr then return nil, why end
+    local A, ask = require "lookout.aps", ctx.ask or sys.ask
+    local function http(text)
+      local raw, err = ask(addr, 80, text, { wait = 2, max = 16384 })
+      if not raw then return { err = err } end
+      return A.http_response(raw) or { status = 0 }
+    end
+    local st = A.classify_probe(http(A.http_request(addr, 80, A.probe_body())))
+    if st == "ubus" then return { ok = true, runs = "openwrt" } end
+    if st == "https_only" then return { ok = true, runs = "https" } end
+    if st == "down" then
+      return { ok = true, runs = ask(addr, 443, nil, { wait = 2 }) and "https" or "none" }
+    end
+    -- a web page, not the JSON-RPC: LuCI's front page or its redirect says OpenWrt
+    local r = http("GET / HTTP/1.0\r\nHost: " .. addr .. "\r\nUser-Agent: lookout\r\nConnection: close\r\n\r\n")
+    local loc, body = (r.location or ""):lower(), (r.body or ""):sub(1, 8192):lower()
+    if r.status and r.status >= 300 and r.status < 400 and loc:match("^https:") then return { ok = true, runs = "https" } end
+    if loc:find("cgi-bin/luci", 1, true) or body:find("cgi-bin/luci", 1, true) or body:find("luci", 1, true) or body:find("openwrt", 1, true) then
+      return { ok = true, runs = "luci" }
+    end
+    return { ok = true, runs = "other" }
   end
 
   -- Stop showing which devices are on it: back to a ping only; the password, session and last

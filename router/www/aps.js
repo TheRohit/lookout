@@ -85,9 +85,11 @@ function chanLines(cl) {
   for (const band of ['5', '2.4', '6']) {
     const ps = cl.pairs.filter(p => p.band === band); if (!ps.length) continue;
     const on = cl.boxes.map(b => [b, b.radios.find(r => r.band === band)]).filter(x => x[1]).sort((x, y) => x[1].channel - y[1].channel);
+    // (each box after a dot that the wrapper clips at the start of every line, like the system line: no dangling "·")
     const map = on.map(([b, r]) => { const f = cl.flag[b.id] && cl.flag[b.id][band], sp = PM.apSpan(band, r.channel, r.width_mhz), wide = band !== '2.4' && r.width_mhz >= 160;
-      return `<span class="cm${f ? ' f' : ''}">${f ? gl('slow') : ''}<b>${wide && sp ? `${sp[0]}–${sp[1]}` : r.channel}</b> ${esc(b.name)}${wide ? ` <small>(${r.width_mhz} MHz)</small>` : ''}</span>`; }).join('<span class="cs"> · </span>');
-    html += `<div class="chl"><span class="bd">${band} GHz</span><span class="cmap">${map}</span><p>${esc(PM.apChanFix(ps[0], cl.boxes))}</p></div>`;
+      return `<span class="cm${f ? ' f' : ''}">${f ? gl('slow') : ''}<b>${wide && sp ? `${sp[0]}–${sp[1]}` : r.channel}</b> ${esc(b.name)}${wide ? ` <small>(${r.width_mhz} MHz)</small>` : ''}</span>`; }).join('');
+    // one sentence per group of boxes that clash (three on one channel are one group, two pairs on two channels two)
+    html += `<div class="chl"><span class="bd">${band} GHz</span><span class="cmw"><span class="cmap">${map}</span></span>${PM.apChanFixes(ps, cl.boxes, band).map(t => `<p>${esc(t)}</p>`).join('')}</div>`;
   }
   return html;
 }
@@ -104,6 +106,8 @@ function found() {
     out.push({ kind: 'dev', key: x.mac, name: x._c.label, ip: x.ip, mac: x.mac, why, dev: x }); }
   return out.slice(0, 4);
 }
+// a found box's icon: the maker its name or reason names (icons.js), else the device's own, else the generic box
+const foundIcon = (f, px = 16) => { const b = brandOf(f.why) || brandOf(f.name); return b ? K.brandSvg(b, px) : f.kind !== 'lk' && f.dev ? L.devIcon(f.dev, px) : L.svgI('ap', px); };
 const suggLine = (pre = '') => { const f = found()[0]; if (!f) return '';
   return `<p class="sugg">${pre}<b>${esc(f.name)}</b>${f.ip ? ` at <span class="nw">${esc(f.ip)}</span>` : ''} ${f.kind === 'lk' ? 'runs lookout as an access point.' : 'looks like an access point.'} <button class="linkb" type="button" data-apact="addfound" data-key="${esc(f.key)}">Add it</button></p>`; };
 
@@ -112,18 +116,22 @@ const actBtn = (n, need, cls = 'btn2 ghost') => need && need.act ? `<button clas
 function rowHTML(n, cl) {
   const need = needOf(n), bad = need && !need.watch, rs = radiosOf(n), ds = devsOf(n), w = weakOf(ds).length, nm = n.self ? 'This router' : n.name;
   const stl = bad ? `<span class="stl${need.k === 'drop' ? ' bad' : ''}">${itx(need.k, nwT(need.row))}</span>` : '';
-  let dv;
+  let dv, nrd = false;
   if (noWifi(n)) dv = '<span class="dvn t3">No Wi-Fi of its own</span>';
   else if (n.state === 'down') { const g = wentOf(n), p = [g.moved.length ? `${g.moved.length} moved` : '', g.held.length ? `${g.held.length} offline` : ''].filter(Boolean);
     dv = `<span class="dvn">${p.length ? esc(p.join(' · ')) : '<span class="t3">No devices</span>'}</span>`; }
   else if (need && need.watch) dv = '<span class="dvn t3"><span class="wd">Not read</span><span class="wp">Only checks that it is on</span></span>';
-  else if (!live(n)) dv = '<span class="dvn t3 nr">Not read</span>';
+  else if (!live(n)) { dv = '<span class="dvn t3">Not read</span>'; nrd = true; }
   else if (n.state === 'stale') dv = `<span class="dvn"><b class="n">${ds.length}</b><span class="ml"> ${ds.length === 1 ? 'device' : 'devices'}</span> <small>as of ${esc(n.last_poll ? K.clk(n.last_poll) : '—')}</small></span>`;
   else dv = `<span class="dvn"><b class="n">${ds.length}</b><span class="ml"> ${ds.length === 1 ? 'device' : 'devices'}</span>${w ? `<small> · ${w} weak</small>` : ''}</span>`;
   const shown = n.state === 'down' ? [] : rs, busy = shown.find(r => r.busy_pct >= 70), fl = cl.flag[n.id] || {};
-  const chs = shown.length ? `<span class="chv">${shown.map(r => `<span class="cn1">${fl[r.band] ? gl('slow') : ''}<span class="n">${esc(r.channel)}</span></span>`).join('<span class="cs">·</span>')}</span>${busy ? `<small class="bz">${busy.band} GHz busy ${busy.busy_pct}%</small>` : ''}` : '';
+  // the column says "5 · 2.4 GHz": a box with one radio keeps both places ("— · 1"), so 1 never reads as 5 GHz; with 6 GHz
+  // in the home the band rides after each number
+  const six = cl.six, cn = r => r ? `<span class="cn1">${fl[r.band] ? gl('slow') : ''}<span class="n">${esc(r.channel)}</span>${six ? `<small> ${esc(r.band)}</small>` : ''}</span>` : '<span class="cn1 t3">—</span>';
+  const slots = six ? shown : ['5', '2.4'].map(b => shown.find(r => r.band === b));
+  const chs = shown.length ? `<span class="chv">${slots.map(cn).join('<span class="cs">·</span>')}</span>${busy ? `<small class="bz">${busy.band} GHz busy ${busy.busy_pct}%</small>` : ''}` : '';
   const pbz = busy ? `<span class="pbz">${itx('slow', `${busy.band} GHz channel busy ${busy.busy_pct}% of the time`)}</span>` : '';
-  return `<div class="row${bad ? ' att' : ''}${dv.includes(' nr"') ? ' nrd' : ''}" role="listitem" data-row="${esc(n.id)}">
+  return `<div class="row${bad ? ' att' : ''}${nrd ? ' nrd' : ''}" role="listitem" data-row="${esc(n.id)}">
     <span class="nmc"><span class="sq">${boxIcon(n)}</span><span class="apn"><a class="nl" href="#" data-apopen="${esc(n.id)}">${esc(nm)}</a>${bad ? '' : `<small class="mdl">${esc(n.model || (n.self ? '' : n.ip || ''))}</small>`}${stl}</span></span>
     <span class="c dv">${dv}</span><span class="c ch">${chs}</span>${pbz}<span class="c ac">${actBtn(n, need)}</span>
     <svg class="li chev" viewBox="0 0 24 24" aria-hidden="true">${LI.chev}</svg></div>`;
@@ -137,16 +145,16 @@ function listHTML() {
     <div><button class="btn2" type="button" data-apact="add">Add access point</button></div></div>`;
   const rows = PM.apOrder([selfNode(), ...l].map(n => ({ id: n.id, self: !!n.self, name: n.self ? '' : n.name, need: needOf(n), n })));
   const probs = rows.filter(PM.apBad), cl = clashes();
+  cl.six = radiosOf(selfNode()).concat(D().apRadios).some(r => r.band === '6');
   const first = probs[0], down = first && first.need.st === 'down';
   const hx = !probs.length ? '' : probs.length === 1 || down
     ? `<a class="hx${down ? ' bad' : ''}" href="#" data-apopen="${esc(first.id)}">${itx(first.need.k, `${esc(first.n.name)} ${down ? 'is not answering' : 'needs attention'}${probs.length > 1 ? `<span class="hxm">, and ${probs.length - 1} more need${probs.length === 2 ? 's' : ''} attention</span>` : ''}`)}</a>`
     : `<span class="hx">${itx('slow', `${probs.length} need attention`)}</span>`;
-  const six = radiosOf(selfNode()).concat(D().apRadios).some(r => r.band === '6');
   return `<div class="card2">
     <div class="th"><h2>Access points</h2><span class="note">${plural(l.length, 'access point')} and this router</span>${hx}<div class="r"><button class="btn2" type="button" data-apact="add">Add access point</button></div></div>
     ${suggLine()}${chanLines(cl)}
     <div class="apt" role="list" aria-label="Access points">
-      <div class="hd" aria-hidden="true"><span>Access point</span><span>Devices</span><span>${six ? 'Channels' : 'Channels, 5 · 2.4 GHz'}</span><span></span><span></span></div>
+      <div class="hd" aria-hidden="true"><span>Access point</span><span>Devices</span><span>${cl.six ? 'Channels' : 'Channels, 5 · 2.4 GHz'}</span><span></span><span></span></div>
       ${rows.map(r => rowHTML(r.n, cl)).join('')}
     </div></div>`;
 }
@@ -159,18 +167,23 @@ function sysLine(n) {
   if (n.firmware) p.push(`<span>${esc(firmware(n.firmware))}</span>`);
   return p.length ? `<span class="dlw"><span class="dl">${p.join('')}</span></span>` : '';
 }
+// a box's own lines in Logs, matched whole ("Access point Garage 2 stopped answering." is not Garage's): -> ['stop'] | ['back', after] | null
+const reEsc = t => t.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+const ownEv = (n, e) => { if (n.self || e.who !== 'router' || e.kind !== 'ap') return null;
+  const m = e.text.match(new RegExp(`^Access point ${reEsc(n.name)} (stopped answering|is back after (.+))\\.$`)); return m ? (m[2] ? ['back', m[2]] : ['stop', null]) : null; };
 // lines that say what is unusual about a box that answers: its uplink slower than a gigabit, flapping today
 function exLines(n) {
   const out = [], up = (n.ports || []).find(p => p.uplink && p.up && p.speed_mbps && p.speed_mbps < 1000);
   if (up) out.push(['slow', `Its cable to this router runs at ${up.speed_mbps} Mbps, so devices on it can’t go faster than that. A new cable or another port often fixes it.`]);
-  if (!n.self) { const t = midnight(), k = D().events.filter(e => e.ts >= t && e.who === 'router' && e.kind === 'ap' && e.text === `Access point ${n.name} stopped answering.`).length;
+  if (!n.self) { const t = midnight(), k = D().events.filter(e => e.ts >= t && (ownEv(n, e) || [])[0] === 'stop').length;
     if (k >= 2 && n.state !== 'down') out.push(['slow', `Stopped answering ${k} times today.`]); }
   return out.map(([k, t]) => `<p class="xl">${itx(k, esc(t))}</p>`).join('');
 }
 function head(n, need) {
   const nm = n.self ? 'This router' : n.name;
   const addr = [n.model, n.ip].filter(Boolean).map(x => `<span>${esc(x)}</span>`).join('');
-  const strip = need ? `<div class="state ${need.k}${need.watch ? ' quiet' : ''}" role="status"><span class="stt">${itx(need.k, nwT(need.full))}</span>${actBtn(n, need)}</div>` : '';
+  // (just watching is a choice, not a fault: its glyph is read as "Note", not "Off")
+  const strip = need ? `<div class="state ${need.k}${need.watch ? ' quiet' : ''}" role="status"><span class="stt">${need.watch ? itx(need.k, nwT(need.full)).replace('>Off: <', '>Note: <') : itx(need.k, nwT(need.full))}</span>${actBtn(n, need)}</div>` : '';
   return `<button class="back" type="button" data-apact="back">${li('back')}Access points</button>
   <div class="card2 dh">
     <div class="dht"><span class="sq">${boxIcon(n, 20)}</span>
@@ -200,7 +213,8 @@ function devCard(n) {
       ${l.length ? `<ul class="wl">${l.map(([d, t, c]) => `<li><span class="ic">${L.devIcon(d, 16)}</span><b>${esc(d._c.label)}</b><span class="${c}">${t}</span></li>`).join('')}</ul>` : '<p class="note emp2">None of its devices was on it when it stopped answering.</p>'}</div>`; }
   const ds = devsOf(n), kept = n.state === 'stale', w = weakOf(ds).length;
   if (noWifi(n)) return `<div class="card2"><div class="th"><h2>Devices</h2></div><div class="emp2"><p>This ${esc(L.box())} has no Wi-Fi of its own. Its Wi-Fi devices are on your access points.</p></div></div>`;
-  if (!live(n)) return `<div class="card2"><div class="th"><h2>Devices</h2></div><div class="emp2"><p>${viaOf(n) === 'ping' && n.state === 'ok' ? `lookout doesn’t read ${nm}’s device list.` : 'Its devices show here once lookout can read them.'}</p></div></div>`;
+  // (a box that refuses the sign-in, or answers HTTPS only or is another device, is not read at all: its last list goes)
+  if (!live(n)) return `<div class="card2"><div class="th"><h2>Devices</h2></div><div class="emp2"><p>${viaOf(n) === 'ping' && n.state === 'ok' ? `lookout doesn’t read ${nm}’s device list.` : n.state === 'auth' ? 'Its devices show here again once lookout can sign in.' : 'Its devices show here once lookout can read them.'}</p></div></div>`;
   if (!ds.length) return `<div class="card2"><div class="th"><h2>Devices on ${nm}</h2><span class="note">0</span></div><div class="emp2"><p>No device is on ${nm} right now.</p></div></div>`;
   if (A.weak && !w) A.weak = false;
   const sorted = ds.slice().sort((a, b) => (a.sig || 0) - (b.sig || 0) || a._c.label.localeCompare(b._c.label)), shown = A.weak ? weakOf(sorted) : sorted;
@@ -212,8 +226,8 @@ function devCard(n) {
 }
 function radioCard(n, cl) {
   const rs = n.state === 'down' ? [] : radiosOf(n), ds = devsOf(n); if (!rs.length) return '';
-  return `<div class="card2"><div class="th"><h2>Radios</h2></div><div class="rg">${rs.map(r => {
-    const on = ds.filter(d => n.self ? d.radio === r.id || (!d.radio && d.band === r.band) : d.radio === r.id || (!d.radio && d.band === r.band)), wk = weakOf(on).length, bp = r.busy_pct;
+  return `<div class="card2"><div class="th"><h2>Radios</h2></div><div class="rg${rs.length === 1 ? ' one' : ''}">${rs.map(r => {
+    const on = ds.filter(d => d.radio === r.id || (!d.radio && d.band === r.band)), wk = weakOf(on).length, bp = r.busy_pct;
     const p = cl.pairs.find(x => x.band === r.band && (x.a.id === n.id || x.b.id === n.id)), other = p && (p.a.id === n.id ? [p.b, p.rb] : [p.a, p.ra]);
     return `<div class="apr"><div class="k"><span><b>${esc(r.band)} GHz</b> · channel ${esc(r.channel)}${r.width_mhz ? ` · ${esc(r.width_mhz)} MHz` : ''}</span><span class="note">${plural(on.length, 'device')}${wk ? ` · ${wk} weak` : ''}</span></div>
       ${bp == null ? '' : `<div class="busy" tabindex="0" data-tip="${esc(`Channel busy ${bp}% of the time: this box's own traffic, its neighbours' and interference. Above 70% devices wait to talk.`)}"><span class="bar" role="img" aria-label="Channel busy ${bp}%"><b style="width:${Math.max(1, bp)}%;background:${bp >= 70 ? 'var(--slow)' : 'var(--viz)'}"></b></span><span class="bk">Channel busy ${bp}%</span></div>`}
@@ -255,10 +269,9 @@ function actOf(n) {
   const d = D(), out = [], gh = b => b ? ` on ${b} GHz` : '';
   for (const e of d.events) {
     if (e.who === 'router') {
-      if (!n.self && e.kind === 'ap' && e.text.startsWith(`Access point ${n.name} `)) {
-        const t = e.text.slice(`Access point ${n.name} `.length).replace(/\.$/, ''), b = t.match(/^is back after (.+)$/);
-        out.push([e.ts, b ? `Answering again after ${b[1]}` : t[0].toUpperCase() + t.slice(1)]);
-      } else if (n.self && ['reboot', 'crash'].includes(e.kind)) out.push([e.ts, e.text.replace(/\.$/, '')]);
+      const m = ownEv(n, e);
+      if (m) out.push([e.ts, m[0] === 'back' ? `Answering again after ${m[1]}` : 'Stopped answering']);
+      else if (n.self && ['reboot', 'crash'].includes(e.kind)) out.push([e.ts, e.text.replace(/\.$/, '')]);
       continue;
     }
     const dv = d.byMac[e.who];
@@ -282,17 +295,18 @@ function actCard(n) {
   const l = actOf(n); let day = '';
   const rows = l.map(([ts, t]) => { const k = dayKey(ts), h = k !== day ? `<li class="day">${esc(K.dayName(k))}</li>` : ''; day = k; return `${h}<li><time>${esc(K.clk(ts))}</time><span>${esc(t)}</span></li>`; }).join('');
   return `<div class="card2"><div class="th"><h2>Activity</h2><div class="r"><button class="linkb" type="button" data-go="logs">All in Logs</button></div></div>
-    ${rows ? `<ul class="act">${rows}</ul>` : `<p class="note" style="margin:0">Nothing yet. Devices joining and moving ${n.self ? 'here' : 'to and from it'} show here.</p>`}
+    ${rows ? `<ul class="act">${rows}</ul>` : `<p class="note" style="margin:0">${n.self || live(n) ? `Nothing yet. Devices joining and moving ${n.self ? 'here' : 'to and from it'} show here.` : 'Nothing yet. When it stops or starts answering, it shows here.'}</p>`}
 </div>`;
 }
 function connCard(n, need) {
   if (n.self) return '';
   const v = viaOf(n);
-  return `<div class="card2"><div class="th"><h2>Connection</h2></div>
+  const h = hostOf(n);
+  return `<div class="card2 cconn"><div class="th"><h2>Connection</h2></div>
     <div class="kv"><div><span class="k">Connected by</span><span class="v">${esc(VIA[v])}</span></div>
-      ${n.state === 'down' ? '' : `<div><span class="k">Last answer</span><span class="v">${n.last_ok ? esc(when(n.last_ok)) : 'Not yet'}</span></div>`}</div>
+      ${n.state === 'down' || n.state === 'moved' ? '' : `<div><span class="k">Last answer</span><span class="v">${n.last_ok ? esc(when(n.last_ok)) : 'Not yet'}</span></div>`}</div>
     <p class="hint">${esc(need ? need.fix : GIVES[v])}</p>
-    ${v === 'ubus' && n.state === 'ok' && hostOf(n).ok === true ? `<p class="sugg2" data-tip="${esc(hostOf(n).why)}">Has room for lookout: install it to also see devices on its cable ports. <button class="linkb" type="button" data-apact="install" data-id="${esc(n.id)}">Install lookout</button></p>` : ''}
+    ${v === 'ubus' && n.state === 'ok' && h.ok === true ? `<p class="sugg2">${esc(h.why)}: install it to also see devices on its cable ports. <button class="linkb" type="button" data-apact="install" data-id="${esc(n.id)}">Install lookout</button></p>` : ''}
     <div class="cacts"><button class="btn2 ghost" type="button" data-apact="switch" data-id="${esc(n.id)}">Change connection</button></div></div>`;
 }
 function detailHTML(n) {
@@ -303,15 +317,34 @@ function detailHTML(n) {
 }
 
 /* ---------- drawing ---------- */
+/* The page is drawn every refresh (2 s) and its traffic figures change each time. Swapping the whole page would replace
+   the ⋯ button while its menu is open, restart hover and tooltips and re-announce the state strip, so the new HTML is
+   laid over the old: only the text and attributes that changed are touched, and an element is replaced only where the
+   shape differs. (aria-expanded on a menu button and a title clampTitles set are the page's own: kept.) */
+const KEEP = el => el.hasAttribute('data-menu') ? ['aria-expanded', 'title'] : ['title'];
+function morph(a, b) {
+  const an = a.childNodes, bn = [...b.childNodes];
+  if (an.length !== bn.length) { a.replaceChildren(...bn); return; }
+  bn.forEach((y, i) => {
+    const x = an[i];
+    if (x.nodeType !== y.nodeType || x.nodeName !== y.nodeName) return x.replaceWith(y);
+    if (x.nodeType === 3 || x.nodeType === 8) { if (x.data !== y.data) x.data = y.data; return; }
+    if (x.nodeType !== 1 || x.isEqualNode(y)) return;
+    const keep = KEEP(x);
+    for (const at of [...x.attributes]) if (!y.hasAttribute(at.name) && !keep.includes(at.name)) x.removeAttribute(at.name);
+    for (const at of [...y.attributes]) if (x.getAttribute(at.name) !== at.value && !(keep.includes(at.name) && at.name === 'aria-expanded')) x.setAttribute(at.name, at.value);
+    morph(x, y);
+  });
+}
+function patch(el, html) { const t = document.createElement('template'); t.innerHTML = html; morph(el, t.content); }
 function draw() {
   if (!D()) return;
-  const id = K.cur(), n = id ? nodeOf(id) : null;
-  if (id && !n) { K.go('aps'); return; }   // removed meanwhile, or never there: the list
-  if (A.drawnFor !== id) { A.weak = false; A.all = false; A.drawnFor = id; }
+  let id = K.cur(), n = id ? nodeOf(id) : null;
+  if (id && !n) { K.toList(); id = null; }   // removed meanwhile, or never there: the list, in this entry's place (Back is not trapped)
+  if (A.drawnFor !== id) { if (A.drawnFor && A.drawnFor === A.fresh) A.fresh = null; A.weak = false; A.all = false; A.drawnFor = id; }   // (the "is connected" line: on the first visit only)
   const h = n ? detailHTML(n) : listHTML(), el = $('apPage');
-  if (A.drawn !== h) { el.innerHTML = h; A.drawn = h; K.clampTitles(el, '.nl'); }
+  if (A.drawn !== h) { if (A.drawnPage === id) patch(el, h); else el.innerHTML = h; A.drawn = h; A.drawnPage = id; K.clampTitles(el, '.nl'); }
   document.title = n ? `${n.self ? 'This router' : n.name} · Access points · lookout` : 'Access points · lookout';
-  if (F) flowTick();
 }
 // the ⋯ menu of a box's page (insights.js draws it under its button)
 L.menus = L.menus || {};
@@ -319,7 +352,7 @@ L.menus.ap = () => { const n = nodeOf(K.cur()); if (!n || n.self) return [];
   const sh = PM.apShares(n), v = viaOf(n);
   return [{ t: 'Rename', cls: 'ph', go: () => rename(n.id) }, { t: 'Check now', go: () => checkNow(n.id) },
     ...(sh ? [{ t: 'Connect again', sub: v === 'lookout' ? 'Shows the pairing command again' : 'Shows the setup command again', go: () => openFlow({ mode: 'again', id: n.id }) }] : []),
-    ...(n.ip ? [{ t: 'Open its admin page', sub: n.ip, go: () => window.open(`http://${n.ip}/`, '_blank', 'noopener') }] : []),
+    ...(n.ip ? [{ t: 'Open its admin page', sub: n.ip, go: () => window.open(`${n.state === 'https_only' ? 'https' : 'http'}://${n.ip}/`, '_blank', 'noopener') }] : []),
     ...(n.mac ? [{ t: 'Copy hardware address', sub: n.mac, go: () => copyText(n.mac, 'Hardware address copied') }] : []),
     { t: 'Remove', cls: 'dng', go: () => remove(n.id) }]; };
 
@@ -334,7 +367,8 @@ async function remove(id) {
   const n = nodeOf(id); if (!n) return;
   const body = n.source === 'lookout' ? 'It stays under Other lookouts, by its own name. Nothing changes on it.' : 'It goes back to the device list. Nothing changes on the access point.';
   if (!await L.ask({ title: `Remove ${n.name}?`, body, ok: 'Remove', danger: true })) return;
-  try { const r = await call('x', 'ap_remove', { id: n.ap_id }); toast(`${n.name} removed`); K.go('aps'); K.refresh();
+  try { const r = await call('x', 'ap_remove', { id: n.ap_id }); toast(`${n.name} removed`);
+    await K.leave(); K.refresh();   // (back to the list when it is the page before; else the list takes this entry's place)
     if (r && r.removal) openFlow({ mode: 'removed', name: n.name, cmd: r.removal }); }
   catch (f) { K.failed(f, "Couldn't remove it.", { gone: AP_ERR.gone }); }
 }
@@ -354,7 +388,10 @@ function renOpen(o) {
 }
 const rename = id => renOpen({ id, kind: 'name' });
 const renErr = t => { const e = $('renErr'); e.textContent = t; e.hidden = !t; $('renIn').toggleAttribute('aria-invalid', !!t); if (t) $('renIn').focus(); };
-function renClose() { if (ren.open) ren.close(); const o = R; R = null; if (o) document.querySelector(`#apPage [data-apact="${o.kind === 'addr' ? 'addr' : 'rename'}"]`)?.focus(); }
+// back to the button that opened it; on phones Rename lives in the ⋯ menu, so the ⋯ button
+function renClose(quiet) { if (ren.open) ren.close(); const o = R; R = null; if (!o || quiet) return;
+  const b = document.querySelector(`#apPage [data-apact="${o.kind === 'addr' ? 'addr' : 'rename'}"]`);
+  (b && b.offsetParent ? b : document.querySelector('#apPage [data-menu="ap"]'))?.focus(); }
 ren.addEventListener('cancel', e => { e.preventDefault(); renClose(); });
 ren.addEventListener('mousedown', e => { if (e.target === ren) renClose(); });
 ren.addEventListener('click', e => { if (e.target.closest('[data-renx]')) renClose(); });
@@ -377,40 +414,65 @@ ren.addEventListener('submit', async e => {
 
 /* ---------- Add access point, Connect again, Change connection: one dialog, by steps ----------
    F: { mode: add | again | switch | removed, step: 1 | 2 | 3 | pair | ok, sub: '' | all | addr, pick, name, id (node id), ap (ap_id), via:
-   ubus | lookout | ping, upd (an update), cmd, code, phase: make | wait | read | fail, fail, asked, t0, err } */
+   ubus | lookout | ping, upd (an update), cmd, code, phase: check | make | wait | read | fail, fail, asked, t0, err, runs (what the
+   pre-check found: openwrt | luci | https | other | none | sure, the owner's word over "other"), probing, busy, pre, after (the install
+   command after the storage check) }
+   The dialog ticks by itself every second while it is open (whichever page is behind it): the answers it waits for come
+   with the refresh, which runs on every page. */
 const dlg = $('addDlg');
-let F = null;
+let F = null, fTick = 0;
+// what the pre-check found, as step 2 opens: its sentence, the ways that can't work (with why) and the one to preselect
+const RUNS = {
+  openwrt: { k: 'ok', t: nm => `${nm} answers and runs OpenWrt, so all three work.`, off: {} },
+  luci: { k: 'slow', t: nm => `${nm} runs OpenWrt, but its admin page doesn’t offer its device list.`, off: { ubus: 'Needs an admin page that offers its device list' }, sel: 'lookout' },
+  https: { k: 'slow', t: nm => `${nm}’s admin page opens over HTTPS only, which lookout can’t read yet.`, off: { ubus: 'Needs an admin page lookout can read' }, sel: 'lookout' },
+  other: { k: 'slow', t: nm => `${nm} answers, but it doesn’t seem to run OpenWrt, so lookout can only check that it is on.`, off: { ubus: 'Needs OpenWrt 21.02 or newer', lookout: 'Needs OpenWrt 21.02 or newer' }, sel: 'ping' } };
 // the install option only where lookout fits: model.js apCanHost reads the free storage its system info reports once
-// its device list can be read. Unknown (not connected yet): lookout reads it first, then installs if there is room.
-const OPTS = h => [['ubus', 'See its devices', 'lookout reads its device list over a sign-in that can only read. Nothing is installed.'],
-  ['lookout', 'See its devices, wired ports and exact times', `Installs lookout on it, without its dashboard. ${h.ok === true ? `${h.why}.` : h.ok === false ? `${h.why}.` : 'lookout checks first whether it has room.'}`, h.ok === false],
+// its device list can be read. Unknown: lookout reads it first (a second command), then installs if there is room.
+const OPTS = (h, pre) => [['ubus', 'See its devices', 'lookout reads its device list over a sign-in that can only read. Nothing is installed. Needs OpenWrt and one command pasted on it over SSH.'],
+  ['lookout', 'See its devices, wired ports and exact times', `Installs lookout on it, without its dashboard. ${h.ok === true ? `${h.why}. Needs one command pasted on it over SSH.` : h.ok === false ? `${h.why}.`
+    : pre ? 'Needs OpenWrt and two commands over SSH: one to check its free storage, one to install.' : 'Needs OpenWrt and one command over SSH; it stops without changing anything if there isn’t about 2 MB free.'}`, h.ok === false],
   ['ping', 'Only know if it is on', 'lookout checks every minute that it answers. Works with any brand.']];
 const hostOf = n => (n && PM.apCanHost(n)) || { ok: null, why: '' };
 const stp = (s, of = 3) => `<span class="stp">Step ${s} of ${of}</span>`;
-const kept = nm => `<p class="k2">${esc(nm)} is on your list now. Close this and finish later from its row.</p>`;
 const opt = (name, v, on, ic, t, s2, dis) => `<label class="opt${dis ? ' dis' : ''}"><input type="radio" name="${name}" value="${esc(v)}"${on ? ' checked' : ''}${dis ? ' disabled' : ''}><span class="ot">${ic ? `<span class="sq">${ic}</span>` : ''}<span><b>${t}</b><small>${s2}</small></span></span></label>`;
 const fNode = () => F && F.id ? D().nodes.find(n => n.id === F.id) || null : null;
+// installing before lookout knows the box's storage: the read-only sign-in first, to read it. Not on a box whose admin
+// page can't give its device list (HTTPS only, OpenWrt without it): there the install command checks the room itself.
+const preIf = () => { const n = fNode(); return hostOf(n).ok == null && !(n && PM.apShares(n) && n.state === 'ok') && F.was !== 'lookout' && !['luci', 'https'].includes(F.runs); };
+const needPre = () => F.via === 'lookout' && preIf();
 function openFlow(o) {
   if (o.mode === 'add' && named().length >= MAX) return toast(AP_ERR.full, 'bad');
   if (!dlg.showModal) return toast('This browser cannot open the form. Update it to add an access point.', 'bad');
   const n = o.id ? nodeOf(o.id) : null;
   F = { mode: o.mode, step: o.mode === 'add' ? 1 : o.mode === 'switch' ? 2 : o.mode === 'removed' ? 'removed' : 3, sub: '', pick: o.pick || null, name: o.pick ? o.pick.name.replace(/[<>"'`\\]/g, '').slice(0, 48) : '', named: !!o.pick,
     id: n ? n.id : null, ap: n ? n.ap_id : null, nm: n ? n.name : o.name || '', via: o.via || (n ? (viaOf(n) === 'ping' ? 'ubus' : viaOf(n)) : 'ubus'), upd: !!o.upd, cmd: o.cmd || '', back: o.back || null,
-    was: n ? viaOf(n) : null, setup: n && n.state === 'setup', q: '' };
+    was: n ? viaOf(n) : null, setup: n && n.state === 'setup', q: '', runs: null };
   fRender(); dlg.showModal(); focusHead();
+  clearInterval(fTick); fTick = setInterval(flowTick, 1000);
   if (F.step === 3) make();
+  if (F.mode === 'switch' && n && n.ip) probe(F, n.ip);   // (Change connection: the ways that can't work are greyed too)
 }
 const focusHead = () => { const h = $('addT'); if (h) h.focus({ preventScroll: true }); };
-function fClose() {
-  const f = F; F = null; clearTimeout(fClose.t); if (dlg.open) dlg.close();
-  if (f && f.back) f.back(); K.refresh();
+/* Cancel, Close or Esc. While step 1 is still checking (or the owner went back to it), the box it added goes again. From
+   step 2 on it stays (the dialog says so: "is on your list now"); Esc, which is easy to press by accident, says it once
+   more. quiet: the page behind is changing (Back), so focus is not handed back. */
+function fClose(o = {}) {
+  const f = F; F = null; clearInterval(fTick); clearTimeout(fClose.t); if (dlg.open) dlg.close();
+  if (!f) return;
+  if (f.mode === 'add' && f.step === 1 && f.ap) call('x', 'ap_remove', { id: f.ap }).catch(() => null);
+  else if (o.esc && f.mode === 'add' && [2, 3, 'pair'].includes(f.step) && f.nm) toast(`${f.nm} is on your list. Finish connecting it from its row.`);
+  if (f.back && !o.quiet) f.back();
+  K.refresh();
 }
-dlg.addEventListener('cancel', e => { e.preventDefault(); fClose(); });
-dlg.addEventListener('mousedown', e => { if (e.target === dlg) fClose(); });
+dlg.addEventListener('cancel', e => { e.preventDefault(); fClose({ esc: true }); });
+// a click outside closes it only before anything is under way: at step 3 the owner switches between a terminal and this
+// window, and the click that brings the window back must not close it
+dlg.addEventListener('mousedown', e => { if (e.target === dlg && F && (F.step === 1 || F.step === 'removed')) fClose(); });
 function step1() {
   const fd = found(), sel = F.pick ? F.pick.key : F.sub === 'addr' ? 'addr' : '';
-  const sug = fd.map(f => opt('dev', f.key, sel === f.key, f.kind === 'lk' ? L.svgI('ap', 16) : f.dev ? L.devIcon(f.dev, 16) : L.svgI('ap', 16), esc(f.name), `${f.ip ? `${esc(f.ip)} · ` : ''}${esc(f.why)}`));
-  const pair = F.pick && F.pick.kind === 'lk';
+  const sug = fd.map(f => opt('dev', f.key, sel === f.key, foundIcon(f), esc(f.name), `${f.ip ? `${esc(f.ip)} · ` : ''}${esc(f.why)}`));
+  const pair = F.pick && F.pick.kind === 'lk', chk = F.phase === 'check';
   const body = F.sub === 'all' ? `<label class="fl"><span>Find a device</span><input class="field" id="addQ" type="search" placeholder="Name or address" autocomplete="off" value="${esc(F.q)}"></label>
       <div class="opts scroll" id="addAll" role="radiogroup" aria-label="All devices">${allList()}</div>
       <button class="linkb" type="button" data-f="sugg">Back to suggestions</button>`
@@ -422,8 +484,8 @@ function step1() {
     ${F.sub === 'addr' && !F.pick ? `<label class="fl"><span>Address</span><input class="field" id="addAddr" inputmode="decimal" autocomplete="off" spellcheck="false" placeholder="${esc(apEg())}" value="${esc(F.addr || '')}"${e.f === 'addr' ? ' aria-invalid="true" aria-describedby="addErrA"' : ''}>${e.f === 'addr' ? `<span class="ferr" id="addErrA">${esc(e.t)}</span>` : ''}</label>` : ''}
     <label class="fl"><span>Name</span><input class="field" id="addName" maxlength="48" autocomplete="off" spellcheck="false" placeholder="Upstairs" value="${esc(F.name)}"${e.f === 'name' ? ' aria-invalid="true" aria-describedby="addErrN"' : ''}>${e.f === 'name' ? `<span class="ferr" id="addErrN">${esc(e.t)}</span>` : ''}</label>
     ${e.f === 'gen' ? `<p class="res" role="alert">${itx('drop', esc(e.t))}</p>` : ''}
-    ${F.phase === 'check' ? `<p class="res" role="status">${spinx(`Asking ${esc(F.addrShown || 'it')} whether it answers…`)}</p>` : ''}
-    <div class="dlgb"><span class="grow"></span><button class="btn" type="button" data-f="close">Cancel</button><button class="btn pri" type="button" data-f="next1"${F.phase === 'check' ? ' aria-disabled="true"' : ''}>${F.phase === 'check' ? 'Checking…' : 'Next'}</button></div>`;
+    ${chk ? `<p class="res" role="status">${spinx(F.addrShown ? `Asking ${esc(F.addrShown)} what it runs…` : 'Asking it whether it answers…')}</p>` : ''}
+    <div class="dlgb"><span class="grow"></span><button class="btn" type="button" data-f="close">Cancel</button><button class="btn pri" type="button" data-f="next1"${chk ? ' aria-disabled="true"' : ''}>${chk ? 'Checking…' : 'Next'}</button></div>`;
 }
 function allList() {
   const d = D(), { list } = PM.apPick(d.devices.concat(d.offline), D().aps.map(n => n.mac).filter(Boolean), {}), q = F.q.trim().toLowerCase();
@@ -431,63 +493,69 @@ function allList() {
   return l.map(x => opt('dev', x.mac, F.pick && F.pick.key === x.mac, L.devIcon(x, 16), esc(x._c.label), `${esc(x.ip || 'No address')}${x.offline ? ' · offline' : ''}`)).join('') || `<p class="k2" style="padding:12px 0">${q ? `Nothing matches “${esc(F.q)}”.` : 'No devices to pick.'}</p>`;
 }
 function step2() {
-  const sw = F.mode === 'switch', nm = F.nm, n = fNode();
-  const pre = sw ? '' : n && n.state === 'ok' ? itx('ok', `${esc(nm)} answers.`) : n && n.state === 'down' ? itx('slow', `${esc(nm)} isn’t answering yet. You can still choose; lookout keeps asking.`) : '';
-  const h = hostOf(n), opts = OPTS(h);
-  if (F.via === 'lookout' && h.ok === false && F.was !== 'lookout') F.via = 'ubus';
+  const sw = F.mode === 'switch', nm = F.nm, n = fNode(), ru = RUNS[F.runs];
+  const pre = ru ? itx(ru.k, `${esc(ru.t(nm))}${F.runs === 'other' ? ' <button class="linkb" type="button" data-f="sure">It runs OpenWrt</button>' : ''}`)
+    : sw ? '' : n && n.state === 'ok' ? itx('ok', `${esc(nm)} answers.`) : n && n.state === 'down' ? itx('slow', `${esc(nm)} isn’t answering yet. You can still choose; lookout keeps asking.`) : '';
+  const h = hostOf(n), off = v => F.was === v ? '' : (ru && ru.off[v]) || '';
+  const opts = OPTS(h, preIf());
+  const can = v => !off(v) && !(v === 'lookout' && h.ok === false && F.was !== 'lookout');
+  if (!can(F.via)) F.via = ['ubus', 'lookout', 'ping'].find(can);
   const sel = F.via;
-  return `<div class="dth"><h2 id="addT" tabindex="-1">${sw ? `How lookout connects to ${esc(nm)}` : `What should lookout show about ${esc(nm)}?`}</h2>${sw ? '' : stp(2)}</div>
+  return `<div class="dth"><h2 id="addT" tabindex="-1">${sw ? `How lookout connects to ${esc(nm)}` : `What should lookout show about ${esc(nm)}?`}</h2>${sw ? '' : stp(2, needPre() ? 4 : 3)}</div>
     ${pre ? `<p class="res">${pre}</p>` : ''}
-    <div class="opts" role="radiogroup" aria-label="What lookout shows">${opts.map(([v, t, s2, dis]) => opt('how', v, sel === v, '', `${t}${sw && F.was === v ? ' <span class="now">· current</span>' : ''}`, esc(s2), dis && F.was !== v)).join('')}</div>
-    ${sw ? '' : kept(nm)}
+    <div class="opts" role="radiogroup" aria-label="What lookout shows">${opts.map(([v, t, s2]) => opt('how', v, sel === v, '', `${t}${sw && F.was === v ? ' <span class="now">· current</span>' : ''}`, esc(off(v) || s2), !can(v))).join('')}</div>
+    ${sw ? '' : `<p class="k2">${esc(nm)} is on your list now. Close this and finish later from its row.</p>`}
     <div class="dlgb">${sw ? '' : '<button class="btn" type="button" data-f="back1">Back</button>'}<span class="grow"></span><button class="btn" type="button" data-f="close">${sw ? 'Cancel' : 'Close'}</button><button class="btn pri" type="button" data-f="next2"${sw && F.was === sel ? ' aria-disabled="true"' : ''}>${sel === 'ping' ? (sw ? 'Save' : 'Add') : 'Next'}</button></div>`;
 }
-// step 3's sentence while it waits, and the failures (each with its action, where there is one)
-function failOf(n, timedOut) {
+// step 3's failures: a real answer from the box, each with its action where there is one. Not having run the command
+// yet is not a failure: the line keeps waiting for as long as it takes.
+function failOf(n) {
   const nm = esc(F.nm), lk = F.via === 'lookout' && !F.pre;
   switch (n && n.state) {
     case 'auth': return ['slow', lk ? `${nm} turned down the pairing. Run the command on it again.` : `${nm} refused the sign-in. Run the command on it again.`, null];
     case 'down': return ['drop', `Nothing answers at ${esc(n.ip || 'its address')} now. Check that ${nm} is on.`, ['Check now', 'check3']];
     case 'invalid': return lk ? ['slow', `${nm} answered with something lookout can’t read. Update lookout on it.`, ['Update it', 'upd']]
       : ['slow', `${nm} runs firmware that can’t share its device list. It needs OpenWrt 21.02 or newer.`, ['Only know if it is on', 'watch']];
-    case 'unsupported': return lk ? ['off', `lookout isn’t running on ${nm} yet. Paste the command on it; this moves on by itself.`, null]
-      : ['slow', `${nm} doesn’t offer its device list: its web admin page is off, or it doesn’t run OpenWrt.`, ['Only know if it is on', 'watch']];
+    case 'unsupported': return lk ? null : ['slow', `${nm} doesn’t offer its device list: its web admin page is off, or it doesn’t run OpenWrt.`, ['Only know if it is on', 'watch']];
     case 'https_only': return ['slow', `${nm}’s admin page opens over HTTPS only, which lookout can’t read yet.`, ['Install lookout instead', 'inst']];
     case 'moved': return ['slow', `Another device answers at ${esc(n.ip || 'its address')} now. Check ${nm}’s address.`, ['Change address', 'addr3']];
     case 'old': return ['slow', `lookout on ${nm} is too old to pair with this router.`, ['Update it', 'upd']];
-    default: return timedOut ? (n && n.state === 'setup' ? ['off', `${nm} hasn’t run the command yet. Paste it on ${nm}; this moves on by itself.`, null]
-      : ['off', `No answer after 30 seconds. lookout keeps asking.`, null]) : null;
+    default: return null;
   }
 }
+// "Sign in to Loft over SSH (ssh root@192.168.1.233) and paste this."
+const sshTo = nm => { const n = fNode(); return `Sign in to ${nm} over SSH${n && n.ip ? ` (<span class="mono nw">ssh root@${esc(n.ip)}</span>)` : ''} and paste this.`; };
+// the status line under the command: making it, waiting (calmly, for as long as it takes), reading, or what went wrong
+function cmdRes(nm, reading, making) {
+  const f = F.fail;
+  return F.phase === 'make' ? spinx(making) : f ? itx(f[0], f[1]) : F.phase === 'read' ? spinx(`${nm} answered. ${reading}`)
+    : F.cmd ? spinx(Date.now() - (F.t0 || 0) > 60000 ? `Waiting for ${nm} to run it. This moves on by itself once it has.` : `Waiting for ${nm} to run it…`) : '';
+}
+function cmdTail(note) {
+  const f = F.fail, fa = f && f[2] ? `<button class="btn" type="button" data-f="${f[2][1]}">${esc(f[2][0])}</button>` : '';
+  return `<div class="resrow"><p class="res" role="status" aria-live="polite">${note.res}</p>${fa}</div>
+    ${note.k2 ? `<p class="k2">${note.k2}</p>` : ''}
+    <div class="dlgb">${note.back && F.phase !== 'read' ? '<button class="btn" type="button" data-f="back2">Back</button>' : ''}<span class="grow"></span><button class="btn" type="button" data-f="close">Close</button>${f && f[2] && f[2][1] !== 'check3' ? '' : `<button class="btn" type="button" data-f="check3"${F.phase === 'read' || !F.cmd ? ' disabled' : ''}>Check now</button>`}</div>`;
+}
+const cmdBox = () => `<div class="apcmd"><pre tabindex="0" aria-label="Command" id="addCmd">${esc(F.cmd || ' ')}</pre><button class="btn pri" type="button" data-f="copy"${F.cmd ? '' : ' disabled'}>Copy</button></div>`;
 function step3() {
   const nm = esc(F.nm), lk = F.via === 'lookout', again = F.mode !== 'add';
   if (F.pre) return preStep();
   const title = F.upd ? `Update lookout on ${nm}` : again ? (lk && F.was !== 'lookout' ? `Install lookout on ${nm}` : F.mode === 'switch' ? `Paste this on ${nm}` : F.setup ? `Finish connecting ${nm}` : `Connect ${nm} again`) : `Paste this on ${nm}`;
-  const body = F.upd ? `Sign in to ${nm} over SSH and paste this. It updates lookout on it and keeps its settings.`
-    : lk ? `Sign in to ${nm} over SSH and paste this. It installs lookout on it without its dashboard and pairs it with this router. ${hostOf(fNode()).ok === true ? '' : ' It stops without changing anything if there isn’t about 2 MB of free storage.'}`
-    : `Sign in to ${nm} over SSH and paste this. It adds a sign-in for lookout that can only read its devices, radios and system status: it can’t change settings or see Wi‑Fi passwords.`;
-  const f = F.fail, res = F.phase === 'make' ? spinx(lk ? 'Making the pairing command…' : 'Making a sign-in for it…') : f ? itx(f[0], f[1]) : F.phase === 'read' ? spinx(`${nm} answered. Reading its devices…`) : F.cmd ? spinx(`Waiting for ${nm} to run it…`) : '';
-  const fa = f && f[2] ? `<button class="btn" type="button" data-f="${f[2][1]}">${esc(f[2][0])}</button>` : '';
-  return `<div class="dth"><h2 id="addT" tabindex="-1">${title}</h2>${again ? '' : stp(3)}</div><p>${body}</p>
-    <div class="apcmd"><pre tabindex="0" aria-label="Command" id="addCmd">${esc(F.cmd || ' ')}</pre><button class="btn pri" type="button" data-f="copy"${F.cmd ? '' : ' disabled'}>Copy</button></div>
-    <p class="k2">You can run it again later: it stays the same until you remove ${nm}.</p>
-    <div class="resrow"><p class="res" role="status" aria-live="polite">${res}</p>${fa}</div>
-    ${again ? '' : kept(F.nm)}
-    <div class="dlgb">${again || F.phase === 'read' ? '' : '<button class="btn" type="button" data-f="back2">Back</button>'}<span class="grow"></span><button class="btn" type="button" data-f="close">Close</button>${f && f[2] && f[2][1] !== 'check3' ? '' : `<button class="btn" type="button" data-f="check3"${F.phase === 'read' || !F.cmd ? ' disabled' : ''}>Check now</button>`}</div>`;
+  const body = F.upd ? `${sshTo(nm)} It updates lookout on it and keeps its settings.`
+    : lk ? `${sshTo(nm)} It installs lookout on it without its dashboard and pairs it with this router.${hostOf(fNode()).ok === true ? '' : ' It stops without changing anything if there isn’t about 2 MB of free storage.'}`
+    : `${sshTo(nm)} It adds a sign-in for lookout that can only read its devices, radios and system status: it can’t change settings or see Wi‑Fi passwords.`;
+  const k2 = F.upd ? '' : again ? `The command stays the same until you remove ${nm}.` : `${nm} is on your list now, and the command stays the same until you remove it. Close this and finish later from its row.`;
+  return `<div class="dth"><h2 id="addT" tabindex="-1">${title}</h2>${again ? '' : F.after ? stp(4, 4) : stp(3)}</div><p>${body}</p>
+    ${cmdBox()}${cmdTail({ res: cmdRes(nm, 'Reading its devices…', lk ? 'Making the pairing command…' : 'Making a sign-in for it…'), k2, back: !again })}`;
 }
 // install chosen before lookout knows the box's storage: the read-only sign-in first (the same command as See its
 // devices), then the install command when it has room; when it hasn't, it stays on See its devices and says why
 function preStep() {
-  const nm = esc(F.nm), f = F.fail, n = fNode();
-  const res = F.phase === 'make' ? spinx('Making a sign-in for it…') : f ? itx(f[0], f[1]) : F.phase === 'read' ? spinx(`${nm} answered. Checking its free storage…`) : F.cmd ? spinx(`Waiting for ${nm} to run it…`) : '';
-  const fa = f && f[2] ? `<button class="btn" type="button" data-f="${f[2][1]}">${esc(f[2][0])}</button>` : '';
-  void n;
-  return `<div class="dth"><h2 id="addT" tabindex="-1">First, let lookout read ${nm}</h2>${F.mode === 'add' ? stp(3) : ''}</div>
-    <p>Sign in to ${nm} over SSH and paste this. It adds a sign-in for lookout that can only read, so lookout can see whether lookout fits on it. If it does, the install command comes next.</p>
-    <div class="apcmd"><pre tabindex="0" aria-label="Command" id="addCmd">${esc(F.cmd || ' ')}</pre><button class="btn pri" type="button" data-f="copy"${F.cmd ? '' : ' disabled'}>Copy</button></div>
-    <div class="resrow"><p class="res" role="status" aria-live="polite">${res}</p>${fa}</div>
-    ${F.mode === 'add' ? kept(F.nm) : ''}
-    <div class="dlgb">${F.mode === 'add' && F.phase !== 'read' ? '<button class="btn" type="button" data-f="back2">Back</button>' : ''}<span class="grow"></span><button class="btn" type="button" data-f="close">Close</button>${f && f[2] && f[2][1] !== 'check3' ? '' : `<button class="btn" type="button" data-f="check3"${F.phase === 'read' || !F.cmd ? ' disabled' : ''}>Check now</button>`}</div>`;
+  const nm = esc(F.nm), add = F.mode === 'add';
+  return `<div class="dth"><h2 id="addT" tabindex="-1">First, let lookout read ${nm}</h2>${add ? stp(3, 4) : ''}</div>
+    <p>${sshTo(nm)} It adds a sign-in that can only read, so lookout can check its free storage. If lookout fits, the install command comes next.</p>
+    ${cmdBox()}${cmdTail({ res: cmdRes(nm, 'Checking its free storage…', 'Making a sign-in for it…'), k2: add ? `${nm} is on your list now. Close this and finish later from its row.` : '', back: add })}`;
 }
 function pairStep() {
   const nm = esc(F.nm), f = F.fail;
@@ -495,8 +563,8 @@ function pairStep() {
   return `<div class="dth"><h2 id="addT" tabindex="-1">Paste this code in ${nm}’s Settings</h2>${stp(2, 2)}</div>
     <p>It already runs lookout, so nothing is installed. On ${nm}’s lookout, open Settings and paste the code under “Pair with a router”.</p>
     <div class="apcmd"><pre class="code" tabindex="0" aria-label="Pairing code">${esc(F.code || ' ')}</pre><button class="btn pri" type="button" data-f="copycode"${F.code ? '' : ' disabled'}>Copy</button></div>
-    <p class="k2">Or run <span class="mono">lookout feeder</span> with the code on it over SSH. The code stays the same until you remove ${nm}.</p>
     <p class="res" role="status" aria-live="polite">${res}</p>
+    <p class="k2">Or run <span class="mono">lookout feeder</span> with the code on it over SSH. The code stays the same until you remove ${nm}.</p>
     <div class="dlgb"><span class="grow"></span><button class="btn" type="button" data-f="close">Close</button></div>`;
 }
 function okStep() {
@@ -523,8 +591,18 @@ function fRender() {
   if (key) { const el = b.querySelector(key); if (el) el.focus({ preventScroll: true }); }
 }
 const go = (step, o = {}) => { Object.assign(F, { step, fail: null, err: null }, o); fRender(); focusHead(); };
-// step 1 → 2: add it (as watched only), then wait for its first answer
+// the pre-check: what the box at that address runs (op=ap_probe, a few seconds at most); step 2 opens knowing it
+async function probe(f, ip) {
+  f.runs = null; f.probing = true;
+  try { const r = await call('x', 'ap_probe', { addr: ip }); if (F === f) f.runs = (r && r.runs) || 'none'; }
+  catch (e) { if (F === f) f.runs = 'none'; }
+  if (F !== f) return;
+  f.probing = false;
+  if (f.step === 2) fRender(); else flowTick();
+}
+// step 1 → 2: add it (as watched only), then ask what it runs while lookout waits for its first answer
 async function next1() {
+  if (!F || F.busy || F.phase === 'check') return;   // (Enter twice, or a double click: one add)
   const nm = $('addName').value.trim(), addr = F.pick ? null : F.sub === 'addr' ? ($('addAddr') ? $('addAddr').value.trim() : '') : null; F.name = nm; F.addr = addr || '';
   const err = (f, t) => { F.err = { f, t }; F.phase = null; fRender(); (f === 'addr' ? $('addAddr') : f === 'name' ? $('addName') : null)?.focus(); };
   if (!F.pick && F.sub !== 'addr') return err('gen', AP_ERR.need);
@@ -534,17 +612,20 @@ async function next1() {
   if (addr && addr === D().router.lan_ip) return err('addr', apErrSelf());
   const p = F.pick, ip = p ? p.ip : addr, dup = named().find(n => (p && p.mac && n.mac === p.mac) || (ip && n.ip === ip));
   if (dup && dup.id !== F.id) return err(p ? 'gen' : 'addr', `That one is already on the list: ${dup.name}.`);
-  F.nm = nm; F.addrShown = ip || 'it';
+  const f = F; f.nm = nm; f.addrShown = ip || ''; f.busy = true; f.err = null; f.phase = 'check'; f.t0 = Date.now(); fRender();
   try {
-    if (F.id && F.added !== (p ? p.key : 'addr:' + addr)) { await call('x', 'ap_remove', { id: F.ap }).catch(() => null); F.id = F.ap = null; }   // Back, then another box: the first one goes
-    if (!F.id) {
+    if (f.id && f.added !== (p ? p.key : 'addr:' + addr)) { await call('x', 'ap_remove', { id: f.ap }).catch(() => null); f.id = f.ap = null; }   // Back, then another box: the first one goes
+    if (!f.id) {
       const r = await call('x', 'ap_add', p && p.mac ? { name: nm, mac: p.mac, ...(p.ip && PM.peerHome(p.ip) ? { addr: p.ip } : {}) } : { name: nm, addr: ip });
-      F.id = F.ap = r.id; F.added = p ? p.key : 'addr:' + addr;
-    } else if (fNode() && fNode().name !== nm) await call('x', 'ap_rename', { id: F.ap, name: nm });
-  } catch (f) { const c = f && f.code; return err(c === 'addr' || c === 'ip' || c === 'self' ? (p ? 'gen' : 'addr') : c === 'name' ? 'name' : 'gen', c === 'addr' || c === 'ip' ? apErrAddr() : c === 'self' ? apErrSelf() : AP_ERR[c] || say(f) || "That didn't work."); }
+      if (F !== f) { call('x', 'ap_remove', { id: r.id }).catch(() => null); return; }   // cancelled meanwhile: it goes again
+      f.id = f.ap = r.id; f.added = p ? p.key : 'addr:' + addr;
+    } else if (fNode() && fNode().name !== nm) await call('x', 'ap_rename', { id: f.ap, name: nm });
+  } catch (x) { f.busy = false; if (F !== f) return; const c = x && x.code; return err(c === 'addr' || c === 'ip' || c === 'self' ? (p ? 'gen' : 'addr') : c === 'name' ? 'name' : 'gen', c === 'addr' || c === 'ip' ? apErrAddr() : c === 'self' ? apErrSelf() : AP_ERR[c] || say(x) || "That didn't work."); }
+  f.busy = false; if (F !== f) return;
   K.refresh();
-  if (p && p.kind === 'lk') { F.via = 'lookout'; go('pair', { phase: 'make' }); return make(); }
-  F.phase = 'check'; F.t0 = Date.now(); fRender();
+  if (p && p.kind === 'lk') { f.phase = null; f.via = 'lookout'; go('pair', { phase: 'make' }); return make(); }
+  f.t0 = Date.now(); f.runs = null;
+  if (ip && PM.peerHome(ip)) probe(f, ip); else f.probing = false;
 }
 // the command for the way chosen (a sign-in's hash takes a few seconds on a slow router), then ask it at once: lookout
 // then sees by itself when the owner has run it
@@ -559,23 +640,27 @@ async function make() {
     if (F !== f) return;
     f.asked = (c && c.asked) || Math.floor(K.nowS()); f.t0 = Date.now(); f.phase = 'wait'; fRender();
     if (f.step === 3) document.querySelector('#addBody [data-f="copy"]')?.focus();
-  } catch (e) { if (F !== f) return; f.phase = 'fail'; f.fail = ['drop', `Couldn't make it. ${AP_ERR[e && e.code] || say(e) || 'Try again.'}`, null]; fRender(); }
+  } catch (e) { if (F !== f) return; f.phase = 'fail'; f.fail = ['drop', `Couldn't make it. ${esc(AP_ERR[e && e.code] || say(e) || 'Try again.')}`, null]; fRender(); }
 }
 async function check3() {
   const f = F; if (!f || !f.ap) return;
   try { const c = await call('x', 'ap_check', { id: f.ap, via: f.cvia || (f.via === 'lookout' && !f.pre ? 'lookout' : 'ubus') }); if (F !== f) return; f.asked = (c && c.asked) || Math.floor(K.nowS()); f.t0 = Date.now(); f.fail = null; f.phase = 'wait'; fRender(); }
-  catch (e) { if (F === f) { f.fail = ['drop', AP_ERR[e && e.code] || say(e) || "That didn't work.", null]; fRender(); } }
+  catch (e) { if (F === f) { f.fail = ['drop', esc(AP_ERR[e && e.code] || say(e) || "That didn't work."), null]; fRender(); } }
 }
-// every refresh while the dialog is open: has it answered?
+// every second while the dialog is open, whatever page is behind it: has it answered?
 function flowTick() {
-  const f = F; if (!f || !dlg.open) return;
+  const f = F; if (!f || !dlg.open || !D()) { if (!F) clearInterval(fTick); return; }
   const n = fNode();
   if (f.step === 1 && f.phase === 'check') {
-    if (n && n.state === 'ok') { f.phase = null; return go(2); }
-    if ((n && n.state === 'down') || Date.now() - f.t0 > 15000) {
+    if (f.busy) return;
+    const late = Date.now() - f.t0 > 15000, web = ['openwrt', 'luci', 'https', 'other'].includes(f.runs);
+    if (f.probing && !late) return;   // (the pre-check takes a few seconds at most)
+    const into2 = () => { f.phase = null; const ru = RUNS[f.runs]; if (ru && ru.sel) f.via = ru.sel; go(2); };
+    if (web || (n && n.state === 'ok')) return into2();   // it answers: step 2 knows what it runs
+    if ((n && n.state === 'down') || late) {
       if (n && n.state === 'down' && !f.pick) { const ip = f.addrShown; call('x', 'ap_remove', { id: f.ap }).catch(() => null); f.id = f.ap = null; f.added = null; f.phase = null;
         f.err = { f: 'addr', t: `Nothing answers at ${ip}. Check the address, and that the box is on.` }; fRender(); return $('addAddr')?.focus(); }
-      f.phase = null; return go(2);
+      return into2();
     }
     return;
   }
@@ -585,13 +670,16 @@ function flowTick() {
     if (f.phase !== 'read') { f.phase = 'read'; f.fail = null; fRender(); clearTimeout(fClose.t);
       fClose.t = setTimeout(() => { if (F !== f) return;
         if (f.pre) { const h = hostOf(fNode()); f.pre = false;
-          if (h.ok === true) { go(3, { roomy: h.why }); return make(); }
+          if (h.ok === true) { go(3, { after: f.mode === 'add' }); return make(); }
           f.via = 'ubus'; f.small = h.ok === false ? h.why : 'lookout couldn’t tell how much free storage it has'; }
         go('ok', { phase: 'ok' }); }, 1200); }
     return;
   }
-  const fl = failOf(answered ? n : null, Date.now() - f.t0 > 30000);
-  if (fl && (!f.fail || f.fail[1] !== fl[1])) { f.fail = fl; fRender(); }
+  // (a failure the box answered with clears when it answers otherwise; one from Check now or making the command stays)
+  const fl = failOf(answered ? n : null);
+  if (fl && (!f.fail || f.fail[1] !== fl[1])) { f.fail = fl; f.ticked = true; }
+  else if (!fl && f.fail && f.ticked) { f.fail = null; f.ticked = false; }
+  fRender();   // (also the waiting line's words after a minute)
 }
 dlg.addEventListener('change', e => {
   const t = e.target; if (!F) return;
@@ -615,20 +703,20 @@ dlg.addEventListener('input', e => {
 dlg.addEventListener('keydown', e => { if (e.key === 'Enter' && F && F.step === 1 && e.target.matches('input.field')) { e.preventDefault(); next1(); } });
 dlg.addEventListener('click', async e => {
   const b = e.target.closest('[data-f]'); if (!b || !F || b.getAttribute('aria-disabled') === 'true' || b.disabled) return;
-  const k = b.dataset.f, f = F;
+  const k = b.dataset.f;
   if (k === 'close') return fClose();
   if (k === 'all') { F.sub = 'all'; F.err = null; fRender(); return $('addQ')?.focus(); }
   if (k === 'sugg') { F.sub = F.pick ? '' : F.sub === 'all' ? '' : F.sub; fRender(); return focusHead(); }
   if (k === 'next1') return next1();
   if (k === 'back1') return go(1);
-  if (k === 'back2') return go(F.via === 'lookout' && F.pick && F.pick.kind === 'lk' ? 1 : 2, { pre: false });
+  if (k === 'sure') { F.runs = 'sure'; F.via = 'ubus'; fRender(); return $('addBody').querySelector('input[name="how"]:checked')?.focus(); }   // the owner knows better than the pre-check
+  if (k === 'back2') return go(F.via === 'lookout' && F.pick && F.pick.kind === 'lk' ? 1 : 2, { pre: false, after: false });
   if (k === 'next2') {
     if (F.via === 'ping') {
       if (F.mode === 'switch') { try { const r = await call('x', 'ap_unlink', { id: F.ap }); toast(`lookout no longer reads ${F.nm}’s devices`); if (r && r.removal) { F.cmd = r.removal; return go('removed'); } } catch (x) { return K.failed(x); } return fClose(); }
       const nm = F.nm; fClose(); return toast(`${nm} added. lookout checks every minute that it is on.`);
     }
-    const h = hostOf(fNode());
-    go(3, { pre: F.via === 'lookout' && h.ok == null && !(fNode() && PM.apShares(fNode()) && fNode().state === 'ok') && F.was !== 'lookout', upd: false }); return make();
+    go(3, { pre: needPre(), upd: false, after: false }); return make();
   }
   if (k === 'copy') return copyText(F.cmd, 'Command copied');
   if (k === 'copycode') return copyText(F.code, 'Pairing code copied');
@@ -638,7 +726,6 @@ dlg.addEventListener('click', async e => {
   if (k === 'watch') { try { await call('x', 'ap_unlink', { id: F.ap }); } catch (x) { /* it stays as it is */ } const nm = F.nm; fClose(); return toast(`lookout checks every minute that ${nm} is on.`); }
   if (k === 'addr3') { const id = F.id; fClose(); return renOpen({ id, kind: 'addr' }); }
   if (k === 'done') { const id = F.id; A.fresh = id; fClose(); return K.go('aps', id); }
-  void f;
 });
 
 /* ---------- the page's clicks ---------- */
@@ -665,5 +752,7 @@ document.addEventListener('click', e => {
 // a device's page (Mark as access point) opens Add with that device picked
 const add = pre => { const dv = pre && pre.mac && D().byMac[pre.mac];
   openFlow({ mode: 'add', back: pre && pre.back, pick: dv ? { kind: 'dev', key: dv.mac, mac: dv.mac, ip: dv.ip, name: pre.name || dv._c.label, dev: dv } : null }); };
-window.LK_APS = { draw, add };
+// Back (popstate): the dialogs belong to the page being left. (Cancel's rules apply: a box added at step 1 goes again.)
+const close = () => { if (F) fClose({ quiet: true }); if (ren.open) renClose(true); };
+window.LK_APS = { draw, add, close };
 })();

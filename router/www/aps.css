@@ -1,6 +1,6 @@
 /* lookout Access points page (aps.js) and its dialogs (#addDlg, #renDlg). Loaded after design.css. The device rows
    and radio lines are the Wi-Fi page's (views.css, design.css), restated under #v-aps so the two pages look the same. */
-#v-aps .dtab{display:grid; grid-template-columns:minmax(200px,1.5fr) 76px minmax(180px,1.3fr) minmax(96px,.7fr) minmax(130px,.9fr) minmax(150px,.8fr); column-gap:var(--s5)}
+#v-aps .dtab{display:grid}   /* (its columns: under "devices" below) */
 #v-aps .dtab > *{display:grid; grid-template-columns:subgrid; grid-column:1 / -1; align-items:center}
 #v-aps .dtab .hd{font-size:var(--fs-micro); line-height:14px; color:var(--t3); padding-bottom:var(--s2)}
 #v-aps .dtab .hd .rt,#v-aps .dtab .dr .rt{text-align:right; justify-content:flex-end}
@@ -20,8 +20,6 @@
 #v-aps .dtab .bar b{display:block; height:100%; min-width:3px; border-radius:999px}
 #v-aps .dtab .sg .n{text-align:right; white-space:nowrap}
 #v-aps .dtab .sg .w{color:var(--t2); font-size:var(--fs-cap); white-space:nowrap; display:flex; align-items:center; gap:5px}
-#v-aps .dtab .rtc{display:grid; grid-template-columns:minmax(0,1fr) 44px; gap:var(--s3); align-items:center}
-#v-aps .dtab .rtc .n{text-align:right}
 #v-aps .dtab .rt{display:flex; gap:var(--s3); white-space:nowrap}
 #v-aps .dtab .rt span{display:inline-flex; align-items:center; gap:3px; min-width:52px; justify-content:flex-end}
 #v-aps .dtab .rt svg{width:11px; height:11px; fill:none; stroke-width:2.4; stroke-linecap:round; stroke-linejoin:round}
@@ -42,7 +40,7 @@
   #v-aps .dtab .rt{grid-area:tr; gap:var(--s2)} #v-aps .dtab .rt span{min-width:0}
   #v-aps .dtab .sg{grid-area:sg; grid-template-columns:minmax(0,1fr) 58px 62px}  #v-aps .dtab .sg .w{display:flex}
   #v-aps .dtab .ex{grid-area:ex; display:flex; gap:var(--s2); color:var(--t2); font-size:var(--fs-cap)}
-  #v-aps .dtab .lk,#v-aps .dtab .rtc{display:none}
+  #v-aps .dtab .lk{display:none}
 }
 @media (min-width:761px){ #v-aps .dtab .nmt{display:contents} #v-aps .dtab .nmt .btag,#v-aps .dtab .ex{display:none} }
 
@@ -86,12 +84,14 @@
 #v-aps .sugg b{font-weight:500; color:var(--t1)}
 #v-aps .chl{display:grid; grid-template-columns:64px minmax(0,1fr); column-gap:var(--s3); row-gap:4px; padding:12px 0 0; border-top:1px solid var(--hair); line-height:20px}
 #v-aps .chl .bd{font-size:var(--fs-cap); color:var(--t2); font-weight:500; line-height:20px}
-#v-aps .chl .cmap{color:var(--t2)}
+/* the boxes on a band: a dot before each, the first one on every line clipped (no line starts or ends with "·") */
+#v-aps .chl .cmw{overflow:hidden; min-width:0}
+#v-aps .chl .cmap{display:flex; flex-wrap:wrap; margin-left:-14px; color:var(--t2)}
 #v-aps .chl .cm{display:inline-flex; align-items:baseline; gap:4px; white-space:nowrap}
+#v-aps .chl .cm::before{content:"·"; display:inline-block; width:14px; margin-right:-4px; text-align:center; color:var(--t3)}
 #v-aps .chl .cm b{font-weight:500; color:var(--t1); font-variant-numeric:tabular-nums}
 #v-aps .chl .cm .gl{align-self:center; margin-right:1px}
 #v-aps .chl .cm small{font-size:var(--fs-cap)}
-#v-aps .chl .cs{color:var(--t3)}
 #v-aps .chl p{grid-column:2; margin:0; color:var(--t2); font-size:var(--fs-cap); line-height:18px; text-wrap:pretty}
 
 #v-aps .apt{display:grid; grid-template-columns:minmax(220px,2fr) minmax(120px,1fr) minmax(130px,1fr) auto 16px; column-gap:var(--s5)}
@@ -119,6 +119,7 @@
 #v-aps .apt .chv{display:flex; align-items:center; gap:6px; white-space:nowrap}
 #v-aps .apt .cn1{display:inline-flex; align-items:center; gap:4px}
 #v-aps .apt .chv .cs{color:var(--t3)}
+#v-aps .apt .chv small{color:var(--t3); font-size:var(--fs-cap)}
 #v-aps .apt .bz{color:var(--yellow-t)}
 #v-aps .apt .pbz{display:none}
 #v-aps .apt .chev{width:16px; height:16px; color:var(--t3); justify-self:end}
@@ -170,6 +171,7 @@
 /* radios: the Wi-Fi page's lines, two side by side */
 #v-aps .rg{display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); gap:var(--s4) var(--s6)}
 #v-aps .rg .apr{border-top:0; padding-top:0; align-content:start}
+#v-aps .rg.one{grid-template-columns:minmax(0,1fr)}   /* one radio: its bar runs the card's width */
 #v-aps .rg .apr > .k{flex-wrap:wrap}
 
 /* devices: the Wi-Fi page's rows, weakest first, Here since in minutes */
@@ -290,8 +292,11 @@
 
 /* ---------- narrower ---------- */
 @media (max-width:1100px){
+  /* one column: the cards in reading order (devices, radios, ports, then the side's), and on a broken box only its
+     Connection card first: the fix, then its devices, with Activity after them */
   #v-aps .dgrid{grid-template-columns:minmax(0,1fr)}
-  #v-aps .dgrid.brk .dside{order:-1}   /* broken: the fix comes first */
+  #v-aps .dmain,#v-aps .dside{display:contents}
+  #v-aps .dgrid.brk .cconn{order:-1}
 }
 @media (min-width:761px) and (max-width:900px){
   /* tablets: the device table drops link speed and Here since (both are on the device's page) */
@@ -331,6 +336,9 @@
   #v-aps .apt .ac:empty{display:none}
   #v-aps .apt .ac .btn2{height:20px; min-height:0; padding:0; background:none; box-shadow:none; color:var(--blue); font-weight:500; line-height:20px; position:relative}
   #v-aps .apt .ac .btn2::before{content:""; position:absolute; inset:-8px -8px}   /* a 36px target around the 20px line */
+  /* text links: a 36px tap target around the 18-20px line */
+  #v-aps .linkb,#v-aps a.hx{position:relative}
+  #v-aps .linkb::before,#v-aps a.hx::before{content:""; position:absolute; inset:-9px -6px}
   #v-aps .chl{grid-template-columns:minmax(0,1fr)}
   #v-aps .chl p{grid-column:1}
 
@@ -385,6 +393,7 @@
 #v-aps .nw{white-space:nowrap}
 #v-aps .mono{font-family:ui-monospace,SFMono-Regular,Menlo,monospace}
 #addDlg .mono{font-family:ui-monospace,SFMono-Regular,Menlo,monospace; font-size:12px}
+#addDlg .nw{white-space:nowrap}
 #addDlg .si,#renDlg .si{width:14px; height:14px; display:block; flex:none}
 #addDlg .sr{position:absolute; width:1px; height:1px; overflow:hidden; clip-path:inset(50%); white-space:nowrap}
 #addDlg .gl{display:inline-flex}
@@ -398,6 +407,9 @@
 [data-redesign] #v-radios .apl:hover{color:var(--blue); text-decoration:underline; text-underline-offset:3px}
 [data-redesign] #v-radios .apl:focus-visible{outline:2px solid var(--blue); outline-offset:2px; border-radius:4px}
 [data-redesign] #v-radios .dtab .grp .gn{font-weight:400; color:var(--t3); margin-left:8px}
+/* Wi-Fi coverage and Channels on a router with no Wi-Fi of its own: the link to Access points in the line */
+[data-redesign] :is(#v-wifi,#v-channels) .wait .sub a[data-apgo]{color:var(--blue); text-decoration:none}
+[data-redesign] :is(#v-wifi,#v-channels) .wait .sub a[data-apgo]:hover{text-decoration:underline; text-underline-offset:3px}
 /* Home: each access point's line opens its page */
 [data-redesign] #apList li[data-apgo]{cursor:pointer}
 [data-redesign] #apList li[data-apgo]:focus-visible{outline:2px solid var(--blue); outline-offset:2px; border-radius:var(--r-ctl)}

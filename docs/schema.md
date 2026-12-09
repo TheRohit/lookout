@@ -423,7 +423,12 @@ access points the owner named in Settings › Access points (`config ap` section
   access point over SSH (it adds the sign-in with the password's hash and an ACL that reads the
   Wi-Fi device list only). The hash takes seconds: the request is queued (`queued`, then
   `op=result`) and runs in its own process; the settings do not change. Refusals: `id`, `gone`,
-  `mac` (no MAC known yet). `op=ap_check { id }` -> `{ ok, id, asked }`: sets `source 'ubus'`
+  `mac` (no MAC known yet). `op=ap_probe { addr }` -> `{ ok, runs }`: what the box at a home network
+  address runs, before Add offers a way to connect it (queued like `ap_setup`: a few seconds of
+  network at most). `runs`: `openwrt` (its JSON-RPC answers, so its device list can be read),
+  `luci` (OpenWrt without the device list over the web), `https` (its web page is HTTPS only),
+  `other` (a web page that is not OpenWrt's), `none` (no web page). Nothing is signed and no
+  redirect is followed. Refusals: `ip`, `addr`, `self`. `op=ap_check { id }` -> `{ ok, id, asked }`: sets `source 'ubus'`
   (with `user`, `port`) and asks at once; the outcome is in once the node's `checked` >= `asked`
   (a poll already out when Check was pressed does not count), then its `state`. Refusals: `setup` (no sign-in made yet), `gone`, `mac`. `op=ap_unlink { id }`
   -> `{ ok, id, removal }`: back to a ping; its password and last answer go; `removal` is the

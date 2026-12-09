@@ -317,6 +317,8 @@ local OPS = {
   -- check it, stop it (apfeed.lua)
   ap_setup = { method = "POST", action = "ap_setup" }, ap_check = { method = "POST", action = "ap_check" },
   ap_unlink = { method = "POST", action = "ap_unlink" },
+  -- (Add: what the box at an address runs, before a way to connect it is offered)
+  ap_probe = { method = "POST", action = "ap_probe" },
   -- ... or install lookout on it (the token stays here; the command carries its hash)
   ap_pair = { method = "POST", action = "ap_pair" },
   -- on an access point with its dashboard: share its devices with the main router, or stop

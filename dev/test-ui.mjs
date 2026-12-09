@@ -350,6 +350,13 @@ function callPage(routes) {
       "This router’s 160 MHz from channel 36 covers Upstairs on 44, so the two take turns on the air. Narrow This router to 80 MHz, or move Upstairs to channel 116.",
       "This router on 11 and Garage on 8 overlap. Use only 1, 6 and 11 on 2.4 GHz.", "Upstairs on 6 and Garage on 8 overlap. Use only 1, 6 and 11 on 2.4 GHz.",
       "Garage and Loft both use channel 149, so they take turns on the air. Move one of them to channel 116."]);
+    // one sentence per group: three boxes on one 2.4 GHz channel are one group; two separate clashes on 5 GHz are two
+    const b3 = [{ id: "s", name: "This router", radios: [{ band: "2.4", channel: 11 }, { band: "5", channel: 36, width_mhz: 80 }] }, { id: "p", name: "AP 7", radios: [{ band: "2.4", channel: 11 }, { band: "5", channel: 44, width_mhz: 80 }] },
+      { id: "q", name: "AP 8", radios: [{ band: "2.4", channel: 11 }, { band: "5", channel: 149, width_mhz: 80 }] }, { id: "r", name: "Garden office", radios: [{ band: "5", channel: 149, width_mhz: 80 }] }];
+    const c3 = M.apClash(b3);
+    check("model: channel clashes, one sentence per group (three on one channel, two clashes on one band)", [M.apChanFixes(c3.pairs, b3, "2.4"), M.apChanFixes(c3.pairs, b3, "5").length,
+      M.apChanFixes(c3.pairs, b3, "5").every(t => /This router and AP 7|AP 8 and Garden office/.test(t))],
+      [["This router, AP 7 and AP 8 all use channel 11, so they take turns on the air. Spread them over 1, 6 and 11."], 2, true]);
     check("model: no clash when every box has its own channel", M.apClash([bx[0], { id: "x", name: "X", radios: [{ band: "5", channel: 149, width_mhz: 80 }, { band: "2.4", channel: 1, width_mhz: 20 }] }]).pairs, []);
     const nd = (state, o = {}) => ({ id: "a", ap_id: "5ea1ab00", name: "Upstairs", source: "ubus", state, ip: "192.168.1.230", last_ok: 1000, last_poll: 1000, ts: 2200, ...o });
     const oo = { clk: t => "T" + t, dur: s => s + " s", went: "Kindle moved to Garage.", name: "Upstairs" };
@@ -358,11 +365,11 @@ function callPage(routes) {
       ["down", "drop", "Not answering since T1000", ["Check now", "check"]], ["setup", "off", "Not connected yet", ["Finish connecting", "again"]],
       ["auth", "slow", "Sign-in refused", ["Connect again", "again"]], ["stale", "slow", "Device list 20 min old", ["Check now", "check"]],
       ["https_only", "slow", "Its admin page is HTTPS only", ["Install lookout instead", "install"]], ["moved", "slow", "Another device at its address", ["Change address", "addr"]],
-      ["old", "slow", "Update lookout on it", ["Update it", "update"]], ["invalid", "slow", "Answer not readable", ["Change connection", "switch"]],
-      ["unsupported", "slow", "Doesn’t share its devices", ["Check now", "check"]], ["waiting", "off", "Waiting for its first answer", ["Check now", "check"]]]);
+      ["old", "slow", "lookout on it is too old", ["Update it", "update"]], ["invalid", "slow", "Answer not readable", ["Change connection", "switch"]],
+      ["unsupported", "slow", "Doesn’t share its devices", ["Change connection", "switch"]], ["waiting", "off", "Waiting for its first answer", ["Check now", "check"]]]);
     check("ui: a box down says since when, for how long and where its devices went", M.apNeed(nd("down"), oo).full, "Not answering since T1000 (1200 s). Kindle moved to Garage.");
     check("ui: just watching is a quiet strip, not a problem", (r => [r.watch, r.full, r.act])(M.apNeed({ id: "a", name: "Upstairs", source: "manual", state: "ok", latency_ms: 2 }, oo)),
-      [true, "lookout only checks that Upstairs is on. It answers in 2.0 ms.", ["Show its devices", "switch"]]);
+      [true, "lookout only checks that Upstairs is on.", ["Show its devices", "switch"]]);
     check("ui: Install lookout is never offered as the cure without saying it needs room", /2 MB/.test(M.apNeed(nd("https_only"), oo).fix), true);
     const rows = [{ id: "z", name: "Zed", need: null }, { id: "self", self: true, name: "" }, { id: "b", name: "Beta", need: M.apNeed(nd("auth"), oo) },
       { id: "d", name: "Alpha", need: M.apNeed(nd("down"), oo) }, { id: "w", name: "Aaa", need: M.apNeed({ source: "manual", state: "ok", name: "x" }, oo) }];
@@ -471,7 +478,7 @@ function callPage(routes) {
       { ...ap, id: "5ea1ab02", ap_id: "5ea1ab02", state: "stale", why: "not_asked" }, { ...ap, id: "5ea1ab03", ap_id: "5ea1ab03", source: "manual", state: "setup", why: "helper" }] }).nodes;
     check("model: setup, helper and not_asked only for a shared device list", Y.map(n => [n.state, n.why, n.checked]), [["setup", null, 9990], ["stale", "helper", null], ["stale", "not_asked", null], ["unknown", null, null]]);
     check("ui: a Check before the setup command ran is not a lost sign-in", [M.apFeed(Y[0]).k, /Run the setup command on it, then check again/.test(M.apFeed(Y[0]).t), /firmware upgrade/.test(M.apFeed(Y[0]).t), M.apState(Y[0]).k], ["off", true, false, "off"]);
-    check("ui: a hiccup on this router's side does not blame the access point", [M.apFeed(Y[1]).t, /link unknown/.test(M.apFeed(Y[2]).t)], ["lookout couldn't ask it this time. Its last list is kept.", true]);
+    check("ui: a hiccup on this router's side does not blame the access point", [M.apFeed(Y[1]).t, /last list is kept/.test(M.apFeed(Y[2]).t), /link unknown/.test(JSON.stringify(Y.map(M.apFeed)))], ["lookout couldn’t ask it this time. Its last list is kept.", true, false]);
     check("ui: Check waits for the round it asked for, not the last poll", [/n\.checked != null && n\.checked >= f\.asked/.test(apsj), /last_poll >= (f\.)?asked/.test(apsj)], [true, false]);
     check("ui: one banner for access points that stopped sharing, its Fix opens the Access points page", [/AP_BANNER = \['ap_down', 'ap_feed'\]/.test(app), /data-apgo="\$\{esc\(apFixId\(h\.id\)\)\}"/.test(app)], [true, true]);
     check("ui: Home's Wi-Fi health and retries count this router's own devices", [/function drawWifi\(\) \{[^]*?const devs = ownWifi\(\)/.test(app), /function drawRetry\(\) \{[^]*?devs = ownWifi\(\)/.test(app)], [true, true]);

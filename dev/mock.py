@@ -66,6 +66,9 @@ plus synthetic history, DNS stats, events and flows.
                      waiting line and its "hasn't run the command yet" can be seen. With --aps, a device called
                      Archer_A7 looks like an access point (the suggestion line), and an address typed in Add that no
                      device has never answers
+                     Add's pre-check (op=ap_probe): a box on the list or a device on the network runs OpenWrt; typed
+                     addresses 192.168.1.96 (OpenWrt without the device list over the web), .97 (HTTPS only) and
+                     .98 (not OpenWrt) answer like those; any other address has no web page
     --roams          with --aps and --ubus: devices that moved between this router and the access points today
                      (lib/lookout/roaming.lua): a phone that moved a few times, a tablet that keeps switching
                      between two access points with about the same signal, a laptop that moved once; their
@@ -519,9 +522,18 @@ def seed_aps():
 def ap_private(ip):
     o = [int(x) for x in ip.split('.')]
     return o[0] == 10 or (o[0] == 172 and 16 <= o[1] < 32) or (o[0] == 192 and o[1] == 168)
+AP_PROBE = {'192.168.1.96': 'luci', '192.168.1.97': 'https', '192.168.1.98': 'other'}   # Add's pre-check, by typed address
 def ap_write(op, a):
     """op=ap_add, ap_rename, ap_remove (actions.lua H.ap_add and on): the same refusals, kept in memory."""
     seed_aps()
+    if op == 'ap_probe':   # actions.lua H.ap_probe: what the box at that address runs (a second or two on a router)
+        ip = a['addr']
+        if OPT.get('ap'): return 400, {'error': 'ap_mode'}
+        if not ap_private(ip) or ip in ('192.168.1.0', '192.168.1.255'): return 400, {'error': 'addr'}
+        if ip == '192.168.1.1': return 400, {'error': 'self'}
+        time.sleep(0.6)
+        known = [d.get('ip4') for d in FX['devices']] + [LOOKALIKE['ip4']] + [x['ip4'] for x in APS if not x.get('dead')]
+        return 200, {'ok': True, 'runs': AP_PROBE.get(ip) or ('openwrt' if ip in known else 'none')}
     if op == 'ap_add':
         if not a.get('mac') and not a.get('addr'): return 400, {'error': 'need'}
         m = a.get('mac')
@@ -541,7 +553,7 @@ def ap_write(op, a):
         i = '%08x' % random.getrandbits(32)
         small = (m == LOOKALIKE['mac']) or 'archer' in a['name'].lower()
         APS.append({'id': i, 'name': a['name'], 'mac': m, 'address': ip, 'ip4': (dev or {}).get('ip4') or ip,
-                    'ms': 2.4, 'added': time.time(), 'down': False, 'dead': not dev and not m, 'flash': 'small' if small else 'big',
+                    'ms': 2.4, 'added': time.time(), 'down': False, 'dead': not dev and not m and ip not in AP_PROBE, 'flash': 'small' if small else 'big',
                     'model': AP_SMALL_MODEL if small else None})
         return 200, {'ok': True, 'id': i, 'name': a['name']}
     if op == 'ap_addr':   # (the address is checked before the access point is looked up, as nodes.lan_ok does)
@@ -1027,7 +1039,7 @@ def adstate():
             'link': None if managed else 'http://192.168.1.1:3000'}
 WRITES = ('rename', 'block', 'unblock', 'capture', 'adblock', 'adblock_update', 'adblock_allow', 'wifi_save', 'wifi_del',
           'features', 'sync_apply', 'sync_remove', 'sync_test', 'chan_set', 'peer_confirm', 'ap_add', 'ap_rename', 'ap_addr', 'ap_remove',
-          'ap_setup', 'ap_check', 'ap_unlink', 'ap_pair', 'feed_pair', 'feed_unpair')
+          'ap_setup', 'ap_check', 'ap_probe', 'ap_unlink', 'ap_pair', 'feed_pair', 'feed_unpair')
 def write(op, a):
     """(status, body) of a write whose arguments passed mock_spool.validate (actions.lua's answers)."""
     if op in ('wifi_save', 'wifi_del'): return 200, wifi(op, a)

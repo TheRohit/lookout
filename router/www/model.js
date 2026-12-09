@@ -98,6 +98,7 @@
      The Access points page (aps.js): apNeed(n, o) -> { st, k, row, full, fix, act, watch } | null   what a box needs, in
        one sentence and one action; apOrder(rows) the list's order; apBad(row); apSpan(band, ch, width) -> [lo, hi];
        apClash(boxes) -> { pairs, flag } the radios that share the air; apChanFix(pair, boxes) its sentence;
+       apChanFixes(pairs, boxes, band) one sentence per group of boxes that clash on a band;
        apLooks(device) -> sentence | null  a device whose name says it is a router or an access point
      peerHome(host) -> bool  host is a home network's IPv4 address (the page's own, for its links)
      peerText(s) -> bool     s may be shown as a lookout's name (the sign-in box: this box's own hello)
@@ -281,18 +282,17 @@ function apFeed0(n) {
   const many = (v, w) => v === 1 ? `1 ${w}` : `${v} ${w}s`, m = n.last_ok && n.ts ? Math.max(1, Math.round((n.ts - n.last_ok) / 60)) : null;
   switch (n.state) {
     case 'ok': return { k: 'ok', t: ['Connected', n.stations != null ? many(n.stations, 'device') : '', n.radios ? many(n.radios, 'radio') : ''].filter(Boolean).join(' · ') };
-    case 'setup': return { k: 'off', t: "lookout can't read its devices yet. Run the setup command on it, then check again." };
-    case 'auth': return lk ? { k: 'slow', t: 'It turned down the pairing code: it was set up again or paired with another router. Choose Connect again and run the new command on it.' }
-      : { k: 'slow', t: "It refused lookout's sign-in, which often happens after a firmware upgrade. Run the setup command on it again." };
+    case 'setup': return { k: 'off', t: 'lookout can’t read its devices yet. Run the setup command on it, then check again.' };
+    case 'auth': return lk ? { k: 'slow', t: 'It turned down the pairing code, so it was set up again or paired with another router. Connect again: run the new command on it.' }
+      : { k: 'slow', t: 'It refused lookout’s sign-in, which often happens after a firmware upgrade. Run the setup command on it again.' };
     case 'old': return { k: 'slow', t: 'Its lookout is too old to share its devices. Run the command on it again: it updates lookout there. Or read its device list instead.' };
-    case 'newer': return { k: 'slow', t: "Its lookout is newer than this router's. Update lookout on this router, then check again." };
-    case 'unsupported': return { k: 'slow', t: lk ? "lookout isn't running on it. Run the command on it, then check again. If it can't be installed there, read its device list instead."
-      : "It doesn't offer its list of devices. Turn on its web admin page, then check again." };
+    case 'newer': return { k: 'slow', t: 'Its lookout is newer than this router’s. Update lookout on this router, then check again.' };
+    case 'unsupported': return { k: 'slow', t: lk ? 'lookout isn’t running on it. Run the command on it, then check again. If it can’t be installed there, read its device list instead.' : 'It doesn’t offer its list of devices: its web admin page is off, or it doesn’t run OpenWrt.' };
     case 'https_only': return { k: 'slow', t: 'It answers over HTTPS only, which lookout cannot read yet.' };
     case 'moved': return { k: 'slow', t: 'Another device answers at its address now. Check that the address is right, then check again.' };
-    case 'invalid': return { k: 'slow', t: lk ? "It answered with something lookout can't read. Run the command on it again to update lookout there." : "It answered with something lookout can't read. It needs OpenWrt 21.02 or newer." };
-    case 'stale': return n.why === 'helper' ? { k: 'slow', t: "lookout couldn't ask it this time. Its last list is kept." } : n.why === 'not_asked' ? { k: 'slow', t: 'Not asked for a while: it has no address, or lookout asks only while this page is open. Its devices show as “link unknown”.' } : { k: 'slow', t: m ? `Its device list is ${m} min old. lookout keeps asking.` : 'Its device list is out of date. lookout keeps asking.' };
-    case 'down': return { k: 'drop', t: 'Not answering. Its devices show as “link unknown” until it is back.' };
+    case 'invalid': return { k: 'slow', t: lk ? 'It answered with something lookout can’t read. Run the command on it again to update lookout there.' : 'It answered with something lookout can’t read. It needs OpenWrt 21.02 or newer.' };
+    case 'stale': return n.why === 'helper' ? { k: 'slow', t: 'lookout couldn’t ask it this time. Its last list is kept.' } : n.why === 'not_asked' ? { k: 'slow', t: 'Not asked for a while: it has no address, or lookout asks only while this page is open. Its last list is kept.' } : { k: 'slow', t: m ? `Its device list is ${m} min old. lookout keeps asking.` : 'Its device list is out of date. lookout keeps asking.' };
+    case 'down': return { k: 'drop', t: 'Not answering. Its devices show as offline until it is back.' };
     default: return { k: 'off', t: 'Waiting for its first answer.' };
   }
 }
@@ -339,7 +339,7 @@ function apNeed(n, o = {}) {
   const R = (st, k, row, full, fix, act) => ({ st, k, row, full, fix, act, watch: false });
   switch (n.state) {
     case 'ok': return apShares(n) ? null : { st: 'watch', k: 'off', watch: true, row: 'Only checks that it is on', act: ['Show its devices', 'switch'],
-      full: `lookout only checks that ${nm} is on.${n.latency_ms != null ? ` It answers in ${n.latency_ms < 10 ? n.latency_ms.toFixed(1) : Math.round(n.latency_ms)} ms.` : ''}`,
+      full: `lookout only checks that ${nm} is on.`,
       fix: 'lookout checks every minute that it answers.' };
     case 'down': return R('down', 'drop', since ? `Not answering since ${since}` : 'Not answering',
       (since ? `Not answering since ${since}${ago != null && o.dur ? ` (${o.dur(ago)})` : ''}.` : n.why === 'no_address' ? 'lookout can’t find its address on your network.' : 'Not answering.') + (o.went ? ' ' + o.went : ''),
@@ -356,9 +356,9 @@ function apNeed(n, o = {}) {
       'lookout installed on it reports its devices to this router directly. It needs about 2 MB of free storage there.', ['Install lookout instead', 'install']);
     case 'moved': return R('moved', 'slow', 'Another device at its address', `Another device answers at ${n.ip || 'its address'} now. Check that the address is right.`,
       'Access points that get their address from this router can move. Give it a fixed address to stop this.', ['Change address', 'addr']);
-    case 'old': return R('old', 'slow', 'Update lookout on it', 'lookout on it is too old to pair with this router. Update lookout on it.', 'The update command keeps its settings.', ['Update it', 'update']);
+    case 'old': return R('old', 'slow', 'lookout on it is too old', 'lookout on it is too old to pair with this router. Update lookout on it.', 'The update command keeps its settings.', ['Update it', 'update']);
     case 'unsupported': return lk ? R('unsupported', 'slow', 'lookout not running on it', f.t, 'The command starts lookout on it again.', ['Connect again', 'again'])
-      : R('unsupported', 'slow', 'Doesn’t share its devices', f.t, 'Its web admin page lets lookout read the device list.', ['Check now', 'check']);
+      : R('unsupported', 'slow', 'Doesn’t share its devices', f.t, 'Its web admin page lets lookout read the device list. A box that doesn’t run OpenWrt can still be watched.', ['Change connection', 'switch']);
     case 'invalid': return R('invalid', 'slow', 'Answer not readable', f.t, lk ? 'The update command keeps its settings.' : 'Boxes on older firmware can still be watched.', lk ? ['Update it', 'update'] : ['Change connection', 'switch']);
     default: return R('waiting', 'off', 'Waiting for its first answer', `Waiting for ${nm}’s first answer.`, 'lookout asks every few seconds while this page is open.', ['Check now', 'check']);
   }
@@ -413,6 +413,32 @@ function apChanFix(p, boxes) {
   const move = free ? `, or move ${nar} to channel ${free}` : '';
   if ((wr.width_mhz || 20) > (nr.width_mhz || 20) && !p.same) return `${wide}’s ${wr.width_mhz} MHz from channel ${wr.channel} covers ${nar} on ${nr.channel}, so the two take turns on the air. Narrow ${wide} to ${nr.width_mhz || 20} MHz${move}.`;
   return `${A} and ${B} ${p.same ? `both use channel ${p.ra.channel}` : 'use overlapping channels'}, so they take turns on the air.${free ? ` Move one of them to channel ${free}.` : ''}`;
+}
+/* one sentence per group of boxes that clash on a band (boxes linked by a clash, so three on one channel are one
+   group): two boxes get apChanFix's sentence; three or more are named together with how to spread them. -> [sentence] */
+function apChanFixes(pairs, boxes, band) {
+  const ps = arr(pairs).filter(p => p.band === band), grp = [];
+  for (const p of ps) {
+    const hit = grp.filter(g => g.ids.has(p.a.id) || g.ids.has(p.b.id)), g = hit[0] || { ids: new Set(), ps: [] };
+    hit.slice(1).forEach(h => { h.ids.forEach(i => g.ids.add(i)); g.ps.push(...h.ps); grp.splice(grp.indexOf(h), 1); });
+    if (!hit.length) grp.push(g);
+    g.ids.add(p.a.id); g.ids.add(p.b.id); g.ps.push(p);
+  }
+  const and = l => l.length < 3 ? l.join(' and ') : `${l.slice(0, -1).join(', ')} and ${l[l.length - 1]}`;
+  // (a channel one sentence suggests is taken for the next one: two groups are never sent to the same channel)
+  boxes = arr(boxes).slice();
+  const took = (t, w) => { const m = t.match(/channels? ([\d, and]+) (?:is|are) free\.$|channel (\d+)\.$/); if (!m) return t;
+    (m[1] || m[2]).split(/\D+/).filter(Boolean).slice(0, 1).forEach(c => boxes.push({ id: '', name: '', radios: [{ band, channel: Number(c), width_mhz: w }] })); return t; };
+  return grp.map(g => {
+    if (g.ids.size === 2) return took(apChanFix(g.ps[0], boxes), Math.min(g.ps[0].ra.width_mhz || 20, g.ps[0].rb.width_mhz || 20));
+    const on = arr(boxes).filter(b => g.ids.has(b.id)).map(b => [b.name, arr(b.radios).find(r => r.band === band)]).filter(x => x[1]);
+    const chs = [...new Set(on.map(x => Number(x[1].channel)))], names = and(on.map(x => x[0]));
+    if (band === '2.4') return chs.length === 1 ? `${names} all use channel ${chs[0]}, so they take turns on the air. Spread them over 1, 6 and 11.`
+      : `${and(on.map(([nm, r]) => `${nm} on ${r.channel}`))} overlap. Use only 1, 6 and 11 on 2.4 GHz, one box on each where you can.`;
+    const spans = arr(boxes).flatMap(b => arr(b.radios).filter(r => r.band === band).map(r => apSpan(r.band, r.channel, r.width_mhz)).filter(Boolean));
+    const nw = Math.min(...on.map(x => x[1].width_mhz || 20)), free = band === '5' ? BLK5.filter(c => { const sp = apSpan('5', c, nw); return !spans.some(x => x[0] <= sp[1] && sp[0] <= x[1]); }) : [];
+    return took(`${names} ${chs.length === 1 ? `all use channel ${chs[0]}` : 'use overlapping channels'}, so they take turns on the air.${free.length ? ` Give each its own: channel${free.length > 1 ? 's' : ''} ${and(free.map(String))} ${free.length > 1 ? 'are' : 'is'} free.` : ' Give each its own channel, or narrow the widest.'}`, nw);
+  });
 }
 /* Add access point: devices on the network that look like an access point or a router by their name (host or the
    owner's name), with the maker the name says. -> sentence | null */
@@ -707,5 +733,5 @@ ins.merge = (X, h) => {
   return Object.assign({}, X, { days, out });
 };
 
-(typeof window !== 'undefined' ? window : globalThis).LOOKOUT_MODEL = { load, upgrade, WHY, ins, peerHome, peerText, peerKeep, peerAction, peerToast, apCheck, apState, apFeed, apShares, nodeKey, apCanHost, apMethods, feederLine, feedingLine, apPick, apFix, apNeed, apOrder, apBad, apSpan, apClash, apChanFix, apLooks, roamRuns };
+(typeof window !== 'undefined' ? window : globalThis).LOOKOUT_MODEL = { load, upgrade, WHY, ins, peerHome, peerText, peerKeep, peerAction, peerToast, apCheck, apState, apFeed, apShares, nodeKey, apCanHost, apMethods, feederLine, feedingLine, apPick, apFix, apNeed, apOrder, apBad, apSpan, apClash, apChanFix, apChanFixes, apLooks, roamRuns };
 })();

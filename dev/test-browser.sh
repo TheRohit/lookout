@@ -184,8 +184,8 @@ check "Add: this router's own address" "$(addr 192.168.1.1)" '"That is this rout
 check "Add: an address nobody answers at" "$(addr 192.168.1.99 300 >/dev/null; until_js "!!document.getElementById('addErrA')" >/dev/null; js "(document.getElementById('addErrA') || {}).textContent || ''")" '"Nothing answers at 192.168.1.99. Check the address, and that the box is on."'
 js "document.querySelector('#addDlg input[name=\"dev\"][value=\"9a:31:c2:5e:60:01\"]').click()" >/dev/null; ab wait 200 >/dev/null
 js "document.querySelector('#addDlg [data-f=\"next1\"]').click()" >/dev/null; until_js "document.getElementById('addT').textContent.startsWith('What should')" 
-check "Add, step 2: See its devices by default; installing says lookout checks for room first" \
-  "$(js "[document.getElementById('addT').textContent, document.querySelector('#addDlg input[name=\"how\"]:checked').value, /checks first whether it has room/.test(document.querySelector('#addDlg input[value=\"lookout\"]').closest('.opt').textContent)].join()")" '"What should lookout show about Archer A7?,ubus,true"'
+check "Add, step 2: See its devices by default; installing says it takes two commands (storage first)" \
+  "$(js "[document.getElementById('addT').textContent, document.querySelector('#addDlg input[name=\"how\"]:checked').value, /two commands over SSH: one to check its free storage/.test(document.querySelector('#addDlg input[value=\"lookout\"]').closest('.opt').textContent)].join()")" '"What should lookout show about Archer A7?,ubus,true"'
 js "document.querySelector('#addDlg [data-f=\"next2\"]').click()" >/dev/null; until_js "/rpcd/.test(document.getElementById('addCmd').textContent)" 
 check "Add, step 3: the command, Copy, waiting" "$(js "[/rpcd/.test(document.getElementById('addCmd').textContent), document.querySelector('#addDlg [data-f=\"copy\"]').disabled].join()")" '"true,false"'
 until_js "document.getElementById('addT').textContent.endsWith('is connected')"
@@ -199,6 +199,61 @@ js "document.querySelector('#addDlg [data-f=\"close\"]').click()" >/dev/null; ab
 js "document.querySelector('button[data-view=\"settings\"]').click()" >/dev/null; ab wait 600 >/dev/null
 js "document.querySelector('#sAps [data-apgo]').click()" >/dev/null; ab wait 600 >/dev/null
 check "Settings keeps one row; it opens the page" "$(js "[document.querySelectorAll('#aRows > *').length, location.pathname].join()")" '"1,/access-points"'
+check "no page errors" "$(errs)" '"[]"'
+
+echo "test-browser: the Access points dialogs and Back (--aps=3 --ubus --feeder)"
+start --aps=3 --ubus --feeder
+# Add from a device's page: the dialog moves on by itself although the Access points page is not open behind it
+js "document.querySelector('li[data-dev=\"9a:31:c2:5e:60:01\"]').click()" >/dev/null; ab wait 700 >/dev/null
+js "document.querySelector('#detail [data-act=\"apmark\"]').click()" >/dev/null; ab wait 400 >/dev/null
+js "document.querySelector('#addDlg [data-f=\"next1\"]').click()" >/dev/null
+until_js "document.getElementById('addT').textContent.startsWith('What should')" 120 >/dev/null
+check "Add from a device's page: step 2 comes by itself, the pre-check found OpenWrt" \
+  "$(js "[location.pathname, document.getElementById('addT').textContent, /runs OpenWrt, so all three work/.test(document.querySelector('#addDlg .res').textContent)].join()")" '"/devices,What should lookout show about Archer A7?,true"'
+js "document.querySelector('#addDlg [data-f=\"close\"]').click()" >/dev/null; ab wait 300 >/dev/null
+# Back closes the dialogs of the page being left
+js "LK.ap.go('aps')" >/dev/null; ab wait 300 >/dev/null; js "LK.ap.go('aps', '5ea1ab00')" >/dev/null; ab wait 700 >/dev/null
+js "document.querySelector('#v-aps [data-apact=\"switch\"]').click()" >/dev/null; ab wait 400 >/dev/null
+o=$(js "document.getElementById('addDlg').open"); js "history.back()" >/dev/null; ab wait 600 >/dev/null
+check "Back closes Change connection with the page" "$o,$(js "[document.getElementById('addDlg').open, !!document.querySelector('#v-aps .apt')].join()")" 'true,"false,true"'
+js "LK.ap.go('aps', '5ea1ab00')" >/dev/null; ab wait 700 >/dev/null
+js "document.querySelector('#v-aps [data-apact=\"rename\"]').click()" >/dev/null; ab wait 300 >/dev/null
+o=$(js "document.getElementById('renDlg').open"); js "history.back()" >/dev/null; ab wait 600 >/dev/null
+check "Back closes Rename with the page" "$o,$(js "document.getElementById('renDlg').open")" 'true,false'
+# the pre-check: not OpenWrt (only "on" left), HTTPS only (install chosen); Cancel while step 1 checks takes the box off again
+js "LK.ap.go('aps')" >/dev/null; ab wait 600 >/dev/null
+typed() { js "document.querySelector('#v-aps [data-apact=\"add\"]').click()" >/dev/null; ab wait 300 >/dev/null
+  js "document.querySelector('#addDlg input[value=\"addr\"]').click()" >/dev/null; ab wait 200 >/dev/null
+  js "(() => { const i = document.getElementById('addAddr'); i.value = '$1'; i.dispatchEvent(new Event('input', { bubbles: true })); document.getElementById('addName').value = '$2'; document.querySelector('#addDlg [data-f=\"next1\"]').click(); })()" >/dev/null; }
+how() { js "['ubus', 'lookout', 'ping'].map(v => (i => (i.checked ? '*' : '') + (i.disabled ? '-' : '+'))(document.querySelector('#addDlg input[name=\"how\"][value=\"' + v + '\"]'))).join(' ')"; }
+typed 192.168.1.98 Shed; until_js "document.getElementById('addT').textContent.startsWith('What should')" 120 >/dev/null
+check "pre-check, not OpenWrt: it says so, only Only know if it is on can be chosen" "$(how),$(js "/doesn’t seem to run OpenWrt/.test(document.querySelector('#addDlg .res').textContent)")" '"- - *+",true'
+js "document.querySelector('#addDlg [data-f=\"sure\"]').click()" >/dev/null; ab wait 200 >/dev/null
+check "pre-check, not OpenWrt: the owner can say it does" "$(how)" '"*+ + +"'
+js "document.querySelector('#addDlg [data-f=\"close\"]').click()" >/dev/null; ab wait 300 >/dev/null
+typed 192.168.1.97 Studio; until_js "document.getElementById('addT').textContent.startsWith('What should')" 120 >/dev/null
+check "pre-check, HTTPS only: its device list greyed, install chosen, one command (no storage step)" \
+  "$(how),$(js "[document.querySelector('#addDlg .stp').textContent, /HTTPS only/.test(document.querySelector('#addDlg .res').textContent)].join()")" '"- *+ +","Step 2 of 3,true"'
+js "document.querySelector('#addDlg [data-f=\"close\"]').click()" >/dev/null; ab wait 300 >/dev/null
+typed 192.168.1.96 Porch; ab wait 150 >/dev/null
+js "document.querySelector('#addDlg [data-f=\"close\"]').click()" >/dev/null; ab wait 2500 >/dev/null
+check "Cancel while step 1 checks: the box it added goes again" "$(js "(async () => (await (await fetch('api/x?op=state')).json()).nodes.some(n => n.name === 'Porch'))()")" false
+# Remove: Back is never trapped on the list (from the list, and opened straight from another page)
+rm_ap() { js "void LK.menus.ap().find(i => i.t === 'Remove').go()" >/dev/null; ab wait 300 >/dev/null; js "document.getElementById('dlgOk').click()" >/dev/null; ab wait 1200 >/dev/null
+  js "document.querySelector('#addDlg [data-f=\"close\"]') && document.querySelector('#addDlg [data-f=\"close\"]').click()" >/dev/null; ab wait 300 >/dev/null; }
+js "document.querySelector('button[data-view=\"clients\"]').click()" >/dev/null; ab wait 500 >/dev/null
+js "LK.ap.go('aps')" >/dev/null; ab wait 500 >/dev/null
+js "document.querySelector('#v-aps [data-apopen=\"5ea1ab01\"]').click()" >/dev/null; ab wait 600 >/dev/null
+rm_ap
+check "Remove from a box opened from the list: the list" "$(js "[location.pathname, !!document.querySelector('#v-aps .apt'), !document.querySelector('#v-aps [data-row=\"5ea1ab01\"]')].join()")" '"/access-points,true,true"'
+js "history.back()" >/dev/null; ab wait 600 >/dev/null
+check "… then Back leaves the list" "$(js "location.pathname")" '"/devices"'
+js "LK.ap.go('aps', 'self')" >/dev/null; ab wait 300 >/dev/null; js "LK.ap.go('aps', '5ea1ab00')" >/dev/null; ab wait 600 >/dev/null
+js "history.back()" >/dev/null; ab wait 400 >/dev/null; js "history.forward()" >/dev/null; ab wait 600 >/dev/null
+rm_ap
+check "Remove from a box opened from another box: the list in its place" "$(js "[location.pathname, !!document.querySelector('#v-aps .apt')].join()")" '"/access-points,true"'
+js "history.back()" >/dev/null; ab wait 600 >/dev/null
+check "… then Back goes to the page before it, not to the removed box" "$(js "[location.pathname, (document.querySelector('#v-aps h1') || {}).textContent].join()")" '"/access-points,This router"'
 check "no page errors" "$(errs)" '"[]"'
 
 echo "test-browser: a main router with no Wi-Fi of its own, its access points sharing theirs (--no-wifi --aps=3 --ubus)"

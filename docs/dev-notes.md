@@ -1595,37 +1595,64 @@ with any brand; nothing is asked of or changed on the access point. Round C can 
   (`'self'` for this router, else the node id) rides in `history.state.ap` like a device page's
   `sel`, not in the URL; `here()` adds `+` so Back from a box goes back to the list when it came
   from there. `window.LK.ap` (app.js `apKit`) hands `aps.js` the router's helpers; `aps.js` draws
-  `#apPage` (diffed `innerHTML`), owns `#addDlg` and `#renDlg`, and adds `LK.menus.ap` (the ⋯
+  `#apPage` (laid over the old DOM by `morph`, so the ⋯ button, hover, focus and the state strip
+  survive the 2 s refresh; a new page is a plain `innerHTML`), owns `#addDlg` and `#renDlg`, and adds `LK.menus.ap` (the ⋯
   menu, insights.js). `data-apgo="<id>"` anywhere opens a box's page (Home's card, Topology, the
   Wi-Fi page's group headings, the banner's Fix, Settings' one row); the device page's "Mark as
   access point" opens Add with that device picked (`LK_APS.add`). The `ap_down` and `ap_feed`
-  banners hide on this page (`AP_BANNER`).
+  banners hide on this page (`AP_BANNER`). History: Remove uses `apKit.leave()` (Back when the list
+  is the entry before, else the list replaces the box's entry), and a box id that is gone is turned
+  into the list in place (`toList`), so Back is never trapped. `popstate` calls `LK_APS.close()`:
+  the dialogs belong to the page being left (a box added at step 1 goes again, as with Cancel).
+  Decided: the page has no address of its own (the id rides in `history.state`); a phone sheet has
+  no history entry of its own (Back closes it and leaves the page).
 - **Words.** `model.js`: `apNeed(node, {clk, dur, went, name})` is every state's row text, page
   sentence, Connection fix line and one action (`check`, `again`, `install`, `update`, `addr`,
   `switch`); `watch` marks a box only pinged (a quiet strip, not a problem). `apOrder` (this router,
   then problems by `NEED_ORDER`, then by name). `apSpan`/`apClash`/`apChanFix`: 2.4 GHz channels
   under 5 apart overlap (a same-channel pair is flagged only while 1, 6 or 11 is free; otherwise
   sharing is the best there is), 5 GHz spans are the 40/80/160 MHz blocks from 36 and 149, 6 GHz
-  from 1; the fix names the wide one and a block no box uses. `apLooks` (a device whose name says
+  from 1; the fix names the wide one and a block no box uses. `apChanFixes` writes one sentence per group of
+  boxes linked by clashes (three on one channel are one group, "Spread them over 1, 6 and 11"), and
+  never sends two groups to the same free channel. `apLooks` (a device whose name says
   router or access point). `apCanHost(node)` (free writable flash, about 2 MB needed; a stub until
   the backend change that reports `flash_avail_kb` lands, which replaces it).
-- **Add.** Step 1 adds it (`ap_add`, watched only) and waits up to 15 s for the first ping: an
-  address typed by hand that is then down is removed again with "Nothing answers at …". Step 2
-  chooses: See its devices (`ap_setup`, default), See its devices, wired ports and exact times
+- **Add.** Step 1 adds it (`ap_add`, watched only), asks what it runs (`ap_probe {addr}`, the
+  pre-check) and waits up to 15 s for that or the first ping: an address typed by hand that is then
+  down is removed again with "Nothing answers at …". Cancel, Esc, a click outside or Back during
+  step 1 removes it too; from step 2 on it stays ("is on your list now"), a click outside no longer
+  closes the dialog, and Esc says once more where to finish. Step 2 opens knowing the pre-check:
+  `openwrt` all three; `luci` (OpenWrt, no device list over the web) and `https` grey out See its
+  devices and preselect the install, which then skips the storage step (the install command checks
+  the room itself); `other` greys out both and preselects Only know if it is on, with "It runs
+  OpenWrt" for when the owner knows better; `none` (no web page) offers all three as before. Step
+  2 chooses: See its devices (`ap_setup`, default), See its devices, wired ports and exact times
   (`ap_pair`: offered only when `apCanHost` is not false; unknown: the read-only sign-in goes first
   and the install command follows when there is room), Only know if it is on (closes with a toast).
   Step 3 shows the command and asks at once (`ap_check {via}`); the answer is the poll whose
-  `checked >= asked`; each failing state shows its sentence and its action. A lookout found as an
+  `checked >= asked`; each failing state the box answers with shows its sentence and its action,
+  while not having run the command yet keeps the waiting line for as long as it takes (after a
+  minute: "This moves on by itself once it has"). Install with storage unknown is Step 3 of 4 (the
+  read-only sign-in) and Step 4 of 4 (the install). The dialog ticks every second by itself while
+  open, so Add from a device's page moves on although the page behind is not this one. A lookout found as an
   access point (`D.lookouts` mode `ap`) skips to its pairing code. Commands do not expire, so the
   page never says they do.
-- **Backend it needed.** `op=ap_addr {id, addr}` (Change address: `nodes.lan_ok`, not another
+- **Sign-in refused keeps no list.** The prototype kept the last list on a box whose sign-in is
+  refused; the backend drops a box's stations at once for auth, moved, unsupported and https_only
+  (`aps.CARRIED` is down and invalid only: the box is not ours to read), so the page says "Its
+  devices show here again once lookout can sign in" instead. A decided difference.
+- **Backend it needed.** `op=ap_probe {addr}` (actions.lua: queued, own process; one unsigned
+  `list hostapd.*` POST to `/ubus` through `aps.classify_probe`, then its front page for LuCI, or a
+  connect to 443; `sys.ask` is the bounded exchange: a connect that gives up, a capped read; never
+  a redirect followed, nothing signed). `op=ap_addr {id, addr}` (Change address: `nodes.lan_ok`, not another
   one's address); `op=ap_pair {update}` (`feedc.setup_command{update}`: the installer runs even when
   lookout is there, for state `old`).
 - **Mock.** `dev/mock.py --aps=3 --ubus --roams --feeder`: Upstairs reads its list (room for
   lookout), Garage runs lookout (wired ports), Garden office is down (one device moved off it, two
   offline), a 5 GHz overlap with this router, and Archer_A7 (a look-alike; 144 KB free once added).
   `--ap-states[=list]` gives one box per state, `--ap-slow` leaves the first Check unanswered, and an
-  address no device has never answers. `--nodes=2` with no access points: the empty page with a
+  address no device has never answers; typed .96, .97 and .98 answer the pre-check as OpenWrt
+  without the web device list, HTTPS only and not OpenWrt. `--nodes=2` with no access points: the empty page with a
   lookout found as one.
 
 
