@@ -40,7 +40,7 @@ local function rig(o)
   r.srv = bg("lua " .. T.ROOT .. "/tests/lib/fake-ap-http.lua " .. tmp .. "/srv.json")
   wait(function() local s = nixio.socket("inet", "stream"); local ok = s:connect("127.0.0.1", r.port); s:close(); return ok end, 3)
   r.job = { v = 1, run = r.run, pass_dir = tmp .. "/pass", parent = o.parent, renew_s = o.renew_s, retry_s = o.retry_s, beat_s = o.beat_s or 1,
-            missing_s = o.missing_s,
+            missing_s = o.missing_s, quiet_s = o.quiet_s, quick_s = o.quick_s,
             arp_file = o.arp_file, neigh = { ["127.0.0.1"] = MAC },
             aps = { { id = "attic", addr = "127.0.0.1", port = r.port, mac = MAC, ifaces = o.ifaces or { "phy1-ap0" } } } }
   r.jobf = tmp .. "/listen.json"
@@ -133,6 +133,58 @@ T.test("ap-listen: a stream that ends is opened again after a growing wait", fun
   -- open at 0, ended at 0.3, again ~2 s later, ended, again ~5 s later: 3 in 8 s, not dozens
   T.ok(subs >= 2 and subs <= 3, "subscribed " .. subs .. " times in 8 s"); T.ok(ends >= 2)
   T.ok(s and s.state ~= "needs_permission")
+end)
+
+-- uhttpd closes a stream nothing was sent on for its network timeout (-T, 30 s by default; measured
+-- on OpenWrt 25.12: 30 s after the last event, no last empty chunk). Here: idle 1.5 s, quiet_s 1.
+local function idle_close(abrupt)
+  local r = rig({ server = { idle_s = 1.5, abrupt = abrupt }, quiet_s = 1, quick_s = 1 })
+  local function subs() return count(r.log, "^sub phy1%-ap0 ok") end
+  T.ok(wait(function() local x = r.spool(); return x and x.state == "on" end, 4), "on")
+  -- watch for 8 s: every idle end, how soon the stream is back; the spool never says anything but on
+  local ends, gaps, off, emitted = 0, {}, {}, false
+  local stop_at = nixio.gettimeofday() + 8
+  local ended_at
+  while nixio.gettimeofday() < stop_at do
+    local n = count(r.log, "^idle phy1%-ap0")
+    if n > ends then ends, ended_at = n, nixio.gettimeofday() end
+    if ended_at and subs() > ends then gaps[#gaps + 1] = nixio.gettimeofday() - ended_at; ended_at = nil end
+    -- right after the second reopen: a join, sent at once
+    if not emitted and subs() >= 3 then
+      emitted = true
+      r.ctl_({ emit = { { type = "sta-authorized", data = { address = "02:00:5e:40:00:31", ifname = "phy1-ap0", ["auth-alg"] = "psk" } } } })
+    end
+    local x = r.spool()
+    if x and (x.state ~= "on" or x.ifaces["phy1-ap0"] ~= "on") then off[#off + 1] = tostring(x.state) .. "/" .. tostring(x.ifaces["phy1-ap0"]) end
+    sleep(0.05)
+  end
+  local x = r.spool()
+  r.done()
+  local worst = 0; for _, g in ipairs(gaps) do worst = math.max(worst, g) end
+  T.ok(ends >= 3, "the access point ended the stream " .. ends .. " times")
+  T.ok(#gaps >= 3 and worst <= 1, "opened again within 1 s each time (" .. #gaps .. ", worst " .. string.format("%.2f", worst) .. " s)")
+  T.eq(#off, 0, "on all along, not " .. table.concat(off, " "))
+  local joined = false
+  for _, e in ipairs(x and x.events or {}) do if e.k == "join" and e.m == "02:00:5e:40:00:31" then joined = true end end
+  T.ok(joined, "the join sent right after a reopen is in the spool")
+end
+
+T.test("ap-listen: uhttpd's idle close (no last chunk): opened again at once, still on, no back-off", function()
+  idle_close(true)
+end)
+
+T.test("ap-listen: uhttpd's idle close (last empty chunk sent): opened again at once, still on, no back-off", function()
+  idle_close(false)
+end)
+
+T.test("ap-listen: at most one quick reopen a stream every quick_s; a stream that ends soon after its head still backs off", function()
+  -- ends 1.5 s after each open; quick_s 10: the first end reopens at once, the next waits its back-off (2 s)
+  local r = rig({ server = { idle_s = 1.5 }, quiet_s = 1, quick_s = 10 })
+  sleep(6.5)
+  local subs = count(r.log, "^sub phy1%-ap0 ok")
+  r.done()
+  -- opened at 0, ended 1.5, again ~1.5 (quick), ended 3, again ~5 (back-off): 3, not 4
+  T.eq(subs, 3, "subscribed " .. subs .. " times in 6.5 s")
 end)
 
 T.test("ap-listen: no such interface (its radio is off): missing, not a failure of the others", function()

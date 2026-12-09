@@ -6,11 +6,13 @@
 --   first -13 ends that session) | "missing" (code 4), missing_if? = { [ifname] = true } (code 4 for
 --   those only), renew? = "ok" | "expired_once",
 --   events? = { { at = s after the stream opened, ifname?, type, data } }, close_s? (end each
---   stream this long after it opened: "0\r\n\r\n", as when hostapd's object goes), raw? = text sent
+--   stream this long after it opened: "0\r\n\r\n", as when hostapd's object goes), idle_s? (end a
+--   stream nothing was sent on for this long, as uhttpd's network timeout does), abrupt? (those ends
+--   without the last empty chunk: the connection just closes, as uhttpd does), raw? = text sent
 --   as the stream's body right away, ctl? = a file read every loop: { emit = { { ifname?, type,
 --   data } }, set = { ...config fields } } (applied, then removed) }
 -- It writes one line per request to `log`: "login ok|bad", "renew ok|expired", "sub <if> <answer>",
--- "end <if>", "close <if>" (the client went away).
+-- "end <if>", "idle <if>" (an idle end), "close <if>" (the client went away).
 local nixio = require "nixio"
 local json = require "luci.jsonc"
 local cfg = json.parse(io.open(arg[1]):read("*a"))
@@ -27,7 +29,7 @@ local denied_once_done = false
 
 local function chunk(s) return string.format("%X\r\n%s\r\n", #s, s) end
 local function head(ctype) return "HTTP/1.1 200 OK\r\nConnection: Keep-Alive\r\nTransfer-Encoding: chunked\r\nKeep-Alive: timeout=20\r\nContent-Type: " .. ctype .. "\r\n\r\n" end
-local function send(c, d) if c.sock then pcall(c.sock.send, c.sock, d) end end
+local function send(c, d) if c.sock then c.last = now(); pcall(c.sock.send, c.sock, d) end end
 local function finish(c, d)
   send(c, d)
   c.sock:close(); c.sock = nil
@@ -117,7 +119,9 @@ while true do
       for i, e in ipairs(cfg.events or {}) do
         if not c.sent[i] and t - c.opened >= (e.at or 0) and (not e.ifname or e.ifname == c.ifn) then c.sent[i] = true; send(c, chunk(event_text(e))) end
       end
-      if cfg.close_s and t - c.opened >= cfg.close_s then log("end " .. c.ifn); finish(c, "0\r\n\r\n") end
+      local last = cfg.abrupt and "" or "0\r\n\r\n"
+      if c.sock and cfg.close_s and t - c.opened >= cfg.close_s then log("end " .. c.ifn); finish(c, last)
+      elseif c.sock and cfg.idle_s and t - math.max(c.opened, c.last or 0) >= cfg.idle_s then log("idle " .. c.ifn); finish(c, last) end
     end
   end
   local keep = {}

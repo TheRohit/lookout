@@ -7,7 +7,7 @@
 --         aps = { { id, addr, port?, mac, dev?, user?, ifaces = { ifname } } },  at most MAX_APS; ifaces:
 --                                                       the AP interfaces its last poll found ("Master")
 --         neigh = { [addr] = mac },                     this router's leases and neighbours
---         renew_s?, retry_s?, beat_s?, missing_s?, arp_file?, clock_file? }   tests only
+--         renew_s?, retry_s?, beat_s?, missing_s?, quiet_s?, quick_s?, arp_file?, clock_file? }   tests only
 -- For each access point: one sign-in (the read-only one ap-poll.lua uses, its own session), then one
 -- `GET /ubus/subscribe/hostapd.<ifname>` per interface (at most MAX_STREAMS), held open. What the
 -- streams say goes through apevents.lua: probes and unknown types are dropped as they are read
@@ -26,8 +26,13 @@
 --     one new sign-in and one more try; refused again with that fresh session = the ACL has no
 --     ":subscribe" (an access point set up before this feed) -> needs_permission, asked again every
 --     RETRY_S or when the job changes (the owner ran the setup command again and pressed Check).
---   * a stream that ends (Wi-Fi turned off: hostapd's object goes and uhttpd closes the stream) or
---     breaks: opened again after a back-off; {"code":4} (no such interface: for a moment after a
+--   * a stream that was open QUIET_S or longer and then ends is a normal end: uhttpd closes a stream
+--     nothing was sent on for its network timeout (uhttpd -T, 30 s by default; on a quiet band at
+--     night that is most of the time), with or without the last empty chunk. It is opened again at
+--     once and stays "on" meanwhile; its back-off starts again. At most one such reopen a stream
+--     every QUICK_S; a reopen that is refused or not answered falls back to the back-off below.
+--   * a stream that ends sooner (Wi-Fi turned off: hostapd's object goes and uhttpd closes the
+--     stream) or breaks: opened again after a back-off; {"code":4} (no such interface: for a moment after a
 --     Wi-Fi reload, for good while its radio is off): missing, tried again after a growing wait
 --     (MISSING: 5, 15, 60, 300 s) or when the job lists other interfaces. A missing stream counts
 --     as fine for the access point's state only once it reached the longest wait (radio off); until
@@ -58,6 +63,7 @@ local MISSING = { 5, 15, 60, 300 }        -- waits after "no such interface", on
 local EVENTS_S, BYTES_S = 10, 32 * 1024   -- (a real stream is about 1 KB a second, probes included)
 local MAX_POST = 65536
 local LIVED = 60                          -- a stream open this long starts its back-off again
+local QUIET_S, QUICK_S = 20, 10           -- open this long, then ended: uhttpd's idle close, reopened at once (at most every QUICK_S)
 local IN, OUT = nixio.poll_flags("in", "hup", "err"), nixio.poll_flags("out", "hup", "err")
 pcall(nixio.signal, nixio.const.SIGPIPE, "ign")
 
@@ -97,6 +103,7 @@ if job.clock_file then clock_file = job.clock_file end
 if not uptime() then io.stderr:write("ap-listen: no /proc/uptime\n"); os.exit(1) end
 local function pos(v, d) v = tonumber(v); return v and v > 0 and v or d end
 RENEW_S, RETRY_S, BEAT_S = pos(job.renew_s, RENEW_S), pos(job.retry_s, RETRY_S), pos(job.beat_s, BEAT_S)
+QUIET_S, QUICK_S = pos(job.quiet_s, QUIET_S), pos(job.quick_s, QUICK_S)
 if type(job.missing_s) == "table" and #job.missing_s > 0 then
   local l = {}
   for i, v in ipairs(job.missing_s) do l[i] = pos(v, MISSING[math.min(i, #MISSING)]) end
@@ -240,7 +247,7 @@ local function ap_fail(ap, t, why, state)
   ap.next = t + backoff(ap.fails)
   ap.why = why
   ap.state = state or "connecting"
-  for _, s in pairs(ap.streams) do if s.state ~= "missing" then s.state = "connecting" end end
+  for _, s in pairs(ap.streams) do s.reopen = nil; if s.state ~= "missing" then s.state = "connecting" end end
   ap.dirty = true
 end
 
@@ -292,7 +299,7 @@ local function post_done(ap, resp, t)
   local u = type(r[2]) == "table" and tonumber(r[2].uptime)
   if u and ap.ap_up and u < ap.ap_up + (t - ap.ap_up_at) - 30 then
     -- it restarted: every stream it had is gone (its end forgot them), and so is the session
-    for _, s in pairs(ap.streams) do stop_stream(s); if s.state ~= "missing" then s.state, s.next = "connecting", t end end
+    for _, s in pairs(ap.streams) do stop_stream(s); s.reopen = nil; if s.state ~= "missing" then s.state, s.next = "connecting", t end end
     ap.dirty = true
   end
   if u then ap.ap_up, ap.ap_up_at = u, t end
@@ -304,11 +311,14 @@ local function stream_answer(ap, s, t)
   local a, why = EV.answer(s.p)
   if not a then return end
   if a == "stream" then
-    if s.state ~= "on" then s.state, s.opened = "on", t; ap.dirty = true end
+    if s.state ~= "on" then s.state = "on"; ap.dirty = true end
+    s.opened, s.reopen = t, nil
     ap.relog, ap.fails, s.misses = nil, 0, 0
     return
   end
   stop_stream(s)
+  -- (a planned reopen refused: no longer on; what the answer means decides the rest)
+  if s.reopen then s.reopen = nil; if s.state == "on" then s.state = "connecting" end end
   if a == "denied" then
     if s.sid ~= ap.sid then
       s.next = t                                   -- (asked with a session replaced since: again, with the new one)
@@ -335,6 +345,12 @@ end
 
 local function stream_ended(ap, s, t, why)
   stop_stream(s)
+  -- uhttpd's idle close (see the top): open it again now, still on, no back-off
+  if s.state == "on" and not s.reopen and s.opened and t - s.opened >= QUIET_S and t - (s.quick or -QUICK_S) >= QUICK_S then
+    s.reopen, s.quick, s.fails, s.next = true, t, 0, t
+    return
+  end
+  s.reopen = nil
   if s.state == "on" and s.opened and t - s.opened >= LIVED then s.fails = 0 end
   s.fails = s.fails + 1
   s.state, s.next = "connecting", t + backoff(s.fails)
@@ -382,8 +398,9 @@ local function step(ap, t)
       if c then
         c.kind = "stream"
         s.conn, s.p, s.wt, s.wb, s.sid = c, EV.parser(), math.floor(t), 0, ap.sid
-        if s.state ~= "missing" then s.state = "connecting" end
+        if s.state ~= "missing" and not (s.reopen and s.state == "on") then s.state = "connecting" end
       else
+        if s.reopen then s.reopen = nil; if s.state == "on" then s.state = "connecting"; ap.dirty = true end end
         s.fails = s.fails + 1; s.next = t + backoff(s.fails)
       end
     end
@@ -442,7 +459,7 @@ while true do
     for _, s in pairs(ap.streams) do
       local sc = s.conn
       if sc and sc.sock then
-        if (sc.phase == "connect" and t > sc.cdl) or (s.state ~= "on" and t > sc.ends) then
+        if (sc.phase == "connect" and t > sc.cdl) or ((s.state ~= "on" or s.reopen) and t > sc.ends) then
           stream_ended(ap, s, t, "no answer in time")
         elseif sc.phase ~= "read" or math.floor(t) ~= s.wt or s.wb < BYTES_S then
           if math.floor(t) ~= s.wt then s.wt, s.wb = math.floor(t), 0 end
@@ -481,7 +498,7 @@ while true do
               if d and d ~= "" then
                 s.wb = s.wb + #d
                 local evs = s.p:feed(d)
-                if s.state ~= "on" then stream_answer(ap, s, t) end
+                if s.state ~= "on" or s.reopen then stream_answer(ap, s, t) end
                 if s.conn then
                   on_events(ap, s, evs, t)
                   if s.p.state == "end" or s.p.state == "bad" then
@@ -489,7 +506,7 @@ while true do
                   end
                 end
               elseif d == "" or code ~= nixio.const.EAGAIN then
-                if s.state ~= "on" then stream_answer(ap, s, t) end
+                if s.state ~= "on" or s.reopen then stream_answer(ap, s, t) end
                 if s.conn then stream_ended(ap, s, t, "the stream closed") end
               end
             else
