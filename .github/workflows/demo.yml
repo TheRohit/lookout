@@ -1,0 +1,48 @@
+# The public demo at https://try-lookout.rohitm.dev (demo/): redeployed whenever main changes the
+# dashboard, the mock behind it or the demo Worker, so the demo always shows what main has.
+# Run by hand too: Actions → Demo → Run workflow.
+#
+# Secrets: DEMO_CLOUDFLARE_API_TOKEN (Workers Scripts edit on the account, Workers Routes edit on
+# the zone that holds try-lookout.rohitm.dev; separate from CLOUDFLARE_API_TOKEN, which only
+# writes the R2 bucket) and CLOUDFLARE_ACCOUNT_ID.
+name: Demo
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - "router/www/**"
+      - "dev/mock*.py"
+      - "dev/fixture.json"
+      - "demo/**"
+      - ".github/workflows/demo.yml"
+  workflow_dispatch:
+
+concurrency:
+  group: demo
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+
+jobs:
+  deploy:
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - uses: astral-sh/setup-uv@v6
+      - name: Deploy try-lookout.rohitm.dev
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.DEMO_CLOUDFLARE_API_TOKEN }}
+          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+        run: sh demo/build.sh
+      - name: Check the demo answers
+        run: |
+          sleep 10
+          curl -fsS -o /dev/null https://try-lookout.rohitm.dev/
+          curl -fsS https://try-lookout.rohitm.dev/api/x?op=state | python3 -c 'import json,sys; s=json.load(sys.stdin); assert s["devices"], "no devices"'
