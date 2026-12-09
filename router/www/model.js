@@ -42,7 +42,14 @@
             using mdns{name model maker services} node age_s held roams[]}: node is the id of the access point a
             Wi-Fi device is on (null: this box); age_s how old that access point's reading is; held: the last
             link of a device on an access point that stopped answering ("link unknown"); roams
-            [[ts, from, to, band, dBm]] its last moves between access points (from/to: 'self' or an id)
+            [[ts, from, to, band, dBm, dBm before]] its moves between access points in the last 24 h (from/to: 'self'
+            or an id); roams_today: its moves today (the router's count); roam_sig { step, t, nodes[{ id, v[] }] } | null
+            its signal on each (5-min buckets, decoded from the document's run-length lists, 0: none, t: the newest
+            bucket's start). Any device with moves has them, Wi-Fi now or not, online or not
+     D.roaming { since, moves, nodes[{ id, moves_in, moves_out }], top[{ mac, moves, between[], similar }] } | null:
+            today's moves while an access point shares its devices
+     roamRuns(moves, gap, max) -> [{ ts, end, from, to, n, nodes[], band, sig, sig0, cut? }]  moves less than gap
+            seconds apart (default 60) as one run, cut max seconds (600) after it began, the way the router logs them
      D.byMac D.retry_hist D.dns {source logging today{queries cached forwarded failed blocked} apps}
      D.adblock (null when there is none) {on managed count updated busy msg allow top blocked_today}
      D.feed D.history {h1 d1 w1 m1: {d u w c}, totals{<range>: {rx_bytes tx_bytes wifi_bytes span_s}}}
@@ -333,6 +340,42 @@ function caps(raw, D) {
   D.vendorCaps = arr(c.vendor);
 }
 
+/* ---------- roaming ---------- */
+// devices[].roam_sig: run-length coded lists (a reading in dBm, or k > 0: k buckets with none), each decoded to one value a
+// bucket (0: none) and as long as the series (len; aligned on the newest bucket); a reading outside -120..0 is none
+function roamSig(x) {
+  x = obj(x);
+  const step = num(x.step), t = num(x.t);
+  if (!step || step <= 0 || t == null) return null;
+  const dec = l => { const o = []; for (const e of l) { if (o.length > 288) break; const k = num(e); if (k != null && k < 0 && k >= -120) o.push(k); else o.push(...Array(Number.isInteger(k) && k > 0 ? Math.min(k, 289) : 1).fill(0)); } return o.slice(-288); };
+  const nodes = arr(x.nodes).map(obj).filter(n => NODE_ID.test(str(n.id) || '') && Array.isArray(n.v)).slice(0, 10).map(n => ({ id: n.id, v: dec(n.v) }));
+  const len = Number.isInteger(x.len) && x.len > 0 ? Math.min(x.len, 288) : Math.max(0, ...nodes.map(n => n.v.length));
+  const out = nodes.map(n => ({ id: n.id, v: n.v.length >= len ? n.v.slice(n.v.length - len) : [...Array(len - n.v.length).fill(0), ...n.v] })).filter(n => n.v.some(Boolean));
+  return out.length && len > 0 ? { step, t, nodes: out } : null;
+}
+function roamingOf(x) {
+  if (!x || typeof x !== 'object' || Array.isArray(x)) return null;
+  const since = num(x.since);
+  if (since == null) return null;
+  const cnt = v => Number.isInteger(v) && v >= 0 ? v : 0;
+  return { since, moves: cnt(x.moves),
+    nodes: arr(x.nodes).map(obj).filter(n => NODE_ID.test(str(n.id) || '')).map(n => ({ id: n.id, moves_in: cnt(n.moves_in), moves_out: cnt(n.moves_out) })),
+    top: arr(x.top).map(obj).filter(e => MAC.test(mac(e.mac)) && cnt(e.moves) > 0).slice(0, 5)
+      .map(e => ({ mac: mac(e.mac), moves: e.moves, between: arr(e.between).filter(i => NODE_ID.test(str(i) || '')).slice(0, 2), similar: e.similar === true })) };
+}
+// moves less than gap seconds apart are one run (the router logs a run as one line), and a run still going max seconds
+// after it began is cut there (cut: true, the next move starts another): where it began and ended, how many moves, the
+// nodes it went through, the last move's band and signal, the first move's signal before
+const roamRuns = (moves, gap = 60, max = 600) => {
+  const out = [];
+  for (const r of arr(moves)) {
+    const p = out[out.length - 1];
+    if (p && r[0] - p.end <= gap && r[0] - p.ts < max) { p.end = r[0]; p.to = r[2]; p.n++; p.band = r[3]; p.sig = r[4]; if (!p.nodes.includes(r[2])) p.nodes.push(r[2]); }
+    else { if (p && r[0] - p.end <= gap) p.cut = true; out.push({ ts: r[0], end: r[0], from: r[1], to: r[2], n: 1, nodes: [r[1], r[2]], band: r[3], sig: r[4], sig0: r[5] }); }
+  }
+  return out;
+};
+
 /* ---------- the view model ---------- */
 function device(x, online, you) {
   const k = obj(x.link), type = k.type === 'wifi' || k.type === 'wired' ? k.type : 'unknown', wifi = type === 'wifi', dns = obj(x.dns), md = x.mdns && typeof x.mdns === 'object' ? x.mdns : null;
@@ -341,7 +384,9 @@ function device(x, online, you) {
     first_seen: num(x.first_seen), last_seen: num(x.last_seen), blocked: !!x.blocked, offline: !online,
     link: online ? type : 'unknown', band: wifi ? band(k.band) : null, ssid: wifi ? str(k.ssid) : null, channel: wifi ? num(k.channel) : null, radio: wifi ? str(k.radio) : null,
     node: wifi && AP_ID.test(str(k.node) || '') ? k.node : null, age_s: wifi ? num(k.age_s) : null, held: wifi && k.held === true,
-    roams: arr(x.roams).filter(r => Array.isArray(r) && num(r[0]) != null).slice(-20),
+    roams: arr(x.roams).filter(r => Array.isArray(r) && num(r[0]) != null && NODE_ID.test(str(r[1]) || '') && NODE_ID.test(str(r[2]) || '') && r[1] !== r[2])
+      .map(r => [r[0], r[1], r[2], band(r[3]), num(r[4]), num(r[5])]).slice(-50),
+    roam_sig: roamSig(x.roam_sig), roams_today: Number.isInteger(x.roams_today) && x.roams_today >= 0 ? x.roams_today : null,
     sig: wifi ? num(k.signal_dbm) : null, noise: wifi ? num(k.noise_dbm) : null, tx_bps: num(k.tx_rate_bps), rx_bps: num(k.rx_rate_bps),
     retry: wifi ? num(k.retry_pct) : null, inactive_ms: num(k.inactive_ms), connected_s: num(k.connected_s), standard: str(k.standard),
     port: type === 'wired' ? str(k.port) : null, speed_mbps: type === 'wired' ? num(k.speed_mbps) : null,
@@ -414,7 +459,7 @@ function load(raw) {
     lookouts_more: raw.lookouts && Number.isInteger(raw.lookouts_more) && raw.lookouts_more > 0 ? Math.min(raw.lookouts_more, 64) : 0,
     lookouts_unlisted: raw.lookouts && raw.lookouts_unlisted && typeof raw.lookouts_unlisted === 'object' ? lookouts(raw.lookouts_unlisted, raw.ts, 8, false) : [],
     lookouts_missing: raw.lookouts && raw.lookouts_missing && typeof raw.lookouts_missing === 'object' ? missingOf(raw.lookouts_missing, raw.ts) : [],
-    nodes: nodesOf(raw.nodes),
+    nodes: nodesOf(raw.nodes), roaming: roamingOf(raw.roaming),
     sync: syncOf(raw.sync), setup: obj(raw.setup), health: arr(raw.health).map(obj).filter(x => str(x.id) && str(x.text)), ssh_guard: sshGuard(obj(raw.vendor).ssh_guard)
   };
   D.isp = D.wan.isp;
@@ -476,5 +521,5 @@ ins.merge = (X, h) => {
   return Object.assign({}, X, { days, out });
 };
 
-(typeof window !== 'undefined' ? window : globalThis).LOOKOUT_MODEL = { load, upgrade, WHY, ins, peerHome, peerText, peerKeep, peerAction, peerToast, apCheck, apState, apFeed, apPick, apFix };
+(typeof window !== 'undefined' ? window : globalThis).LOOKOUT_MODEL = { load, upgrade, WHY, ins, peerHome, peerText, peerKeep, peerAction, peerToast, apCheck, apState, apFeed, apPick, apFix, roamRuns };
 })();

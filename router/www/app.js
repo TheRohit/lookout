@@ -392,6 +392,8 @@ function sparkInto(box, a, lo) {
 }
 const crashList = () => D.events.filter(e => e.who === 'router' && e.kind === 'crash' && nowS() - e.ts < 86400).sort((a, b) => b[0] - a[0]);
 /* the cause is read out of the crash event's own text ("Kernel crash in the Wi-Fi driver (<module>), function ..."); no match, no claim */
+// (escaped text: a number keeps its unit on the same line, "-69 dBm" never wraps before "dBm")
+const unitNb = h => h.replace(/(\d) (dBm|GHz|MHz|Mbps|ms|s|min)\b/g, '$1&nbsp;$2');
 const crashWhy = e => { const m = /crash in (?:the )?(.+?)(?:,| function\b|\.\s|\.$|$)/i.exec(e && e.text || ''); return m && m[1] ? m[1].trim() : ''; };
 
 /* 1. router card: the answer first, then what the line is doing, then identity */
@@ -772,25 +774,96 @@ function netEmpty() {
   const what = names.length === 1 ? `the ${names[0]} network` : names.length ? `the ${names.slice(0, -1).join(', ')} or ${names.at(-1)} networks` : 'any network';
   return `<li class="empty-li netsnone"><div class="dnone"><b>Nothing on ${esc(what)} right now</b><p>Devices show up here within a minute of connecting to it.</p><button class="linkbtn blue" data-netall>Show every network</button></div></li>`;
 }
+/* Roaming: a device's moves between this box's radios ('self') and the access points that share their devices.
+   Each node keeps one colour on every device: this box, then the access points in Settings order (never the blue of
+   the activity line); a node no longer listed (an access point removed) takes a colour no listed one has, else grey. */
+const ROAM_PAL = [2, 4, 5, 9, 6, 8, 10, 7, 3, 1];   // (the first ones the most apart)
+const roamIds = () => ['self', ...D.nodes.filter(n => !n.self && n.source === 'ubus').map(n => n.id)];
+const roamCols = ids => {
+  const l = roamIds(), out = {}, free = ROAM_PAL.slice(l.length);
+  for (const id of ids) { const i = l.indexOf(id); out[id] = i >= 0 && i < ROAM_PAL.length ? `var(--cat-${ROAM_PAL[i]})` : free.length ? `var(--cat-${free.shift()})` : 'var(--cat-o)'; }
+  return out;
+};
+const nodeNm = (id, cap) => id === 'self' ? (cap ? 'This ' : 'this ') + BOX() : (D.nodeById[id] || {}).name || (cap ? 'Access point' : 'an access point');
+const andList = l => l.length <= 2 ? l.join(' and ') : `${l.slice(0, -1).join(', ')} and ${l.at(-1)}`;
+const roamSince = () => D.roaming ? D.roaming.since : new Date().setHours(0, 0, 0, 0) / 1000;
+// its moves today: the router's count (the Wi-Fi page adds up the same one)
+const roamToday = d => d.roams_today != null ? d.roams_today : d.roams.filter(r => r[0] >= roamSince()).length;
+/* the 24-hour chart's signal: one line; for a device that moved between access points, one line a node over the time
+   its 5-minute readings cover, the older readings as the one line. Scaled to the readings (-110 to -20 dBm at most) with
+   a few labelled dBm lines. A gap is a time with no reading there; a lone reading is a dot */
+function sigLines(d, W, H) {
+  const g = d.roam_sig, hist = d.link === 'wifi' ? d.sig_hist : [], n = hist.length, at = i => D.ts - (n - 1 - i) * 900;
+  const g0 = g ? g.t - (g.nodes[0].v.length - 1) * g.step : Infinity;
+  const series = [], old = hist.map((v, i) => at(i) < g0 ? v : 0);
+  if (old.some(Boolean)) series.push({ pts: old.map((v, i) => [W - (n - 1 - i) * (W / 95), v]), cls: 'ln-g' });
+  const cols = g ? roamCols(g.nodes.map(s => s.id)) : {};
+  if (g) for (const s of g.nodes) series.push({ id: s.id, col: cols[s.id], pts: s.v.map((v, j) => [W - (D.ts - (g.t - (s.v.length - 1 - j) * g.step + g.step / 2)) / (95 * 900) * W, v]) });
+  for (const s of series) s.pts = s.pts.map(([x, v]) => [x, x >= 0 ? v : 0]);
+  const all = series.flatMap(s => s.pts.map(p => p[1])).filter(Boolean);
+  if (!all.length) return null;
+  const lo = Math.max(-110, Math.min(-70, Math.floor(Math.min(...all) / 10) * 10)), hi = Math.min(-20, Math.max(lo + 30, Math.ceil(Math.max(...all) / 10) * 10));
+  const y = v => H - 6 - (Math.max(lo, Math.min(hi, v)) - lo) / (hi - lo) * (H - 16);
+  const lone = (p, i) => !p[i - 1]?.[1] && !p[i + 1]?.[1];
+  const path = p => p.map(([x, v], i) => !v || lone(p, i) ? '' : `${p[i - 1]?.[1] ? 'L' : 'M'}${x.toFixed(1)} ${y(v).toFixed(1)}`).join(' ');
+  const dots = p => p.map(([x, v], i) => v && lone(p, i) ? `M${x.toFixed(1)} ${y(v).toFixed(1)}h0.1` : '').join('');
+  const st = hi - lo > 40 ? 20 : 10, grid = [];
+  for (let v = Math.ceil(lo / st) * st; v <= hi; v += st) grid.push(v);
+  return {
+    svg: grid.map(v => `<path d="M0 ${y(v).toFixed(1)}H${W}" class="gl"/>`).join('') + series.map(s => `<path d="${path(s.pts)}" class="${s.cls || 'ln-r'}"${s.col ? ` style="stroke:${s.col}"` : ''}/>`
+      + (dots(s.pts) ? `<path d="${dots(s.pts)}" class="${s.cls || 'ln-r'} dot"${s.col ? ` style="stroke:${s.col}"` : ''}/>` : '')).join(''),
+    // (each label just under its line; none on the chart's floor, which the time axis sits under)
+    ylab: grid.map((v, i) => y(v) > H - 18 ? '' : `<span class="sgy" style="top:${(y(v) / H * 100).toFixed(1)}%">${dbm(v)}${i === grid.length - 1 ? ' dBm' : ''}</span>`).join(''),
+    legend: (series[0]?.cls ? '<span class="chipx"><i class="sw-g"></i>' + (g ? 'Earlier' : 'Signal') + '</span>' : '') + (g ? g.nodes.map(s => `<span class="chipx"><i style="background:${cols[s.id]}"></i>${esc(nodeNm(s.id, true))}</span>`).join('') : ''),
+    nodes: !!g
+  };
+}
+/* Roaming card: the one place a device's moves are listed (Connectivity logs leave those lines out while it shows) */
+function roamCard(d) {
+  const since = roamSince(), n = roamToday(d), today = d.roams.filter(r => r[0] >= since), runs = PM.roamRuns(d.roams).reverse();
+  const been = [...new Set(today.flatMap(r => [r[1], r[2]]))].map(id => nodeNm(id));
+  const sum = !n ? `No moves today. It last moved ${ago(d.roams.at(-1)[0])}.`
+    : n === 1 && today.length === 1 ? `Moved once today, from ${nodeNm(today[0][1])} to ${nodeNm(today[0][2])}.`
+    : `Moved ${n} times today${been.length ? ` between ${andList(been)}` : ''}.`;
+  const top = D.roaming && D.roaming.top.find(e => e.mac === d.mac && e.similar && e.between.length === 2);
+  const nw = t => `<span class="nw">${esc(t)}</span>`;
+  const sig = (a, b) => a != null && b != null ? `${dbm(a)} → ${dbm(b)} dBm` : b != null ? `${dbm(b)} dBm` : '';
+  const row = r => {
+    const took = r.end - r.ts < 90 ? `${Math.round(r.end - r.ts)} s` : `${Math.round((r.end - r.ts) / 60)} min`;
+    const what = r.n === 1 || (r.to !== r.from && !r.cut) ? `${esc(nodeNm(r.from, true))} → ${esc(nodeNm(r.to, true))}` : `Switched between ${esc(andList(r.nodes.map(id => nodeNm(id))))} ${r.n} times`;
+    const sub = r.n === 1 ? [r.band && `${r.band} GHz`, sig(r.sig0, r.sig)] : r.cut ? [`in ${took}, still switching`] : r.to === r.from ? [`in ${took}, then stayed on ${nodeNm(r.to)}`]
+      : [`after switching ${r.n} times in ${took}`, r.band && `${r.band} GHz`, sig(null, r.sig)];
+    const s = sub.filter(Boolean);
+    return `<li><time datetime="${new Date(r.end * 1000).toISOString()}">${r.end < since ? 'Yesterday ' : ''}${clk(r.end)}</time><div><b>${what}</b>${s.length ? `<span>${s.map(nw).join(' · ')}</span>` : ''}</div></li>`;
+  };
+  const all = S.roamAll === d.mac, MAXR = 6;
+  return `<div class="card rmcard" id="roamCard">
+      <div class="hhead"><b>Roaming</b></div>
+      <p class="rmsum">${esc(sum)}</p>
+      ${top ? `<p class="dim small rmhint">It hears ${esc(andList(top.between.map(id => nodeNm(id))))} about equally well, so it may keep switching between them.</p>` : ''}
+      <ol class="rmt" aria-label="Moves in the last 24 hours, newest first">${runs.slice(0, all ? runs.length : MAXR).map(row).join('')}</ol>${runs.length > MAXR ? `<button class="linkbtn blue rmall" data-roamall="${esc(d.mac)}">${all ? 'Show fewer' : `Show all ${runs.length}`}</button>` : ''}
+    </div>`;
+}
 function drawDetail() {
   const d = D.byMac[S.sel], box = $('detail');
   if (!d) { box.innerHTML = D.devices.length + D.offline.length ? '<div class="card pad dim">Pick a device from the list.</div>'
     : '<div class="card pad dnone"><b>No devices seen yet</b><p>Phones, laptops and TVs show up here within a minute of joining Wi-Fi or plugging in, with their speed' + (apOff('dns') ? ' and signal' : ', signal and apps') + '.</p></div>'; return; }
   const wifi = d.link === 'wifi', wired = d.link === 'wired', apn = wifi ? apOf(d) : null;
   const r = (d.node ? D.apRadios.find(x => x.id === d.radio) : D.radios.find(x => x.band === d.band)) || {};
-  const act = d.act, sig = wifi ? d.sig_hist : [];
-  const W = 1000, H = 110;
+  const act = d.act;
+  const W = 1000, H = 110, sl = sigLines(d, W, H);
   const line = (a, f, cls) => a.length > 1 ? `<path d="${a.map((v, i) => `${i ? 'L' : 'M'}${(W - (a.length - 1 - i) * (W / 95)).toFixed(1)} ${(H - 6 - f(v) * (H - 16)).toFixed(1)}`).join(' ')}" class="${cls}"/>` : '';
   const am = Math.max(1, ...act);
-  const health = act.length > 1 || sig.length > 1 ? `<svg viewBox="0 0 ${W} ${H}" preserveAspectRatio="none" role="img" aria-label="${wifi ? 'Signal and activity' : 'Activity'}, last 24 hours">${line(act, v => v / am, 'ln-d') + line(sig, v => v ? Math.min(1, Math.max(0, (v + 90) / 60)) : 0, 'ln-g')}</svg>`
+  const health = act.length > 1 || sl ? `<svg viewBox="0 0 ${W} ${H}" preserveAspectRatio="none" role="img" aria-label="${sl ? (sl.nodes ? 'Signal on each access point' : 'Signal') + (act.length > 1 ? ' and activity' : '') : 'Activity'}, last 24 hours">${(sl ? sl.svg : '') + line(act, v => v / am, 'ln-d')}</svg>${sl ? sl.ylab : ''}`
     : `<p>${d.rate_src || wifi ? 'The 24-hour chart fills in every 15 minutes.' : onMain(d) ? 'No activity reading for this device: its traffic does not pass through this access point.' : `No activity reading for this device: the ${BOX()} does not measure its traffic.`}</p>`;
-  const evs = D.events.filter(e => e.who === d.mac).slice(-30).reverse();
+  // (a device's moves are listed in its Roaming card, not twice)
+  const evs = D.events.filter(e => e.who === d.mac && !(d.roams.length && e.kind === 'roam' && e.ts >= D.ts - 86400)).slice(-30).reverse();
   const warnI = '<svg class="warn" viewBox="0 0 24 24" aria-label="Warning"><path d="M12 3 2 21h20L12 3zM12 10v4M12 17.5h.01"/></svg>';
   const fb = D.has('flow_bytes'), noSites = !D.has('dns') ? esc(D.why('dns')) : d.domains == null ? 'Per-device site lists are off, so only app totals are kept. <button class="linkbtn blue" data-go="settings">Change in Settings</button>' : '';
   const tabs = [['logs', 'Connectivity logs'], ...(apOff('flows') ? [] : [['flows', 'Connections']]), ...(apOff('dns') ? [] : [['doms', 'Talks to']])];
   if (!tabs.some(t => t[0] === S.tab)) S.tab = 'logs';
   const tbl = S.tab === 'logs'
-    ? `<table><thead><tr><th>Description</th><th class="r">When</th></tr></thead><tbody>${evs.map(e => `<tr><td>${e.kind === 'warn' ? warnI : ''}${esc(e.text)}</td><td class="r dim nowrap">${ago(e.ts)}</td></tr>`).join('') || '<tr><td colspan="2" class="dim">Nothing logged for this device yet.</td></tr>'}</tbody></table>`
+    ? `<table><thead><tr><th>Description</th><th class="r">When</th></tr></thead><tbody>${evs.map(e => `<tr><td>${e.kind === 'warn' ? warnI : ''}${unitNb(esc(e.text))}</td><td class="r dim nowrap">${ago(e.ts)}</td></tr>`).join('') || '<tr><td colspan="2" class="dim">Nothing logged for this device yet.</td></tr>'}</tbody></table>`
     : S.tab === 'flows'
     ? `<table><thead><tr><th>Destination</th><th>App</th><th>Protocol</th><th class="r">Port</th><th class="r"${fb ? '' : ` tabindex="0" data-tip="${esc(D.why('flow_bytes'))}"`}>Data</th></tr></thead><tbody>${D.has('flows') ? d.flows.map(f => `<tr><td class="brk">${esc(f[0])}</td><td>${f[4] ? `<span class="inl">${appTile(f[4], 10, 'mini')}${esc(f[4])}</span>` : '<span class="dim">—</span>'}</td><td>${esc(f[1]).toUpperCase()}</td><td class="r">${esc(f[2])}</td><td class="r nowrap">${fb && num(f[3]) ? bytes(f[3]) : '<span class="dim">—</span>'}</td></tr>`).join('') || '<tr><td colspan="5" class="dim">No open internet connections right now.</td></tr>' : `<tr><td colspan="5" class="dim">${esc(D.why('flows'))}</td></tr>`}</tbody></table>`
     : `<table><thead><tr><th>Domain</th><th class="r">Lookups (recent)</th></tr></thead><tbody>${noSites ? `<tr><td colspan="2" class="dim">${noSites}</td></tr>` : d.domains.map(x => `<tr><td class="brk">${esc(x[0])}</td><td class="r">${esc(x[1])}</td></tr>`).join('') || `<tr><td colspan="2" class="dim">${D.dns.logging ? 'No lookups recently.' : 'Turns on with DNS logging.'}</td></tr>`}</tbody></table>`;
@@ -831,10 +904,11 @@ function drawDetail() {
     </div>
     ${usingNow(d)}
     ${bare && act.length < 2 ? '' : `<div class="card">
-      <div class="hhead"><b>Last 24 hours</b>${wifi ? '<span class="chipx"><i class="sw-g"></i>Signal</span>' : ''}<span class="chipx"><i class="sw-d"></i>Activity</span><span class="grow"></span><span class="dim small">${when}</span></div>
-      <div class="health">${health}</div>${act.length > 1 || sig.length > 1 ? '<div class="hax" aria-hidden="true"><span>24 h ago</span><span>12 h ago</span><span>Now</span></div>' : ''}
+      <div class="hhead"><b>Last 24 hours</b>${sl ? sl.legend : ''}<span class="chipx"><i class="sw-d"></i>Activity</span><span class="grow"></span><span class="dim small">${when}</span></div>
+      <div class="health">${health}</div>${act.length > 1 || sl ? '<div class="hax" aria-hidden="true"><span>24 h ago</span><span>12 h ago</span><span>Now</span></div>' : ''}
       <div class="appsrow"${apOff('dns') ? ' hidden' : ''}>${d.apps.slice(0, 8).map(([n, c]) => `<span title="${esc(n)}: ${esc(c)} lookups">${appTile(n, 10, 'mini')}${esc(n)} <em>${esc(c)}</em></span>`).join('') || `<span class="dim">${!D.has('dns') ? esc(D.why('dns')) : D.dns.logging ? 'No app traffic recently.' : 'App breakdown turns on with DNS logging.'}</span>`}</div>
     </div>`}
+    ${d.roams.length ? roamCard(d) : ''}
     <div class="card">
       ${tabs.length > 1 ? `<div class="tabsx" role="tablist">${tabs.map(([k, l]) => `<button role="tab" data-tab="${k}" class="${S.tab === k ? 'on' : ''}" aria-selected="${S.tab === k}">${l}</button>`).join('')}</div>` : `<div class="hhead"><b>${tabs[0][1]}</b></div>`}
       <div class="tblwrap"${tabs.length > 1 ? ' role="tabpanel"' : ''}>${tbl}</div>
@@ -1100,7 +1174,20 @@ function drawRadioDevs() {
       <span class="rt"><span class="dn">${DN}${rate(d.down_bps)}</span><span class="up">${UP}${rate(d.up_bps)}</span></span>
       <span class="ex">${d.tx_bps ? `${Math.round(d.tx_bps / 1e6)} Mbps link · ` : ''}${rt ? rt.toFixed(1) + '% resent' : 'no retries'}</span></button>`; }).join('') || `<span class="note" style="padding:var(--s3) 0">Nothing is connected on ${S.rband === 'all' ? 'Wi-Fi' : S.rband + ' GHz'}.</span>`));
 }
-function drawRadios() { drawRadioBands(); drawRadioCov(); drawRadioAps(); drawRadioDevs(); }
+/* today's moves between this box and the access points that share their devices: in and out of each, and the devices
+   that move most (the ones that hear two access points about as well may keep switching between them) */
+function drawRadioRoam() {
+  const R = D.roaming, el = $('rRoam');
+  el.hidden = !R; if (!R) return put(el, '');
+  const nodes = R.nodes.filter(n => n.id === 'self' || D.nodeById[n.id]);
+  const who = e => { const d = D.byMac[e.mac]; return d ? `<span class="ic">${devIcon(d, 16)}</span><b>${esc(d._c.label)}</b>` : `<span class="ic">${svgI('unknown', 16)}</span><b class="mono sen">${esc(e.mac)}</b>`; };
+  const body = !R.moves ? `<p class="note rmnone">No device moved between access points today. Moves show up here when a phone or laptop switches to another access point.</p>`
+    : `<div class="rmgrid"><div class="rmcol"><h3>By access point</h3>${nodes.map(n => `<div class="rmrow"><b>${esc(nodeNm(n.id, true))}</b><span class="note">${n.moves_in} in · ${n.moves_out} out</span></div>`).join('')}</div>
+      <div class="rmcol"><h3>Most moves</h3>${R.top.map(e => `<button class="rmdev" data-dev="${esc(e.mac)}" aria-label="${esc((D.byMac[e.mac] || {})._c?.label || e.mac)}: ${plural(e.moves, 'move')} today. Open in Devices."><span class="rmn">${who(e)}<span class="note">${plural(e.moves, 'move')}</span></span><small>Between ${esc(andList(e.between.map(id => nodeNm(id))))}${e.similar ? '. It hears both about equally well, so it may keep switching.' : ''}</small></button>`).join('')
+        || '<p class="note">No device moved more than twice.</p>'}</div></div>`;
+  put(el, `<div class="th"><h2>Moves between access points</h2><span class="note">${R.moves ? plural(R.moves, 'move') + ' today' : 'Today'}</span></div>${body}`);
+}
+function drawRadios() { drawRadioBands(); drawRadioCov(); drawRadioAps(); drawRadioRoam(); drawRadioDevs(); }
 let seenFlows = null;
 function drawFlows() {
   if (!D.has('flows')) { $('log').innerHTML = `<tr><td colspan="6" class="dim">${esc(D.why('flows'))}</td></tr>`; return; }
@@ -1153,7 +1240,7 @@ function drawEvents() {
     if (e.kind === 'crash') { const p = crashParts(names(e.text));
       body = `<div class="msg">${sr}${tag}${esc(p.head)}${p.rest ? ' ' + esc(p.rest) : ''}</div><dl class="why"><dt>Cause</dt><dd>${p.where ? esc(p.where[0].toUpperCase() + p.where.slice(1)) : '<span class="dim">Not recorded</span>'}</dd>${p.fn ? `<dt>Function</dt><dd class="mono">${esc(p.fn)}</dd>` : ''}${p.before ? `<dt>Just before</dt><dd class="sen">${esc(p.before)}</dd>` : ''}</dl>
         <button class="btn2 ghost" data-copy="${e.ts}">Copy details</button>`;
-    } else body = `<div class="msg">${sr}${tag}${esc(names(e.text))}</div>`;
+    } else body = `<div class="msg">${sr}${tag}${unitNb(esc(names(e.text)))}</div>`;
     h += `<div class="ev${e.kind === 'crash' ? ' crash' : ''}">${g}<time datetime="${dt.toISOString()}" tabindex="0" data-tip="${esc(dt.toLocaleString())}, ${ago(e.ts)}">${clk(e.ts)}</time><div class="bd"><div class="who">${who}</div>${body}</div></div>`; });
   const fl = (l => typeof l === 'function' ? l() : l)(FILTERS.find(x => x[0] === LG.f)[1]).toLowerCase();
   const none = !all.length ? 'Events appear as devices join, leave, or have trouble.' : LG.q.trim() ? `Nothing matches "${LG.q.trim()}"${LG.f === 'all' ? '' : ' in ' + fl}.` : `No ${fl} in the last ${plural(all.length, 'event')}.`;
@@ -1752,6 +1839,7 @@ document.addEventListener('click', e => {
     return call('x', 'adblock_update', {}).then(() => toast('Updating the block list'), f => { adUpd.at = 0; drawAdSettings(); failed(f); }); }
   const ap = t.closest('[data-app]'); if (ap) { S.q = $('q').value = ap.dataset.app; go('clients'); const f = visible()[0]; if (f) { S.sel = f.mac; drawList(); drawDetail(); } return toast(`Showing devices that use ${ap.dataset.app}`); }
   if (t.closest('[data-upf]')) { S.status = { on: true, off: false }; S.bands = { 5: false, 2.4: false, 6: false, wired: false, unknown: false }; S.types = {}; S.nets = {}; S.aps = {}; drawFilters.h = drawFilters.c = drawFilters.n = drawFilters.a = ''; return go('clients'); }
+  const ra = t.closest('[data-roamall]'); if (ra) { S.roamAll = S.roamAll === ra.dataset.roamall ? null : ra.dataset.roamall; drawDetail(); return; }
   const d = t.closest('[data-dev]'); if (d) { if (S.view === 'clients') pick(d.dataset.dev); else go('clients', d.dataset.dev); }
 });
 /* New design, phone: the More sheet. A tap outside closes it and does nothing else; Escape closes it too */

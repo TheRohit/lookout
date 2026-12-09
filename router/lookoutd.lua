@@ -590,7 +590,7 @@ local function step()
 
   live.wanup = up_bps
   -- the stations of the connected access points join this router's own, one owner each (apfeed.lua)
-  do local ok, m = pcall(APF.merge, nil, st, { mac2ip = mac2ip, now = t }); if ok then st = m else io.stderr:write("lookout: access point lists: " .. tostring(m) .. "\n") end end
+  do local ok, m = pcall(APF.merge, nil, st, { mac2ip = mac2ip, v6only = L.v6only, now = t }); if ok then st = m else io.stderr:write("lookout: access point lists: " .. tostring(m) .. "\n") end end
   local devs, offline, apps, retryhist = DV.step(t, dt, st)
   local cpu_pct, up_s = RT.step(st, ctot, cidle, mt, ma, smp.uptime)
 

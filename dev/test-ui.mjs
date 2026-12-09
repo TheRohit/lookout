@@ -369,6 +369,28 @@ function callPage(routes) {
       ["auth", "unsupported", "https_only", "moved", "invalid", "down"].map(state => M.apFeed({ ...ap, state }).k), M.apFeed({ ...ap, state: "stale", ts: 1000, last_poll: 990, last_ok: 640 }).t],
       ["Connected · 14 devices · 2 radios", "Connected · 1 device · 1 radio", null, ["slow", "slow", "slow", "slow", "slow", "drop"], "Its device list is 6 min old. lookout keeps asking."]);
     check("ui: a failing device list names the fix", [/setup command/.test(M.apFeed({ ...ap, state: "auth" }).t), /HTTPS/.test(M.apFeed({ ...ap, state: "https_only" }).t), /admin page/.test(M.apFeed({ ...ap, state: "unsupported" }).t)], [true, true, true]);
+    // Round D: roaming (devices[].roams with the signal before, roam_sig, roaming)
+    const RY = M.load({ schema: 2, ts: 10000, radios: [], nodes: [{ id: "self", kind: "router", name: "Router", source: "self", state: "ok", self: true }, { ...ap, state: "ok" }],
+      roaming: { since: 3600, moves: 7, nodes: [{ id: "self", moves_in: 3, moves_out: 4 }, { id: "../x", moves_in: 1 }, { id: "5ea1ab00", moves_in: 4, moves_out: -2 }],
+        top: [{ mac: "AA:BB:CC:00:00:01", moves: 7, between: ["self", "5ea1ab00", "x"], similar: true }, { mac: "junk", moves: 3 }, { mac: "aa:bb:cc:00:00:02", moves: 0 }] },
+      devices: [{ mac: "aa:bb:cc:00:00:01", link: { type: "wifi", band: "5", node: "5ea1ab00" },
+        roams: Array.from({ length: 60 }, (_, i) => [5000 + i * 30, i % 2 ? "5ea1ab00" : "self", i % 2 ? "self" : "5ea1ab00", "5", -60, -66]).concat([[9999, "self", "self"], [9999, "self", "../x"]]),
+        roams_today: 61, roam_sig: { step: 300, t: 9600, len: 6, nodes: [{ id: "self", v: [-60, 0, "x", -61, 2] }, { id: "5ea1ab00", v: [3, -70, -71] }, { id: "../x", v: [-1] }, { id: "5ea1ab01", v: [6] }] } },
+        { mac: "aa:bb:cc:00:00:02", link: { type: "wifi", band: "5" }, roam_sig: { step: 0, t: 1, nodes: [] }, roams_today: -1 }],
+      offline: [{ mac: "aa:bb:cc:00:00:03", last_seen: 9000, roams: [[8000, "self", "5ea1ab00"]], roams_today: 1, roam_sig: { step: 300, t: 8700, len: 1, nodes: [{ id: "self", v: [-66] }] } }] });
+    const yd = RY.devices[0];
+    check("model: a device's moves (24 h, at most 50, the signal before), only real ones", [yd.roams.length, yd.roams[0], yd.roams.every(r => r[1] !== r[2])], [50, [5300, "self", "5ea1ab00", "5", -60, -66], true]);
+    check("model: a device's signal on each node, run-length lists decoded, as long as the series, a bad reading or a node with none dropped", [yd.roam_sig.nodes.map(n => [n.id, n.v]), RY.devices[1].roam_sig],
+      [[["self", [-60, 0, 0, -61, 0, 0]], ["5ea1ab00", [0, 0, 0, 0, -70, -71]]], null]);
+    check("model: today's moves are the router's count; any device with moves has them, offline too", [yd.roams_today, RY.devices[1].roams_today, RY.offline[0].roams.length, RY.offline[0].roams_today, RY.offline[0].roam_sig.nodes[0].v],
+      [61, null, 1, 1, [-66]]);
+    check("model: a run still going 10 min after it began is cut there, as the router logs it", M.roamRuns(Array.from({ length: 25 }, (_, i) => [1000 + i * 30, i % 2 ? "b" : "a", i % 2 ? "a" : "b"])).map(r => [r.n, !!r.cut]), [[20, true], [5, false]]);
+    check("model: today's moves for the Wi-Fi page", [RY.roaming.moves, RY.roaming.nodes, RY.roaming.top], [7, [{ id: "self", moves_in: 3, moves_out: 4 }, { id: "5ea1ab00", moves_in: 4, moves_out: 0 }],
+      [{ mac: "aa:bb:cc:00:00:01", moves: 7, between: ["self", "5ea1ab00"], similar: true }]]);
+    check("model: no roaming without an access point that shares its devices", [M.load({ schema: 2, ts: 1, devices: [] }).roaming, M.load({ schema: 2, ts: 1, roaming: [] }).roaming], [null, null]);
+    check("model: moves under a minute apart are one run, as the router logs them", M.roamRuns([[100, "a", "b", "5", -61, -70], [130, "b", "a", "5", -64], [175, "a", "b", "2.4", -58], [400, "b", "c", null, null, -60]]),
+      [{ ts: 100, end: 175, from: "a", to: "b", n: 3, nodes: ["a", "b"], band: "2.4", sig: -58, sig0: -70 }, { ts: 400, end: 400, from: "b", to: "c", n: 1, nodes: ["b", "c"], band: null, sig: null, sig0: -60 }]);
+    check("ui: the device page and the Wi-Fi page show moves", [/function roamCard/.test(app), /function drawRadioRoam/.test(app), /id="rRoam"/.test(read("router/www/index.html")), /drawRadioRoam\(\)/.test(app)], [true, true, true, true]);
     check("ui: Settings, Devices and the Wi-Fi page offer the access point's devices", [/data-aset/.test(app), /data-apf/.test(app), /function drawRadioAps/.test(app), /'ap_setup'/.test(app) && /'ap_check'/.test(app) && /'ap_unlink'/.test(app)], [true, true, true, true]);
     check("ui: the setup dialog says what the sign-in can do", /It adds a sign-in that can only read the list of connected devices\. It cannot change settings or read Wi-Fi passwords\./.test(app), true);
     // review round: a Check before the command was run, a hiccup on this router's side, the round a Check asked for

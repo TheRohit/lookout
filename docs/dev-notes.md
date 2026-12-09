@@ -67,6 +67,7 @@ Everything is Lua 5.1 under `router/`. `lookoutd.lua` adds `<its dir>/lib/?.lua`
 | `actions.lua` | The dashboard's actions: `COMMANDS`/`KINDS` and `handlers(ctx)` (`new`) for block, unblock, kick, rename, capture, ad block, Wi-Fi rooms, features, reload: the privileged bodies (a `fw` probe, `iw station del`, tcpdump, `adblock.sh`, names/blocked/wifi files), each writing `<run>/reload`; each returns the API's answer body. |
 | `nodes.lua` | Access points the owner named (`config ap`) and the boxes of this network (`nodes[]`): `init(L, o)` (off in replay and one-shot), `reload()`, `tick(t, live)` (a background ping round, never waits), `list(t, lookouts)`, `attach(doc, nodes)` (normalize: the access points leave `devices`/`offline`), `health()` (the `aps` source: `ap_down`); checks `check_name mac_ok addr_ok lan_ok read_aps`, helpers `ping_cmd parse_ping due answer merge fmt_dur`. See "Access points". |
 | `jobs.lua` | The one job store: `store{ sys, dir, group }` -> `prepare read create save busy running claim step finish last put_secret take_secret prune`. A job records the pid running it; `running(kind)` finishes a lost (process gone) or stale job as `stopped`. Secrets go through `<dir>/private/` (0700, deleted on read). Setup (`<run>/setup`, run in the collector in setup mode, in `command-job.lua` after it) and remote access (`<run>/remote`, `remote-job.lua`) use it; the spool's results use its `prune`. |
+| `roaming.lua` | Moves between access points (Round D): `init(P, o)`, `move`, `sample`, `tick`, `moves`, `series`, `summary`; kept in `P.roam` (hist.json). See "Roaming". |
 | `aps.lua` | Stock OpenWrt access points over ubus HTTP, pure: `poll(o)` (one poll as a conversation), the radio facts document, `pick`/`owners` (a MAC several nodes claim), `probe_body`/`classify_probe`, `credentials`/`crypt_sha256`, `setup_command`/`removal_command`, `addr_ok`. See "Stock access points over ubus". |
 
 ### `lib/lookout/probes/` (read the system; no history, no JSON)
@@ -1075,9 +1076,19 @@ for its radios and stations. Plain test coverage: `tests/unit/apfeed_test.lua`.
   MAC. `L.apseen[mac]` holds the access point it was last seen on (normalize lists it from the
   neighbour table again only while that one's list is not good: `apfeed.feed_ok`); it goes
   when the device is neither listed nor in the offline list.
-- **Roams.** An owner change between two merges: in RAM only, the last 20 per device (512
-  devices), `devices[].roams` `[ts, from, to, band, signal_dbm]`; event kind `roam` ("Moved
-  from X to Y.") at most once a device every 5 min (that limit's entries go after 5 min). Round D builds on these.
+- **Roams.** An owner change between two merges, and a device gone from one node that turns up
+  on another within `REJOIN_S` (120 s: the old one stopped listing it before the new one's
+  answer came in; on the same node it reconnected, no move). Only for a device with an address
+  on this router (`mac2ip`, or `v6only` from lookoutd). Not a move: dropping off an access point
+  no longer in `st.aps` (removed in Settings; its `gone` entries go). Timed by the new claim's
+  `assoc_at` (router uptime at receipt, however old), but no earlier than the last time the old
+  node really heard it: its claim's `seen_at` if it still lists it, its last real answer for it
+  (`st.last[mac].at`, kept through a hold), or, for a rejoin, the last merge it was owned at
+  (`st.at`); roaming.lua then keeps it after the device's last move and no later than now.
+  Signal after from the merged entry, before from the last merge that owned it (kept through
+  the rejoin window). `roaming.lua` keeps them (next section). With no access point left,
+  `merge` still calls `roaming.tick` (moves age out, a pending run gets its line) and
+  `keep_nodes` drops the removed ones' counts.
 - **nodes[].** `nodes.ubus_state(ping, feed)`: the poll's state when it says more than the ping
   (`auth`, `unsupported`, `https_only`, `moved`, `invalid`, `ok`, `setup`); no HTTP answer: `down` if
   pings fail too; pings answered: `stale` while a last list is kept, else `unsupported` (its admin
@@ -1092,6 +1103,92 @@ for its radios and stations. Plain test coverage: `tests/unit/apfeed_test.lua`.
 - **Not verified on hardware**: a real access point end to end (only the test images' rpcd and
   uhttpd with synthetic hostapd/iwinfo answers), the cost of a round on a slow router, roam
   timing with real reassociations, `busy_pct` per driver.
+
+### Roaming (`roaming.lua`, Round D)
+
+What apfeed's moves become. Pure apart from `sys.date`/`sys.time`; tests: `tests/unit/roaming_test.lua`,
+and the apfeed side in `apfeed_test.lua`.
+
+- **Moves.** `P.roam.dev[mac].m`: `{ ts, from, to, band, sig_to, sig_from }` for 24 h (`KEEP_S`), at most
+  `MAX_MOVES` (50) a device, `MAX_DEVICES` (512) devices and `MAX_KEPT` (2048) in all (the oldest
+  move of any device goes first); one device's moves keep their order (a `ts` later than now is
+  now, then one earlier than the last is raised to it). `P.roam.dev[mac].n` (shipped as
+  `devices[].roams_today`) and `P.roam.nodes[id] = { i, o }` count today's moves by the move's
+  own time (a move at 23:59:55 seen after midnight is yesterday's), so a device past the caps
+  still counts every move and the device page and the Wi-Fi page show the same number.
+  `P.roam` exists only while a device has moves: a router with no access point writes the same
+  `hist.json` as before (the golden files did not move). It is saved with `hist.json` (lookoutd's
+  `ST.every(1800)` and the clean stop): no write of its own. `init` reads it back field by field:
+  moves sorted by time, a move to where it was dropped, signals outside -120..-1 dropped, counts
+  below 0 are 0, a series' lists aligned to its `len` (the first version's dense lists with 0
+  read too). In `tick`, moves older than 24 h go from the front and, while the clock is not
+  behind the day counted, moves later than now + `FUTURE_S` (300 s) from the back.
+- **Clock.** A router with no clock battery starts on an old time and NTP jumps it forward. `P.roam.day`
+  is the day counted: an earlier day is the clock being behind (counts kept, moves on that clock
+  not counted); a later one recounts today from the moves kept since its midnight (so a jump
+  forward on the same day keeps the counts; past a new midnight only the kept ones count). A
+  signal bucket at or before a series' last is dropped (the clock stepped back, or a bucket
+  stamped before the jump); a reading whose bucket is before the one being filled goes into that
+  one; only a forward gap longer than the series starts it again.
+- **Signal.** `sample(mac, node, dBm, t)` every merge for each owned device that is not held,
+  averaged per 5-min bucket per node (`STEP`); `tick` closes the buckets. A device that has moved
+  in the last 24 h has a 24-h series (`SIG_N` 288 buckets, `P.roam.dev[mac].s = { t, len, n =
+  { node = run-length list } }`), at most `SIG_DEVICES` (64; the one whose last move is oldest
+  gives its series up); others keep 2 h (`PRE_N`) in RAM only (`state.pre`), which becomes the
+  24-h one at the first move, so where it came from shows. Run-length lists: a negative number is
+  a bucket's reading, a positive one that many buckets with no reading on that node; buckets no
+  node has a reading in are cut from the head, and a list with no reading left goes; at most 10
+  nodes. The document ships the same lists (`roam_sig`, with `len`); model.js decodes them.
+- **Logs.** A move followed by another within `BOUNCE_S` (60 s, on the moves' own times) is part
+  of one run; a run settles (one line) 60 s after its last move was seen. One move: "Moved from X
+  to Y · 5 GHz, -61 dBm."; a run back where it began: "Switched between X and Y N times in T, then
+  stayed on X."; elsewhere: "Moved from X to Z after switching N times in T · ...". A run still
+  going `RUN_MAX_S` (600 s) after it began is logged then as "Switched between X and Y N times in
+  T and is still switching." and the next move starts another. At most `EVENTS_HOUR` (6) lines a
+  device an hour from its first; the 7th run gets "Keeps moving between access points: its moves
+  are not logged for the rest of this hour.", it and later runs are counted, and when the hour is
+  over "Moved N more times in the last hour; on X now." (`tick` checks the hours before it
+  settles runs, and a run settled by a move under an hour that is over says the count first:
+  never lost). Runs and limits are RAM only (a restart forgets a run not yet logged).
+- **Document.** `devices[].roams` (the moves), `roams_today`, and `roam_sig` (`series`: `{ step, t,
+  len, nodes = { { id, v } } }`, `"self"` first) on every device with moves, offline and wired ones
+  too (normalize `roam_of`); `roaming` (`summary(t, nodes)`: since the counted day's midnight,
+  total, in/out per node with zeros for each node listed now, `top` = at least `TOP_MIN` (3) moves
+  today, at most 5, the two nodes it moved between most, `similar` when most moves with both
+  signals known had them within `CLOSE_DB` (6 dB)). `apfeed.roaming` gives it only while an
+  access point is connected; its nodes are this router and every access point set up to share
+  its devices.
+- **Size and cost** (measured in `roaming_test.lua`, OpenWrt 25.12 image on an M-series Mac):
+  one merge with 512 devices (a sample each, then `tick`) takes about 0.6 ms of CPU. A move is
+  about 49 bytes of JSON; a 24-h series on one node with a reading every bucket about 1.2 KB. At
+  the caps (2048 moves, 64 series on two nodes) `P.roam` is 206 KB; `hist.json` is written every
+  30 min (48 a day), so that worst case adds about 9.9 MB a day to the 25 MB write budget
+  (`store.every` doubles the intervals past it). A home with 10 devices moving 10 times a day
+  adds about 20 KB (about 1 MB a day). `dev/flash-writes.lua` measures it on a router.
+- **Dashboard.** Device page: the Last 24 hours chart draws the signal on each node as its own
+  line over the time `roam_sig` covers (one colour per node on every device, never the activity
+  line's blue: `ROAM_PAL` over `--cat-1..10` (views.css, `.nv,#v-clients`), this box then the
+  access points in Settings order; a node no longer listed takes a colour no listed one has, else
+  `--cat-o`), the older readings as the one green line; scaled to the readings (-110 to -20 dBm at
+  most) with labelled 10 or 20 dB lines; a gap is a bucket with no reading; a lone reading is a
+  dot. The Roaming card (`roamCard`, any device with moves in the last 24 h, Wi-Fi now or not):
+  today's count (`roams_today`) and nodes, the similar-signal hint from `roaming.top`, the runs
+  of the last 24 h (`LOOKOUT_MODEL.roamRuns`, the router's grouping and cut) newest first, 6 then
+  "Show all N"; Connectivity logs leave out roam lines of the last 24 h while it shows (one place
+  for moves, one signal chart: folding the per-node lines into the existing chart beat a second
+  chart of the same signal). Event text keeps a number and its unit together (`unitNb`). Wi-Fi
+  page: `drawRadioRoam` (`#rRoam`), in/out per node and the top movers, a sentence when nothing
+  moved. Logs: roam lines stay under "Joins and leaves". Devices list: no "Roams a lot" filter.
+- **Mock.** `python3 dev/mock.py --aps=3 --ubus --roams`: a phone through the house (6 moves), a
+  tablet switching between two access points in runs (similar signal; 60 moves today, 50 kept, the
+  first run cut while still switching, 9 runs), a laptop that came off an access point removed
+  since and moved once, an offline device with one move and one reading; with `--empty` the
+  card's empty state. The mock writes the Logs lines itself (`roam_text`, word for word);
+  `tests/fixtures/roam-lines.json` holds cases that `roaming_test.lua` checks `roaming.text`
+  against and `dev/check-schema.py` checks the mock against. `dev/test-browser.sh` checks the
+  device page on it.
+- **Not verified on hardware**: real reassociation timing against `REJOIN_S` and the 60 s runs, how
+  often a real ping-ponger moves, signal readings of an access point polled once a minute.
 
 ### Access points (`nodes.lua`, round B of several nodes)
 
@@ -1950,6 +2047,7 @@ router").
 | `turso_test.lua` | Layout 2: `plan`, `batch`, `convert_stmt`, the queue's layout 1/2 output; against `dev/libsql-standin.py` (skipped without it): `lookout sync test|upgrade` migration, rollback, consent, empty database, queued batches. |
 | `peers_test.lua` | Other lookouts: `check_hello`/`parse_hello` accept and refuse, the 512-byte datagrams, `lan_segments` (never guest, VPN, another zone or the WAN), remember/forget/evict, a simulated LAN of fake sockets (a router and an access point find each other; nothing sent or heard on a guest network; forged senders, wrong and old nonces, floods), the HTTP fallback's back-off, `ask_cmd`, `option discovery '0'`, `node_id`, `op=hello` through `api.lua` as CGI, and `hello-ask.lua` against a real socket (redirect, long answer, silent server); one id at two addresses, invisible and reordering characters, the Host check, one spelling of an address, pending asks that never answer, the two rate budgets, a new ifindex and a failed send, the clock set back, this node's own id heard elsewhere; a quiet peer kept beside a new address with its id, answers to live peers past the 5 s gate, retries, a full list (confirmed first, `more`), forged announcement trickles against the waiting pool and the known-device reserve, the name rules (with `tests/lib/peer-names.json`), the untied-socket log line, `peers.json` read/write, the `peer_confirm` action and its requests (one writer: a stamp and a confirm in one cycle both kept), one stamp write a day for all, expiry by running time (a 31-day clock step at boot keeps every confirmation), `missing()`, the turned-away table replacing its oldest, and a crowd of 90 answering addresses against a new box. `httpd_test.lua` runs `op=hello` behind a tcpsvd-like listener (no `TCPREMOTEIP`). |
 | `aps_test.lua` | Stock access points (`aps.lua`): a poll as a conversation with a simulated uhttpd + rpcd serving `tests/fixtures/aps/` (first poll, steady poll, expired session, wrong password, ACL gone, an interface gone and back, a missing hostapd object, no iwinfo plugin), the error map, `http_response`, the probe, field checks and caps, MLO, `pick`/`owners`, `addr_ok`, `crypt_sha256` vectors, credentials, the setup and removal commands. |
+| `roaming_test.lua` | Moves between access points (`roaming.lua`): what a move keeps and its order, the caps (50 a device, 512 devices, 2048 in all) and the 24-h pruning, one line per run of moves (back and forth, ending elsewhere, three nodes, a run cut while still switching), the hourly limit and its closing and count lines (a run settling as the hour ends, a move settling one under an hour that is over), the signal buckets (run-length lists, gaps, one bucket, the short series becoming the 24-h one, 24 h, a node with nothing left, 64 devices), today's counts by the move's own time and the top movers, a removed node's counts, a reboot on an old clock and the NTP jump, the clock stepping back 3 s, hist.json read back sorted and checked (unsorted and future times, counts below 0, signals out of range, the first version's lists), the round trip through `history.load` and the collector's save, the Logs lines against `tests/fixtures/roam-lines.json`, and the cost of a 512-device merge and hist.json's bytes at the caps (printed). `apfeed_test.lua` has who moved: newest association and its time (an old one, no earlier than the old node last heard it), the rejoin window, reconnects, first sightings, poll skew within JITTER, a stopped access point's devices held, devices with no address, an access point removed, no access point left. |
 | `ap_poll_test.lua` | `ap-poll.lua` against the image's real ubusd, rpcd and uhttpd (container only, root; fake objects from `tests/lib/fake-ap.uc`, standalone in 25.12, inside rpcd in 24.10): setup command pasted twice, sign-in with the `$5$` hash, read-only ACL, poll and session reuse, session expiry, wrong password, a password file others can read, an address that moved, 404, 307, refused, the unsigned list, the removal command. Against small Lua servers: an answer over 512 KB, a silent server, several APs within the deadline, bad job entries. About 15 s. |
 
 Package build and install tests are outside `tests/run.lua` (they need the SDK images and procd): `dev/build-packages.sh` then `dev/smoke-packages.sh --tarball`. The tarball smoke runs twice per image, the second time (`smoke-tarball.sh <tgz> airtel-path`) with every lookout script on the Airtel-like PATH: no uhttpd, so it takes the tcpsvd + `httpd.lua` path, with `dev/openwrt-test/tcpsvd-shim.lua` standing in for busybox tcpsvd (the images lack it). Without packages built, run the tarball half by hand: `./build.sh generic-tarball`, then `docker run --rm --init -v "$PWD":/src:ro lookout-test:25.12.6 sh /src/dev/openwrt-test/smoke-tarball.sh /src/dist/lookout.tgz airtel-path`.

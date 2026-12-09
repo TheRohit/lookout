@@ -13,7 +13,6 @@
   --track:#EEF0F3; --dot-idle:#E9EBEF;
   --ok:var(--green); --slow:#E8A317; --drop:var(--red); --off:#B3B9C2;
   --pin:var(--blue); --pin-soft:#BFD8FA;
-  --cat-1:#257de0; --cat-2:#f47230; --cat-3:#00b894; --cat-4:#f2a600; --cat-5:#ee7fac; --cat-o:#B9BEC7;
   --seq-1:#D3E5FD; --seq-2:#9CC5FA; --seq-3:#4F96F2; --seq-4:#1767D6;
   --tip-bg:#1D1F23; --tip-t:#fff;
   --s1:4px; --s2:8px; --s3:12px; --s4:16px; --s5:20px; --s6:24px; --s8:32px; --s10:40px;
@@ -29,10 +28,15 @@
   --track:#26282D; --dot-idle:#26282D;
   --ok:var(--green); --slow:#F2B33D; --drop:var(--red); --off:#5A6069;
   --pin:var(--blue); --pin-soft:#22416E;
-  --cat-1:#338ced; --cat-2:#e76624; --cat-3:#00a888; --cat-4:#d28e05; --cat-5:#e24d8b; --cat-o:#5D636C;
   --seq-1:#1D2C44; --seq-2:#22477F; --seq-3:#2F72D6; --seq-4:#63A6FF;
   --tip-bg:#E8E9EB; --tip-t:#121315;
 }
+/* categories, validated order: the newer pages, and the device page (its signal on each access point). 6 to 10 only
+   where one chart needs more than five (an access point each) */
+.nv,#v-clients{--cat-1:#257de0; --cat-2:#f47230; --cat-3:#00b894; --cat-4:#f2a600; --cat-5:#ee7fac; --cat-o:#B9BEC7;
+  --cat-6:#8c6d4f; --cat-7:#6f63c9; --cat-8:#d6404a; --cat-9:#1fa2c4; --cat-10:#7d8f1f}
+:root[data-theme="dark"] .nv,:root[data-theme="dark"] #v-clients{--cat-1:#338ced; --cat-2:#e76624; --cat-3:#00a888; --cat-4:#d28e05; --cat-5:#e24d8b; --cat-o:#5D636C;
+  --cat-6:#b38f6e; --cat-7:#9a90e6; --cat-8:#ef6b72; --cat-9:#4cc4e0; --cat-10:#a6b83f}
 
 /* ---------- shell ---------- */
 .view.nv{padding:0; background:var(--page); min-height:100%} .view.nv.on{display:block}

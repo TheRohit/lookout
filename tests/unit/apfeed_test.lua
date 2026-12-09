@@ -321,37 +321,164 @@ T.test("apfeed: a WDS station is the access point's uplink, never a device", fun
   os.execute("rm -rf " .. R.tmp)
 end)
 
-T.test("apfeed: one owner a device (newest association); a move between merges is a roam, kept and logged once", function()
+T.test("apfeed: one owner a device (newest association); a move between merges is a roam, timed by its association, logged when it settles", function()
+  local R = rig()
+  local F = R.F
+  local IP = { [PHONE] = "10.0.0.77" }
+  have(F, ID, "Upstairs", doc({ up = 100, stations = {} }))
+  local mine = { [PHONE] = { ifname = "wlan0", band = "5", signal = -70, connected_s = 500, inactive_ms = 100 } }
+  local out = F.merge(100, mine, { now = 1000, mac2ip = IP })
+  T.eq(out[PHONE], mine[PHONE]); T.eq(#R.events, 0); T.eq(F.roams(PHONE), nil, "a first sighting is not a move")
+  -- it associates with the access point (and the router still lists it for a moment)
+  have(F, ID, "Upstairs", doc({ up = 110, stations = { [PHONE] = sta({ assoc_at = 105, seen_at = 110, signal = -55 }) } }))
+  mine[PHONE].connected_s, mine[PHONE].inactive_ms = 510, 9000
+  out = F.merge(110, mine, { now = 1010, mac2ip = IP })
+  T.eq(out[PHONE].node, ID, "the newest association wins")
+  T.same(F.roams(PHONE), { { 1005, "self", ID, "5", -55, -70 } }, "when it associated (5 s before this merge), band, signal after and before")
+  T.eq(#R.events, 0, "not logged before it settles")
+  F.merge(170, mine, { now = 1070, mac2ip = IP })
+  T.same(R.events, { { PHONE, "roam", "Moved from this router to Upstairs · 5 GHz, -55 dBm." } })
+  T.eq(F.roams(TV), nil)
+  -- there and back within a minute: kept, one line when it settles
+  R.events = {}
+  have(F, ID, "Upstairs", doc({ up = 180, stations = {} }))
+  mine[PHONE].connected_s, mine[PHONE].inactive_ms = 5, 10
+  F.merge(180, mine, { now = 1080, mac2ip = IP })
+  have(F, ID, "Upstairs", doc({ up = 200, stations = { [PHONE] = sta({ assoc_at = 198, seen_at = 200, signal = -60 }) } }))
+  mine[PHONE].inactive_ms = 15000
+  F.merge(200, mine, { now = 1100, mac2ip = IP })
+  T.eq(#F.roams(PHONE), 3); T.eq(#R.events, 0)
+  F.merge(300, {}, { now = 1200, mac2ip = IP })
+  T.same(R.events, { { PHONE, "roam", "Switched between Upstairs and this router 2 times in 23 s, then stayed on Upstairs." } })
+  os.execute("rm -rf " .. R.tmp)
+end)
+
+T.test("apfeed: gone from one node and on another within REJOIN_S is a move; back on the same one is not", function()
+  local R = rig()
+  local F = R.F
+  local IP = { [PHONE] = "10.0.0.77" }
+  have(F, ID, "Upstairs", doc({ up = 100, stations = {} }))
+  local mine = { [PHONE] = { ifname = "wlan0", band = "5", signal = -70, connected_s = 500, inactive_ms = 100 } }
+  F.merge(100, mine, { now = 1000, mac2ip = IP })
+  -- it leaves this router's radio; the access point's next answer lists it 8 s later
+  F.merge(102, {}, { now = 1002, mac2ip = IP })
+  F.merge(104, {}, { now = 1004, mac2ip = IP })
+  have(F, ID, "Upstairs", doc({ up = 110, stations = { [PHONE] = sta({ assoc_at = 103, seen_at = 110, signal = -57 }) } }))
+  F.merge(110, {}, { now = 1010, mac2ip = IP })
+  T.same(F.roams(PHONE), { { 1003, "self", ID, "5", -57, -70 } })
+  -- it drops off the access point and comes back to it: a reconnection
+  have(F, ID, "Upstairs", doc({ up = 120, stations = {} }))
+  F.merge(120, {}, { now = 1020, mac2ip = IP })
+  have(F, ID, "Upstairs", doc({ up = 130, stations = { [PHONE] = sta({ assoc_at = 128, seen_at = 130 }) } }))
+  F.merge(130, {}, { now = 1030, mac2ip = IP })
+  T.eq(#F.roams(PHONE), 1, "the same node: not a move")
+  -- gone longer than REJOIN_S, then on this router: a new sighting
+  have(F, ID, "Upstairs", doc({ up = 140, stations = {} }))
+  F.merge(140, {}, { now = 1040, mac2ip = IP })
+  F.merge(140 + F.REJOIN_S + 1, {}, { now = 1041 + F.REJOIN_S, mac2ip = IP })
+  F.merge(142 + F.REJOIN_S, mine, { now = 1042 + F.REJOIN_S, mac2ip = IP })
+  T.eq(#F.roams(PHONE), 1)
+  os.execute("rm -rf " .. R.tmp)
+end)
+
+T.test("apfeed: with no access point connected any more, a pending move is still logged and the moves still age out", function()
+  local R = rig()
+  local F = R.F
+  local IP = { [PHONE] = "10.0.0.77" }
+  have(F, ID, "Upstairs", doc({ up = 100, stations = {} }))
+  local mine = { [PHONE] = { ifname = "wlan0", band = "5", signal = -70, connected_s = 500, inactive_ms = 100 } }
+  F.merge(100, mine, { now = 1000, mac2ip = IP })
+  have(F, ID, "Upstairs", doc({ up = 110, stations = { [PHONE] = sta({ assoc_at = 109, seen_at = 110, signal = -55 }) } }))
+  F.merge(110, {}, { now = 1010, mac2ip = IP })
+  T.eq(#F.roams(PHONE), 1); T.eq(#R.events, 0)
+  -- the access point is removed in Settings: no access point left
+  F.state.aps[ID] = nil
+  F.merge(180, mine, { now = 1080, mac2ip = IP })
+  T.same(R.events, { { PHONE, "roam", "Moved from this router to an access point · 5 GHz, -55 dBm." } }, "the run settles anyway")
+  F.merge(200, mine, { now = 1009 + 86400 + 2, mac2ip = IP })
+  T.eq(F.roams(PHONE), nil, "24 h later: gone")
+  os.execute("rm -rf " .. R.tmp)
+end)
+
+T.test("apfeed: an access point removed in Settings: dropping off it is no move, and its counts leave the Wi-Fi page", function()
+  local R = rig()
+  local F = R.F
+  local IP = { [PHONE] = "10.0.0.77", [LAPTOP] = "10.0.0.78" }
+  have(F, ID, "Upstairs", doc({ up = 100, stations = {} })); have(F, ID2, "Den", doc({ id = ID2, up = 100, stations = {} }))
+  local mine = { [PHONE] = { ifname = "wlan0", band = "5", signal = -70, connected_s = 500, inactive_ms = 100 } }
+  F.merge(100, mine, { now = 1000, mac2ip = IP })
+  have(F, ID, "Upstairs", doc({ up = 110, stations = { [PHONE] = sta({ assoc_at = 109, seen_at = 110 }) } }))
+  F.merge(110, {}, { now = 1010, mac2ip = IP })
+  T.eq(#F.roams(PHONE), 1)
+  T.ok((function() for _, n in ipairs(F.roaming(1010).nodes) do if n.id == ID then return true end end end)(), "Upstairs counted")
+  -- Upstairs is removed; a minute later the phone is on this router's radio
+  F.state.aps[ID] = nil
+  F.merge(120, {}, { now = 1020, mac2ip = IP })
+  mine[PHONE].connected_s = 5
+  F.merge(170, mine, { now = 1070, mac2ip = IP })
+  T.eq(#F.roams(PHONE), 1, "not a move from an access point that is gone")
+  for _, n in ipairs(F.roaming(1070).nodes) do T.ok(n.id ~= ID, "Upstairs's counts are gone") end
+  os.execute("rm -rf " .. R.tmp)
+end)
+
+T.test("apfeed: a move whose association is older than a few minutes keeps that time, no earlier than the old node last heard it", function()
+  local R = rig()
+  local F = R.F
+  local IP = { [PHONE] = "10.0.0.77" }
+  have(F, ID, "Upstairs", doc({ up = 100, stations = {} }))
+  F.merge(100, { [PHONE] = { ifname = "wlan0", band = "5", signal = -70, connected_s = 50, inactive_ms = 100 } }, { now = 1000, mac2ip = IP })
+  -- the access point's first answer in a while: associated 650 s ago; this router last heard it 300 s ago
+  have(F, ID, "Upstairs", doc({ up = 800, stations = { [PHONE] = sta({ assoc_at = 150, seen_at = 799 }) } }))
+  F.merge(800, { [PHONE] = { ifname = "wlan0", band = "5", signal = -80, connected_s = 750, inactive_ms = 300000 } }, { now = 1700, mac2ip = IP })
+  T.eq(F.roams(PHONE)[1][1], 1700 - 300, "not stamped 'just moved'")
+  -- with nothing heard on the old one since: the association's own time
+  local R2 = rig()
+  local F2 = R2.F
+  have(F2, ID, "Upstairs", doc({ up = 100, stations = {} }))
+  F2.merge(100, { [PHONE] = { ifname = "wlan0", band = "5", signal = -70, connected_s = 50, inactive_ms = 100 } }, { now = 1000, mac2ip = IP })
+  have(F2, ID, "Upstairs", doc({ up = 800, stations = { [PHONE] = sta({ assoc_at = 150, seen_at = 799 }) } }))
+  F2.merge(800, {}, { now = 1700, mac2ip = IP })
+  T.eq(F2.roams(PHONE)[1][1], 1700 - 650, "the association's own time")
+  os.execute("rm -rf " .. R.tmp .. " " .. R2.tmp)
+end)
+
+T.test("apfeed: a device with no address on this router gets no moves or signal; one on the router's radios does", function()
   local R = rig()
   local F = R.F
   have(F, ID, "Upstairs", doc({ up = 100, stations = {} }))
   local mine = { [PHONE] = { ifname = "wlan0", band = "5", signal = -70, connected_s = 500, inactive_ms = 100 } }
-  local out = F.merge(100, mine, { now = 1000 })
-  T.eq(out[PHONE], mine[PHONE]); T.eq(#R.events, 0)
-  -- it associates with the access point (and the router still lists it for a moment)
-  have(F, ID, "Upstairs", doc({ up = 110, stations = { [PHONE] = sta({ assoc_at = 105, seen_at = 110, signal = -55 }) } }))
-  mine[PHONE].connected_s, mine[PHONE].inactive_ms = 510, 9000
-  out = F.merge(110, mine, { now = 1010 })
-  T.eq(out[PHONE].node, ID, "the newest association wins")
-  T.same(F.roams(PHONE), { { 1010, "self", ID, "5", -55 } })
-  T.same(R.events, { { PHONE, "roam", "Moved from this router to Upstairs." } })
-  -- back, and again within 5 min: kept, logged once
+  F.merge(100, mine, { now = 1000 })
+  have(F, ID, "Upstairs", doc({ up = 110, stations = { [PHONE] = sta({ assoc_at = 109, seen_at = 110 }) } }))
+  F.merge(110, {}, { now = 1010 })
+  T.eq(F.roams(PHONE), nil, "an access point could list any MAC")
+  -- with an IPv6 address only, it counts
   have(F, ID, "Upstairs", doc({ up = 120, stations = {} }))
-  mine[PHONE].connected_s, mine[PHONE].inactive_ms = 5, 10
-  out = F.merge(120, mine, { now = 1020 })
-  T.eq(out[PHONE], mine[PHONE]); T.eq(#F.roams(PHONE), 2); T.eq(#R.events, 1, "at most one roam event a device every 5 min")
-  T.eq(F.roams(TV), nil)
-  -- at most 20 kept
-  for i = 1, 30 do
-    have(F, ID, "Upstairs", doc({ up = 200 + i * 10, stations = i % 2 == 1 and { [PHONE] = sta({ assoc_at = 200 + i * 10 }) } or {} }))
-    mine[PHONE].connected_s = i % 2 == 1 and 1000 or 0
-    F.merge(200 + i * 10, mine, { now = 2000 + i * 10 })
-  end
-  T.eq(#F.roams(PHONE), F.MAX_ROAMS)
+  F.merge(120, mine, { now = 1020 })
+  have(F, ID, "Upstairs", doc({ up = 130, stations = { [PHONE] = sta({ assoc_at = 129, seen_at = 130 }) } }))
+  F.merge(130, {}, { now = 1030, v6only = { [PHONE] = PHONE } })
+  T.eq(#F.roams(PHONE), 1)
   os.execute("rm -rf " .. R.tmp)
 end)
 
-T.test("apfeed: at most 512 access-point stations are taken in all; old roam limits are let go", function()
+T.test("apfeed: poll skew is no move: two answers of different ages that both list a device associated within JITTER keep its owner", function()
+  local R = rig()
+  local F = R.F
+  local IP = { [PHONE] = "10.0.0.77" }
+  have(F, ID, "Upstairs", doc({ up = 100, stations = {} }))
+  local mine = { [PHONE] = { ifname = "wlan0", band = "5", signal = -62, connected_s = 50, inactive_ms = 100 } }
+  F.merge(100, mine, { now = 1000, mac2ip = IP })
+  -- the access point's answer (8 s old by now) lists it too, associated 2 s apart (rounding on both sides), heard earlier
+  for i = 1, 10 do
+    have(F, ID, "Upstairs", doc({ up = 100 + i * 10 - 8, stations = { [PHONE] = sta({ assoc_at = 52, seen_at = 100 + i * 10 - 9 }) } }))
+    mine[PHONE].connected_s, mine[PHONE].inactive_ms = 50 + i * 10, 300
+    local out = F.merge(100 + i * 10, mine, { now = 1000 + i * 10, mac2ip = IP })
+    T.eq(out[PHONE], mine[PHONE])
+  end
+  T.eq(F.roams(PHONE), nil); F.merge(300, mine, { now = 1300, mac2ip = IP }); T.eq(#R.events, 0)
+  os.execute("rm -rf " .. R.tmp)
+end)
+
+T.test("apfeed: at most 512 access-point stations are taken in all", function()
   local R = rig()
   local F = R.F
   local function many(base, k) local s = {}; for i = 1, k do s[string.format("02:%02x:00:00:%02x:%02x", base, math.floor(i / 256), i % 256)] = sta() end; return s end
@@ -361,9 +488,6 @@ T.test("apfeed: at most 512 access-point stations are taken in all; old roam lim
   local n = 0
   for _, s in pairs(out) do if s.node then n = n + 1 end end
   T.eq(n, F.MAX_STATIONS); T.ok(out[PHONE], "this router's own are never cut")
-  F.state.roam_ev[TV], F.state.roam_ev[LAPTOP] = 1000 - F.ROAM_EVENT_S, 1000 - 10
-  F.merge(100, {}, { now = 1000 })
-  T.eq(F.state.roam_ev[TV], nil, "older than ROAM_EVENT_S: limits nothing"); T.eq(F.state.roam_ev[LAPTOP], 990)
   os.execute("rm -rf " .. R.tmp)
 end)
 
@@ -396,13 +520,17 @@ end)
 T.test("apfeed: a stopped access point's devices stay put for aps.GRACE (no roam), with the age of the last answer", function()
   local R = rig()
   local F = R.F
+  local IP = { [PHONE] = "10.0.0.77" }
   have(F, ID, "Upstairs", doc({ up = 100, stations = { [PHONE] = sta({ assoc_at = 50, seen_at = 100 }) } }))
-  F.merge(100, {}, { now = 1000 })
+  F.merge(100, {}, { now = 1000, mac2ip = IP })
   -- no answer: the poll carries the last good stations (aps.carry)
   local d = A.carry({ v = 1, id = ID, state = "down", up = 160, t = os.time() }, doc({ up = 100, stations = { [PHONE] = sta({ assoc_at = 50, seen_at = 100 }) } }))
   have(F, ID, "Upstairs", d)
-  local out = F.merge(160, {}, { now = 1060 })
+  -- (and this router's radio still has a stale entry for it, from before it moved)
+  local out = F.merge(160, { [PHONE] = { ifname = "wlan0", signal = -80, connected_s = 3000, inactive_ms = 90000 } }, { now = 1060, mac2ip = IP })
   T.eq(out[PHONE].node, ID); T.eq(out[PHONE].age_s, 60, "as old as the last good answer"); T.eq(#R.events, 0)
+  F.merge(230, {}, { now = 1130, mac2ip = IP })
+  T.eq(F.roams(PHONE), nil, "held while its access point is down: not a move"); T.eq(#R.events, 0)
   T.eq(F.node(ID, 1060).state, "stale")
   os.execute("rm -rf " .. R.tmp)
 end)
@@ -623,12 +751,15 @@ T.test("normalize: another access point's station has link.node, age, the rate s
   local F = fresh("lookout.apfeed")
   local tmp = T.tmpdir()
   F.init({ cfg = { run_dir = tmp, base = tmp } }, { on = true, run = tmp, base = tmp, exec = function() end, mono = function() return 100 end, event = function() end })
-  F.state.roams[PHONE] = { { 900, "self", ID, "5", -55 } }
+  local RM = require "lookout.roaming"
+  RM.move(PHONE, 900, "self", ID, { band = "5", sig_to = -55 }, 900)
+  RM.sample(PHONE, ID, -55, 900); RM.tick(1200)
   local L = { cfg = {}, ip6 = {}, rad = {}, lans = {} }
   local base = { mac = PHONE, ip = "10.0.0.77", ifname = "phy1-ap0", radio = ID .. ":phy1", band = "5", channel = 44, sig = -58, retry = 2.5, down = 1000, up = 10, using = {} }
   local function dev(o) local d = {}; for k, v in pairs(base) do d[k] = v end; for k, v in pairs(o or {}) do d[k] = v end; return N.wifi_device(L, d, false) end
   local mine = dev()
   T.eq(mine.link.node, nil, "this router's own: no node"); T.eq(mine.rate_src, "station"); T.same(mine.roams, { { 900, "self", ID, "5", -55 } })
+  T.same(mine.roam_sig, { step = 300, t = 900, len = 1, nodes = { { id = ID, v = { -55 } } } }, "its signal on each node it was on"); T.eq(mine.roams_today, 1)
   local e = dev({ node = ID, age_s = 3, rsrc = "flows" })
   T.eq(e.link.node, ID); T.eq(e.link.age_s, 3); T.eq(e.link.radio, ID .. ":phy1"); T.eq(e.rate_src, "flows"); T.eq(e.down_bps, 1000); T.eq(e.link.retry_pct, 2.5)
   e = dev({ node = ID, age_s = 600, held = true, sig = nil })

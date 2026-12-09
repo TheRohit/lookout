@@ -51,6 +51,11 @@ plus synthetic history, DNS stats, events and flows.
                      (auth), the fourth answering over HTTPS only, the fifth and on not set up yet (Show which
                      devices are on it: op=ap_setup, ap_check, ap_unlink work), and the last of 2 and more,
                      not answering, keeps its devices as "link unknown". --aps=6 --ubus shows every case
+    --roams          with --aps and --ubus: devices that moved between this router and the access points today
+                     (lib/lookout/roaming.lua): a phone that moved a few times, a tablet that keeps switching
+                     between two access points with about the same signal, a laptop that moved once; their
+                     moves (devices[].roams), signal per access point (roam_sig), Logs lines and the Wi-Fi
+                     page's counts (roaming). Without it, one move an hour ago
     --no-discovery   finding other lookouts is switched off (option discovery '0'): no list in the document
     --empty          a brand-new install: no devices, history, events or insights yet (Channels: no neighbours)
     --radar=N        Channels: radar hits on 5 GHz this week (default 1; 0: back at the set 160 MHz)
@@ -79,7 +84,7 @@ HERE = os.path.dirname(os.path.abspath(__file__))
 WWW = os.path.join(HERE, '..', 'router', 'www')
 KEY = 'devkey'
 FX = json.load(open(os.path.join(HERE, 'fixture.json')))
-SWITCHES = ['ubus', 'no-wifi', 'wired-only', 'no-dns', 'no-flows', 'no-flow-bytes', 'no-adblock', 'adguard', 'no-block', 'no-capture', 'no-geo', 'remote', 'sites', 'health', 'sync', 'empty', 'queue', 'ap', 'read-only-channels', 'unread-busy', 'no-discovery', 'same-id', 'vlans']
+SWITCHES = ['ubus', 'no-wifi', 'wired-only', 'no-dns', 'no-flows', 'no-flow-bytes', 'no-adblock', 'adguard', 'no-block', 'no-capture', 'no-geo', 'remote', 'sites', 'health', 'sync', 'empty', 'queue', 'ap', 'read-only-channels', 'unread-busy', 'no-discovery', 'same-id', 'vlans', 'roams']
 OPT = {'device': 'airtel'}
 def configure(argv):
     """Set the switches (a list like ['--device', 'generic', '--no-dns']); returns the port, if one was given."""
@@ -570,8 +575,6 @@ def ubus_devices(s):
                             inactive_ms=200 + j * 310, connected_s=3600 + j * 911, standard='ax' if band == '5' else 'n', age_s=int(t - x['polled']) % 10)
             else: link.update(held=True, age_s=int(t - (T0 - 1500)))
             d['link'] = link; d['rate_src'] = 'flows'; d.pop('sig_hist', None)
-            if m == 'd6:54:af:4d:fa:d7' and x['ubus'] == 'ok':   # it moved here from this router an hour ago
-                d['roams'] = [[int(T0 - 3600), 'self', x['id'], '5', -64]]
     for r in s['radios']:   # this router's own stations, less the ones the access points now hold
         if r.get('node'): continue
         for b in r['bss']:
@@ -636,13 +639,138 @@ def nodes(s):
                             'fix': 'Check that it has power and is still connected to the network.' if len(down) == 1 else 'Check that they have power and are still connected to the network.', 'action': None})
     if len(APS) >= 2 and not OPT.get('empty'):
         x = APS[0]; s['events'] = sorted(s['events'] + [[int(T0 - 7200), 'router', 'ap', 'Access point %s is back after 3 min.' % x['name']]])
-    if any(x.get('ubus') == 'ok' for x in APS) and not OPT.get('empty'):   # apfeed.lua: a device that moved between access points
-        s['events'] = sorted(s['events'] + [[int(T0 - 3600), 'router', 'roam', 'iPhone moved from %s to %s.' % (out[0]['name'], next(x['name'] for x in APS if x.get('ubus') == 'ok'))]])
     def names_(l): return l[0] if len(l) == 1 else ', '.join(l[:-1]) + ' and ' + l[-1] if len(l) <= 3 else '%d access points' % len(l)
     l = sorted(x['name'] for x in APS if x.get('ubus') in ('auth', 'unsupported', 'https_only'))   # apfeed.health: one item
     if l: s['health'].append({'id': 'ap_feed', 'level': 'warn', 'since': int(T0 - 900),
                               'text': '%s stopped sharing which devices %s' % (names_(l), 'are on it.' if len(l) == 1 else 'are on them.'),
                               'fix': 'Settings › Access points says what each one needs: often the setup command run again after a firmware upgrade.', 'action': None})
+def roam_plan():
+    """--roams (or the one move without it): [(mac, [(ago_s, from, to, band, sig_to, sig_from)])], the nodes by place
+    (0 this router, 1 the first connected access point, 2 the second, -1 one removed since). Times are seconds before T0,
+    all after midnight."""
+    if not OPT.get('roams'):
+        return [('d6:54:af:4d:fa:d7', [(3600, 0, 1, '5', -64, -77)])]
+    # a phone: through the house a few times today, on the first access point now
+    phone = [(6 * 3600, 0, 1, '5', -61, -78), (5 * 3600 + 900, 1, 0, '5', -58, -79), (3 * 3600, 0, 2, '2.4', -66, -80),
+             (3 * 3600 - 1500, 2, 1, '5', -60, -76), (40 * 60, 1, 0, '5', -57, -77), (12 * 60, 0, 1, '5', -64, -77)]
+    # a tablet between the two access points with about the same signal: runs of switches, the first one so long the
+    # router logs it while it is still going (RUN_MAX_S); more moves today than the 50 kept, 9 runs in those
+    tab, t = [], 6 * 3600
+    for run in range(8):
+        for k in range(36 if run == 0 else 4 if run % 2 == 0 else 3):
+            a, b = (1, 2) if (len(tab) % 2 == 0) else (2, 1)
+            tab.append((t, a, b, '5', -69 - (k % 2), -70 + (k % 3))); t -= 30 if run == 0 else 25
+        t -= 2400
+    # a laptop that came off an access point removed since, then moved once
+    laptop = [(3 * 3600, -1, 0, '5', -70, -75), (2 * 3600, 0, 2, '5', -59, -74)]
+    # offline now: it moved once before it left (one signal reading after)
+    gone = [(2 * 3600, 1, 0, '5', -66, -71)]
+    return [('d6:54:af:4d:fa:d7', phone), ('9a:31:c2:5e:10:02', tab), ('62:be:31:20:1e:69', laptop), ('f8:ab:05:17:44:94', gone)]
+# lib/lookout/roaming.lua's Logs lines, word for word (text, span, detail, list_names); tests/fixtures/roam-lines.json
+# holds cases both are checked against (roaming_test.lua and dev/check-schema.py)
+def roam_span(s):
+    s = max(0, int(s + 0.5))
+    return '%d s' % s if s < 90 else '%d min' % int(s / 60 + 0.5)
+def roam_detail(band, sig):
+    l = ([band + ' GHz'] if band else []) + (['%d dBm' % sig] if sig is not None else [])
+    return (' · ' + ', '.join(l)) if l else ''
+def roam_names(ids, nm):
+    l = [nm(i) for i in ids]
+    return ' and '.join(l) if len(l) <= 2 else ', '.join(l[:-1]) + ' and ' + l[-1]
+def roam_text(p, cut, nm):
+    """p = {from, to, n, ts, last, band, sig, nodes}; nm(id) -> name"""
+    if p['n'] == 1: return 'Moved from %s to %s%s.' % (nm(p['from']), nm(p['to']), roam_detail(p.get('band'), p.get('sig')))
+    took = roam_span(p['last'] - p['ts'])
+    if cut: return 'Switched between %s %d times in %s and is still switching.' % (roam_names(p['nodes'], nm), p['n'], took)
+    if p['to'] == p['from']: return 'Switched between %s %d times in %s, then stayed on %s.' % (roam_names(p['nodes'], nm), p['n'], took, nm(p['to']))
+    return 'Moved from %s to %s after switching %d times in %s%s.' % (nm(p['from']), nm(p['to']), p['n'], took, roam_detail(p.get('band'), p.get('sig')))
+def roam_rle(v):
+    """roaming.lua's run-length lists: a reading, or k > 0 for k buckets with none"""
+    out = []
+    for x in v:
+        if x: out.append(x)
+        elif out and out[-1] > 0: out[-1] += 1
+        else: out.append(1)
+    return out
+def roaming(s):
+    """devices[].roams, roams_today and roam_sig, the roam lines in events, and roaming (lib/lookout/roaming.lua,
+    apfeed.roaming) while an access point shares its devices"""
+    shared = [x for x in APS if x.get('ubus')]            # (apfeed.roaming: every access point set up to share its devices)
+    if not shared: return
+    live = [x for x in shared if x.get('ubus') == 'ok' and ap_live(x, time.time())]
+    ids = ['self'] + [x['id'] for x in live[:2]]          # the plan's places: this router and the first two answering
+    GONE = '0badc0de'                                     # (place -1: an access point removed since)
+    names = {'self': 'this router', **{x['id']: x['name'] for x in shared}}
+    mid = time.mktime(time.localtime(T0)[:3] + (0, 0, 0, 0, 0, -1)); room = T0 - mid - 300
+    by = {d['mac']: d for d in s['devices'] + s['offline']}
+    out = {'since': int(mid), 'moves': 0, 'nodes': {i: [0, 0] for i in ['self'] + [x['id'] for x in shared]}, 'top': []}
+    evs = []
+    for mac, plan in ([] if OPT.get('empty') or not live else roam_plan()):
+        d = by.get(mac)
+        if not d or (d.get('link') or {}).get('type', 'wifi') != 'wifi': continue
+        plan = [p for p in plan if (p[1] < len(ids) and p[2] < len(ids))]
+        if not plan: continue
+        k = min(1.0, room / max(p[0] for p in plan))   # (all of them today, whatever the hour)
+        at = lambda a: GONE if a < 0 else ids[a]
+        moves = [[int(T0 - ago * k), at(a), at(b), band, st, sb] for ago, a, b, band, st, sb in plan]
+        d['roams'] = moves[-50:]                       # (roaming.lua keeps 50 a device; its count today is every move)
+        today = [mv for mv in moves if mv[0] >= mid]
+        d['roams_today'] = len(today)
+        if 'link' not in d:                            # offline: its one reading after the move
+            mv = moves[-1]; d['roam_sig'] = {'step': 300, 't': mv[0] // 300 * 300, 'len': 1, 'nodes': [{'id': mv[2], 'v': [mv[4]]}]}
+        # where it is now: the last move's node (the device's link says the same)
+        last = moves[-1][2]
+        if 'link' not in d: pass
+        elif last != 'self':
+            d['link']['node'] = last; d['link']['radio'] = last + ':phy1'
+        else: d['link'].pop('node', None)
+        if 'link' in d: d['link']['band'] = moves[-1][3]; d['link']['signal_dbm'] = moves[-1][4]
+        # signal per node, 5-min buckets over the last 8 h: the node it was on, plus the one it left around a move
+        n, step = 96, 300; tnow = int(T0 // step * step) - step; r = random.Random(mac)
+        sig = {i: [0] * n for i in ids + [GONE]}
+        for j in range(n):
+            bt = tnow - (n - 1 - j) * step
+            if bt < moves[0][0] - 7200: continue
+            on = moves[0][1]
+            for mv in moves:
+                if mv[0] <= bt: on = mv[2]
+            base = {'self': -74, ids[1]: -62}.get(on, -66) if len(ids) > 1 else -66
+            sig[on][j] = base + r.randint(-3, 3)
+            for mv in moves:
+                if 0 <= bt + step - mv[0] <= step: sig[mv[1]][j] = sig[mv[1]][j] or (mv[5] or base) + r.randint(-2, 2)
+        keep = sorted((i for i in sig if any(sig[i])), key=lambda i: (i != 'self', i))
+        head = min(next(j for j in range(n) if sig[i][j]) for i in keep)   # (no bucket at the head with no reading)
+        if 'link' in d: d['roam_sig'] = {'step': step, 't': tnow, 'len': n - head, 'nodes': [{'id': i, 'v': roam_rle(sig[i][head:])} for i in keep]}
+        for mv in today:
+            out['moves'] += 1
+            for i, w in ((mv[1], 1), (mv[2], 0)):
+                if i in out['nodes']: out['nodes'][i][w] += 1   # (a removed access point's counts are gone)
+        if len(today) >= 3:
+            cnt = {}
+            for mv in today: cnt[mv[1]] = cnt.get(mv[1], 0) + 1; cnt[mv[2]] = cnt.get(mv[2], 0) + 1
+            pair = sorted(cnt, key=lambda i: (-cnt[i], i))[:2]
+            known = [mv for mv in today if mv[4] is not None and mv[5] is not None]
+            close = [mv for mv in known if abs(mv[4] - mv[5]) <= 6]
+            e = {'mac': mac, 'moves': len(today), 'between': pair}
+            if len(known) >= 3 and len(close) * 2 >= len(known): e['similar'] = True
+            out['top'].append(e)
+        # the Logs lines, as roaming.lua groups them: a move within a minute of the last is part of its run, a run still
+        # going 10 min after it began is logged then; each run's line is roam_text()
+        p = None
+        def flush(p, cut):
+            evs.append([min(int(T0), p['last'] + (0 if cut else 60)), mac, 'roam', roam_text(p, cut, lambda i: names.get(i, 'an access point'))])
+        for mv in moves:
+            if p and mv[0] - p['last'] > 60: flush(p, False); p = None
+            elif p and mv[0] - p['ts'] >= 600: flush(p, True); p = None
+            if p:
+                p.update(to=mv[2], n=p['n'] + 1, last=mv[0], band=mv[3], sig=mv[4])
+                if mv[2] not in p['nodes']: p['nodes'].append(mv[2])
+            else: p = {'from': mv[1], 'to': mv[2], 'n': 1, 'ts': mv[0], 'last': mv[0], 'band': mv[3], 'sig': mv[4], 'nodes': [mv[1], mv[2]]}
+        flush(p, False)
+    out['top'] = sorted(out['top'], key=lambda e: (-e['moves'], e['mac']))[:5]
+    out['nodes'] = [{'id': i, 'moves_in': v[0], 'moves_out': v[1]} for i, v in out['nodes'].items()]
+    s['roaming'] = out
+    s['events'] = sorted(s['events'] + evs)
 def caps_switches(s):
     c = s['caps']
     if OPT.get('no-wifi') or OPT.get('wired-only'):
@@ -748,6 +876,7 @@ def state():
     ap_mode(s)
     lookouts(s)
     nodes(s)
+    roaming(s)
     return s
 OFFLINE = [{'mac': 'f8:ab:05:17:44:94', 'ip4': '192.168.1.7', 'ago': 5400}, {'mac': '60:32:b1:18:25:30', 'ip4': '192.168.1.3', 'ago': 20000}]
 AB = {'on': False, 'since': 0, 'allow': ['spclient.wg.spotify.com']}

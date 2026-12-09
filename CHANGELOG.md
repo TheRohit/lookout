@@ -200,6 +200,37 @@ router which devices are on it, so every Wi-Fi device shows with the access poin
   in it: Settings says so.
 - Not yet: HTTPS-only admin pages, and finding access points by themselves.
 
+### Moves between access points
+
+With an access point sharing its devices, lookout follows each Wi-Fi device from one access
+point (or the router's own radios) to another.
+
+- A device's page has a Roaming section once it has moved in the last 24 hours, whether it is
+  on Wi-Fi now, on a cable or offline: how many times it moved today and between which, and its
+  moves with the time, band and signal before and after (the six newest, then "Show all"); they
+  are listed there rather than twice in Connectivity logs. A device that keeps switching between
+  two it hears about as well says so. Its Last 24 hours chart draws the signal on each access
+  point as a line of its own, with a dBm scale.
+- Signal values keep their unit on one line ("-69 dBm" never wraps before "dBm").
+- Wi-Fi has a "Moves between access points" card: moves in and out of each today, and the
+  devices that moved most, with the same hint. It says so when nothing moved.
+- Logs read "Moved from Den to Upstairs · 5 GHz, -61 dBm." Moves less than a minute apart are
+  one line ("Switched between Den and Upstairs 4 times in 2 min, then stayed on Den."), and a
+  device logs at most 6 lines an hour, then one line saying it keeps moving, then a count when
+  the hour is over. A device still switching after 10 minutes is logged then ("... and is still
+  switching.").
+- A move is timed by when the device joined the new access point. Missing one answer, an access
+  point that stops answering, a device that drops off and comes back to the same one, and a
+  first sighting are not moves; a device that drops off one and turns up on another within two
+  minutes is.
+- The last 24 hours of moves (at most 50 a device, 2048 in all) and of signal per access point
+  are kept with the rest of the history, written on the same schedule, so a restart keeps them.
+  A router with no clock battery that starts on an old date and then sets its clock keeps today's
+  counts and the signal history; so does a clock stepping back a few seconds.
+- State document: `devices[].roams` keeps 24 hours and gains the signal before; new
+  `devices[].roams_today`, `devices[].roam_sig` (run-length coded) and `roaming`, on any device
+  with moves, offline ones too (schema 2, additive).
+
 ### Fixed
 
 - A router with a guest Wi-Fi reported every Wi-Fi device as on `lan`; `devices[].segment`

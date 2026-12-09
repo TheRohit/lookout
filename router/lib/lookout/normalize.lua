@@ -105,6 +105,15 @@ local function own_segment(L, topo)
   return "lan"
 end
 
+-- a device's moves between this router and the access points (24 h), then its moves today and its
+-- signal on each (roaming.lua): on any device with moves, Wi-Fi now or not, online or not
+local function roam_of(e)
+  local F = require("lookout.apfeed")
+  local roams = F.roams(e.mac)
+  if roams and #roams > 0 then e.roams, e.roams_today, e.roam_sig = roams, F.roams_today(e.mac) or 0, F.roam_sig(e.mac) end
+  return e
+end
+
 local function wifi_device(L, d, perdom)
   local e = {
     mac = d.mac, ip4 = d.ip, ip6 = ip6_of(L, d.key or d.ip), host = d.host, name = d.name, segment = bss_segment(L, not d.node and d.ifname or nil, d.mac),
@@ -126,9 +135,7 @@ local function wifi_device(L, d, perdom)
     e.rate_src = d.rsrc
     if not d.rsrc then e.down_bps, e.up_bps = nil, nil end
   end
-  local roams = require("lookout.apfeed").roams(d.mac)
-  if roams and #roams > 0 then e.roams = roams end
-  return e
+  return roam_of(e)
 end
 M.wifi_device = wifi_device   -- for the unit tests
 
@@ -349,7 +356,7 @@ function M.build(L, x)
   local devices = {}
   for _, d in ipairs(x.devs) do devices[#devices + 1] = wifi_device(L, d, perdom) end
   if L.caps and L.caps.wired_hosts and L.caps.wired_hosts.ok then
-    for _, d in ipairs(other_devices(L, x, perdom, MD)) do devices[#devices + 1] = d end
+    for _, d in ipairs(other_devices(L, x, perdom, MD)) do devices[#devices + 1] = roam_of(d) end
   end
   -- A device that left this box's Wi-Fi and is still on the network (it moved to the main
   -- router's Wi-Fi, or to a cable) is listed above as connected: not as offline too.
@@ -362,7 +369,7 @@ function M.build(L, x)
       -- last on (analytics/devices.lua keeps it with the device's history, every tick)
       local e = { mac = o.mac, last_seen = o.last, name = o.name, ip4 = o.ip, blocked = o.blocked, mdns = mdns(o.md) }
       if L.lans then e.segment = o.seg end   -- (set after: the vendor documents keep their key order)
-      offline[#offline + 1] = e
+      offline[#offline + 1] = roam_of(e)
     end
   end
 
@@ -432,6 +439,8 @@ function M.build(L, x)
     for k, v in pairs(doc.caps or {}) do c[k] = v end
     c.aps = cfg.topology == "ap" and { ok = false, why = "ap_mode" } or { ok = true }
     doc.caps = c
+    -- today's moves between this router and the access points that share their devices
+    doc.roaming = require("lookout.apfeed").roaming(t)
   end
   -- per-app bytes today, measured from connection byte deltas; only while caps.flow_bytes.ok
   -- (otherwise app figures are the estimated ones: lookups and open connections)

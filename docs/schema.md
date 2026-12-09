@@ -434,7 +434,9 @@ channel is, 0-100, when the access point reports it), `bss[]` without `segment`.
 | `link` | object | `type` `"wifi"` \| `"wired"` \| `"unknown"`. Wi-Fi: `radio, ifname, ssid, band, channel, signal_dbm, tx_rate_bps, rx_rate_bps, retry_pct, inactive_ms, connected_s, standard`. A device on another access point (one that shares its devices) adds `node` (its `nodes[].id`; absent: on this box), `age_s` (how old that access point's answer is) and, while that access point does not answer or no longer lets lookout read it, `held: true` with no signal, rates or retries (the page says "link unknown"; kept up to 30 min while the device still has an address here). Wired (phase 5): `port, speed_mbps`. | `band, channel, ssid, sig, link_tx, link_rx (Mbps), retry, inactive, conn` |
 | `down_bps`, `up_bps` | int | Current rate. | `down`, `up` (Mbps) |
 | `rate_src` | string | `station` \| `port` \| `flows` \| `nlbwmon`; absent: no rate. A device on another access point: `flows` or `nlbwmon` (this router's counters), never that access point's. | new |
-| `roams` | array | `[[ts, from, to, band, signal_dbm]]`: its moves between this box (`"self"`) and the access points that share their devices (`nodes[].id`), oldest first, at most 20, kept in memory. Absent: none. | new |
+| `roams` | array | `[[ts, from, to, band, signal_dbm, signal_before_dbm]]`: its moves between this box (`"self"`) and the access points that share their devices (`nodes[].id`) in the last 24 h, oldest first, at most 50, kept with `hist.json` (a restart keeps them). `ts`: when it associated with the new one (that access point's answer, on this router's clock), else when the move was seen; `signal_dbm` on the new one, `signal_before_dbm` its last reading on the one it left; band and signals null when not known. Only for a device with an address on this router. Absent: none. Also on `offline[]` entries (and on a device on a cable now) with moves in the last 24 h, with `roams_today` and `roam_sig`. | new |
+| `roams_today` | int | With `roams`: its moves today (since local midnight on the router, by each move's own time): the count `roaming` adds up, so it can be more than the moves kept. | new |
+| `roam_sig` | object | With `roams`: its signal over up to the last 24 h, `{ step: 300, t, len, nodes: [{ id, v }] }`: one list per node it was on (`"self"` first), oldest first, 5-minute buckets (`t` the newest one's start, buckets still filling not included), run-length coded: a negative number is a bucket's reading (dBm), a positive one that many buckets with no reading on that node; each list covers `len` buckets. Buckets no node has a reading in are not kept at the start. | new |
 | `spark_down_mbps` | number[] | | `spark` |
 | `act` | number[] | Recent activity samples. | `act` |
 | `sig_hist` | int[] | Signal samples, dBm. | `sigh` |
@@ -484,8 +486,19 @@ while `caps.flow_bytes.ok`; otherwise per-app figures stay the estimated shares 
   `hist`.
 - `history.totals.<range>`: `{ rx_bytes, tx_bytes, wifi_bytes, span_s }`.
 - `events`: `[[ts, mac or "router", kind, text]]`, newest last. Kind `roam` (a device's MAC):
-  `"Moved from <this router | access point> to <access point | this router>."`, at most one a
-  device every 5 min.
+  `"Moved from <this router | access point> to <access point | this router> · 5 GHz, -61 dBm."`.
+  Moves less than a minute apart are one line when they settle: `"Switched between <A> and <B> 4
+  times in 2 min, then stayed on <A>."` or `"Moved from <A> to <C> after switching 3 times in 50 s
+  · ..."`. At most 6 a device an hour; the 7th is `"Keeps moving between access points: its moves
+  are not logged for the rest of this hour."`, and when that hour is over `"Moved N more times in
+  the last hour; on <X> now."` A run still going 10 minutes after it began: `"Switched between <A>
+  and <B> 20 times in 10 min and is still switching."`
+- `roaming`: today's moves (since local midnight on the router) while an access point shares its
+  devices: `{ since, moves, nodes: [{ id, moves_in, moves_out }], top: [{ mac, moves, between:
+  [id, id], similar? }] }`. `nodes`: `"self"` first, then each access point, with zeros for one
+  nothing moved to or from. `top`: the devices with at least 3 moves today, most first, at most 5;
+  `between` the two nodes it moved between most; `similar: true` when, on most of its moves, its
+  signal was within 6 dB before and after (two access points it hears about as well).
 
 ### `sync`, `setup`, `health`, `vendor`
 
@@ -912,3 +925,4 @@ cut to two entries and number series to four, keys reordered for reading, `you` 
 | 2 | Channels (2026-12-08) | No change to the state document. API: `op=channels` (channels document version 1) and `POST op=chan_set`. |
 | 2 | Access points (2026-12-09) | Field added, no version change: `nodes[]`, event kind `ap`, health item `ap_down`. API: `POST op=ap_add`, `op=ap_rename`, `op=ap_remove`. |
 | 2 | Access points that share their devices (2026-12-09) | Fields added, no version change: `nodes[]` `source: "ubus"`, states `stale`, `auth`, `unsupported`, `https_only`, `moved`, `invalid`, `last_poll`, `uptime_s`, `load1`, `mem_total_bytes`, `mem_avail_bytes`, `firmware`, `stations`, `radios`, `uplink`; `radios[].node`, `busy_pct`; `devices[].link.node`, `age_s`, `held`; `devices[].roams`; event kind `roam`; `caps.aps`; health item `ap_feed`; `nodes[]` state `setup`, `why` `helper` and `not_asked` with `stale`, `checked`. API: `POST op=ap_setup`, `op=ap_check`, `op=ap_unlink`; `op=ap_remove` adds `removal`. |
+| 2 | Roaming (2026-12-09) | Fields added, no version change: `devices[].roams` keeps 24 h (at most 50, was 20) with a sixth item `signal_before_dbm`, kept with hist.json; `devices[].roam_sig`; `roaming`. `devices[].roams_today`; `offline[]` gets `roams`, `roams_today`, `roam_sig`. Roam events: one line per run of moves (a run still going after 10 min is logged then), at most 6 a device an hour. API unchanged. |

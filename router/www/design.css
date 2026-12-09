@@ -129,9 +129,9 @@
 }
 
 /* data: one blue family for charts, maps and ramps (--viz), a lighter step of the primary; --blue stays for actions */
-:root[data-redesign] .nv,:root[data-redesign] #v-dash{--viz:#3B82F6; --pin:var(--viz); --pin-soft:#BFDBFE; --cat-1:var(--viz);
+:root[data-redesign] .nv,:root[data-redesign] #v-dash,:root[data-redesign] #v-clients{--viz:#3B82F6; --pin:var(--viz); --pin-soft:#BFDBFE; --cat-1:var(--viz);
   --seq-1:#DBEAFE; --seq-2:#93C5FD; --seq-3:#3B82F6; --seq-4:#1D4ED8}
-:root[data-redesign][data-theme="dark"] .nv,:root[data-redesign][data-theme="dark"] #v-dash{--viz:#60A5FA; --pin-soft:#1E3A8A; --seq-1:#172554; --seq-2:#1E3A8A; --seq-3:#2563EB; --seq-4:#60A5FA}
+:root[data-redesign][data-theme="dark"] .nv,:root[data-redesign][data-theme="dark"] #v-dash,:root[data-redesign][data-theme="dark"] #v-clients{--viz:#60A5FA; --pin-soft:#1E3A8A; --seq-1:#172554; --seq-2:#1E3A8A; --seq-3:#2563EB; --seq-4:#60A5FA}
 [data-redesign] .nv :focus-visible{outline-color:var(--blue) !important}   /* focus is an action colour, not the data blue */
 
 /* one checkbox colour, the primary */
@@ -301,3 +301,38 @@
 [data-redesign] #v-radios .apb > .note,[data-redesign] #v-radios .apr > .note{margin:0; color:var(--t3)}
 [data-redesign] #v-radios .dtab .grp{display:block; font-size:var(--fs-cap, 12px); line-height:16px; font-weight:600; color:var(--t2); padding:var(--s4) 0 var(--s2); border-top:1px solid var(--hair)}
 [data-redesign] #v-radios .dtab .hd + .grp{border-top:0; padding-top:0}
+
+/* Roaming. Devices: the 24-hour chart's signal on each access point (a colour each, labelled dBm lines), and the Roaming
+   card: today's moves in a sentence, then the moves of the last 24 h */
+[data-redesign] #v-clients .ln-r{fill:none; stroke-width:1.6; stroke-linejoin:round; stroke-linecap:round; vector-effect:non-scaling-stroke}
+[data-redesign] #v-clients .health .dot{stroke-width:5; stroke-linecap:round}   /* a lone reading */
+[data-redesign] #v-clients .health .gl{fill:none; stroke:var(--line); stroke-width:1; vector-effect:non-scaling-stroke}
+[data-redesign] #v-clients .health .sgy{position:absolute; left:0; padding:1px 4px 0 0; background:var(--card); color:var(--t3); font-size:11px; line-height:13px; font-variant-numeric:tabular-nums; white-space:nowrap; pointer-events:none}
+[data-redesign] #v-clients .rmcard{padding-bottom:16px}
+[data-redesign] #v-clients .rmsum{margin:8px 20px 0; line-height:20px; color:var(--t1)}
+[data-redesign] #v-clients .rmhint{margin:4px 20px 0; line-height:18px}
+[data-redesign] #v-clients .rmt{list-style:none; margin:12px 20px 0; padding:0}
+[data-redesign] #v-clients .rmt li{display:grid; grid-template-columns:72px minmax(0,1fr); gap:12px; padding:8px 0; border-top:1px solid var(--line)}
+[data-redesign] #v-clients .rmt time{color:var(--t3); font-size:12px; line-height:18px; font-variant-numeric:tabular-nums}
+[data-redesign] #v-clients .rmt b{display:block; font-weight:500; line-height:18px}
+[data-redesign] #v-clients .rmt div > span{display:block; margin-top:4px; color:var(--t2); font-size:12px; line-height:16px; font-variant-numeric:tabular-nums}
+[data-redesign] #v-clients .rmt .nw{white-space:nowrap}
+[data-redesign] #v-clients .rmall{margin:8px 20px 0}
+/* Wi-Fi: today's moves, in and out of each access point and the devices that move most */
+[data-redesign] #v-radios .a-roam{grid-column:1 / -1}
+[data-redesign] #v-radios .rmgrid{display:grid; grid-template-columns:minmax(0,1fr) minmax(0,1.5fr); gap:var(--s4) var(--s6, 24px)}
+@media (max-width:700px){ [data-redesign] #v-radios .rmgrid{grid-template-columns:minmax(0,1fr)} }
+[data-redesign] #v-radios .rmcol{min-width:0}
+[data-redesign] #v-radios .rmcol h3{margin:0 0 var(--s2); font-size:var(--fs-cap, 12px); line-height:16px; font-weight:600; color:var(--t2)}
+[data-redesign] #v-radios .rmrow{display:flex; justify-content:space-between; align-items:baseline; gap:var(--s3); padding:var(--s2) 0; border-top:1px solid var(--hair); line-height:18px; min-width:0}
+[data-redesign] #v-radios .rmrow b{font-weight:500; overflow:hidden; text-overflow:ellipsis; white-space:nowrap}
+[data-redesign] #v-radios .rmrow .note{white-space:nowrap; font-variant-numeric:tabular-nums}
+[data-redesign] #v-radios .rmdev{display:grid; gap:4px; width:100%; padding:var(--s2) 0; border:0; border-top:1px solid var(--hair); background:none; color:inherit; font:inherit; text-align:left; cursor:pointer; min-width:0}
+[data-redesign] #v-radios .rmdev .rmn{display:flex; align-items:center; gap:8px; min-width:0; line-height:18px}
+[data-redesign] #v-radios .rmdev .rmn .ic{display:grid; flex:none; color:var(--t2)}
+[data-redesign] #v-radios .rmdev .rmn b{font-weight:500; overflow:hidden; text-overflow:ellipsis; white-space:nowrap}
+[data-redesign] #v-radios .rmdev .rmn .note{margin-left:auto; white-space:nowrap; font-variant-numeric:tabular-nums}
+[data-redesign] #v-radios .rmdev small{padding-left:24px; color:var(--t2); font-size:var(--fs-cap, 12px); line-height:16px}
+[data-redesign] #v-radios .rmdev:hover b{color:var(--blue)}
+[data-redesign] #v-radios .rmnone{margin:0}
+[data-redesign] #v-logs .kd.roam i{background:var(--off)}

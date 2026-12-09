@@ -9,6 +9,10 @@
 #   - Other lookouts: the one Home line while none is in the menu (Review, then gone), the line above
 #     the rows on a page not opened at a home address, Add to menu (the row stays put, its focus too),
 #     the ones in the menu first, the same box at two addresses, a box gone, the access point icon.
+#   - Roaming (--aps=3 --ubus --roams): the device page's Roaming card (the router's count past the
+#     50 moves kept, Show all, a run cut while still switching), one 24-hour chart with a line per
+#     access point and labelled dBm lines, Connectivity logs without the moves, an access point
+#     removed since in a colour of its own, an offline device's card and a one-reading series.
 #     sh dev/test-browser.sh          (skipped when agent-browser is not installed)
 set -u
 cd "$(dirname "$0")/.." || exit 1
@@ -109,6 +113,28 @@ check "the same box at two addresses: plain on the one in the menu, a warning on
 check "a box gone: Remove, and when it was last seen" "$(js "[document.querySelector('#pMiss [data-pconf]').textContent, document.querySelector('#pMiss .pst').textContent.replace(/^Off: /, '').slice(0, 34)].join()")" \
   '"Remove,Gone from your network · Last seen"'
 check "the access point icon on access point rows" "$(js "document.querySelector('#pList .sq svg path').getAttribute('d').startsWith('M8 17h.01')")" true
+
+echo "test-browser: moves between access points (--aps=3 --ubus --roams)"
+start --aps=3 --ubus --roams
+dev() { js "document.querySelector('li[data-dev=\"$1\"]').click()" >/dev/null; ab wait 700 >/dev/null; }
+dev 9a:31:c2:5e:10:02
+check "more moves today than the 50 kept: the router's count" "$(js "document.querySelector('#roamCard .rmsum').textContent")" '"Moved 60 times today between Upstairs and Garage."'
+check "the Roaming card lists 6 runs, then Show all" "$(js "[document.querySelectorAll('#roamCard .rmt li').length, document.querySelector('#roamCard .rmall').textContent].join()")" '"6,Show all 9"'
+js "document.querySelector('#roamCard .rmall').click()" >/dev/null; ab wait 400 >/dev/null
+check "Show all lists every run, the cut one says it was still switching" "$(js "[document.querySelectorAll('#roamCard .rmt li').length, [...document.querySelectorAll('#roamCard .rmt li')].some(l => /still switching/.test(l.textContent))].join()")" '"9,true"'
+check "one 24-hour chart: a line per access point, labelled dBm lines" "$(js "[document.querySelectorAll('#detail svg[role=img]').length, document.querySelectorAll('#detail .health .ln-r:not(.dot)').length, document.querySelectorAll('#detail .health .sgy').length > 1, /dBm$/.test([...document.querySelectorAll('#detail .health .sgy')].at(-1).textContent)].join()")" '"1,2,true,true"'
+check "Connectivity logs leave the moves to the Roaming card" "$(js "[...document.querySelectorAll('#detail .tblwrap td')].some(td => /Switched between|Moved from|more times/.test(td.textContent))")" false
+check "signal values never wrap inside" "$(js "[...document.querySelectorAll('#roamCard .rmt .nw')].every(e => getComputedStyle(e).whiteSpace === 'nowrap')")" true
+dev 62:be:31:20:1e:69
+check "an access point removed since: its own colour, named as an access point" "$(js "(() => { const c = [...document.querySelectorAll('#detail .hhead .chipx i[style]')].map(i => i.style.background); return [c.length, new Set(c).size, [...document.querySelectorAll('#detail .hhead .chipx')].some(x => x.textContent === 'Access point')].join() })()")" '"3,3,true"'
+js "(() => { const i = document.querySelector('#fpane input[data-status=off]'); if (i && !i.checked) i.click(); })()" >/dev/null; ab wait 500 >/dev/null
+m=$(js "(() => { const l = document.querySelector('li[data-dev=\"f8:ab:05:17:44:94\"]'); if (l) l.click(); return !!l })()")
+ab wait 700 >/dev/null
+if [ "$m" = true ]; then
+  check "an offline device with moves: its Roaming card, its one reading a dot" "$(js "[!!document.getElementById('roamCard'), !!document.querySelector('#detail .health .ln-r.dot')].join()")" '"true,true"'
+else
+  check "the offline device with moves is listed" "$m" true
+fi
 check "no page errors" "$(errs)" '"[]"'
 
 echo "test-browser: $((n - bad)) of $n passed"

@@ -1,0 +1,14 @@
+{
+  "names": { "a": "Den", "b": "Upstairs", "c": "this router" },
+  "cases": [
+    { "p": { "from": "a", "to": "b", "n": 1, "ts": 0, "last": 0, "band": "5", "sig": -61, "nodes": ["a", "b"] }, "cut": false, "want": "Moved from Den to Upstairs · 5 GHz, -61 dBm." },
+    { "p": { "from": "b", "to": "c", "n": 1, "ts": 0, "last": 0, "nodes": ["b", "c"] }, "cut": false, "want": "Moved from Upstairs to this router." },
+    { "p": { "from": "a", "to": "b", "n": 1, "ts": 0, "last": 0, "sig": -70, "nodes": ["a", "b"] }, "cut": false, "want": "Moved from Den to Upstairs · -70 dBm." },
+    { "p": { "from": "a", "to": "a", "n": 6, "ts": 0, "last": 100, "nodes": ["a", "b"] }, "cut": false, "want": "Switched between Den and Upstairs 6 times in 2 min, then stayed on Den." },
+    { "p": { "from": "a", "to": "c", "n": 2, "ts": 0, "last": 30, "band": "2.4", "sig": -58, "nodes": ["a", "b", "c"] }, "cut": false, "want": "Moved from Den to this router after switching 2 times in 30 s · 2.4 GHz, -58 dBm." },
+    { "p": { "from": "a", "to": "a", "n": 3, "ts": 0, "last": 20, "nodes": ["a", "b", "c"] }, "cut": false, "want": "Switched between Den, Upstairs and this router 3 times in 20 s, then stayed on Den." },
+    { "p": { "from": "a", "to": "b", "n": 20, "ts": 0, "last": 570, "nodes": ["a", "b"] }, "cut": true, "want": "Switched between Den and Upstairs 20 times in 10 min and is still switching." },
+    { "p": { "from": "a", "to": "a", "n": 2, "ts": 0, "last": 89, "nodes": ["a", "b"] }, "cut": false, "want": "Switched between Den and Upstairs 2 times in 89 s, then stayed on Den." },
+    { "p": { "from": "a", "to": "a", "n": 2, "ts": 0, "last": 90, "nodes": ["a", "b"] }, "cut": false, "want": "Switched between Den and Upstairs 2 times in 2 min, then stayed on Den." }
+  ]
+}

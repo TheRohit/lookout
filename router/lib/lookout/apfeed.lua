@@ -20,9 +20,13 @@
 -- still has an address on this router, stays a Wi-Fi device of that access point for HOLD_S
 -- after it was last claimed, with no signal or rate ("link unknown" on the page; `held`), so it
 -- does not vanish because its access point did. WDS stations (a repeater) are the access point's
--- uplink, not devices. An owner change between two merges is a roam: kept in memory (the last
--- MAX_ROAMS per device, devices[].roams) and logged (kind roam, at most one per device every
--- ROAM_EVENT_S; Round D builds on these).
+-- uplink, not devices. An owner change between two merges is a move (a roam), and so is a device
+-- that drops off one node and turns up on another within REJOIN_S (the old one stopped listing it
+-- before the new one's answer came in; on the same node it only reconnected). Its time is the new
+-- association's, from the answer (normalised on receipt), else the merge's. roaming.lua keeps the
+-- moves (24 h, saved with hist.json), each device's signal per node, today's counts, and the Logs
+-- lines (one per run of moves; at most a few a device an hour). A device with no address on this
+-- router has none of it (an access point could list any MAC).
 --
 -- Traffic: a remote station's byte counters arrive every 10 to 60 s and are not used for rates;
 -- its rates come from this router's connection counters (normalize/devices.lua: L.flowrate),
@@ -32,7 +36,7 @@
 -- Public:
 --   init(L, o)          o (tests): { on, exec, mono, base, run, pass_dir, idle }
 --   tick(t, live, list) list = nodes.ubus_list(): { { id, name, mac, addr, how, dev, user, port } }
---   merge(up, st, ctx) -> stations      st = this router's wifi_p:stations(); ctx = { mac2ip, now = t }
+--   merge(up, st, ctx) -> stations      st = this router's wifi_p:stations(); ctx = { mac2ip, v6only?, now = t }
 --                       every station this router or an access point owns, keyed by MAC; an access
 --                       point's: { node, node_name, radio = "<id>:<phy>", ifname, ssid, band, channel,
 --                       signal, noise, tx_rate, rx_rate, inactive_ms, connected_s, standard,
@@ -47,13 +51,17 @@
 --                                       idle polling off). checked: the wall time the round a Check asked
 --                                       for started (op=ap_check's `asked` <= it once that round is read)
 --   feed_ok(id) -> bool                 its last poll read its devices
---   roams(mac) -> { { ts, from, to, band, signal_dbm } } | nil
+--   roams(mac) -> { { ts, from, to, band, signal_dbm, signal_before_dbm } } | nil   (roaming.moves)
+--   roam_sig(mac) -> { step, t, len, nodes = { { id, v } } } | nil  its signal per node (roaming.series)
+--   roams_today(mac) -> n | nil                                      its moves today (roaming.today)
+--   roaming(t) -> roaming.summary() | nil                           today's moves; nil with no access point connected
 --   uplinks() -> { [mac] = { node, band, signal_dbm } }     WDS stations seen (repeaters)
 --   health() -> { item }                one ap_feed item (nodes.health adds it)
 --   due(a, now, live, idle) -> bool     wait(fails) -> s     job(list, o) -> job table     cmd(...)
 --   state                               { aps = { id -> run state }, round }
 local sys = require "lookout.sys"
 local A = require "lookout.aps"
+local RM = require "lookout.roaming"
 local json = sys.json
 
 local M = {}
@@ -63,14 +71,12 @@ M.ROUND_S = 20                   -- a helper run not finished in this long is gi
 M.DEADLINE_S = 8                 -- the helper's deadline for one run
 M.STALE_S = 180                  -- a good answer older than this reads as stale
 M.HOLD_S = 1800                  -- a device of an access point that stopped answering stays listed this long
-M.MAX_ROAMS = 20                 -- owner changes kept per device
-M.ROAM_EVENT_S = 300             -- a device's roams are logged at most this often
-M.ROAM_DEVICES = 512             -- devices whose roams are kept
+M.REJOIN_S = 120                 -- gone from one node, on another within this long: it moved
 M.MAX = 8                        -- access points asked (ap-poll.lua's own limit)
 M.SELF = "self"                  -- this router's radios as a node
 M.MAX_STATIONS = 512             -- the access points' stations taken in all (a flood stops here)
 
-local st = { aps = {}, round = nil, n = 0, prev = {}, last = {}, roams = {}, roam_ev = {}, up = {} }
+local st = { aps = {}, round = nil, n = 0, prev = {}, last = {}, gone = {}, sig = {}, up = {} }
 M.state = st
 local cfg, RUN, BASE, PASS, on, exec, mono_fn, idle_on, event, ROUND_FILE
 local age_out
@@ -278,18 +284,6 @@ local function station(x, mac, s, up)
   return e
 end
 
-local function push_roam(mac, ts, from, to, s)
-  local l = st.roams[mac]
-  if not l then
-    local count = 0
-    for _ in pairs(st.roams) do count = count + 1 end
-    if count >= M.ROAM_DEVICES then return end
-    l = {}; st.roams[mac] = l
-  end
-  l[#l + 1] = { ts, from, to, s and s.band or nil, s and s.signal or nil }
-  while #l > M.MAX_ROAMS do table.remove(l, 1) end
-end
-
 local function nodename(id)
   if id == M.SELF then return "this router" end
   local a = st.aps[id]
@@ -299,11 +293,13 @@ end
 function M.merge(up, local_st, ctx)
   ctx = ctx or {}
   local_st = local_st or {}
+  local t = math.floor(ctx.now or sys.time())
   if not on or not next(st.aps) then
-    st.prev, st.last, st.up = {}, {}, {}
+    st.prev, st.last, st.up, st.gone, st.sig = {}, {}, {}, {}, {}
+    -- (the moves kept still age out, and a run of moves still gets its Logs line)
+    RM.keep_nodes({ [M.SELF] = true }); RM.tick(t)
     return local_st
   end
-  local t = math.floor(ctx.now or sys.time())
   up = up or mono()   -- (the clock ap-poll.lua stamps its answers with)
   local byMac = {}
   local function claim(mac, c) local l = byMac[mac]; if not l then l = {}; byMac[mac] = l end; l[#l + 1] = c end
@@ -386,20 +382,66 @@ function M.merge(up, local_st, ctx)
       end
     end
   end
+  local was = st.last
   st.last = last
-  st.prev = owners
-  for _, r in ipairs(roams) do
-    local s = out[r.mac]
-    push_roam(r.mac, t, r.from, r.to, s)
-    if event and (not st.roam_ev[r.mac] or t - st.roam_ev[r.mac] >= M.ROAM_EVENT_S) then
-      st.roam_ev[r.mac] = t
-      pcall(event, r.mac, "roam", "Moved from " .. nodename(r.from) .. " to " .. nodename(r.to) .. ".")
+  -- a device that dropped off one node and is on another within REJOIN_S moved; on the same one,
+  -- it reconnected. A first sighting is no move (nothing before it), and neither is one off an
+  -- access point no longer listed (removed in Settings: nothing to have moved from)
+  local function listed(id) return id == M.SELF or st.aps[id] ~= nil end
+  for mac, g in pairs(st.gone) do if not listed(g.node) then st.gone[mac] = nil end end
+  for mac, node in pairs(owners) do
+    local g = st.gone[mac]
+    if st.prev[mac] == nil and g and g.node ~= node and up - g.at <= M.REJOIN_S then roams[#roams + 1] = { mac = mac, from = g.node, to = node, sig = g.sig, seen = g.seen } end
+  end
+  for mac, node in pairs(st.prev) do
+    if not owners[mac] and listed(node) then
+      -- seen: when it was last really there (an access point's last answer for it, else the last
+      -- merge it was owned at)
+      local l = was[mac]
+      local seen = node ~= M.SELF and l and l.node == node and l.at and up and t - math.floor(up - l.at + 0.5) or st.at
+      st.gone[mac] = { node = node, at = up, sig = st.sig[mac], seen = seen }
     end
   end
-  -- forget the roams of devices not seen for a day; a roam logged longer ago than ROAM_EVENT_S
-  -- limits nothing any more
-  for mac, l in pairs(st.roams) do if not out[mac] and l[#l] and t - l[#l][1] > 86400 then st.roams[mac] = nil; st.roam_ev[mac] = nil end end
-  for mac, at in pairs(st.roam_ev) do if t - at >= M.ROAM_EVENT_S then st.roam_ev[mac] = nil end end
+  for mac, g in pairs(st.gone) do if owners[mac] or up - g.at > M.REJOIN_S then st.gone[mac] = nil end end
+  st.prev = owners
+  -- (no history for a device with no address on this router: an access point could list any MAC,
+  -- so a move, which always has an access point at one end, needs one)
+  local v6 = ctx.v6only or {}
+  local function known(mac) return mac2ip[mac] ~= nil or v6[mac] ~= nil end
+  local function quiet(mac, node) return node ~= M.SELF and not known(mac) end
+  local ids = { [M.SELF] = true }
+  for id in pairs(st.aps) do ids[id] = true end
+  RM.keep_nodes(ids)
+  RM.tick(t)
+  -- (an up time read on this router: its wall time)
+  local function wall(u) return u and up and t - math.floor(up - u + 0.5) or nil end
+  for _, r in ipairs(roams) do
+    if known(r.mac) then
+      -- when: the new association, as the answer said (on this router's clock), else now. An old
+      -- association (the new node's answers were missing, or it was held on the old one) is no
+      -- earlier than the last time the old node really saw it: listed by it now (heard at), its
+      -- last real answer for it, or the last merge it was there (roaming keeps it after its last move)
+      local ts, floor = t, r.seen
+      local function later(v) if v and (not floor or v > floor) then floor = v end end
+      for _, c in ipairs(byMac[r.mac] or {}) do
+        if c.node == r.to and c.assoc_at and up and up - c.assoc_at >= 0 then ts = wall(c.assoc_at) end
+        if c.node == r.from and c.seen_at then later(wall(c.seen_at)) end
+      end
+      local l = was[r.mac]
+      if r.from ~= M.SELF and l and l.node == r.from and l.at then later(wall(l.at)) end
+      if floor and ts < floor then ts = math.min(floor, t) end
+      local s = out[r.mac]
+      RM.move(r.mac, ts, r.from, r.to, { band = s and s.band, sig_to = s and not s.held and n(s.signal) or nil, sig_from = r.sig or st.sig[r.mac] }, t)
+    end
+  end
+  -- each device's signal on the node it is on, and the last one (the next move's "before")
+  local sig = {}
+  for mac, node in pairs(owners) do
+    local s = out[mac]
+    if s and not s.held and n(s.signal) and not quiet(mac, node) then RM.sample(mac, node, s.signal, t); sig[mac] = s.signal end
+  end
+  st.sig = sig
+  st.at = t
   return out
 end
 
@@ -466,7 +508,16 @@ function M.node(id, t)
   return o
 end
 
-function M.roams(mac) return st.roams[mac] end
+function M.roams(mac) return RM.moves(mac) end
+function M.roam_sig(mac) return RM.series(mac) end
+function M.roams_today(mac) return RM.today(mac) end
+-- today's moves for the Wi-Fi page: only while an access point shares its devices
+function M.roaming(t)
+  if not on or not next(st.aps) then return nil end
+  local ids = { [M.SELF] = true }
+  for id in pairs(st.aps) do ids[id] = true end
+  return RM.summary(t, ids)
+end
 function M.feed_ok(id) local a = st.aps[id]; return a ~= nil and a.doc ~= nil and a.doc.state == "ok" end
 function M.uplinks() return st.up end
 
@@ -494,11 +545,13 @@ function M.init(L, o)
   RUN = o.run or cfg.run_dir
   BASE = o.base or cfg.base
   PASS = o.pass_dir or cfg.ap_pass_dir or "/etc/lookout"
-  st.aps, st.round, st.n, st.prev, st.last, st.roams, st.roam_ev, st.up = {}, nil, 0, {}, {}, {}, {}, {}
+  st.aps, st.round, st.n, st.prev, st.last, st.gone, st.sig, st.up, st.at = {}, nil, 0, {}, {}, {}, {}, {}, nil
   on = not sys.replay and not cfg.oneshot and cfg.topology ~= "ap"
   if o.on ~= nil then on = o.on end
   exec = o.exec or sys.exec
   event = o.event or require("lookout.analytics.events").event
+  -- (the moves are kept in hist.json's table: saved with it)
+  RM.init(L.P or o.P or {}, { event = event, name = nodename })
   mono_fn = o.mono or function() return tonumber((sys.readf("/proc/uptime") or ""):match("^([%d%.]+)")) end
   idle_on = o.idle
   if idle_on == nil then idle_on = cfg.ap_poll_idle ~= "0" and cfg.ap_poll_idle ~= false end

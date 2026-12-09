@@ -806,6 +806,81 @@
         "$ref": "#/$defs/node"
       },
       "description": "the boxes that make up this network (lib/lookout/nodes.lua): this one first (self), then the other lookouts the owner confirmed, then the access points the owner named in Settings › Access points. The devices of the others (by MAC, or by address for one known only by its address) are left out of devices and offline. Absent when there are none of those, and in replay and one-shot runs"
+    },
+    "roaming": {
+      "type": "object",
+      "description": "today's moves of Wi-Fi devices between this box (\"self\") and the access points that share their devices (lib/lookout/roaming.lua): since (local midnight on the router), moves (all devices), nodes (moves in and out of each, \"self\" first), top (the devices that moved most today, at least 3 moves, at most 5: between = the two nodes it moved between most, similar = its signal was within 6 dB on both sides of most moves). Present only while an access point shares its devices",
+      "required": [
+        "since",
+        "moves",
+        "nodes",
+        "top"
+      ],
+      "properties": {
+        "since": {
+          "$ref": "#/$defs/ts"
+        },
+        "moves": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "nodes": {
+          "type": "array",
+          "maxItems": 32,
+          "items": {
+            "type": "object",
+            "required": [
+              "id",
+              "moves_in",
+              "moves_out"
+            ],
+            "properties": {
+              "id": {
+                "type": "string"
+              },
+              "moves_in": {
+                "type": "integer",
+                "minimum": 0
+              },
+              "moves_out": {
+                "type": "integer",
+                "minimum": 0
+              }
+            }
+          }
+        },
+        "top": {
+          "type": "array",
+          "maxItems": 5,
+          "items": {
+            "type": "object",
+            "required": [
+              "mac",
+              "moves",
+              "between"
+            ],
+            "properties": {
+              "mac": {
+                "$ref": "#/$defs/mac"
+              },
+              "moves": {
+                "type": "integer",
+                "minimum": 1
+              },
+              "between": {
+                "type": "array",
+                "maxItems": 2,
+                "items": {
+                  "type": "string"
+                }
+              },
+              "similar": {
+                "type": "boolean"
+              }
+            }
+          }
+        }
+      }
     }
   },
   "$defs": {
@@ -1727,8 +1802,8 @@
         },
         "roams": {
           "type": "array",
-          "maxItems": 20,
-          "description": "[ts, from, to, band, signal_dbm]: moves between this box (\"self\") and the access points that share their devices (nodes[].id), oldest first, at most 20",
+          "maxItems": 50,
+          "description": "[ts, from, to, band, signal_dbm, signal_before_dbm]: moves between this box (\"self\") and the access points that share their devices (nodes[].id) in the last 24 h, oldest first, at most 50 (kept with hist.json). ts: when it associated with the new one; signal_dbm there, signal_before_dbm on the one it left",
           "items": {
             "type": "array",
             "minItems": 3,
@@ -1757,8 +1832,77 @@
                   "number",
                   "null"
                 ]
+              },
+              {
+                "type": [
+                  "number",
+                  "null"
+                ]
               }
-            ]
+            ],
+            "maxItems": 6
+          }
+        },
+        "roams_today": {
+          "type": "integer",
+          "minimum": 0,
+          "description": "with roams: its moves today (since local midnight on the router, by each move's own time), the same count roaming adds up; can be more than the moves kept"
+        },
+        "roam_sig": {
+          "type": "object",
+          "description": "with roams: its signal in 5-minute buckets over up to the last 24 h, one list per node it was on (nodes[].id, \"self\" first), oldest first, run-length coded: a negative number is a bucket's reading (dBm), a positive one that many buckets with no reading on that node. Every list covers len buckets; t is the start of the newest. Buckets no node has a reading in are not kept at the start",
+          "required": [
+            "step",
+            "t",
+            "len",
+            "nodes"
+          ],
+          "properties": {
+            "step": {
+              "const": 300
+            },
+            "t": {
+              "$ref": "#/$defs/ts"
+            },
+            "len": {
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 288
+            },
+            "nodes": {
+              "type": "array",
+              "maxItems": 10,
+              "items": {
+                "type": "object",
+                "required": [
+                  "id",
+                  "v"
+                ],
+                "properties": {
+                  "id": {
+                    "type": "string"
+                  },
+                  "v": {
+                    "type": "array",
+                    "maxItems": 288,
+                    "items": {
+                      "anyOf": [
+                        {
+                          "type": "integer",
+                          "minimum": -120,
+                          "maximum": -1
+                        },
+                        {
+                          "type": "integer",
+                          "minimum": 1,
+                          "maximum": 288
+                        }
+                      ]
+                    }
+                  }
+                }
+              }
+            }
           }
         }
       },
@@ -1806,6 +1950,15 @@
             "null"
           ],
           "description": "lan.segments[].id of the network it was last seen on; only on a router that reads every network it serves"
+        },
+        "roams": {
+          "$ref": "#/$defs/device/properties/roams"
+        },
+        "roams_today": {
+          "$ref": "#/$defs/device/properties/roams_today"
+        },
+        "roam_sig": {
+          "$ref": "#/$defs/device/properties/roam_sig"
         }
       },
       "required": [
