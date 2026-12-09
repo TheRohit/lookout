@@ -317,6 +317,9 @@ local function signin(J, E, o, routes)
       J:set("auth_url", nil); J:step("signin", "running", "Signing in with your auth key")
       pid = start_up()
     end
+    -- whether `up` is still running, taken before the status: an `up` that ends between the two
+    -- (an auth key accepted while status was being read) must not look like a refused key
+    local up = alive(E, pid)
     local st = M.read_status(E, true) or {}
     if st.backend == "Running" then
       sys.remove(akf)
@@ -328,7 +331,7 @@ local function signin(J, E, o, routes)
     elseif st.backend == "NeedsMachineAuth" and J.j.needs ~= "approval" then
       J:set("auth_url", nil); J:set("needs", "approval"); J:step("signin", "running", "Waiting for approval in the Tailscale admin console")
     end
-    if not alive(E, pid) and st.backend ~= "Running" then
+    if not up then
       if keyed then   -- `up` with an auth key ended without signing in: the key was refused
         sys.remove(akf)
         J:step("signin", "failed", "Tailscale didn't accept the auth key. Create a new key in the Tailscale admin console and try again.", nil,
