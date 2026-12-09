@@ -244,6 +244,73 @@ T.test("live: the removal command takes the sign-in away", function()
   T.match(paste(A.removal_command()), "rc=0\n$", "removing twice is fine")
 end)
 
+-- The owner pastes the command into root's shell over SSH: busybox ash -i on a terminal, whose
+-- line editor keeps 511 characters of a line (OpenWrt's FEATURE_EDITING_MAX_LEN=512). Same
+-- text, written into a pseudo-terminal in one go; then `echo rc=$?` and `exit`, typed ahead.
+local P = require "pty"
+local function term(cmd, secs)
+  local ok, why = P.available(); if not ok then T.skip(why) end
+  local text = cmd:gsub("/etc/init%.d/rpcd reload", "kill -HUP " .. E.rpcd_pid) .. "\necho rc=$?\nexit\n"
+  local out = assert(P.paste(text, { secs = secs or 20 }))
+  if os.getenv("LOOKOUT_SHOW_PASTE") then io.stderr:write(out, "\n-----\n") end
+  wait(function() return T.sh("ubus -s " .. E.sock .. " list 2>/dev/null"):find("session", 1, true) end)
+  return out
+end
+local function said(out, line) return ("\n" .. out):find("\n" .. line .. "\n", 1, true) ~= nil end
+local function logins() local n = 0; for _ in (T.readf("/etc/config/rpcd") or ""):gmatch("config login 'lookout'") do n = n + 1 end; return n end
+-- the command as it was until 0.9.6: one line, steps joined with &&
+local function one_line(hash)
+  local K = "/etc/sysupgrade.conf"
+  return table.concat({
+    "{ [ -f /etc/config/rpcd ] && [ -x /sbin/rpcd ] || { echo '" .. A.NOT_HERE .. "' >&2; false; }; }",
+    "mkdir -p /usr/share/rpcd/acl.d", "printf '%s\\n' '" .. A.ACL:gsub("\n%s*", " ") .. "' > " .. A.ACL_PATH,
+    "{ uci -q delete rpcd.lookout || :; }", "uci set rpcd.lookout=login", "uci set rpcd.lookout.username='lookout'",
+    "uci set rpcd.lookout.password='" .. hash .. "'", "uci add_list rpcd.lookout.read='lookout-read'", "uci commit rpcd",
+    "{ [ ! -s " .. K .. " ] || [ -z \"$(tail -c 1 " .. K .. ")\" ] || echo >> " .. K .. "; }",
+    "{ grep -qxF '" .. A.ACL_PATH .. "' " .. K .. " 2>/dev/null || echo '" .. A.ACL_PATH .. "' >> " .. K .. "; }",
+    "/etc/init.d/rpcd reload", "echo 'lookout: access point ready'" }, " && ")
+end
+
+T.test("live: pasted into the access point's shell on a terminal, the commands run whole", function()
+  env(); if not CRED then T.skip("no sign-in") end
+  T.eq(logins(), 0, "the removal before this took it off")
+  -- the wrong machine: it says so, exits 1 and writes nothing
+  os.rename("/etc/config/rpcd", "/etc/config/rpcd.away")
+  local out = term(A.setup_command({ hash = CRED.hash }))
+  os.rename("/etc/config/rpcd.away", "/etc/config/rpcd")
+  T.ok(said(out, A.NOT_HERE), out); T.ok(said(out, "rc=1"), out); T.ok(not said(out, "lookout: access point ready"), out)
+  T.ok(not io.open(A.ACL_PATH), "no ACL file left behind")
+  -- the access point: every line read, then run; twice gives one sign-in
+  for i = 1, 2 do
+    out = term(A.setup_command({ hash = CRED.hash }))
+    T.ok(said(out, "lookout: access point ready"), out); T.ok(said(out, "rc=0"), out)
+  end
+  T.eq(logins(), 1, "one login section")
+  T.same(json.parse(T.readf(A.ACL_PATH)), json.parse(A.ACL), "the ACL file")
+  local n = 0; for l in T.readf("/etc/sysupgrade.conf"):gmatch("[^\n]+") do if l == A.ACL_PATH then n = n + 1 end end
+  T.eq(n, 1, "kept across upgrades, listed once")
+  setpass("attic", CRED.password); forget("attic")
+  T.eq(poll({ ap() }).attic.state, "ok", "rpcd takes the sign-in")
+  -- and the removal, the same way
+  out = term(A.removal_command())
+  T.ok(said(out, "lookout: sign-in removed"), out); T.ok(said(out, "rc=0"), out)
+  T.eq(logins(), 0); T.ok(not io.open(A.ACL_PATH), "ACL file removed")
+  forget("attic"); T.eq(poll({ ap() }).attic.state, "auth")
+end)
+
+T.test("live: the old one-line command is cut by the same shell and never runs", function()
+  env(); if not CRED then T.skip("no sign-in") end
+  local cmd = one_line(CRED.hash)
+  T.ok(#cmd > 1000, #cmd)
+  -- the shell kept the line's first 511 characters, inside a { group: it waits at "> " for the
+  -- rest, and the lines typed after it (echo rc=$?, exit) only add to the unfinished command
+  local out = term(cmd, 4)
+  T.ok(not said(out, "lookout: access point ready"), out); T.ok(not out:find("\nrc=", 1, true), out)
+  T.ok(out:find("\n> echo rc=$?\n> exit\n", 1, true), out)
+  T.ok(out:find("|| :; } && uci set rpcd.lookout=login", 1, true) == nil, "cut before the sign-in steps: " .. out)
+  T.ok(not io.open(A.ACL_PATH), "nothing written"); T.eq(logins(), 0)
+end)
+
 T.test("live: cleanup", function()
   if not E then T.skip(why_not or "not set up") end
   for _, f in ipairs(E.pids) do local p = pid(f); if p then nixio.kill(p, 15) end end

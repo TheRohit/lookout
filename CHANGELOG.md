@@ -370,6 +370,14 @@ Access points have a page of their own, between Wi-Fi and Devices (under More on
   table was looked up under the VLAN's name. It is read from the bridge now.
 - A device that left the Wi-Fi and was still on the network by cable or through another
   access point was listed twice, once as connected and once as offline.
+- The access point setup command, pasted into the access point's shell over SSH, was cut short
+  after about 500 characters and left the shell waiting at a `>` prompt: OpenWrt's shell keeps
+  at most 511 characters of a line. The setup and removal commands are now a few short lines
+  that run only once all of them are in, and stop at the first step that fails.
+- Copy in the access point setup dialog copied nothing when the dashboard was opened over plain
+  http (as it is at the router's address). It copies now, the "Command copied" message shows
+  above the dialog, and if the browser still refuses, the command is selected so Ctrl+C (Cmd+C
+  on a Mac) copies it.
 
 ### Development
 

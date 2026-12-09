@@ -515,41 +515,61 @@ T.test("credentials: 128 bits from /dev/urandom read inside, a 16-character salt
   assert(ok, err)
 end)
 
-T.test("setup and removal commands: one line, fixed text and the checked hash only", function()
+T.test("setup and removal commands: short lines, fixed text and the checked hash only", function()
   local h = "$5$rounds=1000$abcdefghijklmnop$AVKsPBNtNFkXXKvvkrPMobKUZbm0i7P2XfVbwGW9BS/"
   local cmd = A.setup_command({ hash = h })
-  T.ok(not cmd:find("\n"), "one line")
-  T.ok(cmd:find("uci set rpcd.lookout.password='" .. h .. "'", 1, true))
-  T.ok(cmd:find("uci set rpcd.lookout.username='lookout'", 1, true)); T.ok(cmd:find("uci add_list rpcd.lookout.read='lookout-read'", 1, true))
-  T.ok(cmd:find("> /usr/share/rpcd/acl.d/lookout-read.json", 1, true))
-  T.ok(cmd:find("grep -qxF '/usr/share/rpcd/acl.d/lookout-read.json' /etc/sysupgrade.conf", 1, true), "kept across upgrades, once")
-  T.match(cmd, "/etc/init%.d/rpcd reload")
-  -- the ACL inside it is the exact one, and valid JSON once the shell has unquoted it
-  local acl = cmd:match("printf '%%s\\n' '([^']*)'")
+  -- OpenWrt's shell keeps 511 characters of a pasted line: every line of every pasted command is
+  -- at most MAX_LINE, with no tab (the line editor completes on it) and no carriage return
+  local long = A.setup_command({ hash = "$5$rounds=999999999$" .. string.rep("a", 16) .. "$" .. string.rep("b", 43), user = string.rep("u", 32) })
+  for _, c in ipairs({ cmd, long, A.removal_command() }) do
+    for l in (c .. "\n"):gmatch("([^\n]*)\n") do T.ok(#l <= A.MAX_LINE, #l .. ": " .. l) end
+    T.ok(not c:find("[\t\r]"), "no tab or carriage return")
+  end
+  T.eq(A.MAX_LINE, 200)
+  -- a script for `sh -e` in a here-document: nothing runs before the last line is in, and the first
+  -- step that fails stops it
+  T.eq(cmd:sub(1, 14), "sh -e <<'EOF'\n"); T.eq(cmd:sub(-4), "\nEOF")
+  local n = 0; for l in (cmd .. "\n"):gmatch("([^\n]*)\n") do if l == "EOF" then n = n + 1 end end; T.eq(n, 1, "one EOF line, the last")
+  T.ok(cmd:find("\nuci set rpcd.lookout.password='" .. h .. "'\n", 1, true))
+  T.ok(cmd:find("\nuci set rpcd.lookout.username='lookout'\n", 1, true)); T.ok(cmd:find("\nuci add_list rpcd.lookout.read='lookout-read'\n", 1, true))
+  T.ok(cmd:find("\ncat > /usr/share/rpcd/acl.d/lookout-read.json <<'ACL'\n", 1, true))
+  T.ok(cmd:find("\ngrep -qxF '/usr/share/rpcd/acl.d/lookout-read.json' /etc/sysupgrade.conf", 1, true), "kept across upgrades, once")
+  T.match(cmd, "\n/etc/init%.d/rpcd reload\necho 'lookout: access point ready'\nEOF$")
+  -- the ACL inside it is the exact one, and valid JSON as the file gets it
+  local acl = cmd:match("<<'ACL'\n(.-)\nACL\n")
+  T.eq(acl, A.ACL)
   local v = json.parse(acl)
   T.same(v, { ["lookout-read"] = { description = "Station lists for the main router's dashboard",
     read = { ubus = { ["hostapd.*"] = { "get_clients", "get_status", ":subscribe" }, iwinfo = { "devices", "info", "assoclist" }, system = { "board", "info" } } } } })
   -- only single-quoted text and fixed words: no quote can be closed by a value
-  local n = 0; for _ in cmd:gmatch("'") do n = n + 1 end; T.eq(n % 2, 0)
-  for _, bad in ipairs({ "x", "$5$a'b$c", "$5$a$b; reboot", "$1$$`id`", string.rep("a", 300) }) do T.eq(A.setup_command({ hash = bad }), nil, bad) end
+  n = 0; for _ in cmd:gmatch("'") do n = n + 1 end; T.eq(n % 2, 0)
+  for _, bad in ipairs({ "x", "$5$a'b$c", "$5$a$b; reboot", "$1$$`id`", "$5$a$b\nEOF", string.rep("a", 300) }) do T.eq(A.setup_command({ hash = bad }), nil, bad) end
   T.eq(A.setup_command({ hash = h, user = "root'" }), nil); T.eq(A.setup_command({ hash = h, user = "Lookout" }), nil)
   T.ok(A.setup_command({ hash = "$1$$abcdefghijklmnopqrstuv" }), "uhttpd -m's unsalted MD5 is accepted too")
   -- never root's login (LuCI's), nor another system account's
   for _, u in ipairs({ "root", "admin", "nobody", "daemon", "network" }) do T.eq(A.setup_command({ hash = h, user = u }), nil, u) end
   T.ok(A.setup_command({ hash = h, user = "lookout_attic" }))
   -- pasted on a machine that is not an OpenWrt box with rpcd: the first check fails, it says so
-  -- and every later step is skipped (they are joined with &&)
-  T.eq(cmd:find("{ [ -f /etc/config/rpcd ] && [ -x /sbin/rpcd ] || { echo '", 1, true), 1, "the check comes first")
-  T.ok(cmd:find("echo '" .. A.NOT_HERE .. "' >&2; false; }; } && mkdir", 1, true))
+  -- and exits before anything is written
+  T.eq(cmd:find("\n[ -f /etc/config/rpcd ] && [ -x /sbin/rpcd ] || { echo '", 1, true), 14, "the check comes first")
+  T.ok(cmd:find("echo '" .. A.NOT_HERE .. "' >&2; exit 1; }\nmkdir", 1, true))
   local tmp = T.tmpdir()
   local fake = cmd:gsub("/etc/config/rpcd", tmp .. "/rpcd"):gsub("/usr/share/rpcd", tmp .. "/acl"):gsub("/etc/sysupgrade%.conf", tmp .. "/keep")
   T.writef(tmp .. "/s.sh", fake)
   T.match(T.sh("sh " .. tmp .. "/s.sh 2>&1; echo rc=$?"), "^" .. A.NOT_HERE:gsub("%p", "%%%0") .. "\nrc=1\n$")
   T.ok(not io.open(tmp .. "/acl/acl.d/lookout-read.json"), "nothing written")
+  -- a step that fails stops it: nothing after it runs, and no "ready"
+  T.writef(tmp .. "/rpcd", "")
+  local stop = fake:gsub("%[ %-x /sbin/rpcd %]", "true"):gsub("\nACL\nuci ", "\nACL\nfalse\nuci ")
+  T.writef(tmp .. "/f.sh", stop)
+  local out = T.sh("sh " .. tmp .. "/f.sh 2>&1; echo rc=$?")
+  T.ok(stop:find("\nACL\nfalse\nuci ", 1, true)); T.eq(out, "rc=1\n")
+  T.ok(io.open(tmp .. "/acl/acl.d/lookout-read.json"), "the steps before it ran")
+  T.ok(not io.open(tmp .. "/keep"), "the steps after it did not")
   -- sysupgrade.conf that does not end in a newline: the path goes on a line of its own
-  local keep = cmd:match("({ %[ ! %-s /etc/sysupgrade%.conf %].-} && { grep.-; })")
+  local keep = cmd:match("\n(%[ ! %-s /etc/sysupgrade%.conf %].-\ngrep[^\n]*)\n")
   T.ok(keep, "the sysupgrade.conf part")
-  keep = keep:gsub("/etc/sysupgrade%.conf", tmp .. "/keep")
+  keep = "set -e\n" .. keep:gsub("/etc/sysupgrade%.conf", tmp .. "/keep")
   T.writef(tmp .. "/k.sh", keep)
   for _, case in ipairs({ { "/etc/keepme", "/etc/keepme\n" }, { "/etc/keepme\n", "/etc/keepme\n" }, { "", "" }, { nil, "" } }) do
     os.remove(tmp .. "/keep")
@@ -558,14 +578,34 @@ T.test("setup and removal commands: one line, fixed text and the checked hash on
     T.eq(T.readf(tmp .. "/keep"), case[2] .. A.ACL_PATH .. "\n", "once, on its own line, from " .. tostring(case[1]))
   end
   -- and the removal's sed takes exactly that line out again
-  local sed = A.removal_command():match("{ (sed .-) 2>/dev/null")
+  local sed = A.removal_command():match("\n(sed [^\n]-) 2>/dev/null")
   T.writef(tmp .. "/keep", "/etc/keepme\n" .. A.ACL_PATH .. "\n/etc/other\n")
   T.sh((sed:gsub("/etc/sysupgrade%.conf", tmp .. "/keep")))
   T.eq(T.readf(tmp .. "/keep"), "/etc/keepme\n/etc/other\n")
   os.execute("rm -rf " .. tmp)
   local rm = A.removal_command()
-  T.ok(not rm:find("\n")); T.match(rm, "uci %-q delete rpcd%.lookout"); T.match(rm, "rm %-f /usr/share/rpcd/acl%.d/lookout%-read%.json")
-  T.match(rm, "sed %-i"); T.match(rm, "rpcd reload")
+  T.eq(rm:sub(1, 14), "sh -e <<'EOF'\n"); T.eq(rm:sub(-4), "\nEOF")
+  T.match(rm, "\nuci %-q delete rpcd%.lookout || :\n"); T.match(rm, "\nrm %-f /usr/share/rpcd/acl%.d/lookout%-read%.json\n")
+  T.match(rm, "\nsed %-i"); T.match(rm, "\n/etc/init%.d/rpcd reload\necho 'lookout: sign%-in removed'\nEOF$")
+end)
+
+T.test("every command the pages give the owner to paste fits OpenWrt's shell", function()
+  -- the router's own shell has the same 511-character line: the fix commands of the checks too
+  local DT, PL = require "lookout.doctor_text", require "lookout.platform"
+  local n = 0
+  for id, whys in pairs(DT.TEXT) do
+    if type(whys) == "table" then
+      for why, t in pairs(whys) do
+        if type(t) == "table" and t.fix and t.fix.cmd then
+          for _, mgr in ipairs({ "apk", "opkg" }) do
+            local _, fix = DT.say(id, why, PL.install_cmd(mgr, { "ca-bundle", "ca-certificates", "tcpdump-mini", "iw-full" }))
+            T.ok(fix.cmd and #fix.cmd <= A.MAX_LINE and not fix.cmd:find("\n"), id .. "." .. why .. ": " .. tostring(fix.cmd)); n = n + 1
+          end
+        end
+      end
+    end
+  end
+  T.ok(n >= 6, "fix commands looked at: " .. n)
 end)
 
 ------------------------------------------------------------------ the review's findings

@@ -987,14 +987,21 @@ The library and the helper of "connect an access point" (plan `plan-multi-ap.md`
   blocks: 0.12 s in the arm64 test containers, likely several seconds on a slow MIPS router
   (soft-float Lua; not measured). Once per access point set up: the integration should run it
   in a background job, not inside an API request.
-- **Setup / removal commands** (`setup_command{ hash }`, `removal_command()`): one line for
-  the owner to paste on the AP as root. First `[ -f /etc/config/rpcd ] && [ -x /sbin/rpcd ]`,
-  else it prints `aps.NOT_HERE` and stops (pasted on the wrong machine, nothing is written).
-  The ACL file via `printf` in single quotes (its apostrophe written `'`), a named uci
-  section `rpcd.lookout` (pasting twice replaces it), the ACL path in `/etc/sysupgrade.conf`
-  once and on its own line (a newline first when the file does not end in one),
-  `/etc/init.d/rpcd reload`. Only fixed text and the checked hash and user in it; the user is
-  never `root` (LuCI's login) or another system account.
+- **Setup / removal commands** (`setup_command{ hash }`, `removal_command()`): a script for
+  the owner to paste on the AP as root over SSH, `sh -e <<'EOF'` ... `EOF`, no line longer than
+  `aps.MAX_LINE` (200). OpenWrt's busybox has `FEATURE_EDITING_MAX_LEN=512`: the interactive
+  shell keeps 511 characters of a typed or pasted line and drops the rest (the first version,
+  one `&&`-joined line of ~1080 characters, was cut inside a `{` group and left the owner at a
+  `>` prompt). In the here-document the prompt reads every line before anything runs, so a
+  paste cut short runs nothing, and `sh -e` stops at the first step that fails. First
+  `[ -f /etc/config/rpcd ] && [ -x /sbin/rpcd ]`, else it prints `aps.NOT_HERE` and exits 1
+  (pasted on the wrong machine, nothing is written). The ACL file via a nested
+  `cat <<'ACL'` (its apostrophe written `\u0027`, so every `'` in the command pairs up), a named
+  uci section `rpcd.lookout` (pasting twice replaces it), the ACL path in
+  `/etc/sysupgrade.conf` once and on its own line (a newline first when the file does not end
+  in one), `/etc/init.d/rpcd reload`. Only fixed text and the checked hash and user in it; the
+  user is never `root` (LuCI's login) or another system account. `ap_poll_test.lua` pastes both
+  into `busybox ash -i` on a pseudo-terminal (`tests/lib/pty.lua`), as the owner does.
 - **MLO.** `wifi_hostapd.parse_clients` now reads main's shape: an MLD listed once under its
   MLD address with `ap_mld_address`, `assoc_link_id`, `links[{link_id,address,bssid}]` ->
   `mld`, `assoc_link`, `links[{id,address,bssid}]` (+ `band` from our BSSIDs). 24.10 and 25.12
@@ -2441,7 +2448,7 @@ router").
 | `apevents_test.lua` | The live feed's pure parts against `tests/fixtures/aps/live-stream.txt` (real event lines, MACs as 02:00:5e:…): the head and chunked/plain streams split anywhere, probes dropped unbuffered, the mapping and its reasons, refusals (`-13`, `4`, 401, 404, 3xx), the caps (line, event, head, chunk line, tables), the limiter, the spool round trip and the replay rules. |
 | `aplive_test.lua` | The collector side through apfeed's hook points: the listener started, watched and stopped with the last access point; `nodes[].live` from the spool (on, needs_permission, off when old or missing); a join listed at once with its exact time, an early poll asked, the move timed by it and counted once; a leave held `DROP_S`, then gone though the last poll lists it; a drop-out as one line, capped like roaming; inactive-deauth dated to when it was last heard; no replay after a restart of either side; a document untouched with no events. |
 | `ap_listen_test.lua` | `ap-listen.lua` against `tests/lib/fake-ap-http.lua` (scripted: chunked streams, refusals, renewals, closes, raw garbage): the real stream's joins and leaves into the spool and probes never; refused with a fresh session -> `needs_permission` after one more sign-in only; a gone session signed in once; renewal and an expired session; an access point that restarted; reconnect after a growing wait; a missing interface; nothing signed to an address another device holds; 10 events a second, a huge line and garbage; stopping when the job, the parent or the pid file goes; the cost (printed); and on 25.12 the image's real uhttpd/rpcd with `fake-ap.uc` emitting events (the stream with `:subscribe`, `needs_permission` without). |
-| `ap_poll_test.lua` | `ap-poll.lua` against the image's real ubusd, rpcd and uhttpd (container only, root; fake objects from `tests/lib/fake-ap.uc`, standalone in 25.12, inside rpcd in 24.10): setup command pasted twice, sign-in with the `$5$` hash, read-only ACL, poll and session reuse, session expiry, wrong password, a password file others can read, an address that moved, 404, 307, refused, the unsigned list, the removal command. Against small Lua servers: an answer over 512 KB, a silent server, several APs within the deadline, bad job entries. About 15 s. |
+| `ap_poll_test.lua` | `ap-poll.lua` against the image's real ubusd, rpcd and uhttpd (container only, root; fake objects from `tests/lib/fake-ap.uc`, standalone in 25.12, inside rpcd in 24.10): setup command pasted twice, and into an interactive shell on a terminal (where the old one-line form is cut), sign-in with the `$5$` hash, read-only ACL, poll and session reuse, session expiry, wrong password, a password file others can read, an address that moved, 404, 307, refused, the unsigned list, the removal command. Against small Lua servers: an answer over 512 KB, a silent server, several APs within the deadline, bad job entries. About 15 s. |
 
 Package build and install tests are outside `tests/run.lua` (they need the SDK images and procd): `dev/build-packages.sh` then `dev/smoke-packages.sh --tarball`. The tarball smoke runs twice per image, the second time (`smoke-tarball.sh <tgz> airtel-path`) with every lookout script on the Airtel-like PATH: no uhttpd, so it takes the tcpsvd + `httpd.lua` path, with `dev/openwrt-test/tcpsvd-shim.lua` standing in for busybox tcpsvd (the images lack it). Without packages built, run the tarball half by hand: `./build.sh generic-tarball`, then `docker run --rm --init -v "$PWD":/src:ro lookout-test:25.12.6 sh /src/dev/openwrt-test/smoke-tarball.sh /src/dist/lookout.tgz airtel-path`.
 

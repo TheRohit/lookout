@@ -572,7 +572,7 @@ function pairStep() {
   const res = F.phase === 'make' ? spinx('Making the pairing code…') : f ? itx(f[0], f[1]) : F.phase === 'read' ? spinx(`${nm} answered. Reading its devices…`) : spinx(`Waiting for ${nm}…`);
   return `<div class="dth"><h2 id="addT" tabindex="-1">Paste this code in ${nm}’s Settings</h2>${stp(2, 2)}</div>
     <p>It already runs lookout, so nothing is installed. On ${nm}’s lookout, open Settings and paste the code under “Pair with a router”.</p>
-    <div class="apcmd"><pre class="code" tabindex="0" aria-label="Pairing code">${esc(F.code || ' ')}</pre><button class="btn pri" type="button" data-f="copycode"${F.code ? '' : ' disabled'}>Copy</button></div>
+    <div class="apcmd"><pre class="code" tabindex="0" aria-label="Pairing code" id="addCode">${esc(F.code || ' ')}</pre><button class="btn pri" type="button" data-f="copycode"${F.code ? '' : ' disabled'}>Copy</button></div>
     <p class="res" role="status" aria-live="polite">${res}</p>
     <p class="k2">Or run <span class="mono">lookout feeder</span> with the code on it over SSH. The code stays the same until you remove ${nm}.</p>
     <div class="dlgb"><span class="grow"></span><button class="btn" type="button" data-f="close">Close</button></div>`;
@@ -589,7 +589,7 @@ function removedStep() {
   const lk = /feeder off/.test(F.cmd), nm = esc(F.nm);
   return `<div class="dth"><h2 id="addT" tabindex="-1">${lk ? `Unpair ${nm}` : `Take lookout’s sign-in off ${nm}`}</h2></div>
     <p>${lk ? 'lookout no longer reads its devices. To stop lookout on the access point sharing them, run this on it over SSH.' : 'lookout no longer asks it for its devices. To remove the sign-in from the access point too, run this on it over SSH.'}</p>
-    <div class="apcmd"><pre tabindex="0" aria-label="Command">${esc(F.cmd)}</pre><button class="btn pri" type="button" data-f="copy">Copy</button></div>
+    <div class="apcmd"><pre tabindex="0" aria-label="Command" id="addCmd">${esc(F.cmd)}</pre><button class="btn pri" type="button" data-f="copy">Copy</button></div>
     <div class="dlgb"><span class="grow"></span><button class="btn" type="button" data-f="close">Done</button></div>`;
 }
 function fRender() {
@@ -732,8 +732,9 @@ dlg.addEventListener('click', async e => {
     }
     go(3, { pre: needPre(), upd: false, after: false }); return make();
   }
-  if (k === 'copy') return copyText(F.cmd, 'Command copied');
-  if (k === 'copycode') return copyText(F.code, 'Pairing code copied');
+  // (over plain http there is no clipboard API: kit.js copies from inside this dialog, else selects the text)
+  if (k === 'copy') return copyText(F.cmd, 'Command copied', $('addCmd'));
+  if (k === 'copycode') return copyText(F.code, 'Pairing code copied', $('addCode'));
   if (k === 'check3') return check3();
   if (k === 'inst') { F.via = 'lookout'; F.upd = false; go(3); return make(); }
   if (k === 'upd') { F.via = 'lookout'; F.upd = true; go(3); return make(); }

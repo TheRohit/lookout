@@ -21,6 +21,10 @@
 #     one row; and the page with none yet (--nodes=2: the lookout found as an access point).
 #   - A main router with no Wi-Fi of its own (--no-wifi --aps=3 --ubus): its Wi-Fi pages stay open and
 #     say so, and the Devices filter counts only Wi-Fi devices under an access point.
+#   - Copy in the Access points page's dialog (--aps=3, Change connection) the way the router serves the page: plain http
+#     on a LAN address, so no navigator.clipboard (taken away here, as 127.0.0.1 counts as secure).
+#     The whole command is copied from inside the modal dialog, the toast shows above it, focus
+#     comes back to Copy; when copying fails the command is selected for Ctrl+C.
 #     sh dev/test-browser.sh          (skipped when agent-browser is not installed)
 set -u
 cd "$(dirname "$0")/.." || exit 1
@@ -314,6 +318,32 @@ start --nodes=2
 js "LK.ap.go('aps')" >/dev/null; ab wait 700 >/dev/null
 check "empty: one sentence, the lookout found as an access point, Add" \
   "$(js "[!!document.querySelector('#v-aps .emp .lead'), /attic at 192.168.1.3 runs lookout as an access point/.test(document.querySelector('#v-aps .sugg').textContent), document.querySelector('#v-aps .emp [data-apact=\"add\"]').textContent].join()")" '"true,true,Add access point"'
+check "no page errors" "$(errs)" '"[]"'
+
+echo "test-browser: copy in the access point dialog, no navigator.clipboard (--aps=3)"
+start --aps=3
+js "LK.ap.go('aps', '5ea1ab00')" >/dev/null; ab wait 700 >/dev/null
+js "document.querySelector('#v-aps [data-apact=\"switch\"]').click()" >/dev/null; ab wait 500 >/dev/null
+js "document.querySelector('#addDlg input[value=\"ubus\"]').click()" >/dev/null; ab wait 200 >/dev/null
+js "document.querySelector('#addDlg [data-f=\"next2\"]').click()" >/dev/null; until_js "/rpcd/.test(document.getElementById('addCmd').textContent)" >/dev/null
+check "the dialog shows the command, no line over 200 characters" \
+  "$(js "(() => { const c = document.getElementById('addCmd').textContent; return [document.getElementById('addDlg').open, c.startsWith(\"sh -e <<'EOF'\\n\") && c.endsWith('\\nEOF'), c.split('\\n').every(l => l.length <= 200)].join() })()")" '"true,true,true"'
+js "Object.defineProperty(Navigator.prototype, 'clipboard', { get: () => undefined, configurable: true });
+  window.__copied = null; document.addEventListener('copy', () => { const a = document.activeElement;
+  window.__copied = a && a.value != null ? a.value.slice(a.selectionStart, a.selectionEnd) : String(getSelection()); window.__inDlg = !!(a && a.tagName === 'TEXTAREA' && a.closest('#addDlg')); })" >/dev/null
+ab click '#addDlg [data-f="copy"]' >/dev/null; ab wait 400 >/dev/null
+check "Copy: the whole command, copied from inside the dialog" \
+  "$(js "[navigator.clipboard === undefined, window.__copied === document.getElementById('addCmd').textContent, window.__copied.length > 900, window.__inDlg].join()")" '"true,true,true,true"'
+check "Copy: the toast shows inside the dialog, focus back on Copy, no textarea left" \
+  "$(js "[document.getElementById('toast').closest('dialog')?.id, document.getElementById('toast').className, document.getElementById('toast').textContent, document.activeElement.dataset.f, document.querySelectorAll('textarea[aria-hidden]').length].join()")" \
+  '"addDlg,toast show ,Command copied,copy,0"'
+js "document.execCommand = () => false" >/dev/null
+ab click '#addDlg [data-f="copy"]' >/dev/null; ab wait 400 >/dev/null
+check "Copy that fails: the command is selected for Ctrl+C, and the toast says so" \
+  "$(js "[String(getSelection()) === document.getElementById('addCmd').textContent, document.getElementById('toast').className, document.getElementById('toast').textContent].join()")" \
+  "\"true,toast show bad,Couldn't copy it here. It is selected: press Ctrl+C (Cmd+C on a Mac).\""
+ab click '#addDlg [data-f="close"]' >/dev/null; ab wait 300 >/dev/null
+check "the dialog closed, the toast is back on the page" "$(js "[document.getElementById('addDlg').open, document.getElementById('toast').parentNode === document.body].join()")" '"false,true"'
 check "no page errors" "$(errs)" '"[]"'
 
 echo "test-browser: $((n - bad)) of $n passed"
