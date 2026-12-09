@@ -766,12 +766,13 @@ dialog::backdrop{background:var(--shade)}
           <div class="card2 grow" id="sPeers" hidden>
             <div class="th"><h2>Other lookouts</h2><span class="note" id="pNote"></span></div>
             <p class="pintro" id="pIntro" hidden></p>
-            <ul class="rows" id="pList"></ul>
+            <ul class="rows" id="pList" aria-label="In the menu"></ul>
+            <ul class="rows pmiss" id="pMiss" aria-label="Gone from your network" hidden></ul>
+            <div class="nod" id="pUnH" aria-hidden="true" hidden>Not in the menu</div>
+            <ul class="rows pun" id="pUn" aria-label="Not in the menu" hidden></ul>
             <div class="pmore" id="pMore" hidden></div>
-            <ul class="rows pmiss" id="pMiss" aria-label="Confirmed, not found on your network" hidden></ul>
             <div class="nod" id="pFull" hidden></div>
             <ul class="rows paway" id="pAway" aria-label="Turned away from the list" hidden></ul>
-            <div class="nod" id="pNone" hidden></div>
           </div>
           <div class="card2" id="sSetup">
             <div class="th"><h2>Setup</h2><span class="note" tabindex="0" data-tip="Each change opens the setup wizard at that step, with your current settings. Nothing changes until you apply on its Review step.">Opens the setup wizard</span></div>

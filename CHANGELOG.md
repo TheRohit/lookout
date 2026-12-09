@@ -45,25 +45,36 @@ A home with a router and access points can run lookout on each one. They now fin
   access point on this network that runs lookout, with what it is, its model and address, and
   a link to its dashboard. One that stopped answering is marked so, listed last, and stays for
   a day with the time it was last seen.
-- Confirm once: lookout can't check who another box is, so each one starts out unconfirmed,
-  with its address and a Confirm button in Settings. Once confirmed, the name in the header
-  becomes a menu to switch to its dashboard. Confirmations are kept on the router, for every
-  browser, and hold for that box at that address and dashboard port: if it turns up at
-  another address, the button reads "Use this address instead of …", and if it answers there
-  with another port it has to be confirmed again. A box this router has not heard from for 30
-  days of its own running time is taken off (a clock that jumps ahead at start-up does not
-  count). Remove from menu takes it out of the menu. A confirmed box that is no longer found
-  stays in the list, greyed out, with Remove from menu, so one that is gone for good can be
-  taken off. The header shows this box's name (its host name, else its model) either way; on
-  a phone the wordmark shrinks to its first letter to leave the name room.
+- Add to menu once: lookout can't check who another box is, so each one starts out of the
+  menu, with its address and an Add to menu button in Settings. Once added, the name in the
+  header becomes a menu to switch to its dashboard. The boxes in the menu are listed first, the
+  others under "Not in the menu". The choice is kept on the router, for every browser, and
+  holds for that box at that address and dashboard port: if it turns up at another address,
+  that row says the other address answers as the same box and offers "Use this address", and
+  if it answers there with another port it has to be added again. A box this router has not
+  heard from for 30 days of its own running time is taken off (a clock that jumps ahead at
+  start-up does not count). Remove from menu takes it out of the menu. A box you added that is
+  no longer found stays in the list, greyed out ("Gone from your network · Last seen 3 d
+  ago"), with Remove, so one that is gone for good can be taken off. The header shows this
+  box's name (its host name, else its model) either way; on a phone the wordmark shrinks to
+  its first letter to leave the name room.
+- On Home, one line says when other boxes answer as lookout and none was ever added to the
+  menu, with Review and a close button; it shows once per browser and names no box.
+- A box that stopped answering, one gone, and one whose identity also answers at another
+  address each carry a status glyph with their line, as access points do, in Settings and in
+  the menu.
 - The list holds still while Settings is open, on touch screens too, so a box that just
   appeared never slides under a tap; it takes its order again when you leave Settings or press
   Show all. A box that left, or now answers on another port, before the click is not confirmed.
-- Confirm and Remove from menu line up in one column.
+- Add to menu and Remove from menu line up in one column, and Open stays beside them on a
+  phone.
 - The switch menu fits the screen on phones and laptops, a row that does not fit shows that
   there is more, Space opens the focused row, and a box that stopped answering looks muted.
+  Screen readers hear it as "Switch dashboard"; the Down arrow opens it, and Tab moves on from
+  its button.
 - Links to the others appear only when this dashboard was opened by its local address; through
-  remote access the list says so.
+  remote access the line above the list names that address.
+- The Settings index marks the section a jump just brought into view.
 - The sign-in box says which box it signs in to.
 - Each lookout keeps its own password and its own data. Switching is a plain link; nothing is
   shared between them yet.
@@ -79,7 +90,7 @@ A home with a router and access points can run lookout on each one. They now fin
 - What another lookout says is checked before it is listed, and the link always points at the
   LAN address the answer came from. A device that only claims to be a lookout can get itself
   listed under its own address and nothing more: two addresses answering as one lookout are
-  both listed and marked ("192.168.1.66 gives the same identity"), even after one stops
+  both listed and marked ("192.168.1.66 answers as this same box"), even after one stops
   answering; every entry shows its address; names need a letter or digit, and names with
   invisible, blank-looking or direction-changing characters, or piled-up accents, are refused;
   the main router always keeps its place.
@@ -90,7 +101,8 @@ A home with a router and access points can run lookout on each one. They now fin
   announcing from many made-up addresses runs out of new ones and a real box that starts later
   is found within seconds; the random choices differ on every box and every start. When more
   boxes answer than the list holds (16), confirmed ones keep their place, and Settings lists
-  the latest 8 that found no place so one that is yours can be confirmed into it.
+  the latest 8 that found no place so one that is yours can be added to the menu and so to
+  the list.
 - Limits, plainly: boxes you confirmed are not affected by such a device, but while it answers
   from many addresses a new, unconfirmed box may take minutes to show up, or not show up; the
   figures above are for a home network of up to 254 addresses, and a wider one gives such a
@@ -173,7 +185,7 @@ VLANs on the LAN bridge) now lists the devices on all of them.
 - `python3 dev/mock.py 8765 --nodes=3` (with or without `--ap`) shows a network with several
   lookouts; `--names=dup|long` and `--same-id` show look-alike names, long names and one
   identity at two addresses (`--same-id=N` for the Nth); `--confirmed=mix|all|none` sets
-  which are confirmed (Confirm, "Use this address instead" and Remove from menu work in the
+  which are confirmed (Add to menu, "Use this address" and Remove from menu work in the
   mock), `--nodes` above 17 shows the "more" line and the boxes turned away; `--no-discovery`
   turns it off. `POST /api/x?op=peer_confirm` (`replace`; `400 gone`, `400 moved`),
   `state.lookouts[].confirmed`, `state.lookouts[].confirmed_addr`, `state.lookouts_more` and

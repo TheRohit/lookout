@@ -792,7 +792,7 @@
       "items": {
         "$ref": "#/$defs/lookout_missing"
       },
-      "description": "the boxes the owner confirmed that are not in lookouts (this collector has not heard them for 10 minutes of its own running time and does not list them), by name. The dashboard shows them muted with Remove from menu (op=peer_confirm on false). Absent when none"
+      "description": "the boxes the owner confirmed that are not in lookouts (this collector has not heard them for 10 minutes of its own running time and does not list them), by name. The dashboard shows them muted with Remove (op=peer_confirm on false). Absent when none"
     },
     "nodes": {
       "type": "array",

@@ -346,13 +346,14 @@ document.addEventListener('click', e => {
   if (menuFor === b) return closeMenu();
   closeMenu(); menuFor = b; b.setAttribute('aria-expanded', 'true');
   const items = menu._items = menuItems(b.dataset.menu), sel = items.some(x => 'on' in x);
+  if (b.dataset.menu === 'nodes') menu.setAttribute('aria-label', 'Switch dashboard'); else menu.removeAttribute('aria-label');
   // an item with href is a link (the lookout switcher): a menuitem that opens another page, its
   // title on up to two lines (the whole of it in the tooltip when it is cut), what it is and its
-  // address (kept on one line), and a line for each state ({ t, k }: k is the class)
+  // address (kept on one line), and a line for each state ({ t, k, g }: k is the class, g its glyph, markup app.js made)
   menu.innerHTML = items.map((x, i) => x.href
     ? `<a role="menuitem" href="${esc(x.href)}" class="${x.on ? 'on' : ''}${x.quiet ? ' quiet' : ''}" data-i="${i}"${x.on ? ' aria-current="page"' : ''}>${x.ic ? `<span class="mic">${x.ic}</span>` : ''}<span><span class="mt">${esc(x.t)}</span>`
       + (x.sub || x.addr ? `<small>${esc(x.sub || '')}${x.addr ? `${x.sub ? ' · ' : ''}<span class="nw">${esc(x.addr)}</span>` : ''}</small>` : '')
-      + (x.notes || []).map(n => `<small class="mst ${esc(n.k || '')}">${esc(n.t)}</small>`).join('') + `</span>${sel ? CK : ''}</a>`
+      + (x.notes || []).map(n => n.g ? `<small class="mst itx ${esc(n.k || '')}">${n.g}<span>${esc(n.t)}</span></small>` : `<small class="mst">${esc(n.t)}</small>`).join('') + `</span>${sel ? CK : ''}</a>`
     : `<button role="${sel ? 'menuitemradio' : 'menuitem'}" ${sel ? `aria-checked="${!!x.on}"` : ''} class="${x.on ? 'on' : ''}" data-i="${i}"${x.off ? ' disabled aria-disabled="true"' : ''}>${x.ic ? `<span class="mic">${x.ic}</span>` : ''}<span>${esc(x.t)}${x.sub ? `<small>${esc(x.sub)}</small>` : ''}</span>${sel ? CK : ''}</button>`).join('');
   menu.dataset.kind = b.dataset.menu; menu.style.maxHeight = ''; menu.scrollTop = 0; menu.classList.add('on');   // data-kind: a menu may be styled by what it lists (design.css: nodes)
   // a title cut to its two lines gets the whole of it as a tooltip; one shown whole gets none (read twice otherwise)
@@ -371,6 +372,8 @@ document.addEventListener('click', e => {
   if (e.detail === 0) (menu.querySelector('.on:not([disabled])') || menu.querySelector('button:not([disabled]), a[href]')).focus();   // opened from the keyboard
 });
 document.addEventListener('keydown', e => {
+  // ArrowDown on the closed switcher opens it, as Enter does (the focus goes into the menu)
+  if (!menu.classList.contains('on') && e.key === 'ArrowDown' && e.target.matches && e.target.matches('.top [data-menu="nodes"]')) { e.preventDefault(); return e.target.click(); }
   if (!menu.classList.contains('on')) return;
   if (e.key === 'Escape') { e.preventDefault(); return closeMenu(true); }
   const bs = [...menu.querySelectorAll('button:not([disabled]), a[href]')], i = bs.indexOf(document.activeElement);
@@ -378,7 +381,8 @@ document.addEventListener('keydown', e => {
   if (to >= 0 && bs.length) { e.preventDefault(); bs[to].focus(); bs[to].scrollIntoView({ block: 'nearest' }); }
   // Space opens a row that is a link as Enter does (a link alone would scroll the page)
   if (e.key === ' ' && i >= 0 && bs[i].matches('a[href]')) { e.preventDefault(); bs[i].click(); }
-  if (e.key === 'Tab') closeMenu();
+  // Tab leaves the menu from its button, so the focus moves on from there (not from the page's start)
+  if (e.key === 'Tab') closeMenu(true);
 });
 
 // the reference lines are placed in pixels, so redraw when the column changes width

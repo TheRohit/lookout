@@ -205,26 +205,25 @@ const apState = n => n.state === 'ok' ? { k: 'ok', t: 'Answering' } : n.state ==
 /* Settings › Other lookouts, the parts that are plain functions (app.js draws them; dev/test-ui.mjs tests them).
    peerKeep(now, was): the rows to draw while the pointer or focus is on the card: the ones drawn before in the same
    order (each with its new data; one that left stays until then), newcomers below. A row never moves under a click.
-   peerAction(p, confirmed): the row's button: Remove from menu, Confirm, or, when its id is confirmed at another
-   address, "Use this address instead of <that address>" (the request then names it: replace).
+   peerAction(p, confirmed): the row's button: Add to menu or Remove from menu (Remove for a box no longer found: it is
+   not in the menu), or, when its id is confirmed at another address, "Use this address" (the old address is in its
+   aria-label and the row's yellow line; the request names it: replace).
    peerToast(p, o): what the page says once the router took it. o = { on, replace, away (it was turned away from a full
-   list), links (the page was opened at a home network address), lan (this box's address), ap (this box is an access
-   point) } */
+   list) }. Where the menu is, the line above the rows says; the toast does not say it again. */
 const peerKey = p => p.id + '@' + p.addr;
 function peerKeep(now, was) {
   const by = new Map(now.map(p => [peerKey(p), p])), had = new Set(was.map(peerKey));
   return was.map(p => by.get(peerKey(p)) || p).concat(now.filter(p => !had.has(peerKey(p))));
 }
 function peerAction(p, confirmed) {
-  if (confirmed) return { on: false, label: 'Remove from menu', aria: `Remove ${p.name} at ${p.addr} from the menu at the top` };
-  if (p.confirmed_addr) return { on: true, replace: p.confirmed_addr, label: `Use this address instead of ${p.confirmed_addr}`, aria: `Use ${p.addr} for ${p.name} instead of ${p.confirmed_addr}` };
-  return { on: true, label: 'Confirm', aria: `Confirm ${p.name} at ${p.addr} is yours` };
+  if (p.missing) return { on: false, label: 'Remove', aria: `Remove ${p.name} at ${p.addr} from this list` };
+  if (confirmed) return { on: false, label: 'Remove from menu', aria: `Remove ${p.name} at ${p.addr} from the menu` };
+  if (p.confirmed_addr) return { on: true, replace: p.confirmed_addr, label: 'Use this address', aria: `Use ${p.addr} for ${p.name} instead of ${p.confirmed_addr}` };
+  return { on: true, label: 'Add to menu', aria: `Add ${p.name} at ${p.addr} to the menu` };
 }
 function peerToast(p, o) {
-  if (!o.on) return `${p.name} is no longer in the menu at the top`;
-  if (o.away) return `${p.name} confirmed. It joins the list the next time it answers, within two minutes.`;
-  const where = o.links ? 'Switch to it from the name at the top.' : `To switch to it, open this dashboard at this ${o.ap ? 'box' : 'router'}'s address${o.lan ? `, ${o.lan}` : ' on your home network'}.`;
-  return `${p.name}${o.replace ? ` at ${p.addr}` : ''} confirmed. ${where}`;
+  if (!o.on) return p.missing ? `${p.name} removed` : `${p.name} removed from the menu`;
+  return `${p.name}${o.replace ? ` at ${p.addr}` : ''} added to the menu.${o.away ? ' It joins the list the next time it answers, within two minutes.' : ''}`;
 }
 
 /* ---------- schema 1 -> schema 2 ---------- */

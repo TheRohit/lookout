@@ -670,7 +670,7 @@ end
 
 -- the confirmed boxes that are not in the list (not heard for QUIET seconds of this run's own
 -- running time, and not kept: forgotten after a day, or not heard since this collector started),
--- by name: the page shows them muted with "Remove from menu", so one that is gone for good does
+-- by name: the page shows them muted with "Remove", so one that is gone for good does
 -- not fill MAX_CONFIRMED for CONF_KEEP. { id, name?, mode?, url, last_seen? } (last_seen: when
 -- it was last stamped heard, by a clock that was set)
 function M.missing()

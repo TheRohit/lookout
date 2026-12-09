@@ -179,7 +179,7 @@
   color:var(--t1); text-decoration:none; font:inherit; cursor:pointer}
 [data-redesign] .nv.menu a[role="menuitem"] .mic{margin-top:1px}
 [data-redesign] .nv.menu a[role="menuitem"]:hover{background:var(--inset)}
-[data-redesign] .nv.menu a[role="menuitem"]:focus-visible{outline:2px solid var(--pin); outline-offset:2px}
+[data-redesign] .nv.menu a[role="menuitem"]:focus-visible{outline:2px solid var(--blue); outline-offset:2px}
 [data-redesign] .nv.menu a[role="menuitem"].on{font-weight:500}
 [data-redesign] .nv.menu a[role="menuitem"].on .ck{visibility:visible}
 [data-redesign] .nv.menu a[role="menuitem"] .ck{align-self:center}
@@ -187,30 +187,36 @@
 [data-redesign] .nv.menu a[role="menuitem"] .mt{display:-webkit-box; -webkit-box-orient:vertical; -webkit-line-clamp:2; line-clamp:2; overflow:hidden; overflow-wrap:anywhere; line-height:18px}
 [data-redesign] .nv.menu a[role="menuitem"] small{display:block; margin-top:4px; font-size:var(--fs-cap, 12px); line-height:16px; color:var(--t3); white-space:normal; overflow-wrap:break-word; font-weight:400}
 [data-redesign] .nv.menu a[role="menuitem"] .nw,[data-redesign] #sPeers .nw{white-space:nowrap}
-[data-redesign] .nv.menu a[role="menuitem"] .mst.dup{color:var(--yellow-t)}
+/* a state line with its glyph, as in Settings (.itx: a wrapped line starts under the text) */
+[data-redesign] .nv.menu a[role="menuitem"] small.itx{display:flex}
+[data-redesign] .nv.menu a[role="menuitem"] .mst.slow{color:var(--yellow-t)}
 /* one that stopped answering reads as out of reach: its name, icon and lines all muted */
 [data-redesign] .nv.menu a[role="menuitem"].quiet .mt,[data-redesign] .nv.menu a[role="menuitem"].quiet .mic{color:var(--t3)}
 @media (max-width:600px){ [data-redesign] .nv.menu a[role="menuitem"]{min-height:44px} }
 /* Settings, Other lookouts: the rows of Blocked devices. A name wraps to two lines at most; under it what it is and its
-   address; then what is wrong (yellow) and that it stopped answering (muted). Confirm (or "Use this address instead of
-   ...", which may wrap) or Remove from menu, then Open; on a phone the buttons go under the text. Confirmed boxes no
-   longer found follow, muted, with Remove from menu only. The boxes turned away from a full list follow the line that
-   says so, in the same rows */
+   address; then its state lines with their glyphs, as Access points has them (not answering, gone, and another address
+   answering as the same box: yellow on a box not in the menu). Yours first: the ones in the menu, then the ones gone
+   (muted, Remove only); the others follow the line "Not in the menu". Add to menu (or "Use this address") or Remove
+   from menu, then Open; on a phone the buttons go under the text. The boxes turned away from a full list follow the
+   line that says so, in the same rows */
 [data-redesign] #v-settings .rows .who small{margin-top:4px}
 [data-redesign] #sPeers .rows .dm{white-space:normal; display:-webkit-box; -webkit-box-orient:vertical; -webkit-line-clamp:2; line-clamp:2; overflow-wrap:anywhere}
 [data-redesign] #sPeers .rows small{overflow-wrap:break-word}
-[data-redesign] #sPeers .rows .pst.dup{color:var(--yellow-t)}
+[data-redesign] #sPeers .rows small.pst{color:var(--t2)}
+[data-redesign] #sPeers .rows small.pst.slow{color:var(--yellow-t)}
 [data-redesign] #sPeers .rows li.quiet .dm,[data-redesign] #sPeers .rows li.quiet .sq{color:var(--t3)}
 [data-redesign] #sPeers .pact{display:flex; flex:none; align-items:center; gap:8px}
 [data-redesign] #sPeers .pact .btn2{white-space:normal; text-align:center}
-/* Confirm and Remove from menu start at one edge down the column: the first button is as wide as "Remove from menu"
+/* Add to menu and Remove from menu start at one edge down the column: the first button is as wide as "Remove from menu"
    (148px at 13px), and a row with no Open (a box no longer found) keeps Open's room */
 [data-redesign] #sPeers .pact > .btn2:first-child{min-width:11.5em}
 [data-redesign] #sPeers .pact .pgap{visibility:hidden}
 [data-redesign] #sPeers .paway,[data-redesign] #sPeers .pmiss{border-top:1px solid var(--hair)}
+[data-redesign] #sPeers #pList[hidden] + .pmiss{border-top:0}   /* first under the line above the rows, which has its own */
 [data-redesign] #sPeers .pintro{margin:0; padding:12px 0; color:var(--t2); border-bottom:1px solid var(--hair)}
 [data-redesign] #sPeers .pmore{padding:4px 0 14px; border-top:1px solid var(--hair); padding-top:12px}
 [data-redesign] #sPeers .nod{border-top:1px solid var(--hair)}
+[data-redesign] #sPeers #pUnH{padding-bottom:0}   /* the group's title, close over its rows */
 @media (max-width:600px){
   [data-redesign] #sPeers .rows > li{flex-wrap:wrap; row-gap:10px}
   [data-redesign] #sPeers .rows .who{flex:1 1 100%}

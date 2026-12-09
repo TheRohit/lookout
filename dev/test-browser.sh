@@ -6,6 +6,9 @@
 #     access point (refused in the page). No page error on any path; the mock then has the capture.
 #   - The Network filter: shown with names and subnets where devices are on two networks or more,
 #     hidden on the vendor firmware, on a single-network router and on an access point.
+#   - Other lookouts: the one Home line while none is in the menu (Review, then gone), the line above
+#     the rows on a page not opened at a home address, Add to menu (the row stays put, its focus too),
+#     the ones in the menu first, the same box at two addresses, a box gone, the access point icon.
 #     sh dev/test-browser.sh          (skipped when agent-browser is not installed)
 set -u
 cd "$(dirname "$0")/.." || exit 1
@@ -73,6 +76,39 @@ if [ -n "$m" ]; then
 else
   check "the access point has a Wi-Fi device with no address to try" "none" "one"
 fi
+check "no page errors" "$(errs)" '"[]"'
+
+echo "test-browser: other lookouts, none in the menu yet (--nodes=4 --confirmed=none; a page not opened at a home address)"
+start --nodes=4 --confirmed=none
+js "document.querySelector('button[data-view=\"dash\"]').click()" >/dev/null; ab wait 600 >/dev/null
+check "Home: one line, a count only, until it is dismissed" "$(js "document.querySelector('#hBanner .phint').textContent.trim().replace(/\s+/g, ' ')")" \
+  '"Note: 3 other boxes on your network answer as lookout. Add the ones that are yours to the menu to switch between their dashboards. Review"'
+js "document.querySelector('#hBanner [data-phint][data-apsec]').click()" >/dev/null; ab wait 700 >/dev/null
+check "Review opens Other lookouts, marked in the index" "$(js "[document.activeElement.textContent, document.querySelector('#sIdx a.on').textContent].join()")" '"Other lookouts,Other lookouts"'
+check "the line above the rows names this box's address (no menu on this page)" "$(js "document.getElementById('pIntro').textContent.split('. ').pop()")" \
+  '"Add the ones that are yours to the menu; you can switch to them when you open this dashboard at 192.168.1.1."'
+check "count, labels, no Open on this page, glyph lines" "$(js "[document.getElementById('pNote').textContent, [...document.querySelectorAll('#pUn [data-pconf]')].map(b => b.textContent).join('/'), document.querySelectorAll('#sPeers a[target]').length, document.querySelector('#pUn .pst.itx.drop .gl') ? 1 : 0].join()")" \
+  '"3 on your network,Add to menu/Add to menu/Add to menu,0,1"'
+js "document.querySelector('#pUn [data-pconf=\"1\"][data-paddr=\"192.168.1.3\"]').click()" >/dev/null; ab wait 900 >/dev/null
+check "Add to menu: one toast, the row stays where it was, its button now Remove from menu and focused" \
+  "$(js "[document.getElementById('toast').textContent, document.querySelector('#pUn > li .dm').textContent, document.activeElement.textContent, document.getElementById('pList').hidden].join()")" \
+  '"attic added to the menu.,attic,Remove from menu,true"'
+check "the Home line is not back once one is in the menu" "$(js "localStorage.getItem('lookout_peerhint')")" '"1"'
+check "no page errors" "$(errs)" '"[]"'
+
+echo "test-browser: other lookouts, yours first (in the menu, then gone) (--nodes=4 --missing=3 --same-id)"
+start --nodes=4 --missing=3 --same-id
+js "document.querySelector('button[data-view=\"settings\"]').click()" >/dev/null; ab wait 700 >/dev/null
+check "count: on the network, and the ones of yours gone" "$(js "document.getElementById('pNote').textContent")" '"4 on your network · 3 gone"'
+check "yours (in the menu, then gone), then the others under their own line" \
+  "$(js "[[...document.querySelectorAll('#pList .dm, #pMiss .dm, #pUnH:not([hidden]), #pUn .dm')].map(e => e.textContent).join('/')].join()")" \
+  '"attic/basement/garage/old-attic-ap/shed/Not in the menu/attic/garden-office"'
+check "the same box at two addresses: plain on the one in the menu, a warning on the other" \
+  "$(js "[document.querySelector('#pList > li .pst').className, document.querySelector('#pList > li .pst').textContent, document.querySelector('#pUn > li .pst').className, document.querySelector('#pUn > li [data-pconf]').textContent].join()")" \
+  '"pst,Also answering at 192.168.1.66,pst itx slow,Use this address"'
+check "a box gone: Remove, and when it was last seen" "$(js "[document.querySelector('#pMiss [data-pconf]').textContent, document.querySelector('#pMiss .pst').textContent.replace(/^Off: /, '').slice(0, 34)].join()")" \
+  '"Remove,Gone from your network · Last seen"'
+check "the access point icon on access point rows" "$(js "document.querySelector('#pList .sq svg path').getAttribute('d').startsWith('M8 17h.01')")" true
 check "no page errors" "$(errs)" '"[]"'
 
 echo "test-browser: $((n - bad)) of $n passed"

@@ -38,11 +38,11 @@ plus synthetic history, DNS stats, events and flows.
     --same-id[=N]    with --nodes: one more address (192.168.1.66) answers with the first (or Nth) lookout's id (a copy, or a device
                      repeating it)
     --confirmed=mix|all|none  with --nodes: which ones the owner confirmed (the header menu lists only those);
-                     default mix: the main router and every other one. Settings › Confirm and Remove from menu
+                     default mix: the main router and every other one. Settings › Add to menu and Remove from menu
                      change it (op=peer_confirm). More than 17 nodes: 16 listed (confirmed ones first), the rest
                      counted (lookouts_more) and the latest 8 of them listed (lookouts_unlisted)
     --missing=N      with --nodes: N more boxes the owner confirmed that are not found any more (lookouts_missing:
-                     muted rows in Settings with Remove from menu)
+                     muted rows in Settings with Remove)
     --aps=N          N access points the owner named (Settings › Access points, the Overview card, Topology);
                      with 2 and more the last one is not answering (an event and a health item). Add, Rename
                      and Remove change them (op=ap_add, ap_rename, ap_remove); at most 8

@@ -308,7 +308,7 @@ data and its own sign-in.
     stopped answering; those turned away are counted in `lookouts_more` and the latest 8 are in
     `lookouts_unlisted`.
   - `confirmed_addr`: present when this `id` is confirmed at another address: that address. The
-    dashboard offers "Use this address instead of ..." for it, and the request names the old
+    dashboard offers "Use this address" for it, and the request names the old
     address (`replace`).
 - `lookouts_unlisted[]`: `{ id, name, model?, mode, url, last_seen, confirmed_addr? }`, the boxes
   turned away from a full list in the last 10 minutes, the most recent first, at most 8. Checked as
@@ -319,7 +319,7 @@ data and its own sign-in.
   most 32. `name` and `mode` are what the box said when it was confirmed or last heard (absent
   when the file holds none that passes the checks); `url` is the address, port and path it was
   confirmed at; `last_seen` is when it was last heard, to within a day (absent when that was
-  before the clock was set). The dashboard shows them muted with Remove from menu
+  before the clock was set). The dashboard shows them muted with Remove
   (`op=peer_confirm { on: false }`), so one that is gone for good can be taken off.
 - Absent (not `[]`) when `option discovery '0'` is set, and in replay and one-shot runs.
 - The list is kept in memory: it starts empty after a restart and fills again within two minutes.

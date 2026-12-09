@@ -1166,82 +1166,100 @@ async function setSites(on) {
    has its own sign-in: nothing of theirs is shown here. Every entry shows its address: two
    boxes may share a name, and a device may repeat another's identity (same_id; twins names the
    other address). Nothing proves who answered, so a box goes in the header menu only once the
-   owner confirmed it here (its id at that address, kept on the router: op=peer_confirm). An
-   entry whose id is confirmed at another address offers "Use this address instead of ...",
-   which names the old address (the router moves a confirmation only then). When more answered
-   than the list holds, the latest of those turned away (D.lookouts_unlisted) are listed under
-   it, so a real one can be confirmed into it. Links only on a page opened by a home network
-   address (S10): from anywhere else they would not open, and would hand the network's layout to
-   the page that asked.
+   owner added it here (Add to menu: its id at that address, kept on the router as confirmed,
+   op=peer_confirm). Yours come first (in the menu, then gone), the others below their own line. An
+   entry whose id is confirmed at another address offers "Use this address" (its aria-label and
+   the row's yellow line name the old address; the router moves a confirmation only then). When
+   more answered than the list holds, the latest of those turned away (D.lookouts_unlisted) are
+   listed under it, so a real one can be added to it. Links only on a page opened by a home
+   network address (S10): from anywhere else they would not open, and would hand the network's
+   layout to the page that asked; the line above the rows then names this box's address.
    Boxes the owner confirmed that are no longer found (D.lookouts_missing) follow, muted, with
-   Remove from menu, so one that is gone for good can be taken off.
-   While Settings is open the rows keep the order they were first drawn in (a newcomer goes
-   below, one that left stays): a row must not move under a click or a tap, and a touch screen
-   has no hover to tell when one is coming. They take their order again when Settings is left
-   (render) or on Show all. Each button carries the id, address and link of its row as drawn,
-   and the router refuses a box it no longer lists with that port and path ("gone"). */
+   Remove, so one that is gone for good can be taken off.
+   While Settings is open the rows keep the order and the group they were first drawn in (a
+   newcomer goes below, one that left stays, one added to the menu stays under "Not in the
+   menu"): a row must not move under a click or a tap, and a touch screen has no hover to tell
+   when one is coming. They take their order again when Settings is left (render) or on Show
+   all. Each button carries the id, address and link of its row as drawn, and the router
+   refuses a box it no longer lists with that port and path ("gone"). */
 const peerRole = p => p.main ? 'Main router' : p.mode === 'ap' ? 'Access point' : p.mode === 'router' ? 'Router' : '';
 const ownName = () => D.router.hostname || D.router.model || Box();   // the one name of this box: the header, the menu, Settings › Router
 const peerLinks = () => window.LOOKOUT_MODEL.peerHome(location.hostname);
 const peerSub = (role, model, name) => [role, model !== name && model].filter(Boolean).join(' · ');
+const peerIc = mode => svgI(mode === 'ap' ? 'ap' : 'gw', 16);   // the access point icon of Settings › Access points
 // role · model · address, the address kept whole on one line (a phone breaks the line before it, not inside it)
 const subHtml = (txt, addr) => esc(txt) + (addr ? `${txt ? ' · ' : ''}<span class="nw">${esc(addr)}</span>` : '');
-const peerNotes = p => [p.missing ? { t: `Not found on your network${p.last_seen ? ` · last seen ${ago(p.last_seen)}` : ''}`, k: 'away' }
-  : p.quiet && { t: `Not answering · last seen ${p.last_seen ? ago(p.last_seen) : 'a while ago'}`, k: 'away' },
-  p.same_id && { t: `${p.twins[0]}${p.twins.length > 1 ? ` and ${p.twins.length - 1} more give` : ' gives'} the same identity. Check the address before you sign in.`, k: 'dup' }].filter(Boolean);
-// Confirm and Remove show at once; the router's list catches up within a refresh or two
+// the state lines, each with its glyph as Access points has them (k: the glyph; none on the plain "Also answering at")
+const peerNotes = p => {
+  const tw = p.same_id && p.twins.length && (p.twins.length > 1 ? `${p.twins[0]} and ${p.twins.length - 1} more` : p.twins[0]);
+  return [p.missing ? { t: `Gone from your network${p.last_seen ? ` · Last seen ${ago(p.last_seen)}` : ''}`, k: 'off' }
+    : p.quiet && { t: `Not answering${p.last_seen ? ` · Last answered ${ago(p.last_seen)}` : ''}`, k: 'drop' },
+    tw && (peerConf(p) ? { t: `Also answering at ${tw}`, k: '' }
+      : { t: `${tw} ${p.twins.length > 1 ? 'answer' : 'answers'} as this same box. Check which address is yours before you sign in.`, k: 'slow' })].filter(Boolean);
+};
+const peerNote = n => `<small class="pst${n.k ? ` itx ${n.k}` : ''}">${n.k ? gl(n.k) : ''}<span>${esc(n.t)}</span></small>`;
+// Add and Remove show at once; the router's list catches up within a refresh or two
 const peerPend = new Map();
 const PM = window.LOOKOUT_MODEL, peerKey = p => p.id + '@' + p.addr;
 const peerConf = p => { const x = peerPend.get(peerKey(p)); if (x && (x.on === p.confirmed || Date.now() - x.at > 20000)) { peerPend.delete(peerKey(p)); return p.confirmed; } return x ? x.on : p.confirmed; };
 const peerAll = () => (D.lookouts || []).concat(D.lookouts_unlisted || []);
 // the router takes a confirmation with the link the row showed (its port and path), never what it lists by then
 async function confirmPeer(id, addr, on, url, replace) {
-  const p = peerAll().concat(D.lookouts_missing || [], peerDrawn.list, peerDrawn.away, peerDrawn.miss).find(x => x.id === id && x.addr === addr); if (!p) return;
+  const p = peerAll().concat(D.lookouts_missing || [], peerDrawn.list, peerDrawn.un, peerDrawn.away, peerDrawn.miss).find(x => x.id === id && x.addr === addr); if (!p) return;
   const away = !(D.lookouts || []).some(x => x.id === id && x.addr === addr);
   peerPend.set(peerKey(p), { on, at: Date.now() }); drawPeers(); drawBrand();
   try {
     await call('x', 'peer_confirm', Object.assign({ id, addr, on }, on && { url }, replace && { replace }));
-    toast(PM.peerToast(p, { on, replace, away, links: peerLinks(), lan: D.router.lan_ip, ap: !!D.ap }));
+    toast(PM.peerToast(p, { on, replace, away }));
   } catch (f) {
     peerPend.delete(peerKey(p));
-    failed(f, on ? "Couldn't confirm it." : "Couldn't remove it.", { gone: `${p.name} at ${addr} is no longer on the list.`, moved: 'Its identity is confirmed at another address now. Check the list again.' });
+    failed(f, on ? "Couldn't add it to the menu." : "Couldn't remove it.", { gone: `${p.name} at ${addr} is no longer on the list.`, moved: 'Its identity is confirmed at another address now. Check the list again.' });
   }
   drawPeers(); drawBrand();
   const b = document.querySelector(`#sPeers [data-pconf="${on ? 0 : 1}"][data-pid="${id}"][data-paddr="${addr}"]`); if (b) b.focus();   // the focus stays on the row: its other button now
 }
 let peersAll = false;   // Settings: every lookout, not the first PEER_ROWS
 const PEER_ROWS = 6;
-// the rows as drawn since Settings was opened: new rows keep that order (render clears it when Settings is left)
-const peerDrawn = { list: [], away: [], miss: [] };
+// the rows as drawn since Settings was opened (in the menu, not in it, turned away, missing) and the group each was
+// first drawn in: new rows keep that order (render clears it when Settings is left)
+const peerDrawn = { list: [], un: [], away: [], miss: [], grp: new Map() };
+const peerReset = () => { peerDrawn.list = []; peerDrawn.un = []; peerDrawn.away = []; peerDrawn.miss = []; peerDrawn.grp.clear(); };
 const peerKeep = PM.peerKeep;
 const peerRow = (p, links) => {
-  const notes = peerNotes(p), who = `${esc(p.name)} at ${esc(p.addr)}`, a = PM.peerAction(p, peerConf(p));
+  const who = `${esc(p.name)} at ${esc(p.addr)}`, a = PM.peerAction(p, peerConf(p));
   const act = `<button class="btn2 ghost" data-pconf="${a.on ? 1 : 0}" data-pid="${esc(p.id)}" data-paddr="${esc(p.addr)}" data-purl="${esc(p.url)}"${a.replace ? ` data-preplace="${esc(a.replace)}"` : ''} aria-label="${esc(a.aria)}">${esc(a.label)}</button>`;
-  return `<li${p.quiet ? ' class="quiet"' : ''}><span class="who"><span class="sq">${svgI(p.mode === 'ap' ? 'radio' : 'gw', 16)}</span><span><span class="dm">${esc(p.name)}</span><small>${subHtml(peerSub(peerRole(p), p.model, p.name), p.addr)}</small>`
-    + notes.map(n => `<small class="pst ${n.k}">${esc(n.t)}</small>`).join('') + '</span></span><span class="pact">' + act
+  return `<li${p.quiet ? ' class="quiet"' : ''}><span class="who"><span class="sq">${peerIc(p.mode)}</span><span><span class="dm">${esc(p.name)}</span><small>${subHtml(peerSub(peerRole(p), p.model, p.name), p.addr)}</small>`
+    + peerNotes(p).map(peerNote).join('') + '</span></span><span class="pact">' + act
     + (!links ? '' : p.missing ? '<span class="btn2 ghost pgap" aria-hidden="true">Open ↗</span>' : `<a class="btn2 ghost" href="${esc(p.url)}" target="_blank" rel="noopener" aria-label="Open ${who} in a new tab">Open ↗</a>`) + '</span></li>';
 };
 function drawPeers() {
-  const l = D.lookouts || [], links = peerLinks(), q = l.filter(p => p.quiet).length;
+  const l = D.lookouts || [], links = peerLinks();
   // in the list now (a box confirmed from below, or one found again, leaves the rows below)
   const listed = new Set(l.map(peerKey)), missing = (D.lookouts_missing || []).filter(p => !listed.has(peerKey(p)));
   const show = l.length > 0 || missing.length > 0;
   $('sPeers').hidden = !show; document.querySelectorAll('#sIdx a[href="#sPeers"]').forEach(a => a.hidden = !show);
-  if (!show) { peerDrawn.list = []; peerDrawn.away = []; peerDrawn.miss = []; return; }
-  put('pNote', [l.length && `${l.length} found`, q && `${q} not answering`, missing.length && `${missing.length} not found`].filter(Boolean).join(' · '));
-  const away = D.lookouts_unlisted || [], unsure = peerAll().some(p => !peerConf(p));
-  put('pIntro', !unsure ? '' : "Found on your network. lookout can't check who they are, so compare each address with the box's own before you confirm it"
-    + (links ? ' or sign in. Confirm the ones that are yours to switch to them from the name at the top.' : '.'));
-  $('pIntro').hidden = !unsure;
-  const rows = peerKeep(peersAll ? l : l.slice(0, PEER_ROWS), peerDrawn.list);
-  peerDrawn.list = rows;
-  put('pList', rows.map(p => peerRow(p, links)).join(''));
-  clampTitles($('pList'), '.dm');
+  if (!show) return peerReset();
+  put('pNote', [l.length && `${l.length} on your network`, missing.length && `${missing.length} gone`].filter(Boolean).join(' · '));
+  // one line above the rows: what to do while some are not in the menu, else where the menu is
+  const away = D.lookouts_unlisted || [], unsure = peerAll().some(p => !peerConf(p)), mine = l.some(peerConf);
+  const at = `when you open this dashboard at ${D.router.lan_ip ? esc(D.router.lan_ip) : 'its address on your home network'}`;
+  put('pIntro', unsure ? "Found on your network. lookout can't check who they are, so compare each address with the box's own before you sign in. "
+      + (links ? 'Add the ones that are yours to the menu under the name at the top.' : `Add the ones that are yours to the menu; you can switch to them ${at}.`)
+    : !mine ? '' : links ? 'The boxes you added are in the menu under the name at the top.' : `The boxes you added are in the menu under the name at the top ${at}.`);
+  $('pIntro').hidden = !unsure && !mine;
+  // in the menu first, then the others under their own line; a row keeps the group it was first drawn in
+  const grp = p => { const k = peerKey(p); if (!peerDrawn.grp.has(k)) peerDrawn.grp.set(k, !peerConf(p)); return peerDrawn.grp.get(k); };
+  const ord = l.filter(p => !grp(p)).concat(l.filter(grp)), shown = peersAll ? ord : ord.slice(0, PEER_ROWS);
+  const rows = peerKeep(shown.filter(p => !grp(p)), peerDrawn.list), un = peerKeep(shown.filter(grp), peerDrawn.un);
+  peerDrawn.list = rows; peerDrawn.un = un;
+  put('pList', rows.map(p => peerRow(p, links)).join('')); $('pList').hidden = !rows.length;
+  put('pUn', un.map(p => peerRow(p, links)).join('')); $('pUn').hidden = !un.length;
+  clampTitles($('pList'), '.dm'); clampTitles($('pUn'), '.dm');
   put('pMore', l.length > PEER_ROWS ? `<button class="btn2 ghost" id="pAll" aria-expanded="${peersAll}">${peersAll ? 'Show fewer' : `Show all ${l.length}`}</button>` : '');
   $('pMore').hidden = l.length <= PEER_ROWS;
-  const n = D.lookouts_more, more = !n ? '' : (n === 1 ? 'One more box answered' : `${n} more boxes answered`) + ', but the list is full. '
-    + (away.length && away.length < n ? `The latest ${away.length} are below. ` : '')
-    + (away.length ? (n === 1 ? 'If it is yours, confirm it to give it a place.' : 'Confirm the ones that are yours to give them a place.') : 'A box you confirm keeps its place.');
+  const n = D.lookouts_more, more = !n ? '' : `The list holds ${l.length}. ` + (n === 1 ? 'One more was found' : `${n} more were found`)
+    + (!away.length ? '. A box you add to the menu keeps its place.' : away.length < n ? `; the latest ${away.length} are below. Add yours to the menu to give them a place.`
+      : n === 1 ? '; it is below. If it is yours, add it to the menu to give it a place.' : '; they are below. Add yours to the menu to give them a place.');
   put('pFull', more); $('pFull').hidden = !more;
   const arows = !n ? [] : peerKeep(away, peerDrawn.away).filter(p => !listed.has(peerKey(p)));
   peerDrawn.away = arows;
@@ -1252,8 +1270,8 @@ function drawPeers() {
   peerDrawn.miss = mrows;
   put('pMiss', mrows.map(p => peerRow(p, links)).join('')); $('pMiss').hidden = !mrows.length;
   clampTitles($('pMiss'), '.dm');
-  put('pNone', links ? '' : `<span>To open them, use this dashboard from your home network by its address${D.router.lan_ip ? `, ${esc(D.router.lan_ip)}` : ''}.</span>`);
-  $('pNone').hidden = links;
+  // yours (in the menu, then gone) above the line "Not in the menu"; with none of yours, the line above the rows says it
+  $('pUnH').hidden = !un.length || (!rows.length && !mrows.length);
 }
 /* Settings › Access points: the ones the owner named (nodes[] with an ap_id), Rename and Remove, and Add (a device
    the router sees, or an address). The router pings them; nothing is changed on them. */
@@ -1379,7 +1397,7 @@ document.addEventListener('keydown', e => { if ((e.key === 'Enter' || e.key === 
 function clampTitles(root, sel) { root.querySelectorAll(sel).forEach(el => { if (el.scrollHeight > el.clientHeight + 1 || el.scrollWidth > el.clientWidth + 1) el.title = el.textContent; else el.removeAttribute('title'); }); }
 document.addEventListener('click', e => {
   if (!e.target.closest) return;
-  if (e.target.closest('#pAll')) { peersAll = !peersAll; peerDrawn.list = []; drawPeers(); const b = $('pAll'); if (b) b.focus(); return; }
+  if (e.target.closest('#pAll')) { peersAll = !peersAll; peerDrawn.list = []; peerDrawn.un = []; peerDrawn.grp.clear(); drawPeers(); const b = $('pAll'); if (b) b.focus(); return; }
   const c = e.target.closest('#sPeers [data-pconf]'); if (c) confirmPeer(c.dataset.pid, c.dataset.paddr, c.dataset.pconf === '1', c.dataset.purl, c.dataset.preplace);
 });
 /* Header: the name of this box, always the same one. With other lookouts the owner confirmed
@@ -1397,9 +1415,10 @@ function drawBrand() {
   if (btn.firstElementChild.textContent !== t) btn.firstElementChild.textContent = t;
   btn.setAttribute('aria-label', `${t}. Switch dashboard`);
 }
-const nodeMenu = () => [{ t: ownName(), sub: peerSub(Box(), D.router.model, ownName()), addr: D.router.lan_ip, ic: svgI(D.ap ? 'radio' : 'gw', 16), on: true, href: location.pathname + location.search },
-  ...peersMine().map(p => ({ t: p.name, sub: peerSub(peerRole(p), p.model, p.name), addr: p.addr, notes: peerNotes(p), quiet: p.quiet,
-    ic: svgI(p.mode === 'ap' ? 'radio' : 'gw', 16), on: false, href: p.url }))];
+// each state line as Settings draws it: its glyph (g, markup made here) and its text
+const nodeMenu = () => [{ t: ownName(), sub: peerSub(Box(), D.router.model, ownName()), addr: D.router.lan_ip, ic: peerIc(D.ap ? 'ap' : 'router'), on: true, href: location.pathname + location.search },
+  ...peersMine().map(p => ({ t: p.name, sub: peerSub(peerRole(p), p.model, p.name), addr: p.addr, notes: peerNotes(p).map(n => ({ ...n, g: n.k ? gl(n.k) : '' })), quiet: p.quiet,
+    ic: peerIc(p.mode), on: false, href: p.url }))];
 function drawSettings() {
   drawAdSettings(); drawTheme(); if (window.LK_REMOTE) window.LK_REMOTE.summary();
   const r = D.router, g = ssh(), down = g && g.ok === false, s = D.sync, bad = s && s.on && s.err, log = D.has('dns'), son = sitesOn();
@@ -1467,7 +1486,7 @@ function render() {
   document.querySelectorAll('.rail button[data-view]').forEach(b => { const f = NEED[b.dataset.view], off = !!f && !D.has(f); b.classList.toggle('off', off); b.hidden = !!f && apOff(f);
     b.dataset.tip = b.getAttribute('aria-label') + (off ? ' (not available here)' : ''); });
   drawBanner();
-  if (S.view !== 'settings') { peerDrawn.list = []; peerDrawn.away = []; peerDrawn.miss = []; }   // Settings left: Other lookouts takes its order again
+  if (S.view !== 'settings') peerReset();   // Settings left: Other lookouts takes its order again
   keep({ dash: drawDash, clients: () => { drawFilters(); drawList(); drawDetail(); }, topo: drawTopo, radios: drawRadios, flows: drawFlows, logs: () => { drawEvents(); drawDays(); }, settings: drawSettings, ins: () => window.LK_INS && window.LK_INS.draw(), map: () => window.LK_MAP && window.LK_MAP.draw(), wifi: () => window.LK_WIFI && window.LK_WIFI.draw(), channels: () => window.LK_CHAN && window.LK_CHAN.draw(), sync: () => window.LK_SYNC && window.LK_SYNC.draw(), remote: () => window.LK_REMOTE && window.LK_REMOTE.draw() }[S.view]);
 }
 /* ---------- health banner: state.health[] (regressions since setup, plan 16.8). Dismissed items stay hidden until they clear and come back. ---------- */
@@ -1476,12 +1495,25 @@ const HB = (() => { try { return JSON.parse(localStorage.getItem('lookout_health
 const HSTEP = { storage_missing: 'storage', storage_full: 'storage', iface_missing: 'interfaces', iface_new: 'interfaces', dns_silent: 'features', offload_hides: 'router', firmware_changed: 'router', low_memory: 'features', clock_unset: 'router' };
 const hstep = h => typeof h.action === 'string' && /^setup:[a-z]+$/.test(h.action) ? h.action.slice(6) : HSTEP[h.id];
 const hview = h => typeof h.action === 'string' && /^view:[a-z]+$/.test(h.action) && VIEWS.includes(h.action.slice(5)) ? h.action.slice(5) : '';   // 'view:remote': Fix opens that page
+/* Home, once in this browser: other lookouts answer here and none was ever added to the menu (or this line dismissed).
+   A count only: what a box says about itself shows in Settings, under the line about checking addresses. Review opens
+   Settings › Other lookouts; Review or Dismiss ends it, as does a box in the menu or gone (it was added once). */
+let peerHinted = (() => { try { return localStorage.getItem('lookout_peerhint') === '1'; } catch (e) { return false; } })();
+const peerHintDone = () => { peerHinted = true; try { localStorage.setItem('lookout_peerhint', '1'); } catch (e) {} };
+function peerHint() {
+  const l = D.lookouts || [], n = l.filter(p => !p.confirmed).length;
+  if (!peerHinted && (l.some(p => p.confirmed) || (D.lookouts_missing || []).length)) peerHintDone();
+  if (peerHinted || !n || S.view !== 'dash') return '';
+  return `<div class="inset xr act hb lv-info phint" role="status">${SI('off')}<div><span class="sr">Note: </span>${n === 1 ? 'Another box on your network answers as lookout.' : `${n} other boxes on your network answer as lookout.`} Add the ones that are yours to the menu to switch between their dashboards.</div>
+    <span class="hbb"><button class="btn2 ghost" data-apsec="sPeers" data-phint aria-label="Review other lookouts">Review</button><button class="icbtn" data-phint aria-label="Dismiss"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 6l12 12M18 6 6 18"/></svg></button></span></div>`;
+}
+document.addEventListener('click', e => { if (e.target.closest && e.target.closest('[data-phint]')) { peerHintDone(); drawBanner(); } });
 function drawBanner() {
   const live = D.health, ids = new Set(live.map(h => h.id));
   Object.keys(HB).forEach(k => { if (!ids.has(k)) delete HB[k]; });
-  const show = live.filter(h => HB[h.id] !== (h.since || 0)), el = $('hBanner');
-  el.hidden = !show.length;
-  put(el, show.map(h => `<div class="inset xr act hb lv-${h.level === 'error' ? 'err' : h.level === 'info' ? 'info' : 'warn'}" role="status">${SI(h.level === 'error' ? 'drop' : h.level === 'info' ? 'ok' : 'slow')}<div><b><span class="sr">${h.level === 'error' ? 'Problem' : 'Note'}: </span>${esc(h.text)}</b></div>
+  const show = live.filter(h => HB[h.id] !== (h.since || 0)), el = $('hBanner'), ph = peerHint();
+  el.hidden = !show.length && !ph;
+  put(el, ph + show.map(h => `<div class="inset xr act hb lv-${h.level === 'error' ? 'err' : h.level === 'info' ? 'info' : 'warn'}" role="status">${SI(h.level === 'error' ? 'drop' : h.level === 'info' ? 'ok' : 'slow')}<div><b><span class="sr">${h.level === 'error' ? 'Problem' : 'Note'}: </span>${esc(h.text)}</b></div>
     <span class="hbb">${h.id === 'ap_down' ? `<button class="btn2 ghost" data-apsec="${PM.apFix(D.nodes)}" data-tip="${esc(h.fix || '')}">Fix</button>` : hview(h) ? `<button class="btn2 ghost" data-go="${hview(h)}" data-tip="${esc(h.fix || '')}">Fix</button>` : hstep(h) ? `<a class="btn2 ghost" href="setup.html#step=${hstep(h)}" data-tip="${esc(h.fix || 'Open the setup step for this')}">Fix</a>` : h.fix ? `<button class="btn2 ghost" data-go="settings" data-tip="${esc(h.fix)}">Fix</button>` : ''}<button class="icbtn" data-hdis="${esc(h.id)}" aria-label="Dismiss"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 6l12 12M18 6 6 18"/></svg></button></span></div>`).join(''));
 }
 /* ---------- routes: Home is the bare address (/), every other page has its own (/devices, /settings, ...), so the browser's back and
@@ -1627,13 +1659,16 @@ const setTheme = t => { kitTheme(t); drawTheme(); if (S.view === 'dash' && D) dr
 $('theme').addEventListener('click', () => setTheme(root.dataset.theme === 'dark' ? 'light' : 'dark'));
 // Settings section index (New design): jump to a section without touching the URL hash, and mark the one in view
 function sIdx() { if (S.view !== 'settings') return;
-  const m = $('main'), top = m.getBoundingClientRect().top + 48, ls = [...$('sIdx').children];
-  let on = ls[0]; for (const a of ls) { const c = $(a.hash.slice(1)); if (c && !c.hidden && c.getBoundingClientRect().top <= top) on = a; }
-  if (m.scrollTop + m.clientHeight >= m.scrollHeight - 2) on = ls[ls.length - 1];   // the last short sections can't reach the top
+  // a section counts as reached once its top is within its scroll margin (where a jump puts it, title above the card) and 16px
+  const m = $('main'), top = m.getBoundingClientRect().top + 16, ls = [...$('sIdx').children];
+  let on = ls[0]; for (const a of ls) { const c = $(a.hash.slice(1)); if (c && !c.hidden && c.getBoundingClientRect().top <= top + (parseFloat(getComputedStyle(c).scrollMarginTop) || 0)) on = a; }
+  // the last short sections can't reach the top: at the bottom, the one just jumped to (its title has the focus), else the last
+  if (m.scrollTop + m.clientHeight >= m.scrollHeight - 2) { const f = document.activeElement, h = f && f.matches('#v-settings h2[tabindex="-1"]') ? f : null;
+    on = (h && ls.find(a => h.closest(a.hash))) || ls[ls.length - 1]; }
   ls.forEach(a => a.classList.toggle('on', a === on)); }
 $('sIdx').addEventListener('click', e => { const a = e.target.closest('a'); if (!a) return; e.preventDefault();
   const c = $(a.hash.slice(1)); c.scrollIntoView({ block: 'start', behavior: matchMedia('(prefers-reduced-motion: reduce)').matches ? 'auto' : 'smooth' });
-  (c.querySelector('h2') || c).setAttribute('tabindex', '-1'); (c.querySelector('h2') || c).focus({ preventScroll: true }); });
+  (c.querySelector('h2') || c).setAttribute('tabindex', '-1'); (c.querySelector('h2') || c).focus({ preventScroll: true }); sIdx(); });   // (at the bottom already: no scroll follows)
 $('main').addEventListener('scroll', sIdx, { passive: true });
 $('allowForm').addEventListener('submit', e => {
   e.preventDefault(); const d = $('allowIn').value.trim().toLowerCase().replace(/^https?:\/\//, '').replace(/[/:].*$/, '');

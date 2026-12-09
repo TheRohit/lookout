@@ -698,7 +698,8 @@ come later and can sit on top (the id below is the handle to pair with).
     otherwise, so a row that left as the owner clicked, or that now answers with another port
     or path, is never confirmed. `400 url` without a link. An id confirmed at another address
     moves only when `replace` is that address (`400 moved`); the page's button for such an
-    entry reads "Use this address instead of <old>". `seen` is the time of confirming.
+    entry reads "Use this address" (the old address in its aria-label and in the row's yellow
+    line). `seen` is the time of confirming.
   - Off removes the id only when it still points at that address.
   - An entry is `confirmed` only when id, address, port and path all match. The collector
     removes one that answers at its address with another port or path (its link would be
@@ -713,31 +714,47 @@ come later and can sit on top (the id below is the handle to pair with).
     the old rule (30 days by `seen`, once the collector had run an hour by the clock) emptied
     `peers.json` on a router with no clock of its own that woke after a month off: NTP stepped
     the clock forward 4 s after start. A collector restarted more often than every 30 days never
-    removes one this way; the page's Remove from menu does.
+    removes one this way; the page's Remove from menu (Remove on a missing row) does.
   - `missing()` (state `lookouts_missing`): confirmed boxes not in the list that this run has
     not heard for 10 minutes of its running time (forgotten after a day, or not heard since
-    it started), by name. Settings shows them muted ("Not found on your network · last seen
-    3 d ago") with Remove from menu, so one gone for good does not hold one of the 32 places for
-    30 days with no row to remove it from.
+    it started), by name. Settings shows them muted ("Gone from your network · Last seen
+    3 d ago") with Remove (they are not in the menu), so one gone for good does not hold one of
+    the 32 places for 30 days with no row to remove it from.
   - Entries carry `confirmed_addr` when their id is confirmed at another address.
   - **What pinning cannot do.** There are no keys: a device that takes a confirmed box's
     address while that box is off and repeats its id, port and path stays confirmed, and its
     link goes to that device. The address, port and path are what the owner checked; nothing
     here can check more.
-  The page puts only confirmed ones in the header menu; Settings says once, above the rows,
-  "Found on your network. lookout can't check who they are, so compare each address with the
-  box's own before you confirm it or sign in. Confirm the ones that are yours to switch to them
-  from the name at the top." (ending at "confirm it." on a page not opened at a home address),
-  and gives each row Confirm, "Use this address instead of …", or "Remove from menu"; the first
-  button is at least 11.5em wide (as wide as "Remove from menu") so the column starts at one
-  edge, and a missing box's row keeps Open's room empty. While Settings is open the rows keep
-  the order they were first drawn in (`peerKeep`, model.js: a newcomer goes below, one that left
-  stays; the turned-away rows drop one that joined the list, the missing rows one removed or
+  The page puts only confirmed ones in the header menu, and calls confirming "Add to menu"
+  (the pair is Add to menu / Remove from menu; a missing box's row has Remove, as it is not in
+  the menu). Settings says once, above the rows, while some are not in the menu: "Found on your
+  network. lookout can't check who they are, so compare each address with the box's own before
+  you sign in. Add the ones that are yours to the menu under the name at the top." On a page not
+  opened at a home address (no menu there) the last sentence is "Add the ones that are yours to
+  the menu; you can switch to them when you open this dashboard at 192.168.1.1." With all of
+  them in the menu the same place holds one line instead ("The boxes you added are in the menu
+  under the name at the top", plus "when you open this dashboard at …" elsewhere). Yours come
+  first: the ones in the menu, then the confirmed ones gone (`#pMiss`); the others follow the
+  line "Not in the menu" (`#pUnH`, `#pUn`; the line only when some of yours are above). The
+  first button is at least 11.5em wide (as wide as "Remove from menu", the longest label) so the
+  column starts at one edge, and a missing box's row keeps Open's room empty. While Settings is
+  open the rows keep the order and the group they were first drawn in (`peerKeep`, model.js: a
+  newcomer goes below, one that left stays, one added to the menu stays under "Not in the
+  menu"; the turned-away rows drop one that joined the list, the missing rows one removed or
   found again); they take their order again when Settings is left (`render`) or on Show all.
   The first version held them only under the pointer or keyboard focus, which a touch screen
-  never has. The toast after confirming says how to switch only where the menu exists
-  (`peerToast`), and on a page opened elsewhere names this box's own address ("open this
-  dashboard at this router's address, 192.168.1.1"; "this box's" on an access point).
+  never has. The toast says only what happened ("attic added to the menu."), never where the
+  menu is: the line above the rows says that. The header count is "N on your network · N gone".
+  State lines carry the status glyphs of Access points (`.itx`, `gl()`): "Not answering · Last
+  answered 3 h ago" (drop), "Gone from your network · Last seen 3 d ago" (off), and for
+  `same_id` on a box not in the menu "<address> answers as this same box. Check which address is
+  yours before you sign in." (slow, yellow); a box in the menu gets a plain muted "Also
+  answering at <address>". Access point rows (and the menu) use the access point icon.
+  Home shows one line in the banner (`peerHint`, info level, a count only: nothing a box says
+  about itself) while boxes answer and none was ever added to the menu in this browser's sight;
+  Review (to Settings › Other lookouts) or Dismiss ends it for this browser (`lookout_peerhint`
+  in localStorage), and so does a confirmed or missing box. The hostile-LAN stance holds: the
+  line names no box, and the warning about checking addresses is where it leads.
 - **Under attack** (what a device on the LAN holding many addresses can still do; see "What
   a peer can do" for the traffic bounds):
   - Boxes already confirmed are unaffected: a confirmed box takes the place of an unconfirmed
@@ -769,20 +786,27 @@ come later and can sit on top (the id below is the handle to pair with).
   (`<a role="menuitem" href>`, same tab; Space opens the focused row like Enter), this box
   first, then the main router, the others by name in number order, the quiet ones last
   (muted); each row: name (two lines at most, the whole in `title` only when cut), then role ·
-  model · address (the address never broken), "Not answering · last seen …" when quiet and
-  "<address> gives the same identity. Check the address before you sign in." for `same_id`.
+  model · address (the address never broken), and the state lines of Settings with their
+  glyphs ("Not answering · Last answered …"; "Also answering at <address>" for `same_id`).
+  The menu is named "Switch dashboard" (`aria-label`, set as it opens), ArrowDown on the
+  closed button opens it, Tab from inside closes it onto the button so the focus moves on from
+  there, and its rows' focus ring is `--blue`.
   The menu is at most `min(640px, 100dvh - 120px)` tall, so a cut-off row shows there is more.
   At 600 px and below, with the switcher shown, the wordmark becomes its first letter so the
   name keeps its room (`.top.hasw`).
   Settings › Other lookouts lists six (then "Show all N") with "Open ↗" links in a new tab
-  and Confirm/Remove from menu per row (the boxes turned away from a full list below);
+  ("in a new tab" only in their aria-label) and Add to menu/Remove from menu per row (the boxes
+  turned away from a full list below, after "The list holds 16. 13 more were found; the latest
+  8 are below. Add yours to the menu to give them a place.");
   it and its index entry are absent when nothing was found or finding is off. Links (and the
   header menu) only when the page itself was opened by a private IPv4 address
-  (`LOOKOUT_MODEL.peerHome(location.hostname)`); elsewhere (a tunnel, a name) the list says in
-  one sentence to open the dashboard by its local address. The sign-in box asks `op=hello`
-  and names the box when it answers. Mock: `--nodes=N`, `--names=dup|long`, `--same-id[=N]`
+  (`LOOKOUT_MODEL.peerHome(location.hostname)`); elsewhere (a tunnel, a name) the line above
+  the rows names the local address to open the dashboard at. The sign-in box asks `op=hello`
+  and names the box when it answers. The Settings index marks a section once its top is within
+  its scroll margin (where a jump puts it) plus 16px; at the bottom of the page, the section
+  just jumped to (its title has the focus), else the last. Mock: `--nodes=N`, `--names=dup|long`, `--same-id[=N]`
   (192.168.1.66 repeats the first, or the Nth, one's id), `--no-discovery`,
-  `--confirmed=mix|all|none` (mix: every other one; Confirm, "Use this address instead" and
+  `--confirmed=mix|all|none` (mix: every other one; Add to menu, "Use this address" and
   Remove from menu work in the mock, with `gone` and `moved` as on a router, made at once),
   `--missing=N` (N more confirmed boxes no longer found: `lookouts_missing`); `--nodes` above
   17 shows the "more" line and the turned-away rows (confirmed ones first to a place); the links show only when the mock page is opened at a private address (a

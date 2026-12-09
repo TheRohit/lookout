@@ -275,23 +275,25 @@ function callPage(routes) {
   check("ui: one id at a new address is another row", M.peerKeep([r("a", "10.0.0.66", "attic")], [r("a", "10.0.0.2", "attic")]).map(p => p.addr), ["10.0.0.2", "10.0.0.66"]);
   // R4: the button
   const tw = { id: "0123456789abcdef", name: "attic", addr: "192.168.1.66", confirmed_addr: "192.168.1.3" };
-  check("ui: a twin of a confirmed id: use this address instead, naming the old one", M.peerAction(tw, false), { on: true, replace: "192.168.1.3", label: "Use this address instead of 192.168.1.3", aria: "Use 192.168.1.66 for attic instead of 192.168.1.3" });
-  check("ui: Confirm, Remove from menu", [M.peerAction({ ...tw, confirmed_addr: null }, false).label, M.peerAction(tw, true).label, M.peerAction(tw, true).on], ["Confirm", "Remove from menu", false]);
-  // R7: the toast says how to switch only where the menu is
+  // round 6: a short label that fits the column (the old address in the aria-label and the row's line)
+  check("ui: a twin of a confirmed id: Use this address, the old one named to a screen reader", M.peerAction(tw, false), { on: true, replace: "192.168.1.3", label: "Use this address", aria: "Use 192.168.1.66 for attic instead of 192.168.1.3" });
+  check("ui: Add to menu and Remove from menu, a pair; Remove alone for a box gone (it is not in the menu)",
+    [M.peerAction({ ...tw, confirmed_addr: null }, false), M.peerAction(tw, true), M.peerAction({ ...tw, missing: true }, true)],
+    [{ on: true, label: "Add to menu", aria: "Add attic at 192.168.1.66 to the menu" }, { on: false, label: "Remove from menu", aria: "Remove attic at 192.168.1.66 from the menu" },
+     { on: false, label: "Remove", aria: "Remove attic at 192.168.1.66 from this list" }]);
+  check("ui: no label is wider than Remove from menu (the first button's 11.5em column)", ["Add to menu", "Use this address", "Remove"].every(t => t.length <= "Remove from menu".length), true);
+  // round 6: the toast says what happened, once; where the menu is, the line above the rows says (on a page opened anywhere)
   const p1 = { name: "attic", addr: "192.168.1.3" };
-  check("ui: toast, opened at a home address", M.peerToast(p1, { on: true, links: true, lan: "192.168.1.1" }), "attic confirmed. Switch to it from the name at the top.");
-  check("ui: toast, opened elsewhere (no menu there): this box's own address, not the other one's",
-    [M.peerToast(p1, { on: true, links: false, lan: "192.168.1.1" }), M.peerToast(p1, { on: true, links: false, lan: "192.168.1.2", ap: true }), M.peerToast(p1, { on: true, links: false })],
-    ["attic confirmed. To switch to it, open this dashboard at this router's address, 192.168.1.1.", "attic confirmed. To switch to it, open this dashboard at this box's address, 192.168.1.2.",
-     "attic confirmed. To switch to it, open this dashboard at this router's address on your home network."]);
+  check("ui: toast, added", M.peerToast(p1, { on: true }), "attic added to the menu.");
   // confirmed boxes no longer found: muted rows to remove them from; a name the router did not keep reads as such
   const ms = M.load({ schema: 2, ts: 5000, lookouts: [], lookouts_missing: [{ id: "5555555555555555", name: "garage", mode: "router", url: "http://192.168.1.200:8080/", last_seen: 1000 },
     { id: "6666666666666666", url: "http://192.168.1.201:8081/l/" }, { id: "7777777777777777", name: "<b>", url: "http://8.8.8.8:8080/" }, 5] }).lookouts_missing;
   check("model: lookouts_missing", ms.map(p => [p.name, p.mode, p.addr, p.confirmed, p.quiet, p.missing, p.main]),
     [["garage", "router", "192.168.1.200", true, true, true, false], ["Unnamed lookout", null, "192.168.1.201", true, true, true, false]]);
   check("model: no lookouts_missing without the list", [M.load({ schema: 2, lookouts_missing: [ms[0]] }).lookouts_missing, M.load({ schema: 2, lookouts: [] }).lookouts_missing], [[], []]);
-  check("ui: toast, moved, turned away, removed", [M.peerToast(p1, { on: true, replace: "192.168.1.9", links: true }), M.peerToast(p1, { on: true, away: true, links: true }), M.peerToast(p1, { on: false })],
-    ["attic at 192.168.1.3 confirmed. Switch to it from the name at the top.", "attic confirmed. It joins the list the next time it answers, within two minutes.", "attic is no longer in the menu at the top"]);
+  check("ui: toast, moved, turned away, removed, a box gone removed",
+    [M.peerToast(p1, { on: true, replace: "192.168.1.9" }), M.peerToast(p1, { on: true, away: true }), M.peerToast(p1, { on: false }), M.peerToast({ ...p1, missing: true }, { on: false })],
+    ["attic at 192.168.1.3 added to the menu.", "attic added to the menu. It joins the list the next time it answers, within two minutes.", "attic removed from the menu", "attic removed"]);
   // R5: names that would look empty or like another are refused, the same cases as lib/lookout/peers.lua (tests/lib/peer-names.json)
   const names = json("tests/lib/peer-names.json");
   check("model: names refused as by the router", names.refused.filter(n => M.peerText(n)), []);
@@ -338,6 +340,14 @@ function callPage(routes) {
     check("ui: Mark as access point is a quiet line, never on your own device", [/data-act="apmark"/.test(app.match(/\$\{d\.me \? '' : `<p class="apmk">[^\n]*/)?.[0] || ''), /class="btn" data-act="apmark"/.test(app)], [true, false]);
     check("ui: marking a device sends its address with its MAC", /ap_add', mac \? \{ name, mac, \.\.\.\(ip && PM\.peerHome\(ip\) \? \{ addr: ip \}/.test(app), true);
     check("ui: access points have their own glyph in Topology, Home and Settings", [(app.match(/ICON\.ap\b/g) || []).length, (app.match(/svgI\('ap', 16\)/g) || []).length], [2, 2]);
+    // round 6 of Other lookouts: one access point icon (rows and the switcher), the switcher's menu named and its focus ring blue,
+    // Tab out of the menu moves on from its button, the Settings index marks a section a jump put in view
+    const ins = read("router/www/insights.js");
+    check("ui: Other lookouts and the switcher draw an access point with the access point icon", [/const peerIc = mode => svgI\(mode === 'ap' \? 'ap' : 'gw', 16\)/.test(app), /svgI\(p\.mode === 'ap' \? 'radio'/.test(app), /ic: peerIc\(D\.ap \? 'ap' : 'router'\)/.test(app)], [true, false, true]);
+    check("ui: the switcher's menu: named, ArrowDown opens it, Tab leaves it from its button, a blue focus ring",
+      [/menu\.setAttribute\('aria-label', 'Switch dashboard'\)/.test(ins), /e\.key === 'ArrowDown' && e\.target\.matches && e\.target\.matches\('\.top \[data-menu="nodes"\]'\)/.test(ins), /if \(e\.key === 'Tab'\) closeMenu\(true\)/.test(ins),
+       /menuitem"\]:focus-visible\{outline:2px solid var\(--blue\)/.test(css)], [true, true, true, true]);
+    check("ui: the Settings index counts a section reached within its scroll margin", /getComputedStyle\(c\)\.scrollMarginTop/.test(app), true);
   }
   check("ui: an access point's name and address before they are sent", [M.apCheck(" Upstairs ", null), M.apCheck("", null), M.apCheck("Bob's AP", null), M.apCheck("x".repeat(49), null),
     M.apCheck("Upstairs", "192.168.1.20"), M.apCheck("Upstairs", "192.168.001.20"), M.apCheck("Upstairs", "203.0.113.5"), M.apCheck("Upstairs", "")], ["", "name", "name", "name", "", "addr", "addr", "addr"]);
