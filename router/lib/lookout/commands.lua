@@ -44,7 +44,7 @@ M.FEATURES = { A, SY, SU, R, WE }
 M.LIST = {
   -- the dashboard (actions.lua): block, unblock, kick, capture, ad block, rename, Wi-Fi rooms, switches
   block = A, unblock = A, kick = A, rename = A, capture = A, adblock = A, adblock_update = A, adblock_allow = A,
-  wifi_save = A, wifi_del = A, reload = A, features = A,
+  wifi_save = A, wifi_del = A, reload = A, features = A, peer_confirm = A,
   -- Settings → Cloud sync (sync/admin.lua)
   sync_apply = SY, sync_remove = SY, sync_test = SY, sync_history = SY,
   -- the setup wizard (setupd.lua)

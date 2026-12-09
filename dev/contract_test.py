@@ -104,7 +104,8 @@ def main(argv):
         n += 1
         given = ex.get('given') or {}
         mock.configure(['--device', 'generic'] + (['--setup', 'jio'] if given.get('setup') == 'new' else [])
-                       + (['--empty'] if given.get('empty') else []) + (['--queue'] if given.get('queue') else []))
+                       + (['--empty'] if given.get('empty') else []) + (['--queue'] if given.get('queue') else [])
+                       + (['--nodes=3', '--confirmed=all', '--same-id=2'] if given.get('peers') else []))
         auth = ex['request'].get('auth')
         cookie = None
         if auth == 'key': cookie = f'lookout_key={mock.KEY}'

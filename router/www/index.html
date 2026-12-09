@@ -487,6 +487,11 @@ dialog::backdrop{background:var(--shade)}
   / / __ \/ __ \/ //_/ __ \/ / / / __/
  / / /_/ / /_/ / ,&lt; / /_/ / /_/ / /_
 /_/\____/\____/_/|_|\____/\__,_/\__/</pre>
+    <pre class="logo mark" role="img" aria-label="lookout">    __
+   / /
+  / /
+ / /
+/_/</pre>
     <div class="brand" id="brandTitle"></div>
     <div class="tright">
       <span class="pill" id="live" role="status"><span class="d"></span>Connecting</span>
@@ -745,8 +750,12 @@ dialog::backdrop{background:var(--shade)}
           </div>
           <div class="card2 grow" id="sPeers" hidden>
             <div class="th"><h2>Other lookouts</h2><span class="note" id="pNote"></span></div>
+            <p class="pintro" id="pIntro" hidden></p>
             <ul class="rows" id="pList"></ul>
             <div class="pmore" id="pMore" hidden></div>
+            <ul class="rows pmiss" id="pMiss" aria-label="Confirmed, not found on your network" hidden></ul>
+            <div class="nod" id="pFull" hidden></div>
+            <ul class="rows paway" id="pAway" aria-label="Turned away from the list" hidden></ul>
             <div class="nod" id="pNone" hidden></div>
           </div>
           <div class="card2" id="sSetup">

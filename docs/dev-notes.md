@@ -572,7 +572,9 @@ come later and can sit on top (the id below is the handle to pair with).
     sockets broken and they are opened again on a following tick (at most every `REOPEN`, 5 s). Checked in both test images: nixio has `bindtodevice` and `broadcast`
     (`setopt` raises on a name it does not know, hence the `pcall`). Where tying fails the
     module binds the segment's own address and a second socket on the subnet broadcast address
-    (hears announcements); that path is unit-tested, not seen on a real box.
+    (hears announcements); that path is unit-tested, not seen on a real box. It logs once per
+    interface: `lookout: peers: can't tie a socket to <if>; listening on <ip> and <bcast>
+    instead`.
   - Which segments (`lan_segments`): `role == "lan"` with a private IPv4 address and a prefix
     of /8 to /30, at most 4. On an access point the segment that holds the main router also
     counts (a management VLAN in a zone called anything), unless its role is `guest` or `vpn`.
@@ -595,14 +597,103 @@ come later and can sit on top (the id below is the handle to pair with).
     no dashboard open. At most `READS` (24) datagrams are read per socket per call; the rest
     wait in the kernel's buffer or are dropped there.
 - **What is kept.** `st.peers`, keyed by the address that answered, in memory only: at most 16.
-  When full, a newcomer replaces the entry not heard for longest, but only one that is quiet
-  (10 minutes) and not the main router; the main router itself always gets a place (the entry
-  not heard for longest makes room, quiet or not). Dropped after a day without an answer.
-  `list(t)` never makes one entry of two addresses that both answer with one id: both are
-  listed, each `same_id`, and the page shows each one's address (folding them let a device
-  repeating the main router's id stand in for it). A quiet entry gives way to one answering
-  with its id (the node moved); among quiet ones the last heard is kept; the main router's
-  entry is always kept. Sorted: the main router, the ones answering, the quiet ones.
+  Dropped after a day without an answer. When full, `victim` picks who makes room, in this
+  order: an unconfirmed quiet one (10 minutes, the one not heard for longest); for a newcomer
+  that is the main router or confirmed, an unconfirmed one that still answers; then a confirmed
+  quiet one; for the main router, anyone. The main router's entry is never the one picked. A
+  newcomer that gets no place is remembered in `st.turned` (address → its hello and time, at
+  most 64, purged after 10 minutes; when 64 are held, a newcomer takes the place of the one
+  turned away longest ago, so a crowd that answers cannot keep a real box out of the table);
+  `more(t)` counts those heard in the last 10 minutes and
+  `unlisted(t)` lists the latest 8, most recent first; the state carries them as
+  `lookouts_more` and `lookouts_unlisted`. Settings: "N more boxes answered, but the list is
+  full. (The latest 8 are below.) Confirm the ones that are yours to give them a place.",
+  then those rows, each with Confirm: a box confirmed from there takes an unconfirmed one's
+  place the next time it answers (it asks its kept peers every 120 s, which puts it among the
+  addresses waiting, and a confirmed address is asked from the part of the budget kept for known
+  ones).
+  `list(t)` lists every entry: two addresses that answer with one id are both listed, each
+  `same_id`, until one is dropped after a day (a quiet one never silently gives way to a new
+  address with its id: that let a device wait for the main router to go quiet and take its
+  place). Sorted: the main router, the ones answering, the quiet ones.
+- **Confirmed.** `<data_dir>/peers.json`, `{ "confirmed": { "<id>": { addr, port, path, seen, name?, mode? } } }`,
+  at most 32 (`MAX_CONFIRMED`), ids 16 to 32 hex digits, private addresses (with the LAN networks
+  known: not one's network or broadcast address), a valid port and path, `seen` a number; `name`
+  and `mode` (what the box said when confirmed or last stamped, only for the page's row once it
+  is no longer found) are dropped when they fail the hello's checks; anything else in the file
+  is dropped when read.
+  - **One writer.** Only `peers.lua` in the collector writes the file. The `peer_confirm`
+    action (`{ id, addr, on, url?, replace? }`, in the API on a tarball install, in the collector
+    through the spool on a package install) checks the request, drops it in
+    `<run>/peers.req.<ms>-<random>.json` (`peers.request`; at most 16 waiting, else `400 busy`) and
+    touches `<run>/reload`; `lookoutd` then calls `peers.reload()`, which writes what is in
+    memory, reads the file, and applies the requests in order (`apply_requests`), checking each
+    again against what the collector lists at that moment, and removes them. The answer is
+    `{ ok, id, addr, confirmed: <on>, queued: true }`; the page shows the change at once and the
+    next state carries it. A request the collector refuses at that point (the box left, another
+    port or path, `moved`, `full`) is logged and dropped. Before, the action and the collector
+    both wrote `peers.json` through the same `.tmp` file, and a confirm made between the
+    collector's read and write was lost.
+  - On: only an id at an address in `<run>/peers.found.json` (written by the collector each
+    tick it changes and every minute: the listed and turned-away entries with their ports and
+    paths; older than 300 s reads as a stopped collector), and only with the link the page's
+    row showed (`url`, compared with `peers.url(addr, port, path)` of that entry): `400 gone`
+    otherwise, so a row that left as the owner clicked, or that now answers with another port
+    or path, is never confirmed. `400 url` without a link. An id confirmed at another address
+    moves only when `replace` is that address (`400 moved`); the page's button for such an
+    entry reads "Use this address instead of <old>". `seen` is the time of confirming.
+  - Off removes the id only when it still points at that address.
+  - An entry is `confirmed` only when id, address, port and path all match. The collector
+    removes one that answers at its address with another port or path (its link would be
+    another page). It stamps `seen` when it hears a confirmed box whose stored one is a day old
+    or from a clock not set yet (before `SANE_T`); that stamp is written for every confirmed box
+    answering then, in the same write, so a home of several boxes costs one write a day.
+  - Expiry counts the collector's own running time, `st.run`: each `clock(t)` adds the time
+    since the last one, at most 60 s a step, so a clock stepped forward adds a minute, not the
+    weeks it jumped. A confirmed box is removed only after this run went `CONF_KEEP` (30 days)
+    of that time without hearing it (`st.watch[id]`: the running time when it was loaded,
+    confirmed or last heard), never on the clock alone or time before this run. A review found
+    the old rule (30 days by `seen`, once the collector had run an hour by the clock) emptied
+    `peers.json` on a router with no clock of its own that woke after a month off: NTP stepped
+    the clock forward 4 s after start. A collector restarted more often than every 30 days never
+    removes one this way; the page's Remove from menu does.
+  - `missing()` (state `lookouts_missing`): confirmed boxes not in the list that this run has
+    not heard for 10 minutes of its running time (forgotten after a day, or not heard since
+    it started), by name. Settings shows them muted ("Not found on your network · last seen
+    3 d ago") with Remove from menu, so one gone for good does not hold one of the 32 places for
+    30 days with no row to remove it from.
+  - Entries carry `confirmed_addr` when their id is confirmed at another address.
+  - **What pinning cannot do.** There are no keys: a device that takes a confirmed box's
+    address while that box is off and repeats its id, port and path stays confirmed, and its
+    link goes to that device. The address, port and path are what the owner checked; nothing
+    here can check more.
+  The page puts only confirmed ones in the header menu; Settings says once, above the rows,
+  "Found on your network. lookout can't check who they are, so compare each address with the
+  box's own before you confirm it or sign in. Confirm the ones that are yours to switch to them
+  from the name at the top." (ending at "confirm it." on a page not opened at a home address),
+  and gives each row Confirm, "Use this address instead of …", or "Remove from menu"; the first
+  button is at least 11.5em wide (as wide as "Remove from menu") so the column starts at one
+  edge, and a missing box's row keeps Open's room empty. While Settings is open the rows keep
+  the order they were first drawn in (`peerKeep`, model.js: a newcomer goes below, one that left
+  stays; the turned-away rows drop one that joined the list, the missing rows one removed or
+  found again); they take their order again when Settings is left (`render`) or on Show all.
+  The first version held them only under the pointer or keyboard focus, which a touch screen
+  never has. The toast after confirming says how to switch only where the menu exists
+  (`peerToast`), and on a page opened elsewhere names this box's own address ("open this
+  dashboard at this router's address, 192.168.1.1"; "this box's" on an access point).
+- **Under attack** (what a device on the LAN holding many addresses can still do; see "What
+  a peer can do" for the traffic bounds):
+  - Boxes already confirmed are unaffected: a confirmed box takes the place of an unconfirmed
+    one, and is asked from the part of the budget kept for known addresses.
+  - A new, unconfirmed box may take minutes to show among the turned-away rows, or not show
+    while the device keeps answering from more addresses than the list and the turned-away table
+    hold. Simulation (a crowd of 90 addresses answering every ask, an hour; `peers_test.lua`
+    runs a shorter one): the new box is in the turned-away table, and so can be confirmed, 80
+    to 87% of the time, but among the 8 rows the page shows only 15 to 36% of it; once
+    confirmed it is listed within seconds.
+  - The crowd-out figures here assume a /24. On a wider LAN a device has far more made-up
+    addresses to announce from: in a /16, 5 forged announcements a second kept a new box
+    unlisted for about 4 minutes, 20 a second for over 2 hours (the review's simulation).
 - **The clock.** A clock set back (NTP fixing one that ran ahead) moves every time kept back
   by as much (`clock(t)`, run by `tick` and `pump`): peers' times, pending asks, the rate
   windows, the announcement and HTTP schedules; the hello file is written again at once. A
@@ -617,17 +708,27 @@ come later and can sit on top (the id below is the handle to pair with).
 - **State.** `doc.lookouts` (`normalize.build` copies `x.lookouts`): see docs/schema.md. Absent
   when off, and in replay and one-shot runs, so the golden files are unchanged.
 - **The page.** The header shows this box's one name (`hostname`, else the model) alone or not;
-  with others found it is a button (`title` "Switch dashboard") opening a menu of links
-  (`<a role="menuitem" href>`, same tab), this box first, then the main router, the others
-  by name in number order, the quiet ones last; each row: name (two lines at most, the whole
-  in `title`), then role · model · address, and "Not answering · last seen …" when quiet.
-  Settings › Other lookouts lists six (then "Show all N") with "Open ↗" links in a new tab;
+  with confirmed others it is a button (`title` "Switch dashboard") opening a menu of links
+  (`<a role="menuitem" href>`, same tab; Space opens the focused row like Enter), this box
+  first, then the main router, the others by name in number order, the quiet ones last
+  (muted); each row: name (two lines at most, the whole in `title` only when cut), then role ·
+  model · address (the address never broken), "Not answering · last seen …" when quiet and
+  "<address> gives the same identity. Check the address before you sign in." for `same_id`.
+  The menu is at most `min(640px, 100dvh - 120px)` tall, so a cut-off row shows there is more.
+  At 600 px and below, with the switcher shown, the wordmark becomes its first letter so the
+  name keeps its room (`.top.hasw`).
+  Settings › Other lookouts lists six (then "Show all N") with "Open ↗" links in a new tab
+  and Confirm/Remove from menu per row (the boxes turned away from a full list below);
   it and its index entry are absent when nothing was found or finding is off. Links (and the
   header menu) only when the page itself was opened by a private IPv4 address
   (`LOOKOUT_MODEL.peerHome(location.hostname)`); elsewhere (a tunnel, a name) the list says in
   one sentence to open the dashboard by its local address. The sign-in box asks `op=hello`
-  and names the box when it answers. Mock: `--nodes=N`, `--names=dup|long`, `--same-id`,
-  `--no-discovery`; the links show only when the mock page is opened at a private address (a
+  and names the box when it answers. Mock: `--nodes=N`, `--names=dup|long`, `--same-id[=N]`
+  (192.168.1.66 repeats the first, or the Nth, one's id), `--no-discovery`,
+  `--confirmed=mix|all|none` (mix: every other one; Confirm, "Use this address instead" and
+  Remove from menu work in the mock, with `gone` and `moved` as on a router, made at once),
+  `--missing=N` (N more confirmed boxes no longer found: `lookouts_missing`); `--nodes` above
+  17 shows the "more" line and the turned-away rows (confirmed ones first to a place); the links show only when the mock page is opened at a private address (a
   forward proxy that sends `http://192.168.x.y:<port>/` to 127.0.0.1 does it).
 - **Off.** `option discovery '0'` in `config lookout` (any value but `1`, `on`, `yes`, `true` or
   `enabled` is off; not set is on): no socket, no helper, `hello.json`
@@ -638,7 +739,11 @@ come later and can sit on top (the id below is the handle to pair with).
   - `check_hello` refuses the whole hello on any field of the wrong type, length or alphabet:
     control characters, `<`, `>`, `"`, backtick, backslash, C1 controls, characters that cannot
     be seen or that reorder the line (U+00AD, U+061C, U+200B..F, U+2028..E, U+2060..F, U+FEFF),
-    a space at either end, and broken UTF-8 in `name`/`model`; `model.js` refuses the same.
+    a space at either end, and broken UTF-8 in `name`/`model`; also a name with no letter or
+    digit, characters drawn as a space or as nothing (U+00A0, U+2000..200A, U+202F, U+205F,
+    U+3000, U+115F, U+1160, U+3164, U+FFA0, U+2800, U+E0000..E007F) and more than two
+    combining marks in a row (`MARKS_RUN`). `model.js` (`peerText`) refuses the same, by code
+    point; `tests/lib/peer-names.json` holds cases both test suites run.
     Unknown fields are ignored and never passed on. Spaces are trimmed a byte at a time
     (`trim`, and `decode`'s padding): a pattern like `" +$"` costs seconds on a crafted datagram.
   - Addresses: one spelling only (`ip4n` refuses a leading zero: `010` is 8 to some readers),
@@ -647,15 +752,39 @@ come later and can sit on top (the id below is the handle to pair with).
     node's route table (must parse as IPv4), numeric ports and this node's own paths, and
     returns nil for anything else. No HTTP request is ever made because of a datagram.
   - Traffic: a received datagram causes at most two (the answer and an ask back), all 512
-    bytes. One answer per source per 5 s; caused by hosts that are not known live peers: 8
-    asks and 8 answers per 10 s, counted apart (a crowd asking cannot stop this node asking,
-    and the other way round). At most 16 asks pending, one place kept for the main router;
-    when the other 15 are full the oldest gives way, so addresses that announce and never
-    answer cannot keep a real node from being asked. Sources outside the socket's subnet, the subnet's
+    bytes. A live peer this node lists is answered every time (so a device cannot drown out
+    its answers and wait for it to go quiet); anyone else once per source per 5 s and 8 answers
+    per 10 s. Announcements are not asked back at once: the source goes into a waiting pool (32,
+    entries kept 60 s) and each receive asks from it within the budget. Asks per 10 s: 4 kept for
+    sources already known (listed peers and confirmed addresses only: not the neighbour table
+    or the DHCP leases, because this node's own ask to a made-up address sends an ARP request
+    and a device that answers it puts that address in the table; a review showed 200 rotating
+    addresses at 20/s keeping a new access point unlisted for 540 s that way), 4 for the rest.
+    The rest in this order: every other ask goes to the address first heard most recently (a
+    device announcing from a set of made-up addresses runs out of new ones; a real box that
+    starts later is new, even if its first answer was lost), the others at random among the
+    addresses not asked yet, and only when none of those waits, among the ones asked that gave
+    no valid hello (`st.heard`: first and last heard and that mark, at most `DUDS` 512, pruned to
+    the 512 heard most recently once there are 1024). A full pool drops one of those at random,
+    else a fresh one at random, never a known address nor the one first heard most recently.
+    Same simulation now: listed within 20 s. At 30/s and more the access point's own socket
+    queue is full whenever the router's ask arrives (it reads 24 datagrams a tick), which no
+    asking order fixes. `math.random` is seeded once a run from `/dev/urandom` (`peers.seed`;
+    nothing under `router/` seeded it before, so "random" was the same sequence on every box).
+    Pending asks: an ask to a kept peer or the main router never gives way (`announce` asks
+    every kept peer at once; with 17 boxes the 16th ask used to drop another's nonce and show a
+    box that answers as not answering); asks to anyone else have `PENDING_OTHER` places (48, what
+    the budget sends in 60 s) and the oldest of them gives way. An ask to a listed peer or the main router
+    that gets no answer is sent again after 5 s, up to 3 times (`RETRY_S`, `RETRIES`), so one
+    lost datagram does not make a peer quiet. Sources outside the socket's subnet, the subnet's
     network and broadcast addresses (an answer there would reach every host) and this
     node's own addresses are dropped before anything else.
-  - Memory: 16 peers, 16 pending asks, `replied` entries expire after 60 s (bounded by the
-    rate limit). Nothing is written to flash; `hello.json` and `hello.asked` live in `<run>`.
+  - Memory: 16 peers, 65 pending asks, 32 waiting, 64 turned away, 1024 heard at most, 32
+    confirmed, 16 requests waiting; `replied` entries expire after 60 s (bounded by the rate
+    limit). The only thing written to flash is `peers.json`, by the collector alone: when the
+    owner confirms or removes, once a day for all the confirmed boxes answering (their last
+    heard), or when one is removed; `hello.json`, `hello.asked`, `peers.found.json` and the
+    `peers.req.*` requests live in `<run>`.
 - **Real backend check** (four `lookout-test` containers booted with procd, netifd and fw4 on
   two Docker networks: a router with a LAN bridge and a guest bridge, two access points on the
   LAN (25.12.6 and 24.10.4), one lookout on the guest network; the generic tarball installed
@@ -1291,6 +1420,7 @@ refuses a handler for a name its feature is not listed for):
 | `sync_remove` | `id`, `forget_queue?` | `sync/admin.lua` |
 | `sync_history` | `from?` YYYY-MM-DD | `admin.history` / `admin.hello` (reads the token) |
 | `reload` | - | touches `<run>/reload` |
+| `peer_confirm` | `id` 16-32 hex, `addr` private IPv4, `on` bool, `url` (on: the row's link), `replace?` private IPv4 | a request in `<run>/peers.req.*.json`, then `<run>/reload`; the collector applies it to `<data>/peers.json` (its one writer). `gone` (not listed with that link now), `moved`, `full` (32), `busy` (16 waiting) |
 | `chan_set` | `band` 2.4/5/6, `ch?`, `width?` numbers, `restore?` | `wifienv.plan` against `<run>/channels.json`, then the source's `apply` (Airtel: `ccctest` in the background; OpenWrt: UCI + `wifi down/up <radio>`); `<run>/chan.last` |
 | `setup_*` (phase 7), `remote_*` (phase 10) | see their `COMMANDS` | `setupd.lua`, `remote/handlers.lua` |
 
@@ -1452,7 +1582,7 @@ router").
 | `redact_test.lua` | `dev/redact-fixture.lua` on a synthetic raw capture with every MAC/DUID/IP/SSID/host-name spelling, and `dev/check-redaction.lua` finding a planted leak without printing it. |
 | `sources_test.lua` | Phase 8: AdGuard time parsing, events, filtering status; `dns_adguard` / `adblock_adguard` / `flows_nlbwmon` detect and use in replay on `generic/jio-adguard`; `caps.select` choices; coverage windows; `doctor.coverage` + `caps.flow_bytes`; `store.lua` mounts, modes, retention, budget, USB loss and return, RAM snapshots; the seek-based geo lookup against a full scan on a random `geo.bin`, `sethome`. |
 | `turso_test.lua` | Layout 2: `plan`, `batch`, `convert_stmt`, the queue's layout 1/2 output; against `dev/libsql-standin.py` (skipped without it): `lookout sync test|upgrade` migration, rollback, consent, empty database, queued batches. |
-| `peers_test.lua` | Other lookouts: `check_hello`/`parse_hello` accept and refuse, the 512-byte datagrams, `lan_segments` (never guest, VPN, another zone or the WAN), remember/forget/evict, a simulated LAN of fake sockets (a router and an access point find each other; nothing sent or heard on a guest network; forged senders, wrong and old nonces, floods), the HTTP fallback's back-off, `ask_cmd`, `option discovery '0'`, `node_id`, `op=hello` through `api.lua` as CGI, and `hello-ask.lua` against a real socket (redirect, long answer, silent server); one id at two addresses, invisible and reordering characters, the Host check, one spelling of an address, pending asks that never answer, the two rate budgets, a new ifindex and a failed send, the clock set back, this node's own id heard elsewhere. `httpd_test.lua` runs `op=hello` behind a tcpsvd-like listener (no `TCPREMOTEIP`). |
+| `peers_test.lua` | Other lookouts: `check_hello`/`parse_hello` accept and refuse, the 512-byte datagrams, `lan_segments` (never guest, VPN, another zone or the WAN), remember/forget/evict, a simulated LAN of fake sockets (a router and an access point find each other; nothing sent or heard on a guest network; forged senders, wrong and old nonces, floods), the HTTP fallback's back-off, `ask_cmd`, `option discovery '0'`, `node_id`, `op=hello` through `api.lua` as CGI, and `hello-ask.lua` against a real socket (redirect, long answer, silent server); one id at two addresses, invisible and reordering characters, the Host check, one spelling of an address, pending asks that never answer, the two rate budgets, a new ifindex and a failed send, the clock set back, this node's own id heard elsewhere; a quiet peer kept beside a new address with its id, answers to live peers past the 5 s gate, retries, a full list (confirmed first, `more`), forged announcement trickles against the waiting pool and the known-device reserve, the name rules (with `tests/lib/peer-names.json`), the untied-socket log line, `peers.json` read/write, the `peer_confirm` action and its requests (one writer: a stamp and a confirm in one cycle both kept), one stamp write a day for all, expiry by running time (a 31-day clock step at boot keeps every confirmation), `missing()`, the turned-away table replacing its oldest, and a crowd of 90 answering addresses against a new box. `httpd_test.lua` runs `op=hello` behind a tcpsvd-like listener (no `TCPREMOTEIP`). |
 
 Package build and install tests are outside `tests/run.lua` (they need the SDK images and procd): `dev/build-packages.sh` then `dev/smoke-packages.sh --tarball`. The tarball smoke runs twice per image, the second time (`smoke-tarball.sh <tgz> airtel-path`) with every lookout script on the Airtel-like PATH: no uhttpd, so it takes the tcpsvd + `httpd.lua` path, with `dev/openwrt-test/tcpsvd-shim.lua` standing in for busybox tcpsvd (the images lack it). Without packages built, run the tarball half by hand: `./build.sh generic-tarball`, then `docker run --rm --init -v "$PWD":/src:ro lookout-test:25.12.6 sh /src/dev/openwrt-test/smoke-tarball.sh /src/dist/lookout.tgz airtel-path`.
 

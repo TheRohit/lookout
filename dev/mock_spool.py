@@ -27,6 +27,8 @@ def domain(v):
     d = v.lower().strip() if isinstance(v, str) else ''
     return (d, None) if len(d) <= 253 and re.fullmatch(r'[a-z0-9][a-z0-9.\-_]*', d) else (None, 'domain')
 def boolean(v): return (v, None) if isinstance(v, bool) else (None, 'bool')
+def peer_url(v): return (v, None) if isinstance(v, str) and len(v) <= 96 and re.fullmatch(r'http://[0-9.]+:[0-9]+/[A-Za-z0-9._~/-]*', v) else (None, 'url')
+def peer_id(v): return (v.lower(), None) if isinstance(v, str) and re.fullmatch(r'[0-9A-Fa-f]{16,32}', v) else (None, 'id')
 def band(v):
     v = '' if v is None else str(v)
     return (v, None) if v in ('2.4', '5', '6') else (None, 'band')
@@ -86,6 +88,7 @@ ACTIONS = {
     'sync_apply': {'sink': sink, 'token?': token, 'consents?': consents}, 'sync_remove': {'id': sinkid, 'forget_queue?': boolean},
     'sync_test': {'sink': sink, 'token?': token}, 'sync_history': {'from?': date},
     'chan_set': {'band': band, 'ch?': num, 'width?': num, 'restore?': boolean},
+    'peer_confirm': {'id': peer_id, 'addr': ip4, 'on': boolean, 'url?': peer_url, 'replace?': ip4},
 }
 
 def validate(action, args):

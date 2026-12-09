@@ -51,6 +51,16 @@ function K.band(v)
   if v == "2.4" or v == "5" or v == "6" then return v end
   return nil, "band"
 end
+-- another lookout's id (peers.lua): 16 to 32 hex digits
+function K.peer_id(v)
+  if type(v) ~= "string" or #v < 16 or #v > 32 or not v:match("^%x+$") then return nil, "id" end
+  return v:lower()
+end
+-- the link of another lookout's row as the page showed it (peers.url's shape: http://<IPv4>:<port><path>)
+function K.peer_url(v)
+  if type(v) ~= "string" or #v > 96 or not v:match("^http://[%d%.]+:%d+/[%w%-%._~/]*$") then return nil, "url" end
+  return v
+end
 -- Settings switches: { per_device_domains = true } (config.FEATURES: name -> Lua type)
 function K.features(v)
   if type(v) ~= "table" then return nil, "features" end
@@ -79,6 +89,10 @@ M.COMMANDS = {
   wifi_del = { args = { room = "room" } },
   reload = { args = {} },
   features = { args = { set = "features" } },
+  -- Settings › Other lookouts: the owner confirms a box (its id at that address, url: its row's
+  -- link; replace: the address that id is confirmed at now, to move it) or removes it from the
+  -- header menu
+  peer_confirm = { args = { id = "peer_id", addr = "ip4", on = "bool", url = "peer_url?", replace = "ip4?" } },
 }
 
 local ADGUARD = "the ad blocker is managed by AdGuard Home"
@@ -213,6 +227,41 @@ function M.new(ctx)
   end
 
   function H.reload() touch(); return { ok = true } end
+
+  -- Other lookouts (peers.lua): on, this id at this address is the owner's box and goes in the
+  -- header menu. Only an entry the collector lists (or turned away from a full list) at that
+  -- moment, <run>/peers.found.json, and with the port and path the page's row showed (`url`):
+  -- "gone" otherwise (the row has since left, or now answers with another port or path). One
+  -- address an id: an id confirmed at another address moves only when `replace` names that
+  -- address ("moved" otherwise: the page says "use this address instead of ..."). Off: removed
+  -- (only while it is still at that address). The collector is the one writer of
+  -- <data>/peers.json: this leaves the change in <run> (peers.request) and touches <run>/reload,
+  -- and the collector applies it at the end of its cycle, checked again against what it lists
+  -- then. The answer says it was taken (queued); the next state shows it.
+  function H.peer_confirm(a)
+    local P = require "lookout.peers"
+    if not P.private(a.addr) then return nil, "addr" end
+    local hello = sys.loadjson(RUN .. "/hello.json", nil)
+    local nets = type(hello) == "table" and type(hello.nets) == "table" and hello.nets or nil
+    local c = P.read_confirmed(DATA .. "/peers.json", nets)
+    local r = { id = a.id, addr = a.addr, on = a.on }
+    if a.on then
+      if not a.url then return nil, "url" end
+      local at = P.found(sys.loadjson(RUN .. "/peers.found.json", nil), sys.age(RUN .. "/peers.found.json"), a.id, a.addr)
+      if not at or P.url(a.addr, at.port, at.path) ~= a.url then return nil, "gone" end
+      local old = c[a.id]
+      if old and old.addr ~= a.addr and a.replace ~= old.addr then return nil, "moved" end
+      if not old then
+        local n = 0; for _ in pairs(c) do n = n + 1 end
+        if n >= P.MAX_CONFIRMED then return nil, "full" end
+      end
+      r.port, r.path, r.replace = at.port, at.path, a.replace
+    end
+    local ok, err = P.request(RUN, r)
+    if not ok then return nil, err end
+    touch()
+    return { ok = true, id = a.id, addr = a.addr, confirmed = a.on, queued = true }
+  end
 
   return H
 end

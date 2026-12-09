@@ -162,15 +162,19 @@
 [data-redesign] .brand .bsw .chev{flex:none; width:12px; height:12px; margin-left:-2px; fill:none; stroke:currentColor; stroke-width:1.7; stroke-linecap:round; stroke-linejoin:round; color:var(--t3)}
 [data-redesign] .brand .bsw:hover,[data-redesign] .brand .bsw[aria-expanded="true"]{background:var(--hover); color:var(--t1)}
 [data-redesign] .brand .bsw:focus-visible{outline:2px solid var(--blue); outline-offset:2px}
+[data-redesign] .logo.mark{display:none}
 @media (max-width:600px){
-  /* phones hide the title; the switcher takes the room between the logo and the buttons */
-  [data-redesign] .brand.nodesw{display:flex; flex:0 1 auto; min-width:0; justify-content:flex-end; margin-left:auto; padding:0 0 0 4px}
-  [data-redesign] .brand.nodesw + .tright{margin-left:0; padding-left:4px}
-  [data-redesign] .brand .bsw{height:38px}
+  /* phones hide the title. With the switcher the wordmark gives way to its mark (its first letter, .logo.mark), so a
+     name of about 20 characters fits at 390px and 16 at 360px before it ends in an ellipsis */
+  [data-redesign] .top.hasw .logo:not(.mark){display:none}
+  [data-redesign] .top.hasw .logo.mark{display:block; margin-right:0; padding:0 4px 0 16px}
+  [data-redesign] .brand.nodesw{display:flex; flex:0 1 auto; min-width:0; justify-content:flex-start; padding:0 0 0 4px}
+  [data-redesign] .brand .bsw{height:38px; max-width:100%}
 }
 /* the switcher's menu: each row a link to that lookout's dashboard. A name wraps to two lines at most (the whole name is in
-   the tooltip); under it what it is and its address, and for one that stopped answering, that */
-[data-redesign] .nv.menu[data-kind="nodes"]{width:max-content; min-width:240px; max-width:min(420px, calc(100vw - 16px))}
+   the tooltip then); under it what it is and its address (never broken), and for one that stopped answering, that. Taller
+   than other menus (a home may have many access points); a longer list still ends half way through a row (insights.js) */
+[data-redesign] .nv.menu[data-kind="nodes"]{width:max-content; min-width:240px; max-width:min(420px, calc(100vw - 16px)); max-height:min(640px, calc(100dvh - 120px))}
 [data-redesign] .nv.menu a[role="menuitem"]{display:flex; align-items:flex-start; gap:var(--s2); width:100%; min-height:36px; padding:7px 10px; box-sizing:border-box; border-radius:var(--r-ctl);
   color:var(--t1); text-decoration:none; font:inherit; cursor:pointer}
 [data-redesign] .nv.menu a[role="menuitem"] .mic{margin-top:1px}
@@ -181,18 +185,36 @@
 [data-redesign] .nv.menu a[role="menuitem"] .ck{align-self:center}
 [data-redesign] .nv.menu a[role="menuitem"] > span:not(.mic){display:grid; min-width:0; flex:1}
 [data-redesign] .nv.menu a[role="menuitem"] .mt{display:-webkit-box; -webkit-box-orient:vertical; -webkit-line-clamp:2; line-clamp:2; overflow:hidden; overflow-wrap:anywhere; line-height:18px}
-[data-redesign] .nv.menu a[role="menuitem"] small{display:block; margin-top:4px; font-size:var(--fs-cap, 12px); line-height:16px; color:var(--t3); white-space:normal; overflow-wrap:anywhere; font-weight:400}
-[data-redesign] .nv.menu a[role="menuitem"] .mst{color:var(--yellow-t)}
-[data-redesign] .nv.menu a[role="menuitem"].quiet .mt{color:var(--t2)}
+[data-redesign] .nv.menu a[role="menuitem"] small{display:block; margin-top:4px; font-size:var(--fs-cap, 12px); line-height:16px; color:var(--t3); white-space:normal; overflow-wrap:break-word; font-weight:400}
+[data-redesign] .nv.menu a[role="menuitem"] .nw,[data-redesign] #sPeers .nw{white-space:nowrap}
+[data-redesign] .nv.menu a[role="menuitem"] .mst.dup{color:var(--yellow-t)}
+/* one that stopped answering reads as out of reach: its name, icon and lines all muted */
+[data-redesign] .nv.menu a[role="menuitem"].quiet .mt,[data-redesign] .nv.menu a[role="menuitem"].quiet .mic{color:var(--t3)}
 @media (max-width:600px){ [data-redesign] .nv.menu a[role="menuitem"]{min-height:44px} }
 /* Settings, Other lookouts: the rows of Blocked devices. A name wraps to two lines at most; under it what it is and its
-   address, and for one that stopped answering, that, muted */
+   address; then what is wrong (yellow) and that it stopped answering (muted). Confirm (or "Use this address instead of
+   ...", which may wrap) or Remove from menu, then Open; on a phone the buttons go under the text. Confirmed boxes no
+   longer found follow, muted, with Remove from menu only. The boxes turned away from a full list follow the line that
+   says so, in the same rows */
 [data-redesign] #v-settings .rows .who small{margin-top:4px}
 [data-redesign] #sPeers .rows .dm{white-space:normal; display:-webkit-box; -webkit-box-orient:vertical; -webkit-line-clamp:2; line-clamp:2; overflow-wrap:anywhere}
-[data-redesign] #sPeers .rows .pst.late{color:var(--yellow-t)}
-[data-redesign] #sPeers .rows li.quiet .dm{color:var(--t2)}
-[data-redesign] #sPeers .rows li.quiet .sq{color:var(--t3)}
+[data-redesign] #sPeers .rows small{overflow-wrap:break-word}
+[data-redesign] #sPeers .rows .pst.dup{color:var(--yellow-t)}
+[data-redesign] #sPeers .rows li.quiet .dm,[data-redesign] #sPeers .rows li.quiet .sq{color:var(--t3)}
+[data-redesign] #sPeers .pact{display:flex; flex:none; align-items:center; gap:8px}
+[data-redesign] #sPeers .pact .btn2{white-space:normal; text-align:center}
+/* Confirm and Remove from menu start at one edge down the column: the first button is as wide as "Remove from menu"
+   (148px at 13px), and a row with no Open (a box no longer found) keeps Open's room */
+[data-redesign] #sPeers .pact > .btn2:first-child{min-width:11.5em}
+[data-redesign] #sPeers .pact .pgap{visibility:hidden}
+[data-redesign] #sPeers .paway,[data-redesign] #sPeers .pmiss{border-top:1px solid var(--hair)}
+[data-redesign] #sPeers .pintro{margin:0; padding:12px 0; color:var(--t2); border-bottom:1px solid var(--hair)}
 [data-redesign] #sPeers .pmore{padding:4px 0 14px; border-top:1px solid var(--hair); padding-top:12px}
 [data-redesign] #sPeers .nod{border-top:1px solid var(--hair)}
+@media (max-width:600px){
+  [data-redesign] #sPeers .rows > li{flex-wrap:wrap; row-gap:10px}
+  [data-redesign] #sPeers .rows .who{flex:1 1 100%}
+  [data-redesign] #sPeers .pact{margin-left:44px; flex-wrap:wrap; row-gap:8px; max-width:calc(100% - 44px)}
+}
 /* the sign-in box names the box it signs in to (its hello), so one lookout's box is told from another's */
 [data-redesign] .keycard .kwho{margin-top:-8px; color:var(--t2); overflow-wrap:anywhere}

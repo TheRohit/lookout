@@ -216,6 +216,7 @@ local function guard(t)
   if ev == "lost" then
     -- the precious files are in memory: give the RAM copy of the data dir what reload() reads
     writef(DATA .. "/names.json", json.stringify(L.names)); writef(DATA .. "/blocked.json", json.stringify(L.blocked))
+    pcall(PE.save)   -- and the other lookouts the owner confirmed
     E.event("router", "storage", "History storage (" .. tostring(ST.state.path) .. ") is missing. New history is kept in memory until it is back.")
   elseif ev == "back" then
     E.event("router", "storage", "History storage is back; what was kept in memory has been moved to it.")
@@ -513,7 +514,7 @@ local function step()
                                retryhist = retryhist, sync_state = sync_state, stations = st,
                                topo = NP:topology(), dns_status = L.probes.dns:status(), uplink = L.uplink,
                                ports = L.ports, portmeta = L.portmeta, portseen = L.portseen, port_rates = prates,
-                               lookouts = PE.list(t) })
+                               lookouts = PE.list(t), lookouts_more = PE.more(t), lookouts_unlisted = PE.unlisted(t), lookouts_missing = PE.missing() })
     if ONESHOT then
       if prev.st then io.write(json.stringify(state)); if Q.SYNC then tail_step(t, devs) end; return true end
     else
@@ -550,6 +551,7 @@ local function reload()
   if readf(RUN .. "/reload") then
     sys.remove(RUN .. "/reload")
     L.names = loadjson(DATA .. "/names.json", {}); L.blocked = loadjson(DATA .. "/blocked.json", {})
+    pcall(PE.reload)   -- the other lookouts the owner confirmed: apply what op=peer_confirm asked for
     local ok, f = pcall(CONFIG.read_features, BASE)
     if ok and f.per_device_domains ~= nil and f.per_device_domains ~= N.truthy(cfg.per_device_domains) then
       cfg.per_device_domains = f.per_device_domains; cfg.src.per_device_domains = "api"

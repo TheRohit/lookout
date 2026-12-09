@@ -156,6 +156,9 @@ Emitted by the collector, in no particular order:
 | `features` | object | Run-time switches: `{ per_device_domains }` (see "Per-device site lists"). | new |
 | `uplink` | object | Access point only: the link to the main router (see "Access point"). Absent on a router. | new |
 | `lookouts` | array | The other lookouts found on this network (see "Other lookouts"). `[]` when none; absent when finding them is switched off. | new |
+| `lookouts_more` | integer | How many more lookouts answered in the last 10 minutes than `lookouts` holds (16). Absent when none. | new |
+| `lookouts_unlisted` | array | The latest of those (at most 8), so the owner can confirm a real one into the list (see "Other lookouts"). Absent when none. | new |
+| `lookouts_missing` | array | Boxes the owner confirmed that are not in `lookouts` (see "Other lookouts"). Absent when none. | new |
 | `lan` | object | `{ segments: [...] }`. | `router.lan_ip` |
 | `radios` | array | Wi-Fi radios. | `radios` |
 | `devices` | array | Devices online now. | `devices` (Wi-Fi only) |
@@ -267,14 +270,16 @@ its LAN segments (never a guest network, never the internet side) and lists them
 dashboard can link to them. Nothing else is shared in this version: each node keeps its own
 data and its own sign-in.
 
-- `lookouts[]`: `{ id, name, model?, mode, url, last_seen, found, same_id? }`, at most 16, an
-  access point's main router first, the ones not heard for 10 minutes last, then by name.
+- `lookouts[]`: `{ id, name, model?, mode, url, last_seen, found, same_id?, confirmed?, confirmed_addr? }`, at most
+  16, an access point's main router first, the ones not heard for 10 minutes last, then by name.
   - `id`: the other node's own random id, 16 to 32 hex digits. Stable across restarts and
     upgrades. Not a secret, and not proof of anything: a device can repeat another node's id.
-  - `name`, `model`: as that node gave them, after this node checked type, length and alphabet
-    (no control characters, no `<`, `>`, `"`, backtick or backslash, no character that cannot be
-    seen or that reorders the line, no space at either end). Show them as text. Names are not
-    unique: show the address beside them.
+  - `name`, `model`: as that node gave them, after this node checked type, length (64 bytes) and
+    alphabet: no control characters, no `<`, `>`, `"`, backtick or backslash, no character that
+    cannot be seen or that reorders the line, none drawn as a space or as nothing (U+00A0,
+    U+2000..200A, U+202F, U+205F, U+3000, Hangul fillers, the Braille blank, tag characters), no
+    space at either end, no more than two combining marks in a row, and at least one letter or
+    digit. Show them as text. Names are not unique: show the address beside them.
   - `mode`: `"router"` or `"ap"`.
   - `url`: `http://<IPv4>:<port><path>`. This node builds it from the address the answer came
     from (a private address, always inside one of its own LAN segments, written without leading
@@ -283,9 +288,38 @@ data and its own sign-in.
     dashboard shows the time for one not heard in the last 10 minutes.
   - `found`: `"gateway"` when it is this access point's main router, else `"lan"`. The main
     router's entry is always kept.
-  - `same_id`: `true` when another address that also answers gives the same `id`. Both are listed
-    (one of them may be a device repeating the other's id); one that stopped answering while
-    another answers with its id is a node that moved, and only the one answering is listed.
+  - `same_id`: `true` when another listed address gives the same `id`. All of them are listed,
+    each marked, until the others are forgotten (a day without an answer): one of them may be a
+    device repeating the other's id, or the node moved; nothing tells which.
+  - `confirmed`: `true` when the owner confirmed this `id` at this address (Settings, `POST
+    op=peer_confirm { id, addr, on, url }`, `url` being the entry's link as the page showed it:
+    refused with `gone` when the box now answers with another port or path; kept in `<data
+    dir>/peers.json` with that port and path, so it holds across restarts and for every browser;
+    the collector makes the change at the end of its cycle and the answer says `queued`). The
+    same `id` from another address is not confirmed. One that answers at this address with
+    another port or path is no longer confirmed (the entry is removed), and so is one the
+    collector has not heard for 30 days of its own running time (a clock stepped forward does
+    not count; a collector restarted more often never removes one this way: see
+    `lookouts_missing`). Nothing here holds keys: a device that takes a confirmed box's address
+    while that box is off, and repeats its id, port and path, is confirmed as that box. The dashboard puts only confirmed ones in its header
+    menu. When the list is full, a confirmed one takes the place of one that is not (even one that
+    still answers), and one that is not confirmed only takes the place of another that is not and
+    stopped answering; those turned away are counted in `lookouts_more` and the latest 8 are in
+    `lookouts_unlisted`.
+  - `confirmed_addr`: present when this `id` is confirmed at another address: that address. The
+    dashboard offers "Use this address instead of ..." for it, and the request names the old
+    address (`replace`).
+- `lookouts_unlisted[]`: `{ id, name, model?, mode, url, last_seen, confirmed_addr? }`, the boxes
+  turned away from a full list in the last 10 minutes, the most recent first, at most 8. Checked as
+  `lookouts[]` is. A box confirmed from here gets a place the next time it answers.
+- `lookouts_missing[]`: `{ id, name?, mode?, url, last_seen? }`, the boxes the owner confirmed
+  that are not in `lookouts`: the collector has not heard them for 10 minutes of its own running
+  time (forgotten after a day without an answer, or not heard since it started), by name, at
+  most 32. `name` and `mode` are what the box said when it was confirmed or last heard (absent
+  when the file holds none that passes the checks); `url` is the address, port and path it was
+  confirmed at; `last_seen` is when it was last heard, to within a day (absent when that was
+  before the clock was set). The dashboard shows them muted with Remove from menu
+  (`op=peer_confirm { on: false }`), so one that is gone for good can be taken off.
 - Absent (not `[]`) when `option discovery '0'` is set, and in replay and one-shot runs.
 - The list is kept in memory: it starts empty after a restart and fills again within two minutes.
 
@@ -425,6 +459,7 @@ use. `POST op=login {"handoff":"<code>"}` signs in with it. While setup is unfin
 | `features` | POST | `{ per_device_domains }` |
 | `wifi_save`, `wifi_del` | POST | coverage rooms |
 | `chan_set` | POST | `{ band, ch?, width?, restore? }`: a radio's channel and width (Channels, below) |
+| `peer_confirm` | POST | `{ id, addr, on, replace? }`: confirm (`on=1`) another lookout at a private address, or remove it from the header menu. Confirming takes only an `id` at an address the collector lists or turned away right now (`400 gone` otherwise), and its port and path from there; an `id` confirmed at another address moves only with `replace` set to that address (`400 moved`). `400` also for a bad id, a public address, or `full` at 32 |
 
 Errors are `{ "error": "<text>" }` with a 4xx or 5xx status. `503 {"error":"collector not running"}`
 means the collector has not written `state.json` (setup unfinished, or stopped).

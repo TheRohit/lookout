@@ -220,7 +220,7 @@ function callPage(routes) {
   // the other lookouts on the network (docs/schema.md "Other lookouts"): what a peer said about itself is not trusted here either
   const peer = { id: "0123456789abcdef", name: "attic", model: "Example AX3000", mode: "ap", url: "http://192.168.1.3:8080/", last_seen: 1000, found: "lan" };
   const pe = (over, ts) => M.load({ schema: 2, ts: ts || 1040, lookouts: [{ ...peer, ...over }] }).lookouts;
-  check("model: a lookout is read field by field (a version an older node sends is not kept)", pe({ version: "0.9.4" }), [{ id: "0123456789abcdef", name: "attic", model: "Example AX3000", mode: "ap", url: "http://192.168.1.3:8080/", addr: "192.168.1.3", last_seen: 1000, main: false, quiet: false, same_id: false }]);
+  check("model: a lookout is read field by field (a version an older node sends is not kept)", pe({ version: "0.9.4" }), [{ id: "0123456789abcdef", name: "attic", model: "Example AX3000", mode: "ap", url: "http://192.168.1.3:8080/", addr: "192.168.1.3", last_seen: 1000, main: false, quiet: false, same_id: false, twins: [], confirmed: false, confirmed_addr: null }]);
   check("model: the main router, a path, one that stopped answering", [pe({ found: "gateway", mode: "router" })[0].main, pe({ url: "http://10.0.0.2:8081/lookout/" })[0].url, pe({}, 1000 + 601)[0].quiet, pe({ last_seen: null })[0].quiet], [true, "http://10.0.0.2:8081/lookout/", true, true]);
   check("model: finding lookouts switched off, none found, an empty Lua table", [M.load({ schema: 2 }).lookouts, M.load({ schema: 2, lookouts: [] }).lookouts, M.load({ schema: 2, lookouts: {} }).lookouts], [null, [], []]);
   const bad = [{ url: "https://192.168.1.3:8080/" }, { url: "http://example.com:8080/" }, { url: "http://192.168.1.3:8080//example.com" }, { url: "http://192.168.1.3:8080/a/../b" },
@@ -241,7 +241,54 @@ function callPage(routes) {
   check("model: one entry an address, at most 16, junk skipped", [many.length, new Set(many.map(p => p.addr)).size], [16, 16]);
   // S1: two addresses with one id are both kept and marked; the main router first, the quiet last, names in number order
   const two = M.load({ schema: 2, ts: 1040, lookouts: [peer, { ...peer, url: "http://192.168.1.66:8080/" }, { ...peer, id: "1111111111111111", url: "http://192.168.1.9:8080/" }] }).lookouts;
-  check("model: one id at two addresses: both listed, both marked", two.map(p => [p.addr, p.same_id]), [["192.168.1.3", true], ["192.168.1.9", false], ["192.168.1.66", true]]);
+  check("model: one id at two addresses: both listed, both marked, each names the other", two.map(p => [p.addr, p.same_id, p.twins]), [["192.168.1.3", true, ["192.168.1.66"]], ["192.168.1.9", false, []], ["192.168.1.66", true, ["192.168.1.3"]]]);
+  // R2: confirmed only when the router says so (the owner confirmed this id at this address)
+  check("model: confirmed is the router's true, nothing else", [pe({ confirmed: true })[0].confirmed, pe({ confirmed: "yes" })[0].confirmed, pe({ confirmed: 1 })[0].confirmed, pe({})[0].confirmed], [true, false, false, false]);
+  // R3: more answered than the list holds
+  check("model: lookouts_more, a positive whole number or 0", [5, 0, -1, 1.5, "3", null, 999].map(v => M.load({ schema: 2, lookouts: [], lookouts_more: v }).lookouts_more), [5, 0, 0, 0, 0, 0, 64]);
+  check("model: no lookouts_more without the list", M.load({ schema: 2, lookouts_more: 3 }).lookouts_more, 0);
+  // R4: an id confirmed at another address names it (a home network address in its one spelling, never its own)
+  check("model: confirmed_addr, a home address that is another one, else null",
+    ["192.168.1.9", "192.168.1.3", "8.8.8.8", "010.0.0.2", ["192.168.1.9"], 5, null].map(v => pe({ confirmed_addr: v })[0].confirmed_addr), ["192.168.1.9", null, null, null, null, null, null]);
+  check("model: no confirmed_addr on a confirmed entry", pe({ confirmed: true, confirmed_addr: "192.168.1.9" })[0].confirmed_addr, null);
+  // R8: the ones turned away from a full list, checked as the list is; at most 8, in the router's order, never the main router or twins
+  const un = M.load({ schema: 2, ts: 1040, lookouts: [peer], lookouts_more: 12, lookouts_unlisted: [
+    ...Array.from({ length: 10 }, (_, i) => ({ ...peer, id: (2000 + i).toString(16).padStart(16, "0"), name: "ap-" + i, url: `http://10.2.0.${i + 2}:8080/`, found: "gateway" })),
+    { ...peer, name: "<b>" }] });
+  check("model: lookouts_unlisted", [un.lookouts_unlisted.length, un.lookouts_unlisted[0].name, un.lookouts_unlisted.every(p => !p.main && !p.same_id)], [8, "ap-0", true]);
+  check("model: lookouts_unlisted junk and absent", [M.load({ schema: 2, lookouts: [], lookouts_unlisted: [{ ...peer, name: "<b>" }, 5] }).lookouts_unlisted, M.load({ schema: 2, lookouts: [] }).lookouts_unlisted, M.load({ schema: 2, lookouts_unlisted: [peer] }).lookouts_unlisted], [[], [], []]);
+  // R5: while the card is held, rows keep their order; newcomers go below, one that left stays
+  const r = (id, addr, name) => ({ id, addr, name });
+  const was = [r("a", "10.0.0.2", "attic"), r("b", "10.0.0.3", "barn"), r("c", "10.0.0.4", "cellar")];
+  const now = [r("n", "10.0.0.9", "aaa-new"), r("c", "10.0.0.4", "cellar-2"), r("a", "10.0.0.2", "attic")];
+  check("ui: peerKeep keeps the order drawn, refreshes the data, keeps one that left, puts a newcomer last", M.peerKeep(now, was).map(p => p.id + p.name), ["aattic", "bbarn", "ccellar-2", "naaa-new"]);
+  check("ui: peerKeep with nothing drawn yet is the list", M.peerKeep(now, []).map(p => p.id), ["n", "c", "a"]);
+  check("ui: one id at a new address is another row", M.peerKeep([r("a", "10.0.0.66", "attic")], [r("a", "10.0.0.2", "attic")]).map(p => p.addr), ["10.0.0.2", "10.0.0.66"]);
+  // R4: the button
+  const tw = { id: "0123456789abcdef", name: "attic", addr: "192.168.1.66", confirmed_addr: "192.168.1.3" };
+  check("ui: a twin of a confirmed id: use this address instead, naming the old one", M.peerAction(tw, false), { on: true, replace: "192.168.1.3", label: "Use this address instead of 192.168.1.3", aria: "Use 192.168.1.66 for attic instead of 192.168.1.3" });
+  check("ui: Confirm, Remove from menu", [M.peerAction({ ...tw, confirmed_addr: null }, false).label, M.peerAction(tw, true).label, M.peerAction(tw, true).on], ["Confirm", "Remove from menu", false]);
+  // R7: the toast says how to switch only where the menu is
+  const p1 = { name: "attic", addr: "192.168.1.3" };
+  check("ui: toast, opened at a home address", M.peerToast(p1, { on: true, links: true, lan: "192.168.1.1" }), "attic confirmed. Switch to it from the name at the top.");
+  check("ui: toast, opened elsewhere (no menu there): this box's own address, not the other one's",
+    [M.peerToast(p1, { on: true, links: false, lan: "192.168.1.1" }), M.peerToast(p1, { on: true, links: false, lan: "192.168.1.2", ap: true }), M.peerToast(p1, { on: true, links: false })],
+    ["attic confirmed. To switch to it, open this dashboard at this router's address, 192.168.1.1.", "attic confirmed. To switch to it, open this dashboard at this box's address, 192.168.1.2.",
+     "attic confirmed. To switch to it, open this dashboard at this router's address on your home network."]);
+  // confirmed boxes no longer found: muted rows to remove them from; a name the router did not keep reads as such
+  const ms = M.load({ schema: 2, ts: 5000, lookouts: [], lookouts_missing: [{ id: "5555555555555555", name: "garage", mode: "router", url: "http://192.168.1.200:8080/", last_seen: 1000 },
+    { id: "6666666666666666", url: "http://192.168.1.201:8081/l/" }, { id: "7777777777777777", name: "<b>", url: "http://8.8.8.8:8080/" }, 5] }).lookouts_missing;
+  check("model: lookouts_missing", ms.map(p => [p.name, p.mode, p.addr, p.confirmed, p.quiet, p.missing, p.main]),
+    [["garage", "router", "192.168.1.200", true, true, true, false], ["Unnamed lookout", null, "192.168.1.201", true, true, true, false]]);
+  check("model: no lookouts_missing without the list", [M.load({ schema: 2, lookouts_missing: [ms[0]] }).lookouts_missing, M.load({ schema: 2, lookouts: [] }).lookouts_missing], [[], []]);
+  check("ui: toast, moved, turned away, removed", [M.peerToast(p1, { on: true, replace: "192.168.1.9", links: true }), M.peerToast(p1, { on: true, away: true, links: true }), M.peerToast(p1, { on: false })],
+    ["attic at 192.168.1.3 confirmed. Switch to it from the name at the top.", "attic confirmed. It joins the list the next time it answers, within two minutes.", "attic is no longer in the menu at the top"]);
+  // R5: names that would look empty or like another are refused, the same cases as lib/lookout/peers.lua (tests/lib/peer-names.json)
+  const names = json("tests/lib/peer-names.json");
+  check("model: names refused as by the router", names.refused.filter(n => M.peerText(n)), []);
+  check("model: names taken as by the router", names.taken.filter(n => !M.peerText(n)), []);
+  check("model: a lone surrogate is broken text", [M.peerText("a\ud800b"), M.peerText("\udc00")], [false, false]);
+  check("model: a lookout whose name looks empty is left out", [pe({ name: "\u00a0" }).length, pe({ name: "\u3164" }).length, pe({ name: "a\u0301\u0301\u0301" }).length, pe({ name: "---" }).length], [0, 0, 0, 0]);
   const ord = M.load({ schema: 2, ts: 5000, lookouts: [
     { ...peer, id: "a000000000000001", name: "ap-10", url: "http://10.0.0.10:8080/", last_seen: 4990 }, { ...peer, id: "a000000000000002", name: "ap-9", url: "http://10.0.0.9:8080/", last_seen: 4990 },
     { ...peer, id: "a000000000000003", name: "Attic", url: "http://10.0.0.3:8080/", last_seen: 100 }, { ...peer, id: "a000000000000004", name: "zulu", url: "http://10.0.0.1:8080/", last_seen: 100, found: "gateway", mode: "router" }] }).lookouts;

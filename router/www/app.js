@@ -342,7 +342,7 @@ const put = (el, h) => { el = typeof el === 'string' ? $(el) : el; if (el.__h !=
 const nowS = () => Date.now() / 1000;
 const SI = k => window.LOOKOUT_KIT.SI[k];   // status glyphs (kit.js)
 // a request that failed: say why, unless it was a sign-in (the sign-in box is already showing)
-const failed = (f, what = "That didn't work.") => { const t = say(f); if (t) toast(`${what} ${t}`, 'bad'); };
+const failed = (f, what = "That didn't work.", own) => { const t = say(f, own); if (t) toast(`${what} ${t}`, 'bad'); };
 const SW = { ok: 'OK', slow: 'Needs a look', drop: 'Problem', off: 'Off' };
 const gl = k => `<span class="gl">${SI(k)}<span class="sr">${SW[k]}: </span></span>`;
 const clk = ts => { const d = new Date(ts * 1000), h = d.getHours(); return `${h % 12 || 12}:${String(d.getMinutes()).padStart(2, '0')} ${h < 12 ? 'am' : 'pm'}`; };
@@ -1096,47 +1096,121 @@ async function setSites(on) {
 /* The other lookouts on this network (D.lookouts; model.js checked every field, and lists the
    main router first and the ones not answering last). Each links to its own dashboard, which
    has its own sign-in: nothing of theirs is shown here. Every entry shows its address: two
-   boxes may share a name, and a device may repeat another's identity (same_id). Links only on
-   a page opened by a home network address (S10): from anywhere else they would not open, and
-   would hand the network's layout to the page that asked. */
-const peerRole = p => p.main ? 'Main router' : p.mode === 'ap' ? 'Access point' : 'Router';
+   boxes may share a name, and a device may repeat another's identity (same_id; twins names the
+   other address). Nothing proves who answered, so a box goes in the header menu only once the
+   owner confirmed it here (its id at that address, kept on the router: op=peer_confirm). An
+   entry whose id is confirmed at another address offers "Use this address instead of ...",
+   which names the old address (the router moves a confirmation only then). When more answered
+   than the list holds, the latest of those turned away (D.lookouts_unlisted) are listed under
+   it, so a real one can be confirmed into it. Links only on a page opened by a home network
+   address (S10): from anywhere else they would not open, and would hand the network's layout to
+   the page that asked.
+   Boxes the owner confirmed that are no longer found (D.lookouts_missing) follow, muted, with
+   Remove from menu, so one that is gone for good can be taken off.
+   While Settings is open the rows keep the order they were first drawn in (a newcomer goes
+   below, one that left stays): a row must not move under a click or a tap, and a touch screen
+   has no hover to tell when one is coming. They take their order again when Settings is left
+   (render) or on Show all. Each button carries the id, address and link of its row as drawn,
+   and the router refuses a box it no longer lists with that port and path ("gone"). */
+const peerRole = p => p.main ? 'Main router' : p.mode === 'ap' ? 'Access point' : p.mode === 'router' ? 'Router' : '';
 const ownName = () => D.router.hostname || D.router.model || Box();   // the one name of this box: the header, the menu, Settings › Router
 const peerLinks = () => window.LOOKOUT_MODEL.peerHome(location.hostname);
-const peerSub = (role, model, addr, name) => [role, model !== name && model, addr].filter(Boolean).join(' · ');
-const ownSub = () => peerSub(Box(), D.router.model, D.router.lan_ip, ownName());
-const peerState = p => p.quiet ? `Not answering · last seen ${p.last_seen ? ago(p.last_seen) : 'a while ago'}` : p.same_id ? 'Two addresses answer as this one' : '';
+const peerSub = (role, model, name) => [role, model !== name && model].filter(Boolean).join(' · ');
+// role · model · address, the address kept whole on one line (a phone breaks the line before it, not inside it)
+const subHtml = (txt, addr) => esc(txt) + (addr ? `${txt ? ' · ' : ''}<span class="nw">${esc(addr)}</span>` : '');
+const peerNotes = p => [p.missing ? { t: `Not found on your network${p.last_seen ? ` · last seen ${ago(p.last_seen)}` : ''}`, k: 'away' }
+  : p.quiet && { t: `Not answering · last seen ${p.last_seen ? ago(p.last_seen) : 'a while ago'}`, k: 'away' },
+  p.same_id && { t: `${p.twins[0]}${p.twins.length > 1 ? ` and ${p.twins.length - 1} more give` : ' gives'} the same identity. Check the address before you sign in.`, k: 'dup' }].filter(Boolean);
+// Confirm and Remove show at once; the router's list catches up within a refresh or two
+const peerPend = new Map();
+const PM = window.LOOKOUT_MODEL, peerKey = p => p.id + '@' + p.addr;
+const peerConf = p => { const x = peerPend.get(peerKey(p)); if (x && (x.on === p.confirmed || Date.now() - x.at > 20000)) { peerPend.delete(peerKey(p)); return p.confirmed; } return x ? x.on : p.confirmed; };
+const peerAll = () => (D.lookouts || []).concat(D.lookouts_unlisted || []);
+// the router takes a confirmation with the link the row showed (its port and path), never what it lists by then
+async function confirmPeer(id, addr, on, url, replace) {
+  const p = peerAll().concat(D.lookouts_missing || [], peerDrawn.list, peerDrawn.away, peerDrawn.miss).find(x => x.id === id && x.addr === addr); if (!p) return;
+  const away = !(D.lookouts || []).some(x => x.id === id && x.addr === addr);
+  peerPend.set(peerKey(p), { on, at: Date.now() }); drawPeers(); drawBrand();
+  try {
+    await call('x', 'peer_confirm', Object.assign({ id, addr, on }, on && { url }, replace && { replace }));
+    toast(PM.peerToast(p, { on, replace, away, links: peerLinks(), lan: D.router.lan_ip, ap: !!D.ap }));
+  } catch (f) {
+    peerPend.delete(peerKey(p));
+    failed(f, on ? "Couldn't confirm it." : "Couldn't remove it.", { gone: `${p.name} at ${addr} is no longer on the list.`, moved: 'Its identity is confirmed at another address now. Check the list again.' });
+  }
+  drawPeers(); drawBrand();
+  const b = document.querySelector(`#sPeers [data-pconf="${on ? 0 : 1}"][data-pid="${id}"][data-paddr="${addr}"]`); if (b) b.focus();   // the focus stays on the row: its other button now
+}
 let peersAll = false;   // Settings: every lookout, not the first PEER_ROWS
 const PEER_ROWS = 6;
+// the rows as drawn since Settings was opened: new rows keep that order (render clears it when Settings is left)
+const peerDrawn = { list: [], away: [], miss: [] };
+const peerKeep = PM.peerKeep;
+const peerRow = (p, links) => {
+  const notes = peerNotes(p), who = `${esc(p.name)} at ${esc(p.addr)}`, a = PM.peerAction(p, peerConf(p));
+  const act = `<button class="btn2 ghost" data-pconf="${a.on ? 1 : 0}" data-pid="${esc(p.id)}" data-paddr="${esc(p.addr)}" data-purl="${esc(p.url)}"${a.replace ? ` data-preplace="${esc(a.replace)}"` : ''} aria-label="${esc(a.aria)}">${esc(a.label)}</button>`;
+  return `<li${p.quiet ? ' class="quiet"' : ''}><span class="who"><span class="sq">${svgI(p.mode === 'ap' ? 'radio' : 'gw', 16)}</span><span><span class="dm">${esc(p.name)}</span><small>${subHtml(peerSub(peerRole(p), p.model, p.name), p.addr)}</small>`
+    + notes.map(n => `<small class="pst ${n.k}">${esc(n.t)}</small>`).join('') + '</span></span><span class="pact">' + act
+    + (!links ? '' : p.missing ? '<span class="btn2 ghost pgap" aria-hidden="true">Open ↗</span>' : `<a class="btn2 ghost" href="${esc(p.url)}" target="_blank" rel="noopener" aria-label="Open ${who} in a new tab">Open ↗</a>`) + '</span></li>';
+};
 function drawPeers() {
-  const l = D.lookouts || [], show = l.length > 0, links = peerLinks(), q = l.filter(p => p.quiet).length;
+  const l = D.lookouts || [], links = peerLinks(), q = l.filter(p => p.quiet).length;
+  // in the list now (a box confirmed from below, or one found again, leaves the rows below)
+  const listed = new Set(l.map(peerKey)), missing = (D.lookouts_missing || []).filter(p => !listed.has(peerKey(p)));
+  const show = l.length > 0 || missing.length > 0;
   $('sPeers').hidden = !show; document.querySelectorAll('#sIdx a[href="#sPeers"]').forEach(a => a.hidden = !show);
-  if (!show) return;
-  put('pNote', `${l.length} found` + (q ? ` · ${q} not answering` : ''));
-  const rows = peersAll ? l : l.slice(0, PEER_ROWS);
-  put('pList', rows.map(p => { const st = peerState(p);
-    return `<li${p.quiet ? ' class="quiet"' : ''}><span class="who"><span class="sq">${svgI(p.mode === 'ap' ? 'radio' : 'gw', 16)}</span><span><span class="dm" title="${esc(p.name)}">${esc(p.name)}</span><small>${esc(peerSub(peerRole(p), p.model, p.addr, p.name))}</small>${st ? `<small class="pst${p.quiet || p.same_id ? ' late' : ''}">${esc(st)}</small>` : ''}</span></span>`
-      + (links ? `<a class="btn2 ghost" href="${esc(p.url)}" target="_blank" rel="noopener" aria-label="Open ${esc(p.name)} (${esc(p.addr)}) in a new tab">Open ↗</a>` : '') + '</li>'; }).join(''));
+  if (!show) { peerDrawn.list = []; peerDrawn.away = []; peerDrawn.miss = []; return; }
+  put('pNote', [l.length && `${l.length} found`, q && `${q} not answering`, missing.length && `${missing.length} not found`].filter(Boolean).join(' · '));
+  const away = D.lookouts_unlisted || [], unsure = peerAll().some(p => !peerConf(p));
+  put('pIntro', !unsure ? '' : "Found on your network. lookout can't check who they are, so compare each address with the box's own before you confirm it"
+    + (links ? ' or sign in. Confirm the ones that are yours to switch to them from the name at the top.' : '.'));
+  $('pIntro').hidden = !unsure;
+  const rows = peerKeep(peersAll ? l : l.slice(0, PEER_ROWS), peerDrawn.list);
+  peerDrawn.list = rows;
+  put('pList', rows.map(p => peerRow(p, links)).join(''));
+  clampTitles($('pList'), '.dm');
   put('pMore', l.length > PEER_ROWS ? `<button class="btn2 ghost" id="pAll" aria-expanded="${peersAll}">${peersAll ? 'Show fewer' : `Show all ${l.length}`}</button>` : '');
   $('pMore').hidden = l.length <= PEER_ROWS;
+  const n = D.lookouts_more, more = !n ? '' : (n === 1 ? 'One more box answered' : `${n} more boxes answered`) + ', but the list is full. '
+    + (away.length && away.length < n ? `The latest ${away.length} are below. ` : '')
+    + (away.length ? (n === 1 ? 'If it is yours, confirm it to give it a place.' : 'Confirm the ones that are yours to give them a place.') : 'A box you confirm keeps its place.');
+  put('pFull', more); $('pFull').hidden = !more;
+  const arows = !n ? [] : peerKeep(away, peerDrawn.away).filter(p => !listed.has(peerKey(p)));
+  peerDrawn.away = arows;
+  put('pAway', arows.map(p => peerRow(p, links)).join('')); $('pAway').hidden = !arows.length;
+  clampTitles($('pAway'), '.dm');
+  // a missing box keeps its place too, but leaves at once when it is removed (or found again)
+  const mnow = new Set(missing.map(peerKey)), mrows = peerKeep(missing, peerDrawn.miss).filter(p => mnow.has(peerKey(p)) && peerConf(p));
+  peerDrawn.miss = mrows;
+  put('pMiss', mrows.map(p => peerRow(p, links)).join('')); $('pMiss').hidden = !mrows.length;
+  clampTitles($('pMiss'), '.dm');
   put('pNone', links ? '' : `<span>To open them, use this dashboard from your home network by its address${D.router.lan_ip ? `, ${esc(D.router.lan_ip)}` : ''}.</span>`);
   $('pNone').hidden = links;
 }
-document.addEventListener('click', e => { if (e.target.closest && e.target.closest('#pAll')) { peersAll = !peersAll; drawPeers(); const b = $('pAll'); if (b) b.focus(); } });
-/* Header: the name of this box, always the same one. With other lookouts on the network (and a
-   page they can be opened from) it is also the way to switch to one (the menu itself is
-   insights.js's). The button is kept across refreshes so an open menu and the focus stay put. */
+// a name cut to its lines gets its whole self as a tooltip; one shown whole gets none (a screen reader would read it twice)
+function clampTitles(root, sel) { root.querySelectorAll(sel).forEach(el => { if (el.scrollHeight > el.clientHeight + 1 || el.scrollWidth > el.clientWidth + 1) el.title = el.textContent; else el.removeAttribute('title'); }); }
+document.addEventListener('click', e => {
+  if (!e.target.closest) return;
+  if (e.target.closest('#pAll')) { peersAll = !peersAll; peerDrawn.list = []; drawPeers(); const b = $('pAll'); if (b) b.focus(); return; }
+  const c = e.target.closest('#sPeers [data-pconf]'); if (c) confirmPeer(c.dataset.pid, c.dataset.paddr, c.dataset.pconf === '1', c.dataset.purl, c.dataset.preplace);
+});
+/* Header: the name of this box, always the same one. With other lookouts the owner confirmed
+   (and a page they can be opened from) it is also the way to switch to one (the menu itself is
+   insights.js's). The button is kept across refreshes so an open menu and the focus stay put.
+   On a phone the wordmark gives up its room to it (design.css .top.hasw). */
 const CHEV = '<svg class="chev" viewBox="0 0 24 24" aria-hidden="true"><path d="m6 9 6 6 6-6"/></svg>';
+const peersMine = () => (D.lookouts || []).filter(peerConf);
 function drawBrand() {
-  const b = $('brandTitle'), sw = !!(D.lookouts && D.lookouts.length) && peerLinks(), t = ownName();
-  b.classList.toggle('nodesw', sw);
+  const b = $('brandTitle'), sw = peersMine().length > 0 && peerLinks(), t = ownName();
+  b.classList.toggle('nodesw', sw); b.parentElement.classList.toggle('hasw', sw);
   if (!sw) { if (b.firstElementChild || b.textContent !== t) b.textContent = t; return; }
   let btn = b.firstElementChild;
   if (!btn) { b.innerHTML = `<button class="bsw" data-menu="nodes" aria-haspopup="menu" aria-expanded="false" title="Switch dashboard"><span></span>${CHEV}</button>`; btn = b.firstElementChild; }
   if (btn.firstElementChild.textContent !== t) btn.firstElementChild.textContent = t;
   btn.setAttribute('aria-label', `${t}. Switch dashboard`);
 }
-const nodeMenu = () => [{ t: ownName(), sub: ownSub(), ic: svgI(D.ap ? 'radio' : 'gw', 16), on: true, href: location.pathname + location.search },
-  ...(D.lookouts || []).map(p => ({ t: p.name, sub: peerSub(peerRole(p), p.model, p.addr, p.name), note: peerState(p), quiet: p.quiet,
+const nodeMenu = () => [{ t: ownName(), sub: peerSub(Box(), D.router.model, ownName()), addr: D.router.lan_ip, ic: svgI(D.ap ? 'radio' : 'gw', 16), on: true, href: location.pathname + location.search },
+  ...peersMine().map(p => ({ t: p.name, sub: peerSub(peerRole(p), p.model, p.name), addr: p.addr, notes: peerNotes(p), quiet: p.quiet,
     ic: svgI(p.mode === 'ap' ? 'radio' : 'gw', 16), on: false, href: p.url }))];
 function drawSettings() {
   drawAdSettings(); drawTheme(); if (window.LK_REMOTE) window.LK_REMOTE.summary();
@@ -1205,6 +1279,7 @@ function render() {
   document.querySelectorAll('.rail button[data-view]').forEach(b => { const f = NEED[b.dataset.view], off = !!f && !D.has(f); b.classList.toggle('off', off); b.hidden = !!f && apOff(f);
     b.dataset.tip = b.getAttribute('aria-label') + (off ? ' (not available here)' : ''); });
   drawBanner();
+  if (S.view !== 'settings') { peerDrawn.list = []; peerDrawn.away = []; peerDrawn.miss = []; }   // Settings left: Other lookouts takes its order again
   keep({ dash: drawDash, clients: () => { drawFilters(); drawList(); drawDetail(); }, topo: drawTopo, radios: drawRadios, flows: drawFlows, logs: () => { drawEvents(); drawDays(); }, settings: drawSettings, ins: () => window.LK_INS && window.LK_INS.draw(), map: () => window.LK_MAP && window.LK_MAP.draw(), wifi: () => window.LK_WIFI && window.LK_WIFI.draw(), channels: () => window.LK_CHAN && window.LK_CHAN.draw(), sync: () => window.LK_SYNC && window.LK_SYNC.draw(), remote: () => window.LK_REMOTE && window.LK_REMOTE.draw() }[S.view]);
 }
 /* ---------- health banner: state.health[] (regressions since setup, plan 16.8). Dismissed items stay hidden until they clear and come back. ---------- */

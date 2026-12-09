@@ -771,6 +771,28 @@
         "$ref": "#/$defs/lookout"
       },
       "description": "the other lookouts found on this network's LAN segments (a router and its access points each run one): the main router of an access point first, the ones not heard for 10 minutes last, then by name. Empty when none was found; absent when finding them is switched off (option discovery '0')"
+    },
+    "lookouts_more": {
+      "type": "integer",
+      "minimum": 1,
+      "maximum": 64,
+      "description": "how many more lookouts answered in the last 10 minutes than the list holds (16); absent when none"
+    },
+    "lookouts_unlisted": {
+      "type": "array",
+      "maxItems": 8,
+      "items": {
+        "$ref": "#/$defs/lookout_unlisted"
+      },
+      "description": "the latest of the lookouts counted in lookouts_more (at most 8, the most recent first): they answered but found no place in a full list. The owner can confirm one (op=peer_confirm), and a confirmed box takes the place of one that is not. Absent when none"
+    },
+    "lookouts_missing": {
+      "type": "array",
+      "maxItems": 32,
+      "items": {
+        "$ref": "#/$defs/lookout_missing"
+      },
+      "description": "the boxes the owner confirmed that are not in lookouts (this collector has not heard them for 10 minutes of its own running time and does not list them), by name. The dashboard shows them muted with Remove from menu (op=peer_confirm on false). Absent when none"
     }
   },
   "$defs": {
@@ -817,7 +839,17 @@
         "same_id": {
           "type": "boolean",
           "const": true,
-          "description": "present when another address, also answering, gives the same id: one of them may be a device repeating the other's id. Both are listed; nothing tells which is real"
+          "description": "present when another listed address gives the same id: one of them may be a device repeating the other's id, or the node moved. All are listed until the others are forgotten; nothing tells which is real"
+        },
+        "confirmed": {
+          "type": "boolean",
+          "const": true,
+          "description": "present when the owner confirmed this id at this address, with this port and path (op=peer_confirm; kept in <data dir>/peers.json). The same id from another address is not confirmed; one that answers at this address with another port or path is no longer confirmed, and one not heard for 30 days is removed"
+        },
+        "confirmed_addr": {
+          "type": "string",
+          "pattern": "^(0|[1-9][0-9]{0,2})\\.(0|[1-9][0-9]{0,2})\\.(0|[1-9][0-9]{0,2})\\.(0|[1-9][0-9]{0,2})$",
+          "description": "present when this id is confirmed at another address: that address. Confirming this entry moves the confirmation only when the request names it (op=peer_confirm replace)"
         },
         "last_seen": {
           "$ref": "#/$defs/ts",
@@ -830,6 +862,93 @@
             "lan"
           ],
           "description": "gateway: it is this access point's main router; lan: it answered on a LAN segment"
+        }
+      }
+    },
+    "lookout_missing": {
+      "type": "object",
+      "description": "a box the owner confirmed that is not in the list: what <data dir>/peers.json keeps of it",
+      "required": [
+        "id",
+        "url"
+      ],
+      "properties": {
+        "id": {
+          "type": "string",
+          "pattern": "^[0-9a-f]{16,32}$",
+          "description": "that node's own random id"
+        },
+        "name": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 64,
+          "description": "its host name when it was confirmed or last heard (checked as a listed one's)"
+        },
+        "mode": {
+          "type": "string",
+          "enum": [
+            "router",
+            "ap"
+          ]
+        },
+        "url": {
+          "type": "string",
+          "pattern": "^http://(0|[1-9][0-9]{0,2})\\.(0|[1-9][0-9]{0,2})\\.(0|[1-9][0-9]{0,2})\\.(0|[1-9][0-9]{0,2}):[1-9][0-9]{0,4}/[A-Za-z0-9._~/-]*$",
+          "description": "the address, port and path it was confirmed at"
+        },
+        "last_seen": {
+          "$ref": "#/$defs/ts",
+          "description": "when it was last heard, to within a day (absent when that was before the clock was set)"
+        }
+      }
+    },
+    "lookout_unlisted": {
+      "type": "object",
+      "description": "a lookout that answered but found no place in a full list: as a listed one, without found, same_id or confirmed",
+      "required": [
+        "id",
+        "name",
+        "mode",
+        "url",
+        "last_seen"
+      ],
+      "properties": {
+        "id": {
+          "type": "string",
+          "pattern": "^[0-9a-f]{16,32}$",
+          "description": "that node's own random id (its <data dir>/node-id); stable across restarts and upgrades, not a secret"
+        },
+        "name": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 64,
+          "description": "its host name; no control characters, no < > \" ` or backslash, no character that cannot be seen or that reorders the line"
+        },
+        "model": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 64
+        },
+        "mode": {
+          "type": "string",
+          "enum": [
+            "router",
+            "ap"
+          ]
+        },
+        "url": {
+          "type": "string",
+          "pattern": "^http://(0|[1-9][0-9]{0,2})\\.(0|[1-9][0-9]{0,2})\\.(0|[1-9][0-9]{0,2})\\.(0|[1-9][0-9]{0,2}):[1-9][0-9]{0,4}/[A-Za-z0-9._~/-]*$",
+          "description": "its dashboard: the private IPv4 address its answer came from (always inside one of this node's LAN segments, each number written without leading zeros), the port and path it gave. Each node keeps its own sign-in"
+        },
+        "confirmed_addr": {
+          "type": "string",
+          "pattern": "^(0|[1-9][0-9]{0,2})\\.(0|[1-9][0-9]{0,2})\\.(0|[1-9][0-9]{0,2})\\.(0|[1-9][0-9]{0,2})$",
+          "description": "present when this id is confirmed at another address: that address. Confirming this entry moves the confirmation only when the request names it (op=peer_confirm replace)"
+        },
+        "last_seen": {
+          "$ref": "#/$defs/ts",
+          "description": "when it last answered (in the last 10 minutes)"
         }
       }
     },

@@ -45,11 +45,18 @@
      D.sync {on queued last_ok err sinks[]} D.setup D.health[] D.sites
      D.ap (an access point) D.uplink {ifname counted ip4 gateway_ip4 gateway_mac latency_ms} | null; devices[].upstream
      D.ssh_guard (vendor extra; null on stock OpenWrt) {ok iface port listening checked firmware}
-     D.lookouts[] {id name model mode url addr last_seen main quiet same_id} | null (finding them is off):
-            the other lookouts on this network (docs/schema.md "Other lookouts"), the main router
-            first, the ones not answering last, the rest by name
+     D.lookouts[] {id name model mode url addr last_seen main quiet same_id twins[] confirmed confirmed_addr} | null (finding
+            them is off): the other lookouts on this network (docs/schema.md "Other lookouts"), the
+            main router first, the ones not answering last, the rest by name. twins: the other
+            listed addresses that give the same id. confirmed: the owner confirmed this id at this
+            address (only those go in the header menu)
+     D.lookouts_more  how many more answered than the list holds (0: none)
+     D.lookouts_unlisted[]  the latest of those (at most 8), entries as in D.lookouts (no twins, never main)
+     D.lookouts_missing[]   confirmed boxes not in the list (at most 32): {id name mode url addr last_seen confirmed: true, missing: true};
+            name is "Unnamed lookout" and mode null when the router kept none
      peerHome(host) -> bool  host is a home network's IPv4 address (the page's own, for its links)
      peerText(s) -> bool     s may be shown as a lookout's name (the sign-in box: this box's own hello)
+     peerKeep(now, was), peerAction(p, confirmed), peerToast(p, o)   Settings › Other lookouts (below)
 
    Insights: LOOKOUT_MODEL.ins (needs call.js)
      ins.load({ map, maxAge }) -> Promise; then ins.data (the op=ins reply, or null), ins.err ('' |
@@ -71,13 +78,35 @@ const band = b => { const s = b == null ? '' : String(b); return s === '5' || s 
 const mac = m => typeof m === 'string' ? m.toLowerCase() : '';
 /* The other lookouts on this network. Each one described itself to the router, which checked
    every field; they are checked again here, because the page puts them in links and text:
-   a name is plain text of the expected length, with no character that cannot be seen or that
-   reorders the line (so one name cannot pass for another; lib/lookout/peers.lua refuses the
-   same ones), and a link is http://<private IPv4>:<port>/<path>, each number in its one
-   spelling, written out again from the parts. An entry that fails is left out. Two entries
-   with one id are both kept (one may be a device repeating the other's id): same_id. */
-const PEER_RE = /^[^\u0000-\u001f\u007f-\u009f\u00ad\u061c\u200b-\u200f\u2028-\u202e\u2060-\u206f\ufeff<>"`\\]{1,64}$/;
-const peerText = s => typeof s === 'string' && PEER_RE.test(s) && s[0] !== ' ' && s[s.length - 1] !== ' ';
+   a name is plain text a person can read and tell from another's (peerText: the rules and
+   tables of text_ok in lib/lookout/peers.lua, the same on both sides), and a link is
+   http://<private IPv4>:<port>/<path>, each number in its one spelling, written out again from
+   the parts. An entry that fails is left out. Entries with one id are all kept (one may be a
+   device repeating another's id): same_id, and twins names the other addresses. confirmed_addr:
+   the address this id is confirmed at, when that is another one (a private IPv4 in its one
+   spelling, else null). */
+// pairs of code points (first, last): HIDDEN cannot be seen or reorders the line; BLANK is drawn
+// as a space or as nothing; MARK combines with the one before (at most 2 in a row); SYMBOL is
+// punctuation or a symbol, not a letter or digit (a name needs one of those)
+const HIDDEN = [0x00, 0x1f, 0x7f, 0x9f, 0xad, 0xad, 0x061c, 0x061c, 0x180e, 0x180e, 0x200b, 0x200f, 0x2028, 0x202e, 0x2060, 0x206f, 0xfeff, 0xfeff];
+const BLANK = [0xa0, 0xa0, 0x115f, 0x1160, 0x2000, 0x200a, 0x202f, 0x202f, 0x205f, 0x205f, 0x2800, 0x2800, 0x3000, 0x3000, 0x3164, 0x3164, 0xffa0, 0xffa0, 0xe0000, 0xe007f];
+const MARK = [0x0300, 0x036f, 0x0483, 0x0489, 0x0591, 0x05bd, 0x0610, 0x061a, 0x064b, 0x065f, 0x0e31, 0x0e31, 0x0e34, 0x0e3a, 0x0e47, 0x0e4e, 0x1ab0, 0x1aff, 0x1dc0, 0x1dff, 0x20d0, 0x20ff, 0xfe20, 0xfe2f];
+const SYMBOL = [0x80, 0xbf, 0xd7, 0xd7, 0xf7, 0xf7, 0x2000, 0x2bff, 0x2e00, 0x2e7f, 0x3000, 0x303f, 0xe000, 0xf8ff, 0xfe00, 0xfe1f, 0xfe30, 0xfe6f, 0xfff0, 0xffff, 0x1f000, 0x1faff];
+const within = (cp, r) => { for (let i = 0; i < r.length; i += 2) if (cp >= r[i] && cp <= r[i + 1]) return true; return false; };
+function peerText(s) {
+  if (typeof s !== 'string' || !s || s[0] === ' ' || s[s.length - 1] === ' ' || /[<>"`\\]/.test(s)) return false;
+  let bytes = 0, run = 0, seen = false;
+  for (const ch of s) {
+    const cp = ch.codePointAt(0);
+    bytes += cp < 0x80 ? 1 : cp < 0x800 ? 2 : cp < 0x10000 ? 3 : 4;
+    if ((cp >= 0xd800 && cp <= 0xdfff) || within(cp, HIDDEN) || within(cp, BLANK)) return false;   // a lone surrogate is broken text
+    const mark = within(cp, MARK);
+    run = mark ? run + 1 : 0;
+    if (run > 2) return false;
+    if (!seen) seen = (cp >= 48 && cp <= 57) || (cp >= 65 && cp <= 90) || (cp >= 97 && cp <= 122) || (cp >= 0xc0 && !mark && !within(cp, SYMBOL));
+  }
+  return seen && bytes <= 64;   // 64 bytes of UTF-8, as the router counts
+}
 const OCT = '(0|[1-9]\\d{0,2})';
 const PEER_URL = new RegExp(`^http://${OCT}\\.${OCT}\\.${OCT}\\.${OCT}:([1-9]\\d{0,4})(/[A-Za-z0-9._~/-]{0,63})$`);
 const PEER_QUIET = 600, PEER_MAX = 16;
@@ -88,10 +117,10 @@ function peerHome(host) {
   const o = m.slice(1, 5).map(Number);
   return o.every(x => x <= 255) && homeIP(o[0], o[1]);
 }
-function lookouts(list, ts) {
+function lookouts(list, ts, max = PEER_MAX, main = true) {
   const out = [], addrs = new Set();
   for (const p of arr(list)) {
-    if (out.length >= PEER_MAX) break;
+    if (out.length >= max) break;
     if (!p || typeof p !== 'object') continue;
     const id = str(p.id), name = str(p.name), m = PEER_URL.exec(str(p.url) || '');
     if (!id || !/^[0-9a-f]{16,32}$/.test(id) || !peerText(name) || !m) continue;
@@ -102,13 +131,49 @@ function lookouts(list, ts) {
     const addr = `${a}.${b}.${c}.${d}`;
     if (addrs.has(addr)) continue;   // one entry an address
     addrs.add(addr);
-    const last = num(p.last_seen);
+    const last = num(p.last_seen), was = typeof p.confirmed_addr === 'string' && peerHome(p.confirmed_addr) && p.confirmed_addr !== addr ? p.confirmed_addr : null;
     out.push({ id, name, model: peerText(p.model) ? p.model : null, mode: p.mode, url: `http://${addr}:${port}${path}`, addr, last_seen: last,
-      main: p.found === 'gateway', quiet: last == null || (num(ts) || 0) - last > PEER_QUIET, same_id: false });
+      main: main && p.found === 'gateway', quiet: last == null || (num(ts) || 0) - last > PEER_QUIET, same_id: false, twins: [], confirmed: p.confirmed === true,
+      confirmed_addr: p.confirmed === true ? null : was });
   }
-  for (const p of out) p.same_id = out.some(q => q !== p && q.id === p.id);
+  if (main) for (const p of out) { p.twins = out.filter(q => q !== p && q.id === p.id).map(q => q.addr); p.same_id = p.twins.length > 0; }
   const cmp = new Intl.Collator(undefined, { numeric: true, sensitivity: 'base' }).compare;
-  return out.sort((x, y) => (y.main - x.main) || (x.quiet - y.quiet) || cmp(x.name, y.name) || cmp(x.addr, y.addr));
+  return main ? out.sort((x, y) => (y.main - x.main) || (x.quiet - y.quiet) || cmp(x.name, y.name) || cmp(x.addr, y.addr)) : out;
+}
+
+// confirmed boxes no longer found: checked as the list is; the router may have kept no name or mode for one
+function missingOf(list, ts) {
+  const mode = new Map(), l = arr(list).map(p => {
+    if (!p || typeof p !== 'object') return p;
+    mode.set(str(p.id), p.mode === 'router' || p.mode === 'ap' ? p.mode : null);
+    return Object.assign({}, p, { name: peerText(p.name) ? p.name : 'Unnamed lookout', mode: 'ap', confirmed: true });
+  });
+  return lookouts(l, ts, 32, false).map(p => Object.assign(p, { mode: mode.get(p.id), quiet: true, missing: true }));
+}
+
+/* Settings › Other lookouts, the parts that are plain functions (app.js draws them; dev/test-ui.mjs tests them).
+   peerKeep(now, was): the rows to draw while the pointer or focus is on the card: the ones drawn before in the same
+   order (each with its new data; one that left stays until then), newcomers below. A row never moves under a click.
+   peerAction(p, confirmed): the row's button: Remove from menu, Confirm, or, when its id is confirmed at another
+   address, "Use this address instead of <that address>" (the request then names it: replace).
+   peerToast(p, o): what the page says once the router took it. o = { on, replace, away (it was turned away from a full
+   list), links (the page was opened at a home network address), lan (this box's address), ap (this box is an access
+   point) } */
+const peerKey = p => p.id + '@' + p.addr;
+function peerKeep(now, was) {
+  const by = new Map(now.map(p => [peerKey(p), p])), had = new Set(was.map(peerKey));
+  return was.map(p => by.get(peerKey(p)) || p).concat(now.filter(p => !had.has(peerKey(p))));
+}
+function peerAction(p, confirmed) {
+  if (confirmed) return { on: false, label: 'Remove from menu', aria: `Remove ${p.name} at ${p.addr} from the menu at the top` };
+  if (p.confirmed_addr) return { on: true, replace: p.confirmed_addr, label: `Use this address instead of ${p.confirmed_addr}`, aria: `Use ${p.addr} for ${p.name} instead of ${p.confirmed_addr}` };
+  return { on: true, label: 'Confirm', aria: `Confirm ${p.name} at ${p.addr} is yours` };
+}
+function peerToast(p, o) {
+  if (!o.on) return `${p.name} is no longer in the menu at the top`;
+  if (o.away) return `${p.name} confirmed. It joins the list the next time it answers, within two minutes.`;
+  const where = o.links ? 'Switch to it from the name at the top.' : `To switch to it, open this dashboard at this ${o.ap ? 'box' : 'router'}'s address${o.lan ? `, ${o.lan}` : ' on your home network'}.`;
+  return `${p.name}${o.replace ? ` at ${p.addr}` : ''} confirmed. ${where}`;
 }
 
 /* ---------- schema 1 -> schema 2 ---------- */
@@ -256,6 +321,9 @@ function load(raw) {
       latency_ms: num(u.latency_ms) })(raw.uplink && typeof raw.uplink === 'object' && !Array.isArray(raw.uplink) ? raw.uplink : null),
     // absent: finding them is switched off; {} (an empty Lua table) or []: none found
     lookouts: raw.lookouts && typeof raw.lookouts === 'object' ? lookouts(raw.lookouts, raw.ts) : null,
+    lookouts_more: raw.lookouts && Number.isInteger(raw.lookouts_more) && raw.lookouts_more > 0 ? Math.min(raw.lookouts_more, 64) : 0,
+    lookouts_unlisted: raw.lookouts && raw.lookouts_unlisted && typeof raw.lookouts_unlisted === 'object' ? lookouts(raw.lookouts_unlisted, raw.ts, 8, false) : [],
+    lookouts_missing: raw.lookouts && raw.lookouts_missing && typeof raw.lookouts_missing === 'object' ? missingOf(raw.lookouts_missing, raw.ts) : [],
     sync: syncOf(raw.sync), setup: obj(raw.setup), health: arr(raw.health).map(obj).filter(x => str(x.id) && str(x.text)), ssh_guard: sshGuard(obj(raw.vendor).ssh_guard)
   };
   D.isp = D.wan.isp;
@@ -310,5 +378,5 @@ ins.merge = (X, h) => {
   return Object.assign({}, X, { days, out });
 };
 
-(typeof window !== 'undefined' ? window : globalThis).LOOKOUT_MODEL = { load, upgrade, WHY, ins, peerHome, peerText };
+(typeof window !== 'undefined' ? window : globalThis).LOOKOUT_MODEL = { load, upgrade, WHY, ins, peerHome, peerText, peerKeep, peerAction, peerToast };
 })();

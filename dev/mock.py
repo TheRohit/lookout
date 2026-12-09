@@ -32,8 +32,14 @@ plus synthetic history, DNS stats, events and flows.
                      long name. Default 1: none found. With --ap the first one is the main router
     --names=dup|long with --nodes: every lookout, this one too, named OpenWrt (dup); or names of 9, 20 and
                      63 characters, this one's the longest (long)
-    --same-id        with --nodes: one more address answers with the first lookout's id (a copy, or a device
+    --same-id[=N]    with --nodes: one more address (192.168.1.66) answers with the first (or Nth) lookout's id (a copy, or a device
                      repeating it)
+    --confirmed=mix|all|none  with --nodes: which ones the owner confirmed (the header menu lists only those);
+                     default mix: the main router and every other one. Settings › Confirm and Remove from menu
+                     change it (op=peer_confirm). More than 17 nodes: 16 listed (confirmed ones first), the rest
+                     counted (lookouts_more) and the latest 8 of them listed (lookouts_unlisted)
+    --missing=N      with --nodes: N more boxes the owner confirmed that are not found any more (lookouts_missing:
+                     muted rows in Settings with Remove from menu)
     --no-discovery   finding other lookouts is switched off (option discovery '0'): no list in the document
     --empty          a brand-new install: no devices, history, events or insights yet (Channels: no neighbours)
     --radar=N        Channels: radar hits on 5 GHz this week (default 1; 0: back at the set 160 MHz)
@@ -66,7 +72,8 @@ SWITCHES = ['no-wifi', 'wired-only', 'no-dns', 'no-flows', 'no-flow-bytes', 'no-
 OPT = {'device': 'airtel'}
 def configure(argv):
     """Set the switches (a list like ['--device', 'generic', '--no-dns']); returns the port, if one was given."""
-    OPT.clear(); OPT['device'] = 'airtel'; port = None; it = iter(argv)
+    global CONF
+    OPT.clear(); OPT['device'] = 'airtel'; port = None; it = iter(argv); CONF = None
     for a in it:
         if a == '--setup': OPT['setup'] = next(it, 'jio')
         elif a.startswith('--setup='): OPT['setup'] = a.split('=', 1)[1]
@@ -76,6 +83,9 @@ def configure(argv):
         elif a.startswith('--radar-min='): OPT['radar_min'] = int(a.split('=', 1)[1])
         elif a.startswith('--nodes='): OPT['nodes'] = int(a.split('=', 1)[1])
         elif a.startswith('--names='): OPT['names'] = a.split('=', 1)[1]
+        elif a.startswith('--confirmed='): OPT['confirmed'] = a.split('=', 1)[1]
+        elif a.startswith('--same-id='): OPT['same-id'] = int(a.split('=', 1)[1])
+        elif a.startswith('--missing='): OPT['missing'] = int(a.split('=', 1)[1])
         elif a == '--device': OPT['device'] = next(it, 'airtel')
         elif a.startswith('--device='): OPT['device'] = a.split('=', 1)[1]
         elif a.startswith('--') and a[2:] in SWITCHES: OPT[a[2:]] = True
@@ -306,29 +316,81 @@ NODES = [('attic', 'GL.iNet GL-MT6000', 8080, '/', 40), ('garden-office', 'TP-Li
          ('basement', 'Xiaomi AX3000T', 8080, '/', 3 * 3600 + 400),
          ('living-room-wall-mounted-access-point-second-floor-east-wing-01', None, 8081, '/lookout/', 12)]
 LONG = ['cellar-ap', 'garden-office-annex1', 'living-room-wall-mounted-access-point-second-floor-east-wing-01']   # 9, 20 and 63 characters
-def lookouts(s):
-    """--nodes=N, --names=, --same-id, --no-discovery: the other lookouts found on the LAN (docs/schema.md "Other lookouts").
-    Called last in state(). Sorted like lib/lookout/peers.lua: the main router first, the ones not answering last."""
-    if OPT.get('no-discovery'): return
-    n = max(0, min(int(OPT.get('nodes') or 1), 17) - 1); t = s['ts']; ap = OPT.get('ap'); out = []; names = OPT.get('names')
-    if n and names == 'dup': s['router']['hostname'] = 'OpenWrt'
-    if n and names == 'long': s['router']['hostname'] = 'upstairs-hallway-ceiling-mounted-access-point-north-wing-main-0'
-    if ap and n:   # an access point asks its main router first
+CONF = None   # id -> address the owner confirmed (op=peer_confirm)
+MISS = {}     # id -> the row of a confirmed box no longer found (--missing=N)
+GONE = [('garage', 'router', 8080, '/', 3 * 86400), ('old-attic-ap', 'ap', 8080, '/', 9 * 86400), ('shed', 'ap', 8081, '/lookout/', 20 * 86400)]
+addr = lambda p: p['url'].split('/')[2].split(':')[0]
+def found(t, s=None):
+    """Every other lookout that answered (--nodes=N, --names=, --same-id): more than the list holds when N > 17."""
+    want = max(0, int(OPT.get('nodes') or 1) - 1); ap = OPT.get('ap'); out = []; names = OPT.get('names')
+    if s and want and names == 'dup': s['router']['hostname'] = 'OpenWrt'
+    if s and want and names == 'long': s['router']['hostname'] = 'upstairs-hallway-ceiling-mounted-access-point-north-wing-main-0'
+    if ap and want:   # an access point asks its main router first
         out.append({'id': '5d0c1f7a9b3e4f60', 'name': 'OpenWrt', 'model': 'Linksys E8450', 'mode': 'router',
                     'url': 'http://192.168.1.1:8080/', 'last_seen': t - 20, 'found': 'gateway'})
-    for i in range(n - len(out)):
+    for i in range(want - len(out)):
         name, model, port, path, gone = NODES[i] if i < len(NODES) else ('ap-%d' % (i + 1), 'OpenWrt One', 8080, '/', 30 + i)
         if names == 'dup': name = 'OpenWrt'
         if names == 'long': name = LONG[i % len(LONG)]
         p = {'id': '%016x' % (0xa11ce0000000 + i), 'name': name, 'mode': 'ap', 'url': 'http://192.168.1.%d:%d%s' % (i + 3, port, path), 'last_seen': t - gone, 'found': 'lan'}
         if model: p['model'] = model
         out.append(p)
-    if out and OPT.get('same-id'):   # another address answering with the first one's id
-        out.append(dict(out[0], url='http://192.168.1.66:8080/', found='lan', last_seen=t - 15))
+    same = OPT.get('same-id')
+    if out and same:   # another address answering with the first (or Nth) one's id
+        k = min(len(out), same if same is not True else 1) - 1
+        out.append(dict(out[k], url='http://192.168.1.66:8080/', found='lan', last_seen=t - 15))
+    return out
+def seed_conf(out):
+    """The owner's confirmations (<data>/peers.json on a router), seeded once from --confirmed and --missing."""
+    global CONF
+    if CONF is not None: return
+    CONF = {}; how = OPT.get('confirmed', 'mix'); MISS.clear(); t = int(time.time())
+    for i, p in enumerate(out):
+        if p['url'] != 'http://192.168.1.66:8080/' and (how == 'all' or (how == 'mix' and i % 2 == 0)): CONF[p['id']] = addr(p)
+    for i in range(int(OPT.get('missing') or 0)):
+        name, mode, port, path, ago = GONE[i] if i < len(GONE) else ('box-%d' % (i + 1), 'ap', 8080, '/', 86400 + i)
+        p = {'id': '%016x' % (0xdead0000000 + i), 'name': name, 'mode': mode, 'url': 'http://192.168.1.%d:%d%s' % (200 + i, port, path), 'last_seen': t - ago}
+        MISS[p['id']] = p; CONF[p['id']] = addr(p)
+def confirm(a):
+    """op=peer_confirm (actions.lua H.peer_confirm): only an entry listed or turned away now ('gone'); one address an id,
+    moved only when replace names the old one ('moved'); removing needs the address it is confirmed at."""
+    global CONF
+    o = a['addr'].split('.')
+    if not (o[0] == '10' or (o[0] == '172' and 16 <= int(o[1]) < 32) or (o[0] == '192' and o[1] == '168')): return 400, {'error': 'addr'}
+    now = found(int(time.time())); seed_conf(now)
+    if a['on']:
+        if not a.get('url'): return 400, {'error': 'url'}
+        if not any(p['id'] == a['id'] and addr(p) == a['addr'] and p['url'] == a['url'] for p in now): return 400, {'error': 'gone'}
+        old = CONF.get(a['id'])
+        if old and old != a['addr'] and a.get('replace') != old: return 400, {'error': 'moved'}
+        if a['id'] not in CONF and len(CONF) >= 32: return 400, {'error': 'full'}
+        CONF[a['id']] = a['addr']
+    elif CONF.get(a['id']) == a['addr']: CONF.pop(a['id']); MISS.pop(a['id'], None)
+    # on a router the collector makes the change at the end of its cycle (queued); the mock makes it now
+    return 200, {'ok': True, 'id': a['id'], 'addr': a['addr'], 'confirmed': a['on'], 'queued': True}
+def lookouts(s):
+    """--nodes=N, --names=, --same-id, --no-discovery: the other lookouts found on the LAN (docs/schema.md "Other lookouts").
+    Called last in state(). Kept and sorted like lib/lookout/peers.lua: at most 16, the main router and the confirmed ones
+    first to a place; listed with the main router first, the ones not answering last."""
+    global CONF
+    if OPT.get('no-discovery'): return
+    t = s['ts']; out = found(t, s)
+    seed_conf(out)
+    conf = lambda p: CONF.get(p['id']) == addr(p)
+    order = sorted(range(len(out)), key=lambda i: (out[i]['found'] != 'gateway', not conf(out[i]), i))
+    kept = [out[i] for i in sorted(order[:16])]; away = [out[i] for i in order[16:]]
     q = lambda p: t - p['last_seen'] > 600
-    for p in out:
-        if sum(1 for x in out if x['id'] == p['id'] and (not q(x) or x is p)) > 1: p['same_id'] = True
-    s['lookouts'] = sorted(out, key=lambda p: (p['found'] != 'gateway', q(p), p['name'], p['url']))
+    for p in kept + away:
+        if p in kept and sum(1 for x in kept if x['id'] == p['id']) > 1: p['same_id'] = True
+        if conf(p): p['confirmed'] = True
+        elif CONF.get(p['id']): p['confirmed_addr'] = CONF[p['id']]
+    s['lookouts'] = sorted(kept, key=lambda p: (p['found'] != 'gateway', q(p), p['name'], p['url']))
+    if away:
+        s['lookouts_more'] = len(away)
+        s['lookouts_unlisted'] = [{k: v for k, v in p.items() if k not in ('found', 'same_id', 'confirmed')}
+                                  for p in sorted(away, key=lambda p: (-p['last_seen'], p['url']))[:8]]
+    miss = [dict(p) for i, p in MISS.items() if CONF.get(i) == addr(p)]
+    if miss: s['lookouts_missing'] = sorted(miss, key=lambda p: (p['name'], p['url']))
 def caps_switches(s):
     c = s['caps']
     if OPT.get('no-wifi') or OPT.get('wired-only'):
@@ -444,11 +506,12 @@ def adstate():
             'blocked_today': 1873 if on and not busy else 0, 'top': top if on and not busy else [], 'allow': AB['allow'] if managed else [], 'msg': None,
             'link': None if managed else 'http://192.168.1.1:3000'}
 WRITES = ('rename', 'block', 'unblock', 'capture', 'adblock', 'adblock_update', 'adblock_allow', 'wifi_save', 'wifi_del',
-          'features', 'sync_apply', 'sync_remove', 'sync_test', 'chan_set')
+          'features', 'sync_apply', 'sync_remove', 'sync_test', 'chan_set', 'peer_confirm')
 def write(op, a):
     """(status, body) of a write whose arguments passed mock_spool.validate (actions.lua's answers)."""
     if op in ('wifi_save', 'wifi_del'): return 200, wifi(op, a)
     if op == 'chan_set': return mock_channels.change(a, OPT)   # dev/mock_channels.py
+    if op == 'peer_confirm': return confirm(a)
     if op.startswith('sync_'): return mock_sync.route(op, a, FEATURES, len(FX['devices']))
     if op == 'features':   # Settings switches
         FEATURES.update(a['set']); return 200, {'ok': True, 'features': FEATURES}

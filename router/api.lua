@@ -264,6 +264,8 @@ local OPS = {
   adblock_allow = { method = "POST", action = "adblock_allow" },
   wifi_save = { method = "POST", action = "wifi_save" }, wifi_del = { method = "POST", action = "wifi_del" },
   chan_set = { method = "POST", action = "chan_set" },
+  -- Settings › Other lookouts: confirm a box (it then shows in the header menu) or forget it
+  peer_confirm = { method = "POST", action = "peer_confirm" },
 }
 
 ------------------------------------------------------------------ routes

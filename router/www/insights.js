@@ -347,11 +347,16 @@ document.addEventListener('click', e => {
   closeMenu(); menuFor = b; b.setAttribute('aria-expanded', 'true');
   const items = menu._items = menuItems(b.dataset.menu), sel = items.some(x => 'on' in x);
   // an item with href is a link (the lookout switcher): a menuitem that opens another page, its
-  // title on up to two lines with the whole of it in the tooltip, and a third line for a state
+  // title on up to two lines (the whole of it in the tooltip when it is cut), what it is and its
+  // address (kept on one line), and a line for each state ({ t, k }: k is the class)
   menu.innerHTML = items.map((x, i) => x.href
-    ? `<a role="menuitem" href="${esc(x.href)}" class="${x.on ? 'on' : ''}${x.quiet ? ' quiet' : ''}" data-i="${i}" title="${esc(x.t)}"${x.on ? ' aria-current="page"' : ''}>${x.ic ? `<span class="mic">${x.ic}</span>` : ''}<span><span class="mt">${esc(x.t)}</span>${x.sub ? `<small>${esc(x.sub)}</small>` : ''}${x.note ? `<small class="mst">${esc(x.note)}</small>` : ''}</span>${sel ? CK : ''}</a>`
+    ? `<a role="menuitem" href="${esc(x.href)}" class="${x.on ? 'on' : ''}${x.quiet ? ' quiet' : ''}" data-i="${i}"${x.on ? ' aria-current="page"' : ''}>${x.ic ? `<span class="mic">${x.ic}</span>` : ''}<span><span class="mt">${esc(x.t)}</span>`
+      + (x.sub || x.addr ? `<small>${esc(x.sub || '')}${x.addr ? `${x.sub ? ' · ' : ''}<span class="nw">${esc(x.addr)}</span>` : ''}</small>` : '')
+      + (x.notes || []).map(n => `<small class="mst ${esc(n.k || '')}">${esc(n.t)}</small>`).join('') + `</span>${sel ? CK : ''}</a>`
     : `<button role="${sel ? 'menuitemradio' : 'menuitem'}" ${sel ? `aria-checked="${!!x.on}"` : ''} class="${x.on ? 'on' : ''}" data-i="${i}"${x.off ? ' disabled aria-disabled="true"' : ''}>${x.ic ? `<span class="mic">${x.ic}</span>` : ''}<span>${esc(x.t)}${x.sub ? `<small>${esc(x.sub)}</small>` : ''}</span>${sel ? CK : ''}</button>`).join('');
   menu.dataset.kind = b.dataset.menu; menu.style.maxHeight = ''; menu.scrollTop = 0; menu.classList.add('on');   // data-kind: a menu may be styled by what it lists (design.css: nodes)
+  // a title cut to its two lines gets the whole of it as a tooltip; one shown whole gets none (read twice otherwise)
+  menu.querySelectorAll('a[role="menuitem"] .mt').forEach(m => { if (m.scrollHeight > m.clientHeight + 1) m.parentElement.parentElement.title = m.textContent; });
   // a list longer than the menu ends half way through a row, so it is plain there is more below
   if (menu.scrollHeight > menu.clientHeight + 1) {
     const rows = [...menu.children], h = menu.clientHeight;
@@ -371,6 +376,8 @@ document.addEventListener('keydown', e => {
   const bs = [...menu.querySelectorAll('button:not([disabled]), a[href]')], i = bs.indexOf(document.activeElement);
   const to = e.key === 'ArrowDown' ? (i + 1) % bs.length : e.key === 'ArrowUp' ? (i - 1 + bs.length) % bs.length : e.key === 'Home' ? 0 : e.key === 'End' ? bs.length - 1 : -1;
   if (to >= 0 && bs.length) { e.preventDefault(); bs[to].focus(); bs[to].scrollIntoView({ block: 'nearest' }); }
+  // Space opens a row that is a link as Enter does (a link alone would scroll the page)
+  if (e.key === ' ' && i >= 0 && bs[i].matches('a[href]')) { e.preventDefault(); bs[i].click(); }
   if (e.key === 'Tab') closeMenu();
 });
 

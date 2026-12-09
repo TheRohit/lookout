@@ -14,7 +14,10 @@
 --        uplink (access point: { gateway, mac, port, counted }, lookoutd),
 --        retryhist, sync_state, topo (net_p:topology()), dns_status, stations, ports (hosts_p:ports()
 --        mac -> port), portmeta, port_rates (port -> { down, up } bit/s, ports with one MAC),
---        lookouts (peers.list(): the other lookouts found; nil when finding them is off)
+--        lookouts (peers.list(): the other lookouts found; nil when finding them is off),
+--        lookouts_more (peers.more(): how many more answered than the list holds),
+--        lookouts_unlisted (peers.unlisted(): the latest of those),
+--        lookouts_missing (peers.missing(): confirmed boxes not in the list)
 --     L.storage: storage_p:candidates() (data dir tier when the config does not set one)
 local sys = require "lookout.sys"
 local U = require "lookout.util"
@@ -384,6 +387,9 @@ function M.build(L, x)
   if uplink then doc.uplink = uplink end
   -- the other lookouts found on this network (peers.lua); absent when finding them is off
   if x.lookouts then doc.lookouts = x.lookouts end
+  if x.lookouts and type(x.lookouts_more) == "number" and x.lookouts_more > 0 then doc.lookouts_more = x.lookouts_more end
+  if x.lookouts and type(x.lookouts_unlisted) == "table" and #x.lookouts_unlisted > 0 then doc.lookouts_unlisted = x.lookouts_unlisted end
+  if x.lookouts and type(x.lookouts_missing) == "table" and #x.lookouts_missing > 0 then doc.lookouts_missing = x.lookouts_missing end
   -- per-app bytes today, measured from connection byte deltas; only while caps.flow_bytes.ok
   -- (otherwise app figures are the estimated ones: lookups and open connections)
   if flow_bytes_ok(L) then doc.app_bytes = topbytes(Days.DAY.ab, 20) or {} end
