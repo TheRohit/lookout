@@ -431,7 +431,7 @@ const dlg = $('addDlg');
 let F = null, fTick = 0;
 // what the pre-check found, as step 2 opens: its sentence, the ways that can't work (with why) and the one to preselect
 const RUNS = {
-  openwrt: { k: 'ok', t: nm => `${nm} answers and runs OpenWrt, so all three work.`, off: {} },
+  openwrt: { k: 'ok', t: (nm, h) => h && h.ok === false ? `${nm} answers and runs OpenWrt.` : `${nm} answers and runs OpenWrt, so all three work.`, off: {} },
   luci: { k: 'slow', t: nm => `${nm} runs OpenWrt, but its admin page doesn’t offer its device list.`, off: { ubus: 'Needs an admin page that offers its device list' }, sel: 'lookout' },
   https: { k: 'slow', t: nm => `${nm}’s admin page opens over HTTPS only, which lookout can’t read yet.`, off: { ubus: 'Needs an admin page lookout can read' }, sel: 'lookout' },
   other: { k: 'slow', t: nm => `${nm} answers, but it doesn’t seem to run OpenWrt, so lookout can only check that it is on.`, off: { ubus: 'Needs OpenWrt 21.02 or newer', lookout: 'Needs OpenWrt 21.02 or newer' }, sel: 'ping' } };
@@ -502,10 +502,10 @@ function allList() {
   return l.map(x => opt('dev', x.mac, F.pick && F.pick.key === x.mac, L.devIcon(x, 16), esc(x._c.label), `${esc(x.ip || 'No address')}${x.offline ? ' · offline' : ''}`)).join('') || `<p class="k2" style="padding:12px 0">${q ? `Nothing matches “${esc(F.q)}”.` : 'No devices to pick.'}</p>`;
 }
 function step2() {
-  const sw = F.mode === 'switch', nm = F.nm, n = fNode(), ru = RUNS[F.runs];
-  const pre = ru ? itx(ru.k, `${esc(ru.t(nm))}${F.runs === 'other' ? ' <button class="linkb" type="button" data-f="sure">It runs OpenWrt</button>' : ''}`)
+  const sw = F.mode === 'switch', nm = F.nm, n = fNode(), ru = RUNS[F.runs], h = hostOf(n);
+  const pre = ru ? itx(ru.k, `${esc(ru.t(nm, h))}${F.runs === 'other' ? ' <button class="linkb" type="button" data-f="sure">It runs OpenWrt</button>' : ''}`)
     : sw ? '' : n && n.state === 'ok' ? itx('ok', `${esc(nm)} answers.`) : n && n.state === 'down' ? itx('slow', `${esc(nm)} isn’t answering yet. You can still choose; lookout keeps asking.`) : '';
-  const h = hostOf(n), off = v => F.was === v ? '' : (ru && ru.off[v]) || '';
+  const off = v => F.was === v ? '' : (ru && ru.off[v]) || '';
   const opts = OPTS(h, preIf());
   const can = v => !off(v) && !(v === 'lookout' && h.ok === false && F.was !== 'lookout');
   if (!can(F.via)) F.via = ['ubus', 'lookout', 'ping'].find(can);
@@ -581,7 +581,7 @@ function okStep() {
   const n = fNode(), nm = esc(F.nm), ds = n ? D().devices.filter(d => d.node === n.id).length : 0, rs = n ? D().apRadios.filter(r => r.node === n.id).length : 0;
   return `<div class="dth"><h2 id="addT" tabindex="-1">${nm} is connected</h2></div>
     <p class="res" role="status">${itx('ok', `${plural(ds, 'device')} on ${plural(rs, 'radio')}`)}</p>
-    ${F.small ? `<p class="res">${itx('off', `${esc(F.small)}, so lookout reads its device list instead.`)}</p>` : ''}
+    ${F.small ? `<p class="res">${itx('off', `${esc(F.small)} lookout reads its device list instead.`)}</p>` : ''}
     <p>${F.via === 'lookout' ? 'Its devices, wired ports and exact join and leave times show on its page.' : `Their signal, and when they move between ${nm} and your other boxes, show on its page.`}</p>
     <div class="dlgb"><span class="grow"></span><button class="btn pri" type="button" data-f="done">Done</button></div>`;
 }
@@ -685,7 +685,7 @@ function flowTick() {
       fClose.t = setTimeout(() => { if (F !== f) return;
         if (f.pre) { const h = hostOf(fNode()); f.pre = false;
           if (h.ok === true) { go(3, { after: f.mode === 'add' }); return make(); }
-          f.via = 'ubus'; f.small = h.ok === false ? h.why : 'lookout couldn’t tell how much free storage it has'; }
+          f.via = 'ubus'; f.small = h.ok === false ? h.why : 'lookout couldn’t tell how much free storage it has.'; }
         go('ok', { phase: 'ok' }); }, 1200); }
     return;
   }
