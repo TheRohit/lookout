@@ -5,9 +5,10 @@
 --   init(L)
 --   step(t, dt, st) -> devs, offline, apps, retryhist     (st: wifi_p:stations(), plan section 4 shape,
 --                     with the connected access points' stations merged in: apfeed.merge, s.node set)
--- A station of another access point (s.node): its rates come from this router's connection
--- counters (L.flowrate, else nlbwmon), not from the access point's byte counters, which arrive
--- every 10 to 60 s; its retries count only between two answers of the same association. One held
+-- A station of another access point (s.node): its rates come from that access point's byte
+-- counters (apfeed.lua: s.ap_down / s.ap_up, the average between its last two answers; rate source
+-- "ap"), else from this router's connection counters (L.flowrate, else nlbwmon), which miss what the
+-- hardware forwards on its own; its retries count only between two answers of the same association. One held
 -- by an access point that stopped answering (s.held) has no signal; when it goes, no "Disconnected"
 -- is logged (nobody knows it left).
 -- The device records are internal (normalize.lua turns them into schema v2 devices).
@@ -63,10 +64,12 @@ local function devices_step(t, dt, st)
     local quiet = s.node ~= nil and not ip and not (L.v6only and L.v6only[mac])
     local rsrc = "station"
     if s.node then
-      -- another access point's station: this router's connection counters, like a device behind a switch
+      -- another access point's station: its byte counters there, else this router's connection
+      -- counters, like a device behind a switch
       rsrc = nil
       local fr = key and L.flowrate and L.flowrate[key] or (L.nlbwrate and L.nlbwrate[mac])
-      if fr then down, up, rsrc = fr.down or 0, fr.up or 0, (L.flowrate and L.flowrate[key]) and "flows" or "nlbwmon" end
+      if s.ap_down and s.ap_up and not s.held then down, up, rsrc = s.ap_down, s.ap_up, "ap"
+      elseif fr then down, up, rsrc = fr.down or 0, fr.up or 0, (L.flowrate and L.flowrate[key]) and "flows" or "nlbwmon" end
       if p and dt > 0 then
         local dp, dr = math.max(0, (s.tx_packets or 0) - (p.tx_packets or 0)), math.max(0, (s.tx_retries or 0) - (p.tx_retries or 0))
         if dp + dr > 0 then

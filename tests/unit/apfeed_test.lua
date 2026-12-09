@@ -535,6 +535,119 @@ T.test("apfeed: a stopped access point's devices stay put for aps.GRACE (no roam
   os.execute("rm -rf " .. R.tmp)
 end)
 
+------------------------------------------------------------------ speeds from the access point's counters
+-- a kept sample (apfeed's st.rate entry) and a station of the next answer, 10 s later on both clocks
+local function sample(o)
+  local p = { at = 100, ap = 1000, rx = 1e6, tx = 5e6, ifn = "phy1-ap0", aid = 7000, txr = 866e6, rxr = 650e6 }
+  for k, v in pairs(o or {}) do p[k] = v end
+  return p
+end
+local function over(base, o) local t = {}; for k, v in pairs(base) do t[k] = v end; for k, v in pairs(o or {}) do t[k] = v end; return sta(t) end
+local function later(o)
+  -- 12.5 MB to the device (10 Mbit/s) and 1.25 MB from it (1 Mbit/s) in 10 s
+  return over({ read_at = 110, read_ap = 1010, rx_bytes = 1e6 + 1.25e6, tx_bytes = 5e6 + 12.5e6, tx_rate = 866e6, rx_rate = 650e6 }, o)
+end
+local function with(o) local s = later(); for k, v in pairs(o) do s[k] = v end; return s end
+
+T.test("apfeed speeds: bytes between two answers over the access point's clock; download is what it sent", function()
+  local F = fresh("lookout.apfeed")
+  T.same({ F.ap_rate(sample(), later()) }, { 10e6, 1e6, 10 }, "10 Mbit/s down, 1 up, over 10 s")
+  T.same({ F.ap_rate(nil, later()) }, { nil, "first" }, "the first answer: nothing to compare")
+  -- a slow answer: this router got it 3 s late, the access point's clock says 10 s
+  T.same({ F.ap_rate(sample(), with({ read_at = 113 })) }, { 10e6, 1e6, 10 })
+  -- the access point's clock is in whole seconds: this router's finer times when they agree
+  local d, u, w = F.ap_rate(sample(), with({ read_at = 110.5, read_ap = 1011 }))
+  T.eq(w, 10.5); T.eq(d, math.floor(12.5e6 * 8 / 10.5 + 0.5)); T.eq(u, math.floor(1.25e6 * 8 / 10.5 + 0.5))
+  -- no clock of its own (an older document): this router's
+  T.same({ F.ap_rate(sample({ ap = false }), with({ read_ap = false })) }, { 10e6, 1e6, 10 })
+  T.same({ F.ap_rate(sample(), with({ read_at = 100.5, read_ap = 1000 })) }, { nil, "too close" })
+  T.same({ F.ap_rate(sample(), with({ tx_bytes = 5e6 })) }, { 0, 1e6, 10 }, "nothing sent to it: 0, not none")
+end)
+
+T.test("apfeed speeds: none after a counter reset, a restart, a new association, a band change, or a jump past 10 Gbit/s", function()
+  local F = fresh("lookout.apfeed")
+  T.same({ F.ap_rate(sample(), with({ tx_bytes = 4e6 })) }, { nil, "went back" }, "counters started again")
+  T.same({ F.ap_rate(sample(), with({ rx_bytes = 1e5 })) }, { nil, "went back" })
+  T.same({ F.ap_rate(sample(), with({ read_ap = 30 })) }, { nil, "restarted" }, "its clock went back: it restarted")
+  T.same({ F.ap_rate(sample(), with({ read_ap = 30, assoc_id = 20 })) }, { nil, "association" }, "a restart is a new association too")
+  T.same({ F.ap_rate(sample(), with({ assoc_id = 7400 })) }, { nil, "association" }, "it associated again in between")
+  T.same({ F.ap_rate(sample(), with({ assoc_id = 7002 })) }, { 10e6, 1e6, 10 }, "the same association, rounded on its side")
+  T.same({ F.ap_rate(sample({ aid = false }), later()) }, { nil, "association" }, "one side cannot tell: none")
+  T.same({ F.ap_rate(sample(), with({ ifname = "phy0-ap0", band = "2.4" })) }, { nil, "interface" }, "a band change")
+  T.same({ F.ap_rate(sample(), with({ tx_bytes = 5e6 + 13e9 })) }, { nil, "too large" }, "13 GB in 10 s is a glitch")
+  -- above its link rate (the higher of the two answers'): held to it
+  T.same({ F.ap_rate(sample({ txr = 4e6 }), with({ tx_rate = 6e6 })) }, { 6e6, 1e6, 10 })
+  T.same({ F.ap_rate(sample({ rxr = 0 }), with({ rx_rate = 5e5 })) }, { 10e6, 5e5, 10 })
+  T.same({ F.ap_rate(sample({ txr = 4e6 }), with({ tx_rate = 6e6, links = { { id = 0 }, { id = 1 } } })) }, { 10e6, 1e6, 10 }, "MLO: its links add up")
+  T.same({ F.ap_rate(sample(), with({ rx_bytes = false })) }, { nil, "no counters" }, "a station the live feed added")
+end)
+
+T.test("apfeed speeds: the merge gives the speed of the answer the station comes from, while it is fresh; one sample per station", function()
+  local R = rig()
+  local F = R.F
+  local function s1(o) return over({ read_at = 100, read_ap = 1000, rx_bytes = 1e6, tx_bytes = 5e6, tx_rate = 866e6, rx_rate = 650e6 }, o) end
+  have(F, ID, "Upstairs", doc({ up = 100, stations = { [PHONE] = s1(), [LAPTOP] = s1({ ifname = "phy0-ap0", band = "2.4" }) } }))
+  local out = F.merge(100, {}, { now = 1000 })
+  T.eq(out[PHONE].ap_down, nil, "first answer: no speed")
+  have(F, ID, "Upstairs", doc({ up = 110, stations = { [PHONE] = later(), [LAPTOP] = later({ ifname = "phy0-ap0", band = "2.4", tx_bytes = 1e5 }) } }))
+  out = F.merge(111, {}, { now = 1011 })
+  T.eq(out[PHONE].ap_down, 10e6); T.eq(out[PHONE].ap_up, 1e6)
+  T.eq(out[LAPTOP].ap_down, nil, "its counter went back: none this round")
+  out = F.merge(130, {}, { now = 1030 })
+  T.eq(out[PHONE].ap_down, 10e6, "the same answer, merged again: the same speed")
+  out = F.merge(136, {}, { now = 1036 })
+  T.eq(out[PHONE].ap_down, nil, "older than 2.5 windows of 10 s: none rather than an old one")
+  local n = 0; for _ in pairs(F.state.rate[ID]) do n = n + 1 end
+  T.eq(n, 2, "one sample per station")
+  -- the next answer no longer lists the laptop: its sample goes; the phone's is replaced
+  local s3 = later({ read_at = 140, read_ap = 1040, tx_bytes = 5e6 + 12.5e6 + 3.75e7 })
+  have(F, ID, "Upstairs", doc({ up = 140, stations = { [PHONE] = s3 } }))
+  out = F.merge(140, {}, { now = 1040 })
+  T.eq(out[PHONE].ap_down, 10e6, "37.5 MB over 30 s")
+  T.eq(F.state.rate[ID][LAPTOP], nil); T.eq(F.state.rate[ID][PHONE].at, 140)
+  -- an idle-paced window (60 s) stays shown for 2.5 of them
+  have(F, ID, "Upstairs", doc({ up = 200, stations = { [PHONE] = later({ read_at = 200, read_ap = 1100, tx_bytes = 5e6 + 5e7 + 7.5e7 }) } }))
+  T.eq(F.merge(200, {}, { now = 1100 })[PHONE].ap_down, 10e6)
+  T.eq(F.merge(349, {}, { now = 1249 })[PHONE].ap_down, 10e6); T.eq(F.merge(351, {}, { now = 1251 })[PHONE].ap_down, nil)
+  os.execute("rm -rf " .. R.tmp)
+end)
+
+T.test("apfeed speeds: none after a move between access points, for a held device, or for a station the live feed changed", function()
+  local R = rig()
+  local F = R.F
+  local s1 = sta({ read_at = 100, read_ap = 1000, rx_bytes = 1e6, tx_bytes = 5e6, tx_rate = 866e6, rx_rate = 650e6 })
+  have(F, ID, "Upstairs", doc({ up = 100, stations = { [PHONE] = s1 } }))
+  have(F, ID2, "Garden", doc({ id = ID2, up = 100, stations = {} }))
+  F.merge(100, {}, { now = 1000 })
+  -- it moved to the other one, with counters that happen to be higher: that access point has no sample for it
+  have(F, ID, "Upstairs", doc({ up = 110, stations = {} }))
+  have(F, ID2, "Garden", doc({ id = ID2, up = 110, stations = { [PHONE] = later({ assoc_id = 7000, connected_s = 5 }) } }))
+  local out = F.merge(110, {}, { now = 1010, mac2ip = { [PHONE] = "10.0.0.77" } })
+  T.eq(out[PHONE].node, ID2); T.eq(out[PHONE].ap_down, nil, "a move: no speed this round")
+  T.eq(F.state.rate[ID][PHONE], nil, "the one it left forgets it")
+  -- held while its access point is not answering: no speed
+  local R2 = rig()
+  local G = R2.F
+  have(G, ID, "Upstairs", doc({ up = 100, stations = { [PHONE] = s1 } }))
+  G.merge(100, {}, { now = 1000 })
+  have(G, ID, "Upstairs", doc({ up = 110, stations = { [PHONE] = later() } }))
+  T.eq(G.merge(110, {}, { now = 1010 })[PHONE].ap_down, 10e6)
+  have(G, ID, "Upstairs", { v = 1, id = ID, state = "auth", up = 120, last_ok = 110 })
+  out = G.merge(120, {}, { now = 1020, mac2ip = { [PHONE] = "10.0.0.77" } })
+  T.eq(out[PHONE].held, true); T.eq(out[PHONE].ap_down, nil); T.eq(out[PHONE].ap_up, nil)
+  T.eq(G.state.rate[ID], nil, "nothing kept for an access point whose answer has no stations")
+  -- the live feed: a join after the answer (the station associated again since its counters were read)
+  local R3 = rig()
+  local H = R3.F
+  have(H, ID, "Upstairs", doc({ up = 100, stations = { [PHONE] = s1 } })); H.merge(100, {}, { now = 1000 })
+  have(H, ID, "Upstairs", doc({ up = 110, stations = { [PHONE] = later({ assoc_at = 109 }) } }))
+  T.eq(H.merge(110, {}, { now = 1010 })[PHONE].ap_down, nil, "associated after its counters were read")
+  have(H, ID, "Upstairs", doc({ up = 120, stations = { [PHONE] = { ifname = "phy1-ap0", band = "5", assoc_at = 118, seen_at = 118, src = "live" } } }))
+  T.eq(H.merge(120, {}, { now = 1020 })[PHONE].ap_down, nil, "added by the live feed: no counters")
+  T.eq(H.state.rate[ID][PHONE], nil)
+  for _, r in ipairs({ R, R2, R3 }) do os.execute("rm -rf " .. r.tmp) end
+end)
+
 ------------------------------------------------------------------ node states and the banner
 T.test("apfeed: each poll outcome gives the node its state", function()
   local R = rig()
@@ -762,8 +875,10 @@ T.test("normalize: another access point's station has link.node, age, the rate s
   T.same(mine.roam_sig, { step = 300, t = 900, len = 1, nodes = { { id = ID, v = { -55 } } } }, "its signal on each node it was on"); T.eq(mine.roams_today, 1)
   local e = dev({ node = ID, age_s = 3, rsrc = "flows" })
   T.eq(e.link.node, ID); T.eq(e.link.age_s, 3); T.eq(e.link.radio, ID .. ":phy1"); T.eq(e.rate_src, "flows"); T.eq(e.down_bps, 1000); T.eq(e.link.retry_pct, 2.5)
+  e = dev({ node = ID, age_s = 3, rsrc = "ap", down = 2e7, up = 1e6 })
+  T.eq(e.rate_src, "ap", "from its counters on the access point"); T.eq(e.down_bps, 2e7); T.eq(e.up_bps, 1e6)
   e = dev({ node = ID, age_s = 600, held = true, sig = nil })
-  T.eq(e.link.held, true); T.eq(e.link.retry_pct, nil); T.eq(e.rate_src, nil); T.eq(e.down_bps, nil, "no usable counters: no rate, never the access point's")
+  T.eq(e.link.held, true); T.eq(e.link.retry_pct, nil); T.eq(e.rate_src, nil); T.eq(e.down_bps, nil, "held, no usable counters here: no rate")
   os.execute("rm -rf " .. tmp)
 end)
 

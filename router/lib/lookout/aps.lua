@@ -54,7 +54,7 @@
 --   stations = { [mac] = { ifname, radio, ssid, band, channel, signal, signal_avg, noise, rx_bytes, tx_bytes,
 --                rx_packets, tx_packets, tx_retries, tx_failed, rx_rate, tx_rate, inactive_ms, connected_s,
 --                standard, nss, mcs, width_mhz, airtime_rx_us, airtime_tx_us, src, links?, mld?, uplink?,
---                assoc_at?, seen_at?, assoc_id? } }               the wifi probe's stations(), plus:
+--                assoc_at?, seen_at?, assoc_id?, read_at?, read_ap? } }   the wifi probe's stations(), plus:
 --     src = "hostapd+iwinfo" | "hostapd" | "iwinfo"; uplink = true for a WDS station (a repeater)
 --     assoc_at / seen_at: this router's uptime when the station associated / was last heard
 --       (uptime at receipt - connected_s / - inactive_ms); comparable across access points.
@@ -63,6 +63,8 @@
 --     assoc_id: the access point's own uptime when the station associated (its uptime -
 --       connected_s); the same association keeps it from poll to poll (to within 2 s of
 --       rounding), so a change means the counters started again
+--     read_at / read_ap: this router's uptime when the station's byte counters arrived and the
+--       access point's own uptime then (whole seconds); only with rx_bytes or tx_bytes
 --   Stations that are not authorized are left out. Link rates: iwinfo's when it lists the station
 --   (always kbit/s), else hostapd's (10 bit/s on stock 23.05 to 25.12, kbit/s on other builds: the
 --   wifi probe's parser tells them apart).
@@ -679,9 +681,11 @@ function C:result()
           local p = seen0[m]
           if p and p.rx ~= e.rx_packets then e.seen_at = up elseif p then e.seen_at = p.at end
         end
-        if ap_up and e.connected_s then
-          e.assoc_id = ap_up + ((up and sys_at) and floor(up - sys_at + 0.5) or 0) - e.connected_s
-        end
+        local ap_at = ap_up and ap_up + ((up and sys_at) and floor(up - sys_at + 0.5) or 0)
+        if ap_at and e.connected_s then e.assoc_id = ap_at - e.connected_s end
+        -- (when its byte counters were read: this router's uptime at receipt and the access
+        -- point's own uptime then; apfeed.lua turns two answers into a rate)
+        if e.rx_bytes or e.tx_bytes then e.read_at, e.read_ap = up, ap_at end
         local old = all[m]
         if not old or (e.inactive_ms or 1e12) < (old.inactive_ms or 1e12) then all[m] = e end
       end

@@ -20,7 +20,7 @@ local function sim(o)
   local devices = o.devices or DEVICES.devices
   local ASSOC = o.assoc or ASSOC
   local objs = {
-    system = function(fn) if fn == "info" then return 0, SYSINFO elseif fn == "board" then return 0, o.board or BOARD end end,
+    system = function(fn) if fn == "info" then return 0, o.sysinfo or SYSINFO elseif fn == "board" then return 0, o.board or BOARD end end,
   }
   local function has(d) for _, x in ipairs(devices) do if x == d then return true end end; return false end
   if o.iwinfo ~= false then
@@ -215,6 +215,7 @@ T.test("steady poll: one batch with the session kept; the same answer", function
     for _, e in pairs(o) do
       if e.assoc_at then e.assoc_at = math.floor(e.assoc_at * 10 + 0.5) end
       if e.seen_at then e.seen_at = math.floor(e.seen_at * 10 + 0.5) end
+      if e.read_at then e.read_at = math.floor(e.read_at * 10 + 0.5) end
     end
     return o
   end
@@ -222,6 +223,7 @@ T.test("steady poll: one batch with the session kept; the same answer", function
   for _, e in pairs(shifted) do
     if e.assoc_at then e.assoc_at = e.assoc_at - 0.3 end
     if e.seen_at then e.seen_at = e.seen_at - 0.3 end
+    if e.read_at then e.read_at = e.read_at - 0.3 end
   end
   T.same(strip(doc.stations), strip(shifted), "same stations")
   T.eq(doc.stations["02:00:5e:30:00:01"].assoc_id, first.stations["02:00:5e:30:00:01"].assoc_id, "the same association id")
@@ -775,5 +777,79 @@ T.test("MLO links: at most 15 per station, each link id once (the wifi probe's p
     for _, l in ipairs(s.links) do T.ok(l.id <= 14 and not seen[l.id]); seen[l.id] = true end
   end)
   WH.parse_clients = real
+  assert(ok, err)
+end)
+
+------------------------------------------------------------------ speeds, end to end
+T.test("speeds: two polls of the access point -> apfeed -> devices -> the state document, rate source ap", function()
+  local PH, ID = "02:00:5e:30:00:03", "0a0b0c0d"   -- on phy1-ap0, listed by hostapd and iwinfo
+  local doc1, cache = run(sim())
+  T.eq(doc1.stations[PH].read_at, 5000.4, "when its counters arrived (the fourth request)"); T.eq(doc1.stations[PH].read_ap, 86400)
+  -- 10 s later on both clocks: 156.25 MB sent to it (125 Mbit/s), 6.25 MB from it, the same association
+  local clients, assoc, info = copy(CLIENTS), copy(ASSOC), copy(SYSINFO)
+  info.uptime = info.uptime + 10
+  for _, l in pairs(assoc) do for _, r in ipairs(l.results or {}) do r.connected_time = r.connected_time + 10 end end
+  local c = clients["phy1-ap0"].clients[PH]
+  c.bytes = { rx = c.bytes.rx + 6250000, tx = c.bytes.tx + 156250000 }
+  local doc2 = run(sim({ clients = clients, assoc = assoc, sysinfo = info }), cache, { up = 5010.1 })   -- (a new session: sign-in, then the counters with the third request)
+  local s2 = doc2.stations[PH]
+  T.eq(s2.tx_bytes, 920000500 + 156250000, "hostapd's counters"); T.ok(math.abs(s2.read_at - 5010.4) < 1e-6); T.eq(s2.read_ap, 86410)
+  T.eq(s2.assoc_id, doc1.stations[PH].assoc_id, "the same association")
+  -- the collector: the two answers one after the other
+  package.loaded["lookout.apfeed"] = nil
+  local F = require "lookout.apfeed"
+  local tmp = T.tmpdir()
+  local clock = 5000.4
+  F.init({ cfg = { run_dir = tmp, base = tmp } }, { on = true, run = tmp, base = tmp, exec = function() end, mono = function() return clock end, event = function() end })
+  doc1.id, doc2.id = ID, ID
+  local t = 1800000000
+  local ctx = { now = t, mac2ip = { [PH] = "10.0.0.33" } }
+  F.state.aps[ID] = { name = "Attic", fails = 0, doc = doc1, ever = true }
+  T.eq(F.merge(5001, {}, ctx)[PH].ap_down, nil, "one answer: no speed yet")
+  F.state.aps[ID].doc = doc2
+  local st = F.merge(5011, {}, ctx)
+  T.eq(st[PH].ap_down, 125000000); T.eq(st[PH].ap_up, 5000000)
+  -- devices.lua and normalize.lua: the device's speed, its source and its sparkline
+  local Days = require "lookout.analytics.days"
+  local day = Days.DAY
+  local ok, err = pcall(function()
+    local L = { cfg = { run_dir = tmp, data_dir = tmp, base = tmp, oneshot = true, quirks = {} }, names = {}, ip2name = {}, blocked = {},
+                mac2ip = { [PH] = "10.0.0.33" }, flowrate = { ["10.0.0.33"] = { down = 1000, up = 10 } }, rad = {}, lans = {} }
+    require("lookout.sync.queue").init(L)
+    L.P = require("lookout.analytics.history").load(tmp)
+    require("lookout.analytics.events").init(L)
+    Days.init(L)
+    require("lookout.analytics.insights").init(L)
+    require("lookout.analytics.blackbox").init(L)
+    L.live = { spark = {}, devspark = {}, sigwarn = {}, heavy = {}, present = {}, lastip = {}, retry = {} }
+    L.prev = { t = 0 }
+    local DV = require "lookout.analytics.devices"
+    DV.init(L)
+    local d
+    L.prev.st = {}
+    for _, x in ipairs(DV.step(t, 10, st)) do if x.mac == PH then d = x end end
+    T.eq(d.rsrc, "ap", "before this router's connection counters, which miss what the hardware forwards")
+    local e = require("lookout.normalize").wifi_device(L, d, false)
+    T.eq(e.rate_src, "ap"); T.eq(e.down_bps, 125000000); T.eq(e.up_bps, 5000000)
+    T.eq(e.link.node, ID); T.eq(e.spark_down_mbps[#e.spark_down_mbps], 125, "the sparkline")
+    -- everything per device that the speed feeds: this minute (activity, online minutes), data
+    -- today, the 15-min activity bucket, Top devices, the heavy-download line
+    local H = require "lookout.analytics.history"
+    T.eq(H.minute.dev[PH].d, 125000000 * 10 / 8); T.eq(H.minute.dev[PH].u, 5000000 * 10 / 8)
+    T.eq(Days.daydev(PH).b, 130000000 * 10 / 8, "data today")
+    T.ok((L.P.dev[PH].act[#L.P.dev[PH].act] or 0) > 0, "the 24-hour activity line")
+    T.eq(require("lookout.analytics.insights").q.bsince[PH], 130000000 * 10 / 8, "Top devices")
+    local heavy
+    for _, ev in ipairs(L.P.events) do if ev[2] == PH and tostring(ev[4]):match("Heavy download: 125 Mbps") then heavy = true end end
+    T.ok(heavy, "the heavy-download line")
+    -- its answer goes stale (no poll for 30 s): this router's connection counters again
+    clock = 5040
+    local st3 = F.merge(5040, {}, ctx)
+    T.eq(st3[PH].ap_down, nil)
+    for _, x in ipairs(DV.step(t + 30, 2, st3)) do if x.mac == PH then d = x end end
+    T.eq(d.rsrc, "flows"); T.eq(d.down, 1000)
+  end)
+  Days.DAY = day
+  os.execute("rm -rf " .. tmp)
   assert(ok, err)
 end)

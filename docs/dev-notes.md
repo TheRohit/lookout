@@ -1066,10 +1066,33 @@ for its radios and stations. Plain test coverage: `tests/unit/apfeed_test.lua`.
   taken first, else the one uplink within 8 of it in the last octet with the locally
   administered bit ignored (`nodes.near_mac`; two that close: none). Not checked on hardware;
   vendors derive radio MACs differently.
-- **Rates.** A remote station's byte counters arrive every 10 to 60 s, so rates come from this
-  router's connection counters (`L.flowrate`, `rate_src: "flows"`; else nlbwmon), like a device
-  behind a switch; never from the access point's counters. Retries from its packet counter
-  deltas (decay 0.9).
+- **Rates** (`rate_src: "ap"`). A remote station's speed is the access point's byte counters
+  between two of its answers (`apfeed.ap_rate`): tx is the device's download, rx its upload. Each
+  station in an answer carries `read_at` (this router's uptime when its counters arrived) and
+  `read_ap` (the access point's uptime then: `system info` + the seconds since that answer, whole
+  seconds; a feeder's `st_up`). The window is the access point's clock; this router's receipt
+  times when they agree within 1.5 s (finer than whole seconds), so a slow answer does not stretch
+  it. None when: the first answer, another interface (band change), another association
+  (`assoc_id` more than 3 s apart, or one side without it), the access point's clock went back
+  (restart), a counter went back (reset, a 32-bit counter wrapping), a window under 1 s, or more
+  than `RATE_MAX` (10 Gbit/s). Above the station's link rate (the higher of the two answers') it is
+  held to it, except for an MLO station (`links`: its links add up). `st.rate[id][mac]` keeps one
+  sample per station per access point (`{ at, ap, rx, tx, ifn, aid, txr, rxr, down, up, win }`),
+  replaced by a new reading (another `read_ap`; without one, another `read_at`: a feeder can answer
+  twice from one document), dropped when the answer no longer lists the station or has no
+  stations (auth, not asked) and with the access point; ~0.25 KB a station. `station()` gives
+  `ap_down`/`ap_up` only for the owner's claim whose `read_at` and interface are the sample's, that
+  did not associate after the counters were read (a live join since: `assoc_at >= read_at - 1`),
+  and while `up - read_at <= RATE_STALE` (2.5) windows (the window held to 10..60 s); held entries
+  never have them, live-added stations have no counters. `devices.lua` takes `ap` before
+  `L.flowrate`/nlbwmon (those miss what a hardware fast path forwards; the Airtel router's counters
+  never move for offloaded flows), and feeds it into the same per-device `down`/`up` as a station
+  of its own: spark, minute buckets (activity, online minutes), data today, Top devices, the
+  heavy-download line. The WAN totals are this router's own and do not change. Each device is
+  counted once (one source a device a cycle). The speed is an average over the poll window, held
+  between answers. Retries from its packet counter deltas (decay 0.9). Not verified on hardware:
+  whether the TP-Link's hostapd gives 64-bit byte counters (32-bit ones wrap every ~34 s at
+  1 Gbit/s: a round with no speed).
 - **Held.** A device whose access point stopped answering, or is no longer ours to read (auth,
   unsupported, ...), stays a Wi-Fi device of it with `held: true`, no signal, rates or retries,
   for `HOLD_S` (30 min) after it was last claimed, while it still has an address on this router
@@ -1235,6 +1258,9 @@ the access point never connects out. Tests: `tests/unit/feeder_test.lua`.
   and the main router converts on receipt (`at = up_rx - (now - e.up)`, with `now` trusted only
   within `LAG_S` of the document's `up`), so neither wall clock matters and a document up to
   `WRITE_S` old does not shift the times.
+  `st_up` is its uptime when the stations were last read (a failed read keeps the stations and
+  their `st_up`); `feedc` turns it into each station's `read_at`/`read_ap` (an older feeder
+  without it: the document's `up`; one later than `up`: none), which the speeds use.
 - **The endpoint** (`api.lua feed`, `GET op=feed&since=&boot=&dash=`, `auth = "bearer"`: no
   cookie), in this order: the caller must be a private address on one of the access point's own
   connected networks (`FD.caller_ok`, from `/proc/net/route`; `::ffff:` stripped; remote access
@@ -1465,8 +1491,8 @@ main router in `lookout-test:25.12.6` on the Mac (no router hardware needed for 
   access point and the Mac's ARP entries for its /24 are permanent neighbours on it. nodes.lua
   then finds the access point in the neighbour table (`how = "neigh"`) and ap-poll.lua's
   address-to-MAC check passes on `br-lan`, with no test-only job fields.
-- Cannot cover: the main router's own radios, rates and apps (no flows pass through it, so
-  remote devices have no `rate_src`, Download/Upload and Using now stay empty), DHCP names
+- Cannot cover: the main router's own radios and apps (no flows pass through it: Using now stays
+  empty; Download/Upload come from the access point's counters, `rate_src: "ap"`), DHCP names
   (no leases), devices leaving (the neighbours are permanent until `--neigh` or a restart; ones
   that left stay online), ARP-spoofing and lease churn, roaming between two access points (one
   access point), and the cost of a round on a slow MIPS main router.

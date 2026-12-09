@@ -11,7 +11,8 @@ plus synthetic history, DNS stats, events and flows.
     --wired-only     no radios at all (an x86 box): every device is wired
     --no-dns         DNS query logging off: no apps, no lookups, no "using now"
     --no-flows       no conntrack: no live connections, no per-device connections
-    --no-flow-bytes  conntrack bytes unusable (hardware offload); airtel already reports this
+    --no-flow-bytes  conntrack bytes unusable (hardware offload); airtel already reports this. Devices that are
+                     neither on this router's Wi-Fi nor on an access point that shares its devices get no speed
     --no-adblock     ad blocker not installed      --adguard   ad blocker read-only (AdGuard Home)
     --no-block       device blocking unavailable   --no-capture  packet capture unavailable
     --no-geo         geo database missing (Map)
@@ -579,7 +580,8 @@ def ap_live(x, t):
 def ubus_devices(s):
     """--ubus: the connected access points' stations become their Wi-Fi devices (link.node, apfeed.lua merge) and
     their radios join radios[] with node and busy_pct (apfeed.radios); a held device keeps its last link. Their rates
-    come from this router's connection counters (rate_src flows)."""
+    come from the access point's own byte counters (rate_src ap); a held one's from this router's connection
+    counters (flows) while those are usable, else none."""
     seed_aps()
     if not any(x.get('ubus') for x in APS): return
     t = time.time(); by = {d['mac']: d for d in s['devices']}
@@ -609,7 +611,8 @@ def ubus_devices(s):
                 link.update(signal_dbm=sig, noise_dbm=-95, tx_rate_bps=rate * 1000000, rx_rate_bps=int(rate * 0.8) * 1000000, retry_pct=retry,
                             inactive_ms=200 + j * 310, connected_s=3600 + j * 911, standard='ax' if band == '5' else 'n', age_s=int(t - x['polled']) % 10)
             else: link.update(held=True, age_s=int(t - (T0 - 1500)))
-            d['link'] = link; d['rate_src'] = 'flows'; d.pop('sig_hist', None)
+            d['link'] = link; d.pop('sig_hist', None)
+            d['rate_src'] = 'ap' if x['ubus'] == 'ok' else 'flows' if s['caps']['flow_bytes'].get('ok') else None
     for r in s['radios']:   # this router's own stations, less the ones the access points now hold
         if r.get('node'): continue
         for b in r['bss']:
@@ -854,6 +857,9 @@ def state():
     apps = {}
     for d in s['devices']:
         k, ip = d['link'], d['ip4']
+        # (no usable connection counters, hardware offload: a device that is neither on this router's own
+        # Wi-Fi nor on an access point that shares its counters has no rate, as in normalize.lua)
+        if d['rate_src'] == 'flows' and not c['flow_bytes'].get('ok'): d['rate_src'] = None; d.pop('spark_down_mbps', None); d.pop('act', None)
         base = {'192.168.1.11': 190e6, '192.168.1.5': 3e6, '192.168.1.8': 6e6, '192.168.1.13': 1.5e6}.get(ip, 2e4 + rnd.random() * 3e5)
         if d['mac'] in GENERIC_WIRED: base = GENERIC_WIRED[d['mac']][2]
         if d['rate_src']:

@@ -130,7 +130,8 @@ local function wifi_device(L, d, perdom)
   -- (set after: this router's own stations keep their key order, byte for byte)
   if d.node then
     -- a station of another access point (apfeed.lua): which one, how old its answer is; rates from
-    -- this router's connection counters (devices.lua), none when they are not usable
+    -- its byte counters there ("ap"), else this router's connection counters (devices.lua), none
+    -- when neither is usable
     e.link.node, e.link.age_s = d.node, d.age_s
     if d.held then e.link.held, e.link.retry_pct = true, nil end
     e.rate_src = d.rsrc

@@ -16,6 +16,8 @@
 -- an access point that sends none is timed by `up`, when its document was written); its wall clock
 -- is never used. A station's connected and inactive times are aged by `now - up` too.
 --
+-- A station's read_at / read_ap: when its byte counters were read (the answer's st_up, else its
+-- up), on this router's uptime and on the access point's (aps.lua's fields of the same name).
 -- The document (what ap-poll.lua writes to <run>/ap/<id>.json), aps.lua's shape plus:
 --   via = "lookout", ports = { { name, up, speed_mbps?, uplink?, n, macs } },
 --   events = { { seq, mac, ev = "join" | "leave", at, band?, radio? } }   at: this router's uptime
@@ -86,8 +88,9 @@ end
 local RANGES = { rx_bytes = BIG, tx_bytes = BIG, rx_packets = U32, tx_packets = U32, tx_retries = U32, tx_failed = U32,
                  rx_rate = 5e10, tx_rate = 5e10, inactive_ms = U32, connected_s = U32, airtime_rx_us = BIG, airtime_tx_us = BIG }
 -- (rates: bit/s; no station's link reaches 50 Gbit/s, so a rate past it is a unit gone wrong)
--- lag: seconds between the document and the answer (the station's times are that much older)
-local function station(s, up, ap_up, lag)
+-- lag: seconds between the document and the answer (the station's times are that much older);
+-- rd: { at, ap } when its counters were read, on this router's uptime and the access point's
+local function station(s, up, ap_up, lag, rd)
   s = tbl(s); if not s then return nil end
   local e = { signal = signal(s.signal), signal_avg = signal(s.signal_avg), noise = signal(s.noise), band = band(s.band),
               channel = int(s.channel, 1, 233), ifname = ifname_ok(s.ifname) and s.ifname or nil, radio = ifname_ok(s.radio) and s.radio or nil,
@@ -102,6 +105,7 @@ local function station(s, up, ap_up, lag)
   if up and e.connected_s then e.assoc_at = up - e.connected_s end
   if up and e.inactive_ms then e.seen_at = up - e.inactive_ms / 1000 end
   if ap_up and e.connected_s then e.assoc_id = ap_up - e.connected_s end
+  if rd and (e.rx_bytes or e.tx_bytes) then e.read_at, e.read_ap = rd.at, rd.ap end
   return e
 end
 
@@ -135,6 +139,11 @@ function M.check(v, up, since, boot)
   local ap_now = num(v.now, 0, U32)
   if not ap_now or ap_now < ap_up or ap_now - ap_up > M.LAG_S then ap_now = ap_up end
   local lag = ap_now - ap_up
+  -- (when its stations were read: a failed read keeps the last ones, so this can be older than
+  -- the document (apfeed.lua gives an old read no speed); an access point that does not say is
+  -- taken at the document's time; one later than the document is not believed)
+  local st_up = v.st_up == nil and ap_up or num(v.st_up, 0, ap_up)
+  local rd = (up and st_up) and { at = up - (ap_now - st_up), ap = st_up } or nil
   local seq = int(v.seq, 0, BIG) or 0
   local nd = tbl(v.node) or {}
   local node = { hostname = str(nd.hostname, 64), model = str(nd.model, 64), board = str(nd.board, 64), firmware = str(nd.firmware, 96),
@@ -150,7 +159,7 @@ function M.check(v, up, since, boot)
   local all, macs = {}, {}
   for k, s in pairs(tbl(v.stations) or {}) do
     local m = U.mac(k)
-    if m and m == k and not all[m] then local e = station(s, up, ap_up, lag); if e then all[m] = e; macs[#macs + 1] = m end end
+    if m and m == k and not all[m] then local e = station(s, up, ap_up, lag, rd); if e then all[m] = e; macs[#macs + 1] = m end end
   end
   local truncated
   if #macs > A.MAX_STATIONS then

@@ -193,8 +193,13 @@ router which devices are on it, so every Wi-Fi device shows with the access poin
   still have an address. A device an access point lists that has no address on the router is
   shown while it is there but leaves no history, events or offline entry, and at most 512 of
   the access points' devices are taken in all.
-- Rates for devices on an access point come from the router's own connection counters, as for a
-  device behind a switch.
+- Download and upload speeds for devices on an access point come from the access point's own
+  byte counters: the average between two of its answers (every 10 seconds while the dashboard is
+  open, every minute otherwise). They feed the device list, the device page, its activity and
+  data today. Right after a device joins, moves, changes band or reconnects, or after the access
+  point restarts, there is no speed until the next answer; then, and when the answer is too old,
+  the router's own connection counters are used as for a device behind a switch (a router whose
+  hardware forwards traffic on its own has none to give).
 - One banner names the access points that shared their devices and no longer can (often a
   sign-in gone after a firmware upgrade). One whose setup command has not been run yet is not
   in it: Settings says so.

@@ -646,6 +646,47 @@ local function have(F, id, name, up, stations, events)
 end
 local function asta(o) local s = sta(o); s.assoc_id = 1; return s end
 
+T.test("feeder speeds: the access point says when it read its stations; the main router measures between two answers", function()
+  local f = FD.new({ boot = "0badf00d" })
+  local function bytes(rx, tx, cs) return { [PHONE] = sta({ connected_s = cs or 30, rx_bytes = rx, tx_bytes = tx, tx_rate = 866e6, rx_rate = 650e6 }) } end
+  local d = f:step({ t = 1000, up = 100, stations = bytes(1e6, 5e6) })
+  T.eq(d.st_up, 100); T.eq(d.stations[PHONE].tx_bytes, 5e6, "its counters are shared")
+  d = f:step({ t = 1005, up = 105, stations = nil })
+  T.eq(d.st_up, 100, "a failed read keeps the stations and when they were read"); T.eq(d.up, 105)
+  -- the main router: answers at its uptime 2000 and 2012, the access point's 100 and 112 (read at 110)
+  local g = FD.new({ boot = "0badf00d" })
+  local a1 = assert(FC.check(FD.answer(g:step({ t = 1000, up = 100, stations = bytes(1e6, 5e6) }), {}, 0, "0badf00d", 100), 2000, 0, "0badf00d"))
+  T.eq(a1.stations[PHONE].read_at, 2000); T.eq(a1.stations[PHONE].read_ap, 100)
+  local a2 = assert(FC.check(FD.answer(g:step({ t = 1010, up = 110, stations = bytes(1e6 + 1.25e6, 5e6 + 2.5e7, 40) }), {}, 0, "0badf00d", 112), 2012, 0, "0badf00d"))
+  T.eq(a2.stations[PHONE].read_at, 2010, "read 2 s before it answered"); T.eq(a2.stations[PHONE].read_ap, 110)
+  T.eq(a2.stations[PHONE].assoc_id, a1.stations[PHONE].assoc_id)
+  local R = rig()
+  local F = R.F
+  local out
+  for _, x in ipairs({ { a1, 2000 }, { a2, 2012 } }) do
+    have(F, ID, "Upstairs", x[2], x[1].stations)
+    out = F.merge(x[2], {}, { now = 3000, mac2ip = { [PHONE] = "10.0.0.77" } })
+  end
+  T.eq(out[PHONE].ap_down, 20e6, "25 MB in 10 s"); T.eq(out[PHONE].ap_up, 1e6)
+  -- the next answer comes from the same document (written every 10 s, read every 10 s): the same
+  -- reading, though it arrived a little later on this router's clock; the speed stays
+  local a3 = assert(FC.check(FD.answer(g.doc, {}, 0, "0badf00d", 119), 2019.03, 0, "0badf00d"))
+  T.ok(a3.stations[PHONE].read_at ~= a2.stations[PHONE].read_at); T.eq(a3.stations[PHONE].read_ap, 110)
+  have(F, ID, "Upstairs", 2019.03, a3.stations)
+  out = F.merge(2019.03, {}, { now = 3007, mac2ip = { [PHONE] = "10.0.0.77" } })
+  T.eq(out[PHONE].ap_down, 20e6, "one reading: one sample"); T.eq(F.state.rate[ID][PHONE].ap, 110)
+  -- an access point that does not say (an older lookout): the document's time; one after it is not believed
+  local doc = feeddoc({ stations = { [PHONE] = sta({ rx_bytes = 1, tx_bytes = 2 }) } })
+  T.eq(FC.check(doc, 2000, 0, "0badf00d").stations[PHONE].read_ap, 500)
+  doc.st_up = 501
+  T.eq(FC.check(doc, 2000, 0, "0badf00d").stations[PHONE].read_at, nil)
+  doc.st_up = 450
+  local s = FC.check(doc, 2000, 0, "0badf00d").stations[PHONE]
+  T.eq(s.read_ap, 450); T.eq(s.read_at, 1950)
+  T.eq(FC.check(feeddoc(), 2000, 0, "0badf00d").stations[PHONE].read_at, nil, "no counters: no read time")
+  os.execute("rm -rf " .. R.tmp)
+end)
+
 T.test("apfeed: a feeder's joins and leaves are moves at their exact times, through a hop no poll saw, and A to B and back", function()
   local R = rig()
   local F = R.F

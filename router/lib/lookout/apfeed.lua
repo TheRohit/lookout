@@ -41,10 +41,18 @@
 -- Specs: the last good answer's node facts that tell whether lookout fits on it (storage, memory,
 -- OpenWrt release: aps.can_host) are kept in <run>/ap/<id>.specs; actions.lua (ap_pair) reads them.
 --
--- Traffic: a remote station's byte counters arrive every 10 to 60 s and are not used for rates;
--- its rates come from this router's connection counters (normalize/devices.lua: L.flowrate),
--- like a device behind a switch. The access point's counters give the link: band, channel,
--- signal, link rates, retries.
+-- Traffic: a remote station's speed comes from the access point's own byte counters (rate source
+-- "ap"): the bytes between two answers of the same access point for the same association on the
+-- same interface, over the time between them on the access point's clock (its uptime, whole
+-- seconds; this router's receipt times when they agree within that rounding, or when it sends
+-- none). It is the average over one poll (10 s while the dashboard is open, 60 s otherwise). No
+-- speed after a move, a band change, a new association, a restart of the access point or a
+-- counter that went back; none above RATE_MAX, and none above the station's link rate (the higher
+-- of the two answers'; an MLO station's links add up, so not for it); none once the answer is older
+-- than RATE_STALE poll windows. One sample is kept per station per access point (st.rate).
+-- Without one, devices.lua falls back to this router's connection counters (L.flowrate) as for a
+-- device behind a switch. The access point's counters also give the link: band, channel, signal,
+-- link rates, retries.
 --
 -- Public:
 --   init(L, o)          o (tests): { on, exec, mono, base, run, pass_dir, idle }
@@ -55,7 +63,10 @@
 --                       every station this router or an access point owns, keyed by MAC; an access
 --                       point's: { node, node_name, radio = "<id>:<phy>", ifname, ssid, band, channel,
 --                       signal, noise, tx_rate, rx_rate, inactive_ms, connected_s, standard,
---                       tx_packets, tx_retries, tx_failed, assoc_id, age_s, held? }
+--                       tx_packets, tx_retries, tx_failed, assoc_id, age_s, held?, ap_down?, ap_up? }
+--                       ap_down / ap_up: its speed (bit/s) from the access point's byte counters (ap_rate)
+--   ap_rate(p, s) -> down, up, window | nil, why   the speed between a kept sample p and a station s of
+--                       the next answer (st.rate's sample: { at, ap, rx, tx, ifn, aid, txr, rxr })
 --   radios() -> { radio }               the access points' radios, schema v2 radio + node, busy_pct
 --   node(id, t) -> fields for nodes[]   state, code, why, last_ok, last_poll, checked, uptime_s, load1,
 --                                       mem_*, firmware, model, stations, radios, via, ports, flash_total_kb,
@@ -96,8 +107,10 @@ M.REJOIN_S = 120                 -- gone from one node, on another within this l
 M.MAX = 8                        -- access points asked (ap-poll.lua's own limit)
 M.SELF = "self"                  -- this router's radios as a node
 M.MAX_STATIONS = 512             -- the access points' stations taken in all (a flood stops here)
+M.RATE_MAX = 10e9                -- bit/s: a speed above this from an access point's counters is a glitch
+M.RATE_STALE = 2.5               -- a speed is shown this many poll windows after its answer, then none
 
-local st = { aps = {}, round = nil, n = 0, prev = {}, last = {}, gone = {}, sig = {}, up = {}, left = {} }
+local st = { aps = {}, round = nil, n = 0, prev = {}, last = {}, gone = {}, sig = {}, up = {}, left = {}, rate = {} }
 M.state = st
 local cfg, RUN, BASE, PASS, on, exec, mono_fn, idle_on, event, ROUND_FILE, DASH
 local age_out
@@ -339,6 +352,78 @@ local function docs()
   return out
 end
 
+------------------------------------------------------------------ speeds from the access point's counters
+-- p: the sample kept from an earlier answer of the same access point (or nil); s: the station in
+-- this answer. -> down, up (bit/s, from the device's side: the access point's tx is its download),
+-- the window (s) | nil, why
+function M.ap_rate(p, s)
+  if type(p) ~= "table" then return nil, "first" end
+  local at, ap, rx, tx = n(s.read_at), n(s.read_ap), n(s.rx_bytes), n(s.tx_bytes)
+  if not (at and rx and tx and n(p.at) and n(p.rx) and n(p.tx)) then return nil, "no counters" end
+  if s.ifname ~= p.ifn then return nil, "interface" end
+  -- (the same association: its time on the access point's clock to within a few seconds of rounding)
+  local aid = n(s.assoc_id)
+  if (aid or p.aid) and not (aid and p.aid and math.abs(aid - p.aid) <= 3) then return nil, "association" end
+  if ap and p.ap and ap < p.ap then return nil, "restarted" end
+  if rx < p.rx or tx < p.tx then return nil, "went back" end
+  -- the access point's clock, in whole seconds; this router's receipt times are finer, used when
+  -- they agree with it to within its rounding (a slow answer would otherwise stretch the window)
+  local dt = at - p.at
+  if ap and p.ap and math.abs(dt - (ap - p.ap)) > 1.5 then dt = ap - p.ap end
+  if dt < 1 then return nil, "too close" end
+  local down, upr = (tx - p.tx) * 8 / dt, (rx - p.rx) * 8 / dt
+  if down > M.RATE_MAX or upr > M.RATE_MAX then return nil, "too large" end
+  -- no faster than its link (the higher of the two answers' link rates); an MLO station's links add up
+  if type(s.links) ~= "table" then
+    local lt, lr = math.max(n(s.tx_rate) or 0, n(p.txr) or 0), math.max(n(s.rx_rate) or 0, n(p.rxr) or 0)
+    if lt > 0 and down > lt then down = lt end
+    if lr > 0 and upr > lr then upr = lr end
+  end
+  return math.floor(down + 0.5), math.floor(upr + 0.5), dt
+end
+
+-- the same reading of its counters: by the access point's clock when both have it (a feeder can
+-- answer twice from one document; this router's receipt times then differ by the network's jitter)
+local function same_read(r, s)
+  local ap = n(s.read_ap)
+  if r.ap and ap then return r.ap == ap end
+  return r.at == n(s.read_at)
+end
+
+-- an answer's stations against the samples kept for that access point: a new reading replaces
+-- the kept one, with the speed between them; a station it no longer lists loses its sample (one
+-- per station per access point, never more)
+local function rate_step(id, d)
+  local R = st.rate[id]
+  if not R then R = {}; st.rate[id] = R end
+  local sts = d.stations
+  for mac in pairs(R) do if type(sts[mac]) ~= "table" then R[mac] = nil end end
+  for mac, s in pairs(sts) do
+    if type(s) == "table" and not s.uplink then
+      local at, p = n(s.read_at), R[mac]
+      if at and n(s.rx_bytes) and n(s.tx_bytes) and not (p and same_read(p, s)) then
+        local dn, upr, win = M.ap_rate(p, s)
+        R[mac] = { at = at, ap = n(s.read_ap), rx = s.rx_bytes, tx = s.tx_bytes, ifn = s.ifname, aid = n(s.assoc_id),
+                   txr = n(s.tx_rate), rxr = n(s.rx_rate), down = dn, up = upr, win = win }
+      elseif not at then R[mac] = nil end
+    end
+  end
+end
+M.rate_step = rate_step   -- for the unit tests
+
+-- the speed kept for this station of that access point, while it is the answer this station
+-- comes from (a station the live feed changed since: none) and not older than RATE_STALE windows
+local function rate_of(id, s, up)
+  local R = st.rate[id]
+  local r = R and R[s.mac]
+  if not (r and r.down and up and n(s.read_at)) or not same_read(r, s) or s.ifname ~= r.ifn then return nil end
+  -- (associated after its counters were read: the live feed saw it join again since)
+  if n(s.assoc_at) and s.assoc_at >= r.at - 1 then return nil end
+  local win = math.min(math.max(r.win or M.EVERY, M.EVERY), M.IDLE)
+  if up - r.at > M.RATE_STALE * win then return nil end
+  return r.down, r.up
+end
+
 local function station(x, mac, s, up)
   local d = x.d
   local e = { node = x.id, node_name = x.a.name, radio = rid(x.id, s.radio), ifname = s.ifname, ssid = s.ssid, band = s.band, channel = n(s.channel),
@@ -347,6 +432,7 @@ local function station(x, mac, s, up)
               tx_retries = n(s.tx_retries), tx_failed = n(s.tx_failed), assoc_id = n(s.assoc_id) }
   local at = d.state == "ok" and n(d.up) or n(d.last_ok) or n(d.up)
   e.age_s = (up and at) and math.max(0, math.floor(up - at + 0.5)) or nil
+  e.ap_down, e.ap_up = rate_of(x.id, { mac = mac, read_at = s.read_at, read_ap = s.read_ap, ifname = s.ifname, assoc_at = s.assoc_at }, up)
   return e
 end
 
@@ -361,12 +447,18 @@ function M.merge(up, local_st, ctx)
   local_st = local_st or {}
   local t = math.floor(ctx.now or sys.time())
   if not on or not next(st.aps) then
-    st.prev, st.last, st.up, st.gone, st.sig, st.left = {}, {}, {}, {}, {}, {}
+    st.prev, st.last, st.up, st.gone, st.sig, st.left, st.rate = {}, {}, {}, {}, {}, {}, {}
     -- (the moves kept still age out, and a run of moves still gets its Logs line)
     RM.keep_nodes({ [M.SELF] = true }); RM.tick(t)
     return local_st
   end
   up = up or mono()   -- (the clock ap-poll.lua stamps its answers with)
+  -- speeds: each access point's answer against the sample kept from its last one (the answer as
+  -- it came, before the live feed's joins and leaves)
+  for id in pairs(st.rate) do if not st.aps[id] then st.rate[id] = nil end end
+  for id, a in pairs(st.aps) do
+    if a.doc and type(a.doc.stations) == "table" then rate_step(id, a.doc) else st.rate[id] = nil end
+  end
   local byMac = {}
   local function claim(mac, c) local l = byMac[mac]; if not l then l = {}; byMac[mac] = l end; l[#l + 1] = c end
   for mac, s in pairs(local_st) do
@@ -410,7 +502,7 @@ function M.merge(up, local_st, ctx)
         local e = {}
         for k, v in pairs(st.last[mac]) do e[k] = v end
         e.at = nil
-        e.held, e.signal, e.noise, e.tx_rate, e.rx_rate, e.inactive_ms = true, nil, nil, nil, nil, nil
+        e.held, e.signal, e.noise, e.tx_rate, e.rx_rate, e.inactive_ms, e.ap_down, e.ap_up = true, nil, nil, nil, nil, nil, nil, nil
         if up and st.last[mac].at then e.age_s = math.max(0, math.floor(up - st.last[mac].at + 0.5)) end
         out[mac] = e
       end
@@ -427,7 +519,7 @@ function M.merge(up, local_st, ctx)
         local e = {}
         for k, v in pairs(l) do e[k] = v end
         e.at = nil
-        e.held, e.signal, e.noise, e.tx_rate, e.rx_rate, e.inactive_ms = true, nil, nil, nil, nil, nil
+        e.held, e.signal, e.noise, e.tx_rate, e.rx_rate, e.inactive_ms, e.ap_down, e.ap_up = true, nil, nil, nil, nil, nil, nil, nil
         e.age_s = math.max(0, math.floor(up - l.at + 0.5))
         out[mac] = e
         owners[mac] = l.node
@@ -710,7 +802,7 @@ function M.init(L, o)
   PASS = o.pass_dir or cfg.ap_pass_dir or "/etc/lookout"
   -- (this router's dashboard port: a feeder's one-line page links to it)
   DASH = tonumber(cfg.server_port) or 8080
-  st.aps, st.round, st.n, st.prev, st.last, st.gone, st.sig, st.up, st.at, st.left = {}, nil, 0, {}, {}, {}, {}, {}, nil, {}
+  st.aps, st.round, st.n, st.prev, st.last, st.gone, st.sig, st.up, st.at, st.left, st.rate = {}, nil, 0, {}, {}, {}, {}, {}, nil, {}, {}
   on = not sys.replay and not cfg.oneshot and cfg.topology ~= "ap"
   if o.on ~= nil then on = o.on end
   exec = o.exec or sys.exec

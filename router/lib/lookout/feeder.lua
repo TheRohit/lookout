@@ -18,8 +18,10 @@
 -- (hash_path(), compared in constant time) and never logs either.
 --
 -- The answer: the radio facts document of the ubus path (aps.lua) as this box sees it, plus
---   { v = 1, t, up, now, boot, seq, seq_lo, node, radios, stations, ports, events }
+--   { v = 1, t, up, st_up, now, boot, seq, seq_lo, node, radios, stations, ports, events }
 --   up      this box's uptime when the document was made
+--   st_up   this box's uptime when the stations were read (a failed read keeps the last ones;
+--           the main router measures each device's speed between two of these)
 --   now     this box's uptime when api.lua answered (the main router times everything by it: an
 --           event `now - e.up` seconds before the answer, a station's times aged by `now - up`;
 --           this box's wall clock is never used there)
@@ -209,7 +211,7 @@ function F:step(x)
       if i <= M.MAX_STATIONS then st[macs[i]] = e end
     end
     self:diff(follow, up)
-    self.stations = st
+    self.stations, self.st_up = st, r1(up)
   end
   local radios = {}
   for _, r in ipairs(type(x.radios) == "table" and x.radios or {}) do
@@ -230,7 +232,7 @@ function F:step(x)
   local ports = x.ports_list or (x.ports ~= nil and M.ports_of(x.ports, x.meta, x.devs, x.gwmac)) or self.ports or {}
   self.ports = ports
   self.doc = { v = 1, t = floor(n(x.t) or sys.time()), up = r1(up), boot = self.boot, seq = self.seq, node = node,
-               radios = radios, stations = st, ports = ports }
+               radios = radios, stations = st, ports = ports, st_up = self.st_up }
   return self.doc
 end
 
