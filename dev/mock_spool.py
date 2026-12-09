@@ -109,7 +109,7 @@ def feed_code(v):
 ACTIONS = {
     'block': {'mac': mac}, 'unblock': {'mac': mac}, 'rename': {'mac': mac, 'name?': name}, 'capture': {'mac': mac, 'ip?': ip4},
     'adblock': {'on': boolean}, 'adblock_update': {}, 'adblock_allow': {'domain': domain, 'allow?': boolean},
-    'wifi_save': {'room': room, 'band?': band, 'sig?': num, 'link?': num, 'rt?': num, 'dev?': mac, 'only?': boolean},
+    'wifi_save': {'room': room, 'band?': band, 'sig?': num, 'link?': num, 'rt?': num, 'dev?': mac, 'only?': boolean, 'node?': ap_id},
     'wifi_del': {'room': room}, 'features': {'set': features},
     'sync_apply': {'sink': sink, 'token?': token, 'consents?': consents}, 'sync_remove': {'id': sinkid, 'forget_queue?': boolean},
     'sync_test': {'sink': sink, 'token?': token}, 'sync_history': {'from?': date},

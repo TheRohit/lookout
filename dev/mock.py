@@ -78,6 +78,18 @@ plus synthetic history, DNS stats, events and flows.
                      first access point follows joins and leaves as they happen, the second was set up before the
                      feed and needs the setup command run again (needs_permission), the rest are off; a drop-out
                      line on the first, and an offline device that left Wi-Fi there (left_at, left_why)
+    --ap-sibling     a TP-Link box on a cable with no name and no traffic of its own (60:32:b1:70:93:89 at .250, the
+                     Add suggestion by its maker; op=ap_probe says OpenWrt) and its second MAC with an address of its
+                     own (…:8a at .249). Once the box is added (Pick it), the second MAC goes into it (nodes[].macs,
+                     nodes.lua sibling). With --aps the first access point's second MAC (…:00:20) is folded the same way
+    --ap-quiet       with --aps and --ubus: two idle devices on the first access point with no neighbour entry here,
+                     one named and addressed from its DHCP lease (apfeed.lease_fill), one with neither
+    --ap-nearby      with --aps and --ubus: Channels hears the connected access points' own networks (your access
+                     points, not neighbours)
+    --no-hostapd     this router's Wi-Fi is a vendor driver's: no retries or connected-since for its own devices
+                     (caps.wifi_retries not_reported); the access points' devices keep theirs
+    --you-on-ap      with --aps and --ubus: the device you are using is on the first access point, so the Wi-Fi
+                     page's measurement comes from that access point's reading (op=wifi sta.node, apfeed.heard)
     --no-discovery   finding other lookouts is switched off (option discovery '0'): no list in the document
     --empty          a brand-new install: no devices, history, events or insights yet (Channels: no neighbours)
     --radar=N        Channels: radar hits on 5 GHz this week (default 1; 0: back at the set 160 MHz)
@@ -106,7 +118,7 @@ HERE = os.path.dirname(os.path.abspath(__file__))
 WWW = os.path.join(HERE, '..', 'router', 'www')
 KEY = 'devkey'
 FX = json.load(open(os.path.join(HERE, 'fixture.json')))
-SWITCHES = ['ap-slow', 'ubus', 'no-wifi', 'wired-only', 'no-dns', 'no-flows', 'no-flow-bytes', 'no-adblock', 'adguard', 'no-block', 'no-capture', 'no-geo', 'remote', 'sites', 'health', 'sync', 'empty', 'queue', 'ap', 'read-only-channels', 'unread-busy', 'no-discovery', 'same-id', 'vlans', 'roams', 'feeder', 'live']
+SWITCHES = ['ap-slow', 'ubus', 'no-wifi', 'wired-only', 'no-dns', 'no-flows', 'no-flow-bytes', 'no-adblock', 'adguard', 'no-block', 'no-capture', 'no-geo', 'remote', 'sites', 'health', 'sync', 'empty', 'queue', 'ap', 'read-only-channels', 'unread-busy', 'no-discovery', 'same-id', 'vlans', 'roams', 'feeder', 'live', 'ap-sibling', 'ap-quiet', 'ap-nearby', 'no-hostapd', 'you-on-ap']
 OPT = {'device': 'airtel'}
 def configure(argv):
     """Set the switches (a list like ['--device', 'generic', '--no-dns']); returns the port, if one was given."""
@@ -293,14 +305,17 @@ def wifi(op, body):
     if op == 'wifi_save':
         n = str(body.get('room', ''))[:32]; r = next((x for x in WIFI['rooms'] if x['n'] == n), None)
         if not r: r = {'n': n, 'r': {}}; WIFI['rooms'].append(r)
-        if not body.get('only'): r['r'][str(body.get('band'))] = {'sig': round(body['sig']), 'link': body.get('link'), 'rt': body.get('rt'), 'dev': body.get('dev'), 't': int(time.time())}
+        if not body.get('only'): r['r'][str(body.get('band'))] = {'sig': round(body['sig']), 'link': body.get('link'), 'rt': body.get('rt'), 'dev': body.get('dev'), 't': int(time.time()), **({'node': body['node']} if body.get('node') else {})}
         return WIFI
     if op == 'wifi_del':
         WIFI['rooms'] = [x for x in WIFI['rooms'] if x['n'] != body.get('room')]; return WIFI
     if os.environ.get('MOCK_WIFI') == 'none': return {'rooms': WIFI['rooms']}
     WTX[0] += random.randint(40, 120); WTX[1] += random.randint(0, 9)
-    return {'rooms': WIFI['rooms'], 'ip': '192.168.1.15', 'mac': '7e:29:99:fd:af:e5',
-            'sta': {'sig': random.randint(-73, -68), 'band': '5', 'ssid': 'wifi-6-5G', 'link': random.choice([292, 324, 360]), 'txp': WTX[0], 'txr': WTX[1], 'idle': 20}}
+    sta = {'sig': random.randint(-73, -68), 'band': '5', 'ssid': 'wifi-6-5G', 'link': random.choice([292, 324, 360]), 'txp': WTX[0], 'txr': WTX[1], 'idle': 20}
+    x = next((x for x in (APS or []) if x.get('seed') == 0 and x.get('ubus') == 'ok'), None) if OPT.get('you-on-ap') else None
+    if x:   # api.lua wifi: not on this router's radios, so the access point's last reading of it (apfeed.heard)
+        q = int(time.time() - x['polled']) % 10; sta.update(sig=-61, band='5', ssid='Home', link=576, node=x['id'], age=q)
+    return {'rooms': WIFI['rooms'], 'ip': '192.168.1.15', 'mac': '7e:29:99:fd:af:e5', 'sta': sta}
 GENERIC_WIRED = {'00:11:32:a7:41:0e': ('lan2', 1000, 4e6), 'b4:0a:d8:5e:19:62': ('lan3', 1000, 2.2e7)}
 def device_profile(s):
     """--device generic: the same homes, as a stock OpenWrt router reports them."""
@@ -532,7 +547,8 @@ def ap_write(op, a):
         if not ap_private(ip) or ip in ('192.168.1.0', '192.168.1.255'): return 400, {'error': 'addr'}
         if ip == '192.168.1.1': return 400, {'error': 'self'}
         time.sleep(0.6)
-        known = [d.get('ip4') for d in FX['devices']] + [LOOKALIKE['ip4']] + [x['ip4'] for x in APS if not x.get('dead')]
+        if OPT.get('ap-sibling') and ip == SIBLING[1][1]: return 200, {'ok': True, 'runs': 'none'}   # a box's WAN port: its firewall answers nothing
+        known = [d.get('ip4') for d in FX['devices']] + [LOOKALIKE['ip4']] + [x['ip4'] for x in APS if not x.get('dead')] + ([SIBLING[0][1]] if OPT.get('ap-sibling') else [])
         return 200, {'ok': True, 'runs': AP_PROBE.get(ip) or ('openwrt' if ip in known else 'none')}
     if op == 'ap_add':
         if not a.get('mac') and not a.get('addr'): return 400, {'error': 'need'}
@@ -542,7 +558,7 @@ def ap_write(op, a):
         bad = ip and (not ap_private(ip) or ip in ('192.168.1.0', '192.168.1.255') or ip == ('192.168.1.2' if OPT.get('ap') else '192.168.1.1'))
         if bad and m: ip = None   # the page sends a device's address with its MAC: a bad one is left out
         elif bad: return 400, {'error': 'self' if ip == ('192.168.1.2' if OPT.get('ap') else '192.168.1.1') else 'addr'}
-        known = FX['devices'] + [{'mac': o['mac'], 'ip4': o['ip4']} for o in OFFLINE] + [LOOKALIKE]
+        known = FX['devices'] + [{'mac': o['mac'], 'ip4': o['ip4']} for o in OFFLINE] + [LOOKALIKE] + ([{'mac': m, 'ip4': i} for m, i in SIBLING] if OPT.get('ap-sibling') else [])
         # by address: the MAC the neighbour table holds there is latched (nodes.arp_mac)
         m = m or next((d['mac'] for d in known if ip and d.get('ip4') == ip), None)
         if m and blocked.get(m): return 400, {'error': 'blocked'}
@@ -606,7 +622,7 @@ def ap_write(op, a):
 AP_SETUP = 'sh -e <<\'EOF\'\n[ -f /etc/config/rpcd ] && [ -x /sbin/rpcd ] || { echo \'lookout: this is not an OpenWrt access point with rpcd; nothing was changed\' >&2; exit 1; }\nmkdir -p /usr/share/rpcd/acl.d\ncat > /usr/share/rpcd/acl.d/lookout-read.json <<\'ACL\'\n{ "lookout-read": {\n  "description": "Station lists for the main router\\u0027s dashboard",\n  "read": { "ubus": {\n    "hostapd.*": [ "get_clients", "get_status", ":subscribe" ],\n    "iwinfo": [ "devices", "info", "assoclist" ],\n    "system": [ "board", "info" ]\n} } } }\nACL\nuci -q delete rpcd.lookout || :\nuci set rpcd.lookout=login\nuci set rpcd.lookout.username=\'lookout\'\nuci set rpcd.lookout.password=\'HASH\'\nuci add_list rpcd.lookout.read=\'lookout-read\'\nuci commit rpcd\n[ ! -s /etc/sysupgrade.conf ] || [ -z "$(tail -c 1 /etc/sysupgrade.conf)" ] || echo >> /etc/sysupgrade.conf\ngrep -qxF \'/usr/share/rpcd/acl.d/lookout-read.json\' /etc/sysupgrade.conf 2>/dev/null || echo \'/usr/share/rpcd/acl.d/lookout-read.json\' >> /etc/sysupgrade.conf\n/etc/init.d/rpcd reload\necho \'lookout: access point ready\'\nEOF'
 AP_REMOVAL = "sh -e <<'EOF'\nuci -q delete rpcd.lookout || :\nuci commit rpcd\nrm -f /usr/share/rpcd/acl.d/lookout-read.json\nsed -i '\\#^/usr/share/rpcd/acl\\.d/lookout-read\\.json$#d' /etc/sysupgrade.conf 2>/dev/null || :\n/etc/init.d/rpcd reload\necho 'lookout: sign-in removed'\nEOF"
 # feedc.lua setup_command and removal_command (lookout installed on the access point, paired with this router)
-FEED_SETUP = 'sh -e <<\'EOF\'\nsay() { echo "lookout: $*" >&2; }\n[ -f /etc/openwrt_release ] || { echo \'lookout: this is not an OpenWrt access point; nothing was changed\' >&2; exit 1; }\nwhere() { L=; for p in /usr/bin/lookout /opt/lookout/lookout; do if [ -x $p ]; then L=$p; break; fi; done; }\ncan() { [ -n "$L" ] && "$L" help 2>/dev/null | grep -q \'feeder <code>\'; }\nwhere\nif ! can; then\nF=$(df -kP /overlay 2>/dev/null | awk \'NR==2 {print $4}\')\n[ -n "$F" ] || F=$(df -kP / 2>/dev/null | awk \'NR==2 {print $4}\')\nif [ -n "$F" ] && ! [ "$F" -ge 2048 ] 2>/dev/null; then\nsay "this access point does not have room for lookout (it needs about 2 MB of free storage and has $F" \\\n"KB). Nothing was changed. In lookout, pick the other way instead: read its device list."\nexit 1\nfi\nT=$(mktemp -d /tmp/lookout-pair.XXXXXX)\nif ! { wget -q -T 30 -O "$T/install.sh" https://lookout.rohitm.dev/install.sh </dev/null &&\nhead -n 2 "$T/install.sh" | grep -q \'^# lookout: install or upgrade\' &&\ntail -n 1 "$T/install.sh" | grep -qx \'main "$@"\'; }; then\nrm -rf "$T"\nsay "could not download the installer. This access point needs to reach the internet over HTTPS. Nothing" \\\n"was changed."\nexit 1\nfi\nr=0; sh "$T/install.sh" --no-luci --version 0.9.5 </dev/null || r=$?\nrm -rf "$T"; [ $r = 0 ] || exit 1\nwhere\ncan || { say "the lookout installed here cannot pair yet. It needs release 0.9.5 or newer."; exit 1; }\nfi\n"$L" feeder CODE </dev/null\nEOF'   # feedc.setup_command for 0.9.5
+FEED_SETUP = 'sh -e <<\'EOF\'\nsay() { echo "lookout: $*" >&2; }\n[ -f /etc/openwrt_release ] || { echo \'lookout: this is not an OpenWrt access point; nothing was changed\' >&2; exit 1; }\nwhere() { L=; for p in /usr/bin/lookout /opt/lookout/lookout; do if [ -x $p ]; then L=$p; break; fi; done; }\ncan() { [ -n "$L" ] && "$L" help 2>/dev/null | grep -q \'feeder <code>\'; }\nwhere\nif ! can; then\nF=$(df -kP /overlay 2>/dev/null | awk \'NR==2 {print $4}\')\n[ -n "$F" ] || F=$(df -kP / 2>/dev/null | awk \'NR==2 {print $4}\')\nif [ -n "$F" ] && ! [ "$F" -ge 2048 ] 2>/dev/null; then\nsay "this access point does not have room for lookout (it needs about 2 MB of free storage and has $F" \\\n"KB). Nothing was changed. In lookout, pick the other way instead: read its device list."\nexit 1\nfi\nT=$(mktemp -d /tmp/lookout-pair.XXXXXX)\nif ! { wget -q -T 30 -O "$T/install.sh" https://lookout.rohitm.dev/install.sh </dev/null &&\nhead -n 2 "$T/install.sh" | grep -q \'^# lookout: install or upgrade\' &&\ntail -n 1 "$T/install.sh" | grep -qx \'main "$@"\'; }; then\nrm -rf "$T"\nsay "could not download the installer. This access point needs to reach the internet over HTTPS. Nothing" \\\n"was changed."\nexit 1\nfi\nr=0; sh "$T/install.sh" --no-luci --version 0.9.6 </dev/null || r=$?\nrm -rf "$T"; [ $r = 0 ] || exit 1\nwhere\ncan || { say "the lookout installed here cannot pair yet. It needs release 0.9.6 or newer."; exit 1; }\nfi\n"$L" feeder CODE </dev/null\nEOF'   # feedc.setup_command for 0.9.6
 FEED_REMOVAL = 'sh -e <<\'EOF\'\nwhere() { L=; for p in /usr/bin/lookout /opt/lookout/lookout; do if [ -x $p ]; then L=$p; break; fi; done; }\nwhere\n[ -n "$L" ] && "$L" feeder </dev/null 2>/dev/null | grep -qx \'paired: yes\' || { echo \'lookout: this box is not paired with a main router; nothing was changed\' >&2; exit 1; }\n"$L" feeder off </dev/null\nEOF'
 FEEDING = {'paired': False, 'last': None}   # --ap: this access point paired with its main router (op=feed_pair)
 def setup_command(i):
@@ -623,6 +639,7 @@ AP_STA = {
         ('9a:31:c2:5e:20:02', 'tesla-wall-connector', '2.4', -68, 72, 3.0)],
     4: [('9a:31:c2:5e:40:01', 'Roku-Ultra', '5', -55, 866, 0.6), ('9a:31:c2:5e:40:02', 'Pixel-Watch', '2.4', -62, 72, 1.0)],
 }
+AP_QUIET = [('9a:31:c2:5e:10:07', 'Kobo-Reader', '2.4', -63, 72, 0.5), ('9a:31:c2:5e:10:08', None, '5', -59, 433, 0.3)]   # --ap-quiet: idle, no neighbour entry
 AP_HELD = [('9a:31:c2:5e:50:01', 'Echo-Show', '2.4'), ('9a:31:c2:5e:50:02', 'LG-Fridge', '2.4')]   # on the one that stopped answering
 AP_RADIOS = {0: [('phy0', '2.4', 6, 20, 41), ('phy1', '5', 44, 80, 23)], 1: [('phy0', '2.4', 1, 20, 58)],
              4: [('phy0', '2.4', 11, 20, 12), ('phy1', '5', 149, 80, 6)]}   # (phy, band, channel, width, busy %)
@@ -635,6 +652,19 @@ AP_MODEL = ['Xiaomi AX3000T', 'GL.iNet GL-MT3000', 'Linksys E8450', 'Netgear WAX
 def ap_live(x, t):
     """its poll has landed (a check asked for one about two seconds ago)"""
     return x.get('ubus') in ('ok', 'down', 'stale') and x['polled'] <= t
+def ap_bssid(x, phy, i=0):
+    """a connected access point's radio BSSID: its MAC with the last byte moved (each one its own)"""
+    return x['mac'][:-2] + '%02x' % ((int(x['mac'][-2:], 16) + 0x40 + 8 * int(phy[-1]) + i) & 0xff)
+def own_nets():
+    """--ap-nearby: the connected access points' networks as this router's scan hears them (mock_channels nets)"""
+    out = {'5': [], '2.4': []}
+    if not OPT.get('ap-nearby'): return out
+    for j, x in enumerate(APS or []):
+        if x.get('ubus') not in ('ok', 'stale'): continue
+        k = x.get('seed') if x.get('seed') in (0, 1) else 4
+        for phy, band, ch, w, busy in AP_RADIOS.get(k, AP_RADIOS[4]):
+            out[band].append({'bssid': ap_bssid(x, phy), 'ssid': 'Home', 'ch': ch, 'width_mhz': w, 'signal_dbm': -48 - 9 * j, 'gen': 6})
+    return out
 def ubus_devices(s):
     """--ubus: the connected access points' stations become their Wi-Fi devices (link.node, apfeed.lua merge) and
     their radios join radios[] with node and busy_pct (apfeed.radios); a held device keeps its last link. Their rates
@@ -657,8 +687,10 @@ def ubus_devices(s):
                 s['radios'].append({'id': x['id'] + ':' + phy, 'node': x['id'], 'phy': phy, 'band': band, 'channel': ch,
                                     'freq_mhz': (2407 if band == '2.4' else 5000) + 5 * ch, 'width_mhz': w, 'txpower_dbm': 20, 'noise_dbm': -95,
                                     'standard': 'ax', 'busy_pct': busy, 'wifi_tx_bps': None,
-                                    'bss': [{'ifname': phy + '-ap0', 'ssid': 'Home', 'bssid': x['mac'][:-2] + '%02x' % (0x40 + int(phy[-1])), 'segment': 'lan', 'hidden': False, 'stations': n}]})
+                                    'bss': [{'ifname': phy + '-ap0', 'ssid': 'Home', 'bssid': ap_bssid(x, phy), 'segment': 'lan', 'hidden': False, 'stations': n}]
+                                           + ([{'ifname': phy + '-ap1', 'ssid': 'Home-guest', 'bssid': ap_bssid(x, phy, 1), 'segment': 'guest', 'hidden': False, 'stations': 0}] if k == 0 else [])})
         if OPT.get('empty'): continue
+        if OPT.get('ap-quiet') and k == 0 and x['ubus'] == 'ok': stas = stas + AP_QUIET
         rows = stas if x['ubus'] in ('ok', 'stale') else [(m, h, b, None, None, None) for m, h, b in AP_HELD]
         for j, (m, host, band, sig, rate, retry) in enumerate(rows):
             d = by.get(m)
@@ -673,6 +705,7 @@ def ubus_devices(s):
                             inactive_ms=200 + j * 310, connected_s=3600 + j * 911, standard='ax' if band == '5' else 'n', age_s=int(t - x['polled']) % 10)
             else: link.update(held=True, age_s=int(t - (T0 - 1500)))
             d['link'] = link; d.pop('sig_hist', None)
+            if m == AP_QUIET[1][0]: d.update(ip4=None, ip6=[])   # --ap-quiet: no neighbour entry and no lease: no address here
             d['rate_src'] = 'ap' if x['ubus'] == 'ok' else 'flows' if s['caps']['flow_bytes'].get('ok') else None
     for r in s['radios']:   # this router's own stations, less the ones the access points now hold
         if r.get('node'): continue
@@ -725,6 +758,14 @@ def nodes(s):
         tmpl = next(d for d in FX['devices'] if (d.get('link') or {}).get('type') == 'wired')   # --aps: a box that looks like one
         d = json.loads(json.dumps(tmpl)); d.update(mac=LOOKALIKE['mac'], ip4=LOOKALIKE['ip4'], ip6=[], host=LOOKALIKE['host'], name=None, flows=[], mdns=None)
         s['devices'].append(d)
+    if OPT.get('ap-sibling') and not OPT.get('empty') and not OPT.get('ap'):   # the owner's case: a nameless box and its second MAC
+        tmpl = next(d for d in FX['devices'] if (d.get('link') or {}).get('type') == 'wired')
+        for m, ip in SIBLING + ([('02:5a:11:3c:00:20', '192.168.1.248')] if APS else []):
+            if any(d['mac'] == m for d in s['devices']): continue
+            d = json.loads(json.dumps(tmpl)); d.update(mac=m, ip4=ip, ip6=[], host=None, name=names.get(m), flows=[], mdns=None, dns={'apps': [], 'blocked_today': 0},
+                                                       using={'apps': [], 'sites': [], 'ips': 0, 'p2p': None, 'cast': None, 'castto': None}, down_bps=None, up_bps=None, rate_src=None)
+            d.pop('spark_down_mbps', None); d.pop('act', None); d['link'] = {'type': 'unknown'}
+            s['devices'].append(d)
     conf = [p for p in s.get('lookouts', []) if p.get('confirmed')]
     if not APS and not conf: return
     r = s['router']; ap = OPT.get('ap')
@@ -755,6 +796,23 @@ def nodes(s):
     s['caps']['aps'] = {'ok': False, 'why': 'ap_mode'} if ap else {'ok': True}   # normalize.lua, with nodes[]
     macs = {n['mac'] for n in out[1:] if n.get('mac')}   # by MAC only: an address can belong to another device by now
     for key in ('devices', 'offline'): s[key] = [d for d in s[key] if d['mac'] not in macs]
+    for key in ('devices', 'offline'):   # nodes.lua sibling: a box's other MACs, on evidence, go into it
+        keep = []
+        for d in s[key]:
+            n = next((n for n in out[1:] if n.get('mac') and sibling(d, n)), None)
+            if n: n.setdefault('macs', []).append(d['mac']); continue
+            keep.append(d)
+        s[key] = keep
+    for n in out[1:]:
+        if n.get('macs'): n['macs'] = sorted(set(n['macs']))[:16]
+    by = {d['mac']: d for d in s['devices']}
+    for n in out[1:]:   # nodes.lua attach: a device on a feeder's wired port is wired behind it
+        for p in n.get('ports') or []:
+            for m in ([] if p.get('uplink') else p['macs']):
+                d = by.get(m)
+                if not d or d['link'].get('type') == 'wifi': continue
+                d['link'] = {'type': 'wired', 'node': n.get('ap_id') or n['id'], 'port': p['name'], **({'speed_mbps': p['speed_mbps']} if p.get('speed_mbps') else {})}
+                if d.get('rate_src') == 'port': d.update(rate_src=None, down_bps=None, up_bps=None); d.pop('spark_down_mbps', None); d.pop('act', None)
     down = [x for x in APS if x['down']]
     if down:   # lookoutd.lua: events "stopped answering", the health banner (nodes.health)
         s['events'] = sorted(s['events'] + [[int(T0 - 1500), 'router', 'ap', 'Access point %s stopped answering.' % x['name']] for x in down])
@@ -770,6 +828,15 @@ def nodes(s):
     if l: s['health'].append({'id': 'ap_feed', 'level': 'warn', 'since': int(T0 - 900),
                               'text': '%s stopped sharing which devices %s' % (names_(l), 'are on it.' if len(l) == 1 else 'are on them.'),
                               'fix': 'The Access points page says what each one needs: often the setup command run again after a firmware upgrade.', 'action': None})
+SIBLING = [('60:32:b1:70:93:89', '192.168.1.250'), ('60:32:b1:70:93:8a', '192.168.1.249')]   # --ap-sibling
+def sibling(d, n):
+    """nodes.lua M.sibling, without the evidence of an answer: next to the box's MAC (first five bytes the same but for
+    the locally administered bit), not on Wi-Fi, no name of any kind; with no address within 4, with one within 2"""
+    a, b = d['mac'].split(':'), n['mac'].split(':')
+    if d['mac'] == n['mac'] or a[1:5] != b[1:5] or (int(a[0], 16) | 2) != (int(b[0], 16) | 2): return False
+    gap = abs(int(a[5], 16) - int(b[5], 16))
+    if gap > 4 or (d.get('link') or {}).get('type') == 'wifi' or d.get('name') or d.get('host') or (d.get('mdns') or {}).get('name'): return False
+    return not d.get('ip4') or d.get('ip4') == n.get('ip4') or gap <= 2
 def roam_plan():
     """--roams (or the one move without it): [(mac, [(ago_s, from, to, band, sig_to, sig_from)])], the nodes by place
     (0 this router, 1 the first connected access point, 2 the second, -1 one removed since). Times are seconds before T0,
@@ -917,6 +984,10 @@ def caps_switches(s):
     if OPT.get('no-block'): c['block'] = {'ok': False, 'why': 'firewall_unsupported'}
     if OPT.get('no-capture'): c['capture'] = {'ok': False, 'why': 'tcpdump_missing'}
     if OPT.get('no-geo'): c['geo'] = {'ok': False, 'why': 'geo_db_missing'}
+    if OPT.get('no-hostapd'):   # a vendor driver: no retry counters, no connected-since; no BSSID or busy reading
+        c['wifi_retries'] = {'ok': False, 'why': 'not_reported'}; s['wifi_health'] = {'retry_hist': {}}
+        for d in s['devices']:
+            if d['link'].get('type') == 'wifi': d['link'].update(retry_pct=None, connected_s=None)
     if OPT.get('empty'): s['devices'] = []
 def state():
     t = time.time()
@@ -946,7 +1017,7 @@ def state():
         tot += base
         if k['type'] == 'wifi' and k.get('signal_dbm') is not None:
             d['sig_hist'] = [k['signal_dbm'] + rnd.randint(-4, 4) for _ in range(96)]
-            if not k.get('node'): k['connected_s'] = int(t - T0 + rnd.randint(300, 7000))
+            if not k.get('node') and not OPT.get('no-hostapd'): k['connected_s'] = int(t - T0 + rnd.randint(300, 7000))
         d['name'] = names.get(d['mac']); d['blocked'] = blocked.get(d['mac'], False)
         doms = DOMS.get(ip, []) if logging else []
         a = {}
@@ -1137,7 +1208,7 @@ class H(SimpleHTTPRequestHandler):
             doc = json.load(open(OPT['state'])) if OPT.get('state') else state()
             return self.j(200, doc | {'you': {'ip': '192.168.1.15', 'mac': '7e:29:99:fd:af:e5'}})
         if op == 'wifi': return self.j(200, wifi(op, {}))
-        if op == 'channels': return self.j(200, mock_channels.channels(OPT))   # dev/mock_channels.py
+        if op == 'channels': return self.j(200, mock_channels.channels(dict(OPT, own_nets=own_nets())))   # dev/mock_channels.py
         if op == 'history':   # the router reading old days back from a libSQL destination (sync/admin.lua)
             f = q.get('from', [''])[0]
             if not re.fullmatch(r'\d{4}-\d\d-\d\d', f): return self.j(400, {'error': 'from=YYYY-MM-DD'})

@@ -25,6 +25,11 @@
 #     on a LAN address, so no navigator.clipboard (taken away here, as 127.0.0.1 counts as secure).
 #     The whole command is copied from inside the modal dialog, the toast shows above it, focus
 #     comes back to Copy; when copying fails the command is selected for Ctrl+C.
+#   - A device on an access point, the same on every page (--ap-sibling --ap-quiet --ap-nearby --no-hostapd
+#     --you-on-ap): the box's second MAC folded in, a nameless box by its maker, an idle device with no address,
+#     the device page, Block, Home's Wi-Fi card and retries, the access point's radios, Channels (your access
+#     points apart, the devices that lose Wi-Fi), coverage measured by the access point; the suggestion by
+#     maker, the centred empty page, and the page following an add made in another tab.
 #     sh dev/test-browser.sh          (skipped when agent-browser is not installed)
 set -u
 cd "$(dirname "$0")/.." || exit 1
@@ -344,6 +349,47 @@ check "Copy that fails: the command is selected for Ctrl+C, and the toast says s
   "\"true,toast show bad,Couldn't copy it here. It is selected: press Ctrl+C (Cmd+C on a Mac).\""
 ab click '#addDlg [data-f="close"]' >/dev/null; ab wait 300 >/dev/null
 check "the dialog closed, the toast is back on the page" "$(js "[document.getElementById('addDlg').open, document.getElementById('toast').parentNode === document.body].join()")" '"false,true"'
+check "no page errors" "$(errs)" '"[]"'
+
+echo "test-browser: the same on every page for a device on an access point (--aps=3 --ubus --ap-sibling --ap-quiet --ap-nearby --no-hostapd --you-on-ap)"
+start --aps=3 --ubus --ap-sibling --ap-quiet --ap-nearby --no-hostapd --you-on-ap
+until_js "LK.D().devices.some(d => d.node) && !!document.querySelector('li[data-dev=\"9a:31:c2:5e:10:08\"]')" >/dev/null
+check "Devices: the first access point's second MAC is not a device; a nameless box is called by its maker; an idle one with no address is listed" \
+  "$(js "[!!document.querySelector('li[data-dev=\"02:5a:11:3c:00:20\"]'), LK.D().byMac['60:32:b1:70:93:89']._c.label, !!document.querySelector('li[data-dev=\"9a:31:c2:5e:10:07\"]'), LK.D().byMac['9a:31:c2:5e:10:08'].ip].join()")" '"false,TP-Link 70:93:89,true,"'
+js "document.querySelector('li[data-dev=\"9a:31:c2:5e:10:08\"]').click()" >/dev/null; ab wait 500 >/dev/null
+check "a device on an access point: named there twice at most (the line under its name, the path), no address shown as a dash" \
+  "$(js "[(document.querySelector('#detail .dhead').textContent.match(/Upstairs/g) || []).length, (document.querySelector('#detail .path').textContent.match(/Upstairs/g) || []).length, /—/.test(document.querySelector('#detail .path .hop').textContent)].join()")" '"1,1,true"'
+js "document.querySelector('#detail [data-act=\"block\"]').click()" >/dev/null; ab wait 300 >/dev/null
+check "Block on an access point's device: it stays on its Wi-Fi, what it has open may carry on" \
+  "$(js "document.getElementById('dlgB').textContent")" '"It stays on Upstairs’s Wi-Fi, and nothing new it opens reaches the internet until you unblock it. What it has open now may carry on for a while."'
+js "document.getElementById('dlgX').click()" >/dev/null; ab wait 200 >/dev/null
+js "document.querySelector('button[data-view=\"dash\"]').click()" >/dev/null; ab wait 900 >/dev/null
+check "Home: Wi-Fi health and signal count every Wi-Fi device in the home, the access points' too" \
+  "$(js "(() => { const D = LK.D(), w = D.devices.filter(d => d.link === 'wifi' && !d.held); return [document.querySelectorAll('#wSwarm .pt').length === w.filter(d => d.sig).length, w.some(d => d.node), document.getElementById('wChk').textContent.includes('of ' + w.length)].join() })()")" '"true,true,true"'
+check "Home: retries come from the access points when this router's driver has none" "$(js "document.querySelectorAll('#wRet i').length > 0")" true
+js "LK.ap.go('aps', '5ea1ab00')" >/dev/null; ab wait 900 >/dev/null
+check "an access point's page: its radios list their networks, its other MAC is shown, not listed as a device" \
+  "$(js "[[...document.querySelectorAll('#v-aps .apr .nets')].map(e => e.textContent.replace(/ ·.*/, '')).join('|'), /02:5a:11:3c:00:20/.test(document.querySelector('#v-aps .cconn').textContent)].join()")" '"Home, Home-guest|Home, Home-guest,true"'
+js "LK.ap.go('channels')" >/dev/null; until_js "!!document.querySelector('#chNets .grp')" >/dev/null
+check "Channels: your access point apart from the neighbours, not counted as a router nearby (5 GHz: Upstairs only)" \
+  "$(js "[document.querySelector('#chNets .grp').textContent, document.querySelector('#chNets .note').textContent].join()")" '"Your access points (1),10 routers nearby, loudest first"'
+js "document.querySelector('#chMine [data-chuse]:not([disabled]), #chMine [data-chrestore]:not([disabled])').click()" >/dev/null; ab wait 300 >/dev/null
+check "Channels: the devices that lose Wi-Fi are this router's own on that band" \
+  "$(js "(() => { const D = LK.D(), n = D.devices.filter(d => d.link === 'wifi' && !d.node && d.band === '5').length; return document.getElementById('dlgB').textContent.startsWith((n === 1 ? '1 device' : n + ' devices') + ' on 5 GHz') })()")" true
+js "document.getElementById('dlgX').click()" >/dev/null; ab wait 200 >/dev/null
+js "LK.ap.go('wifi')" >/dev/null; until_js "/measured by/.test(document.getElementById('wifiBody').textContent)" 40 >/dev/null
+check "Coverage by room: a phone on an access point is measured by that access point" "$(js "/measured by Upstairs, which updates every 10 seconds/.test(document.getElementById('wifiBody').textContent)")" true
+check "no page errors" "$(errs)" '"[]"'
+
+echo "test-browser: a nameless box suggested by its maker, its second MAC folded in once it is added (--ap-sibling)"
+start --ap-sibling
+js "LK.ap.go('aps')" >/dev/null; until_js "/TP-Link 70:93:89 at 192.168.1.250/.test((document.querySelector('#v-aps .sugg') || {}).textContent)" 60 >/dev/null
+check "suggested: the box, not its second MAC (that one has no web page)" "$(js "document.querySelector('#v-aps .sugg').textContent")" '"One is on your network already: TP-Link 70:93:89 at 192.168.1.250 looks like an access point. Add it"'
+check "the empty page is centred" "$(js "[getComputedStyle(document.querySelector('#v-aps .emp')).textAlign, getComputedStyle(document.querySelector('#v-aps .emp')).justifyItems].join()")" '"center,center"'
+js "fetch('api/x?op=ap_add', { method: 'POST', headers: { 'X-Lookout': '1', 'Content-Type': 'application/json' }, body: JSON.stringify({ name: 'Archer', addr: '192.168.1.250', mac: '60:32:b1:70:93:89' }) })" >/dev/null
+until_js "LK.D().aps.length === 1" 40 >/dev/null
+check "added from another tab: the page shows it without a reload; the second MAC leaves the device list" \
+  "$(js "[!document.querySelector('#v-aps .emp'), /Archer/.test(document.getElementById('apPage').textContent), !LK.D().byMac['60:32:b1:70:93:8a'], LK.D().aps[0].macs.join()].join()")" '"true,true,true,60:32:b1:70:93:8a"'
 check "no page errors" "$(errs)" '"[]"'
 
 echo "test-browser: $((n - bad)) of $n passed"

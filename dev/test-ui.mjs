@@ -4,7 +4,7 @@
 // schema 1 upgrade) plus its one insights loader. Each file runs in a node:vm context, as the plain
 // <script> it is in the page.
 //   node dev/test-ui.mjs          (dev/test.sh runs it when Node is installed)
-import { readFileSync } from "node:fs";
+import { readFileSync, readdirSync } from "node:fs";
 import vm from "node:vm";
 
 const ROOT = new URL("..", import.meta.url).pathname;
@@ -182,6 +182,12 @@ function callPage(routes) {
   check("kit: esc", K.esc(`<a href="x">'&'</a>`), "&lt;a href=&quot;x&quot;&gt;&#39;&amp;&#39;&lt;/a&gt;");
   check("kit: one glyph set", Object.keys(K.SI), ["ok", "slow", "drop", "off"]);
   ok("kit: sized glyph", K.si("ok", 14).includes('style="width:14px;height:14px"'));
+}
+
+/* ---------- every page script parses (a name declared twice stops the whole file) ---------- */
+for (const f of readdirSync(new URL("../router/www/", import.meta.url)).filter(f => f.endsWith(".js")).sort()) {
+  let err = ""; try { new vm.Script(read("router/www/" + f), { filename: f }); } catch (e) { err = e.message; }
+  check(`ui: ${f} parses`, err, "");
 }
 
 /* ---------- model.js: the golden state documents ---------- */
@@ -481,8 +487,50 @@ function callPage(routes) {
     check("ui: a hiccup on this router's side does not blame the access point", [M.apFeed(Y[1]).t, /last list is kept/.test(M.apFeed(Y[2]).t), /link unknown/.test(JSON.stringify(Y.map(M.apFeed)))], ["lookout couldn’t ask it this time. Its last list is kept.", true, false]);
     check("ui: Check waits for the round it asked for, not the last poll", [/n\.checked != null && n\.checked >= f\.asked/.test(apsj), /last_poll >= (f\.)?asked/.test(apsj)], [true, false]);
     check("ui: one banner for access points that stopped sharing, its Fix opens the Access points page", [/AP_BANNER = \['ap_down', 'ap_feed'\]/.test(app), /data-apgo="\$\{esc\(apFixId\(h\.id\)\)\}"/.test(app)], [true, true]);
-    check("ui: Home's Wi-Fi health and retries count this router's own devices", [/function drawWifi\(\) \{[^]*?const devs = ownWifi\(\)/.test(app), /function drawRetry\(\) \{[^]*?devs = ownWifi\(\)/.test(app)], [true, true]);
-    check("ui: blocking a device on an access point does not promise to kick it off Wi-Fi", /d\.node \? 'Nothing reaches the internet until you unblock it\. It stays on its access point\.'/.test(app), true);
+    check("ui: Home's Wi-Fi health, signal and retries count every Wi-Fi device in the home, each tip says which access point; the Radios cards stay this router's",
+      [/function drawWifi\(\) \{[^]*?const devs = homeWifi\(\)/.test(app), /function drawRetry\(\) \{[^]*?const devs = homeWifi\(\)/.test(app), /const homeWifi = \(\) => wifiDevs\(\)\.filter\(d => !d\.held\)/.test(app),
+       /function drawRetry\(\) \{[^]*?onWhere\(d\)/.test(app), /function drawRadioBands\(\) \{[^]*?devs = ownWifi\(\)/.test(app)], [true, true, true, true, true]);
+    check("ui: blocking a device on an access point does not promise to kick it off Wi-Fi or end what it has open",
+      [/d\.node \? `It stays on \$\{apName\(d\)\}/.test(app), /What it has open now may carry on for a while\./.test(app), /Nothing reaches the internet until you unblock it\. It stays on its access point\./.test(app)], [true, true, false]);
+    // Round E parity audit
+    {
+      const P = M.load({ schema: 2, ts: 10000, nodes: [{ id: "self", kind: "router", name: "Router", source: "self", state: "ok", self: true },
+        { id: "5ea1ab01", ap_id: "5ea1ab01", kind: "ap", name: "Upstairs", mac: "60:32:B1:70:93:89", ip4: "192.168.1.250", source: "manual", via: "ubus", state: "ok", macs: ["60:32:B1:70:93:8A", "nope"] }],
+        radios: [{ id: "5ea1ab01:phy1", node: "5ea1ab01", band: "5", channel: 44, bss: [{ ssid: "Home", bssid: "60:32:b1:70:93:c8" }, { ssid: "Guest", bssid: "62:32:b1:70:93:c9" }] }],
+        devices: [{ mac: "aa:bb:cc:00:00:01", link: { type: "wired", node: "5ea1ab01", port: "lan2" } }, { mac: "aa:bb:cc:00:00:02", link: { type: "wifi", band: "5", node: "5ea1ab01" } },
+          { mac: "aa:bb:cc:00:00:03", link: { type: "unknown", node: "5ea1ab01" } }] });
+      check("model: a wired device behind an access point's port carries the access point; an unknown link none; its other MACs are kept",
+        [P.devices.map(d => d.node), P.devices[0].port, P.nodes[1].macs], [["5ea1ab01", "5ea1ab01", null], "lan2", ["60:32:b1:70:93:8a"]]);
+      const Y = M.yourAps(P);
+      check("model: your own access points among nearby networks: a BSSID one reports, its guest network, its MAC give or take the first or last byte; a stranger is not",
+        ["60:32:b1:70:93:c8", "62:32:B1:70:93:C9", "60:32:b1:70:93:00", "62:32:b1:70:93:11", "60:32:b1:70:94:89", "02:5e:00:01:10:01", "junk"].map(b => M.yourAp(Y, b)),
+        ["Upstairs", "Upstairs", "Upstairs", "Upstairs", null, null, null]);
+      const box = { mac: "60:32:b1:70:93:89", ip: "192.168.1.250", link: "wired", apps: [], using: { apps: [] } };
+      check("model: a nameless TP-Link box on a cable with no traffic of its own is suggested; what its web page is decides it",
+        [M.apLooks(box), M.apLooks(box, "openwrt"), M.apLooks(box, "luci"), M.apLooks(box, "other"), M.apLooks(box, "none"), M.apLooks(box, "unknown")],
+        ["A TP-Link box on a cable that uses nothing on the internet itself", "It runs OpenWrt, on a TP-Link box", "It runs OpenWrt, on a TP-Link box", null, null, "A TP-Link box on a cable that uses nothing on the internet itself"]);
+      check("model: not by its maker alone: one with a name, on Wi-Fi (a smart plug), on an access point, using an app, another maker, yours",
+        [M.apLooks({ ...box, host: "Tapo-Plug" }), M.apLooks({ ...box, link: "wifi" }), M.apLooks({ ...box, link: "unknown", node: "5ea1ab01" }),
+         M.apLooks({ ...box, using: { apps: [["YouTube", 1, 0, 0]] } }), M.apLooks({ ...box, apps: [["YouTube", 3]] }), M.apLooks({ ...box, mac: "aa:bb:cc:00:00:01" }), M.apLooks({ ...box, me: true })],
+        [null, null, null, null, null, null, null]);
+      check("model: Add's Name hint is a room no access point on the list is called yet",
+        [M.apHint([]), M.apHint(["upstairs "]), M.apHint(["Upstairs", "Downstairs", "Living room", "Office", "Bedroom", "Kitchen", "Garage", "Garden"])], ["Upstairs", "Downstairs", "Room name"]);
+      const chs = read("router/www/channels.js"), wf = read("router/www/wifi.js"), apsJ = read("router/www/aps.js");
+      check("ui: Channels counts and warns about the devices on this router's own radio only, and keeps your access points apart from the neighbours",
+        [/const devCount = b => \{[^\n]*d\.link === 'wifi' && !d\.node && d\.band === b/.test(chs), /d\.me && d\.link === 'wifi' && !d\.node && d\.band === b/.test(chs),
+         /hit = N\.filter/.test(chs) && /N = nbs\(R\)/.test(chs), /Your access points \(\$\{Y\.length\}\)/.test(chs), /uses'\} \$\{c\.cs\.length > 1 \? 'these channels' : 'this channel'\} too/.test(chs)], [true, true, true, true, true]);
+      check("ui: a device with no name is called by its maker (TP-Link 70:93:89), never 'Device' when the maker is known",
+        [/\$\{MAKER\[OUI\[\(d\.mac \|\| ''\)\.slice\(0, 8\)\]\] \|\| 'Device'\} \$\{d\.mac\.slice\(-8\)\}/.test(app), /tplink: 'TP-Link'/.test(app)], [true, true]);
+      check("ui: the device page names its access point twice at most (the line under the name, the path), a wired one behind it as on it, cable port lan2",
+        [/<span>Access point<b>/.test(app), /wired && d\.node \? hop\(svgI\('ap'\), esc\(apName\(d\)\), d\.port \? `Cable, port \$\{esc\(d\.port\)\}`/.test(app), /`Wired\$\{d\.node \? `, on \$\{apName\(d\)\}` : ''\}/.test(app)], [false, true, true]);
+      check("ui: the Wi-Fi page measures from the access point a device is on and saves which one", [/W\.meas\.node = s\.node \|\| null/.test(wf), /\.\.\.\(m\.node \? \{ node: m\.node \} : \{\}\)/.test(wf), /measured by \$\{esc\(apNm\(sta\.node\)\)\}/.test(wf)], [true, true, true]);
+      check("ui: an access point's Activity lists joins, leaves and drop-outs whose Logs line names it; its radios list their networks; Add's name hint avoids names in use",
+        [/e\.kind === 'leave' && \(n\.self \?/.test(apsJ), /dropped off for \$\{dr\[1\]\}, then came back/.test(apsJ), /e\.kind === 'join' && !n\.self && here\.test\(e\.text\)/.test(apsJ),
+         /<p class="nets">/.test(apsJ), /placeholder="\$\{esc\(PM\.apHint\(named\(\)\.map\(n => n\.name\)\)\)\}"/.test(apsJ), /placeholder="Upstairs"/.test(apsJ)], [true, true, true, true, true, false]);
+      check("ui: a text selection left in the page holds it still for 15 s at most, and not past the tab coming back",
+        [/Date\.now\(\) - selAt < SEL_HOLD\)\) render\(\)/.test(app), /addEventListener\('visibilitychange', \(\) => \{ selAt = 0;/.test(app), /addEventListener\('selectionchange', \(\) => \{ selAt = Date\.now\(\); \}\)/.test(app)], [true, true, true]);
+      check("ui: a box only its maker suggests is asked what its web page is, once, one at a time", [/if \(PM\.apOui\(x\) && x\.ip && !WEB\.has\(x\.mac\)\) runsOf\(x\)/.test(apsJ), /PM\.apLooks\(x, WEB\.get\(x\.mac\)\)/.test(apsJ)], [true, true]);
+    }
     check("ui: the Wi-Fi page's access point card shows radios, the table the devices", [/class="apd"/.test(app), /<div class="grp">/.test(app)], [false, true]);
     check("ui: Topology draws every access point in one group, devices under each", [/groups\.splice\(/.test(app), /const apTree = /.test(app)], [false, true]);
     // Round E review: lookout on the access point (via lookout)
