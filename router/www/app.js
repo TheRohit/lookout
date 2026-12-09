@@ -51,13 +51,17 @@ const widths = b => b === '2.4' ? [20, 40] : b === '6' ? [20, 40, 80, 160, 320] 
 const CONN = { '5': '5 GHz', '2.4': '2.4 GHz', '6': '6 GHz', wired: 'Wired', up: 'On the main router', unknown: 'Other' };
 const connOf = d => away(d) ? 'up' : d.link === 'wifi' ? d.band || 'unknown' : d.link;
 const connName = k => k === 'up' ? AWAY() : CONN[k];
-const linkTxt = d => away(d) ? AWAY() : d.link === 'wifi' ? `${d.node ? apName(d) + ', ' : ''}${d.held ? 'link unknown' : `${d.band} GHz${d.sig ? `, ${d.sig} dBm` : ''}`}` : d.link === 'wired' ? `Wired${d.port ? `, port ${d.port}` : ''}` : 'Connection type not known';
+const linkTxt = d => away(d) ? AWAY() : d.link === 'wifi' ? `${d.node ? apName(d) + ', ' : ''}${d.held ? 'link unknown' : `${d.band} GHz${d.sig ? `, ${d.sig} dBm` : ''}`}` : d.link === 'wired' ? `Wired${d.node ? `, on ${apName(d)}` : ''}${d.port ? `, port ${d.port}` : ''}` : 'Connection type not known';
 const wifiDevs = () => D.devices.filter(d => d.link === 'wifi');
 /* Access points that share their devices (nodes[] source ubus): a Wi-Fi device on one carries its id (d.node; null: on
    this box). Their radios are D.apRadios. ownWifi: the devices on this box's own radios. */
 const apOf = d => d && d.node ? D.nodeById[d.node] || null : null;
 const apName = d => (apOf(d) || {}).name || 'Access point';
 const ownWifi = () => wifiDevs().filter(d => !d.node);
+// every Wi-Fi device in the home with a reading: this box's and the access points' (a held one's link is not known now)
+const homeWifi = () => wifiDevs().filter(d => !d.held);
+// where a device's signal is measured, for a tip: "on Upstairs" (nothing for this box's own when no access point shares)
+const onWhere = d => d.node ? `on ${apName(d)}` : liveAps().length ? `on the ${BOX()}` : '';
 const feedAps = () => D.aps.filter(PM.apShares);
 // the ones with something to show: devices or radios (an access point that never answered has neither)
 const liveAps = () => feedAps().filter(n => D.devices.some(d => d.node === PM.nodeKey(n)) || D.apRadios.some(r => r.node === PM.nodeKey(n)));
@@ -115,6 +119,7 @@ const ispGlyph = (s, inSvg) => { const k = ispKey(), a = k && APPS[k];
 
 /* ---------- device identity ---------- */
 const OUI = { '38:9b:73': 'tcl', 'd8:d6:68': 'tuya', '60:32:b1': 'tplink', '3c:f7:5d': 'airtel' };
+const MAKER = { tcl: 'TCL', tuya: 'Tuya', tplink: 'TP-Link' };   // a device with no name is called by its maker
 // hostnames read better with spaces: MacBookPro -> MacBook Pro, Family-room-TV -> Family room TV
 const prettyHost = h => h ? h.replace(/^(MacBook)(Pro|Air)/i, '$1 $2').replace(/^(iPhone|iPad|iMac)(?=[A-Z0-9])/, '$1 ').replace(/[-_]+/g, ' ').trim() : h;
 // what a device says about itself over mDNS (name, model, services) beats any guess
@@ -171,7 +176,7 @@ function classify(d) {
   }
   const mk = mdKind(d.mdns);
   if (mk) { if (mk.ic) ic = mk.ic; if (mk.brand) brand = mk.brand; kind = mk.kind; guess = false; }
-  const label = d.name || (d.mdns && d.mdns.name) || prettyHost(d.host) || (byDom ? kind : null) || (guess ? kind.replace('Likely ', '').replace(/^an? /, '').replace(/^./, c => c.toUpperCase()) : null) || `Device ${d.mac.slice(-8)}`;
+  const label = d.name || (d.mdns && d.mdns.name) || prettyHost(d.host) || (byDom ? kind : null) || (guess ? kind.replace('Likely ', '').replace(/^an? /, '').replace(/^./, c => c.toUpperCase()) : null) || `${MAKER[OUI[(d.mac || '').slice(0, 8)]] || 'Device'} ${d.mac.slice(-8)}`;
   return { ic, brand, kind, label, guess };
 }
 const devIcon = (d, s = 20) => d._c.brand && BRAND[d._c.brand] ? brandSvg(d._c.brand, s) : svgI(d._c.ic, s);
@@ -254,13 +259,16 @@ if (luciCode) {
     () => showKey('The sign-in link from LuCI has expired. Open lookout from LuCI again, or enter the key.'));
 }
 
+const SEL_HOLD = 15000; let selAt = 0;   // when the text selection last changed
 const setLive = (bad, txt) => { const l = $('live'); if (l.dataset.s === txt) return; l.dataset.s = txt; l.className = 'pill' + (bad ? ' bad' : ''); l.innerHTML = '<span class="d"></span>' + txt; };
 async function poll() {
   if (busy) return; busy = true;
   try {
     D = window.LOOKOUT_MODEL.load(await call('x', 'state')); failCount = 0; apNote(D.ap); prep();
-    const s = getSelection(); // don't wipe text the user is selecting to copy
-    if (!(s && !s.isCollapsed && $('main').contains(s.anchorNode))) render();
+    // don't wipe text the user is selecting to copy; a selection left behind (15 s untouched, or the tab
+    // just came back) no longer holds the page still, or it would never update again
+    const s = getSelection();
+    if (!(s && !s.isCollapsed && $('main').contains(s.anchorNode) && Date.now() - selAt < SEL_HOLD)) render();
     setLive(false, 'Live');
   } catch (f) {
     if (f.kind !== 'auth' && ++failCount > 1) setLive(true, f.code === 'collector not running' ? 'lookout stopped' : 'Reconnecting');
@@ -268,7 +276,8 @@ async function poll() {
   busy = false;
 }
 setInterval(() => { if (!document.hidden && $('keybox').hidden) poll(); }, 2000);
-document.addEventListener('visibilitychange', () => { if (!document.hidden && $('keybox').hidden) poll(); });
+document.addEventListener('visibilitychange', () => { selAt = 0; if (!document.hidden && $('keybox').hidden) poll(); });
+document.addEventListener('selectionchange', () => { selAt = Date.now(); });
 
 const byTraffic = (a, b) => ((b._s ?? b._t) - (a._s ?? a._t)) || a._c.label.localeCompare(b._c.label) || a.mac.localeCompare(b.mac);
 // the device list is ordered by traffic, but holds its order while someone is using it so rows don't jump
@@ -578,17 +587,17 @@ function drawWho() {
 
 /* 4. Wi-Fi: retries per device, four health checks, every device along the signal axis */
 function drawWifi() {
-  if (offCard('cardW', 'Wi-Fi', D.has('wifi') ? '' : D.why('wifi'))) return;
-  const devs = ownWifi(), q = D.dns.today, n = devs.length, pct = (a, b) => b ? a / b * 100 : 100, asked = q.forwarded + q.cached;
-  const good = devs.filter(d => d.sig > -70).length, fast = devs.filter(d => (d.tx_bps || 0) >= 1e8).length, ipok = devs.filter(d => d.ip).length, weak = devs.filter(d => d.sig != null && d.sig <= -70).length;
+  if (offCard('cardW', 'Wi-Fi', wifiAny() ? '' : D.why('wifi'))) return;
+  const devs = homeWifi(), far1 = devs.some(d => d.node) ? 'Weak signal' : `Far from the ${BOX()}`, q = D.dns.today, n = devs.length, pct = (a, b) => b ? a / b * 100 : 100, asked = q.forwarded + q.cached;
+  const good = devs.filter(d => d.sig > -70).length, fast = devs.filter(d => (d.tx_bps || 0) >= 1e8).length, ipok = devs.filter(d => d.ip || d.node).length, weak = devs.filter(d => d.sig != null && d.sig <= -70).length;
   const dnsok = D.has('dns') && asked ? pct(asked - q.failed, asked) : 100;
   const chk = [['Good signal', pct(good, n), `${good} of ${n}`, 'Stronger than −70 dBm'], ['Fast link', pct(fast, n), `${fast} of ${n}`, 'Linked at 100 Mbps or more']].concat(D.ap ? [] : [['Has IP', pct(ipok, n), `${ipok} of ${n}`, 'Got an address from the router'], ['DNS answered', dnsok, !D.has('dns') ? '—' : (dnsok >= 99.95 ? '100' : dnsok.toFixed(1)) + '%', D.has('dns') ? `${q.failed} of ${asked.toLocaleString()} lookups went unanswered` : esc(D.why('dns')).replace(/\.$/, '')]]);
   const all = Math.round(chk.reduce((s, c) => s + c[1], 0) / chk.length), g = v => v >= 90 ? 'ok' : v >= 50 ? 'slow' : 'drop';   // amber for partial, red only when under half
   const none = n === 0;   // nothing on Wi-Fi: no score, no ticks (0 of 0 is not "every device is fine")
   put('wBig', none ? '—<span class="sr"> No Wi-Fi health score</span>' : `${all}%<span class="sr"> Wi-Fi health</span>`);
-  put('wSub', none ? '<span>Scored once a device is on Wi-Fi.</span>' : `<span class="itx">${weak ? `${gl('slow')}<span>${weak} ${weak > 1 ? 'devices are' : 'device is'} far from the ${BOX()} (−70 dBm or weaker).</span>` : `${gl('ok')}<span>Every device has a good signal.</span>`}</span>`);   // .itx: wrapped lines start under the text, not under the icon
+  put('wSub', none ? '<span>Scored once a device is on Wi-Fi.</span>' : `<span class="itx">${weak ? `${gl('slow')}<span>${weak} ${weak > 1 ? 'devices have' : 'device has'} a weak signal (−70 dBm or weaker)${devs.some(d => d.node) ? '' : `, far from the ${BOX()}`}.</span>` : `${gl('ok')}<span>Every device has a good signal.</span>`}</span>`);   // .itx: wrapped lines start under the text, not under the icon
   $('wBig').dataset.tip = `Wi-Fi health: the average of the ${chk.length === 2 ? 'two' : 'four'} checks below.`; $('wBig').tabIndex = 0;
-  $('wChk').classList.toggle('two', chk.length === 2); $('wFar').textContent = `Far from the ${BOX()}`;
+  $('wChk').classList.toggle('two', chk.length === 2); $('wFar').textContent = far1;
   put('wChk', chk
     .map(([k, v, t, tip]) => none && k !== 'DNS answered' ? `<div tabindex="0" data-tip="${k}: ${tip}."><div class="k"><span>${k}</span></div><div class="bar"></div><div class="v dim">—</div></div>`
       : `<div tabindex="0" data-tip="${k}: ${Math.round(v)}%. ${tip}."><div class="k"><span>${k}</span></div><div class="bar"><b style="width:${v}%;background:var(--${g(v)})"></b></div><div class="v">${SI(g(v))}<span class="sr">${SW[g(v)]}: </span>${t}</div></div>`).join(''));
@@ -598,21 +607,22 @@ function drawWifi() {
   const pts = devs.filter(d => d.sig).sort((a, b) => a.sig - b.sig || a.mac.localeCompare(b.mac)).map(d => { const x = px(d.sig); let l = 0; while (end[l] != null && x - end[l] < GAP) l++; end[l] = x; return { d, x, l }; });
   const lanes = Math.max(1, end.length), hgt = lanes * GAP + 40;
   const ph = `${TW}|` + pts.map(({ d, x, l }) => { const far = d.sig <= -70, lb = esc(d._c.label);
-    return `<button class="pt${d.band === '2.4' ? ' b24' : ''}${far ? ' weak' : ''}${d.me ? ' me' : ''}" style="left:${x.toFixed(1)}px;bottom:${8 + l * GAP}px" data-dev="${esc(d.mac)}" data-tip="${esc(`<b>${lb}</b>${d.me ? ' (you)' : ''}<br>${d.sig} dBm, ${d.band} GHz${far ? `<br>Far from the ${BOX()}` : ''}`)}" aria-label="${lb}, ${d.sig} dBm, ${d.band} GHz${far ? `, far from the ${BOX()}` : ''}">${devIcon(d, 14)}</button>`; }).join('');
+    return `<button class="pt${d.band === '2.4' ? ' b24' : ''}${far ? ' weak' : ''}${d.me ? ' me' : ''}" style="left:${x.toFixed(1)}px;bottom:${8 + l * GAP}px" data-dev="${esc(d.mac)}" data-tip="${esc(`<b>${lb}</b>${d.me ? ' (you)' : ''}<br>${d.sig} dBm, ${d.band} GHz${onWhere(d) ? ' ' + esc(onWhere(d)) : ''}${far ? `<br>${far1}` : ''}`)}" aria-label="${lb}, ${d.sig} dBm, ${d.band} GHz${onWhere(d) ? ' ' + esc(onWhere(d)) : ''}${far ? `, ${far1.toLowerCase()}` : ''}">${devIcon(d, 14)}</button>`; }).join('');
   if (tr.__h !== ph) { tr.__h = ph; tr.querySelectorAll('.pt').forEach(x => x.remove()); tr.insertAdjacentHTML('beforeend', ph.slice(ph.indexOf('|') + 1));
     tr.style.minHeight = hgt + 'px'; tr.querySelector('.far').style.width = px(-70) + 'px';
     $('wTicks').innerHTML = [-90, -80, -70, -60, -50, -40, -30].map(s => `<span class="${s === -70 ? 'cur' : ''}" style="left:${px(s)}px">${s === -90 ? 'Weaker' : s === -30 ? 'Stronger' : String(s).replace('-', '−')}</span>`).join(''); }
 }
 function drawRetry() {
   // one row per band on a shared scale; one dot per device, so one device still reads as a position on the scale
-  if (!D.has('wifi')) return;
-  if (!D.has('wifi_retries')) { put('wRet', ''); return put('wRetN', esc(D.why('wifi_retries'))); }
-  const TH = [0, 5, 10, 15, 20, 25, 35], LB = ['0%', '5%', '10%', '15%', '20%', '25%', '35%+'], devs = ownWifi();
-  put('wRet', '<span></span>' + LB.map(l => `<span class="h">${l}</span>`).join('') + D.radios.map(x => { const b = x.band, ds = devs.filter(d => d.band === b);
+  if (!wifiAny()) return;
+  const devs = homeWifi().filter(d => d.node ? d.retry != null : D.has('wifi_retries')), bands = BANDS.filter(b => D.radios.concat(D.apRadios).some(x => x.band === b));
+  if (!D.has('wifi_retries') && !devs.length) { put('wRet', ''); return put('wRetN', esc(D.why('wifi_retries'))); }
+  const TH = [0, 5, 10, 15, 20, 25, 35], LB = ['0%', '5%', '10%', '15%', '20%', '25%', '35%+'];
+  put('wRet', '<span></span>' + LB.map(l => `<span class="h">${l}</span>`).join('') + bands.map(b => { const ds = devs.filter(d => d.band === b);
     return `<span class="bn">${b} GHz</span>` + TH.map((t, i) => { const a = ds.filter(d => (d.retry || 0) >= t && (i === 6 || (d.retry || 0) < TH[i + 1])), cls = i >= 5 ? ' d' : i >= 2 ? ' s' : '', show = a.slice(0, a.length > 8 ? 7 : 8);
-      return `<span class="c${a.length ? ' on' : ''}${cls}" role="img" aria-label="${b} GHz, ${LB[i]} retries: ${plural(a.length, 'device')}">${show.map(d => `<i tabindex="0" data-tip="${esc(`<b>${esc(d._c.label)}</b><br>${(d.retry || 0).toFixed(1)}% of packets resent, ${b} GHz`)}"></i>`).join('')}${a.length > show.length ? `<span style="font-size:8px">+${a.length - show.length}</span>` : ''}</span>`; }).join(''); }).join(''));
+      return `<span class="c${a.length ? ' on' : ''}${cls}" role="img" aria-label="${b} GHz, ${LB[i]} retries: ${plural(a.length, 'device')}">${show.map(d => `<i tabindex="0" data-tip="${esc(`<b>${esc(d._c.label)}</b><br>${(d.retry || 0).toFixed(1)}% of packets resent, ${b} GHz${onWhere(d) ? ' ' + esc(onWhere(d)) : ''}`)}"></i>`).join('')}${a.length > show.length ? `<span style="font-size:8px">+${a.length - show.length}</span>` : ''}</span>`; }).join(''); }).join(''));
   const bad = devs.filter(d => (d.retry || 0) >= 10).sort((a, b) => b.retry - a.retry), low = devs.filter(d => (d.retry || 0) < 5).length;
-  put('wRetN', !devs.length ? 'Nothing is connected over Wi-Fi.' : bad.length ? `${esc(bad[0]._c.label)} resends ${Math.round(bad[0].retry)}% of its packets on ${bad[0].band} GHz${bad.length > 1 ? `, and ${plural(bad.length - 1, 'other')} 10% or more` : ''}. ${low} of ${devs.length} stay under 5%.` : `${low} of ${devs.length} devices resend under 5% of packets.`);
+  put('wRetN', !devs.length ? 'Nothing is connected over Wi-Fi.' : bad.length ? `${esc(bad[0]._c.label)} resends ${Math.round(bad[0].retry)}% of its packets on ${bad[0].band} GHz${bad[0].node ? ` (${esc(apName(bad[0]))})` : ''}${bad.length > 1 ? `, and ${plural(bad.length - 1, 'other')} 10% or more` : ''}. ${low} of ${devs.length} stay under 5%.` : `${low} of ${devs.length} devices resend under 5% of packets.`);
 }
 
 /* 5. router health, ad blocker */
@@ -877,13 +887,14 @@ function drawDetail() {
   const up = away(d), U = D.uplink || {}, bare = up && d.down_bps == null;   // bare: nothing about it is measured here
   const when = d.offline ? (d.last_seen ? 'Last seen ' + ago(d.last_seen) : 'Offline') : d.connected_s ? 'Connected ' + dur(d.connected_s) : d.first_seen ? 'First seen ' + ago(d.first_seen) : '';
   const stats = up ? `<span>Connected to<b>${onMain(d) ? 'Main router' : 'Not known'}</b></span>${bare && d.first_seen ? `<span>First seen<b>${ago(d.first_seen)}</b></span>` : ''}`
-    : wifi ? `${d.node ? `<span>Access point<b>${esc(apName(d))}</b></span>` : ''}<span>Signal<b class="${d.sig <= -70 ? 'yellow' : ''}">${d.sig ? d.sig + ' dBm' : '—'}</b></span><span>Link<b>${d.held ? 'Unknown' : d.tx_bps ? Math.round(d.tx_bps / 1e6) + ' Mbps' : '—'}</b></span>`
+    : wifi ? `<span>Signal<b class="${d.sig <= -70 ? 'yellow' : ''}">${d.sig ? d.sig + ' dBm' : '—'}</b></span><span>Link<b>${d.held ? 'Unknown' : d.tx_bps ? Math.round(d.tx_bps / 1e6) + ' Mbps' : '—'}</b></span>`
     : wired ? `<span>Port<b>${esc(d.port || '—')}</b></span><span>Link<b>${d.speed_mbps ? d.speed_mbps + ' Mbps' : '—'}</b></span>`
     : `<span>Connection<b>${d.offline ? '—' : 'Not known'}</b></span><span>Link<b>—</b></span>`;
   const via = d.offline ? hop(svgI('radio'), 'Network', 'Not connected')
     : up ? ''
     : wifi && d.node ? hop(svgI('ap'), esc(apName(d)), d.held ? `Link unknown${apn && apn.last_ok ? `: it last answered ${ago(apn.last_ok)}` : ''}` : `${d.band} GHz, ch. ${esc(d.channel || r.channel || '—')}${r.width_mhz ? `, ${esc(r.width_mhz)} MHz` : ''}`)
     : wifi ? hop(svgI('radio'), `${d.band} GHz radio`, `Ch. ${esc(d.channel || r.channel || '—')}, ${esc(r.width_mhz || '—')} MHz`)
+    : wired && d.node ? hop(svgI('ap'), esc(apName(d)), d.port ? `Cable, port ${esc(d.port)}` : 'Cable')
     : wired ? hop(svgI('eth'), 'Wired', d.port ? `Port ${esc(d.port)}` : 'Connected by cable')
     : hop(svgI('unknown'), 'Local network', D.has('wifi') ? 'Wi-Fi or cable, not known' : esc(D.why('wifi')));
   const wire1 = wifi && d.tx_bps && !d.held ? Math.round(d.tx_bps / 1e6) + ' Mbps' : wired && d.speed_mbps ? d.speed_mbps + ' Mbps' : '';
@@ -1654,7 +1665,7 @@ async function act(kind) {
     } else if ((kind === 'block' && !D.has('block')) || (kind === 'capture' && !D.has('capture'))) {
       return toast(D.why(kind), 'bad');
     } else if (kind === 'block' || kind === 'unblock') {
-      if (kind === 'block' && !await ask({ title: `Block internet for ${d._c.label}?`, body: d.node ? 'Nothing reaches the internet until you unblock it. It stays on its access point.' : 'It gets kicked off Wi-Fi and can reconnect, but nothing reaches the internet until you unblock it.', ok: 'Block', danger: true })) return back(kind);
+      if (kind === 'block' && !await ask({ title: `Block internet for ${d._c.label}?`, body: d.node ? `It stays on ${apName(d)}${d.link === 'wifi' ? '’s Wi-Fi' : ''}, and nothing new it opens reaches the internet until you unblock it. What it has open now may carry on for a while.` : 'It gets kicked off Wi-Fi and can reconnect, but nothing reaches the internet until you unblock it.', ok: 'Block', danger: true })) return back(kind);
       await call('x', kind, { mac }); (D.byMac[mac] || d).blocked = kind === 'block'; toast(`${d._c.label} ${kind}ed`);
     } else if (kind === 'capture') {
       // no IPv4 address: a router that reads every network captures by MAC; an access point and

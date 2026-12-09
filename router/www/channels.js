@@ -57,24 +57,27 @@ function routers(R) {
   const out = [];
   arr(R.nets).forEach(n => { const k = `${n.ch}|${n.width_mhz}|${n.signal_dbm}|${mid(n.bssid || '')}`, r = out.find(x => x.k === k);
     if (r) { r.names.push(n.ssid || ''); return; } out.push(Object.assign({ k, names: [n.ssid || ''] }, n)); });
-  out.forEach(r => { const named = r.names.filter(Boolean); r.name = named[0] || ''; r.extra = r.names.length - (named.length ? 1 : 0); });
+  // (your own access points, by a BSSID they report or their MAC: yours, not neighbours)
+  const PM = window.LOOKOUT_MODEL, Y = PM.yourAps(L.D());
+  out.forEach(r => { const named = r.names.filter(Boolean); r.name = named[0] || ''; r.extra = r.names.length - (named.length ? 1 : 0); r.yours = PM.yourAp(Y, r.bssid); });
   return out;
 }
+const nbs = R => routers(R).filter(r => !r.yours), yoursOf = R => routers(R).filter(r => r.yours);
 const allowed = R => arr(R.allowed).map(a => +a.ch);
 const busyOf = (R, c) => { const v = obj(R.busy)[String(c)]; return v == null ? null : +v; };
 
 /* the choices the router may use: on 5 GHz each 80 and 160 MHz block it is allowed all of, on 2.4 GHz
    channels 1, 6 and 11 (the three that do not overlap) */
 function choices(R) {
-  const b = R.band, al = allowed(R), N = routers(R), set = +R.width_set_mhz || +R.width_mhz;
+  const b = R.band, al = allowed(R), N = nbs(R), Y = yoursOf(R), set = +R.width_set_mhz || +R.width_mhz;
   let C0 = [];
   if (b === '5') G5.forEach(g => [160, 80].forEach(w => { for (let i = 0; i + w / 20 <= g.length; i += w / 20) C0.push([g[i], w]); }));
   else C0 = [[1, 20], [6, 20], [11, 20]];
   return C0.filter(([ch, w]) => chans(b, ch, w).every(c => al.includes(c))).map(([ch, w]) => {
-    const cs = chans(b, ch, w), rg = range(b, ch, w), hit = N.filter(r => crosses(rg, range(b, r.ch, r.width_mhz, r.below)));
+    const cs = chans(b, ch, w), rg = range(b, ch, w), hit = N.filter(r => crosses(rg, range(b, r.ch, r.width_mhz, r.below))), aps = Y.filter(r => crosses(rg, range(b, r.ch, r.width_mhz, r.below)));
     const bs = cs.map(c => busyOf(R, c)).filter(v => v != null);
     const mine = chans(b, +R.channel, +R.width_mhz);
-    return { ch, w, cs, busy: bs.length ? Math.max(...bs) : null, hit, loud: hit.length ? Math.max(...hit.map(r => r.signal_dbm)) : null,
+    return { ch, w, cs, busy: bs.length ? Math.max(...bs) : null, hit, aps, loud: hit.length ? Math.max(...hit.map(r => r.signal_dbm)) : null,
       dfs: isDfs(b, cs), now: w === +R.width_mhz && cs[0] === mine[0], set: cs.includes(+R.channel) && w === set && set !== +R.width_mhz };
   });
 }
@@ -95,11 +98,12 @@ function verdict(R) {
   const best = ok.slice().sort((x, y) => x.busy - y.busy || x.hit.length - y.hit.length)[0], move = cur && best.busy <= cur.busy - 10;
   return { cs: all, best: move ? best : cur || best, cur, stay: !move };
 }
-const devCount = b => { const D = L.D(); return D ? arr(D.devices).filter(d => d.link === 'wifi' && d.band === b).length : 0; };
+// the devices on this box's own radio of that band (an access point's devices stay on when this one changes channel)
+const devCount = b => { const D = L.D(); return D ? arr(D.devices).filter(d => d.link === 'wifi' && !d.node && d.band === b).length : 0; };
 
 /* ---------- spectrum ---------- */
 function drawSpec(R) {
-  const b = R.band, N = routers(R).sort((x, y) => x.signal_dbm - y.signal_dbm), al = allowed(R), bc = b === '5' ? 'var(--cat-1)' : 'var(--cat-2)';
+  const b = R.band, N = nbs(R).sort((x, y) => x.signal_dbm - y.signal_dbm), YA = yoursOf(R), al = allowed(R), bc = b === '5' ? 'var(--cat-1)' : 'var(--cat-2)';
   const width = +R.width_mhz || 20, set = +R.width_set_mhz || width, ch = +R.channel;
   // axis: the channels this router may use plus any channel a neighbour sits on, a gap between groups; 2.4 GHz runs 1 to 13
   let ax;
@@ -121,7 +125,9 @@ function drawSpec(R) {
     ${set > width && want.length ? col(want, 'set') : ''}
     ${[-50, -60, -70, -80, -90].map(v => `<line class="gl" x1="0" x2="100" y1="${Y(v)}" y2="${Y(v)}"/>`).join('')}
     ${N.filter(r => r.signal_dbm != null).map(r => { const cs = chans(b, r.ch, r.width_mhz, r.below).filter(c => ax.includes(c)); if (!cs.length) return '';
-      const [x0, x1] = xs(cs, b === '2.4'); return shape(x0, x1, r.signal_dbm, 'nb' + (C.hi === r.k ? ' hi' : '')); }).join('')}</svg>`;
+      const [x0, x1] = xs(cs, b === '2.4'); return shape(x0, x1, r.signal_dbm, 'nb' + (C.hi === r.k ? ' hi' : '')); }).join('')}
+    ${YA.filter(r => r.signal_dbm != null).map(r => { const cs = chans(b, r.ch, r.width_mhz, r.below).filter(c => ax.includes(c)); if (!cs.length) return '';
+      const [x0, x1] = xs(cs, b === '2.4'); return shape(x0, x1, r.signal_dbm, 'yap' + (C.hi === r.k ? ' hi' : '')); }).join('')}</svg>`;
   // labels above the plot: yours, and the radar span; a second line when they would collide
   const myX = mine.length ? (X(mine[0]) + X(mine[mine.length - 1])) / 2 : null, rdX = dfsAx.length ? (X(dfsAx[0]) + X(dfsAx[dfsAx.length - 1])) / 2 : null;
   const clash = rdX != null && myX != null && Math.abs(rdX - myX) < 22;
@@ -134,7 +140,8 @@ function drawSpec(R) {
   put('chSpec', `<div class="th" style="--bc:${bc}"><h2>${b} GHz channels nearby</h2>
       <span class="note">${N.length ? `${plural(N.length, 'router')} nearby${when ? `, ${when}` : ''}` : when ? when[0].toUpperCase() + when.slice(1) : ''}</span>
       <div class="r"><span class="legend">${set > width ? `<span class="lg"><i class="sw2" style="outline:1.5px dashed var(--bc); outline-offset:-1.5px"></i>Set to ${set} MHz</span>` : ''}
-        ${N.length ? `<span class="lg"><i class="sw2" style="background:color-mix(in srgb, var(--t3) 20%, transparent); box-shadow:inset 0 0 0 1px var(--t3)"></i>Neighbours</span>` : ''}</span></div></div>
+        ${N.length ? `<span class="lg"><i class="sw2" style="background:color-mix(in srgb, var(--t3) 20%, transparent); box-shadow:inset 0 0 0 1px var(--t3)"></i>Neighbours</span>` : ''}
+        ${YA.length ? `<span class="lg"><i class="sw2" style="outline:1.5px dashed var(--bc); outline-offset:-1.5px"></i>Your access points</span>` : ''}</span></div></div>
     <div class="spx" style="--bc:${bc}" role="img" aria-label="${esc(`${plural(N.length, 'neighbour router')} on ${b} GHz${loud ? `, loudest ${dbm(loud.signal_dbm)} dBm on channel ${loud.ch}` : ''}. Your Wi-Fi uses channel ${ch} at ${width} MHz.`)}">
       <div class="cap">Signal at your ${L.box()}, dBm. Higher is louder.</div>
       ${tops}
@@ -197,6 +204,7 @@ function drawMine(R) {
   else if (V.stay && cur) { vh = `Stay on ${label(b, cur, 1)}`; vp = b === '5' ? `It is busy ${cur.busy}% of the time, and no choice is clearly quieter.` : `No channel is clearly better than ${ch}. ${rated.length === V.cs.length ? 'All three are' : 'They are'} busy about ${Math.round(rated.reduce((s, c) => s + c.busy, 0) / rated.length / 5) * 5}% of the time.`; }
   else { vh = b === '5' ? `Move to ${label(b, best)}` : `Channel ${best.ch} is quieter than ${ch}`; vp = b === '5' && ev.length >= 3 ? `Radar pushed this radio off ${set} MHz ${ev.length} times in the last 7 days. ${best.cs[0]}–${best.cs[best.cs.length - 1]} is never shared with radar.` : cur ? `Busy ${best.busy}% of the time against ${cur.busy}% now.` : `Busy ${best.busy}% of the time.`; }
   const why = c => [c.hit.length ? `${plural(c.hit.length, 'router')} overlap, loudest ${dbm(c.loud)} dBm.` : 'No other routers overlap.',
+    c.aps.length ? `Your access point${c.aps.length > 1 ? 's' : ''} ${[...new Set(c.aps.map(r => r.yours))].join(' and ')} ${c.aps.length > 1 ? 'use' : 'uses'} ${c.cs.length > 1 ? 'these channels' : 'this channel'} too.` : '',
     c.dfs ? `Shared with radar: a minute of listening before use, and radar can ${c.w > 80 ? 'force it back to 80 MHz' : 'force the radio off these channels'}.` : '',
     b === '5' && !c.dfs ? (V.cs.some(o => o.w > c.w && c.cs.every(x => o.cs.includes(x))) ? 'Never shared with radar.' : `Never shared with radar. ${c.w} MHz is the widest that fits here.`) : ''].filter(Boolean).join(' ');
   const rows = nets && V.cs.length ? `<div class="ch"><div class="hd2"><span>Choice</span><span>Busy</span><span></span></div>
@@ -218,7 +226,7 @@ async function change1(body) {
   const R = radio(C.band); if (!R || C.sending) return;
   const b = R.band, restore = !!body.restore, w = restore ? +R.width_set_mhz : body.width, ch = restore ? (+R.channel_set || +R.channel) : body.ch;
   const cs = chans(b, ch, w || 20), dfs = isDfs(b, cs), nd = devCount(b);
-  const me = arr(obj(L.D()).devices).some(d => d.me && d.link === 'wifi' && d.band === b);
+  const me = arr(obj(L.D()).devices).some(d => d.me && d.link === 'wifi' && !d.node && d.band === b);
   const what = b === '5' ? `${span(cs)} at ${w} MHz` : `channel ${ch}`;
   const ok = await L.ask({ title: restore ? `Restore ${w} MHz on ${b} GHz?` : `Switch ${b} GHz to ${what}?`,
     body: `${nd ? plural(nd, 'device') : 'Devices'} on ${b} GHz lose Wi-Fi for about ${dfs ? 'a minute and a half while the ' + L.box() + ' listens for radar' : '30 seconds'}, then reconnect by themselves.${me ? ' This device is one of them, so this page pauses too.' : ''}`,
@@ -238,20 +246,20 @@ async function change1(body) {
 
 /* ---------- networks ---------- */
 function drawNets(R) {
-  const b = R.band, mine = range(b, +R.channel, +R.width_mhz), N = routers(R).sort((x, y) => y.signal_dbm - x.signal_dbm);
-  if (!N.length) return put('chNets', `<div class="th"><h2>Networks nearby</h2></div><p class="empt">None listed.</p>`);
+  const b = R.band, mine = range(b, +R.channel, +R.width_mhz), N = nbs(R).sort((x, y) => y.signal_dbm - x.signal_dbm), Y = yoursOf(R).sort((x, y) => y.signal_dbm - x.signal_dbm);
+  if (!N.length && !Y.length) return put('chNets', `<div class="th"><h2>Networks nearby</h2></div><p class="empt">None listed.</p>`);
   const ov = N.filter(r => crosses(mine, range(b, r.ch, r.width_mhz, r.below))), rest = N.filter(r => !ov.includes(r));
-  const all = [...ov.map(r => ['o', r]), ...rest.map(r => ['e', r])], show = C.more ? all : all.slice(0, 8);
+  const all = [...Y.map(r => ['y', r]), ...ov.map(r => ['o', r]), ...rest.map(r => ['e', r])], show = C.more ? all : all.slice(0, 8 + Y.length);
   const gen = r => r.gen ? `Wi-Fi ${r.gen}` : 'Older';
-  const row = r => `<div class="nr" data-k="${esc(r.k)}"><span class="nm sen${r.name ? '' : ' hid'}">${esc(r.name || 'Hidden network')}${r.extra ? `<i>+${r.extra} hidden name${r.extra > 1 ? 's' : ''}</i>` : ''}</span>
+  const row = r => `<div class="nr" data-k="${esc(r.k)}"><span class="nm${r.yours ? '' : ' sen'}${r.name || r.yours ? '' : ' hid'}">${r.yours ? `${esc(r.yours)}<i class="sen">${esc(r.name || 'Hidden network')}</i>` : `${esc(r.name || 'Hidden network')}${r.extra ? `<i>+${r.extra} hidden name${r.extra > 1 ? 's' : ''}</i>` : ''}`}</span>
       <span class="c">${esc(r.ch)}</span><span class="w">${esc(r.width_mhz)} MHz</span>
       <span class="sg"><span class="bar"><b style="width:${Math.max(4, Math.min(100, (r.signal_dbm + 95) / 60 * 100))}%"></b></span><span class="n">${dbm(r.signal_dbm)} dBm</span></span>
       <span class="g">${gen(r)}</span><span class="m">Channel ${esc(r.ch)}, ${esc(r.width_mhz)} MHz, ${gen(r)}</span></div>`;
   let h = '', g = '';
-  show.forEach(([k, r]) => { if (k !== g) { g = k; h += `<div class="grp">${k === 'o' ? `Overlap your channel (${ov.length})` : `Elsewhere on ${b} GHz (${rest.length})`}</div>`; } h += row(r); });
-  put('chNets', `<div class="th"><h2>Networks nearby</h2><span class="note">${plural(N.length, 'router')}, loudest first</span></div>
+  show.forEach(([k, r]) => { if (k !== g) { g = k; h += `<div class="grp">${k === 'y' ? `Your access points (${Y.length})` : k === 'o' ? `Overlap your channel (${ov.length})` : `Elsewhere on ${b} GHz (${rest.length})`}</div>`; } h += row(r); });
+  put('chNets', `<div class="th"><h2>Networks nearby</h2><span class="note">${N.length ? `${plural(N.length, 'router')} nearby, loudest first` : 'No other routers'}</span></div>
     <div class="ntab"><div class="hd"><span>Name</span><span>Channel</span><span>Width</span><span>Signal at your ${L.box()}</span><span>Generation</span></div>${h}</div>
-    ${all.length > 8 ? `<button class="btn2 ghost more" id="chMore">${C.more ? 'Show fewer' : `Show all ${all.length}`}</button>` : ''}`);
+    ${all.length > 8 + Y.length ? `<button class="btn2 ghost more" id="chMore">${C.more ? 'Show fewer' : `Show all ${all.length}`}</button>` : ''}`);
 }
 
 /* ---------- page ---------- */

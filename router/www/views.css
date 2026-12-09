@@ -1265,6 +1265,8 @@
 #v-channels .spx .off{fill:var(--inset); opacity:.6}
 #v-channels .spx .nb{fill:color-mix(in srgb, var(--t3) 5%, transparent); stroke:color-mix(in srgb, var(--t3) 70%, transparent); stroke-width:1.25; vector-effect:non-scaling-stroke}
 #v-channels .spx .nb.hi{fill:color-mix(in srgb, var(--t1) 22%, transparent); stroke:var(--t1); stroke-width:2}
+#v-channels .spx .yap{fill:color-mix(in srgb, var(--bc) 8%, transparent); stroke:var(--bc); stroke-width:1.5; stroke-dasharray:4 3; vector-effect:non-scaling-stroke}
+#v-channels .spx .yap.hi{fill:color-mix(in srgb, var(--bc) 22%, transparent); stroke-width:2}
 #v-channels .spx .me{fill:color-mix(in srgb, var(--bc) 13%, transparent)} #v-channels .spx .mebar{fill:var(--bc)}
 #v-channels .spx .set{fill:none; stroke:var(--bc); stroke-width:1.5; stroke-dasharray:5 4; vector-effect:non-scaling-stroke}
 #v-channels .spx .xl,#v-channels .spx .bz{grid-column:2; position:relative; height:20px}

@@ -106,9 +106,22 @@ function found() {
   const seen = new Set(), out = [];
   for (const p of lks) { if (seen.has(p.addr)) continue; seen.add(p.addr);
     const dv = d.devices.find(x => x.ip === p.addr); out.push({ kind: 'lk', key: 'lk:' + p.addr, name: p.name, ip: p.addr, mac: (dv && dv.mac) || p.mac || null, why: 'Already runs lookout as an access point' }); }
-  for (const x of d.devices) { const why = PM.apLooks(x); if (!why || macs.has(x.mac) || (x.ip && (ips.has(x.ip) || seen.has(x.ip)))) continue;
+  for (const x of d.devices) { if (macs.has(x.mac) || (x.ip && (ips.has(x.ip) || seen.has(x.ip)))) continue;
+    if (PM.apOui(x) && x.ip && !WEB.has(x.mac)) runsOf(x);
+    const why = PM.apLooks(x, WEB.get(x.mac)); if (!why) continue;
     out.push({ kind: 'dev', key: x.mac, name: x._c.label, ip: x.ip, mac: x.mac, why, dev: x }); }
-  return out.slice(0, 4);
+  // (the ones the name says first: a maker's MAC alone is the weaker hint)
+  return out.sort((a, b) => (a.kind === 'dev' && PM.apOui(a.dev) ? 1 : 0) - (b.kind === 'dev' && PM.apOui(b.dev) ? 1 : 0)).slice(0, 4);
+}
+/* A box only its maker's MAC suggests: what its web page is (the Add pre-check, op=ap_probe), asked once per page load
+   and one at a time. OpenWrt's says it is one; a page of something else, or none, rules it out. */
+const WEB = new Map();
+let runsBusy = false;
+async function runsOf(x) {
+  if (runsBusy || D().ap) return; runsBusy = true; WEB.set(x.mac, null);
+  try { const r = await call('x', 'ap_probe', { addr: x.ip }); WEB.set(x.mac, (r && r.runs) || 'none'); }
+  catch (e) { WEB.set(x.mac, 'unknown'); }
+  runsBusy = false;
 }
 // a found box's icon: the maker its name or reason names (icons.js), else the device's own, else the generic box
 const foundIcon = (f, px = 16) => { const b = brandOf(f.why) || brandOf(f.name); return b ? K.brandSvg(b, px) : f.kind !== 'lk' && f.dev ? L.devIcon(f.dev, px) : L.svgI('ap', px); };
@@ -233,7 +246,9 @@ function radioCard(n, cl) {
   return `<div class="card2"><div class="th"><h2>Radios</h2></div><div class="rg${rs.length === 1 ? ' one' : ''}">${rs.map(r => {
     const on = ds.filter(d => d.radio === r.id || (!d.radio && d.band === r.band)), wk = weakOf(on).length, bp = r.busy_pct;
     const p = cl.pairs.find(x => x.band === r.band && (x.a.id === n.id || x.b.id === n.id)), other = p && (p.a.id === n.id ? [p.b, p.rb] : [p.a, p.ra]);
+    const nets = (r.bss || []).filter(b => b && (b.ssid || b.hidden)).map(b => `<span class="sen">${esc(b.ssid || 'Hidden network')}</span>${b.hidden && b.ssid ? ' (hidden)' : ''}`);
     return `<div class="apr"><div class="k"><span><b>${esc(r.band)} GHz</b> · channel ${esc(r.channel)}${r.width_mhz ? ` · ${esc(r.width_mhz)} MHz` : ''}</span><span class="note">${plural(on.length, 'device')}${wk ? ` · ${wk} weak` : ''}</span></div>
+      ${nets.length ? `<p class="nets">${nets.join(', ')}${r.txpower_dbm != null ? `<span class="t3"> · ${esc(r.txpower_dbm)} dBm</span>` : ''}</p>` : ''}
       ${bp == null ? '' : `<div class="busy" tabindex="0" data-tip="${esc(`Channel busy ${bp}% of the time: this box's own traffic, its neighbours' and interference. Above 70% devices wait to talk.`)}"><span class="bar" role="img" aria-label="Channel busy ${bp}%"><b style="width:${Math.max(1, bp)}%;background:${bp >= 70 ? 'var(--slow)' : 'var(--viz)'}"></b></span><span class="bk">Channel busy ${bp}%</span></div>`}
       ${other ? `<p class="xl">${itx('slow', `${p.same ? 'Shares' : 'Overlaps'} ${esc(other[0].name)} on ${esc(other[1].channel)}. <button class="linkb" type="button" data-apact="back">See channels</button>`)}</p>` : ''}</div>`; }).join('')}</div></div>`;
 }
@@ -265,12 +280,14 @@ function movesCard(n) {
     return `<li><span class="ic">${d ? L.devIcon(d, 16) : L.svgI('unknown', 16)}</span><button class="linkb mmn" type="button" data-dev="${esc(e.mac)}">${esc(devLabel(e.mac))}</button><span class="cnt">${plural(cnt, 'move')}</span>
       <small>${e.similar ? `Switches between ${esc(bt)}, hearing both about equally${hist.length ? ':' : '.'}` : `Between ${esc(bt)}.`}</small>${hist.length ? `<span class="sh">${hist.map(([id, [v, t]]) => `<span><span class="n">${K.dbm(v)}</span> dBm on ${esc(K.nodeNm(id))} at ${esc(K.clk(t))}</span>`).join('')}</span>` : ''}</li>`; }).join('');
   return `<div class="card2"><div class="th"><h2>Moves today</h2><span class="note">${c.moves_in} in, ${c.moves_out} out</span></div>
-    ${li2 ? `<ul class="mm">${li2}</ul>` : '<p class="note" style="margin:0">No device moved here more than twice today.</p>'}</div>`;
+    ${li2 ? `<ul class="mm">${li2}</ul>` : '<p class="note emptn">No device moved here more than twice today.</p>'}</div>`;
 }
 // what happened on this box, from Logs, in short lines: its own (stopped answering, answering again, restarted), the
-// devices that joined it (Logs' join lines of the ones on it now), and the moves to and from it (devices[].roams)
+// devices that joined, left or dropped off it (Logs' join and leave lines), and the moves to and from it (devices[].roams)
 function actOf(n) {
   const d = D(), out = [], gh = b => b ? ` on ${b} GHz` : '';
+  // a Logs line about a device on an access point names it: "Connected to Home on Upstairs at …", "Disconnected from Wi-Fi on Upstairs."
+  const here = new RegExp(` on ${String(n.name || '').replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}(?=[ .,]|$)`);
   for (const e of d.events) {
     if (e.who === 'router') {
       const m = ownEv(n, e);
@@ -278,8 +295,13 @@ function actOf(n) {
       else if (n.self && ['reboot', 'crash'].includes(e.kind)) out.push([e.ts, e.text.replace(/\.$/, '')]);
       continue;
     }
-    const dv = d.byMac[e.who];
-    if (e.kind === 'join' && dv && dv.link === 'wifi' && (dv.node || 'self') === n.id && !(r => r && r[0] >= e.ts)(lastRoam(dv))) out.push([e.ts, `${dv._c.label} joined${gh(dv.band)}`]);
+    const dv = d.byMac[e.who], lb = dv ? dv._c.label : devLabel(e.who);
+    if (e.kind === 'join' && dv && dv.link === 'wifi' && (dv.node || 'self') === n.id && !(r => r && r[0] >= e.ts)(lastRoam(dv))) out.push([e.ts, `${lb} joined${gh(dv.band)}`]);
+    else if (e.kind === 'join' && !n.self && here.test(e.text)) out.push([e.ts, `${lb} joined`]);
+    else if (e.kind === 'leave' && (n.self ? /^Disconnected from Wi-Fi\.( |$)/ : here).test(e.text)) {
+      const dr = e.text.match(/^Dropped off Wi-Fi .* for (\d+ s)/);
+      out.push([e.ts, dr ? `${lb} dropped off for ${dr[1]}, then came back` : /out of range/.test(e.text) ? `${lb} went out of range` : `${lb} left`]);
+    }
   }
   // a device's moves to and from it, a run of quick switches (each within 2 min of the last) as one line
   for (const dv of d.devices.concat(d.offline || [])) {
@@ -299,7 +321,7 @@ function actCard(n) {
   const l = actOf(n); let day = '';
   const rows = l.map(([ts, t]) => { const k = dayKey(ts), h = k !== day ? `<li class="day">${esc(K.dayName(k))}</li>` : ''; day = k; return `${h}<li><time>${esc(K.clk(ts))}</time><span>${esc(t)}</span></li>`; }).join('');
   return `<div class="card2"><div class="th"><h2>Activity</h2><div class="r"><button class="linkb" type="button" data-go="logs">All in Logs</button></div></div>
-    ${rows ? `<ul class="act">${rows}</ul>` : `<p class="note" style="margin:0">${n.self || live(n) ? `Nothing yet. Devices joining and moving ${n.self ? 'here' : 'to and from it'} show here.` : 'Nothing yet. When it stops or starts answering, it shows here.'}</p>`}
+    ${rows ? `<ul class="act">${rows}</ul>` : `<p class="note emptn">${n.self || live(n) ? `Nothing yet. Devices joining and moving ${n.self ? 'here' : 'to and from it'} show here.` : 'Nothing yet. When it stops or starts answering, it shows here.'}</p>`}
 </div>`;
 }
 function connCard(n, need) {
@@ -311,7 +333,8 @@ function connCard(n, need) {
   return `<div class="card2 cconn"><div class="th"><h2>Connection</h2></div>
     <div class="kv"><div><span class="k">Connected by</span><span class="v">${esc(VIA[v])}</span></div>
       ${n.state === 'down' || n.state === 'moved' ? '' : `<div><span class="k">Last answer</span><span class="v">${n.last_ok ? esc(when(n.last_ok)) : 'Not yet'}</span></div>`}
-      ${lv ? `<div><span class="k">Joins and leaves</span><span class="v">${lv === 'on' ? 'As they happen' : 'Each time lookout asks it'}</span></div>` : ''}</div>
+      ${lv ? `<div><span class="k">Joins and leaves</span><span class="v">${lv === 'on' ? 'As they happen' : 'Each time lookout asks it'}</span></div>` : ''}
+      ${(n.macs || []).length ? `<div><span class="k">Also seen as</span><span class="v nw" tabindex="0" data-tip="Other hardware addresses of this box (a port, a radio). They are not listed as devices.">${n.macs.map(esc).join(', ')}</span></div>` : ''}</div>
     <p class="hint">${esc(need ? need.fix : GIVES[v])}</p>
     ${fd && fd.live ? `<p class="sugg2">${esc(fd.live)} <button class="linkb" type="button" data-apact="again" data-id="${esc(n.id)}">Connect again</button></p>` : ''}
     ${v === 'ubus' && n.state === 'ok' && h.ok === true ? `<p class="sugg2">${esc(h.why)} Installed, it also shows the devices on its wired ports. <button class="linkb" type="button" data-apact="install" data-id="${esc(n.id)}">Install lookout</button></p>` : ''}
@@ -491,7 +514,7 @@ function step1() {
   const e = F.err || {};
   return `<div class="dth"><h2 id="addT" tabindex="-1">Add access point</h2>${stp(1, pair ? 2 : 3)}</div>${body}
     ${F.sub === 'addr' && !F.pick ? `<label class="fl"><span>Address</span><input class="field" id="addAddr" inputmode="decimal" autocomplete="off" spellcheck="false" placeholder="${esc(apEg())}" value="${esc(F.addr || '')}"${e.f === 'addr' ? ' aria-invalid="true" aria-describedby="addErrA"' : ''}>${e.f === 'addr' ? `<span class="ferr" id="addErrA">${esc(e.t)}</span>` : ''}</label>` : ''}
-    <label class="fl"><span>Name</span><input class="field" id="addName" maxlength="48" autocomplete="off" spellcheck="false" placeholder="Upstairs" value="${esc(F.name)}"${e.f === 'name' ? ' aria-invalid="true" aria-describedby="addErrN"' : ''}>${e.f === 'name' ? `<span class="ferr" id="addErrN">${esc(e.t)}</span>` : ''}</label>
+    <label class="fl"><span>Name</span><input class="field" id="addName" maxlength="48" autocomplete="off" spellcheck="false" placeholder="${esc(PM.apHint(named().map(n => n.name)))}" value="${esc(F.name)}"${e.f === 'name' ? ' aria-invalid="true" aria-describedby="addErrN"' : ''}>${e.f === 'name' ? `<span class="ferr" id="addErrN">${esc(e.t)}</span>` : ''}</label>
     ${e.f === 'gen' ? `<p class="res" role="alert">${itx('drop', esc(e.t))}</p>` : ''}
     ${chk ? `<p class="res" role="status">${spinx(F.addrShown ? `Asking ${esc(F.addrShown)} what it runs…` : 'Asking it whether it answers…')}</p>` : ''}
     <div class="dlgb"><span class="grow"></span><button class="btn" type="button" data-f="close">Cancel</button><button class="btn pri" type="button" data-f="next1"${chk ? ' aria-disabled="true"' : ''}>${chk ? 'Checking…' : 'Next'}</button></div>`;

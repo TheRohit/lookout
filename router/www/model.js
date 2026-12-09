@@ -40,7 +40,7 @@
             tx_bps rx_bps retry inactive_ms connected_s standard port speed_mbps down_bps up_bps
             rate_src spark act sig_hist apps domains(null = site lists off) blocked_today flows
             using mdns{name model maker services} node age_s held roams[]}: node is the id of the access point a
-            Wi-Fi device is on (null: this box); age_s how old that access point's reading is; held: the last
+            Wi-Fi device is on, or a wired one is behind (one that runs lookout lists its ports' devices; null: this box); age_s how old that access point's reading is; held: the last
             link of a device on an access point that stopped answering ("link unknown"); roams
             [[ts, from, to, band, dBm, dBm before]] its moves between access points in the last 24 h (from/to: 'self'
             or an id); roams_today: its moves today (the router's count); roam_sig { step, t, nodes[{ id, v[] }] } | null
@@ -230,6 +230,8 @@ function nodesOf(list) {
       last_poll: num(x.last_poll), uptime_s: num(x.uptime_s), load1: num(x.load1), mem_total_bytes: num(x.mem_total_bytes), mem_avail_bytes: num(x.mem_avail_bytes),
       firmware: str(x.firmware) && peerText(x.firmware) ? x.firmware : null, stations: cnt(x.stations), radios: cnt(x.radios), checked: num(x.checked),
       ports: viaLk(x) ? arr(x.ports).slice(0, 16).map(portOf).filter(Boolean) : [],
+      // its other MACs this router saw (a port, a radio): folded into it, not listed as devices
+      macs: arr(x.macs).filter(m => typeof m === 'string' && MAC.test(mac(m))).map(mac).slice(0, 16),
       flash_total_kb: cnt(x.flash_total_kb), flash_avail_kb: cnt(x.flash_avail_kb),
       target: str(x.target) && /^[\w-]+\/[\w-]+$/.test(x.target) && x.target.length <= 64 ? x.target : null,
       rootfs_type: str(x.rootfs_type) && /^\w{1,16}$/.test(x.rootfs_type) ? x.rootfs_type : null,
@@ -440,14 +442,41 @@ const AP_LOOK = [[/^(archer|deco|tl-|eap\d|re\d{3})/i, 'TP-Link'], [/^(rt-|rt_|z
   [/^(uap|u6-|unifi|ubnt)/i, 'Ubiquiti'], [/^(gl-|glinet|gl\.inet)/i, 'GL.iNet'], [/^(openwrt|lede)/i, 'OpenWrt'], [/^(linksys|velop|e8450|ea\d{4})/i, 'Linksys'],
   [/^(cudy|wr\d{4}|ap\d{4})/i, 'Cudy'], [/^(mikrotik|hap|cap)/i, 'MikroTik'], [/^(xiaomi|redmi-?router|mi-?router|ax3000t)/i, 'Xiaomi'], [/^(dlink|d-link|dir-)/i, 'D-Link'],
   [/^(fritz)/i, 'AVM'], [/^(tenda)/i, 'Tenda'], [/^(zyxel)/i, 'Zyxel']];
-function apLooks(d) {
+// Add's Name hint: a room no access point on the list is called yet
+const AP_HINTS = ['Upstairs', 'Downstairs', 'Living room', 'Office', 'Bedroom', 'Kitchen', 'Garage', 'Garden'];
+const apHint = names => { const t = new Set(arr(names).map(x => String(x).trim().toLowerCase())); return AP_HINTS.find(h => !t.has(h.toLowerCase())) || 'Room name'; };
+// makers of routers and access points by the first half of a MAC, for a box that gives no name at all
+const AP_OUI = { '60:32:b1': 'TP-Link', '50:c7:bf': 'TP-Link', '14:cc:20': 'TP-Link', 'c0:4a:00': 'TP-Link', 'f4:f2:6d': 'TP-Link', '98:da:c4': 'TP-Link', 'ec:08:6b': 'TP-Link' };
+/* apOui(d): the maker, when its MAC is all that can say it may be an access point: no name of any kind, not on
+   Wi-Fi (an access point is on a cable; a smart plug from the same maker is on Wi-Fi), no app of its own in use.
+   apLooks(d, runs): why it looks like an access point, or null. runs: what the Add pre-check found at its address
+   (op=ap_probe), for one only its maker suggests: 'openwrt' or 'luci' says so; a page that is not OpenWrt's, or
+   none, rules it out. */
+function apOui(d) {
+  if (!d || d.host || d.name || (d.mdns && d.mdns.name) || d.link === 'wifi' || d.node) return null;
+  if (arr(d.apps).length || (d.using && arr(d.using.apps).some(a => Array.isArray(a) && a[1] > 0))) return null;
+  return AP_OUI[mac(d.mac).slice(0, 8)] || null;
+}
+function apLooks(d, runs) {
   if (!d || d.me || d.blocked || d.offline) return null;
   for (const n of [d.host, d.name, d.mdns && d.mdns.name].filter(x => typeof x === 'string' && x)) {
     const m = AP_LOOK.find(([re]) => re.test(n));
     if (m) return m[1] === 'OpenWrt' ? 'Its name says it runs OpenWrt' : `Its name says it is ${/^[AEIOU]/.test(m[1]) ? 'an' : 'a'} ${m[1]} router or access point`;
   }
-  return null;
+  const mk = apOui(d);
+  if (!mk || ['other', 'none', 'https'].includes(runs)) return null;
+  return runs === 'openwrt' || runs === 'luci' ? `It runs OpenWrt, on a ${mk} box` : `A ${mk} box on a cable that uses nothing on the internet itself`;
 }
+/* the access points on the list as networks this router hears: each BSSID one reports, and its MACs (a radio's
+   BSSID is usually its MAC give or take a few). yourAp(map, bssid) -> the access point's name, or null: the
+   same BSSID, or one that differs from one of those only in its first or last byte (the same box). */
+function yourAps(D) {
+  const m = new Map(), add = (x, name) => { x = mac(x); if (!MAC.test(x)) return; m.set(x, name); const k = '~' + x.split(':').slice(1, 5).join(':'); if (!m.has(k)) m.set(k, name); };
+  arr(D && D.apRadios).forEach(r => { const n = D.nodeById && D.nodeById[r.node]; if (n) arr(r.bss).forEach(b => add(b && b.bssid, n.name)); });
+  arr(D && D.aps).forEach(n => { add(n.mac, n.name); arr(n.macs).forEach(x => add(x, n.name)); });
+  return m;
+}
+const yourAp = (m, b) => { const x = mac(b); return !MAC.test(x) ? null : m.get(x) || m.get('~' + x.split(':').slice(1, 5).join(':')) || null; };
 
 /* Settings › Other lookouts, the parts that are plain functions (app.js draws them; dev/test-ui.mjs tests them).
    peerKeep(now, was): the rows to draw while the pointer or focus is on the card: the ones drawn before in the same
@@ -587,7 +616,7 @@ function device(x, online, you) {
     mac: mac(x.mac), ip: str(x.ip4), ip6: arr(x.ip6), host: str(x.host), name: str(x.name), segment: str(x.segment),
     first_seen: num(x.first_seen), last_seen: num(x.last_seen), blocked: !!x.blocked, offline: !online,
     link: online ? type : 'unknown', band: wifi ? band(k.band) : null, ssid: wifi ? str(k.ssid) : null, channel: wifi ? num(k.channel) : null, radio: wifi ? str(k.radio) : null,
-    node: wifi && AP_ID.test(str(k.node) || '') ? k.node : null, age_s: wifi ? num(k.age_s) : null, held: wifi && k.held === true,
+    node: online && type !== 'unknown' && AP_ID.test(str(k.node) || '') ? k.node : null, age_s: wifi ? num(k.age_s) : null, held: wifi && k.held === true,
     roams: arr(x.roams).filter(r => Array.isArray(r) && num(r[0]) != null && NODE_ID.test(str(r[1]) || '') && NODE_ID.test(str(r[2]) || '') && r[1] !== r[2])
       .map(r => [r[0], r[1], r[2], band(r[3]), num(r[4]), num(r[5])]).slice(-50),
     roam_sig: roamSig(x.roam_sig), roams_today: Number.isInteger(x.roams_today) && x.roams_today >= 0 ? x.roams_today : null,
@@ -727,5 +756,5 @@ ins.merge = (X, h) => {
   return Object.assign({}, X, { days, out });
 };
 
-(typeof window !== 'undefined' ? window : globalThis).LOOKOUT_MODEL = { load, upgrade, WHY, ins, peerHome, peerText, peerKeep, peerAction, peerToast, apCheck, apState, apFeed, apShares, nodeKey, apCanHost, feederLine, feedingLine, apPick, apFix, apNeed, apOrder, apBad, apSpan, apClash, apChanFix, apChanFixes, apLooks, roamRuns };
+(typeof window !== 'undefined' ? window : globalThis).LOOKOUT_MODEL = { load, upgrade, WHY, ins, peerHome, peerText, peerKeep, peerAction, peerToast, apCheck, apState, apFeed, apShares, nodeKey, apCanHost, feederLine, feedingLine, apPick, apFix, apNeed, apOrder, apBad, apSpan, apClash, apChanFix, apChanFixes, apLooks, apOui, apHint, yourAps, yourAp, roamRuns };
 })();

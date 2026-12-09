@@ -16,6 +16,7 @@ const st = d => d >= -55 ? ['ok', 'Excellent'] : d >= -67 ? ['ok', 'Good'] : d >
 const med = a => { const s = a.slice().sort((x, y) => x - y), m = s.length >> 1; return s.length % 2 ? s[m] : (s[m - 1] + s[m]) / 2; };
 const dbm = d => `−${Math.abs(Math.round(d))}`;
 // a request that failed: say why, unless it was a sign-in (the sign-in box is already showing)
+const apNm = id => { const D = L.D(), n = D && D.nodeById && D.nodeById[id]; return n ? n.name : 'an access point'; };
 const failed = (f, what) => { const t = say(f); if (t) toast(`${what} ${t}`, 'bad'); };
 const rooms = () => arr(obj(W.data).rooms).filter(r => r && r.n);
 const devName = mac => { const D = L.D(), d = D && D.byMac && D.byMac[mac]; return d ? d._c.label : 'this device'; };
@@ -34,16 +35,16 @@ async function measure() {
   for (let i = 0; i < N && W.meas; i++) {
     const t = Date.now();
     try { const r = await call('x', 'wifi'); W.data = r; const s = r.sta;
-      if (s && s.sig) { W.meas.s.push(s.sig); if (s.link) W.meas.tx.push(s.link); W.meas.band = s.band; W.meas.dev = r.mac; if (i === 0) W.meas.p0 = [s.txp, s.txr]; W.meas.p1 = [s.txp, s.txr]; } }
+      if (s && s.sig) { W.meas.s.push(s.sig); if (s.link) W.meas.tx.push(s.link); W.meas.band = s.band; W.meas.dev = r.mac; W.meas.node = s.node || null; if (i === 0) W.meas.p0 = [s.txp, s.txr]; W.meas.p1 = [s.txp, s.txr]; } }
     catch (f) { if (f.kind === 'auth') { W.meas = null; return paint(true); } }
     W.meas.n = i + 1; paint(true);
     await new Promise(r => setTimeout(r, Math.max(0, 1000 - (Date.now() - t))));
   }
   const m = W.meas; W.meas = null;
-  if (!m || m.s.length < 5) { toast(m ? "Couldn't measure: the " + L.box() + " didn't hear this device. Open lookout over home Wi-Fi at " + addr() + "." : 'Measurement stopped', 'bad'); return paint(true); }
+  if (!m || m.s.length < 5) { toast(m ? `Couldn't measure: ${(L.D() && L.D().apRadios.length) ? `neither the ${L.box()} nor an access point` : `the ${L.box()} didn't`} hear${(L.D() && L.D().apRadios.length) ? 'd' : ''} this device. Open lookout over home Wi-Fi at ${addr()}.` : 'Measurement stopped', 'bad'); return paint(true); }
   const dp = m.p1 && m.p0 && m.p1[0] - m.p0[0], dr = m.p1 && m.p0 && m.p1[1] - m.p0[1];
   const rt = dp > 20 ? Math.round(Math.max(0, Math.min(100, dr / dp * 100)) * 10) / 10 : null;   // too few packets sent = no retry figure
-  try { W.data = await call('x', 'wifi_save', { room, band: m.band, sig: med(m.s), link: m.tx.length ? med(m.tx) : null, rt, dev: m.dev });
+  try { W.data = await call('x', 'wifi_save', { room, band: m.band, sig: med(m.s), link: m.tx.length ? med(m.tx) : null, rt, dev: m.dev, ...(m.node ? { node: m.node } : {}) });
     toast(`Saved ${room}: ${dbm(med(m.s))} dBm on ${m.band} GHz`); }
   catch (f) { failed(f, "Couldn't save the reading."); }
   paint(true);
@@ -99,7 +100,7 @@ function paint(force) {
   if (!W.data) { body.innerHTML = W.err ? `<div class="wait"><div class="xbig">Coverage didn't load</div><div class="sub">${esc(W.err)}</div></div>` : `<div class="wait"><div class="sub">Loading…</div></div>`; return; }
   // live reading
   const live = sta && sta.sig, [k, lb] = live ? st(sta.sig) : ['off', ''];
-  const cap = live ? `${W.cur ? `<b>${esc(W.cur)}</b><span class="dt">·</span>` : ''}${si(k, 14).replace('<svg', '<svg style="display:inline-block;vertical-align:-2px;margin-right:4px"')}<b>${lb}</b><span class="dt">·</span>${esc(devName(W.data.mac))} on ${sta.band} GHz${sta.link ? `, ${Math.round(sta.link)} Mbps link` : ''}`
+  const cap = live ? `${W.cur ? `<b>${esc(W.cur)}</b><span class="dt">·</span>` : ''}${si(k, 14).replace('<svg', '<svg style="display:inline-block;vertical-align:-2px;margin-right:4px"')}<b>${lb}</b><span class="dt">·</span>${esc(devName(W.data.mac))} on ${sta.band} GHz${sta.link ? `, ${Math.round(sta.link)} Mbps link` : ''}${sta.node ? `<span class="dt">·</span>measured by ${esc(apNm(sta.node))}, which updates every 10 seconds` : ''}`
     : W.data.mac ? `This device isn't on the ${L.box()}'s Wi-Fi (wired, or joined to ${L.D() && L.D().ap ? 'the main router or another access point' : 'another access point'}). Measure from a phone on home Wi-Fi.`
     : `The ${L.box()} can't tell which device this is. Open lookout on your phone over home Wi-Fi at <b>${esc(addr())}</b>, not through the remote link.`;
   const m = W.meas, prog = m ? m.n / N : 0;
