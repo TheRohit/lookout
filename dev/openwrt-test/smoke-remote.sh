@@ -15,7 +15,7 @@ ok() { echo "  ok    $*"; passes=$((passes + 1)); }
 bad() { echo "  FAIL  $*"; fails=$((fails + 1)); }
 check() { d=$1; shift; if "$@" >/dev/null 2>&1; then ok "$d"; else bad "$d"; fi; }
 step() { echo; echo "== $*"; }
-proc() { ps w | grep -v grep | grep "$1"; }
+proc() { ps ww | grep -v grep | grep "$1"; }   # ww: busybox ps w cuts lines at 132 columns
 inst() { case "$PKG" in *.apk) apk add --allow-untrusted "$PKG" ;; *) opkg install "$PKG" ;; esac; }
 J='Content-Type: application/json'
 U=http://127.0.0.1:8080/api/remote
