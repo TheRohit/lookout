@@ -48,7 +48,7 @@ curl -fsSL https://lookout.rohitm.dev/install.sh | sh -s -- --to admin@192.168.1
 Or on the router itself, when its `wget` can download over HTTPS:
 `wget -qO- https://lookout.rohitm.dev/install.sh | sh`.
 
-By hand: download `lookout-0.9.3-airtel-aot5222zy.tgz` from the
+By hand: download `lookout-0.9.4-airtel-aot5222zy.tgz` from the
 [releases page](https://github.com/TheRohit/lookout/releases/latest) (it includes `geo.bin`) and
 use it as `dist/lookout.tgz` in the last command below. To build it yourself instead, on your
 computer, in a clone of this repository:

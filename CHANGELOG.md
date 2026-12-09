@@ -3,6 +3,11 @@
 All notable changes to lookout. Versions follow `packaging/VERSION`; the packages are
 `<version>-r<release>`.
 
+## 0.9.4
+
+- Smoke tests read whole process lines; page names checked against SLUG
+- Dashboard: each page has its own address, so back and forward work
+
 ## 0.9.3
 
 - Wi-Fi channels page, channel changes, and a blackbox fix
