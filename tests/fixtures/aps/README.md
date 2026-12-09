@@ -29,3 +29,13 @@ object). Stations:
 | `02:00:5e:30:00:04` | phy1-ap0 | `wds: true`, a repeater (uplink) |
 | `02:00:5e:30:00:05` | phy1-ap1 | hostapd only |
 | `02:00:5e:30:00:06` | phy1-ap1 | iwinfo only |
+
+## The live join/leave stream (`live-stream.txt`; recorded, MACs replaced)
+
+`GET /ubus/subscribe/hostapd.phy1-ap0` with the read-only session, as an Archer C6 v2 on OpenWrt
+25.12.6 sent it (body only, before uhttpd's chunking; `tests/unit/apevents_test.lua` chunks it as
+uhttpd does on HTTP/1.1 and splits it at every size). The event types, their order and the fields
+are the real ones; the addresses are test addresses (`02:00:5e:40:00:2x` are phones passing by:
+probes only; `02:00:5e:40:00:11` joins and leaves: auth, assoc, sta-authorized, then two disassoc
+for one leave; `02:00:5e:40:00:12` is given up on: inactive-deauth, then disassoc) and the
+capability blobs are one phone's, repeated.

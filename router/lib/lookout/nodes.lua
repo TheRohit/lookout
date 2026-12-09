@@ -552,7 +552,7 @@ function M.ubus_state(ping, feed)
   return "stale"
 end
 local FEED = { "last_poll", "checked", "uptime_s", "load1", "mem_total_bytes", "mem_avail_bytes", "firmware", "stations", "radios", "ports",
-               "flash_total_kb", "flash_avail_kb", "target", "rootfs_type", "os_version" }
+               "flash_total_kb", "flash_avail_kb", "target", "rootfs_type", "os_version", "live" }
 -- a node's state and fields from its shared device list (feed = apfeed.node())
 local function apply_feed(n, f, ping)
   n.state = M.ubus_state(ping, f)

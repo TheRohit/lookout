@@ -61,6 +61,10 @@ plus synthetic history, DNS stats, events and flows.
                      between two access points with about the same signal, a laptop that moved once; their
                      moves (devices[].roams), signal per access point (roam_sig), Logs lines and the Wi-Fi
                      page's counts (roaming). Without it, one move an hour ago
+    --live           with --aps and --ubus: the live join/leave feed (lib/lookout/aplive.lua, nodes[].live): the
+                     first access point follows joins and leaves as they happen, the second was set up before the
+                     feed and needs the setup command run again (needs_permission), the rest are off; a drop-out
+                     line on the first, and an offline device that left Wi-Fi there (left_at, left_why)
     --no-discovery   finding other lookouts is switched off (option discovery '0'): no list in the document
     --empty          a brand-new install: no devices, history, events or insights yet (Channels: no neighbours)
     --radar=N        Channels: radar hits on 5 GHz this week (default 1; 0: back at the set 160 MHz)
@@ -89,7 +93,7 @@ HERE = os.path.dirname(os.path.abspath(__file__))
 WWW = os.path.join(HERE, '..', 'router', 'www')
 KEY = 'devkey'
 FX = json.load(open(os.path.join(HERE, 'fixture.json')))
-SWITCHES = ['ubus', 'no-wifi', 'wired-only', 'no-dns', 'no-flows', 'no-flow-bytes', 'no-adblock', 'adguard', 'no-block', 'no-capture', 'no-geo', 'remote', 'sites', 'health', 'sync', 'empty', 'queue', 'ap', 'read-only-channels', 'unread-busy', 'no-discovery', 'same-id', 'vlans', 'roams', 'feeder']
+SWITCHES = ['ubus', 'no-wifi', 'wired-only', 'no-dns', 'no-flows', 'no-flow-bytes', 'no-adblock', 'adguard', 'no-block', 'no-capture', 'no-geo', 'remote', 'sites', 'health', 'sync', 'empty', 'queue', 'ap', 'read-only-channels', 'unread-busy', 'no-discovery', 'same-id', 'vlans', 'roams', 'feeder', 'live']
 OPT = {'device': 'airtel'}
 def configure(argv):
     """Set the switches (a list like ['--device', 'generic', '--no-dns']); returns the port, if one was given."""
@@ -540,7 +544,7 @@ def ap_write(op, a):
     if signin: out['removal'] = removal
     return 200, out
 # aps.lua setup_command and removal_command as the router prints them, with a made-up hash
-AP_SETUP = '{ [ -f /etc/config/rpcd ] && [ -x /sbin/rpcd ] || { echo \'lookout: this is not an OpenWrt access point with rpcd; nothing was changed\' >&2; false; }; } && mkdir -p /usr/share/rpcd/acl.d && printf \'%s\\n\' \'{ "lookout-read": { "description": "Station lists for the main router\\u0027s dashboard", "read": { "ubus": { "hostapd.*": [ "get_clients", "get_status" ], "iwinfo": [ "devices", "info", "assoclist" ], "system": [ "board", "info" ] } } } }\' > /usr/share/rpcd/acl.d/lookout-read.json && { uci -q delete rpcd.lookout || :; } && uci set rpcd.lookout=login && uci set rpcd.lookout.username=\'lookout\' && uci set rpcd.lookout.password=\'HASH\' && uci add_list rpcd.lookout.read=\'lookout-read\' && uci commit rpcd && { [ ! -s /etc/sysupgrade.conf ] || [ -z "$(tail -c 1 /etc/sysupgrade.conf)" ] || echo >> /etc/sysupgrade.conf; } && { grep -qxF \'/usr/share/rpcd/acl.d/lookout-read.json\' /etc/sysupgrade.conf 2>/dev/null || echo \'/usr/share/rpcd/acl.d/lookout-read.json\' >> /etc/sysupgrade.conf; } && /etc/init.d/rpcd reload && echo \'lookout: access point ready\''
+AP_SETUP = '{ [ -f /etc/config/rpcd ] && [ -x /sbin/rpcd ] || { echo \'lookout: this is not an OpenWrt access point with rpcd; nothing was changed\' >&2; false; }; } && mkdir -p /usr/share/rpcd/acl.d && printf \'%s\\n\' \'{ "lookout-read": { "description": "Station lists for the main router\\u0027s dashboard", "read": { "ubus": { "hostapd.*": [ "get_clients", "get_status", ":subscribe" ], "iwinfo": [ "devices", "info", "assoclist" ], "system": [ "board", "info" ] } } } }\' > /usr/share/rpcd/acl.d/lookout-read.json && { uci -q delete rpcd.lookout || :; } && uci set rpcd.lookout=login && uci set rpcd.lookout.username=\'lookout\' && uci set rpcd.lookout.password=\'HASH\' && uci add_list rpcd.lookout.read=\'lookout-read\' && uci commit rpcd && { [ ! -s /etc/sysupgrade.conf ] || [ -z "$(tail -c 1 /etc/sysupgrade.conf)" ] || echo >> /etc/sysupgrade.conf; } && { grep -qxF \'/usr/share/rpcd/acl.d/lookout-read.json\' /etc/sysupgrade.conf 2>/dev/null || echo \'/usr/share/rpcd/acl.d/lookout-read.json\' >> /etc/sysupgrade.conf; } && /etc/init.d/rpcd reload && echo \'lookout: access point ready\''
 AP_REMOVAL = "{ uci -q delete rpcd.lookout || :; } && uci commit rpcd && rm -f /usr/share/rpcd/acl.d/lookout-read.json && { sed -i '\\#^/usr/share/rpcd/acl\\.d/lookout-read\\.json$#d' /etc/sysupgrade.conf 2>/dev/null || :; } && /etc/init.d/rpcd reload && echo 'lookout: sign-in removed'"
 # feedc.lua setup_command and removal_command (lookout installed on the access point, paired with this router)
 FEED_SETUP = '( say() { echo "lookout: $*" >&2; }; [ -f /etc/openwrt_release ] || { echo \'lookout: this is not an OpenWrt access point; nothing was changed\' >&2; exit 1; }; L=; for p in /usr/bin/lookout /opt/lookout/lookout; do [ -x $p ] && { L=$p; break; }; done; can() { [ -n "$L" ] && "$L" help 2>/dev/null | grep -q \'feeder <code>\'; }; if ! can; then F=$(df -kP /overlay 2>/dev/null | awk \'NR==2 {print $4}\'); [ -n "$F" ] || F=$(df -kP / 2>/dev/null | awk \'NR==2 {print $4}\'); [ -z "$F" ] || [ "$F" -ge 2048 ] || { say "this access point does not have room for lookout (it needs about 2 MB of free storage and has $F KB). Nothing was changed. In lookout, pick the other way instead: read its device list."; exit 1; }; T=$(mktemp -d /tmp/lookout-pair.XXXXXX) || exit 1; if ! { wget -q -T 30 -O "$T/install.sh" https://lookout.rohitm.dev/install.sh && head -n 2 "$T/install.sh" | grep -q \'^# lookout: install or upgrade\' && tail -n 1 "$T/install.sh" | grep -qx \'main "$@"\'; }; then rm -rf "$T"; say "could not download the installer. This access point needs to reach the internet over HTTPS. Nothing was changed."; exit 1; fi; sh "$T/install.sh" --no-luci --version 0.9.5; r=$?; rm -rf "$T"; [ $r = 0 ] || exit 1; L=; for p in /usr/bin/lookout /opt/lookout/lookout; do [ -x $p ] && { L=$p; break; }; done; can || { say "the lookout installed here cannot pair yet. It needs release 0.9.5 or newer."; exit 1; }; fi; "$L" feeder CODE )'   # feedc.setup_command for 0.9.5
@@ -616,6 +620,7 @@ def ubus_node(x, n, t):
     if not role: return
     lk = x.get('via') == 'lookout'
     n['source'] = 'feed' if lk else 'ubus'; n['via'] = 'lookout' if lk else 'ubus'
+    if OPT.get('live') and not lk: n['live'] = 'off'   # (aplive.node: no stream; the first two below)
     if role in ('ok', 'down') and x['polled'] > t: return   # a check on its way: the ping's word until the poll lands
     n['last_poll'] = int(t - 30) if role == 'down' else int(x['polled'] if role == 'ok' else t - 8)
     if role == 'down':
@@ -628,6 +633,7 @@ def ubus_node(x, n, t):
     n.update(model=AP_MODEL[sd % 6], firmware='OpenWrt 24.10.4 r28959-29397011cc', uptime_s=int(86400 * 6 + 3600 * (sd + 1) + t - T0),
              load1=round(0.12 + 0.07 * sd, 2), mem_total_bytes=244 * 1048576, mem_avail_bytes=(150 - 12 * sd) * 1048576,
              stations=0 if OPT.get('empty') else len(AP_STA.get(k, AP_STA[4])), radios=len(rad))
+    if OPT.get('live') and not lk: n['live'] = {0: 'on', 1: 'needs_permission'}.get(x.get('seed'), 'off')   # aplive.node
     sp = AP_SPECS[0] if lk else AP_SPECS[sd % 6]; x['specs'] = sp
     n.update(flash_total_kb=sp[0], flash_avail_kb=sp[1], target=sp[2], rootfs_type=sp[3], os_version='24.10.4')
     if lk: n['ports'] = feed_ports(x)
@@ -923,7 +929,22 @@ def state():
     roaming(s)
     if OPT.get('ap') and FEEDING['paired']:   # lookoutd feed.doc: paired, and the main router that read it last (api.lua op=feed)
         s['feeding'] = {'paired': True, 'router': '192.168.1.1', 'last': int(s['ts']) - 3}
+    live_feed(s)
     return s
+def live_feed(s):
+    """--live: what the live join/leave feed adds besides nodes[].live (aplive.lua): a short drop-out on the first
+    access point (one Logs line), and an offline device that left Wi-Fi there, with when and why (left_at, left_why;
+    its leave line says why)"""
+    seed_aps()
+    if not OPT.get('live') or not OPT.get('ubus') or not APS or OPT.get('empty'): return
+    x = APS[0]
+    if x.get('ubus') != 'ok': return
+    t = s['ts']; m = AP_STA[0][3][0]
+    s['events'] = sorted(s['events'] + [[int(t - 2400), m, 'leave', 'Dropped off Wi-Fi on %s for 9 s, then came back.' % x['name']]])
+    o = next((o for o in s['offline'] if o['mac'] == 'f8:ab:05:17:44:94'), None)
+    if o:
+        o['left_at'], o['left_why'] = o['last_seen'] - 20, 'left'   # (listed DROP_S after the leave)
+        s['events'] = sorted(s['events'] + [[o['left_at'] + 20, o['mac'], 'leave', 'Disconnected from Wi-Fi. The device ended the connection.']])
 OFFLINE = [{'mac': 'f8:ab:05:17:44:94', 'ip4': '192.168.1.7', 'ago': 5400}, {'mac': '60:32:b1:18:25:30', 'ip4': '192.168.1.3', 'ago': 20000}]
 AB = {'on': False, 'since': 0, 'allow': ['spclient.wg.spotify.com']}
 ABTOP = [['googleads.g.doubleclick.net', 412], ['app-measurement.com', 298], ['graph.facebook.com', 0], ['ads.mopub.com', 141], ['analytics.tiktok.com', 96], ['securepubads.g.doubleclick.net', 77], ['data.mistat.xiaomi.com', 61]]

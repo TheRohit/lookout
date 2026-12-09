@@ -45,7 +45,8 @@
             [[ts, from, to, band, dBm, dBm before]] its moves between access points in the last 24 h (from/to: 'self'
             or an id); roams_today: its moves today (the router's count); roam_sig { step, t, nodes[{ id, v[] }] } | null
             its signal on each (5-min buckets, decoded from the document's run-length lists, 0: none, t: the newest
-            bucket's start). Any device with moves has them, Wi-Fi now or not, online or not
+            bucket's start). Any device with moves has them, Wi-Fi now or not, online or not. Offline only: left_at
+            (when it left Wi-Fi, from an access point's live feed) and left_why ('left' | 'out_of_range') | null
      D.roaming { since, moves, nodes[{ id, moves_in, moves_out }], top[{ mac, moves, between[], similar }] } | null:
             today's moves while an access point shares its devices
      roamRuns(moves, gap, max) -> [{ ts, end, from, to, n, nodes[], band, sig, sig0, cut? }]  moves less than gap
@@ -68,7 +69,7 @@
             name is "Unnamed lookout" and mode null when the router kept none
      D.nodes[] {id kind('router'|'ap') name model mac ip self source via state why last_ok latency_ms ap_id last_poll uptime_s load1
             mem_total_bytes mem_avail_bytes firmware stations radios ports flash_total_kb flash_avail_kb target rootfs_type
-            os_version}: state 'ok'|'down'|'unknown', and for an access point that shares its devices (apShares: via 'ubus' or
+            os_version live}: state 'ok'|'down'|'unknown', and for an access point that shares its devices (apShares: via 'ubus' or
             'lookout') also 'stale'|'auth'|'unsupported'|'https_only'|'moved'|'invalid'|'setup', and 'old' / 'newer' (via
             lookout: its lookout needs an update / this router's does). via: 'ping'|'ubus'|'lookout' (null for this box).
             A named access point that is also a confirmed other lookout is one node with that lookout's id and source and
@@ -76,13 +77,15 @@
             ports (via lookout): its wired ports [{name up speed_mbps uplink n macs[]}]; flash_* (KB) .. os_version: its last
             known specs from the device list sign-in (apCanHost);
      D.feeding {paired router last} | null   this access point shares its devices with its main router (op=feed_pair);
+            live (via ubus): its join/leave feed, 'on' | 'off' | 'needs_permission' (set up before the feed) | null;
             D.nodeById (by id, and by ap_id too)
             the boxes of this network (docs/schema.md "Access points and other boxes"), this one first; [] when
             the router sends none. D.aps: the access points among the others (kind ap), the ones the owner named
             (ap_id) and the confirmed lookouts working as one
      apCheck(name, addr) -> '' | 'name' | 'addr'   Settings › Access points › Add, before it is sent
      apState(n) -> { k: 'ok'|'slow'|'drop'|'off', t }  Answering / Not answering / Not checked yet, or what its shared device list says
-     apFeed(n) -> { k, t } | null                     one sentence about an access point's shared device list (null: it shares none)
+     apFeed(n) -> { k, t, live } | null               one sentence about an access point's shared device list (null: it shares none);
+                                                      live: one more about its join/leave feed when it needs the owner, else null
      apShares(n) -> bool                             it shares its devices (via 'ubus' or 'lookout')
      nodeKey(n) -> id                                the id its devices and radios name (ap_id when it has one)
      apCanHost(n) -> { ok: true|false|null, why, code? } whether lookout can be installed on it, from its last known specs (the
@@ -225,7 +228,9 @@ function nodesOf(list) {
       flash_total_kb: cnt(x.flash_total_kb), flash_avail_kb: cnt(x.flash_avail_kb),
       target: str(x.target) && /^[\w-]+\/[\w-]+$/.test(x.target) && x.target.length <= 64 ? x.target : null,
       rootfs_type: str(x.rootfs_type) && /^\w{1,16}$/.test(x.rootfs_type) ? x.rootfs_type : null,
-      os_version: str(x.os_version) && /^[\w.-]{1,32}$/.test(x.os_version) ? x.os_version : null });
+      os_version: str(x.os_version) && /^[\w.-]{1,32}$/.test(x.os_version) ? x.os_version : null,
+      // (the join/leave feed follows hostapd: an access point read over its device list sign-in only)
+      live: apShares(x) && !viaLk(x) && ['on', 'off', 'needs_permission'].includes(x.live) ? x.live : null });
   }
   return out;
 }
@@ -259,8 +264,14 @@ const apState = n => { const s = AP_ST[n.state]; return s ? { k: s[0], t: s[1] }
    sentence (also the result of Check). n.ts: the time of the state it came with. null: it shares none. lookout installed
    on it (via lookout) has its own words for setup, auth, unsupported and the two version states; a sentence that ends a
    way names the other one. */
+const LIVE_ASK = 'Connect again to see joins and leaves as they happen.';
 function apFeed(n) {
   if (!apShares(n)) return null;
+  // (an access point set up before the live feed: its sign-in lacks the permission; polling works, so this is no error)
+  if (n.state === 'ok' && n.live === 'needs_permission' && !viaLk(n)) { const f = apFeed0(n); return { ...f, t: `${f.t}. ${LIVE_ASK}`, live: LIVE_ASK }; }
+  return { ...apFeed0(n), live: null };
+}
+function apFeed0(n) {
   const lk = viaLk(n);
   const many = (v, w) => v === 1 ? `1 ${w}` : `${v} ${w}s`, m = n.last_ok && n.ts ? Math.max(1, Math.round((n.ts - n.last_ok) / 60)) : null;
   switch (n.state) {
@@ -452,6 +463,7 @@ function device(x, online, you) {
     roams: arr(x.roams).filter(r => Array.isArray(r) && num(r[0]) != null && NODE_ID.test(str(r[1]) || '') && NODE_ID.test(str(r[2]) || '') && r[1] !== r[2])
       .map(r => [r[0], r[1], r[2], band(r[3]), num(r[4]), num(r[5])]).slice(-50),
     roam_sig: roamSig(x.roam_sig), roams_today: Number.isInteger(x.roams_today) && x.roams_today >= 0 ? x.roams_today : null,
+    left_at: online ? null : num(x.left_at), left_why: !online && num(x.left_at) != null && ['left', 'out_of_range'].includes(x.left_why) ? x.left_why : null,
     sig: wifi ? num(k.signal_dbm) : null, noise: wifi ? num(k.noise_dbm) : null, tx_bps: num(k.tx_rate_bps), rx_bps: num(k.rx_rate_bps),
     retry: wifi ? num(k.retry_pct) : null, inactive_ms: num(k.inactive_ms), connected_s: num(k.connected_s), standard: str(k.standard),
     port: type === 'wired' ? str(k.port) : null, speed_mbps: type === 'wired' ? num(k.speed_mbps) : null,

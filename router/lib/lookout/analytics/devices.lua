@@ -23,6 +23,7 @@ local US = require "lookout.analytics.using"
 local DNS = require "lookout.analytics.dnsstate"
 local C = require "lookout.analytics.cast"
 local LANS = require "lookout.lans"
+local LIVE = require "lookout.aplive"   -- live feed: why a device left (aplive.lua)
 local ring, r1, r2 = U.ring, U.r1, U.r2
 local now = sys.now
 local mdns, BB, ct, dns = MD.state, BX.BB, US.ct, DNS.dns
@@ -119,7 +120,8 @@ local function devices_step(t, dt, st)
       -- were there already, they are not joining; nor is one that just got an address)
       if not live.present[mac] and L.prev.st and not (s.node and not (live.nodeseen or {})[s.node]) then
         local where = s.node and (" on " .. tostring(s.node_name or "an access point")) or ""
-        E.event(mac, "join", string.format("Connected to %s%s at %s dBm%s.", tostring(s.ssid or "Wi-Fi"), where, sig or "?", s.channel and (" on channel " .. math.floor(s.channel)) or ""))
+        -- (a device on an access point with no signal yet, a join the live feed saw before the next poll: none is written)
+        E.event(mac, "join", string.format("Connected to %s%s%s%s.", tostring(s.ssid or "Wi-Fi"), where, (sig or not s.node) and (" at " .. (sig or "?") .. " dBm") or "", s.channel and (" on channel " .. math.floor(s.channel)) or ""))
       end
       mdns.last = math.min(mdns.last, t - 880)  -- ask who it is in about 20 s
       live.present[mac] = true
@@ -177,7 +179,7 @@ local function devices_step(t, dt, st)
       live.present[mac] = nil
       local was = L.prev.st and L.prev.st[mac]
       if how == "quiet" then live.devspark[mac], live.retry[mac] = nil, nil
-      elseif not (was and (was.held or (was.node and not nodes_now[was.node]))) then E.event(mac, "leave", "Disconnected from Wi-Fi.") end
+      elseif not (was and (was.held or (was.node and not nodes_now[was.node]))) then E.event(mac, "leave", LIVE.leave_text(mac) or "Disconnected from Wi-Fi.") end   -- (live feed: why, when it said)
       BB.dirty = true
     end
   end

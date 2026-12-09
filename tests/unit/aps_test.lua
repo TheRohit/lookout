@@ -524,7 +524,7 @@ T.test("setup and removal commands: one line, fixed text and the checked hash on
   local acl = cmd:match("printf '%%s\\n' '([^']*)'")
   local v = json.parse(acl)
   T.same(v, { ["lookout-read"] = { description = "Station lists for the main router's dashboard",
-    read = { ubus = { ["hostapd.*"] = { "get_clients", "get_status" }, iwinfo = { "devices", "info", "assoclist" }, system = { "board", "info" } } } } })
+    read = { ubus = { ["hostapd.*"] = { "get_clients", "get_status", ":subscribe" }, iwinfo = { "devices", "info", "assoclist" }, system = { "board", "info" } } } } })
   -- only single-quoted text and fixed words: no quote can be closed by a value
   local n = 0; for _ in cmd:gmatch("'") do n = n + 1 end; T.eq(n % 2, 0)
   for _, bad in ipairs({ "x", "$5$a'b$c", "$5$a$b; reboot", "$1$$`id`", string.rep("a", 300) }) do T.eq(A.setup_command({ hash = bad }), nil, bad) end

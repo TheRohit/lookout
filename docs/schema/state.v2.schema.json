@@ -1980,6 +1980,17 @@
         },
         "roam_sig": {
           "$ref": "#/$defs/device/properties/roam_sig"
+        },
+        "left_at": {
+          "$ref": "#/$defs/ts",
+          "description": "when it left Wi-Fi, from an access point's live feed (exact; for out_of_range the last time the access point heard it). Absent: not known"
+        },
+        "left_why": {
+          "enum": [
+            "left",
+            "out_of_range"
+          ],
+          "description": "with left_at, when the access point said: left (the device ended the connection), out_of_range (the access point stopped hearing it)"
         }
       },
       "required": [
@@ -2330,6 +2341,14 @@
         "checked": {
           "$ref": "#/$defs/ts",
           "description": "source ubus or feed: when the poll the last op=ap_check asked for began; that answer is in once checked >= the check's asked"
+        },
+        "live": {
+          "enum": [
+            "on",
+            "off",
+            "needs_permission"
+          ],
+          "description": "source ubus: its live join/leave feed. on: joins and leaves arrive as they happen; off: not connected (yet), polling only; needs_permission: its sign-in was set up before the feed and lacks the permission (run the setup command again)"
         },
         "uptime_s": {
           "type": "integer",

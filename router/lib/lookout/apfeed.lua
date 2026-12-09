@@ -82,6 +82,7 @@ local sys = require "lookout.sys"
 local A = require "lookout.aps"
 local RM = require "lookout.roaming"
 local FC = require "lookout.feedc"
+local LIVE = require "lookout.aplive"   -- live feed: joins and leaves as they happen (aplive.lua)
 local json = sys.json
 
 local M = {}
@@ -264,6 +265,7 @@ M.age_out = age_out
 function M.tick(t, live, list)
   if not on then return end
   local now = mono()
+  pcall(LIVE.tick, now, list, st.aps)   -- live feed: listener, spools (aplive.lua)
   if st.round then finish_round(now, live); if st.round then return end end
   list = list or {}
   local keep = {}
@@ -295,7 +297,7 @@ function M.tick(t, live, list)
     local a = st.aps[x.id]
     if a.ever == nil then a.ever = sys.stat(ever_file(x.id)) ~= nil end
     local can = x.addr and x.mac
-    if can and M.due(a, now, live, idle_on) then due[#due + 1] = x
+    if can and (M.due(a, now, live, idle_on) or LIVE.soon(x.id, a, now)) then due[#due + 1] = x   -- (live feed: a join asks now)
     elseif not can or (not live and idle_on == false) then age_out(x.id, a, now) end
   end
   if #due == 0 then return end
@@ -329,7 +331,7 @@ local function docs()
   local out = {}
   for id, a in pairs(st.aps) do
     local d = a.doc
-    if d and type(d.stations) == "table" then out[#out + 1] = { id = id, a = a, d = d } end
+    if d and type(d.stations) == "table" then out[#out + 1] = { id = id, a = a, d = LIVE.doc(id, d) } end   -- (live feed: joins and leaves since the answer)
   end
   table.sort(out, function(x, y) return x.id < y.id end)
   return out
@@ -479,6 +481,7 @@ function M.merge(up, local_st, ctx)
   for id in pairs(st.aps) do ids[id] = true end
   RM.keep_nodes(ids)
   RM.tick(t)
+  LIVE.flush(t, known)   -- live feed: drop-out lines
   -- (an up time read on this router: its wall time)
   local function wall(u) return u and up and t - math.floor(up - u + 0.5) or nil end
   -- the feeders' joins and leaves since the last merge, by device, in time order (a leave before a
@@ -627,7 +630,7 @@ function M.node(id, t)
   if not a then return nil end
   local now = mono()
   local d = a.doc
-  local o = { state = node_state(a, now), last_poll = a.polled, checked = a.checked, via = a.via or "ubus" }
+  local o = { state = node_state(a, now), last_poll = a.polled, checked = a.checked, via = a.via or "ubus", live = LIVE.node(id) }   -- (live: aplive.lua)
   -- (its last known specs, whatever it answers now: whether lookout fits on it)
   if a.specs == nil and RUN and A.id_ok(id) then
     local sp = sys.loadjson(specs_file(id), nil)
@@ -712,6 +715,8 @@ function M.init(L, o)
   -- (the moves are kept in hist.json's table: saved with it)
   RM.init(L.P or o.P or {}, { event = event, name = nodename })
   mono_fn = o.mono or function() return tonumber((sys.readf("/proc/uptime") or ""):match("^([%d%.]+)")) end
+  -- live feed (aplive.lua): it starts its listener with sys.exec, or a test's live_exec (none with only exec)
+  LIVE.init({ run = RUN, base = BASE, pass_dir = PASS, exec = o.live_exec or (o.exec == nil and sys.exec or nil), mono = mono_fn, name = nodename, event = event, pid = o.pid })
   idle_on = o.idle
   if idle_on == nil then idle_on = cfg.ap_poll_idle ~= "0" and cfg.ap_poll_idle ~= false end
   if on and RUN then

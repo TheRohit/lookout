@@ -333,7 +333,7 @@ access points the owner named in Settings › Access points (`config ap` section
 
 - `nodes[]`: `{ id, kind, name, model?, mac?, ip4?, self?, source, via?, ap_id?, state, why?, last_ok?, latency_ms? }`,
   and for `source: "ubus"` or `"feed"` `{ last_poll?, checked?, uptime_s?, load1?, mem_total_bytes?, mem_avail_bytes?, firmware?, stations?, radios?,
-  flash_total_kb?, flash_avail_kb?, target?, rootfs_type?, os_version? }`,
+  flash_total_kb?, flash_avail_kb?, target?, rootfs_type?, os_version? }`, for `"ubus"` also `live?`,
   for `"feed"` also `ports?`; `uplink?` on any of them.
   - `id`: `self` for this box; a lookout's node id (16 to 32 hex digits); else the access
     point's entry (8 hex digits, the same as `ap_id`).
@@ -392,6 +392,13 @@ access points the owner named in Settings › Access points (`config ap` section
     `{ name, up, speed_mbps?, uplink?, n, macs }`. `up`: the link; `speed_mbps` while it is up;
     `uplink: true` on the port that leads to the main router (it lists no devices); `n`: how many
     MACs the bridge has behind it; `macs`: the first 64 of them.
+
+  - `live` (`source: "ubus"` only): whether this router follows its joins and leaves as they
+    happen (`lib/lookout/aplive.lua`, `ap-listen.lua`): `on` (at least one of its Wi-Fi networks
+    followed now) | `off` (not yet, reconnecting, no Wi-Fi network found yet, or the background
+    helper not running) | `needs_permission` (its sign-in may read its devices but not follow its
+    joins and leaves: it was set up before this release; running the setup command again fixes
+    it, polling goes on meanwhile). Polling fills every other field either way.
   - `uplink`: `{ node, band, signal_dbm }`, a repeater's Wi-Fi link: it is a WDS station of node
     `node`.
 - The devices of the others are left out of `devices` and `offline` by MAC only, and the Wi-Fi
@@ -494,6 +501,12 @@ channel is, 0-100, when the access point reports it), `bss[]` without `segment`.
 
 `offline[]`: `{ mac, last_seen, name, ip4, blocked, mdns }` (v1 `last`, `ip`, `md`).
 A router with stock firmware adds `segment`: the network it was last seen on.
+A device that left an access point whose joins and leaves are followed (`nodes[].live` `on`)
+adds `left_at` (ts: when it left, from the access point; for one that went out of range, when
+it was last heard) and `left_why` (`left`: the device ended the connection; `out_of_range`: the
+access point stopped hearing it), while this router keeps that leave (24 h; at most 512
+devices) and only when it belongs to this visit (no more than 10 min before `last_seen`).
+Absent: not known (left this router, or an access point that did not say why).
 
 Every network (stock firmware, not an access point): devices on each network of devices the
 router has an address on (`lan.segments[].listed`; at most 16) are listed, at most 512 IPv4
@@ -531,7 +544,13 @@ while `caps.flow_bytes.ok`; otherwise per-app figures stay the estimated shares 
   week, month): `d` down Mbps, `u` up Mbps, `w` Wi-Fi Mbps, `c` connections. Same layout as v1
   `hist`.
 - `history.totals.<range>`: `{ rx_bytes, tx_bytes, wifi_bytes, span_s }`.
-- `events`: `[[ts, mac or "router", kind, text]]`, newest last. Kind `roam` (a device's MAC):
+- `events`: `[[ts, mac or "router", kind, text]]`, newest last. Kind `leave` from an access
+  point whose joins and leaves are followed: `"Disconnected from Wi-Fi. The device ended the
+  connection."` or `"... It went out of range."` when it said why; a leave and a join on the same
+  access point within 20 s are one line, `"Dropped off Wi-Fi on <access point> for 9 s, then came
+  back."`, at most 6 a device an hour, then `"Keeps dropping off Wi-Fi: not logged for the rest of
+  this hour."`. A join from the feed before the next poll has no signal: `"Connected to <SSID> on
+  <access point> on channel 36."` (no `at ... dBm`). Kind `roam` (a device's MAC):
   `"Moved from <this router | access point> to <access point | this router> · 5 GHz, -61 dBm."`.
   Moves less than a minute apart are one line when they settle: `"Switched between <A> and <B> 4
   times in 2 min, then stayed on <A>."` or `"Moved from <A> to <C> after switching 3 times in 50 s
@@ -973,3 +992,4 @@ cut to two entries and number series to four, keys reordered for reading, `you` 
 | 2 | Access points that share their devices (2026-12-09) | Fields added, no version change: `nodes[]` `source: "ubus"`, states `stale`, `auth`, `unsupported`, `https_only`, `moved`, `invalid`, `last_poll`, `uptime_s`, `load1`, `mem_total_bytes`, `mem_avail_bytes`, `firmware`, `stations`, `radios`, `uplink`; `radios[].node`, `busy_pct`; `devices[].link.node`, `age_s`, `held`; `devices[].roams`; event kind `roam`; `caps.aps`; health item `ap_feed`; `nodes[]` state `setup`, `why` `helper` and `not_asked` with `stale`, `checked`. API: `POST op=ap_setup`, `op=ap_check`, `op=ap_unlink`; `op=ap_remove` adds `removal`. |
 | 2 | Roaming (2026-12-09) | Fields added, no version change: `devices[].roams` keeps 24 h (at most 50, was 20) with a sixth item `signal_before_dbm`, kept with hist.json; `devices[].roam_sig`; `roaming`. `devices[].roams_today`; `offline[]` gets `roams`, `roams_today`, `roam_sig`. Roam events: one line per run of moves (a run still going after 10 min is logged then), at most 6 a device an hour. API unchanged. |
 | 2 | lookout on the access point (2026-12-09) | Fields added, no version change: `nodes[]` `source: "feed"`, `via`, `ports`, states `old` and `newer`, `flash_total_kb`, `flash_avail_kb`, `target`, `rootfs_type`, `os_version`; `feeding`. API: `POST op=ap_pair` (`renew`; error `cannot_host`), `op=feed_pair`, `op=feed_unpair`, `GET op=feed` (bearer token); `op=ap_check` takes `via` and `port`. |
+| 2 | Live joins and leaves (2026-12-09) | Fields added, no version change: `nodes[].live` (`on`, `off`, `needs_permission`); `offline[]` `left_at`, `left_why`; `leave` lines with the reason and drop-out lines; a live join line without a signal. API unchanged; the setup command's sign-in may now follow joins and leaves. |

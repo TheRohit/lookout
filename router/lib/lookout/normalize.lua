@@ -370,6 +370,7 @@ function M.build(L, x)
       -- last on (analytics/devices.lua keeps it with the device's history, every tick)
       local e = { mac = o.mac, last_seen = o.last, name = o.name, ip4 = o.ip, blocked = o.blocked, mdns = mdns(o.md) }
       if L.lans then e.segment = o.seg end   -- (set after: the vendor documents keep their key order)
+      do local la, lw = require("lookout.aplive").left(o.mac, o.last); if la then e.left_at, e.left_why = la, lw end end   -- live feed: when and why it left Wi-Fi
       offline[#offline + 1] = roam_of(e)
     end
   end

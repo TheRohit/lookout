@@ -124,9 +124,11 @@ M.USER = "lookout"
 M.ACL_NAME = "lookout-read"
 M.ACL_PATH = "/usr/share/rpcd/acl.d/lookout-read.json"
 M.NULL = string.rep("0", 32)
--- the apostrophe is written ': the setup command carries the file in single quotes
+-- the apostrophe is written ': the setup command carries the file in single quotes. ":subscribe" on
+-- hostapd.* lets the same sign-in follow joins and leaves as they happen (ap-listen.lua): it only
+-- receives hostapd's notifications, it cannot call anything more
 M.ACL = '{ "lookout-read": { "description": "Station lists for the main router\\u0027s dashboard", '
-     .. '"read": { "ubus": { "hostapd.*": [ "get_clients", "get_status" ], '
+     .. '"read": { "ubus": { "hostapd.*": [ "get_clients", "get_status", ":subscribe" ], '
      .. '"iwinfo": [ "devices", "info", "assoclist" ], "system": [ "board", "info" ] } } } }'
 
 ------------------------------------------------------------------ checks

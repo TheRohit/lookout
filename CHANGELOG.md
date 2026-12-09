@@ -274,6 +274,29 @@ joins or leaves it.
 - Wi-Fi link rates from stock OpenWrt 23.05 and later are read in the right unit, on the router
   and from access points, also when every device on a radio is slower than 120 Mbit/s.
 
+### Joins and leaves as they happen
+
+An access point that shares its devices now also tells the router the moment a device joins or
+leaves it, with nothing installed on it.
+
+- The setup command gives the access point's read-only sign-in one more permission: to follow
+  its joins and leaves. It still cannot change settings or read Wi-Fi passwords. Access points
+  set up before keep working as they did; Settings says "Connect again to see joins and leaves
+  as they happen" until the command is run on them again.
+- A device that joins an access point is listed at once (its signal and link rate follow within
+  seconds), and a move between access points is timed to the second it joined the new one.
+- A device that drops off Wi-Fi for a few seconds and comes back is no longer a leave and a join:
+  Logs reads "Dropped off Wi-Fi on Upstairs for 9 s, then came back." (at most 6 such lines a
+  device an hour). A leave says why when the access point tells: "Disconnected from Wi-Fi. The
+  device ended the connection." or "It went out of range."; an offline device keeps when it left.
+- Phones passing by ask every access point about its networks many times a minute; those
+  requests are dropped as they arrive and never stored.
+- The router keeps one connection per Wi-Fi network of each access point (at most 8 access
+  points), signs in again before the sign-in expires, and reconnects with growing waits when an
+  access point restarts or turns its Wi-Fi off. Polling stays for signal, rates and radios.
+- State document: `nodes[].live` (`on`, `off`, `needs_permission`), `offline[].left_at` and
+  `left_why` (schema 2, additive).
+
 ### Fixed
 
 - A router with a guest Wi-Fi reported every Wi-Fi device as on `lan`; `devices[].segment`

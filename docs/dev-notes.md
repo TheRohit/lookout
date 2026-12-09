@@ -39,6 +39,7 @@ Everything is Lua 5.1 under `router/`. `lookoutd.lua` adds `<its dir>/lib/?.lua`
 | `probe.lua` | One-shot HTTP probe for the data map (`geoprobe.lua` starts it in the background). Standalone, nixio. |
 | `hello-ask.lua` | `lua hello-ask.lua <ipv4> <port> [<port>]`: one `GET /api/x?op=hello` per port, 2 s to connect and 2 s to answer, prints the port and at most 1024 bytes of a 200 answer's body, exit 0; anything else (a redirect too) exit 2. `peers.lua` starts it in the background on an access point whose main router does not answer on UDP. Standalone, nixio. |
 | `ap-poll.lua` | `lua ap-poll.lua <job.json>`: polls the stock OpenWrt access points due this round over their ubus HTTP endpoint (`lib/lookout/aps.lua`), all at once, writes `<run>/ap/<id>.json` and `<run>/ap/<id>.session`. Not started by anything yet (Round C integration). Standalone, nixio. See "Stock access points over ubus". |
+| `ap-listen.lua` | `lua ap-listen.lua <job.json>`: the live join/leave listener. Long-lived, started and supervised by `aplive.lua` (job `<run>/ap/listen.json`, heartbeat `<run>/ap/listen.pid`); one stream per Master interface of each access point (at most 8 access points, 8 streams each), writes `<run>/ap/<id>.live`. Standalone, nixio. See "Live joins and leaves". |
 | `cli.lua` | The `lookout` command (`/usr/bin/lookout` wraps it on a package; `./lookout` in the generic tarball). Public: `status doctor setup [--show-token\|--reset] geo update logs config key url oneshot version`; internal for the init script and `start.sh`: `_listen` (uhttpd `-p` addresses from `server.listen`), `_get <sec>.<opt>`, `_init-token`, `_uninstall`. Settings through `settings.lua` (`lookout config get|set|list`). Setup code: `/etc/lookout/setup-token` (UCI) or `<data_dir>/setup-token` (tarball), 128-bit hex, mode 600. |
 | `adblock.sh`, `turso-send.sh` | Helpers. Paths from `LOOKOUT_BASE` / `LOOKOUT_DATA` / `LOOKOUT_RUN` (`runtime.scriptenv`, passed when they are not the defaults). |
 
@@ -69,6 +70,8 @@ Everything is Lua 5.1 under `router/`. `lookoutd.lua` adds `<its dir>/lib/?.lua`
 | `jobs.lua` | The one job store: `store{ sys, dir, group }` -> `prepare read create save busy running claim step finish last put_secret take_secret prune`. A job records the pid running it; `running(kind)` finishes a lost (process gone) or stale job as `stopped`. Secrets go through `<dir>/private/` (0700, deleted on read). Setup (`<run>/setup`, run in the collector in setup mode, in `command-job.lua` after it) and remote access (`<run>/remote`, `remote-job.lua`) use it; the spool's results use its `prune`. |
 | `roaming.lua` | Moves between access points (Round D): `init(P, o)`, `move`, `sample`, `tick`, `moves`, `series`, `summary`; kept in `P.roam` (hist.json). See "Roaming". |
 | `aps.lua` | Stock OpenWrt access points over ubus HTTP, pure: `poll(o)` (one poll as a conversation), the radio facts document, `pick`/`owners` (a MAC several nodes claim), `probe_body`/`classify_probe`, `credentials`/`crypt_sha256`, `setup_command`/`removal_command`, `addr_ok`. See "Stock access points over ubus". |
+| `apevents.lua` | The live feed's pure parts: `parser(o)` (HTTP head, chunked or plain stream, lines and events with caps, probes dropped as they arrive), `answer(p)`, `KEEP`/`map(type, data, ifname)` (join, leave and why), `limiter`, `request`, the spool's `encode`/`decode`, `accept` (replay rules). See "Live joins and leaves". |
+| `aplive.lua` | The live feed's collector side, called from hook points in `apfeed.lua`, `normalize.lua`, `analytics/devices.lua`: starts and watches `ap-listen.lua`, reads the spools, adjusts each access point's station list (`doc`), asks for an early poll (`soon`), drop-out lines (`flush`), `node(id)` (`nodes[].live`), `left(mac)`, `leave_text(mac)`. See "Live joins and leaves". |
 
 ### `lib/lookout/probes/` (read the system; no history, no JSON)
 
@@ -901,7 +904,7 @@ The library and the helper of "connect an access point" (plan `plan-multi-ap.md`
 
 - **Transport.** `POST /ubus` (uhttpd-mod-ubus, legacy answers `"result": [status, data]`),
   HTTP/1.0, one connection per request. A read-only rpcd login (`USER` `lookout`, ACL
-  `lookout-read`, exactly the plan's: `hostapd.*` get_clients/get_status, `iwinfo`
+  `lookout-read`, the plan's plus one: `hostapd.*` get_clients/get_status/`:subscribe` (the live feed), `iwinfo`
   devices/info/assoclist, `system` board/info). Sign-in asks for `timeout` 900 s
   (`aps.TIMEOUT`); rpcd's default 300 s would die during a five-minute back-off.
 - **One poll** (`aps.poll(o)`, a pure conversation: `request() -> body, signed`,
@@ -1319,6 +1322,87 @@ the access point never connects out. Tests: `tests/unit/feeder_test.lua`.
 - **Not verified on hardware**: the installer run from the pasted command on an access point with
   room (the failure paths ran in the test images), the bridge table's port names on DSA and
   swconfig boxes, the uplink port found from the caller's MAC, the measured cost with real radios.
+
+### Live joins and leaves (`apevents.lua`, `ap-listen.lua`, `aplive.lua`)
+
+Polling says who is on an access point once a minute; the access point's own Wi-Fi daemon says
+the moment a device joins or leaves. uhttpd-mod-ubus forwards those notifications to anyone allowed
+to subscribe: `GET /ubus/subscribe/hostapd.<ifname>` with `Authorization: Bearer <session>`, an
+endless answer with one `event: <type>` / `data: {json}` block per notification. Nothing is
+installed on the access point; the ACL gains `":subscribe"` on `hostapd.*` (`aps.ACL`).
+
+- **What uhttpd answers** (the 25.12.6 image's real uhttpd/rpcd, and the Archer for the refusal):
+  - HTTP/1.1: chunked, one chunk per event; HTTP/1.0: a plain stream to the close.
+  - No `:subscribe` in the ACL, or a session that is gone: **HTTP 200** with
+    `{"code":-13,"message":"Permission denied"}`, never a 403. `apevents.answer` -> `denied`.
+  - An object that does not exist: 200 with `{"code":4}` (`missing`). The object going away while
+    followed (Wi-Fi off, `wifi reload`): the chunked end `0\r\n\r\n`, then the close.
+  - An idle stream stays open (no keep-alive lines; 150 s seen idle and still delivering).
+- **The listener** (`ap-listen.lua <job>`; `aplive` writes the job only when it changes and starts
+  the helper when its heartbeat is missing or older than `DEAD_S` 30 s, back-off 10/30/60/300 s; a
+  stale one is killed only if its cmdline holds `ap-listen.lua`). Job: `{ v=1, run, pass_dir,
+  parent, aps = [{ id, addr, port, mac, dev, user, ifaces, chk }], neigh }`, the interfaces being
+  the Master ones of the last good poll. Per access point: sign in (the poll's password file
+  checks, `aps.credentials`), check the address still belongs to its MAC (`aps.addr_ok`, the
+  neighbour evidence in the job) before every connection, one stream per interface (at most 8 access
+  points, 8 streams each, `CONNECT` 3 s, `REQ_S` 6 s for the head), nixio non-blocking sockets in
+  one `poll` loop. Every `RENEW_S` 60 s a `system info` call on the same session keeps it alive
+  (rpcd touches a session on every check; the 900 s timeout never runs out); an uptime that went
+  back means the access point restarted: its streams are opened again. A refusal signs in once more
+  and tries again; refused again: `needs_permission` (all streams stopped, tried again after
+  `RETRY_S` 30 min or at once after a Check, which changes `chk`). A stream's session is compared
+  with the current one, so two streams refused on the same old session sign in once. Reconnect
+  back-off 2, 5, 10, 30, 60, 120, 300 s, reset after a stream lived 60 s. It exits when its job is
+  gone, its parent is gone, or the pid file names another listener; on exit it marks every spool
+  `off` and removes the pid file.
+- **Caps.** Head 4 KB, a line 4 KB (longer: skipped to its end), an event 2 KB, an error body 1 KB,
+  a chunk-size line 64 bytes; 10 kept events a second per access point (`EVENTS_S`, the rest
+  counted as `dropped`), 256 KB read a second per stream (past it the socket waits for the next second). Probe requests (`probe`, many a
+  second from phones passing by) and every type not in `apevents.KEEP` are dropped as their
+  `event:` line arrives: their data is never buffered, parsed or written.
+- **Mapping** (`apevents.map`): `sta-authorized` -> join; `auth`, `assoc`, `reassoc` -> `try`
+  (spooled, ignored by the collector: a device counts as joined once authorized); `deauth`/`sta-deauth` -> leave `left` (the device said
+  goodbye); `inactive-deauth` -> leave `out_of_range` (the access point gave up after not hearing
+  it; its time is the last `seen_at`); `disassoc`, `sta-disassoc`, `sta-deauthorized` -> leave with
+  no reason. A kick by the access point cannot be told from these. Bad MACs, an `ifname` that is not
+  the stream's and more than 8 tables are refused.
+- **Spool** `<run>/ap/<id>.live` (600, at most 64 KB): `{ v, id, boot, up, state, why, streams,
+  seq, ev: [last 128] }`, written at most every 0.5 s and every `BEAT_S` 10 s; each event has the
+  listener's `seq` and its router uptime. `apevents.accept` takes an event once: same listener boot
+  -> by `seq`; a new boot -> only an uptime after the last one taken; never one older than this
+  collector's start, never one older than `MAX_AGE` 120 s. A restart of either never replays.
+- **Collector** (`aplive.lua`, hook points in apfeed.lua: `tick`, the due line (`soon`), `docs()`
+  (`doc`), the merge (`flush`), `node()`, `init`). Per device and access point the last join or
+  leave (`MAX_EV` 512): a leave keeps the device listed for `DROP_S` 20 s, then takes it off that
+  access point's list even while its last poll lists it; a poll answered after the leave that lists
+  it wins. A join not in the last answer adds a station with the interface's band, SSID and channel
+  and the exact `assoc_at`, no signal, and asks for an early poll (`soon`: 2 s later, at most every
+  10 s). Moves still come out of `aps.owners` on the adjusted lists, so a live move confirmed by the
+  polls is one move, timed by the live association. A leave and a join on one access point within
+  `DROP_S` (not after out of range): one drop-out line (roaming's 6 a device an hour, then a closing line). The leave line
+  says why (`leave_text`, within `DROP_S`+40 s of the event); offline entries get `left_at`,
+  `left_why` (`left`, kept 24 h, 512 devices, only within 10 min of `last_seen`).
+- **Polling stays as it is** (signal, rates, bytes, radios, and the truth when a stream is down).
+  It could slow while every stream of an access point is `on` (e.g. 1 min to 3 min with idle
+  polling, since joins, leaves and moves no longer depend on it); not done: signal history and the
+  roaming signal buckets need the minute polls.
+- **Cost** (25.12 container on an M-series Mac; a router's CPU is slower, its memory the same):
+  2 streams, 100 probe requests a second dropped plus 2 kept events a second for 20 s: 0.4 % CPU,
+  RSS about 2 MB (peak 2.1 MB). A 300 KB line and garbage: RSS stays under 8 MB (the test's cap).
+  The real Archer (refused, two interfaces): VmRSS = VmHWM 1996 kB.
+- **UI.** `model.js` `apFeed`: an access point that answers but `live: "needs_permission"` adds
+  "Connect again to see joins and leaves as they happen." (`live` field for the page). No other
+  page work.
+- **Mock.** `python3 dev/mock.py --aps=3 --ubus --live`: one access point `on`, one
+  `needs_permission`, a drop-out line, an offline device with `left_at`/`left_why` and its leave
+  line.
+- **Real hardware.** The Archer at 192.168.1.250 (ACL installed before this release, no
+  `:subscribe`): polling ok (`phy0-ap0`, `phy1-ap0`); the listener got 200 + `-13` on both, signed
+  in again, was refused again and wrote `needs_permission` ("no permission to follow joins and
+  leaves"). Its configuration was not changed.
+- **Not verified on hardware**: a real stream with the new ACL (only the image's uhttpd and the fake
+  objects), `sta-authorized` on older hostapd builds (without it a join waits for the next poll), the event
+  rate of a busy access point, uhttpd's limit on concurrent subscribers.
 
 ### Access points (`nodes.lua`, round B of several nodes)
 
@@ -2178,6 +2262,9 @@ router").
 | `peers_test.lua` | Other lookouts: `check_hello`/`parse_hello` accept and refuse, the 512-byte datagrams, `lan_segments` (never guest, VPN, another zone or the WAN), remember/forget/evict, a simulated LAN of fake sockets (a router and an access point find each other; nothing sent or heard on a guest network; forged senders, wrong and old nonces, floods), the HTTP fallback's back-off, `ask_cmd`, `option discovery '0'`, `node_id`, `op=hello` through `api.lua` as CGI, and `hello-ask.lua` against a real socket (redirect, long answer, silent server); one id at two addresses, invisible and reordering characters, the Host check, one spelling of an address, pending asks that never answer, the two rate budgets, a new ifindex and a failed send, the clock set back, this node's own id heard elsewhere; a quiet peer kept beside a new address with its id, answers to live peers past the 5 s gate, retries, a full list (confirmed first, `more`), forged announcement trickles against the waiting pool and the known-device reserve, the name rules (with `tests/lib/peer-names.json`), the untied-socket log line, `peers.json` read/write, the `peer_confirm` action and its requests (one writer: a stamp and a confirm in one cycle both kept), one stamp write a day for all, expiry by running time (a 31-day clock step at boot keeps every confirmation), `missing()`, the turned-away table replacing its oldest, and a crowd of 90 answering addresses against a new box. `httpd_test.lua` runs `op=hello` behind a tcpsvd-like listener (no `TCPREMOTEIP`). |
 | `aps_test.lua` | Stock access points (`aps.lua`): a poll as a conversation with a simulated uhttpd + rpcd serving `tests/fixtures/aps/` (first poll, steady poll, expired session, wrong password, ACL gone, an interface gone and back, a missing hostapd object, no iwinfo plugin), the error map, `http_response`, the probe, field checks and caps, MLO, `pick`/`owners`, `addr_ok`, `crypt_sha256` vectors, credentials, the setup and removal commands. |
 | `roaming_test.lua` | Moves between access points (`roaming.lua`): what a move keeps and its order, the caps (50 a device, 512 devices, 2048 in all) and the 24-h pruning, one line per run of moves (back and forth, ending elsewhere, three nodes, a run cut while still switching), the hourly limit and its closing and count lines (a run settling as the hour ends, a move settling one under an hour that is over), the signal buckets (run-length lists, gaps, one bucket, the short series becoming the 24-h one, 24 h, a node with nothing left, 64 devices), today's counts by the move's own time and the top movers, a removed node's counts, a reboot on an old clock and the NTP jump, the clock stepping back 3 s, hist.json read back sorted and checked (unsorted and future times, counts below 0, signals out of range, the first version's lists), the round trip through `history.load` and the collector's save, the Logs lines against `tests/fixtures/roam-lines.json`, and the cost of a 512-device merge and hist.json's bytes at the caps (printed). `apfeed_test.lua` has who moved: newest association and its time (an old one, no earlier than the old node last heard it), the rejoin window, reconnects, first sightings, poll skew within JITTER, a stopped access point's devices held, devices with no address, an access point removed, no access point left. |
+| `apevents_test.lua` | The live feed's pure parts against `tests/fixtures/aps/live-stream.txt` (real event lines, MACs as 02:00:5e:…): the head and chunked/plain streams split anywhere, probes dropped unbuffered, the mapping and its reasons, refusals (`-13`, `4`, 401, 404, 3xx), the caps (line, event, head, chunk line, tables), the limiter, the spool round trip and the replay rules. |
+| `aplive_test.lua` | The collector side through apfeed's hook points: the listener started, watched and stopped with the last access point; `nodes[].live` from the spool (on, needs_permission, off when old or missing); a join listed at once with its exact time, an early poll asked, the move timed by it and counted once; a leave held `DROP_S`, then gone though the last poll lists it; a drop-out as one line, capped like roaming; inactive-deauth dated to when it was last heard; no replay after a restart of either side; a document untouched with no events. |
+| `ap_listen_test.lua` | `ap-listen.lua` against `tests/lib/fake-ap-http.lua` (scripted: chunked streams, refusals, renewals, closes, raw garbage): the real stream's joins and leaves into the spool and probes never; refused with a fresh session -> `needs_permission` after one more sign-in only; a gone session signed in once; renewal and an expired session; an access point that restarted; reconnect after a growing wait; a missing interface; nothing signed to an address another device holds; 10 events a second, a huge line and garbage; stopping when the job, the parent or the pid file goes; the cost (printed); and on 25.12 the image's real uhttpd/rpcd with `fake-ap.uc` emitting events (the stream with `:subscribe`, `needs_permission` without). |
 | `ap_poll_test.lua` | `ap-poll.lua` against the image's real ubusd, rpcd and uhttpd (container only, root; fake objects from `tests/lib/fake-ap.uc`, standalone in 25.12, inside rpcd in 24.10): setup command pasted twice, sign-in with the `$5$` hash, read-only ACL, poll and session reuse, session expiry, wrong password, a password file others can read, an address that moved, 404, 307, refused, the unsigned list, the removal command. Against small Lua servers: an answer over 512 KB, a silent server, several APs within the deadline, bad job entries. About 15 s. |
 
 Package build and install tests are outside `tests/run.lua` (they need the SDK images and procd): `dev/build-packages.sh` then `dev/smoke-packages.sh --tarball`. The tarball smoke runs twice per image, the second time (`smoke-tarball.sh <tgz> airtel-path`) with every lookout script on the Airtel-like PATH: no uhttpd, so it takes the tcpsvd + `httpd.lua` path, with `dev/openwrt-test/tcpsvd-shim.lua` standing in for busybox tcpsvd (the images lack it). Without packages built, run the tarball half by hand: `./build.sh generic-tarball`, then `docker run --rm --init -v "$PWD":/src:ro lookout-test:25.12.6 sh /src/dev/openwrt-test/smoke-tarball.sh /src/dist/lookout.tgz airtel-path`.

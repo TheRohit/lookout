@@ -368,6 +368,14 @@ function callPage(routes) {
     check("ui: a shared device list in one sentence", [M.apFeed({ ...ap, state: "ok", stations: 14, radios: 2 }).t, M.apFeed({ ...ap, state: "ok", stations: 1, radios: 1 }).t, M.apFeed({ ...ap, source: "manual", state: "ok" }),
       ["auth", "unsupported", "https_only", "moved", "invalid", "down"].map(state => M.apFeed({ ...ap, state }).k), M.apFeed({ ...ap, state: "stale", ts: 1000, last_poll: 990, last_ok: 640 }).t],
       ["Connected · 14 devices · 2 radios", "Connected · 1 device · 1 radio", null, ["slow", "slow", "slow", "slow", "slow", "drop"], "Its device list is 6 min old. lookout keeps asking."]);
+    // the live join/leave feed (aplive.lua): nodes[].live, a sentence only when the owner must act, offline left_at
+    const LV = M.load({ schema: 2, ts: 10000, nodes: [{ ...ap, state: "ok", stations: 3, radios: 2, live: "needs_permission" }, { ...ap, id: "5ea1ab01", ap_id: "5ea1ab01", state: "ok", live: "on" },
+      { ...ap, id: "5ea1ab02", ap_id: "5ea1ab02", source: "manual", state: "ok", live: "on" }, { ...ap, id: "5ea1ab03", ap_id: "5ea1ab03", state: "ok", live: "weird" }],
+      offline: [{ mac: "aa:bb:cc:00:00:05", last_seen: 9990, left_at: 9970, left_why: "out_of_range" }, { mac: "aa:bb:cc:00:00:06", last_seen: 9990, left_why: "left" }] });
+    check("model: the live feed's state only for a shared device list", LV.nodes.map(n => n.live), ["needs_permission", "on", null, null]);
+    check("ui: an access point set up before the live feed asks to connect again, and stays OK", [M.apFeed(LV.nodes[0]), M.apFeed(LV.nodes[1]).t, M.apFeed(LV.nodes[1]).live],
+      [{ k: "ok", t: "Connected · 3 devices · 2 radios. Connect again to see joins and leaves as they happen.", live: "Connect again to see joins and leaves as they happen." }, "Connected", null]);
+    check("model: when and why an offline device left Wi-Fi", LV.offline.map(d => [d.left_at, d.left_why]), [[9970, "out_of_range"], [null, null]]);
     check("ui: a failing device list names the fix", [/setup command/.test(M.apFeed({ ...ap, state: "auth" }).t), /HTTPS/.test(M.apFeed({ ...ap, state: "https_only" }).t), /admin page/.test(M.apFeed({ ...ap, state: "unsupported" }).t)], [true, true, true]);
     // Round D: roaming (devices[].roams with the signal before, roam_sig, roaming)
     const RY = M.load({ schema: 2, ts: 10000, radios: [], nodes: [{ id: "self", kind: "router", name: "Router", source: "self", state: "ok", self: true }, { ...ap, state: "ok" }],
