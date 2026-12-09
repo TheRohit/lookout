@@ -95,6 +95,36 @@ T.test("feeder: the ring keeps the last 256 with their numbers; since and boot p
   T.eq(a.ring, nil, "never the ring itself")
 end)
 
+T.test("feeder: a repeater (WDS) read by this box's own Wi-Fi probe is its uplink, not a device", function()
+  -- the probe as the feeder role runs it, on the access point fixture's answers (phy1-ap0 has a WDS station)
+  local WH = fresh("lookout.probes.wifi_hostapd")
+  local clients, status = json.parse(T.readf(T.fixture("aps/hostapd-get-clients.json"))), json.parse(T.readf(T.fixture("aps/hostapd-get-status.json")))
+  local sh, ubus, readf = sys.sh, sys.ubus, sys.readf
+  sys.sh = function(c) if c == "ubus list" then return "hostapd.phy0-ap0\nhostapd.phy1-ap0\nhostapd.phy1-ap1\nnetwork.wireless\n" end; return "" end
+  sys.ubus = function(obj, method)
+    local ifn = obj:match("^hostapd%.(.+)$")
+    if ifn and method == "get_clients" then return clients[ifn] end
+    if ifn and method == "get_status" then return status[ifn] end
+    return nil
+  end
+  sys.readf = function(p) if p == "/etc/openwrt_release" then return "DISTRIB_ID='OpenWrt'\nDISTRIB_RELEASE='25.12.6'\n" end; return readf(p) end
+  local ok, err = pcall(function()
+    local W = WH.new({})
+    local f = FD.new({ boot = "0badf00d" })
+    local d = f:step({ t = 1000, up = 100, stations = W:stations(), radios = W:radios() })
+    T.eq(d.stations["02:00:5e:30:00:04"] and d.stations["02:00:5e:30:00:04"].uplink, true, "the repeater is marked")
+    T.eq(d.stations["02:00:5e:30:00:03"].uplink, nil, "a phone is not")
+  end)
+  sys.sh, sys.ubus, sys.readf = sh, ubus, readf
+  if not ok then error(err, 0) end
+end)
+
+T.test("feeder: feed.json is written when something changed or 10 s passed, also when the clock went back", function()
+  T.eq(FD.write_due(true, 1000, 999), true); T.eq(FD.write_due(false, 1005, 1000), false); T.eq(FD.write_due(false, 1010, 1000), true)
+  T.eq(FD.write_due(false, 1000, nil), true, "never written")
+  T.eq(FD.write_due(false, 1000, 5000), true, "the clock stepped back an hour: written now, not in an hour")
+end)
+
 T.test("feeder: at most 256 stations (the most recently heard), only the shared fields", function()
   local f = FD.new({ boot = "0badf00d" })
   local st = {}
@@ -658,11 +688,13 @@ T.test("apfeed: a feeder's leave is the floor for a move to this router; a chang
   F.merge(150, { [PHONE] = { ifname = "wlan0", band = "5", signal = -66, connected_s = 100, inactive_ms = 100 } }, { now = 1050, mac2ip = IP })
   local r = F.roams(PHONE)
   T.same({ r[1][1], r[1][2], r[1][3] }, { 1040, ID, "self" }, "no earlier than it left Upstairs")
+  T.eq(F.node(ID, os.time()).live, nil, "a feeder sends its own joins and leaves: no live field")
   -- Check switched Upstairs to ubus: the session goes with what was queued
   os.execute("mkdir -p " .. R.tmp .. "/ap"); T.writef(R.tmp .. "/ap/" .. ID .. ".session", "{}")
   F.state.aps[ID].evq = { { seq = 2, mac = PHONE, ev = "join", at = 160 } }
   F.tick(os.time(), true, { { id = ID, name = "Upstairs", mac = APMAC, addr = "10.0.0.2", via = "ubus", user = "lookout", port = 80 } })
   T.eq(sys.stat(R.tmp .. "/ap/" .. ID .. ".session"), nil); T.eq(F.state.aps[ID].evq, nil); T.eq(F.node(ID, os.time()).via, "ubus")
+  T.eq(F.node(ID, os.time()).live, "off", "read over ubus: its feed's state")
   os.execute("rm -rf " .. R.tmp)
 end)
 
@@ -841,6 +873,16 @@ T.test("cli: lookout feeder <code> refuses a box set up as a router or with acce
   T.eq(rc, 0, out); T.match(out, "no longer shares"); T.match(out, "%-%-uninstall")
   T.eq(T.readf(d .. "/lookout.conf"):find("role", 1, true), nil); T.eq(sys.stat(d .. "/data/feed.hash"), nil)
   os.execute("rm -rf " .. d)
+end)
+
+T.test("cli: lookout feeder <code> also refuses a box not set up yet that has an internet link of its own", function()
+  T.eq(FD.wrong_box({ setup = "new", aps = 0, seen = "router" }), "wan", "the main router, just installed")
+  T.eq(FD.wrong_box({ setup = "new", aps = 0, seen = "ap" }), nil, "an access point (its way out is the LAN)")
+  T.eq(FD.wrong_box({ setup = "new", aps = 0 }), nil, "nothing to go by (no default route)")
+  T.eq(FD.wrong_box({ setup = "complete", aps = 0, seen = "ap" }), "setup")
+  T.eq(FD.wrong_box({ setup = "new", aps = 2, seen = "ap" }), "aps")
+  T.eq(FD.wrong_box({ role = "feeder", setup = "new", seen = "router" }), nil, "already one")
+  T.eq(FD.wrong_box({ keep = true, setup = "complete", seen = "router" }), nil, "an access point with its own dashboard")
 end)
 
 ------------------------------------------------------------------ one source a node

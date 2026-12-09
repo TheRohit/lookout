@@ -265,7 +265,15 @@ T.test("wifi_hostapd: the rate unit from iw's rates, then the firmware, then the
   T.eq(WH.fw_scale(ST), 10); T.eq(WH.fw_scale({ distribution = "OpenWrt", version = "23.05.0" }), 10); T.eq(WH.fw_scale({ version = "SNAPSHOT" }), 10)
   T.eq(WH.fw_scale({ distribution = "OpenWrt", version = "22.03.0" }), 1000, "older: kbit/s (the Airtel fixture's release)")
   T.eq(WH.fw_scale({ distribution = "OpenWrt", version = "21.02-SNAPSHOT" }), 1000)
-  T.eq(WH.fw_scale({ distribution = "SomeVendorOS", version = "25.12" }), 1000, "another distribution: kbit/s")
+  T.eq(WH.fw_scale({ distribution = "SomeVendorOS", version = "25.12" }), nil, "another distribution: says nothing")
+  -- a fork built on 25.12 (10 bit/s) with no iw rates: the size decides, not a forced kbit/s
+  local fork = { distribution = "SomeFork", version = "25.12.0" }
+  local fast = { clients = { ["02:00:5e:20:00:56"] = { vht = true, rate = { rx = 26000000, tx = 26330000 } } } }
+  local k, why = WH.rate_scale(fast.clients, nil, fork)
+  T.eq(k, 10); T.eq(why, "size")
+  T.eq(WH.parse_clients(fast, nil, fork)["02:00:5e:20:00:56"].tx_rate, 263300000)
+  -- a vendor build in kbit/s: the size says kbit/s too
+  T.same({ WH.rate_scale({ x = { rate = { rx = 65000, tx = 866700 } } }, nil, { distribution = "SomeVendorOS", version = "1.0" }) }, { 1000, "size" })
   T.eq(WH.fw_scale({}), nil); T.eq(WH.fw_scale(nil), nil); T.eq(WH.fw_scale({ version = "garbage" }), nil)
   T.same(WH.release_of("DISTRIB_ID='OpenWrt'\nDISTRIB_RELEASE='25.12.6'\nDISTRIB_REVISION='r1'\n"), ST)
   T.same(WH.release_of(nil), {})

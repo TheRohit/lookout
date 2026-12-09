@@ -60,7 +60,7 @@ const apName = d => (apOf(d) || {}).name || 'Access point';
 const ownWifi = () => wifiDevs().filter(d => !d.node);
 const feedAps = () => D.aps.filter(PM.apShares);
 // the ones with something to show: devices or radios (an access point that never answered has neither)
-const liveAps = () => feedAps().filter(n => D.devices.some(d => d.node === n.id) || D.apRadios.some(r => r.node === n.id));
+const liveAps = () => feedAps().filter(n => D.devices.some(d => d.node === PM.nodeKey(n)) || D.apRadios.some(r => r.node === PM.nodeKey(n)));
 /* An access point (D.ap): another router has the internet link. What only that router can show
    (connections, DNS, the ad blocker, blocking, the map) is left out here, not explained on every
    card; Settings says it once. Devices behind the uplink port (d.upstream) are connected to the
@@ -688,7 +688,7 @@ function drawFilters() {
   $('fNet').parentNode.hidden = !nf;
   // access point: this box, then each one that shares its devices, with how many are on each
   const af = apsOn(), ac = {}; [...devs, ...(S.status.off ? D.offline : [])].forEach(d => { const k = apKey(d); ac[k] = (ac[k] || 0) + 1; });
-  const ah = (af ? [{ id: 'self', name: D.ap ? 'This access point' : 'This router' }, ...liveAps()] : []).map(n => `<label><input type="checkbox" data-apf="${esc(n.id)}">${esc(n.name)} <span>${ac[n.id] || 0}</span></label>`).join('');
+  const ah = (af ? [{ id: 'self', name: D.ap ? 'This access point' : 'This router' }, ...liveAps()] : []).map(n => `<label><input type="checkbox" data-apf="${esc(PM.nodeKey(n))}">${esc(n.name)} <span>${ac[PM.nodeKey(n)] || 0}</span></label>`).join('');
   if (drawFilters.a !== ah) $('fAp').innerHTML = drawFilters.a = ah;
   $('fAp').parentNode.hidden = !af;
   document.querySelectorAll('#fpane input[data-apf]').forEach(i => i.checked = S.aps[i.dataset.apf] !== false);
@@ -700,7 +700,7 @@ function drawFilters() {
   document.querySelectorAll('#fpane input[data-band]').forEach(i => i.checked = S.bands[i.dataset.band] !== false);
   document.querySelectorAll('#fpane input[data-net]').forEach(i => i.checked = S.nets[i.dataset.net] !== false);
   const n = (!S.status.on) + S.status.off + Object.values(S.bands).filter(v => v === false).length + Object.values(S.types).filter(v => v === false).length + (nf ? lanNets().filter(s => S.nets[s.id] === false).length : 0)
-    + (af ? ['self', ...liveAps().map(n => n.id)].filter(k => S.aps[k] === false).length : 0);
+    + (af ? ['self', ...liveAps().map(PM.nodeKey)].filter(k => S.aps[k] === false).length : 0);
   $('fToggle').textContent = n ? `Filters (${n})` : 'Filters'; $('fToggle').setAttribute('aria-expanded', S.fopen); $('fReset').hidden = !n;
   $('v-clients').classList.toggle('fopen', S.fopen); $('v-clients').classList.toggle('showd', S.md);
 }
@@ -778,7 +778,7 @@ function netEmpty() {
    Each node keeps one colour on every device: this box, then the access points in Settings order (never the blue of
    the activity line); a node no longer listed (an access point removed) takes a colour no listed one has, else grey. */
 const ROAM_PAL = [2, 4, 5, 9, 6, 8, 10, 7, 3, 1];   // (the first ones the most apart)
-const roamIds = () => ['self', ...D.nodes.filter(n => !n.self && PM.apShares(n)).map(n => n.id)];
+const roamIds = () => ['self', ...D.nodes.filter(n => !n.self && PM.apShares(n)).map(PM.nodeKey)];
 const roamCols = ids => {
   const l = roamIds(), out = {}, free = ROAM_PAL.slice(l.length);
   for (const id of ids) { const i = l.indexOf(id); out[id] = i >= 0 && i < ROAM_PAL.length ? `var(--cat-${ROAM_PAL[i]})` : free.length ? `var(--cat-${free.shift()})` : 'var(--cat-o)'; }
@@ -942,7 +942,7 @@ function drawTopo() {
       list: D.devices.filter(d => connOf(d) === b && !d.node).sort(byName) }; }).filter(g => g.r || g.list.length);
   // the access points the owner named (and the confirmed lookouts working as one), in one group: drawn like devices, a click
   // opens Settings › Access points. One that shares its devices has them under it (the map is then an indented tree).
-  const live = liveAps(), apDevs = n => D.devices.filter(d => d.node === n.id).sort(byName);
+  const live = liveAps(), apDevs = n => D.devices.filter(d => d.node === PM.nodeKey(n)).sort(byName);
   const apl = D.aps.map(n => { const on = live.includes(n), ds = on ? apDevs(n) : [];
     return { _c: { label: n.name }, _ap: n, _t: ds.reduce((s, d) => s + d._t, 0), mac: '', _devs: ds,
       _sub: on && n.state === 'ok' ? plural(ds.length, 'device') : n.state === 'ok' ? [n.ip, apLat(n)].filter(Boolean).join(', ') : PM.apState(n).t }; });
@@ -1144,7 +1144,7 @@ function drawRadioAps() {
   const l = liveAps().concat(feedAps().filter(n => !liveAps().includes(n) && n.state !== 'unknown')), el = $('rAps');
   el.hidden = !l.length; if (!l.length) return put(el, '');
   put(el, `<div class="th"><h2>Access points</h2><span class="note">${plural(D.devices.filter(d => d.node).length, 'device')} on ${plural(liveAps().length, 'access point')}</span><div class="r"><button class="btn2 ghost" data-apsec aria-label="Manage access points">Manage</button></div></div>`
-    + `<div class="apgrid">${l.map(n => { const rs = D.apRadios.filter(r => r.node === n.id).sort((a, b) => BANDS.indexOf(a.band) - BANDS.indexOf(b.band)), ds = D.devices.filter(d => d.node === n.id), f = PM.apFeed(n) || PM.apState(n);
+    + `<div class="apgrid">${l.map(n => { const rs = D.apRadios.filter(r => r.node === PM.nodeKey(n)).sort((a, b) => BANDS.indexOf(a.band) - BANDS.indexOf(b.band)), ds = D.devices.filter(d => d.node === PM.nodeKey(n)), f = PM.apFeed(n) || PM.apState(n);
       const held = ds.filter(d => d.held).length;
       return `<div class="apb" role="group" aria-label="${esc(n.name)}"><div class="aph"><span class="sq">${svgI('ap', 16)}</span><span class="apn"><b>${esc(n.name)}</b><small class="itx">${gl(f.k)}<span>${esc(f.t)}</span></small></span></div>`
         + rs.map(r => { const on = ds.filter(d => d.radio === r.id).length, bp = r.busy_pct, bk = bp == null ? 'off' : bp >= 70 ? 'drop' : bp >= 40 ? 'slow' : 'ok';
@@ -1159,7 +1159,7 @@ function drawRadioDevs() {
   if (S.rband !== 'all' && !bands.includes(S.rband)) S.rband = 'all';
   put('rChips', [['all', 'All', all.length], ...bands.map(b => [b, b + ' GHz', all.filter(d => d.band === b).length])].map(([k, l, n]) => `<button class="chip${S.rband === k ? ' on' : ''}" data-rb="${k}" aria-pressed="${S.rband === k}">${l} <span style="opacity:.6; font-weight:400">${n}</span></button>`).join(''));
   // with access points that share their devices: this box's first, then each one's, under its name
-  const where = d => d.node ? 1 + Math.max(0, D.aps.findIndex(n => n.id === d.node)) : 0, grouped = all.some(d => d.node);
+  const where = d => d.node ? 1 + Math.max(0, D.aps.findIndex(n => PM.nodeKey(n) === d.node)) : 0, grouped = all.some(d => d.node);
   const list = all.filter(d => S.rband === 'all' || d.band === S.rband).sort((a, b) => where(a) - where(b) || (a.band === b.band ? 0 : a.band === '5' ? -1 : 1) || b._t - a._t || (b.sig || -99) - (a.sig || -99) || a.mac.localeCompare(b.mac));
   const rate = v => v == null ? '<span class="idle">—</span>' : v < 8e4 ? `<span class="idle">${v > 0 ? '<0.1' : '0'}</span>` : mbps(v);
   put('rDevs', `<div class="hd"><span>Device</span><span>Band</span><span>Signal</span><span>Link speed</span><span>Retries</span><span class="rt">Traffic now, Mbps</span></div>` + (list.map((d, i) => { const [k, w] = d.sig ? sigSt(d.sig) : ['off', d.held ? 'Link unknown' : 'No reading'], rt = d.retry || 0, rk = rt >= 25 ? 'drop' : rt >= 10 ? 'slow' : 'ok', lb = esc(d._c.label);

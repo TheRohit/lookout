@@ -193,7 +193,9 @@ T.test("can_host: an 8 MB-flash Archer C6 v2 has no room; a 128 MB NAND box does
   T.same(A.can_host(ARCHER), A.can_host(n))
   T.same(A.can_host(NAND), { ok = true, why = "Has room for lookout (12 MB free)." })
   local low = copy(NAND); low.mem_avail_bytes = 9 * 1048576
-  T.same(A.can_host(low), { ok = false, code = "memory", why = "Not enough free memory for lookout: it needs about 16 MB and this one has 9 MB." })
+  -- (free memory moves a lot on a small box between two reads: a warning, never a refusal)
+  T.same(A.can_host(low), { ok = true, code = "memory", why = "Has room for lookout (12 MB free). Its free memory was low when last read (9 MB; lookout needs about 16 MB), so it may run slowly there." })
+  T.same(A.can_host({ mem_avail_bytes = 9 * 1048576 }), { ok = nil, code = "memory", why = "Its free storage is not known yet. The command checks it before it installs anything. Its free memory was low when last read (9 MB; lookout needs about 16 MB), so it may run slowly there." })
   local old = copy(NAND); old.os_version = "23.05.5"
   T.same(A.can_host(old), { ok = false, code = "os", why = "lookout installs itself on OpenWrt 24.10 or newer; this one runs 23.05.5." })
   T.eq(A.can_host(nil).ok, nil, "nothing known: the command checks"); T.eq(A.can_host({ os_version = "25.12.6" }).ok, nil)

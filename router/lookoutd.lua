@@ -234,7 +234,7 @@ function feed.step(t, tickn, st, smp)
     end
     f:step({ t = t, up = tonumber((readf("/proc/uptime") or ""):match("^([%d%.]+)")), stations = st, radios = L.rad, ports = L.ports or {}, meta = L.portmeta,
              devs = feed.devs, gwmac = feed.caller or (L.uplink and L.uplink.mac), board = L.board, sample = smp })
-    if f.dirty or t - (feed.w or -1e9) >= FD.WRITE_S then writef(RUN .. "/feed.json", json.stringify(f:file())); f.dirty, feed.w = false, t end
+    if FD.write_due(f.dirty, t, feed.w) then writef(RUN .. "/feed.json", json.stringify(f:file())); f.dirty, feed.w = false, t end
   end)
   if not ok then io.stderr:write("lookout: feed: " .. tostring(err) .. "\n") end
 end

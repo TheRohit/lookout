@@ -241,7 +241,8 @@ joins or leaves it.
   list" (as before) or "Install lookout on it", while it already shares its devices too. The
   second needs about 2 MB of free storage, which most access points with 8 MB of flash do not
   have: lookout reads the access point's free storage, memory and OpenWrt version when it can and
-  offers the install only when it fits, else it says why in one sentence. The command, run once on
+  offers the install only when there is room and the version is new enough, else it says why in
+  one sentence. Low free memory is mentioned but does not stop it. The command, run once on
   the access point over SSH, checks the free space before it downloads anything and changes
   nothing when there is no room; it installs or updates lookout there when needed and pairs it with
   this router. When it prints "lookout: access point ready", Check says "Connected", or in one
@@ -252,15 +253,16 @@ joins or leaves it.
 - An access point paired this way runs lookout with no dashboard of its own: it reads its radios,
   Wi-Fi devices, wired ports and system figures, keeps the last 256 joins and leaves in memory, and
   writes nothing to flash but its settings and the pairing. Its page says in one line where its
-  devices show, with a link. It costs about 3 MB of memory and well under a millisecond of CPU
-  every 5 seconds. An access point that already runs lookout with its dashboard keeps it and also
+  devices show, with a link. It uses about 3 MB of memory, and its log says every few minutes
+  how much CPU each read takes there. An access point that already runs lookout with its dashboard keeps it and also
   shares its devices. Pasting the command on the main router by mistake changes nothing.
 - The main router reads it every 10 seconds while the dashboard is open, the same way and with
   the same limits as the device-list sign-in. Moves between access points are timed by the moment
   the device joined, and a trip to another access point and back between two reads is a move
-  each way. While the main router is off, the joins and leaves wait on the access point; the
-  router picks them up from where it stopped, and a restart on either side never counts a move
-  twice.
+  each way. When lookout restarts on the main router, it picks up the joins and leaves the
+  access point kept meanwhile (its last 256). After the main router itself restarts it starts
+  from the devices the access point lists then; the joins and leaves from while it was off are
+  not counted. A restart on either side never counts a move twice.
 - Switching an access point from one way to the other keeps it one entry: no device is listed
   twice.
 - Security: the router keeps a 128-bit pairing token readable by root only; the access point keeps
@@ -288,12 +290,15 @@ leaves it, with nothing installed on it.
 - A device that drops off Wi-Fi for a few seconds and comes back is no longer a leave and a join:
   Logs reads "Dropped off Wi-Fi on Upstairs for 9 s, then came back." (at most 6 such lines a
   device an hour). A leave says why when the access point tells: "Disconnected from Wi-Fi. The
-  device ended the connection." or "It went out of range."; an offline device keeps when it left.
+  device ended the connection." or "It went out of range." Switching between 2.4 and 5 GHz on
+  the same access point is neither.
 - Phones passing by ask every access point about its networks many times a minute; those
   requests are dropped as they arrive and never stored.
 - The router keeps one connection per Wi-Fi network of each access point (at most 8 access
   points), signs in again before the sign-in expires, and reconnects with growing waits when an
-  access point restarts or turns its Wi-Fi off. Polling stays for signal, rates and radios.
+  access point restarts, reloads or turns its Wi-Fi off. Polling stays for signal, rates and
+  radios. With `option ap_poll_idle '0'`, joins and leaves are followed only while the dashboard
+  is open, like the polling.
 - State document: `nodes[].live` (`on`, `off`, `needs_permission`), `offline[].left_at` and
   `left_why` (schema 2, additive).
 

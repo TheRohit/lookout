@@ -14,18 +14,20 @@ local ID, APMAC = "0a0b0c0d", "02:00:5e:00:00:0a"
 local PHONE, TAB = "02:00:5e:40:00:11", "02:00:5e:40:00:12"
 local W0 = 1796480000   -- the wall clock at uptime 0 in these tests
 
-local function rig()
+local function rig(o)
+  o = o or {}
   fresh("lookout.aplive")
   local F = fresh("lookout.apfeed")
   local tmp = T.tmpdir()
   local R = { tmp = tmp, cmds = {}, lcmds = {}, events = {}, clock = 0, F = F, LV = require("lookout.aplive") }
-  F.init({ cfg = { run_dir = tmp, base = tmp } }, { on = true, run = tmp, base = tmp, pass_dir = tmp .. "/pass", idle = false, pid = 1,
+  F.init({ cfg = { run_dir = tmp, base = tmp } }, { on = true, run = tmp, base = tmp, pass_dir = tmp .. "/pass", idle = o.idle ~= false, pid = 1,
     mono = function() return R.clock end,
     exec = function(cmd) R.cmds[#R.cmds + 1] = cmd end,
     live_exec = function(cmd) R.lcmds[#R.lcmds + 1] = cmd end,
     event = function(who, kind, text) R.events[#R.events + 1] = { who, kind, text } end })
-  -- nobody looking, idle polling off: only a Check or the live feed asks (no round in the way)
-  R.tick = function(m) R.clock = m; F.tick(W0 + math.floor(m), false, R.list) end
+  -- nobody looking; each access point's next poll far away (have()): only a Check or the live feed
+  -- asks (no round in the way)
+  R.tick = function(m, live) R.clock = m; F.tick(W0 + math.floor(m), live == true, R.list) end
   R.merge = function(m, st, ip) R.clock = m; return F.merge(m, st or {}, { mac2ip = ip or { [PHONE] = "10.0.0.77", [TAB] = "10.0.0.78" }, now = W0 + math.floor(m) }) end
   R.list = { { id = ID, name = "Upstairs", mac = APMAC, addr = "10.0.0.2", how = "neigh", user = "lookout", port = 80 } }
   R.spool = function(o)
@@ -39,7 +41,7 @@ local function doc(o)
   local up = o.up or 0
   return { v = 1, id = ID, t = W0 + up, up = up, state = o.state or "ok", last_ok = up,
            node = { uptime_s = 7200, model = "Example AP" },
-           radios = { { id = "phy0", phy = "phy0", band = "2.4", channel = 6, bss = { { ifname = "phy0-ap0", ssid = "Home", bssid = "02:00:5e:00:10:00" } } },
+           radios = o.radios or { { id = "phy0", phy = "phy0", band = "2.4", channel = 6, bss = { { ifname = "phy0-ap0", ssid = "Home", bssid = "02:00:5e:00:10:00" } } },
                       { id = "phy1", phy = "phy1", band = "5", channel = 44, bss = { { ifname = "phy1-ap0", ssid = "Home", bssid = "02:00:5e:00:10:01" } } } },
            stations = o.stations or {} }
 end
@@ -49,11 +51,15 @@ local function sta(o)
   return s
 end
 local function have(R, d) R.F.state.aps[ID] = { name = "Upstairs", fails = 0, doc = d, polled = W0, ever = true, next = 1e9, ok_m = d.up } end
+-- the Archer C6 v2's interfaces (the hardware the fixtures were recorded on): phy0-ap0 5 GHz, phy1-ap0 2.4 GHz
+local ARCHER = { { id = "radio0", phy = "phy0", band = "5", channel = 149, bss = { { ifname = "phy0-ap0", ssid = "Home", bssid = "02:00:5e:00:10:00" } } },
+                 { id = "radio1", phy = "phy1", band = "2.4", channel = 1, bss = { { ifname = "phy1-ap0", ssid = "Home", bssid = "02:00:5e:00:10:01" } } } }
 local function ev(s, u, k, m, o) local e = { s = s, u = u, t = W0 + math.floor(u), k = k, m = m, i = "phy1-ap0", e = k == "join" and "sta-authorized" or "disassoc" }; for x, v in pairs(o or {}) do e[x] = v end; return e end
 local function texts(R, kind) local l = {}; for _, e in ipairs(R.events) do if not kind or e[2] == kind then l[#l + 1] = e[3] end end; return l end
 
 T.test("aplive: the listener is started for access points whose interfaces a poll found, watched, and stopped with the last one", function()
   local R = rig()
+  R.F.state.aps[ID] = { fails = 0, next = 1e9 }
   R.tick(10)
   T.eq(#R.lcmds, 0, "no answer yet: no interfaces to follow, no listener")
   have(R, doc({ up = 20 }))
@@ -173,6 +179,130 @@ T.test("aplive: a short drop-out is one line, not a leave and a join; at most ro
   R2.tick(1005); R2.merge(1005)
   T.eq(#R2.events, 0)
   os.execute("rm -rf " .. R.tmp .. " " .. R2.tmp)
+end)
+
+-- a sequence of tests/fixtures/aps/live-band-change.txt as the listener spools it: each interface's
+-- lines through its own stream parser, the kept events numbered in time order, at base + their time
+local function recorded(name, base)
+  local out, ps, on = {}, {}, false
+  for l in T.readf(T.fixture("aps/live-band-change.txt")):gmatch("([^\n]*)\n") do
+    local nm = l:match("^@ (%S+)")
+    if nm then on = nm == name
+    elseif on and not l:match("^#") then
+      local t, ifn, rest = l:match("^(%S+) (%S+) ?(.*)$")
+      local p = ps[ifn]
+      if not p then p = EV.parser(); p:feed("HTTP/1.1 200 OK\r\nContent-Type: text/event-stream\r\n\r\n"); ps[ifn] = p end
+      for _, x in ipairs(p:feed(rest .. "\n")) do
+        local m = EV.map(x.type, x.data, ifn)
+        if m then out[#out + 1] = { s = #out + 1, u = base + tonumber(t), t = W0 + math.floor(base + tonumber(t)), k = m.k, m = m.m, i = ifn, r = m.r, e = m.e } end
+      end
+    end
+  end
+  return out
+end
+-- the events one at a time, as they come: spooled, read and merged after each
+local function play(R, evs, check)
+  for i, e in ipairs(evs) do
+    R.spool({ events = { (table.unpack or unpack)(evs, 1, i) } })
+    R.tick(e.u + 0.05)
+    check(R.merge(e.u + 0.05), e)
+  end
+end
+
+T.test("aplive: a band change on one access point (leave first): no drop-out, no leave, listed on the new band", function()
+  local R = rig()
+  have(R, doc({ up = 1000, radios = ARCHER, stations = { [PHONE] = sta({ ifname = "phy0-ap0", radio = "phy0", band = "5", channel = 149 }) } }))
+  R.tick(1000); R.merge(1000)
+  local evs = recorded("band-leave-first", 1001)
+  local k = {}; for _, e in ipairs(evs) do k[#k + 1] = e.k .. ":" .. e.i .. (e.r and (":" .. e.r) or "") end
+  T.same(k, { "leave:phy0-ap0", "leave:phy0-ap0", "try:phy1-ap0", "try:phy1-ap0", "join:phy1-ap0", "leave:phy0-ap0:out_of_range" }, "the recorded shapes")
+  play(R, evs, function(out, e) T.ok(out[PHONE], "listed after " .. e.e .. " on " .. e.i) end)
+  local out = R.merge(1031)
+  T.ok(out[PHONE], "still listed when DROP_S has long passed (its last poll is from before)")
+  T.eq(out[PHONE].band, "2.4"); T.eq(out[PHONE].node, ID)
+  T.eq(#texts(R, "leave"), 0, "no drop-out line"); T.eq(R.LV.left(PHONE), nil); T.eq(R.LV.leave_text(PHONE), nil)
+  T.eq(R.LV.doc(ID, R.F.state.aps[ID].doc, 1031).stations[PHONE].ifname, "phy1-ap0")
+  os.execute("rm -rf " .. R.tmp)
+end)
+
+T.test("aplive: a band change on one access point (join first, the old interface's leave seconds later): ignored", function()
+  local R = rig()
+  have(R, doc({ up = 1000, radios = ARCHER, stations = { [PHONE] = sta({ ifname = "phy1-ap0", radio = "phy1", band = "2.4", channel = 1 }) } }))
+  R.tick(1000); R.merge(1000)
+  local evs = recorded("band-join-first", 1001)
+  T.eq(evs[#evs].e, "inactive-deauth"); T.eq(evs[#evs].i, "phy1-ap0")
+  play(R, evs, function(out, e) T.ok(out[PHONE], "listed after " .. e.e .. " on " .. e.i) end)
+  local out = R.merge(1031)
+  T.ok(out[PHONE], "not taken off by the old interface's leave"); T.eq(out[PHONE].band, "5")
+  T.eq(#texts(R, "leave"), 0); T.eq(R.LV.left(PHONE), nil); T.eq(R.LV.leave_text(PHONE), nil)
+  os.execute("rm -rf " .. R.tmp)
+end)
+
+T.test("aplive: a drop-out on one interface as recorded (disassoc twice, inactive-deauth, join 3 s later): one line", function()
+  local R = rig()
+  have(R, doc({ up = 1000, radios = ARCHER, stations = { [PHONE] = sta({ ifname = "phy0-ap0", radio = "phy0", band = "5", channel = 149 }) } }))
+  R.tick(1000); R.merge(1000)
+  local evs = recorded("drop-out", 1001)
+  T.eq(#evs, 6, "the probe is not kept")
+  play(R, evs, function(out, e) T.ok(out[PHONE], "listed through the drop-out, after " .. e.e) end)
+  T.same(texts(R, "leave"), { "Dropped off Wi-Fi on Upstairs for 3 s, then came back." })
+  T.eq(#texts(R, "join"), 0); T.eq(R.LV.left(PHONE), nil)
+  T.ok(R.merge(1031)[PHONE])
+  os.execute("rm -rf " .. R.tmp)
+end)
+
+T.test("aplive: leaves only for devices the access point listed or that joined it", function()
+  local R = rig()
+  have(R, doc({ up = 1000, stations = { [PHONE] = sta() } }))
+  R.tick(1000)
+  local evs = { ev(1, 1001, "leave", PHONE) }
+  for i = 1, 600 do evs[#evs + 1] = ev(i + 1, 1001, "leave", string.format("02:00:5e:41:%02x:%02x", math.floor(i / 256), i % 256)) end
+  -- (the spool keeps the last 128; the real one first, then the invented ones in later reads)
+  R.spool({ events = { evs[1] } }); R.tick(1002)
+  for j = 0, 4 do R.spool({ events = { (table.unpack or unpack)(evs, 2 + j * 120, 121 + j * 120) } }); R.tick(1002) end
+  local n = 0; for _ in pairs(R.LV.state.left) do n = n + 1 end
+  T.eq(n, 1, "only the device it listed"); T.ok(R.LV.left(PHONE, W0 + 1001))
+  local m = 0; for _ in pairs(R.LV.state.nodes[ID].ev) do m = m + 1 end
+  T.eq(m, 1, "nothing followed for the others")
+  os.execute("rm -rf " .. R.tmp)
+end)
+
+T.test("aplive: idle polling off and nobody looking: no listener and no early poll; someone looks: the listener starts", function()
+  local R = rig({ idle = false })
+  have(R, doc({ up = 1000 }))
+  R.tick(1000)
+  T.eq(#R.lcmds, 0, "no listener"); T.eq(sys.stat(R.tmp .. "/ap/listen.json"), nil)
+  T.eq(R.F.node(ID, W0 + 1000).live, "off")
+  -- a spool left by a listener that ran while someone looked is still read
+  R.spool({ events = { ev(1, 1001, "join", PHONE) } })
+  R.tick(1002)
+  R.tick(1010)
+  T.eq(#R.cmds, 0, "no early poll for the join")
+  R.tick(1011, true)
+  T.eq(#R.lcmds, 1, "listener started"); T.ok(sys.stat(R.tmp .. "/ap/listen.json"))
+  os.execute("rm -rf " .. R.tmp)
+end)
+
+T.test("aplive: a spool that did not change since the last read is not read again", function()
+  local R = rig()
+  have(R, doc({ up = 1000, stations = { [PHONE] = sta() } }))
+  R.spool({ up = 1000, events = { ev(1, 1000.5, "join", PHONE) } })
+  local p = R.tmp .. "/ap/" .. ID .. ".live"
+  local t = os.time() - 30
+  require("nixio.fs").utimes(p, t, t)   -- (written a while ago)
+  local readf, reads = sys.readf, 0
+  sys.readf = function(f, ...) if f == p then reads = reads + 1 end; return readf(f, ...) end
+  local ok, err = pcall(function()
+    R.tick(1001); R.tick(1003); R.tick(1005)
+    T.eq(reads, 1, "read once")
+    T.ok(R.merge(1005)[PHONE])
+    R.spool({ up = 1006, events = { ev(1, 1000.5, "join", PHONE), ev(2, 1006, "leave", PHONE, { e = "deauth", r = "left" }) } })
+    R.tick(1007)
+    T.eq(reads, 2, "read again once it changed"); T.ok(R.LV.left(PHONE))
+  end)
+  sys.readf = readf
+  os.execute("rm -rf " .. R.tmp)
+  if not ok then error(err, 0) end
 end)
 
 T.test("aplive: inactive-deauth: gone at once, and it left when it was last heard", function()

@@ -354,6 +354,11 @@ function callPage(routes) {
   check("ui: an access point's state in words", ["ok", "down", "unknown"].map(state => M.apState({ state })), [{ k: "ok", t: "Answering" }, { k: "drop", t: "Not answering" }, { k: "off", t: "Not checked yet" }]);
   // Round C: access points that share their devices (nodes[] source ubus, devices[].link.node, radios[].node)
   const app = read("router/www/app.js");
+  // a named access point that is also a confirmed lookout is one node with the lookout's id; its devices, radios and
+  // moves name its ap_id: the pages match them by PM.nodeKey, never by n.id
+  check("ui: an access point's devices, radios and moves are matched by its key (ap_id), not by the node's id",
+    [/\b[dr]\.node === n\.id\b|\bn\.id === d\.node\b|\.map\(n => n\.id\)\]/.test(app), (app.match(/PM\.nodeKey\b/g) || []).length >= 8,
+     M.nodeKey({ id: "b0b0000000000000", ap_id: "5ea1ab07" }), M.nodeKey({ id: "5ea1ab00" })], [false, true, "5ea1ab07", "5ea1ab00"]);
   {
     const ap = { id: "5ea1ab00", ap_id: "5ea1ab00", kind: "ap", name: "Upstairs", mac: "02:5a:11:3c:00:21", ip4: "192.168.1.230", source: "ubus" };
     const X = M.load({ schema: 2, ts: 10000, radios: [{ id: "radio0", band: "5", channel: 36, bss: [] }, { id: "5ea1ab00:phy1", node: "5ea1ab00", band: "5", channel: 44, busy_pct: 23, bss: [] }, { id: "x:phy0", node: "nope", band: "2.4", busy_pct: 140, bss: [] }],
@@ -434,8 +439,10 @@ function callPage(routes) {
     const nand = { flash_total_kb: 113664, flash_avail_kb: 104448, mem_avail_bytes: 180 * 1048576, os_version: "24.10.4", target: "mediatek/filogic", rootfs_type: "ubifs" };
     check("model: apCanHost: the Archer has no room, a 128 MB NAND box fits", [M.apCanHost(archer), M.apCanHost(nand)],
       [{ ok: false, code: "storage", why: "Not enough room for lookout: it needs about 2 MB of free storage and this one has 144 KB." }, { ok: true, why: "Has room for lookout (102 MB free)." }]);
+    check("model: apCanHost: low free memory warns, never refuses (as aps.can_host)", [M.apCanHost({ ...nand, mem_avail_bytes: 9 * 1048576 }).ok, M.apCanHost({ ...nand, mem_avail_bytes: 9 * 1048576 }).code, M.apCanHost({ mem_avail_bytes: 9 * 1048576 })],
+      [true, "memory", { ok: null, code: "memory", why: "Its free storage is not known yet. The command checks it before it installs anything. Its free memory was low when last read (9 MB; lookout needs about 16 MB), so it may run slowly there." }]);
     check("model: apCanHost: memory, an older OpenWrt, nothing known", [M.apCanHost({ ...nand, mem_avail_bytes: 9 * 1048576 }).why, M.apCanHost({ ...nand, os_version: "23.05.5" }).why, M.apCanHost({}).ok, M.apCanHost(null).ok, M.apCanHost({ flash_avail_kb: 12288 }).why],
-      ["Not enough free memory for lookout: it needs about 16 MB and this one has 9 MB.", "lookout installs itself on OpenWrt 24.10 or newer; this one runs 23.05.5.", null, null, "Has room for lookout (12 MB free)."]);
+      ["Has room for lookout (102 MB free). Its free memory was low when last read (9 MB; lookout needs about 16 MB), so it may run slowly there.", "lookout installs itself on OpenWrt 24.10 or newer; this one runs 23.05.5.", null, null, "Has room for lookout (12 MB free)."]);
     const sp = M.load({ schema: 2, ts: 1, nodes: [{ ...ap, ...archer }, { ...ap, id: "5ea1ab09", ap_id: "5ea1ab09", target: "../x", rootfs_type: "a b", os_version: "<b>", flash_avail_kb: -1 }] }).nodes;
     check("model: an access point's specs, checked", [[sp[0].flash_total_kb, sp[0].flash_avail_kb, sp[0].target, sp[0].rootfs_type, sp[0].os_version], [sp[1].target, sp[1].rootfs_type, sp[1].os_version, sp[1].flash_avail_kb]],
       [[384, 144, "ath79/generic", "squashfs", "25.12.6"], [null, null, null, null]]);

@@ -300,11 +300,11 @@ function apCanHost(n) {
   const unknown = { ok: null, why: 'Its free storage is not known yet. The command checks it before it installs anything.' };
   if (fav == null && mem == null && osv == null) return unknown;
   if (fav != null && fav < HOST_FLASH_KB) return { ok: false, code: 'storage', why: `Not enough room for lookout: it needs about 2 MB of free storage and this one has ${sizeKb(fav)}.` };
-  if (mem != null && mem < HOST_MEM) return { ok: false, code: 'memory', why: `Not enough free memory for lookout: it needs about 16 MB and this one has ${sizeKb(Math.floor(mem / 1024))}.` };
+  const low = mem != null && mem < HOST_MEM ? ` Its free memory was low when last read (${sizeKb(Math.floor(mem / 1024))}; lookout needs about 16 MB), so it may run slowly there.` : '';
   const v = /^(\d+)\.(\d+)/.exec(osv || '');
   if (v && (+v[1] < 24 || (+v[1] === 24 && +v[2] < 10))) return { ok: false, code: 'os', why: `lookout installs itself on OpenWrt 24.10 or newer; this one runs ${osv}.` };
-  if (fav == null) return unknown;
-  return { ok: true, why: `Has room for lookout (${sizeKb(fav)} free).` };
+  if (fav == null) return { ok: null, ...(low ? { code: 'memory' } : {}), why: unknown.why + low };
+  return { ok: true, ...(low ? { code: 'memory' } : {}), why: `Has room for lookout (${sizeKb(fav)} free).${low}` };
 }
 /* The two ways lookout reads an access point's devices, with what each needs (the Access points page's choice; the
    Settings dialog's). lookout.ok false: its specs say it cannot be installed there (why says so). */

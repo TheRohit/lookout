@@ -89,9 +89,11 @@ end
 --   1. iw / iwinfo list some of its stations with a rate (in their own unit): the ratio of theirs to
 --      hostapd's number, about 10 for 10 bit/s and about 1000 for kbit/s, decides for the whole
 --      answer, the stations they don't list too (theirs still win for the ones they list);
---   2. the firmware: stock OpenWrt 23.05 or later, or a snapshot -> 10 bit/s; an older release or
---      another distribution -> kbit/s (release: { distribution, version }, as `system board`
---      gives it; release_of() reads /etc/openwrt_release the same way);
+--   2. the firmware: stock OpenWrt 23.05 or later, or a snapshot -> 10 bit/s; an older OpenWrt
+--      release -> kbit/s (release: { distribution, version }, as `system board` gives it;
+--      release_of() reads /etc/openwrt_release the same way). Another distribution says nothing
+--      (forks built on 23.05 or later carry the same hostapd change; older ones and vendor builds
+--      do not): the size decides;
 --   3. only then the size: no station's link reaches 12 Gbit/s, so a number above 12000000 means
 --      10 bit/s (an answer whose stations are all under 120 Mbit/s, often on 2.4 GHz, looks like
 --      kbit/s here: why it comes last).
@@ -119,7 +121,7 @@ function M.fw_scale(rel)
   rel = type(rel) == "table" and rel or {}
   local v, d = rel.version, rel.distribution
   if type(v) ~= "string" then return nil end
-  if type(d) == "string" and d ~= "OpenWrt" then return 1000 end
+  if type(d) == "string" and d ~= "OpenWrt" then return nil end
   if v:match("^SNAPSHOT") then return 10 end
   local a, b = v:match("^(%d+)%.(%d+)")
   a, b = tonumber(a), tonumber(b)
@@ -335,7 +337,8 @@ function M.new(ctx)
           e.src = "hostapd+iw"
         else e.src = "hostapd" end
         e.ifname, e.radio, e.ssid, e.band, e.channel, e.noise = ifn, m.radio, m.ssid, m.band, m.channel, m.noise
-        e.authorized, e.wds = nil, nil
+        -- (wds: a repeater's link to this box, its uplink; the feeder marks it)
+        e.authorized = nil
         for _, l in ipairs(e.links or {}) do l.band = l.bssid and bands[l.bssid] or nil end
         out[mac] = e
       end

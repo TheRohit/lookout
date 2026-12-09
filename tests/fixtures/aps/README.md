@@ -39,3 +39,14 @@ are the real ones; the addresses are test addresses (`02:00:5e:40:00:2x` are pho
 probes only; `02:00:5e:40:00:11` joins and leaves: auth, assoc, sta-authorized, then two disassoc
 for one leave; `02:00:5e:40:00:12` is given up on: inactive-deauth, then disassoc) and the
 capability blobs are one phone's, repeated.
+
+## Two interfaces at once (`live-band-change.txt`)
+
+The same stream on both interfaces of an Archer C6 v2 on OpenWrt 25.12.6 (`phy0-ap0` 5 GHz,
+`phy1-ap0` 2.4 GHz), one line per stream line with its time and interface, in sequences (`@ name`).
+Recorded there: a device's own leave is `disassoc` twice, then `inactive-deauth` about a second
+later, when hostapd frees the station (so `inactive-deauth` does not always mean out of range: when
+hostapd gives up on a quiet device it comes first, as in `live-stream.txt`). `drop-out` is a phone
+off 5 GHz for 3 s, as recorded. The two band changes (leave first; join first, the old interface's
+lines 2 to 3 s later) are put together from those recorded lines. `tests/unit/aplive_test.lua`
+feeds each interface's lines through its own stream parser, in time order.

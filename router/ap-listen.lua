@@ -7,7 +7,7 @@
 --         aps = { { id, addr, port?, mac, dev?, user?, ifaces = { ifname } } },  at most MAX_APS; ifaces:
 --                                                       the AP interfaces its last poll found ("Master")
 --         neigh = { [addr] = mac },                     this router's leases and neighbours
---         renew_s?, retry_s?, beat_s?, arp_file?, clock_file? }   tests only
+--         renew_s?, retry_s?, beat_s?, missing_s?, arp_file?, clock_file? }   tests only
 -- For each access point: one sign-in (the read-only one ap-poll.lua uses, its own session), then one
 -- `GET /ubus/subscribe/hostapd.<ifname>` per interface (at most MAX_STREAMS), held open. What the
 -- streams say goes through apevents.lua: probes and unknown types are dropped as they are read
@@ -27,8 +27,11 @@
 --     ":subscribe" (an access point set up before this feed) -> needs_permission, asked again every
 --     RETRY_S or when the job changes (the owner ran the setup command again and pressed Check).
 --   * a stream that ends (Wi-Fi turned off: hostapd's object goes and uhttpd closes the stream) or
---     breaks: opened again after a back-off; {"code":4} (no such interface): missing, tried again
---     after the longest back-off or when the job lists other interfaces.
+--     breaks: opened again after a back-off; {"code":4} (no such interface: for a moment after a
+--     Wi-Fi reload, for good while its radio is off): missing, tried again after a growing wait
+--     (MISSING: 5, 15, 60, 300 s) or when the job lists other interfaces. A missing stream counts
+--     as fine for the access point's state only once it reached the longest wait (radio off); until
+--     then the access point is connecting, not on.
 -- Before every connection that carries the password or the session, the access point's address must
 -- still map to its MAC (aps.addr_ok, as ap-poll.lua). The password is read only when a sign-in is
 -- needed, with ap-poll.lua's checks. Caps: line, event and head sizes (apevents), BYTES_S read per
@@ -51,7 +54,8 @@ local MAX_APS, MAX_STREAMS = 8, 8
 local CONNECT, REQ_S = 3, 6               -- seconds to connect; for a whole sign-in or renewal, or a stream's answer head
 local RENEW_S, RETRY_S, BEAT_S = 60, 1800, 10
 local BACKOFF = { 2, 5, 10, 30, 60, 120, 300 }
-local EVENTS_S, BYTES_S = 10, 256 * 1024
+local MISSING = { 5, 15, 60, 300 }        -- waits after "no such interface", one more each time in a row
+local EVENTS_S, BYTES_S = 10, 32 * 1024   -- (a real stream is about 1 KB a second, probes included)
 local MAX_POST = 65536
 local LIVED = 60                          -- a stream open this long starts its back-off again
 local IN, OUT = nixio.poll_flags("in", "hup", "err"), nixio.poll_flags("out", "hup", "err")
@@ -93,6 +97,13 @@ if job.clock_file then clock_file = job.clock_file end
 if not uptime() then io.stderr:write("ap-listen: no /proc/uptime\n"); os.exit(1) end
 local function pos(v, d) v = tonumber(v); return v and v > 0 and v or d end
 RENEW_S, RETRY_S, BEAT_S = pos(job.renew_s, RENEW_S), pos(job.retry_s, RETRY_S), pos(job.beat_s, BEAT_S)
+if type(job.missing_s) == "table" and #job.missing_s > 0 then
+  local l = {}
+  for i, v in ipairs(job.missing_s) do l[i] = pos(v, MISSING[math.min(i, #MISSING)]) end
+  MISSING = l
+end
+-- (a stream missing this many times in a row: its radio is off, not a reload)
+local function gone(s) return s.state == "missing" and (s.misses or 0) >= #MISSING end
 local outdir = job.run:gsub("/+$", "") .. "/ap"
 fs.mkdirr(outdir)
 local pidf = outdir .. "/listen.pid"
@@ -145,12 +156,12 @@ local function spool(ap, t)
   ap.dirty, ap.written = false, t
 end
 
--- the access point's state, from its streams: on when every interface is open (or missing: its
--- radio is off), needs_permission when the ACL refuses, else connecting
+-- the access point's state, from its streams: on when every interface is open (or missing at the
+-- longest wait: its radio is off), needs_permission when the ACL refuses, else connecting
 local function summarize(ap)
   local any, all = false, true
   for _, s in pairs(ap.streams) do
-    if s.state == "on" then any = true elseif s.state ~= "missing" then all = false end
+    if s.state == "on" then any = true elseif not gone(s) then all = false end
   end
   local was = ap.state
   if ap.denied then ap.state = "needs_permission"
@@ -294,7 +305,7 @@ local function stream_answer(ap, s, t)
   if not a then return end
   if a == "stream" then
     if s.state ~= "on" then s.state, s.opened = "on", t; ap.dirty = true end
-    ap.relog, ap.fails = nil, 0
+    ap.relog, ap.fails, s.misses = nil, 0, 0
     return
   end
   stop_stream(s)
@@ -311,7 +322,9 @@ local function stream_answer(ap, s, t)
       ap.why = "no permission to follow joins and leaves"
     end
   elseif a == "missing" then
-    s.state, s.next = "missing", t + BACKOFF[#BACKOFF]
+    -- (right after a Wi-Fi reload the object is back within seconds; a radio that is off is not)
+    s.misses = (s.misses or 0) + 1
+    s.state, s.next = "missing", t + MISSING[math.min(s.misses, #MISSING)]
   else
     s.fails = s.fails + 1
     s.state, s.next = "connecting", t + backoff(s.fails)
@@ -395,7 +408,8 @@ local parent = tonumber(job.parent)
 
 local function quit(why)
   local t = uptime()
-  for _, ap in pairs(aps) do stop_all(ap); ap.state, ap.why = "off", why; spool(ap, t) end
+  -- (another listener took over: the spools are its own now, not marked off over it)
+  for _, ap in pairs(aps) do stop_all(ap); ap.state, ap.why = "off", why; if why ~= "another listener" then spool(ap, t) end end
   if ours() then os.remove(pidf) end
   os.exit(0)
 end

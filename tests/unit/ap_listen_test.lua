@@ -40,6 +40,7 @@ local function rig(o)
   r.srv = bg("lua " .. T.ROOT .. "/tests/lib/fake-ap-http.lua " .. tmp .. "/srv.json")
   wait(function() local s = nixio.socket("inet", "stream"); local ok = s:connect("127.0.0.1", r.port); s:close(); return ok end, 3)
   r.job = { v = 1, run = r.run, pass_dir = tmp .. "/pass", parent = o.parent, renew_s = o.renew_s, retry_s = o.retry_s, beat_s = o.beat_s or 1,
+            missing_s = o.missing_s,
             arp_file = o.arp_file, neigh = { ["127.0.0.1"] = MAC },
             aps = { { id = "attic", addr = "127.0.0.1", port = r.port, mac = MAC, ifaces = o.ifaces or { "phy1-ap0" } } } }
   r.jobf = tmp .. "/listen.json"
@@ -143,6 +144,32 @@ T.test("ap-listen: no such interface (its radio is off): missing, not a failure 
   T.ok(ok); T.eq(subs, 1, "not asked again soon")
 end)
 
+T.test("ap-listen: missing right after a Wi-Fi reload: not on, asked again after 5 s, on again", function()
+  local r = rig({ server = { sub = "missing" } })
+  local ok = wait(function() local s = r.spool(); return s and s.ifaces["phy1-ap0"] == "missing" end, 4)
+  local s = r.spool()
+  local t0 = os.time()
+  r.ctl_({ set = { sub = "ok" } })
+  local back = wait(function() local x = r.spool(); return x and x.state == "on" end, 9)
+  local took, subs = os.time() - t0, count(r.log, "^sub")
+  r.done()
+  T.ok(ok); T.ok(s.state ~= "on", "a stream waiting on its object is not on: " .. tostring(s.state))
+  T.ok(back, "on again"); T.eq(subs, 2, "asked once more"); T.ok(took >= 3 and took <= 8, "after about 5 s, not 300: " .. took)
+end)
+
+T.test("ap-listen: missing at every wait: its radio is off, the other interface's stream makes it on", function()
+  local r = rig({ server = { missing_if = { ["phy1-ap0"] = true } }, ifaces = { "phy0-ap0", "phy1-ap0" }, missing_s = { 0.5, 0.5, 0.5, 300 } })
+  local first = wait(function() local s = r.spool(); return s and s.ifaces["phy0-ap0"] == "on" and s.ifaces["phy1-ap0"] == "missing" end, 4)
+  local s1 = r.spool()
+  local ok = wait(function() local s = r.spool(); return s and s.state == "on" end, 6)
+  local misses = count(r.log, "^sub phy1%-ap0 missing")
+  sleep(1)
+  local later = count(r.log, "^sub phy1%-ap0 missing")
+  r.done()
+  T.ok(first); T.ok(s1.state ~= "on", "not on while the waits are short: " .. tostring(s1.state))
+  T.ok(ok, "on once the longest wait is reached"); T.eq(misses, 4); T.eq(later, 4, "then the longest wait")
+end)
+
 T.test("ap-listen: nothing signed goes to an address that another device holds now", function()
   local tmp = T.tmpdir()
   T.writef(tmp .. "/arp", "IP address       HW type     Flags       HW address            Mask     Device\n127.0.0.1        0x1         0x2         02:00:5e:99:99:99     *        lo\n")
@@ -154,8 +181,9 @@ T.test("ap-listen: nothing signed goes to an address that another device holds n
 end)
 
 T.test("ap-listen: at most 10 events an access point a second; a huge line and garbage change nothing", function()
-  local r = rig({ server = { raw = "event: sta-authorized\ndata: " .. string.rep("z", 300000) .. "\n\n" .. string.rep("\0\255garbage", 2000) .. "\n\n" } })
+  local r = rig({ server = { raw = "event: sta-authorized\ndata: " .. string.rep("z", 100000) .. "\n\n" .. string.rep("\0\255garbage", 2000) .. "\n\n" } })
   wait(function() local s = r.spool(); return s and s.state == "on" end, 4)
+  sleep(5)   -- (118 KB at BYTES_S, 32 KB a second: read through before the burst)
   local burst = {}
   for i = 1, 50 do burst[i] = { type = "sta-authorized", data = { address = string.format("02:00:5e:40:01:%02x", i), ifname = "phy1-ap0" } } end
   r.ctl_({ emit = burst })
@@ -165,6 +193,18 @@ T.test("ap-listen: at most 10 events an access point a second; a huge line and g
   r.done()
   T.eq(s.seq, 10, "ten kept"); T.eq(s.dropped, 40, "the rest counted")
   T.ok(rss and rss < 8192, "resident memory " .. tostring(rss) .. " kB")
+end)
+
+T.test("ap-listen: at most 32 KB read a second from one stream (a flood waits its turn)", function()
+  local flood = string.rep("event: probe\ndata: {\"address\":\"02:00:5e:40:00:21\",\"x\":\"" .. string.rep("y", 3000) .. "\"}\n\n", 66)
+  local join = "event: sta-authorized\ndata: {\"address\":\"02:00:5e:40:00:11\",\"ifname\":\"phy1-ap0\",\"auth-alg\":\"open\"}\n\n"
+  local r = rig({ server = { raw = flood .. join } })
+  wait(function() local s = r.spool(); return s and s.state == "on" end, 4)
+  sleep(2.5)
+  local early = r.spool()
+  local got = wait(function() local s = r.spool(); return s and s.seq == 1 end, 9)
+  r.done()
+  T.eq(early.seq, 0, "200 KB is not read through in 2.5 s"); T.ok(got, "then the join comes through")
 end)
 
 T.test("ap-listen: it stops when its job goes, when its parent is gone, or when another takes over", function()
@@ -188,6 +228,17 @@ T.test("ap-listen: it stops when its job goes, when its parent is gone, or when 
   T.ok(wait(function() return not alive(first) end, 5), "the first one gave way")
   T.ok(alive(second))
   r.done()
+end)
+
+T.test("ap-listen: giving way to another listener leaves the spools alone (they are the new one's)", function()
+  local r = rig({ beat_s = 30 })   -- (its own heartbeat would write over the other's at once)
+  T.ok(wait(function() local s = r.spool(); return s and s.state == "on" end, 4))
+  -- another listener's heartbeat (as a newer one writes it); the first gives way within 2 s
+  T.writef(r.run .. "/ap/listen.pid", json.stringify({ pid = 1, boot = 1, up = 1 }))
+  T.ok(wait(function() return not alive(r.pid) end, 5), "gave way")
+  local s = r.spool()
+  r.done()
+  T.eq(s.state, "on", "not written over as off"); T.eq(s.why, nil)
 end)
 
 T.test("ap-listen: what it costs (memory and CPU, measured)", function()

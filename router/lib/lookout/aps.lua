@@ -374,6 +374,8 @@ M.size_kb = size_kb
 -- whether lookout can be installed on an access point, from the specs its device list sign-in
 -- reads (node: parse_system's fields, as nodes[] carries them). Each sentence names the need and
 -- what this one has; ok nil when nothing is known yet (the command checks on the box anyway).
+-- Storage and the release refuse; free memory only warns (code "memory", ok as storage says): it
+-- moves by tens of MB on a 64 MB box between two reads.
 function M.can_host(node)
   node = tbl(node) or {}
   local fav, mem, osv = num(node.flash_avail_kb, 0, BIG), num(node.mem_avail_bytes, 0, BIG), node.os_version
@@ -383,17 +385,15 @@ function M.can_host(node)
   if fav and fav < M.HOST_FLASH_KB then
     return { ok = false, code = "storage", why = "Not enough room for lookout: it needs about 2 MB of free storage and this one has " .. size_kb(floor(fav)) .. "." }
   end
-  if mem and mem < M.HOST_MEM then
-    return { ok = false, code = "memory", why = "Not enough free memory for lookout: it needs about 16 MB and this one has " .. size_kb(floor(mem / 1024)) .. "." }
-  end
+  local low = mem and mem < M.HOST_MEM and (" Its free memory was low when last read (" .. size_kb(floor(mem / 1024)) .. "; lookout needs about 16 MB), so it may run slowly there.") or nil
   local maj, min
   if type(osv) == "string" then maj, min = osv:match("^(%d+)%.(%d+)") end
   maj, min = tonumber(maj), tonumber(min)
   if maj and (maj < 24 or (maj == 24 and min < 10)) then
     return { ok = false, code = "os", why = "lookout installs itself on OpenWrt " .. M.HOST_OS .. " or newer; this one runs " .. osv .. "." }
   end
-  if not fav then return { ok = nil, why = "Its free storage is not known yet. The command checks it before it installs anything." } end
-  return { ok = true, why = "Has room for lookout (" .. size_kb(floor(fav)) .. " free)." }
+  if not fav then return { ok = nil, code = low and "memory" or nil, why = "Its free storage is not known yet. The command checks it before it installs anything." .. (low or "") } end
+  return { ok = true, code = low and "memory" or nil, why = "Has room for lookout (" .. size_kb(floor(fav)) .. " free)." .. (low or "") }
 end
 
 -- what poll() keeps between runs: { mac, addr, session, ifaces = { [ifname] = mode },

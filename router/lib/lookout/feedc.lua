@@ -135,7 +135,7 @@ function M.check(v, up, since, boot)
   local ap_now = num(v.now, 0, U32)
   if not ap_now or ap_now < ap_up or ap_now - ap_up > M.LAG_S then ap_now = ap_up end
   local lag = ap_now - ap_up
-  local seq, lo = int(v.seq, 0, BIG) or 0, int(v.seq_lo, 0, BIG)
+  local seq = int(v.seq, 0, BIG) or 0
   local nd = tbl(v.node) or {}
   local node = { hostname = str(nd.hostname, 64), model = str(nd.model, 64), board = str(nd.board, 64), firmware = str(nd.firmware, 96),
                  uptime_s = int(nd.uptime_s, 0, U32), load1 = num(nd.load1, 0, 1000), mem_total_bytes = int(nd.mem_total_bytes, 0, 2 ^ 50),

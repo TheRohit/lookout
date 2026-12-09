@@ -22,7 +22,9 @@
 --                                            on a wrong password)
 --   auth, assoc, reassoc            try      a join on its way (kept, not used yet)
 --   deauth, sta-deauth              leave    left: the device ended it (turned off, Wi-Fi off, moved on)
---   inactive-deauth                 leave    out_of_range: the access point stopped hearing it
+--   inactive-deauth                 leave    out_of_range: the access point stopped hearing it (hostapd
+--                                            also sends it a second after a device's own disassoc,
+--                                            when it frees the station: aplive.lua keeps that leave's reason)
 --   disassoc, sta-disassoc,         leave    no reason (hostapd sends disassoc for any station it frees)
 --   sta-deauthorized
 -- "kicked" is not told by any type stock hostapd sends (del_client frees the station: disassoc).

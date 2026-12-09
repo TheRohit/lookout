@@ -542,12 +542,18 @@ function CMD.feeder(a)
   -- a lookout already set up as an access point keeps its own dashboard and also shares its devices
   -- (the same as op=feed_pair there); any other becomes a feeder: no dashboard, nothing written to flash
   local keep = role ~= "feeder" and cfg.topology == "ap" and setup_state() == "complete"
-  -- the wrong box: one set up as a router, or one that reads access points of its own, would lose
-  -- its dashboard and history. Nothing changes unless asked again with --force
+  -- the wrong box: one set up as a router, one that reads access points of its own, or one with an
+  -- internet link of its own (not set up yet: the main router just installed) would lose its
+  -- dashboard and history. Nothing changes unless asked again with --force
   local aps = #S.sections(settings(), "ap")
-  if not force and role ~= "feeder" and not keep and (setup_state() == "complete" or aps > 0) then
+  local wrong = not force and FD.wrong_box({ role = role, keep = keep, setup = setup_state(), aps = aps, seen = cfg.topology_seen })
+  if wrong == "wan" then
+    err("this box has an internet link of its own, so it looks like the main router. Pairing it would leave it without a dashboard, so nothing was changed.")
+  elseif wrong then
     err("this box runs lookout as a router", aps > 0 and (" with " .. aps .. " access point" .. (aps == 1 and "" or "s") .. " of its own") or "",
         ". Pairing it would turn its dashboard off and stop its history, so nothing was changed.")
+  end
+  if wrong then
     err("Run the command on the access point instead. If this really is the access point, add --force at the end.")
     return 1
   end

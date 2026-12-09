@@ -11,6 +11,8 @@
 #  4. the only .env files git sees are tests/**/turso.env, and they hold the fixture's fake values
 #  5. public release: the owner's hostname appears nowhere, and the Worker template carries no
 #     Cloudflare account id, zone id, Access AUD tag or token (long hex strings, account_id)
+#  6. no dev script defaults to a real device's address, MAC or id (a radio's MAC can be looked up
+#     to a street address): they come from the environment or an untracked file (dev/real-ap.env)
 set -u
 cd "$(dirname "$0")/.."
 rc=0
@@ -54,6 +56,10 @@ hits=$({ files | grep -v '^dev/mockups/'; git ls-files 'dev/mockups/*'; } | grep
 hits="$hits$(files 'worker/*' | grep -vE '(package-lock\.json|README\.md)$' |
   while read -r f; do grep -nIE '[0-9a-fA-F]{32,}|"?account_id"?[[:space:]]*[:=]|zone_id' "$f" 2>/dev/null | sed "s|^|$f:|"; done)"
 [ -z "$hits" ] || report "owner-specific values in a public file (use example.com and environment variables)" "$hits"
+
+hits=$(files 'dev/*.sh' | grep -v '^dev/check-names\.sh$' |
+  while read -r f; do grep -nE '\$\{[A-Z_]*(MAC|ADDR|AP_ID)[A-Z_]*:-[^}]' "$f" | sed "s|^|$f:|"; done)
+[ -z "$hits" ] || report "a real device's address, MAC or id as a default in a dev script (read it from the environment or an untracked file)" "$hits"
 
 [ $rc = 0 ] && echo "check-names: ok"
 exit $rc

@@ -265,7 +265,9 @@ M.age_out = age_out
 function M.tick(t, live, list)
   if not on then return end
   local now = mono()
-  pcall(LIVE.tick, now, list, st.aps)   -- live feed: listener, spools (aplive.lua)
+  -- live feed: listener, spools (aplive.lua); with idle polling off nobody looking means no listener either
+  local quiet = not live and idle_on == false
+  pcall(LIVE.tick, now, list, st.aps, not quiet)
   if st.round then finish_round(now, live); if st.round then return end end
   list = list or {}
   local keep = {}
@@ -297,8 +299,8 @@ function M.tick(t, live, list)
     local a = st.aps[x.id]
     if a.ever == nil then a.ever = sys.stat(ever_file(x.id)) ~= nil end
     local can = x.addr and x.mac
-    if can and (M.due(a, now, live, idle_on) or LIVE.soon(x.id, a, now)) then due[#due + 1] = x   -- (live feed: a join asks now)
-    elseif not can or (not live and idle_on == false) then age_out(x.id, a, now) end
+    if can and (M.due(a, now, live, idle_on) or (not quiet and LIVE.soon(x.id, a, now))) then due[#due + 1] = x   -- (live feed: a join asks now)
+    elseif not can or quiet then age_out(x.id, a, now) end
   end
   if #due == 0 then return end
   for _, x in ipairs(due) do if x.via == "lookout" then x.cursor = cursor_of(st.aps[x.id], x.id) end end
@@ -630,7 +632,8 @@ function M.node(id, t)
   if not a then return nil end
   local now = mono()
   local d = a.doc
-  local o = { state = node_state(a, now), last_poll = a.polled, checked = a.checked, via = a.via or "ubus", live = LIVE.node(id) }   -- (live: aplive.lua)
+  local o = { state = node_state(a, now), last_poll = a.polled, checked = a.checked, via = a.via or "ubus",
+              live = a.via ~= "lookout" and LIVE.node(id) or nil }   -- (live: aplive.lua; a feeder sends its own changes)
   -- (its last known specs, whatever it answers now: whether lookout fits on it)
   if a.specs == nil and RUN and A.id_ok(id) then
     local sp = sys.loadjson(specs_file(id), nil)

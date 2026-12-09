@@ -45,8 +45,10 @@
 --                          stations nil: the read failed, the stations stay as they were
 --     f.dirty              something changed since the last write
 --   answer(doc, ring, since, boot, now) -> document for one request (events after since; all of them for another boot)
+--   write_due(dirty, t, last) -> bool              feed.json to be written now (t, last: wall clock)
 --   ports_of(map, meta, devs, gwmac) -> ports      speed(s) -> Mbit/s
 --   hash_path(cfg) code_ok(s) store(path, code, group) read_hash(path) check(auth, want)
+--   wrong_box(o) -> nil | "setup" | "aps" | "wan"   lookout feeder <code> on what looks like a main router
 --   nets(route_text) -> { { ip, bits } }           this box's own IPv4 networks (/proc/net/route)
 --   caller_ok(ip, route_text) -> ip | nil          a caller inside one of them (::ffff: dropped)
 --   fail(gate, now) -> over?, gate                 the count of wrong tokens (gate: the file's table)
@@ -251,6 +253,11 @@ end
 
 -- the file api.lua reads: the document and the ring
 function F:file() return { doc = self.doc, ring = self.ring } end
+-- feed.json is due: something changed, or WRITE_S passed on the wall clock either way (a clock
+-- stepped back would otherwise leave the file dated ahead, and api.lua answers 503 until a change)
+function M.write_due(dirty, t, last)
+  return dirty and true or not last or math.abs(t - last) >= M.WRITE_S
+end
 
 ------------------------------------------------------------------ the token
 -- next to the dashboard's access key: /etc/lookout/feed.hash on a package install
@@ -259,6 +266,17 @@ function M.hash_path(cfg)
   return (key:match("^(.*)/[^/]+$") or (cfg and cfg.data_dir) or ".") .. "/feed.hash"
 end
 function M.code_ok(s) return type(s) == "string" and #s == 64 and s:match("^%x+$") ~= nil end
+-- `lookout feeder <code>` on the wrong box: nil when it may pair, else why it looks like a main
+-- router (cli.lua says so and changes nothing without --force). o = { role, keep (an access point
+-- with its own dashboard), setup (setup state), aps (its own `config ap` sections), seen
+-- (config.topology_evidence at load: "router" when an internet link of its own is up) }
+function M.wrong_box(o)
+  if o.role == "feeder" or o.keep then return nil end
+  if o.setup == "complete" then return "setup" end
+  if (tonumber(o.aps) or 0) > 0 then return "aps" end
+  if o.seen == "router" then return "wan" end
+  return nil
+end
 -- the hash, readable by root and the web server's group (it checks the token), no one else
 function M.store(path, code, group)
   if not M.code_ok(code) or type(path) ~= "string" or path:find("[^%w%._/%-]") then return nil, "code" end
@@ -411,7 +429,7 @@ function M.run(o)
     end
     if SP and (m >= due.board or not board) then board = try(SP.board, SP) or board; due.board = m + 300 end
     f:step({ t = t, up = up, stations = st, radios = rad, ports = ports or {}, meta = meta, devs = devs, gwmac = gwmac, board = board, sample = smp })
-    if f.dirty or t - lastw >= M.WRITE_S then
+    if M.write_due(f.dirty, t, lastw) then
       sys.writef(RUN .. "/feed.json", json.stringify(f:file()))
       f.dirty, lastw = false, t
     end

@@ -12,7 +12,7 @@
 -- What is read: each access point's spool (<run>/ap/<id>.live), every tick. An event is taken once
 -- (apevents.accept: by the listener's boot and sequence, never older than this collector, never
 -- older than MAX_AGE), so a restart of either never replays old events as news. Per device and
--- access point the last join or leave is kept (at most MAX_EV an access point):
+-- access point the last join or leave is kept (at most MAX_EV an access point), with its interface:
 --   * a leave: the device stays listed for DROP_S (a short drop-out is not a leave and a join), then
 --     goes from that access point's list, even when its last poll still lists it; a poll answered
 --     after the leave that lists it again wins (it came back). The leave time is the event's, or,
@@ -22,15 +22,26 @@
 --     with the band, SSID and channel of that interface and the exact association time (no signal
 --     or rates until the next poll, which soon() asks for within seconds); one that is listed gets
 --     the event's time as its association time (exact, so moves are timed to the second).
---   * a leave and a join on the same access point within DROP_S: a drop-out that polling would not
---     see. One Logs line ("Dropped off Wi-Fi on Den for 9 s, then came back."), at most roaming's
---     EVENTS_HOUR a device an hour, only for a device with an address on this router.
+--   * a leave and a join on the same access point and interface within DROP_S: a drop-out that
+--     polling would not see. One Logs line ("Dropped off Wi-Fi on Den for 9 s, then came back."),
+--     at most roaming's EVENTS_HOUR a device an hour, only for a device with an address on this router.
+--   * a band change (another interface of the same access point): a leave on the old interface and
+--     a join on the new one, in either order, the old one's lines often a second or three after the
+--     join (hostapd frees the station late). Not a drop-out: a leave from an interface other than
+--     the one the device last joined is ignored, and a join on another interface than the leave's
+--     only moves it there.
+--   * hostapd sends inactive-deauth when it frees a station, both after a device's own disassoc
+--     (a second later) and when it gave up on a quiet one (then first). Only the second is out of
+--     range: inactive-deauth after a disassoc of the same leave keeps the leave's reason.
+--   * a leave is taken only for a device this access point listed or that joined it (an access
+--     point cannot crowd out the real ones with invented leaves).
 -- Moves come out of apfeed's merge as before (aps.owners on the adjusted lists), so a move seen live
 -- and then confirmed by the polls is one move, timed by the live association.
 --
 -- Public (hook points in apfeed.lua, normalize.lua, analytics/devices.lua, nodes.lua):
 --   init(o)                          o = { run, base, pass_dir, exec, mono, name, event, pid }
---   tick(now, list, aps)             each apfeed tick: list = nodes.ubus_list(), aps = apfeed's run states
+--   tick(now, list, aps, listen)     each apfeed tick: list = nodes.ubus_list(), aps = apfeed's run states;
+--                                    listen false: no listener (idle polling off and nobody looking)
 --   doc(id, d, now) -> d'            an access point's document with its stations adjusted (no state change)
 --   soon(id, a, now) -> bool         ask this access point now: a device joined since its last answer
 --   flush(t, known)                  each merge: the drop-out lines (known(mac): it has an address here)
@@ -151,18 +162,24 @@ end
 local function take(id, nd, e, a)
   local cur = nd.ev[e.m]
   if e.k == "join" then
-    if cur and cur.k == "leave" and e.u - cur.u <= M.DROP_S and cur.r ~= "out_of_range" then
+    -- (a leave on another interface of this access point, then this join: a band change)
+    if cur and cur.k == "leave" and cur.i == e.i and e.u - cur.u <= M.DROP_S and cur.r ~= "out_of_range" then
       st.drops[#st.drops + 1] = { mac = e.m, node = id, s = e.u - cur.u, t = e.t }
     end
     nd.ev[e.m] = { k = "join", u = e.u, t = e.t, i = e.i }
     st.left[e.m] = nil
     nd.soon = e.u
   elseif e.k == "leave" then
+    -- the old interface letting go after a band change (before or after the join): not a leave
+    if cur and cur.k == "join" and cur.i ~= e.i then return end
+    local s = a and a.doc and type(a.doc.stations) == "table" and a.doc.stations[e.m]
+    -- (only a device it listed or that joined it)
+    if not cur and not s then return end
     if cur and cur.k == "leave" and e.u - cur.u <= 5 then
-      -- (one leave sends two or three lines: disassoc after deauth or inactive-deauth)
-      if e.r and not cur.r then cur.r = e.r end
+      -- (one leave sends two or three lines: disassoc twice, then inactive-deauth when hostapd
+      -- frees the station a second later; inactive-deauth first, then disassoc, when it gave up)
+      if e.r and not cur.r and e.r ~= "out_of_range" then cur.r = e.r end
     else
-      local s = a and a.doc and type(a.doc.stations) == "table" and a.doc.stations[e.m]
       nd.ev[e.m] = { k = "leave", u = e.u, t = e.t, r = e.r, i = e.i, s = small(s) or (cur and cur.s) }
       cur = nd.ev[e.m]
     end
@@ -188,7 +205,14 @@ local function prune(nd, now)
 end
 
 local function read_spool(id, nd, a, now)
-  local d = EV.decode(sys.readf(dir() .. "/" .. id .. ".live") or "", id)
+  local p = dir() .. "/" .. id .. ".live"
+  -- (unchanged since the last read: nothing new. The listener replaces it (tmp + rename) at most
+  -- twice a second, so a file written this second or the last is read again whatever it looks like)
+  local fs = sys.stat(p)
+  local sig = fs and (tostring(fs.mtime) .. ":" .. tostring(fs.size) .. ":" .. tostring(fs.ino)) or nil
+  if sig and sig == nd.sig and nd.spool ~= nil and fs.mtime and sys.time() - fs.mtime >= 2 then return end
+  nd.sig = sig
+  local d = EV.decode(sys.readf(p) or "", id)
   nd.spool = d
   if not d then return end
   for _, e in ipairs(d.events) do
@@ -199,7 +223,7 @@ local function read_spool(id, nd, a, now)
   if not nd.cur or nd.cur.boot ~= d.boot then nd.cur = { boot = d.boot, seq = d.seq, u = nd.cur and nd.cur.u or -1 } end
 end
 
-function M.tick(now, list, aps)
+function M.tick(now, list, aps, listen)
   if not RUN then return end
   now = now or mono()
   local job = { v = 1, run = RUN, pass_dir = PASS, parent = PID, aps = {}, neigh = {} }
@@ -210,7 +234,7 @@ function M.tick(now, list, aps)
     nd.ifaces = ifaces_of(a) or nd.ifaces
     keep[x.id] = true
     -- (an access point running lookout sends its own changes: no hostapd stream to follow there)
-    if x.via ~= "lookout" and nd.ifaces and x.addr and x.mac and id_ok(x.id) and #job.aps < 8 then
+    if listen ~= false and x.via ~= "lookout" and nd.ifaces and x.addr and x.mac and id_ok(x.id) and #job.aps < 8 then
       job.aps[#job.aps + 1] = { id = x.id, addr = x.addr, port = x.port or 80, mac = x.mac, dev = x.dev, user = x.user, ifaces = nd.ifaces,
                                 chk = a and a.checked or nil }
       if x.how == "neigh" or x.how == "lease" then job.neigh[x.addr] = x.mac end
@@ -281,7 +305,14 @@ function M.doc(id, d, now)
             local c = {}
             for k, v in pairs(s) do c[k] = v end
             c.assoc_at = e.u
-            if e.u >= at - 1 then c.connected_s = math.max(0, math.floor(now - e.u)); c.seen_at = math.max(n(c.seen_at) or e.u, e.u) end
+            if e.u >= at - 1 then
+              c.connected_s = math.max(0, math.floor(now - e.u)); c.seen_at = math.max(n(c.seen_at) or e.u, e.u)
+              -- (joined another interface since the answer: a band change; listed there)
+              if c.ifname ~= e.i then
+                local r, b = where(d, e.i)
+                if r then c.ifname, c.radio, c.ssid, c.band, c.channel = e.i, r.phy or r.id, b and b.ssid, r.band, n(r.channel) end
+              end
+            end
             put(mac, c)
           end
         end

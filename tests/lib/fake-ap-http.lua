@@ -3,7 +3,8 @@
 -- open as an event stream, chunked as uhttpd does on HTTP/1.1, refusals as HTTP 200 + JSON.
 --   lua fake-ap-http.lua <config.json>
 -- config = { port, log, password, uptime?, sub? = "ok" | "denied" (always -13) | "denied_once" (the
---   first -13 ends that session) | "missing" (code 4), renew? = "ok" | "expired_once",
+--   first -13 ends that session) | "missing" (code 4), missing_if? = { [ifname] = true } (code 4 for
+--   those only), renew? = "ok" | "expired_once",
 --   events? = { { at = s after the stream opened, ifname?, type, data } }, close_s? (end each
 --   stream this long after it opened: "0\r\n\r\n", as when hostapd's object goes), raw? = text sent
 --   as the stream's body right away, ctl? = a file read every loop: { emit = { { ifname?, type,
@@ -58,6 +59,7 @@ local function handle(c, req, body)
     local mode = cfg.sub or "ok"
     if mode == "denied_once" and not denied_once_done then denied_once_done = true; sessions[s or ""] = nil; mode = "denied" end
     if not sessions[s or ""] then mode = "denied" end
+    if mode == "ok" and type(cfg.missing_if) == "table" and cfg.missing_if[ifn] then mode = "missing" end
     if mode == "denied" then log("sub " .. ifn .. " denied"); return finish(c, head("application/json") .. chunk('{"code":-13,"message":"Permission denied"}') .. "0\r\n\r\n") end
     if mode == "missing" then log("sub " .. ifn .. " missing"); return finish(c, head("application/json") .. chunk('{"code":4,"message":"Not found"}') .. "0\r\n\r\n") end
     log("sub " .. ifn .. " ok")
