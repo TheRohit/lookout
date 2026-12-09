@@ -977,6 +977,7 @@ function M.forget(id, run, pass_dir)
   local gone = {}
   for _, p in ipairs({ base .. ".json", base .. ".json.tmp", base .. ".session", base .. ".session.tmp", base .. ".ever",
                        pass_dir:gsub("/+$", "") .. "/ap-" .. id .. ".pass", pass_dir:gsub("/+$", "") .. "/ap-" .. id .. ".token",
+                       pass_dir:gsub("/+$", "") .. "/ap-" .. id .. ".ever",
                        base .. ".cursor", base .. ".specs" }) do
     if os.remove(p) then gone[#gone + 1] = p end
   end

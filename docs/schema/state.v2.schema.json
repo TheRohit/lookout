@@ -1646,7 +1646,7 @@
         "node": {
           "type": "string",
           "pattern": "^[0-9a-f]{8}$",
-          "description": "the access point (nodes[].id) the device is on; absent: this box"
+          "description": "the access point (nodes[].ap_id or id) the device is on: by Wi-Fi, or wired behind one of its ports (a feeder's ports[].macs; port then names that port); absent: this box"
         },
         "age_s": {
           "type": "integer",
@@ -2502,6 +2502,15 @@
               }
             }
           }
+        },
+        "macs": {
+          "type": "array",
+          "maxItems": 16,
+          "items": {
+            "type": "string",
+            "pattern": "^[0-9a-f]{2}(:[0-9a-f]{2}){5}$"
+          },
+          "description": "its other MACs (a port, a radio) this router saw, left out of devices and offline: a BSSID or a MAC it reports as its own, or one next to its named MAC with its address, its host name or no IPv4 address (nodes.sibling)"
         }
       },
       "additionalProperties": false

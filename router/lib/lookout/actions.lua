@@ -116,7 +116,7 @@ M.COMMANDS = {
   adblock = { args = { on = "bool" } },
   adblock_update = { args = {} },
   adblock_allow = { args = { domain = "domain", allow = "bool?" } },
-  wifi_save = { args = { room = "room", band = "band?", sig = "num?", link = "num?", rt = "num?", dev = "mac?", only = "bool?" } },
+  wifi_save = { args = { room = "room", band = "band?", sig = "num?", link = "num?", rt = "num?", dev = "mac?", only = "bool?", node = "ap_id?" } },
   wifi_del = { args = { room = "room" } },
   reload = { args = {} },
   features = { args = { set = "features" } },
@@ -287,7 +287,7 @@ function M.new(ctx)
     local r = W.rooms[i]; if type(r.r) ~= "table" then r.r = {} end
     if not a.only then
       r.r[a.band] = { sig = math.floor(a.sig + .5), link = a.link and math.floor(a.link) or nil,
-                      rt = a.rt and math.floor(a.rt * 10 + .5) / 10 or nil, dev = a.dev, t = sys.time() }
+                      rt = a.rt and math.floor(a.rt * 10 + .5) / 10 or nil, dev = a.dev, t = sys.time(), node = a.node }   -- (node: measured by that access point)
     end
     sys.writef(DATA .. "/wifi.json", json.stringify(W))
     return W

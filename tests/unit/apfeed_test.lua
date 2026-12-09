@@ -246,6 +246,74 @@ T.test("apfeed (collector): a refused sign-in before any good answer is the setu
   os.execute("rm -rf " .. R.tmp)
 end)
 
+T.test("apfeed (collector): after this router restarts (the run directory empty) a refused sign-in still reads as one that went away", function()
+  local R = rig()
+  os.execute("mkdir -p " .. R.tmp .. "/pass")
+  local n = 0
+  R.answer = function(cmd)
+    n = n + 1
+    local out = cmd:match("> (%S+)%.tmp ")
+    local d = n == 1 and doc({ up = R.clock }) or { v = 1, id = ID, t = os.time(), up = R.clock, state = "auth", why = "sign-in refused" }
+    T.writef(R.tmp .. "/ap/" .. ID .. ".json", json.stringify(d)); T.writef(out, ID .. " " .. d.state .. "\n")
+  end
+  R.tick(0, true, { ap_entry() }); R.tick(2, true, { ap_entry() })
+  T.eq(R.F.node(ID, os.time()).state, "ok")
+  local kept = R.tmp .. "/pass/ap-" .. ID .. ".ever"
+  T.eq(T.readf(kept), "1\n", "kept next to its password")
+  T.writef(kept, "kept\n")
+  R.F.state.aps[ID].next = 0; R.tick(20, true, { ap_entry() }); R.tick(22, true, { ap_entry() })
+  -- the reboot: /tmp is empty, the collector starts again
+  os.execute("rm -rf " .. R.tmp .. "/ap")
+  local R2 = rig({ tmp = R.tmp }); R2.answer = R.answer
+  R2.tick(0, true, { ap_entry() }); R2.tick(2, true, { ap_entry() })
+  T.eq(R2.F.node(ID, os.time()).state, "auth", "not the setup command never run")
+  T.eq(R2.F.health()[1].id, "ap_feed", "the banner says it stopped sharing")
+  T.eq(T.readf(kept), "kept\n", "written once, never again")
+  -- removed: the marker goes with the password
+  A.forget(ID, R.tmp, R.tmp .. "/pass"); T.eq(sys.stat(kept), nil)
+  os.execute("rm -rf " .. R.tmp)
+end)
+
+T.test("apfeed: a quiet device on an access point takes its address from this router's lease, never another device's", function()
+  local F = fresh("lookout.apfeed")
+  local st = { [PHONE] = { node = ID }, [LAPTOP] = { node = ID }, [TV] = { node = ID, held = true }, ["02:00:5e:00:00:7a"] = {} }
+  local mac2ip, ip2mac = { [LAPTOP] = "10.0.0.78" }, { ["10.0.0.78"] = LAPTOP, ["10.0.0.99"] = "02:00:5e:00:00:99" }
+  F.lease_fill(st, mac2ip, ip2mac, { [PHONE] = "10.0.0.77", [LAPTOP] = "10.0.0.50", [TV] = "10.0.0.79", ["02:00:5e:00:00:7a"] = "10.0.0.80" })
+  T.eq(mac2ip[PHONE], "10.0.0.77"); T.eq(ip2mac["10.0.0.77"], PHONE)
+  T.eq(mac2ip[LAPTOP], "10.0.0.78", "a neighbour entry wins"); T.eq(mac2ip[TV], nil, "held: its access point does not answer")
+  T.eq(mac2ip["02:00:5e:00:00:7a"], nil, "only an access point's station")
+  local st2, m2 = { ["02:00:5e:00:00:7b"] = { node = ID } }, {}
+  F.lease_fill(st2, m2, { ["10.0.0.99"] = "02:00:5e:00:00:99" }, { ["02:00:5e:00:00:7b"] = "10.0.0.99" })
+  T.eq(m2["02:00:5e:00:00:7b"], nil, "the address is another device's now")
+  F.lease_fill(st2, m2, {}, nil); T.same(m2, {})
+end)
+
+T.test("apfeed: coverage reads how strongly an access point hears a phone from its last good answer", function()
+  local F = fresh("lookout.apfeed")
+  local tmp = T.tmpdir(); os.execute("mkdir -p " .. tmp .. "/ap")
+  local function put(id, d) T.writef(tmp .. "/ap/" .. id .. ".json", json.stringify(d)) end
+  put(ID, doc({ up = 100, stations = { [PHONE] = sta({ signal = -61, assoc_at = 50, tx_rate = 866000000 }) } }))
+  put(ID2, doc({ id = ID2, up = 104, stations = { [PHONE] = sta({ signal = -70, band = "2.4", assoc_at = 40 }), [LAPTOP] = sta({ uplink = true }) } }))
+  local h = F.heard(tmp, PHONE, 106)
+  T.eq(h.node, ID, "the newest association"); T.eq(h.signal, -61); T.eq(h.band, "5"); T.eq(h.tx_rate, 866000000); T.eq(h.age_s, 6)
+  T.eq(F.heard(tmp, LAPTOP, 106), nil, "an uplink is not a phone")
+  T.eq(F.heard(tmp, PHONE, 100 + F.HEARD_S + 2).node, ID2, "an answer older than HEARD_S is not read")
+  T.eq(F.heard(tmp, PHONE, 104 + F.HEARD_S + 1), nil)
+  put(ID, { v = 1, id = ID, up = 105, state = "auth" })
+  T.eq(F.heard(tmp, PHONE, 106).node, ID2, "only good answers")
+  T.eq(F.heard(tmp, TV, 106), nil); T.eq(F.heard(nil, PHONE, 106), nil)
+  os.execute("rm -rf " .. tmp)
+end)
+
+T.test("apfeed: what an access point's answer says about itself (its BSSIDs, a feeder's own MACs, its host name)", function()
+  local R = rig()
+  local d = doc({ up = 0 }); d.node.hostname = "OpenWrt"; d.node.macs = { "02:00:5e:00:10:0f" }
+  R.F.state.aps[ID] = { doc = d }
+  local o = R.F.own()[ID]
+  T.eq(o.host, "OpenWrt"); T.ok(o.bss["02:00:5e:00:10:00"] and o.bss["02:00:5e:00:10:01"]); T.ok(o.macs["02:00:5e:00:10:0f"])
+  os.execute("rm -rf " .. R.tmp)
+end)
+
 T.test("apfeed (collector): checked is the start of the round a Check asked for, never an earlier one", function()
   local R = rig()
   local pending
@@ -902,6 +970,53 @@ T.test("normalize: a device last seen on an access point is listed from the neig
     T.ok(listed()[PHONE], "its access point no longer shares its devices: listed from the neighbour table")
     F.state.aps[ID] = nil
     T.ok(listed()[PHONE], "its access point gone altogether")
+  end)
+  Days.DAY = day
+  os.execute("rm -rf " .. tmp)
+  if not ok then error(err, 0) end
+end)
+
+T.test("devices: a join on an access point is logged once its address arrives; a leave names the access point; where it was is kept", function()
+  local tmp = T.tmpdir()
+  local Days = require "lookout.analytics.days"
+  local day = Days.DAY
+  local ok, err = pcall(function()
+    local L = { cfg = { run_dir = tmp, data_dir = tmp, base = tmp, oneshot = true, quirks = {} }, names = {}, ip2name = {}, blocked = {}, mac2ip = { [TV] = "10.0.0.79" } }
+    require("lookout.sync.queue").init(L)
+    L.P = require("lookout.analytics.history").load(tmp)
+    require("lookout.analytics.events").init(L)
+    Days.init(L)
+    require("lookout.analytics.insights").init(L)
+    require("lookout.analytics.blackbox").init(L)
+    L.live = { spark = {}, devspark = {}, sigwarn = {}, heavy = {}, present = {}, lastip = {}, retry = {} }
+    L.prev = { t = 0 }
+    local DV = fresh("lookout.analytics.devices")
+    DV.init(L)
+    local t = 1800000000
+    local function step(st) DV.step(t, 10, st); L.prev.st = st; t = t + 10 end
+    local on = function(o) local x = sta({ node = ID, node_name = "Upstairs", signal = -60 }); for k, v in pairs(o or {}) do x[k] = v end; return x end
+    step({ [TV] = on() })
+    -- the phone joins (no address yet), the laptop has been on for an hour with none
+    step({ [TV] = on(), [PHONE] = on({ connected_s = 5 }), [LAPTOP] = on({ connected_s = 3600 }) })
+    L.mac2ip[PHONE], L.mac2ip[LAPTOP] = "10.0.0.77", "10.0.0.78"
+    step({ [TV] = on(), [PHONE] = on({ connected_s = 15 }), [LAPTOP] = on({ connected_s = 3610 }) })
+    local text = {}
+    for _, e in ipairs(L.P.events) do if e[3] == "join" then text[e[2]] = e[4] end end
+    T.match(text[PHONE] or "", "^Connected to Home on Upstairs", "joined just now: logged when its address arrives")
+    T.eq(text[LAPTOP], nil, "on for an hour: not a join")
+    T.eq(L.P.dev[PHONE].n, ID, "the access point it is on, kept with its history")
+    step({ [TV] = on(), [LAPTOP] = on() })
+    local left
+    for _, e in ipairs(L.P.events) do if e[2] == PHONE and e[3] == "leave" then left = e[4] end end
+    T.eq(left, "Disconnected from Wi-Fi on Upstairs.")
+    -- this router restarts: the access point has not answered yet; the phone is still in the neighbour table
+    local N = require "lookout.normalize"
+    local MD = require "lookout.analytics.mdns"
+    local F = fresh("lookout.apfeed")
+    F.init({ cfg = { run_dir = tmp, base = tmp } }, { on = true, run = tmp, base = tmp, exec = function() end, mono = function() return 0 end })
+    local L2 = { cfg = { lan = "br-lan", wifi = {}, quirks = {} }, P = L.P, names = {}, ip2name = {}, blocked = {}, mac2ip = { [PHONE] = "10.0.0.77" } }
+    local l = N.other_devices(L2, { t = t, stations = {} }, false, MD)
+    T.eq(l[1] and l[1].mac, PHONE, "still on the network, not offline")
   end)
   Days.DAY = day
   os.execute("rm -rf " .. tmp)

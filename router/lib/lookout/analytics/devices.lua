@@ -30,6 +30,7 @@ local now = sys.now
 local mdns, BB, ct, dns = MD.state, BX.BB, US.ct, DNS.dns
 
 local M = {}
+M.JOIN_QUIET_S = 120   -- a device first listed with no address that gets one this soon after joining: its join is logged
 local L, cfg, P, live, insq
 local DEVB = 900  -- per-device 15-min buckets, 96 per day
 local devacc
@@ -105,6 +106,9 @@ local function devices_step(t, dt, st)
 
     local pd = P.dev[mac] or { act = {}, sig = {}, first = math.floor(t) }
     if not quiet then P.dev[mac] = pd end
+    -- (the access point it was last on, kept with its history: after a restart, before that one
+    -- answers, the device is still listed from the neighbour table, normalize.lua other_devices)
+    if not quiet then pd.n = s.node end
     -- a router that reads every network it serves: the network it is on, kept with its history
     -- (hist.json) so the offline list still says which network it was on
     if L.lans then pd.seg = LANS.wifi_segment(L, not s.node and s.ifname or nil, mac) end
@@ -120,8 +124,10 @@ local function devices_step(t, dt, st)
       live.present[mac] = live.present[mac] or "quiet"
     elseif live.present[mac] ~= true then
       -- (an access point's first good answer, after a restart or after it was gone: its devices
-      -- were there already, they are not joining; nor is one that just got an address)
-      if not live.present[mac] and L.prev.st and not (s.node and not (live.nodeseen or {})[s.node]) then
+      -- were there already, they are not joining; nor is one that just got an address, unless it
+      -- joined just now: the access point's join comes before its DHCP request and neighbour entry)
+      local fresh_join = live.present[mac] == "quiet" and s.connected_s and s.connected_s <= M.JOIN_QUIET_S
+      if (not live.present[mac] or fresh_join) and L.prev.st and not (s.node and not (live.nodeseen or {})[s.node]) then
         local where = s.node and (" on " .. tostring(s.node_name or "an access point")) or ""
         -- (a device on an access point with no signal yet, a join the live feed saw before the next poll: none is written)
         E.event(mac, "join", string.format("Connected to %s%s%s%s.", tostring(s.ssid or "Wi-Fi"), where, (sig or not s.node) and (" at " .. (sig or "?") .. " dBm") or "", s.channel and (" on channel " .. math.floor(s.channel)) or ""))
@@ -182,7 +188,12 @@ local function devices_step(t, dt, st)
       live.present[mac] = nil
       local was = L.prev.st and L.prev.st[mac]
       if how == "quiet" then live.devspark[mac], live.retry[mac] = nil, nil
-      elseif not (was and (was.held or (was.node and not nodes_now[was.node]))) then E.event(mac, "leave", LIVE.leave_text(mac) or "Disconnected from Wi-Fi.") end   -- (live feed: why, when it said)
+      elseif not (was and (was.held or (was.node and not nodes_now[was.node]))) then
+        -- (live feed: why, when it said; on an access point, which one: its page lists its leaves)
+        local text = LIVE.leave_text(mac) or "Disconnected from Wi-Fi."
+        if was and was.node then text = text:gsub("^Disconnected from Wi%-Fi", function() return "Disconnected from Wi-Fi on " .. tostring(was.node_name or "an access point") end, 1) end
+        E.event(mac, "leave", text)
+      end
       BB.dirty = true
     end
   end

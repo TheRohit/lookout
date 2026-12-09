@@ -50,7 +50,7 @@ M.PORT = 8080              -- lookout's own web server on the access point (serv
 M.RING = FD.RING
 M.MAX_RADIOS, M.MAX_BSS = 16, 16
 M.EVENTS_MAC = 16          -- events kept per device in one answer (the rest are a flood)
-M.FEEDER_MIN = "0.9.5"     -- the first release whose lookout can pair (`lookout feeder <code>`)
+M.FEEDER_MIN = "0.9.6"     -- the first release whose lookout can pair (`lookout feeder <code>`)
 M.NEED_KB = 2048           -- free storage the install needs (install.sh: what it unpacks to plus 1 MB kept free)
 M.LAG_S = 60               -- an answer's `now` can be this much after its document (else: not trusted)
 
@@ -150,6 +150,11 @@ function M.check(v, up, since, boot)
                  uptime_s = int(nd.uptime_s, 0, U32), load1 = num(nd.load1, 0, 1000), mem_total_bytes = int(nd.mem_total_bytes, 0, 2 ^ 50),
                  mem_avail_bytes = int(nd.mem_avail_bytes, 0, 2 ^ 50) }
   if node.mem_avail_bytes and node.mem_total_bytes then node.mem_avail_bytes = math.min(node.mem_avail_bytes, node.mem_total_bytes) end
+  -- (its own interfaces' MACs, feeder.own_macs: never listed as devices on this router)
+  for _, m in ipairs(tbl(nd.macs) or {}) do
+    m = U.mac(m)
+    if m and #(node.macs or {}) < 16 then node.macs = node.macs or {}; node.macs[#node.macs + 1] = m end
+  end
   local radios = {}
   for _, r in ipairs(tbl(v.radios) or {}) do
     if #radios >= M.MAX_RADIOS then break end

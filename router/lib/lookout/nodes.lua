@@ -677,24 +677,108 @@ function M.list(t, lookouts)
   return M.merge(self, aps, lookouts, { t = t, ip2mac = LL.ip2mac, runs = runs, feed = function(id) return F.node(id, t) end, uplinks = F.uplinks() })
 end
 
+-- A box has more MACs than the one it is named by: a port or interface each, a radio each (often
+-- the named MAC plus or minus a few). This router sees them when the box talks from them (an IPv6
+-- address of its WAN port, a DHCP request), and they must not show as unknown devices. One is
+-- taken as the box's own only on evidence:
+--   - the box says so: a BSSID of one of its radios (its answer), a MAC a feeder lists as its own;
+--   - next to the named MAC (near_mac, at most SIB_NEAR apart), not a Wi-Fi station of anyone and
+--     not named by the owner, and: the box's own address, or the box's own host name (its answer),
+--     or no IPv4 address on this router at all (no lease, no neighbour entry: only a box's second
+--     interface talks like that), or right next to it (at most SIB_WEAK apart) with no host name and
+--     no name it announces on the network (a box's WAN port takes a lease of its own like that:
+--     the owner's second MAC at .11).
+-- A device next to it with an address and a name of its own stays a device.
+M.SIB_NEAR = 4
+M.SIB_WEAK = 2
+local sibs = {}   -- mac -> node id: the ones folded, so their offline entries go too
+function M.sibling(d, n, o)
+  if type(d) ~= "table" or type(d.mac) ~= "string" or not n.mac or d.mac == n.mac then return false end
+  o = o or {}
+  if (o.bss and o.bss[d.mac]) or (o.macs and o.macs[d.mac]) then return true end
+  local x, y = hexmac(d.mac), hexmac(n.mac)
+  if not x or not y or not M.near_mac(d.mac, n.mac) or math.abs(x[6] - y[6]) > M.SIB_NEAR then return false end
+  local k = type(d.link) == "table" and d.link or {}
+  if k.type == "wifi" or d.name then return false end
+  if d.ip4 and n.ip4 and d.ip4 == n.ip4 then return true end
+  if d.host and o.host and tostring(d.host):lower() == tostring(o.host):lower() then return true end
+  if d.host ~= nil then return false end
+  return d.ip4 == nil or (math.abs(x[6] - y[6]) <= M.SIB_WEAK and d.mdns == nil)
+end
+
 -- the access points leave the device list, by MAC (one known only by an address it was typed at
--- stays: the address may be another device's), and the Wi-Fi station counts lose them too
-function M.attach(doc, nodes)
+-- stays: the address may be another device's), with their other MACs (M.sibling; listed in the
+-- node's macs), and the Wi-Fi station counts lose them too. own: { [ap id] = { bss = set, macs =
+-- set, host } } (apfeed.own(): what each one's answer says about itself). A device on a feeder's
+-- wired port (its ports[].macs) is wired behind that access point: link { type wired, node, port }.
+function M.attach(doc, nodes, own)
   if type(nodes) ~= "table" then return doc end
   doc.nodes = nodes
-  local macs = {}
-  for _, n in ipairs(nodes) do if not n.self and n.mac then macs[n.mac] = true end end
+  own = own or {}
+  local macs, others = {}, {}
+  for _, n in ipairs(nodes) do
+    if not n.self and n.mac then macs[n.mac] = true; others[#others + 1] = n end
+  end
+  -- (a radio's BSSID from the document's radios too: the same answer, already checked)
+  local bss = {}
+  for _, r in ipairs(doc.radios or {}) do
+    if r.node then
+      for _, b in ipairs(r.bss or {}) do if b.bssid then bss[r.node] = bss[r.node] or {}; bss[r.node][b.bssid] = true end end
+    end
+  end
+  local ev, listed = {}, {}
+  for _, n in ipairs(others) do
+    local key = n.ap_id or n.id
+    local o, b = own[key] or {}, {}
+    for m in pairs(o.bss or {}) do b[m] = true end
+    for m in pairs(bss[key] or {}) do b[m] = true end
+    ev[n.id] = { bss = b, macs = o.macs, host = o.host }
+    listed[n.id] = true
+  end
+  local function sib_of(d)
+    for _, n in ipairs(others) do if M.sibling(d, n, ev[n.id]) then return n end end
+    return nil
+  end
   local gone = {}
-  local function keep(l)
+  local function fold(n, d)
+    sibs[d.mac] = n.id
+    n.macs = n.macs or {}
+    if #n.macs < 16 then n.macs[#n.macs + 1] = d.mac end
+  end
+  local function keep(l, off)
     local o = {}
     for _, d in ipairs(l or {}) do
-      if not macs[d.mac] then o[#o + 1] = d
-      elseif type(d.link) == "table" and d.link.type == "wifi" and d.link.ifname and not d.link.node then gone[d.link.ifname] = (gone[d.link.ifname] or 0) + 1 end
+      if macs[d.mac] then
+        if type(d.link) == "table" and d.link.type == "wifi" and d.link.ifname and not d.link.node then gone[d.link.ifname] = (gone[d.link.ifname] or 0) + 1 end
+      else
+        local n = sib_of(d)
+        if not n and off and sibs[d.mac] then
+          for _, x in ipairs(others) do if x.id == sibs[d.mac] then n = x end end
+        end
+        if n then fold(n, d) else o[#o + 1] = d end
+      end
     end
     return o
   end
   doc.devices = keep(doc.devices)
-  doc.offline = keep(doc.offline)
+  doc.offline = keep(doc.offline, true)
+  for m, id in pairs(sibs) do if not listed[id] then sibs[m] = nil end end
+  for _, n in ipairs(others) do if n.macs then table.sort(n.macs) end end
+  -- a device cabled to a feeder's port: wired behind that access point (not the router's port it
+  -- reaches the router through); the router's port rate is the access point's, not its own
+  local behind = {}
+  for _, n in ipairs(others) do
+    for _, p in ipairs(type(n.ports) == "table" and n.ports or {}) do
+      if not p.uplink then for _, m in ipairs(p.macs or {}) do behind[m] = { node = n.ap_id or n.id, port = p.name, speed = p.speed_mbps } end end
+    end
+  end
+  for _, d in ipairs(doc.devices) do
+    local b = behind[d.mac]
+    if b and not (type(d.link) == "table" and d.link.type == "wifi") then
+      d.link = { type = "wired", node = b.node, port = b.port, speed_mbps = b.speed }
+      if d.rate_src == "port" then d.down_bps, d.up_bps, d.rate_src = nil, nil, nil end
+    end
+  end
   for _, r in ipairs(doc.radios or {}) do
     for _, b in ipairs(not r.node and r.bss or {}) do
       if b.ifname and gone[b.ifname] and type(b.stations) == "number" then b.stations = math.max(0, b.stations - gone[b.ifname]) end
@@ -732,6 +816,7 @@ function M.init(L, o)
   LL, cfg = L, L.cfg; RUN = cfg.run_dir
   st.aps, st.conf, st.latch, st.round, st.n, st.start, st.leases, st.leases_m, st.bset, st.bsince, st.targets = {}, {}, {}, nil, 0, nil, nil, nil, nil, nil, nil
   st.unsaved, st.bleft = {}, {}
+  sibs = {}
   on = not sys.replay and not cfg.oneshot
   if o.on ~= nil then on = o.on end
   exec = o.exec or sys.exec

@@ -283,6 +283,51 @@ T.test("nodes: an access point leaves the device list by its MAC (not by an addr
   N.attach(d2, nil); T.eq(d2.nodes, nil); T.eq(#d2.devices, 1)
 end)
 
+T.test("nodes: an access point's other MACs leave the device list only on evidence (its answer, its address, its name, no address at all)", function()
+  local AP = "60:32:b1:70:93:89"
+  local nodes = function() return { { id = "self", self = true, ip4 = "192.168.1.1" }, { id = "0a0b0c0d", ap_id = "0a0b0c0d", mac = AP, ip4 = "192.168.1.250" } } end
+  local function run(devs, own, radios, off)
+    local doc = { devices = devs, offline = off or {}, radios = radios or {} }
+    local ns = nodes()
+    N.attach(doc, ns, own)
+    local left = {}
+    for _, d in ipairs(doc.devices) do left[#left + 1] = d.mac end
+    return left, ns[2].macs, doc
+  end
+  -- the owner's case: MAC + 1 seen with no IPv4 address and no name (its WAN port talking IPv6)
+  local l, m = run({ { mac = "60:32:b1:70:93:8a", link = { type = "unknown" } }, { mac = "02:00:5e:00:00:01", ip4 = "192.168.1.20" } })
+  T.same(l, { "02:00:5e:00:00:01" }); T.same(m, { "60:32:b1:70:93:8a" }, "listed as the box's own")
+  -- its own address, from another MAC; its own host name (its answer); a BSSID it reports; a MAC a feeder lists
+  T.same(run({ { mac = "60:32:b1:70:93:8b", ip4 = "192.168.1.250" } }), {})
+  T.same(run({ { mac = "62:32:b1:70:93:88", ip4 = "192.168.1.31", host = "OpenWrt" } }, { ["0a0b0c0d"] = { host = "openwrt" } }), {}, "locally administered bit ignored")
+  T.same(run({ { mac = "60:32:b1:70:93:99", ip4 = "192.168.1.31" } }, nil, { { node = "0a0b0c0d", bss = { { ifname = "phy1-ap0", bssid = "60:32:b1:70:93:99" } } } }), {}, "a BSSID: any distance")
+  T.same(run({ { mac = "aa:bb:cc:00:00:01", ip4 = "192.168.1.32" } }, { ["0a0b0c0d"] = { macs = { ["aa:bb:cc:00:00:01"] = true } } }), {})
+  -- genuine devices stay: an address and a name of their own; too far; a Wi-Fi station; named by the owner; another vendor
+  T.same(run({ { mac = "60:32:b1:70:93:8a", ip4 = "192.168.1.40", host = "Archer-C6-2" } }), { "60:32:b1:70:93:8a" }, "another box from the same batch")
+  T.same(run({ { mac = "60:32:b1:70:93:8a", ip4 = "192.168.1.11" } }), {}, "right next to it, an address of its own, no name at all: its WAN port")
+  T.same(run({ { mac = "60:32:b1:70:93:8c", ip4 = "192.168.1.40" } }), { "60:32:b1:70:93:8c" }, "an address of its own, three apart, no evidence")
+  T.same(run({ { mac = "60:32:b1:70:93:8a", ip4 = "192.168.1.40", mdns = { name = "Kitchen plug" } } }), { "60:32:b1:70:93:8a" }, "a name it announces")
+  T.same(run({ { mac = "60:32:b1:70:93:8e" } }), { "60:32:b1:70:93:8e" }, "more than SIB_NEAR apart")
+  T.same(run({ { mac = "60:32:b1:70:93:8a", link = { type = "wifi", ifname = "wl0" } } }), { "60:32:b1:70:93:8a" }, "a Wi-Fi station is a device")
+  T.same(run({ { mac = "60:32:b1:70:93:8a", name = "Spare AP" } }), { "60:32:b1:70:93:8a" }, "the owner named it")
+  T.same(run({ { mac = "60:32:b2:70:93:8a" } }), { "60:32:b2:70:93:8a" }, "another prefix")
+  T.same(run({ { mac = "60:32:b1:70:93:8a", ip4 = "192.168.1.40", host = "Phone" } }, { ["0a0b0c0d"] = { host = "OpenWrt" } }), { "60:32:b1:70:93:8a" })
+  -- folded once, its offline entry goes too (an offline entry has no link and often no address)
+  local _, _, doc = run({}, nil, nil, { { mac = "60:32:b1:70:93:8a" }, { mac = "60:32:b1:70:93:8c", ip4 = "192.168.1.41" } })
+  T.same(doc.offline, { { mac = "60:32:b1:70:93:8c", ip4 = "192.168.1.41" } })
+end)
+
+T.test("nodes: a device on a feeder's wired port is wired behind that access point; the router's port rate is not its own", function()
+  local doc = { devices = { { mac = "02:00:5e:00:00:31", ip4 = "10.0.0.31", link = { type = "wired", port = "lan1" }, down_bps = 9e6, up_bps = 1e6, rate_src = "port" },
+                            { mac = "02:00:5e:00:00:32", ip4 = "10.0.0.32", link = { type = "unknown" }, down_bps = 2e6, up_bps = 1e5, rate_src = "flows" },
+                            { mac = "02:00:5e:00:00:33", ip4 = "10.0.0.33", link = { type = "wifi", ifname = "wl0" } } }, offline = {}, radios = {} }
+  local ports = { { name = "lan1", up = true, uplink = true, n = 0, macs = {} }, { name = "lan2", up = true, speed_mbps = 1000, n = 2, macs = { "02:00:5e:00:00:31", "02:00:5e:00:00:32", "02:00:5e:00:00:33" } } }
+  N.attach(doc, { { id = "self", self = true }, { id = "lk1", ap_id = "0a0b0c0d", mac = "02:00:5e:00:00:0a", ports = ports } })
+  T.same(doc.devices[1].link, { type = "wired", node = "0a0b0c0d", port = "lan2", speed_mbps = 1000 }); T.eq(doc.devices[1].rate_src, nil); T.eq(doc.devices[1].down_bps, nil)
+  T.eq(doc.devices[2].link.node, "0a0b0c0d"); T.eq(doc.devices[2].rate_src, "flows", "its own connection counters stay")
+  T.same(doc.devices[3].link, { type = "wifi", ifname = "wl0" }, "a Wi-Fi station is not taken for a cabled one")
+end)
+
 ------------------------------------------------------------------ the actions
 local ARP = "IP address       HW type     Flags       HW address            Mask     Device\n" ..
             "10.0.0.50        0x1         0x2         02:00:5e:00:00:50     *        br-lan\n" ..

@@ -176,6 +176,10 @@ end
 -- so a restart of the collector does not forget it. Before that, a refused sign-in is the setup
 -- command not run yet, not a sign-in that went away)
 local function ever_file(id) return RUN .. "/ap/" .. id .. ".ever" end
+-- ... and next to its password, once (a write to flash per access point, never again while it is
+-- there): the run directory is empty after this router restarts, and a sign-in refused then must
+-- still read as one that went away (the banner), not as the setup command never run
+local function ever_kept(id) return PASS and (PASS:gsub("/+$", "")) .. "/ap-" .. id .. ".ever" end
 local function cursor_file(id) return RUN .. "/ap/" .. id .. ".cursor" end
 local function specs_file(id) return RUN .. "/ap/" .. id .. ".specs" end
 -- the feed's cursor this collector has taken the events up to: { mac, boot, seq } (bound to the MAC)
@@ -210,7 +214,11 @@ local function settle(a, now, doc, live)
       a.specs = sp
       if doc.id and RUN then sys.writef(specs_file(doc.id), json.stringify(sp)) end
     end
-    if not a.ever and doc.id and RUN then sys.writef(ever_file(doc.id), "1\n") end
+    if not a.ever and doc.id and RUN then
+      sys.writef(ever_file(doc.id), "1\n")
+      local k = A.id_ok(doc.id) and ever_kept(doc.id)
+      if k and sys.stat(PASS) and not sys.stat(k) then sys.writef(k, "1\n") end
+    end
     a.fails, a.ok_m, a.ever = 0, now, true
     a.next = now + (live and M.EVERY or M.IDLE)
   else
@@ -310,7 +318,7 @@ function M.tick(t, live, list)
   local due = {}
   for _, x in ipairs(list) do
     local a = st.aps[x.id]
-    if a.ever == nil then a.ever = sys.stat(ever_file(x.id)) ~= nil end
+    if a.ever == nil then a.ever = sys.stat(ever_file(x.id)) ~= nil or (A.id_ok(x.id) and sys.stat(ever_kept(x.id)) ~= nil) end
     local can = x.addr and x.mac
     if can and (M.due(a, now, live, idle_on) or (not quiet and LIVE.soon(x.id, a, now))) then due[#due + 1] = x   -- (live feed: a join asks now)
     elseif not can or quiet then age_out(x.id, a, now) end
@@ -679,6 +687,51 @@ function M.merge(up, local_st, ctx)
   return out
 end
 
+-- A station of an access point with no neighbour entry on this router (an idle plug or printer:
+-- nothing it sent crossed this router lately) gets its address from this router's own DHCP lease,
+-- so it keeps its name, history, events and offline entry like a device on this router's Wi-Fi
+-- (an access point could list any MAC; a lease is this router's own record). Not when the address
+-- is another device's now, nor for one held (its access point stopped answering). Fills mac2ip and
+-- ip2mac in place.
+function M.lease_fill(stations, mac2ip, ip2mac, lease4)
+  if type(lease4) ~= "table" or type(stations) ~= "table" then return end
+  for mac, s in pairs(stations) do
+    local ip = s.node and not s.held and not mac2ip[mac] and lease4[mac] or nil
+    if ip and not ip2mac[ip] then mac2ip[mac], ip2mac[ip] = ip, mac end
+  end
+end
+
+-- Coverage by room (api.lua op=wifi) for a phone on an access point: how strongly that access point
+-- hears it, from the answers on file (polled every EVERY s while the dashboard is open). The good
+-- answers no older than HEARD_S that list it; the newest association wins (a device listed by two
+-- just moved). run: the run directory; up: this router's uptime now.
+-- -> { node, signal, band, ssid, tx_rate, rx_rate, tx_packets, tx_retries, age_s } | nil
+M.HEARD_S = 60
+function M.heard(run, mac, up)
+  if type(run) ~= "string" or type(mac) ~= "string" or not n(up) then return nil end
+  local ok, names = pcall(sys.ls, run .. "/ap")
+  local best, bd
+  for _, nm in ipairs(ok and names or {}) do
+    local id = nm:match("^(.+)%.json$")
+    if id and A.id_ok(id) then
+      local p = run .. "/ap/" .. nm
+      local s = sys.stat(p)
+      local good, d = false, nil
+      if s and (s.size or 0) <= A.MAX_ANSWER * 2 then good, d = pcall(json.parse, sys.readf(p) or "") end
+      local x = good and type(d) == "table" and d.state == "ok" and n(d.up) and up - d.up <= M.HEARD_S and up >= d.up - 1
+        and type(d.stations) == "table" and d.stations[mac] or nil
+      if type(x) == "table" and not x.uplink and n(x.signal) then
+        local at = n(x.assoc_at) or -1
+        if not best or at > (n(best.assoc_at) or -1) or (at == (n(best.assoc_at) or -1) and d.up > bd.up) then best, bd = x, d; best.node = id end
+      end
+    end
+  end
+  if not best then return nil end
+  return { node = best.node, signal = best.signal, band = best.band, ssid = type(best.ssid) == "string" and best.ssid or nil,
+           tx_rate = n(best.tx_rate), rx_rate = n(best.rx_rate), tx_packets = n(best.tx_packets), tx_retries = n(best.tx_retries),
+           age_s = math.max(0, math.floor(up - bd.up + 0.5)) }
+end
+
 ------------------------------------------------------------------ what the state document shows
 function M.radios(stations)
   local count = {}
@@ -775,6 +828,25 @@ function M.roaming(t)
 end
 function M.feed_ok(id) local a = st.aps[id]; return a ~= nil and a.doc ~= nil and a.doc.state == "ok" end
 function M.uplinks() return st.up end
+-- what each access point's last answer says about itself (nodes.attach: its other MACs are not
+-- devices): { [id] = { bss = { mac = true }, macs = { mac = true } (a feeder's own interfaces), host } }
+function M.own()
+  local out = {}
+  for id, a in pairs(st.aps) do
+    local d = a.doc
+    if d and type(d.node) == "table" then
+      local o = { bss = {}, macs = {}, host = type(d.node.hostname) == "string" and d.node.hostname or nil }
+      for _, r in ipairs(type(d.radios) == "table" and d.radios or {}) do
+        for _, b in ipairs(type(r) == "table" and type(r.bss) == "table" and r.bss or {}) do
+          if type(b) == "table" and type(b.bssid) == "string" then o.bss[b.bssid] = true end
+        end
+      end
+      for _, m in ipairs(type(d.node.macs) == "table" and d.node.macs or {}) do if type(m) == "string" then o.macs[m] = true end end
+      out[id] = o
+    end
+  end
+  return out
+end
 
 -- the banner, one item: the access points that shared their devices once and no longer do for a
 -- reason that will not pass on their own (the sign-in is gone after a firmware upgrade; the admin

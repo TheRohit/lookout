@@ -173,6 +173,15 @@ local function wifi(req)
         r.sta = { sig = e.signal, avg = e.signal_avg, band = e.band or "2.4", ssid = e.ssid,
                   link = e.tx_rate and e.tx_rate / 1e6, rx = e.rx_rate and e.rx_rate / 1e6,
                   txp = e.tx_packets, txr = e.tx_retries, idle = e.inactive_ms }
+      elseif cfg.topology ~= "ap" then
+        -- not on this router's radios: on an access point that shares its devices, that one's
+        -- reading (the last poll's, so a new value every 10 s; node and age say whose and how old)
+        local up = tonumber((readf("/proc/uptime") or ""):match("^([%d%.]+)"))
+        local ok, h = pcall(function() return require("lookout.apfeed").heard(RUN, mac, up) end)
+        if ok and h then
+          r.sta = { sig = h.signal, band = h.band or "2.4", ssid = h.ssid, link = h.tx_rate and h.tx_rate / 1e6, rx = h.rx_rate and h.rx_rate / 1e6,
+                    txp = h.tx_packets, txr = h.tx_retries, node = h.node, age = h.age_s }
+        end
       end
     end
   end

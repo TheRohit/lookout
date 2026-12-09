@@ -610,7 +610,7 @@ T.test("every command the pages give the owner to paste fits OpenWrt's shell", f
   local FC = require "lookout.feedc"
   local code = string.rep("ab", 32)
   local cmds = { A.setup_command({ hash = "$5$rounds=1000$" .. string.rep("s", 16) .. "$" .. string.rep("h", 43) }), A.removal_command(), FC.removal_command() }
-  for _, v in ipairs({ "0.9.5", "0.9.4", "10.20.30" }) do cmds[#cmds + 1] = FC.setup_command({ code = code, version = v }) end
+  for _, v in ipairs({ "0.9.6", "0.9.5", "10.20.30" }) do cmds[#cmds + 1] = FC.setup_command({ code = code, version = v }) end
   cmds[#cmds + 1] = FC.setup_command({ code = code })
   for _, c in ipairs(cmds) do
     T.ok(c and c:sub(1, 14) == "sh -e <<'EOF'\n" and c:sub(-4) == "\nEOF", tostring(c))

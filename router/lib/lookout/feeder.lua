@@ -57,6 +57,7 @@
 --   caller_mac(run, arp_text) -> mac | nil         the MAC of the box that last read the feed
 --   run(o)                                         the feeder role's main loop (lookoutd.lua)
 local sys = require "lookout.sys"
+local U = require "lookout.probes.putil"
 local json = sys.json
 
 local M = {}
@@ -125,6 +126,20 @@ function M.ports_of(map, meta, devs, gwmac)
   -- (one wired port: everything wired is behind it, the main router too; it tells nothing)
   if #out <= 1 then return {} end
   return out
+end
+
+-- `network.device status` -> this box's own MACs (every interface's, sorted, at most MAX_OWN_MACS)
+M.MAX_OWN_MACS = 16
+function M.own_macs(devs)
+  local seen, out = {}, {}
+  for _, d in pairs(type(devs) == "table" and devs or {}) do
+    local m = type(d) == "table" and U.mac(d.macaddr) or nil
+    -- (unicast, not all zero: a tunnel or the loopback has none)
+    if m and m ~= "00:00:00:00:00:00" and tonumber(m:sub(1, 2), 16) % 2 == 0 and not seen[m] then seen[m] = true; out[#out + 1] = m end
+  end
+  table.sort(out)
+  while #out > M.MAX_OWN_MACS do table.remove(out) end
+  return #out > 0 and out or nil
 end
 
 local F = {}
@@ -231,6 +246,9 @@ function F:step(x)
                  load1 = n(s.load1), mem_total_bytes = n(s.mem_total), mem_avail_bytes = n(s.mem_avail) }
   local ports = x.ports_list or (x.ports ~= nil and M.ports_of(x.ports, x.meta, x.devs, x.gwmac)) or self.ports or {}
   self.ports = ports
+  -- (its own interfaces' MACs: the main router shows none of them as a device)
+  if type(x.devs) == "table" then self.macs = M.own_macs(x.devs) end
+  node.macs = self.macs
   self.doc = { v = 1, t = floor(n(x.t) or sys.time()), up = r1(up), boot = self.boot, seq = self.seq, node = node,
                radios = radios, stations = st, ports = ports, st_up = self.st_up }
   return self.doc

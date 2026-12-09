@@ -179,7 +179,9 @@ local function other_devices(L, x, perdom, MD)
       ports[mac] = wired_port(L, x, mac)
       -- (seen on an access point that no longer shares its devices: listed from the neighbour table;
       -- one whose list is good and lacks it, it left)
-      local on_ap = L.apseen and L.apseen[mac]
+      -- (L.apseen is this run's; after a restart the access point kept with its history, until
+      -- that one answers again: a device on it is still on the network, not offline)
+      local on_ap = (L.apseen and L.apseen[mac]) or (L.P.dev and L.P.dev[mac] and L.P.dev[mac].n)
       if ports[mac] or not (L.P.seen and L.P.seen[mac]) or (on_ap and not require("lookout.apfeed").feed_ok(on_ap)) then macs[#macs + 1] = mac end
     end
   end
@@ -438,7 +440,7 @@ function M.build(L, x)
   if x.lookouts and type(x.lookouts_missing) == "table" and #x.lookouts_missing > 0 then doc.lookouts_missing = x.lookouts_missing end
   -- this box and the access points (nodes.lua); those leave the device list
   if x.nodes then
-    require("lookout.nodes").attach(doc, x.nodes)
+    require("lookout.nodes").attach(doc, x.nodes, require("lookout.apfeed").own())
     -- whether this box can ask access points for their station lists (only a router does)
     local c = {}
     for k, v in pairs(doc.caps or {}) do c[k] = v end
