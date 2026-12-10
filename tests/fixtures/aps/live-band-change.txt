@@ -1,0 +1,70 @@
+# Two interfaces of one access point, as tests/unit/aplive_test.lua replays them: each line is
+# `<seconds> <ifname> <stream line>`, the stream line as `GET /ubus/subscribe/hostapd.<ifname>` sent it.
+# Recorded on an Archer C6 v2 on OpenWrt 25.12.6 (phy0-ap0 5 GHz, phy1-ap0 2.4 GHz), MACs replaced.
+# `@ <name>` starts a sequence. Event types, their order, their fields and the gaps are the real ones:
+# a device's own leave is disassoc twice, then inactive-deauth a second later when hostapd frees the
+# station. The band changes are put together from those recorded shapes (one device, one leave on
+# one interface, one join on the other); the drop-out is recorded as it came.
+@ band-leave-first
+# 5 GHz -> 2.4 GHz: the old interface lets go first; its inactive-deauth comes after the join
+0.0 phy0-ap0 event: disassoc
+0.0 phy0-ap0 data: {"address":"02:00:5e:40:00:11","ifname":"phy0-ap0"}
+0.0 phy0-ap0
+0.0 phy0-ap0 event: disassoc
+0.0 phy0-ap0 data: {"address":"02:00:5e:40:00:11","ifname":"phy0-ap0"}
+0.0 phy0-ap0
+0.6 phy1-ap0 event: auth
+0.6 phy1-ap0 data: {"address":"02:00:5e:40:00:11","ifname":"phy1-ap0","target":"02:00:5e:00:10:01","signal":-52,"freq":2412}
+0.6 phy1-ap0
+0.6 phy1-ap0 event: assoc
+0.6 phy1-ap0 data: {"address":"02:00:5e:40:00:11","ifname":"phy1-ap0","target":"02:00:5e:00:10:01","signal":-52,"freq":2412}
+0.6 phy1-ap0
+0.7 phy1-ap0 event: sta-authorized
+0.7 phy1-ap0 data: {"address":"02:00:5e:40:00:11","ifname":"phy1-ap0","auth-alg":"open"}
+0.7 phy1-ap0
+1.0 phy0-ap0 event: inactive-deauth
+1.0 phy0-ap0 data: {"address":"02:00:5e:40:00:11","ifname":"phy0-ap0"}
+1.0 phy0-ap0
+@ band-join-first
+# 2.4 GHz -> 5 GHz: the join comes first; the old interface's lines 2 and 3 s later
+0.0 phy0-ap0 event: auth
+0.0 phy0-ap0 data: {"address":"02:00:5e:40:00:11","ifname":"phy0-ap0","target":"02:00:5e:00:10:00","signal":-56,"freq":5745}
+0.0 phy0-ap0
+0.0 phy0-ap0 event: assoc
+0.0 phy0-ap0 data: {"address":"02:00:5e:40:00:11","ifname":"phy0-ap0","target":"02:00:5e:00:10:00","signal":-55,"freq":5745}
+0.0 phy0-ap0
+0.1 phy0-ap0 event: sta-authorized
+0.1 phy0-ap0 data: {"address":"02:00:5e:40:00:11","ifname":"phy0-ap0","auth-alg":"open"}
+0.1 phy0-ap0
+1.8 phy1-ap0 event: disassoc
+1.8 phy1-ap0 data: {"address":"02:00:5e:40:00:11","ifname":"phy1-ap0"}
+1.8 phy1-ap0
+1.8 phy1-ap0 event: disassoc
+1.8 phy1-ap0 data: {"address":"02:00:5e:40:00:11","ifname":"phy1-ap0"}
+1.8 phy1-ap0
+2.8 phy1-ap0 event: inactive-deauth
+2.8 phy1-ap0 data: {"address":"02:00:5e:40:00:11","ifname":"phy1-ap0"}
+2.8 phy1-ap0
+@ drop-out
+# off the 5 GHz interface for 3 s and back on it (recorded: disassoc twice, inactive-deauth, then the join)
+0.0 phy0-ap0 event: disassoc
+0.0 phy0-ap0 data: {"address":"02:00:5e:40:00:11","ifname":"phy0-ap0"}
+0.0 phy0-ap0
+0.0 phy0-ap0 event: disassoc
+0.0 phy0-ap0 data: {"address":"02:00:5e:40:00:11","ifname":"phy0-ap0"}
+0.0 phy0-ap0
+1.0 phy0-ap0 event: inactive-deauth
+1.0 phy0-ap0 data: {"address":"02:00:5e:40:00:11","ifname":"phy0-ap0"}
+1.0 phy0-ap0
+1.5 phy0-ap0 event: probe
+1.5 phy0-ap0 data: {"address":"02:00:5e:40:00:21","ifname":"phy0-ap0","target":"ff:ff:ff:ff:ff:ff","signal":-77,"freq":5745,"vht_capabilities":{"vht_capabilities_info":-1334197949,"vht_supported_mcs_set":{"rx_map":-1281,"rx_highest":3075,"tx_map":-1281,"tx_highest":3075}}}
+1.5 phy0-ap0
+3.0 phy0-ap0 event: auth
+3.0 phy0-ap0 data: {"address":"02:00:5e:40:00:11","ifname":"phy0-ap0","target":"02:00:5e:00:10:00","signal":-58,"freq":5745}
+3.0 phy0-ap0
+3.0 phy0-ap0 event: assoc
+3.0 phy0-ap0 data: {"address":"02:00:5e:40:00:11","ifname":"phy0-ap0","target":"02:00:5e:00:10:00","signal":-58,"freq":5745}
+3.0 phy0-ap0
+3.0 phy0-ap0 event: sta-authorized
+3.0 phy0-ap0 data: {"address":"02:00:5e:40:00:11","ifname":"phy0-ap0","auth-alg":"open"}
+3.0 phy0-ap0

@@ -1,0 +1,429 @@
+/* lookout Access points page (aps.js) and its dialogs (#addDlg, #renDlg). Loaded after design.css. The device rows
+   and radio lines are the Wi-Fi page's (views.css, design.css), restated under #v-aps so the two pages look the same. */
+#v-aps .dtab{display:grid}   /* (its columns: under "devices" below) */
+#v-aps .dtab > *{display:grid; grid-template-columns:subgrid; grid-column:1 / -1; align-items:center}
+#v-aps .dtab .hd{font-size:var(--fs-micro); line-height:14px; color:var(--t3); padding-bottom:var(--s2)}
+#v-aps .dtab .hd .rt,#v-aps .dtab .dr .rt{text-align:right; justify-content:flex-end}
+#v-aps .dtab .dr{min-height:44px; border:0; border-top:1px solid var(--hair); background:none; font:inherit; color:inherit; text-align:left; cursor:pointer; padding:0 var(--s2); margin:0 calc(var(--s2) * -1); border-radius:0; transition:background .12s}
+#v-aps .dtab .dr:hover{background:var(--inset); border-radius:var(--r-ctl); border-top-color:transparent}
+#v-aps .dtab .dr:hover + .dr{border-top-color:transparent}
+#v-aps .dtab .dr:focus-visible{outline:2px solid var(--pin); outline-offset:-2px; border-radius:var(--r-ctl)}
+#v-aps .dtab .nm{display:flex; align-items:center; gap:var(--s3); min-width:0}
+#v-aps .dtab .nm .ic{width:28px; height:28px; border-radius:8px; background:var(--inset); display:grid; place-items:center; color:var(--t2); flex:none}
+#v-aps .dtab .dr:hover .ic{background:var(--track)}
+#v-aps .dtab .nm b{font-weight:500; overflow:hidden; text-overflow:ellipsis; white-space:nowrap}
+#v-aps .you{flex:none; font-size:10px; line-height:14px; padding:0 5px; border-radius:999px; background:var(--t1); color:var(--tile); font-weight:600}
+#v-aps .btag{justify-self:start; display:inline-flex; align-items:center; gap:6px; font-size:var(--fs-cap); color:var(--t2); white-space:nowrap}
+#v-aps .btag i{display:none}   /* the band is written out; its colour stays in the chart legends */
+#v-aps .dtab .sg{display:grid; grid-template-columns:minmax(0,1fr) 58px 62px; gap:var(--s3); align-items:center}
+#v-aps .dtab .bar{position:relative; height:6px; border-radius:999px; background:var(--track)}
+#v-aps .dtab .bar b{display:block; height:100%; min-width:3px; border-radius:999px}
+#v-aps .dtab .sg .n{text-align:right; white-space:nowrap}
+#v-aps .dtab .sg .w{color:var(--t2); font-size:var(--fs-cap); white-space:nowrap; display:flex; align-items:center; gap:5px}
+#v-aps .dtab .rt{display:flex; gap:var(--s3); white-space:nowrap}
+#v-aps .dtab .rt span{display:inline-flex; align-items:center; gap:3px; min-width:52px; justify-content:flex-end}
+#v-aps .dtab .rt svg{width:11px; height:11px; fill:none; stroke-width:2.4; stroke-linecap:round; stroke-linejoin:round}
+#v-aps .dtab .rt .dn svg{stroke:var(--cat-1)} #v-aps .dtab .rt .up svg{stroke:var(--cat-2)}
+#v-aps .dtab .idle{color:var(--t3)}
+#v-aps .dtab .u{color:var(--t2); font-size:var(--fs-cap)}
+@media (max-width:1100px){
+  #v-aps .dtab{grid-template-columns:minmax(150px,1.3fr) 70px minmax(150px,1.2fr) 80px minmax(96px,.7fr) minmax(120px,.7fr); column-gap:var(--s4)}
+  #v-aps .dtab .sg{grid-template-columns:minmax(0,1fr) 58px} #v-aps .dtab .sg .w{display:none}
+}
+@media (max-width:760px){
+  #v-aps .dtab{grid-template-columns:28px minmax(0,1fr) auto; column-gap:var(--s3)}
+  #v-aps .dtab .hd{display:none}
+  #v-aps .dtab .dr{grid-template-columns:28px minmax(0,1fr) auto; grid-template-areas:"ic nm tr" "ic sg sg" "ic ex ex"; row-gap:4px; padding:10px var(--s2); align-items:center}
+  #v-aps .dtab .dr:first-of-type{border-top:0}
+  #v-aps .dtab .nm{display:contents} #v-aps .dtab .nm .ic{grid-area:ic; align-self:start} #v-aps .dtab .nm .nmt{grid-area:nm; display:flex; gap:var(--s2); align-items:center; min-width:0}
+  #v-aps .dtab .btag{display:none} #v-aps .dtab .nmt .btag{display:inline-flex}
+  #v-aps .dtab .rt{grid-area:tr; gap:var(--s2)} #v-aps .dtab .rt span{min-width:0}
+  #v-aps .dtab .sg{grid-area:sg; grid-template-columns:minmax(0,1fr) 58px 62px}  #v-aps .dtab .sg .w{display:flex}
+  #v-aps .dtab .ex{grid-area:ex; display:flex; gap:var(--s2); color:var(--t2); font-size:var(--fs-cap)}
+  #v-aps .dtab .lk{display:none}
+}
+@media (min-width:761px){ #v-aps .dtab .nmt{display:contents} #v-aps .dtab .nmt .btag,#v-aps .dtab .ex{display:none} }
+
+/* Wi-Fi: the access points that share their devices, each one's radios with the devices on each */
+#v-aps .apr{display:grid; gap:var(--s2); border-top:1px solid var(--hair); padding-top:var(--s3); min-width:0}
+#v-aps .apr > .k{display:flex; justify-content:space-between; align-items:baseline; gap:var(--s3); line-height:18px; min-width:0}
+#v-aps .apr > .k b{font-weight:600}
+#v-aps .apr .note{white-space:nowrap}
+#v-aps .apr > .nets{margin:0; font-size:12px; line-height:16px; color:var(--t2); overflow-wrap:anywhere}
+#v-aps .busy{display:grid; grid-template-columns:minmax(0,1fr) auto; gap:var(--s3); align-items:center; border-radius:6px}
+#v-aps .busy .bar{height:6px; border-radius:999px; background:var(--track)}
+#v-aps .busy .bar b{display:block; height:100%; border-radius:999px}
+#v-aps .busy .bk{font-size:var(--fs-cap, 12px); line-height:16px; color:var(--t2); white-space:nowrap; font-variant-numeric:tabular-nums}
+
+
+/* page */
+#v-aps .fw{gap:var(--s4)}
+#v-aps .itx{display:flex; align-items:flex-start; min-width:0}
+#v-aps .itx > .gl{display:inline-flex; flex:none; margin:2px 6px 0 0}
+#v-aps .itx > span:not(.gl){min-width:0}
+#v-aps .si,#addDlg .si{width:14px; height:14px; display:block; flex:none}
+#v-aps .sr,#addDlg .sr{position:absolute; width:1px; height:1px; overflow:hidden; clip-path:inset(50%); white-space:nowrap}
+#v-aps .bad,#v-aps .bad .itx{color:var(--red-t)}
+#v-aps .t3{color:var(--t3)}
+#v-aps .amb{color:var(--yellow-t)}
+#v-aps small{font-size:var(--fs-cap); line-height:16px; color:var(--t3)}
+#v-aps .linkb{border:0; background:none; padding:0; font:inherit; color:var(--blue); cursor:pointer; text-align:left; text-decoration:none}
+#v-aps .linkb:hover{text-decoration:underline; text-underline-offset:3px}
+#v-aps .linkb:focus-visible{outline:2px solid var(--blue); outline-offset:2px; border-radius:4px}
+#v-aps .sq{width:32px; height:32px; border-radius:8px; background:var(--inset); display:grid; place-items:center; color:var(--t2); flex:none}
+#v-aps svg.li{fill:none; stroke:currentColor; stroke-width:1.7; stroke-linecap:round; stroke-linejoin:round}
+#v-aps svg.brand{stroke:none}
+#v-aps .n{font-variant-numeric:tabular-nums}
+
+/* ---------- list ---------- */
+#v-aps .th .hx{display:inline-flex; color:var(--t2); text-decoration:none; font-size:var(--fs-cap); line-height:18px; padding-top:1px; margin-left:var(--s1)}
+#v-aps .th a.hx:hover span:last-child{text-decoration:underline; text-underline-offset:3px}
+#v-aps .th a.hx.bad{color:var(--red-t); font-weight:500}
+#v-aps .th a.hx:focus-visible{outline:2px solid var(--blue); outline-offset:2px; border-radius:4px}
+/* quiet lines above the table: a box lookout found, a channel clash */
+#v-aps .sugg{margin:0; color:var(--t2); line-height:20px; text-wrap:pretty}
+#v-aps .sugg b{font-weight:500; color:var(--t1)}
+#v-aps .chl{display:grid; grid-template-columns:64px minmax(0,1fr); column-gap:var(--s3); row-gap:4px; padding:12px 0 0; border-top:1px solid var(--hair); line-height:20px}
+#v-aps .chl .bd{font-size:var(--fs-cap); color:var(--t2); font-weight:500; line-height:20px}
+/* the boxes on a band: a dot before each, the first one on every line clipped (no line starts or ends with "·") */
+#v-aps .chl .cmw{overflow:hidden; min-width:0}
+#v-aps .chl .cmap{display:flex; flex-wrap:wrap; margin-left:-14px; color:var(--t2)}
+#v-aps .chl .cm{display:inline-flex; align-items:baseline; gap:4px; white-space:nowrap}
+#v-aps .chl .cm::before{content:"·"; display:inline-block; width:14px; margin-right:-4px; text-align:center; color:var(--t3)}
+#v-aps .chl .cm b{font-weight:500; color:var(--t1); font-variant-numeric:tabular-nums}
+#v-aps .chl .cm .gl{align-self:center; margin-right:1px}
+#v-aps .chl .cm small{font-size:var(--fs-cap)}
+#v-aps .chl p{grid-column:2; margin:0; color:var(--t2); font-size:var(--fs-cap); line-height:18px; text-wrap:pretty}
+
+#v-aps .apt{display:grid; grid-template-columns:minmax(220px,2fr) minmax(120px,1fr) minmax(130px,1fr) auto 16px; column-gap:var(--s5)}
+#v-aps .apt > *{display:grid; grid-template-columns:subgrid; grid-column:1 / -1; align-items:center}
+#v-aps .apt .hd{font-size:var(--fs-micro); line-height:14px; color:var(--t3); padding-bottom:var(--s2)}
+#v-aps .apt .row{position:relative; padding:12px var(--s2); margin:0 calc(var(--s2) * -1); border-top:1px solid var(--hair); min-width:0; min-height:64px; box-sizing:border-box}
+#v-aps .apt .row:hover{background:var(--inset); border-radius:var(--r-ctl); border-top-color:transparent}
+#v-aps .apt .row:hover + .row{border-top-color:transparent}
+/* a box plugged into the one above it: one step in per level (the row's own padding, so the subgrid's columns stay put) */
+/* a link to another box's page (the box a port leads to, the one this box is plugged into) */
+#v-aps .plk{color:var(--blue); font-weight:500; text-decoration:none; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; outline:0; border-radius:4px; padding:1px 4px; margin:-1px -4px}
+#v-aps .plk:hover{text-decoration:underline}
+#v-aps .plk:focus-visible{box-shadow:inset 0 0 0 2px var(--blue)}
+#v-aps .apt .row.sub2{padding-left:calc(var(--s2) + 24px)}
+#v-aps .apt .row.sub3{padding-left:calc(var(--s2) + 48px)}
+#v-aps .apt .row:focus-within:has(.nl:focus-visible){outline:2px solid var(--blue); outline-offset:-2px; border-radius:var(--r-ctl)}
+#v-aps .apt .nl{color:var(--t1); text-decoration:none; font-weight:500; line-height:20px; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; outline:0}
+#v-aps .apt .nl::after{content:""; position:absolute; inset:0; border-radius:var(--r-ctl)}
+#v-aps .apt .ac{position:relative; z-index:1; justify-self:end}
+#v-aps .apt .ac .btn2{white-space:nowrap}
+#v-aps .apt .c{display:grid; gap:2px; min-width:0; align-content:center; line-height:20px}
+#v-aps .apt .nmc{display:flex; align-items:center; gap:var(--s3); min-width:0}
+#v-aps .apt .apn{display:grid; gap:2px; min-width:0}
+#v-aps .apt .mdl{overflow:hidden; text-overflow:ellipsis; white-space:nowrap}
+#v-aps .apt .stl{font-size:var(--fs-cap); line-height:16px; color:var(--t2)}
+#v-aps .apt .stl .gl{margin-top:1px}
+#v-aps .apt .stl.bad{color:var(--red-t); font-weight:500}
+#v-aps .apt .dvn{white-space:nowrap; overflow:hidden; text-overflow:ellipsis}
+#v-aps .apt .dvn b{font-weight:500}
+#v-aps .apt .dvn small{font-size:var(--fs-cap); color:var(--t2)}
+#v-aps .apt .ml{display:none}
+#v-aps .apt .chv{display:flex; align-items:center; gap:6px; white-space:nowrap}
+#v-aps .apt .cn1{display:inline-flex; align-items:center; gap:4px}
+#v-aps .apt .chv .cs{color:var(--t3)}
+#v-aps .apt .chv small{color:var(--t3); font-size:var(--fs-cap)}
+#v-aps .apt .bz{color:var(--yellow-t)}
+#v-aps .apt .pbz{display:none}
+#v-aps .apt .chev{width:16px; height:16px; color:var(--t3); justify-self:end}
+#v-aps .apt .dvn .wp{display:none}
+#v-aps .more6{display:none; justify-self:start}
+
+/* empty: one sentence, the box lookout found, the button */
+#v-aps .emp{gap:var(--s3)}
+#v-aps .emp > p{max-width:620px; margin:0}
+#v-aps .emp .lead{color:var(--t2); line-height:20px; text-wrap:pretty}
+#v-aps .emp .btn2{margin-top:var(--s1)}
+
+/* ---------- detail ---------- */
+#v-aps .back{border:0; background:none; font:inherit; cursor:pointer; padding:0 6px 0 0; display:inline-flex; align-items:center; gap:4px; min-height:32px; color:var(--t2); text-decoration:none; justify-self:start; border-radius:6px; padding-right:6px}
+#v-aps .back:hover{color:var(--t1)}
+#v-aps .back:focus-visible{outline:2px solid var(--blue); outline-offset:2px}
+#v-aps .back svg{width:16px; height:16px}
+#v-aps .dh{gap:var(--s3)}
+#v-aps .dht{display:flex; align-items:flex-start; gap:var(--s3); min-width:0}
+#v-aps .dht .sq{width:40px; height:40px}
+#v-aps .dht .tt{display:grid; gap:4px; min-width:0; flex:1; padding-top:1px}
+#v-aps .dht h1{margin:0; font-size:20px; line-height:26px; font-weight:600; letter-spacing:-.01em; overflow-wrap:anywhere; text-wrap:balance}
+#v-aps .dht .acts{display:flex; gap:var(--s2); align-items:center; flex:none}
+#v-aps .icbtn.more{border-radius:8px}
+#v-aps .icbtn.more svg{width:16px; height:16px; fill:currentColor}
+/* "a · b · c" lines that never end or start a line with a dot: the dot rides before each item and the first one on
+   every line is clipped by the wrapper */
+#v-aps .dlw{overflow:hidden; min-width:0}
+#v-aps .dl{display:flex; flex-wrap:wrap; margin-left:-14px; color:var(--t2); font-size:var(--fs-cap); line-height:18px}
+#v-aps .dl > span{white-space:nowrap}
+#v-aps .dl > span::before{content:"·"; display:inline-block; width:14px; text-align:center; color:var(--t3)}
+#v-aps .dlw + .dlw .dl{color:var(--t3)}
+#v-aps .dl > .amb{color:var(--yellow-t)}
+#v-aps .xl{margin:0; font-size:var(--fs-cap); line-height:18px; color:var(--t2)}
+#v-aps .dh > .xl{padding-left:52px}
+#v-aps .xl .gl{margin-top:2px}
+/* the state strip: one sentence, one action */
+#v-aps .state{display:flex; align-items:center; gap:var(--s3); padding:10px 10px 10px var(--s3); border-radius:8px; background:color-mix(in srgb, var(--slow) 9%, var(--tile)); line-height:20px}
+#v-aps .state.drop{background:color-mix(in srgb, var(--drop) 9%, var(--tile))}
+#v-aps .state.off{background:var(--inset); box-shadow:inset 0 0 0 1px var(--hair)}
+#v-aps .state .stt{flex:1; min-width:0; text-wrap:pretty}
+#v-aps .state .gl{margin-top:3px}
+#v-aps .state .btn2{flex:none; white-space:nowrap}
+#v-aps .fresh{margin:0; color:var(--t2); line-height:20px}
+
+#v-aps .dgrid{display:grid; grid-template-columns:minmax(0,1fr) 380px; gap:var(--s4); align-items:start}
+#v-aps .dmain,#v-aps .dside{display:grid; gap:var(--s4); align-content:start; min-width:0}
+
+/* radios: the Wi-Fi page's lines, two side by side */
+#v-aps .rg{display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); gap:var(--s4) var(--s6)}
+#v-aps .rg .apr{border-top:0; padding-top:0; align-content:start}
+#v-aps .rg.one{grid-template-columns:minmax(0,1fr)}   /* one radio: its bar runs the card's width */
+#v-aps .rg .apr > .k{flex-wrap:wrap}
+
+/* devices: the Wi-Fi page's rows, weakest first, Here since in minutes */
+#v-aps .dtab{grid-template-columns:minmax(140px,1.5fr) 60px minmax(140px,1.3fr) 76px max-content minmax(100px,.8fr); column-gap:var(--s4)}   /* (Here since: "Yesterday, 10:37 pm" fits) */
+#v-aps .dtab .since{color:var(--t2); white-space:nowrap; font-variant-numeric:tabular-nums}
+#v-aps .dtab .dr.old .nm b,#v-aps .dtab .dr.old .n{color:var(--t2)}
+#v-aps .th .chip{height:28px; padding:0 10px; margin-left:var(--s1); font-size:var(--fs-cap); border:0; cursor:pointer; box-shadow:inset 0 0 0 1px var(--hair-2)}
+#v-aps .th .chip.on{color:var(--t1)}
+#v-aps .emp2{display:grid; gap:var(--s3)}
+#v-aps .emp2 p{margin:0; color:var(--t2); line-height:20px}
+/* where a dead box's devices went */
+#v-aps .wl{list-style:none; margin:0; padding:0; display:grid}
+#v-aps .wl > li{display:grid; grid-template-columns:28px minmax(0,1fr) auto; align-items:center; column-gap:var(--s3); min-height:44px; border-top:1px solid var(--hair)}
+#v-aps .wl > li:first-child{border-top:0}
+#v-aps .wl .ic{width:28px; height:28px; border-radius:8px; background:var(--inset); display:grid; place-items:center; color:var(--t2)}
+#v-aps .wl b{font-weight:500; overflow:hidden; text-overflow:ellipsis; white-space:nowrap}
+#v-aps .wl > li > span:last-child{color:var(--t2); white-space:nowrap}
+
+/* wired ports */
+#v-aps .ports{display:grid; grid-template-columns:minmax(80px,.7fr) 104px minmax(0,2fr) minmax(96px,.6fr); column-gap:var(--s5)}
+#v-aps .ports > *{display:grid; grid-template-columns:subgrid; grid-column:1 / -1; align-items:center; min-height:44px; border-top:1px solid var(--hair)}
+#v-aps .ports .hd{min-height:0; border-top:0; font-size:var(--fs-micro); line-height:14px; color:var(--t3); padding-bottom:var(--s2)}
+#v-aps .ports .rt{text-align:right; font-variant-numeric:tabular-nums; white-space:nowrap}
+#v-aps .ports .pon{display:flex; align-items:center; gap:var(--s2); min-width:0; overflow:hidden; white-space:nowrap}
+#v-aps .ports .pn{min-width:0; overflow:hidden; text-overflow:ellipsis; white-space:nowrap}
+#v-aps .ports .pon .ic{width:24px; height:24px; border-radius:6px; background:var(--inset); display:grid; place-items:center; color:var(--t2); flex:none}
+#v-aps .ports .pon b{font-weight:500; overflow:hidden; text-overflow:ellipsis}
+#v-aps .ports .poff{color:var(--t3)}
+#v-aps .ports .ml{display:none}
+
+/* connection */
+#v-aps .kv .v{white-space:normal; text-align:right}
+#v-aps .cacts{display:flex; flex-wrap:wrap; gap:var(--s2)}
+#v-aps .hint{margin:0; color:var(--t2); line-height:20px; text-wrap:pretty}
+
+/* moves today: the devices that move, sentence first; the counts sit small in the heading */
+#v-aps .mm{list-style:none; margin:0; padding:0; display:grid}
+#v-aps .mm > li{display:grid; grid-template-columns:20px minmax(0,1fr) auto; column-gap:var(--s2); row-gap:4px; padding:10px 0; border-top:1px solid var(--hair); line-height:18px}
+#v-aps .mm > li:first-child{border-top:0; padding-top:0}
+#v-aps .mm > li > .ic{grid-row:1 / span 3; margin-top:1px; color:var(--t2)}
+#v-aps .mm b{font-weight:500}
+#v-aps .mm .cnt{color:var(--t2); font-size:var(--fs-cap); white-space:nowrap}
+#v-aps .mm small{grid-column:2 / -1; color:var(--t2)}
+#v-aps .mm .sh{grid-column:2 / -1; display:grid; gap:4px; font-size:var(--fs-cap); line-height:16px; color:var(--t2); padding-left:10px; border-left:2px solid var(--hair)}
+#v-aps .mm .sh .n{color:var(--t1)}
+
+/* activity */
+#v-aps .act{list-style:none; margin:0; padding:0; display:grid}
+#v-aps .act > li{display:grid; grid-template-columns:48px minmax(0,1fr); column-gap:var(--s3); padding:9px 0; border-top:1px solid var(--hair); line-height:18px}
+#v-aps .act > li:first-child{border-top:0; padding-top:0}
+#v-aps .act time{color:var(--t3); font-size:var(--fs-cap); font-variant-numeric:tabular-nums; white-space:nowrap}
+#v-aps .act .day{display:block; grid-column:1 / -1; font-size:var(--fs-cap); line-height:16px; color:var(--t2); font-weight:500; padding:12px 0 4px; border-top:1px solid var(--hair)}
+#v-aps .act > li.day:first-child{padding-top:0; border-top:0}
+#v-aps .act .day + li{border-top:0}
+
+
+/* ---------- dialogs ---------- */
+#addDlg,#renDlg{--ok:var(--green); --slow:var(--yellow); --drop:var(--red); --off:#A1A1AA}
+:root[data-theme="dark"] #addDlg,:root[data-theme="dark"] #renDlg{--off:#525252}
+#addDlg{width:min(560px, calc(100vw - 32px))}
+#renDlg{width:min(440px, calc(100vw - 32px))}
+#addDlg .dlgc,#renDlg .dlgc{gap:12px; font-size:13px; line-height:20px}
+#addDlg .dth{display:flex; align-items:baseline; justify-content:space-between; gap:12px}
+#addDlg h2,#renDlg h2{margin:0; font-size:15px; line-height:20px; font-weight:600; overflow-wrap:anywhere}
+#addDlg .dth .stp{color:var(--t3); font-size:12px; white-space:nowrap}
+#addDlg p,#renDlg p{margin:0; color:var(--t2); text-wrap:pretty}
+#addDlg .grp{font-size:12px; line-height:16px; font-weight:500; color:var(--t2); margin-top:4px}
+#addDlg .grp.row2{display:flex; justify-content:space-between; align-items:baseline; gap:12px; flex-wrap:wrap}
+#addDlg .grp .linkb{font-weight:400; min-height:0}
+#addDlg .opts{display:grid; border-bottom:1px solid var(--line)}
+#addDlg .opts.scroll{max-height:236px; overflow:auto}
+#addDlg .opt{display:grid; grid-template-columns:20px minmax(0,1fr); column-gap:10px; row-gap:4px; padding:12px 8px; margin:0 -8px; border-top:1px solid var(--line); cursor:pointer; border-radius:0}
+#addDlg .opts.scroll .opt{margin:0}
+#addDlg .opt:hover{background:var(--soft); border-radius:8px; border-top-color:transparent}
+#addDlg .opt:hover + .opt{border-top-color:transparent}
+#addDlg .opt.dis{cursor:default}
+#addDlg .opt.dis:hover{background:none; border-top-color:var(--line); border-radius:0}
+#addDlg .opt.dis b{color:var(--t3)}
+/* radio buttons drawn by hand: the browser's own turn into solid grey discs in dark mode */
+#addDlg .opt input{appearance:none; -webkit-appearance:none; margin:2px 0 0; width:16px; height:16px; border-radius:50%; border:1.5px solid var(--line-2); background:var(--card); display:grid; place-items:center; cursor:pointer}
+#addDlg .opt input:checked{border-color:var(--blue); background:var(--blue)}
+#addDlg .opt input:checked::after{content:""; width:6px; height:6px; border-radius:50%; background:#fff}
+#addDlg .opt input:disabled{opacity:.5; cursor:default}
+#addDlg .opt input:focus-visible{outline:2px solid var(--blue); outline-offset:2px}
+#addDlg .opt .ot{display:flex; align-items:flex-start; gap:10px; min-width:0}
+#addDlg .opt .ot .sq{width:28px; height:28px; border-radius:8px; background:var(--soft); display:grid; place-items:center; color:var(--t2); flex:none; margin-top:-4px}
+#addDlg .opt .ot > span:last-child{display:grid; gap:4px; min-width:0}
+#addDlg .opt b{font-weight:500; color:var(--t1)}
+#addDlg .opt small{display:block; color:var(--t2); font-size:12px; line-height:16px}
+#addDlg .opt .now{color:var(--t3); font-weight:400}
+#addDlg svg.li{fill:none; stroke:currentColor; stroke-width:1.7; stroke-linecap:round; stroke-linejoin:round}
+#addDlg .fl,#renDlg .fl{display:grid; gap:6px; min-width:0}
+#addDlg .fl > span,#renDlg .fl > span{color:var(--t2); font-size:12px; line-height:16px; font-weight:500}
+#addDlg .field,#renDlg .field{height:32px; padding:0 10px; font:inherit; width:100%; box-sizing:border-box}
+#addDlg .field[aria-invalid="true"]{border-color:var(--red); box-shadow:0 0 0 1px var(--red)}
+#addDlg .fl .ferr{color:var(--red-t); font-size:12px; line-height:16px; font-weight:400}
+#addDlg .apcmd{display:grid; grid-template-columns:minmax(0,1fr) auto; gap:8px; align-items:start}
+#addDlg pre{margin:0; padding:7px 12px; border-radius:8px; background:var(--soft); box-shadow:inset 0 0 0 1px var(--line); font:12px/18px ui-monospace,SFMono-Regular,Menlo,monospace; color:var(--t1); white-space:pre-wrap; overflow-wrap:anywhere; user-select:all}
+#addDlg pre:not(.code){max-height:9.5lh; overflow:auto}
+#addDlg pre.code{font-size:15px; line-height:18px; letter-spacing:.04em}
+#addDlg .resrow{display:flex; align-items:center; gap:12px; flex-wrap:wrap}
+#addDlg .resrow .res{flex:1 1 240px}
+#addDlg .res{color:var(--t1); line-height:20px; min-height:20px}
+#addDlg .itx{display:flex; align-items:flex-start}
+#addDlg .itx > .gl{display:inline-flex; flex:none; margin:3px 8px 0 0}
+#addDlg .dlgb,#renDlg .dlgb{display:flex; gap:8px; align-items:center; flex-wrap:wrap; margin-top:4px}
+#addDlg .dlgb .grow,#renDlg .dlgb .grow{flex:1}
+#addDlg .btn,#renDlg .btn{height:32px; padding:0 14px; min-width:0; text-decoration:none; display:inline-flex; align-items:center; white-space:nowrap}
+#addDlg .linkb{text-decoration:none; border:0; background:none; padding:0; font:inherit; color:var(--blue); cursor:pointer; justify-self:start}
+#addDlg .linkb:hover{text-decoration:underline; text-underline-offset:3px}
+#addDlg .spin{width:14px; height:14px; border-radius:50%; border:2px solid var(--line-2); border-top-color:var(--t2); animation:sp .9s linear infinite; display:block; box-sizing:border-box}
+@keyframes sp{to{transform:rotate(360deg)}}
+@media (prefers-reduced-motion:reduce){ #addDlg .spin{animation:none} }
+#addDlg .k2{color:var(--t3); font-size:12px; line-height:16px}
+#addDlg .btn.pri[aria-disabled="true"],#addDlg .btn:disabled{opacity:.64; pointer-events:none}
+
+/* the rail: Access points sits between Wi-Fi and Devices */
+.rail button[data-view=aps] svg{stroke-width:1.5}
+
+/* ---------- narrower ---------- */
+@media (max-width:1100px){
+  /* one column: the cards in reading order (devices, radios, ports, then the side's), and on a broken box only its
+     Connection card first: the fix, then its devices, with Activity after them */
+  #v-aps .dgrid{grid-template-columns:minmax(0,1fr)}
+  #v-aps .dmain,#v-aps .dside{display:contents}
+  #v-aps .dgrid.brk .cconn{order:-1}
+}
+@media (min-width:761px) and (max-width:900px){
+  /* tablets: the device table drops link speed and Here since (both are on the device's page) */
+  #v-aps .dtab{grid-template-columns:minmax(140px,1.5fr) 60px minmax(140px,1.3fr) minmax(100px,.8fr)}
+  #v-aps .dtab .lk,#v-aps .dtab .since,#v-aps .dtab .hd > span:nth-child(4),#v-aps .dtab .hd > span:nth-child(5){display:none}
+}
+@media (max-width:760px){
+  #v-aps .dtab{grid-template-columns:28px minmax(0,1fr) auto}
+  /* list: two lines per box (name; devices), one more for anything wrong, with its action */
+  #v-aps .apt{display:block}
+  #v-aps .apt .hd{display:none}
+  #v-aps .apt .row{display:grid; grid-template-columns:32px minmax(0,1fr) 16px; grid-template-areas:"ic nm ch" "ic dv ch" ". st ." ". bz ." ". ac ."; column-gap:var(--s3); row-gap:2px; padding:12px var(--s2); min-height:0}
+  #v-aps .apt .row:first-of-type{border-top:0}
+  #v-aps .apt .row.sub2{padding-left:calc(var(--s2) + 16px)} #v-aps .apt .row.sub3{padding-left:calc(var(--s2) + 32px)}
+  #v-aps .apt .nmc,#v-aps .apt .apn{display:contents}
+  #v-aps .apt .nmc .sq{grid-area:ic; align-self:center}
+  #v-aps .apt .row.att .nmc .sq{align-self:start}
+  #v-aps .apt .nl{grid-area:nm; white-space:normal; overflow-wrap:anywhere; display:-webkit-box; -webkit-box-orient:vertical; -webkit-line-clamp:2}
+  #v-aps .apt .row.nrd .dv{display:none}   /* the exception line says why there are no devices */
+  #v-aps .apt .row.nrd{grid-template-areas:"ic nm ch" "ic st ch" ". bz ." ". ac ."}
+  #v-aps .apt .row.nrd .stl{margin-top:2px}
+  #v-aps .apt .dvn .wd{display:none} #v-aps .apt .dvn .wp{display:inline}
+  #v-aps .dtab .dr:nth-of-type(n+7){display:none}
+  #v-aps .all .dtab .dr{display:grid}
+  #v-aps .more6{display:block; min-height:36px}
+  #v-aps .apt .mdl{display:none}
+  #v-aps .apt .stl{grid-area:st; margin-top:4px; font-size:var(--fs-body); line-height:20px}
+  #v-aps .apt .stl .gl{margin-top:3px}
+  #v-aps .apt .chev{grid-area:ch; align-self:center}
+  #v-aps .apt .row.att .chev{grid-row:1 / span 2}
+  #v-aps .apt .dv{grid-area:dv; color:var(--t2); font-size:var(--fs-cap); line-height:18px}
+  #v-aps .apt .dvn b{font-weight:400; color:var(--t2)}
+  #v-aps .apt .ml{display:inline}
+  #v-aps .apt .ch{display:none}
+  #v-aps .apt .pbz{display:block; grid-area:bz; margin-top:4px; font-size:var(--fs-cap); line-height:18px; color:var(--t2)}
+  #v-aps .apt .ac{grid-area:ac; justify-self:start; margin-top:6px}
+  #v-aps .apt .row.att .ac{margin-left:20px}   /* under the sentence, not under its glyph */
+  #v-aps .apt .ac:empty{display:none}
+  #v-aps .apt .ac .btn2{height:20px; min-height:0; padding:0; background:none; box-shadow:none; color:var(--blue); font-weight:500; line-height:20px; position:relative}
+  #v-aps .apt .ac .btn2::before{content:""; position:absolute; inset:-8px -8px}   /* a 36px target around the 20px line */
+  /* text links: a 36px tap target around the 18-20px line */
+  #v-aps .linkb,#v-aps a.hx{position:relative}
+  #v-aps .linkb::before,#v-aps a.hx::before{content:""; position:absolute; inset:-9px -6px}
+  #v-aps .chl{grid-template-columns:minmax(0,1fr)}
+  #v-aps .chl p{grid-column:1}
+
+  #v-aps .dht .acts .dk{display:none}
+  #v-aps .dh > .xl{padding-left:0}
+  #v-aps .state{flex-wrap:wrap; padding:10px var(--s3)}
+  #v-aps .state .stt{flex:1 1 100%}
+  #v-aps .state .btn2{margin-left:20px}
+  #v-aps .rg{grid-template-columns:minmax(0,1fr)}
+  #v-aps .dtab .since{display:none}
+  #v-aps .ports{display:block}
+  #v-aps .ports .hd{display:none}
+  #v-aps .ports > .pr{display:grid; grid-template-columns:minmax(0,1fr) auto; grid-template-areas:"p r" "o o"; row-gap:4px; padding:10px 0; min-height:0}
+  #v-aps .ports .pn{grid-area:p} #v-aps .ports .rt{grid-area:r} #v-aps .ports .pon,#v-aps .ports .poff{grid-area:o}
+  #v-aps .ports .psp{display:none}
+  #v-aps .ports .ml{display:inline}
+  #v-aps .btn2,#v-aps .icbtn.more{height:36px}
+  #v-aps .icbtn.more{width:36px}
+  #v-aps .th .chip{height:32px}
+  #addDlg .btn,#renDlg .btn{height:36px}
+  #addDlg .field,#renDlg .field{height:36px; font-size:16px}
+}
+@media (min-width:761px){ #v-aps .dtab .ex .sn{display:none} }
+@media (max-width:600px){
+  [data-redesign] .rail button[data-view=aps]{display:none}
+  [data-redesign] .rail.open button[data-view=aps]{display:flex; order:-1; flex:1 1 20%; height:60px}
+  /* the bottom bar: a long page name wraps onto two lines instead of touching the edge; every tab's icon starts at
+     the same height so the wrapped one doesn't sit higher */
+  [data-redesign] .rail > button{justify-content:flex-start; padding-top:5px; box-sizing:border-box}
+  [data-redesign] .rail .more{gap:2px}
+  [data-redesign] .rail .more span{white-space:normal; text-align:center; line-height:11px; padding:0 4px; text-overflow:clip}
+  /* Add, Rename and Change address all rise from the bottom on phones */
+  #addDlg,#renDlg{margin-top:auto; margin-bottom:0; width:100vw; max-width:100vw; max-height:92dvh}
+  #addDlg .dlgc,#renDlg .dlgc{border-radius:12px 12px 0 0; padding-bottom:calc(20px + env(safe-area-inset-bottom,0px)); max-height:92dvh; overflow:auto; box-sizing:border-box}
+}
+
+/* long names wrap in card headings instead of running out of the card */
+#v-aps .th h2{white-space:normal; overflow-wrap:anywhere; min-width:0}
+#addDlg h2:focus,#renDlg h2:focus{outline:none}
+#v-aps .th .hx .hxm{color:var(--t2); font-weight:400}
+/* the page is one column below 1100px, so the signal cell keeps its "Weak" word (the Wi-Fi page drops it there) */
+@media (min-width:761px) and (max-width:1100px){
+  #v-aps .dtab .sg{grid-template-columns:minmax(0,1fr) 58px 62px} #v-aps .dtab .sg .w{display:flex}
+}
+
+/* the ⋯ menu (insights.js draws it in the body): Rename only on phones (the button shows on wider screens); Remove in red */
+.nv.menu[data-kind="ap"] button.ph{display:none}
+@media (max-width:760px){ .nv.menu[data-kind="ap"] button.ph{display:flex} }
+.nv.menu[data-kind="ap"] button.dng{color:var(--red-t)}
+/* the Connection card's one suggestion, where lookout fits on the box */
+#v-aps .sugg2{margin:0; color:var(--t2); font-size:var(--fs-cap); line-height:18px; text-wrap:pretty}
+#v-aps .nw{white-space:nowrap}
+#v-aps .mono{font-family:ui-monospace,SFMono-Regular,Menlo,monospace}
+#addDlg .mono{font-family:ui-monospace,SFMono-Regular,Menlo,monospace; font-size:12px}
+#addDlg .nw{white-space:nowrap}
+#addDlg .si,#renDlg .si{width:14px; height:14px; display:block; flex:none}
+#addDlg .sr{position:absolute; width:1px; height:1px; overflow:hidden; clip-path:inset(50%); white-space:nowrap}
+#addDlg .gl{display:inline-flex}
+#renDlg .field[aria-invalid="true"]{border-color:var(--red); box-shadow:0 0 0 1px var(--red)}
+#renDlg .ferr{color:var(--red-t); font-size:12px; line-height:16px}
+#v-aps .mmn{font-weight:500; color:var(--t1)}
+#v-aps .mmn:hover{color:var(--blue)}
+
+/* Wi-Fi page: each group's heading opens that box's page; its counts sit beside it */
+[data-redesign] #v-radios .apl{color:inherit; text-decoration:none}
+[data-redesign] #v-radios .apl:hover{color:var(--blue); text-decoration:underline; text-underline-offset:3px}
+[data-redesign] #v-radios .apl:focus-visible{outline:2px solid var(--blue); outline-offset:2px; border-radius:4px}
+[data-redesign] #v-radios .dtab .grp .gn{font-weight:400; color:var(--t3); margin-left:8px}
+/* Wi-Fi coverage and Channels on a router with no Wi-Fi of its own: the link to Access points in the line */
+[data-redesign] :is(#v-wifi,#v-channels) .wait .sub a[data-apgo]{color:var(--blue); text-decoration:none}
+[data-redesign] :is(#v-wifi,#v-channels) .wait .sub a[data-apgo]:hover{text-decoration:underline; text-underline-offset:3px}
+/* Home: each access point's line opens its page */
+[data-redesign] #apList li[data-apgo]{cursor:pointer}
+[data-redesign] #apList li[data-apgo]:focus-visible{outline:2px solid var(--blue); outline-offset:2px; border-radius:var(--r-ctl)}
+/* Settings, on an access point: the pairing code and its button on one line */
+[data-redesign] .feedf{display:flex; gap:8px; align-items:center; flex-wrap:wrap; justify-content:flex-end}
+[data-redesign] .feedf .field{height:32px; width:min(260px, 100%); padding:0 10px; box-sizing:border-box; font:inherit}
+@media (max-width:760px){ [data-redesign] .feedf .field,[data-redesign] .feedf .btn2{height:36px} [data-redesign] .feedf .field{font-size:16px} }

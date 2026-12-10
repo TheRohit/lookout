@@ -376,6 +376,9 @@ local function sections_to_flat(secs)
       for _, k in ipairs({ "profile", "data_dir", "run_dir", "tick_active", "tick_idle", "home_cc", "router_id", "low_memory", "config_version" }) do if o[k] and o[k] ~= "" then f[k] = o[k] end end
       -- router or access point, when the detection gets it wrong (anything else: detect)
       if o.topology == "router" or o.topology == "ap" then f.topology = o.topology end
+      -- 'feeder': an access point that only shares its devices with its main router (feeder.lua:
+      -- no dashboard, no history); it is an access point whatever the detection says
+      if o.role == "feeder" then f.role = "feeder"; f.topology = "ap" end
       -- access point: the main router's address, when there is no default route to read it from
       if type(o.gateway) == "string" and o.gateway:match("^%d+%.%d+%.%d+%.%d+$") then f.gateway = o.gateway end
       -- access point: '0' stops it asking the LAN for its devices' addresses (analytics/sweep)

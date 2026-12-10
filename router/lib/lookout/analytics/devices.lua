@@ -5,9 +5,10 @@
 --   init(L)
 --   step(t, dt, st) -> devs, offline, apps, retryhist     (st: wifi_p:stations(), plan section 4 shape,
 --                     with the connected access points' stations merged in: apfeed.merge, s.node set)
--- A station of another access point (s.node): its rates come from this router's connection
--- counters (L.flowrate, else nlbwmon), not from the access point's byte counters, which arrive
--- every 10 to 60 s; its retries count only between two answers of the same association. One held
+-- A station of another access point (s.node): its rates come from that access point's byte
+-- counters (apfeed.lua: s.ap_down / s.ap_up, the average between its last two answers; rate source
+-- "ap"), else from this router's connection counters (L.flowrate, else nlbwmon), which miss what the
+-- hardware forwards on its own; its retries count only between two answers of the same association. One held
 -- by an access point that stopped answering (s.held) has no signal; when it goes, no "Disconnected"
 -- is logged (nobody knows it left).
 -- The device records are internal (normalize.lua turns them into schema v2 devices).
@@ -24,11 +25,13 @@ local DNS = require "lookout.analytics.dnsstate"
 local NZ = require "lookout.normalize"
 local C = require "lookout.analytics.cast"
 local LANS = require "lookout.lans"
+local LIVE = require "lookout.aplive"   -- live feed: why a device left (aplive.lua)
 local ring, r1, r2 = U.ring, U.r1, U.r2
 local now = sys.now
 local mdns, BB, ct, dns = MD.state, BX.BB, US.ct, DNS.dns
 
 local M = {}
+M.JOIN_QUIET_S = 120   -- a device first listed with no address that gets one this soon after joining: its join is logged
 local L, cfg, P, live, insq
 local DEVB = 900  -- per-device 15-min buckets, 96 per day
 local devacc
@@ -63,10 +66,12 @@ local function devices_step(t, dt, st)
     local quiet = s.node ~= nil and not ip and not (L.v6only and L.v6only[mac])
     local rsrc = "station"
     if s.node then
-      -- another access point's station: this router's connection counters, like a device behind a switch
+      -- another access point's station: its byte counters there, else this router's connection
+      -- counters, like a device behind a switch
       rsrc = nil
       local fr = key and L.flowrate and L.flowrate[key] or (L.nlbwrate and L.nlbwrate[mac])
-      if fr then down, up, rsrc = fr.down or 0, fr.up or 0, (L.flowrate and L.flowrate[key]) and "flows" or "nlbwmon" end
+      if s.ap_down and s.ap_up and not s.held then down, up, rsrc = s.ap_down, s.ap_up, "ap"
+      elseif fr then down, up, rsrc = fr.down or 0, fr.up or 0, (L.flowrate and L.flowrate[key]) and "flows" or "nlbwmon" end
       if p and dt > 0 then
         local dp, dr = math.max(0, (s.tx_packets or 0) - (p.tx_packets or 0)), math.max(0, (s.tx_retries or 0) - (p.tx_retries or 0))
         if dp + dr > 0 then
@@ -102,6 +107,9 @@ local function devices_step(t, dt, st)
 
     local pd = P.dev[mac] or { act = {}, sig = {}, first = math.floor(t) }
     if not quiet then P.dev[mac] = pd end
+    -- (the access point it was last on, kept with its history: after a restart, before that one
+    -- answers, the device is still listed from the neighbour table, normalize.lua other_devices)
+    if not quiet then pd.n = s.node end
     -- a router that reads every network it serves: the network it is on, kept with its history
     -- (hist.json) so the offline list still says which network it was on
     if L.lans then pd.seg = LANS.wifi_segment(L, not s.node and s.ifname or nil, mac) end
@@ -117,10 +125,13 @@ local function devices_step(t, dt, st)
       live.present[mac] = live.present[mac] or "quiet"
     elseif live.present[mac] ~= true then
       -- (an access point's first good answer, after a restart or after it was gone: its devices
-      -- were there already, they are not joining; nor is one that just got an address)
-      if not live.present[mac] and L.prev.st and not (s.node and not (live.nodeseen or {})[s.node]) then
+      -- were there already, they are not joining; nor is one that just got an address, unless it
+      -- joined just now: the access point's join comes before its DHCP request and neighbour entry)
+      local fresh_join = live.present[mac] == "quiet" and s.connected_s and s.connected_s <= M.JOIN_QUIET_S
+      if (not live.present[mac] or fresh_join) and L.prev.st and not (s.node and not (live.nodeseen or {})[s.node]) then
         local where = s.node and (" on " .. tostring(s.node_name or "an access point")) or ""
-        E.event(mac, "join", string.format("Connected to %s%s at %s dBm%s.", tostring(s.ssid or "Wi-Fi"), where, sig or "?", s.channel and (" on channel " .. math.floor(s.channel)) or ""))
+        -- (a device on an access point with no signal yet, a join the live feed saw before the next poll: none is written)
+        E.event(mac, "join", string.format("Connected to %s%s%s%s.", tostring(s.ssid or "Wi-Fi"), where, (sig or not s.node) and (" at " .. (sig or "?") .. " dBm") or "", s.channel and (" on channel " .. math.floor(s.channel)) or ""))
       end
       mdns.last = math.min(mdns.last, t - 880)  -- ask who it is in about 20 s
       live.present[mac] = true
@@ -178,7 +189,12 @@ local function devices_step(t, dt, st)
       live.present[mac] = nil
       local was = L.prev.st and L.prev.st[mac]
       if how == "quiet" then live.devspark[mac], live.retry[mac] = nil, nil
-      elseif not (was and (was.held or (was.node and not nodes_now[was.node]))) then E.event(mac, "leave", "Disconnected from Wi-Fi.") end
+      elseif not (was and (was.held or (was.node and not nodes_now[was.node]))) then
+        -- (live feed: why, when it said; on an access point, which one: its page lists its leaves)
+        local text = LIVE.leave_text(mac) or "Disconnected from Wi-Fi."
+        if was and was.node then text = text:gsub("^Disconnected from Wi%-Fi", function() return "Disconnected from Wi-Fi on " .. tostring(was.node_name or "an access point") end, 1) end
+        E.event(mac, "leave", text)
+      end
       BB.dirty = true
     end
   end

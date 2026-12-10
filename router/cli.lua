@@ -24,10 +24,21 @@
 --   lookout oneshot                take two samples and print the state document
 --   lookout update [check] [--json]   is a newer lookout out; `check` asks the download site now
 --   lookout version
+--   lookout feeder <code> [--force]  this access point shares its devices with the main router: the
+--                                  command the Access points page gives there pastes this (the code
+--                                  is the hash of the main router's token); role feeder, no dashboard.
+--                                  Refused on a box set up as a router or with access points of its
+--                                  own (it would lose its dashboard) unless --force
+--   lookout feeder off             stop sharing: the hash and the role go, lookout starts over (and
+--                                  says how to remove it, when it had no dashboard)
+--   lookout feeder                 whether it is paired, and who asked last
 -- Internal, for the init script and the tarball's start.sh:
 --   lookout _listen                one "addr:port" per line (uhttpd -p form) from server.listen
 --   lookout _get <section>.<opt>   one value from /etc/config/lookout or <base>/lookout.conf
 --   lookout _init-token            create the setup code if setup is not complete and none exists
+--   lookout _feed <since> [boot]   the feed's answer for the main router over SSH (one JSON line; the
+--                                  box's read-only user runs it from aplink.lua's report): what
+--                                  GET op=feed answers, without the token (SSH checked the key)
 --   lookout _handoff               JSON for luci-app-lookout's rpcd plugin (root): a one-time sign-in code
 --                                  for the dashboard (60 s), or the setup code while setup is not finished
 local HERE = (arg and arg[0] or ""):match("^(.*)/[^/]*$") or "."
@@ -501,6 +512,91 @@ end
 
 function CMD.version() say("lookout ", version()); return 0 end
 
+-- an access point that shares its devices with its main router (lib/lookout/feeder.lua)
+function CMD.feeder(a)
+  local FD = require "lookout.feeder"
+  local cfg = cfgload()
+  local path = FD.hash_path(cfg)
+  local x, force = a[1], a.force == true
+  if x == nil then
+    local h = FD.read_hash(path)
+    local seen = FD.seen(cfg.run_dir)
+    say("role: ", get("main", "role") == "feeder" and "feeder (no dashboard)" or "normal")
+    say("paired: ", h and "yes" or "no")
+    if type(seen) == "table" and seen.ip then say("last asked by ", tostring(seen.ip), " ", os.date("%Y-%m-%d %H:%M:%S", tonumber(seen.t) or 0)) end
+    return 0
+  end
+  if x == "off" then
+    local was = get("main", "role") == "feeder"
+    sys.remove(path)
+    local ok, why = set("main", "lookout", "role", nil)
+    if not ok then err("settings: ", tostring(why)); return 1 end
+    restart_service()
+    say("lookout: this access point no longer shares its devices")
+    if was then
+      -- (it had no dashboard: lookout now waits to be set up, which is rarely what is wanted here)
+      say("lookout is still installed here and now waits to be set up. To remove it from this access point:")
+      say("  wget -qO- ", require("lookout.feedc").INSTALL, " | sh -s -- --uninstall")
+    end
+    return 0
+  end
+  local code = tostring(x):lower()
+  if not FD.code_ok(code) then err("that is not a pairing code (64 hex digits from the main router's Access points page)"); return 2 end
+  local role = get("main", "role")
+  -- a lookout already set up as an access point keeps its own dashboard and also shares its devices
+  -- (the same as op=feed_pair there); any other becomes a feeder: no dashboard, nothing written to flash
+  local keep = role ~= "feeder" and cfg.topology == "ap" and setup_state() == "complete"
+  -- the wrong box: one set up as a router, one that reads access points of its own, or one with an
+  -- internet link of its own (not set up yet: the main router just installed) would lose its
+  -- dashboard and history. Nothing changes unless asked again with --force
+  local aps = #S.sections(settings(), "ap")
+  local wrong = not force and FD.wrong_box({ role = role, keep = keep, setup = setup_state(), aps = aps, seen = cfg.topology_seen })
+  if wrong == "wan" then
+    err("this box has an internet link of its own, so it looks like the main router. Pairing it would leave it without a dashboard, so nothing was changed.")
+  elseif wrong then
+    err("this box runs lookout as a router", aps > 0 and (" with " .. aps .. " access point" .. (aps == 1 and "" or "s") .. " of its own") or "",
+        ". Pairing it would turn its dashboard off and stop its history, so nothing was changed.")
+  end
+  if wrong then
+    err("Run the command on the access point instead. If this really is the access point, add --force at the end.")
+    return 1
+  end
+  local group = (settings().src == "uci" and user_exists(WEB_USER)) and WEB_USER or nil
+  local ok, why = FD.store(path, code, group)
+  if not ok then err("could not store the code: ", tostring(why)); return 1 end
+  if not keep then
+    ok, why = set("main", "lookout", "role", "feeder")
+    if not ok then err("settings: ", tostring(why)); return 1 end
+  end
+  if sys.exists("/etc/init.d/lookout") then sys.exec("/etc/init.d/lookout enable >/dev/null 2>&1") end
+  restart_service()
+  say("lookout: access point ready", keep and " (its own dashboard stays)" or "")
+  return 0
+end
+
+-- (run by the box's read-only SSH user, not root: reads only the settings and feed.json; writes
+-- only who asked, <run>/feed/ssh/seen.json, in the directory lookoutd made for that user)
+function CMD._feed(a)
+  local FD = require "lookout.feeder"
+  local json = sys.json
+  -- (the quick load: run_dir/config.json as lookoutd wrote it, not a profile detection per read)
+  local cfg = C.load({ base = BASE, quick = true })
+  local run = cfg.run_dir
+  local since = tonumber((a[1] or ""):match("^%d+$") or "") or 0
+  local boot = (a[2] or ""):match("^%x+$")
+  local age = sys.age(run .. "/feed.json")
+  local f = age and age >= -5 and age <= FD.FRESH_S and sys.loadjson(run .. "/feed.json", nil)
+  if type(f) ~= "table" or type(f.doc) ~= "table" then say('{"error":"collector"}'); return 1 end
+  local up = tonumber((sys.readf("/proc/uptime") or ""):match("^([%d%.]+)"))
+  local ip = (os.getenv("SSH_CLIENT") or ""):match("^(%d+%.%d+%.%d+%.%d+) ")
+  local dash = tonumber((a[3] or ""):match("^%d%d?%d?%d?%d?$") or "")
+  if ip and sys.stat(run .. FD.SSH_SEEN) then
+    sys.writef(run .. FD.SSH_SEEN .. "/seen.json", json.stringify({ ip = ip, t = os.time(), dash = dash and dash >= 1 and dash <= 65535 and dash or nil }))
+  end
+  say(json.stringify(FD.answer(f.doc, f.ring, since, boot, up)))
+  return 0
+end
+
 function CMD.status()
   local cfg = cfgload()
   local state = setup_state()
@@ -769,6 +865,7 @@ local function help()
   say("  oneshot                sample twice and print the state document")
   say("  update [check] [--json]   is a newer lookout out (check: ask now) and how to update")
   say("  version")
+  say("  feeder <code> | off    share this access point's devices with the main router (no dashboard here), or stop")
   return 0
 end
 CMD.help = help
@@ -793,6 +890,7 @@ local function parse(argv)
     elseif x == "--answers" or x == "--consent" or x == "--password-file" then a[(x:gsub("^%-+", ""):gsub("%-", "_"))] = argv[i + 1]; i = i + 1
     elseif x == "--old-rows-router" then a.old_rows_router = argv[i + 1]; i = i + 1
     elseif x == "--dry-run" then a.dry_run = true
+    elseif x == "--force" then a.force = true
     elseif x == "--level" then a.level = argv[i + 1]; i = i + 1
     elseif x == "-f" then a.f = true
     elseif x == "--url" or x == "--sha256" or x == "-n" then a[x:gsub("^%-+", "")] = argv[i + 1]; i = i + 1

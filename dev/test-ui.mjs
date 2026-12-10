@@ -4,7 +4,7 @@
 // schema 1 upgrade) plus its one insights loader. Each file runs in a node:vm context, as the plain
 // <script> it is in the page.
 //   node dev/test-ui.mjs          (dev/test.sh runs it when Node is installed)
-import { readFileSync } from "node:fs";
+import { readFileSync, readdirSync } from "node:fs";
 import vm from "node:vm";
 
 const ROOT = new URL("..", import.meta.url).pathname;
@@ -184,6 +184,12 @@ function callPage(routes) {
   ok("kit: sized glyph", K.si("ok", 14).includes('style="width:14px;height:14px"'));
 }
 
+/* ---------- every page script parses (a name declared twice stops the whole file) ---------- */
+for (const f of readdirSync(new URL("../router/www/", import.meta.url)).filter(f => f.endsWith(".js")).sort()) {
+  let err = ""; try { new vm.Script(read("router/www/" + f), { filename: f }); } catch (e) { err = e.message; }
+  check(`ui: ${f} parses`, err, "");
+}
+
 /* ---------- model.js: the golden state documents ---------- */
 {
   const M = page(["model.js"]).LOOKOUT_MODEL;
@@ -337,15 +343,91 @@ function callPage(routes) {
   // re-review N1: Fix opens Other lookouts when only router-mode lookouts are down
   const nn = (kind, state, ap_id) => ({ kind, state, ap_id: ap_id || null, self: false });
   check("ui: the banner's Fix goes where the ones down are listed", [M.apFix([nn("router", "down")]), M.apFix([nn("router", "down"), nn("ap", "down")]),
-    M.apFix([nn("router", "down", "5ea1ab07")]), M.apFix([nn("router", "down"), nn("ap", "ok")]), M.apFix([])], ["sPeers", "sAps", "sAps", "sPeers", "sAps"]);
+    M.apFix([nn("router", "down", "5ea1ab07")]), M.apFix([nn("router", "down"), nn("ap", "ok")]), M.apFix([])], ["sPeers", "aps", "aps", "sPeers", "aps"]);
+  // Round E: the Access points page (model.js parts: channel spans and clashes, what each box needs, the order, look-alikes, room)
+  check("model: a radio's span of 20 MHz channels: 2.4 GHz ±2 (±6 at 40 MHz), 5 GHz blocks from 36 and 149, 6 GHz from 1",
+    [M.apSpan("5", 36, 160), M.apSpan("5", 44, 80), M.apSpan("5", 149, 80), M.apSpan("5", 100, 20), M.apSpan("2.4", 6, 20), M.apSpan("2.4", 1, 40), M.apSpan("6", 37, 160)],
+    [[36, 64], [36, 48], [149, 161], [100, 100], [4, 8], [-5, 7], [33, 61]]);
+  {
+    const bx = [{ id: "self", name: "This router", radios: [{ band: "5", channel: 36, width_mhz: 160 }, { band: "2.4", channel: 11, width_mhz: 20 }] },
+      { id: "a", name: "Upstairs", radios: [{ band: "5", channel: 44, width_mhz: 80 }, { band: "2.4", channel: 6, width_mhz: 20 }] },
+      { id: "b", name: "Garage", radios: [{ band: "5", channel: 149, width_mhz: 80 }, { band: "2.4", channel: 8, width_mhz: 20 }] },
+      { id: "c", name: "Loft", radios: [{ band: "5", channel: 149, width_mhz: 80 }, { band: "2.4", channel: 1, width_mhz: 20 }] },
+      { id: "d", name: "Hall", radios: [{ band: "5", channel: 100, width_mhz: 20 }] }];
+    const cl = M.apClash(bx);
+    check("model: channel clashes: the same channel, overlapping 5 GHz spans, 2.4 GHz channels closer than 5 apart", cl.pairs.map(p => [p.band, p.a.id, p.b.id, p.same]),
+      [["5", "self", "a", false], ["2.4", "self", "b", false], ["2.4", "a", "b", false], ["5", "b", "c", true]]);
+    check("model: each box flagged only on the band that clashes; one alone on its channel never", [cl.flag.c, cl.flag.d], [{ "5": true }, undefined]);
+    check("model: a clash's fix names the wide one, and a channel no box uses (Hall has 100)", cl.pairs.map(p => M.apChanFix(p, bx)), [
+      "This router’s 160 MHz from channel 36 covers Upstairs on 44, so the two take turns on the air. Narrow This router to 80 MHz, or move Upstairs to channel 116.",
+      "This router on 11 and Garage on 8 overlap. Use only 1, 6 and 11 on 2.4 GHz.", "Upstairs on 6 and Garage on 8 overlap. Use only 1, 6 and 11 on 2.4 GHz.",
+      "Garage and Loft both use channel 149, so they take turns on the air. Move one of them to channel 116."]);
+    // one sentence per group: three boxes on one 2.4 GHz channel are one group; two separate clashes on 5 GHz are two
+    const b3 = [{ id: "s", name: "This router", radios: [{ band: "2.4", channel: 11 }, { band: "5", channel: 36, width_mhz: 80 }] }, { id: "p", name: "AP 7", radios: [{ band: "2.4", channel: 11 }, { band: "5", channel: 44, width_mhz: 80 }] },
+      { id: "q", name: "AP 8", radios: [{ band: "2.4", channel: 11 }, { band: "5", channel: 149, width_mhz: 80 }] }, { id: "r", name: "Garden office", radios: [{ band: "5", channel: 149, width_mhz: 80 }] }];
+    const c3 = M.apClash(b3);
+    check("model: channel clashes, one sentence per group (three on one channel, two clashes on one band)", [M.apChanFixes(c3.pairs, b3, "2.4"), M.apChanFixes(c3.pairs, b3, "5").length,
+      M.apChanFixes(c3.pairs, b3, "5").every(t => /This router and AP 7|AP 8 and Garden office/.test(t))],
+      [["This router, AP 7 and AP 8 all use channel 11, so they take turns on the air. Spread them over 1, 6 and 11."], 2, true]);
+    check("model: no clash when every box has its own channel", M.apClash([bx[0], { id: "x", name: "X", radios: [{ band: "5", channel: 149, width_mhz: 80 }, { band: "2.4", channel: 1, width_mhz: 20 }] }]).pairs, []);
+    const nd = (state, o = {}) => ({ id: "a", ap_id: "5ea1ab00", name: "Upstairs", source: "ubus", state, ip: "192.168.1.230", last_ok: 1000, last_poll: 1000, ts: 2200, ...o });
+    const oo = { clk: t => "T" + t, dur: s => s + " s", went: "Kindle moved to Garage.", name: "Upstairs" };
+    const need = (st, o) => { const r = M.apNeed(nd(st, o), oo); return r && [r.st, r.k, r.row, r.act]; };
+    check("ui: every state is one sentence and one action", ["ok", "down", "setup", "auth", "stale", "https_only", "moved", "old", "invalid", "unsupported", "unknown"].map(st => need(st, st === "old" ? { source: "feed" } : {})), [null,
+      ["down", "drop", "Not answering since T1000", ["Check now", "check"]], ["setup", "off", "Not connected yet", ["Finish connecting", "again"]],
+      ["auth", "slow", "Sign-in refused", ["Connect again", "again"]], ["stale", "slow", "Device list 20 min old", ["Check now", "check"]],
+      ["https_only", "slow", "Its admin page is HTTPS only", ["Install lookout instead", "install"]], ["moved", "slow", "Another device at its address", ["Change address", "addr"]],
+      ["old", "slow", "lookout on it is too old", ["Update it", "update"]], ["invalid", "slow", "Answer not readable", ["Change connection", "switch"]],
+      ["unsupported", "slow", "Doesn’t share its devices", ["Change connection", "switch"]], ["waiting", "off", "Waiting for its first answer", ["Check now", "check"]]]);
+    check("ui: a box down says since when, for how long and where its devices went", M.apNeed(nd("down"), oo).full, "Not answering since T1000 (1200 s). Kindle moved to Garage.");
+    check("ui: just watching is a quiet strip, not a problem", (r => [r.watch, r.full, r.act])(M.apNeed({ id: "a", name: "Upstairs", source: "manual", state: "ok", latency_ms: 2 }, oo)),
+      [true, "lookout only checks that Upstairs is on.", ["Show its devices", "switch"]]);
+    check("ui: Install lookout is never offered as the cure without saying it needs room", /2 MB/.test(M.apNeed(nd("https_only"), oo).fix), true);
+    const rows = [{ id: "z", name: "Zed", need: null }, { id: "self", self: true, name: "" }, { id: "b", name: "Beta", need: M.apNeed(nd("auth"), oo) },
+      { id: "d", name: "Alpha", need: M.apNeed(nd("down"), oo) }, { id: "w", name: "Aaa", need: M.apNeed({ source: "manual", state: "ok", name: "x" }, oo) }];
+    check("ui: the list: this router first, then the ones needing attention (down first), then the rest by name", M.apOrder(rows).map(r => r.id), ["self", "d", "b", "w", "z"]);
+    check("ui: a device whose name says access point is suggested, never yours", [M.apLooks({ host: "Archer_A7" }), M.apLooks({ host: "OpenWrt" }), M.apLooks({ host: "iPhone" }), M.apLooks({ host: "Archer_A7", me: true }), M.apLooks({ name: "RT-AX58U" })],
+      ["Its name says it is a TP-Link router or access point", "Its name says it runs OpenWrt", null, null, "Its name says it is an ASUS router or access point"]);
+    check("ui: lookout is offered for installing only where it fits (about 2 MB free)", [M.apCanHost({ flash_avail_kb: 12288 }), M.apCanHost({ flash_avail_kb: 144 }), M.apCanHost({}).ok],
+      [{ ok: true, why: "Has room for lookout (12 MB free)." }, { ok: false, code: "storage", why: "Not enough room for lookout: it needs about 2 MB of free storage and this one has 144 KB." }, null]);
+    const L2 = M.load({ schema: 2, ts: 10, nodes: [{ id: "self", kind: "router", name: "R", source: "self", state: "ok", self: true },
+      { id: "5ea1ab00", ap_id: "5ea1ab00", kind: "ap", name: "Up", source: "ubus", via: "ubus", state: "ok", flash_avail_kb: 144, flash_total_kb: 384 }] });
+    check("model: an access point's free storage is kept", [L2.nodes[1].flash_avail_kb, L2.nodes[1].flash_total_kb], [144, 384]);
+    const fd = (id, parent) => ({ id, ap_id: id, kind: "ap", name: "B" + id.slice(-1), source: "feed", via: "lookout", state: "ok", ...(parent ? { parent } : {}) });
+    const L3 = M.load({ schema: 2, ts: 10, nodes: [{ id: "self", kind: "router", name: "R", source: "self", state: "ok", self: true },
+      fd("5ea1ab01"), fd("5ea1ab02", { node: "5ea1ab01", port: "lan3" }), fd("5ea1ab03", { node: "self", port: "lan3" }), fd("5ea1ab04", { node: "5ea1ab01", port: "<b>x</b>" }),
+      fd("5ea1ab05", { node: "5ea1ab01", port: "averyveryverylongportname" }), fd("5ea1ab06", "5ea1ab01")] });
+    check("model: a box plugged into another keeps that one's id and port; anything else is dropped", L3.nodes.slice(1).map(n => n.parent),
+      [null, { node: "5ea1ab01", port: "lan3" }, null, null, null, null]);
+    const L4 = M.load({ schema: 2, ts: 10, nodes: [{ id: "self", kind: "router", name: "R", source: "self", state: "ok", self: true },
+      fd("5ea1ab01", { node: "5ea1ab02", port: "lan2" }), fd("5ea1ab02", { node: "5ea1ab01", port: "lan2" }), fd("5ea1ab03", { node: "5ea1ab03", port: "lan2" }),
+      fd("5ea1ab04", { node: "5ea1ab09", port: "lan2" }), fd("5ea1ab05", { node: "5ea1ab01", port: "lan4" })] });
+    check("model: a parent that is itself or not on the list is dropped; a ring is cut once", L4.nodes.slice(1).map(n => n.parent && n.parent.node), [null, "5ea1ab01", null, null, "5ea1ab01"]);
+    const app = read("router/www/app.js"), apsj = read("router/www/aps.js"), idx = read("router/www/index.html");
+    const VW = vm.runInNewContext("(" + app.match(/const VIEWS = (\[[^\]]*\]);/)[1] + ")");
+    check("ui: Access points is its own page, between Wi-Fi and Devices, at /access-points", [VW.indexOf("aps") === VW.indexOf("radios") + 1, /aps: 'access-points'/.test(app),
+      /data-view="radios"[^]*data-view="aps"[^]*data-view="clients"/.test(idx), /id="v-aps"/.test(idx)], [true, true, true, true]);
+    check("ui: a box's page rides in history like a device's: back and forward work", [/S\.ap = view === 'aps' && st && st\.ap/.test(app), /ap: S\.view === 'aps' \? S\.ap : null/.test(app)], [true, true]);
+    check("ui: every link that went to Settings › Access points opens the page", [/'settings', 'sAps'|data-[a-z]+="sAps"/.test(app), (app.match(/data-apgo=/g) || []).length >= 5], [false, true]);
+    // real hardware: a main router with no Wi-Fi of its own whose access points share theirs; wired devices and an access point
+    check("ui: the Wi-Fi pages stay open when only the access points have Wi-Fi, and say so", [/const wifiAny = \(\) => D\.has\('wifi'\) \|\| D\.apRadios\.length > 0/.test(app),
+      /off = !!f && !can\(f\)/.test(app), /has no Wi-Fi of its own; showing your access points/.test(app), /has no Wi-Fi of its own/.test(read("router/www/wifi.js")),
+      /has no Wi-Fi of its own/.test(read("router/www/channels.js"))], [true, true, true, true, true]);
+    {
+      const key = vm.runInNewContext("(" + app.match(/const apKey = (d => [^;]*);/)[1] + ")");
+      check("ui: only Wi-Fi devices belong to an access point in the Devices filter", [key({ link: "wifi", node: "5ea1ab00" }), key({ link: "wifi", node: null }), key({ link: "wired", node: null }), key({ link: "unknown", node: null })],
+        ["5ea1ab00", "self", null, null]);
+    }
+    check("ui: the page hides its own banners (ap_down, ap_feed) and the add dialog keeps the 8 limit", [/S\.view === 'aps' && AP_BANNER\.includes/.test(app), /named\(\)\.length >= MAX/.test(apsj)], [true, true]);
+  }
   {
     const app = read("router/www/app.js"), css = read("router/www/design.css");
     // re-review N6
-    check("ui: a router lookout's events read as an other lookout's; removing a named lookout says it stays", [/lookout: 'Other lookout'/.test(app), /It stays under Other lookouts/.test(app)], [true, true]);
+    check("ui: a router lookout's events read as an other lookout's; removing a named lookout says it stays", [/lookout: 'Other lookout'/.test(app), /It stays under Other lookouts/.test(read("router/www/aps.js"))], [true, true]);
     check("ui: the quiet Mark as access point link is a 32px target, 36px on phones", [/#detail \.apmk \.linkbtn\{[^}]*min-height:32px/.test(css), /max-width:760px\)\{ \[data-redesign\] #detail \.apmk \.linkbtn\{min-height:36px\}/.test(css)], [true, true]);
     check("ui: Mark as access point is a quiet line, never on your own device", [/data-act="apmark"/.test(app.match(/\$\{d\.me \? '' : `<p class="apmk">[^\n]*/)?.[0] || ''), /class="btn" data-act="apmark"/.test(app)], [true, false]);
-    check("ui: marking a device sends its address with its MAC", /ap_add', mac \? \{ name, mac, \.\.\.\(ip && PM\.peerHome\(ip\) \? \{ addr: ip \}/.test(app), true);
-    check("ui: access points have their own glyph in Topology, Home and Settings", [(app.match(/ICON\.ap\b/g) || []).length, (app.match(/svgI\('ap', 16\)/g) || []).length], [3, 3]);
+    check("ui: marking a device sends its address with its MAC", /'ap_add', p && p\.mac \? \{ name: nm, mac: p\.mac, \.\.\.\(p\.ip && PM\.peerHome\(p\.ip\) \? \{ addr: p\.ip \}/.test(read("router/www/aps.js")), true);
+    check("ui: access points have their own glyph in Topology, Home, the Wi-Fi page and their page", [(app.match(/ICON\.ap\b/g) || []).length, (app.match(/svgI\('ap', 16\)/g) || []).length, /L\.svgI\('ap', px\)/.test(read("router/www/aps.js"))], [3, 2, true]);
     // round 6 of Other lookouts: one access point icon (rows and the switcher), the switcher's menu named and its focus ring blue,
     // Tab out of the menu moves on from its button, the Settings index marks a section a jump put in view
     const ins = read("router/www/insights.js");
@@ -360,6 +442,11 @@ function callPage(routes) {
   check("ui: an access point's state in words", ["ok", "down", "unknown"].map(state => M.apState({ state })), [{ k: "ok", t: "Answering" }, { k: "drop", t: "Not answering" }, { k: "off", t: "Not checked yet" }]);
   // Round C: access points that share their devices (nodes[] source ubus, devices[].link.node, radios[].node)
   const app = read("router/www/app.js");
+  // a named access point that is also a confirmed lookout is one node with the lookout's id; its devices, radios and
+  // moves name its ap_id: the pages match them by PM.nodeKey, never by n.id
+  check("ui: an access point's devices, radios and moves are matched by its key (ap_id), not by the node's id",
+    [/\b[dr]\.node === n\.id\b|\bn\.id === d\.node\b|\.map\(n => n\.id\)\]/.test(app), (app.match(/PM\.nodeKey\b/g) || []).length >= 8,
+     M.nodeKey({ id: "b0b0000000000000", ap_id: "5ea1ab07" }), M.nodeKey({ id: "5ea1ab00" })], [false, true, "5ea1ab07", "5ea1ab00"]);
   // a constant named in a template must exist: an undeclared one throws only when that branch
   // renders (the capture button stayed on "Capturing… 1 s" when the Download link drew ${API})
   {
@@ -388,6 +475,22 @@ function callPage(routes) {
     check("ui: a shared device list in one sentence", [M.apFeed({ ...ap, state: "ok", stations: 14, radios: 2 }).t, M.apFeed({ ...ap, state: "ok", stations: 1, radios: 1 }).t, M.apFeed({ ...ap, source: "manual", state: "ok" }),
       ["auth", "unsupported", "https_only", "moved", "invalid", "down"].map(state => M.apFeed({ ...ap, state }).k), M.apFeed({ ...ap, state: "stale", ts: 1000, last_poll: 990, last_ok: 640 }).t],
       ["Connected · 14 devices · 2 radios", "Connected · 1 device · 1 radio", null, ["slow", "slow", "slow", "slow", "slow", "drop"], "Its device list is 6 min old. lookout keeps asking."]);
+    // the live join/leave feed (aplive.lua): nodes[].live, a sentence only when the owner must act, offline left_at
+    const LV = M.load({ schema: 2, ts: 10000, nodes: [{ ...ap, state: "ok", stations: 3, radios: 2, live: "needs_permission" }, { ...ap, id: "5ea1ab01", ap_id: "5ea1ab01", state: "ok", live: "on" },
+      { ...ap, id: "5ea1ab02", ap_id: "5ea1ab02", source: "manual", state: "ok", live: "on" }, { ...ap, id: "5ea1ab03", ap_id: "5ea1ab03", state: "ok", live: "weird" }],
+      offline: [{ mac: "aa:bb:cc:00:00:05", last_seen: 9990, left_at: 9970, left_why: "out_of_range" }, { mac: "aa:bb:cc:00:00:06", last_seen: 9990, left_why: "left" }] });
+    check("model: the live feed's state only for a shared device list", LV.nodes.map(n => n.live), ["needs_permission", "on", null, null]);
+    check("ui: an access point set up before the live feed asks to connect again, and stays OK", [M.apFeed(LV.nodes[0]), M.apFeed(LV.nodes[1]).t, M.apFeed(LV.nodes[1]).live],
+      [{ k: "ok", t: "Connected · 3 devices · 2 radios. Connect again to see joins and leaves as they happen.", live: "Connect again to see joins and leaves as they happen." }, "Connected", null]);
+    check("model: when and why an offline device left Wi-Fi", LV.offline.map(d => [d.left_at, d.left_why]), [[9970, "out_of_range"], [null, null]]);
+    // the private link (aplink.lua): nodes[].transport, this router's ssh, the nudge for a box still on plain HTTP
+    const TR = M.load({ schema: 2, ts: 10000, nodes: [{ id: "self", kind: "router", name: "R", source: "self", self: true, state: "ok", ssh: true },
+      { ...ap, state: "ok", stations: 3, radios: 2, transport: "http" }, { ...ap, id: "5ea1ab01", ap_id: "5ea1ab01", state: "ok", transport: "ssh", ports: [{ name: "lan2", up: true, n: 1, macs: ["aa:bb:cc:00:00:01"] }] },
+      { ...ap, id: "5ea1ab02", ap_id: "5ea1ab02", source: "manual", via: "ping", state: "ok", transport: "ssh" }, { ...ap, id: "5ea1ab03", ap_id: "5ea1ab03", state: "wrong_key", transport: "rot13" }] });
+    check("model: how a box's list travels; a stock box over SSH has wired ports", [TR.nodes.map(n => n.transport), TR.nodes[0].ssh, TR.nodes[2].ports.length, TR.nodes[4].state], [[null, "http", "ssh", null, null], true, 1, "wrong_key"]);
+    check("ui: a box on plain HTTP asks to connect again (only when this router can make it private)", [M.apFeed(TR.nodes[1]).t, M.apFeed(TR.nodes[2]).live, M.apFeed({ ...TR.nodes[1], can_ssh: false }).live],
+      ["Connected · 3 devices · 2 radios. Other devices on your network can read what it sends. Connect again to make the link private.", null, null]);
+    check("ui: another key at its address is a problem with a fix", [M.apNeed(TR.nodes[4], { name: "Loft" }).act, M.apState(TR.nodes[4]).t, /reset or replaced/.test(M.apFeed(TR.nodes[4]).t)], [["Connect again", "again"], "Answered with another key", true]);
     check("ui: a failing device list names the fix", [/setup command/.test(M.apFeed({ ...ap, state: "auth" }).t), /HTTPS/.test(M.apFeed({ ...ap, state: "https_only" }).t), /admin page/.test(M.apFeed({ ...ap, state: "unsupported" }).t)], [true, true, true]);
     // Round D: roaming (devices[].roams with the signal before, roam_sig, roaming)
     const RY = M.load({ schema: 2, ts: 10000, radios: [], nodes: [{ id: "self", kind: "router", name: "Router", source: "self", state: "ok", self: true }, { ...ap, state: "ok" }],
@@ -411,20 +514,99 @@ function callPage(routes) {
     check("model: moves under a minute apart are one run, as the router logs them", M.roamRuns([[100, "a", "b", "5", -61, -70], [130, "b", "a", "5", -64], [175, "a", "b", "2.4", -58], [400, "b", "c", null, null, -60]]),
       [{ ts: 100, end: 175, from: "a", to: "b", n: 3, nodes: ["a", "b"], band: "2.4", sig: -58, sig0: -70 }, { ts: 400, end: 400, from: "b", to: "c", n: 1, nodes: ["b", "c"], band: null, sig: null, sig0: -60 }]);
     check("ui: the device page and the Wi-Fi page show moves", [/function roamCard/.test(app), /function drawRadioRoam/.test(app), /id="rRoam"/.test(read("router/www/index.html")), /drawRadioRoam\(\)/.test(app)], [true, true, true, true]);
-    check("ui: Settings, Devices and the Wi-Fi page offer the access point's devices", [/data-aset/.test(app), /data-apf/.test(app), /function drawRadioAps/.test(app), /'ap_setup'/.test(app) && /'ap_check'/.test(app) && /'ap_unlink'/.test(app)], [true, true, true, true]);
-    check("ui: the setup dialog says what the sign-in can do", /It adds a sign-in that can only read the list of connected devices\. It cannot change settings or read Wi-Fi passwords\./.test(app), true);
+    const apsj = read("router/www/aps.js");
+    check("ui: Settings, Devices and the Wi-Fi page lead to the access point's devices", [/data-apgo/.test(app), /data-apf/.test(app), /function drawRadioAps/.test(app), /'ap_setup'/.test(apsj) && /'ap_check'/.test(apsj) && /'ap_unlink'/.test(apsj)], [true, true, true, true]);
+    check("ui: the setup command says what the sign-in can do", /It adds a sign-in for lookout that can only read its devices, radios and system status: it can’t change settings or see Wi‑Fi passwords\./.test(apsj), true);
     // review round: a Check before the command was run, a hiccup on this router's side, the round a Check asked for
     const Y = M.load({ schema: 2, ts: 10000, nodes: [{ ...ap, state: "setup", checked: 9990 }, { ...ap, id: "5ea1ab01", ap_id: "5ea1ab01", state: "stale", why: "helper" },
       { ...ap, id: "5ea1ab02", ap_id: "5ea1ab02", state: "stale", why: "not_asked" }, { ...ap, id: "5ea1ab03", ap_id: "5ea1ab03", source: "manual", state: "setup", why: "helper" }] }).nodes;
     check("model: setup, helper and not_asked only for a shared device list", Y.map(n => [n.state, n.why, n.checked]), [["setup", null, 9990], ["stale", "helper", null], ["stale", "not_asked", null], ["unknown", null, null]]);
     check("ui: a Check before the setup command ran is not a lost sign-in", [M.apFeed(Y[0]).k, /Run the setup command on it, then check again/.test(M.apFeed(Y[0]).t), /firmware upgrade/.test(M.apFeed(Y[0]).t), M.apState(Y[0]).k], ["off", true, false, "off"]);
-    check("ui: a hiccup on this router's side does not blame the access point", [M.apFeed(Y[1]).t, /link unknown/.test(M.apFeed(Y[2]).t)], ["lookout couldn't ask it this time. Its last list is kept.", true]);
-    check("ui: Check waits for the round it asked for, not the last poll", [/n\.checked != null && n\.checked >= asked/.test(app), /last_poll >= asked/.test(app)], [true, false]);
-    check("ui: one banner for access points that stopped sharing, its Fix opens Settings", /\['ap_down', 'ap_feed'\]\.includes\(h\.id\)/.test(app), true);
-    check("ui: Home's Wi-Fi health and retries count this router's own devices", [/function drawWifi\(\) \{[^]*?const devs = ownWifi\(\)/.test(app), /function drawRetry\(\) \{[^]*?devs = ownWifi\(\)/.test(app)], [true, true]);
-    check("ui: blocking a device on an access point does not promise to kick it off Wi-Fi", /d\.node \? 'Nothing reaches the internet until you unblock it\. It stays on its access point\.'/.test(app), true);
+    check("ui: a hiccup on this router's side does not blame the access point", [M.apFeed(Y[1]).t, /last list is kept/.test(M.apFeed(Y[2]).t), /link unknown/.test(JSON.stringify(Y.map(M.apFeed)))], ["lookout couldn’t ask it this time. Its last list is kept.", true, false]);
+    check("ui: Check waits for the round it asked for, not the last poll", [/n\.checked != null && n\.checked >= f\.asked/.test(apsj), /last_poll >= (f\.)?asked/.test(apsj)], [true, false]);
+    check("ui: one banner for access points that stopped sharing, its Fix opens the Access points page", [/AP_BANNER = \['ap_down', 'ap_feed'\]/.test(app), /data-apgo="\$\{esc\(apFixId\(h\.id\)\)\}"/.test(app)], [true, true]);
+    check("ui: Home's Wi-Fi health, signal and retries count every Wi-Fi device in the home, each tip says which access point; the Radios cards stay this router's",
+      [/function drawWifi\(\) \{[^]*?const devs = homeWifi\(\)/.test(app), /function drawRetry\(\) \{[^]*?const devs = homeWifi\(\)/.test(app), /const homeWifi = \(\) => wifiDevs\(\)\.filter\(d => !d\.held\)/.test(app),
+       /function drawRetry\(\) \{[^]*?onWhere\(d\)/.test(app), /function drawRadioBands\(\) \{[^]*?devs = ownWifi\(\)/.test(app)], [true, true, true, true, true]);
+    check("ui: blocking a device on an access point does not promise to kick it off Wi-Fi or end what it has open",
+      [/d\.node \? `It stays on \$\{apName\(d\)\}/.test(app), /What it has open now may carry on for a while\./.test(app), /Nothing reaches the internet until you unblock it\. It stays on its access point\./.test(app)], [true, true, false]);
+    // Round E parity audit
+    {
+      const P = M.load({ schema: 2, ts: 10000, nodes: [{ id: "self", kind: "router", name: "Router", source: "self", state: "ok", self: true },
+        { id: "5ea1ab01", ap_id: "5ea1ab01", kind: "ap", name: "Upstairs", mac: "60:32:B1:70:93:89", ip4: "192.168.1.250", source: "manual", via: "ubus", state: "ok", macs: ["60:32:B1:70:93:8A", "nope"] }],
+        radios: [{ id: "5ea1ab01:phy1", node: "5ea1ab01", band: "5", channel: 44, bss: [{ ssid: "Home", bssid: "60:32:b1:70:93:c8" }, { ssid: "Guest", bssid: "62:32:b1:70:93:c9" }] }],
+        devices: [{ mac: "aa:bb:cc:00:00:01", link: { type: "wired", node: "5ea1ab01", port: "lan2" } }, { mac: "aa:bb:cc:00:00:02", link: { type: "wifi", band: "5", node: "5ea1ab01" } },
+          { mac: "aa:bb:cc:00:00:03", link: { type: "unknown", node: "5ea1ab01" } }] });
+      check("model: a wired device behind an access point's port carries the access point; an unknown link none; its other MACs are kept",
+        [P.devices.map(d => d.node), P.devices[0].port, P.nodes[1].macs], [["5ea1ab01", "5ea1ab01", null], "lan2", ["60:32:b1:70:93:8a"]]);
+      const Y = M.yourAps(P);
+      check("model: your own access points among nearby networks: a BSSID one reports, its guest network, its MAC give or take the first or last byte; a stranger is not",
+        ["60:32:b1:70:93:c8", "62:32:B1:70:93:C9", "60:32:b1:70:93:00", "62:32:b1:70:93:11", "60:32:b1:70:94:89", "02:5e:00:01:10:01", "junk"].map(b => M.yourAp(Y, b)),
+        ["Upstairs", "Upstairs", "Upstairs", "Upstairs", null, null, null]);
+      const box = { mac: "60:32:b1:70:93:89", ip: "192.168.1.250", link: "wired", apps: [], using: { apps: [] } };
+      check("model: a nameless TP-Link box on a cable with no traffic of its own is suggested; what its web page is decides it",
+        [M.apLooks(box), M.apLooks(box, "openwrt"), M.apLooks(box, "luci"), M.apLooks(box, "other"), M.apLooks(box, "none"), M.apLooks(box, "unknown")],
+        ["A TP-Link box on a cable that uses nothing on the internet itself", "It runs OpenWrt, on a TP-Link box", "It runs OpenWrt, on a TP-Link box", null, null, "A TP-Link box on a cable that uses nothing on the internet itself"]);
+      check("model: not by its maker alone: one with a name, on Wi-Fi (a smart plug), on an access point, using an app, another maker, yours",
+        [M.apLooks({ ...box, host: "Tapo-Plug" }), M.apLooks({ ...box, link: "wifi" }), M.apLooks({ ...box, link: "unknown", node: "5ea1ab01" }),
+         M.apLooks({ ...box, using: { apps: [["YouTube", 1, 0, 0]] } }), M.apLooks({ ...box, apps: [["YouTube", 3]] }), M.apLooks({ ...box, mac: "aa:bb:cc:00:00:01" }), M.apLooks({ ...box, me: true })],
+        [null, null, null, null, null, null, null]);
+      check("model: Add's Name hint is a room no access point on the list is called yet",
+        [M.apHint([]), M.apHint(["upstairs "]), M.apHint(["Upstairs", "Downstairs", "Living room", "Office", "Bedroom", "Kitchen", "Garage", "Garden"])], ["Upstairs", "Downstairs", "Room name"]);
+      const chs = read("router/www/channels.js"), wf = read("router/www/wifi.js"), apsJ = read("router/www/aps.js");
+      check("ui: Channels counts and warns about the devices on this router's own radio only, and keeps your access points apart from the neighbours",
+        [/const devCount = b => \{[^\n]*d\.link === 'wifi' && !d\.node && d\.band === b/.test(chs), /d\.me && d\.link === 'wifi' && !d\.node && d\.band === b/.test(chs),
+         /hit = N\.filter/.test(chs) && /N = nbs\(R\)/.test(chs), /Your access points \(\$\{Y\.length\}\)/.test(chs), /uses'\} \$\{c\.cs\.length > 1 \? 'these channels' : 'this channel'\} too/.test(chs)], [true, true, true, true, true]);
+      check("ui: a device with no name is called by its maker (TP-Link 70:93:89), never 'Device' when the maker is known",
+        [/\$\{MAKER\[OUI\[\(d\.mac \|\| ''\)\.slice\(0, 8\)\]\] \|\| 'Device'\} \$\{d\.mac\.slice\(-8\)\}/.test(app), /tplink: 'TP-Link'/.test(app)], [true, true]);
+      check("ui: the device page names its access point twice at most (the line under the name, the path), a wired one behind it as on it, cable port lan2",
+        [/<span>Access point<b>/.test(app), /wired && d\.node \? hop\(svgI\('ap'\), esc\(apName\(d\)\), d\.port \? `Cable, port \$\{esc\(d\.port\)\}`/.test(app), /`Wired\$\{d\.node \? `, on \$\{apName\(d\)\}` : ''\}/.test(app)], [false, true, true]);
+      check("ui: the Wi-Fi page measures from the access point a device is on and saves which one", [/W\.meas\.node = s\.node \|\| null/.test(wf), /\.\.\.\(m\.node \? \{ node: m\.node \} : \{\}\)/.test(wf), /measured by \$\{esc\(apNm\(sta\.node\)\)\}/.test(wf)], [true, true, true]);
+      check("ui: an access point's Activity lists joins, leaves and drop-outs whose Logs line names it; its radios list their networks; Add's name hint avoids names in use",
+        [/e\.kind === 'leave' && \(n\.self \?/.test(apsJ), /dropped off for \$\{dr\[1\]\}, then came back/.test(apsJ), /e\.kind === 'join' && !n\.self && here\.test\(e\.text\)/.test(apsJ),
+         /<p class="nets">/.test(apsJ), /placeholder="\$\{esc\(PM\.apHint\(named\(\)\.map\(n => n\.name\)\)\)\}"/.test(apsJ), /placeholder="Upstairs"/.test(apsJ)], [true, true, true, true, true, false]);
+      check("ui: a text selection left in the page holds it still for 15 s at most, and not past the tab coming back",
+        [/Date\.now\(\) - selAt < SEL_HOLD\)\) render\(\)/.test(app), /addEventListener\('visibilitychange', \(\) => \{ selAt = 0;/.test(app), /addEventListener\('selectionchange', \(\) => \{ selAt = Date\.now\(\); \}\)/.test(app)], [true, true, true]);
+      check("ui: a box only its maker suggests is asked what its web page is, once, one at a time", [/if \(PM\.apOui\(x\) && x\.ip && !WEB\.has\(x\.mac\)\) runsOf\(x\)/.test(apsJ), /PM\.apLooks\(x, WEB\.get\(x\.mac\)\)/.test(apsJ)], [true, true]);
+    }
     check("ui: the Wi-Fi page's access point card shows radios, the table the devices", [/class="apd"/.test(app), /<div class="grp">/.test(app)], [false, true]);
     check("ui: Topology draws every access point in one group, devices under each", [/groups\.splice\(/.test(app), /const apTree = /.test(app)], [false, true]);
+    // Round E review: lookout on the access point (via lookout)
+    // a named access point that is also a confirmed other lookout: one node (the lookout's id and source), its devices name the ap_id
+    const F = M.load({ schema: 2, ts: 10000, nodes: [{ id: "self", kind: "router", name: "Router", source: "self", state: "ok", self: true },
+      { id: "b0b0000000000000", ap_id: "5ea1ab07", kind: "ap", name: "Den", ip4: "192.168.1.7", source: "lookout", via: "lookout", state: "auth", stations: 3,
+        ports: [{ name: "lan1", up: true, speed_mbps: 1000, uplink: true, n: 0, macs: [] }, { name: "<b>", up: true, n: 1, macs: [] }] },
+      { ...ap, via: "ubus", state: "newer" }, { ...ap, id: "5ea1ab02", ap_id: "5ea1ab02", source: "feed", via: "lookout", state: "newer" }],
+      devices: [{ mac: "aa:bb:cc:00:00:09", link: { type: "wifi", band: "5", node: "5ea1ab07" } }] });
+    const den = F.nodes[1];
+    check("model: a folded access point shares its devices (via lookout) and is found by its ap_id", [M.apShares(den), F.nodeById["5ea1ab07"] === den, F.nodeById["b0b0000000000000"] === den, M.nodeKey(den), den.state, den.ports.map(p => p.name)],
+      [true, true, true, "5ea1ab07", "auth", ["lan1"]]);
+    const apsSrc = read("router/www/aps.js");
+    check("ui: a folded access point is found on the page by its ap_id; an access point's own Settings says where its devices also show",
+      [/\.map\(n => n\.id === n\.ap_id \? n : \{ \.\.\.n, id: n\.ap_id \}\)/.test(apsSrc), /n\.via === 'lookout' \|\| n\.source === 'feed' \? 'lookout'/.test(apsSrc), /esc\(PM\.feedingLine\(f\)\)/.test(app)], [true, true, true]);
+    check("model: newer only from lookout's device list", F.nodes.slice(2).map(n => n.state), ["unknown", "newer"]);
+    check("ui: lookout's own words for a refused pairing code, and the two version states", [/pairing code/.test(M.apFeed(den).t), /Connect again/.test(M.apFeed(den).t),
+      /Update lookout on this router/.test(M.apFeed(F.nodes[3]).t), M.apState(F.nodes[3]).t, /read its device list instead/i.test(M.apFeed({ ...den, state: "old" }).t), M.apState({ state: "old" }).t],
+      [true, true, true, "Update lookout on this router", true, "Update lookout on it"]);
+    // whether lookout fits on it: the same numbers and words as aps.can_host (tests/unit/aps_test.lua)
+    const archer = { flash_total_kb: 384, flash_avail_kb: 144, mem_avail_bytes: 34 * 1048576, os_version: "25.12.6", target: "ath79/generic", rootfs_type: "squashfs" };
+    const nand = { flash_total_kb: 113664, flash_avail_kb: 104448, mem_avail_bytes: 180 * 1048576, os_version: "24.10.4", target: "mediatek/filogic", rootfs_type: "ubifs" };
+    check("model: apCanHost: the Archer has no room, a 128 MB NAND box fits", [M.apCanHost(archer), M.apCanHost(nand)],
+      [{ ok: false, code: "storage", why: "Not enough room for lookout: it needs about 2 MB of free storage and this one has 144 KB." }, { ok: true, why: "Has room for lookout (102 MB free)." }]);
+    check("model: apCanHost: low free memory warns, never refuses (as aps.can_host)", [M.apCanHost({ ...nand, mem_avail_bytes: 9 * 1048576 }).ok, M.apCanHost({ ...nand, mem_avail_bytes: 9 * 1048576 }).code, M.apCanHost({ mem_avail_bytes: 9 * 1048576 })],
+      [true, "memory", { ok: null, code: "memory", warn: "Its free memory was low when last read (9 MB; lookout needs about 16 MB), so it may run slowly there.", why: "Its free storage is not known yet. The command checks it before it installs anything. Its free memory was low when last read (9 MB; lookout needs about 16 MB), so it may run slowly there." }]);
+    check("model: apCanHost: memory, an older OpenWrt, nothing known", [M.apCanHost({ ...nand, mem_avail_bytes: 9 * 1048576 }).why, M.apCanHost({ ...nand, os_version: "23.05.5" }).why, M.apCanHost({}).ok, M.apCanHost(null).ok, M.apCanHost({ flash_avail_kb: 12288 }).why],
+      ["Has room for lookout (102 MB free). Its free memory was low when last read (9 MB; lookout needs about 16 MB), so it may run slowly there.", "lookout installs itself on OpenWrt 24.10 or newer; this one runs 23.05.5.", null, null, "Has room for lookout (12 MB free)."]);
+    const sp = M.load({ schema: 2, ts: 1, nodes: [{ ...ap, ...archer }, { ...ap, id: "5ea1ab09", ap_id: "5ea1ab09", target: "../x", rootfs_type: "a b", os_version: "<b>", flash_avail_kb: -1 }] }).nodes;
+    check("model: an access point's specs, checked", [[sp[0].flash_total_kb, sp[0].flash_avail_kb, sp[0].target, sp[0].rootfs_type, sp[0].os_version], [sp[1].target, sp[1].rootfs_type, sp[1].os_version, sp[1].flash_avail_kb]],
+      [[384, 144, "ath79/generic", "squashfs", "25.12.6"], [null, null, null, null]]);
+    check("ui: Add offers installing from the specs: the reason when it cannot fit, a warning only for low memory", [/h\.ok === false \? h\.why/.test(apsSrc), /h\.warn \? ' ' \+ h\.warn/.test(apsSrc), /e\.code === 'cannot_host' && h\.ok === false/.test(apsSrc)], [true, true, true]);
+    check("ui: Connect again on a paired one makes a new pairing code; an update is the same command", [/renewOf\(f\) \? \{ id: f\.ap, renew: true \}/.test(apsSrc), /update: true/.test(apsSrc), /!f\.setup && !f\.upd/.test(apsSrc)], [true, false, true]);
+    check("ui: the Connection card says how joins and leaves are seen, and asks for Connect again when the sign-in lacks the feed", [/Joins and leaves/.test(apsSrc), /fd && fd\.live \? /.test(apsSrc), M.apFeed({ ...ap, state: "ok", live: "needs_permission" }).live], [true, true, "Connect again to see joins and leaves as they happen."]);
+    check("ui: the feeder page links to the main router's dashboard at its port", [M.feederLine("192.168.1.1", 8099).href, M.feederLine("192.168.1.1").href, M.feederLine("192.168.1.1", 80).href, M.feederLine("8.8.8.8", 8080).href, M.feederLine(null).href,
+      /feederPage\(f\.body && f\.body\.main, f\.body && f\.body\.port\)/.test(app)], ["http://192.168.1.1:8099/", "http://192.168.1.1:8080/", "http://192.168.1.1/", undefined, undefined, true]);
+    check("model: an access point with its own dashboard says where its devices also show", [M.feedingLine(M.load({ schema: 2, ts: 1, feeding: { paired: true, router: "192.168.1.1" } }).feeding), M.feedingLine(null)],
+      ["This access point's devices also show on your main router (192.168.1.1).", null]);
   }
   check("model: a lookout whose name looks empty is left out", [pe({ name: "\u00a0" }).length, pe({ name: "\u3164" }).length, pe({ name: "a\u0301\u0301\u0301" }).length, pe({ name: "---" }).length], [0, 0, 0, 0]);
   const ord = M.load({ schema: 2, ts: 5000, lookouts: [
@@ -501,7 +683,7 @@ function callPage(routes) {
 {
   const SLUG = vm.runInNewContext("(" + read("router/www/app.js").match(/const SLUG = (\{[^}]*\});/)[1] + ")");
   const pages = Object.values(SLUG).filter(Boolean);
-  const guard = (read("router/www/index.html").match(/\(\.\*\?\\\/\)\(([a-z|]+)\)\\\//) || [])[1];
+  const guard = (read("router/www/index.html").match(/\(\.\*\?\\\/\)\(([a-z|-]+)\)\\\//) || [])[1];
   check("index.html: its page names are SLUG's (and home)", (guard || "").split("|").sort(), [...pages, "home"].sort());
   for (const f of ["shoot.sh", "shoot-readme.sh", "shoot-extras.sh", "shoot-remote.sh"]) {
     const arms = Object.fromEntries([...read(`dev/${f}`).match(/^slug\(\) \{ case \$1 in (.*) esac; \}$/m)[1].matchAll(/(\S+)\)\s*(?:echo "?([^";]*)"?\s*)?;;/g)].map(m => [m[1], (m[2] || "").trim()]));

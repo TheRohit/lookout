@@ -14,13 +14,20 @@
 --            Settings › Access points; apfeed.lua asks it, ap-poll.lua talks to it). Still pinged
 --            like a manual one; its state is the poll's when that says more (auth, ...). A lookout
 --            at the same MAC or address wins: it is never asked over ubus (one source per node)
+--   feed     a named access point that runs lookout as a feeder (`source 'lookout'`: feeder.lua
+--            there, feedc.lua here). Asked like a ubus one, over op=feed; it is asked even when a
+--            confirmed lookout stands for it (that lookout is the same box: the node is that
+--            lookout's, with the feed's state and fields). The feed wins over ubus: one entry has
+--            one source, so switching (op=ap_check with via) changes the method, never the node.
+-- nodes[].via: how its devices are learned: "ping" (none, it is only pinged), "ubus", "lookout".
 --
 -- Settings, one section an access point:
 --   config ap 'ap_<id>'
 --     option id '<8 hex digits>'   option name '<what the owner called it>'
---     option mac '<its MAC>'       option address '<IPv4>'    option source 'none' | 'ubus'
+--     option mac '<its MAC>'       option address '<IPv4>'    option source 'none' | 'ubus' | 'lookout'
 --     option user 'lookout'        option port '80'           (source 'ubus': its read-only sign-in;
---                                                              the password is /etc/lookout/ap-<id>.pass)
+--                                                              the password is /etc/lookout/ap-<id>.pass;
+--                                                              source 'lookout': port '8080', its token there)
 -- The MAC is who it is. Its address is looked up again every round: this router's neighbour
 -- table, then its DHCP leases, then the last address it answered on (memory), then `address`;
 -- an address another MAC holds now is not it. Without a MAC (the owner typed an address and the
@@ -54,8 +61,10 @@
 --                    read keeps what was there
 --   tick(t, live, lookouts)   once a cycle: read a finished round, start the next when one is due
 --   list(t, lookouts) -> nodes[] | nil   nil when there is no node but this one
---   attach(doc, nodes)  doc.nodes = nodes, the access points out of doc.devices / doc.offline (by
---                    MAC), and the Wi-Fi station counts of doc.radios[].bss[] made to agree
+--   attach(doc, nodes, own)  doc.nodes = nodes, the access points out of doc.devices / doc.offline (by
+--                    MAC), and the Wi-Fi station counts of doc.radios[].bss[] made to agree; a box
+--                    plugged into another gets nodes[].parent = { node, port }, a device on a box's
+--                    wired port link = { type wired, node, port, speed_mbps } (held HOLD_S)
 --   health() -> { item }               health.lua source "aps"
 --   state            { aps = { key -> run state }, round }
 -- Plain functions (pinned by tests):
@@ -68,6 +77,9 @@
 --   ping_cmd(list, out) -> shell line | nil     parse_ping(text) -> { ip -> ms | false }
 --   due(a, now, live) -> bool          answer(a, now, ms, live, name, wall) -> event text | nil
 --   merge(self, aps, lookouts, ctx) -> nodes
+--   claims(others) -> { mac -> { { key, port, speed, ok, cut } } }
+--   chain(others, claims, own) -> { key -> parent key }   sets n.parent
+--   owner(claims_of_mac, up) -> claim | nil   the deepest claimant on one chain   reset_held()
 local sys = require "lookout.sys"
 local PE = require "lookout.peers"
 
@@ -179,11 +191,17 @@ function M.read_aps(secs)
       if id_ok(id) and name and (mac or addr) and not ids[id] and not (mac and macs[mac]) and not (not mac and addrs[addr]) then
         ids[id] = true
         if mac then macs[mac] = true else addrs[addr] = true end
-        local e = { id = id, name = name, mac = mac, address = addr, source = o.source == "ubus" and "ubus" or "none" }
-        if e.source == "ubus" then
+        local e = { id = id, name = name, mac = mac, address = addr, source = (o.source == "ubus" or o.source == "lookout") and o.source or "none" }
+        if e.source == "lookout" then
           local port = tonumber(o.port)
-          e.user = type(o.user) == "string" and o.user:match("^[a-z][a-z0-9_]*$") and #o.user <= 32 and o.user ~= "root" and o.user or "lookout"
-          e.port = port and port >= 1 and port <= 65535 and port == math.floor(port) and port or 80
+          e.transport = o.transport == "ssh" and "ssh" or "http"
+          e.port = port and port >= 1 and port <= 65535 and port == math.floor(port) and port or (e.transport == "ssh" and 22 or 8080)
+        elseif e.source == "ubus" then
+          local port = tonumber(o.port)
+          -- (transport 'ssh': its own report over SSH, aplink.lua; port is then its SSH port)
+          e.transport = o.transport == "ssh" and "ssh" or "http"
+          e.user = e.transport == "http" and (type(o.user) == "string" and o.user:match("^[a-z][a-z0-9_]*$") and #o.user <= 32 and o.user ~= "root" and o.user or "lookout") or nil
+          e.port = port and port >= 1 and port <= 65535 and port == math.floor(port) and port or (e.transport == "ssh" and 22 or 80)
         end
         out[#out + 1] = e
       end
@@ -512,15 +530,30 @@ local function folded(lookouts)
   return out
 end
 
+-- how this router reads it now: the settings' transport, or ssh once the box's key is pinned
+-- (<pass_dir>/ap-<id>.hostkey): it proved the setup command's secret while still read over HTTP
+-- (ap-poll.lua tries the link beside the HTTP way until then), and Check writes it down later
+local function transport_of(ap)
+  if ap.transport == "ssh" or not ap.transport then return ap.transport end
+  local p = ((cfg and cfg.ap_pass_dir) or "/etc/lookout"):gsub("/+$", "")
+  return sys.stat(p .. "/ap-" .. ap.id .. ".hostkey") and "ssh" or ap.transport
+end
+M.transport_of = transport_of
+
 -- the access points set up to share their station lists (apfeed.lua asks them): with a MAC (the
--- address is checked against it before anything signed is sent), and not one a lookout stands for
+-- address is checked against it before anything signed is sent); over ubus not one a lookout
+-- stands for, over lookout's own feed always (that lookout is the one asked)
 function M.ubus_list(lookouts)
   if not on then return {} end
   local f, out = folded(lookouts), {}
   for _, ap in ipairs(st.conf) do
     local a = st.aps[ap.id] or {}
-    if ap.source == "ubus" and ap.mac and not f[ap.id] then
-      out[#out + 1] = { id = ap.id, name = ap.name, mac = ap.mac, addr = a.addr, how = a.how, dev = (LL.mac2dev or {})[ap.mac], user = ap.user, port = ap.port }
+    if ap.mac and (ap.source == "lookout" or (ap.source == "ubus" and not f[ap.id])) then
+      local tr = transport_of(ap)
+      local moved = tr == "ssh" and ap.transport ~= "ssh"   -- (pinned, settings still HTTP: SSH's port)
+      out[#out + 1] = { id = ap.id, name = ap.name, mac = ap.mac, addr = a.addr, how = a.how, dev = (LL.mac2dev or {})[ap.mac],
+                        user = tr ~= "ssh" and ap.user or nil, port = not moved and ap.port or nil,
+                        via = ap.source == "lookout" and "lookout" or "ubus", transport = tr }
     end
   end
   return out
@@ -528,18 +561,30 @@ end
 
 ------------------------------------------------------------------ the state document
 -- A connected access point's state: what its poll says when that says more than the ping
--- (feed = apfeed.node(): ok | stale | down | auth | unsupported | https_only | moved | invalid | setup)
+-- (feed = apfeed.node(): ok | stale | down | auth | unsupported | https_only | moved | invalid | setup
+-- | wrong_key | no_ssh: the SSH link's, aplink.lua)
 function M.ubus_state(ping, feed)
   local f = feed and feed.state
   if not f then return ping end
-  if f == "ok" or f == "auth" or f == "unsupported" or f == "https_only" or f == "moved" or f == "invalid" or f == "setup" then return f end
+  if f == "ok" or f == "auth" or f == "unsupported" or f == "https_only" or f == "moved" or f == "invalid" or f == "setup" or f == "old" or f == "newer"
+     or f == "wrong_key" or f == "no_ssh" then return f end
   -- (no answer over HTTP: not answering pings either is down; answering them with its last list
   -- kept, that list is old; with none, its admin page is not answering: unsupported)
   if ping == "down" then return "down" end
   if f == "down" then return "unsupported" end
   return "stale"
 end
-local FEED = { "last_poll", "checked", "uptime_s", "load1", "mem_total_bytes", "mem_avail_bytes", "firmware", "stations", "radios" }
+local FEED = { "last_poll", "checked", "uptime_s", "load1", "mem_total_bytes", "mem_avail_bytes", "firmware", "stations", "radios", "ports",
+               "flash_total_kb", "flash_avail_kb", "target", "rootfs_type", "os_version", "live" }
+-- a node's state and fields from its shared device list (feed = apfeed.node())
+local function apply_feed(n, f, ping)
+  n.state = M.ubus_state(ping, f)
+  -- (stale for this router's sake, not the access point's: why says which)
+  if n.state ~= "down" then n.why = n.state == "stale" and f.code or nil end
+  for _, k in ipairs(FEED) do n[k] = f[k] end
+  n.model = f.model or n.model
+  if f.last_ok and (not n.last_ok or f.last_ok > n.last_ok) then n.last_ok = f.last_ok end
+end
 
 -- the uplink a repeater hangs off, by its MAC. A WDS station is listed under its radio's MAC, which
 -- on most OpenWrt devices is the LAN MAC with the locally administered bit set or the last octet
@@ -582,7 +627,7 @@ function M.merge(self, aps, lookouts, ctx)
     if p.confirmed and nlk <= M.LK_MAX then
       local ip = lookout_addr(p)
       local mac = ip and ip2mac[ip] or nil
-      local n = { id = p.id, kind = p.mode == "ap" and "ap" or "router", name = p.name, model = p.model, mac = mac, ip4 = ip, source = "lookout" }
+      local n = { id = p.id, kind = p.mode == "ap" and "ap" or "router", name = p.name, model = p.model, mac = mac, ip4 = ip, source = "lookout", via = "ping" }
       local r = runs["lk:" .. p.id]
       if r and r.state ~= "unknown" then
         n.state, n.why, n.last_ok, n.latency_ms = r.state, r.why, r.last_ok, r.latency_ms
@@ -599,6 +644,12 @@ function M.merge(self, aps, lookouts, ctx)
           if ap.state ~= "unknown" then n.state, n.why, n.latency_ms = ap.state, ap.why, ap.latency_ms end
           if ap.last_ok and (not n.last_ok or ap.last_ok > n.last_ok) then n.last_ok = ap.last_ok end
           n.mac = n.mac or ap.mac
+          -- (that lookout shares its devices with this router: the feed's state and fields)
+          if ap.source == "lookout" then
+            n.via, n.transport = "lookout", transport_of(ap) or "http"
+            local f = ctx.feed and ctx.feed(ap.id)
+            if f then apply_feed(n, f, n.state) end
+          end
         end
       end
       out[#out + 1] = n
@@ -608,18 +659,13 @@ function M.merge(self, aps, lookouts, ctx)
     if not used[ap.id] and #out <= M.MAX_OTHERS then
       -- (no MAC: none is filled in from the address, which may be another device's by now)
       local n = { id = ap.id, ap_id = ap.id, kind = "ap", name = ap.name, mac = ap.mac, ip4 = ap.ip4,
-                  source = "manual", state = ap.state, last_ok = ap.last_ok, latency_ms = ap.latency_ms, why = ap.why }
-      if ap.source == "ubus" then
-        n.source = "ubus"
+                  source = "manual", via = "ping", state = ap.state, last_ok = ap.last_ok, latency_ms = ap.latency_ms, why = ap.why }
+      if ap.source == "ubus" or ap.source == "lookout" then
+        n.source, n.via = ap.source == "lookout" and "feed" or "ubus", ap.source == "lookout" and "lookout" or "ubus"
+        -- (how the link travels: ssh, private and the box's key checked; http, readable on the LAN)
+        n.transport = transport_of(ap) or "http"
         local f = ctx.feed and ctx.feed(ap.id)
-        if f then
-          n.state = M.ubus_state(ap.state, f)
-          -- (stale for this router's sake, not the access point's: why says which)
-          if n.state ~= "down" then n.why = n.state == "stale" and f.code or nil end
-          for _, k in ipairs(FEED) do n[k] = f[k] end
-          n.model = f.model
-          if f.last_ok and (not n.last_ok or f.last_ok > n.last_ok) then n.last_ok = f.last_ok end
-        end
+        if f then apply_feed(n, f, ap.state) end
       end
       out[#out + 1] = n
     end
@@ -639,7 +685,7 @@ function M.list(t, lookouts)
   local aps = {}
   for _, ap in ipairs(st.conf) do
     local a = st.aps[ap.id] or {}
-    aps[#aps + 1] = { id = ap.id, name = ap.name, mac = mac_of(ap), address = ap.address, ip4 = a.addr, state = a.state or "unknown", source = ap.source,
+    aps[#aps + 1] = { id = ap.id, name = ap.name, mac = mac_of(ap), address = ap.address, ip4 = a.addr, state = a.state or "unknown", source = ap.source, transport = ap.transport,
                       why = a.why, last_ok = a.last_ok and math.floor(a.last_ok) or nil, latency_ms = r1(a.latency) }
   end
   local any = #aps > 0
@@ -652,28 +698,262 @@ function M.list(t, lookouts)
   local b = LL.board or {}
   local self = { id = "self", kind = cfg.topology == "ap" and "ap" or "router", name = b.hostname or b.model or (cfg.topology == "ap" and "Access point" or "Router"),
                  model = b.model, ip4 = cfg.lan_ip, self = true, source = "self", state = "ok", last_ok = math.floor(t) }
+  -- (whether it can read the access points over a private link: dropbear's client and key tool)
+  local AL = require "lookout.aplink"
+  if st.ssh == nil or (st.ssh_at or 0) + 300 < t then st.ssh, st.ssh_at = sys.stat(AL.DBCLIENT) ~= nil and sys.stat(AL.KEYGEN) ~= nil and AL.client_ok(sys.run(AL.DBCLIENT .. " -V 2>&1")), t end
+  if st.ssh then self.ssh = true end
   local F = require "lookout.apfeed"
   return M.merge(self, aps, lookouts, { t = t, ip2mac = LL.ip2mac, runs = runs, feed = function(id) return F.node(id, t) end, uplinks = F.uplinks() })
 end
 
+-- A box has more MACs than the one it is named by: a port or interface each, a radio each (often
+-- the named MAC plus or minus a few). This router sees them when the box talks from them (an IPv6
+-- address of its WAN port, a DHCP request), and they must not show as unknown devices. One is
+-- taken as the box's own only on evidence:
+--   - the box says so: a BSSID of one of its radios (its answer), a MAC a feeder lists as its own;
+--   - next to the named MAC (near_mac, at most SIB_NEAR apart), not a Wi-Fi station of anyone and
+--     not named by the owner, and: the box's own address, or the box's own host name (its answer),
+--     or no IPv4 address on this router at all (no lease, no neighbour entry: only a box's second
+--     interface talks like that), or right next to it (at most SIB_WEAK apart) with no host name and
+--     no name it announces on the network (a box's WAN port takes a lease of its own like that:
+--     the owner's second MAC at .11).
+-- A device next to it with an address and a name of its own stays a device.
+M.SIB_NEAR = 4
+M.SIB_WEAK = 2
+local sibs = {}   -- mac -> node id: the ones folded, so their offline entries go too
+function M.sibling(d, n, o)
+  if type(d) ~= "table" or type(d.mac) ~= "string" or not n.mac or d.mac == n.mac then return false end
+  o = o or {}
+  if (o.bss and o.bss[d.mac]) or (o.macs and o.macs[d.mac]) then return true end
+  local x, y = hexmac(d.mac), hexmac(n.mac)
+  if not x or not y or not M.near_mac(d.mac, n.mac) or math.abs(x[6] - y[6]) > M.SIB_NEAR then return false end
+  local k = type(d.link) == "table" and d.link or {}
+  if k.type == "wifi" or d.name then return false end
+  if d.ip4 and n.ip4 and d.ip4 == n.ip4 then return true end
+  if d.host and o.host and tostring(d.host):lower() == tostring(o.host):lower() then return true end
+  if d.host ~= nil then return false end
+  return d.ip4 == nil or (math.abs(x[6] - y[6]) <= M.SIB_WEAK and d.mdns == nil)
+end
+
+-- Wired behind a box. A box that runs lookout lists the MACs its bridge hears behind each wired
+-- port (feeder.ports_of), the port that leads to this router marked `uplink` and empty (a box that
+-- reaches this router over Wi-Fi has no such port; one that did not find the way at all lists no
+-- MACs, counts only).
+M.HOLD_S = 900   -- s a wired device stays behind a box after the box's bridge stopped listing it
+M.DEPTH = 3      -- levels of boxes the page draws under this router (a deeper box at the third)
+local held = {}  -- mac -> { node, port, speed, at, via }: the last box that listed it, and when
+function M.reset_held() held = {} end
+-- mac -> { { key, port, speed, ok, cut } }: every box that lists it behind a port (once a box). ok:
+-- that box's list is current (state ok); cut: the port has more MACs than it lists (feeder.MAX_PORT_MACS)
+function M.claims(others)
+  local out = {}
+  for _, n in ipairs(others) do
+    local key, mine = n.ap_id or n.id, {}
+    for _, p in ipairs(type(n.ports) == "table" and n.ports or {}) do
+      if type(p) == "table" and not p.uplink and type(p.macs) == "table" then
+        local cut = (tonumber(p.n) or 0) > #p.macs
+        for _, m in ipairs(p.macs) do
+          if type(m) == "string" and not mine[m] then
+            mine[m] = true
+            out[m] = out[m] or {}
+            out[m][#out[m] + 1] = { key = key, port = p.name, speed = p.speed_mbps, ok = n.state == "ok", cut = cut }
+          end
+        end
+      end
+    end
+  end
+  return out
+end
+-- the parents (n.parent): box Y is plugged into box X when X lists one of Y's MACs behind a port.
+-- Only boxes whose list is current (state ok) count. Of several that list Y, the nearest one: the
+-- one every other one lists too (A lists B and C, B lists C: C is B's). No single nearest one, two
+-- that list each other, a ring: Y stays under this router. Returns { [key] = parent key }, also
+-- what owner() walks. The page draws at most DEPTH levels; the parent stays the real one.
+local function macs_of(n, own)
+  local l, o = { n.mac }, own[n.ap_id or n.id] or {}
+  for _, m in ipairs(n.macs or {}) do l[#l + 1] = m end
+  for m in pairs(type(o.macs) == "table" and o.macs or {}) do l[#l + 1] = m end
+  return l
+end
+function M.chain(others, claims, own)
+  own = own or {}
+  local keys, lists = {}, {}   -- lists[x][y]: box x lists one of box y's MACs (x ~= y), on port
+  for _, n in ipairs(others) do keys[n.ap_id or n.id] = n end
+  for _, n in ipairs(others) do
+    local y = n.ap_id or n.id
+    n.parent = nil
+    for _, m in ipairs(macs_of(n, own)) do
+      for _, c in ipairs(claims[m] or {}) do
+        if c.key ~= y and keys[c.key] and c.ok then
+          lists[c.key] = lists[c.key] or {}
+          lists[c.key][y] = lists[c.key][y] or c.port
+        end
+      end
+    end
+  end
+  local par = {}
+  for _, n in ipairs(others) do
+    local y, cs = n.ap_id or n.id, {}
+    for x, l in pairs(lists) do if l[y] then cs[#cs + 1] = x end end
+    local near
+    for _, x in ipairs(cs) do
+      local all = true
+      for _, c in ipairs(cs) do if c ~= x and not (lists[c] and lists[c][x]) then all = false end end
+      if all then
+        if near then near = false else near = x end
+      end
+    end
+    if near then par[y] = { node = near, port = lists[near][y] } end
+  end
+  -- a ring of parents is none
+  local function ring(y)
+    local seen, p = { [y] = true }, par[y]
+    while p do
+      if seen[p.node] then return true end
+      seen[p.node] = true
+      p = par[p.node]
+    end
+    return false
+  end
+  local up = {}
+  for y, p in pairs(par) do if not ring(y) then up[y] = p.node end end
+  for _, n in ipairs(others) do
+    local y = n.ap_id or n.id
+    if up[y] then n.parent = { node = up[y], port = par[y].port } end
+  end
+  return up
+end
+-- the box a wired device is behind: the one claimant, or of several the deepest one on one chain
+-- (every other claimant is above it: a box plugged into a box hears the devices of the one below).
+-- A claimant whose list is not current gives way to one whose list is; one whose port lists only
+-- part of what it hears (cut) cannot say the device is not below another. Claimants on different
+-- branches: none of them. up: chain()'s { key -> parent key }
+function M.owner(cs, up)
+  if not cs or #cs == 0 then return nil end
+  local ok = {}
+  for _, c in ipairs(cs) do if c.ok then ok[#ok + 1] = c end end
+  if #ok > 0 then cs = ok end
+  if #cs == 1 then return cs[1] end
+  up = up or {}
+  local function above(a, b)   -- a is an ancestor of b
+    local k, i = up[b], 0
+    while k and i < 16 do
+      if k == a then return true end
+      k, i = up[k], i + 1
+    end
+    return false
+  end
+  local deep
+  for _, c in ipairs(cs) do
+    local all = true
+    for _, o in ipairs(cs) do
+      if o.key ~= c.key and not above(o.key, c.key) and not (o.cut and not above(c.key, o.key)) then all = false end
+    end
+    if all then
+      if deep then return nil end
+      deep = c
+    end
+  end
+  return deep
+end
+
 -- the access points leave the device list, by MAC (one known only by an address it was typed at
--- stays: the address may be another device's), and the Wi-Fi station counts lose them too
-function M.attach(doc, nodes)
+-- stays: the address may be another device's), with their other MACs (M.sibling; listed in the
+-- node's macs), and the Wi-Fi station counts lose them too. own: { [ap id] = { bss = set, macs =
+-- set, host } } (apfeed.own(): what each one's answer says about itself). A device on a feeder's
+-- wired port (its ports[].macs) is wired behind that access point: link { type wired, node, port }.
+function M.attach(doc, nodes, own)
   if type(nodes) ~= "table" then return doc end
   doc.nodes = nodes
-  local macs = {}
-  for _, n in ipairs(nodes) do if not n.self and n.mac then macs[n.mac] = true end end
+  own = own or {}
+  local macs, others = {}, {}
+  for _, n in ipairs(nodes) do
+    if not n.self and n.mac then macs[n.mac] = true; others[#others + 1] = n end
+  end
+  -- (a radio's BSSID from the document's radios too: the same answer, already checked)
+  local bss = {}
+  for _, r in ipairs(doc.radios or {}) do
+    if r.node then
+      for _, b in ipairs(r.bss or {}) do if b.bssid then bss[r.node] = bss[r.node] or {}; bss[r.node][b.bssid] = true end end
+    end
+  end
+  local ev, listed = {}, {}
+  for _, n in ipairs(others) do
+    local key = n.ap_id or n.id
+    local o, b = own[key] or {}, {}
+    for m in pairs(o.bss or {}) do b[m] = true end
+    for m in pairs(bss[key] or {}) do b[m] = true end
+    ev[n.id] = { bss = b, macs = o.macs, host = o.host }
+    listed[n.id] = true
+  end
+  local function sib_of(d)
+    for _, n in ipairs(others) do if M.sibling(d, n, ev[n.id]) then return n end end
+    return nil
+  end
+  -- the port of this router each box is heard on (before the boxes leave the list)
+  local rport = {}
+  for _, l in ipairs({ doc.devices or {}, doc.offline or {} }) do
+    for _, d in ipairs(l) do
+      local k = type(d.link) == "table" and d.link.type == "wired" and d.link.port or nil
+      if k and macs[d.mac] then
+        for _, n in ipairs(others) do if n.mac == d.mac then rport[n.ap_id or n.id] = k end end
+      end
+    end
+  end
   local gone = {}
-  local function keep(l)
+  local function fold(n, d)
+    sibs[d.mac] = n.id
+    n.macs = n.macs or {}
+    if #n.macs < 16 then n.macs[#n.macs + 1] = d.mac end
+  end
+  local function keep(l, off)
     local o = {}
     for _, d in ipairs(l or {}) do
-      if not macs[d.mac] then o[#o + 1] = d
-      elseif type(d.link) == "table" and d.link.type == "wifi" and d.link.ifname and not d.link.node then gone[d.link.ifname] = (gone[d.link.ifname] or 0) + 1 end
+      if macs[d.mac] then
+        if type(d.link) == "table" and d.link.type == "wifi" and d.link.ifname and not d.link.node then gone[d.link.ifname] = (gone[d.link.ifname] or 0) + 1 end
+      else
+        local n = sib_of(d)
+        if not n and off and sibs[d.mac] then
+          for _, x in ipairs(others) do if x.id == sibs[d.mac] then n = x end end
+        end
+        if n then fold(n, d) else o[#o + 1] = d end
+      end
     end
     return o
   end
   doc.devices = keep(doc.devices)
-  doc.offline = keep(doc.offline)
+  doc.offline = keep(doc.offline, true)
+  for m, id in pairs(sibs) do if not listed[id] then sibs[m] = nil end end
+  for _, n in ipairs(others) do if n.macs then table.sort(n.macs) end end
+  -- a device cabled to a feeder's port: wired behind that access point (not the router's port it
+  -- reaches the router through); the router's port rate is the access point's, not its own
+  local claims = M.claims(others)
+  local up = M.chain(others, claims, own)
+  local at = tonumber(doc.ts)
+  local keys = {}
+  for _, n in ipairs(others) do keys[n.ap_id or n.id] = n end
+  for _, d in ipairs(doc.devices) do
+    local wifi = type(d.link) == "table" and d.link.type == "wifi"
+    local b = not wifi and M.owner(claims[d.mac], up) or nil
+    if b and at then
+      held[d.mac] = { node = b.key, port = b.port, speed = b.speed, at = at, via = rport[b.key] }
+    elseif not wifi and at and not claims[d.mac] then
+      -- (no box lists it now: its bridge forgot a quiet device that this router still hears. Kept
+      -- on that port for HOLD_S while the box still reports its ports and this router hears the
+      -- device where it hears the box; a device heard on another port of this router has moved)
+      local h, n = held[d.mac], nil
+      n = h and keys[h.node]
+      local mine = type(d.link) == "table" and d.link.type == "wired" and d.link.port or nil
+      if h and n and type(n.ports) == "table" and #n.ports > 0 and at - h.at <= M.HOLD_S and at >= h.at and (mine == nil or h.via == nil or mine == h.via) then
+        b = { key = h.node, port = h.port, speed = h.speed }
+      end
+    end
+    if b then
+      d.link = { type = "wired", node = b.key, port = b.port, speed_mbps = b.speed }
+      if d.rate_src == "port" then d.down_bps, d.up_bps, d.rate_src = nil, nil, nil end
+    end
+  end
+  if at then for m, h in pairs(held) do if not (at - h.at <= M.HOLD_S and at >= h.at and keys[h.node]) then held[m] = nil end end end
   for _, r in ipairs(doc.radios or {}) do
     for _, b in ipairs(not r.node and r.bss or {}) do
       if b.ifname and gone[b.ifname] and type(b.stations) == "number" then b.stations = math.max(0, b.stations - gone[b.ifname]) end
@@ -711,6 +991,7 @@ function M.init(L, o)
   LL, cfg = L, L.cfg; RUN = cfg.run_dir
   st.aps, st.conf, st.latch, st.round, st.n, st.start, st.leases, st.leases_m, st.bset, st.bsince, st.targets = {}, {}, {}, nil, 0, nil, nil, nil, nil, nil, nil
   st.unsaved, st.bleft = {}, {}
+  sibs = {}; held = {}
   on = not sys.replay and not cfg.oneshot
   if o.on ~= nil then on = o.on end
   exec = o.exec or sys.exec

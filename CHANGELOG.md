@@ -3,11 +3,242 @@
 All notable changes to lookout. Versions follow `packaging/VERSION`; the packages are
 `<version>-r<release>`.
 
-## 0.9.11: Update now after Check now
+## 1.0.0: access points with a page of their own
+
+Access points get a page of their own. One can run lookout itself and share its devices,
+wired ports and exact join and leave times with the main router; one that only lists its
+devices now also says the moment a device joins or leaves, and gives speeds. Their devices
+count wherever the router's own do.
+
+### A private link to the access points
+
+lookout now reads an access point over SSH with a key of its own, instead of a password over
+plain HTTP. No password or token crosses your network on each read, and the access point proves
+it is the box you set up, so another device on your network can no longer read what it sends or
+answer in its place. The router needs OpenWrt 24.10 or newer (its SSH client); an older one keeps
+the old way.
+
+- On a router with dropbear's SSH client (stock OpenWrt has it), the setup command for an access
+  point makes a user there that can only run lookout's read-only report, with this router's key.
+  The command carries a one-time secret; on its first answer the access point proves it knows the
+  secret for its own SSH key, and that key is then the only one accepted.
+- Joins and leaves come over the same link: one session per access point, closed and opened again
+  when its Wi-Fi restarts.
+- An access point running lookout is paired over the same link too; its token no longer travels
+  on the network.
+- Access points without lookout now share their wired ports as well, so devices cabled to them,
+  and boxes plugged into them, show in the right place.
+- An access point running lookout on an older switch (one with no per-port bridge table) reads
+  its wired ports from the switch.
+- New states: "Answered with another key" (another device answers in its place, or the box
+  was reset; Connect again) and "Can’t connect privately" (this router lost its SSH client;
+  Connect again uses the read-only sign-in instead). The Connection card says whether the link
+  is private, and a box still on the old way is offered Connect again.
+- Access points set up before keep working over HTTP until you connect them again, and keep
+  working while the new command waits to be run: lookout moves one to the private link only once
+  it has proved itself.
+- An access point running lookout read over the private link still knows which port leads to the
+  main router.
+
+### lookout on the access point
+
+An access point can now run lookout itself and share its devices with the main router, instead
+of a sign-in to its admin page. It also shares its wired ports and the exact moment each device
+joins or leaves it.
+
+- Adding an access point, or Change connection on its page, offers "See its devices, wired ports
+  and exact times" next to "See its devices". It needs about 2 MB of free storage, which most
+  access points with 8 MB of flash do not have: lookout reads the access point's free storage,
+  memory and OpenWrt version when it can and offers the install only when there is room and the
+  version is new enough, else it says why in one sentence. Low free memory is mentioned but does
+  not stop it. When nothing is known yet, lookout first adds the read-only sign-in to read the
+  storage, then gives the install command if there is room.
+- The command, pasted once on the access point over SSH, checks the free space before it
+  downloads anything and changes nothing when there is no room; it installs lookout there, or
+  updates one too old to pair, and pairs it with this router. lookout notices by itself when it
+  prints "lookout: access point ready", or says in one sentence what is wrong (lookout not running
+  there, a lookout too old to share its devices: Update it; one newer than this router's: update
+  this router; a pairing turned down: Connect again). Connect again makes a new pairing code: the
+  old one stops working. Going back to checks only, and Remove, hand back the command that ends
+  the pairing there.
+- The pairing and unpairing commands are a few short lines, like the sign-in's, so a paste into
+  the access point's shell over SSH is never cut short; they stop at the first step that fails
+  and say "access point ready" only when everything worked. Unpairing changes nothing on a box
+  that is not paired.
+- An access point paired this way runs lookout with no dashboard of its own: it reads its radios,
+  Wi-Fi devices, wired ports and system figures, keeps the last 256 joins and leaves in memory, and
+  writes nothing to flash but its settings and the pairing. Its page says in one line where its
+  devices show, with a link. It uses about 3 MB of memory, and its log says every few minutes
+  how much CPU each read takes there. An access point that already runs lookout with its dashboard keeps it and also
+  shares its devices. Pasting the command on the main router by mistake changes nothing.
+- The main router reads it every 10 seconds while the dashboard is open, the same way and with
+  the same limits as the device-list sign-in. Moves between access points are timed by the moment
+  the device joined, and a trip to another access point and back between two reads is a move
+  each way. When lookout restarts on the main router, it picks up the joins and leaves the
+  access point kept meanwhile (its last 256). After the main router itself restarts it starts
+  from the devices the access point lists then; the joins and leaves from while it was off are
+  not counted. A restart on either side never counts a move twice.
+- Switching an access point from one way to the other keeps it one entry: no device is listed
+  twice.
+- Security: the router keeps a 128-bit pairing token readable by root only; the access point keeps
+  only its hash and compares it in constant time. The access point answers only callers on its
+  own networks and stops counting wrong tokens after 20 in 10 seconds; the right one always works.
+- State document: `nodes[]` `source: "feed"`, `via`, `ports`, states `old` and `newer`, and the
+  access point's specs (`flash_total_kb`, `flash_avail_kb`, `target`, `rootfs_type`,
+  `os_version`); `feeding` on a paired access point (schema 2, additive). API: `op=ap_pair`
+  (`renew`, error `cannot_host`), `op=feed` (bearer token), `op=feed_pair`, `op=feed_unpair`;
+  `op=ap_check` takes `via`.
+- Wi-Fi link rates from stock OpenWrt 23.05 and later are read in the right unit, on the router
+  and from access points, also when every device on a radio is slower than 120 Mbit/s.
+
+### Joins and leaves as they happen
+
+An access point that shares its devices now also tells the router the moment a device joins or
+leaves it, with nothing installed on it.
+
+- The setup command gives the access point's read-only sign-in one more permission: to follow
+  its joins and leaves. It still cannot change settings or read Wi-Fi passwords. Access points
+  set up before keep working as they did; the Connection card on the access point's page says
+  "Connect again to see joins and leaves as they happen", with Connect again, until the command
+  is run on them again, and says whether joins and leaves are seen as they happen.
+- A device that joins an access point is listed at once (its signal and link rate follow within
+  seconds), and a move between access points is timed to the second it joined the new one.
+- A device that drops off Wi-Fi for a few seconds and comes back is no longer a leave and a join:
+  Logs reads "Dropped off Wi-Fi on Upstairs for 9 s, then came back." (at most 6 such lines a
+  device an hour). A leave says why when the access point tells: "Disconnected from Wi-Fi. The
+  device ended the connection." or "It went out of range." Switching between 2.4 and 5 GHz on
+  the same access point is neither.
+- Phones passing by ask every access point about its networks many times a minute; those
+  requests are dropped as they arrive and never stored.
+- The router keeps one connection per Wi-Fi network of each access point (at most 8 access
+  points), signs in again before the sign-in expires, and reconnects with growing waits when an
+  access point restarts, reloads or turns its Wi-Fi off. An access point closes a connection that
+  had nothing to say for 30 seconds (a 5 GHz network at night, most of the time): lookout opens it
+  again at once and keeps showing joins and leaves as they happen, instead of waiting longer each
+  time and missing them. Polling stays for signal, rates and
+  radios. With `option ap_poll_idle '0'`, joins and leaves are followed only while the dashboard
+  is open, like the polling.
+- State document: `nodes[].live` (`on`, `off`, `needs_permission`), `offline[].left_at` and
+  `left_why` (schema 2, additive).
+
+### The Access points page
+
+Access points have a page of their own, between Wi-Fi and Devices (under More on phones), at
+`/access-points`. Settings keeps one row that opens it.
+
+- The list: this router first, then any box that needs attention, then the rest. Each row shows
+  its devices (and how many have a weak signal) and its channels; a box with a problem says it in
+  one sentence with one action: not answering (Check now), not connected yet (Finish connecting),
+  sign-in refused (Connect again), last device list kept, admin page HTTPS only (Install lookout
+  instead), another device at its address (Change address), lookout on it too old (Update it),
+  just checking that it is on, waiting for its first answer. The header names the box that is down.
+- A line above the rows flags boxes that share a channel or overlap: the same channel, wide 5 GHz
+  channels that cover another box's, 2.4 GHz channels closer than 1, 6 and 11. It says which to
+  change and to what.
+- A line suggests a device whose name says it is a router or access point, or another lookout
+  running as an access point, with Add it. A page with none yet explains what adding one gives.
+- Each box has a page (back and forward work): its model, address, uptime, memory and firmware;
+  its devices weakest first with a weak filter; its radios with how busy each channel is; its wired
+  ports when lookout runs on it; today's moves to and from it; its activity from Logs; and how
+  lookout is connected to it. When it is down, the fix comes first and its devices say where they
+  went: on another box now, or offline.
+- Add access point is three steps: pick a device lookout found (or type an address; an address
+  nothing answers at is caught), choose what to see ("See its devices" by default, "See its
+  devices, wired ports and exact times", or "Only know if it is on"), then paste one command.
+  lookout notices by itself when it has run and opens the box's page. A box lookout already pairs
+  with as another lookout needs only a pairing code.
+- Installing lookout on an access point is offered only where it fits: once lookout can read the
+  box, it knows its free storage, and a box without about 2 MB free (one with 8 MB of flash) keeps
+  reading its device list instead, with the reason. A box with room gets one quiet line on its page.
+- Rename, Change address, Check now, Connect again, Open its admin page and Remove are on the box's
+  page. The banners for access points open the box's page and hide while you are on it. Home's
+  access points, Topology and the Wi-Fi page's groups open it too.
+- Before Add offers a way, lookout asks the box what it runs: OpenWrt with its device list over
+  the web (all three ways), OpenWrt without it or an admin page over HTTPS only (installing lookout
+  is picked; it checks the room itself), or not OpenWrt (only knowing whether it is on, with "It
+  runs OpenWrt" for when you know better). It asks without signing in and follows no redirect.
+- Fixes from a design review of the page: the page no longer redraws under the pointer every
+  2 seconds (the ⋯ menu, hover and focus stay), Back never gets stuck on a removed box, closing
+  Add at its first step takes the box off again while a later step keeps it and says where to
+  finish, the dialog moves on by itself from any page (Add from a device's page), and waiting for
+  the command to run is never shown as a failure. Three boxes on one 2.4 GHz channel get one
+  sentence that spreads them over 1, 6 and 11. Devices on a box down "show as offline"; a box
+  whose sign-in is refused keeps no device list.
+- API: `op=ap_addr` (Change address), `op=ap_probe` (what the box at an address runs).
+- Fixed: a main router with no Wi-Fi of its own whose access points share theirs had its Wi-Fi,
+  Radios and Channels pages greyed out and "Not available". They stay open and say that this
+  router has no Wi-Fi of its own; Wi-Fi radios shows the access points'.
+- Fixed: the Devices filter counted wired devices, and ones whose link is unknown, under "Access
+  point › This router". Only Wi-Fi devices belong to an access point; This router is left out of
+  that filter when it has no Wi-Fi.
+
+### Access points' devices count everywhere
+
+Devices on an access point now count wherever the router's own Wi-Fi devices do.
+
+- Download and upload speeds for devices on an access point come from the access point's own
+  byte counters: the average between two of its answers (every 10 seconds while the dashboard is
+  open, every minute otherwise). They feed the device list, the device page, its activity and
+  data today. Right after a device joins, moves, changes band or reconnects, or after the access
+  point restarts, there is no speed until the next answer; then, and when the answer is too old,
+  the router's own connection counters are used as for a device behind a switch (a router whose
+  hardware forwards traffic on its own has none to give).
+- An access point shows once: its other hardware addresses (each Wi-Fi network's, a second port
+  that took an address of its own, the ports of a box that runs lookout) are part of it, not
+  devices of their own. Its page lists them under "Also seen as".
+- A nameless TP-Link box on a cable is suggested on the Access points page when it answers as
+  OpenWrt or not at all on the web. A device with no name is called by its maker where lookout
+  knows it ("TP-Link 70:93:89" rather than "Device 70:93:89").
+- Devices on an access point that are idle (a plug, a printer) keep their name and address from
+  the router's own leases. After lookout restarts, a device on an access point is listed on the
+  network, not as offline, until that box answers again.
+- Home's Wi-Fi health and retries include the access points' devices and say which box each is on.
+  Coverage by room works for a phone on an access point, measured by that box (every 10 seconds).
+- Channels shows your own access points apart from routers nearby, says when one uses a channel
+  you look at, and counts only this router's devices when you change its own channel.
+- Logs and the access point's Activity: a device that joins an access point is logged as it gets
+  its address, and a leave names the box ("Disconnected from Wi-Fi on Upstairs.").
+- Devices cabled to an access point that runs lookout show on that box, with the port.
+- An access point plugged into another one shows under it: on the Access points page, on the
+  map (three levels at most), and on its page as "Plugged into" with the port; the other box's
+  Wired ports names it on that port. A device that both boxes hear is on the one it is plugged
+  into. When two boxes hear the same device and neither is plugged into the other, it stays the
+  router's. A device keeps its port on a box for 15 minutes after that box stops hearing it,
+  while no other box hears it and the router still hears it in the same place.
+- An access point running lookout that cannot tell which port leads to the main router no
+  longer lists devices on its ports; before, the router read its whole network as wired behind
+  that box.
+- The Block dialog for a device on an access point says that it stays connected to that box.
+- The Access points page lists each radio's Wi-Fi names, and Add's suggested name is never one
+  already in use. The page updates when an access point is added in another tab; a text selection
+  holds it still for at most 15 seconds.
+- An access point whose sign-in worked once still reads as "sign-in gone" after this router
+  restarts, not as never set up.
+- Pairing needs lookout 1.0.0 on the access point.
+- Empty states sit centred in their card on every page.
+
+### Updates
 
 - After Check now finds a newer version, the update dialog offers Update now straight away, as
   Settings › Updates does. Before, it showed only the command to copy until the page was
   reloaded.
+
+### Development
+
+- `tests/unit/feeder_test.lua` pastes the pairing and unpairing commands into `busybox ash -i` on
+  a pseudo-terminal (`tests/lib/pty.lua`, now through `env -i` so the shell gets its whole
+  environment), with df, wget, the installer and lookout stood in for.
+- `python3 dev/mock.py 8765 --aps=3 --ubus` with `--ap-sibling`, `--ap-quiet`, `--ap-nearby`,
+  `--no-hostapd` and `--you-on-ap` show a box with a second address, idle devices on an access
+  point, your own access points in the channel scan, a router without hostapd and a phone on an
+  access point; `--feeder`, `--live` and `--ap-slow` show lookout on an access point, joins and
+  leaves as they happen, and a slow first answer; `--ap-chain` an access point plugged into
+  another. `nodes[].macs` and `nodes[].parent` in the state document.
+  `tests/lib/fake-ap-http.lua` closes idle streams as an access point does (`idle_s`, `abrupt`).
+- `tests/unit/ap_link_test.lua` covers the private link: the setup command, the report's lines,
+  pairing and the pinned key, a wrong key or secret, a feeder's feed and joins and leaves over SSH,
+  removal; it runs dropbear in the test image. The mock reads access points over SSH by default;
+  `--ap-http` shows the old way, and `--ap-states` takes `wrong_key` and `http`.
 
 ## 0.9.10: AdGuard Home, with what it costs
 

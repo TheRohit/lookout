@@ -1,0 +1,14 @@
+{
+	"phy0-ap0": { "freq": 2437, "clients": {
+		"02:00:5e:30:00:01": { "auth": true, "assoc": true, "authorized": true, "preauth": false, "wds": false, "wmm": true, "ht": true, "vht": false, "he": false,
+		  "wps": false, "mfp": false, "mbo": false, "rrm": [ 0, 0, 0, 0, 0 ], "extended_capabilities": [ 4, 0, 0, 2 ], "aid": 1,
+		  "bytes": { "rx": 650100, "tx": 2100100 }, "airtime": { "rx": 120000, "tx": 340000 }, "packets": { "rx": 1201, "tx": 1501 },
+		  "rate": { "rx": 6500000, "tx": 7220000 }, "signal": -56, "capabilities": { } }
+	} },
+	"phy1-ap0": { "freq": 5180, "clients": {
+		"02:00:5e:30:00:03": { "auth": true, "assoc": true, "authorized": true, "preauth": false, "wds": false, "wmm": true, "ht": true, "vht": true, "he": false,
+		  "wps": false, "mfp": true, "mbo": false, "rrm": [ 115, 0, 0, 0, 0 ], "extended_capabilities": [ 4, 0, 0, 2, 0, 0, 0, 64 ], "aid": 1,
+		  "bytes": { "rx": 81000500, "tx": 920000500 }, "airtime": { "rx": 9000000, "tx": 31000000 }, "packets": { "rx": 90010, "tx": 120010 },
+		  "rate": { "rx": 26000000, "tx": 26330000 }, "signal": -61, "capabilities": { } }
+	} }
+}

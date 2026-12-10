@@ -116,7 +116,10 @@ def mock_states():
             argv = ['--device', dev] + [f'--{s}' for s in combo]
             mock.configure(argv)
             for _ in range(3): yield 'mock.py ' + ' '.join(argv), mock.state()   # a few ticks: the feed is random
-        for extra in (['--nodes=3'], ['--ap', '--nodes=3'], ['--nodes=5'], ['--ap', '--nodes=17'], ['--nodes=4', '--names=dup', '--same-id'], ['--ap', '--nodes=4', '--names=long', '--same-id'], ['--nodes=20', '--confirmed=all'], ['--nodes=5', '--confirmed=none', '--same-id'], ['--nodes=30', '--confirmed=mix', '--same-id=2'], ['--nodes=3', '--confirmed=all', '--same-id=2'], ['--nodes=4', '--missing=3'], ['--nodes=1', '--missing=2'], ['--aps=1'], ['--aps=3'], ['--empty', '--aps=2'], ['--ap', '--nodes=3', '--aps=2'], ['--nodes=5', '--confirmed=all', '--aps=8'], ['--aps=6', '--ubus'], ['--empty', '--aps=6', '--ubus'], ['--ap', '--aps=3', '--ubus'], ['--aps=3', '--ubus', '--roams'], ['--empty', '--aps=3', '--ubus', '--roams'], ['--nodes=3', '--confirmed=all', '--aps=8', '--ubus']):   # other lookouts on the network, access points
+        for extra in (['--nodes=3'], ['--ap', '--nodes=3'], ['--nodes=5'], ['--ap', '--nodes=17'], ['--nodes=4', '--names=dup', '--same-id'], ['--ap', '--nodes=4', '--names=long', '--same-id'], ['--nodes=20', '--confirmed=all'], ['--nodes=5', '--confirmed=none', '--same-id'], ['--nodes=30', '--confirmed=mix', '--same-id=2'], ['--nodes=3', '--confirmed=all', '--same-id=2'], ['--nodes=4', '--missing=3'], ['--nodes=1', '--missing=2'], ['--aps=1'], ['--aps=3'], ['--empty', '--aps=2'], ['--ap', '--nodes=3', '--aps=2'], ['--nodes=5', '--confirmed=all', '--aps=8'], ['--aps=6', '--ubus'], ['--empty', '--aps=6', '--ubus'], ['--ap', '--aps=3', '--ubus'], ['--aps=3', '--ubus', '--roams'], ['--empty', '--aps=3', '--ubus', '--roams'], ['--nodes=3', '--confirmed=all', '--aps=8', '--ubus'], ['--aps=6', '--feeder'], ['--empty', '--aps=5', '--feeder', '--roams'], ['--ap', '--feeder'], ['--aps=3', '--ubus', '--live'], ['--aps=6', '--ubus', '--live', '--roams'], ['--empty', '--aps=3', '--ubus', '--live'], ['--aps=6', '--feeder', '--live'], ['--ap-states', '--roams'], ['--ap-states=moved,old,invalid,unsupported,https_only,waiting,small,feed', '--ap-slow'],
+                      ['--aps=3', '--ubus', '--ap-sibling', '--ap-quiet', '--ap-nearby', '--no-hostapd', '--you-on-ap'], ['--aps=6', '--feeder', '--ap-quiet', '--no-hostapd'],
+                      ['--empty', '--aps=3', '--ubus', '--ap-sibling', '--ap-quiet'], ['--no-wifi', '--aps=3', '--ubus', '--ap-quiet'],
+                      ['--aps=3', '--ap-chain'], ['--aps=5', '--ap-chain', '--live', '--roams'], ['--empty', '--aps=3', '--ap-chain']):   # other lookouts on the network, access points
             argv = ['--device', dev] + extra
             mock.configure(argv)
             yield 'mock.py ' + ' '.join(argv), mock.state()
@@ -125,7 +128,8 @@ def mock_channels():
     import importlib
     sys.path.insert(0, HERE)
     mc = importlib.import_module('mock_channels')
-    for opt in ({}, {'empty': True}, {'radar': 0}, {'radar': 3}, {'read-only-channels': True}, {'unread-busy': True}):
+    own = {'5': [{'bssid': '02:5a:11:3c:00:69', 'ssid': 'Home', 'ch': 44, 'width_mhz': 80, 'signal_dbm': -48, 'gen': 6}], '2.4': []}
+    for opt in ({}, {'empty': True}, {'radar': 0}, {'radar': 3}, {'read-only-channels': True}, {'unread-busy': True}, {'own_nets': own}):
         yield 'mock_channels ' + json.dumps(opt), mc.channels(opt)
     # a change under way (op=chan_set): the document reports it and leaves the restarting radio out
     saved = dict(mc.LAST), dict(mc.SET)
@@ -140,6 +144,39 @@ def roam_lines():
     f = json.load(open(os.path.join(HERE, '..', 'tests', 'fixtures', 'roam-lines.json')))
     return [f'mock.roam_text case {i}: want {c["want"]!r}, got {got!r}' for i, c in enumerate(f['cases'], 1)
             for got in [mock.roam_text(c['p'], c['cut'], lambda x: f['names'].get(x, x))] if got != c['want']]
+
+def parity():
+    """the access point parity switches show what they say (dev/mock.py mirrors nodes.lua, apfeed.lease_fill, api.lua wifi)"""
+    sys.path.insert(0, HERE)
+    import mock
+    out = []
+    def want(what, ok):
+        if not ok: out.append('mock parity: ' + what)
+    mock.APS = None
+    mock.configure(['--aps=3', '--ubus', '--ap-sibling', '--ap-quiet', '--feeder', '--no-hostapd'])
+    mock.seed_aps()
+    for x in mock.APS: x['polled'] = 0
+    s = mock.state(); macs = {d['mac'] for d in s['devices'] + s['offline']}
+    up = next(n for n in s['nodes'] if n.get('name') == 'Upstairs')
+    want("the first access point's second MAC is folded into it", '02:5a:11:3c:00:20' not in macs and '02:5a:11:3c:00:20' in up.get('macs', []))
+    want('a nameless box not on the list stays a device, its second MAC too', {'60:32:b1:70:93:89', '60:32:b1:70:93:8a'} <= macs)
+    q = [d for d in s['devices'] if d['mac'] in ('9a:31:c2:5e:10:07', '9a:31:c2:5e:10:08')]
+    want('two quiet devices on the first access point, one with no address', len(q) == 2 and sum(1 for d in q if d['ip4'] is None) == 1)
+    w = [d for d in s['devices'] if d['link'].get('type') == 'wired' and d['link'].get('node')]
+    want("a feeder's wired-port devices are behind it, with no port rate of this router", w and all(d['link'].get('port') and d.get('rate_src') != 'port' for d in w))
+    own = [d for d in s['devices'] if d['link'].get('type') == 'wifi' and not d['link'].get('node')]
+    want("no hostapd: this router's own devices have no retries; the access points' keep theirs",
+         all(d['link'].get('retry_pct') is None for d in own) and any(d['link'].get('retry_pct') is not None for d in s['devices'] if d['link'].get('node')))
+    mock.configure(['--aps=2', '--ubus', '--ap-nearby', '--you-on-ap'])
+    mock.seed_aps()
+    for x in mock.APS: x['polled'] = 0
+    mock.state(); nets = mock.own_nets()
+    bss = {b['bssid'] for r in mock.state()['radios'] if r.get('node') for b in r['bss']}
+    want("Channels hears the access points' own networks by the BSSIDs they report", nets['5'] and all(n['bssid'] in bss for n in nets['5'] + nets['2.4']))
+    sta = mock.wifi('wifi', {})['sta']
+    want('the Wi-Fi page reads a device on an access point from it', sta.get('node') == mock.APS[0]['id'])
+    mock.APS = None
+    return out
 
 def main(paths):
     also = paths[:1] == ['--also']
@@ -156,7 +193,7 @@ def main(paths):
         if errs:
             bad += 1; print(f'check-schema: {name}'); [print('  ' + e) for e in errs[:20]]
     if not paths or also:
-        for e in roam_lines(): bad += 1; print('check-schema: ' + e)
+        for e in roam_lines() + parity(): bad += 1; print('check-schema: ' + e)
     seen = len({n for n, _ in docs})
     print(f'check-schema: {"ok" if not bad else "FAILED"}, {seen} documents against {os.path.relpath(SCHEMA_PATH)}'
           + (f', {len(chans)} against {os.path.relpath(CHANNELS_PATH)}' if chans else ''))

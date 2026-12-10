@@ -17,6 +17,8 @@
 --   http(url, opts) -> status, body, headers | nil, err   plain http:// only (AdGuard Home on the
 --                                          router, a self-hosted libSQL); never TLS, never a shell,
 --                                          so passwords and tokens stay off command lines
+--   ask(host, port, text, opts) -> text | nil, err   one bounded exchange with a box that may not
+--                                          answer (a connect that times out, a capped read)
 --   writes                                 bytes written per data-dir file class (accounting)
 --   count_write(p, n)                      add a helper's write (tar snapshot) to the accounting
 --   acct_root                              the durable dir whose writes count (default: the data dir;
@@ -354,6 +356,48 @@ function M.http(url, o)
   for k, v in head:gmatch("\n([^:\r\n]+):%s*([^\r\n]*)") do hdr[k:lower()] = v end
   if (hdr["transfer-encoding"] or ""):lower():find("chunked", 1, true) then body = dechunk(body) end
   return status, body, hdr
+end
+
+-- ask(host, port, text, { wait = s, max = bytes }) -> what came back (at most max bytes) | nil, why
+--   One short exchange with a box on the home network that may not answer at all: a connect that
+--   gives up after wait seconds (a dropped SYN would otherwise hold it for minutes), text sent,
+--   then read until the other side closes, max bytes arrived or wait seconds passed. text nil:
+--   only whether it accepts a connection ("" when it does). why: "refused" | "timeout".
+--   IPv4 only; replay refuses everything.
+function M.ask(host, port, text, o)
+  o = o or {}
+  if R then return nil, "refused" end
+  local wait, max = o.wait or 2, o.max or 16384
+  local s = nixio.socket("inet", "stream"); if not s then return nil, "refused" end
+  s:setblocking(false)
+  local ok, code = s:connect(host, port)
+  if not ok and code ~= nixio.const.EINPROGRESS then s:close(); return nil, "refused" end
+  if not ok then
+    local r = nixio.poll({ { fd = s, events = nixio.poll_flags("out") } }, wait * 1000)
+    if not r or r < 1 then s:close(); return nil, "timeout" end
+    local err = s:getopt("socket", "error")
+    if err and err ~= 0 then s:close(); return nil, "refused" end
+  end
+  if not text then s:close(); return "" end
+  local sent, at = 0, M.now()
+  while sent < #text do
+    local n = s:send(text:sub(sent + 1))
+    if n and n > 0 then sent = sent + n
+    elseif M.now() - at > wait then s:close(); return nil, "timeout"
+    else nixio.poll({ { fd = s, events = nixio.poll_flags("out") } }, 100) end
+  end
+  local parts, got, deadline = {}, 0, M.now() + wait
+  while got < max and M.now() < deadline do
+    local r = nixio.poll({ { fd = s, events = nixio.poll_flags("in", "hup", "err") } }, 100)
+    if r and r > 0 then
+      local d = s:recv(math.min(4096, max - got))
+      if not d or d == "" then break end
+      parts[#parts + 1] = d; got = got + #d
+    end
+  end
+  s:close()
+  if got == 0 and M.now() >= deadline then return nil, "timeout" end
+  return table.concat(parts)
 end
 
 return M

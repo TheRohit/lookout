@@ -2,7 +2,7 @@
 
 Channels, widths, signals and busy shares follow a real AOT5222ZY scan (2026-12-08); names and BSSIDs
 are made up. Two BSSIDs one apart on the same channel at the same signal are one router with two names.
-  channels(opt) -> dict      opt: the mock's OPT (empty: no neighbours heard; radar: hits this week,
+  channels(opt) -> dict      opt: the mock's OPT (own_nets: {band: [net]} the connected access points' own, --ap-nearby; empty: no neighbours heard; radar: hits this week,
                              0 = the 5 GHz radio is back at its set 160 MHz; radar_min: minutes since
                              the last hit; read-only-channels: no can_change; unread-busy: no busy
                              reading for the 5 GHz block in use or any 2.4 GHz channel, as the
@@ -54,10 +54,10 @@ def channels(opt):
     empty = bool(opt.get('empty'))
     r5 = {'id': 'wlan0', 'band': '5', 'ssid': 'home-5G', 'channel': 36, 'width_mhz': 80 if radar else 160, 'width_set_mhz': 160,
           'channel_set': 36, 'allowed': ALLOWED5, 'busy': {str(k): v for k, v in BUSY5.items()}, 'busy_src': 'chan_info',
-          'nets': [] if empty else NETS5, 'scanned_at': now - 240}
+          'nets': [] if empty else NETS5 + opt.get('own_nets', {}).get('5', []), 'scanned_at': now - 240}
     r24 = {'id': 'wlan1', 'band': '2.4', 'ssid': 'home-2G', 'channel': 11, 'width_mhz': 20, 'width_set_mhz': 40,
            'channel_set': 11, 'allowed': [{'ch': c} for c in range(1, 12)], 'busy': {str(k): v for k, v in BUSY24.items()},
-           'busy_src': 'chan_info', 'nets': [] if empty else NETS24, 'scanned_at': now - 250}
+           'busy_src': 'chan_info', 'nets': [] if empty else NETS24 + opt.get('own_nets', {}).get('2.4', []), 'scanned_at': now - 250}
     if opt.get('unread-busy'):
         r5['busy'] = {k: v for k, v in r5['busy'].items() if int(k) >= 149}
         r24['busy'] = {}

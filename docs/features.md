@@ -32,6 +32,20 @@ Internet → router → radios and switch ports → devices, with moving dots fo
 
 ![Topology](screens/topology.png)
 
+### Access points
+Every access point on one page: this router first, then each box with its devices (and how many have a weak signal) and its channels, with a line when two boxes overlap on the air. Each box has its own page: its devices weakest first, its radios, today's moves to and from it, its activity, and how lookout is connected to it. Add access point takes three steps; on stock OpenWrt, lookout can read the box's device list, follow joins and leaves as they happen, or run on the box itself. These screenshots use made-up example data, so nothing is blurred.
+
+![Access points](screens/access-points.png)
+
+![An access point's page](screens/access-point.png)
+
+<table>
+  <tr>
+    <td width="70%"><a href="screens/access-points-add.png"><img src="screens/access-points-add.png" alt="Add access point, step 2: what lookout should show about it"></a></td>
+    <td width="30%"><a href="screens/access-points-phone.png"><img src="screens/access-points-phone.png" alt="The Access points page on a phone"></a></td>
+  </tr>
+</table>
+
 ### Wi-Fi radios
 Both bands with channel, width, transmit power, client count, average signal and traffic right now, a channel map, every device placed by signal strength, retries per device, the room coverage summary, and a table of every Wi-Fi device.
 
