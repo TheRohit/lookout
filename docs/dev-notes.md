@@ -561,6 +561,19 @@ one LAN) and an access point are unchanged: the golden exec traces did not move.
   network's subnet and the MAC is not seen already; at most `PER_NET` (512) per network, the
   MACs kept on the previous tick first (the kernel's table order changes; without that the kept
   set flickered). `L.netof[mac]` is the network's id (`normalize.lua` gives it as `segment`).
+- Repeaters that relay (`lans.unrelay`, every IPv4 read, router only). OpenWrt's "relay bridge"
+  (relayd, `proto relay`: a box joined to the main Wi-Fi as a client, its own clients on its LAN)
+  answers ARP for every device behind it with its own client MAC, so the neighbour table holds
+  that one MAC for several addresses and `mac2ip` kept only one: the devices behind it read as
+  one device, and as none when the repeater is a named access point (`nodes.attach` takes its
+  MAC out). relayd passes DHCP through untouched, so this router's lease (`L.lease4`, read every
+  30 ticks) names each one's real MAC. An entry is renamed when its MAC holds two or more
+  addresses on its interface, the lease for its address names another MAC, and that MAC has no
+  neighbour entry of its own. A device behind the repeater with a static address (no lease)
+  stays under the repeater's MAC. The repeater's own address: `nodes.where` takes the address it
+  was set up at (else the last one it answered on) while its MAC still holds it, since `mac2ip`
+  may name any of the relayed ones (seen on the Archer bench box: the poll went to a laptop
+  behind it). Seen on hardware 2026-12-11 (Archer C6 v2, OpenWrt 25.12.6, relayd 2025.10.04).
 - IPv4 hold: a device whose ARP entry goes while its IPv6 neighbour stays (`L.v6macs`, from the
   last connection scan) keeps its IPv4 address as its key for `HOLD4` (600 s, `L.held4`), so its
   connections, lookups and rates do not move to its MAC and back.

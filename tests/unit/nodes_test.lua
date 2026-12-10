@@ -66,6 +66,25 @@ T.test("nodes: the settings sections are read back field by field; a bad one is 
 end)
 
 ------------------------------------------------------------------ the ping round
+T.test("nodes.where: a relaying repeater is asked at the address it was set up at, not a device's behind it", function()
+  local RPT = "62:32:b1:70:93:88"
+  local ap = { mac = RPT, address = "192.168.10.250" }
+  -- (lookoutd's mac2ip keeps one address a MAC: here the laptop's, which still had the repeater's MAC)
+  local ctx = { mac2ip = { [RPT] = "192.168.10.212" }, ip2mac = { ["192.168.10.212"] = RPT, ["192.168.10.250"] = RPT, ["192.168.10.226"] = RPT } }
+  T.same({ N.where(ap, {}, ctx) }, { "192.168.10.250", "neigh" })
+  T.same({ N.where({ mac = RPT }, { ip = "192.168.10.226" }, ctx) }, { "192.168.10.226", "neigh" }, "no address set: the last one it answered on")
+  -- once the leases gave the laptop its own MAC (lans.unrelay) the repeater's MAC no longer holds .212
+  ctx = { mac2ip = { [RPT] = "192.168.10.226" }, ip2mac = { ["192.168.10.212"] = "ea:9b:2f:51:92:15", ["192.168.10.250"] = RPT, ["192.168.10.226"] = RPT } }
+  T.same({ N.where(ap, { ip = "192.168.10.212" }, ctx) }, { "192.168.10.250", "neigh" }, "not the last answer: another device holds it now")
+  -- an address the MAC no longer holds is not taken: it moved
+  ctx = { mac2ip = { [RPT] = "192.168.10.7" }, ip2mac = { ["192.168.10.7"] = RPT } }
+  T.same({ N.where(ap, {}, ctx) }, { "192.168.10.7", "neigh" })
+  -- the repeater's own entry gone (a reboot): its MAC's only address is the laptop's, which this
+  -- router leased to the laptop; the address it was set up at is asked instead
+  ctx = { mac2ip = { [RPT] = "192.168.10.212" }, ip2mac = { ["192.168.10.212"] = RPT }, lease4 = { ["ea:9b:2f:51:92:15"] = "192.168.10.212" } }
+  T.same({ N.where(ap, {}, ctx) }, { "192.168.10.250", "set" })
+end)
+
 T.test("nodes: the ping line holds only checked addresses and this box's own path", function()
   local cmd = N.ping_cmd({ "10.0.0.2", "10.0.0.3" }, "/tmp/lookout/aps.ping")
   T.match(cmd, "^%(o=/tmp/lookout/aps%.ping; for i in 10%.0%.0%.2 10%.0%.0%.3; do ping %-c 1 %-W 1 %$i > %$o%.%$i 2>&1 & done; wait;")

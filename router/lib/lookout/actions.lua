@@ -570,6 +570,42 @@ function M.new(ctx)
     if not r or #r ~= 16 then return nil end
     return (r:gsub(".", function(ch) return string.format("%02x", ch:byte()) end))
   end
+  -- the MAC of an access point added by a typed address before this router had one for it (the
+  -- collector latches it at its first answer, nodes.lua; this does not wait for that): one ping,
+  -- then the neighbour table, and the MAC found is saved with it. -> mac | nil, why: "gone", "mac"
+  -- (no address either), "noanswer" (nothing answered there), "exists" (another one's MAC),
+  -- "blocked". Tests: ctx.ping(addr), ctx.arp (text, or a function that returns it).
+  local function ap_mac(id)
+    local N = require "lookout.nodes"
+    local s = ap_find(select(3, ap_sections()), id)
+    if not s then return nil, "gone" end
+    local mac = N.mac_ok(s.o.mac)
+    if mac then return mac end
+    local addr = N.addr_ok(s.o.address)
+    if not addr then return nil, "mac" end
+    local function arp() if type(ctx.arp) == "function" then return ctx.arp() end return ctx.arp end
+    -- (pinged first: an entry left from a device that held the address before is not taken)
+    if ctx.ping then ctx.ping(addr) else sys.exec("ping -c 1 -W 1 " .. addr .. " >/dev/null 2>&1") end
+    mac = N.arp_mac(addr, arp())
+    if not mac then return nil, "noanswer" end
+    if loadjson(DATA .. "/blocked.json")[mac] then return nil, "blocked" end
+    return locked(function()
+      local S, st, secs = ap_sections()
+      local s2 = ap_find(secs, id)
+      if not s2 then return nil, "gone" end
+      if N.mac_ok(s2.o.mac) then return N.mac_ok(s2.o.mac) end
+      for _, x in ipairs(N.read_aps(secs)) do if x.id ~= id and x.mac == mac then return nil, "exists" end end
+      local o = {}
+      for k, v in pairs(s2.o) do if type(k) == "string" and k:match("^[%w_]+$") and type(v) == "string" and not v:find("['\r\n]") then o[k] = v end end
+      o.id, o.mac = id, mac
+      local put = pcall(S.put, st, "ap_" .. id, "ap", o, s2.key, AP_ORDER)
+      if not put then return nil, "busy" end
+      local ok, err = S.commit(st)
+      if not ok then return nil, err end
+      touch()
+      return mac
+    end)
+  end
   local function forget(id)
     local A = require "lookout.aps"
     A.forget(id, RUN, PASS)
@@ -606,7 +642,8 @@ function M.new(ctx)
     local secs = select(3, ap_sections())
     local s = ap_find(secs, a.id)
     if not s then return nil, "gone" end
-    if not require("lookout.nodes").mac_ok(s.o.mac) then return nil, "mac" end
+    local mac, why = ap_mac(a.id)
+    if not mac then return nil, why end
     local pub = ssh_pub()
     if pub then
       local L = require "lookout.aplink"
@@ -670,6 +707,8 @@ function M.new(ctx)
   function H.ap_check(a)
     if ap() then return nil, AP_MODE end
     if not sys.stat(pass_file(a.id)) and not sys.stat(token_file(a.id)) and not ssh_made(a.id) then return nil, "setup" end
+    local mac, why = ap_mac(a.id)
+    if not mac then return nil, why end
     return locked(function()
       local S, st, secs = ap_sections()
       local s = ap_find(secs, a.id)
@@ -787,7 +826,8 @@ function M.new(ctx)
     if ap() then return nil, AP_MODE end
     local s = ap_find(select(3, ap_sections()), a.id)
     if not s then return nil, "gone" end
-    if not require("lookout.nodes").mac_ok(s.o.mac) then return nil, "mac" end
+    local mac, why = ap_mac(a.id)
+    if not mac then return nil, why end
     local sp = sys.loadjson(RUN .. "/ap/" .. a.id .. ".specs", nil)
     local fit = require("lookout.aps").can_host(type(sp) == "table" and sp or nil)
     if fit.ok == false then return nil, "cannot_host" end

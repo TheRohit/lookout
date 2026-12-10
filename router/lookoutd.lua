@@ -470,7 +470,12 @@ local function step()
   end
   local mac2ip, ip2mac, mac2dev = {}, {}, {}
   local nets, netof, per, other = EVERY and L.lans, {}, {}, {}
-  for _, n in ipairs(HN:neighbours({ family = 4 }) or {}) do
+  -- (a repeater that relays answers for the devices behind it with its own MAC: this router's
+  -- leases give them theirs back, lans.unrelay)
+  L.relays = L.relays or {}
+  local relayof = {}
+  for _, n in ipairs(LANS.unrelay(HN:neighbours({ family = 4 }) or {}, L.lease4, L.relays)) do
+    if n.relay then relayof[n.mac] = n.relay end
     -- access point: an entry the kernel could not confirm (the device did not answer there:
     -- it left, or has another address now) is not its address; the sweep's own memory keeps
     -- the address of a device that is still here. A router's reading stays as it was.
@@ -512,7 +517,7 @@ local function step()
     end
     L.held4 = held
   end
-  L.mac2ip, L.ip2mac, L.mac2dev = mac2ip, ip2mac, mac2dev
+  L.mac2ip, L.ip2mac, L.mac2dev, L.relayof = mac2ip, ip2mac, mac2dev, relayof
   -- the network each device on another network is on (normalize.lua: devices[].segment)
   if nets then L.netof = netof end
   -- bridge forwarding table (hosts_fdb): which port each MAC sits behind; tells wired hosts from

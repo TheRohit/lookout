@@ -15,7 +15,8 @@ const AP_ERR = { name: "Use letters or digits, up to 48 characters, without < > 
   full: 'The list holds 8 access points. Remove one first.', mac: 'That device has no usable hardware address. Type its address instead.',
   need: 'Pick a device or type an address.', busy: 'The router is busy. Try again.', gone: 'It is no longer on the list.',
   blocked: 'That device is blocked. Unblock it first: an access point leaves the device list, and its Unblock button with it.',
-  setup: 'Run the setup command on it first.', ap_mode: 'Only the main router can do this.',
+  setup: 'Run the setup command on it first.',
+  noanswer: 'Nothing answered at the address you typed. Check the address on the box itself, then change it here.', ap_mode: 'Only the main router can do this.',
   cannot_host: 'There isn’t room for lookout on it. Read its device list instead.' };
 const MAX = 8;
 const apEg = () => (D().router.lan_ip || '').replace(/\.\d+$/, '.20') || '10.0.0.20';
