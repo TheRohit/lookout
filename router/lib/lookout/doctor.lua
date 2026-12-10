@@ -16,6 +16,7 @@
 --   check(id, group, status, why, src, arg) -> one check { id, group, status, src, why, summary, fix, affects }
 --   STATUS = { ok, degraded, unavailable }
 --   coverage(check, cov) -> the flows.offload check updated with a byte-coverage measurement
+--   offload_why(off, quirks) -> the flows.offload reason (nil when offload is known to be off)
 --   text(report) -> plain-text rendering (for the CLI)
 --
 -- Report (version 1):
@@ -65,6 +66,17 @@ function M.coverage(c, cov)
   c.summary, c.fix = TXT.say(c.id, why, cov.pct)
   c.coverage_pct, c.measured = cov.acct ~= false and cov.pct or nil, cov.at
   return c
+end
+
+-- the flows.offload reason from the offload state ({ software, hardware }: booleans, nil =
+-- unknown) and the profile quirks: nil (ok: counts are complete) only when both are known to be
+-- off; "not_measured" while either is unknown
+function M.offload_why(off, quirks)
+  if (quirks or {}).flow_bytes == false then return "hw_fastpath" end
+  if off.hardware then return "hw_offload" end
+  if off.software then return "sw_offload" end
+  if off.hardware == false and off.software == false then return nil end
+  return "not_measured"
 end
 
 ------------------------------------------------------------------ identity
@@ -212,8 +224,7 @@ function M.run(ctx)
     end
     off = off or safe(probes.flows.offload, probes.flows) or {}
     local q = cfg.quirks or {}
-    local why = (q.flow_bytes == false and "hw_fastpath") or (off.hardware and "hw_offload") or (off.software and "sw_offload")
-                or ((off.hardware == false and off.software == false) and nil or "not_measured")
+    local why = M.offload_why(off, q)
     local c = add(check("flows.offload", "connections", why and "degraded" or "ok", why, probes.flows.SRC))
     c.offload = off
     if q.flow_bytes ~= false then M.coverage(c, ctx.coverage) end

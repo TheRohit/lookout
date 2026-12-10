@@ -96,3 +96,25 @@ T.test("doctor: text rendering", function()
   T.match(out, "fix: Install it%.  apk add tcpdump%-mini")
   T.match(G2.doctor(T.fixture("generic/container-25.12.6"), { LOOKOUT_DOCTOR_TEXT = "1" }), "Unknown router, using generic mode")
 end)
+
+T.test("doctor: flows.offload is ok when offload is known to be off", function()
+  local DOC = require "lookout.doctor"
+  T.eq(DOC.offload_why({ software = false, hardware = false }, {}), nil)
+  T.eq(DOC.offload_why({ software = false, hardware = false, wed = false }, nil), nil)
+  T.eq(DOC.offload_why({ software = true, hardware = false }, {}), "sw_offload")
+  T.eq(DOC.offload_why({ software = true, hardware = true }, {}), "hw_offload")
+  T.eq(DOC.offload_why({ software = false, hardware = false }, { flow_bytes = false }), "hw_fastpath")
+  -- unknown state (no firewall config readable): not measured yet
+  T.eq(DOC.offload_why({}, {}), "not_measured")
+  T.eq(DOC.offload_why({ software = false }, {}), "not_measured")
+  -- the check and caps: ok with the "complete" text; byte figures still wait for a measurement
+  local c = DOC.check("flows.offload", "connections", "ok", nil, "procfs+nlbwmon")
+  c.offload = { software = false, hardware = false }
+  T.match(c.summary, "No flow offload")
+  local r = { checks = { DOC.check("flows.table", "connections", "ok", nil, "procfs+nlbwmon"), c } }
+  local k = caps.reduce(r)
+  T.eq(k.flow_bytes.ok, false); T.eq(k.flow_bytes.why, "not_measured")
+  DOC.coverage(c, { pct = 97, at = 1, acct = true })
+  T.eq(c.status, "ok"); T.eq(c.why, "measured_ok")
+  T.eq(caps.reduce(r).flow_bytes.ok, true)
+end)
