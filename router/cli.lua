@@ -529,7 +529,7 @@ end
 CMD.doctor = doctor
 
 -- lookout update [check]: is a newer lookout out (lib/lookout/update.lua). `check` asks the
--- download site now and writes <run>/update.json (the collector runs it once a day while
+-- download site now and writes <run>/update.json (the collector runs it every 6 hours while
 -- features.update_check is on; Settings › Updates "Check now" too); without it, the last answer.
 -- LOOKOUT_UPDATE_SITE / LOOKOUT_UPDATE_RAW: another site and dist branch (tests).
 function CMD.update(a)
@@ -550,7 +550,7 @@ function CMD.update(a)
       sys.writef(path, sys.json.stringify(U.failed(o, "no_tool")))
       err("no working download tool (uclient-fetch, wget, or a curl that runs)"); return 1
     end
-    -- its own file: the collector's daily check and Check now may run at the same time
+    -- its own file: the collector's check and Check now may run at the same time
     local part = run .. "/update." .. sys.getpid() .. ".part"
     function o.get(url)
       local r = sys.exec(F.cmd(name, prog, url, part, nil, 20))

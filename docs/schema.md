@@ -609,17 +609,21 @@ included.
 `connections` is cloudflared's open links to Cloudflare's edge (normally 4), from its metrics
 endpoint (`127.0.0.1:20241` to `:20245`); absent when that endpoint is off.
 
-### Updates (`op=update`, `POST op=update_check`)
+### Updates (`op=update`, `POST op=update_check`, `POST op=update_install`)
 
 Is a newer lookout out (`lib/lookout/update.lua` `view()` of `<run>/update.json`, which the
-collector's daily check writes; `POST op=update_check` checks now and answers the same document).
+collector's check (every 6 hours) writes; `POST op=update_check` checks now and answers the same document).
 
 ```
 { v: 1, current: "0.9.8" | "dev", status: ok|error|never|dev, auto: bool,
   tried?, checked?: unix s, error?: "unreachable", latest?: "0.9.9", newer: bool,
   notes: [ { version, title?, intro?, sections: [ { h?, p?, items: [text] } ], more? } ], more: n,
   notes_missing?: true, was?: { from, notes: [...] },
-  command: "wget -qO- https://lookout.rohitm.dev/install.sh | sh", link: <release page> }
+  command: "wget -qO- https://lookout.rohitm.dev/install.sh | sh", link: <release page>,
+  install?: { can: bool, why?: dev|no_update|setup|kind|running,
+              job?: { id, done, ok?, from, to, t0, t1?, error?: download|install|start|stopped|kind|spawn|failed,
+                      reason?, rolled_back?: true, tail?: [line],
+                      steps: [ { id: download|install|start|rollback, text, status, detail?, tech? } ] } } }
 ```
 
 `current` drops the package's release number (`0.9.8-r1` is `0.9.8`); `dev` (no `VERSION` file)
@@ -633,6 +637,15 @@ for that release. `command` is the one for this install: a standalone one (not t
 profile with `installer_finds`) adds `LOOKOUT_KIND=generic` and, outside `/opt/lookout`, its
 `LOOKOUT_DIR`. `auto` is
 `features.update_check` (default on).
+
+`install` is "Update now" (`lib/lookout/update_install.lua`): `can` when a newer version is out,
+setup is complete, this install is a package or a standalone one, and no update runs. `job` is the
+running one, or the last one (a day): its steps, and when it failed, `reason` (the installer's own
+message, its last `lookout: ...` line), `tail` (the last 15 lines it printed) and `rolled_back`
+(the old version was put back). A job whose runner is gone reads `done`, `error: "stopped"`.
+`POST op=update_install` (no arguments: it installs `latest`) answers `{ ok, id }` once the
+runner has started, or refuses with `update_<why>` (and `update_spawn`); then the page asks
+`op=update` every 2 s, through the restart.
 
 ### Wi-Fi channels (`op=channels`)
 
@@ -965,7 +978,7 @@ cut to two entries and number series to four, keys reordered for reading, `you` 
 | 2 | Channels (2026-12-08) | No change to the state document. API: `op=channels` (channels document version 1) and `POST op=chan_set`. |
 | 2 | Access points (2026-12-09) | Field added, no version change: `nodes[]`, event kind `ap`, health item `ap_down`. API: `POST op=ap_add`, `op=ap_rename`, `op=ap_remove`. |
 | 2 | 0.9.6 (2026-12-10) | Fields added, no version change: `adblock.engine`, `adblock.lists`, `adblock.adguard`; `wan.isp` detected when nothing names it. API: `POST op=adguard_install`, `op=adguard_remove`, `op=adguard_login`, `op=geo_update`. |
-| 2 | Update notices (0.9.9) | No change to the state document. API: `op=update` (update document version 1) and `POST op=update_check`; `features.update_check`. |
+| 2 | Update notices (0.9.9) | No change to the state document. API: `op=update` (update document version 1, with `install`), `POST op=update_check` and `POST op=update_install`; `features.update_check`. |
 | 2 | Bridge mode (2026-12-10) | Fields added, no version change: `uplink.kind` (`bridge`); check reason `bridge_mode` (`wan.detect`, `wan.counters`). |
 | 2 | Access points that share their devices (2026-12-09) | Fields added, no version change: `nodes[]` `source: "ubus"`, states `stale`, `auth`, `unsupported`, `https_only`, `moved`, `invalid`, `last_poll`, `uptime_s`, `load1`, `mem_total_bytes`, `mem_avail_bytes`, `firmware`, `stations`, `radios`, `uplink`; `radios[].node`, `busy_pct`; `devices[].link.node`, `age_s`, `held`; `devices[].roams`; event kind `roam`; `caps.aps`; health item `ap_feed`; `nodes[]` state `setup`, `why` `helper` and `not_asked` with `stale`, `checked`. API: `POST op=ap_setup`, `op=ap_check`, `op=ap_unlink`; `op=ap_remove` adds `removal`. |
 | 2 | Roaming (2026-12-09) | Fields added, no version change: `devices[].roams` keeps 24 h (at most 50, was 20) with a sixth item `signal_before_dbm`, kept with hist.json; `devices[].roam_sig`; `roaming`. `devices[].roams_today`; `offline[]` gets `roams`, `roams_today`, `roam_sig`. Roam events: one line per run of moves (a run still going after 10 min is logged then), at most 6 a device an hour. API unchanged. |

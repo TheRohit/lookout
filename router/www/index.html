@@ -860,11 +860,14 @@ dialog::backdrop{background:var(--shade)}
     <h2 id="updT"></h2>
     <p class="muted" id="updSub"></p>
     <div class="updn" id="updNotes" tabindex="0" role="region" aria-label="Release notes"></div>
-    <div class="updhow" id="updHow">
+    <div class="updrun" id="updRun" hidden></div>
+    <details class="updhow rtech" id="updHow">
+      <summary>Update over SSH instead</summary>
       <p class="small">To update, run this on the router as root (over SSH). Settings and history are kept.</p>
       <div class="apcmd"><pre id="updCmd" tabindex="0" aria-label="Command"></pre><button class="btn pri" type="button" id="updCopy">Copy</button></div>
-    </div>
-    <div class="dlgb"><button class="btn" type="button" id="updSkip">Skip this version</button><span class="grow"></span><button class="btn" type="button" id="updX" autofocus>Close</button></div>
+    </details>
+    <p class="small" id="updAsk" role="status" hidden></p>
+    <div class="dlgb"><button class="btn" type="button" id="updSkip">Skip this version</button><span class="grow"></span><button class="btn" type="button" id="updX" autofocus>Close</button><button class="btn pri" type="button" id="updGo" hidden>Update now</button></div>
   </div>
 </dialog>
 

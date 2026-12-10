@@ -35,7 +35,7 @@ M.COMMAND = "wget -qO- https://lookout.rohitm.dev/install.sh | sh"
 M.MAX_NOTES = 262144
 M.RELEASES, M.ITEMS, M.CHARS = 6, 12, 400
 M.FIRST_MIN, M.FIRST_MAX = 600, 1200   -- 10 to 20 minutes after the collector starts
-M.EVERY, M.RETRY = 86400, 3600          -- then once a day; an hour after a failure
+M.EVERY, M.RETRY = 21600, 3600          -- then every 6 hours; an hour after a failure
 M.SANE = 1700000000                     -- a clock before this (no NTP yet) never checks
 
 function M.ver(s)

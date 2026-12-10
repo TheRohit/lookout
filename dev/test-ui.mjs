@@ -477,6 +477,15 @@ function callPage(routes) {
   check("update: nothing from the router (an older one)", [M.update(null, {}).status, M.update(null, {}).badge, M.update(null, {}).seen], ["dev", false, null]);
   check("update: a 'newer' that is not newer", M.update({ ...base, latest: "0.9.7" }, {}).newer, false);
   check("update: automatic checks off", M.update({ current: "0.9.8", status: "never", auto: false }, {}).auto, false);
+  // "Update now" (op=update install: update_install.lua view())
+  check("update: install offered only with a newer version", [M.update({ ...base, install: { can: true } }, {}).install.can, M.update({ ...base, newer: false, install: { can: true } }, {}).install.can], [true, false]);
+  check("update: no install block (an older router): not offered", [M.update(base, {}).install.can, M.update(base, {}).install.job], [false, null]);
+  const job = { id: "u1", done: true, ok: false, from: "0.9.7", to: "0.9.9", error: "install", reason: "not enough flash", rolled_back: true,
+    steps: [{ id: "download", text: "Download lookout 0.9.9", status: "ok" }, { id: "install", text: "Install 0.9.9", status: "weird" }], tail: ["a", 3, "b"] };
+  v = M.update({ ...base, install: { can: true, job } }, {});
+  check("update: the last job, normalised", [v.install.job.ok, v.install.job.rolledBack, v.install.job.reason, v.install.job.steps[1].status, v.install.job.tail],
+    [false, true, "not enough flash", "pending", ["a", "b"]]);
+  check("update: a job without versions is dropped", M.update({ ...base, install: { job: { ...job, to: "x" } } }, {}).install.job, null);
 }
 
 /* ---------- page addresses: the copies of app.js's SLUG ---------- */

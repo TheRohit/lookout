@@ -63,7 +63,7 @@ plus synthetic history, DNS stats, events and flows.
     --no-discovery   finding other lookouts is switched off (option discovery '0'): no list in the document
     --update[=mode]  Settings › Updates and the header's "Update available" (dev/mock_update.py): bare --update
                      is available (the third-newest release in CHANGELOG.md installed); modes: ok (default, up
-                     to date), available, error, updated, never (--empty), off, dev
+                     to date), available, error, updated, never (--empty), off, dev, failed, rolledback, stuck
     --empty          a brand-new install: no devices, history, events or insights yet (Channels: no neighbours)
     --radar=N        Channels: radar hits on 5 GHz this week (default 1; 0: back at the set 160 MHz)
     --radar-min=N    Channels: the last radar hit N minutes ago (default 60; under 30: Restore must wait)
@@ -918,7 +918,7 @@ def adstate():
     return s
 WRITES = ('rename', 'block', 'unblock', 'capture', 'adblock', 'adblock_update', 'adblock_allow', 'wifi_save', 'wifi_del',
           'features', 'sync_apply', 'sync_remove', 'sync_test', 'chan_set', 'peer_confirm', 'ap_add', 'ap_rename', 'ap_remove',
-          'ap_setup', 'ap_check', 'ap_unlink', 'geo_update', 'adguard_install', 'adguard_remove', 'adguard_login', 'update_check')
+          'ap_setup', 'ap_check', 'ap_unlink', 'geo_update', 'adguard_install', 'adguard_remove', 'adguard_login', 'update_check', 'update_install')
 def write(op, a):
     """(status, body) of a write whose arguments passed mock_spool.validate (actions.lua's answers)."""
     if op in ('wifi_save', 'wifi_del'): return 200, wifi(op, a)
@@ -931,6 +931,7 @@ def write(op, a):
         FEATURES.update(a['set']); return 200, {'ok': True, 'features': FEATURES | {'update_check': mock_update.S['auto']}}
     if op == 'geo_update': OPT['no-geo'] = None; return 200, {'ok': True}
     if op == 'update_check': return mock_update.check()   # dev/mock_update.py
+    if op == 'update_install': return mock_update.install()
     if op == 'adguard_install':
         if OPT.get('no-adguard') or OPT.get('adguard'): return 400, {'error': 'adguard_flash'}
         time.sleep(2); OPT['adguard-mine'] = True; AB['on'] = True; return 200, {'ok': True, 'user': 'lookout', 'link': 'http://192.168.1.1:3000'}
@@ -1023,6 +1024,7 @@ class H(SimpleHTTPRequestHandler):
         if op == 'wifi': return self.j(200, wifi(op, {}))
         if op == 'update':   # lib/lookout/update.lua view() of the last check (dev/mock_update.py)
             if method != 'GET': return self.j(405, {'error': 'GET'})
+            if mock_update.down(): return self.j(503, {})   # lookout is restarting
             return self.j(200, mock_update.view())
         if op == 'channels': return self.j(200, mock_channels.channels(OPT))   # dev/mock_channels.py
         if op == 'history':   # the router reading old days back from a libSQL destination (sync/admin.lua)

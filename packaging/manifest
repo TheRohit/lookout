@@ -39,6 +39,7 @@ packaging/tarball/install.sh.in           -   -                                 
 # run through lua in a tarball (`lua cli.lua`, remote/jobs.lua); the package's prerm runs cli.lua itself
 router/cli.lua                            755 /usr/lib/lookout/cli.lua           644 cli.lua
 router/remote-job.lua                     755 /usr/lib/lookout/remote-job.lua    644 remote-job.lua
+router/update-run.lua                     755 /usr/lib/lookout/update-run.lua    644 update-run.lua
 packaging/openwrt/lookout/files/tunnel-run 755 /usr/lib/lookout/tunnel-run      -   -
 
 # Lua and data

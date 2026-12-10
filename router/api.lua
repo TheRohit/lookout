@@ -228,15 +228,24 @@ local function channels(req)
 end
 
 -- Updates (lib/lookout/update.lua): this install's version and what the collector's last check
--- of the download site found (<run>/update.json; it checks once a day while features.update_check
--- is on). Read-only; POST op=update_check asks again now.
+-- of the download site found (<run>/update.json; it checks every 6 hours while features.update_check
+-- is on), plus "install": whether "Update now" can start and how the last one went. Read-only;
+-- POST op=update_check asks again now, POST op=update_install starts the update.
 local function update()
   local U = require "lookout.update"
   local v = readf(BASE .. "/VERSION")
   local ok, f = pcall(CONFIG.read_features, BASE)
   -- the quick config (the collector's config.json) names the profile but does not carry it
   local P = cfg.P or (type(cfg.profile) == "string" and CONFIG.profile(cfg.profile)) or nil
-  return res("200 OK", U.view(sys.loadjson(RUN .. "/update.json", nil), v and v:gsub("%s+$", "") or "dev", { auto = not (ok and f.update_check == false), base = BASE, finds = P and P.installer_finds }))
+  local doc = sys.loadjson(RUN .. "/update.json", nil)
+  local out = U.view(doc, v and v:gsub("%s+$", "") or "dev", { auto = not (ok and f.update_check == false), base = BASE, finds = P and P.installer_finds })
+  -- "Update now" (lib/lookout/update_install.lua): whether it can start, and the running or last job
+  local ok2, inst = pcall(function()
+    local E = require("lookout.remote.common").env({ sys = sys, cfg = cfg, base = BASE, run = RUN })
+    return require("lookout.update_install").view(E, { doc = doc, finds = P and P.installer_finds, setup_done = CONFIG.setup_complete(cfg) })
+  end)
+  if ok2 then out.install = inst end
+  return res("200 OK", out)
 end
 
 -- What this node tells the other lookouts on its network (lib/lookout/peers.lua): its id, name,
@@ -279,6 +288,8 @@ local OPS = {
   geo_update = { method = "POST", action = "geo_update" },
   -- Settings › Updates: check the download site for a newer lookout now
   update_check = { method = "POST", action = "update_check" },
+  -- the update dialog's "Update now": install that version (the router restarts lookout)
+  update_install = { method = "POST", action = "update_install" },
   adguard_install = { method = "POST", action = "adguard_install" }, adguard_remove = { method = "POST", action = "adguard_remove" },
   adguard_login = { method = "POST", action = "adguard_login" },
   wifi_save = { method = "POST", action = "wifi_save" }, wifi_del = { method = "POST", action = "wifi_del" },

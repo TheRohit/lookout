@@ -355,6 +355,29 @@
 [data-redesign] #updDlg .updn a{color:var(--blue)}
 [data-redesign] #updDlg code{font:12px/1 var(--mono, ui-monospace, SFMono-Regular, Menlo, monospace); padding:1px 4px; border-radius:4px; background:var(--soft); overflow-wrap:anywhere}
 [data-redesign] #updDlg .updhow{display:grid; gap:8px}
+[data-redesign] #updDlg .updhow > summary{cursor:pointer; color:var(--t2); font-size:13px; font-weight:500; line-height:20px; list-style:none; display:inline-flex; align-items:center; gap:8px; border-radius:4px; width:max-content}
+[data-redesign] #updDlg .updhow > summary::-webkit-details-marker{display:none}
+[data-redesign] #updDlg .updhow > summary::before{content:""; width:6px; height:6px; border-right:1.5px solid currentColor; border-bottom:1.5px solid currentColor; transform:rotate(-45deg); transition:transform .15s}
+[data-redesign] #updDlg .updhow[open] > summary::before{transform:rotate(45deg)}
+[data-redesign] #updDlg .updhow > summary:focus-visible{outline:2px solid var(--blue); outline-offset:2px}
+[data-redesign] #updDlg .updhow.solo > summary{display:none}
+[data-redesign] #updDlg .updrun{display:grid; gap:12px}
+[data-redesign] #updDlg .updrun[hidden],[data-redesign] #updDlg #updAsk[hidden],[data-redesign] #updDlg .updn[hidden]{display:none}
+[data-redesign] #updDlg .rsteps{list-style:none; margin:0; padding:0; display:grid; gap:10px}
+[data-redesign] #updDlg .rsteps li{display:grid; grid-template-columns:16px minmax(0,1fr); gap:10px; align-items:start; font-size:13px; line-height:19px}
+[data-redesign] #updDlg .rsteps li > .si,[data-redesign] #updDlg .rsteps li > .spin,[data-redesign] #updDlg .rsteps li > .dot{margin-top:2px}
+[data-redesign] #updDlg .rsteps b{font-weight:500; display:block; color:var(--t1)}
+[data-redesign] #updDlg .rsteps small{display:block; color:var(--t2); font-size:12px; line-height:17px; margin-top:4px}
+[data-redesign] #updDlg .rsteps li:is(.s-pending,.s-skipped) b{color:var(--t3); font-weight:400}
+[data-redesign] #updDlg .spin{width:16px; height:16px; border-radius:50%; border:2px solid var(--line); border-top-color:var(--blue); animation:nvspin .9s linear infinite; display:block; box-sizing:border-box}
+[data-redesign] #updDlg .dot{width:16px; height:16px; display:grid; place-items:center}
+[data-redesign] #updDlg .dot::after{content:""; width:6px; height:6px; border-radius:50%; background:var(--off)}
+@media (prefers-reduced-motion:reduce){ [data-redesign] #updDlg .spin{animation-duration:3s} }
+[data-redesign] #updDlg .updrun .note{margin:0; font-size:13px; line-height:19px; color:var(--t2)}
+[data-redesign] #updDlg .updrun .rtech > summary{cursor:pointer; color:var(--t2); font-size:12px; font-weight:500; line-height:18px}
+[data-redesign] #updDlg .updrun .rtech[open] > summary{margin-bottom:8px}
+[data-redesign] #updDlg .updrun .mono{font:12px/17px var(--mono, ui-monospace, monospace); color:var(--t2); overflow-wrap:anywhere; max-height:12rem; overflow:auto}
+[data-redesign] #updDlg .updrun .mono > div + div{margin-top:4px}
 [data-redesign] #updDlg .updhow[hidden],[data-redesign] #updDlg .btn[hidden]{display:none}
 [data-redesign] #updDlg pre{overflow-wrap:normal; word-break:normal}   /* break the command at its spaces, never inside the address */
 @media (max-width:600px){ [data-redesign] #updDlg .apcmd{grid-template-columns:minmax(0,1fr)} [data-redesign] #updDlg .apcmd .btn{justify-self:end; height:36px} }

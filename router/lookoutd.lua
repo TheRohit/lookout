@@ -675,7 +675,7 @@ local function remote_tick()
 end
 
 -- Is a newer lookout out (update.lua): `lookout update check` in the background, 10 to 20 min
--- after start, then once a day (an hour after a failure), while features.update_check is not '0'.
+-- after start, then every 6 hours (an hour after a failure), while features.update_check is not '0'.
 -- At start, the notes of a release this install now runs move to "what changed" (update.adopt).
 -- Not in one-shot or replay mode.
 local UPD = { at = 0 }
@@ -685,6 +685,11 @@ local function update_start()
   local v = readf(BASE .. "/VERSION")
   local doc, changed = U.adopt(loadjson(RUN .. "/update.json", nil), v and v:gsub("%s+$", "") or "dev")
   if changed then writef(RUN .. "/update.json", json.stringify(doc)) end
+  -- an "Update now" whose runner is gone (killed, or the router rebooted) is finished as stopped
+  pcall(function()
+    local UI = require "lookout.update_install"
+    UI.finalize(require("lookout.remote.common").env({ sys = sys, cfg = cfg, base = BASE, run = RUN }))
+  end)
 end
 local function update_tick(t)
   if sys.replay or ONESHOT or t - UPD.at < 60 then return end

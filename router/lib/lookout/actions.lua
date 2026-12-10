@@ -110,6 +110,9 @@ M.COMMANDS = {
   -- Settings › Updates "Check now": `lookout update check` (update.lua) in its own process; the
   -- page waits for the answer, the same document as op=update
   update_check = { args = {}, queue = true, background = "update" },
+  -- "Update now": installs the version the last check found (update_install.lua). Takes no
+  -- arguments, so it can only install the published latest; starts the runner and returns
+  update_install = { args = {}, queue = true },
   wifi_save = { args = { room = "room", band = "band?", sig = "num?", link = "num?", rt = "num?", dev = "mac?", only = "bool?" } },
   wifi_del = { args = { room = "room" } },
   reload = { args = {} },
@@ -265,6 +268,17 @@ function M.new(ctx)
     local ok, doc = pcall(json.parse, out)
     if not ok or type(doc) ~= "table" or not doc.v then return nil, "update_failed" end
     return doc
+  end
+
+  function H.update_install()
+    local UI, CONFIG = require "lookout.update_install", require "lookout.config"
+    local E = require("lookout.remote.common").env({ sys = sys, cfg = cfg, base = BASE, run = RUN })
+    local P = cfg.P or (type(cfg.profile) == "string" and CONFIG.profile(cfg.profile)) or nil
+    local id, why = UI.start(E, { doc = sys.loadjson(RUN .. "/update.json", nil), finds = P and P.installer_finds,
+      setup_done = CONFIG.setup_complete(cfg) })
+    -- why: dev | no_update | setup | kind | running | spawn (the page words each)
+    if not id then return nil, "update_" .. tostring(why) end
+    return { ok = true, id = id }
   end
 
   function H.adguard_install()
