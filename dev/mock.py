@@ -32,6 +32,8 @@ plus synthetic history, DNS stats, events and flows.
                      switch (one IPv6-only), and a work network with nothing on it; Devices gets its Network filter
     --ap             an access point: another router has the internet link (no connections, DNS, ad blocker,
                      blocking or map here; the uplink port is counted). Works with either --device
+    --bridge         a modem in bridge mode (implies --ap): the internet line passes through to another
+                     router; counted at the line port, no pings beyond the LAN
     --nodes=N        N lookouts on this network, this one included (the header switcher, Settings →
                      Other lookouts); 4 and more (5 with --ap) add one that stopped answering, 5 and more one with a
                      long name. Default 1: none found. With --ap the first one is the main router
@@ -86,7 +88,7 @@ HERE = os.path.dirname(os.path.abspath(__file__))
 WWW = os.path.join(HERE, '..', 'router', 'www')
 KEY = 'devkey'
 FX = json.load(open(os.path.join(HERE, 'fixture.json')))
-SWITCHES = ['ubus', 'no-wifi', 'wired-only', 'no-dns', 'no-flows', 'no-flow-bytes', 'no-adblock', 'adguard', 'adguard-mine', 'no-adguard', 'no-block', 'no-capture', 'no-geo', 'remote', 'sites', 'health', 'sync', 'empty', 'queue', 'ap', 'read-only-channels', 'unread-busy', 'no-discovery', 'same-id', 'vlans', 'roams']
+SWITCHES = ['ubus', 'no-wifi', 'wired-only', 'no-dns', 'no-flows', 'no-flow-bytes', 'no-adblock', 'adguard', 'adguard-mine', 'no-adguard', 'no-block', 'no-capture', 'no-geo', 'remote', 'sites', 'health', 'sync', 'empty', 'queue', 'ap', 'read-only-channels', 'unread-busy', 'no-discovery', 'same-id', 'vlans', 'roams', 'bridge']
 OPT = {'device': 'airtel'}
 def configure(argv):
     """Set the switches (a list like ['--device', 'generic', '--no-dns']); returns the port, if one was given."""
@@ -111,6 +113,7 @@ def configure(argv):
         elif a.isdigit(): port = int(a)
         else: raise SystemExit(f'mock.py: unknown argument {a}\n' + __doc__)
     if OPT.get('vlans') and not dev_given: OPT['device'] = 'generic'   # the vendor firmware has one LAN
+    if OPT.get('bridge'): OPT['ap'] = True
     if OPT['device'] not in ('airtel', 'generic'): raise SystemExit('mock.py: --device is airtel or generic')
     if OPT.get('setup', 'jio') not in mock_setup.SCEN: raise SystemExit('mock.py: --setup is ' + '|'.join(mock_setup.SCEN))
     FEATURES['per_device_domains'] = bool(OPT.get('sites'))
@@ -219,6 +222,10 @@ def ins(nd=None, skip=0):
             for v in d['dev'].values(): v['s'] = {'~other': sum(v['s'].values())} if v['s'] else {}
             d.pop('geo', None)
         out = [[a, b, k, 'uplink' if how == 'line' else how] for a, b, k, how in out]
+    if OPT.get('bridge'):   # a bridge with no way out pings nothing (lookoutd.lua): no ping hours, only power cuts and restarts
+        for d in days.values():
+            for k in ('p', 'pn', 'pl', 'i', 'ia'): d[k] = [0] * 24
+        out = [o for o in out if o[2] != 'drop']
     if skip: return {'days': days, 'out': out}
     nowdev = {m: {'s': {a: v // 40 for a, v in x['s'].items()}} for m, x in list(days[time.strftime('%Y-%m-%d', lt)]['dev'].items())[:4]}
     now_ = geomock(r, nowdev); now_['t'] = int(now)
@@ -349,6 +356,13 @@ def ap_mode(s):
     # stock OpenWrt finds the uplink port in the bridge's table; the vendor firmware has none to read
     s['uplink'] = {'ifname': 'lan4' if generic else None, 'counted': 'port' if generic else 'wifi', 'bridge': 'br-lan' if generic else 'br0',
                    'ip4': '192.168.1.2', 'gateway_ip4': '192.168.1.1', 'gateway_mac': '02:00:5e:20:00:fe', 'latency_ms': 0.6}
+    if OPT.get('bridge'):
+        # a modem passing the line through: counted where the line enters, no pings out, the
+        # router behind it not named (it has no address on this LAN unless the owner gives one)
+        s['uplink'] = {'ifname': 'wan' if generic else 'nas0_100', 'counted': 'port', 'kind': 'bridge', 'bridge': 'br-lan' if generic else 'br0',
+                       'ip4': '192.168.1.1'}
+        w['latency_ms'] = {'cloudflare': None, 'google': None, 'isp': None}
+        if not generic: w['isp'] = 'Airtel Fiber'   # the profile still names the provider (normalize.lua wan.isp)
     for g in s['lan']['segments']:
         if g['id'] == 'lan': g['ip4'] = '192.168.1.2'
         g.pop('listed', None)   # an access point lists only what it sees itself

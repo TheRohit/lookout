@@ -302,6 +302,22 @@ end
 --   nil       nothing to go by: no default route (line down, cable out, main router off)
 -- topo is a net_ubus topology (stock OpenWrt); without one the kernel's route table is read
 -- (vendor firmware: cfg.lan names the LAN bridge). Second result: the gateway, in "ap".
+-- bridge mode (a modem that passes the internet through): the internet side's device is a port of
+-- the LAN bridge. cfg.wan_bridge: Lua patterns for the internet side's device names (a profile
+-- knows them: the fibre VLANs of a vendor modem). The first port that matches, or nil.
+function M.bridged_wan(cfg)
+  if type(cfg.wan_bridge) ~= "table" or not cfg.lan or not cfg.lan:match("^[%w%._%-]+$") then return nil end
+  for _, port in ipairs(sys.ls("/sys/class/net/" .. cfg.lan .. "/brif")) do
+    for _, pat in ipairs(cfg.wan_bridge) do if port:match(pat) then return port end end
+  end
+  return nil
+end
+
+-- what the box looks like now: "router", "ap" (with the main router's address), or nil when it
+-- cannot tell. Vendor firmware (no netifd topology): the default route's interface; with none at
+-- all, a modem in bridge mode is still an "ap". Third value, with "ap": the internet-side bridge
+-- port when the modem is in bridge mode (the one definition of it, read by load and lookoutd's
+-- topology_watch alike).
 function M.topology_evidence(cfg, topo)
   if type(topo) == "table" then
     if topo.mode == "ap" and topo.why == "via_lan" then return "ap", topo.uplink and topo.uplink.gateway or nil end
@@ -310,8 +326,12 @@ function M.topology_evidence(cfg, topo)
   end
   if not cfg.lan then return nil end
   local r = M.parse_proc_route(sys.readf("/proc/net/route"))
-  if not r then return nil end
-  if r.ifname == cfg.lan then return "ap", r.gateway end
+  if not r then
+    local b = M.bridged_wan(cfg)
+    if b then return "ap", nil, b end
+    return nil
+  end
+  if r.ifname == cfg.lan then return "ap", r.gateway, M.bridged_wan(cfg) end
   return "router"
 end
 
@@ -507,7 +527,8 @@ function M.load(o)
   -- kept, so an access point that starts before its main router stays one.
   cfg.topology_file = topology_file(cfg)
   if cfg.topology == nil then
-    local ev, gw = M.topology_evidence(cfg, topo)
+    local ev, gw, bw = M.topology_evidence(cfg, topo)
+    if bw then cfg.bridge, src.bridge = bw, "auto" end
     local mode = ev or M.topology_remembered(cfg) or (topo and topo.mode) or nil
     if mode then cfg.topology, src.topology = mode, "auto" end
     cfg.topology_seen = ev
@@ -516,6 +537,10 @@ function M.load(o)
   -- told to be a router while the way out is on the LAN side: that way out is the WAN
   if cfg.topology == "router" and not cfg.wan and topo and topo.uplink then set("wan", topo.uplink.ifname, "auto") end
   if cfg.topology == "ap" then
+    -- bridge mode: the internet side's port is where the traffic is counted (all of it passes there)
+    -- (nothing seen at load, the mode remembered or set: the bridge is looked for all the same)
+    if cfg.bridge == nil and not topo and not cfg.topology_seen then cfg.bridge = M.bridged_wan(cfg); src.bridge = cfg.bridge and "auto" or nil end
+    if cfg.bridge and not cfg.uplink_port then cfg.uplink_port, cfg.uplink_kind, src.uplink_port = cfg.bridge, "device", "auto" end
     cfg.wan, src.wan, cfg.wans, src.wans = nil, nil, nil, nil
     set("uplink", cfg.lan, "auto")
     -- a named uplink port must be a port: an interface name ("lan") resolves to the bridge, which

@@ -2152,6 +2152,11 @@
           ],
           "description": "the bridge port that leads to the main router (found from its MAC in the bridge's table, or named in the settings); null until known"
         },
+        "kind": {
+          "type": "string",
+          "enum": ["bridge"],
+          "description": "bridge: a modem in bridge mode (no route out; the internet line passes through to another router). ifname is its internet-side port and wan counts the whole home's internet traffic there; no internet pings (latency_ms null). Absent on an access point"
+        },
         "counted": {
           "type": [
             "string",

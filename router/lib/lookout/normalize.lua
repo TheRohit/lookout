@@ -411,9 +411,11 @@ function M.build(L, x)
     -- shared: without a switch that shows each port (portmeta.dsa), the uplink "port" is the one
     -- wired interface, and this box's own cabled devices sit behind it too
     local pm = x.portmeta or {}
-    uplink = { ifname = u.port, counted = u.counted, bridge = cfg.uplink or tu.ifname, ip4 = tu.ip4 or cfg.lan_ip,
+    -- kind "bridge": a modem in bridge mode, counted on its internet-side port (all of the home's
+    -- internet traffic); gateway_ip4 only when the owner named the router (option gateway)
+    uplink = { ifname = u.port, counted = u.counted, bridge = cfg.uplink or tu.ifname, ip4 = tu.ip4 or cfg.lan_ip, kind = (cfg.bridge and u.port == cfg.bridge) and "bridge" or nil,
                gateway_ip4 = u.gateway or tu.gateway or cfg.gateway, gateway_mac = u.mac, latency_ms = lat.isp,
-               shared = (u.port ~= nil and u.counted == "port" and not pm.dsa and not (pm.wifi and pm.wifi[u.port])) or nil }
+               shared = (u.port ~= nil and u.counted == "port" and u.port ~= cfg.bridge and not pm.dsa and not (pm.wifi and pm.wifi[u.port])) or nil }
   end
 
   -- health items (health.lua: storage, setup, remote access, cloud sync)

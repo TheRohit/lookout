@@ -249,6 +249,12 @@ hands out addresses and answers DNS. The document keeps its shape; these parts c
   `"wifi"` when no port is known (the Wi-Fi interfaces, so wired devices are left out).
   `shared: true` when that port is the box's only wired interface (no switch that shows each
   port): its own cabled devices are behind it as well.
+- Bridge mode (`uplink.kind = "bridge"`): a modem that passes the internet line through to another
+  router (vendor firmware with no default route, whose internet-side device is a port of the LAN
+  bridge: profile `wan_bridge` patterns). `uplink.ifname` is that port and `counted` is `"port"`:
+  `wan` is then the whole home's internet traffic. It has no route out, so it pings nothing
+  beyond the LAN (`latency_ms` null), and `gateway_ip4` is there only when `option gateway`
+  names the router. The checks `wan.detect` and `wan.counters` say `bridge_mode`.
 - `wan`: only the figures. `down_bps`, `up_bps`, `today_*`, `spark_down_mbps` and `history` are
   what passed through this access point, not internet traffic; `latency_ms.isp` is the ping to
   the main router. `ifname`, `ip4`, `up`, `peer`, `proto`, `kind` and `gateway` are absent.
@@ -934,5 +940,6 @@ cut to two entries and number series to four, keys reordered for reading, `you` 
 | 2 | Channels (2026-12-08) | No change to the state document. API: `op=channels` (channels document version 1) and `POST op=chan_set`. |
 | 2 | Access points (2026-12-09) | Field added, no version change: `nodes[]`, event kind `ap`, health item `ap_down`. API: `POST op=ap_add`, `op=ap_rename`, `op=ap_remove`. |
 | 2 | 0.9.6 (2026-12-10) | Fields added, no version change: `adblock.engine`, `adblock.lists`, `adblock.adguard`; `wan.isp` detected when nothing names it. API: `POST op=adguard_install`, `op=adguard_remove`, `op=adguard_login`, `op=geo_update`. |
+| 2 | Bridge mode (2026-12-10) | Fields added, no version change: `uplink.kind` (`bridge`); check reason `bridge_mode` (`wan.detect`, `wan.counters`). |
 | 2 | Access points that share their devices (2026-12-09) | Fields added, no version change: `nodes[]` `source: "ubus"`, states `stale`, `auth`, `unsupported`, `https_only`, `moved`, `invalid`, `last_poll`, `uptime_s`, `load1`, `mem_total_bytes`, `mem_avail_bytes`, `firmware`, `stations`, `radios`, `uplink`; `radios[].node`, `busy_pct`; `devices[].link.node`, `age_s`, `held`; `devices[].roams`; event kind `roam`; `caps.aps`; health item `ap_feed`; `nodes[]` state `setup`, `why` `helper` and `not_asked` with `stale`, `checked`. API: `POST op=ap_setup`, `op=ap_check`, `op=ap_unlink`; `op=ap_remove` adds `removal`. |
 | 2 | Roaming (2026-12-09) | Fields added, no version change: `devices[].roams` keeps 24 h (at most 50, was 20) with a sixth item `signal_before_dbm`, kept with hist.json; `devices[].roam_sig`; `roaming`. `devices[].roams_today`; `offline[]` gets `roams`, `roams_today`, `roam_sig`. Roam events: one line per run of moves (a run still going after 10 min is logged then), at most 6 a device an hour. API unchanged. |

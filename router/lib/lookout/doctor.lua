@@ -165,6 +165,12 @@ function M.run(ctx)
   local ap = cfg.topology == "ap"
   local wan_ok = not ap and cfg.wan ~= nil and topo.wan ~= nil
   local gw = ap and ((topo.uplink and topo.uplink.gateway) or cfg.gateway) or nil
+  -- bridge mode (a modem passing the line through): counted at its internet-side port
+  local bridge = ap and cfg.bridge
+  if bridge then
+    add(check("wan.detect", "internet", "unavailable", "bridge_mode", nil, gw and ("the router at " .. gw) or "another router"))
+    add(check("wan.counters", "internet", counters[bridge] and "ok" or "unavailable", counters[bridge] and "bridge_mode" or "not_counted", probes.net.SRC, bridge))
+  else
   add(wan_ok and check("wan.detect", "internet", "ok", nil, cfg.src and cfg.src.wan, cfg.wan)
       or check("wan.detect", "internet", "unavailable", ap and "ap_mode" or "no_wan", nil, gw and ("the router at " .. gw) or "another router"))
   local hws = wan_ok and probes.net.hw_status and safe(probes.net.hw_status, probes.net) or nil
@@ -172,6 +178,7 @@ function M.run(ctx)
     add(check("wan.counters", "internet", "degraded", "offload_no_ethtool", nil, pkg("ethtool")))
   elseif wan_ok and counters[cfg.wan] then add(check("wan.counters", "internet", "ok", nil, probes.net.SRC, cfg.wan))
   else add(check("wan.counters", "internet", "unavailable", ap and "ap_mode" or wan_ok and "not_counted" or "no_wan", nil, cfg.wan)) end
+  end
   local segs = topo.segments or {}
   add(#segs > 0 and check("lan.segments", "lan", "ok", nil, probes.net.SRC, segs[1].ifname) or check("lan.segments", "lan", "unavailable", "no_lan"))
 
@@ -277,7 +284,7 @@ function M.run(ctx)
   local topology = ap and "ap" or (wan_ok or cfg.topology == "router") and "router" or (#segs > 0 and "ap") or "unknown"
   if ap then
     for _, c in ipairs(checks) do
-      if M.AP_OFF[c.id] and c.why ~= "ap_mode" then
+      if M.AP_OFF[c.id] and c.why ~= "ap_mode" and not (bridge and c.id:match("^wan%.")) then
         c.status, c.why, c.src = "unavailable", "ap_mode", nil
         c.summary, c.fix = TXT.say(c.id, "ap_mode")
         c.offload, c.coverage_pct, c.measured, c.managed, c.all_clients = nil, nil, nil, nil, nil
