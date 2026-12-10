@@ -663,8 +663,17 @@ function CMD._uninstall()
   if have("nft") then sys.exec("nft delete table inet lookout 2>/dev/null") end
   local run = cfg.run_dir
   if run:match("^/tmp/") or run:match("^/var/run/") then sys.exec("rm -rf " .. q(run)) end
+  -- the ad block list outside the run dir (/tmp/hosts on OpenWrt): dnsmasq would keep blocking
+  local ab = cfg.adblock_hosts
+  if type(ab) == "string" and ab:match("^/tmp/hosts/[%w%._%-]+$") and sys.exists(ab) then
+    sys.exec("rm -f " .. q(ab) .. " " .. q(ab .. ".tmp") .. "; for p in $(pidof dnsmasq); do kill -HUP $p; done")
+  end
   local g = sys.lstat(BASE .. "/geo.bin")
   if g and g.type == "lnk" then sys.remove(BASE .. "/geo.bin") end   -- the link `geo update` makes
+  if cfg.adguard_managed == true then
+    say("AdGuard Home, which lookout installed, stays and keeps blocking ads. To remove it too, switch back")
+    say("to the built-in list in Settings before removing lookout, or: apk del adguardhome (opkg remove on 24.10)")
+  end
   say("lookout removed. History in ", cfg.data_dir, " and settings in ", ETC, " and /etc/config/lookout are kept;")
   say("delete them by hand to remove everything: rm -rf ", cfg.data_dir, " ", ETC, " /etc/config/lookout")
   return 0

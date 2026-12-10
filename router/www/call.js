@@ -1,6 +1,7 @@
 /* lookout call module: every request the pages make to the router. A plain script, loaded before the
    page's own scripts; no build step. window.LOOKOUT_CALL:
-     call(endpoint, op[, body[, query]]) -> Promise<reply>; rejects with a Failure
+     call(endpoint, op[, body[, query[, { long }]]]) -> Promise<reply>; rejects with a Failure
+                                            long: a queued job may take minutes (a package install)
      follow({ endpoint, id }[, onStep[, { live }]]) -> Promise<final job>, onStep(job) on every poll
      login(body)                            sign in to the dashboard (op=login sets an HttpOnly cookie)
      onAuth(fn)                             what to show on 401 (the page's sign-in); called once per 401
@@ -59,12 +60,12 @@ async function once(url, body, opt = {}) {
   return { status: r.status, j: j && typeof j === 'object' ? j : {} };
 }
 
-async function call(endpoint, op, body, query) {
+async function call(endpoint, op, body, query, o = {}) {
   const url = EP[endpoint]; if (!url) throw new Failure('refused', 'endpoint');
   const opt = endpoint === 'lt' ? { signIn: false, init: { headers: { accept: 'application/json' }, redirect: 'error' } } : {};
   let r = await once(url(op, query), body, opt);
   for (let n = 0; endpoint === 'x' && r.status === 202 && typeof r.j.queued === 'string'; n++) {
-    if (n >= C.QUEUED_TRIES) throw new Failure('timeout', 'queued');
+    if (n >= C.QUEUED_TRIES * (o.long ? 6 : 1)) throw new Failure('timeout', 'queued');
     await wait(C.QUEUED_EVERY);
     r = await once(EP.x('result', { id: r.j.queued }));
   }
@@ -103,6 +104,24 @@ const SAY = {
   'collector not running': 'lookout is stopped on the router. Start it with lookout start.',
   'collector not reachable': 'lookout is stopped on the router. Start it with lookout start.',
   'too large': 'That is too long for the router to accept.',
+  geo_failed: "The map data didn't download. Check that the router is online and try again.",
+  adguard_install_failed: "AdGuard Home didn't install from the package feed. Check that the router is online and try again. Nothing else was changed.",
+  adguard_no_answer: "AdGuard Home didn't start answering, so the router went back to the built-in list. Nothing else was changed.",
+  adguard_api: "AdGuard Home couldn't be set up, so the router went back to the built-in list.",
+  adguard_configured: "AdGuard Home was set up on this router before, outside lookout, so lookout left it alone.",
+  adguard_flash: "There isn't enough free storage for AdGuard Home.",
+  adguard_dns_no_answer: "The router's own DNS didn't come back, so AdGuard Home stays on. Try again in a minute.",
+  adguard_not_managed: 'This AdGuard Home was set up outside lookout. Change it in its own page.',
+  adguard_auth: "AdGuard Home refused lookout's sign-in.",
+  adguard_refused: "AdGuard Home isn't answering.",
+  adguard_random: "The router couldn't make a password for AdGuard Home, so nothing was changed.",
+  adguard_installed: 'AdGuard Home is already on.',
+  adguard_ram: 'AdGuard Home needs a router with at least 256 MB of memory.',
+  adguard_firewall: "The router's firewall lets connections in from the internet, so AdGuard Home isn't offered.",
+  adguard_dns_port: "Another DNS server already answers on this router, so AdGuard Home isn't offered.",
+  adguard_port_3000: "Something on the router already uses port 3000, which AdGuard Home's page needs.",
+  adguard_running: 'An AdGuard Home set up outside lookout already runs on this router.',
+  geo_unpublished: 'The map data for this version has no published checksum yet, so it was not downloaded. Try again later.',
   // Settings → Cloud sync
   secret_again: 'The address changed. Enter the token or shared secret again; the saved one is only sent to the old address.',
   // Settings → Remote access

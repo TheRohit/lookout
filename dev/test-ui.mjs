@@ -354,6 +354,20 @@ function callPage(routes) {
   check("ui: an access point's state in words", ["ok", "down", "unknown"].map(state => M.apState({ state })), [{ k: "ok", t: "Answering" }, { k: "drop", t: "Not answering" }, { k: "off", t: "Not checked yet" }]);
   // Round C: access points that share their devices (nodes[] source ubus, devices[].link.node, radios[].node)
   const app = read("router/www/app.js");
+  // a constant named in a template must exist: an undeclared one throws only when that branch
+  // renders (the capture button stayed on "Capturing… 1 s" when the Download link drew ${API})
+  {
+    const www = ["app.js", "kit.js", "model.js", "call.js", "map.js", "insights.js", "icons.js", "sync.js", "remote.js", "setup.js"].map(f => read("router/www/" + f)).join("\n")
+      .replace(/\/\*[\s\S]*?\*\//g, "").replace(/(^|[^:"'`\\])\/\/.*$/gm, "$1");   // declarations only, not comments
+    const used = new Set([...app.matchAll(/\$\{([A-Z][A-Z0-9_]+)\b/g)].map(m => m[1]));
+    const lost = [...used].filter(k => !new RegExp(`(const|let|var|function)\\s+${k}\\b|(?<!\\$)[{,]\\s*${k}\\s*[,}=]`).test(www));
+    check("ui: every constant app.js puts in a template is declared", lost, []);
+    // ... and every op a page asks api/x for is one api.lua answers (a missing one is 400 "op" on a
+    // router, while the mock may still answer it)
+    const api = read("router/api.lua"), ops = new Set([...api.slice(api.indexOf("local OPS = {")).matchAll(/(?:^|[\s,{])([a-z_0-9]+) = \{ (?:method|run)/gm)].map(m => m[1]));
+    const asked = new Set([...www.matchAll(/call\('x', '([a-z_0-9]+)'/g)].map(m => m[1]));
+    check("ui: every api/x op the pages call is in api.lua's OPS", [...asked].filter(o => !ops.has(o)), []);
+  }
   {
     const ap = { id: "5ea1ab00", ap_id: "5ea1ab00", kind: "ap", name: "Upstairs", mac: "02:5a:11:3c:00:21", ip4: "192.168.1.230", source: "ubus" };
     const X = M.load({ schema: 2, ts: 10000, radios: [{ id: "radio0", band: "5", channel: 36, bss: [] }, { id: "5ea1ab00:phy1", node: "5ea1ab00", band: "5", channel: 44, busy_pct: 23, bss: [] }, { id: "x:phy0", node: "nope", band: "2.4", busy_pct: 140, bss: [] }],

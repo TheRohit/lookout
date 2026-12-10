@@ -4,6 +4,8 @@
 --   ab_p:status()            -> { on, count, updated, busy, msg, allow = {}, managed = true }
 --                               count/updated nil when adblock.sh has not reported them
 --   ab_p:set(on)  ab_p:update()  ab_p:allow(domain, bool)    run adblock.sh in the background
+--   ab_p:wire(build)         build the list if it is missing (a reboot; not when build == false)
+--                            and make dnsmasq read it (each start of the collector, set(true))
 -- Files: <data>/adblock.on (switch), <data>/adblock.allow (one domain per line),
 -- <run>/adblock.status (key=value lines written by adblock.sh).
 -- ctx.base / ctx.scriptenv: where adblock.sh is and the environment it needs (lookoutd and
@@ -23,7 +25,8 @@ function M.detect(ctx)
 end
 
 function M.new(ctx)
-  return setmetatable({ cfg = ctx.cfg, base = ctx.base or ctx.cfg.base, env = ctx.scriptenv or "" }, P)
+  return setmetatable({ cfg = ctx.cfg, base = ctx.base or ctx.cfg.base, env = ctx.scriptenv or "",
+                       dns_setup = ctx.probes and ctx.probes.dns_setup }, P)
 end
 
 function P:status()
@@ -37,9 +40,26 @@ end
 
 local function run(self, cmd) sys.exec(self.env .. self.base .. "/adblock.sh " .. cmd .. " </dev/null >/dev/null 2>&1 &") end
 
+-- dnsmasq answers from the list only when it reads the file: on OpenWrt any file in /tmp/hosts
+-- (nothing to change), else UCI addnhosts through the dns_setup probe, or a vendor module. The list
+-- is in RAM: after a reboot it is built again here (not when `build` is false: set() runs
+-- adblock.sh itself). true when dnsmasq's config was changed.
+function P:wire(build)
+  local cfg = self.cfg
+  local old = cfg.run_dir and cfg.run_dir .. "/adblock.hosts"
+  if build ~= false and cfg.run_dir and not sys.exists(cfg.adblock_hosts or old) then run(self, "apply") end
+  -- the list's place before it moved to /tmp/hosts (an upgrade without a reboot): ~5 MB of RAM
+  if old and cfg.adblock_hosts and cfg.adblock_hosts ~= old and sys.exists(old) then sys.remove(old) end
+  local d = self.dns_setup
+  if not (d and d.wire_adblock) then return false end
+  local ok, changed = pcall(d.wire_adblock, d)
+  return ok and changed == true
+end
+
 function P:set(on)
   local cfg = self.cfg
   if on then writef(cfg.data_dir .. "/adblock.on", "1") else sys.remove(cfg.data_dir .. "/adblock.on") end
+  if on then self:wire(false) end
   run(self, on and "on" or "off")
   return true
 end

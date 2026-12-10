@@ -100,6 +100,7 @@ local US   = require "lookout.analytics.using"
 local I    = require "lookout.analytics.insights"
 local GP   = require "lookout.analytics.geoprobe"
 local G    = require "lookout.analytics.geo"
+local ISPD = require "lookout.isp"
 local MD   = require "lookout.analytics.mdns"
 local BX   = require "lookout.analytics.blackbox"
 local RB   = require "lookout.analytics.reboots"
@@ -112,6 +113,7 @@ local NODES = require "lookout.nodes"
 local APF  = require "lookout.apfeed"
 local N    = require "lookout.normalize"
 local DOC  = require "lookout.doctor"
+
 local CAPS = require "lookout.caps"
 local ST   = require "lookout.store"
 local COV  = require "lookout.analytics.coverage"
@@ -123,6 +125,21 @@ local dns, ct = DNS.dns, US.ct
 -- here, so every module sees the current table: names/blocked (reload), the address maps
 -- (every cycle), rad, prev, tickn.
 local L = { cfg = cfg, SCRIPTENV = SCRIPTENV, vcall = vcall, VENDOR = VENDOR, perdom = N.truthy(cfg.per_device_domains) }
+-- the provider when config and profile name none (state wan.isp, isp.lua): geo.bin owner of the
+-- WAN's public addresses, else a known IPv6 range or PPPoE login domain. The login itself is read
+-- once and only its domain kept.
+local function isp_auto(wan)
+  if AP or (cfg.isp_name and cfg.isp_name ~= "") or type(wan) ~= "table" then L.isp_auto = nil; return end
+  if L.isp_realm == nil and wan.proto then
+    L.isp_realm = false
+    -- the logical interface (network.<id>), not the device (pppoe-wan)
+    if wan.proto == "pppoe" and type(wan.id) == "string" and wan.id:match("^[%w_]+$") then
+      L.isp_realm = ISPD.realm((sys.run("uci -q get network." .. wan.id .. ".username 2>/dev/null") or ""):match("^%s*(.-)%s*$")) or false
+    end
+  end
+  L.isp_auto = (ISPD.detect(wan, G.where, L.isp_realm or nil))
+end
+
 
 -- the doctor picks one probe per domain (plan section 4) and says what this router can report;
 -- caps in the state document is its report reduced (caps.lua). Written to <run>/doctor.json
@@ -378,7 +395,7 @@ local function step()
   if tickn % 30 == 1 or #L.rad == 0 or (#L.rad < 2 and tickn % 3 == 0) then
     L.rad = WIFI:radios() or {}
     if not L.isp_peer or AP then L.isp_peer = first_hop() or L.isp_peer end
-    if tickn % 30 == 1 then pcall(G.sethome, NP:topology().wan) end
+    if tickn % 30 == 1 then local w = NP:topology().wan; pcall(G.sethome, w); pcall(isp_auto, w); L.wan_phys = type(w) == "table" and w.phys_ifname or nil end
   end
   local mac2ip, ip2mac, mac2dev = {}, {}, {}
   local nets, netof, per, other = EVERY and L.lans, {}, {}, {}
@@ -480,6 +497,13 @@ local function step()
   local prev = L.prev
   local wc = WAN and nd[WAN]
   local wan = { rx = wc and wc.rx_bytes or 0, tx = wc and wc.tx_bytes or 0 }
+  -- hardware flow offloading: the WAN port's own counters (the kernel's miss offloaded traffic;
+  -- they include the Ethernet and PPPoE headers, a percent or two). A change of source skips one
+  -- sample (prev.wan.src)
+  if not AP and L.wan_phys and NP.hw_bytes then
+    local ok, hw = pcall(NP.hw_bytes, NP, L.wan_phys)
+    if ok and hw then wan = { rx = hw.rx, tx = hw.tx, src = "hw:" .. L.wan_phys } end
+  end
   local wl = 0; for _, i in ipairs(cfg.wifi or {}) do wl = wl + (nd[i] and nd[i].tx_bytes or 0) end
   if AP then
     -- the uplink port: received = from the main router = down. Without a known port, the Wi-Fi
@@ -633,7 +657,10 @@ end
 -- reload names/blocks and the Settings switches (api.lua op=features) when the API touches them
 local function reload()
   -- `lookout geo update` installed a new location database
-  if readf(RUN .. "/geo.reload") then sys.remove(RUN .. "/geo.reload"); local ok, err = pcall(G.geoinit); if not ok then warn("geo: ", err) end end
+  if readf(RUN .. "/geo.reload") then
+    sys.remove(RUN .. "/geo.reload"); local ok, err = pcall(G.geoinit); if not ok then warn("geo: ", err) end
+    local w = NP:topology().wan; pcall(G.sethome, w); pcall(isp_auto, w)   -- the new table can name the home country and provider
+  end
   -- Settings → Cloud sync or `lookout sync` changed the destinations
   if readf(RUN .. "/sync.reload") then sys.remove(RUN .. "/sync.reload"); local ok, err = pcall(Q.reload, L); if not ok then warn("sync: ", err) end end
   if readf(RUN .. "/reload") then
@@ -671,7 +698,7 @@ writef(PIDF, tostring(sys.getpid()))
 do local o = loadjson(RUN .. "/ipdom.json", nil); if type(o) == "table" then dns.old = o end; sys.remove(RUN .. "/ipdom.json") end
 DNS.seed()
 do local ok, err = pcall(RB.check); if not ok then warn("reboot log: ", err) end end
-do local ok, err = pcall(G.geoinit); if not ok then warn("geo: ", err) end; pcall(G.sethome, NP:topology().wan) end
+do local ok, err = pcall(G.geoinit); if not ok then warn("geo: ", err) end; local w = NP:topology().wan; pcall(G.sethome, w); pcall(isp_auto, w); L.wan_phys = type(w) == "table" and w.phys_ifname or nil end
 do local ok, err = pcall(GP.hintsinit); if ok then ok, err = pcall(GP.prload) end; if not ok then warn("geohints: ", err) end end
 do local ok, err = pcall(I.boot); if not ok then warn("insights boot: ", err) end end
 

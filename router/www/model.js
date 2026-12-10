@@ -51,7 +51,8 @@
      roamRuns(moves, gap, max) -> [{ ts, end, from, to, n, nodes[], band, sig, sig0, cut? }]  moves less than gap
             seconds apart (default 60) as one run, cut max seconds (600) after it began, the way the router logs them
      D.byMac D.retry_hist D.dns {source logging today{queries cached forwarded failed blocked} apps}
-     D.adblock (null when there is none) {on managed count updated busy msg allow top blocked_today}
+     D.adblock (null when there is none) {on managed count updated busy msg allow top blocked_today engine (hosts|adguard) lists link
+               adguard (null, or the offer to switch: {can why download installed free})}
      D.feed D.history {h1 d1 w1 m1: {d u w c}, totals{<range>: {rx_bytes tx_bytes wifi_bytes span_s}}}
      D.days D.events[] {ts who kind text} (who: a MAC or 'router'; oldest first)
      D.sync {on queued last_ok err sinks[]} D.setup D.health[] D.sites
@@ -444,7 +445,9 @@ function load(raw) {
     dns: { source: str(q.source), logging: q.logging == null ? null : !!q.logging, apps: arr(q.apps),
       today: { queries: num(qt.queries) || 0, cached: num(qt.cached) || 0, forwarded: num(qt.forwarded) || 0, failed: num(qt.failed) || 0, blocked: num(qt.blocked) } },
     adblock: ab && { on: !!ab.on, managed: ab.managed !== false, count: num(ab.count) || 0, updated: num(ab.updated), busy: !!ab.busy, msg: str(ab.msg),
-      allow: arr(ab.allow), top: arr(ab.top), blocked_today: num(ab.blocked_today) || 0 },
+      allow: arr(ab.allow), top: arr(ab.top), blocked_today: num(ab.blocked_today) || 0,
+      engine: str(ab.engine) || 'hosts', lists: arr(ab.lists).filter(x => typeof x === 'string'), link: str(ab.link),
+      adguard: ab.adguard && typeof ab.adguard === 'object' ? { can: !!ab.adguard.can, why: str(ab.adguard.why), download: num(ab.adguard.download_bytes), installed: num(ab.adguard.installed_bytes), free: num(ab.adguard.free_bytes) } : null },
     feed: arr(raw.feed), days: arr(raw.days),
     events: arr(raw.events).filter(e => Array.isArray(e) && num(e[0]) != null && str(e[1]) && str(e[2])).map(e => ({ ts: e[0], who: e[1], kind: e[2], text: evText(String(e[3] ?? ''), e[1], obj(raw.setup).topology === 'ap') })),
     history: { h1: series(h.h1), d1: series(h.d1), w1: series(h.w1), m1: series(h.m1),

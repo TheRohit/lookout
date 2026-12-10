@@ -167,7 +167,10 @@ function M.run(ctx)
   local gw = ap and ((topo.uplink and topo.uplink.gateway) or cfg.gateway) or nil
   add(wan_ok and check("wan.detect", "internet", "ok", nil, cfg.src and cfg.src.wan, cfg.wan)
       or check("wan.detect", "internet", "unavailable", ap and "ap_mode" or "no_wan", nil, gw and ("the router at " .. gw) or "another router"))
-  if wan_ok and counters[cfg.wan] then add(check("wan.counters", "internet", "ok", nil, probes.net.SRC, cfg.wan))
+  local hws = wan_ok and probes.net.hw_status and safe(probes.net.hw_status, probes.net) or nil
+  if wan_ok and counters[cfg.wan] and hws and hws.offload and not hws.ethtool then
+    add(check("wan.counters", "internet", "degraded", "offload_no_ethtool", nil, pkg("ethtool")))
+  elseif wan_ok and counters[cfg.wan] then add(check("wan.counters", "internet", "ok", nil, probes.net.SRC, cfg.wan))
   else add(check("wan.counters", "internet", "unavailable", ap and "ap_mode" or wan_ok and "not_counted" or "no_wan", nil, cfg.wan)) end
   local segs = topo.segments or {}
   add(#segs > 0 and check("lan.segments", "lan", "ok", nil, probes.net.SRC, segs[1].ifname) or check("lan.segments", "lan", "unavailable", "no_lan"))

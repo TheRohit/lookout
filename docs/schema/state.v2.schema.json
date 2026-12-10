@@ -516,8 +516,13 @@
             "string",
             "null"
           ],
-          "description": "AdGuard Home's web interface (read-only engine: managed is false)"
-        }
+          "description": "AdGuard Home's web interface (engine adguard)"
+        },
+          "engine": {"enum": ["hosts", "adguard"], "description": "absent: hosts (the built-in list)"},
+          "lists": {"type": "array", "items": {"type": "string"}, "description": "AdGuard Home: the names of the lists turned on"},
+          "adguard": {"type": "object", "description": "the offer to switch to AdGuard Home (adguard_install); absent where it can never run",
+            "properties": {"can": {"type": "boolean"}, "why": {"type": ["string", "null"]}, "download_bytes": {"type": "integer", "minimum": 0},
+              "installed_bytes": {"type": "integer", "minimum": 0}, "free_bytes": {"type": ["integer", "null"], "minimum": 0}}, "required": ["can"]}
       },
       "description": "absent when this router has no ad blocker lookout can show"
     },

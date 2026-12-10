@@ -35,7 +35,7 @@
                           package would make available. router gains `overlay_free_kb` and `online`.
                           The draft gains `installs: [pkg]`: Install (on step 1, or on step 4 for packet
                           capture) adds the package, Undo removes it. The router only installs
-                          packages from its own fixed list (for now tcpdump-mini, iw, ca-bundle,
+                          packages from its own fixed list (for now tcpdump-mini, iw, ca-bundle, ethtool,
                           block-mount) through the root command spool; no user text reaches a shell.
                           plan lists each as { id: 'install:<pkg>', kind: 'install', pkg, text,
                           impact, consent: 'install:<pkg>' } and refuses packages that are not
@@ -191,7 +191,7 @@ $('downR').addEventListener('click', boot);
 async function start() {
   $('wz').hidden = false; W.started = true;
   const s = restore(), want = hashP().get('step');
-  if (s && s.draft) { W.draft = s.draft; W.seen = s.seen || 0; W.dnsWhen = s.dnsWhen || 'now'; W.applied = !!s.applied; W.job = s.job || null; }
+  if (s && s.draft) { W.draft = keyAuth(s.draft); W.seen = s.seen || 0; W.dnsWhen = s.dnsWhen || 'now'; W.applied = !!s.applied; W.job = s.job || null; }
   if (W.status.state === 'complete' && !W.applied && W.status.session && !s) W.seen = 5;   // "Run setup again" or a Fix link: every step is open
   W.step = W.applied ? 'firstdata' : IDX[want] != null && IDX[want] <= Math.max(W.seen, want === 'firstdata' ? -1 : 5) ? want : (s && s.step) || 'router';
   if (W.step === 'firstdata' && !W.applied) W.step = 'review';
@@ -213,7 +213,7 @@ async function detect(refresh) {
     const was = W.report && !W.report.running;
     W.report = r;
     if (!r.running) {
-      if (!W.draft) W.draft = JSON.parse(JSON.stringify(r.proposal));
+      if (!W.draft) W.draft = keyAuth(JSON.parse(JSON.stringify(r.proposal)));
       fixListen();
       W.draft.tier = W.draft.tier || r.tier;
       const m = R().profile && R().profile.confidence === 'exact' ? R().profile.name : R().model || 'this router';
@@ -554,6 +554,9 @@ const offers = () => { const o = {}; ((W.report && W.report.checks) || []).forEa
 const installable = k => { const i = caps(k).install; return !caps(k).ok && !!(i && i.allowed); };
 const avail = k => caps(k).ok || (installable(k) && inst().includes(caps(k).install.pkg));
 function setInstall(pkg, on) { const d = W.draft; d.installs = on ? [...new Set(inst().concat(pkg))] : inst().filter(x => x !== pkg); save(); }
+/* sign-in is the dashboard password: the router has no sign-in with its admin login (a draft saved
+   by an older page may still ask for one) */
+const keyAuth = d => { if (d && d.server && d.server.auth !== 'key') d.server.auth = 'key'; return d; };
 /* downloads the router offers (the map's location table) */
 const dls = () => (W.draft && W.draft.downloads) || [];
 const geoOffer = () => (check('geo.db') || {}).download || null;
@@ -607,7 +610,7 @@ function retentionStmt() {
 }
 function vPrivacy() {
   if (!ready()) return loadingCard('Sign-in', 2);
-  const d = W.draft, s = d.server, luci = !!R().luci_app, luciWhy = R().readonly_root ? 'Not possible on this firmware.' : `Needs luci-app-lookout.`;
+  const d = W.draft, s = d.server;
   const segs = (W.ifaces ? W.ifaces.lan : []).filter(l => d.interfaces.some(i => i.name === l.name && (i.role === 'lan' || i.role === 'guest')))
     .concat(d.interfaces.filter(i => i.origin === 'manual' && i.role !== 'wan').map(i => ({ name: i.name, device: i.name })));
   const roleOf = n => (d.interfaces.find(i => i.name === n) || {}).role;
@@ -619,8 +622,7 @@ function vPrivacy() {
       <div class="pwr"><input class="xin" id="pw" type="${W.pwShow ? 'text' : 'password'}" autocomplete="new-password" spellcheck="false" autocapitalize="off" value="${esc(W.pw)}" aria-label="Dashboard password" aria-invalid="${W.err.v && W.err.v.pw ? 'true' : 'false'}" aria-describedby="err-pw pwN" placeholder="${rerun() ? 'Leave blank to keep the current password' : 'At least 10 characters'}">
       <button type="button" class="btn2 ghost" data-act="pwshow" aria-pressed="${W.pwShow}">${W.pwShow ? 'Hide' : 'Show'}</button><button type="button" class="btn2 ghost" data-act="pwgen">Generate</button></div>
       ${vErr('pw')}<p class="note" id="pwN">${W.pwGen ? 'Write it down or save it in a password manager. It is not shown again after setup. ' : ''}If you forget it, run <code>lookout setup --reset</code> on the router.</p></div>` : ''}
-    <label class="opt${s.auth === 'luci' ? ' on' : ''}${luci ? '' : ' dis'}"><input type="radio" class="rb" name="auth" value="luci" ${s.auth === 'luci' ? 'checked' : ''} ${luci ? '' : 'disabled'}><span class="ot"><b>Use the router’s admin login instead</b></span>${luci ? '<span></span>' : `<span class="tg">${esc(luciWhy)}</span>`}
-      <span class="od"><span>Sign in with the same account as the router’s LuCI pages.</span></span></label></div></section>
+</div></section>
   <section class="card2"><div class="th"><h2>Reachable from</h2></div><div class="lst">${segs.map(l => { const on = s.listen.includes(l.name), g = roleOf(l.name) === 'guest';
     return `<div class="lr"><input type="checkbox" class="cb" data-listen="${esc(l.name)}" id="ls-${esc(l.name)}" ${on ? 'checked' : ''}><label class="nm" for="ls-${esc(l.name)}"><b>${esc(ROLE_T[roleOf(l.name)] || l.name)}</b><small>${esc([l.name, l.subnet].filter(Boolean).join(' · '))}</small></label><span></span></div>`; }).join('')}</div>
     ${guestOn ? msg('warn', SI.slow, '<p>Anyone on the guest network could reach the sign-in page. The password still protects the dashboard.</p>') : ''}${vErr('listen')}
@@ -720,7 +722,7 @@ function vFirst() {
     const ic = x.ok ? SI.ok : x.ok === null ? SI.off : x.failed || /query logging/.test(x.value || '') ? SI.slow : SPIN;
     return `<div>${ic}<span><b>${esc(t)}</b><small>${esc(x.value || '')}${wait ? '…' : ''}</small>${x.hint ? `<small>${esc(x.hint)} <a class="lnk" href="./">Open the dashboard’s Health page</a></small>` : ''}</span></div>`;
   };
-  const PKG_T = { 'tcpdump-mini': 'Packet capture', 'block-mount': 'USB mounting', 'ca-bundle': 'Certificates', iw: 'Wi-Fi tools' };
+  const PKG_T = { 'tcpdump-mini': 'Packet capture', 'block-mount': 'USB mounting', 'ca-bundle': 'Certificates', iw: 'Wi-Fi tools', ethtool: 'Speed counters' };
   const items = f ? [['Settings', { ok: true, value: 'Saved' }], ['Internet', f.wan], ['Devices', f.devices], ['Wi-Fi', f.wifi], ['DNS', f.dns], ['Storage', f.storage], ['History', f.history]]
     .concat((f.installs || []).map(x => [PKG_T[x.pkg] || x.pkg, x])) : [];
   const later = W.dnsWhen === '04:00' ? msg('', INFO, '<p>DNS query logging turns on tonight at 4 AM. DNS activity starts filling in after that.</p>') : W.dnsWhen === 'never' && W.draft && W.draft.features.dns ? msg('', INFO, '<p>DNS query logging is still off. Turn it on from the DNS card on the dashboard when it suits you.</p>') : '';

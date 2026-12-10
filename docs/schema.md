@@ -230,8 +230,8 @@ degraded way). The doctor check each one comes from:
 | `phys_ifname`, `proto`, `since`, `ip6`, `prefix6` | | Absent until `net_ubus` (phase 5). | new |
 | `up` | bool | | new |
 | `ip4`, `peer` | string | WAN address and the PPP peer / gateway. | `ip`, `peer` |
-| `isp` | string | `isp_name` from config or profile. | hard-coded in the UI |
-| `home_cc` | string | Home country, ISO 3166 alpha-2: config `home_cc`, else the `geo.bin` country of the WAN's public IPv4 address (not private or CGNAT), else of its global IPv6 address; absent when unknown. The data map's "home". | hard-coded `IN` in the map |
+| `isp` | string | `isp_name` from config or profile; else detected: the `geo.bin` owner of the WAN's public IPv4, global IPv6 or delegated prefix, else a known IPv6 range, else the PPPoE login's domain. Absent when none matches. | hard-coded in the UI |
+| `home_cc` | string | Home country, ISO 3166 alpha-2: config `home_cc`, else the `geo.bin` country of the WAN's public IPv4 address (not private or CGNAT), else of its global IPv6 address or delegated prefix; absent when unknown. The data map's "home". | hard-coded `IN` in the map |
 | `down_bps`, `up_bps` | int | Current rate. | `down`, `up` (Mbps) |
 | `today_rx_bytes`, `today_tx_bytes` | int | Since local midnight. | `today_rx`, `today_tx` |
 | `spark_down_mbps` | number[] | Recent samples, Mbps. | `spark` |
@@ -470,10 +470,16 @@ lookoutd applies it on its next tick; the document's `features` shows the value 
 `dns`: `{ source, logging, all_clients, today: { queries, cached, forwarded, failed, blocked },
 apps: [[app, lookups]] }`. `source` is the DNS probe's `src` (`dnsmasq`, `adguard`, `none`).
 
-`adblock`: `{ on, managed, count, updated, busy, msg, allow[], blocked_today, top: [[domain, hits]], link }`.
-With AdGuard Home (`managed: false`) the card is read-only: `count` is the rules in AdGuard's
-enabled lists, `allow` its `@@||domain^` user rules, `link` its web interface (127.0.0.1 replaced
-by the router's LAN address); the ad block writes answer 400.
+`adblock`: `{ on, managed, count, updated, busy, msg, allow[], blocked_today, top: [[domain, hits]], link,
+engine, lists[], adguard }`. `engine` is `adguard` with AdGuard Home (absent: the built-in list).
+There `count` is the rules in AdGuard's enabled lists, `lists` their names, `allow` its
+`@@||domain^` user rules, `link` its web interface (127.0.0.1 replaced by the router's LAN
+address). An AdGuard Home lookout installed (`adguard_install`) has `managed: true` and the ad
+block writes go to its API; one set up some other way has `managed: false`, the card is
+read-only and the writes answer 400. `adguard`, with the built-in list only: the offer to switch,
+`{ can, why, download_bytes, installed_bytes, free_bytes }` (sizes from the package feed; `why`
+when `can` is false: `flash`, `ram`, `firewall`, `dns_port`, `port_3000`); absent where AdGuard
+Home can never run (vendor firmware, no package manager, an access point).
 
 `app_bytes` (top level, phase 8): `[[app, bytes]]` today, biggest first, at most 20. Present only
 while `caps.flow_bytes.ok`; otherwise per-app figures stay the estimated shares of `insights`.
@@ -570,6 +576,9 @@ use. `POST op=login {"handoff":"<code>"}` signs in with it. While setup is unfin
 | `rename`, `block`, `unblock` | POST | `{ mac, ... }` → `{ ok }` |
 | `capture` | POST | `{ mac, ip? }` → `{ ok }`: with `ip`, on the network that holds it (the main LAN, or another one a router with stock firmware serves); without, by MAC, for a device seen over IPv6 only |
 | `adblock`, `adblock_update`, `adblock_allow` | POST | ad blocker switch, list update, allowlist |
+| `adguard_install`, `adguard_remove` | POST | `{}`, queued, minutes: AdGuard Home from the firmware's package feed in place of the built-in list (dnsmasq to port 54, AdGuard on 53, lookout restarts), or back. Errors `adguard_<why>` (`install_failed`, `no_answer`, `configured`, `flash`, ...) |
+| `adguard_login` | POST | `{}` → `{ user, pass, link }`: the sign-in lookout made for AdGuard Home's page (only one lookout installed) |
+| `geo_update` | POST | `{}`, queued: download `geo.bin` (`lookout geo update`); errors `geo_failed`, `geo_unpublished` |
 | `features` | POST | `{ per_device_domains }` |
 | `wifi_save`, `wifi_del` | POST | coverage rooms |
 | `chan_set` | POST | `{ band, ch?, width?, restore? }`: a radio's channel and width (Channels, below) |
@@ -924,5 +933,6 @@ cut to two entries and number series to four, keys reordered for reading, `you` 
 | 2 | 9 (2026-12-07) | No change to the state document. API: `op=login`, `op=logout`, `op=remote`, `X-Lookout: 1` on every POST; router report version 1. |
 | 2 | Channels (2026-12-08) | No change to the state document. API: `op=channels` (channels document version 1) and `POST op=chan_set`. |
 | 2 | Access points (2026-12-09) | Field added, no version change: `nodes[]`, event kind `ap`, health item `ap_down`. API: `POST op=ap_add`, `op=ap_rename`, `op=ap_remove`. |
+| 2 | 0.9.6 (2026-12-10) | Fields added, no version change: `adblock.engine`, `adblock.lists`, `adblock.adguard`; `wan.isp` detected when nothing names it. API: `POST op=adguard_install`, `op=adguard_remove`, `op=adguard_login`, `op=geo_update`. |
 | 2 | Access points that share their devices (2026-12-09) | Fields added, no version change: `nodes[]` `source: "ubus"`, states `stale`, `auth`, `unsupported`, `https_only`, `moved`, `invalid`, `last_poll`, `uptime_s`, `load1`, `mem_total_bytes`, `mem_avail_bytes`, `firmware`, `stations`, `radios`, `uplink`; `radios[].node`, `busy_pct`; `devices[].link.node`, `age_s`, `held`; `devices[].roams`; event kind `roam`; `caps.aps`; health item `ap_feed`; `nodes[]` state `setup`, `why` `helper` and `not_asked` with `stale`, `checked`. API: `POST op=ap_setup`, `op=ap_check`, `op=ap_unlink`; `op=ap_remove` adds `removal`. |
 | 2 | Roaming (2026-12-09) | Fields added, no version change: `devices[].roams` keeps 24 h (at most 50, was 20) with a sixth item `signal_before_dbm`, kept with hist.json; `devices[].roam_sig`; `roaming`. `devices[].roams_today`; `offline[]` gets `roams`, `roams_today`, `roam_sig`. Roam events: one line per run of moves (a run still going after 10 min is logged then), at most 6 a device an hour. API unchanged. |

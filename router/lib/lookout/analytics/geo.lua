@@ -15,6 +15,7 @@ local I = require "lookout.analytics.insights"
 local GP = require "lookout.analytics.geoprobe"
 local DNS = require "lookout.analytics.dnsstate"
 local LANS = require "lookout.lans"
+local ISP = require "lookout.isp"
 local US = require "lookout.analytics.using"
 local dns, ct = DNS.dns, US.ct
 
@@ -28,7 +29,7 @@ function M.init(L_) L, cfg = L_, L_.cfg; INS, insq = I.INS, I.q; if cfg.home_cc 
 -- fast path) are split evenly across the services it has open, then evenly across each
 -- service's connections, so 100 idle tabs to one site weigh no more than one stream.
 -- Per day: geo = { v = 2, c = {cc=bytes}, o = {owner=bytes}, ca = {cc={app=bytes}}, dg = {mac={c,o}},
---   sr = {how placed=bytes}, ai = bytes served from inside the ISP (cfg.isp_org) };
+--   sr = {how placed=bytes}, ai = bytes served from inside the ISP (cfg.isp_org, else the detected provider) };
 -- INS.now holds the same for the last interval only.
 -- The file is not loaded: geoinit() reads the header (country and owner names, where each
 -- section starts) and keeps the file open; gfind() binary-searches a section with seek + read
@@ -135,27 +136,23 @@ function M.where(ip)
   return cc, og
 end
 
--- the home country: config (home_cc), else the registry country of the WAN's public address
--- (IPv4 unless it is private or CGNAT, else the global IPv6 address). Sets insq.home (server
--- placement) and L.home_cc (state wan.home_cc, the data map's "home").
-local function public4(ip)
-  local a, b = ip:match("^(%d+)%.(%d+)%.")
-  a, b = tonumber(a), tonumber(b)
-  if not a then return false end
-  return not (a == 10 or a == 127 or (a == 172 and b >= 16 and b < 32) or (a == 192 and b == 168) or (a == 100 and b >= 64 and b < 128) or (a == 169 and b == 254))
-end
+-- the home country: config (home_cc), else the registry country of the WAN's public addresses
+-- (isp.addrs: the IPv4 address unless it is private or carrier-grade NAT, the global IPv6 address,
+-- then the delegated IPv6 prefix). Sets insq.home (server placement) and L.home_cc (state
+-- wan.home_cc, the data map's "home").
 function M.sethome(wan)
   local cc = cfg.home_cc
-  if (not cc or cc == "") and insq.geo and type(wan) == "table" then
-    local ip = type(wan.ip4) == "string" and wan.ip4:match("^[%d%.]+$") and public4(wan.ip4) and wan.ip4 or nil
-    local c
-    if ip then c = M.where(ip) end
-    if (not c or c == "--") and type(wan.ip6) == "string" and wan.ip6:match("^[23]") then c = M.where(require("lookout.util").full6(wan.ip6)) end
-    if c and c ~= "--" then cc = c end
+  if (not cc or cc == "") and insq.geo then
+    for _, ip in ipairs(ISP.addrs(wan)) do
+      local c = M.where(ip)
+      if c and c ~= "--" then cc = c; break end
+    end
   end
   if cc and cc ~= "" then insq.home = cc; L.home_cc = cc end
   return L.home_cc
 end
+-- the provider's own network as geo.bin names it: config (isp_org), else the detected provider
+local function isporg() local o = cfg.isp_org; if o and o ~= "" then return o end; return L.isp_auto or false end   -- false: never equal to a missing owner
 function M.pfx(ip) return ip:match("^(%d+%.%d+%.%d+)%.") or ip:sub(1, 14) end
 -- Traffic counted while its server was still unchecked goes to "Couldn't place" (?M). G.w keeps,
 -- per server prefix, how much that was (in total, per device and per app) so that once the server
@@ -180,7 +177,7 @@ function M.wfix(G)
   for pf, w in pairs(W) do
     local e = insq.pr[pf]
     if e and e.cc then
-      local cc, b, air = e.cc, w.b or 0, w.o == cfg.isp_org and e.cc == insq.home
+      local cc, b, air = e.cc, w.b or 0, w.o == isporg() and e.cc == insq.home
       mv(G.c, "?M", G.c, cc, b); mv(G.sr, "wait", G.sr, e.src, b)
       if air then G.ai = (G.ai or 0) + b end
       for mac, v in pairs(w.d or {}) do local dg = G.dg[mac]
@@ -222,7 +219,7 @@ function M.step(t)
             tp[pf] = (tp[pf] or 0) + share; if not tx[pf] or x[3] then tx[pf] = x end
             add(G.sr, src, share); add(N.sr, src, share)
             if src == "wait" then M.wadd(G, pf, og, mac, x[3], share) end
-            if og == cfg.isp_org and cc == insq.home then add(G, "ai", share); add(N, "ai", share); add(dg, "ai", share); add(ng2, "ai", share) end
+            if og == isporg() and cc == insq.home then add(G, "ai", share); add(N, "ai", share); add(dg, "ai", share); add(ng2, "ai", share) end
             og = og ~= "" and og or "~"
             add(G.c, cc, share); add(G.o, og, share); add(dg.c, cc, share); add(dg.o, og, share)
             add(N.c, cc, share); add(N.o, og, share); add(ng2.c, cc, share); add(ng2.o, og, share)

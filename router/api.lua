@@ -262,6 +262,10 @@ local OPS = {
   unblock = { method = "POST", action = "unblock" }, capture = { method = "POST", action = "capture" },
   adblock = { method = "POST", action = "adblock" }, adblock_update = { method = "POST", action = "adblock_update" },
   adblock_allow = { method = "POST", action = "adblock_allow" },
+  -- the Map page's location table; AdGuard Home in place of the built-in list, back, its sign-in
+  geo_update = { method = "POST", action = "geo_update" },
+  adguard_install = { method = "POST", action = "adguard_install" }, adguard_remove = { method = "POST", action = "adguard_remove" },
+  adguard_login = { method = "POST", action = "adguard_login" },
   wifi_save = { method = "POST", action = "wifi_save" }, wifi_del = { method = "POST", action = "wifi_del" },
   chan_set = { method = "POST", action = "chan_set" },
   -- Settings › Other lookouts: confirm a box (it then shows in the header menu) or forget it

@@ -4,6 +4,7 @@
 # List: StevenBlack Unified hosts (ads + malware), ~80k domains, refreshed daily.
 # dnsmasq reads $ACT through addn-hosts and re-reads it on SIGHUP, so turning
 # it on/off or updating never restarts DNS (a reload is ~1 s of dnsmasq CPU).
+# $ACT is rewritten in place, never replaced (see apply).
 # usage: adblock.sh on | off | apply | update
 # the bundle dir from $0 (no dirname: minimal vendor busybox builds lack it)
 case $0 in */*) H=${0%/*} ;; *) H=. ;; esac
@@ -11,10 +12,10 @@ B=${LOOKOUT_BASE:-$(cd "$H" && pwd)}; D=${LOOKOUT_DATA:-$B/data}; R=${LOOKOUT_RU
 URL=https://raw.githubusercontent.com/StevenBlack/hosts/master/hosts
 LIST=$D/adblock.list     # last good download, one domain per line (flash)
 ALLOW=$D/adblock.allow   # domains you unblocked, one per line
-ACT=$R/adblock.hosts     # what dnsmasq reads; empty when off
+ACT=${LOOKOUT_ABHOSTS:-$R/adblock.hosts}  # what dnsmasq reads; empty when off (OpenWrt: /tmp/hosts/)
 ST=$R/adblock.status
 LOCK=$R/adblock.lock
-mkdir -p $R $D
+mkdir -p $R $D "${ACT%/*}"
 
 st() {  # st <busy 0|1> <message>
   printf 'count=%s\nupdated=%s\nbusy=%s\nmsg=%s\n' "$(cat $R/adblock.count 2>/dev/null || echo 0)" \
@@ -27,9 +28,11 @@ apply() {
     { echo '#'; cat $ALLOW 2>/dev/null; } > $R/adblock.allow.tmp
     awk -v cnt=$R/adblock.count 'NR==FNR { a[$1] = 1; next }
          !($1 in a) { print "0.0.0.0 " $1; print ":: " $1; n++ }
-         END { print n + 0 > cnt }' $R/adblock.allow.tmp $LIST > $ACT.tmp
+         END { print n + 0 > cnt }' $R/adblock.allow.tmp $LIST > $R/adblock.hosts.tmp
     rm -f $R/adblock.allow.tmp
-    mv -f $ACT.tmp $ACT; hup
+    # in place, not mv: where dnsmasq's jail mounts this one file (an addnhosts entry rather than
+    # a file in /tmp/hosts), a new inode would stay unseen until dnsmasq restarts
+    cat $R/adblock.hosts.tmp > $ACT; rm -f $R/adblock.hosts.tmp; hup
   elif [ -s $ACT ] || [ ! -f $ACT ]; then
     : > $ACT; echo 0 > $R/adblock.count; hup
   fi
