@@ -452,6 +452,33 @@ function callPage(routes) {
   check("ins: before the first rollup", [P2.LOOKOUT_MODEL.ins.err, P2.LOOKOUT_MODEL.ins.data], ["none", null]);
 }
 
+/* ---------- updates: model.js update() (api/x?op=update and this browser's choices) ---------- */
+{
+  const M = page(["model.js"]).LOOKOUT_MODEL;
+  const base = { v: 1, current: "0.9.7", status: "ok", auto: true, newer: true, latest: "0.9.9", more: 1, checked: 1765000000,
+    command: "wget -qO- https://lookout.rohitm.dev/install.sh | sh", link: "https://github.com/TheRohit/lookout/releases/tag/v0.9.9",
+    notes: [{ version: "0.9.9", title: "next", sections: [{ items: ["a <script>alert(1)</script>", 7, ""] }, { h: "Empty", items: [] }] },
+            { version: "0.9.8", sections: [{ h: "Fixed", p: "Para.", items: ["b"] }] }, { version: "0.9.7", sections: [{ items: ["old"] }] }, { version: "x", sections: [] }] };
+  let v = M.update(base, {});
+  check("update: newer, the header shows it", [v.newer, v.badge, v.latest, v.current, v.status], [true, true, "0.9.9", "0.9.7", "ok"]);
+  check("update: notes newer than this install only, strings only, empty sections dropped",
+    v.notes.map(r => [r.version, r.sections.map(s => s.items)]), [["0.9.9", [["a <script>alert(1)</script>"]]], ["0.9.8", [["b"]]]]);
+  check("update: the first visit remembers this version silently", [v.seen, v.updated], ["0.9.7", null]);
+  check("update: skipped here: no header button, still newer", [M.update(base, { updSkip: "0.9.9" }).badge, M.update(base, { updSkip: "0.9.9" }).newer], [false, true]);
+  check("update: a newer version than the one skipped shows again", M.update({ ...base, latest: "0.9.10" }, { updSkip: "0.9.9" }).badge, true);
+  check("update: a link elsewhere is not followed", M.update({ ...base, link: "https://evil.test/x" }, {}).link, "https://github.com/TheRohit/lookout/releases");
+  check("update: notes missing", M.update({ ...base, notes: [] }, {}).missing, true);
+  v = M.update({ v: 1, current: "0.9.9", status: "ok", latest: "0.9.9", newer: false, was: { from: "0.9.7", notes: base.notes } }, { updSeen: "0.9.7" });
+  check("update: after an update, what changed since the version last seen here",
+    [v.newer, v.badge, v.seen, v.updated && v.updated.from, v.updated && v.updated.notes.map(r => r.version)], [false, false, null, "0.9.7", ["0.9.9", "0.9.8"]]);
+  check("update: seen already: no line", M.update({ v: 1, current: "0.9.9", status: "ok" }, { updSeen: "0.9.9" }).updated, null);
+  check("update: a downgrade is remembered silently", [M.update({ current: "0.9.6", status: "ok" }, { updSeen: "0.9.9" }).seen], ["0.9.6"]);
+  check("update: a development copy", [M.update({ current: "dev", status: "dev", newer: true, latest: "1.0.0" }, {}).status, M.update({ current: "dev", newer: true, latest: "1.0.0" }, {}).badge], ["dev", false]);
+  check("update: nothing from the router (an older one)", [M.update(null, {}).status, M.update(null, {}).badge, M.update(null, {}).seen], ["dev", false, null]);
+  check("update: a 'newer' that is not newer", M.update({ ...base, latest: "0.9.7" }, {}).newer, false);
+  check("update: automatic checks off", M.update({ current: "0.9.8", status: "never", auto: false }, {}).auto, false);
+}
+
 /* ---------- page addresses: the copies of app.js's SLUG ---------- */
 // index.html's first script sends /devices/ and deeper to /devices before any script loads, so it keeps
 // its own list of page names; the shoot scripts map view ids to addresses with slug(). Both must

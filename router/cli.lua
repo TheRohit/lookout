@@ -22,6 +22,7 @@
 --   lookout key [--new]            the dashboard access key
 --   lookout url                    the dashboard address(es)
 --   lookout oneshot                take two samples and print the state document
+--   lookout update [check] [--json]   is a newer lookout out; `check` asks the download site now
 --   lookout version
 -- Internal, for the init script and the tarball's start.sh:
 --   lookout _listen                one "addr:port" per line (uhttpd -p form) from server.listen
@@ -527,6 +528,57 @@ end
 
 CMD.doctor = doctor
 
+-- lookout update [check]: is a newer lookout out (lib/lookout/update.lua). `check` asks the
+-- download site now and writes <run>/update.json (the collector runs it once a day while
+-- features.update_check is on; Settings › Updates "Check now" too); without it, the last answer.
+-- LOOKOUT_UPDATE_SITE / LOOKOUT_UPDATE_RAW: another site and dist branch (tests).
+function CMD.update(a)
+  local U = require "lookout.update"
+  if a[1] and a[1] ~= "check" then err("usage: lookout update [check]"); return 2 end
+  local cfg = cfgload()
+  local run, cur = cfg.run_dir, version()
+  local path = run .. "/update.json"
+  if a[1] == "check" then
+    if not U.ver(cur) then err("this is a development copy (no VERSION file): nothing to compare"); return 1 end
+    local F = require "lookout.fetch"
+    local name, prog = F.tool()
+    sys.exec("mkdir -p " .. q(run))
+    local o = { current = cur, now = sys.time(), prev = sys.loadjson(path, nil),
+                site = os.getenv("LOOKOUT_UPDATE_SITE"), raw = os.getenv("LOOKOUT_UPDATE_RAW") }
+    if not name then
+      -- written all the same, so the collector waits an hour before it starts this again
+      sys.writef(path, sys.json.stringify(U.failed(o, "no_tool")))
+      err("no working download tool (uclient-fetch, wget, or a curl that runs)"); return 1
+    end
+    -- its own file: the collector's daily check and Check now may run at the same time
+    local part = run .. "/update." .. sys.getpid() .. ".part"
+    function o.get(url)
+      local r = sys.exec(F.cmd(name, prog, url, part, nil, 20))
+      local f = okexec(r) and sys.open(part, "rb")
+      local t = f and f:read(U.MAX_NOTES); if f then f:close() end
+      sys.remove(part)
+      return t
+    end
+    sys.writef(path, sys.json.stringify(U.check(o)))
+  end
+  local ok, f = pcall(C.read_features, BASE)
+  local v = U.view(sys.loadjson(path, nil), cur, { auto = not (ok and f.update_check == false), base = BASE, finds = cfg.P and cfg.P.installer_finds })
+  if a.json then say(sys.json.stringify(v, true)); return v.status == "error" and 1 or 0 end
+  say("installed: ", v.current)
+  if v.status == "dev" then say("a development copy: no update checks"); return 0 end
+  if v.status == "never" then say("not checked yet (lookout update check)")
+  elseif v.status == "error" then say("the download site did not answer", v.tried and (" (" .. sys.date("%Y-%m-%d %H:%M", v.tried) .. ")") or "") end
+  if v.latest then say("latest:    ", v.latest, v.checked and (" (checked " .. sys.date("%Y-%m-%d %H:%M", v.checked) .. ")") or "") end
+  if v.newer then
+    for _, r in ipairs(v.notes) do say("  ", r.version, r.title and (": " .. r.title) or "") end
+    say("update: run this on the router as root (settings and history are kept):")
+    say("  ", v.command)
+    say("release notes: ", v.link)
+  elseif v.latest then say("up to date") end
+  if not v.auto then say("automatic checks are off (features.update_check)") end
+  return v.status == "error" and 1 or 0
+end
+
 function CMD.setup(a)
   local p = token_path()
   if a.reset then
@@ -715,6 +767,7 @@ local function help()
   say("  key [--new]            the dashboard access key")
   say("  url                    the dashboard address")
   say("  oneshot                sample twice and print the state document")
+  say("  update [check] [--json]   is a newer lookout out (check: ask now) and how to update")
   say("  version")
   return 0
 end

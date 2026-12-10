@@ -227,6 +227,18 @@ local function channels(req)
   return res("200 OK", s)
 end
 
+-- Updates (lib/lookout/update.lua): this install's version and what the collector's last check
+-- of the download site found (<run>/update.json; it checks once a day while features.update_check
+-- is on). Read-only; POST op=update_check asks again now.
+local function update()
+  local U = require "lookout.update"
+  local v = readf(BASE .. "/VERSION")
+  local ok, f = pcall(CONFIG.read_features, BASE)
+  -- the quick config (the collector's config.json) names the profile but does not carry it
+  local P = cfg.P or (type(cfg.profile) == "string" and CONFIG.profile(cfg.profile)) or nil
+  return res("200 OK", U.view(sys.loadjson(RUN .. "/update.json", nil), v and v:gsub("%s+$", "") or "dev", { auto = not (ok and f.update_check == false), base = BASE, finds = P and P.installer_finds }))
+end
+
 -- What this node tells the other lookouts on its network (lib/lookout/peers.lua): its id, name,
 -- model, mode and where its dashboard is. No sign-in, so nothing else, ever: the collector
 -- writes the answer (<run>/hello.json) and this only hands it to a caller inside one of this
@@ -250,6 +262,7 @@ local OPS = {
   metrics = { auth = "bearer", run = metrics },
   state = { run = state }, day = { run = day }, doctor = { run = doctor }, ins = { run = ins },
   wifi = { run = wifi }, channels = { run = channels }, pcap = { run = pcap }, remote = { run = remote_status }, result = { run = result },
+  update = { method = "GET", why = "GET", run = update },
   sync = { run = sync_view }, history = { run = history }, history_hello = { run = history },
   sync_preview = { method = "POST", run = reader(function(c, s) return ADM().preview(c, s) end) },
   sync_estimate = { method = "POST", run = reader(function(c, s) return ADM().estimate(c, s) end) },
@@ -264,6 +277,8 @@ local OPS = {
   adblock_allow = { method = "POST", action = "adblock_allow" },
   -- the Map page's location table; AdGuard Home in place of the built-in list, back, its sign-in
   geo_update = { method = "POST", action = "geo_update" },
+  -- Settings › Updates: check the download site for a newer lookout now
+  update_check = { method = "POST", action = "update_check" },
   adguard_install = { method = "POST", action = "adguard_install" }, adguard_remove = { method = "POST", action = "adguard_remove" },
   adguard_login = { method = "POST", action = "adguard_login" },
   wifi_save = { method = "POST", action = "wifi_save" }, wifi_del = { method = "POST", action = "wifi_del" },

@@ -3,6 +3,28 @@
 All notable changes to lookout. Versions follow `packaging/VERSION`; the packages are
 `<version>-r<release>`.
 
+## 0.9.9: update notices
+
+The dashboard says when a newer lookout is out, and what changed in it.
+
+- Once a day the router asks lookout.rohitm.dev, the site the installer downloads from, for the
+  newest version number. Nothing else is sent: no version, no id, nothing about your network.
+  Settings › Updates turns it off (or `option update_check '0'` under `config features`).
+- When a newer version is out, "Update available" shows at the top of every page. It opens that
+  release's notes and the one command that updates (run on the router over SSH; settings and
+  history are kept). "Skip this version" hides the button in that browser until the next one.
+- Settings › Updates shows the installed version, when the router last checked, and Check now.
+- After an update, a line on the dashboard says so, with what changed.
+- `lookout update` prints the same; `lookout update check` asks now.
+- The Airtel bundle now carries its version number, so `lookout version` and the update check
+  work there too.
+
+### Development
+
+- `dev/release.sh` puts `CHANGELOG.md` in the release folder; `dev/publish-r2.sh` uploads it to
+  `v<version>/` and the release workflow copies it to the `dist` branch, where the router reads
+  the notes. `dev/mock.py --update[=mode]` shows each state.
+
 ## 0.9.8: remote access fixes
 
 - Setting up Tailscale or Cloudflare Tunnel refreshes the router's package list before it

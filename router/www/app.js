@@ -1703,7 +1703,7 @@ const nodeMenu = () => [{ t: ownName(), sub: peerSub(Box(), D.router.model, ownN
   ...peersMine().map(p => ({ t: p.name, sub: peerSub(peerRole(p), p.model, p.name), addr: p.addr, notes: peerNotes(p).map(n => ({ ...n, g: n.k ? gl(n.k) : '' })), quiet: p.quiet,
     ic: peerIc(p.mode), on: false, href: p.url }))];
 function drawSettings() {
-  drawAdSettings(); drawTheme(); if (window.LK_REMOTE) window.LK_REMOTE.summary();
+  drawAdSettings(); drawTheme(); if (window.LK_REMOTE) window.LK_REMOTE.summary(); if (window.LK_UPD) window.LK_UPD.settings();
   const r = D.router, g = ssh(), down = g && g.ok === false, s = D.sync, bad = s && s.on && s.err, log = D.has('dns'), son = sitesOn();
   const sh = !g ? ['off', 'Not checked yet', ''] : down ? ['drop', g.iface && g.iface !== 'LAN' ? 'Switched off' : 'Not answering', '']
     : ['ok', `On for the LAN, port ${g.port || 22}${g.listening ? ', answering' : ''}`, `Checked ${ago(g.checked)}.`];
@@ -1792,10 +1792,12 @@ function peerHint() {
     <span class="hbb"><button class="btn2 ghost" data-apsec="sPeers" data-phint aria-label="Review other lookouts">Review</button><button class="icbtn" data-phint aria-label="Dismiss"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 6l12 12M18 6 6 18"/></svg></button></span></div>`;
 }
 document.addEventListener('click', e => { if (e.target.closest && e.target.closest('[data-phint]')) { peerHintDone(); drawBanner(); } });
+// the "lookout was updated" line (update.js) goes once it is read or dismissed (update.js acts first)
+document.addEventListener('click', e => { if (D && e.target.closest && e.target.closest('[data-upd="seen"],[data-upd="was"]')) setTimeout(drawBanner); });
 function drawBanner() {
   const live = D.health, ids = new Set(live.map(h => h.id));
   Object.keys(HB).forEach(k => { if (!ids.has(k)) delete HB[k]; });
-  const show = live.filter(h => HB[h.id] !== (h.since || 0)), el = $('hBanner'), ph = peerHint();
+  const show = live.filter(h => HB[h.id] !== (h.since || 0)), el = $('hBanner'), ph = (window.LK_UPD ? window.LK_UPD.banner() : '') + peerHint();
   el.hidden = !show.length && !ph;
   put(el, ph + show.map(h => `<div class="inset xr act hb lv-${h.level === 'error' ? 'err' : h.level === 'info' ? 'info' : 'warn'}" role="status">${SI(h.level === 'error' ? 'drop' : h.level === 'info' ? 'ok' : 'slow')}<div><b><span class="sr">${h.level === 'error' ? 'Problem' : 'Note'}: </span>${esc(h.text)}</b></div>
     <span class="hbb">${['ap_down', 'ap_feed'].includes(h.id) ? `<button class="btn2 ghost" data-apsec="${h.id === 'ap_down' ? PM.apFix(D.nodes) : 'sAps'}" data-tip="${esc(h.fix || '')}">Fix</button>` : hview(h) ? `<button class="btn2 ghost" data-go="${hview(h)}" data-tip="${esc(h.fix || '')}">Fix</button>` : hstep(h) ? `<a class="btn2 ghost" href="setup.html#step=${hstep(h)}" data-tip="${esc(h.fix || 'Open the setup step for this')}">Fix</a>` : h.fix ? `<button class="btn2 ghost" data-go="settings" data-tip="${esc(h.fix)}">Fix</button>` : ''}<button class="icbtn" data-hdis="${esc(h.id)}" aria-label="Dismiss"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 6l12 12M18 6 6 18"/></svg></button></span></div>`).join(''));

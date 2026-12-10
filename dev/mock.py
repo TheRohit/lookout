@@ -61,6 +61,9 @@ plus synthetic history, DNS stats, events and flows.
                      moves (devices[].roams), signal per access point (roam_sig), Logs lines and the Wi-Fi
                      page's counts (roaming). Without it, one move an hour ago
     --no-discovery   finding other lookouts is switched off (option discovery '0'): no list in the document
+    --update[=mode]  Settings › Updates and the header's "Update available" (dev/mock_update.py): bare --update
+                     is available (the third-newest release in CHANGELOG.md installed); modes: ok (default, up
+                     to date), available, error, updated, never (--empty), off, dev
     --empty          a brand-new install: no devices, history, events or insights yet (Channels: no neighbours)
     --radar=N        Channels: radar hits on 5 GHz this week (default 1; 0: back at the set 160 MHz)
     --radar-min=N    Channels: the last radar hit N minutes ago (default 60; under 30: Restore must wait)
@@ -81,14 +84,14 @@ or a JSON content type. The LuCI hand-off code is
 `dev/check-schema.py` imports this file and validates state() in every switch combination."""
 import json, random, re, time, math, os, sys
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
-import mock_setup, mock_sync, mock_remote, mock_spool, mock_channels
+import mock_setup, mock_sync, mock_remote, mock_spool, mock_channels, mock_update
 from http.server import ThreadingHTTPServer, SimpleHTTPRequestHandler
 from urllib.parse import urlparse, parse_qs
 HERE = os.path.dirname(os.path.abspath(__file__))
 WWW = os.path.join(HERE, '..', 'router', 'www')
 KEY = 'devkey'
 FX = json.load(open(os.path.join(HERE, 'fixture.json')))
-SWITCHES = ['ubus', 'no-wifi', 'wired-only', 'no-dns', 'no-flows', 'no-flow-bytes', 'no-adblock', 'adguard', 'adguard-mine', 'no-adguard', 'no-block', 'no-capture', 'no-geo', 'remote', 'sites', 'health', 'sync', 'empty', 'queue', 'ap', 'read-only-channels', 'unread-busy', 'no-discovery', 'same-id', 'vlans', 'roams', 'bridge']
+SWITCHES = ['ubus', 'no-wifi', 'wired-only', 'no-dns', 'no-flows', 'no-flow-bytes', 'no-adblock', 'adguard', 'adguard-mine', 'no-adguard', 'no-block', 'no-capture', 'no-geo', 'remote', 'sites', 'health', 'sync', 'empty', 'queue', 'ap', 'read-only-channels', 'unread-busy', 'no-discovery', 'same-id', 'vlans', 'roams', 'bridge', 'update']
 OPT = {'device': 'airtel'}
 def configure(argv):
     """Set the switches (a list like ['--device', 'generic', '--no-dns']); returns the port, if one was given."""
@@ -98,6 +101,7 @@ def configure(argv):
         if a == '--setup': OPT['setup'] = next(it, 'jio')
         elif a.startswith('--setup='): OPT['setup'] = a.split('=', 1)[1]
         elif a.startswith('--remote='): OPT['remote'] = a.split('=', 1)[1]
+        elif a.startswith('--update='): OPT['update'] = a.split('=', 1)[1]
         elif a.startswith('--state='): OPT['state'] = a.split('=', 1)[1]
         elif a.startswith('--radar='): OPT['radar'] = int(a.split('=', 1)[1])
         elif a.startswith('--radar-min='): OPT['radar_min'] = int(a.split('=', 1)[1])
@@ -118,6 +122,8 @@ def configure(argv):
     if OPT.get('setup', 'jio') not in mock_setup.SCEN: raise SystemExit('mock.py: --setup is ' + '|'.join(mock_setup.SCEN))
     FEATURES['per_device_domains'] = bool(OPT.get('sites'))
     mock_sync.reset(OPT['device'], bool(OPT.get('sync')), FX)
+    if OPT.get('update') is True: OPT['update'] = 'available'
+    mock_update.reset(OPT.get('update') or ('never' if OPT.get('empty') else 'ok'))
     if OPT.get('remote') is True: OPT['remote'] = 'outside'
     REMOTE[0] = mock_remote.Remote(OPT.get('remote') or 'fresh', vendor=OPT['device'] == 'airtel')   # the Airtel firmware can't add packages
     SETUP[0] = mock_setup.Setup(OPT.get('setup') or ('airtel' if OPT['device'] == 'airtel' else 'jio'), bool(OPT.get('setup')))
@@ -912,7 +918,7 @@ def adstate():
     return s
 WRITES = ('rename', 'block', 'unblock', 'capture', 'adblock', 'adblock_update', 'adblock_allow', 'wifi_save', 'wifi_del',
           'features', 'sync_apply', 'sync_remove', 'sync_test', 'chan_set', 'peer_confirm', 'ap_add', 'ap_rename', 'ap_remove',
-          'ap_setup', 'ap_check', 'ap_unlink', 'geo_update', 'adguard_install', 'adguard_remove', 'adguard_login')
+          'ap_setup', 'ap_check', 'ap_unlink', 'geo_update', 'adguard_install', 'adguard_remove', 'adguard_login', 'update_check')
 def write(op, a):
     """(status, body) of a write whose arguments passed mock_spool.validate (actions.lua's answers)."""
     if op in ('wifi_save', 'wifi_del'): return 200, wifi(op, a)
@@ -921,8 +927,10 @@ def write(op, a):
     if op.startswith('ap_'): return ap_write(op, a)
     if op.startswith('sync_'): return mock_sync.route(op, a, FEATURES, len(FX['devices']))
     if op == 'features':   # Settings switches
-        FEATURES.update(a['set']); return 200, {'ok': True, 'features': FEATURES}
+        if 'update_check' in a['set']: mock_update.S['auto'] = a['set'].pop('update_check')
+        FEATURES.update(a['set']); return 200, {'ok': True, 'features': FEATURES | {'update_check': mock_update.S['auto']}}
     if op == 'geo_update': OPT['no-geo'] = None; return 200, {'ok': True}
+    if op == 'update_check': return mock_update.check()   # dev/mock_update.py
     if op == 'adguard_install':
         if OPT.get('no-adguard') or OPT.get('adguard'): return 400, {'error': 'adguard_flash'}
         time.sleep(2); OPT['adguard-mine'] = True; AB['on'] = True; return 200, {'ok': True, 'user': 'lookout', 'link': 'http://192.168.1.1:3000'}
@@ -1013,6 +1021,9 @@ class H(SimpleHTTPRequestHandler):
             doc = json.load(open(OPT['state'])) if OPT.get('state') else state()
             return self.j(200, doc | {'you': {'ip': '192.168.1.15', 'mac': '7e:29:99:fd:af:e5'}})
         if op == 'wifi': return self.j(200, wifi(op, {}))
+        if op == 'update':   # lib/lookout/update.lua view() of the last check (dev/mock_update.py)
+            if method != 'GET': return self.j(405, {'error': 'GET'})
+            return self.j(200, mock_update.view())
         if op == 'channels': return self.j(200, mock_channels.channels(OPT))   # dev/mock_channels.py
         if op == 'history':   # the router reading old days back from a libSQL destination (sync/admin.lua)
             f = q.get('from', [''])[0]
