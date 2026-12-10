@@ -401,6 +401,15 @@ crash_ramoops crash_p:records() -> { { name, path, ts, kind, text } }
   `port_unreadable` (degraded: a named port gives no counters), `port_invalid` (degraded:
   `wan_port` is no port, kept in `cfg.wan_port_bad`). "Shared" is only said of a box that has
   `switch_vlan` sections: a VLAN on a DSA port or a plain Ethernet device is no shared switch.
+- The setup wizard (Interfaces step, "Count internet traffic"): `setup.inventory` adds
+  `interfaces.switch = { device, shared, auto, bad, ports = { { id, sw, n, vlan } } }` from
+  `net_p:sw_info` (`switch_ports`: CPU ports left out, a port tagged anywhere or in every VLAN of
+  its switch) and `inv.wan_port` (the setting as `'switch0:1'`, `'off'` or `'auto'`; nil when it
+  names no port). The proposal carries it, so a re-run keeps it; `clean_draft` takes `'auto'`,
+  `'off'`, `'switch0:1'` or a bare number (read as switch0), and `apply_config` writes it, `'auto'`
+  removing the option and a draft without it leaving it alone. `setup.js` shows the select only
+  when the chosen internet connection is the shared device, or a value other than automatic is
+  set. Mock: `MOCK_SWITCH=shared|none|stock python3 dev/mock.py 8765 --setup jio`.
 - `insights` (`I.tick(t, nd)`) only looks at whether the internet interface is there, so it is unchanged.
 - Not done: DSA needs nothing (each port is a device). A switch whose driver prints its
   counters as one table for all ports (rtl8366/rtl8367) is not parsed. Per-device figures come
