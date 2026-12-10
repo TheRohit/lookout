@@ -3,6 +3,13 @@
 All notable changes to lookout. Versions follow `packaging/VERSION`; the packages are
 `<version>-r<release>`.
 
+## 1.0.1: hardware offload check
+
+- With flow offload off, the Hardware offload row (setup page, Settings › Health and
+  `lookout doctor`) said byte coverage was not measured yet and per-app data was estimated. It now
+  says what is true: with no offload, connection byte counts are complete. Per-app figures still
+  switch from estimated to measured after the first few minutes of traffic, as before.
+
 ## 1.0.0: access points with a page of their own
 
 Access points get a page of their own. One can run lookout itself and share its devices,
