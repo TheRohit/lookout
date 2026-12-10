@@ -39,12 +39,13 @@ function M.tool(path)
 end
 
 -- header: one extra request header ("Accept: application/octet-stream" for GitHub's API)
-function M.cmd(name, prog, url, out, header)
+-- secs: curl's limit for the whole download (default 300) and wget's network timeout (default 30)
+function M.cmd(name, prog, url, out, header, secs)
   if name == "uclient-fetch" or name == "wget" then
-    return q(prog) .. " -q -T 30" .. (header and (" --header=" .. q(header)) or "") .. " -O " .. q(out) .. " " .. q(url) .. " 2>/dev/null"
+    return q(prog) .. " -q -T " .. math.min(tonumber(secs) or 30, 30) .. (header and (" --header=" .. q(header)) or "") .. " -O " .. q(out) .. " " .. q(url) .. " 2>/dev/null"
   end
   if name == "curl" then
-    return q(prog) .. " -fsSL --max-time 300" .. (header and (" -H " .. q(header)) or "") .. " -o " .. q(out) .. " " .. q(url) .. " 2>/dev/null"
+    return q(prog) .. " -fsSL --max-time " .. (tonumber(secs) or 300) .. (header and (" -H " .. q(header)) or "") .. " -o " .. q(out) .. " " .. q(url) .. " 2>/dev/null"
   end
   return nil
 end

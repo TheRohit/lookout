@@ -156,6 +156,9 @@ monitored.** The defaults keep it small:
 - Per-device site lists are off until you turn them on in Settings.
 - Packet capture and cloud sync are off. Nothing leaves the router unless you add a destination.
 - No telemetry. A router report is a file you send yourself, after reading it.
+- Every 6 hours the router asks lookout.rohitm.dev for the newest version number (a plain download:
+  no version, id or anything about your network). Settings › Updates turns it off. Nothing is
+  installed unless you press "Update now".
 
 ## Add your router
 

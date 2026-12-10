@@ -235,6 +235,27 @@ function M.run_for(c, secs)
   nixio.waitpid(pid)
   return table.concat(parts), why
 end
+-- start a shell command that outlives this process and its process group: forked twice, in a
+-- session of its own, stdio on /dev/null (update_install.lua's runner where there is no procd).
+-- Returns true once it is started. Never in replay.
+function M.detach(c)
+  if R then return false end
+  local pid = nixio.fork()
+  if pid == 0 then
+    nixio.setsid()
+    if nixio.fork() == 0 then
+      local null = nixio.open("/dev/null", "r+")
+      if null then nixio.dup(null, nixio.stdin); nixio.dup(null, nixio.stdout); nixio.dup(null, nixio.stderr) end
+      nixio.exec("/bin/sh", "-c", c)
+    end
+    -- not os.exit: that would flush the parent's buffered output a second time
+    nixio.exec("/bin/true")
+    os.exit(0)
+  end
+  if not pid then return false end
+  nixio.waitpid(pid)
+  return true
+end
 function M.exec(c)
   -- `mkdir -p <dirs>` follows the redirect too (store.lua: never create dirs on a missing USB mount)
   if REDIR then local a = c:match("^mkdir %-p (.+)$"); if a then local l = {}; for d in a:gmatch("%S+") do l[#l + 1] = rd(d) end; c = "mkdir -p " .. table.concat(l, " ") end end

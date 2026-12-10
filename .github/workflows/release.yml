@@ -188,7 +188,8 @@ jobs:
           V=${{ steps.ver.outputs.version }}
           git worktree add --orphan -b dist-new "$RUNNER_TEMP/dist"
           cp dist/release/$V/*.apk dist/release/$V/*.ipk dist/release/$V/*.tgz dist/release/$V/install.sh \
-             dist/release/$V/geo.bin dist/release/$V/geo.bin.sha256 dist/release/$V/SHA256SUMS "$RUNNER_TEMP/dist/"
+             dist/release/$V/geo.bin dist/release/$V/geo.bin.sha256 dist/release/$V/SHA256SUMS \
+             dist/release/$V/CHANGELOG.md "$RUNNER_TEMP/dist/"
           echo "$V" > "$RUNNER_TEMP/dist/VERSION"
           printf '# lookout %s\n\nThe latest release'"'"'s files, for install.sh and `lookout geo update`. Made by the Release workflow; every release replaces this branch.\n' "$V" > "$RUNNER_TEMP/dist/README.md"
           cd "$RUNNER_TEMP/dist"

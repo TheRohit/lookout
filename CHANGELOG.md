@@ -3,6 +3,39 @@
 All notable changes to lookout. Versions follow `packaging/VERSION`; the packages are
 `<version>-r<release>`.
 
+## 0.9.9: update notices and Update now
+
+The dashboard says when a newer lookout is out, what changed in it, and can install it.
+
+- Every 6 hours the router asks lookout.rohitm.dev, the site the installer downloads from, for the
+  newest version number. Nothing else is sent: no version, no id, nothing about your network.
+  Settings › Updates turns it off (or `option update_check '0'` under `config features`).
+- When a newer version is out, "Update available" shows at the top of every page. It opens that
+  release's notes and the one command that updates (run on the router over SSH; settings and
+  history are kept). "Skip this version" hides the button in that browser until the next one.
+- "Update now" in that dialog (and in Settings › Updates) installs the new version on the router
+  itself, with the same installer as the command. Before it changes anything it downloads and
+  checks both the new version and the one running now. lookout restarts, the page follows it
+  through the restart and reloads on the new version. If the new version doesn't start, the old
+  one is put back from the files already downloaded. lookout (and remote access) is started again
+  at the end whatever happened. Works on packages, standalone installs and the Airtel bundle; the
+  first update it can do is from 0.9.9 to the release after it.
+- The installer runs one install at a time: an SSH install while "Update now" runs stops without
+  changing anything. `install.sh --version X.Y.Z --download-to DIR` downloads and checks a
+  release without installing it.
+- Settings › Updates shows the installed version, when the router last checked, and Check now.
+- After an update, a line on the dashboard says so, with what changed.
+- `lookout update` prints the same; `lookout update check` asks now.
+- The Airtel bundle now carries its version number, so `lookout version` and the update check
+  work there too.
+
+### Development
+
+- `dev/release.sh` puts `CHANGELOG.md` in the release folder; `dev/publish-r2.sh` uploads it to
+  `v<version>/` and the release workflow copies it to the `dist` branch, where the router reads
+  the notes. `dev/mock.py --update[=mode]` shows each state (`failed`, `rolledback`, `stuck` for
+  "Update now"; with `--update`, Update now runs a simulated update through a restart).
+
 ## 0.9.8: remote access fixes
 
 - Setting up Tailscale or Cloudflare Tunnel refreshes the router's package list before it

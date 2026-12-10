@@ -13,13 +13,16 @@
 #   --version X.Y.Z   install that release instead of the latest
 #   --no-luci         skip luci-app-lookout
 #   --uninstall       remove lookout (packages keep history and settings and say where)
+#   --download-to DIR (with --version) download and check that release's files into DIR, change
+#                     nothing else (the dashboard's "Update now" keeps both releases this way)
 #
 # When the router cannot download over HTTPS, run it on a computer instead and name the router:
 #   curl -fsSL https://lookout.rohitm.dev/install.sh | sh -s -- --to root@192.168.1.1
 # The computer downloads and checks the files, copies them over SSH, and this script runs on the
 # router with all its checks. LOOKOUT_SSH_OPTS replaces the default ssh options (which allow the
 # old ssh-rsa keys that the Airtel router's dropbear offers).
-# LOOKOUT_FROM=/some/dir takes the release files from that folder instead of downloading them;
+# LOOKOUT_FROM=/some/dir takes the release files from that folder instead of downloading them
+# (what --download-to saved);
 # LOOKOUT_KIND=generic installs the standalone bundle even where packages would work.
 #
 # Downloads: from https://lookout.rohitm.dev (the project's own file store; the release workflow
@@ -36,7 +39,8 @@
 # DNS settings); on the Airtel router the bundle turns on DNS logging as docs/airtel.md describes.
 # It keeps 1 MB of flash free, asks the package manager for a dry run first and stops if that
 # would remove or replace any other package, keeps a standalone install's settings
-# (lookout.conf) across upgrades, and puts it back the way it was when an upgrade fails.
+# (lookout.conf) across upgrades, and puts it back the way it was when an upgrade fails. One
+# install at a time: a second one (an SSH install while the dashboard's "Update now" runs) stops.
 
 # Everything is inside main(), called on the last line: a download cut off halfway runs nothing.
 main() {
@@ -51,6 +55,9 @@ LUCI=1
 UNINSTALL=0
 TO=
 LIST=0
+DLTO=
+LOCK=/var/run/lookout-install.lock; [ -d /var/run ] || LOCK=/tmp/lookout-install.lock
+LOCKED=0
 while [ $# -gt 0 ]; do
   case "$1" in
     --to) TO=${2:?--to needs user@router}; shift ;;
@@ -60,6 +67,8 @@ while [ $# -gt 0 ]; do
     --version=*) V=${1#*=} ;;
     --no-luci) LUCI=0 ;;
     --uninstall) UNINSTALL=1 ;;
+    --download-to) DLTO=${2:?--download-to needs a folder}; shift ;;
+    --download-to=*) DLTO=${1#*=} ;;
     -h|--help) usage; return 0 ;;
     *) die "unknown option $1 (try --help)" ;;
   esac
@@ -67,6 +76,10 @@ while [ $# -gt 0 ]; do
 done
 PINNED=$V
 [ -z "$V" ] || printf '%s' "$V" | grep -Eq '^[0-9]+\.[0-9]+\.[0-9]+$' || die "--version wants X.Y.Z, not $V"
+if [ -n "$DLTO" ]; then
+  [ -n "$V" ] || die "--download-to needs --version"
+  case "$DLTO" in /*) ;; *) die "--download-to wants an absolute path" ;; esac
+fi
 if [ -n "$TO" ]; then push; return 0; fi
 # root: id -u, or /proc where there is no id (the Airtel firmware's busybox may lack it)
 uid=$(id -u 2>/dev/null || awk '/^Uid:/ {print $2; exit}' /proc/$$/status 2>/dev/null || true)
@@ -90,6 +103,7 @@ fi
 
 # ---- uninstall ----
 if [ $UNINSTALL = 1 ]; then
+  lock; trap 'unlock' EXIT; trap 'unlock; exit 130' INT TERM
   case $kind in
     apk) apk info -e lookout >/dev/null 2>&1 || die "lookout is not installed as a package (a standalone install: LOOKOUT_KIND=generic)"
          if apk info -e luci-app-lookout >/dev/null 2>&1; then apk del luci-app-lookout lookout; else apk del lookout; fi ;;
@@ -146,8 +160,8 @@ tmp=$(newtmp /tmp/lookout-get)
 # while this file is there, the package's first-install script does not print the setup link
 # (apk hands its scripts no environment, so it is a file; in /var/run, which only root writes)
 QUIET=/var/run/lookout-installer
-trap 'rm -rf "$tmp" "$QUIET"' EXIT
-trap 'rm -rf "$tmp" "$QUIET"; exit 130' INT TERM
+trap 'rm -rf "$tmp"; unlock' EXIT
+trap 'rm -rf "$tmp"; unlock; exit 130' INT TERM
 which_release
 
 # ---- the files this router needs ----
@@ -166,6 +180,14 @@ for f in $files; do
   size=$(( size + $(wc -c < "$tmp/$f") / 1024 + 1 ))
 done
 say "  downloaded $(echo $files | sed 's/ /, /g'), checked against SHA256SUMS"
+if [ -n "$DLTO" ]; then
+  # only a folder of its own: new, or one this option made before (it holds SHA256SUMS)
+  if [ -e "$DLTO" ] && [ -n "$(ls -A "$DLTO" 2>/dev/null)" ] && [ ! -f "$DLTO/SHA256SUMS" ]; then die "$DLTO is not empty; nothing was saved"; fi
+  rm -rf "$DLTO" && mkdir -m 700 "$DLTO" || die "could not make $DLTO"
+  for f in SHA256SUMS $files; do cp "$tmp/$f" "$DLTO/$f" || die "could not save $f in $DLTO"; done
+  say "  saved in $DLTO"
+  return 0
+fi
 
 # ---- flash space: what it unpacks to, plus a reserve that stays free ----
 case $kind in
@@ -177,6 +199,7 @@ free=$(kfree "$where")
 [ -z "$free" ] || [ "$free" -ge "$need" ] || die "not enough flash: $where has ${free} KB free and lookout needs about ${need} KB (with ${RESERVE} KB kept free); nothing was changed"
 
 # ---- install ----
+lock
 set --; for f in $files; do set -- "$@" "$tmp/$f"; done
 case $kind in
   apk)
@@ -359,6 +382,18 @@ push() {
   for f in SHA256SUMS $files; do r "cat > $rd/$f" < "$tmp/$f" || die "could not copy $f to the router; nothing was changed"; done
   r "LOOKOUT_FROM=$rd sh -s -- --version $V $nl; rc=\$?; rm -rf $rd; exit \$rc" < "$tmp/install.sh"
 }
+# lock / unlock: one install or uninstall at a time (an atomic mkdir; a lock whose process is gone
+# is taken over)
+lock() {
+  if ! mkdir "$LOCK" 2>/dev/null; then
+    p=$(cat "$LOCK/pid" 2>/dev/null || true)
+    if [ -n "$p" ] && kill -0 "$p" 2>/dev/null; then die "another lookout install is running (process $p); nothing was changed. Wait for it to finish, then run this again"; fi
+    rm -rf "$LOCK"; mkdir "$LOCK" 2>/dev/null || die "another lookout install is starting; nothing was changed"
+  fi
+  echo $$ > "$LOCK/pid"; LOCKED=1
+}
+# (the QUIET marker is the lock holder's: a second install stopped at the lock leaves it)
+unlock() { if [ "$LOCKED" = 1 ]; then rm -rf "$LOCK" "${QUIET:-/nonexistent}"; LOCKED=0; fi; }
 say() { printf '%s\n' "$*"; }
 die() { printf 'lookout: %s\n' "$*" >&2; exit 1; }
 usage() { cat <<'EOF'
@@ -368,6 +403,7 @@ Options go after "sh -s --", for example: wget -qO- <link> | sh -s -- --uninstal
   --version X.Y.Z   install that release instead of the latest
   --no-luci         skip luci-app-lookout
   --uninstall       remove lookout
+  --download-to DIR with --version: download and check that release into DIR, nothing else
   --to USER@ROUTER  run on a computer: download here, install on the router over SSH
 EOF
 }

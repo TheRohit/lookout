@@ -107,6 +107,12 @@ M.COMMANDS = {
   adguard_install = { args = {}, queue = true, background = "adguard" },
   adguard_remove = { args = {}, queue = true, background = "adguard" },
   adguard_login = { args = {} },
+  -- Settings › Updates "Check now": `lookout update check` (update.lua) in its own process; the
+  -- page waits for the answer, the same document as op=update
+  update_check = { args = {}, queue = true, background = "update" },
+  -- "Update now": installs the version the last check found (update_install.lua). Takes no
+  -- arguments, so it can only install the published latest; starts the runner and returns
+  update_install = { args = {}, queue = true },
   wifi_save = { args = { room = "room", band = "band?", sig = "num?", link = "num?", rt = "num?", dev = "mac?", only = "bool?" } },
   wifi_del = { args = { room = "room" } },
   reload = { args = {} },
@@ -133,6 +139,7 @@ local ADGUARD = "the ad blocker is managed by AdGuard Home"
 -- dashboard hides both; this is for whoever calls the API directly). Unblocking still works, so
 -- blocks from its time as a router can be cleared.
 local AP_MODE = "this is an access point: the main router does that"
+M.UPDATE_S = 50   -- two small downloads, each with its own 30 s limit
 M.GEO_S = 50   -- the page waits about 60 s for a queued command
 
 function M.new(ctx)
@@ -250,6 +257,28 @@ function M.new(ctx)
     -- the CLI's own advice (--sha256, --no-verify) is for a person at the shell, not for the page
     if out:match("no checksum") then return nil, "geo_unpublished" end
     return nil, "geo_failed"
+  end
+
+  function H.update_check()
+    local env = "LOOKOUT_BASE='" .. BASE .. "' "
+    for _, k in ipairs({ "LOOKOUT_UPDATE_SITE", "LOOKOUT_UPDATE_RAW" }) do   -- (tests)
+      local v = sys.getenv(k); if v and v:match("^https?://[%w%.%-:/]+$") then env = env .. k .. "='" .. v .. "' " end
+    end
+    local out = sys.run_for(env .. "lua '" .. BASE .. "/cli.lua' update check --json 2>/dev/null", M.UPDATE_S) or ""
+    local ok, doc = pcall(json.parse, out)
+    if not ok or type(doc) ~= "table" or not doc.v then return nil, "update_failed" end
+    return doc
+  end
+
+  function H.update_install()
+    local UI, CONFIG = require "lookout.update_install", require "lookout.config"
+    local E = require("lookout.remote.common").env({ sys = sys, cfg = cfg, base = BASE, run = RUN })
+    local P = cfg.P or (type(cfg.profile) == "string" and CONFIG.profile(cfg.profile)) or nil
+    local id, why = UI.start(E, { doc = sys.loadjson(RUN .. "/update.json", nil), finds = P and P.installer_finds,
+      setup_done = CONFIG.setup_complete(cfg) })
+    -- why: dev | no_update | setup | kind | running | spawn (the page words each)
+    if not id then return nil, "update_" .. tostring(why) end
+    return { ok = true, id = id }
   end
 
   function H.adguard_install()
