@@ -386,3 +386,10 @@
 [data-redesign] #updDlg .dlgc > *{flex:none}
 [data-redesign] #updDlg .dlgc > .updn{flex:0 1 auto; max-height:28rem; min-height:4.5rem}
 @media (max-width:600px){ [data-redesign] #updDlg{margin-top:16px} }
+
+/* the confirm dialog's list of what a choice changes (ask({ list })) */
+[data-redesign] .dlgl{display:grid; grid-template-columns:auto 1fr; gap:8px 16px; margin:0; font-size:13px; line-height:1.4}
+[data-redesign] .dlgl[hidden]{display:none}
+[data-redesign] .dlgl dt{color:var(--t2)}
+[data-redesign] .dlgl dd{margin:0}
+@media (max-width:520px){[data-redesign] .dlgl{grid-template-columns:1fr; gap:4px} [data-redesign] .dlgl dd{margin-bottom:6px}}

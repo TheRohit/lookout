@@ -103,7 +103,7 @@ def consents(v):
 ACTIONS = {
     'block': {'mac': mac}, 'unblock': {'mac': mac}, 'rename': {'mac': mac, 'name?': name}, 'capture': {'mac': mac, 'ip?': ip4},
     'adblock': {'on': boolean}, 'adblock_update': {}, 'adblock_allow': {'domain': domain, 'allow?': boolean},
-    'geo_update': {}, 'update_check': {}, 'update_install': {}, 'adguard_install': {}, 'adguard_remove': {}, 'adguard_login': {},
+    'geo_update': {}, 'update_check': {}, 'update_install': {}, 'adguard_install': {}, 'adguard_remove': {}, 'adguard_login': {}, 'adguard_drop_list': {},
     'wifi_save': {'room': room, 'band?': band, 'sig?': num, 'link?': num, 'rt?': num, 'dev?': mac, 'only?': boolean},
     'wifi_del': {'room': room}, 'features': {'set': features},
     'sync_apply': {'sink': sink, 'token?': token, 'consents?': consents}, 'sync_remove': {'id': sinkid, 'forget_queue?': boolean},

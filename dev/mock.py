@@ -16,6 +16,8 @@ plus synthetic history, DNS stats, events and flows.
     --no-block       device blocking unavailable   --no-capture  packet capture unavailable
     --no-geo         geo database missing (Map)
     --adguard-mine   the ad blocker is an AdGuard Home lookout installed (writable)
+    --adguard-extra  ... that still has the list lookout added before 0.9.10 (with --adguard-mine)
+    --adguard-lowmem the offer to switch, with too little free memory
     --no-adguard     no offer to switch to AdGuard Home (vendor firmware, no room)
     --remote[=state] Settings → Remote access (dev/mock_remote.py): bare --remote is both set up outside
                      lookout; states: fresh running ts-login ts-approval ts-serve ts-serve-failed ts-stopped
@@ -91,7 +93,7 @@ HERE = os.path.dirname(os.path.abspath(__file__))
 WWW = os.path.join(HERE, '..', 'router', 'www')
 KEY = 'devkey'
 FX = json.load(open(os.path.join(HERE, 'fixture.json')))
-SWITCHES = ['ubus', 'no-wifi', 'wired-only', 'no-dns', 'no-flows', 'no-flow-bytes', 'no-adblock', 'adguard', 'adguard-mine', 'no-adguard', 'no-block', 'no-capture', 'no-geo', 'remote', 'sites', 'health', 'sync', 'empty', 'queue', 'ap', 'read-only-channels', 'unread-busy', 'no-discovery', 'same-id', 'vlans', 'roams', 'bridge', 'update']
+SWITCHES = ['ubus', 'no-wifi', 'wired-only', 'no-dns', 'no-flows', 'no-flow-bytes', 'no-adblock', 'adguard', 'adguard-mine', 'adguard-extra', 'adguard-lowmem', 'no-adguard', 'no-block', 'no-capture', 'no-geo', 'remote', 'sites', 'health', 'sync', 'empty', 'queue', 'ap', 'read-only-channels', 'unread-busy', 'no-discovery', 'same-id', 'vlans', 'roams', 'bridge', 'update']
 OPT = {'device': 'airtel'}
 def configure(argv):
     """Set the switches (a list like ['--device', 'generic', '--no-dns']); returns the port, if one was given."""
@@ -908,17 +910,21 @@ def adstate():
     mine = bool(OPT.get('adguard-mine'))
     on = AB['on'] or not managed or mine; busy = on and time.time() - AB['since'] < 4 and not mine
     top = [x for x in ABTOP if x[1] and x[0] not in AB['allow']]
-    s = {'on': on, 'managed': managed, 'busy': busy, 'count': 0 if busy or not on else (284505 if mine else 80608) - len(AB['allow']), 'updated': int(time.time() - 3 * 3600),
+    s = {'on': on, 'managed': managed, 'busy': busy, 'count': 0 if busy or not on else ((290542 if OPT.get('adguard-extra') else 202849) if mine else 80608) - len(AB['allow']), 'updated': int(time.time() - 3 * 3600),
          'blocked_today': 1873 if on and not busy else 0, 'top': top if on and not busy else [], 'allow': AB['allow'] if managed else [], 'msg': None,
          'link': 'http://192.168.1.1:3000' if mine or not managed else None}
     if mine or not managed: s['engine'] = 'adguard'
-    if mine: s['lists'] = ['AdGuard DNS filter', 'StevenBlack Unified']
+    if mine:
+        s['lists'] = ['AdGuard DNS filter'] + (['StevenBlack Unified'] if OPT.get('adguard-extra') else [])
+        s['extra_list'] = bool(OPT.get('adguard-extra')); s['rss_bytes'] = (131 if OPT.get('adguard-extra') else 82) * 1048576
     if not mine and managed and not OPT.get('no-adguard'):
-        s['adguard'] = {'can': True, 'download_bytes': 11706936, 'installed_bytes': 33761293, 'free_bytes': 106325606}
+        low = bool(OPT.get('adguard-lowmem'))
+        s['adguard'] = {'can': not low, 'why': 'memory' if low else None, 'download_bytes': 11706936, 'installed_bytes': 33761293, 'free_bytes': 106325606,
+                        'mem_bytes': 80 * 1048576, 'mem_free_bytes': (71 if low else 178) * 1048576, 'mem_need_bytes': 120 * 1048576}
     return s
 WRITES = ('rename', 'block', 'unblock', 'capture', 'adblock', 'adblock_update', 'adblock_allow', 'wifi_save', 'wifi_del',
           'features', 'sync_apply', 'sync_remove', 'sync_test', 'chan_set', 'peer_confirm', 'ap_add', 'ap_rename', 'ap_remove',
-          'ap_setup', 'ap_check', 'ap_unlink', 'geo_update', 'adguard_install', 'adguard_remove', 'adguard_login', 'update_check', 'update_install')
+          'ap_setup', 'ap_check', 'ap_unlink', 'geo_update', 'adguard_install', 'adguard_remove', 'adguard_login', 'update_check', 'update_install', 'adguard_drop_list')
 def write(op, a):
     """(status, body) of a write whose arguments passed mock_spool.validate (actions.lua's answers)."""
     if op in ('wifi_save', 'wifi_del'): return 200, wifi(op, a)
@@ -938,6 +944,9 @@ def write(op, a):
     if op == 'adguard_remove':
         if not OPT.get('adguard-mine'): return 400, {'error': 'adguard_not_managed'}
         time.sleep(1); OPT['adguard-mine'] = None; AB['since'] = time.time(); return 200, {'ok': True}
+    if op == 'adguard_drop_list':
+        if not OPT.get('adguard-mine'): return 400, {'error': 'adguard_not_managed'}
+        OPT['adguard-extra'] = None; return 200, {'ok': True}
     if op == 'adguard_login':
         if not OPT.get('adguard-mine'): return 400, {'error': 'adguard_not_managed'}
         return 200, {'ok': True, 'user': 'lookout', 'pass': 'mock-password-not-real', 'link': 'http://192.168.1.1:3000'}

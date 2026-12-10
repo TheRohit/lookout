@@ -200,10 +200,11 @@ const dlg = $('dlg');
 let pend = null;
 const fin = v => { const r = pend; pend = null; if (dlg.open) dlg.close(); if (r) r(v); };
 function ask(o) {
-  if (!dlg.showModal) return Promise.resolve(o.input ? prompt(o.title + '\n' + o.body, o.value || '') : (confirm(o.title + '\n' + o.body) || null));
+  if (!dlg.showModal) return Promise.resolve(o.input ? prompt(o.title + '\n' + o.body, o.value || '') : (confirm([o.title, o.body, ...(o.list || []).map(r => r.join(': '))].join('\n')) || null));
   fin(null);
   return new Promise(res => {
     $('dlgT').textContent = o.title; $('dlgB').textContent = o.body;
+    const dl = $('dlgL'); dl.hidden = !o.list; dlg.setAttribute('aria-describedby', o.list ? 'dlgB dlgL' : 'dlgB'); dl.innerHTML = (o.list || []).map(([k, v]) => `<dt>${esc(k)}</dt><dd>${esc(v)}</dd>`).join('');
     const inp = $('dlgI'), ok = $('dlgOk'); inp.hidden = !o.input; inp.maxLength = o.max || 40; inp.value = o.value || ''; inp.placeholder = o.hint || ''; inp.setAttribute('aria-label', o.label || o.title);
     ok.textContent = o.ok || 'OK'; ok.className = 'btn ' + (o.danger ? 'dngf' : 'pri');
     pend = res; dlg.showModal();
@@ -322,7 +323,8 @@ const AG_WHY = {
   ram: () => 'Needs a router with at least 256 MB of memory.',
   firewall: () => "The router's firewall lets connections in from the internet, so it isn't offered.",
   dns_port: () => "Another DNS server already answers on this router, so it isn't offered.",
-  port_3000: () => "Something on the router already uses port 3000, which AdGuard Home's page needs."
+  port_3000: () => "Something on the router already uses port 3000, which AdGuard Home's page needs.",
+  memory: g => `It needs about ${MBs(g.memNeed)} of free memory to install; this router has ${MBs(g.memFree)} free now.`
 };
 function agRows(a) {   // the Settings rows about AdGuard Home ('' when there is nothing to say)
   // after a switch the router restarts lookout: stay busy until it reports the other engine
@@ -330,18 +332,26 @@ function agRows(a) {   // the Settings rows about AdGuard Home ('' when there is
   const g = a.adguard;
   if (a.engine === 'adguard' && a.managed) {
     const busy = AG.busy === 'remove';
-    return sRow('AdGuard Home', `<a href="${esc(a.link || '#')}" target="_blank" rel="noopener">Open ↗</a><button class="btn2 ghost" id="agPass">Copy password</button>`, 'Sign in to its page as lookout. Rules per device, its query log and more lists are set there.', 'agui')
+    if (AG.busy === 'drop' && AG.until && (!a.extra_list || Date.now() > AG.until)) AG.busy = AG.until = null;
+    const drop = AG.busy === 'drop';
+    return (a.extra_list ? sRow('Extra list', `<button class="btn2 ghost" id="agDrop"${drop ? ' disabled' : ''}>${drop ? 'Removing' : 'Remove it'}</button>`, 'StevenBlack Unified, which earlier versions of lookout added. It repeats most of AdGuard Home\'s own list and uses about 50 MB of memory.', 'agextra') : '')
+      + sRow('AdGuard Home', `<a href="${esc(a.link || '#')}" target="_blank" rel="noopener">Open ↗</a><button class="btn2 ghost" id="agPass">Copy password</button>`, 'Sign in to its page as lookout. Rules per device, its query log and more lists are set there.', 'agui')
       + `<div tabindex="0" data-k="agback" data-tip="Removes AdGuard Home and frees its storage. The built-in list and your allowed domains come back."><span class="k">Built-in list instead</span><span class="v"><button class="btn2 ghost" id="agRemove"${busy ? ' disabled' : ''}>${busy ? 'Switching back' : 'Switch back'}</button></span></div>`;
   }
   if (a.engine === 'adguard' || !g) return '';
   if (!g.can) return sRow('AdGuard Home', '<span class="dimv">Not available</span>', esc((AG_WHY[g.why] || (() => "This router can't run it."))(g)), 'agno');
   const busy = AG.busy === 'install';
-  return `<div tabindex="0" data-k="agoffer" data-tip="Larger block lists, rules per device and its own query log. Installed from the OpenWrt package feed: ${MBs(g.download)} download, ${MBs(g.installed)} of storage."><span class="k">AdGuard Home</span><span class="v"><button class="btn2 ghost" id="agInstall"${busy || AG.busy ? ' disabled' : ''}>${busy ? 'Installing' : 'Switch to AdGuard Home'}</button></span></div>`;
+  return `<div tabindex="0" data-k="agoffer" data-tip="Blocks about 200,000 domains with its own list, and adds rules per device and its own query log. Uses about ${MBs(g.mem)} of memory and ${MBs(g.installed)} of storage."><span class="k">AdGuard Home</span><span class="v"><button class="btn2 ghost" id="agInstall"${busy || AG.busy ? ' disabled' : ''}>${busy ? 'Installing' : 'Switch to AdGuard Home'}</button></span></div>`;
 }
 async function agInstall() {
   const g = (D.adblock || {}).adguard; if (!g || !g.can || AG.busy) return;
+  const free = (b, what) => b ? `${MBs(what)}; ${MBs(b)} is free now.` : `${MBs(what)}.`;
   const yes = await ask({ title: 'Switch to AdGuard Home?', ok: 'Install AdGuard Home',
-    body: `The router downloads AdGuard Home from the OpenWrt package feed (${MBs(g.download)}). It takes ${MBs(g.installed)} of storage; ${MBs(g.free)} is free now. Name lookups then go through it, and pause for a few seconds while it starts. Your allowed domains come along, and you can switch back here.` });
+    body: 'It takes over from the built-in list: about 200,000 domains blocked with its own list, rules per device and its own query log. The built-in list turns off.',
+    list: [['Memory', `About ${free(g.memFree, g.mem)}`], ['Storage', free(g.free, g.installed)],
+      ['Downloads', `${MBs(g.download)} now from the OpenWrt package feed, then its list (about 5 MB) every day.`],
+      ['Name lookups', "Every device's lookups go through it. They pause for a few seconds while it starts."],
+      ['Switching back', 'Here, at any time. It removes AdGuard Home and frees its memory and storage; the built-in list and your allowed domains come back.']] });
   if (!yes) return;
   AG.busy = 'install'; drawAdSettings(); toast('Installing AdGuard Home. This can take a minute or two.');
   try { await call('x', 'adguard_install', {}, undefined, { long: true }); toast('AdGuard Home is on. Copy password signs you in to its page.'); AG.until = Date.now() + 60000; }
@@ -356,6 +366,14 @@ async function agRemove() {
   AG.busy = 'remove'; drawAdSettings();
   try { await call('x', 'adguard_remove', {}, undefined, { long: true }); toast('Back on the built-in list'); AG.until = Date.now() + 60000; }
   catch (f) { failed(f, "Couldn't switch back."); AG.busy = null; }
+  drawAdSettings();
+}
+async function agDrop() {
+  if (AG.busy) return;
+  AG.busy = 'drop'; drawAdSettings();
+  // stays Removing until the router reports the list gone (its next read, a few seconds)
+  try { await call('x', 'adguard_drop_list', {}); toast("Removed. AdGuard Home's memory goes down over the next few minutes."); AG.until = Date.now() + 30000; }
+  catch (f) { failed(f, "Couldn't remove the list."); AG.busy = null; }
   drawAdSettings();
 }
 // the password is shown, selected, before it is copied: Copy is then a fresh click, which browsers
@@ -393,10 +411,10 @@ function drawAdSettings() {
   if (!busy) adUpd.focus = false;
   if (put('sAdKv', (a.on && !loading ? sRow('Status', sSt('ok', 'On')) : '')
     + (ro ? sRow('Managed by', '<span>AdGuard Home</span>', AD_RO, 'ro')
-      : (a.engine === 'adguard' ? sRow(a.lists.length > 1 ? 'Block lists' : 'Block list', `<span>${esc(a.lists.join(', ') || 'None turned on')}</span>`, 'AdGuard Home refreshes them every day.', 'list')
+      : (a.engine === 'adguard' ? ((ls => sRow(ls.length > 1 ? 'Block lists' : 'Block list', `<span>${esc(ls.join(', ') || 'None turned on')}</span>`, `AdGuard Home refreshes ${ls.length > 1 ? 'them' : 'it'} every day.`, 'list'))(a.extra_list ? a.lists.filter(n => n !== 'StevenBlack Unified') : a.lists))
         : sRow('Block list', `<a href="https://github.com/StevenBlack/hosts" target="_blank" rel="noopener">StevenBlack Unified ↗</a>`, 'Ads and malware. Refreshed daily around 4 AM.', 'list'))
       + `<div><span class="k">List updated</span><span class="v"><span${a.updated && !busy ? '' : ' class="dimv"'}>${busy ? 'Updating' : a.updated ? esc(ago(a.updated)) : 'Not yet'}</span><button class="btn2 ghost" id="adUpdate"${busy ? ' disabled' : ''}>${busy ? 'Updating' : 'Update now'}</button></span></div>`
-      + (a.engine === 'adguard' ? '' : sRow('Router memory', '<span>About 17 MB while on</span>')))
+      + (a.engine !== 'adguard' ? sRow('Router memory', '<span>About 17 MB while on</span>') : a.rss ? sRow('Router memory', `<span>About ${MBs(a.rss)} while on</span>`) : ''))
     + agRows(a)) && upd && $('adUpdate')) $('adUpdate').focus({ preventScroll: true });
   put('sAdMsg', a.msg ? esc(a.msg) : '');
   const l = a.allow || [];
@@ -1910,6 +1928,7 @@ document.addEventListener('click', e => {
   const th = t.closest('#thSeg button'); if (th) return setTheme(th.dataset.th);
   if (t.closest('#agInstall')) return agInstall();
   if (t.closest('#agRemove')) return agRemove();
+  if (t.closest('#agDrop')) return agDrop();
   if (t.closest('#agPass')) return agPass();
   if (t.closest('#adUpdate')) { adUpd.at = Date.now(); adUpd.focus = document.activeElement === t.closest('#adUpdate'); drawAdSettings();
     return call('x', 'adblock_update', {}).then(() => toast('Updating the block list'), f => { adUpd.at = 0; drawAdSettings(); failed(f); }); }

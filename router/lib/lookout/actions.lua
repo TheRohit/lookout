@@ -107,6 +107,7 @@ M.COMMANDS = {
   adguard_install = { args = {}, queue = true, background = "adguard" },
   adguard_remove = { args = {}, queue = true, background = "adguard" },
   adguard_login = { args = {} },
+  adguard_drop_list = { args = {} },
   -- Settings › Updates "Check now": `lookout update check` (update.lua) in its own process; the
   -- page waits for the answer, the same document as op=update
   update_check = { args = {}, queue = true, background = "update" },
@@ -289,6 +290,11 @@ function M.new(ctx)
   end
   function H.adguard_remove()
     local r, why = require("lookout.adguard_setup").remove({ cfg = cfg, base = BASE, data = DATA, run = RUN })
+    if not r then return nil, "adguard_" .. tostring(why) end
+    return r
+  end
+  function H.adguard_drop_list()
+    local r, why = require("lookout.adguard_setup").drop_extra(cfg)
     if not r then return nil, "adguard_" .. tostring(why) end
     return r
   end

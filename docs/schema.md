@@ -477,14 +477,17 @@ lookoutd applies it on its next tick; the document's `features` shows the value 
 apps: [[app, lookups]] }`. `source` is the DNS probe's `src` (`dnsmasq`, `adguard`, `none`).
 
 `adblock`: `{ on, managed, count, updated, busy, msg, allow[], blocked_today, top: [[domain, hits]], link,
-engine, lists[], adguard }`. `engine` is `adguard` with AdGuard Home (absent: the built-in list).
+engine, lists[], extra_list, rss_bytes, adguard }`. `engine` is `adguard` with AdGuard Home (absent: the built-in list).
 There `count` is the rules in AdGuard's enabled lists, `lists` their names, `allow` its
 `@@||domain^` user rules, `link` its web interface (127.0.0.1 replaced by the router's LAN
 address). An AdGuard Home lookout installed (`adguard_install`) has `managed: true` and the ad
 block writes go to its API; one set up some other way has `managed: false`, the card is
-read-only and the writes answer 400. `adguard`, with the built-in list only: the offer to switch,
-`{ can, why, download_bytes, installed_bytes, free_bytes }` (sizes from the package feed; `why`
-when `can` is false: `flash`, `ram`, `firewall`, `dns_port`, `port_3000`); absent where AdGuard
+read-only and the writes answer 400. `extra_list: true`: that AdGuard Home still has the list lookout
+added before 0.9.10 (`adguard_drop_list`); `rss_bytes`: its memory. `adguard`, with the built-in list only: the offer to switch,
+`{ can, why, download_bytes, installed_bytes, free_bytes, mem_bytes, mem_free_bytes, mem_need_bytes }` (sizes from the package
+feed, `mem_bytes` about what it takes, `mem_free_bytes` MemAvailable now (read every time), `mem_need_bytes` the free memory it is
+offered from; `why`
+when `can` is false: `flash`, `ram`, `memory` (under 120 MB available; offered again above 135 MB), `firewall`, `dns_port`, `port_3000`); absent where AdGuard
 Home can never run (vendor firmware, no package manager, an access point).
 
 `app_bytes` (top level, phase 8): `[[app, bytes]]` today, biggest first, at most 20. Present only
@@ -584,6 +587,7 @@ use. `POST op=login {"handoff":"<code>"}` signs in with it. While setup is unfin
 | `adblock`, `adblock_update`, `adblock_allow` | POST | ad blocker switch, list update, allowlist |
 | `adguard_install`, `adguard_remove` | POST | `{}`, queued, minutes: AdGuard Home from the firmware's package feed in place of the built-in list (dnsmasq to port 54, AdGuard on 53, lookout restarts), or back. Errors `adguard_<why>` (`install_failed`, `no_answer`, `configured`, `flash`, ...) |
 | `adguard_login` | POST | `{}` → `{ user, pass, link }`: the sign-in lookout made for AdGuard Home's page (only one lookout installed) |
+| `adguard_drop_list` | POST | `{}`: takes the list lookout added before 0.9.10 (StevenBlack Unified) off an AdGuard Home lookout installed (`adblock.extra_list`). Error `adguard_not_managed` |
 | `geo_update` | POST | `{}`, queued: download `geo.bin` (`lookout geo update`); errors `geo_failed`, `geo_unpublished` |
 | `features` | POST | `{ per_device_domains }` |
 | `wifi_save`, `wifi_del` | POST | coverage rooms |
@@ -979,6 +983,7 @@ cut to two entries and number series to four, keys reordered for reading, `you` 
 | 2 | Access points (2026-12-09) | Field added, no version change: `nodes[]`, event kind `ap`, health item `ap_down`. API: `POST op=ap_add`, `op=ap_rename`, `op=ap_remove`. |
 | 2 | 0.9.6 (2026-12-10) | Fields added, no version change: `adblock.engine`, `adblock.lists`, `adblock.adguard`; `wan.isp` detected when nothing names it. API: `POST op=adguard_install`, `op=adguard_remove`, `op=adguard_login`, `op=geo_update`. |
 | 2 | Update notices (0.9.9) | No change to the state document. API: `op=update` (update document version 1, with `install`), `POST op=update_check` and `POST op=update_install`; `features.update_check`. |
+| 2 | 0.9.10 (2026-12-10) | Fields added, no version change: `adblock.extra_list`, `adblock.rss_bytes`, `adblock.adguard.mem_bytes`, `mem_free_bytes`, `mem_need_bytes`; `adblock.adguard.why` `memory`. API: `POST op=adguard_drop_list`. |
 | 2 | Bridge mode (2026-12-10) | Fields added, no version change: `uplink.kind` (`bridge`); check reason `bridge_mode` (`wan.detect`, `wan.counters`). |
 | 2 | Access points that share their devices (2026-12-09) | Fields added, no version change: `nodes[]` `source: "ubus"`, states `stale`, `auth`, `unsupported`, `https_only`, `moved`, `invalid`, `last_poll`, `uptime_s`, `load1`, `mem_total_bytes`, `mem_avail_bytes`, `firmware`, `stations`, `radios`, `uplink`; `radios[].node`, `busy_pct`; `devices[].link.node`, `age_s`, `held`; `devices[].roams`; event kind `roam`; `caps.aps`; health item `ap_feed`; `nodes[]` state `setup`, `why` `helper` and `not_asked` with `stale`, `checked`. API: `POST op=ap_setup`, `op=ap_check`, `op=ap_unlink`; `op=ap_remove` adds `removal`. |
 | 2 | Roaming (2026-12-09) | Fields added, no version change: `devices[].roams` keeps 24 h (at most 50, was 20) with a sixth item `signal_before_dbm`, kept with hist.json; `devices[].roam_sig`; `roaming`. `devices[].roams_today`; `offline[]` gets `roams`, `roams_today`, `roam_sig`. Roam events: one line per run of moves (a run still going after 10 min is logged then), at most 6 a device an hour. API unchanged. |

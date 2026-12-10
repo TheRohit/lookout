@@ -520,9 +520,12 @@
         },
           "engine": {"enum": ["hosts", "adguard"], "description": "absent: hosts (the built-in list)"},
           "lists": {"type": "array", "items": {"type": "string"}, "description": "AdGuard Home: the names of the lists turned on"},
+          "extra_list": {"type": "boolean", "description": "AdGuard Home lookout installed still has the list lookout added before 0.9.10 (adguard_drop_list takes it off)"},
+          "rss_bytes": {"type": "integer", "minimum": 0, "description": "AdGuard Home's memory (resident)"},
           "adguard": {"type": "object", "description": "the offer to switch to AdGuard Home (adguard_install); absent where it can never run",
             "properties": {"can": {"type": "boolean"}, "why": {"type": ["string", "null"]}, "download_bytes": {"type": "integer", "minimum": 0},
-              "installed_bytes": {"type": "integer", "minimum": 0}, "free_bytes": {"type": ["integer", "null"], "minimum": 0}}, "required": ["can"]}
+              "installed_bytes": {"type": "integer", "minimum": 0}, "free_bytes": {"type": ["integer", "null"], "minimum": 0},
+              "mem_bytes": {"type": "integer", "minimum": 0, "description": "about how much memory it takes"}, "mem_free_bytes": {"type": ["integer", "null"], "minimum": 0, "description": "memory available now (MemAvailable)"}, "mem_need_bytes": {"type": "integer", "minimum": 0, "description": "free memory it is offered from"}}, "required": ["can"]}
       },
       "description": "absent when this router has no ad blocker lookout can show"
     },

@@ -110,6 +110,7 @@ const SAY = {
   adguard_api: "AdGuard Home couldn't be set up, so the router went back to the built-in list.",
   adguard_configured: "AdGuard Home was set up on this router before, outside lookout, so lookout left it alone.",
   adguard_flash: "There isn't enough free storage for AdGuard Home.",
+  adguard_memory: "The router doesn't have enough free memory for AdGuard Home right now. Nothing was changed.",
   adguard_dns_no_answer: "The router's own DNS didn't come back, so AdGuard Home stays on. Try again in a minute.",
   adguard_not_managed: 'This AdGuard Home was set up outside lookout. Change it in its own page.',
   adguard_auth: "AdGuard Home refused lookout's sign-in.",

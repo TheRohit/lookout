@@ -431,7 +431,7 @@ function M.build(L, x)
             apps = x.apps },
     adblock = { on = st.on, managed = st.managed, count = st.count, updated = st.updated, busy = st.busy, msg = st.msg, allow = st.allow,
                 blocked_today = AB.ab.today, top = AB.ab.top, link = st.link, engine = st.engine, lists = st.lists,
-                adguard = AB.ab.adguard },
+                extra_list = st.extra_list, rss_bytes = st.rss_bytes, adguard = AB.ab.adguard },
     feed = ct.feed,
     history = { h1 = P.h1, d1 = P.d1, w1 = P.w1, m1 = P.m1, totals = tot },
     days = Days.list(), events = P.events,
