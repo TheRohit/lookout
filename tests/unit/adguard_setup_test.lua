@@ -41,9 +41,12 @@ local function rig(o)
   sys.http = function(url, h)
     R.http[#R.http + 1] = { h.method or "GET", url:match("^http://[^/]+(.*)$"), h.body and sys.json.parse(h.body) or nil }
     if not adguard_up then return nil, "refused" end
+    local path = url:match("^http://[^/]+(.*)$")
+    if o.fail and o.fail[path] then return o.fail[path], "{}" end
+    if o.http and o.http[path] then return 200, o.http[path] end
     return 200, "{}"
   end
-  sys.readf = function(p) if R.files[p] ~= nil then return R.files[p] or nil end; if p == "/proc/meminfo" then return "MemTotal: 495728 kB\n" end; return real.readf(p) end
+  sys.readf = function(p) if R.files[p] ~= nil then return R.files[p] or nil end; if p == "/proc/meminfo" then return "MemTotal: 495728 kB\n" .. (o.avail ~= false and ("MemAvailable: " .. (o.avail or 182272) .. " kB\n") or "") end; return real.readf(p) end
   sys.writef = function(p, s) if p:match("^/etc/") then R.files[p] = s; return true end; return real.writef(p, s) end
   sys.writef_private = function(p, s) if p:match("^/etc/") then R.files[p] = s; R.private = p; return true end; return real.writef_private(p, s) end
   sys.remove = function(p) if p:match("^/etc/") then R.files[p] = false; return true end; return real.remove(p) end
@@ -94,8 +97,16 @@ end)
 T.test("adguard_setup: offered on OpenWrt with room for it, with the feed's sizes; why not otherwise", function()
   with({}, function(R)
     local r = R.M.offer(R.cfg, { probe_sizes = true })
-    T.same(r, { ok = true, download_bytes = 11706936, installed_bytes = 33761293, free_bytes = 90 * 1048576 })
+    T.same(r, { ok = true, download_bytes = 11706936, installed_bytes = 33761293, free_bytes = 90 * 1048576,
+                mem_bytes = 80 * 1048576, mem_free_bytes = 182272 * 1024, mem_need_bytes = 120 * 1048576 })
   end)
+  -- it takes about 80 MB and more while it refreshes its list: offered from 120 MB free
+  with({ avail = 72704 }, function(R)
+    local r = R.M.offer(R.cfg)
+    T.eq(r.ok, false); T.eq(r.why, "memory"); T.eq(r.mem_free_bytes, 72704 * 1024); T.eq(r.mem_bytes, 80 * 1048576)
+  end)
+  with({ avail = 122880 }, function(R) T.eq(R.M.offer(R.cfg).ok, true, "120 MB free is enough") end)
+  with({ avail = false }, function(R) local r = R.M.offer(R.cfg); T.eq(r.ok, true, "no MemAvailable: not refused"); T.eq(r.mem_free_bytes, nil) end)
   with({ free = 30 * 1048576 }, function(R) T.eq(R.M.offer(R.cfg, { probe_sizes = true }).why, "flash") end)
   with({ firmware = "vendor" }, function(R) T.eq(R.M.offer(R.cfg).why, "vendor") end)
   with({ manager = "none" }, function(R) T.eq(R.M.offer(R.cfg).why, "no_pkg_manager") end)
@@ -123,8 +134,7 @@ T.test("adguard_setup: install from the feed, dnsmasq to 54, AdGuard on 53, look
     T.same(h[3].dns, { ip = "0.0.0.0", port = 53 }); T.eq(h[3].username, "lookout"); T.eq(#h[3].password, 24)
     local _, up = R.called("/control/dns_config")
     T.same(up[3].upstream_dns, { "127.0.0.1:54" }, "lookups go on to dnsmasq as before")
-    local _, lists = R.called("/control/filtering/add_url")
-    T.eq(lists[3].name, "StevenBlack Unified")
+    T.ok(not R.called("/control/filtering/add_url"), "AdGuard's own list only")
     local _, rules = R.called("/control/filtering/set_rules")
     T.same(rules[3].rules, { "@@||shop.example^" }, "the allowed domains come along")
     T.ok(R.ran("uci set lookout%.dns%.source='adguard'")); T.ok(R.ran("uci set lookout%.adblock%.adguard_managed='1'"))
@@ -166,9 +176,30 @@ T.test("adguard_setup: when AdGuard Home does not answer, everything goes back",
   end)
 end)
 
+T.test("adguard_setup: the list an earlier lookout added on top of AdGuard's own comes off", function()
+  with({ managed = true, installed = true, adguard_up = true }, function(R)
+    T.same(R.M.drop_extra(R.cfg), { ok = true })
+    local _, h = R.called("/control/filtering/remove_url")
+    T.same(h[3], { url = "https://raw.githubusercontent.com/StevenBlack/hosts/master/hosts", whitelist = false })
+    T.eq(h[1], "POST")
+  end)
+  with({ managed = true, installed = true }, function(R) T.same({ R.M.drop_extra(R.cfg) }, { nil, "refused" }, "AdGuard Home not answering") end)
+  -- refused because it is already gone (a second click, or taken off on AdGuard's own page): done
+  local SB = '{"filters":[{"enabled":true,"name":"StevenBlack Unified","url":"https://raw.githubusercontent.com/StevenBlack/hosts/master/hosts"}]}'
+  with({ managed = true, installed = true, adguard_up = true, fail = { ["/control/filtering/remove_url"] = 400 },
+         http = { ["/control/filtering/status"] = '{"filters":[]}' } }, function(R) T.same(R.M.drop_extra(R.cfg), { ok = true }) end)
+  with({ managed = true, installed = true, adguard_up = true, fail = { ["/control/filtering/remove_url"] = 400 },
+         http = { ["/control/filtering/status"] = SB } }, function(R) T.same({ R.M.drop_extra(R.cfg) }, { nil, "http_400" }) end)
+  with({ adguard_up = true }, function(R)
+    T.same({ R.M.drop_extra(R.cfg) }, { nil, "not_managed" }, "an AdGuard Home lookout did not install keeps its lists")
+    T.ok(not R.called("/control/filtering/remove_url"))
+  end)
+end)
+
 T.test("adguard_setup: back to the built-in list: dnsmasq on 53, the package removed, the list on", function()
   with({ managed = true, installed = true, adguard_up = true, files = { ["/etc/lookout/adguard.pass"] = "pw\n" },
-          opt6 = "'lan'\n", dnslog = "1|/tmp/lookout/dns.log\n" }, function(R)
+          opt6 = "'lan'\n", dnslog = "1|/tmp/lookout/dns.log\n",
+          http = { ["/control/filtering/status"] = '{"user_rules":["@@||a.example^","||ads.example^","@@||b.example^"]}' } }, function(R)
     T.same(R.M.login(R.cfg), { user = "lookout", pass = "pw", link = "http://192.168.10.1:3000" })
     T.same(R.M.remove({ cfg = R.cfg, base = "/b", data = R.cfg.data_dir, run = R.cfg.run_dir }), { ok = true })
     T.ok(R.ran("adguardhome stop")); T.ok(R.ran("uci %-q delete dhcp%.@dnsmasq%[0%]%.port")); T.eq(R.removed, true)
@@ -177,6 +208,7 @@ T.test("adguard_setup: back to the built-in list: dnsmasq on 53, the package rem
     T.ok(R.ran("adguardhome stop") < R.ran("^uci commit dhcp$"), "committed once dnsmasq answers on 53")
     T.ok(R.ran("uci %-q delete lookout%.adblock%.adguard_managed")); T.ok(R.ran("adblock%.sh' on"))
     T.eq(R.files["/etc/lookout/adguard.pass"], false, "its password goes too")
+    T.eq(sys.readf(R.cfg.data_dir .. "/adblock.allow"), "a.example\nb.example\n", "the domains allowed in AdGuard Home stay allowed")
     T.ok(sys.exists(R.cfg.data_dir .. "/adblock.on"))
   end)
   with({}, function(R)
@@ -207,4 +239,31 @@ T.test("adblock analytics: AdGuard's lists empty after a reboot are asked for ag
   AB.tick(9000); T.eq(asked, 4, "lists loaded: back to the daily refresh")
   Days.DAY = day
   package.loaded["lookout.analytics.adblock"] = nil
+end)
+
+T.test("adblock analytics: the offer reads free memory every time, refused below 120 MB, offered again above 135", function()
+  package.loaded["lookout.analytics.adblock"] = nil
+  local AB = require "lookout.analytics.adblock"
+  local AG = require "lookout.adguard_setup"
+  local real_offer, real_readf = AG.offer, sys.readf
+  local avail = 182272
+  AG.offer = function() return { ok = true, download_bytes = 1, installed_bytes = 2, free_bytes = 3, mem_bytes = 80 * 1048576,
+                                 mem_free_bytes = avail * 1024, mem_need_bytes = 120 * 1048576 } end
+  sys.readf = function(p) if p == "/proc/meminfo" then return "MemTotal: 495728 kB\nMemAvailable: " .. avail .. " kB\n" end; return real_readf(p) end
+  local st = { on = true, engine = "hosts", allow = {}, updated = 1000 }
+  local L = { cfg = {}, P = { today = {} }, probes = { adblock = { status = function() return st end, update = function() end } } }
+  local Days = require "lookout.analytics.days"
+  local day = Days.DAY; Days.DAY = Days.DAY or { blk = {} }
+  local ok, err = pcall(function()
+    AB.init(L)
+    AB.tick(2000); T.eq(AB.ab.adguard.can, true)
+    avail = 100 * 1024; AB.tick(2010)
+    T.eq(AB.ab.adguard.can, false); T.eq(AB.ab.adguard.why, "memory"); T.eq(AB.ab.adguard.mem_free_bytes, 100 * 1048576, "read now, not 10 minutes ago")
+    avail = 125 * 1024; AB.tick(2020); T.eq(AB.ab.adguard.can, false, "125 MB: not yet offered again")
+    avail = 136 * 1024; AB.tick(2030); T.eq(AB.ab.adguard.can, true); T.eq(AB.ab.adguard.why, nil)
+    avail = 125 * 1024; AB.tick(2040); T.eq(AB.ab.adguard.can, true, "offered: stays offered down to 120 MB")
+  end)
+  AG.offer, sys.readf, Days.DAY = real_offer, real_readf, day
+  package.loaded["lookout.analytics.adblock"] = nil
+  if not ok then error(err, 0) end
 end)

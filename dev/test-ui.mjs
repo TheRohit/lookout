@@ -214,6 +214,12 @@ for (const f of readdirSync(new URL("../router/www/", import.meta.url)).filter(f
     check(`model: ${f} loads`, [D.schema, D.events.length, D.devices.length], [2, (raw.events || []).length, raw.devices.length]);
   }
   check("model: no vendor extra is null", M.load(json("tests/golden/airtel-v2/oneshot/stdout.json")).ssh_guard, null);
+  {
+    const ab = M.load({ schema: 2, adblock: { on: true, engine: "adguard", managed: true, lists: ["AdGuard DNS filter", "StevenBlack Unified"], extra_list: true, rss_bytes: 137363456 } }).adblock;
+    const of = M.load({ schema: 2, adblock: { on: false, adguard: { can: false, why: "memory", download_bytes: 1, installed_bytes: 2, free_bytes: 3, mem_bytes: 83886080, mem_free_bytes: 74448896 } } }).adblock.adguard;
+    check("model: AdGuard Home's memory, its extra list, and the offer's memory figures", [ab.extra_list, ab.rss, of.why, of.mem, of.memFree], [true, 137363456, "memory", 83886080, 74448896]);
+    check("ui: the switch to AdGuard Home says what it costs in memory, and why it isn't offered", [/\['Memory', `About \$\{free\(g\.memFree, g\.mem\)\}`\]/.test(read("router/www/app.js")), /memory: g => `It needs about \$\{MBs\(g\.memNeed\)\}/.test(read("router/www/app.js")), /adguard_memory:/.test(read("router/www/call.js")), /id="agDrop"/.test(read("router/www/app.js"))], [true, true, true, true]);
+  }
   check("model: odd events are dropped, not shown", M.load({ schema: 2, events: [[1, "router", "reboot", "ok"], "x", [2], [3, "", "warn", "y"]] }).events.length, 1);
   // an access point (docs/schema.md "Access point"): the flag, the uplink, and which devices sit on the main router
   const ap = M.load({ schema: 2, setup: { topology: "ap" }, caps: { flows: { ok: false, why: "ap_mode" } },
@@ -632,6 +638,42 @@ for (const f of readdirSync(new URL("../router/www/", import.meta.url)).filter(f
   const P2 = page(["call.js", "model.js"], { fetch: async () => ({ status: 404, ok: false, json: async () => ({ error: "no insights yet" }) }) });
   await P2.LOOKOUT_MODEL.ins.load({});
   check("ins: before the first rollup", [P2.LOOKOUT_MODEL.ins.err, P2.LOOKOUT_MODEL.ins.data], ["none", null]);
+}
+
+/* ---------- updates: model.js update() (api/x?op=update and this browser's choices) ---------- */
+{
+  const M = page(["model.js"]).LOOKOUT_MODEL;
+  const base = { v: 1, current: "0.9.7", status: "ok", auto: true, newer: true, latest: "0.9.9", more: 1, checked: 1765000000,
+    command: "wget -qO- https://lookout.rohitm.dev/install.sh | sh", link: "https://github.com/TheRohit/lookout/releases/tag/v0.9.9",
+    notes: [{ version: "0.9.9", title: "next", sections: [{ items: ["a <script>alert(1)</script>", 7, ""] }, { h: "Empty", items: [] }] },
+            { version: "0.9.8", sections: [{ h: "Fixed", p: "Para.", items: ["b"] }] }, { version: "0.9.7", sections: [{ items: ["old"] }] }, { version: "x", sections: [] }] };
+  let v = M.update(base, {});
+  check("update: newer, the header shows it", [v.newer, v.badge, v.latest, v.current, v.status], [true, true, "0.9.9", "0.9.7", "ok"]);
+  check("update: notes newer than this install only, strings only, empty sections dropped",
+    v.notes.map(r => [r.version, r.sections.map(s => s.items)]), [["0.9.9", [["a <script>alert(1)</script>"]]], ["0.9.8", [["b"]]]]);
+  check("update: the first visit remembers this version silently", [v.seen, v.updated], ["0.9.7", null]);
+  check("update: skipped here: no header button, still newer", [M.update(base, { updSkip: "0.9.9" }).badge, M.update(base, { updSkip: "0.9.9" }).newer], [false, true]);
+  check("update: a newer version than the one skipped shows again", M.update({ ...base, latest: "0.9.10" }, { updSkip: "0.9.9" }).badge, true);
+  check("update: a link elsewhere is not followed", M.update({ ...base, link: "https://evil.test/x" }, {}).link, "https://github.com/TheRohit/lookout/releases");
+  check("update: notes missing", M.update({ ...base, notes: [] }, {}).missing, true);
+  v = M.update({ v: 1, current: "0.9.9", status: "ok", latest: "0.9.9", newer: false, was: { from: "0.9.7", notes: base.notes } }, { updSeen: "0.9.7" });
+  check("update: after an update, what changed since the version last seen here",
+    [v.newer, v.badge, v.seen, v.updated && v.updated.from, v.updated && v.updated.notes.map(r => r.version)], [false, false, null, "0.9.7", ["0.9.9", "0.9.8"]]);
+  check("update: seen already: no line", M.update({ v: 1, current: "0.9.9", status: "ok" }, { updSeen: "0.9.9" }).updated, null);
+  check("update: a downgrade is remembered silently", [M.update({ current: "0.9.6", status: "ok" }, { updSeen: "0.9.9" }).seen], ["0.9.6"]);
+  check("update: a development copy", [M.update({ current: "dev", status: "dev", newer: true, latest: "1.0.0" }, {}).status, M.update({ current: "dev", newer: true, latest: "1.0.0" }, {}).badge], ["dev", false]);
+  check("update: nothing from the router (an older one)", [M.update(null, {}).status, M.update(null, {}).badge, M.update(null, {}).seen], ["dev", false, null]);
+  check("update: a 'newer' that is not newer", M.update({ ...base, latest: "0.9.7" }, {}).newer, false);
+  check("update: automatic checks off", M.update({ current: "0.9.8", status: "never", auto: false }, {}).auto, false);
+  // "Update now" (op=update install: update_install.lua view())
+  check("update: install offered only with a newer version", [M.update({ ...base, install: { can: true } }, {}).install.can, M.update({ ...base, newer: false, install: { can: true } }, {}).install.can], [true, false]);
+  check("update: no install block (an older router): not offered", [M.update(base, {}).install.can, M.update(base, {}).install.job], [false, null]);
+  const job = { id: "u1", done: true, ok: false, from: "0.9.7", to: "0.9.9", error: "install", reason: "not enough flash", rolled_back: true,
+    steps: [{ id: "download", text: "Download lookout 0.9.9", status: "ok" }, { id: "install", text: "Install 0.9.9", status: "weird" }], tail: ["a", 3, "b"] };
+  v = M.update({ ...base, install: { can: true, job } }, {});
+  check("update: the last job, normalised", [v.install.job.ok, v.install.job.rolledBack, v.install.job.reason, v.install.job.steps[1].status, v.install.job.tail],
+    [false, true, "not enough flash", "pending", ["a", "b"]]);
+  check("update: a job without versions is dropped", M.update({ ...base, install: { job: { ...job, to: "x" } } }, {}).install.job, null);
 }
 
 /* ---------- page addresses: the copies of app.js's SLUG ---------- */

@@ -147,11 +147,12 @@ end
 -- newest list update; allow = the domains of @@||domain^ user rules)
 function M.filtering(st)
   st = type(st) == "table" and st or {}
-  local count, updated, lists = 0, nil, {}
+  local count, updated, lists, urls = 0, nil, {}, {}
   for _, f in ipairs(type(st.filters) == "table" and st.filters or {}) do
     if f.enabled ~= false then
       count = count + (tonumber(f.rules_count) or 0)
       if type(f.name) == "string" and f.name ~= "" then lists[#lists + 1] = f.name end
+      if type(f.url) == "string" then urls[f.url] = true end
       local u = M.parse_time(f.last_updated)
       if u and (not updated or u > updated) then updated = u end
     end
@@ -161,7 +162,7 @@ function M.filtering(st)
     local d = type(r) == "string" and r:match("^@@||([%w%.%-_]+)%^?$")
     if d then allow[#allow + 1] = d:lower() end
   end
-  return { on = st.enabled ~= false, count = count, updated = updated and math.floor(updated) or nil, allow = allow, lists = lists }
+  return { on = st.enabled ~= false, count = count, updated = updated and math.floor(updated) or nil, allow = allow, lists = lists, urls = urls }
 end
 
 return M

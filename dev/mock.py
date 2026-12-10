@@ -17,6 +17,8 @@ plus synthetic history, DNS stats, events and flows.
     --no-block       device blocking unavailable   --no-capture  packet capture unavailable
     --no-geo         geo database missing (Map)
     --adguard-mine   the ad blocker is an AdGuard Home lookout installed (writable)
+    --adguard-extra  ... that still has the list lookout added before 0.9.10 (with --adguard-mine)
+    --adguard-lowmem the offer to switch, with too little free memory
     --no-adguard     no offer to switch to AdGuard Home (vendor firmware, no room)
     --remote[=state] Settings → Remote access (dev/mock_remote.py): bare --remote is both set up outside
                      lookout; states: fresh running ts-login ts-approval ts-serve ts-serve-failed ts-stopped
@@ -101,6 +103,9 @@ plus synthetic history, DNS stats, events and flows.
     --you-on-ap      with --aps and --ubus: the device you are using is on the first access point, so the Wi-Fi
                      page's measurement comes from that access point's reading (op=wifi sta.node, apfeed.heard)
     --no-discovery   finding other lookouts is switched off (option discovery '0'): no list in the document
+    --update[=mode]  Settings › Updates and the header's "Update available" (dev/mock_update.py): bare --update
+                     is available (the third-newest release in CHANGELOG.md installed); modes: ok (default, up
+                     to date), available, error, updated, never (--empty), off, dev, failed, rolledback, stuck
     --empty          a brand-new install: no devices, history, events or insights yet (Channels: no neighbours)
     --radar=N        Channels: radar hits on 5 GHz this week (default 1; 0: back at the set 160 MHz)
     --radar-min=N    Channels: the last radar hit N minutes ago (default 60; under 30: Restore must wait)
@@ -121,14 +126,14 @@ or a JSON content type. The LuCI hand-off code is
 `dev/check-schema.py` imports this file and validates state() in every switch combination."""
 import json, random, re, time, math, os, sys, hashlib
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
-import mock_setup, mock_sync, mock_remote, mock_spool, mock_channels
+import mock_setup, mock_sync, mock_remote, mock_spool, mock_channels, mock_update
 from http.server import ThreadingHTTPServer, SimpleHTTPRequestHandler
 from urllib.parse import urlparse, parse_qs
 HERE = os.path.dirname(os.path.abspath(__file__))
 WWW = os.path.join(HERE, '..', 'router', 'www')
 KEY = 'devkey'
 FX = json.load(open(os.path.join(HERE, 'fixture.json')))
-SWITCHES = ['ap-slow', 'ubus', 'no-wifi', 'wired-only', 'no-dns', 'no-flows', 'no-flow-bytes', 'no-adblock', 'adguard', 'adguard-mine', 'no-adguard', 'no-block', 'no-capture', 'no-geo', 'remote', 'sites', 'health', 'sync', 'empty', 'queue', 'ap', 'read-only-channels', 'unread-busy', 'no-discovery', 'same-id', 'vlans', 'roams', 'feeder', 'live', 'ap-sibling', 'ap-quiet', 'ap-nearby', 'no-hostapd', 'you-on-ap', 'bridge', 'ap-chain', 'ap-http']
+SWITCHES = ['ap-slow', 'ubus', 'no-wifi', 'wired-only', 'no-dns', 'no-flows', 'no-flow-bytes', 'no-adblock', 'adguard', 'adguard-mine', 'adguard-extra', 'adguard-lowmem', 'no-adguard', 'no-block', 'no-capture', 'no-geo', 'remote', 'sites', 'health', 'sync', 'empty', 'queue', 'ap', 'read-only-channels', 'unread-busy', 'no-discovery', 'same-id', 'vlans', 'roams', 'feeder', 'live', 'ap-sibling', 'ap-quiet', 'ap-nearby', 'no-hostapd', 'you-on-ap', 'bridge', 'ap-chain', 'ap-http', 'update']
 OPT = {'device': 'airtel'}
 def configure(argv):
     """Set the switches (a list like ['--device', 'generic', '--no-dns']); returns the port, if one was given."""
@@ -138,6 +143,7 @@ def configure(argv):
         if a == '--setup': OPT['setup'] = next(it, 'jio')
         elif a.startswith('--setup='): OPT['setup'] = a.split('=', 1)[1]
         elif a.startswith('--remote='): OPT['remote'] = a.split('=', 1)[1]
+        elif a.startswith('--update='): OPT['update'] = a.split('=', 1)[1]
         elif a.startswith('--state='): OPT['state'] = a.split('=', 1)[1]
         elif a.startswith('--radar='): OPT['radar'] = int(a.split('=', 1)[1])
         elif a.startswith('--radar-min='): OPT['radar_min'] = int(a.split('=', 1)[1])
@@ -166,6 +172,8 @@ def configure(argv):
     if OPT.get('setup', 'jio') not in mock_setup.SCEN: raise SystemExit('mock.py: --setup is ' + '|'.join(mock_setup.SCEN))
     FEATURES['per_device_domains'] = bool(OPT.get('sites'))
     mock_sync.reset(OPT['device'], bool(OPT.get('sync')), FX)
+    if OPT.get('update') is True: OPT['update'] = 'available'
+    mock_update.reset(OPT.get('update') or ('never' if OPT.get('empty') else 'ok'))
     if OPT.get('remote') is True: OPT['remote'] = 'outside'
     REMOTE[0] = mock_remote.Remote(OPT.get('remote') or 'fresh', vendor=OPT['device'] == 'airtel')   # the Airtel firmware can't add packages
     SETUP[0] = mock_setup.Setup(OPT.get('setup') or ('airtel' if OPT['device'] == 'airtel' else 'jio'), bool(OPT.get('setup')))
@@ -1157,18 +1165,22 @@ def adstate():
     mine = bool(OPT.get('adguard-mine'))
     on = AB['on'] or not managed or mine; busy = on and time.time() - AB['since'] < 4 and not mine
     top = [x for x in ABTOP if x[1] and x[0] not in AB['allow']]
-    s = {'on': on, 'managed': managed, 'busy': busy, 'count': 0 if busy or not on else (284505 if mine else 80608) - len(AB['allow']), 'updated': int(time.time() - 3 * 3600),
+    s = {'on': on, 'managed': managed, 'busy': busy, 'count': 0 if busy or not on else ((290542 if OPT.get('adguard-extra') else 202849) if mine else 80608) - len(AB['allow']), 'updated': int(time.time() - 3 * 3600),
          'blocked_today': 1873 if on and not busy else 0, 'top': top if on and not busy else [], 'allow': AB['allow'] if managed else [], 'msg': None,
          'link': 'http://192.168.1.1:3000' if mine or not managed else None}
     if mine or not managed: s['engine'] = 'adguard'
-    if mine: s['lists'] = ['AdGuard DNS filter', 'StevenBlack Unified']
+    if mine:
+        s['lists'] = ['AdGuard DNS filter'] + (['StevenBlack Unified'] if OPT.get('adguard-extra') else [])
+        s['extra_list'] = bool(OPT.get('adguard-extra')); s['rss_bytes'] = (131 if OPT.get('adguard-extra') else 82) * 1048576
     if not mine and managed and not OPT.get('no-adguard'):
-        s['adguard'] = {'can': True, 'download_bytes': 11706936, 'installed_bytes': 33761293, 'free_bytes': 106325606}
+        low = bool(OPT.get('adguard-lowmem'))
+        s['adguard'] = {'can': not low, 'why': 'memory' if low else None, 'download_bytes': 11706936, 'installed_bytes': 33761293, 'free_bytes': 106325606,
+                        'mem_bytes': 80 * 1048576, 'mem_free_bytes': (71 if low else 178) * 1048576, 'mem_need_bytes': 120 * 1048576}
     return s
 WRITES = ('rename', 'block', 'unblock', 'capture', 'adblock', 'adblock_update', 'adblock_allow', 'wifi_save', 'wifi_del',
           'features', 'sync_apply', 'sync_remove', 'sync_test', 'chan_set', 'peer_confirm', 'ap_add', 'ap_rename', 'ap_addr', 'ap_remove',
           'ap_setup', 'ap_check', 'ap_probe', 'ap_unlink', 'ap_pair', 'feed_pair', 'feed_unpair',
-          'geo_update', 'adguard_install', 'adguard_remove', 'adguard_login')
+          'geo_update', 'adguard_install', 'adguard_remove', 'adguard_login', 'update_check', 'update_install', 'adguard_drop_list')
 def write(op, a):
     """(status, body) of a write whose arguments passed mock_spool.validate (actions.lua's answers)."""
     if op in ('wifi_save', 'wifi_del'): return 200, wifi(op, a)
@@ -1181,14 +1193,20 @@ def write(op, a):
         return 200, {'ok': True, 'paired': FEEDING['paired']}
     if op.startswith('sync_'): return mock_sync.route(op, a, FEATURES, len(FX['devices']))
     if op == 'features':   # Settings switches
-        FEATURES.update(a['set']); return 200, {'ok': True, 'features': FEATURES}
+        if 'update_check' in a['set']: mock_update.S['auto'] = a['set'].pop('update_check')
+        FEATURES.update(a['set']); return 200, {'ok': True, 'features': FEATURES | {'update_check': mock_update.S['auto']}}
     if op == 'geo_update': OPT['no-geo'] = None; return 200, {'ok': True}
+    if op == 'update_check': return mock_update.check()   # dev/mock_update.py
+    if op == 'update_install': return mock_update.install()
     if op == 'adguard_install':
         if OPT.get('no-adguard') or OPT.get('adguard'): return 400, {'error': 'adguard_flash'}
         time.sleep(2); OPT['adguard-mine'] = True; AB['on'] = True; return 200, {'ok': True, 'user': 'lookout', 'link': 'http://192.168.1.1:3000'}
     if op == 'adguard_remove':
         if not OPT.get('adguard-mine'): return 400, {'error': 'adguard_not_managed'}
         time.sleep(1); OPT['adguard-mine'] = None; AB['since'] = time.time(); return 200, {'ok': True}
+    if op == 'adguard_drop_list':
+        if not OPT.get('adguard-mine'): return 400, {'error': 'adguard_not_managed'}
+        OPT['adguard-extra'] = None; return 200, {'ok': True}
     if op == 'adguard_login':
         if not OPT.get('adguard-mine'): return 400, {'error': 'adguard_not_managed'}
         return 200, {'ok': True, 'user': 'lookout', 'pass': 'mock-password-not-real', 'link': 'http://192.168.1.1:3000'}
@@ -1276,6 +1294,10 @@ class H(SimpleHTTPRequestHandler):
             doc = json.load(open(OPT['state'])) if OPT.get('state') else state()
             return self.j(200, doc | {'you': {'ip': '192.168.1.15', 'mac': '7e:29:99:fd:af:e5'}})
         if op == 'wifi': return self.j(200, wifi(op, {}))
+        if op == 'update':   # lib/lookout/update.lua view() of the last check (dev/mock_update.py)
+            if method != 'GET': return self.j(405, {'error': 'GET'})
+            if mock_update.down(): return self.j(503, {})   # lookout is restarting
+            return self.j(200, mock_update.view())
         if op == 'channels': return self.j(200, mock_channels.channels(dict(OPT, own_nets=own_nets())))   # dev/mock_channels.py
         if op == 'history':   # the router reading old days back from a libSQL destination (sync/admin.lua)
             f = q.get('from', [''])[0]

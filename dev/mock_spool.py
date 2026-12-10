@@ -56,7 +56,7 @@ def ap_name(v):   # actions.lua K.ap_name: nodes.check_name (spaces off the ends
     v = v.strip(' ') if isinstance(v, str) else None
     return (v, None) if v and text_ok(v, 48) and "'" not in v else (None, 'name')
 def ap_id(v): return (v.lower(), None) if isinstance(v, str) and re.fullmatch(r'[0-9A-Fa-f]{8}', v) else (None, 'id')
-FEATURES = {'per_device_domains': bool}
+FEATURES = {'per_device_domains': bool, 'update_check': bool}
 def features(v):
     if not isinstance(v, dict): return None, 'features'
     for k, x in v.items():
@@ -109,7 +109,7 @@ def feed_code(v):
 ACTIONS = {
     'block': {'mac': mac}, 'unblock': {'mac': mac}, 'rename': {'mac': mac, 'name?': name}, 'capture': {'mac': mac, 'ip?': ip4},
     'adblock': {'on': boolean}, 'adblock_update': {}, 'adblock_allow': {'domain': domain, 'allow?': boolean},
-    'geo_update': {}, 'adguard_install': {}, 'adguard_remove': {}, 'adguard_login': {},
+    'geo_update': {}, 'update_check': {}, 'update_install': {}, 'adguard_install': {}, 'adguard_remove': {}, 'adguard_login': {}, 'adguard_drop_list': {},
     'wifi_save': {'room': room, 'band?': band, 'sig?': num, 'link?': num, 'rt?': num, 'dev?': mac, 'only?': boolean, 'node?': ap_id},
     'wifi_del': {'room': room}, 'features': {'set': features},
     'sync_apply': {'sink': sink, 'token?': token, 'consents?': consents}, 'sync_remove': {'id': sinkid, 'forget_queue?': boolean},
