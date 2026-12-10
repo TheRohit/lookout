@@ -180,7 +180,7 @@ nd-r{transition:filter .15s}
 .su .lr > input{align-self:center}
 .su .lr .nm{display:grid; gap:var(--s1); min-width:0}
 .su .lr .nm b{font-weight:500; overflow-wrap:anywhere}
-.su .lr .nm b .tg{margin-left:6px}
+.su .lr .nm b:has(> .tg){display:flex; flex-wrap:wrap; align-items:center; gap:4px 6px}   /* a tag that wraps starts under the name */
 .su .lr .nm small{color:var(--t2); font-size:var(--fs-cap); line-height:18px; overflow-wrap:anywhere}
 .su .lr .rt{display:flex; gap:var(--s2); align-items:center; justify-content:flex-end; flex-wrap:wrap; min-width:0}
 .su .lr .rate{color:var(--t2); font-size:var(--fs-cap); white-space:nowrap; font-variant-numeric:tabular-nums}

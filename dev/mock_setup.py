@@ -409,7 +409,10 @@ class Setup:
         if sw and self.sc['topology'] != 'ap':
             ports = [{'id': 'switch0:1', 'sw': 'switch0', 'n': 1, 'vlan': 2}] + [{'id': f'switch0:{n}', 'sw': 'switch0', 'n': n, 'vlan': 1} for n in (2, 3, 4, 5)]
             wan = next((w for w in o['wan'] if w.get('primary')), o['wan'][0] if o['wan'] else {})
-            o['switch'] = {'device': wan.get('device') or 'eth0', 'shared': sw != 'stock', 'auto': 'switch0:1' if sw == 'shared' else None, 'ports': ports}
+            # the internet by DHCP on the switch's own device (eth0), or on its VLAN device (stock)
+            dev = 'eth0' if sw != 'stock' else 'eth0.2'
+            wan.update({'device': dev, 'phys': dev, 'proto': 'dhcp', 'kind': 'Ethernet, DHCP'})
+            o['switch'] = {'device': dev, 'shared': sw != 'stock', 'auto': 'switch0:1' if sw == 'shared' else None, 'ports': ports}
         return o
 
     def storage(self): return {'candidates': self.sc['storage']}
