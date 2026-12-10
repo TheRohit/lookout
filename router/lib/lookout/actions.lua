@@ -260,6 +260,13 @@ function M.new(ctx)
     return nil, "geo_failed"
   end
 
+  -- what "Update now" needs: the environment, and the last check (op=update in api.lua reads the same)
+  local function update_env()
+    local CONFIG = require "lookout.config"
+    local P = cfg.P or (type(cfg.profile) == "string" and CONFIG.profile(cfg.profile)) or nil
+    return require("lookout.remote.common").env({ sys = sys, cfg = cfg, base = BASE, run = RUN }),
+           { doc = sys.loadjson(RUN .. "/update.json", nil), finds = P and P.installer_finds, setup_done = CONFIG.setup_complete(cfg) }
+  end
   function H.update_check()
     local env = "LOOKOUT_BASE='" .. BASE .. "' "
     for _, k in ipairs({ "LOOKOUT_UPDATE_SITE", "LOOKOUT_UPDATE_RAW" }) do   -- (tests)
@@ -268,15 +275,16 @@ function M.new(ctx)
     local out = sys.run_for(env .. "lua '" .. BASE .. "/cli.lua' update check --json 2>/dev/null", M.UPDATE_S) or ""
     local ok, doc = pcall(json.parse, out)
     if not ok or type(doc) ~= "table" or not doc.v then return nil, "update_failed" end
+    -- the page takes this answer in place of op=update's, so it carries "install" too: without it
+    -- the dialog hid Update now until the page next read op=update
+    local ok2, inst = pcall(function() local E, o = update_env(); return require("lookout.update_install").view(E, o) end)
+    if ok2 then doc.install = inst end
     return doc
   end
 
   function H.update_install()
-    local UI, CONFIG = require "lookout.update_install", require "lookout.config"
-    local E = require("lookout.remote.common").env({ sys = sys, cfg = cfg, base = BASE, run = RUN })
-    local P = cfg.P or (type(cfg.profile) == "string" and CONFIG.profile(cfg.profile)) or nil
-    local id, why = UI.start(E, { doc = sys.loadjson(RUN .. "/update.json", nil), finds = P and P.installer_finds,
-      setup_done = CONFIG.setup_complete(cfg) })
+    local E, o = update_env()
+    local id, why = require("lookout.update_install").start(E, o)
     -- why: dev | no_update | setup | kind | running | spawn (the page words each)
     if not id then return nil, "update_" .. tostring(why) end
     return { ok = true, id = id }

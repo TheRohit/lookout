@@ -3,6 +3,12 @@
 All notable changes to lookout. Versions follow `packaging/VERSION`; the packages are
 `<version>-r<release>`.
 
+## 0.9.11: Update now after Check now
+
+- After Check now finds a newer version, the update dialog offers Update now straight away, as
+  Settings › Updates does. Before, it showed only the command to copy until the page was
+  reloaded.
+
 ## 0.9.10: AdGuard Home, with what it costs
 
 - Switching to AdGuard Home no longer adds the built-in blocker's list on top of AdGuard's own

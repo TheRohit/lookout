@@ -215,3 +215,22 @@ T.test("update_install: a job whose runner is gone shows as stopped, and the roo
   UI.finalize(E)
   T.eq(S:read("u6").error, "stopped")
 end)
+
+T.test("update_install: Check now answers with install too, so the dialog shows Update now at once", function()
+  local E = env("0.9.9")
+  sys.writef(E.run .. "/update.json", sys.json.stringify({ latest = "0.9.10", status = "ok" }))
+  local real = sys.run_for
+  local cmd
+  sys.run_for = function(c) cmd = c; return '{"v":1,"current":"0.9.9","latest":"0.9.10","newer":true,"status":"ok"}' end
+  local ok, err = pcall(function()
+    local H = require("lookout.actions").new({ cfg = {}, base = E.base, run = E.run })
+    local r = H.update_check()
+    T.match(cmd, "update check %-%-json")
+    T.eq(r.latest, "0.9.10"); T.eq(type(r.install), "table", "the answer carries install, as op=update's does")
+    T.eq(r.install.can, true)
+    sys.writef(E.run .. "/update.json", sys.json.stringify({ latest = "0.9.9", status = "ok" }))
+    T.eq(H.update_check().install.can, false, "nothing newer: no Update now")
+  end)
+  sys.run_for = real
+  if not ok then error(err, 0) end
+end)
