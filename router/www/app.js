@@ -1018,7 +1018,8 @@ function drawDetail() {
         ${cap && left <= 0 ? `<a class="btn" data-dl href="api/x?op=pcap&mac=${encodeURIComponent(d.mac)}" download="${d.mac.replace(/:/g, '')}.pcap">Download capture</a>` : ''}
         <button class="btn" data-act="rename">Rename</button>
         <span class="grow"></span>
-        ${canBlock || d.blocked ? `<button class="btn ${d.blocked ? '' : 'dng'}" data-act="${d.blocked ? 'unblock' : 'block'}">${d.blocked ? 'Unblock' : 'Block internet'}</button>`
+        ${d.relayed && !d.blocked ? `<button class="btn" aria-disabled="true" data-tip="It reaches the router through a Wi-Fi repeater that relays, which sends its traffic under the repeater's own address. Block it on the repeater instead.">Block internet</button>`
+          : canBlock || d.blocked ? `<button class="btn ${d.blocked ? '' : 'dng'}" data-act="${d.blocked ? 'unblock' : 'block'}">${d.blocked ? 'Unblock' : 'Block internet'}</button>`
           : apOff('block') ? ''
           : `<button class="btn" aria-disabled="true" data-tip="${esc(D.why('block'))}">Block internet</button>`}
       </div>

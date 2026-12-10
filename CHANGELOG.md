@@ -3,6 +3,19 @@
 All notable changes to lookout. Versions follow `packaging/VERSION`; the packages are
 `<version>-r<release>`.
 
+## 1.0.1: repeaters
+
+- Devices behind a Wi-Fi repeater that relays (OpenWrt's relay bridge) now show one by one.
+  The repeater answers for all of them with its own hardware address, so they showed as one
+  device, or not at all once the repeater was added as an access point. The router's own DHCP
+  leases give each one back its real address. A device there with a fixed address still shows
+  as the repeater.
+- An access point that is a relaying repeater is read at the address you set it up at. It could
+  be asked at the address of a device behind it and read as not answering.
+- An access point added by its address before the router had met it can be set up at once: the
+  router asks that address first. When nothing answers there, it says so instead of asking you
+  to type the address you already typed.
+
 ## 1.0.0: access points with a page of their own
 
 Access points get a page of their own. One can run lookout itself and share its devices,

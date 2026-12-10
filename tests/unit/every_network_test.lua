@@ -375,3 +375,55 @@ T.test("the vendor firmware: no network marked listed, no segment on offline dev
   for _, g in ipairs(s.lan.segments) do T.eq(g.listed, nil, g.id) end
   for _, o in ipairs(s.offline) do T.eq(o.segment, nil, o.mac) end
 end)
+
+------------------------------------------------------------------ a repeater that relays (lans.unrelay)
+-- Seen on the bench Archer (relayd, 2026-12-11): the router's neighbour table held the repeater's
+-- client MAC for the repeater, a laptop and a phone behind it; the router's leases held theirs.
+local RPT, LAPTOP, PHONE, TV = "62:32:b1:70:93:88", "ea:9b:2f:51:92:15", "6a:60:a2:18:e0:1d", "38:9b:73:a8:47:7d"
+local function nb(ip, mac, state, ifname) return { ip = ip, mac = mac, family = 4, ifname = ifname or "br-lan", state = state or "reachable" } end
+
+T.test("lans.unrelay: each device behind a relaying repeater gets its own MAC back from this router's lease", function()
+  local neigh = { nb("192.168.10.250", RPT, "stale"), nb("192.168.10.149", RPT), nb("192.168.10.212", RPT), nb("192.168.10.228", TV),
+                  nb("192.168.10.226", RPT, "stale") }
+  local lease4 = { [PHONE] = "192.168.10.149", [LAPTOP:upper()] = "192.168.10.212", [TV] = "192.168.10.228", [RPT] = "192.168.10.226" }
+  local out = LANS.unrelay(neigh, lease4)
+  T.eq(#out, 5)
+  T.eq(out[1], neigh[1], "the repeater's own static address: no lease, kept")
+  T.same(out[2], { ip = "192.168.10.149", mac = PHONE, ifname = "br-lan", state = "reachable", relay = RPT })
+  T.eq(out[3].mac, LAPTOP, "the lease's MAC, lower case"); T.eq(out[3].relay, RPT)
+  T.eq(out[4], neigh[4], "a device met directly is untouched")
+  T.eq(out[5], neigh[5], "the repeater's own lease: its own MAC")
+  T.eq(neigh[2].mac, RPT, "the probe's entries are not changed in place")
+end)
+
+T.test("lans.unrelay: nothing changes without a MAC that holds several addresses, or without a lease that says otherwise", function()
+  local plain = { nb("10.0.0.2", "02:00:00:00:00:02"), nb("10.0.0.3", "02:00:00:00:00:03") }
+  T.eq(LANS.unrelay(plain, { ["02:00:00:00:00:09"] = "10.0.0.2" }), plain, "one address a MAC: the same list back")
+  T.eq(LANS.unrelay(plain, nil), plain, "no leases (an access point)")
+  T.eq(LANS.unrelay(nil, {}), nil)
+  -- a lease that names a device this router meets directly (it moved): never renamed by the lease
+  local moved = { nb("10.0.0.5", RPT), nb("10.0.0.6", RPT), nb("10.0.0.7", PHONE) }
+  local out = LANS.unrelay(moved, { [PHONE] = "10.0.0.5" })
+  T.eq(out[1].mac, RPT); T.eq(out[1].relay, nil)
+  -- incomplete and failed entries count for nothing
+  local gone = { nb("10.0.0.5", RPT), nb("10.0.0.6", RPT, "failed"), nb("10.0.0.8", RPT, "incomplete") }
+  T.eq(LANS.unrelay(gone, { [PHONE] = "10.0.0.5" }), gone, "one confirmed address: not a relay")
+  -- the same MAC on two networks is two interfaces, not a relay
+  local two = { nb("10.0.0.5", RPT), nb("10.0.5.5", RPT, nil, "br-guest") }
+  T.eq(LANS.unrelay(two, { [PHONE] = "10.0.0.5" }), two)
+end)
+
+T.test("lans.unrelay: a MAC found relaying once still renames its one device left (relays), and a stale entry is not 'its own'", function()
+  local relays = {}
+  local lease4 = { [PHONE] = "192.168.10.149", [LAPTOP] = "192.168.10.212" }
+  LANS.unrelay({ nb("192.168.10.250", RPT), nb("192.168.10.149", RPT) }, lease4, relays)
+  T.same(relays, { [RPT] = true }, "remembered")
+  -- after a reboot of the router only the laptop's entry is left under the repeater's MAC
+  local out = LANS.unrelay({ nb("192.168.10.212", RPT), nb("192.168.10.228", TV) }, lease4, relays)
+  T.eq(out[1].mac, LAPTOP); T.eq(out[1].relay, RPT); T.eq(out[2].mac, TV)
+  T.eq(LANS.unrelay({ nb("192.168.10.212", RPT) }, lease4, {})[1].mac, RPT, "never seen relaying: one address is one device")
+  -- the phone's old entry at an address leased to someone else since does not make it "met directly"
+  out = LANS.unrelay({ nb("192.168.10.250", RPT), nb("192.168.10.149", RPT), nb("192.168.10.60", PHONE, "stale") },
+                     { [PHONE] = "192.168.10.149", [TV] = "192.168.10.60" })
+  T.eq(out[2].mac, PHONE, "renamed")
+end)

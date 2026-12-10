@@ -286,6 +286,9 @@ local function other_devices(L, x, perdom, MD)
       end
     end
     d.app_bytes = dev_app_bytes(L, mac)
+    -- behind a repeater that relays (lans.unrelay): its packets reach this router with the
+    -- repeater's MAC, so a block by its own MAC would not hold
+    if L.relayof and L.relayof[mac] then d.relayed = true end
     out[#out + 1] = d
   end
   return out

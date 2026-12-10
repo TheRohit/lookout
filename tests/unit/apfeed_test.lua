@@ -831,7 +831,7 @@ local function site(conf, o)
   local tmp = T.tmpdir()
   T.writef(tmp .. "/lookout.conf", conf or "config lookout 'main'\n\toption profile 'generic'\n")
   local H = require("lookout.actions").new({ cfg = { base = tmp, data_dir = tmp, run_dir = tmp, lan_ip = "10.0.0.1", lan_mask = "24", topology = o.topology },
-    base = tmp, data = tmp, run = tmp, pass_dir = tmp .. "/pass", ssh = o.ssh or false })
+    base = tmp, data = tmp, run = tmp, pass_dir = tmp .. "/pass", ssh = o.ssh or false, arp = o.arp or "", ping = o.ping or function() end })
   return H, tmp
 end
 local UPSTAIRS = "config lookout 'main'\n\nconfig ap 'ap_0a0b0c0d'\n\toption id '0a0b0c0d'\n\toption name 'Upstairs'\n\toption mac '02:00:5e:00:00:0a'\n\toption address '10.0.0.2'\n\toption source 'none'\n"
@@ -870,11 +870,35 @@ T.test("ap actions (Round C): setup writes a password only root reads and answer
   T.eq(A.credentials(pass:sub(1, 32)).password, pass:sub(1, 32)); T.ok(A.credentials("nothex").password ~= "nothex")
   T.same({ H.ap_setup({ id = "ffffffff" }) }, { nil, "gone" })
   local H2, tmp2 = site("config lookout 'main'\n\nconfig ap 'ap_0a0b0c0d'\n\toption id '0a0b0c0d'\n\toption name 'By address'\n\toption address '10.0.0.2'\n")
-  T.same({ H2.ap_setup({ id = ID }) }, { nil, "mac" }, "not before its MAC is known")
+  T.same({ H2.ap_setup({ id = ID }) }, { nil, "noanswer" }, "no MAC known, and nothing answers at its address")
   local H3, tmp3 = site(UPSTAIRS, { topology = "ap" })
   local r3, why = H3.ap_setup({ id = ID })
   T.eq(r3, nil); T.match(why, "access point")
   os.execute("rm -rf " .. tmp .. " " .. tmp2 .. " " .. tmp3)
+end)
+
+T.test("ap actions: one added by its address gets its MAC at setup (one ping, then the neighbour table), saved with it", function()
+  local BYADDR = "config lookout 'main'\n\nconfig ap 'ap_0a0b0c0d'\n\toption id '0a0b0c0d'\n\toption name 'By address'\n\toption address '10.0.0.2'\n"
+  local arp, pinged = "IP address       HW type     Flags       HW address            Mask     Device\n", {}
+  local H, tmp = site(BYADDR, { arp = function() return arp end,
+    ping = function(ip) pinged[#pinged + 1] = ip; arp = arp .. ip .. "         0x1         0x2         02:00:5E:00:00:0A     *        br-lan\n" end })
+  local r = H.ap_setup({ id = ID })
+  T.ok(r and r.ok, "set up"); T.same(pinged, { "10.0.0.2" }, "asked once, at the address typed")
+  T.match(T.readf(tmp .. "/lookout.conf"), "\toption mac '02:00:5e:00:00:0a'\n"); T.eq(T.readf(tmp .. "/reload"), "1", "the collector reads it again")
+  T.ok(H.ap_setup({ id = ID }).ok); T.eq(#pinged, 1, "known now: not asked again")
+  os.execute("rm -rf " .. tmp)
+  -- the MAC found is another access point's, or blocked
+  local TWO = BYADDR .. "\nconfig ap 'ap_0b0b0b0b'\n\toption id '0b0b0b0b'\n\toption name 'Other'\n\toption mac '02:00:5e:00:00:0a'\n"
+  local H2, tmp2 = site(TWO, { arp = "10.0.0.2 0x1 0x2 02:00:5e:00:00:0a * br-lan\n" })
+  T.same({ H2.ap_setup({ id = ID }) }, { nil, "exists" }); T.eq(T.readf(tmp2 .. "/lookout.conf"), TWO, "nothing written")
+  local H3, tmp3 = site(BYADDR, { arp = "10.0.0.2 0x1 0x2 02:00:5e:00:00:0a * br-lan\n" })
+  T.writef(tmp3 .. "/blocked.json", '{"02:00:5e:00:00:0a":true}')
+  T.same({ H3.ap_setup({ id = ID }) }, { nil, "blocked" })
+  -- check and pair find it the same way
+  local H4, tmp4 = site(BYADDR, { arp = "" })
+  os.execute("mkdir -p " .. tmp4 .. "/pass"); T.writef(tmp4 .. "/pass/ap-" .. ID .. ".pass", ("a"):rep(32) .. "\n")
+  T.same({ H4.ap_check({ id = ID }) }, { nil, "noanswer" }); T.same({ H4.ap_pair({ id = ID }) }, { nil, "noanswer" })
+  os.execute("rm -rf " .. tmp2 .. " " .. tmp3 .. " " .. tmp4)
 end)
 
 T.test("ap actions (Round C): setup looks the access point up again under the lock before it writes a password", function()

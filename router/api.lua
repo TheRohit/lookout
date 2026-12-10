@@ -61,9 +61,25 @@ local function res(status, json, o)
   return o
 end
 -- MAC of a LAN address from the neighbour table
+-- (a repeater that relays answers for the devices behind it with its own MAC, lans.unrelay: when
+-- that MAC holds another address too, this router's DHCP lease says whose this one is)
 local function mac_of(ip)
   local arp = readf("/proc/net/arp") or ""
-  return arp:match("\n" .. ip:gsub("%.", "%%.") .. "%s+%S+%s+%S+%s+(%x%x:%x%x:%x%x:%x%x:%x%x:%x%x)")
+  local m = arp:match("\n" .. ip:gsub("%.", "%%.") .. "%s+%S+%s+%S+%s+(%x%x:%x%x:%x%x:%x%x:%x%x:%x%x)")
+  if not m then return nil end
+  m = m:lower()
+  local neigh, n = {}, 0
+  for a, fl, mac, dev in arp:gmatch("\n(%d+%.%d+%.%d+%.%d+)%s+%S+%s+(%S+)%s+(%x%x:%x%x:%x%x:%x%x:%x%x:%x%x)%s+%S+%s+(%S+)") do
+    mac = mac:lower()
+    if mac == m then n = n + 1 end
+    neigh[#neigh + 1] = { ip = a, mac = mac, ifname = dev, state = (tonumber(fl) or 0) % 4 >= 2 and "reachable" or "incomplete" }
+  end
+  if n < 2 then return m end
+  local HL = require "lookout.probes.hosts_leases"
+  local lease4 = {}
+  for _, h in ipairs(HL.parse_dnsmasq(readf(HL.DEFAULT) or "")) do if h.mac and h.family == 4 then lease4[h.mac:lower()] = h.ip end end
+  for _, e in ipairs(require("lookout.lans").unrelay(neigh, lease4)) do if e.ip == ip and e.state ~= "incomplete" then return e.mac end end
+  return m
 end
 local function validmac(m) return m and m:match("^%x%x:%x%x:%x%x:%x%x:%x%x:%x%x$") and m:lower() end
 local function you(req) return (req.remote_addr or ""):match("^%d+%.%d+%.%d+%.%d+$") end

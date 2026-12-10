@@ -26,6 +26,24 @@
 --   key(L, mac) -> key | nil    what the per-device tables (connections, lookups, rates) are keyed
 --                               by: the IPv4 address, else the MAC of a device seen only over IPv6
 --   mac(L, key) -> mac | nil    the other way round
+--   unrelay(neigh, lease4, relays?) -> neigh   the devices behind a repeater that relays (relayd, OpenWrt's
+--                               "relay bridge"): it answers ARP for every device behind it with
+--                               its own MAC, so the neighbour table holds that one MAC for several
+--                               IPv4 addresses, and they would read as one device (and, when the
+--                               repeater is a named access point, vanish with it). DHCP passes
+--                               through it untouched, so this router's own lease for such an
+--                               address names the device's real MAC. An entry is given that MAC
+--                               when its MAC holds two or more addresses on its interface, the
+--                               lease for its address names another MAC, and that MAC has no
+--                               neighbour entry of its own (a device met directly is never
+--                               renamed by a lease). The entry is a copy with relay = the MAC it
+--                               was read with. neigh: hosts probe neighbours (ip, mac, ifname,
+--                               state); lease4: mac -> IPv4 address (lookoutd's L.lease4). relays
+--                               (lookoutd's L.relays, filled in here): the MACs found relaying
+--                               once, which count as relays from then on (one device left behind
+--                               a repeater whose own entry has gone is still renamed). "Its own
+--                               entry" is one at an address no lease gives to another MAC. The
+--                               list itself comes back when nothing is relayed.
 local M = { MAX_NETS = 16, PER_NET = 512, V6ONLY = 256 }
 
 local function n4(ip)
@@ -100,6 +118,42 @@ function M.key(L, mac)
   if ip then return ip end
   if L.v6only and L.v6only[mac] then return mac end
   return nil
+end
+
+local function counted(n)
+  return type(n) == "table" and type(n.mac) == "string" and type(n.ip) == "string" and n.state ~= "incomplete" and n.state ~= "failed"
+end
+function M.unrelay(neigh, lease4, relays)
+  if type(neigh) ~= "table" or type(lease4) ~= "table" then return neigh end
+  local per, many = {}, false
+  for _, n in ipairs(neigh) do
+    if counted(n) then
+      local k = tostring(n.ifname) .. " " .. n.mac
+      per[k] = (per[k] or 0) + 1
+      if per[k] > 1 or (relays and relays[n.mac]) then many = true end
+    end
+  end
+  if not many then return neigh end
+  local owner = {}
+  for mac, ip in pairs(lease4) do if type(mac) == "string" and type(ip) == "string" then owner[ip] = mac:lower() end end
+  -- met directly: an entry of its own that no lease contradicts (a stale one at an address
+  -- leased to another device since does not count)
+  local direct = {}
+  for _, n in ipairs(neigh) do
+    if counted(n) and (owner[n.ip] == nil or owner[n.ip] == n.mac) then direct[n.mac] = true end
+  end
+  local out = {}
+  for i, n in ipairs(neigh) do
+    local relay = counted(n) and (per[tostring(n.ifname) .. " " .. n.mac] > 1 or (relays and relays[n.mac]))
+    local real = relay and owner[n.ip] or nil
+    if real and real ~= n.mac and not direct[real] then
+      out[i] = { ip = n.ip, mac = real, ifname = n.ifname, state = n.state, relay = n.mac }
+      if relays then relays[n.mac] = true end
+    else
+      out[i] = n
+    end
+  end
+  return out
 end
 
 function M.mac(L, key)

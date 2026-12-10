@@ -458,7 +458,9 @@ access points the owner named in Settings › Access points (`config ap` section
   access point over SSH (it adds the sign-in with the password's hash and an ACL that reads the
   Wi-Fi device list only). The hash takes seconds: the request is queued (`queued`, then
   `op=result`) and runs in its own process; the settings do not change. Refusals: `id`, `gone`,
-  `mac` (no MAC known yet). `op=ap_probe { addr }` -> `{ ok, runs }`: what the box at a home network
+  `mac` (no MAC and no address), `noanswer` (one added by its address with no MAC known yet: the
+  router pings that address once and reads its neighbour table, and nothing answered; a MAC found
+  is saved with it), `exists` (that MAC is another access point's), `blocked` (that MAC is blocked). `op=ap_probe { addr }` -> `{ ok, runs }`: what the box at a home network
   address runs, before Add offers a way to connect it (queued like `ap_setup`: a few seconds of
   network at most). `runs`: `openwrt` (its JSON-RPC answers, so its device list can be read),
   `luci` (OpenWrt without the device list over the web), `https` (its web page is HTTPS only),
@@ -466,7 +468,7 @@ access points the owner named in Settings › Access points (`config ap` section
   redirect is followed. Refusals: `ip`, `addr`, `self`. `op=ap_check { id }` -> `{ ok, id, asked }`: sets `source 'ubus'`
   (with `user`, `port`; with the private link set up, `transport 'ssh'` and port 22, and the
   password file goes) and asks at once; the outcome is in once the node's `checked` >= `asked`
-  (a poll already out when Check was pressed does not count), then its `state`. Refusals: `setup` (no sign-in made yet), `gone`, `mac`. `op=ap_unlink { id }`
+  (a poll already out when Check was pressed does not count), then its `state`. Refusals: `setup` (no sign-in made yet), `gone`, `mac`, `noanswer`. `op=ap_unlink { id }`
   -> `{ ok, id, removal }`: back to a ping; its password and last answer go; `removal` is the
   line that takes the sign-in off the access point. `op=ap_remove` hands that line back too
   (`removal`) when it had a sign-in.
@@ -480,7 +482,7 @@ access points the owner named in Settings › Access points (`config ap` section
   there over SSH (`sh -e <<'EOF'` ... `EOF`, no line over 200 characters; it stops at the first
   step that fails): it checks for OpenWrt, installs lookout when it is missing or too old to pair
   (free space first; this router's release when known) and runs `lookout feeder <code>`. Cheap:
-  not queued. Refusals: `id`, `gone`, `mac`, `cannot_host` (its last known storage or system
+  not queued. Refusals: `id`, `gone`, `mac`, `noanswer`, `cannot_host` (its last known storage or system
   cannot hold lookout).
   `op=ap_check { id, via?, port? }`: `via` `"ubus"` | `"lookout"` sets `source 'ubus'` or
   `'lookout'` (port 80 or 8080 unless `port` is given; refusals `via`, `port`). `op=ap_unlink` and
@@ -531,6 +533,7 @@ channel is, 0-100, when the access point reports it), `bss[]` without `segment`.
 | `segment` | string | `lan.segments[].id`: the network its Wi-Fi name belongs to, or the one this box's own address is on (on a router with stock firmware, the network the router saw it on: guest, IoT and VLAN networks as well as the main LAN); null for a cabled device with no address whose network cannot be told (a VLAN that is none of the listed networks, or several networks on one bridge and a table that gives no VLAN). | new |
 | `first_seen` | int | | `first` |
 | `blocked` | bool | Internet blocked by lookout. | `blocked` |
+| `relayed` | true | Behind a Wi-Fi repeater that relays (relayd): its address here came from this router's DHCP lease, since the repeater answers for it with its own MAC. Its traffic reaches the router with the repeater's MAC, so lookout cannot block it (the page says so). Absent otherwise. | new |
 | `link` | object | `type` `"wifi"` \| `"wired"` \| `"unknown"`. Wi-Fi: `radio, ifname, ssid, band, channel, signal_dbm, tx_rate_bps, rx_rate_bps, retry_pct, inactive_ms, connected_s, standard`. A device on another access point (one that shares its devices) adds `node` (its `nodes[].id`; absent: on this box), `age_s` (how old that access point's answer is) and, while that access point does not answer or no longer lets lookout read it, `held: true` with no signal, rates or retries (the page says "link unknown"; kept up to 30 min while the device still has an address here). Wired (phase 5): `port, speed_mbps`. | `band, channel, ssid, sig, link_tx, link_rx (Mbps), retry, inactive, conn` |
 | `down_bps`, `up_bps` | int | Current rate. | `down`, `up` (Mbps) |
 | `rate_src` | string | `station` \| `ap` \| `port` \| `flows` \| `nlbwmon`; absent: no rate. A device on another access point: `ap` (that access point's byte counters, the average between its last two answers: 10 s apart while the dashboard is open, 60 s otherwise; none right after a join, a move, a band change, a reconnect or a restart of the access point, and none once the answer is 2.5 poll windows old), else `flows` or `nlbwmon` (this router's counters). Never `ap` while `link.held`. | new |
@@ -1098,3 +1101,4 @@ cut to two entries and number series to four, keys reordered for reading, `you` 
 | 2 | Speeds on access points (2026-12-09) | Value added, no version change: `devices[].rate_src` `ap` (a device on an access point that shares its devices, from that access point's byte counters). API unchanged. |
 | 2 | Boxes plugged into boxes (2026-12-10) | Field added, no version change: `nodes[].parent` (`node`, `port`). A box that did not find the way to the main router lists no MACs on its ports. API unchanged. |
 | 2 | Private link to access points (2026-12-10) | Fields added, no version change: `nodes[].transport` (`ssh`, `http`), `nodes[].ssh` on `self`, states `wrong_key` and `no_ssh`; `nodes[].ports` also for `source: "ubus"` over the private link. API: `op=ap_setup` takes `renew` and answers `transport` (no `user` over SSH); `op=ap_pair` answers `transport`. |
+| 2 | Repeaters that relay (2026-12-11) | Field added, no version change: `devices[].relayed`. A device behind a repeater that relays (relayd) is listed by its own MAC, from this router's DHCP lease, instead of the repeater's. API: `op=ap_setup`, `op=ap_check` and `op=ap_pair` find the MAC of one added by its address (one ping) and refuse `noanswer` when nothing answers there. |

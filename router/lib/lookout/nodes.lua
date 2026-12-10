@@ -329,11 +329,23 @@ end
 
 -- where a target is now: ip, how it was found ("neigh", "lease", "last", "set") | nil. With a MAC:
 -- that MAC's address, and an address another MAC holds now is not it; without: the address.
+-- ctx = { mac2ip, ip2mac, leases (mac -> ip, from lease_map), lease4 (lookoutd's L.lease4) }
 function M.where(ap, a, ctx)
   local mac2ip, ip2mac = ctx.mac2ip or {}, ctx.ip2mac or {}
   local function free(ip) local m = ip and ip2mac[ip]; return ip and (not m or m == ap.mac) end
   if ap.mac then
     local ip = mac2ip[ap.mac]
+    -- (a repeater that relays holds several addresses under its one MAC, and mac2ip keeps only
+    -- one of them: the address it was set up at, else the last one it answered on, while the
+    -- MAC still holds it. An old address left in the table fails its ping and leaves it.)
+    if ip and ip ~= ap.address then
+      for _, x in ipairs({ ap.address or false, a and a.ip or false }) do
+        if x and ip2mac[x] == ap.mac and M.addr_ok(x) then ip = x; break end
+      end
+    end
+    -- (and one that this router leased to another device is that device's, still under the
+    -- repeater's MAC: its only entry left after a reboot, say)
+    if ip then for m, x in pairs(ctx.lease4 or {}) do if x == ip and m ~= ap.mac then ip = nil; break end end end
     if ip and M.addr_ok(ip) then return ip, "neigh" end
     ip = ctx.leases and ctx.leases[ap.mac]
     if ip and free(ip) then return ip, "lease" end
@@ -456,7 +468,7 @@ function M.tick(t, live, lookouts)
   for _, x in ipairs(list) do tk[x.key] = true end
   for key in pairs(st.aps) do if key:match("^lk:") and not tk[key] then st.aps[key] = nil end end
   if #list > 0 then
-    local ctx = { mac2ip = LL.mac2ip, ip2mac = ip2mac }
+    local ctx = { mac2ip = LL.mac2ip, ip2mac = ip2mac, lease4 = LL.lease4 }
     local need_leases = false
     for _, x in ipairs(list) do if x.mac and not (LL.mac2ip or {})[x.mac] then need_leases = true end end
     if need_leases and (not st.leases_m or now - st.leases_m >= 30) then st.leases, st.leases_m = lease_map(), now end
