@@ -174,7 +174,18 @@ function M.run(ctx)
   add(wan_ok and check("wan.detect", "internet", "ok", nil, cfg.src and cfg.src.wan, cfg.wan)
       or check("wan.detect", "internet", "unavailable", ap and "ap_mode" or "no_wan", nil, gw and ("the router at " .. gw) or "another router"))
   local hws = wan_ok and probes.net.hw_status and safe(probes.net.hw_status, probes.net) or nil
-  if wan_ok and counters[cfg.wan] and hws and hws.offload and not hws.ethtool then
+  -- the internet on the switch's own Ethernet device, next to the local network's VLAN: that
+  -- device counts both sides, the switch port does not (probes/net_ubus sw_bytes)
+  local sws = wan_ok and probes.net.sw_status and safe(probes.net.sw_status, probes.net, cfg.wan, counters, cfg.wan_port) or nil
+  if wan_ok and cfg.wan_port_bad then
+    add(check("wan.counters", "internet", "degraded", "port_invalid", nil, cfg.wan_port_bad))
+  elseif sws and sws.port and sws.ok then
+    add(check("wan.counters", "internet", "ok", "switch_port", "swconfig", sws.port))
+  elseif sws and sws.port and sws.how == "config" then
+    add(check("wan.counters", "internet", "degraded", "port_unreadable", nil, sws.port))
+  elseif sws and sws.shared then
+    add(check("wan.counters", "internet", "degraded", "shared_device", nil, cfg.wan))
+  elseif wan_ok and counters[cfg.wan] and hws and hws.offload and not hws.ethtool then
     add(check("wan.counters", "internet", "degraded", "offload_no_ethtool", nil, pkg("ethtool")))
   elseif wan_ok and counters[cfg.wan] then add(check("wan.counters", "internet", "ok", nil, probes.net.SRC, cfg.wan))
   else add(check("wan.counters", "internet", "unavailable", ap and "ap_mode" or wan_ok and "not_counted" or "no_wan", nil, cfg.wan)) end

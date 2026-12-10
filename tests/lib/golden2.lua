@@ -41,10 +41,11 @@ function M.split(snap, r)
 end
 
 -- the doctor report for a fixture (tests/harness/doctor.lua in replay), temp dirs untemped
-function M.doctor(fixture, env)
+function M.doctor(fixture, env, conf)
   local tmp = T.tmpdir()
   local r = { base = tmp .. "/base", run = tmp .. "/run" }
   os.execute("mkdir -p " .. r.base .. "/data " .. r.run)
+  if conf then T.writef(r.base .. "/lookout.conf", conf) end
   os.execute("cp -R '" .. fixture .. "'/data/. " .. r.base .. "/data/ 2>/dev/null; cp -R '" .. fixture .. "'/run/. " .. r.run .. "/ 2>/dev/null")
   local e = { "LOOKOUT_REPLAY='" .. fixture .. "'", "LOOKOUT_BASE=" .. r.base, "LOOKOUT_RUN=" .. r.run, "TZ=IST-5:30" }
   for k, v in pairs(env or {}) do e[#e + 1] = k .. "='" .. v .. "'" end

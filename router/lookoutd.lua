@@ -575,6 +575,17 @@ local function step()
     local ok, hw = pcall(NP.hw_bytes, NP, L.wan_phys)
     if ok and hw then wan = { rx = hw.rx, tx = hw.tx, src = "hw:" .. L.wan_phys } end
   end
+  -- the internet on the switch's own Ethernet device, next to the local network's VLAN (WAN =
+  -- eth0, LAN = eth0.1): that device counts both sides, so download and upload come out equal.
+  -- The switch port's counters do not (received at the port = from the modem = down). The port
+  -- is named (wan_port) or found from the switch settings (probes/net_ubus sw_bytes)
+  if not AP and NP.sw_bytes then
+    local ok, sw, id = pcall(NP.sw_bytes, NP, WAN, nd, cfg.wan_port)
+    if ok and sw then wan = { rx = sw.rx, tx = sw.tx, src = "sw:" .. sw.port }
+    -- the port gave nothing this time: no difference now and all of it at the next answer,
+    -- never the shared interface's figures in between
+    elseif ok and id and prev.wan and prev.wan.src == "sw:" .. id then wan = prev.wan end
+  end
   local wl = 0; for _, i in ipairs(cfg.wifi or {}) do wl = wl + (nd[i] and nd[i].tx_bytes or 0) end
   if AP then
     -- the uplink port: received = from the main router = down. Without a known port, the Wi-Fi
