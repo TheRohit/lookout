@@ -36,13 +36,19 @@ local M = {
   PKG = "adguardhome", USER = "lookout", URL = "http://127.0.0.1:3000", WEB_PORT = 3000, DNSMASQ_PORT = 54,
   -- the package's settings file (UCI adguardhome.config.config_file says which: 25.12 and 24.10 differ)
   YAMLS = { "/etc/adguardhome/adguardhome.yaml", "/etc/adguardhome.yaml" }, WORK = "/var/lib/adguardhome",
-  MIN_RAM_KB = 230000,           -- a "256 MB" router; AdGuard Home with its lists takes 50 to 80 MB
+  MIN_RAM_KB = 230000,           -- a "256 MB" router
+  -- AdGuard Home with its own list (about 200,000 rules) takes about 80 MB, and more for a moment
+  -- while it refreshes the list: it is offered while 120 MB is free
+  -- (about 200,000 rules: AdGuard DNS filter, 202,849 on 2026-12-10)
+  USE_KB = 80 * 1024, FREE_KB = 120 * 1024,
   SPARE_BYTES = 8 * 1048576,     -- flash left over after the install
   EST_DOWNLOAD = 12 * 1048576, EST_INSTALLED = 34 * 1048576,   -- when the feed cannot say (OpenWrt 25.12, aarch64)
   INSTALL_S = 240, WAIT_S = 20, LOOKUP_S = 4,
   OPT6 = "6,0.0.0.0",            -- DHCP option 6: "this server" (dnsmasq puts in its own address)
-  -- the lists: AdGuard's own DNS filter (on by default) and the list the built-in blocker used
-  LISTS = { { name = "StevenBlack Unified", url = "https://raw.githubusercontent.com/StevenBlack/hosts/master/hosts" } },
+  -- AdGuard blocks with its own DNS filter (on by default). The built-in blocker's list is not added
+  -- on top: it mostly repeats that filter and costs about 50 MB of memory. Before 0.9.9 it was; the
+  -- card offers to take it off (drop_extra).
+  EXTRA = { name = "StevenBlack Unified", url = "https://raw.githubusercontent.com/StevenBlack/hosts/master/hosts" },
 }
 
 local function sh(c) return sys.run(c .. " 2>/dev/null") or "" end
@@ -145,8 +151,10 @@ function M.offer(cfg, o)
   if M.listening(M.WEB_PORT, { sys.readf("/proc/net/tcp"), sys.readf("/proc/net/tcp6") }) and not pl:installed(M.PKG) then
     return { ok = false, why = "port_3000" }
   end
-  local mem = tonumber((sys.readf("/proc/meminfo") or ""):match("MemTotal:%s*(%d+)") or "")
+  local mi = sys.readf("/proc/meminfo") or ""
+  local mem = tonumber(mi:match("MemTotal:%s*(%d+)") or "")
   if mem and mem < M.MIN_RAM_KB then return { ok = false, why = "ram" } end
+  local avail = tonumber(mi:match("MemAvailable:%s*(%d+)") or "")
   local r = { ok = true, download_bytes = M.EST_DOWNLOAD, installed_bytes = M.EST_INSTALLED, estimated = true }
   if o.probe_sizes then
     local d = pl:dry_run(M.PKG)
@@ -157,6 +165,8 @@ function M.offer(cfg, o)
   local fs = sys.statvfs(sys.exists("/overlay") and "/overlay" or "/")
   r.free_bytes = fs and fs.free or nil
   if fs and fs.free < r.installed_bytes + M.SPARE_BYTES then r.ok = false; r.why = "flash" end
+  r.mem_bytes, r.mem_free_bytes, r.mem_need_bytes = M.USE_KB * 1024, avail and avail * 1024 or nil, M.FREE_KB * 1024
+  if r.ok and avail and avail < M.FREE_KB then r.ok = false; r.why = "memory" end
   return r
 end
 
@@ -352,7 +362,6 @@ function M.install(ctx)
   -- the query log stays a day (it is in memory)
   api(acfg, "PUT", "/control/querylog/config/update", { enabled = true, interval = 86400000, anonymize_client_ip = false, ignored = {} })
   if st.fresh_yaml then
-    for _, l in ipairs(M.LISTS) do api(acfg, "POST", "/control/filtering/add_url", { name = l.name, url = l.url, whitelist = false }, 60) end
     -- the domains allowed in the built-in blocker stay allowed
     local rules = {}
     for d in (sys.readf((ctx.data or cfg.data_dir or "") .. "/adblock.allow") or ""):gmatch("[^\n]+") do
@@ -383,6 +392,12 @@ function M.remove(ctx)
   local inst = dnsmasq_secs()
   local back = M.dhcp_back(uci_list("lookout.adblock.adguard_opt6"), sh("uci -q get lookout.adblock.adguard_dnslog"):match("^%s*(.-)%s*$"),
                            inst[1] and ("dhcp." .. inst[1]) or nil)
+  -- the domains allowed in AdGuard Home (here or on its own page) stay allowed in the built-in list
+  local f, data = A.get(cfg, "/control/filtering/status"), ctx.data or cfg.data_dir
+  if f and type(f.user_rules) == "table" and data then
+    local allow = A.filtering(f).allow
+    sys.writef(data .. "/adblock.allow", table.concat(allow, "\n") .. (#allow > 0 and "\n" or ""))
+  end
   svc("stop")
   wait_for(port53_free, 5)
   sys.exec(table.concat(back, "; "))
@@ -401,6 +416,19 @@ function M.remove(ctx)
   -- the built-in list back on
   builtin(ctx, "on")
   restart_lookout(cfg)
+  return { ok = true }
+end
+
+-- take off the list lookout added before 0.9.9 (EXTRA), from an AdGuard Home lookout installed
+function M.drop_extra(cfg)
+  cfg = cfg or {}
+  if cfg.adguard_managed ~= true then return nil, "not_managed" end
+  local ok, why = A.send(cfg, "POST", "/control/filtering/remove_url", { url = M.EXTRA.url, whitelist = false }, 20)
+  if not ok then
+    -- already gone (a second click, or taken off on AdGuard's own page): done
+    local f = A.get(cfg, "/control/filtering/status")
+    if not (f and not A.filtering(f).urls[M.EXTRA.url]) then return nil, tostring(why) end
+  end
   return { ok = true }
 end
 

@@ -53,8 +53,8 @@ T.test("adguard: filtering status -> rule count of enabled lists, newest update,
     { enabled = false, rules_count = 999, last_updated = "2026-12-05T06:00:00+05:30" },
     { enabled = true, rules_count = 20, last_updated = "2026-12-03T00:00:00Z" } },
     user_rules = { "@@||Shop.Example.com^", "||ads.com^", "@@||b.org", "# c" } })
-  T.same(f, { on = true, count = 120, updated = 1796344200, allow = { "shop.example.com", "b.org" }, lists = {} })
-  T.same(A.filtering(nil), { on = true, count = 0, allow = {}, lists = {} })
+  T.same(f, { on = true, count = 120, updated = 1796344200, allow = { "shop.example.com", "b.org" }, lists = {}, urls = {} })
+  T.same(A.filtering(nil), { on = true, count = 0, allow = {}, lists = {}, urls = {} })
   T.same(A.filtering({ filters = { { enabled = true, name = "AdGuard DNS filter" }, { enabled = false, name = "Off" } } }).lists, { "AdGuard DNS filter" })
 end)
 
@@ -136,6 +136,30 @@ T.test("adblock_adguard: read-only status from AdGuard; actions refused", functi
   A.send, A.get = real_send, real_get
   if not ok then error(err, 0) end
   replay(G .. "jio-pppoe", function() T.same({ B.detect({ cfg = {} }) }, { 0, "no_adguard" }) end)
+end)
+
+T.test("adblock_adguard: the list an earlier lookout added, and AdGuard Home's memory", function()
+  local B, A, sys = require "lookout.probes.adblock_adguard", require "lookout.probes.adguard", require "lookout.sys"
+  local SB = "https://raw.githubusercontent.com/StevenBlack/hosts/master/hosts"
+  local real = { status = A.status, get = A.get, sh = sys.sh, readf = sys.readf }
+  local lists = { { enabled = true, name = "AdGuard DNS filter", url = "https://adguardteam.github.io/x.txt", rules_count = 200 },
+                  { enabled = true, name = "StevenBlack Unified", url = SB, rules_count = 80 } }
+  A.status = function() return { protection_enabled = true } end
+  A.get = function(_, path) if path == "/control/filtering/status" then return { enabled = true, filters = lists } end end
+  local pids = 0
+  sys.sh = function(c) if c == "pidof AdGuardHome" then pids = pids + 1; return "4242\n" end; return real.sh(c) end
+  sys.readf = function(p) if p == "/proc/4242/status" then return "Name:\tAdGuardHome\nVmRSS:\t  131076 kB\n" end; return real.readf(p) end
+  local ok, err = pcall(function()
+    local mine = B.new({ cfg = { adguard_managed = true } })
+    local s = mine:status()
+    T.eq(s.extra_list, true); T.eq(s.rss_bytes, 131076 * 1024); T.eq(s.count, 280)
+    mine:status(); T.eq(pids, 1, "the pid is kept between reads")
+    T.eq(B.new({ cfg = {} }):status().extra_list, nil, "somebody else's AdGuard Home: its lists are theirs")
+    lists[2] = nil
+    T.eq(mine:status().extra_list, nil, "taken off")
+  end)
+  A.status, A.get, sys.sh, sys.readf = real.status, real.get, real.sh, real.readf
+  if not ok then error(err, 0) end
 end)
 
 T.test("actions: a read-only ad blocker refuses the ad block actions", function()

@@ -3,7 +3,7 @@
 -- domains, and the daily list refresh around 4 AM.
 -- Public: init(L); tick(t); st (the probe's status, replaced every tick);
 --         ab (st with today's counts: { on, count (0 if unknown), updated, busy, msg, allow, today, top,
---             adguard = { can, why, download_bytes, installed_bytes, free_bytes } | nil })
+--             adguard = { can, why, download_bytes, installed_bytes, free_bytes, mem_bytes, mem_free_bytes, mem_need_bytes } | nil })
 local sys = require "lookout.sys"
 local Days = require "lookout.analytics.days"
 
@@ -22,15 +22,27 @@ local offer, offer_at, sized_at = nil, -1e9, -1e9
 local function adguard_offer(t, s)
   if ONESHOT or L.cfg.topology == "ap" then return nil end
   if s.engine == "adguard" then return nil end
-  if t - offer_at < 600 then return offer end
   local AG = require "lookout.adguard_setup"
+  if t - offer_at < 600 then
+    -- free memory changes by the minute: read it every time (the other checks every 10 minutes).
+    -- Refused below 120 MB free, offered again above 135, so it does not flip near the line
+    if offer and (offer.can or offer.why == "memory") then
+      local kb = tonumber(((sys.readf("/proc/meminfo") or ""):match("MemAvailable:%s*(%d+)")) or "")
+      if kb then
+        local ok = kb >= AG.FREE_KB + (offer.can and 0 or 15 * 1024)
+        offer.mem_free_bytes, offer.can, offer.why = kb * 1024, ok, (not ok) and "memory" or nil
+      end
+    end
+    return offer
+  end
   local sizes = t - sized_at > 21600
   local ok, r = pcall(AG.offer, L.cfg, { probe_sizes = sizes })
   if sizes then sized_at = t end
   offer_at = t
   -- shown on OpenWrt with a package manager only: elsewhere it is never possible, nothing to say
-  local shown = ok and r and (r.ok or ({ flash = 1, ram = 1, firewall = 1, dns_port = 1, port_3000 = 1 })[r.why or ""])
-  offer = shown and { can = r.ok == true, why = r.why, download_bytes = r.download_bytes, installed_bytes = r.installed_bytes, free_bytes = r.free_bytes } or nil
+  local shown = ok and r and (r.ok or ({ flash = 1, ram = 1, memory = 1, firewall = 1, dns_port = 1, port_3000 = 1 })[r.why or ""])
+  offer = shown and { can = r.ok == true, why = r.why, download_bytes = r.download_bytes, installed_bytes = r.installed_bytes, free_bytes = r.free_bytes,
+                     mem_bytes = r.mem_bytes, mem_free_bytes = r.mem_free_bytes, mem_need_bytes = r.mem_need_bytes } or nil
   return offer
 end
 local function adblock_tick(t)

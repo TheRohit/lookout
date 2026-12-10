@@ -12,6 +12,7 @@
 --      a second, hosts-file blocker in front of it would only confuse the counts)
 --    0 no AdGuard Home ("no_adguard")
 local A = require "lookout.probes.adguard"
+local sys = require "lookout.sys"
 
 local M = { DOMAIN = "adblock", SRC = "adguard" }
 local P = {}
@@ -36,6 +37,22 @@ function M.link(cfg)
   return url
 end
 
+-- the memory of the AdGuard Home lookout installed (on this router). Its pid is kept, checked by
+-- name, and looked up again (at most once a minute) when it restarts
+local function rss_kb(self)
+  if self.read_only then return nil end
+  for _ = 1, 2 do
+    local st = self.pid and sys.readf("/proc/" .. self.pid .. "/status") or ""
+    local kb = st:match("^Name:%s*AdGuardHome") and tonumber(st:match("VmRSS:%s*(%d+)") or "")
+    if kb then return kb end
+    local now = sys.now()
+    if self.pid_at and now - self.pid_at < 60 then return nil end
+    self.pid_at = now
+    self.pid = (sys.sh("pidof AdGuardHome") or ""):match("^%s*(%d+)")
+    if not self.pid then return nil end
+  end
+end
+
 function P:status()
   local st, why = A.status(self.cfg)
   local link = M.link(self.cfg)
@@ -43,8 +60,12 @@ function P:status()
   if not st then return { on = false, managed = mine, engine = "adguard", allow = {}, busy = false, msg = "AdGuard Home is not answering (" .. tostring(why) .. ").", link = link } end
   local f = A.get(self.cfg, "/control/filtering/status")
   local s = A.filtering(f)
+  local kb = rss_kb(self)
   return { on = st.protection_enabled ~= false and s.on, count = f and s.count or nil, updated = s.updated, busy = false,
-           msg = nil, allow = s.allow, managed = mine, engine = "adguard", lists = s.lists, link = link }
+           msg = nil, allow = s.allow, managed = mine, engine = "adguard", lists = s.lists, link = link,
+           -- the list lookout added before 0.9.9 on top of AdGuard's own (adguard_setup EXTRA)
+           extra_list = mine and s.urls and s.urls[require("lookout.adguard_setup").EXTRA.url] or nil,
+           rss_bytes = kb and kb * 1024 or nil }
 end
 
 -- AdGuard Home lookout installed: protection on or off, the lists refreshed, a domain allowed

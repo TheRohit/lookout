@@ -107,6 +107,7 @@ M.COMMANDS = {
   adguard_install = { args = {}, queue = true, background = "adguard" },
   adguard_remove = { args = {}, queue = true, background = "adguard" },
   adguard_login = { args = {} },
+  adguard_drop_list = { args = {} },
   wifi_save = { args = { room = "room", band = "band?", sig = "num?", link = "num?", rt = "num?", dev = "mac?", only = "bool?" } },
   wifi_del = { args = { room = "room" } },
   reload = { args = {} },
@@ -260,6 +261,11 @@ function M.new(ctx)
   end
   function H.adguard_remove()
     local r, why = require("lookout.adguard_setup").remove({ cfg = cfg, base = BASE, data = DATA, run = RUN })
+    if not r then return nil, "adguard_" .. tostring(why) end
+    return r
+  end
+  function H.adguard_drop_list()
+    local r, why = require("lookout.adguard_setup").drop_extra(cfg)
     if not r then return nil, "adguard_" .. tostring(why) end
     return r
   end

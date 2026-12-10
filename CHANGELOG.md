@@ -3,6 +3,28 @@
 All notable changes to lookout. Versions follow `packaging/VERSION`; the packages are
 `<version>-r<release>`.
 
+## 0.9.9: AdGuard Home, with what it costs
+
+- Switching to AdGuard Home no longer adds the built-in blocker's list on top of AdGuard's own
+  DNS filter. The two mostly block the same domains, and together they took about 130 MB of
+  memory instead of about 80 MB. The ad blocker is one or the other: the built-in list (about
+  80,000 domains) or AdGuard Home with its own list (about 200,000).
+- On a router switched before, the Ad blocker settings show "Extra list" with Remove it, which
+  takes that list off AdGuard Home and frees the memory.
+- Switch to AdGuard Home now says what it costs before anything is installed: memory (about
+  80 MB, and how much is free now), storage, the download and its daily list, that every
+  device's name lookups go through it, and how to switch back. The row's description says the
+  same in one line.
+- It is offered only while the router has about 120 MB of memory free (it needs more for a
+  moment while it refreshes its list); otherwise the row says how much it needs and how much is
+  free now. Free memory is read every time, and once refused it is offered again above 135 MB,
+  so the row does not flip back and forth.
+- Switching back keeps the domains allowed while AdGuard Home was on, also ones allowed on its
+  own page.
+- With AdGuard Home on, Router memory shows how much it actually uses.
+- State document: `adblock.extra_list`, `adblock.rss_bytes`, `adblock.adguard.mem_bytes`,
+  `mem_free_bytes` and `mem_need_bytes`, `adblock.adguard.why` `memory` (schema 2, additive). API: `op=adguard_drop_list`.
+
 ## 0.9.8: remote access fixes
 
 - Setting up Tailscale or Cloudflare Tunnel refreshes the router's package list before it

@@ -266,6 +266,7 @@ local OPS = {
   geo_update = { method = "POST", action = "geo_update" },
   adguard_install = { method = "POST", action = "adguard_install" }, adguard_remove = { method = "POST", action = "adguard_remove" },
   adguard_login = { method = "POST", action = "adguard_login" },
+  adguard_drop_list = { method = "POST", action = "adguard_drop_list" },
   wifi_save = { method = "POST", action = "wifi_save" }, wifi_del = { method = "POST", action = "wifi_del" },
   chan_set = { method = "POST", action = "chan_set" },
   -- Settings › Other lookouts: confirm a box (it then shows in the header menu) or forget it

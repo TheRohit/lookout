@@ -336,3 +336,10 @@
 [data-redesign] #v-radios .rmdev:hover b{color:var(--blue)}
 [data-redesign] #v-radios .rmnone{margin:0}
 [data-redesign] #v-logs .kd.roam i{background:var(--off)}
+
+/* the confirm dialog's list of what a choice changes (ask({ list })) */
+[data-redesign] .dlgl{display:grid; grid-template-columns:auto 1fr; gap:8px 16px; margin:0; font-size:13px; line-height:1.4}
+[data-redesign] .dlgl[hidden]{display:none}
+[data-redesign] .dlgl dt{color:var(--t2)}
+[data-redesign] .dlgl dd{margin:0}
+@media (max-width:520px){[data-redesign] .dlgl{grid-template-columns:1fr; gap:4px} [data-redesign] .dlgl dd{margin-bottom:6px}}
