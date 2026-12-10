@@ -7,10 +7,10 @@
 	"rootfs_type": "squashfs",
 	"release": {
 		"distribution": "OpenWrt",
-		"version": "24.10.4",
-		"revision": "r28959-29397011cc",
+		"version": "25.12.6",
+		"revision": "r32000-0123456789",
 		"target": "mediatek/filogic",
-		"description": "OpenWrt 24.10.4 r28959-29397011cc",
+		"description": "OpenWrt 25.12.6 r32000-0123456789",
 		"builddate": "1760000000"
 	}
 }

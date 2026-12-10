@@ -18,8 +18,9 @@ local function sim(o)
   o = o or {}
   local S = { sessions = {}, logins = 0, bodies = {}, password = o.password or "pw", acl = o.acl ~= false, n = 0 }
   local devices = o.devices or DEVICES.devices
+  local ASSOC = o.assoc or ASSOC
   local objs = {
-    system = function(fn) if fn == "info" then return 0, SYSINFO elseif fn == "board" then return 0, BOARD end end,
+    system = function(fn) if fn == "info" then return 0, o.sysinfo or SYSINFO elseif fn == "board" then return 0, o.board or BOARD end end,
   }
   local function has(d) for _, x in ipairs(devices) do if x == d then return true end end; return false end
   if o.iwinfo ~= false then
@@ -106,8 +107,9 @@ T.test("first poll: sign in, interfaces, their modes, the AP interfaces' station
   for _, b in ipairs(S.bodies) do T.ok(not b:find("hostapd.phy1-sta0", 1, true), "no hostapd call for a client interface") end
   -- the node
   T.same(doc.node, { hostname = "ExampleAP-attic", model = "Example AX3000", board = "example,ax3000",
-    firmware = "OpenWrt 24.10.4 r28959-29397011cc", uptime_s = 86400, load1 = 0.2, mem_total_bytes = 254000000,
-    mem_avail_bytes = 150000000, stations = 5 })
+    firmware = "OpenWrt 25.12.6 r32000-0123456789", uptime_s = 86400, load1 = 0.2, mem_total_bytes = 254000000,
+    mem_avail_bytes = 150000000, stations = 5, flash_total_kb = 9000, flash_avail_kb = 8000, target = "mediatek/filogic",
+    rootfs_type = "squashfs", os_version = "25.12.6" })
   -- radios by phy, the wifi probe's fields, channel busy from hostapd (0..255 -> %)
   T.eq(#doc.radios, 2)
   local r0, r1 = doc.radios[1], doc.radios[2]
@@ -140,6 +142,68 @@ T.test("first poll: sign in, interfaces, their modes, the AP interfaces' station
   T.eq(doc.up, 5000.4); T.eq(doc.t, 1796900000)
 end)
 
+-- stock OpenWrt 23.05 to 25.12: hostapd's rates in 10 bit/s (tests/fixtures/aps/README.md). iwinfo's
+-- (kbit/s on every build) win in the merge; a 2.4 GHz answer of slow stations only cannot be told
+-- from a kbit/s one by its numbers, so hostapd alone would be 100 times too high there.
+T.test("rates: stock 24.10/25.12 get_clients (10 bit/s) through the merge; iwinfo's rate wins", function()
+  local STOCK = fx("hostapd-get-clients-stock.json")
+  local assoc = copy(ASSOC)
+  for _, r in ipairs(assoc["phy1-ap0"].results) do
+    if r.mac == "02:00:5E:30:00:03" then r.rx.rate, r.tx.rate = 260000, 263300 end   -- iwinfo: 260.0 / 263.3 MBit/s
+  end
+  local doc = run(sim({ clients = { ["phy0-ap0"] = STOCK["phy0-ap0"], ["phy1-ap0"] = STOCK["phy1-ap0"] }, assoc = assoc }))
+  T.eq(doc.state, "ok")
+  local fast, slow = doc.stations["02:00:5e:30:00:03"], doc.stations["02:00:5e:30:00:01"]
+  T.eq(fast.tx_rate, 263300000, "263.3 Mbit/s"); T.eq(fast.rx_rate, 260000000)
+  T.eq(slow.tx_rate, 72200000, "72.2 Mbit/s: iwinfo's, not hostapd's guess"); T.eq(slow.rx_rate, 65000000)
+  T.eq(slow.src, "hostapd+iwinfo")
+  -- hostapd alone (no iwinfo plugin): the fast answer is still read right from its size
+  local h = run(sim({ iwinfo = false, clients = { ["phy1-ap0"] = STOCK["phy1-ap0"] } }))
+  T.eq(h.stations["02:00:5e:30:00:03"].tx_rate, 263300000)
+  -- the Archer's 2.4 GHz numbers (hostapd tx 13000000 / rx 8670000, iwinfo 130.0 / 86.7 MBit/s) with a station iwinfo
+  -- does not list, on firmware that says nothing: iwinfo's ratio gives the unit for both
+  local a24 = copy(ASSOC)
+  for _, r in ipairs(a24["phy0-ap0"].results) do if r.mac == "02:00:5E:30:00:01" then r.rx.rate, r.tx.rate = 86700, 130000 end end
+  local cl = copy(STOCK["phy0-ap0"])
+  cl.clients["02:00:5e:30:00:01"].rate = { rx = 8670000, tx = 13000000 }
+  cl.clients["02:00:5e:30:00:07"] = { authorized = true, ht = true, rate = { rx = 600000, tx = 7220000 }, signal = -70 }
+  local r24 = run(sim({ board = { model = "Vendor AP" }, clients = { ["phy0-ap0"] = cl }, assoc = a24 }))
+  T.eq(r24.stations["02:00:5e:30:00:01"].tx_rate, 130000000); T.eq(r24.stations["02:00:5e:30:00:01"].rx_rate, 86700000)
+  T.eq(r24.stations["02:00:5e:30:00:07"].tx_rate, 72200000, "hostapd only: 72.2 Mbit/s, not 7.2 Gbit/s")
+  -- no common station (phy1-ap1: iwinfo lists another one): the board's release (25.12.6) says 10 bit/s
+  T.eq(run(sim()).stations["02:00:5e:30:00:05"].tx_rate, 433300000)
+  -- a rate past 50 Gbit/s is a unit gone wrong: dropped
+  local c = copy(STOCK["phy1-ap0"]); c.clients["02:00:5e:30:00:03"].rate = { rx = 8667000000, tx = 8667000000 }
+  local bad = run(sim({ iwinfo = false, clients = { ["phy1-ap0"] = c } }))
+  T.eq(bad.stations["02:00:5e:30:00:03"].tx_rate, nil)
+end)
+
+-- whether lookout fits on an access point, from what its device list sign-in reads (system info's
+-- root: the writable overlay in KB; memory in bytes; board's release)
+local ARCHER = { flash_total_kb = 384, flash_avail_kb = 144, mem_total_bytes = 124 * 1048576, mem_avail_bytes = 70 * 1048576,
+                 target = "ath79/generic", rootfs_type = "squashfs", os_version = "25.12.6" }
+local NAND = { flash_total_kb = 98304, flash_avail_kb = 12 * 1024, mem_total_bytes = 256 * 1048576, mem_avail_bytes = 180 * 1048576,
+               target = "mediatek/filogic", rootfs_type = "ubifs", os_version = "24.10.4" }
+T.test("can_host: an 8 MB-flash Archer C6 v2 has no room; a 128 MB NAND box does; memory, release, unknown", function()
+  local n = A.parse_system({ uptime = 100, memory = { total = 130023424, available = 73400320 }, root = { total = 384, free = 144, used = 240, avail = 144 },
+                             tmp = { total = 61000, free = 60000 } },
+                           { model = "TP-Link Archer C6 v2", rootfs_type = "squashfs", release = { version = "25.12.6", target = "ath79/generic" } })
+  T.eq(n.flash_avail_kb, 144); T.eq(n.flash_total_kb, 384); T.eq(n.target, "ath79/generic"); T.eq(n.rootfs_type, "squashfs"); T.eq(n.os_version, "25.12.6")
+  T.same(A.can_host(n), { ok = false, code = "storage", why = "Not enough room for lookout: it needs about 2 MB of free storage and this one has 144 KB." })
+  T.same(A.can_host(ARCHER), A.can_host(n))
+  T.same(A.can_host(NAND), { ok = true, why = "Has room for lookout (12 MB free)." })
+  local low = copy(NAND); low.mem_avail_bytes = 9 * 1048576
+  -- (free memory moves a lot on a small box between two reads: a warning, never a refusal)
+  T.same(A.can_host(low), { ok = true, code = "memory", why = "Has room for lookout (12 MB free). Its free memory was low when last read (9 MB; lookout needs about 16 MB), so it may run slowly there." })
+  T.same(A.can_host({ mem_avail_bytes = 9 * 1048576 }), { ok = nil, code = "memory", why = "Its free storage is not known yet. The command checks it before it installs anything. Its free memory was low when last read (9 MB; lookout needs about 16 MB), so it may run slowly there." })
+  local old = copy(NAND); old.os_version = "23.05.5"
+  T.same(A.can_host(old), { ok = false, code = "os", why = "lookout installs itself on OpenWrt 24.10 or newer; this one runs 23.05.5." })
+  T.eq(A.can_host(nil).ok, nil, "nothing known: the command checks"); T.eq(A.can_host({ os_version = "25.12.6" }).ok, nil)
+  -- hostile specs are dropped
+  local h = A.parse_system({ root = { total = -1, avail = "lots" } }, { rootfs_type = "squash fs;", release = { target = "../x", version = "1; reboot" } })
+  T.same({ h.flash_total_kb, h.flash_avail_kb, h.target, h.rootfs_type, h.os_version }, {})
+end)
+
 T.test("steady poll: one batch with the session kept; the same answer", function()
   local S = sim()
   local first, cache = run(S)
@@ -151,6 +215,7 @@ T.test("steady poll: one batch with the session kept; the same answer", function
     for _, e in pairs(o) do
       if e.assoc_at then e.assoc_at = math.floor(e.assoc_at * 10 + 0.5) end
       if e.seen_at then e.seen_at = math.floor(e.seen_at * 10 + 0.5) end
+      if e.read_at then e.read_at = math.floor(e.read_at * 10 + 0.5) end
     end
     return o
   end
@@ -158,6 +223,7 @@ T.test("steady poll: one batch with the session kept; the same answer", function
   for _, e in pairs(shifted) do
     if e.assoc_at then e.assoc_at = e.assoc_at - 0.3 end
     if e.seen_at then e.seen_at = e.seen_at - 0.3 end
+    if e.read_at then e.read_at = e.read_at - 0.3 end
   end
   T.same(strip(doc.stations), strip(shifted), "same stations")
   T.eq(doc.stations["02:00:5e:30:00:01"].assoc_id, first.stations["02:00:5e:30:00:01"].assoc_id, "the same association id")
@@ -474,7 +540,7 @@ T.test("setup and removal commands: short lines, fixed text and the checked hash
   T.eq(acl, A.ACL)
   local v = json.parse(acl)
   T.same(v, { ["lookout-read"] = { description = "Station lists for the main router's dashboard",
-    read = { ubus = { ["hostapd.*"] = { "get_clients", "get_status" }, iwinfo = { "devices", "info", "assoclist" }, system = { "board", "info" } } } } })
+    read = { ubus = { ["hostapd.*"] = { "get_clients", "get_status", ":subscribe" }, iwinfo = { "devices", "info", "assoclist" }, system = { "board", "info" } } } } })
   -- only single-quoted text and fixed words: no quote can be closed by a value
   n = 0; for _ in cmd:gmatch("'") do n = n + 1 end; T.eq(n % 2, 0)
   for _, bad in ipairs({ "x", "$5$a'b$c", "$5$a$b; reboot", "$1$$`id`", "$5$a$b\nEOF", string.rep("a", 300) }) do T.eq(A.setup_command({ hash = bad }), nil, bad) end
@@ -540,6 +606,17 @@ T.test("every command the pages give the owner to paste fits OpenWrt's shell", f
     end
   end
   T.ok(n >= 6, "fix commands looked at: " .. n)
+  -- the access point's commands: the sign-in and its removal, the pairing (each release form) and unpairing
+  local FC = require "lookout.feedc"
+  local code = string.rep("ab", 32)
+  local cmds = { A.setup_command({ hash = "$5$rounds=1000$" .. string.rep("s", 16) .. "$" .. string.rep("h", 43) }), A.removal_command(), FC.removal_command() }
+  for _, v in ipairs({ "0.9.6", "0.9.5", "10.20.30" }) do cmds[#cmds + 1] = FC.setup_command({ code = code, version = v }) end
+  cmds[#cmds + 1] = FC.setup_command({ code = code })
+  for _, c in ipairs(cmds) do
+    T.ok(c and c:sub(1, 14) == "sh -e <<'EOF'\n" and c:sub(-4) == "\nEOF", tostring(c))
+    T.eq(c:find("[\t\r]"), nil, "no tab or carriage return")
+    for l in (c .. "\n"):gmatch("([^\n]*)\n") do T.ok(#l <= A.MAX_LINE, #l .. ": " .. l) end
+  end
 end)
 
 ------------------------------------------------------------------ the review's findings
@@ -689,12 +766,14 @@ T.test("the cache is bound to the access point's MAC and address; forget removes
   -- forget
   local tmp = T.tmpdir()
   os.execute("mkdir -p " .. tmp .. "/run/ap " .. tmp .. "/pass")
-  for _, p in ipairs({ "/run/ap/attic.json", "/run/ap/attic.session", "/run/ap/attic.session.tmp", "/pass/ap-attic.pass", "/run/ap/other.json" }) do
+  for _, p in ipairs({ "/run/ap/attic.json", "/run/ap/attic.session", "/run/ap/attic.session.tmp", "/pass/ap-attic.pass", "/run/ap/other.json",
+                      "/pass/ap-attic.token", "/run/ap/attic.cursor", "/run/ap/attic.specs" }) do
     T.writef(tmp .. p, "x")
   end
   local gone = A.forget("attic", tmp .. "/run", tmp .. "/pass")
   table.sort(gone)
-  T.same(gone, { tmp .. "/pass/ap-attic.pass", tmp .. "/run/ap/attic.json", tmp .. "/run/ap/attic.session", tmp .. "/run/ap/attic.session.tmp" })
+  T.same(gone, { tmp .. "/pass/ap-attic.pass", tmp .. "/pass/ap-attic.token", tmp .. "/run/ap/attic.cursor", tmp .. "/run/ap/attic.json",
+                 tmp .. "/run/ap/attic.session", tmp .. "/run/ap/attic.session.tmp", tmp .. "/run/ap/attic.specs" })
   T.ok(T.readf(tmp .. "/run/ap/other.json"), "another access point's files stay")
   T.same(A.forget("attic", tmp .. "/run", tmp .. "/pass"), {})
   T.eq(A.forget("../attic", tmp .. "/run"), nil); T.eq(A.forget("attic", tmp .. "/../run"), nil); T.eq(A.forget("attic", "run"), nil)
@@ -749,5 +828,79 @@ T.test("MLO links: at most 15 per station, each link id once (the wifi probe's p
     for _, l in ipairs(s.links) do T.ok(l.id <= 14 and not seen[l.id]); seen[l.id] = true end
   end)
   WH.parse_clients = real
+  assert(ok, err)
+end)
+
+------------------------------------------------------------------ speeds, end to end
+T.test("speeds: two polls of the access point -> apfeed -> devices -> the state document, rate source ap", function()
+  local PH, ID = "02:00:5e:30:00:03", "0a0b0c0d"   -- on phy1-ap0, listed by hostapd and iwinfo
+  local doc1, cache = run(sim())
+  T.eq(doc1.stations[PH].read_at, 5000.4, "when its counters arrived (the fourth request)"); T.eq(doc1.stations[PH].read_ap, 86400)
+  -- 10 s later on both clocks: 156.25 MB sent to it (125 Mbit/s), 6.25 MB from it, the same association
+  local clients, assoc, info = copy(CLIENTS), copy(ASSOC), copy(SYSINFO)
+  info.uptime = info.uptime + 10
+  for _, l in pairs(assoc) do for _, r in ipairs(l.results or {}) do r.connected_time = r.connected_time + 10 end end
+  local c = clients["phy1-ap0"].clients[PH]
+  c.bytes = { rx = c.bytes.rx + 6250000, tx = c.bytes.tx + 156250000 }
+  local doc2 = run(sim({ clients = clients, assoc = assoc, sysinfo = info }), cache, { up = 5010.1 })   -- (a new session: sign-in, then the counters with the third request)
+  local s2 = doc2.stations[PH]
+  T.eq(s2.tx_bytes, 920000500 + 156250000, "hostapd's counters"); T.ok(math.abs(s2.read_at - 5010.4) < 1e-6); T.eq(s2.read_ap, 86410)
+  T.eq(s2.assoc_id, doc1.stations[PH].assoc_id, "the same association")
+  -- the collector: the two answers one after the other
+  package.loaded["lookout.apfeed"] = nil
+  local F = require "lookout.apfeed"
+  local tmp = T.tmpdir()
+  local clock = 5000.4
+  F.init({ cfg = { run_dir = tmp, base = tmp } }, { on = true, run = tmp, base = tmp, exec = function() end, mono = function() return clock end, event = function() end })
+  doc1.id, doc2.id = ID, ID
+  local t = 1800000000
+  local ctx = { now = t, mac2ip = { [PH] = "10.0.0.33" } }
+  F.state.aps[ID] = { name = "Attic", fails = 0, doc = doc1, ever = true }
+  T.eq(F.merge(5001, {}, ctx)[PH].ap_down, nil, "one answer: no speed yet")
+  F.state.aps[ID].doc = doc2
+  local st = F.merge(5011, {}, ctx)
+  T.eq(st[PH].ap_down, 125000000); T.eq(st[PH].ap_up, 5000000)
+  -- devices.lua and normalize.lua: the device's speed, its source and its sparkline
+  local Days = require "lookout.analytics.days"
+  local day = Days.DAY
+  local ok, err = pcall(function()
+    local L = { cfg = { run_dir = tmp, data_dir = tmp, base = tmp, oneshot = true, quirks = {} }, names = {}, ip2name = {}, blocked = {},
+                mac2ip = { [PH] = "10.0.0.33" }, flowrate = { ["10.0.0.33"] = { down = 1000, up = 10 } }, rad = {}, lans = {} }
+    require("lookout.sync.queue").init(L)
+    L.P = require("lookout.analytics.history").load(tmp)
+    require("lookout.analytics.events").init(L)
+    Days.init(L)
+    require("lookout.analytics.insights").init(L)
+    require("lookout.analytics.blackbox").init(L)
+    L.live = { spark = {}, devspark = {}, sigwarn = {}, heavy = {}, present = {}, lastip = {}, retry = {} }
+    L.prev = { t = 0 }
+    local DV = require "lookout.analytics.devices"
+    DV.init(L)
+    local d
+    L.prev.st = {}
+    for _, x in ipairs(DV.step(t, 10, st)) do if x.mac == PH then d = x end end
+    T.eq(d.rsrc, "ap", "before this router's connection counters, which miss what the hardware forwards")
+    local e = require("lookout.normalize").wifi_device(L, d, false)
+    T.eq(e.rate_src, "ap"); T.eq(e.down_bps, 125000000); T.eq(e.up_bps, 5000000)
+    T.eq(e.link.node, ID); T.eq(e.spark_down_mbps[#e.spark_down_mbps], 125, "the sparkline")
+    -- everything per device that the speed feeds: this minute (activity, online minutes), data
+    -- today, the 15-min activity bucket, Top devices, the heavy-download line
+    local H = require "lookout.analytics.history"
+    T.eq(H.minute.dev[PH].d, 125000000 * 10 / 8); T.eq(H.minute.dev[PH].u, 5000000 * 10 / 8)
+    T.eq(Days.daydev(PH).b, 130000000 * 10 / 8, "data today")
+    T.ok((L.P.dev[PH].act[#L.P.dev[PH].act] or 0) > 0, "the 24-hour activity line")
+    T.eq(require("lookout.analytics.insights").q.bsince[PH], 130000000 * 10 / 8, "Top devices")
+    local heavy
+    for _, ev in ipairs(L.P.events) do if ev[2] == PH and tostring(ev[4]):match("Heavy download: 125 Mbps") then heavy = true end end
+    T.ok(heavy, "the heavy-download line")
+    -- its answer goes stale (no poll for 30 s): this router's connection counters again
+    clock = 5040
+    local st3 = F.merge(5040, {}, ctx)
+    T.eq(st3[PH].ap_down, nil)
+    for _, x in ipairs(DV.step(t + 30, 2, st3)) do if x.mac == PH then d = x end end
+    T.eq(d.rsrc, "flows"); T.eq(d.down, 1000)
+  end)
+  Days.DAY = day
+  os.execute("rm -rf " .. tmp)
   assert(ok, err)
 end)

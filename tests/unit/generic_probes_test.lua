@@ -238,6 +238,47 @@ T.test("wifi_hostapd: get_clients rates in 10 bit/s (hostapd on OpenWrt 23.05 / 
   T.eq(WH.rate_scale({ x = { links = { { rate = { tx = 57647000 } } } } }), 10, "a link's rate counts too")
 end)
 
+T.test("wifi_hostapd: the rate unit from iw's rates, then the firmware, then the size", function()
+  local ST = { distribution = "OpenWrt", version = "25.12.6" }
+  -- 2.4 GHz only, one phone at 72.2 Mbit/s on stock 25.12 (10 bit/s): every number is small
+  local phone = { clients = { ["02:00:5e:20:00:51"] = { ht = true, rate = { rx = 6500000, tx = 7220000 } } } }
+  T.eq(WH.parse_clients(phone, nil, ST)["02:00:5e:20:00:51"].tx_rate, 72200000, "the firmware says 10 bit/s")
+  T.eq(select(2, WH.rate_scale(phone.clients, nil, ST)), "fw")
+  T.eq(WH.parse_clients(phone)["02:00:5e:20:00:51"].tx_rate, 7220000000, "nothing else known: the size rule misreads it (why it comes last)")
+  -- the Archer C6 v2 on 25.12.6: hostapd tx 13000000 / rx 8670000 where iwinfo said 130.0 / 86.7 MBit/s; the ratio
+  -- settles the unit for the station iw does not list too, whatever the firmware says
+  local archer = { clients = { ["02:00:5e:20:00:52"] = { ht = true, rate = { rx = 8670000, tx = 13000000 } },
+                               ["02:00:5e:20:00:53"] = { ht = true, rate = { rx = 600000, tx = 7220000 } } } }
+  local iw = { ["02:00:5e:20:00:52"] = { rx_rate = 86700000, tx_rate = 130000000 } }
+  for _, rel in ipairs({ ST, { distribution = "Vendor", version = "1.0" }, {} }) do
+    local c, k = WH.parse_clients(archer, iw, rel)
+    T.eq(k, 10); T.eq(c["02:00:5e:20:00:52"].tx_rate, 130000000); T.eq(c["02:00:5e:20:00:52"].rx_rate, 86700000)
+    T.eq(c["02:00:5e:20:00:53"].tx_rate, 72200000, "not listed by iw: the same answer's unit")
+  end
+  -- a kbit/s answer on a release that says stock: iw's ratio (about 1000) wins over the firmware
+  local kb = { clients = { ["02:00:5e:20:00:54"] = { rate = { rx = 65000, tx = 72200 } }, ["02:00:5e:20:00:55"] = { rate = { rx = 6000, tx = 433300 } } } }
+  local c = WH.parse_clients(kb, { ["02:00:5e:20:00:54"] = { tx_rate = 72200000 } }, ST)
+  T.eq(c["02:00:5e:20:00:54"].tx_rate, 72200000); T.eq(c["02:00:5e:20:00:55"].tx_rate, 433300000)
+  -- a ratio near neither (rates moved between the two reads) does not decide
+  T.eq(select(2, WH.rate_scale(kb.clients, { ["02:00:5e:20:00:54"] = { tx_rate = 72200 * 100 } }, ST)), "fw")
+  -- the firmware's word
+  T.eq(WH.fw_scale(ST), 10); T.eq(WH.fw_scale({ distribution = "OpenWrt", version = "23.05.0" }), 10); T.eq(WH.fw_scale({ version = "SNAPSHOT" }), 10)
+  T.eq(WH.fw_scale({ distribution = "OpenWrt", version = "22.03.0" }), 1000, "older: kbit/s (the Airtel fixture's release)")
+  T.eq(WH.fw_scale({ distribution = "OpenWrt", version = "21.02-SNAPSHOT" }), 1000)
+  T.eq(WH.fw_scale({ distribution = "SomeVendorOS", version = "25.12" }), nil, "another distribution: says nothing")
+  -- a fork built on 25.12 (10 bit/s) with no iw rates: the size decides, not a forced kbit/s
+  local fork = { distribution = "SomeFork", version = "25.12.0" }
+  local fast = { clients = { ["02:00:5e:20:00:56"] = { vht = true, rate = { rx = 26000000, tx = 26330000 } } } }
+  local k, why = WH.rate_scale(fast.clients, nil, fork)
+  T.eq(k, 10); T.eq(why, "size")
+  T.eq(WH.parse_clients(fast, nil, fork)["02:00:5e:20:00:56"].tx_rate, 263300000)
+  -- a vendor build in kbit/s: the size says kbit/s too
+  T.same({ WH.rate_scale({ x = { rate = { rx = 65000, tx = 866700 } } }, nil, { distribution = "SomeVendorOS", version = "1.0" }) }, { 1000, "size" })
+  T.eq(WH.fw_scale({}), nil); T.eq(WH.fw_scale(nil), nil); T.eq(WH.fw_scale({ version = "garbage" }), nil)
+  T.same(WH.release_of("DISTRIB_ID='OpenWrt'\nDISTRIB_RELEASE='25.12.6'\nDISTRIB_REVISION='r1'\n"), ST)
+  T.same(WH.release_of(nil), {})
+end)
+
 T.test("wifi_hostapd: radios and stations on the Jio fixture (two SSIDs on radio1)", function()
   replay(G .. "jio-pppoe", function()
     local s, why = WH.detect(); T.eq(s, 85); T.eq(why, "3 hostapd BSS on ubus")

@@ -1,0 +1,33 @@
+event: probe
+data: {"address":"02:00:5e:40:00:21","ifname":"phy1-ap0","target":"ff:ff:ff:ff:ff:ff","signal":-84,"freq":5220,"ht_capabilities":{"ht_capabilities_info":6639,"supported_mcs_set":{"a_mpdu_params":23,"ht_extended_capabilities":0,"tx_bf_capability_info":0,"asel_capabilities":0,"supported_mcs_set":[255,255,0,0,0,0,0,0,0,0,0,0,0,0,0,0]}},"vht_capabilities":{"vht_capabilities_info":864094706,"vht_supported_mcs_set":{"rx_map":65530,"rx_highest":0,"tx_map":65530,"tx_highest":0}}}
+
+event: probe
+data: {"address":"02:00:5e:40:00:22","ifname":"phy1-ap0","target":"ff:ff:ff:ff:ff:ff","signal":-79,"freq":5220,"ht_capabilities":{"ht_capabilities_info":6639,"supported_mcs_set":{"a_mpdu_params":23,"ht_extended_capabilities":0,"tx_bf_capability_info":0,"asel_capabilities":0,"supported_mcs_set":[255,255,0,0,0,0,0,0,0,0,0,0,0,0,0,0]}},"vht_capabilities":{"vht_capabilities_info":864094706,"vht_supported_mcs_set":{"rx_map":65530,"rx_highest":0,"tx_map":65530,"tx_highest":0}}}
+
+event: auth
+data: {"address":"02:00:5e:40:00:11","ifname":"phy1-ap0","target":"02:00:5e:40:10:01"}
+
+event: assoc
+data: {"address":"02:00:5e:40:00:11","ifname":"phy1-ap0","target":"02:00:5e:40:10:01","signal":-61,"freq":5220,"ht_capabilities":{"ht_capabilities_info":6639,"supported_mcs_set":{"a_mpdu_params":23,"ht_extended_capabilities":0,"tx_bf_capability_info":0,"asel_capabilities":0,"supported_mcs_set":[255,255,0,0,0,0,0,0,0,0,0,0,0,0,0,0]}},"vht_capabilities":{"vht_capabilities_info":864094706,"vht_supported_mcs_set":{"rx_map":65530,"rx_highest":0,"tx_map":65530,"tx_highest":0}}}
+
+event: sta-authorized
+data: {"address":"02:00:5e:40:00:11","ifname":"phy1-ap0","auth-alg":"psk"}
+
+event: probe
+data: {"address":"02:00:5e:40:00:21","ifname":"phy1-ap0","target":"ff:ff:ff:ff:ff:ff","signal":-85,"freq":5220,"ht_capabilities":{"ht_capabilities_info":6639,"supported_mcs_set":{"a_mpdu_params":23,"ht_extended_capabilities":0,"tx_bf_capability_info":0,"asel_capabilities":0,"supported_mcs_set":[255,255,0,0,0,0,0,0,0,0,0,0,0,0,0,0]}},"vht_capabilities":{"vht_capabilities_info":864094706,"vht_supported_mcs_set":{"rx_map":65530,"rx_highest":0,"tx_map":65530,"tx_highest":0}}}
+
+event: disassoc
+data: {"address":"02:00:5e:40:00:11","ifname":"phy1-ap0"}
+
+event: disassoc
+data: {"address":"02:00:5e:40:00:11","ifname":"phy1-ap0"}
+
+event: probe
+data: {"address":"02:00:5e:40:00:23","ifname":"phy1-ap0","target":"ff:ff:ff:ff:ff:ff","signal":-88,"freq":5220,"ht_capabilities":{"ht_capabilities_info":6639,"supported_mcs_set":{"a_mpdu_params":23,"ht_extended_capabilities":0,"tx_bf_capability_info":0,"asel_capabilities":0,"supported_mcs_set":[255,255,0,0,0,0,0,0,0,0,0,0,0,0,0,0]}},"vht_capabilities":{"vht_capabilities_info":864094706,"vht_supported_mcs_set":{"rx_map":65530,"rx_highest":0,"tx_map":65530,"tx_highest":0}}}
+
+event: inactive-deauth
+data: {"address":"02:00:5e:40:00:12","ifname":"phy1-ap0"}
+
+event: disassoc
+data: {"address":"02:00:5e:40:00:12","ifname":"phy1-ap0"}
+

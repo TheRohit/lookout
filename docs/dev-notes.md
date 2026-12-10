@@ -39,6 +39,7 @@ Everything is Lua 5.1 under `router/`. `lookoutd.lua` adds `<its dir>/lib/?.lua`
 | `probe.lua` | One-shot HTTP probe for the data map (`geoprobe.lua` starts it in the background). Standalone, nixio. |
 | `hello-ask.lua` | `lua hello-ask.lua <ipv4> <port> [<port>]`: one `GET /api/x?op=hello` per port, 2 s to connect and 2 s to answer, prints the port and at most 1024 bytes of a 200 answer's body, exit 0; anything else (a redirect too) exit 2. `peers.lua` starts it in the background on an access point whose main router does not answer on UDP. Standalone, nixio. |
 | `ap-poll.lua` | `lua ap-poll.lua <job.json>`: polls the stock OpenWrt access points due this round over their ubus HTTP endpoint (`lib/lookout/aps.lua`), all at once, writes `<run>/ap/<id>.json` and `<run>/ap/<id>.session`. Not started by anything yet (Round C integration). Standalone, nixio. See "Stock access points over ubus". |
+| `ap-listen.lua` | `lua ap-listen.lua <job.json>`: the live join/leave listener. Long-lived, started and supervised by `aplive.lua` (job `<run>/ap/listen.json`, heartbeat `<run>/ap/listen.pid`); one stream per Master interface of each access point (at most 8 access points, 8 streams each), writes `<run>/ap/<id>.live`. Standalone, nixio. See "Live joins and leaves". |
 | `cli.lua` | The `lookout` command (`/usr/bin/lookout` wraps it on a package; `./lookout` in the generic tarball). Public: `status doctor setup [--show-token\|--reset] geo update logs config key url oneshot version`; internal for the init script and `start.sh`: `_listen` (uhttpd `-p` addresses from `server.listen`), `_get <sec>.<opt>`, `_init-token`, `_uninstall`. Settings through `settings.lua` (`lookout config get|set|list`). Setup code: `/etc/lookout/setup-token` (UCI) or `<data_dir>/setup-token` (tarball), 128-bit hex, mode 600. |
 | `adblock.sh`, `turso-send.sh` | Helpers. Paths from `LOOKOUT_BASE` / `LOOKOUT_DATA` / `LOOKOUT_RUN` / `LOOKOUT_ABHOSTS` (`runtime.scriptenv`, passed when they are not the defaults). The ad block list (`cfg.adblock_hosts`) is `/tmp/hosts/lookout-adblock.hosts` on stock OpenWrt (dnsmasq reads every file there and mounts the directory in its jail, so a file made after dnsmasq started is seen on SIGHUP), else `<run>/adblock.hosts` (vendor firmware names it in its own dnsmasq config). |
 
@@ -71,6 +72,8 @@ Everything is Lua 5.1 under `router/`. `lookoutd.lua` adds `<its dir>/lib/?.lua`
 | `jobs.lua` | The one job store: `store{ sys, dir, group }` -> `prepare read create save busy running claim step finish last put_secret take_secret prune`. A job records the pid running it; `running(kind)` finishes a lost (process gone) or stale job as `stopped`. Secrets go through `<dir>/private/` (0700, deleted on read). Setup (`<run>/setup`, run in the collector in setup mode, in `command-job.lua` after it) and remote access (`<run>/remote`, `remote-job.lua`) use it; the spool's results use its `prune`. |
 | `roaming.lua` | Moves between access points (Round D): `init(P, o)`, `move`, `sample`, `tick`, `moves`, `series`, `summary`; kept in `P.roam` (hist.json). See "Roaming". |
 | `aps.lua` | Stock OpenWrt access points over ubus HTTP, pure: `poll(o)` (one poll as a conversation), the radio facts document, `pick`/`owners` (a MAC several nodes claim), `probe_body`/`classify_probe`, `credentials`/`crypt_sha256`, `setup_command`/`removal_command`, `addr_ok`. See "Stock access points over ubus". |
+| `apevents.lua` | The live feed's pure parts: `parser(o)` (HTTP head, chunked or plain stream, lines and events with caps, probes dropped as they arrive), `answer(p)`, `KEEP`/`map(type, data, ifname)` (join, leave and why), `limiter`, `request`, the spool's `encode`/`decode`, `accept` (replay rules). See "Live joins and leaves". |
+| `aplive.lua` | The live feed's collector side, called from hook points in `apfeed.lua`, `normalize.lua`, `analytics/devices.lua`: starts and watches `ap-listen.lua`, reads the spools, adjusts each access point's station list (`doc`), asks for an early poll (`soon`), drop-out lines (`flush`), `node(id)` (`nodes[].live`), `left(mac)`, `leave_text(mac)`. See "Live joins and leaves". |
 
 ### `lib/lookout/probes/` (read the system; no history, no JSON)
 
@@ -903,7 +906,7 @@ The library and the helper of "connect an access point" (plan `plan-multi-ap.md`
 
 - **Transport.** `POST /ubus` (uhttpd-mod-ubus, legacy answers `"result": [status, data]`),
   HTTP/1.0, one connection per request. A read-only rpcd login (`USER` `lookout`, ACL
-  `lookout-read`, exactly the plan's: `hostapd.*` get_clients/get_status, `iwinfo`
+  `lookout-read`, the plan's plus one: `hostapd.*` get_clients/get_status/`:subscribe` (the live feed), `iwinfo`
   devices/info/assoclist, `system` board/info). Sign-in asks for `timeout` 900 s
   (`aps.TIMEOUT`); rpcd's default 300 s would die during a five-minute back-off.
 - **One poll** (`aps.poll(o)`, a pure conversation: `request() -> body, signed`,
@@ -976,7 +979,7 @@ The library and the helper of "connect an access point" (plan `plan-multi-ap.md`
   after connecting, the whole table up to 1 MB, the AP's `dev` column, and with `dev` an entry
   on another interface only is a failure; without `dev` every entry for the address must
   agree) or, when ARP has no entry for it, in the job's `neigh` (lease-churn protection; ARP
-  spoofing defeats it). Prints `<id> <state>` lines only.
+  spoofing defeats it; the SSH link below does not rely on it). Prints `<id> <state>` lines only.
 - **Sign-in hash.** `aps.credentials()` reads 32 bytes of `/dev/urandom` itself (nothing from
   the caller; no source -> nil, "no random source"): 128-bit password (32 hex digits) and
   `$5$rounds=1000$<16-char salt>$...` (SHA-256 crypt in Lua on `sync/sha256.lua`; vectors
@@ -1020,7 +1023,7 @@ The library and the helper of "connect an access point" (plan `plan-multi-ap.md`
 ### Access points that share their devices (`apfeed.lua`; Round C integration)
 
 What calls `aps.lua` and `ap-poll.lua`: a named access point (`config ap`, nodes.lua) set up from
-Settings › Access points gets `option source 'ubus'`, `user`, `port`, and the collector asks it
+the Access points page gets `option source 'ubus'`, `user`, `port`, and the collector asks it
 for its radios and stations. Plain test coverage: `tests/unit/apfeed_test.lua`.
 
 - **Setup.** `op=ap_setup { id }` (commands spec `queue`, `background = "ap_setup"`: the
@@ -1072,10 +1075,33 @@ for its radios and stations. Plain test coverage: `tests/unit/apfeed_test.lua`.
   taken first, else the one uplink within 8 of it in the last octet with the locally
   administered bit ignored (`nodes.near_mac`; two that close: none). Not checked on hardware;
   vendors derive radio MACs differently.
-- **Rates.** A remote station's byte counters arrive every 10 to 60 s, so rates come from this
-  router's connection counters (`L.flowrate`, `rate_src: "flows"`; else nlbwmon), like a device
-  behind a switch; never from the access point's counters. Retries from its packet counter
-  deltas (decay 0.9).
+- **Rates** (`rate_src: "ap"`). A remote station's speed is the access point's byte counters
+  between two of its answers (`apfeed.ap_rate`): tx is the device's download, rx its upload. Each
+  station in an answer carries `read_at` (this router's uptime when its counters arrived) and
+  `read_ap` (the access point's uptime then: `system info` + the seconds since that answer, whole
+  seconds; a feeder's `st_up`). The window is the access point's clock; this router's receipt
+  times when they agree within 1.5 s (finer than whole seconds), so a slow answer does not stretch
+  it. None when: the first answer, another interface (band change), another association
+  (`assoc_id` more than 3 s apart, or one side without it), the access point's clock went back
+  (restart), a counter went back (reset, a 32-bit counter wrapping), a window under 1 s, or more
+  than `RATE_MAX` (10 Gbit/s). Above the station's link rate (the higher of the two answers') it is
+  held to it, except for an MLO station (`links`: its links add up). `st.rate[id][mac]` keeps one
+  sample per station per access point (`{ at, ap, rx, tx, ifn, aid, txr, rxr, down, up, win }`),
+  replaced by a new reading (another `read_ap`; without one, another `read_at`: a feeder can answer
+  twice from one document), dropped when the answer no longer lists the station or has no
+  stations (auth, not asked) and with the access point; ~0.25 KB a station. `station()` gives
+  `ap_down`/`ap_up` only for the owner's claim whose `read_at` and interface are the sample's, that
+  did not associate after the counters were read (a live join since: `assoc_at >= read_at - 1`),
+  and while `up - read_at <= RATE_STALE` (2.5) windows (the window held to 10..60 s); held entries
+  never have them, live-added stations have no counters. `devices.lua` takes `ap` before
+  `L.flowrate`/nlbwmon (those miss what a hardware fast path forwards; the Airtel router's counters
+  never move for offloaded flows), and feeds it into the same per-device `down`/`up` as a station
+  of its own: spark, minute buckets (activity, online minutes), data today, Top devices, the
+  heavy-download line. The WAN totals are this router's own and do not change. Each device is
+  counted once (one source a device a cycle). The speed is an average over the poll window, held
+  between answers. Retries from its packet counter deltas (decay 0.9). Not verified on hardware:
+  whether the TP-Link's hostapd gives 64-bit byte counters (32-bit ones wrap every ~34 s at
+  1 Gbit/s: a round with no speed).
 - **Held.** A device whose access point stopped answering, or is no longer ours to read (auth,
   unsupported, ...), stays a Wi-Fi device of it with `held: true`, no signal, rates or retries,
   for `HOLD_S` (30 min) after it was last claimed, while it still has an address on this router
@@ -1199,6 +1225,318 @@ and the apfeed side in `apfeed_test.lua`.
 - **Not verified on hardware**: real reassociation timing against `REJOIN_S` and the 60 s runs, how
   often a real ping-ponger moves, signal readings of an access point polled once a minute.
 
+### lookout on the access point (`feeder.lua`, `feedc.lua`; Round E)
+
+An access point that runs lookout shares its devices with the main router. The main router pulls;
+the access point never connects out. Tests: `tests/unit/feeder_test.lua`.
+
+- **Two ways to feed.** `option role 'feeder'` in `config lookout` (what `lookout feeder <code>`
+  sets): `config.lua` makes the topology `ap`, and `lookoutd.lua` hands over to `feeder.run` before
+  the setup gate, migration or the store (so no history file, sweeps, names, sync, remote access or
+  other lookouts, and no setup). An access point already set up with its dashboard (`topology ap`,
+  setup complete) keeps it: `lookout feeder <code>` and `op=feed_pair` only store the hash, and
+  lookoutd's `feed.step` (a table field, for the 60-upvalue limit of `step`) runs the same
+  `F:step` each cycle when the hash is there (`feed_check`, again on reload). Its state document
+  gets `feeding`.
+- **Wrong box.** `lookout feeder <code>` on a box that runs as a router (setup complete, `config
+  ap` sections of its own, or, not set up yet, an internet link of its own: `cfg.topology_seen`
+  `router`; `FD.wrong_box`) refuses with one sentence and changes nothing; `--force` overrides.
+  `lookout feeder off` on a box in the feeder role also prints how to remove lookout
+  (`install.sh --uninstall`).
+- **The feeder's loop** (`feeder.run`), on time, not on cycles: stations every `TICK` (5 s;
+  `cfg.feed_tick`), the bridge table, `network.device status`, the uplink's MAC and the system
+  sample every 10 s, radios every 30, the board every 300. The uplink's MAC is the caller's
+  (`caller_mac`: `seen.json`'s address in `/proc/net/arp`, complete entries only), else the
+  gateway's (`option gateway` or the default route). `<run>/feed.json` (`{ doc, ring }`) is
+  written when something changed and at least every `WRITE_S` (10 s) (`FD.write_due`: either way
+  on the wall clock, so a clock stepped back writes at once instead of leaving the file dated
+  ahead, which `api.lua` would answer with 503 `collector`). A log line every 60 cycles
+  gives the CPU (`/proc/self/stat`, children included) and the Lua heap. Nothing on flash:
+  `config.json` and the pid go to `<run>`; the init script makes no data directory for the role
+  and gives `<run>/feed` to the web user.
+- **Ports.** `ports_of` lists the bridge's wired members with their MACs; the uplink lists none.
+  One wired port or none (a swconfig switch is one `eth0.1`) tells nothing: no list.
+- **The ring.** `F:diff` compares each step's stations with the last: a join at `up - connected_s`
+  (exact), a leave at the last time heard (`up - inactive_ms`) once the station is missing from
+  `MISS_N` (2) reads in a row (one short read is not a leave), an association newer than the one
+  known by `REASSOC_S` or another radio of the box is a leave and a join. A failed station read
+  (`stations == nil`) keeps the stations and the ring as they are. The ring follows `DIFF_MAX`
+  (1024) stations, the most recently heard; the document carries `MAX_STATIONS`. 256 events
+  (`RING`) with increasing `seq`, in RAM; `boot` (random, 8 hex digits) changes when it starts
+  again. Times are the access point's uptime; the answer carries `now` (its uptime as it answers),
+  and the main router converts on receipt (`at = up_rx - (now - e.up)`, with `now` trusted only
+  within `LAG_S` of the document's `up`), so neither wall clock matters and a document up to
+  `WRITE_S` old does not shift the times.
+  `st_up` is its uptime when the stations were last read (a failed read keeps the stations and
+  their `st_up`); `feedc` turns it into each station's `read_at`/`read_ap` (an older feeder
+  without it: the document's `up`; one later than `up`: none), which the speeds use.
+- **The endpoint** (`api.lua feed`, `GET op=feed&since=&boot=&dash=`, `auth = "bearer"`: no
+  cookie), in this order: the caller must be a private address on one of the access point's own
+  connected networks (`FD.caller_ok`, from `/proc/net/route`; `::ffff:` stripped; remote access
+  arrives from 127.0.0.1: 404), else 404; no hash: 403 `unpaired`; then the token (`FD.check`:
+  Bearer with 32 hex digits, `sha256.equal` of its hash). A valid token is never limited. Wrong
+  ones are counted in `<run>/feed/gate.json` (`FD.fail`): past `FAIL_N` (20) in `FAIL_S` (10 s) the
+  answer is 429 and nothing more is written; no lockout a stranger can cause, and no sleep that
+  holds a uhttpd CGI slot. Then a `feed.json` no older than `FRESH_S` (else 503 `collector`),
+  `seen.json` (`{ ip, t, dash }`: the caller, and the port of its dashboard for the one-line page),
+  then `FD.answer` (events after `since` for the same `boot`, all of them for another). In the
+  feeder role every other op, `/api/setup` and `/api/remote` answer 403 `feeder`, before any
+  sign-in; `main` (option `gateway` or the default route) and `port` (`dash`) only for a caller
+  on its networks. `app.js` shows one line with a link instead of the dashboard (`PM.feederLine`).
+- **The main router.** `config ap` with `source 'lookout'` (port 8080): `nodes.ubus_list` lists it
+  with `via`, even when a confirmed lookout stands for it (the feeder wins and the node stays
+  one; the page finds it by `ap_id` too, `PM.nodeKey`); `ap-poll.lua` runs `feedc.poll` instead of
+  `aps.poll` for it with the same deadlines, 512 KB cap, address-to-MAC check, back-off and states.
+  The token is its own file, `ap-<id>.token` (32 hex digits; never the ubus way's `.pass`), and
+  goes only into the request text. `feedc.check` validates every field (`aps.decode` caps first;
+  rates up to 5e10 bit/s), keeps events in order, at most 16 a device an answer. Answers: 401
+  `token` and 403 `unpaired` are `auth`; 401 `key`, 400 `op` and 403 `setup` are a lookout without
+  `op=feed` (`old`); a `v` above 1 is `newer` (update this router), 0 or not a number `invalid`;
+  404 is `unsupported`; 429 and 503 `down`.
+- **The cursor** (`boot`, `seq`) belongs to the collector: `apfeed.settle` writes
+  `<run>/ap/<id>.cursor` (`{ mac, boot, seq }`, bound to the access point's MAC) after it has
+  queued an answer's events, and hands it to the next poll. A poll without a cursor (first poll,
+  another MAC, after a switch of way) takes the document but no events, so a restart of either
+  side never replays old moves. The events the access point dropped before the router came back
+  are not reported (`missed` and `restarted` were removed: nothing showed them).
+- **Into roaming.** `apfeed.settle` queues each answer's events on the access point (`EVQ` 512);
+  `merge` takes them once, by device (known on this router only), in time order: a join on
+  another node than the last is `RM.move` at the join's time, no earlier than the leave before it,
+  then a last hop to where it is now if that differs. Moves at or before the last one roaming
+  already has for that device are skipped (the replay guard). Leaves are kept `REJOIN_S`
+  (`st.left`) as the floor for moves the polls see later. A device handled by events skips the
+  poll-based roam.
+- **Rates.** hostapd's `get_clients` rate unit is 10 bit/s on stock OpenWrt 23.05 and later and
+  kbit/s on older and vendor builds. `wifi_hostapd.rate_scale` decides per answer: first the ratio
+  to iw's (router) or iwinfo's (access point) rate for the stations both list (about 10 or about
+  1000, applied to the whole answer), then the firmware (`/etc/openwrt_release` on the router,
+  `system board`'s release on the access point: OpenWrt 23.05+ or a snapshot is 10 bit/s, an older
+  OpenWrt kbit/s; another distribution says nothing, since forks on 23.05+ carry the same hostapd
+  change), and only last the size (a number above 12000000), which misreads
+  an answer whose stations are all under 120 Mbit/s. iw's and iwinfo's own rate wins for the
+  stations they list (`aps.merge` too).
+- **Switching the way** (`op=ap_check` with `via`): the same `config ap` section and node id; the
+  session and the cursor go (`actions.lua` and `apfeed.tick` both drop them, and the queued
+  events), so no device is listed twice. `aps.carry` keeps `ports`, never `events`. Each way keeps
+  its own secret: switching back does not reuse the other's.
+- **Specs and the suggestion.** `aps.parse_system` keeps `flash_total_kb`, `flash_avail_kb`
+  (`system info`'s `root`, KB), `target`, `rootfs_type` and `os_version` (`system board`); the
+  ubus way puts them in `nodes[]`, `apfeed` keeps them in `<run>/ap/<id>.specs` across restarts.
+  `aps.can_host(node)` (mirrored word for word by `PM.apCanHost`) says whether lookout fits: about
+  2 MB free storage (`HOST_FLASH_KB`, from `install.sh`'s check) and OpenWrt 24.10 or newer
+  refuse; under 16 MB free memory only warns (`code: "memory"`, a sentence added to `why`, `ok` as
+  storage says), since free memory moves by tens of MB between two reads on a 64 MB box; `ok` nil
+  when nothing is known. An 8 MB-flash Archer C6 v2 on 25.12.6 has 384 KB
+  of overlay and 144 KB free: no.
+- **Pairing.** `op=ap_pair` (router): refuses `cannot_host` when the last known specs say lookout
+  does not fit; a token from `/dev/urandom` written under the lock with `writef_private` (root,
+  600), kept until `renew: true` (Connect again) makes a new one; `code` = its SHA-256, `command` =
+  `feedc.setup_command`. The command is a script in the same form as the sign-in's (`sh -e
+  <<'EOF'`, lines of at most `aps.MAX_LINE`, see "Setup / removal commands"), so a paste over SSH
+  is never cut, and it changes nothing on any failure: OpenWrt check (`NOT_HERE`); finds lookout (`/usr/bin/lookout`, or `/opt/lookout/lookout` for a standalone install);
+  when it is missing or cannot pair (`lookout help` has no `feeder <code>`, an older lookout):
+  free space (`df -kP /overlay`, else `/`) of at least `NEED_KB` before any download, else one
+  sentence; the installer downloaded to a `mktemp -d` file and checked (its marker on line 2,
+  `main "$@"` last) before it runs (`--no-luci`, apk or opkg as `install.sh` picks; `--version`
+  only when this router's is at least `FEEDER_MIN`, so a dev build does not pin a version without
+  the feature); then checks again that the result can pair; then `lookout feeder <code>`, the only
+  step that prints "lookout: access point ready". The installer and lookout get `</dev/null`
+  (`sh` reads the rest of the script from its input as it goes). `removal_command()` (unpairing)
+  runs `lookout feeder off` only where `lookout feeder` says `paired: yes`, else `NOT_PAIRED` and
+  nothing changes. `feeder_test` pastes both into a terminal's `busybox ash -i` (`tests/lib/pty.lua`)
+  with df, wget, the installer and lookout stood in for. On the
+  access point the hash goes next to the access key (`feeder.hash_path`:
+  `/etc/lookout/feed.hash`), 640 with the web user's group so `api.lua` (running as `lookout`) can
+  read it.
+- **Security.** Protected: the token never leaves the router except over the LAN in the request;
+  the access point holds only a hash, so reading its flash does not let anyone read another access
+  point or the router; wrong guesses are counted and capped without locking out the router; only
+  callers on the access point's own networks; nothing is written to the router from the access
+  point (pull only, no new write endpoint on the router); the address-to-MAC check runs before the
+  request. Over the SSH link (below, when this router has dbclient) the token stays home and the
+  box is authenticated. Not protected over HTTP: the request is plain HTTP, so anyone who can see LAN traffic can copy
+  the token and read this access point's device list (that is all it gives), and can replay a
+  request; a box that takes the access point's address and MAC can feed the router invented
+  devices and moves (bounded by the caps and checks; it cannot reach anything else), as with the
+  ubus way. Connect again makes a new token; the old one stops working once the command runs.
+- **Measured** (test image, OpenWrt 25.12.6 and 24.10.4): the feeder role's lookoutd at 3.1 MB RSS
+  with no radios; a cycle of `F:step` alone with 40 stations and 64 wired MACs plus writing
+  `feed.json` every fifth: 0.23 to 0.28 ms of CPU, Lua heap 572 KB, `feed.json` about 22 KB. A real
+  cycle also runs `iw` and `ubus` per interface, and each read by the main router starts a CGI Lua:
+  not measured. The role's own log line (every 60 cycles, children included) reports the real
+  figure on hardware; the CHANGELOG gives no CPU number.
+- **Mock.** `dev/mock.py --aps=5 --feeder` (implies `--ubus`): the second access point is a feeder
+  with four ports, the fifth runs a lookout that is too old (`old`). Every access point that
+  answered has specs; the first has too little room (`ap_pair` answers `cannot_host`). `--ap
+  --feeder` adds `feeding`.
+- **Not done** (review of the integration, round E): with Wi-Fi off on the feeder `radios()`
+  answers nil and the last list is kept, so the main router keeps showing those radios; `lookout
+  status` on a feeder still talks about finishing setup (it should say it shares its devices with
+  the main router); after switching an access point from the read-only sign-in to lookout, that
+  sign-in stays on the access point and its password on the router (offer its removal once the
+  feed answers).
+- **Not verified on hardware**: the installer run from the pasted command on an access point with
+  room (the failure paths ran in the test images), the bridge table's port names on DSA and
+  swconfig boxes, the uplink port found from the caller's MAC, the measured cost with real radios.
+
+### Live joins and leaves (`apevents.lua`, `ap-listen.lua`, `aplive.lua`)
+
+Polling says who is on an access point once a minute; the access point's own Wi-Fi daemon says
+the moment a device joins or leaves. uhttpd-mod-ubus forwards those notifications to anyone allowed
+to subscribe: `GET /ubus/subscribe/hostapd.<ifname>` with `Authorization: Bearer <session>`, an
+endless answer with one `event: <type>` / `data: {json}` block per notification. Nothing is
+installed on the access point; the ACL gains `":subscribe"` on `hostapd.*` (`aps.ACL`).
+
+- **What uhttpd answers** (the 25.12.6 image's real uhttpd/rpcd, and the Archer for the refusal):
+  - HTTP/1.1: chunked, one chunk per event; HTTP/1.0: a plain stream to the close.
+  - No `:subscribe` in the ACL, or a session that is gone: **HTTP 200** with
+    `{"code":-13,"message":"Permission denied"}`, never a 403. `apevents.answer` -> `denied`.
+  - An object that does not exist: 200 with `{"code":4}` (`missing`). The object going away while
+    followed (Wi-Fi off, `wifi reload`): the chunked end `0\r\n\r\n`, then the close.
+  - An idle stream is closed by uhttpd's network timeout (`-T`, uci `uhttpd.main.network_timeout`,
+    30 s by default), counted from the last bytes sent: measured on the Archer (OpenWrt 25.12.6)
+    the 5 GHz stream, quiet at night, closed 30 s after its last event every time, abruptly (no
+    `0\r\n\r\n`; curl exit 18). The 2.4 GHz stream stays open because passing phones' probe
+    requests keep it busy (they are dropped by the listener, but they are bytes on the wire). No
+    keep-alive lines are sent, and none can be asked for. uhttpd itself keeps running. The
+    listener treats such an end as normal (below); an earlier note here ("150 s idle and still
+    open") was a stream that probes kept busy.
+- **The listener** (`ap-listen.lua <job>`; `aplive` writes the job only when it changes and starts
+  the helper when its heartbeat is missing or older than `DEAD_S` 30 s, back-off 10/30/60/300 s; a
+  stale one is killed only if its cmdline holds `ap-listen.lua`). Job: `{ v=1, run, pass_dir,
+  parent, aps = [{ id, addr, port, mac, dev, user, ifaces, chk }], neigh }`, the interfaces being
+  the Master ones of the last good poll. Per access point: sign in (the poll's password file
+  checks, `aps.credentials`), check the address still belongs to its MAC (`aps.addr_ok`, the
+  neighbour evidence in the job) before every connection, one stream per interface (at most 8 access
+  points, 8 streams each, `CONNECT` 3 s, `REQ_S` 6 s for the head), nixio non-blocking sockets in
+  one `poll` loop. Every `RENEW_S` 60 s a `system info` call on the same session keeps it alive
+  (rpcd touches a session on every check; the 900 s timeout never runs out); an uptime that went
+  back means the access point restarted: its streams are opened again. A refusal signs in once more
+  and tries again; refused again: `needs_permission` (all streams stopped, tried again after
+  `RETRY_S` 30 min or at once after a Check, which changes `chk`). A stream's session is compared
+  with the current one, so two streams refused on the same old session sign in once. Reconnect
+  back-off 2, 5, 10, 30, 60, 120, 300 s, reset after a stream lived 60 s. **The idle close** is not
+  a failure: a stream that delivered its head and ended after `QUIET_S` 20 s or more (abruptly or
+  with the last chunk) is opened again at once (`s.reopen`, at most one a stream every `QUICK_S`
+  10 s), keeps reporting `on` while it does, resets its back-off and never counts toward
+  `missing` or `needs_permission`; the reopened head goes through `stream_answer` again (it sets
+  `opened`, clears `reopen`), and a reopen that is refused, missing or not answered within `REQ_S`
+  turns `connecting` and takes the back-off. Before this a quiet band's stream sat in `connecting`
+  for minutes (2, 5, 10, 30, 60 s waits, none of them living 60 s) and its joins and leaves came
+  only from polling. An event sent in the moment between the close and the reopen is lost; the
+  next poll catches the device. Tests: `fake-ap-http.lua` `idle_s` and `abrupt`; job `quiet_s`,
+  `quick_s`. `{"code":4}` (`missing`:
+  for a moment after a Wi-Fi reload, for good while a radio is off) waits `MISSING` 5, 15, 60,
+  300 s, one step further each miss in a row, back to the start once the stream opens; a missing
+  stream counts as fine in the access point's state only at the last step (radio off), so the
+  access point reads `connecting`, not `on`, while one of its radios is deaf after a reload. It exits when its job is
+  gone, its parent is gone, or the pid file names another listener; on exit it marks every spool
+  `off` and removes the pid file, except when it gives way to another listener (the spools are that
+  one's now).
+- **Caps.** Head 4 KB, a line 4 KB (longer: skipped to its end), an event 2 KB, an error body 1 KB,
+  a chunk-size line 64 bytes; 10 kept events a second per access point (`EVENTS_S`, the rest
+  counted as `dropped`), 32 KB read a second per stream (`BYTES_S`; a real stream is about 1 KB a second; past it the socket waits for the next second). Probe requests (`probe`, many a
+  second from phones passing by) and every type not in `apevents.KEEP` are dropped as their
+  `event:` line arrives: their data is never buffered, parsed or written.
+- **Mapping** (`apevents.map`): `sta-authorized` -> join; `auth`, `assoc`, `reassoc` -> `try`
+  (spooled, ignored by the collector: a device counts as joined once authorized); `deauth`/`sta-deauth` -> leave `left` (the device said
+  goodbye); `inactive-deauth` -> leave `out_of_range` (the access point gave up after not hearing
+  it; its time is the last `seen_at`); `disassoc`, `sta-disassoc`, `sta-deauthorized` -> leave with
+  no reason. A kick by the access point cannot be told from these. Bad MACs, an `ifname` that is not
+  the stream's and more than 8 tables are refused.
+- **Spool** `<run>/ap/<id>.live` (600, at most 64 KB): `{ v, id, boot, up, state, why, streams,
+  seq, ev: [last 128] }`, written at most every 0.5 s and every `BEAT_S` 10 s; each event has the
+  listener's `seq` and its router uptime. `apevents.accept` takes an event once: same listener boot
+  -> by `seq`; a new boot -> only an uptime after the last one taken; never one older than this
+  collector's start, never one older than `MAX_AGE` 120 s. A restart of either never replays.
+- **Collector** (`aplive.lua`, hook points in apfeed.lua: `tick`, the due line (`soon`), `docs()`
+  (`doc`), the merge (`flush`), `node()`, `init`). Per device and access point the last join or
+  leave (`MAX_EV` 512), with its interface: a leave keeps the device listed for `DROP_S` 20 s, then
+  takes it off that access point's list even while its last poll lists it; a poll answered after
+  the leave that lists it wins. A leave is taken only for a device that access point listed or that
+  joined it (invented leaves cannot crowd out the real ones). The spool is parsed only when its
+  stat (mtime, size, inode) changed or it was written in the last 2 s. A join not in the last answer adds a station with the interface's band, SSID and channel
+  and the exact `assoc_at`, no signal, and asks for an early poll (`soon`: 2 s later, at most every
+  10 s). Moves still come out of `aps.owners` on the adjusted lists, so a live move confirmed by the
+  polls is one move, timed by the live association. A leave and a join on one access point within
+  `DROP_S` (not after out of range): one drop-out line (roaming's 6 a device an hour, then a closing line). The leave line
+  says why (`leave_text`, within `DROP_S`+40 s of the event); offline entries get `left_at`,
+  `left_why` (`left`, kept 24 h, 512 devices, only within 10 min of `last_seen`).
+- **Band changes** (`tests/fixtures/aps/live-band-change.txt`): a device that moves between the
+  interfaces of one access point sends a leave on the old one and a join on the new one, in either
+  order, the old one's lines often seconds after the join (hostapd frees the station late). A leave
+  from another interface than the device's current join is ignored; a leave then a join on another
+  interface is not a drop-out; the station is listed on the new interface (band, SSID, channel)
+  until the next poll.
+- **inactive-deauth** is sent whenever hostapd frees a station: a second after the device's own
+  disassoc (recorded on the Archer: disassoc, disassoc, inactive-deauth), and first when it gave up
+  on a quiet device. Only the second is `out_of_range`: one after a disassoc of the same leave
+  (within 5 s) keeps that leave's reason, so a short drop-out stays one line.
+- **Idle polling off** (`ap_poll_idle '0'`): while nobody looks there is no listener (`aplive.tick`
+  gets `listen = false`: no job, so the listener stops) and no early poll for a join (`soon`); it
+  starts again when someone looks.
+- **Polling stays as it is** (signal, rates, bytes, radios, and the truth when a stream is down).
+  It could slow while every stream of an access point is `on` (e.g. 1 min to 3 min with idle
+  polling, since joins, leaves and moves no longer depend on it); not done: signal history and the
+  roaming signal buckets need the minute polls.
+- **Cost** (25.12 container on an M-series Mac; a router's CPU is slower, its memory the same):
+  2 streams, 100 probe requests a second dropped plus 2 kept events a second for 20 s: 0.4 % CPU,
+  RSS about 2 MB (peak 2.1 MB). A 300 KB line and garbage: RSS stays under 8 MB (the test's cap).
+  The real Archer (refused, two interfaces): VmRSS = VmHWM 1996 kB.
+- **UI.** `model.js` `apFeed`: an access point that answers but `live: "needs_permission"` adds
+  "Connect again to see joins and leaves as they happen." (`live` field for the page). The Access
+  points page's Connection card (`aps.js connCard`) shows it with a Connect again link, and a
+  "Joins and leaves" line (`on`: as they happen; else each time lookout asks it).
+- **Mock.** `python3 dev/mock.py --aps=3 --ubus --live`: one access point `on`, one
+  `needs_permission`, a drop-out line, an offline device with `left_at`/`left_why` and its leave
+  line.
+- **Real hardware.** The bench Archer (ACL installed before this release, no
+  `:subscribe`): polling ok (`phy0-ap0`, `phy1-ap0`); the listener got 200 + `-13` on both, signed
+  in again, was refused again and wrote `needs_permission` ("no permission to follow joins and
+  leaves"). Its configuration was not changed.
+- **Not verified on hardware**: a real stream with the new ACL (only the image's uhttpd and the fake
+  objects), `sta-authorized` on older hostapd builds (without it a join waits for the next poll), the event
+  rate of a busy access point, uhttpd's limit on concurrent subscribers.
+
+### A real access point on the bench (`dev/real-ap.sh`)
+
+The access-point pages against a real OpenWrt access point on the LAN, with lookout as a stand-in
+main router in `lookout-test:25.12.6` on the Mac (no router hardware needed for lookout itself).
+
+- Which access point: `AP_ADDR`, `AP_MAC`, `AP_ID` (and `AP_NAME`) from the environment or from
+  `dev/real-ap.env` (untracked, ignored by git; copy `dev/real-ap.env.example`). The script has no
+  defaults for them and stops with one sentence when one is missing; `dev/check-names.sh` fails
+  if a dev script gets a device's MAC, address or id as a default again.
+- `AP_PASS=<password file> dev/real-ap.sh` starts it; `--check` asserts from the live state
+  document (node `ok`, its radios, stations attributed, link rates under 5 Gbit/s and under
+  1.15 Gbit/s on 2.4 GHz, signal in range) and prints a report; `--shots DIR` takes the dark
+  1440/390 screenshots (Radios, Devices, Topology, each of its stations' device page); `--neigh`,
+  `--logs`, `--stop`. Dashboard on `http://127.0.0.1:8797` (`PORT`), key `devkey`.
+- What reaches the access point, all over the read-only sign-in: ap-poll.lua's reads, nodes.lua's
+  ping, and ap-listen.lua, which signs in with the same password, holds one event stream per Wi-Fi
+  interface and renews its session every 60 s. Nothing changes a setting there.
+- Live mode, not replay (apfeed is off in replay and the replay clock is frozen): the real
+  `lookoutd.lua` from a copy of `router/` in `/opt/lookout` with a tarball-style `lookout.conf`
+  (setup complete, topology router, one `config ap` with `source 'ubus'`), served by `httpd.lua`
+  behind `dev/openwrt-test/tcpsvd-shim.lua`. The password file is mounted read-only and copied to
+  `/etc/lookout/ap-<id>.pass` (root, 600).
+- The container sits behind the Mac's NAT. `br-lan` is a bridge with no ports and
+  `192.168.1.2/32` (no subnet route, so the access point is still reached through eth0); the
+  access point and the Mac's ARP entries for its /24 are permanent neighbours on it. nodes.lua
+  then finds the access point in the neighbour table (`how = "neigh"`) and ap-poll.lua's
+  address-to-MAC check passes on `br-lan`, with no test-only job fields.
+- Cannot cover: the main router's own radios and apps (no flows pass through it: Using now stays
+  empty; Download/Upload come from the access point's counters, `rate_src: "ap"`), DHCP names
+  (no leases), devices leaving (the neighbours are permanent until `--neigh` or a restart; ones
+  that left stay online), ARP-spoofing and lease churn, roaming between two access points (one
+  access point), and the cost of a round on a slow MIPS main router.
+- Found on the first run (OpenWrt 25.12.6 on the access point): hostapd's `get_clients`
+  `rate.rx/tx` is kbit/s × 100 (13000000 for iwinfo's 130000 kbit/s, MCS 14, 20 MHz, short GI),
+  not kbit/s as `wifi_hostapd.parse_clients` and `tests/fixtures/aps/hostapd-get-clients.json`
+  assume, so link rates were 100 times too high (2.4 GHz phone at 14440 Mbit/s). Radios, channel
+  busy (ath10k 5 GHz and ath9k 2.4 GHz both report it), signal, noise, MCS/NSS/width, retries,
+  model, firmware and uptime read right.
+
 ### Access points (`nodes.lua`, round B of several nodes)
 
 The owner names a device as an access point (Devices › "Is this one of your access points?", not
@@ -1258,7 +1596,7 @@ with any brand; nothing is asked of or changed on the access point. Round C can 
   its `since` moves only when one joins the set that was not down in the last 30 min
   (`BANNER_GAP`), so a dismissed banner stays dismissed while one box flaps or one of several
   comes back. The dashboard's Fix opens Settings › Other lookouts when only router-mode lookouts
-  are down (`apFix`), else Settings › Access points.
+  are down (`apFix`), else the Access points page (the box's own page when one is down).
 - **`nodes[]`.** `list(t, lookouts)`: this box first (`self`), then each confirmed lookout from
   `peers.lua` (`source: lookout`, kind from its hello's mode, its MAC from the neighbour table),
   then the named access points (`source: manual`). One source per node: a lookout at a named
@@ -1268,7 +1606,8 @@ with any brand; nothing is asked of or changed on the access point. Round C can 
   `devices` and `offline` (never an address: it may be another device's by now), and the radio's
   station count goes down with each Wi-Fi one; Topology draws them under this box.
 - **The dashboard.** Home: an Access points card once one is named (name, address, Answering /
-  Not answering, its delay or when it last answered). Settings › Access points: every node of D.aps
+  Not answering, its delay or when it last answered). (Until 0.9.5's Round E; now the Access points
+  page, below.) Settings › Access points: every node of D.aps
   (Rename and Remove for a named one; "Name it" for another lookout working as one, which adds
   its entry), an intro while it is empty, Add (a form with the devices, online first, none
   preselected unless opened from one, never yours or a blocked one: `apPick`; and "Type an
@@ -1283,7 +1622,275 @@ with any brand; nothing is asked of or changed on the access point. Round C can 
   A box on another VLAN than the router's LAN is found only through a
   typed address.
 
-### `sys.lua` additions
+### Boxes plugged into boxes (`nodes.chain`, `nodes.owner`)
+
+Phase 1 of the plan for a private link and wired devices (kept outside git). Router and page only;
+it uses the port lists that feeders already send. Reviewed by a separate agent; its findings are
+fixed here.
+
+- **What a feeder lists.** `feeder.ports_of` marks the port to the main router `uplink` and lists
+  MACs on the others. A box on Wi-Fi to the main router has no such port and lists every wired
+  port. A box that did not find the way at all (no `gwmac` in its bridge table) now lists no MACs,
+  counts only: before, every port's MACs went out, the main router's side included, and
+  `nodes.attach` read the whole LAN as wired behind it.
+- **Claims.** `nodes.claims(others)` -> `mac -> { { key, port, speed, ok, cut } }`, each box once
+  per MAC; `ok`: its `state` is `ok`; `cut`: the port hears more (`n`) than it lists (64).
+- **Parents** (`nodes.chain` -> `{ key -> parent key }`, sets `nodes[].parent = { node, port }`):
+  Y's parent is X when X lists one of Y's MACs (`mac`, `macs`, the feeder's own `macs` from
+  `apfeed.own()`) behind a port and X's claim is `ok`. Of several, the nearest: the one every
+  other claimant also lists. No single nearest (two unrelated boxes, two that list each other) or
+  a ring: none. The real parent at any depth; the page draws three levels at most (`aps.js nest`,
+  `app.js apTree` clamp the level, and a deeper box sits at the third on the same trunk).
+- **Devices** (`nodes.owner(cs, up)`): claimants that are `ok` first when there is one; one
+  claimant takes it; of several, the deepest on one chain (all the others are its ancestors in
+  `up`). A `cut` claimant cannot veto unless it is below the candidate (its list may have left the
+  other box out). Claimants on different branches: none, so the device stays this router's. A
+  Wi-Fi station is never made wired.
+- **Hold.** Only when no box lists the device now: `held[mac]` keeps the last claim for `HOLD_S`
+  (900 s, as `portseen` in `normalize.lua`) while that box still reports ports and this router
+  hears the device on the port it hears the box on (`rport`, from the box's own entry before the
+  boxes leave the list). Heard on another port of this router: moved, at once. Module state on
+  `doc.ts` (none without one), cleared in `init`, `reset_held()` for tests; entries for boxes no
+  longer listed or past the hold go each cycle.
+- **Page.** `model.js nodesOf` drops a parent that is the box itself or not on the list, and cuts
+  a ring once. `aps.js nest()` puts each box under its parent (indent per level; "plugged into X"
+  in the second line, which phones hide, and in the row link's `aria-label`). The box page's
+  Connection card has "Plugged into X, LAN 3" (`.plk`, the one link style for other boxes),
+  Wired ports names the child boxes on their port (links, "+N" past two) and leaves out the
+  devices of every box below them, and the uplink row says "(to X)". `exLines` names X for a slow
+  uplink. Topology's `apTree` draws a child box after its parent's devices, one step further in.
+- **Mock.** `--ap-chain` (implies `--feeder`, at least 3 boxes): the third runs lookout and is
+  plugged into the second's `lan3`; one wired device is the second's, one the third's.
+- **Not verified on hardware**: a real chain of two feeders; DSA bridge tables ageing out
+  hardware-switched hosts (the hold is there for it).
+
+### A private link to the access points (`aplink.lua`; phases 2 to 7)
+
+The rest of the plan for a private link and wired devices (kept outside git). Before it, the
+read-only password, the rpcd session and the feeder's bearer token crossed the LAN as plain HTTP,
+and the address-to-MAC check was all that stood between the router and a device posing as the
+box. Now, when this router has dropbear's client 2024.86 or newer (`/usr/bin/dbclient` and
+`dropbearkey`; OpenWrt 24.10 and later), every access point set up from then on is read over SSH:
+the box runs its own dropbear, no password, session or token crosses the LAN on each read, and the
+box proves it is the box the owner set up. 2022.82 (OpenWrt 22.03, 23.05) writes no
+`known_hosts` with `-y` and ignores `BatchMode` and `StrictHostKeyChecking`, so no key could be
+pinned: `aplink.client_ok(dbclient -V)` keeps such a router on HTTP. Without dbclient, or for a box
+set up before, the HTTP way stays as it was.
+
+- **Setup** (`aplink.setup_command{ pub, secret }`; `actions.ap_setup`, the page's command). Run
+  once as root on the box: user `lookoutap` (uid from 900, `*` in `/etc/shadow`, home
+  `/etc/lookout-ap`, every file root's, 755/644), `authorized_keys` with only this router's key
+  (`<pass_dir>/ap_ed25519`, made by `dropbearkey` on first use) and
+  `command="/etc/lookout-ap/report",no-pty,no-port-forwarding,no-agent-forwarding,no-X11-forwarding`,
+  the report script, and ubusd's own ACL `/usr/share/acl.d/lookout-ap.json` (the read calls the
+  report makes, `subscribe` on `hostapd.*`; nothing that changes a setting), then
+  `killall -HUP ubusd`. The command stops before changing anything on a box that is not OpenWrt,
+  or has no `ubus`, no `dropbearkey` or no host key yet. It also takes the HTTP sign-in off the box when one is there.
+  Removal (`aplink.removal_command`) undoes all of it.
+- **Proof of the box.** The command carries a 128-bit secret `S` made on the router
+  (`<pass_dir>/ap-<id>.pair`, 600). The box writes `sha256(S .. " " .. blob)` for each of its
+  host keys to `/etc/lookout-ap/proof` (the secret itself is not kept there). The first
+  connection accepts whatever key it is shown (`dbclient -y`, a throwaway `known_hosts`); the
+  report's first line is `H 1 <proofs>`, and the key is pinned (`<pass_dir>/ap-<id>.hostkey`) only
+  when its proof is among them. `.pair` is then deleted, and every later connection runs with
+  `StrictHostKeyChecking=yes` against a `known_hosts` holding only the pinned key
+  (`<run>/ap/<id>.home`, deleted after each run). The pin is written only while `.pair` still
+  holds the same secret (a Remove or Connect again meanwhile keeps nothing). A device that takes the box's address and MAC
+  does not know `S`, so before pinning it fails the proof, and after pinning it fails the key
+  check: both `wrong_key`. A box whose host key really changed (reflashed) is also `wrong_key`;
+  Connect again (`renew`) makes a new secret and drops the pin.
+- **The report** (`aplink.report_script()`, shell on the box, chosen from
+  `SSH_ORIGINAL_COMMAND`): `poll` prints `S <kind> <ifname|-> <json>` (one `ubus -S call` each:
+  sysinfo, board, netdev; for each AP interface status, clients, info, assoc), `B <bridge> <hex>`
+  (`brforward`) and `P <bridge> <port_no> <member>`, then `END`; `events` prints `I <ifname>`,
+  `E <ifname> <json>` (probes dropped on the box) and `T <uptime>` every 30 s, and kills its
+  subscriptions when the router stops reading (`trap '' PIPE`, `kill 0`) or when hostapd's objects
+  change (a Wi-Fi reload makes new ones and `ubus subscribe` keeps the old); `feed <since> [boot]`
+  prints `F <json>` from `lookout _feed` (cli.lua, what `op=feed` answers over HTTP) or `X old`,
+  then `END`. Everything it prints is untrusted: `aplink.parse` caps the output (`MAX_OUT`, a line
+  `MAX_LINE`, `MAX_IFACES`, `MAX_BRIDGES` 4, `MAX_PORTS` 32), and `aps.from_report` feeds the
+  answers through the same checks as the HTTP conversation.
+- **Moving a box from HTTP.** Showing the command writes `.pair` and nothing else: `ap_check` moves
+  a box to `transport 'ssh'` only once its key is pinned, or when it has no password or token to
+  be read by meanwhile. Until then `ap-poll.lua` tries the link beside the HTTP conversation (on
+  port 22, `aps[].ssh_port` in tests); when the box proves the secret, that answer is the run's and
+  the password goes (the setup command took that sign-in off the box). `nodes.transport_of` reads
+  a box with a pinned key over SSH at once (port 22) while its settings still say HTTP; the next
+  Check writes it down. So the command shown and never run breaks nothing, and a feeder whose
+  pairing skipped the link (no dropbear there) stays on HTTP.
+- **Polls** (`ap-poll.lua`): every SSH client starts before any socket opens, and their pipes join
+  the same poll loop (nixio `fork`/`dup`/`exec`, `setenv` for `HOME`: `exece`'s env table did not
+  take; non-blocking reads, `waitpid "nohang"`). Each gets the AP's deadline plus 2 s, then
+  SIGKILL. `aplink.classify(code, stderr, report)` names the state: `wrong_key` (key unknown or
+  changed), `auth` (no auth method, no report), `no_ssh` (this router has no `dbclient` any
+  more: Connect again then makes the HTTP sign-in and drops the link's files), `down` (refused,
+  no answer, cut, stopped), `invalid` (not the report, cut short, another format). A stock
+  box's wired ports come from its bridge table (`aplink.ports`, `hosts_fdb.parse_brforward`,
+  `feeder.ports_of`), so boxes without lookout now place their wired devices too (`nodes.chain`).
+- **Live joins and leaves** (`ap-listen.lua`): one `events` session per box (`dbclient -K 30`)
+  instead of one HTTP stream per interface. The streams the box announces with `I` are followed;
+  on the first `T` the others are missing. No `T` for `ALIVE_S` (75 s) closes the session, as does
+  a change in the set of interfaces; the next step opens it again. `wrong_key` and `auth` turn the
+  box's live feed off.
+- **Feeders over SSH** (`feedc.setup_command{ link }`, `actions.ap_pair`): when this router has
+  dbclient, the pairing command also sets the link up on the box (guarded by
+  `[ -x /bin/ubus ] && command -v dropbearkey`), and the feed is read with
+  `feed <since> <boot|-> [dash]` instead of `GET /cgi-bin/lookout?op=feed` with the bearer. The
+  token file stays (the HTTP endpoint still takes it), but it no longer crosses the LAN.
+  `lookout _feed` (cli.lua, quick config load) runs as `lookoutap`, so it cannot write
+  `<run>/feed/seen.json`: lookoutd makes `<run>/feed/ssh/` owned by that user, `_feed` writes who
+  asked there (`SSH_CLIENT`'s address, the dashboard port), and `feeder.seen(run)` takes the newer
+  of the two, checked field by field (the uplink port, the box's one-line page, "being read").
+- **Switches without a bridge table** (`feeder.switch_ports`): on an older swconfig switch the
+  bridge sees one CPU port, so `ports_of` finds nothing. The feeder then reads
+  `swconfig dev <sw> get arl_table` (`Port N: MAC xx:..`), names ports from `board.json`, and
+  drops the CPU port and the uplink. The format is from the driver's source, not from a device.
+  Asked at most once a minute (one `swconfig` run per port); a switch that never answers the table
+  three times is not asked again.
+- **Config and state**: `config ap` gains `option transport 'ssh'` (port 22 by default, no user);
+  `nodes[].transport` (`ssh` | `http`) and the self node's `ssh` (this router can make the link);
+  the states `wrong_key` and `no_ssh`. The page shows the link in the Connection card's Link row
+  ("Private, its key checked" or "Readable on your network"), and for a box still on HTTP when the router can do better, the nudge "Other
+  devices on your network can read what it sends. Connect again to make the link private."
+- **Costs and limits.** A poll is one SSH handshake per box: every 10 s while the dashboard is
+  open (apfeed's `EVERY`), every minute otherwise; the events session stays open. Not measured on
+  a MIPS router (dropbear's ed25519 is fast, but the handshake costs CPU on both ends). The
+  one-time secret reaches the owner's browser in the setup command, over the dashboard's own
+  connection, which is plain HTTP on the LAN: someone who reads that page as it loads and then
+  answers at the box's address before the box does could get their key pinned. Small window
+  (between showing the command and the first proof), but the dashboard over HTTPS is what closes
+  it. `aplink.classify` reads dbclient's stderr, which after sign-in carries the far side's too:
+  an unproven box can make itself `auth` or `down` rather than `wrong_key`, never pinned. A box running OpenSSH instead of dropbear: the setup command refuses on a stock box;
+  a feeder's pairing then skips the link and stays on HTTP, but the router still tries SSH (`auth`
+  until it is paired again on a router without the link). Not verified on hardware yet: the
+  report as a non-root user under the ACL, `brforward` as non-root, `arl_table`, a real
+  `lookout _feed` as `lookoutap`.
+- **Tests**: `tests/unit/ap_link_test.lua` (pure: the command, parse, classify, proof, ports,
+  events; live in the container: setup, pairing and pin, wrong key, wrong secret, refused and
+  moved, another router's key, a feeder's `_feed`, the events listener, removal and cleanup).
+  Mock: SSH by default, `--ap-http` for the old way, `--ap-states` gains `wrong_key` and `http`.
+
+### The Access points page (`aps.js`, `aps.css`; Round E)
+
+- **Where.** View `aps` (`SLUG` `access-points`), between Wi-Fi and Devices in the rail, under More
+  on phones, hidden on an access point (`AP_PAGES`). A box's page is `go('aps', id)`: the id
+  (`'self'` for this router, else the node id) rides in `history.state.ap` like a device page's
+  `sel`, not in the URL; `here()` adds `+` so Back from a box goes back to the list when it came
+  from there. `window.LK.ap` (app.js `apKit`) hands `aps.js` the router's helpers; `aps.js` draws
+  `#apPage` (laid over the old DOM by `morph`, so the ⋯ button, hover, focus and the state strip
+  survive the 2 s refresh; a new page is a plain `innerHTML`), owns `#addDlg` and `#renDlg`, and adds `LK.menus.ap` (the ⋯
+  menu, insights.js). `data-apgo="<id>"` anywhere opens a box's page (Home's card, Topology, the
+  Wi-Fi page's group headings, the banner's Fix, Settings' one row); the device page's "Mark as
+  access point" opens Add with that device picked (`LK_APS.add`). The `ap_down` and `ap_feed`
+  banners hide on this page (`AP_BANNER`). History: Remove uses `apKit.leave()` (Back when the list
+  is the entry before, else the list replaces the box's entry), and a box id that is gone is turned
+  into the list in place (`toList`), so Back is never trapped. `popstate` calls `LK_APS.close()`:
+  the dialogs belong to the page being left (a box added at step 1 goes again, as with Cancel).
+  Decided: the page has no address of its own (the id rides in `history.state`); a phone sheet has
+  no history entry of its own (Back closes it and leaves the page).
+- **Words.** `model.js`: `apNeed(node, {clk, dur, went, name})` is every state's row text, page
+  sentence, Connection fix line and one action (`check`, `again`, `install`, `update`, `addr`,
+  `switch`); `watch` marks a box only pinged (a quiet strip, not a problem). `apOrder` (this router,
+  then problems by `NEED_ORDER`, then by name). `apSpan`/`apClash`/`apChanFix`: 2.4 GHz channels
+  under 5 apart overlap (a same-channel pair is flagged only while 1, 6 or 11 is free; otherwise
+  sharing is the best there is), 5 GHz spans are the 40/80/160 MHz blocks from 36 and 149, 6 GHz
+  from 1; the fix names the wide one and a block no box uses. `apChanFixes` writes one sentence per group of
+  boxes linked by clashes (three on one channel are one group, "Spread them over 1, 6 and 11"), and
+  never sends two groups to the same free channel. `apLooks` (a device whose name says
+  router or access point). `apCanHost(node)` is `aps.can_host`'s mirror (storage and an OpenWrt
+  older than 24.10 refuse with the reason in `why`; low memory is `code: "memory"`, a warning only,
+  its sentence also in `warn` for Add's "storage not known yet" line).
+- **Merged with Round E** (the page was built on an early feeder snapshot). Settings' Access points
+  dialog (`apsDlg`, `PM.apMethods`) is gone: the page's dialog is the one flow and keeps its
+  behaviours: the method choice from the specs (`hostOf`/`OPTS`; `ap_pair`'s `cannot_host` shows
+  `apCanHost`'s reason), Connect again on a paired box sends `renew` (a new code; not for a box whose
+  command never ran, nor for Update it: the pairing command itself upgrades a lookout too old to
+  pair, so `ap_pair` has no `update`), `via` before `source` (`viaOf`), the `newer` state, the live
+  feed on the Connection card, AP speeds (`down_bps`/`up_bps`, `rate_src` `ap`) in the device list.
+  A named box that is also a confirmed lookout has the lookout's id; `named()` gives it its `ap_id`
+  (`PM.nodeKey`) so its devices, radios and moves match.
+- **Add.** Step 1 adds it (`ap_add`, watched only), asks what it runs (`ap_probe {addr}`, the
+  pre-check) and waits up to 15 s for that or the first ping: an address typed by hand that is then
+  down is removed again with "Nothing answers at …". Cancel, Esc, a click outside or Back during
+  step 1 removes it too; from step 2 on it stays ("is on your list now"), a click outside no longer
+  closes the dialog, and Esc says once more where to finish. Step 2 opens knowing the pre-check:
+  `openwrt` all three; `luci` (OpenWrt, no device list over the web) and `https` grey out See its
+  devices and preselect the install, which then skips the storage step (the install command checks
+  the room itself); `other` greys out both and preselects Only know if it is on, with "It runs
+  OpenWrt" for when the owner knows better; `none` (no web page) offers all three as before. Step
+  2 chooses: See its devices (`ap_setup`, default), See its devices, wired ports and exact times
+  (`ap_pair`: offered only when `apCanHost` is not false; unknown: the read-only sign-in goes first
+  and the install command follows when there is room), Only know if it is on (closes with a toast).
+  Step 3 shows the command and asks at once (`ap_check {via}`); the answer is the poll whose
+  `checked >= asked`; each failing state the box answers with shows its sentence and its action,
+  while not having run the command yet keeps the waiting line for as long as it takes (after a
+  minute: "This moves on by itself once it has"). Install with storage unknown is Step 3 of 4 (the
+  read-only sign-in) and Step 4 of 4 (the install). The dialog ticks every second by itself while
+  open, so Add from a device's page moves on although the page behind is not this one. A lookout found as an
+  access point (`D.lookouts` mode `ap`) skips to its pairing code. Commands do not expire, so the
+  page never says they do.
+- **Sign-in refused keeps no list.** The prototype kept the last list on a box whose sign-in is
+  refused; the backend drops a box's stations at once for auth, moved, unsupported and https_only
+  (`aps.CARRIED` is down and invalid only: the box is not ours to read), so the page says "Its
+  devices show here again once lookout can sign in" instead. A decided difference.
+- **Backend it needed.** `op=ap_probe {addr}` (actions.lua: queued, own process; one unsigned
+  `list hostapd.*` POST to `/ubus` through `aps.classify_probe`, then its front page for LuCI, or a
+  connect to 443; `sys.ask` is the bounded exchange: a connect that gives up, a capped read; never
+  a redirect followed, nothing signed). `op=ap_addr {id, addr}` (Change address: `nodes.lan_ok`, not another
+  one's address).
+- **Mock.** `dev/mock.py --aps=3 --ubus --roams --feeder`: Upstairs reads its list (room for
+  lookout), Garage runs lookout (wired ports), Garden office is down (one device moved off it, two
+  offline), a 5 GHz overlap with this router, and Archer_A7 (a look-alike; 144 KB free once added).
+  `--ap-states[=list]` gives one box per state, `--ap-slow` leaves the first Check unanswered, and an
+  address no device has never answers; typed .96, .97 and .98 answer the pre-check as OpenWrt
+  without the web device list, HTTPS only and not OpenWrt. `--nodes=2` with no access points: the empty page with a
+  lookout found as one.
+
+
+### Access points everywhere (the parity audit; Round E)
+
+An access point's devices count wherever this router's own do. What changed, by module:
+
+- **`nodes.attach(doc, nodes, own)`** folds a box's other MACs into its node (`node.macs`, at most
+  16) instead of listing them as devices: its BSSIDs and a feeder's interface MACs
+  (`apfeed.own()`, from the last answer; `feeder.own_macs` from `network.device status`), and the
+  device at its own address or host name. A nameless device next to the box's MAC (`M.sibling`: the
+  same first five bytes, the last within `SIB_NEAR` 4) folds when it has no IPv4, or when its IPv4
+  is within `SIB_WEAK` 2 of the box's and it has no host name or mDNS name (a TP-Link's WAN port
+  that took its own lease: the Archer's `…:8a` next to `…:89`). A device with a name is
+  never folded. Devices cabled to a feeder's LAN ports get `link = { type = "wired", node, port }`.
+- **`apfeed.lease_fill`**: a station on an access point with no neighbour entry here (an idle plug)
+  takes its address from this router's own DHCP lease, unless that address is another device's
+  now or the station is `held`. **`apfeed.heard(run, mac, up)`**: Coverage by room (`op=wifi`) for
+  a phone on an access point uses that box's last answer (no older than `HEARD_S` 60 s; the newest
+  association wins); the reading names `node`, and `wifi_save` keeps it.
+- **`.ever`** (a box whose sign-in worked once) is also written next to its password
+  (`<pass_dir>/ap-<id>.ever`, once), so a refusal after this router restarts still reads as the
+  sign-in that went away (the banner), not as the setup command never run.
+- **Joins, leaves, offline.** `devices.lua`: a device first seen with no address that gets one
+  within `JOIN_QUIET_S` 120 s of joining logs its join (the access point's join comes before its
+  DHCP request); a leave names the box ("Disconnected from Wi-Fi on Upstairs."); `P.dev[mac].n`
+  keeps the box it was last on, and `normalize` lists it on the network after a restart until that
+  box answers again (it was shown offline).
+- **`FEEDER_MIN` 1.0.0**: a 0.9.7 lookout cannot send `macs` or wired ports.
+- **Dashboard.** `model.js`: `device().node` (Wi-Fi or a feeder's cable), `nodesOf().macs`,
+  `yourAps(D)`/`yourAp` (own BSSIDs and MACs, plus the first four bytes for a box's other radios),
+  `apOui`/`apLooks` (a nameless TP-Link box on a cable is suggested on the Access points page once
+  `ap_probe` says it runs OpenWrt or nothing on the web), `apHint` (Add's Name placeholder never
+  repeats a name in use). Channels marks own access points apart from routers nearby (`.yap`, "Your
+  access points (n)") and counts only this router's devices for its own change. Home's Wi-Fi health
+  and retries (`homeWifi()`) include the boxes' devices and say which box. The Block dialog on a
+  device on a box says it stays connected to it. The Access points page's radios list their Wi-Fi
+  names, the Connection card has "Also seen as", Activity reads joins and leaves by their text.
+  A text selection holds the 2 s redraw for at most `SEL_HOLD` 15 s (it held it for good, so a box
+  added in another tab never appeared), cleared when the tab is shown again.
+- **Empty states** sit centred in their card (design.css, "Empty states"; tokens with fallbacks:
+  `--s*` exist only inside `.nv`).
+- **Mock switches**: `--ap-sibling` (the Archer and its WAN-port MAC, plus a feeder's other MAC),
+  `--ap-quiet` (stations with no neighbour entry, one with no lease), `--ap-nearby` (own BSSIDs in
+  the channel scan), `--no-hostapd`, `--you-on-ap` (Coverage by room from a box). `check-schema`
+  runs them; `test-browser` walks them.
+
 
 `sys.statvfs(p) -> { total, used, free }` bytes (`free` = available to non-root). In replay it
 parses `cmd/df_-k_<path>`. `M.own` now defaults to `{}`, so `sys` works before `setup()`.
@@ -2059,6 +2666,9 @@ router").
 | `peers_test.lua` | Other lookouts: `check_hello`/`parse_hello` accept and refuse, the 512-byte datagrams, `lan_segments` (never guest, VPN, another zone or the WAN), remember/forget/evict, a simulated LAN of fake sockets (a router and an access point find each other; nothing sent or heard on a guest network; forged senders, wrong and old nonces, floods), the HTTP fallback's back-off, `ask_cmd`, `option discovery '0'`, `node_id`, `op=hello` through `api.lua` as CGI, and `hello-ask.lua` against a real socket (redirect, long answer, silent server); one id at two addresses, invisible and reordering characters, the Host check, one spelling of an address, pending asks that never answer, the two rate budgets, a new ifindex and a failed send, the clock set back, this node's own id heard elsewhere; a quiet peer kept beside a new address with its id, answers to live peers past the 5 s gate, retries, a full list (confirmed first, `more`), forged announcement trickles against the waiting pool and the known-device reserve, the name rules (with `tests/lib/peer-names.json`), the untied-socket log line, `peers.json` read/write, the `peer_confirm` action and its requests (one writer: a stamp and a confirm in one cycle both kept), one stamp write a day for all, expiry by running time (a 31-day clock step at boot keeps every confirmation), `missing()`, the turned-away table replacing its oldest, and a crowd of 90 answering addresses against a new box. `httpd_test.lua` runs `op=hello` behind a tcpsvd-like listener (no `TCPREMOTEIP`). |
 | `aps_test.lua` | Stock access points (`aps.lua`): a poll as a conversation with a simulated uhttpd + rpcd serving `tests/fixtures/aps/` (first poll, steady poll, expired session, wrong password, ACL gone, an interface gone and back, a missing hostapd object, no iwinfo plugin), the error map, `http_response`, the probe, field checks and caps, MLO, `pick`/`owners`, `addr_ok`, `crypt_sha256` vectors, credentials, the setup and removal commands. |
 | `roaming_test.lua` | Moves between access points (`roaming.lua`): what a move keeps and its order, the caps (50 a device, 512 devices, 2048 in all) and the 24-h pruning, one line per run of moves (back and forth, ending elsewhere, three nodes, a run cut while still switching), the hourly limit and its closing and count lines (a run settling as the hour ends, a move settling one under an hour that is over), the signal buckets (run-length lists, gaps, one bucket, the short series becoming the 24-h one, 24 h, a node with nothing left, 64 devices), today's counts by the move's own time and the top movers, a removed node's counts, a reboot on an old clock and the NTP jump, the clock stepping back 3 s, hist.json read back sorted and checked (unsorted and future times, counts below 0, signals out of range, the first version's lists), the round trip through `history.load` and the collector's save, the Logs lines against `tests/fixtures/roam-lines.json`, and the cost of a 512-device merge and hist.json's bytes at the caps (printed). `apfeed_test.lua` has who moved: newest association and its time (an old one, no earlier than the old node last heard it), the rejoin window, reconnects, first sightings, poll skew within JITTER, a stopped access point's devices held, devices with no address, an access point removed, no access point left. |
+| `apevents_test.lua` | The live feed's pure parts against `tests/fixtures/aps/live-stream.txt` (real event lines, MACs as 02:00:5e:…): the head and chunked/plain streams split anywhere, probes dropped unbuffered, the mapping and its reasons, refusals (`-13`, `4`, 401, 404, 3xx), the caps (line, event, head, chunk line, tables), the limiter, the spool round trip and the replay rules. |
+| `aplive_test.lua` | The collector side through apfeed's hook points: the listener started, watched and stopped with the last access point; `nodes[].live` from the spool (on, needs_permission, off when old or missing); a join listed at once with its exact time, an early poll asked, the move timed by it and counted once; a leave held `DROP_S`, then gone though the last poll lists it; a drop-out as one line, capped like roaming; inactive-deauth dated to when it was last heard; no replay after a restart of either side; a document untouched with no events. |
+| `ap_listen_test.lua` | `ap-listen.lua` against `tests/lib/fake-ap-http.lua` (scripted: chunked streams, refusals, renewals, closes, raw garbage): the real stream's joins and leaves into the spool and probes never; refused with a fresh session -> `needs_permission` after one more sign-in only; a gone session signed in once; renewal and an expired session; an access point that restarted; reconnect after a growing wait; a missing interface; nothing signed to an address another device holds; 10 events a second, a huge line and garbage; stopping when the job, the parent or the pid file goes; the cost (printed); and on 25.12 the image's real uhttpd/rpcd with `fake-ap.uc` emitting events (the stream with `:subscribe`, `needs_permission` without). |
 | `ap_poll_test.lua` | `ap-poll.lua` against the image's real ubusd, rpcd and uhttpd (container only, root; fake objects from `tests/lib/fake-ap.uc`, standalone in 25.12, inside rpcd in 24.10): setup command pasted twice, and into an interactive shell on a terminal (where the old one-line form is cut), sign-in with the `$5$` hash, read-only ACL, poll and session reuse, session expiry, wrong password, a password file others can read, an address that moved, 404, 307, refused, the unsigned list, the removal command. Against small Lua servers: an answer over 512 KB, a silent server, several APs within the deadline, bad job entries. About 15 s. |
 
 Package build and install tests are outside `tests/run.lua` (they need the SDK images and procd): `dev/build-packages.sh` then `dev/smoke-packages.sh --tarball`. The tarball smoke runs twice per image, the second time (`smoke-tarball.sh <tgz> airtel-path`) with every lookout script on the Airtel-like PATH: no uhttpd, so it takes the tcpsvd + `httpd.lua` path, with `dev/openwrt-test/tcpsvd-shim.lua` standing in for busybox tcpsvd (the images lack it). Without packages built, run the tarball half by hand: `./build.sh generic-tarball`, then `docker run --rm --init -v "$PWD":/src:ro lookout-test:25.12.6 sh /src/dev/openwrt-test/smoke-tarball.sh /src/dist/lookout.tgz airtel-path`.

@@ -30,9 +30,12 @@ do
   cfg = require("lookout.config").load({ base = base })
   if cfg.run_dir ~= run then sys.add_own("RUN", cfg.run_dir) end
   -- storage mode (store.lua): ram mode moves the data dir into the run dir; the USB guard
-  -- redirects it to RAM when the stick is missing, before anything creates the directory
-  require("lookout.store").setup(cfg)
-  if cfg.data_dir:sub(1, #base + 1) ~= base .. "/" then sys.add_own("DATA", cfg.data_dir) end
+  -- redirects it to RAM when the stick is missing, before anything creates the directory.
+  -- (a feeder keeps nothing: no data dir at all)
+  if cfg.role ~= "feeder" then
+    require("lookout.store").setup(cfg)
+    if cfg.data_dir:sub(1, #base + 1) ~= base .. "/" then sys.add_own("DATA", cfg.data_dir) end
+  end
   if cfg.snapshot_dir and cfg.snapshot_dir:sub(1, #base + 1) ~= base .. "/" then sys.add_own("SNAP", cfg.snapshot_dir) end
 end
 -- vendor modules, their hooks, the helper-script environment, the doctor (runtime.lua)
@@ -45,6 +48,13 @@ local function restart_self() return sys.reexec(arg and arg[-1] or "lua", arg an
 -- existed is marked complete there and never sees the wizard). Then, until setup is complete,
 -- lookoutd records nothing: setupd.serve only answers the wizard through the command spool, and
 -- starts lookoutd over once the wizard's last step is done. Never in replay or one-shot mode.
+-- An access point paired with its main router as a feeder (`option role 'feeder'`): it only reads
+-- its radios, stations, ports and system figures and keeps them in RAM for the main router to ask
+-- (lib/lookout/feeder.lua). No setup, no history, no dashboard; nothing written to flash.
+if cfg.role == "feeder" and not cfg.oneshot then
+  return require("lookout.feeder").run({ cfg = cfg, runtime = RUNTIME })
+end
+
 local SETUPD = require "lookout.setupd"
 local HEALTH = require "lookout.health"
 local MIGRATED
@@ -114,6 +124,7 @@ local SW   = require "lookout.analytics.sweep"
 local PE   = require "lookout.peers"
 local NODES = require "lookout.nodes"
 local APF  = require "lookout.apfeed"
+local FD   = require "lookout.feeder"
 local N    = require "lookout.normalize"
 local DOC  = require "lookout.doctor"
 
@@ -142,6 +153,7 @@ local function isp_auto(wan)
   end
   L.isp_auto = (ISPD.detect(wan, G.where, L.isp_realm or nil))
 end
+L.find_isp = isp_auto   -- (for step(), through L: Lua 5.1 allows a function 60 upvalues)
 
 
 -- the doctor picks one probe per domain (plan section 4) and says what this router can report;
@@ -223,6 +235,45 @@ SW.init(L)
 PE.init(L)
 NODES.init(L)   -- the access points the owner named (Settings › Access points): up or down, latency
 APF.init(L)     -- ... and the ones that share their station lists: asked in the background, merged with this router's
+
+-- an access point that runs its dashboard and was paired from its own Settings (op=feed_pair):
+-- it also keeps the feed for the main router (feeder.lua), in RAM, from what each cycle reads
+local FEEDF = AP and not sys.replay and not ONESHOT and FD.hash_path(cfg) or nil
+local feed = { on = false }
+L.feed = feed   -- (step() reaches it through L: Lua 5.1 allows it 60 upvalues)
+local function feed_check()
+  feed.on = FEEDF ~= nil and FD.read_hash(FEEDF) ~= nil
+  if feed.on and not feed.f then
+    feed.f = FD.new()
+    -- (where `lookout _feed`, run by the SSH link's read-only user, says who asked: aplink.lua)
+    local d = RUN .. FD.SSH_SEEN
+    sys.exec("id -u lookoutap >/dev/null 2>&1 && mkdir -p '" .. d:gsub("'", "") .. "' && chown lookoutap '" .. d:gsub("'", "") .. "' && chmod 755 '" .. d:gsub("'", "") .. "'")
+  end
+  if not feed.on then feed.f = nil; if FEEDF then sys.remove(RUN .. "/feed.json") end end
+end
+feed_check()
+-- each cycle, from what it read
+function feed.step(t, tickn, st, smp)
+  local ok, err = pcall(function()
+    local f = feed.f
+    if tickn % 5 == 1 or not feed.devs then
+      feed.devs = sys.ubus("network.device", "status")
+      -- (the box that reads the feed is the main router: the port it is behind is the uplink)
+      feed.caller = FD.caller_mac(RUN)
+    end
+    f:step({ t = t, up = tonumber((readf("/proc/uptime") or ""):match("^([%d%.]+)")), stations = st, radios = L.rad, ports = L.ports or {}, meta = L.portmeta,
+             devs = feed.devs, gwmac = feed.caller or (L.uplink and L.uplink.mac), board = L.board, sample = smp })
+    if FD.write_due(f.dirty, t, feed.w) then writef(RUN .. "/feed.json", json.stringify(f:file())); f.dirty, feed.w = false, t end
+  end)
+  if not ok then io.stderr:write("lookout: feed: " .. tostring(err) .. "\n") end
+end
+-- the state document's line: paired, and who read it last (api.lua op=feed writes it)
+function feed.doc()
+  if not feed.on then return nil end
+  local s = FD.seen(RUN)
+  local ip = s and s.ip
+  return { paired = true, router = ip, last = s and s.t or nil }
+end
 
 ---------------------------------------------------------------- one cycle
 local function tail_step(t, devs)
@@ -386,10 +437,14 @@ local function step()
   Days.roll()
 
   if tickn % 30 == 1 then
-    local ip2name, v6 = {}, {}
+    local ip2name, v6, lease4 = {}, {}, {}
     for _, h in ipairs(HN:leases() or {}) do
       if h.hostname and h.ip then if h.ip:find(":") then v6[h.ip] = h.hostname else ip2name[h.ip] = h.hostname end end
+      -- (a device on an access point that has not talked to this router lately has no neighbour
+      -- entry: its lease is this router's own record of its address, apfeed.lease_fill)
+      if h.mac and h.ip and not h.ip:find(":") then lease4[h.mac] = h.ip end
     end
+    L.lease4 = not AP and lease4 or nil
     -- access point: nobody leases addresses here; names the main router gave for the addresses
     -- found (analytics/sweep) fill in where there is none
     L.leased = ip2name
@@ -411,7 +466,7 @@ local function step()
   if tickn % 30 == 1 or #L.rad == 0 or (#L.rad < 2 and tickn % 3 == 0) then
     L.rad = WIFI:radios() or {}
     if not L.isp_peer or AP then L.isp_peer = first_hop() or L.isp_peer end
-    if tickn % 30 == 1 then local w = NP:topology().wan; pcall(G.sethome, w); pcall(isp_auto, w); L.wan_phys = type(w) == "table" and w.phys_ifname or nil end
+    if tickn % 30 == 1 then local w = NP:topology().wan; pcall(G.sethome, w); pcall(L.find_isp, w); L.wan_phys = type(w) == "table" and w.phys_ifname or nil end
   end
   local mac2ip, ip2mac, mac2dev = {}, {}, {}
   local nets, netof, per, other = EVERY and L.lans, {}, {}, {}
@@ -635,8 +690,10 @@ local function step()
   live.wanup = up_bps
   -- the stations of the connected access points join this router's own, one owner each (apfeed.lua)
   do local ok, m = pcall(APF.merge, nil, st, { mac2ip = mac2ip, v6only = L.v6only, now = t }); if ok then st = m else io.stderr:write("lookout: access point lists: " .. tostring(m) .. "\n") end end
+  pcall(APF.lease_fill, st, mac2ip, ip2mac, L.lease4)   -- a quiet device on an access point: its address from its lease
   local devs, offline, apps, retryhist = DV.step(t, dt, st)
   local cpu_pct, up_s = RT.step(st, ctot, cidle, mt, ma, smp.uptime)
+  if L.feed.on then L.feed.step(t, tickn, st, smp) end
 
   -- nobody looking: skip building state.json (shell-outs + a big JSON encode)
   if live_ then
@@ -646,7 +703,7 @@ local function step()
                                retryhist = retryhist, sync_state = sync_state, stations = st,
                                topo = NP:topology(), dns_status = L.probes.dns:status(), uplink = L.uplink,
                                ports = L.ports, portmeta = L.portmeta, portseen = L.portseen, port_rates = prates,
-                               lookouts = lk, nodes = (function() local ok, n = pcall(NODES.list, t, lk); return ok and n or nil end)(), lookouts_more = PE.more(t), lookouts_unlisted = PE.unlisted(t), lookouts_missing = PE.missing() })
+                               feeding = L.feed.doc(), lookouts = lk, nodes = (function() local ok, n = pcall(NODES.list, t, lk); return ok and n or nil end)(), lookouts_more = PE.more(t), lookouts_unlisted = PE.unlisted(t), lookouts_missing = PE.missing() })
     if ONESHOT then
       if prev.st then io.write(json.stringify(state)); if Q.SYNC then tail_step(t, devs) end; return true end
     else
@@ -722,6 +779,7 @@ local function reload()
     L.names = loadjson(DATA .. "/names.json", {}); L.blocked = loadjson(DATA .. "/blocked.json", {})
     pcall(PE.reload)   -- the other lookouts the owner confirmed: apply what op=peer_confirm asked for
     pcall(NODES.reload)   -- the access points the owner named (op=ap_add, ap_rename, ap_remove)
+    pcall(feed_check)     -- paired with the main router, or not any more (op=feed_pair, feed_unpair)
     local ok, f = pcall(CONFIG.read_features, BASE)
     if ok and f.per_device_domains ~= nil and f.per_device_domains ~= N.truthy(cfg.per_device_domains) then
       cfg.per_device_domains = f.per_device_domains; cfg.src.per_device_domains = "api"

@@ -18,6 +18,7 @@
 --        mac -> port), portmeta, port_rates (port -> { down, up } bit/s, ports with one MAC),
 --        lookouts (peers.list(): the other lookouts found; nil when finding them is off),
 --        lookouts_more (peers.more(): how many more answered than the list holds),
+--        feeding (an access point paired with its main router: { paired, router?, last? }),
 --        lookouts_unlisted (peers.unlisted(): the latest of those),
 --        lookouts_missing (peers.missing(): confirmed boxes not in the list),
 --        nodes (nodes.list(): this box, the access points named and the lookouts confirmed; nil when none)
@@ -140,7 +141,8 @@ local function wifi_device(L, d, perdom)
   -- (set after: this router's own stations keep their key order, byte for byte)
   if d.node then
     -- a station of another access point (apfeed.lua): which one, how old its answer is; rates from
-    -- this router's connection counters (devices.lua), none when they are not usable
+    -- its byte counters there ("ap"), else this router's connection counters (devices.lua), none
+    -- when neither is usable
     e.link.node, e.link.age_s = d.node, d.age_s
     if d.held then e.link.held, e.link.retry_pct = true, nil end
     e.rate_src = d.rsrc
@@ -188,7 +190,9 @@ local function other_devices(L, x, perdom, MD)
       ports[mac] = wired_port(L, x, mac)
       -- (seen on an access point that no longer shares its devices: listed from the neighbour table;
       -- one whose list is good and lacks it, it left)
-      local on_ap = L.apseen and L.apseen[mac]
+      -- (L.apseen is this run's; after a restart the access point kept with its history, until
+      -- that one answers again: a device on it is still on the network, not offline)
+      local on_ap = (L.apseen and L.apseen[mac]) or (L.P.dev and L.P.dev[mac] and L.P.dev[mac].n)
       if ports[mac] or not (L.P.seen and L.P.seen[mac]) or (on_ap and not require("lookout.apfeed").feed_ok(on_ap)) then macs[#macs + 1] = mac end
     end
   end
@@ -380,6 +384,7 @@ function M.build(L, x)
       -- last on (analytics/devices.lua keeps it with the device's history, every tick)
       local e = { mac = o.mac, last_seen = o.last, name = o.name, ip4 = o.ip, blocked = o.blocked, mdns = mdns(o.md) }
       if L.lans then e.segment = o.seg end   -- (set after: the vendor documents keep their key order)
+      do local la, lw = require("lookout.aplive").left(o.mac, o.last); if la then e.left_at, e.left_why = la, lw end end   -- live feed: when and why it left Wi-Fi
       offline[#offline + 1] = roam_of(e)
     end
   end
@@ -442,12 +447,14 @@ function M.build(L, x)
   if uplink then doc.uplink = uplink end
   -- the other lookouts found on this network (peers.lua); absent when finding them is off
   if x.lookouts then doc.lookouts = x.lookouts end
+  -- an access point that shares its devices with its main router (feeder.lua): { paired, router?, last? }
+  if type(x.feeding) == "table" then doc.feeding = x.feeding end
   if x.lookouts and type(x.lookouts_more) == "number" and x.lookouts_more > 0 then doc.lookouts_more = x.lookouts_more end
   if x.lookouts and type(x.lookouts_unlisted) == "table" and #x.lookouts_unlisted > 0 then doc.lookouts_unlisted = x.lookouts_unlisted end
   if x.lookouts and type(x.lookouts_missing) == "table" and #x.lookouts_missing > 0 then doc.lookouts_missing = x.lookouts_missing end
   -- this box and the access points (nodes.lua); those leave the device list
   if x.nodes then
-    require("lookout.nodes").attach(doc, x.nodes)
+    require("lookout.nodes").attach(doc, x.nodes, require("lookout.apfeed").own())
     -- whether this box can ask access points for their station lists (only a router does)
     local c = {}
     for k, v in pairs(doc.caps or {}) do c[k] = v end

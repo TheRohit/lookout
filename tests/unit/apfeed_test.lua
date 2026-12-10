@@ -246,6 +246,74 @@ T.test("apfeed (collector): a refused sign-in before any good answer is the setu
   os.execute("rm -rf " .. R.tmp)
 end)
 
+T.test("apfeed (collector): after this router restarts (the run directory empty) a refused sign-in still reads as one that went away", function()
+  local R = rig()
+  os.execute("mkdir -p " .. R.tmp .. "/pass")
+  local n = 0
+  R.answer = function(cmd)
+    n = n + 1
+    local out = cmd:match("> (%S+)%.tmp ")
+    local d = n == 1 and doc({ up = R.clock }) or { v = 1, id = ID, t = os.time(), up = R.clock, state = "auth", why = "sign-in refused" }
+    T.writef(R.tmp .. "/ap/" .. ID .. ".json", json.stringify(d)); T.writef(out, ID .. " " .. d.state .. "\n")
+  end
+  R.tick(0, true, { ap_entry() }); R.tick(2, true, { ap_entry() })
+  T.eq(R.F.node(ID, os.time()).state, "ok")
+  local kept = R.tmp .. "/pass/ap-" .. ID .. ".ever"
+  T.eq(T.readf(kept), "1\n", "kept next to its password")
+  T.writef(kept, "kept\n")
+  R.F.state.aps[ID].next = 0; R.tick(20, true, { ap_entry() }); R.tick(22, true, { ap_entry() })
+  -- the reboot: /tmp is empty, the collector starts again
+  os.execute("rm -rf " .. R.tmp .. "/ap")
+  local R2 = rig({ tmp = R.tmp }); R2.answer = R.answer
+  R2.tick(0, true, { ap_entry() }); R2.tick(2, true, { ap_entry() })
+  T.eq(R2.F.node(ID, os.time()).state, "auth", "not the setup command never run")
+  T.eq(R2.F.health()[1].id, "ap_feed", "the banner says it stopped sharing")
+  T.eq(T.readf(kept), "kept\n", "written once, never again")
+  -- removed: the marker goes with the password
+  A.forget(ID, R.tmp, R.tmp .. "/pass"); T.eq(sys.stat(kept), nil)
+  os.execute("rm -rf " .. R.tmp)
+end)
+
+T.test("apfeed: a quiet device on an access point takes its address from this router's lease, never another device's", function()
+  local F = fresh("lookout.apfeed")
+  local st = { [PHONE] = { node = ID }, [LAPTOP] = { node = ID }, [TV] = { node = ID, held = true }, ["02:00:5e:00:00:7a"] = {} }
+  local mac2ip, ip2mac = { [LAPTOP] = "10.0.0.78" }, { ["10.0.0.78"] = LAPTOP, ["10.0.0.99"] = "02:00:5e:00:00:99" }
+  F.lease_fill(st, mac2ip, ip2mac, { [PHONE] = "10.0.0.77", [LAPTOP] = "10.0.0.50", [TV] = "10.0.0.79", ["02:00:5e:00:00:7a"] = "10.0.0.80" })
+  T.eq(mac2ip[PHONE], "10.0.0.77"); T.eq(ip2mac["10.0.0.77"], PHONE)
+  T.eq(mac2ip[LAPTOP], "10.0.0.78", "a neighbour entry wins"); T.eq(mac2ip[TV], nil, "held: its access point does not answer")
+  T.eq(mac2ip["02:00:5e:00:00:7a"], nil, "only an access point's station")
+  local st2, m2 = { ["02:00:5e:00:00:7b"] = { node = ID } }, {}
+  F.lease_fill(st2, m2, { ["10.0.0.99"] = "02:00:5e:00:00:99" }, { ["02:00:5e:00:00:7b"] = "10.0.0.99" })
+  T.eq(m2["02:00:5e:00:00:7b"], nil, "the address is another device's now")
+  F.lease_fill(st2, m2, {}, nil); T.same(m2, {})
+end)
+
+T.test("apfeed: coverage reads how strongly an access point hears a phone from its last good answer", function()
+  local F = fresh("lookout.apfeed")
+  local tmp = T.tmpdir(); os.execute("mkdir -p " .. tmp .. "/ap")
+  local function put(id, d) T.writef(tmp .. "/ap/" .. id .. ".json", json.stringify(d)) end
+  put(ID, doc({ up = 100, stations = { [PHONE] = sta({ signal = -61, assoc_at = 50, tx_rate = 866000000 }) } }))
+  put(ID2, doc({ id = ID2, up = 104, stations = { [PHONE] = sta({ signal = -70, band = "2.4", assoc_at = 40 }), [LAPTOP] = sta({ uplink = true }) } }))
+  local h = F.heard(tmp, PHONE, 106)
+  T.eq(h.node, ID, "the newest association"); T.eq(h.signal, -61); T.eq(h.band, "5"); T.eq(h.tx_rate, 866000000); T.eq(h.age_s, 6)
+  T.eq(F.heard(tmp, LAPTOP, 106), nil, "an uplink is not a phone")
+  T.eq(F.heard(tmp, PHONE, 100 + F.HEARD_S + 2).node, ID2, "an answer older than HEARD_S is not read")
+  T.eq(F.heard(tmp, PHONE, 104 + F.HEARD_S + 1), nil)
+  put(ID, { v = 1, id = ID, up = 105, state = "auth" })
+  T.eq(F.heard(tmp, PHONE, 106).node, ID2, "only good answers")
+  T.eq(F.heard(tmp, TV, 106), nil); T.eq(F.heard(nil, PHONE, 106), nil)
+  os.execute("rm -rf " .. tmp)
+end)
+
+T.test("apfeed: what an access point's answer says about itself (its BSSIDs, a feeder's own MACs, its host name)", function()
+  local R = rig()
+  local d = doc({ up = 0 }); d.node.hostname = "OpenWrt"; d.node.macs = { "02:00:5e:00:10:0f" }
+  R.F.state.aps[ID] = { doc = d }
+  local o = R.F.own()[ID]
+  T.eq(o.host, "OpenWrt"); T.ok(o.bss["02:00:5e:00:10:00"] and o.bss["02:00:5e:00:10:01"]); T.ok(o.macs["02:00:5e:00:10:0f"])
+  os.execute("rm -rf " .. R.tmp)
+end)
+
 T.test("apfeed (collector): checked is the start of the round a Check asked for, never an earlier one", function()
   local R = rig()
   local pending
@@ -535,6 +603,119 @@ T.test("apfeed: a stopped access point's devices stay put for aps.GRACE (no roam
   os.execute("rm -rf " .. R.tmp)
 end)
 
+------------------------------------------------------------------ speeds from the access point's counters
+-- a kept sample (apfeed's st.rate entry) and a station of the next answer, 10 s later on both clocks
+local function sample(o)
+  local p = { at = 100, ap = 1000, rx = 1e6, tx = 5e6, ifn = "phy1-ap0", aid = 7000, txr = 866e6, rxr = 650e6 }
+  for k, v in pairs(o or {}) do p[k] = v end
+  return p
+end
+local function over(base, o) local t = {}; for k, v in pairs(base) do t[k] = v end; for k, v in pairs(o or {}) do t[k] = v end; return sta(t) end
+local function later(o)
+  -- 12.5 MB to the device (10 Mbit/s) and 1.25 MB from it (1 Mbit/s) in 10 s
+  return over({ read_at = 110, read_ap = 1010, rx_bytes = 1e6 + 1.25e6, tx_bytes = 5e6 + 12.5e6, tx_rate = 866e6, rx_rate = 650e6 }, o)
+end
+local function with(o) local s = later(); for k, v in pairs(o) do s[k] = v end; return s end
+
+T.test("apfeed speeds: bytes between two answers over the access point's clock; download is what it sent", function()
+  local F = fresh("lookout.apfeed")
+  T.same({ F.ap_rate(sample(), later()) }, { 10e6, 1e6, 10 }, "10 Mbit/s down, 1 up, over 10 s")
+  T.same({ F.ap_rate(nil, later()) }, { nil, "first" }, "the first answer: nothing to compare")
+  -- a slow answer: this router got it 3 s late, the access point's clock says 10 s
+  T.same({ F.ap_rate(sample(), with({ read_at = 113 })) }, { 10e6, 1e6, 10 })
+  -- the access point's clock is in whole seconds: this router's finer times when they agree
+  local d, u, w = F.ap_rate(sample(), with({ read_at = 110.5, read_ap = 1011 }))
+  T.eq(w, 10.5); T.eq(d, math.floor(12.5e6 * 8 / 10.5 + 0.5)); T.eq(u, math.floor(1.25e6 * 8 / 10.5 + 0.5))
+  -- no clock of its own (an older document): this router's
+  T.same({ F.ap_rate(sample({ ap = false }), with({ read_ap = false })) }, { 10e6, 1e6, 10 })
+  T.same({ F.ap_rate(sample(), with({ read_at = 100.5, read_ap = 1000 })) }, { nil, "too close" })
+  T.same({ F.ap_rate(sample(), with({ tx_bytes = 5e6 })) }, { 0, 1e6, 10 }, "nothing sent to it: 0, not none")
+end)
+
+T.test("apfeed speeds: none after a counter reset, a restart, a new association, a band change, or a jump past 10 Gbit/s", function()
+  local F = fresh("lookout.apfeed")
+  T.same({ F.ap_rate(sample(), with({ tx_bytes = 4e6 })) }, { nil, "went back" }, "counters started again")
+  T.same({ F.ap_rate(sample(), with({ rx_bytes = 1e5 })) }, { nil, "went back" })
+  T.same({ F.ap_rate(sample(), with({ read_ap = 30 })) }, { nil, "restarted" }, "its clock went back: it restarted")
+  T.same({ F.ap_rate(sample(), with({ read_ap = 30, assoc_id = 20 })) }, { nil, "association" }, "a restart is a new association too")
+  T.same({ F.ap_rate(sample(), with({ assoc_id = 7400 })) }, { nil, "association" }, "it associated again in between")
+  T.same({ F.ap_rate(sample(), with({ assoc_id = 7002 })) }, { 10e6, 1e6, 10 }, "the same association, rounded on its side")
+  T.same({ F.ap_rate(sample({ aid = false }), later()) }, { nil, "association" }, "one side cannot tell: none")
+  T.same({ F.ap_rate(sample(), with({ ifname = "phy0-ap0", band = "2.4" })) }, { nil, "interface" }, "a band change")
+  T.same({ F.ap_rate(sample(), with({ tx_bytes = 5e6 + 13e9 })) }, { nil, "too large" }, "13 GB in 10 s is a glitch")
+  -- above its link rate (the higher of the two answers'): held to it
+  T.same({ F.ap_rate(sample({ txr = 4e6 }), with({ tx_rate = 6e6 })) }, { 6e6, 1e6, 10 })
+  T.same({ F.ap_rate(sample({ rxr = 0 }), with({ rx_rate = 5e5 })) }, { 10e6, 5e5, 10 })
+  T.same({ F.ap_rate(sample({ txr = 4e6 }), with({ tx_rate = 6e6, links = { { id = 0 }, { id = 1 } } })) }, { 10e6, 1e6, 10 }, "MLO: its links add up")
+  T.same({ F.ap_rate(sample(), with({ rx_bytes = false })) }, { nil, "no counters" }, "a station the live feed added")
+end)
+
+T.test("apfeed speeds: the merge gives the speed of the answer the station comes from, while it is fresh; one sample per station", function()
+  local R = rig()
+  local F = R.F
+  local function s1(o) return over({ read_at = 100, read_ap = 1000, rx_bytes = 1e6, tx_bytes = 5e6, tx_rate = 866e6, rx_rate = 650e6 }, o) end
+  have(F, ID, "Upstairs", doc({ up = 100, stations = { [PHONE] = s1(), [LAPTOP] = s1({ ifname = "phy0-ap0", band = "2.4" }) } }))
+  local out = F.merge(100, {}, { now = 1000 })
+  T.eq(out[PHONE].ap_down, nil, "first answer: no speed")
+  have(F, ID, "Upstairs", doc({ up = 110, stations = { [PHONE] = later(), [LAPTOP] = later({ ifname = "phy0-ap0", band = "2.4", tx_bytes = 1e5 }) } }))
+  out = F.merge(111, {}, { now = 1011 })
+  T.eq(out[PHONE].ap_down, 10e6); T.eq(out[PHONE].ap_up, 1e6)
+  T.eq(out[LAPTOP].ap_down, nil, "its counter went back: none this round")
+  out = F.merge(130, {}, { now = 1030 })
+  T.eq(out[PHONE].ap_down, 10e6, "the same answer, merged again: the same speed")
+  out = F.merge(136, {}, { now = 1036 })
+  T.eq(out[PHONE].ap_down, nil, "older than 2.5 windows of 10 s: none rather than an old one")
+  local n = 0; for _ in pairs(F.state.rate[ID]) do n = n + 1 end
+  T.eq(n, 2, "one sample per station")
+  -- the next answer no longer lists the laptop: its sample goes; the phone's is replaced
+  local s3 = later({ read_at = 140, read_ap = 1040, tx_bytes = 5e6 + 12.5e6 + 3.75e7 })
+  have(F, ID, "Upstairs", doc({ up = 140, stations = { [PHONE] = s3 } }))
+  out = F.merge(140, {}, { now = 1040 })
+  T.eq(out[PHONE].ap_down, 10e6, "37.5 MB over 30 s")
+  T.eq(F.state.rate[ID][LAPTOP], nil); T.eq(F.state.rate[ID][PHONE].at, 140)
+  -- an idle-paced window (60 s) stays shown for 2.5 of them
+  have(F, ID, "Upstairs", doc({ up = 200, stations = { [PHONE] = later({ read_at = 200, read_ap = 1100, tx_bytes = 5e6 + 5e7 + 7.5e7 }) } }))
+  T.eq(F.merge(200, {}, { now = 1100 })[PHONE].ap_down, 10e6)
+  T.eq(F.merge(349, {}, { now = 1249 })[PHONE].ap_down, 10e6); T.eq(F.merge(351, {}, { now = 1251 })[PHONE].ap_down, nil)
+  os.execute("rm -rf " .. R.tmp)
+end)
+
+T.test("apfeed speeds: none after a move between access points, for a held device, or for a station the live feed changed", function()
+  local R = rig()
+  local F = R.F
+  local s1 = sta({ read_at = 100, read_ap = 1000, rx_bytes = 1e6, tx_bytes = 5e6, tx_rate = 866e6, rx_rate = 650e6 })
+  have(F, ID, "Upstairs", doc({ up = 100, stations = { [PHONE] = s1 } }))
+  have(F, ID2, "Garden", doc({ id = ID2, up = 100, stations = {} }))
+  F.merge(100, {}, { now = 1000 })
+  -- it moved to the other one, with counters that happen to be higher: that access point has no sample for it
+  have(F, ID, "Upstairs", doc({ up = 110, stations = {} }))
+  have(F, ID2, "Garden", doc({ id = ID2, up = 110, stations = { [PHONE] = later({ assoc_id = 7000, connected_s = 5 }) } }))
+  local out = F.merge(110, {}, { now = 1010, mac2ip = { [PHONE] = "10.0.0.77" } })
+  T.eq(out[PHONE].node, ID2); T.eq(out[PHONE].ap_down, nil, "a move: no speed this round")
+  T.eq(F.state.rate[ID][PHONE], nil, "the one it left forgets it")
+  -- held while its access point is not answering: no speed
+  local R2 = rig()
+  local G = R2.F
+  have(G, ID, "Upstairs", doc({ up = 100, stations = { [PHONE] = s1 } }))
+  G.merge(100, {}, { now = 1000 })
+  have(G, ID, "Upstairs", doc({ up = 110, stations = { [PHONE] = later() } }))
+  T.eq(G.merge(110, {}, { now = 1010 })[PHONE].ap_down, 10e6)
+  have(G, ID, "Upstairs", { v = 1, id = ID, state = "auth", up = 120, last_ok = 110 })
+  out = G.merge(120, {}, { now = 1020, mac2ip = { [PHONE] = "10.0.0.77" } })
+  T.eq(out[PHONE].held, true); T.eq(out[PHONE].ap_down, nil); T.eq(out[PHONE].ap_up, nil)
+  T.eq(G.state.rate[ID], nil, "nothing kept for an access point whose answer has no stations")
+  -- the live feed: a join after the answer (the station associated again since its counters were read)
+  local R3 = rig()
+  local H = R3.F
+  have(H, ID, "Upstairs", doc({ up = 100, stations = { [PHONE] = s1 } })); H.merge(100, {}, { now = 1000 })
+  have(H, ID, "Upstairs", doc({ up = 110, stations = { [PHONE] = later({ assoc_at = 109 }) } }))
+  T.eq(H.merge(110, {}, { now = 1010 })[PHONE].ap_down, nil, "associated after its counters were read")
+  have(H, ID, "Upstairs", doc({ up = 120, stations = { [PHONE] = { ifname = "phy1-ap0", band = "5", assoc_at = 118, seen_at = 118, src = "live" } } }))
+  T.eq(H.merge(120, {}, { now = 1020 })[PHONE].ap_down, nil, "added by the live feed: no counters")
+  T.eq(H.state.rate[ID][PHONE], nil)
+  for _, r in ipairs({ R, R2, R3 }) do os.execute("rm -rf " .. r.tmp) end
+end)
+
 ------------------------------------------------------------------ node states and the banner
 T.test("apfeed: each poll outcome gives the node its state", function()
   local R = rig()
@@ -570,7 +751,7 @@ T.test("apfeed: one banner names the ones that shared their devices once and no 
   T.eq(#h, 1)
   T.eq(h[1].id, "ap_feed"); T.eq(h[1].level, "warn")
   T.eq(h[1].text, "Garage, Loft and Upstairs stopped sharing which devices are on them.", "not Attic: the setup command not run yet")
-  T.match(h[1].fix, "Settings › Access points"); T.match(h[1].fix, "setup command")
+  T.match(h[1].fix, "The Access points page"); T.match(h[1].fix, "setup command")
   F.state.aps[ID2], F.state.aps["0c0c0c0c"] = nil, nil
   T.eq(F.health()[1].text, "Upstairs stopped sharing which devices are on it.")
   local IDS = require("lookout.health").IDS
@@ -650,7 +831,7 @@ local function site(conf, o)
   local tmp = T.tmpdir()
   T.writef(tmp .. "/lookout.conf", conf or "config lookout 'main'\n\toption profile 'generic'\n")
   local H = require("lookout.actions").new({ cfg = { base = tmp, data_dir = tmp, run_dir = tmp, lan_ip = "10.0.0.1", lan_mask = "24", topology = o.topology },
-    base = tmp, data = tmp, run = tmp, pass_dir = tmp .. "/pass" })
+    base = tmp, data = tmp, run = tmp, pass_dir = tmp .. "/pass", ssh = o.ssh or false })
   return H, tmp
 end
 local UPSTAIRS = "config lookout 'main'\n\nconfig ap 'ap_0a0b0c0d'\n\toption id '0a0b0c0d'\n\toption name 'Upstairs'\n\toption mac '02:00:5e:00:00:0a'\n\toption address '10.0.0.2'\n\toption source 'none'\n"
@@ -720,7 +901,7 @@ T.test("ap actions (Round C): check needs the sign-in, connects it (source ubus,
   local N = fresh("lookout.nodes")
   local S = require "lookout.settings"
   T.same(N.read_aps(S.sections(S.load(tmp, { backend = "file" }), "ap")),
-         { { id = ID, name = "Upstairs", mac = APMAC, address = "10.0.0.2", source = "ubus", user = "lookout", port = 80 } })
+         { { id = ID, name = "Upstairs", mac = APMAC, address = "10.0.0.2", source = "ubus", user = "lookout", port = 80, transport = "http" } })
   T.ok(H.ap_check({ id = ID }), "again: only asks")
   T.same({ H.ap_check({ id = "ffffffff" }) }, { nil, "setup" })
   os.execute("rm -rf " .. tmp)
@@ -745,6 +926,52 @@ T.test("ap actions (Round C): stop sharing and remove take the sign-in off this 
   os.execute("rm -rf " .. tmp .. " " .. tmp2)
 end)
 
+T.test("ap actions: over SSH when this router has dropbear's client: a key, a one-time secret, then Check", function()
+  if T.sh("command -v dbclient dropbearkey 2>/dev/null"):gsub("%s", "") == "" then T.skip("no dropbear client here") end
+  local H, tmp = site(UPSTAIRS, { ssh = { dbclient = T.sh("command -v dbclient"):gsub("%s+$", ""), keygen = T.sh("command -v dropbearkey"):gsub("%s+$", "") } })
+  local L = require "lookout.aplink"
+  local r = H.ap_setup({ id = ID })
+  T.ok(r and r.ok, "set up"); T.eq(r.transport, "ssh")
+  T.eq(mode(tmp .. "/pass/" .. L.KEY), 600, "this router's key, root's alone")
+  local secret = T.readf(tmp .. "/pass/ap-" .. ID .. ".pair"):match("^(%x+)\n$")
+  T.eq(#secret, 32); T.eq(mode(tmp .. "/pass/ap-" .. ID .. ".pair"), 600)
+  T.ok(r.command:find("S=" .. secret, 1, true), "the secret is in the command")
+  T.match(r.command, "ssh%-ed25519 AAAA")
+  T.eq(sys.stat(tmp .. "/pass/ap-" .. ID .. ".pass"), nil, "no password")
+  -- shown again: the same secret; renew: a new one and the pinned key goes
+  T.ok(H.ap_setup({ id = ID }).command:find("S=" .. secret, 1, true))
+  T.writef(tmp .. "/pass/ap-" .. ID .. ".hostkey", "ssh-ed25519 AAAAC3Nz\n")
+  local r2 = H.ap_setup({ id = ID, renew = true })
+  T.ok(not r2.command:find("S=" .. secret, 1, true), "a new secret"); T.eq(r2.renewed, true)
+  T.eq(sys.stat(tmp .. "/pass/ap-" .. ID .. ".hostkey"), nil)
+  -- Check with an older password and the secret not proven yet: it stays on HTTP, password kept
+  -- (showing the command never breaks a sign-in that works)
+  T.writef(tmp .. "/pass/ap-" .. ID .. ".pass", "abc\n")
+  T.ok(H.ap_check({ id = ID }))
+  local conf = T.readf(tmp .. "/lookout.conf")
+  T.eq(conf:find("transport", 1, true), nil, "still HTTP"); T.match(conf, "\toption port '80'")
+  T.ok(sys.stat(tmp .. "/pass/ap-" .. ID .. ".pass"), "the password stays")
+  -- the box proved it (ap-poll.lua pinned its key): nodes reads it over SSH at once, on SSH's port
+  T.writef(tmp .. "/pass/ap-" .. ID .. ".hostkey", "ssh-ed25519 AAAAC3Nz\n")
+  -- Check then writes it down: transport ssh, port 22, no user; the password goes
+  T.ok(H.ap_check({ id = ID }))
+  conf = T.readf(tmp .. "/lookout.conf")
+  T.match(conf, "\toption source 'ubus'"); T.match(conf, "\toption transport 'ssh'"); T.match(conf, "\toption port '22'")
+  T.eq(conf:find("option user", 1, true), nil)
+  T.eq(sys.stat(tmp .. "/pass/ap-" .. ID .. ".pass"), nil, "the password goes")
+  local N = fresh("lookout.nodes")
+  local S = require "lookout.settings"
+  T.same(N.read_aps(S.sections(S.load(tmp, { backend = "file" }), "ap")),
+         { { id = ID, name = "Upstairs", mac = APMAC, address = "10.0.0.2", source = "ubus", port = 22, transport = "ssh" } })
+  -- stop and remove hand back the SSH removal command, and the key files go
+  T.same(H.ap_unlink({ id = ID }), { ok = true, id = ID, removal = L.removal_command() })
+  T.eq(sys.stat(tmp .. "/pass/ap-" .. ID .. ".pair"), nil)
+  T.eq(T.readf(tmp .. "/lookout.conf"):find("transport", 1, true), nil, "back to a ping: no transport")
+  T.ok(H.ap_setup({ id = ID }))
+  T.same(H.ap_remove({ id = ID }), { ok = true, id = ID, removed = true, removal = L.removal_command() })
+  os.execute("rm -rf " .. tmp)
+end)
+
 ------------------------------------------------------------------ what normalize puts in the document
 T.test("normalize: another access point's station has link.node, age, the rate source and its roams; one held has no retries", function()
   local N = require "lookout.normalize"
@@ -762,8 +989,10 @@ T.test("normalize: another access point's station has link.node, age, the rate s
   T.same(mine.roam_sig, { step = 300, t = 900, len = 1, nodes = { { id = ID, v = { -55 } } } }, "its signal on each node it was on"); T.eq(mine.roams_today, 1)
   local e = dev({ node = ID, age_s = 3, rsrc = "flows" })
   T.eq(e.link.node, ID); T.eq(e.link.age_s, 3); T.eq(e.link.radio, ID .. ":phy1"); T.eq(e.rate_src, "flows"); T.eq(e.down_bps, 1000); T.eq(e.link.retry_pct, 2.5)
+  e = dev({ node = ID, age_s = 3, rsrc = "ap", down = 2e7, up = 1e6 })
+  T.eq(e.rate_src, "ap", "from its counters on the access point"); T.eq(e.down_bps, 2e7); T.eq(e.up_bps, 1e6)
   e = dev({ node = ID, age_s = 600, held = true, sig = nil })
-  T.eq(e.link.held, true); T.eq(e.link.retry_pct, nil); T.eq(e.rate_src, nil); T.eq(e.down_bps, nil, "no usable counters: no rate, never the access point's")
+  T.eq(e.link.held, true); T.eq(e.link.retry_pct, nil); T.eq(e.rate_src, nil); T.eq(e.down_bps, nil, "held, no usable counters here: no rate")
   os.execute("rm -rf " .. tmp)
 end)
 
@@ -787,6 +1016,53 @@ T.test("normalize: a device last seen on an access point is listed from the neig
     T.ok(listed()[PHONE], "its access point no longer shares its devices: listed from the neighbour table")
     F.state.aps[ID] = nil
     T.ok(listed()[PHONE], "its access point gone altogether")
+  end)
+  Days.DAY = day
+  os.execute("rm -rf " .. tmp)
+  if not ok then error(err, 0) end
+end)
+
+T.test("devices: a join on an access point is logged once its address arrives; a leave names the access point; where it was is kept", function()
+  local tmp = T.tmpdir()
+  local Days = require "lookout.analytics.days"
+  local day = Days.DAY
+  local ok, err = pcall(function()
+    local L = { cfg = { run_dir = tmp, data_dir = tmp, base = tmp, oneshot = true, quirks = {} }, names = {}, ip2name = {}, blocked = {}, mac2ip = { [TV] = "10.0.0.79" } }
+    require("lookout.sync.queue").init(L)
+    L.P = require("lookout.analytics.history").load(tmp)
+    require("lookout.analytics.events").init(L)
+    Days.init(L)
+    require("lookout.analytics.insights").init(L)
+    require("lookout.analytics.blackbox").init(L)
+    L.live = { spark = {}, devspark = {}, sigwarn = {}, heavy = {}, present = {}, lastip = {}, retry = {} }
+    L.prev = { t = 0 }
+    local DV = fresh("lookout.analytics.devices")
+    DV.init(L)
+    local t = 1800000000
+    local function step(st) DV.step(t, 10, st); L.prev.st = st; t = t + 10 end
+    local on = function(o) local x = sta({ node = ID, node_name = "Upstairs", signal = -60 }); for k, v in pairs(o or {}) do x[k] = v end; return x end
+    step({ [TV] = on() })
+    -- the phone joins (no address yet), the laptop has been on for an hour with none
+    step({ [TV] = on(), [PHONE] = on({ connected_s = 5 }), [LAPTOP] = on({ connected_s = 3600 }) })
+    L.mac2ip[PHONE], L.mac2ip[LAPTOP] = "10.0.0.77", "10.0.0.78"
+    step({ [TV] = on(), [PHONE] = on({ connected_s = 15 }), [LAPTOP] = on({ connected_s = 3610 }) })
+    local text = {}
+    for _, e in ipairs(L.P.events) do if e[3] == "join" then text[e[2]] = e[4] end end
+    T.match(text[PHONE] or "", "^Connected to Home on Upstairs", "joined just now: logged when its address arrives")
+    T.eq(text[LAPTOP], nil, "on for an hour: not a join")
+    T.eq(L.P.dev[PHONE].n, ID, "the access point it is on, kept with its history")
+    step({ [TV] = on(), [LAPTOP] = on() })
+    local left
+    for _, e in ipairs(L.P.events) do if e[2] == PHONE and e[3] == "leave" then left = e[4] end end
+    T.eq(left, "Disconnected from Wi-Fi on Upstairs.")
+    -- this router restarts: the access point has not answered yet; the phone is still in the neighbour table
+    local N = require "lookout.normalize"
+    local MD = require "lookout.analytics.mdns"
+    local F = fresh("lookout.apfeed")
+    F.init({ cfg = { run_dir = tmp, base = tmp } }, { on = true, run = tmp, base = tmp, exec = function() end, mono = function() return 0 end })
+    local L2 = { cfg = { lan = "br-lan", wifi = {}, quirks = {} }, P = L.P, names = {}, ip2name = {}, blocked = {}, mac2ip = { [PHONE] = "10.0.0.77" } }
+    local l = N.other_devices(L2, { t = t, stations = {} }, false, MD)
+    T.eq(l[1] and l[1].mac, PHONE, "still on the network, not offline")
   end)
   Days.DAY = day
   os.execute("rm -rf " .. tmp)

@@ -40,12 +40,13 @@
             tx_bps rx_bps retry inactive_ms connected_s standard port speed_mbps down_bps up_bps
             rate_src spark act sig_hist apps domains(null = site lists off) blocked_today flows
             using mdns{name model maker services} node age_s held roams[]}: node is the id of the access point a
-            Wi-Fi device is on (null: this box); age_s how old that access point's reading is; held: the last
+            Wi-Fi device is on, or a wired one is behind (one that runs lookout lists its ports' devices; null: this box); age_s how old that access point's reading is; held: the last
             link of a device on an access point that stopped answering ("link unknown"); roams
             [[ts, from, to, band, dBm, dBm before]] its moves between access points in the last 24 h (from/to: 'self'
             or an id); roams_today: its moves today (the router's count); roam_sig { step, t, nodes[{ id, v[] }] } | null
             its signal on each (5-min buckets, decoded from the document's run-length lists, 0: none, t: the newest
-            bucket's start). Any device with moves has them, Wi-Fi now or not, online or not
+            bucket's start). Any device with moves has them, Wi-Fi now or not, online or not. Offline only: left_at
+            (when it left Wi-Fi, from an access point's live feed) and left_why ('left' | 'out_of_range') | null
      D.roaming { since, moves, nodes[{ id, moves_in, moves_out }], top[{ mac, moves, between[], similar }] } | null:
             today's moves while an access point shares its devices
      roamRuns(moves, gap, max) -> [{ ts, end, from, to, n, nodes[], band, sig, sig0, cut? }]  moves less than gap
@@ -67,18 +68,40 @@
      D.lookouts_unlisted[]  the latest of those (at most 8), entries as in D.lookouts (no twins, never main)
      D.lookouts_missing[]   confirmed boxes not in the list (at most 32): {id name mode url addr last_seen confirmed: true, missing: true};
             name is "Unnamed lookout" and mode null when the router kept none
-     D.nodes[] {id kind('router'|'ap') name model mac ip self source state why last_ok latency_ms ap_id last_poll uptime_s load1
-            mem_total_bytes mem_avail_bytes firmware stations radios}: state 'ok'|'down'|'unknown', and for an access
-            point that shares its devices (source 'ubus') also 'stale'|'auth'|'unsupported'|'https_only'|'moved'|'invalid';
-            D.nodeById
+     D.nodes[] {id kind('router'|'ap') name model mac ip self source via state why last_ok latency_ms ap_id last_poll uptime_s load1
+            mem_total_bytes mem_avail_bytes firmware stations radios ports flash_total_kb flash_avail_kb target rootfs_type
+            os_version live parent}: state 'ok'|'down'|'unknown', and for an access point that shares its devices (apShares: via 'ubus' or
+            'lookout') also 'stale'|'auth'|'unsupported'|'https_only'|'moved'|'invalid'|'setup', and 'old' / 'newer' (via
+            lookout: its lookout needs an update / this router's does). via: 'ping'|'ubus'|'lookout' (null for this box).
+            A named access point that is also a confirmed other lookout is one node with that lookout's id and source and
+            the access point's ap_id: its devices name the ap_id (d.node), so D.nodeById holds it under both.
+            ports (via lookout): its wired ports [{name up speed_mbps uplink n macs[]}]; parent {node port} | null: plugged
+            into that access point's port (node: its ap_id); flash_* (KB) .. os_version: its last
+            known specs from the device list sign-in (apCanHost);
+     D.feeding {paired router last} | null   this access point shares its devices with its main router (op=feed_pair);
+            live (via ubus): its join/leave feed, 'on' | 'off' | 'needs_permission' (set up before the feed) | null;
+            D.nodeById (by id, and by ap_id too)
             the boxes of this network (docs/schema.md "Access points and other boxes"), this one first; [] when
             the router sends none. D.aps: the access points among the others (kind ap), the ones the owner named
             (ap_id) and the confirmed lookouts working as one
-     apCheck(name, addr) -> '' | 'name' | 'addr'   Settings › Access points › Add, before it is sent
+     apCheck(name, addr) -> '' | 'name' | 'addr'   the Access points page's Add, before it is sent
      apState(n) -> { k: 'ok'|'slow'|'drop'|'off', t }  Answering / Not answering / Not checked yet, or what its shared device list says
-     apFeed(n) -> { k, t } | null                     one sentence about an access point's shared device list (null: it shares none)
+     apFeed(n) -> { k, t, live } | null               one sentence about an access point's shared device list (null: it shares none);
+                                                      live: one more about its join/leave feed when it needs the owner, else null
+     apShares(n) -> bool                             it shares its devices (via 'ubus' or 'lookout')
+     nodeKey(n) -> id                                the id its devices and radios name (ap_id when it has one)
+     apCanHost(n) -> { ok: true|false|null, why, code?, warn? } whether lookout can be installed on it, from its last known specs
+                                                     (the router's aps.can_host, word for word); null: not known, the command
+                                                     checks; code 'memory': low free memory, a warning only (warn: that sentence)
+     feederLine(main, port) -> { t, href? }          the one line lookout shows on an access point paired as a feeder
+     feedingLine(feeding) -> string | null           the one line on a paired access point's own dashboard
      apPick(devs, taken, pre) -> { list, value }     Add access point: the devices offered, and the one preselected
-     apFix(nodes) -> 'sAps' | 'sPeers'               where the banner's Fix for ap_down opens
+     apFix(nodes) -> 'aps' | 'sPeers'                where the banner's Fix for ap_down opens (the Access points page)
+     The Access points page (aps.js): apNeed(n, o) -> { st, k, row, full, fix, act, watch } | null   what a box needs, in
+       one sentence and one action; apOrder(rows) the list's order; apBad(row); apSpan(band, ch, width) -> [lo, hi];
+       apClash(boxes) -> { pairs, flag } the radios that share the air; apChanFix(pair, boxes) its sentence;
+       apChanFixes(pairs, boxes, band) one sentence per group of boxes that clash on a band;
+       apLooks(device) -> sentence | null  a device whose name says it is a router or an access point
      peerHome(host) -> bool  host is a home network's IPv4 address (the page's own, for its links)
      peerText(s) -> bool     s may be shown as a lookout's name (the sign-in box: this box's own hello)
      peerKeep(now, was), peerAction(p, confirmed), peerToast(p, o)   Settings › Other lookouts (below)
@@ -180,7 +203,15 @@ function missingOf(list, ts) {
    points the owner named. An entry is kept only when its id, kind, source and state are known words, its name is
    readable text (peerText) and its address is an IPv4 address in its one spelling; at most 25. */
 const NODE_ID = /^(self|[0-9a-f]{8}|[0-9a-f]{16,32})$/, MAC = /^[0-9a-f]{2}(:[0-9a-f]{2}){5}$/, AP_ID = /^[0-9a-f]{8}$/;
-const NODE_STATES = ['ok', 'down', 'stale', 'auth', 'unsupported', 'https_only', 'moved', 'invalid', 'setup'];
+const NODE_STATES = ['ok', 'down', 'stale', 'auth', 'unsupported', 'https_only', 'moved', 'invalid', 'setup', 'old', 'newer', 'wrong_key', 'no_ssh'];
+// (via says how its devices are read; source alone misses one that is also a confirmed other lookout)
+const apShares = n => !!n && (n.via === 'ubus' || n.via === 'lookout' || n.source === 'ubus' || n.source === 'feed');
+const viaLk = n => !!n && (n.via === 'lookout' || n.source === 'feed');
+const nodeKey = n => (n && (n.ap_id || n.id)) || null;
+// a wired port of an access point that runs lookout (nodes[].ports): checked, or null
+const portOf = p => p && typeof p === 'object' && str(p.name) && peerText(p.name) && p.name.length <= 15 ? { name: p.name, up: p.up === true,
+  speed_mbps: Number.isInteger(p.speed_mbps) && p.speed_mbps > 0 ? p.speed_mbps : null, uplink: p.uplink === true, n: cnt(p.n) ?? 0,
+  macs: arr(p.macs).filter(m => typeof m === 'string' && MAC.test(m)).slice(0, 64) } : null;
 const cnt = v => Number.isInteger(v) && v >= 0 ? v : null;
 function nodesOf(list) {
   const out = [], ids = new Set();
@@ -189,20 +220,43 @@ function nodesOf(list) {
     if (!x || typeof x !== 'object') continue;
     const id = str(x.id), name = str(x.name), ip = str(x.ip4), m = str(x.mac) && mac(x.mac);
     if (!id || !NODE_ID.test(id) || ids.has(id) || !['router', 'ap'].includes(x.kind) || !peerText(name)) continue;
-    if (!['self', 'lookout', 'ubus', 'manual'].includes(x.source) || (ip && !peerHome(ip))) continue;
+    if (!['self', 'lookout', 'ubus', 'manual', 'feed'].includes(x.source) || (ip && !peerHome(ip))) continue;
     ids.add(id);
     out.push({ id, kind: x.kind, name, model: str(x.model) && peerText(x.model) ? x.model : null, mac: m && MAC.test(m) ? m : null, ip, self: x.self === true,
-      // (the states past ok and down are a shared device list's: source ubus)
-      source: x.source, state: NODE_STATES.includes(x.state) && (x.source === 'ubus' || ['ok', 'down'].includes(x.state)) ? x.state : 'unknown',
-      why: ['no_answer', 'no_address'].includes(x.why) || (x.source === 'ubus' && ['helper', 'not_asked'].includes(x.why)) ? x.why : null,
+      // (the states past ok and down are a shared device list's: via ubus or lookout; old and newer only from lookout's)
+      source: x.source, via: ['ping', 'ubus', 'lookout'].includes(x.via) ? x.via : null,
+      state: NODE_STATES.includes(x.state) && (apShares(x) || ['ok', 'down'].includes(x.state)) && (!['old', 'newer'].includes(x.state) || viaLk(x)) ? x.state : 'unknown',
+      why: ['no_answer', 'no_address'].includes(x.why) || (apShares(x) && ['helper', 'not_asked'].includes(x.why)) ? x.why : null,
       last_ok: num(x.last_ok), latency_ms: num(x.latency_ms) != null && x.latency_ms >= 0 ? x.latency_ms : null,
       ap_id: AP_ID.test(str(x.ap_id) || '') ? x.ap_id : null,
       last_poll: num(x.last_poll), uptime_s: num(x.uptime_s), load1: num(x.load1), mem_total_bytes: num(x.mem_total_bytes), mem_avail_bytes: num(x.mem_avail_bytes),
-      firmware: str(x.firmware) && peerText(x.firmware) ? x.firmware : null, stations: cnt(x.stations), radios: cnt(x.radios), checked: num(x.checked) });
+      firmware: str(x.firmware) && peerText(x.firmware) ? x.firmware : null, stations: cnt(x.stations), radios: cnt(x.radios), checked: num(x.checked),
+      ports: apShares(x) ? arr(x.ports).slice(0, 16).map(portOf).filter(Boolean) : [],
+      // how its list travels: ssh (private, its key checked) or http (readable on the network); this router: ssh says it can
+      transport: apShares(x) && ['ssh', 'http'].includes(x.transport) ? x.transport : null, ssh: x.self === true && x.ssh === true,
+      // plugged into another access point: that one's ap_id and port (nodes.chain)
+      parent: obj(x.parent).node && AP_ID.test(str(x.parent.node) || '') && str(x.parent.port) && peerText(x.parent.port) && x.parent.port.length <= 15
+        ? { node: x.parent.node, port: x.parent.port } : null,
+      // its other MACs this router saw (a port, a radio): folded into it, not listed as devices
+      macs: arr(x.macs).filter(m => typeof m === 'string' && MAC.test(mac(m))).map(mac).slice(0, 16),
+      flash_total_kb: cnt(x.flash_total_kb), flash_avail_kb: cnt(x.flash_avail_kb),
+      target: str(x.target) && /^[\w-]+\/[\w-]+$/.test(x.target) && x.target.length <= 64 ? x.target : null,
+      rootfs_type: str(x.rootfs_type) && /^\w{1,16}$/.test(x.rootfs_type) ? x.rootfs_type : null,
+      os_version: str(x.os_version) && /^[\w.-]{1,32}$/.test(x.os_version) ? x.os_version : null,
+      // (the join/leave feed follows hostapd: an access point read over its device list sign-in only)
+      live: apShares(x) && !viaLk(x) && ['on', 'off', 'needs_permission'].includes(x.live) ? x.live : null });
   }
+  // a parent must be another access point on the list, and following parents must end (no ring)
+  const byKey = {}; out.forEach(n => { if (n.ap_id) byKey[n.ap_id] = n; });
+  out.forEach(n => { if (n.parent && (!byKey[n.parent.node] || byKey[n.parent.node] === n)) n.parent = null; });
+  out.forEach(n => { const seen = new Set([n]); let p = n.parent && byKey[n.parent.node];
+    while (p) { if (seen.has(p)) { n.parent = null; break; } seen.add(p); p = p.parent && byKey[p.parent.node]; } });
+  // (whether this router can make a box's link private: its own entry says)
+  const me = out.find(n => n.self), can = !!(me && me.ssh);
+  out.forEach(n => { n.can_ssh = can; });
   return out;
 }
-// Settings › Access points › Add: the router's own checks, so a wrong name or address is caught as it is typed
+// the Access points page's Add: the router's own checks, so a wrong name or address is caught as it is typed
 // (actions.lua K.ap_name: peers.text_ok in 48 bytes, no quote; nodes.lua lan_ok: a home network address)
 function apCheck(name, addr) {
   const n = String(name ?? '').trim();
@@ -220,31 +274,233 @@ function apPick(devs, taken, pre = {}) {
   return { list, value: pre.mac && list.some(d => d.mac === pre.mac) ? pre.mac : '' };
 }
 // the banner's Fix for ap_down: Settings › Other lookouts when only router-mode lookouts are down
-// (they are not on the Access points list), else Settings › Access points
+// (they are not on the Access points list), else the Access points page
 const apFix = nodes => { const d = arr(nodes).filter(n => n && !n.self && n.state === 'down');
-  return d.length && d.every(n => n.kind === 'router' && !n.ap_id) ? 'sPeers' : 'sAps'; };
+  return d.length && d.every(n => n.kind === 'router' && !n.ap_id) ? 'sPeers' : 'aps'; };
 const AP_ST = { ok: ['ok', 'Answering'], down: ['drop', 'Not answering'], stale: ['slow', 'Device list out of date'], auth: ['slow', 'Sign-in refused'],
   unsupported: ['slow', "Can't share its devices"], https_only: ['slow', 'Answers over HTTPS only'], moved: ['slow', 'Another device at its address'],
-  invalid: ['slow', 'Answer not readable'], setup: ['off', 'Setup command not run yet'] };
+  invalid: ['slow', 'Answer not readable'], setup: ['off', 'Setup command not run yet'], old: ['slow', 'Update lookout on it'],
+  newer: ['slow', 'Update lookout on this router'], wrong_key: ['slow', 'Answered with another key'], no_ssh: ['slow', 'Can’t connect privately'] };
 const apState = n => { const s = AP_ST[n.state]; return s ? { k: s[0], t: s[1] } : { k: 'off', t: 'Not checked yet' }; };
-/* Settings › Access points: what an access point's shared device list says, in one sentence (also the result of
-   Check). n.ts: the time of the state it came with. null: it shares none (source is not 'ubus'). */
+/* The Access points page: what an access point's shared device list says, in one
+   sentence (also the result of Check). n.ts: the time of the state it came with. null: it shares none. lookout installed
+   on it (via lookout) has its own words for setup, auth, unsupported and the two version states; a sentence that ends a
+   way names the other one. */
+const LIVE_ASK = 'Connect again to see joins and leaves as they happen.';
+// (a box set up before the private link: what it sends can be read by others on the network. Asked only when this router
+// can make the link private: n.can_ssh, from this router's own entry)
+const PRIVATE_ASK = 'Other devices on your network can read what it sends. Connect again to make the link private.';
 function apFeed(n) {
-  if (!n || n.source !== 'ubus') return null;
+  if (!apShares(n)) return null;
+  if (n.state === 'ok' && n.transport === 'http' && n.can_ssh) { const f = apFeed0(n); return { ...f, t: `${f.t}. ${PRIVATE_ASK}`, live: PRIVATE_ASK, private: true }; }
+  // (an access point set up before the live feed: its sign-in lacks the permission; polling works, so this is no error)
+  if (n.state === 'ok' && n.live === 'needs_permission' && !viaLk(n)) { const f = apFeed0(n); return { ...f, t: `${f.t}. ${LIVE_ASK}`, live: LIVE_ASK }; }
+  return { ...apFeed0(n), live: null };
+}
+function apFeed0(n) {
+  const lk = viaLk(n);
   const many = (v, w) => v === 1 ? `1 ${w}` : `${v} ${w}s`, m = n.last_ok && n.ts ? Math.max(1, Math.round((n.ts - n.last_ok) / 60)) : null;
   switch (n.state) {
     case 'ok': return { k: 'ok', t: ['Connected', n.stations != null ? many(n.stations, 'device') : '', n.radios ? many(n.radios, 'radio') : ''].filter(Boolean).join(' · ') };
-    case 'setup': return { k: 'off', t: "lookout can't read its devices yet. Run the setup command on it, then check again." };
-    case 'auth': return { k: 'slow', t: "It refused lookout's sign-in, which often happens after a firmware upgrade. Run the setup command on it again." };
-    case 'unsupported': return { k: 'slow', t: "It doesn't offer its list of devices. Turn on its web admin page, then check again." };
+    case 'setup': return { k: 'off', t: 'lookout can’t read its devices yet. Run the setup command on it, then check again.' };
+    case 'auth': return lk ? { k: 'slow', t: 'It turned down the pairing code, so it was set up again or paired with another router. Connect again: run the new command on it.' }
+      : { k: 'slow', t: 'It refused lookout’s sign-in, which often happens after a firmware upgrade. Run the setup command on it again.' };
+    case 'old': return { k: 'slow', t: 'Its lookout is too old to share its devices. Run the command on it again: it updates lookout there. Or read its device list instead.' };
+    case 'newer': return { k: 'slow', t: 'Its lookout is newer than this router’s. Update lookout on this router, then check again.' };
+    case 'unsupported': return { k: 'slow', t: lk ? 'lookout isn’t running on it. Run the command on it, then check again. If it can’t be installed there, read its device list instead.' : 'It doesn’t offer its list of devices: its web admin page is off, or it doesn’t run OpenWrt.' };
     case 'https_only': return { k: 'slow', t: 'It answers over HTTPS only, which lookout cannot read yet.' };
     case 'moved': return { k: 'slow', t: 'Another device answers at its address now. Check that the address is right, then check again.' };
-    case 'invalid': return { k: 'slow', t: "It answered with something lookout can't read. It needs OpenWrt 21.02 or newer." };
-    case 'stale': return n.why === 'helper' ? { k: 'slow', t: "lookout couldn't ask it this time. Its last list is kept." } : n.why === 'not_asked' ? { k: 'slow', t: 'Not asked for a while: it has no address, or lookout asks only while this page is open. Its devices show as “link unknown”.' } : { k: 'slow', t: m ? `Its device list is ${m} min old. lookout keeps asking.` : 'Its device list is out of date. lookout keeps asking.' };
-    case 'down': return { k: 'drop', t: 'Not answering. Its devices show as “link unknown” until it is back.' };
+    case 'wrong_key': return { k: 'slow', t: 'It answered with a different key than the one it proved when it was set up, so lookout stopped reading it. If you reset or replaced it, connect again. If not, another device may be answering in its place.' };
+    case 'no_ssh': return { k: 'slow', t: 'This router can’t open a private link to it any more. Connect again to read it over the web sign-in instead.' };
+    case 'invalid': return { k: 'slow', t: lk ? 'It answered with something lookout can’t read. Run the command on it again to update lookout there.' : 'It answered with something lookout can’t read. It needs OpenWrt 21.02 or newer.' };
+    case 'stale': return n.why === 'helper' ? { k: 'slow', t: 'lookout couldn’t ask it this time. Its last list is kept.' } : n.why === 'not_asked' ? { k: 'slow', t: 'Not asked for a while: it has no address, or lookout asks only while this page is open. Its last list is kept.' } : { k: 'slow', t: m ? `Its device list is ${m} min old. lookout keeps asking.` : 'Its device list is out of date. lookout keeps asking.' };
+    case 'down': return { k: 'drop', t: 'Not answering. Its devices show as offline until it is back.' };
     default: return { k: 'off', t: 'Waiting for its first answer.' };
   }
 }
+/* Whether lookout can be installed on an access point: the router's aps.can_host, the same numbers and words. From the
+   specs its device list sign-in read last (flash_avail_kb: its free writable storage, KB). */
+const HOST_FLASH_KB = 2048, HOST_MEM = 16 * 1048576;
+const sizeKb = kb => kb < 1024 ? `${Math.floor(kb)} KB` : kb / 1024 < 10 ? `${(kb / 1024).toFixed(1).replace(/\.0$/, '')} MB` : `${Math.round(kb / 1024)} MB`;
+function apCanHost(n) {
+  const fav = n ? n.flash_avail_kb : null, mem = n ? n.mem_avail_bytes : null, osv = n ? n.os_version : null;
+  const unknown = { ok: null, why: 'Its free storage is not known yet. The command checks it before it installs anything.' };
+  if (fav == null && mem == null && osv == null) return unknown;
+  if (fav != null && fav < HOST_FLASH_KB) return { ok: false, code: 'storage', why: `Not enough room for lookout: it needs about 2 MB of free storage and this one has ${sizeKb(fav)}.` };
+  const low = mem != null && mem < HOST_MEM ? ` Its free memory was low when last read (${sizeKb(Math.floor(mem / 1024))}; lookout needs about 16 MB), so it may run slowly there.` : '';
+  const v = /^(\d+)\.(\d+)/.exec(osv || '');
+  if (v && (+v[1] < 24 || (+v[1] === 24 && +v[2] < 10))) return { ok: false, code: 'os', why: `lookout installs itself on OpenWrt 24.10 or newer; this one runs ${osv}.` };
+  // (warn: the memory sentence alone, for a page that words the rest itself)
+  if (fav == null) return { ok: null, ...(low ? { code: 'memory', warn: low.trim() } : {}), why: unknown.why + low };
+  return { ok: true, ...(low ? { code: 'memory', warn: low.trim() } : {}), why: `Has room for lookout (${sizeKb(fav)} free).${low}` };
+}
+/* lookout in the feeder role on an access point (no dashboard there): the one line, with a link to the main router's
+   dashboard when the access point knows where it is (its own route; the port the main router named). */
+const feederLine = (main, port) => { const a = typeof main === 'string' && peerHome(main) ? main : null, p = Number.isInteger(port) && port > 0 && port < 65536 ? port : 8080;
+  return a ? { t: "This access point shares its devices with your main router. They show on its dashboard at", href: `http://${a}${p === 80 ? '' : ':' + p}/`, a: `${a}${p === 80 ? '' : ':' + p}` }
+    : { t: "This access point shares its devices with your main router. They show on your main router's lookout dashboard." }; };
+/* an access point with its own dashboard that also shares its devices (D.feeding): one line */
+const feedingLine = f => !f || !f.paired ? null : f.router ? `This access point's devices also show on your main router (${f.router}).` : "This access point's devices also show on your main router once it reads them.";
+
+/* ---------- the Access points page (aps.js) ---------- */
+/* What a box needs, as one sentence and one action: row (the list's few words), full (its page's strip), fix (the
+   Connection card's line), act [label, kind] (kind: check, again, install, update, addr, switch). null: nothing, a
+   healthy box that shares its devices. watch: true for one lookout only pings (a choice, not a problem: a quiet
+   strip, not counted as needing attention). o: { clk(ts) -> '12:48', dur(s) -> '1 h 20 min', went -> sentence of
+   where its devices went ('' when none), name } */
+function apNeed(n, o = {}) {
+  if (!n || n.self) return null;
+  const lk = viaLk(n), f = apFeed(n), nm = o.name || n.name, since = n.last_ok && o.clk ? o.clk(n.last_ok) : '';
+  const ago = n.last_ok && n.ts ? Math.max(0, n.ts - n.last_ok) : null;
+  const R = (st, k, row, full, fix, act) => ({ st, k, row, full, fix, act, watch: false });
+  switch (n.state) {
+    case 'ok': return apShares(n) ? null : { st: 'watch', k: 'off', watch: true, row: 'Only checks that it is on', act: ['Show its devices', 'switch'],
+      full: `lookout only checks that ${nm} is on.`,
+      fix: 'lookout checks every minute that it answers.' };
+    case 'down': return R('down', 'drop', since ? `Not answering since ${since}` : 'Not answering',
+      (since ? `Not answering since ${since}${ago != null && o.dur ? ` (${o.dur(ago)})` : ''}.` : n.why === 'no_address' ? 'lookout can’t find its address on your network.' : 'Not answering.') + (o.went ? ' ' + o.went : ''),
+      'If it has power, check its link to this router.', ['Check now', 'check']);
+    case 'setup': return R('setup', 'off', 'Not connected yet', lk ? 'lookout isn’t running on it yet. Run the command on it, and this moves on by itself.'
+      : 'lookout can’t read its devices yet. Run the setup command on it, and this moves on by itself.', 'Until then lookout only checks that it is on.', ['Finish connecting', 'again']);
+    case 'auth': return R('auth', 'slow', lk ? 'Pairing refused' : 'Sign-in refused', f.t,
+      lk ? 'Each pairing is between one access point and one router. The command pairs them again.' : 'A firmware upgrade removes lookout’s sign-in. The command puts it back.', ['Connect again', 'again']);
+    case 'stale': { const old = n.last_poll && n.ts ? Math.max(60, n.ts - n.last_poll) : null;   // (its list's age: the last read, not the last ping)
+      return R('stale', 'slow', n.why === 'helper' || n.why === 'not_asked' ? 'Last device list kept' : old != null ? `Device list ${Math.round(old / 60)} min old` : 'Device list out of date',
+      n.why ? f.t : old != null ? `It answers, but its device list is ${Math.round(old / 60)} min old. lookout keeps asking.` : f.t,
+      'Usually it is busy. If this lasts, restart it.', ['Check now', 'check']); }
+    case 'https_only': return R('https_only', 'slow', 'Its admin page is HTTPS only', 'It answers over HTTPS only, which lookout cannot read yet. With lookout installed on it, that doesn’t matter.',
+      'lookout installed on it reports its devices to this router directly. It needs about 2 MB of free storage there.', ['Install lookout instead', 'install']);
+    case 'moved': return R('moved', 'slow', 'Another device at its address', `Another device answers at ${n.ip || 'its address'} now. Check that the address is right.`,
+      'Access points that get their address from this router can move. Give it a fixed address to stop this.', ['Change address', 'addr']);
+    case 'wrong_key': return R('wrong_key', 'slow', 'Answered with another key', f.t,
+      'Each box proves who it is with a key of its own. A reset or a new box has a new key; the command checks it again.', ['Connect again', 'again']);
+    case 'no_ssh': return R('no_ssh', 'slow', 'Can’t connect privately', f.t, 'The private link needs this router’s SSH client.', ['Connect again', 'again']);
+    case 'old': return R('old', 'slow', 'lookout on it is too old', 'lookout on it is too old to pair with this router. Update lookout on it.', 'The update command keeps its settings.', ['Update it', 'update']);
+    case 'newer': return R('newer', 'slow', 'lookout on it is newer', f.t, 'An access point’s lookout pairs with a router running the same release or a newer one.', null);
+    case 'unsupported': return lk ? R('unsupported', 'slow', 'lookout not running on it', f.t, 'The command starts lookout on it again.', ['Connect again', 'again'])
+      : R('unsupported', 'slow', 'Doesn’t share its devices', f.t, 'Its web admin page lets lookout read the device list. A box that doesn’t run OpenWrt can still be watched.', ['Change connection', 'switch']);
+    case 'invalid': return R('invalid', 'slow', 'Answer not readable', f.t, lk ? 'The update command keeps its settings.' : 'Boxes on older firmware can still be watched.', lk ? ['Update it', 'update'] : ['Change connection', 'switch']);
+    default: return R('waiting', 'off', 'Waiting for its first answer', `Waiting for ${nm}’s first answer.`, 'lookout asks every few seconds while this page is open.', ['Check now', 'check']);
+  }
+}
+// the list's order: this router, then the ones that need something (not answering first, in the order the states are
+// listed above), then the rest by name. rows: [{ id, self, name, need }] (need: apNeed's, or null)
+const NEED_ORDER = ['down', 'setup', 'wrong_key', 'auth', 'stale', 'https_only', 'moved', 'no_ssh', 'old', 'newer', 'unsupported', 'invalid', 'waiting'];
+const apBad = r => !!(r.need && !r.need.watch);
+const apOrder = rows => { const l = arr(rows), by = (a, b) => String(a.name).localeCompare(String(b.name));
+  return [...l.filter(r => r.self), ...l.filter(r => !r.self && apBad(r)).sort((a, b) => NEED_ORDER.indexOf(a.need.st) - NEED_ORDER.indexOf(b.need.st) || by(a, b)),
+    ...l.filter(r => !r.self && !apBad(r)).sort(by)]; };
+/* Channels: who shares the air. A radio's span in channel numbers: 20 MHz is its own channel; wider ones take the
+   block their primary channel sits in (5 GHz: 36-64 and 100-144 in blocks from 36, 149-177 from 149; 6 GHz from 1). On
+   2.4 GHz a 20 MHz channel reaches 2 channels either side (so 1, 6 and 11 stay apart), a 40 MHz one 6. */
+function apSpan(band, ch, w) {
+  ch = Number(ch); w = Number(w) || 20;
+  if (!Number.isInteger(ch) || ch <= 0) return null;
+  if (band === '2.4') { const r = w >= 40 ? 6 : 2; return [ch - r, ch + r]; }
+  const n = Math.max(1, Math.round(w / 20)), base = band === '6' ? 1 : ch >= 149 ? 149 : 36, s = base + Math.floor((ch - base) / (4 * n)) * 4 * n;
+  return n === 1 ? [ch, ch] : [s, s + 4 * (n - 1)];
+}
+/* boxes: [{ id, name, radios: [{ band, channel, width_mhz }] }], live ones only (a box not answering is not on the air).
+   -> { pairs: [{ band, a, b, ra, rb, same }], flag: { id: { band: true } } }. On 5 and 6 GHz two radios clash when their
+   spans overlap. On 2.4 GHz two on different channels that overlap always clash; two on the same channel only while one
+   of 1, 6 and 11 is still free (with more boxes than that, sharing a channel can't be helped). */
+function apClash(boxes) {
+  const live = arr(boxes).filter(b => b && b.id && arr(b.radios).length), pairs = [], flag = {};
+  const used24 = new Set(); live.forEach(b => arr(b.radios).forEach(r => { if (r.band === '2.4') used24.add(Number(r.channel)); }));
+  const free24 = [1, 6, 11].some(c => ![...used24].some(u => Math.abs(u - c) < 5));
+  for (let i = 0; i < live.length; i++) for (let j = i + 1; j < live.length; j++) for (const ra of arr(live[i].radios)) for (const rb of arr(live[j].radios)) {
+    if (ra.band !== rb.band) continue;
+    const sa = apSpan(ra.band, ra.channel, ra.width_mhz), sb = apSpan(rb.band, rb.channel, rb.width_mhz);
+    if (!sa || !sb || sa[0] > sb[1] || sb[0] > sa[1]) continue;
+    const same = Number(ra.channel) === Number(rb.channel);
+    if (ra.band === '2.4' && same && !free24) continue;
+    if (ra.band === '2.4' && !same && Math.abs(ra.channel - rb.channel) >= 5 && (ra.width_mhz || 20) < 40 && (rb.width_mhz || 20) < 40) continue;
+    pairs.push({ band: ra.band, a: live[i], b: live[j], ra, rb, same });
+    for (const x of [live[i], live[j]]) (flag[x.id] = flag[x.id] || {})[ra.band] = true;
+  }
+  return { pairs, flag };
+}
+// the sentence under a band's channel line: what clashes, and a channel no live box uses (5 GHz: a free block as wide as
+// the narrower one; 2.4 GHz: 1, 6 or 11)
+const BLK5 = [36, 52, 100, 116, 132, 149];
+function apChanFix(p, boxes) {
+  const A = p.a.name, B = p.b.name;
+  if (p.band === '2.4') return p.same ? `${A} and ${B} both use channel ${p.ra.channel}, so they take turns on the air. Move one of them to ${[1, 6, 11].find(c => !arr(boxes).some(b => arr(b.radios).some(r => r.band === '2.4' && Math.abs(r.channel - c) < 5)))}.`
+    : `${A} on ${p.ra.channel} and ${B} on ${p.rb.channel} overlap. Use only 1, 6 and 11 on 2.4 GHz.`;
+  const [wide, wr, nar, nr] = (p.ra.width_mhz || 20) >= (p.rb.width_mhz || 20) ? [A, p.ra, B, p.rb] : [B, p.rb, A, p.ra];
+  const spans = arr(boxes).flatMap(b => arr(b.radios).filter(r => r.band === p.band).map(r => apSpan(r.band, r.channel, r.width_mhz)).filter(Boolean));
+  const free = p.band === '5' ? BLK5.find(c => { const s = apSpan('5', c, nr.width_mhz); return !spans.some(x => x[0] <= s[1] && s[0] <= x[1]); }) : null;
+  const move = free ? `, or move ${nar} to channel ${free}` : '';
+  if ((wr.width_mhz || 20) > (nr.width_mhz || 20) && !p.same) return `${wide}’s ${wr.width_mhz} MHz from channel ${wr.channel} covers ${nar} on ${nr.channel}, so the two take turns on the air. Narrow ${wide} to ${nr.width_mhz || 20} MHz${move}.`;
+  return `${A} and ${B} ${p.same ? `both use channel ${p.ra.channel}` : 'use overlapping channels'}, so they take turns on the air.${free ? ` Move one of them to channel ${free}.` : ''}`;
+}
+/* one sentence per group of boxes that clash on a band (boxes linked by a clash, so three on one channel are one
+   group): two boxes get apChanFix's sentence; three or more are named together with how to spread them. -> [sentence] */
+function apChanFixes(pairs, boxes, band) {
+  const ps = arr(pairs).filter(p => p.band === band), grp = [];
+  for (const p of ps) {
+    const hit = grp.filter(g => g.ids.has(p.a.id) || g.ids.has(p.b.id)), g = hit[0] || { ids: new Set(), ps: [] };
+    hit.slice(1).forEach(h => { h.ids.forEach(i => g.ids.add(i)); g.ps.push(...h.ps); grp.splice(grp.indexOf(h), 1); });
+    if (!hit.length) grp.push(g);
+    g.ids.add(p.a.id); g.ids.add(p.b.id); g.ps.push(p);
+  }
+  const and = l => l.length < 3 ? l.join(' and ') : `${l.slice(0, -1).join(', ')} and ${l[l.length - 1]}`;
+  // (a channel one sentence suggests is taken for the next one: two groups are never sent to the same channel)
+  boxes = arr(boxes).slice();
+  const took = (t, w) => { const m = t.match(/channels? ([\d, and]+) (?:is|are) free\.$|channel (\d+)\.$/); if (!m) return t;
+    (m[1] || m[2]).split(/\D+/).filter(Boolean).slice(0, 1).forEach(c => boxes.push({ id: '', name: '', radios: [{ band, channel: Number(c), width_mhz: w }] })); return t; };
+  return grp.map(g => {
+    if (g.ids.size === 2) return took(apChanFix(g.ps[0], boxes), Math.min(g.ps[0].ra.width_mhz || 20, g.ps[0].rb.width_mhz || 20));
+    const on = arr(boxes).filter(b => g.ids.has(b.id)).map(b => [b.name, arr(b.radios).find(r => r.band === band)]).filter(x => x[1]);
+    const chs = [...new Set(on.map(x => Number(x[1].channel)))], names = and(on.map(x => x[0]));
+    if (band === '2.4') return chs.length === 1 ? `${names} all use channel ${chs[0]}, so they take turns on the air. Spread them over 1, 6 and 11.`
+      : `${and(on.map(([nm, r]) => `${nm} on ${r.channel}`))} overlap. Use only 1, 6 and 11 on 2.4 GHz, one box on each where you can.`;
+    const spans = arr(boxes).flatMap(b => arr(b.radios).filter(r => r.band === band).map(r => apSpan(r.band, r.channel, r.width_mhz)).filter(Boolean));
+    const nw = Math.min(...on.map(x => x[1].width_mhz || 20)), free = band === '5' ? BLK5.filter(c => { const sp = apSpan('5', c, nw); return !spans.some(x => x[0] <= sp[1] && sp[0] <= x[1]); }) : [];
+    return took(`${names} ${chs.length === 1 ? `all use channel ${chs[0]}` : 'use overlapping channels'}, so they take turns on the air.${free.length ? ` Give each its own: channel${free.length > 1 ? 's' : ''} ${and(free.map(String))} ${free.length > 1 ? 'are' : 'is'} free.` : ' Give each its own channel, or narrow the widest.'}`, nw);
+  });
+}
+/* Add access point: devices on the network that look like an access point or a router by their name (host or the
+   owner's name), with the maker the name says. -> sentence | null */
+const AP_LOOK = [[/^(archer|deco|tl-|eap\d|re\d{3})/i, 'TP-Link'], [/^(rt-|rt_|zenwifi|asus)/i, 'ASUS'], [/^(rbr|rbs|orbi|netgear|wax\d|r\d{4}$)/i, 'Netgear'],
+  [/^(uap|u6-|unifi|ubnt)/i, 'Ubiquiti'], [/^(gl-|glinet|gl\.inet)/i, 'GL.iNet'], [/^(openwrt|lede)/i, 'OpenWrt'], [/^(linksys|velop|e8450|ea\d{4})/i, 'Linksys'],
+  [/^(cudy|wr\d{4}|ap\d{4})/i, 'Cudy'], [/^(mikrotik|hap|cap)/i, 'MikroTik'], [/^(xiaomi|redmi-?router|mi-?router|ax3000t)/i, 'Xiaomi'], [/^(dlink|d-link|dir-)/i, 'D-Link'],
+  [/^(fritz)/i, 'AVM'], [/^(tenda)/i, 'Tenda'], [/^(zyxel)/i, 'Zyxel']];
+// Add's Name hint: a room no access point on the list is called yet
+const AP_HINTS = ['Upstairs', 'Downstairs', 'Living room', 'Office', 'Bedroom', 'Kitchen', 'Garage', 'Garden'];
+const apHint = names => { const t = new Set(arr(names).map(x => String(x).trim().toLowerCase())); return AP_HINTS.find(h => !t.has(h.toLowerCase())) || 'Room name'; };
+// makers of routers and access points by the first half of a MAC, for a box that gives no name at all
+const AP_OUI = { '60:32:b1': 'TP-Link', '50:c7:bf': 'TP-Link', '14:cc:20': 'TP-Link', 'c0:4a:00': 'TP-Link', 'f4:f2:6d': 'TP-Link', '98:da:c4': 'TP-Link', 'ec:08:6b': 'TP-Link' };
+/* apOui(d): the maker, when its MAC is all that can say it may be an access point: no name of any kind, not on
+   Wi-Fi (an access point is on a cable; a smart plug from the same maker is on Wi-Fi), no app of its own in use.
+   apLooks(d, runs): why it looks like an access point, or null. runs: what the Add pre-check found at its address
+   (op=ap_probe), for one only its maker suggests: 'openwrt' or 'luci' says so; a page that is not OpenWrt's, or
+   none, rules it out. */
+function apOui(d) {
+  if (!d || d.host || d.name || (d.mdns && d.mdns.name) || d.link === 'wifi' || d.node) return null;
+  if (arr(d.apps).length || (d.using && arr(d.using.apps).some(a => Array.isArray(a) && a[1] > 0))) return null;
+  return AP_OUI[mac(d.mac).slice(0, 8)] || null;
+}
+function apLooks(d, runs) {
+  if (!d || d.me || d.blocked || d.offline) return null;
+  for (const n of [d.host, d.name, d.mdns && d.mdns.name].filter(x => typeof x === 'string' && x)) {
+    const m = AP_LOOK.find(([re]) => re.test(n));
+    if (m) return m[1] === 'OpenWrt' ? 'Its name says it runs OpenWrt' : `Its name says it is ${/^[AEIOU]/.test(m[1]) ? 'an' : 'a'} ${m[1]} router or access point`;
+  }
+  const mk = apOui(d);
+  if (!mk || ['other', 'none', 'https'].includes(runs)) return null;
+  return runs === 'openwrt' || runs === 'luci' ? `It runs OpenWrt, on a ${mk} box` : `A ${mk} box on a cable that uses nothing on the internet itself`;
+}
+/* the access points on the list as networks this router hears: each BSSID one reports, and its MACs (a radio's
+   BSSID is usually its MAC give or take a few). yourAp(map, bssid) -> the access point's name, or null: the
+   same BSSID, or one that differs from one of those only in its first or last byte (the same box). */
+function yourAps(D) {
+  const m = new Map(), add = (x, name) => { x = mac(x); if (!MAC.test(x)) return; m.set(x, name); const k = '~' + x.split(':').slice(1, 5).join(':'); if (!m.has(k)) m.set(k, name); };
+  arr(D && D.apRadios).forEach(r => { const n = D.nodeById && D.nodeById[r.node]; if (n) arr(r.bss).forEach(b => add(b && b.bssid, n.name)); });
+  arr(D && D.aps).forEach(n => { add(n.mac, n.name); arr(n.macs).forEach(x => add(x, n.name)); });
+  return m;
+}
+const yourAp = (m, b) => { const x = mac(b); return !MAC.test(x) ? null : m.get(x) || m.get('~' + x.split(':').slice(1, 5).join(':')) || null; };
 
 /* Settings › Other lookouts, the parts that are plain functions (app.js draws them; dev/test-ui.mjs tests them).
    peerKeep(now, was): the rows to draw while the pointer or focus is on the card: the ones drawn before in the same
@@ -384,10 +640,11 @@ function device(x, online, you) {
     mac: mac(x.mac), ip: str(x.ip4), ip6: arr(x.ip6), host: str(x.host), name: str(x.name), segment: str(x.segment),
     first_seen: num(x.first_seen), last_seen: num(x.last_seen), blocked: !!x.blocked, offline: !online,
     link: online ? type : 'unknown', band: wifi ? band(k.band) : null, ssid: wifi ? str(k.ssid) : null, channel: wifi ? num(k.channel) : null, radio: wifi ? str(k.radio) : null,
-    node: wifi && AP_ID.test(str(k.node) || '') ? k.node : null, age_s: wifi ? num(k.age_s) : null, held: wifi && k.held === true,
+    node: online && type !== 'unknown' && AP_ID.test(str(k.node) || '') ? k.node : null, age_s: wifi ? num(k.age_s) : null, held: wifi && k.held === true,
     roams: arr(x.roams).filter(r => Array.isArray(r) && num(r[0]) != null && NODE_ID.test(str(r[1]) || '') && NODE_ID.test(str(r[2]) || '') && r[1] !== r[2])
       .map(r => [r[0], r[1], r[2], band(r[3]), num(r[4]), num(r[5])]).slice(-50),
     roam_sig: roamSig(x.roam_sig), roams_today: Number.isInteger(x.roams_today) && x.roams_today >= 0 ? x.roams_today : null,
+    left_at: online ? null : num(x.left_at), left_why: !online && num(x.left_at) != null && ['left', 'out_of_range'].includes(x.left_why) ? x.left_why : null,
     sig: wifi ? num(k.signal_dbm) : null, noise: wifi ? num(k.noise_dbm) : null, tx_bps: num(k.tx_rate_bps), rx_bps: num(k.rx_rate_bps),
     retry: wifi ? num(k.retry_pct) : null, inactive_ms: num(k.inactive_ms), connected_s: num(k.connected_s), standard: str(k.standard),
     port: type === 'wired' ? str(k.port) : null, speed_mbps: type === 'wired' ? num(k.speed_mbps) : null,
@@ -465,6 +722,7 @@ function load(raw) {
     lookouts_unlisted: raw.lookouts && raw.lookouts_unlisted && typeof raw.lookouts_unlisted === 'object' ? lookouts(raw.lookouts_unlisted, raw.ts, 8, false) : [],
     lookouts_missing: raw.lookouts && raw.lookouts_missing && typeof raw.lookouts_missing === 'object' ? missingOf(raw.lookouts_missing, raw.ts) : [],
     nodes: nodesOf(raw.nodes), roaming: roamingOf(raw.roaming),
+    feeding: raw.feeding && raw.feeding.paired === true ? { paired: true, router: str(raw.feeding.router) && peerHome(raw.feeding.router) ? raw.feeding.router : null, last: num(raw.feeding.last) } : null,
     sync: syncOf(raw.sync), setup: obj(raw.setup), health: arr(raw.health).map(obj).filter(x => str(x.id) && str(x.text)), ssh_guard: sshGuard(obj(raw.vendor).ssh_guard)
   };
   D.isp = D.wan.isp;
@@ -474,7 +732,7 @@ function load(raw) {
   // every other box with an access point's role: kind ap, or one the owner named (an ap_id) whatever it says it is
   D.aps = D.nodes.filter(n => !n.self && (n.kind === 'ap' || n.ap_id));
   D.nodeByMac = {}; D.nodes.forEach(n => { if (!n.self && n.mac) D.nodeByMac[n.mac] = n; });
-  D.nodeById = {}; D.nodes.forEach(n => D.nodeById[n.id] = n);
+  D.nodeById = {}; D.nodes.forEach(n => { D.nodeById[n.id] = n; if (n.ap_id && !D.nodeById[n.ap_id]) D.nodeById[n.ap_id] = n; });
   D.devices = arr(raw.devices).map(obj).filter(x => str(x.mac)).map(x => device(x, true, you));
   D.offline = arr(raw.offline).map(obj).filter(x => str(x.mac)).map(x => device({ ...x, link: null }, false, you));
   D.byMac = {}; D.devices.concat(D.offline).forEach(d => D.byMac[d.mac] = d);
@@ -568,5 +826,5 @@ function update(raw, ui) {
     install: { can: !!(obj(d.install).can && newer), why: txt(obj(d.install).why, 20), job: ujob(obj(d.install).job) } };
 }
 
-(typeof window !== 'undefined' ? window : globalThis).LOOKOUT_MODEL = { load, upgrade, WHY, ins, peerHome, peerText, peerKeep, peerAction, peerToast, apCheck, apState, apFeed, apPick, apFix, roamRuns, update };
+(typeof window !== 'undefined' ? window : globalThis).LOOKOUT_MODEL = { load, upgrade, WHY, ins, peerHome, peerText, peerKeep, peerAction, peerToast, apCheck, apState, apFeed, apShares, nodeKey, apCanHost, feederLine, feedingLine, apPick, apFix, apNeed, apOrder, apBad, apSpan, apClash, apChanFix, apChanFixes, apLooks, apOui, apHint, yourAps, yourAp, roamRuns, update };
 })();

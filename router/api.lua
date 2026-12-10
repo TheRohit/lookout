@@ -173,6 +173,15 @@ local function wifi(req)
         r.sta = { sig = e.signal, avg = e.signal_avg, band = e.band or "2.4", ssid = e.ssid,
                   link = e.tx_rate and e.tx_rate / 1e6, rx = e.rx_rate and e.rx_rate / 1e6,
                   txp = e.tx_packets, txr = e.tx_retries, idle = e.inactive_ms }
+      elseif cfg.topology ~= "ap" then
+        -- not on this router's radios: on an access point that shares its devices, that one's
+        -- reading (the last poll's, so a new value every 10 s; node and age say whose and how old)
+        local up = tonumber((readf("/proc/uptime") or ""):match("^([%d%.]+)"))
+        local ok, h = pcall(function() return require("lookout.apfeed").heard(RUN, mac, up) end)
+        if ok and h then
+          r.sta = { sig = h.signal, band = h.band or "2.4", ssid = h.ssid, link = h.tx_rate and h.tx_rate / 1e6, rx = h.rx_rate and h.rx_rate / 1e6,
+                    txp = h.tx_packets, txr = h.tx_retries, node = h.node, age = h.age_s }
+        end
       end
     end
   end
@@ -261,6 +270,48 @@ local function hello(req)
   return res("200 OK", doc)
 end
 
+-- An access point that shares its devices with the main router (lib/lookout/feeder.lua): the
+-- document its collector keeps in <run>/feed.json, with the join/leave events after `since`. Only
+-- to a caller inside one of this box's own private networks (never through a remote-access tunnel:
+-- those arrive from 127.0.0.1), and only with the main router's token as a bearer (its SHA-256 is
+-- all this box keeps, compared in constant time). The token is checked before anything is counted:
+-- a request that has it is always answered. Wrong ones are counted in <run>/feed/gate.json (RAM)
+-- and past FD.FAIL_N in FD.FAIL_S answered 429 with nothing written; there is no lockout and no
+-- sleep (a stranger must not be able to shut the main router out, or hold uhttpd's few CGI slots).
+-- The token is never written anywhere. The caller's address, the time and the port of its
+-- dashboard (`dash`) go to <run>/feed/seen.json (RAM): the one-line page and `feeding`. `now`: this
+-- box's uptime as it answers, so the main router times events by the answer, not by when the
+-- document was written.
+-- LOOKOUT_ROUTE_FILE (tests; a request cannot set it) is read instead of /proc/net/route.
+local ROUTEF = os.getenv("LOOKOUT_ROUTE_FILE") or "/proc/net/route"
+local function feed(req)
+  local FD = require "lookout.feeder"
+  local ip = FD.caller_ok(req.remote_addr, readf(ROUTEF))
+  if not ip then return res("404 Not Found", { error = "not found" }) end
+  local want = FD.read_hash(FD.hash_path(cfg))
+  if not want then return res("403 Forbidden", { error = "unpaired" }) end
+  local dir = RUN .. "/feed"
+  local now = sys.time()
+  if not FD.check(req.auth, want) then
+    local over, gate = FD.fail(sys.loadjson(dir .. "/gate.json", {}), now)
+    if over then return res("429 Too Many Requests", { error = "busy" }) end
+    if not sys.stat(dir) then sys.mkdir(dir) end
+    sys.writef(dir .. "/gate.json", jsonc.stringify(gate))
+    return res("401 Unauthorized", { error = "token" })
+  end
+  local age = sys.age(RUN .. "/feed.json")
+  local f = age and age >= -5 and age <= FD.FRESH_S and sys.loadjson(RUN .. "/feed.json", nil)
+  if type(f) ~= "table" or type(f.doc) ~= "table" then return res("503 Service Unavailable", { error = "collector" }) end
+  local since = tonumber((req.q("since") or ""):match("^%d+$") or "") or 0
+  local boot = (req.q("boot") or ""):match("^%x+$")
+  local dash = tonumber((req.q("dash") or ""):match("^%d%d?%d?%d?%d?$") or "")
+  if dash and (dash < 1 or dash > 65535) then dash = nil end
+  if not sys.stat(dir) then sys.mkdir(dir) end
+  sys.writef(dir .. "/seen.json", jsonc.stringify({ ip = ip, t = now, dash = dash }))
+  local up = tonumber((readf("/proc/uptime") or ""):match("^([%d%.]+)"))
+  return res("200 OK", FD.answer(f.doc, f.ring, since, boot, up))
+end
+
 -- The op table: op -> { method (when only one is accepted), auth ("open", "bearer"; default the
 -- key cookie), run(req) -> res | action (commands.lua) with args(req) (default the JSON body) }
 local function features(req) return { set = req.body } end
@@ -269,6 +320,7 @@ local OPS = {
   logout = { method = "POST", why = "POST", auth = "open", run = logout },
   hello = { method = "GET", why = "GET", auth = "open", run = hello },
   metrics = { auth = "bearer", run = metrics },
+  feed = { method = "GET", why = "GET", auth = "bearer", run = feed },
   state = { run = state }, day = { run = day }, doctor = { run = doctor }, ins = { run = ins },
   wifi = { run = wifi }, channels = { run = channels }, pcap = { run = pcap }, remote = { run = remote_status }, result = { run = result },
   update = { method = "GET", why = "GET", run = update },
@@ -299,11 +351,18 @@ local OPS = {
   peer_confirm = { method = "POST", action = "peer_confirm" },
   -- Settings › Access points: name a device as an access point, rename one, take one off the list
   ap_add = { method = "POST", action = "ap_add" }, ap_rename = { method = "POST", action = "ap_rename" },
+  ap_addr = { method = "POST", action = "ap_addr" },
   ap_remove = { method = "POST", action = "ap_remove" },
   -- ... and let one share which devices are on it: make its sign-in (the command to run on it),
   -- check it, stop it (apfeed.lua)
   ap_setup = { method = "POST", action = "ap_setup" }, ap_check = { method = "POST", action = "ap_check" },
   ap_unlink = { method = "POST", action = "ap_unlink" },
+  -- (Add: what the box at an address runs, before a way to connect it is offered)
+  ap_probe = { method = "POST", action = "ap_probe" },
+  -- ... or install lookout on it (the token stays here; the command carries its hash)
+  ap_pair = { method = "POST", action = "ap_pair" },
+  -- on an access point with its dashboard: share its devices with the main router, or stop
+  feed_pair = { method = "POST", action = "feed_pair" }, feed_unpair = { method = "POST", action = "feed_unpair" },
 }
 
 ------------------------------------------------------------------ routes
@@ -328,10 +387,29 @@ local function signed_in(req, fn)
   return r
 end
 
+-- lookout in the feeder role (an access point paired with its main router): no dashboard. Every
+-- op but feed answers 403 { error = "feeder", main, port } and the page says in one line where this
+-- access point's devices show. main: the main router's address from this box's own settings
+-- (`option gateway`) or its default route, never from a request; port: the dashboard port the main
+-- router named when it last read the feed with the right token (else the page's default). Both
+-- only to a caller inside this box's own networks.
+local function feeder_only(req)
+  local FD = require "lookout.feeder"
+  local route = readf(ROUTEF)
+  if not FD.caller_ok(req.remote_addr, route) then return res("403 Forbidden", { error = "feeder" }) end
+  local main = cfg.gateway or FD.default_gw(route)
+  local seen = sys.loadjson(RUN .. "/feed/seen.json", nil)
+  local port = type(seen) == "table" and tonumber(seen.dash) or nil
+  if port and (port < 1 or port > 65535 or port ~= math.floor(port)) then port = nil end
+  return res("403 Forbidden", { error = "feeder", main = main, port = main and port or nil })
+end
+local FEEDER = cfg.role == "feeder"
+
 local ROUTES = {}
 function ROUTES.x(req)
   local op = req.q("op") or "state"
   local o = OPS[op]
+  if FEEDER and op ~= "feed" then return feeder_only(req) end
   local function call()
     if not o then return res("400 Bad Request", { error = "op" }) end
     if o.method and req.method ~= o.method then return res("405 Method Not Allowed", { error = o.why or "POST required" }) end
@@ -342,9 +420,11 @@ function ROUTES.x(req)
   return signed_in(req, call)
 end
 function ROUTES.setup(req)
+  if FEEDER then return feeder_only(req) end
   return require("lookout.setup_api").handle(req, { cfg = cfg, base = BASE, key = thekey(), keyfile = keyfile, commands = D })
 end
 function ROUTES.remote(req)
+  if FEEDER then return feeder_only(req) end
   local RA = require "lookout.remote.api"
   local ctx = { sys = sys, cfg = cfg, base = BASE, run = RUN, commands = D }
   -- the Cloudflare Tunnel check (remote/verify.lua) asks for this as an anonymous visitor from

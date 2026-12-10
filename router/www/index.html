@@ -7,7 +7,7 @@
 <meta name="theme-color" content="#FFFFFF">
 <link rel="icon" href="data:image/svg+xml,%3Csvg%20xmlns=%27http://www.w3.org/2000/svg%27%20viewBox=%270%200%2032%2032%27%3E%3Crect%20width=%2732%27%20height=%2732%27%20rx=%276%27%20fill=%27%23000%27/%3E%3Ctext%20x=%2716%27%20y=%2721%27%20text-anchor=%27middle%27%20font-family=%27ui-monospace,SFMono-Regular,Menlo,Consolas,monospace%27%20font-weight=%27700%27%20font-size=%2715%27%20fill=%27%23fff%27%3E%5Bl%5D%3C/text%3E%3C/svg%3E">
 <title>lookout</title>
-<script>/* a page address with more after it (/devices/, /settings/x) would load the scripts and styles from the wrong folder: open the page itself. Page names: SLUG in app.js */{const m=location.pathname.match(/^(.*?\/)(home|insights|map|wifi|channels|topology|radios|devices|live|logs|settings|sync|remote)\/.*$/);if(m)location.replace(m[1]+m[2]+location.search+location.hash)}</script>
+<script>/* a page address with more after it (/devices/, /settings/x) would load the scripts and styles from the wrong folder: open the page itself. Page names: SLUG in app.js */{const m=location.pathname.match(/^(.*?\/)(home|insights|map|wifi|channels|topology|radios|access-points|devices|live|logs|settings|sync|remote)\/.*$/);if(m)location.replace(m[1]+m[2]+location.search+location.hash)}</script>
 <script>/* rename-shim (one release): move the old nd_* settings to lookout_* */try{for(let i=localStorage.length-1;i>=0;i--){const k=localStorage.key(i);if(k&&k.indexOf('nd_')===0){const n='lookout_'+k.slice(3);if(localStorage.getItem(n)===null)localStorage.setItem(n,localStorage.getItem(k));localStorage.removeItem(k)}}}catch(e){}</script>
 <script>try{const u=JSON.parse(localStorage.getItem('lookout_ui')||'{}');document.documentElement.dataset.theme=u.theme||(matchMedia('(prefers-color-scheme:dark)').matches?'dark':'light')}catch(e){}</script>
 <link rel="preconnect" href="https://fonts.googleapis.com">
@@ -380,10 +380,10 @@ dialog::backdrop{background:var(--shade)}
 @media (max-width:600px){
   [data-redesign] .rail button span{font-size:11px; letter-spacing:0}
   [data-redesign] .rail .more{display:flex}
-  [data-redesign] .rail button:is([data-view=map],[data-view=topo],[data-view=flows],[data-view=logs],[data-view=settings]){display:none}
+  [data-redesign] .rail button:is([data-view=map],[data-view=topo],[data-view=aps],[data-view=flows],[data-view=logs],[data-view=settings]){display:none}
   [data-redesign] .rail.open{flex-wrap:wrap; position:relative; z-index:30; border-radius:14px 14px 0 0; box-shadow:0 0 0 100vmax var(--shade)}
   [data-redesign] .rail.open > button{flex:1 1 20%}   /* the five tabs keep their own row under the sheet */
-  [data-redesign] .rail.open button:is([data-view=map],[data-view=topo],[data-view=flows],[data-view=logs],[data-view=settings]){display:flex; order:-1; flex:1 1 20%; height:60px}
+  [data-redesign] .rail.open button:is([data-view=map],[data-view=topo],[data-view=aps],[data-view=flows],[data-view=logs],[data-view=settings]){display:flex; order:-1; flex:1 1 20%; height:60px}
   [data-redesign] .rail.open::after{content:""; order:-1; flex:1 1 100%; height:1px; margin:4px 0; background:var(--line)}
 }
 /* Devices on the newer pages' parts: filters and list are cards on the page, rows are rounded, selection is a quiet fill */
@@ -482,6 +482,7 @@ dialog::backdrop{background:var(--shade)}
 }
 </style>
 <link href="design.css" rel="stylesheet">
+<link href="aps.css" rel="stylesheet">
 </head>
 <body>
 <div class="app" id="app">
@@ -512,6 +513,7 @@ dialog::backdrop{background:var(--shade)}
       <button data-view="map" data-tip="Where your data goes" aria-label="Where your data goes"><svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="M3 12h18M12 3c2.6 2.8 3.9 5.8 3.9 9s-1.3 6.2-3.9 9c-2.6-2.8-3.9-5.8-3.9-9S9.4 5.8 12 3Z"/></svg><span aria-hidden="true">Map</span></button>
       <button data-view="topo" data-tip="Topology" aria-label="Topology"><svg viewBox="0 0 24 24"><circle cx="6" cy="12" r="2.5"/><circle cx="18" cy="5" r="2"/><circle cx="18" cy="12" r="2"/><circle cx="18" cy="19" r="2"/><path d="M8.5 12H16M8 10.5 16 6M8 13.5l8 4.5"/></svg><span aria-hidden="true">Topology</span></button>
       <button data-view="radios" data-tip="Wi-Fi radios" aria-label="Wi-Fi radios"><svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="8.5"/><circle cx="12" cy="12" r="3"/></svg><span aria-hidden="true">Radios</span></button>
+      <button data-view="aps" data-tip="Access points" aria-label="Access points"><svg viewBox="0 0 24 24"><rect x="4" y="14" width="16" height="6" rx="2"/><path d="M8 17h.01M8.5 10.5a5 5 0 0 1 7 0M6 8a8.5 8.5 0 0 1 12 0"/></svg><span aria-hidden="true">Access points</span></button>
       <button data-view="clients" data-tip="Client devices" aria-label="Client devices"><svg viewBox="0 0 24 24"><rect x="3" y="4" width="13" height="10" rx="1.2"/><path d="M1.5 17h16"/><rect x="17.5" y="9" width="5" height="10" rx="1"/></svg><span aria-hidden="true">Devices</span></button>
       <button data-view="flows" data-tip="Live connections" aria-label="Live connections"><svg viewBox="0 0 24 24"><path d="M3 15c3-8 5 6 8-2s5 6 10-4"/></svg><span aria-hidden="true">Live</span></button>
       <button data-view="logs" data-tip="Logs" aria-label="Logs"><svg viewBox="0 0 24 24"><rect x="5" y="3" width="14" height="18" rx="1.5"/><path d="M8.5 8h7M8.5 12h7M8.5 16h4"/></svg><span aria-hidden="true">Logs</span></button>
@@ -551,7 +553,7 @@ dialog::backdrop{background:var(--shade)}
             <div class="hb2" id="rBars"></div>
           </div>
           <div class="card2" id="cardAp" hidden>
-            <div class="th"><h2>Access points</h2><span class="note" id="apNote"></span><div class="r"><button class="btn2 ghost" data-apsec aria-label="Manage access points">Manage</button></div></div>
+            <div class="th"><h2>Access points</h2><span class="note" id="apNote"></span><div class="r"><button class="btn2 ghost" data-apgo="" aria-label="Open Access points">Open</button></div></div>
             <ul class="aprows" id="apList" aria-label="Access points"></ul>
           </div>
           <div class="card2" id="cardRd" hidden></div>
@@ -676,6 +678,9 @@ dialog::backdrop{background:var(--shade)}
         </div>
       </div></section>
 
+      <!-- ACCESS POINTS (aps.js): the list, and each one's page -->
+      <section class="view nv" id="v-aps" aria-label="Access points"><div class="fw" id="apPage"></div></section>
+
       <!-- FLOWS -->
       <section class="view" id="v-flows" aria-label="Live connections">
         <div class="vh"><h1>Live connections</h1><span class="dim">New internet connections, newest first</span></div>
@@ -767,9 +772,7 @@ dialog::backdrop{background:var(--shade)}
           </div>
           <div class="card2 grow" id="sAps">
             <div class="th"><h2>Access points</h2><span class="note" id="aNote"></span></div>
-            <p class="pintro" id="aIntro">Name the access points on your network to see on Home whether each one is answering, and get a note in Logs when one stops. Any brand works: lookout only pings them and changes nothing on them. On one that runs OpenWrt, lookout can also show which devices are on it.</p>
-            <ul class="rows" id="aList" hidden></ul>
-            <div class="aadd"><button class="btn2 ghost" id="apAdd">Add access point</button></div>
+            <div class="kv ctl" id="aRows"></div>
           </div>
           <div class="card2 grow" id="sPeers" hidden>
             <div class="th"><h2>Other lookouts</h2><span class="note" id="pNote"></span></div>
@@ -833,28 +836,9 @@ dialog::backdrop{background:var(--shade)}
   </form>
 </dialog>
 
-<dialog id="apDlg" aria-labelledby="apT" aria-describedby="apB">
-  <form class="card dlgc" id="apF" novalidate>
-    <h2 id="apT">Add access point</h2>
-    <p class="muted" id="apB">Pick it from the devices on your network, or type its address. lookout pings it to see that it is on, and changes nothing on it.</p>
-    <label class="fl"><span>Device</span><select class="field" id="apDev"></select></label>
-    <label class="fl" id="apAddrL" hidden><span>Address</span><input class="field" id="apAddr" inputmode="decimal" autocomplete="off" spellcheck="false" aria-describedby="apErr"></label>
-    <label class="fl"><span>Name</span><input class="field" id="apName" maxlength="48" autocomplete="off" spellcheck="false" placeholder="Upstairs" aria-describedby="apErr"></label>
-    <p class="red small" id="apErr" role="alert" hidden></p>
-    <div class="dlgb"><button class="btn" type="button" id="apX">Cancel</button><button class="btn pri" type="submit" id="apOk">Add</button></div>
-  </form>
-</dialog>
-
-<dialog id="apsDlg" aria-labelledby="apsT" aria-describedby="apsB">
-  <div class="card dlgc">
-    <h2 id="apsT"></h2>
-    <p class="muted" id="apsB"></p>
-    <div class="apcmd" id="apsCmdW" hidden><pre id="apsCmd" tabindex="0" aria-label="Command"></pre><button class="btn" type="button" id="apsCopy">Copy</button></div>
-    <p class="small muted" id="apsNext" hidden></p>
-    <p class="small apsres" id="apsRes" role="status" aria-live="polite" hidden></p>
-    <div class="dlgb"><button class="btn dng" type="button" id="apsStop" hidden>Stop showing its devices</button><button class="btn" type="button" id="apsAgain" hidden>Set up again</button><span class="grow"></span><button class="btn" type="button" id="apsX">Close</button><button class="btn pri" type="button" id="apsOk">Check</button></div>
-  </div>
-</dialog>
+<!-- the Access points page's dialogs (aps.js): Add, Connect again, Change connection; Rename and Change address -->
+<dialog id="addDlg" aria-labelledby="addT"><div class="card dlgc" id="addBody"></div></dialog>
+<dialog id="renDlg" aria-labelledby="renT"><form class="card dlgc" id="renBody" novalidate></form></dialog>
 
 <dialog id="updDlg" aria-labelledby="updT" aria-describedby="updSub">
   <div class="card dlgc">
@@ -877,6 +861,7 @@ dialog::backdrop{background:var(--shade)}
 <script src="call.js"></script>
 <script src="model.js"></script>
 <script src="app.js"></script>
+<script src="aps.js"></script>
 <script src="insights.js"></script>
 <script src="world.js"></script>
 <script src="map.js"></script>

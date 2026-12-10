@@ -3,27 +3,27 @@
 		"02:00:5e:30:00:01": { "auth": true, "assoc": true, "authorized": true, "preauth": false, "wds": false, "wmm": true, "ht": true, "vht": false, "he": false,
 		  "wps": false, "mfp": false, "mbo": false, "rrm": [ 0, 0, 0, 0, 0 ], "extended_capabilities": [ 4, 0, 0, 2 ], "aid": 1,
 		  "bytes": { "rx": 650100, "tx": 2100100 }, "airtime": { "rx": 120000, "tx": 340000 }, "packets": { "rx": 1201, "tx": 1501 },
-		  "rate": { "rx": 65000, "tx": 72200 }, "signal": -56, "capabilities": { } },
+		  "rate": { "rx": 6500000, "tx": 7220000 }, "signal": -56, "capabilities": { } },
 		"02:00:5e:30:00:02": { "auth": true, "assoc": true, "authorized": false, "preauth": false, "wds": false, "wmm": true, "ht": false, "vht": false, "he": false,
 		  "wps": false, "mfp": false, "mbo": false, "rrm": [ 0, 0, 0, 0, 0 ], "extended_capabilities": [ ], "aid": 2,
 		  "bytes": { "rx": 400, "tx": 300 }, "airtime": { "rx": 0, "tx": 0 }, "packets": { "rx": 3, "tx": 3 },
-		  "rate": { "rx": 1000, "tx": 1000 }, "signal": -80, "capabilities": { } }
+		  "rate": { "rx": 100000, "tx": 100000 }, "signal": -80, "capabilities": { } }
 	} },
 	"phy1-ap0": { "freq": 5180, "clients": {
 		"02:00:5e:30:00:03": { "auth": true, "assoc": true, "authorized": true, "preauth": false, "wds": false, "wmm": true, "ht": true, "vht": true, "he": true,
 		  "wps": false, "mfp": true, "mbo": false, "rrm": [ 115, 0, 0, 0, 0 ], "extended_capabilities": [ 4, 0, 0, 2, 0, 0, 0, 64 ], "aid": 1,
 		  "bytes": { "rx": 81000500, "tx": 920000500 }, "airtime": { "rx": 9000000, "tx": 31000000 }, "packets": { "rx": 90010, "tx": 120010 },
-		  "rate": { "rx": 864800, "tx": 1201000 }, "signal": -48,
+		  "rate": { "rx": 86480000, "tx": 120100000 }, "signal": -48,
 		  "capabilities": { "vht": { "su_beamformee": true, "mu_beamformee": true, "mcs_map": { "rx": { "1ss": 9, "2ss": 9 }, "tx": { "1ss": 9, "2ss": 9 } } } } },
 		"02:00:5e:30:00:04": { "auth": true, "assoc": true, "authorized": true, "preauth": false, "wds": true, "wmm": true, "ht": true, "vht": true, "he": false,
 		  "wps": false, "mfp": true, "mbo": false, "rrm": [ 0, 0, 0, 0, 0 ], "extended_capabilities": [ ], "aid": 2,
 		  "bytes": { "rx": 5000000100, "tx": 3000000100 }, "airtime": { "rx": 0, "tx": 0 }, "packets": { "rx": 4000001, "tx": 3000001 },
-		  "rate": { "rx": 866700, "tx": 866700 }, "signal": -62, "capabilities": { } }
+		  "rate": { "rx": 86670000, "tx": 86670000 }, "signal": -62, "capabilities": { } }
 	} },
 	"phy1-ap1": { "freq": 5180, "clients": {
 		"02:00:5e:30:00:05": { "auth": true, "assoc": true, "authorized": true, "preauth": false, "wds": false, "wmm": true, "ht": true, "vht": true, "he": false,
 		  "wps": false, "mfp": false, "mbo": false, "rrm": [ 0, 0, 0, 0, 0 ], "extended_capabilities": [ ], "aid": 1,
 		  "bytes": { "rx": 7000, "tx": 9000 }, "airtime": { "rx": 100, "tx": 200 }, "packets": { "rx": 40, "tx": 50 },
-		  "rate": { "rx": 6000, "tx": 433300 }, "signal": -66, "capabilities": { } }
+		  "rate": { "rx": 600000, "tx": 43330000 }, "signal": -66, "capabilities": { } }
 	} }
 }

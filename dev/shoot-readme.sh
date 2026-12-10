@@ -8,7 +8,7 @@ cd "$(dirname "$0")/.."
 U=${1:-http://127.0.0.1:8765}; AB="agent-browser --session lkreadme$$"; O=docs/screens
 # the page's address: Home is /, the others /<page> (router/www/app.js SLUG). about:blank first, so
 # each page loads fresh.
-slug() { case $1 in dash) ;; ins) echo insights ;; topo) echo topology ;; clients) echo devices ;; flows) echo live ;; *) echo "$1" ;; esac; }
+slug() { case $1 in dash) ;; ins) echo insights ;; topo) echo topology ;; clients) echo devices ;; flows) echo live ;; aps) echo access-points ;; *) echo "$1" ;; esac; }
 $AB open "$U/" >/dev/null; $AB cookies set lookout_key devkey --url "$U/" >/dev/null
 for p in dash:dashboard ins:insights map:map wifi:coverage topo:topology radios:radios clients:devices flows:live logs:logs settings:settings; do
   v=${p%%:*}; n=${p#*:}

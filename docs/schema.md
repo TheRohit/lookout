@@ -337,9 +337,10 @@ The boxes that make up this network (`lib/lookout/nodes.lua`), at most 25: this 
 the other lookouts the owner confirmed (`lookouts[]` with `confirmed`, the first 16), then the
 access points the owner named in Settings › Access points (`config ap` sections, at most 8).
 
-- `nodes[]`: `{ id, kind, name, model?, mac?, ip4?, self?, source, ap_id?, state, why?, last_ok?, latency_ms? }`,
-  and for `source: "ubus"` `{ last_poll?, checked?, uptime_s?, load1?, mem_total_bytes?, mem_avail_bytes?, firmware?, stations?, radios? }`;
-  `uplink?` on any of them.
+- `nodes[]`: `{ id, kind, name, model?, mac?, ip4?, self?, source, via?, ap_id?, state, why?, last_ok?, latency_ms? }`,
+  and for `source: "ubus"` or `"feed"` `{ last_poll?, checked?, uptime_s?, load1?, mem_total_bytes?, mem_avail_bytes?, firmware?, stations?, radios?,
+  flash_total_kb?, flash_avail_kb?, target?, rootfs_type?, os_version? }`, for `"ubus"` also `live?`,
+  `ports?` and `transport?`; `uplink?` and `parent?` on any of them; `ssh?` on `self`.
   - `id`: `self` for this box; a lookout's node id (16 to 32 hex digits); else the access
     point's entry (8 hex digits, the same as `ap_id`).
   - `kind`: `router` | `ap`. A lookout's comes from its hello's mode; one the owner named (with
@@ -353,8 +354,15 @@ access points the owner named in Settings › Access points (`config ap` section
     the address it last answered at, the typed address); absent while none is known.
   - `source`: `self` | `lookout` | `manual` (named by the owner, pinged) | `ubus` (named, pinged,
     and set up to share which devices are on it: `lib/lookout/apfeed.lua` asks it over its admin
-    page's ubus API with a read-only sign-in). One source per node: a confirmed lookout at a named
-    access point's MAC or address wins and carries that name and `ap_id`; it is never asked over ubus.
+    page's ubus API with a read-only sign-in) | `feed` (named, pinged, and lookout runs on it as a
+    feeder: `lib/lookout/feedc.lua` reads its devices, wired ports and joins and leaves from its
+    `op=feed`). One source per node: a confirmed lookout at a named access point's MAC or address
+    wins and carries that name and `ap_id`; it is never asked over ubus. A feeder wins over that:
+    the confirmed lookout it is stays one node, with `source: "feed"`. Switching an access point
+    between `ubus` and `feed` (`op=ap_check` with `via`) keeps its node id, so no device is listed
+    twice and none moves.
+  - `via`: how its devices are learned: `ping` (they are not: it is only pinged) | `ubus` |
+    `lookout` (a feeder). Absent for `self`.
   - `ap_id`: its entry in Settings (`op=ap_rename` and `op=ap_remove` take it); absent for a
     lookout the owner did not name.
   - `state`: `ok` (it answered; after `down`, two answers in a row) | `down` (no answer twice in
@@ -372,11 +380,55 @@ access points the owner named in Settings › Access points (`config ap` section
     `unsupported` (no ubus API on its admin page, no Wi-Fi list there, or pings answered while its admin page does not) | `https_only` (its admin
     page answers over HTTPS only; not read yet) | `moved` (another device answers at its
     address) | `invalid` (an answer that could not be read). Until its first poll lands: the
-    ping's state.
+    ping's state. With `source: "feed"` the same, where `auth` is its token refused (paired with
+    another router, or set up again: connect it again), `unsupported` is no lookout answering at
+    its port, and there is also `old` (its lookout has no `op=feed`, or answers a document
+    version this router does not know: update lookout on it), and `newer` (it answers a document
+    version newer than this router knows: update lookout on this router). Over the private link
+    (`transport: "ssh"`) there are also `wrong_key` (the box's SSH key is not the one it proved
+    at setup: another device answers in its place, or the box was reset; connect it again) and
+    `no_ssh` (this router has no SSH client any more: connecting it again sets up the read-only
+    sign-in instead); `auth` is then its key refused (the setup command
+    not run, or removed).
+  - `transport` (`source: "ubus"` or `"feed"`): how this router reads it: `ssh` (the private
+    link: SSH with a key, the box's own key checked; `lib/lookout/aplink.lua`) | `http` (the
+    read-only sign-in or the feeder's token over plain HTTP). `ssh` on `self`: this router can
+    make the private link (dropbear's client 2024.86 or newer), so a box on `http` can be
+    connected again to move to it. A box moves to `ssh` once it proves the setup command's secret;
+    until then it is read over `http` as before.
   - `ubus` fields, from its last good poll: `last_poll` (ts of the last poll, good or not),
     `checked` (ts the poll the last `op=ap_check` asked for began; absent until one landed),
     `uptime_s`, `load1`, `mem_total_bytes`, `mem_avail_bytes`, `firmware`, `model`, `stations`
     (the Wi-Fi devices it holds now), `radios` (how many).
+  - Its specs, from the same sign-in (`system info` and `system board`), kept across restarts:
+    `flash_total_kb` and `flash_avail_kb` (its writable storage and how much is free, KB),
+    `target` (`ath79/generic`), `rootfs_type` (`squashfs`), `os_version` (`25.12.6`). They say
+    whether lookout can be installed on it (`aps.can_host`: about 2 MB free storage, 16 MB free
+    memory, OpenWrt 24.10 or newer); `op=ap_pair` answers `cannot_host` when they say it cannot.
+  - `ports` (`source: "feed"`, or `"ubus"` over the private link, from its bridge table): its
+    wired bridge ports, at most 16:
+    `{ name, up, speed_mbps?, uplink?, n, macs }`. `up`: the link; `speed_mbps` while it is up;
+    `uplink: true` on the port that leads to the main router (it lists no devices); `n`: how many
+    MACs the bridge has behind it; `macs`: the first 64 of them. A box on Wi-Fi to the main
+    router has no `uplink` port; one that did not find the way to it at all lists no MACs (counts
+    only), since every MAC on the router's side would be listed.
+  - `parent`: `{ node, port }`, a box plugged into another one: the access point (`ap_id` or `id`)
+    that lists one of its MACs behind its wired `port`. Of several that list it, the nearest one
+    (the one all the others list too); only boxes whose list is current (`state: "ok"`) count. Two
+    that list each other, no single nearest one, or a ring: absent. The real parent at any depth;
+    the page draws at most three levels. A device that boxes on one chain all list is the deepest
+    one's (`devices[].link.node`); a box whose list is not current gives way to one whose list is,
+    and one whose port lists only part of what it hears cannot place it elsewhere; listed by boxes
+    on different branches, nobody's. A device no box lists stays wired behind the last one for 15
+    minutes, while that box reports its ports and this router hears the device where it hears the
+    box.
+
+  - `live` (`source: "ubus"` only): whether this router follows its joins and leaves as they
+    happen (`lib/lookout/aplive.lua`, `ap-listen.lua`): `on` (at least one of its Wi-Fi networks
+    followed now) | `off` (not yet, reconnecting, no Wi-Fi network found yet, or the background
+    helper not running) | `needs_permission` (its sign-in may read its devices but not follow its
+    joins and leaves: it was set up before this release; running the setup command again fixes
+    it, polling goes on meanwhile). Polling fills every other field either way.
   - `uplink`: `{ node, band, signal_dbm }`, a repeater's Wi-Fi link: it is a WDS station of node
     `node`.
 - The devices of the others are left out of `devices` and `offline` by MAC only, and the Wi-Fi
@@ -396,17 +448,59 @@ access points the owner named in Settings › Access points (`config ap` section
   `name`, `mac`, `ip`, `addr` (not a home network address, or this LAN's network or broadcast
   address), `self`, `need` (neither a MAC nor an address), `exists`, `full` (8), `id`, `gone`.
 - API, sharing its devices (a router only; on an access point 400 with the `ap_mode` sentence):
-  `POST op=ap_setup { id }` -> `{ ok, id, user, command }`: a new read-only sign-in; the password
+  `POST op=ap_setup { id, renew? }` -> `{ ok, id, command, transport, renewed? }`. When this
+  router has dropbear's client (`self.ssh`), `transport: "ssh"`: `command` sets up the private
+  link on the box (a user that can only run lookout's read-only report, this router's key, and
+  a 128-bit secret whose proof pins the box's own SSH key; the secret is kept in
+  `/etc/lookout/ap-<id>.pair` until the box proves it); `renew: true` (after `wrong_key`) makes a
+  new secret and forgets the pinned key. Else `transport: "http"`, with `user`: a new read-only sign-in; the password
   goes to `/etc/lookout/ap-<id>.pass` (root only, 600) and `command` is the script (short lines) to paste on the
   access point over SSH (it adds the sign-in with the password's hash and an ACL that reads the
   Wi-Fi device list only). The hash takes seconds: the request is queued (`queued`, then
   `op=result`) and runs in its own process; the settings do not change. Refusals: `id`, `gone`,
-  `mac` (no MAC known yet). `op=ap_check { id }` -> `{ ok, id, asked }`: sets `source 'ubus'`
-  (with `user`, `port`) and asks at once; the outcome is in once the node's `checked` >= `asked`
+  `mac` (no MAC known yet). `op=ap_probe { addr }` -> `{ ok, runs }`: what the box at a home network
+  address runs, before Add offers a way to connect it (queued like `ap_setup`: a few seconds of
+  network at most). `runs`: `openwrt` (its JSON-RPC answers, so its device list can be read),
+  `luci` (OpenWrt without the device list over the web), `https` (its web page is HTTPS only),
+  `other` (a web page that is not OpenWrt's), `none` (no web page). Nothing is signed and no
+  redirect is followed. Refusals: `ip`, `addr`, `self`. `op=ap_check { id }` -> `{ ok, id, asked }`: sets `source 'ubus'`
+  (with `user`, `port`; with the private link set up, `transport 'ssh'` and port 22, and the
+  password file goes) and asks at once; the outcome is in once the node's `checked` >= `asked`
   (a poll already out when Check was pressed does not count), then its `state`. Refusals: `setup` (no sign-in made yet), `gone`, `mac`. `op=ap_unlink { id }`
   -> `{ ok, id, removal }`: back to a ping; its password and last answer go; `removal` is the
   line that takes the sign-in off the access point. `op=ap_remove` hands that line back too
   (`removal`) when it had a sign-in.
+- API, lookout on the access point (a feeder; a router only, as above):
+  `POST op=ap_pair { id, renew? }` -> `{ ok, id, code, command, transport, renewed? }`
+  (`transport: "ssh"`: the command also sets up the private link, and the feed is then read over
+  it, `lookout _feed` on the box, instead of `op=feed`): a 128-bit token kept
+  in `/etc/lookout/ap-<id>.token` (root only, 600; one already there is kept, so the command shown
+  again never breaks a pairing that works; `renew: true` makes a new one and answers `renewed`).
+  `code` is its SHA-256, the only thing the access point keeps; `command` is the script to paste
+  there over SSH (`sh -e <<'EOF'` ... `EOF`, no line over 200 characters; it stops at the first
+  step that fails): it checks for OpenWrt, installs lookout when it is missing or too old to pair
+  (free space first; this router's release when known) and runs `lookout feeder <code>`. Cheap:
+  not queued. Refusals: `id`, `gone`, `mac`, `cannot_host` (its last known storage or system
+  cannot hold lookout).
+  `op=ap_check { id, via?, port? }`: `via` `"ubus"` | `"lookout"` sets `source 'ubus'` or
+  `'lookout'` (port 80 or 8080 unless `port` is given; refusals `via`, `port`). `op=ap_unlink` and
+  `op=ap_remove` give a feeder's `removal` as a script of the same form: `lookout feeder off`,
+  only on a box that is paired.
+- API on the access point: `GET op=feed&since=<seq>&boot=<id>` with
+  `Authorization: Bearer <token>` (no cookie): only to a caller on a private IPv4 address (else
+  404 `not found`), at most 30 in 10 s (429 `busy`), 403 `unpaired` while no code is stored, 401
+  `token` for a wrong token (after a 1 s wait; 5 wrong in a minute close it for a minute), 503
+  `collector` when the collector has not written its document for 30 s. The answer:
+  `{ v: 1, t, up, boot, seq, seq_lo, node, radios, stations, ports, events }`, `events`
+  `{ seq, mac, ev: "join" | "leave", up, band?, radio? }` after `since` (all of them for another
+  `boot`), times on the access point's uptime clock (`up`). Additive only; a `v` other than 1 reads
+  as `old` on the main router. An access point that runs lookout with its dashboard pairs with
+  `POST op=feed_pair { code }` -> `{ ok, paired }` (refusals `code`, `router_mode`) and
+  `op=feed_unpair` -> `{ ok, paired: false }`.
+- `feeding` (top level, on such an access point): `{ paired: true, router?, last? }`, the address
+  that last read its devices and when; absent while it is not paired. In the feeder role (`option
+  role 'feeder'`) there is no state document: every op but `feed` answers 403
+  `{ error: "feeder", main? }` and the page says in one line where its devices show.
 
 ### `lan`, `radios`
 
@@ -439,7 +533,7 @@ channel is, 0-100, when the access point reports it), `bss[]` without `segment`.
 | `blocked` | bool | Internet blocked by lookout. | `blocked` |
 | `link` | object | `type` `"wifi"` \| `"wired"` \| `"unknown"`. Wi-Fi: `radio, ifname, ssid, band, channel, signal_dbm, tx_rate_bps, rx_rate_bps, retry_pct, inactive_ms, connected_s, standard`. A device on another access point (one that shares its devices) adds `node` (its `nodes[].id`; absent: on this box), `age_s` (how old that access point's answer is) and, while that access point does not answer or no longer lets lookout read it, `held: true` with no signal, rates or retries (the page says "link unknown"; kept up to 30 min while the device still has an address here). Wired (phase 5): `port, speed_mbps`. | `band, channel, ssid, sig, link_tx, link_rx (Mbps), retry, inactive, conn` |
 | `down_bps`, `up_bps` | int | Current rate. | `down`, `up` (Mbps) |
-| `rate_src` | string | `station` \| `port` \| `flows` \| `nlbwmon`; absent: no rate. A device on another access point: `flows` or `nlbwmon` (this router's counters), never that access point's. | new |
+| `rate_src` | string | `station` \| `ap` \| `port` \| `flows` \| `nlbwmon`; absent: no rate. A device on another access point: `ap` (that access point's byte counters, the average between its last two answers: 10 s apart while the dashboard is open, 60 s otherwise; none right after a join, a move, a band change, a reconnect or a restart of the access point, and none once the answer is 2.5 poll windows old), else `flows` or `nlbwmon` (this router's counters). Never `ap` while `link.held`. | new |
 | `roams` | array | `[[ts, from, to, band, signal_dbm, signal_before_dbm]]`: its moves between this box (`"self"`) and the access points that share their devices (`nodes[].id`) in the last 24 h, oldest first, at most 50, kept with `hist.json` (a restart keeps them). `ts`: when it associated with the new one (that access point's answer, on this router's clock), else when the move was seen; `signal_dbm` on the new one, `signal_before_dbm` its last reading on the one it left; band and signals null when not known. Only for a device with an address on this router. Absent: none. Also on `offline[]` entries (and on a device on a cable now) with moves in the last 24 h, with `roams_today` and `roam_sig`. | new |
 | `roams_today` | int | With `roams`: its moves today (since local midnight on the router, by each move's own time): the count `roaming` adds up, so it can be more than the moves kept. | new |
 | `roam_sig` | object | With `roams`: its signal over up to the last 24 h, `{ step: 300, t, len, nodes: [{ id, v }] }`: one list per node it was on (`"self"` first), oldest first, 5-minute buckets (`t` the newest one's start, buckets still filling not included), run-length coded: a negative number is a bucket's reading (dBm), a positive one that many buckets with no reading on that node; each list covers `len` buckets. Buckets no node has a reading in are not kept at the start. | new |
@@ -454,6 +548,12 @@ channel is, 0-100, when the access point reports it), `bss[]` without `segment`.
 
 `offline[]`: `{ mac, last_seen, name, ip4, blocked, mdns }` (v1 `last`, `ip`, `md`).
 A router with stock firmware adds `segment`: the network it was last seen on.
+A device that left an access point whose joins and leaves are followed (`nodes[].live` `on`)
+adds `left_at` (ts: when it left, from the access point; for one that went out of range, when
+it was last heard) and `left_why` (`left`: the device ended the connection; `out_of_range`: the
+access point stopped hearing it), while this router keeps that leave (24 h; at most 512
+devices) and only when it belongs to this visit (no more than 10 min before `last_seen`).
+Absent: not known (left this router, or an access point that did not say why).
 
 Every network (stock firmware, not an access point): devices on each network of devices the
 router has an address on (`lan.segments[].listed`; at most 16) are listed, at most 512 IPv4
@@ -500,7 +600,13 @@ while `caps.flow_bytes.ok`; otherwise per-app figures stay the estimated shares 
   week, month): `d` down Mbps, `u` up Mbps, `w` Wi-Fi Mbps, `c` connections. Same layout as v1
   `hist`.
 - `history.totals.<range>`: `{ rx_bytes, tx_bytes, wifi_bytes, span_s }`.
-- `events`: `[[ts, mac or "router", kind, text]]`, newest last. Kind `roam` (a device's MAC):
+- `events`: `[[ts, mac or "router", kind, text]]`, newest last. Kind `leave` from an access
+  point whose joins and leaves are followed: `"Disconnected from Wi-Fi. The device ended the
+  connection."` or `"... It went out of range."` when it said why; a leave and a join on the same
+  access point within 20 s are one line, `"Dropped off Wi-Fi on <access point> for 9 s, then came
+  back."`, at most 6 a device an hour, then `"Keeps dropping off Wi-Fi: not logged for the rest of
+  this hour."`. A join from the feed before the next poll has no signal: `"Connected to <SSID> on
+  <access point> on channel 36."` (no `at ... dBm`). Kind `roam` (a device's MAC):
   `"Moved from <this router | access point> to <access point | this router> · 5 GHz, -61 dBm."`.
   Moves less than a minute apart are one line when they settle: `"Switched between <A> and <B> 4
   times in 2 min, then stayed on <A>."` or `"Moved from <A> to <C> after switching 3 times in 50 s
@@ -981,9 +1087,14 @@ cut to two entries and number series to four, keys reordered for reading, `you` 
 | 2 | 9 (2026-12-07) | No change to the state document. API: `op=login`, `op=logout`, `op=remote`, `X-Lookout: 1` on every POST; router report version 1. |
 | 2 | Channels (2026-12-08) | No change to the state document. API: `op=channels` (channels document version 1) and `POST op=chan_set`. |
 | 2 | Access points (2026-12-09) | Field added, no version change: `nodes[]`, event kind `ap`, health item `ap_down`. API: `POST op=ap_add`, `op=ap_rename`, `op=ap_remove`. |
-| 2 | 0.9.6 (2026-12-10) | Fields added, no version change: `adblock.engine`, `adblock.lists`, `adblock.adguard`; `wan.isp` detected when nothing names it. API: `POST op=adguard_install`, `op=adguard_remove`, `op=adguard_login`, `op=geo_update`. |
-| 2 | Update notices (0.9.9) | No change to the state document. API: `op=update` (update document version 1, with `install`), `POST op=update_check` and `POST op=update_install`; `features.update_check`. |
-| 2 | 0.9.10 (2026-12-10) | Fields added, no version change: `adblock.extra_list`, `adblock.rss_bytes`, `adblock.adguard.mem_bytes`, `mem_free_bytes`, `mem_need_bytes`; `adblock.adguard.why` `memory`. API: `POST op=adguard_drop_list`. |
-| 2 | Bridge mode (2026-12-10) | Fields added, no version change: `uplink.kind` (`bridge`); check reason `bridge_mode` (`wan.detect`, `wan.counters`). |
 | 2 | Access points that share their devices (2026-12-09) | Fields added, no version change: `nodes[]` `source: "ubus"`, states `stale`, `auth`, `unsupported`, `https_only`, `moved`, `invalid`, `last_poll`, `uptime_s`, `load1`, `mem_total_bytes`, `mem_avail_bytes`, `firmware`, `stations`, `radios`, `uplink`; `radios[].node`, `busy_pct`; `devices[].link.node`, `age_s`, `held`; `devices[].roams`; event kind `roam`; `caps.aps`; health item `ap_feed`; `nodes[]` state `setup`, `why` `helper` and `not_asked` with `stale`, `checked`. API: `POST op=ap_setup`, `op=ap_check`, `op=ap_unlink`; `op=ap_remove` adds `removal`. |
 | 2 | Roaming (2026-12-09) | Fields added, no version change: `devices[].roams` keeps 24 h (at most 50, was 20) with a sixth item `signal_before_dbm`, kept with hist.json; `devices[].roam_sig`; `roaming`. `devices[].roams_today`; `offline[]` gets `roams`, `roams_today`, `roam_sig`. Roam events: one line per run of moves (a run still going after 10 min is logged then), at most 6 a device an hour. API unchanged. |
+| 2 | 0.9.6 (2026-12-10) | Fields added, no version change: `adblock.engine`, `adblock.lists`, `adblock.adguard`; `wan.isp` detected when nothing names it. API: `POST op=adguard_install`, `op=adguard_remove`, `op=adguard_login`, `op=geo_update`. |
+| 2 | Bridge mode (2026-12-10) | Fields added, no version change: `uplink.kind` (`bridge`); check reason `bridge_mode` (`wan.detect`, `wan.counters`). |
+| 2 | Update notices (0.9.9) | No change to the state document. API: `op=update` (update document version 1, with `install`), `POST op=update_check` and `POST op=update_install`; `features.update_check`. |
+| 2 | 0.9.10 (2026-12-10) | Fields added, no version change: `adblock.extra_list`, `adblock.rss_bytes`, `adblock.adguard.mem_bytes`, `mem_free_bytes`, `mem_need_bytes`; `adblock.adguard.why` `memory`. API: `POST op=adguard_drop_list`. |
+| 2 | lookout on the access point (2026-12-09) | Fields added, no version change: `nodes[]` `source: "feed"`, `via`, `ports`, states `old` and `newer`, `flash_total_kb`, `flash_avail_kb`, `target`, `rootfs_type`, `os_version`; `feeding`. API: `POST op=ap_pair` (`renew`; error `cannot_host`), `op=feed_pair`, `op=feed_unpair`, `GET op=feed` (bearer token); `op=ap_check` takes `via` and `port`. |
+| 2 | Live joins and leaves (2026-12-09) | Fields added, no version change: `nodes[].live` (`on`, `off`, `needs_permission`); `offline[]` `left_at`, `left_why`; `leave` lines with the reason and drop-out lines; a live join line without a signal. API unchanged; the setup command's sign-in may now follow joins and leaves. |
+| 2 | Speeds on access points (2026-12-09) | Value added, no version change: `devices[].rate_src` `ap` (a device on an access point that shares its devices, from that access point's byte counters). API unchanged. |
+| 2 | Boxes plugged into boxes (2026-12-10) | Field added, no version change: `nodes[].parent` (`node`, `port`). A box that did not find the way to the main router lists no MACs on its ports. API unchanged. |
+| 2 | Private link to access points (2026-12-10) | Fields added, no version change: `nodes[].transport` (`ssh`, `http`), `nodes[].ssh` on `self`, states `wrong_key` and `no_ssh`; `nodes[].ports` also for `source: "ubus"` over the private link. API: `op=ap_setup` takes `renew` and answers `transport` (no `user` over SSH); `op=ap_pair` answers `transport`. |

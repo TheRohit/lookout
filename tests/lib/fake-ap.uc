@@ -6,6 +6,7 @@
 //   as an rpcd ucode plugin          (a link in /usr/share/rpcd/ucode/): returns system and
 //                                    hostapd.*, and rpcd's real iwinfo answers (no interfaces)
 // hostapd.phy1-ap1 is left out on purpose: an AP interface whose hostapd object is missing.
+// Standalone, it also publishes lookout_test (emit: a notification from one hostapd object).
 'use strict';
 import { readfile, realpath, dirname } from 'fs';
 
@@ -45,8 +46,18 @@ objects.iwinfo = {
 const uloop = require('uloop'), ubus = require('ubus');
 uloop.init();
 const c = ubus.connect(argv[0]);
-let held = [];
+let held = {};
 for (let name, methods in objects)
-	push(held, c.publish(name, methods));
+	held[name] = c.publish(name, methods);
+// tests/unit/ap_listen_test.lua: `ubus call lookout_test emit {"ifname","type","data"}` sends one
+// notification from hostapd.<ifname>, as hostapd does (what /ubus/subscribe streams)
+held.lookout_test = c.publish('lookout_test', {
+	emit: { args: { ifname: '', type: '', data: {} }, call: function(req) {
+		const o = held['hostapd.' + req.args.ifname];
+		if (!o) return 4;
+		o.notify(req.args.type, req.args.data, null, null, null, -1);
+		return 0;
+	} },
+});
 print('published\n');
 uloop.run();

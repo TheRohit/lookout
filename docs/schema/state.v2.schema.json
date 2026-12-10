@@ -806,6 +806,27 @@
       },
       "description": "the boxes the owner confirmed that are not in lookouts (this collector has not heard them for 10 minutes of its own running time and does not list them), by name. The dashboard shows them muted with Remove (op=peer_confirm on false). Absent when none"
     },
+    "feeding": {
+      "type": "object",
+      "description": "this access point shares its devices with its main router (lookout's feed: op=feed_pair here, op=ap_pair there); absent when it does not",
+      "required": [
+        "paired"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "paired": {
+          "const": true
+        },
+        "router": {
+          "type": "string",
+          "description": "the address that last read its devices"
+        },
+        "last": {
+          "$ref": "#/$defs/ts",
+          "description": "when that was"
+        }
+      }
+    },
     "nodes": {
       "type": "array",
       "minItems": 1,
@@ -1633,7 +1654,7 @@
         "node": {
           "type": "string",
           "pattern": "^[0-9a-f]{8}$",
-          "description": "the access point (nodes[].id) the device is on; absent: this box"
+          "description": "the access point (nodes[].ap_id or id) the device is on: by Wi-Fi, or wired behind one of its ports (a feeder's ports[].macs; port then names that port); absent: this box"
         },
         "age_s": {
           "type": "integer",
@@ -1707,6 +1728,7 @@
         "rate_src": {
           "enum": [
             "station",
+            "ap",
             "port",
             "flows",
             "nlbwmon",
@@ -1967,6 +1989,17 @@
         },
         "roam_sig": {
           "$ref": "#/$defs/device/properties/roam_sig"
+        },
+        "left_at": {
+          "$ref": "#/$defs/ts",
+          "description": "when it left Wi-Fi, from an access point's live feed (exact; for out_of_range the last time the access point heard it). Absent: not known"
+        },
+        "left_why": {
+          "enum": [
+            "left",
+            "out_of_range"
+          ],
+          "description": "with left_at, when the access point said: left (the device ended the connection), out_of_range (the access point stopped hearing it)"
         }
       },
       "required": [
@@ -2262,15 +2295,28 @@
           "const": true,
           "description": "this box"
         },
+        "ssh": {
+          "type": "boolean",
+          "description": "the self entry only: this router has an SSH client, so it can read the access points over a private link (aplink.lua); absent or false: over plain HTTP only"
+        },
+        "transport": {
+          "type": "string",
+          "enum": [
+            "ssh",
+            "http"
+          ],
+          "description": "source ubus or feed: how its device list travels. ssh: a private link, the box's key checked (aplink.lua); http: plain HTTP, readable by other devices on the network (set up before the private link, or a router without an SSH client)"
+        },
         "source": {
           "type": "string",
           "enum": [
             "self",
             "lookout",
             "ubus",
-            "manual"
+            "manual",
+            "feed"
           ],
-          "description": "where it comes from: this box, another lookout's answer, the owner naming it (manual: pinged; ubus: pinged and set up to share which devices are on it)"
+          "description": "where it comes from: this box, another lookout's answer, the owner naming it (manual: pinged; ubus: pinged and set up to share which devices are on it over its ubus API; feed: pinged, and lookout runs on it as a feeder that shares its devices)"
         },
         "ap_id": {
           "type": "string",
@@ -2289,9 +2335,13 @@
             "https_only",
             "moved",
             "invalid",
-            "setup"
+            "setup",
+            "old",
+            "newer",
+            "wrong_key",
+            "no_ssh"
           ],
-          "description": "ok: it answered; down: no answer twice in a row (or no address for 30 s, or a lookout not heard for 10 minutes); unknown: not asked yet. source ubus, from its last poll: stale (pings answered but its device list is over 3 min old, or a missed poll whose last list is kept, or why helper / not_asked), setup (its sign-in refused before it ever answered: the setup command has not been run on it), auth (its sign-in refused after it had answered: gone, often after a firmware upgrade), unsupported (no ubus API or Wi-Fi list on its admin page), https_only (its admin page answers over HTTPS only), moved (another device answers at its address), invalid (an answer that could not be read)"
+          "description": "ok: it answered; down: no answer twice in a row (or no address for 30 s, or a lookout not heard for 10 minutes); unknown: not asked yet. source ubus, from its last poll: stale (pings answered but its device list is over 3 min old, or a missed poll whose last list is kept, or why helper / not_asked), setup (its sign-in refused before it ever answered: the setup command has not been run on it), auth (its sign-in refused after it had answered: gone, often after a firmware upgrade), unsupported (no ubus API or Wi-Fi list on its admin page), https_only (its admin page answers over HTTPS only), moved (another device answers at its address), invalid (an answer that could not be read). old (via lookout: its lookout does not share devices yet, or answers a newer document version: update lookout on it); newer (via lookout: it answers a document version newer than this router knows: update lookout on this router). transport ssh: wrong_key (a different key answered at its address than the one it proved at setup, or the proof at setup failed: a box reset or replaced, or another device in its place), no_ssh (this router has no SSH client any more)"
         },
         "why": {
           "type": "string",
@@ -2314,16 +2364,24 @@
         },
         "last_poll": {
           "$ref": "#/$defs/ts",
-          "description": "source ubus: its last poll, good or not"
+          "description": "source ubus or feed: its last poll, good or not"
         },
         "checked": {
           "$ref": "#/$defs/ts",
-          "description": "source ubus: when the poll the last op=ap_check asked for began; that answer is in once checked >= the check's asked"
+          "description": "source ubus or feed: when the poll the last op=ap_check asked for began; that answer is in once checked >= the check's asked"
+        },
+        "live": {
+          "enum": [
+            "on",
+            "off",
+            "needs_permission"
+          ],
+          "description": "source ubus: its live join/leave feed. on: joins and leaves arrive as they happen; off: not connected (yet), polling only; needs_permission: its sign-in was set up before the feed and lacks the permission (run the setup command again)"
         },
         "uptime_s": {
           "type": "integer",
           "minimum": 0,
-          "description": "source ubus: its uptime"
+          "description": "source ubus or feed: its uptime"
         },
         "load1": {
           "type": "number",
@@ -2337,19 +2395,54 @@
           "type": "integer",
           "minimum": 0
         },
+        "flash_avail_kb": {
+          "type": "integer",
+          "minimum": 0,
+          "description": "source ubus or feed: free writable storage, in KB"
+        },
+        "flash_total_kb": {
+          "type": "integer",
+          "minimum": 0,
+          "description": "source ubus or feed: writable storage, in KB"
+        },
         "firmware": {
           "type": "string",
-          "description": "source ubus: what its firmware calls itself"
+          "description": "source ubus or feed: what its firmware calls itself"
+        },
+        "flash_total_kb": {
+          "type": "integer",
+          "minimum": 0,
+          "description": "source ubus or feed: the size of its writable storage (KB)"
+        },
+        "flash_avail_kb": {
+          "type": "integer",
+          "minimum": 0,
+          "description": "source ubus or feed: its free writable storage (KB): whether lookout fits on it"
+        },
+        "target": {
+          "type": "string",
+          "pattern": "^[A-Za-z0-9_-]+/[A-Za-z0-9_-]+$",
+          "description": "source ubus or feed: its OpenWrt target, e.g. ath79/generic"
+        },
+        "rootfs_type": {
+          "type": "string",
+          "pattern": "^[A-Za-z0-9]+$",
+          "description": "source ubus or feed: its root filesystem, e.g. squashfs"
+        },
+        "os_version": {
+          "type": "string",
+          "pattern": "^[A-Za-z0-9.-]+$",
+          "description": "source ubus or feed: its OpenWrt version, e.g. 25.12.6"
         },
         "stations": {
           "type": "integer",
           "minimum": 0,
-          "description": "source ubus: the Wi-Fi devices on it now"
+          "description": "source ubus or feed: the Wi-Fi devices on it now"
         },
         "radios": {
           "type": "integer",
           "minimum": 0,
-          "description": "source ubus: how many radios it has"
+          "description": "source ubus or feed: how many radios it has"
         },
         "uplink": {
           "type": "object",
@@ -2378,6 +2471,93 @@
           "required": [
             "node"
           ]
+        },
+        "parent": {
+          "type": "object",
+          "description": "a box plugged into another one: the access point (nodes[].ap_id or id) that lists one of its MACs behind a wired port, the nearest one when several do, only boxes whose list is current (nodes.chain). The real parent at any depth; the page draws at most three levels. Absent: under this box",
+          "required": [
+            "node",
+            "port"
+          ],
+          "additionalProperties": false,
+          "properties": {
+            "node": {
+              "type": "string",
+              "pattern": "^([0-9a-f]{8}|[0-9a-f]{16,32})$"
+            },
+            "port": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 15
+            }
+          }
+        },
+        "via": {
+          "type": "string",
+          "enum": [
+            "ping",
+            "ubus",
+            "lookout"
+          ],
+          "description": "how its devices are learned: ping (none: it is only pinged), ubus (its admin page's ubus API), lookout (lookout runs on it as a feeder). Absent for self"
+        },
+        "ports": {
+          "type": "array",
+          "maxItems": 16,
+          "description": "via lookout, or source ubus over SSH (transport ssh): its wired bridge ports",
+          "items": {
+            "type": "object",
+            "required": [
+              "name",
+              "up",
+              "n",
+              "macs"
+            ],
+            "additionalProperties": false,
+            "properties": {
+              "name": {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 15
+              },
+              "up": {
+                "type": "boolean",
+                "description": "the link is up"
+              },
+              "speed_mbps": {
+                "type": "integer",
+                "minimum": 1,
+                "description": "the link's speed, while it is up"
+              },
+              "uplink": {
+                "const": true,
+                "description": "the port that leads to the main router (it lists no devices). A box on Wi-Fi to the main router has none; one that did not find the way lists no MACs on any port (counts only)"
+              },
+              "n": {
+                "type": "integer",
+                "minimum": 0,
+                "description": "how many devices the bridge has behind it"
+              },
+              "macs": {
+                "type": "array",
+                "maxItems": 64,
+                "items": {
+                  "type": "string",
+                  "pattern": "^[0-9a-f]{2}(:[0-9a-f]{2}){5}$"
+                },
+                "description": "the devices behind it (at most 64)"
+              }
+            }
+          }
+        },
+        "macs": {
+          "type": "array",
+          "maxItems": 16,
+          "items": {
+            "type": "string",
+            "pattern": "^[0-9a-f]{2}(:[0-9a-f]{2}){5}$"
+          },
+          "description": "its other MACs (a port, a radio) this router saw, left out of devices and offline: a BSSID or a MAC it reports as its own, or one next to its named MAC with its address, its host name or no IPv4 address (nodes.sibling)"
         }
       },
       "additionalProperties": false

@@ -45,13 +45,16 @@
 --          no longer belongs to the access point's MAC, nothing signed was sent)
 --   last_ok = up of the last good answer. A down or invalid poll's document keeps that answer's node,
 --          radios and stations for GRACE s (carry), so up - last_ok is how old they are
---   node = { hostname, model, board, firmware, uptime_s, load1, mem_total_bytes, mem_avail_bytes }
+--   node = { hostname, model, board, firmware, uptime_s, load1, mem_total_bytes, mem_avail_bytes,
+--            flash_total_kb, flash_avail_kb, target, rootfs_type, os_version }
+--          flash_*: its writable storage (`system info` root: the overlay, KB); target ("ath79/generic"),
+--          rootfs_type ("squashfs"), os_version ("25.12.6"): `system board`. can_host() reads them.
 --   radios = { { id, phy, band, channel, freq_mhz, width_mhz, standard, txpower_dbm, noise_dbm, busy_pct,
 --                bss = { { ifname, ssid, bssid } } } }               the wifi probe's radios(), id = phy
 --   stations = { [mac] = { ifname, radio, ssid, band, channel, signal, signal_avg, noise, rx_bytes, tx_bytes,
 --                rx_packets, tx_packets, tx_retries, tx_failed, rx_rate, tx_rate, inactive_ms, connected_s,
 --                standard, nss, mcs, width_mhz, airtime_rx_us, airtime_tx_us, src, links?, mld?, uplink?,
---                assoc_at?, seen_at?, assoc_id? } }               the wifi probe's stations(), plus:
+--                assoc_at?, seen_at?, assoc_id?, read_at?, read_ap? } }   the wifi probe's stations(), plus:
 --     src = "hostapd+iwinfo" | "hostapd" | "iwinfo"; uplink = true for a WDS station (a repeater)
 --     assoc_at / seen_at: this router's uptime when the station associated / was last heard
 --       (uptime at receipt - connected_s / - inactive_ms); comparable across access points.
@@ -60,7 +63,11 @@
 --     assoc_id: the access point's own uptime when the station associated (its uptime -
 --       connected_s); the same association keeps it from poll to poll (to within 2 s of
 --       rounding), so a change means the counters started again
---   Stations that are not authorized are left out.
+--     read_at / read_ap: this router's uptime when the station's byte counters arrived and the
+--       access point's own uptime then (whole seconds); only with rx_bytes or tx_bytes
+--   Stations that are not authorized are left out. Link rates: iwinfo's when it lists the station
+--   (always kbit/s), else hostapd's (10 bit/s on stock 23.05 to 25.12, kbit/s on other builds: the
+--   wifi probe's parser tells them apart).
 --
 -- Public:
 --   poll(o) -> conversation      o = { cache, mac, addr, user, password = function() -> text, timeout }
@@ -75,9 +82,13 @@
 --   classify_probe(resp) -> state, n          "ubus" (n hostapd objects) | down | unsupported | https_only | not_ubus
 --   decode(body) -> value | nil, why          size and table count checked before parsing
 --   parse_info(d) parse_status(d) parse_assoclist(d) parse_system(info, board) check_cache(c, bind)
+--   can_host(node) -> { ok = true | false | nil, why, code? }   whether lookout fits on it (the install
+--                                             option): enough writable storage (HOST_FLASH_KB), free memory
+--                                             (HOST_MEM), OpenWrt HOST_OS or newer; nil: its specs are not known
 --   carry(doc, last) -> doc                   a failed poll keeps the last good stations for GRACE s
 --   pick(claims, prev) -> claim               owners(byMac, prev, o) -> owners, roams   (several nodes claim a MAC)
 --   crypt_sha256(password, salt, rounds) -> "$5$..."      credentials() -> { password, hash } | nil, why
+--   from_report(report, o) -> doc, cache      the same document from the box's report over SSH (aplink.lua)
 --   setup_command(o) -> text | nil            removal_command(o) -> text           ACL, ACL_PATH, USER
 --   addr_ok(mac, ip, neigh, arp, dev) -> true | nil, why   the address still belongs to the access point
 --   parse_arp(text) -> { [ip] = { [dev] = mac } }
@@ -106,18 +117,25 @@ M.MAX_VALUES = 65536
 M.TIMEOUT = 900           -- session lifetime asked for at sign-in (s; rpcd's default is 300)
 M.JITTER = 3              -- associations closer than this are "at the same time" (pick)
 M.GRACE = 300             -- an access point that stops answering keeps its stations this long (carry, owners)
+-- what lookout needs to be installed on an access point (can_host; feedc.lua's command checks the
+-- storage again on the box before it downloads anything)
+M.HOST_FLASH_KB = 2048    -- install.sh: the packages unpacked (about 3 x their size) plus 1 MB kept free
+M.HOST_MEM = 16 * 1048576 -- free memory: lookout's collector and the web server's CGI runs
+M.HOST_OS = "24.10"       -- the oldest OpenWrt the installer sets up by itself (packages; older needs Lua by hand)
 M.MAX_LINKS = 15          -- MLO link ids are 0..14
 M.USER = "lookout"
 M.ACL_NAME = "lookout-read"
 M.ACL_PATH = "/usr/share/rpcd/acl.d/lookout-read.json"
 M.NULL = string.rep("0", 32)
 -- the ACL file, on short lines (the setup command carries it); the apostrophe is written \u0027 so
--- that every single quote in the command opens or closes a quoted word of its own
+-- that every single quote in the command opens or closes a quoted word of its own. ":subscribe" on
+-- hostapd.* lets the same sign-in follow joins and leaves as they happen (ap-listen.lua): it only
+-- receives hostapd's notifications, it cannot call anything more
 M.ACL = table.concat({
   '{ "lookout-read": {',
   '  "description": "Station lists for the main router\\u0027s dashboard",',
   '  "read": { "ubus": {',
-  '    "hostapd.*": [ "get_clients", "get_status" ],',
+  '    "hostapd.*": [ "get_clients", "get_status", ":subscribe" ],',
   '    "iwinfo": [ "devices", "info", "assoclist" ],',
   '    "system": [ "board", "info" ]',
   '} } } }' }, "\n")
@@ -304,10 +322,12 @@ end
 
 -- `hostapd.<if> get_clients` through the wifi probe's parser, then every field checked
 local CLIENT_RANGES = { rx_bytes = BIG, tx_bytes = BIG, rx_packets = U32, tx_packets = U32, airtime_rx_us = BIG, airtime_tx_us = BIG,
-                        rx_rate = 1e11, tx_rate = 1e11 }
-local function parse_clients(d)
+                        rx_rate = 5e10, tx_rate = 5e10 }
+-- ref: iwinfo's stations on the same interface (parse_assoclist), rel: its board's release; both
+-- settle hostapd's rate unit (wifi_hostapd.rate_scale)
+local function parse_clients(d, ref, rel)
   local out, n = {}, 0
-  for mac, c in pairs(WH.parse_clients(tbl(d) or {})) do
+  for mac, c in pairs((WH.parse_clients(tbl(d) or {}, ref, rel))) do
     n = n + 1
     -- links: the wifi probe's parser keeps ids 0..14, each once; checked again here, so this
     -- document never carries more than MAX_LINKS whatever that parser becomes
@@ -339,10 +359,50 @@ function M.parse_system(info, board)
     avail = mem.free + (int(mem.buffered, 0, 2 ^ 50) or 0) + (int(mem.cached, 0, 2 ^ 50) or 0)
   end
   local l1 = int(load[1], 0, U32)
+  local root = tbl(info.root) or {}
+  local ftot, fav = int(root.total, 0, 2 ^ 40), int(root.avail, 0, 2 ^ 40) or int(root.free, 0, 2 ^ 40)
+  local target = type(rel.target) == "string" and #rel.target <= 64 and rel.target:match("^[%w_%-]+/[%w_%-]+$") or nil
+  local rfs = type(board.rootfs_type) == "string" and #board.rootfs_type <= 16 and board.rootfs_type:match("^%w+$") or nil
+  local osv = type(rel.version) == "string" and #rel.version <= 32 and rel.version:match("^[%w%.%-]+$") or nil
   return { hostname = str(board.hostname, 64), model = str(board.model, 64), board = str(board.board_name, 64),
            firmware = str(rel.description, 96) or str(rel.version, 32), uptime_s = int(info.uptime, 0, U32),
            load1 = l1 and floor(l1 / 65536 * 100 + 0.5) / 100 or nil, mem_total_bytes = total,
-           mem_avail_bytes = avail and total and math.min(avail, total) or avail }
+           mem_avail_bytes = avail and total and math.min(avail, total) or avail,
+           flash_total_kb = ftot, flash_avail_kb = fav and ftot and math.min(fav, ftot) or fav,
+           target = target, rootfs_type = rfs, os_version = osv }
+end
+
+-- "144 KB", "1.5 MB", "12 MB"
+local function size_kb(kb)
+  if kb < 1024 then return string.format("%d KB", kb) end
+  local mb = kb / 1024
+  if mb < 10 then return (string.format("%.1f MB", mb):gsub("%.0 MB$", " MB")) end
+  return string.format("%d MB", floor(mb + 0.5))
+end
+M.size_kb = size_kb
+-- whether lookout can be installed on an access point, from the specs its device list sign-in
+-- reads (node: parse_system's fields, as nodes[] carries them). Each sentence names the need and
+-- what this one has; ok nil when nothing is known yet (the command checks on the box anyway).
+-- Storage and the release refuse; free memory only warns (code "memory", ok as storage says): it
+-- moves by tens of MB on a 64 MB box between two reads.
+function M.can_host(node)
+  node = tbl(node) or {}
+  local fav, mem, osv = num(node.flash_avail_kb, 0, BIG), num(node.mem_avail_bytes, 0, BIG), node.os_version
+  if fav == nil and mem == nil and osv == nil then
+    return { ok = nil, why = "Its free storage is not known yet. The command checks it before it installs anything." }
+  end
+  if fav and fav < M.HOST_FLASH_KB then
+    return { ok = false, code = "storage", why = "Not enough room for lookout: it needs about 2 MB of free storage and this one has " .. size_kb(floor(fav)) .. "." }
+  end
+  local low = mem and mem < M.HOST_MEM and (" Its free memory was low when last read (" .. size_kb(floor(mem / 1024)) .. "; lookout needs about 16 MB), so it may run slowly there.") or nil
+  local maj, min
+  if type(osv) == "string" then maj, min = osv:match("^(%d+)%.(%d+)") end
+  maj, min = tonumber(maj), tonumber(min)
+  if maj and (maj < 24 or (maj == 24 and min < 10)) then
+    return { ok = false, code = "os", why = "lookout installs itself on OpenWrt " .. M.HOST_OS .. " or newer; this one runs " .. osv .. "." }
+  end
+  if not fav then return { ok = nil, code = low and "memory" or nil, why = "Its free storage is not known yet. The command checks it before it installs anything." .. (low or "") } end
+  return { ok = true, code = low and "memory" or nil, why = "Has room for lookout (" .. size_kb(floor(fav)) .. " free)." .. (low or "") }
 end
 
 -- what poll() keeps between runs: { mac, addr, session, ifaces = { [ifname] = mode },
@@ -553,11 +613,16 @@ function C:answer(resp)
   end
 end
 
--- stations of one AP interface: hostapd first, iwinfo fills what it lacks
+-- stations of one AP interface: hostapd first, iwinfo fills what it lacks; the link rates are
+-- iwinfo's when it has them (kbit/s whatever the build; hostapd's unit differs between builds and
+-- is only guessed from the size of its numbers)
 local function merge(h, w)
   local e = {}
   if h then for k, v in pairs(h) do e[k] = v end end
-  if w then for k, v in pairs(w) do if e[k] == nil then e[k] = v end end end
+  if w then
+    for k, v in pairs(w) do if e[k] == nil then e[k] = v end end
+    e.rx_rate, e.tx_rate = w.rx_rate or e.rx_rate, w.tx_rate or e.tx_rate
+  end
   e.src = h and w and "hostapd+iwinfo" or h and "hostapd" or "iwinfo"
   return e
 end
@@ -600,8 +665,8 @@ function C:result()
   local ap_up, sys_at = node.uptime_s, self.at_sys
   local seen0 = self.cache.seen or {}
   for ifn, w in pairs(where) do
-    local hc = self.clients[ifn] and parse_clients(self.clients[ifn]) or {}
     local ic = self.assoc[ifn] and M.parse_assoclist(self.assoc[ifn]) or {}
+    local hc = self.clients[ifn] and parse_clients(self.clients[ifn], ic, tbl(tbl(self.board) and self.board.release)) or {}
     local up = self.at[ifn] or self.up
     local macs = {}
     for m in pairs(hc) do macs[m] = true end
@@ -623,9 +688,11 @@ function C:result()
           local p = seen0[m]
           if p and p.rx ~= e.rx_packets then e.seen_at = up elseif p then e.seen_at = p.at end
         end
-        if ap_up and e.connected_s then
-          e.assoc_id = ap_up + ((up and sys_at) and floor(up - sys_at + 0.5) or 0) - e.connected_s
-        end
+        local ap_at = ap_up and ap_up + ((up and sys_at) and floor(up - sys_at + 0.5) or 0)
+        if ap_at and e.connected_s then e.assoc_id = ap_at - e.connected_s end
+        -- (when its byte counters were read: this router's uptime at receipt and the access
+        -- point's own uptime then; apfeed.lua turns two answers into a rate)
+        if e.rx_bytes or e.tx_bytes then e.read_at, e.read_ap = up, ap_at end
         local old = all[m]
         if not old or (e.inactive_ms or 1e12) < (old.inactive_ms or 1e12) then all[m] = e end
       end
@@ -653,6 +720,30 @@ function C:result()
   return doc, self.cache
 end
 
+-- the same document from the box's own report, read over SSH (aplink.lua: parse()). Its AP
+-- interfaces are the ones the box found (a wireless interface whose hostapd object answers), so
+-- there is no interface list to keep; the cache keeps the stations' packet counts (seen_at).
+-- o = { cache, mac, addr, up, t } -> doc, cache
+function M.from_report(rep, o)
+  o = o or {}
+  local c = M.poll({ cache = o.cache, mac = o.mac, addr = o.addr })
+  c.up, c.t = tonumber(o.up), tonumber(o.t)
+  c.sysinfo, c.board, c.at_sys = tbl(rep.sysinfo), tbl(rep.board), c.up
+  c.cache.ifaces, c.cache.session = {}, nil
+  for _, ifn in ipairs(rep.order or {}) do
+    local e = rep.ifaces[ifn]
+    if ifname_ok(ifn) and type(e) == "table" and type(e.status) == "table" then
+      c.cache.ifaces[ifn] = "Master"
+      c.status[ifn] = M.parse_status(e.status)
+      if type(e.info) == "table" then c.info[ifn] = M.parse_info(e.info) end
+      if type(e.clients) == "table" then c.clients[ifn] = e.clients; c.at[ifn] = c.up end
+      if type(e.assoc) == "table" then c.assoc[ifn] = e.assoc; c.at[ifn] = c.up end
+    end
+  end
+  if not c.sysinfo or not c.board then c:fail("invalid", "the box's system answer is missing") else c.done, c.state = true, "ok" end
+  return c:result()
+end
+
 -- a document from a poll that failed for a passing reason (down: no answer; invalid: a garbled
 -- one) keeps the last good one's node, radios and stations for GRACE seconds after that good
 -- answer (last_ok, this router's uptime), so one missed poll is not a roam: doc = this poll's
@@ -666,6 +757,8 @@ function M.carry(doc, last)
   local at, up = last and num(last.last_ok, 0, BIG), num(doc.up, 0, BIG)
   if not (at and up and up >= at and up - at <= M.GRACE and tbl(last.stations)) then return doc end
   doc.last_ok, doc.node, doc.radios, doc.stations, doc.truncated = at, tbl(last.node), tbl(last.radios), last.stations, tbl(last.truncated)
+  -- (a feeder's wired ports too; never its events: each is taken once, from the answer that brought it)
+  doc.ports = tbl(last.ports)
   return doc
 end
 
@@ -860,6 +953,7 @@ local KEEP = "/etc/sysupgrade.conf"
 M.NOT_HERE = "lookout: this is not an OpenWrt access point with rpcd; nothing was changed"
 M.MAX_LINE = 200
 local function script(lines) return "sh -e <<'EOF'\n" .. table.concat(lines, "\n") .. "\nEOF" end
+M.script = script   -- (feedc.lua's pairing commands are pasted the same way)
 function M.setup_command(o)
   o = o or {}
   local user = o.user or M.USER
@@ -899,15 +993,20 @@ function M.id_ok(s) return type(s) == "string" and s:match("^[%w][%w_%-]*$") ~= 
 function M.dir_ok(p) return type(p) == "string" and p:match("^/[%w%._/%-]*$") ~= nil and not p:find("..", 1, true) end
 
 -- an access point removed from the list: its document, cache (with its session), its first-answer
--- marker (.ever) and password go. run = the helper's run directory (files in <run>/ap/), pass_dir = where its password is
+-- marker (.ever), the collector's feed cursor (.cursor), password and pairing token (.token) go,
+-- and its SSH link's pinned key (.hostkey), pairing secret (.pair) and client homes (.home, .listen). run = the helper's run directory (files in <run>/ap/), pass_dir = where its password is
 -- (default /etc/lookout). -> the paths that were there and are gone | nil, why
 function M.forget(id, run, pass_dir)
   pass_dir = pass_dir or "/etc/lookout"
   if not M.id_ok(id) or not M.dir_ok(run) or not M.dir_ok(pass_dir) then return nil, "bad id or directory" end
   local base = run:gsub("/+$", "") .. "/ap/" .. id
   local gone = {}
+  local pd = pass_dir:gsub("/+$", "") .. "/ap-" .. id
   for _, p in ipairs({ base .. ".json", base .. ".json.tmp", base .. ".session", base .. ".session.tmp", base .. ".ever",
-                       pass_dir:gsub("/+$", "") .. "/ap-" .. id .. ".pass" }) do
+                       pd .. ".pass", pd .. ".token", pd .. ".ever", pd .. ".hostkey", pd .. ".hostkey.tmp", pd .. ".pair",
+                       base .. ".cursor", base .. ".specs",
+                       base .. ".home/.ssh/known_hosts", base .. ".home/.ssh/known_hosts.tmp", base .. ".home/.ssh", base .. ".home",
+                       base .. ".listen/.ssh/known_hosts", base .. ".listen/.ssh", base .. ".listen" }) do
     if os.remove(p) then gone[#gone + 1] = p end
   end
   return gone
