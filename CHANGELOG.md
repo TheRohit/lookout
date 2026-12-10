@@ -217,6 +217,12 @@ Devices on an access point now count wherever the router's own Wi-Fi devices do.
 - Pairing needs lookout 1.0.0 on the access point.
 - Empty states sit centred in their card on every page.
 
+### Updates
+
+- After Check now finds a newer version, the update dialog offers Update now straight away, as
+  Settings › Updates does. Before, it showed only the command to copy until the page was
+  reloaded.
+
 ### Development
 
 - `tests/unit/feeder_test.lua` pastes the pairing and unpairing commands into `busybox ash -i` on
