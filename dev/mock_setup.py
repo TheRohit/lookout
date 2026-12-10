@@ -277,6 +277,8 @@ def draft_refusal(d):
     p = srv.get('password')
     if p not in (None, '') and (not isinstance(p, str) or not 10 <= len(p) <= 128 or re.search(r'[^\x21-\x7e]|["\';,\\]', p)): return 'server.password'
     if d.get('tier', 'full') not in ('full', 'standard', 'light'): return 'tier'
+    wp = d.get('wan_port')
+    if wp is not None and wp not in ('auto', 'off') and not s(wp, 40, r'([A-Za-z0-9_-]+:)?\d\d?'): return 'wan_port'
     return None
 def refusal_errors(field): return [{'field': field, 'step': 'review', 'why': f'This setting has a value the router does not accept ({field}).'}]
 VALID_JOB = re.compile(r'[0-9a-f]{8,32}')
@@ -382,7 +384,7 @@ class Setup:
                 'sync': {'enabled': False},
                 'installs': [], 'downloads': [],
                 'server': {'port': 8080, 'listen': [s['ifaces']['lan'][0]['name']], 'auth': 'key'},
-                'tier': s['tier']}
+                'tier': s['tier'], 'wan_port': os.environ.get('MOCK_WAN_PORT') or 'auto'}
 
     # live device rates; the WAN device carries a download that rises and falls
     def netdevs(self):
@@ -400,6 +402,14 @@ class Setup:
         nd = {d['name']: d for d in self.netdevs()['devs']}
         o = json.loads(json.dumps(self.sc['ifaces']))
         for w in o['wan']: w['rx_bps'] = nd.get(w['device'], {}).get('rx_bps', 0); w['tx_bps'] = nd.get(w['device'], {}).get('tx_bps', 0)
+        # MOCK_SWITCH=shared (internet on eth0 next to eth0.1, port 1 found) | none (shared, no port
+        # found) | stock (each side its own VLAN device): a built-in switch, for the "Count
+        # internet traffic" choice
+        sw = os.environ.get('MOCK_SWITCH')
+        if sw and self.sc['topology'] != 'ap':
+            ports = [{'id': 'switch0:1', 'sw': 'switch0', 'n': 1, 'vlan': 2}] + [{'id': f'switch0:{n}', 'sw': 'switch0', 'n': n, 'vlan': 1} for n in (2, 3, 4, 5)]
+            wan = next((w for w in o['wan'] if w.get('primary')), o['wan'][0] if o['wan'] else {})
+            o['switch'] = {'device': wan.get('device') or 'eth0', 'shared': sw != 'stock', 'auto': 'switch0:1' if sw == 'shared' else None, 'ports': ports}
         return o
 
     def storage(self): return {'candidates': self.sc['storage']}

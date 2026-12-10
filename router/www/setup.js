@@ -48,7 +48,11 @@
    - GET  interfaces      (added) { wan: [ { name, device, phys, proto, kind, addr, up, primary,
                           private?, note?, rx_bps, tx_bps } ], lan: [ { name, device, subnet,
                           hosts, zone, dhcp, role, note? } ], wifi: [ { name, ssid, band, channel,
-                          segment, clients } ] }: the inventory the proposal was built from.
+                          segment, clients } ], switch?: { device, shared, auto, ports: [ { id, sw,
+                          n, vlan } ] } }: the inventory the proposal was built from. `switch` only
+                          on a router with a built-in switch; the draft's `wan_port` ('auto' | 'off'
+                          | 'switch0:1') says where the internet is counted, and the proposal
+                          carries the current setting.
    - GET  netdevs         as 16.9, plus `note` per device. Polled every second on step 2.
    - GET  storage         as 16.9, plus `label`, `sub` and `offered` per candidate.
    - POST estimate draft  as 16.9, plus `candidates: [ { path, mb_day, rewrite_days,
@@ -216,6 +220,7 @@ async function detect(refresh) {
       if (!W.draft) W.draft = keyAuth(JSON.parse(JSON.stringify(r.proposal)));
       fixListen();
       W.draft.tier = W.draft.tier || r.tier;
+      if (W.draft.wan_port == null && r.proposal.wan_port != null) W.draft.wan_port = r.proposal.wan_port;   // a draft saved before the setting existed
       const m = R().profile && R().profile.confidence === 'exact' ? R().profile.name : R().model || 'this router';
       $('brand').textContent = `Setting up ${m}`;
       live(`Checks finished: ${summaryText()}`);
@@ -437,7 +442,7 @@ function vIfaces() {
       <label class="nm" for="wan-${esc(w.name)}"><b>${esc(di && di.label || w.name)}${di && di.label ? ` <span class="tg">${esc(w.name)}</span>` : ''}${w.private ? ' <span class="tg warn">behind another router</span>' : ''}</b><small id="wd-${esc(w.name)}">${esc([w.kind, w.addr || w.note || (w.up ? null : 'down'), w.device !== w.name ? w.device : null].filter(Boolean).join(' · '))}</small></label>
       <span class="rt"><span class="rate" data-wr="${esc(w.device)}">${w.up ? `↓ ${rate(n ? n.rx_bps : w.rx_bps)} ↑ ${rate(n ? n.tx_bps : w.tx_bps)}` : 'no traffic'}</span>${di ? `<button class="btn2 ghost sm" data-ren="${esc(w.name)}">${ed ? 'Done' : 'Rename'}</button>` : ''}</span>
       ${ed ? `<div class="ed"><input class="xin sm" id="ren-${esc(w.name)}" data-renin="${esc(w.name)}" maxlength="24" placeholder="For example Fibre" value="${esc(di.label || '')}" aria-label="Label for ${esc(w.name)}"></div>` : ''}</div>`; }).join('')}
-      ${manual.filter(x => x.role === 'wan').map(manRow).join('')}</div>
+      ${manual.filter(x => x.role === 'wan').map(manRow).join('')}</div>${vCount()}
       ${I.wan.length + manual.filter(x => x.role === 'wan').length > 1 ? '<p class="note">With more than one connection, all count as internet; the one you pick is the headline figure.</p>' : ''}
       ${I.wan.some(w => w.private) ? '<p class="note">This router’s internet address is private, so it sits behind another router. Only devices connected here are visible.</p>' : ''}${vErr('wan')}`;
   }
@@ -459,6 +464,37 @@ function vIfaces() {
   <section class="card2"><div class="th"><h2>Local networks</h2></div>${lan}</section>
   <section class="card2"><div class="th"><h2>Wi-Fi</h2>${I.wifi.length ? `<div class="r"><span class="ssum">${plural(I.wifi.length, 'network')}</span></div>` : ''}</div>${wifi}</section>
   ${vNetdevs()}`;
+}
+/* where the internet is counted, on a router with a built-in switch (draft.wan_port): shown when
+   the internet interface also carries the local network, or when a port was chosen before */
+const swPort = (S, id, cap) => { const p = S.ports.find(x => x.id === id), [sw, n] = String(id).split(':');
+  const one = new Set(S.ports.map(x => x.sw)).size < 2;
+  return one ? `${cap ? 'P' : 'p'}ort ${p ? p.n : n}` : `${p ? p.sw : sw} port ${p ? p.n : n}`; };
+// is the switch's device the internet connection chosen on this step (its device or the one under it)
+function onSwitch(S) {
+  const pr = W.draft.interfaces.find(i => i.role === 'wan' && i.primary), w = pr && (W.ifaces.wan || []).find(x => x.name === pr.name);
+  return !w || w.device === S.device || w.phys === S.device;
+}
+const isShared = S => S.shared && onSwitch(S);
+function countAt(S, v) { return v === 'off' ? `on ${S.device}` : v === 'auto' ? (isShared(S) && S.auto ? `at ${swPort(S, S.auto)}` : `on ${S.device}`) : `at ${swPort(S, v)}`; }
+function vCount() {
+  const S = W.ifaces && W.ifaces.switch, d = W.draft;
+  if (!S || !S.ports || !S.ports.length || !S.device || isAP()) return '';
+  // keep: a saved value that names no port, left as it is until something else is chosen
+  const cur = d.wan_port == null ? (S.bad ? 'keep' : 'auto') : d.wan_port, sh = isShared(S);
+  if (!sh && cur === 'auto') return '';
+  const ids = S.ports.map(p => p.id);
+  const opts = [['auto', sh ? (S.auto ? `Automatic (${swPort(S, S.auto)})` : 'Automatic (no port found)') : `Automatic (on ${S.device})`], ['off', `On ${S.device}`]]
+    .concat(S.ports.map(p => [p.id, `${swPort(S, p.id, true)}${p.vlan != null ? ` · VLAN ${p.vlan}` : ''}`]));
+  if (cur === 'keep') opts.unshift(['keep', `Not a port: ${S.bad}`]);
+  else if (cur !== 'auto' && cur !== 'off' && !ids.includes(cur)) opts.push([cur, swPort(S, cur, true)]);
+  const same = sh && (cur === 'off' || cur === 'keep' || (cur === 'auto' && !S.auto));
+  const why = same ? `${S.device} also carries your local network, so download and upload show the same figures. Choose the switch port the internet cable is in.`
+    : sh ? `${S.device} also carries your local network, so internet traffic is counted at the switch port the cable is in.`
+    : cur === 'keep' ? `The saved setting “${S.bad}” names no switch port, so it is ignored.`
+    : `Counted ${countAt(S, cur)}. Choose Automatic to count on ${S.device}.`;
+  return `<div class="lst cnt"><div class="lr"><span aria-hidden="true"></span><label class="nm" for="wport"><b>Count internet traffic${same ? ' <span class="tg warn">download and upload match</span>' : ''}</b><small id="wpd">${esc(why)} Switch port numbers can differ from the numbers printed on the router.</small></label>
+    <span class="rt"><select class="xsel" id="wport" aria-describedby="wpd">${opts.map(([v, t]) => `<option value="${esc(v)}" ${v === cur ? 'selected' : ''}>${esc(t)}</option>`).join('')}</select></span></div></div>`;
 }
 function manRow(m) {
   return `<div class="lr"><span class="gl" aria-hidden="true">${INFO}</span><span class="nm"><b>${esc(m.name)} <span class="tg">added by you</span></b><small>${esc(ROLE_T[m.role] || m.role)} · saved by device name</small></span><span class="rt"><button class="btn2 ghost sm" data-unman="${esc(m.name)}">Remove</button></span></div>`;
@@ -650,7 +686,9 @@ function vReview() {
   if (!ready()) return loadingCard('Review', 4);
   const d = W.draft, rt = R(), p = rt.profile || {};
   const wan = d.interfaces.filter(i => i.role === 'wan'), I = W.ifaces || { wan: [], wifi: [] };
-  const wanT = isAP() ? 'None: this is an access point' : wan.length ? wan.map(w => { const x = I.wan.find(y => y.name === w.name); return `${w.label || w.name}${x ? (x.kind ? ` (${x.kind})` : '') : ' (added by you)'}${wan.length > 1 && w.primary ? ', main' : ''}`; }).join(', ') : 'Not chosen';
+  const S = I.switch, wp = d.wan_port || 'auto', cnt = S && S.ports && S.device && !isAP() && (isShared(S) || wp !== 'auto') ? ` · counted ${countAt(S, wp)}` : '';
+  const cntT = d.wan_port == null && S && S.bad && !isAP() ? ` · counting setting “${S.bad}” ignored` : cnt;
+  const wanT = (isAP() ? 'None: this is an access point' : wan.length ? wan.map(w => { const x = I.wan.find(y => y.name === w.name); return `${w.label || w.name}${x ? (x.kind ? ` (${x.kind})` : '') : ' (added by you)'}${wan.length > 1 && w.primary ? ', main' : ''}`; }).join(', ') : 'Not chosen') + cntT;
   const wifiN = d.wifi.filter(w => !w.ignore).length;
   const c = cand();
   const fOn = FEAT().filter(f => d.features[f.k] && avail(f.k)), fOff = FEAT().filter(f => !fOn.some(x => x.k === f.k) && (caps(f.k).ok || installable(f.k)));
@@ -775,6 +813,7 @@ document.addEventListener('change', e => {
   } else if (t.dataset.role) { const i = d.interfaces.find(x => x.name === t.dataset.role); if (i) i.role = t.value; if (t.value === 'guest') d.server.listen = d.server.listen.filter(x => x !== i.name); else if (!d.server.listen.length) d.server.listen.push(i.name); }
   else if (t.dataset.wifi) { const w = d.wifi.find(x => x.name === t.dataset.wifi) || (d.wifi.push({ name: t.dataset.wifi, ignore: false }), d.wifi[d.wifi.length - 1]); w.ignore = !t.checked; }
   else if (t.dataset.useas) { if (!t.value) return; addManual(t.dataset.useas, t.value); }
+  else if (t.id === 'wport') { if (t.value === 'keep') delete d.wan_port; else d.wan_port = t.value; }
   else if (t.name === 'st') { d.storage.data_dir = t.value; const c = cand(); d.storage.mode = c.kind; if (!c.persistent) d.storage.preset = 'short'; else if (d.storage.preset === 'short' && d.tier !== 'light') d.storage.preset = 'standard';
     W.err.v = {}; save(); render(); document.querySelector(`input[name="st"][value="${CSS.escape(t.value)}"]`)?.focus(); return estimate(); }
   else if (t.name === 'ret') { d.storage.preset = t.value; save(); render(); document.querySelector(`input[name="ret"][value="${t.value}"]`)?.focus(); return estimate(); }

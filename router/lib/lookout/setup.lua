@@ -138,6 +138,18 @@ function M.clean_draft(d)
   local tier = d.tier or "full"
   if tier ~= "full" and tier ~= "standard" and tier ~= "light" then return nil, "tier" end
   o.tier = tier
+  -- where the internet is counted (config wan_port): "auto" (not set), "off" (the interface) or a
+  -- switch port "switch0:1"; left out: the setting stays as it is
+  if d.wan_port ~= nil and d.wan_port ~= M.NULL then
+    local v = d.wan_port
+    if v ~= "auto" and v ~= "off" then
+      -- 'switch0:1', or '1' as config.lua also reads it (switch0)
+      local sw, n = require("lookout.probes.net_ubus").parse_port(str(v, 40))
+      if not sw or not n or n > 99 then return nil, "wan_port" end
+      v = sw .. ":" .. n
+    end
+    o.wan_port = v
+  end
   return o
 end
 
@@ -228,6 +240,17 @@ function M.inventory(ctx)
   end
   if #inv.interfaces.wan == 0 and cfg.wan and topo.mode ~= "ap" then
     inv.interfaces.wan[1] = { name = cfg.wan, device = cfg.wan, phys = cfg.wan, kind = "Internet", up = true, carrier = true, primary = true }
+  end
+  -- a built-in switch: where the internet is counted can be chosen (probes/net_ubus sw_info)
+  -- (the proposal carries it as 'switch0:1'; a value that names no port is left out, so the
+  -- wizard keeps it as it is and the doctor goes on saying so)
+  local NU = require "lookout.probes.net_ubus"
+  local sw0, n0 = NU.parse_port(cfg.wan_port)
+  inv.wan_port = sw0 and (sw0 .. ":" .. n0) or cfg.wan_port or (not cfg.wan_port_bad and "auto" or nil)
+  if probes.net and probes.net.sw_info and topo.mode ~= "ap" then
+    local nd = probes.net.counters and select(2, pcall(probes.net.counters, probes.net)) or nil
+    local ok, sw = pcall(probes.net.sw_info, probes.net, cfg.wan, type(nd) == "table" and nd or nil)
+    if ok and type(sw) == "table" then sw.device, sw.bad = cfg.wan, cfg.wan_port_bad; inv.interfaces.switch = sw end
   end
   if probes.wifi and probes.wifi.radios then
     local ok, rs = pcall(probes.wifi.radios, probes.wifi)
@@ -334,7 +357,8 @@ function M.proposal(report, inv)
            storage = { mode = st.kind, data_dir = st.path, preset = (light or not st.persistent) and "short" or "standard" },
            dns = { source = dsrc and dsrc.src or M.NULL, logging = dsrc and dsrc.status == "ok" or false },
            features = feats, sync = { enabled = false }, installs = {}, downloads = {},
-           server = { port = 8080, listen = { (i.lan[1] or {}).name or "lan" }, auth = "key" }, tier = report.tier or "full" }
+           server = { port = 8080, listen = { (i.lan[1] or {}).name or "lan" }, auth = "key" }, tier = report.tier or "full",
+           wan_port = inv.wan_port }
 end
 
 -- the doctor report plus what the wizard needs (setup.js header): labels, total, install offers,
@@ -493,6 +517,8 @@ function M.apply_config(st, draft)
   S.set(st, "server", "server", "port", tostring(srv.port or 8080))
   if #(srv.listen or {}) > 0 then S.set(st, "server", "server", "listen", srv.listen) end
   S.set(st, "server", "server", "auth", "key")
+  -- "auto" removes the option; a draft without wan_port leaves it as it is
+  if draft.wan_port then S.set(st, "network", "network", "wan_port", draft.wan_port ~= "auto" and draft.wan_port or nil) end
   return st
 end
 

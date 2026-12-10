@@ -225,7 +225,7 @@ function M.handle(req, x)
   if name == "interfaces" then
     local nd = M.netdevs(WS, inv)
     local by = {}; for _, d in ipairs(nd.devs) do by[d.name] = d end
-    local o = { wan = {}, lan = inv.interfaces.lan or {}, wifi = inv.interfaces.wifi or {} }
+    local o = { wan = {}, lan = inv.interfaces.lan or {}, wifi = inv.interfaces.wifi or {}, switch = inv.interfaces.switch }
     for _, w in ipairs(inv.interfaces.wan or {}) do
       local d = by[w.device] or {}
       local c = {}; for k, v in pairs(w) do c[k] = v end

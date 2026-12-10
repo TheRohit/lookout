@@ -175,6 +175,7 @@ nd-r{transition:filter .15s}
 .su .lst{display:grid}
 .su .lst > *{border-top:1px solid var(--hair)}
 .su .lst > :first-child{border-top:0}
+.su .lst.cnt{border-top:1px solid var(--hair)}   /* where the internet is counted, under the connections */
 .su .lr{display:grid; grid-template-columns:18px minmax(0,1fr) auto; gap:var(--s1) var(--s3); align-items:center; min-height:52px; padding:var(--s2) 0}
 .su .lr > input{align-self:center}
 .su .lr .nm{display:grid; gap:var(--s1); min-width:0}

@@ -36,6 +36,11 @@
 --                       network (shared_wan) and the switch settings name exactly one such port.
 --                       nil, "switch0:1": that port gave no counters this time
 --     net_p:sw_status(wan, counters, want) -> { shared, port, how = "config" | "auto", ok }   for the doctor
+--     net_p:sw_info(wan, counters) -> { ports = { { id = "switch0:1", sw, n, vlan } }, auto, shared } | nil
+--                       for the setup wizard's choice of where to count the internet: the switch's
+--                       ports (CPU ports left out), the port found on its own (auto, nil when none)
+--                       and whether the internet interface also carries the local network; nil
+--                       on a router without switch settings
 --     net_p:ping(host) -> ms | nil   (net_proc.ping)
 --     topology() is cached for TTL seconds (lookoutd asks every cycle); read_topology() always reads
 --   pure (tests): build(dump, devstatus, fw_secs, dhcp_secs, sta_ifnames, now, serving) -> topology
@@ -502,6 +507,43 @@ end
 -- `swconfig dev <switch> port <n> get mib`: "RxGoodByte  : 1234 (1.2 KiB)" / "TxByte      : 99"
 -- (ar8xxx), TxBytes/RxBytes (mt7530), RxOctets/TxOctets (b53): the names of HW_NAMES. ar8xxx
 -- prints "No MIB data" for a port that has counted nothing yet (no cable since start): 0 and 0.
+-- every port of the built-in switches the settings name, in port order: { id, sw, n, vlan }. The
+-- CPU's ports are left out: a port tagged in any VLAN, or one that is in every VLAN of its switch
+-- (when it has two or more). A trunk port tagged toward another box is left out too.
+function M.switch_ports(secs)
+  local tagged, seen, out, nv, inv = {}, {}, {}, {}, {}
+  local vl = U.all(secs, "switch_vlan")
+  for _, s in ipairs(vl) do
+    local sw = type(s.o.device) == "string" and s.o.device or nil
+    if sw then nv[sw] = (nv[sw] or 0) + 1 end
+    local here = {}
+    for _, p in ipairs(U.list(s.o.ports)) do
+      local n, flag = tostring(p):match("^(%d+)([tu%*]*)$")
+      if n and sw then
+        local id = sw .. ":" .. tonumber(n)
+        if flag:find("t", 1, true) then tagged[id] = true end
+        if not here[id] then here[id] = true; inv[id] = (inv[id] or 0) + 1 end
+      end
+    end
+  end
+  for id, c in pairs(inv) do local sw = id:match("^(.*):"); if nv[sw] >= 2 and c == nv[sw] then tagged[id] = true end end
+  for _, s in ipairs(vl) do
+    local sw = s.o.device
+    if type(sw) == "string" and sw:match("^[%w_%-]+$") and #sw <= 24 then
+      for _, p in ipairs(U.list(s.o.ports)) do
+        local n = tonumber(tostring(p):match("^(%d+)[tu%*]*$"))
+        local id = n and n <= 99 and (sw .. ":" .. n)
+        if id and not tagged[id] and not seen[id] then
+          seen[id] = true
+          out[#out + 1] = { id = id, sw = sw, n = n, vlan = tonumber(s.o.vlan) }
+        end
+      end
+    end
+  end
+  table.sort(out, function(a, b) if a.sw ~= b.sw then return a.sw < b.sw end; return a.n < b.n end)
+  return out
+end
+
 function M.parse_swmib(text)
   if (text or ""):find("No MIB data", 1, true) then return { rx = 0, tx = 0 } end
   local v = {}
@@ -629,6 +671,14 @@ function M.new()
     local st = { shared = has == true and M.shared_wan(wan, nd), port = sw and (sw .. ":" .. port) or nil, how = how, ok = false }
     if sw then st.ok = M.parse_swmib(sys.sh("swconfig dev " .. sw .. " port " .. port .. " get mib")) ~= nil end
     return st
+  end
+  -- for the setup wizard: the switch's ports, the one found on its own, and whether it is needed
+  function o:sw_info(wan, nd)
+    local secs = U.uci(sys.uci_show("network"))
+    local ports = M.switch_ports(secs)
+    if #ports == 0 then return nil end
+    local sw, port = M.switch_wan_port(secs)
+    return { ports = ports, auto = sw and (sw .. ":" .. port) or nil, shared = M.shared_wan(wan, nd) }
   end
   -- round-trip time in ms (same as net_proc: busybox ping)
   function o:ping(host) return require("lookout.probes.net_proc").ping(host) end

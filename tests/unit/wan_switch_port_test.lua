@@ -62,6 +62,21 @@ T.test("switch_wan_port: the one port in the VLAN that reaches the CPU untagged"
   T.same({ NU.switch_wan_port(PU.uci((UNTAGGED:gsub("device='switch0'", "device='sw;reboot'")))) }, {})
 end)
 
+T.test("switch_ports: every port the switch settings name, the CPU's left out", function()
+  T.same(NU.switch_ports(PU.uci(UNTAGGED)), {
+    { id = "switch0:1", sw = "switch0", n = 1, vlan = 2 }, { id = "switch0:2", sw = "switch0", n = 2, vlan = 1 },
+    { id = "switch0:3", sw = "switch0", n = 3, vlan = 1 }, { id = "switch0:4", sw = "switch0", n = 4, vlan = 1 },
+    { id = "switch0:5", sw = "switch0", n = 5, vlan = 1 } })
+  T.eq(#NU.switch_ports(PU.uci(STOCK)), 5, "both VLANs tagged at the CPU: the same five")
+  T.same(NU.switch_ports(PU.uci("")), {}); T.same(NU.switch_ports(nil), {})
+  -- the CPU port untagged everywhere (no tagging at all): the port in every VLAN is the CPU's
+  local flat = "network.@switch_vlan[0]=switch_vlan\nnetwork.@switch_vlan[0].device='switch0'\nnetwork.@switch_vlan[0].vlan='1'\nnetwork.@switch_vlan[0].ports='0 2 3'\n" ..
+               "network.@switch_vlan[1]=switch_vlan\nnetwork.@switch_vlan[1].device='switch0'\nnetwork.@switch_vlan[1].vlan='2'\nnetwork.@switch_vlan[1].ports='0 1'\n"
+  local ids = {}; for _, p in ipairs(NU.switch_ports(PU.uci(flat))) do ids[#ids + 1] = p.id end
+  T.same(ids, { "switch0:1", "switch0:2", "switch0:3" })
+  T.same(NU.switch_ports(PU.uci((UNTAGGED:gsub("device='switch0'", "device='sw;reboot'")))), {}, "a switch name that is no name")
+end)
+
 T.test("parse_port: 'switch0:1', a bare number, nothing else", function()
   T.same({ NU.parse_port("switch0:1") }, { "switch0", 1 }); T.same({ NU.parse_port("1") }, { "switch0", 1 })
   T.same({ NU.parse_port("switch1:5") }, { "switch1", 5 }); T.same({ NU.parse_port("0") }, { "switch0", 0 })
@@ -294,4 +309,31 @@ T.test("doctor: a wan_port that names no port, or a port with no counters", func
   c = doctor(fx, "config network 'network'\n\toption wan_port '1'\n")
   T.eq(c.status, "ok"); T.eq(c.why, "switch_port")
   os.execute("rm -rf " .. fx)
+end)
+
+------------------------------------------------------------------ the setup wizard
+T.test("setup inventory: the switch's ports and the port found, for the Interfaces step", function()
+  local SETUP = require "lookout.setup"
+  local function inv(network, cfg)
+    local fx = swbox(network)
+    local tmp = T.tmpdir()
+    sys.setup({ replay = fx, own = { BASE = tmp, RUN = tmp } })
+    local ok, r = pcall(SETUP.inventory, { cfg = cfg, probes = { net = NU.new({}) }, report = {}, base = tmp })
+    sys.setup({})
+    os.execute("rm -rf " .. q(fx) .. " " .. q(tmp))
+    if not ok then error(r, 0) end
+    return r
+  end
+  local r = inv(UNTAGGED, { wan = "eth0" })
+  local sw = r.interfaces.switch
+  T.ok(sw, "a switch"); T.eq(sw.device, "eth0"); T.eq(sw.shared, true); T.eq(sw.auto, "switch0:1"); T.eq(#sw.ports, 5)
+  T.eq(r.wan_port, "auto")
+  r = inv(STOCK, { wan = "eth0", wan_port = "switch0:2" })
+  T.eq(r.interfaces.switch.auto, nil, "nothing found on its own"); T.eq(r.wan_port, "switch0:2", "the current setting, for the proposal")
+  T.eq(inv(STOCK, { wan = "eth0", wan_port = "3" }).wan_port, "switch0:3", "a bare number reads as switch0")
+  T.eq(inv(STOCK, { wan = "eth0", wan_port = "off" }).wan_port, "off")
+  r = inv(STOCK, { wan = "eth0", wan_port_bad = "port1" })
+  T.eq(r.wan_port, nil, "a value that names no port: the wizard leaves it alone"); T.eq(r.interfaces.switch.bad, "port1")
+  r = inv(nil, { wan = "eth0" })
+  T.eq(r.interfaces.switch, nil, "no switch settings: nothing to choose")
 end)

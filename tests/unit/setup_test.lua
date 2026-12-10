@@ -774,3 +774,36 @@ T.test("setup api JSON: a table the answer holds twice is written both times (ca
   T.eq(o.caps.capture.install.allowed, true)
   T.eq(o.caps.capture.fix_text, nil)
 end)
+
+T.test("wan_port: where the internet is counted, from the Interfaces step to the settings", function()
+  local S = require "lookout.settings"
+  local function with(v) local d = draft({ password = "correct-horse-1" }); d.wan_port = v; return d end
+  for _, v in ipairs({ "auto", "off", "switch0:1", "switch1:12" }) do T.eq(SETUP.clean_draft(with(v)).wan_port, v, v) end
+  T.eq(SETUP.clean_draft(with("1")).wan_port, "switch0:1", "a bare number, as config.lua reads it")
+  T.eq(SETUP.clean_draft(with(nil)).wan_port, nil, "left out: the setting stays as it is")
+  T.eq(SETUP.clean_draft(with(SETUP.NULL)).wan_port, nil)
+  for _, v in ipairs({ "eth0", "switch0:123", "-1", "switch0:1; reboot", "$(id):1", "", "switch0:1\n", 1, true }) do
+    local c, why = SETUP.clean_draft(with(v)); T.eq(c, nil, tostring(v)); T.eq(why, "wan_port", tostring(v))
+  end
+  local function applied(text, v)
+    return S.render(SETUP.apply_config(S.load(nil, { backend = "memory", text = text }), SETUP.clean_draft(with(v))))
+  end
+  local had = "config network 'network'\n\toption isp_name 'Jio'\n\toption wan_port 'switch0:3'\n"
+  T.match(applied(had, "switch0:1"), "option wan_port 'switch0:1'")
+  T.match(applied(had, "off"), "option wan_port 'off'")
+  local out = applied(had, "auto")
+  T.ok(not out:find("wan_port", 1, true), "auto removes the option"); T.match(out, "option isp_name 'Jio'")
+  T.match(applied(had, nil), "option wan_port 'switch0:3'")
+  T.ok(not applied("", "auto"):find("config network", 1, true), "auto on a router that never set it adds nothing")
+  T.ok(not applied("", nil):find("config network", 1, true))
+  -- the proposal carries the current setting, so running the wizard again keeps it
+  local inv = inv_fixture(); inv.wan_port = "switch0:2"
+  T.eq(SETUP.proposal(REPORT, inv).wan_port, "switch0:2")
+  T.eq(SETUP.proposal(REPORT, inv_fixture()).wan_port, nil, "nothing in the inventory: the draft leaves the setting alone")
+  -- every value config.lua accepts goes through the proposal and back
+  for _, v in ipairs({ "auto", "off", "switch0:1", "switch1:12" }) do
+    local i2 = inv_fixture(); i2.wan_port = v
+    local d = SETUP.proposal(REPORT, i2); d.server.password = "correct-horse-1"
+    T.ok(SETUP.clean_draft(d), v)
+  end
+end)

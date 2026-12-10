@@ -19,7 +19,7 @@ M.TEXT = {
                            fix = { text = "Install it.", cmd = "%s" } },
     switch_port = { summary = "Counting internet traffic at the switch port the internet cable is in (%s)." },
     shared_device = { summary = "The internet interface %s also carries the local network, so download and upload show the same figures.",
-                      fix = { text = "Name the switch port the internet cable is in, then restart lookout: option wan_port in the network section of lookout's settings, for example 'switch0:1' (swconfig dev switch0 show lists the ports)." } },
+                      fix = { text = "Choose the switch port the internet cable is in: Settings, Setup, Interfaces, Count internet traffic. Without the dashboard: option wan_port 'switch0:1' in the network section of lookout's settings, then restart lookout." } },
     port_invalid = { summary = "wan_port is set to '%s', which names no switch port, so it is ignored.",
                      fix = { text = "Write it as 'switch0:1' (switch and port number), or remove the option." } },
     port_unreadable = { summary = "The switch port %s set as wan_port gives no byte counters, so internet traffic is counted on the interface instead.",
