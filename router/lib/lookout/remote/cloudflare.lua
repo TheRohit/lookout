@@ -223,7 +223,7 @@ local function install(J, E, chk)
     J:step("install", "ok", "Version " .. pin.version .. ", checksum verified", nil, PINS.PATH)
     return true
   end
-  local out = C.platform(E):install(M.PKG)
+  local out = C.platform(E):install(M.PKG, { update = true })   -- a stale package list names versions the mirror no longer has
   local bin = first(sys, { "/usr/bin/cloudflared", "/usr/sbin/cloudflared" })
   if not bin then J:step("install", "failed", "Couldn't install Cloudflare Tunnel. Check the router's internet connection and try again.", nil, C.mask(out):sub(-300)); return false end
   -- the package's own service would pass the token on its command line: keep it off
@@ -323,6 +323,8 @@ function M.job(J, E, verb, a)
       if not sec.bin or sec.bin == "" then C.set(E, "cloudflare", { bin = first(sys, M.BIN), source = sys.exists(PINS.PATH) and "static" or "feed" }) end
     elseif not install(J, E, chk) then return J:finish(false, "install") end
     J:step("service", "running")
+    -- the tunnel's public hostname points at http://localhost:<port>: the dashboard listens there too
+    if C.listen_add(E, "127.0.0.1") then C.set(E, "cloudflare", { listen_added = "127.0.0.1" }) end
     C.set(E, "cloudflare", { enabled = "1" })
     sys.exec(M.INIT .. " enable >/dev/null 2>&1"); tunnel(E, "restart")
     J:step("service", "ok")
@@ -370,8 +372,10 @@ function M.job(J, E, verb, a)
     J:step("cleanup", "running")
     sys.exec("rm -f '" .. M.TOKEN .. "'")
     local src = sec.source
+    -- 127.0.0.1 stays while lookout's Tailscale still serves the dashboard from there
+    if sec.listen_added == "127.0.0.1" and C.section(E, "tailscale").owner ~= "lookout" then C.listen_drop(E, "127.0.0.1") end
     C.set(E, "cloudflare", { enabled = "0", owner = "", hostname = "", verified = "0", verified_at = "", checked_at = "", verify = "",
-                             public_stopped = "0", allow_public = "0", bin = "", source = "" })
+                             public_stopped = "0", allow_public = "0", bin = "", source = "", listen_added = "" })
     J:step("cleanup", "ok")
     if a.uninstall then
       J:step("uninstall", "running")

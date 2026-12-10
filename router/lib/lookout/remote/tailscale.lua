@@ -233,27 +233,6 @@ function M.zone_remove_cmds()
   return { "uci -q delete " .. f, "uci -q delete " .. f .. "_ssh", "uci -q delete " .. f .. "_dash", "uci -q delete " .. f .. "_lan", "uci -q commit firewall" }
 end
 
------------------------------------------------------------------- dashboard listener
-local function listen_add(E, addr)
-  for _, l in ipairs(E.listen) do if l == addr then return false end end
-  local l = {}
-  for _, x in ipairs(E.listen) do l[#l + 1] = x end
-  l[#l + 1] = addr
-  C.set(E, "server", { listen = l }, "server")
-  E.listen = l
-  if E.sys.exists("/etc/init.d/lookout") then E.sys.exec("/etc/init.d/lookout start >/dev/null 2>&1") end   -- re-points the web server only
-  return true
-end
-local function listen_drop(E, addr)
-  local l, found = {}, false
-  for _, x in ipairs(E.listen) do if x == addr then found = true else l[#l + 1] = x end end
-  if not found or #l == 0 then return false end
-  C.set(E, "server", { listen = l }, "server")
-  E.listen = l
-  if E.sys.exists("/etc/init.d/lookout") then E.sys.exec("/etc/init.d/lookout start >/dev/null 2>&1") end
-  return true
-end
-
 ------------------------------------------------------------------ the job (remote-job.lua, root)
 local function wait_daemon(E, s)
   for _ = 1, s do
@@ -352,7 +331,7 @@ end
 local function serve(J, E)
   local sys, bin = E.sys, M.bin(E)
   J:step("dashboard", "running")
-  if listen_add(E, "127.0.0.1") then C.set(E, "tailscale", { listen_added = "127.0.0.1" }) end
+  if C.listen_add(E, "127.0.0.1") then C.set(E, "tailscale", { listen_added = "127.0.0.1" }) end
   local pid, log = bg(E, "ts-serve", bin .. " serve --bg http://127.0.0.1:" .. E.port)
   local t0 = sys.time()
   while alive(E, pid) and sys.time() - t0 < M.SIGNIN_S do
@@ -381,7 +360,7 @@ end
 local function bind(J, E, st)
   J:step("dashboard", "running")
   if not (st and st.ip4) then J:step("dashboard", "failed", "Tailscale hasn't given this router an address yet. Try again in a minute."); return false end
-  if listen_add(E, st.ip4) then C.set(E, "tailscale", { listen_added = st.ip4 }) end
+  if C.listen_add(E, st.ip4) then C.set(E, "tailscale", { listen_added = st.ip4 }) end
   J:step("dashboard", "ok", "http://" .. st.ip4 .. ":" .. E.port .. "/", nil, "listen " .. st.ip4)
   return true
 end
@@ -422,7 +401,7 @@ function M.job(J, E, verb, a)
       if chk.installed then J:step("install", "skipped", "Already installed")
       else
         J:step("install", "running")
-        local out = pl:install(M.PKG)
+        local out = pl:install(M.PKG, { update = true })   -- a stale package list names versions the mirror no longer has
         if not M.bin(E) then J:step("install", "failed", "Couldn't install Tailscale. Check the router's internet connection and try again.", nil, C.mask(out):sub(-300)); return J:finish(false, "install") end
         J:step("install", "ok")
       end
@@ -466,7 +445,8 @@ function M.job(J, E, verb, a)
     J:step("logout", "ok")
     J:step("cleanup", "running")
     if sec.fw_zone == "1" then sys.exec(table.concat(M.zone_remove_cmds(), "; ")); sys.exec("/etc/init.d/firewall reload >/dev/null 2>&1") end
-    if sec.listen_added and sec.listen_added ~= "" then listen_drop(E, sec.listen_added) end
+    -- 127.0.0.1 stays while lookout's Cloudflare Tunnel still sends the dashboard's traffic there
+    if sec.listen_added and sec.listen_added ~= "" and not (sec.listen_added == "127.0.0.1" and C.section(E, "cloudflare").owner == "lookout") then C.listen_drop(E, sec.listen_added) end
     sys.exec("rm -f /etc/tailscale/tailscaled.state")
     C.set(E, "tailscale", { enabled = "0", owner = "", fw_zone = "0", listen_added = "", advertise_routes = {}, ssh = "0", routes = "0" })
     J:step("cleanup", "ok")
