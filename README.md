@@ -22,6 +22,7 @@ Served by the router itself. No extra hardware, no cloud account, no telemetry.<
 - **Devices**, sorted by live bandwidth, Wi-Fi and wired, named via mDNS where possible.
 - **Using now**: which apps and sites each device is talking to (about 100 known apps).
 - **Wi-Fi health**: signal, retries, link rates, channels, and a room-by-room coverage check.
+- **Access points**: one page for every box on your network, with the devices on each, moves between them, and joins and leaves as they happen.
 - **History**: an hour to a month of traffic, daily usage per device, insights, a map of where data goes.
 - **DNS and ad blocker**, router health, topology, live connections.
 - **Actions**: rename, block a device, 30-second packet capture.
