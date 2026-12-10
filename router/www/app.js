@@ -312,6 +312,58 @@ function adState() {   // null: no ad blocker on this router
   return adPend.on == null ? a : { ...a, on: adPend.on, busy: adPend.on && !a.count };
 }
 const AD_RO = 'Managed by AdGuard Home. Change it there; lookout only shows it.';
+/* AdGuard Home in place of the built-in list: installed from the firmware's package feed by the router
+   (adguard_install), taken back out (adguard_remove). AG.busy: which of the two is running */
+const AG = { busy: null, until: null };
+const MBs = b => `${Math.max(1, Math.round((b || 0) / 1048576))} MB`;
+const AG_WHY = {
+  flash: g => `Needs about ${MBs((g.installed || 0) + 8388608)} of free storage; this router has ${MBs(g.free)}.`,
+  ram: () => 'Needs a router with at least 256 MB of memory.',
+  firewall: () => "The router's firewall lets connections in from the internet, so it isn't offered.",
+  dns_port: () => "Another DNS server already answers on this router, so it isn't offered.",
+  port_3000: () => "Something on the router already uses port 3000, which AdGuard Home's page needs."
+};
+function agRows(a) {   // the Settings rows about AdGuard Home ('' when there is nothing to say)
+  // after a switch the router restarts lookout: stay busy until it reports the other engine
+  if (AG.busy && AG.until && ((AG.busy === 'install') === (a.engine === 'adguard') || Date.now() > AG.until)) AG.busy = AG.until = null;
+  const g = a.adguard;
+  if (a.engine === 'adguard' && a.managed) {
+    const busy = AG.busy === 'remove';
+    return sRow('AdGuard Home', `<a href="${esc(a.link || '#')}" target="_blank" rel="noopener">Open ↗</a><button class="btn2 ghost" id="agPass">Copy password</button>`, 'Sign in to its page as lookout. Rules per device, its query log and more lists are set there.', 'agui')
+      + `<div tabindex="0" data-k="agback" data-tip="Removes AdGuard Home and frees its storage. The built-in list and your allowed domains come back."><span class="k">Built-in list instead</span><span class="v"><button class="btn2 ghost" id="agRemove"${busy ? ' disabled' : ''}>${busy ? 'Switching back' : 'Switch back'}</button></span></div>`;
+  }
+  if (a.engine === 'adguard' || !g) return '';
+  if (!g.can) return sRow('AdGuard Home', '<span class="dimv">Not available</span>', esc((AG_WHY[g.why] || (() => "This router can't run it."))(g)), 'agno');
+  const busy = AG.busy === 'install';
+  return `<div tabindex="0" data-k="agoffer" data-tip="Larger block lists, rules per device and its own query log. Installed from the OpenWrt package feed: ${MBs(g.download)} download, ${MBs(g.installed)} of storage."><span class="k">AdGuard Home</span><span class="v"><button class="btn2 ghost" id="agInstall"${busy || AG.busy ? ' disabled' : ''}>${busy ? 'Installing' : 'Switch to AdGuard Home'}</button></span></div>`;
+}
+async function agInstall() {
+  const g = (D.adblock || {}).adguard; if (!g || !g.can || AG.busy) return;
+  const yes = await ask({ title: 'Switch to AdGuard Home?', ok: 'Install AdGuard Home',
+    body: `The router downloads AdGuard Home from the OpenWrt package feed (${MBs(g.download)}). It takes ${MBs(g.installed)} of storage; ${MBs(g.free)} is free now. Name lookups then go through it, and pause for a few seconds while it starts. Your allowed domains come along, and you can switch back here.` });
+  if (!yes) return;
+  AG.busy = 'install'; drawAdSettings(); toast('Installing AdGuard Home. This can take a minute or two.');
+  try { await call('x', 'adguard_install', {}, undefined, { long: true }); toast('AdGuard Home is on. Copy password signs you in to its page.'); AG.until = Date.now() + 60000; }
+  catch (f) { failed(f, "Couldn't switch to AdGuard Home."); AG.busy = null; }
+  drawAdSettings();
+}
+async function agRemove() {
+  if (AG.busy) return;
+  const yes = await ask({ title: 'Switch back to the built-in list?', ok: 'Switch back', danger: true,
+    body: 'AdGuard Home is removed with its settings and lists, and the built-in list blocks again. Name lookups pause for a few seconds.' });
+  if (!yes) return;
+  AG.busy = 'remove'; drawAdSettings();
+  try { await call('x', 'adguard_remove', {}, undefined, { long: true }); toast('Back on the built-in list'); AG.until = Date.now() + 60000; }
+  catch (f) { failed(f, "Couldn't switch back."); AG.busy = null; }
+  drawAdSettings();
+}
+// the password is shown, selected, before it is copied: Copy is then a fresh click, which browsers
+// over plain http need, and it can still be copied by hand if the browser refuses
+async function agPass() {
+  let r; try { r = await call('x', 'adguard_login', {}); } catch (f) { failed(f); return; }
+  const yes = await ask({ title: 'Sign-in for AdGuard Home', body: 'User name: lookout. Password:', input: true, value: r.pass, max: 64, label: 'Password', ok: 'Copy password' });
+  if (yes) await copyText(r.pass, 'Password copied. The user name is lookout.');
+}
 // a card for a feature this router can't provide: the card keeps its title and says why (caps.<f>.why)
 function offCard(el, title, why, gone) {
   el = typeof el === 'string' ? $(el) : el; el.hidden = !!gone; if (gone) return true;
@@ -340,9 +392,11 @@ function drawAdSettings() {
   if (!busy) adUpd.focus = false;
   if (put('sAdKv', (a.on && !loading ? sRow('Status', sSt('ok', 'On')) : '')
     + (ro ? sRow('Managed by', '<span>AdGuard Home</span>', AD_RO, 'ro')
-      : sRow('Block list', `<a href="https://github.com/StevenBlack/hosts" target="_blank" rel="noopener">StevenBlack Unified ↗</a>`, 'Ads and malware. Refreshed daily around 4 AM.', 'list')
+      : (a.engine === 'adguard' ? sRow(a.lists.length > 1 ? 'Block lists' : 'Block list', `<span>${esc(a.lists.join(', ') || 'None turned on')}</span>`, 'AdGuard Home refreshes them every day.', 'list')
+        : sRow('Block list', `<a href="https://github.com/StevenBlack/hosts" target="_blank" rel="noopener">StevenBlack Unified ↗</a>`, 'Ads and malware. Refreshed daily around 4 AM.', 'list'))
       + `<div><span class="k">List updated</span><span class="v"><span${a.updated && !busy ? '' : ' class="dimv"'}>${busy ? 'Updating' : a.updated ? esc(ago(a.updated)) : 'Not yet'}</span><button class="btn2 ghost" id="adUpdate"${busy ? ' disabled' : ''}>${busy ? 'Updating' : 'Update now'}</button></span></div>`
-      + sRow('Router memory', '<span>About 17 MB while on</span>'))) && upd && $('adUpdate')) $('adUpdate').focus({ preventScroll: true });
+      + (a.engine === 'adguard' ? '' : sRow('Router memory', '<span>About 17 MB while on</span>')))
+    + agRows(a)) && upd && $('adUpdate')) $('adUpdate').focus({ preventScroll: true });
   put('sAdMsg', a.msg ? esc(a.msg) : '');
   const l = a.allow || [];
   put('alNote', ro ? 'set in AdGuard Home' : l.length ? `${plural(l.length, 'domain')}, never blocked` : 'never blocked');
@@ -914,7 +968,7 @@ function drawDetail() {
       <div class="tblwrap"${tabs.length > 1 ? ' role="tabpanel"' : ''}>${tbl}</div>
       <div class="btns">
         ${d.offline || up ? '' : `<button class="btn pri" data-act="capture" ${left > 0 || !canCap ? 'aria-disabled="true"' : ''}${canCap ? '' : ` data-tip="${esc(D.why('capture'))}"`}>${left > 0 ? `Capturing… ${left} s` : 'Capture 30 seconds'}</button>`}
-        ${cap && left <= 0 ? `<a class="btn" data-dl href="${API}?op=pcap&mac=${encodeURIComponent(d.mac)}" download="${d.mac.replace(/:/g, '')}.pcap">Download capture</a>` : ''}
+        ${cap && left <= 0 ? `<a class="btn" data-dl href="api/x?op=pcap&mac=${encodeURIComponent(d.mac)}" download="${d.mac.replace(/:/g, '')}.pcap">Download capture</a>` : ''}
         <button class="btn" data-act="rename">Rename</button>
         <span class="grow"></span>
         ${canBlock || d.blocked ? `<button class="btn ${d.blocked ? '' : 'dng'}" data-act="${d.blocked ? 'unblock' : 'block'}">${d.blocked ? 'Unblock' : 'Block internet'}</button>`
@@ -1835,6 +1889,9 @@ document.addEventListener('click', e => {
   const al = t.closest('[data-allow]'); if (al) return allowDomain(al.dataset.allow, true);
   const un = t.closest('[data-unallow]'); if (un) return allowDomain(un.dataset.unallow, false);
   const th = t.closest('#thSeg button'); if (th) return setTheme(th.dataset.th);
+  if (t.closest('#agInstall')) return agInstall();
+  if (t.closest('#agRemove')) return agRemove();
+  if (t.closest('#agPass')) return agPass();
   if (t.closest('#adUpdate')) { adUpd.at = Date.now(); adUpd.focus = document.activeElement === t.closest('#adUpdate'); drawAdSettings();
     return call('x', 'adblock_update', {}).then(() => toast('Updating the block list'), f => { adUpd.at = 0; drawAdSettings(); failed(f); }); }
   const ap = t.closest('[data-app]'); if (ap) { S.q = $('q').value = ap.dataset.app; go('clients'); const f = visible()[0]; if (f) { S.sel = f.mac; drawList(); drawDetail(); } return toast(`Showing devices that use ${ap.dataset.app}`); }

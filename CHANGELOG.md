@@ -231,8 +231,55 @@ point (or the router's own radios) to another.
   `devices[].roams_today`, `devices[].roam_sig` (run-length coded) and `roaming`, on any device
   with moves, offline ones too (schema 2, additive).
 
+### AdGuard Home in one click
+
+- On OpenWrt with room for it, the Ad blocker card in Settings offers to switch to AdGuard Home.
+  The router installs it from the firmware's own package feed (`adguardhome`; lookout ships none
+  of it), and the card says how big it is before you confirm: about 11 MB to download and 32 MB
+  of storage on OpenWrt 25.12, with the free space next to it. Routers where it can't run don't
+  see the offer, and ones short of storage, memory or a closed firewall say why.
+- The switch: AdGuard Home answers name lookups on port 53 and its page is on port 3000;
+  dnsmasq keeps handing out addresses and the local names on port 54, and AdGuard sends its
+  lookups there, so the same upstream servers are used as before. AdGuard's own list and the
+  list the built-in blocker used are both on, and the allowed domains come along. If AdGuard
+  doesn't answer within 20 seconds, everything goes back as it was.
+- Afterwards the card's switch, Update now and allowed domains drive AdGuard Home. Copy password
+  gives the sign-in for its page (user `lookout`, a generated password kept on the router).
+  Switch back removes it and its settings and turns the built-in list on again.
+- The switch is safe to interrupt: the router's DNS and DHCP changes are kept only once AdGuard
+  Home answers, and AdGuard starts at boot only from then on, so a power cut halfway brings the
+  router back as it was. Devices keep getting the router as their DNS server, and the router's
+  own DNS log is turned off while AdGuard keeps one; switching back restores both.
+- Copy password shows the password first, so it can be copied by hand where the browser refuses.
+- Removing lookout takes its block list out of DNS. An AdGuard Home it installed stays and keeps
+  working; the removal says how to take it out too.
+- After a reboot AdGuard Home starts with empty lists (it keeps them in memory) and its own
+  download runs before the internet is up, then waits a day. lookout asks for them again every
+  5 minutes, then less often, until they are in.
+- An AdGuard Home somebody set up themselves is still shown read-only and never changed.
+
 ### Fixed
 
+- The ad blocker blocked nothing on OpenWrt, though the card said On: dnsmasq never read the
+  block list. The list now goes in `/tmp/hosts`, which OpenWrt's dnsmasq reads by itself, so no
+  change to dnsmasq's settings and no restart. It is in memory and is built again when lookout
+  starts after a reboot (before, it stayed empty until the next daily update).
+- Download and upload speed showed almost nothing (under 0.01 Mbps while a download ran) on
+  routers with hardware flow offloading on: offloaded traffic skips the counters lookout read.
+  The WAN port's own hardware counters are read instead when offloading is on. They need
+  `ethtool`; where it is missing, Health says so and setup offers to install it.
+- The Channels page stayed on "Reading the channels…" on package installs: the dashboard could
+  not ask for a scan.
+- Capture 30 seconds stayed on "Capturing… 1 s" and never offered the download.
+- The internet provider is found when nothing names it: from the map data's owner of the WAN
+  address or its delegated IPv6 prefix (behind carrier-grade NAT the prefix is often the only
+  public address), else a known IPv6 range, else the PPPoE login's domain.
+- The Map page can download its location table itself (Download map data, 5 MB, checked against
+  the published checksum); before, it pointed to a Settings control that did not exist.
+- Devices that send their own interface name as their name (`wlan0`, `eth0`, `localhost`; many
+  smart plugs and cameras do) are shown as their type on every router, not only the Airtel one.
+- Setup offered "Use the router's admin login instead", which the router then refused; it is
+  gone, and a saved draft that chose it uses the dashboard password.
 - A router with a guest Wi-Fi reported every Wi-Fi device as on `lan`; `devices[].segment`
   now names the network the device's Wi-Fi name belongs to.
 - A router whose LAN is a VLAN on the bridge (`br-lan.N`) saw no cabled devices: the bridge's

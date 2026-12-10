@@ -5,7 +5,7 @@
    services it has open. */
 (() => {
 const L = window.LK, W = typeof LOOKOUT_WORLD !== 'undefined' ? LOOKOUT_WORLD : null; if (!L || !W) return;
-const { $, esc, obj, dkey } = window.LOOKOUT_KIT, INS = window.LOOKOUT_MODEL.ins;
+const { $, esc, obj, dkey, toast } = window.LOOKOUT_KIT, INS = window.LOOKOUT_MODEL.ins;
 L.menus = L.menus || {};
 const M = { data: null, at: 0, busy: false, err: '', when: 'today', dev: null, sig: '', G: { lam: 78, phi: 18 }, cloud: null, hist: null, herr: '' };
 const WN = { today: 1, week: 7, month: 30, year: 365 }, WL = { now: 'Right now', today: 'Today', week: 'Last 7 days', month: 'Last 30 days', year: 'Last 12 months' };
@@ -108,14 +108,20 @@ function devName(mac) { const D = L.D(), d = D && D.byMac[mac]; return d ? d._c.
 function devIco(mac, s) { const D = L.D(), d = D && D.byMac[mac]; return d ? L.devIcon(d, s) : L.svgI('unknown', s); }
 function paint(force) {
   const body = $('mapBody'); if (!body || !$('v-map').classList.contains('on')) return;
-  const sig = [M.data ? obj(M.data.now).t + '/' + Object.keys(obj(M.data.days)).length : 0, M.when, M.dev, M.err, M.hist ? 1 : 0, M.herr, L.D() && L.D().has('geo') ? 1 : 0].join('|');
+  const sig = [M.data ? obj(M.data.now).t + '/' + Object.keys(obj(M.data.days)).length : 0, M.when, M.dev, M.err, M.hist ? 1 : 0, M.herr, L.D() && L.D().has('geo') ? 1 : 0, M.geoDl ? 1 : 0].join('|');
   if (!force && sig === M.sig) { fit(); return; }
   M.sig = sig;
   if (M.when === 'year' && M.cloud === false) M.when = 'month';
   $('mWhen').querySelector('span').textContent = WL[M.when];
   const pill = $('mDev'); pill.querySelector('.dic').innerHTML = M.dev ? devIco(M.dev, 16) : L.svgI('pc', 16); pill.querySelector('span:not(.dic)').textContent = M.dev ? devName(M.dev) : 'All devices';
   const LD = L.D();
-  if (LD && !LD.has('geo')) { body.innerHTML = `<div class="wait"><div class="xbig">The map isn't available</div><div class="sub">${esc(LD.why('geo'))}</div></div>`; return; }
+  if (LD && !LD.has('geo')) {
+    // the location table is a download the owner agrees to: offer it here, where it is missed
+    const dl = LD.cap('geo').why === 'geo_db_missing';
+    body.innerHTML = `<div class="wait"><div class="xbig">The map isn't available</div><div class="sub">${esc(dl ? 'The map needs a 5 MB location table that has not been downloaded yet. It is saved with the history and checked against its published checksum.' : LD.why('geo'))}</div>${dl
+      ? `<button class="btn pri" id="mGeoDl"${M.geoDl ? ' disabled' : ''}>${M.geoDl ? 'Downloading…' : 'Download map data'}</button>` : ''}</div>`;
+    return;
+  }
   if (!M.data) { body.innerHTML = M.err && M.err !== 'none' ? `<div class="wait"><div class="xbig">The map didn't load</div><div class="sub">${esc(M.err)} Trying again in a minute.</div></div>`
     : M.err === 'none' ? `<div class="wait"><div class="xbig">Nothing on the map yet</div><div class="sub">Countries and companies show up a few minutes after devices start using the internet.</div></div>` : `<div class="wait"><div class="sub">Loading…</div></div>`; return; }
   const P = pick(), T = P.tot;
@@ -197,9 +203,17 @@ function bindGlobe() {
   box.addEventListener('click', e => { const b = e.target.closest('[data-turn]'); if (b) turnTo(PINS[+b.dataset.turn].ll); });
 }
 document.addEventListener('click', e => {
+  if (e.target.closest && e.target.closest('#mGeoDl')) return geoDownload();
   const r = e.target.closest && e.target.closest('#mCtry > div'); if (!r) return;
   const ll = cen(r.dataset.cc); if (ll) { turnTo(ll); $('mGlobe').scrollIntoView({ behavior: matchMedia('(prefers-reduced-motion: reduce)').matches ? 'auto' : 'smooth', block: 'start' }); }
 });
+
+async function geoDownload() {
+  if (M.geoDl) return; M.geoDl = true; paint(true);
+  try { await window.LOOKOUT_CALL.call('x', 'geo_update', {}); toast('Map data downloaded. The map fills in as devices use the internet.'); }
+  catch (f) { const s = window.LOOKOUT_CALL.say(f); if (s) toast(s, 'bad'); }
+  M.geoDl = false; paint(true);
+}
 
 /* ---------- menus ---------- */
 L.menus.when = () => Object.entries(WL).map(([k, t]) => { const off = k === 'year' && M.cloud === false;

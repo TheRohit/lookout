@@ -53,8 +53,9 @@ T.test("adguard: filtering status -> rule count of enabled lists, newest update,
     { enabled = false, rules_count = 999, last_updated = "2026-12-05T06:00:00+05:30" },
     { enabled = true, rules_count = 20, last_updated = "2026-12-03T00:00:00Z" } },
     user_rules = { "@@||Shop.Example.com^", "||ads.com^", "@@||b.org", "# c" } })
-  T.same(f, { on = true, count = 120, updated = 1796344200, allow = { "shop.example.com", "b.org" } })
-  T.same(A.filtering(nil), { on = true, count = 0, allow = {} })
+  T.same(f, { on = true, count = 120, updated = 1796344200, allow = { "shop.example.com", "b.org" }, lists = {} })
+  T.same(A.filtering(nil), { on = true, count = 0, allow = {}, lists = {} })
+  T.same(A.filtering({ filters = { { enabled = true, name = "AdGuard DNS filter" }, { enabled = false, name = "Off" } } }).lists, { "AdGuard DNS filter" })
 end)
 
 ------------------------------------------------------------------ AdGuard Home (replay)
@@ -111,9 +112,29 @@ T.test("adblock_adguard: read-only status from AdGuard; actions refused", functi
     local p = B.new({ cfg = { lan_ip = "192.168.1.1" } })
     T.eq(p.read_only, true)
     T.same(p:status(), { on = true, count = 61534, updated = 1796344200, busy = false, allow = { "cdn.example-shop.com" },
-      managed = false, link = "http://192.168.1.1:3000" })
-    T.same({ p:set(true) }, { nil, "read_only" }); T.same({ p:update() }, { nil, "read_only" })
+      managed = false, link = "http://192.168.1.1:3000", engine = "adguard", lists = { "AdGuard DNS filter" } })
+    T.same({ p:set(true) }, { nil, "read_only" }); T.same({ p:update() }, { nil, "read_only" }); T.same({ p:allow("a.com") }, { nil, "read_only" })
   end)
+  -- the AdGuard Home lookout installed (adguard_managed): protection, refresh and allow rules through its API
+  local A = require "lookout.probes.adguard"
+  local sent, real_send, real_get = {}, A.send, A.get
+  A.send = function(_, m, path, body) sent[#sent + 1] = { m, path, body }; return "OK" end
+  A.get = function(_, path) if path == "/control/filtering/status" then return { user_rules = { "||ads.example^", "@@||old.example^" } } end end
+  local ok, err = pcall(function()
+    local p = B.new({ cfg = { adguard_managed = true } })
+    T.eq(p.read_only, false)
+    T.eq(p:set(false), true); T.same(sent[1], { "POST", "/control/protection", { enabled = false } })
+    T.eq(p:update(), true); T.same(sent[2], { "POST", "/control/filtering/refresh", { whitelist = false } })
+    T.eq(p:allow("New.Example"), true)
+    T.same(sent[3], { "POST", "/control/filtering/set_rules", { rules = { "||ads.example^", "@@||old.example^", "@@||new.example^" } } })
+    T.eq(p:allow("old.example", false), true)
+    T.same(sent[4][3], { rules = { "||ads.example^" } }, "allowed again: its rule goes, the others stay")
+    T.same({ p:allow("bad domain!") }, { nil, "domain" })
+    A.send = function() return nil, "auth" end
+    T.same({ p:set(true) }, { nil, "adguard_auth" })
+  end)
+  A.send, A.get = real_send, real_get
+  if not ok then error(err, 0) end
   replay(G .. "jio-pppoe", function() T.same({ B.detect({ cfg = {} }) }, { 0, "no_adguard" }) end)
 end)
 
@@ -383,13 +404,15 @@ T.test("geo: seek + page cache answers like a full scan; home country from the W
   local ip = string.format("%d.%d.%d.%d", math.floor(x[1] / 16777216), math.floor(x[1] / 65536) % 256, math.floor(x[1] / 256) % 256, x[1] % 256)
   T.eq((GEO.where(ip)), ccs[x[3] + 1])
   -- home: a CGNAT WAN address is skipped; config wins
-  local pub = secs[1][10]
-  local pip = string.format("%d.%d.%d.%d", math.floor(pub[1] / 16777216), math.floor(pub[1] / 65536) % 256, math.floor(pub[1] / 256) % 256, pub[1] % 256)
-  local want = ccs[pub[3] + 1]
-  local a = tonumber(pip:match("^(%d+)"))
-  if a ~= 10 and a ~= 127 and a ~= 100 and a ~= 172 and a ~= 192 and a ~= 169 then
-    T.eq(GEO.sethome({ ip4 = pip }), want); T.eq(L.home_cc, want)
+  -- (the first range that starts on a public address: 0/8, private, CGNAT and multicast never are)
+  local ISP = require "lookout.isp"
+  local pip, want
+  for _, r in ipairs(secs[1]) do
+    local s = string.format("%d.%d.%d.%d", math.floor(r[1] / 16777216), math.floor(r[1] / 65536) % 256, math.floor(r[1] / 256) % 256, r[1] % 256)
+    if ISP.public4(s) and ccs[r[3] + 1] ~= "--" then pip, want = s, ccs[r[3] + 1]; break end
   end
+  T.ok(pip, "a public range in the table")
+  T.eq(GEO.sethome({ ip4 = pip }), want); T.eq(L.home_cc, want)
   L.home_cc = nil
   T.eq(GEO.sethome({ ip4 = "100.64.1.2" }), nil, "CGNAT: unknown")
   L.cfg.home_cc = "NP"; T.eq(GEO.sethome({ ip4 = pip }), "NP"); L.cfg.home_cc = nil

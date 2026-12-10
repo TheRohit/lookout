@@ -26,6 +26,9 @@
 --       zone other than lan that no forwarding connects (none leaves it, none from a LAN-side
 --       zone leads to it) and that gets no DHCP from this router
 --     net_p:counters() -> { [ifname] = { rx_bytes, tx_bytes, rx_packets, tx_packets } }   /proc/net/dev
+--     net_p:hw_bytes(dev) -> { rx, tx } | nil   the switch port's own byte counters (ethtool -S),
+--                       only while hardware flow offloading is on: offloaded traffic never reaches
+--                       the kernel's counters (pppoe-wan saw 0 of a 250 MB download on an MT7986)
 --     net_p:ping(host) -> ms | nil   (net_proc.ping)
 --     topology() is cached for TTL seconds (lookoutd asks every cycle); read_topology() always reads
 --   pure (tests): build(dump, devstatus, fw_secs, dhcp_secs, sta_ifnames, now, serving) -> topology
@@ -410,6 +413,24 @@ function M.parse_netdev(text)
   return t
 end
 
+-- `ethtool -S` of a switch port: its hardware MIB byte counters (mt7530/mt7531: RxBytes TxBytes;
+-- qca8k: RxGoodByte TxByte; b53: RxOctets TxOctets). Names other drivers use for software counts
+-- (rx_bytes) are not read. nil when the port has none of them.
+M.HW_NAMES = { { "RxBytes", "TxBytes" }, { "RxGoodByte", "TxByte" }, { "RxOctets", "TxOctets" } }
+-- drivers whose rx_bytes/tx_bytes in `ethtool -S` are the MAC's own counters (a WAN straight on a
+-- MediaTek GMAC, e.g. eth1 on MT7981/MT7986 boards); elsewhere those names are the netdev's
+M.HW_DRIVERS = { mtk_soc_eth = { "rx_bytes", "tx_bytes" } }
+function M.parse_ethtool(text, driver)
+  local v = {}
+  for k, n in (text or ""):gmatch("\n%s*([%w_]+):%s*(%d+)") do v[k] = tonumber(n) end
+  local names = M.HW_NAMES
+  if driver and M.HW_DRIVERS[driver] then names = { M.HW_DRIVERS[driver] } end
+  for _, p in ipairs(names) do
+    if v[p[1]] and v[p[2]] then return { rx = v[p[1]], tx = v[p[2]] } end
+  end
+  return nil
+end
+
 ------------------------------------------------------------------ probe
 function M.detect()
   local d = sys.ubus("network.interface", "dump")
@@ -467,6 +488,28 @@ function M.new()
     local d = sys.readf("/proc/net/dev")
     if not d then return nil, "no /proc/net/dev" end
     return M.parse_netdev(d)
+  end
+  -- hardware flow offloading sends traffic past the netdev counters; the port's own counters
+  -- (ethtool -S) still see it. Settings re-read every 60 s; a port without readable counters is
+  -- not asked again for 10 minutes.
+  local hw = { on = false, at = -1e9, tool = false, bad = {}, driver = {} }
+  local function hw_settings(now)
+    if now - hw.at <= 60 then return end
+    hw.at = now
+    hw.on = sys.sh("uci -q get firewall.@defaults[0].flow_offloading_hw"):match("^%s*1") ~= nil
+    hw.tool = hw.on and (sys.exists("/usr/sbin/ethtool") or sys.exists("/sbin/ethtool")) or false
+  end
+  -- { offload = bool, ethtool = bool } for the doctor
+  function o:hw_status() hw_settings(sys.time()); return { offload = hw.on, ethtool = hw.tool } end
+  function o:hw_bytes(dev)
+    if type(dev) ~= "string" or not dev:match("^[%w%._%-]+$") then return nil end
+    local now = sys.time()
+    hw_settings(now)
+    if not (hw.on and hw.tool) or (hw.bad[dev] and now - hw.bad[dev] < 600) then return nil end
+    if hw.driver[dev] == nil then hw.driver[dev] = sys.sh("ethtool -i " .. dev .. " 2>/dev/null"):match("driver:%s*(%S+)") or false end
+    local r = M.parse_ethtool("\n" .. sys.sh("ethtool -S " .. dev .. " 2>/dev/null"), hw.driver[dev] or nil)
+    if not r then hw.bad[dev] = now; hw.driver[dev] = nil end
+    return r
   end
   -- round-trip time in ms (same as net_proc: busybox ping)
   function o:ping(host) return require("lookout.probes.net_proc").ping(host) end

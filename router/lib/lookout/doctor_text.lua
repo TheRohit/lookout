@@ -14,6 +14,8 @@ M.TEXT = {
   ["wan.counters"] = {
     ok = { summary = "Counting internet traffic on %s." },
     not_counted = { summary = "The internet interface %s has no traffic counters." },
+    offload_no_ethtool = { summary = "Hardware offloading is on, so most internet traffic passes the counters lookout reads and speeds show too low. The port's own counters need ethtool.",
+                           fix = { text = "Install it.", cmd = "%s" } },
     ap_mode = { summary = "No internet link to count here. lookout counts what passes through this access point." },
   },
   ["lan.segments"] = {
@@ -113,7 +115,7 @@ M.TEXT = {
   },
   ["geo.db"] = {
     ok = { summary = "Location table present (data map)." },
-    geo_db_missing = { summary = "No location table, so the data map is off.", fix = { text = "Download it from Settings (about 5 MB).", consent = "download_geo" } },
+    geo_db_missing = { summary = "No location table, so the data map is off.", fix = { text = "Download it from the Map page (about 5 MB), or run: lookout geo update", consent = "download_geo" } },
     ap_mode = { summary = "The data map is drawn from the connection table. Runs on the router that connects to the internet. Install lookout there to get it." },
   },
   ["sync.config"] = {

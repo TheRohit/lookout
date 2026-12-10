@@ -15,6 +15,8 @@ plus synthetic history, DNS stats, events and flows.
     --no-adblock     ad blocker not installed      --adguard   ad blocker read-only (AdGuard Home)
     --no-block       device blocking unavailable   --no-capture  packet capture unavailable
     --no-geo         geo database missing (Map)
+    --adguard-mine   the ad blocker is an AdGuard Home lookout installed (writable)
+    --no-adguard     no offer to switch to AdGuard Home (vendor firmware, no room)
     --remote[=state] Settings → Remote access (dev/mock_remote.py): bare --remote is both set up outside
                      lookout; states: fresh running ts-login ts-approval ts-serve ts-serve-failed ts-stopped
                      ts-routes cf-public cf-anyway cf-unreachable cf-connect missing lowmem offline static vendor
@@ -84,7 +86,7 @@ HERE = os.path.dirname(os.path.abspath(__file__))
 WWW = os.path.join(HERE, '..', 'router', 'www')
 KEY = 'devkey'
 FX = json.load(open(os.path.join(HERE, 'fixture.json')))
-SWITCHES = ['ubus', 'no-wifi', 'wired-only', 'no-dns', 'no-flows', 'no-flow-bytes', 'no-adblock', 'adguard', 'no-block', 'no-capture', 'no-geo', 'remote', 'sites', 'health', 'sync', 'empty', 'queue', 'ap', 'read-only-channels', 'unread-busy', 'no-discovery', 'same-id', 'vlans', 'roams']
+SWITCHES = ['ubus', 'no-wifi', 'wired-only', 'no-dns', 'no-flows', 'no-flow-bytes', 'no-adblock', 'adguard', 'adguard-mine', 'no-adguard', 'no-block', 'no-capture', 'no-geo', 'remote', 'sites', 'health', 'sync', 'empty', 'queue', 'ap', 'read-only-channels', 'unread-busy', 'no-discovery', 'same-id', 'vlans', 'roams']
 OPT = {'device': 'airtel'}
 def configure(argv):
     """Set the switches (a list like ['--device', 'generic', '--no-dns']); returns the port, if one was given."""
@@ -883,14 +885,20 @@ AB = {'on': False, 'since': 0, 'allow': ['spclient.wg.spotify.com']}
 ABTOP = [['googleads.g.doubleclick.net', 412], ['app-measurement.com', 298], ['graph.facebook.com', 0], ['ads.mopub.com', 141], ['analytics.tiktok.com', 96], ['securepubads.g.doubleclick.net', 77], ['data.mistat.xiaomi.com', 61]]
 def adstate():
     managed = OPT.get('adguard') is None
-    on = AB['on'] or not managed; busy = on and time.time() - AB['since'] < 4
+    mine = bool(OPT.get('adguard-mine'))
+    on = AB['on'] or not managed or mine; busy = on and time.time() - AB['since'] < 4 and not mine
     top = [x for x in ABTOP if x[1] and x[0] not in AB['allow']]
-    return {'on': on, 'managed': managed, 'busy': busy, 'count': 0 if busy or not on else 80608 - len(AB['allow']), 'updated': int(time.time() - 3 * 3600),
-            'blocked_today': 1873 if on and not busy else 0, 'top': top if on and not busy else [], 'allow': AB['allow'] if managed else [], 'msg': None,
-            'link': None if managed else 'http://192.168.1.1:3000'}
+    s = {'on': on, 'managed': managed, 'busy': busy, 'count': 0 if busy or not on else (284505 if mine else 80608) - len(AB['allow']), 'updated': int(time.time() - 3 * 3600),
+         'blocked_today': 1873 if on and not busy else 0, 'top': top if on and not busy else [], 'allow': AB['allow'] if managed else [], 'msg': None,
+         'link': 'http://192.168.1.1:3000' if mine or not managed else None}
+    if mine or not managed: s['engine'] = 'adguard'
+    if mine: s['lists'] = ['AdGuard DNS filter', 'StevenBlack Unified']
+    if not mine and managed and not OPT.get('no-adguard'):
+        s['adguard'] = {'can': True, 'download_bytes': 11706936, 'installed_bytes': 33761293, 'free_bytes': 106325606}
+    return s
 WRITES = ('rename', 'block', 'unblock', 'capture', 'adblock', 'adblock_update', 'adblock_allow', 'wifi_save', 'wifi_del',
           'features', 'sync_apply', 'sync_remove', 'sync_test', 'chan_set', 'peer_confirm', 'ap_add', 'ap_rename', 'ap_remove',
-          'ap_setup', 'ap_check', 'ap_unlink')
+          'ap_setup', 'ap_check', 'ap_unlink', 'geo_update', 'adguard_install', 'adguard_remove', 'adguard_login')
 def write(op, a):
     """(status, body) of a write whose arguments passed mock_spool.validate (actions.lua's answers)."""
     if op in ('wifi_save', 'wifi_del'): return 200, wifi(op, a)
@@ -900,6 +908,16 @@ def write(op, a):
     if op.startswith('sync_'): return mock_sync.route(op, a, FEATURES, len(FX['devices']))
     if op == 'features':   # Settings switches
         FEATURES.update(a['set']); return 200, {'ok': True, 'features': FEATURES}
+    if op == 'geo_update': OPT['no-geo'] = None; return 200, {'ok': True}
+    if op == 'adguard_install':
+        if OPT.get('no-adguard') or OPT.get('adguard'): return 400, {'error': 'adguard_flash'}
+        time.sleep(2); OPT['adguard-mine'] = True; AB['on'] = True; return 200, {'ok': True, 'user': 'lookout', 'link': 'http://192.168.1.1:3000'}
+    if op == 'adguard_remove':
+        if not OPT.get('adguard-mine'): return 400, {'error': 'adguard_not_managed'}
+        time.sleep(1); OPT['adguard-mine'] = None; AB['since'] = time.time(); return 200, {'ok': True}
+    if op == 'adguard_login':
+        if not OPT.get('adguard-mine'): return 400, {'error': 'adguard_not_managed'}
+        return 200, {'ok': True, 'user': 'lookout', 'pass': 'mock-password-not-real', 'link': 'http://192.168.1.1:3000'}
     if op.startswith('adblock') and OPT.get('adguard'): return 400, {'error': 'the ad blocker is managed by AdGuard Home'}
     if op == 'adblock': AB['on'] = a['on']; AB['since'] = time.time(); return 200, {'ok': True, 'on': AB['on']}
     if op == 'adblock_update': return 200, {'ok': True}

@@ -27,7 +27,7 @@ local M = {}
 
 M.WIZARD_VERSION = 1
 M.NULL = "@@null@@"
-M.INSTALL_ALLOW = { "tcpdump-mini", "iw", "ca-bundle", "block-mount" }
+M.INSTALL_ALLOW = { "tcpdump-mini", "iw", "ca-bundle", "block-mount", "ethtool" }
 local ALLOW = {}; for _, p in ipairs(M.INSTALL_ALLOW) do ALLOW[p] = true end
 -- the wizard's switches: only what changes what lookout does. Everything else on the dashboard is
 -- always on; a part that needs a package or a download is offered as that (installs, downloads).
@@ -53,7 +53,7 @@ M.LABEL = {
 -- which check decides each feature (plan 16.6; caps in the state document does the same)
 local GATE = { dns = "dns.source", per_device_domains = "dns.source", adblock = "adblock.engine" }
 -- the package a check's fix installs (only names on INSTALL_ALLOW)
-local FIXPKG = { ["capture.tool"] = "tcpdump-mini", ["wifi.stations"] = "iw", ["sys.runtime"] = "ca-bundle", ["storage.candidates"] = "block-mount" }
+local FIXPKG = { ["capture.tool"] = "tcpdump-mini", ["wifi.stations"] = "iw", ["sys.runtime"] = "ca-bundle", ["storage.candidates"] = "block-mount", ["wan.counters"] = "ethtool" }
 
 local function copy(t) if type(t) ~= "table" then return t end; local o = {}; for k, v in pairs(t) do o[k] = copy(v) end; return o end
 local function str(v, max, pat)
@@ -583,7 +583,8 @@ function STEP.password(ctx)
 end
 -- what each package puts on the router (25.12's apk packages moved tcpdump to /usr/bin)
 local PROVIDES = { ["tcpdump-mini"] = { "/usr/sbin/tcpdump", "/usr/bin/tcpdump" }, iw = { "/usr/sbin/iw", "/usr/bin/iw" },
-                   ["ca-bundle"] = { "/etc/ssl/certs/ca-certificates.crt" }, ["block-mount"] = { "/sbin/block", "/usr/sbin/block" } }
+                   ["ca-bundle"] = { "/etc/ssl/certs/ca-certificates.crt" }, ["block-mount"] = { "/sbin/block", "/usr/sbin/block" },
+                   ethtool = { "/usr/sbin/ethtool", "/sbin/ethtool" } }
 local function provided(pkg) for _, p in ipairs(PROVIDES[pkg] or {}) do if sys.exists(p) then return true end end end
 M.INSTALL_S, M.DOWNLOAD_S = 600, 300   -- a step that takes longer is stopped and fails
 function STEP.install(ctx, pkg)
@@ -601,13 +602,14 @@ function STEP.download_geo(ctx)
   if out:match("saved") or out:match("verified") or sys.exists(ctx.draft.storage.data_dir .. "/geo.bin") then return "ok", "Map data downloaded, checksum verified." end
   local why = (out:match("lookout: ([^\n]+)") or out:match("([^\n]+)\n*$") or "no answer"):sub(1, 160)
   -- the CLI's own advice (--sha256, --no-verify) is for a person at the shell, not for this page
-  if why:match("^no checksum") then return "failed", "The map data has no published checksum yet, so it was not downloaded. Try again later from Settings." end
+  if why:match("^no checksum") then return "failed", "The map data has no published checksum yet, so it was not downloaded. Try again later from the Map page." end
   return "failed", "The download did not finish: " .. why
 end
 function STEP.download_adblock(ctx)
   local d = ctx.draft.storage.data_dir
   sys.writef(d .. "/adblock.on", "1")
-  sys.exec("LOOKOUT_DATA='" .. d .. "' LOOKOUT_RUN='" .. ctx.run .. "' '" .. ctx.base .. "/adblock.sh' update </dev/null >/dev/null 2>&1 &")
+  local ab = ctx.cfg and ctx.cfg.adblock_hosts
+  sys.exec((ab and ("LOOKOUT_ABHOSTS='" .. ab .. "' ") or "") .. "LOOKOUT_DATA='" .. d .. "' LOOKOUT_RUN='" .. ctx.run .. "' '" .. ctx.base .. "/adblock.sh' update </dev/null >/dev/null 2>&1 &")
   return "ok", "Block list download started; the ad blocker turns on when it has finished."
 end
 function STEP.dns_restart(ctx, _, s)

@@ -3,8 +3,9 @@
 -- its API is left for later). Status from GET /control/status and /control/filtering/status.
 -- Probe interface (plan section 4):
 --   ab_p:status() -> { on, count, updated, busy = false, msg, allow = {}, managed = false, link }
---   ab_p:set() ab_p:update() ab_p:allow() -> nil, "read_only"
---   ab_p.read_only = true (api.lua answers 400 instead of acting)
+--   ab_p:set(on) ab_p:update() ab_p:allow(domain, yes): through AdGuard's API when lookout installed
+--     it (cfg.adguard_managed); otherwise nil, "read_only" and ab_p.read_only = true (api.lua
+--     answers 400 instead of acting)
 -- detect():
 --   90 the DNS probe is AdGuard (it answers the lookups, so it is the blocker)
 --   20 AdGuard Home answers but the DNS source is something else (it filters behind dnsmasq:
@@ -24,7 +25,8 @@ function M.detect(ctx)
   return 0, "no_adguard"
 end
 
-function M.new(ctx) return setmetatable({ cfg = ctx.cfg or {}, read_only = true }, P) end
+-- read-only unless lookout installed this AdGuard Home (cfg.adguard_managed)
+function M.new(ctx) local cfg = ctx.cfg or {}; return setmetatable({ cfg = cfg, read_only = cfg.adguard_managed ~= true }, P) end
 
 -- the address a browser on the LAN can open (127.0.0.1 means the router itself)
 function M.link(cfg)
@@ -37,15 +39,42 @@ end
 function P:status()
   local st, why = A.status(self.cfg)
   local link = M.link(self.cfg)
-  if not st then return { on = false, managed = false, allow = {}, busy = false, msg = "AdGuard Home is not answering (" .. tostring(why) .. ").", link = link } end
+  local mine = not self.read_only
+  if not st then return { on = false, managed = mine, engine = "adguard", allow = {}, busy = false, msg = "AdGuard Home is not answering (" .. tostring(why) .. ").", link = link } end
   local f = A.get(self.cfg, "/control/filtering/status")
   local s = A.filtering(f)
   return { on = st.protection_enabled ~= false and s.on, count = f and s.count or nil, updated = s.updated, busy = false,
-           msg = nil, allow = s.allow, managed = false, link = link }
+           msg = nil, allow = s.allow, managed = mine, engine = "adguard", lists = s.lists, link = link }
 end
 
-function P:set() return nil, "read_only" end
-function P:update() return nil, "read_only" end
-function P:allow() return nil, "read_only" end
+-- AdGuard Home lookout installed: protection on or off, the lists refreshed, a domain allowed
+function P:set(on)
+  if self.read_only then return nil, "read_only" end
+  A.reset()
+  local ok, why = A.send(self.cfg, "POST", "/control/protection", { enabled = on == true })
+  if not ok then return nil, "adguard_" .. tostring(why) end
+  return true
+end
+function P:update()
+  if self.read_only then return nil, "read_only" end
+  -- AdGuard refreshes in the request; lookout does not wait for the downloads
+  A.send(self.cfg, "POST", "/control/filtering/refresh", { whitelist = false }, 2)
+  return true
+end
+function P:allow(d, yes)
+  if self.read_only then return nil, "read_only" end
+  d = tostring(d or ""):lower():gsub("^%s+", ""):gsub("%s+$", "")
+  if #d > 253 or not d:match("^[a-z0-9][a-z0-9%.%-_]*$") then return nil, "domain" end
+  local f, why = A.get(self.cfg, "/control/filtering/status")
+  if not f then return nil, "adguard_" .. tostring(why) end
+  local rule, rules = "@@||" .. d .. "^", {}
+  for _, r in ipairs(type(f.user_rules) == "table" and f.user_rules or {}) do
+    if type(r) == "string" and r ~= rule and r ~= "@@||" .. d then rules[#rules + 1] = r end
+  end
+  if yes ~= false then rules[#rules + 1] = rule end
+  local ok, why2 = A.send(self.cfg, "POST", "/control/filtering/set_rules", { rules = rules })
+  if not ok then return nil, "adguard_" .. tostring(why2) end
+  return true
+end
 
 return M

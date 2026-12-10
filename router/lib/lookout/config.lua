@@ -40,6 +40,7 @@ local M = {}
 -- fallback. A profile with an empty match list is listed (docs/hardware.md) but never detected.
 M.PROFILES = { "airtel-aot5222zy", "jiorouter-ax6000-jidu6101", "openwrt-test-images" }
 
+M.HOSTS_DIR = "/tmp/hosts"
 M.DEFAULTS = {
   run_dir = "/tmp/lookout",
   tick_active = 2, tick_idle = 10, send_every = 3600,
@@ -384,6 +385,8 @@ local function sections_to_flat(secs)
       for _, k in ipairs({ "adguard_url", "adguard_user", "adguard_pass_file" }) do if o[k] and o[k] ~= "" then f[k] = o[k] end end
     elseif s.type == "adblock" then
       if o.engine and SOURCE.adblock[o.engine] then f.probe_adblock = SOURCE.adblock[o.engine] end
+      -- lookout installed this AdGuard Home (adguard_setup.lua): it may change its settings
+      if o.adguard_managed and o.adguard_managed ~= "" then f.adguard_managed = truthy(o.adguard_managed) end
     elseif s.type == "flows" then
       if o.source and SOURCE.flows[o.source] then f.probe_flows = SOURCE.flows[o.source] end
     elseif s.type == "storage" then
@@ -544,6 +547,11 @@ function M.load(o)
   for k, v in pairs(M.DEFAULTS) do set(k, v, "default") end
   set("data_dir", cfg.base .. "/data", "default")
   cfg.run_dir = cfg.run_dir:gsub("/+$", ""); cfg.data_dir = cfg.data_dir:gsub("/+$", "")
+  -- the ad block list dnsmasq reads. Stock OpenWrt's dnsmasq reads every file in /tmp/hosts (its
+  -- init script creates the directory and mounts it into its jail, odhcpd writes there too), so a
+  -- list there is seen from boot on with no change to dnsmasq's config. Vendor firmware: run_dir.
+  set("adblock_hosts", (#cfg.vendor == 0 and sys.exists("/etc/init.d/dnsmasq")) and M.HOSTS_DIR .. "/lookout-adblock.hosts"
+                       or cfg.run_dir .. "/adblock.hosts", "default")
   cfg.tick_active, cfg.tick_idle = tonumber(cfg.tick_active) or 2, tonumber(cfg.tick_idle) or 10
   set("lan4", M.lan_pattern(cfg.lan_ip, cfg.lan_mask), "auto")
   return cfg
