@@ -3,26 +3,12 @@
 All notable changes to lookout. Versions follow `packaging/VERSION`; the packages are
 `<version>-r<release>`.
 
-## 0.9.7: bridge mode, and access points with a page of their own
+## 1.0.0: access points with a page of their own
 
-### Bridge mode
-
-lookout on a modem in bridge mode, which passes the internet line through to another router.
-
-- A modem that passes the internet line through to another router is recognised by itself:
-  it has no default route, and the line's own port (on the Airtel modem, the fibre VLAN) is a
-  port of its LAN bridge. It runs as an access point that knows it is a modem.
-- Its internet traffic is counted on that port, so Home shows the whole home's download and
-  upload speed and the data used today, under "Bridge mode". Topology and a device's path
-  start at the internet provider; the router behind the modem is one of its cabled devices.
-- With no way out of its own it pings nothing beyond the LAN: Insights says uptime, evening
-  ping and drops are measured on the router behind it, and keeps power cuts, restarts, busy
-  hours, active time and data used. A bridge that does have a default route (a gateway set
-  on it) pings as an access point does.
-- Health says "Bridge mode" for the internet checks instead of failing them. Settings, Logs,
-  Insights and device pages call the box the modem. A change into or out of bridge mode that
-  holds for 10 minutes restarts the collector, as for an access point; history is kept. A
-  modem that started before its line joined the bridge starts over once, without the wait.
+Access points get a page of their own. One can run lookout itself and share its devices,
+wired ports and exact join and leave times with the main router; one that only lists its
+devices now also says the moment a device joins or leaves, and gives speeds. Their devices
+count wherever the router's own do.
 
 ### lookout on the access point
 
@@ -189,8 +175,21 @@ Devices on an access point now count wherever the router's own Wi-Fi devices do.
   holds it still for at most 15 seconds.
 - An access point whose sign-in worked once still reads as "sign-in gone" after this router
   restarts, not as never set up.
-- Pairing needs lookout 0.9.7 on the access point.
+- Pairing needs lookout 1.0.0 on the access point.
 - Empty states sit centred in their card on every page.
+
+### Remote access
+
+- Setting up Tailscale or Cloudflare Tunnel refreshes the router's package list before it
+  installs. An old list named a version the mirror no longer had, and the install failed with
+  "Couldn't install".
+- A Cloudflare Tunnel set up by lookout makes the dashboard listen on 127.0.0.1 as well, so a
+  public hostname that points at `http://localhost:8080` reaches it. Remove takes that out again,
+  unless Tailscale still uses it, and removing Tailscale leaves it while the tunnel needs it.
+- Adding a listener for remote access keeps the dashboard on the LAN when no listen address was
+  set before.
+- After a first install that failed, the card says "Not installed" with Try again, instead of
+  "Removed" and a note about firmware upgrades.
 
 ### Development
 
@@ -203,6 +202,25 @@ Devices on an access point now count wherever the router's own Wi-Fi devices do.
   access point; `--feeder`, `--live` and `--ap-slow` show lookout on an access point, joins and
   leaves as they happen, and a slow first answer. `nodes[].macs` in the state document.
   `tests/lib/fake-ap-http.lua` closes idle streams as an access point does (`idle_s`, `abrupt`).
+
+## 0.9.7: bridge mode
+
+lookout on a modem in bridge mode, which passes the internet line through to another router.
+
+- A modem that passes the internet line through to another router is recognised by itself:
+  it has no default route, and the line's own port (on the Airtel modem, the fibre VLAN) is a
+  port of its LAN bridge. It runs as an access point that knows it is a modem.
+- Its internet traffic is counted on that port, so Home shows the whole home's download and
+  upload speed and the data used today, under "Bridge mode". Topology and a device's path
+  start at the internet provider; the router behind the modem is one of its cabled devices.
+- With no way out of its own it pings nothing beyond the LAN: Insights says uptime, evening
+  ping and drops are measured on the router behind it, and keeps power cuts, restarts, busy
+  hours, active time and data used. A bridge that does have a default route (a gateway set
+  on it) pings as an access point does.
+- Health says "Bridge mode" for the internet checks instead of failing them. Settings, Logs,
+  Insights and device pages call the box the modem. A change into or out of bridge mode that
+  holds for 10 minutes restarts the collector, as for an access point; history is kept. A
+  modem that started before its line joined the bridge starts over once, without the wait.
 
 ## 0.9.6: access-point mode
 
