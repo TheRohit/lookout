@@ -1721,7 +1721,7 @@ An access point's devices count wherever this router's own do. What changed, by 
   DHCP request); a leave names the box ("Disconnected from Wi-Fi on Upstairs."); `P.dev[mac].n`
   keeps the box it was last on, and `normalize` lists it on the network after a restart until that
   box answers again (it was shown offline).
-- **`FEEDER_MIN` 0.9.7**: a 0.9.6 lookout cannot send `macs` or wired ports.
+- **`FEEDER_MIN` 1.0.0**: a 0.9.7 lookout cannot send `macs` or wired ports.
 - **Dashboard.** `model.js`: `device().node` (Wi-Fi or a feeder's cable), `nodesOf().macs`,
   `yourAps(D)`/`yourAp` (own BSSIDs and MACs, plus the first four bytes for a box's other radios),
   `apOui`/`apLooks` (a nameless TP-Link box on a cable is suggested on the Access points page once
