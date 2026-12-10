@@ -674,6 +674,40 @@ local function remote_tick()
   if not ok then warn("remote: ", err) end
 end
 
+-- Is a newer lookout out (update.lua): `lookout update check` in the background, 10 to 20 min
+-- after start, then every 6 hours (an hour after a failure), while features.update_check is not '0'.
+-- At start, the notes of a release this install now runs move to "what changed" (update.adopt).
+-- Not in one-shot or replay mode.
+local UPD = { at = 0 }
+local function update_start()
+  if sys.replay or ONESHOT then return end
+  local U = require "lookout.update"
+  local v = readf(BASE .. "/VERSION")
+  local doc, changed = U.adopt(loadjson(RUN .. "/update.json", nil), v and v:gsub("%s+$", "") or "dev")
+  if changed then writef(RUN .. "/update.json", json.stringify(doc)) end
+  -- an "Update now" whose runner is gone (killed, or the router rebooted) is finished as stopped
+  pcall(function()
+    local UI = require "lookout.update_install"
+    UI.finalize(require("lookout.remote.common").env({ sys = sys, cfg = cfg, base = BASE, run = RUN }))
+  end)
+end
+local function update_tick(t)
+  if sys.replay or ONESHOT or t - UPD.at < 60 then return end
+  UPD.at = t
+  local U, wall = require "lookout.update", sys.time()
+  if not U.ver(readf(BASE .. "/VERSION")) or wall < U.SANE then return end   -- a development copy; no NTP time yet
+  -- the first check: 10 to 20 min after the clock is set (routers that come back together after
+  -- a power cut don't all ask at once)
+  if not UPD.first then UPD.first = wall + U.first_delay(wall + sys.getpid()) end
+  -- at most one start an hour, whatever update.json says (a check that could not write it)
+  if UPD.started and wall - UPD.started < U.RETRY and wall >= UPD.started then return end
+  if not U.due(loadjson(RUN .. "/update.json", nil), wall, UPD.first) then return end
+  local ok, f = pcall(CONFIG.read_features, BASE)
+  if ok and f.update_check == false then return end
+  UPD.started = wall
+  sys.exec(SCRIPTENV .. "LOOKOUT_BASE='" .. BASE .. "' lua '" .. BASE .. "/cli.lua' update check </dev/null >/dev/null 2>&1 &")
+end
+
 -- reload names/blocks and the Settings switches (api.lua op=features) when the API touches them
 local function reload()
   -- `lookout geo update` installed a new location database
@@ -721,6 +755,7 @@ do local ok, err = pcall(RB.check); if not ok then warn("reboot log: ", err) end
 do local ok, err = pcall(G.geoinit); if not ok then warn("geo: ", err) end; local w = NP:topology().wan; pcall(G.sethome, w); pcall(isp_auto, w); L.wan_phys = type(w) == "table" and w.phys_ifname or nil end
 do local ok, err = pcall(GP.hintsinit); if ok then ok, err = pcall(GP.prload) end; if not ok then warn("geohints: ", err) end end
 do local ok, err = pcall(I.boot); if not ok then warn("insights boot: ", err) end end
+do local ok, err = pcall(update_start); if not ok then warn("update: ", err) end end
 
 -- the command spool (spool.lua, plan 10): every feature's root actions (commands.lua: the
 -- dashboard's, cloud sync's, the setup wizard's steps, remote access's), queued by api.lua when it
@@ -756,6 +791,7 @@ while true do
     SETUPD.restart_asked(SPATHS)
   end
   remote_tick()
+  do local ok2, err2 = pcall(update_tick, now()); if not ok2 then warn("update: ", err2) end end
   reload()
   if not sys.replay then
     ok, err = pcall(SETUPD.due, SPATHS, L.probes, sys.time()); if not ok then warn("scheduled: ", err) end

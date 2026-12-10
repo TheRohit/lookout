@@ -526,5 +526,47 @@ ins.merge = (X, h) => {
   return Object.assign({}, X, { days, out });
 };
 
-(typeof window !== 'undefined' ? window : globalThis).LOOKOUT_MODEL = { load, upgrade, WHY, ins, peerHome, peerText, peerKeep, peerAction, peerToast, apCheck, apState, apFeed, apPick, apFix, roamRuns };
+/* ---------- updates: api/x?op=update (lib/lookout/update.lua view()) and this browser's choices ----------
+   update(raw, ui) -> { status: ok|error|never|dev, current, latest, newer, auto, notes, more, command, link,
+     checked, tried, missing (notes that could not be loaded), badge (show the header's "Update available":
+     newer and not skipped here), updated ({ from, notes } once after this install moved past the version
+     this browser last saw; null otherwise), seen (what this browser should remember now: the installed
+     version, or null to leave it), install: { can (show "Update now"), why, job (the running or last
+     "Update now": { done, ok, from, to, steps, error, reason, rolledBack, tail } or null) } }
+   ui: { updSkip, updSeen } from lookout_ui. Release notes are remote text: only strings pass, capped here
+   again (the router caps them too), and the page escapes every one. */
+const VER = /^\d+\.\d+\.\d+$/;
+const vcmp = (a, b) => { const x = a.split('.').map(Number), y = b.split('.').map(Number); for (let i = 0; i < 3; i++) if (x[i] !== y[i]) return x[i] < y[i] ? -1 : 1; return 0; };
+const txt = (s, n = 400) => typeof s === 'string' && s.trim() ? s.trim().slice(0, n) : null;
+const rel = r => { r = obj(r); if (!VER.test(r.version || '')) return null;
+  const sections = arr(r.sections).slice(0, 12).map(s => { s = obj(s); return { h: txt(s.h, 80), p: txt(s.p), items: arr(s.items).map(i => txt(i)).filter(Boolean).slice(0, 12) }; })
+    .filter(s => s.items.length || s.p);
+  return { version: r.version, title: txt(r.title, 120), intro: txt(r.intro), sections, more: num(r.more) && r.more > 0 ? Math.floor(r.more) : 0 }; };
+const rels = l => arr(l).map(rel).filter(Boolean).slice(0, 6);
+const STEP = ['pending', 'running', 'ok', 'failed', 'skipped'];
+function ujob(j) {
+  j = obj(j); if (!VER.test(j.to || '') || !VER.test(j.from || '')) return null;
+  return { id: txt(j.id, 64), done: !!j.done, ok: j.ok === true, from: j.from, to: j.to, error: txt(j.error, 40), reason: txt(j.reason, 300),
+    rolledBack: j.rolled_back === true, t1: num(j.t1) ? j.t1 : null,
+    steps: arr(j.steps).slice(0, 8).map(s => { s = obj(s); return { id: txt(s.id, 20), text: txt(s.text, 80) || '', status: STEP.includes(s.status) ? s.status : 'pending', detail: txt(s.detail, 200), tech: txt(s.tech, 300) }; }),
+    tail: arr(j.tail).map(x => txt(x, 200)).filter(Boolean).slice(-15) };
+}
+function update(raw, ui) {
+  const d = obj(raw), u = obj(ui), current = VER.test(d.current || '') ? d.current : 'dev';
+  const status = current === 'dev' ? 'dev' : ['ok', 'error', 'never'].includes(d.status) ? d.status : 'never';
+  const latest = VER.test(d.latest || '') ? d.latest : null, newer = !!(d.newer && latest && current !== 'dev' && vcmp(latest, current) > 0);
+  const notes = newer ? rels(d.notes).filter(r => vcmp(r.version, current) > 0) : [];
+  const link = typeof d.link === 'string' && /^https:\/\/github\.com\/TheRohit\/lookout\/releases(\/tag\/v\d+\.\d+\.\d+)?$/.test(d.link) ? d.link : 'https://github.com/TheRohit/lookout/releases';
+  const seenOk = VER.test(u.updSeen || ''), moved = current !== 'dev' && seenOk && vcmp(current, u.updSeen) > 0;
+  const was = obj(d.was);
+  return { status, current, latest, newer, auto: d.auto !== false, notes, more: newer && num(d.more) && d.more > 0 ? Math.floor(d.more) : 0,
+    command: typeof d.command === 'string' && d.command.length < 200 ? d.command : 'wget -qO- https://lookout.rohitm.dev/install.sh | sh', link,
+    checked: num(d.checked) ? d.checked : null, tried: num(d.tried) ? d.tried : null, missing: newer && !notes.length,
+    badge: newer && u.updSkip !== latest,
+    updated: moved ? { from: u.updSeen, notes: rels(was.notes).filter(r => vcmp(r.version, current) <= 0 && vcmp(r.version, u.updSeen) > 0) } : null,
+    seen: current !== 'dev' && (!seenOk || vcmp(current, u.updSeen) < 0) ? current : null,
+    install: { can: !!(obj(d.install).can && newer), why: txt(obj(d.install).why, 20), job: ujob(obj(d.install).job) } };
+}
+
+(typeof window !== 'undefined' ? window : globalThis).LOOKOUT_MODEL = { load, upgrade, WHY, ins, peerHome, peerText, peerKeep, peerAction, peerToast, apCheck, apState, apFeed, apPick, apFix, roamRuns, update };
 })();

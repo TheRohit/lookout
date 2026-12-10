@@ -44,7 +44,7 @@ body:
     attributes:
       label: lookout version
       description: "`lookout version`"
-      placeholder: 0.9.8-r1
+      placeholder: 0.9.9-r1
     validations:
       required: true
   - type: dropdown

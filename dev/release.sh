@@ -14,7 +14,7 @@
 # Output: dist/release/<version>/{lookout-*.apk, lookout_*.ipk, luci-app-lookout*,
 # lookout-<version>-generic.tgz, lookout-<version>-airtel-aot5222zy.tgz, install.sh (a copy of
 # the one-command installer at the repository root), geo.bin + geo.bin.sha256 (router/geo.bin,
-# required unless --quick), SHA256SUMS, NOTES.md}. .github/workflows/release.yml runs it and publishes the result.
+# required unless --quick), SHA256SUMS, NOTES.md, CHANGELOG.md}. .github/workflows/release.yml runs it and publishes the result.
 set -eu
 cd "$(dirname "$0")/.."
 QUICK=0; PREBUILT=0; SMOKE=1
@@ -80,6 +80,10 @@ else
   say "  note  router/geo.bin is missing: no geo.bin in this release, and the bundles go without it"
 fi
 awk -v v="$V" '$0 ~ "^## " v {on=1; next} on && /^## /{exit} on' CHANGELOG.md > "$OUT/NOTES.md"
+# the whole changelog, for the dashboard's "Update available" (lib/lookout/update.lua reads the
+# releases between the installed one and this one); not in SHA256SUMS: nothing installs it
+cp CHANGELOG.md "$OUT/CHANGELOG.md" && awk -v v="$V" '$0 == "## " v || index($0, "## " v ":") == 1 {f = 1} END {exit !f}' "$OUT/CHANGELOG.md" \
+  || bad "CHANGELOG.md has no section for $V"
 ( cd "$OUT" && sha256sum -- *.apk *.ipk *.tgz install.sh > SHA256SUMS 2>/dev/null || shasum -a 256 -- *.apk *.ipk *.tgz install.sh > SHA256SUMS )
 if [ $SMOKE = 1 ]; then
   say "== the one-command installer (dev/openwrt-test/smoke-get.sh)"

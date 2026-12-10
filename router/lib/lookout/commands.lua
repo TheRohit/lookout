@@ -43,7 +43,7 @@ local A, SY, SU, R, WE = "lookout.actions", "lookout.sync.admin", "lookout.setup
 M.FEATURES = { A, SY, SU, R, WE }
 M.LIST = {
   -- the dashboard (actions.lua): block, unblock, kick, capture, ad block, rename, Wi-Fi rooms, switches
-  block = A, unblock = A, kick = A, rename = A, capture = A, adblock = A, adblock_update = A, adblock_allow = A, geo_update = A, adguard_install = A, adguard_drop_list = A, adguard_remove = A, adguard_login = A,
+  block = A, unblock = A, kick = A, rename = A, capture = A, adblock = A, adblock_update = A, adblock_allow = A, geo_update = A, update_check = A, update_install = A, adguard_install = A, adguard_drop_list = A, adguard_remove = A, adguard_login = A,
   wifi_save = A, wifi_del = A, reload = A, features = A, peer_confirm = A, ap_add = A, ap_rename = A, ap_remove = A,
   ap_setup = A, ap_check = A, ap_unlink = A,
   -- Settings → Cloud sync (sync/admin.lua)

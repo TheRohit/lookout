@@ -268,19 +268,19 @@
    Copy beside it, what Check heard back) */
 [data-redesign] #sAps .rows .apsl{color:var(--blue); font-size:var(--fs-cap, 12px); line-height:16px; min-height:28px; width:max-content; max-width:100%; text-align:left}
 @media (max-width:760px){ [data-redesign] #sAps .rows .apsl{min-height:36px} }
-[data-redesign] #apsDlg{width:min(560px,calc(100vw - 32px)); --ok:var(--green); --slow:var(--yellow); --drop:var(--red); --off:#A1A1AA}
-:root[data-redesign][data-theme="dark"] #apsDlg{--off:#525252}
-[data-redesign] #apsDlg .apcmd{display:grid; grid-template-columns:minmax(0,1fr) auto; gap:8px; align-items:start}
-[data-redesign] #apsDlg pre{margin:0; padding:8px 12px; border-radius:8px; background:var(--soft); box-shadow:inset 0 0 0 1px var(--line); font:12px/18px var(--mono, ui-monospace, SFMono-Regular, Menlo, monospace); color:var(--t1); white-space:pre-wrap; overflow-wrap:anywhere; max-height:240px; overflow:auto; user-select:all}
-[data-redesign] #apsDlg pre.wait{color:var(--t2); font:inherit; line-height:18px; user-select:none}
-[data-redesign] #apsDlg .apcmd .btn{height:32px; min-width:0}
-[data-redesign] #apsDlg .apsres{color:var(--t1); line-height:18px}
-[data-redesign] #apsDlg .si{width:14px; height:14px; display:block; flex:none}
-[data-redesign] #apsDlg .sr{position:absolute; width:1px; height:1px; overflow:hidden; clip-path:inset(50%); white-space:nowrap}
-[data-redesign] #apsDlg .itx{display:flex; align-items:flex-start} [data-redesign] #apsDlg .itx > .gl{display:inline-flex; flex:none; margin:2px 6px 0 0} [data-redesign] #apsDlg .itx > span{min-width:0}
-[data-redesign] #apsDlg .dlgb{flex-wrap:wrap; align-items:center}
-[data-redesign] #apsDlg .dlgb .grow{flex:1}
-[data-redesign] #apsDlg .dlgb .btn{min-width:0}
+[data-redesign] :is(#apsDlg,#updDlg){width:min(560px,calc(100vw - 32px)); --ok:var(--green); --slow:var(--yellow); --drop:var(--red); --off:#A1A1AA}
+:root[data-redesign][data-theme="dark"] :is(#apsDlg,#updDlg){--off:#525252}
+[data-redesign] :is(#apsDlg,#updDlg) .apcmd{display:grid; grid-template-columns:minmax(0,1fr) auto; gap:8px; align-items:start}
+[data-redesign] :is(#apsDlg,#updDlg) pre{margin:0; padding:8px 12px; border-radius:8px; background:var(--soft); box-shadow:inset 0 0 0 1px var(--line); font:12px/18px var(--mono, ui-monospace, SFMono-Regular, Menlo, monospace); color:var(--t1); white-space:pre-wrap; overflow-wrap:anywhere; max-height:240px; overflow:auto; user-select:all}
+[data-redesign] :is(#apsDlg,#updDlg) pre.wait{color:var(--t2); font:inherit; line-height:18px; user-select:none}
+[data-redesign] :is(#apsDlg,#updDlg) .apcmd .btn{height:32px; min-width:0}
+[data-redesign] :is(#apsDlg,#updDlg) .apsres{color:var(--t1); line-height:18px}
+[data-redesign] :is(#apsDlg,#updDlg) .si{width:14px; height:14px; display:block; flex:none}
+[data-redesign] :is(#apsDlg,#updDlg) .sr{position:absolute; width:1px; height:1px; overflow:hidden; clip-path:inset(50%); white-space:nowrap}
+[data-redesign] :is(#apsDlg,#updDlg) .itx{display:flex; align-items:flex-start} [data-redesign] :is(#apsDlg,#updDlg) .itx > .gl{display:inline-flex; flex:none; margin:2px 6px 0 0} [data-redesign] :is(#apsDlg,#updDlg) .itx > span{min-width:0}
+[data-redesign] :is(#apsDlg,#updDlg) .dlgb{flex-wrap:wrap; align-items:center}
+[data-redesign] :is(#apsDlg,#updDlg) .dlgb .grow{flex:1}
+[data-redesign] :is(#apsDlg,#updDlg) .dlgb .btn{min-width:0}
 /* Wi-Fi: the access points that share their devices, each one's radios with the devices on each */
 [data-redesign] #v-radios .a-aps{grid-column:1 / -1}
 [data-redesign] #v-radios .apgrid{display:grid; grid-template-columns:repeat(auto-fill,minmax(min(300px,100%),1fr)); gap:var(--s5) var(--s6, 32px)}
@@ -336,6 +336,56 @@
 [data-redesign] #v-radios .rmdev:hover b{color:var(--blue)}
 [data-redesign] #v-radios .rmnone{margin:0}
 [data-redesign] #v-logs .kd.roam i{background:var(--off)}
+/* Updates (update.js): the header's "Update available", shown only while a newer version is out and
+   not skipped in this browser; its release notes; Settings › Updates uses the shared rows */
+[data-redesign] .updbtn{display:inline-flex; align-items:center; gap:6px; height:32px; padding:0 12px 0 10px; border:0; border-radius:8px; background:var(--blue-soft); color:var(--blue); font:inherit; font-size:13px; font-weight:500; line-height:18px; cursor:pointer; flex:none; white-space:nowrap}
+[data-redesign] .updbtn[hidden]{display:none}
+[data-redesign] .updbtn svg{width:16px; height:16px; fill:none; stroke:currentColor; stroke-width:1.8; stroke-linecap:round; stroke-linejoin:round; flex:none}
+[data-redesign] .updbtn:hover{background:var(--blue-fill)}
+[data-redesign] .updbtn:focus-visible{outline:2px solid var(--blue); outline-offset:2px}
+@media (max-width:600px){ [data-redesign] .updbtn{width:38px; height:38px; padding:0; justify-content:center; border-radius:50%} [data-redesign] .updbtn span{display:none} [data-redesign] .updbtn svg{width:18px; height:18px} }
+[data-redesign] #updDlg .updn{display:grid; gap:16px; align-content:start; max-height:min(28rem,calc(100dvh - 20rem)); min-height:6rem; overflow:auto; padding:12px 14px; border-radius:8px; box-shadow:inset 0 0 0 1px var(--line); overscroll-behavior:contain}
+[data-redesign] #updDlg .updn:focus-visible{outline:2px solid var(--blue); outline-offset:2px}
+[data-redesign] #updDlg .updr{display:grid; gap:6px}
+[data-redesign] #updDlg .updr h3{margin:0; font-size:14px; font-weight:600; line-height:20px; color:var(--t1)}
+[data-redesign] #updDlg .updr h3 .muted{font-weight:400}
+[data-redesign] #updDlg .updr h4{margin:4px 0 0; font-size:13px; font-weight:600; line-height:18px; color:var(--t1)}
+[data-redesign] #updDlg .updn p,[data-redesign] #updDlg .updr li{font-size:13px; line-height:19px; color:var(--t2)}
+[data-redesign] #updDlg .updr ul{margin:0; padding-left:18px; display:grid; gap:4px}
+[data-redesign] #updDlg .updn a{color:var(--blue)}
+[data-redesign] #updDlg code{font:12px/1 var(--mono, ui-monospace, SFMono-Regular, Menlo, monospace); padding:1px 4px; border-radius:4px; background:var(--soft); overflow-wrap:anywhere}
+[data-redesign] #updDlg .updhow{display:grid; gap:8px}
+[data-redesign] #updDlg .updhow > summary{cursor:pointer; color:var(--t2); font-size:13px; font-weight:500; line-height:20px; list-style:none; display:inline-flex; align-items:center; gap:8px; border-radius:4px; width:max-content}
+[data-redesign] #updDlg .updhow > summary::-webkit-details-marker{display:none}
+[data-redesign] #updDlg .updhow > summary::before{content:""; width:6px; height:6px; border-right:1.5px solid currentColor; border-bottom:1.5px solid currentColor; transform:rotate(-45deg); transition:transform .15s}
+[data-redesign] #updDlg .updhow[open] > summary::before{transform:rotate(45deg)}
+[data-redesign] #updDlg .updhow > summary:focus-visible{outline:2px solid var(--blue); outline-offset:2px}
+[data-redesign] #updDlg .updhow.solo > summary{display:none}
+[data-redesign] #updDlg .updrun{display:grid; gap:12px}
+[data-redesign] #updDlg .updrun[hidden],[data-redesign] #updDlg #updAsk[hidden],[data-redesign] #updDlg .updn[hidden]{display:none}
+[data-redesign] #updDlg .rsteps{list-style:none; margin:0; padding:0; display:grid; gap:10px}
+[data-redesign] #updDlg .rsteps li{display:grid; grid-template-columns:16px minmax(0,1fr); gap:10px; align-items:start; font-size:13px; line-height:19px}
+[data-redesign] #updDlg .rsteps li > .si,[data-redesign] #updDlg .rsteps li > .spin,[data-redesign] #updDlg .rsteps li > .dot{margin-top:2px}
+[data-redesign] #updDlg .rsteps b{font-weight:500; display:block; color:var(--t1)}
+[data-redesign] #updDlg .rsteps small{display:block; color:var(--t2); font-size:12px; line-height:17px; margin-top:4px}
+[data-redesign] #updDlg .rsteps li:is(.s-pending,.s-skipped) b{color:var(--t3); font-weight:400}
+[data-redesign] #updDlg .spin{width:16px; height:16px; border-radius:50%; border:2px solid var(--line); border-top-color:var(--blue); animation:nvspin .9s linear infinite; display:block; box-sizing:border-box}
+[data-redesign] #updDlg .dot{width:16px; height:16px; display:grid; place-items:center}
+[data-redesign] #updDlg .dot::after{content:""; width:6px; height:6px; border-radius:50%; background:var(--off)}
+@media (prefers-reduced-motion:reduce){ [data-redesign] #updDlg .spin{animation-duration:3s} }
+[data-redesign] #updDlg .updrun .note{margin:0; font-size:13px; line-height:19px; color:var(--t2)}
+[data-redesign] #updDlg .updrun .rtech > summary{cursor:pointer; color:var(--t2); font-size:12px; font-weight:500; line-height:18px}
+[data-redesign] #updDlg .updrun .rtech[open] > summary{margin-bottom:8px}
+[data-redesign] #updDlg .updrun .mono{font:12px/17px var(--mono, ui-monospace, monospace); color:var(--t2); overflow-wrap:anywhere; max-height:12rem; overflow:auto}
+[data-redesign] #updDlg .updrun .mono > div + div{margin-top:4px}
+[data-redesign] #updDlg .updhow[hidden],[data-redesign] #updDlg .btn[hidden]{display:none}
+[data-redesign] #updDlg pre{overflow-wrap:normal; word-break:normal}   /* break the command at its spaces, never inside the address */
+@media (max-width:600px){ [data-redesign] #updDlg .apcmd{grid-template-columns:minmax(0,1fr)} [data-redesign] #updDlg .apcmd .btn{justify-self:end; height:36px} }
+/* the dialog never runs off the screen: the notes take what the rest leaves (phones place dialogs 14vh down) */
+[data-redesign] #updDlg .dlgc{display:flex; flex-direction:column; max-height:calc(100dvh - 32px); overflow:hidden}
+[data-redesign] #updDlg .dlgc > *{flex:none}
+[data-redesign] #updDlg .dlgc > .updn{flex:0 1 auto; max-height:28rem; min-height:4.5rem}
+@media (max-width:600px){ [data-redesign] #updDlg{margin-top:16px} }
 
 /* the confirm dialog's list of what a choice changes (ask({ list })) */
 [data-redesign] .dlgl{display:grid; grid-template-columns:auto 1fr; gap:8px 16px; margin:0; font-size:13px; line-height:1.4}

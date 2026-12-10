@@ -19,7 +19,7 @@ echo "$V" | grep -Eq '^[0-9]+\.[0-9]+\.[0-9]+$' || { echo "publish-r2: version m
 
 # put FILE KEY: upload, with a type a browser shows for the text files
 put() {
-  case "$2" in *.sh|*SHA256SUMS|*VERSION|*.sha256) type=text/plain ;; *.html) type=text/html ;; *) type=application/octet-stream ;; esac
+  case "$2" in *.sh|*SHA256SUMS|*VERSION|*.sha256) type=text/plain ;; *.md) type='text/plain; charset=utf-8' ;; *.html) type=text/html ;; *) type=application/octet-stream ;; esac
   cf r2 buckets objects upload "$2" --bucket-name "$BUCKET" --content-type "$type" --file "$1" >/dev/null
   echo "  $2"
 }
@@ -36,11 +36,13 @@ served() {
 tmp=$(mktemp -d); trap 'rm -rf "$tmp"' EXIT
 
 echo "== $SITE/v$V/ (bucket $BUCKET)"
-for f in "$DIR"/*.apk "$DIR"/*.ipk "$DIR"/*.tgz "$DIR"/install.sh "$DIR"/geo.bin "$DIR"/geo.bin.sha256 "$DIR"/SHA256SUMS; do
+for f in "$DIR"/*.apk "$DIR"/*.ipk "$DIR"/*.tgz "$DIR"/install.sh "$DIR"/geo.bin "$DIR"/geo.bin.sha256 "$DIR"/SHA256SUMS "$DIR"/CHANGELOG.md; do
   [ -f "$f" ] || continue
   put "$f" "v$V/${f##*/}"
 done
 served "v$V/SHA256SUMS" "$DIR/SHA256SUMS"
+# the release notes routers read for "Update available" (lib/lookout/update.lua)
+if [ -f "$DIR/CHANGELOG.md" ]; then served "v$V/CHANGELOG.md" "$DIR/CHANGELOG.md"; fi
 if [ $LATEST = 1 ]; then
   echo "== latest"
   [ -f "$DIR/install.sh" ] && put "$DIR/install.sh" install.sh

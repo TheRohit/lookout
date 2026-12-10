@@ -36,6 +36,9 @@ local P = {
   vendor_name = "Airtel", soc = "Realtek RTL9607F",
   firmware = { vendor = "vendor firmware, OpenWrt 22.03 base" },   -- no firmware.openwrt: vendor firmware, no packages
   install = { "tarball" },
+  -- install.sh finds this router and its folder by itself: the update command needs no options
+  -- (update.lua command())
+  installer_finds = true,
   tested = { { firmware = "AOT5222ZY_V1.0.9", lookout = "phase 2", date = "2026-12", by = "owner", status = "works" } },
   features = { wifi = "ok", wired = "list-only", flow_bytes = "estimated", crash = "ok+vendor", usb = "none" },
   status = "daily use",

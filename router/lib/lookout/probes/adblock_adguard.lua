@@ -63,7 +63,7 @@ function P:status()
   local kb = rss_kb(self)
   return { on = st.protection_enabled ~= false and s.on, count = f and s.count or nil, updated = s.updated, busy = false,
            msg = nil, allow = s.allow, managed = mine, engine = "adguard", lists = s.lists, link = link,
-           -- the list lookout added before 0.9.9 on top of AdGuard's own (adguard_setup EXTRA)
+           -- the list lookout added before 0.9.10 on top of AdGuard's own (adguard_setup EXTRA)
            extra_list = mine and s.urls and s.urls[require("lookout.adguard_setup").EXTRA.url] or nil,
            rss_bytes = kb and kb * 1024 or nil }
 end

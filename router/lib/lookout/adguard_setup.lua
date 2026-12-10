@@ -46,7 +46,7 @@ local M = {
   INSTALL_S = 240, WAIT_S = 20, LOOKUP_S = 4,
   OPT6 = "6,0.0.0.0",            -- DHCP option 6: "this server" (dnsmasq puts in its own address)
   -- AdGuard blocks with its own DNS filter (on by default). The built-in blocker's list is not added
-  -- on top: it mostly repeats that filter and costs about 50 MB of memory. Before 0.9.9 it was; the
+  -- on top: it mostly repeats that filter and costs about 50 MB of memory. Before 0.9.10 it was; the
   -- card offers to take it off (drop_extra).
   EXTRA = { name = "StevenBlack Unified", url = "https://raw.githubusercontent.com/StevenBlack/hosts/master/hosts" },
 }
@@ -419,7 +419,7 @@ function M.remove(ctx)
   return { ok = true }
 end
 
--- take off the list lookout added before 0.9.9 (EXTRA), from an AdGuard Home lookout installed
+-- take off the list lookout added before 0.9.10 (EXTRA), from an AdGuard Home lookout installed
 function M.drop_extra(cfg)
   cfg = cfg or {}
   if cfg.adguard_managed ~= true then return nil, "not_managed" end
