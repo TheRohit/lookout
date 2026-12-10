@@ -88,7 +88,7 @@ and parsers stay (parsers_test pins them).
 | Domain | Candidates, best first (fallback) | Object methods lookoutd uses |
 |---|---|---|
 | system | `system_ubus`, `system_proc` (fallback) | `board()`, `sample()` -> `{cpu_total, cpu_idle, mem_total, mem_avail (bytes), load1, uptime, temp_c}`, `storage(paths)` |
-| net | `net_ubus`, `net_proc` (fallback) | `counters()` -> `{[ifname] = {rx_bytes, tx_bytes, rx_packets, tx_packets}}`, `topology()` -> `{mode, wan, wans, segments, ...}` (`net_ubus` caches it for `TTL` s; `read_topology()` always reads), `ping(host)`; `net_ubus` also `hw_bytes(dev)` -> `{rx, tx}` from `ethtool -S` switch counters, only while `flow_offloading_hw` is on (hardware-offloaded traffic never reaches the netdev counters; lookoutd then reads the WAN from the WAN port's physical device) |
+| net | `net_ubus`, `net_proc` (fallback) | `counters()` -> `{[ifname] = {rx_bytes, tx_bytes, rx_packets, tx_packets}}`, `topology()` -> `{mode, wan, wans, segments, ...}` (`net_ubus` caches it for `TTL` s; `read_topology()` always reads), `ping(host)`; `net_ubus` also `hw_bytes(dev)` -> `{rx, tx}` from `ethtool -S` switch counters, only while `flow_offloading_hw` is on (hardware-offloaded traffic never reaches the netdev counters; lookoutd then reads the WAN from the WAN port's physical device), and `sw_bytes(wan, counters, want)` -> `{rx, tx, port}` from `swconfig dev <switch> port <n> get mib` when the internet interface also carries the local network (see "The internet port of a built-in switch"); `sw_status(...)` for the doctor |
 | wifi | `wifi_hostapd`, `wifi_iwinfo` (not written), `wifi_iw` (fallback) | `radios()` (`id`, band strings, `bss[]`), `stations()` (`[mac] = {ifname, radio, band, channel, signal, rates bit/s, ...}`), `station(mac)`, `kick(mac)`; `RETRIES = true` when retries are counted |
 | hosts | `hosts_neigh` (fallback) | `neighbours{family, ifname}`, and through `caps.select`'s composition `leases()` and `ports()` |
 | leases | `hosts_leases` | `leases()` -> `{ {mac, ip, hostname, expires, family, ...} }` (dnsmasq/odhcpd) |
@@ -361,6 +361,60 @@ crash_ramoops crash_p:records() -> { { name, path, ts, kind, text } }
   8. otherwise the proto
 - `network.wireless status` is only asked when a dhcp/static WAN sits on a device that is not
   plainly ethernet/DSA/VLAN/bridge.
+
+### The internet port of a built-in switch (`net_ubus.sw_bytes`, issue 29)
+
+- The case: a swconfig box with one CPU port (ath79 and the like: `eth0`, stock `eth0.1` for
+  the local network and `eth0.2` for the internet) whose owner made the internet VLAN untagged
+  toward the CPU, so the internet interface is `eth0` itself and the local network stays on
+  `eth0.1`. `/proc/net/dev` counts a VLAN device's traffic on its parent too, so `eth0` holds
+  both sides: a byte that comes down from the internet is received on `eth0` and sent again on
+  `eth0.1`, which is `eth0`. For cabled devices received and sent are then the same figure
+  (download + upload), and the dashboard showed the same speed and total both ways. (Wi-Fi
+  traffic never passes `eth0.1`, so with Wi-Fi devices the two figures drift apart a little.)
+- The switch counts each port. `sw_bytes` reads `swconfig dev <switch> port <n> get mib` and
+  takes the byte counters by the names in `HW_NAMES` (`RxGoodByte`/`TxByte` on ar8xxx; the
+  driver adds them up in 64 bits and reading does not clear them; "No MIB data" for a port that
+  has counted nothing is 0 and 0). Received at the port = from the modem = download. They
+  include the Ethernet header and checksum, a fraction of a percent more than the interface.
+  ar8xxx answers only while its counter polling is on (`mib_poll_interval` in the device tree,
+  set on the Archer A7 v5).
+- Which port:
+  - `option wan_port` in `config network 'network'` (`cfg.wan_port`): `'switch0:1'`, or `'1'`
+    for a port of `switch0`. `'off'` never reads a switch port. Not a run-time switch: read at
+    start.
+  - Not set: only when the internet interface has VLAN devices of its own in `/proc/net/dev`
+    (`shared_wan`: `eth0` next to `eth0.1`), the port is looked for in `uci show network`
+    (`switch_wan_port`): the `switch_vlan` whose CPU port is untagged while another VLAN of the
+    same switch has it tagged, and only when that VLAN has exactly one other port. Anything
+    else (two such VLANs, a second port in it, no tagged VLAN at all) finds nothing. Read at
+    most once a minute; a router whose internet interface carries nothing else runs no new
+    command (a test pins that).
+- `lookoutd` takes these counters in the WAN's place (`wan.src = "sw:<switch>:<port>"`), after
+  the hardware-offload ones. A change of source skips one difference, as elsewhere; a counter
+  that starts over gives one empty sample (`math.max(0, ...)`). A port that gives no counters is
+  not asked again for 10 s. If it had been counting, nothing is counted meanwhile (the last
+  figures are held, so what passed is added at its next answer): the shared interface's figures
+  never get into the totals. A port that never answered leaves the interface's counters in use.
+- The doctor (`wan.counters`): `switch_port` (ok, the port), `shared_device` (degraded: the
+  interface is shared and no port was found or it gives no counters; the fix names `wan_port`),
+  `port_unreadable` (degraded: a named port gives no counters), `port_invalid` (degraded:
+  `wan_port` is no port, kept in `cfg.wan_port_bad`). "Shared" is only said of a box that has
+  `switch_vlan` sections: a VLAN on a DSA port or a plain Ethernet device is no shared switch.
+- The setup wizard (Interfaces step, "Count internet traffic"): `setup.inventory` adds
+  `interfaces.switch = { device, shared, auto, bad, ports = { { id, sw, n, vlan } } }` from
+  `net_p:sw_info` (`switch_ports`: CPU ports left out, a port tagged anywhere or in every VLAN of
+  its switch) and `inv.wan_port` (the setting as `'switch0:1'`, `'off'` or `'auto'`; nil when it
+  names no port). The proposal carries it, so a re-run keeps it; `clean_draft` takes `'auto'`,
+  `'off'`, `'switch0:1'` or a bare number (read as switch0), and `apply_config` writes it, `'auto'`
+  removing the option and a draft without it leaving it alone. `setup.js` shows the select only
+  when the chosen internet connection is the shared device, or a value other than automatic is
+  set. Mock: `MOCK_SWITCH=shared|none|stock python3 dev/mock.py 8765 --setup jio`.
+- `insights` (`I.tick(t, nd)`) only looks at whether the internet interface is there, so it is unchanged.
+- Not done: DSA needs nothing (each port is a device). A switch whose driver prints its
+  counters as one table for all ports (rtl8366/rtl8367) is not parsed. Per-device figures come
+  from the connection table and the bridge, and do not change.
+- Not verified on real hardware: see "Not verified on real hardware", item 5.
 
 ### Config (`config.lua`)
 
@@ -1969,6 +2023,19 @@ parses `cmd/df_-k_<path>`. `M.own` now defaults to `{}`, so `sys` works before `
    - The odhcpd lease-file format and path (the lab file was empty).
    - The dnsmasq conf-dir id.
    - USB tether / modem interface names (`usb0`, `wwan0`).
+5. The internet port of a built-in switch (issue 29; no swconfig box was at hand, the tests are
+   synthetic):
+   - The exact text of `swconfig dev switch0 port 1 get mib` on ath79 with OpenWrt 25.12
+     (assumed: one `Name : value` line per counter, `RxGoodByte` and `TxByte` among them, with
+     or without a size in brackets after the number).
+   - The reporter's switch settings (assumed: the stock two VLANs with the internet VLAN's CPU
+     port untagged, `ports '1 0'`). With VLANs switched off on the switch nothing is found and
+     the port has to be named.
+   - How long one `get mib` takes, every 2 s with the dashboard open (one process and one
+     port's counters; the format, the 64-bit sums and the A7 v5's `mib_poll_interval` were read
+     from the driver source and device tree, not seen on a box).
+   - The reporter reads `ubus call switch stats`; stock OpenWrt has no such ubus object that we
+     know of (assumed an rpcd script of their own around swconfig), so it is not used.
 
 ## Phase 8: pluggable sources and storage
 

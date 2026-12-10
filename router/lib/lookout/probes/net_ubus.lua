@@ -29,11 +29,25 @@
 --     net_p:hw_bytes(dev) -> { rx, tx } | nil   the switch port's own byte counters (ethtool -S),
 --                       only while hardware flow offloading is on: offloaded traffic never reaches
 --                       the kernel's counters (pppoe-wan saw 0 of a 250 MB download on an MT7986)
+--     net_p:sw_bytes(wan, counters, want) -> { rx, tx, port = "switch0:1" } | nil, port   the byte
+--                       counters of the built-in switch's internet port (`swconfig ... get mib`).
+--                       want = cfg.wan_port: "switch0:1" or "1" names the port, "off" never reads
+--                       one, nil finds it when the internet interface also carries the local
+--                       network (shared_wan) and the switch settings name exactly one such port.
+--                       nil, "switch0:1": that port gave no counters this time
+--     net_p:sw_status(wan, counters, want) -> { shared, port, how = "config" | "auto", ok }   for the doctor
+--     net_p:sw_info(wan, counters) -> { ports = { { id = "switch0:1", sw, n, vlan } }, auto, shared } | nil
+--                       for the setup wizard's choice of where to count the internet: the switch's
+--                       ports (CPU ports left out), the port found on its own (auto, nil when none)
+--                       and whether the internet interface also carries the local network; nil
+--                       on a router without switch settings
 --     net_p:ping(host) -> ms | nil   (net_proc.ping)
 --     topology() is cached for TTL seconds (lookoutd asks every cycle); read_topology() always reads
 --   pure (tests): build(dump, devstatus, fw_secs, dhcp_secs, sta_ifnames, now, serving) -> topology
 --     serving: optional function, false when no DHCP server runs (asked only when it decides)
 --     classify(iface, byname, dev, sta) -> kind, vlan;  phys(iface, byname, dev) -> phys_ifname, vlan
+--     shared_wan(wan, counters) -> bool;  switch_wan_port(network_secs) -> switch, port
+--     parse_port(text) -> switch, port;  parse_swmib(text) -> { rx, tx } | nil
 --     rank(ifaces) -> default-route holders, best first;  parse_netdev(text) -> counters
 local sys = require "lookout.sys"
 local U = require "lookout.probes.putil"
@@ -431,6 +445,115 @@ function M.parse_ethtool(text, driver)
   return nil
 end
 
+------------------------------------------------------------------ the internet port of a built-in switch
+-- A box whose switch hangs off one Ethernet device (swconfig: eth0, with eth0.1 for the local
+-- network and eth0.2 for the internet) can carry the internet untagged on that device itself
+-- (WAN = eth0, LAN = eth0.1). eth0's own counters then hold both sides: every byte that comes
+-- in from the internet leaves again toward the local network through the same device, so
+-- received and sent are the same figure. The switch still counts each port.
+
+-- does the internet interface carry VLAN devices of its own (eth0 with eth0.1 next to it)?
+function M.shared_wan(wan, nd)
+  if type(wan) ~= "string" or wan == "" or type(nd) ~= "table" then return false end
+  for k in pairs(nd) do
+    if type(k) == "string" and #k > #wan + 1 and k:sub(1, #wan + 1) == wan .. "." and k:sub(#wan + 2):match("^%d+$") then return true end
+  end
+  return false
+end
+
+-- "switch0:1" -> "switch0", 1;  "1" -> "switch0", 1;  anything else -> nil
+function M.parse_port(v)
+  if type(v) ~= "string" then return nil end
+  local sw, n = v:match("^([%w_%-]+):(%d+)$")
+  if not sw then sw, n = "switch0", v:match("^(%d+)$") end
+  n = tonumber(n)
+  if not n or n > 99 then return nil end
+  return sw, n
+end
+
+-- The internet port from the switch settings (`uci show network`, switch_vlan sections): the
+-- VLAN that reaches the CPU untagged while another VLAN of the same switch reaches it tagged,
+-- when that VLAN has exactly one other port. More than one such VLAN, or more ports in it
+-- (an IPTV box bridged in): nil, the owner names the port (wan_port).
+function M.switch_wan_port(secs)
+  local vlans, tagged = {}, {}
+  for _, s in ipairs(U.all(secs, "switch_vlan")) do
+    local sw = s.o.device
+    if type(sw) == "string" and sw:match("^[%w_%-]+$") then
+      local v = { sw = sw, ports = {} }
+      for _, p in ipairs(U.list(s.o.ports)) do
+        local n, flag = tostring(p):match("^(%d+)([tu%*]*)$")
+        if n then
+          local t = flag:find("t", 1, true) ~= nil
+          v.ports[#v.ports + 1] = { n = tonumber(n), tagged = t }
+          if t then tagged[sw .. ":" .. n] = true end
+        end
+      end
+      vlans[#vlans + 1] = v
+    end
+  end
+  local sw, port, n = nil, nil, 0
+  for _, v in ipairs(vlans) do
+    local cpu, others, other = 0, 0, nil
+    for _, p in ipairs(v.ports) do
+      if not p.tagged and tagged[v.sw .. ":" .. p.n] then cpu = cpu + 1 else others = others + 1; other = p.n end
+    end
+    if cpu == 1 and others == 1 then sw, port, n = v.sw, other, n + 1 end
+  end
+  if n ~= 1 then return nil end
+  return sw, port
+end
+
+-- `swconfig dev <switch> port <n> get mib`: "RxGoodByte  : 1234 (1.2 KiB)" / "TxByte      : 99"
+-- (ar8xxx), TxBytes/RxBytes (mt7530), RxOctets/TxOctets (b53): the names of HW_NAMES. ar8xxx
+-- prints "No MIB data" for a port that has counted nothing yet (no cable since start): 0 and 0.
+-- every port of the built-in switches the settings name, in port order: { id, sw, n, vlan }. The
+-- CPU's ports are left out: a port tagged in any VLAN, or one that is in every VLAN of its switch
+-- (when it has two or more). A trunk port tagged toward another box is left out too.
+function M.switch_ports(secs)
+  local tagged, seen, out, nv, inv = {}, {}, {}, {}, {}
+  local vl = U.all(secs, "switch_vlan")
+  for _, s in ipairs(vl) do
+    local sw = type(s.o.device) == "string" and s.o.device or nil
+    if sw then nv[sw] = (nv[sw] or 0) + 1 end
+    local here = {}
+    for _, p in ipairs(U.list(s.o.ports)) do
+      local n, flag = tostring(p):match("^(%d+)([tu%*]*)$")
+      if n and sw then
+        local id = sw .. ":" .. tonumber(n)
+        if flag:find("t", 1, true) then tagged[id] = true end
+        if not here[id] then here[id] = true; inv[id] = (inv[id] or 0) + 1 end
+      end
+    end
+  end
+  for id, c in pairs(inv) do local sw = id:match("^(.*):"); if nv[sw] >= 2 and c == nv[sw] then tagged[id] = true end end
+  for _, s in ipairs(vl) do
+    local sw = s.o.device
+    if type(sw) == "string" and sw:match("^[%w_%-]+$") and #sw <= 24 then
+      for _, p in ipairs(U.list(s.o.ports)) do
+        local n = tonumber(tostring(p):match("^(%d+)[tu%*]*$"))
+        local id = n and n <= 99 and (sw .. ":" .. n)
+        if id and not tagged[id] and not seen[id] then
+          seen[id] = true
+          out[#out + 1] = { id = id, sw = sw, n = n, vlan = tonumber(s.o.vlan) }
+        end
+      end
+    end
+  end
+  table.sort(out, function(a, b) if a.sw ~= b.sw then return a.sw < b.sw end; return a.n < b.n end)
+  return out
+end
+
+function M.parse_swmib(text)
+  if (text or ""):find("No MIB data", 1, true) then return { rx = 0, tx = 0 } end
+  local v = {}
+  for k, n in ("\n" .. (text or "")):gmatch("\n%s*([%w_]+)%s*:%s*(%d+)") do v[k] = tonumber(n) end
+  for _, p in ipairs(M.HW_NAMES) do
+    if v[p[1]] and v[p[2]] then return { rx = v[p[1]], tx = v[p[2]] } end
+  end
+  return nil
+end
+
 ------------------------------------------------------------------ probe
 function M.detect()
   local d = sys.ubus("network.interface", "dump")
@@ -510,6 +633,52 @@ function M.new()
     local r = M.parse_ethtool("\n" .. sys.sh("ethtool -S " .. dev .. " 2>/dev/null"), hw.driver[dev] or nil)
     if not r then hw.bad[dev] = now; hw.driver[dev] = nil end
     return r
+  end
+  -- The internet port of a built-in switch (see shared_wan above). The port is looked for at
+  -- most once a minute; one that gives no counters is not asked again for 10 s.
+  local swp = { at = -1e9, bad = {} }
+  local function sw_port(wan, nd, want, now)
+    if want == "off" then return nil end
+    local sw, port = M.parse_port(want)
+    if sw then return sw, port, "config" end
+    if not M.shared_wan(wan, nd) then return nil end
+    if swp.wan ~= wan or now - swp.at > 60 or now < swp.at then
+      swp.wan, swp.at = wan, now
+      local secs = U.uci(sys.uci_show("network"))
+      -- (no switch settings at all: a VLAN on a DSA port or a plain Ethernet device, which is
+      -- no shared switch)
+      swp.has = #U.all(secs, "switch_vlan") > 0
+      swp.sw, swp.port = M.switch_wan_port(secs)
+    end
+    return swp.sw, swp.port, "auto", swp.has
+  end
+  function o:sw_bytes(wan, nd, want)
+    local now = sys.time()
+    local sw, port = sw_port(wan, nd, want, now)
+    if not sw then return nil end
+    local id = sw .. ":" .. port
+    if swp.bad[id] and now - swp.bad[id] >= 0 and now - swp.bad[id] < 10 then return nil, id end
+    local r = M.parse_swmib(sys.sh("swconfig dev " .. sw .. " port " .. port .. " get mib"))
+    if not r then swp.bad[id] = now; return nil, id end
+    swp.bad[id] = nil
+    r.port = id
+    return r
+  end
+  -- for the doctor: is the internet interface shared, which port was found or named, does it count
+  function o:sw_status(wan, nd, want)
+    local sw, port, how, has = sw_port(wan, nd, want, sys.time())
+    -- shared: only said of a box with switch settings, and not to an owner who chose 'off'
+    local st = { shared = has == true and M.shared_wan(wan, nd), port = sw and (sw .. ":" .. port) or nil, how = how, ok = false }
+    if sw then st.ok = M.parse_swmib(sys.sh("swconfig dev " .. sw .. " port " .. port .. " get mib")) ~= nil end
+    return st
+  end
+  -- for the setup wizard: the switch's ports, the one found on its own, and whether it is needed
+  function o:sw_info(wan, nd)
+    local secs = U.uci(sys.uci_show("network"))
+    local ports = M.switch_ports(secs)
+    if #ports == 0 then return nil end
+    local sw, port = M.switch_wan_port(secs)
+    return { ports = ports, auto = sw and (sw .. ":" .. port) or nil, shared = M.shared_wan(wan, nd) }
   end
   -- round-trip time in ms (same as net_proc: busybox ping)
   function o:ping(host) return require("lookout.probes.net_proc").ping(host) end

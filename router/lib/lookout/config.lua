@@ -423,6 +423,16 @@ local function sections_to_flat(secs)
     elseif s.type == "network" then
       if o.isp_name and o.isp_name ~= "" then f.isp_name = o.isp_name end
       if o.home_cc and o.home_cc ~= "" then f.home_cc = o.home_cc end
+      -- the built-in switch's port the internet cable is in, when the internet interface also
+      -- carries the local network: 'switch0:1' or '1' (switch0), 'off' never reads a switch
+      -- port; not set (or 'auto'): found from the switch settings (probes/net_ubus sw_bytes)
+      if type(o.wan_port) == "string" then
+        local v = o.wan_port:lower()
+        if v == "off" or v == "none" then f.wan_port = "off"
+        elseif o.wan_port:match("^[%w_%-]+:%d%d?$") or o.wan_port:match("^%d%d?$") then f.wan_port = o.wan_port
+        -- (anything else but 'auto' is kept as written so the doctor can say it is not a port)
+        elseif v ~= "auto" and v ~= "" then f.wan_port_bad = o.wan_port:sub(1, 40) end
+      end
     elseif s.type == "interface" and o.name and o.name ~= "" then
       local dev = o.name
       if o.kind ~= "device" then f["logical_" .. (o.role or "")] = o.name end
