@@ -178,5 +178,7 @@ explains what it contains.
 
 ## Licence
 
-MIT, see [LICENSE](LICENSE). Location data from DB-IP Lite (CC BY 4.0, "IP Geolocation by DB-IP")
+MIT with attribution, see [LICENSE](LICENSE). You may use, change and share lookout, but any copy,
+fork or derived work must keep the licence and credit this project with a link to
+https://github.com/TheRohit/lookout. Location data from DB-IP Lite (CC BY 4.0, "IP Geolocation by DB-IP")
 and iptoasn (public domain), shipped as `geo.bin` and fetched by `lookout geo update`. App logos are trademarks of their owners, used only as labels.
