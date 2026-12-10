@@ -4,6 +4,7 @@
 HERE=$(dirname "$(readlink -f "$0")"); . "$HERE/fakepkg.sh"
 PM="$HERE/../pm"; [ -d "$PM" ] || PM=/usr/share/lookout-fakes/pm
 real() { for r in /usr/bin/apk.real /sbin/apk.real; do [ -x "$r" ] && exec "$r" "$@"; done; echo "fake apk: nothing to do for: $*" >&2; exit 1; }
+[ "$1" = update ] && { [ "$(mode)" = offline ] && exit 1; echo update >> "$F/apk.log"; exit 0; }   # refreshes the package list
 want=""; skip=0
 for a in "$@"; do
   [ $skip = 1 ] && { skip=0; continue; }

@@ -3,6 +3,19 @@
 All notable changes to lookout. Versions follow `packaging/VERSION`; the packages are
 `<version>-r<release>`.
 
+## 0.9.8: remote access fixes
+
+- Setting up Tailscale or Cloudflare Tunnel refreshes the router's package list before it
+  installs. An old list named a version the mirror no longer had, and the install failed with
+  "Couldn't install".
+- A Cloudflare Tunnel set up by lookout makes the dashboard listen on 127.0.0.1 as well, so a
+  public hostname that points at `http://localhost:8080` reaches it. Remove takes that out again,
+  unless Tailscale still uses it, and removing Tailscale leaves it while the tunnel needs it.
+- Adding a listener for remote access keeps the dashboard on the LAN when no listen address was
+  set before.
+- After a first install that failed, the card says "Not installed" with Try again, instead of
+  "Removed" and a note about firmware upgrades.
+
 ## 0.9.7: bridge mode
 
 lookout on a modem in bridge mode, which passes the internet line through to another router.

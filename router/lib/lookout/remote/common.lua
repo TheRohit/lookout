@@ -56,6 +56,29 @@ end
 
 local function store(E) return require("lookout.settings").load(E.base, { sys = E.sys }) end
 
+-- the dashboard's web server listens on server.listen (unset: the LAN). A remote-access service
+-- that reaches the dashboard another way adds its address (Tailscale's, or 127.0.0.1 for one
+-- that runs on this router) and takes it out again on remove. Each re-points the web server only.
+local function listen_set(E, l)
+  M.set(E, "server", { listen = l }, "server")
+  E.listen = l
+  if E.sys.exists("/etc/init.d/lookout") then E.sys.exec("/etc/init.d/lookout start >/dev/null 2>&1") end
+end
+function M.listen_add(E, addr)
+  local l = {}
+  for _, x in ipairs(#E.listen > 0 and E.listen or { "lan" }) do if x == addr then return false end; l[#l + 1] = x end
+  l[#l + 1] = addr
+  listen_set(E, l)
+  return true
+end
+function M.listen_drop(E, addr)
+  local l, found = {}, false
+  for _, x in ipairs(E.listen) do if x == addr then found = true else l[#l + 1] = x end end
+  if not found or #l == 0 then return false end
+  listen_set(E, l)
+  return true
+end
+
 -- options of `config <typ> '<name>'`; typ defaults to "remote"
 function M.section(E, name, typ)
   for _, s in ipairs(store(E).secs) do

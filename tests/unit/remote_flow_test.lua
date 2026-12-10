@@ -224,6 +224,43 @@ T.test("remote flow: a tailscale lookout did not install is read-only", with({},
   T.eq(code, 409); T.eq(r.error, "outside")
 end))
 
+T.test("remote flow: installs refresh the package list first", with({}, function(sb)
+  local j = sb:run_job("remote_apply", { kind = "cloudflare", token = TOKEN, hostname = "router.example.com", consents = { "install" } }, "u0")
+  T.eq(j.ok, true, tostring(j.error))
+  T.match(sb:fakef("apk.log"), "update")
+end))
+
+T.test("remote flow: the tunnel's loopback listener keeps the LAN and outlives Tailscale", with({}, function(sb)
+  local j = sb:run_job("remote_apply", { kind = "cloudflare", token = TOKEN, hostname = "router.example.com", consents = { "install" } }, "l1")
+  T.eq(j.ok, true, tostring(j.error))
+  local l = sb:uci("get lookout.server.listen")
+  T.match(l, "lan"); T.match(l, "127%.0%.0%.1")
+  T.eq(sb:uci("get lookout.cloudflare.listen_added"), "127.0.0.1")
+  -- Tailscale serve finds 127.0.0.1 already there and so does not own it
+  sb:H().remote_apply({ kind = "tailscale", options = { dashboard = true }, consents = { "install" } }, { id = "l2" })
+  wait_for(sb, "l2", "auth_url"); ts_state(sb, "Running"); T.eq(sb:finish("l2").ok, true)
+  T.eq(sb:uci("get lookout.tailscale.listen_added"), "")
+  -- removing Tailscale leaves the tunnel's listener
+  j = sb:run_job("remote_job", { kind = "tailscale", verb = "remove" }, "l3"); T.eq(j.ok, true, tostring(j.error))
+  T.match(sb:uci("get lookout.server.listen"), "127%.0%.0%.1")
+  -- removing the tunnel takes it out and keeps the LAN
+  j = sb:run_job("remote_job", { kind = "cloudflare", verb = "remove" }, "l4"); T.eq(j.ok, true, tostring(j.error))
+  l = sb:uci("get lookout.server.listen")
+  T.ok(not l:find("127.0.0.1", 1, true), "listener dropped"); T.match(l, "lan")
+  T.eq(sb:uci("get lookout.cloudflare.listen_added"), "")
+end))
+
+T.test("remote flow: removing the tunnel keeps a loopback listener Tailscale still uses", with({}, function(sb)
+  sb:H().remote_apply({ kind = "tailscale", options = { dashboard = true }, consents = { "install" } }, { id = "m1" })
+  wait_for(sb, "m1", "auth_url"); ts_state(sb, "Running"); T.eq(sb:finish("m1").ok, true)
+  T.eq(sb:uci("get lookout.tailscale.listen_added"), "127.0.0.1")
+  local j = sb:run_job("remote_apply", { kind = "cloudflare", token = TOKEN, hostname = "router.example.com", consents = { "install" } }, "m2")
+  T.eq(j.ok, true, tostring(j.error))
+  T.eq(sb:uci("get lookout.cloudflare.listen_added"), "", "already listening: not the tunnel's")
+  j = sb:run_job("remote_job", { kind = "cloudflare", verb = "remove" }, "m3"); T.eq(j.ok, true, tostring(j.error))
+  T.match(sb:uci("get lookout.server.listen"), "127%.0%.0%.1")
+end))
+
 ------------------------------------------------------------------ Cloudflare Tunnel
 
 local HOST = "router.example.com"

@@ -169,7 +169,9 @@ const LEAD = {
 function card(k) {
   const st = obj(R.st), s = obj(st[k]), vendor = st.firmware === 'vendor';
   const j = R.job[k], last = R.last[k], open = R.open[k];
-  const [lk, lt] = k === 'tailscale' ? (TSL[s.state] || ['off', s.state || '']) : cfLabel(s);
+  // owned but absent right after an install failed: it never got installed, so nothing was removed
+  const neverIn = s.state === 'missing' && last && !last.ok && last.verb === 'apply' && last.error === 'install';
+  const [lk, lt] = neverIn ? ['off', 'Not installed'] : k === 'tailscale' ? (TSL[s.state] || ['off', s.state || '']) : cfLabel(s);
   let b = `<p class="sub rlead">${L.boxed(LEAD[k])}</p>`;
   const msg = R.msg[k] ? note('err', esc(R.msg[k]), '') : '';
   const rss = s.rss_bytes ? mb(s.rss_bytes) : '';
@@ -203,6 +205,10 @@ function card(k) {
       : row('State', s.running ? (s.connections != null ? `Running, ${s.connections} connection${s.connections === 1 ? '' : 's'} to Cloudflare` : 'Running') : 'Not running')}${rss ? row('Memory', rss) : ''}</div>`;
     if (k === 'cloudflare' && !vendor) b += `<details class="rtech rchk"><summary>Check whether Cloudflare Access protects it</summary><form class="rform" data-rform="cfcheck"><label class="rlab" for="rHost2">Public hostname</label><div class="rline"><input class="xin" id="rHost2" type="text" inputmode="url" autocomplete="off" autocapitalize="off" spellcheck="false" placeholder="home.example.com"><button class="btn2" type="submit">Check</button></div></form>${last && last.verb === 'verify' && last.result ? `<p class="note">${esc((arr(last.steps).find(x => x.id === 'verify') || {}).detail || '')}</p>` : ''}</details>`;
     b += tech([k === 'tailscale' ? 'service: tailscaled' : 'service: cloudflared', s.version && `version ${s.version}`]);
+    return wrap(k, [lk, lt], b + msg);
+  }
+  if (neverIn) {
+    b += `<div class="rbar">${btn('Try again', 'setup', k)}${btn('Remove settings', 'askremove', k, 'ghost')}</div>`;
     return wrap(k, [lk, lt], b + msg);
   }
   if (S === 'missing') {
