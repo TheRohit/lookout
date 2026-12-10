@@ -9,11 +9,20 @@ All notable changes to lookout. Versions follow `packaging/VERSION`; the package
   carries the local network (a built-in switch behind one Ethernet device, with the internet on
   `eth0` itself and the local network on `eth0.1`). That interface counts both sides. lookout
   now counts the internet at the switch port the internet cable is in, for the speeds and the
-  totals. It finds the port from the switch settings when they name exactly one; otherwise set
-  it: `uci set lookout.network.wan_port='switch0:1'; uci commit lookout; /etc/init.d/lookout restart`
-  (a tarball install: `option wan_port 'switch0:1'` under `config network 'network'` in
-  `lookout.conf`). `lookout doctor` says which port is counted, or that the interface is shared
-  and the port needs naming. History recorded before the change keeps its old figures.
+  totals. It finds the port from the switch settings when they name exactly one. To choose it
+  yourself: Settings › Setup › Interfaces, "Count internet traffic" (automatic, on the interface,
+  or a switch port), or `uci set lookout.network.wan_port='switch0:1'; uci commit lookout;
+  /etc/init.d/lookout restart` (a tarball install: `option wan_port 'switch0:1'` under
+  `config network 'network'` in `lookout.conf`). `lookout doctor` says which port is counted, or
+  that the interface is shared and the port needs choosing. History recorded before the change
+  keeps its old figures.
+
+## 1.0.1: hardware offload check
+
+- With flow offload off, the Hardware offload row (setup page, Settings › Health and
+  `lookout doctor`) said byte coverage was not measured yet and per-app data was estimated. It now
+  says what is true: with no offload, connection byte counts are complete. Per-app figures still
+  switch from estimated to measured after the first few minutes of traffic, as before.
 
 ## 1.0.0: access points with a page of their own
 
