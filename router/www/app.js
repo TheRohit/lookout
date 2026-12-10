@@ -72,7 +72,7 @@ const liveAps = () => feedAps().filter(n => D.devices.some(d => d.node === PM.no
 const apOff = f => D.ap && D.cap(f).why === 'ap_mode';
 // Wi-Fi anywhere in the home: this box's own, or an access point's that shares its radios
 const wifiAny = () => D.has('wifi') || D.apRadios.length > 0;
-const BOX = () => D.ap ? 'access point' : 'router', Box = () => D.ap ? 'Access point' : 'Router';
+const BOX = () => D.bridge ? 'modem' : D.ap ? 'access point' : 'router', Box = () => D.bridge ? 'Modem' : D.ap ? 'Access point' : 'Router';
 // When the port to the main router is not known (vendor firmware), only Wi-Fi devices are surely this box's:
 // the rest are on one of its cable ports or on the main router, and it cannot tell which.
 // The same goes for a box with one wired interface for everything (uplink.shared): behind it is "a cable or the main router".
@@ -105,7 +105,7 @@ const netLabel = id => {
   return s.role === 'guest' && one('guest') ? 'Guest' : s.role === 'iot' && one('iot') ? 'IoT' : s.id;
 };
 const segOf = d => D.segments.find(s => s.id === d.segment) || null;
-const wanName = () => !D.ap ? 'Internet' : D.uplink && D.uplink.counted === 'wifi' ? 'Wi-Fi' : 'Main router';
+const wanName = () => !D.ap || D.bridge ? 'Internet' : D.uplink && D.uplink.counted === 'wifi' ? 'Wi-Fi' : 'Main router';
 /* the ISP: wan.isp (config, else the owner of the WAN address); its logo when icons.js has one, else initials */
 const ispName = () => D.isp || 'Your internet provider';
 const ispShort = () => D.isp || 'Provider';
@@ -189,12 +189,13 @@ let D = null, failCount = 0, busy = false;
 /* Before the first answer the page shows what it showed last time. An access point is remembered
    (per browser), so its dashboard does not open as a router's and then rearrange itself. */
 const AP_KEY = 'lookout_ap', AP_PAGES = ['flows', 'map', 'aps'];   // (aps: the access points are named on the main router)
-const apNote = on => { document.documentElement.toggleAttribute('data-ap', !!on); try { on ? localStorage.setItem(AP_KEY, '1') : localStorage.removeItem(AP_KEY); } catch (e) { /* private window */ } };
+const apNote = on => { document.documentElement.toggleAttribute('data-ap', !!on); try { on ? localStorage.setItem(AP_KEY, D && D.bridge ? 'bridge' : '1') : localStorage.removeItem(AP_KEY); } catch (e) { /* private window */ } };
 function apFirstPaint() {
-  let was = false; try { was = localStorage.getItem(AP_KEY) === '1'; } catch (e) { /* private window */ }
-  if (!was) return;
+  let was = null; try { was = localStorage.getItem(AP_KEY); } catch (e) { /* private window */ }
+  if (was !== '1' && was !== 'bridge') return;
+  const box = was === 'bridge' ? 'modem' : 'access point';
   document.documentElement.setAttribute('data-ap', '');
-  placeRadios(true); $('cardA').hidden = true; $('rH2').textContent = 'Access point health'; $('wFar').textContent = 'Far from the access point';
+  placeRadios(true); $('cardA').hidden = true; $('rH2').textContent = `${box[0].toUpperCase() + box.slice(1)} health`; $('wFar').textContent = `Far from the ${box}`;
   document.querySelectorAll('.rail button[data-view]').forEach(b => { if (AP_PAGES.includes(b.dataset.view)) b.hidden = true; });
 }
 { const v = window.LOOKOUT_KIT.ui(); if (['h1', 'd1', 'w1', 'm1'].includes(v.range)) S.range = v.range; if (v.redact) root.classList.add('redact'); }   // the page comes from the address (routes below)
@@ -305,7 +306,7 @@ function healthRows(r) {
   return {
     cpu: { k: 'CPU', sk: 'Processor', v: num(r.cpu_pct) ? Math.round(r.cpu_pct) + '%' : '—', p: r.cpu_pct, tip: 'Load average. Above the number of cores means work is queueing.' },
     mem: { k: 'Memory', sk: 'Memory used', v: used != null ? `${mb(used)} of ${mb(r.mem_total_bytes)}` : '—', p: part(used, r.mem_total_bytes) },
-    store: r.storage.filter(s => num(s.total_bytes)).map(s => { const [k, t0] = STIER[s.tier] || ['Storage', ''], tip = D.ap ? t0.replace('the router', 'the access point') : t0, u = num(s.free_bytes) != null ? s.total_bytes - s.free_bytes : null;
+    store: r.storage.filter(s => num(s.total_bytes)).map(s => { const [k, t0] = STIER[s.tier] || ['Storage', ''], tip = D.ap ? t0.replace('the router', 'the ' + BOX()) : t0, u = num(s.free_bytes) != null ? s.total_bytes - s.free_bytes : null;
       return { k, sk: k, tip: tip + (s.path ? ` ${s.path}` : ''), v: u == null ? '—' : s.tier === 'ram' ? `${mb(u)} of ${mb(s.total_bytes)}` : `${mb(s.free_bytes)} free of ${mb(s.total_bytes)}`, p: part(u, s.total_bytes) }; }),
     conn: { k: 'Connections', sk: 'Connections tracked', v: num(ct.count) && ct.max > 0 ? `${ct.count.toLocaleString()} of ${ct.max.toLocaleString()}` : '—', p: part(ct.count, ct.max),
       tip: D.has('flows') ? '' : esc(D.why('flows')) }
@@ -323,6 +324,58 @@ function adState() {   // null: no ad blocker on this router
   return adPend.on == null ? a : { ...a, on: adPend.on, busy: adPend.on && !a.count };
 }
 const AD_RO = 'Managed by AdGuard Home. Change it there; lookout only shows it.';
+/* AdGuard Home in place of the built-in list: installed from the firmware's package feed by the router
+   (adguard_install), taken back out (adguard_remove). AG.busy: which of the two is running */
+const AG = { busy: null, until: null };
+const MBs = b => `${Math.max(1, Math.round((b || 0) / 1048576))} MB`;
+const AG_WHY = {
+  flash: g => `Needs about ${MBs((g.installed || 0) + 8388608)} of free storage; this router has ${MBs(g.free)}.`,
+  ram: () => 'Needs a router with at least 256 MB of memory.',
+  firewall: () => "The router's firewall lets connections in from the internet, so it isn't offered.",
+  dns_port: () => "Another DNS server already answers on this router, so it isn't offered.",
+  port_3000: () => "Something on the router already uses port 3000, which AdGuard Home's page needs."
+};
+function agRows(a) {   // the Settings rows about AdGuard Home ('' when there is nothing to say)
+  // after a switch the router restarts lookout: stay busy until it reports the other engine
+  if (AG.busy && AG.until && ((AG.busy === 'install') === (a.engine === 'adguard') || Date.now() > AG.until)) AG.busy = AG.until = null;
+  const g = a.adguard;
+  if (a.engine === 'adguard' && a.managed) {
+    const busy = AG.busy === 'remove';
+    return sRow('AdGuard Home', `<a href="${esc(a.link || '#')}" target="_blank" rel="noopener">Open ↗</a><button class="btn2 ghost" id="agPass">Copy password</button>`, 'Sign in to its page as lookout. Rules per device, its query log and more lists are set there.', 'agui')
+      + `<div tabindex="0" data-k="agback" data-tip="Removes AdGuard Home and frees its storage. The built-in list and your allowed domains come back."><span class="k">Built-in list instead</span><span class="v"><button class="btn2 ghost" id="agRemove"${busy ? ' disabled' : ''}>${busy ? 'Switching back' : 'Switch back'}</button></span></div>`;
+  }
+  if (a.engine === 'adguard' || !g) return '';
+  if (!g.can) return sRow('AdGuard Home', '<span class="dimv">Not available</span>', esc((AG_WHY[g.why] || (() => "This router can't run it."))(g)), 'agno');
+  const busy = AG.busy === 'install';
+  return `<div tabindex="0" data-k="agoffer" data-tip="Larger block lists, rules per device and its own query log. Installed from the OpenWrt package feed: ${MBs(g.download)} download, ${MBs(g.installed)} of storage."><span class="k">AdGuard Home</span><span class="v"><button class="btn2 ghost" id="agInstall"${busy || AG.busy ? ' disabled' : ''}>${busy ? 'Installing' : 'Switch to AdGuard Home'}</button></span></div>`;
+}
+async function agInstall() {
+  const g = (D.adblock || {}).adguard; if (!g || !g.can || AG.busy) return;
+  const yes = await ask({ title: 'Switch to AdGuard Home?', ok: 'Install AdGuard Home',
+    body: `The router downloads AdGuard Home from the OpenWrt package feed (${MBs(g.download)}). It takes ${MBs(g.installed)} of storage; ${MBs(g.free)} is free now. Name lookups then go through it, and pause for a few seconds while it starts. Your allowed domains come along, and you can switch back here.` });
+  if (!yes) return;
+  AG.busy = 'install'; drawAdSettings(); toast('Installing AdGuard Home. This can take a minute or two.');
+  try { await call('x', 'adguard_install', {}, undefined, { long: true }); toast('AdGuard Home is on. Copy password signs you in to its page.'); AG.until = Date.now() + 60000; }
+  catch (f) { failed(f, "Couldn't switch to AdGuard Home."); AG.busy = null; }
+  drawAdSettings();
+}
+async function agRemove() {
+  if (AG.busy) return;
+  const yes = await ask({ title: 'Switch back to the built-in list?', ok: 'Switch back', danger: true,
+    body: 'AdGuard Home is removed with its settings and lists, and the built-in list blocks again. Name lookups pause for a few seconds.' });
+  if (!yes) return;
+  AG.busy = 'remove'; drawAdSettings();
+  try { await call('x', 'adguard_remove', {}, undefined, { long: true }); toast('Back on the built-in list'); AG.until = Date.now() + 60000; }
+  catch (f) { failed(f, "Couldn't switch back."); AG.busy = null; }
+  drawAdSettings();
+}
+// the password is shown, selected, before it is copied: Copy is then a fresh click, which browsers
+// over plain http need, and it can still be copied by hand if the browser refuses
+async function agPass() {
+  let r; try { r = await call('x', 'adguard_login', {}); } catch (f) { failed(f); return; }
+  const yes = await ask({ title: 'Sign-in for AdGuard Home', body: 'User name: lookout. Password:', input: true, value: r.pass, max: 64, label: 'Password', ok: 'Copy password' });
+  if (yes) await copyText(r.pass, 'Password copied. The user name is lookout.');
+}
 // a card for a feature this router can't provide: the card keeps its title and says why (caps.<f>.why)
 function offCard(el, title, why, gone) {
   el = typeof el === 'string' ? $(el) : el; el.hidden = !!gone; if (gone) return true;
@@ -351,9 +404,11 @@ function drawAdSettings() {
   if (!busy) adUpd.focus = false;
   if (put('sAdKv', (a.on && !loading ? sRow('Status', sSt('ok', 'On')) : '')
     + (ro ? sRow('Managed by', '<span>AdGuard Home</span>', AD_RO, 'ro')
-      : sRow('Block list', `<a href="https://github.com/StevenBlack/hosts" target="_blank" rel="noopener">StevenBlack Unified ↗</a>`, 'Ads and malware. Refreshed daily around 4 AM.', 'list')
+      : (a.engine === 'adguard' ? sRow(a.lists.length > 1 ? 'Block lists' : 'Block list', `<span>${esc(a.lists.join(', ') || 'None turned on')}</span>`, 'AdGuard Home refreshes them every day.', 'list')
+        : sRow('Block list', `<a href="https://github.com/StevenBlack/hosts" target="_blank" rel="noopener">StevenBlack Unified ↗</a>`, 'Ads and malware. Refreshed daily around 4 AM.', 'list'))
       + `<div><span class="k">List updated</span><span class="v"><span${a.updated && !busy ? '' : ' class="dimv"'}>${busy ? 'Updating' : a.updated ? esc(ago(a.updated)) : 'Not yet'}</span><button class="btn2 ghost" id="adUpdate"${busy ? ' disabled' : ''}>${busy ? 'Updating' : 'Update now'}</button></span></div>`
-      + sRow('Router memory', '<span>About 17 MB while on</span>'))) && upd && $('adUpdate')) $('adUpdate').focus({ preventScroll: true });
+      + (a.engine === 'adguard' ? '' : sRow('Router memory', '<span>About 17 MB while on</span>')))
+    + agRows(a)) && upd && $('adUpdate')) $('adUpdate').focus({ preventScroll: true });
   put('sAdMsg', a.msg ? esc(a.msg) : '');
   const l = a.allow || [];
   put('alNote', ro ? 'set in AdGuard Home' : l.length ? `${plural(l.length, 'domain')}, never blocked` : 'never blocked');
@@ -413,13 +468,23 @@ function drawHero() {
   // an access point's third ping goes to the main router, which answers with the internet down: it does not count towards the verdict
   const w = D.wan, r = D.router, L = w.latency_ms, ls = (ap ? [L.cloudflare, L.google] : [L.cloudflare, L.google, L.isp]).filter(num).sort((a, b) => a - b), med = ls.length ? ls[Math.floor(ls.length / 2)] : null;
   const st = med == null ? 'drop' : med > 60 ? 'slow' : 'ok', sp = w.spark_down_mbps;
-  put('gName', esc(r.model || 'Router')); put('gSub', `${ap ? 'Access point · ' : ''}up ${esc(durH(r.uptime_s || 0))}`);
+  put('gName', esc(r.model || 'Router')); put('gSub', `${D.bridge ? 'Bridge mode · ' : ap ? 'Access point · ' : ''}up ${esc(durH(r.uptime_s || 0))}`);
+  if (D.bridge) {
+    // no route out of a bridge, so no ping: what passes through its line port says whether the line works
+    // a quiet moment is not a fault: idle only when nothing passed in the whole recent window, and then grey
+    const flow = (w.down_bps || 0) + (w.up_bps || 0) > 0 || (w.spark_down_mbps || []).some(v => v > 0), fb = flow ? 'ok' : 'off';
+    put('hNum', `${mbps(w.down_bps || 0)}<small>Mbps down</small>`);
+    $('hNum').dataset.tip = 'Download speed of the whole home, measured where the internet line enters this modem.';
+    put('hCap', `<span>${gl(fb)}<b>${flow ? 'Internet traffic is passing through' : 'No internet traffic right now'}</b></span>`);
+  } else {
   put('hNum', med == null ? '—<small>no ping reply</small>' : `${Math.round(med)}<small>ms ping</small>`);
   $('hNum').dataset.tip = ap ? 'The slower of the two internet ping times below, measured from this access point every few seconds.' : 'The middle of the three ping times below, measured from the router every few seconds.';
   put('hCap', `<span>${gl(st)}<b>${st === 'drop' ? (ap && !num(L.isp) ? 'Main router is not answering' : 'Internet looks down') : st === 'slow' ? 'Internet is up, but slow to answer' : 'Internet is working'}</b></span>`
     );   // crashes are told once, in Router health just below
+  }
   const lt = v => num(v) ? Math.round(v) + ' ms' : '—';
-  put('hPings', [['Cloudflare', '1.1.1.1', L.cloudflare, appTile('Cloudflare', 11, 'mini')], ['Google', '8.8.8.8', L.google, appTile('Google', 11, 'mini')],
+  $('hPings').hidden = !!D.bridge;
+  put('hPings', D.bridge ? '' : [['Cloudflare', '1.1.1.1', L.cloudflare, appTile('Cloudflare', 11, 'mini')], ['Google', '8.8.8.8', L.google, appTile('Google', 11, 'mini')],
     ap ? ['Main router', esc(u.gateway_ip4 || 'the router that connects to the internet'), L.isp, svgI('gw', 15)]
        : [esc(ispShort()), `the first hop in ${D.isp ? esc(D.isp) + "'s" : 'your provider’s'} network`, L.isp, ispTile(11)]].map(([n, to, v, tile]) =>
     `<span tabindex="0" data-tip="${n}, ${to}: ${num(v) ? v.toFixed(1) + ' ms' : 'no reply'}" aria-label="${n} ${lt(v)}">${tile}${lt(v)}</span>`).join(''));
@@ -428,7 +493,11 @@ function drawHero() {
   $('hSpark').dataset.tip = sp.length > 1 ? `Download over the last ${sp.length} samples, peak ${Math.max(...sp).toFixed(1)} Mbps` : '';
   const c = r.conntrack.count, today = `<span class="v tnum">${bytes((w.today_rx_bytes || 0) + (w.today_tx_bytes || 0))}</span>`, since = `Since midnight: ↓ ${bytes(w.today_rx_bytes || 0)} ↑ ${bytes(w.today_tx_bytes || 0)}`;
   // an access point: what passed through it (its uplink port, or its Wi-Fi when the port is not known), and where the main router is
-  put('hKv', ap ? `<div tabindex="0" data-tip="${since}. ${u.counted === 'wifi' ? 'Counted on the Wi-Fi radios, so devices on a cable are left out.' : `Counted on ${u.ifname ? 'port ' + esc(u.ifname) + ', ' : ''}the link to the main router.`}"><span class="k">${u.counted === 'wifi' ? 'Over Wi-Fi today' : 'Through this access point today'}</span>${today}</div>
+  put('hKv', D.bridge ? `<div tabindex="0" data-tip="${since}. Counted where the internet line enters this modem${u.ifname ? ' (' + esc(u.ifname) + ')' : ''}: every device's internet traffic."><span class="k">Internet today</span>${today}</div>
+    <div><span class="k">Online here</span><span class="v tnum">${plural(localDevs().length, 'device')}</span></div>
+    <div><span class="k">Router</span><span class="v sen tnum">${esc(u.gateway_ip4 || 'connected by cable')}</span></div>
+    <div><span class="k">This modem</span><span class="v sen tnum">${esc(u.ip4 || r.lan_ip || '—')}</span></div>`
+    : ap ? `<div tabindex="0" data-tip="${since}. ${u.counted === 'wifi' ? 'Counted on the Wi-Fi radios, so devices on a cable are left out.' : `Counted on ${u.ifname ? 'port ' + esc(u.ifname) + ', ' : ''}the link to the main router.`}"><span class="k">${u.counted === 'wifi' ? 'Over Wi-Fi today' : 'Through this access point today'}</span>${today}</div>
     <div><span class="k">Online here</span><span class="v tnum">${plural(localDevs().length, 'device')}</span></div>
     <div><span class="k">Main router</span><span class="v sen tnum">${esc(u.gateway_ip4 || '—')}</span></div>
     <div><span class="k">This access point</span><span class="v sen tnum">${esc(u.ip4 || r.lan_ip || '—')}</span></div>`
@@ -634,7 +703,7 @@ function drawHealth() {
   $('rWarn').hidden = !$('rWarn').__h;
   put('rDuo', `<div class="xstat"><div class="k"><span>CPU</span></div><div class="bn2"><span class="xbig">${num(r.cpu_pct) ? Math.round(r.cpu_pct) + '%' : '—'}</span>${num(r.load1) ? `<span class="note" tabindex="0" data-tip="Load average. Above the number of cores means work is queueing.">load ${r.load1.toFixed(2)}</span>` : ''}</div><div class="spk sm q t" id="rCpu" tabindex="0" data-tip="CPU, last ${r.cpu_hist.length} samples">${SPK(28)}</div></div>
     <div class="xstat"><div class="k"><span>Memory</span></div><div class="bn2"><span class="xbig">${mp == null ? '—' : Math.round(mp) + '%'}</span>${used == null ? '' : `<span class="note">${mb(used).replace(/ MB$/, / MB$/.test(mb(r.mem_total_bytes)) ? '' : ' MB')} of ${mb(r.mem_total_bytes)}</span>`}</div><div class="spk sm q t" id="rMem" tabindex="0" data-tip="Memory, last ${r.mem_hist.length} samples">${SPK(28)}</div></div>`);
-  $('rH2').textContent = D.ap ? 'Access point health' : 'Router health';
+  $('rH2').textContent = `${Box()} health`;
   sparkInto($('rCpu'), r.cpu_hist); sparkInto($('rMem'), r.mem_hist, 50);
   put('rBars', [...(apOff('flows') ? [] : [rows.conn]), ...rows.store].map(({ k, v, p }) => `<div><span>${k}</span><span class="v">${esc(v)}</span><span class="bar" role="img" aria-label="${k} ${p == null ? 'unknown' : Math.round(p) + '% used'}"><b style="width:${p == null ? 0 : Math.max(1, p)}%${p == null ? ';min-width:0' : ''}" class="${p >= 90 ? 'r' : p >= 75 ? 'y' : ''}"></b></span></div>`).join(''));
 }
@@ -701,7 +770,7 @@ function drawFilters() {
   $('fNet').parentNode.hidden = !nf;
   // access point: this box, then each one that shares its devices, with how many are on each
   const af = apsOn(), ac = {}; [...devs, ...(S.status.off ? D.offline : [])].forEach(d => { const k = apKey(d); if (k) ac[k] = (ac[k] || 0) + 1; });
-  const ah = (af ? [...(D.radios.length ? [{ id: 'self', name: D.ap ? 'This access point' : 'This router' }] : []), ...liveAps()] : []).map(n => `<label><input type="checkbox" data-apf="${esc(PM.nodeKey(n))}">${esc(n.name)} <span>${ac[PM.nodeKey(n)] || 0}</span></label>`).join('');
+  const ah = (af ? [...(D.radios.length ? [{ id: 'self', name: 'This ' + BOX() }] : []), ...liveAps()] : []).map(n => `<label><input type="checkbox" data-apf="${esc(PM.nodeKey(n))}">${esc(n.name)} <span>${ac[PM.nodeKey(n)] || 0}</span></label>`).join('');
   if (drawFilters.a !== ah) $('fAp').innerHTML = drawFilters.a = ah;
   $('fAp').parentNode.hidden = !af;
   document.querySelectorAll('#fpane input[data-apf]').forEach(i => i.checked = S.aps[i.dataset.apf] !== false);
@@ -868,7 +937,7 @@ function drawDetail() {
   const line = (a, f, cls) => a.length > 1 ? `<path d="${a.map((v, i) => `${i ? 'L' : 'M'}${(W - (a.length - 1 - i) * (W / 95)).toFixed(1)} ${(H - 6 - f(v) * (H - 16)).toFixed(1)}`).join(' ')}" class="${cls}"/>` : '';
   const am = Math.max(1, ...act);
   const health = act.length > 1 || sl ? `<svg viewBox="0 0 ${W} ${H}" preserveAspectRatio="none" role="img" aria-label="${sl ? (sl.nodes ? 'Signal on each access point' : 'Signal') + (act.length > 1 ? ' and activity' : '') : 'Activity'}, last 24 hours">${(sl ? sl.svg : '') + line(act, v => v / am, 'ln-d')}</svg>${sl ? sl.ylab : ''}`
-    : `<p>${d.rate_src || wifi ? 'The 24-hour chart fills in every 15 minutes.' : onMain(d) ? 'No activity reading for this device: its traffic does not pass through this access point.' : `No activity reading for this device: the ${BOX()} does not measure its traffic.`}</p>`;
+    : `<p>${d.rate_src || wifi ? 'The 24-hour chart fills in every 15 minutes.' : onMain(d) ? `No activity reading for this device: its traffic does not pass through this ${BOX()}.` : `No activity reading for this device: the ${BOX()} does not measure its traffic.`}</p>`;
   // (a device's moves are listed in its Roaming card, not twice)
   const evs = D.events.filter(e => e.who === d.mac && !(d.roams.length && e.kind === 'roam' && e.ts >= D.ts - 86400)).slice(-30).reverse();
   const warnI = '<svg class="warn" viewBox="0 0 24 24" aria-label="Warning"><path d="M12 3 2 21h20L12 3zM12 10v4M12 17.5h.01"/></svg>';
@@ -912,9 +981,9 @@ function drawDetail() {
       ${up ? `<div class="wire"></div>${hop(svgI('gw'), 'Main router', esc(U.gateway_ip4 || ''))}` : `<div class="wire dash"><span>${wire1}</span></div>
       ${via}
       <div class="wire"></div>
-      ${hop(svgI(D.ap ? 'radio' : 'gw'), esc(D.router.model || (D.ap ? 'Access point' : 'Router')), esc(D.ap ? U.ip4 || D.router.lan_ip || '' : (segOf(d) || {}).ip4 || D.router.lan_ip || ''))}
-      <div class="wire"><span>${num(D.wan.latency_ms.isp) ? Math.round(D.wan.latency_ms.isp) + ' ms' : ''}</span></div>
-      ${D.ap ? hop(svgI('gw'), 'Main router', esc(U.gateway_ip4 || '')) : hop(ispGlyph(20), esc(ispName()), esc(D.wan.ip4 || ''))}`}
+      ${hop(svgI(D.ap ? 'radio' : 'gw'), esc(D.router.model || Box()), esc(D.ap ? U.ip4 || D.router.lan_ip || '' : (segOf(d) || {}).ip4 || D.router.lan_ip || ''))}
+      <div class="wire"><span>${num(D.wan.latency_ms.isp) && !D.bridge ? Math.round(D.wan.latency_ms.isp) + ' ms' : ''}</span></div>
+      ${D.ap && !D.bridge ? hop(svgI('gw'), 'Main router', esc(U.gateway_ip4 || '')) : hop(ispGlyph(20), esc(ispName()), esc(D.wan.ip4 || ''))}`}
     </div>
     ${usingNow(d)}
     ${bare && act.length < 2 ? '' : `<div class="card">
@@ -928,7 +997,7 @@ function drawDetail() {
       <div class="tblwrap"${tabs.length > 1 ? ' role="tabpanel"' : ''}>${tbl}</div>
       <div class="btns">
         ${d.offline || up ? '' : `<button class="btn pri" data-act="capture" ${left > 0 || !canCap ? 'aria-disabled="true"' : ''}${canCap ? '' : ` data-tip="${esc(D.why('capture'))}"`}>${left > 0 ? `Capturing… ${left} s` : 'Capture 30 seconds'}</button>`}
-        ${cap && left <= 0 ? `<a class="btn" data-dl href="${API}?op=pcap&mac=${encodeURIComponent(d.mac)}" download="${d.mac.replace(/:/g, '')}.pcap">Download capture</a>` : ''}
+        ${cap && left <= 0 ? `<a class="btn" data-dl href="api/x?op=pcap&mac=${encodeURIComponent(d.mac)}" download="${d.mac.replace(/:/g, '')}.pcap">Download capture</a>` : ''}
         <button class="btn" data-act="rename">Rename</button>
         <span class="grow"></span>
         ${canBlock || d.blocked ? `<button class="btn ${d.blocked ? '' : 'dng'}" data-act="${d.blocked ? 'unblock' : 'block'}">${d.blocked ? 'Unblock' : 'Block internet'}</button>`
@@ -996,8 +1065,9 @@ function drawTopo() {
     return top + BUS + Math.ceil(n / cols) * (NH + RG);
   };
   all.forEach(g => g.bps = g.list.reduce((s, d) => s + d._t, 0));
-  const head = ap ? ['Main router', [U.gateway_ip4, num(U.latency_ms) ? Math.round(U.latency_ms) + ' ms' : ''].filter(Boolean).join(', '), gsvg(ICON.gw)] : [ispName(), D.wan.ip4 || '', ispGlyph(20, true)];
-  const self = [D.router.model || (ap ? 'Access point' : 'Router'), `${(ap && U.ip4) || D.router.lan_ip || ''}, ${localDevs().length} online`, gsvg(ap ? ICON.radio : ICON.gw)];
+  // bridge mode: the line enters here from the provider; the router is one of the devices below
+  const head = ap && !D.bridge ? ['Main router', [U.gateway_ip4, num(U.latency_ms) ? Math.round(U.latency_ms) + ' ms' : ''].filter(Boolean).join(', '), gsvg(ICON.gw)] : [ispName(), D.wan.ip4 || '', ispGlyph(20, true)];
+  const self = [D.router.model || Box(), `${(ap && U.ip4) || D.router.lan_ip || ''}, ${localDevs().length} online`, gsvg(ap ? ICON.radio : ICON.gw)];
   const wanBps = (D.wan.down_bps || 0) + (D.wan.up_bps || 0);
   const rsub = g => g.r ? `Ch. ${g.r.channel}, ${g.r.width_mhz} MHz, ${g.list.length} online` : g === up ? plural(g.n, 'device')
     : g.aps ? `${g.list.filter(d => !['down', 'unknown'].includes(d._ap.state)).length} of ${g.list.length} answering` : `${g.list.length} online`;
@@ -1183,7 +1253,7 @@ function drawRadioDevs() {
   const rate = v => v == null ? '<span class="idle">—</span>' : v < 8e4 ? `<span class="idle">${v > 0 ? '<0.1' : '0'}</span>` : mbps(v);
   put('rDevs', `<div class="hd"><span>Device</span><span>Band</span><span>Signal</span><span>Link speed</span><span>Retries</span><span class="rt">Traffic now, Mbps</span></div>` + (list.map((d, i) => { const [k, w] = d.sig ? sigSt(d.sig) : ['off', d.held ? 'Offline' : 'No reading'], rt = d.retry || 0, rk = rt >= 25 ? 'drop' : rt >= 10 ? 'slow' : 'ok', lb = esc(d._c.label);
     const tag = `<span class="btag${d.band === '5' ? '' : ' b24'}"><i></i>${d.band} GHz</span>`;
-    const head = grouped && (!i || where(list[i - 1]) !== where(d)) ? `<div class="grp"><a class="apl" href="#" data-apgo="${esc(d.node || (D.ap ? '' : 'self'))}">${d.node ? esc(apName(d)) : D.ap ? 'This access point' : 'This router'}</a>${grpNote(d.node || 'self')}</div>` : '';
+    const head = grouped && (!i || where(list[i - 1]) !== where(d)) ? `<div class="grp"><a class="apl" href="#" data-apgo="${esc(d.node || (D.ap ? '' : 'self'))}">${d.node ? esc(apName(d)) : 'This ' + BOX()}</a>${grpNote(d.node || 'self')}</div>` : '';
     return `${head}<button class="dr" data-dev="${esc(d.mac)}" aria-label="${lb}, ${d.band} GHz, ${d.sig ? d.sig + ' dBm, ' : ''}${w}. Open in Devices.">
       <span class="nm"><span class="ic">${devIcon(d, 16)}</span><span class="nmt"><b>${lb}</b>${d.me ? '<i class="you">You</i>' : ''}${tag}</span></span>
       ${tag}
@@ -1503,7 +1573,8 @@ function drawSettings() {
     : ['ok', `On for the LAN, port ${g.port || 22}${g.listening ? ', answering' : ''}`, `Checked ${ago(g.checked)}.`];
   put('sKv', (r.hostname ? sRow('Name', `<span>${esc(r.hostname)}</span>`) : '') + sRow('Model', `<span>${esc(r.model || '—')}</span>`) + sRow('Chip', `<span>${esc(r.soc || '—')}</span>`) + sRow('Firmware', `<span>${esc(r.firmware || '—')}</span>`)
     + sRow('Uptime', `<span>${durH(r.uptime_s || 0)}</span>`)
-    + (D.ap ? sRow('Works as', '<span>Access point</span>', `The main router${D.uplink && D.uplink.gateway_ip4 ? ' at ' + esc(D.uplink.gateway_ip4) : ''} connects to the internet, so connections, apps, the map, the ad blocker and device blocking live there. Install lookout on it to get them.`, 'mode') : '')
+    + (D.bridge ? sRow('Works as', '<span>Bridge mode</span>', `The internet line passes through this modem to the router behind it${D.uplink && D.uplink.gateway_ip4 ? ' at ' + esc(D.uplink.gateway_ip4) : ''}, which connects and hands out addresses. Connections, apps, the map, the ad blocker and device blocking live there. Install lookout on it to get them.`, 'mode')
+      : D.ap ? sRow('Works as', '<span>Access point</span>', `The main router${D.uplink && D.uplink.gateway_ip4 ? ' at ' + esc(D.uplink.gateway_ip4) : ''} connects to the internet, so connections, apps, the map, the ad blocker and device blocking live there. Install lookout on it to get them.`, 'mode') : '')
     + (g ? sRow('SSH', sSt(sh[0], esc(sh[1])), esc(sh[2]), 'ssh') : ''));
   put('sWarn', down ? `<div class="inset xr" role="status">${SI('drop')}<div><b><span class="sr">Problem: </span>SSH is down</b><small class="q">${esc(sshTxt(g))}</small></div></div>` : '');
   $('sWarn').hidden = !down;
@@ -1521,7 +1592,7 @@ function drawSettings() {
   put('bNote', l.length ? plural(l.length, 'device') : '');
   put('bList', l.map(d => `<li><span class="who"><span class="sq">${devIcon(d, 16)}</span><span><span class="dm">${esc(d._c.label)}</span><small class="sen">${esc(d.mac)}</small></span></span><button class="btn2 ghost" data-dev="${esc(d.mac)}" aria-label="Open ${esc(d._c.label)} in Devices">Open</button></li>`).join(''));
   $('bList').hidden = !l.length; $('bNone').hidden = !!l.length;
-  $('sBlk').hidden = apOff('block'); $('sRouterH').textContent = D.ap ? 'Access point' : 'Router';
+  $('sBlk').hidden = apOff('block'); $('sRouterH').textContent = Box();
   [...$('sIdx').children].forEach(a => { const c = $(a.hash.slice(1)); a.hidden = !!c && c.hidden; if (a.hash === '#sRouter') a.textContent = $('sRouterH').textContent; });
   sIdx();
 }
@@ -1708,6 +1779,9 @@ document.addEventListener('click', e => {
   const al = t.closest('[data-allow]'); if (al) return allowDomain(al.dataset.allow, true);
   const un = t.closest('[data-unallow]'); if (un) return allowDomain(un.dataset.unallow, false);
   const th = t.closest('#thSeg button'); if (th) return setTheme(th.dataset.th);
+  if (t.closest('#agInstall')) return agInstall();
+  if (t.closest('#agRemove')) return agRemove();
+  if (t.closest('#agPass')) return agPass();
   if (t.closest('#adUpdate')) { adUpd.at = Date.now(); adUpd.focus = document.activeElement === t.closest('#adUpdate'); drawAdSettings();
     return call('x', 'adblock_update', {}).then(() => toast('Updating the block list'), f => { adUpd.at = 0; drawAdSettings(); failed(f); }); }
   const ap = t.closest('[data-app]'); if (ap) { S.q = $('q').value = ap.dataset.app; go('clients'); const f = visible()[0]; if (f) { S.sel = f.mac; drawList(); drawDetail(); } return toast(`Showing devices that use ${ap.dataset.app}`); }
@@ -1784,8 +1858,8 @@ if (document.fonts && document.fonts.ready) document.fonts.ready.then(() => { if
    page, which also holds names people typed, Wi-Fi names nearby and rows of data. Sentences
    built where they are shown use BOX() / LK.box() instead. */
 const boxed = t => !(D && D.ap) ? t : String(t)
-  .replace(/\b(this|the|your|This|The|Your) router\b/g, '$1 access point')
-  .replace(/\bRouter (?=load\b|events\b)/g, 'Access point ').replace(/\bdashboard and router\b/g, 'dashboard and access point');
+  .replace(/\b(this|the|your|This|The|Your) router\b/g, '$1 ' + BOX())
+  .replace(/\bRouter (?=load\b|events\b)/g, Box() + ' ').replace(/\bdashboard and router\b/g, 'dashboard and ' + BOX());
 // the Access points page (aps.js): its place in the history (go('aps', id), back), and the shared helpers it draws with
 // leave a box's page for the list (it was removed): back when the list is the page before it, else the list in its place
 const apLeave = () => new Promise(res => { const st = history.state;

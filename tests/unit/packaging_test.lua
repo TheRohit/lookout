@@ -304,3 +304,16 @@ T.test("package files: the CGI entry runs api.lua from the bundle it sits in", f
   T.writef(d .. "/api.lua", 'io.write("bundle api ", (debug.getinfo(1, "S").source))\n')
   T.eq(T.sh("lua " .. q(d .. "/www/api/x")), "bundle api @" .. d .. "/api.lua")
 end)
+
+T.test("packaging: every run-dir file the web user's API touches is made for it at start", function()
+  -- api.lua runs as the unprivileged web user in the package: it cannot create files in the
+  -- root-owned run dir, only touch ones the init script made for it (the Channels page waited
+  -- forever when channels.want was missing)
+  local api = T.readf(T.ROOT .. "/router/api.lua")
+  local init = T.readf(T.ROOT .. "/packaging/openwrt/lookout/files/lookout.init.in")
+  local made = {}
+  for list in init:gmatch("for f in ([%w%._ ]+); do") do for f in list:gmatch("%S+") do made[f] = true end end
+  local missing = {}
+  for f in api:gmatch('sys%.touch%(RUN %.%. "/([%w%._]+)"%)') do if not made[f] then missing[#missing + 1] = f end end
+  T.same(missing, {})
+end)

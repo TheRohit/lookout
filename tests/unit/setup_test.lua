@@ -331,7 +331,7 @@ end)
 T.test("install step: only packages on the list", function()
   local j = SETUP.run_job({ steps = { { id = "install:dropbear", status = "pending" } } }, {})
   T.eq(j.steps[1].status, "failed")
-  T.eq(table.concat(SETUP.INSTALL_ALLOW, " "), "tcpdump-mini iw ca-bundle block-mount")
+  T.eq(table.concat(SETUP.INSTALL_ALLOW, " "), "tcpdump-mini iw ca-bundle block-mount ethtool")
 end)
 
 T.test("package offers: refused on read-only vendor firmware; sizes from the package manager's dry run", function()

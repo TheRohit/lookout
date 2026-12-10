@@ -126,7 +126,7 @@ M.USER = "lookout"
 M.ACL_NAME = "lookout-read"
 M.ACL_PATH = "/usr/share/rpcd/acl.d/lookout-read.json"
 M.NULL = string.rep("0", 32)
--- the ACL file, on short lines (the setup command carries it); the apostrophe is written ' so
+-- the ACL file, on short lines (the setup command carries it); the apostrophe is written \u0027 so
 -- that every single quote in the command opens or closes a quoted word of its own. ":subscribe" on
 -- hostapd.* lets the same sign-in follow joins and leaves as they happen (ap-listen.lua): it only
 -- receives hostapd's notifications, it cannot call anything more

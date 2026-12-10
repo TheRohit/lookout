@@ -4,6 +4,7 @@
 #     the frozen v1 reference, the real pre-rename Airtel capture and lines marked "rename-shim"
 #     (the compatibility shims)
 #  2. Airtel-only strings appear in router/ code only inside the Airtel profile and vendor/airtel/
+#     (and isp.lua, the table of providers known by address range or login, Airtel among them)
 #     and in router/www/ (the UI takes the ISP name from wan.isp; icons.js, the brand logos, may
 #     name the brand)
 #  3. only sys.lua touches the OS: no nixio/jsonc require, io.popen or os.execute elsewhere in
@@ -29,7 +30,7 @@ hits=$(files | grep -vE '^(tests/legacy/|tests/golden/|tests/fixtures/airtel-rea
 [ -z "$hits" ] || report "old name outside the rename tooling (mark shims with rename-shim)" "$hits"
 
 AIRTEL='ppp111|br0|192\.168\.1\.|ccctest|rtk_wifi6|wlan0|wlan1|RTW|Airtel|/tmp/app'
-hits=$(files 'router/*.lua' 'router/*.sh' 'router/lib/*' | grep -vE '^router/lib/lookout/(profiles/airtel_aot5222zy\.lua|vendor/airtel/)' |
+hits=$(files 'router/*.lua' 'router/*.sh' 'router/lib/*' | grep -vE '^router/lib/lookout/(profiles/airtel_aot5222zy\.lua|vendor/airtel/|isp\.lua$)' |
   while read -r f; do grep -nE "$AIRTEL" "$f" | sed "s|^|$f:|"; done)
 [ -z "$hits" ] || report "Airtel-only strings outside profiles/airtel_aot5222zy.lua and vendor/airtel/" "$hits"
 WWW='Airtel|/tmp/app|AOT5222|ppp111|rtk_wifi6|ccctest'

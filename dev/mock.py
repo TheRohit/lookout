@@ -16,6 +16,8 @@ plus synthetic history, DNS stats, events and flows.
     --no-adblock     ad blocker not installed      --adguard   ad blocker read-only (AdGuard Home)
     --no-block       device blocking unavailable   --no-capture  packet capture unavailable
     --no-geo         geo database missing (Map)
+    --adguard-mine   the ad blocker is an AdGuard Home lookout installed (writable)
+    --no-adguard     no offer to switch to AdGuard Home (vendor firmware, no room)
     --remote[=state] Settings → Remote access (dev/mock_remote.py): bare --remote is both set up outside
                      lookout; states: fresh running ts-login ts-approval ts-serve ts-serve-failed ts-stopped
                      ts-routes cf-public cf-anyway cf-unreachable cf-connect missing lowmem offline static vendor
@@ -31,6 +33,8 @@ plus synthetic history, DNS stats, events and flows.
                      switch (one IPv6-only), and a work network with nothing on it; Devices gets its Network filter
     --ap             an access point: another router has the internet link (no connections, DNS, ad blocker,
                      blocking or map here; the uplink port is counted). Works with either --device
+    --bridge         a modem in bridge mode (implies --ap): the internet line passes through to another
+                     router; counted at the line port, no pings beyond the LAN
     --nodes=N        N lookouts on this network, this one included (the header switcher, Settings →
                      Other lookouts); 4 and more (5 with --ap) add one that stopped answering, 5 and more one with a
                      long name. Default 1: none found. With --ap the first one is the main router
@@ -118,7 +122,7 @@ HERE = os.path.dirname(os.path.abspath(__file__))
 WWW = os.path.join(HERE, '..', 'router', 'www')
 KEY = 'devkey'
 FX = json.load(open(os.path.join(HERE, 'fixture.json')))
-SWITCHES = ['ap-slow', 'ubus', 'no-wifi', 'wired-only', 'no-dns', 'no-flows', 'no-flow-bytes', 'no-adblock', 'adguard', 'no-block', 'no-capture', 'no-geo', 'remote', 'sites', 'health', 'sync', 'empty', 'queue', 'ap', 'read-only-channels', 'unread-busy', 'no-discovery', 'same-id', 'vlans', 'roams', 'feeder', 'live', 'ap-sibling', 'ap-quiet', 'ap-nearby', 'no-hostapd', 'you-on-ap']
+SWITCHES = ['ap-slow', 'ubus', 'no-wifi', 'wired-only', 'no-dns', 'no-flows', 'no-flow-bytes', 'no-adblock', 'adguard', 'adguard-mine', 'no-adguard', 'no-block', 'no-capture', 'no-geo', 'remote', 'sites', 'health', 'sync', 'empty', 'queue', 'ap', 'read-only-channels', 'unread-busy', 'no-discovery', 'same-id', 'vlans', 'roams', 'feeder', 'live', 'ap-sibling', 'ap-quiet', 'ap-nearby', 'no-hostapd', 'you-on-ap', 'bridge']
 OPT = {'device': 'airtel'}
 def configure(argv):
     """Set the switches (a list like ['--device', 'generic', '--no-dns']); returns the port, if one was given."""
@@ -150,6 +154,7 @@ def configure(argv):
     if OPT.get('feeder'): OPT['ubus'] = True
     FEEDING['paired'] = bool(OPT.get('feeder') and OPT.get('ap')); FEEDING['last'] = None
     if OPT.get('vlans') and not dev_given: OPT['device'] = 'generic'   # the vendor firmware has one LAN
+    if OPT.get('bridge'): OPT['ap'] = True
     if OPT['device'] not in ('airtel', 'generic'): raise SystemExit('mock.py: --device is airtel or generic')
     if OPT.get('setup', 'jio') not in mock_setup.SCEN: raise SystemExit('mock.py: --setup is ' + '|'.join(mock_setup.SCEN))
     FEATURES['per_device_domains'] = bool(OPT.get('sites'))
@@ -258,6 +263,10 @@ def ins(nd=None, skip=0):
             for v in d['dev'].values(): v['s'] = {'~other': sum(v['s'].values())} if v['s'] else {}
             d.pop('geo', None)
         out = [[a, b, k, 'uplink' if how == 'line' else how] for a, b, k, how in out]
+    if OPT.get('bridge'):   # a bridge with no way out pings nothing (lookoutd.lua): no ping hours, only power cuts and restarts
+        for d in days.values():
+            for k in ('p', 'pn', 'pl', 'i', 'ia'): d[k] = [0] * 24
+        out = [o for o in out if o[2] != 'drop']
     if skip: return {'days': days, 'out': out}
     nowdev = {m: {'s': {a: v // 40 for a, v in x['s'].items()}} for m, x in list(days[time.strftime('%Y-%m-%d', lt)]['dev'].items())[:4]}
     now_ = geomock(r, nowdev); now_['t'] = int(now)
@@ -391,6 +400,13 @@ def ap_mode(s):
     # stock OpenWrt finds the uplink port in the bridge's table; the vendor firmware has none to read
     s['uplink'] = {'ifname': 'lan4' if generic else None, 'counted': 'port' if generic else 'wifi', 'bridge': 'br-lan' if generic else 'br0',
                    'ip4': '192.168.1.2', 'gateway_ip4': '192.168.1.1', 'gateway_mac': '02:00:5e:20:00:fe', 'latency_ms': 0.6}
+    if OPT.get('bridge'):
+        # a modem passing the line through: counted where the line enters, no pings out, the
+        # router behind it not named (it has no address on this LAN unless the owner gives one)
+        s['uplink'] = {'ifname': 'wan' if generic else 'nas0_100', 'counted': 'port', 'kind': 'bridge', 'bridge': 'br-lan' if generic else 'br0',
+                       'ip4': '192.168.1.1'}
+        w['latency_ms'] = {'cloudflare': None, 'google': None, 'isp': None}
+        if not generic: w['isp'] = 'Airtel Fiber'   # the profile still names the provider (normalize.lua wan.isp)
     for g in s['lan']['segments']:
         if g['id'] == 'lan': g['ip4'] = '192.168.1.2'
         g.pop('listed', None)   # an access point lists only what it sees itself
@@ -1103,14 +1119,21 @@ AB = {'on': False, 'since': 0, 'allow': ['spclient.wg.spotify.com']}
 ABTOP = [['googleads.g.doubleclick.net', 412], ['app-measurement.com', 298], ['graph.facebook.com', 0], ['ads.mopub.com', 141], ['analytics.tiktok.com', 96], ['securepubads.g.doubleclick.net', 77], ['data.mistat.xiaomi.com', 61]]
 def adstate():
     managed = OPT.get('adguard') is None
-    on = AB['on'] or not managed; busy = on and time.time() - AB['since'] < 4
+    mine = bool(OPT.get('adguard-mine'))
+    on = AB['on'] or not managed or mine; busy = on and time.time() - AB['since'] < 4 and not mine
     top = [x for x in ABTOP if x[1] and x[0] not in AB['allow']]
-    return {'on': on, 'managed': managed, 'busy': busy, 'count': 0 if busy or not on else 80608 - len(AB['allow']), 'updated': int(time.time() - 3 * 3600),
-            'blocked_today': 1873 if on and not busy else 0, 'top': top if on and not busy else [], 'allow': AB['allow'] if managed else [], 'msg': None,
-            'link': None if managed else 'http://192.168.1.1:3000'}
+    s = {'on': on, 'managed': managed, 'busy': busy, 'count': 0 if busy or not on else (284505 if mine else 80608) - len(AB['allow']), 'updated': int(time.time() - 3 * 3600),
+         'blocked_today': 1873 if on and not busy else 0, 'top': top if on and not busy else [], 'allow': AB['allow'] if managed else [], 'msg': None,
+         'link': 'http://192.168.1.1:3000' if mine or not managed else None}
+    if mine or not managed: s['engine'] = 'adguard'
+    if mine: s['lists'] = ['AdGuard DNS filter', 'StevenBlack Unified']
+    if not mine and managed and not OPT.get('no-adguard'):
+        s['adguard'] = {'can': True, 'download_bytes': 11706936, 'installed_bytes': 33761293, 'free_bytes': 106325606}
+    return s
 WRITES = ('rename', 'block', 'unblock', 'capture', 'adblock', 'adblock_update', 'adblock_allow', 'wifi_save', 'wifi_del',
           'features', 'sync_apply', 'sync_remove', 'sync_test', 'chan_set', 'peer_confirm', 'ap_add', 'ap_rename', 'ap_addr', 'ap_remove',
-          'ap_setup', 'ap_check', 'ap_probe', 'ap_unlink', 'ap_pair', 'feed_pair', 'feed_unpair')
+          'ap_setup', 'ap_check', 'ap_probe', 'ap_unlink', 'ap_pair', 'feed_pair', 'feed_unpair',
+          'geo_update', 'adguard_install', 'adguard_remove', 'adguard_login')
 def write(op, a):
     """(status, body) of a write whose arguments passed mock_spool.validate (actions.lua's answers)."""
     if op in ('wifi_save', 'wifi_del'): return 200, wifi(op, a)
@@ -1124,6 +1147,16 @@ def write(op, a):
     if op.startswith('sync_'): return mock_sync.route(op, a, FEATURES, len(FX['devices']))
     if op == 'features':   # Settings switches
         FEATURES.update(a['set']); return 200, {'ok': True, 'features': FEATURES}
+    if op == 'geo_update': OPT['no-geo'] = None; return 200, {'ok': True}
+    if op == 'adguard_install':
+        if OPT.get('no-adguard') or OPT.get('adguard'): return 400, {'error': 'adguard_flash'}
+        time.sleep(2); OPT['adguard-mine'] = True; AB['on'] = True; return 200, {'ok': True, 'user': 'lookout', 'link': 'http://192.168.1.1:3000'}
+    if op == 'adguard_remove':
+        if not OPT.get('adguard-mine'): return 400, {'error': 'adguard_not_managed'}
+        time.sleep(1); OPT['adguard-mine'] = None; AB['since'] = time.time(); return 200, {'ok': True}
+    if op == 'adguard_login':
+        if not OPT.get('adguard-mine'): return 400, {'error': 'adguard_not_managed'}
+        return 200, {'ok': True, 'user': 'lookout', 'pass': 'mock-password-not-real', 'link': 'http://192.168.1.1:3000'}
     if op.startswith('adblock') and OPT.get('adguard'): return 400, {'error': 'the ad blocker is managed by AdGuard Home'}
     if op == 'adblock': AB['on'] = a['on']; AB['since'] = time.time(); return 200, {'ok': True, 'on': AB['on']}
     if op == 'adblock_update': return 200, {'ok': True}

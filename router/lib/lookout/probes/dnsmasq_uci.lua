@@ -1,12 +1,13 @@
 -- probes/dnsmasq_uci: what UCI says about dnsmasq on stock OpenWrt, and what lookout would have to
--- change to read its query log. It NEVER changes anything and never restarts dnsmasq: setup()
+-- change to read its query log. Only wire_adblock() changes anything (the ad block list); setup()
 -- returns the `uci` commands and says whether a restart would be needed (plan sections 4
 -- dns_p:status()/setup(), 8.5, 10). The query log itself is read by probes/dns_dnsmasq.lua
 -- from log_path(); this module tells it where that is.
 --
 -- Facts from dnsmasq.init (openwrt-25.12): `logqueries 1` adds --log-queries=extra; `logfacility`
 -- set to an absolute path makes dnsmasq log to that file (created, and mounted into the jail);
--- `addnhosts` is a list of extra hosts files; `confdir` defaults to /tmp/dnsmasq.<cfg>.d where
+-- `addnhosts` is a list of extra hosts files, on top of every file in /tmp/hosts (where lookout's ad
+-- block list goes; `ignore_hosts_dir 1` turns that off); `confdir` defaults to /tmp/dnsmasq.<cfg>.d where
 -- <cfg> is the section's real id: the name for a named section, the generated cfgXXXXXX id for the
 -- usual anonymous one (seen in the 25.12.6 lab: /tmp/dnsmasq.cfg01411c.d), which only
 -- `uci -X show` reveals; confdir is nil when that id cannot be found; `port 0` disables DNS.
@@ -22,6 +23,8 @@
 --     dnsmasq_p:setup(on) -> plan = { changes = { "uci set ...", ... }, needs_restart = bool, restart = cmd }
 --        nil, reason when there is nothing to change. Nothing is executed.
 --     dnsmasq_p:log_path() -> the file dnsmasq writes queries to, or nil (syslog / off)
+--     dnsmasq_p:wire_adblock() -> true when it named the ad block list in UCI (only for a list
+--        dnsmasq does not read already; see reads())
 --   pure (tests): instances(uci_secs, ids) section_ids(uci_X_text) status_from(instances, want_log, adblock_file, running) plan(instances, on, want_log, adblock_file)
 local sys = require "lookout.sys"
 local U = require "lookout.probes.putil"
@@ -51,6 +54,7 @@ function M.instances(secs, ids)
         confdir = o.confdir or ((s.name or (ids and ids[n])) and ("/tmp/dnsmasq." .. (s.name or ids[n]) .. ".d") or nil),
         addnhosts = U.list(o.addnhosts), port = tonumber(o.port) or 53, leasefile = o.leasefile,
         noresolv = o.noresolv == "1", servers = U.list(o.server), interfaces = U.list(o.interface),
+        ignore_hosts_dir = o.ignore_hosts_dir == "1",
       }
     end
   end
@@ -58,6 +62,10 @@ function M.instances(secs, ids)
 end
 
 local function has(l, v) for _, x in ipairs(l or {}) do if x == v then return true end end; return false end
+-- dnsmasq reads every file in /tmp/hosts unless ignore_hosts_dir is set, plus each addnhosts entry
+function M.reads(i, file)
+  return has(i.addnhosts, file) or (not i.ignore_hosts_dir and file:match("^/tmp/hosts/[^/]+$") ~= nil)
+end
 
 function M.status_from(inst, want_log, adblock_file, running)
   local i = inst[1]
@@ -65,7 +73,7 @@ function M.status_from(inst, want_log, adblock_file, running)
   local logging = i.logqueries and i.logfile ~= nil
   local st = { source = "dnsmasq", running = running, port = i.port, log_path = logging and i.logfile or nil,
                logging = logging, covers_all_clients = i.port == 53,
-               adblock_listed = adblock_file and has(i.addnhosts, adblock_file) or nil }
+               adblock_listed = adblock_file and M.reads(i, adblock_file) or nil }
   if i.port ~= 53 then st.note = i.port == 0 and "dns_disabled" or "not_on_port_53"
   elseif not i.logqueries then st.note = "logqueries_off"
   elseif not i.logfile then st.note = "logs_to_syslog"
@@ -82,7 +90,7 @@ function M.plan(inst, on, want_log, adblock_file)
   if on then
     if not i.logqueries then c[#c + 1] = "uci set " .. i.section .. ".logqueries='1'" end
     if want_log and i.logfacility ~= want_log then c[#c + 1] = "uci set " .. i.section .. ".logfacility='" .. want_log .. "'" end
-    if adblock_file and not has(i.addnhosts, adblock_file) then c[#c + 1] = "uci add_list " .. i.section .. ".addnhosts='" .. adblock_file .. "'" end
+    if adblock_file and not M.reads(i, adblock_file) then c[#c + 1] = "uci add_list " .. i.section .. ".addnhosts='" .. adblock_file .. "'" end
   else
     if i.logqueries then c[#c + 1] = "uci delete " .. i.section .. ".logqueries" end
     if want_log and i.logfacility == want_log then c[#c + 1] = "uci delete " .. i.section .. ".logfacility" end
@@ -102,7 +110,8 @@ end
 function M.new(ctx)
   local cfg = ctx and ctx.cfg or {}
   local want = cfg.dns_log or ((cfg.run_dir or "/tmp/lookout") .. "/dns.log")
-  local ab = cfg.adblock_hosts
+  -- the ad block hosts file adblock.sh writes (empty while the ad block is off)
+  local ab = cfg.adblock_hosts or ((cfg.run_dir or "/tmp/lookout") .. "/adblock.hosts")
   local o = {}
   function o:instances() return M.instances(U.uci(sys.uci_show("dhcp")), M.section_ids(sys.sh("uci -q -X show dhcp"))) end
   function o:status()
@@ -110,6 +119,15 @@ function M.new(ctx)
     return M.status_from(self:instances(), want, ab, running)
   end
   function o:setup(on) return M.plan(self:instances(), on, want, ab) end
+  -- make dnsmasq read the ad block list when it does not (a list outside /tmp/hosts, or
+  -- ignore_hosts_dir set): one uci change and a dnsmasq restart. true when it was changed.
+  function o:wire_adblock()
+    local i = self:instances()[1]
+    if not i or M.reads(i, ab) then return false end
+    if not (i.section:match("^[%w_@%[%]%.%-]+$") and ab:match("^/[%w_%./%-]+$")) then return false end
+    local r = sys.exec("uci add_list " .. i.section .. ".addnhosts='" .. ab .. "' && uci commit dhcp && /etc/init.d/dnsmasq restart >/dev/null 2>&1")
+    return r == 0 or r == true
+  end
   function o:log_path()
     local i = self:instances()[1]
     return i and i.logqueries and i.logfile or nil

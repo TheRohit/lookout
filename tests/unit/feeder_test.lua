@@ -375,7 +375,7 @@ end)
 
 T.test("feedc: the command checks OpenWrt, then a lookout that can pair, then room before any download; pins only a release that can pair", function()
   T.eq(FC.setup_command({ code = "x" }), nil)
-  local c = FC.setup_command({ code = CODE:upper(), version = "0.9.6" })
+  local c = FC.setup_command({ code = CODE:upper(), version = "0.9.7" })
   -- a script for `sh -e` in a here-document, on short lines (OpenWrt's shell keeps 511 characters
   -- of a pasted line): nothing runs before the last line is in, the first failure stops it
   T.eq(c:sub(1, 14), "sh -e <<'EOF'\n"); T.eq(c:sub(-4), "\nEOF")
@@ -384,18 +384,18 @@ T.test("feedc: the command checks OpenWrt, then a lookout that can pair, then ro
   T.ok(at("[ -f /etc/openwrt_release ]") < at("for p in /usr/bin/lookout /opt/lookout/lookout"), "OpenWrt first")
   T.ok(at("grep -q 'feeder <code>'") < at("df -kP /overlay"), "a lookout that can pair needs nothing more")
   T.ok(at("-ge " .. FC.NEED_KB) < at("wget -q"), "room is checked before anything is downloaded")
-  T.ok(at("wget -q -T 30 -O \"$T/install.sh\" " .. FC.INSTALL) < at("sh \"$T/install.sh\" --no-luci --version 0.9.6 </dev/null"), "downloaded to a file, checked, then run")
+  T.ok(at("wget -q -T 30 -O \"$T/install.sh\" " .. FC.INSTALL) < at("sh \"$T/install.sh\" --no-luci --version 0.9.7 </dev/null"), "downloaded to a file, checked, then run")
   T.ok(at("tail -n 1 \"$T/install.sh\" | grep -qx 'main \"$@\"'"), "a cut-off download never runs")
   T.match(c, "\n\"%$L\" feeder " .. CODE .. " </dev/null\nEOF$", "pairing is the last step; nothing reads the script's input")
   T.eq(c:find(TOKEN, 1, true), nil, "never the token")
   T.eq(c:find("--force", 1, true), nil, "never forces past the wrong-box check")
   T.eq(c:find("[\t\r]"), nil, "no tab (the line editor completes on it) or carriage return")
-  -- a development build (0.9.5 is the release before pairing) or none: no pin, the newest
-  T.eq(FC.setup_command({ code = CODE, version = "0.9.5" }):find("--version", 1, true), nil)
+  -- a development build (0.9.6 is the release before pairing) or none: no pin, the newest
+  T.eq(FC.setup_command({ code = CODE, version = "0.9.6" }):find("--version", 1, true), nil)
   T.eq(FC.setup_command({ code = CODE }):find("--version", 1, true), nil)
   T.ok(FC.setup_command({ code = CODE, version = "1.0.0" }):find("--version 1.0.0", 1, true))
   T.eq(FC.setup_command({ code = CODE, version = "1.0; reboot" }):find("reboot", 1, true), nil)
-  T.eq(FC.at_least("0.10.0", "0.9.6"), true); T.eq(FC.at_least("0.9.5", "0.9.6"), false, "0.9.5 has no lookout feeder")
+  T.eq(FC.at_least("0.10.0", "0.9.7"), true); T.eq(FC.at_least("0.9.6", "0.9.7"), false, "0.9.6 has no lookout feeder")
   local rm = FC.removal_command()
   T.eq(rm:sub(1, 14), "sh -e <<'EOF'\n"); T.match(rm, "\n\"%$L\" feeder off </dev/null\nEOF$")
   T.ok(rm:find("grep -qx 'paired: yes' || { echo '" .. FC.NOT_PAIRED .. "' >&2; exit 1; }", 1, true), "only on a paired box")
@@ -403,7 +403,7 @@ end)
 
 T.test("feedc: every line of the pairing and unpairing commands fits OpenWrt's shell", function()
   local A = require "lookout.aps"
-  for _, v in ipairs({ "0.9.6", "0.9.5", "10.20.30", false }) do
+  for _, v in ipairs({ "0.9.7", "0.9.6", "10.20.30", false }) do
     for _, c in ipairs({ FC.setup_command({ code = CODE, version = v or nil }), FC.removal_command() }) do
       for l in (c .. "\n"):gmatch("([^\n]*)\n") do T.ok(#l <= A.MAX_LINE, #l .. ": " .. l) end
     end
@@ -445,8 +445,8 @@ T.test("the pasted command in the test image: no room, no download, a cut-off do
   if sys.stat("/usr/bin/lookout") or sys.stat("/opt/lookout") then T.skip("lookout is installed in this image") end
   local function clean(S) os.execute("rm -rf " .. S .. " /usr/bin/lookout /opt/lookout /tmp/lookout-pair.*") end
   local function pairdirs() return T.sh("ls -d /tmp/lookout-pair.* 2>/dev/null") end
-  local REL = FC.setup_command({ code = CODE, version = "0.9.6" })
-  local DEV = FC.setup_command({ code = CODE, version = "0.9.5" })
+  local REL = FC.setup_command({ code = CODE, version = "0.9.7" })
+  local DEV = FC.setup_command({ code = CODE, version = "0.9.6" })
   local S = T.tmpdir() .. "/s"
   -- 1. an 8 MB-flash access point (the Archer C6 v2: 144 KB free): one sentence, nothing downloaded or changed
   shims(S, { free = 144 })
@@ -471,7 +471,7 @@ T.test("the pasted command in the test image: no room, no download, a cut-off do
   out, rc = paste(S, REL)
   T.eq(rc, 1); T.match(out, "not enough flash"); T.eq(T.readf(S .. "/feeder.args"), nil); T.eq(pairdirs(), "")
   clean(S)
-  -- 5. a development build (0.9.5 has no pairing): no pin; the newest it gets is checked after the install
+  -- 5. a development build (0.9.6 has no pairing): no pin; the newest it gets is checked after the install
   shims(S, { free = 50000, install = "old" })
   out, rc = paste(S, DEV)
   T.eq(T.readf(S .. "/install.args"), "--no-luci\n", "no --version for a release that cannot pair")
@@ -481,7 +481,7 @@ T.test("the pasted command in the test image: no room, no download, a cut-off do
   shims(S, { free = 50000 })
   T.writef("/usr/bin/lookout", fake("", S)); os.execute("chmod 755 /usr/bin/lookout")
   out, rc = paste(S, REL)
-  T.eq(rc, 0, out); T.eq(T.readf(S .. "/install.args"), "--no-luci --version 0.9.6\n"); T.eq(T.readf(S .. "/feeder.args"), "feeder " .. CODE .. "\n")
+  T.eq(rc, 0, out); T.eq(T.readf(S .. "/install.args"), "--no-luci --version 0.9.7\n"); T.eq(T.readf(S .. "/feeder.args"), "feeder " .. CODE .. "\n")
   T.eq(pairdirs(), "", "the download is removed")
   clean(S)
   -- 7. a lookout that can pair is there: nothing checked or downloaded, just paired
@@ -516,7 +516,7 @@ T.test("the pairing and unpairing commands pasted into the access point's shell 
   end
   local function said(out, line) return ("\n" .. out):find("\n" .. line .. "\n", 1, true) ~= nil end
   local function clean() os.execute("rm -rf " .. S .. " /usr/bin/lookout /opt/lookout /tmp/lookout-pair.*") end
-  local REL = FC.setup_command({ code = CODE, version = "0.9.6" })
+  local REL = FC.setup_command({ code = CODE, version = "0.9.7" })
   local READY = "lookout: access point ready"
   -- the wrong box (not OpenWrt): it says so, exits 1, nothing downloaded or installed
   shims(S, { free = 50000 })
@@ -637,7 +637,7 @@ local function site(conf, o)
   o = o or {}
   local tmp = T.tmpdir()
   T.writef(tmp .. "/lookout.conf", conf)
-  T.writef(tmp .. "/VERSION", "0.9.6\n")
+  T.writef(tmp .. "/VERSION", "0.9.7\n")
   local H = require("lookout.actions").new({ cfg = { base = tmp, data_dir = tmp, run_dir = tmp, lan_ip = "10.0.0.1", lan_mask = "24", topology = o.topology, key_file = tmp .. "/etc/key" },
     base = tmp, data = tmp, run = tmp, pass_dir = tmp .. "/pass" })
   return H, tmp
@@ -661,7 +661,7 @@ T.test("ap actions (Round E): pairing keeps a 128-bit token only root reads; the
   local pf = tmp .. "/pass/ap-" .. ID .. ".token"
   local tok = T.readf(pf):match("^(%x+)\n$")
   T.eq(#tok, 32); T.eq(mode(pf), 600)
-  T.eq(r.code, SHA.hex(tok)); T.match(r.command, "\n\"%$L\" feeder " .. r.code .. " </dev/null\nEOF$"); T.ok(r.command:find("--version 0.9.6", 1, true))
+  T.eq(r.code, SHA.hex(tok)); T.match(r.command, "\n\"%$L\" feeder " .. r.code .. " </dev/null\nEOF$"); T.ok(r.command:find("--version 0.9.7", 1, true))
   T.eq(r.command:find(tok, 1, true), nil, "the token is never shown")
   T.eq(T.readf(tmp .. "/lookout.conf"), UPSTAIRS, "nothing changes until Check")
   local again = H.ap_pair({ id = ID })

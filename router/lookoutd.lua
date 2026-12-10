@@ -81,6 +81,9 @@ local RUN     = cfg.run_dir
 -- access point (config.lua): no internet link of its own. What it counts instead is what
 -- passes through it: the port that leads to the main router, else its Wi-Fi interfaces.
 local AP      = cfg.topology == "ap"
+-- bridge mode: a modem that passes the internet through to another router (cfg.bridge: its
+-- internet-side bridge port). It has no route out, so it pings nothing beyond the LAN.
+local BRIDGE  = AP and cfg.bridge ~= nil
 local WAN     = cfg.wan or (not AP and "wan" or nil)
 local LAN4    = cfg.lan4 or "^192%.168%."
 local ONESHOT = cfg.oneshot
@@ -110,6 +113,7 @@ local US   = require "lookout.analytics.using"
 local I    = require "lookout.analytics.insights"
 local GP   = require "lookout.analytics.geoprobe"
 local G    = require "lookout.analytics.geo"
+local ISPD = require "lookout.isp"
 local MD   = require "lookout.analytics.mdns"
 local BX   = require "lookout.analytics.blackbox"
 local RB   = require "lookout.analytics.reboots"
@@ -123,6 +127,7 @@ local APF  = require "lookout.apfeed"
 local FD   = require "lookout.feeder"
 local N    = require "lookout.normalize"
 local DOC  = require "lookout.doctor"
+
 local CAPS = require "lookout.caps"
 local ST   = require "lookout.store"
 local COV  = require "lookout.analytics.coverage"
@@ -133,7 +138,23 @@ local dns, ct = DNS.dns, US.ct
 -- State shared by the modules. Fields that are replaced (not just changed) during a run live
 -- here, so every module sees the current table: names/blocked (reload), the address maps
 -- (every cycle), rad, prev, tickn.
-local L = { cfg = cfg, SCRIPTENV = SCRIPTENV, vcall = vcall, VENDOR = VENDOR, perdom = N.truthy(cfg.per_device_domains) }
+local L = { cfg = cfg, SCRIPTENV = SCRIPTENV, vcall = vcall, VENDOR = VENDOR, perdom = N.truthy(cfg.per_device_domains), bridge = BRIDGE }
+-- the provider when config and profile name none (state wan.isp, isp.lua): geo.bin owner of the
+-- WAN's public addresses, else a known IPv6 range or PPPoE login domain. The login itself is read
+-- once and only its domain kept.
+local function isp_auto(wan)
+  if AP or (cfg.isp_name and cfg.isp_name ~= "") or type(wan) ~= "table" then L.isp_auto = nil; return end
+  if L.isp_realm == nil and wan.proto then
+    L.isp_realm = false
+    -- the logical interface (network.<id>), not the device (pppoe-wan)
+    if wan.proto == "pppoe" and type(wan.id) == "string" and wan.id:match("^[%w_]+$") then
+      L.isp_realm = ISPD.realm((sys.run("uci -q get network." .. wan.id .. ".username 2>/dev/null") or ""):match("^%s*(.-)%s*$")) or false
+    end
+  end
+  L.isp_auto = (ISPD.detect(wan, G.where, L.isp_realm or nil))
+end
+L.find_isp = isp_auto   -- (for step(), through L: Lua 5.1 allows a function 60 upvalues)
+
 
 -- the doctor picks one probe per domain (plan section 4) and says what this router can report;
 -- caps in the state document is its report reduced (caps.lua). Written to <run>/doctor.json
@@ -185,6 +206,8 @@ L.lat = {}
 -- the first hop that is pinged: the ISP's end of the line, or an access point's main router
 local function first_hop()
   local tp = NP:topology() or {}
+  -- a bridge reaches the internet only when it has a default route (through the router behind it)
+  if BRIDGE then L.routed = CONFIG.parse_proc_route(sys.readf("/proc/net/route")) ~= nil end
   if AP then return (tp.uplink and tp.uplink.gateway) or cfg.gateway end
   return (tp.wan or {}).peer
 end
@@ -217,6 +240,7 @@ APF.init(L)     -- ... and the ones that share their station lists: asked in the
 -- it also keeps the feed for the main router (feeder.lua), in RAM, from what each cycle reads
 local FEEDF = AP and not sys.replay and not ONESHOT and FD.hash_path(cfg) or nil
 local feed = { on = false }
+L.feed = feed   -- (step() reaches it through L: Lua 5.1 allows it 60 upvalues)
 local function feed_check()
   feed.on = FEEDF ~= nil and FD.read_hash(FEEDF) ~= nil
   if feed.on and not feed.f then feed.f = FD.new() end
@@ -354,8 +378,17 @@ local topo_n, topo_t0 = 0, nil
 if not sys.replay and not ONESHOT and cfg.src.topology == "auto" and cfg.topology_seen then CONFIG.topology_remember(cfg, cfg.topology_seen) end
 local function topology_watch(t)
   if sys.replay or ONESHOT or (cfg.src.topology ~= nil and cfg.src.topology ~= "auto") then return end
-  local ev, gw = CONFIG.topology_evidence(cfg, NP.read_topology and NP:topology() or nil)
+  local ev, gw, bw = CONFIG.topology_evidence(cfg, NP.read_topology and NP:topology() or nil)
   local cur = AP and "ap" or "router"
+  -- a router that became a bridge, or the other way: the same mode, another way of counting
+  if ev == "ap" and AP and (bw ~= nil) ~= BRIDGE then
+    -- started before the modem had put its line in the bridge (nothing seen then, the mode
+    -- remembered): start over once, quietly, rather than wait 10 minutes and log a change
+    if bw and not cfg.topology_seen and not sys.stat(RUN .. "/topo.late") then
+      writef(RUN .. "/topo.late", tostring(math.floor(t))); SETUPD.restart_wanted = true; return
+    end
+    ev = bw and "bridge" or "ap_routed"
+  end
   if not ev then return end
   if ev == cur then
     topo_n, topo_t0 = 0, nil; CONFIG.topology_remember(cfg, ev)
@@ -382,9 +415,11 @@ local function topology_watch(t)
   local last = sys.stat(RUN .. "/topo.flip")
   if last and sys.time() - last.mtime < 3600 then return end
   writef(RUN .. "/topo.flip", tostring(math.floor(t)))
+  if ev == "bridge" or ev == "ap_routed" then ev = "ap" end
   CONFIG.topology_remember(cfg, ev)
-  E.event("router", "mode", ev == "ap" and "This router is now an access point: another router connects to the internet. History from before is kept."
-                                       or "This router now connects to the internet itself. History from before is kept.")
+  E.event("router", "mode", bw and "This router now passes the internet through to another router (bridge mode). History from before is kept."
+                         or ev == "ap" and "This router is now an access point: another router connects to the internet. History from before is kept."
+                         or "This router now connects to the internet itself. History from before is kept.")
   SETUPD.restart_wanted = true
 end
 
@@ -426,7 +461,7 @@ local function step()
   if tickn % 30 == 1 or #L.rad == 0 or (#L.rad < 2 and tickn % 3 == 0) then
     L.rad = WIFI:radios() or {}
     if not L.isp_peer or AP then L.isp_peer = first_hop() or L.isp_peer end
-    if tickn % 30 == 1 then pcall(G.sethome, NP:topology().wan) end
+    if tickn % 30 == 1 then local w = NP:topology().wan; pcall(G.sethome, w); pcall(L.find_isp, w); L.wan_phys = type(w) == "table" and w.phys_ifname or nil end
   end
   local mac2ip, ip2mac, mac2dev = {}, {}, {}
   local nets, netof, per, other = EVERY and L.lans, {}, {}, {}
@@ -528,6 +563,13 @@ local function step()
   local prev = L.prev
   local wc = WAN and nd[WAN]
   local wan = { rx = wc and wc.rx_bytes or 0, tx = wc and wc.tx_bytes or 0 }
+  -- hardware flow offloading: the WAN port's own counters (the kernel's miss offloaded traffic;
+  -- they include the Ethernet and PPPoE headers, a percent or two). A change of source skips one
+  -- sample (prev.wan.src)
+  if not AP and L.wan_phys and NP.hw_bytes then
+    local ok, hw = pcall(NP.hw_bytes, NP, L.wan_phys)
+    if ok and hw then wan = { rx = hw.rx, tx = hw.tx, src = "hw:" .. L.wan_phys } end
+  end
   local wl = 0; for _, i in ipairs(cfg.wifi or {}) do wl = wl + (nd[i] and nd[i].tx_bytes or 0) end
   if AP then
     -- the uplink port: received = from the main router = down. Without a known port, the Wi-Fi
@@ -632,8 +674,12 @@ local function step()
   do local ok, err = pcall(function() APF.tick(t, live_, NODES.ubus_list(lk_)) end); if not ok then io.stderr:write("lookout: access point lists: " .. tostring(err) .. "\n") end end
   -- every 2 min (30 s while watched); every 15 s while the internet looks down, to time the outage
   if t - lastping >= I.pingevery(live_) then lastping = t
-    lat.cf = NP:ping("1.1.1.1"); lat.g = NP:ping("8.8.8.8"); if L.isp_peer then lat.isp = NP:ping(L.isp_peer) end
-    I.ping(t, lat.cf, lat.g, lat.isp)
+    local inet = not L.bridge or L.routed
+    if inet then lat.cf = NP:ping("1.1.1.1"); lat.g = NP:ping("8.8.8.8") end
+    if L.isp_peer then lat.isp = NP:ping(L.isp_peer) end
+    -- a bridge with no way out: nothing beyond the LAN to time, and no lost pings to count. This
+    -- box running is what closes a restart's outage (not a ping).
+    if inet then I.ping(t, lat.cf, lat.g, lat.isp) else I.up(t) end
   end
 
   live.wanup = up_bps
@@ -642,7 +688,7 @@ local function step()
   pcall(APF.lease_fill, st, mac2ip, ip2mac, L.lease4)   -- a quiet device on an access point: its address from its lease
   local devs, offline, apps, retryhist = DV.step(t, dt, st)
   local cpu_pct, up_s = RT.step(st, ctot, cidle, mt, ma, smp.uptime)
-  if feed.on then feed.step(t, tickn, st, smp) end
+  if L.feed.on then L.feed.step(t, tickn, st, smp) end
 
   -- nobody looking: skip building state.json (shell-outs + a big JSON encode)
   if live_ then
@@ -652,7 +698,7 @@ local function step()
                                retryhist = retryhist, sync_state = sync_state, stations = st,
                                topo = NP:topology(), dns_status = L.probes.dns:status(), uplink = L.uplink,
                                ports = L.ports, portmeta = L.portmeta, portseen = L.portseen, port_rates = prates,
-                               feeding = feed.doc(), lookouts = lk, nodes = (function() local ok, n = pcall(NODES.list, t, lk); return ok and n or nil end)(), lookouts_more = PE.more(t), lookouts_unlisted = PE.unlisted(t), lookouts_missing = PE.missing() })
+                               feeding = L.feed.doc(), lookouts = lk, nodes = (function() local ok, n = pcall(NODES.list, t, lk); return ok and n or nil end)(), lookouts_more = PE.more(t), lookouts_unlisted = PE.unlisted(t), lookouts_missing = PE.missing() })
     if ONESHOT then
       if prev.st then io.write(json.stringify(state)); if Q.SYNC then tail_step(t, devs) end; return true end
     else
@@ -683,7 +729,10 @@ end
 -- reload names/blocks and the Settings switches (api.lua op=features) when the API touches them
 local function reload()
   -- `lookout geo update` installed a new location database
-  if readf(RUN .. "/geo.reload") then sys.remove(RUN .. "/geo.reload"); local ok, err = pcall(G.geoinit); if not ok then warn("geo: ", err) end end
+  if readf(RUN .. "/geo.reload") then
+    sys.remove(RUN .. "/geo.reload"); local ok, err = pcall(G.geoinit); if not ok then warn("geo: ", err) end
+    local w = NP:topology().wan; pcall(G.sethome, w); pcall(isp_auto, w)   -- the new table can name the home country and provider
+  end
   -- Settings → Cloud sync or `lookout sync` changed the destinations
   if readf(RUN .. "/sync.reload") then sys.remove(RUN .. "/sync.reload"); local ok, err = pcall(Q.reload, L); if not ok then warn("sync: ", err) end end
   if readf(RUN .. "/reload") then
@@ -722,7 +771,7 @@ writef(PIDF, tostring(sys.getpid()))
 do local o = loadjson(RUN .. "/ipdom.json", nil); if type(o) == "table" then dns.old = o end; sys.remove(RUN .. "/ipdom.json") end
 DNS.seed()
 do local ok, err = pcall(RB.check); if not ok then warn("reboot log: ", err) end end
-do local ok, err = pcall(G.geoinit); if not ok then warn("geo: ", err) end; pcall(G.sethome, NP:topology().wan) end
+do local ok, err = pcall(G.geoinit); if not ok then warn("geo: ", err) end; local w = NP:topology().wan; pcall(G.sethome, w); pcall(isp_auto, w); L.wan_phys = type(w) == "table" and w.phys_ifname or nil end
 do local ok, err = pcall(GP.hintsinit); if ok then ok, err = pcall(GP.prload) end; if not ok then warn("geohints: ", err) end end
 do local ok, err = pcall(I.boot); if not ok then warn("insights boot: ", err) end end
 

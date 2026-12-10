@@ -516,8 +516,13 @@
             "string",
             "null"
           ],
-          "description": "AdGuard Home's web interface (read-only engine: managed is false)"
-        }
+          "description": "AdGuard Home's web interface (engine adguard)"
+        },
+          "engine": {"enum": ["hosts", "adguard"], "description": "absent: hosts (the built-in list)"},
+          "lists": {"type": "array", "items": {"type": "string"}, "description": "AdGuard Home: the names of the lists turned on"},
+          "adguard": {"type": "object", "description": "the offer to switch to AdGuard Home (adguard_install); absent where it can never run",
+            "properties": {"can": {"type": "boolean"}, "why": {"type": ["string", "null"]}, "download_bytes": {"type": "integer", "minimum": 0},
+              "installed_bytes": {"type": "integer", "minimum": 0}, "free_bytes": {"type": ["integer", "null"], "minimum": 0}}, "required": ["can"]}
       },
       "description": "absent when this router has no ad blocker lookout can show"
     },
@@ -2179,6 +2184,11 @@
             "null"
           ],
           "description": "the bridge port that leads to the main router (found from its MAC in the bridge's table, or named in the settings); null until known"
+        },
+        "kind": {
+          "type": "string",
+          "enum": ["bridge"],
+          "description": "bridge: a modem in bridge mode (no route out; the internet line passes through to another router). ifname is its internet-side port and wan counts the whole home's internet traffic there; no internet pings (latency_ms null). Absent on an access point"
         },
         "counted": {
           "type": [

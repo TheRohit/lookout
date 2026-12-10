@@ -491,9 +491,49 @@ T.test("dnsmasq_uci: Jio default config (logging off), port 0, named sections", 
     local s = p:status()
     T.eq(s.logging, false); T.eq(s.note, "logqueries_off"); T.eq(s.running, true); T.eq(p:log_path(), nil)
     local plan = p:setup(true)
-    T.same(plan.changes, { "uci set dhcp.@dnsmasq[0].logqueries='1'", "uci set dhcp.@dnsmasq[0].logfacility='/tmp/lookout/dns.log'", "uci commit dhcp" })
+    T.same(plan.changes, { "uci set dhcp.@dnsmasq[0].logqueries='1'", "uci set dhcp.@dnsmasq[0].logfacility='/tmp/lookout/dns.log'",
+                           "uci add_list dhcp.@dnsmasq[0].addnhosts='/tmp/lookout/adblock.hosts'", "uci commit dhcp" },
+           "a list outside /tmp/hosts: setup names it, or the ad block would block nothing")
     T.eq(plan.restart, "/etc/init.d/dnsmasq restart")
+    -- an install set up before that: the ad block wires the list in when it is turned on
+    local ran, exec = {}, sys.exec
+    sys.exec = function(c) ran[#ran + 1] = c; return 0 end
+    local ok, changed = pcall(p.wire_adblock, p)
+    sys.exec = exec
+    T.ok(ok, changed); T.eq(changed, true)
+    T.same(ran, { "uci add_list dhcp.@dnsmasq[0].addnhosts='/tmp/lookout/adblock.hosts' && uci commit dhcp && /etc/init.d/dnsmasq restart >/dev/null 2>&1" })
+    local AH = require "lookout.probes.adblock_hosts"
+    local ab = AH.new({ cfg = { run_dir = "/tmp/lookout", data_dir = "/tmp/x" }, probes = { dns_setup = { wire_adblock = function() return true end } } })
+    T.eq(ab:wire(false), true)
+    T.eq(AH.new({ cfg = {}, probes = {} }):wire(), false, "no dns_setup probe (a vendor module owns dnsmasq): nothing to do")
   end)
+  replay(G .. "container-25.12.6", function()
+    local ran, exec = {}, sys.exec
+    sys.exec = function(c) ran[#ran + 1] = c; return 0 end
+    local changed = DQ.new({ cfg = { run_dir = "/tmp/lookout" } }):wire_adblock()
+    sys.exec = exec
+    T.eq(changed, false); T.same(ran, {}, "already listed: no restart")
+  end)
+  -- after a reboot /tmp is empty: wire() builds the list again (adblock.sh sends dnsmasq SIGHUP)
+  local AH = require "lookout.probes.adblock_hosts"
+  local ran, exec, exists = {}, sys.exec, sys.exists
+  sys.exec = function(c) ran[#ran + 1] = c; return 0 end
+  sys.exists = function() return false end
+  local ab = AH.new({ cfg = { run_dir = "/tmp/lk", data_dir = "/tmp/x", base = "/usr/lib/lookout", adblock_hosts = "/tmp/hosts/lookout-adblock.hosts" },
+                      scriptenv = "LOOKOUT_ABHOSTS=/tmp/hosts/lookout-adblock.hosts ", probes = {} })
+  local w = ab:wire()
+  local w2 = ab:wire(false)
+  sys.exec, sys.exists = exec, exists
+  T.eq(w, false); T.eq(w2, false)
+  T.same(ran, { "LOOKOUT_ABHOSTS=/tmp/hosts/lookout-adblock.hosts /usr/lib/lookout/adblock.sh apply </dev/null >/dev/null 2>&1 &" }, "built once; set() builds it itself")
+  -- stock OpenWrt dnsmasq reads every file in /tmp/hosts: nothing to add to its config
+  local i = DQ.instances(U.uci("dhcp.@dnsmasq[0]=dnsmasq\n"))[1]
+  T.eq(DQ.reads(i, "/tmp/hosts/lookout-adblock.hosts"), true)
+  T.eq(DQ.reads(i, "/tmp/lookout/adblock.hosts"), false)
+  T.same(DQ.plan({ i }, true, nil, "/tmp/hosts/lookout-adblock.hosts").changes, { "uci set dhcp.@dnsmasq[0].logqueries='1'", "uci commit dhcp" },
+         "no addnhosts for a list in /tmp/hosts")
+  local ig = DQ.instances(U.uci("dhcp.@dnsmasq[0]=dnsmasq\ndhcp.@dnsmasq[0].ignore_hosts_dir='1'\n"))[1]
+  T.eq(DQ.reads(ig, "/tmp/hosts/lookout-adblock.hosts"), false, "ignore_hosts_dir: named in addnhosts instead")
   local inst = DQ.instances(U.uci("dhcp.main=dnsmasq\ndhcp.main.port='0'\ndhcp.main.logqueries='1'\n"))
   T.eq(inst[1].section, "dhcp.main"); T.eq(inst[1].confdir, "/tmp/dnsmasq.main.d")
   T.eq(DQ.instances(U.uci("dhcp.@dnsmasq[0]=dnsmasq\n"))[1].confdir, nil, "anonymous id unknown")
@@ -653,4 +693,15 @@ T.test("caps.select: real modules on the Jio fixture; hosts composed with leases
     local ports, meta = h:ports(); T.eq(ports["02:00:5e:20:00:30"], "lan1"); T.eq(type(meta.wifi), "table")
     T.ok(type(p.net:ping("192.0.2.1")) ~= "function", "net_ubus answers ping()")
   end)
+end)
+
+T.test("net_ubus: a switch port's hardware byte counters from ethtool -S (hardware flow offloading)", function()
+  local NU = require "lookout.probes.net_ubus"
+  -- MT7986 (mt7531 switch), the wan port, recorded on a JIDU6101 with OpenWrt 25.12.6
+  local mt = "NIC statistics:\n     tx_packets: 254959\n     tx_bytes: 68275683\n     rx_packets: 313132\n     rx_bytes: 200477041\n" ..
+             "     TxDrop: 0\n     TxUnicast: 1026294\n     TxBytes: 936800357\n     RxDrop: 0\n     RxUnicast: 2249839\n     RxBytes: 2656219065\n"
+  T.same(NU.parse_ethtool(mt), { rx = 2656219065, tx = 936800357 }, "the MIB counters, not the kernel's rx_bytes")
+  T.same(NU.parse_ethtool("NIC statistics:\n     RxGoodByte: 10\n     TxByte: 20\n"), { rx = 10, tx = 20 }, "qca8k")
+  T.eq(NU.parse_ethtool("NIC statistics:\n     rx_bytes: 5\n     tx_bytes: 6\n"), nil, "software counters only: not used")
+  T.eq(NU.parse_ethtool(""), nil)
 end)

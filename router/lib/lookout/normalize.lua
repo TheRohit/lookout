@@ -35,6 +35,17 @@ local floor = math.floor
 
 local M = { SCHEMA = 2 }
 
+-- names a device sends that are not names: its own Wi-Fi or wired interface name (many smart
+-- plugs and cameras send that) or localhost. Hidden on every router, so the device shows as its type;
+-- a profile adds its firmware's own (quirks.hostname_ignore).
+M.JUNK_NAMES = { "^wlan%d+$", "^eth%d+$", "^br%-lan$", "^localhost$", "^localhost%.localdomain$" }
+function M.junk_name(hn, extra)
+  for _, l in ipairs({ M.JUNK_NAMES, extra or {} }) do
+    for _, pat in ipairs(l) do if hn:match(pat) then return true end end
+  end
+  return false
+end
+
 local function bandstr(b) return b == 5 and "5" or b == 2.4 and "2.4" or b and tostring(b) or nil end
 local function bps(mbit) return mbit and floor(mbit * 1e6 + 0.5) or nil end
 local function kb2b(kb) return (kb and kb > 0) and kb * 1024 or nil end
@@ -232,7 +243,7 @@ local function other_devices(L, x, perdom, MD)
     local ip = L.mac2ip[mac]
     local key = ip or (L.v6only and L.v6only[mac] and mac)   -- what the tables below are keyed by
     local hn = ip and L.ip2name[ip]
-    if hn then for _, pat in ipairs(L.cfg.quirks.hostname_ignore or {}) do if hn:match(pat) then hn = nil; break end end end
+    if hn and M.junk_name(hn, L.cfg.quirks.hostname_ignore) then hn = nil end
     local cu = key and ct.using[key] or {}
     local ua = {}
     for _, a in ipairs(cu.apps or {}) do ua[#ua + 1] = { a[1], a[2], floor(x.t), 0 } end
@@ -334,7 +345,7 @@ function M.build(L, x)
   local lat = L.lat or {}
   local wan = {
     ifname = cfg.wan, l3_ifname = tw.l3_ifname, phys_ifname = tw.phys_ifname, proto = tw.proto or cfg.wan_proto, up = tw.up, since = tw.since,
-    ip4 = tw.ip4, ip6 = tw.ip6, prefix6 = tw.prefix6, peer = L.isp_peer, isp = nz(cfg.isp_name),
+    ip4 = tw.ip4, ip6 = tw.ip6, prefix6 = tw.prefix6, peer = L.isp_peer, isp = nz(cfg.isp_name) or L.isp_auto,
     down_bps = floor(x.down_bps), up_bps = floor(x.up_bps), today_rx_bytes = P.today.rx, today_tx_bytes = P.today.tx,
     spark_down_mbps = live.spark, latency_ms = { cloudflare = lat.cf, google = lat.g, isp = lat.isp },
   }
@@ -405,9 +416,11 @@ function M.build(L, x)
     -- shared: without a switch that shows each port (portmeta.dsa), the uplink "port" is the one
     -- wired interface, and this box's own cabled devices sit behind it too
     local pm = x.portmeta or {}
-    uplink = { ifname = u.port, counted = u.counted, bridge = cfg.uplink or tu.ifname, ip4 = tu.ip4 or cfg.lan_ip,
+    -- kind "bridge": a modem in bridge mode, counted on its internet-side port (all of the home's
+    -- internet traffic); gateway_ip4 only when the owner named the router (option gateway)
+    uplink = { ifname = u.port, counted = u.counted, bridge = cfg.uplink or tu.ifname, ip4 = tu.ip4 or cfg.lan_ip, kind = (cfg.bridge and u.port == cfg.bridge) and "bridge" or nil,
                gateway_ip4 = u.gateway or tu.gateway or cfg.gateway, gateway_mac = u.mac, latency_ms = lat.isp,
-               shared = (u.port ~= nil and u.counted == "port" and not pm.dsa and not (pm.wifi and pm.wifi[u.port])) or nil }
+               shared = (u.port ~= nil and u.counted == "port" and u.port ~= cfg.bridge and not pm.dsa and not (pm.wifi and pm.wifi[u.port])) or nil }
   end
 
   -- health items (health.lua: storage, setup, remote access, cloud sync)
@@ -422,7 +435,8 @@ function M.build(L, x)
             today = { queries = P.today.dns, cached = P.today.cached, forwarded = P.today.fwd, failed = P.today.fail, blocked = P.today.blocked },
             apps = x.apps },
     adblock = { on = st.on, managed = st.managed, count = st.count, updated = st.updated, busy = st.busy, msg = st.msg, allow = st.allow,
-                blocked_today = AB.ab.today, top = AB.ab.top, link = st.link },
+                blocked_today = AB.ab.today, top = AB.ab.top, link = st.link, engine = st.engine, lists = st.lists,
+                adguard = AB.ab.adguard },
     feed = ct.feed,
     history = { h1 = P.h1, d1 = P.d1, w1 = P.w1, m1 = P.m1, totals = tot },
     days = Days.list(), events = P.events,

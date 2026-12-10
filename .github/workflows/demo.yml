@@ -1,5 +1,6 @@
-# The public demo at https://try-lookout.rohitm.dev (demo/): redeployed whenever main changes the
-# dashboard, the mock behind it or the demo Worker, so the demo always shows what main has.
+# The public demo at https://try-lookout.rohitm.dev (demo/): static files, the dashboard with one
+# snapshot of dev/mock.py taken at deploy time. Redeployed whenever main changes the dashboard, the
+# mock behind it or the demo, so the demo always shows what main has.
 # Run by hand too: Actions → Demo → Run workflow.
 #
 # Secrets: DEMO_CLOUDFLARE_API_TOKEN (Workers Scripts edit on the account, Workers Routes edit on
@@ -35,7 +36,6 @@ jobs:
       - uses: actions/setup-node@v4
         with:
           node-version: 22
-      - uses: astral-sh/setup-uv@v6
       - name: Deploy try-lookout.rohitm.dev
         env:
           CLOUDFLARE_API_TOKEN: ${{ secrets.DEMO_CLOUDFLARE_API_TOKEN }}
@@ -45,4 +45,4 @@ jobs:
         run: |
           sleep 10
           curl -fsS -o /dev/null https://try-lookout.rohitm.dev/
-          curl -fsS https://try-lookout.rohitm.dev/api/x?op=state | python3 -c 'import json,sys; s=json.load(sys.stdin); assert s["devices"], "no devices"'
+          curl -fsS https://try-lookout.rohitm.dev/demo-data.json | python3 -c 'import json,sys; d=json.load(sys.stdin); assert d["s"][0]["devices"], "no devices"'

@@ -1,6 +1,7 @@
 -- probes/adguard: AdGuard Home's HTTP API, shared by dns_adguard and adblock_adguard (not a
--- probe itself: no detect/new, so caps.select never picks it). Read-only: lookout never changes
--- AdGuard's settings (owner's decision, plan 8.5 and 18.1 #5).
+-- probe itself: no detect/new, so caps.select never picks it). lookout changes AdGuard's settings
+-- only when it installed AdGuard itself (cfg.adguard_managed, adguard_setup.lua); an AdGuard Home
+-- somebody set up is read-only (owner's decision, plan 8.5 and 18.1 #5).
 --
 -- Where: cfg.adguard_url (UCI `dns.adguard_url`, default http://127.0.0.1:3000), basic auth
 -- with cfg.adguard_user and the password in cfg.adguard_pass_file (default
@@ -19,11 +20,12 @@
 -- Public:
 --   conf(cfg) -> { url, user, pass }
 --   get(cfg, path) -> table | nil, why      why: refused | auth | http_<status> | bad_json
+--   send(cfg, method, path, body[, timeout]) -> body text | nil, why     (JSON body)
 --   status(cfg) -> /control/status (cached 5 s) | nil, why
 --   querylog_config(cfg) -> { enabled, anonymize_client_ip, interval } | nil, why
 --   parse_time(s) -> Unix seconds (with fraction) | nil     RFC 3339 with any offset
 --   events(entry, ts) -> list of dns_p:poll() events for one querylog entry (pure)
---   filtering(st) -> { on, count, updated, allow = {} } from /control/filtering/status (pure)
+--   filtering(st) -> { on, count, updated, allow = {}, lists = { name } } from /control/filtering/status (pure)
 --   blocked(reason) -> true when the reason is a filtering one
 local sys = require "lookout.sys"
 local json = sys.json
@@ -62,6 +64,17 @@ function M.get(cfg, path)
   local ok, v = pcall(json.parse, body or "")
   if not ok or type(v) ~= "table" then return nil, "bad_json" end
   return v
+end
+
+function M.send(cfg, method, path, body, timeout)
+  local c = M.conf(cfg)
+  local h = { ["Content-Type"] = "application/json" }
+  if c.user then h.Authorization = "Basic " .. M.b64(c.user .. ":" .. (c.pass or "")) end
+  local status, out = sys.http(c.url .. path, { method = method, headers = h, body = json.stringify(body or {}), timeout = timeout or 5 })
+  if not status then return nil, out or "refused" end
+  if status == 401 or status == 403 then return nil, "auth" end
+  if status ~= 200 then return nil, "http_" .. tostring(status) end
+  return out or ""
 end
 
 local cache = {}
@@ -134,10 +147,11 @@ end
 -- newest list update; allow = the domains of @@||domain^ user rules)
 function M.filtering(st)
   st = type(st) == "table" and st or {}
-  local count, updated = 0, nil
+  local count, updated, lists = 0, nil, {}
   for _, f in ipairs(type(st.filters) == "table" and st.filters or {}) do
     if f.enabled ~= false then
       count = count + (tonumber(f.rules_count) or 0)
+      if type(f.name) == "string" and f.name ~= "" then lists[#lists + 1] = f.name end
       local u = M.parse_time(f.last_updated)
       if u and (not updated or u > updated) then updated = u end
     end
@@ -147,7 +161,7 @@ function M.filtering(st)
     local d = type(r) == "string" and r:match("^@@||([%w%.%-_]+)%^?$")
     if d then allow[#allow + 1] = d:lower() end
   end
-  return { on = st.enabled ~= false, count = count, updated = updated and math.floor(updated) or nil, allow = allow }
+  return { on = st.enabled ~= false, count = count, updated = updated and math.floor(updated) or nil, allow = allow, lists = lists }
 end
 
 return M

@@ -97,8 +97,8 @@ You need about 1 MB of flash for the program, 5 MB for the data map's location t
 Copy the files to the router and install (one file fits every router):
 
 ```sh
-apk add --allow-untrusted ./lookout-0.9.5-r1.apk     # OpenWrt 25.12
-opkg update && opkg install ./lookout_0.9.5-r1_all.ipk   # OpenWrt 24.10
+apk add --allow-untrusted ./lookout-0.9.6-r1.apk     # OpenWrt 25.12
+opkg update && opkg install ./lookout_0.9.6-r1_all.ipk   # OpenWrt 24.10
 ```
 
 The package pulls in `lua`, `luci-lib-jsonc`, `luci-lib-nixio`, `iw` and `uhttpd`, so the router
@@ -114,10 +114,10 @@ setup; history in `/srv/lookout` is lost unless it is on a USB stick.
 
 For firmware without OpenWrt 24.10+ packages. The router needs Lua 5.1, `luci-lib-jsonc`,
 `luci-lib-nixio`, and `uhttpd` or busybox `tcpsvd` already installed. Download
-`lookout-0.9.5-generic.tgz` and unpack it in a folder that survives a reboot:
+`lookout-0.9.6-generic.tgz` and unpack it in a folder that survives a reboot:
 
 ```sh
-mkdir -p /opt/lookout && tar xzf lookout-0.9.5-generic.tgz -C /opt/lookout && /opt/lookout/install.sh
+mkdir -p /opt/lookout && tar xzf lookout-0.9.6-generic.tgz -C /opt/lookout && /opt/lookout/install.sh
 ```
 
 The archive already includes the data map's location table. To build it yourself instead:
@@ -178,5 +178,7 @@ explains what it contains.
 
 ## Licence
 
-MIT, see [LICENSE](LICENSE). Location data from DB-IP Lite (CC BY 4.0, "IP Geolocation by DB-IP")
+MIT with attribution, see [LICENSE](LICENSE). You may use, change and share lookout, but any copy,
+fork or derived work must keep the licence and credit this project with a link to
+https://github.com/TheRohit/lookout. Location data from DB-IP Lite (CC BY 4.0, "IP Geolocation by DB-IP")
 and iptoasn (public domain), shipped as `geo.bin` and fetched by `lookout geo update`. App logos are trademarks of their owners, used only as labels.

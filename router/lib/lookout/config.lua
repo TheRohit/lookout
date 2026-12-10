@@ -40,6 +40,7 @@ local M = {}
 -- fallback. A profile with an empty match list is listed (docs/hardware.md) but never detected.
 M.PROFILES = { "airtel-aot5222zy", "jiorouter-ax6000-jidu6101", "openwrt-test-images" }
 
+M.HOSTS_DIR = "/tmp/hosts"
 M.DEFAULTS = {
   run_dir = "/tmp/lookout",
   tick_active = 2, tick_idle = 10, send_every = 3600,
@@ -301,6 +302,22 @@ end
 --   nil       nothing to go by: no default route (line down, cable out, main router off)
 -- topo is a net_ubus topology (stock OpenWrt); without one the kernel's route table is read
 -- (vendor firmware: cfg.lan names the LAN bridge). Second result: the gateway, in "ap".
+-- bridge mode (a modem that passes the internet through): the internet side's device is a port of
+-- the LAN bridge. cfg.wan_bridge: Lua patterns for the internet side's device names (a profile
+-- knows them: the fibre VLANs of a vendor modem). The first port that matches, or nil.
+function M.bridged_wan(cfg)
+  if type(cfg.wan_bridge) ~= "table" or not cfg.lan or not cfg.lan:match("^[%w%._%-]+$") then return nil end
+  for _, port in ipairs(sys.ls("/sys/class/net/" .. cfg.lan .. "/brif")) do
+    for _, pat in ipairs(cfg.wan_bridge) do if port:match(pat) then return port end end
+  end
+  return nil
+end
+
+-- what the box looks like now: "router", "ap" (with the main router's address), or nil when it
+-- cannot tell. Vendor firmware (no netifd topology): the default route's interface; with none at
+-- all, a modem in bridge mode is still an "ap". Third value, with "ap": the internet-side bridge
+-- port when the modem is in bridge mode (the one definition of it, read by load and lookoutd's
+-- topology_watch alike).
 function M.topology_evidence(cfg, topo)
   if type(topo) == "table" then
     if topo.mode == "ap" and topo.why == "via_lan" then return "ap", topo.uplink and topo.uplink.gateway or nil end
@@ -309,8 +326,12 @@ function M.topology_evidence(cfg, topo)
   end
   if not cfg.lan then return nil end
   local r = M.parse_proc_route(sys.readf("/proc/net/route"))
-  if not r then return nil end
-  if r.ifname == cfg.lan then return "ap", r.gateway end
+  if not r then
+    local b = M.bridged_wan(cfg)
+    if b then return "ap", nil, b end
+    return nil
+  end
+  if r.ifname == cfg.lan then return "ap", r.gateway, M.bridged_wan(cfg) end
   return "router"
 end
 
@@ -387,6 +408,8 @@ local function sections_to_flat(secs)
       for _, k in ipairs({ "adguard_url", "adguard_user", "adguard_pass_file" }) do if o[k] and o[k] ~= "" then f[k] = o[k] end end
     elseif s.type == "adblock" then
       if o.engine and SOURCE.adblock[o.engine] then f.probe_adblock = SOURCE.adblock[o.engine] end
+      -- lookout installed this AdGuard Home (adguard_setup.lua): it may change its settings
+      if o.adguard_managed and o.adguard_managed ~= "" then f.adguard_managed = truthy(o.adguard_managed) end
     elseif s.type == "flows" then
       if o.source and SOURCE.flows[o.source] then f.probe_flows = SOURCE.flows[o.source] end
     elseif s.type == "storage" then
@@ -507,7 +530,8 @@ function M.load(o)
   -- kept, so an access point that starts before its main router stays one.
   cfg.topology_file = topology_file(cfg)
   if cfg.topology == nil then
-    local ev, gw = M.topology_evidence(cfg, topo)
+    local ev, gw, bw = M.topology_evidence(cfg, topo)
+    if bw then cfg.bridge, src.bridge = bw, "auto" end
     local mode = ev or M.topology_remembered(cfg) or (topo and topo.mode) or nil
     if mode then cfg.topology, src.topology = mode, "auto" end
     cfg.topology_seen = ev
@@ -516,6 +540,10 @@ function M.load(o)
   -- told to be a router while the way out is on the LAN side: that way out is the WAN
   if cfg.topology == "router" and not cfg.wan and topo and topo.uplink then set("wan", topo.uplink.ifname, "auto") end
   if cfg.topology == "ap" then
+    -- bridge mode: the internet side's port is where the traffic is counted (all of it passes there)
+    -- (nothing seen at load, the mode remembered or set: the bridge is looked for all the same)
+    if cfg.bridge == nil and not topo and not cfg.topology_seen then cfg.bridge = M.bridged_wan(cfg); src.bridge = cfg.bridge and "auto" or nil end
+    if cfg.bridge and not cfg.uplink_port then cfg.uplink_port, cfg.uplink_kind, src.uplink_port = cfg.bridge, "device", "auto" end
     cfg.wan, src.wan, cfg.wans, src.wans = nil, nil, nil, nil
     set("uplink", cfg.lan, "auto")
     -- a named uplink port must be a port: an interface name ("lan") resolves to the bridge, which
@@ -547,6 +575,11 @@ function M.load(o)
   for k, v in pairs(M.DEFAULTS) do set(k, v, "default") end
   set("data_dir", cfg.base .. "/data", "default")
   cfg.run_dir = cfg.run_dir:gsub("/+$", ""); cfg.data_dir = cfg.data_dir:gsub("/+$", "")
+  -- the ad block list dnsmasq reads. Stock OpenWrt's dnsmasq reads every file in /tmp/hosts (its
+  -- init script creates the directory and mounts it into its jail, odhcpd writes there too), so a
+  -- list there is seen from boot on with no change to dnsmasq's config. Vendor firmware: run_dir.
+  set("adblock_hosts", (#cfg.vendor == 0 and sys.exists("/etc/init.d/dnsmasq")) and M.HOSTS_DIR .. "/lookout-adblock.hosts"
+                       or cfg.run_dir .. "/adblock.hosts", "default")
   cfg.tick_active, cfg.tick_idle = tonumber(cfg.tick_active) or 2, tonumber(cfg.tick_idle) or 10
   set("lan4", M.lan_pattern(cfg.lan_ip, cfg.lan_mask), "auto")
   return cfg

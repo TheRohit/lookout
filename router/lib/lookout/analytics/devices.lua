@@ -22,6 +22,7 @@ local MD = require "lookout.analytics.mdns"
 local BX = require "lookout.analytics.blackbox"
 local US = require "lookout.analytics.using"
 local DNS = require "lookout.analytics.dnsstate"
+local NZ = require "lookout.normalize"
 local C = require "lookout.analytics.cast"
 local LANS = require "lookout.lans"
 local LIVE = require "lookout.aplive"   -- live feed: why a device left (aplive.lua)
@@ -96,7 +97,7 @@ local function devices_step(t, dt, st)
 
     bbs[#bbs + 1] = { mac, band, sig or 0, s.inactive_ms or 0, math.floor(down / 1e3), math.floor(up / 1e3) }
     local hn = ip and L.ip2name[ip]
-    if hn then for _, pat in ipairs(cfg.quirks.hostname_ignore or {}) do if hn:match(pat) then hn = nil; break end end end
+    if hn and NZ.junk_name(hn, cfg.quirks.hostname_ignore) then hn = nil end
     if not quiet then
       local mm = H.minute.dev[mac] or { d = 0, u = 0 }; H.minute.dev[mac] = mm
       mm.d = mm.d + down * dt / 8; mm.u = mm.u + up * dt / 8; mm.sig = sig

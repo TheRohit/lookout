@@ -13,7 +13,8 @@ const PK = [20, 21, 22];  // 8 to 11 pm
 const ISP = () => (I.data && I.data.home_org) || L.isp() || '';   // wan.isp (schema v2); never a hard-coded name
 const ispTo = () => ISP() || 'your provider';
 // an access point (docs/schema.md "Access point"): its outages are either the internet or the main router, and it sees no app names
-const AP = () => { const D = L.D(); return !!(D && D.ap); }, BOX = () => AP() ? 'access point' : 'router';
+const AP = () => { const D = L.D(); return !!(D && D.ap); }, BR = () => { const D = L.D(); return !!(D && D.bridge); };
+const BOX = () => BR() ? 'modem' : AP() ? 'access point' : 'router', Box = () => BOX()[0].toUpperCase() + BOX().slice(1);
 const WD = ['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun'];
 const MO = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
 
@@ -51,8 +52,8 @@ const OUTK = {
   drop: (o, d) => `${o[3] === 'uplink' ? 'Lost the main router for' : 'Internet dropped'} ${dur(d)} at ${clock(new Date(o[0] * 1000))}`,
   power: (o, d) => `Power cut, ${dur(d)} at ${clock(new Date(o[0] * 1000))}`,
   restart: (o, d) => `Restarted remotely by ${ispTo()}, ${dur(d)}`,
-  reboot: (o, d) => `${AP() ? 'Access point' : 'Router'} restarted, ${dur(d)} offline`,
-  crash: (o, d) => `${AP() ? 'Access point' : 'Router'} crashed, ${dur(d)} offline`,
+  reboot: (o, d) => `${Box()} restarted, ${dur(d)} offline`,
+  crash: (o, d) => `${Box()} crashed, ${dur(d)} offline`,
 };
 function model() {
   const N = rng(), X = N > 35 && I.hist ? INS.merge(I.data, I.hist) : I.data, days = obj(X.days), now = new Date(), nowS = Date.now() / 1000;
@@ -124,7 +125,11 @@ function paint(force) {
     : 'Ping holds steady through the evening';
   const tally = [['ok', 'Clean'], ['slow', 'Slow evening'], ['drop', AP() ? 'Connection dropped' : 'Internet dropped'], ['off', 'Power cut']].map(([k, l]) => [k, l, D.filter(d => d.st === k).length]);
   const daysNote = N > 35 ? (I.herr ? esc(I.herr) + ` Showing the 35 days on the ${BOX()}.` : !I.hist ? 'Loading older days from the cloud copy…' : `each bar is coloured by its worst day${M.first && M.first > D[0].d.getTime() / 1000 + 86400 ? ` · recording started ${since}` : ''}`) : 'worst evening ping each day';
-  h += `<div class="card2 a-hero"><div class="hero">
+  // a bridge with no way out sends no pings: no uptime, day verdicts or evenings to show, and the hero says why
+  const noPing = BR() && !withData;
+  if (noPing) h += `<div class="card2 a-hero nop"><div class="th"><h2>Internet quality</h2></div><div class="xstat"><div class="xbig">Not measured here</div>
+    <div class="sub">In bridge mode this modem has no way out to the internet of its own, so it sends no pings. Uptime, evening ping and drops are timed on the router behind it.</div></div></div>`;
+  else h += `<div class="card2 a-hero"><div class="hero">
     <div class="num">${up == null ? '—' : (up >= 99.995 ? '100' : up >= 99.9 ? up.toFixed(2) : up.toFixed(1)) + '%'}<small>online</small></div>
     <div class="cap">${scored ? `<b>${clean} of ${plural(scored, 'day')} clean</b><span class="dt">·</span>` : ''}${esc(evS)}</div></div>
     <div class="tally end">${tally.map(([k, l, n]) => `<div class="${n ? '' : 'z'}">${SI[k]}<span>${l}</span><b>${plural(n, 'day')}</b></div>`).join('')}</div></div>
@@ -134,14 +139,17 @@ function paint(force) {
   /* evenings + outages */
   const top = Math.max(10, ...M.A.filter(a => a != null)) * 1.15;
   const ph = E ? PK.reduce((b, x) => M.A[x] != null && (b == null || M.A[x] > M.A[b]) ? x : b, null) : null;
-  h += `<div class="g2"><div class="card2 a-eve"><div class="th"><h2>Evenings</h2><span class="note">ping to 1.1.1.1</span></div>`;
+  h += `<div class="g2">`;
+  if (!noPing) {
+  h += `<div class="card2 a-eve"><div class="th"><h2>Evenings</h2><span class="note">ping to 1.1.1.1</span></div>`;
   if (ph != null && R) h += `<div class="xstat"><div class="xbig">${Math.round(M.A[ph])} ms</div><div class="sub">average ping at ${hr(ph)}, against ${Math.round(R.ms)} ms the rest of the day</div></div>
       <div class="legend"><span class="lg"><i style="background:var(--pin)"></i>8 to 11 pm</span><span class="lg"><i style="background:var(--pin-soft)"></i>Other hours</span><span class="lg"><i class="dsh"></i>Usual ${Math.round(R.ms)} ms</span></div>
       <div class="pcols hrs end" id="insHrs"></div>`;
   else h += nod('No evening pings yet. The first numbers show up after 8 pm.');
   h += `</div>`;
+  }
   const lost = o => o[2] === 'drop' && o[3] === 'uplink';   // the main router went quiet: not the provider's fault
-  const grp = [['drop', AP() ? 'Internet drops' : 'Line drops', o => o[2] === 'drop' && !lost(o)], ...(AP() ? [['drop', 'Main router not answering', lost]] : []), ['off', 'Power cuts', o => o[2] === 'power'], ['slow', 'Restarts', o => /^(restart|reboot|crash)$/.test(o[2])]];
+  const grp = [...(noPing ? [] : [['drop', AP() ? 'Internet drops' : 'Line drops', o => o[2] === 'drop' && !lost(o)]]), ...(AP() && !noPing ? [['drop', 'Main router not answering', lost]] : []), ['off', 'Power cuts', o => o[2] === 'power'], ['slow', 'Restarts', o => /^(restart|reboot|crash)$/.test(o[2])]];
   const odur = o => Math.min(o[1], M.nowS) - o[0];
   const total = sum(M.inR.map(o => o[1] - o[0]));
   const drops = M.outs.filter(o => o[2] === 'drop' && !lost(o));
@@ -165,7 +173,7 @@ function paint(force) {
   else if (!dev) {
     const byH = [...Array(24).keys()].map(x => { const v = cell.map(r => r[x]).filter(v => v != null); return v.length ? sum(v) / v.length : 0; });
     const bh = byH.indexOf(Math.max(...byH)), n = Math.round(byH[bh]);
-    hmBig = byH[bh] > 0 ? hr(bh) : '—'; hmSub = byH[bh] > 0 ? `is the busiest hour ${AP() ? 'on this access point' : 'at home'}, with ${plural(Math.max(1, n), 'device')} online on a typical day` : 'No device has been busy yet.';
+    hmBig = byH[bh] > 0 ? hr(bh) : '—'; hmSub = byH[bh] > 0 ? `is the busiest hour ${AP() && !BR() ? 'on this access point' : 'at home'}, with ${plural(Math.max(1, n), 'device')} online on a typical day` : 'No device has been busy yet.';
   } else {
     const mins = sum(ds.map(d => sum(arr(obj(obj(d.x.dev)[dev]).h))));
     const wk = ds.length >= 7;
@@ -220,7 +228,7 @@ function paint(force) {
   /* data used per day */
   const rx = D.map(d => d.x ? +d.x.rx || 0 : 0), tx = D.map(d => d.x ? +d.x.tx || 0 : 0), used = D.filter((d, i) => rx[i] + tx[i] > 0).length;
   const all = sum(rx) + sum(tx);
-  h += `<div class="card2 a-data"><div class="th"><h2>Data used</h2><span class="note" tabindex="0" data-tip="${AP() ? 'Counted on the link to the main router, or on Wi-Fi when that port is not known. The access point' : "Counted at the router's internet port. The router"} keeps daily totals for 35 days; older days come from the cloud copy.">${N > 35 ? (N === 90 ? 'per week' : 'per month') : 'per day'}, ${AP() ? 'through this access point' : 'whole home'}</span><div class="r legend"><span class="lg"><i style="background:var(--cat-1)"></i>Download</span><span class="lg"><i style="background:var(--cat-2)"></i>Upload</span></div></div>
+  h += `<div class="card2 a-data"><div class="th"><h2>Data used</h2><span class="note" tabindex="0" data-tip="${BR() ? 'Counted where the internet line enters this modem: all of the home’s traffic. The modem' : AP() ? 'Counted on the link to the main router, or on Wi-Fi when that port is not known. The access point' : "Counted at the router's internet port. The router"} keeps daily totals for 35 days; older days come from the cloud copy.">${N > 35 ? (N === 90 ? 'per week' : 'per month') : 'per day'}, ${AP() && !BR() ? 'through this access point' : 'whole home'}</span><div class="r legend"><span class="lg"><i style="background:var(--cat-1)"></i>Download</span><span class="lg"><i style="background:var(--cat-2)"></i>Upload</span></div></div>
     <div class="xsplit"><div class="lead"><div class="xstat"><div class="xbig">${all ? gb(all) : '—'}</div><div class="sub">${all ? `in the last ${rlong(N)}${used > 1 ? `, ${gb(all / used)} a day on average` : ''}` : 'Nothing counted yet.'}</div></div></div>
     <div class="pcols mon${N <= 7 || N > 35 ? ' n7' : ''}" id="insMon"></div></div></div>`;
 
@@ -228,7 +236,8 @@ function paint(force) {
 
   /* charts need real widths, so they go in after the markup */
   const dTop = Math.max(40, ...D.map(d => d.peak || 0)) * 1.15;
-  if (N > 35) {   // a bar per week (3 months) or per calendar month (12 months)
+  if (!$('insDays')) { /* a bridge with no pings: no day chart */ }
+  else if (N > 35) {   // a bar per week (3 months) or per calendar month (12 months)
     const B = groups(D, N), WORST = ['drop', 'slow', 'ok', 'off'];
     pcols($('insDays'), B.map((g, i) => { const c = { ok: 0, slow: 0, drop: 0, off: 0 }; g.ds.forEach(d => d.st && c[d.st]++);
       const k = WORST.find(x => c[x]), pk = Math.max(0, ...g.ds.map(d => d.st !== 'off' && d.peak || 0)), has = g.ds.some(d => d.has);

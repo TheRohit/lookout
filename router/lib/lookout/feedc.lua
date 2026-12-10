@@ -50,7 +50,7 @@ M.PORT = 8080              -- lookout's own web server on the access point (serv
 M.RING = FD.RING
 M.MAX_RADIOS, M.MAX_BSS = 16, 16
 M.EVENTS_MAC = 16          -- events kept per device in one answer (the rest are a flood)
-M.FEEDER_MIN = "0.9.6"     -- the first release whose lookout can pair (`lookout feeder <code>`)
+M.FEEDER_MIN = "0.9.7"     -- the first release whose lookout can pair (`lookout feeder <code>`)
 M.NEED_KB = 2048           -- free storage the install needs (install.sh: what it unpacks to plus 1 MB kept free)
 M.LAG_S = 60               -- an answer's `now` can be this much after its document (else: not trusted)
 

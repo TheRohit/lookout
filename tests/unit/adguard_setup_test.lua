@@ -1,0 +1,210 @@
+-- adguard_setup: AdGuard Home from the firmware's package feed in place of the built-in list, and
+-- back. The router is scripted: sys.run/exec/http/readf and the package manager answer from tables
+-- here, and every command and API call is recorded, so the order of the switch can be checked.
+local T = ...
+local sys = require "lookout.sys"
+
+local function rig(o)
+  o = o or {}
+  local R = { exec = {}, http = {}, files = o.files or {}, installed = o.installed or false, removed = false }
+  local real = { run = sys.run, run_for = sys.run_for, exec = sys.exec, http = sys.http, readf = sys.readf, writef = sys.writef,
+                 writef_private = sys.writef_private, exists = sys.exists, statvfs = sys.statvfs, remove = sys.remove, time = sys.time }
+  local clock = 1000
+  sys.time = function() clock = clock + 1; return clock end
+  local d = T.tmpdir()
+  os.execute("mkdir -p " .. d .. "/run/setup " .. d .. "/data")
+  R.cfg = { run_dir = d .. "/run", data_dir = d .. "/data", lan_ip = "192.168.10.1", adguard_managed = o.managed, key_file = d .. "/key" }
+  R.dir = d
+  local adguard_up = o.adguard_up or false
+  local dhcp = "dhcp.@dnsmasq[0]=dnsmasq\ndhcp.@dnsmasq[0].logqueries='1'\ndhcp.@dnsmasq[0].logfacility='/tmp/lookout/dns.log'\n" ..
+    (o.port and ("dhcp.@dnsmasq[0].port='" .. o.port .. "'\n") or "") .. (o.dnsmasq2 and "dhcp.@dnsmasq[1]=dnsmasq\n" or "") ..
+    "dhcp.lan=dhcp\ndhcp.lan.interface='lan'\ndhcp.wan=dhcp\ndhcp.wan.ignore='1'\n" ..
+    "dhcp.guest=dhcp\ndhcp.guest.dhcp_option='3,10.0.0.1' '6,1.1.1.1'\n"
+  local function run(c)
+    if c:match("uci %-q show dhcp") then return dhcp end
+    if c:match("uci %-q get adguardhome%.config%.config_file") then return R.installed and "/etc/adguardhome/adguardhome.yaml\n" or "" end
+    if c:match("uci %-q get lookout%.adblock%.adguard_opt6") then return o.opt6 or "" end
+    if c:match("uci %-q get lookout%.adblock%.adguard_dnslog") then return o.dnslog or "" end
+    if c:match("uci %-q show firewall") then return o.firewall or "firewall.@zone[1]=zone\nfirewall.@zone[1].name='wan'\nfirewall.@zone[1].input='REJECT'\n" end
+    if c:match("^nslookup") then return o.dns_dead and "Server:\t\t127.0.0.1\nAddress:\t127.0.0.1:53\n\n** server can't find openwrt.org: SERVFAIL\n" or "Server:\t\t127.0.0.1\nAddress:\t127.0.0.1:53\n\nName:\topenwrt.org\nAddress: 64.226.122.113\n" end
+    if c:match("head %-c 24 /dev/urandom") then return o.no_random and "" or string.rep("\7", 24) end
+    return ""
+  end
+  sys.run = run
+  sys.run_for = function(c) return run(c) end
+  sys.exec = function(c)
+    R.exec[#R.exec + 1] = c
+    if c:match("adguardhome restart") or c:match("adguardhome start") then adguard_up = true end
+    if c:match("adguardhome stop") then adguard_up = false end
+    return 0
+  end
+  sys.http = function(url, h)
+    R.http[#R.http + 1] = { h.method or "GET", url:match("^http://[^/]+(.*)$"), h.body and sys.json.parse(h.body) or nil }
+    if not adguard_up then return nil, "refused" end
+    return 200, "{}"
+  end
+  sys.readf = function(p) if R.files[p] ~= nil then return R.files[p] or nil end; if p == "/proc/meminfo" then return "MemTotal: 495728 kB\n" end; return real.readf(p) end
+  sys.writef = function(p, s) if p:match("^/etc/") then R.files[p] = s; return true end; return real.writef(p, s) end
+  sys.writef_private = function(p, s) if p:match("^/etc/") then R.files[p] = s; R.private = p; return true end; return real.writef_private(p, s) end
+  sys.remove = function(p) if p:match("^/etc/") then R.files[p] = false; return true end; return real.remove(p) end
+  sys.exists = function(p)
+    if p == "/etc/adguardhome/adguardhome.yaml" then return o.yaml or false end
+    if p == "/etc/adguardhome.yaml" then return false end
+    if p == "/overlay" then return true end
+    if p == "/etc/config/lookout" then return o.uci ~= false end
+    return real.exists(p)
+  end
+  sys.statvfs = function() return { total = 100 * 1048576, used = 0, free = o.free or 90 * 1048576 } end
+  -- modules that keep the real package manager: loaded before the stand-in goes in
+  local real_pl = require "lookout.platform"
+  require "lookout.setupd"
+  package.loaded["lookout.platform"] = { open = function()
+    return { firmware = o.firmware or "openwrt", manager = o.manager or "apk",
+      installed = function() return R.installed end,
+      install = function(_, pkg) R.pkg = pkg; R.installed = not o.install_fails; return o.install_fails and "ERROR: unable to select packages" or "OK" end,
+      remove = function() R.removed = true; R.installed = false; return "" end,
+      dry_run = function() return { download_bytes = 11706936, installed_bytes = 33761293, packages = {} } end }
+  end }
+  package.loaded["lookout.adguard_setup"] = nil
+  require("lookout.probes.adguard").reset()
+  R.M = require "lookout.adguard_setup"
+  function R.done() for k, v in pairs(real) do sys[k] = v end; package.loaded["lookout.platform"] = real_pl; package.loaded["lookout.adguard_setup"] = nil end
+  function R.ran(pat) for i, c in ipairs(R.exec) do if c:match(pat) then return i end end end
+  function R.called(path) for i, h in ipairs(R.http) do if h[2] == path then return i, h end end end
+  return R
+end
+local function with(o, fn) local R = rig(o); local ok, err = pcall(fn, R); R.done(); if not ok then error(err, 0) end end
+
+T.test("adguard_setup: the zones that lead out must drop what comes in; a port somebody listens on", function()
+  local M = require "lookout.adguard_setup"
+  T.eq(M.firewall_closed("firewall.@zone[0]=zone\nfirewall.@zone[0].name='lan'\nfirewall.@zone[0].input='ACCEPT'\nfirewall.@zone[1]=zone\nfirewall.@zone[1].name='wan'\nfirewall.@zone[1].input='REJECT'\n"), true)
+  T.eq(M.firewall_closed("firewall.wan=zone\nfirewall.wan.name='wan'\nfirewall.wan.input='DROP'\n"), true)
+  T.eq(M.firewall_closed("firewall.wan=zone\nfirewall.wan.name='wan'\nfirewall.wan.input='ACCEPT'\n"), false)
+  T.eq(M.firewall_closed(""), false, "no wan zone: not known to be closed")
+  T.eq(M.firewall_closed("firewall.wan=zone\nfirewall.wan.name='wan'\nfirewall.wan.input='REJECT'\nfirewall.w2=zone\nfirewall.w2.name='lte'\nfirewall.w2.masq='1'\nfirewall.w2.input='ACCEPT'\n"), false,
+       "a second way out that lets connections in")
+  T.eq(M.answered("Server:\t\t127.0.0.1\nAddress:\t127.0.0.1:53\n\n** server can't find x: SERVFAIL\n"), false, "the server's own address is no answer")
+  T.eq(M.answered("Server:\t\t127.0.0.1\nAddress:\t127.0.0.1:53\n\nName:\tads.example\nAddress: 0.0.0.0\n"), false, "a blocked name is no answer")
+  T.eq(M.newpass("short"), nil)
+  local tcp = "  sl  local_address rem_address   st\n   0: 00000000:0BB8 00000000:0000 0A 00000000:00000000\n   1: 0100007F:0035 00000000:0000 01 0\n"
+  T.eq(M.listening(3000, { tcp }), true); T.eq(M.listening(53, { tcp }), false, "port 53 there is not listening (state 01)")
+  T.eq(#M.newpass(string.rep("\255", 24)), 24)
+end)
+
+T.test("adguard_setup: offered on OpenWrt with room for it, with the feed's sizes; why not otherwise", function()
+  with({}, function(R)
+    local r = R.M.offer(R.cfg, { probe_sizes = true })
+    T.same(r, { ok = true, download_bytes = 11706936, installed_bytes = 33761293, free_bytes = 90 * 1048576 })
+  end)
+  with({ free = 30 * 1048576 }, function(R) T.eq(R.M.offer(R.cfg, { probe_sizes = true }).why, "flash") end)
+  with({ firmware = "vendor" }, function(R) T.eq(R.M.offer(R.cfg).why, "vendor") end)
+  with({ manager = "none" }, function(R) T.eq(R.M.offer(R.cfg).why, "no_pkg_manager") end)
+  with({ port = "54" }, function(R) T.eq(R.M.offer(R.cfg).why, "dns_port") end)
+  with({ firewall = "" }, function(R) T.eq(R.M.offer(R.cfg).why, "firewall") end)
+  with({ adguard_up = true }, function(R) T.eq(R.M.offer(R.cfg).why, "running", "somebody's own AdGuard Home") end)
+  with({ managed = true }, function(R) T.eq(R.M.offer(R.cfg).why, "installed") end)
+  with({}, function(R) R.cfg.topology = "ap"; T.eq(R.M.offer(R.cfg).why, "ap") end)
+  with({ uci = false }, function(R) T.eq(R.M.offer(R.cfg).why, "settings_file", "a tarball install: settings in a file") end)
+  with({ dnsmasq2 = true }, function(R) T.eq(R.M.offer(R.cfg).why, "dnsmasq_many") end)
+end)
+
+T.test("adguard_setup: install from the feed, dnsmasq to 54, AdGuard on 53, lookout switched over", function()
+  with({}, function(R)
+    sys.writef(R.cfg.data_dir .. "/adblock.allow", "shop.example\n")
+    local r = R.M.install({ cfg = R.cfg, base = "/usr/lib/lookout", data = R.cfg.data_dir, run = R.cfg.run_dir })
+    T.same(r, { ok = true, user = "lookout", link = "http://192.168.10.1:3000" })
+    T.eq(R.pkg, "adguardhome", "the firmware's own package")
+    T.eq(#R.files["/etc/lookout/adguard.pass"], 25, "a generated password, kept on the router")
+    T.eq(R.private, "/etc/lookout/adguard.pass", "written private (600) from the start")
+    -- the order: AdGuard's first-run setup answers, dnsmasq moves, then AdGuard takes 53
+    local wiz, move = R.called("/control/install/get_addresses"), R.ran("dhcp%.@dnsmasq%[0%]%.port='54'")
+    local conf, h = R.called("/control/install/configure")
+    T.ok(wiz and move and conf, "all three happen")
+    T.same(h[3].dns, { ip = "0.0.0.0", port = 53 }); T.eq(h[3].username, "lookout"); T.eq(#h[3].password, 24)
+    local _, up = R.called("/control/dns_config")
+    T.same(up[3].upstream_dns, { "127.0.0.1:54" }, "lookups go on to dnsmasq as before")
+    local _, lists = R.called("/control/filtering/add_url")
+    T.eq(lists[3].name, "StevenBlack Unified")
+    local _, rules = R.called("/control/filtering/set_rules")
+    T.same(rules[3].rules, { "@@||shop.example^" }, "the allowed domains come along")
+    T.ok(R.ran("uci set lookout%.dns%.source='adguard'")); T.ok(R.ran("uci set lookout%.adblock%.adguard_managed='1'"))
+    T.ok(R.ran("adblock%.sh' off"), "the built-in list stops")
+    -- dnsmasq still names the router as DNS server in DHCP (pools without their own option 6)
+    local i6 = R.ran("uci add_list dhcp%.lan%.dhcp_option='6,0%.0%.0%.0'")
+    T.ok(i6); T.eq(R.ran("dhcp%.wan%.dhcp_option"), nil, "not on a pool that hands out nothing")
+    T.eq(R.ran("dhcp%.guest%.dhcp_option='6"), nil, "a pool with its own DNS server keeps it")
+    T.ok(R.ran("uci %-q delete dhcp%.@dnsmasq%[0%]%.logqueries"), "dnsmasq's query log off: AdGuard's is read")
+    T.ok(R.ran("uci add_list lookout%.adblock%.adguard_opt6='lan'")); T.ok(R.ran("adguard_dnslog='1|/tmp/lookout/dns%.log'"))
+    -- crash-safe: committed and enabled at boot only once AdGuard answers
+    local commit, enable, disable = R.ran("^uci commit dhcp$"), R.ran("adguardhome enable"), R.ran("adguardhome disable")
+    T.ok(commit and enable and disable); T.ok(disable < move and move < commit and conf < commit, "staged until it answers")
+    T.eq(R.ran("uci commit dhcp &&"), nil, "dnsmasq's move is not committed with it")
+    T.ok(sys.exists(R.cfg.run_dir .. "/setup/restart"), "lookout restarts with AdGuard as its DNS source")
+  end)
+end)
+
+T.test("adguard_setup: when AdGuard Home does not answer, everything goes back", function()
+  with({ dns_dead = true }, function(R)
+    local r, why = R.M.install({ cfg = R.cfg, base = "/b", data = R.cfg.data_dir, run = R.cfg.run_dir })
+    T.eq(r, nil); T.eq(why, "no_answer")
+    T.ok(R.ran("^uci revert dhcp$"), "dnsmasq back on 53: the staged change dropped")
+    T.eq(R.ran("^uci commit dhcp$"), nil); T.eq(R.ran("adguardhome enable"), nil, "never enabled at boot")
+    T.ok(R.ran("adguardhome disable")); T.eq(R.removed, true, "the package this run installed is removed")
+    T.eq(R.ran("uci set lookout%.dns"), nil, "lookout's settings untouched")
+  end)
+  with({ install_fails = true }, function(R)
+    local r, why, detail = R.M.install({ cfg = R.cfg })
+    T.eq(r, nil); T.eq(why, "install_failed"); T.match(detail, "unable to select")
+    T.eq(R.ran("dnsmasq"), nil, "DNS never touched")
+  end)
+  with({ installed = true, yaml = true }, function(R)
+    T.same({ R.M.install({ cfg = R.cfg }) }, { nil, "configured" })
+  end)
+  with({ no_random = true }, function(R)
+    T.same({ R.M.install({ cfg = R.cfg }) }, { nil, "random" }, "no weak password when the kernel gives no random bytes")
+    T.eq(R.ran("dnsmasq"), nil)
+  end)
+end)
+
+T.test("adguard_setup: back to the built-in list: dnsmasq on 53, the package removed, the list on", function()
+  with({ managed = true, installed = true, adguard_up = true, files = { ["/etc/lookout/adguard.pass"] = "pw\n" },
+          opt6 = "'lan'\n", dnslog = "1|/tmp/lookout/dns.log\n" }, function(R)
+    T.same(R.M.login(R.cfg), { user = "lookout", pass = "pw", link = "http://192.168.10.1:3000" })
+    T.same(R.M.remove({ cfg = R.cfg, base = "/b", data = R.cfg.data_dir, run = R.cfg.run_dir }), { ok = true })
+    T.ok(R.ran("adguardhome stop")); T.ok(R.ran("uci %-q delete dhcp%.@dnsmasq%[0%]%.port")); T.eq(R.removed, true)
+    T.ok(R.ran("uci %-q del_list dhcp%.lan%.dhcp_option='6,0%.0%.0%.0'"), "only the option lookout added goes")
+    T.ok(R.ran("logqueries='1'") and R.ran("logfacility='/tmp/lookout/dns%.log'"), "dnsmasq's query log as it was")
+    T.ok(R.ran("adguardhome stop") < R.ran("^uci commit dhcp$"), "committed once dnsmasq answers on 53")
+    T.ok(R.ran("uci %-q delete lookout%.adblock%.adguard_managed")); T.ok(R.ran("adblock%.sh' on"))
+    T.eq(R.files["/etc/lookout/adguard.pass"], false, "its password goes too")
+    T.ok(sys.exists(R.cfg.data_dir .. "/adblock.on"))
+  end)
+  with({}, function(R)
+    T.same({ R.M.remove({ cfg = R.cfg }) }, { nil, "not_managed" }, "an AdGuard Home lookout did not install stays")
+    T.same({ R.M.login(R.cfg) }, { nil, "not_managed" })
+  end)
+end)
+
+T.test("adblock analytics: AdGuard's lists empty after a reboot are asked for again, every 5 minutes", function()
+  package.loaded["lookout.analytics.adblock"] = nil
+  local AB = require "lookout.analytics.adblock"
+  local asked = 0
+  local st = { on = true, managed = true, engine = "adguard", lists = { "AdGuard DNS filter" }, count = 0,
+               updated = 1000, busy = false, allow = {} }
+  local L = { cfg = { topology = "ap" }, P = { today = {} },
+              probes = { adblock = { status = function() return st end, update = function() asked = asked + 1 end } } }
+  AB.init(L)
+  local Days = require "lookout.analytics.days"
+  local day = Days.DAY; Days.DAY = Days.DAY or { blk = {} }
+  AB.tick(2000); T.eq(asked, 1, "no rules though the dates look fresh")
+  AB.tick(2200); T.eq(asked, 1, "not again within 5 minutes")
+  AB.tick(2400); T.eq(asked, 2)
+  AB.tick(3000); T.eq(asked, 2, "then after 15 minutes")
+  AB.tick(3301); T.eq(asked, 3)
+  AB.tick(6000); T.eq(asked, 3, "then hourly")
+  AB.tick(6902); T.eq(asked, 4)
+  st.count = 80000
+  AB.tick(9000); T.eq(asked, 4, "lists loaded: back to the daily refresh")
+  Days.DAY = day
+  package.loaded["lookout.analytics.adblock"] = nil
+end)

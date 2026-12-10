@@ -116,6 +116,15 @@ M.COMMANDS = {
   adblock = { args = { on = "bool" } },
   adblock_update = { args = {} },
   adblock_allow = { args = { domain = "domain", allow = "bool?" } },
+  -- the data map's location table (Map page): `lookout geo update` in its own process (a 5 MB
+  -- download, checked against the published checksum); the page waits for the outcome
+  geo_update = { args = {}, queue = true, background = "geo_update" },
+  -- the Ad blocker card: AdGuard Home from the firmware's package feed in place of the built-in
+  -- list, and back (adguard_setup.lua; a package install and a DNS switch: its own process), and
+  -- the sign-in to AdGuard's page lookout made for it
+  adguard_install = { args = {}, queue = true, background = "adguard" },
+  adguard_remove = { args = {}, queue = true, background = "adguard" },
+  adguard_login = { args = {} },
   wifi_save = { args = { room = "room", band = "band?", sig = "num?", link = "num?", rt = "num?", dev = "mac?", only = "bool?", node = "ap_id?" } },
   wifi_del = { args = { room = "room" } },
   reload = { args = {} },
@@ -154,6 +163,7 @@ local ADGUARD = "the ad blocker is managed by AdGuard Home"
 -- dashboard hides both; this is for whoever calls the API directly). Unblocking still works, so
 -- blocks from its time as a router can be cleared.
 local AP_MODE = "this is an access point: the main router does that"
+M.GEO_S = 50   -- the page waits about 60 s for a queued command
 
 function M.new(ctx)
   local cfg = ctx.cfg or {}
@@ -250,7 +260,9 @@ function M.new(ctx)
     if ap() then return nil, AP_MODE end
     local ab = probe("adblock")
     if ab.read_only then return nil, ADGUARD end
-    ab:set(a.on); touch()
+    local ok, why = ab:set(a.on)
+    if ok == nil and why then return nil, why end
+    touch()
     return { ok = true, on = a.on }
   end
 
@@ -262,11 +274,37 @@ function M.new(ctx)
     return { ok = true }
   end
 
+  function H.geo_update()
+    local out = sys.run_for("LOOKOUT_BASE='" .. BASE .. "' lua '" .. BASE .. "/cli.lua' geo update 2>&1", M.GEO_S) or ""
+    if out:match("saved") or out:match("verified") then touch(); return { ok = true } end
+    -- the CLI's own advice (--sha256, --no-verify) is for a person at the shell, not for the page
+    if out:match("no checksum") then return nil, "geo_unpublished" end
+    return nil, "geo_failed"
+  end
+
+  function H.adguard_install()
+    if ap() then return nil, AP_MODE end
+    local r, why, detail = require("lookout.adguard_setup").install({ cfg = cfg, base = BASE, data = DATA, run = RUN })
+    if not r then return nil, "adguard_" .. tostring(why), detail end
+    return r
+  end
+  function H.adguard_remove()
+    local r, why = require("lookout.adguard_setup").remove({ cfg = cfg, base = BASE, data = DATA, run = RUN })
+    if not r then return nil, "adguard_" .. tostring(why) end
+    return r
+  end
+  function H.adguard_login()
+    local r, why = require("lookout.adguard_setup").login(cfg)
+    if not r then return nil, "adguard_" .. tostring(why) end
+    return r
+  end
+
   function H.adblock_allow(a)
     if ap() then return nil, AP_MODE end
     local ab = probe("adblock")
     if ab.read_only then return nil, ADGUARD end
-    if not ab:allow(a.domain, a.allow ~= false) then return nil, "domain" end
+    local ok, why = ab:allow(a.domain, a.allow ~= false)
+    if not ok then return nil, why or "domain" end
     return { ok = true, allowed = a.allow ~= false }
   end
 

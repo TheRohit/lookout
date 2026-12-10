@@ -52,7 +52,8 @@
      roamRuns(moves, gap, max) -> [{ ts, end, from, to, n, nodes[], band, sig, sig0, cut? }]  moves less than gap
             seconds apart (default 60) as one run, cut max seconds (600) after it began, the way the router logs them
      D.byMac D.retry_hist D.dns {source logging today{queries cached forwarded failed blocked} apps}
-     D.adblock (null when there is none) {on managed count updated busy msg allow top blocked_today}
+     D.adblock (null when there is none) {on managed count updated busy msg allow top blocked_today engine (hosts|adguard) lists link
+               adguard (null, or the offer to switch: {can why download installed free})}
      D.feed D.history {h1 d1 w1 m1: {d u w c}, totals{<range>: {rx_bytes tx_bytes wifi_bytes span_s}}}
      D.days D.events[] {ts who kind text} (who: a MAC or 'router'; oldest first)
      D.sync {on queued last_ok err sinks[]} D.setup D.health[] D.sites
@@ -568,7 +569,7 @@ function caps(raw, D) {
   D.cap = f => obj(c[f]);
   D.has = f => { const x = c[f]; return x && typeof x === 'object' ? x.ok === true : INFER[f] ? !!INFER[f]() : false; };
   // the sentences name the box "router"; on an access point they name it that
-  D.why = f => { if (D.has(f)) return ''; const w = str(obj(c[f]).why), t = (w && WHY[w]) || 'Not available on this router.'; return D.ap ? t.replace(/\b([Tt]he|[Tt]his) router\b/g, '$1 access point') : t; };
+  D.why = f => { if (D.has(f)) return ''; const w = str(obj(c[f]).why), t = (w && WHY[w]) || 'Not available on this router.'; return D.ap ? t.replace(/\b([Tt]he|[Tt]his) router\b/g, '$1 ' + (D.bridge ? 'modem' : 'access point')) : t; };
   D.profile = str(c.profile);
   D.vendorCaps = arr(c.vendor);
 }
@@ -649,7 +650,7 @@ function sshGuard(g) {
 }
 // the collector's own events say "Router restarted." whatever the box is doing: on an access
 // point they are about the access point
-function evText(t, who, ap) { return ap && who === 'router' ? t.replace(/^Router (?=crashed|restarted|firmware)/, 'Access point ') : t; }
+function evText(t, who, ap, bridge) { return ap && who === 'router' ? t.replace(/^Router (?=crashed|restarted|firmware)/, bridge ? 'Modem ' : 'Access point ') : t; }
 function series(x) { x = obj(x); return { d: nums(x.d), u: nums(x.u), w: nums(x.w), c: nums(x.c) }; }
 function load(raw) {
   raw = obj(raw);
@@ -678,15 +679,19 @@ function load(raw) {
     dns: { source: str(q.source), logging: q.logging == null ? null : !!q.logging, apps: arr(q.apps),
       today: { queries: num(qt.queries) || 0, cached: num(qt.cached) || 0, forwarded: num(qt.forwarded) || 0, failed: num(qt.failed) || 0, blocked: num(qt.blocked) } },
     adblock: ab && { on: !!ab.on, managed: ab.managed !== false, count: num(ab.count) || 0, updated: num(ab.updated), busy: !!ab.busy, msg: str(ab.msg),
-      allow: arr(ab.allow), top: arr(ab.top), blocked_today: num(ab.blocked_today) || 0 },
+      allow: arr(ab.allow), top: arr(ab.top), blocked_today: num(ab.blocked_today) || 0,
+      engine: str(ab.engine) || 'hosts', lists: arr(ab.lists).filter(x => typeof x === 'string'), link: str(ab.link),
+      adguard: ab.adguard && typeof ab.adguard === 'object' ? { can: !!ab.adguard.can, why: str(ab.adguard.why), download: num(ab.adguard.download_bytes), installed: num(ab.adguard.installed_bytes), free: num(ab.adguard.free_bytes) } : null },
     feed: arr(raw.feed), days: arr(raw.days),
-    events: arr(raw.events).filter(e => Array.isArray(e) && num(e[0]) != null && str(e[1]) && str(e[2])).map(e => ({ ts: e[0], who: e[1], kind: e[2], text: evText(String(e[3] ?? ''), e[1], obj(raw.setup).topology === 'ap') })),
+    events: arr(raw.events).filter(e => Array.isArray(e) && num(e[0]) != null && str(e[1]) && str(e[2])).map(e => ({ ts: e[0], who: e[1], kind: e[2], text: evText(String(e[3] ?? ''), e[1], obj(raw.setup).topology === 'ap', obj(raw.uplink).kind === 'bridge') })),
     history: { h1: series(h.h1), d1: series(h.d1), w1: series(h.w1), m1: series(h.m1),
       totals: Object.fromEntries(Object.entries(obj(h.totals)).map(([k, t]) => [k, { rx_bytes: num(obj(t).rx_bytes) || 0, tx_bytes: num(obj(t).tx_bytes) || 0, wifi_bytes: num(obj(t).wifi_bytes), span_s: num(obj(t).span_s) || 0 }])) },
     // access point (setup.topology 'ap'): another router has the internet link. wan then holds what
     // passed through this box, and uplink says where to (docs/schema.md "Access point")
     ap: obj(raw.setup).topology === 'ap',
-    uplink: (u => u && { ifname: str(u.ifname), shared: u.shared === true, counted: str(u.counted), ip4: str(u.ip4), gateway_ip4: str(u.gateway_ip4), gateway_mac: str(u.gateway_mac) && mac(u.gateway_mac),
+    // bridge: a modem passing the line through to another router (uplink.kind 'bridge'); counted at its line port
+    bridge: obj(raw.setup).topology === 'ap' && obj(raw.uplink).kind === 'bridge',
+    uplink: (u => u && { ifname: str(u.ifname), kind: str(u.kind), shared: u.shared === true, counted: str(u.counted), ip4: str(u.ip4), gateway_ip4: str(u.gateway_ip4), gateway_mac: str(u.gateway_mac) && mac(u.gateway_mac),
       latency_ms: num(u.latency_ms) })(raw.uplink && typeof raw.uplink === 'object' && !Array.isArray(raw.uplink) ? raw.uplink : null),
     // absent: finding them is switched off; {} (an empty Lua table) or []: none found
     lookouts: raw.lookouts && typeof raw.lookouts === 'object' ? lookouts(raw.lookouts, raw.ts) : null,

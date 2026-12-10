@@ -6,8 +6,9 @@
 --   rt.base, rt.cfg
 --   rt.vendor                    the profile's vendor modules (cfg.vendor), loaded
 --   rt.vcall(fn, ...)            the first vendor hook fn that answers (not nil); nil when none does
---   rt.scriptenv                 "LOOKOUT_RUN=... LOOKOUT_DATA=... " when the paths are not the
---                                defaults, for helper scripts (adblock.sh, turso-send.sh, the CLI)
+--   rt.scriptenv                 "LOOKOUT_RUN=... LOOKOUT_DATA=... LOOKOUT_ABHOSTS=... " when the
+--                                paths are not the defaults, for helper scripts (adblock.sh,
+--                                turso-send.sh, the CLI)
 --   rt:doctor(extra) -> report, probes   doctor.run with this runtime's vendor hooks; extra =
 --                                { coverage } (analytics/coverage.lua state). The probes of the
 --                                first run are kept: rt.probes
@@ -20,11 +21,13 @@ local M = {}
 
 -- probes that read another domain's probe from ctx.probes when they are made (caps.select fills
 -- ctx.probes in DOMAINS order, so these come first there too)
-M.DEPS = { adblock = { "dns" }, dns = { "dns_setup" }, ports = { "net" } }
+M.DEPS = { adblock = { "dns", "dns_setup" }, dns = { "dns_setup" }, ports = { "net" } }
 
 function M.scriptenv(cfg, base)
   local run, data = cfg.run_dir or "/tmp/lookout", cfg.data_dir or (base .. "/data")
-  return (run ~= "/tmp/lookout" and ("LOOKOUT_RUN=" .. run .. " ") or "") .. (data ~= base .. "/data" and ("LOOKOUT_DATA=" .. data .. " ") or "")
+  local ab = cfg.adblock_hosts
+  return (run ~= "/tmp/lookout" and ("LOOKOUT_RUN=" .. run .. " ") or "") .. (data ~= base .. "/data" and ("LOOKOUT_DATA=" .. data .. " ") or "") ..
+         ((ab and ab ~= run .. "/adblock.hosts") and ("LOOKOUT_ABHOSTS=" .. ab .. " ") or "")
 end
 
 local R = {}
