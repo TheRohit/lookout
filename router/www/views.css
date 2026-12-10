@@ -593,6 +593,7 @@
 #v-ins .a-hero{grid-area:hero} #v-ins .a-days{grid-area:days} #v-ins .a-out{grid-area:out} #v-ins .a-heat{grid-area:heat}
 #v-ins .a-eve{grid-area:eve} #v-ins .a-act{grid-area:act} #v-ins .a-apps{grid-area:apps} #v-ins .a-data{grid-area:data}
 #v-ins .col:has(.a-act.solo){grid-template-areas:"bar bar bar" "hero days days" "out heat heat" "eve act act" "data data data"}   /* an access point: no "Time in apps" */
+#v-ins .col:has(.a-hero.nop){grid-template-areas:"bar bar bar" "hero heat heat" "out heat heat" "act act act" "data data data"}   /* a bridge with no pings: no days, no evenings */
 #v-ins .col .wait{grid-column:1 / -1}
 #v-ins .a-hero .num{font-size:48px}
 #v-ins .tally{display:grid}
@@ -623,11 +624,13 @@
 @media (max-width:1100px){
   #v-ins .col{grid-template-columns:minmax(0,1fr) minmax(0,1fr); grid-template-areas:"bar bar" "hero out" "days days" "eve eve" "heat heat" "act apps" "data data"}
   #v-ins .col:has(.a-act.solo){grid-template-areas:"bar bar" "hero out" "days days" "eve eve" "heat heat" "act act" "data data"}
+  #v-ins .col:has(.a-hero.nop){grid-template-areas:"bar bar" "hero out" "heat heat" "act act" "data data"}
   #v-ins .a-eve .hrs .pc .trk{--pw:8px}
 }
 @media (max-width:760px){
   #v-ins .col{grid-template-columns:minmax(0,1fr); grid-template-areas:"bar" "hero" "days" "out" "eve" "heat" "act" "apps" "data"}
   #v-ins .col:has(.a-act.solo){grid-template-areas:"bar" "hero" "days" "out" "eve" "heat" "act" "data"}
+  #v-ins .col:has(.a-hero.nop){grid-template-areas:"bar" "hero" "out" "heat" "act" "data"}
   #v-ins .a-days .days{--min:104px}
   #v-ins .a-days .th .r.legend{flex-basis:auto; margin-left:auto}
   #v-ins .a-days .th .note{order:3; flex-basis:100%}

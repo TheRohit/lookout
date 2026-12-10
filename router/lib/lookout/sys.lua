@@ -157,7 +157,8 @@ function M.age(p) local st = M.stat(p); return st and (M.time() - st.mtime) or n
 function M.ls(dir)
   dir = rd(dir)
   local out = {}
-  if not own(dir) then R.note("ls-refused", dir); return out end
+  -- replay: a system directory is the fixture's copy of it (fs/<path>), when it has one
+  if not own(dir) then dir = R.fs(dir); if not dir then return out end end
   local it = fs.dir(dir); if not it then return out end
   for n in it do if n:sub(1, 1) ~= "." then out[#out + 1] = n end end
   table.sort(out)

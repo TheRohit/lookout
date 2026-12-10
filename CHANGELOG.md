@@ -3,6 +3,25 @@
 All notable changes to lookout. Versions follow `packaging/VERSION`; the packages are
 `<version>-r<release>`.
 
+## 0.9.7: bridge mode
+
+lookout on a modem in bridge mode, which passes the internet line through to another router.
+
+- A modem that passes the internet line through to another router is recognised by itself:
+  it has no default route, and the line's own port (on the Airtel modem, the fibre VLAN) is a
+  port of its LAN bridge. It runs as an access point that knows it is a modem.
+- Its internet traffic is counted on that port, so Home shows the whole home's download and
+  upload speed and the data used today, under "Bridge mode". Topology and a device's path
+  start at the internet provider; the router behind the modem is one of its cabled devices.
+- With no way out of its own it pings nothing beyond the LAN: Insights says uptime, evening
+  ping and drops are measured on the router behind it, and keeps power cuts, restarts, busy
+  hours, active time and data used. A bridge that does have a default route (a gateway set
+  on it) pings as an access point does.
+- Health says "Bridge mode" for the internet checks instead of failing them. Settings, Logs,
+  Insights and device pages call the box the modem. A change into or out of bridge mode that
+  holds for 10 minutes restarts the collector, as for an access point; history is kept. A
+  modem that started before its line joined the bridge starts over once, without the wait.
+
 ## 0.9.6: access-point mode
 
 lookout now works on a box that is not the router: an access point (bridge mode), where

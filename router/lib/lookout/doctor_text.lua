@@ -10,6 +10,7 @@ M.TEXT = {
     ok = { summary = "Internet connection on %s." },
     no_wan = { summary = "No internet connection found on this router. It may be an access point." },
     ap_mode = { summary = "This is an access point: %s connects to the internet and hands out addresses." },
+    bridge_mode = { summary = "Bridge mode: the internet line passes through this box to %s, which connects and hands out addresses." },
   },
   ["wan.counters"] = {
     ok = { summary = "Counting internet traffic on %s." },
@@ -17,6 +18,7 @@ M.TEXT = {
     offload_no_ethtool = { summary = "Hardware offloading is on, so most internet traffic passes the counters lookout reads and speeds show too low. The port's own counters need ethtool.",
                            fix = { text = "Install it.", cmd = "%s" } },
     ap_mode = { summary = "No internet link to count here. lookout counts what passes through this access point." },
+    bridge_mode = { summary = "Counting the whole home's internet traffic where the line enters this box (%s)." },
   },
   ["lan.segments"] = {
     ok = { summary = "Local network on %s." },

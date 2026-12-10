@@ -20,6 +20,9 @@ local P = {
     per_device_domains = true,          -- owner's install keeps per-device site lists (public default: off)
     router_id = "airtel",               -- cloud sync label; the existing Turso rows get it in the layout 2 upgrade
     storage_mode = "flash",             -- the vendor's persistent area: no USB guard, no RAM mode
+    -- bridge mode (another router dials the line): the fibre's VLAN device (nas0_<vlan>) is a port
+    -- of br0. VoIP stays routed on its own VLAN (nas0_660), never in the bridge.
+    wan_bridge = { "^nas0_%d+$" },
   },
   -- the probes this install has always used. system/net/crash are pinned too, so the stock-OpenWrt
   -- probes (system_ubus, net_ubus, crash_ramoops) never take over if the vendor firmware answers

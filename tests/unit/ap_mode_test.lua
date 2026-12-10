@@ -368,6 +368,134 @@ T.test("doctor in access-point mode: every check an access point cannot pass say
   T.eq(by["wifi.stations"].status, "ok"); T.eq(by["hosts.ports"].status, "ok")
 end)
 
+------------------------------------------------------------------ bridge mode
+-- The Airtel modem in bridge mode, as it is in the field: no PPP interface and no default route
+-- at all (another router dials the line), the fibre VLAN nas0_100 a port of br0 next to the LAN
+-- ports, the VoIP VLAN (nas0_660) still routed and not in the bridge. Its own address stays .1.
+local function airtel_as_bridge(ports)
+  local fx = airtel_as_ap({ route = false })
+  T.writef(fx .. "/cmd/ifconfig_br0", "br0       Link encap:Ethernet  HWaddr 02:00:5E:10:FE:01  \n" ..
+           "          inet addr:192.168.1.1  Bcast:192.168.1.255  Mask:255.255.255.0\n          UP BROADCAST RUNNING MULTICAST  MTU:1500  Metric:1\n")
+  os.execute("mkdir -p " .. q(fx .. "/fs/sys/class/net/br0/brif"))
+  for _, p in ipairs(ports or { "eth0", "eth1", "nas0_100", "wlan0", "wlan1" }) do
+    os.execute("mkdir -p " .. q(fx .. "/fs/sys/class/net/br0/brif/" .. p))
+  end
+  return fx
+end
+
+T.test("bridged_wan: the first bridge port the profile names as the internet side", function()
+  local fx = airtel_as_bridge()
+  sys.setup({ replay = fx })
+  local ok, err = pcall(function()
+    T.eq(config.bridged_wan({ lan = "br0", wan_bridge = { "^nas0_%d+$" } }), "nas0_100")
+    T.eq(config.bridged_wan({ lan = "br0", wan_bridge = { "^ptm0" } }), nil, "no port matches")
+    T.eq(config.bridged_wan({ lan = "br0" }), nil, "a profile that names nothing: never a bridge")
+    T.eq(config.bridged_wan({ lan = "br0/../x", wan_bridge = { "." } }), nil, "not a device name")
+    T.eq(config.bridged_wan({ lan = "br9", wan_bridge = { "." } }), nil, "no such bridge")
+    -- with no default route, a bridged internet side is an access point; the third value names the port
+    T.same({ config.topology_evidence({ lan = "br0", wan_bridge = { "^nas0_%d+$" } }) }, { "ap", nil, "nas0_100" })
+    -- a default route through the bridge (the owner gave it a gateway): still a bridge, the same
+    -- answer load and the runtime check both act on
+    T.writef(fx .. "/fs/proc/net/route", VIA_LAN)
+    T.same({ config.topology_evidence({ lan = "br0", wan_bridge = { "^nas0_%d+$" } }) }, { "ap", "192.168.1.1", "nas0_100" })
+    T.same({ config.topology_evidence({ lan = "br0" }) }, { "ap", "192.168.1.1" }, "no profile pattern: a plain access point")
+  end)
+  sys.setup({})
+  os.execute("rm -rf " .. fx)
+  if not ok then error(err, 0) end
+end)
+
+T.test("vendor profile in bridge mode: an access point counted where the line enters", function()
+  local fx = airtel_as_bridge()
+  local c = load_on(fx)
+  T.eq(c.topology, "ap"); T.eq(c.src.topology, "auto"); T.eq(c.topology_seen, "ap")
+  T.eq(c.bridge, "nas0_100"); T.eq(c.src.bridge, "auto")
+  T.eq(c.uplink_port, "nas0_100"); T.eq(c.uplink_kind, "device")
+  T.eq(c.wan, nil, "the profile's PPP interface is not a WAN here"); T.eq(c.gateway, nil, "the main router is not known")
+  T.eq(c.lan_ip, "192.168.1.1")
+  os.execute("rm -rf " .. fx)
+  -- the internet side not in the bridge and no route: nothing seen, as before (a router whose line is down)
+  fx = airtel_as_bridge({ "eth0", "wlan0" })
+  c = load_on(fx)
+  T.eq(c.topology, nil); T.eq(c.bridge, nil); T.eq(c.wan, "ppp111")
+  os.execute("rm -rf " .. fx)
+  -- a default route of its own wins over the bridge port (a router, its VLAN bridged for another reason)
+  fx = airtel_as_bridge()
+  T.writef(fx .. "/fs/proc/net/route", VIA_PPP)
+  c = load_on(fx)
+  T.eq(c.topology, "router"); T.eq(c.bridge, nil)
+  os.execute("rm -rf " .. fx)
+  -- told to be a router: no bridge counting
+  fx = airtel_as_bridge()
+  c = load_on(fx, "config lookout 'main'\n\toption topology 'router'\n")
+  T.eq(c.topology, "router"); T.eq(c.uplink_port, nil)
+  os.execute("rm -rf " .. fx)
+end)
+
+T.test("bridge mode: the whole home's traffic counted on the fibre port, nothing pinged beyond the LAN", function()
+  local fx = airtel_as_bridge()
+  local r = G.run("native", "loop", fx)
+  local s = json.parse(T.readf(r.run .. "/state.json") or "")
+  local ins = T.readf(r.run .. "/ins.json")
+  G.cleanup(r)
+  os.execute("rm -rf " .. fx)
+  T.eq(r.stderr, "", "stderr")
+  T.ok(type(s) == "table", "state document")
+  T.eq(s.setup.topology, "ap")
+  T.eq(s.uplink.kind, "bridge"); T.eq(s.uplink.ifname, "nas0_100"); T.eq(s.uplink.counted, "port")
+  T.eq(s.uplink.gateway_ip4, nil); T.eq(s.uplink.latency_ms, nil)
+  T.eq(s.uplink.shared, nil, "the fibre port is not where this box's own cabled devices are")
+  T.ok(s.wan.today_rx_bytes > 0, "the fibre port's traffic is the home's internet traffic")
+  -- the fixture answers pings to 1.1.1.1 and 8.8.8.8: no reading means none was sent
+  T.eq(s.wan.latency_ms.cloudflare, nil, "no internet pings: no route out"); T.eq(s.wan.latency_ms.google, nil)
+  for _, k in ipairs(AP_OFF) do T.same(s.caps[k], { ok = false, why = "ap_mode" }, "caps." .. k) end
+  ins = ins and json.parse(ins) or nil
+  T.eq(ins and ins.down, nil, "no route out is not an outage here")
+  for _, e in ipairs(s.events or {}) do T.ok(not tostring(e[4]):find("line dropped", 1, true), "no 'Internet line dropped' event") end
+end)
+
+T.test("bridge mode with a way out (a default route through the bridge): the internet is pinged", function()
+  local fx = airtel_as_bridge()
+  T.writef(fx .. "/fs/proc/net/route", VIA_LAN)
+  local c = load_on(fx)
+  T.eq(c.topology, "ap"); T.eq(c.bridge, "nas0_100"); T.eq(c.gateway, "192.168.1.1")
+  local r = G.run("native", "loop", fx)
+  local s = json.parse(T.readf(r.run .. "/state.json") or "")
+  G.cleanup(r)
+  os.execute("rm -rf " .. fx)
+  T.eq(r.stderr, "", "stderr")
+  T.eq(s.uplink.kind, "bridge"); T.eq(s.uplink.ifname, "nas0_100")
+  T.ok(type(s.wan.latency_ms.cloudflare) == "number", "pinged: it has a route out")
+end)
+
+T.test("doctor in bridge mode: the line passes through, counted at its port", function()
+  local DOC = require "lookout.doctor"
+  local fx = airtel_as_bridge()
+  local tmp = T.tmpdir()
+  sys.setup({ replay = fx, own = { BASE = tmp } })
+  local getenv = sys.getenv
+  sys.getenv = function(k) if k:match("^LOOKOUT_") then return nil end; return getenv(k) end
+  local ok, rep = pcall(function()
+    local cfg = config.load({ base = tmp })
+    return (DOC.run({ cfg = cfg, sys = sys, vendor = {}, base = tmp, scriptenv = "", probes = {} }))
+  end)
+  sys.getenv = getenv
+  sys.setup({})
+  os.execute("rm -rf " .. tmp .. " " .. fx)
+  if not ok then error(rep, 0) end
+  T.eq(rep.topology, "ap")
+  local by = {}
+  for _, c in ipairs(rep.checks) do by[c.id] = c end
+  T.eq(by["wan.detect"].status, "unavailable"); T.eq(by["wan.detect"].why, "bridge_mode")
+  T.match(by["wan.detect"].summary, "Bridge mode")
+  T.match(by["wan.detect"].summary, "another router")
+  T.eq(by["wan.counters"].status, "ok"); T.eq(by["wan.counters"].why, "bridge_mode")
+  T.match(by["wan.counters"].summary, "nas0_100")
+  for id in pairs(DOC.AP_OFF) do
+    if id ~= "wan.detect" and id ~= "wan.counters" then T.eq(by[id].why, "ap_mode", id) end
+  end
+end)
+
 ------------------------------------------------------------------ what an access point finds out itself
 local SW = require "lookout.analytics.sweep"
 
