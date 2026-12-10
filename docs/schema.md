@@ -340,7 +340,7 @@ access points the owner named in Settings › Access points (`config ap` section
 - `nodes[]`: `{ id, kind, name, model?, mac?, ip4?, self?, source, via?, ap_id?, state, why?, last_ok?, latency_ms? }`,
   and for `source: "ubus"` or `"feed"` `{ last_poll?, checked?, uptime_s?, load1?, mem_total_bytes?, mem_avail_bytes?, firmware?, stations?, radios?,
   flash_total_kb?, flash_avail_kb?, target?, rootfs_type?, os_version? }`, for `"ubus"` also `live?`,
-  for `"feed"` also `ports?`; `uplink?` on any of them.
+  `ports?` and `transport?`; `uplink?` and `parent?` on any of them; `ssh?` on `self`.
   - `id`: `self` for this box; a lookout's node id (16 to 32 hex digits); else the access
     point's entry (8 hex digits, the same as `ap_id`).
   - `kind`: `router` | `ap`. A lookout's comes from its hello's mode; one the owner named (with
@@ -384,7 +384,18 @@ access points the owner named in Settings › Access points (`config ap` section
     another router, or set up again: connect it again), `unsupported` is no lookout answering at
     its port, and there is also `old` (its lookout has no `op=feed`, or answers a document
     version this router does not know: update lookout on it), and `newer` (it answers a document
-    version newer than this router knows: update lookout on this router).
+    version newer than this router knows: update lookout on this router). Over the private link
+    (`transport: "ssh"`) there are also `wrong_key` (the box's SSH key is not the one it proved
+    at setup: another device answers in its place, or the box was reset; connect it again) and
+    `no_ssh` (this router has no SSH client any more: connecting it again sets up the read-only
+    sign-in instead); `auth` is then its key refused (the setup command
+    not run, or removed).
+  - `transport` (`source: "ubus"` or `"feed"`): how this router reads it: `ssh` (the private
+    link: SSH with a key, the box's own key checked; `lib/lookout/aplink.lua`) | `http` (the
+    read-only sign-in or the feeder's token over plain HTTP). `ssh` on `self`: this router can
+    make the private link (dropbear's client 2024.86 or newer), so a box on `http` can be
+    connected again to move to it. A box moves to `ssh` once it proves the setup command's secret;
+    until then it is read over `http` as before.
   - `ubus` fields, from its last good poll: `last_poll` (ts of the last poll, good or not),
     `checked` (ts the poll the last `op=ap_check` asked for began; absent until one landed),
     `uptime_s`, `load1`, `mem_total_bytes`, `mem_avail_bytes`, `firmware`, `model`, `stations`
@@ -394,10 +405,23 @@ access points the owner named in Settings › Access points (`config ap` section
     `target` (`ath79/generic`), `rootfs_type` (`squashfs`), `os_version` (`25.12.6`). They say
     whether lookout can be installed on it (`aps.can_host`: about 2 MB free storage, 16 MB free
     memory, OpenWrt 24.10 or newer); `op=ap_pair` answers `cannot_host` when they say it cannot.
-  - `ports` (`source: "feed"`): its wired bridge ports, at most 16:
+  - `ports` (`source: "feed"`, or `"ubus"` over the private link, from its bridge table): its
+    wired bridge ports, at most 16:
     `{ name, up, speed_mbps?, uplink?, n, macs }`. `up`: the link; `speed_mbps` while it is up;
     `uplink: true` on the port that leads to the main router (it lists no devices); `n`: how many
-    MACs the bridge has behind it; `macs`: the first 64 of them.
+    MACs the bridge has behind it; `macs`: the first 64 of them. A box on Wi-Fi to the main
+    router has no `uplink` port; one that did not find the way to it at all lists no MACs (counts
+    only), since every MAC on the router's side would be listed.
+  - `parent`: `{ node, port }`, a box plugged into another one: the access point (`ap_id` or `id`)
+    that lists one of its MACs behind its wired `port`. Of several that list it, the nearest one
+    (the one all the others list too); only boxes whose list is current (`state: "ok"`) count. Two
+    that list each other, no single nearest one, or a ring: absent. The real parent at any depth;
+    the page draws at most three levels. A device that boxes on one chain all list is the deepest
+    one's (`devices[].link.node`); a box whose list is not current gives way to one whose list is,
+    and one whose port lists only part of what it hears cannot place it elsewhere; listed by boxes
+    on different branches, nobody's. A device no box lists stays wired behind the last one for 15
+    minutes, while that box reports its ports and this router hears the device where it hears the
+    box.
 
   - `live` (`source: "ubus"` only): whether this router follows its joins and leaves as they
     happen (`lib/lookout/aplive.lua`, `ap-listen.lua`): `on` (at least one of its Wi-Fi networks
@@ -424,7 +448,12 @@ access points the owner named in Settings › Access points (`config ap` section
   `name`, `mac`, `ip`, `addr` (not a home network address, or this LAN's network or broadcast
   address), `self`, `need` (neither a MAC nor an address), `exists`, `full` (8), `id`, `gone`.
 - API, sharing its devices (a router only; on an access point 400 with the `ap_mode` sentence):
-  `POST op=ap_setup { id }` -> `{ ok, id, user, command }`: a new read-only sign-in; the password
+  `POST op=ap_setup { id, renew? }` -> `{ ok, id, command, transport, renewed? }`. When this
+  router has dropbear's client (`self.ssh`), `transport: "ssh"`: `command` sets up the private
+  link on the box (a user that can only run lookout's read-only report, this router's key, and
+  a 128-bit secret whose proof pins the box's own SSH key; the secret is kept in
+  `/etc/lookout/ap-<id>.pair` until the box proves it); `renew: true` (after `wrong_key`) makes a
+  new secret and forgets the pinned key. Else `transport: "http"`, with `user`: a new read-only sign-in; the password
   goes to `/etc/lookout/ap-<id>.pass` (root only, 600) and `command` is the script (short lines) to paste on the
   access point over SSH (it adds the sign-in with the password's hash and an ACL that reads the
   Wi-Fi device list only). The hash takes seconds: the request is queued (`queued`, then
@@ -435,13 +464,16 @@ access points the owner named in Settings › Access points (`config ap` section
   `luci` (OpenWrt without the device list over the web), `https` (its web page is HTTPS only),
   `other` (a web page that is not OpenWrt's), `none` (no web page). Nothing is signed and no
   redirect is followed. Refusals: `ip`, `addr`, `self`. `op=ap_check { id }` -> `{ ok, id, asked }`: sets `source 'ubus'`
-  (with `user`, `port`) and asks at once; the outcome is in once the node's `checked` >= `asked`
+  (with `user`, `port`; with the private link set up, `transport 'ssh'` and port 22, and the
+  password file goes) and asks at once; the outcome is in once the node's `checked` >= `asked`
   (a poll already out when Check was pressed does not count), then its `state`. Refusals: `setup` (no sign-in made yet), `gone`, `mac`. `op=ap_unlink { id }`
   -> `{ ok, id, removal }`: back to a ping; its password and last answer go; `removal` is the
   line that takes the sign-in off the access point. `op=ap_remove` hands that line back too
   (`removal`) when it had a sign-in.
 - API, lookout on the access point (a feeder; a router only, as above):
-  `POST op=ap_pair { id, renew? }` -> `{ ok, id, code, command, renewed? }`: a 128-bit token kept
+  `POST op=ap_pair { id, renew? }` -> `{ ok, id, code, command, transport, renewed? }`
+  (`transport: "ssh"`: the command also sets up the private link, and the feed is then read over
+  it, `lookout _feed` on the box, instead of `op=feed`): a 128-bit token kept
   in `/etc/lookout/ap-<id>.token` (root only, 600; one already there is kept, so the command shown
   again never breaks a pairing that works; `renew: true` makes a new one and answers `renewed`).
   `code` is its SHA-256, the only thing the access point keeps; `command` is the script to paste
@@ -1020,3 +1052,5 @@ cut to two entries and number series to four, keys reordered for reading, `you` 
 | 2 | lookout on the access point (2026-12-09) | Fields added, no version change: `nodes[]` `source: "feed"`, `via`, `ports`, states `old` and `newer`, `flash_total_kb`, `flash_avail_kb`, `target`, `rootfs_type`, `os_version`; `feeding`. API: `POST op=ap_pair` (`renew`; error `cannot_host`), `op=feed_pair`, `op=feed_unpair`, `GET op=feed` (bearer token); `op=ap_check` takes `via` and `port`. |
 | 2 | Live joins and leaves (2026-12-09) | Fields added, no version change: `nodes[].live` (`on`, `off`, `needs_permission`); `offline[]` `left_at`, `left_why`; `leave` lines with the reason and drop-out lines; a live join line without a signal. API unchanged; the setup command's sign-in may now follow joins and leaves. |
 | 2 | Speeds on access points (2026-12-09) | Value added, no version change: `devices[].rate_src` `ap` (a device on an access point that shares its devices, from that access point's byte counters). API unchanged. |
+| 2 | Boxes plugged into boxes (2026-12-10) | Field added, no version change: `nodes[].parent` (`node`, `port`). A box that did not find the way to the main router lists no MACs on its ports. API unchanged. |
+| 2 | Private link to access points (2026-12-10) | Fields added, no version change: `nodes[].transport` (`ssh`, `http`), `nodes[].ssh` on `self`, states `wrong_key` and `no_ssh`; `nodes[].ports` also for `source: "ubus"` over the private link. API: `op=ap_setup` takes `renew` and answers `transport` (no `user` over SSH); `op=ap_pair` answers `transport`. |

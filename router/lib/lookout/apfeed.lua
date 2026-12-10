@@ -72,7 +72,9 @@
 --                                       mem_*, firmware, model, stations, radios, via, ports, flash_total_kb,
 --                                       flash_avail_kb, target, rootfs_type, os_version (the last known: specs).
 --                                       state: ok | stale | down | auth | unsupported | https_only | moved |
---                                       invalid | setup | old | newer
+--                                       invalid | setup | old | newer | wrong_key | no_ssh
+--                                       (the SSH link's: another key answered at its address; this router
+--                                       has no SSH client; the box's report is older than this router's)
 --                                       (old: its lookout cannot share yet; newer: it speaks a newer version
 --                                       than this router's lookout)
 --                                       (auth before any good answer: the setup command not run yet);
@@ -142,8 +144,10 @@ function M.job(list, o)
     if #aps >= M.MAX then break end
     if A.id_ok(x.id) and x.addr and x.mac then
       local via = x.via == "lookout" and "lookout" or nil
-      aps[#aps + 1] = { id = x.id, addr = x.addr, port = x.port or (via and 8080 or 80), mac = x.mac, dev = A.ifname_ok(x.dev) and x.dev or nil,
-                        user = not via and x.user or nil, via = via, cursor = via and FC.cursor(x.cursor) or nil, dash = via and o.dash or nil }
+      local ssh = x.transport == "ssh" or nil
+      aps[#aps + 1] = { id = x.id, addr = x.addr, port = x.port or (ssh and 22 or via and 8080 or 80), mac = x.mac, dev = A.ifname_ok(x.dev) and x.dev or nil,
+                        user = not via and not ssh and x.user or nil, via = via, cursor = via and FC.cursor(x.cursor) or nil, dash = via and o.dash or nil,
+                        transport = ssh and "ssh" or nil }
       -- (an address found in the neighbour table or the leases for this MAC; a typed or remembered
       -- one is no evidence: ap-poll.lua then needs the ARP table to agree)
       if x.how == "neigh" or x.how == "lease" then neigh[x.addr] = x.mac end
@@ -160,7 +164,8 @@ function M.cmd(base, jobf, out)
 end
 
 ------------------------------------------------------------------ reading what the helper wrote
-local STATES = { ok = true, down = true, auth = true, unsupported = true, https_only = true, invalid = true, moved = true, old = true, newer = true }
+local STATES = { ok = true, down = true, auth = true, unsupported = true, https_only = true, invalid = true, moved = true, old = true, newer = true,
+                 wrong_key = true, no_ssh = true }
 M.SPECS = { "flash_total_kb", "flash_avail_kb", "mem_total_bytes", "mem_avail_bytes", "target", "rootfs_type", "os_version" }
 M.EVQ = 512                      -- a feeder's joins and leaves waiting for the next merge
 local function readdoc(id)
@@ -312,7 +317,11 @@ function M.tick(t, live, list)
   for id in pairs(st.aps) do
     if not keep[id] then
       st.aps[id] = nil
-      if A.id_ok(id) then for _, e in ipairs({ ".json", ".json.tmp", ".session", ".session.tmp", ".ever", ".check", ".cursor", ".specs" }) do sys.remove(RUN .. "/ap/" .. id .. e) end end
+      if A.id_ok(id) then
+        for _, e in ipairs({ ".json", ".json.tmp", ".session", ".session.tmp", ".ever", ".check", ".cursor", ".specs",
+                             ".home/.ssh/known_hosts", ".home/.ssh/known_hosts.tmp", ".home/.ssh", ".home",
+                             ".listen/.ssh/known_hosts", ".listen/.ssh", ".listen" }) do sys.remove(RUN .. "/ap/" .. id .. e) end
+      end
     end
   end
   local due = {}
@@ -857,7 +866,8 @@ function M.health()
   local l = {}
   for _, a in pairs(st.aps) do
     local d = a.doc
-    if a.ever and d and (d.state == "auth" or d.state == "unsupported" or d.state == "https_only" or d.state == "old" or d.state == "newer") then l[#l + 1] = a.name or "?" end
+    if a.ever and d and (d.state == "auth" or d.state == "unsupported" or d.state == "https_only" or d.state == "old" or d.state == "newer"
+       or d.state == "wrong_key" or d.state == "no_ssh") then l[#l + 1] = a.name or "?" end
   end
   if #l == 0 then return {} end
   table.sort(l)

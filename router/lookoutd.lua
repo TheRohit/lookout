@@ -243,7 +243,12 @@ local feed = { on = false }
 L.feed = feed   -- (step() reaches it through L: Lua 5.1 allows it 60 upvalues)
 local function feed_check()
   feed.on = FEEDF ~= nil and FD.read_hash(FEEDF) ~= nil
-  if feed.on and not feed.f then feed.f = FD.new() end
+  if feed.on and not feed.f then
+    feed.f = FD.new()
+    -- (where `lookout _feed`, run by the SSH link's read-only user, says who asked: aplink.lua)
+    local d = RUN .. FD.SSH_SEEN
+    sys.exec("id -u lookoutap >/dev/null 2>&1 && mkdir -p '" .. d:gsub("'", "") .. "' && chown lookoutap '" .. d:gsub("'", "") .. "' && chmod 755 '" .. d:gsub("'", "") .. "'")
+  end
   if not feed.on then feed.f = nil; if FEEDF then sys.remove(RUN .. "/feed.json") end end
 end
 feed_check()
@@ -265,9 +270,9 @@ end
 -- the state document's line: paired, and who read it last (api.lua op=feed writes it)
 function feed.doc()
   if not feed.on then return nil end
-  local s = loadjson(RUN .. "/feed/seen.json", nil)
-  local ip = type(s) == "table" and type(s.ip) == "string" and s.ip:match("^%d+%.%d+%.%d+%.%d+$") or nil
-  return { paired = true, router = ip, last = ip and tonumber(s.t) or nil }
+  local s = FD.seen(RUN)
+  local ip = s and s.ip
+  return { paired = true, router = ip, last = s and s.t or nil }
 end
 
 ---------------------------------------------------------------- one cycle

@@ -1074,15 +1074,30 @@ function drawTopo() {
   const GAP = 26, unit = NW + G, maxCols = Math.floor((cw - G / 2 - GAP * (all.length - 1)) / unit);
   let hgt;
   // an access point's devices under it: drawn under its node in the group, one level further in
+  // A box plugged into another one (nodes[].parent) hangs off that one, a step further in, after its devices (three levels).
   const apTree = (g, top, gw) => {
-    const x = 2 * G, w = Math.min(gw, cw - x), keep = NW, cols2 = Math.max(1, Math.floor((cw - x) / unit));
-    let yy = top + NH + RG, prev = top + NH;
-    if (cols2 === 1) NW = Math.max(120, Math.min(300, cw - x - G));
-    g.list.forEach((a, i) => { const yc = yy + NH / 2, n = a._ap;
-      link(rp([[G + G / 2, i ? prev - R : prev], [G + G / 2, yc], [x, yc]]), a._t, 'f5'); prev = yc;
-      out += node(x, yy, w, a._c.label, a._sub, gsvg(ICON.ap), null, '', `data-apgo="${esc(a._ap.id)}" tabindex="0" role="button" aria-label="${esc(`${a._c.label}, access point, ${a._sub}. Open its page`)}"`)
-        .replace('class="node"', `class="node${n.state === 'down' ? ' apdown' : ''}"`);
-      yy = a._devs.length ? block({ list: a._devs, bps: a._t, cls: 'f5' }, x, yy + NH, cols2, x + G / 2) : yy + NH + RG; });
+    const keep = NW, key = a => PM.nodeKey(a._ap), has = new Set(g.list.map(key));
+    const par = a => { const p = a._ap.parent; return p && p.node !== key(a) && has.has(p.node) ? p.node : null; };
+    let yy = top + NH + RG;
+    const done = new Set();
+    const level = (pk, lvl, from) => {
+      const x = 2 * G + (Math.min(lvl, 3) - 1) * G, tx = x - G / 2, w = Math.min(gw, cw - x), cols2 = Math.max(1, Math.floor((cw - x) / unit));
+      const kids = g.list.filter(a => !done.has(a) && (pk ? par(a) === pk : !par(a)));
+      kids.forEach(a => done.add(a));
+      let prev = from;
+      kids.forEach((a, i) => { const yc = yy + NH / 2, n = a._ap;
+        link(rp([[tx, i ? prev - R : prev], [tx, yc], [x, yc]]), a._t, 'f5'); prev = yc;
+        NW = cols2 === 1 ? Math.max(120, Math.min(300, cw - x - G)) : keep;
+        out += node(x, yy, w, a._c.label, a._sub, gsvg(ICON.ap), null, '', `data-apgo="${esc(a._ap.id)}" tabindex="0" role="button" aria-label="${esc(`${a._c.label}, access point, ${a._sub}${a._ap.parent && pk ? `, plugged into ${(g.list.find(b => key(b) === pk) || {})._c.label}` : ''}. Open its page`)}"`)
+          .replace('class="node"', `class="node${n.state === 'down' ? ' apdown' : ''}"`);
+        const below = yy + NH;
+        yy = a._devs.length ? block({ list: a._devs, bps: a._t, cls: 'f5' }, x, below, cols2, x + G / 2) : below + RG;
+        // (a fourth level and deeper is drawn at the third, on the same trunk)
+        if (g.list.some(b => par(b) === key(a) && !done.has(b))) level(key(a), lvl + 1, lvl >= 3 ? yc : below); });
+    };
+    level(null, 1, top + NH);
+    // (parents that never reach a root: a ring the model let through; drawn at the first level)
+    if (done.size < g.list.length) { const rest = g.list.filter(a => !done.has(a)); rest.forEach(a => { a._ap = { ...a._ap, parent: null }; }); level(null, 1, yy - RG); }
     NW = keep;
     return yy;
   };
@@ -1659,7 +1674,7 @@ function peerHint() {
 }
 document.addEventListener('click', e => { if (e.target.closest && e.target.closest('[data-phint]')) { peerHintDone(); drawBanner(); } });
 /* ap_down and ap_feed: Fix opens the Access points page, on the one access point when only one is in trouble */
-const AP_BANNER = ['ap_down', 'ap_feed'], AP_FEED_BAD = ['auth', 'unsupported', 'https_only', 'old'];
+const AP_BANNER = ['ap_down', 'ap_feed'], AP_FEED_BAD = ['auth', 'unsupported', 'https_only', 'old', 'wrong_key', 'no_ssh'];
 const apFixId = id => { const l = D.aps.filter(n => n.ap_id && (id === 'ap_down' ? n.state === 'down' : PM.apShares(n) && AP_FEED_BAD.includes(n.state))); return l.length === 1 ? l[0].id : ''; };
 function drawBanner() {
   const live = D.health, ids = new Set(live.map(h => h.id));

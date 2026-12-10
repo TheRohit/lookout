@@ -70,12 +70,13 @@
             name is "Unnamed lookout" and mode null when the router kept none
      D.nodes[] {id kind('router'|'ap') name model mac ip self source via state why last_ok latency_ms ap_id last_poll uptime_s load1
             mem_total_bytes mem_avail_bytes firmware stations radios ports flash_total_kb flash_avail_kb target rootfs_type
-            os_version live}: state 'ok'|'down'|'unknown', and for an access point that shares its devices (apShares: via 'ubus' or
+            os_version live parent}: state 'ok'|'down'|'unknown', and for an access point that shares its devices (apShares: via 'ubus' or
             'lookout') also 'stale'|'auth'|'unsupported'|'https_only'|'moved'|'invalid'|'setup', and 'old' / 'newer' (via
             lookout: its lookout needs an update / this router's does). via: 'ping'|'ubus'|'lookout' (null for this box).
             A named access point that is also a confirmed other lookout is one node with that lookout's id and source and
             the access point's ap_id: its devices name the ap_id (d.node), so D.nodeById holds it under both.
-            ports (via lookout): its wired ports [{name up speed_mbps uplink n macs[]}]; flash_* (KB) .. os_version: its last
+            ports (via lookout): its wired ports [{name up speed_mbps uplink n macs[]}]; parent {node port} | null: plugged
+            into that access point's port (node: its ap_id); flash_* (KB) .. os_version: its last
             known specs from the device list sign-in (apCanHost);
      D.feeding {paired router last} | null   this access point shares its devices with its main router (op=feed_pair);
             live (via ubus): its join/leave feed, 'on' | 'off' | 'needs_permission' (set up before the feed) | null;
@@ -202,7 +203,7 @@ function missingOf(list, ts) {
    points the owner named. An entry is kept only when its id, kind, source and state are known words, its name is
    readable text (peerText) and its address is an IPv4 address in its one spelling; at most 25. */
 const NODE_ID = /^(self|[0-9a-f]{8}|[0-9a-f]{16,32})$/, MAC = /^[0-9a-f]{2}(:[0-9a-f]{2}){5}$/, AP_ID = /^[0-9a-f]{8}$/;
-const NODE_STATES = ['ok', 'down', 'stale', 'auth', 'unsupported', 'https_only', 'moved', 'invalid', 'setup', 'old', 'newer'];
+const NODE_STATES = ['ok', 'down', 'stale', 'auth', 'unsupported', 'https_only', 'moved', 'invalid', 'setup', 'old', 'newer', 'wrong_key', 'no_ssh'];
 // (via says how its devices are read; source alone misses one that is also a confirmed other lookout)
 const apShares = n => !!n && (n.via === 'ubus' || n.via === 'lookout' || n.source === 'ubus' || n.source === 'feed');
 const viaLk = n => !!n && (n.via === 'lookout' || n.source === 'feed');
@@ -230,7 +231,12 @@ function nodesOf(list) {
       ap_id: AP_ID.test(str(x.ap_id) || '') ? x.ap_id : null,
       last_poll: num(x.last_poll), uptime_s: num(x.uptime_s), load1: num(x.load1), mem_total_bytes: num(x.mem_total_bytes), mem_avail_bytes: num(x.mem_avail_bytes),
       firmware: str(x.firmware) && peerText(x.firmware) ? x.firmware : null, stations: cnt(x.stations), radios: cnt(x.radios), checked: num(x.checked),
-      ports: viaLk(x) ? arr(x.ports).slice(0, 16).map(portOf).filter(Boolean) : [],
+      ports: apShares(x) ? arr(x.ports).slice(0, 16).map(portOf).filter(Boolean) : [],
+      // how its list travels: ssh (private, its key checked) or http (readable on the network); this router: ssh says it can
+      transport: apShares(x) && ['ssh', 'http'].includes(x.transport) ? x.transport : null, ssh: x.self === true && x.ssh === true,
+      // plugged into another access point: that one's ap_id and port (nodes.chain)
+      parent: obj(x.parent).node && AP_ID.test(str(x.parent.node) || '') && str(x.parent.port) && peerText(x.parent.port) && x.parent.port.length <= 15
+        ? { node: x.parent.node, port: x.parent.port } : null,
       // its other MACs this router saw (a port, a radio): folded into it, not listed as devices
       macs: arr(x.macs).filter(m => typeof m === 'string' && MAC.test(mac(m))).map(mac).slice(0, 16),
       flash_total_kb: cnt(x.flash_total_kb), flash_avail_kb: cnt(x.flash_avail_kb),
@@ -240,6 +246,14 @@ function nodesOf(list) {
       // (the join/leave feed follows hostapd: an access point read over its device list sign-in only)
       live: apShares(x) && !viaLk(x) && ['on', 'off', 'needs_permission'].includes(x.live) ? x.live : null });
   }
+  // a parent must be another access point on the list, and following parents must end (no ring)
+  const byKey = {}; out.forEach(n => { if (n.ap_id) byKey[n.ap_id] = n; });
+  out.forEach(n => { if (n.parent && (!byKey[n.parent.node] || byKey[n.parent.node] === n)) n.parent = null; });
+  out.forEach(n => { const seen = new Set([n]); let p = n.parent && byKey[n.parent.node];
+    while (p) { if (seen.has(p)) { n.parent = null; break; } seen.add(p); p = p.parent && byKey[p.parent.node]; } });
+  // (whether this router can make a box's link private: its own entry says)
+  const me = out.find(n => n.self), can = !!(me && me.ssh);
+  out.forEach(n => { n.can_ssh = can; });
   return out;
 }
 // the Access points page's Add: the router's own checks, so a wrong name or address is caught as it is typed
@@ -266,15 +280,19 @@ const apFix = nodes => { const d = arr(nodes).filter(n => n && !n.self && n.stat
 const AP_ST = { ok: ['ok', 'Answering'], down: ['drop', 'Not answering'], stale: ['slow', 'Device list out of date'], auth: ['slow', 'Sign-in refused'],
   unsupported: ['slow', "Can't share its devices"], https_only: ['slow', 'Answers over HTTPS only'], moved: ['slow', 'Another device at its address'],
   invalid: ['slow', 'Answer not readable'], setup: ['off', 'Setup command not run yet'], old: ['slow', 'Update lookout on it'],
-  newer: ['slow', 'Update lookout on this router'] };
+  newer: ['slow', 'Update lookout on this router'], wrong_key: ['slow', 'Answered with another key'], no_ssh: ['slow', 'Can’t connect privately'] };
 const apState = n => { const s = AP_ST[n.state]; return s ? { k: s[0], t: s[1] } : { k: 'off', t: 'Not checked yet' }; };
 /* The Access points page: what an access point's shared device list says, in one
    sentence (also the result of Check). n.ts: the time of the state it came with. null: it shares none. lookout installed
    on it (via lookout) has its own words for setup, auth, unsupported and the two version states; a sentence that ends a
    way names the other one. */
 const LIVE_ASK = 'Connect again to see joins and leaves as they happen.';
+// (a box set up before the private link: what it sends can be read by others on the network. Asked only when this router
+// can make the link private: n.can_ssh, from this router's own entry)
+const PRIVATE_ASK = 'Other devices on your network can read what it sends. Connect again to make the link private.';
 function apFeed(n) {
   if (!apShares(n)) return null;
+  if (n.state === 'ok' && n.transport === 'http' && n.can_ssh) { const f = apFeed0(n); return { ...f, t: `${f.t}. ${PRIVATE_ASK}`, live: PRIVATE_ASK, private: true }; }
   // (an access point set up before the live feed: its sign-in lacks the permission; polling works, so this is no error)
   if (n.state === 'ok' && n.live === 'needs_permission' && !viaLk(n)) { const f = apFeed0(n); return { ...f, t: `${f.t}. ${LIVE_ASK}`, live: LIVE_ASK }; }
   return { ...apFeed0(n), live: null };
@@ -292,6 +310,8 @@ function apFeed0(n) {
     case 'unsupported': return { k: 'slow', t: lk ? 'lookout isn’t running on it. Run the command on it, then check again. If it can’t be installed there, read its device list instead.' : 'It doesn’t offer its list of devices: its web admin page is off, or it doesn’t run OpenWrt.' };
     case 'https_only': return { k: 'slow', t: 'It answers over HTTPS only, which lookout cannot read yet.' };
     case 'moved': return { k: 'slow', t: 'Another device answers at its address now. Check that the address is right, then check again.' };
+    case 'wrong_key': return { k: 'slow', t: 'It answered with a different key than the one it proved when it was set up, so lookout stopped reading it. If you reset or replaced it, connect again. If not, another device may be answering in its place.' };
+    case 'no_ssh': return { k: 'slow', t: 'This router can’t open a private link to it any more. Connect again to read it over the web sign-in instead.' };
     case 'invalid': return { k: 'slow', t: lk ? 'It answered with something lookout can’t read. Run the command on it again to update lookout there.' : 'It answered with something lookout can’t read. It needs OpenWrt 21.02 or newer.' };
     case 'stale': return n.why === 'helper' ? { k: 'slow', t: 'lookout couldn’t ask it this time. Its last list is kept.' } : n.why === 'not_asked' ? { k: 'slow', t: 'Not asked for a while: it has no address, or lookout asks only while this page is open. Its last list is kept.' } : { k: 'slow', t: m ? `Its device list is ${m} min old. lookout keeps asking.` : 'Its device list is out of date. lookout keeps asking.' };
     case 'down': return { k: 'drop', t: 'Not answering. Its devices show as offline until it is back.' };
@@ -352,6 +372,9 @@ function apNeed(n, o = {}) {
       'lookout installed on it reports its devices to this router directly. It needs about 2 MB of free storage there.', ['Install lookout instead', 'install']);
     case 'moved': return R('moved', 'slow', 'Another device at its address', `Another device answers at ${n.ip || 'its address'} now. Check that the address is right.`,
       'Access points that get their address from this router can move. Give it a fixed address to stop this.', ['Change address', 'addr']);
+    case 'wrong_key': return R('wrong_key', 'slow', 'Answered with another key', f.t,
+      'Each box proves who it is with a key of its own. A reset or a new box has a new key; the command checks it again.', ['Connect again', 'again']);
+    case 'no_ssh': return R('no_ssh', 'slow', 'Can’t connect privately', f.t, 'The private link needs this router’s SSH client.', ['Connect again', 'again']);
     case 'old': return R('old', 'slow', 'lookout on it is too old', 'lookout on it is too old to pair with this router. Update lookout on it.', 'The update command keeps its settings.', ['Update it', 'update']);
     case 'newer': return R('newer', 'slow', 'lookout on it is newer', f.t, 'An access point’s lookout pairs with a router running the same release or a newer one.', null);
     case 'unsupported': return lk ? R('unsupported', 'slow', 'lookout not running on it', f.t, 'The command starts lookout on it again.', ['Connect again', 'again'])
@@ -362,7 +385,7 @@ function apNeed(n, o = {}) {
 }
 // the list's order: this router, then the ones that need something (not answering first, in the order the states are
 // listed above), then the rest by name. rows: [{ id, self, name, need }] (need: apNeed's, or null)
-const NEED_ORDER = ['down', 'setup', 'auth', 'stale', 'https_only', 'moved', 'old', 'newer', 'unsupported', 'invalid', 'waiting'];
+const NEED_ORDER = ['down', 'setup', 'wrong_key', 'auth', 'stale', 'https_only', 'moved', 'no_ssh', 'old', 'newer', 'unsupported', 'invalid', 'waiting'];
 const apBad = r => !!(r.need && !r.need.watch);
 const apOrder = rows => { const l = arr(rows), by = (a, b) => String(a.name).localeCompare(String(b.name));
   return [...l.filter(r => r.self), ...l.filter(r => !r.self && apBad(r)).sort((a, b) => NEED_ORDER.indexOf(a.need.st) - NEED_ORDER.indexOf(b.need.st) || by(a, b)),

@@ -35,6 +35,9 @@
 --   lookout _listen                one "addr:port" per line (uhttpd -p form) from server.listen
 --   lookout _get <section>.<opt>   one value from /etc/config/lookout or <base>/lookout.conf
 --   lookout _init-token            create the setup code if setup is not complete and none exists
+--   lookout _feed <since> [boot]   the feed's answer for the main router over SSH (one JSON line; the
+--                                  box's read-only user runs it from aplink.lua's report): what
+--                                  GET op=feed answers, without the token (SSH checked the key)
 --   lookout _handoff               JSON for luci-app-lookout's rpcd plugin (root): a one-time sign-in code
 --                                  for the dashboard (60 s), or the setup code while setup is not finished
 local HERE = (arg and arg[0] or ""):match("^(.*)/[^/]*$") or "."
@@ -516,7 +519,7 @@ function CMD.feeder(a)
   local x, force = a[1], a.force == true
   if x == nil then
     local h = FD.read_hash(path)
-    local seen = sys.loadjson(cfg.run_dir .. "/feed/seen.json", nil)
+    local seen = FD.seen(cfg.run_dir)
     say("role: ", get("main", "role") == "feeder" and "feeder (no dashboard)" or "normal")
     say("paired: ", h and "yes" or "no")
     if type(seen) == "table" and seen.ip then say("last asked by ", tostring(seen.ip), " ", os.date("%Y-%m-%d %H:%M:%S", tonumber(seen.t) or 0)) end
@@ -567,6 +570,29 @@ function CMD.feeder(a)
   if sys.exists("/etc/init.d/lookout") then sys.exec("/etc/init.d/lookout enable >/dev/null 2>&1") end
   restart_service()
   say("lookout: access point ready", keep and " (its own dashboard stays)" or "")
+  return 0
+end
+
+-- (run by the box's read-only SSH user, not root: reads only the settings and feed.json; writes
+-- only who asked, <run>/feed/ssh/seen.json, in the directory lookoutd made for that user)
+function CMD._feed(a)
+  local FD = require "lookout.feeder"
+  local json = sys.json
+  -- (the quick load: run_dir/config.json as lookoutd wrote it, not a profile detection per read)
+  local cfg = C.load({ base = BASE, quick = true })
+  local run = cfg.run_dir
+  local since = tonumber((a[1] or ""):match("^%d+$") or "") or 0
+  local boot = (a[2] or ""):match("^%x+$")
+  local age = sys.age(run .. "/feed.json")
+  local f = age and age >= -5 and age <= FD.FRESH_S and sys.loadjson(run .. "/feed.json", nil)
+  if type(f) ~= "table" or type(f.doc) ~= "table" then say('{"error":"collector"}'); return 1 end
+  local up = tonumber((sys.readf("/proc/uptime") or ""):match("^([%d%.]+)"))
+  local ip = (os.getenv("SSH_CLIENT") or ""):match("^(%d+%.%d+%.%d+%.%d+) ")
+  local dash = tonumber((a[3] or ""):match("^%d%d?%d?%d?%d?$") or "")
+  if ip and sys.stat(run .. FD.SSH_SEEN) then
+    sys.writef(run .. FD.SSH_SEEN .. "/seen.json", json.stringify({ ip = ip, t = os.time(), dash = dash and dash >= 1 and dash <= 65535 and dash or nil }))
+  end
+  say(json.stringify(FD.answer(f.doc, f.ring, since, boot, up)))
   return 0
 end
 

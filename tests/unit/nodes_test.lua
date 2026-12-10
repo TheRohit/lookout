@@ -59,7 +59,7 @@ T.test("nodes: the settings sections are read back field by field; a bad one is 
   })
   T.same(l, { { id = "0a0b0c0d", name = "Upstairs", mac = "02:00:5e:00:00:0a", address = "10.0.0.2", source = "none" },
               { id = "1a1b1c1d", name = "Garage", address = "10.0.0.3", source = "none" },
-              { id = "6a6b6c6d", name = "Porch", mac = "02:00:5e:00:00:0f", source = "ubus", user = "lookout", port = 80 } })
+              { id = "6a6b6c6d", name = "Porch", mac = "02:00:5e:00:00:0f", source = "ubus", user = "lookout", port = 80, transport = "http" } })
   local many = {}
   for i = 1, 12 do many[i] = sec({ id = string.format("%08x", i), name = "AP " .. i, mac = string.format("02:00:5e:00:01:%02x", i) }) end
   T.eq(#N.read_aps(many), N.MAX)
@@ -155,7 +155,9 @@ T.test("nodes (collector): the round runs in the background and is read back the
   R.tick(1002)   -- the answers: read, no new round (nothing due)
   T.eq(#R.cmds, 1)
   l = M.list(1002)
-  T.same(l[1], { id = "self", kind = "router", name = "gateway", model = "Example AX3000", ip4 = "10.0.0.1", self = true, source = "self", state = "ok", last_ok = 1002 })
+  -- (ssh: this router has dropbear's client, as the test images do)
+  local ssh = (require("nixio.fs").stat("/usr/bin/dbclient") and require("nixio.fs").stat("/usr/bin/dropbearkey")) and true or nil
+  T.same(l[1], { id = "self", kind = "router", name = "gateway", model = "Example AX3000", ip4 = "10.0.0.1", self = true, source = "self", state = "ok", last_ok = 1002, ssh = ssh })
   T.same(l[2], { id = "0a0b0c0d", ap_id = "0a0b0c0d", kind = "ap", name = "Upstairs", mac = "02:00:5e:00:00:0a", ip4 = "10.0.0.12", source = "manual", via = "ping", state = "ok", last_ok = 1002, latency_ms = 0.7 })
   T.eq(l[3].state, "unknown", "one miss: not judged yet"); T.eq(l[3].ip4, "10.0.0.3"); T.eq(l[3].mac, nil)
   R.tick(1008); R.tick(1009)
@@ -326,6 +328,123 @@ T.test("nodes: a device on a feeder's wired port is wired behind that access poi
   T.same(doc.devices[1].link, { type = "wired", node = "0a0b0c0d", port = "lan2", speed_mbps = 1000 }); T.eq(doc.devices[1].rate_src, nil); T.eq(doc.devices[1].down_bps, nil)
   T.eq(doc.devices[2].link.node, "0a0b0c0d"); T.eq(doc.devices[2].rate_src, "flows", "its own connection counters stay")
   T.same(doc.devices[3].link, { type = "wifi", ifname = "wl0" }, "a Wi-Fi station is not taken for a cabled one")
+end)
+
+-- boxes plugged into boxes (nodes.chain, nodes.owner): A, B, C each run lookout; the MACs are the
+-- boxes' own and their wired devices'
+local function box(key, mac, behind, o)
+  o = o or {}
+  local ports = { { name = "lan1", up = true, uplink = o.noup == nil or nil, n = 0, macs = {} } }
+  for port, l in pairs(behind or {}) do
+    ports[#ports + 1] = { name = port, up = true, speed_mbps = 1000, n = o.n or #l, macs = o.noup and {} or l }
+  end
+  table.sort(ports, function(a, b) return a.name < b.name end)
+  return { id = key, ap_id = key, mac = mac, state = o.state or "ok", ports = ports }
+end
+local MA, MB, MC, MD = "02:00:5e:00:00:a1", "02:00:5e:00:00:b1", "02:00:5e:00:00:c1", "02:00:5e:00:00:d1"
+local DEV = "02:00:5e:00:01:01"
+local function chained(list, devs, own)
+  N.reset_held()
+  local doc = { ts = 1000, devices = devs or {}, offline = {}, radios = {} }
+  local ns = { { id = "self", self = true } }
+  for _, n in ipairs(list) do ns[#ns + 1] = n end
+  N.attach(doc, ns, own)
+  local by = {}
+  for _, n in ipairs(doc.nodes) do by[n.id] = n end
+  return doc, by
+end
+
+T.test("nodes: a chain of three boxes: each under the nearest one that lists it; the device goes to the deepest", function()
+  -- A hears B, C and the device; B hears C and the device; C hears the device
+  local A = box("0000000a", MA, { lan2 = { MB, MC, DEV } })
+  local B = box("0000000b", MB, { lan3 = { MC, DEV } })
+  local C = box("0000000c", MC, { lan4 = { DEV } })
+  local doc, by = chained({ A, B, C }, { { mac = DEV, ip4 = "10.0.0.50", link = { type = "wired", port = "lan1" } } })
+  T.eq(by["0000000a"].parent, nil)
+  T.same(by["0000000b"].parent, { node = "0000000a", port = "lan2" })
+  T.same(by["0000000c"].parent, { node = "0000000b", port = "lan3" })
+  T.same(doc.devices[1].link, { type = "wired", node = "0000000c", port = "lan4", speed_mbps = 1000 })
+end)
+
+T.test("nodes: no chain when two list each other, when the nearest is not clear, in a ring, or the claimant's list is not current", function()
+  local _, by = chained({ box("0000000a", MA, { lan2 = { MB } }), box("0000000b", MB, { lan2 = { MA } }) })
+  T.eq(by["0000000a"].parent, nil, "mutual"); T.eq(by["0000000b"].parent, nil, "mutual")
+  -- A and B both list C, neither lists the other
+  _, by = chained({ box("0000000a", MA, { lan2 = { MC } }), box("0000000b", MB, { lan2 = { MC } }), box("0000000c", MC) })
+  T.eq(by["0000000c"].parent, nil, "two claimants, no nearest")
+  -- a ring: A lists B, B lists C, C lists A
+  _, by = chained({ box("0000000a", MA, { lan2 = { MB } }), box("0000000b", MB, { lan2 = { MC } }), box("0000000c", MC, { lan2 = { MA } }) })
+  T.eq(by["0000000a"].parent, nil); T.eq(by["0000000b"].parent, nil); T.eq(by["0000000c"].parent, nil)
+  -- the claimant's list is an old one (stale): not taken for a chain
+  _, by = chained({ box("0000000a", MA, { lan2 = { MB } }, { state = "stale" }), box("0000000b", MB) })
+  T.eq(by["0000000b"].parent, nil)
+  -- a box that found no port to this router sends counts only (feeder.ports_of): nothing to place
+  _, by = chained({ box("0000000a", MA, { lan2 = { MB } }, { noup = true }), box("0000000b", MB) })
+  T.eq(by["0000000b"].parent, nil)
+  -- a box on Wi-Fi to this router has no uplink port, and its wired ports still count
+  local wa = box("0000000a", MA, { lan2 = { MB } }); table.remove(wa.ports, 1)
+  _, by = chained({ wa, box("0000000b", MB) })
+  T.same(by["0000000b"].parent, { node = "0000000a", port = "lan2" })
+end)
+
+T.test("nodes: a box is found by its other MACs too; four levels are drawn as three", function()
+  local B2 = "02:00:5e:00:00:b9"
+  local _, by = chained({ box("0000000a", MA, { lan2 = { B2 } }), box("0000000b", MB) }, nil, { ["0000000b"] = { macs = { [B2] = true } } })
+  T.same(by["0000000b"].parent, { node = "0000000a", port = "lan2" }, "a MAC the box lists as its own")
+  -- A > B > C > D, a device on D: the parent stays the real one (the page draws three levels), the device D's
+  local doc
+  doc, by = chained({ box("0000000a", MA, { lan2 = { MB, MC, MD, DEV } }), box("0000000b", MB, { lan2 = { MC, MD, DEV } }),
+                      box("0000000c", MC, { lan2 = { MD, DEV } }), box("0000000d", MD, { lan2 = { DEV } }) }, { { mac = DEV, ip4 = "10.0.0.50", link = { type = "wired", port = "lan1" } } })
+  T.eq(by["0000000c"].parent.node, "0000000b")
+  T.eq(by["0000000d"].parent.node, "0000000c")
+  T.eq(doc.devices[1].link.node, "0000000d")
+end)
+
+T.test("nodes: a parent whose list is old, a port that lists only part, a device that moved between two boxes", function()
+  local function dv() return { { mac = DEV, ip4 = "10.0.0.50", link = { type = "wired", port = "lan1" } } } end
+  -- A (stale, its last list kept) above B (ok): the device both list is B's
+  local doc, by = chained({ box("0000000a", MA, { lan2 = { MB, DEV } }, { state = "stale" }), box("0000000b", MB, { lan2 = { DEV } }) }, dv())
+  T.eq(by["0000000b"].parent, nil); T.eq(doc.devices[1].link.node, "0000000b")
+  -- A hears 80 behind lan2 and lists 64, B's own MAC not among them: no parent, the device still B's
+  doc, by = chained({ box("0000000a", MA, { lan2 = { DEV } }, { n = 80 }), box("0000000b", MB, { lan2 = { DEV } }) }, dv())
+  T.eq(by["0000000b"].parent, nil); T.eq(doc.devices[1].link.node, "0000000b")
+  -- held on A, then listed by A and B (unrelated, A's bridge not aged out yet): nobody's, the hold does not decide
+  N.reset_held()
+  local function at(ts, a, b)
+    local x = { ts = ts, devices = dv(), offline = {}, radios = {} }
+    N.attach(x, { { id = "self", self = true }, box("0000000a", MA, { lan2 = a }), box("0000000b", MB, { lan2 = b }) })
+    return x.devices[1].link.node
+  end
+  T.eq(at(1000, { DEV }, {}), "0000000a")
+  T.eq(at(1010, { DEV }, { DEV }), nil)
+  T.eq(at(1020, {}, { DEV }), "0000000b")
+  -- no time in the document: nothing is held
+  N.reset_held()
+  local x = { devices = dv(), offline = {}, radios = {} }
+  N.attach(x, { { id = "self", self = true }, box("0000000a", MA, { lan2 = { DEV } }) })
+  x = { devices = dv(), offline = {}, radios = {} }
+  N.attach(x, { { id = "self", self = true }, box("0000000a", MA, { lan2 = {} }) })
+  T.eq(x.devices[1].link.node, nil)
+end)
+
+T.test("nodes: a device two unrelated boxes list belongs to neither; a wired device stays behind its box for a while", function()
+  local d = { mac = DEV, ip4 = "10.0.0.50", link = { type = "wired", port = "lan1" } }
+  local doc = chained({ box("0000000a", MA, { lan2 = { DEV } }), box("0000000b", MB, { lan2 = { DEV } }) }, { d })
+  T.same(doc.devices[1].link, { type = "wired", port = "lan1" }, "two claims, no chain: this router's")
+  N.reset_held()
+  -- held: listed at 1000, not at 1500 (the box's bridge forgot it), gone at 2000 (past HOLD_S)
+  local function at(ts, listed, port)
+    local a = box("0000000a", MA, listed and { lan2 = { DEV } } or { lan2 = {} })
+    local x = { ts = ts, devices = { { mac = DEV, ip4 = "10.0.0.50", link = { type = "wired", port = port or "lan1" } },
+                                     { mac = MA, ip4 = "10.0.0.2", link = { type = "wired", port = "lan1" } } }, offline = {}, radios = {} }
+    N.attach(x, { { id = "self", self = true }, a })
+    return x.devices[1].link
+  end
+  T.eq(at(1000, true).node, "0000000a")
+  T.eq(at(1500, false).node, "0000000a", "kept: the box still reports its ports")
+  T.eq(at(1600, false, "lan3").node, nil, "heard on another port of this router: moved")
+  T.eq(at(1700, true).node, "0000000a")
+  T.eq(at(1700 + N.HOLD_S + 1, false).node, nil, "past the hold")
 end)
 
 ------------------------------------------------------------------ the actions

@@ -337,12 +337,20 @@ local function say(text)
 end
 -- L: the lookout on this box (a package's, else the standalone install's), or empty
 local WHERE = "where() { L=; for p in /usr/bin/lookout /opt/lookout/lookout; do if [ -x $p ]; then L=$p; break; fi; done; }"
+-- o.link = { pub, secret }: the SSH link too (aplink.lua: the read-only user, this router's key,
+-- the proof), set up before the pairing on a box with dropbear and ubus; the feed is then read
+-- over SSH (`lookout _feed`), never over plain HTTP. Without dropbear it is left out.
 function M.setup_command(o)
   o = o or {}
   if not FD.code_ok(o.code) then return nil end
+  local link
+  if o.link then
+    link = require("lookout.aplink").setup_lines(o.link)
+    if not link then return nil end
+  end
   local v = type(o.version) == "string" and o.version:match("^%d+%.%d+%.%d+$") or nil
   local ver = v and at_least(v, M.FEEDER_MIN) and (" --version " .. v) or ""
-  return A.script({
+  local lines = {
     "say() { echo \"lookout: $*\" >&2; }",
     "[ -f /etc/openwrt_release ] || { echo '" .. M.NOT_HERE .. "' >&2; exit 1; }",
     WHERE,
@@ -368,19 +376,34 @@ function M.setup_command(o)
     "where",
     "can || { " .. say(M.TOO_OLD) .. "; exit 1; }",
     "fi",
-    "\"$L\" feeder " .. o.code:lower() .. " </dev/null",
-  })
+  }
+  if link then
+    lines[#lines + 1] = "if [ -x /bin/ubus ] && command -v dropbearkey >/dev/null; then"
+    for _, l in ipairs(link) do lines[#lines + 1] = l end
+    lines[#lines + 1] = "fi"
+  end
+  lines[#lines + 1] = "\"$L\" feeder " .. o.code:lower() .. " </dev/null"
+  return A.script(lines)
 end
 -- what takes the pairing off the access point, pasted the same way: only on a box that is paired
 -- (`lookout feeder` says so; anywhere else it changes nothing). On one that only shared its devices
--- (no dashboard) `lookout feeder off` says how to remove lookout too.
-function M.removal_command()
-  return A.script({
+-- (no dashboard) `lookout feeder off` says how to remove lookout too. ssh: the SSH link's user and
+-- files go first (aplink.removal_command's lines)
+function M.removal_command(o)
+  local l = {
     WHERE,
     "where",
     "[ -n \"$L\" ] && \"$L\" feeder </dev/null 2>/dev/null | grep -qx 'paired: yes' || { echo '" .. M.NOT_PAIRED .. "' >&2; exit 1; }",
-    "\"$L\" feeder off </dev/null",
-  })
+  }
+  if o and o.ssh then
+    local K = "/etc/sysupgrade.conf"
+    local AL = require "lookout.aplink"
+    l[#l + 1] = "rm -rf " .. AL.HOME .. "; rm -f " .. AL.ACL_PATH .. "; sed -i '/^" .. AL.USER .. ":/d' /etc/passwd /etc/group /etc/shadow"
+    l[#l + 1] = "killall -HUP ubusd 2>/dev/null || :"
+    l[#l + 1] = "sed -i '\\#^/etc/lookout-ap/$#d; \\#^/usr/share/acl\\.d/lookout-ap\\.json$#d' " .. K .. " 2>/dev/null || :"
+  end
+  l[#l + 1] = "\"$L\" feeder off </dev/null"
+  return A.script(l)
 end
 
 return M

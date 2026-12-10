@@ -143,7 +143,7 @@ M.COMMANDS = {
   -- ... and let one share its station list (apfeed.lua, aps.lua): make its read-only sign-in (the
   -- password hash takes seconds of pure Lua on a slow router: always in its own process, never
   -- in the request), check it, or stop it
-  ap_setup = { args = { id = "ap_id" }, queue = true, background = "ap_setup" },
+  ap_setup = { args = { id = "ap_id", renew = "bool?" }, queue = true, background = "ap_setup" },
   ap_check = { args = { id = "ap_id", via = "ap_via?", port = "ap_port?" } },
   -- (Add, before it offers a way: what the box at that address runs; a few seconds of waiting on
   -- the network at most, so in its own process)
@@ -492,11 +492,40 @@ function M.new(ctx)
   local function pass_file(id) return PASS .. "/ap-" .. id .. ".pass" end
   -- lookout's pairing token for it (a feeder): a secret of its own, never the sign-in's password
   local function token_file(id) return PASS .. "/ap-" .. id .. ".token" end
-  local function had_signin(s, id) return s.o.source == "ubus" or s.o.source == "lookout" or sys.stat(pass_file(id)) ~= nil or sys.stat(token_file(id)) ~= nil end
-  -- the line that takes the sharing off the access point: lookout's own (a feeder), else the sign-in
-  local function removal_for(s)
-    if s.o.source == "lookout" then return require("lookout.feedc").removal_command() end
+  -- the SSH link (aplink.lua): the setup command's one-time secret until the box proves it, then
+  -- the box's pinned key
+  local function pair_file(id) return PASS .. "/ap-" .. id .. ".pair" end
+  local function hostkey_file(id) return PASS .. "/ap-" .. id .. ".hostkey" end
+  local function ssh_made(id) return sys.stat(pair_file(id)) ~= nil or sys.stat(hostkey_file(id)) ~= nil end
+  local function had_signin(s, id) return s.o.source == "ubus" or s.o.source == "lookout" or sys.stat(pass_file(id)) ~= nil or sys.stat(token_file(id)) ~= nil or ssh_made(id) end
+  -- the line that takes the sharing off the access point: lookout's own (a feeder), else the SSH
+  -- link's (which also takes an older password sign-in off), else the sign-in
+  local function removal_for(s, id)
+    if s.o.source == "lookout" then return require("lookout.feedc").removal_command({ ssh = s.o.transport == "ssh" or (id and ssh_made(id)) }) end
+    if s.o.transport == "ssh" or (id and ssh_made(id)) then return require("lookout.aplink").removal_command() end
     return require("lookout.aps").removal_command()
+  end
+  -- this router's SSH key for the access points (made once; dropbear's format, root's alone) and
+  -- its public half, when this router has dropbear's client: nil means the password sign-in over
+  -- HTTP is the only way (ctx.ssh = false in tests; { dbclient, keygen } paths otherwise)
+  local function ssh_pub()
+    local L = require "lookout.aplink"
+    if ctx.ssh == false then return nil end
+    local o = type(ctx.ssh) == "table" and ctx.ssh or {}
+    local dbc, kg = o.dbclient or L.DBCLIENT, o.keygen or L.KEYGEN
+    if not sys.stat(dbc) or not sys.stat(kg) then return nil end
+    if not L.client_ok(sys.run("'" .. dbc:gsub("'", "") .. "' -V 2>&1")) then return nil end
+    local key = PASS .. "/" .. L.KEY
+    if not sys.stat(PASS) then sys.exec("umask 077; mkdir -p '" .. PASS:gsub("'", "") .. "'") end
+    if not sys.stat(key) then sys.exec("umask 077; " .. kg .. " -t ed25519 -f '" .. key:gsub("'", "") .. "' >/dev/null 2>&1") end
+    local pub = (sys.sh(kg .. " -y -f '" .. key:gsub("'", "") .. "' 2>/dev/null") or ""):match("\n?(ssh%-ed25519 [%w%+/=]+)")
+    return L.pubkey_ok(pub) and pub or nil
+  end
+  local function random_hex()
+    local f = io.open("/dev/urandom", "rb")
+    local r = f and f:read(16); if f then f:close() end
+    if not r or #r ~= 16 then return nil end
+    return (r:gsub(".", function(ch) return string.format("%02x", ch:byte()) end))
   end
   local function forget(id)
     local A = require "lookout.aps"
@@ -509,19 +538,25 @@ function M.new(ctx)
       local s = ap_find(secs, a.id)
       if not s then return nil, "gone" end
       local signin = had_signin(s, a.id)
+      local removal = signin and removal_for(s, a.id) or nil
       S.delete(st, s.key)
       local ok, err = S.commit(st)
       if not ok then return nil, err end
       -- its sign-in goes with it: the password, the session and what it said last
       forget(a.id)
       touch()
-      return { ok = true, id = a.id, removed = true, removal = signin and removal_for(s) or nil }
+      return { ok = true, id = a.id, removed = true, removal = removal }
     end)
   end
 
   -- Show which devices are on it: a read-only sign-in for this access point (128 random bits;
   -- the hash for the command). Runs in command-job.lua (spec.background). The settings are not
   -- touched: the owner runs the command on the access point, then Check (ap_check) starts the polls.
+  -- Over SSH when this router has dropbear's client (aplink.lua): this router's key and a one-time
+  -- secret go in the command; the secret stays (<pass_dir>/ap-<id>.pair, root's alone) until the
+  -- box proves it, so the command shown again keeps working. renew (Connect again, after the box's
+  -- key changed): the pinned key goes and a new secret is made. -> { command, transport = "ssh" }
+  -- Else the read-only password sign-in over HTTP below (transport = "http").
   function H.ap_setup(a)
     if ap() then return nil, AP_MODE end
     local A = require "lookout.aps"
@@ -529,6 +564,26 @@ function M.new(ctx)
     local s = ap_find(secs, a.id)
     if not s then return nil, "gone" end
     if not require("lookout.nodes").mac_ok(s.o.mac) then return nil, "mac" end
+    local pub = ssh_pub()
+    if pub then
+      local L = require "lookout.aplink"
+      local had = not a.renew and sys.readf(pair_file(a.id))
+      had = had and had:match("^(%x+)%s*$")
+      local secret = L.secret_ok(had) and had or random_hex()
+      if not secret then return nil, "no random source" end
+      if secret ~= had or a.renew then
+        local ok, why2 = locked(function()
+          if not ap_find(select(3, ap_sections()), a.id) then return nil, "gone" end
+          if not sys.writef_private(pair_file(a.id), secret .. "\n") then return nil, "write" end
+          if a.renew then sys.remove(hostkey_file(a.id)) end
+          return true
+        end)
+        if not ok then return nil, why2 end
+      end
+      local cmd = L.setup_command({ pub = pub, secret = secret })
+      if not cmd then return nil, "failed" end
+      return { ok = true, id = a.id, command = cmd, transport = "ssh", renewed = a.renew and true or nil }
+    end
     local user = (s.o.user and s.o.user:match("^[a-z][a-z0-9_]*$") and s.o.user ~= "root") and s.o.user or A.USER
     -- (the password, once made, is kept: the command shown again sets the same one, so showing it
     -- never breaks a sign-in that works, and running it after a firmware upgrade mends one)
@@ -551,7 +606,12 @@ function M.new(ctx)
       end)
       if not ok then return nil, why2 end
     end
-    return { ok = true, id = a.id, user = user, command = cmd }
+    -- (no SSH client here any more: a link made before goes, so Check moves it to the password)
+    if ssh_made(a.id) then
+      local ok, why2 = locked(function() sys.remove(pair_file(a.id)); sys.remove(hostkey_file(a.id)); return true end)
+      if not ok then return nil, why2 end
+    end
+    return { ok = true, id = a.id, user = user, command = cmd, transport = "http" }
   end
 
   -- Check: from now on the router asks it for its station list (source 'ubus'), and at once
@@ -559,9 +619,14 @@ function M.new(ctx)
   -- via: "ubus" (the default for one that shares none yet) or "lookout" (paired with ap_pair); a
   -- change of method keeps the node (its id), so no device is listed twice: only the poll's cursor
   -- or session goes
+  -- SSH: transport 'ssh', its port 22 unless one is given, once the box's key is pinned (the
+  -- password and session then go: the setup command took the password sign-in off the box), or
+  -- for one with a secret made and no password or token to read it by meanwhile. A box that still
+  -- has those stays on HTTP until it proves the secret (ap-poll.lua tries the link beside it), so
+  -- showing the command never breaks a sign-in that works.
   function H.ap_check(a)
     if ap() then return nil, AP_MODE end
-    if not sys.stat(pass_file(a.id)) and not sys.stat(token_file(a.id)) then return nil, "setup" end
+    if not sys.stat(pass_file(a.id)) and not sys.stat(token_file(a.id)) and not ssh_made(a.id) then return nil, "setup" end
     return locked(function()
       local S, st, secs = ap_sections()
       local s = ap_find(secs, a.id)
@@ -569,27 +634,38 @@ function M.new(ctx)
       if not require("lookout.nodes").mac_ok(s.o.mac) then return nil, "mac" end
       local via = a.via or (s.o.source == "lookout" and "lookout" or "ubus")
       local want = via == "lookout" and "lookout" or "ubus"
-      -- (its secret must be there: the sign-in's password, or the pairing token)
-      if not sys.stat(want == "lookout" and token_file(a.id) or pass_file(a.id)) then return nil, "setup" end
-      if s.o.source ~= want or (a.port and tostring(a.port) ~= s.o.port) then
+      local pinned = sys.stat(hostkey_file(a.id)) ~= nil
+      local http = sys.stat(want == "lookout" and token_file(a.id) or pass_file(a.id)) ~= nil
+      local ssh = pinned or (ssh_made(a.id) and not http)
+      -- (its secret must be there: the sign-in's password, the SSH link's, or the pairing token)
+      if not ssh and not http then return nil, "setup" end
+      local tr = ssh and "ssh" or nil
+      if s.o.source ~= want or (a.port and tostring(a.port) ~= s.o.port) or s.o.transport ~= tr then
         local o = {}
         for k, v in pairs(s.o) do if type(k) == "string" and k:match("^[%w_]+$") and type(v) == "string" and not v:find("['\r\n]") then o[k] = v end end
         local was = o.source
         o.id, o.source = a.id, want
         local port = tonumber(o.port)
         port = port and port >= 1 and port <= 65535 and port == math.floor(port) and port or nil
+        local was_tr = o.transport
         if want == "lookout" then
-          o.user = nil
-          o.port = tostring(a.port or (was == "lookout" and port) or 8080)
+          o.user, o.transport = nil, tr
+          o.port = tostring(a.port or (was == "lookout" and was_tr == tr and port) or (ssh and 22 or 8080))
+        elseif ssh then
+          o.user, o.transport = nil, "ssh"
+          o.port = tostring(a.port or (was == "ubus" and was_tr == "ssh" and port) or 22)
         else
+          o.transport = nil
           o.user = (o.user and o.user:match("^[a-z][a-z0-9_]*$") and o.user ~= "root") and o.user or "lookout"
-          o.port = tostring(a.port or (was == "ubus" and port) or 80)
+          o.port = tostring(a.port or (was == "ubus" and was_tr ~= "ssh" and port) or 80)
         end
         local put = pcall(S.put, st, "ap_" .. a.id, "ap", o, s.key, AP_ORDER)
         if not put then return nil, "busy" end
         local ok, err = S.commit(st)
         if not ok then return nil, err end
-        if was ~= want then sys.remove(RUN .. "/ap/" .. a.id .. ".session"); sys.remove(RUN .. "/ap/" .. a.id .. ".cursor") end
+        if was ~= want or was_tr ~= o.transport then sys.remove(RUN .. "/ap/" .. a.id .. ".session"); sys.remove(RUN .. "/ap/" .. a.id .. ".cursor") end
+        -- (over SSH now: the password is of no use, and the box no longer accepts it)
+        if pinned then sys.remove(pass_file(a.id)) end
       end
       sys.mkdir(RUN .. "/ap")
       sys.writef(RUN .. "/ap/" .. a.id .. ".check", "1")
@@ -639,11 +715,11 @@ function M.new(ctx)
       local S, st, secs = ap_sections()
       local s = ap_find(secs, a.id)
       if not s then return nil, "gone" end
-      local removal = removal_for(s)
+      local removal = removal_for(s, a.id)
       if s.o.source == "ubus" or s.o.source == "lookout" then
         local o = {}
         for k, v in pairs(s.o) do if type(k) == "string" and k:match("^[%w_]+$") and type(v) == "string" and not v:find("['\r\n]") then o[k] = v end end
-        o.id, o.source, o.user, o.port = a.id, "none", nil, nil
+        o.id, o.source, o.user, o.port, o.transport = a.id, "none", nil, nil, nil
         local put = pcall(S.put, st, "ap_" .. a.id, "ap", o, s.key, AP_ORDER)
         if not put then return nil, "busy" end
         local ok, err = S.commit(st)
@@ -690,9 +766,32 @@ function M.new(ctx)
     end
     local code = require("lookout.sync.sha256").hex(tok)
     local ver = (sys.readf(BASE .. "/VERSION") or ""):match("^%s*(%d+%.%d+%.%d+)")
-    local cmd = require("lookout.feedc").setup_command({ code = code, version = ver })
+    -- (and the SSH link, when this router has dropbear's client: the feed is then read over SSH)
+    local link
+    local pub = ssh_pub()
+    if pub then
+      local had2 = not a.renew and sys.readf(pair_file(a.id))
+      had2 = had2 and had2:match("^(%x+)%s*$")
+      local secret = require("lookout.aplink").secret_ok(had2) and had2 or random_hex()
+      if not secret then return nil, "no random source" end
+      if secret ~= had2 or a.renew then
+        local ok, why = locked(function()
+          if not ap_find(select(3, ap_sections()), a.id) then return nil, "gone" end
+          if not sys.writef_private(pair_file(a.id), secret .. "\n") then return nil, "write" end
+          if a.renew then sys.remove(hostkey_file(a.id)) end
+          return true
+        end)
+        if not ok then return nil, why end
+      end
+      link = { pub = pub, secret = secret }
+    elseif ssh_made(a.id) then
+      -- (no SSH client here any more: the feed goes back to HTTP with the token)
+      local ok, why = locked(function() sys.remove(pair_file(a.id)); sys.remove(hostkey_file(a.id)); return true end)
+      if not ok then return nil, why end
+    end
+    local cmd = require("lookout.feedc").setup_command({ code = code, version = ver, link = link })
     if not cmd then return nil, "failed" end
-    return { ok = true, id = a.id, code = code, command = cmd, renewed = a.renew and true or nil }
+    return { ok = true, id = a.id, code = code, command = cmd, renewed = a.renew and true or nil, transport = link and "ssh" or "http" }
   end
 
   -- on an access point that runs lookout with its dashboard: share its devices with the main router

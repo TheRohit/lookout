@@ -831,7 +831,7 @@ local function site(conf, o)
   local tmp = T.tmpdir()
   T.writef(tmp .. "/lookout.conf", conf or "config lookout 'main'\n\toption profile 'generic'\n")
   local H = require("lookout.actions").new({ cfg = { base = tmp, data_dir = tmp, run_dir = tmp, lan_ip = "10.0.0.1", lan_mask = "24", topology = o.topology },
-    base = tmp, data = tmp, run = tmp, pass_dir = tmp .. "/pass" })
+    base = tmp, data = tmp, run = tmp, pass_dir = tmp .. "/pass", ssh = o.ssh or false })
   return H, tmp
 end
 local UPSTAIRS = "config lookout 'main'\n\nconfig ap 'ap_0a0b0c0d'\n\toption id '0a0b0c0d'\n\toption name 'Upstairs'\n\toption mac '02:00:5e:00:00:0a'\n\toption address '10.0.0.2'\n\toption source 'none'\n"
@@ -901,7 +901,7 @@ T.test("ap actions (Round C): check needs the sign-in, connects it (source ubus,
   local N = fresh("lookout.nodes")
   local S = require "lookout.settings"
   T.same(N.read_aps(S.sections(S.load(tmp, { backend = "file" }), "ap")),
-         { { id = ID, name = "Upstairs", mac = APMAC, address = "10.0.0.2", source = "ubus", user = "lookout", port = 80 } })
+         { { id = ID, name = "Upstairs", mac = APMAC, address = "10.0.0.2", source = "ubus", user = "lookout", port = 80, transport = "http" } })
   T.ok(H.ap_check({ id = ID }), "again: only asks")
   T.same({ H.ap_check({ id = "ffffffff" }) }, { nil, "setup" })
   os.execute("rm -rf " .. tmp)
@@ -924,6 +924,52 @@ T.test("ap actions (Round C): stop sharing and remove take the sign-in off this 
   local H2, tmp2 = site(UPSTAIRS)
   T.same(H2.ap_remove({ id = ID }), { ok = true, id = ID, removed = true })
   os.execute("rm -rf " .. tmp .. " " .. tmp2)
+end)
+
+T.test("ap actions: over SSH when this router has dropbear's client: a key, a one-time secret, then Check", function()
+  if T.sh("command -v dbclient dropbearkey 2>/dev/null"):gsub("%s", "") == "" then T.skip("no dropbear client here") end
+  local H, tmp = site(UPSTAIRS, { ssh = { dbclient = T.sh("command -v dbclient"):gsub("%s+$", ""), keygen = T.sh("command -v dropbearkey"):gsub("%s+$", "") } })
+  local L = require "lookout.aplink"
+  local r = H.ap_setup({ id = ID })
+  T.ok(r and r.ok, "set up"); T.eq(r.transport, "ssh")
+  T.eq(mode(tmp .. "/pass/" .. L.KEY), 600, "this router's key, root's alone")
+  local secret = T.readf(tmp .. "/pass/ap-" .. ID .. ".pair"):match("^(%x+)\n$")
+  T.eq(#secret, 32); T.eq(mode(tmp .. "/pass/ap-" .. ID .. ".pair"), 600)
+  T.ok(r.command:find("S=" .. secret, 1, true), "the secret is in the command")
+  T.match(r.command, "ssh%-ed25519 AAAA")
+  T.eq(sys.stat(tmp .. "/pass/ap-" .. ID .. ".pass"), nil, "no password")
+  -- shown again: the same secret; renew: a new one and the pinned key goes
+  T.ok(H.ap_setup({ id = ID }).command:find("S=" .. secret, 1, true))
+  T.writef(tmp .. "/pass/ap-" .. ID .. ".hostkey", "ssh-ed25519 AAAAC3Nz\n")
+  local r2 = H.ap_setup({ id = ID, renew = true })
+  T.ok(not r2.command:find("S=" .. secret, 1, true), "a new secret"); T.eq(r2.renewed, true)
+  T.eq(sys.stat(tmp .. "/pass/ap-" .. ID .. ".hostkey"), nil)
+  -- Check with an older password and the secret not proven yet: it stays on HTTP, password kept
+  -- (showing the command never breaks a sign-in that works)
+  T.writef(tmp .. "/pass/ap-" .. ID .. ".pass", "abc\n")
+  T.ok(H.ap_check({ id = ID }))
+  local conf = T.readf(tmp .. "/lookout.conf")
+  T.eq(conf:find("transport", 1, true), nil, "still HTTP"); T.match(conf, "\toption port '80'")
+  T.ok(sys.stat(tmp .. "/pass/ap-" .. ID .. ".pass"), "the password stays")
+  -- the box proved it (ap-poll.lua pinned its key): nodes reads it over SSH at once, on SSH's port
+  T.writef(tmp .. "/pass/ap-" .. ID .. ".hostkey", "ssh-ed25519 AAAAC3Nz\n")
+  -- Check then writes it down: transport ssh, port 22, no user; the password goes
+  T.ok(H.ap_check({ id = ID }))
+  conf = T.readf(tmp .. "/lookout.conf")
+  T.match(conf, "\toption source 'ubus'"); T.match(conf, "\toption transport 'ssh'"); T.match(conf, "\toption port '22'")
+  T.eq(conf:find("option user", 1, true), nil)
+  T.eq(sys.stat(tmp .. "/pass/ap-" .. ID .. ".pass"), nil, "the password goes")
+  local N = fresh("lookout.nodes")
+  local S = require "lookout.settings"
+  T.same(N.read_aps(S.sections(S.load(tmp, { backend = "file" }), "ap")),
+         { { id = ID, name = "Upstairs", mac = APMAC, address = "10.0.0.2", source = "ubus", port = 22, transport = "ssh" } })
+  -- stop and remove hand back the SSH removal command, and the key files go
+  T.same(H.ap_unlink({ id = ID }), { ok = true, id = ID, removal = L.removal_command() })
+  T.eq(sys.stat(tmp .. "/pass/ap-" .. ID .. ".pair"), nil)
+  T.eq(T.readf(tmp .. "/lookout.conf"):find("transport", 1, true), nil, "back to a ping: no transport")
+  T.ok(H.ap_setup({ id = ID }))
+  T.same(H.ap_remove({ id = ID }), { ok = true, id = ID, removed = true, removal = L.removal_command() })
+  os.execute("rm -rf " .. tmp)
 end)
 
 ------------------------------------------------------------------ what normalize puts in the document

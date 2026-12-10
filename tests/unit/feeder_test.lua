@@ -159,10 +159,12 @@ T.test("feeder: ports on a swconfig switch (one port) and on DSA with the main r
     { ["br-lan"] = { ["bridge-members"] = { "eth0.1", "wlan0" } }, ["eth0.1"] = { carrier = true, speed = "1000F" }, wlan0 = { devtype = "wlan" } },
     "02:00:5e:00:00:01")
   T.same(sw, {}, "one wired port: no list")
-  -- DSA, the main router's MAC unknown (not in ARP yet): every port lists its devices, none is the uplink
+  -- DSA, the main router's MAC unknown (not in ARP yet): links and counts only. A list would put the
+  -- main router and everything on its side behind lan1 of this box
   local dsa = FD.ports_of({ [LAPTOP] = "lan2", ["02:00:5e:00:00:01"] = "lan1" }, { bridges = { "br-lan" } },
     { ["br-lan"] = { ["bridge-members"] = { "lan1", "lan2" } }, lan1 = { carrier = true, speed = "1000F" }, lan2 = { carrier = true, speed = "1000F" } }, nil)
-  T.eq(#dsa, 2); T.eq(dsa[1].uplink, nil); T.eq(dsa[2].uplink, nil); T.same(dsa[1].macs, { "02:00:5e:00:00:01" })
+  T.eq(#dsa, 2); T.eq(dsa[1].uplink, nil); T.eq(dsa[2].uplink, nil)
+  T.same(dsa[1].macs, {}); T.same(dsa[2].macs, {}); T.eq(dsa[1].n, 1); T.eq(dsa[2].n, 1)
   -- the caller's MAC: the address that last asked (seen.json) in ARP, complete entries only
   local tmp = T.tmpdir()
   os.execute("mkdir -p " .. tmp .. "/feed")
@@ -226,6 +228,25 @@ T.test("feeder: wrong tokens are counted, never a lockout; past the cap nothing 
   over = FD.fail(g, 100 + FD.FAIL_S); T.eq(over, false, "a new window")
   T.eq((FD.fail({ w = 1e12, n = 999 }, 100)), false, "a window in the future (a clock that jumped) starts again")
   T.eq(FD.admit, nil, "no gate in front of the right token"); T.eq(FD.LOCK_S, nil, "no lockout")
+end)
+
+T.test("feeder: a swconfig switch's address table names the port each wired device is on", function()
+  local arl = "address resolution table\nPort 0: MAC 60:32:b1:70:93:89\nPort 2: MAC 00:11:22:33:44:55\nPort 3: MAC AA:BB:CC:00:00:01\n"
+           .. "port 4 mac 01:00:5e:00:00:01\nPort 3: MAC 00:00:00:00:00:00\ngarbage\n"
+  T.same(FD.parse_arl(arl), { ["60:32:b1:70:93:89"] = 0, ["00:11:22:33:44:55"] = 2, ["aa:bb:cc:00:00:01"] = 3 })
+  T.same(FD.parse_link("port:2 link:up speed:1000baseT full-duplex auto"), { up = true, speed = 1000 })
+  T.same(FD.parse_link("port:4 link:down"), { up = false })
+  T.eq(FD.parse_link(""), nil)
+  local board = '{"switch":{"switch0":{"ports":[{"num":0,"device":"eth0"},{"num":1,"role":"wan"},{"num":2,"role":"lan","index":1},{"num":3,"role":"lan","index":2},{"num":4,"role":"lan","index":3}]}}}'
+  local links = { [1] = "port:1 link:down", [2] = "port:2 link:up speed:1000baseT", [3] = "port:3 link:up speed:100baseT", [4] = "port:4 link:down" }
+  local ps = FD.switch_ports({ arl = arl, links = links, board = board }, "00:11:22:33:44:55")
+  T.same(ps, { { name = "lan1", up = true, speed_mbps = 1000, n = 1, uplink = true, macs = {} },
+               { name = "lan2", up = true, speed_mbps = 100, n = 1, macs = { "aa:bb:cc:00:00:01" } },
+               { name = "lan3", up = false, n = 0, macs = {} }, { name = "wan", up = false, n = 0, macs = {} } }, "the CPU port left out")
+  -- no board.json: ports by number, the CPU port from `swconfig help`
+  local p2 = FD.switch_ports({ arl = arl, links = links, cpu = 0 }, "00:11:22:33:44:55")
+  T.eq(p2[1].name, "port1"); T.eq(p2[3].name, "port3"); T.same(p2[3].macs, { "aa:bb:cc:00:00:01" })
+  T.eq(FD.switch_ports({ arl = "", links = links }), nil, "no table: nothing")
 end)
 
 ------------------------------------------------------------------ the main router's side
@@ -639,7 +660,7 @@ local function site(conf, o)
   T.writef(tmp .. "/lookout.conf", conf)
   T.writef(tmp .. "/VERSION", "1.0.0\n")
   local H = require("lookout.actions").new({ cfg = { base = tmp, data_dir = tmp, run_dir = tmp, lan_ip = "10.0.0.1", lan_mask = "24", topology = o.topology, key_file = tmp .. "/etc/key" },
-    base = tmp, data = tmp, run = tmp, pass_dir = tmp .. "/pass" })
+    base = tmp, data = tmp, run = tmp, pass_dir = tmp .. "/pass", ssh = false })
   return H, tmp
 end
 local UPSTAIRS = "config lookout 'main'\n\nconfig ap 'ap_0a0b0c0d'\n\toption id '0a0b0c0d'\n\toption name 'Upstairs'\n\toption mac '02:00:5e:00:00:0a'\n\toption address '10.0.0.2'\n\toption source 'none'\n"
@@ -693,7 +714,7 @@ T.test("ap actions (Round E): Check with via switches the way cleanly (one node,
   local N = fresh("lookout.nodes")
   local S = require "lookout.settings"
   T.same(N.read_aps(S.sections(S.load(tmp, { backend = "file" }), "ap")),
-         { { id = ID, name = "Upstairs", mac = APMAC, address = "10.0.0.2", source = "lookout", port = 8080 } })
+         { { id = ID, name = "Upstairs", mac = APMAC, address = "10.0.0.2", source = "lookout", port = 8080, transport = "http" } })
   local u = assert(H.ap_unlink({ id = ID }))
   T.eq(u.removal, FC.removal_command())
   T.match(T.readf(tmp .. "/lookout.conf"), "option source 'none'"); T.eq(sys.stat(tmp .. "/pass/ap-" .. ID .. ".pass"), nil)
