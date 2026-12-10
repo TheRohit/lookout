@@ -10,6 +10,36 @@ wired ports and exact join and leave times with the main router; one that only l
 devices now also says the moment a device joins or leaves, and gives speeds. Their devices
 count wherever the router's own do.
 
+### A private link to the access points
+
+lookout now reads an access point over SSH with a key of its own, instead of a password over
+plain HTTP. No password or token crosses your network on each read, and the access point proves
+it is the box you set up, so another device on your network can no longer read what it sends or
+answer in its place. The router needs OpenWrt 24.10 or newer (its SSH client); an older one keeps
+the old way.
+
+- On a router with dropbear's SSH client (stock OpenWrt has it), the setup command for an access
+  point makes a user there that can only run lookout's read-only report, with this router's key.
+  The command carries a one-time secret; on its first answer the access point proves it knows the
+  secret for its own SSH key, and that key is then the only one accepted.
+- Joins and leaves come over the same link: one session per access point, closed and opened again
+  when its Wi-Fi restarts.
+- An access point running lookout is paired over the same link too; its token no longer travels
+  on the network.
+- Access points without lookout now share their wired ports as well, so devices cabled to them,
+  and boxes plugged into them, show in the right place.
+- An access point running lookout on an older switch (one with no per-port bridge table) reads
+  its wired ports from the switch.
+- New states: "Answered with another key" (another device answers in its place, or the box
+  was reset; Connect again) and "Can’t connect privately" (this router lost its SSH client;
+  Connect again uses the read-only sign-in instead). The Connection card says whether the link
+  is private, and a box still on the old way is offered Connect again.
+- Access points set up before keep working over HTTP until you connect them again, and keep
+  working while the new command waits to be run: lookout moves one to the private link only once
+  it has proved itself.
+- An access point running lookout read over the private link still knows which port leads to the
+  main router.
+
 ### lookout on the access point
 
 An access point can now run lookout itself and share its devices with the main router, instead
@@ -169,6 +199,15 @@ Devices on an access point now count wherever the router's own Wi-Fi devices do.
 - Logs and the access point's Activity: a device that joins an access point is logged as it gets
   its address, and a leave names the box ("Disconnected from Wi-Fi on Upstairs.").
 - Devices cabled to an access point that runs lookout show on that box, with the port.
+- An access point plugged into another one shows under it: on the Access points page, on the
+  map (three levels at most), and on its page as "Plugged into" with the port; the other box's
+  Wired ports names it on that port. A device that both boxes hear is on the one it is plugged
+  into. When two boxes hear the same device and neither is plugged into the other, it stays the
+  router's. A device keeps its port on a box for 15 minutes after that box stops hearing it,
+  while no other box hears it and the router still hears it in the same place.
+- An access point running lookout that cannot tell which port leads to the main router no
+  longer lists devices on its ports; before, the router read its whole network as wired behind
+  that box.
 - The Block dialog for a device on an access point says that it stays connected to that box.
 - The Access points page lists each radio's Wi-Fi names, and Add's suggested name is never one
   already in use. The page updates when an access point is added in another tab; a text selection
@@ -187,8 +226,13 @@ Devices on an access point now count wherever the router's own Wi-Fi devices do.
   `--no-hostapd` and `--you-on-ap` show a box with a second address, idle devices on an access
   point, your own access points in the channel scan, a router without hostapd and a phone on an
   access point; `--feeder`, `--live` and `--ap-slow` show lookout on an access point, joins and
-  leaves as they happen, and a slow first answer. `nodes[].macs` in the state document.
+  leaves as they happen, and a slow first answer; `--ap-chain` an access point plugged into
+  another. `nodes[].macs` and `nodes[].parent` in the state document.
   `tests/lib/fake-ap-http.lua` closes idle streams as an access point does (`idle_s`, `abrupt`).
+- `tests/unit/ap_link_test.lua` covers the private link: the setup command, the report's lines,
+  pairing and the pinned key, a wrong key or secret, a feeder's feed and joins and leaves over SSH,
+  removal; it runs dropbear in the test image. The mock reads access points over SSH by default;
+  `--ap-http` shows the old way, and `--ap-states` takes `wrong_key` and `http`.
 
 ## 0.9.8: remote access fixes
 

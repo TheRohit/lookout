@@ -37,9 +37,15 @@
 --           reassociation between two reads is a leave and a join.
 --   ports   { { name, up, speed_mbps?, uplink?, n, macs } } the wired bridge ports: whether the
 --           link is up, its speed, and the MACs the bridge has behind it (at most MAX_PORT_MACS;
---           n = how many). The port that leads to the main router is `uplink` and lists none.
+--           n = how many). The port that leads to the main router is `uplink` and lists none;
+--           with that port not found, none lists any (the main router would read them all as
+--           wired behind this box).
 --           A box with one wired port (a switch behind one CPU port: swconfig's eth0.1, or a
---           single LAN port) has nothing to tell: none.
+--           single LAN port) has nothing to tell from its bridge. On a swconfig switch the
+--           switch's own address table says which port each MAC is on instead (switch_ports;
+--           `swconfig dev <sw> get arl_table`, "Port N: MAC xx:..", checked only against the
+--           ar8xxx driver's source, not on hardware yet), each port named from /etc/board.json
+--           (lan1, wan) and its link from `swconfig dev <sw> port N get link`.
 --
 -- Public:
 --   new(o) -> f            o = { boot } (tests)
@@ -49,6 +55,8 @@
 --   answer(doc, ring, since, boot, now) -> document for one request (events after since; all of them for another boot)
 --   write_due(dirty, t, last) -> bool              feed.json to be written now (t, last: wall clock)
 --   ports_of(map, meta, devs, gwmac) -> ports      speed(s) -> Mbit/s
+--   parse_arl(text) -> { [mac] = port }   parse_link(text) -> { up, speed }   switch_ports(o, gwmac) -> ports | nil
+--                          o = { arl, links = { [port] = text }, cpu, nports, board = board.json text }
 --   hash_path(cfg) code_ok(s) store(path, code, group) read_hash(path) check(auth, want)
 --   wrong_box(o) -> nil | "setup" | "aps" | "wan"   lookout feeder <code> on what looks like a main router
 --   nets(route_text) -> { { ip, bits } }           this box's own IPv4 networks (/proc/net/route)
@@ -120,12 +128,65 @@ function M.ports_of(map, meta, devs, gwmac)
     while #e.macs > M.MAX_PORT_MACS do table.remove(e.macs) end
     local link = d.carrier
     if link == nil then link = d.up end
+    -- (no port found to the main router: every MAC on its side would be listed behind one of
+    -- these, the whole network wired behind this box. Links and speeds only, then)
     out[#out + 1] = { name = p, up = link == true, speed_mbps = (link == true) and M.speed(d.speed) or nil, n = e.n,
-                      uplink = p == up or nil, macs = p == up and {} or e.macs }
+                      uplink = p == up or nil, macs = (up and p ~= up) and e.macs or {} }
   end
   -- (one wired port: everything wired is behind it, the main router too; it tells nothing)
   if #out <= 1 then return {} end
   return out
+end
+
+-- a swconfig switch's address table: "Port 2: MAC 00:11:22:33:44:55" (ar8xxx); tolerant of other
+-- spacing and case, and of "MAC ... port N" orders. Multicast and all-zero MACs are left out.
+function M.parse_arl(text)
+  local out = {}
+  for line in (text or ""):gmatch("[^\n]+") do
+    local l = line:lower()
+    local mac = l:match("(%x%x:%x%x:%x%x:%x%x:%x%x:%x%x)")
+    local port = tonumber(l:match("port%s*:?%s*(%d+)") or "")
+    if mac and port and mac ~= "00:00:00:00:00:00" and tonumber(mac:sub(1, 2), 16) % 2 == 0 then out[mac] = port end
+  end
+  return out
+end
+-- `swconfig dev <sw> port N get link`: "port:1 link:up speed:1000baseT full-duplex ..."
+function M.parse_link(text)
+  local l = (text or ""):lower()
+  local st = l:match("link:%s*(%a+)")
+  if not st then return nil end
+  return { up = st == "up", speed = st == "up" and tonumber(l:match("speed:%s*(%d+)") or "") or nil }
+end
+-- the switch's ports, as ports_of() lists a bridge's: named from board.json's switch (role lan
+-- with its index: lan1.., wan), else "port N"; the CPU port left out
+function M.switch_ports(o, gwmac)
+  o = type(o) == "table" and o or {}
+  local arl = M.parse_arl(o.arl)
+  if not next(arl) then return nil end
+  local names, cpu = {}, tonumber(o.cpu)
+  local ok, b = pcall(json.parse, o.board or "")
+  local sw = ok and type(b) == "table" and type(b.switch) == "table" and select(2, next(b.switch)) or nil
+  for _, p in ipairs(type(sw) == "table" and type(sw.ports) == "table" and sw.ports or {}) do
+    local n = type(p) == "table" and tonumber(p.num)
+    if n and p.device then cpu = cpu or n
+    elseif n and p.role == "lan" then names[n] = "lan" .. (tonumber(p.index) or n)
+    elseif n and p.role == "wan" then names[n] = "wan" end
+  end
+  local function name(n) return names[n] or ("port" .. n) end
+  local map, devs, members, seen = {}, {}, {}, {}
+  local function add(n)
+    if n ~= cpu and not seen[n] and (not next(names) or names[n]) then
+      seen[n] = true
+      members[#members + 1] = name(n)
+      local lk = M.parse_link(type(o.links) == "table" and o.links[n] or nil) or {}
+      devs[name(n)] = { carrier = lk.up, speed = lk.speed }
+    end
+  end
+  for n in pairs(type(o.links) == "table" and o.links or {}) do if type(n) == "number" then add(n) end end
+  for mac, n in pairs(arl) do add(n); if seen[n] then map[mac] = name(n) end end
+  table.sort(members)
+  devs.switch = { ["bridge-members"] = members }
+  return M.ports_of(map, { bridges = { "switch" } }, devs, gwmac)
 end
 
 -- `network.device status` -> this box's own MACs (every interface's, sorted, at most MAX_OWN_MACS)
@@ -365,12 +426,29 @@ function M.fail(g, now)
   g.n = (n(g.n) or 0) + 1
   return g.n > M.FAIL_N, g
 end
--- the MAC of the box that last read the feed with the right token (<run>/feed/seen.json): the main
+-- who read the feed last: { ip, t, dash? } from <run>/feed/seen.json (op=feed, api.lua) or
+-- <run>/feed/ssh/seen.json (`lookout _feed` over the SSH link, written by its read-only user:
+-- checked field by field), the newer of the two
+M.SSH_SEEN = "/feed/ssh"
+local function seen_one(p)
+  local s = sys.loadjson(p, nil)
+  if type(s) ~= "table" then return nil end
+  local ip = type(s.ip) == "string" and s.ip:match("^%d+%.%d+%.%d+%.%d+$") or nil
+  local t, d = tonumber(s.t), tonumber(s.dash)
+  if not ip or not t then return nil end
+  return { ip = ip, t = math.floor(t), dash = d and d >= 1 and d <= 65535 and math.floor(d) or nil }
+end
+function M.seen(run)
+  local a, b = seen_one(run .. "/feed/seen.json"), seen_one(run .. M.SSH_SEEN .. "/seen.json")
+  if a and b then return b.t > a.t and b or a end
+  return a or b
+end
+-- the MAC of the box that last read the feed with the right token (M.seen): the main
 -- router, so the port it is behind is the uplink even when the default route's gateway is not in
 -- the neighbour table
 function M.caller_mac(run, arp)
-  local s = sys.loadjson(run .. "/feed/seen.json", nil)
-  local ip = type(s) == "table" and type(s.ip) == "string" and s.ip:match("^%d+%.%d+%.%d+%.%d+$")
+  local s = M.seen(run)
+  local ip = s and s.ip
   if not ip then return nil end
   for line in (arp or sys.readf("/proc/net/arp") or ""):gmatch("[^\n]+") do
     local a, flags, mac = line:match("^(%S+)%s+%S+%s+(%S+)%s+(%x%x:%x%x:%x%x:%x%x:%x%x:%x%x)")
@@ -395,6 +473,30 @@ local function gw_mac(ip)
     if a == ip and tonumber(flags) and tonumber(flags) ~= 0 then return mac:lower() end
   end
 end
+-- a swconfig switch's ports (switch_ports), when the box has one: nil otherwise. Asked at most
+-- once a minute (each ask runs swconfig once per port, on the slowest boxes); the port count and
+-- the CPU port once; a switch with no address table (no answer three times) is not asked again
+local swdev, swn, swcpu, swlast, swat, swempty = nil, nil, nil, nil, -1e9, 0
+local function sw_ports(gwmac)
+  if swdev == false then return nil end
+  if swdev == nil then
+    swdev = (sys.sh("swconfig list 2>/dev/null") or ""):match("Found:%s*([%w_%-]+)") or false
+    if not swdev then return nil end
+    local help = sys.sh("swconfig dev " .. swdev .. " help 2>/dev/null") or ""
+    swn, swcpu = tonumber(help:match("ports:%s*(%d+)") or ""), tonumber(help:match("cpu @ (%d+)") or "")
+  end
+  local t = sys.now()
+  if t - swat < 60 then return swlast end
+  swat = t
+  local n, cpu = swn, swcpu
+  local links = {}
+  for i = 0, math.min((n or 0) - 1, 15) do if i ~= cpu then links[i] = sys.sh("swconfig dev " .. swdev .. " port " .. i .. " get link 2>/dev/null") end end
+  local arl = sys.sh("swconfig dev " .. swdev .. " get arl_table 2>/dev/null") or ""
+  if not arl:find("%S") then swempty = swempty + 1; if swempty >= 3 then swdev = false end else swempty = 0 end
+  swlast = M.switch_ports({ arl = arl, links = links, cpu = cpu, board = sys.readf("/etc/board.json") }, gwmac)
+  return swlast
+end
+
 -- this process's CPU time and its children's (the ubus and iw it runs), in clock ticks (100 a second)
 local function cpu_ticks()
   local s = sys.readf("/proc/self/stat") or ""
@@ -424,7 +526,7 @@ function M.run(o)
   local W, HN, SP = PR.wifi, PR.hosts, PR.system
   local TICK = tonumber(cfg.feed_tick) or M.TICK
   local f = M.new()
-  local rad, ports, meta, devs, gwmac, board, smp = {}, nil, nil, nil, nil, nil, nil
+  local rad, ports, meta, devs, gwmac, board, smp, swp = {}, nil, nil, nil, nil, nil, nil, nil
   local lastw, i = -1e9, 0
   local due = { rad = -1e9, ports = -1e9, board = -1e9 }
   local cost = { c0 = cpu_ticks(), n = 0 }
@@ -445,10 +547,14 @@ function M.run(o)
       end
       devs = sys.ubus("network.device", "status")
       gwmac = M.caller_mac(RUN) or gw_mac(cfg.gateway or M.default_gw()) or gwmac
+      -- (a bridge with one wired port, a switch behind it: the switch's table instead)
+      swp = nil
+      if #M.ports_of(ports or {}, meta, devs, gwmac) == 0 then swp = try(sw_ports, gwmac) end
       if SP then smp = try(SP.sample, SP) or smp end
     end
     if SP and (m >= due.board or not board) then board = try(SP.board, SP) or board; due.board = m + 300 end
-    f:step({ t = t, up = up, stations = st, radios = rad, ports = ports or {}, meta = meta, devs = devs, gwmac = gwmac, board = board, sample = smp })
+    f:step({ t = t, up = up, stations = st, radios = rad, ports = ports or {}, meta = meta, devs = devs, gwmac = gwmac, board = board, sample = smp,
+             ports_list = swp })
     if M.write_due(f.dirty, t, lastw) then
       sys.writef(RUN .. "/feed.json", json.stringify(f:file()))
       f.dirty, lastw = false, t

@@ -2292,6 +2292,18 @@
           "const": true,
           "description": "this box"
         },
+        "ssh": {
+          "type": "boolean",
+          "description": "the self entry only: this router has an SSH client, so it can read the access points over a private link (aplink.lua); absent or false: over plain HTTP only"
+        },
+        "transport": {
+          "type": "string",
+          "enum": [
+            "ssh",
+            "http"
+          ],
+          "description": "source ubus or feed: how its device list travels. ssh: a private link, the box's key checked (aplink.lua); http: plain HTTP, readable by other devices on the network (set up before the private link, or a router without an SSH client)"
+        },
         "source": {
           "type": "string",
           "enum": [
@@ -2322,9 +2334,11 @@
             "invalid",
             "setup",
             "old",
-            "newer"
+            "newer",
+            "wrong_key",
+            "no_ssh"
           ],
-          "description": "ok: it answered; down: no answer twice in a row (or no address for 30 s, or a lookout not heard for 10 minutes); unknown: not asked yet. source ubus, from its last poll: stale (pings answered but its device list is over 3 min old, or a missed poll whose last list is kept, or why helper / not_asked), setup (its sign-in refused before it ever answered: the setup command has not been run on it), auth (its sign-in refused after it had answered: gone, often after a firmware upgrade), unsupported (no ubus API or Wi-Fi list on its admin page), https_only (its admin page answers over HTTPS only), moved (another device answers at its address), invalid (an answer that could not be read). old (via lookout: its lookout does not share devices yet, or answers a newer document version: update lookout on it); newer (via lookout: it answers a document version newer than this router knows: update lookout on this router)"
+          "description": "ok: it answered; down: no answer twice in a row (or no address for 30 s, or a lookout not heard for 10 minutes); unknown: not asked yet. source ubus, from its last poll: stale (pings answered but its device list is over 3 min old, or a missed poll whose last list is kept, or why helper / not_asked), setup (its sign-in refused before it ever answered: the setup command has not been run on it), auth (its sign-in refused after it had answered: gone, often after a firmware upgrade), unsupported (no ubus API or Wi-Fi list on its admin page), https_only (its admin page answers over HTTPS only), moved (another device answers at its address), invalid (an answer that could not be read). old (via lookout: its lookout does not share devices yet, or answers a newer document version: update lookout on it); newer (via lookout: it answers a document version newer than this router knows: update lookout on this router). transport ssh: wrong_key (a different key answered at its address than the one it proved at setup, or the proof at setup failed: a box reset or replaced, or another device in its place), no_ssh (this router has no SSH client any more)"
         },
         "why": {
           "type": "string",
@@ -2455,6 +2469,26 @@
             "node"
           ]
         },
+        "parent": {
+          "type": "object",
+          "description": "a box plugged into another one: the access point (nodes[].ap_id or id) that lists one of its MACs behind a wired port, the nearest one when several do, only boxes whose list is current (nodes.chain). The real parent at any depth; the page draws at most three levels. Absent: under this box",
+          "required": [
+            "node",
+            "port"
+          ],
+          "additionalProperties": false,
+          "properties": {
+            "node": {
+              "type": "string",
+              "pattern": "^([0-9a-f]{8}|[0-9a-f]{16,32})$"
+            },
+            "port": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 15
+            }
+          }
+        },
         "via": {
           "type": "string",
           "enum": [
@@ -2467,7 +2501,7 @@
         "ports": {
           "type": "array",
           "maxItems": 16,
-          "description": "via lookout: its wired bridge ports",
+          "description": "via lookout, or source ubus over SSH (transport ssh): its wired bridge ports",
           "items": {
             "type": "object",
             "required": [
@@ -2494,7 +2528,7 @@
               },
               "uplink": {
                 "const": true,
-                "description": "the port that leads to the main router (it lists no devices)"
+                "description": "the port that leads to the main router (it lists no devices). A box on Wi-Fi to the main router has none; one that did not find the way lists no MACs on any port (counts only)"
               },
               "n": {
                 "type": "integer",

@@ -117,7 +117,7 @@ ACTIONS = {
     'chan_set': {'band': band, 'ch?': num, 'width?': num, 'restore?': boolean},
     'peer_confirm': {'id': peer_id, 'addr': ip4, 'on': boolean, 'url?': peer_url, 'replace?': ip4},
     'ap_add': {'name': ap_name, 'mac?': mac, 'addr?': ip4}, 'ap_rename': {'id': ap_id, 'name': ap_name}, 'ap_addr': {'id': ap_id, 'addr': ip4}, 'ap_remove': {'id': ap_id},
-    'ap_setup': {'id': ap_id}, 'ap_check': {'id': ap_id, 'via?': ap_via, 'port?': ap_port}, 'ap_probe': {'addr': ip4}, 'ap_unlink': {'id': ap_id},
+    'ap_setup': {'id': ap_id, 'renew?': boolean}, 'ap_check': {'id': ap_id, 'via?': ap_via, 'port?': ap_port}, 'ap_probe': {'addr': ip4}, 'ap_unlink': {'id': ap_id},
     'ap_pair': {'id': ap_id, 'renew?': boolean}, 'feed_pair': {'code': feed_code}, 'feed_unpair': {},
 }
 

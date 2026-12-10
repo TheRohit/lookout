@@ -977,7 +977,7 @@ The library and the helper of "connect an access point" (plan `plan-multi-ap.md`
   after connecting, the whole table up to 1 MB, the AP's `dev` column, and with `dev` an entry
   on another interface only is a failure; without `dev` every entry for the address must
   agree) or, when ARP has no entry for it, in the job's `neigh` (lease-churn protection; ARP
-  spoofing defeats it). Prints `<id> <state>` lines only.
+  spoofing defeats it; the SSH link below does not rely on it). Prints `<id> <state>` lines only.
 - **Sign-in hash.** `aps.credentials()` reads 32 bytes of `/dev/urandom` itself (nothing from
   the caller; no source -> nil, "no random source"): 128-bit password (32 hex digits) and
   `$5$rounds=1000$<16-char salt>$...` (SHA-256 crypt in Lua on `sync/sha256.lua`; vectors
@@ -1351,7 +1351,8 @@ the access point never connects out. Tests: `tests/unit/feeder_test.lua`.
   point or the router; wrong guesses are counted and capped without locking out the router; only
   callers on the access point's own networks; nothing is written to the router from the access
   point (pull only, no new write endpoint on the router); the address-to-MAC check runs before the
-  request. Not protected: the request is plain HTTP, so anyone who can see LAN traffic can copy
+  request. Over the SSH link (below, when this router has dbclient) the token stays home and the
+  box is authenticated. Not protected over HTTP: the request is plain HTTP, so anyone who can see LAN traffic can copy
   the token and read this access point's device list (that is all it gives), and can replay a
   request; a box that takes the access point's address and MAC can feed the router invented
   devices and moves (bounded by the caps and checks; it cannot reach anything else), as with the
@@ -1618,6 +1619,154 @@ with any brand; nothing is asked of or changed on the access point. Round C can 
   access point, which leases nothing, only the neighbour table and the typed address are used).
   A box on another VLAN than the router's LAN is found only through a
   typed address.
+
+### Boxes plugged into boxes (`nodes.chain`, `nodes.owner`)
+
+Phase 1 of the plan for a private link and wired devices (kept outside git). Router and page only;
+it uses the port lists that feeders already send. Reviewed by a separate agent; its findings are
+fixed here.
+
+- **What a feeder lists.** `feeder.ports_of` marks the port to the main router `uplink` and lists
+  MACs on the others. A box on Wi-Fi to the main router has no such port and lists every wired
+  port. A box that did not find the way at all (no `gwmac` in its bridge table) now lists no MACs,
+  counts only: before, every port's MACs went out, the main router's side included, and
+  `nodes.attach` read the whole LAN as wired behind it.
+- **Claims.** `nodes.claims(others)` -> `mac -> { { key, port, speed, ok, cut } }`, each box once
+  per MAC; `ok`: its `state` is `ok`; `cut`: the port hears more (`n`) than it lists (64).
+- **Parents** (`nodes.chain` -> `{ key -> parent key }`, sets `nodes[].parent = { node, port }`):
+  Y's parent is X when X lists one of Y's MACs (`mac`, `macs`, the feeder's own `macs` from
+  `apfeed.own()`) behind a port and X's claim is `ok`. Of several, the nearest: the one every
+  other claimant also lists. No single nearest (two unrelated boxes, two that list each other) or
+  a ring: none. The real parent at any depth; the page draws three levels at most (`aps.js nest`,
+  `app.js apTree` clamp the level, and a deeper box sits at the third on the same trunk).
+- **Devices** (`nodes.owner(cs, up)`): claimants that are `ok` first when there is one; one
+  claimant takes it; of several, the deepest on one chain (all the others are its ancestors in
+  `up`). A `cut` claimant cannot veto unless it is below the candidate (its list may have left the
+  other box out). Claimants on different branches: none, so the device stays this router's. A
+  Wi-Fi station is never made wired.
+- **Hold.** Only when no box lists the device now: `held[mac]` keeps the last claim for `HOLD_S`
+  (900 s, as `portseen` in `normalize.lua`) while that box still reports ports and this router
+  hears the device on the port it hears the box on (`rport`, from the box's own entry before the
+  boxes leave the list). Heard on another port of this router: moved, at once. Module state on
+  `doc.ts` (none without one), cleared in `init`, `reset_held()` for tests; entries for boxes no
+  longer listed or past the hold go each cycle.
+- **Page.** `model.js nodesOf` drops a parent that is the box itself or not on the list, and cuts
+  a ring once. `aps.js nest()` puts each box under its parent (indent per level; "plugged into X"
+  in the second line, which phones hide, and in the row link's `aria-label`). The box page's
+  Connection card has "Plugged into X, LAN 3" (`.plk`, the one link style for other boxes),
+  Wired ports names the child boxes on their port (links, "+N" past two) and leaves out the
+  devices of every box below them, and the uplink row says "(to X)". `exLines` names X for a slow
+  uplink. Topology's `apTree` draws a child box after its parent's devices, one step further in.
+- **Mock.** `--ap-chain` (implies `--feeder`, at least 3 boxes): the third runs lookout and is
+  plugged into the second's `lan3`; one wired device is the second's, one the third's.
+- **Not verified on hardware**: a real chain of two feeders; DSA bridge tables ageing out
+  hardware-switched hosts (the hold is there for it).
+
+### A private link to the access points (`aplink.lua`; phases 2 to 7)
+
+The rest of the plan for a private link and wired devices (kept outside git). Before it, the
+read-only password, the rpcd session and the feeder's bearer token crossed the LAN as plain HTTP,
+and the address-to-MAC check was all that stood between the router and a device posing as the
+box. Now, when this router has dropbear's client 2024.86 or newer (`/usr/bin/dbclient` and
+`dropbearkey`; OpenWrt 24.10 and later), every access point set up from then on is read over SSH:
+the box runs its own dropbear, no password, session or token crosses the LAN on each read, and the
+box proves it is the box the owner set up. 2022.82 (OpenWrt 22.03, 23.05) writes no
+`known_hosts` with `-y` and ignores `BatchMode` and `StrictHostKeyChecking`, so no key could be
+pinned: `aplink.client_ok(dbclient -V)` keeps such a router on HTTP. Without dbclient, or for a box
+set up before, the HTTP way stays as it was.
+
+- **Setup** (`aplink.setup_command{ pub, secret }`; `actions.ap_setup`, the page's command). Run
+  once as root on the box: user `lookoutap` (uid from 900, `*` in `/etc/shadow`, home
+  `/etc/lookout-ap`, every file root's, 755/644), `authorized_keys` with only this router's key
+  (`<pass_dir>/ap_ed25519`, made by `dropbearkey` on first use) and
+  `command="/etc/lookout-ap/report",no-pty,no-port-forwarding,no-agent-forwarding,no-X11-forwarding`,
+  the report script, and ubusd's own ACL `/usr/share/acl.d/lookout-ap.json` (the read calls the
+  report makes, `subscribe` on `hostapd.*`; nothing that changes a setting), then
+  `killall -HUP ubusd`. The command stops before changing anything on a box that is not OpenWrt,
+  or has no `ubus`, no `dropbearkey` or no host key yet. It also takes the HTTP sign-in off the box when one is there.
+  Removal (`aplink.removal_command`) undoes all of it.
+- **Proof of the box.** The command carries a 128-bit secret `S` made on the router
+  (`<pass_dir>/ap-<id>.pair`, 600). The box writes `sha256(S .. " " .. blob)` for each of its
+  host keys to `/etc/lookout-ap/proof` (the secret itself is not kept there). The first
+  connection accepts whatever key it is shown (`dbclient -y`, a throwaway `known_hosts`); the
+  report's first line is `H 1 <proofs>`, and the key is pinned (`<pass_dir>/ap-<id>.hostkey`) only
+  when its proof is among them. `.pair` is then deleted, and every later connection runs with
+  `StrictHostKeyChecking=yes` against a `known_hosts` holding only the pinned key
+  (`<run>/ap/<id>.home`, deleted after each run). The pin is written only while `.pair` still
+  holds the same secret (a Remove or Connect again meanwhile keeps nothing). A device that takes the box's address and MAC
+  does not know `S`, so before pinning it fails the proof, and after pinning it fails the key
+  check: both `wrong_key`. A box whose host key really changed (reflashed) is also `wrong_key`;
+  Connect again (`renew`) makes a new secret and drops the pin.
+- **The report** (`aplink.report_script()`, shell on the box, chosen from
+  `SSH_ORIGINAL_COMMAND`): `poll` prints `S <kind> <ifname|-> <json>` (one `ubus -S call` each:
+  sysinfo, board, netdev; for each AP interface status, clients, info, assoc), `B <bridge> <hex>`
+  (`brforward`) and `P <bridge> <port_no> <member>`, then `END`; `events` prints `I <ifname>`,
+  `E <ifname> <json>` (probes dropped on the box) and `T <uptime>` every 30 s, and kills its
+  subscriptions when the router stops reading (`trap '' PIPE`, `kill 0`) or when hostapd's objects
+  change (a Wi-Fi reload makes new ones and `ubus subscribe` keeps the old); `feed <since> [boot]`
+  prints `F <json>` from `lookout _feed` (cli.lua, what `op=feed` answers over HTTP) or `X old`,
+  then `END`. Everything it prints is untrusted: `aplink.parse` caps the output (`MAX_OUT`, a line
+  `MAX_LINE`, `MAX_IFACES`, `MAX_BRIDGES` 4, `MAX_PORTS` 32), and `aps.from_report` feeds the
+  answers through the same checks as the HTTP conversation.
+- **Moving a box from HTTP.** Showing the command writes `.pair` and nothing else: `ap_check` moves
+  a box to `transport 'ssh'` only once its key is pinned, or when it has no password or token to
+  be read by meanwhile. Until then `ap-poll.lua` tries the link beside the HTTP conversation (on
+  port 22, `aps[].ssh_port` in tests); when the box proves the secret, that answer is the run's and
+  the password goes (the setup command took that sign-in off the box). `nodes.transport_of` reads
+  a box with a pinned key over SSH at once (port 22) while its settings still say HTTP; the next
+  Check writes it down. So the command shown and never run breaks nothing, and a feeder whose
+  pairing skipped the link (no dropbear there) stays on HTTP.
+- **Polls** (`ap-poll.lua`): every SSH client starts before any socket opens, and their pipes join
+  the same poll loop (nixio `fork`/`dup`/`exec`, `setenv` for `HOME`: `exece`'s env table did not
+  take; non-blocking reads, `waitpid "nohang"`). Each gets the AP's deadline plus 2 s, then
+  SIGKILL. `aplink.classify(code, stderr, report)` names the state: `wrong_key` (key unknown or
+  changed), `auth` (no auth method, no report), `no_ssh` (this router has no `dbclient` any
+  more: Connect again then makes the HTTP sign-in and drops the link's files), `down` (refused,
+  no answer, cut, stopped), `invalid` (not the report, cut short, another format). A stock
+  box's wired ports come from its bridge table (`aplink.ports`, `hosts_fdb.parse_brforward`,
+  `feeder.ports_of`), so boxes without lookout now place their wired devices too (`nodes.chain`).
+- **Live joins and leaves** (`ap-listen.lua`): one `events` session per box (`dbclient -K 30`)
+  instead of one HTTP stream per interface. The streams the box announces with `I` are followed;
+  on the first `T` the others are missing. No `T` for `ALIVE_S` (75 s) closes the session, as does
+  a change in the set of interfaces; the next step opens it again. `wrong_key` and `auth` turn the
+  box's live feed off.
+- **Feeders over SSH** (`feedc.setup_command{ link }`, `actions.ap_pair`): when this router has
+  dbclient, the pairing command also sets the link up on the box (guarded by
+  `[ -x /bin/ubus ] && command -v dropbearkey`), and the feed is read with
+  `feed <since> <boot|-> [dash]` instead of `GET /cgi-bin/lookout?op=feed` with the bearer. The
+  token file stays (the HTTP endpoint still takes it), but it no longer crosses the LAN.
+  `lookout _feed` (cli.lua, quick config load) runs as `lookoutap`, so it cannot write
+  `<run>/feed/seen.json`: lookoutd makes `<run>/feed/ssh/` owned by that user, `_feed` writes who
+  asked there (`SSH_CLIENT`'s address, the dashboard port), and `feeder.seen(run)` takes the newer
+  of the two, checked field by field (the uplink port, the box's one-line page, "being read").
+- **Switches without a bridge table** (`feeder.switch_ports`): on an older swconfig switch the
+  bridge sees one CPU port, so `ports_of` finds nothing. The feeder then reads
+  `swconfig dev <sw> get arl_table` (`Port N: MAC xx:..`), names ports from `board.json`, and
+  drops the CPU port and the uplink. The format is from the driver's source, not from a device.
+  Asked at most once a minute (one `swconfig` run per port); a switch that never answers the table
+  three times is not asked again.
+- **Config and state**: `config ap` gains `option transport 'ssh'` (port 22 by default, no user);
+  `nodes[].transport` (`ssh` | `http`) and the self node's `ssh` (this router can make the link);
+  the states `wrong_key` and `no_ssh`. The page shows the link in the Connection card's Link row
+  ("Private, its key checked" or "Readable on your network"), and for a box still on HTTP when the router can do better, the nudge "Other
+  devices on your network can read what it sends. Connect again to make the link private."
+- **Costs and limits.** A poll is one SSH handshake per box: every 10 s while the dashboard is
+  open (apfeed's `EVERY`), every minute otherwise; the events session stays open. Not measured on
+  a MIPS router (dropbear's ed25519 is fast, but the handshake costs CPU on both ends). The
+  one-time secret reaches the owner's browser in the setup command, over the dashboard's own
+  connection, which is plain HTTP on the LAN: someone who reads that page as it loads and then
+  answers at the box's address before the box does could get their key pinned. Small window
+  (between showing the command and the first proof), but the dashboard over HTTPS is what closes
+  it. `aplink.classify` reads dbclient's stderr, which after sign-in carries the far side's too:
+  an unproven box can make itself `auth` or `down` rather than `wrong_key`, never pinned. A box running OpenSSH instead of dropbear: the setup command refuses on a stock box;
+  a feeder's pairing then skips the link and stays on HTTP, but the router still tries SSH (`auth`
+  until it is paired again on a router without the link). Not verified on hardware yet: the
+  report as a non-root user under the ACL, `brforward` as non-root, `arl_table`, a real
+  `lookout _feed` as `lookoutap`.
+- **Tests**: `tests/unit/ap_link_test.lua` (pure: the command, parse, classify, proof, ports,
+  events; live in the container: setup, pairing and pin, wrong key, wrong secret, refused and
+  moved, another router's key, a feeder's `_feed`, the events listener, removal and cleanup).
+  Mock: SSH by default, `--ap-http` for the old way, `--ap-states` gains `wrong_key` and `http`.
 
 ### The Access points page (`aps.js`, `aps.css`; Round E)
 

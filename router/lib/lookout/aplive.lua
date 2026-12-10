@@ -235,8 +235,8 @@ function M.tick(now, list, aps, listen)
     keep[x.id] = true
     -- (an access point running lookout sends its own changes: no hostapd stream to follow there)
     if listen ~= false and x.via ~= "lookout" and nd.ifaces and x.addr and x.mac and id_ok(x.id) and #job.aps < 8 then
-      job.aps[#job.aps + 1] = { id = x.id, addr = x.addr, port = x.port or 80, mac = x.mac, dev = x.dev, user = x.user, ifaces = nd.ifaces,
-                                chk = a and a.checked or nil }
+      job.aps[#job.aps + 1] = { id = x.id, addr = x.addr, port = x.port or (x.transport == "ssh" and 22 or 80), mac = x.mac, dev = x.dev, user = x.user, ifaces = nd.ifaces,
+                                chk = a and a.checked or nil, transport = x.transport == "ssh" and "ssh" or nil }
       if x.how == "neigh" or x.how == "lease" then job.neigh[x.addr] = x.mac end
       nd.listen = true
     else

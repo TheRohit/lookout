@@ -387,6 +387,16 @@ for (const f of readdirSync(new URL("../router/www/", import.meta.url)).filter(f
     const L2 = M.load({ schema: 2, ts: 10, nodes: [{ id: "self", kind: "router", name: "R", source: "self", state: "ok", self: true },
       { id: "5ea1ab00", ap_id: "5ea1ab00", kind: "ap", name: "Up", source: "ubus", via: "ubus", state: "ok", flash_avail_kb: 144, flash_total_kb: 384 }] });
     check("model: an access point's free storage is kept", [L2.nodes[1].flash_avail_kb, L2.nodes[1].flash_total_kb], [144, 384]);
+    const fd = (id, parent) => ({ id, ap_id: id, kind: "ap", name: "B" + id.slice(-1), source: "feed", via: "lookout", state: "ok", ...(parent ? { parent } : {}) });
+    const L3 = M.load({ schema: 2, ts: 10, nodes: [{ id: "self", kind: "router", name: "R", source: "self", state: "ok", self: true },
+      fd("5ea1ab01"), fd("5ea1ab02", { node: "5ea1ab01", port: "lan3" }), fd("5ea1ab03", { node: "self", port: "lan3" }), fd("5ea1ab04", { node: "5ea1ab01", port: "<b>x</b>" }),
+      fd("5ea1ab05", { node: "5ea1ab01", port: "averyveryverylongportname" }), fd("5ea1ab06", "5ea1ab01")] });
+    check("model: a box plugged into another keeps that one's id and port; anything else is dropped", L3.nodes.slice(1).map(n => n.parent),
+      [null, { node: "5ea1ab01", port: "lan3" }, null, null, null, null]);
+    const L4 = M.load({ schema: 2, ts: 10, nodes: [{ id: "self", kind: "router", name: "R", source: "self", state: "ok", self: true },
+      fd("5ea1ab01", { node: "5ea1ab02", port: "lan2" }), fd("5ea1ab02", { node: "5ea1ab01", port: "lan2" }), fd("5ea1ab03", { node: "5ea1ab03", port: "lan2" }),
+      fd("5ea1ab04", { node: "5ea1ab09", port: "lan2" }), fd("5ea1ab05", { node: "5ea1ab01", port: "lan4" })] });
+    check("model: a parent that is itself or not on the list is dropped; a ring is cut once", L4.nodes.slice(1).map(n => n.parent && n.parent.node), [null, "5ea1ab01", null, null, "5ea1ab01"]);
     const app = read("router/www/app.js"), apsj = read("router/www/aps.js"), idx = read("router/www/index.html");
     const VW = vm.runInNewContext("(" + app.match(/const VIEWS = (\[[^\]]*\]);/)[1] + ")");
     check("ui: Access points is its own page, between Wi-Fi and Devices, at /access-points", [VW.indexOf("aps") === VW.indexOf("radios") + 1, /aps: 'access-points'/.test(app),
@@ -467,6 +477,14 @@ for (const f of readdirSync(new URL("../router/www/", import.meta.url)).filter(f
     check("ui: an access point set up before the live feed asks to connect again, and stays OK", [M.apFeed(LV.nodes[0]), M.apFeed(LV.nodes[1]).t, M.apFeed(LV.nodes[1]).live],
       [{ k: "ok", t: "Connected · 3 devices · 2 radios. Connect again to see joins and leaves as they happen.", live: "Connect again to see joins and leaves as they happen." }, "Connected", null]);
     check("model: when and why an offline device left Wi-Fi", LV.offline.map(d => [d.left_at, d.left_why]), [[9970, "out_of_range"], [null, null]]);
+    // the private link (aplink.lua): nodes[].transport, this router's ssh, the nudge for a box still on plain HTTP
+    const TR = M.load({ schema: 2, ts: 10000, nodes: [{ id: "self", kind: "router", name: "R", source: "self", self: true, state: "ok", ssh: true },
+      { ...ap, state: "ok", stations: 3, radios: 2, transport: "http" }, { ...ap, id: "5ea1ab01", ap_id: "5ea1ab01", state: "ok", transport: "ssh", ports: [{ name: "lan2", up: true, n: 1, macs: ["aa:bb:cc:00:00:01"] }] },
+      { ...ap, id: "5ea1ab02", ap_id: "5ea1ab02", source: "manual", via: "ping", state: "ok", transport: "ssh" }, { ...ap, id: "5ea1ab03", ap_id: "5ea1ab03", state: "wrong_key", transport: "rot13" }] });
+    check("model: how a box's list travels; a stock box over SSH has wired ports", [TR.nodes.map(n => n.transport), TR.nodes[0].ssh, TR.nodes[2].ports.length, TR.nodes[4].state], [[null, "http", "ssh", null, null], true, 1, "wrong_key"]);
+    check("ui: a box on plain HTTP asks to connect again (only when this router can make it private)", [M.apFeed(TR.nodes[1]).t, M.apFeed(TR.nodes[2]).live, M.apFeed({ ...TR.nodes[1], can_ssh: false }).live],
+      ["Connected · 3 devices · 2 radios. Other devices on your network can read what it sends. Connect again to make the link private.", null, null]);
+    check("ui: another key at its address is a problem with a fix", [M.apNeed(TR.nodes[4], { name: "Loft" }).act, M.apState(TR.nodes[4]).t, /reset or replaced/.test(M.apFeed(TR.nodes[4]).t)], [["Connect again", "again"], "Answered with another key", true]);
     check("ui: a failing device list names the fix", [/setup command/.test(M.apFeed({ ...ap, state: "auth" }).t), /HTTPS/.test(M.apFeed({ ...ap, state: "https_only" }).t), /admin page/.test(M.apFeed({ ...ap, state: "unsupported" }).t)], [true, true, true]);
     // Round D: roaming (devices[].roams with the signal before, roam_sig, roaming)
     const RY = M.load({ schema: 2, ts: 10000, radios: [], nodes: [{ id: "self", kind: "router", name: "Router", source: "self", state: "ok", self: true }, { ...ap, state: "ok" }],

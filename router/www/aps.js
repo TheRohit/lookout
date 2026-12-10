@@ -22,6 +22,7 @@ const apEg = () => (D().router.lan_ip || '').replace(/\.\d+$/, '.20') || '10.0.0
 const apErrAddr = () => `Enter a local network address (10.x, 172.16–31.x or 192.168.x), like ${apEg()}.`;
 const apErrSelf = () => 'That is this router’s own address.';
 const VIA = { ubus: 'Its device list, read-only', lookout: 'lookout, installed on it', ping: 'Answering checks only' };
+const LINK = { ssh: 'Private, its key checked', http: 'Readable on your network' };
 const GIVES = { ubus: 'lookout reads its device list over a sign-in that can only read.', lookout: 'lookout on it reports its devices, radios and wired ports to this router.',
   ping: 'lookout checks every minute that it answers.' };
 // (via, and source for an older router's document: one also confirmed as another lookout keeps source 'lookout')
@@ -41,6 +42,21 @@ const devLabel = mac => { const d = D().byMac[mac]; return d ? d._c.label : mac;
 const nodeName = id => K.nodeNm(id, true);
 const firmware = f => f ? String(f).replace(/\s+r\d+-[0-9a-f]+$/i, '') : '';
 const portName = p => /^lan(\d+)$/i.test(p) ? `LAN ${p.slice(3)}` : /^wan$/i.test(p) ? 'WAN' : p;
+// a box plugged into another access point (n.parent, nodes.chain): that box, when it is on the list
+const parentOf = n => n && n.parent ? named().find(x => x.id === n.parent.node) || null : null;
+// the boxes plugged into this one's port, and every box below a list of boxes (their ids)
+const kidsOn = (n, port) => n.self ? [] : named().filter(x => x.parent && x.parent.node === n.id && x.parent.port === port);
+function below(l) { const ids = new Set(l.map(x => x.id)); let more = true;
+  while (more) { more = false; named().forEach(x => { if (x.parent && ids.has(x.parent.node) && !ids.has(x.id)) { ids.add(x.id); more = true; } }); }
+  return ids; }
+// the list's order with each box under the one it is plugged into (three levels at most); the rest keep their place
+function nest(rows) {
+  const ids = new Set(rows.map(r => r.id)), kid = r => !!(r.n.parent && r.n.parent.node !== r.id && ids.has(r.n.parent.node)), out = [];
+  const put = (r, lvl) => { if (out.includes(r)) return; r.lvl = Math.min(lvl, 3); out.push(r); rows.filter(k => kid(k) && k.n.parent.node === r.id).forEach(k => put(k, lvl + 1)); };
+  rows.filter(r => !kid(r)).forEach(r => put(r, 1));
+  rows.forEach(r => { if (!out.includes(r)) { r.lvl = 1; out.push(r); } });
+  return out;
+}
 const nowS = () => D().ts || Math.floor(Date.now() / 1000);
 const dayKey = ts => window.LOOKOUT_KIT.dkey(new Date(ts * 1000));
 const midnight = () => { const d = new Date(nowS() * 1000); d.setHours(0, 0, 0, 0); return d.getTime() / 1000; };
@@ -130,7 +146,7 @@ const suggLine = (pre = '') => { const f = found()[0]; if (!f) return '';
 
 /* ---------- the list ---------- */
 const actBtn = (n, need, cls = 'btn2 ghost') => need && need.act ? `<button class="${cls}" type="button" data-apact="${need.act[1]}" data-id="${esc(n.id)}">${esc(need.act[0])}</button>` : '';
-function rowHTML(n, cl) {
+function rowHTML(n, cl, lvl = 1) {
   const need = needOf(n), bad = need && !need.watch, rs = radiosOf(n), ds = devsOf(n), w = weakOf(ds).length, nm = n.self ? 'This router' : n.name;
   const stl = bad ? `<span class="stl${need.k === 'drop' ? ' bad' : ''}">${itx(need.k, nwT(need.row))}</span>` : '';
   let dv, nrd = false;
@@ -148,8 +164,9 @@ function rowHTML(n, cl) {
   const slots = six ? shown : ['5', '2.4'].map(b => shown.find(r => r.band === b));
   const chs = shown.length ? `<span class="chv">${slots.map(cn).join('<span class="cs">·</span>')}</span>${busy ? `<small class="bz">${busy.band} GHz busy ${busy.busy_pct}%</small>` : ''}` : '';
   const pbz = busy ? `<span class="pbz">${itx('slow', `${busy.band} GHz channel busy ${busy.busy_pct}% of the time`)}</span>` : '';
-  return `<div class="row${bad ? ' att' : ''}${nrd ? ' nrd' : ''}" role="listitem" data-row="${esc(n.id)}">
-    <span class="nmc"><span class="sq">${boxIcon(n)}</span><span class="apn"><a class="nl" href="#" data-apopen="${esc(n.id)}">${esc(nm)}</a>${bad ? '' : `<small class="mdl">${esc(n.model || (n.self ? '' : n.ip || ''))}</small>`}${stl}</span></span>
+  const par = parentOf(n), sub = [n.model || (n.self || par ? '' : n.ip || ''), par ? `plugged into ${par.name}` : ''].filter(Boolean).join(' · ');
+  return `<div class="row${bad ? ' att' : ''}${nrd ? ' nrd' : ''}${lvl > 1 ? ` sub sub${lvl}` : ''}" role="listitem" data-row="${esc(n.id)}">
+    <span class="nmc"><span class="sq">${boxIcon(n)}</span><span class="apn"><a class="nl" href="#" data-apopen="${esc(n.id)}"${par ? ` aria-label="${esc(`${nm}, plugged into ${par.name}`)}"` : ''}>${esc(nm)}</a>${bad ? '' : `<small class="mdl">${esc(sub)}</small>`}${stl}</span></span>
     <span class="c dv">${dv}</span><span class="c ch">${chs}</span>${pbz}<span class="c ac">${actBtn(n, need)}</span>
     <svg class="li chev" viewBox="0 0 24 24" aria-hidden="true">${LI.chev}</svg></div>`;
 }
@@ -160,7 +177,7 @@ function listHTML() {
     <p class="lead">Add the boxes that give out Wi-Fi around your home to see which devices are on each, how strong their signal is, and when one stops answering.</p>
     ${suggLine('One is on your network already: ')}
     <div><button class="btn2" type="button" data-apact="add">Add access point</button></div></div>`;
-  const rows = PM.apOrder([selfNode(), ...l].map(n => ({ id: n.id, self: !!n.self, name: n.self ? '' : n.name, need: needOf(n), n })));
+  const rows = nest(PM.apOrder([selfNode(), ...l].map(n => ({ id: n.id, self: !!n.self, name: n.self ? '' : n.name, need: needOf(n), n }))));
   const probs = rows.filter(PM.apBad), cl = clashes();
   cl.six = radiosOf(selfNode()).concat(D().apRadios).some(r => r.band === '6');
   const first = probs[0], down = first && first.need.st === 'down';
@@ -172,7 +189,7 @@ function listHTML() {
     ${suggLine()}${chanLines(cl)}
     <div class="apt" role="list" aria-label="Access points">
       <div class="hd" aria-hidden="true"><span>Access point</span><span>Devices</span><span>${cl.six ? 'Channels' : 'Channels, 5 · 2.4 GHz'}</span><span></span><span></span></div>
-      ${rows.map(r => rowHTML(r.n, cl)).join('')}
+      ${rows.map(r => rowHTML(r.n, cl, r.lvl)).join('')}
     </div></div>`;
 }
 
@@ -191,7 +208,7 @@ const ownEv = (n, e) => { if (n.self || e.who !== 'router' || e.kind !== 'ap') r
 // lines that say what is unusual about a box that answers: its uplink slower than a gigabit, flapping today
 function exLines(n) {
   const out = [], up = (n.ports || []).find(p => p.uplink && p.up && p.speed_mbps && p.speed_mbps < 1000);
-  if (up) out.push(['slow', `Its cable to this router runs at ${up.speed_mbps} Mbps, so devices on it can’t go faster than that. A new cable or another port often fixes it.`]);
+  if (up) out.push(['slow', `Its cable to ${parentOf(n) ? parentOf(n).name : 'this router'} runs at ${up.speed_mbps} Mbps, so devices on it can’t go faster than that. A new cable or another port often fixes it.`]);
   if (!n.self) { const t = midnight(), k = D().events.filter(e => e.ts >= t && (ownEv(n, e) || [])[0] === 'stop').length;
     if (k >= 2 && n.state !== 'down') out.push(['slow', `Stopped answering ${k} times today.`]); }
   return out.map(([k, t]) => `<p class="xl">${itx(k, esc(t))}</p>`).join('');
@@ -258,16 +275,22 @@ function portCard(n) {
   if (n.self) {   // this router: its wired devices by the port they are on (when the router knows it)
     const by = {}; d.devices.filter(x => x.link === 'wired' && x.port).forEach(x => (by[x.port] = by[x.port] || []).push(x));
     rows = Object.keys(by).sort().map(p => ({ name: p, sp: by[p].find(x => x.speed_mbps) && by[p].find(x => x.speed_mbps).speed_mbps, on: by[p] }));
-  } else rows = (n.ports || []).map(p => ({ name: p.name, sp: p.up ? p.speed_mbps : null, up: p.up, uplink: p.uplink, on: p.uplink ? null : p.macs.map(m => d.byMac[m]).filter(Boolean), n: p.n }));
+  } else rows = (n.ports || []).map(p => { const kids = p.uplink ? [] : kidsOn(n, p.name), sub = below(kids);
+    // (behind a box plugged in here: that box's own devices are on its page, not this port's)
+    return { name: p.name, sp: p.up ? p.speed_mbps : null, up: p.up, uplink: p.uplink, kids, n: p.n,
+      on: p.uplink ? null : p.macs.map(m => d.byMac[m]).filter(x => x && !(x.node && x.node !== n.id && sub.has(x.node))) }; });
+  const par = parentOf(n), upName = par ? par.name : 'This router';
   if (!rows.length) return '';
   const spd = v => v ? (v >= 1000 ? `${v / 1000} Gbps` : `${v} Mbps`) : '';
   return `<div class="card2"><div class="th"><h2>Wired ports</h2>${n.self ? '' : '<span class="note">lookout installed on it sees these</span>'}</div>
     <div class="ports"><div class="hd"><span>Port</span><span>Speed</span><span>Plugged in</span><span class="rt">Traffic now, Mbps</span></div>
     ${rows.map(p => { const slow = p.sp && p.sp < 1000, ds = p.on || [], dn = ds.reduce((a, x) => a + (x.down_bps || 0), 0), up = ds.reduce((a, x) => a + (x.up_bps || 0), 0);
-      const who = p.uplink ? `<span class="pon"><span class="ic">${li('router', 14)}</span><b>This router</b><span class="ml${slow ? ' amb' : ' t3'}">· ${spd(p.sp)}</span></span>`
+      const box = (ic, t) => `<span class="ic">${ic}</span><b>${esc(t)}</b>`, kb = (p.kids || []).map(k => `<span class="ic">${L.svgI('ap', 14)}</span><a class="plk" href="#" data-apopen="${esc(k.id)}">${esc(k.name)}</a>`), more = kb.length - 2 + ds.length;
+      const who = p.uplink ? `<span class="pon">${box(par ? L.svgI('ap', 14) : li('router', 14), upName)}<span class="ml${slow ? ' amb' : ' t3'}">· ${spd(p.sp)}</span></span>`
+        : kb.length ? `<span class="pon">${kb.slice(0, 2).join('')}${more > 0 ? `<span class="t3">+${more}</span>` : ''}<span class="ml${slow ? ' amb' : ' t3'}">· ${spd(p.sp)}</span></span>`
         : ds.length ? `<span class="pon">${ds.slice(0, 3).map(x => `<span class="ic">${L.devIcon(x, 14)}</span><b>${esc(x._c.label)}</b>`).join('')}${ds.length > 3 ? `<span class="t3">+${ds.length - 3}</span>` : ''}<span class="ml${slow ? ' amb' : ' t3'}">· ${spd(p.sp)}</span></span>`
         : p.up === false || !p.sp ? '<span class="poff">Nothing plugged in</span>' : `<span class="pon"><span class="t3">${plural(p.n || 0, 'device')}</span></span>`;
-      return `<div class="pr"><span class="pn">${esc(p.uplink ? `${portName(p.name)} (to this router)` : portName(p.name))}</span><span class="psp${slow ? ' amb' : ''}">${p.sp ? spd(p.sp) : '<span class="poff">—</span>'}</span>${who}<span class="rt">${ds.length && (dn || up) ? `↓ ${K.mbps(dn)} · ↑ ${K.mbps(up)}` : ''}</span></div>`; }).join('')}</div></div>`;
+      return `<div class="pr"><span class="pn">${esc(p.uplink ? `${portName(p.name)} (to ${par ? par.name : 'this router'})` : portName(p.name))}</span><span class="psp${slow ? ' amb' : ''}">${p.sp ? spd(p.sp) : '<span class="poff">—</span>'}</span>${who}<span class="rt">${ds.length && (dn || up) ? `↓ ${K.mbps(dn)} · ↑ ${K.mbps(up)}` : ''}</span></div>`; }).join('')}</div></div>`;
 }
 function movesCard(n) {
   const R = D().roaming; if (!R) return '';
@@ -332,12 +355,14 @@ function connCard(n, need) {
   // the permission: Connect again adds it)
   return `<div class="card2 cconn"><div class="th"><h2>Connection</h2></div>
     <div class="kv"><div><span class="k">Connected by</span><span class="v">${esc(VIA[v])}</span></div>
+      ${n.transport ? `<div><span class="k">Link</span><span class="v">${esc(LINK[n.transport])}</span></div>` : ''}
       ${n.state === 'down' || n.state === 'moved' ? '' : `<div><span class="k">Last answer</span><span class="v">${n.last_ok ? esc(when(n.last_ok)) : 'Not yet'}</span></div>`}
+      ${parentOf(n) ? `<div><span class="k">Plugged into</span><span class="v"><a class="plk" href="#" data-apopen="${esc(parentOf(n).id)}">${esc(parentOf(n).name)}</a>, ${esc(portName(n.parent.port))}</span></div>` : ''}
       ${lv ? `<div><span class="k">Joins and leaves</span><span class="v">${lv === 'on' ? 'As they happen' : 'Each time lookout asks it'}</span></div>` : ''}
       ${(n.macs || []).length ? `<div><span class="k">Also seen as</span><span class="v nw" tabindex="0" data-tip="Other hardware addresses of this box (a port, a radio). They are not listed as devices.">${n.macs.map(esc).join(', ')}</span></div>` : ''}</div>
     <p class="hint">${esc(need ? need.fix : GIVES[v])}</p>
     ${fd && fd.live ? `<p class="sugg2">${esc(fd.live)} <button class="linkb" type="button" data-apact="again" data-id="${esc(n.id)}">Connect again</button></p>` : ''}
-    ${v === 'ubus' && n.state === 'ok' && h.ok === true ? `<p class="sugg2">${esc(h.why)} Installed, it also shows the devices on its wired ports. <button class="linkb" type="button" data-apact="install" data-id="${esc(n.id)}">Install lookout</button></p>` : ''}
+    ${v === 'ubus' && n.transport !== 'ssh' && n.state === 'ok' && h.ok === true ? `<p class="sugg2">${esc(h.why)} Installed, it also shows the devices on its wired ports. <button class="linkb" type="button" data-apact="install" data-id="${esc(n.id)}">Install lookout</button></p>` : ''}
     <div class="cacts"><button class="btn2 ghost" type="button" data-apact="switch" data-id="${esc(n.id)}">Change connection</button></div></div>`;
 }
 function detailHTML(n) {
@@ -479,7 +504,7 @@ function openFlow(o) {
   const n = o.id ? nodeOf(o.id) : null;
   F = { mode: o.mode, step: o.mode === 'add' ? 1 : o.mode === 'switch' ? 2 : o.mode === 'removed' ? 'removed' : 3, sub: '', pick: o.pick || null, name: o.pick ? o.pick.name.replace(/[<>"'`\\]/g, '').slice(0, 48) : '', named: !!o.pick,
     id: n ? n.id : null, ap: n ? n.ap_id : null, nm: n ? n.name : o.name || '', via: o.via || (n ? (viaOf(n) === 'ping' ? 'ubus' : viaOf(n)) : 'ubus'), upd: !!o.upd, cmd: o.cmd || '', back: o.back || null,
-    was: n ? viaOf(n) : null, setup: n && n.state === 'setup', q: '', runs: null };
+    was: n ? viaOf(n) : null, setup: n && n.state === 'setup', q: '', runs: null, newKey: !!(n && n.state === 'wrong_key') };
   fRender(); dlg.showModal(); focusHead();
   clearInterval(fTick); fTick = setInterval(flowTick, 1000);
   if (F.step === 3) make();
@@ -551,6 +576,7 @@ function failOf(n) {
     case 'unsupported': return lk ? null : ['slow', `${nm} doesn’t offer its device list: its web admin page is off, or it doesn’t run OpenWrt.`, ['Only know if it is on', 'watch']];
     case 'https_only': return ['slow', `${nm}’s admin page opens over HTTPS only, which lookout can’t read yet.`, ['Install lookout instead', 'inst']];
     case 'moved': return ['slow', `Another device answers at ${esc(n.ip || 'its address')} now. Check ${nm}’s address.`, ['Change address', 'addr3']];
+    case 'wrong_key': return ['slow', `The box at ${esc(n.ip || 'its address')} couldn’t prove it is ${nm}. Check ${nm}’s address, then run the command on it again.`, ['Change address', 'addr3']];
     case 'old': return ['slow', `lookout on ${nm} is too old to pair with this router.`, ['Update it', 'upd']];
     case 'newer': return ['slow', `lookout on ${nm} is newer than this router’s. Update lookout on this router, then check again.`, null];
     default: return null;
@@ -577,8 +603,9 @@ function step3() {
   const title = F.upd ? `Update lookout on ${nm}` : again ? (lk && F.was !== 'lookout' ? `Install lookout on ${nm}` : F.mode === 'switch' ? `Paste this on ${nm}` : F.setup ? `Finish connecting ${nm}` : `Connect ${nm} again`) : `Paste this on ${nm}`;
   const body = F.upd ? `${sshTo(nm)} It updates lookout on it and keeps its settings.`
     : lk ? `${sshTo(nm)} It installs lookout on it without its dashboard and pairs it with this router.${hostOf(fNode()).ok === true ? '' : ' It stops without changing anything if there isn’t about 2 MB of free storage.'}`
+    : F.transport === 'ssh' ? `${sshTo(nm)} It adds a user for lookout that can only read its devices, radios, wired ports and system status, over a private link only this router can open: it can’t change settings or see Wi‑Fi passwords.`
     : `${sshTo(nm)} It adds a sign-in for lookout that can only read its devices, radios and system status: it can’t change settings or see Wi‑Fi passwords.`;
-  const k2 = F.upd ? '' : renewOf(F) ? 'It carries a new pairing code: the one before stops working once this runs.' : again ? `The command stays the same until you remove ${nm}.` : `${nm} is on your list now, and the command stays the same until you remove it. Close this and finish later from its row.`;
+  const k2 = F.upd ? '' : renewOf(F) && F.via !== 'lookout' ? `It carries a new one-time code, so ${nm} can prove it is the box you set up.` : renewOf(F) ? 'It carries a new pairing code: the one before stops working once this runs.' : again ? `The command stays the same until you remove ${nm}.` : `${nm} is on your list now, and the command stays the same until you remove it. Close this and finish later from its row.`;
   return `<div class="dth"><h2 id="addT" tabindex="-1">${title}</h2>${again ? '' : F.after ? stp(4, 4) : stp(3)}</div><p>${body}</p>
     ${cmdBox()}${cmdTail({ res: cmdRes(nm, 'Reading its devices…', lk ? 'Making the pairing command…' : 'Making a sign-in for it…'), k2, back: !again })}`;
 }
@@ -664,13 +691,14 @@ async function next1() {
 // then sees by itself when the owner has run it
 // Connect again on one paired already (not one whose command never ran, nor an update): a new pairing code. The
 // command itself updates a lookout too old to pair, so an update is the same command.
-const renewOf = f => f.mode === 'again' && f.via === 'lookout' && f.was === 'lookout' && !f.setup && !f.upd && !f.pre;
+// A box that answered with another key (wrong_key): a new one-time code, and its old key is forgotten.
+const renewOf = f => (f.mode === 'again' && f.via === 'lookout' && f.was === 'lookout' && !f.setup && !f.upd && !f.pre) || (f.mode === 'again' && f.newKey && !f.pre);
 async function make() {
   const f = F; f.phase = 'make'; f.cmd = ''; f.code = ''; f.fail = null; fRender();
   try {
     const lk = f.via === 'lookout' && !f.pre, r = await call('x', lk ? 'ap_pair' : 'ap_setup', renewOf(f) ? { id: f.ap, renew: true } : { id: f.ap });
     if (F !== f) return;
-    f.cmd = r.command || ''; f.code = r.code || '';
+    f.cmd = r.command || ''; f.code = r.code || ''; f.transport = r.transport || null;
     const c = await call('x', 'ap_check', { id: f.ap, via: lk ? 'lookout' : 'ubus' });
     f.cvia = lk ? 'lookout' : 'ubus';
     if (F !== f) return;

@@ -88,6 +88,7 @@
 --   carry(doc, last) -> doc                   a failed poll keeps the last good stations for GRACE s
 --   pick(claims, prev) -> claim               owners(byMac, prev, o) -> owners, roams   (several nodes claim a MAC)
 --   crypt_sha256(password, salt, rounds) -> "$5$..."      credentials() -> { password, hash } | nil, why
+--   from_report(report, o) -> doc, cache      the same document from the box's report over SSH (aplink.lua)
 --   setup_command(o) -> text | nil            removal_command(o) -> text           ACL, ACL_PATH, USER
 --   addr_ok(mac, ip, neigh, arp, dev) -> true | nil, why   the address still belongs to the access point
 --   parse_arp(text) -> { [ip] = { [dev] = mac } }
@@ -719,6 +720,30 @@ function C:result()
   return doc, self.cache
 end
 
+-- the same document from the box's own report, read over SSH (aplink.lua: parse()). Its AP
+-- interfaces are the ones the box found (a wireless interface whose hostapd object answers), so
+-- there is no interface list to keep; the cache keeps the stations' packet counts (seen_at).
+-- o = { cache, mac, addr, up, t } -> doc, cache
+function M.from_report(rep, o)
+  o = o or {}
+  local c = M.poll({ cache = o.cache, mac = o.mac, addr = o.addr })
+  c.up, c.t = tonumber(o.up), tonumber(o.t)
+  c.sysinfo, c.board, c.at_sys = tbl(rep.sysinfo), tbl(rep.board), c.up
+  c.cache.ifaces, c.cache.session = {}, nil
+  for _, ifn in ipairs(rep.order or {}) do
+    local e = rep.ifaces[ifn]
+    if ifname_ok(ifn) and type(e) == "table" and type(e.status) == "table" then
+      c.cache.ifaces[ifn] = "Master"
+      c.status[ifn] = M.parse_status(e.status)
+      if type(e.info) == "table" then c.info[ifn] = M.parse_info(e.info) end
+      if type(e.clients) == "table" then c.clients[ifn] = e.clients; c.at[ifn] = c.up end
+      if type(e.assoc) == "table" then c.assoc[ifn] = e.assoc; c.at[ifn] = c.up end
+    end
+  end
+  if not c.sysinfo or not c.board then c:fail("invalid", "the box's system answer is missing") else c.done, c.state = true, "ok" end
+  return c:result()
+end
+
 -- a document from a poll that failed for a passing reason (down: no answer; invalid: a garbled
 -- one) keeps the last good one's node, radios and stations for GRACE seconds after that good
 -- answer (last_ok, this router's uptime), so one missed poll is not a roam: doc = this poll's
@@ -968,17 +993,20 @@ function M.id_ok(s) return type(s) == "string" and s:match("^[%w][%w_%-]*$") ~= 
 function M.dir_ok(p) return type(p) == "string" and p:match("^/[%w%._/%-]*$") ~= nil and not p:find("..", 1, true) end
 
 -- an access point removed from the list: its document, cache (with its session), its first-answer
--- marker (.ever), the collector's feed cursor (.cursor), password and pairing token (.token) go. run = the helper's run directory (files in <run>/ap/), pass_dir = where its password is
+-- marker (.ever), the collector's feed cursor (.cursor), password and pairing token (.token) go,
+-- and its SSH link's pinned key (.hostkey), pairing secret (.pair) and client homes (.home, .listen). run = the helper's run directory (files in <run>/ap/), pass_dir = where its password is
 -- (default /etc/lookout). -> the paths that were there and are gone | nil, why
 function M.forget(id, run, pass_dir)
   pass_dir = pass_dir or "/etc/lookout"
   if not M.id_ok(id) or not M.dir_ok(run) or not M.dir_ok(pass_dir) then return nil, "bad id or directory" end
   local base = run:gsub("/+$", "") .. "/ap/" .. id
   local gone = {}
+  local pd = pass_dir:gsub("/+$", "") .. "/ap-" .. id
   for _, p in ipairs({ base .. ".json", base .. ".json.tmp", base .. ".session", base .. ".session.tmp", base .. ".ever",
-                       pass_dir:gsub("/+$", "") .. "/ap-" .. id .. ".pass", pass_dir:gsub("/+$", "") .. "/ap-" .. id .. ".token",
-                       pass_dir:gsub("/+$", "") .. "/ap-" .. id .. ".ever",
-                       base .. ".cursor", base .. ".specs" }) do
+                       pd .. ".pass", pd .. ".token", pd .. ".ever", pd .. ".hostkey", pd .. ".hostkey.tmp", pd .. ".pair",
+                       base .. ".cursor", base .. ".specs",
+                       base .. ".home/.ssh/known_hosts", base .. ".home/.ssh/known_hosts.tmp", base .. ".home/.ssh", base .. ".home",
+                       base .. ".listen/.ssh/known_hosts", base .. ".listen/.ssh", base .. ".listen" }) do
     if os.remove(p) then gone[#gone + 1] = p end
   end
   return gone

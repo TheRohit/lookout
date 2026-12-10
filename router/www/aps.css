@@ -101,6 +101,13 @@
 #v-aps .apt .row{position:relative; padding:12px var(--s2); margin:0 calc(var(--s2) * -1); border-top:1px solid var(--hair); min-width:0; min-height:64px; box-sizing:border-box}
 #v-aps .apt .row:hover{background:var(--inset); border-radius:var(--r-ctl); border-top-color:transparent}
 #v-aps .apt .row:hover + .row{border-top-color:transparent}
+/* a box plugged into the one above it: one step in per level (the row's own padding, so the subgrid's columns stay put) */
+/* a link to another box's page (the box a port leads to, the one this box is plugged into) */
+#v-aps .plk{color:var(--blue); font-weight:500; text-decoration:none; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; outline:0; border-radius:4px; padding:1px 4px; margin:-1px -4px}
+#v-aps .plk:hover{text-decoration:underline}
+#v-aps .plk:focus-visible{box-shadow:inset 0 0 0 2px var(--blue)}
+#v-aps .apt .row.sub2{padding-left:calc(var(--s2) + 24px)}
+#v-aps .apt .row.sub3{padding-left:calc(var(--s2) + 48px)}
 #v-aps .apt .row:focus-within:has(.nl:focus-visible){outline:2px solid var(--blue); outline-offset:-2px; border-radius:var(--r-ctl)}
 #v-aps .apt .nl{color:var(--t1); text-decoration:none; font-weight:500; line-height:20px; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; outline:0}
 #v-aps .apt .nl::after{content:""; position:absolute; inset:0; border-radius:var(--r-ctl)}
@@ -197,6 +204,7 @@
 #v-aps .ports .hd{min-height:0; border-top:0; font-size:var(--fs-micro); line-height:14px; color:var(--t3); padding-bottom:var(--s2)}
 #v-aps .ports .rt{text-align:right; font-variant-numeric:tabular-nums; white-space:nowrap}
 #v-aps .ports .pon{display:flex; align-items:center; gap:var(--s2); min-width:0; overflow:hidden; white-space:nowrap}
+#v-aps .ports .pn{min-width:0; overflow:hidden; text-overflow:ellipsis; white-space:nowrap}
 #v-aps .ports .pon .ic{width:24px; height:24px; border-radius:6px; background:var(--inset); display:grid; place-items:center; color:var(--t2); flex:none}
 #v-aps .ports .pon b{font-weight:500; overflow:hidden; text-overflow:ellipsis}
 #v-aps .ports .poff{color:var(--t3)}
@@ -311,6 +319,7 @@
   #v-aps .apt .hd{display:none}
   #v-aps .apt .row{display:grid; grid-template-columns:32px minmax(0,1fr) 16px; grid-template-areas:"ic nm ch" "ic dv ch" ". st ." ". bz ." ". ac ."; column-gap:var(--s3); row-gap:2px; padding:12px var(--s2); min-height:0}
   #v-aps .apt .row:first-of-type{border-top:0}
+  #v-aps .apt .row.sub2{padding-left:calc(var(--s2) + 16px)} #v-aps .apt .row.sub3{padding-left:calc(var(--s2) + 32px)}
   #v-aps .apt .nmc,#v-aps .apt .apn{display:contents}
   #v-aps .apt .nmc .sq{grid-area:ic; align-self:center}
   #v-aps .apt .row.att .nmc .sq{align-self:start}
