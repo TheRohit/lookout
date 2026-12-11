@@ -3,7 +3,7 @@
 All notable changes to lookout. Versions follow `packaging/VERSION`; the packages are
 `<version>-r<release>`.
 
-## Unreleased: a VPN for single devices
+## 1.0.1: a VPN for single devices, and a Performance page
 
 Send one device, or a few, through a VPN while the rest of the network keeps the normal
 connection. The new VPN page adds a WireGuard connection from your provider's file or its QR code,
@@ -57,6 +57,36 @@ says what it changes on the router before anything happens, and shows which devi
 - See a warning when devices still look up sites but app and site activity stops updating.
 - Read Wi-Fi devices and signal through the `iwinfo` fallback when the usual station data is unavailable.
 
+### A Performance page
+
+A new page, Performance, shows how busy the router's processor is and where its memory goes, and
+which service is using them: Wi-Fi, the ad blocker, lookout itself, addresses and names (DHCP and
+DNS), the router's own system, any other service it runs, and the router's work moving packets.
+
+- Processor, memory used and temperature now, and charts of the last hour (by minute) or the last
+  24 hours (by 5 minutes), split by service, with one line across both charts to read any moment.
+  The load average sits under the processor figure.
+- Services: what each one uses now and on average, sorted by processor or memory, each bar against
+  the whole processor or all of the memory. Open one to see its programs.
+- Where memory goes: the services, files kept in memory, the core system, and what is available
+  (free memory plus cache the router hands back when a program needs it), the same figure as
+  Memory used.
+- Busiest moments: the three highest peaks of the range, biggest first, and the service behind
+  each. Pick one to read it in the chart.
+- One warning, only when memory is nearly full, naming the service that holds the most and
+  linking to the list.
+- Home's Router health card opens the page, and calls the processor "Processor" as the page does.
+  On a phone the page is under More.
+- The router reads this every 30 s (every 10 s while the page is open) from `/proc`; the history
+  stays in memory and survives a restart of lookout, not of the router.
+
+### Also fixed
+
+- With flow offload off, the Hardware offload row (setup page, Settings › Health and
+  `lookout doctor`) said byte coverage was not measured yet and per-app data was estimated. It now
+  says what is true: with no offload, connection byte counts are complete. Per-app figures still
+  switch from estimated to measured after the first few minutes of traffic, as before.
+
 ### Development
 
 - `python3 dev/mock.py 8765 --vpn` shows a connection with three devices; `--vpn=` also takes
@@ -65,13 +95,9 @@ says what it changes on the router before anything happens, and shows which devi
 - `tests/unit/vpn_conf_test.lua`, `vpn_test.lua` and `vpn_flow_test.lua` cover the configuration
   checks, the engine with a fake system and the setup job in the sandbox; every flow ends with a
   search of the sandbox for the keys.
-
-## 1.0.1: hardware offload check
-
-- With flow offload off, the Hardware offload row (setup page, Settings › Health and
-  `lookout doctor`) said byte coverage was not measured yet and per-app data was estimated. It now
-  says what is true: with no offload, connection byte counts are complete. Per-app figures still
-  switch from estimated to measured after the first few minutes of traffic, as before.
+- `python3 dev/mock.py 8765 --perf=tight` (memory nearly full) or `--perf=pending` (no reading yet)
+  shows the Performance page's other states (`dev/mock_perf.py`); `tests/unit/perf_test.lua`
+  covers its parsers, grouping, accounting and history.
 
 ## 1.0.0: access points with a page of their own
 

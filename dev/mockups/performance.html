@@ -1,0 +1,433 @@
+<!doctype html>
+<html lang="en" data-redesign>
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="color-scheme" content="light dark">
+<title>lookout Performance, mockup</title>
+<!-- New Performance page: processor and memory over time, split by the service using them.
+     Sample data only (seeded, steady between loads). Query flags: ?dark ?light, ?shot (full-height page),
+     ?day (opens on Last 24 hours), ?tight (memory nearly full: the one notice this page can show). -->
+<script>(()=>{const q=location.search,r=document.documentElement;r.dataset.theme=/[?&]dark/.test(q)?'dark':/[?&]light/.test(q)?'light':matchMedia('(prefers-color-scheme:dark)').matches?'dark':'light';if(/[?&]shot/.test(q))r.classList.add('shot')})()</script>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600&display=swap" rel="stylesheet">
+<link href="../../router/www/views.css" rel="stylesheet">
+<style>
+/* ---------- shell, copied from router/www/index.html (unchanged chrome) ---------- */
+:root{
+  color-scheme:light;
+  --page:#F4F5F7; --card:#FFFFFF; --soft:#F3F4F7; --hover:#EEF1F6;
+  --line:#E9EBEF; --line-2:#D5D9E0;
+  --t1:#212327; --t2:#5B626C; --t3:#70767F;
+  --blue:#006FFF; --blue-soft:#E5F0FF;
+  --green-t:#1A8544; --red-t:#D23535; --yellow-t:#96610F;
+  --font:"Inter",system-ui,-apple-system,"Segoe UI",Roboto,sans-serif;
+  --sab:env(safe-area-inset-bottom,0px); --sal:env(safe-area-inset-left,0px); --sar:env(safe-area-inset-right,0px);
+}
+:root[data-theme="dark"]{
+  color-scheme:dark;
+  --page:#121315; --card:#1B1C1F; --soft:#232428; --hover:#292B30;
+  --line:#2A2C31; --line-2:#3A3D45;
+  --t1:#E8E9EB; --t2:#A9AFB7; --t3:#8A9099;
+  --blue:#4A95FF; --blue-soft:rgba(74,149,255,.16);
+  --green-t:#4FD883; --red-t:#FF7F7F; --yellow-t:#F2B33D;
+}
+*,*::before,*::after{box-sizing:border-box}
+[hidden]{display:none !important}
+html,body{margin:0; height:100%; background:var(--page)}
+body{font-family:var(--font); font-size:13px; line-height:1.4; color:var(--t1); -webkit-font-smoothing:antialiased; -webkit-text-size-adjust:100%; overflow:hidden}
+button,input{font:inherit; color:inherit}
+button{-webkit-tap-highlight-color:transparent; touch-action:manipulation}
+:focus-visible{outline:2px solid var(--blue); outline-offset:2px}
+:focus:not(:focus-visible){outline:none}
+.app{height:100vh; height:100dvh; display:grid; grid-template-rows:auto minmax(0,1fr); background:var(--page)}
+.top{display:flex; align-items:stretch; min-height:48px; background:var(--card); border-bottom:1px solid var(--line); padding:env(safe-area-inset-top,0px) var(--sar) 0 var(--sal)}
+.logo{margin:0; padding:0 16px; align-self:center; font:600 6.4px/1.02 ui-monospace,SFMono-Regular,Menlo,Consolas,monospace; color:var(--t1); white-space:pre; letter-spacing:0; user-select:none}
+.brand{flex:1; min-width:0; display:flex; align-items:center; justify-content:center; color:var(--t3); font-weight:600; letter-spacing:.01em; white-space:nowrap; overflow:hidden}
+.tright{display:flex; align-items:center; gap:8px; padding:0 12px; margin-left:auto}
+.iconbtn{width:32px; height:32px; border-radius:50%; border:0; background:none; color:var(--t2); display:grid; place-items:center; cursor:pointer; flex:none}
+.iconbtn:hover{background:var(--hover)}
+.mocktag{align-self:center; font-size:11px; padding:2px 8px; border-radius:999px; background:rgba(242,179,61,.18); color:var(--yellow-t); white-space:nowrap}
+.body{display:grid; grid-template-columns:52px minmax(0,1fr); min-height:0}
+.rail{background:var(--card); border-right:1px solid var(--line); display:flex; flex-direction:column; align-items:center; padding:10px 0; gap:2px; padding-left:var(--sal)}
+.rail button{width:38px; height:38px; border-radius:9px; border:0; background:none; color:var(--t3); display:grid; place-items:center; cursor:pointer; position:relative; flex:none}
+.rail button span{display:none}
+.rail button:hover{color:var(--t1); background:var(--hover)}
+.rail button.on{color:var(--blue); background:var(--blue-soft)}
+.rail svg{width:20px; height:20px; fill:none; stroke:currentColor; stroke-width:1.5; stroke-linecap:round; stroke-linejoin:round}
+.rail .sp{flex:1}
+.rail .more{display:none}
+.rail button:hover::after,.rail button:focus-visible::after{content:attr(data-tip); position:absolute; left:46px; top:50%; transform:translateY(-50%); background:var(--t1); color:var(--card); padding:5px 8px; border-radius:6px; font-size:12px; white-space:nowrap; z-index:40; pointer-events:none}
+main{overflow:auto; min-height:0; min-width:0; overscroll-behavior:contain; padding-right:var(--sar)}
+.view{display:none; min-width:0} .view.on{display:grid}
+@media (max-width:600px){
+  .brand{display:none} .logo{padding:0 14px; margin-right:auto}
+  .mocktag{display:none} .tright{margin-left:0}
+  .body{grid-template-columns:minmax(0,1fr); grid-template-rows:minmax(0,1fr) auto}
+  .rail{order:2; flex-direction:row; align-items:stretch; gap:0; border-right:0; border-top:1px solid var(--line); padding:4px max(4px,var(--sar)) calc(4px + var(--sab)) max(4px,var(--sal))}
+  .rail button{flex:1 1 0; width:auto; min-width:0; height:48px; display:flex; flex-direction:column; align-items:center; justify-content:center; gap:3px; padding:0}
+  .rail button span{display:block; font-size:10px; line-height:12px; max-width:100%; overflow:hidden; text-overflow:ellipsis; white-space:nowrap}
+  .rail button.on,.rail button:hover{background:none}
+  .rail .sp,.rail .nophone{display:none}
+  .rail .more{display:flex}
+  .rail button::after{display:none}
+  .iconbtn{width:38px; height:38px}
+}
+@media (prefers-reduced-motion:reduce){ *,*::before,*::after{animation:none !important; transition:none !important} }
+.shot,.shot body{height:auto} .shot body{overflow:visible} .shot .app{height:auto; min-height:100vh} .shot main{overflow:visible}
+</style>
+<link href="../../router/www/design.css" rel="stylesheet">
+<style>
+/* ---------- Performance page (new) ---------- */
+/* series slots: the reference categorical order, slot 1 the data blue; validated adjacent-pairs in both modes
+   (light: worst CVD ΔE 11.8, dark on #111: 11.1). "Other" is a neutral, never a ninth hue. */
+.nv{--c1:#3B82F6; --c2:#f47230; --c3:#00b894; --c4:#f2a600; --c5:#ee7fac; --c0:#A1A1AA}
+:root[data-theme="dark"] .nv{--c1:#338ced; --c2:#e76624; --c3:#00a888; --c4:#d28e05; --c5:#e24d8b; --c0:#525252}
+
+.nv .pf{display:grid; gap:var(--s4); padding:var(--s4); max-width:1440px; margin:0 auto; grid-template-columns:minmax(0,1fr) 340px; align-items:start}
+.nv .pf > .wide{grid-column:1 / -1}
+.nv .pf .side{display:grid; gap:var(--s4)}
+.nv .sub{color:var(--t3); font-size:var(--fs-cap); font-weight:400}
+.nv .th .r{margin-left:auto; display:flex; gap:var(--s2); align-items:center}
+.nv .chip.on{background:var(--t1); color:var(--tile); box-shadow:none}
+
+/* headline numbers */
+.nv .now{display:grid; grid-template-columns:repeat(4,minmax(0,1fr)); gap:var(--s4)}
+.nv .now > div{display:grid; gap:var(--s1); align-content:start}
+.nv .now .k{color:var(--t2); font-size:var(--fs-cap)}
+.nv .now .v{display:flex; align-items:baseline; gap:6px; flex-wrap:wrap}
+.nv .now .v .u{color:var(--t2); font-size:var(--fs-title)}
+.nv .now .v .n{color:var(--t3); font-size:var(--fs-cap)}
+.nv .now .note{color:var(--t3); font-size:var(--fs-cap)}
+
+/* charts */
+.nv .plot2{position:relative}
+.nv .plot2 svg{display:block; width:100%; overflow:visible}
+.nv .plot2 .gl{stroke:var(--hair); stroke-width:1; shape-rendering:crispEdges}
+.nv .plot2 .tk{fill:var(--t3); font-size:11px; font-family:var(--font)}
+.nv .plot2 .band{stroke:var(--tile); stroke-width:1.5; stroke-linejoin:round}
+.nv .plot2 .xh{stroke:var(--t2); stroke-width:1; stroke-dasharray:2 3; pointer-events:none}
+.nv .plot2 .mfill{fill:var(--c1); opacity:.16} .nv .plot2 .mline{fill:none; stroke:var(--c1); stroke-width:2; stroke-linejoin:round}
+.nv .plot2 .cap{stroke:var(--t3); stroke-dasharray:3 3; stroke-width:1}
+.nv .plot2 .pk{fill:var(--tile); stroke:var(--t1); stroke-width:1.5}
+.nv .plot2 .pkl{fill:var(--t1); font-size:11px; font-weight:500; font-family:var(--font)}
+.nv .chartk{display:flex; align-items:baseline; gap:var(--s2); margin-bottom:var(--s2)}
+.nv .chartk b{font-weight:500}
+.nv .lgd{display:flex; flex-wrap:wrap; gap:var(--s1) var(--s4); margin-left:auto; color:var(--t2); font-size:var(--fs-cap)}
+.nv .lgd span{display:inline-flex; align-items:center; gap:6px; white-space:nowrap}
+.nv .sw2{width:10px; height:10px; border-radius:3px; flex:none; display:inline-block}
+.nv .tipx{position:absolute; top:0; z-index:5; pointer-events:none; background:var(--tip-bg); color:var(--tip-t); box-shadow:var(--pop); border-radius:var(--r-in); padding:10px 12px; font-size:var(--fs-cap); min-width:200px; display:grid; gap:4px}
+.nv .tipx .h{font-weight:600; margin-bottom:2px; display:flex; justify-content:space-between; gap:var(--s3)}
+.nv .tipx .row{display:flex; align-items:center; gap:6px} .nv .tipx .row em{font-style:normal; margin-left:auto; font-variant-numeric:tabular-nums; padding-left:var(--s3)}
+.nv .gap8{height:var(--s5)}
+
+/* service table */
+.nv .stab{display:grid; grid-template-columns:minmax(180px,1.6fr) minmax(120px,1fr) 84px minmax(120px,1fr) 44px; column-gap:0; margin:0 calc(var(--s5) * -1) calc(var(--s5) * -1)}
+.nv .stab > .hd{display:contents}
+.nv .stab > .hd > span{color:var(--t3); font-size:var(--fs-cap); padding:0 0 var(--s2); border-bottom:1px solid var(--hair)}
+.nv .stab > .hd > span:first-child{padding-left:var(--s5)} .nv .stab > .hd > span:last-child{padding-right:var(--s5)}
+.nv .stab .rt{text-align:right}
+.nv .stab > .hd > span + span,.nv .srow > * + *{padding-left:var(--s4)}
+svg.li{fill:none; stroke:currentColor; stroke-width:1.5; stroke-linecap:round; stroke-linejoin:round; display:block}
+.nv .srow{display:contents; cursor:pointer}
+.nv .srow > *{padding:10px 0; border-bottom:1px solid var(--hair); display:flex; align-items:center; gap:var(--s2); min-width:0}
+.nv .srow > :first-child{padding-left:var(--s5)} .nv .srow > :last-child{padding-right:var(--s5); justify-content:flex-end; color:var(--t3)}
+.nv .srow:hover > *{background:var(--inset)}
+.nv .srow .nm{display:grid; gap:4px; min-width:0}
+.nv .srow .nm b{font-weight:500}
+.nv .srow .nm small{color:var(--t3); font-size:var(--fs-cap); white-space:nowrap; overflow:hidden; text-overflow:ellipsis}
+.nv .srow .sw2{margin-top:2px; align-self:flex-start}
+.nv .srow .itx{display:flex; align-items:flex-start; gap:var(--s2); min-width:0}
+.nv .meter{flex:1; height:6px; border-radius:3px; background:var(--track); overflow:hidden; min-width:40px}
+.nv .meter i{display:block; height:100%; border-radius:3px; background:var(--viz)}
+.nv .num2{font-variant-numeric:tabular-nums; min-width:52px; text-align:right; white-space:nowrap}
+.nv .num2.dim{color:var(--t3)}
+.nv .chev{width:16px; height:16px; transition:transform .15s} .nv .srow.open .chev{transform:rotate(90deg)}
+.nv .procs{grid-column:1 / -1; background:var(--inset); border-bottom:1px solid var(--hair); padding:var(--s2) var(--s5) var(--s3) calc(var(--s5) + 18px)}
+.nv .procs table{width:100%; border-collapse:collapse; font-size:var(--fs-cap)}
+.nv .procs th{color:var(--t3); font-weight:400; text-align:left; padding:6px 0}
+.nv .procs td{padding:5px 0; font-variant-numeric:tabular-nums}
+.nv .procs .r{text-align:right}
+.nv .procs code{font:12px/1.3 ui-monospace,SFMono-Regular,Menlo,Consolas,monospace; color:var(--t1)}
+.nv .procs .why{color:var(--t2); padding-top:var(--s2); margin:0; font-size:var(--fs-cap)}
+
+/* memory split */
+.nv .split{display:flex; height:12px; border-radius:4px; overflow:hidden; gap:2px}
+.nv .split i{display:block; height:100%}
+.nv .split .cache{background:repeating-linear-gradient(135deg, var(--seq-2) 0 2px, transparent 2px 5px); box-shadow:inset 0 0 0 1px var(--seq-2)}
+.nv .split .free{background:var(--track)}
+.nv .mrows{display:grid; gap:10px; margin-top:var(--s1)}
+.nv .mrows > div{display:grid; grid-template-columns:14px 1fr auto; gap:var(--s2); align-items:flex-start}
+.nv .mrows .sw2{margin-top:3px}
+.nv .mrows small{display:block; color:var(--t3); font-size:var(--fs-cap); margin-top:2px}
+.nv .mrows em{font-style:normal; font-variant-numeric:tabular-nums}
+
+
+/* busiest moments */
+.nv .peaks{display:grid; gap:0; margin:0 calc(var(--s5) * -1) calc(var(--s5) * -1)}
+.nv .peaks button{all:unset; box-sizing:border-box; display:grid; grid-template-columns:84px 1fr auto; gap:var(--s3); align-items:flex-start; padding:10px var(--s5); border-top:1px solid var(--hair); cursor:pointer}
+.nv .peaks button:hover{background:var(--inset)} .nv .peaks button:focus-visible{outline:2px solid var(--blue); outline-offset:-2px}
+.nv .peaks .t{color:var(--t2); font-variant-numeric:tabular-nums}
+.nv .peaks .w{display:grid; gap:4px} .nv .peaks .w small{color:var(--t3); font-size:var(--fs-cap)}
+.nv .peaks .itx{display:flex; gap:6px; align-items:flex-start} .nv .peaks .itx .sw2{margin-top:2px}
+.nv .peaks em{font-style:normal; font-variant-numeric:tabular-nums; font-weight:500}
+
+/* the one exceptional state */
+.nv .warnb{display:flex; gap:var(--s3); align-items:flex-start; padding:var(--s3) var(--s4); border-radius:var(--r-card); background:color-mix(in srgb, var(--yellow) 12%, var(--tile)); box-shadow:inset 0 0 0 1px color-mix(in srgb, var(--yellow) 35%, transparent)}
+.nv .warnb svg{flex:none; margin-top:2px; color:var(--yellow-t)}
+.nv .warnb b{font-weight:600} .nv .warnb p{margin:4px 0 0; color:var(--t2)}
+
+@media (max-width:1100px){ .nv .pf{grid-template-columns:minmax(0,1fr)} .nv .pf .side{grid-template-columns:repeat(auto-fit,minmax(280px,1fr))} }
+@media (max-width:760px){
+  .nv .pf{padding:var(--s3); gap:var(--s3)}
+  .nv .now{grid-template-columns:repeat(2,minmax(0,1fr)); row-gap:var(--s4)}
+  .nv .lgd{margin-left:0; width:100%}
+  .nv .chartk{flex-wrap:wrap}
+  .nv .stab{grid-template-columns:minmax(0,1fr) auto auto 36px; margin:0 calc(var(--s4) * -1) calc(var(--s4) * -1)}
+  .nv .stab .wonly{display:none}
+  .nv .stab > .hd > span:first-child,.nv .srow > :first-child{padding-left:var(--s4)}
+  .nv .stab > .hd > span:last-child,.nv .srow > :last-child{padding-right:var(--s4)}
+  .nv .srow .meter{display:none}
+  .nv .srow .nm small{white-space:normal}
+  .nv .procs{padding-left:var(--s4); padding-right:var(--s4)}
+  .nv .peaks{margin:0 calc(var(--s4) * -1) calc(var(--s4) * -1)} .nv .peaks button{padding:10px var(--s4)}
+}
+</style>
+</head>
+<body>
+<div class="app" id="app">
+  <header class="top">
+    <pre class="logo" role="img" aria-label="lookout">    __            __               __
+   / /___  ____  / /______  __  __/ /_
+  / / __ \/ __ \/ //_/ __ \/ / / / __/
+ / / /_/ / /_/ / ,&lt; / /_/ / /_/ / /_
+/_/\____/\____/_/|_|\____/\__,_/\__/</pre>
+    <div class="brand">AOT5222ZY</div>
+    <div class="tright">
+      <span class="mocktag">Mockup, sample data</span>
+      <button class="iconbtn" id="theme" aria-label="Switch theme"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6"><circle cx="12" cy="12" r="8.5"/><path d="M12 3.5a8.5 8.5 0 0 1 0 17z" fill="currentColor"/></svg></button>
+    </div>
+  </header>
+
+  <div class="body">
+    <nav class="rail" aria-label="Sections">
+      <button data-tip="Dashboard" aria-label="Dashboard"><svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="M12 12 16 8M7.5 15a5 5 0 0 1 8.5-5"/></svg><span aria-hidden="true">Home</span></button>
+      <button class="nophone" data-tip="Insights" aria-label="Insights"><svg viewBox="0 0 24 24"><path d="M4 20V10M10 20V4M16 20v-7M22 20H2"/></svg><span aria-hidden="true">Insights</span></button>
+      <button class="nophone" data-tip="Where your data goes" aria-label="Where your data goes"><svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="M3 12h18M12 3c2.6 2.8 3.9 5.8 3.9 9s-1.3 6.2-3.9 9c-2.6-2.8-3.9-5.8-3.9-9S9.4 5.8 12 3Z"/></svg><span aria-hidden="true">Map</span></button>
+      <button class="nophone" data-tip="Topology" aria-label="Topology"><svg viewBox="0 0 24 24"><circle cx="6" cy="12" r="2.5"/><circle cx="18" cy="5" r="2"/><circle cx="18" cy="12" r="2"/><circle cx="18" cy="19" r="2"/><path d="M8.5 12H16M8 10.5 16 6M8 13.5l8 4.5"/></svg><span aria-hidden="true">Topology</span></button>
+      <button class="nophone" data-tip="Wi-Fi radios" aria-label="Wi-Fi radios"><svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="8.5"/><circle cx="12" cy="12" r="3"/></svg><span aria-hidden="true">Radios</span></button>
+      <button data-tip="Client devices" aria-label="Client devices"><svg viewBox="0 0 24 24"><rect x="3" y="4" width="13" height="10" rx="1.2"/><path d="M1.5 17h16"/><rect x="17.5" y="9" width="5" height="10" rx="1"/></svg><span aria-hidden="true">Devices</span></button>
+      <button data-tip="Live connections" aria-label="Live connections"><svg viewBox="0 0 24 24"><path d="M3 15c3-8 5 6 8-2s5 6 10-4"/></svg><span aria-hidden="true">Live</span></button>
+      <button class="on" aria-current="page" data-tip="Performance" aria-label="Performance"><svg viewBox="0 0 24 24"><rect x="6" y="6" width="12" height="12" rx="2"/><rect x="9.5" y="9.5" width="5" height="5" rx=".8"/><path d="M9.5 2.5V6M14.5 2.5V6M9.5 18v3.5M14.5 18v3.5M2.5 9.5H6M2.5 14.5H6M18 9.5h3.5M18 14.5h3.5"/></svg><span aria-hidden="true">Performance</span></button>
+      <button class="nophone" data-tip="Logs" aria-label="Logs"><svg viewBox="0 0 24 24"><rect x="5" y="3" width="14" height="18" rx="1.5"/><path d="M8.5 8h7M8.5 12h7M8.5 16h4"/></svg><span aria-hidden="true">Logs</span></button>
+      <div class="sp"></div>
+      <button class="nophone" data-tip="Settings" aria-label="Settings"><svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="3"/><path d="M12 2.5v3M12 18.5v3M2.5 12h3M18.5 12h3M5.3 5.3l2.1 2.1M16.6 16.6l2.1 2.1M5.3 18.7l2.1-2.1M16.6 7.4l2.1-2.1"/></svg><span aria-hidden="true">Settings</span></button>
+      <button class="more" aria-label="More sections"><svg viewBox="0 0 24 24"><circle cx="5" cy="12" r="1.3"/><circle cx="12" cy="12" r="1.3"/><circle cx="19" cy="12" r="1.3"/></svg><span aria-hidden="true">More</span></button>
+    </nav>
+
+    <main id="main">
+      <section class="view nv on" id="v-perf" aria-label="Performance"><div class="pf" id="pf"></div></section>
+    </main>
+  </div>
+</div>
+
+<script>
+(() => {
+const Q = location.search, $ = id => document.getElementById(id);
+const esc = s => String(s).replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' })[c]);
+let seed = 7; const rnd = () => (seed = (seed * 16807) % 2147483647) / 2147483647;
+
+/* ---------- sample router: 2 cores, 477 MB (same box as the Home mock) ---------- */
+const TOTAL = 477, CORES = 2;
+// slot: chart colour (1..5 top services, 0 = Other). Names say what the service does; the processes are underneath.
+const SVC = [
+  { id: 'net',  slot: 1, name: 'Network traffic', what: 'Moving packets between the internet and your devices', procs: [['ksoftirqd/0', 3, null], ['ksoftirqd/1', 4, null]], mem: null, base: 4.5, traffic: 1 },
+  { id: 'wifi', slot: 2, name: 'Wi-Fi', what: 'Both radios, device sign-in and roaming', procs: [['hostapd', 1532, 5.8], ['wpa_supplicant', 1488, 2.1]], mem: 7.9, base: 2.2 },
+  { id: 'ads',  slot: 3, name: 'Ad blocker', what: 'AdGuard Home: answers DNS and checks each name against its lists', procs: [['AdGuardHome', 2210, 61.4]], mem: 61.4, base: 1.4, spike: true },
+  { id: 'lk',   slot: 4, name: 'lookout', what: 'This dashboard: counts traffic and keeps history', procs: [['lookoutd', 2011, 18.2], ['lookout-feeder', 2044, 6.3], ['uhttpd (dashboard)', 1830, 2.4]], mem: 26.9, base: 1.8 },
+  { id: 'dns',  slot: 5, name: 'Addresses and names', what: 'Gives devices their IP addresses (DHCP) and caches DNS', procs: [['dnsmasq', 1720, 4.1], ['odhcpd', 1641, 1.2]], mem: 5.3, base: 0.6 },
+  { id: 'etc',  slot: 0, name: 'Everything else', what: 'Network setup, system log, router admin page, SSH and 34 more', procs: [['netifd', 1102, 3.0], ['ubusd', 988, 1.1], ['logd', 1001, 1.4], ['rpcd', 1290, 2.6], ['uhttpd (router admin)', 1825, 1.9], ['dropbear', 1350, 0.9], ['procd', 1, 1.8]], mem: 16.4, base: 1.0 }
+];
+const col = s => `var(--c${s})`;
+
+// history: per service CPU % of the whole processor, per sample
+function series(range) {
+  seed = range === 'day' ? 91 : 7;
+  const n = range === 'day' ? 96 : 60, out = [];
+  for (let i = 0; i < n; i++) {
+    const f = i / n, traffic = range === 'day' ? Math.max(.15, Math.sin((f * 24 - 7) / 24 * Math.PI * 2 - .4) * .5 + .55 + (rnd() - .5) * .3) : .6 + (rnd() - .5) * .5 + (i > 38 && i < 44 ? 1.6 : 0);
+    const row = {};
+    for (const s of SVC) {
+      let v = s.base * (.7 + rnd() * .6);
+      if (s.traffic) v *= traffic * 2.2;
+      if (s.spike && (range === 'day' ? i === 12 || i === 13 : i === 22 || i === 23)) v += range === 'day' ? 52 : 38 + rnd() * 6;   // list update
+      if (s.id === 'lk' && (range === 'day' ? i === 88 : i % 15 === 0)) v += 9;                                                        // hourly summary
+      if (s.id === 'wifi' && range === 'day' && i === 70) v += 18;                                                                      // channel scan
+      row[s.id] = v;
+    }
+    row.total = Object.values(row).reduce((a, b) => a + b, 0);
+    row.mem = 228 + (range === 'day' ? Math.sin(f * 6) * 14 + f * 30 : f * 10) + rnd() * 6 + (row.ads > 20 ? 22 : 0);
+    out.push(row);
+  }
+  out[n - 1].mem = 263;
+  return out;
+}
+const tlabel = (range, i, n) => {
+  if (range === 'hour') { const m = n - 1 - i; return m === 0 ? 'Now' : `${m} min ago`; }
+  const mins = (n - 1 - i) * 15, d = new Date(2026, 11, 11, 14, 0); d.setMinutes(d.getMinutes() - mins);
+  return mins === 0 ? 'Now' : d.toLocaleTimeString('en-US', { hour: 'numeric', minute: '2-digit' }).toLowerCase();
+};
+
+let RANGE = /[?&]day/.test(Q) ? 'day' : 'hour', SORT = 'cpu', OPEN = 'lk';
+
+function render() {
+  const H = series(RANGE), n = H.length, last = H[n - 1];
+  const avg = id => H.reduce((a, r) => a + r[id], 0) / n;
+  const memUsed = last.mem, tight = /[?&]tight/.test(Q);
+  const used = tight ? 451 : memUsed, avail = TOTAL - used;
+
+  // peaks: the three busiest samples at least 4 apart, each named by the service that added most
+  const idx = H.map((r, i) => i).sort((a, b) => H[b].total - H[a].total), peaks = [];
+  for (const i of idx) { if (peaks.every(p => Math.abs(p - i) > 4)) peaks.push(i); if (peaks.length === 3) break; }
+  peaks.sort((a, b) => a - b);
+  const who = i => SVC.filter(s => s.slot).reduce((a, s) => H[i][s.id] > H[i][a.id] ? s : a, SVC[0]);
+  const PEAKWHY = { ads: 'Updating its block lists', lk: 'Writing its 15-minute summary', wifi: 'Scanning for a quieter channel', net: 'Heavy downloads' };
+
+  const rows = SVC.map(s => ({ ...s, now: last[s.id], avg: avg(s.id) }))
+    .sort((a, b) => a.slot === 0 ? 1 : b.slot === 0 ? -1 : SORT === 'cpu' ? b.now - a.now : (b.mem || 0) - (a.mem || 0));
+  const svcMem = SVC.reduce((a, s) => a + (s.mem || 0), 0);
+  const kern = Math.max(0, used - svcMem - 58), cache = 58;
+
+  $('pf').innerHTML = `
+  ${tight ? `<div class="warnb wide" role="status"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M12 3 2 20h20L12 3z"/><path d="M12 10v4M12 17h.01"/></svg>
+    <div><b>Memory is nearly full: 26 MB left</b><p>The router may restart services to free memory, which drops Wi-Fi for a few seconds. Ad blocker is the largest service (61 MB); switching back to the built-in blocker in Settings frees it.</p></div></div>` : ''}
+
+  <div class="card2 wide">
+    <div class="th"><h2>Processor and memory</h2>
+      <div class="r chips" role="group" aria-label="Time range"><button class="chip${RANGE === 'hour' ? ' on' : ''}" data-r="hour">Last hour</button><button class="chip${RANGE === 'day' ? ' on' : ''}" data-r="day">Last 24 hours</button></div></div>
+    <div class="now">
+      <div><span class="k">Processor now</span><div class="v"><span class="xbig">${Math.round(last.total)}</span><span class="u">%</span></div><span class="note">of ${CORES} cores · peak ${Math.round(Math.max(...H.map(r => r.total)))}% ${RANGE === 'hour' ? 'this hour' : 'today'}</span></div>
+      <div><span class="k">Memory used</span><div class="v"><span class="xbig">${Math.round(used)}</span><span class="u">MB</span><span class="n">of ${TOTAL} MB</span></div><span class="note ${tight ? 'yellow' : ''}">${Math.round(avail)} MB available</span></div>
+      <div><span class="k" tabindex="0" title="Work waiting for the processor, averaged over 1, 5 and 15 minutes. Above ${CORES} means work is queueing.">Load</span><div class="v"><span class="xbig">0.84</span><span class="n">0.71 · 0.66</span></div><span class="note">1, 5 and 15 min · ${CORES} cores</span></div>
+      <div><span class="k">Temperature</span><div class="v"><span class="xbig">54</span><span class="u">°C</span></div><span class="note">Normal for this processor</span></div>
+    </div>
+    <div>
+      <div class="chartk"><b>Processor by service</b><span class="sub">share of the whole processor</span>
+        <div class="lgd">${SVC.map(s => `<span><i class="sw2" style="background:${col(s.slot)}"></i>${esc(s.name)}</span>`).join('')}</div></div>
+      <div class="plot2" id="cpuPlot"></div>
+      <div class="gap8"></div>
+      <div class="chartk"><b>Memory used</b><span class="sub">dashed line: all ${TOTAL} MB</span></div>
+      <div class="plot2" id="memPlot"></div>
+    </div>
+  </div>
+
+  <div class="card2">
+    <div class="th"><h2>Services</h2><span class="sub">what each one uses now</span>
+      <div class="r chips" role="group" aria-label="Sort by"><button class="chip${SORT === 'cpu' ? ' on' : ''}" data-s="cpu">Processor</button><button class="chip${SORT === 'mem' ? ' on' : ''}" data-s="mem">Memory</button></div></div>
+    <div class="stab" role="table" aria-label="Services">
+      <div class="hd" role="row"><span role="columnheader">Service</span><span role="columnheader" class="rt">Processor now</span><span role="columnheader" class="rt wonly">${RANGE === 'hour' ? 'Hour avg' : 'Day avg'}</span><span role="columnheader" class="rt">Memory</span><span></span></div>
+      ${rows.map(s => `
+      <div class="srow${OPEN === s.id ? ' open' : ''}" role="row" data-id="${s.id}" tabindex="0" aria-expanded="${OPEN === s.id}">
+        <div class="itx" role="cell"><i class="sw2" style="background:${col(s.slot)}"></i><span class="nm"><b>${esc(s.name)}</b><small>${esc(s.what)}</small></span></div>
+        <div role="cell"><span class="meter"><i style="width:${Math.min(100, s.now / 30 * 100)}%"></i></span><span class="num2">${s.now.toFixed(1)}%</span></div>
+        <div role="cell" class="wonly" style="justify-content:flex-end"><span class="num2 dim">${s.avg.toFixed(1)}%</span></div>
+        <div role="cell">${s.mem == null ? `<span class="meter" style="visibility:hidden"></span><span class="num2 dim" title="Part of the router's core system, counted under Core system in Memory">core</span>` : `<span class="meter"><i style="width:${s.mem / 80 * 100}%"></i></span><span class="num2">${s.mem.toFixed(1)} MB</span>`}</div>
+        <div role="cell"><svg class="chev li" viewBox="0 0 24 24" aria-hidden="true"><path d="m9 6 6 6-6 6"/></svg></div>
+      </div>
+      ${OPEN === s.id ? `<div class="procs" role="row"><table><thead><tr><th>Process</th><th>ID</th><th class="r">Processor</th><th class="r">Memory</th></tr></thead><tbody>
+        ${s.procs.map(([p, pid, m], i) => `<tr><td><code>${esc(p)}</code></td><td class="dim">${pid}</td><td class="r">${(s.now * (s.procs.length === 1 ? 1 : i ? .3 / (s.procs.length - 1) : .7)).toFixed(1)}%</td><td class="r">${m == null ? '—' : m.toFixed(1) + ' MB'}</td></tr>`).join('')}
+      </tbody></table>${s.id === 'lk' ? '<p class="why">Every 15 minutes it writes a summary to storage; those are the short bumps in the chart.</p>' : ''}</div>` : ''}`).join('')}
+    </div>
+  </div>
+
+  <div class="side">
+    <div class="card2">
+      <div class="th"><h2>Where memory goes</h2></div>
+      <div class="split" role="img" aria-label="Memory: services ${svcMem.toFixed(0)} MB, core system ${kern.toFixed(0)} MB, cache ${cache} MB, free ${(avail - cache).toFixed(0)} MB">
+        <i style="flex:${svcMem};background:var(--viz)"></i><i style="flex:${kern};background:var(--seq-2)"></i><i class="cache" style="flex:${cache}"></i><i class="free" style="flex:${Math.max(1, avail - cache)}"></i></div>
+      <div class="mrows">
+        <div><i class="sw2" style="background:var(--viz)"></i><span>Services<small>The programs listed on this page</small></span><em>${svcMem.toFixed(0)} MB</em></div>
+        <div><i class="sw2" style="background:var(--seq-2)"></i><span>Core system<small>Wi-Fi drivers, connection tracking, packet buffers</small></span><em>${kern.toFixed(0)} MB</em></div>
+        <div><i class="sw2 split" style="height:10px;display:inline-block"><i class="cache" style="width:10px"></i></i><span>Cache<small>Recent files; handed back when a service needs it</small></span><em>${cache} MB</em></div>
+        <div><i class="sw2" style="background:var(--track);box-shadow:inset 0 0 0 1px var(--hair-2)"></i><span>Free</span><em>${Math.max(0, avail - cache).toFixed(0)} MB</em></div>
+      </div>
+    </div>
+
+    <div class="card2">
+      <div class="th"><h2>Busiest moments</h2><span class="sub">${RANGE === 'hour' ? 'this hour' : 'today'}</span></div>
+      <div class="peaks">${peaks.map(i => { const s = who(i); return `<button data-i="${i}"><span class="t">${tlabel(RANGE, i, n)}</span>
+        <span class="w"><span class="itx"><i class="sw2" style="background:${col(s.slot)}"></i>${esc(s.name)}</span><small>${PEAKWHY[s.id] || ''}</small></span><em>${Math.round(H[i].total)}%</em></button>`; }).join('')}</div>
+    </div>
+  </div>`;
+
+  drawCpu(H); drawMem(H, tight);
+}
+
+/* ---------- charts ---------- */
+const PAD = { l: 0, r: 40, t: 8, b: 22 };
+function frame(el, h) { const w = el.clientWidth || 800; return { w, h, iw: w - PAD.l - PAD.r, ih: h - PAD.t - PAD.b }; }
+function xticks(H, f, x) {
+  const n = H.length, step = RANGE === 'hour' ? 15 : 24;
+  let s = '';
+  for (let i = n - 1; i >= 0; i -= step) s += `<text class="tk" x="${x(i)}" y="${f.h - 4}" text-anchor="${i === n - 1 ? 'end' : 'middle'}">${tlabel(RANGE, i, n)}</text>`;
+  return s;
+}
+function drawCpu(H) {
+  const el = $('cpuPlot'), small = innerWidth < 760, f = frame(el, small ? 180 : 240), n = H.length;
+  const max = 100, x = i => PAD.l + i / (n - 1) * f.iw, y = v => PAD.t + f.ih - v / max * f.ih;
+  let g = '';
+  for (const v of [0, 25, 50, 75, 100]) g += `<line class="gl" x1="${PAD.l}" x2="${PAD.l + f.iw}" y1="${y(v)}" y2="${y(v)}"/><text class="tk" x="${f.w - 2}" y="${y(v) + 4}" text-anchor="end">${v}%</text>`;
+  // stacked bands bottom-up in slot order; each band's top edge stroked in the surface colour (2px gap)
+  const acc = H.map(() => 0); let bands = '';
+  for (const s of SVC) {
+    const lo = acc.slice(); H.forEach((r, i) => acc[i] += r[s.id]);
+    const top = acc.map((v, i) => `${x(i).toFixed(1)},${y(v).toFixed(1)}`), bot = lo.map((v, i) => `${x(i).toFixed(1)},${y(v).toFixed(1)}`).reverse();
+    bands += `<path class="band" fill="${col(s.slot)}" d="M${top.join('L')}L${bot.join('L')}Z"/>`;
+  }
+  const pk = H.reduce((a, r, i) => r.total > H[a].total ? i : a, 0);
+  const pkl = `<circle class="pk" cx="${x(pk)}" cy="${y(H[pk].total)}" r="4"/><text class="pkl" x="${x(pk)}" y="${y(H[pk].total) - 9}" text-anchor="middle">${Math.round(H[pk].total)}%</text>`;
+  el.innerHTML = `<svg height="${f.h}" viewBox="0 0 ${f.w} ${f.h}" role="img" aria-label="Processor use by service over ${RANGE === 'hour' ? 'the last hour' : 'the last 24 hours'}; the Services table below lists the same numbers">${g}${bands}${pkl}${xticks(H, f, x)}<line class="xh" id="cpuXh" y1="${PAD.t}" y2="${PAD.t + f.ih}" visibility="hidden"/></svg><div class="tipx" id="cpuTip" hidden></div>`;
+  hover(el, H, x, f, i => `<div class="h"><span>${tlabel(RANGE, i, n)}</span><span>${Math.round(H[i].total)}%</span></div>` +
+    SVC.slice().reverse().map(s => `<div class="row"><i class="sw2" style="background:${col(s.slot)}"></i>${esc(s.name)}<em>${H[i][s.id].toFixed(1)}%</em></div>`).join(''), 'cpu');
+}
+function drawMem(H, tight) {
+  const el = $('memPlot'), f = frame(el, 110), n = H.length;
+  const x = i => PAD.l + i / (n - 1) * f.iw, y = v => PAD.t + f.ih - v / TOTAL * f.ih;
+  const vals = H.map((r, i) => tight && i > n - 12 ? r.mem + (i - (n - 12)) * 18 : r.mem);
+  const pts = vals.map((v, i) => `${x(i).toFixed(1)},${y(v).toFixed(1)}`);
+  let g = '';
+  for (const v of [0, 200, 400]) g += `<line class="gl" x1="${PAD.l}" x2="${PAD.l + f.iw}" y1="${y(v)}" y2="${y(v)}"/><text class="tk" x="${f.w - 2}" y="${y(v) + 4}" text-anchor="end">${v}</text>`;
+  el.innerHTML = `<svg height="${f.h}" viewBox="0 0 ${f.w} ${f.h}" role="img" aria-label="Memory used over time">${g}<line class="cap" x1="${PAD.l}" x2="${PAD.l + f.iw}" y1="${y(TOTAL)}" y2="${y(TOTAL)}"/>
+    <path class="mfill" d="M${pts.join('L')}L${x(n - 1)},${y(0)}L${x(0)},${y(0)}Z"/><path class="mline" d="M${pts.join('L')}"/>${xticks(H, f, x)}<line class="xh" id="memXh" y1="${PAD.t}" y2="${PAD.t + f.ih}" visibility="hidden"/></svg><div class="tipx" id="memTip" hidden></div>`;
+  hover(el, H, x, f, i => `<div class="h"><span>${tlabel(RANGE, i, n)}</span><span>${Math.round(vals[i])} MB</span></div><div class="row">of ${TOTAL} MB<em>${Math.round(vals[i] / TOTAL * 100)}%</em></div>`, 'mem');
+}
+// one crosshair across both charts
+function hover(el, H, x, f, html, key) {
+  const n = H.length;
+  el.onpointermove = e => {
+    const r = el.getBoundingClientRect(), i = Math.max(0, Math.min(n - 1, Math.round((e.clientX - r.left - PAD.l) / f.iw * (n - 1))));
+    for (const k of ['cpu', 'mem']) { const xh = $(k + 'Xh'); if (xh) { xh.setAttribute('x1', x(i)); xh.setAttribute('x2', x(i)); xh.setAttribute('visibility', 'visible'); } }
+    const tip = $(key + 'Tip'); tip.innerHTML = html(i); tip.hidden = false;
+    const left = x(i) + 14, tw = tip.offsetWidth; tip.style.left = (left + tw > f.w ? x(i) - tw - 14 : left) + 'px';
+  };
+  el.onpointerleave = () => { for (const k of ['cpu', 'mem']) { $(k + 'Xh')?.setAttribute('visibility', 'hidden'); const t = $(k + 'Tip'); if (t) t.hidden = true; } };
+}
+
+/* ---------- events ---------- */
+$('pf').addEventListener('click', e => {
+  const r = e.target.closest('[data-r]'), s = e.target.closest('[data-s]'), row = e.target.closest('.srow'), pk = e.target.closest('.peaks button');
+  if (r) { RANGE = r.dataset.r; render(); }
+  else if (s) { SORT = s.dataset.s; render(); }
+  else if (row) { OPEN = OPEN === row.dataset.id ? null : row.dataset.id; render(); }
+  else if (pk) { const H = series(RANGE), el = $('cpuPlot'), rc = el.getBoundingClientRect(), f = frame(el, 0);
+    el.scrollIntoView({ block: 'center', behavior: 'smooth' });
+    setTimeout(() => el.onpointermove({ clientX: rc.left + PAD.l + (+pk.dataset.i) / (H.length - 1) * f.iw }), 300); }
+});
+$('pf').addEventListener('keydown', e => { if ((e.key === 'Enter' || e.key === ' ') && e.target.classList.contains('srow')) { e.preventDefault(); e.target.click(); } });
+$('theme').onclick = () => { const r = document.documentElement; r.dataset.theme = r.dataset.theme === 'dark' ? 'light' : 'dark'; };
+let rt; addEventListener('resize', () => { clearTimeout(rt); rt = setTimeout(render, 80); });
+render();
+})();
+</script>
+</body>
+</html>
