@@ -683,6 +683,23 @@ function STEP.download_geo(ctx)
 end
 function STEP.download_adblock(ctx)
   local d = ctx.draft.storage.data_dir
+  local old = ctx.old_data_dir
+  if old and old ~= d then
+    local from, to = old .. "/adblock.allow", d .. "/adblock.allow"
+    local allow = sys.readf(from)
+    if not allow and sys.exists(from) then return "failed", "Cannot read the previous ad blocker allowlist." end
+    if allow and allow ~= "" then
+      local existing = sys.readf(to)
+      if not existing and sys.exists(to) then return "failed", "Cannot read the destination ad blocker allowlist." end
+      local seen, domains = {}, {}
+      for _, content in ipairs({ existing or "", allow }) do
+        for name in content:gmatch("[^\n]+") do
+          if not seen[name] then seen[name] = true; domains[#domains + 1] = name end
+        end
+      end
+      if #domains > 0 and not sys.writef(to, table.concat(domains, "\n") .. "\n") then return "failed", "Cannot save the ad blocker allowlist." end
+    end
+  end
   sys.writef(d .. "/adblock.on", "1")
   local ab = ctx.cfg and ctx.cfg.adblock_hosts
   sys.exec((ab and ("LOOKOUT_ABHOSTS='" .. ab .. "' ") or "") .. "LOOKOUT_DATA='" .. d .. "' LOOKOUT_RUN='" .. ctx.run .. "' '" .. ctx.base .. "/adblock.sh' update </dev/null >/dev/null 2>&1 &")
@@ -729,6 +746,8 @@ end
 -- run every pending step in order; restart only when nothing failed (it then stays pending).
 -- ctx.progress(job) is called after each step (the collector writes the job file).
 function M.run_job(job, ctx)
+  job.old_data_dir = job.old_data_dir or (ctx.cfg and ctx.cfg.data_dir)
+  ctx.old_data_dir = job.old_data_dir
   local failed = false
   for _, s in ipairs(job.steps) do
     if s.status == "pending" or s.status == "running" then

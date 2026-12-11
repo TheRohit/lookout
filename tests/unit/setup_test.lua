@@ -288,6 +288,7 @@ T.test("steps: moving history keeps ad blocking enabled in the new folder", func
   S.set(st, "adblock", "adblock", "enabled", "1")
   T.ok(S.commit(st))
   T.writef(b .. "/data/adblock.on", "1")
+  T.writef(b .. "/data/adblock.allow", "allowed.example\n")
   T.writef(b .. "/data/key", "correct-horse-1")
   local cfg = require("lookout.config").load({ base = b, quick = true })
   local inv = inv_fixture({ dir = b .. "/data2" })
@@ -304,6 +305,7 @@ T.test("steps: moving history keeps ad blocking enabled in the new folder", func
   T.ok(SETUP.job_public(job).ok)
   local probe = require("lookout.probes.adblock_hosts")
   T.eq(probe.new({ cfg = { data_dir = d.storage.data_dir, run_dir = ctx.run } }):status().on, true)
+  T.same(probe.new({ cfg = { data_dir = d.storage.data_dir, run_dir = ctx.run } }):status().allow, { "allowed.example" })
 end)
 
 T.test("steps: consent decides, 04:00 is scheduled (no cron), restart only after the rest", function()
