@@ -277,9 +277,8 @@ async function poll() {
     const s = getSelection();
     const now = Date.now();
     // Keep the independent view refreshes and relative-time labels moving even on a stalled generation.
-    if ((rendered !== received || now - lastPollPaint >= 8000 || viewRetryAt) &&
-        !(s && !s.isCollapsed && $('main').contains(s.anchorNode) && now - selAt < SEL_HOLD)) {
-      render(); rendered = received; lastPollPaint = now;
+    if (rendered !== received || now - lastPollPaint >= 8000 || (viewRetryAt && now >= viewRetryAt)) {
+      if (!(s && !s.isCollapsed && $('main').contains(s.anchorNode) && Date.now() - selAt < SEL_HOLD)) render();
     }
     setLive(false, 'Live');
   } catch (f) {
@@ -1731,6 +1730,7 @@ const keep = fn => { const k = fkey(document.activeElement); fn(); if (k && (!do
 const loadViewScripts = window.LOOKOUT_KIT.viewScripts(document);
 let loadingView, viewRetryAt = 0;
 function render() {
+  rendered = received; lastPollPaint = Date.now();
   setOn('.rail button[data-view]', b => b.dataset.view === ({ wifi: 'radios', channels: 'radios', sync: 'settings', remote: 'settings' }[S.view] || S.view));
   { const inMore = ['map', 'topo', 'aps', 'vpn', 'flows', 'logs', 'settings', 'sync', 'remote'].includes(S.view), on = inMore && document.querySelector('.rail button.on[data-view] span');
     $('navMore').classList.toggle('on', inMore); $('navMore').querySelector('span').textContent = on ? on.textContent : 'More'; }   // New design, phone: More names the page you're on
