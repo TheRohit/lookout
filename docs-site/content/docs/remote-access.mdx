@@ -1,0 +1,179 @@
+---
+title: Remote access
+description: Access your Lookout dashboard securely from outside your home using Tailscale or Cloudflare Tunnel.
+---
+
+Lookout listens on your LAN only and never opens a port on your WAN. To view the dashboard away from home, place Tailscale or Cloudflare Tunnel with Cloudflare Access in front of it.
+
+## Choose a method
+
+| | Tailscale | Cloudflare Tunnel + Access |
+| --- | --- | --- |
+| **Who can open it** | Your own devices signed in to your tailnet | Anyone you allow by email, from any browser |
+| **Address** | `https://<router>.<tailnet>.ts.net/` or `http://192.168.1.1:8080/` | `https://dash.example.com/` (your own domain) |
+| **Requirements** | `tailscale` package (`kmod-tun`, `ca-bundle`) | `cloudflared` package, a domain on Cloudflare |
+| **Router memory** | Tens of MB | About 34 MB (with `GOMEMLIMIT=32MiB`) |
+| **Long-term history Worker** | No | Yes ([Long-term history Worker](/docs/long-term-history)) |
+
+<Callout type="warn" title="Security rules">
+  - **The Lookout access key is still required.** Remote access is a second lock, not a replacement.
+  - **Never forward port 8080 on your WAN**, and do not use Cloudflare quick tunnels (`trycloudflare.com`), which expose a public URL without login.
+  - **After a sysupgrade**, OpenWrt removes added packages. Your Lookout settings survive, and **Remote access** offers a **Reinstall** button.
+</Callout>
+
+## Guided setup from the dashboard
+
+On OpenWrt routers with a package manager, open **Remote access** from the sidebar, or from **Sections** on a phone, and click **Set up** on either card.
+
+Lookout checks free memory (minimum 64 MB RAM), flash space, package feeds, TUN support, and the clock. Before changing anything, it lists each step with package sizes and asks you to approve package installs and firewall zones.
+
+### Tailscale options
+
+- **Dashboard** (on by default): Publishes the dashboard at `https://<router>.<tailnet>.ts.net/` with `tailscale serve` and requires no firewall change.
+- **SSH from your tailnet**: Exposes the router's SSH server over Tailscale (adds the `lookout_ts` firewall zone).
+- **Home network**: Advertises your LAN subnets (requires approving the route in the Tailscale admin console).
+
+Lookout always passes `--accept-dns=false` so Tailscale does not override your router's DNS.
+
+### Cloudflare Tunnel and Access check
+
+Create the tunnel and Cloudflare Access application first (see steps 1–3 below, using service URL `http://localhost:8080`), then paste your public hostname and tunnel token into the dashboard.
+
+Lookout stores the token in `/etc/lookout/cloudflared.token` (mode `600`, root only) and runs `cloudflared` under its own `lookout-tunnel` service with `GOMEMLIMIT=32MiB`.
+
+When the tunnel comes up, Lookout tests your public hostname without signing in:
+
+- If Cloudflare Access intercepts the request, the dashboard is protected.
+- If the request reaches Lookout directly, Lookout stops the tunnel, displays a red warning banner, and raises a health alert. Fix your Access policy and click **Check again**.
+
+## Manual Tailscale setup
+
+Run these commands over SSH on the router (replace `192.168.1.0/24` with your LAN subnet from `ip -4 addr show br-lan`).
+
+<Steps>
+<Step>
+
+### Install and enable Tailscale
+
+```bash tab="OpenWrt 25.12 (apk)"
+apk update && apk add tailscale
+/etc/init.d/tailscale enable
+/etc/init.d/tailscale start
+```
+
+```bash tab="OpenWrt 24.10 (opkg)"
+opkg update && opkg install tailscale
+/etc/init.d/tailscale enable
+/etc/init.d/tailscale start
+```
+
+</Step>
+<Step>
+
+### Sign in and advertise your LAN
+
+```bash
+tailscale up --accept-dns=false --advertise-routes=192.168.1.0/24
+```
+
+Open the printed login URL, sign in, then approve the subnet route in the Tailscale admin console under **Edit route settings**.
+
+</Step>
+<Step>
+
+### Allow tailnet traffic in the firewall
+
+```bash
+uci set network.tailscale=interface
+uci set network.tailscale.proto=none
+uci set network.tailscale.device=tailscale0
+uci commit network
+
+uci add firewall zone
+uci set firewall.@zone[-1].name=tailscale
+uci set firewall.@zone[-1].input=ACCEPT
+uci set firewall.@zone[-1].output=ACCEPT
+uci set firewall.@zone[-1].forward=ACCEPT
+uci add_list firewall.@zone[-1].network=tailscale
+
+uci add firewall forwarding
+uci set firewall.@forwarding[-1].src=tailscale
+uci set firewall.@forwarding[-1].dest=lan
+uci commit firewall
+
+/etc/init.d/network reload && /etc/init.d/firewall reload
+```
+
+</Step>
+<Step>
+
+### Verify from mobile data
+
+On a phone or laptop signed in to your tailnet (disconnected from home Wi-Fi), open `http://192.168.1.1:8080/` and sign in with your Lookout key.
+
+</Step>
+</Steps>
+
+## Manual Cloudflare Tunnel setup
+
+You need a domain managed on Cloudflare DNS and a Cloudflare Zero Trust account (free for up to 50 users).
+
+<Steps>
+<Step>
+
+### Create a tunnel
+
+In the Cloudflare Zero Trust dashboard, go to **Networks → Tunnels → Create a tunnel** (type **Cloudflared**). Copy the tunnel token shown after `--token`.
+
+</Step>
+<Step>
+
+### Add a public hostname
+
+Under the tunnel's **Public hostname** tab, add your hostname (for example `dash.example.com`) pointing to service **HTTP** and URL `192.168.1.1:8080`.
+
+</Step>
+<Step>
+
+### Protect the hostname with Cloudflare Access
+
+Go to **Access → Applications → Add an application → Self-hosted**, enter the same hostname, and create an **Allow** policy for your email address. Turn on **Protect with Access** in the tunnel hostname settings if available.
+
+</Step>
+<Step>
+
+### Install and start `cloudflared` on the router
+
+```bash tab="OpenWrt 25.12 (apk)"
+apk update && apk add cloudflared
+uci set cloudflared.config.token='<the token>'
+uci set cloudflared.config.metrics='127.0.0.1:20241'
+uci set cloudflared.config.enabled=1
+uci commit cloudflared
+/etc/init.d/cloudflared enable
+/etc/init.d/cloudflared restart
+```
+
+```bash tab="OpenWrt 24.10 (opkg)"
+opkg update && opkg install cloudflared
+uci set cloudflared.config.token='<the token>'
+uci set cloudflared.config.metrics='127.0.0.1:20241'
+uci set cloudflared.config.enabled=1
+uci commit cloudflared
+/etc/init.d/cloudflared enable
+/etc/init.d/cloudflared restart
+```
+
+</Step>
+<Step>
+
+### Verify Access protection
+
+Open `https://dash.example.com/` in a private browser window. You must see a Cloudflare Access sign-in prompt before reaching Lookout's access key screen.
+
+</Step>
+</Steps>
+
+## Vendor firmware without packages
+
+On standalone installs without a package manager (such as the Airtel AOT5222ZY), **Remote access** is read-only. You can run an official static `cloudflared` binary from `/etc/rc.local`; see the [Airtel AOT5222ZY guide](/docs/airtel-aot5222zy) for details.

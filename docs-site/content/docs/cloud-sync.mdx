@@ -1,0 +1,152 @@
+---
+title: Cloud sync
+description: Export router metrics and history to Turso (libSQL), webhooks, or Prometheus with per-destination privacy levels.
+---
+
+Your router stores 35 days of history locally. Cloud sync sends copies of your data to destinations you choose: a libSQL database (Turso or self-hosted `sqld`), an HTTP webhook, or a Prometheus `/metrics` endpoint.
+
+Nothing leaves your router until you add a destination on the **Cloud sync** page or configure it with `lookout sync`. Open **Cloud sync** directly from the sidebar, or from **Sections** on a phone.
+
+## Privacy levels
+
+Each destination has its own privacy level, schedule, and queue. New destinations default to `totals`.
+
+| Table (columns) | `totals` | `devices` | `full` |
+| --- | --- | --- | --- |
+| `router` (`ts, wan_rx, wan_tx, cpu, mem, conns, clients`) | Sent | Sent | Sent |
+| `events` (`ts, mac, kind, text`) | Router events only; MACs and IPs scrubbed | All events | All events |
+| `days` (`day, v, j, ts`) | Network-wide totals and summed app time | Adds per-device totals (`dev`) | Full day record including `geo` |
+| `devices` (`mac, name, host, ip, first_seen, last_seen`) | Not sent | Sent | Sent |
+| `traffic` (`ts, mac, down, up, sig`) | Not sent | Sent | Sent |
+| `dns` (`ts, mac, ip, domain, app`) | Not sent | Not sent | Sent |
+| `flows` (`ts, mac, ip, dst, proto, port, bytes`) | Not sent | Not sent | Sent |
+
+- **`totals`**: Never sends MAC addresses, LAN IPs, device names, Wi-Fi names, or domains. Prometheus `/metrics` is always `totals`.
+- **`devices`**: Adds per-device identity and bandwidth without visited sites or destinations.
+- **`full`**: Includes DNS lookups, connections, and server locations. Requires **per-device site lists** to be enabled in **Settings → Recording**.
+
+Use **Exactly what will be sent** in the Cloud sync settings page (or `lookout sync preview`) to inspect real sample rows filtered for your chosen level before enabling a destination.
+
+## Daily data volume
+
+Estimated daily volume on an hourly schedule:
+
+| Devices | `totals` | `devices` | `full` |
+| --- | --- | --- | --- |
+| 8 | 0.07 MB (~1,400 rows) | 0.4 MB (~7,000 rows) | 1.6 MB (~21,000 rows) |
+| 25 | 0.07 MB (~1,400 rows) | 1.1 MB (~19,000 rows) | 4.9 MB (~64,000 rows) |
+
+Webhook JSON payloads are roughly 10% larger than libSQL batches.
+
+## Destinations
+
+### libSQL (Turso or `sqld`)
+
+Writes batches of up to 300 `INSERT ... ON CONFLICT` rows over `/v2/pipeline` using a bearer token.
+
+- **Test connection** runs `SELECT 1` and checks whether the tables are missing, on an older layout, or current.
+- Saving a new destination creates missing tables automatically.
+- With `history_source auto` (the default), Insights and the Data map automatically read days older than 35 days back through the router from your first enabled libSQL destination.
+
+### Webhook
+
+POSTs each batch as a single JSON document:
+
+```json title="Webhook payload"
+{
+  "router_id": "home",
+  "schema": 1,
+  "seq": 1796488866000,
+  "sent_at": 1796488866,
+  "level": "totals",
+  "tables": {
+    "router": {
+      "cols": ["ts", "wan_rx", "wan_tx", "cpu", "mem", "conns", "clients"],
+      "rows": [[1796488860, 128000000, 4480000, 30.4, 55.1, 26, 6]]
+    },
+    "days": {
+      "cols": ["day", "v", "j", "ts"],
+      "rows": [["2026-12-04", 1, { "rx": 81000, "apps": { "YouTube": 3640 } }, 1796488850]]
+    }
+  }
+}
+```
+
+#### Webhook headers
+
+| Header | Value |
+| --- | --- |
+| `X-Lookout-Timestamp` | Unix timestamp (seconds) when the request was sent |
+| `X-Lookout-Signature` | `sha256=` followed by hex HMAC-SHA256 of `<timestamp>.<body>` |
+| `X-Lookout-Router` | Router ID |
+| `X-Lookout-Seq` | Monotonically increasing batch sequence number |
+
+Verify the signature over the raw request body in constant time and reject timestamps older than 5 minutes:
+
+```python
+import hashlib
+import hmac
+import time
+
+
+def verify(secret: bytes, headers: dict[str, str], body: bytes, window: int = 300) -> bool:
+    ts = headers.get("X-Lookout-Timestamp", "")
+    if not ts.isdigit() or abs(time.time() - int(ts)) > window:
+        return False
+    expected = "sha256=" + hmac.new(secret, ts.encode() + b"." + body, hashlib.sha256).hexdigest()
+    return hmac.compare_digest(expected, headers.get("X-Lookout-Signature", ""))
+```
+
+Any `2xx` response marks the batch delivered. `408`, `429`, `5xx`, and network errors retry with exponential backoff (1 minute up to 1 hour). Other `4xx` responses retry twice and then move to `bad/`.
+
+### Prometheus (`/metrics`)
+
+Creates a bearer token shown once on save and serves Prometheus text format `0.0.4` at `GET /api/x?op=metrics`:
+
+```yaml title="prometheus.yml"
+scrape_configs:
+  - job_name: lookout
+    metrics_path: /api/x
+    params:
+      op: [metrics]
+    authorization:
+      credentials_file: /etc/prometheus/lookout.token
+    static_configs:
+      - targets: ['192.168.1.1:8080']
+```
+
+Exposed metric families include `lookout_up`, `lookout_info`, `lookout_cpu_percent`, `lookout_load1`, `lookout_memory_{total,available}_bytes`, `lookout_uptime_seconds`, `lookout_connections{,_max}`, `lookout_wan_up`, `lookout_wan_{receive,transmit}_bits_per_second`, `lookout_latency_milliseconds`, `lookout_clients`, `lookout_clients_by_link`, `lookout_radio_{stations,channel,txpower_dbm}`, and `lookout_sync_*`. No label contains a MAC address, IP, hostname, SSID, or domain.
+
+## Configuration format
+
+Settings live in `/etc/config/lookout` (package install) or `<base>/lookout.conf` (standalone):
+
+```text title="/etc/config/lookout"
+config sync 'sync'
+	option queue_mb '4'
+	option queue_persist '0'
+	option history_source 'auto'
+
+config sink 'turso'
+	option id 'turso'
+	option label 'Turso'
+	option type 'libsql'
+	option enabled '1'
+	option url 'libsql://my-db.turso.io'
+	option token_file '/etc/lookout/sink-turso.token'
+	option level 'totals'
+	option interval '3600'
+```
+
+Destination URLs must use `https://` or `libsql://`. Plain `http://` is permitted only for private/local addresses (RFC 1918, loopback, link-local, `.lan`, `.local`, `.home.arpa`, `.internal`).
+
+## CLI commands
+
+```bash
+lookout sync status                    # Show destinations, queues, and last upload
+lookout sync test [ID]                 # Test connectivity and table layout
+lookout sync preview [ID] [--level L]  # Inspect filtered sample rows
+lookout sync estimate [ID]             # Estimate daily rows and MB per level
+lookout sync migrate [--dry-run]       # Migrate legacy turso.env into config
+lookout sync upgrade [ID] [--yes]      # Upgrade an older libSQL schema layout
+```

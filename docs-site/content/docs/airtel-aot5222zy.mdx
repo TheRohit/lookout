@@ -1,0 +1,71 @@
+---
+title: Airtel AOT5222ZY guide
+description: Install and maintain Lookout on an Airtel Xstream Fiber AOT5222ZY running locked vendor firmware.
+---
+
+The Airtel Xstream Fiber **AOT5222ZY** runs a vendor OpenWrt 22.03 build on a Realtek RTL9607F with a read-only root filesystem and no package manager. Lookout supports it via a standalone bundle and vendor profile (`airtel-aot5222zy`).
+
+| Setting | Value |
+| --- | --- |
+| **Install type** | Standalone (`./build.sh airtel-aot5222zy`) |
+| **Install directory** | `/tmp/app/lookout` (persistent UBIFS); runtime files in `/tmp/lookout` |
+| **Web server** | BusyBox `tcpsvd` + `httpd.lua` on `br0` (`192.168.1.1:8080`) |
+| **Boot startup** | Managed blocks in `/etc/rc.local` above `exit 0` |
+| **First-run setup** | Automatic — no setup wizard; installer prints the URL and access key |
+
+## Firmware differences
+
+- **Hardware fast path**: Connection-tracking byte counters stay stale for offloaded flows, so per-app usage is estimated from open connections and DNS queries.
+- **DNS watcher**: Because the vendor firmware rewrites `dnsmasq.conf`, Lookout installs `/etc/cf-dns.sh` to keep `dnsmasq` on Cloudflare DNS (`1.1.1.1`, `1.0.0.1`) with query logging and the ad-block hosts file. Any pre-existing watcher is preserved at `/etc/cf-dns.sh.pre-lookout`.
+- **SSH guard**: Checks every minute that root SSH answers on the LAN and restores it if the firmware disables it.
+- **Reboot causes**: Read from the vendor reboot log (`vendor/airtel/rebootlog.lua`).
+
+## Install
+
+Unlock root SSH on the router first before installing.
+
+### Automated install (recommended)
+
+Run from your computer (handles the older `ssh-rsa` host keys offered by the router's Dropbear SSH server):
+
+```bash tab="From your computer"
+curl -fsSL https://lookout.rohitm.dev/install.sh | sh -s -- --to admin@192.168.1.1
+```
+
+```bash tab="On the router"
+wget -qO- https://lookout.rohitm.dev/install.sh | sh
+```
+
+The installer prints the dashboard URL (`http://192.168.1.1:8080/`) and a generated access key once the server responds.
+
+<Callout type="info" title="One-second DNS restart on first install">
+  On a fresh install, the DNS watcher updates `dnsmasq.conf` and restarts `dnsmasq` once (~1 second without DNS lookups). Wi-Fi, WAN, and existing connections are not interrupted. Upgrades skip this restart if the lines are already present.
+</Callout>
+
+### Manual install
+
+Download `lookout-0.9.10-airtel-aot5222zy.tgz` from the [releases page](https://github.com/TheRohit/lookout/releases/latest) (includes `geo.bin`), or build it locally from this repository:
+
+```bash
+# Build geo.bin if compiling from source
+python3 dev/build-geodb.py dbip-country-lite-YYYY-MM.csv.gz ip2asn-v4.tsv.gz ip2asn-v6.tsv.gz router/geo.bin
+./build.sh airtel-aot5222zy
+
+# Copy and install over SSH
+SSH="ssh -o HostKeyAlgorithms=+ssh-rsa -o PubkeyAcceptedAlgorithms=+ssh-rsa admin@192.168.1.1"
+cat dist/lookout.tgz | $SSH 'mkdir -p /tmp/app/lookout && tar xzf - -C /tmp/app/lookout && /tmp/app/lookout/install.sh'
+```
+
+## Day-to-day operations
+
+Run CLI commands with `lua /tmp/app/lookout/cli.lua <command>`.
+
+- **Change the access key**: Write a new string to `/tmp/app/lookout/data/key` and run `chmod 600 /tmp/app/lookout/data/key`.
+- **Restart cleanly**: Run `touch /tmp/lookout/stop` (flushes history in ~1 second), then run `/tmp/app/lookout/start.sh`.
+- **Disable mDNS discovery**: Run `touch /tmp/app/lookout/data/mdns.off`; delete the file to re-enable.
+- **Uninstall**: Run `/tmp/app/lookout/uninstall.sh`. It stops Lookout, removes `/etc/rc.local` blocks, restores the previous DNS configuration, and deletes `/tmp/app/lookout` (back up `data/` first if you want to keep history).
+
+## Remote access and cloud sync
+
+- **Cloud sync**: Create a Turso database, apply `router/schema.sql`, and configure it on the **Cloud sync** page or via `/tmp/app/lookout/data/turso.env` (`chmod 600`).
+- **Remote access**: Tailscale is unavailable because the vendor kernel lacks a TUN device. Run an official static `cloudflared` binary from its own block in `/etc/rc.local` pointing to `http://192.168.1.1:8080` behind Cloudflare Access. Lookout's install and upgrade scripts leave your custom `cloudflared` block untouched.

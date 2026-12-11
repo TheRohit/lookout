@@ -1390,7 +1390,10 @@ class H(SimpleHTTPRequestHandler):
                     ap = appof(k)
                     if ap: app[ap] = app.get(ap, 0) + v * r.randint(5, 40)
                 dev[x['mac']] = {'b': int(r.random() * 9e9), 'q': r.randint(50, 9000), 'dom': {k: v * r.randint(5, 40) for k, v in doms} if FEATURES['per_device_domains'] else {}, 'app': app}
-            dev['f8:ab:05:17:44:94'] = {'b': 12_000_000, 'q': 40, 'dom': [], 'app': []}
+            if d != '2026-12-03':
+                dev['f8:ab:05:17:44:94'] = {'b': 12_000_000, 'q': 40, 'dom': [], 'app': []}
+            if d == '2026-12-04':
+                dev['02:00:5e:10:00:99'] = {'b': 9_000_000, 'q': 0, 'dom': [], 'app': []}
             if OPT.get('ap'):   # an access point measures its Wi-Fi devices only, and sees no lookups
                 radio = {x['mac'] for x in FX['devices'] if (x.get('link') or {}).get('type') == 'wifi'}
                 dev = {m: {'b': v['b'], 'q': 0, 'dom': {}, 'app': {}} for m, v in dev.items() if m in radio}
