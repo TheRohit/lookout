@@ -401,6 +401,7 @@ local function flow_bytes(t)
   for ip, b in pairs(ct.dbytes or {}) do L.flowrate[ip] = { down = b.down * 8 / ct.dt, up = b.up * 8 / ct.dt } end
   local day = Days.DAY
   day.ab = day.ab or {}
+  for app, n in pairs(ct.aggregate_appbytes or {}) do day.ab[app] = (day.ab[app] or 0) + n end
   for ip, apps in pairs(ct.appbytes or {}) do
     local mac = LANS.mac(L, ip)
     local dd = mac and not L.privacy[mac] and Days.daydev(mac)

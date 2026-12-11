@@ -39,6 +39,9 @@ end
 local ct = { seen = {}, feed = {}, byip = {}, count = 0, max = 0, using = {}, dbytes = {}, appbytes = {} }
 M.ct = ct
 local prevb, lastscan = nil, nil   -- flow key -> { out, in } at the previous scan
+local resume, baseline = {}, {}
+function M.resume(mac) resume[mac] = true end
+
 function M.erase(keys)
   for _, k in ipairs({ "byip", "using", "dbytes", "appbytes", "dl" }) do
     if ct[k] then for key in pairs(keys) do ct[k][key] = nil end end
@@ -48,6 +51,7 @@ end
 local function ctscan(v6map)
   local byip, seen, use, dls = {}, {}, {}, {}
   local nowb, dbytes, appb, total, acct = {}, {}, {}, 0, false
+  local offsets, aggregate = {}, {}
   local n = F:scan(function(e)
     -- ports as the strings conntrack prints (they key tables below); bytes both directions
     local proto, src, dst = e.proto, e.src, e.dst
@@ -58,7 +62,9 @@ local function ctscan(v6map)
     if dev and not dst:match(LAN4) and not v6map[dst] and not dst:match("^fe80") and not dst:match("^ff0") and dst ~= cfg.lan_ip and not (lanip and lanip(dst)) then
       local mac = LANS.mac(L, dev)
       local private = L.privacy and mac and L.privacy[mac]
+      local resuming = mac and resume[mac]
       local key = proto .. src .. (sport or "") .. dst .. (dport or "")
+      seen[key] = true
       local name = dns.name(dst) or dst
       local app = name ~= dst and A.appof(name) or nil
       -- byte growth since the last scan (flows new since then count from zero)
@@ -74,12 +80,16 @@ local function ctscan(v6map)
             total = total + du + dd
             local db = dbytes[dev]; if not db then db = { up = 0, down = 0 }; dbytes[dev] = db end
             db.up, db.down = db.up + du, db.down + dd
-            if app then local ab = appb[dev]; if not ab then ab = {}; appb[dev] = ab end; ab[app] = (ab[app] or 0) + du + dd end
+            if app then
+              if resuming then aggregate[app] = (aggregate[app] or 0) + du + dd
+              else local ab = appb[dev]; if not ab then ab = {}; appb[dev] = ab end; ab[app] = (ab[app] or 0) + du + dd end
+            end
           end
         end
       end
-      if private then return end
-      seen[key] = true
+      if private or resuming then offsets[key] = bytes; return end
+      local base = baseline[key]
+      if base and bytes >= base then offsets[key], bytes = base, bytes - base end
       local t = byip[dev]; if not t then t = {}; byip[dev] = t end
       t[#t + 1] = { name, proto, tonumber(dport) or 0, bytes, app }
       -- "using now": open connections per app / site. Byte counters can't be used: the
@@ -100,10 +110,12 @@ local function ctscan(v6map)
     end
   end)
   if not n then return end
+  baseline, resume = offsets, {}
   local tnow = now()
   if prevb then COV.flows(total, acct) end
   ct.dt = lastscan and (tnow - lastscan) or nil
   ct.dbytes, ct.appbytes = prevb and dbytes or {}, prevb and appb or {}
+  ct.aggregate_appbytes = aggregate
   if MEASURE then prevb, lastscan = nowb, tnow end
   for _, t in pairs(byip) do
     table.sort(t, function(a, b) return a[4] > b[4] end)

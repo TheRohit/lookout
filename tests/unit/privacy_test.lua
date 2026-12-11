@@ -50,6 +50,33 @@ T.test("privacy: survives restart and keeps a connected station live without rec
   T.eq(Days.DAY.dev[B].b, 100000)
 end)
 
+T.test("privacy: resumed flows exclude paused bytes and do not log existing connections as new", function()
+  local L = start(T.tmpdir())
+  local a = { proto = "tcp", src = IP1, dst = "198.51.100.1", sport = 1000, dport = 443, bytes_out = 100 }
+  local b = { proto = "tcp", src = IP2, dst = "198.51.100.2", sport = 2000, dport = 443, bytes_out = 100 }
+  L.probes.flows = { scan = function(_, visit) visit(a); visit(b); return 2 end, limits = function() return {} end }
+  US.init(L)
+  US.scan({})
+  T.ok(Privacy.set(L, A, true))
+  a.sport, a.bytes_out = 1001, 200
+  US.scan({})
+  T.eq(US.ct.byip[IP1], nil)
+  T.ok(Privacy.set(L, A, false))
+  a.bytes_out = 350
+  US.scan({})
+  T.eq(US.ct.byip[IP1], nil)
+  a.bytes_out, b.bytes_out = 375, 125
+  US.scan({})
+  T.eq(US.ct.byip[IP1][1][4], 25)
+  T.eq(US.ct.byip[IP2][1][4], 125)
+  T.eq(US.ct.dbytes[IP1].up, 25)
+  for _, f in ipairs(US.ct.feed) do T.ok(f[2] ~= IP1) end
+  a.sport, a.bytes_out = 1002, 50
+  US.scan({})
+  T.eq(US.ct.byip[IP1][1][4], 50)
+  T.eq(US.ct.feed[#US.ct.feed][2], IP1)
+end)
+
 T.test("erase: clears saved and live device history, preserves other devices and totals", function()
   local dir = T.tmpdir()
   local L = start(dir)

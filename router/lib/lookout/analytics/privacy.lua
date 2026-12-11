@@ -83,6 +83,7 @@ function M.set(L, mac, enabled)
     return nil, "Could not save privacy mode."
   end
   if enabled then clear_live(mac, set) end
+  if old and not enabled then US.resume(mac) end
   if S.state.snapshot_dir and not S.snapshot(sys.now(), true) then return nil, "Could not save privacy mode to history storage." end
   if not state(L, mac, enabled, false, set) then return nil, "Could not refresh device state." end
   return { ok = true, private = enabled }
