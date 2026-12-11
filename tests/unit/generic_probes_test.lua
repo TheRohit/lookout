@@ -185,6 +185,63 @@ T.test("net_ubus: classify and phys on their own", function()
 end)
 
 ------------------------------------------------------------------ wifi_hostapd
+T.test("wifi_iwinfo: local ubus wins over iw without hostapd and reports associated AP clients", function()
+  local C = require "lookout.caps"
+  replay(G .. "iwinfo-fallback", function()
+    local ctx = { cfg = { wifi = { "phy0-ap0", "phy0-ap1", "phy0-sta0" } } }
+    local p, _, names = C.select(ctx, { domains = { "wifi" } })
+    T.eq(names.wifi, "wifi_iwinfo")
+    local r = p.wifi:radios()
+    T.eq(#r, 1); T.eq(r[1].id, "phy0"); T.eq(r[1].band, "6")
+    T.eq(r[1].width_mhz, 160); T.eq(r[1].standard, "be")
+    T.eq(#r[1].bss, 2); T.eq(r[1].bss[2].ssid, "ExampleNet-guest")
+    local st = p.wifi:stations()
+    local e = st["02:00:5e:30:00:01"]
+    T.eq(e.signal, -58); T.eq(e.noise, -95); T.eq(e.band, "6")
+    T.eq(e.rx_rate, 600500000); T.eq(e.tx_rate, 1201000000)
+    T.eq(e.tx_retries, 40); T.eq(e.connected_s, 3600); T.eq(e.nss, 2)
+    T.eq(st["02:00:5e:30:00:02"], nil)
+    T.eq(p.wifi:station("02:00:5E:30:00:01").ifname, "phy0-ap0")
+    T.eq(p.wifi:kick("invalid"), nil)
+    T.eq(p.wifi:kick("02:00:5e:30:00:01"), true)
+  end)
+  replay("airtel", function()
+    local _, _, names = C.select({ cfg = { wifi = { "wlan0" }, probe_wifi = "wifi_iw" } }, { domains = { "wifi" } })
+    T.eq(names.wifi, "wifi_iw")
+    T.eq(require("lookout.probes.wifi_iwinfo").detect(), 0)
+  end)
+end)
+
+T.test("wifi_iwinfo: a configured AP list restricts detection, radios and stations", function()
+  local IWINFO = require "lookout.probes.wifi_iwinfo"
+  replay(G .. "iwinfo-fallback", function()
+    local ctx = { cfg = { wifi = { "phy0-ap1" } } }
+    local p = IWINFO.new(ctx)
+    local r = p:radios()
+    T.eq(#r, 1); T.eq(#r[1].bss, 1); T.eq(r[1].bss[1].ifname, "phy0-ap1")
+    T.eq(p:stations()["02:00:5e:30:00:01"], nil)
+    T.eq(IWINFO.detect({ cfg = { wifi = { "phy0-sta0" } } }), 0)
+    T.eq(#IWINFO.new({ cfg = {} }):radios()[1].bss, 2, "discover both APs when no list is set")
+  end)
+end)
+
+T.test("wifi_iwinfo: an empty auto-discovered AP list leaves the fallback unrestricted", function()
+  local C = require "lookout.caps"
+  local CFG = require "lookout.config"
+  local IWINFO = require "lookout.probes.wifi_iwinfo"
+  replay(G .. "iwinfo-fallback", function()
+    local ctx = { cfg = { wifi = {} } }
+    T.eq(#IWINFO.new(ctx):radios()[1].bss, 2)
+    T.eq(IWINFO.detect(ctx), 40)
+    local wifi = CFG.detect_wifi()
+    T.same(wifi, {})
+    local p, _, names = C.select({ cfg = { wifi = wifi } }, { domains = { "wifi" } })
+    T.eq(names.wifi, "wifi_iwinfo")
+    T.eq(#p.wifi:radios()[1].bss, 2)
+    T.eq(p.wifi:stations()["02:00:5e:30:00:01"].ifname, "phy0-ap0")
+  end)
+end)
+
 local WH = require "lookout.probes.wifi_hostapd"
 
 T.test("wifi_hostapd: iw station dump (mt76), EHT rates, survey", function()
@@ -787,11 +844,43 @@ T.test("dnsmasq_uci: real 25.12 config with query logging on", function()
     T.same(s, { source = "dnsmasq", running = true, port = 53, log_path = "/tmp/lookout/dns.log", logging = true,
                 covers_all_clients = true, adblock_listed = true })
     T.eq(p:log_path(), "/tmp/lookout/dns.log")
+    local dns = require("lookout.probes.dns_dnsmasq")
+    local probe = dns.new({ cfg = { run_dir = "/tmp/lookout" }, probes = { dns_setup = p } })
+    T.eq(probe:activity(), 106)
+    T.same({ probe:setup(true) }, { nil, "manual", true })
     local plan, why = p:setup(true); T.eq(plan, nil); T.eq(why, "nothing to change")
     plan = p:setup(false)
     T.same(plan.changes, { "uci delete dhcp.@dnsmasq[0].logqueries", "uci delete dhcp.@dnsmasq[0].logfacility",
                            "uci del_list dhcp.@dnsmasq[0].addnhosts='/tmp/lookout/adblock.hosts'", "uci commit dhcp" })
     T.eq(plan.needs_restart, true)
+  end)
+end)
+
+T.test("dnsmasq: activity caches eligibility, but refreshes resolver counters", function()
+  replay(G .. "container-25.12.6", function()
+    local dns = require "lookout.probes.dns_dnsmasq"
+    local clock, reads, total = 1000, 0, 100
+    local time, ubus = sys.time, sys.ubus
+    local instance = { port = 53, logqueries = true, logfile = "/tmp/lookout/dns.log" }
+    local instances = { instance }
+    local probe = dns.new({ cfg = { run_dir = "/tmp/lookout" }, probes = { dns_setup = {
+      instances = function() reads = reads + 1; return instances end,
+    } } })
+    sys.time = function() return clock end
+    sys.ubus = function() return { dns_queries_forwarded = total, dns_local_answered = 0 } end
+    local ok, err = pcall(function()
+      T.eq(probe:activity(), 100)
+      clock, total = 1030, 101
+      T.eq(probe:activity(), 101); T.eq(reads, 1)
+      clock, instances = 1120, { instance, instance }
+      T.eq(probe:activity(), nil); T.eq(reads, 2)
+      clock, instances = 1150, { instance }
+      T.eq(probe:activity(), nil); T.eq(reads, 2)
+      clock = 1240
+      T.eq(probe:activity(), 101); T.eq(reads, 3)
+    end)
+    sys.time, sys.ubus = time, ubus
+    if not ok then error(err, 0) end
   end)
 end)
 

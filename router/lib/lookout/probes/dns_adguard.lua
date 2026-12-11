@@ -34,7 +34,7 @@ function M.detect(ctx)
   return 90, "adguard"
 end
 
-function M.new(ctx) return setmetatable({ cfg = ctx.cfg or {}, last = nil, clients = {} }, P) end
+function M.new(ctx) return setmetatable({ cfg = ctx.cfg or {}, last = nil, clients = {}, activity_interval_s = 120 }, P) end
 
 -- the router's own addresses: lookups from these mean AdGuard sits behind another resolver
 local function own_addr(cfg, ip)
@@ -71,6 +71,11 @@ end
 
 function P:poll() return fetch(self, self.last and M.PAGES or 1) end
 function P:seed() return fetch(self, 1) end
+
+function P:activity()
+  local stats = A.get(self.cfg, "/control/stats")
+  return stats and tonumber(stats.num_dns_queries) or nil
+end
 
 function P:status()
   local st, why = A.status(self.cfg)
