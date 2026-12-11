@@ -2120,6 +2120,10 @@
           "type": "boolean",
           "description": "lookout made it (its network and firewall sections); false: set up outside lookout (a tunnel, or a Tailscale exit node), which lookout only routes devices through and never changes"
         },
+        "enabled": {
+          "type": "boolean",
+          "description": "false when turned off by the owner (kept in settings with its devices, routing paused); absent or true: enabled"
+        },
         "dev": {
           "type": "string",
           "description": "set up outside lookout: the device it uses (tun0, wg0, tailscale0)"
@@ -2135,9 +2139,10 @@
             "down",
             "stalled",
             "missing",
-            "needs_firewall"
+            "needs_firewall",
+            "off"
           ],
-          "description": "up; connecting: never answered (saved without a handshake); down: its interface is missing or not up (a tunnel set up outside lookout: also its operstate; an exit node: also not set in Tailscale, or Tailscale not running: why); stalled: up but no handshake for 3 minutes while it sends (an exit node: offline in its Tailscale network); missing: WireGuard is no longer installed (a firmware upgrade); needs_firewall: the firewall does not let the home network out through it"
+          "description": "up; connecting: never answered (saved without a handshake); down: its interface is missing or not up (a tunnel set up outside lookout: also its operstate; an exit node: also not set in Tailscale, or Tailscale not running: why); stalled: up but no handshake for 3 minutes while it sends (an exit node: offline in its Tailscale network); missing: WireGuard is no longer installed (a firmware upgrade); needs_firewall: the firewall does not let the home network out through it; off: turned off by the owner"
         },
         "since": {
           "$ref": "#/$defs/ts",

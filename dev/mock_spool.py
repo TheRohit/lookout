@@ -116,7 +116,7 @@ def vpn_name(v):   # nodes.check_name, no quote, 32 bytes
 def vpn_dns4(v):
     if not isinstance(v, list) or len(v) > 2 or any(ip4(a)[0] is None for a in v): return None, 'dns4'
     return list(v), None
-def vpn_verb(v): return (v, None) if v in ('check', 'remove', 'firewall', 'reinstall', 'restart') else (None, 'verb')
+def vpn_verb(v): return (v, None) if v in ('check', 'remove', 'firewall', 'reinstall', 'restart', 'enable', 'disable') else (None, 'verb')
 def vpn_consents(v):
     if not isinstance(v, list) or len(v) > 8 or any(c not in ('install', 'net_restart', 'fw_zone', 'fw_forward') for c in v): return None, 'consents'
     return list(v), None

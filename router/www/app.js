@@ -896,7 +896,7 @@ const netL = d => netsOn() && netOf(d) ? `<span class="netl">${esc(netLabel(d.se
    control above the device's actions. model.js vpnDev has the words; op=vpn_device the change. ---------- */
 const vpnOk = () => !D.ap && D.has('vpn') && !!D.vpn;
 const vpnDv = d => vpnOk() ? PM.vpnDev(d, D.vpn.conns) : null;
-const vpnL = d => vpnDv(d) ? '<span class="netl vpnl">VPN</span>' : '';   // (3 letters: never cut; the name gives way)
+const vpnL = d => { const dv = vpnDv(d); return dv && dv.state !== 'off' ? '<span class="netl vpnl">VPN</span>' : ''; };   // (3 letters: never cut; the name gives way)
 const vpnBlk = d => (vpnDv(d) || {}).state === 'blocked';
 const VPN_SHIELD = '<path d="M12 3 5 5.8v5.4c0 4.4 2.9 8.2 7 9.8 4.1-1.6 7-5.4 7-9.8V5.8L12 3Z"/>';
 // what "Same as <connection>" means, under each choice's label (the option itself stays short enough for a phone)
@@ -930,7 +930,8 @@ async function vpnSet(d, via) {
   }
   const c = D.vpn.conns.find(x => x.id === via); if (!c) return;
   const down = (d.vpn && d.vpn.via === via && d.vpn.down) || c.down;
-  const body = [`Everything it does online goes through ${c.name}. ${down === 'direct' ? `If ${c.name} stops, it uses the normal connection until it is back.` : `If ${c.name} stops, it has no internet until it is back or you turn this off.`}`,
+  const body = [c.state === 'off' ? `${c.name} is turned off right now. Once you turn it back on, everything this device does online goes through ${c.name}.`
+    : `Everything it does online goes through ${c.name}. ${down === 'direct' ? `If ${c.name} stops, it uses the normal connection until it is back.` : `If ${c.name} stops, it has no internet until it is back or you turn this off.`}`,
     isRandom(mac) ? 'It uses a private Wi-Fi address. If it changes that address, it leaves the VPN.' : '',
     PM.vpnFwdNote(d),
     !PM.vpnCuts(D.cap('vpn').flush) ? 'What it has open now may stay on the normal connection for a few minutes.' : ''].filter(Boolean).join(' ');

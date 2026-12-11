@@ -126,7 +126,7 @@ function M.conns(st)
       for _, a in ipairs(U.list(o.dns4)) do if ip4(a) and #dns4 < 2 then dns4[#dns4 + 1] = a end end
       out[#out + 1] = { id = s.name, slot = slot, name = (type(o.name) == "string" and o.name ~= "") and o.name or ("VPN " .. slot),
                         owner = o.owner == "outside" and "outside" or "lookout", iface = iface, dev = dev,
-                        kind = kind, down = o.down == "direct" and "direct" or "block",
+                        kind = kind, enabled = o.enabled ~= "0", down = o.down == "direct" and "direct" or "block",
                         dns = o.dns == "1" and #dns4 > 0, dns4 = dns4, server = type(o.server) == "string" and o.server or nil,
                         exit = kind == "exit" and ip4(o.exit) or nil }
     end
@@ -165,7 +165,7 @@ function M.spec(conns, devices, health, lans)
   local per = {}
   for mac, d in pairs(devices) do
     local c = by[d.via]
-    if c then
+    if c and c.enabled ~= false then
       local down, dns = M.choice(d, c)
       local up = (health[c.id] or {}).state == "up"
       local p = per[c.id] or { slot = c.slot, dev = c.dev, macs = {}, dns = {}, dns4 = c.dns4[1] }
@@ -193,7 +193,7 @@ function M.hold(conns, devices, lans)
   local per = {}
   for mac, d in pairs(devices or {}) do
     local c = by[d.via]
-    if c and M.choice(d, c) == "block" then
+    if c and c.enabled ~= false and M.choice(d, c) == "block" then
       local p = per[c.id] or { slot = c.slot, dev = c.dev, macs = {} }
       per[c.id] = p
       p.macs[#p.macs + 1] = mac
@@ -398,6 +398,7 @@ end
 -- that is down: why ("ts_off": Tailscale isn't running, or tailscale0 is gone; "other_exit":
 -- Tailscale uses another exit node; "not_set": none)
 function M.state_of(h, conn, now, prev)
+  if conn.enabled == false then return "off", false end
   if conn.kind == "exit" then
     -- (a stopped Tailscale may still name the exit node it remembers)
     if not (h.present and h.up) or h.backend ~= "Running" then return "down", nil, "ts_off" end
@@ -536,20 +537,24 @@ function M.new(o)
       if A.exit and not M.has_exit(sys.run("ip rule show 2>/dev/null"), sys.run("ip -6 rule show 2>/dev/null")) then A.exit = nil end
     end
     for _, c in ipairs(V.conns) do
-      local idx, up = present(c.dev, c.kind)
-      local h = { present = idx ~= nil, up = up, wg_bin = wgbin, fw = M.fw_ready(fwsecs, c), ifindex = idx }
-      if c.kind == "exit" then h.exit, h.backend = ts and ts.exit or nil, ts and ts.backend or nil end
-      -- (an exit node's device carries all the router's Tailscale traffic too: no bytes for it)
-      if idx and c.kind == "tunnel" then h.stats = stats(c.dev) end
-      if idx and up and c.kind == "wireguard" and wgbin then
-        local dq = "'" .. c.dev .. "'"
-        local out = sys.run("wg show " .. dq .. " latest-handshakes 2>/dev/null; echo '--'; wg show " .. dq .. " transfer 2>/dev/null")
-        local a, b = out:match("^(.-)%-%-\n?(.*)$")
-        h.wg = M.parse_wg(a or "", b or "")
-      end
       local was = V.health[c.id] or {}
-      local s, stale, why = M.state_of(h, c, now, was.wg and { stale = was.stale, rx = was.wg.rx } or nil)
-      V.health[c.id] = { state = s, since = (was.state == s and was.since) or now, ifindex = idx, up = up, wg = h.wg, stale = stale, stats = h.stats, why = why }
+      if c.enabled == false then
+        V.health[c.id] = { state = "off", since = (was.state == "off" and was.since) or now }
+      else
+        local idx, up = present(c.dev, c.kind)
+        local h = { present = idx ~= nil, up = up, wg_bin = wgbin, fw = M.fw_ready(fwsecs, c), ifindex = idx }
+        if c.kind == "exit" then h.exit, h.backend = ts and ts.exit or nil, ts and ts.backend or nil end
+        -- (an exit node's device carries all the router's Tailscale traffic too: no bytes for it)
+        if idx and c.kind == "tunnel" then h.stats = stats(c.dev) end
+        if idx and up and c.kind == "wireguard" and wgbin then
+          local dq = "'" .. c.dev .. "'"
+          local out = sys.run("wg show " .. dq .. " latest-handshakes 2>/dev/null; echo '--'; wg show " .. dq .. " transfer 2>/dev/null")
+          local a, b = out:match("^(.-)%-%-\n?(.*)$")
+          h.wg = M.parse_wg(a or "", b or "")
+        end
+        local s, stale, why = M.state_of(h, c, now, was.wg and { stale = was.stale, rx = was.wg.rx } or nil)
+        V.health[c.id] = { state = s, since = (was.state == s and was.since) or now, ifindex = idx, up = up, wg = h.wg, stale = stale, stats = h.stats, why = why }
+      end
     end
   end
 
@@ -681,7 +686,7 @@ function M.new(o)
     if not due then
       local u = in_use()
       for _, c in ipairs(V.conns) do
-        if u[c.id] then
+        if u[c.id] and c.enabled ~= false then
           local idx, up = present(c.dev, c.kind)
           local h = V.health[c.id] or {}
           if idx ~= h.ifindex or up ~= (h.up == true) then due = true end
@@ -697,7 +702,8 @@ function M.new(o)
     for _, d in pairs(V.devs) do u[d.via] = (u[d.via] or 0) + 1 end
     for _, c in ipairs(V.conns) do
       local h = V.health[c.id] or {}
-      local e = { id = c.id, name = c.name, kind = c.kind, owned = c.owner == "lookout", state = h.state or "connecting",
+      local e = { id = c.id, name = c.name, kind = c.kind, owned = c.owner == "lookout", enabled = c.enabled ~= false,
+                  state = h.state or (c.enabled == false and "off" or "connecting"),
                   since = h.since and math.floor(h.since) or nil, down = c.down, dns = c.dns, dns4 = c.dns4, server = c.server,
                   devices = u[c.id] or 0 }
       if h.wg then
@@ -724,7 +730,7 @@ function M.new(o)
     local down = M.choice(d, c)
     local st = (V.health[c.id] or {}).state
     -- (the firewall refused the VPN part: not through it, whatever the connection's health)
-    local now_ = (st == "up" and not V.failed) and "on" or (down == "block" and "blocked" or "direct")
+    local now_ = c.enabled == false and "direct" or ((st == "up" and not V.failed) and "on" or (down == "block" and "blocked" or "direct"))
     return { via = d.via, down = d.down, dns = d.dns, state = now_ }
   end
 

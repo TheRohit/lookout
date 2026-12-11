@@ -92,7 +92,7 @@ function K.vpn_dns4(v)
   end
   return out
 end
-M.VERBS = { check = true, remove = true, firewall = true, reinstall = true, restart = true }
+M.VERBS = { check = true, remove = true, firewall = true, reinstall = true, restart = true, enable = true, disable = true }
 function K.vpn_verb(v)
   if type(v) == "string" and M.VERBS[v] then return v end
   return nil, "verb"
@@ -338,7 +338,7 @@ function M.new(ctx)
     local why = refuse(); if why then return nil, why end
     if a.verb ~= "check" and require("lookout.remote.common").platform(env()).firmware == "vendor" then return nil, "vendor_firmware" end
     local c
-    if a.verb == "remove" or a.verb == "firewall" or a.verb == "restart" then
+    if a.verb == "remove" or a.verb == "firewall" or a.verb == "restart" or a.verb == "enable" or a.verb == "disable" then
       if not a.id then return nil, "id" end
       c = conn(load(), a.id)
       if not c then return nil, "vpn_gone" end

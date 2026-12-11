@@ -841,6 +841,9 @@ for (const f of readdirSync(new URL("../router/www/", import.meta.url)).filter(f
       { id: "c1", name: "Lisbon", kind: "exit", owned: false, why: "ts_off", state: "down", down: "block", dns: false, dns4: [], devices: 0 },
       { id: "c2", name: "Odd", kind: "exit", owned: false, why: "<b>", state: "down", down: "block", dns: false, dns4: [], devices: 0 }] } }).vpn.conns.map(c => c.why), ["ts_off", ""]);
   check("vpn state: set up outside lookout, never answered: only remove", M.vpnState({ state: "connecting", owned: false, kind: "wireguard" }, now).acts, ["remove"]);
+  check("vpn state: turned off", [M.vpnState({ state: "off", enabled: false, devices: 2 }, now), M.vpnState({ state: "off", enabled: false, devices: 0 }, now)],
+    [{ k: "off", badge: { t: "Off", k: "off" }, line: "Turned off. 2 devices are using the normal connection.", acts: [] },
+     { k: "off", badge: { t: "Off", k: "off" }, line: "Turned off.", acts: [] }]);
   check("vpn model: kinds and the device of one set up outside lookout", M.load({ schema: 2, caps: { vpn: { ok: true } }, vpn: { max: 4, conns: [
       { id: "c1", name: "Office", kind: "tunnel", owned: false, dev: "tun0", state: "up", down: "block", dns: false, dns4: [], devices: 0 },
       { id: "c2", name: "Lisbon", kind: "exit", owned: false, dev: "tailscale0", server: "lisbon-pi", state: "up", down: "direct", dns: false, dns4: [], devices: 0 },
@@ -863,6 +866,9 @@ for (const f of readdirSync(new URL("../router/www/", import.meta.url)).filter(f
   check("vpn device: VPN down, no internet", [dv(D.devices[1]).tag, dv(D.devices[1]).row, dv(D.devices[1]).hop], [{ t: "VPN down · no internet", cls: "red" }, "No internet", null]);
   check("vpn device: VPN down, normal connection", [dv(D.offline[0]).tag, dv(D.offline[0]).line], [{ t: "VPN down · normal connection", cls: "" }, "Work isn't working, so this device uses the normal connection until it is back."]);
   check("vpn device: none, or a connection that is gone", [dv(D.devices[2]), M.vpnDev(D.devices[0], [])], [null, null]);
+  check("vpn device: connection turned off", M.vpnDev({ vpn: { via: "c1", state: "direct" } }, [{ id: "c1", name: "OCI box", state: "off", enabled: false }]),
+    { conn: { id: "c1", name: "OCI box", state: "off", enabled: false }, name: "OCI box", state: "off", row: "Off", tag: { t: "OCI box is off", cls: "" }, hop: null,
+      line: "OCI box is turned off, so this device uses the normal connection until you turn it back on." });
   // devices[].fwd: the port forwards that stop working on the VPN (the device page, its confirm, the picker's rows)
   const fw = l => M.load({ schema: 2, devices: [{ mac: "02:00:5e:10:00:09", fwd: l }] }).devices[0];
   check("vpn forwards: the model keeps good entries only", fw([{ proto: "tcp", port: 32400, name: " Plex " }, { proto: "icmp", port: 1 }, { proto: "udp", port: 8000, last: 7000 }, { proto: "both", port: 70000, last: 70010, upnp: 1 }, "x"]).fwd,
