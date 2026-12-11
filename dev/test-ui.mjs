@@ -72,6 +72,23 @@ async function failure(p) { try { await p; return null; } catch (f) { return { k
   K.downloadCSV("events.csv", ["time", "text"], [[1, 'A "quote", and\na line break']]);
   check("logs: shared CSV download still quotes event text", await blob.text(), 'time,text\n"1","A ""quote"", and\na line break"');
 }
+
+{
+  const M = page(["model.js"]).LOOKOUT_MODEL;
+  const D = M.load(json("tests/golden/airtel-v2/loop/run/state.json"));
+  const [a, b] = D.devices;
+  a._c = { label: "Zebra", kind: "Computer" };
+  b._c = { label: "Apple", kind: "Phone" };
+  a.last_seen = 100; b.last_seen = 50;
+  const devices = [a, b];
+  check("devices: searches on the Airtel capture are case insensitive", M.filterDevices(devices, "  ZeBRa ", "name").map(d => d.mac), [a.mac]);
+  check("devices: name and last seen sort independently", ["name", "seen"].map(sort => M.filterDevices(devices, "", sort).map(d => d.mac)), [[b.mac, a.mac], [a.mac, b.mac]]);
+  check("devices: unmatched search", M.filterDevices(devices, "no-match", "name"), []);
+  check("devices: CSV exports inventory and traffic, not app and site history", M.deviceCSVRow(a),
+    ["Zebra", a.ip, a.mac, "online", a.link, a.band, a.down_bps, a.up_bps, 100]);
+  a._c.label = "=2+2";
+  check("devices: names are literal in spreadsheets", M.deviceCSVRow(a)[0], "'=2+2");
+}
 function callPage(routes) {
   const R = router(routes), P = page(["call.js"], { fetch: R.fetch });
   Object.assign(P.LOOKOUT_CALL.config, { QUEUED_EVERY: 0, RETRY_EVERY: 0, REMOTE_EVERY: 0, SETUP_EVERY: 0 });

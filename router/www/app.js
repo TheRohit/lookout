@@ -757,12 +757,18 @@ function drawDash() { drawHero(); drawChartHead(); drawChart(); drawWho(); drawW
 
 /* ---------- clients ---------- */
 function visible() {
-  const q = S.q.toLowerCase();
   const nf = netsOn();
   const af = apsOn();
-  return [...D.devices, ...D.offline].filter(d => (d.offline ? S.status.off : S.status.on && S.bands[connOf(d)] !== false) && S.types[d._c.kind] !== false && (!nf || netPass(d)) && (!af || apPass(d)) &&
-    (!q || [d._c.label, d.ip, d.mac, d._c.kind, d.host, d.port, ...d.apps.map(x => x[0]), ...(d.domains || []).map(x => x[0])].join(' ').toLowerCase().includes(q)))
-    .sort((a, b) => (a.offline - b.offline) || (pos(a) - pos(b)) || byTraffic(a, b));
+  const devices = [...D.devices, ...D.offline].filter(d => (d.offline ? S.status.off : S.status.on && S.bands[connOf(d)] !== false)
+    && S.types[d._c.kind] !== false && (!nf || netPass(d)) && (!af || apPass(d)));
+  return PM.filterDevices(devices, S.q, $('cSort').value, (a, b) => (pos(a) - pos(b)) || byTraffic(a, b));
+}
+function deviceDownload() {
+  const v = D && visible();
+  if (!v?.length) return;
+  downloadCSV(`lookout-devices-${dkey(new Date())}.csv`,
+    ['name', 'ipv4', 'mac', 'status', 'connection', 'wifi_band_ghz', 'download_bps', 'upload_bps', 'last_seen_unix'],
+    v.map(PM.deviceCSVRow));
 }
 const pos = d => { const i = ord.indexOf(d.mac); return i < 0 ? 1e9 : i; };
 // the access point filter: shown once an access point shares its devices; 'self' is this box's own Wi-Fi. Only Wi-Fi
@@ -773,7 +779,6 @@ const apPass = d => { const k = apKey(d); return !k || S.aps[k] !== false; };
 const apL = d => apsOn() && d.node && !d.offline ? `<span class="netl">${esc(apName(d))}</span>` : '';
 function drawFilters() {
   const devs = D.devices;
-  document.getElementById('q').placeholder = apOff('dns') ? 'Search name, IP, MAC' : 'Search name, IP, MAC, app';
   $('fOn').textContent = devs.length; $('fOff').textContent = D.offline.length;
   // connection: the Wi-Fi bands this router has, then wired and unknown when any device is
   const cn = {}; devs.forEach(d => { const k = connOf(d); cn[k] = (cn[k] || 0) + 1; });
@@ -808,10 +813,17 @@ function drawList() {
   const held = overList || Date.now() - usedAt < 4000 || $('clist').contains(document.activeElement);
   if (!held || !ord.length) ord = [...D.devices].sort(byTraffic).map(d => d.mac);
   const v = visible();
+  const net = v.length ? '' : netEmpty();
   $('clist').innerHTML = v.map(d => `<li data-dev="${esc(d.mac)}" tabindex="0" class="${d.mac === S.sel ? 'sel' : ''} ${d.offline ? 'offl' : ''} ${d.me ? 'me' : ''}" role="option" aria-selected="${d.mac === S.sel}">
     <span class="st ${d.offline ? 'off' : d.blocked || vpnBlk(d) ? 'blk' : ''}"></span><span class="ic">${devIcon(d, 16)}</span><b>${esc(d._c.label)}</b>${d.me ? '<span class="you">You</span>' : ''}${netL(d)}${apL(d)}${vpnL(d)}<em>${d.blocked ? 'Blocked' : vpnBlk(d) && !d.offline ? 'No internet' : d.offline ? (d.last_seen ? ago(d.last_seen) : 'Offline') : d.down_bps == null ? (away(d) ? (onMain(d) ? 'Main router' : '—') : d.link === 'wired' ? 'Wired' : '—') : mbps(d._s ?? d._t) + ' Mbps'}</em><svg class="chev" viewBox="0 0 24 24" aria-hidden="true"><path d="m9 6 6 6-6 6"/></svg></li>`).join('')
-    || netEmpty()
-    || `<li class="empty-li">${S.q ? `Nothing matches “${esc(S.q)}”.` : D.devices.length + D.offline.length ? 'No devices match these filters.' : 'No devices yet.'}</li>`;
+    || net;
+  const any = D.devices.length + D.offline.length, empty = $('cEmpty');
+  $('clist').hidden = !v.length && !net;
+  empty.hidden = !!v.length || !!net;
+  const msg = any ? '<b role="status">No matching devices</b><span>Try a different search or clear the filters.</span><button class="btn" id="cClear">Clear filters</button>'
+    : '<b role="status">No devices yet</b><span>Devices appear here when they connect to your network.</span>';
+  if (!empty.hidden && empty.innerHTML !== msg) empty.innerHTML = msg;
+  $('cMore').disabled = !v.length;
   $('v-clients').classList.toggle('nodev', !(D.devices.length + D.offline.length));
   $('clistCount').textContent = `${v.length} shown`;
 }
@@ -1894,7 +1906,14 @@ document.addEventListener('click', e => {
     S.md = false; drawFilters(); $('main').scrollTop = listTop; record(false); return (document.querySelector('#clist li.sel') || $('q')).focus({ preventScroll: true }); }
   if (t.closest('#fToggle')) { S.fopen = true; drawFilters(); return $('fDone').focus(); }
   if (t.closest('#fDone')) { S.fopen = false; drawFilters(); return $('fToggle').focus(); }
-  if (t.closest('#fReset')) { S.status = { on: true, off: false }; S.bands = {}; S.types = {}; S.nets = {}; S.aps = {}; drawFilters.h = drawFilters.c = drawFilters.n = drawFilters.a = ''; drawFilters(); return drawList(); }
+  if (t.closest('#fReset, #cClear')) {
+    const clear = t.closest('#cClear');
+    if (clear) S.q = $('q').value = '';
+    S.status = { on: true, off: false }; S.bands = {}; S.types = {}; S.nets = {}; S.aps = {};
+    drawFilters.h = drawFilters.c = drawFilters.n = drawFilters.a = ''; drawFilters(); drawList();
+    if (clear) $('q').focus();
+    return;
+  }
   if (t.closest('[data-netall]')) { S.nets = {}; drawFilters.n = ''; drawFilters(); drawList(); return $('q').focus(); }
   const al = t.closest('[data-allow]'); if (al) return allowDomain(al.dataset.allow, true);
   const un = t.closest('[data-unallow]'); if (un) return allowDomain(un.dataset.unallow, false);
@@ -1933,7 +1952,8 @@ document.addEventListener('change', e => {
   else return;
   drawFilters(); drawList();
 });
-$('q').addEventListener('input', e => { S.q = e.target.value.trim(); drawList(); });
+$('q').addEventListener('input', e => { S.q = e.target.value.trim(); if (D) drawList(); });
+$('cSort').addEventListener('change', () => { if (D) drawList(); });
 $('flowQ').addEventListener('input', drawFlows);
 $('flowProto').addEventListener('change', drawFlows);
 $('log').addEventListener('click', e => { if (e.target.id === 'flowClear') { $('flowQ').value = $('flowProto').value = ''; drawFlows(); $('flowQ').focus(); } });
@@ -1996,6 +2016,7 @@ const vpnKit = { go, refresh: () => poll(), failed, gl, bytes, isRandom, clampTi
 window.LK = { ask, appTile, svgI, devIcon, D: () => D, ap: apKit, vpn: vpnKit, box: () => D ? BOX() : 'router', Box: () => D ? Box() : 'Router', boxed, isp: () => D && D.isp, homeCC: () => D && D.wan && D.wan.home_cc, logsFilter: null, chanBand: null,
   menus: { nodes: nodeMenu, day: () => D.days.slice().reverse().map(d => ({ t: dayName(d), on: d === dayPick, go: () => setDay(d) })),
     daymore: () => [{ t: 'Download usage totals (CSV)', go: dayDownload }],
+    clientsmore: () => [{ t: 'Download shown devices (CSV)', go: deviceDownload }],
     evmore: () => [{ t: LG.f === 'all' && !LG.q.trim() ? 'Download events (CSV)' : `Download these ${evShown().length} (CSV)`, go: evDownload },
       { t: 'Copy as text', go: () => copyText(evShown().map(evText).join('\n'), `${plural(evShown().length, 'event')} copied`) }],
     hrange: () => Object.keys(HR).map(k => ({ t: HR[k][2], on: S.range === k, go: () => { S.range = k; S.hi = null; saveUI(); drawChartHead(); drawChart(); } })) } };
