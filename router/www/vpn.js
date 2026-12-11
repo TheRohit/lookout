@@ -189,7 +189,7 @@ function pageHTML() {
   const v = d.vpn, cs = v.conns, j = shown(), jNew = j && isNew(j) && !cs.some(onConn) ? newCard(j) : '';
   if (!cs.length && !jNew) return notices(v) + empty();
   const full = cs.length >= v.max;
-  return `<div class="vhd"><h1>VPN</h1><span class="note">${cs.length} of ${v.max} connections</span><div class="r"><button class="btn2" type="button" data-vact="add"${full ? ` aria-disabled="true" data-tip="${esc(OWN.vpn_full)}"` : ''}>Add connection</button></div></div>
+  return `<div class="vhd"><h2>VPN</h2><span class="note">${cs.length} of ${v.max} connections</span><div class="r"><button class="btn2" type="button" data-vact="add"${full ? ` aria-disabled="true" data-tip="${esc(OWN.vpn_full)}"` : ''}>Add connection</button></div></div>
     ${notices(v)}${(said => cs.map(c => card(c, said)).join(''))({})}${jNew}`;
 }
 /* The page is drawn on every refresh (2 s). The new HTML is laid over the old (as the Access points page does), so the ⋯

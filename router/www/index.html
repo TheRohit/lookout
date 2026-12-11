@@ -246,7 +246,7 @@ td.r,th.r{text-align:right}
 /* ---------- other views ---------- */
 #v-topo,#v-flows{grid-template-columns:minmax(0,1fr); align-content:start}
 .vh{display:flex; flex-wrap:wrap; align-items:baseline; gap:4px 10px; min-height:26px}
-.vh h1{font-size:16px; font-weight:500; margin:0}
+.vh h2{font-size:16px; font-weight:500; margin:0}
 .vh .leg{display:flex; flex-wrap:wrap; gap:6px; margin-left:auto; align-self:center}
 @media (max-width:600px){ .vh .leg{gap:8px; margin:8px 0 4px} }   /* phone: the legend wraps under the title with room to breathe */
 #topoBox{padding:16px; overflow:hidden}
@@ -285,7 +285,7 @@ dialog::backdrop{background:var(--shade)}
 :root[data-theme="dark"] :is(#v-clients,#v-topo,#v-flows){--card:#18191C; --soft:#212327; --line:rgba(255,255,255,.08); --line-2:rgba(255,255,255,.18); --lift:0 0 0 1px var(--line), inset 0 1px 0 rgba(255,255,255,.03); background:#0E0F11}
 :is(#v-clients,#v-topo,#v-flows) .card{border:0; border-radius:20px; box-shadow:var(--lift)}
 :is(#v-topo,#v-flows){padding:16px; gap:16px}
-:is(#v-topo,#v-flows) .vh h1{font-weight:600}
+:is(#v-topo,#v-flows) .vh h2{font-weight:600}
 @media (min-width:761px){ :is(#v-topo,#v-flows){padding:16px 24px 40px} #v-clients .detail{padding:16px 24px 40px; gap:16px} }
 :is(#v-clients,#v-topo,#v-flows) :is(.btn,.tag,.chipx,.search){border-radius:999px}
 #v-clients .btn:not(.pri):not(.dngf){border-color:transparent; background:var(--soft)}
@@ -683,7 +683,7 @@ dialog::backdrop{background:var(--shade)}
 
       <!-- TOPOLOGY -->
       <section class="view" id="v-topo" aria-label="Topology">
-        <div class="vh"><h1>Topology</h1><span class="dim">Moving dots show live traffic</span>
+        <div class="vh"><h2>Topology</h2><span class="dim">Moving dots show live traffic</span>
           <span class="leg"><span class="chipx"><i class="sw-d"></i>5 GHz</span><span class="chipx"><i class="sw-c"></i>2.4 GHz</span><span class="chipx" id="legW" hidden><i class="sw-w"></i>Wired</span><span class="chipx"><i class="sw-y"></i>Heavy</span></span></div>
         <div class="card" id="topoBox"><svg class="topo" id="topo" role="group" aria-label="Network map"><g id="topoL"></g><g id="topoN"></g></svg></div>
       </section>
@@ -708,13 +708,12 @@ dialog::backdrop{background:var(--shade)}
 
       <!-- FLOWS -->
       <section class="view" id="v-flows" aria-label="Live connections">
-        <div class="vh"><h1>Live connections</h1><span class="dim">New internet connections, newest first</span></div>
+        <div class="vh"><h2>Live connections</h2><span class="dim">New internet connections, newest first</span></div>
         <div class="card tblwrap" tabindex="0" role="region" aria-label="Connections table"><table class="log t-wide"><thead><tr><th>Time</th><th>Device</th><th>Destination</th><th>Type</th><th class="r">Port</th><th class="r" id="flowData">Data</th></tr></thead><tbody id="log"></tbody></table></div>
       </section>
 
       <!-- LOGS -->
       <section class="view nv" id="v-logs" aria-label="Logs"><div class="fw lg2" id="lg2" data-pane="day">
-        <h1 class="sr">Logs</h1>
         <div class="ptabs" role="tablist" aria-label="Logs">
           <button role="tab" data-pane="day" class="on" aria-selected="true">Daily usage</button>
           <button role="tab" data-pane="ev" aria-selected="false">Events<span id="tabN" style="display:contents"></span></button>
