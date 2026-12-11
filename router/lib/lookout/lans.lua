@@ -27,6 +27,25 @@
 --                               by: the IPv4 address, else the MAC of a device seen only over IPv6
 --   mac(L, key) -> mac | nil    the other way round
 local M = { MAX_NETS = 16, PER_NET = 512, V6ONLY = 256 }
+local full6 = require("lookout.util").full6
+
+function M.v6names(L)
+  local out = {}
+  if next(L.v6map) == nil then return out end
+  local byname = {}
+  for ip, name in pairs(L.ip2name) do
+    if byname[name] == nil then byname[name] = ip else byname[name] = false end
+  end
+  for v6, name in pairs(L.v6map) do
+    local ip = byname[name]
+    if ip == false then
+      -- Preserve the legacy choice for duplicate hostnames.
+      for addr, n in pairs(L.ip2name) do if n == name then ip = addr end end
+    end
+    if ip then out[full6(v6)] = ip end
+  end
+  return out
+end
 
 local function n4(ip)
   if type(ip) ~= "string" then return nil end

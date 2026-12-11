@@ -611,8 +611,7 @@ local function step()
     u.mac = u.gateway and ip2mac[u.gateway] or u.mac
     if not cfg.uplink_port then u.port = (u.mac and L.ports and L.ports[u.mac]) or u.port end
   end
-  local v6dev = {}
-  for v6, n in pairs(L.v6map) do for ip, n4 in pairs(L.ip2name) do if n4 == n then v6dev[full6(v6)] = ip end end end
+  local v6dev = LANS.v6names(L)
 
   local nd = NP:counters() or {}
   local st = WIFI:stations() or {}

@@ -11,6 +11,17 @@ local json = require "luci.jsonc"
 
 local function q(s) return "'" .. tostring(s):gsub("'", "'\\''") .. "'" end
 
+T.test("lans: join IPv6 leases by hostname without changing duplicate-name choice", function()
+  local ip2name = { ["192.0.2.1"] = "both", ["192.0.2.2"] = "one", ["192.0.2.3"] = "both" }
+  local last
+  for ip, name in pairs(ip2name) do if name == "both" then last = ip end end
+  T.same(LANS.v6names({ ip2name = ip2name, v6map = {
+    ["2001:db8::1"] = "both", ["2001:db8::2"] = "one", ["2001:db8::3"] = "missing",
+  } }), { ["2001:0db8:0000:0000:0000:0000:0000:0001"] = last,
+          ["2001:0db8:0000:0000:0000:0000:0000:0002"] = "192.0.2.2" })
+  T.same(LANS.v6names({ ip2name = ip2name, v6map = {} }), {})
+end)
+
 ------------------------------------------------------------------ lans.lua
 local SEGS = {
   { id = "guest", ifname = "br-guest", role = "guest", ip4 = "192.168.5.1", mask4 = 24 },
