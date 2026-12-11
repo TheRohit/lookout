@@ -287,6 +287,11 @@
 /* the device page: marking it as an access point is a quiet line under the actions, not another button */
 [data-redesign] #detail .apmk{margin:-8px 0 0; padding:0 20px 8px; color:var(--t3); font-size:var(--fs-cap, 12px); line-height:18px}
 [data-redesign] #detail .apmk .linkbtn{color:var(--blue); font-size:inherit; line-height:inherit; padding:0; min-height:32px; height:auto; display:inline-flex; align-items:center; vertical-align:middle}
+[data-redesign] #detail .devprivacy{display:grid; gap:12px}
+[data-redesign] #detail .devprivacy-row{display:flex; align-items:center; justify-content:space-between; gap:16px}
+[data-redesign] #detail .devprivacy-row + .devprivacy-row{border-top:1px solid var(--line); padding-top:12px}
+[data-redesign] #detail .devprivacy p{margin:4px 0 0; color:var(--t2); font-size:var(--fs-cap,12px); line-height:1.4}
+[data-redesign] #detail .devprivacy :is(.btn,.sw){flex:none}
 @media (max-width:760px){ [data-redesign] #detail .apmk .linkbtn{min-height:36px} }
 [data-redesign] #cardAp li.down .apn b,[data-redesign] #cardAp li.down .sq{color:var(--t3)}
 [data-redesign] #topo .node.apdown .nt,[data-redesign] #topo .node.apdown .ns{fill:var(--t3)}

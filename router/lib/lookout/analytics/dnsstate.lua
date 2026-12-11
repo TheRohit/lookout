@@ -25,6 +25,12 @@ local dns = { off = 0, byip = {}, apps = {}, ip2dom = {}, old = {}, ndom = 0, la
               -- apps that keep connections open in the background; they never count as time in apps
               sys = A.SYSTEM }
 M.dns = dns
+function M.erase(keys)
+  for key in pairs(keys) do dns.byip[key], dns.recent[key], dns.recentfg[key] = nil, nil, nil end
+  for dom, key in pairs(dns.lastq) do
+    if keys[key] then dns.lastq[dom] = nil; dns.nlq = dns.nlq - 1 end
+  end
+end
 -- one dnsmasq answer line. An alias is logged as "reply www.x.com is <CNAME>" and the
 -- addresses that follow belong to the name the device asked for, not to the CDN name at
 -- the end of the chain (d123.cloudfront.net, x.l.google.com). Never let a system or
@@ -66,17 +72,21 @@ local function dnsread()
       if k6 and ip and ip:find(":", 1, true) then ip = k6[full6(ip)] or ip end
       if e.qtype == "A" and ip and dom ~= "localhost" then
         P.today.dns = P.today.dns + 1
-        if not dns.lastq[dom] then dns.nlq = dns.nlq + 1 end; dns.lastq[dom] = ip  -- who asked, for ad block counts
-        local t = dns.byip[ip]; if not t then t = {}; dns.byip[ip] = t end
+        local key = L.v6nb and L.v6nb[e.client]
+        local mac = LANS.mac(L, ip) or LANS.mac(L, key) or (key and L.privacy and L.privacy[key] and key)
+        local private = L.privacy and mac and L.privacy[mac]
+        if dns.lastq[dom] == nil then dns.nlq = dns.nlq + 1 end
+        dns.lastq[dom] = not private and ip  -- who asked, for ad block counts
+        local t = not private and dns.byip[ip]
+        if not t then t = {}; if not private then dns.byip[ip] = t end end
         t[dom] = (t[dom] or 0) + 1
         local app = A.appof(dom)
-        if app then  -- for "using now"
+        if app and not private then  -- for "using now"
           local r = dns.recent[ip] or {}; dns.recent[ip] = r; r[app] = now()
           if not A.background(dom) then local rf = dns.recentfg[ip] or {}; dns.recentfg[ip] = rf; rf[app] = now() end
         end
-        local mac = LANS.mac(L, ip)
-        Q.uprow("dns", math.floor(now()), mac, mac == ip and e.client or ip, dom, app)
-        if mac then
+        if not private then Q.uprow("dns", math.floor(now()), mac, mac == ip and e.client or ip, dom, app) end
+        if mac and not private then
           local dd = Days.daydev(mac); dd.q = dd.q + 1
           if perdom then   -- per-device site lists (cfg.per_device_domains)
             if dd.dom[dom] then dd.dom[dom] = dd.dom[dom] + 1
@@ -97,7 +107,7 @@ local function dnsread()
       local bk = Days.DAY.blk or {}; Days.DAY.blk = bk
       if bk[bd] then bk[bd] = bk[bd] + 1 elseif (Days.DAY.nblk or 0) < 300 then bk[bd] = 1; Days.DAY.nblk = (Days.DAY.nblk or 0) + 1 end
       local mac = LANS.mac(L, dns.lastq[bd] or "")
-      if mac then local dd = Days.daydev(mac); dd.blk = (dd.blk or 0) + 1 end
+      if mac and not (L.privacy and L.privacy[mac]) then local dd = Days.daydev(mac); dd.blk = (dd.blk or 0) + 1 end
     elseif kind == "answer" or kind == "cname" or kind == "failed" then
       if e.cached then P.today.cached = P.today.cached + 1 end
       if kind == "failed" then P.today.fail = P.today.fail + 1 else dns.put(e.name, e.value) end

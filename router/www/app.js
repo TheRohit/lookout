@@ -1077,23 +1077,28 @@ function drawDetail(force) {
       ${D.ap && !D.bridge ? hop(svgI('gw'), 'Main router', esc(U.gateway_ip4 || '')) : hop(ispGlyph(20), esc(ispName()), esc(D.wan.ip4 || ''))}
       ${!d.offline && vpnDv(d) && vpnDv(d).hop ? `<div class="wire"></div>${hop(`<svg class="li" viewBox="0 0 24 24" width="20" height="20">${VPN_SHIELD}</svg>`, esc(vpnDv(d).hop.name), esc(vpnDv(d).hop.server))}` : ''}`}
     </div>
-    ${usingNow(d)}
-    ${bare && act.length < 2 ? '' : `<div class="card">
+    ${d.private ? '' : usingNow(d)}
+    ${d.private || (bare && act.length < 2) ? '' : `<div class="card">
       <div class="hhead"><b>Last 24 hours</b>${sl ? sl.legend : ''}<span class="chipx"><i class="sw-d"></i>Activity</span><span class="grow"></span><span class="dim small">${when}</span></div>
       <div class="health">${health}</div>${act.length > 1 || sl ? '<div class="hax" aria-hidden="true"><span>24 h ago</span><span>12 h ago</span><span>Now</span></div>' : ''}
       <div class="appsrow"${apOff('dns') ? ' hidden' : ''}>${d.apps.slice(0, 8).map(([n, c]) => `<span title="${esc(n)}: ${esc(c)} lookups">${appTile(n, 10, 'mini')}${esc(n)} <em>${esc(c)}</em></span>`).join('') || `<span class="dim">${!D.has('dns') ? esc(D.why('dns')) : D.dns.logging ? 'No app traffic recently.' : 'App breakdown turns on with DNS logging.'}</span>`}</div>
     </div>`}
     ${d.roams.length ? roamCard(d) : ''}
     <div class="card">
-      ${tabs.length > 1 ? `<div class="tabsx" role="tablist">${tabs.map(([k, l]) => `<button role="tab" data-tab="${k}" class="${S.tab === k ? 'on' : ''}" aria-selected="${S.tab === k}">${l}</button>`).join('')}</div>` : `<div class="hhead"><b>${tabs[0][1]}</b></div>`}
-      <div class="tblwrap"${tabs.length > 1 ? ' role="tabpanel"' : ''}>${tbl}</div>
+      ${d.private ? '' : `${tabs.length > 1 ? `<div class="tabsx" role="tablist">${tabs.map(([k, l]) => `<button role="tab" data-tab="${k}" class="${S.tab === k ? 'on' : ''}" aria-selected="${S.tab === k}">${l}</button>`).join('')}</div>` : `<div class="hhead"><b>${tabs[0][1]}</b></div>`}
+      <div class="tblwrap"${tabs.length > 1 ? ' role="tabpanel"' : ''}>${tbl}</div>`}
       <div class="btns">
         ${d.offline || up ? '' : `<button class="btn pri" data-act="capture" ${left > 0 || !canCap ? 'aria-disabled="true"' : ''}${canCap ? '' : ` data-tip="${esc(D.why('capture'))}"`}>${left > 0 ? `Capturing… ${left} s` : 'Capture 30 seconds'}</button>`}
         ${cap && left <= 0 ? `<a class="btn" data-dl href="api/x?op=pcap&mac=${encodeURIComponent(d.mac)}" download="${d.mac.replace(/:/g, '')}.pcap">Download capture</a>` : ''}
       </div>
       ${d.me ? '' : `<p class="apmk">Is this one of your access points? <button class="linkbtn blue" data-act="apmark"${d.blocked ? ` aria-disabled="true" data-tip="${esc(AP_BLOCKED)}"` : ''}>Mark as access point</button></p>`}
+    </div>
+    <div class="card pad devprivacy">
+      <div class="devprivacy-row"><div><b id="devPrivacyTitle">Privacy mode</b><p id="devPrivacyHelp">Pause history and cloud sync for this device. It still appears while connected.</p></div>
+        <label class="sw"><input type="checkbox" role="switch" id="devPrivacy" aria-labelledby="devPrivacyTitle" aria-describedby="devPrivacyHelp"${d.private ? ' checked' : ''}${privacyPending.has(d.mac) ? ' disabled' : ''}><i aria-hidden="true"></i></label></div>
+      <div class="devprivacy-row"><p>Erasing history does not delete copies already sent to cloud destinations.</p><button class="btn dng" data-act="erase_history"${privacyPending.has(d.mac) ? ' disabled' : ''}>Erase history</button></div>
     </div>`;
-  if (sx) box.querySelector('.tblwrap').scrollLeft = sx;
+  if (sx && box.querySelector('.tblwrap')) box.querySelector('.tblwrap').scrollLeft = sx;
 }
 
 /* ---------- topology: fixed-size nodes on a tree, laid out to fit the width ---------- */
@@ -1831,9 +1836,33 @@ addEventListener('popstate', e => {
 });
 if ('scrollRestoration' in history) history.scrollRestoration = 'manual';
 
+const privacyPending = new Set();
+async function devicePrivacy(d, enabled) {
+  const mac = d.mac, erase = enabled === undefined;
+  if (privacyPending.has(mac)) return;
+  if (erase && !await ask({ title: `Erase history for ${d._c.label}?`, body: 'This permanently removes the saved history for this device from this router and from uploads still waiting to send. Copies already sent are not deleted.', ok: 'Erase history', danger: true })) {
+    return document.querySelector('#detail [data-act="erase_history"]')?.focus();
+  }
+  privacyPending.add(mac); drawDetail(true);
+  try {
+    await (erase ? call('x', 'erase_history', { mac }) : call('x', 'device_privacy', { mac, enabled }));
+    if (erase) for (const day of Object.values(DAYC)) if (day.dev) delete day.dev[mac];
+    await poll();
+    toast(erase ? 'Device history erased' : enabled ? 'Privacy mode on' : 'Privacy mode off');
+  } catch (f) { failed(f); }
+  finally {
+    privacyPending.delete(mac);
+    if (S.sel === mac && S.view === 'clients') {
+      drawDetail(true);
+      document.querySelector(erase ? '#detail [data-act="erase_history"]' : '#devPrivacy')?.focus();
+    }
+  }
+}
+
 async function act(kind) {
   const d = D.byMac[S.sel]; if (!d) return;
   const mac = d.mac, back = k => document.querySelector(`#detail [data-act="${k}"]`)?.focus();
+  if (kind === 'erase_history') return devicePrivacy(d);
   if (kind === 'apmark') { if (d.me) return; if (d.blocked) return toast(AP_BLOCKED, 'bad');
     return window.LK_APS && window.LK_APS.add({ mac, name: d.name || d._c.label, back: () => back(kind) }); }
   try {
@@ -1924,6 +1953,7 @@ document.addEventListener('change', e => {
   const t = e.target;
   if (t.id === 'adOn' || t.id === 'adOn2') return toggleAd(t.checked);
   if (t.id === 'sitesOn') return setSites(t.checked);
+  if (t.id === 'devPrivacy' && D.byMac[S.sel]) return devicePrivacy(D.byMac[S.sel], t.checked);
   if (t.dataset.band) S.bands[t.dataset.band] = t.checked;
   else if (t.dataset.type) S.types[t.dataset.type] = t.checked;
   else if (t.dataset.net != null) S.nets[t.dataset.net] = t.checked;
