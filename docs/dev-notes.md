@@ -138,6 +138,7 @@ module sees the current one; tables that are only changed are captured once.
 | `devices.lua` | `step(t, dt, st)` -> devs, offline, apps, retryhist | devices_step |
 | `adblock.lua` | `tick(t)`, `ab`, `st` (probe status) | adblock_tick |
 | `router.lua` | `step(st, ctot, cidle, mt, ma, up_s)` -> cpu_pct, uptime | sys_step |
+| `perf.lua` | `init(L)`, `tick(t)` (reached as `L.perf_tick`: `step()` is at Lua 5.1's 60-upvalue limit), `doc(t)`; pure `parse_stat parse_statm parse_cpu parse_mem script group split push` | new (the Performance page, `op=perf`; docs/schema.md, Performance). Off in replay and one-shot runs, so the golden runs are unchanged |
 
 Module dependencies have no cycles at load time; `geoprobe.lua` reaches `geo.lua` through a
 lazy `require` because `geo.lua` requires it.
@@ -147,7 +148,7 @@ lazy `require` because `geo.lua` requires it.
 `lookoutd.lua` initialises in the order the single-file collector ran its top-level code:
 mkdir run/data -> `config.json` -> names/blocked -> `history.load` -> `queue.init` (mkdir `q`)
 -> `events` -> `fw_iptables.sync` -> `days.init` (mkdir `days`) -> dnsstate, using -> loop state
--> insights, geoprobe, geo, mdns, blackbox, reboots, devices, adblock, router -> vendor `init`
+-> insights, geoprobe, geo, mdns, blackbox, reboots, devices, adblock, router, perf (loop mode only) -> vendor `init`
 -> (loop mode) pid file, ipdom, `dns.seed`, `reboots.check`, geo/hints/probe load, insights boot.
 The golden test compares the commands run, in order, so moving an `exec` changes the output.
 
@@ -171,7 +172,7 @@ file is at most 10 min older than the reboot.
 - Until the UI moves, it must ask for `op=state&v=1`; remove `lib/lookout/v1.lua`, the `v=1`
   branch in `api.lua` and the v1 half of `golden_test.lua` afterwards.
 - `caps.<feature>.ok/why` decide what the UI shows; `devices[].link.type` can be `unknown`.
-- Lazy-loaded view scripts: `router/www/index.html` keeps core scripts eager and declares view-only scripts (`aps.js`, `vpn.js`, `world.js`, `map.js`, `wifi.js`, `channels.js`, `sync.js`, `remote.js`) inside `<template id="lkLazy">` with space-separated `data-for` view names (so `packaging/stage.sh` still version-stamps every `src="..."`). `needScripts(view)` in `router/www/app.js` loads a view's scripts in order on first navigation, re-renders once loaded, and toasts once while allowing retry on error. `poll()` skips model rebuild and DOM repaint when `stateSig(raw)` (`ts`, `router.uptime_s`, device/event counts, `you.mac`) has not changed since the last completed render.
+- Lazy-loaded view scripts: `router/www/index.html` keeps core scripts eager and declares view-only scripts (`aps.js`, `vpn.js`, `world.js`, `map.js`, `wifi.js`, `channels.js`, `perf.js`, `sync.js`, `remote.js`) inside `<template id="lkLazy">` with space-separated `data-for` view names (so `packaging/stage.sh` still version-stamps every `src="..."`). `needScripts(view)` in `router/www/app.js` loads a view's scripts in order on first navigation, re-renders once loaded, and toasts once while allowing retry on error. `poll()` skips model rebuild and DOM repaint when `stateSig(raw)` (`ts`, `router.uptime_s`, device/event counts, `you.mac`) has not changed since the last completed render.
 
 ### Phase 5: generic probes
 
@@ -2984,7 +2985,7 @@ docker run --rm --init -v "$PWD":/w -w /w lookout-test:25.12.6 lua tests/run.lua
 ### The browser modules (`router/www/`)
 
 Plain scripts, no build step; `index.html` loads `icons.js kit.js call.js model.js app.js insights.js
-world.js map.js wifi.js sync.js remote.js`, `setup.html` loads `kit.js call.js setup.js`.
+world.js map.js wifi.js channels.js perf.js sync.js remote.js update.js`, `setup.html` loads `kit.js call.js setup.js`.
 
 | Script | Interface |
 |---|---|
@@ -2993,13 +2994,13 @@ world.js map.js wifi.js sync.js remote.js`, `setup.html` loads `kit.js call.js s
 | `model.js` (`LOOKOUT_MODEL`) | `load(raw)` (state v2, upgrades v1): events are objects `{ts, who, kind, text}`; the vendor SSH guard is `D.ssh_guard` (no raw `vendor` pass-through). `ins`: the one `op=ins` loader and cache for Insights and the map (`ins.load({ map, maxAge })`, `ins.data/err/at`), and the cloud copy's older days (`ins.hello/days/merge/off`). |
 
 Pages use these directly; `window.LK` (app.js) carries only page-level things (dialog, device icons,
-the current view model, menus); `window.LK_INS/LK_MAP/LK_WIFI/LK_SYNC/LK_REMOTE` are each page's own
+the current view model, menus); `window.LK_INS/LK_MAP/LK_WIFI/LK_CHAN/LK_PERF/LK_SYNC/LK_REMOTE` are each page's own
 `draw` (and the Wi-Fi rooms and remote status app.js shows on other pages). No page reaches into
 another for helpers.
 
 Routes (app.js): Home is the bare address (`/`, also `/home` and `/index.html`), every other view has
 its own path (`/insights`, `/map`, `/wifi`, `/channels`, `/topology`, `/radios`, `/devices`, `/live`,
-`/logs`, `/settings`, `/sync`, `/remote`; `SLUG`), relative to where the dashboard lives (`BASE`).
+`/performance`, `/logs`, `/settings`, `/sync`, `/remote`; `SLUG`), relative to where the dashboard lives (`BASE`).
 `go()` pushes an entry, so browser back/forward, the mouse back button and back gestures move between
 pages (`popstate`). The servers answer a page path with `index.html`: uhttpd through `-E /index.html`
 in `UHTTPD_ARGS` (any missing file gets it, with 200; checked on 24.10 and 25.12), `httpd.lua` and

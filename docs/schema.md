@@ -974,6 +974,47 @@ The router reset itself (watchdog) 3.5 min after that restore, so its profile se
 `wifi_change = false`: no `can_change`, and `chan_set` answers `unsupported`.
 Stock OpenWrt changes it through UCI `wireless` and `wifi down/up <radio>`.
 
+### Performance (`op=perf`)
+
+The Performance page's document ([schema/perf.v1.schema.json](schema/perf.v1.schema.json)),
+built by `lib/lookout/analytics/perf.lua`. The collector reads `/proc` once a minute whatever the
+page is doing (every 30 s, for the history), and every 10 s while this op keeps being asked,
+when it also writes `<run>/perf.json` (at once from the last reading when the page opens). The
+first ask waits up to 3 s for it, then answers `{ v: 1, pending: true }`; so does an ask that finds
+only a file over 2 min old.
+Off in replay and one-shot runs.
+
+```
+{ v: 1, t, every, cores?, cpu_pct?, load?: [1 min, 5 min, 15 min], temp_c?,
+  mem?: { total, avail, free, cache, files, services, core },            bytes
+  groups?: [ { id, svc?, cpu_pct?, mem_bytes?, n?, top: [ { pid, name, cpu_pct?, mem_bytes? } ] } ],
+  hist: { h: ring, d: ring } }
+ring = { sec: 60|300, t: [bucket start], cpu: [tenths of %], mem: [kB used], g: { <id>: [tenths of %] } }
+```
+
+- Shares are percent of the whole processor (every core), over the time since the reading
+  before (`cpu_pct`, `groups[].cpu_pct`) or over the bucket (`hist`). `hist` gives them as whole
+  tenths of a percent (123 is 12.3%): the JSON encoder writes fractions with 17 digits.
+- Group ids: `net` (the kernel's interrupt and softirq time from `/proc/stat`, plus its NAPI and
+  threaded-interrupt threads; no memory of its own), `wifi`, `ads`, `lookout`, `dns`, `sys` (the
+  router's own system, kernel threads, and programs that came and went between readings), and
+  `svc:<name>` for any other procd service. A process belongs to the nearest parent procd started
+  as a service (`ubus call service list`, read every 2 min), else to its name, else for a script
+  to `lookout` when its command line names lookout, else to its parent's group.
+- Process ticks are scaled down (never up) to the busy time less `net`: without IRQ time
+  accounting the kernel also charges softirq ticks to the task it interrupted. `ksoftirqd` is
+  counted in `net` only. When a parent reaps a child, its waited-for ticks jump by the child's
+  whole life: what the reading before already saw of the child is taken back.
+- Memory: a process's private memory is `statm` resident minus shared. `services` adds them up,
+  `files` is `Shmem` (tmpfs, the RAM disk), `cache` is `Buffers + Cached - Shmem + SReclaimable`,
+  `core` is what is left. `hist.*.mem` is `total - avail` in kB, as Home counts it.
+- `top` names a process by `comm`, or a script by its file name (the interpreter's first
+  argument, only when it is a plain path); never by its arguments.
+- `hist.h` is 60 x 1 min, `hist.d` 288 x 5 min. A jump in `t` is a gap (lookout was stopped). The
+  history is saved to `<run>/perf-hist.json` (RAM) every 5 min: a restart of lookout keeps it, a
+  reboot does not. A group that used nothing in the whole ring leaves `g`.
+- An empty `g` arrives as `[]` (the encoder writes every empty table as a list).
+
 ### The router report (`lookout doctor --report`)
 
 A file people attach to a GitHub issue so a maintainer can add their router
@@ -1255,6 +1296,7 @@ cut to two entries and number series to four, keys reordered for reading, `you` 
 | 2 | Access points that share their devices (2026-12-09) | Fields added, no version change: `nodes[]` `source: "ubus"`, states `stale`, `auth`, `unsupported`, `https_only`, `moved`, `invalid`, `last_poll`, `uptime_s`, `load1`, `mem_total_bytes`, `mem_avail_bytes`, `firmware`, `stations`, `radios`, `uplink`; `radios[].node`, `busy_pct`; `devices[].link.node`, `age_s`, `held`; `devices[].roams`; event kind `roam`; `caps.aps`; health item `ap_feed`; `nodes[]` state `setup`, `why` `helper` and `not_asked` with `stale`, `checked`. API: `POST op=ap_setup`, `op=ap_check`, `op=ap_unlink`; `op=ap_remove` adds `removal`. |
 | 2 | Roaming (2026-12-09) | Fields added, no version change: `devices[].roams` keeps 24 h (at most 50, was 20) with a sixth item `signal_before_dbm`, kept with hist.json; `devices[].roam_sig`; `roaming`. `devices[].roams_today`; `offline[]` gets `roams`, `roams_today`, `roam_sig`. Roam events: one line per run of moves (a run still going after 10 min is logged then), at most 6 a device an hour. API unchanged. |
 | 2 | 0.9.6 (2026-12-10) | Fields added, no version change: `adblock.engine`, `adblock.lists`, `adblock.adguard`; `wan.isp` detected when nothing names it. API: `POST op=adguard_install`, `op=adguard_remove`, `op=adguard_login`, `op=geo_update`. |
+| 2 | 1.0.1 (2026-12-11) | No change to the state document. API: `op=perf` (performance document version 1). |
 | 2 | Bridge mode (2026-12-10) | Fields added, no version change: `uplink.kind` (`bridge`); check reason `bridge_mode` (`wan.detect`, `wan.counters`). |
 | 2 | Update notices (0.9.9) | No change to the state document. API: `op=update` (update document version 1, with `install`), `POST op=update_check` and `POST op=update_install`; `features.update_check`. |
 | 2 | 0.9.10 (2026-12-10) | Fields added, no version change: `adblock.extra_list`, `adblock.rss_bytes`, `adblock.adguard.mem_bytes`, `mem_free_bytes`, `mem_need_bytes`; `adblock.adguard.why` `memory`. API: `POST op=adguard_drop_list`. |

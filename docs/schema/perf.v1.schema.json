@@ -1,0 +1,250 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://github.com/TheRohit/lookout/docs/schema/perf.v1.schema.json",
+  "title": "lookout Performance document (api op=perf, <run>/perf.json)",
+  "description": "Built by router/lib/lookout/analytics/perf.lua. See docs/schema.md, Performance. Shares of the processor are percent of the whole processor (every core); memory is bytes, history memory kB.",
+  "type": "object",
+  "required": [
+    "v"
+  ],
+  "additionalProperties": false,
+  "properties": {
+    "v": {
+      "const": 1
+    },
+    "pending": {
+      "const": true,
+      "description": "the collector has not written one yet; ask again"
+    },
+    "t": {
+      "type": "integer",
+      "description": "unix time of the reading"
+    },
+    "every": {
+      "type": "integer",
+      "minimum": 1,
+      "description": "seconds between readings while the page is open"
+    },
+    "cores": {
+      "type": "integer",
+      "minimum": 1
+    },
+    "cpu_pct": {
+      "type": "number",
+      "minimum": 0,
+      "maximum": 100,
+      "description": "busy share since the reading before"
+    },
+    "load": {
+      "type": "array",
+      "items": {
+        "type": "number",
+        "minimum": 0
+      },
+      "minItems": 3,
+      "maxItems": 3,
+      "description": "1, 5 and 15 minute load averages"
+    },
+    "temp_c": {
+      "type": "number"
+    },
+    "mem": {
+      "type": "object",
+      "required": [
+        "total",
+        "avail",
+        "free",
+        "cache",
+        "files",
+        "services",
+        "core"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "total": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "avail": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "free": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "cache": {
+          "type": "integer",
+          "minimum": 0,
+          "description": "buffers and page cache the kernel hands back when needed"
+        },
+        "files": {
+          "type": "integer",
+          "minimum": 0,
+          "description": "tmpfs and shared memory (the RAM disk's files)"
+        },
+        "services": {
+          "type": "integer",
+          "minimum": 0,
+          "description": "every process's private memory, added up"
+        },
+        "core": {
+          "type": "integer",
+          "minimum": 0,
+          "description": "the rest: kernel, drivers, connection tracking, packet buffers"
+        }
+      }
+    },
+    "groups": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "required": [
+          "id",
+          "top"
+        ],
+        "additionalProperties": false,
+        "properties": {
+          "id": {
+            "type": "string",
+            "pattern": "^(net|wifi|ads|lookout|dns|sys|svc:.+)$"
+          },
+          "svc": {
+            "type": "string",
+            "description": "the procd service name, for svc:<name>"
+          },
+          "cpu_pct": {
+            "type": "number",
+            "minimum": 0,
+            "maximum": 100
+          },
+          "mem_bytes": {
+            "type": "integer",
+            "minimum": 0,
+            "description": "absent for net (kernel work, no process)"
+          },
+          "n": {
+            "type": "integer",
+            "minimum": 0,
+            "description": "processes in the group"
+          },
+          "top": {
+            "type": "array",
+            "maxItems": 8,
+            "items": {
+              "type": "object",
+              "required": [
+                "pid",
+                "name"
+              ],
+              "additionalProperties": false,
+              "properties": {
+                "pid": {
+                  "type": "integer",
+                  "minimum": 1
+                },
+                "name": {
+                  "type": "string",
+                  "description": "the process name, or a script's file name (never its arguments)"
+                },
+                "cpu_pct": {
+                  "type": "number",
+                  "minimum": 0,
+                  "maximum": 100
+                },
+                "mem_bytes": {
+                  "type": "integer",
+                  "minimum": 0
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "hist": {
+      "type": "object",
+      "required": [
+        "h",
+        "d"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "h": {
+          "$ref": "#/$defs/ring",
+          "description": "the last hour by minute"
+        },
+        "d": {
+          "$ref": "#/$defs/ring",
+          "description": "the last 24 hours by 5 minutes"
+        }
+      }
+    }
+  },
+  "$defs": {
+    "ring": {
+      "type": "object",
+      "required": [
+        "sec",
+        "t",
+        "cpu",
+        "mem",
+        "g"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "sec": {
+          "type": "integer",
+          "enum": [
+            60,
+            300
+          ]
+        },
+        "t": {
+          "type": "array",
+          "items": {
+            "type": "integer"
+          },
+          "description": "each bucket's start; a jump is a gap (lookout was stopped)"
+        },
+        "cpu": {
+          "type": "array",
+          "items": {
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 1000
+          },
+          "description": "processor busy, tenths of a percent (123 is 12.3%)"
+        },
+        "mem": {
+          "type": "array",
+          "items": {
+            "type": "integer",
+            "minimum": 0
+          },
+          "description": "memory used (total - available), kB"
+        },
+        "g": {
+          "description": "group id -> its share per bucket in tenths of a percent, as long as t (an empty one may come as [])",
+          "anyOf": [
+            {
+              "type": "object",
+              "additionalProperties": {
+                "type": "array",
+                "items": {
+                  "type": "integer",
+                  "minimum": 0,
+                  "maximum": 1000
+                }
+              }
+            },
+            {
+              "type": "array",
+              "maxItems": 0
+            }
+          ]
+        }
+      }
+    }
+  }
+}

@@ -250,6 +250,21 @@ local function channels(req)
   return res("200 OK", s)
 end
 
+-- the Performance page (lib/lookout/analytics/perf.lua): <run>/perf.json, which the collector
+-- rewrites every 10 s while this keeps <run>/perf.want fresh. The first ask waits up to 3 s.
+local function perf(req)
+  sys.touch(RUN .. "/viewer"); sys.touch(RUN .. "/perf.want")
+  local st = sys.stat(RUN .. "/perf.json")
+  if not st or sys.time() - st.mtime > 30 then   -- none yet, or from an earlier visit: wait for a fresh one
+    for _ = 1, 30 do sys.sleep(0.1); local n = sys.stat(RUN .. "/perf.json"); if n and (not st or n.mtime ~= st.mtime) then break end end
+  end
+  -- none, or one from long ago (the collector stopped): say the numbers are on their way
+  local n = sys.stat(RUN .. "/perf.json")
+  local s = n and sys.time() - n.mtime <= 120 and readf(RUN .. "/perf.json")
+  if not s then return res("200 OK", { v = 1, pending = true }) end
+  return res("200 OK", s)
+end
+
 -- Updates (lib/lookout/update.lua): this install's version and what the collector's last check
 -- of the download site found (<run>/update.json; it checks every 6 hours while features.update_check
 -- is on), plus "install": whether "Update now" can start and how the last one went. Read-only;
@@ -336,7 +351,7 @@ local OPS = {
   metrics = { auth = "bearer", run = metrics },
   feed = { method = "GET", why = "GET", auth = "bearer", run = feed },
   state = { run = state }, day = { run = day }, doctor = { run = doctor }, ins = { run = ins },
-  wifi = { run = wifi }, channels = { run = channels }, pcap = { run = pcap }, remote = { run = remote_status }, result = { run = result },
+  wifi = { run = wifi }, channels = { run = channels }, perf = { run = perf }, pcap = { run = pcap }, remote = { run = remote_status }, result = { run = result },
   update = { method = "GET", why = "GET", run = update },
   sync = { run = sync_view }, history = { run = history }, history_hello = { run = history },
   sync_preview = { method = "POST", run = reader(function(c, s) return ADM().preview(c, s) end) },
