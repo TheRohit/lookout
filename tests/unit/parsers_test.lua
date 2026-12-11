@@ -114,6 +114,15 @@ T.test("flows_procfs: conntrack lines", function()
     F.each(function(proto, src) n = n + 1; T.ok(proto and src) end)
     T.eq(k, 33, "lines in the fixture"); T.eq(n, 33); T.eq(F.max(), 30000)
   end)
+  -- M.entry with reusable scratch table matches fresh-table parsing and clears stale fields
+  local s = {}
+  local e1 = F.entry(l, s)
+  T.eq(e1, s)
+  T.eq(e1.proto, "tcp"); T.eq(e1.src, "192.168.1.20"); T.eq(e1.dst, "203.0.113.5")
+  T.eq(e1.sport, 51000); T.eq(e1.dport, 443); T.eq(e1.bytes_out, 1200); T.eq(e1.bytes_in, 34000); T.eq(e1.offloaded, false)
+  local e2 = F.entry(u, s)
+  T.eq(e2, s)
+  T.eq(e2.proto, "udp"); T.eq(e2.dport, 53); T.eq(e2.bytes_out, nil); T.eq(e2.bytes_in, nil)
 end)
 
 ------------------------------------------------------------------ net_proc / system_proc
