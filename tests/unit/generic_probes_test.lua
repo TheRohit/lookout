@@ -228,7 +228,11 @@ end)
 T.test("wifi_iwinfo: an empty auto-discovered AP list leaves the fallback unrestricted", function()
   local C = require "lookout.caps"
   local CFG = require "lookout.config"
+  local IWINFO = require "lookout.probes.wifi_iwinfo"
   replay(G .. "iwinfo-fallback", function()
+    local ctx = { cfg = { wifi = {} } }
+    T.eq(#IWINFO.new(ctx):radios()[1].bss, 2)
+    T.eq(IWINFO.detect(ctx), 40)
     local wifi = CFG.detect_wifi()
     T.same(wifi, {})
     local p, _, names = C.select({ cfg = { wifi = wifi } }, { domains = { "wifi" } })

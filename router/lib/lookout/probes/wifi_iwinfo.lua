@@ -11,7 +11,7 @@ local function access_points(wifi)
   local out = {}
   if type(devs) ~= "table" or type(devs.devices) ~= "table" then return out end
   local allowed
-  if wifi and #wifi > 0 then
+  if type(wifi) == "table" and #wifi > 0 then
     allowed = {}
     for _, ifn in ipairs(wifi) do allowed[ifn] = true end
   end
