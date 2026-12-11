@@ -431,3 +431,45 @@
 [data-redesign] .dlgl dt{color:var(--t2)}
 [data-redesign] .dlgl dd{margin:0}
 @media (max-width:520px){[data-redesign] .dlgl{grid-template-columns:1fr; gap:4px} [data-redesign] .dlgl dd{margin-bottom:6px}}
+
+/* UI audit polish: calmer badges/filters, alignment & spacing */
+/* Dashboard Top devices: keep "You" pill inside the tile so it never crowds the row above */
+[data-redesign] .nv .tile{padding:10px 4px 8px}
+[data-redesign] .nv .tile .you{top:-4px; right:-6px; font-size:10px; line-height:14px; padding:0 5px}
+/* Radios Signal by device: ring highlight without floating "You" pill colliding with stacked dots */
+[data-redesign] .nv .pt.me{box-shadow:0 0 0 2px var(--blue)}
+[data-redesign] .nv .pt.me::after{display:none}
+/* Radios Devices on Wi-Fi: calm blue-soft "You" badge matching Devices instead of blinding white pill */
+[data-redesign] #v-radios .dtab .you{background:var(--blue-soft); color:var(--blue); font-weight:500; border-radius:6px; padding:2px 6px}
+/* Primary buttons in dark mode always keep crisp white text */
+[data-redesign] .btn.pri{color:#fff}
+/* Dashboard Ad blocker: keep DNS lookup metrics cleanly grouped under the description with a divider instead of a 100px blank void */
+[data-redesign] #adDuo{margin-top:var(--s2); padding-top:var(--s3); border-top:1px solid var(--hair)}
+/* Dashboard Wi-Fi health & Wi-Fi coverage advice: align status icons with first line of wrapped text */
+[data-redesign] #v-wifi .a-todo .inset.xr{align-items:flex-start}
+[data-redesign] #v-wifi .a-todo .inset.xr .si{margin-top:2px}
+/* Soften nested card borders inside cards (Dashboard crash note, Radios coverage note, Channels radar note) */
+[data-redesign] .nv .card2 .inset.xr{box-shadow:none; border:0; align-items:center}
+[data-redesign] .nv .card2 .inset.xr.act .btn2{align-self:center}
+[data-redesign] #v-radios .a-cov .btn2.end{width:100%; justify-content:center}
+/* Table header breathing room across Radios, Channels, Logs */
+[data-redesign] #v-radios .dtab .hd{padding-bottom:10px}
+[data-redesign] #v-logs .dtbl .hd{padding-bottom:10px}
+[data-redesign] #v-channels .hd{padding-bottom:10px}
+/* Devices filter sidebar & detail action separation */
+[data-redesign] #v-clients .fgroup{margin-bottom:18px}
+[data-redesign] #v-clients .fgroup h4{margin:0 0 8px; font-size:11px; font-weight:600; letter-spacing:.02em; color:var(--t3)}
+[data-redesign] #v-clients .fgroup input[type=checkbox]{accent-color:var(--t2)}
+[data-redesign] #v-clients .clist .vpnl{margin-left:4px; padding:1px 5px; border-radius:4px; background:var(--soft); color:var(--t2); font-size:11px; line-height:14px; font-weight:500}
+[data-redesign] #v-clients .detail .btns{border-top:1px solid var(--line); padding-top:14px; margin-top:4px}
+/* Live connections: plain muted protocol text instead of a bordered pill on every row */
+[data-redesign] #v-flows td .tag{background:none; box-shadow:none; padding:0; color:var(--t2); font-family:var(--mono, ui-monospace, SFMono-Regular, Menlo, monospace); font-size:11px; letter-spacing:.03em; font-weight:500}
+/* Logs: soften redundant Warning/Crash inline pills & keep Settings link clearly blue */
+[data-redesign] #v-logs .tagx{background:none; box-shadow:none; padding:0 4px 0 0; font-weight:600; font-size:12px}
+[data-redesign] #v-logs .nod .linkbtn.blue{color:var(--blue); font-weight:500}
+/* Cloud sync: soften nested card borders & calm strikethrough color on privacy guarantees */
+[data-redesign] #v-sync .sk.on{box-shadow:none; background:var(--soft)}
+[data-redesign] #v-sync .lvl{box-shadow:none; background:var(--inset)}
+[data-redesign] #v-sync .lvl.on{background:var(--soft); box-shadow:inset 0 0 0 1px var(--line-2)}
+[data-redesign] #v-sync .a-prev del{text-decoration-color:var(--t3); color:var(--t2)}
+
