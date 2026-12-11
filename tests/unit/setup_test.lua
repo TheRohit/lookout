@@ -336,6 +336,20 @@ T.test("steps: a missing history drive leaves the destination ad blocker allowli
   T.eq(T.readf(data .. "/adblock.allow"), "allowed.example\n")
 end)
 
+T.test("steps: reachable history with no allowlist clears stale destination exceptions", function()
+  local b = install("complete")
+  local old, data = b .. "/data", b .. "/new"
+  sys.mkdir(data)
+  T.writef(data .. "/adblock.allow", "allowed.example\n")
+  local job = SETUP.job_new("0123abcd", { actions = {
+    { id = "download_adblock", text = "Download the block list", consent = "download_adblock" },
+  } }, { "download_adblock" })
+  SETUP.run_job(job, { base = b, run = b .. "/run", cfg = { data_dir = old },
+    draft = { storage = { data_dir = data } } })
+  T.ok(SETUP.job_public(job).ok)
+  T.eq(T.readf(data .. "/adblock.allow"), nil)
+end)
+
 T.test("steps: consent decides, 04:00 is scheduled (no cron), restart only after the rest", function()
   local b = install()
   local tok = CODE.write(b .. "/data/setup-token")
