@@ -392,6 +392,8 @@ function M.job(J, E, verb, a)
       end
       if M.needs_zone(o) then
         local z = zone_conflict(E)
+        -- (an exit-node connection on the VPN page put tailscale0 in the VPN's zone)
+        if z == "lookout_vpn" then J:step("check", "failed", "Tailscale's exit node is in use on the VPN page. Stop using it there first, then try again.", nil, "zone lookout_vpn covers " .. M.DEV); return J:finish(false, "zone_conflict") end
         if z then J:step("check", "failed", "Your firewall already has a zone for Tailscale (\"" .. z .. "\"), so lookout leaves it as it is. Turn off SSH and home-network sharing here, or use that zone.", nil, "zone " .. z .. " covers " .. M.DEV); return J:finish(false, "zone_conflict") end
         if o.routes and not has_lan_zone(E) then J:step("check", "failed", "Your firewall has no zone named \"lan\", so lookout can't share your home network. Turn off home-network sharing and try again."); return J:finish(false, "no_lan_zone") end
       end
@@ -401,7 +403,8 @@ function M.job(J, E, verb, a)
       if chk.installed then J:step("install", "skipped", "Already installed")
       else
         J:step("install", "running")
-        local out = pl:install(M.PKG, { update = true })   -- a stale package list names versions the mirror no longer has
+        local out, busy = pl:install(M.PKG, { update = true })   -- a stale package list names versions the mirror no longer has
+        if busy then J:step("install", "failed", out, nil, "package manager in use"); return J:finish(false, "busy") end
         if not M.bin(E) then J:step("install", "failed", "Couldn't install Tailscale. Check the router's internet connection and try again.", nil, C.mask(out):sub(-300)); return J:finish(false, "install") end
         J:step("install", "ok")
       end

@@ -105,6 +105,92 @@ def feed_code(v):
     v = re.sub(r'\s', '', v).lower() if isinstance(v, str) else None
     return (v, None) if v and re.fullmatch(r'[0-9a-f]{64}', v) else (None, 'code')
 
+# vpn/handlers.lua KINDS (plan 5.2): the VPN page and the device page
+def vpn_id(v): return (v, None) if isinstance(v, str) and re.fullmatch(r'c[1-4]', v) else (None, 'id')
+def vpn_down(v): return (v, None) if v in ('block', 'direct', 'inherit') else (None, 'down')   # a device's own; inherit: the connection's
+def vpn_cdown(v): return (v, None) if v in ('block', 'direct') else (None, 'down')            # a connection's
+def vpn_tri(v): return (v, None) if v in ('vpn', 'router', 'inherit') else (None, 'dns')
+def vpn_name(v):   # nodes.check_name, no quote, 32 bytes
+    v = v.strip(' ') if isinstance(v, str) else None
+    return (v, None) if v and text_ok(v, 48) and "'" not in v and len(v.encode()) <= 32 else (None, 'name')
+def vpn_dns4(v):
+    if not isinstance(v, list) or len(v) > 2 or any(ip4(a)[0] is None for a in v): return None, 'dns4'
+    return list(v), None
+def vpn_verb(v): return (v, None) if v in ('check', 'remove', 'firewall', 'reinstall', 'restart') else (None, 'verb')
+def vpn_consents(v):
+    if not isinstance(v, list) or len(v) > 8 or any(c not in ('install', 'net_restart', 'fw_zone', 'fw_forward') for c in v): return None, 'consents'
+    return list(v), None
+def vpn_dev(v):   # a tunnel's device (vpn.lua devname): 15 bytes, a letter or digit first, not lo
+    return (v, None) if isinstance(v, str) and len(v) <= 15 and re.fullmatch(r'[A-Za-z0-9][A-Za-z0-9_.-]*', v) and v != 'lo' else (None, 'dev')
+def vpn_exit(v):  # a Tailscale exit node's address (100.64.0.0/10)
+    a, _ = ip4(v)
+    return (a, None) if a and a.split('.')[0] == '100' and 64 <= int(a.split('.')[1]) <= 127 else (None, 'exit')
+def vpn_macs(v):   # several devices at once (the VPN page's Add devices): 1 to 64 MACs
+    if not isinstance(v, list) or not 1 <= len(v) <= 64: return None, 'macs'
+    out = []
+    for m in v:
+        c, _ = mac(m)
+        if c is None: return None, 'mac'
+        if c not in out: out.append(c)
+    return out, None
+WGKEY = re.compile(r'[A-Za-z0-9+/]{43}=')
+def _key(v): return isinstance(v, str) and bool(WGKEY.fullmatch(v))
+def _int(v, lo, hi):   # vpn/conf.lua int: a number, or up to 6 digits as text
+    if isinstance(v, str) and re.fullmatch(r'\d{1,6}', v): v = int(v)
+    return isinstance(v, (int, float)) and not isinstance(v, bool) and v == int(v) and lo <= v <= hi
+def _ip6(v):   # a full literal: eight groups, or fewer around one "::"
+    if not isinstance(v, str) or not 2 <= len(v) <= 39 or not re.fullmatch(r'[0-9A-Fa-f:]+', v) or ':' not in v: return False
+    def groups(t):
+        if t == '': return 0
+        g = t.split(':')
+        return len(g) if all(1 <= len(x) <= 4 for x in g) else None
+    if '::' in v:
+        if v.count('::') > 1 or ':::' in v: return False
+        h, t = v.split('::')
+        h, t = groups(h), groups(t)
+        return h is not None and t is not None and h + t <= 7
+    return groups(v) == 8
+def _cidr(v):
+    m = re.fullmatch(r'([^/]+)/(\d{1,3})', v) if isinstance(v, str) else None
+    return bool(m) and ((ip4(m[1])[0] is not None and int(m[2]) <= 32) or (_ip6(m[1]) and int(m[2]) <= 128))
+def _host(v):
+    if not isinstance(v, str): return False
+    b = re.fullmatch(r'\[([0-9A-Fa-f:]+)\]', v)
+    if b: return _ip6(b[1])
+    return ip4(v)[0] is not None or _ip6(v) or (len(v) <= 253 and bool(re.fullmatch(r'[A-Za-z0-9][A-Za-z0-9.-]*', v)) and '..' not in v)
+def _list(v, most):   # one string is a list of one
+    if isinstance(v, str): v = [v]
+    return v if isinstance(v, list) and len(v) <= most else None
+# vpn_conf (vpn/conf.lua check): a WireGuard configuration as fields the page read from the file (never
+# the file itself): exactly these keys, each checked; anything else (PostUp, PostDown, Table ...) is dropped
+def vpn_conf(v):
+    if not isinstance(v, dict): return None, 'conf'
+    o = {}
+    for k in ('private_key', 'preshared_key'):
+        if v.get(k) is not None:
+            if not _key(v[k]): return None, 'conf'
+            o[k] = v[k]
+    if not _key(v.get('public_key')): return None, 'conf'
+    o['public_key'] = v['public_key']
+    a = _list(v.get('addresses'), 2)
+    if not a or not all(_cidr(x) for x in a): return None, 'conf'
+    if not any(ip4(x.split('/')[0])[0] is not None for x in a): return None, 'conf'   # devices go through it over IPv4 only
+    o['addresses'] = [x.lower() for x in a]
+    d = [] if v.get('dns4') is None else _list(v['dns4'], 2)
+    if d is None or not all(ip4(x)[0] for x in d): return None, 'conf'
+    o['dns4'] = list(d)
+    for k, lo, hi in (('mtu', 1280, 1500), ('keepalive', 0, 600)):
+        if v.get(k) is not None:
+            if not _int(v[k], lo, hi): return None, 'conf'
+            o[k] = int(v[k])
+    if not _host(v.get('endpoint_host')): return None, 'conf'
+    o['endpoint_host'] = v['endpoint_host'].strip('[]').lower()
+    if not _int(v.get('endpoint_port'), 1, 65535): return None, 'conf'
+    o['endpoint_port'] = int(v['endpoint_port'])
+    if v.get('allowed_all') is not True: return None, 'conf'
+    o['allowed_all'] = True
+    return o, None
+
 # spool.lua ACTIONS, the dashboard's part ("?": optional)
 ACTIONS = {
     'block': {'mac': mac}, 'unblock': {'mac': mac}, 'rename': {'mac': mac, 'name?': name}, 'capture': {'mac': mac, 'ip?': ip4},
@@ -119,6 +205,12 @@ ACTIONS = {
     'ap_add': {'name': ap_name, 'mac?': mac, 'addr?': ip4}, 'ap_rename': {'id': ap_id, 'name': ap_name}, 'ap_addr': {'id': ap_id, 'addr': ip4}, 'ap_remove': {'id': ap_id},
     'ap_setup': {'id': ap_id, 'renew?': boolean}, 'ap_check': {'id': ap_id, 'via?': ap_via, 'port?': ap_port}, 'ap_probe': {'addr': ip4}, 'ap_unlink': {'id': ap_id},
     'ap_pair': {'id': ap_id, 'renew?': boolean}, 'feed_pair': {'code': feed_code}, 'feed_unpair': {},
+    'vpn_device': {'mac?': mac, 'macs?': vpn_macs, 'via?': vpn_id, 'down?': vpn_down, 'dns?': vpn_tri},
+    'vpn_conn': {'id': vpn_id, 'name?': vpn_name, 'down?': vpn_cdown, 'dns?': boolean, 'dns4?': vpn_dns4},
+    'vpn_apply': {'id?': vpn_id, 'name': vpn_name, 'conf': vpn_conf, 'newkey?': boolean, 'down?': vpn_cdown, 'dns?': boolean, 'consents?': vpn_consents},
+    'vpn_adopt': {'name': vpn_name, 'dev?': vpn_dev, 'exit?': vpn_exit, 'down?': vpn_cdown, 'dns?': boolean, 'dns4?': vpn_dns4, 'consents?': vpn_consents},
+    'vpn_job': {'verb': vpn_verb, 'id?': vpn_id, 'uninstall?': boolean, 'consents?': vpn_consents},
+    'vpn_keygen': {'forget?': boolean},
 }
 
 def validate(action, args):

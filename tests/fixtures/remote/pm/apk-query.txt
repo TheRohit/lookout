@@ -17,3 +17,13 @@ Name: tailscale
 Version: 1.104.6-r1
 Installed-Size: 28356052
 File-Size: 10721976
+
+Name: kmod-wireguard
+Version: 6.12.112-r1
+Installed-Size: 98304
+File-Size: 36412
+
+Name: wireguard-tools
+Version: 1.0.20250521-r1
+Installed-Size: 81920
+File-Size: 29364

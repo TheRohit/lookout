@@ -676,6 +676,175 @@ for (const f of readdirSync(new URL("../router/www/", import.meta.url)).filter(f
   check("update: a job without versions is dropped", M.update({ ...base, install: { job: { ...job, to: "x" } } }, {}).install.job, null);
 }
 
+/* ---------- VPN: model.js vpnParse, vpnState, vpnDev, the caps sentences ---------- */
+{
+  const M = page(["model.js"]).LOOKOUT_MODEL;
+  const K1 = "yAnz5TF+lXXJte14tji3zlMNq+hd2rYUIgJBgB3fBmk=", K2 = "xTIBA5rboUvnH4htodjb6e697QjLERt1NAB4mZqp8Dg=", K3 = "UrQiI9ISdPPzd4ARw1NHOPKKvKRKqRyQwfH8gzfQGHg=";
+  // the files providers hand out: comments, CRLF, IPv6 next to IPv4, the split default route, lines that run commands
+  const PROV = `[Interface]\r\n# Key for router\r\n# Bouncing = 7\r\nPrivateKey = ${K1}\r\nAddress = 10.2.0.2/32, fd7d:76ee:e68f:a993::2/128\r\nDNS = 10.2.0.1, fd7d:76ee:e68f:a993::1\r\nPostUp = iptables -I OUTPUT ! -o %i -j REJECT\r\nPreDown = iptables -D OUTPUT ! -o %i -j REJECT\r\n\r\n[Peer]\r\n# NL#42\r\nPublicKey = ${K2}\r\nAllowedIPs = 0.0.0.0/0, ::/0\r\nEndpoint = nl.example.net:51820\r\n`;
+  let r = M.vpnParse(PROV);
+  check("vpn parse: a provider's file (CRLF, comments)", r.fields, { private_key: K1, addresses: ["10.2.0.2/32", "fd7d:76ee:e68f:a993::2/128"], dns4: ["10.2.0.1"], public_key: K2, endpoint_host: "nl.example.net", endpoint_port: 51820, allowed_all: true });
+  check("vpn parse: the lines that run commands are left out and named", [r.skipped, r.errors], [["PostUp", "PreDown"], []]);
+  check("vpn parse: the sentence about them", M.vpnSkipped(r.skipped), "lookout leaves out 2 lines that run commands (PostUp, PreDown).");
+  check("vpn parse: one line of what was read", M.vpnSummary(r.fields), "Server nl.example.net, port 51820 · address 10.2.0.2");
+  ok("vpn parse: no private key text survives in the summary", !M.vpnSummary(r.fields).includes(K1.slice(0, 8)));
+  // a plain LF file with MTU, a preshared key, keepalive, an address without a prefix and lower-case keys
+  r = M.vpnParse(`[interface]\nprivatekey=${K1}\naddress=10.66.0.5\nmtu = 1420\nlistenport = 51820\n[peer]\npublickey=${K2}\npresharedkey = ${K3}\nendpoint = 203.0.113.7:443\nallowedips = 0.0.0.0/1, 128.0.0.0/1\npersistentkeepalive = 25\n`);
+  check("vpn parse: MTU, preshared key, keepalive, /32 added, split default route", r.fields,
+    { private_key: K1, addresses: ["10.66.0.5/32"], dns4: [], mtu: 1420, public_key: K2, preshared_key: K3, endpoint_host: "203.0.113.7", endpoint_port: 443, allowed_all: true, keepalive: 25 });
+  check("vpn parse: other settings it doesn't need", [r.skipped, M.vpnSkipped(r.skipped)], [["ListenPort"], "lookout leaves out ListenPort, which it doesn’t need."]);
+  check("vpn parse: an IPv6 server address", M.vpnParse(`[Interface]\nPrivateKey=${K1}\nAddress=10.0.0.2/32\n[Peer]\nPublicKey=${K2}\nAllowedIPs=0.0.0.0/0\nEndpoint=[2001:DB8::1]:51820`).fields.endpoint_host, "2001:db8::1");
+  const E2 = (ep, extra = "") => M.vpnParse(`[Interface]\nPrivateKey=${K1}\nAddress=10.0.0.2/32\n${extra}\n[Peer]\nPublicKey=${K2}\nAllowedIPs=0.0.0.0/0\n${ep}`).errors;
+  // devices go through a VPN over IPv4: an IPv6-only address is refused in a plain sentence
+  check("vpn parse: an IPv6-only address is refused", M.vpnParse(`[Interface]\nPrivateKey=${K1}\nAddress=fd00::2/128\n[Peer]\nPublicKey=${K2}\nAllowedIPs=0.0.0.0/0\nEndpoint=a.example:1`).errors, ["v6only"]);
+  // IPv6 literals: eight groups, or fewer around one "::"
+  const ADR = a => M.vpnParse(`[Interface]\nPrivateKey=${K1}\nAddress=10.0.0.2/32, ${a}\n[Peer]\nPublicKey=${K2}\nAllowedIPs=0.0.0.0/0\nEndpoint=a.example:1`).errors;
+  check("vpn parse: IPv6 that isn't an address is refused", ["1:2/64", "1:2:3:4:5:6:7/64", "1::2::3/64", "1:2:3:4:5:6:7:8:9/64", "1:2:3:4::5:6:7:8/64", ":1::2/64", "12345::1/64", "fc00::1/129"].map(ADR),
+    Array(8).fill(["address"]));
+  check("vpn parse: IPv6 addresses", ["1:2:3:4:5:6:7:8/64", "::1/128", "fc00::/64", "1::8/64", "1:2:3:4:5:6::8/64", "FC00:BBBB::1/64"].map(ADR), Array(6).fill([]));
+  check("vpn parse: an IPv6 server address that isn't one", E2(`Endpoint=[1:2]:51820`), ["endpoint"]);
+  // keys of an obfuscated WireGuard variant (and sections wg-quick doesn't have) change how it talks: refused, not left out
+  check("vpn parse: a file for another kind of WireGuard app", [E2("Endpoint=a.example:1", "Jc = 4\nJmin = 40\nJmax = 70\nH1 = 1234"), E2("Endpoint=a.example:1\n[Obfuscation]\nMode = x")], [["variant"], ["variant"]]);
+  check("vpn parse: its sentence", M.VPN_ERR.variant, "This file is for a different kind of WireGuard app, which this router can't use. Ask your provider for a standard WireGuard configuration.");
+  // each error
+  const E = t => M.vpnParse(t).errors;
+  const peer = `[Peer]\nPublicKey=${K2}\nAllowedIPs=0.0.0.0/0\nEndpoint=vpn.example.net:51820\n`;
+  check("vpn parse: not a configuration", [E(""), E("hello"), E("client\ndev tun\nremote vpn.example.net 1194"), E(`[Peer]\nPublicKey=${K2}`)], [["not_wg"], ["not_wg"], ["not_wg"], ["not_wg"]]);
+  check("vpn parse: two servers", E(`[Interface]\nPrivateKey=${K1}\nAddress=10.0.0.2/32\n${peer}${peer}`), ["peers"]);
+  check("vpn parse: no server", E(`[Interface]\nPrivateKey=${K1}\nAddress=10.0.0.2/32\n`), ["no_peer"]);
+  check("vpn parse: private key missing", E(`[Interface]\nAddress=10.0.0.2/32\n${peer}`), ["no_key"]);
+  check("vpn parse: private key the wrong length", E(`[Interface]\nPrivateKey=${K1.slice(1)}\nAddress=10.0.0.2/32\n${peer}`), ["bad_key"]);
+  check("vpn parse: a key kept on the router (edit, or a new key)", M.vpnParse(`[Interface]\nAddress=10.0.0.2/32\n${peer}`, { keyOptional: true }).errors, []);
+  check("vpn parse: a key with a quote", E(`[Interface]\nPrivateKey=${K1.slice(0, 42)}'=\nAddress=10.0.0.2/32\n${peer}`), ["bad_key"]);
+  check("vpn parse: part of the internet only", E(`[Interface]\nPrivateKey=${K1}\nAddress=10.0.0.2/32\n[Peer]\nPublicKey=${K2}\nAllowedIPs=10.0.0.0/8, 192.168.0.0/16\nEndpoint=a.example:1`), ["partial"]);
+  check("vpn parse: IPv6 only is part of the internet", E(`[Interface]\nPrivateKey=${K1}\nAddress=10.0.0.2/32\n[Peer]\nPublicKey=${K2}\nAllowedIPs=::/0\nEndpoint=a.example:1`), ["partial"]);
+  check("vpn parse: half of IPv4 is part of the internet", E(`[Interface]\nPrivateKey=${K1}\nAddress=10.0.0.2/32\n[Peer]\nPublicKey=${K2}\nAllowedIPs=0.0.0.0/1\nEndpoint=a.example:1`), ["partial"]);
+  // the two half-internet routes some providers write instead of 0.0.0.0/0 (with or without the IPv6 halves) are the whole internet
+  const AIP = a => M.vpnParse(`[Interface]\nPrivateKey=${K1}\nAddress=10.0.0.2/32\n[Peer]\nPublicKey=${K2}\n${a}\nEndpoint=a.example:1`);
+  check("vpn parse: the half-internet pair is the whole internet", [AIP("AllowedIPs = 0.0.0.0/1, 128.0.0.0/1").fields.allowed_all, AIP("AllowedIPs = 0.0.0.0/1, 128.0.0.0/1, ::/1, 8000::/1").fields.allowed_all,
+    AIP("AllowedIPs = 128.0.0.0/1, ::/1, 0.0.0.0/1, 8000::/1").errors, AIP("AllowedIPs = 0.0.0.0/1\nAllowedIPs = 128.0.0.0/1").errors, AIP("AllowedIPs = 0.0.0.0/1,128.0.0.0/2,192.0.0.0/2").errors, AIP("AllowedIPs = 0.0.0.0/0, ::/0").errors],
+    [true, true, [], [], [], []]);
+  check("vpn parse: a set with a gap is still part of the internet", [AIP("AllowedIPs = 0.0.0.0/1, 192.0.0.0/2").errors, AIP("AllowedIPs = 0.0.0.0/1, 128.0.0.0/2, ::/1, 8000::/1").errors,
+    AIP("AllowedIPs = 128.0.0.0/1, ::/0").errors, AIP("AllowedIPs = 0.0.0.0/1, 128.0.0.0/33").errors, AIP("AllowedIPs = ::/1, 8000::/1").errors, AIP("AllowedIPs = 0.0.0.0/1, 128.0.0.0/1").fields.allowed_all === true],
+    [["partial"], ["partial"], ["partial"], ["partial"], ["partial"], true]);
+  ok("vpn parse: a refused set sends no allowed_all", !("allowed_all" in AIP("AllowedIPs = 0.0.0.0/1, 192.0.0.0/2").fields));
+  // a full tunnel that keeps home networks out (the usual calculator output): home networks stay local here anyway
+  const NOLAN = "0.0.0.0/5, 8.0.0.0/7, 11.0.0.0/8, 12.0.0.0/6, 16.0.0.0/4, 32.0.0.0/3, 64.0.0.0/2, 128.0.0.0/3, 160.0.0.0/5, 168.0.0.0/6, 172.0.0.0/12, 172.32.0.0/11, 172.64.0.0/10, "
+    + "172.128.0.0/9, 173.0.0.0/8, 174.0.0.0/7, 176.0.0.0/4, 192.0.0.0/9, 192.128.0.0/11, 192.160.0.0/13, 192.169.0.0/16, 192.170.0.0/15, 192.172.0.0/14, 192.176.0.0/12, 192.192.0.0/10, "
+    + "193.0.0.0/8, 194.0.0.0/7, 196.0.0.0/6, 200.0.0.0/5, 208.0.0.0/4, 224.0.0.0/3, ::/0";
+  check("vpn parse: everything public but the home networks (or loopback and 0/8) is the whole internet", [AIP(`AllowedIPs = ${NOLAN}`).errors, AIP(`AllowedIPs = ${NOLAN}`).fields.allowed_all,
+    AIP("AllowedIPs = 1.0.0.0/8, 2.0.0.0/7, 4.0.0.0/6, 8.0.0.0/7, 11.0.0.0/8, 12.0.0.0/6, 16.0.0.0/4, 32.0.0.0/3, 64.0.0.0/3, 96.0.0.0/4, 112.0.0.0/5, 120.0.0.0/6, 124.0.0.0/7, 126.0.0.0/8, 128.0.0.0/1").errors],
+    [[], true, []]);
+  check("vpn parse: a public range left out is part of the internet, and the sentence says what to change", [AIP("AllowedIPs = 0.0.0.0/5, 8.0.0.0/8, 9.0.0.0/8, 10.0.0.0/7, 12.0.0.0/6, 16.0.0.0/4, 32.0.0.0/3, 64.0.0.0/2, 128.0.0.0/1").errors,
+    AIP("AllowedIPs = 0.0.0.0/5, 9.0.0.0/8, 10.0.0.0/7, 12.0.0.0/6, 16.0.0.0/4, 32.0.0.0/3, 64.0.0.0/2, 128.0.0.0/1").errors, /AllowedIPs line to 0\.0\.0\.0\/0/.test(M.VPN_ERR.partial)],
+    [[], ["partial"], true]);
+  check("vpn parse: no address, a bad server key, no endpoint", E(`[Interface]\nPrivateKey=${K1}\n[Peer]\nPublicKey=nope\nAllowedIPs=0.0.0.0/0`), ["address", "peer_key", "endpoint"]);
+  check("vpn parse: an endpoint with shell characters", E(`[Interface]\nPrivateKey=${K1}\nAddress=10.0.0.2/32\n[Peer]\nPublicKey=${K2}\nAllowedIPs=0.0.0.0/0\nEndpoint=$(reboot):51820`), ["endpoint"]);
+  check("vpn parse: a port out of range", E(`[Interface]\nPrivateKey=${K1}\nAddress=10.0.0.2/32\n[Peer]\nPublicKey=${K2}\nAllowedIPs=0.0.0.0/0\nEndpoint=a.example:70000`), ["endpoint"]);
+  ok("vpn parse: every error code has its sentence", Object.values(M.VPN_ERR).every(t => typeof t === "string" && t.endsWith(".")));
+  // names
+  check("vpn name", ["Home VPN", "  ", "It's mine", "x".repeat(33), "Büro VPN", "a<b"].map(M.vpnName), ["", "name", "name", "name", "", "name"]);
+  // a card's health
+  const now = 10000;
+  check("vpn state: up", M.vpnState({ state: "up", handshake: now - 40, rx_bytes: 1.2e9, tx_bytes: 310e6 }, now), { k: "ok", badge: null, line: "Connected. Last contact 40 seconds ago · 1.2 GB down, 310 MB up", acts: [] });
+  check("vpn state: up, no reading yet", M.vpnState({ state: "up" }, now).line, "Connected.");
+  check("vpn state: never answered", [M.vpnState({ state: "connecting" }, now).badge, M.vpnState({ state: "connecting" }, now).acts], [{ t: "Not connecting", k: "slow" }, ["edit", "remove"]]);
+  check("vpn state: down, no internet", M.vpnState({ state: "down", since: now - 720, devices: 3, down: "block" }, now).line, "Stopped 12 minutes ago. 3 devices have no internet until it is back.");
+  check("vpn state: down, normal connection", M.vpnState({ state: "down", since: now - 720, devices: 1, down: "direct" }, now).line, "Stopped 12 minutes ago. 1 device is using the normal connection.");
+  check("vpn state: down, the devices' own choices", M.vpnState({ state: "down", since: now - 60 }, now, ["blocked", "direct", "blocked"]).line, "Stopped 1 minute ago. 2 devices have no internet until it is back. 1 device is using the normal connection.");
+  check("vpn state: down with no device", M.vpnState({ state: "down", since: now - 7200, devices: 0 }, now).line, "Stopped 2 hours ago.");
+  check("vpn state: stalled", [M.vpnState({ state: "stalled", handshake: now - 240, devices: 2 }, now).line, M.vpnState({ state: "stalled" }, now).badge.t], ["The VPN server stopped answering 4 minutes ago. 2 devices have no internet until it is back.", "Not answering"]);
+  check("vpn state: firewall and packages", [M.vpnState({ state: "needs_firewall" }, now).badge, M.vpnState({ state: "needs_firewall" }, now).acts, M.vpnState({ state: "missing" }, now).badge, M.vpnState({ state: "missing" }, now).acts],
+    [{ t: "Needs a firewall change", k: "slow" }, ["firewall"], { t: "Not installed", k: "drop" }, ["reinstall"]]);
+  // set up outside lookout: a tunnel is never restarted from here; an exit node is chosen again
+  check("vpn state: a tunnel set up outside lookout, down", [M.vpnState({ state: "down", since: now - 60, owned: false, kind: "tunnel", devices: 1 }, now).line, M.vpnState({ state: "down", owned: false, kind: "wireguard" }, now).acts],
+    ["Stopped 1 minute ago. 1 device has no internet until it is back. Start it again where it was set up.", []]);
+  check("vpn state: an exit node", [M.vpnState({ state: "down", owned: false, kind: "exit", devices: 0 }, now), M.vpnState({ state: "stalled", owned: false, kind: "exit", server: "lisbon-pi", down: "direct", devices: 1 }, now)],
+    [{ k: "drop", badge: { t: "Off", k: "drop" }, line: "Tailscale isn’t using this exit node now.", acts: ["restart"] },
+     { k: "slow", badge: { t: "Offline", k: "slow" }, line: "lisbon-pi is offline in your Tailscale network. 1 device is using the normal connection.", acts: [] }]);
+  // an exit node that is down: Tailscale off (remote access turns it on) is not "Use it again"
+  check("vpn state: an exit node while Tailscale is off, or another one is set", [M.vpnState({ state: "down", owned: false, kind: "exit", why: "ts_off", down: "block", devices: 2 }, now),
+      M.vpnState({ state: "down", owned: false, kind: "exit", why: "other_exit", devices: 0 }, now).line],
+    [{ k: "drop", badge: { t: "Tailscale is off", k: "drop" }, line: "Tailscale isn’t running on this router. 2 devices have no internet until it is back. Turn it on in remote access.", acts: ["remote"] },
+     "Tailscale uses another exit node now."]);
+  check("vpn model: why an exit node is down, nothing else", M.load({ schema: 2, caps: { vpn: { ok: true } }, vpn: { max: 4, conns: [
+      { id: "c1", name: "Lisbon", kind: "exit", owned: false, why: "ts_off", state: "down", down: "block", dns: false, dns4: [], devices: 0 },
+      { id: "c2", name: "Odd", kind: "exit", owned: false, why: "<b>", state: "down", down: "block", dns: false, dns4: [], devices: 0 }] } }).vpn.conns.map(c => c.why), ["ts_off", ""]);
+  check("vpn state: set up outside lookout, never answered: only remove", M.vpnState({ state: "connecting", owned: false, kind: "wireguard" }, now).acts, ["remove"]);
+  check("vpn model: kinds and the device of one set up outside lookout", M.load({ schema: 2, caps: { vpn: { ok: true } }, vpn: { max: 4, conns: [
+      { id: "c1", name: "Office", kind: "tunnel", owned: false, dev: "tun0", state: "up", down: "block", dns: false, dns4: [], devices: 0 },
+      { id: "c2", name: "Lisbon", kind: "exit", owned: false, dev: "tailscale0", server: "lisbon-pi", state: "up", down: "direct", dns: false, dns4: [], devices: 0 },
+      { id: "c3", name: "Odd", kind: "other", state: "up", down: "block", dns: false, dns4: [], devices: 0 }] } }).vpn.conns.map(c => [c.kind, c.owned, c.dev]),
+    [["tunnel", false, "tun0"], ["exit", false, "tailscale0"], ["wireguard", true, null]]);
+  // caps.vpn.flush: the confirm warns about open connections only when the router can't end them
+  check("vpn flush: ends open connections with proc or conntrack, not when absent", [undefined, null, "proc", "conntrack", false, "other"].map(M.vpnCuts), [false, false, true, true, false, false]);
+  // the document: state.vpn and devices[].vpn
+  const doc = { schema: 2, caps: { vpn: { ok: true } }, vpn: { max: 4, other: true, conns: [{ id: "c2", name: "Work", state: "down", down: "direct", dns: false, dns4: [], devices: 1 }, { id: "c1", name: "Home VPN", state: "up", down: "block", dns: true, dns4: ["10.2.0.1", "x"], server: "nl.example.net", devices: 2 }, { id: "c9x" }] },
+    devices: [{ mac: "02:00:5e:10:00:01", vpn: { via: "c1", down: null, dns: null, state: "on" } }, { mac: "02:00:5e:10:00:02", vpn: { via: "c2", down: "block", dns: true, state: "blocked" } }, { mac: "02:00:5e:10:00:03", vpn: { via: "$(x)" } }],
+    offline: [{ mac: "02:00:5e:10:00:04", vpn: { via: "c2", state: "direct" } }] };
+  const D = M.load(doc);
+  check("vpn model: connections by slot, bad ones dropped, DNS addresses checked", [D.vpn.conns.map(c => c.id), D.vpn.conns[0].dns4, D.vpn.other, D.vpn.max], [["c1", "c2"], ["10.2.0.1"], true, 4]);
+  check("vpn model: a device's choice", [D.devices[0].vpn, D.devices[1].vpn, D.devices[2].vpn, D.offline[0].vpn.state], [{ via: "c1", down: null, dns: null, state: "on" }, { via: "c2", down: "block", dns: true, state: "blocked" }, null, "direct"]);
+  check("vpn model: no vpn without caps.vpn ok", [M.load({ schema: 2 }).vpn, M.load({ schema: 2, caps: { vpn: { ok: false, why: "needs_nftables" } }, vpn: doc.vpn }).vpn], [null, null]);
+  check("vpn model: caps ok and no connection yet", M.load({ schema: 2, caps: { vpn: { ok: true } } }).vpn, { max: 4, other: false, conns: [] });
+  // a device's words: the list label, the title tag, the path hop
+  const dv = d => M.vpnDev(d, D.vpn.conns);
+  check("vpn device: through the VPN", [dv(D.devices[0]).tag, dv(D.devices[0]).hop, dv(D.devices[0]).row], [{ t: "Through Home VPN", cls: "" }, { name: "Home VPN", server: "nl.example.net" }, null]);
+  check("vpn device: VPN down, no internet", [dv(D.devices[1]).tag, dv(D.devices[1]).row, dv(D.devices[1]).hop], [{ t: "VPN down · no internet", cls: "red" }, "No internet", null]);
+  check("vpn device: VPN down, normal connection", [dv(D.offline[0]).tag, dv(D.offline[0]).line], [{ t: "VPN down · normal connection", cls: "" }, "Work isn't working, so this device uses the normal connection until it is back."]);
+  check("vpn device: none, or a connection that is gone", [dv(D.devices[2]), M.vpnDev(D.devices[0], [])], [null, null]);
+  // devices[].fwd: the port forwards that stop working on the VPN (the device page, its confirm, the picker's rows)
+  const fw = l => M.load({ schema: 2, devices: [{ mac: "02:00:5e:10:00:09", fwd: l }] }).devices[0];
+  check("vpn forwards: the model keeps good entries only", fw([{ proto: "tcp", port: 32400, name: " Plex " }, { proto: "icmp", port: 1 }, { proto: "udp", port: 8000, last: 7000 }, { proto: "both", port: 70000, last: 70010, upnp: 1 }, "x"]).fwd,
+    [{ proto: "tcp", port: 32400, last: null, name: "Plex", upnp: false }, { proto: "udp", port: 8000, last: null, name: null, upnp: false }]);
+  check("vpn forwards: none, no words", [M.vpnFwdNote(fw(undefined)), M.vpnFwdNote(fw([]), true), M.vpnFwdNote(null), fw(undefined).fwd], ["", "", "", []]);
+  check("vpn forwards: one", [M.vpnFwdNote(fw([{ proto: "tcp", port: 8080 }])), M.vpnFwdNote(fw([{ proto: "tcp", port: 8080 }]), true)],
+    ["Port forward 8080 stops working while this device uses the VPN.", "Port forward 8080 stops working on the VPN"]);
+  check("vpn forwards: a range, two, three; one port for tcp and udp once", [M.vpnFwdNote(fw([{ proto: "udp", port: 8000, last: 8010 }])),
+    M.vpnFwdNote(fw([{ proto: "tcp", port: 80 }, { proto: "udp", port: 80 }, { proto: "tcp", port: 443 }])),
+    M.vpnFwdNote(fw([{ proto: "tcp", port: 80 }, { proto: "tcp", port: 443 }, { proto: "tcp", port: 8080 }]), true)],
+    ["Port forward 8000\u2060–\u20608010 stops working while this device uses the VPN.", "Port forwards 80 and 443 stop working while this device uses the VPN.", "Port forwards 80, 443 and 8080 stop working on the VPN"]);
+  check("vpn forwards: up to 3, then how many more", M.vpnFwdNote(fw([22, 80, 443, 8080, 32400].map(port => ({ proto: "tcp", port })))),
+    "Port forwards 22, 80, 443 and 2 more stop working while this device uses the VPN.");
+  check("vpn forwards: ports an app opened by itself, alone and with the owner's", [M.vpnFwdNote(fw([{ proto: "both", port: 3074, upnp: true }])),
+    M.vpnFwdNote(fw([{ proto: "both", port: 3074, upnp: true }, { proto: "udp", port: 3478, last: 3479, upnp: true }])),
+    M.vpnFwdNote(fw([{ proto: "both", port: 3074, upnp: true }, { proto: "udp", port: 3478, upnp: true }]), true),
+    M.vpnFwdNote(fw([{ proto: "tcp", port: 32400 }, { proto: "both", port: 3074, upnp: true }]))],
+    ["Port 3074, which an app on this device opened by itself, stops working while the device uses the VPN.",
+     "Ports 3074 and 3478\u2060–\u20603479, which apps on this device opened by themselves, stop working while the device uses the VPN.",
+     "Ports 3074 and 3478 stop working on the VPN", "Port forwards 32400 and 3074 stop working while this device uses the VPN."]);
+  check("vpn forwards: every port", [M.vpnFwdNote(fw([{ proto: "both" }, { proto: "tcp", port: 80 }])), M.vpnFwdNote(fw([{ proto: "both" }]), true)],
+    ["Forwarding all ports to this device stops working while it uses the VPN.", "Forwarding all ports stops working on the VPN"]);
+  // the caps sentences: vendor firmware (Airtel), marks in use, an access point
+  const A = M.load(json("tests/golden/airtel-v2/oneshot/stdout.json"));
+  check("vpn caps: vendor firmware says why in plain words", [A.has("vpn"), A.why("vpn"), A.vpn], [false, "This router's firmware can't send single devices through a VPN. lookout can do that on routers that run OpenWrt 24.10 or newer.", null]);
+  check("vpn caps: another tool owns the marks", M.load({ schema: 2, caps: { vpn: { ok: false, why: "marks_in_use" } } }).why("vpn"), "Another tool on this router already chooses the connection each device uses, and lookout can't work alongside it. The VPN page stays off while that tool is on.");
+  check("vpn caps: an access point", M.load({ schema: 2, setup: { topology: "ap" }, caps: { vpn: { ok: false, why: "ap_mode" } } }).why("vpn"), "This runs on your main router, the one that connects to the internet.");
+  check("vpn caps: an older router that doesn't say", [M.load({ schema: 2 }).has("vpn"), M.load({ schema: 2 }).why("vpn")], [false, "Not available on this router."]);
+  // the page: nothing names a provider or another routing tool; the decoder loads only when a picture is chosen
+  const vj = read("router/www/vpn.js"), idx = read("router/www/index.html");
+  ok("vpn page: the QR decoder is not on the page", !/jsqr/i.test(idx));
+  ok("vpn page: the QR decoder is loaded on demand", /jsqr-1\.4\.0\.min\.js/.test(vj) && /createElement\('script'\)/.test(vj));
+  ok("vpn page: the configuration never goes to the router as text", !/conf:\s*text|conf:\s*\$\('vpnConf'\)/.test(vj));
+  const aj = read("router/www/app.js");
+  ok("vpn confirm: both confirms ask model.js about open connections", !/flush\s*===/.test(aj + vj) && (aj + vj).match(/vpnCuts\(D\(?\)?\.cap\('vpn'\)\.flush\)/g).length === 2);
+  ok("vpn forwards: the device page, its confirm and the picker's rows say it", (aj.match(/PM\.vpnFwdNote\(d\)/g) || []).length === 2 && /PM\.vpnFwdNote\(d, true\)/.test(vj));
+  ok("vpn DNS: the page and the device page say who sees the lookups", /DNS_T = '[^']*internet provider can see them[^']*VPN provider handles them/.test(vj) && /internet provider can see the lookups[^<]*VPN provider handles them/.test(aj));
+  ok("vpn key: no Make a new key while WireGuard isn't installed", /installed === false/.test(vj) && /vpn_no_wg'\) F\.nowg = true/.test(vj));
+  // a tunnel or an exit node already there: the page never names a tunnel program, says "Stop using", and offers
+  // remote access when Tailscale isn't set up
+  ok("vpn outside: no tunnel program named in the page's words", !/openvpn/i.test(vj) && !/openvpn/i.test(read("router/www/vpn.css")));
+  ok("vpn outside: Remove reads as Stop using, and the tunnel stays", /'Stop using tunnel'/.test(vj) && /'Stop using exit node'/.test(vj) && /The tunnel itself stays on this router/.test(vj));
+  ok("vpn outside: no Edit or Restart for a tunnel set up outside lookout", /c\.owned \? \[\{ t: 'Edit'/.test(vj) && /outside\(c\) \? \[\] : \[\{ t: 'Restart connection'/.test(vj));
+  ok("vpn exit: without Tailscale the dialog links to remote access", /data-f="toremote"/.test(vj) && /K\.go\('remote'\)/.test(vj));
+  ok("vpn exit: the card's Open remote access goes there", /remote: \['Open remote access', 'remote'\]/.test(vj) && /a === 'remote'\) return K\.go\('remote'\)/.test(vj));
+  ok("vpn exit: another tool's routing: no exit node offered, said in plain words", /ts\.why === 'other_routing'/.test(vj));
+  ok("vpn exit: Tailscale's own word for its network is not in the page's copy", !/tailnet/.test(vj) && !/tailnet/.test(read("router/www/model.js")));
+  ok("vpn adopt: the dialog sends op=vpn_adopt with dev or exit, never both", /call\('x', 'vpn_adopt', \{ name: F\.name, \.\.\.\(F\.way === 'exit' \? \{ exit: F\.sel \} : \{ dev: F\.sel \}\)/.test(vj));
+  const SAYc = page(["call.js"]).LOOKOUT_CALL;
+  ok("vpn errors: the router's refusals have sentences", ["vpn_gone", "vpn_not_ready", "vpn_full", "vpn_unsupported", "vpn_key", "vpn_no_wg"].every(c => !/That didn't work/.test(SAYc.say(new SAYc.Failure("refused", c, 400)))));
+}
+
 /* ---------- page addresses: the copies of app.js's SLUG ---------- */
 // index.html's first script sends /devices/ and deeper to /devices before any script loads, so it keeps
 // its own list of page names; the shoot scripts map view ids to addresses with slug(). Both must

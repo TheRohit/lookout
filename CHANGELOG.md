@@ -3,6 +3,59 @@
 All notable changes to lookout. Versions follow `packaging/VERSION`; the packages are
 `<version>-r<release>`.
 
+## Unreleased: a VPN for single devices
+
+Send one device, or a few, through a VPN while the rest of the network keeps the normal
+connection. The new VPN page adds a WireGuard connection from your provider's file or its QR code,
+says what it changes on the router before anything happens, and shows which devices use it.
+
+- Up to 4 connections and 64 devices. Each connection says whether it is up, when it last
+  answered and how much went through it.
+- Choose what a connection's devices do when it stops: no internet until it is back, or the
+  normal connection meanwhile. A device can have its own choice, and its own choice of where its
+  DNS lookups go.
+- Devices that must never leave by the normal connection stay off the internet from the moment
+  the router starts until the VPN is up.
+- Add devices picks several at once. The device list marks each device on a VPN; on a narrow
+  screen the device's name gives way, never the mark.
+- A port forward does not reach a device while it uses the VPN. The device page, its confirm and
+  Add devices now name the ports that stop working, including ports an app opened by itself.
+- The router can make the connection's key itself, so the private key never leaves it. A key made
+  for a connection you did not finish is kept for a day at most, and deleted when you close the
+  dialog.
+- Before adding, the page says what will change: an install, a short network restart, the
+  firewall change. Nothing runs until you agree.
+- A provider file for a different kind of WireGuard app, one without an IPv4 address, or one that
+  leaves part of the internet out is refused with a sentence that says what to change.
+- Health says when a connection is down while its devices have no internet, when WireGuard is
+  gone (as after a firmware upgrade), and when the router's firewall did not accept the VPN
+  settings (lookout tries again every few seconds; its devices are shown as not on the VPN).
+- When another tool on the router also chooses the connection some devices use, the VPN page says so.
+- Removing a connection that the firewall will not let go leaves it listed, with its devices on
+  the normal connection, so you can try again.
+- Only one install runs at a time: the VPN, remote access and Update now wait for each other, and
+  say so if one is still running after a minute.
+- Upgrading lookout keeps every connection and device as it was.
+- On an access point, or a router whose firmware cannot send single devices through a VPN, the
+  page says why the VPN is not available.
+- A tunnel already on the router, set up outside lookout, can carry chosen devices too: Add lists
+  the tunnels it finds, and lookout only adds the firewall step it needs (shown before anything
+  runs). The card says where the tunnel came from; Stop using tunnel leaves the tunnel itself as it was.
+- With remote access set up by lookout, a Tailscale exit node can carry chosen devices while the
+  rest of the network, and the router itself, keep the normal connection, from the moment the
+  router starts. The card says when the exit node is offline, no longer set, or Tailscale is off,
+  and what to do. It isn't offered while another tool chooses the connection some devices use, so that
+  tool keeps working.
+
+### Development
+
+- `python3 dev/mock.py 8765 --vpn` shows a connection with three devices; `--vpn=` also takes
+  `down`, `rules`, `other`, `noflush`, `outside`, `exit`, `exitoff`, `tunnels`, `exitnone`, `exitother` and more
+  (`dev/mock_vpn.py`).
+- `tests/unit/vpn_conf_test.lua`, `vpn_test.lua` and `vpn_flow_test.lua` cover the configuration
+  checks, the engine with a fake system and the setup job in the sandbox; every flow ends with a
+  search of the sandbox for the keys.
+
 ## 1.0.1: hardware offload check
 
 - With flow offload off, the Hardware offload row (setup page, Settings › Health and

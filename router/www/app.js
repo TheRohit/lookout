@@ -182,13 +182,13 @@ function classify(d) {
 const devIcon = (d, s = 20) => d._c.brand && BRAND[d._c.brand] ? brandSvg(d._c.brand, s) : svgI(d._c.ic, s);
 
 /* ---------- state ---------- */
-const VIEWS = ['dash', 'ins', 'map', 'wifi', 'channels', 'topo', 'radios', 'aps', 'clients', 'flows', 'logs', 'settings', 'sync', 'remote'];
+const VIEWS = ['dash', 'ins', 'map', 'wifi', 'channels', 'topo', 'radios', 'aps', 'clients', 'vpn', 'flows', 'logs', 'settings', 'sync', 'remote'];
 const S = { view: 'dash', ap: null, range: 'd1', series: 'wan', hi: null, show: { d: true, u: true, c: true }, sel: null, md: false, fopen: false, tab: 'logs', q: '', bands: {}, rband: 'all', types: {}, status: { on: true, off: false }, caps: {}, nets: {}, aps: {} };   // bands, nets, aps: connection, network and access point filters, key -> false when hidden
 const root = document.documentElement;
 let D = null, failCount = 0, busy = false;
 /* Before the first answer the page shows what it showed last time. An access point is remembered
    (per browser), so its dashboard does not open as a router's and then rearrange itself. */
-const AP_KEY = 'lookout_ap', AP_PAGES = ['flows', 'map', 'aps'];   // (aps: the access points are named on the main router)
+const AP_KEY = 'lookout_ap', AP_PAGES = ['flows', 'map', 'aps', 'vpn'];   // (aps: the access points are named on the main router; vpn: devices are routed there)
 const apNote = on => { document.documentElement.toggleAttribute('data-ap', !!on); try { on ? localStorage.setItem(AP_KEY, D && D.bridge ? 'bridge' : '1') : localStorage.removeItem(AP_KEY); } catch (e) { /* private window */ } };
 function apFirstPaint() {
   let was = null; try { was = localStorage.getItem(AP_KEY); } catch (e) { /* private window */ }
@@ -809,7 +809,7 @@ function drawList() {
   if (!held || !ord.length) ord = [...D.devices].sort(byTraffic).map(d => d.mac);
   const v = visible();
   $('clist').innerHTML = v.map(d => `<li data-dev="${esc(d.mac)}" tabindex="0" class="${d.mac === S.sel ? 'sel' : ''} ${d.offline ? 'offl' : ''} ${d.me ? 'me' : ''}" role="option" aria-selected="${d.mac === S.sel}">
-    <span class="st ${d.offline ? 'off' : d.blocked ? 'blk' : ''}"></span><span class="ic">${devIcon(d, 16)}</span><b>${esc(d._c.label)}</b>${d.me ? '<span class="you">You</span>' : ''}${netL(d)}${apL(d)}<em>${d.blocked ? 'Blocked' : d.offline ? (d.last_seen ? ago(d.last_seen) : 'Offline') : d.down_bps == null ? (away(d) ? (onMain(d) ? 'Main router' : '—') : d.link === 'wired' ? 'Wired' : '—') : mbps(d._s ?? d._t) + ' Mbps'}</em><svg class="chev" viewBox="0 0 24 24" aria-hidden="true"><path d="m9 6 6 6-6 6"/></svg></li>`).join('')
+    <span class="st ${d.offline ? 'off' : d.blocked || vpnBlk(d) ? 'blk' : ''}"></span><span class="ic">${devIcon(d, 16)}</span><b>${esc(d._c.label)}</b>${d.me ? '<span class="you">You</span>' : ''}${netL(d)}${apL(d)}${vpnL(d)}<em>${d.blocked ? 'Blocked' : vpnBlk(d) && !d.offline ? 'No internet' : d.offline ? (d.last_seen ? ago(d.last_seen) : 'Offline') : d.down_bps == null ? (away(d) ? (onMain(d) ? 'Main router' : '—') : d.link === 'wired' ? 'Wired' : '—') : mbps(d._s ?? d._t) + ' Mbps'}</em><svg class="chev" viewBox="0 0 24 24" aria-hidden="true"><path d="m9 6 6 6-6 6"/></svg></li>`).join('')
     || netEmpty()
     || `<li class="empty-li">${S.q ? `Nothing matches “${esc(S.q)}”.` : D.devices.length + D.offline.length ? 'No devices match these filters.' : 'No devices yet.'}</li>`;
   $('v-clients').classList.toggle('nodev', !(D.devices.length + D.offline.length));
@@ -865,6 +865,68 @@ function mdLine(md) {
 const netOf = d => D.segments.length > 1 && d.segment && d.segment !== D.segments[0].id && !d.offline && !away(d) ? ` · ${esc(netLabel(d.segment))} network` : '';
 // ... and in the Devices list, while the network filter shows
 const netL = d => netsOn() && netOf(d) ? `<span class="netl">${esc(netLabel(d.segment))}</span>` : '';
+/* ---------- VPN on a device (the page itself is vpn.js): the list's VPN label, the title tag, the path's hop and the
+   control above the device's actions. model.js vpnDev has the words; op=vpn_device the change. ---------- */
+const vpnOk = () => !D.ap && D.has('vpn') && !!D.vpn;
+const vpnDv = d => vpnOk() ? PM.vpnDev(d, D.vpn.conns) : null;
+const vpnL = d => vpnDv(d) ? '<span class="netl vpnl">VPN</span>' : '';   // (3 letters: never cut; the name gives way)
+const vpnBlk = d => (vpnDv(d) || {}).state === 'blocked';
+const VPN_SHIELD = '<path d="M12 3 5 5.8v5.4c0 4.4 2.9 8.2 7 9.8 4.1-1.6 7-5.4 7-9.8V5.8L12 3Z"/>';
+// what "Same as <connection>" means, under each choice's label (the option itself stays short enough for a phone)
+const VPN_DOWN = { block: 'no internet until it is back', direct: 'the normal connection until it is back' };
+const VPN_NOT = { needs_firewall: 'needs a firewall change first', missing: 'needs WireGuard reinstalled first' };
+// a connection that can't take a device yet says why (the VPN page has the fix)
+const vpnWhyNot = c => VPN_NOT[c.state] ? `${c.name} ${VPN_NOT[c.state]}. Open the VPN page to finish it.` : '';
+function vpnCtl(d) {
+  if (!vpnOk() || away(d)) return '';
+  const cs = D.vpn.conns, dv = vpnDv(d), c = dv && dv.conn;
+  if (!cs.length) return `<p class="vpnq">To send this device through a VPN, <button class="linkbtn blue" data-go="vpn">add a VPN connection</button> first.</p>`;
+  const one = cs.length === 1, c1 = cs[0], dis = one && !c && VPN_NOT[c1.state];
+  const sub = c ? [dv.line, PM.vpnFwdNote(d)].filter(Boolean).join(' ') : dis ? vpnWhyNot(c1) : one ? `Everything it does online would go through ${c1.name}.` : 'Everything it does online goes through the connection you pick.';
+  const ctl = one
+    ? `<label class="sw"><input type="checkbox" role="switch" data-vpn="via" value="${esc(c1.id)}" aria-labelledby="vpnH" aria-describedby="vpnS"${c ? ' checked' : ''}${dis ? ' disabled' : ''}><i aria-hidden="true"></i></label>`
+    : `<select class="vsel" data-vpn="via" aria-labelledby="vpnH" aria-describedby="vpnS"><option value="">Off</option>${cs.map(x => `<option value="${esc(x.id)}"${c && c.id === x.id ? ' selected' : ''}${VPN_NOT[x.state] && !(c && c.id === x.id) ? ' disabled' : ''}>${esc(x.name)}${VPN_NOT[x.state] && !(c && c.id === x.id) ? ` (${VPN_NOT[x.state].replace(' first', '')})` : ''}</option>`).join('')}</select>`;
+  let h = `<div class="vr"><div class="vk"><b id="vpnH">Send through a VPN</b><small id="vpnS">${esc(sub)}</small></div><div class="vv">${ctl}</div></div>`;
+  if (c) {
+    const v = d.vpn, opt = (val, t, on) => `<option value="${val}"${on ? ' selected' : ''}>${esc(t)}</option>`;
+    h += `<div class="vr"><div class="vk"><label for="dvVpnDown"><b>If the VPN stops</b></label><small id="dvVpnDownS">${esc(`${c.name}’s setting: ${VPN_DOWN[c.down]}.`)}</small></div><div class="vv"><select class="vsel" id="dvVpnDown" data-vpn="down" aria-describedby="dvVpnDownS">${opt('inherit', `Same as ${c.name}`, !v.down)}${opt('block', 'No internet', v.down === 'block')}${opt('direct', 'Normal connection', v.down === 'direct')}</select></div></div>`;
+    h += `<div class="vr"><div class="vk"><label for="dvVpnDns"><b>DNS lookups</b></label><small id="dvVpnDnsS">Through this router, app names, ad blocking and local names work, and your internet provider can see the lookups. Through the VPN, your VPN provider handles them, and this device loses all three. ${esc(`${c.name}’s setting: ${c.dns ? 'through the VPN' : 'through this router'}.`)}</small></div><div class="vv"><select class="vsel" id="dvVpnDns" data-vpn="dns" aria-describedby="dvVpnDnsS">${opt('inherit', `Same as ${c.name}`, v.dns == null)}${c.dns4.length ? opt('vpn', 'Through the VPN', v.dns === true) : ''}${opt('router', 'Through this router', v.dns === false)}</select></div></div>`;
+  }
+  return `<div class="vpnc" role="group" aria-labelledby="vpnH">${h}</div>`;
+}
+// turning it on asks first (what happens if the VPN stops, a private Wi-Fi address, what is open now); off needs no OK
+async function vpnSet(d, via) {
+  const label = d._c.label, mac = d.mac;
+  if (!via) {
+    await call('x', 'vpn_device', { mac }); (D.byMac[mac] || d).vpn = null;
+    return toast(`${label} uses the normal connection again`);
+  }
+  const c = D.vpn.conns.find(x => x.id === via); if (!c) return;
+  const down = (d.vpn && d.vpn.via === via && d.vpn.down) || c.down;
+  const body = [`Everything it does online goes through ${c.name}. ${down === 'direct' ? `If ${c.name} stops, it uses the normal connection until it is back.` : `If ${c.name} stops, it has no internet until it is back or you turn this off.`}`,
+    isRandom(mac) ? 'It uses a private Wi-Fi address. If it changes that address, it leaves the VPN.' : '',
+    PM.vpnFwdNote(d),
+    !PM.vpnCuts(D.cap('vpn').flush) ? 'What it has open now may stay on the normal connection for a few minutes.' : ''].filter(Boolean).join(' ');
+  if (!await ask({ title: `Send ${label} through ${c.name}?`, body, ok: 'Send through VPN' })) return false;
+  const r = await call('x', 'vpn_device', { mac, via });
+  (D.byMac[mac] || d).vpn = r && r.vpn ? r.vpn : { via, down: null, dns: null, state: c.state === 'up' ? 'on' : c.down === 'direct' ? 'direct' : 'blocked' };
+  toast(`${label} goes through ${c.name} now`);
+}
+document.addEventListener('change', async e => {
+  const t = e.target; if (!t.matches || !t.matches('#detail [data-vpn]')) return;
+  const d = D && D.byMac[S.sel]; if (!d) return;
+  const k = t.dataset.vpn, was = d.vpn;
+  try {
+    if (k === 'via') { if (await vpnSet(d, t.type === 'checkbox' ? (t.checked ? t.value : '') : t.value) === false) { t.blur(); return drawDetail(true); } }
+    else {
+      const body = { mac: d.mac, via: was.via, down: was.down || 'inherit', dns: was.dns == null ? 'inherit' : was.dns ? 'vpn' : 'router', [k]: t.value };
+      const r = await call('x', 'vpn_device', body); (D.byMac[d.mac] || d).vpn = r && r.vpn ? r.vpn : { ...was, [k]: t.value === 'inherit' ? null : k === 'dns' ? t.value === 'vpn' : t.value };
+      toast('Saved');
+    }
+  } catch (f) { failed(f, "Couldn't change it.", { vpn_not_ready: vpnWhyNot((D.vpn.conns.find(x => x.id === (k === 'via' ? t.value : was && was.via)) || {})) || undefined }); }
+  t.blur(); prep(); drawList(); drawDetail(true);
+  document.querySelector(`#detail [data-vpn="${k}"]`)?.focus({ preventScroll: true });
+});
 // the network filter leaves nothing (the other filters alone would show something): say which networks are empty, offer the rest
 function netEmpty() {
   if (S.q || !netsOn() || !Object.values(S.nets).includes(false)) return '';
@@ -944,8 +1006,10 @@ function roamCard(d) {
       <ol class="rmt" aria-label="Moves in the last 24 hours, newest first">${runs.slice(0, all ? runs.length : MAXR).map(row).join('')}</ol>${runs.length > MAXR ? `<button class="linkbtn blue rmall" data-roamall="${esc(d.mac)}">${all ? 'Show fewer' : `Show all ${runs.length}`}</button>` : ''}
     </div>`;
 }
-function drawDetail() {
+function drawDetail(force) {
   const d = D.byMac[S.sel], box = $('detail');
+  // (a select being used is not swapped under the pointer by the 2 s refresh; its change redraws with force)
+  if (!force && box.contains(document.activeElement) && document.activeElement.tagName === 'SELECT') return;
   if (!d) { box.innerHTML = D.devices.length + D.offline.length ? '<div class="card pad dim">Pick a device from the list.</div>'
     : '<div class="card pad dnone"><b>No devices seen yet</b><p>Phones, laptops and TVs show up here within a minute of joining Wi-Fi or plugging in, with their speed' + (apOff('dns') ? ' and signal' : ', signal and apps') + '.</p></div>'; return; }
   const wifi = d.link === 'wifi', wired = d.link === 'wired', apn = wifi ? apOf(d) : null;
@@ -988,7 +1052,7 @@ function drawDetail() {
   box.innerHTML = `
     <button class="linkbtn dback" data-back><svg viewBox="0 0 24 24" aria-hidden="true"><path d="m15 6-6 6 6 6"/></svg>Devices</button>
     <div class="card dhead">
-      <div class="dtitle"><span class="bigico">${devIcon(d, 28)}</span><div><h2>${esc(d._c.label)}</h2><p>${esc(d._c.kind)}${d._c.guess ? ' (guessed from its traffic)' : ''}${netOf(d)}${d.node && !d.offline ? ` · on ${esc(apName(d))}` : ''}${d.me ? ' <span class="tag blu">This device</span>' : ''}${d.blocked ? ' <span class="tag red">Blocked</span>' : ''}${d.offline ? ' <span class="tag">Offline</span>' : ''}</p>${up ? `<p class="dim small mdl">${onMain(d) ? 'On the main router, not on this access point.' : 'On a cable here or on the main router. This access point can only tell for Wi-Fi.'}</p>` : ''}${mdLine(d.mdns)}</div></div>
+      <div class="dtitle"><span class="bigico">${devIcon(d, 28)}</span><div><h2>${esc(d._c.label)}</h2><p>${esc(d._c.kind)}${d._c.guess ? ' (guessed from its traffic)' : ''}${netOf(d)}${d.node && !d.offline ? ` · on ${esc(apName(d))}` : ''}${d.me ? ' <span class="tag blu">This device</span>' : ''}${d.blocked ? ' <span class="tag red">Blocked</span>' : ''}${d.offline ? ' <span class="tag">Offline</span>' : vpnDv(d) ? ` <span class="tag${vpnDv(d).tag.cls ? ' ' + vpnDv(d).tag.cls : ''}">${esc(vpnDv(d).tag.t)}</span>` : ''}</p>${up ? `<p class="dim small mdl">${onMain(d) ? 'On the main router, not on this access point.' : 'On a cable here or on the main router. This access point can only tell for Wi-Fi.'}</p>` : ''}${mdLine(d.mdns)}</div></div>
       <div class="dstats">
         ${bare ? '' : `<span>Download<b>${rate(d.down_bps)}</b></span><span>Upload<b>${rate(d.up_bps)}</b></span>`}
         ${stats}
@@ -1001,7 +1065,8 @@ function drawDetail() {
       <div class="wire"></div>
       ${hop(svgI(D.ap ? 'radio' : 'gw'), esc(D.router.model || Box()), esc(D.ap ? U.ip4 || D.router.lan_ip || '' : (segOf(d) || {}).ip4 || D.router.lan_ip || ''))}
       <div class="wire"><span>${num(D.wan.latency_ms.isp) && !D.bridge ? Math.round(D.wan.latency_ms.isp) + ' ms' : ''}</span></div>
-      ${D.ap && !D.bridge ? hop(svgI('gw'), 'Main router', esc(U.gateway_ip4 || '')) : hop(ispGlyph(20), esc(ispName()), esc(D.wan.ip4 || ''))}`}
+      ${D.ap && !D.bridge ? hop(svgI('gw'), 'Main router', esc(U.gateway_ip4 || '')) : hop(ispGlyph(20), esc(ispName()), esc(D.wan.ip4 || ''))}
+      ${!d.offline && vpnDv(d) && vpnDv(d).hop ? `<div class="wire"></div>${hop(`<svg class="li" viewBox="0 0 24 24" width="20" height="20">${VPN_SHIELD}</svg>`, esc(vpnDv(d).hop.name), esc(vpnDv(d).hop.server))}` : ''}`}
     </div>
     ${usingNow(d)}
     ${bare && act.length < 2 ? '' : `<div class="card">
@@ -1013,6 +1078,7 @@ function drawDetail() {
     <div class="card">
       ${tabs.length > 1 ? `<div class="tabsx" role="tablist">${tabs.map(([k, l]) => `<button role="tab" data-tab="${k}" class="${S.tab === k ? 'on' : ''}" aria-selected="${S.tab === k}">${l}</button>`).join('')}</div>` : `<div class="hhead"><b>${tabs[0][1]}</b></div>`}
       <div class="tblwrap"${tabs.length > 1 ? ' role="tabpanel"' : ''}>${tbl}</div>
+      ${vpnCtl(d)}
       <div class="btns">
         ${d.offline || up ? '' : `<button class="btn pri" data-act="capture" ${left > 0 || !canCap ? 'aria-disabled="true"' : ''}${canCap ? '' : ` data-tip="${esc(D.why('capture'))}"`}>${left > 0 ? `Capturing… ${left} s` : 'Capture 30 seconds'}</button>`}
         ${cap && left <= 0 ? `<a class="btn" data-dl href="api/x?op=pcap&mac=${encodeURIComponent(d.mac)}" download="${d.mac.replace(/:/g, '')}.pcap">Download capture</a>` : ''}
@@ -1654,23 +1720,23 @@ function fkey(el) {
 const keep = fn => { const k = fkey(document.activeElement); fn(); if (k && (!document.activeElement || document.activeElement === document.body)) document.querySelector(k)?.focus({ preventScroll: true }); };
 function render() {
   setOn('.rail button[data-view]', b => b.dataset.view === ({ wifi: 'radios', channels: 'radios', sync: 'settings', remote: 'settings' }[S.view] || S.view));
-  { const inMore = ['map', 'topo', 'aps', 'flows', 'logs', 'settings', 'sync', 'remote'].includes(S.view), on = inMore && document.querySelector('.rail button.on[data-view] span');
+  { const inMore = ['map', 'topo', 'aps', 'vpn', 'flows', 'logs', 'settings', 'sync', 'remote'].includes(S.view), on = inMore && document.querySelector('.rail button.on[data-view] span');
     $('navMore').classList.toggle('on', inMore); $('navMore').querySelector('span').textContent = on ? on.textContent : 'More'; }   // New design, phone: More names the page you're on
   document.querySelectorAll('.rail button[data-view]').forEach(b => { b.removeAttribute('aria-pressed'); if (b.classList.contains('on')) b.setAttribute('aria-current', 'page'); else b.removeAttribute('aria-current'); });
   document.querySelectorAll('.view').forEach(v => v.classList.toggle('on', v.id === 'v-' + S.view));
   if (!D) return;
   drawBrand();
   // a section this router can't fill stays reachable (it says why) but its button is greyed
-  const NEED = { radios: 'wifi', wifi: 'wifi', channels: 'wifi', flows: 'flows', map: 'geo' };
+  const NEED = { radios: 'wifi', wifi: 'wifi', channels: 'wifi', flows: 'flows', map: 'geo', vpn: 'vpn' };   // (vpn: greyed where caps.vpn is not ok; not in an access point's menu)
   // (a router with no Wi-Fi of its own whose access points share theirs keeps its Wi-Fi pages: they say so)
   const can = f => f === 'wifi' ? wifiAny() : D.has(f);
   // …except on an access point: the pages only the main router can fill are not in its menu at all
-  if ((NEED[S.view] && apOff(NEED[S.view])) || (S.view === 'aps' && D.ap)) { S.view = 'dash'; S.ap = null; return render(); }
-  document.querySelectorAll('.rail button[data-view]').forEach(b => { const f = NEED[b.dataset.view], off = !!f && !can(f); b.classList.toggle('off', off); b.hidden = (!!f && apOff(f)) || (b.dataset.view === 'aps' && D.ap);
+  if ((NEED[S.view] && apOff(NEED[S.view])) || (['aps', 'vpn'].includes(S.view) && D.ap)) { S.view = 'dash'; S.ap = null; return render(); }
+  document.querySelectorAll('.rail button[data-view]').forEach(b => { const f = NEED[b.dataset.view], off = !!f && !can(f); b.classList.toggle('off', off); b.hidden = (!!f && apOff(f)) || (['aps', 'vpn'].includes(b.dataset.view) && D.ap);
     b.dataset.tip = b.getAttribute('aria-label') + (off ? ' (not available here)' : ''); });
   drawBanner();
   if (S.view !== 'settings') peerReset();   // Settings left: Other lookouts takes its order again
-  keep({ dash: drawDash, clients: () => { drawFilters(); drawList(); drawDetail(); }, topo: drawTopo, radios: drawRadios, flows: drawFlows, logs: () => { drawEvents(); drawDays(); }, settings: drawSettings, aps: () => window.LK_APS && window.LK_APS.draw(), ins: () => window.LK_INS && window.LK_INS.draw(), map: () => window.LK_MAP && window.LK_MAP.draw(), wifi: () => window.LK_WIFI && window.LK_WIFI.draw(), channels: () => window.LK_CHAN && window.LK_CHAN.draw(), sync: () => window.LK_SYNC && window.LK_SYNC.draw(), remote: () => window.LK_REMOTE && window.LK_REMOTE.draw() }[S.view]);
+  keep({ dash: drawDash, clients: () => { drawFilters(); drawList(); drawDetail(); }, topo: drawTopo, radios: drawRadios, flows: drawFlows, logs: () => { drawEvents(); drawDays(); }, settings: drawSettings, aps: () => window.LK_APS && window.LK_APS.draw(), vpn: () => window.LK_VPN && window.LK_VPN.draw(), ins: () => window.LK_INS && window.LK_INS.draw(), map: () => window.LK_MAP && window.LK_MAP.draw(), wifi: () => window.LK_WIFI && window.LK_WIFI.draw(), channels: () => window.LK_CHAN && window.LK_CHAN.draw(), sync: () => window.LK_SYNC && window.LK_SYNC.draw(), remote: () => window.LK_REMOTE && window.LK_REMOTE.draw() }[S.view]);
 }
 /* ---------- health banner: state.health[] (regressions since setup, plan 16.8). Dismissed items stay hidden until they clear and come back. ---------- */
 const HB = (() => { try { return JSON.parse(localStorage.getItem('lookout_health') || '{}'); } catch (e) { return {}; } })();
@@ -1712,7 +1778,7 @@ function drawBanner() {
    '+' when a device was open), so the in-page back buttons step back through history instead of piling
    up new entries. The web server answers a page address with index.html (uhttpd -E, packaging/values.conf;
    router/httpd.lua; dev/mock.py), and index.html sends /devices/ and deeper addresses back to /devices. ---------- */
-const SLUG = { dash: '', ins: 'insights', map: 'map', wifi: 'wifi', channels: 'channels', topo: 'topology', radios: 'radios', aps: 'access-points', clients: 'devices', flows: 'live', logs: 'logs', settings: 'settings', sync: 'sync', remote: 'remote' };
+const SLUG = { dash: '', ins: 'insights', map: 'map', wifi: 'wifi', channels: 'channels', topo: 'topology', radios: 'radios', aps: 'access-points', clients: 'devices', vpn: 'vpn', flows: 'live', logs: 'logs', settings: 'settings', sync: 'sync', remote: 'remote' };
 const BYSLUG = { ...Object.fromEntries(Object.entries(SLUG).map(([v, s]) => [s, v])), home: 'dash', 'index.html': 'dash' };   // /home and /index.html are Home too
 // the page is the address's last part; what comes before it is where the dashboard lives (/ on a router)
 const BASE = location.pathname.replace(/[^/]*$/, '');
@@ -1749,6 +1815,7 @@ addEventListener('popstate', e => {
   if (!view || !VIEWS.includes(view)) return record(false);   // an address no page owns: show it as the page on screen
   if (dlg.open) fin(null); setMore(false);
   window.LK_APS && window.LK_APS.close();   // the Access points dialogs belong to the page being left
+  window.LK_VPN && window.LK_VPN.close();   // and so do the VPN page's
   const closing = S.view === 'clients' && S.md && !(st && st.md);
   S.view = view; S.ap = view === 'aps' && st && st.ap || null; S.fopen = false; S.md = !!(st && st.md); if (S.md && st.sel) S.sel = st.sel; render();   // back to the list keeps the last device marked
   if (!st) record(false);   // a fragment typed after the address: give the entry the page's state
@@ -1903,7 +1970,9 @@ const apLeave = () => new Promise(res => { const st = history.state;
   else { S.ap = null; record(false); render(); res(); } });
 const apKit = { go, back, leave: apLeave, toList: () => { S.ap = null; record(false); }, cur: () => S.view === 'aps' ? S.ap : null, view: () => S.view, refresh: () => poll(), gl, clk, durH, dayName, dbm, sigSt, sigPos, mbps, mbpsOr, nodeNm, andList, failed,
   brandSvg, BRAND, SIG_GOOD, clampTitles, nowS, Box: () => Box(), BOX: () => BOX(), AP_BLOCKED, ownName: () => ownName() };
-window.LK = { ask, appTile, svgI, devIcon, D: () => D, ap: apKit, box: () => D ? BOX() : 'router', Box: () => D ? Box() : 'Router', boxed, isp: () => D && D.isp, homeCC: () => D && D.wan && D.wan.home_cc, logsFilter: null, chanBand: null,
+// the VPN page (vpn.js): its place in the history and the helpers it draws with
+const vpnKit = { go, refresh: () => poll(), failed, gl, bytes, isRandom, clampTitles, nowS, view: () => S.view, SHIELD: VPN_SHIELD };
+window.LK = { ask, appTile, svgI, devIcon, D: () => D, ap: apKit, vpn: vpnKit, box: () => D ? BOX() : 'router', Box: () => D ? Box() : 'Router', boxed, isp: () => D && D.isp, homeCC: () => D && D.wan && D.wan.home_cc, logsFilter: null, chanBand: null,
   menus: { nodes: nodeMenu, day: () => D.days.slice().reverse().map(d => ({ t: dayName(d), on: d === dayPick, go: () => setDay(d) })),
     evmore: () => [{ t: LG.f === 'all' && !LG.q.trim() ? 'Download events (CSV)' : `Download these ${evShown().length} (CSV)`, go: evDownload },
       { t: 'Copy as text', go: () => copyText(evShown().map(evText).join('\n'), `${plural(evShown().length, 'event')} copied`) }],

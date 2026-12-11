@@ -76,8 +76,11 @@ function R:probe(dom)
   for k, v in pairs(self.built) do if v then probes[k] = v end end
   local ctx = { cfg = self.cfg, base = self.base, scriptenv = self.scriptenv, probes = probes }
   local ok, obj = pcall(mod.new, ctx)
-  if (not ok or type(obj) ~= "table") and CAPS.FALLBACK[dom] then ok, obj = pcall(CAPS.load(CAPS.FALLBACK[dom]).new, ctx) end
+  if (not ok or type(obj) ~= "table") and CAPS.FALLBACK[dom] then mod = CAPS.load(CAPS.FALLBACK[dom]); ok, obj = pcall(mod.new, ctx) end
   if not ok or type(obj) ~= "table" then return nil end
+  -- which module it is (caps.select stamps the same on the collector's probes): an action that
+  -- runs in the request, as root, checks it (vpn/handlers.lua: nftables or not)
+  obj.SRC, obj.DOMAIN = obj.SRC or mod.SRC, obj.DOMAIN or mod.DOMAIN
   self.built[dom] = obj
   return obj
 end

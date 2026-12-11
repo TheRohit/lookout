@@ -11,8 +11,10 @@
 -- or another lookout the owner confirmed, that does not answer, by name up to three; apfeed.lua: a
 -- connected access point whose sign-in is gone or whose admin page cannot be read) are registered
 -- here. setup (setupd.health, the doctor report against the
--- one saved at setup) and remote (remote/handlers.lua) are registered by lookoutd, which holds
--- their state. ctx = { data_free = bytes free where history is kept }
+-- one saved at setup), remote (remote/handlers.lua) and vpn (vpn/handlers.health_items: a
+-- connection down while its devices have no internet, the firewall refused the VPN rules,
+-- WireGuard gone) are registered by
+-- lookoutd, which holds their state. ctx = { data_free = bytes free where history is kept }
 -- (normalize.build).
 --
 -- Plan 16.8 ids not produced yet: iface_missing (needs a fallback interface, which config.load
@@ -20,13 +22,14 @@
 -- dns_silent (needs the time of the last DNS line, analytics), offload_hides (coverage).
 local M = {}
 
-M.SOURCES = { "storage", "setup", "remote", "sync", "aps" }
+M.SOURCES = { "storage", "setup", "remote", "vpn", "sync", "aps" }
 
 M.IDS = {
   storage_missing = "storage", write_budget = "storage", storage_full = "storage",
   config_newer = "setup", setup_unfinished = "setup", firmware_changed = "setup", ["lost_*"] = "setup",
   clock_unset = "setup", low_memory = "setup",
   remote_missing = "remote", remote_public = "remote",
+  vpn_down = "vpn", vpn_rules = "vpn", vpn_missing = "vpn",
   sync_backlog = "sync",
   ap_down = "aps", ap_feed = "aps",
 }

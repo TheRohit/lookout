@@ -193,11 +193,28 @@ function M.new(ctx)
 
   local function ap() return cfg.topology == "ap" end
 
+  -- the device's addresses now, from the neighbour tables (IPv4 /proc/net/arp, IPv6 `ip -6 neigh`;
+  -- link-local left out: it never leaves the LAN), so a block also ends what it has open. Only for a
+  -- firewall probe that can delete connections (fw_nft flush; each address checked there again).
+  local function addrs(mac)
+    local l = {}
+    for line in (sys.readf("/proc/net/arp") or ""):gmatch("[^\n]+") do
+      local ip, m = line:match("^(%d+%.%d+%.%d+%.%d+)%s+%S+%s+%S+%s+(%x%x:%x%x:%x%x:%x%x:%x%x:%x%x)")
+      if ip and m:lower() == mac then l[#l + 1] = ip end
+    end
+    for line in (sys.sh("ip -6 neigh show") or ""):gmatch("[^\n]+") do
+      local ip, m = line:match("^(%x[%x:]*) .-lladdr (%x%x:%x%x:%x%x:%x%x:%x%x:%x%x)")
+      if ip and m:lower() == mac and not ip:lower():match("^fe[89ab]") then l[#l + 1] = ip end
+    end
+    return l
+  end
+
   function H.block(a)
     if ap() then return nil, AP_MODE end
     local b = loadjson(DATA .. "/blocked.json")
     b[a.mac] = true
-    probe("fw"):block(a.mac)
+    local fw = probe("fw")
+    fw:block(a.mac, fw.flush and addrs(a.mac) or nil)
     -- kick it off Wi-Fi so flows already in the hardware fast path are dropped too
     probe("wifi"):kick(a.mac)
     sys.writef(DATA .. "/blocked.json", json.stringify(b)); touch()

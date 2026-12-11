@@ -3,7 +3,10 @@
 -- tests/fixtures/remote/ first on PATH, and time is virtual:
 --
 --   local SB = require "sandbox"
---   local sb = SB.new(T, { pm = "apk" | "opkg" | nil, mem_mb = 512, tun = true })
+--   local sb = SB.new(T, { pm = "apk" | "opkg" | nil, mem_mb = 512, tun = true, vpn = true | "installed" })
+--                            vpn: the per-device VPN's fakes (tests/fixtures/vpn): an nftables
+--                            router (fw4) whose network service is the fake ubus, a guest zone;
+--                            "installed": WireGuard is there already
 --   sb.E                     remote/common env (run dir = <root>/tmp/lookout, a real path, so
 --                            spool.lua, which uses the real sys, sees the same files)
 --   sb:fake(name, value)     write a behaviour switch (tests/fixtures/remote/README.md)
@@ -29,7 +32,7 @@ end
 -- a well-formed tunnel token made of fixture values (not a credential)
 M.TOKEN = M.b64('{"a":"fixture0123456789abcdef0123","t":"00000000-0000-0000-0000-000000000000","s":"Zml4dHVyZS1ub3QtYS1yZWFsLXNlY3JldA=="}')
 
-local MAPPED = { etc = true, usr = true, tmp = true, var = true, srv = true, overlay = true, run = true, proc = true, dev = true, www = true, lib = true, bin = true, sbin = true }
+local MAPPED = { etc = true, usr = true, tmp = true, var = true, srv = true, overlay = true, run = true, proc = true, dev = true, www = true, lib = true, bin = true, sbin = true, sys = true }
 
 function M.new(T, o)
   o = o or {}
@@ -121,6 +124,22 @@ function M.new(T, o)
   for _, n in ipairs({ "curl", "uclient-fetch" }) do os.execute("ln -s '" .. sb.fx .. "/bin/" .. n .. "' '" .. root .. "/usr/bin/" .. n .. "'") end
   for _, n in ipairs({ "firewall", "lookout" }) do os.execute("ln -s '" .. sb.fx .. "/init/recorder' '" .. root .. "/etc/init.d/" .. n .. "'") end
   os.execute("cp '" .. sb.fx .. "/init/lookout-tunnel' '" .. root .. "/etc/init.d/lookout-tunnel'")
+
+  if o.vpn then
+    local vx = T.ROOT .. "/tests/fixtures/vpn"
+    os.execute("mkdir -p '" .. root .. "/sys/class/net' '" .. root .. "/usr/lib/fakepkg' '" .. root .. "/sbin' && : > '" .. root .. "/sbin/fw4'")
+    os.execute("ln -s '" .. vx .. "/bin/ubus' '" .. root .. "/usr/bin/ubus'; ln -s '" .. vx .. "/bin/nft' '" .. root .. "/usr/sbin/nft'")
+    os.execute("ln -s '" .. vx .. "/init/network' '" .. root .. "/etc/init.d/network'")
+    T.writef(root .. "/etc/config/network", "config interface 'lan'\n\toption device 'br-lan'\n\toption proto 'static'\n\nconfig interface 'wan'\n\toption device 'wan'\n\toption proto 'dhcp'\n")
+    T.writef(root .. "/etc/config/firewall", "config zone 'lan'\n\toption name 'lan'\n\tlist network 'lan'\n\toption input 'ACCEPT'\n\n"
+      .. "config zone 'wan'\n\toption name 'wan'\n\tlist network 'wan'\n\toption masq '1'\n\n"
+      .. "config zone 'guest'\n\toption name 'guest'\n\tlist network 'guest'\n\n"
+      .. "config forwarding\n\toption src 'lan'\n\toption dest 'wan'\n\nconfig forwarding\n\toption src 'guest'\n\toption dest 'wan'\n")
+    if o.vpn == "installed" then
+      os.execute("cp '" .. vx .. "/bin/wg' '" .. root .. "/usr/bin/wg' && mkdir -p '" .. root .. "/sys/module/wireguard' '" .. root .. "/var/fake' && "
+        .. ": > '" .. root .. "/usr/lib/fakepkg/wireguard-tools' && : > '" .. root .. "/usr/lib/fakepkg/kmod-wireguard' && : > '" .. root .. "/var/fake/proto-wg'")
+    end
+  end
 
   local C = require "lookout.remote.common"
   sb.cfg = { base = T.ROOT .. "/router", run_dir = sb.run, data_dir = root .. "/srv/lookout", lan = "br-lan" }

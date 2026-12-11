@@ -35,6 +35,8 @@
 -- Internal, for the init script and the tarball's start.sh:
 --   lookout _listen                one "addr:port" per line (uhttpd -p form) from server.listen
 --   lookout _get <section>.<opt>   one value from /etc/config/lookout or <base>/lookout.conf
+--   lookout _vpn_clean             remove the VPN connections lookout made (rules, tables, firewall and
+--                                  network sections, records); _uninstall does this too
 --   lookout _init-token            create the setup code if setup is not complete and none exists
 --   lookout _feed <since> [boot]   the feed's answer for the main router over SSH (one JSON line; the
 --                                  box's read-only user runs it from aplink.lua's report): what
@@ -798,17 +800,38 @@ function CMD.oneshot()
   return okexec(sys.exec("LOOKOUT_ONESHOT=1 lua " .. q(BASE .. "/lookoutd.lua"))) and 0 or 1
 end
 
--- package removal (prerm): lookout's own firewall rules and RAM directory. History and settings
--- stay, so a reinstall needs no setup.
+-- the VPN connections lookout made (vpn/setup.lua clean): every ip rule and routing table of the
+-- per-device VPN, the firewall and network sections (lookout_vpn*, lkvpn<N>), lookout's records
+-- of them and the device list. Returns whether there was anything; says when Tailscale couldn't
+-- let go of an exit node lookout chose (it was not running).
+local function vpn_clean(cfg)
+  local okv, found, warn = pcall(function()
+    local E = require("lookout.remote.common").env({ sys = sys, cfg = cfg, base = BASE, run = cfg.run_dir, data = cfg.data_dir })
+    return require("lookout.vpn.setup").clean(E)
+  end)
+  if not okv then err("vpn: ", tostring(found)); return false end
+  if warn then say(warn) end
+  return found
+end
+function CMD._vpn_clean()
+  if vpn_clean(cfgload()) then say("VPN connections removed.") end
+  return 0
+end
+
+-- package removal (prerm): lookout's own firewall rules and RAM directory, and the VPN
+-- connections it made. History and settings stay, so a reinstall needs no setup.
 function CMD._uninstall()
   local cfg = cfgload()
+  if vpn_clean(cfg) then say("The VPN connections lookout added are removed; their devices use the normal connection.") end
   local chain = cfg.fw_chain or "LOOKOUT_BLOCK"
   if chain:match("^[%w_]+$") then
     for _, t in ipairs({ "iptables", "ip6tables" }) do
       if have(t) then sys.exec(t .. " -D FORWARD -j " .. chain .. " 2>/dev/null; " .. t .. " -F " .. chain .. " 2>/dev/null; " .. t .. " -X " .. chain .. " 2>/dev/null") end
     end
   end
-  if have("nft") then sys.exec("nft delete table inet lookout 2>/dev/null") end
+  if have("nft") then sys.exec("nft delete table inet lookout 2>/dev/null; nft delete table inet lookout_guard 2>/dev/null") end
+  -- the per-device VPN's boot guard (vpn.lua; also when its module failed to load above)
+  sys.remove("/usr/share/nftables.d/ruleset-post/40-lookout-vpn.nft")
   local run = cfg.run_dir
   if run:match("^/tmp/") or run:match("^/var/run/") then sys.exec("rm -rf " .. q(run)) end
   -- the ad block list outside the run dir (/tmp/hosts on OpenWrt): dnsmasq would keep blocking

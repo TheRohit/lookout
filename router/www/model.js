@@ -560,6 +560,219 @@ function upgrade(v) {
   };
 }
 
+/* ---------- VPN (the VPN page, vpn.js, and the device page's control) ----------
+   vpnParse(text[, { keyOptional }]) -> { fields, skipped, errors }   a WireGuard configuration (a provider's file, a QR
+     code's text, or the form's lines) read in the browser: only these fields go to the router (api op=vpn_apply conf).
+     skipped: the names of the lines left out, in order (PostUp ... run commands; Table, ListenPort ... are not needed);
+     a key wg-quick doesn't know (an obfuscated variant's Jc, H1 ...) is the error variant, not skipped;
+     errors: codes (VPN_ERR), the most important first. keyOptional: an edit keeps the router's key, a new key is made there
+   vpnSummary(fields) -> "Server nl.example.net, port 51820 · address 10.2.0.2"   vpnSkipped(skipped) -> sentence | ''
+   vpnName(s) -> '' | 'name'          a connection's name (the router's vpn_name: 32 bytes, no ')
+   vpnState(conn, now[, devs]) -> { k, badge: { t, k } | null, line, acts[] }   one card's health: devs, the states of
+     its devices (devices[].vpn.state) for the "N devices have no internet" sentence. A tunnel set up outside lookout
+     (owned false, kind wireguard | tunnel) is never restarted from here; an exit node (kind exit) is chosen again
+   vpnDev(d, conns) -> { conn, name, state, row, tag: { t, cls }, hop, line } | null   a device's VPN words
+   vpnOrder(conns)                    the cards' order: by slot, so a card never jumps when its state changes
+   vpnCuts(flush) -> bool             caps.vpn.flush: the router ends a device's open connections when it moves ("proc",
+     "conntrack"); absent, what it has open may stay on the old path for a few minutes, and the confirm says so
+   vpnFwdNote(d[, short]) -> '' | sentence   a device's port forwards (devices[].fwd) stop working while it uses the VPN:
+     the sentence for the device page and its confirm, short: the line under a row of the VPN page's picker */
+const B64KEY = /^[A-Za-z0-9+/]{43}=$/;
+const V4 = /^(25[0-5]|2[0-4]\d|1\d\d|[1-9]?\d)(\.(25[0-5]|2[0-4]\d|1\d\d|[1-9]?\d)){3}$/;
+const v4num = s => s.split('.').reduce((a, o) => a * 256 + +o, 0);
+// a full IPv6 literal: eight groups of 1-4 hex digits, or fewer around one "::" (no zone, no embedded IPv4)
+const v6groups = t => { if (t === '') return 0; const g = t.split(':'); return g.every(x => /^[0-9a-f]{1,4}$/i.test(x)) ? g.length : -1; };
+const isV6 = s => { if (typeof s !== 'string' || !/^[0-9a-f:]+$/i.test(s) || !s.includes(':') || s.length > 39) return false;
+  const i = s.indexOf('::'); if (i < 0) return v6groups(s) === 8;
+  if (s.indexOf('::', i + 1) >= 0 || s.includes(':::')) return false;
+  const h = v6groups(s.slice(0, i)), t = v6groups(s.slice(i + 2)); return h >= 0 && t >= 0 && h + t <= 7; };
+const HOST = /^[A-Za-z0-9][A-Za-z0-9.-]*$/;
+const WG_CMD = ['PreUp', 'PostUp', 'PreDown', 'PostDown'];
+const WG_KEYS = { privatekey: 'PrivateKey', address: 'Address', dns: 'DNS', mtu: 'MTU', listenport: 'ListenPort', table: 'Table', fwmark: 'FwMark', saveconfig: 'SaveConfig',
+  preup: 'PreUp', postup: 'PostUp', predown: 'PreDown', postdown: 'PostDown', publickey: 'PublicKey', presharedkey: 'PresharedKey', endpoint: 'Endpoint',
+  allowedips: 'AllowedIPs', persistentkeepalive: 'PersistentKeepalive' };
+// what each error code says (the add dialog shows the first)
+const VPN_ERR = {
+  not_wg: "This isn't a WireGuard configuration. A WireGuard configuration starts with [Interface].",
+  variant: "This file is for a different kind of WireGuard app, which this router can't use. Ask your provider for a standard WireGuard configuration.",
+  peers: 'This file has more than one server. Keep one [Peer] section.',
+  no_peer: 'This configuration has no server. It needs a [Peer] section.',
+  no_key: "The private key is missing. Paste the whole file from your provider.",
+  bad_key: "The private key isn't the right length. Paste the whole file from your provider again.",
+  address: "The connection's address is missing or isn't an address. It's the Address line, like 10.2.0.2/32.",
+  peer_key: "The server's public key is missing or isn't the right length. Paste the whole file from your provider again.",
+  psk: "The preshared key isn't the right length. Paste the whole file from your provider again.",
+  endpoint: "The server's address is missing. It's the Endpoint line, like vpn.example.net:51820.",
+  v6only: "This connection has only an IPv6 address. Devices go through a VPN over IPv4, so it needs an IPv4 address too, like Address = 10.2.0.2/32.",
+  partial: "This connection only carries part of the internet, so a device couldn't browse through it. Change its AllowedIPs line to 0.0.0.0/0, then try again."
+};
+// a CIDR in AllowedIPs, as an IPv4 range [from, to), or null (IPv6, or not an address)
+function v4range(c) {
+  const m = /^([\d.]+)(?:\/(\d{1,2}))?$/.exec(c); if (!m || !V4.test(m[1])) return null;
+  const p = m[2] == null ? 32 : +m[2]; if (p > 32) return null;
+  const size = 2 ** (32 - p), lo = Math.floor(v4num(m[1]) / size) * size;
+  return [lo, lo + size];
+}
+// the ranges that are never the public internet: "this network", home networks, the carrier's shared
+// range, loopback, link-local, protocol assignments, benchmarking, multicast and reserved
+const V4LOCAL = ['0.0.0.0/8', '10.0.0.0/8', '100.64.0.0/10', '127.0.0.0/8', '169.254.0.0/16', '172.16.0.0/12', '192.0.0.0/24', '192.168.0.0/16',
+  '198.18.0.0/15', '224.0.0.0/3'].map(v4range);
+// the IPv4 internet is carried when the ranges cover all of it (0.0.0.0/0, or 0.0.0.0/1 with 128.0.0.0/1 ...), or all of it
+// but some of the ranges above (a file that keeps home networks out: they stay local here anyway)
+function v4all(list) {
+  const r = list.map(v4range).filter(Boolean).sort((a, b) => a[0] - b[0]); let end = 0;
+  const gaps = (lo, hi) => { while (lo < hi) { const n = V4LOCAL.find(([a, b]) => a <= lo && b > lo); if (!n) return false; lo = n[1]; } return true; };
+  for (const [lo, hi] of r) { if (lo > end && !gaps(end, lo)) return false; end = Math.max(end, hi); }
+  return end >= 2 ** 32 || gaps(end, 2 ** 32);
+}
+const cidr = a => { const m = /^([^/]+)(?:\/(\d{1,3}))?$/.exec(a); if (!m) return null;
+  if (V4.test(m[1])) return m[2] == null ? `${m[1]}/32` : +m[2] <= 32 ? `${m[1]}/${+m[2]}` : null;
+  if (isV6(m[1])) return m[2] == null ? `${m[1].toLowerCase()}/128` : +m[2] <= 128 ? `${m[1].toLowerCase()}/${+m[2]}` : null;
+  return null; };
+function endpoint(v) {
+  const m = /^\[([0-9a-f:]+)\]:(\d{1,5})$/i.exec(v) || /^([^:\s]+):(\d{1,5})$/.exec(v);
+  if (!m) return null;
+  const host = m[1], port = +m[2];
+  if (port < 1 || port > 65535) return null;
+  if (!(V4.test(host) || isV6(host) || (HOST.test(host) && host.length <= 253))) return null;
+  return { host: isV6(host) ? host.toLowerCase() : host, port };
+}
+function vpnParse(text, o = {}) {
+  const lines = String(text ?? '').replace(/^﻿/, '').split(/\r\n|\r|\n/);
+  const I = {}, P = [], skipped = [], errors = [];
+  let sec = null, first = true, cur = null;
+  for (const raw of lines) {
+    const ln = raw.replace(/#.*$/, '').trim();   // (wg-quick strips # comments the same way; a key has no #)
+    if (!ln || ln[0] === ';') continue;
+    const h = /^\[\s*([A-Za-z]+)\s*\]$/.exec(ln);
+    if (h) { sec = h[1].toLowerCase(); if (first && sec !== 'interface') return { fields: {}, skipped: [], errors: ['not_wg'] };
+      first = false; if (sec === 'peer') P.push(cur = {}); continue; }
+    if (first) return { fields: {}, skipped: [], errors: ['not_wg'] };
+    const eq = ln.indexOf('='); if (eq < 1) continue;
+    const k = ln.slice(0, eq).trim().toLowerCase(), v = ln.slice(eq + 1).trim(), name = WG_KEYS[k] || ln.slice(0, eq).trim();
+    const into = sec === 'interface' ? I : sec === 'peer' ? cur : null;
+    const known = sec === 'interface' ? ['privatekey', 'address', 'dns', 'mtu'] : sec === 'peer' ? ['publickey', 'presharedkey', 'endpoint', 'allowedips', 'persistentkeepalive'] : [];
+    // a key wg-quick doesn't know (Jc, H1 ... of an obfuscated variant), or a section it doesn't have, changes how the
+    // connection talks: the router's WireGuard couldn't, so the file is refused rather than read without it
+    if (!into || !WG_KEYS[k]) { errors.push('variant'); continue; }
+    if (!known.includes(k)) { skipped.push(name); continue; }
+    if (k === 'address' || k === 'dns' || k === 'allowedips') into[k] = (into[k] || []).concat(v.split(',').map(x => x.trim()).filter(Boolean));
+    else into[k] = v;
+  }
+  if (first) return { fields: {}, skipped: [], errors: ['not_wg'] };
+  const p = P[0] || {}, f = {};
+  if (P.length > 1) errors.push('peers');
+  if (!P.length) errors.push('no_peer');
+  if (I.privatekey) { if (B64KEY.test(I.privatekey)) f.private_key = I.privatekey; else errors.push('bad_key'); }
+  else if (!o.keyOptional) errors.push('no_key');
+  const all = (I.address || []).map(cidr), ad = all.filter(Boolean), a4 = ad.find(x => V4.test(x.split('/')[0])), a6 = ad.find(x => !V4.test(x.split('/')[0]));
+  f.addresses = [a4, a6].filter(Boolean);
+  if (!f.addresses.length || all.length > ad.length) errors.push('address'); else if (!a4) errors.push('v6only');   // (routed devices use IPv4 only)
+  f.dns4 = (I.dns || []).filter(x => V4.test(x)).slice(0, 2);
+  const mtu = I.mtu != null && /^\d+$/.test(I.mtu) ? +I.mtu : null;
+  if (mtu != null && mtu >= 1280 && mtu <= 1500) f.mtu = mtu; else if (I.mtu != null) skipped.push('MTU');
+  if (P.length) {
+    if (p.publickey && B64KEY.test(p.publickey)) f.public_key = p.publickey; else errors.push('peer_key');
+    if (p.presharedkey) { if (B64KEY.test(p.presharedkey)) f.preshared_key = p.presharedkey; else errors.push('psk'); }
+    const ep = p.endpoint ? endpoint(p.endpoint) : null;
+    if (ep) { f.endpoint_host = ep.host; f.endpoint_port = ep.port; } else errors.push('endpoint');
+    if (v4all(p.allowedips || [])) f.allowed_all = true; else errors.push('partial');
+    const ka = p.persistentkeepalive != null && /^\d+$/.test(p.persistentkeepalive) ? +p.persistentkeepalive : null;
+    if (ka != null && ka <= 600) f.keepalive = ka; else if (p.persistentkeepalive != null && p.persistentkeepalive !== 'off') skipped.push('PersistentKeepalive');
+  }
+  const order = Object.keys(VPN_ERR);
+  return { fields: f, skipped, errors: [...new Set(errors)].sort((a, b) => order.indexOf(a) - order.indexOf(b)) };
+}
+const vpnSummary = f => { f = obj(f); const ad = arr(f.addresses), a = ad.find(x => V4.test(String(x).split('/')[0])) || ad[0];
+  return [f.endpoint_host ? `Server ${f.endpoint_host}${f.endpoint_port ? `, port ${f.endpoint_port}` : ''}` : '', a ? `address ${String(a).replace(/\/(32|128)$/, '')}` : ''].filter(Boolean).join(' · '); };
+function vpnSkipped(skipped) {
+  const l = arr(skipped), cmd = l.filter(x => WG_CMD.includes(x)), other = [...new Set(l.filter(x => !WG_CMD.includes(x)))], u = [...new Set(cmd)];
+  const out = [];
+  if (cmd.length) out.push(`lookout leaves out ${cmd.length === 1 ? '1 line that runs commands' : `${cmd.length} lines that run commands`} (${u.join(', ')}).`);
+  if (other.length) out.push(`${cmd.length ? 'It also leaves out' : 'lookout leaves out'} ${other.join(', ')}, which it doesn’t need.`);
+  return out.join(' ');
+}
+const vpnName = s => { const t = typeof s === 'string' ? s.trim() : ''; return t && peerText(t) && !t.includes("'") && unescape(encodeURIComponent(t)).length <= 32 ? '' : 'name'; };
+// how long ago, in words: "40 seconds ago", "12 minutes ago", "3 hours ago", "2 days ago"
+const agoW = s => { s = Math.max(0, Math.floor(s)); const w = (n, u) => `${n} ${u}${n === 1 ? '' : 's'} ago`;
+  return s < 2 ? 'just now' : s < 60 ? w(s, 'second') : s < 3600 ? w(Math.floor(s / 60), 'minute') : s < 86400 ? w(Math.floor(s / 3600), 'hour') : w(Math.floor(s / 86400), 'day'); };
+const vbytes = b => b >= 1e12 ? `${(b / 1e12).toFixed(1)} TB` : b >= 1e9 ? `${(b / 1e9).toFixed(1)} GB` : b >= 1e6 ? `${b >= 1e7 ? Math.round(b / 1e6) : (b / 1e6).toFixed(1)} MB` : b >= 1e3 ? `${Math.round(b / 1e3)} KB` : `${Math.round(b)} B`;
+const nDev = (n, one, many) => `${n} ${n === 1 ? 'device' : 'devices'} ${n === 1 ? one : many}`;
+function vpnState(c, now, devs) {
+  c = obj(c); now = num(now) || Math.floor(Date.now() / 1000);
+  const since = num(c.since), hs = num(c.handshake);
+  let nb, nd;
+  if (Array.isArray(devs)) { nb = devs.filter(x => x === 'blocked').length; nd = devs.filter(x => x === 'direct').length; }
+  else { const n = num(c.devices) || 0; nb = c.down === 'direct' ? 0 : n; nd = c.down === 'direct' ? n : 0; }
+  const who = [nb ? nDev(nb, 'has no internet until it is back.', 'have no internet until it is back.') : '', nd ? nDev(nd, 'is using the normal connection.', 'are using the normal connection.') : ''].filter(Boolean).join(' ');
+  const S = c.state, exit = c.kind === 'exit', outside = c.owned === false && !exit;
+  if (exit && S === 'stalled') return { k: 'slow', badge: { t: 'Offline', k: 'slow' }, line: [`${c.server || 'The exit node'} is offline in your Tailscale network.`, who].filter(Boolean).join(' '), acts: [] };
+  // an exit node that is down: Tailscale is off (remote access turns it on), or it uses another exit node or none
+  if (exit && S === 'down' && c.why === 'ts_off') return { k: 'drop', badge: { t: 'Tailscale is off', k: 'drop' }, line: ['Tailscale isn’t running on this router.', who, 'Turn it on in remote access.'].filter(Boolean).join(' '), acts: ['remote'] };
+  if (exit && S === 'down') return { k: 'drop', badge: { t: 'Off', k: 'drop' }, line: [c.why === 'other_exit' ? 'Tailscale uses another exit node now.' : 'Tailscale isn’t using this exit node now.', who].filter(Boolean).join(' '), acts: ['restart'] };
+  if (outside && S === 'down') return { k: 'drop', badge: { t: 'Down', k: 'drop' }, line: [since ? `Stopped ${agoW(now - since)}.` : 'Stopped.', who, 'Start it again where it was set up.'].filter(Boolean).join(' '), acts: [] };
+  if (S === 'up') {
+    const tr = num(c.rx_bytes) != null && num(c.tx_bytes) != null ? `${vbytes(c.rx_bytes)} down, ${vbytes(c.tx_bytes)} up` : '';
+    return { k: 'ok', badge: null, line: `Connected.${hs ? ` Last contact ${agoW(now - hs)}` : ''}${tr ? `${hs ? ' · ' : ' '}${tr}` : ''}`, acts: [] };
+  }
+  if (S === 'connecting') return { k: 'slow', badge: { t: 'Not connecting', k: 'slow' }, line: exit ? "The exit node hasn't answered yet. Check that it is online in your Tailscale network."
+    : outside ? "The VPN server hasn't answered yet. Check the tunnel where it was set up." : "The VPN server hasn't answered yet. Check the configuration with your provider.", acts: c.owned === false ? ['remove'] : ['edit', 'remove'] };
+  if (S === 'stalled') { const t = hs || since; return { k: 'slow', badge: { t: 'Not answering', k: 'slow' }, line: [`The VPN server stopped answering${t ? ` ${agoW(now - t)}` : ''}.`, who].filter(Boolean).join(' '), acts: ['restart'] }; }
+  if (S === 'needs_firewall') return { k: 'slow', badge: { t: 'Needs a firewall change', k: 'slow' }, line: "The firewall doesn't let devices use this connection yet.", acts: ['firewall'] };
+  if (S === 'missing') return { k: 'drop', badge: { t: 'Not installed', k: 'drop' }, line: 'WireGuard is no longer installed, so this connection is off. Firmware upgrades remove added packages.', acts: ['reinstall'] };
+  // down, and anything this page doesn't know yet
+  return { k: 'drop', badge: { t: 'Down', k: 'drop' }, line: [since ? `Stopped ${agoW(now - since)}.` : 'Stopped.', who].filter(Boolean).join(' '), acts: ['restart'] };
+}
+function vpnDev(d, conns) {
+  const v = d && d.vpn; if (!v) return null;
+  const conn = arr(conns).find(c => c.id === v.via); if (!conn) return null;
+  const name = conn.name || 'VPN', st = v.state;
+  if (st === 'on') return { conn, name, state: st, row: null, tag: { t: `Through ${name}`, cls: '' }, hop: { name, server: conn.server || '' },
+    line: `Everything it does online goes through ${name}.` };
+  if (st === 'blocked') return { conn, name, state: st, row: 'No internet', tag: { t: 'VPN down · no internet', cls: 'red' }, hop: null,
+    line: `${name} isn't working, so this device has no internet until it is back or you turn this off.` };
+  return { conn, name, state: 'direct', row: null, tag: { t: 'VPN down · normal connection', cls: '' }, hop: null,
+    line: `${name} isn't working, so this device uses the normal connection until it is back.` };
+}
+const vpnOrder = conns => arr(conns).slice().sort((a, b) => String(a.id).localeCompare(String(b.id)));
+const vpnCuts = f => f === 'proc' || f === 'conntrack';
+const VPN_STATES = ['up', 'connecting', 'down', 'stalled', 'missing', 'needs_firewall'];
+// state.vpn (present when caps.vpn.ok), read once here
+function vpnOf(x) {
+  if (!x || typeof x !== 'object' || Array.isArray(x)) return null;
+  const ip4s = l => arr(l).filter(a => typeof a === 'string' && V4.test(a)).slice(0, 2);
+  const conns = arr(x.conns).map(obj).filter(c => /^c[1-4]$/.test(str(c.id) || '')).slice(0, 4).map(c => ({
+    id: c.id, name: str(c.name) || c.id, kind: ['tunnel', 'exit'].includes(c.kind) ? c.kind : 'wireguard', owned: c.owned !== false, dev: str(c.dev),
+    why: ['ts_off', 'other_exit', 'not_set'].includes(c.why) ? c.why : '',
+    state: VPN_STATES.includes(c.state) ? c.state : 'down', since: num(c.since), handshake: num(c.handshake), rx_bytes: num(c.rx_bytes), tx_bytes: num(c.tx_bytes),
+    server: str(c.server), down: c.down === 'direct' ? 'direct' : 'block', dns: c.dns === true, dns4: ip4s(c.dns4), devices: Number.isInteger(c.devices) && c.devices >= 0 ? c.devices : 0 }));
+  return { max: Number.isInteger(x.max) && x.max > 0 ? x.max : 4, other: x.other === true, conns: vpnOrder(conns) };
+}
+// devices[].vpn (only on assigned devices)
+// devices[].fwd: the router's port forwards that reach it (sent only while a VPN connection exists)
+const fwdPort = p => Number.isInteger(p) && p >= 1 && p <= 65535;
+const devFwd = l => arr(l).map(obj).filter(f => ['tcp', 'udp', 'both'].includes(f.proto) && (f.port == null || fwdPort(f.port))).slice(0, 8).map(f => {
+  const port = fwdPort(f.port) ? f.port : null;   // (none: every port)
+  return { proto: f.proto, port, last: port != null && Number.isInteger(f.last) && f.last > port && f.last <= 65535 ? f.last : null,
+    name: typeof f.name === 'string' && f.name.trim() ? f.name.trim().slice(0, 40) : null, upnp: f.upnp === true };
+});
+// A device on the VPN can't be reached by a port forward: its answers to a connection from the internet may only leave
+// through the VPN. Up to 3 ports, then "and N more"; ports an app opened by itself are said so when there are only those.
+function vpnFwdNote(d, short) {
+  const l = arr(d && d.fwd); if (!l.length) return '';
+  if (l.some(f => f.port == null)) return short ? 'Forwarding all ports stops working on the VPN' : 'Forwarding all ports to this device stops working while it uses the VPN.';
+  // (a range never breaks at its dash: word joiners around it)
+  const ports = [...new Set(l.map(f => f.last ? `${f.port}\u2060–\u2060${f.last}` : String(f.port)))], n = ports.length, one = n === 1;
+  const list = n === 1 ? ports[0] : n <= 3 ? `${ports.slice(0, -1).join(', ')} and ${ports[n - 1]}` : `${ports.slice(0, 3).join(', ')} and ${n - 3} more`;
+  const stop = one ? 'stops working' : 'stop working';
+  if (l.every(f => f.upnp)) return short ? `${one ? 'Port' : 'Ports'} ${list} ${stop} on the VPN`
+    : `${one ? 'Port' : 'Ports'} ${list}, which ${one ? 'an app on this device opened by itself' : 'apps on this device opened by themselves'}, ${stop} while the device uses the VPN.`;
+  return short ? `${one ? 'Port forward' : 'Port forwards'} ${list} ${stop} on the VPN` : `${one ? 'Port forward' : 'Port forwards'} ${list} ${stop} while this device uses the VPN.`;
+}
+const devVpn = v => { v = v && typeof v === 'object' && !Array.isArray(v) ? v : null; if (!v || !/^c[1-4]$/.test(str(v.via) || '')) return null;
+  return { via: v.via, down: v.down === 'block' || v.down === 'direct' ? v.down : null, dns: typeof v.dns === 'boolean' ? v.dns : null,
+    state: ['on', 'blocked', 'direct'].includes(v.state) ? v.state : 'on' }; };
+
 /* ---------- capabilities ---------- */
 // caps.<feature>.why -> what the UI says. Unknown reasons fall back to a plain sentence.
 const WHY = {
@@ -576,7 +789,10 @@ const WHY = {
   not_installed: 'Not installed on this router.',
   firewall_unsupported: "lookout can't manage this router's firewall, so devices can't be blocked from here.",
   no_dns: 'No DNS source was found on the router.',
-  ap_mode: 'This runs on your main router, the one that connects to the internet.'
+  ap_mode: 'This runs on your main router, the one that connects to the internet.',
+  // caps.vpn (the VPN page and the device page's control)
+  needs_nftables: "This router's firmware can't send single devices through a VPN. lookout can do that on routers that run OpenWrt 24.10 or newer.",
+  marks_in_use: "Another tool on this router already chooses the connection each device uses, and lookout can't work alongside it. The VPN page stays off while that tool is on."
 };
 function caps(raw, D) {
   const c = obj(raw.caps), has = (f, k) => k ? D.devices.some(d => d[f] === k) : false;
@@ -654,7 +870,8 @@ function device(x, online, you) {
     spark: nums(x.spark_down_mbps), act: nums(x.act), sig_hist: arr(x.sig_hist),
     apps: arr(dns.apps), domains: 'domains' in dns ? arr(dns.domains) : null, blocked_today: num(dns.blocked_today),
     flows: arr(x.flows), using: x.using && typeof x.using === 'object' ? x.using : null,
-    mdns: md ? { name: str(md.name), model: str(md.model), maker: str(md.maker), services: arr(md.services) } : null
+    mdns: md ? { name: str(md.name), model: str(md.model), maker: str(md.maker), services: arr(md.services) } : null,
+    vpn: devVpn(x.vpn), fwd: devFwd(x.fwd)
   };
   if (online && d.rate_src == null && x.rate_src === undefined && (d.down_bps != null || d.up_bps != null)) d.rate_src = 'unknown';
   if (d.rate_src == null) d.down_bps = d.up_bps = null;   // no source: no rate, whatever the numbers say
@@ -739,6 +956,7 @@ function load(raw) {
   const feat = obj(raw.features).per_device_domains;
   D.sites = typeof feat === 'boolean' ? feat : D.devices.some(d => d.domains != null);
   caps(raw, D);
+  D.vpn = D.has('vpn') ? vpnOf(raw.vpn) || { max: 4, other: false, conns: [] } : null;
   return D;
 }
 
@@ -826,5 +1044,5 @@ function update(raw, ui) {
     install: { can: !!(obj(d.install).can && newer), why: txt(obj(d.install).why, 20), job: ujob(obj(d.install).job) } };
 }
 
-(typeof window !== 'undefined' ? window : globalThis).LOOKOUT_MODEL = { load, upgrade, WHY, ins, peerHome, peerText, peerKeep, peerAction, peerToast, apCheck, apState, apFeed, apShares, nodeKey, apCanHost, feederLine, feedingLine, apPick, apFix, apNeed, apOrder, apBad, apSpan, apClash, apChanFix, apChanFixes, apLooks, apOui, apHint, yourAps, yourAp, roamRuns, update };
+(typeof window !== 'undefined' ? window : globalThis).LOOKOUT_MODEL = { load, upgrade, WHY, ins, peerHome, peerText, peerKeep, peerAction, peerToast, apCheck, apState, apFeed, apShares, nodeKey, apCanHost, feederLine, feedingLine, apPick, apFix, apNeed, apOrder, apBad, apSpan, apClash, apChanFix, apChanFixes, apLooks, apOui, apHint, yourAps, yourAp, roamRuns, update, vpnParse, vpnSummary, vpnSkipped, vpnName, vpnState, vpnDev, vpnOrder, vpnCuts, vpnFwdNote, VPN_ERR };
 })();

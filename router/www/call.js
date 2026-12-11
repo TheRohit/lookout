@@ -135,6 +135,14 @@ const SAY = {
   authkey: 'Paste a Tailscale auth key. It starts with "tskey-".',
   job: 'That has already finished, or lookout restarted. Start again.',
   spool: "The router didn't take the request. Try again.",
+  // the VPN page and the device page's VPN control
+  vpn_gone: 'That VPN connection is no longer on this router.',
+  vpn_not_ready: "That connection can't carry devices yet. Open the VPN page to finish setting it up.",
+  vpn_full: "That's as many as this router takes: 4 VPN connections, and 64 devices on them.",
+  vpn_unsupported: "This router can't send single devices through a VPN.",
+  vpn_key: 'This connection needs a private key. Paste the whole file from your provider, or make a new key.',
+  vpn_no_wg: "A key can only be made once WireGuard is installed. Add the connection from your provider's file instead.",
+  marks_in_use: "Another tool on this router already decides which connection each device uses, in a way lookout can't share. Device routing stays with that tool.",
   // the hosted history (Insights and the map, older than 35 days)
   cloud_signin: 'Sign in again to see older days.',
   cloud_down: 'The cloud copy is not answering.'

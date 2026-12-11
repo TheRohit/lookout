@@ -33,6 +33,7 @@ function M.why_text(kind, why, chk)
     no_pkg_manager = "This firmware has no package manager, so lookout can't install " .. n .. ".",
     no_tun = "This firmware lacks the TUN driver that Tailscale needs.",
     no_build = "Cloudflare doesn't publish a build for this router's processor.",
+    busy = "Another install is running on this router. Wait for it to finish, then check again.",
   }
   return t[why] or ("Couldn't check this router (" .. tostring(why) .. "). Try again.")
 end

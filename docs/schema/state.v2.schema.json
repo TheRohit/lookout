@@ -109,6 +109,33 @@
         "ipv6": {
           "$ref": "#/$defs/cap"
         },
+        "vpn": {
+          "allOf": [
+            {
+              "$ref": "#/$defs/cap"
+            }
+          ],
+          "properties": {
+            "why": {
+              "enum": [
+                "needs_nftables",
+                "ap_mode",
+                "marks_in_use",
+                null
+              ],
+              "description": "needs_nftables: the firewall is not nftables (vendor firmware, iptables); ap_mode: an access point (the main router routes); marks_in_use: another tool's rules use the packet-mark bits lookout needs, or a multi-WAN balancer is enabled"
+            },
+            "flush": {
+              "enum": [
+                "proc",
+                "conntrack",
+                false
+              ],
+              "description": "only with ok: how a device's open connections are deleted when its path changes. proc: written to /proc/net/nf_conntrack (OpenWrt's kernel); conntrack: the conntrack tool; false: no way, so they may stay on the old path for a few minutes"
+            }
+          },
+          "description": "per-device VPN routing (lookoutd, vpn.lua): ok on a router whose firewall is nftables; the top-level vpn is present only then"
+        },
         "host_rates": {
           "allOf": [
             {
@@ -805,6 +832,9 @@
         "$ref": "#/$defs/lookout_missing"
       },
       "description": "the boxes the owner confirmed that are not in lookouts (this collector has not heard them for 10 minutes of its own running time and does not list them), by name. The dashboard shows them muted with Remove (op=peer_confirm on false). Absent when none"
+    },
+    "vpn": {
+      "$ref": "#/$defs/vpn"
     },
     "feeding": {
       "type": "object",
@@ -1878,6 +1908,12 @@
           "minimum": 0,
           "description": "with roams: its moves today (since local midnight on the router, by each move's own time), the same count roaming adds up; can be more than the moves kept"
         },
+        "vpn": {
+          "$ref": "#/$defs/device_vpn"
+        },
+        "fwd": {
+          "$ref": "#/$defs/device_fwd"
+        },
         "roam_sig": {
           "type": "object",
           "description": "with roams: its signal in 5-minute buckets over up to the last 24 h, one list per node it was on (nodes[].id, \"self\" first), oldest first, run-length coded: a negative number is a bucket's reading (dBm), a positive one that many buckets with no reading on that node. Every list covers len buckets; t is the start of the newest. Buckets no node has a reading in are not kept at the start",
@@ -1987,6 +2023,12 @@
         "roams_today": {
           "$ref": "#/$defs/device/properties/roams_today"
         },
+        "vpn": {
+          "$ref": "#/$defs/device_vpn"
+        },
+        "fwd": {
+          "$ref": "#/$defs/device_fwd"
+        },
         "roam_sig": {
           "$ref": "#/$defs/device/properties/roam_sig"
         },
@@ -2006,6 +2048,220 @@
         "mac",
         "last_seen"
       ]
+    },
+    "vpn": {
+      "type": "object",
+      "description": "the VPN connections single devices can be sent through (vpn.lua V:doc): present only while caps.vpn.ok; conns is empty until one is added",
+      "required": [
+        "max",
+        "conns"
+      ],
+      "properties": {
+        "max": {
+          "type": "integer",
+          "minimum": 1,
+          "description": "how many connections this router can have (4: one packet-mark slot each)"
+        },
+        "other": {
+          "const": true,
+          "description": "another tool on this router also chooses connections for devices (an enabled policy-routing service or another tool's fwmark rules); absent: none found"
+        },
+        "conns": {
+          "type": "array",
+          "maxItems": 4,
+          "items": {
+            "$ref": "#/$defs/vpn_conn"
+          }
+        }
+      }
+    },
+    "vpn_conn": {
+      "type": "object",
+      "description": "one connection (a config vpn 'c<N>' section) and its health",
+      "required": [
+        "id",
+        "name",
+        "kind",
+        "owned",
+        "state",
+        "down",
+        "dns",
+        "dns4",
+        "devices"
+      ],
+      "properties": {
+        "id": {
+          "type": "string",
+          "pattern": "^c[1-4]$",
+          "description": "its slot: what devices[].vpn.via and the write calls name"
+        },
+        "name": {
+          "type": "string"
+        },
+        "kind": {
+          "enum": [
+            "wireguard",
+            "tunnel",
+            "exit"
+          ],
+          "description": "wireguard (lookout's, or a WireGuard interface set up outside it: handshake and bytes); tunnel: another kind of tunnel set up outside lookout (an OpenVPN client's tun device: bytes from its counters, no handshake); exit: a Tailscale exit node (server: its name; no handshake or bytes)"
+        },
+        "owned": {
+          "type": "boolean",
+          "description": "lookout made it (its network and firewall sections); false: set up outside lookout (a tunnel, or a Tailscale exit node), which lookout only routes devices through and never changes"
+        },
+        "dev": {
+          "type": "string",
+          "description": "set up outside lookout: the device it uses (tun0, wg0, tailscale0)"
+        },
+        "why": {
+          "enum": ["ts_off", "other_exit", "not_set"],
+          "description": "an exit node whose state is down: ts_off (Tailscale isn't running on the router, or tailscale0 is gone), other_exit (Tailscale uses another exit node), not_set (none)"
+        },
+        "state": {
+          "enum": [
+            "up",
+            "connecting",
+            "down",
+            "stalled",
+            "missing",
+            "needs_firewall"
+          ],
+          "description": "up; connecting: never answered (saved without a handshake); down: its interface is missing or not up (a tunnel set up outside lookout: also its operstate; an exit node: also not set in Tailscale, or Tailscale not running: why); stalled: up but no handshake for 3 minutes while it sends (an exit node: offline in its Tailscale network); missing: WireGuard is no longer installed (a firmware upgrade); needs_firewall: the firewall does not let the home network out through it"
+        },
+        "since": {
+          "$ref": "#/$defs/ts",
+          "description": "when it entered this state (as lookoutd saw it)"
+        },
+        "handshake": {
+          "$ref": "#/$defs/ts",
+          "description": "WireGuard: the last handshake; absent: none yet"
+        },
+        "rx_bytes": {
+          "type": "integer",
+          "minimum": 0,
+          "description": "WireGuard, or a tunnel's device counters: received since the interface came up"
+        },
+        "tx_bytes": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "server": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "description": "the server's host name or address (shown on the page)"
+        },
+        "ip4": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "description": "this router's address inside the tunnel"
+        },
+        "down": {
+          "enum": [
+            "block",
+            "direct"
+          ],
+          "description": "what its devices do while it is not up: block (no internet) or direct (the normal connection); a device may have its own"
+        },
+        "dns": {
+          "type": "boolean",
+          "description": "its devices' lookups go to dns4 through the tunnel (a device may have its own)"
+        },
+        "dns4": {
+          "type": "array",
+          "maxItems": 2,
+          "items": {
+            "type": "string"
+          },
+          "description": "its DNS addresses (IPv4), from the configuration"
+        },
+        "has_key": {
+          "const": true,
+          "description": "a private key is stored (never the key itself)"
+        },
+        "devices": {
+          "type": "integer",
+          "minimum": 0,
+          "description": "how many devices are assigned to it (online or not)"
+        }
+      }
+    },
+    "device_fwd": {
+      "type": "array",
+      "description": "the router's port forwards that reach this device (lib/lookout/portfwd.lua): the owner's (/etc/config/firewall redirects from a WAN zone) first, then the ports apps opened by themselves (upnp: miniupnpd's lease file). Only while a VPN connection exists, absent when none; at most 8. A device on the VPN can't be reached by any of them",
+      "minItems": 1,
+      "maxItems": 8,
+      "items": {
+        "type": "object",
+        "required": [
+          "proto"
+        ],
+        "properties": {
+          "proto": {
+            "enum": [
+              "tcp",
+              "udp",
+              "both"
+            ]
+          },
+          "port": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 65535,
+            "description": "the port on the internet side (src_dport); absent: every port"
+          },
+          "last": {
+            "type": "integer",
+            "minimum": 2,
+            "maximum": 65535,
+            "description": "a range's last port (port-last)"
+          },
+          "name": {
+            "type": "string",
+            "maxLength": 40,
+            "description": "the forward's name, or the app's description of its port"
+          },
+          "upnp": {
+            "const": true,
+            "description": "an app on the device opened it by itself (UPnP, NAT-PMP, PCP)"
+          }
+        }
+      }
+    },
+    "device_vpn": {
+      "type": "object",
+      "description": "the device is sent through a VPN connection (only on assigned devices): via (vpn.conns[].id), its own choices (absent: the connection's), and what is true now: on (through the VPN), blocked (the connection is not up and the device has no internet), direct (not up, so it uses the normal connection)",
+      "required": [
+        "via",
+        "state"
+      ],
+      "properties": {
+        "via": {
+          "type": "string",
+          "pattern": "^c[1-4]$"
+        },
+        "down": {
+          "enum": [
+            "block",
+            "direct"
+          ]
+        },
+        "dns": {
+          "type": "boolean",
+          "description": "true: lookups through the VPN; false: through this router"
+        },
+        "state": {
+          "enum": [
+            "on",
+            "blocked",
+            "direct"
+          ]
+        }
+      }
     },
     "bytes": {
       "type": [

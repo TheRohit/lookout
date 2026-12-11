@@ -2,7 +2,7 @@
 -- cookie under the new name, and the old nd_key cookie accepted once and replaced (rename-shim).
 local T = ...
 
-local function api(env, state, files)
+local function api(env, state, files, body)
   local tmp = T.tmpdir()
   local base, run = tmp .. "/base", tmp .. "/run"
   os.execute("mkdir -p " .. base .. "/data " .. run)
@@ -12,7 +12,8 @@ local function api(env, state, files)
   for k, v in pairs(files or {}) do T.writef(run .. "/" .. k, v) end
   local e = { "LOOKOUT_BASE=" .. base, "REQUEST_METHOD=GET" }
   for k, v in pairs(env) do e[#e + 1] = k .. "='" .. v .. "'" end
-  local out = T.sh("env -i PATH=$PATH " .. table.concat(e, " ") .. " lua " .. T.ROOT .. "/router/api.lua 2>&1")
+  T.writef(tmp .. "/body", body or "")
+  local out = T.sh("env -i PATH=$PATH " .. table.concat(e, " ") .. " lua " .. T.ROOT .. "/router/api.lua < " .. tmp .. "/body 2>&1")
   local viewer = T.readf(run .. "/viewer") ~= nil
   local want = T.readf(run .. "/channels.want") ~= nil
   os.execute("rm -rf " .. tmp)
@@ -330,6 +331,51 @@ T.test("api: unprivileged, bad arguments are refused before anything is queued",
   _, st = S.spooled("shell", '{"cmd":"reboot"}'); T.eq(st, "400")
   T.eq(S.pending(), 0, "nothing queued")
   os.execute("rm -rf " .. S.tmp)
+end)
+
+T.test("api: the VPN actions are queued with only their checked fields; readers answer in the request", function()
+  local S = site()
+  local J = require("lookout.sys").json
+  local PRIV = "yAnz5TF+lXXJte14tji3zlMNq+hd2rYUIgJBgB3fBmk="
+  local body = J.stringify({ name = "Home VPN", consents = { "install" }, conf = { private_key = PRIV, addresses = { "10.2.0.2/32" },
+    public_key = "xTIBA5rboUvnH4htodjb6e697QjLERt1NAB4mZqp8Dg=", endpoint_host = "vpn.example.net", endpoint_port = 51820, allowed_all = true,
+    PostUp = "touch /tmp/pwned" } })
+  local _, st, b = S.spooled("vpn_apply", body)
+  T.eq(st, "202"); local id = J.parse(b).job; T.match(id, "^[%w%-]+$", "a job id the page follows")
+  local req = J.parse(T.readf(S.run .. "/cmd/" .. id .. ".json"))
+  T.eq(req.args.conf.PostUp, nil, "lines that run commands never reach the router's side")
+  T.eq(req.args.conf.private_key, PRIV, "the key travels only in the spool request")
+  for _, c in ipairs({ { "vpn_device", '{"mac":"02:00:5e:00:00:02","via":"c1"}' }, { "vpn_conn", '{"id":"c1","down":"direct"}' },
+                       { "vpn_job", '{"verb":"remove","id":"c1"}' }, { "vpn_keygen", '{}' } }) do
+    local _, s2, b2 = S.spooled(c[1], c[2])
+    T.eq(s2, "202", c[1]); T.match(b2, '^{"', c[1])
+  end
+  T.eq(S.pending(), 5)
+  for _, c in ipairs({ { "vpn_device", '{"mac":"02:00:5e:00:00:02","via":"$(reboot)"}', "id" }, { "vpn_conn", '{"id":"c1","down":"maybe"}', "down" },
+                       { "vpn_apply", '{"name":"x","conf":{"private_key":"a\'b"}}', "conf" }, { "vpn_job", '{"verb":"reboot"}', "verb" } }) do
+    local _, s3, b3 = S.spooled(c[1], c[2])
+    T.eq(s3, "400", c[1]); T.match(b3, c[3], c[1])
+  end
+  T.eq(S.pending(), 5, "refused before anything is queued")
+  -- the readers: GET op=vpn and POST op=vpn_plan (a GET of the plan or a POST of the view: 405)
+  local _, s4, b4 = S.spooled("vpn")
+  T.eq(s4, "200"); T.ok(J.parse(b4).check ~= nil, b4)
+  local _, s5, b5 = S.spooled("vpn_plan", '{"conf_has_dns":true}')
+  T.eq(s5, "200"); T.ok(type(J.parse(b5).actions) == "table", b5)
+  T.eq(select(2, S.spooled("vpn_plan")), "405"); T.eq(select(2, S.spooled("vpn", "{}")), "405")
+  os.execute("rm -rf " .. S.tmp)
+end)
+
+T.test("api: on vendor firmware every VPN write is refused vpn_unsupported", function()
+  for _, op in ipairs({ "vpn_device", "vpn_conn", "vpn_apply", "vpn_job", "vpn_keygen", "vpn_adopt" }) do
+    local body = ({ vpn_device = '{"mac":"02:00:5e:00:00:02","via":"c1"}', vpn_conn = '{"id":"c1"}', vpn_job = '{"verb":"check"}', vpn_keygen = '{}',
+      vpn_adopt = '{"name":"x","dev":"tun0"}',
+      vpn_apply = '{"name":"x","conf":{"private_key":"yAnz5TF+lXXJte14tji3zlMNq+hd2rYUIgJBgB3fBmk=","addresses":["10.2.0.2/32"],"public_key":"xTIBA5rboUvnH4htodjb6e697QjLERt1NAB4mZqp8Dg=","endpoint_host":"h.example","endpoint_port":1,"allowed_all":true}}' })[op]
+    local out = api({ REQUEST_METHOD = "POST", QUERY_STRING = "op=" .. op, HTTP_COOKIE = "lookout_key=k3y", CONTENT_TYPE = "application/json", CONTENT_LENGTH = tostring(#body) }, nil, nil, body)
+    T.match(out, "^Status: 400", op); T.match(out, '"error":"vpn_unsupported"', op)
+  end
+  local out = api({ QUERY_STRING = "op=vpn", HTTP_COOKIE = "lookout_key=k3y" })
+  T.match(out, "^Status: 200"); T.match(out, '"why":"needs_nftables"')
 end)
 
 ------------------------------------------------------------------ in process (edge.lua): req -> res

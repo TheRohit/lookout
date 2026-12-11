@@ -4,11 +4,12 @@
 HERE=${HERE:-$(dirname "$0")}
 F="$FAKE_ROOT/var/fake"; DB="$FAKE_ROOT/usr/lib/fakepkg"; mkdir -p "$F" "$DB"
 mode() { cat "$F/pm" 2>/dev/null || echo feed; }
-ours() { case "$1" in tailscale|cloudflared|kmod-tun) return 0 ;; esac; return 1; }
+ours() { case "$1" in tailscale|cloudflared|kmod-tun|wireguard-tools|kmod-wireguard) return 0 ;; esac; return 1; }
 infeed() { [ "$(mode)" = offline ] && return 1; [ "$1" = cloudflared ] && [ "$(mode)" = nocf ] && return 1; ours "$1"; }
 installed() { [ -f "$DB/$1" ]; }
 cp_x() { mkdir -p "$(dirname "$2")"; cp "$1" "$2"; chmod 755 "$2"; }
 do_install() {
+  [ "$(mode)" = noinstall ] && return 1   # the download breaks half-way (the dry run worked)
   case "$1" in
   tailscale)
     cp_x "$HERE/tailscale" "$FAKE_ROOT/usr/sbin/tailscale"; cp_x "$HERE/tailscaled" "$FAKE_ROOT/usr/sbin/tailscaled"
@@ -17,6 +18,12 @@ do_install() {
   cloudflared)
     cp_x "$HERE/cloudflared" "$FAKE_ROOT/usr/bin/cloudflared"; cp_x "$HERE/../init/cloudflared" "$FAKE_ROOT/etc/init.d/cloudflared"
     "$FAKE_ROOT/etc/init.d/cloudflared" enable ;;
+  wireguard-tools)
+    # the VPN fakes live next to the remote-access ones (tests/fixtures/vpn); the network service
+    # learns the protocol only after a restart, unless vpn.proto says "install"
+    cp_x "$HERE/../../vpn/bin/wg" "$FAKE_ROOT/usr/bin/wg"; mkdir -p "$FAKE_ROOT/sys/module/wireguard"
+    touch "$DB/kmod-wireguard"
+    [ "$(cat "$F/vpn.proto" 2>/dev/null)" = install ] && : > "$F/proto-wg" ;;
   *) return 1 ;;
   esac
   touch "$DB/$1"
@@ -28,5 +35,7 @@ do_remove() {
     rm -f "$FAKE_ROOT/usr/sbin/tailscale" "$FAKE_ROOT/usr/sbin/tailscaled" "$FAKE_ROOT/etc/init.d/tailscale" "$DB/tailscale" ;;
   cloudflared)
     rm -f "$FAKE_ROOT/usr/bin/cloudflared" "$FAKE_ROOT/etc/init.d/cloudflared" "$DB/cloudflared" ;;
+  wireguard-tools)
+    rm -f "$FAKE_ROOT/usr/bin/wg" "$DB/wireguard-tools" "$DB/kmod-wireguard" ;;
   esac
 }

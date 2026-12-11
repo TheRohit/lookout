@@ -194,7 +194,84 @@ L.P = P
 -- firewall chain, days dir.
 Q.init(L)
 E.init(L)
-if not ONESHOT and not AP then local l = {}; for mac in pairs(L.blocked) do l[#l + 1] = mac end; FW:sync(l) end   -- re-apply blocks after a reboot (an access point blocks nothing)
+-- per-device VPN (vpn.lua): a router whose firewall is nftables can send single devices through a
+-- VPN connection. The module is loaded, and anything run, only once a connection exists (vpn_load
+-- at start and on reload); never in one-shot or replay runs. caps.vpn.flush: how a device's open
+-- connections are deleted when its path changes ("proc", "conntrack"; false: no way, the page says
+-- they may stay on the old path). A multi-WAN balancer's rules run before lookout's and send every
+-- marked packet to a WAN table, so with its init script enabled and no connection yet the page
+-- says "marks_in_use" (vpn/setup.lua's check refuses a new connection for it too).
+L.vpn_caps = AP and { ok = false, why = "ap_mode" } or (FW.SRC == "nft" and { ok = true } or { ok = false, why = "needs_nftables" })
+if L.vpn_caps.ok then L.vpn_caps.flush = FW.flush_mode and FW:flush_mode() or false end
+local function multiwan()
+  for _, n in ipairs(sys.ls("/etc/rc.d") or {}) do if n:match("^S%d+mwan3$") then return true end end
+  return false
+end
+function L.vpn_load(force)
+  if FW.SRC ~= "nft" or AP or ONESHOT or sys.replay then return end
+  if not L.vpn then
+    local S = require "lookout.settings"
+    if #S.sections(S.load(BASE), "vpn") == 0 then
+      local mw = multiwan()
+      if mw and L.vpn_caps.ok then L.vpn_caps = { ok = false, why = "marks_in_use" }
+      elseif not mw and not L.vpn_caps.ok then L.vpn_caps = { ok = true, flush = FW.flush_mode and FW:flush_mode() or false } end
+      return
+    end
+    if not L.vpn_caps.ok then L.vpn_caps = { ok = true, flush = FW.flush_mode and FW:flush_mode() or false } end
+    -- the home networks now, not at the first cycle: the guard file names them, and a rewrite
+    -- with the main LAN only, then again with all of them, would be two needless flash writes
+    if EVERY and not L.lans then L.lans = LANS.list((NP:topology() or {}).segments, cfg.lan) end
+    L.vpn = require("lookout.vpn").new({ sys = sys, cfg = cfg, base = BASE, data = DATA, run = RUN, fw = FW, viewing = viewing,
+      lans = function()
+        local l = {}
+        for _, n in ipairs(L.lans or {}) do l[#l + 1] = n.ifname end
+        if #l == 0 and cfg.lan then l[1] = cfg.lan end
+        return l
+      end,
+      -- every address the device has: its IPv4 one and the IPv6 ones the neighbour table showed at
+      -- the last connection scan (L.v6nb: address -> its IPv4 address, or its MAC when it has none)
+      ips = function(mac)
+        local ip = L.mac2ip and L.mac2ip[mac]
+        local l = { ip }
+        for a, k in pairs(L.v6nb or {}) do if k == mac or (ip and k == ip) then l[#l + 1] = a end end
+        return l
+      end,
+      blocked = function() local l = {}; for mac in pairs(L.blocked) do l[#l + 1] = mac end; return l end,
+      -- connected now: a station of this cycle's scan (L.here), what devices[] lists; the vpn_down
+      -- Health item counts only those, as the page's card does
+      online = function(mac) return L.here ~= nil and L.here[mac] ~= nil end })
+    -- first start of the engine: the table is built once, with the VPN part, the blocks and the
+    -- connections' real state (no moment without marks and guard; "direct" devices are not sent
+    -- to the normal connection and back for one cycle). Refused by the firewall: fw_nft builds
+    -- the table without it (the blocks hold), and the engine tries again from its first tick.
+    L.vpn:load(); L.vpn:check(now()); L.vpn:apply(true)
+    return
+  end
+  L.vpn:load(); L.vpn:apply(force)
+end
+-- re-apply blocks after a reboot (an access point blocks nothing). With a VPN connection the
+-- engine's first apply builds the table, blocks included; without one, this line alone (so the
+-- start-up command golden does not move).
+if not ONESHOT and not AP then
+  local okv, errv = pcall(L.vpn_load, true)
+  if not okv then io.stderr:write("lookout: vpn: " .. tostring(errv) .. "\n") end
+  if not (okv and L.vpn) then local l = {}; for mac in pairs(L.blocked) do l[#l + 1] = mac end; FW:sync(l) end
+end
+-- its Health items (vpn_down, vpn_missing), only while the engine runs
+HEALTH.register("vpn", function() return L.vpn and require("lookout.vpn.handlers").health_items(L.vpn) or {} end)
+-- the router's port forwards by device (portfwd.lua): one doesn't reach a device on the VPN, and
+-- the device page and the VPN page's picker say so (normalize: devices[].fwd). Read only while a
+-- connection exists and someone is looking: the files are stat'ed every 30 s, parsed when they change
+function L.fwd_step(t)
+  if not L.vpn then L.fwd = nil; return end
+  local PF = require "lookout.portfwd"
+  L.fwdp = L.fwdp or PF.new({ sys = sys })
+  if not L.fwdp:due(t) then return end
+  local list, ip2mac = L.fwdp:read(t), {}
+  for mac, ip in pairs(L.lease4 or {}) do ip2mac[ip] = mac end   -- (a device not on the network now: its lease)
+  for ip, mac in pairs(L.ip2mac or {}) do ip2mac[ip] = mac end
+  L.fwd = PF.bymac(list, ip2mac)
+end
 Days.init(L)
 DNS.init(L)
 US.init(L)
@@ -299,6 +376,7 @@ local function guard(t)
   if ev == "lost" then
     -- the precious files are in memory: give the RAM copy of the data dir what reload() reads
     writef(DATA .. "/names.json", json.stringify(L.names)); writef(DATA .. "/blocked.json", json.stringify(L.blocked))
+    if L.vpn then writef(DATA .. "/vpn.json", json.stringify({ v = 1, devices = L.vpn.devs })) end
     pcall(PE.save)   -- and the other lookouts the owner confirmed
     E.event("router", "storage", "History storage (" .. tostring(ST.state.path) .. ") is missing. New history is kept in memory until it is back.")
   elseif ev == "back" then
@@ -692,11 +770,13 @@ local function step()
   do local ok, m = pcall(APF.merge, nil, st, { mac2ip = mac2ip, v6only = L.v6only, now = t }); if ok then st = m else io.stderr:write("lookout: access point lists: " .. tostring(m) .. "\n") end end
   pcall(APF.lease_fill, st, mac2ip, ip2mac, L.lease4)   -- a quiet device on an access point: its address from its lease
   local devs, offline, apps, retryhist = DV.step(t, dt, st)
+  L.here = st   -- the devices connected now (devices[]; the VPN Health count)
   local cpu_pct, up_s = RT.step(st, ctot, cidle, mt, ma, smp.uptime)
   if L.feed.on then L.feed.step(t, tickn, st, smp) end
 
   -- nobody looking: skip building state.json (shell-outs + a big JSON encode)
   if live_ then
+    do local ok, err = pcall(L.fwd_step, t); if not ok then io.stderr:write("lookout: port forwards: " .. tostring(err) .. "\n") end end
     local lk = lk_
     local state = N.build(L, { t = t, interval_s = live_ and TICK or IDLE, up_s = up_s, cpu_pct = cpu_pct, sample = smp,
                                down_bps = down_bps, up_bps = up_bps, devs = devs, offline = offline, apps = apps,
@@ -780,6 +860,7 @@ local function reload()
     pcall(PE.reload)   -- the other lookouts the owner confirmed: apply what op=peer_confirm asked for
     pcall(NODES.reload)   -- the access points the owner named (op=ap_add, ap_rename, ap_remove)
     pcall(feed_check)     -- paired with the main router, or not any more (op=feed_pair, feed_unpair)
+    do local okv, errv = pcall(L.vpn_load); if not okv then warn("vpn: ", errv) end end   -- op=vpn_device, vpn_conn, a connection added or removed
     local ok, f = pcall(CONFIG.read_features, BASE)
     if ok and f.per_device_domains ~= nil and f.per_device_domains ~= N.truthy(cfg.per_device_domains) then
       cfg.per_device_domains = f.per_device_domains; cfg.src.per_device_domains = "api"
@@ -849,6 +930,7 @@ while true do
     SETUPD.restart_asked(SPATHS)
   end
   remote_tick()
+  if L.vpn then local okv, errv = pcall(L.vpn.tick, L.vpn, now(), L.tickn); if not okv then warn("vpn: ", errv) end end
   do local ok2, err2 = pcall(update_tick, now()); if not ok2 then warn("update: ", err2) end end
   reload()
   if not sys.replay then
