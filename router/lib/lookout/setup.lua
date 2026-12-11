@@ -502,7 +502,7 @@ function M.plan(draft, report, inv, o)
   if dl.geo then acts[#acts + 1] = { id = "download_geo", text = M.DOWNLOADS.geo.text, impact = M.DOWNLOADS.geo.impact, consent = "download_geo" } end
   if f.adblock and not (current and current.features.adblock) then acts[#acts + 1] = { id = "download_adblock", text = "Download the block list (1.5 MB)", impact = "uses about 1.5 MB of data", consent = "download_adblock" } end
   local dsrc = by_id(report)["dns.source"]
-  if f.dns and not (current and current.features.dns) and dsrc and dsrc.src == "dnsmasq" and dsrc.why == "logging_off" then
+  if f.dns and dsrc and dsrc.src == "dnsmasq" and dsrc.why == "logging_off" then
     acts[#acts + 1] = { id = "dns_restart", text = "Turn on DNS query logging", impact = "DNS stops for about 1 second", consent = "dns_restart", when = { "now", "04:00", "never" } }
   end
   -- last: the collector restarts itself once everything else is done

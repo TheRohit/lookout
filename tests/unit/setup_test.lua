@@ -267,6 +267,21 @@ local function install(state)
   return b
 end
 
+T.test("plan: a completed setup can still turn on skipped DNS query logging", function()
+  local b = install("complete")
+  local st = S.load(b)
+  S.set(st, "dns", "dns", "source", "dnsmasq")
+  local inv = inv_fixture({ dir = b .. "/data" })
+  local d = SETUP.clean_draft(SETUP.proposal(REPORT, inv, st))
+  T.eq(d.features.dns, true); T.eq(d.dns.logging, false)
+  local p = SETUP.plan(d, REPORT, inv, { state = "complete", settings = st })
+  T.eq(p.valid, true)
+  local job = SETUP.job_new("0123abcd", p, { "dns_restart" }, { dns_restart = "04:00" })
+  local steps = {}; for _, s in ipairs(job.steps) do steps[s.id] = s end
+  T.ok(steps.dns_restart, "offer to turn on query logging again")
+  T.eq(steps.dns_restart.at, "04:00")
+end)
+
 T.test("steps: consent decides, 04:00 is scheduled (no cron), restart only after the rest", function()
   local b = install()
   local tok = CODE.write(b .. "/data/setup-token")
