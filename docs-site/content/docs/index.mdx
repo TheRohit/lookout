@@ -1,0 +1,67 @@
+---
+title: Overview
+description: A local network dashboard that runs directly on your OpenWrt router.
+---
+
+Lookout runs on your OpenWrt router and serves a local web dashboard over your LAN. Monitor every connected device, Wi-Fi health, DNS, ad blocking, per-device VPN, and 30 days of history without extra hardware or cloud accounts.
+
+![Lookout dashboard showing router status, throughput history, top devices, and Wi-Fi health](/screens/hero.png)
+
+## Install in one command
+
+SSH into your router as `root` and run the installer:
+
+```bash tab="On your router"
+wget -qO- https://lookout.rohitm.dev/install.sh | sh
+```
+
+```bash tab="From your computer"
+curl -fsSL https://lookout.rohitm.dev/install.sh | sh -s -- --to root@192.168.1.1
+```
+
+The installer selects the build for your firmware (`.apk` on OpenWrt 25.12, `.ipk` on OpenWrt 24.10, or a standalone bundle on older and vendor builds), verifies `SHA256SUMS`, and prints the setup URL.
+
+## Supported and tested hardware
+
+Lookout is fully supported and tested on:
+
+- **JioRouter AX6000 (JIDU6101)** running OpenWrt 25.12+
+- **Airtel Xstream AOT5222ZY** running Airtel's vendor OpenWrt 22.03 firmware
+- **OpenWrt 24.10 and OpenWrt 25.12** (`.ipk`, `.apk`, and standalone builds)
+
+Other OpenWrt 24.10+ routers work in generic mode via runtime detection. See [Supported hardware](/docs/supported-hardware) for the full matrix.
+
+## Where to go next
+
+<Cards>
+  <Card
+    title="Quickstart"
+    description="Install Lookout, complete first-run setup, and check your router with lookout doctor."
+    href="/docs/quickstart"
+  />
+  <Card
+    title="Dashboard tour"
+    description="See every page in the interface and what each feature needs from your router."
+    href="/docs/dashboard"
+  />
+  <Card
+    title="Per-device VPN"
+    description="Route specific devices through WireGuard or a Tailscale exit node."
+    href="/docs/per-device-vpn"
+  />
+  <Card
+    title="Remote access"
+    description="Reach your dashboard outside your home with Tailscale or Cloudflare Tunnel."
+    href="/docs/remote-access"
+  />
+  <Card
+    title="Cloud sync"
+    description="Export history to Turso, a webhook, or Prometheus with configurable privacy levels."
+    href="/docs/cloud-sync"
+  />
+  <Card
+    title="CLI reference"
+    description="Manage setup codes, access keys, diagnostics, and updates over SSH."
+    href="/docs/cli"
+  />
+</Cards>

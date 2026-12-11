@@ -1,0 +1,18 @@
+#!/bin/sh
+# fake wg (wireguard-tools) for the VPN tests: the named readings lookout may use, key generation,
+# and a record of anything that would print a private key (wg show <dev> dump, wg showconf).
+# Switches in $FAKE_ROOT/var/fake: wg.hs (the latest handshake, epoch seconds; default 0 = none).
+F="$FAKE_ROOT/var/fake"; mkdir -p "$F"; echo "wg $*" >> "$F/wg.log"
+case "$1" in
+genkey) echo "Zml4dHVyZS1nZW5lcmF0ZWQta2V5LW5vdC1yZWFsLTA=" ;;
+pubkey) read -r k; [ -n "$k" ] || exit 1; echo "Zml4dHVyZS1wdWJsaWMtaGFsZi1vZi1nZW5rZXktMDE=" ;;
+show)
+  [ -d "$FAKE_ROOT/sys/class/net/$2" ] || { echo "Unable to access interface: No such device" >&2; exit 1; }
+  case "$3" in
+  latest-handshakes) printf 'Zml4dHVyZS1zZXJ2ZXItcHVibGljLWtleS0wMDAwMDE=\t%s\n' "$(cat "$F/wg.hs" 2>/dev/null || echo 0)" ;;
+  transfer) printf 'Zml4dHVyZS1zZXJ2ZXItcHVibGljLWtleS0wMDAwMDE=\t1000\t2000\n' ;;
+  *) echo "wg $*" >> "$F/wg.forbidden"; exit 1 ;;
+  esac ;;
+*) echo "wg $*" >> "$F/wg.forbidden"; exit 1 ;;
+esac
+exit 0

@@ -360,7 +360,16 @@ function M.run(E, id, d)
   if web and not d.http(web) then web = nil end
   local checked = sys.readf(E.run .. "/update.json")
   S:step(j, "install", "running")
+  -- a package upgrade runs the package manager: not while one of lookout's own jobs runs it
+  -- (WireGuard, remote access, the ad blocker; platform.lua's package lock)
+  local PL = require "lookout.platform"
+  local pkg = how.kind == "package"
+  if pkg and not PL.pkg_lock(sys) then
+    S:step(j, "install", "failed", PL.BUSY_TEXT)
+    return fail("busy", PL.BUSY_TEXT)
+  end
   local out, rc = sh(env .. "LOOKOUT_FROM=" .. q(U .. "/new") .. " sh " .. q(inst) .. " --version " .. to, M.INSTALL_S)
+  if pkg then PL.pkg_unlock(sys) end
   local r = rc ~= 0 and reason(out) or nil
   S:step(j, "install", rc == 0 and "ok" or "failed", nil, nil, r)
   -- another install holds the installer's lock (someone over SSH): it is theirs to finish

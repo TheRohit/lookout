@@ -74,6 +74,37 @@ T.test("validate: Settings (features, cloud sync): typed, shape-checked, the res
   T.eq(select(2, validate("sync_history", { from = "2026-01-02; x" })), "date")
 end)
 
+T.test("validate: the VPN actions (device, connection, apply with its fields, jobs, key)", function()
+  local PRIV, PUB = "yAnz5TF+lXXJte14tji3zlMNq+hd2rYUIgJBgB3fBmk=", "xTIBA5rboUvnH4htodjb6e697QjLERt1NAB4mZqp8Dg="
+  local M1 = "02:00:5e:00:00:0a"
+  T.same(validate("vpn_device", { mac = M1:upper(), via = "c1", down = "inherit", dns = "vpn", x = 1 }), { mac = M1, via = "c1", down = "inherit", dns = "vpn" })
+  T.same(validate("vpn_device", { mac = M1 }), { mac = M1 })
+  T.eq(select(2, validate("vpn_device", { mac = M1, via = "$(reboot)" })), "id")
+  T.eq(select(2, validate("vpn_device", { mac = M1, via = "c5" })), "id")
+  T.eq(select(2, validate("vpn_device", { mac = M1, via = "c1", down = "maybe" })), "down")
+  T.eq(select(2, validate("vpn_device", { mac = M1, via = "c1", dns = true })), "dns")
+  T.same(validate("vpn_conn", { id = "c2", name = " Work ", down = "direct", dns = false, dns4 = { "10.0.0.1" } }),
+         { id = "c2", name = "Work", down = "direct", dns = false, dns4 = { "10.0.0.1" } })
+  T.eq(select(2, validate("vpn_conn", { id = "c2", down = "inherit" })), "down")
+  T.eq(select(2, validate("vpn_conn", { id = "c2", dns4 = { "10.0.0.1; reboot" } })), "dns4")
+  T.eq(select(2, validate("vpn_conn", { id = "c2", name = "it's" })), "name")
+  local conf = { private_key = PRIV, addresses = { "10.2.0.2/32" }, public_key = PUB, endpoint_host = "vpn.example.net", endpoint_port = 51820,
+                 allowed_all = true, PostUp = "iptables -F", Table = "off" }
+  local c = validate("vpn_apply", { name = "Home VPN", conf = conf, consents = { "install", "fw_zone" }, newkey = false, shell = "x" })
+  T.same(c, { name = "Home VPN", newkey = false, consents = { "install", "fw_zone" }, conf = { private_key = PRIV, addresses = { "10.2.0.2/32" }, dns4 = {},
+              public_key = PUB, endpoint_host = "vpn.example.net", endpoint_port = 51820, allowed_all = true } }, "only the known fields go on")
+  conf.private_key = PRIV:sub(1, 42) .. "'="
+  T.eq(select(2, validate("vpn_apply", { name = "Home VPN", conf = conf })), "conf")
+  conf.private_key = PRIV; conf.endpoint_host = "h`id`"
+  T.eq(select(2, validate("vpn_apply", { name = "Home VPN", conf = conf })), "conf")
+  T.eq(select(2, validate("vpn_apply", { name = "Home VPN" })), "conf")
+  conf.endpoint_host = "vpn.example.net"
+  T.eq(select(2, validate("vpn_apply", { name = "Home VPN", conf = conf, consents = { "routes" } })), "consents")
+  T.same(validate("vpn_job", { verb = "remove", id = "c1", uninstall = true }), { verb = "remove", id = "c1", uninstall = true })
+  T.eq(select(2, validate("vpn_job", { verb = "rm -rf" })), "verb")
+  T.same(validate("vpn_keygen", { anything = 1 }), {})
+end)
+
 T.test("allowlist: one fixed list; every feature declares exactly its own actions, with handlers", function()
   local declared = {}
   for _, mod in ipairs(CMD.FEATURES) do
@@ -180,6 +211,35 @@ T.test("contract: not run within the wait, each action answers 202 its own way; 
   -- an unwritable queue
   local D4 = CMD.new({ run = "/nonexistent", sys = clock(), transport = { submit = function() return nil, "spool" end } })
   T.same({ D4.dispatch("rename", { mac = "02:00:5e:00:00:0a" }) }, { "503 Service Unavailable", { error = "spool" } })
+end)
+
+T.test("contract: the VPN jobs answer 202 { job }, 409 busy / vendor firmware, 400 the rest, both adapters", function()
+  local H = {
+    vpn_apply = function(a) if a.name == "busy" then return nil, "busy" end; if a.name == "full" then return nil, "vpn_full" end; return { job = "j-9" } end,
+    vpn_job = function() return nil, "vendor_firmware" end,
+    vpn_keygen = function() return { public_key = "k" } end,
+    vpn_device = function() return nil, "vpn_not_ready" end,
+  }
+  local root = CMD.new({ run = "/nonexistent", sys = clock(), root = true, handlers = H, transport = memory(H) })
+  local queued = CMD.new({ run = "/nonexistent", sys = clock(), handlers = H, transport = memory(H, true) })
+  local conf = { private_key = "yAnz5TF+lXXJte14tji3zlMNq+hd2rYUIgJBgB3fBmk=", addresses = { "10.2.0.2/32" }, public_key = "xTIBA5rboUvnH4htodjb6e697QjLERt1NAB4mZqp8Dg=",
+                 endpoint_host = "vpn.example.net", endpoint_port = 51820, allowed_all = true }
+  for _, c in ipairs({
+    { "vpn_apply", { name = "Home", conf = conf }, "202 Accepted", { job = "j-9" } },
+    { "vpn_apply", { name = "busy", conf = conf }, "409 Conflict", { error = "busy" } },
+    { "vpn_apply", { name = "full", conf = conf }, "400 Bad Request", { error = "vpn_full" } },
+    { "vpn_apply", { name = "Home", conf = { private_key = "x" } }, "400 Bad Request", { error = "conf" } },
+    { "vpn_job", { verb = "check" }, "409 Conflict", { error = "vendor_firmware" } },
+    { "vpn_keygen", {}, "200 OK", { public_key = "k" } },
+    { "vpn_device", { mac = "02:00:5e:00:00:0a", via = "c1" }, "400 Bad Request", { error = "vpn_not_ready" } },
+  }) do
+    local s1, b1 = root.dispatch(c[1], c[2])
+    local s2, b2 = queued.dispatch(c[1], c[2])
+    T.eq(s1, c[3], c[1] .. " (root)"); T.eq(s2, c[3], c[1] .. " (spool)"); T.same(b1, c[4], c[1]); T.same(b2, c[4], c[1])
+  end
+  local D = CMD.new({ run = "/nonexistent", sys = clock(), handlers = H, transport = memory(H), wait = 0 })
+  local st, b = D.dispatch("vpn_job", { verb = "check" })
+  T.eq(st, "202 Accepted"); T.match(b.job, "^m%-", "not taken yet: the request's id is the job's")
 end)
 
 T.test("submit -> take: atomic files, oldest first, deleted after reading", function()

@@ -55,7 +55,9 @@ function J:finish(ok, err, result) self.S:finish(self.j, ok, err, result, self.j
 
 -- the body of remote-job.lua: open the job, run the verb, record the outcome. Raises on a bug
 -- (remote-job.lua catches it); no pcall in here, so a test can run it in a coroutine.
-local MODS = { tailscale = "lookout.remote.tailscale", cloudflare = "lookout.remote.cloudflare" }
+-- (vpn: a VPN connection's setup, vpn/setup.lua; the same store, lock per kind and private request)
+-- (vpn_check: the VPN check alone, under its own lock; its result is check-vpn.json all the same)
+local MODS = { tailscale = "lookout.remote.tailscale", cloudflare = "lookout.remote.cloudflare", vpn = "lookout.vpn.setup", vpn_check = "lookout.vpn.setup" }
 function M.run(E, id)
   local Jo = M.open(E, id)
   if not Jo then return nil, "no such job" end
@@ -63,7 +65,7 @@ function M.run(E, id)
   local mod = require(MODS[Jo.j.kind])
   if Jo.req.verb == "check" then
     local chk = mod.check(E)
-    E.sys.writef(E.rdir .. "/check-" .. Jo.j.kind .. ".json", E.sys.json.stringify(chk))
+    E.sys.writef(E.rdir .. "/check-" .. (mod.KIND or Jo.j.kind) .. ".json", E.sys.json.stringify(chk))
     Jo:finish(true, nil, chk)
     return Jo
   end

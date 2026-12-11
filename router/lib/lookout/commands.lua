@@ -39,12 +39,13 @@ local M = {}
 
 M.WAIT_S = 15
 
-local A, SY, SU, R, WE = "lookout.actions", "lookout.sync.admin", "lookout.setupd", "lookout.remote.handlers", "lookout.wifienv"
-M.FEATURES = { A, SY, SU, R, WE }
+local A, SY, SU, R, WE, VP = "lookout.actions", "lookout.sync.admin", "lookout.setupd", "lookout.remote.handlers", "lookout.wifienv", "lookout.vpn.handlers"
+M.FEATURES = { A, SY, SU, R, WE, VP }
 M.LIST = {
   -- the dashboard (actions.lua): block, unblock, kick, capture, ad block, rename, Wi-Fi rooms, switches
   block = A, unblock = A, kick = A, rename = A, capture = A, adblock = A, adblock_update = A, adblock_allow = A, geo_update = A, update_check = A, update_install = A, adguard_install = A, adguard_drop_list = A, adguard_remove = A, adguard_login = A,
   wifi_save = A, wifi_del = A, reload = A, features = A, peer_confirm = A, ap_add = A, ap_rename = A, ap_addr = A, ap_remove = A,
+  device_privacy = A, erase_history = A,
   ap_setup = A, ap_check = A, ap_probe = A, ap_unlink = A, ap_pair = A, feed_pair = A, feed_unpair = A,
   -- Settings → Cloud sync (sync/admin.lua)
   sync_apply = SY, sync_remove = SY, sync_test = SY, sync_history = SY,
@@ -54,6 +55,10 @@ M.LIST = {
   remote_apply = R, remote_job = R, remote_authkey = R, remote_logs = R,
   -- the Channels page (wifienv.lua): switch a radio's channel and width, or restore its set width
   chan_set = WE,
+  -- the VPN page and the device page (vpn/handlers.lua): send a device through a connection, a
+  -- connection's name and choices; add, change, remove a connection (jobs, vpn/setup.lua), a new key; use a tunnel
+  -- already on the router or a Tailscale exit node
+  vpn_device = VP, vpn_conn = VP, vpn_apply = VP, vpn_job = VP, vpn_keygen = VP, vpn_adopt = VP,
 }
 
 -- Argument kinds every feature may use. Each returns the cleaned value, or nil and a reason.

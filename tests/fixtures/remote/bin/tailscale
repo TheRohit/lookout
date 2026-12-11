@@ -1,5 +1,5 @@
 #!/bin/sh
-# fake tailscale CLI: status --json, up, serve, down, logout, version (see README.md)
+# fake tailscale CLI: status --json, up, set, serve, down, logout, version (see README.md)
 F="$FAKE_ROOT/var/fake"; mkdir -p "$F"
 st() { cat "$F/ts.state" 2>/dev/null || echo NoState; }
 log() { if [ -n "$FAKE_ROOT" ]; then echo "$(date) daemon.notice tailscale[$$]: $*" >> "$F/syslog"; else logger -t tailscale "$*"; fi; }
@@ -19,7 +19,20 @@ status)
   if [ -f "$F/ts.status-slow" ]; then   # the state is read; a keyed `up` ends before this answers
     : > "$F/ts.status-read"; i=0; while [ $i -lt 5 ] && [ ! -f "$F/ts.up-done" ]; do sleep 1; i=$((i + 1)); done
   fi
-  printf '{ "Version": "1.80.3-tfake", "BackendState": "%s", "AuthURL": "%s", "Self": { %s }, "CurrentTailnet": { "Name": "someone@example.com" } }\n' "$s" "$auth" "$self"
+  # other nodes ($F/ts.peers: "ip name online" lines, all offering to be an exit node) and the
+  # exit node in use ($F/ts.exit: its address, set by `set --exit-node=`)
+  peer=""; xs=""; ex=$(cat "$F/ts.exit" 2>/dev/null)
+  if [ -f "$F/ts.peers" ]; then
+    n=0
+    while read -r ip name on; do
+      [ -n "$ip" ] || continue
+      n=$((n + 1)); o=false; [ "$on" = 1 ] && o=true; cur=false; [ "$ip" = "$ex" ] && cur=true
+      [ -n "$peer" ] && peer="$peer, "
+      peer="$peer\"nodekey:$n\": { \"ID\": \"n$n\", \"HostName\": \"$name\", \"DNSName\": \"$name.tail1234.ts.net.\", \"TailscaleIPs\": [\"$ip\"], \"ExitNodeOption\": true, \"ExitNode\": $cur, \"Online\": $o }"
+      [ "$cur" = true ] && xs=", \"ExitNodeStatus\": { \"ID\": \"n$n\", \"Online\": $o, \"TailscaleIPs\": [\"$ip/32\"] }"
+    done < "$F/ts.peers"
+  fi
+  printf '{ "Version": "1.80.3-tfake", "BackendState": "%s", "AuthURL": "%s", "Self": { %s }, "CurrentTailnet": { "Name": "someone@example.com" }, "Peer": { %s }%s }\n' "$s" "$auth" "$self" "$peer" "$xs"
   ;;
 up)
   running || { echo "failed to connect to local tailscaled" >&2; exit 1; }
@@ -46,6 +59,17 @@ up)
     sleep 1; i=$((i + 1))
   done
   exit 1
+  ;;
+set)
+  running || { echo "failed to connect to local tailscaled" >&2; exit 1; }
+  echo "$*" >> "$F/ts.set-args"
+  for a in "$@"; do case "$a" in
+    --exit-node=) rm -f "$F/ts.exit" ;;
+    --exit-node=*) ip=${a#*=}
+      grep -q "^$ip " "$F/ts.peers" 2>/dev/null || { echo "invalid value \"$ip\" for --exit-node; must be IP or unique node name" >&2; exit 1; }
+      [ -f "$F/ts.set-fail" ] && { echo "exit node not allowed" >&2; exit 1; }
+      echo "$ip" > "$F/ts.exit" ;;
+  esac; done
   ;;
 serve)
   case "$1" in

@@ -85,6 +85,33 @@ T.test("platform: dry runs through the fake apk and opkg (one size factor)", fun
   T.eq(d, nil); T.eq(why, "no_pkg_manager")
 end)
 
+T.test("platform: one package-manager run at a time (a lock every installing job shares)", function()
+  local sb = SB.new(T, { pm = "apk" })
+  local ok, err = pcall(function()
+    local p = PL.open({ sys = sb.sys })
+    -- held by a running job (this process stands in for it): the second one waits, then answers busy
+    T.eq(PL.pkg_lock(sb.sys), true)
+    local t0 = sb.sys.time()
+    local out, busy = p:install("tailscale")
+    T.eq(busy, "busy"); T.eq(out, PL.BUSY_TEXT)
+    T.ok(sb.sys.time() - t0 >= PL.PKG_WAIT_S, "it waited first")
+    T.eq(p:installed("tailscale"), false, "nothing ran")
+    T.eq(select(2, p:remove("tailscale")), "busy")
+    local d, why = p:dry_run("tailscale")
+    T.eq(d, nil); T.eq(why, "busy")
+    PL.pkg_unlock(sb.sys)
+    T.eq(select(2, p:install("tailscale")), nil); T.eq(p:installed("tailscale"), true)
+    T.ok(not sb.sys.exists(PL.PKG_LOCK .. "/pid"), "released after the run")
+    -- a holder whose process is gone is stale: taken over at once
+    sb.sys.exec("mkdir '" .. PL.PKG_LOCK .. "'"); sb.sys.writef(PL.PKG_LOCK .. "/pid", "99999999")
+    t0 = sb.sys.time()
+    T.eq(select(2, p:remove("tailscale")), nil); T.eq(p:installed("tailscale"), false)
+    T.eq(sb.sys.time(), t0, "no wait for a stale lock")
+  end)
+  sb:close()
+  if not ok then error(err, 0) end
+end)
+
 T.test("remote plans name the router's own install command (bug 2)", function()
   local TS, CF = require "lookout.remote.tailscale", require "lookout.remote.cloudflare"
   local install = { manager = "opkg", packages = { { name = "tailscale" } }, download_bytes = 1, installed_bytes = 3, estimated = true }

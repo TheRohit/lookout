@@ -106,7 +106,24 @@ plus synthetic history, DNS stats, events and flows.
     --update[=mode]  Settings › Updates and the header's "Update available" (dev/mock_update.py): bare --update
                      is available (the third-newest release in CHANGELOG.md installed); modes: ok (default, up
                      to date), available, error, updated, never (--empty), off, dev, failed, rolledback, stuck
-    --empty          a brand-new install: no devices, history, events or insights yet (Channels: no neighbours)
+    --vpn[=mode]     the VPN page and per-device VPN routing (dev/mock_vpn.py); implies --device generic. Bare --vpn
+                     is up: Home VPN (nl.example.net) up with the TV, the Mac (its own "use normal connection") and
+                     the offline desktop on it. Modes: up down (12 min, health vpn_down) stalled 2 (Home VPN and
+                     Office) setup (a job mid-way: install running 30 s, then the network restart ...) firewall
+                     (needs_firewall) missing (WireGuard gone, health vpn_missing) other (vpn.other) rules (the firewall
+                     refused the VPN part: health vpn_rules) noflush (as
+                     up, caps.vpn.flush false: open connections may stay on the old path) multiwan (a multi-WAN
+                     balancer, no connection: caps.vpn why marks_in_use) outside (as up, plus a tunnel and a WireGuard
+                     interface set up outside lookout, the second down) exit (as up, plus a Tailscale exit node) tunnels
+                     (no connection; tunnels found and Tailscale exit nodes for the Add dialog) exitnone (no connection,
+                     no tunnel, no Tailscale) exitoff (as exit, Tailscale off: the exit node down, why ts_off) exitother
+                     (as tunnels, another tool routes devices: no exit node offered). caps.vpn.flush is "proc" otherwise.
+                     Without it: generic has no connection (the empty state, WireGuard not installed), airtel is
+                     caps.vpn why needs_nftables and every VPN write 400 vpn_unsupported, --ap why ap_mode. A setup ends by
+                     its server: quiet.example.net (saved, no handshake), fail-<code>.example.net (that error)
+                     While a connection exists, devices[].fwd: the TV's Plex forward (32400), the PS5's ports a
+                     game opened by itself (3074, 3478-3479), so the device page and Add devices warn
+  --empty          a brand-new install: no devices, history, events or insights yet (Channels: no neighbours)
     --perf=tight|pending  Performance: memory nearly full (the ad blocker grew), or no reading yet (the first answer)
     --radar=N        Channels: radar hits on 5 GHz this week (default 1; 0: back at the set 160 MHz)
     --radar-min=N    Channels: the last radar hit N minutes ago (default 60; under 30: Restore must wait)
@@ -127,14 +144,14 @@ or a JSON content type. The LuCI hand-off code is
 `dev/check-schema.py` imports this file and validates state() in every switch combination."""
 import json, random, re, time, math, os, sys, hashlib
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
-import mock_setup, mock_sync, mock_remote, mock_spool, mock_channels, mock_update, mock_perf
+import mock_setup, mock_sync, mock_remote, mock_spool, mock_channels, mock_update, mock_vpn, mock_perf
 from http.server import ThreadingHTTPServer, SimpleHTTPRequestHandler
 from urllib.parse import urlparse, parse_qs
 HERE = os.path.dirname(os.path.abspath(__file__))
 WWW = os.path.join(HERE, '..', 'router', 'www')
 KEY = 'devkey'
 FX = json.load(open(os.path.join(HERE, 'fixture.json')))
-SWITCHES = ['ap-slow', 'ubus', 'no-wifi', 'wired-only', 'no-dns', 'no-flows', 'no-flow-bytes', 'no-adblock', 'adguard', 'adguard-mine', 'adguard-extra', 'adguard-lowmem', 'no-adguard', 'no-block', 'no-capture', 'no-geo', 'remote', 'sites', 'health', 'sync', 'empty', 'queue', 'ap', 'read-only-channels', 'unread-busy', 'no-discovery', 'same-id', 'vlans', 'roams', 'feeder', 'live', 'ap-sibling', 'ap-quiet', 'ap-nearby', 'no-hostapd', 'you-on-ap', 'bridge', 'ap-chain', 'ap-http', 'update']
+SWITCHES = ['ap-slow', 'ubus', 'no-wifi', 'wired-only', 'no-dns', 'no-flows', 'no-flow-bytes', 'no-adblock', 'adguard', 'adguard-mine', 'adguard-extra', 'adguard-lowmem', 'no-adguard', 'no-block', 'no-capture', 'no-geo', 'remote', 'sites', 'health', 'sync', 'empty', 'queue', 'ap', 'read-only-channels', 'unread-busy', 'no-discovery', 'same-id', 'vlans', 'roams', 'feeder', 'live', 'ap-sibling', 'ap-quiet', 'ap-nearby', 'no-hostapd', 'you-on-ap', 'bridge', 'ap-chain', 'ap-http', 'update', 'vpn']
 OPT = {'device': 'airtel'}
 def configure(argv):
     """Set the switches (a list like ['--device', 'generic', '--no-dns']); returns the port, if one was given."""
@@ -145,6 +162,7 @@ def configure(argv):
         elif a.startswith('--setup='): OPT['setup'] = a.split('=', 1)[1]
         elif a.startswith('--remote='): OPT['remote'] = a.split('=', 1)[1]
         elif a.startswith('--update='): OPT['update'] = a.split('=', 1)[1]
+        elif a.startswith('--vpn='): OPT['vpn'] = a.split('=', 1)[1]
         elif a.startswith('--state='): OPT['state'] = a.split('=', 1)[1]
         elif a.startswith('--perf='): OPT['perf'] = a.split('=', 1)[1]
         elif a.startswith('--radar='): OPT['radar'] = int(a.split('=', 1)[1])
@@ -169,6 +187,7 @@ def configure(argv):
     if OPT.get('feeder'): OPT['ubus'] = True
     FEEDING['paired'] = bool(OPT.get('feeder') and OPT.get('ap')); FEEDING['last'] = None
     if OPT.get('vlans') and not dev_given: OPT['device'] = 'generic'   # the vendor firmware has one LAN
+    if OPT.get('vpn') and not dev_given: OPT['device'] = 'generic'     # the vendor firmware has no nftables
     if OPT.get('bridge'): OPT['ap'] = True
     if OPT['device'] not in ('airtel', 'generic'): raise SystemExit('mock.py: --device is airtel or generic')
     if OPT.get('setup', 'jio') not in mock_setup.SCEN: raise SystemExit('mock.py: --setup is ' + '|'.join(mock_setup.SCEN))
@@ -178,16 +197,20 @@ def configure(argv):
     mock_update.reset(OPT.get('update') or ('never' if OPT.get('empty') else 'ok'))
     if OPT.get('remote') is True: OPT['remote'] = 'outside'
     REMOTE[0] = mock_remote.Remote(OPT.get('remote') or 'fresh', vendor=OPT['device'] == 'airtel')   # the Airtel firmware can't add packages
+    if OPT.get('vpn') is True: OPT['vpn'] = 'up'
+    VPN[0] = mock_vpn.Vpn(OPT.get('vpn'), 'ap_mode' if OPT.get('ap') else 'needs_nftables' if OPT['device'] == 'airtel' else None, bool(OPT.get('empty')))
     SETUP[0] = mock_setup.Setup(OPT.get('setup') or ('airtel' if OPT['device'] == 'airtel' else 'jio'), bool(OPT.get('setup')))
     return port
 SETUP = [None]
 REMOTE = [None]
+VPN = [None]   # dev/mock_vpn.py: connections, the devices on them, setup jobs
 FEATURES = {'per_device_domains': False}
 HANDOFF = ['0' * 32]   # the one LuCI hand-off code this mock accepts (once)
 HOMEORG = lambda: 'Airtel' if OPT['device'] == 'airtel' else 'Example Fibre'   # who the WAN address belongs to (map: "inside <ISP>")
 rnd = random.Random(7)
 T0 = time.time()
 names, blocked, caps = {}, {}, {}
+private_devices, erased_devices = set(), set()
 DOMS = {
  '192.168.1.11': [('cache8-del1.steamcontent.com', 420), ('api.steampowered.com', 80), ('gateway.discord.gg', 40), ('www.msftconnecttest.com', 6)],
  '192.168.1.5': [('api.anthropic.com', 210), ('github.com', 90), ('www.google.com', 60), ('gateway.icloud.com', 33)],
@@ -404,7 +427,7 @@ def vlans_offline(s):
     for o in s['offline']: o['segment'] = 'guest' if o['mac'] == '60:32:b1:18:25:30' else 'lan'
     for o in s['offline']:
         if o['segment'] == 'guest': o['ip4'] = '192.168.30.103'
-AP_OFF = ('flows', 'flow_bytes', 'dns', 'dns_blocked', 'adblock', 'block', 'geo')
+AP_OFF = ('flows', 'flow_bytes', 'dns', 'dns_blocked', 'adblock', 'block', 'geo', 'vpn')
 def ap_mode(s):
     """--ap: the document an access point writes (docs/schema.md "Access point"). Called last in state()."""
     if not OPT.get('ap'): return
@@ -1138,12 +1161,24 @@ def state():
     if REMOTE[0]: s['health'] += REMOTE[0].health()
     s['features'] = dict(FEATURES)   # the Settings switches as in effect (op=features changes them)
     ap_mode(s)
+    VPN[0].apply(s)   # caps.vpn, vpn, devices[].vpn, health vpn_down / vpn_missing (dev/mock_vpn.py)
     lookouts(s)
     nodes(s)
     roaming(s)
     if OPT.get('ap') and FEEDING['paired']:   # lookoutd feed.doc: paired, and the main router that read it last (api.lua op=feed)
         s['feeding'] = {'paired': True, 'router': '192.168.1.1', 'last': int(s['ts']) - 3}
     live_feed(s)
+    hidden = private_devices | erased_devices
+    if hidden:
+        ips = {d.get('ip4') for d in s['devices'] if d['mac'] in hidden} - {None}
+        s['events'] = [e for e in s['events'] if e[1] not in hidden]
+        s['feed'] = [f for f in s['feed'] if f[1] not in ips]
+        s['offline'] = [d for d in s['offline'] if d['mac'] not in erased_devices]
+        for d in s['devices'] + s['offline']:
+            if d['mac'] not in hidden: continue
+            if d['mac'] in private_devices: d['private'] = True
+            for k in ('first_seen', 'last_seen', 'left_at', 'left_why', 'act', 'sig_hist', 'spark_down_mbps', 'dns', 'flows', 'using', 'app_bytes', 'roams', 'roams_today', 'roam_sig'):
+                d.pop(k, None)
     return s
 def live_feed(s):
     """--live: what the live join/leave feed adds besides nodes[].live (aplive.lua): a short drop-out on the first
@@ -1179,15 +1214,17 @@ def adstate():
         s['adguard'] = {'can': not low, 'why': 'memory' if low else None, 'download_bytes': 11706936, 'installed_bytes': 33761293, 'free_bytes': 106325606,
                         'mem_bytes': 80 * 1048576, 'mem_free_bytes': (71 if low else 178) * 1048576, 'mem_need_bytes': 120 * 1048576}
     return s
-WRITES = ('rename', 'block', 'unblock', 'capture', 'adblock', 'adblock_update', 'adblock_allow', 'wifi_save', 'wifi_del',
+WRITES = ('rename', 'block', 'unblock', 'device_privacy', 'erase_history', 'capture', 'adblock', 'adblock_update', 'adblock_allow', 'wifi_save', 'wifi_del',
           'features', 'sync_apply', 'sync_remove', 'sync_test', 'chan_set', 'peer_confirm', 'ap_add', 'ap_rename', 'ap_addr', 'ap_remove',
           'ap_setup', 'ap_check', 'ap_probe', 'ap_unlink', 'ap_pair', 'feed_pair', 'feed_unpair',
-          'geo_update', 'adguard_install', 'adguard_remove', 'adguard_login', 'update_check', 'update_install', 'adguard_drop_list')
+          'geo_update', 'adguard_install', 'adguard_remove', 'adguard_login', 'update_check', 'update_install', 'adguard_drop_list',
+          'vpn_device', 'vpn_conn', 'vpn_apply', 'vpn_job', 'vpn_keygen', 'vpn_adopt')
 def write(op, a):
     """(status, body) of a write whose arguments passed mock_spool.validate (actions.lua's answers)."""
     if op in ('wifi_save', 'wifi_del'): return 200, wifi(op, a)
     if op == 'chan_set': return mock_channels.change(a, OPT)   # dev/mock_channels.py
     if op == 'peer_confirm': return confirm(a)
+    if op.startswith('vpn_'): return VPN[0].write(op, a)   # dev/mock_vpn.py
     if op.startswith('ap_'): return ap_write(op, a)
     if op in ('feed_pair', 'feed_unpair'):   # actions.lua H.feed_pair: only on an access point
         if op == 'feed_pair' and not OPT.get('ap'): return 400, {'error': 'router_mode'}
@@ -1218,6 +1255,13 @@ def write(op, a):
     if op == 'adblock_allow':
         d = a['domain']; AB['allow'] = [x for x in AB['allow'] if x != d] + ([d] if a.get('allow', True) else []); return 200, {'ok': True}
     m = a['mac']
+    if op == 'device_privacy':
+        if a['enabled']: private_devices.add(m)
+        else: private_devices.discard(m)
+        return 200, {'ok': True, 'private': a['enabled']}
+    if op == 'erase_history':
+        erased_devices.add(m)
+        return 200, {'ok': True}
     if op == 'rename': names[m] = a.get('name') or None; return 200, {'ok': True, 'name': a.get('name', '')}
     if op in ('block', 'unblock') and OPT.get('no-block'): return 400, {'error': 'blocking is not available on this router'}
     if op == 'capture' and OPT.get('no-capture'): return 400, {'error': 'tcpdump is not installed'}
@@ -1266,6 +1310,9 @@ class H(SimpleHTTPRequestHandler):
                 if not self.auth(): return self.j(401, {'error': 'key'})
             def rbody():
                 n = int(self.headers.get('Content-Length', 0) or 0); return json.loads(self.rfile.read(n) or b'{}')
+            if name == 'job' and method == 'GET':   # a VPN setup job runs through the same job path (remote/jobs.lua)
+                r = VPN[0].job_answer(parse_qs(u.query).get('id', [''])[0])
+                if r: return self.j(*r)
             return mock_remote.route(self, REMOTE[0], method, name, parse_qs(u.query), rbody)
         q = parse_qs(u.query); op = q.get('op', ['state'])[0]
         if method == 'POST' and self.headers.get('X-Lookout') != '1' and not (self.headers.get('Content-Type') or '').lower().startswith('application/json'): return self.j(403, {'error': 'header'})
@@ -1300,6 +1347,9 @@ class H(SimpleHTTPRequestHandler):
             if method != 'GET': return self.j(405, {'error': 'GET'})
             if mock_update.down(): return self.j(503, {})   # lookout is restarting
             return self.j(200, mock_update.view())
+        if op == 'vpn':   # the VPN page's reader (vpn/api.lua): the check, the running job, the last one
+            if method != 'GET': return self.j(405, {'error': 'GET'})
+            return self.j(200, VPN[0].status())
         if op == 'channels': return self.j(200, mock_channels.channels(dict(OPT, own_nets=own_nets())))   # dev/mock_channels.py
         if op == 'perf': return self.j(200, mock_perf.perf(OPT))   # dev/mock_perf.py
         if op == 'history':   # the router reading old days back from a libSQL destination (sync/admin.lua)
@@ -1319,6 +1369,11 @@ class H(SimpleHTTPRequestHandler):
         if op == 'ins':
             if os.environ.get('MOCK_INS') == 'none' or OPT.get('empty'): return self.j(404, {'error': 'no insights yet'})
             o = ins()
+            for m in erased_devices:
+                for d in o['days'].values():
+                    d.get('dev', {}).pop(m, None)
+                    d.get('geo', {}).get('dg', {}).pop(m, None)
+                o.get('now', {}).get('dg', {}).pop(m, None)
             if q.get('map', [''])[0] == '1':   # pretend a location check: 30 servers, one every 2 s, from the first map request
                 PQ.setdefault('t0', time.time()); k = min(30, int((time.time() - PQ['t0']) / 2))
                 o['pq'] = {'todo': 30 - k, 'done': k, 't': int(time.time()), 't0': int(PQ['t0'])}
@@ -1338,10 +1393,14 @@ class H(SimpleHTTPRequestHandler):
                     ap = appof(k)
                     if ap: app[ap] = app.get(ap, 0) + v * r.randint(5, 40)
                 dev[x['mac']] = {'b': int(r.random() * 9e9), 'q': r.randint(50, 9000), 'dom': {k: v * r.randint(5, 40) for k, v in doms} if FEATURES['per_device_domains'] else {}, 'app': app}
-            dev['f8:ab:05:17:44:94'] = {'b': 12_000_000, 'q': 40, 'dom': [], 'app': []}
+            if d != '2026-12-03':
+                dev['f8:ab:05:17:44:94'] = {'b': 12_000_000, 'q': 40, 'dom': [], 'app': []}
+            if d == '2026-12-04':
+                dev['02:00:5e:10:00:99'] = {'b': 9_000_000, 'q': 0, 'dom': [], 'app': []}
             if OPT.get('ap'):   # an access point measures its Wi-Fi devices only, and sees no lookups
                 radio = {x['mac'] for x in FX['devices'] if (x.get('link') or {}).get('type') == 'wifi'}
                 dev = {m: {'b': v['b'], 'q': 0, 'dom': {}, 'app': {}} for m, v in dev.items() if m in radio}
+            for m in erased_devices: dev.pop(m, None)
             return self.j(200, {'day': d, 'dev': dev, 'rx': int(r.random() * 6e10), 'tx': int(r.random() * 5e9), 'dns': r.randint(9000, 40000)})
         if op == 'pcap':
             m = mock_spool.mac(q.get('mac', [''])[0])[0]
@@ -1351,11 +1410,12 @@ class H(SimpleHTTPRequestHandler):
             self.send_response(200); self.send_header('Content-Type', 'application/vnd.tcpdump.pcap'); self.send_header('Content-Disposition', f'attachment; filename="{m.replace(":","")}.pcap"'); self.end_headers(); self.wfile.write(b); return
         if method != 'POST': return self.j(405, {'error': 'POST required'})
         n = int(self.headers.get('Content-Length', 0) or 0); body = json.loads(self.rfile.read(n) or b'{}')
+        if op == 'vpn_plan': return self.j(200, VPN[0].plan(body))   # a reader (vpn/api.lua): what adding or fixing a connection changes
         if op in WRITES:   # like api.lua's act(): checked, then run (or queued with --queue)
             clean, why = mock_spool.validate(op, {'set': body} if op == 'features' else body)
             if clean is None: return self.j(400, {'error': why})
             answer = write(op, clean)
-            return self.j(202, {'queued': mock_spool.submit(answer)}) if OPT.get('queue') else self.j(*answer)
+            return self.j(202, {'queued': mock_spool.submit(answer)}) if OPT.get('queue') or op in ('device_privacy', 'erase_history') else self.j(*answer)
         r = mock_sync.route(op, body, FEATURES, len(FX['devices'])) if op in ('sync_preview', 'sync_estimate') else None
         return self.j(*r) if r else self.j(400, {'error': 'op'})
     def do_GET(self): self.route('GET')

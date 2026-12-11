@@ -223,7 +223,8 @@ local function install(J, E, chk)
     J:step("install", "ok", "Version " .. pin.version .. ", checksum verified", nil, PINS.PATH)
     return true
   end
-  local out = C.platform(E):install(M.PKG, { update = true })   -- a stale package list names versions the mirror no longer has
+  local out, busy = C.platform(E):install(M.PKG, { update = true })   -- a stale package list names versions the mirror no longer has
+  if busy then J:step("install", "failed", out, nil, "package manager in use"); return false end
   local bin = first(sys, { "/usr/bin/cloudflared", "/usr/sbin/cloudflared" })
   if not bin then J:step("install", "failed", "Couldn't install Cloudflare Tunnel. Check the router's internet connection and try again.", nil, C.mask(out):sub(-300)); return false end
   -- the package's own service would pass the token on its command line: keep it off

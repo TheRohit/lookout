@@ -18,13 +18,25 @@
 --                       download_bytes, installed_bytes, estimated, already } | nil, why
 --                     why: no_pkg_manager | offline | no_pkg. opkg lists only the download size: the
 --                     installed size is estimated (OPKG_SIZE_FACTOR times it)
---   p:install(pkgs, { update, timeout }) -> output   update: refresh the package lists first;
+--   p:install(pkgs, { update, timeout }) -> output[, "busy"]   update: refresh the package lists first;
 --                                 timeout: stop it after that many seconds
---   p:remove(pkgs) -> output
+--   p:remove(pkgs) -> output[, "busy"]
+--                                 install, remove and dry_run (why "busy") hold the package lock:
+--   pkg_lock(sys[, wait_s]) -> bool, pkg_unlock(sys)   one package-manager run at a time across
+--                                 lookout's jobs (VPN, remote access, ad blocker, lookout's own
+--                                 update): the second waits up to PKG_WAIT_S, then answers busy
+--                                 (opkg and apk refuse a second run outright). PKG_LOCK is a
+--                                 directory (mkdir is atomic) holding the holder's pid; a holder
+--                                 whose process is gone, or older than PKG_STALE_S, is stale
+--   BUSY_TEXT                     the sentence for busy
 --   declared(P) -> "openwrt" | "vendor"     what the profile alone says (doctor: which tested entries count)
 --   parse_apk_simulate(text), parse_apk_query(text), parse_opkg_info(text)   pure; tests feed recorded output
 local M = {}
 
+M.PKG_LOCK = "/tmp/lookout-pkg.lock"
+M.PKG_WAIT_S = 60
+M.PKG_STALE_S = 1800
+M.BUSY_TEXT = "Another install is running on this router. Wait for it to finish, then try again."
 M.OPKG_SIZE_FACTOR = 3   -- installed size of an .ipk, estimated (apk's real figures run 2.6 to 2.9x)
 M.BIN = { apk = { "/usr/bin/apk", "/sbin/apk", "/bin/apk" }, opkg = { "/bin/opkg", "/usr/bin/opkg" } }
 
@@ -151,6 +163,40 @@ A.none = {
   dry_run = function() return nil, "no_pkg_manager" end,
 }
 
+------------------------------------------------------------------ the package lock
+local function okx(r) return r == 0 or r == true end
+function M.pkg_lock(sys, wait)
+  wait = wait or M.PKG_WAIT_S
+  local d, t0 = M.PKG_LOCK, sys.time()
+  while true do
+    if okx(sys.exec("mkdir '" .. d .. "' 2>/dev/null")) then
+      sys.writef(d .. "/pid", tostring(sys.getpid()))
+      return true
+    end
+    local pid = tonumber((sys.readf(d .. "/pid") or ""):match("%d+") or "")
+    local st = sys.stat(d)
+    local age = st and sys.time() - (st.mtime or 0) or 0
+    if (pid and not sys.kill(pid, 0)) or (not pid and age > 30) or age > M.PKG_STALE_S then
+      sys.exec("rm -rf '" .. d .. "'")   -- (stale: its process is gone)
+    elseif sys.time() - t0 >= wait then
+      return false
+    else
+      sys.sleep(2)
+    end
+  end
+end
+function M.pkg_unlock(sys)
+  local pid = tonumber((sys.readf(M.PKG_LOCK .. "/pid") or ""):match("%d+") or "")
+  if pid == sys.getpid() then sys.exec("rm -rf '" .. M.PKG_LOCK .. "'") end
+end
+local function locked(self, fn)
+  if not M.pkg_lock(self.sys) then return nil, "busy" end
+  local ok, a, b = pcall(fn)
+  M.pkg_unlock(self.sys)
+  if not ok then error(a, 0) end
+  return a, b
+end
+
 ------------------------------------------------------------------ platform
 local P_ = {}
 P_.__index = P_
@@ -180,20 +226,29 @@ function P_:installed(pkg) names(pkg); return self.a.installed(self.sys, pkg) en
 function P_:dry_run(pkg)
   names(pkg)
   local r = { pkg = pkg, source = "feed", packages = {}, download_bytes = 0, installed_bytes = 0, manager = self.manager ~= "none" and self.manager or nil }
-  return self.a:dry_run(self.sys, pkg, r)
+  if self.manager == "none" then return self.a:dry_run(self.sys, pkg, r) end
+  local d, why = locked(self, function() return self.a:dry_run(self.sys, pkg, r) end)
+  if d == nil and why == nil then why = "busy" end
+  return d, why
 end
 
 function P_:install(pkgs, o)
   if not self.a.add then return "" end
   local c = self:install_cmd(pkgs)
   if o and o.update then c = self.a.update .. " >/dev/null 2>&1; " .. c end
-  if o and o.timeout and self.sys.run_for then return (self.sys.run_for(c .. " 2>&1", o.timeout)) end
-  return self.sys.run(c .. " 2>&1")
+  local out, busy = locked(self, function()
+    if o and o.timeout and self.sys.run_for then return (self.sys.run_for(c .. " 2>&1", o.timeout)) end
+    return self.sys.run(c .. " 2>&1")
+  end)
+  if busy then return M.BUSY_TEXT, "busy" end
+  return out
 end
 
 function P_:remove(pkgs)
   if not self.a.del then return "" end
-  return self.sys.run(self:remove_cmd(pkgs) .. " 2>&1")
+  local out, busy = locked(self, function() return self.sys.run(self:remove_cmd(pkgs) .. " 2>&1") end)
+  if busy then return M.BUSY_TEXT, "busy" end
+  return out
 end
 
 return M

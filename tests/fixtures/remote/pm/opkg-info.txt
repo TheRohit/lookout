@@ -29,3 +29,22 @@ Size: 8602899
 Filename: cloudflared_2025.5.0-r1_aarch64_generic.ipk
 Description: Contains the command-line client for Cloudflare Tunnel, a tunneling daemon that proxies traffic from the Cloudflare network to your origins.  This daemon sits between Cloudflare network and your origin (e.g. a webserver). Cloudflare attracts client requests and sends them to you via this daemon, without requiring you to poke holes on your firewall --- your origin can remain as closed as possible.
 
+Package: wireguard-tools
+Version: 1.0.20210914-r4
+Depends: libc, kmod-wireguard, ip
+Status: unknown ok not-installed
+Section: net
+Architecture: aarch64_generic
+Size: 29364
+Filename: wireguard-tools_1.0.20210914-r4_aarch64_generic.ipk
+Description: WireGuard is a novel VPN that runs inside the Linux Kernel and utilizes state-of-the-art cryptography.
+
+Package: kmod-wireguard
+Version: 6.6.110-r1
+Depends: kernel (= 6.6.110~b388b781da4bc000e0f3f3a5a1a34eac-r1), kmod-udptunnel4, kmod-udptunnel6
+Status: unknown ok not-installed
+Section: kernel
+Architecture: aarch64_generic
+Size: 36412
+Filename: kmod-wireguard_6.6.110-r1_aarch64_generic.ipk
+Description: WireGuard is a novel VPN that runs inside the Linux Kernel.

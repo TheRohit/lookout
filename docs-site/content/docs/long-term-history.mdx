@@ -1,0 +1,103 @@
+---
+title: Long-term history Worker
+description: Deploy the optional Cloudflare Worker to view 3-month and 12-month history in Insights and the Data map.
+---
+
+The optional Cloudflare Worker in `worker/` reads Lookout's daily summaries from your Turso (libSQL) database. It extends **Insights** and the **Data map** to 3 and 12 months instead of the 35 days stored on the router.
+
+<Callout type="info" title="When you need the Worker">
+  On routers with enough memory, `history_source auto` already reads older days directly through the router. Deploy the Worker if you want history served from Cloudflare's edge or run on the light tier.
+</Callout>
+
+## Prerequisites
+
+- Lookout [cloud sync](/docs/cloud-sync) uploading daily summaries to a Turso database.
+- A dashboard hostname published through [Cloudflare Tunnel and Cloudflare Access](/docs/remote-access) (for example `dash.example.com`).
+- Your Cloudflare Access **team domain** (`<team>.cloudflareaccess.com`) and **Application Audience (AUD) tag** (from **Access → Applications → your app → Overview**).
+- A **read-only** Turso token (`turso db tokens create <db> --read-only`). The Worker only executes `SELECT` queries.
+
+## Endpoints
+
+The Worker handles only two paths under your dashboard hostname and verifies the Cloudflare Access JWT (signature, audience, issuer, and expiry) on every request:
+
+| Path | Response |
+| --- | --- |
+| `GET /lt/hello` | `{ n, first, last, router, routers }`: stored day count, date range, and router IDs |
+| `GET /lt/days?from=YYYY-MM-DD` | `{ days: { "YYYY-MM-DD": ... }, out: [...] }`, up to 400 days |
+
+## Deploy with Wrangler
+
+<Steps>
+<Step>
+
+### Install Wrangler
+
+```bash
+cd worker
+npm install --no-save wrangler@4
+```
+
+</Step>
+<Step>
+
+### Configure `wrangler.local.jsonc`
+
+Copy `wrangler.jsonc` to `wrangler.local.jsonc` (ignored by git) and replace the placeholder values:
+
+| Key | Value |
+| --- | --- |
+| `routes[0].pattern` | Your dashboard hostname + `/lt/*` (for example `dash.example.com/lt/*`) |
+| `routes[0].zone_name` | Your Cloudflare zone (for example `example.com`) |
+| `vars.ACCESS_TEAM` | Your Cloudflare Access team domain |
+| `vars.ACCESS_AUD` | Your Application Audience (AUD) tag |
+| `vars.LOOKOUT_ROUTER` | Optional router ID when multiple routers share one database |
+
+</Step>
+<Step>
+
+### Set secrets and deploy
+
+```bash
+npx wrangler login
+npx wrangler secret put TURSO_URL      # libsql://<db>-<org>.turso.io
+npx wrangler secret put TURSO_TOKEN    # read-only token
+npx wrangler deploy -c wrangler.local.jsonc
+```
+
+</Step>
+<Step>
+
+### Verify
+
+Open `https://dash.example.com/lt/hello` in a browser signed in to Cloudflare Access. It returns the number of stored days. Unauthenticated requests return `403`.
+
+</Step>
+</Steps>
+
+## Deploy with the `cf` CLI
+
+You can also deploy using `cloudflare.config.ts` and environment variables:
+
+```bash
+cd worker && npm install
+printf 'TURSO_URL=libsql://...\nTURSO_TOKEN=...\n' > ../secrets/worker.env
+LOOKOUT_HOST=dash.example.com \
+LOOKOUT_ZONE=example.com \
+LOOKOUT_ACCESS_TEAM=your-team.cloudflareaccess.com \
+LOOKOUT_ACCESS_AUD=<AUD tag> \
+npm run deploy
+```
+
+## Multiple routers in one database
+
+Multi-router databases include a `router` column. Set `LOOKOUT_ROUTER` to choose which router the Worker serves.
+
+If left empty and only one router exists, it is selected automatically; with multiple routers, the Worker returns `409` and lists available IDs.
+
+## Remove the Worker
+
+```bash
+npx wrangler delete lookout-history
+```
+
+The dashboard reverts to showing 35 days from the router. Nothing on your router changes.

@@ -1,5 +1,5 @@
 #!/bin/sh
-# fake apk (OpenWrt 25.12): answers for tailscale, cloudflared and kmod-tun from recorded output
+# fake apk (OpenWrt 25.12): answers for tailscale, cloudflared, kmod-tun (and wireguard-tools) from recorded output
 # (../pm/apk-query.txt); anything else goes to the real apk (apk.real) when there is one.
 HERE=$(dirname "$(readlink -f "$0")"); . "$HERE/fakepkg.sh"
 PM="$HERE/../pm"; [ -d "$PM" ] || PM=/usr/share/lookout-fakes/pm
@@ -20,6 +20,7 @@ add)
     [ "$(mode)" = offline ] && echo "WARNING: fetching https://downloads.openwrt.org/releases/25.12.6/packages/aarch64_generic/packages/packages.adb: DNS lookup error"
     infeed "$p" || { printf 'ERROR: unable to select packages:\n  %s (no such package):\n    required by: world[%s]\n' "$p" "$p"; exit 1; }
     if [ "$p" = tailscale ] && ! installed kmod-tun; then echo "(1/2) Installing kmod-tun (6.12.112-r1)"; echo "(2/2) Installing tailscale (1.104.6-r1)"
+    elif [ "$p" = wireguard-tools ] && ! installed kmod-wireguard; then echo "(1/2) Installing kmod-wireguard (6.12.112-r1)"; echo "(2/2) Installing wireguard-tools (1.0.20250521-r1)"
     else echo "(1/1) Installing $p ($(block "$p" | sed -n 's/^Version: //p'))"; fi
     echo "OK: 39.9 MiB in 145 packages"; exit 0
   fi

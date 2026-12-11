@@ -125,6 +125,11 @@ def mock_states():
             argv = ['--device', dev] + extra
             mock.configure(argv)
             yield 'mock.py ' + ' '.join(argv), mock.state()
+        for mode in mock.mock_vpn.MODES:   # the VPN page in every state (dev/mock_vpn.py), and with what turns it off
+            for extra in (['--vpn=' + mode], ['--vpn=' + mode, '--ap'], ['--vpn=' + mode, '--empty'], ['--vpn=' + mode, '--vlans', '--aps=3', '--ubus']):
+                argv = ['--device', dev] + extra
+                mock.configure(argv)
+                yield 'mock.py ' + ' '.join(argv), mock.state()
 
 def mock_channels():
     import importlib

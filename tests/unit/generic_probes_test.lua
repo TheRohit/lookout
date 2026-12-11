@@ -415,6 +415,316 @@ T.test("fw_nft: the table script", function()
   T.match(FN.script({ ["02:00:5e:20:00:09"] = true, ["02:00:5e:20:00:0a"] = false }), "elements = { 02:00:5e:20:00:09 }")
 end)
 
+-- the per-device VPN part (vpn.lua spec): without one, the script is byte for byte what it was
+-- before the VPN existed (the golden command traces depend on it)
+local FN_BEFORE = "table inet lookout\ndelete table inet lookout\ntable inet lookout {\n\tset blocked {\n\t\ttype ether_addr\n%s\t}\n"
+  .. "\tchain forward {\n\t\ttype filter hook forward priority filter - 10; policy accept;\n"
+  .. "\t\tether saddr @blocked counter drop comment \"lookout device block\"\n\t}\n}\n"
+local VSPEC = { lans = { "br-guest", "br-lan", "bad name" }, conns = {
+  { slot = 2, dev = "lkvpn2", macs = { "02:00:5e:20:00:05" }, dns = {} },
+  { slot = 1, dev = "lkvpn1", macs = { "02:00:5E:20:00:04", "02:00:5e:20:00:03" }, dns = { "02:00:5e:20:00:04" }, dns4 = "10.2.0.1" },
+  { slot = 5, dev = "lkvpn5", macs = {} }, { slot = 3, dev = "bad dev", macs = {} } } }
+
+T.test("fw_nft: no VPN part: the script is the one from before the VPN", function()
+  local one = FN_BEFORE:format("\t\telements = { 02:00:5e:20:00:01, 02:00:5e:20:00:02 }\n")
+  T.eq(FN.script({ "02:00:5e:20:00:02", "02:00:5e:20:00:01" }), one)
+  T.eq(FN.script({ "02:00:5e:20:00:02", "02:00:5e:20:00:01" }, nil), one)
+  T.eq(FN.script({}, nil), FN_BEFORE:format(""))
+  T.eq(FN.script({}, { lans = { "br-lan" }, conns = {} }), FN_BEFORE:format(""), "a spec with no connection adds nothing")
+end)
+
+T.test("fw_nft: the VPN part: sets, guard, MSS clamp, marks, NAT, DNS (as written)", function()
+  local s = FN.script({ "02:00:5e:20:00:01" }, VSPEC)
+  local want = table.concat({
+    "table inet lookout", "delete table inet lookout", "table inet lookout {",
+    "\tset blocked {", "\t\ttype ether_addr", "\t\telements = { 02:00:5e:20:00:01 }", "\t}",
+    "\tset vpn_1 {", "\t\ttype ether_addr", "\t\telements = { 02:00:5e:20:00:03, 02:00:5e:20:00:04 }", "\t}",
+    "\tset vpn_1_dns {", "\t\ttype ether_addr", "\t\telements = { 02:00:5e:20:00:04 }", "\t}",
+    "\tset vpn_2 {", "\t\ttype ether_addr", "\t\telements = { 02:00:5e:20:00:05 }", "\t}",
+    "\tchain forward {", "\t\ttype filter hook forward priority filter - 10; policy accept;",
+    "\t\tether saddr @blocked counter drop comment \"lookout device block\"",
+    "\t\tether saddr @vpn_1 meta nfproto ipv6 oifname != { \"br-guest\", \"br-lan\" } counter reject with icmpx admin-prohibited comment \"lookout vpn guard (ipv6)\"",
+    "\t\tether saddr @vpn_1 oifname != { \"lkvpn1\", \"br-guest\", \"br-lan\" } counter reject with icmpx admin-prohibited comment \"lookout vpn guard\"",
+    "\t\tmeta mark & 0x0f000000 == 0x01000000 oifname \"lkvpn1\" tcp flags syn / syn,rst tcp option maxseg size set rt mtu",
+    "\t\tiifname \"lkvpn1\" tcp flags syn / syn,rst tcp option maxseg size set rt mtu",
+    "\t\tether saddr @vpn_2 meta nfproto ipv6 oifname != { \"br-guest\", \"br-lan\" } counter reject with icmpx admin-prohibited comment \"lookout vpn guard (ipv6)\"",
+    "\t\tether saddr @vpn_2 oifname != { \"lkvpn2\", \"br-guest\", \"br-lan\" } counter reject with icmpx admin-prohibited comment \"lookout vpn guard\"",
+    "\t\tmeta mark & 0x0f000000 == 0x02000000 oifname \"lkvpn2\" tcp flags syn / syn,rst tcp option maxseg size set rt mtu",
+    "\t\tiifname \"lkvpn2\" tcp flags syn / syn,rst tcp option maxseg size set rt mtu",
+    "\t}",
+    "\tchain vpn_mark {", "\t\ttype filter hook prerouting priority mangle; policy accept;",
+    "\t\tether saddr @vpn_1 meta mark set meta mark & 0xf0ffffff | 0x01000000",
+    "\t\tether saddr @vpn_2 meta mark set meta mark & 0xf0ffffff | 0x02000000", "\t}",
+    "\tchain vpn_nat {", "\t\ttype nat hook postrouting priority srcnat - 10; policy accept;",
+    "\t\tmeta mark & 0x0f000000 == 0x01000000 oifname \"lkvpn1\" masquerade",
+    "\t\tmeta mark & 0x0f000000 == 0x02000000 oifname \"lkvpn2\" masquerade", "\t}",
+    "\tchain vpn_dns {", "\t\ttype nat hook prerouting priority dstnat - 10; policy accept;",
+    "\t\tether saddr @vpn_1_dns meta nfproto ipv4 meta l4proto { tcp, udp } th dport 53 dnat ip to 10.2.0.1", "\t}",
+    "\tchain vpn_dns6 {", "\t\ttype filter hook input priority filter - 10; policy accept;",
+    "\t\tmeta nfproto ipv6 ether saddr @vpn_1_dns meta l4proto { tcp, udp } th dport 53 counter reject", "\t}",
+    "}", "" }, "\n")
+  T.eq(s, want)
+  T.ok(not s:find("lkvpn5", 1, true) and not s:find("bad", 1, true), "slots 1-4 and checked names only")
+  -- a connection whose devices have no DNS through it has no DNS chains at all
+  local nodns = FN.script({}, { lans = {}, conns = { { slot = 4, dev = "wg0", macs = {} } } })
+  T.ok(not nodns:find("vpn_dns", 1, true)); T.match(nodns, "set vpn_4 {\n\t\ttype ether_addr\n\t}", "an empty set is still declared")
+  T.match(nodns, "oifname != { \"wg0\" } counter reject")
+  T.match(nodns, "ether saddr @vpn_4 meta nfproto ipv6 counter reject with icmpx admin%-prohibited", "no home network: every IPv6 packet of a member is refused")
+end)
+
+-- the boot guard (plan round 7a): its own table, in the file the system firewall includes
+local HOLD = { lans = { "br-lan", "br-guest", "bad name" }, conns = {
+  { slot = 2, dev = "lkvpn2", macs = { "02:00:5e:20:00:05" } },
+  { slot = 1, dev = "lkvpn1", macs = { "02:00:5E:20:00:04", "02:00:5e:20:00:03" } },
+  { slot = 3, dev = "bad dev", macs = { "02:00:5e:20:00:06" } }, { slot = 4, dev = "wg0", macs = { "bad" } } } }
+
+T.test("fw_nft: the boot guard script (none, one and two slots, bad names dropped)", function()
+  T.eq(FN.guard_script(nil), nil); T.eq(FN.guard_script({ lans = {}, conns = {} }), nil)
+  T.eq(FN.guard_script({ lans = { "br-lan" }, conns = { { slot = 1, dev = "lkvpn1", macs = {} } } }), nil, "no device held: no file")
+  local one = FN.guard_script({ lans = { "br-lan" }, conns = { { slot = 1, dev = "lkvpn1", macs = { "02:00:5e:20:00:01" } } } })
+  T.eq(one, table.concat({ "table inet lookout_guard", "delete table inet lookout_guard", "table inet lookout_guard {",
+    "\tset hold_1 {", "\t\ttype ether_addr", "\t\telements = { 02:00:5e:20:00:01 }", "\t}",
+    "\tchain forward {", "\t\ttype filter hook forward priority filter - 11; policy accept;",
+    "\t\tether saddr @hold_1 oifname != { \"lkvpn1\", \"br-lan\" } counter reject with icmpx admin-prohibited comment \"lookout vpn guard (boot)\"",
+    "\t}", "}", "" }, "\n"))
+  local two = FN.guard_script(HOLD)
+  T.eq(two, table.concat({ "table inet lookout_guard", "delete table inet lookout_guard", "table inet lookout_guard {",
+    "\tset hold_1 {", "\t\ttype ether_addr", "\t\telements = { 02:00:5e:20:00:03, 02:00:5e:20:00:04 }", "\t}",
+    "\tset hold_2 {", "\t\ttype ether_addr", "\t\telements = { 02:00:5e:20:00:05 }", "\t}",
+    "\tchain forward {", "\t\ttype filter hook forward priority filter - 11; policy accept;",
+    "\t\tether saddr @hold_1 oifname != { \"lkvpn1\", \"br-lan\", \"br-guest\" } counter reject with icmpx admin-prohibited comment \"lookout vpn guard (boot)\"",
+    "\t\tether saddr @hold_2 oifname != { \"lkvpn2\", \"br-lan\", \"br-guest\" } counter reject with icmpx admin-prohibited comment \"lookout vpn guard (boot)\"",
+    "\t}", "}", "" }, "\n"))
+  T.ok(not two:find("bad", 1, true) and not two:find("wg0", 1, true), "bad names, and a slot with no valid MAC, are left out")
+  T.ok(not two:find("table inet lookout\n", 1, true), "never lookout's own table")
+  -- the main table's script does not change for the guard
+  T.eq(FN.script({ "02:00:5e:20:00:01" }), FN_BEFORE:format("\t\telements = { 02:00:5e:20:00:01 }\n"))
+  T.eq(FN.GUARD, "/usr/share/nftables.d/ruleset-post/40-lookout-vpn.nft")
+  T.eq(FN.GUARD, require("lookout.vpn").GUARD)
+end)
+
+T.test("fw_nft: addresses for the connection table delete (strict: anything else deletes every connection)", function()
+  local good = { ["192.168.1.10"] = "192.168.1.10", ["10.0.0.1"] = "10.0.0.1", ["255.255.255.255"] = "255.255.255.255",
+    ["fe80::1"] = "fe80::1", ["2001:DB8::A"] = "2001:db8::a", ["2001:db8:0:0:0:0:0:1"] = "2001:db8:0:0:0:0:0:1",
+    ["::1"] = "::1", ["1::"] = "1::", ["1:2:3:4:5:6:7::"] = "1:2:3:4:5:6:7::", ["fd00:abcd:1234:5678:9abc:def0:1234:5678"] = "fd00:abcd:1234:5678:9abc:def0:1234:5678" }
+  for i, o in pairs(good) do T.eq(FN.addr(i), o, i) end
+  local bad = { "", " ", "\n", "x", "all", "0", "1", "-1", "0.0.0.0", "::", "0:0:0:0:0:0:0:0", "1.2.3", "1.2.3.4.5", "256.1.1.1", "01.2.3.4",
+    "1.2.3.4 ", " 1.2.3.4", "1.2.3.4\n", "1.2.3.4\n5.6.7.8", "1.2.3.4/24", "1.2.3.4;reboot", "1.2.3.-4", "1..3.4", "1.2.3.4.",
+    "0x1.2.3.4", "1234.1.1.1", "fe80::1%br-lan", "fe80::1/64", ":::", "1:::2", "::1::", "1::2::3", ":1::2", "1::2:", "1:2:3:4:5:6:7:8:9",
+    "1:2:3:4:5:6:7", "1::2:3:4:5:6:7:8", "12345::1", "g::1", "::ffff:1.2.3.4", "fe80::1 ", "fe80::1\n", "\0", "1.2.3.4\0",
+    string.rep("1", 40), string.rep("a:", 30), "2001:db8::1 2001:db8::2", "$(reboot)", "`reboot`", "1.2.3.4'", true, 1234, {}, nil }
+  for i = 1, #bad + 1 do
+    local v = bad[i]
+    T.eq(FN.addr(v), nil, "refused: " .. T.show(v))
+  end
+  -- whatever addr() lets through has a ':' or a '.' (the kernel reads anything else as "all")
+  for _, v in ipairs(bad) do local a = FN.addr(v); T.ok(a == nil or a:find("[:.]"), T.show(v)) end
+end)
+
+-- fw_nft's own sys calls, faked for the length of fn: files (path -> text | false), exec/run log
+local function fake_sys(files, fn, run)
+  local saved = {}
+  local calls, writes = {}, {}
+  local F = {}
+  function F.exists(p) if files[p] ~= nil then return files[p] ~= false end; return false end
+  function F.readf(p) return files[p] or nil end
+  function F.open(p, mode)
+    if mode == "r" then return nil end
+    if files[p] == "ro" then return { setvbuf = function() end, write = function() return nil, "Input/output error" end, close = function() return true end } end
+    local buf = {}
+    return { setvbuf = function() end, write = function(self, d) buf[#buf + 1] = d; writes[#writes + 1] = { p, d }; return self end,
+             close = function() files[p] = table.concat(buf); return true end }
+  end
+  function F.remove(p) calls[#calls + 1] = "rm " .. p; files[p] = nil; return true end
+  function F.rename(a, b) calls[#calls + 1] = "mv " .. a .. " " .. b; files[b] = files[a]; files[a] = nil; return true end
+  function F.mkdir(d) calls[#calls + 1] = "mkdir " .. d; return 0 end
+  function F.exec(c) calls[#calls + 1] = c; return 0 end
+  function F.run(c) calls[#calls + 1] = c; return run and run(c) or "" end
+  function F.sh(c) calls[#calls + 1] = c; return run and run(c) or "" end
+  for k, v in pairs(F) do saved[k] = sys[k]; sys[k] = v end
+  local ok, err = pcall(fn, calls, writes)
+  for k in pairs(F) do sys[k] = saved[k] end
+  if not ok then error(err, 0) end
+end
+
+T.test("fw_nft: flush through /proc/net/nf_conntrack (one write per checked address), else conntrack", function()
+  local files = { [FN.CT_PROC] = "", [FN.CONNTRACK] = "x" }
+  fake_sys(files, function(calls, writes)
+    local p = FN.new({ cfg = { run_dir = "/x" } })
+    T.eq(p:flush_mode(), "proc")
+    T.eq(p:flush({ "192.168.1.10", "fe80::A", "bad", "", "0.0.0.0", "192.168.1.10", "fe80::1%br-lan", 7 }), "proc")
+    T.same(writes, { { FN.CT_PROC, "192.168.1.10\n" }, { FN.CT_PROC, "fe80::a\n" } }, "only full literals, once each")
+    T.same(calls, {}, "no command")
+    T.eq(p:flush({ "", "all", "x" }), nil, "nothing valid: nothing written")
+    T.eq(#writes, 2)
+    T.eq(p:flush(nil), nil); T.eq(p:flush("1.2.3.4"), nil)
+  end)
+  -- a kernel without the patch refuses the write: the tool, from then on
+  files = { [FN.CT_PROC] = "ro", [FN.CONNTRACK] = "x" }
+  fake_sys(files, function(calls, writes)
+    local p = FN.new({})
+    T.eq(p:flush({ "192.168.1.10", "2001:db8::1" }), "conntrack")
+    T.same(calls, { "conntrack -D -s 192.168.1.10 >/dev/null 2>&1; conntrack -D -d 192.168.1.10 >/dev/null 2>&1",
+                    "conntrack -D -f ipv6 -s 2001:db8::1 >/dev/null 2>&1; conntrack -D -f ipv6 -d 2001:db8::1 >/dev/null 2>&1" })
+    T.eq(p:flush_mode(), "conntrack")
+    T.same(writes, {})
+  end)
+  -- neither
+  fake_sys({}, function(calls)
+    local p = FN.new({})
+    T.eq(p:flush_mode(), nil); T.eq(p:flush({ "192.168.1.10" }), nil); T.same(calls, {})
+  end)
+  -- a block deletes the device's connections the same way
+  fake_sys({ [FN.CT_PROC] = "" }, function(calls, writes)
+    local p = FN.new({})
+    T.eq(p:block("02:00:5e:20:00:32", { "192.168.1.32", "x; reboot" }), true)
+    T.same(writes, { { FN.CT_PROC, "192.168.1.32\n" } })
+    T.eq(calls[1], "nft add element inet lookout blocked { 02:00:5e:20:00:32 } 2>&1")
+  end)
+end)
+
+-- actions.lua block: the addresses the neighbour tables hold for the device go to the firewall
+-- probe, so its open connections end too (only a probe that can delete them is asked to)
+T.test("block: the device's IPv4 and IPv6 neighbours reach the firewall probe (link-local left out)", function()
+  local A = require "lookout.actions"
+  local MAC = "02:00:5e:20:00:32"
+  local ARP = "IP address       HW type     Flags       HW address            Mask     Device\n" ..
+              "192.168.1.32     0x1         0x2         02:00:5E:20:00:32     *        br-lan\n" ..
+              "192.168.1.33     0x1         0x2         02:00:5e:20:00:33     *        br-lan\n" ..
+              "192.168.2.32     0x1         0x2         02:00:5e:20:00:32     *        br-guest\n"
+  local NEIGH = "2001:db8::32 dev br-lan lladdr 02:00:5e:20:00:32 REACHABLE\n" ..
+                "fe80::32 dev br-lan lladdr 02:00:5e:20:00:32 STALE\n" ..
+                "2001:db8::33 dev br-lan lladdr 02:00:5e:20:00:33 STALE\n" ..
+                "2001:db8::99 dev br-lan  FAILED\n"
+  local rf, sh = sys.readf, sys.sh
+  local seen, cmds = {}, {}
+  sys.readf = function(p) if p == "/proc/net/arp" then return ARP end; return rf(p) end
+  sys.sh = function(c) cmds[#cmds + 1] = c; if c == "ip -6 neigh show" then return NEIGH end; return sh(c) end
+  local tmp = T.tmpdir()
+  local ok, err = pcall(function()
+    local wifi = { kick = function() end }
+    local fw = { block = function(_, mac, ips) seen[#seen + 1] = { mac, ips } end, flush = function() end }
+    local H = A.new({ cfg = { topology = "router" }, base = tmp, data = tmp, run = tmp, fw = fw, wifi = wifi })
+    T.same(H.block({ mac = MAC }), { ok = true, blocked = true })
+    T.same(seen[1], { MAC, { "192.168.1.32", "192.168.2.32", "2001:db8::32" } })
+    -- iptables (no flush): no neighbour read, no addresses
+    cmds = {}
+    local fw2 = { block = function(_, mac, ips) seen[#seen + 1] = { mac, ips } end }
+    H = A.new({ cfg = { topology = "router" }, base = tmp, data = tmp, run = tmp, fw = fw2, wifi = wifi })
+    H.block({ mac = MAC })
+    T.same(seen[2], { MAC }); T.same(cmds, {})
+  end)
+  sys.readf, sys.sh = rf, sh
+  os.execute("rm -rf " .. tmp)
+  if not ok then error(err, 0) end
+end)
+
+T.test("fw_nft: the boot guard file: checked, then renamed into place and loaded; removed with its table", function()
+  local G = FN.GUARD
+  local text = FN.guard_script(HOLD)
+  local files = {}
+  fake_sys(files, function(calls)
+    local p = FN.new({ cfg = { run_dir = "/x" } })
+    T.eq(p:guard_sync(text), true)
+    T.eq(files[G], text); T.eq(files[G .. ".tmp"], nil)
+    T.same(calls, { "mkdir /usr/share/nftables.d/ruleset-post", "nft -c -f " .. G .. ".tmp 2>&1", "mv " .. G .. ".tmp " .. G, "nft -f " .. G .. " 2>&1" },
+           "checked before it is moved; the firewall never includes the .tmp name")
+    -- removal: the file and the table
+    for k in pairs(calls) do calls[k] = nil end
+    T.eq(p:guard_sync(nil), true)
+    T.eq(files[G], nil)
+    T.same(calls, { "rm " .. G, "nft delete table inet lookout_guard 2>&1" })
+    T.eq(p:guard_sync("table inet lookout\n"), nil, "only a guard script")
+  end)
+  -- nft refuses the check: the file in place stays as it was, nothing loaded
+  files = { [G] = "old" }
+  fake_sys(files, function(calls)
+    local p = FN.new({})
+    local ok, err = p:guard_sync(text)
+    T.eq(ok, nil); T.match(err, "nft refused the boot guard")
+    T.eq(files[G], "old"); T.eq(files[G .. ".tmp"], nil)
+    for _, c in ipairs(calls) do T.ok(not c:find("^mv ") and not c:find("^nft %-f"), c) end
+  end, function(c) if c:find("nft -c", 1, true) then return "Error: syntax error" end; return "" end)
+  -- tables: exact names (lookout_guard is not lookout)
+  T.same(FN.parse_tables("table inet fw4\ntable inet lookout_guard\n"), { ["inet fw4"] = true, ["inet lookout_guard"] = true })
+  fake_sys({}, function()
+    T.same(FN.new({}):tables(), { fw4 = true, table = false, guard = true })
+  end, function() return "table inet fw4\ntable inet lookout_guard\n" end)
+end)
+
+T.test("fw_nft: a rebuild after vpn_sync (a block, its fallback) keeps the VPN sets", function()
+  replay(G .. "jio-pppoe", function(tmp)
+    local p = FN.new({ cfg = { run_dir = tmp } })
+    T.eq(p:vpn_sync(VSPEC, { "02:00:5e:20:00:01" }), true)
+    T.eq(T.readf(tmp .. "/fw-block.nft"), FN.script({ "02:00:5e:20:00:01" }, VSPEC))
+    T.eq(p:sync({ "02:00:5e:20:00:31" }), true)
+    T.eq(T.readf(tmp .. "/fw-block.nft"), FN.script({ "02:00:5e:20:00:31" }, VSPEC), "sync keeps the last VPN part")
+    T.match(T.readf(tmp .. "/fw-block.nft"), "set vpn_1 {")
+    T.eq(p:vpn_sync(nil, { "02:00:5e:20:00:31" }), true)
+    T.eq(T.readf(tmp .. "/fw-block.nft"), FN.script({ "02:00:5e:20:00:31" }), "no VPN part: back to the plain table")
+  end)
+end)
+
+-- nft refuses the VPN part (vpn.lua retries; Health says so): the table in place keeps the part
+-- last loaded; with no table at all, one is built with that part, so the owner's blocks hold.
+-- The part loaded is written for other processes: a block in the API's own probe rebuilds with it.
+T.test("fw_nft: vpn_sync refused keeps the last part; the API's probe rebuilds with lookoutd's part", function()
+  local tmp = T.tmpdir()
+  local run, sh = sys.run, sys.sh
+  local refuse, has_table, loads = false, true, {}
+  sys.run = function(c)
+    if c:find("^nft %-f ") then
+      if refuse and T.readf(tmp .. "/fw-block.nft"):find("vpn_mark", 1, true) then return "Error: Could not process rule: No such file or directory\n" end
+      loads[#loads + 1] = T.readf(tmp .. "/fw-block.nft"); has_table = true
+    end
+    return ""
+  end
+  sys.sh = function(c)
+    if c == "nft list tables" then return has_table and "table inet fw4\ntable inet lookout\n" or "table inet fw4\n" end
+    if c == "nft list chain inet lookout vpn_mark" then
+      return (loads[#loads] or ""):find("vpn_mark", 1, true) and "table inet lookout {\n\tchain vpn_mark {\n" or ""
+    end
+    return ""
+  end
+  local ok, err = pcall(function()
+    local B1, B2 = { "02:00:5e:20:00:01" }, { "02:00:5e:20:00:02" }
+    local p = FN.new({ cfg = { run_dir = tmp } })
+    T.eq(p:vpn_loaded(), false)
+    T.eq(p:vpn_sync(VSPEC, B1), true); T.eq(p:vpn_loaded(), true)
+    T.ok(T.readf(tmp .. "/" .. FN.SPEC), "the loaded part is written for other processes")
+    -- a second part, refused: the error comes back, the first part stays the one a rebuild carries
+    local V2 = { lans = { "br-lan" }, conns = { { slot = 2, dev = "lkvpn2", macs = { "02:00:5e:20:00:09" } } } }
+    refuse = true
+    local r, e = p:vpn_sync(V2, B1)
+    T.eq(r, nil); T.match(e, "Could not process rule")
+    T.eq(#loads, 1, "nothing more loaded (the table in place stays)")
+    refuse = false
+    T.eq(p:sync(B2), true)
+    T.eq(loads[#loads], FN.script(B2, VSPEC), "a later rebuild carries the part that loaded, not the refused one")
+    -- the API's own probe (a block's fallback as root): lookoutd's part from the run dir
+    local api = FN.new({ cfg = { run_dir = tmp } })
+    T.eq(api:sync(B1), true)
+    T.eq(loads[#loads], FN.script(B1, sys.loadjson(tmp .. "/" .. FN.SPEC)), "the VPN sets stay through a block")
+    T.match(loads[#loads], "set vpn_1 {")
+    -- refused with no table at all (boot): the table is built without the refused part, blocks in
+    has_table, refuse = false, true
+    local n = #loads
+    local q = FN.new({ cfg = { run_dir = tmp } })
+    os.remove(tmp .. "/" .. FN.SPEC)
+    T.eq(q:vpn_sync(VSPEC, B2), nil)
+    T.eq(#loads, n + 1); T.eq(loads[#loads], FN.script(B2), "the blocks hold")
+    T.eq(T.readf(tmp .. "/" .. FN.SPEC), nil, "a part that never loaded is not written")
+    -- no VPN part any more: the file goes
+    refuse = false
+    T.eq(p:vpn_sync(VSPEC, B1), true); T.ok(T.readf(tmp .. "/" .. FN.SPEC))
+    T.eq(p:vpn_sync(nil, B1), true); T.eq(T.readf(tmp .. "/" .. FN.SPEC), nil)
+    T.eq(api:sync(B1), true); T.eq(loads[#loads], FN.script(B1), "and the API's rebuild has none")
+  end)
+  sys.run, sys.sh = run, sh
+  os.execute("rm -rf " .. tmp)
+  if not ok then error(err, 0) end
+end)
+
 T.test("fw_nft: parse the real set listing and flowtables (25.12 quotes device names, 24.10 does not)", function()
   T.same(FN.parse_set(text("text/nft-list-table-lookout.lab-25.12.6.txt")), { "02:00:5e:30:00:03", "02:00:5e:30:00:0a" })
   T.same(FN.parse_set(""), {})
@@ -456,7 +766,7 @@ T.test("fw_nft: sync writes the table file into the run dir; list and status", f
     T.eq(p:sync({ "02:00:5e:20:00:31" }), true)
     T.eq(T.readf(tmp .. "/fw-block.nft"), FN.script({ "02:00:5e:20:00:31" }))
     T.same(p:list(), { "02:00:5e:20:00:31" })
-    T.same(p:status(), { fw4 = true, table = true, count = 1 })
+    T.same(p:status(), { fw4 = true, table = true, guard = false, count = 1 })
     T.eq(p:block("zz"), nil); T.eq(p:unblock("zz"), nil)
     T.eq(p:block("02:00:5e:20:00:32", { "192.168.1.32" }), true)
   end)

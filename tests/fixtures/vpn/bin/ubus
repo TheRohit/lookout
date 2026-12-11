@@ -1,0 +1,30 @@
+#!/bin/sh
+# fake ubus for the VPN tests: the network service. It knows the WireGuard protocol once
+# $FAKE_ROOT/var/fake/proto-wg exists (after a network restart with the tools installed); a reload
+# brings up every WireGuard interface in $FAKE_ROOT/etc/config/network as a device under
+# $FAKE_ROOT/sys/class/net (and drops the ones no longer configured). vpn.iface=fail: none appears.
+F="$FAKE_ROOT/var/fake"; mkdir -p "$F"; echo "ubus $*" >> "$F/ubus.log"
+U="/sbin/uci -q -c $FAKE_ROOT/etc/config -t $FAKE_ROOT/tmp/.uci"
+NET="$FAKE_ROOT/sys/class/net"
+sync_net() {
+  mkdir -p "$NET"
+  for d in "$NET"/lkvpn*; do [ -d "$d" ] || continue; n=${d##*/}; [ "$($U get network.$n.proto)" = wireguard ] || rm -rf "$d"; done
+  [ -f "$F/proto-wg" ] || return 0
+  [ "$(cat "$F/vpn.iface" 2>/dev/null)" = fail ] && return 0
+  for n in $($U show network | sed -n "s/^network\.\(lkvpn[0-9]\)=interface$/\1/p"); do
+    [ -n "$1" ] && [ "$1" != "$n" ] && continue
+    [ "$($U get network.$n.proto)" = wireguard ] || continue
+    d="$NET/$n"; mkdir -p "$d"
+    if [ ! -f "$d/ifindex" ]; then i=$(cat "$F/ifindex" 2>/dev/null || echo 20); echo $((i + 1)) > "$F/ifindex"; echo "$i" > "$d/ifindex"; fi
+    echo 0x1091 > "$d/flags"
+  done
+}
+case "$1 $2 $3" in
+"call network get_proto_handlers")
+  if [ -f "$F/proto-wg" ]; then echo '{ "static": { }, "dhcp": { }, "wireguard": { "no_device": true } }'; else echo '{ "static": { }, "dhcp": { } }'; fi ;;
+"call network reload") sync_net ;;
+"call network.interface."*" down") rm -rf "$NET/${2#network.interface.}" ;;
+"call network.interface."*" up") sync_net "${2#network.interface.}" ;;
+*) exit 0 ;;
+esac
+exit 0

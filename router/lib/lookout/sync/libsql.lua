@@ -260,6 +260,51 @@ end
 -- (?, ?, ?, ?) gains a fifth argument. Values are split on top-level parentheses, outside quoted
 -- strings ('' is an escaped quote), so names containing "),(" survive. Returns the request
 -- unchanged when it is not one of those or already has the router column.
+local function tuples(rest, map)
+  local out, i, n, depth, inq, start = {}, 1, #rest, 0, false, nil
+  while i <= n do
+    local ch = rest:sub(i, i)
+    if inq then
+      if ch == "'" then if rest:sub(i + 1, i + 1) == "'" then i = i + 1 else inq = false end end
+    elseif ch == "'" then inq = true
+    elseif ch == "(" then if depth == 0 then start = i end; depth = depth + 1
+    elseif ch == ")" then
+      depth = depth - 1
+      if depth == 0 then out[#out + 1] = map(rest:sub(start + 1, i - 1)) end
+    elseif depth == 0 and ch ~= "," and ch ~= " " then break end
+    i = i + 1
+  end
+  return out, rest:sub(i)
+end
+
+function M.erase_stmt(st, matches, day)
+  local sql = st.sql
+  local head, tbl, rest = sql:match("^(INSERT INTO (%w+)%([^)]*%) VALUES )(.*)$")
+  if tbl == "devices" or tbl == "traffic" or tbl == "dns" or tbl == "flows" or tbl == "events" then
+    local changed = false
+    local rows, tail = tuples(rest, function(row)
+      local mac, ip
+      if tbl == "devices" then mac = row:match("^'([^']*)'")
+      else
+        local who
+        who, ip = row:match("^[^,]+,([^,]+),'([^']*)'")
+        mac = (who or row:match("^[^,]+,([^,]+)") or ""):match("^'([^']*)'$")
+      end
+      if matches(tbl, mac, ip) then changed = true; return nil end
+      return "(" .. row .. ")"
+    end)
+    if changed then
+      if #rows == 0 then return nil, true end
+      st.sql = head .. table.concat(rows, ",") .. (tail ~= "" and " " .. tail or "")
+      return st, true
+    end
+  elseif sql:match("^INSERT OR REPLACE INTO days%(") and st.args and st.args[3] then
+    local rec = json.parse(st.args[3].value)
+    if day(rec) then st.args[3].value = json.stringify(rec); return st, true end
+  end
+  return st, false
+end
+
 function M.convert_stmt(st, rid)
   if type(st) ~= "table" or type(st.sql) ~= "string" then return st end
   local sql = st.sql
@@ -279,20 +324,7 @@ function M.convert_stmt(st, rid)
   t, cols = head:match("^INSERT INTO (%w+)%(([^)]*)%)")
   if cols:find("router", 1, true) then return st end
   local rq = "'" .. tostring(rid):gsub("'", "''") .. "'"
-  local out, i, n, depth, inq, start = {}, 1, #rest, 0, false, nil
-  while i <= n do
-    local ch = rest:sub(i, i)
-    if inq then
-      if ch == "'" then if rest:sub(i + 1, i + 1) == "'" then i = i + 1 else inq = false end end
-    elseif ch == "'" then inq = true
-    elseif ch == "(" then if depth == 0 then start = i end; depth = depth + 1
-    elseif ch == ")" then
-      depth = depth - 1
-      if depth == 0 then out[#out + 1] = rest:sub(start, i - 1) .. "," .. rq .. ")" end
-    elseif depth == 0 and ch ~= "," and ch ~= " " then break end
-    i = i + 1
-  end
-  local tail = rest:sub(i)
+  local out, tail = tuples(rest, function(row) return "(" .. row .. "," .. rq .. ")" end)
   tail = tail:gsub("^%s*ON CONFLICT%((%w+)%)", " ON CONFLICT(router, %1)")
   return { sql = "INSERT INTO " .. t .. "(" .. cols .. ",router) VALUES " .. table.concat(out, ",") .. tail, args = st.args }
 end

@@ -128,4 +128,84 @@ st = call("result&id=1-2-3-abcdef")
 check("op=result for an id the collector has not answered: 202", st == 202)
 st = call("result&id=../../etc/shadow")
 check("op=result with a path for an id: 400", st == 400)
+
+-- the per-device VPN (lib/lookout/vpn*, plan round 2): the page's reader, refusals before
+-- anything is queued, a key with a quote and an endpoint with shell text, nothing ran
+local st2, vj = call("vpn")
+check("GET op=vpn (read as lookout): 200 with the router's check or the check job", st2 == 200 and (vj.check ~= nil or type(vj.job) == "string"), tostring(st2))
+local st3, pj = call("vpn_plan", '{"conf_has_dns":true}')
+check("POST op=vpn_plan: 200 with a list of changes", st3 == 200 and type(pj.actions) == "table", tostring(st3))
+-- op=vpn may queue the router check; let the collector take it before the refusal checks below
+for _ = 1, 20 do if queue_empty() then break end; os.execute("sleep 0.5") end
+act("vpn_device for a connection that does not exist: refused by the collector", "vpn_device", '{"mac":"' .. MAC .. '","via":"c1"}', 400,
+    function(j) return j.error == "vpn_gone" or j.error == "vpn_unsupported" end)
+local KEY, PUBK = "yAnz5TF+lXXJte14tji3zlMNq+hd2rYUIgJBgB3fBmk=", "xTIBA5rboUvnH4htodjb6e697QjLERt1NAB4mZqp8Dg="
+local function vconf(k, host) return '{"name":"Smoke VPN","conf":{"private_key":"' .. k .. '","addresses":["10.2.0.2/32"],"public_key":"' .. PUBK ..
+  '","endpoint_host":"' .. host .. '","endpoint_port":51820,"allowed_all":true}}' end
+local vevil = { { "vpn_apply", vconf(KEY:sub(1, 42) .. "'=", "h.example") }, { "vpn_apply", vconf(KEY, "$(touch /tmp/pwned)") },
+  { "vpn_device", '{"mac":"' .. MAC .. '","via":"$(touch /tmp/pwned)"}' }, { "vpn_job", '{"verb":"touch /tmp/pwned"}' },
+  { "vpn_conn", '{"id":"c1","dns4":["1.1.1.1; touch /tmp/pwned"]}' },
+  { "vpn_adopt", '{"name":"x","dev":"tun0;touch /tmp/pwned"}' }, { "vpn_adopt", '{"name":"x","exit":"100.64.0.1;touch /tmp/pwned"}' } }
+local vref = 0
+for _, e in ipairs(vevil) do local s4 = call(e[1], e[2]); if s4 == 400 then vref = vref + 1 else print("  note: " .. e[1] .. " answered " .. tostring(s4)) end end
+check(#vevil .. " VPN requests with a quote or shell text refused (400), nothing queued, nothing ran", vref == #vevil and queue_empty() and fs.stat("/tmp/pwned") == nil)
+check("the refused key is in no file of the run dir", not sh("grep -rlF -- '" .. KEY:sub(1, 30) .. "' " .. RUN .. " 2>/dev/null"):match("%S"))
+
+-- the rule commands with busybox's ip applet and the generated table (needs --cap-add NET_ADMIN;
+-- without it, a note)
+package.path = "/usr/lib/lookout/lib/?.lua;" .. package.path
+local okV, VPN = pcall(require, "lookout.vpn")
+if okV and sh("/bin/busybox ip rule add fwmark 0x0e000000/0x0f000000 lookup main pref 8199 2>&1; echo rc=$?"):match("rc=0") then
+  sh("/bin/busybox ip rule del pref 8199")
+  local bb = function(c) return (c:gsub("ip rule ", "/bin/busybox ip rule "):gsub("ip route ", "/bin/busybox ip route ")) end
+  sh(bb(VPN.route_cmd(1, "lo")))
+  local rules = sh("ip rule show")
+  check("busybox ip: the rule pair of slot 1 (suppress_prefixlength 1, then table 781)", rules:find("8110:", 1, true) and rules:find("8111:", 1, true)
+        and rules:find("lookup 781", 1, true) and rules:find("suppress_prefixlength 1", 1, true), rules)
+  local t781 = sh("ip route show table 781")
+  check("busybox ip: table 781 has its default route and the unreachable one under it", t781:find("default dev lo", 1, true) ~= nil
+        and t781:find("unreachable default", 1, true) ~= nil and t781:find("metric 65535", 1, true) ~= nil, t781)
+  check("the route check reads busybox's table listing", VPN.has_route(sh(bb("ip route show table 781")), "lo"), t781)
+  sh(bb(VPN.rule_off_cmd(1)))
+  check("busybox ip: the rules and the table go again", not sh("ip rule show"):find("81[01][01]:") and not sh("ip route show table 781"):match("%S"))
+  -- the exit node's rules (plan round 7c): busybox's `type unreachable`, read back by both ip
+  -- programs as in place, none of them "another tool" (vpn/setup.lua parse_rules), then gone
+  sh(bb((VPN.exit_cmd():gsub("ip %-6 rule ", "/bin/busybox ip -6 rule "))))
+  local r4, r6 = sh("ip rule show"), sh("ip -6 rule show")
+  check("busybox ip: every exit rule is in place (ip-full reads them)", #VPN.exit_missing(r4, r6) == 0, r4 .. r6)
+  check("busybox ip: and busybox reads them", #VPN.exit_missing(sh("/bin/busybox ip rule show"), sh("/bin/busybox ip -6 rule show")) == 0)
+  check("lookout's exit rules are not another tool's", not require("lookout.vpn.setup").parse_rules(r4), r4)
+  sh(bb((VPN.exit_off_cmd():gsub("ip %-6 rule ", "/bin/busybox ip -6 rule "))))
+  check("busybox ip: the exit rules go again", not sh("ip rule show"):find("526%d:") and not sh("ip -6 rule show"):find("526%d:"))
+  local FN = require "lookout.probes.fw_nft"
+  writef(D .. "/vpn.nft", FN.script({ MAC2 }, { lans = { "br-lan" }, conns = { { slot = 1, dev = "lkvpn1", macs = { MAC }, dns = { MAC }, dns4 = "10.2.0.1" } } }))
+  local out = sh("nft -c -f " .. D .. "/vpn.nft 2>&1; echo rc=$?")
+  check("nft accepts the table with the VPN part (sets, guards, marks, NAT, DNS)", out:match("rc=0%s*$") ~= nil, out:sub(1, 200))
+  -- the boot guard (plan round 7a): the file the system firewall includes by itself; written by
+  -- the probe as lookoutd does (checked, renamed into place, loaded), loaded twice, kept by a
+  -- firewall reload, and fw4 check passes with it in place; then removed with its table
+  local text = FN.guard_script({ lans = { "br-lan" }, conns = { { slot = 1, dev = "lkvpn1", macs = { MAC } } } })
+  local had = fs.stat(FN.GUARD) ~= nil
+  if had then print("  note: " .. FN.GUARD .. " was there already: the boot guard checks were skipped")
+  else
+    local p = FN.new({ cfg = { run_dir = D } })
+    local ok, err = p:guard_sync(text)
+    check("the boot guard file is checked, put in place and loaded", ok == true and readf(FN.GUARD) == text and p:tables().guard, tostring(err))
+    out = sh("nft -f " .. FN.GUARD .. " 2>&1; echo rc=$?")
+    check("the boot guard loads a second time", out:match("rc=0%s*$") ~= nil, out:sub(1, 200))
+    if fs.stat("/sbin/fw4") then
+      out = sh("fw4 check 2>&1; echo rc=$?")
+      check("fw4 check passes with the boot guard in place", out:match("rc=0%s*$") ~= nil, out:sub(-200))
+      check("fw4 print includes it", sh("fw4 print 2>/dev/null"):find(FN.GUARD, 1, true) ~= nil)
+      sh("nft -f " .. D .. "/vpn.nft")
+      sh("fw4 reload >/dev/null 2>&1")
+      local t = p:tables()
+      check("a firewall reload keeps lookout's table and the guard's", t.table and t.guard, sh("nft list tables"))
+      sh("nft delete table inet " .. FN.TABLE .. " 2>/dev/null")
+    end
+    check("the boot guard goes with its table", p:guard_sync(nil) == true and fs.stat(FN.GUARD) == nil and not p:tables().guard)
+  end
+else
+  print("  note: no NET_ADMIN in this container: the busybox ip and nft checks of the VPN rules were skipped")
+end
 os.execute("rm -rf " .. D)

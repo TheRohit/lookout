@@ -34,10 +34,12 @@ Lua test prints the real replies.
 | `setup: "new"` | setup state new, a setup code | `--setup jio` |
 | `queue: true` | unprivileged: writes go through the spool and answer 202 at once | `--queue` |
 | `empty: true` | no state, insights, day or doctor files | `--empty` |
-| `detected: true` | the collector's doctor report and setup inventory (`router/`) | always (the mock detects at once) |
+| `detected: true` | the collector's doctor report and setup inventory (`router/`): the firewall probe is `fw_nft`, which the VPN calls need | always (the mock detects at once) |
 | `peers: true` | the collector lists lookouts `0000a11ce0000000` at 192.168.1.3 and `0000a11ce0000001` at 192.168.1.4 and .66 (`<run>/peers.found.json`); the second is confirmed at .4 | `--nodes=3 --confirmed=all --same-id=2` |
+| `vpn: true` | `config vpn 'c1'` in `lookout.conf` (Home VPN: `iface 'lkvpn1'`, `kind 'wireguard'`, `owner 'lookout'`, `down 'block'`, `list dns4 '10.2.0.1'`) | `--vpn` (Home VPN up, three devices on it) |
+| `profile: "airtel"` | `option profile 'airtel-aot5222zy'` (vendor firmware: iptables, no nftables) | `--device airtel` |
 
-The mock always runs as `--device generic`.
+The mock runs as `--device generic` unless `profile` says otherwise.
 
 `request`: `method` (GET), `path` (`/api/x`), `query`, `headers` (a POST gets
 `Content-Type: application/json` unless `headers` is given), `body` (JSON; `<key>` and `<code>` become

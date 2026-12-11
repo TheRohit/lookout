@@ -29,7 +29,23 @@ local function daydev(mac) local d = M.DAY.dev[mac]; if not d then d = { b = 0, 
 local function savedays()
   if ONESHOT then return end
   M.DAY.rx, M.DAY.tx, M.DAY.dns = P.today.rx, P.today.tx, P.today.dns
-  writef(DAYS .. "/" .. M.DAY.day .. ".json", json.stringify(M.DAY))
+  return writef(DAYS .. "/" .. M.DAY.day .. ".json", json.stringify(M.DAY))
+end
+
+function M.erase(mac)
+  local ok = true
+  if M.DAY.dev[mac] then M.DAY.dev[mac] = nil; ok = savedays() end
+  for _, f in ipairs(sys.ls(DAYS)) do
+    if f:match("^%d%d%d%d%-%d%d%-%d%d%.json$") then
+      local p = DAYS .. "/" .. f
+      local d = loadjson(p, nil)
+      if d and d.dev and d.dev[mac] then
+        d.dev[mac] = nil
+        ok = writef(p, json.stringify(d)) and ok
+      end
+    end
+  end
+  return ok
 end
 local function prunedays()
   local keep = {}

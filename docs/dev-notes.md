@@ -2502,6 +2502,11 @@ refuses a handler for a name its feature is not listed for):
 | `reload` | - | touches `<run>/reload` |
 | `peer_confirm` | `id` 16-32 hex, `addr` private IPv4, `on` bool, `url` (on: the row's link), `replace?` private IPv4 | a request in `<run>/peers.req.*.json`, then `<run>/reload`; the collector applies it to `<data>/peers.json` (its one writer). `gone` (not listed with that link now), `moved`, `full` (32), `busy` (16 waiting) |
 | `chan_set` | `band` 2.4/5/6, `ch?`, `width?` numbers, `restore?` | `wifienv.plan` against `<run>/channels.json`, then the source's `apply` (Airtel: `ccctest` in the background; OpenWrt: UCI + `wifi down/up <radio>`); `<run>/chan.last` |
+| `vpn_device` | `mac`, `via?` (`c1`..`c4`; none: back to the normal connection), `down?` (`block`/`direct`), `dns?` bool | `<data>/vpn.json`, then `<run>/reload`. `vpn_gone`, `vpn_full` (64 devices), `vpn_not_ready` (the target needs its firewall change or WireGuard, as `<run>/state.json` shows it; a device already on it may still change its choices) |
+| `vpn_conn` | `id`, `name?`, `down?`, `dns?`, `dns4?` (0-2 IPv4) | lookout's `config vpn 'cN'` record, then `<run>/reload`. `vpn_gone`, `dns4` (DNS on with no address) |
+| `vpn_apply` | `id?`, `name`, `conf` (`vpn/conf.lua` `check`: 44-char keys, CIDRs, endpoint, port, `allowed_all`), `newkey?`, `down?`, `dns?`, `consents?` | `202 { job }`: the `vpn` job (`vpn/setup.lua`, verb `apply`). `vpn_gone`, `vpn_full` (4 connections), `vpn_key`, `dns4`; `busy`/`vendor_firmware` 409 |
+| `vpn_job` | `verb` (`check`/`remove`/`firewall`/`reinstall`/`restart`), `id?` (required for remove, firewall, restart), `uninstall?`, `consents?` | `202 { job }`: the same job store. `vpn_gone`; `busy`/`vendor_firmware` 409 |
+| `vpn_keygen` | - | `wg genkey` into `/etc/lookout/vpn-key.new` (0600, root), answers `{ public_key }`. `vpn_no_wg` |
 | `setup_*` (phase 7), `remote_*` (phase 10) | see their `COMMANDS` | `setupd.lua`, `remote/handlers.lua` |
 
 No request text reaches a shell: the only values in command lines are a validated MAC, an IPv4
@@ -2509,7 +2514,9 @@ address inside the LAN, fixed words, and interface names from the router's own c
 `/api/remote/*` already used the same spool and allowlist; `api.lua` now passes it the same
 root-or-not decision. Things that only read stay in the API: `state`, `day`, `ins`, `doctor`,
 `remote`, `wifi` (one `iw` station reading), `pcap`, `sync`, `sync_preview`, `sync_estimate`,
-`metrics`. Details:
+`metrics`, `vpn` (GET) and `vpn_plan` (POST, reads only; `vpn/api.lua`). Every VPN write is refused
+`vpn_unsupported` before anything is queued when the firewall is not nftables, and with the
+access point sentence on an access point. Details:
 
 - The history read-back is served from the collector's cache file (`admin.peek`, under an hour
   old) without a round trip; only a miss goes through the spool.
@@ -2548,6 +2555,369 @@ Tests: `spool_test` (every kind, rejections with shell text, the allowlist again
 smoke: every action through uhttpd as `lookout` on both images, files written by root, the
 metrics token, secrets' modes, 9 requests with shell text refused and nothing queued.
 
+## Per-device VPN
+
+Single devices go out through a VPN connection; everything else keeps the normal connection.
+nftables routers only (OpenWrt 24.10+ with fw4); up to 4 connections and 64 devices.
+
+### How it works
+
+- **Routing** (`lib/lookout/vpn.lua`, round 1): connection N (slot 1..4) has set `vpn_N` in
+  lookout's nftables table. Prerouting marks its devices' packets `N << 24` (mask `0x0f000000`).
+  `ip rule` pref `8100+10N` sends anything with a specific route the normal way (`lookup main
+  suppress_prefixlength 1`: 1, not 0, so the `0.0.0.0/1` + `128.0.0.0/1` pair another tunnel may
+  put in the main table is skipped too), and pref `8100+10N+1` sends the rest to table `780+N`:
+  `default dev <dev>`, and under it `unreachable default metric 65535`, which stays when the
+  device goes (a marked packet then gets "host unreachable" without nftables). A forward guard
+  lets a member leave only through the tunnel or to a home network, so a dead tunnel means no
+  internet (`down = block`); a second line refuses a member's IPv6 everywhere but a home network
+  (also into the tunnel). With `down = direct`, the device leaves the set while the connection
+  is not up. DNS: a nat rule sends the device's port 53 to the connection's address. IPv4 only.
+- **The engine** (`vpn.lua` `new`) lives in lookoutd's VPN block. It is not loaded while no
+  connection exists. At lookoutd's start, with a connection, it replaces the bare `FW:sync`:
+  `load`, `check`, `apply(true)` build the table once with the blocks, the VPN part and the real
+  connection state (no moment without marks, no `direct` device moved for one cycle); without
+  one the start-up commands are unchanged (golden). `V:apply` brings the table, rules, routes and
+  the boot guard in line. A route is redone when its signature `dev#ifindex#up` changes (a link
+  down and up with the same number loses `default dev`; verified). `V:tick` reads sysfs each
+  cycle and runs `V:check` every 30 ticks while a device is assigned or someone has the dashboard
+  open (lookoutd's `viewing`: `<run>/viewer`, touched by every API poll), else every 150 (a
+  check is due at once when a viewer comes back after more than 30): `wg show <dev> latest-handshakes` / `transfer`, and,
+  while a device is assigned, `ip route show table 78N` for each slot applied up (`has_route`)
+  and one `nft list tables` plus `nft list chain inet lookout vpn_mark`; a missing route, `table
+  inet lookout`, its VPN part (the table rebuilt without it), `table inet lookout_guard` (or the
+  guard file) is put back by the next `V:apply`.
+- **The firewall refuses the VPN part** (`fw:vpn_sync` returns nil: nft's load is atomic, so the
+  table in place stays): `V:apply` records nothing as applied, sets `V.failed`, keeps the boot
+  guard in line (so `block` devices still have no internet), adds no rules or routes, and tries
+  again every 5 ticks (`RETRY`). Devices on an `up` connection show `blocked` or `direct`, and
+  the Health item `vpn_rules` (`error`) counts them (mock: `--vpn=rules`). With no table at all
+  (lookoutd's start), `fw_nft` builds it with the last part that loaded (none at boot), so the
+  owner's blocks hold. The part that loaded is written to `<run>/vpn-spec.json`; a probe that
+  never had one (the API's own root process, a block's fallback rebuild) reads it there, so a
+  block never drops the VPN sets and chains.
+- **The first apply after lookoutd starts** ends every member's open connections (the tunnel may
+  have come up before lookoutd, so what a member opened by the normal connection would stay
+  there); later applies end only the devices whose path changed. States: `up`,
+  `connecting`, `stalled` (a handshake older than 180 s on two readings in a row with nothing
+  received between them: one old reading can be a clock step at boot), `down`, `missing` (no
+  `wg`), `needs_firewall`. When routes are applied and `/proc/sys/net/ipv4/conf/{all,<dev>}/rp_filter`
+  reads 1, 2 (loose) goes to the device's own file.
+- **Open connections after a change** (`probes/fw_nft.lua` `flush`): the devices whose path
+  changed (and a blocked device) lose their connection-table entries for every address lookoutd
+  knows for them (IPv4 and the IPv6 neighbours of the last scan). On OpenWrt one address written
+  to `/proc/net/nf_conntrack` deletes every entry with it on either side (kernel patch
+  `600-netfilter_conntrack_flush`); a write without `.` or `:` deletes every connection on the
+  router, so each address passes `fw_nft.addr` (a full IPv4 or IPv6 literal, nothing else) and is
+  written alone, unbuffered. A kernel that refuses the write (no patch) or no file: `conntrack -D
+  -s/-d` when the tool exists. `caps.vpn.flush` is `"proc"`, `"conntrack"` or `false` (mock:
+  `--vpn=noflush`). A block (`actions.lua` `H.block`) passes the device's addresses from the
+  neighbour tables (`/proc/net/arp`, `ip -6 neigh show`, link-local left out) to `fw:block`, only
+  when the firewall probe has `flush` (nftables), so a block also ends what the device has open.
+- **Port forwards** (`lib/lookout/portfwd.lua`): a member's answers to a connection that came in
+  over the WAN are refused by the guard (letting them out there would let an app that opens a port
+  by itself leave the VPN), so no port forward reaches it. lookoutd's `L.fwd_step` reads the forwards
+  only while the engine runs and someone is looking: `/etc/config/firewall` redirects (enabled,
+  DNAT, from a wan* zone, to an IPv4 `dest_ip`) and miniupnpd's lease file (`/etc/config/upnpd`
+  `upnp_lease_file`, while enabled); the files are stat'ed every 30 s and parsed only when one
+  changed or 5 minutes passed. Addresses map to MACs through the neighbour table, then the leases
+  (`L.lease4`); normalize puts at most 8 on `devices[].fwd` / `offline[].fwd`. No command runs, and
+  without a connection nothing is read (golden). model.js `vpnFwdNote` has the words (the device
+  page's VPN line and confirm, the picker's rows).
+- **Health count**: `vpn_down` counts what the connection's card counts: devices connected now
+  (lookoutd's `online` closure: a station of this cycle's scan, `L.here`), not blocked by the owner,
+  whose effective choice is `block`. None, no item (the mock's `--vpn=down`: 1, the TV).
+- **Boot guard** (plan round 7a): the devices whose effective choice is `block` (`vpn.hold`,
+  whatever the health) are also in `/usr/share/nftables.d/ruleset-post/40-lookout-vpn.nft`
+  (`fw_nft.guard_script`): its own `table inet lookout_guard`, set `hold_N`, one forward chain
+  at `filter - 11` with the same guard rule. The system firewall includes every `*.nft` there at
+  start (`START=19`), reload and restart, so those devices stay off the normal connection from
+  boot until lookoutd starts, after `fw4 stop`/`start`, and when lookout's table is deleted
+  (all verified in both images; `fw4 check` passes with it). `guard_sync` writes `<file>.tmp`
+  (not included: the glob is `*.nft`), reads it back, runs `nft -c -f` on it and only then
+  renames it into place and loads it; a refused text leaves the old file. It is rewritten only
+  when what it holds changes (the first call compares with the file's content), removed with its
+  table when no `block` device is left, by `remove` of the last connection, by `setup.clean`
+  and by `cli.lua _uninstall` (and the tarball's `uninstall.sh`, generic branch). Not kept over
+  a sysupgrade (nothing under `/usr/share` is) and not in any keep list. `firewall.@defaults[0].
+  auto_includes = '0'` turns it off; the check reports that (`guard_off`) in the plan's
+  technical details.
+- **What lookout adds to the router** (`vpn/conf.lua`, pure): interface `lkvpnN` and peer
+  `wireguard_lkvpnN` in `/etc/config/network` (`route_allowed_ips 0`, so the router's own
+  traffic never uses it); one firewall zone `lookout_vpn` (input REJECT, forward REJECT, masq,
+  mtu_fix) holding every slot, with forwardings `lookout_vpn_lan` and `lookout_vpn_f2..f8` from
+  each home zone. Home zones are `lan` plus every zone with an enabled forwarding to `wan`
+  (never `wan` or `lookout_*`), 8 at most. Every uci value is checked against
+  `^[%w%.:/+=_%-]+$` and single-quoted.
+- **Records**: `config vpn 'cN'` in lookout's settings (name, owner `lookout`/`outside`, iface,
+  dev, kind, down, dns, dns4, server, fw `zone`) and `config vpn_main 'vpn'` (`installed '1'`
+  when lookout installed WireGuard). Devices are in `<data>/vpn.json`.
+
+### Set up outside lookout: tunnels and Tailscale exit nodes (plan round 6)
+
+- **Finding them** (`vpn/tunnels.lua` `find`, in the check): netifd interfaces with proto
+  `wireguard` and no `listen_port` (one with a port is a server: left out), kernel devices whose
+  `uevent` says `DEVTYPE=wireguard`, tun and tap devices (`tun_flags`, or a `tun*`/`tap*` name),
+  and the `dev` of each enabled instance in `/etc/config/openvpn` (also while it is not running).
+  Never `lkvpnN`, `tailscale0`, `lo` or anything else (Ethernet, bridges, Wi-Fi). Only a
+  point-to-point device (flags bit `0x10`) is `ok`: `default dev X` needs no gateway there; a tap
+  device is listed with `why: "not_p2p"`, an OpenVPN server's device (`server`, `server_bridge`,
+  `mode server`) with `why: "server"`. `zone`: the firewall zone holding its network or device.
+  At most 8, the usable ones first. `GET op=vpn` adds `tunnels` (up read again from sysfs) and
+  `ts` (`tunnels.ts`: `none`, `outside`, `off`, `ready` with the nodes that offer to be an exit node).
+- **Using one** (`vpn_adopt` -> job `adopt`): a record `config vpn 'cN'` with `owner 'outside'`,
+  `dev`, `iface` (its netifd interface, or empty), `kind` (`wireguard`, `tunnel`, `exit`), `down`,
+  `dns` and the DNS address the owner typed (`dns4`). Nothing of the tunnel's own is changed: no
+  network section, no restart. The firewall, with consent: a tunnel in no zone joins the
+  `lookout_vpn` zone by `list device` (`fw_zone`); a tunnel in a zone of its own gets forwardings
+  `lookout_vpn_c<N>_<k>` from every home zone that doesn't reach it yet (`fw_forward`); one in a
+  home zone, or one every home zone already reaches (in `wan`), needs nothing. lookout never edits
+  a section it did not make (`zone_remove_cmds` only takes `^lookout_vpn[%w_]*$` names; a
+  forwarding into `lookout_vpn` this way is refused).
+- **Stopping** (`remove`, the page's "Stop using"): its devices, lookout's firewall pieces for the
+  slot, the record. No uninstall step and nothing run on the tunnel; an exit node is turned off with
+  `tailscale set --exit-node=` and lookout's exit rules go when no exit connection is left.
+  `restart` is refused (`outside`) for a tunnel; for an exit node it sets it again.
+- **The engine**: the same slot machinery (`route default dev X`). A tun device is up when IFF_UP
+  is set and its operstate is not `down`/`lowerlayerdown`/`dormant`/`notpresent` (an OpenVPN client
+  that lost its server keeps the device up); bytes come from `/sys/class/net/X/statistics`. A
+  WireGuard interface set up outside lookout is read with `wg show latest-handshakes`/`transfer`
+  for down detection only (no `stalled`: its keepalive is not ours). A reconnect that makes a new
+  device (a new ifindex) changes the route's signature, so the route goes back on the new device
+  (`vpn_test`).
+- **Tailscale exit nodes** (`kind 'exit'`, `dev 'tailscale0'`, `exit` the node's 100.64/10
+  address, `server` its name): only with lookout's own Tailscale (remote access; `exit_set` and
+  `exit_unset` check `lookout.tailscale.owner` again), one at a time, and not while another
+  policy-routing tool is there (`ts.why "other_routing"`: rule 5262 sends every unmarked packet to
+  the main table before that tool's rules, so it would stop choosing for every device; WireGuard
+  and tunnels coexist with it, an exit node can't). Tailscale, once an exit node is set, puts
+  `default dev tailscale0` in its table 52, looked up by its rule at pref 5270 for everything
+  (prefs 5210 bypass mark `0x80000/0xff0000` -> main, 5230 -> default, 5250 unreachable, 5270
+  table 52; base 1300 with mwan3; checked in `wgengine/router/osrouter/router_linux.go`, which
+  deletes and re-adds only its own rules by pref and table). So lookout keeps rules just before
+  5270 (`vpn.EXIT_RULES`): 5261 `lookup 52 suppress_prefixlength 0` (the Tailscale network's own
+  routes for everyone), 5262 `fwmark 0x0/0x0f000000 lookup main` (unmarked traffic: the router and
+  every other device keep the normal connection), 5263 `lookup main suppress_prefixlength 1` (a
+  marked packet's home networks), 5264 `fwmark 0x0/0x0f000000 type unreachable` (an unmarked
+  packet main can't route, as while the WAN redials, ends there instead of at the exit node),
+  5265-5268 `fwmark N<<24/0x0f000000 lookup 78N` (each slot's marked packets their own table,
+  whose unreachable route ends the lookup). IPv6: 5261 Tailscale's network, 5262 main, 5263
+  unreachable (on an IPv4-only line there is no IPv6 default, and without it the router's own IPv6
+  and home devices' left through the exit node: reproduced with `ip -6 route get` in both images).
+  busybox `ip` has no `not` ("invalid argument 'not'") and no bare `unreachable` action, but takes
+  `type unreachable`; verified with the kernel's `ip route get` on dummy devices in both images
+  (unmarked -> WAN, WAN gone -> unreachable, Tailscale's network -> tailscale0, the exit slot ->
+  table 781 -> tailscale0, another slot -> its own tunnel, home network -> lan, IPv6 without a
+  default -> unreachable, tailscale0 gone -> unreachable, Tailscale's own prefs deleted -> lookout's
+  stay).
+  - **From boot**: Tailscale restores its exit node when it starts, before lookoutd (START 95), so
+    the rules are also netifd sections, `network.lookout_vpn_exit4_<pref>` (`config rule`) and
+    `lookout_vpn_exit6_<pref>` (`config rule6`), written by the job (`conf.exit_rule_cmds`) with
+    `ubus call network reload`. netifd puts them in place when the network starts, before
+    Tailscale, and again after a network restart (netifd flushes the rules at its start), whatever
+    lookoutd does. Chosen over a hook in lookout's init script, which would run only after
+    Tailscale and not at all while lookoutd is disabled or failing, and would not survive a
+    network restart. Checked in both images with netifd running: it takes `mark` with a mask,
+    `suppress_prefixlength`, `action unreachable`, `rule6`, and a reload adds back a rule deleted
+    by hand and removes the sections deleted. Stop using and uninstall delete the sections
+    (`clean` deletes every `network.lookout_vpn*`).
+  - **lookoutd** adds only the rules missing (`exit_missing` reads `ip rule show` and `ip -6 rule
+    show`, busybox's and ip-full's forms; IPv6's only when the kernel shows IPv6 rules at all), so
+    a forced apply at its start takes nothing away; the full check notices a missing one. The
+    router's check does not count them as another tool's (`parse_rules` skips `exit_rule` lines:
+    they use lookout's bits, and before this every exit connection made the next check refuse
+    with `marks_in_use`).
+  - **Order**: adopt adds the rules, then `tailscale set --exit-node` (and takes them off if that
+    fails); Stop using and uninstall run `tailscale set --exit-node=
+    --exit-node-allow-lan-access=false` first, then remove the rules. The unset is skipped when
+    Tailscale uses another exit node now (set by hand); when it fails (Tailscale not running, the
+    node still saved) the job's `conn` step ends `warn` with a sentence, and the uninstall prints
+    one.
+  - **Health**: one `tailscale status --json` per check while an exit connection exists:
+    `BackendState` must be `Running` (a stopped Tailscale may still name the node: `down`, `why
+    ts_off`, the card points to remote access), `ExitNodeStatus.TailscaleIPs` must hold the
+    connection's address (else `down`, `why other_exit` or `not_set`: a sign-in that reset
+    Tailscale's settings; "Use it again"), `Online` false: `stalled`. While it is not up, the
+    slot's table has only its unreachable route (`route_cmd(slot, dev, down)`), so "block" devices
+    never leave through an exit node someone else set. The firewall check (`fw_ready`) finds
+    `tailscale0`'s zone by device or by remote access's network `tailscale`. The full status, not
+    `--peers=false`: whether that keeps `ExitNodeStatus` is not verified, and without it every
+    exit connection would read Off. An exit node set in Tailscale by someone else (the whole router
+    already leaving there) is not taken over (`exit_in_use`). Remote access refuses to make its own
+    zone while `lookout_vpn` holds `tailscale0` (an exit connection whose Tailscale had no zone),
+    with a sentence pointing to the VPN page.
+- **Tunnels found**: `tun`/`tap` by `tun_flags`, or a `tunN`/`tapN` name (`tunl0`, the IP-in-IP
+  device, is not one); an OpenVPN instance's device and server role come from its options or the
+  file its `config` option names (`dev`, `server`, `server-bridge`, `mode server`).
+- **A new connection** clears `V.checked` in `V:load`, so its health is read at the next tick
+  instead of up to a minute later (the card said "Not connecting" meanwhile).
+
+### Files
+
+| File | Role |
+|---|---|
+| `lib/lookout/vpn.lua` | the engine and its pure helpers (round 1) |
+| `lib/lookout/vpn/conf.lua` | pure: checks a parsed configuration, builds the uci commands, picks home zones |
+| `lib/lookout/vpn/handlers.lua` | the six write actions and the Health items `vpn_down`, `vpn_missing`, `vpn_rules` |
+| `lib/lookout/vpn/tunnels.lua` | the tunnels already on the router and Tailscale's exit nodes, for the check and `GET op=vpn` |
+| `lib/lookout/vpn/setup.lua` | the job (`check`, `plan`, `steps`, `job`, `clean`); runs in remote access's job runner, kind `vpn` |
+| `lib/lookout/vpn/api.lua` | readers `op=vpn` and `op=vpn_plan` |
+| `probes/fw_nft.lua` | `script(macs, vpn)` adds the VPN sets, guard, marks, NAT and DNS chains |
+| `lib/lookout/portfwd.lua` | the router's port forwards by device (firewall redirects, miniupnpd leases), for the warning that they stop working on the VPN |
+
+### The job (`vpn/setup.lua`)
+
+`vpn_apply` and `vpn_job` queue a job in `remote/jobs.lua`'s store (`MODS.vpn`). It runs as root
+in `remote-job.lua`, one at a time (lock per kind), and writes `last-vpn` and `check-vpn.json`.
+A `check` runs as kind `vpn_check` (`MODS.vpn_check`, same module, its own lock, still writing
+`check-vpn.json`), so the check `GET op=vpn` starts never makes Add answer `busy`.
+The page follows it with `GET /api/remote/job?id=`. Steps by verb:
+
+| Verb | Steps |
+|---|---|
+| `apply` (add; edit with `id`) | `check`, `install`, `network`, `conn`, `firewall`, `contact` |
+| `reinstall` | `check`, `install`, `network`, `conn`, `contact` |
+| `firewall` | `check`, `firewall` |
+| `restart` | `conn`, `contact` |
+| `remove` | `devices`, `firewall`, `conn`, `uninstall` (set up outside lookout: no `uninstall`) |
+| `adopt` (`vpn_adopt`) | `check`, `firewall`, `conn`, and `contact` for an exit node (15 s for `ExitNodeStatus` online) |
+| `check` | the check only (`result` is the check) |
+
+- `check` refuses with `why`: `vendor_firmware`, `needs_nftables`, `marks_in_use` (another
+  tool's fwmark mask overlaps bits 24-27; or a multi-WAN balancer: `/etc/rc.d/S*mwan3`, or an
+  fwmark rule before pref 8100 whose mask touches bits 8-13, since its rules send every marked
+  packet to a WAN table before lookout's are reached; pbr and vpn-policy-routing are only listed
+  in `other`; lookoutd also sets `caps.vpn.why = "marks_in_use"` for an enabled mwan3 while no
+  connection exists), `clock`, the dry run's `offline`/`no_pkg`/`no_pkg_manager`, `no_space`,
+  `no_lan_zone`. Then the consents from `plan`: `install` (WireGuard missing), `net_restart`
+  (the network service lacks the protocol), `fw_zone` (a new connection, an edit not in the zone,
+  or verb `firewall`). A missing one fails as `consent`.
+- `install`: the package manager installs `wireguard-tools` (with a list update), under the
+  package lock (below). `network`
+  restarts the network service only when `ubus call network get_proto_handlers` has no
+  `wireguard`, then waits 30 s for it. Failures: `install`, `no_proto`.
+- `conn`: one `uci -q batch` from a root-only file in the job's private directory (deleted at
+  once), commit, `ubus call network reload` (an edit also brings the interface up), then 15 s
+  for `/sys/class/net/lkvpnN`. Failure `iface`, with rollback.
+- `firewall`: the zone rebuilt from scratch with every slot, `firewall reload`, then `nft list
+  chain inet fw4 forward_lookout_vpn`. Failure `firewall`: the old sections are restored. A zone
+  of the router's own that already covers `lkvpnN` fails as `zone_conflict` before anything
+  changes.
+- `contact`: 30 s for a handshake. None is not a failure: the step ends `warn` and the result
+  is `{ id, contact = false }`.
+- Rollback on a failure after `conn`: the record goes, a new connection's sections go, an
+  edit's sections come back from the snapshot taken before.
+- Other job failures: `vpn_full`, `vpn_key` (no key, or `newkey` with no key file under a day
+  old), `vpn_gone`.
+- `remove`: the devices go first, then the firewall zone is rebuilt without the slot; only then do
+  the network sections and the record go. A refused firewall change fails the job as `firewall`
+  with the connection still listed (its devices already on the normal connection) and no
+  `lkvpnN` left in a zone whose network section is gone; Remove can be tried again.
+- `remove` with `uninstall`: WireGuard is removed only when no other connection is left and
+  lookout installed it.
+- **Package lock** (`platform.lua` `pkg_lock`): every lookout install or removal (the VPN job,
+  remote access's Tailscale and tunnel installs, the update's package install, every dry run)
+  holds `/tmp/lookout-pkg.lock` (a directory made with `mkdir`, the holder's pid inside). A second
+  one waits up to 60 s, then fails as `busy` (`pkg_busy` in the VPN's check) with "Another install
+  is running on this router. Wait for it to finish, then try again." A holder whose pid is gone,
+  or older than 30 min, is stale and taken over. opkg's own lock still covers the owner's installs
+  from a shell; lookout's lock keeps its own jobs from failing on it halfway.
+- **Upgrades** never touch the VPN: opkg runs the old package's prerm with `PKG_UPGRADE=1` (0 on a
+  removal), and the prerm exits before `_uninstall`; apk 3 (25.12) runs no pre-deinstall on an
+  upgrade at all, only the new package's post-upgrade (OpenWrt's postinst, `PKG_UPGRADE=1`: a
+  restart). Checked by installing and upgrading real packages in both images (lookout 0.9.0 to
+  0.9.1 with apk; hand-built packages recording their scripts' arguments with opkg).
+  `packaging_test` runs the prerm and postinst from the Makefile both ways.
+- Uninstall: `cli.lua _vpn_clean` (and `_uninstall`, and the tarball's `uninstall.sh`) runs
+  `setup.clean`: every rule and table, every `lookout_vpn*` firewall section, `lkvpn1..4`
+  network sections, the records, `vpn.json`, the key file and the boot guard (file and table).
+  `_uninstall` also deletes `table inet lookout_guard` and the guard file itself, in case the
+  module failed to load.
+
+### Secrets
+
+Private and preshared keys exist only in the request body, the spool file, the job's private
+request (deleted when the job takes it), the root-only batch file (deleted at once) and
+`/etc/config/network`. They never go to `state.json`, job progress files, `cmd-done`, logs or API
+answers (those carry `has_key` and the public key at most). Nothing runs `wg show <dev> dump` or
+`wg showconf`. `vpn_flow_test` greps the whole sandbox after every flow, and the fake `wg`
+(`tests/fixtures/vpn/bin/wg`) records any forbidden call. `vpn_keygen` keeps the private half in
+`/etc/lookout/vpn-key.new` (0600). `vpn_apply { newkey = true }` uses it and removes it once the
+job succeeds; `vpn_keygen { forget = true }` removes it (the page's dialog closed, or the owner
+chose their own key). A file older than a day is refused and removed when it is next read;
+nothing prunes it on a timer.
+
+### Tests
+
+`vpn_conf_test` (the pure module; the outside zone and forwarding commands; `tunnels.find` over a
+fake sysfs and configs), `vpn_test` (the engine with a fake system: lost routes, a
+deleted table, the up flag, stall on two readings, rp_filter, the guard file following the block
+devices, the start order, a refused VPN part and its retry, the slow check, the first apply's
+flush; a tun device's operstate, bytes and a reconnect on a new ifindex; the exit rules, their
+state from `tailscale status`, put back when flushed), `vpn_flow_test` (adopting a tunnel in no
+zone, in a zone of its own and in `wan`, Stop using that leaves it, an exit node set, refused,
+chosen again and unset, `op=vpn`'s lists; check, plan, every refusal including the multi-WAN
+one and `auto_includes`, apply through the spool with install and network restart, every
+failure with its rollback, edit, keygen, remove, reinstall, restart, firewall, readers, clean
+and the guard file, and the secrets grep), `generic_probes_test` (the fw_nft VPN part, the guard
+script, `addr` against hostile input, `flush`, `guard_sync` and a refused `vpn_sync` with a fake
+system), `platform_test` (the package lock), `packaging_test` (prerm and postinst on upgrade and
+removal),
+`health_test`, `api_test`, `spool_test`, `cli_test` (`_vpn_clean`/`_uninstall` remove the guard
+file in a root container). Fixtures: `tests/fixtures/vpn/` (fake `wg`, `ubus`, `nft`, network
+init) and the remote fixtures' fake package manager, which installs `wireguard-tools`. The
+sandbox option `vpn = true | "installed"` sets up network and firewall configs with lan, wan and
+guest zones. The package smoke (`dev/openwrt-test/actions.lua`) checks the readers, the refusals
+with shell text, and with `--cap-add NET_ADMIN` the rule pair, table 781 with its unreachable
+route, `nft -c` of the VPN table, and the guard file (put in place, loaded twice, `fw4 check`,
+`fw4 print`, kept by a firewall reload, removed). busybox `ip` accepts `suppress_prefixlength`
+and `unreachable default ... metric`; checked by hand on both images.
+
+### Not verified on real hardware
+
+- fw4 naming its per-zone chain `forward_lookout_vpn` (the firewall step checks for it).
+- `get_proto_handlers` listing `wireguard` right after the install, or only after a network
+  restart, on 24.10 (opkg) and 25.12 (apk).
+- `/etc/init.d/firewall reload`'s exit code when fw4 rejects the config.
+- `ubus call network.interface.lkvpnN up/down` for the edit and `restart`.
+- The 25 s keepalive and the 180 s stall threshold against a real server.
+- Package sizes in the plan text (the fixtures' sizes are made up).
+- The handshake wait (30 s) on a slow first contact.
+- Rule order next to pbr (mwan3 is refused as `marks_in_use`).
+- The `/proc/net/nf_conntrack` write on a real OpenWrt kernel (the test images run the host's
+  kernel, which has no such file in a container): one address deletes its entries only.
+- Whether a hardware-offloaded flow outlives the connection-table delete (plan 7b).
+- fw4 including `ruleset-post/40-lookout-vpn.nft` at boot before the LAN can forward.
+- netifd retrying an endpoint host name that did not resolve at boot.
+- A real nft refusal of the VPN part (the tests fake it) and `vpn_rules` clearing on the retry.
+- The package lock against a real opkg or apk run started by hand at the same time.
+- An exit node on a real Tailscale network: `tailscale set --exit-node` with lookout's rules in
+  place (the router itself stays on WAN, only marked devices leave there),
+  `--exit-node-allow-lan-access`, and the access rules allowing `autogroup:internet` for this
+  router; `ip -6 route show table 52` with an exit node set, and the router's own `curl -6` on an
+  IPv4-only line (unreachable, not the exit node).
+- Tailscale restarting (or `tailscale up --reset` from remote access) with the exit rules in place:
+  its own rules come back at 5210-5270 and lookout's 5261-5268 stay before them.
+- A reboot with an exit connection: netifd's `lookout_vpn_exit*` rules in place before Tailscale
+  restores its exit node (`logread` order), so no device and not the router goes through it in
+  between; and `/etc/init.d/network restart` / `ifup wan` putting them back.
+- `tailscale status --json` after `tailscale down`: `BackendState` "Stopped" (the card says
+  Tailscale is off), and whether `--peers=false` keeps `ExitNodeStatus` (it would save parsing
+  every peer each check).
+- `tailscale set --exit-node=` while tailscaled is stopped failing, and the node still saved when
+  it starts (the warning's case).
+- `tailscale0` in `lookout_vpn` (input REJECT): the dashboard over Tailscale still opens from
+  another of the owner's devices; and with remote access's own zone (`lookout_ts`, no masquerade)
+  and only lookout's forwardings, a routed device reaches the internet through the exit node
+  (lookout's `vpn_nat` chain masquerades it).
+- miniupnpd's lease file on the target builds (2.3.x: an absolute end time, read from the source;
+  a newer build's remote host field is parsed too).
+- An OpenVPN client reconnecting: a new tun device (new ifindex) and the route put back; its
+  operstate while it has lost the server.
+- A WireGuard interface made by hand or another tool, its handshakes read for down detection.
+- fw4 with `list device` in `lookout_vpn` for a tun device, and the `lookout_vpn_c<N>_<k>`
+  forwardings into a zone of the owner's.
+
 ## Why `collector.lua` still exists
 
 It is a deliberate compatibility shim, not dead code. Plan section 2.1 says "collector.lua
@@ -2557,6 +2927,21 @@ typed habit, an old copy of `start.sh` restored by a rollback, notes in the READ
 `stop.sh` and `rename-from-netdash.sh` both look for it. `tests/unit/golden_test.lua` runs the shim
 against the golden oneshot output, so it cannot rot. Delete it (and drop it from `build.sh` and
 `install.sh`'s chmod line) one release after the Airtel rename has been deployed.
+
+## Per-device privacy
+
+Device privacy uses a MAC-keyed `<data>/privacy.json` map (`true` entries only). The
+signed-in `device_privacy { mac, enabled }` and `erase_history { mac }` operations run in
+the collector on both install types. Privacy mode keeps current identity, connectivity and rates
+in `state.devices[]` (`private: true`), but skips new attributable history and sync rows. It does
+not itself erase saved local history. Whole-network counters are not reduced. DNS and flows can
+only be matched by addresses Lookout can associate with the MAC; this does not change the
+router's DNS server logs or erase copies already delivered to a destination.
+
+`analytics/privacy.lua` clears the MAC's accumulators and saved history in `hist.json`, daily
+files, and both copies of Insights, and `sync/queue.lua` filters its pending rows, preview,
+batches and unsent outboxes. If a sender is active, the action asks the user to retry; a copy
+already sent cannot be recalled. Rename, firewall blocks and VPN settings are independent.
 
 ## Running the tests
 
@@ -2665,6 +3050,7 @@ router").
 | `turso_test.lua` | Layout 2: `plan`, `batch`, `convert_stmt`, the queue's layout 1/2 output; against `dev/libsql-standin.py` (skipped without it): `lookout sync test|upgrade` migration, rollback, consent, empty database, queued batches. |
 | `update_test.lua` | `update.lua`: version comparison, the real `CHANGELOG.md` parsed (caps, sections, Development left out), `check` against a fake site (dist-branch fallback, notes only for the same release, a captive portal page, the last good answer kept), `due` (first delay, daily, retry, clock stepped back, unset clock), `adopt`, `view`. |
 | `peers_test.lua` | Other lookouts: `check_hello`/`parse_hello` accept and refuse, the 512-byte datagrams, `lan_segments` (never guest, VPN, another zone or the WAN), remember/forget/evict, a simulated LAN of fake sockets (a router and an access point find each other; nothing sent or heard on a guest network; forged senders, wrong and old nonces, floods), the HTTP fallback's back-off, `ask_cmd`, `option discovery '0'`, `node_id`, `op=hello` through `api.lua` as CGI, and `hello-ask.lua` against a real socket (redirect, long answer, silent server); one id at two addresses, invisible and reordering characters, the Host check, one spelling of an address, pending asks that never answer, the two rate budgets, a new ifindex and a failed send, the clock set back, this node's own id heard elsewhere; a quiet peer kept beside a new address with its id, answers to live peers past the 5 s gate, retries, a full list (confirmed first, `more`), forged announcement trickles against the waiting pool and the known-device reserve, the name rules (with `tests/lib/peer-names.json`), the untied-socket log line, `peers.json` read/write, the `peer_confirm` action and its requests (one writer: a stamp and a confirm in one cycle both kept), one stamp write a day for all, expiry by running time (a 31-day clock step at boot keeps every confirmation), `missing()`, the turned-away table replacing its oldest, and a crowd of 90 answering addresses against a new box. `httpd_test.lua` runs `op=hello` behind a tcpsvd-like listener (no `TCPREMOTEIP`). |
+| `vpn_conf_test.lua`, `vpn_test.lua`, `vpn_flow_test.lua` | Per-device VPN: the pure configuration checks and uci commands; the engine with a fake system (states, rules, devices, health); the setup job in the sandbox through the spool and the job runner (check, plan, refusals, consent, install and network restart, every failure with its rollback, edit, keygen, remove, reinstall, restart, firewall, readers, clean), each ending with a grep of the sandbox for the keys. |
 | `aps_test.lua` | Stock access points (`aps.lua`): a poll as a conversation with a simulated uhttpd + rpcd serving `tests/fixtures/aps/` (first poll, steady poll, expired session, wrong password, ACL gone, an interface gone and back, a missing hostapd object, no iwinfo plugin), the error map, `http_response`, the probe, field checks and caps, MLO, `pick`/`owners`, `addr_ok`, `crypt_sha256` vectors, credentials, the setup and removal commands. |
 | `roaming_test.lua` | Moves between access points (`roaming.lua`): what a move keeps and its order, the caps (50 a device, 512 devices, 2048 in all) and the 24-h pruning, one line per run of moves (back and forth, ending elsewhere, three nodes, a run cut while still switching), the hourly limit and its closing and count lines (a run settling as the hour ends, a move settling one under an hour that is over), the signal buckets (run-length lists, gaps, one bucket, the short series becoming the 24-h one, 24 h, a node with nothing left, 64 devices), today's counts by the move's own time and the top movers, a removed node's counts, a reboot on an old clock and the NTP jump, the clock stepping back 3 s, hist.json read back sorted and checked (unsorted and future times, counts below 0, signals out of range, the first version's lists), the round trip through `history.load` and the collector's save, the Logs lines against `tests/fixtures/roam-lines.json`, and the cost of a 512-device merge and hist.json's bytes at the caps (printed). `apfeed_test.lua` has who moved: newest association and its time (an old one, no earlier than the old node last heard it), the rejoin window, reconnects, first sightings, poll skew within JITTER, a stopped access point's devices held, devices with no address, an access point removed, no access point left. |
 | `apevents_test.lua` | The live feed's pure parts against `tests/fixtures/aps/live-stream.txt` (real event lines, MACs as 02:00:5e:…): the head and chunked/plain streams split anywhere, probes dropped unbuffered, the mapping and its reasons, refusals (`-13`, `4`, 401, 404, 3xx), the caps (line, event, head, chunk line, tables), the limiter, the spool round trip and the replay rules. |

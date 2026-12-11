@@ -18,8 +18,12 @@ local function site(given)
   local tmp = T.tmpdir()
   local S = { tmp = tmp, base = tmp .. "/base", run = tmp .. "/run", data = tmp .. "/base/data" }
   os.execute("mkdir -p " .. S.data .. "/days " .. S.run .. "/cmd " .. S.run .. "/setup " .. S.run .. "/handoff")
-  local conf = "config lookout 'main'\n\toption profile 'generic'\n\toption run_dir '" .. S.run .. "'\n\toption data_dir '" .. S.data .. "'\n"
+  local conf = "config lookout 'main'\n\toption profile '" .. (given.profile == "airtel" and "airtel-aot5222zy" or "generic") .. "'\n\toption run_dir '" .. S.run .. "'\n\toption data_dir '" .. S.data .. "'\n"
   if given.setup == "new" then conf = conf .. "\nconfig setup 'setup'\n\toption state 'new'\n" end
+  if given.vpn then   -- one connection lookout made (vpn.lua's record; README "given")
+    conf = conf .. "\nconfig vpn 'c1'\n\toption name 'Home VPN'\n\toption owner 'lookout'\n\toption iface 'lkvpn1'\n" ..
+           "\toption kind 'wireguard'\n\toption down 'block'\n\tlist dns4 '10.2.0.1'\n"
+  end
   T.writef(S.base .. "/lookout.conf", conf)
   T.writef(S.data .. "/key", KEY .. "\n")
   if given.setup == "new" then T.writef(S.data .. "/setup-token", CODE .. "\n") end
@@ -78,6 +82,17 @@ local function cookie_for(S, given, auth)
     return "lookout_setup=" .. sid
   end
 end
+
+T.test("daily usage serves saved traffic after a device leaves the offline list", function()
+  local S = site({ empty = true })
+  T.writef(S.run .. "/state.json", '{"schema":2,"devices":[],"offline":[],"days":["2026-11-28"]}')
+  local day = '{"day":"2026-11-28","dev":{"02:00:5e:10:00:99":{"b":9000000,"q":0}}}'
+  T.writef(S.data .. "/days/2026-11-28.json", day)
+  local r = cgi(S, {}, { query = "op=day&date=2026-11-28" }, "lookout_key=" .. KEY)
+  os.execute("rm -rf " .. q(S.tmp))
+  T.eq(r.status, 200)
+  T.eq(r.body, day)
+end)
 
 local function check(ex)
   local given = ex.given or {}
