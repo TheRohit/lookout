@@ -1054,7 +1054,7 @@ T.test("net_ubus: caches firewall/dhcp UCI metadata with mtime invalidation", fu
   sys.ubus, sys.uci_show, sys.stat, sys.time = saved_ubus, saved_uci, saved_stat, saved_time
 end)
 
-T.test("wifi_hostapd.parse_clients: sign-extends unsigned 32-bit signal from 64-bit libubus-lua", function()
+T.test("wifi_hostapd.parse_clients: normalizes unsigned 32-bit signal and drops out-of-range values", function()
   local c = WH.parse_clients({ clients = {
     ["02:00:5e:20:00:51"] = { signal = 4294967241 },   -- -55 as uint32
     ["02:00:5e:20:00:52"] = { signal = -62 },

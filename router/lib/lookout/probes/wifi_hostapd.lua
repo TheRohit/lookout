@@ -152,7 +152,7 @@ M.rate_scale = rate_scale
 local function dbm(v)
   local n = tonumber(v)
   if not n then return nil end
-  -- libubus-lua on 64-bit OpenWrt returns BLOBMSG_TYPE_INT32 via blobmsg_get_u32 (e.g. -55 -> 4294967241)
+  -- defensive guard: sign-extend unsigned 32-bit dBm if a binding ever returns one, and drop out-of-range values
   if n >= 2147483648 and n < 4294967296 then n = n - 4294967296 end
   if n >= 0 or n < -128 then return nil end
   return n

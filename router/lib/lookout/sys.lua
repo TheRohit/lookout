@@ -303,12 +303,19 @@ local function ubus_native()
   if not ubus_conn then ubus_conn = ubus_mod.connect() end
   return ubus_conn
 end
+local function ubus_transport_err(ok, code)
+  if not ok then return true end
+  local timeout = (ubus_mod and ubus_mod.STATUS_TIMEOUT) or 7
+  local conn_failed = (ubus_mod and ubus_mod.STATUS_CONNECTION_FAILED) or 10
+  return code == timeout or code == conn_failed
+end
 function M.ubus(obj, method, args)
   if not R then
     local c = ubus_native()
     if c then
-      local ok, v = pcall(c.call, c, obj, method, args or {})
+      local ok, v, code = pcall(c.call, c, obj, method, args or {})
       if ok and type(v) == "table" then return v end
+      if not ubus_transport_err(ok, code) then return nil end
       pcall(c.close, c)
       ubus_conn = ubus_mod.connect()
       if ubus_conn then
