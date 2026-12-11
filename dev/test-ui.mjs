@@ -43,7 +43,7 @@ function router(routes) {
   return { fetch, log };
 }
 async function failure(p) { try { await p; return null; } catch (f) { return { kind: f.kind, code: f.code, status: f.status }; } }
-function wizard(routes, hash, saved) {
+function wizard(routes, hash, saved, state = null) {
   const R = router(routes), timers = [], events = {}, els = new Map();
   const el = id => {
     if (!els.has(id)) els.set(id, { hidden: true, dataset: {}, style: {},
@@ -52,7 +52,7 @@ function wizard(routes, hash, saved) {
   };
   const location = { hash, pathname: "/setup.html", search: "" };
   const P = page(["call.js"], {
-    fetch: R.fetch, location, history: { replaceState(_s, _t, url) { location.hash = url.includes("#") ? url.slice(url.indexOf("#")) : ""; } },
+    fetch: R.fetch, location, history: { state, replaceState(s, _t, url) { this.state = s; location.hash = url.includes("#") ? url.slice(url.indexOf("#")) : ""; } },
     sessionStorage: { getItem: () => JSON.stringify(saved), setItem() {} },
     document: { documentElement: el("root"), querySelector: el, addEventListener(k, f) { events[k] = f; } },
     addEventListener() {}, setTimeout(f) { timers.push(f); return timers.length; }, clearTimeout() {},
@@ -81,6 +81,20 @@ function wizard(routes, hash, saved) {
   ], "#step=storage", { v: 1, applied: true, step: "firstdata", draft: { ...proposal, storage: { ...proposal.storage, data_dir: "/stale" } } });
   await r.boot(); await new Promise(setImmediate);
   check("setup: a Settings link starts fresh instead of resuming First Data", [r.W.step, r.W.applied, r.W.draft.storage.data_dir], ["storage", false, "/flash"]);
+  const routes = [
+    ["api/setup/status", { body: status }],
+    ["api/setup/interfaces", { body: { lan: [], wan: [], wifi: [] } }],
+    ["api/setup/storage", { body: { candidates: [] } }],
+    ["api/setup/detect", { body: { ...report, proposal: { ...proposal, features: { per_device_domains: false } } } }],
+    ["api/setup/estimate", { body: { candidates: [] } }],
+  ];
+  const unfinished = { v: 1, step: "storage", draft: { ...proposal, features: { per_device_domains: true } } };
+  const reopened = wizard(routes, "#step=storage", unfinished);
+  await reopened.boot(); await new Promise(setImmediate);
+  check("setup: reopening Storage from Settings uses current site-list preference", reopened.W.draft.features.per_device_domains, false);
+  const reloaded = wizard(routes, "#step=storage", unfinished, { lookoutSetup: true });
+  await reloaded.boot(); await new Promise(setImmediate);
+  check("setup: reloading an unfinished wizard keeps the draft", reloaded.W.draft.features.per_device_domains, true);
   await r.detect(true);
   check("setup: recheck sends the refresh query and waits for inventory", [r.log.at(-1).url, r.W.report.running, r.W.ifaces.fresh], ["api/setup/detect?refresh=1", true, false]);
   fresh = true;

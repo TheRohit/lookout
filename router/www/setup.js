@@ -171,7 +171,7 @@ $('code').addEventListener('input', () => { if ($('code').getAttribute('aria-inv
 /* ---------- hash: #setup=<code>, #step=<id> ---------- */
 const hashP = () => new URLSearchParams(location.hash.slice(1));
 function clearHashKey(k) { const p = hashP(); if (!p.has(k)) return; p.delete(k); history.replaceState(null, '', location.pathname + location.search + (p.toString() ? '#' + p : '')); }
-function setHashStep(id) { const p = hashP(); p.delete('setup'); p.set('step', id); history.replaceState(null, '', '#' + p); }
+function setHashStep(id) { const p = hashP(); p.delete('setup'); p.set('step', id); history.replaceState({ lookoutSetup: true }, '', '#' + p); }
 addEventListener('hashchange', () => { const s = hashP().get('step'); if (s && s !== W.step && IDX[s] != null && !$('wz').hidden) go(s); });
 
 /* ---------- boot ---------- */
@@ -194,7 +194,10 @@ async function start() {
   $('wz').hidden = false; W.started = true;
   const want = hashP().get('step');
   let s = restore();
-  if (W.status.state === 'complete' && IDX[want] != null && want !== 'firstdata' && s?.applied) s = null;
+  if (W.status.state === 'complete' && IDX[want] != null && want !== 'firstdata' && (!history.state?.lookoutSetup || s?.applied)) {
+    s = null;
+    try { sessionStorage.removeItem(SKEY); } catch (e) {}
+  }
   if (s && s.draft) { W.draft = keyAuth(s.draft); W.seen = s.seen || 0; W.dnsWhen = s.dnsWhen || 'now'; W.applied = !!s.applied; W.job = s.job || null; }
   if (W.status.state === 'complete' && !W.applied && W.status.session && !s) W.seen = 5;   // "Run setup again" or a Fix link: every step is open
   W.step = W.applied ? 'firstdata' : IDX[want] != null && IDX[want] <= Math.max(W.seen, want === 'firstdata' ? -1 : 5) ? want : (s && s.step) || 'router';
