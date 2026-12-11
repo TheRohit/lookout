@@ -404,6 +404,12 @@ js "document.getElementById('dNext').click(); document.getElementById('dClear').
 until_js "!!document.querySelector('#dTbl [data-usage=\"02:00:5e:10:00:99\"]')" >/dev/null
 js "document.querySelector('#dTbl [data-usage=\"02:00:5e:10:00:99\"]').click()" >/dev/null
 check "a saved device absent from inventory is selectable by address" "$(js "[document.getElementById('dDevice').textContent, document.querySelector('#dTbl .v')?.textContent].join('|')")" '"02:00:5e:10:00:99|9.0 MB"'
+js "document.getElementById('dPrev').click(); history.back()" >/dev/null
+until_js "!!document.querySelector('#dTbl [data-usage=\"02:00:5e:10:00:99\"]')" >/dev/null
+check "Back restores the date and the row that opened the device history" "$(js "document.querySelector('#dTbl [data-usage=\"02:00:5e:10:00:99\"]')?.parentElement.querySelector('.v').textContent")" '"9.0 MB"'
+js "history.forward()" >/dev/null
+until_js "document.getElementById('dTbl').textContent.includes('No traffic recorded for this device')" >/dev/null
+check "Forward restores the filtered device on the date last viewed" "$(js "[document.getElementById('dDevice').textContent, document.getElementById('dTbl').textContent.includes('No traffic recorded for this device')].join('|')")" '"02:00:5e:10:00:99|true"'
 check "no page errors" "$(errs)" '"[]"'
 
 echo "test-browser: $((n - bad)) of $n passed"
