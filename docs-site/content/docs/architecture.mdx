@@ -1,0 +1,54 @@
+---
+title: Architecture
+description: How the collector, unprivileged web server, probes, and history storage work on your router.
+---
+
+Lookout splits data collection and web serving into two lightweight components so the web server runs unprivileged while the collector samples system state cleanly in the background.
+
+```text
+browser ──HTTP──▶ uhttpd (or tcpsvd + httpd.lua) ──┬──▶ www/      plain HTML, CSS, JS (no build step)
+                   as the lookout user             └──▶ api.lua ──reads──▶ /tmp/lookout/state.json
+                                                                                    ▲
+lookoutd.lua (one long-running process, root) ─────────────────────────────────────┘
+  probes: counters, Wi-Fi stations, conntrack, DNS log, neighbours, leases, bridge ports, pstore
+  ──▶ history in data dir (hist.json, days/*.json)   ──▶ optional cloud sync queue
+```
+
+The Wi-Fi probe can use local `iwinfo` on ubus if `hostapd` is unavailable, before falling back to `iw`.
+
+## Resource footprint
+
+- **Memory**: About 4 MB RSS for `lookoutd.lua`.
+- **CPU**: Under 2% of one core while the dashboard is open.
+- **Sampling interval**: 2 seconds while someone is viewing the dashboard, relaxing to 10 seconds when idle.
+- **Flash writes**: History flushes to disk every 30 minutes and on a clean stop to minimize flash wear.
+
+## Repository layout
+
+| Path | Role |
+| --- | --- |
+| `router/lookoutd.lua` | Root collector daemon: 2 s / 10 s loop, history aggregation, events, and `state.json` (schema v2). |
+| `router/lib/lookout/` | Modular Lua libraries: `sys.lua` (all OS access), `probes/`, `analytics/`, `doctor.lua`, `profiles/`, `vendor/`, `spool.lua`, `actions.lua`, `remote/`, and `vpn/`. |
+| `router/cli.lua` | Implementation of the `lookout` CLI. |
+| `router/api.lua` | Authenticated JSON API consumed by the web UI. |
+| `router/www/` | Plain HTML, CSS, and JavaScript dashboard assets with no frontend build step. |
+| `packaging/` | OpenWrt package manifests (`lookout`, `luci-app-lookout`) and standalone install scripts. |
+| `worker/` | Optional Cloudflare Worker for 3- and 12-month history. |
+| `dev/` | Local mock server, test runners, fixture tools, and package build scripts. |
+
+## Data retention on the router
+
+| Data | Retention |
+| --- | --- |
+| Throughput graphs (`1H` / `1D` / `1W` / `1M`) | 60 × 1 min / 144 × 10 min / 168 × 1 h / 120 × 6 h |
+| Daily per-device usage (Logs) | 31 days |
+| Per-device 24-hour chart | 24 hours |
+| Event feed | Last 400 events |
+| Kernel crash records | Last 10 crashes |
+| Insights and Data map | 35 days (up to 1 year with [cloud sync](/docs/cloud-sync) or [Worker](/docs/long-term-history)) |
+| Live connections | Last 80 connections (RAM only) |
+
+## Package vs. standalone layout
+
+- **Package install**: `/usr/bin/lookout` wraps `cli.lua`. Settings live in `/etc/config/lookout` (UCI) and `/etc/lookout/` (both preserved across sysupgrade). History is stored in `/srv/lookout` by default. `uhttpd` binds to the LAN address on port `8080` (or the next free port).
+- **Standalone install**: The unpacked directory holds the program, `lookout.conf` (same syntax as UCI), and `data/` history. A managed block in `/etc/rc.local` starts Lookout at boot using `uhttpd` or BusyBox `tcpsvd` with `httpd.lua`.

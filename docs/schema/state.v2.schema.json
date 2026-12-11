@@ -728,7 +728,8 @@
         "type": "object",
         "properties": {
           "id": {
-            "type": "string"
+            "type": "string",
+            "description": "Finding identifier; dns_silent means the resolver is processing queries without new query-log records."
           },
           "level": {
             "type": "string",
@@ -1746,6 +1747,9 @@
         "blocked": {
           "type": "boolean"
         },
+        "private": {
+          "type": "boolean"
+        },
         "link": {
           "$ref": "#/$defs/link"
         },
@@ -1983,6 +1987,9 @@
         "mac": {
           "$ref": "#/$defs/mac"
         },
+        "private": {
+          "type": "boolean"
+        },
         "last_seen": {
           "$ref": "#/$defs/ts"
         },
@@ -2045,8 +2052,11 @@
         }
       },
       "required": [
-        "mac",
-        "last_seen"
+        "mac"
+      ],
+      "anyOf": [
+        { "required": ["last_seen"] },
+        { "required": ["private"], "properties": { "private": { "const": true } } }
       ]
     },
     "vpn": {

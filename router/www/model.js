@@ -854,7 +854,7 @@ function device(x, online, you) {
   const k = obj(x.link), type = k.type === 'wifi' || k.type === 'wired' ? k.type : 'unknown', wifi = type === 'wifi', dns = obj(x.dns), md = x.mdns && typeof x.mdns === 'object' ? x.mdns : null;
   const d = {
     mac: mac(x.mac), ip: str(x.ip4), ip6: arr(x.ip6), host: str(x.host), name: str(x.name), segment: str(x.segment),
-    first_seen: num(x.first_seen), last_seen: num(x.last_seen), blocked: !!x.blocked, offline: !online,
+    first_seen: num(x.first_seen), last_seen: num(x.last_seen), blocked: !!x.blocked, offline: !online, private: x.private === true,
     link: online ? type : 'unknown', band: wifi ? band(k.band) : null, ssid: wifi ? str(k.ssid) : null, channel: wifi ? num(k.channel) : null, radio: wifi ? str(k.radio) : null,
     node: online && type !== 'unknown' && AP_ID.test(str(k.node) || '') ? k.node : null, age_s: wifi ? num(k.age_s) : null, held: wifi && k.held === true,
     roams: arr(x.roams).filter(r => Array.isArray(r) && num(r[0]) != null && NODE_ID.test(str(r[1]) || '') && NODE_ID.test(str(r[2]) || '') && r[1] !== r[2])
@@ -892,6 +892,31 @@ function sshGuard(g) {
 // point they are about the access point
 function evText(t, who, ap, bridge) { return ap && who === 'router' ? t.replace(/^Router (?=crashed|restarted|firmware)/, bridge ? 'Modem ' : 'Access point ') : t; }
 function series(x) { x = obj(x); return { d: nums(x.d), u: nums(x.u), w: nums(x.w), c: nums(x.c) }; }
+function filterDevices(devices, query, sort, byTraffic) {
+  const q = query.trim().toLowerCase();
+  const name = (a, b) => a._c.label.localeCompare(b._c.label) || a.mac.localeCompare(b.mac);
+  const order = sort === 'name' ? name : sort === 'seen'
+    ? (a, b) => a.offline ? ((b.last_seen ?? 0) - (a.last_seen ?? 0)) || name(a, b) : byTraffic(a, b)
+    : byTraffic;
+  return devices.filter(d => !q ||
+    [d._c.label, d.ip, ...d.ip6, d.mac, d._c.kind, d.host, d.port, ...d.apps.map(x => x[0]), ...(d.domains || []).map(x => x[0])]
+      .some(v => String(v ?? '').toLowerCase().includes(q)))
+    .sort((a, b) => (a.offline - b.offline) || order(a, b));
+}
+
+function deviceCSVRow(d) {
+  return [d._c.label, d.ip, d.mac, d.offline ? 'offline' : 'online', d.link,
+    d.band, d.down_bps, d.up_bps, d.last_seen];
+}
+
+function filterFlows(feed, query, protocol, sourceName) {
+  const q = query.trim().toLowerCase();
+  return feed.filter(([, source, dest, proto, port]) => (!protocol || String(proto ?? '').toLowerCase() === protocol) &&
+    (!q || [sourceName(source), source, dest, proto, port].some(v => String(v ?? '').toLowerCase().includes(q))));
+}
+function dayTotals(date, day, hasDns) {
+  return [date, num(day.rx) ?? 0, num(day.tx) ?? 0, hasDns ? num(day.dns) ?? 0 : null];
+}
 function load(raw) {
   raw = obj(raw);
   if (raw.schema !== 2 && raw.v === 1) raw = upgrade(raw);
@@ -1044,5 +1069,5 @@ function update(raw, ui) {
     install: { can: !!(obj(d.install).can && newer), why: txt(obj(d.install).why, 20), job: ujob(obj(d.install).job) } };
 }
 
-(typeof window !== 'undefined' ? window : globalThis).LOOKOUT_MODEL = { load, upgrade, WHY, ins, peerHome, peerText, peerKeep, peerAction, peerToast, apCheck, apState, apFeed, apShares, nodeKey, apCanHost, feederLine, feedingLine, apPick, apFix, apNeed, apOrder, apBad, apSpan, apClash, apChanFix, apChanFixes, apLooks, apOui, apHint, yourAps, yourAp, roamRuns, update, vpnParse, vpnSummary, vpnSkipped, vpnName, vpnState, vpnDev, vpnOrder, vpnCuts, vpnFwdNote, VPN_ERR };
+(typeof window !== 'undefined' ? window : globalThis).LOOKOUT_MODEL = { load, upgrade, WHY, ins, filterDevices, deviceCSVRow, filterFlows, dayTotals, peerHome, peerText, peerKeep, peerAction, peerToast, apCheck, apState, apFeed, apShares, nodeKey, apCanHost, feederLine, feedingLine, apPick, apFix, apNeed, apOrder, apBad, apSpan, apClash, apChanFix, apChanFixes, apLooks, apOui, apHint, yourAps, yourAp, roamRuns, update, vpnParse, vpnSummary, vpnSkipped, vpnName, vpnState, vpnDev, vpnOrder, vpnCuts, vpnFwdNote, VPN_ERR };
 })();

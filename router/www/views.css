@@ -909,6 +909,8 @@
 #v-logs .tagx.yel{background:color-mix(in srgb, var(--slow) 20%, transparent); color:var(--yellow-t)}
 #v-logs .dsum{display:flex; flex-wrap:wrap; gap:var(--s3) var(--s10)}
 #v-logs .dsum[hidden]{display:none}
+#v-logs .dfilter:not([hidden]){display:flex; flex:none; flex-wrap:wrap; align-items:center; gap:var(--s2) var(--s4)}
+#v-logs .dfilter b{overflow-wrap:anywhere}
 #v-logs .dsum .k{color:var(--t2); display:inline-flex; align-items:center; gap:6px; white-space:nowrap}
 #v-logs .dsum .k svg{width:12px; height:12px; fill:none; stroke-width:2.4; stroke-linecap:round; stroke-linejoin:round}
 #v-logs .dsum .xbig{font-size:var(--fs-stat); line-height:28px; letter-spacing:-.025em; white-space:nowrap}

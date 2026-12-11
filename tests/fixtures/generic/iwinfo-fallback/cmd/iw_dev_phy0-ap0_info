@@ -1,0 +1,3 @@
+Interface phy0-ap0
+	type AP
+	channel 37 (6135 MHz), width: 160 MHz, center1: 6185 MHz

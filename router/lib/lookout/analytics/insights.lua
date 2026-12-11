@@ -194,10 +194,23 @@ function insx.cloud(t)
     local s0 = os.time({ year = tonumber(y), month = tonumber(m), day = tonumber(dd), hour = 0 })
     local out = {}; for _, o in ipairs(INS.out) do if o[1] >= s0 and o[1] < s0 + 86400 then out[#out + 1] = o end end
     c.out = out
+    if L.privacy and next(L.privacy) then
+      c = json.parse(json.stringify(c))
+      local privacy = require "lookout.analytics.privacy"
+      for mac in pairs(L.privacy) do privacy.day(c, mac) end
+    end
     list[#list + 1] = { day = k, j = json.stringify(c), ts = string.format("%d", sys.time()) }
   end
   Q.days(list)
   INS.cs = ks[#ks]
+end
+function insx.erase(mac, day)
+  for _, k in ipairs({ "bsince", "usince", "gb", "st" }) do if insq[k] then insq[k][mac] = nil end end
+  for _, d in pairs(INS.days) do day(d, mac) end
+  if INS.now then day({ geo = INS.now }, mac) end
+  local data = json.stringify(INS)
+  local ram = writef(insq.fr, data)
+  return writef(insq.fd, data) and ram
 end
 function insx.save(t, live_, force)
   if ONESHOT then return end

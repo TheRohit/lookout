@@ -103,10 +103,11 @@ def main(argv):
     for name, ex in examples(argv):
         n += 1
         given = ex.get('given') or {}
-        mock.configure(['--device', 'generic'] + (['--setup', 'jio'] if given.get('setup') == 'new' else [])
+        profile = given.get('profile', 'generic')
+        mock.configure(['--device', profile] + (['--setup', 'airtel' if profile == 'airtel' else 'jio'] if given.get('setup') == 'new' else [])
                        + (['--empty'] if given.get('empty') else []) + (['--queue'] if given.get('queue') else [])
                        + (['--nodes=3', '--confirmed=all', '--same-id=2'] if given.get('peers') else [])
-                       + (['--vpn'] if given.get('vpn') else []) + (['--device', 'airtel'] if given.get('profile') == 'airtel' else []))
+                       + (['--vpn'] if given.get('vpn') else []))
         auth = ex['request'].get('auth')
         cookie = None
         if auth == 'key': cookie = f'lookout_key={mock.KEY}'

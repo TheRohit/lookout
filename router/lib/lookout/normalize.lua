@@ -373,6 +373,14 @@ function M.build(L, x)
   if L.caps and L.caps.wired_hosts and L.caps.wired_hosts.ok then
     for _, d in ipairs(other_devices(L, x, perdom, MD)) do devices[#devices + 1] = roam_of(d) end
   end
+  for _, d in ipairs(devices) do
+    if L.privacy and L.privacy[d.mac] then
+      d.private = true
+      d.first_seen, d.act, d.sig_hist, d.spark_down_mbps = nil, nil, nil, nil
+      d.roams, d.roams_today, d.roam_sig = nil, nil, nil
+      d.dns, d.flows, d.using, d.app_bytes = nil, nil, nil, nil
+    end
+  end
   -- A device that left this box's Wi-Fi and is still on the network (it moved to the main
   -- router's Wi-Fi, or to a cable) is listed above as connected: not as offline too.
   local listed = {}
@@ -393,8 +401,14 @@ function M.build(L, x)
       if L.lans then e.segment = o.seg end   -- (set after: the vendor documents keep their key order)
       if vpn then e.vpn = vpn:device(o.mac) end
       if fwd then e.fwd = fwd[o.mac] end
-      do local la, lw = require("lookout.aplive").left(o.mac, o.last); if la then e.left_at, e.left_why = la, lw end end   -- live feed: when and why it left Wi-Fi
-      offline[#offline + 1] = roam_of(e)
+      if L.privacy and L.privacy[o.mac] then
+        e.private, e.last_seen = true, nil
+      else
+        local la, lw = require("lookout.aplive").left(o.mac, o.last)
+        if la then e.left_at, e.left_why = la, lw end
+        roam_of(e)
+      end
+      offline[#offline + 1] = e
     end
   end
 
@@ -432,8 +446,7 @@ function M.build(L, x)
                shared = (u.port ~= nil and u.counted == "port" and u.port ~= cfg.bridge and not pm.dsa and not (pm.wifi and pm.wifi[u.port])) or nil }
   end
 
-  -- health items (health.lua: storage, setup, remote access, cloud sync)
-  local health = require("lookout.health").items({ data_free = sd.free })
+  local health = require("lookout.health").items({ data_free = sd.free, t = math.floor(t), dns_status = ds })
   local doc = {
     schema = M.SCHEMA, ts = floor(t), interval_s = x.interval_s,
     caps = L.caps,

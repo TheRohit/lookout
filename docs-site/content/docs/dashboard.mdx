@@ -1,0 +1,94 @@
+---
+title: Dashboard tour
+description: Overview of every view in the Lookout interface and what each feature needs from your router.
+---
+
+Lookout organizes network telemetry into focused views. Use the **redact** button in the top header to blur addresses, device names, and domains before sharing screenshots.
+
+## Monitoring views
+
+### Dashboard
+
+View router status, throughput history (`1H`, `1D`, `1W`, `1M`), top devices and apps, and Wi-Fi health. The page also tracks router health (CPU, memory, storage, kernel crashes) alongside DNS and ad-blocker stats.
+
+A DNS health warning appears when the resolver keeps answering lookups but no new lookups reach the query log, so app and site activity stops updating. It does not warn on quiet networks or when resolver counters are unavailable.
+
+![Dashboard overview](/screens/dashboard.png)
+
+### Devices
+
+Filter devices by status, Wi-Fi band, or type, and search by name, IP, MAC, or active app. Choose **Most traffic**, **Name A–Z**, or **Last seen** to sort the list. Open the Devices options menu and choose **Download shown devices (CSV)** to export the filtered list in the displayed order. Your current device carries a **You** badge.
+
+Open any device to see:
+
+- Its path to the internet and **Using now** apps and sites (about 100 recognized apps)
+- A 24-hour signal and activity chart, connectivity logs, and active connections
+- Controls to rename the device, block its internet access, route it through a [per-device VPN](/docs/per-device-vpn), or capture 30 seconds of traffic as a `.pcap` file
+
+Devices advertising over mDNS (AirPlay, Google Cast, HomeKit) appear by name instead of MAC address.
+
+![Devices list with live bandwidth and active apps](/screens/devices.png)
+
+### Insights
+
+Review 30 days of network reliability at a glance: clean days, slow evenings, outages, weekly device presence, evening ping, and time in apps. With [cloud sync](/docs/cloud-sync) or the [long-term history Worker](/docs/long-term-history), Insights extends to 3 and 12 months.
+
+![30-day Insights summary](/screens/insights.png)
+
+### Data map
+
+See a globe with arcs from home to every country your traffic reaches. Compare domestic versus international share, transit networks, and server operators.
+
+![Data map globe showing destination countries](/screens/map.png)
+
+## Wireless and topology
+
+### Wi-Fi coverage by room
+
+Walk from room to room with your phone to measure Wi-Fi signal strength. Lookout records the median of 10 readings per band, checks each room against a good-signal threshold, and recommends when to prefer 2.4 GHz over 5 GHz.
+
+![Wi-Fi coverage measured by room](/screens/coverage.png)
+
+### Wi-Fi radios
+
+Inspect both bands with channel, width, transmit power, client count, average signal, and live traffic. Includes a channel map, signal distribution, per-device retries, and room coverage summaries.
+
+![Wi-Fi radios overview](/screens/radios.png)
+
+### Topology
+
+Trace the path from the internet through your router, radios, and switch ports to each connected device, with live traffic indicators. Click any device node to open its details page.
+
+![Network topology graph](/screens/topology.png)
+
+## Activity and settings
+
+### Live connections and logs
+
+- **Live connections**: Watch new outbound connections as they open, showing device, destination, protocol, port, and byte volume. Search by device, address, destination, protocol, or port, and narrow the results with the **Protocol** filter.
+- **Logs**: Inspect 30 days of per-device daily usage (bytes, apps, top sites) alongside the event feed for joins, leaves, weak signal alerts, and heavy downloads. In **Daily usage**, select a day and choose **Download usage totals (CSV)** from the options menu. It exports download, upload, and DNS totals for the selected day, not per-device, app, or site details.
+
+![Live connections feed](/screens/live.png)
+
+![Daily usage and event logs](/screens/logs.png)
+
+### Settings
+
+Configure router details, recording options, [cloud sync](/docs/cloud-sync), [remote access](/docs/remote-access), the ad blocker (StevenBlack hosts updates and allowlist), blocked devices, theme, and updates.
+
+![Settings page](/screens/settings.png)
+
+## What depends on your router
+
+Run `lookout doctor` over SSH to check which capabilities your router supports and see the command to fix missing items.
+
+| Feature | Requirement | Behavior if missing |
+| --- | --- | --- |
+| Wi-Fi devices and signal | Station data from `hostapd`, the `iwinfo` fallback, or `iw` | Wired view only |
+| Wired devices per port | Bridge with port info (DSA switches) | Listed without switch port |
+| Per-app and per-device bytes | Conntrack byte counters | Estimated from connection counts (`nlbwmon` helps with hardware offload) |
+| Apps, sites, "Using now" | `dnsmasq` query logging (enabled during setup) | Devices and traffic only |
+| Ad blocker | `dnsmasq` or a running AdGuard Home (read-only) | Disabled |
+| Block a device | `nftables` (`fw4`) or `iptables` | Button hidden |
+| Kernel crash causes | `pstore`/`ramoops` in kernel | Restarts listed without cause |
+| Packet capture (`.pcap`) | `tcpdump-mini` | Button hidden |

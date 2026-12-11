@@ -9,7 +9,7 @@ DX=
 S="lkshoot$$"; AB="agent-browser --session $S"
 # the page's address: Home is /, the others /<page> (router/www/app.js SLUG). about:blank first, so
 # each page loads fresh.
-slug() { case $1 in dash) ;; ins) echo insights ;; topo) echo topology ;; clients) echo devices ;; flows) echo live ;; aps) echo access-points ;; *) echo "$1" ;; esac; }
+slug() { case $1 in dash) ;; ins) echo insights ;; topo) echo topology ;; clients) echo devices ;; flows) echo live ;; aps) echo access-points ;; perf) echo performance ;; *) echo "$1" ;; esac; }
 mkdir -p "$OUT"
 $AB open "$URL/" >/dev/null
 $AB cookies set lookout_key devkey --url "$URL/" >/dev/null

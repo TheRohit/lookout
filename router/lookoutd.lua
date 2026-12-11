@@ -120,6 +120,7 @@ local RB   = require "lookout.analytics.reboots"
 local DV   = require "lookout.analytics.devices"
 local AB   = require "lookout.analytics.adblock"
 local RT   = require "lookout.analytics.router"
+local PF   = require "lookout.analytics.perf"
 local SW   = require "lookout.analytics.sweep"
 local PE   = require "lookout.peers"
 local NODES = require "lookout.nodes"
@@ -187,6 +188,7 @@ local HOLD4 = 600   -- seconds a device keeps its IPv4 address as its key after 
 local lastdoc = now()
 L.names   = loadjson(DATA .. "/names.json", {})     -- mac -> custom name
 L.blocked = loadjson(DATA .. "/blocked.json", {})   -- mac -> true
+L.privacy = loadjson(DATA .. "/privacy.json", {})   -- mac -> true
 local P = H.load(DATA)                              -- data/hist.json
 L.P = P
 
@@ -308,6 +310,9 @@ RB.init(L)
 DV.init(L)
 AB.init(L)
 RT.init(L)
+-- the Performance page (perf.lua): /proc and ubus reads the fixtures do not hold. Reached through L in step()
+-- (step is at Lua 5.1's limit of 60 upvalues)
+if not sys.replay and not ONESHOT then PF.init(L); L.perf_tick = PF.tick end
 SW.init(L)
 PE.init(L)
 NODES.init(L)   -- the access points the owner named (Settings › Access points): up or down, latency
@@ -376,6 +381,7 @@ local function guard(t)
   if ev == "lost" then
     -- the precious files are in memory: give the RAM copy of the data dir what reload() reads
     writef(DATA .. "/names.json", json.stringify(L.names)); writef(DATA .. "/blocked.json", json.stringify(L.blocked))
+    writef(DATA .. "/privacy.json", json.stringify(L.privacy))
     if L.vpn then writef(DATA .. "/vpn.json", json.stringify({ v = 1, devices = L.vpn.devs })) end
     pcall(PE.save)   -- and the other lookouts the owner confirmed
     E.event("router", "storage", "History storage (" .. tostring(ST.state.path) .. ") is missing. New history is kept in memory until it is back.")
@@ -399,9 +405,10 @@ local function flow_bytes(t)
   for ip, b in pairs(ct.dbytes or {}) do L.flowrate[ip] = { down = b.down * 8 / ct.dt, up = b.up * 8 / ct.dt } end
   local day = Days.DAY
   day.ab = day.ab or {}
+  for app, n in pairs(ct.aggregate_appbytes or {}) do day.ab[app] = (day.ab[app] or 0) + n end
   for ip, apps in pairs(ct.appbytes or {}) do
     local mac = LANS.mac(L, ip)
-    local dd = mac and Days.daydev(mac)
+    local dd = mac and not L.privacy[mac] and Days.daydev(mac)
     for app, n in pairs(apps) do
       day.ab[app] = (day.ab[app] or 0) + n
       if dd then dd.ab = dd.ab or {}; dd.ab[app] = (dd.ab[app] or 0) + n end
@@ -700,7 +707,8 @@ local function step()
   H.tick(t, drx, dtx, dwl, ct.count)
 
   -- conntrack + DNS
-  DNS.read()
+  local private_dns = next(L.privacy) ~= nil
+  if not private_dns then DNS.read() end
   if t - lastct >= (live_ and 10 or 30) then
     lastct = t
     -- phones, Macs and TVs use several rotating IPv6 addresses that aren't in /etc/hosts;
@@ -736,12 +744,13 @@ local function step()
       end
     end
     L.v6nb = nb
+    if private_dns then DNS.read() end
     -- an access point's connection table holds only its own connections: not scanned, not mapped
     if not AP then US.scan(v6dev) end
     if COV.after_scan(t) then apply_coverage() end
     if not AP then flow_bytes(t) end
     I.screen(t); if not AP then G.step(t) end
-  end
+  elseif private_dns then DNS.read() end
   pcall(GP.probe, t)   -- every tick; paces itself (one server per 5 s, only while the map is open)
   if tickn % 300 == 0 then DNS.decay() end
   if tickn % 3 == 1 and not AP then AB.tick(t) end
@@ -772,6 +781,7 @@ local function step()
   local devs, offline, apps, retryhist = DV.step(t, dt, st)
   L.here = st   -- the devices connected now (devices[]; the VPN Health count)
   local cpu_pct, up_s = RT.step(st, ctot, cidle, mt, ma, smp.uptime)
+  if L.perf_tick then local ok, err = pcall(L.perf_tick, t); if not ok then io.stderr:write("lookout: performance: " .. tostring(err) .. "\n") end end
   if L.feed.on then L.feed.step(t, tickn, st, smp) end
 
   -- nobody looking: skip building state.json (shell-outs + a big JSON encode)
@@ -910,7 +920,7 @@ if not sys.replay then
   local okR, r = pcall(function() return require("lookout.remote.handlers").new({ cfg = cfg, base = BASE, data = DATA, run = RUN, scriptenv = SCRIPTENV }) end)
   if okR then REMOTE = r else warn("remote: ", r) end
   local okH, H, errs = pcall(require("lookout.commands").handlers,
-    { cfg = cfg, base = BASE, data = DATA, run = RUN, scriptenv = SCRIPTENV, probe = function(dom) return PR[dom] end,
+    { cfg = cfg, base = BASE, data = DATA, run = RUN, scriptenv = SCRIPTENV, probe = function(dom) return PR[dom] end, collector = L,
       refresh = run_doctor, report = function() return L.report or {} end, probes = function() return L.probes or {} end },
     { ["lookout.remote.handlers"] = REMOTE and REMOTE.handlers or {} })
   if okH then HANDLERS = H; for _, e in ipairs(errs) do warn("commands: ", e) end else HANDLERS = {}; warn("commands: ", H) end

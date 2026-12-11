@@ -1,0 +1,30 @@
+---
+title: Privacy and security
+description: Local-first privacy defaults, authentication, privilege separation, and update check behavior.
+---
+
+Lookout records network activity on your LAN, including device names, bandwidth, presence, and (when enabled) DNS lookups.
+
+<Callout type="warn" title="Inform people on your network">
+  Tell household members or guests that network activity on your router is being monitored.
+</Callout>
+
+## Privacy defaults
+
+- **Nothing is recorded before setup**: Data collection stays off until you complete first-run setup.
+- **Per-device site lists are off by default**: Enable them explicitly in **Settings → Recording** if you want visited sites per device.
+- **No external uploads**: Packet capture and cloud sync are disabled by default. Nothing leaves your router unless you add a sync destination.
+- **No telemetry**: Router reports are local JSON files you inspect and attach yourself.
+- **Optional update checks**: Every 6 hours, Lookout fetches the latest version number from `lookout.rohitm.dev` as a plain GET request with no router ID, current version, or network data. Turn this off in **Settings → Updates**. Updates are never installed automatically.
+
+## Security model
+
+- **LAN-only binding**: Lookout binds only to your LAN interface by default and never exposes a WAN port. See [Remote access](/docs/remote-access) for Tailscale or Cloudflare Tunnel setup.
+- **Cookie and CSRF protection**: Signing in sends a `POST` request that sets an `HttpOnly; SameSite=Strict` cookie so page scripts cannot read the access key. Every write endpoint requires a JSON body or `X-Lookout` header. Failed sign-in attempts incur a 1-second delay.
+- **Privilege separation**: The web server (`uhttpd` + `api.lua`) runs as the unprivileged `lookout` user. Privileged router actions (blocking a device, packet capture, updates, VPN changes) go through a fixed command spool executed by `lookoutd.lua`.
+- **Secret storage**: Access keys, setup codes, and sync or tunnel tokens are stored in mode-`600` files on the router and are never included in bundles, router reports, or API responses.
+- **Single access role**: Everyone who holds the access key can view all dashboard pages and run actions.
+
+## Reporting security issues
+
+Report vulnerabilities privately through a [GitHub security advisory](https://github.com/TheRohit/lookout/security/advisories/new).

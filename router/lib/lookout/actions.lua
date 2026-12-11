@@ -112,6 +112,8 @@ M.COMMANDS = {
   unblock = { args = { mac = "mac" } },
   kick = { args = { mac = "mac" } },
   rename = { args = { mac = "mac", name = "name?" } },
+  device_privacy = { args = { mac = "mac", enabled = "bool" }, queue = true },
+  erase_history = { args = { mac = "mac" }, queue = true },
   capture = { args = { mac = "mac", ip = "ip4?" } },   -- no ip: a device with IPv6 addresses only
   adblock = { args = { on = "bool" } },
   adblock_update = { args = {} },
@@ -230,6 +232,8 @@ function M.new(ctx)
   end
 
   function H.kick(a) probe("wifi"):kick(a.mac); return { ok = true, kicked = true } end
+  function H.device_privacy(a) return require("lookout.analytics.privacy").set(ctx.collector, a.mac, a.enabled) end
+  function H.erase_history(a) return require("lookout.analytics.privacy").erase(ctx.collector, a.mac) end
 
   function H.rename(a)
     local names = loadjson(DATA .. "/names.json")

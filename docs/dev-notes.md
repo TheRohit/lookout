@@ -89,7 +89,7 @@ and parsers stay (parsers_test pins them).
 |---|---|---|
 | system | `system_ubus`, `system_proc` (fallback) | `board()`, `sample()` -> `{cpu_total, cpu_idle, mem_total, mem_avail (bytes), load1, uptime, temp_c}`, `storage(paths)` |
 | net | `net_ubus`, `net_proc` (fallback) | `counters()` -> `{[ifname] = {rx_bytes, tx_bytes, rx_packets, tx_packets}}`, `topology()` -> `{mode, wan, wans, segments, ...}` (`net_ubus` caches it for `TTL` s; `read_topology()` always reads), `ping(host)`; `net_ubus` also `hw_bytes(dev)` -> `{rx, tx}` from `ethtool -S` switch counters, only while `flow_offloading_hw` is on (hardware-offloaded traffic never reaches the netdev counters; lookoutd then reads the WAN from the WAN port's physical device) |
-| wifi | `wifi_hostapd`, `wifi_iwinfo` (not written), `wifi_iw` (fallback) | `radios()` (`id`, band strings, `bss[]`), `stations()` (`[mac] = {ifname, radio, band, channel, signal, rates bit/s, ...}`), `station(mac)`, `kick(mac)`; `RETRIES = true` when retries are counted |
+| wifi | `wifi_hostapd`, `wifi_iwinfo` (local ubus), `wifi_iw` (fallback) | `radios()` (`id`, band strings, `bss[]`), `stations()` (`[mac] = {ifname, radio, band, channel, signal, rates bit/s, ...}`), `station(mac)`, `kick(mac)`; `RETRIES = true` when retries are counted |
 | hosts | `hosts_neigh` (fallback) | `neighbours{family, ifname}`, and through `caps.select`'s composition `leases()` and `ports()` |
 | leases | `hosts_leases` | `leases()` -> `{ {mac, ip, hostname, expires, family, ...} }` (dnsmasq/odhcpd) |
 | ports | `hosts_fdb` | `ports()` -> `{[mac] = port}`, `{bridges, src, dsa, wired_ports, wifi = {[port] = true}}` |
@@ -138,6 +138,7 @@ module sees the current one; tables that are only changed are captured once.
 | `devices.lua` | `step(t, dt, st)` -> devs, offline, apps, retryhist | devices_step |
 | `adblock.lua` | `tick(t)`, `ab`, `st` (probe status) | adblock_tick |
 | `router.lua` | `step(st, ctot, cidle, mt, ma, up_s)` -> cpu_pct, uptime | sys_step |
+| `perf.lua` | `init(L)`, `tick(t)` (reached as `L.perf_tick`: `step()` is at Lua 5.1's 60-upvalue limit), `doc(t)`; pure `parse_stat parse_statm parse_cpu parse_mem script group split push` | new (the Performance page, `op=perf`; docs/schema.md, Performance). Off in replay and one-shot runs, so the golden runs are unchanged |
 
 Module dependencies have no cycles at load time; `geoprobe.lua` reaches `geo.lua` through a
 lazy `require` because `geo.lua` requires it.
@@ -147,7 +148,7 @@ lazy `require` because `geo.lua` requires it.
 `lookoutd.lua` initialises in the order the single-file collector ran its top-level code:
 mkdir run/data -> `config.json` -> names/blocked -> `history.load` -> `queue.init` (mkdir `q`)
 -> `events` -> `fw_iptables.sync` -> `days.init` (mkdir `days`) -> dnsstate, using -> loop state
--> insights, geoprobe, geo, mdns, blackbox, reboots, devices, adblock, router -> vendor `init`
+-> insights, geoprobe, geo, mdns, blackbox, reboots, devices, adblock, router, perf (loop mode only) -> vendor `init`
 -> (loop mode) pid file, ipdom, `dns.seed`, `reboots.check`, geo/hints/probe load, insights boot.
 The golden test compares the commands run, in order, so moving an `exec` changes the output.
 
@@ -175,7 +176,7 @@ file is at most 10 min older than the reboot.
 ### Phase 5: generic probes
 
 Done and integrated; see "Phase 5 probes" and "Integration notes" below. Still to write:
-`wifi_iwinfo`, `flows_nlbwmon`, `dns_adguard`, `adblock_adguard` (already listed in
+`flows_nlbwmon`, `dns_adguard`, `adblock_adguard` (already listed in
 `caps.CANDIDATES`, skipped while missing).
 
 ### Phase 6: packaging (done) and what is left for the merge
@@ -2283,8 +2284,8 @@ test, not a list here. What the examples do not cover, on purpose:
   web server is not restarted by apply).
 - `lookout setup`'s interactive mode has no automated test (no terminal in the test images).
 - Health items not done: `iface_missing` (config.load has no fallback interface for the text to
-  name), `iface_new` (needs clients per new segment against the baseline), `dns_silent` (needs the
-  last DNS line's time from analytics). `storage_full` is done (under 5 MB free on the data path);
+  name) and `iface_new` (needs clients per new segment against the baseline). `storage_full` is
+  done (under 5 MB free on the data path);
   its text says what happens (new history is not saved), not the plan's "oldest history will be
   trimmed", which nothing does.
 - Not run on real hardware (see the real-browser run below for the container).
@@ -2927,6 +2928,21 @@ typed habit, an old copy of `start.sh` restored by a rollback, notes in the READ
 against the golden oneshot output, so it cannot rot. Delete it (and drop it from `build.sh` and
 `install.sh`'s chmod line) one release after the Airtel rename has been deployed.
 
+## Per-device privacy
+
+Device privacy uses a MAC-keyed `<data>/privacy.json` map (`true` entries only). The
+signed-in `device_privacy { mac, enabled }` and `erase_history { mac }` operations run in
+the collector on both install types. Privacy mode keeps current identity, connectivity and rates
+in `state.devices[]` (`private: true`), but skips new attributable history and sync rows. It does
+not itself erase saved local history. Whole-network counters are not reduced. DNS and flows can
+only be matched by addresses Lookout can associate with the MAC; this does not change the
+router's DNS server logs or erase copies already delivered to a destination.
+
+`analytics/privacy.lua` clears the MAC's accumulators and saved history in `hist.json`, daily
+files, and both copies of Insights, and `sync/queue.lua` filters its pending rows, preview,
+batches and unsent outboxes. If a sender is active, the action asks the user to retry; a copy
+already sent cannot be recalled. Rename, firewall blocks and VPN settings are independent.
+
 ## Running the tests
 
 ```
@@ -2966,7 +2982,7 @@ docker run --rm --init -v "$PWD":/w -w /w lookout-test:25.12.6 lua tests/run.lua
 ### The browser modules (`router/www/`)
 
 Plain scripts, no build step; `index.html` loads `icons.js kit.js call.js model.js app.js insights.js
-world.js map.js wifi.js sync.js remote.js`, `setup.html` loads `kit.js call.js setup.js`.
+world.js map.js wifi.js channels.js perf.js sync.js remote.js update.js`, `setup.html` loads `kit.js call.js setup.js`.
 
 | Script | Interface |
 |---|---|
@@ -2975,13 +2991,13 @@ world.js map.js wifi.js sync.js remote.js`, `setup.html` loads `kit.js call.js s
 | `model.js` (`LOOKOUT_MODEL`) | `load(raw)` (state v2, upgrades v1): events are objects `{ts, who, kind, text}`; the vendor SSH guard is `D.ssh_guard` (no raw `vendor` pass-through). `ins`: the one `op=ins` loader and cache for Insights and the map (`ins.load({ map, maxAge })`, `ins.data/err/at`), and the cloud copy's older days (`ins.hello/days/merge/off`). |
 
 Pages use these directly; `window.LK` (app.js) carries only page-level things (dialog, device icons,
-the current view model, menus); `window.LK_INS/LK_MAP/LK_WIFI/LK_SYNC/LK_REMOTE` are each page's own
+the current view model, menus); `window.LK_INS/LK_MAP/LK_WIFI/LK_CHAN/LK_PERF/LK_SYNC/LK_REMOTE` are each page's own
 `draw` (and the Wi-Fi rooms and remote status app.js shows on other pages). No page reaches into
 another for helpers.
 
 Routes (app.js): Home is the bare address (`/`, also `/home` and `/index.html`), every other view has
 its own path (`/insights`, `/map`, `/wifi`, `/channels`, `/topology`, `/radios`, `/devices`, `/live`,
-`/logs`, `/settings`, `/sync`, `/remote`; `SLUG`), relative to where the dashboard lives (`BASE`).
+`/performance`, `/logs`, `/settings`, `/sync`, `/remote`; `SLUG`), relative to where the dashboard lives (`BASE`).
 `go()` pushes an entry, so browser back/forward, the mouse back button and back gestures move between
 pages (`popstate`). The servers answer a page path with `index.html`: uhttpd through `-E /index.html`
 in `UHTTPD_ARGS` (any missing file gets it, with 200; checked on 24.10 and 25.12), `httpd.lua` and

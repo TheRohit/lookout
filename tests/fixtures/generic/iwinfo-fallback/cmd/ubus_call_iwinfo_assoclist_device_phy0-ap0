@@ -1,0 +1,6 @@
+{ "results": [
+  { "mac": "02:00:5E:30:00:01", "signal": -58, "signal_avg": -57, "inactive": 120, "connected_time": 3600, "authorized": true,
+    "rx": { "packets": 1200, "bytes": 650000, "he": true, "mhz": 80, "rate": 600500, "mcs": 11, "nss": 1 },
+    "tx": { "packets": 1500, "bytes": 2100000, "failed": 3, "retries": 40, "he": true, "mhz": 80, "rate": 1201000, "mcs": 11, "nss": 2 } },
+  { "mac": "02:00:5E:30:00:02", "signal": -80, "inactive": 20, "authorized": false }
+] }

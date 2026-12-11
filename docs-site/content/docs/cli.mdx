@@ -1,0 +1,61 @@
+---
+title: CLI reference
+description: Manage Lookout setup, diagnostics, access keys, cloud sync, access points, and updates from SSH.
+---
+
+On package installs, run `lookout <command>` over SSH as `root`.
+
+- **Standalone install**: Run `./lookout <command>` from your install directory (for example `/opt/lookout`).
+- **Airtel AOT5222ZY**: Run `lua /tmp/app/lookout/cli.lua <command>`.
+
+## Status and diagnostics
+
+| Command | Description |
+| --- | --- |
+| `lookout status` | Show service state, setup state, listen address, and data directories. |
+| `lookout doctor [--json]` | Check router capabilities, detected probes, and commands to fix missing features. |
+| `lookout doctor --report [--no-redact]` | Generate a redacted JSON router report for hardware support issues. |
+| `lookout logs [-f] [-n N]` | Print recent log lines (`-f` follows live output; `-n N` sets line count). |
+| `lookout config` | Print effective configuration values and where each value came from. |
+| `lookout oneshot` | Take two probe samples and print the resulting `state.json` document. |
+| `lookout version` | Print the installed Lookout version. |
+
+## Access and setup
+
+| Command | Description |
+| --- | --- |
+| `lookout url` | Print the dashboard LAN address(es). |
+| `lookout key [--new]` | Show the current dashboard access key, or generate a new one with `--new`. |
+| `lookout setup` | Complete first-run setup interactively from SSH (or print setup state without a TTY). |
+| `lookout setup --auto [--consent a,b] [--password-file F]` | Complete setup non-interactively using defaults. |
+| `lookout setup --answers FILE` | Complete setup from a JSON answers file. |
+| `lookout setup --print-defaults` | Print the default setup answers without applying changes. |
+| `lookout setup --show-token` | Print the one-time setup code (`xxxxx-xxxxx-xxxxx-xxxxx-xxxxxx`). |
+| `lookout setup --reset` | Generate a new setup code and return to setup mode (use if you forgot the access key). |
+
+## Updates and location database
+
+| Command | Description |
+| --- | --- |
+| `lookout update [check] [--json]` | Show whether a newer release is available; pass `check` to query `lookout.rohitm.dev` now. |
+| `lookout geo status` | Show which location database (`geo.bin`) the collector is using. |
+| `lookout geo update [--url U] [--sha256 HEX \| --no-verify]` | Download or refresh `geo.bin` in the data directory. |
+
+## Cloud sync
+
+| Command | Description |
+| --- | --- |
+| `lookout sync [status]` | List configured destinations, privacy levels, queue sizes, and last upload times. |
+| `lookout sync test [ID]` | Test connectivity to a destination (libSQL reports table layout; webhooks send a signed empty batch). |
+| `lookout sync preview [ID] [--level L]` | Print filtered sample rows showing what will be sent. |
+| `lookout sync estimate [ID]` | Estimate daily rows and megabytes per privacy level. |
+| `lookout sync migrate [--dry-run]` | Migrate a legacy `turso.env` file into the `sink` config section. |
+| `lookout sync upgrade [ID] [--yes] [--old-rows-router ID]` | Upgrade an older libSQL database to the multi-router schema. |
+
+## Access point feeders
+
+| Command | Description |
+| --- | --- |
+| `lookout feeder` | Show whether this access point is paired as a feeder and when the main router last polled it. |
+| `lookout feeder <code> [--force]` | Pair this OpenWrt access point with a main router using the code from **Access points → Add access point**. |
+| `lookout feeder off` | Stop sharing device state and remove the feeder role. |

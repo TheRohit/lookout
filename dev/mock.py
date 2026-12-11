@@ -25,6 +25,7 @@ plus synthetic history, DNS stats, events and flows.
                      ts-routes cf-public cf-anyway cf-unreachable cf-connect missing lowmem offline static vendor
     --sites          per-device site lists on (off by default, the public default)
     --health         a regression in health[] (the dashboard banner)
+    --dns-silent     resolver traffic continues, but the query log has gone quiet
     --sync           Settings → Cloud sync with three destinations (a failing webhook, Prometheus);
                      default: airtel has the Turso moved from turso.env, generic none (dev/mock_sync.py)
     --state=FILE     op=state serves FILE, a real collector's document (plan 12.1), for example
@@ -124,6 +125,7 @@ plus synthetic history, DNS stats, events and flows.
                      While a connection exists, devices[].fwd: the TV's Plex forward (32400), the PS5's ports a
                      game opened by itself (3074, 3478-3479), so the device page and Add devices warn
   --empty          a brand-new install: no devices, history, events or insights yet (Channels: no neighbours)
+    --perf=tight|pending  Performance: memory nearly full (the ad blocker grew), or no reading yet (the first answer)
     --radar=N        Channels: radar hits on 5 GHz this week (default 1; 0: back at the set 160 MHz)
     --radar-min=N    Channels: the last radar hit N minutes ago (default 60; under 30: Restore must wait)
     --read-only-channels  Channels: a router that cannot change channels (no buttons)
@@ -143,7 +145,7 @@ or a JSON content type. The LuCI hand-off code is
 `dev/check-schema.py` imports this file and validates state() in every switch combination."""
 import json, random, re, time, math, os, sys, hashlib
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
-import mock_setup, mock_sync, mock_remote, mock_spool, mock_channels, mock_update, mock_vpn
+import mock_setup, mock_sync, mock_remote, mock_spool, mock_channels, mock_update, mock_vpn, mock_perf
 from http.server import ThreadingHTTPServer, SimpleHTTPRequestHandler
 from urllib.parse import urlparse, parse_qs
 HERE = os.path.dirname(os.path.abspath(__file__))
@@ -151,6 +153,7 @@ WWW = os.path.join(HERE, '..', 'router', 'www')
 KEY = 'devkey'
 FX = json.load(open(os.path.join(HERE, 'fixture.json')))
 SWITCHES = ['ap-slow', 'ubus', 'no-wifi', 'wired-only', 'no-dns', 'no-flows', 'no-flow-bytes', 'no-adblock', 'adguard', 'adguard-mine', 'adguard-extra', 'adguard-lowmem', 'no-adguard', 'no-block', 'no-capture', 'no-geo', 'remote', 'sites', 'health', 'sync', 'empty', 'queue', 'ap', 'read-only-channels', 'unread-busy', 'no-discovery', 'same-id', 'vlans', 'roams', 'feeder', 'live', 'ap-sibling', 'ap-quiet', 'ap-nearby', 'no-hostapd', 'you-on-ap', 'bridge', 'ap-chain', 'ap-http', 'update', 'vpn']
+SWITCHES.append('dns-silent')
 OPT = {'device': 'airtel'}
 def configure(argv):
     """Set the switches (a list like ['--device', 'generic', '--no-dns']); returns the port, if one was given."""
@@ -163,6 +166,7 @@ def configure(argv):
         elif a.startswith('--update='): OPT['update'] = a.split('=', 1)[1]
         elif a.startswith('--vpn='): OPT['vpn'] = a.split('=', 1)[1]
         elif a.startswith('--state='): OPT['state'] = a.split('=', 1)[1]
+        elif a.startswith('--perf='): OPT['perf'] = a.split('=', 1)[1]
         elif a.startswith('--radar='): OPT['radar'] = int(a.split('=', 1)[1])
         elif a.startswith('--radar-min='): OPT['radar_min'] = int(a.split('=', 1)[1])
         elif a.startswith('--nodes='): OPT['nodes'] = int(a.split('=', 1)[1])
@@ -208,6 +212,7 @@ HOMEORG = lambda: 'Airtel' if OPT['device'] == 'airtel' else 'Example Fibre'   #
 rnd = random.Random(7)
 T0 = time.time()
 names, blocked, caps = {}, {}, {}
+private_devices, erased_devices = set(), set()
 DOMS = {
  '192.168.1.11': [('cache8-del1.steamcontent.com', 420), ('api.steampowered.com', 80), ('gateway.discord.gg', 40), ('www.msftconnecttest.com', 6)],
  '192.168.1.5': [('api.anthropic.com', 210), ('github.com', 90), ('www.google.com', 60), ('gateway.icloud.com', 33)],
@@ -1155,6 +1160,9 @@ def state():
     s['wifi_health'] = {'retry_hist': {'5': [0, 0, 0, 1, 1, 2, 6], '2.4': [0, 0, 0, 0, 0, 0, 1]} if s['radios'] else {}}
     s['health'] = [{'id': 'offload_hides', 'level': 'warn', 'since': int(T0 - 600), 'text': 'Hardware offload is hiding traffic from the counters. Per-app data is estimated.',
                     'fix': 'Settings → Health', 'action': None}] if OPT.get('health') else []
+    if OPT.get('dns-silent') and logging and not empty and not OPT.get('ap'):
+        s['health'].append({'id': 'dns_silent', 'level': 'warn', 'since': int(T0 - 120),
+                            'text': 'Devices are still looking up sites, but app and site activity stopped updating.', 'action': 'setup:features'})
     if REMOTE[0]: s['health'] += REMOTE[0].health()
     s['features'] = dict(FEATURES)   # the Settings switches as in effect (op=features changes them)
     ap_mode(s)
@@ -1165,6 +1173,17 @@ def state():
     if OPT.get('ap') and FEEDING['paired']:   # lookoutd feed.doc: paired, and the main router that read it last (api.lua op=feed)
         s['feeding'] = {'paired': True, 'router': '192.168.1.1', 'last': int(s['ts']) - 3}
     live_feed(s)
+    hidden = private_devices | erased_devices
+    if hidden:
+        ips = {d.get('ip4') for d in s['devices'] if d['mac'] in hidden} - {None}
+        s['events'] = [e for e in s['events'] if e[1] not in hidden]
+        s['feed'] = [f for f in s['feed'] if f[1] not in ips]
+        s['offline'] = [d for d in s['offline'] if d['mac'] not in erased_devices]
+        for d in s['devices'] + s['offline']:
+            if d['mac'] not in hidden: continue
+            if d['mac'] in private_devices: d['private'] = True
+            for k in ('first_seen', 'last_seen', 'left_at', 'left_why', 'act', 'sig_hist', 'spark_down_mbps', 'dns', 'flows', 'using', 'app_bytes', 'roams', 'roams_today', 'roam_sig'):
+                d.pop(k, None)
     return s
 def live_feed(s):
     """--live: what the live join/leave feed adds besides nodes[].live (aplive.lua): a short drop-out on the first
@@ -1200,7 +1219,7 @@ def adstate():
         s['adguard'] = {'can': not low, 'why': 'memory' if low else None, 'download_bytes': 11706936, 'installed_bytes': 33761293, 'free_bytes': 106325606,
                         'mem_bytes': 80 * 1048576, 'mem_free_bytes': (71 if low else 178) * 1048576, 'mem_need_bytes': 120 * 1048576}
     return s
-WRITES = ('rename', 'block', 'unblock', 'capture', 'adblock', 'adblock_update', 'adblock_allow', 'wifi_save', 'wifi_del',
+WRITES = ('rename', 'block', 'unblock', 'device_privacy', 'erase_history', 'capture', 'adblock', 'adblock_update', 'adblock_allow', 'wifi_save', 'wifi_del',
           'features', 'sync_apply', 'sync_remove', 'sync_test', 'chan_set', 'peer_confirm', 'ap_add', 'ap_rename', 'ap_addr', 'ap_remove',
           'ap_setup', 'ap_check', 'ap_probe', 'ap_unlink', 'ap_pair', 'feed_pair', 'feed_unpair',
           'geo_update', 'adguard_install', 'adguard_remove', 'adguard_login', 'update_check', 'update_install', 'adguard_drop_list',
@@ -1241,6 +1260,13 @@ def write(op, a):
     if op == 'adblock_allow':
         d = a['domain']; AB['allow'] = [x for x in AB['allow'] if x != d] + ([d] if a.get('allow', True) else []); return 200, {'ok': True}
     m = a['mac']
+    if op == 'device_privacy':
+        if a['enabled']: private_devices.add(m)
+        else: private_devices.discard(m)
+        return 200, {'ok': True, 'private': a['enabled']}
+    if op == 'erase_history':
+        erased_devices.add(m)
+        return 200, {'ok': True}
     if op == 'rename': names[m] = a.get('name') or None; return 200, {'ok': True, 'name': a.get('name', '')}
     if op in ('block', 'unblock') and OPT.get('no-block'): return 400, {'error': 'blocking is not available on this router'}
     if op == 'capture' and OPT.get('no-capture'): return 400, {'error': 'tcpdump is not installed'}
@@ -1330,6 +1356,7 @@ class H(SimpleHTTPRequestHandler):
             if method != 'GET': return self.j(405, {'error': 'GET'})
             return self.j(200, VPN[0].status())
         if op == 'channels': return self.j(200, mock_channels.channels(dict(OPT, own_nets=own_nets())))   # dev/mock_channels.py
+        if op == 'perf': return self.j(200, mock_perf.perf(OPT))   # dev/mock_perf.py
         if op == 'history':   # the router reading old days back from a libSQL destination (sync/admin.lua)
             f = q.get('from', [''])[0]
             if not re.fullmatch(r'\d{4}-\d\d-\d\d', f): return self.j(400, {'error': 'from=YYYY-MM-DD'})
@@ -1347,6 +1374,11 @@ class H(SimpleHTTPRequestHandler):
         if op == 'ins':
             if os.environ.get('MOCK_INS') == 'none' or OPT.get('empty'): return self.j(404, {'error': 'no insights yet'})
             o = ins()
+            for m in erased_devices:
+                for d in o['days'].values():
+                    d.get('dev', {}).pop(m, None)
+                    d.get('geo', {}).get('dg', {}).pop(m, None)
+                o.get('now', {}).get('dg', {}).pop(m, None)
             if q.get('map', [''])[0] == '1':   # pretend a location check: 30 servers, one every 2 s, from the first map request
                 PQ.setdefault('t0', time.time()); k = min(30, int((time.time() - PQ['t0']) / 2))
                 o['pq'] = {'todo': 30 - k, 'done': k, 't': int(time.time()), 't0': int(PQ['t0'])}
@@ -1366,10 +1398,14 @@ class H(SimpleHTTPRequestHandler):
                     ap = appof(k)
                     if ap: app[ap] = app.get(ap, 0) + v * r.randint(5, 40)
                 dev[x['mac']] = {'b': int(r.random() * 9e9), 'q': r.randint(50, 9000), 'dom': {k: v * r.randint(5, 40) for k, v in doms} if FEATURES['per_device_domains'] else {}, 'app': app}
-            dev['f8:ab:05:17:44:94'] = {'b': 12_000_000, 'q': 40, 'dom': [], 'app': []}
+            if d != '2026-12-03':
+                dev['f8:ab:05:17:44:94'] = {'b': 12_000_000, 'q': 40, 'dom': [], 'app': []}
+            if d == '2026-12-04':
+                dev['02:00:5e:10:00:99'] = {'b': 9_000_000, 'q': 0, 'dom': [], 'app': []}
             if OPT.get('ap'):   # an access point measures its Wi-Fi devices only, and sees no lookups
                 radio = {x['mac'] for x in FX['devices'] if (x.get('link') or {}).get('type') == 'wifi'}
                 dev = {m: {'b': v['b'], 'q': 0, 'dom': {}, 'app': {}} for m, v in dev.items() if m in radio}
+            for m in erased_devices: dev.pop(m, None)
             return self.j(200, {'day': d, 'dev': dev, 'rx': int(r.random() * 6e10), 'tx': int(r.random() * 5e9), 'dns': r.randint(9000, 40000)})
         if op == 'pcap':
             m = mock_spool.mac(q.get('mac', [''])[0])[0]
@@ -1384,7 +1420,7 @@ class H(SimpleHTTPRequestHandler):
             clean, why = mock_spool.validate(op, {'set': body} if op == 'features' else body)
             if clean is None: return self.j(400, {'error': why})
             answer = write(op, clean)
-            return self.j(202, {'queued': mock_spool.submit(answer)}) if OPT.get('queue') else self.j(*answer)
+            return self.j(202, {'queued': mock_spool.submit(answer)}) if OPT.get('queue') or op in ('device_privacy', 'erase_history') else self.j(*answer)
         r = mock_sync.route(op, body, FEATURES, len(FX['devices'])) if op in ('sync_preview', 'sync_estimate') else None
         return self.j(*r) if r else self.j(400, {'error': 'op'})
     def do_GET(self): self.route('GET')

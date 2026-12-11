@@ -18,13 +18,23 @@ local Days = require "lookout.analytics.days"
 local full6, now = U.full6, sys.now
 
 local M = {}
-local L, P, D
-function M.init(L_) L, P = L_, L_.P; D = L.probes.dns end
+local L, P, D, activity
+local SAMPLE_S, SILENT_S = 30, 120
+function M.init(L_)
+  L, P = L_, L_.P; D = L.probes.dns
+  activity = { last_query = sys.time(), rises = 0 }
+end
 
 local dns = { off = 0, byip = {}, apps = {}, ip2dom = {}, old = {}, ndom = 0, lastq = {}, nlq = 0, recent = {}, recentfg = {}, cn = nil, cnip = false,
               -- apps that keep connections open in the background; they never count as time in apps
               sys = A.SYSTEM }
 M.dns = dns
+function M.erase(keys)
+  for key in pairs(keys) do dns.byip[key], dns.recent[key], dns.recentfg[key] = nil, nil, nil end
+  for dom, key in pairs(dns.lastq) do
+    if keys[key] then dns.lastq[dom] = nil; dns.nlq = dns.nlq - 1 end
+  end
+end
 -- one dnsmasq answer line. An alias is logged as "reply www.x.com is <CNAME>" and the
 -- addresses that follow belong to the name the device asked for, not to the CDN name at
 -- the end of the chain (d123.cloudfront.net, x.l.google.com). Never let a system or
@@ -58,6 +68,7 @@ local function dnsread()
   for _, e in ipairs(evs) do
     local kind = e.kind
     if kind == "query" then
+      activity.last_query, activity.rises, activity.since = sys.time(), 0, nil
       dns.cn = nil
       local dom, ip = e.name, e.client
       -- a device that asks over IPv6 counts under its own key (its IPv4 address, or its MAC when
@@ -66,17 +77,21 @@ local function dnsread()
       if k6 and ip and ip:find(":", 1, true) then ip = k6[full6(ip)] or ip end
       if e.qtype == "A" and ip and dom ~= "localhost" then
         P.today.dns = P.today.dns + 1
-        if not dns.lastq[dom] then dns.nlq = dns.nlq + 1 end; dns.lastq[dom] = ip  -- who asked, for ad block counts
-        local t = dns.byip[ip]; if not t then t = {}; dns.byip[ip] = t end
+        local key = L.v6nb and L.v6nb[e.client]
+        local mac = LANS.mac(L, ip) or LANS.mac(L, key) or (key and L.privacy and L.privacy[key] and key)
+        local private = L.privacy and mac and L.privacy[mac]
+        if dns.lastq[dom] == nil then dns.nlq = dns.nlq + 1 end
+        dns.lastq[dom] = not private and ip  -- who asked, for ad block counts
+        local t = not private and dns.byip[ip]
+        if not t then t = {}; if not private then dns.byip[ip] = t end end
         t[dom] = (t[dom] or 0) + 1
         local app = A.appof(dom)
-        if app then  -- for "using now"
+        if app and not private then  -- for "using now"
           local r = dns.recent[ip] or {}; dns.recent[ip] = r; r[app] = now()
           if not A.background(dom) then local rf = dns.recentfg[ip] or {}; dns.recentfg[ip] = rf; rf[app] = now() end
         end
-        local mac = LANS.mac(L, ip)
-        Q.uprow("dns", math.floor(now()), mac, mac == ip and e.client or ip, dom, app)
-        if mac then
+        if not private then Q.uprow("dns", math.floor(now()), mac, mac == ip and e.client or ip, dom, app) end
+        if mac and not private then
           local dd = Days.daydev(mac); dd.q = dd.q + 1
           if perdom then   -- per-device site lists (cfg.per_device_domains)
             if dd.dom[dom] then dd.dom[dom] = dd.dom[dom] + 1
@@ -97,7 +112,7 @@ local function dnsread()
       local bk = Days.DAY.blk or {}; Days.DAY.blk = bk
       if bk[bd] then bk[bd] = bk[bd] + 1 elseif (Days.DAY.nblk or 0) < 300 then bk[bd] = 1; Days.DAY.nblk = (Days.DAY.nblk or 0) + 1 end
       local mac = LANS.mac(L, dns.lastq[bd] or "")
-      if mac then local dd = Days.daydev(mac); dd.blk = (dd.blk or 0) + 1 end
+      if mac and not (L.privacy and L.privacy[mac]) then local dd = Days.daydev(mac); dd.blk = (dd.blk or 0) + 1 end
     elseif kind == "answer" or kind == "cname" or kind == "failed" then
       if e.cached then P.today.cached = P.today.cached + 1 end
       if kind == "failed" then P.today.fail = P.today.fail + 1 else dns.put(e.name, e.value) end
@@ -109,6 +124,31 @@ local function dnsread()
   -- two generations, so a long stream whose address was learned an hour ago keeps its name
   if dns.ndom > 8000 then dns.old = dns.ip2dom; dns.ip2dom = {}; dns.ndom = 0 end
   if dns.nlq > 4000 then dns.lastq = {}; dns.nlq = 0 end
+end
+
+function M.health(ctx)
+  if not activity then return {} end
+  local t, ds = ctx.t, ctx.dns_status
+  if not t or not ds or ds.logging ~= true or not D or not D.activity then
+    activity.last_query, activity.at, activity.total, activity.rises, activity.since = t or sys.time(), nil, nil, 0, nil
+    return {}
+  end
+  local interval = D.activity_interval_s or SAMPLE_S
+  if not activity.at or t < activity.at or t - activity.at >= interval then
+    local ok, total = pcall(D.activity, D)
+    if not ok or type(total) ~= "number" then total = nil end
+    local elapsed = activity.at and t - activity.at
+    if total and activity.total and elapsed >= interval and elapsed <= interval * 2 and total > activity.total then
+      activity.rises = activity.rises + 1
+    else
+      activity.rises, activity.since = 0, nil
+    end
+    activity.at, activity.total = t, total
+  end
+  if activity.rises < 2 or t - activity.last_query < SILENT_S then return {} end
+  activity.since = activity.since or t
+  return { { id = "dns_silent", level = "warn", since = activity.since,
+    text = "Devices are still looking up sites, but app and site activity stopped updating.", action = "setup:features" } }
 end
 
 -- on start, read the existing log only to learn which IP belongs to which name; counting it

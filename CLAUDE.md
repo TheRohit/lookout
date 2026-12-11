@@ -18,6 +18,10 @@ owner.
   the same pattern across every page and width, then show them the result.
 - Never name other products in user-facing text: PR titles, release notes, CHANGELOG, UI copy
   (the design follows t3code's language; say "the new design").
+- Update docs as you build: every PR that adds, changes, or removes user-facing features, UI,
+  CLI commands, settings, hardware profiles, or architecture must update the relevant pages in
+  `docs-site/content/docs/` (and `docs/` or `docs-site/public/screens/` when applicable) in the
+  same PR, then verify with `(cd docs-site && bun run build && bun run types:check)`.
 - Commit only when asked; the owner says when to push to main or open a PR.
 
 ## UI rulebook

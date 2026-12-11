@@ -73,6 +73,7 @@ T.test("dns_adguard: detect 90 on the Jio AdGuard fixture; seed returns the log 
     T.eq(p.last, 1796488848.123456)
     T.same(p:poll(), {}, "nothing newer than the seed")
     T.same(p:status(), { logging = true, source = "adguard", covers_all_clients = true })
+    T.eq(p:activity(), 127)
     local _, e = p:setup(true); T.eq(e, "managed_in_adguard")
   end)
 end)

@@ -62,9 +62,86 @@ T.test("health: storage_full under 5 MB free where history is kept", function()
   T.same(ST.health(), {}, "no figure: no item")
 end)
 
+T.test("health: DNS warns only with corroborated traffic and clears when the log resumes", function()
+  local DNS = require "lookout.analytics.dnsstate"
+  local sys = require "lookout.sys"
+  local clock, total, events = 1000, 100, {}
+  local saved = sys.time
+  sys.time = function() return clock end
+  local probe = { poll = function() return events end, activity = function() return total end }
+  local ok, err = pcall(function()
+    DNS.init({ probes = { dns = probe }, P = { today = {} } })
+    local function health(t, count, on)
+      clock, total = t, count
+      return HEALTH.items({ t = t, dns_status = { logging = on ~= false } })
+    end
+    T.same(health(1000, 100), {})
+    T.same(health(1060, 100), {}, "quiet network")
+    T.same(health(1090, 120), {})
+    T.same(health(1119, 140), {}, "before two minutes")
+    local h = health(1120, 140)
+    T.eq(h[1].id, "dns_silent"); T.eq(h[1].since, 1120)
+    T.eq(h[1].text, "Devices are still looking up sites, but app and site activity stopped updating.")
+    T.eq(health(1121, 140)[1].since, 1120, "episode timestamp does not move")
+    events = { { kind = "query", qtype = "AAAA", name = "example.test", client = "192.0.2.5" } }
+    DNS.read()
+    T.same(health(1122, 141), {}, "fresh AAAA log counts even when it isn't in the A totals")
+    T.same(health(1150, 170, false), {}, "logging disabled")
+    T.same(health(1180, nil), {}, "no independent counter")
+    T.same(health(1210, 10), {}, "counter restarted")
+    T.same(health(1240, 10), {}, "still quiet")
+    T.same(health(1270, 11), {}, "one late query is not sustained activity")
+  end)
+  sys.time = saved
+  DNS.init({ probes = { dns = {} }, P = {} })
+  if not ok then error(err, 0) end
+end)
+
+T.test("health: AdGuard samples activity every 120 seconds with a matching rise window", function()
+  local DNS = require "lookout.analytics.dnsstate"
+  local sys = require "lookout.sys"
+  local clock, reads = 1000, 0
+  local saved = sys.time
+  sys.time = function() return clock end
+  local probe = require("lookout.probes.dns_adguard").new({ cfg = {} })
+  probe.activity = function() reads = reads + 1; return reads end
+  local ok, err = pcall(function()
+    DNS.init({ probes = { dns = probe }, P = {} })
+    local function health(t)
+      clock = t
+      return DNS.health({ t = t, dns_status = { logging = true } })
+    end
+    T.same(health(1000), {})
+    T.same(health(1119), {}); T.eq(reads, 1)
+    T.same(health(1120), {}); T.eq(reads, 2)
+    T.same(health(1239), {}); T.eq(reads, 2)
+    T.eq(health(1240)[1].id, "dns_silent"); T.eq(reads, 3)
+    T.same(health(1481), {}, "a gap longer than twice the interval resets the streak")
+  end)
+  sys.time = saved
+  DNS.init({ probes = { dns = {} }, P = {} })
+  if not ok then error(err, 0) end
+end)
+
+T.test("health: the Airtel DNS watcher log still works without UCI or ubus metrics", function()
+  local sys = require "lookout.sys"
+  local dir = T.tmpdir()
+  T.writef(dir .. "/dns.log", T.readf(T.fixture("airtel/run/dns.log")))
+  sys.setup({ replay = T.fixture("airtel"), own = { RUN = dir } })
+  local ok, err = pcall(function()
+    local p = require("lookout.probes.dns_dnsmasq").new({ cfg = { run_dir = dir } })
+    T.eq(p:activity(), nil)
+    T.same(p:status(), { source = "dnsmasq", logging = true })
+    T.ok(#p:seed() > 0, "vendor DNS records are still read")
+  end)
+  sys.setup({})
+  os.execute("rm -rf " .. dir)
+  if not ok then error(err, 0) end
+end)
+
 -- every id a source can raise is in health.IDS, and every listed id is raised somewhere
 T.test("health: one list of ids", function()
-  local files = { "router/lib/lookout/store.lua", "router/lib/lookout/setupd.lua", "router/lib/lookout/remote/handlers.lua", "router/lib/lookout/sync/queue.lua", "router/lib/lookout/nodes.lua", "router/lib/lookout/apfeed.lua", "router/lib/lookout/vpn/handlers.lua" }
+  local files = { "router/lib/lookout/store.lua", "router/lib/lookout/setupd.lua", "router/lib/lookout/analytics/dnsstate.lua", "router/lib/lookout/remote/handlers.lua", "router/lib/lookout/sync/queue.lua", "router/lib/lookout/nodes.lua", "router/lib/lookout/apfeed.lua", "router/lib/lookout/vpn/handlers.lua" }
   local found = {}
   for _, f in ipairs(files) do
     local src = T.readf(T.ROOT .. "/" .. f)

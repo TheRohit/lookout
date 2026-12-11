@@ -241,6 +241,11 @@
 /* the device page: marking it as an access point is a quiet line under the actions, not another button */
 [data-redesign] #detail .apmk{margin:-8px 0 0; padding:0 20px 8px; color:var(--t3); font-size:var(--fs-cap, 12px); line-height:18px}
 [data-redesign] #detail .apmk .linkbtn{color:var(--blue); font-size:inherit; line-height:inherit; padding:0; min-height:32px; height:auto; display:inline-flex; align-items:center; vertical-align:middle}
+[data-redesign] #detail .devprivacy{display:grid; gap:12px}
+[data-redesign] #detail .devprivacy-row{display:flex; align-items:center; justify-content:space-between; gap:16px}
+[data-redesign] #detail .devprivacy-row + .devprivacy-row{border-top:1px solid var(--line); padding-top:12px}
+[data-redesign] #detail .devprivacy p{margin:4px 0 0; color:var(--t2); font-size:var(--fs-cap,12px); line-height:1.4}
+[data-redesign] #detail .devprivacy :is(.btn,.sw){flex:none}
 @media (max-width:760px){ [data-redesign] #detail .apmk .linkbtn{min-height:36px} }
 [data-redesign] #cardAp li.down .apn b,[data-redesign] #cardAp li.down .sq{color:var(--t3)}
 [data-redesign] #topo .node.apdown .nt,[data-redesign] #topo .node.apdown .ns{fill:var(--t3)}
@@ -322,12 +327,12 @@
    in their card with the sentence kept to a readable width. A page with nothing yet (Insights, Map, Wi-Fi coverage,
    Cloud sync, Remote, Access points, a device pane, Channels and Radios with nothing to show) gets room around it;
    a card with nothing in it yet (Logs, Live connections, Networks nearby, an access point's Activity) a quieter line. */
-:root[data-redesign] :is(#insBody,#mapBody,#wifiBody,#remoteBody,#syncBody) > .wait,
+:root[data-redesign] :is(#insBody,#mapBody,#wifiBody,#remoteBody,#syncBody,#pfBody) > .wait,
 :root[data-redesign] #v-aps .card2.emp,
 :root[data-redesign] #detail > .dnone,
 :root[data-redesign] :is(#chSpec,#rBands > .card2) > .wait{max-width:none; display:grid; justify-items:center; align-content:center; text-align:center;
   gap:var(--s2, 8px); padding:var(--s8, 32px) var(--s6, 24px); min-height:200px}
-:root[data-redesign] :is(#insBody,#mapBody,#wifiBody,#remoteBody,#syncBody) > .wait > *,
+:root[data-redesign] :is(#insBody,#mapBody,#wifiBody,#remoteBody,#syncBody,#pfBody) > .wait > *,
 :root[data-redesign] #v-aps .card2.emp > *,
 :root[data-redesign] #detail > .dnone > *,
 :root[data-redesign] :is(#chSpec,#rBands > .card2) > .wait > *{max-width:52ch; margin:0; text-wrap:pretty}
@@ -338,14 +343,36 @@
 :root[data-redesign] #detail > .dnone b{font-size:var(--fs-title, 15px)}
 :root[data-redesign] #v-logs .lg2 .nod,
 :root[data-redesign] #v-clients .clist li.empty-li{place-items:center; justify-content:center; text-align:center; min-height:96px; padding:var(--s6, 24px) var(--s4, 16px)}
-:root[data-redesign] #v-clients .clist li.empty-li:not(.netsnone){display:grid}
 :root[data-redesign] #v-logs .nod .note{max-width:44ch; text-wrap:pretty}
 :root[data-redesign] #v-flows #log td[colspan]{text-align:center; padding:var(--s8, 32px) var(--s4, 16px)}
 :root[data-redesign] #v-channels .empt{text-align:center; padding:var(--s6, 24px) var(--s4, 16px)}
 :root[data-redesign] #v-aps .emptn{margin:0; padding:var(--s4, 16px) 0; text-align:center; text-wrap:pretty}
 :root[data-redesign] #v-clients .clist li.netsnone .dnone{justify-items:center; text-align:center; margin:0 auto}
 :root[data-redesign] #v-clients .clist li.netsnone .linkbtn{justify-self:center}
+:root[data-redesign] #v-clients .listtools{display:flex; gap:var(--s2, 8px); padding:var(--s2, 8px) var(--s3, 12px)}
+:root[data-redesign] #v-clients .icbtn:disabled{opacity:.64; cursor:default}
+:root[data-redesign] #v-clients .listtools :is(.search,.field){height:32px; margin:0}
+:root[data-redesign] #v-clients .listtools .search{flex:1; min-width:0}
+:root[data-redesign] #v-clients .listtools .field{width:auto; max-width:50%; padding-inline:8px; font:inherit}
+:root[data-redesign] #v-clients .deviceempty:not([hidden]){display:grid; justify-items:center; gap:var(--s2, 8px); text-align:center; color:var(--t2); padding:var(--s8, 32px) var(--s4, 16px)}
+:root[data-redesign] #v-clients .deviceempty b{color:var(--t1)}
+:root[data-redesign] #v-clients .deviceempty .btn{min-height:32px}
 :root[data-redesign] #v-flows #log td[colspan]{white-space:normal; font-size:13px; color:var(--t2)}
+:root[data-redesign] #v-flows .flowfilters{display:flex; gap:var(--s2, 8px); align-items:center}
+:root[data-redesign] #v-flows .flowfilters :is(.search,.field){height:32px; margin:0}
+:root[data-redesign] #v-flows .flowfilters .search{flex:1; min-width:0; max-width:264px}
+:root[data-redesign] #v-flows .flowfilters .field{width:auto; max-width:45%; padding-inline:8px; font:inherit}
+:root[data-redesign] #v-flows .flowempty{display:grid; justify-items:center; gap:var(--s2, 8px)}
+:root[data-redesign] #v-flows .flowempty b{color:var(--t1)}
+:root[data-redesign] #v-flows .flowempty .btn{min-height:32px}
+@media (max-width:760px),(pointer:coarse){
+  :root[data-redesign] #v-clients .listtools :is(.search,.field){height:36px}
+  :root[data-redesign] #v-clients .listtools :is(input,.field){font-size:16px}
+  :root[data-redesign] #v-clients .deviceempty .btn{min-height:36px}
+  :root[data-redesign] #v-flows .flowfilters :is(.search,.field){height:36px}
+  :root[data-redesign] #v-flows .flowfilters :is(input,.field){font-size:16px}
+  :root[data-redesign] #v-flows .flowempty .btn{min-height:36px}
+}
 
 /* Updates (update.js): the header's "Update available", shown only while a newer version is out and
    not skipped in this browser; its release notes; Settings › Updates uses the shared rows */

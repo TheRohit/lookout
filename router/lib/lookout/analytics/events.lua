@@ -7,10 +7,11 @@ local Q = require "lookout.sync.queue"
 local ring, now = U.ring, sys.now
 
 local M = {}
-local P
-function M.init(L) P = L.P end
+local P, privacy
+function M.init(L) P, privacy = L.P, L.privacy end
 
 local function event(mac, kind, text)
+  if privacy and privacy[mac] then return end
   ring(P.events, { math.floor(now()), mac, kind, text }, 400)
   Q.uprow("events", math.floor(now()), mac, kind, text)
 end

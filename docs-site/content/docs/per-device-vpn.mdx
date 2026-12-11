@@ -1,0 +1,63 @@
+---
+title: Per-device VPN
+description: Send selected devices through a WireGuard tunnel, an existing router tunnel, or a Tailscale exit node.
+---
+
+Use the **VPN** page to route specific devices on your network through a VPN connection while leaving every other device on your normal internet connection.
+
+## Supported VPN sources
+
+You can add three types of VPN connections:
+
+- **WireGuard connection**: Import a `.conf` file, scan a WireGuard QR code, or enter the keys and endpoint manually.
+- **Existing router tunnel**: Adopt a WireGuard tunnel already configured on OpenWrt without recreating it.
+- **Tailscale exit node**: Route selected devices through a Tailscale exit node on your tailnet.
+
+## Add a VPN connection
+
+<Steps>
+<Step>
+
+### Open the VPN page
+
+In the Lookout sidebar, open **VPN** and click **Add connection**.
+
+</Step>
+<Step>
+
+### Provide the connection details
+
+Choose WireGuard (file, QR code, or manual entry), an existing tunnel on the router, or a Tailscale exit node.
+
+</Step>
+<Step>
+
+### Review changes and apply
+
+Before making any system changes, Lookout lists every package, network interface, and firewall rule it will add or modify. Confirm the steps to start the setup job.
+
+</Step>
+<Step>
+
+### Assign devices
+
+Add devices from the connection card, or open any device page and toggle its VPN switch.
+
+</Step>
+</Steps>
+
+## Per-connection and per-device options
+
+Both each VPN connection and individual devices support independent overrides:
+
+| Setting | Options | Behavior |
+| --- | --- | --- |
+| **When VPN stops** | **No internet** (kill switch) or **Normal connection** | With **No internet**, a firewall forward guard keeps the device off the WAN if the tunnel drops, and a boot guard holds traffic until `lookoutd` starts. |
+| **DNS lookups** | **VPN DNS** or **Router DNS** | Controls whether the device's DNS queries go through the tunnel or stay on the router's resolver. |
+
+## Important behavior notes
+
+- **IPv6**: IPv6 forwarding is refused for devices routed through a VPN connection so traffic does not leak outside the tunnel.
+- **Port forwards**: If a device has active port forwards (static firewall rules or UPnP leases), Lookout warns you on the device page and in **Add devices** which ports will stop working while the device is on the VPN.
+- **Routing mechanics**: Lookout marks chosen devices by MAC address in its own `nftables` table and sends them to dedicated routing tables (`781`–`784`, `ip rule` priorities `8100+`; Tailscale exit nodes use `netifd` rules `5261`–`5268` so they persist across reboots).
+- **Clean removal**: Removing a connection or uninstalling Lookout cleans up the firewall rules, routing tables, and network sections Lookout created.

@@ -123,6 +123,68 @@ function wizard(routes, hash, saved, state = null) {
   check("setup: LuCI handoff exchanges its code before detection", [l.log[1], l.log.at(-1).url, l.location.hash], [
     { url: "api/setup/claim", method: "POST", headers: l.log[1].headers, body: { token: code } }, "api/setup/detect", "#step=router"]);
 }
+
+/* ---------- Live connections and daily usage ---------- */
+{
+  const M = page(["model.js"]).LOOKOUT_MODEL;
+  const tcp = [1, "192.0.2.1", "example.test", "tcp", 443, 700];
+  const udp = [2, "192.0.2.2", "example.test", "UDP", 53, 500];
+  const feed = [udp, tcp], name = source => source === tcp[1] ? "Kitchen TV" : undefined;
+  check("live: empty filters preserve the feed order", M.filterFlows(feed, " ", "", name), feed);
+  check("live: search is case-insensitive and trims spaces", M.filterFlows(feed, "  KITCHEN tv ", "", name), [tcp]);
+  check("live: search finds the source address even if a device has a name", M.filterFlows(feed, tcp[1], "", name), [tcp]);
+  check("live: destination search and protocol filter combine", M.filterFlows(feed, "example", "udp", name), [udp]);
+  check("live: search can match a port", M.filterFlows(feed, "443", "", name), [tcp]);
+  check("live: a conflicting search and protocol return no matches", M.filterFlows(feed, "kitchen", "udp", name), []);
+  const numeric = [3, "192.0.2.3", "example.test", 47], missing = [4, "192.0.2.4", "example.test", null];
+  check("live: filters tolerate non-string or missing protocols", M.filterFlows([missing, numeric], "", "47", name), [numeric]);
+
+  const anchor = { click() { clicked = this.download; } };
+  let clicked, blob, revoked;
+  const K = page(["kit.js"], { document: { createElement: () => anchor, addEventListener() {} }, Blob, setTimeout: fn => fn(),
+    URL: { createObjectURL: b => { blob = b; return "blob:test"; }, revokeObjectURL: url => { revoked = url; } } }).LOOKOUT_KIT;
+  const date = "2026-12-01", day = { rx: 1200, tx: 0, dns: 15, dev: { private: { dom: { "example.test": 8 } } } };
+  const columns = ["date", "download_bytes", "upload_bytes", "dns_lookups"];
+  K.downloadCSV(`lookout-usage-${date}.csv`, columns, [M.dayTotals(date, day, true)]);
+  check("logs: download uses the selected date and revokes its URL", [clicked, revoked], ["lookout-usage-2026-12-01.csv", "blob:test"]);
+  check("logs: CSV contains only the day's totals in raw units", await blob.text(),
+    'date,download_bytes,upload_bytes,dns_lookups\n"2026-12-01","1200","0","15"');
+  K.downloadCSV("ap.csv", columns, [M.dayTotals(date, day, false)]);
+  check("logs: unavailable DNS is blank, not a fake zero", (await blob.text()).split("\n")[1], '"2026-12-01","1200","0",""');
+  K.downloadCSV("events.csv", ["time", "text"], [[1, 'A "quote", and\na line break']]);
+  check("logs: shared CSV download still quotes event text", await blob.text(), 'time,text\n"1","A ""quote"", and\na line break"');
+  const formula = '=HYPERLINK("https://example.test")';
+  K.downloadCSV("events.csv", ["time", "device", "mac", "kind", "text"],
+    [[1, formula, "02:00:5e:00:00:01", "join", " \u0001" + formula]]);
+  check("events: device names and event text are literal in spreadsheets", await blob.text(),
+    "time,device,mac,kind,text\n\"1\",\"'=HYPERLINK(\"\"https://example.test\"\")\",\"02:00:5e:00:00:01\",\"join\",\"' \u0001=HYPERLINK(\"\"https://example.test\"\")\"");
+  K.downloadCSV("devices.csv", ["name", "ip", "mac", "status", "connection", "band", "down", "up", "seen"],
+    [M.deviceCSVRow({ _c: { label: formula }, ip: "\tdevice", up_bps: -2 })]);
+  check("devices: CSV literals are escaped once, without prefixing negative numbers", (await blob.text()).split("\n")[1],
+    "\"'=HYPERLINK(\"\"https://example.test\"\")\",\"'\tdevice\",\"\",\"online\",\"\",\"\",\"\",\"-2\",\"\"");
+}
+
+{
+  const M = page(["model.js"]).LOOKOUT_MODEL;
+  const D = M.load(json("tests/golden/airtel-v2/loop/run/state.json"));
+  const [a, b] = D.devices;
+  a._c = { label: "Zebra", kind: "Computer" };
+  b._c = { label: "Apple", kind: "Phone" };
+  a.last_seen = 100; b.last_seen = 50;
+  const devices = [a, b];
+  check("devices: searches on the Airtel capture are case insensitive", M.filterDevices(devices, "  ZeBRa ", "name").map(d => d.mac), [a.mac]);
+  const offline = devices.map(d => ({ ...d, offline: true }));
+  check("devices: name and last seen sort offline devices independently", ["name", "seen"].map(sort => M.filterDevices(offline, "", sort).map(d => d.mac)), [[b.mac, a.mac], [a.mac, b.mac]]);
+  const online = devices.map((d, i) => ({ ...d, last_seen: null, down_bps: 100 - i }));
+  check("devices: last seen sorts online devices by the traffic order before timestamped offline devices",
+    M.filterDevices([...offline, ...online].reverse(), "", "seen", (a, b) => b.down_bps - a.down_bps)
+      .map(d => [d.offline, d.mac]), [[false, a.mac], [false, b.mac], [true, a.mac], [true, b.mac]]);
+  check("devices: unmatched search", M.filterDevices(devices, "no-match", "name"), []);
+  check("devices: CSV exports inventory and traffic, not app and site history", M.deviceCSVRow(a),
+    ["Zebra", a.ip, a.mac, "online", a.link, a.band, a.down_bps, a.up_bps, 100]);
+  a._c.label = "=2+2";
+  check("devices: the row leaves spreadsheet escaping to the CSV serializer", M.deviceCSVRow(a)[0], "=2+2");
+}
 function callPage(routes) {
   const R = router(routes), P = page(["call.js"], { fetch: R.fetch });
   Object.assign(P.LOOKOUT_CALL.config, { QUEUED_EVERY: 0, RETRY_EVERY: 0, REMOTE_EVERY: 0, SETUP_EVERY: 0 });
@@ -487,6 +549,14 @@ for (const f of readdirSync(new URL("../router/www/", import.meta.url)).filter(f
     const VW = vm.runInNewContext("(" + app.match(/const VIEWS = (\[[^\]]*\]);/)[1] + ")");
     check("ui: Access points is its own page, between Wi-Fi and Devices, at /access-points", [VW.indexOf("aps") === VW.indexOf("radios") + 1, /aps: 'access-points'/.test(app),
       /data-view="radios"[^]*data-view="aps"[^]*data-view="clients"/.test(idx), /id="v-aps"/.test(idx)], [true, true, true, true]);
+    check("ui: Performance is its own page at /performance, after Live, opened from Home's health card", [VW.indexOf("perf") === VW.indexOf("flows") + 1, /perf: 'performance'/.test(app),
+      /data-view="flows"[^]*data-view="perf"[^]*data-view="logs"/.test(idx), /id="v-perf"/.test(idx), /<script src="perf\.js">/.test(idx), /<link href="perf\.css"/.test(idx),
+      /id="rH2"[^\n]*data-go="perf"/.test(idx), /\|performance\|/.test(idx), /'flows', 'perf', 'logs'/.test(app)], [true, true, true, true, true, true, true, true, true]);
+    {
+      const pj = read("router/www/perf.js");
+      check("ui: Performance colours follow the service, never its rank; text never takes a series colour", [/const SLOT = \{ net: 1, wifi: 2, ads: 3, lookout: 4, dns: 5 \}/.test(pj), !/color:\$\{col\(/.test(pj)], [true, true]);
+      check("ui: Performance names no product and leaks no process arguments", [/AdGuard/.test(pj), /cmdline/.test(pj)], [false, false]);
+    }
     check("ui: a box's page rides in history like a device's: back and forward work", [/S\.ap = view === 'aps' && st && st\.ap/.test(app), /ap: S\.view === 'aps' \? S\.ap : null/.test(app)], [true, true]);
     check("ui: every link that went to Settings › Access points opens the page", [/'settings', 'sAps'|data-[a-z]+="sAps"/.test(app), (app.match(/data-apgo=/g) || []).length >= 5], [false, true]);
     // real hardware: a main router with no Wi-Fi of its own whose access points share theirs; wired devices and an access point

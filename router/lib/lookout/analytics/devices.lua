@@ -40,6 +40,11 @@ function M.init(L_)
   devacc = { start = math.floor(now() / DEVB) * DEVB, b = {} }
 end
 
+function M.erase(mac)
+  devacc.b[mac] = nil
+  for _, k in ipairs({ "devspark", "retry", "lastip", "sigwarn", "heavy" }) do live[k][mac] = nil end
+end
+
 local function devices_step(t, dt, st)
   pcall(MD.tick, t)
   -- devices
@@ -63,7 +68,8 @@ local function devices_step(t, dt, st)
     local key = ip or LANS.key(L, mac)   -- the tables below: its IPv4 address, or its MAC with IPv6 only
     -- another access point's station with no address on this router: listed while it is there,
     -- but no history, no events and no offline entry (an access point could list any MAC)
-    local quiet = s.node ~= nil and not ip and not (L.v6only and L.v6only[mac])
+    local private = L.privacy and L.privacy[mac]
+    local quiet = private or (s.node ~= nil and not ip and not (L.v6only and L.v6only[mac]))
     local rsrc = "station"
     if s.node then
       -- another access point's station: its byte counters there, else this router's connection
@@ -95,7 +101,7 @@ local function devices_step(t, dt, st)
       rh[bin] = rh[bin] + 1
     end
 
-    bbs[#bbs + 1] = { mac, band, sig or 0, s.inactive_ms or 0, math.floor(down / 1e3), math.floor(up / 1e3) }
+    if not private then bbs[#bbs + 1] = { mac, band, sig or 0, s.inactive_ms or 0, math.floor(down / 1e3), math.floor(up / 1e3) } end
     local hn = ip and L.ip2name[ip]
     if hn and NZ.junk_name(hn, cfg.quirks.hostname_ignore) then hn = nil end
     if not quiet then
@@ -103,9 +109,10 @@ local function devices_step(t, dt, st)
       mm.d = mm.d + down * dt / 8; mm.u = mm.u + up * dt / 8; mm.sig = sig
       if (down + up) / 8 > 2000 then mm.a = (mm.a or 0) + dt end  -- seconds with real traffic
     end
-    local sp = live.devspark[mac] or {}; ring(sp, r2(down / 1e6), 30); live.devspark[mac] = sp
+    local sp = live.devspark[mac] or {}
+    if not private then ring(sp, r2(down / 1e6), 30); live.devspark[mac] = sp end
 
-    local pd = P.dev[mac] or { act = {}, sig = {}, first = math.floor(t) }
+    local pd = (not private and P.dev[mac]) or { act = {}, sig = {}, first = not private and math.floor(t) or nil }
     if not quiet then P.dev[mac] = pd end
     -- (the access point it was last on, kept with its history: after a restart, before that one
     -- answers, the device is still listed from the neighbour table, normalize.lua other_devices)
@@ -122,7 +129,7 @@ local function devices_step(t, dt, st)
 
     -- events
     if quiet then
-      live.present[mac] = live.present[mac] or "quiet"
+      live.present[mac] = "quiet"
     elseif live.present[mac] ~= true then
       -- (an access point's first good answer, after a restart or after it was gone: its devices
       -- were there already, they are not joining; nor is one that just got an address, unless it
@@ -155,8 +162,8 @@ local function devices_step(t, dt, st)
     -- access point's id, so one whose list is good does not bring back a device that left it)
     L.apseen = L.apseen or {}; L.apseen[mac] = s.node
 
-    local ua, cu = US.now_for(key, t)   -- "using now"
-    local dq = key and dns.byip[key]
+    local ua, cu = US.now_for(not private and key, t)   -- "using now"
+    local dq = not private and key and dns.byip[key]
     local doms, apps = {}, {}
     if dq then
       for k, v in pairs(dq) do

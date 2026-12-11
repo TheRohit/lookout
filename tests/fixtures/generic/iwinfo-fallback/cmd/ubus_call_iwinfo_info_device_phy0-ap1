@@ -1,0 +1,2 @@
+{ "phy": "phy0", "ssid": "ExampleNet-guest", "bssid": "02:00:5E:30:FF:02", "mode": "Master",
+  "channel": 37, "frequency": 6135, "txpower": 23, "noise": -95, "htmode": "EHT160" }

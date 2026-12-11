@@ -12,10 +12,11 @@ Served by the router itself. No extra hardware, no cloud account, no telemetry.<
 
 ![lookout dashboard](docs/screens/hero.png)
 
-> **Preview (0.9).** Runs daily on an Airtel AOT5222ZY (Airtel's own OpenWrt 22.03 build) and in
-> CI on OpenWrt 24.10 and 25.12. Only the package needs 24.10 or newer; older and vendor OpenWrt
-> builds use the standalone install. Other routers are untested until someone
-> [reports one](#add-your-router).
+> **Supported and tested.** Fully supported and tested on **JioRouter AX6000 (JIDU6101)**,
+> **Airtel AOT5222ZY** (Airtel's vendor OpenWrt 22.03 build), and **OpenWrt 24.10 and 25.12**.
+> Only the package needs OpenWrt 24.10 or newer; older and vendor OpenWrt builds use the standalone
+> install. Other OpenWrt routers work in generic mode and can be added via a
+> [router report](#add-your-router).
 
 ## What it shows
 
