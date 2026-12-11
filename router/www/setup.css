@@ -107,7 +107,7 @@ nd-r{transition:filter .15s}
 .su .stepper .ahead .t{color:var(--t3)}
 .su .pbar{display:none}
 /* action bar: stays at the bottom of the window while the step is longer than the screen */
-.su .abar{position:sticky; bottom:0; z-index:10; display:flex; align-items:center; gap:var(--s2); padding:var(--s4) 0 calc(var(--s6) + var(--sab)); margin-top:var(--s2); background:linear-gradient(to bottom, transparent, var(--page) 18px)}
+.su .abar{position:sticky; bottom:0; z-index:10; display:flex; align-items:center; gap:var(--s2); padding:var(--s4) 0 calc(var(--s5) + var(--sab)); margin-top:var(--s2); background:var(--page); border-top:1px solid var(--hair)}
 .su .abar .sp{flex:1}
 .su .abar .msg{color:var(--t2); font-size:var(--fs-cap); line-height:18px; text-align:right}
 .su .abar .btn2{height:40px; padding:0 var(--s5); align-self:auto}
@@ -196,7 +196,7 @@ nd-r{transition:filter .15s}
 .su .rid .si{width:28px; height:28px}
 .su .rid h2{margin:0; font-size:18px; line-height:26px; font-weight:600; letter-spacing:-.015em}
 .su .rid p{margin:0}
-.su .rid .sub{margin-top:2px}
+.su .rid .sub{margin-top:4px}
 .su .facts{margin:0; display:grid; grid-template-columns:repeat(3,minmax(0,1fr)); gap:var(--s3) var(--s4); padding:var(--s4); border-radius:var(--r-in); background:var(--inset)}
 .su .facts div{min-width:0}
 .su .facts dt{color:var(--t3); font-size:var(--fs-cap); line-height:18px}

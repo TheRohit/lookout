@@ -656,7 +656,7 @@
 #v-map .a-globe .credit a{color:inherit}
 /* who carries it: one row per carrier, number and name beside its 100-dot waffle */
 #v-map .a-who .waf{grid-template-columns:minmax(0,1fr); gap:var(--s4); flex:1; align-content:space-between}
-#v-map .a-who .waf > div{display:grid; grid-template-columns:104px minmax(0,1fr); column-gap:var(--s3); align-items:center}
+#v-map .a-who .waf > div{display:grid; grid-template-columns:124px minmax(0,1fr); column-gap:var(--s3); align-items:center}
 #v-map .a-who .waf .xbig{grid-column:1; grid-row:1; align-self:end}
 #v-map .a-who .waf .k{grid-column:1; grid-row:2; margin:0; align-self:start}
 #v-map .a-who .waf .dots{grid-column:2; grid-row:1 / span 2; --wr:5; --wd:7px; max-width:none; justify-self:stretch}
@@ -1143,8 +1143,9 @@
 }
 /* ---------- Settings → Remote access (remote.js): a card per way in; setup, progress and state inside it ---------- */
 #v-remote .rtitle{font-size:16px; line-height:24px; font-weight:600; letter-spacing:-.01em; margin:0 0 0 var(--s1)}
-#v-remote .rcols{display:grid; grid-template-columns:minmax(0,1fr) minmax(0,1fr); gap:var(--s4); align-items:start}
-#v-remote .rcard{gap:var(--s4)}
+#v-remote .rcols{display:grid; grid-template-columns:minmax(0,1fr) minmax(0,1fr); gap:var(--s4); align-items:stretch}
+#v-remote .rcard{gap:var(--s4); display:flex; flex-direction:column}
+#v-remote .rcard > .rbar:last-child{margin-top:auto}
 #v-remote .rico{width:30px; height:30px; border-radius:8px; margin-right:var(--s1)}
 #sRemote .k{display:inline-flex; align-items:center; gap:8px}
 #v-remote .rpill{display:inline-flex; align-items:center; gap:6px; height:26px; padding:0 10px 0 8px; border-radius:var(--r-pill); background:var(--inset); color:var(--t1); font-size:var(--fs-cap); font-weight:500; white-space:nowrap}

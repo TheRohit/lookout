@@ -851,7 +851,7 @@ function usingNow(d) {
       ${likely ? `<div class="ulikely">${likely}</div>` : ''}
       ${chips ? `<div class="ugrid">${chips}</div>` : `<p class="dim small upad">${D.has('dns') ? 'Nothing active right now.' : esc(D.why('dns'))}</p>`}
       ${looked.length ? `<p class="dim small upad ulook">Looked up, no connection: ${looked.map(([n, , ts, bg]) => `<span class="inl" title="${esc(n)}: ${bg ? 'background check-in' : 'looked up'} ${ago(ts)}">${appLogo(n, 13)}${esc(n)}${bg ? ' (background)' : ''}</span>`).join(', ')}</p>` : ''}
-      <p class="dim small upad unote">Apps with open connections right now. Lookups alone (like a browser preloading a page) don't count. The router can't measure speed per app.</p>
+      <p class="dim small upad unote">Open connections only; per-app speed isn't measured.</p>
     </div>`;
 }
 function mdLine(md) {
@@ -1103,7 +1103,7 @@ function drawDetail(force) {
 const fitTxt = (t, max, f) => { t = String(t); if (fitTxt.w(t, f) <= max) return t; while (t.length > 1 && fitTxt.w(t + '…', f) > max) t = t.slice(0, -1); return t.trimEnd() + '…'; };
 fitTxt.w = (t, f) => { const c = fitTxt.c || (fitTxt.c = document.createElement('canvas').getContext('2d')); c.font = `${f} ${getComputedStyle(document.body).fontFamily}`; return c.measureText(t).width; };
 function drawTopo() {
-  const box = $('topoBox'), cw = Math.floor(box.clientWidth - 34); if (cw < 120 || !D) return;
+  const box = $('topoBox'), cw = Math.floor(box.clientWidth - 40); if (cw < 120 || !D) return;
   const NH = 44, G = 22, RG = 12, BUS = 26, R = 7, RW = 196;
   let NW = 168, links = '', out = '';
   const now = performance.now() / 1000; // negative delays keep the moving dots in phase across redraws
@@ -1198,7 +1198,8 @@ function drawTopo() {
       const g = all.filter(g => g.cols < g.list.length).sort((a, b) => Math.ceil(b.list.length / b.cols) - Math.ceil(a.list.length / a.cols))[0];
       if (!g) break; g.cols++;
     }
-    const span = gs => gs.reduce((s, g) => s + g.cols * unit, 0) + GAP * (gs.length - 1), total = span(all), TW = 196;
+    const span = gs => gs.reduce((s, g) => s + g.cols * unit, 0) + GAP * (gs.length - 1), total = span(all);
+    const TW = Math.min(280, Math.max(204, Math.ceil(Math.max(fitTxt.w(head[0], '500 12px'), fitTxt.w(self[0], '500 12px')) + 60)));
     let bx = Math.max(0, Math.round((cw - total - G / 2) / 2));
     // this box sits over its own groups, so the main router's devices clear it on the right
     const cx = up ? Math.round(bx + G + (span(groups) - G) / 2) : Math.round(cw / 2);
@@ -1490,7 +1491,7 @@ async function drawDays() {
       || empty(usageMac ? 'No traffic recorded for this device on this day.' : 'No device traffic recorded for this day.'));
   const noSites = shown.length && !shown.some(([, x]) => top(x.dom, 1).length);   // site lists off (or none that day): no column of dashes
   $('dTbl').classList.toggle('nosites', !!noSites); $('dTbl').classList.toggle('noapps', apOff('dns'));   // an access point sees no lookups: device and data only
-  if (noSites && !sitesOn() && !apOff('dns')) rows += empty('Top sites show here when per-device site lists are on in Settings.');
+  if (noSites && !sitesOn() && !apOff('dns')) rows += '<div class="full"><div class="nod"><span class="note">Top sites show here when per-device site lists are on in <button class="linkbtn blue" data-go="settings">Settings</button>.</span></div></div>';
   show(usageMac ? '' : plural(devs.length, 'device'), usageMac ? '' : dayPick === days[0] ? `Today updates every 30 minutes. The ${BOX()} keeps the last 30 days.` : `The ${BOX()} keeps the last 30 days.`, usageMac ? '' : sum, rows);
 }
 const sshTxt = g => !g ? 'Not checked yet' : g.ok === false

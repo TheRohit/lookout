@@ -376,7 +376,7 @@ function instUI(c) {   // a missing package: offer to install it, keep the comma
   if (o.why === 'no_pkg_manager') return `<span class="hint">${esc(o.why_text)}</span>`;
   const diy = f.cmd ? `<details class="diy"><summary>Or run it yourself</summary>${cmd(f.cmd)}</details>` : '';
   if (inst().includes(o.pkg)) return `<div class="inst q"><span class="tg q">Will be installed on Apply</span><small>${esc(o.pkg)} · ${esc(pkgCost(o))}</small><button class="btn2 ghost sm" data-uninst="${esc(o.pkg)}" aria-label="Undo: do not install ${esc(o.pkg)}">Undo</button></div>`;
-  return `<div class="inst"><button class="btn2 sm" data-inst="${esc(o.pkg)}" ${o.allowed ? '' : 'disabled'} aria-describedby="is-${esc(o.pkg)}">Install</button><small id="is-${esc(o.pkg)}">${esc(o.pkg)} · ${esc(pkgCost(o))}</small>${o.allowed ? '' : `<small class="nope">${esc(o.why_text)}</small>`}</div>${diy}`;
+  return `<div class="inst"><button class="btn2 ghost sm" data-inst="${esc(o.pkg)}" ${o.allowed ? '' : 'disabled'} aria-describedby="is-${esc(o.pkg)}">Install</button><small id="is-${esc(o.pkg)}">${esc(o.pkg)} · ${esc(pkgCost(o))}</small>${o.allowed ? '' : `<small class="nope">${esc(o.why_text)}</small>`}</div>${diy}`;
 }
 function checkRow(c) {
   const r = { key: c.id, st: c.status, lead: c, more: [] };
@@ -563,7 +563,7 @@ const geoOffer = () => (check('geo.db') || {}).download || null;
 function setDownload(id, on) { const d = W.draft; d.downloads = on ? [...new Set(dls().concat(id))] : dls().filter(x => x !== id); save(); }
 function dlUI(o) {
   if (dls().includes(o.id)) return `<div class="inst q"><span class="tg q">Will be downloaded on Apply</span><small>${o.mb} MB</small><button class="btn2 ghost sm" data-undl="${esc(o.id)}" aria-label="Undo: do not download the map data">Undo</button></div>`;
-  return `<div class="inst"><button class="btn2 sm" data-dl="${esc(o.id)}">Download</button><small>${o.mb} MB</small></div>`;
+  return `<div class="inst"><button class="btn2 ghost sm" data-dl="${esc(o.id)}">Download</button><small>${o.mb} MB</small></div>`;
 }
 function FEAT() {
   const logOff = W.report && W.draft && W.draft.dns && W.draft.dns.source === 'dnsmasq' && !W.draft.dns.logging;
