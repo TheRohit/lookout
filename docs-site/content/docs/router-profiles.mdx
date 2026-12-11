@@ -1,0 +1,121 @@
+---
+title: Router profiles
+description: Submit a router report, add a supported-hardware profile, or build a vendor firmware profile.
+---
+
+A router profile is a Lua module in `router/lib/lookout/profiles/` that describes a specific router model or firmware.
+
+Most OpenWrt routers do not need a custom profile because the built-in `generic` profile detects interfaces, radios, DNS, and firewall tools automatically. Profiles serve two purposes:
+
+1. **Registry entry (data only)**: Records a tested router so `lookout doctor` names the model and the hardware table lists it.
+2. **Vendor profile (code + hooks)**: Supports locked vendor firmware with fixed interface names, custom firewall tools, or vendor crash logs (see [Airtel AOT5222ZY](/docs/airtel-aot5222zy)).
+
+## Submit a router report
+
+<Steps>
+<Step>
+
+### Generate a redacted report
+
+After installing Lookout and completing setup, run on the router:
+
+```bash
+lookout doctor --report > report.json
+```
+
+</Step>
+<Step>
+
+### Review what is redacted
+
+Reports are redacted by default before you share them:
+
+- **MAC addresses**: Keep only the vendor prefix (`a4:83:e7:00:00:01`); randomized MACs are replaced entirely.
+- **Public and CGNAT IPs**: Replaced with documentation ranges (`198.18.x.y`, `100.127.x.y`, `2001:db8:0:ffff::n`). Private LAN ranges (`192.168/16`, `10/8`, `172.16/12`) are kept.
+- **SSIDs, hostnames, and domains**: Replaced with consistent tokens (`SSID-n`, `Host-n`, `domain-n.example`).
+- **Secrets**: Fields matching key, password, PSK, token, secret, or serial patterns become `<redacted>`. Lookout's own access key, setup code, sync tokens, and DNS logs are never read into the report.
+
+<Callout type="warn" title="Do not share --no-redact output">
+  `--no-redact` is for local debugging only. Always review `report.json` before uploading it to GitHub.
+</Callout>
+
+</Step>
+<Step>
+
+### Open a Router report issue
+
+Attach `report.json` to a new [Router report issue](https://github.com/TheRohit/lookout/issues/new?template=router-report.yml). Lookout has no telemetry and never uploads reports automatically.
+
+</Step>
+</Steps>
+
+## Registry entry format
+
+Create `router/lib/lookout/profiles/<id>.lua` (replacing `-` with `_` in the filename):
+
+```lua title="router/lib/lookout/profiles/jiorouter_ax6000_jidu6101.lua"
+return {
+  id = "jiorouter-ax6000-jidu6101",
+  name = "JioRouter AX6000 (JIDU6101)",
+  vendor_name = "JioRouter",
+  soc = "MediaTek MT7986A",
+  match = {
+    { board_name = "jiorouter,ax6000-jidu6101" },
+    { model = "^JioRouter AX6000" },
+  },
+  family = { target = "mediatek/filogic" },
+  firmware = { openwrt = ">=25.12" },
+  extends = "generic",
+  install = { "apk" },
+  tested = {
+    { firmware = "OpenWrt 25.12.6", lookout = "0.9.0", date = "2027-01", by = "your-github-name", status = "works" },
+  },
+  features = { wifi = "ok", wired = "ok", flow_bytes = "ok-sw-offload", crash = "ok", usb = "ok" },
+  status = "works",
+  notes = "Hardware offload: per-app data estimated.",
+}
+```
+
+### Profile fields
+
+| Field | Description |
+| --- | --- |
+| `id` | Unique lowercase identifier (`vendor-model`). |
+| `name`, `vendor_name`, `soc` | Displayed by `lookout doctor` and the hardware table. |
+| `match` | List of match rule sets (`board_name` exact, `model` or `target` Lua patterns), or a `match(sys)` function. |
+| `family.target` | OpenWrt target (for example `mediatek/filogic`). Gives untested routers on the same target `family` confidence. |
+| `firmware` | `{ openwrt = ">=24.10" }` or `{ vendor = "..." }`. |
+| `extends` | Usually `"generic"`. Merges `defaults`, `probes`, `quirks`, and `board` key by key. |
+| `tested` | List of tested firmware entries (`firmware`, `lookout`, `date`, `by`, `status`). |
+| `features` | Capability flags for `wifi`, `wired`, `flow_bytes`, `crash`, and `usb`. |
+
+### Confidence levels
+
+| Level | Meaning |
+| --- | --- |
+| `exact` | Profile matched and has a `works` entry for the router's OpenWrt `major.minor` version. |
+| `family` | Profile matched on an untested firmware version, or a generic router shares a profile's `family.target`. |
+| `generic` | OpenWrt 24.10+ board not in the registry. |
+| `unsupported` | Older OpenWrt or vendor firmware without a matching profile. |
+
+## Build a replay fixture and test
+
+Convert a `report.json` into a test fixture, register the profile ID in `M.PROFILES` inside `router/lib/lookout/config.lua`, and regenerate `docs/hardware.md`:
+
+```bash
+docker run --rm -v "$PWD":/src -w /src lookout-test:25.12.6 \
+  lua dev/report-to-fixture.lua report.json tests/fixtures/<id>
+
+docker run --rm -v "$PWD":/src -w /src lookout-test:25.12.6 \
+  lua dev/gen-hardware.lua
+```
+
+Test the profile offline against the fixture:
+
+```bash
+docker run --rm -v "$PWD":/src -w /src lookout-test:25.12.6 \
+  sh -c 'mkdir -p /tmp/b/data /tmp/r; LOOKOUT_REPLAY=tests/fixtures/<id> LOOKOUT_BASE=/tmp/b LOOKOUT_RUN=/tmp/r LOOKOUT_DOCTOR_TEXT=1 lua tests/harness/doctor.lua'
+
+docker run --rm -v "$PWD":/src -w /src lookout-test:25.12.6 \
+  sh dev/oneshot.sh tests/fixtures/<id>
+```

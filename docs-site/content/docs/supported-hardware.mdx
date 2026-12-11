@@ -1,0 +1,38 @@
+---
+title: Supported hardware
+description: Tested routers, firmware requirements, and how generic mode works on any OpenWrt router.
+---
+
+Lookout packages require **OpenWrt 24.10 or 25.12**. The standalone bundle also runs on older and vendor OpenWrt builds that ship Lua 5.1.
+
+Any OpenWrt router not listed in the table below still works in **generic mode**: Lookout detects interfaces, Wi-Fi radios, DNS, and firewall tools automatically on the router. Run `lookout doctor` to check what is available.
+
+## Hardware matrix
+
+| Router | Chip | Firmware | Install | Wi-Fi | Wired devices | Per-app data | Crash info | USB storage | Status |
+| --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |
+| **Airtel Xstream AOT5222ZY** | Realtek RTL9607F | Vendor OpenWrt 22.03 | Standalone | Yes | List only | Estimated | Yes + vendor log | No | Daily use |
+| **JioRouter AX6000 (JIDU6101)** | MediaTek MT7986A | OpenWrt 25.12+ | `apk` | Expected | Expected | To be measured | Expected | Expected | Untested |
+| **OpenWrt test images (`armsr-armv8`)** | ARMv8 (emulated) | OpenWrt 24.10, 25.12 | `apk`, `ipk`, standalone | No | Yes | Yes | No | No | CI |
+| **Any other OpenWrt router** | — | OpenWrt 24.10+ | `apk`, `ipk` | Detected | Detected | Detected | Detected | Detected | Generic mode |
+
+### Column definitions
+
+- **Per-app data**: `Yes` means per-app and per-device traffic is measured in bytes. `Estimated` means hardware offload hides packets from connection tracking, so Lookout estimates usage from connection counts.
+- **Crash info**: Whether the kernel retains crash records across reboots (`pstore`/`ramoops`).
+- **Detected**: Generic mode probes the router at runtime; `lookout doctor` prints the detected state.
+
+## Model notes
+
+- **Airtel Xstream AOT5222ZY** (`airtel-aot5222zy`): Locked vendor firmware installed as a standalone bundle into `/tmp/app/lookout` using `tcpsvd`. Hardware fast path leaves conntrack byte counters stale, so per-app data is estimated. See the [Airtel AOT5222ZY guide](/docs/airtel-aot5222zy).
+- **JioRouter AX6000 (JIDU6101)** (`jiorouter-ax6000-jidu6101`): Supported upstream in OpenWrt 25.12+. Lookout measures byte coverage at runtime when hardware offload (WED) is enabled.
+
+## Add your router to the list
+
+If Lookout works on your router, generate a redacted report and attach it to a [Router report issue](https://github.com/TheRohit/lookout/issues/new?template=router-report.yml):
+
+```bash
+lookout doctor --report > report.json
+```
+
+See [Router profiles](/docs/router-profiles) for what the report contains and how profiles are added.

@@ -1,0 +1,72 @@
+---
+title: Local development
+description: Run the dashboard locally with mock data, execute test suites, and build OpenWrt packages.
+---
+
+You can develop and test the Lookout dashboard on your computer without a router using the Python mock server.
+
+## Run the mock server
+
+Start the mock server from the repository root:
+
+```bash
+python3 dev/mock.py --sync --remote
+```
+
+Open `http://127.0.0.1:8765/` and sign in with access key `devkey`.
+
+### Useful mock flags
+
+| Flag | Purpose |
+| --- | --- |
+| `PORT` (positional, default `8765`) | Listen on a custom port. |
+| `--empty` | Simulate an empty router state to verify empty states across views. |
+| `--sync` | Include sample cloud sync destinations and preview batches. |
+| `--remote` | Include Tailscale and Cloudflare Tunnel remote access states. |
+| `--vpn=...` | Simulate per-device VPN connections and routed devices. |
+| `--setup jio` | Start in first-run setup wizard mode. |
+
+Run `python3 dev/mock.py --help` for all options.
+
+## Run tests
+
+### Fast local checks
+
+Run UI, API contract, schema, and repository hygiene checks directly on your machine:
+
+```bash
+node dev/test-ui.mjs
+python3 dev/contract_test.py
+python3 dev/check-schema.py
+bash dev/check-names.sh
+```
+
+### Full OpenWrt test suite (Docker)
+
+Run the full Lua unit tests, fixture replays, and OpenWrt 24.10 / 25.12 package install tests:
+
+```bash
+dev/test.sh
+```
+
+This requires the `lookout-test:25.12.6` and `lookout-test:24.10.4` Docker images.
+
+## Build packages and bundles
+
+```bash
+# Build OpenWrt .apk and .ipk packages (Docker SDK)
+dev/build-packages.sh
+
+# Build a generic standalone tarball (requires router/geo.bin)
+./build.sh generic-tarball
+```
+
+## Run the documentation site locally
+
+```bash
+cd docs-site
+bun install
+bun run dev
+```
+
+Open `http://localhost:3000/` to preview the documentation site.
