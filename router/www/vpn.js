@@ -39,8 +39,8 @@ const JOB_ERR = {   // a job's error code, when its failed step has no sentence 
   exit_gone: 'This exit node isn’t in your Tailscale network any more. Choose another one.', exit_set: 'Tailscale didn’t accept this exit node. Check that this router may use exit nodes in your Tailscale network, then try again.',
   other_routing: 'Another tool on this router chooses the connection some devices use. An exit node here would override its choices for every device, so lookout doesn’t offer one.' };
 const VERB = { apply: 'Setting up', adopt: 'Setting up', firewall: 'Setting up', reinstall: 'Reinstalling', restart: 'Restarting', remove: 'Removing' };
-const DOWN_T = 'No internet: these devices stay offline until the VPN is back. Normal connection: they carry on without the VPN.';
-const DNS_T = 'Off: lookups go through this router, so app names, ad blocking and local names work, and your internet provider can see them. On: your VPN provider handles them, and these devices lose all three.';
+const DOWN_T = 'No internet keeps devices offline until the VPN returns. Normal connection lets them bypass it.';
+const DNS_T = 'Off keeps router DNS (app names, ad blocking, local names; internet provider can see them). On: your VPN provider handles them instead.';
 // the form by hand: an error names the field, not a line of a file (model.js VPN_ERR has the file's words)
 const HAND_ERR = { no_key: 'This connection needs a private key. Paste the one from your provider.', bad_key: 'The private key isn’t the right length. Paste the whole key again.',
   address: 'Type the connection’s address, like 10.2.0.2/32.', peer_key: 'Paste the server’s whole public key.', psk: 'The preshared key isn’t the right length. Paste the whole key again.',

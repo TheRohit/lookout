@@ -47,8 +47,8 @@
 @keyframes nvspin{to{transform:rotate(360deg)}}
 @media (prefers-reduced-motion:reduce){ #v-vpn .spin,#vpnDlg .spin{animation-duration:3s} }
 
-#v-vpn .vgrid{display:grid; grid-template-columns:minmax(0,1fr); gap:var(--s5)}
-@media (min-width:1000px){ #v-vpn .vgrid{grid-template-columns:minmax(0,1.25fr) minmax(0,1fr); gap:var(--s6, 24px)} }
+#v-vpn .vgrid{display:grid; grid-template-columns:minmax(0,1fr); gap:var(--s5); border-top:1px solid var(--hair); padding-top:var(--s4)}
+@media (min-width:1000px){ #v-vpn .vgrid{grid-template-columns:minmax(0,1.25fr) minmax(0,1fr); gap:var(--s6, 24px); align-items:start} }
 #v-vpn .vmain{display:grid; gap:var(--s4); align-content:start; min-width:0}
 #v-vpn .vhl{display:grid; gap:4px; min-width:0}
 #v-vpn .vline{margin:0; line-height:20px; color:var(--t1)}

@@ -38,7 +38,7 @@ end
 
 local ct = { seen = {}, feed = {}, byip = {}, count = 0, max = 0, using = {}, dbytes = {}, appbytes = {} }
 M.ct = ct
-local prevb, lastscan = nil, nil   -- flow key -> { out, in } at the previous scan
+local prev_out, prev_in, lastscan = nil, nil, nil   -- flow key -> out / in bytes at the previous scan
 local resume, baseline = {}, {}
 function M.resume(mac) resume[mac] = true end
 
@@ -48,33 +48,45 @@ function M.erase(keys)
   end
   for i = #ct.feed, 1, -1 do if keys[ct.feed[i][2]] then table.remove(ct.feed, i) end end
 end
+
+local TOP_FLOWS = 20
+
 local function ctscan(v6map)
-  local byip, seen, use, dls = {}, {}, {}, {}
-  local nowb, dbytes, appb, total, acct = {}, {}, {}, 0, false
-  local offsets, aggregate = {}, {}
+  local byip, byip_min, byip_mini, seen, use, dls = {}, {}, {}, {}, {}, {}
+  local now_out, now_in, dbytes, appb, total, acct = {}, {}, {}, {}, 0, false
+  local offsets, aggregate, dcache = {}, {}, {}
+  local lanip, privacy, lan_ip = L.lanip, L.privacy, cfg.lan_ip
+  local ct_seen = ct.seen
+  local had_seen = next(ct_seen) ~= nil
+  local tstamp = math.floor(now())
   local n = F:scan(function(e)
-    -- ports as the strings conntrack prints (they key tables below); bytes both directions
     local proto, src, dst = e.proto, e.src, e.dst
-    local sport, dport = e.sport and tostring(e.sport), e.dport and tostring(e.dport)
+    local sport_n, dport_n = e.sport, e.dport
     local bytes = (e.bytes_out or 0) + (e.bytes_in or 0)
-    local lanip = L.lanip
     local dev = (src:match(LAN4) or (lanip and lanip(src))) and src or v6map[src]
-    if dev and not dst:match(LAN4) and not v6map[dst] and not dst:match("^fe80") and not dst:match("^ff0") and dst ~= cfg.lan_ip and not (lanip and lanip(dst)) then
+    if dev and not dst:match(LAN4) and not v6map[dst] and not dst:match("^fe80") and not dst:match("^ff0") and dst ~= lan_ip and not (lanip and lanip(dst)) then
       local mac = LANS.mac(L, dev)
-      local private = L.privacy and mac and L.privacy[mac]
+      local private = privacy and mac and privacy[mac]
       local resuming = mac and resume[mac]
-      local key = proto .. src .. (sport or "") .. dst .. (dport or "")
+      local key = proto .. src .. (sport_n or "") .. dst .. (dport_n or "")
       seen[key] = true
-      local name = dns.name(dst) or dst
-      local app = name ~= dst and A.appof(name) or nil
+      local dc = dcache[dst]
+      if not dc then
+        local name = dns.name(dst) or dst
+        local app = name ~= dst and A.appof(name) or nil
+        local site = (not app and name ~= dst) and (name:match("([^%.]+%.[^%.]+)$") or name) or nil
+        dc = { name, app, site, { dst, app or site or dst, app } }
+        dcache[dst] = dc
+      end
+      local name, app, site = dc[1], dc[2], dc[3]
       -- byte growth since the last scan (flows new since then count from zero)
       if MEASURE and (e.bytes_out or e.bytes_in) then
         acct = true
         local bo, bi = e.bytes_out or 0, e.bytes_in or 0
-        nowb[key] = { bo, bi }
-        if prevb then
-          local p = prevb[key]
-          local du, dd = bo - (p and p[1] or 0), bi - (p and p[2] or 0)
+        now_out[key], now_in[key] = bo, bi
+        if prev_out then
+          local po, pi = prev_out[key], prev_in[key]
+          local du, dd = bo - (po or 0), bi - (pi or 0)
           if du < 0 or dd < 0 then du, dd = bo, bi end   -- a reused tuple: a new flow
           if du + dd > 0 then
             total = total + du + dd
@@ -90,36 +102,58 @@ local function ctscan(v6map)
       if private or resuming then offsets[key] = bytes; return end
       local base = baseline[key]
       if base and bytes >= base then offsets[key], bytes = base, bytes - base end
-      local t = byip[dev]; if not t then t = {}; byip[dev] = t end
-      t[#t + 1] = { name, proto, tonumber(dport) or 0, bytes, app }
+      local dp = dport_n or 0
+      -- Bounded top-20 flows per device: avoid allocating tables for rejected flows and O(N log N) sorts
+      local t = byip[dev]
+      if not t then
+        byip[dev] = { { name, proto, dp, bytes, app } }
+      elseif #t < TOP_FLOWS then
+        local idx = #t + 1
+        t[idx] = { name, proto, dp, bytes, app }
+        if idx == TOP_FLOWS then
+          local mb, mi = t[1][4], 1
+          for i = 2, TOP_FLOWS do
+            if t[i][4] < mb then mb, mi = t[i][4], i end
+          end
+          byip_min[dev], byip_mini[dev] = mb, mi
+        end
+      elseif bytes > byip_min[dev] then
+        local mi = byip_mini[dev]
+        local slot = t[mi]
+        slot[1], slot[2], slot[3], slot[4], slot[5] = name, proto, dp, bytes, app
+        local mb = slot[4]
+        for i = 1, TOP_FLOWS do
+          if t[i][4] < mb then mb, mi = t[i][4], i end
+        end
+        byip_min[dev], byip_mini[dev] = mb, mi
+      end
       -- "using now": open connections per app / site. Byte counters can't be used: the
       -- Realtek hardware fast path forwards most packets without updating conntrack.
-      if dport ~= "53" and dport ~= "123" then
+      if dp ~= 53 and dp ~= 123 then
         local u = use[dev]; if not u then u = { apps = {}, sites = {}, ips = 0, sp = {}, nb = {} }; use[dev] = u end
-        if app and not ct.seen[key] then u.nb[app] = (u.nb[app] or 0) + 1 end  -- new since the last scan
+        if app and not ct_seen[key] then u.nb[app] = (u.nb[app] or 0) + 1 end  -- new since the last scan
         local dl = dls[dev]; if not dl then dl = {}; dls[dev] = dl end    -- for the data map
-        dl[#dl + 1] = { dst, app or (name ~= dst and (name:match("([^%.]+%.[^%.]+)$") or name)) or dst, app }
+        dl[#dl + 1] = dc[4]
         if app then u.apps[app] = (u.apps[app] or 0) + 1
-        elseif name ~= dst then local site = name:match("([^%.]+%.[^%.]+)$") or name; u.sites[site] = (u.sites[site] or 0) + 1
-        else u.ips = u.ips + 1; local sp = sport; if sp then u.sp[sp] = (u.sp[sp] or 0) + 1 end end
+        elseif site then u.sites[site] = (u.sites[site] or 0) + 1
+        else u.ips = u.ips + 1; if sport_n then u.sp[sport_n] = (u.sp[sport_n] or 0) + 1 end end
       end
-      if not ct.seen[key] and next(ct.seen) ~= nil then
-        ring(ct.feed, { math.floor(now()), dev, name, proto, tonumber(dport) or 0, bytes }, 80)
-        Q.uprow("flows", math.floor(now()), mac, mac == dev and src or dev, name, proto, tonumber(dport) or 0, bytes)
+      if had_seen and not ct_seen[key] then
+        ring(ct.feed, { tstamp, dev, name, proto, dp, bytes }, 80)
+        Q.uprow("flows", tstamp, mac, mac == dev and src or dev, name, proto, dp, bytes)
       end
     end
   end)
   if not n then return end
   baseline, resume = offsets, {}
   local tnow = now()
-  if prevb then COV.flows(total, acct) end
+  if prev_out then COV.flows(total, acct) end
   ct.dt = lastscan and (tnow - lastscan) or nil
-  ct.dbytes, ct.appbytes = prevb and dbytes or {}, prevb and appb or {}
+  ct.dbytes, ct.appbytes = prev_out and dbytes or {}, prev_out and appb or {}
   ct.aggregate_appbytes = aggregate
-  if MEASURE then prevb, lastscan = nowb, tnow end
+  if MEASURE then prev_out, prev_in, lastscan = now_out, now_in, tnow end
   for _, t in pairs(byip) do
     table.sort(t, function(a, b) return a[4] > b[4] end)
-    while #t > 20 do table.remove(t) end
   end
   local function top(m, k) local l = {}; for x, c in pairs(m) do l[#l + 1] = { x, c } end
     table.sort(l, function(a, b) return a[2] > b[2] end); while #l > k do table.remove(l) end; return l end

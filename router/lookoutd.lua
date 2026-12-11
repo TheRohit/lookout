@@ -89,7 +89,7 @@ local LAN4    = cfg.lan4 or "^192%.168%."
 local ONESHOT = cfg.oneshot
 local TICK    = cfg.tick_active   -- seconds per cycle while someone has the dashboard open
 local IDLE    = cfg.tick_idle     -- seconds per cycle when nobody is looking (history, DNS and logs keep going)
-local VIEWF   = RUN .. "/viewer"  -- api.lua touches this on every dashboard poll
+local VIEWF   = RUN .. "/viewer"  -- api.lua touches this (coalesced to at most every 10 s while state is fresh)
 -- vendor modules of the profile (hooks: init, tick, reboots, crash_where, disconnect_mac)
 local VENDOR, vcall = RUNTIME.vendor, RUNTIME.vcall
 local CONFIG = require "lookout.config"
@@ -618,8 +618,7 @@ local function step()
     u.mac = u.gateway and ip2mac[u.gateway] or u.mac
     if not cfg.uplink_port then u.port = (u.mac and L.ports and L.ports[u.mac]) or u.port end
   end
-  local v6dev = {}
-  for v6, n in pairs(L.v6map) do for ip, n4 in pairs(L.ip2name) do if n4 == n then v6dev[full6(v6)] = ip end end end
+  local v6dev = LANS.v6_by_name(L.v6map, L.ip2name, full6)
 
   local nd = NP:counters() or {}
   local st = WIFI:stations() or {}

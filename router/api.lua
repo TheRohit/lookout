@@ -102,10 +102,14 @@ end
 
 local function state(req)
   -- mark that someone is watching; the collector speeds up from 10 s to 2 s cycles and
-  -- writes fresh state within about a second, so wait briefly instead of serving old data
-  sys.touch(RUN .. "/viewer")
+  -- writes fresh state within about a second, so wait briefly instead of serving old data.
+  -- Coalesce viewer touches while state is fresh (the collector's viewer window is 30 s).
+  local now_s = sys.time()
   local st = sys.stat(RUN .. "/state.json")
-  if st and sys.time() - st.mtime > 4 then
+  local stale = not st or now_s - st.mtime > 4
+  local vw = sys.stat(RUN .. "/viewer")
+  if stale or not vw or now_s - vw.mtime >= 10 then sys.touch(RUN .. "/viewer") end
+  if st and now_s - st.mtime > 4 then
     for _ = 1, 25 do sys.sleep(0.1); local n = sys.stat(RUN .. "/state.json"); if n and n.mtime ~= st.mtime then break end end
   end
   local s = readf(RUN .. "/state.json")

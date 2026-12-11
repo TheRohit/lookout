@@ -120,7 +120,7 @@ input[type=checkbox]{accent-color:var(--blue); margin:0; width:15px; height:15px
 .atile .ltr{color:var(--t1); font-weight:700} .atile .ltr.c{color:#fff; letter-spacing:-.02em}
 
 /* ---------- clients ---------- */
-#v-clients{grid-template-columns:208px 272px minmax(0,1fr); height:100%; padding:0; gap:0}
+#v-clients{grid-template-columns:208px 296px minmax(0,1fr); height:100%; padding:0; gap:0}
 .pane{background:var(--card); border-right:1px solid var(--line); height:100%; overflow:auto; min-width:0}
 .pane .ph{display:flex; align-items:center; gap:8px; min-height:44px; padding:6px 12px; border-bottom:1px solid var(--line); position:sticky; top:0; background:var(--card); z-index:2}
 .pane .ph b{font-weight:500}
@@ -433,7 +433,7 @@ dialog::backdrop{background:var(--shade)}
 [data-redesign] #v-settings .kv > div:focus-visible,[data-redesign] #v-settings .kv .k:focus-visible{outline:none}
 [data-redesign] #v-settings .hb2 > div{padding:12px 0; row-gap:8px; border-top:0; border-radius:0}   /* bars, no hairlines: a line under each bar read double */
 [data-redesign] #v-settings .hb2 .bar{height:4px}
-:root[data-redesign][data-theme="dark"] #v-settings .hb2 .bar{background:var(--inset)}
+:root[data-redesign][data-theme="dark"] #v-settings .hb2 .bar{background:rgba(255,255,255,.10)}
 [data-redesign] #v-settings .hb2 .k{font-weight:500}
 [data-redesign] #v-settings #sBrowser .kv{grid-template-columns:minmax(0,1fr)} [data-redesign] #v-settings #sBrowser .kv > div + div{border-top:1px solid var(--hair)}
 /* ad blocker: the switch sits by the title, so the big Off/Starting word goes; its line reads as the section description */
@@ -467,7 +467,7 @@ dialog::backdrop{background:var(--shade)}
   /* a row with a description stacks: label, description, then its value or control under them, as t3code does on narrow rows */
   [data-redesign] #v-settings .kv > div:is([data-tip], :has(> .k[data-tip])):not(:has(> .v > .sw), [data-k="dns"]) > .v{grid-column:1 / -1; grid-row:3; justify-content:flex-start; margin-top:8px}
   [data-redesign] #v-settings .kv > div:is([data-tip], :has(> .k[data-tip])):not(:has(> .v > .sw), [data-k="dns"]) > .k{grid-column:1 / -1}
-  [data-redesign] #v-settings .kv > div[data-tip]:not([data-k="dns"])::after{grid-column:1 / -1}
+  [data-redesign] #v-settings .kv > div[data-tip]:not(:has(> .v > .sw), [data-k="dns"])::after{grid-column:1 / -1}
   [data-redesign] #v-settings .kv .btn2.ghost{height:36px}
   [data-redesign] #v-settings .kv .v .btn2.ghost:first-child{margin-left:0}
 }
@@ -649,7 +649,7 @@ dialog::backdrop{background:var(--shade)}
         <div class="fbar"><div class="chips" id="wChips"></div></div>
         <div id="wifiBody" style="display:contents"></div>
       </div></section>
-      <section class="view nv" id="v-channels" aria-label="Wi-Fi channels"><div class="col">
+      <section class="view nv" id="v-channels" aria-label="Wi-Fi channels"><div class="col fw">
         <div class="fbar"><div class="chips" id="chChips" role="group" aria-label="Band"></div></div>
         <div class="card2" id="chSpec"></div>
         <div class="card2" id="chMine"></div>
@@ -903,16 +903,19 @@ dialog::backdrop{background:var(--shade)}
 <script src="call.js"></script>
 <script src="model.js"></script>
 <script src="app.js"></script>
-<script src="aps.js"></script>
-<script src="vpn.js"></script>
 <script src="insights.js"></script>
-<script src="world.js"></script>
-<script src="map.js"></script>
-<script src="wifi.js"></script>
-<script src="channels.js"></script>
-<script src="perf.js"></script>
-<script src="sync.js"></script>
-<script src="remote.js"></script>
 <script src="update.js"></script>
+<!-- view-only scripts: loaded on demand by app.js; stage.sh still stamps ?v=<hash> on each src -->
+<template id="lkLazy">
+  <script data-for="aps" src="aps.js"></script>
+  <script data-for="vpn" src="vpn.js"></script>
+  <script data-for="map" src="world.js"></script>
+  <script data-for="map" src="map.js"></script>
+  <script data-for="wifi radios" src="wifi.js"></script>
+  <script data-for="channels" src="channels.js"></script>
+  <script data-for="perf" src="perf.js"></script>
+  <script data-for="sync" src="sync.js"></script>
+  <script data-for="remote settings" src="remote.js"></script>
+</template>
 </body>
 </html>

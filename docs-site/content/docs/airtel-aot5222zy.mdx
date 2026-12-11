@@ -53,8 +53,10 @@ python3 dev/build-geodb.py dbip-country-lite-YYYY-MM.csv.gz ip2asn-v4.tsv.gz ip2
 
 # Copy and install over SSH
 SSH="ssh -o HostKeyAlgorithms=+ssh-rsa -o PubkeyAcceptedAlgorithms=+ssh-rsa admin@192.168.1.1"
-cat dist/lookout.tgz | $SSH 'mkdir -p /tmp/app/lookout && tar xzf - -C /tmp/app/lookout && /tmp/app/lookout/install.sh'
+cat dist/lookout.tgz | $SSH 'mkdir -p /tmp/app/lookout && { [ ! -x /tmp/app/lookout/stop.sh ] || /tmp/app/lookout/stop.sh; true; } && tar xzf - -C /tmp/app/lookout && /tmp/app/lookout/install.sh'
 ```
+
+The same command upgrades an existing install: it stops the running version first, because `install.sh` starts lookout only when it is not already running.
 
 ## Day-to-day operations
 

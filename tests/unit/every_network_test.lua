@@ -375,3 +375,14 @@ T.test("the vendor firmware: no network marked listed, no segment on offline dev
   for _, g in ipairs(s.lan.segments) do T.eq(g.listed, nil, g.id) end
   for _, o in ipairs(s.offline) do T.eq(o.segment, nil, o.mac) end
 end)
+
+T.test("lans.v6_by_name: indexes IPv4 hostnames for IPv6 join", function()
+  local got = LANS.v6_by_name(
+    { ["fd00::1"] = "phone", ["fd00::2"] = "missing" },
+    { ["192.168.1.10"] = "phone", ["192.168.1.11"] = "laptop" },
+    function(x) return "norm:" .. x end
+  )
+  T.same(got, { ["norm:fd00::1"] = "192.168.1.10" })
+  T.same(LANS.v6_by_name({}, { ["192.168.1.10"] = "phone" }), {})
+  T.same(LANS.v6_by_name({ ["fd00::1"] = "phone" }, {}), {})
+end)

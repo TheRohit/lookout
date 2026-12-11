@@ -267,16 +267,26 @@ if (luciCode) {
 }
 
 const SEL_HOLD = 15000; let selAt = 0;   // when the text selection last changed
+let lastStateSig = null, lastStateRendered = false;
+const stateSig = r => r && r.ts ? `${r.ts}|${r.router && r.router.uptime_s || 0}|${r.devices && r.devices.length || 0}|${r.events && r.events.length || 0}|${r.you && r.you.mac || ''}` : '';
 const setLive = (bad, txt) => { const l = $('live'); if (l.dataset.s === txt) return; l.dataset.s = txt; l.className = 'pill' + (bad ? ' bad' : ''); l.innerHTML = '<span class="d"></span>' + txt; };
-async function poll() {
+async function poll(force) {
   if (busy) return; busy = true;
   try {
-    D = window.LOOKOUT_MODEL.load(await call('x', 'state')); failCount = 0; apNote(D.ap); prep();
+    const raw = await call('x', 'state');
+    const sig = stateSig(raw);
+    failCount = 0;
     $('loadState').hidden = true; $('loadRetry').hidden = true; $('main').removeAttribute('data-loading');
-    // don't wipe text the user is selecting to copy; a selection left behind (15 s untouched, or the tab
-    // just came back) no longer holds the page still, or it would never update again
-    const s = getSelection();
-    if (!(s && !s.isCollapsed && $('main').contains(s.anchorNode) && Date.now() - selAt < SEL_HOLD)) render();
+    // skip model rebuild + DOM repaint when the collector snapshot has not changed since last render
+    if (force || !D || !lastStateRendered || !sig || sig !== lastStateSig) {
+      D = window.LOOKOUT_MODEL.load(raw); apNote(D.ap); prep();
+      // don't wipe text the user is selecting to copy; a selection left behind (15 s untouched, or the tab
+      // just came back) no longer holds the page still, or it would never update again
+      const s = getSelection();
+      const held = !!(s && !s.isCollapsed && $('main').contains(s.anchorNode) && Date.now() - selAt < SEL_HOLD);
+      if (!held) render();
+      lastStateSig = sig; lastStateRendered = !held;
+    }
     setLive(false, 'Live');
   } catch (f) {
     if (f.kind !== 'auth' && ++failCount > 1) setLive(true, f.code === 'collector not running' ? 'lookout stopped' : 'Reconnecting');
@@ -892,7 +902,7 @@ function usingNow(d) {
       ${likely ? `<div class="ulikely">${likely}</div>` : ''}
       ${chips ? `<div class="ugrid">${chips}</div>` : `<p class="dim small upad">${D.has('dns') ? 'Nothing active right now.' : esc(D.why('dns'))}</p>`}
       ${looked.length ? `<p class="dim small upad ulook">Looked up, no connection: ${looked.map(([n, , ts, bg]) => `<span class="inl" title="${esc(n)}: ${bg ? 'background check-in' : 'looked up'} ${ago(ts)}">${appLogo(n, 13)}${esc(n)}${bg ? ' (background)' : ''}</span>`).join(', ')}</p>` : ''}
-      <p class="dim small upad unote">Apps with open connections right now. Lookups alone (like a browser preloading a page) don't count. The router can't measure speed per app.</p>
+      <p class="dim small upad unote">Open connections only; per-app speed isn't measured.</p>
     </div>`;
 }
 function mdLine(md) {
@@ -1129,7 +1139,7 @@ function drawDetail(force) {
       ${d.private ? '' : `${tabs.length > 1 ? `<div class="tabsx" role="tablist">${tabs.map(([k, l]) => `<button role="tab" data-tab="${k}" class="${S.tab === k ? 'on' : ''}" aria-selected="${S.tab === k}">${l}</button>`).join('')}</div>` : `<div class="hhead"><b>${tabs[0][1]}</b></div>`}
       <div class="tblwrap"${tabs.length > 1 ? ' role="tabpanel"' : ''}>${tbl}</div>`}
       <div class="btns">
-        ${d.offline || up ? '' : `<button class="btn pri" data-act="capture" ${left > 0 || !canCap ? 'aria-disabled="true"' : ''}${canCap ? '' : ` data-tip="${esc(D.why('capture'))}"`}>${left > 0 ? `Capturing… ${left} s` : 'Capture 30 seconds'}</button>`}
+        ${d.offline || up ? '' : `<button class="btn" data-act="capture" ${left > 0 || !canCap ? 'aria-disabled="true"' : ''}${canCap ? '' : ` data-tip="${esc(D.why('capture'))}"`}>${left > 0 ? `Capturing… ${left} s` : 'Capture 30 seconds'}</button>`}
         ${cap && left <= 0 ? `<a class="btn" data-dl href="api/x?op=pcap&mac=${encodeURIComponent(d.mac)}" download="${d.mac.replace(/:/g, '')}.pcap">Download capture</a>` : ''}
       </div>
       ${d.me ? '' : `<p class="apmk">Is this one of your access points? <button class="linkbtn blue" data-act="apmark"${d.blocked ? ` aria-disabled="true" data-tip="${esc(AP_BLOCKED)}"` : ''}>Mark as access point</button></p>`}
@@ -1147,7 +1157,7 @@ function drawDetail(force) {
 const fitTxt = (t, max, f) => { t = String(t); if (fitTxt.w(t, f) <= max) return t; while (t.length > 1 && fitTxt.w(t + '…', f) > max) t = t.slice(0, -1); return t.trimEnd() + '…'; };
 fitTxt.w = (t, f) => { const c = fitTxt.c || (fitTxt.c = document.createElement('canvas').getContext('2d')); c.font = `${f} ${getComputedStyle(document.body).fontFamily}`; return c.measureText(t).width; };
 function drawTopo() {
-  const box = $('topoBox'), cw = Math.floor(box.clientWidth - 34); if (cw < 120 || !D) return;
+  const box = $('topoBox'), cw = Math.floor(box.clientWidth - 40); if (cw < 120 || !D) return;
   const NH = 44, G = 22, RG = 12, BUS = 26, R = 7, RW = 196;
   let NW = 168, links = '', out = '';
   const now = performance.now() / 1000; // negative delays keep the moving dots in phase across redraws
@@ -1242,7 +1252,8 @@ function drawTopo() {
       const g = all.filter(g => g.cols < g.list.length).sort((a, b) => Math.ceil(b.list.length / b.cols) - Math.ceil(a.list.length / a.cols))[0];
       if (!g) break; g.cols++;
     }
-    const span = gs => gs.reduce((s, g) => s + g.cols * unit, 0) + GAP * (gs.length - 1), total = span(all), TW = 196;
+    const span = gs => gs.reduce((s, g) => s + g.cols * unit, 0) + GAP * (gs.length - 1), total = span(all);
+    const TW = Math.min(280, Math.max(204, Math.ceil(Math.max(fitTxt.w(head[0], '500 12px'), fitTxt.w(self[0], '500 12px')) + 60)));
     let bx = Math.max(0, Math.round((cw - total - G / 2) / 2));
     // this box sits over its own groups, so the main router's devices clear it on the right
     const cx = up ? Math.round(bx + G + (span(groups) - G) / 2) : Math.round(cw / 2);
@@ -1555,7 +1566,7 @@ async function drawDays() {
       || empty(usageMac ? 'No traffic recorded for this device on this day.' : 'No device traffic recorded for this day.'));
   const noSites = shown.length && !shown.some(([, x]) => top(x.dom, 1).length);   // site lists off (or none that day): no column of dashes
   $('dTbl').classList.toggle('nosites', !!noSites); $('dTbl').classList.toggle('noapps', apOff('dns'));   // an access point sees no lookups: device and data only
-  if (noSites && !sitesOn() && !apOff('dns')) rows += empty('Top sites show here when per-device site lists are on in Settings.');
+  if (noSites && !sitesOn() && !apOff('dns')) rows += '<div class="full"><div class="nod"><span class="note">Top sites show here when per-device site lists are on in <button class="linkbtn blue" data-go="settings">Settings</button>.</span></div></div>';
   show(usageMac ? '' : plural(devs.length, 'device'), usageMac ? '' : dayPick === days[0] ? `Today updates every 30 minutes. The ${BOX()} keeps the last 30 days.` : `The ${BOX()} keeps the last 30 days.`, usageMac ? '' : sum, rows);
 }
 const sshTxt = g => !g ? 'Not checked yet' : g.ok === false
@@ -1690,7 +1701,7 @@ function drawApSettings() {
   const l = D.aps.filter(n => n.ap_id), down = l.filter(n => n.state === 'down').length;
   put('aNote', D.ap ? '' : !l.length ? '' : down ? `${down} of ${l.length} not answering` : plural(l.length, 'access point'));
   $('sAps').querySelector('h2').textContent = D.ap ? 'Main router' : 'Access points';
-  put('aRows', D.ap ? apPairRow() : sRow('Access points', '<button class="btn2 ghost" data-apgo="" id="apOpen">Open</button>', 'Add, rename and connect them, and see the devices on each, on the Access points page.', 'aps'));
+  put('aRows', D.ap ? apPairRow() : sRow('Manage access points', '<button class="btn2 ghost" data-apgo="" id="apOpen">Open</button>', 'Add, rename and connect them, and see the devices on each, on the Access points page.', 'aps'));
 }
 /* an access point's own lookout: share its devices with the main router. The main router's Access points page gives the code. */
 function apPairRow() {
@@ -1795,6 +1806,31 @@ function fkey(el) {
   return a ? `#${host.id} ${el.tagName.toLowerCase()}${a}` : null;
 }
 const keep = fn => { const k = fkey(document.activeElement); fn(); if (k && (!document.activeElement || document.activeElement === document.body)) document.querySelector(k)?.focus({ preventScroll: true }); };
+const lazyDone = new Set(), lazyPend = {}, lazyErr = new Set();
+function loadScript(src) {
+  if (lazyDone.has(src)) return Promise.resolve();
+  if (lazyPend[src]) return lazyPend[src];
+  return (lazyPend[src] = new Promise((ok, bad) => {
+    const s = document.createElement('script');
+    s.src = src;
+    s.onload = () => { lazyDone.add(src); delete lazyPend[src]; ok(); };
+    s.onerror = () => { s.remove(); delete lazyPend[src]; bad(new Error('load ' + src)); };
+    document.body.appendChild(s);
+  }));
+}
+function needScripts(view) {
+  const t = $('lkLazy'); if (!t || !t.content) return null;
+  const srcs = [];
+  t.content.querySelectorAll('script[src]').forEach(s => {
+    const vs = (s.dataset.for || '').split(/\s+/);
+    const src = s.getAttribute('src');
+    if (vs.includes(view) && src && !lazyDone.has(src)) srcs.push(src);
+  });
+  if (!srcs.length) return null;
+  let p = Promise.resolve();
+  for (const src of srcs) p = p.then(() => loadScript(src));
+  return p;
+}
 function render() {
   setOn('.rail button[data-view]', b => b.dataset.view === S.view);
   const current = document.querySelector('.rail button.on[data-view]');
@@ -1816,6 +1852,10 @@ function render() {
     b.dataset.tip = b.getAttribute('aria-label') + (off ? ' (not available here)' : ''); });
   drawBanner();
   if (S.view !== 'settings') peerReset();   // Settings left: Other lookouts takes its order again
+  const viewAt = S.view, wait = needScripts(viewAt);
+  if (wait) wait.then(() => { lazyErr.delete(viewAt); if (D) render(); }).catch(() => {
+    if (!lazyErr.has(viewAt)) { lazyErr.add(viewAt); toast('Could not load this page. Trying again.', 'bad'); }
+  });
   keep({ dash: drawDash, clients: () => { drawFilters(); drawList(); drawDetail(); }, topo: drawTopo, radios: drawRadios, flows: drawFlows, logs: () => { drawEvents(); drawDays(); }, settings: drawSettings, aps: () => window.LK_APS && window.LK_APS.draw(), vpn: () => window.LK_VPN && window.LK_VPN.draw(), ins: () => window.LK_INS && window.LK_INS.draw(), map: () => window.LK_MAP && window.LK_MAP.draw(), wifi: () => window.LK_WIFI && window.LK_WIFI.draw(), channels: () => window.LK_CHAN && window.LK_CHAN.draw(), perf: () => window.LK_PERF && window.LK_PERF.draw(), sync: () => window.LK_SYNC && window.LK_SYNC.draw(), remote: () => window.LK_REMOTE && window.LK_REMOTE.draw() }[S.view]);
 }
 /* ---------- health banner: state.health[] (regressions since setup, plan 16.8). Dismissed items stay hidden until they clear and come back. ---------- */
@@ -1923,7 +1963,7 @@ async function devicePrivacy(d, enabled) {
   try {
     await (erase ? call('x', 'erase_history', { mac }) : call('x', 'device_privacy', { mac, enabled }));
     if (erase) for (const day of Object.values(DAYC)) if (day.dev) delete day.dev[mac];
-    await poll();
+    await poll(true);
     toast(erase ? 'Device history erased' : enabled ? 'Privacy mode on' : 'Privacy mode off');
   } catch (f) { failed(f); }
   finally {
@@ -1940,6 +1980,7 @@ async function act(kind) {
   const mac = d.mac, back = k => document.querySelector(`#detail [data-act="${k}"]`)?.focus();
   if (kind === 'erase_history') return devicePrivacy(d);
   if (kind === 'apmark') { if (d.me) return; if (d.blocked) return toast(AP_BLOCKED, 'bad');
+    const w = needScripts('aps'); if (w) await w;
     return window.LK_APS && window.LK_APS.add({ mac, name: d.name || d._c.label, back: () => back(kind) }); }
   try {
     if (kind === 'rename') {

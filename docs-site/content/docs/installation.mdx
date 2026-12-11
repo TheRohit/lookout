@@ -83,9 +83,12 @@ Download `lookout-X.Y.Z-generic.tgz` from the [releases page](https://github.com
 
 ```bash
 mkdir -p /opt/lookout
+[ ! -x /opt/lookout/stop.sh ] || /opt/lookout/stop.sh   # upgrading: stop the running version first
 tar xzf lookout-0.9.10-generic.tgz -C /opt/lookout
 /opt/lookout/install.sh
 ```
+
+When you upgrade this way, stop the running version before unpacking. `install.sh` starts lookout only when it is not already running, so without the stop the old version keeps running.
 
 The standalone archive already includes the data map location table (`geo.bin`). Run `./lookout` from the install folder for CLI commands, and run `./uninstall.sh` to remove it.
 
