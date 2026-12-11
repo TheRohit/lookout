@@ -282,6 +282,30 @@ T.test("plan: a completed setup can still turn on skipped DNS query logging", fu
   T.eq(steps.dns_restart.at, "04:00")
 end)
 
+T.test("steps: moving history keeps ad blocking enabled in the new folder", function()
+  local b = install("complete")
+  local st = S.load(b)
+  S.set(st, "adblock", "adblock", "enabled", "1")
+  T.ok(S.commit(st))
+  T.writef(b .. "/data/adblock.on", "1")
+  T.writef(b .. "/data/key", "correct-horse-1")
+  local cfg = require("lookout.config").load({ base = b, quick = true })
+  local inv = inv_fixture({ dir = b .. "/data2" })
+  local d = SETUP.clean_draft(SETUP.proposal(REPORT, inv, st))
+  local opts = { state = "complete", settings = st }
+  for _, a in ipairs(SETUP.plan(d, REPORT, inv, opts).actions) do T.ok(a.id ~= "download_adblock") end
+  d.storage.data_dir = b .. "/data2"
+  local plan = SETUP.plan(d, REPORT, inv, opts)
+  T.eq(plan.valid, true)
+  local job = SETUP.job_new("0123abcd", plan, { "download_adblock" })
+  local ctx = require("lookout.setupd").step_ctx(cfg, b, b .. "/run", d, {}, REPORT)
+  ctx.inventory = inv
+  SETUP.run_job(job, ctx)
+  T.ok(SETUP.job_public(job).ok)
+  local probe = require("lookout.probes.adblock_hosts")
+  T.eq(probe.new({ cfg = { data_dir = d.storage.data_dir, run_dir = ctx.run } }):status().on, true)
+end)
+
 T.test("steps: consent decides, 04:00 is scheduled (no cron), restart only after the rest", function()
   local b = install()
   local tok = CODE.write(b .. "/data/setup-token")
