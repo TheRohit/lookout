@@ -1668,7 +1668,7 @@ document.addEventListener('click', async e => {
   const sec = e.target.closest('[data-apsec]');
   if (sec) { if (sec.dataset.apsec !== 'sPeers') return go('aps');
     go('settings'); if ($('sPeers').hidden) return go('aps');   // (Settings draws Other lookouts as it opens)
-    const c = $('sPeers'); c.scrollIntoView({ block: 'start' }); (c.querySelector('h2') || c).setAttribute('tabindex', '-1'); (c.querySelector('h2') || c).focus({ preventScroll: true }); }
+    jumpSettings('sPeers'); }
 });
 document.addEventListener('keydown', e => { if ((e.key === 'Enter' || e.key === ' ') && e.target.matches && e.target.matches('g[data-apsec], g[data-apgo], li[data-apgo]')) { e.preventDefault(); e.target.dispatchEvent(new MouseEvent('click', { bubbles: true })); } });
 // a name cut to its lines gets its whole self as a tooltip; one shown whole gets none (a screen reader would read it twice)
