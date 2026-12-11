@@ -83,6 +83,17 @@ local function cookie_for(S, given, auth)
   end
 end
 
+T.test("daily usage serves saved traffic after a device leaves the offline list", function()
+  local S = site({ empty = true })
+  T.writef(S.run .. "/state.json", '{"schema":2,"devices":[],"offline":[],"days":["2026-11-28"]}')
+  local day = '{"day":"2026-11-28","dev":{"02:00:5e:10:00:99":{"b":9000000,"q":0}}}'
+  T.writef(S.data .. "/days/2026-11-28.json", day)
+  local r = cgi(S, {}, { query = "op=day&date=2026-11-28" }, "lookout_key=" .. KEY)
+  os.execute("rm -rf " .. q(S.tmp))
+  T.eq(r.status, 200)
+  T.eq(r.body, day)
+end)
+
 local function check(ex)
   local given = ex.given or {}
   local S = site(given)
