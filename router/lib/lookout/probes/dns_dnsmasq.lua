@@ -87,13 +87,13 @@ function M.detect(ctx)
   return 0, "no_dnsmasq"
 end
 
-function M.new(ctx) M.init(ctx.cfg, log_of(ctx)); return setmetatable({ cfg = ctx.cfg, setup = ctx.probes and ctx.probes.dns_setup, off = 0 }, P) end
+function M.new(ctx) M.init(ctx.cfg, log_of(ctx)); return setmetatable({ cfg = ctx.cfg, dns_setup = ctx.probes and ctx.probes.dns_setup, off = 0 }, P) end
 
 function P:activity()
-  if not self.setup or not self.setup.instances then return nil end
-  local instances = self.setup:instances()
+  if not self.dns_setup or not self.dns_setup.instances then return nil end
+  local instances = self.dns_setup:instances()
   local i = instances[1]
-  if #instances ~= 1 or not i.logqueries or i.logfile ~= LOG then return nil end
+  if #instances ~= 1 or i.port == 0 or not i.logqueries or i.logfile ~= LOG then return nil end
   local m = sys.ubus("dnsmasq", "metrics")
   if type(m) ~= "table" or type(m.dns_queries_forwarded) ~= "number" or type(m.dns_local_answered) ~= "number" then return nil end
   return m.dns_queries_forwarded + m.dns_local_answered

@@ -814,6 +814,10 @@ T.test("dnsmasq_uci: real 25.12 config with query logging on", function()
     T.same(s, { source = "dnsmasq", running = true, port = 53, log_path = "/tmp/lookout/dns.log", logging = true,
                 covers_all_clients = true, adblock_listed = true })
     T.eq(p:log_path(), "/tmp/lookout/dns.log")
+    local dns = require("lookout.probes.dns_dnsmasq")
+    local probe = dns.new({ cfg = { run_dir = "/tmp/lookout" }, probes = { dns_setup = p } })
+    T.eq(probe:activity(), 106)
+    T.same({ probe:setup(true) }, { nil, "manual", true })
     local plan, why = p:setup(true); T.eq(plan, nil); T.eq(why, "nothing to change")
     plan = p:setup(false)
     T.same(plan.changes, { "uci delete dhcp.@dnsmasq[0].logqueries", "uci delete dhcp.@dnsmasq[0].logfacility",

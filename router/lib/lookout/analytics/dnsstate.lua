@@ -119,7 +119,7 @@ end
 function M.health(ctx)
   if not activity then return {} end
   local t, ds = ctx.t, ctx.dns_status
-  if not t or not ds or ds.logging ~= true or not D.activity then
+  if not t or not ds or ds.logging ~= true or not D or not D.activity then
     activity.last_query, activity.at, activity.total, activity.rises, activity.since = t or sys.time(), nil, nil, 0, nil
     return {}
   end

@@ -96,6 +96,22 @@ T.test("health: DNS warns only with corroborated traffic and clears when the log
   if not ok then error(err, 0) end
 end)
 
+T.test("health: the Airtel DNS watcher log still works without UCI or ubus metrics", function()
+  local sys = require "lookout.sys"
+  local dir = T.tmpdir()
+  T.writef(dir .. "/dns.log", T.readf(T.fixture("airtel/run/dns.log")))
+  sys.setup({ replay = T.fixture("airtel"), own = { RUN = dir } })
+  local ok, err = pcall(function()
+    local p = require("lookout.probes.dns_dnsmasq").new({ cfg = { run_dir = dir } })
+    T.eq(p:activity(), nil)
+    T.same(p:status(), { source = "dnsmasq", logging = true })
+    T.ok(#p:seed() > 0, "vendor DNS records are still read")
+  end)
+  sys.setup({})
+  os.execute("rm -rf " .. dir)
+  if not ok then error(err, 0) end
+end)
+
 -- every id a source can raise is in health.IDS, and every listed id is raised somewhere
 T.test("health: one list of ids", function()
   local files = { "router/lib/lookout/store.lua", "router/lib/lookout/setupd.lua", "router/lib/lookout/analytics/dnsstate.lua", "router/lib/lookout/remote/handlers.lua", "router/lib/lookout/sync/queue.lua", "router/lib/lookout/nodes.lua", "router/lib/lookout/apfeed.lua", "router/lib/lookout/vpn/handlers.lua" }
