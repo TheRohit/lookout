@@ -81,6 +81,11 @@ check "phone: the open menu makes the covered page inert" "$(js "document.getEle
 ab press Escape >/dev/null
 check "phone: Escape closes the menu and restores focus" "$(js "[document.getElementById('navMore').getAttribute('aria-expanded'), document.activeElement.id, document.getElementById('main').inert].join()")" '"false,navMore,false"'
 ab click '#navMore' >/dev/null
+ab mouse move 195 72 >/dev/null
+ab mouse down >/dev/null
+ab mouse up >/dev/null
+check "phone: outside dismissal restores focus to Sections" "$(js "[document.getElementById('navMore').getAttribute('aria-expanded'), document.activeElement.id, document.getElementById('main').inert].join()")" '"false,navMore,false"'
+ab click '#navMore' >/dev/null
 ab click '.rail button[data-view="settings"]' >/dev/null
 check "phone: selecting a section closes the menu and focuses its heading" "$(js "[document.getElementById('navMore').getAttribute('aria-expanded'), document.activeElement.id, document.getElementById('pageTitle').textContent, getComputedStyle(document.getElementById('sIdx')).display !== 'none'].join()")" '"false,pageTitle,Settings,true"'
 ab set viewport 1440 1000 >/dev/null
@@ -100,6 +105,8 @@ ab click '[data-scope="online"]' >/dev/null
 js "document.querySelector('.rail button[data-view=\"settings\"]').click()" >/dev/null
 ab fill '#settingsQuery' 'DNS' >/dev/null
 check "Settings search finds the recording section" "$(js "!document.getElementById('sRec').hasAttribute('data-search-hidden') && document.getElementById('sBrowser').hasAttribute('data-search-hidden')")" true
+ab click '#sIdx a[href="#sRec"]' >/dev/null
+check "a matching Settings shortcut keeps the search" "$(js "document.getElementById('settingsQuery').value === 'DNS' && document.activeElement.closest('#sRec') !== null")" true
 ab fill '#settingsQuery' 'no-such-setting' >/dev/null
 ab wait 2200 >/dev/null
 check "Settings preserves its no-result state through refresh" "$(js "!document.getElementById('settingsNone').hidden && document.getElementById('settingsCount').textContent === '0 sections found'")" true

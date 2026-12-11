@@ -1966,7 +1966,7 @@ function setMore(open) { const r = $('navMore').closest('.rail'), was = r.classL
   $('navMore').setAttribute('aria-label', open ? 'Close sections' : 'All sections'); $('navMore').querySelector('span').textContent = open ? 'Close sections' : 'Sections';
   $('main').inert = open; document.querySelector('.top').inert = open;
   if (open && !was) r.querySelector('button.on[data-view]:not([hidden]), button[data-view]:not([hidden])')?.focus();
-  if (!open && was && r.contains(document.activeElement)) $('navMore').focus(); }
+  if (!open && was && $('navMore').getClientRects().length) $('navMore').focus(); }
 document.addEventListener('click', e => { const r = $('navMore').closest('.rail'); if (r.classList.contains('open') && !r.contains(e.target)) { e.stopPropagation(); e.preventDefault(); setMore(false); } }, true);
 document.addEventListener('keydown', e => {
   const r = $('navMore').closest('.rail'); if (!r.classList.contains('open')) return;
