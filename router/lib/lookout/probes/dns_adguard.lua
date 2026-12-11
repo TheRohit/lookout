@@ -34,7 +34,7 @@ function M.detect(ctx)
   return 90, "adguard"
 end
 
-function M.new(ctx) return setmetatable({ cfg = ctx.cfg or {}, last = nil, clients = {} }, P) end
+function M.new(ctx) return setmetatable({ cfg = ctx.cfg or {}, last = nil, clients = {}, activity_interval_s = 120 }, P) end
 
 -- the router's own addresses: lookups from these mean AdGuard sits behind another resolver
 local function own_addr(cfg, ip)

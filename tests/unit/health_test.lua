@@ -96,6 +96,32 @@ T.test("health: DNS warns only with corroborated traffic and clears when the log
   if not ok then error(err, 0) end
 end)
 
+T.test("health: AdGuard samples activity every 120 seconds with a matching rise window", function()
+  local DNS = require "lookout.analytics.dnsstate"
+  local sys = require "lookout.sys"
+  local clock, reads = 1000, 0
+  local saved = sys.time
+  sys.time = function() return clock end
+  local probe = require("lookout.probes.dns_adguard").new({ cfg = {} })
+  probe.activity = function() reads = reads + 1; return reads end
+  local ok, err = pcall(function()
+    DNS.init({ probes = { dns = probe }, P = {} })
+    local function health(t)
+      clock = t
+      return DNS.health({ t = t, dns_status = { logging = true } })
+    end
+    T.same(health(1000), {})
+    T.same(health(1119), {}); T.eq(reads, 1)
+    T.same(health(1120), {}); T.eq(reads, 2)
+    T.same(health(1239), {}); T.eq(reads, 2)
+    T.eq(health(1240)[1].id, "dns_silent"); T.eq(reads, 3)
+    T.same(health(1481), {}, "a gap longer than twice the interval resets the streak")
+  end)
+  sys.time = saved
+  DNS.init({ probes = { dns = {} }, P = {} })
+  if not ok then error(err, 0) end
+end)
+
 T.test("health: the Airtel DNS watcher log still works without UCI or ubus metrics", function()
   local sys = require "lookout.sys"
   local dir = T.tmpdir()

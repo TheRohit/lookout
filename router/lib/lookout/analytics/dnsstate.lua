@@ -133,11 +133,12 @@ function M.health(ctx)
     activity.last_query, activity.at, activity.total, activity.rises, activity.since = t or sys.time(), nil, nil, 0, nil
     return {}
   end
-  if not activity.at or t < activity.at or t - activity.at >= SAMPLE_S then
+  local interval = D.activity_interval_s or SAMPLE_S
+  if not activity.at or t < activity.at or t - activity.at >= interval then
     local ok, total = pcall(D.activity, D)
     if not ok or type(total) ~= "number" then total = nil end
     local elapsed = activity.at and t - activity.at
-    if total and activity.total and elapsed >= SAMPLE_S and elapsed <= SAMPLE_S * 2 and total > activity.total then
+    if total and activity.total and elapsed >= interval and elapsed <= interval * 2 and total > activity.total then
       activity.rises = activity.rises + 1
     else
       activity.rises, activity.since = 0, nil
