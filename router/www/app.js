@@ -1747,8 +1747,8 @@ function loadScript(src) {
   return (lazyPend[src] = new Promise((ok, bad) => {
     const s = document.createElement('script');
     s.src = src;
-    s.onload = () => { lazyDone.add(src); lazyErr.delete(src); delete lazyPend[src]; ok(); };
-    s.onerror = () => { delete lazyPend[src]; bad(new Error('load ' + src)); };
+    s.onload = () => { lazyDone.add(src); delete lazyPend[src]; ok(); };
+    s.onerror = () => { s.remove(); delete lazyPend[src]; bad(new Error('load ' + src)); };
     document.body.appendChild(s);
   }));
 }
@@ -1785,7 +1785,7 @@ function render() {
   if (S.view !== 'settings') peerReset();   // Settings left: Other lookouts takes its order again
   const viewAt = S.view, wait = needScripts(viewAt);
   if (wait) wait.then(() => { lazyErr.delete(viewAt); if (D) render(); }).catch(() => {
-    if (!lazyErr.has(viewAt)) { lazyErr.add(viewAt); toast('Could not load this page. Retrying on refresh.', 'bad'); }
+    if (!lazyErr.has(viewAt)) { lazyErr.add(viewAt); toast('Could not load this page. Trying again.', 'bad'); }
   });
   keep({ dash: drawDash, clients: () => { drawFilters(); drawList(); drawDetail(); }, topo: drawTopo, radios: drawRadios, flows: drawFlows, logs: () => { drawEvents(); drawDays(); }, settings: drawSettings, aps: () => window.LK_APS && window.LK_APS.draw(), vpn: () => window.LK_VPN && window.LK_VPN.draw(), ins: () => window.LK_INS && window.LK_INS.draw(), map: () => window.LK_MAP && window.LK_MAP.draw(), wifi: () => window.LK_WIFI && window.LK_WIFI.draw(), channels: () => window.LK_CHAN && window.LK_CHAN.draw(), sync: () => window.LK_SYNC && window.LK_SYNC.draw(), remote: () => window.LK_REMOTE && window.LK_REMOTE.draw() }[S.view]);
 }
