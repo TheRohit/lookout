@@ -18,6 +18,12 @@ const arr = x => Array.isArray(x) ? x : [];
 const obj = x => x && typeof x === 'object' && !Array.isArray(x) ? x : {};
 const plural = (n, w, p) => `${n} ${n === 1 ? w : (p || w + 's')}`;
 const dkey = d => `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
+function downloadCSV(filename, columns, rows) {
+  const cell = v => `"${String(v ?? '').replace(/"/g, '""')}"`;
+  const csv = columns.join(',') + '\n' + rows.map(row => row.map(cell).join(',')).join('\n');
+  const a = doc.createElement('a'); a.href = URL.createObjectURL(new Blob([csv], { type: 'text/csv' }));
+  a.download = filename; a.click(); setTimeout(() => URL.revokeObjectURL(a.href), 1000);
+}
 // how long ago a unix time was: whole minutes, hours, days (rounded down)
 const ago = ts => { const s = Math.max(0, Date.now() / 1000 - ts);
   return s < 60 ? 'just now' : s < 3600 ? `${Math.floor(s / 60)} min ago` : s < 86400 ? `${Math.floor(s / 3600)} h ago` : `${Math.floor(s / 86400)} d ago`; };
@@ -153,5 +159,5 @@ function redaction() {
   };
 }
 
-(typeof window !== 'undefined' ? window : globalThis).LOOKOUT_KIT = { $, esc, arr, obj, plural, dkey, ago, SI, si, pcols, toast, copyText, ui, saveUI, setTheme, redact, redaction };
+(typeof window !== 'undefined' ? window : globalThis).LOOKOUT_KIT = { $, esc, arr, obj, plural, dkey, ago, SI, si, pcols, toast, copyText, downloadCSV, ui, saveUI, setTheme, redact, redaction };
 })();

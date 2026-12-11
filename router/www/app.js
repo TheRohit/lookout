@@ -1,7 +1,7 @@
 /* lookout UI: renders /api/x?op=state, refreshes every 2 s. The state document is read only by
    model.js (LOOKOUT_MODEL.load); everything here works on the view model it returns. */
 (() => {
-const { $, esc, plural, dkey, ago, toast, copyText, saveUI: saveKit, setTheme: kitTheme } = window.LOOKOUT_KIT;   // kit.js
+const { $, esc, plural, dkey, ago, toast, copyText, downloadCSV, saveUI: saveKit, setTheme: kitTheme } = window.LOOKOUT_KIT;   // kit.js
 const { call, say } = window.LOOKOUT_CALL;   // call.js
 const ICON = {
   pc:'<rect x="3" y="4" width="18" height="12" rx="1.5"/><path d="M8 20h8M12 16v4"/>',
@@ -1378,14 +1378,23 @@ function drawRadioRoam() {
 function drawRadios() { drawRadioBands(); drawRadioCov(); drawRadioAps(); drawRadioRoam(); drawRadioDevs(); }
 let seenFlows = null;
 function drawFlows() {
-  if (!D.has('flows')) { $('log').innerHTML = `<tr><td colspan="6" class="dim">${esc(D.why('flows'))}</td></tr>`; return; }
-  const f = D.feed.slice().reverse(), ip2 = {}, now = new Set(), fb = D.has('flow_bytes'); D.devices.forEach(d => { if (d.ip) ip2[d.ip] = d; else ip2[d.mac] = d; });
+  if (!D) return;
+  const supported = D.has('flows'), table = $('log').closest('table');
+  $('flowFilters').hidden = !supported;
+  if (!supported) { put('log', `<tr><td colspan="6" class="dim">${esc(D.why('flows'))}</td></tr>`); return; }
+  const feed = D.feed.slice().reverse(), ip2 = new Map(D.devices.map(d => [d.ip || d.mac, d])), fb = D.has('flow_bytes');
+  const select = $('flowProto'), protocol = select.value, query = $('flowQ').value;
+  const protocols = [...new Set([...feed.map(r => r[3].toLowerCase()), protocol].filter(Boolean))].sort();
+  if (put(select, '<option value="">All protocols</option>' + protocols.map(p => `<option value="${esc(p)}">${esc(p.toUpperCase())}</option>`).join(''))) select.value = protocol;
+  const f = PM.filterFlows(feed, query, protocol, source => ip2.get(source)?._c.label);
   $('flowData').dataset.tip = fb ? '' : D.why('flow_bytes'); if (fb) $('flowData').removeAttribute('tabindex'); else $('flowData').tabIndex = 0;
-  $('log').innerHTML = f.map(r => { const d = ip2[r[1]], k = r.join('|'); now.add(k);
+  put('log', f.map(r => { const d = ip2.get(r[1]), k = r.join('|');
     return `<tr class="${seenFlows && !seenFlows.has(k) ? 'new' : ''}"><td class="dim nowrap">${clock(r[0])}</td><td class="nowrap">${d ? `<button class="linkbtn" data-dev="${esc(d.mac)}"><span class="inl">${devIcon(d, 14)}${esc(d._c.label)}</span></button>` : esc(r[1])}</td><td class="brk">${esc(r[2])}</td><td><span class="tag">${esc(r[3]).toUpperCase()}</span></td><td class="r muted">${esc(r[4])}</td><td class="r nowrap">${fb && num(r[5]) ? bytes(r[5]) : '<span class="dim">—</span>'}</td></tr>`; }).join('')
-    || '<tr><td colspan="6" class="dim">New connections show up here as devices open them.</td></tr>';
-  $('log').closest('table').classList.toggle('nodata', !(fb && f.some(r => num(r[5]))));
-  seenFlows = now;
+    || (query.trim() || protocol
+      ? '<tr><td colspan="6"><div class="flowempty"><b role="status">No matching connections</b><span>Try a different search or protocol.</span><button type="button" class="btn" id="flowClear">Clear filters</button></div></td></tr>'
+      : '<tr><td colspan="6" class="dim">New connections show up here as devices open them.</td></tr>'));
+  table.classList.toggle('nodata', !(fb && feed.some(r => num(r[5]))));
+  seenFlows = new Set(feed.map(r => r.join('|')));
 }
 /* ---------- Logs: Events (newest 200, MACs in the text shown as device names) as a filtered list ---------- */
 const LG = { f: 'all', q: '', pane: 'day', key: '' };
@@ -1436,12 +1445,19 @@ function drawEvents() {
   const key = LG.f + '|' + LG.q; if (key !== LG.key) { LG.key = key; $('eList').scrollTop = 0; }   // a new filter starts at the top; a refresh keeps your place
 }
 const evText = e => `${new Date(e.ts * 1000).toLocaleString()}  ${whoName(e)}  ${names(e.text)}`;
-function evDownload() { const ev = evShown(), c = v => `"${String(v).replace(/"/g, '""')}"`;
-  const csv = 'time,device,mac,kind,text\n' + ev.map(e => [new Date(e.ts * 1000).toISOString(), whoName(e), e.who, e.kind, names(e.text)].map(c).join(',')).join('\n');
-  const a = document.createElement('a'); a.href = URL.createObjectURL(new Blob([csv], { type: 'text/csv' })); a.download = `lookout-events-${dkey(new Date())}.csv`; a.click(); setTimeout(() => URL.revokeObjectURL(a.href), 1000); }
+function evDownload() {
+  downloadCSV(`lookout-events-${dkey(new Date())}.csv`, ['time', 'device', 'mac', 'kind', 'text'],
+    evShown().map(e => [new Date(e.ts * 1000).toISOString(), whoName(e), e.who, e.kind, names(e.text)]));
+}
 /* ---------- Logs: daily usage (the day files on the router) ---------- */
 const DAYC = {};
 let dayPick = null, dayBusy = false;
+const dayReady = () => dayPick && DAYC[dayPick] && !DAYC[dayPick]._err;
+function dayDownload() {
+  if (!dayReady()) return;
+  downloadCSV(`lookout-usage-${dayPick}.csv`, ['date', 'download_bytes', 'upload_bytes', 'dns_lookups'],
+    [PM.dayTotals(dayPick, DAYC[dayPick], !apOff('dns'))]);
+}
 const dayName = d => { const t = new Date(), y = new Date(t - 864e5);
   return d === dkey(t) ? 'Today' : d === dkey(y) ? 'Yesterday' : new Date(d + 'T00:00').toLocaleDateString(undefined, { weekday: 'short', day: 'numeric', month: 'short' }); };
 const ARW = { dn: '<svg viewBox="0 0 24 24" aria-hidden="true" style="stroke:var(--cat-1)"><path d="M12 4v15M5.5 13l6.5 6.5 6.5-6.5"/></svg>', up: '<svg viewBox="0 0 24 24" aria-hidden="true" style="stroke:var(--cat-2)"><path d="M12 20V5M5.5 11 12 4.5l6.5 6.5"/></svg>' };
@@ -1450,6 +1466,7 @@ async function drawDays() {
   const days = D.days.slice().reverse();
   if (!dayPick || !days.includes(dayPick)) dayPick = days[0] || null;
   const i = days.indexOf(dayPick); $('dPrev').disabled = i < 0 || i >= days.length - 1; $('dNext').disabled = i <= 0;
+  $('dMore').disabled = !dayReady();
   put('dPickT', esc(dayPick ? dayName(dayPick) : 'No days yet'));
   const show = (note, tip, sum, rows) => { const n = $('dNote'); put(n, esc(note)); if (tip) { n.dataset.tip = tip; n.tabIndex = 0; } else { delete n.dataset.tip; n.removeAttribute('tabindex'); } put('dSum', sum); $('dSum').hidden = !sum; put('dTbl', rows); };
   const empty = t => `<div class="full"><div class="nod"><span class="note">${esc(t)}</span></div></div>`;
@@ -1462,6 +1479,7 @@ async function drawDays() {
     dayBusy = false; if (S.view !== 'logs') return; if (want !== dayPick) return drawDays(); j = DAYC[want]; if (!j) return;
   }
   if (j._err) return show('', '', '', empty(j._err));
+  $('dMore').disabled = false;
   const devs = Object.entries(j.dev || {}).filter(([, x]) => x && (x.b > 0 || x.q > 0)).sort((a, b) => (b[1].b || 0) - (a[1].b || 0));
   const top = (o, n) => Object.entries(o && !Array.isArray(o) ? o : {}).filter(([k]) => k !== '(other)').sort((a, b) => b[1] - a[1]).slice(0, n);
   const sum = `<div class="xstat"><div class="k">${ARW.dn}Downloaded</div><div class="xbig">${bytes(j.rx || 0)}</div></div>
@@ -1916,6 +1934,9 @@ document.addEventListener('change', e => {
   drawFilters(); drawList();
 });
 $('q').addEventListener('input', e => { S.q = e.target.value.trim(); drawList(); });
+$('flowQ').addEventListener('input', drawFlows);
+$('flowProto').addEventListener('change', drawFlows);
+$('log').addEventListener('click', e => { if (e.target.id === 'flowClear') { $('flowQ').value = $('flowProto').value = ''; drawFlows(); $('flowQ').focus(); } });
 $('eQ').addEventListener('input', e => { LG.q = e.target.value; drawEvents(); });
 $('eQ').addEventListener('keydown', e => { if (e.key === 'Escape' && LG.q) { e.target.value = LG.q = ''; drawEvents(); } });
 ['dTbl', 'eList'].forEach(id => $(id).addEventListener('scroll', () => $('main').dispatchEvent(new Event('scroll')), { passive: true }));   // the lists scroll inside their cards: close the tooltip and menu as the page scroll does
@@ -1974,6 +1995,7 @@ const apKit = { go, back, leave: apLeave, toList: () => { S.ap = null; record(fa
 const vpnKit = { go, refresh: () => poll(), failed, gl, bytes, isRandom, clampTitles, nowS, view: () => S.view, SHIELD: VPN_SHIELD };
 window.LK = { ask, appTile, svgI, devIcon, D: () => D, ap: apKit, vpn: vpnKit, box: () => D ? BOX() : 'router', Box: () => D ? Box() : 'Router', boxed, isp: () => D && D.isp, homeCC: () => D && D.wan && D.wan.home_cc, logsFilter: null, chanBand: null,
   menus: { nodes: nodeMenu, day: () => D.days.slice().reverse().map(d => ({ t: dayName(d), on: d === dayPick, go: () => setDay(d) })),
+    daymore: () => [{ t: 'Download usage totals (CSV)', go: dayDownload }],
     evmore: () => [{ t: LG.f === 'all' && !LG.q.trim() ? 'Download events (CSV)' : `Download these ${evShown().length} (CSV)`, go: evDownload },
       { t: 'Copy as text', go: () => copyText(evShown().map(evText).join('\n'), `${plural(evShown().length, 'event')} copied`) }],
     hrange: () => Object.keys(HR).map(k => ({ t: HR[k][2], on: S.range === k, go: () => { S.range = k; S.hi = null; saveUI(); drawChartHead(); drawChart(); } })) } };
