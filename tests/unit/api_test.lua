@@ -34,6 +34,48 @@ T.test("api: old nd_key cookie still works and is swapped for lookout_key", func
   T.match(out, "Set%-Cookie: lookout_key=k3y; Path=/; Max%-Age=31536000; HttpOnly; SameSite=Strict\r\n")
 end)
 
+T.test("api: state coalesces viewer writes only while both state and viewer are fresh", function()
+  local env = { QUERY_STRING = "op=state", HTTP_COOKIE = "lookout_key=k3y" }
+  local tmp = T.tmpdir()
+  local sys = require "lookout.sys"
+  local restore = { time = sys.time, stat = sys.stat, touch = sys.touch, sleep = sys.sleep }
+  local run = tmp .. "/run"
+  os.execute("mkdir -p " .. tmp .. "/data " .. run)
+  T.writef(tmp .. "/lookout.conf", "config lookout 'main'\n\toption run_dir '" .. run .. "'\n")
+  T.writef(tmp .. "/data/key", "k3y\n")
+  T.writef(run .. "/state.json", '{"v":1}')
+  local now, state_at, viewer_at, writes, sleeps = 100, 100, nil, 0, 0
+  sys.time = function() return now end
+  sys.stat = function(p)
+    if p == run .. "/viewer" then return viewer_at and { mtime = viewer_at } end
+    if p == run .. "/state.json" then return state_at and { mtime = state_at } end
+    return restore.stat(p)
+  end
+  sys.touch = function(p)
+    if p ~= run .. "/viewer" then return restore.touch(p) end
+    writes, viewer_at = writes + 1, now
+    return true
+  end
+  sys.sleep = function() sleeps, state_at = sleeps + 1, now end
+  local ok, err = pcall(function()
+    local serve = assert(loadfile(T.ROOT .. "/router/api.lua"))("module", { base = tmp })
+    local req = require("lookout.edge").request(function(k) return env[k] end)
+    T.eq(serve(req).status, "200 OK"); T.eq(writes, 1)
+    now, state_at = 102, 102
+    T.eq(serve(req).status, "200 OK"); T.eq(writes, 1)
+    now, state_at = 110, 110
+    T.eq(serve(req).status, "200 OK"); T.eq(writes, 2)
+    now = 116
+    T.eq(serve(req).status, "200 OK"); T.eq(writes, 3); T.eq(sleeps, 1)
+    state_at = nil
+    os.remove(run .. "/state.json")
+    T.eq(serve(req).status, "503 Service Unavailable"); T.eq(writes, 4)
+  end)
+  for k, v in pairs(restore) do sys[k] = v end
+  os.execute("rm -rf " .. tmp)
+  if not ok then error(err, 0) end
+end)
+
 T.test("api: wrong or missing key is refused", function()
   T.match(api({ QUERY_STRING = "op=state", HTTP_COOKIE = "lookout_key=nope" }), "^Status: 401")
   T.match(api({ QUERY_STRING = "op=state" }), "^Status: 401")

@@ -103,9 +103,12 @@ end
 local function state(req)
   -- mark that someone is watching; the collector speeds up from 10 s to 2 s cycles and
   -- writes fresh state within about a second, so wait briefly instead of serving old data
-  sys.touch(RUN .. "/viewer")
   local st = sys.stat(RUN .. "/state.json")
-  if st and sys.time() - st.mtime > 4 then
+  local now = sys.time()
+  local fresh = st and now >= st.mtime and now - st.mtime <= 4
+  local viewer = fresh and sys.stat(RUN .. "/viewer")
+  if not viewer or now < viewer.mtime or now - viewer.mtime >= 10 then sys.touch(RUN .. "/viewer") end
+  if st and now - st.mtime > 4 then
     for _ = 1, 25 do sys.sleep(0.1); local n = sys.stat(RUN .. "/state.json"); if n and n.mtime ~= st.mtime then break end end
   end
   local s = readf(RUN .. "/state.json")
