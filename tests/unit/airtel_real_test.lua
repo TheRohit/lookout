@@ -107,6 +107,7 @@ local READONLY = {
   "^ip_%-6_neigh_show_dev_br0$", "^ubus_call_system_board$", "^ubus_list$", "^ubus_call_network%.interface_dump$",
   "^ubus_call_network%.device_status$", "^ubus_call_dhcp_ipv6leases$", "^uci_%-q_show_[a-z]+$", "^nft_list_tables$",
   "^df_%-k_BASE$", "^df_%-k_tmp$", "^ccctest_%-f_RUN_guard%.ccc$", "^ubus_call_iwinfo_devices$",
+  "^ubus_call_iwinfo_info_device_wlan[01]$", "^ubus_call_iwinfo_info_device_wlan0%-vap2$",
 }
 T.test("airtel-real: a loop run starts only read-only commands, never a survey or scan", function()
   local n = native("loop")
