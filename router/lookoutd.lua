@@ -187,6 +187,7 @@ local HOLD4 = 600   -- seconds a device keeps its IPv4 address as its key after 
 local lastdoc = now()
 L.names   = loadjson(DATA .. "/names.json", {})     -- mac -> custom name
 L.blocked = loadjson(DATA .. "/blocked.json", {})   -- mac -> true
+L.privacy = loadjson(DATA .. "/privacy.json", {})   -- mac -> true
 local P = H.load(DATA)                              -- data/hist.json
 L.P = P
 
@@ -376,6 +377,7 @@ local function guard(t)
   if ev == "lost" then
     -- the precious files are in memory: give the RAM copy of the data dir what reload() reads
     writef(DATA .. "/names.json", json.stringify(L.names)); writef(DATA .. "/blocked.json", json.stringify(L.blocked))
+    writef(DATA .. "/privacy.json", json.stringify(L.privacy))
     if L.vpn then writef(DATA .. "/vpn.json", json.stringify({ v = 1, devices = L.vpn.devs })) end
     pcall(PE.save)   -- and the other lookouts the owner confirmed
     E.event("router", "storage", "History storage (" .. tostring(ST.state.path) .. ") is missing. New history is kept in memory until it is back.")
@@ -399,9 +401,10 @@ local function flow_bytes(t)
   for ip, b in pairs(ct.dbytes or {}) do L.flowrate[ip] = { down = b.down * 8 / ct.dt, up = b.up * 8 / ct.dt } end
   local day = Days.DAY
   day.ab = day.ab or {}
+  for app, n in pairs(ct.aggregate_appbytes or {}) do day.ab[app] = (day.ab[app] or 0) + n end
   for ip, apps in pairs(ct.appbytes or {}) do
     local mac = LANS.mac(L, ip)
-    local dd = mac and Days.daydev(mac)
+    local dd = mac and not L.privacy[mac] and Days.daydev(mac)
     for app, n in pairs(apps) do
       day.ab[app] = (day.ab[app] or 0) + n
       if dd then dd.ab = dd.ab or {}; dd.ab[app] = (dd.ab[app] or 0) + n end
@@ -700,7 +703,8 @@ local function step()
   H.tick(t, drx, dtx, dwl, ct.count)
 
   -- conntrack + DNS
-  DNS.read()
+  local private_dns = next(L.privacy) ~= nil
+  if not private_dns then DNS.read() end
   if t - lastct >= (live_ and 10 or 30) then
     lastct = t
     -- phones, Macs and TVs use several rotating IPv6 addresses that aren't in /etc/hosts;
@@ -736,12 +740,13 @@ local function step()
       end
     end
     L.v6nb = nb
+    if private_dns then DNS.read() end
     -- an access point's connection table holds only its own connections: not scanned, not mapped
     if not AP then US.scan(v6dev) end
     if COV.after_scan(t) then apply_coverage() end
     if not AP then flow_bytes(t) end
     I.screen(t); if not AP then G.step(t) end
-  end
+  elseif private_dns then DNS.read() end
   pcall(GP.probe, t)   -- every tick; paces itself (one server per 5 s, only while the map is open)
   if tickn % 300 == 0 then DNS.decay() end
   if tickn % 3 == 1 and not AP then AB.tick(t) end
@@ -910,7 +915,7 @@ if not sys.replay then
   local okR, r = pcall(function() return require("lookout.remote.handlers").new({ cfg = cfg, base = BASE, data = DATA, run = RUN, scriptenv = SCRIPTENV }) end)
   if okR then REMOTE = r else warn("remote: ", r) end
   local okH, H, errs = pcall(require("lookout.commands").handlers,
-    { cfg = cfg, base = BASE, data = DATA, run = RUN, scriptenv = SCRIPTENV, probe = function(dom) return PR[dom] end,
+    { cfg = cfg, base = BASE, data = DATA, run = RUN, scriptenv = SCRIPTENV, probe = function(dom) return PR[dom] end, collector = L,
       refresh = run_doctor, report = function() return L.report or {} end, probes = function() return L.probes or {} end },
     { ["lookout.remote.handlers"] = REMOTE and REMOTE.handlers or {} })
   if okH then HANDLERS = H; for _, e in ipairs(errs) do warn("commands: ", e) end else HANDLERS = {}; warn("commands: ", H) end

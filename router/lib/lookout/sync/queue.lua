@@ -51,6 +51,7 @@ local now, readf, writef = sys.now, sys.readf, sys.writef
 local M = { OUTBOX_CAP = 16e6, SPILL_ROWS = 2000, SAMPLE_ROWS = 5, MAXBACKOFF = 3600 }
 local CFG, RUN, CTX, OBS, SETTINGS
 local PUSH = {}        -- runtime push sinks, config order
+local last_start
 local RING, RING_BYTES, SEQ = {}, 0, 0
 local STATS, SAMPLE, STARTED, LASTW = {}, {}, 0, 0
 local trim, lowered   -- defined with the ring below; init() and reload() need them
@@ -64,10 +65,12 @@ local UPN, UPB = 0, 0
 local function vbytes(r) local n = 0; for i = 1, r.n do local v = r[i]; n = n + (v == nil and 4 or #tostring(v)) + 3 end; return n + 2 end
 
 local function mod(typ) if typ == "libsql" then return require "lookout.sync.sink_libsql" elseif typ == "webhook" then return require "lookout.sync.sink_webhook" end end
+local privacy
 
 function M.init(L)
   local cfg = L.cfg
   CFG = cfg
+  privacy = L.privacy
   RUN = cfg.run_dir
   OBS = not cfg.oneshot or cfg.synctest
   for k in pairs(PUSH) do PUSH[k] = nil end
@@ -75,6 +78,7 @@ function M.init(L)
   for k in pairs(UP) do UP[k] = {} end; UPN, UPB = 0, 0
   SEQ = math.floor(now() * 1000)   -- monotonic across restarts (webhook seq)
   STARTED, LASTW = now(), 0
+  last_start = nil
   SETTINGS = { queue_mb = 4, queue_persist = false }
   if OBS then
     local okS, st = pcall(SINKS.settings, cfg); if okS then SETTINGS = st end
@@ -135,6 +139,7 @@ end
 function M.uprow(tbl, ...)
   if not OBS then return end
   local r = { n = select("#", ...), ... }
+  if privacy and tbl ~= "router" and privacy[r[tbl == "devices" and 1 or 2]] then return end
   local nb = vbytes(r)
   observe(tbl, 1, nb)
   if tbl == "events" and r[2] == "router" then observe("events_router", 1, nb) end
@@ -233,6 +238,107 @@ function M.days(list)
   push({ kind = "days", ms = now() * 1000, days = list, nrows = #list, bytes = nb })
 end
 
+function M.erase(mac, keys, day)
+  if last_start and now() - last_start < 2 then return nil, "Cloud sync is sending. Try again in a moment." end
+  local dirs = { [RUN .. "/q"] = true }
+  for _, root in ipairs({ RUN, CFG.data_dir .. "/outbox" }) do
+    for _, name in ipairs(sys.ls(root)) do
+      if name:match("^q%-[%w_]+$") then dirs[root .. "/" .. name] = true end
+    end
+  end
+  for _, f in ipairs(sys.ls(RUN)) do
+    if f == "send.lock" or f:match("^send%-[%w_]+%.lock$") then
+      local pid = tonumber(readf(RUN .. "/" .. f) or "")
+      if pid and pid > 0 and sys.kill(pid, 0) then return nil, "Cloud sync is sending. Try again in a moment." end
+    end
+  end
+  local function matches(tbl, who, ip)
+    return who == mac or ((tbl == "dns" or tbl == "flows") and keys[ip] and (not who or who == ip))
+  end
+  local function rows(tbl, list)
+    local bytes, n = 0, 0
+    if tbl ~= "router" then
+      for i = #list, 1, -1 do
+        local r = list[i]
+        if matches(tbl, r[tbl == "devices" and 1 or 2], r[3]) then
+          bytes, n = bytes + (r.n and vbytes(r) or 0), n + 1; table.remove(list, i)
+        end
+      end
+    end
+    return bytes, n
+  end
+  for tbl, list in pairs(UP) do local bytes, n = rows(tbl, list); UPB, UPN = UPB - bytes, UPN - n end
+  for tbl, list in pairs(SAMPLE) do rows(tbl, list) end
+  for _, b in ipairs(RING) do
+    if b.kind == "days" then
+      for _, d in ipairs(b.days) do
+        local rec = json.parse(d.j)
+        if day(rec) then
+          local j = json.stringify(rec); local delta = #d.j - #j; d.j = j
+          b.bytes, RING_BYTES = b.bytes - delta, RING_BYTES - delta
+        end
+      end
+    else
+      for tbl, list in pairs(b.tables) do
+        local bytes, n = rows(tbl, list)
+        b.bytes, b.nrows, RING_BYTES = b.bytes - bytes, b.nrows - n, RING_BYTES - bytes
+      end
+      b.always = b.nrows > 0 and b.always
+    end
+  end
+  local libsql = require "lookout.sync.libsql"
+  local webhook = mod("webhook")
+  local function scrub(p)
+    local v = sys.loadjson(p, nil)
+    if not v then return false end
+    local changed = false
+    if v.requests then
+      for i = #v.requests, 1, -1 do
+        local r = v.requests[i]
+        if r.type == "execute" then
+          local stmt, cut = libsql.erase_stmt(r.stmt, matches, day)
+          if not stmt then table.remove(v.requests, i) else r.stmt = stmt end
+          changed = changed or cut
+        end
+      end
+      if not changed then return true end
+      if #v.requests == 1 then return sys.remove(p) end
+      return writef(p, json.stringify(v))
+    elseif v.tables then
+      local b = { kind = "rows", order = {}, tables = {} }
+      for tbl, t in pairs(v.tables) do
+        if tbl == "days" then
+          b.kind, b.days = "days", {}
+          for _, r in ipairs(t.rows) do
+            changed = day(r[3]) or changed
+            b.days[#b.days + 1] = { day = r[1], j = json.stringify(r[3]), ts = r[4] }
+          end
+        else
+          local _, n = rows(tbl, t.rows); changed = changed or n > 0
+          for _, r in ipairs(t.rows) do r.n = #t.cols end
+          b.order[#b.order + 1], b.tables[tbl] = tbl, t.rows
+        end
+      end
+      if not changed then return true end
+      local body = webhook.body(b, v.level, v.router_id, v.seq, v.sent_at)
+      if not body then return sys.remove(p) end
+      return writef(p, body)
+    end
+    return false
+  end
+  local ok = true
+  for dir in pairs(dirs) do
+    for _, root in ipairs({ dir, dir .. "/bad" }) do
+      for _, f in ipairs(sys.ls(root)) do
+        if f:match("^%d+d?%.json$") then ok = scrub(root .. "/" .. f) and ok end
+      end
+    end
+  end
+  M.write_status(now(), true)
+  if not ok then return nil, "Could not erase all queued history." end
+  return true
+end
+
 ------------------------------------------------------------------ senders
 local function backoff(n)
   local b = math.min(M.MAXBACKOFF, 60 * 2 ^ math.max(0, (n or 1) - 1))
@@ -253,6 +359,7 @@ local function read_status(o, t)
 end
 
 local function start(o, t)
+  last_start = now()
   sys.exec(o:command())
   o.last_send = t
 end

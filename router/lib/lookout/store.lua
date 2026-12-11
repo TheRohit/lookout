@@ -177,7 +177,7 @@ function M.snapshot(t, force)
   if not force and t - (S.snap_at or t) < M.every(every) then S.snap_at = S.snap_at or t; return false end
   S.snap_at = t
   local f = snapfile()
-  sys.exec("mkdir -p " .. S.snapshot_dir .. " && tar -czf " .. f .. ".tmp -C " .. S.ram_dir .. " . && mv " .. f .. ".tmp " .. f)
+  if sys.exec("mkdir -p " .. S.snapshot_dir .. " && tar -czf " .. f .. ".tmp -C " .. S.ram_dir .. " . && mv " .. f .. ".tmp " .. f) ~= 0 then return false end
   local st = sys.stat(f)
   if st and st.size then sys.count_write(f, st.size) end
   return true

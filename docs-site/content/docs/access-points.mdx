@@ -1,0 +1,76 @@
+---
+title: Access points
+description: Monitor every access point on your network, track client roaming, and pair OpenWrt access points.
+---
+
+The **Access points** page brings your main router and every secondary access point into one view. See connected devices, weak-signal counts, radio channels, and warnings when two boxes overlap on the same channel.
+
+![Access points overview](/screens/access-points.png)
+
+## Per-access-point view
+
+Select any access point to open its dedicated page:
+
+- Connected devices sorted weakest signal first
+- Radio channels, widths, and transmit power
+- Today's client moves (roaming) to and from that access point
+- Live join and leave activity
+- Connection status between Lookout and the access point
+
+![Individual access point detail page](/screens/access-point.png)
+
+## Add an access point
+
+Adding an access point takes three steps from **Access points → Add access point**.
+
+<Steps>
+<Step>
+
+### Choose the access point
+
+Select a discovered device on your network or enter its LAN address.
+
+</Step>
+<Step>
+
+### Pick how Lookout connects
+
+On stock OpenWrt access points, choose what Lookout should collect:
+
+- Read the access point's connected device list
+- Follow client joins and leaves as they happen
+- Run Lookout as a lightweight feeder on the access point itself
+
+![Add access point step 2](/screens/access-points-add.png)
+
+</Step>
+<Step>
+
+### Pair a feeder (optional)
+
+When pairing an OpenWrt access point as a feeder, Lookout gives you a pairing command to run over SSH on the access point:
+
+```bash
+lookout feeder <code>
+```
+
+The access point runs in `feeder` role with no separate dashboard and streams its device state to your main router.
+
+</Step>
+</Steps>
+
+<Callout type="warn" title="Do not run feeder on your main router">
+  `lookout feeder <code>` switches a box to feeder-only mode and disables its local dashboard. Lookout refuses to run it on a box already configured as a router or with access points of its own unless you pass `--force`.
+</Callout>
+
+## Manage a paired feeder
+
+Run these commands over SSH on the access point:
+
+```bash
+# Check pairing status and last poll
+lookout feeder
+
+# Stop sharing and remove the feeder role
+lookout feeder off
+```

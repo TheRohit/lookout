@@ -1,0 +1,23 @@
+{
+  "pages": [
+    "index",
+    "quickstart",
+    "installation",
+    "---Using Lookout---",
+    "dashboard",
+    "access-points",
+    "per-device-vpn",
+    "remote-access",
+    "cloud-sync",
+    "long-term-history",
+    "---Hardware & Profiles---",
+    "supported-hardware",
+    "router-profiles",
+    "airtel-aot5222zy",
+    "---Reference---",
+    "cli",
+    "architecture",
+    "privacy-and-security",
+    "development"
+  ]
+}

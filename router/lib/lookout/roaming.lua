@@ -175,7 +175,13 @@ function M.init(P, o)
   P.roam = next(R.dev) and R or nil
   st.acc, st.pre, st.pend, st.lim = {}, {}, {}, {}
   event = o.event
+  st.private = o.private
   name = o.name or function(id) return tostring(id) end
+end
+function M.erase(mac)
+  if not R then return end
+  R.dev[mac], st.acc[mac], st.pre[mac], st.pend[mac], st.lim[mac] = nil, nil, nil, nil, nil
+  if not next(R.dev) and not next(R.nodes) then PT.roam = nil end
 end
 function M.reset() M.init({}, { event = event, name = name }) end
 
@@ -269,6 +275,7 @@ local function trim_all()
 end
 function M.move(mac, ts, from, to, o, t)
   if not R or not str(mac) or not str(from) or not str(to) or from == to then return end
+  if st.private and st.private[mac] then return end
   o = o or {}
   t = math.floor(num(t) or sys.time()); ts = math.floor(num(ts) or t)
   today(t)
@@ -365,6 +372,7 @@ end
 function M.sample(mac, node, sig, t)
   sig = dbm(sig)
   if not R or not str(mac) or not str(node) or not sig then return end
+  if st.private and st.private[mac] then return end
   t = num(t) or sys.time()
   local b = t - t % M.STEP
   local a = st.acc[mac]
