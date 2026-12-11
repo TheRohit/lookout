@@ -432,8 +432,7 @@ function M.build(L, x)
                shared = (u.port ~= nil and u.counted == "port" and u.port ~= cfg.bridge and not pm.dsa and not (pm.wifi and pm.wifi[u.port])) or nil }
   end
 
-  -- health items (health.lua: storage, setup, remote access, cloud sync)
-  local health = require("lookout.health").items({ data_free = sd.free })
+  local health = require("lookout.health").items({ data_free = sd.free, t = math.floor(t), dns_status = ds })
   local doc = {
     schema = M.SCHEMA, ts = floor(t), interval_s = x.interval_s,
     caps = L.caps,

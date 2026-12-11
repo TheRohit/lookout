@@ -62,9 +62,43 @@ T.test("health: storage_full under 5 MB free where history is kept", function()
   T.same(ST.health(), {}, "no figure: no item")
 end)
 
+T.test("health: DNS warns only with corroborated traffic and clears when the log resumes", function()
+  local DNS = require "lookout.analytics.dnsstate"
+  local sys = require "lookout.sys"
+  local clock, total, events = 1000, 100, {}
+  local saved = sys.time
+  sys.time = function() return clock end
+  local probe = { poll = function() return events end, activity = function() return total end }
+  local ok, err = pcall(function()
+    DNS.init({ probes = { dns = probe }, P = { today = {} } })
+    local function health(t, count, on)
+      clock, total = t, count
+      return HEALTH.items({ t = t, dns_status = { logging = on ~= false } })
+    end
+    T.same(health(1000, 100), {})
+    T.same(health(1060, 100), {}, "quiet network")
+    T.same(health(1090, 120), {})
+    T.same(health(1119, 140), {}, "before two minutes")
+    local h = health(1120, 140)
+    T.eq(h[1].id, "dns_silent"); T.eq(h[1].since, 1120)
+    T.eq(health(1121, 140)[1].since, 1120, "episode timestamp does not move")
+    events = { { kind = "query", qtype = "AAAA", name = "example.test", client = "192.0.2.5" } }
+    DNS.read()
+    T.same(health(1122, 141), {}, "fresh AAAA log counts even when it isn't in the A totals")
+    T.same(health(1150, 170, false), {}, "logging disabled")
+    T.same(health(1180, nil), {}, "no independent counter")
+    T.same(health(1210, 10), {}, "counter restarted")
+    T.same(health(1240, 10), {}, "still quiet")
+    T.same(health(1270, 11), {}, "one late query is not sustained activity")
+  end)
+  sys.time = saved
+  DNS.init({ probes = { dns = {} }, P = {} })
+  if not ok then error(err, 0) end
+end)
+
 -- every id a source can raise is in health.IDS, and every listed id is raised somewhere
 T.test("health: one list of ids", function()
-  local files = { "router/lib/lookout/store.lua", "router/lib/lookout/setupd.lua", "router/lib/lookout/remote/handlers.lua", "router/lib/lookout/sync/queue.lua", "router/lib/lookout/nodes.lua", "router/lib/lookout/apfeed.lua", "router/lib/lookout/vpn/handlers.lua" }
+  local files = { "router/lib/lookout/store.lua", "router/lib/lookout/setupd.lua", "router/lib/lookout/analytics/dnsstate.lua", "router/lib/lookout/remote/handlers.lua", "router/lib/lookout/sync/queue.lua", "router/lib/lookout/nodes.lua", "router/lib/lookout/apfeed.lua", "router/lib/lookout/vpn/handlers.lua" }
   local found = {}
   for _, f in ipairs(files) do
     local src = T.readf(T.ROOT .. "/" .. f)

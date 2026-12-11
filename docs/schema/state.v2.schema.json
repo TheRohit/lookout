@@ -728,7 +728,8 @@
         "type": "object",
         "properties": {
           "id": {
-            "type": "string"
+            "type": "string",
+            "description": "Finding identifier; dns_silent means the resolver is processing queries without new query-log records."
           },
           "level": {
             "type": "string",

@@ -72,6 +72,11 @@ end
 function P:poll() return fetch(self, self.last and M.PAGES or 1) end
 function P:seed() return fetch(self, 1) end
 
+function P:activity()
+  local stats = A.get(self.cfg, "/control/stats")
+  return stats and tonumber(stats.num_dns_queries) or nil
+end
+
 function P:status()
   local st, why = A.status(self.cfg)
   if not st then return { logging = false, source = "adguard", note = why == "auth" and "adguard_auth" or "adguard_unreachable" } end

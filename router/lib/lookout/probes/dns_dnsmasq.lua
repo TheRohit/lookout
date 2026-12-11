@@ -40,7 +40,12 @@ function M.each_line(fn)
   return off
 end
 
-function M.logging() return sys.open(LOG, "r") ~= nil end
+function M.logging()
+  local f = sys.open(LOG, "r")
+  if not f then return false end
+  f:close()
+  return true
+end
 
 -- both dnsmasq line formats: plain log-queries, and log-queries=extra ("<serial> <client>/<port> ...")
 function M.parse_line(line)
@@ -82,7 +87,17 @@ function M.detect(ctx)
   return 0, "no_dnsmasq"
 end
 
-function M.new(ctx) M.init(ctx.cfg, log_of(ctx)); return setmetatable({ cfg = ctx.cfg, off = 0 }, P) end
+function M.new(ctx) M.init(ctx.cfg, log_of(ctx)); return setmetatable({ cfg = ctx.cfg, setup = ctx.probes and ctx.probes.dns_setup, off = 0 }, P) end
+
+function P:activity()
+  if not self.setup or not self.setup.instances then return nil end
+  local instances = self.setup:instances()
+  local i = instances[1]
+  if #instances ~= 1 or not i.logqueries or i.logfile ~= LOG then return nil end
+  local m = sys.ubus("dnsmasq", "metrics")
+  if type(m) ~= "table" or type(m.dns_queries_forwarded) ~= "number" or type(m.dns_local_answered) ~= "number" then return nil end
+  return m.dns_queries_forwarded + m.dns_local_answered
+end
 
 local function events(text, out, now)
   for line in text:gmatch("[^\n]+") do

@@ -25,6 +25,7 @@ plus synthetic history, DNS stats, events and flows.
                      ts-routes cf-public cf-anyway cf-unreachable cf-connect missing lowmem offline static vendor
     --sites          per-device site lists on (off by default, the public default)
     --health         a regression in health[] (the dashboard banner)
+    --dns-silent     resolver traffic continues, but the query log has gone quiet
     --sync           Settings → Cloud sync with three destinations (a failing webhook, Prometheus);
                      default: airtel has the Turso moved from turso.env, generic none (dev/mock_sync.py)
     --state=FILE     op=state serves FILE, a real collector's document (plan 12.1), for example
@@ -151,6 +152,7 @@ WWW = os.path.join(HERE, '..', 'router', 'www')
 KEY = 'devkey'
 FX = json.load(open(os.path.join(HERE, 'fixture.json')))
 SWITCHES = ['ap-slow', 'ubus', 'no-wifi', 'wired-only', 'no-dns', 'no-flows', 'no-flow-bytes', 'no-adblock', 'adguard', 'adguard-mine', 'adguard-extra', 'adguard-lowmem', 'no-adguard', 'no-block', 'no-capture', 'no-geo', 'remote', 'sites', 'health', 'sync', 'empty', 'queue', 'ap', 'read-only-channels', 'unread-busy', 'no-discovery', 'same-id', 'vlans', 'roams', 'feeder', 'live', 'ap-sibling', 'ap-quiet', 'ap-nearby', 'no-hostapd', 'you-on-ap', 'bridge', 'ap-chain', 'ap-http', 'update', 'vpn']
+SWITCHES.append('dns-silent')
 OPT = {'device': 'airtel'}
 def configure(argv):
     """Set the switches (a list like ['--device', 'generic', '--no-dns']); returns the port, if one was given."""
@@ -1155,6 +1157,9 @@ def state():
     s['wifi_health'] = {'retry_hist': {'5': [0, 0, 0, 1, 1, 2, 6], '2.4': [0, 0, 0, 0, 0, 0, 1]} if s['radios'] else {}}
     s['health'] = [{'id': 'offload_hides', 'level': 'warn', 'since': int(T0 - 600), 'text': 'Hardware offload is hiding traffic from the counters. Per-app data is estimated.',
                     'fix': 'Settings → Health', 'action': None}] if OPT.get('health') else []
+    if OPT.get('dns-silent') and logging and not empty and not OPT.get('ap'):
+        s['health'].append({'id': 'dns_silent', 'level': 'warn', 'since': int(T0 - 120),
+                            'text': 'DNS lookups are happening, but lookout is not receiving new query logs.', 'action': 'setup:features'})
     if REMOTE[0]: s['health'] += REMOTE[0].health()
     s['features'] = dict(FEATURES)   # the Settings switches as in effect (op=features changes them)
     ap_mode(s)

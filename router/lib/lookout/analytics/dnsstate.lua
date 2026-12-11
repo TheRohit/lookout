@@ -18,8 +18,12 @@ local Days = require "lookout.analytics.days"
 local full6, now = U.full6, sys.now
 
 local M = {}
-local L, P, D
-function M.init(L_) L, P = L_, L_.P; D = L.probes.dns end
+local L, P, D, activity
+local SAMPLE_S, SILENT_S = 30, 120
+function M.init(L_)
+  L, P = L_, L_.P; D = L.probes.dns
+  activity = { last_query = sys.time(), rises = 0 }
+end
 
 local dns = { off = 0, byip = {}, apps = {}, ip2dom = {}, old = {}, ndom = 0, lastq = {}, nlq = 0, recent = {}, recentfg = {}, cn = nil, cnip = false,
               -- apps that keep connections open in the background; they never count as time in apps
@@ -58,6 +62,7 @@ local function dnsread()
   for _, e in ipairs(evs) do
     local kind = e.kind
     if kind == "query" then
+      activity.last_query, activity.rises, activity.since = sys.time(), 0, nil
       dns.cn = nil
       local dom, ip = e.name, e.client
       -- a device that asks over IPv6 counts under its own key (its IPv4 address, or its MAC when
@@ -109,6 +114,30 @@ local function dnsread()
   -- two generations, so a long stream whose address was learned an hour ago keeps its name
   if dns.ndom > 8000 then dns.old = dns.ip2dom; dns.ip2dom = {}; dns.ndom = 0 end
   if dns.nlq > 4000 then dns.lastq = {}; dns.nlq = 0 end
+end
+
+function M.health(ctx)
+  if not activity then return {} end
+  local t, ds = ctx.t, ctx.dns_status
+  if not t or not ds or ds.logging ~= true or not D.activity then
+    activity.last_query, activity.at, activity.total, activity.rises, activity.since = t or sys.time(), nil, nil, 0, nil
+    return {}
+  end
+  if not activity.at or t < activity.at or t - activity.at >= SAMPLE_S then
+    local ok, total = pcall(D.activity, D)
+    if not ok or type(total) ~= "number" then total = nil end
+    local elapsed = activity.at and t - activity.at
+    if total and activity.total and elapsed >= SAMPLE_S and elapsed <= SAMPLE_S * 2 and total > activity.total then
+      activity.rises = activity.rises + 1
+    else
+      activity.rises, activity.since = 0, nil
+    end
+    activity.at, activity.total = t, total
+  end
+  if activity.rises < 2 or t - activity.last_query < SILENT_S then return {} end
+  activity.since = activity.since or t
+  return { { id = "dns_silent", level = "warn", since = activity.since,
+    text = "DNS lookups are happening, but lookout is not receiving new query logs.", action = "setup:features" } }
 end
 
 -- on start, read the existing log only to learn which IP belongs to which name; counting it

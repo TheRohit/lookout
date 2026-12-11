@@ -794,6 +794,10 @@ while `caps.flow_bytes.ok`; otherwise per-app figures stay the estimated shares 
   and `write_budget`; phase 7 adds the rest and `action`. Access points that share their devices:
   `ap_feed` (one item for all of them: `auth`, `unsupported` or `https_only` after it had shared its devices; one never set up is `setup` in `nodes[]` only), `warn`,
   by name. VPN: `vpn_down`, `vpn_missing`, `vpn_rules` (see "VPN").
+  `dns_silent` is a warning after two minutes without a fresh query record and two consecutive
+  increases in independent resolver counters. It clears on the next query record, or when those
+  counters stop increasing. It is not raised for logging turned off, an idle resolver, or a source
+  without usable counters (including dnsmasq configurations with more than one instance).
 - `vendor`: `{ <cap>: table }`. Airtel: `ssh_guard { ok, listening, iface, type, port, firmware, checked }`.
 
 ## Schema 1 compatibility (`op=state&v=1`)
