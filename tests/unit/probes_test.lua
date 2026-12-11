@@ -145,3 +145,41 @@ T.test("dns_dnsmasq.parse_line: every kind", function()
   T.eq(k("dnsmasq[1]: query[A] broken").kind, "other")
   T.eq(k("dnsmasq[1]: started, version 2.90").kind, "other")
 end)
+
+T.test("sys.ubus: uses native libubus-lua when present, reconnects once, falls back when absent", function()
+  local saved_ubus, saved_sh = package.loaded["ubus"], sys.sh
+  local connects, closes, calls, sh_calls = 0, 0, 0, 0
+  local fail_first = false
+  package.loaded["ubus"] = {
+    connect = function()
+      connects = connects + 1
+      return {
+        call = function(_, obj, method, args)
+          calls = calls + 1
+          if fail_first and calls == 2 then return nil end
+          return { obj = obj, method = method, ok = true, n = args and args.n }
+        end,
+        close = function() closes = closes + 1 end
+      }
+    end
+  }
+  sys.sh = function() sh_calls = sh_calls + 1; return '{"shell":true}' end
+  sys.setup({})
+  local r1 = sys.ubus("network.interface", "dump")
+  T.same(r1, { obj = "network.interface", method = "dump", ok = true })
+  T.eq(connects, 1); T.eq(sh_calls, 0, "no shell-out when native ubus works")
+  -- reconnect once on failure
+  fail_first = true
+  local r2 = sys.ubus("hostapd.phy0-ap0", "get_clients", { n = 3 })
+  T.same(r2, { obj = "hostapd.phy0-ap0", method = "get_clients", ok = true, n = 3 })
+  T.eq(connects, 2); T.eq(closes, 1); T.eq(sh_calls, 0)
+  -- fallback to shell when ubus module is unavailable
+  package.loaded["ubus"] = false
+  sys.setup({})
+  local r3 = sys.ubus("network.interface", "dump")
+  T.same(r3, { shell = true })
+  T.eq(sh_calls, 1)
+  package.loaded["ubus"] = saved_ubus
+  sys.sh = saved_sh
+  sys.setup({})
+end)
