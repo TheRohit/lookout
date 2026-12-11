@@ -10,15 +10,18 @@ const { rewrite: rewriteDocs } = rewritePath(
 export default function proxy(request: NextRequest) {
   const { pathname } = request.nextUrl;
   // files like `/docs/page.md` are served by the rewrites of the Next.js config
-  const result =
-    isMarkdownPreferred(request) && !/\.(md|txt)$/.test(pathname) && rewriteDocs(pathname);
+  const markdownPath = !/\.(md|txt)$/.test(pathname) && rewriteDocs(pathname);
 
-  if (result) {
-    return NextResponse.rewrite(new URL(result, request.nextUrl), {
+  if (markdownPath && isMarkdownPreferred(request)) {
+    return NextResponse.rewrite(new URL(markdownPath, request.nextUrl), {
       // this URL has two representations, selected by `Accept`
       headers: { Vary: 'Accept' },
     });
   }
 
-  return NextResponse.next();
+  const response = NextResponse.next();
+  if (markdownPath) {
+    response.headers.append('Vary', 'Accept');
+  }
+  return response;
 }
