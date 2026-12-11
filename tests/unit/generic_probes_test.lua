@@ -1053,3 +1053,16 @@ T.test("net_ubus: caches firewall/dhcp UCI metadata with mtime invalidation", fu
   T.eq(dump_calls, 4); T.eq(uci_calls, 6)
   sys.ubus, sys.uci_show, sys.stat, sys.time = saved_ubus, saved_uci, saved_stat, saved_time
 end)
+
+T.test("wifi_hostapd.parse_clients: sign-extends unsigned 32-bit signal from 64-bit libubus-lua", function()
+  local c = WH.parse_clients({ clients = {
+    ["02:00:5e:20:00:51"] = { signal = 4294967241 },   -- -55 as uint32
+    ["02:00:5e:20:00:52"] = { signal = -62 },
+    ["02:00:5e:20:00:53"] = { signal = 0 },
+    ["02:00:5e:20:00:54"] = { signal = 42 },
+  } })
+  T.eq(c["02:00:5e:20:00:51"].signal, -55, "uint32 -55 decoded to signed dBm")
+  T.eq(c["02:00:5e:20:00:52"].signal, -62, "signed -62 preserved")
+  T.eq(c["02:00:5e:20:00:53"].signal, nil, "0 dBm rejected so iw fills it")
+  T.eq(c["02:00:5e:20:00:54"].signal, nil, "positive dBm rejected so iw fills it")
+end)
