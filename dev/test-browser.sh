@@ -69,6 +69,24 @@ trap 'stop; ab close >/dev/null 2>&1' EXIT
 
 echo "test-browser: every network (--vlans)"
 start --vlans
+check "every section has a direct navigation button" "$(js "[...document.querySelectorAll('.view')].every(v => document.querySelector('.rail button[data-view=\"' + v.id.slice(2) + '\"]'))")" true
+for dest in wifi channels sync remote; do
+  js "document.querySelector('.rail button[data-view=\"$dest\"]').click()" >/dev/null
+  check "$dest: its own navigation selection and visible page heading" "$(js "[document.querySelector('.rail [aria-current=\"page\"]').dataset.view, document.getElementById('pageTitle').textContent === document.querySelector('.rail [aria-current=\"page\"]').getAttribute('aria-label')].join()")" "\"$dest,true\""
+done
+ab set viewport 390 844 >/dev/null
+ab click '#navMore' >/dev/null
+check "phone: the section menu exposes every available destination" "$(js "[...document.querySelectorAll('.rail button[data-view]:not([hidden])')].every(b => b.getClientRects().length > 0)")" true
+check "phone: the open menu makes the covered page inert" "$(js "document.getElementById('main').inert && document.querySelector('.top').inert")" true
+ab press Escape >/dev/null
+check "phone: Escape closes the menu and restores focus" "$(js "[document.getElementById('navMore').getAttribute('aria-expanded'), document.activeElement.id, document.getElementById('main').inert].join()")" '"false,navMore,false"'
+ab click '#navMore' >/dev/null
+ab click '.rail button[data-view="settings"]' >/dev/null
+check "phone: selecting a section closes the menu and focuses its heading" "$(js "[document.getElementById('navMore').getAttribute('aria-expanded'), document.activeElement.id, document.getElementById('pageTitle').textContent, getComputedStyle(document.getElementById('sIdx')).display !== 'none'].join()")" '"false,pageTitle,Settings,true"'
+ab set viewport 1440 1000 >/dev/null
+js "document.querySelector('.rail button[data-view=\"clients\"]').click()" >/dev/null
+js "document.querySelector('li[data-dev]').click()" >/dev/null
+check "device management actions appear beside the device name" "$(js "!!document.querySelector('.dhead [data-act=\"rename\"]') && !!document.querySelector('.dhead [data-act=\"block\"], .dhead [data-act=\"unblock\"]')")" true
 check "the Network filter: names and subnets" "$(js "JSON.stringify([...document.querySelectorAll('#fNet label')].map(l => l.querySelector('i').textContent))")" \
   '"[\"Main192.168.1.0/24\",\"IoT192.168.20.0/24\",\"Guest192.168.30.0/24\",\"cameras192.168.40.0/24\",\"work192.168.50.0/24\"]"'
 check "the Network filter shows" "$(js "document.getElementById('fNet').parentNode.hidden")" false

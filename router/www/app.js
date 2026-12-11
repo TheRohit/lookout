@@ -1057,6 +1057,15 @@ function drawDetail(force) {
         ${bare ? '' : `<span>Download<b>${rate(d.down_bps)}</b></span><span>Upload<b>${rate(d.up_bps)}</b></span>`}
         ${stats}
       </div>
+      <div class="deviceactions">
+        <div class="btns">
+        <button class="btn" data-act="rename">Rename</button>
+        ${canBlock || d.blocked ? `<button class="btn ${d.blocked ? '' : 'dng'}" data-act="${d.blocked ? 'unblock' : 'block'}">${d.blocked ? 'Unblock' : 'Block internet'}</button>`
+          : apOff('block') ? ''
+          : `<button class="btn" aria-disabled="true" data-tip="${esc(D.why('block'))}">Block internet</button>`}
+        </div>
+        ${vpnCtl(d)}
+      </div>
     </div>
     <div class="card path" role="group" aria-label="Path to the internet">
       ${hop(devIcon(d), esc(d._c.label), esc(d.ip || d.ip6.find(a => !/^fe80:/i.test(a)) || '—'), `<span class="mono">${esc(d.mac)}</span>${isRandom(d.mac) ? ' (private)' : ''}`)}
@@ -1078,15 +1087,9 @@ function drawDetail(force) {
     <div class="card">
       ${tabs.length > 1 ? `<div class="tabsx" role="tablist">${tabs.map(([k, l]) => `<button role="tab" data-tab="${k}" class="${S.tab === k ? 'on' : ''}" aria-selected="${S.tab === k}">${l}</button>`).join('')}</div>` : `<div class="hhead"><b>${tabs[0][1]}</b></div>`}
       <div class="tblwrap"${tabs.length > 1 ? ' role="tabpanel"' : ''}>${tbl}</div>
-      ${vpnCtl(d)}
       <div class="btns">
         ${d.offline || up ? '' : `<button class="btn pri" data-act="capture" ${left > 0 || !canCap ? 'aria-disabled="true"' : ''}${canCap ? '' : ` data-tip="${esc(D.why('capture'))}"`}>${left > 0 ? `Capturing… ${left} s` : 'Capture 30 seconds'}</button>`}
         ${cap && left <= 0 ? `<a class="btn" data-dl href="api/x?op=pcap&mac=${encodeURIComponent(d.mac)}" download="${d.mac.replace(/:/g, '')}.pcap">Download capture</a>` : ''}
-        <button class="btn" data-act="rename">Rename</button>
-        <span class="grow"></span>
-        ${canBlock || d.blocked ? `<button class="btn ${d.blocked ? '' : 'dng'}" data-act="${d.blocked ? 'unblock' : 'block'}">${d.blocked ? 'Unblock' : 'Block internet'}</button>`
-          : apOff('block') ? ''
-          : `<button class="btn" aria-disabled="true" data-tip="${esc(D.why('block'))}">Block internet</button>`}
       </div>
       ${d.me ? '' : `<p class="apmk">Is this one of your access points? <button class="linkbtn blue" data-act="apmark"${d.blocked ? ` aria-disabled="true" data-tip="${esc(AP_BLOCKED)}"` : ''}>Mark as access point</button></p>`}
     </div>`;
@@ -1680,7 +1683,7 @@ function drawSettings() {
   const hr = healthRows(r);
   put('sBars', [hr.cpu, hr.mem, ...hr.store, ...(apOff('flows') ? [] : [hr.conn])].map(({ sk: k, v, p, tip }, i) => { const val = esc(v) + (i || v === '—' ? '' : ' busy' + (num(r.load1) ? ', load ' + r.load1.toFixed(2) : ''));
     return `<div${tip ? ` tabindex="0" data-k="r${i}" data-tip="${tip}"` : ''}><span class="k">${k}</span><span class="v">${val}</span><span class="bar" role="img" aria-label="${k} ${p == null ? 'unknown' : Math.round(p) + '%'}"><b style="width:${p == null ? 0 : Math.max(1, p)}%" class="${p >= 90 ? 'r' : p >= 75 ? 'y' : ''}"></b></span></div>`; }).join(''));
-  const sitesTip = 'Keeps the list of sites each device looked up (Devices → Talks to, Logs → Top sites). Anyone with the dashboard key can read them. Off keeps only app totals.';
+  const sitesTip = 'Keeps the list of sites each device looked up (Devices → Talks to). Anyone with the dashboard key can read them. Off keeps only app totals.';
   put('sData', (apOff('dns') ? '' : sRow('DNS logging', sSt(log ? 'ok' : 'off', log ? 'On' : 'Off'), log ? 'The router notes which apps and sites devices look up. App stats come from this.' : esc(D.why('dns')), 'dns')
     + `<div><span class="k" tabindex="0" data-k="sites" data-tip="${sitesTip}">Per-device site lists</span><span class="v"><span class="${log ? 'swst' : ''}${son && log ? '' : ' dimv'}">${!log ? 'Needs DNS logging' : son ? 'On' : 'Off'}</span><label class="sw"><input type="checkbox" id="sitesOn" role="switch" aria-label="Per-device site lists"${son ? ' checked' : ''}${log ? '' : ' disabled'}><i aria-hidden="true"></i></label></span></div>`)
     + sRow('Cloud sync', sSt(!s.on ? 'off' : bad ? 'slow' : 'ok', syncTxt(s)) + '<button class="btn2 ghost" data-go="sync" aria-label="Manage cloud sync">Manage</button>', !s.on ? `Nothing leaves the ${BOX()} until you add a destination.` : bad ? 'A destination is failing. lookout retries on its own. Open Manage to see why.' : (n => `Sending to ${n === 1 ? 'one destination' : n + ' destinations'}.`)((s.sinks || []).filter(x => x.on || x.enabled).length || 1), 'sync')
@@ -1719,9 +1722,12 @@ function fkey(el) {
 }
 const keep = fn => { const k = fkey(document.activeElement); fn(); if (k && (!document.activeElement || document.activeElement === document.body)) document.querySelector(k)?.focus({ preventScroll: true }); };
 function render() {
-  setOn('.rail button[data-view]', b => b.dataset.view === ({ wifi: 'radios', channels: 'radios', sync: 'settings', remote: 'settings' }[S.view] || S.view));
-  { const inMore = ['map', 'topo', 'aps', 'vpn', 'flows', 'logs', 'settings', 'sync', 'remote'].includes(S.view), on = inMore && document.querySelector('.rail button.on[data-view] span');
-    $('navMore').classList.toggle('on', inMore); $('navMore').querySelector('span').textContent = on ? on.textContent : 'More'; }   // New design, phone: More names the page you're on
+  setOn('.rail button[data-view]', b => b.dataset.view === S.view);
+  const current = document.querySelector('.rail button.on[data-view]');
+  $('navMore').classList.toggle('on', !!current && !current.hasAttribute('data-primary'));
+  $('pageTitle').textContent = current ? current.getAttribute('aria-label') : 'Home';
+  $('pageHint').textContent = current ? current.dataset.description : '';
+  document.title = `${$('pageTitle').textContent} · lookout`;
   document.querySelectorAll('.rail button[data-view]').forEach(b => { b.removeAttribute('aria-pressed'); if (b.classList.contains('on')) b.setAttribute('aria-current', 'page'); else b.removeAttribute('aria-current'); });
   document.querySelectorAll('.view').forEach(v => v.classList.toggle('on', v.id === 'v-' + S.view));
   if (!D) return;
@@ -1801,6 +1807,7 @@ const go = (view, mac) => {
   if (push) remember();
   S.view = view; S.ap = ap; S.fopen = false; S.md = !!mac; if (mac) S.sel = mac; render(); $('main').scrollTop = 0; $('detail').scrollTop = 0;
   record(push, from);
+  if (push && !mac) $('pageTitle').focus({ preventScroll: true });
   if (view === 'clients' && mac) document.querySelector('#clist li.sel')?.scrollIntoView({ block: 'nearest' });
 };
 // in-page back buttons: step back when the page before this one is where they lead, else go there
@@ -1892,11 +1899,21 @@ document.addEventListener('click', e => {
   const ra = t.closest('[data-roamall]'); if (ra) { S.roamAll = S.roamAll === ra.dataset.roamall ? null : ra.dataset.roamall; drawDetail(); return; }
   const d = t.closest('[data-dev]'); if (d) { if (S.view === 'clients') pick(d.dataset.dev); else go('clients', d.dataset.dev); }
 });
-/* New design, phone: the More sheet. A tap outside closes it and does nothing else; Escape closes it too */
+/* Phone: one flat list of sections, with keyboard focus kept inside while it covers the page. */
 function setMore(open) { const r = $('navMore').closest('.rail'), was = r.classList.contains('open'); r.classList.toggle('open', open); $('navMore').setAttribute('aria-expanded', open);
-  if (open && !was) r.querySelector('button[data-view="map"]').focus(); }
+  $('navMore').setAttribute('aria-label', open ? 'Close sections' : 'All sections'); $('navMore').querySelector('span').textContent = open ? 'Close sections' : 'Sections';
+  $('main').inert = open; document.querySelector('.top').inert = open;
+  if (open && !was) r.querySelector('button.on[data-view]:not([hidden]), button[data-view]:not([hidden])')?.focus();
+  if (!open && was && r.contains(document.activeElement)) $('navMore').focus(); }
 document.addEventListener('click', e => { const r = $('navMore').closest('.rail'); if (r.classList.contains('open') && !r.contains(e.target)) { e.stopPropagation(); e.preventDefault(); setMore(false); } }, true);
-document.addEventListener('keydown', e => { if (e.key === 'Escape' && $('navMore').closest('.rail').classList.contains('open')) { setMore(false); $('navMore').focus(); } });
+document.addEventListener('keydown', e => {
+  const r = $('navMore').closest('.rail'); if (!r.classList.contains('open')) return;
+  if (e.key === 'Escape') { e.preventDefault(); setMore(false); }
+  if (e.key === 'Tab') { const bs = [...r.querySelectorAll('button')].filter(b => b.getClientRects().length), first = bs[0], last = bs[bs.length - 1];
+    if (e.shiftKey && document.activeElement === first) { e.preventDefault(); last.focus(); }
+    else if (!e.shiftKey && document.activeElement === last) { e.preventDefault(); first.focus(); } }
+});
+matchMedia('(max-width:600px)').addEventListener('change', () => setMore(false));
 document.addEventListener('keydown', e => {
   const t = e.target; if (t.matches && t.matches('g[data-upf]') && (e.key === 'Enter' || e.key === ' ')) { e.preventDefault(); return t.dispatchEvent(new MouseEvent('click', { bubbles: true })); }
   if (!t.matches || !t.matches('li[data-dev], g[data-dev]')) return;
@@ -1925,7 +1942,7 @@ $('theme').addEventListener('click', () => setTheme(root.dataset.theme === 'dark
 // Settings section index (New design): jump to a section without touching the URL hash, and mark the one in view
 function sIdx() { if (S.view !== 'settings') return;
   // a section counts as reached once its top is within its scroll margin (where a jump puts it, title above the card) and 16px
-  const m = $('main'), top = m.getBoundingClientRect().top + 16, ls = [...$('sIdx').children];
+  const m = $('main'), top = m.getBoundingClientRect().top + 16, ls = [...$('sIdx').children].filter(a => !a.hidden);
   let on = ls[0]; for (const a of ls) { const c = $(a.hash.slice(1)); if (c && !c.hidden && c.getBoundingClientRect().top <= top + (parseFloat(getComputedStyle(c).scrollMarginTop) || 0)) on = a; }
   // the last short sections can't reach the top: at the bottom, the one just jumped to (its title has the focus), else the last
   if (m.scrollTop + m.clientHeight >= m.scrollHeight - 2) { const f = document.activeElement, h = f && f.matches('#v-settings h2[tabindex="-1"]') ? f : null;

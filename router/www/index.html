@@ -377,16 +377,6 @@ dialog::backdrop{background:var(--shade)}
 
 /* ---------- New design: the shared layer is design.css; page-specific New design rules follow ---------- */
 
-/* phone: five tabs (Home, Insights, Radios, Devices, More); More opens the other five above the bar */
-@media (max-width:600px){
-  [data-redesign] .rail button span{font-size:11px; letter-spacing:0}
-  [data-redesign] .rail .more{display:flex}
-  [data-redesign] .rail button:is([data-view=map],[data-view=topo],[data-view=aps],[data-view=vpn],[data-view=flows],[data-view=logs],[data-view=settings]){display:none}
-  [data-redesign] .rail.open{flex-wrap:wrap; position:relative; z-index:30; border-radius:14px 14px 0 0; box-shadow:0 0 0 100vmax var(--shade)}
-  [data-redesign] .rail.open > button{flex:1 1 20%}   /* the five tabs keep their own row under the sheet */
-  [data-redesign] .rail.open button:is([data-view=map],[data-view=topo],[data-view=aps],[data-view=vpn],[data-view=flows],[data-view=logs],[data-view=settings]){display:flex; order:-1; flex:1 1 20%; height:60px}
-  [data-redesign] .rail.open::after{content:""; order:-1; flex:1 1 100%; height:1px; margin:4px 0; background:var(--line)}
-}
 /* Devices on the newer pages' parts: filters and list are cards on the page, rows are rounded, selection is a quiet fill */
 @media (min-width:601px){
   [data-redesign] #v-clients{padding:16px 24px 24px; gap:16px}
@@ -509,23 +499,31 @@ dialog::backdrop{background:var(--shade)}
   </header>
 
   <div class="body">
-    <nav class="rail" aria-label="Sections">
-      <button data-view="dash" data-tip="Dashboard" aria-label="Dashboard"><svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="M12 12 16 8M7.5 15a5 5 0 0 1 8.5-5"/></svg><span aria-hidden="true">Home</span></button>
-      <button data-view="ins" data-tip="Insights" aria-label="Insights"><svg viewBox="0 0 24 24"><path d="M4 20V10M10 20V4M16 20v-7M22 20H2"/></svg><span aria-hidden="true">Insights</span></button>
-      <button data-view="map" data-tip="Where your data goes" aria-label="Where your data goes"><svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="M3 12h18M12 3c2.6 2.8 3.9 5.8 3.9 9s-1.3 6.2-3.9 9c-2.6-2.8-3.9-5.8-3.9-9S9.4 5.8 12 3Z"/></svg><span aria-hidden="true">Map</span></button>
-      <button data-view="topo" data-tip="Topology" aria-label="Topology"><svg viewBox="0 0 24 24"><circle cx="6" cy="12" r="2.5"/><circle cx="18" cy="5" r="2"/><circle cx="18" cy="12" r="2"/><circle cx="18" cy="19" r="2"/><path d="M8.5 12H16M8 10.5 16 6M8 13.5l8 4.5"/></svg><span aria-hidden="true">Topology</span></button>
-      <button data-view="radios" data-tip="Wi-Fi radios" aria-label="Wi-Fi radios"><svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="8.5"/><circle cx="12" cy="12" r="3"/></svg><span aria-hidden="true">Radios</span></button>
-      <button data-view="aps" data-tip="Access points" aria-label="Access points"><svg viewBox="0 0 24 24"><rect x="4" y="14" width="16" height="6" rx="2"/><path d="M8 17h.01M8.5 10.5a5 5 0 0 1 7 0M6 8a8.5 8.5 0 0 1 12 0"/></svg><span aria-hidden="true">Access points</span></button>
-      <button data-view="clients" data-tip="Client devices" aria-label="Client devices"><svg viewBox="0 0 24 24"><rect x="3" y="4" width="13" height="10" rx="1.2"/><path d="M1.5 17h16"/><rect x="17.5" y="9" width="5" height="10" rx="1"/></svg><span aria-hidden="true">Devices</span></button>
-      <button data-view="vpn" data-tip="VPN" aria-label="VPN"><svg viewBox="0 0 24 24"><path d="M12 3 5 5.8v5.4c0 4.4 2.9 8.2 7 9.8 4.1-1.6 7-5.4 7-9.8V5.8L12 3Z"/></svg><span aria-hidden="true">VPN</span></button>
-      <button data-view="flows" data-tip="Live connections" aria-label="Live connections"><svg viewBox="0 0 24 24"><path d="M3 15c3-8 5 6 8-2s5 6 10-4"/></svg><span aria-hidden="true">Live</span></button>
-      <button data-view="logs" data-tip="Logs" aria-label="Logs"><svg viewBox="0 0 24 24"><rect x="5" y="3" width="14" height="18" rx="1.5"/><path d="M8.5 8h7M8.5 12h7M8.5 16h4"/></svg><span aria-hidden="true">Logs</span></button>
-      <div class="sp"></div>
-      <button data-view="settings" data-tip="Settings" aria-label="Settings"><svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="3"/><path d="M12 2.5v3M12 18.5v3M2.5 12h3M18.5 12h3M5.3 5.3l2.1 2.1M16.6 16.6l2.1 2.1M5.3 18.7l2.1-2.1M16.6 7.4l2.1-2.1"/></svg><span aria-hidden="true">Settings</span></button>
-      <button class="more" id="navMore" aria-expanded="false" aria-label="More sections"><svg viewBox="0 0 24 24"><circle cx="5" cy="12" r="1.3"/><circle cx="12" cy="12" r="1.3"/><circle cx="19" cy="12" r="1.3"/></svg><span aria-hidden="true">More</span></button>
+    <nav class="rail" id="mainNav" aria-label="Main navigation">
+      <span class="navgroup">Your network</span>
+      <button data-view="dash" data-primary data-description="Internet status, network activity, and anything that needs attention." aria-label="Home"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="M12 12 16 8M7.5 15a5 5 0 0 1 8.5-5"/></svg><span>Home</span></button>
+      <button data-view="clients" data-primary data-description="See who is connected, what they are using, and manage each device." aria-label="Devices"><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="4" width="13" height="10" rx="1.2"/><path d="M1.5 17h16"/><rect x="17.5" y="9" width="5" height="10" rx="1"/></svg><span>Devices</span></button>
+      <button data-view="ins" data-primary data-description="Understand your data usage and how it changes over time." aria-label="Insights"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 20V10M10 20V4M16 20v-7M22 20H2"/></svg><span>Insights</span></button>
+      <button data-view="map" data-description="See which countries your devices connect to." aria-label="Traffic map"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="M3 12h18M12 3c2.6 2.8 3.9 5.8 3.9 9s-1.3 6.2-3.9 9c-2.6-2.8-3.9-5.8-3.9-9S9.4 5.8 12 3Z"/></svg><span>Traffic map</span></button>
+      <span class="navgroup">Wi-Fi</span>
+      <button data-view="radios" data-primary data-description="Check your Wi-Fi bands, signal quality, and connected devices." aria-label="Wi-Fi radios"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="8.5"/><circle cx="12" cy="12" r="3"/></svg><span>Wi-Fi radios</span><span class="navshort" aria-hidden="true">Wi-Fi</span></button>
+      <button data-view="wifi" data-description="Find weak Wi-Fi spots by measuring the signal in each room." aria-label="Wi-Fi coverage"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="m3 10 9-7 9 7v10H3Z M9 20v-7h6v7"/></svg><span>Wi-Fi coverage</span></button>
+      <button data-view="channels" data-description="Find less crowded Wi-Fi channels and reduce interference." aria-label="Wi-Fi channels"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 20V10M10 20V4M16 20v-7M22 20H2"/></svg><span>Wi-Fi channels</span></button>
+      <button data-view="aps" data-description="Manage the boxes that extend Wi-Fi around your home." aria-label="Access points"><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="4" y="14" width="16" height="6" rx="2"/><path d="M8 17h.01M8.5 10.5a5 5 0 0 1 7 0M6 8a8.5 8.5 0 0 1 12 0"/></svg><span>Access points</span></button>
+      <span class="navgroup">Tools</span>
+      <button data-view="topo" data-description="See how devices, switches, and access points connect to each other." aria-label="Network layout"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="6" cy="12" r="2.5"/><circle cx="18" cy="5" r="2"/><circle cx="18" cy="12" r="2"/><circle cx="18" cy="19" r="2"/><path d="M8.5 12H16M8 10.5 16 6M8 13.5l8 4.5"/></svg><span>Network layout</span></button>
+      <button data-view="flows" data-description="Inspect the connections your devices have open right now." aria-label="Live connections"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 15c3-8 5 6 8-2s5 6 10-4"/></svg><span>Live connections</span></button>
+      <button data-view="vpn" data-description="Choose which devices use a VPN and manage your VPN connections." aria-label="VPN"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3 5 5.8v5.4c0 4.4 2.9 8.2 7 9.8 4.1-1.6 7-5.4 7-9.8V5.8L12 3Z"/></svg><span>VPN</span></button>
+      <button data-view="logs" data-description="Review network events and past activity when troubleshooting." aria-label="Logs"><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="5" y="3" width="14" height="18" rx="1.5"/><path d="M8.5 8h7M8.5 12h7M8.5 16h4"/></svg><span>Logs</span></button>
+      <span class="navgroup">Manage</span>
+      <button data-view="sync" data-description="Keep a copy of your network history outside this router." aria-label="Cloud sync"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M7 18H6a4 4 0 0 1-1-8 7 7 0 0 1 13-2 5 5 0 0 1 0 10h-1M12 12v9m-3-3 3 3 3-3"/></svg><span>Cloud sync</span></button>
+      <button data-view="remote" data-description="Set up a secure way to reach Lookout when you are away." aria-label="Remote access"><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="4" width="18" height="13" rx="2"/><path d="M8 21h8m-4-4v4M9 10h6m-3-3 3 3-3 3"/></svg><span>Remote access</span></button>
+      <button data-view="settings" data-description="Manage your router, ad blocking, recording, and preferences." aria-label="Settings"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="3"/><path d="M12 2.5v3M12 18.5v3M2.5 12h3M18.5 12h3M5.3 5.3l2.1 2.1M16.6 16.6l2.1 2.1M5.3 18.7l2.1-2.1M16.6 7.4l2.1-2.1"/></svg><span>Settings</span></button>
+      <button class="more" id="navMore" aria-expanded="false" aria-controls="mainNav" aria-label="All sections"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 6h16M4 12h16M4 18h16"/></svg><span>Sections</span></button>
     </nav>
 
     <main id="main">
+      <header class="pagehead"><h1 id="pageTitle" tabindex="-1">Home</h1><p id="pageHint"></p></header>
       <div class="nv hbanner" id="hBanner" hidden></div>
       <!-- HOME: full width. Left column (router, health, ad blocker), wide main area -->
       <section class="view nv" id="v-dash" aria-label="Dashboard"><div class="fw lr hv2">
@@ -632,17 +630,17 @@ dialog::backdrop{background:var(--shade)}
         <div id="mapBody" style="display:contents"></div>
       </div></section>
       <section class="view nv" id="v-wifi" aria-label="Wi-Fi coverage"><div class="col fw">
-        <div class="fbar"><button class="icbtn bk" data-go="radios" aria-label="Back to Radios" data-tip="Back to Radios"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="m14.5 6-6 6 6 6"/></svg></button><div class="chips" id="wChips"></div></div>
+        <div class="fbar"><div class="chips" id="wChips"></div></div>
         <div id="wifiBody" style="display:contents"></div>
       </div></section>
       <section class="view nv" id="v-channels" aria-label="Wi-Fi channels"><div class="col">
-        <div class="fbar"><button class="icbtn bk" data-go="radios" aria-label="Back to Radios" data-tip="Back to Radios"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="m14.5 6-6 6 6 6"/></svg></button><div class="chips" id="chChips" role="group" aria-label="Band"></div></div>
+        <div class="fbar"><div class="chips" id="chChips" role="group" aria-label="Band"></div></div>
         <div class="card2" id="chSpec"></div>
         <div class="card2" id="chMine"></div>
         <div class="card2" id="chNets"></div>
       </div></section>
       <section class="view nv" id="v-remote" aria-labelledby="rTitle"><div class="col fw">
-        <div class="fbar"><button class="icbtn bk" data-go="settings" aria-label="Back to Settings" data-tip="Back to Settings"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="m14.5 6-6 6 6 6"/></svg></button><h1 class="rtitle" id="rTitle">Remote access</h1></div>
+        <h2 class="sr" id="rTitle">Remote access</h2>
         <div id="remoteBody" style="display:contents"></div>
       </div></section>
       <section class="view" id="v-clients" aria-label="Client devices">
@@ -723,11 +721,10 @@ dialog::backdrop{background:var(--shade)}
 
       <!-- SETTINGS -->
       <section class="view nv" id="v-sync" aria-label="Cloud sync"><div class="col fw">
-        <div class="fbar"><button class="icbtn bk" data-go="settings" aria-label="Back to Settings" data-tip="Back to Settings"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="m14.5 6-6 6 6 6"/></svg></button><h1 class="ytl">Cloud sync</h1></div>
+        <h2 class="sr">Cloud sync</h2>
         <div id="syncBody" style="display:contents"></div>
       </div></section>
       <section class="view nv" id="v-settings" aria-label="Settings"><div class="col fw">
-        <h1 class="sr">Settings</h1>
         <nav class="sidx" id="sIdx" aria-label="Settings sections">
           <a href="#sRouter">Router</a><a href="#sUpd">Updates</a><a href="#sAd">Ad blocker</a><a href="#sBlk">Blocked devices</a><a href="#sRec">Recording</a><a href="#sRemoteC">Remote access</a><a href="#sAps">Access points</a><a href="#sPeers" hidden>Other lookouts</a><a href="#sSetup">Setup</a><a href="#sBrowser">This browser</a>
         </nav>
