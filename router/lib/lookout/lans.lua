@@ -110,4 +110,16 @@ function M.mac(L, key)
   return nil
 end
 
+function M.v6_by_name(v6map, ip2name, norm6)
+  local out = {}
+  if not v6map or not next(v6map) or not ip2name or not next(ip2name) then return out end
+  local byname = {}
+  for ip, n4 in pairs(ip2name) do byname[n4] = ip end
+  for v6, n in pairs(v6map) do
+    local ip = byname[n]
+    if ip then out[norm6 and norm6(v6) or v6] = ip end
+  end
+  return out
+end
+
 return M
