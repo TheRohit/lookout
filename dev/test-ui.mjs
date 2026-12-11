@@ -82,7 +82,12 @@ async function failure(p) { try { await p; return null; } catch (f) { return { k
   a.last_seen = 100; b.last_seen = 50;
   const devices = [a, b];
   check("devices: searches on the Airtel capture are case insensitive", M.filterDevices(devices, "  ZeBRa ", "name").map(d => d.mac), [a.mac]);
-  check("devices: name and last seen sort independently", ["name", "seen"].map(sort => M.filterDevices(devices, "", sort).map(d => d.mac)), [[b.mac, a.mac], [a.mac, b.mac]]);
+  const offline = devices.map(d => ({ ...d, offline: true }));
+  check("devices: name and last seen sort offline devices independently", ["name", "seen"].map(sort => M.filterDevices(offline, "", sort).map(d => d.mac)), [[b.mac, a.mac], [a.mac, b.mac]]);
+  const online = devices.map((d, i) => ({ ...d, last_seen: null, down_bps: 100 - i }));
+  check("devices: last seen sorts online devices by the traffic order before timestamped offline devices",
+    M.filterDevices([...offline, ...online].reverse(), "", "seen", (a, b) => b.down_bps - a.down_bps)
+      .map(d => [d.offline, d.mac]), [[false, a.mac], [false, b.mac], [true, a.mac], [true, b.mac]]);
   check("devices: unmatched search", M.filterDevices(devices, "no-match", "name"), []);
   check("devices: CSV exports inventory and traffic, not app and site history", M.deviceCSVRow(a),
     ["Zebra", a.ip, a.mac, "online", a.link, a.band, a.down_bps, a.up_bps, 100]);

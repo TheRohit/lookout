@@ -896,7 +896,8 @@ function filterDevices(devices, query, sort, byTraffic) {
   const q = query.trim().toLowerCase();
   const name = (a, b) => a._c.label.localeCompare(b._c.label) || a.mac.localeCompare(b.mac);
   const order = sort === 'name' ? name : sort === 'seen'
-    ? (a, b) => ((b.last_seen ?? 0) - (a.last_seen ?? 0)) || name(a, b) : byTraffic;
+    ? (a, b) => a.offline ? ((b.last_seen ?? 0) - (a.last_seen ?? 0)) || name(a, b) : byTraffic(a, b)
+    : byTraffic;
   return devices.filter(d => !q ||
     [d._c.label, d.ip, ...d.ip6, d.mac, d._c.kind, d.host, d.port, ...d.apps.map(x => x[0]), ...(d.domains || []).map(x => x[0])]
       .some(v => String(v ?? '').toLowerCase().includes(q)))
