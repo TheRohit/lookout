@@ -826,6 +826,34 @@ T.test("dnsmasq_uci: real 25.12 config with query logging on", function()
   end)
 end)
 
+T.test("dnsmasq: activity caches eligibility, but refreshes resolver counters", function()
+  replay(G .. "container-25.12.6", function()
+    local dns = require "lookout.probes.dns_dnsmasq"
+    local clock, reads, total = 1000, 0, 100
+    local time, ubus = sys.time, sys.ubus
+    local instance = { port = 53, logqueries = true, logfile = "/tmp/lookout/dns.log" }
+    local instances = { instance }
+    local probe = dns.new({ cfg = { run_dir = "/tmp/lookout" }, probes = { dns_setup = {
+      instances = function() reads = reads + 1; return instances end,
+    } } })
+    sys.time = function() return clock end
+    sys.ubus = function() return { dns_queries_forwarded = total, dns_local_answered = 0 } end
+    local ok, err = pcall(function()
+      T.eq(probe:activity(), 100)
+      clock, total = 1030, 101
+      T.eq(probe:activity(), 101); T.eq(reads, 1)
+      clock, instances = 1120, { instance, instance }
+      T.eq(probe:activity(), nil); T.eq(reads, 2)
+      clock, instances = 1150, { instance }
+      T.eq(probe:activity(), nil); T.eq(reads, 2)
+      clock = 1240
+      T.eq(probe:activity(), 101); T.eq(reads, 3)
+    end)
+    sys.time, sys.ubus = time, ubus
+    if not ok then error(err, 0) end
+  end)
+end)
+
 T.test("dnsmasq_uci: Jio default config (logging off), port 0, named sections", function()
   replay(G .. "jio-pppoe", function()
     local p = DQ.new({ cfg = { run_dir = "/tmp/lookout" } })

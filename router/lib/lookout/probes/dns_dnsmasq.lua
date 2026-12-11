@@ -68,6 +68,7 @@ end
 ------------------------------------------------------------------ probe interface
 local P = {}
 P.__index = P
+local ACTIVITY_CONFIG_TTL = 120
 
 -- usable with a query log, or when dnsmasq is installed (logging can be turned on: degraded)
 -- the query log: where UCI tells dnsmasq to write it (dns_setup probe, dnsmasq_uci), else
@@ -91,9 +92,14 @@ function M.new(ctx) M.init(ctx.cfg, log_of(ctx)); return setmetatable({ cfg = ct
 
 function P:activity()
   if not self.dns_setup or not self.dns_setup.instances then return nil end
-  local instances = self.dns_setup:instances()
-  local i = instances[1]
-  if #instances ~= 1 or i.port == 0 or not i.logqueries or i.logfile ~= LOG then return nil end
+  local now = sys.time()
+  if not self.activity_checked or now < self.activity_checked or now - self.activity_checked >= ACTIVITY_CONFIG_TTL then
+    local instances = self.dns_setup:instances()
+    local i = instances[1]
+    self.activity_supported = #instances == 1 and i.port ~= 0 and i.logqueries and i.logfile == LOG
+    self.activity_checked = now
+  end
+  if not self.activity_supported then return nil end
   local m = sys.ubus("dnsmasq", "metrics")
   if type(m) ~= "table" or type(m.dns_queries_forwarded) ~= "number" or type(m.dns_local_answered) ~= "number" then return nil end
   return m.dns_queries_forwarded + m.dns_local_answered
