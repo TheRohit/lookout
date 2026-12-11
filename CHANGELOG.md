@@ -49,6 +49,14 @@ says what it changes on the router before anything happens, and shows which devi
   and what to do. It isn't offered while another tool chooses the connection some devices use, so that
   tool keeps working.
 
+### Dashboard and router monitoring
+
+- Search Devices, sort by traffic, name or last seen, and download the shown devices as CSV.
+- Search live connections and narrow them by protocol.
+- Download the selected day's usage totals as CSV.
+- See a warning when devices still look up sites but app and site activity stops updating.
+- Read Wi-Fi devices and signal through the `iwinfo` fallback when the usual station data is unavailable.
+
 ### Development
 
 - `python3 dev/mock.py 8765 --vpn` shows a connection with three devices; `--vpn=` also takes
