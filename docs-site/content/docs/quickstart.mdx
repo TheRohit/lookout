@@ -1,0 +1,80 @@
+---
+title: Quickstart
+description: Install Lookout on your OpenWrt router and open the dashboard in minutes.
+---
+
+This guide installs Lookout with default settings and walks through first-run setup.
+
+## Before you begin
+
+Verify that your router meets these requirements:
+
+- **Firmware**: OpenWrt 24.10 or 25.12 for package installs, or an older/vendor OpenWrt build with Lua 5.1 for a standalone install.
+- **Storage**: At least 1 MB of free flash for Lookout, 5 MB for the data map location table, and 10–30 MB for a month of history (or a USB drive).
+- **Access**: Root SSH access to your router (typically `root@192.168.1.1`).
+
+<Callout type="info" title="No changes before setup">
+  Installing a package does not modify your network, firewall, or DNS settings. Nothing is recorded until you complete setup.
+</Callout>
+
+## Install and set up Lookout
+
+<Steps>
+<Step>
+
+### Run the installer
+
+Run the installer directly on the router, or run it from your computer if your router cannot download over HTTPS:
+
+```bash tab="On your router"
+wget -qO- https://lookout.rohitm.dev/install.sh | sh
+```
+
+```bash tab="From your computer"
+curl -fsSL https://lookout.rohitm.dev/install.sh | sh -s -- --to root@192.168.1.1
+```
+
+The script checks free flash space, verifies `SHA256SUMS`, runs a package manager dry run, and prints a setup link:
+
+```text title="Output"
+Setup: http://192.168.1.1:8080/#setup=xxxxx-xxxxx-xxxxx-xxxxx-xxxxxx
+```
+
+</Step>
+<Step>
+
+### Complete first-run setup
+
+Open the printed setup link in a browser on your LAN. The wizard shows every change before applying it:
+
+1. Confirm the interfaces and listen address (LAN only by default).
+2. Choose whether to enable dnsmasq query logging for per-device app and site detection.
+3. Download the location table (`geo.bin`) if prompted so the data map works.
+4. Set your dashboard access key and click **Apply**.
+
+If you prefer to finish setup over SSH without a browser, run:
+
+```bash
+lookout setup
+```
+
+</Step>
+<Step>
+
+### Verify your router capabilities
+
+Run `lookout doctor` over SSH to see which features work on your router and how to enable any optional capabilities:
+
+```bash
+lookout doctor
+```
+
+</Step>
+</Steps>
+
+## Next steps
+
+- Review all screens in the [Dashboard tour](/docs/dashboard).
+- Set up [Remote access](/docs/remote-access) to view your dashboard away from home.
+- Add other routers or access points on the [Access points](/docs/access-points) page.
+- Check the [Installation](/docs/installation) guide for manual packages, optional extras, and sysupgrade notes.
