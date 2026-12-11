@@ -905,8 +905,7 @@ function filterDevices(devices, query, sort, byTraffic) {
 }
 
 function deviceCSVRow(d) {
-  const literal = v => /^[\s\u0000-\u001f]*[=+@-]|^[\t\r\n]/.test(v ?? '') ? "'" + v : v;
-  return [literal(d._c.label), literal(d.ip), d.mac, d.offline ? 'offline' : 'online', d.link,
+  return [d._c.label, d.ip, d.mac, d.offline ? 'offline' : 'online', d.link,
     d.band, d.down_bps, d.up_bps, d.last_seen];
 }
 

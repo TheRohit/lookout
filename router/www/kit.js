@@ -19,7 +19,10 @@ const obj = x => x && typeof x === 'object' && !Array.isArray(x) ? x : {};
 const plural = (n, w, p) => `${n} ${n === 1 ? w : (p || w + 's')}`;
 const dkey = d => `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
 function downloadCSV(filename, columns, rows) {
-  const cell = v => `"${String(v ?? '').replace(/"/g, '""')}"`;
+  const cell = v => {
+    const literal = typeof v === 'string' && /^(?:[\s\u0000-\u001f\u007f-\u009f]*[=+@-]|[\t\r\n])/.test(v);
+    return '"' + (literal ? "'" : '') + String(v ?? '').replace(/"/g, '""') + '"';
+  };
   const csv = columns.join(',') + '\n' + rows.map(row => row.map(cell).join(',')).join('\n');
   const a = doc.createElement('a'); a.href = URL.createObjectURL(new Blob([csv], { type: 'text/csv' }));
   a.download = filename; a.click(); setTimeout(() => URL.revokeObjectURL(a.href), 1000);

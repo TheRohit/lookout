@@ -71,6 +71,15 @@ async function failure(p) { try { await p; return null; } catch (f) { return { k
   check("logs: unavailable DNS is blank, not a fake zero", (await blob.text()).split("\n")[1], '"2026-12-01","1200","0",""');
   K.downloadCSV("events.csv", ["time", "text"], [[1, 'A "quote", and\na line break']]);
   check("logs: shared CSV download still quotes event text", await blob.text(), 'time,text\n"1","A ""quote"", and\na line break"');
+  const formula = '=HYPERLINK("https://example.test")';
+  K.downloadCSV("events.csv", ["time", "device", "mac", "kind", "text"],
+    [[1, formula, "02:00:5e:00:00:01", "join", " \u0001" + formula]]);
+  check("events: device names and event text are literal in spreadsheets", await blob.text(),
+    "time,device,mac,kind,text\n\"1\",\"'=HYPERLINK(\"\"https://example.test\"\")\",\"02:00:5e:00:00:01\",\"join\",\"' \u0001=HYPERLINK(\"\"https://example.test\"\")\"");
+  K.downloadCSV("devices.csv", ["name", "ip", "mac", "status", "connection", "band", "down", "up", "seen"],
+    [M.deviceCSVRow({ _c: { label: formula }, ip: "\tdevice", up_bps: -2 })]);
+  check("devices: CSV literals are escaped once, without prefixing negative numbers", (await blob.text()).split("\n")[1],
+    "\"'=HYPERLINK(\"\"https://example.test\"\")\",\"'\tdevice\",\"\",\"online\",\"\",\"\",\"\",\"-2\",\"\"");
 }
 
 {
@@ -92,7 +101,7 @@ async function failure(p) { try { await p; return null; } catch (f) { return { k
   check("devices: CSV exports inventory and traffic, not app and site history", M.deviceCSVRow(a),
     ["Zebra", a.ip, a.mac, "online", a.link, a.band, a.down_bps, a.up_bps, 100]);
   a._c.label = "=2+2";
-  check("devices: names are literal in spreadsheets", M.deviceCSVRow(a)[0], "'=2+2");
+  check("devices: the row leaves spreadsheet escaping to the CSV serializer", M.deviceCSVRow(a)[0], "=2+2");
 }
 function callPage(routes) {
   const R = router(routes), P = page(["call.js"], { fetch: R.fetch });
