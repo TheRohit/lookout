@@ -54,6 +54,16 @@ function page(files, extra = {}) {
 }
 
 /* ---------- call.js ---------- */
+{
+  const { sameGeneration } = page(["model.js"]).LOOKOUT_MODEL;
+  const state = { schema: 2, ts: 1700000000, you: { ip: "192.0.2.1", mac: "aa:bb:cc:dd:ee:ff" } };
+  ok("same v2 generation can reuse the dashboard model", sameGeneration(state, { ...state }));
+  ok("new generation must redraw", !sameGeneration(state, { ...state, ts: state.ts + 2 }));
+  ok("changed viewer must redraw", !sameGeneration(state, { ...state, you: { ip: state.you.ip } }));
+  ok("unversioned generation must redraw", !sameGeneration({ schema: 2 }, { schema: 2 }));
+  ok("legacy generation must redraw", !sameGeneration({ v: 1, ts: 1 }, { v: 1, ts: 1 }));
+}
+
 // a fake router: a list of [match, reply]; a reply is { status, body } or "drop" (no answer) or a function
 function router(routes) {
   const log = [];

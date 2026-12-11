@@ -262,15 +262,25 @@ if (luciCode) {
 }
 
 const SEL_HOLD = 15000; let selAt = 0;   // when the text selection last changed
+let received, rendered, lastPollPaint = 0;
 const setLive = (bad, txt) => { const l = $('live'); if (l.dataset.s === txt) return; l.dataset.s = txt; l.className = 'pill' + (bad ? ' bad' : ''); l.innerHTML = '<span class="d"></span>' + txt; };
 async function poll() {
   if (busy) return; busy = true;
   try {
-    D = window.LOOKOUT_MODEL.load(await call('x', 'state')); failCount = 0; apNote(D.ap); prep();
+    const raw = await call('x', 'state'), model = window.LOOKOUT_MODEL;
+    if (!model.sameGeneration(received, raw) || failCount) {
+      D = model.load(raw); received = raw; apNote(D.ap); prep();
+    }
+    failCount = 0;
     // don't wipe text the user is selecting to copy; a selection left behind (15 s untouched, or the tab
     // just came back) no longer holds the page still, or it would never update again
     const s = getSelection();
-    if (!(s && !s.isCollapsed && $('main').contains(s.anchorNode) && Date.now() - selAt < SEL_HOLD)) render();
+    const now = Date.now();
+    // Keep the independent view refreshes and relative-time labels moving even on a stalled generation.
+    if ((rendered !== received || now - lastPollPaint >= 8000 || viewRetryAt) &&
+        !(s && !s.isCollapsed && $('main').contains(s.anchorNode) && now - selAt < SEL_HOLD)) {
+      render(); rendered = received; lastPollPaint = now;
+    }
     setLive(false, 'Live');
   } catch (f) {
     if (f.kind !== 'auth' && ++failCount > 1) setLive(true, f.code === 'collector not running' ? 'lookout stopped' : 'Reconnecting');
@@ -1740,6 +1750,7 @@ function render() {
   if (S.view !== 'settings') peerReset();   // Settings left: Other lookouts takes its order again
   const view = S.view;
   if (Date.now() >= viewRetryAt) {
+    viewRetryAt = 0;
     const assets = loadViewScripts(view);
     if (assets && assets !== loadingView) {
       loadingView = assets;

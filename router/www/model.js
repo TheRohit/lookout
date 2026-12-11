@@ -892,6 +892,11 @@ function sshGuard(g) {
 // point they are about the access point
 function evText(t, who, ap, bridge) { return ap && who === 'router' ? t.replace(/^Router (?=crashed|restarted|firmware)/, bridge ? 'Modem ' : 'Access point ') : t; }
 function series(x) { x = obj(x); return { d: nums(x.d), u: nums(x.u), w: nums(x.w), c: nums(x.c) }; }
+function sameGeneration(a, b) {
+  return !!(a && b && a.schema === 2 && b.schema === 2 && Number.isFinite(a.ts) && a.ts === b.ts &&
+    a.you?.ip === b.you?.ip && a.you?.mac === b.you?.mac);
+}
+
 function load(raw) {
   raw = obj(raw);
   if (raw.schema !== 2 && raw.v === 1) raw = upgrade(raw);
@@ -1044,5 +1049,5 @@ function update(raw, ui) {
     install: { can: !!(obj(d.install).can && newer), why: txt(obj(d.install).why, 20), job: ujob(obj(d.install).job) } };
 }
 
-(typeof window !== 'undefined' ? window : globalThis).LOOKOUT_MODEL = { load, upgrade, WHY, ins, peerHome, peerText, peerKeep, peerAction, peerToast, apCheck, apState, apFeed, apShares, nodeKey, apCanHost, feederLine, feedingLine, apPick, apFix, apNeed, apOrder, apBad, apSpan, apClash, apChanFix, apChanFixes, apLooks, apOui, apHint, yourAps, yourAp, roamRuns, update, vpnParse, vpnSummary, vpnSkipped, vpnName, vpnState, vpnDev, vpnOrder, vpnCuts, vpnFwdNote, VPN_ERR };
+(typeof window !== 'undefined' ? window : globalThis).LOOKOUT_MODEL = { load, sameGeneration, upgrade, WHY, ins, peerHome, peerText, peerKeep, peerAction, peerToast, apCheck, apState, apFeed, apShares, nodeKey, apCanHost, feederLine, feedingLine, apPick, apFix, apNeed, apOrder, apBad, apSpan, apClash, apChanFix, apChanFixes, apLooks, apOui, apHint, yourAps, yourAp, roamRuns, update, vpnParse, vpnSummary, vpnSkipped, vpnName, vpnState, vpnDev, vpnOrder, vpnCuts, vpnFwdNote, VPN_ERR };
 })();
