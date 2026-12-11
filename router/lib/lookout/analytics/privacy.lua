@@ -60,7 +60,16 @@ local function state(L, mac, private, erase, set)
     end
   end
   for i = #(doc.offline or {}), 1, -1 do
-    if doc.offline[i].mac == mac and (erase or private) then table.remove(doc.offline, i) end
+    local d = doc.offline[i]
+    if d.mac == mac then
+      if erase then table.remove(doc.offline, i)
+      elseif private then
+        d.private, d.last_seen, d.left_at, d.left_why = true, nil, nil, nil
+        d.roams, d.roams_today, d.roam_sig = nil, nil, nil
+      elseif d.private then
+        d.private, d.last_seen = nil, L.P.seen[mac]
+      end
+    end
   end
   if private or erase then
     events(doc.events or {}, mac)

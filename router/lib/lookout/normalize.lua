@@ -394,15 +394,21 @@ function M.build(L, x)
   if fwd then for _, d in ipairs(devices) do d.fwd = fwd[d.mac] end end
   local offline = {}
   for _, o in ipairs(x.offline) do
-    if not listed[o.mac] and not (L.privacy and L.privacy[o.mac]) then
+    if not listed[o.mac] then
       -- segment: on a router that reads every network it serves (lans.lua), the network it was
       -- last on (analytics/devices.lua keeps it with the device's history, every tick)
       local e = { mac = o.mac, last_seen = o.last, name = o.name, ip4 = o.ip, blocked = o.blocked, mdns = mdns(o.md) }
       if L.lans then e.segment = o.seg end   -- (set after: the vendor documents keep their key order)
       if vpn then e.vpn = vpn:device(o.mac) end
       if fwd then e.fwd = fwd[o.mac] end
-      do local la, lw = require("lookout.aplive").left(o.mac, o.last); if la then e.left_at, e.left_why = la, lw end end   -- live feed: when and why it left Wi-Fi
-      offline[#offline + 1] = roam_of(e)
+      if L.privacy and L.privacy[o.mac] then
+        e.private, e.last_seen = true, nil
+      else
+        local la, lw = require("lookout.aplive").left(o.mac, o.last)
+        if la then e.left_at, e.left_why = la, lw end
+        roam_of(e)
+      end
+      offline[#offline + 1] = e
     end
   end
 

@@ -1171,11 +1171,11 @@ def state():
         ips = {d.get('ip4') for d in s['devices'] if d['mac'] in hidden} - {None}
         s['events'] = [e for e in s['events'] if e[1] not in hidden]
         s['feed'] = [f for f in s['feed'] if f[1] not in ips]
-        s['offline'] = [d for d in s['offline'] if d['mac'] not in hidden]
-        for d in s['devices']:
+        s['offline'] = [d for d in s['offline'] if d['mac'] not in erased_devices]
+        for d in s['devices'] + s['offline']:
             if d['mac'] not in hidden: continue
             if d['mac'] in private_devices: d['private'] = True
-            for k in ('first_seen', 'act', 'sig_hist', 'spark_down_mbps', 'dns', 'flows', 'using', 'app_bytes', 'roams', 'roams_today', 'roam_sig'):
+            for k in ('first_seen', 'last_seen', 'left_at', 'left_why', 'act', 'sig_hist', 'spark_down_mbps', 'dns', 'flows', 'using', 'app_bytes', 'roams', 'roams_today', 'roam_sig'):
                 d.pop(k, None)
     return s
 def live_feed(s):

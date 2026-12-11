@@ -50,6 +50,33 @@ T.test("privacy: survives restart and keeps a connected station live without rec
   T.eq(Days.DAY.dev[B].b, 100000)
 end)
 
+T.test("privacy: a previously seen offline device stays manageable without exposing its last seen time", function()
+  local L = start(T.tmpdir())
+  L.rsys, L.lat, L.rad, L.vcall = {}, {}, {}, function() end
+  local now = math.floor(sys.now())
+  L.P.seen[A] = now - 60
+  L.names[A] = "Offline device"
+  local function state(offline)
+    return require("lookout.normalize").build(L, { t = now, up_s = 100, cpu_pct = 1, down_bps = 0, up_bps = 0,
+      devs = {}, stations = {}, apps = {}, retryhist = {}, offline = offline })
+  end
+  local _, offline = D.step(now, 1, {})
+  local doc = state(offline)
+  T.eq(doc.offline[1].last_seen, now - 60)
+  local path = L.cfg.run_dir .. "/state.json"
+  T.ok(sys.writef(path, sys.json.stringify(doc)))
+  T.ok(Privacy.set(L, A, true))
+  for _, d in ipairs({ sys.loadjson(path, {}).offline[1], state(offline).offline[1] }) do
+    T.eq(d.mac, A); T.eq(d.name, "Offline device"); T.eq(d.private, true)
+    T.eq(d.last_seen, nil); T.eq(d.roams, nil)
+  end
+  T.ok(Privacy.set(L, A, false))
+  T.eq(sys.loadjson(path, {}).offline[1].last_seen, now - 60)
+  T.eq(state(offline).offline[1].last_seen, now - 60)
+  T.ok(Privacy.erase(L, A))
+  T.eq(#sys.loadjson(path, {}).offline, 0)
+end)
+
 T.test("privacy: resumed flows exclude paused bytes and do not log existing connections as new", function()
   local L = start(T.tmpdir())
   local a = { proto = "tcp", src = IP1, dst = "198.51.100.1", sport = 1000, dport = 443, bytes_out = 100 }

@@ -1986,6 +1986,9 @@
         "mac": {
           "$ref": "#/$defs/mac"
         },
+        "private": {
+          "type": "boolean"
+        },
         "last_seen": {
           "$ref": "#/$defs/ts"
         },
@@ -2048,8 +2051,11 @@
         }
       },
       "required": [
-        "mac",
-        "last_seen"
+        "mac"
+      ],
+      "anyOf": [
+        { "required": ["last_seen"] },
+        { "required": ["private"], "properties": { "private": { "const": true } } }
       ]
     },
     "vpn": {
