@@ -820,7 +820,7 @@ function drawFilters() {
   });
 }
 function resetDeviceFilters(all = false) {
-  S.q = $('q').value = ''; S.status = { on: true, off: all }; S.blocked = false; S.bands = {}; S.types = {}; S.nets = {}; S.aps = {};
+  S.md = false; S.q = $('q').value = ''; S.status = { on: true, off: all }; S.blocked = false; S.bands = {}; S.types = {}; S.nets = {}; S.aps = {};
   drawFilters.h = drawFilters.c = drawFilters.n = drawFilters.a = '';
 }
 function drawList() {
@@ -830,7 +830,7 @@ function drawList() {
   // A filtered list must not keep showing an unrelated device in the desktop detail pane.
   // On a phone, an explicitly opened detail page remains open until Back is used.
   const prev = S.sel;
-  if (!(S.md && matchMedia('(max-width:600px)').matches) && !v.some(d => d.mac === S.sel)) S.sel = v[0]?.mac || null;
+  if (!S.md && !v.some(d => d.mac === S.sel)) S.sel = v[0]?.mac || null;
   $('clist').innerHTML = v.map(d => `<li data-dev="${esc(d.mac)}" tabindex="0" class="${d.mac === S.sel ? 'sel' : ''} ${d.offline ? 'offl' : ''} ${d.me ? 'me' : ''}" role="option" aria-selected="${d.mac === S.sel}">
     <span class="st ${d.offline ? 'off' : d.blocked || vpnBlk(d) ? 'blk' : ''}"></span><span class="ic">${devIcon(d, 16)}</span><b>${esc(d._c.label)}</b>${d.me ? '<span class="you">You</span>' : ''}${netL(d)}${apL(d)}${vpnL(d)}<em>${d.blocked ? 'Blocked' : vpnBlk(d) && !d.offline ? 'No internet' : d.offline ? (d.last_seen ? ago(d.last_seen) : 'Offline') : d.down_bps == null ? (away(d) ? (onMain(d) ? 'Main router' : '—') : d.link === 'wired' ? 'Wired' : '—') : mbps(d._s ?? d._t) + ' Mbps'}</em><svg class="chev" viewBox="0 0 24 24" aria-hidden="true"><path d="m9 6 6 6-6 6"/></svg></li>`).join('')
     || netEmpty()
@@ -1834,6 +1834,7 @@ const go = (view, mac) => {
   const ap = view === 'aps' ? mac || null : null; if (view === 'aps') mac = undefined;   // go('aps', id): an access point's page
   const from = here(), push = view !== S.view || !!mac !== S.md || (!!mac && mac !== S.sel) || ap !== (S.view === 'aps' ? S.ap : null);
   if (push) remember();
+  if (view === 'clients' && mac && D && !visible().some(d => d.mac === mac)) resetDeviceFilters(true);
   S.view = view; S.ap = ap; S.fopen = false; S.md = !!mac; if (mac) S.sel = mac; render(); $('main').scrollTop = 0; $('detail').scrollTop = 0;
   record(push, from);
   if (push && !mac) $('pageTitle').focus({ preventScroll: true });
@@ -1943,9 +1944,9 @@ document.addEventListener('click', e => {
   if (t.closest('#fDone')) { S.fopen = false; drawFilters(); return $('fToggle').focus(); }
   if (t.closest('#fReset')) { resetDeviceFilters(); drawFilters(); return drawList(); }
   if (t.closest('[data-devices-reset]')) { resetDeviceFilters(true); drawFilters(); drawList(); return $('q').focus(); }
-  const scope = t.closest('[data-scope]'); if (scope) { S.status = { on: true, off: scope.dataset.scope !== 'online' }; S.blocked = scope.dataset.scope === 'blocked'; drawFilters(); return drawList(); }
+  const scope = t.closest('[data-scope]'); if (scope) { S.md = false; S.status = { on: true, off: scope.dataset.scope !== 'online' }; S.blocked = scope.dataset.scope === 'blocked'; drawFilters(); return drawList(); }
   if (t.closest('#settingsClear,[data-settings-reset]')) { $('settingsQuery').value = ''; filterSettings(); return $('settingsQuery').focus(); }
-  if (t.closest('[data-netall]')) { S.nets = {}; drawFilters.n = ''; drawFilters(); drawList(); return $('q').focus(); }
+  if (t.closest('[data-netall]')) { S.md = false; S.nets = {}; drawFilters.n = ''; drawFilters(); drawList(); return $('q').focus(); }
   const al = t.closest('[data-allow]'); if (al) return allowDomain(al.dataset.allow, true);
   const un = t.closest('[data-unallow]'); if (un) return allowDomain(un.dataset.unallow, false);
   const th = t.closest('#thSeg button'); if (th) return setTheme(th.dataset.th);
@@ -1992,11 +1993,11 @@ document.addEventListener('change', e => {
   else if (t.dataset.apf) S.aps[t.dataset.apf] = t.checked;
   else if (t.dataset.status) S.status[t.dataset.status] = t.checked;
   else return;
-  drawFilters(); drawList();
+  S.md = false; drawFilters(); drawList();
 });
-$('q').addEventListener('input', e => { S.q = e.target.value.trim(); drawList(); });
+$('q').addEventListener('input', e => { S.md = false; S.q = e.target.value.trim(); drawList(); });
 $('loadRetry').addEventListener('click', () => poll());
-$('q').addEventListener('keydown', e => { if (e.key === 'Escape' && S.q) { S.q = e.target.value = ''; drawList(); } });
+$('q').addEventListener('keydown', e => { if (e.key === 'Escape' && S.q) { S.md = false; S.q = e.target.value = ''; drawList(); } });
 $('homeFind').addEventListener('submit', e => { e.preventDefault(); if (!D) return;
   const query = $('homeQuery').value.trim(); resetDeviceFilters(true); S.q = $('q').value = query; go('clients'); $('q').focus();
 });
