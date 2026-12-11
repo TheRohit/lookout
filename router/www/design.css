@@ -400,12 +400,12 @@
    in their card with the sentence kept to a readable width. A page with nothing yet (Insights, Map, Wi-Fi coverage,
    Cloud sync, Remote, Access points, a device pane, Channels and Radios with nothing to show) gets room around it;
    a card with nothing in it yet (Logs, Live connections, Networks nearby, an access point's Activity) a quieter line. */
-:root[data-redesign] :is(#insBody,#mapBody,#wifiBody,#remoteBody,#syncBody) > .wait,
+:root[data-redesign] :is(#insBody,#mapBody,#wifiBody,#remoteBody,#syncBody,#pfBody) > .wait,
 :root[data-redesign] #v-aps .card2.emp,
 :root[data-redesign] #detail > .dnone,
 :root[data-redesign] :is(#chSpec,#rBands > .card2) > .wait{max-width:none; display:grid; justify-items:center; align-content:center; text-align:center;
   gap:var(--s2, 8px); padding:var(--s8, 32px) var(--s6, 24px); min-height:200px}
-:root[data-redesign] :is(#insBody,#mapBody,#wifiBody,#remoteBody,#syncBody) > .wait > *,
+:root[data-redesign] :is(#insBody,#mapBody,#wifiBody,#remoteBody,#syncBody,#pfBody) > .wait > *,
 :root[data-redesign] #v-aps .card2.emp > *,
 :root[data-redesign] #detail > .dnone > *,
 :root[data-redesign] :is(#chSpec,#rBands > .card2) > .wait > *{max-width:52ch; margin:0; text-wrap:pretty}
