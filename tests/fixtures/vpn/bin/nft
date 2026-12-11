@@ -1,0 +1,11 @@
+#!/bin/sh
+# fake nft for the VPN tests: "list chain inet fw4 forward_<zone>" answers while that zone is in
+# $FAKE_ROOT/etc/config/firewall (the firewall loaded it); anything else succeeds silently.
+F="$FAKE_ROOT/var/fake"; mkdir -p "$F"; echo "nft $*" >> "$F/nft.log"
+case "$*" in
+"list chain inet fw4 forward_"*)
+  z=${5#forward_}
+  /sbin/uci -q -c "$FAKE_ROOT/etc/config" -t "$FAKE_ROOT/tmp/.uci" show firewall | grep -q "\.name='$z'$" && exit 0
+  exit 1 ;;
+esac
+exit 0

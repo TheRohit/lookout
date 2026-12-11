@@ -1,0 +1,231 @@
+/* lookout VPN page (vpn.js), its dialog (#vpnDlg) and the VPN rows on a device's page (app.js vpnCtl). Loaded after
+   design.css. The page's cards follow the Access points page (aps.css); the dialog follows its Add dialog. */
+#v-vpn,#vpnDlg,#detail .vpnc{--ok:var(--green); --slow:var(--yellow); --drop:var(--red); --off:#A1A1AA}
+:root[data-theme="dark"] :is(#v-vpn,#vpnDlg,#detail .vpnc){--off:#525252}
+
+/* ---------- page ---------- */
+#v-vpn .fw{gap:var(--s4)}
+#v-vpn .vhd{display:flex; align-items:center; flex-wrap:wrap; gap:var(--s1) var(--s3); min-height:32px}
+#v-vpn .vhd h1{margin:0; font-size:var(--fs-title, 15px); line-height:20px; font-weight:600}
+#v-vpn .vhd .r{margin-left:auto}
+#v-vpn .itx,#vpnDlg .itx{display:flex; align-items:flex-start; min-width:0}
+#v-vpn .itx > .gl,#vpnDlg .itx > .gl{display:inline-flex; flex:none; margin:2px 6px 0 0}
+#v-vpn .itx > span:not(.gl),#vpnDlg .itx > span:not(.gl){min-width:0}
+#v-vpn .si,#vpnDlg .si{width:14px; height:14px; display:block; flex:none}
+#v-vpn .sr,#vpnDlg .sr{position:absolute; width:1px; height:1px; overflow:hidden; clip-path:inset(50%); white-space:nowrap}
+#v-vpn .t3{color:var(--t3)}
+#v-vpn .bad{color:var(--red-t)}
+#v-vpn .nw{white-space:nowrap}
+#v-vpn svg.li,#vpnDlg svg.li{fill:none; stroke:currentColor; stroke-width:1.7; stroke-linecap:round; stroke-linejoin:round}
+
+/* empty, and a router that can't: one card, the sentence, the button */
+:root[data-redesign] #v-vpn .card2.emp{max-width:none; display:grid; justify-items:center; align-content:center; text-align:center; gap:var(--s2, 8px); padding:var(--s8, 32px) var(--s6, 24px); min-height:200px}
+:root[data-redesign] #v-vpn .card2.emp > *{max-width:52ch; margin:0; text-wrap:pretty}
+#v-vpn .emp .th{justify-content:center}
+#v-vpn .emp .lead{color:var(--t2); line-height:20px; display:block}
+#v-vpn .emp .btn2{margin-top:var(--s2)}
+
+/* notices above the cards: a change that didn't finish, another tool that also routes devices */
+#v-vpn .vnote{margin:0; display:flex; align-items:flex-start; gap:var(--s3); line-height:20px; color:var(--t2); text-wrap:pretty}
+#v-vpn .vnote .itx{flex:1}
+#v-vpn .vnote.err{background:var(--tile); border-radius:var(--r-card, 12px); box-shadow:var(--lift); padding:var(--s3) var(--s4); align-items:center}
+#v-vpn .vnote.err b{font-weight:500; color:var(--t1)}
+#v-vpn .vnote .btn2{flex:none}
+
+/* a connection: its mark, name and state badge; then health and settings beside its devices */
+#v-vpn .vcard .th{flex-wrap:nowrap}
+#v-vpn .vcard .th h2{white-space:normal; overflow-wrap:anywhere; min-width:0}
+#v-vpn .vmk,#vpnDlg .vmk{width:28px; height:28px; border-radius:8px; display:grid; place-items:center; flex:none; background:var(--soft); color:var(--t2)}
+#v-vpn .vmk.wg,#vpnDlg .vmk.wg{background:#88171A} :is(#v-vpn,#vpnDlg) .vmk.wg svg{fill:#fff}
+#v-vpn .vmk.ts,#vpnDlg .vmk.ts{background:#242424} :is(#v-vpn,#vpnDlg) .vmk.ts svg{fill:#fff}
+#v-vpn .vbadge{flex:none; display:inline-flex; align-items:center; gap:6px; height:20px; padding:0 8px; border-radius:6px; font-size:var(--fs-cap, 12px); line-height:16px; font-weight:500; white-space:nowrap}
+#v-vpn .vbadge.slow{background:rgba(242,179,61,.18); color:var(--yellow-t)}
+#v-vpn .vbadge.drop{background:rgba(239,90,90,.14); color:var(--red-t)}
+#v-vpn .vbadge.busy{background:var(--inset); color:var(--t2)}
+#v-vpn .spin,#vpnDlg .spin{width:12px; height:12px; border-radius:50%; border:2px solid var(--line-2); border-top-color:var(--t2); animation:nvspin .9s linear infinite; display:block; box-sizing:border-box; flex:none}
+#vpnDlg .vsteps .spin{width:14px; height:14px}
+@keyframes nvspin{to{transform:rotate(360deg)}}
+@media (prefers-reduced-motion:reduce){ #v-vpn .spin,#vpnDlg .spin{animation-duration:3s} }
+
+#v-vpn .vgrid{display:grid; grid-template-columns:minmax(0,1fr); gap:var(--s5)}
+@media (min-width:1000px){ #v-vpn .vgrid{grid-template-columns:minmax(0,1.25fr) minmax(0,1fr); gap:var(--s6, 24px)} }
+#v-vpn .vmain{display:grid; gap:var(--s4); align-content:start; min-width:0}
+#v-vpn .vhl{display:grid; gap:4px; min-width:0}
+#v-vpn .vline{margin:0; line-height:20px; color:var(--t1)}
+#v-vpn .vsrv{margin:0 0 0 20px; font-size:var(--fs-cap, 12px); line-height:16px; color:var(--t3); overflow-wrap:anywhere}
+#v-vpn .vacts{display:flex; flex-wrap:wrap; gap:var(--s2); margin:var(--s2) 0 0 20px}
+#v-vpn .vacts .dng{color:var(--red-t)}
+#v-vpn .vset{display:grid; min-width:0}
+#v-vpn .vrow,#vpnDlg .vrow,#detail .vpnc .vr{display:grid; grid-template-columns:minmax(0,1fr) auto; gap:12px 16px; align-items:start; padding:12px 0; border-top:1px solid var(--hair, var(--line))}
+#v-vpn .vrow .vk,#vpnDlg .vrow .vk,#detail .vpnc .vk{display:grid; gap:4px; min-width:0}
+#v-vpn .vrow .vk b,#vpnDlg .vrow .vk b,#detail .vpnc .vk b{font-weight:500; line-height:20px; color:var(--t1)}
+#v-vpn .vrow .vk small,#vpnDlg .vrow .vk small,#detail .vpnc .vk small{font-size:var(--fs-cap, 12px); line-height:16px; color:var(--t2); text-wrap:pretty}
+#v-vpn .vrow .vv,#vpnDlg .vrow .vv,#detail .vpnc .vv{display:flex; align-items:center; min-height:20px}
+#v-vpn .vrow2{grid-template-columns:minmax(0,1fr)}   /* the stop choice is wide: it goes under its words */
+#v-vpn .vrow2 .vv{justify-content:flex-start}
+
+/* the stop choice: two buttons in one control */
+#v-vpn .seg2,#vpnDlg .seg2{display:inline-flex; gap:2px; padding:2px; border-radius:8px; background:var(--soft); max-width:100%}
+#v-vpn .seg2 button,#vpnDlg .seg2 button{height:28px; padding:0 12px; border:0; border-radius:6px; background:none; color:var(--t2); font:inherit; font-weight:500; cursor:pointer; white-space:nowrap}
+#v-vpn .seg2 button[aria-pressed="true"],#vpnDlg .seg2 button[aria-pressed="true"]{background:var(--tile); color:var(--t1); box-shadow:0 0 0 1px var(--hair), 0 1px 2px rgba(0,0,0,.06)}
+:root[data-theme="dark"] :is(#v-vpn,#vpnDlg) .seg2 button[aria-pressed="true"]{background:#2A2A2A; box-shadow:none}
+#v-vpn .seg2 button:focus-visible,#vpnDlg .seg2 button:focus-visible{outline:2px solid var(--blue); outline-offset:1px}
+#vpnDlg .seg2{justify-self:start; background:var(--soft)}
+#vpnDlg .seg2 button[aria-pressed="true"]{background:var(--card)}
+
+/* its devices */
+#v-vpn .vdevs{display:grid; gap:var(--s2); align-content:start; min-width:0}
+#v-vpn .vdh{display:flex; align-items:center; gap:var(--s2); min-height:32px}
+#v-vpn .vdh h3{margin:0; font-size:var(--fs-body); line-height:20px; font-weight:600}
+#v-vpn .vdh .btn2{margin-left:auto}
+#v-vpn .vdl{list-style:none; margin:0; padding:0; display:grid}
+#v-vpn .vdl li{display:grid; grid-template-columns:28px minmax(0,1fr) auto; align-items:center; gap:var(--s3); min-height:44px; border-top:1px solid var(--hair)}
+#v-vpn .vdn{display:flex; align-items:baseline; gap:var(--s3); min-width:0}
+#v-vpn .vdn .vst{margin-left:auto}
+#v-vpn .vdl .ic{width:28px; height:28px; border-radius:8px; background:var(--inset); display:grid; place-items:center; color:var(--t2)}
+#v-vpn .vdl .nl{color:var(--t1); font-weight:500; text-decoration:none; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; min-width:0; border-radius:4px}
+#v-vpn .vdl .nl:hover{color:var(--blue)}
+#v-vpn .vdl .nl:focus-visible{outline:2px solid var(--blue); outline-offset:2px}
+#v-vpn .vst{font-size:var(--fs-cap, 12px); line-height:16px; color:var(--t2); white-space:nowrap}
+#v-vpn .vst.bad{color:var(--red-t); font-weight:500}
+#v-vpn .vst.t3{color:var(--t3)}
+#v-vpn .vnone{margin:0; padding:var(--s3) 0; border-top:1px solid var(--hair); color:var(--t3); line-height:20px}
+#v-vpn .vdevs > .note{margin:0}
+/* Remove on each row stays quiet beside the name: a text button until it is hovered */
+:root[data-redesign] #v-vpn .vdl .btn2.ghost{align-self:center; height:28px; padding:0 8px; background:none; box-shadow:none; color:var(--t2); font-weight:500}
+:root[data-redesign] #v-vpn .vdl .btn2.ghost:hover{background:var(--soft); color:var(--t1)}
+#v-vpn .vdh .btn2,#v-vpn .vhd .btn2,#v-vpn .vacts .btn2,#v-vpn .vnote .btn2{align-self:center}
+
+/* a job's steps (on the card while it runs, and in the dialog) */
+:is(#v-vpn,#vpnDlg) .vsteps{list-style:none; margin:0; padding:0; display:grid; gap:var(--s2, 8px)}
+:is(#v-vpn,#vpnDlg) .vsteps li{display:grid; grid-template-columns:16px minmax(0,1fr); gap:var(--s3, 12px); align-items:start; line-height:20px}
+:is(#v-vpn,#vpnDlg) .vsteps li > :first-child{margin-top:2px}
+:is(#v-vpn,#vpnDlg) .vsteps .gl{display:inline-flex}
+:is(#v-vpn,#vpnDlg) .vsteps .gl .si{width:16px; height:16px}
+:is(#v-vpn,#vpnDlg) .vsteps .dot{width:8px; height:8px; margin:6px 4px 0; border-radius:50%; background:var(--line-2); display:block}
+:is(#v-vpn,#vpnDlg) .vsteps b{font-weight:500; color:var(--t1)}
+:is(#v-vpn,#vpnDlg) .vsteps li.s-pending b,:is(#v-vpn,#vpnDlg) .vsteps li.s-skipped b{color:var(--t3); font-weight:400}
+:is(#v-vpn,#vpnDlg) .vsteps small{display:block; margin-top:4px; font-size:var(--fs-cap, 12px); line-height:16px; color:var(--t2)}
+:is(#v-vpn,#vpnDlg) .vsteps li.s-failed small{color:var(--red-t)}
+
+/* the ⋯ menu (insights.js draws it in the body): Remove in red */
+.nv.menu[data-kind="vpn"] button.dng{color:var(--red-t)}
+
+/* ---------- the dialog ---------- */
+#vpnDlg{width:min(560px, calc(100vw - 32px))}
+#vpnDlg .dlgc{gap:12px; font-size:13px; line-height:20px; max-height:calc(100dvh - 32px); overflow:auto; box-sizing:border-box}
+#vpnDlg .dth{display:flex; align-items:baseline; justify-content:space-between; gap:12px}
+#vpnDlg h2{margin:0; font-size:15px; line-height:20px; font-weight:600; overflow-wrap:anywhere}
+#vpnDlg h2:focus{outline:none}
+#vpnDlg .stp{color:var(--t3); font-size:12px; white-space:nowrap}
+#vpnDlg p{margin:0; color:var(--t2); text-wrap:pretty}
+#vpnDlg .fl{display:grid; gap:6px; min-width:0}
+#vpnDlg .fl > span,#vpnDlg .fl > label > span{color:var(--t2); font-size:12px; line-height:16px; font-weight:500}
+#vpnDlg .fl .opt{font-style:normal; font-weight:400; color:var(--t3); margin-left:4px}
+#vpnDlg .field{height:32px; padding:0 10px; font:inherit; width:100%; box-sizing:border-box; min-width:0}
+#vpnDlg .field.mono,#vpnDlg .vconf{font-family:ui-monospace,SFMono-Regular,Menlo,monospace; font-size:12px}
+#vpnDlg .field[aria-invalid="true"]{border-color:var(--red); box-shadow:0 0 0 1px var(--red)}
+#vpnDlg .vconf{height:auto; min-height:calc(8 * 18px + 16px); padding:8px 10px; line-height:18px; resize:vertical; white-space:pre; overflow:auto}
+#vpnDlg .vpick{display:flex; gap:8px; flex-wrap:wrap}
+#vpnDlg .vline2{display:grid; grid-template-columns:minmax(0,1fr) auto; gap:8px}
+#vpnDlg .vman{display:grid; gap:12px}
+#vpnDlg .res{color:var(--t1); line-height:20px; min-height:20px; overflow-wrap:anywhere}
+#vpnDlg .res.bad{color:var(--red-t)}
+#vpnDlg .res:empty{display:none}
+#vpnDlg .field::placeholder{color:var(--t3)}
+#vpnDlg .k2{color:var(--t3); font-size:12px; line-height:16px}
+#vpnDlg .res + .k2{margin-top:-8px; padding-left:20px}
+#vpnDlg .apcmd{display:grid; grid-template-columns:minmax(0,1fr) auto; gap:8px; align-items:start}
+#vpnDlg pre{margin:0; padding:7px 12px; border-radius:8px; background:var(--soft); box-shadow:inset 0 0 0 1px var(--line); font:12px/18px ui-monospace,SFMono-Regular,Menlo,monospace; color:var(--t1); white-space:pre-wrap; overflow-wrap:anywhere; user-select:all}
+#vpnDlg .linkb{justify-self:start; border:0; background:none; padding:0; font:inherit; color:var(--blue); cursor:pointer; text-align:left}
+#vpnDlg .linkb:hover{text-decoration:underline; text-underline-offset:3px}
+#vpnDlg .linkb:focus-visible{outline:2px solid var(--blue); outline-offset:2px; border-radius:4px}
+#vpnDlg .vdlg{border-top:0; padding:0}
+#vpnDlg .dlgb{display:flex; gap:8px; align-items:center; flex-wrap:wrap; margin-top:4px}
+#vpnDlg .dlgb .grow{flex:1}
+#vpnDlg .btn{height:32px; padding:0 14px; min-width:0; display:inline-flex; align-items:center; white-space:nowrap}
+#vpnDlg .btn[aria-disabled="true"]{opacity:.64; cursor:not-allowed}
+/* the plan: each change on its own line, a box beside the ones that need an OK */
+#vpnDlg .vplan{list-style:none; margin:0; padding:0; display:grid; border-bottom:1px solid var(--line)}
+#vpnDlg .vplan li{border-top:1px solid var(--line); padding:10px 0}
+#vpnDlg .vci{display:grid; grid-template-columns:16px minmax(0,1fr); gap:10px; align-items:start}
+#vpnDlg label.vci{cursor:pointer}
+#vpnDlg .vci input,#vpnDlg .vck input,#vpnDlg .vpo input{margin:2px 0 0; width:16px; height:16px; accent-color:var(--blue)}
+#vpnDlg .vci .dot{width:6px; height:6px; margin:7px 5px 0; border-radius:50%; background:var(--t3)}
+#vpnDlg .vci b{font-weight:500; color:var(--t1); display:block}
+#vpnDlg .vci small{display:block; margin-top:4px; color:var(--t2); font-size:12px; line-height:16px}
+#vpnDlg .vtech summary{cursor:pointer; color:var(--t2); font-size:12px; line-height:16px; width:max-content}
+#vpnDlg .vtech .mono{margin-top:8px; padding:8px 12px; border-radius:8px; background:var(--soft); font:12px/18px ui-monospace,SFMono-Regular,Menlo,monospace; color:var(--t2); overflow-wrap:anywhere; display:grid; gap:4px}
+#vpnDlg .vck{display:grid; grid-template-columns:16px minmax(0,1fr); gap:10px; align-items:start; cursor:pointer; color:var(--t1)}
+/* Add devices: one row per device */
+#vpnDlg .vpicks{display:grid; max-height:min(360px, 50dvh); overflow:auto; border-bottom:1px solid var(--line)}
+#vpnDlg .vpo{display:grid; grid-template-columns:16px 28px minmax(0,1fr); gap:10px; align-items:center; padding:8px; border-top:1px solid var(--line); cursor:pointer}
+#vpnDlg .vpo input{margin:0}
+#vpnDlg .vpo:hover{background:var(--soft); border-radius:8px; border-top-color:transparent}
+#vpnDlg .vpo:hover + .vpo{border-top-color:transparent}
+#vpnDlg .vpo .sq{width:28px; height:28px; border-radius:8px; background:var(--soft); display:grid; place-items:center; color:var(--t2)}
+#vpnDlg .vpt{display:grid; gap:2px; min-width:0}
+#vpnDlg .vpt b{font-weight:500; color:var(--t1); overflow:hidden; text-overflow:ellipsis; white-space:nowrap}
+#vpnDlg .vpt small{color:var(--t2); font-size:12px; line-height:16px; overflow:hidden; text-overflow:ellipsis; white-space:nowrap}
+#vpnDlg .vpt small.vfw{white-space:normal; margin-top:2px}   /* port forwards that stop working on the VPN: wraps, never cut */
+#vpnDlg .vpe{padding:12px 0}
+/* Add: the three ways, one row each */
+#vpnDlg .vways{display:grid; border-bottom:1px solid var(--line)}
+#vpnDlg .vway{display:grid; grid-template-columns:28px minmax(0,1fr) 16px; gap:10px; align-items:center; width:100%; padding:10px 8px; margin:0; border:0; border-top:1px solid var(--line);
+  background:none; font:inherit; color:inherit; text-align:left; cursor:pointer}
+#vpnDlg .vway:hover{background:var(--soft); border-radius:8px; border-top-color:transparent}
+#vpnDlg .vway:hover + .vway{border-top-color:transparent}
+#vpnDlg .vway:focus-visible{outline:2px solid var(--blue); outline-offset:-2px; border-radius:8px}
+#vpnDlg .vway > svg{color:var(--t3)}
+#vpnDlg .vway .vpt small{white-space:normal}
+/* a tunnel lookout can't use: listed, greyed name, the reason under it */
+#vpnDlg .vpo.off{cursor:default}
+#vpnDlg .vpo.off:hover{background:none}
+#vpnDlg .vpo.off b{color:var(--t2)}
+#vpnDlg .vpt small.vwhy{white-space:normal}
+/* nothing found, or Tailscale not ready: the sentence and what to do */
+#vpnDlg .vempty{display:grid; gap:4px; padding:12px 0; border-top:1px solid var(--line); border-bottom:1px solid var(--line)}
+#vpnDlg .vempty b{font-weight:500; color:var(--t1)}
+#vpnDlg .vempty p{margin:0}
+#vpnDlg .vempty > div{margin-top:8px}
+
+/* ---------- a device's page: Send through a VPN, then its two choices ---------- */
+#detail .vpnc{display:grid; padding:0 20px; border-top:1px solid var(--line)}
+#detail .vpnc .vr{border-top-color:var(--line)}
+#detail .vpnc .vr:first-child{border-top:0}
+#detail .vpnc + .btns{border-top:1px solid var(--line)}
+#detail .vpnc .vk label{cursor:default}
+#detail .vpnq{margin:0; padding:12px 20px; border-top:1px solid var(--line); color:var(--t2); font-size:13px; line-height:20px}
+#detail .vpnq .linkbtn{font-size:inherit; padding:0; min-height:0; height:auto; color:var(--blue)}
+#detail .vsel{height:32px; max-width:320px; padding:0 30px 0 10px; border-radius:8px; border:1px solid var(--line-2); font:inherit; font-size:13px; color:var(--t1); text-overflow:ellipsis;
+  appearance:none; -webkit-appearance:none; cursor:pointer; background:var(--card) no-repeat right 10px center / 10px 6px url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 10 6'%3E%3Cpath d='M1 1l4 4 4-4' fill='none' stroke='%2371717A' stroke-width='1.5' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E")}
+#detail .vpnc .vsel{min-width:200px}   /* the choices line up on one edge */
+:root[data-theme="dark"] #detail .vsel{background-color:rgba(255,255,255,.035)}
+#detail .vsel:focus-visible{outline:2px solid var(--blue); outline-offset:1px}
+#detail .vsel:hover{background-color:var(--soft)}
+#detail .hop .hi svg.li{fill:none; stroke:currentColor; stroke-width:1.7; stroke-linejoin:round}
+
+/* ---------- phones ---------- */
+@media (max-width:760px){
+  #v-vpn .btn2,#v-vpn .icbtn.more,:root[data-redesign] #v-vpn .vdl .btn2.ghost{height:36px}
+  #v-vpn .icbtn.more{width:36px}
+  #v-vpn .seg2{display:flex; width:100%}
+  #v-vpn .seg2 button{flex:1; height:32px; padding:0 8px; white-space:normal; line-height:16px}
+  #v-vpn .vsrv,#v-vpn .vacts{margin-left:20px}
+  #v-vpn .vdl li{padding:6px 0}
+  #v-vpn .vdn{display:grid; gap:0}
+  #v-vpn .vdn .vst{margin-left:0}
+  #vpnDlg .btn{height:36px}
+  #vpnDlg .field{height:36px; font-size:16px}
+  #vpnDlg .field.mono,#vpnDlg .vconf{font-size:16px}
+  #vpnDlg .seg2 button{height:32px}
+  #vpnDlg .vway{padding:12px 8px}
+  #detail .vsel{height:36px; font-size:16px; width:100%; max-width:100%}
+  #detail .vpnc .vr:has(select){grid-template-columns:minmax(0,1fr)}
+}
+@media (max-width:600px){
+  /* the dialog rises from the bottom */
+  #vpnDlg{margin-top:auto; margin-bottom:0; width:100vw; max-width:100vw; max-height:92dvh}
+  #vpnDlg .dlgc{border-radius:12px 12px 0 0; padding-bottom:calc(20px + env(safe-area-inset-bottom,0px)); max-height:92dvh}
+  #vpnDlg .vpicks{max-height:44dvh}
+}

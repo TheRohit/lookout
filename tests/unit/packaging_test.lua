@@ -281,6 +281,42 @@ T.test("package files: brand logos in the main package, luci-app-lookout", funct
   T.match(T.sh("sh " .. q(plug) .. " call frob"), '"unknown method"')
 end)
 
+-- An upgrade must never run _uninstall: it would delete the VPN's connections, rules and boot
+-- guard (setup.clean) along with the firewall table. opkg runs the old package's prerm on an
+-- upgrade with PKG_UPGRADE=1 (on a removal 0); apk 3 (25.12) runs no pre-deinstall on an upgrade
+-- at all, only the new package's post-upgrade (OpenWrt's postinst with PKG_UPGRADE=1). Both
+-- checked against the real package managers in the 24.10 and 25.12 images (dev-notes "Upgrades").
+T.test("package scripts: an upgrade stops and restarts the service, never uninstalls; a removal does", function()
+  local mk = T.readf(PK .. "/openwrt/lookout/Makefile")
+  local function body(name)
+    local b = mk:match("define Package/lookout/" .. name .. "\n(.-)\nendef")
+    T.ok(b, name); return (b:gsub("%$%$", "$"))
+  end
+  local d = T.tmpdir()
+  local log = d .. "/log"
+  T.writef(d .. "/init", "#!/bin/sh\necho \"init $1\" >> " .. log .. "\n")
+  T.writef(d .. "/cli", "#!/bin/sh\necho \"cli $1\" >> " .. log .. "\n")
+  os.execute("chmod 755 " .. q(d .. "/init") .. " " .. q(d .. "/cli"))
+  local function run(name, upgrade)
+    local sc = body(name):gsub("/etc/init%.d/lookout", d .. "/init"):gsub("/usr/lib/lookout/cli%.lua", d .. "/cli")
+    T.writef(d .. "/s", sc); os.remove(log)
+    local env = upgrade == nil and "unset PKG_UPGRADE IPKG_INSTROOT; " or ("unset IPKG_INSTROOT; PKG_UPGRADE=" .. upgrade .. " ")
+    local rc = T.sh(env .. "sh " .. q(d .. "/s") .. "; echo $?")
+    return (T.readf(log) or ""), rc
+  end
+  T.same({ run("prerm", "1") }, { "init stop\n", "0\n" }, "opkg upgrade: stopped, nothing removed")
+  T.same({ run("prerm", "0") }, { "init stop\ncli _uninstall\n", "0\n" }, "opkg removal")
+  T.same({ run("prerm", nil) }, { "init stop\ncli _uninstall\n", "0\n" }, "apk removal (no PKG_UPGRADE)")
+  T.same({ run("postinst", "1") }, { "init restart\n", "0\n" }, "upgrade: the new version runs")
+  T.same({ run("postinst", nil) }, { "", "0\n" }, "first install: the default postinst starts it")
+  -- apk's pre-upgrade/post-upgrade come only from postinst: no other script could uninstall
+  for n in mk:gmatch("define Package/lookout/(%w+)") do
+    T.ok(n == "install" or n == "conffiles" or n == "description" or n == "postinst" or n == "prerm" or n == "postrm", "package script: " .. n)
+  end
+  T.ok(not body("postinst"):find("_uninstall", 1, true)); T.ok(not body("postrm"):find("_uninstall", 1, true))
+  os.execute("rm -rf " .. q(d))
+end)
+
 T.test("package files: default UCI config (plan 6.2) parses and has safe defaults", function()
   local C = require "lookout.config"
   local secs = require("lookout.settings").parse(T.readf(FILES .. "/lookout.config"))

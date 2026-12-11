@@ -160,6 +160,7 @@ Emitted by the collector, in no particular order:
 | `lookouts_unlisted` | array | The latest of those (at most 8), so the owner can confirm a real one into the list (see "Other lookouts"). Absent when none. | new |
 | `lookouts_missing` | array | Boxes the owner confirmed that are not in `lookouts` (see "Other lookouts"). Absent when none. | new |
 | `nodes` | array | The boxes of this network: this one, the confirmed lookouts and the access points the owner named (see "Access points"). Absent when there are none of those. | new |
+| `vpn` | object | The VPN connections single devices can be sent through (see "VPN"). Present only while `caps.vpn.ok`. | new |
 | `lan` | object | `{ segments: [...] }`. | `router.lan_ip` |
 | `radios` | array | Wi-Fi radios. | `radios` |
 | `devices` | array | Devices online now. | `devices` (Wi-Fi only) |
@@ -203,6 +204,7 @@ degraded way). The doctor check each one comes from:
 | `sync` | `sync.config` | | `not_configured` |
 | `ipv6` | `net.ipv6` | | `no_ipv6` |
 | `aps` | (`nodes`) | | `ap_mode` (an access point's lookout never asks other access points). Present only with `nodes[]`. |
+| `vpn` | (lookoutd: the firewall probe and the topology) | `flush` (only with `ok`: how a device's open connections are deleted when its path changes: `"proc"` through `/proc/net/nf_conntrack`, `"conntrack"` with the conntrack tool, `false` no way, so they may stay on the old path for a few minutes) | `needs_nftables` (the firewall is not nftables: vendor firmware, iptables), `ap_mode` (an access point), `marks_in_use` (another tool's rules use the packet-mark bits lookout needs, or a multi-WAN balancer is enabled and no connection exists yet). Present in every document lookoutd writes. |
 
 ### `router`
 
@@ -502,6 +504,168 @@ access points the owner named in Settings › Access points (`config ap` section
   role 'feeder'`) there is no state document: every op but `feed` answers 403
   `{ error: "feeder", main? }` and the page says in one line where its devices show.
 
+### VPN (`vpn`)
+
+Single devices can be sent through a VPN connection (`lib/lookout/vpn.lua`): on a router whose
+firewall is nftables, not on an access point (`caps.vpn`). The top-level `vpn` is present only
+while `caps.vpn.ok`; `conns` is empty until a connection is added.
+
+- `vpn`: `{ max, other?, conns }`. `max`: how many connections this router can have (4, one
+  packet-mark slot each). `other: true`: another tool on the router also chooses connections for
+  devices (an enabled policy-routing service, or another tool's `fwmark` rules; lookout's own
+  remote-access mesh rules do not count), from the last check (`GET op=vpn`'s `check.other`); the
+  page shows a notice. The tunnels and exit nodes not added yet are in `GET op=vpn` (below).
+- `conns[]`: `{ id, name, kind, owned, dev?, state, since?, handshake?, rx_bytes?, tx_bytes?, server?,
+  ip4?, down, dns, dns4, has_key?, devices }`.
+  - `id`: `c1` to `c4`, the slot (the `config vpn` section's name). Devices and the write calls name it.
+  - `kind`: `wireguard` | `tunnel` (another kind of tunnel, set up outside lookout: an OpenVPN
+    client's tun device) | `exit` (a Tailscale exit node). `owned`: lookout made it (its network and
+    firewall sections); `false`: set up outside lookout, which only routes devices through it and
+    never changes, restarts or removes it. `dev`: set up outside lookout, the device it uses
+    (`tun0`, `wg0`; `tailscale0` for an exit node).
+  - `state`: `up`; `connecting` (saved, never answered); `down` (its interface is missing or not
+    up; a tun device also when its operstate says down; an exit node also when Tailscale no longer
+    uses it, as after a sign-in that reset Tailscale's settings, or isn't running: `why` `ts_off`
+    (Tailscale not running, or `tailscale0` gone), `other_exit` (another exit node set), `not_set`);
+    `stalled` (up, sending, no handshake for 3 minutes; an exit node: offline in its Tailscale
+    network); `missing` (WireGuard is no longer
+    installed, as after a firmware upgrade); `needs_firewall` (the firewall does not let the home
+    network out through it). `since`: when it entered that state.
+  - `handshake` (ts), `rx_bytes`, `tx_bytes`: WireGuard, read with `wg show <dev>
+    latest-handshakes` and `transfer` every 30 cycles (never `dump` or `showconf`, which print the
+    private key). No `handshake`: none yet. A tunnel's `rx_bytes` and `tx_bytes` are its device's
+    counters (`/sys/class/net/<dev>/statistics`); an exit node has none (`tailscale0` carries all
+    the router's Tailscale traffic).
+  - `server`: the server's host name or address (an exit node: its name in Tailscale). `ip4`:
+    this router's address in the tunnel.
+  - `down`: `block` (its devices have no internet while it is not up) | `direct` (they use the
+    normal connection until it is back). `dns`: its devices' lookups go to `dns4` (0 to 2 IPv4
+    addresses) through the tunnel. A device can have its own choice of either.
+  - `has_key: true`: a private key is stored. No key ever appears in the document or an answer.
+  - `devices`: how many devices are assigned to it, online or not.
+- `devices[].vpn` and `offline[].vpn` (only on an assigned device): `{ via, down?, dns?, state }`.
+  `via` is `conns[].id`; `down` (`block` | `direct`) and `dns` (`true`: through the VPN, `false`:
+  through this router) are the device's own choices, absent when it follows the connection's.
+  `state` is what is true now: `on` (through the VPN), `blocked` (the connection is not up, or the
+  firewall refused the VPN rules, and the device has no internet), `direct` (the same, and it uses
+  the normal connection).
+- `devices[].fwd` and `offline[].fwd`: the router's port forwards that reach the device, present
+  only while a VPN connection exists and only on a device that has one (`lib/lookout/portfwd.lua`).
+  A device on the VPN can't be reached by any of them: the guard refuses its answers to a
+  connection that came in over the WAN. At most 8 entries `{ proto, port?, last?, name?, upnp? }`:
+  the owner's first (`/etc/config/firewall` redirects, target DNAT, from a WAN zone, to an IPv4
+  `dest_ip`), then the ports apps opened by themselves (`upnp: true`, miniupnpd's lease file).
+  `proto` `tcp` | `udp` | `both`; `port` the internet side's port (absent: every port), `last` a
+  range's last port; `name` the forward's name or the app's description.
+- Health items, one of each at most, naming every connection concerned: `vpn_down` (`error`: a
+  connection is down or not answering while devices on it have no internet; the number in its text
+  counts what the connection's card counts: devices connected now, not blocked by the owner, whose
+  effective choice is `block`; none, no item), `vpn_missing`
+  (`warn`: WireGuard is no longer installed) and `vpn_rules` (`error`: the firewall refused the VPN
+  rules, so devices whose connection is up are not going through it; lookoutd tries again every 5
+  cycles and the item goes once they load), `action` `view:vpn`.
+
+API (`api.lua`, `lib/lookout/vpn/handlers.lua`, `vpn/api.lua`, `vpn/setup.lua`; examples in
+`tests/contract/api.json`):
+
+- `POST op=vpn_device { mac | macs, via?, down?, dns? }` -> `{ ok, vpn: { via, down?, dns? } | null }`
+  (`mac`), `{ ok, devices: { <mac>: { via, down?, dns? } } }` (`macs` with `via`) or `{ ok }`
+  (`macs` without). `macs`: 1 to 64 MACs, one write and one firewall rebuild for all (the VPN page's
+  Add devices). `via` sends the devices through that connection (a move keeps their own choices);
+  without it they go back to the normal connection. `down`: `block` | `direct` | `inherit`; `dns`: `vpn`
+  | `router` | `inherit` (`inherit`: the connection's). Refusals (400 `error`): `mac` (a malformed
+  MAC, or neither or both of `mac` and `macs`), `macs` (not a list of 1 to 64), `id`,
+  `down`, `dns`, `vpn_gone` (no such connection), `vpn_not_ready` (it needs a firewall change or
+  WireGuard), `vpn_full` (64 devices), `vpn_unsupported`, the access point sentence.
+- `POST op=vpn_conn { id, name?, down?, dns?, dns4? }` -> `{ ok }`; `down` `block` | `direct`,
+  `dns` a boolean, `dns4` up to 2 IPv4 addresses. Refusals: `id`, `name`, `down`, `dns4` (DNS on
+  with no address), `vpn_gone`.
+- `POST op=vpn_apply { id?, name, conf, newkey?, down?, dns?, consents? }` -> 202 `{ job }`: add a
+  WireGuard connection (or change connection `id`). `conf` holds the fields the page read from the
+  provider's file, never the file: `private_key?`, `public_key`, `preshared_key?` (44 characters of
+  base64), `addresses` (1 or 2 CIDRs), `dns4?`, `mtu?` (1280-1500), `endpoint_host` (a host name or
+  an IPv4 or IPv6 address), `endpoint_port`, `allowed_all: true` (the file's AllowedIPs cover
+  `0.0.0.0/0`), `keepalive?` (0-600); any other key (`PostUp`, `Table` ...) is dropped, and a
+  value with a quote, a space or a shell character refuses the whole `conf`. `consents`: of
+  `install`, `net_restart`, `fw_zone`. Refusals: 400 the argument's name (`conf`,
+  `name` ...), `vpn_full` (4 connections), `vpn_key` (a new connection without a key, or
+  `newkey` with no key made), `dns4` (DNS through the VPN with no DNS address), `vpn_unsupported`,
+  `vpn_gone`; 409 `busy` (another VPN job runs; a running check does not count), `vendor_firmware`.
+- `POST op=vpn_adopt { name, dev | exit, down?, dns?, dns4?, consents? }` -> 202 `{ job }`: use
+  something already there. `dev`: a tunnel on the router (one of `GET op=vpn`'s `tunnels`, by its
+  device name); `exit`: a Tailscale exit node (one of `ts.nodes`, by its Tailscale IPv4 in
+  100.64.0.0/10), when lookout set Tailscale up (remote access). lookout never changes the tunnel;
+  for an exit node it first adds rules just before Tailscale's own (prefs 5261-5268, also kept as
+  netifd sections `network.lookout_vpn_exit<4|6>_<pref>` so they are in place from boot), then runs
+  `tailscale set --exit-node=<ip> --exit-node-allow-lan-access=true`, so only the devices sent
+  through it leave there and the router and every other device keep the normal connection. `dns4`: 0 to 2 IPv4 addresses typed by
+  the owner (`dns` needs one). `consents`: `fw_zone` (a tunnel in no firewall zone: its device
+  joins `lookout_vpn`) or `fw_forward` (a tunnel in a zone of its own: forwardings
+  `lookout_vpn_c<N>_<k>` from the home zones to that zone, which stays as it is). Refusals: `name`,
+  `dev` (neither or both of `dev` and `exit`, a bad device name, or one a connection already uses),
+  `exit` (not a Tailscale address), `exit_one` (one exit node connection at a time), `vpn_full`,
+  `dns4`, `vpn_unsupported`; 409 `busy`, `vendor_firmware`.
+- `POST op=vpn_job { verb, id?, uninstall?, consents? }` -> 202 `{ job }`; `verb` `check` |
+  `remove` (`uninstall`: with the last connection, uninstall the packages lookout installed; for
+  one set up outside lookout, only lookout's routing, firewall sections and record go, and an exit
+  node is turned off with `tailscale set --exit-node= --exit-node-allow-lan-access=false` before
+  lookout's rules go: only in lookout's own Tailscale, and only while Tailscale uses that exit
+  node; when Tailscale isn't running the `conn` step ends `warn` with a sentence) | `firewall` | `reinstall` | `restart` (an
+  exit node: chosen again in Tailscale). Refusals: `verb`, `id`, `vpn_gone`, `outside` (restart of
+  a tunnel set up outside lookout), 409 `busy`.
+- `POST op=vpn_keygen { forget? }` -> `{ public_key }`: a new key pair on the router (the private
+  key stays there, root only, for a day at most, used once by `vpn_apply` with `newkey: true` and
+  deleted when that succeeds). `forget: true` -> `{ ok }`: delete the waiting key (the page's
+  dialog closed without using it). Refusal: `vpn_no_wg`.
+- `POST op=vpn_plan { id?, verb?, conf_has_dns?, dev?, exit? }` (a reader; `verb` `apply` (default) |
+  `firewall` | `reinstall` | `adopt` (with `dev` or `exit`, as `vpn_adopt`)) -> `{ actions: [{ id, text, impact, consent, tech }], consents, check? }`:
+  what adding a connection (or changing connection `id`, its firewall change, the reinstall)
+  changes on the router, as the page lists it before the owner agrees; `consents` are the ones
+  `vpn_apply`, `vpn_adopt` or `vpn_job` needs. Action ids: `install`, `net_restart`, `conn`, `exit`,
+  `fw_zone`, `fw_forward`. For `adopt`, `check` says what stops using anything here (`adopt_ok`
+  below), not the WireGuard install. `check`
+  (`{ ok, why?, why_text? }`) is absent until the router has been checked; where the VPN is not
+  available `actions` is empty and `check` says why.
+- `GET op=vpn` -> `{ check?, job?, last?, tunnels?, ts? }`: the last check of this router (`{ ok, why?,
+  why_text?, installed, proto, zone, zones, other, multiwan, guard_off?, slots_free, install?,
+  adopt_ok, adopt_why?, adopt_text?, checked_at }`: `adopt_ok` nothing stops using a tunnel or an
+  exit node (no WireGuard needed; `adopt_why` `vendor_firmware`, `needs_nftables`, `marks_in_use`,
+  `no_lan_zone`), `other` another policy-routing tool, `multiwan` a multi-WAN balancer (then `why`
+  is `marks_in_use`), `guard_off` the firewall is set not to load added files, so the boot guard
+  is off; where the VPN is not available only `{ ok: false, why, why_text? }`), the running VPN job's id, and the last
+  finished job (not a check). With no check in the last 10 minutes and no job running, one starts
+  and `job` is its id (its `result` is the check). `tunnels`: `[{ dev, iface?, kind, zone?, up, ok,
+  why? }]`, at most 8, the usable ones first: tunnels set up outside lookout that no connection
+  uses (netifd WireGuard interfaces without a listen port, devices whose uevent says WireGuard, tun
+  and tap devices, the devices of enabled OpenVPN instances; never `lkvpnN`, `tailscale0` or the
+  LAN and WAN devices). `ok` only for a point-to-point device; `why` `not_p2p` (a tap device: a
+  gateway would be needed) or `server` (an OpenVPN server's device). `up` is read again on each
+  answer. `ts`: `{ state, nodes?, why?, current?, used? }`, `state` `none` (no Tailscale) |
+  `outside` (set up outside lookout: left alone) | `off` (lookout's, not running or not signed in) |
+  `ready`; `nodes`: `[{ ip, name, online }]`, the devices in its Tailscale network that offer to be
+  an exit node; `why: "exit_in_use"` with `current: { ip, online }`: Tailscale already sends the
+  whole router through an exit node that lookout did not set; `why: "other_routing"`: another tool
+  chooses connections for devices (`check.other`), and an exit node's rules would override it for
+  every device, so none is offered; `used: true`: an exit node connection exists.
+- A job's progress: `GET /api/remote/job?id=<job>` (the remote-access job runner):
+  `{ id, kind: "vpn" | "vpn_check", verb, done, ok?, error?, steps: [{ id, text, status, detail?, tech? }], t0,
+  t1?, result? }`, `status` `pending` | `running` | `ok` | `warn` | `failed` | `skipped`. Apply's
+  steps: `check`, `install`, `network`, `conn`, `firewall`, `contact` (skipped ones say why:
+  "Already installed", "Not needed", "Already in place"). A finished apply, reinstall or restart
+  has `result: { id, contact }`; `contact: false` with the `contact` step `warn` is the soft end
+  (saved, the server has not answered yet). A check runs as kind `vpn_check` (its own lock, so a
+  running check never makes `vpn_apply` or `vpn_job` answer `busy`). Remove: `devices`,
+  `firewall`, `conn`, `uninstall` (the connection's record goes only after the firewall step, so a
+  refused firewall change leaves the connection listed, its devices on the normal connection; set
+  up outside lookout: no `uninstall`); firewall: `check`, `firewall`; adopt: `check`, `firewall`,
+  `conn`, and `contact` for an exit node (a finished one has `result: { id, contact? }`). Failure codes (`error`): `consent`, `install`, `no_proto`,
+  `iface`, `firewall`, `zone_conflict`, `vpn_gone`, `vpn_full`, `vpn_key`, `pkg_busy` (another
+  install, lookout's or the owner's, holds the router's package manager), `outside`, adopt's
+  `tunnel_gone`, `not_p2p`, `server`, `ts_none`, `ts_outside`, `ts_off`, `exit_in_use`, `other_routing`, `exit_one`,
+  `exit_gone`, `exit_set` (Tailscale refused the exit node), and the check's own
+  `why` (`no_space`, `clock`, `no_lan_zone`, `offline`, `no_pkg` ...); the failed step carries the
+  sentence, and the job leaves nothing behind.
+
 ### `lan`, `radios`
 
 `lan.segments[]`: `{ id, ifname, role, ip4, cidr4, prefixes6 }`, `role` one of `lan`, `guest`,
@@ -545,6 +709,7 @@ channel is, 0-100, when the access point reports it), `bss[]` without `segment`.
 | `using` | object | `apps` `[[app, conns, last_ts, 0]]`, `sites`, `ips`, `p2p` `[port, peers]`, `cast { from, kind }`, `castto { to, kind }`. | `using`, `cast`, `castto` |
 | `mdns` | object | `{ name, model, maker, services[] }` from mDNS answers. | `md { n, m, mf, s }` |
 | `app_bytes` | array | `[[app, bytes]]` today, at most 10, from per-connection byte deltas. Only while `caps.flow_bytes.ok`. | new (phase 8) |
+| `vpn` | object | `{ via, down?, dns?, state }`: the device is sent through VPN connection `via` (see "VPN"). Only on assigned devices, `offline[]` too. | new |
 
 `offline[]`: `{ mac, last_seen, name, ip4, blocked, mdns }` (v1 `last`, `ip`, `md`).
 A router with stock firmware adds `segment`: the network it was last seen on.
@@ -628,7 +793,7 @@ while `caps.flow_bytes.ok`; otherwise per-app figures stay the estimated shares 
 - `health`: `[{ id, level: info|warn|error, since, text, fix }]`. Phase 8 raises `storage_missing`
   and `write_budget`; phase 7 adds the rest and `action`. Access points that share their devices:
   `ap_feed` (one item for all of them: `auth`, `unsupported` or `https_only` after it had shared its devices; one never set up is `setup` in `nodes[]` only), `warn`,
-  by name.
+  by name. VPN: `vpn_down`, `vpn_missing`, `vpn_rules` (see "VPN").
 - `vendor`: `{ <cap>: table }`. Airtel: `ssh_guard { ok, listening, iface, type, port, firmware, checked }`.
 
 ## Schema 1 compatibility (`op=state&v=1`)
@@ -1098,3 +1263,4 @@ cut to two entries and number series to four, keys reordered for reading, `you` 
 | 2 | Speeds on access points (2026-12-09) | Value added, no version change: `devices[].rate_src` `ap` (a device on an access point that shares its devices, from that access point's byte counters). API unchanged. |
 | 2 | Boxes plugged into boxes (2026-12-10) | Field added, no version change: `nodes[].parent` (`node`, `port`). A box that did not find the way to the main router lists no MACs on its ports. API unchanged. |
 | 2 | Private link to access points (2026-12-10) | Fields added, no version change: `nodes[].transport` (`ssh`, `http`), `nodes[].ssh` on `self`, states `wrong_key` and `no_ssh`; `nodes[].ports` also for `source: "ubus"` over the private link. API: `op=ap_setup` takes `renew` and answers `transport` (no `user` over SSH); `op=ap_pair` answers `transport`. |
+| 2 | Per-device VPN (2026-12-10) | Fields added, no version change: `caps.vpn` (`flush`; `needs_nftables`, `ap_mode`, `marks_in_use`), `vpn` (`max`, `other`, `conns[]`, `found`), `devices[].vpn` and `offline[].vpn`, `devices[].fwd` and `offline[].fwd` (port forwards, while a connection exists), health items `vpn_down`, `vpn_missing` and `vpn_rules`. API: `POST op=vpn_device`, `op=vpn_conn`, `op=vpn_apply`, `op=vpn_job`, `op=vpn_keygen`, `op=vpn_plan`, `GET op=vpn`; VPN jobs through `GET /api/remote/job`. |

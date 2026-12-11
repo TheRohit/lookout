@@ -28,7 +28,9 @@ if [ -n "$W" ]; then
 fi
 [ -L /tmp/netdash ] && rm -f /tmp/netdash   # rename-shim link
 #@else
+lua "$B/cli.lua" _vpn_clean 2>/dev/null
 nft delete table inet lookout 2>/dev/null
+rm -f /usr/share/nftables.d/ruleset-post/40-lookout-vpn.nft; nft delete table inet lookout_guard 2>/dev/null
 #@endif
 rm -rf @@RUN@@ $B
 echo "lookout removed"

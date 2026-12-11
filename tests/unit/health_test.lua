@@ -16,6 +16,44 @@ T.test("health: sources in order (storage, setup, remote, sync, aps); a failing 
   T.same(HEALTH.items({ data_free = 200 * 1048576 }), {})
 end)
 
+T.test("health: vpn_down while devices on a stopped connection have no internet; vpn_missing", function()
+  local VH = require "lookout.vpn.handlers"
+  local conn = function(id, name, down) return { id = id, name = name, down = down } end
+  local V = { conns = { conn("c1", "Home VPN", "block"), conn("c2", "Work", "direct"), conn("c3", "Travel", "block") },
+              health = { c1 = { state = "down", since = 100 }, c2 = { state = "down", since = 90 }, c3 = { state = "up", since = 50 } },
+              devs = { a = { via = "c1" }, b = { via = "c1", down = "direct" }, c = { via = "c2" }, d = { via = "c2", down = "block" }, e = { via = "c3" } } }
+  local h = VH.health_items(V)
+  T.eq(#h, 1); T.eq(h[1].id, "vpn_down"); T.eq(h[1].level, "error"); T.eq(h[1].action, "view:vpn"); T.eq(h[1].since, 90)
+  T.eq(h[1].text, "Home VPN and Work aren't working, so 2 devices have no internet until they're back.")
+  V.health.c2.state = "up"; V.health.c1.state = "stalled"
+  T.eq(VH.health_items(V)[1].text, "Home VPN isn't working, so 1 device has no internet until it's back.")
+  V.devs.a = nil
+  T.same(VH.health_items(V), {}, "no device without internet: no item")
+  V.health.c3.state = "missing"
+  h = VH.health_items(V)
+  T.eq(h[1].id, "vpn_missing"); T.eq(h[1].action, "view:vpn")
+  T.eq(h[1].text, "WireGuard is no longer installed, so Travel is off. Firmware upgrades remove added packages.")
+  T.same(VH.health_items({ conns = {}, health = {}, devs = {} }), {})
+end)
+
+-- the count is the connection card's: connected now, not blocked by the owner, effective "block"
+-- (the mock's --vpn=down: the TV online, the desktop offline, the Mac on "direct" -> 1)
+T.test("health: vpn_down counts only connected devices the owner has not blocked", function()
+  local VH = require "lookout.vpn.handlers"
+  local here = { tv = true, mac = true, ps5 = true }
+  local V = { conns = { { id = "c1", name = "Home VPN", down = "block" } }, health = { c1 = { state = "down", since = 100 } },
+              devs = { tv = { via = "c1" }, mac = { via = "c1", down = "direct" }, desktop = { via = "c1" }, ps5 = { via = "c1" } },
+              online = function(m) return here[m] == true end, blocked = function() return { "ps5" } end }
+  local h = VH.health_items(V)
+  T.eq(#h, 1); T.eq(h[1].text, "Home VPN isn't working, so 1 device has no internet until it's back.")
+  here.tv = nil
+  T.same(VH.health_items(V), {}, "every block device offline or blocked: no item")
+  here.desktop = true
+  T.eq(VH.health_items(V)[1].text, "Home VPN isn't working, so 1 device has no internet until it's back.")
+  V.blocked = function() return {} end; here.tv = true
+  T.eq(VH.health_items(V)[1].text, "Home VPN isn't working, so 3 devices have no internet until it's back.")
+end)
+
 T.test("health: storage_full under 5 MB free where history is kept", function()
   local ST = require "lookout.store"
   T.same(ST.health({ data_free = ST.FULL_BYTES }), {})
@@ -26,7 +64,7 @@ end)
 
 -- every id a source can raise is in health.IDS, and every listed id is raised somewhere
 T.test("health: one list of ids", function()
-  local files = { "router/lib/lookout/store.lua", "router/lib/lookout/setupd.lua", "router/lib/lookout/remote/handlers.lua", "router/lib/lookout/sync/queue.lua", "router/lib/lookout/nodes.lua", "router/lib/lookout/apfeed.lua" }
+  local files = { "router/lib/lookout/store.lua", "router/lib/lookout/setupd.lua", "router/lib/lookout/remote/handlers.lua", "router/lib/lookout/sync/queue.lua", "router/lib/lookout/nodes.lua", "router/lib/lookout/apfeed.lua", "router/lib/lookout/vpn/handlers.lua" }
   local found = {}
   for _, f in ipairs(files) do
     local src = T.readf(T.ROOT .. "/" .. f)

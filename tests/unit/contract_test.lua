@@ -18,8 +18,12 @@ local function site(given)
   local tmp = T.tmpdir()
   local S = { tmp = tmp, base = tmp .. "/base", run = tmp .. "/run", data = tmp .. "/base/data" }
   os.execute("mkdir -p " .. S.data .. "/days " .. S.run .. "/cmd " .. S.run .. "/setup " .. S.run .. "/handoff")
-  local conf = "config lookout 'main'\n\toption profile 'generic'\n\toption run_dir '" .. S.run .. "'\n\toption data_dir '" .. S.data .. "'\n"
+  local conf = "config lookout 'main'\n\toption profile '" .. (given.profile == "airtel" and "airtel-aot5222zy" or "generic") .. "'\n\toption run_dir '" .. S.run .. "'\n\toption data_dir '" .. S.data .. "'\n"
   if given.setup == "new" then conf = conf .. "\nconfig setup 'setup'\n\toption state 'new'\n" end
+  if given.vpn then   -- one connection lookout made (vpn.lua's record; README "given")
+    conf = conf .. "\nconfig vpn 'c1'\n\toption name 'Home VPN'\n\toption owner 'lookout'\n\toption iface 'lkvpn1'\n" ..
+           "\toption kind 'wireguard'\n\toption down 'block'\n\tlist dns4 '10.2.0.1'\n"
+  end
   T.writef(S.base .. "/lookout.conf", conf)
   T.writef(S.data .. "/key", KEY .. "\n")
   if given.setup == "new" then T.writef(S.data .. "/setup-token", CODE .. "\n") end

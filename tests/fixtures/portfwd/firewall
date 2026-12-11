@@ -1,0 +1,115 @@
+
+config defaults
+	option input 'REJECT'
+	option output 'ACCEPT'
+	option forward 'REJECT'
+	option synflood_protect '1'
+
+config zone
+	option name 'lan'
+	list network 'lan'
+	option input 'ACCEPT'
+	option output 'ACCEPT'
+	option forward 'ACCEPT'
+
+config zone
+	option name 'wan'
+	list network 'wan'
+	list network 'wan6'
+	option input 'REJECT'
+	option output 'ACCEPT'
+	option forward 'REJECT'
+	option masq '1'
+	option mtu_fix '1'
+
+# a second uplink whose zone is not called wan
+config zone
+	option name 'lte'
+	list network 'wanb'
+	option input 'REJECT'
+	option masq '1'
+
+config zone 'lookout_vpn'
+	option name 'lookout_vpn'
+	list network 'lkvpn1'
+	option masq '1'
+
+config forwarding
+	option src 'lan'
+	option dest 'wan'
+
+# Plex on the TV: tcp only, a name
+config redirect
+	option dest 'lan'
+	option target 'DNAT'
+	option name 'Plex'
+	option src 'wan'
+	option src_dport '32400'
+	option dest_ip '192.168.1.8'
+	option dest_port '32400'
+	option proto 'tcp'
+
+# no target (DNAT is the default), no proto (tcp udp), only dest_port, a range on the second uplink
+config redirect
+	option name 'Game server'
+	option src 'lte'
+	option dest_ip '192.168.1.20'
+	option dest_port '27015'
+
+config redirect
+	option name 'Range'
+	option src 'wan'
+	option src_dport '8000-8010'
+	option dest_ip '192.168.1.20'
+	list proto 'udp'
+
+# disabled
+config redirect
+	option name 'Old camera'
+	option enabled '0'
+	option src 'wan'
+	option src_dport '554'
+	option dest_ip '192.168.1.30'
+
+# SNAT, not a port forward
+config redirect
+	option target 'SNAT'
+	option src 'lan'
+	option dest 'wan'
+	option src_ip '192.168.1.40'
+	option src_dip '203.0.113.5'
+
+# IPv6 destination and family ipv6: skipped
+config redirect
+	option name 'v6 server'
+	option src 'wan'
+	option src_dport '443'
+	option dest_ip 'fd00::20'
+	option family 'ipv6'
+
+# from the LAN (a hairpin-only rule), not from the internet
+config redirect
+	option name 'Local DNS'
+	option src 'lan'
+	option src_dport '53'
+	option dest_ip '192.168.1.2'
+
+# to the router itself (no dest_ip)
+config redirect
+	option name 'SSH on 2222'
+	option src 'wan'
+	option src_dport '2222'
+	option dest_port '22'
+
+# every port to the server (no port at all), icmp only (nothing a forward carries)
+config redirect
+	option name 'Server'
+	option src 'wan'
+	option dest_ip '192.168.1.50'
+	option proto 'tcpudp'
+
+config redirect
+	option name 'Ping'
+	option src 'wan'
+	option dest_ip '192.168.1.51'
+	option proto 'icmp'

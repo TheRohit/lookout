@@ -1,0 +1,10 @@
+#!/bin/sh
+# fake /etc/init.d/network for the VPN tests: a restart lets the network service learn WireGuard
+# when the tools are installed (vpn.proto=never: it never does), then brings interfaces up.
+F="$FAKE_ROOT/var/fake"; mkdir -p "$F"; echo "network $*" >> "$F/init-calls.log"
+case "$1" in
+restart|reload)
+  [ -f "$FAKE_ROOT/usr/lib/fakepkg/wireguard-tools" ] && [ "$(cat "$F/vpn.proto" 2>/dev/null)" != never ] && : > "$F/proto-wg"
+  ubus call network reload ;;
+esac
+exit 0

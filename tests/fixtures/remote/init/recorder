@@ -1,3 +1,6 @@
 #!/bin/sh
 # sandbox stand-in for /etc/init.d/firewall and /etc/init.d/lookout: records the call
-F="$FAKE_ROOT/var/fake"; mkdir -p "$F"; echo "$(basename "$0") $*" >> "$F/init-calls.log"; exit 0
+# (a file $FAKE_ROOT/var/fake/<name>.fail makes it fail: a firewall that refuses its configuration)
+F="$FAKE_ROOT/var/fake"; mkdir -p "$F"; echo "$(basename "$0") $*" >> "$F/init-calls.log"
+[ -f "$F/$(basename "$0").fail" ] && exit 1
+exit 0

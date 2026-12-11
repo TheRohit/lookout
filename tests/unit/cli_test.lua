@@ -217,3 +217,82 @@ T.test("_handoff: the setup code during setup, then a one-time sign-in code api.
   T.match(login, "^Status: 200 OK"); T.match(login, "HttpOnly")
   T.eq(T.readf(d .. "/run/handoff/" .. j.code), nil, "used once")
 end)
+
+-- _vpn_clean and _uninstall (package removal): the per-device VPN's rules, tables, firewall and
+-- network sections, records and device list go; the owner's own sections stay. uci and ip are
+-- fakes on PATH here (a config dir of the test's own; ip only records), so nothing of the
+-- container changes.
+local function vpn_site()
+  local d = base(CONF ..
+    "\nconfig vpn 'c1'\n\toption name 'Home VPN'\n\toption owner 'lookout'\n\toption iface 'lkvpn1'\n\toption dns4 '10.2.0.1'\n" ..
+    "\nconfig vpn 'c3'\n\toption name 'Work'\n\toption iface 'lkvpn3'\n\nconfig vpn_main 'vpn'\n\toption installed '1'\n")
+  T.writef(d .. "/lookout.conf", T.readf(d .. "/lookout.conf"):gsub("config lookout 'main'\n", "config lookout 'main'\n\toption data_dir '" .. d .. "/data'\n", 1))
+  os.execute("mkdir -p " .. q(d .. "/fake/config") .. " " .. q(d .. "/fake/save") .. " " .. q(d .. "/data"))
+  T.writef(d .. "/fake/uci", "#!/bin/sh\nexec /sbin/uci -c " .. q(d .. "/fake/config") .. " -t " .. q(d .. "/fake/save") .. " \"$@\"\n")
+  T.writef(d .. "/fake/ip", "#!/bin/sh\necho \"ip $*\" >> " .. q(d .. "/fake/ip.log") .. "\nexit 1\n")
+  T.writef(d .. "/fake/ubus", "#!/bin/sh\necho \"ubus $*\" >> " .. q(d .. "/fake/ubus.log") .. "\n")
+  T.writef(d .. "/fake/nft", "#!/bin/sh\necho \"nft $*\" >> " .. q(d .. "/fake/nft.log") .. "\n")
+  os.execute("chmod 755 " .. q(d .. "/fake/uci") .. " " .. q(d .. "/fake/ip") .. " " .. q(d .. "/fake/ubus") .. " " .. q(d .. "/fake/nft"))
+  T.writef(d .. "/fake/config/firewall", "config zone 'lan'\n\toption name 'lan'\n\nconfig zone 'lookout_vpn'\n\toption name 'lookout_vpn'\n\tlist network 'lkvpn1'\n\n" ..
+    "config forwarding 'lookout_vpn_lan'\n\toption src 'lan'\n\toption dest 'lookout_vpn'\n\nconfig forwarding 'lookout_vpn_f2'\n\toption src 'guest'\n\toption dest 'lookout_vpn'\n\n" ..
+    "config zone 'myvpn'\n\toption name 'myvpn'\n")
+  T.writef(d .. "/fake/config/network", "config interface 'lan'\n\toption proto 'static'\n\nconfig interface 'lkvpn1'\n\toption proto 'wireguard'\n\toption private_key 'x'\n\n" ..
+    "config wireguard_lkvpn1 'lkvpn1_peer'\n\toption public_key 'y'\n\nconfig interface 'lkvpn10'\n\toption proto 'static'\n")
+  T.writef(d .. "/data/vpn.json", '{"v":1,"devices":{"02:00:5e:00:00:0a":{"via":"c1"}}}')
+  return d
+end
+local function fakecli(d, args)
+  local o = T.sh("cd " .. q(d) .. " && PATH=" .. q(d .. "/fake") .. ":$PATH LOOKOUT_BASE=" .. q(d) .. " lua " .. q(REPO .. "/router/cli.lua") .. " " .. args .. " 2>&1; echo \"rc=$?\"")
+  return (o:gsub("rc=%d+%s*$", "")), tonumber(o:match("rc=(%d+)%s*$"))
+end
+
+T.test("_vpn_clean removes the VPN's rules, tables, sections, records and device list", function()
+  local d = vpn_site()
+  local o, rc = fakecli(d, "_vpn_clean")
+  T.eq(rc, 0); T.match(o, "VPN connections removed%.")
+  local fw, net = T.readf(d .. "/fake/config/firewall"), T.readf(d .. "/fake/config/network")
+  T.ok(not fw:find("lookout_vpn", 1, true), fw); T.match(fw, "'myvpn'"); T.match(fw, "'lan'")
+  T.ok(not net:find("lkvpn1'", 1, true) and not net:find("lkvpn1_peer", 1, true), net); T.match(net, "'lkvpn10'", "only lookout's own names")
+  local conf = T.readf(d .. "/lookout.conf")
+  T.ok(not conf:find("config vpn", 1, true), "no vpn records"); T.match(conf, "config setup 'setup'", "the rest stays")
+  T.eq(T.readf(d .. "/data/vpn.json"), nil)
+  local ip = T.readf(d .. "/fake/ip.log") or ""
+  for n = 1, 4 do T.match(ip, "ip rule del pref 81" .. n .. "0"); T.match(ip, "ip route flush table 78" .. n) end
+  T.match(T.readf(d .. "/fake/ubus.log") or "", "ubus call network reload")
+  -- again: nothing to say
+  o = fakecli(d, "_vpn_clean")
+  T.eq(o, "")
+  os.execute("rm -rf " .. q(d))
+end)
+
+-- the boot guard's file is a fixed system path: only in a disposable container (root, and the
+-- file not there before the test)
+local GUARD = "/usr/share/nftables.d/ruleset-post/40-lookout-vpn.nft"
+local function guard_ok() return T.sh("id -u"):match("^0") and not T.readf(GUARD) and T.readf("/etc/openwrt_release") end
+
+T.test("_vpn_clean removes the VPN's boot guard file and table", function()
+  if not guard_ok() then T.skip("needs a disposable OpenWrt container as root") end
+  local d = vpn_site()
+  os.execute("mkdir -p /usr/share/nftables.d/ruleset-post && echo 'table inet lookout_guard' > " .. GUARD)
+  local o, rc = fakecli(d, "_vpn_clean")
+  T.eq(rc, 0); T.match(o, "VPN connections removed%.")
+  T.eq(T.readf(GUARD), nil, "the file")
+  T.match(T.readf(d .. "/fake/nft.log") or "", "nft delete table inet lookout_guard", "its table")
+  os.execute("rm -f " .. GUARD .. "; rm -rf " .. q(d))
+end)
+
+T.test("_uninstall takes the VPN connections too, and says so", function()
+  local d = vpn_site()
+  local guard = guard_ok()
+  -- a guard file whose module part already failed: _uninstall removes it itself
+  if guard then os.execute("mkdir -p /usr/share/nftables.d/ruleset-post && echo 'table inet lookout_guard' > " .. GUARD) end
+  local o, rc = fakecli(d, "_uninstall")
+  T.eq(rc, 0); T.match(o, "The VPN connections lookout added are removed")
+  T.ok(not T.readf(d .. "/fake/config/firewall"):find("lookout_vpn", 1, true))
+  T.ok(not T.readf(d .. "/lookout.conf"):find("config vpn", 1, true))
+  T.match(o, "lookout removed%.")
+  local nft = T.readf(d .. "/fake/nft.log") or ""
+  T.match(nft, "nft delete table inet lookout\n"); T.match(nft, "nft delete table inet lookout_guard")
+  if guard then T.eq(T.readf(GUARD), nil, "the boot guard file"); os.execute("rm -f " .. GUARD) end
+  os.execute("rm -rf " .. q(d))
+end)

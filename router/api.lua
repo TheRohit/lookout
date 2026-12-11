@@ -199,6 +199,16 @@ end
 -- remote access: the older read-only answer (lib/lookout/remote_status.lua)
 local function remote_status() return res("200 OK", require("lookout.remote_status").read(sys, {})) end
 
+-- the VPN page (lib/lookout/vpn/api.lua): GET op=vpn (the router's check, a running job, the last
+-- one; starts a check when none is fresh) and POST op=vpn_plan (what adding or changing a
+-- connection would change). Read-only; the changes are the vpn_* actions below.
+local function vpn_ctx()
+  return { sys = sys, cfg = cfg, base = BASE, run = RUN, data = DATA, commands = D,
+           fw_src = function() local ok, p = pcall(probe, "fw"); return ok and type(p) == "table" and p.SRC or nil end }
+end
+local function vpn_view() return res(require("lookout.vpn.api").view(vpn_ctx())) end
+local function vpn_plan(req) return res(require("lookout.vpn.api").plan(vpn_ctx(), req.body)) end
+
 -- the outcome of a queued action (202 { queued } while the collector has not run it yet)
 local function result(req) return res(D.result(req.q("id") or "")) end
 
@@ -363,6 +373,16 @@ local OPS = {
   ap_pair = { method = "POST", action = "ap_pair" },
   -- on an access point with its dashboard: share its devices with the main router, or stop
   feed_pair = { method = "POST", action = "feed_pair" }, feed_unpair = { method = "POST", action = "feed_unpair" },
+  -- the VPN page and the device page: send a device through a VPN connection (or back), a
+  -- connection's name, what its devices do while it is down, DNS through it
+  vpn_device = { method = "POST", action = "vpn_device" }, vpn_conn = { method = "POST", action = "vpn_conn" },
+  -- ... add or change a connection, remove / reinstall / restart it or let the firewall carry it
+  -- (jobs: 202 { job }, followed with GET /api/remote/job?id=), and a new key for one
+  vpn_apply = { method = "POST", action = "vpn_apply" }, vpn_job = { method = "POST", action = "vpn_job" },
+  vpn_keygen = { method = "POST", action = "vpn_keygen" },
+  -- ... or let a tunnel already on the router, or a Tailscale exit node, carry chosen devices
+  vpn_adopt = { method = "POST", action = "vpn_adopt" },
+  vpn = { method = "GET", why = "GET", run = vpn_view }, vpn_plan = { method = "POST", run = vpn_plan },
 }
 
 ------------------------------------------------------------------ routes

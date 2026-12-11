@@ -377,6 +377,13 @@ function M.build(L, x)
   -- router's Wi-Fi, or to a cable) is listed above as connected: not as offline too.
   local listed = {}
   for _, d in ipairs(devices) do listed[d.mac] = true end
+  -- a device sent through a VPN connection (vpn.lua): which one and what is true now
+  local vpn = L.vpn
+  if vpn then for _, d in ipairs(devices) do d.vpn = vpn:device(d.mac) end end
+  -- the port forwards that reach it (lookoutd's L.fwd, portfwd.lua: only while a VPN connection
+  -- exists), so the VPN can say which stop working; none, no key
+  local fwd = L.fwd
+  if fwd then for _, d in ipairs(devices) do d.fwd = fwd[d.mac] end end
   local offline = {}
   for _, o in ipairs(x.offline) do
     if not listed[o.mac] then
@@ -384,6 +391,8 @@ function M.build(L, x)
       -- last on (analytics/devices.lua keeps it with the device's history, every tick)
       local e = { mac = o.mac, last_seen = o.last, name = o.name, ip4 = o.ip, blocked = o.blocked, mdns = mdns(o.md) }
       if L.lans then e.segment = o.seg end   -- (set after: the vendor documents keep their key order)
+      if vpn then e.vpn = vpn:device(o.mac) end
+      if fwd then e.fwd = fwd[o.mac] end
       do local la, lw = require("lookout.aplive").left(o.mac, o.last); if la then e.left_at, e.left_why = la, lw end end   -- live feed: when and why it left Wi-Fi
       offline[#offline + 1] = roam_of(e)
     end
@@ -462,6 +471,15 @@ function M.build(L, x)
     doc.caps = c
     -- today's moves between this router and the access points that share their devices
     doc.roaming = require("lookout.apfeed").roaming(t)
+  end
+  -- whether this router can send single devices through a VPN (lookoutd: nftables, not an access
+  -- point), and its connections (vpn.lua; none until one is added)
+  if L.vpn_caps then
+    local c = {}
+    for k, v in pairs(doc.caps or {}) do c[k] = v end
+    c.vpn = L.vpn_caps
+    doc.caps = c
+    if L.vpn_caps.ok then doc.vpn = L.vpn and L.vpn:doc() or { max = 4, conns = {} } end
   end
   -- per-app bytes today, measured from connection byte deltas; only while caps.flow_bytes.ok
   -- (otherwise app figures are the estimated ones: lookups and open connections)
