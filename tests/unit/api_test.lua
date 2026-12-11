@@ -2,7 +2,7 @@
 -- cookie under the new name, and the old nd_key cookie accepted once and replaced (rename-shim).
 local T = ...
 
-local function api(env, state, files)
+local function api(env, state, files, old)
   local tmp = T.tmpdir()
   local base, run = tmp .. "/base", tmp .. "/run"
   os.execute("mkdir -p " .. base .. "/data " .. run)
@@ -10,13 +10,15 @@ local function api(env, state, files)
   T.writef(base .. "/data/key", "k3y\n")
   T.writef(run .. "/state.json", state or '{"v":1,"devices":[]}')
   for k, v in pairs(files or {}) do T.writef(run .. "/" .. k, v) end
+  for _, k in ipairs(old or {}) do os.execute("touch -t 200001010000 " .. run .. "/" .. k) end   -- written long ago
   local e = { "LOOKOUT_BASE=" .. base, "REQUEST_METHOD=GET" }
   for k, v in pairs(env) do e[#e + 1] = k .. "='" .. v .. "'" end
   local out = T.sh("env -i PATH=$PATH " .. table.concat(e, " ") .. " lua " .. T.ROOT .. "/router/api.lua 2>&1")
   local viewer = T.readf(run .. "/viewer") ~= nil
   local want = T.readf(run .. "/channels.want") ~= nil
+  local pwant = T.readf(run .. "/perf.want") ~= nil
   os.execute("rm -rf " .. tmp)
-  return out, viewer, want
+  return out, viewer, want, pwant
 end
 
 T.test("api: lookout_key cookie opens the state", function()
@@ -70,6 +72,18 @@ T.test("api: op=channels serves channels.json and asks the collector to keep it 
   T.ok(out:find(doc, 1, true), "the collector's document as it is")
   T.ok(viewer and want, "viewer and channels.want touched")
   T.match(api({ QUERY_STRING = "op=channels" }), "^Status: 401")
+end)
+
+T.test("api: op=perf serves perf.json and asks the collector to keep it fresh; pending before the first one", function()
+  local doc = '{"v":1,"t":1,"groups":[]}'
+  local out, viewer, _, pwant = api({ QUERY_STRING = "op=perf", HTTP_COOKIE = "lookout_key=k3y" }, nil, { ["perf.json"] = doc })
+  T.match(out, "^Status: 200 OK")
+  T.ok(viewer and pwant, "viewer and perf.want touched")
+  T.ok(out:find(doc, 1, true), "the collector's document as it is")
+  T.match(api({ QUERY_STRING = "op=perf", HTTP_COOKIE = "lookout_key=k3y" }), '{"pending":true,"v":1}$')
+  T.match(api({ QUERY_STRING = "op=perf" }), "^Status: 401")
+  -- a file from long ago (the collector stopped): pending, not hours-old numbers
+  T.match(api({ QUERY_STRING = "op=perf", HTTP_COOKIE = "lookout_key=k3y" }, nil, { ["perf.json"] = doc }, { "perf.json" }), '{"pending":true,"v":1}$')
 end)
 
 T.test("api: op=doctor serves doctor.json, 404 before the first run", function()

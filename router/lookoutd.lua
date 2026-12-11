@@ -120,6 +120,7 @@ local RB   = require "lookout.analytics.reboots"
 local DV   = require "lookout.analytics.devices"
 local AB   = require "lookout.analytics.adblock"
 local RT   = require "lookout.analytics.router"
+local PF   = require "lookout.analytics.perf"
 local SW   = require "lookout.analytics.sweep"
 local PE   = require "lookout.peers"
 local NODES = require "lookout.nodes"
@@ -231,6 +232,9 @@ RB.init(L)
 DV.init(L)
 AB.init(L)
 RT.init(L)
+-- the Performance page (perf.lua): /proc and ubus reads the fixtures do not hold. Reached through L in step()
+-- (step is at Lua 5.1's limit of 60 upvalues)
+if not sys.replay and not ONESHOT then PF.init(L); L.perf_tick = PF.tick end
 SW.init(L)
 PE.init(L)
 NODES.init(L)   -- the access points the owner named (Settings › Access points): up or down, latency
@@ -693,6 +697,7 @@ local function step()
   pcall(APF.lease_fill, st, mac2ip, ip2mac, L.lease4)   -- a quiet device on an access point: its address from its lease
   local devs, offline, apps, retryhist = DV.step(t, dt, st)
   local cpu_pct, up_s = RT.step(st, ctot, cidle, mt, ma, smp.uptime)
+  if L.perf_tick then local ok, err = pcall(L.perf_tick, t); if not ok then io.stderr:write("lookout: performance: " .. tostring(err) .. "\n") end end
   if L.feed.on then L.feed.step(t, tickn, st, smp) end
 
   -- nobody looking: skip building state.json (shell-outs + a big JSON encode)

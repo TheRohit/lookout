@@ -107,6 +107,7 @@ plus synthetic history, DNS stats, events and flows.
                      is available (the third-newest release in CHANGELOG.md installed); modes: ok (default, up
                      to date), available, error, updated, never (--empty), off, dev, failed, rolledback, stuck
     --empty          a brand-new install: no devices, history, events or insights yet (Channels: no neighbours)
+    --perf=tight|pending  Performance: memory nearly full (the ad blocker grew), or no reading yet (the first answer)
     --radar=N        Channels: radar hits on 5 GHz this week (default 1; 0: back at the set 160 MHz)
     --radar-min=N    Channels: the last radar hit N minutes ago (default 60; under 30: Restore must wait)
     --read-only-channels  Channels: a router that cannot change channels (no buttons)
@@ -126,7 +127,7 @@ or a JSON content type. The LuCI hand-off code is
 `dev/check-schema.py` imports this file and validates state() in every switch combination."""
 import json, random, re, time, math, os, sys, hashlib
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
-import mock_setup, mock_sync, mock_remote, mock_spool, mock_channels, mock_update
+import mock_setup, mock_sync, mock_remote, mock_spool, mock_channels, mock_update, mock_perf
 from http.server import ThreadingHTTPServer, SimpleHTTPRequestHandler
 from urllib.parse import urlparse, parse_qs
 HERE = os.path.dirname(os.path.abspath(__file__))
@@ -145,6 +146,7 @@ def configure(argv):
         elif a.startswith('--remote='): OPT['remote'] = a.split('=', 1)[1]
         elif a.startswith('--update='): OPT['update'] = a.split('=', 1)[1]
         elif a.startswith('--state='): OPT['state'] = a.split('=', 1)[1]
+        elif a.startswith('--perf='): OPT['perf'] = a.split('=', 1)[1]
         elif a.startswith('--radar='): OPT['radar'] = int(a.split('=', 1)[1])
         elif a.startswith('--radar-min='): OPT['radar_min'] = int(a.split('=', 1)[1])
         elif a.startswith('--nodes='): OPT['nodes'] = int(a.split('=', 1)[1])
@@ -1299,6 +1301,7 @@ class H(SimpleHTTPRequestHandler):
             if mock_update.down(): return self.j(503, {})   # lookout is restarting
             return self.j(200, mock_update.view())
         if op == 'channels': return self.j(200, mock_channels.channels(dict(OPT, own_nets=own_nets())))   # dev/mock_channels.py
+        if op == 'perf': return self.j(200, mock_perf.perf(OPT))   # dev/mock_perf.py
         if op == 'history':   # the router reading old days back from a libSQL destination (sync/admin.lua)
             f = q.get('from', [''])[0]
             if not re.fullmatch(r'\d{4}-\d\d-\d\d', f): return self.j(400, {'error': 'from=YYYY-MM-DD'})

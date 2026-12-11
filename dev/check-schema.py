@@ -21,6 +21,8 @@ GOLDEN = [os.path.join(HERE, '..', 'tests', 'golden', g, p) for g in ('airtel-v2
 SCHEMA = json.load(open(SCHEMA_PATH))
 CHANNELS_PATH = os.path.join(HERE, '..', 'docs', 'schema', 'channels.v1.schema.json')
 STATE_SCHEMA, CHANNELS_SCHEMA = SCHEMA, json.load(open(CHANNELS_PATH))
+PERF_PATH = os.path.join(HERE, '..', 'docs', 'schema', 'perf.v1.schema.json')
+PERF_SCHEMA = json.load(open(PERF_PATH))
 
 def resolve(s):
     while isinstance(s, dict) and '$ref' in s:
@@ -137,6 +139,13 @@ def mock_channels():
     yield 'mock_channels after chan_set', mc.channels({})
     mc.LAST.clear(); mc.LAST.update(saved[0]); mc.SET.clear(); mc.SET.update(saved[1])
 
+def mock_perf():
+    import importlib
+    sys.path.insert(0, HERE)
+    mp = importlib.import_module('mock_perf')
+    for opt in ({}, {'empty': True}, {'perf': 'tight'}, {'perf': 'pending'}, {'no-adguard': True}):
+        yield 'mock_perf ' + json.dumps(opt), mp.perf(opt)
+
 def roam_lines():
     """dev/mock.py writes roaming.lua's Logs lines itself: the cases roaming_test.lua checks the router against"""
     sys.path.insert(0, HERE)
@@ -187,8 +196,9 @@ def main(paths):
         [(rel(p), json.load(open(p))) for p in GOLDEN] + files + \
         [('dev/fixture.json', json.load(open(os.path.join(HERE, 'fixture.json'))))] + list(mock_states())
     chans = [] if paths and not also else list(mock_channels())
+    perfs = [] if paths and not also else list(mock_perf())
     bad = 0
-    for name, doc, schema in [(n, d, None) for n, d in docs] + [(n, d, CHANNELS_SCHEMA) for n, d in chans]:
+    for name, doc, schema in [(n, d, None) for n, d in docs] + [(n, d, CHANNELS_SCHEMA) for n, d in chans] + [(n, d, PERF_SCHEMA) for n, d in perfs]:
         errs = validate(doc, schema)
         if errs:
             bad += 1; print(f'check-schema: {name}'); [print('  ' + e) for e in errs[:20]]
@@ -196,7 +206,8 @@ def main(paths):
         for e in roam_lines() + parity(): bad += 1; print('check-schema: ' + e)
     seen = len({n for n, _ in docs})
     print(f'check-schema: {"ok" if not bad else "FAILED"}, {seen} documents against {os.path.relpath(SCHEMA_PATH)}'
-          + (f', {len(chans)} against {os.path.relpath(CHANNELS_PATH)}' if chans else ''))
+          + (f', {len(chans)} against {os.path.relpath(CHANNELS_PATH)}' if chans else '')
+          + (f', {len(perfs)} against {os.path.relpath(PERF_PATH)}' if perfs else ''))
     return 1 if bad else 0
 
 if __name__ == '__main__':

@@ -3,7 +3,30 @@
 All notable changes to lookout. Versions follow `packaging/VERSION`; the packages are
 `<version>-r<release>`.
 
-## 1.0.1: hardware offload check
+## 1.0.1: a Performance page
+
+A new page, Performance, shows how busy the router's processor is and where its memory goes, and
+which service is using them: Wi-Fi, the ad blocker, lookout itself, addresses and names (DHCP and
+DNS), the router's own system, any other service it runs, and the router's work moving packets.
+
+- Processor, memory used and temperature now, and charts of the last hour (by minute) or the last
+  24 hours (by 5 minutes), split by service, with one line across both charts to read any moment.
+  The load average sits under the processor figure.
+- Services: what each one uses now and on average, sorted by processor or memory, each bar against
+  the whole processor or all of the memory. Open one to see its programs.
+- Where memory goes: the services, files kept in memory, the core system, and what is available
+  (free memory plus cache the router hands back when a program needs it), the same figure as
+  Memory used.
+- Busiest moments: the three highest peaks of the range, biggest first, and the service behind
+  each. Pick one to read it in the chart.
+- One warning, only when memory is nearly full, naming the service that holds the most and
+  linking to the list.
+- Home's Router health card opens the page, and calls the processor "Processor" as the page does.
+  On a phone the page is under More.
+- The router reads this every 30 s (every 10 s while the page is open) from `/proc`; the history
+  stays in memory and survives a restart of lookout, not of the router.
+
+Also in this release:
 
 - With flow offload off, the Hardware offload row (setup page, Settings › Health and
   `lookout doctor`) said byte coverage was not measured yet and per-app data was estimated. It now

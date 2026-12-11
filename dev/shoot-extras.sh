@@ -25,7 +25,7 @@ trap cleanup EXIT INT TERM
 U="http://127.0.0.1:$PORT/"
 # the page's address: Home is /, the others /<page> (router/www/app.js SLUG). about:blank first, so
 # each page loads fresh.
-slug() { case $1 in dash) ;; ins) echo insights ;; topo) echo topology ;; clients) echo devices ;; flows) echo live ;; aps) echo access-points ;; *) echo "$1" ;; esac; }
+slug() { case $1 in dash) ;; ins) echo insights ;; topo) echo topology ;; clients) echo devices ;; flows) echo live ;; aps) echo access-points ;; perf) echo performance ;; *) echo "$1" ;; esac; }
 page() { ab open about:blank >/dev/null; ab open "$U$(slug "$1")" >/dev/null; }
 size() { case $1 in 1440) ab set viewport 1440 1000 >/dev/null ;; 390) ab set viewport 390 844 >/dev/null ;; esac; }
 ui() { ab storage local set lookout_ui "{\"range\":\"d1\",\"theme\":\"$1\"$DX}" >/dev/null; }   # $1: the theme; page() opens the page
