@@ -1080,7 +1080,7 @@ function drawDetail(force) {
       <div class="tblwrap"${tabs.length > 1 ? ' role="tabpanel"' : ''}>${tbl}</div>`}
       ${vpnCtl(d)}
       <div class="btns">
-        ${d.offline || up ? '' : `<button class="btn pri" data-act="capture" ${left > 0 || !canCap ? 'aria-disabled="true"' : ''}${canCap ? '' : ` data-tip="${esc(D.why('capture'))}"`}>${left > 0 ? `Capturing… ${left} s` : 'Capture 30 seconds'}</button>`}
+        ${d.offline || up ? '' : `<button class="btn" data-act="capture" ${left > 0 || !canCap ? 'aria-disabled="true"' : ''}${canCap ? '' : ` data-tip="${esc(D.why('capture'))}"`}>${left > 0 ? `Capturing… ${left} s` : 'Capture 30 seconds'}</button>`}
         ${cap && left <= 0 ? `<a class="btn" data-dl href="api/x?op=pcap&mac=${encodeURIComponent(d.mac)}" download="${d.mac.replace(/:/g, '')}.pcap">Download capture</a>` : ''}
         <button class="btn" data-act="rename">Rename</button>
         <span class="grow"></span>
@@ -1626,7 +1626,7 @@ function drawApSettings() {
   const l = D.aps.filter(n => n.ap_id), down = l.filter(n => n.state === 'down').length;
   put('aNote', D.ap ? '' : !l.length ? '' : down ? `${down} of ${l.length} not answering` : plural(l.length, 'access point'));
   $('sAps').querySelector('h2').textContent = D.ap ? 'Main router' : 'Access points';
-  put('aRows', D.ap ? apPairRow() : sRow('Access points', '<button class="btn2 ghost" data-apgo="" id="apOpen">Open</button>', 'Add, rename and connect them, and see the devices on each, on the Access points page.', 'aps'));
+  put('aRows', D.ap ? apPairRow() : sRow('Manage access points', '<button class="btn2 ghost" data-apgo="" id="apOpen">Open</button>', 'Add, rename and connect them, and see the devices on each, on the Access points page.', 'aps'));
 }
 /* an access point's own lookout: share its devices with the main router. The main router's Access points page gives the code. */
 function apPairRow() {
