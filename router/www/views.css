@@ -1145,7 +1145,7 @@
 #v-remote .rtitle{font-size:16px; line-height:24px; font-weight:600; letter-spacing:-.01em; margin:0 0 0 var(--s1)}
 #v-remote .rcols{display:grid; grid-template-columns:minmax(0,1fr) minmax(0,1fr); gap:var(--s4); align-items:stretch}
 #v-remote .rcard{gap:var(--s4); display:flex; flex-direction:column}
-#v-remote .rcard > .rbar:last-child{margin-top:auto}
+#v-remote .rcard > .rbar{margin-top:auto}
 #v-remote .rico{width:30px; height:30px; border-radius:8px; margin-right:var(--s1)}
 #sRemote .k{display:inline-flex; align-items:center; gap:8px}
 #v-remote .rpill{display:inline-flex; align-items:center; gap:6px; height:26px; padding:0 10px 0 8px; border-radius:var(--r-pill); background:var(--inset); color:var(--t1); font-size:var(--fs-cap); font-weight:500; white-space:nowrap}
