@@ -454,19 +454,34 @@ function M.new()
   local o = {}
   -- lookoutd asks every cycle; netifd state is re-read at most every TTL seconds
   local cache, at
+  local metadata = {}
+  local function signature(path)
+    local st = sys.stat(path)
+    return st and table.concat({ st.ino or "", st.size or "", st.mtime or "", st.ctime or "" }, ":") or "-"
+  end
+  local function config(name, now, cached)
+    local sig = signature("/etc/config/" .. name) .. "/" .. signature("/tmp/.uci/" .. name)
+    local prev = metadata[name]
+    if cached and prev and prev.sig == sig and now >= prev.at and now - prev.at < 30 then return prev.value end
+    local raw = sys.uci_show(name)
+    local value = U.uci(raw)
+    metadata[name] = raw ~= "" and { sig = sig, at = now, value = value } or nil
+    return value
+  end
   function o:topology()
     local now = sys.time()
     if cache and at and now - at >= 0 and now - at < M.TTL then return cache end
-    local t, err = self:read_topology()
+    local t, err = self:read_topology(true)
     if t then cache, at = t, now end
     return t, err
   end
-  function o:read_topology()
+  function o:read_topology(cached)
     local dump = sys.ubus("network.interface", "dump")
     if type(dump) ~= "table" then return nil, "network.interface dump failed" end
     local dev = sys.ubus("network.device", "status")
-    local fw = U.uci(sys.uci_show("firewall"))
-    local dhcp = U.uci(sys.uci_show("dhcp"))
+    local now = sys.time()
+    local fw = config("firewall", now, cached)
+    local dhcp = config("dhcp", now, cached)
     -- the wireless status is only needed to recognise a Wi-Fi client uplink
     local sta
     for _, c in ipairs(M.rank(dump.interface)) do

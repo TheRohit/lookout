@@ -99,6 +99,10 @@ and parsers stay (parsers_test pins them).
 | adblock | `adblock_adguard` (not written), `adblock_hosts` (fallback) | `status()`, `set(on)`, `update()`, `allow(domain, yes)` |
 | fw | `fw_nft`, `fw_iptables` (fallback) | `sync(macs)`, `block(mac)`, `unblock(mac)`; `fw_nft` also `offload()`, `list()`, `status()` |
 | crash | `crash_ramoops`, `crash_pstore` (fallback) | `reboots(since)`, `last_crash()`, `klog(msg)` -> keep, disconnect, `dump()` |
+
+On stock OpenWrt, automatic topology refreshes still read live netifd status every five
+seconds at most. They reuse successful firewall and DHCP configuration reads for up to
+30 seconds, refreshing sooner on a change to the config or staged UCI files.
 | storage | `storage` | `candidates()` (best first), `write_test(dir)` |
 
 Candidates that do not exist yet are skipped (`caps.load` returns nil). The plain phase 2

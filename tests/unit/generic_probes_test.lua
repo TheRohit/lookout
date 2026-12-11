@@ -1005,6 +1005,44 @@ T.test("caps.select: real modules on the Jio fixture; hosts composed with leases
   end)
 end)
 
+T.test("net_ubus: cache UCI independently of live status, and invalidate changed or failed reads", function()
+  local NU = require "lookout.probes.net_ubus"
+  replay(G .. "jio-pppoe", function()
+    local stat, uci, ubus = sys.stat, sys.uci_show, sys.ubus
+    local sig, empty, dumps, reads = 1, false, 0, {}
+    sys.stat = function(p)
+      if p == "/tmp/.uci/firewall" then return { mtime = sig } end
+      return stat(p)
+    end
+    sys.uci_show = function(name)
+      reads[name] = (reads[name] or 0) + 1
+      return name == "firewall" and empty and "" or uci(name)
+    end
+    sys.ubus = function(obj, method)
+      if obj == "network.interface" and method == "dump" then dumps = dumps + 1 end
+      return ubus(obj, method)
+    end
+    local ok, err = pcall(function()
+      local p = NU.new()
+      T.ok(p:topology())
+      sys.sleep(NU.TTL)
+      T.ok(p:topology())
+      T.eq(dumps, 2); T.same(reads, { firewall = 1, dhcp = 1 })
+      sig, empty = 2, true
+      sys.sleep(NU.TTL)
+      T.ok(p:topology()); T.same(reads, { firewall = 2, dhcp = 1 })
+      empty = false
+      sys.sleep(NU.TTL)
+      T.ok(p:topology()); T.same(reads, { firewall = 3, dhcp = 1 })
+      sys.sleep(30)
+      T.ok(p:topology()); T.same(reads, { firewall = 4, dhcp = 2 })
+      T.ok(p:read_topology()); T.same(reads, { firewall = 5, dhcp = 3 })
+    end)
+    sys.stat, sys.uci_show, sys.ubus = stat, uci, ubus
+    if not ok then error(err, 0) end
+  end)
+end)
+
 T.test("net_ubus: a switch port's hardware byte counters from ethtool -S (hardware flow offloading)", function()
   local NU = require "lookout.probes.net_ubus"
   -- MT7986 (mt7531 switch), the wan port, recorded on a JIDU6101 with OpenWrt 25.12.6
