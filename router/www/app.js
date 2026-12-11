@@ -1401,8 +1401,10 @@ function drawFlows() {
   if (!supported) { put('log', `<tr><td colspan="6" class="dim">${esc(D.why('flows'))}</td></tr>`); return; }
   const feed = D.feed.slice().reverse(), ip2 = new Map(D.devices.map(d => [d.ip || d.mac, d])), fb = D.has('flow_bytes');
   const select = $('flowProto'), protocol = select.value, query = $('flowQ').value;
-  const protocols = [...new Set([...feed.map(r => r[3].toLowerCase()), protocol].filter(Boolean))].sort();
-  if (put(select, '<option value="">All protocols</option>' + protocols.map(p => `<option value="${esc(p)}">${esc(p.toUpperCase())}</option>`).join(''))) select.value = protocol;
+  if (document.activeElement !== select) {
+    const protocols = [...new Set([...feed.map(r => String(r[3] ?? '').toLowerCase()), protocol].filter(Boolean))].sort();
+    if (put(select, '<option value="">All protocols</option>' + protocols.map(p => `<option value="${esc(p)}">${esc(p.toUpperCase())}</option>`).join(''))) select.value = protocol;
+  }
   const f = PM.filterFlows(feed, query, protocol, source => ip2.get(source)?._c.label);
   $('flowData').dataset.tip = fb ? '' : D.why('flow_bytes'); if (fb) $('flowData').removeAttribute('tabindex'); else $('flowData').tabIndex = 0;
   put('log', f.map(r => { const d = ip2.get(r[1]), k = r.join('|');

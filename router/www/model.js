@@ -911,7 +911,7 @@ function deviceCSVRow(d) {
 
 function filterFlows(feed, query, protocol, sourceName) {
   const q = query.trim().toLowerCase();
-  return feed.filter(([, source, dest, proto, port]) => (!protocol || proto.toLowerCase() === protocol) &&
+  return feed.filter(([, source, dest, proto, port]) => (!protocol || String(proto ?? '').toLowerCase() === protocol) &&
     (!q || [sourceName(source), source, dest, proto, port].some(v => String(v ?? '').toLowerCase().includes(q))));
 }
 function dayTotals(date, day, hasDns) {

@@ -418,6 +418,17 @@ echo "test-browser: device and connection controls"
 start
 js "document.getElementById('cMore').click()" >/dev/null
 check "the Devices options button opens the CSV menu" "$(js "document.querySelector('#xmenu [role=menuitem]')?.textContent")" '"Download shown devices (CSV)"'
+check "Live defers rebuilding protocols until focus leaves the selector" "$(js "(() => {
+  LK.ap.go('flows');
+  const select = document.getElementById('flowProto'), q = document.getElementById('flowQ');
+  const redraw = () => q.dispatchEvent(new Event('input'));
+  const includesNumber = () => Array.from(select.options).some(o => o.value === '47');
+  select.focus();
+  LK.D().feed.push([1, '192.0.2.1', '192.0.2.2', 47, 0]);
+  redraw(); const kept = document.activeElement === select && !includesNumber();
+  q.focus(); redraw();
+  return kept && includesNumber();
+})()")" true
 
 echo "test-browser: $((n - bad)) of $n passed"
 [ $bad -eq 0 ]

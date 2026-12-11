@@ -56,6 +56,8 @@ async function failure(p) { try { await p; return null; } catch (f) { return { k
   check("live: destination search and protocol filter combine", M.filterFlows(feed, "example", "udp", name), [udp]);
   check("live: search can match a port", M.filterFlows(feed, "443", "", name), [tcp]);
   check("live: a conflicting search and protocol return no matches", M.filterFlows(feed, "kitchen", "udp", name), []);
+  const numeric = [3, "192.0.2.3", "example.test", 47], missing = [4, "192.0.2.4", "example.test", null];
+  check("live: filters tolerate non-string or missing protocols", M.filterFlows([missing, numeric], "", "47", name), [numeric]);
 
   const anchor = { click() { clicked = this.download; } };
   let clicked, blob, revoked;
