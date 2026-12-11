@@ -108,7 +108,7 @@
   :root[data-redesign] .rail .more{display:flex}
   :root[data-redesign] .rail.open{display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); max-height:calc(100dvh - 64px); overflow-y:auto; position:relative; z-index:30; padding:8px 12px calc(8px + var(--sab)); border-radius:12px 12px 0 0; box-shadow:0 0 0 100vmax var(--shade)}
   :root[data-redesign] .rail.open .navgroup{grid-column:1 / -1; padding:12px 10px 4px; text-align:left}
-  :root[data-redesign] .rail.open button{height:44px; flex-direction:row; justify-content:flex-start; gap:8px; padding:0 10px; text-align:left}
+  :root[data-redesign] .rail.open button{order:0; height:44px; flex-direction:row; justify-content:flex-start; gap:8px; padding:0 10px; text-align:left}
   :root[data-redesign] .rail.open button span{font-size:13px; line-height:18px}
   :root[data-redesign] .rail.open .more{grid-column:1 / -1; justify-content:center; margin-top:8px; border-top:1px solid var(--line); border-radius:0}
   :root[data-redesign] .rail.open button.on{background:var(--hover); box-shadow:none}

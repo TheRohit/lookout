@@ -77,6 +77,7 @@ done
 ab set viewport 390 844 >/dev/null
 ab click '#navMore' >/dev/null
 check "phone: the section menu exposes every available destination" "$(js "[...document.querySelectorAll('.rail button[data-view]:not([hidden])')].every(b => b.getClientRects().length > 0)")" true
+check "phone: visual section order follows keyboard order" "$(js "[...document.querySelectorAll('.rail button[data-view]')].every(b => getComputedStyle(b).order === '0')")" true
 check "phone: the open menu makes the covered page inert" "$(js "document.getElementById('main').inert && document.querySelector('.top').inert")" true
 ab press Escape >/dev/null
 check "phone: Escape closes the menu and restores focus" "$(js "[document.getElementById('navMore').getAttribute('aria-expanded'), document.activeElement.id, document.getElementById('main').inert].join()")" '"false,navMore,false"'
