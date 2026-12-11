@@ -43,6 +43,7 @@ local function rig(o)
     if not adguard_up then return nil, "refused" end
     local path = url:match("^http://[^/]+(.*)$")
     if o.fail and o.fail[path] then return o.fail[path], "{}" end
+    if path == "/control/install/configure" and o.created_yaml then R.files["/etc/adguardhome/adguardhome.yaml"] = o.created_yaml end
     if o.http and o.http[path] then return 200, o.http[path] end
     return 200, "{}"
   end
@@ -149,7 +150,21 @@ T.test("adguard_setup: install from the feed, dnsmasq to 54, AdGuard on 53, look
     local commit, enable, disable = R.ran("^uci commit dhcp$"), R.ran("adguardhome enable"), R.ran("adguardhome disable")
     T.ok(commit and enable and disable); T.ok(disable < move and move < commit and conf < commit, "staged until it answers")
     T.eq(R.ran("uci commit dhcp &&"), nil, "dnsmasq's move is not committed with it")
+    T.ok(R.ran("uci set adguardhome%.config%.gc='25'"), "Go GC tightened for router RAM")
     T.ok(sys.exists(R.cfg.run_dir .. "/setup/restart"), "lookout restarts with AdGuard as its DNS source")
+  end)
+  -- querylog file_enabled is flipped to false so querylog.json does not fill /var tmpfs
+  local sample = "dns:\n  file_enabled: true\nquerylog:\n  size_memory: 1000\n  enabled: true\n  file_enabled: true\nstatistics:\n  enabled: true\n"
+  local want = "dns:\n  file_enabled: true\nquerylog:\n  size_memory: 1000\n  enabled: true\n  file_enabled: false\nstatistics:\n  enabled: true\n"
+  with({ created_yaml = sample }, function(R)
+    T.eq(R.M.disable_querylog_file(sample), want)
+    T.eq(R.M.disable_querylog_file(want), nil)
+    T.eq(R.M.disable_querylog_file(nil), nil)
+    local r = R.M.install({ cfg = R.cfg, base = "/usr/lib/lookout", data = R.cfg.data_dir, run = R.cfg.run_dir })
+    T.eq(r.ok, true)
+    T.eq(R.files["/etc/adguardhome/adguardhome.yaml"], want)
+    T.ok(R.ran("rm %-f '/var/lib/adguardhome/data/querylog%.json' '/var/lib/adguardhome/data/querylog%.json%.1'"))
+    T.ok(R.ran("adguardhome stop") < R.ran("adguardhome start") and R.ran("adguardhome start") < R.ran("^uci commit dhcp$"))
   end)
 end)
 
