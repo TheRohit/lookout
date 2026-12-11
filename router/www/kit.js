@@ -83,7 +83,7 @@ async function copyText(t, done = 'Copied', sel) {
   return false;
 }
 
-/* ---------- the lookout_ui setting: { range, theme, redact } (the page comes from the address) ---------- */
+/* ---------- the lookout_ui setting: { range, theme, redact, deviceSort } (the page comes from the address) ---------- */
 const ui = () => { try { return obj(JSON.parse(localStorage.getItem('lookout_ui') || '{}')); } catch (e) { return {}; } };
 const saveUI = patch => { try { localStorage.setItem('lookout_ui', JSON.stringify({ ...ui(), ...patch })); } catch (e) {} };
 function setTheme(t, save = true) {

@@ -418,6 +418,10 @@ echo "test-browser: device and connection controls"
 start
 js "document.getElementById('cMore').click()" >/dev/null
 check "the Devices options button opens the CSV menu" "$(js "document.querySelector('#xmenu [role=menuitem]')?.textContent")" '"Download shown devices (CSV)"'
+js "const sort = document.getElementById('cSort'); sort.value = 'name'; sort.dispatchEvent(new Event('change', { bubbles: true }))" >/dev/null
+ab reload >/dev/null
+until_js "!!window.LK?.D()" >/dev/null
+check "Devices remembers the chosen sort after reload" "$(js "document.getElementById('cSort').value")" '"name"'
 check "Live defers rebuilding protocols until focus leaves the selector" "$(js "(() => {
   LK.ap.go('flows');
   const select = document.getElementById('flowProto'), q = document.getElementById('flowQ');

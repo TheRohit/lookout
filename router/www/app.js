@@ -183,7 +183,7 @@ const devIcon = (d, s = 20) => d._c.brand && BRAND[d._c.brand] ? brandSvg(d._c.b
 
 /* ---------- state ---------- */
 const VIEWS = ['dash', 'ins', 'map', 'wifi', 'channels', 'topo', 'radios', 'aps', 'clients', 'vpn', 'flows', 'logs', 'settings', 'sync', 'remote'];
-const S = { view: 'dash', ap: null, range: 'd1', series: 'wan', hi: null, show: { d: true, u: true, c: true }, sel: null, md: false, fopen: false, tab: 'logs', q: '', bands: {}, rband: 'all', types: {}, status: { on: true, off: false }, caps: {}, nets: {}, aps: {} };   // bands, nets, aps: connection, network and access point filters, key -> false when hidden
+const S = { view: 'dash', ap: null, range: 'd1', series: 'wan', hi: null, show: { d: true, u: true, c: true }, sel: null, md: false, fopen: false, tab: 'logs', q: '', deviceSort: 'traffic', bands: {}, rband: 'all', types: {}, status: { on: true, off: false }, caps: {}, nets: {}, aps: {} };   // bands, nets, aps: connection, network and access point filters, key -> false when hidden
 const root = document.documentElement;
 let D = null, failCount = 0, busy = false;
 /* Before the first answer the page shows what it showed last time. An access point is remembered
@@ -198,9 +198,14 @@ function apFirstPaint() {
   placeRadios(true); $('cardA').hidden = true; $('rH2').textContent = `${box[0].toUpperCase() + box.slice(1)} health`; $('wFar').textContent = `Far from the ${box}`;
   document.querySelectorAll('.rail button[data-view]').forEach(b => { if (AP_PAGES.includes(b.dataset.view)) b.hidden = true; });
 }
-{ const v = window.LOOKOUT_KIT.ui(); if (['h1', 'd1', 'w1', 'm1'].includes(v.range)) S.range = v.range; if (v.redact) root.classList.add('redact'); }   // the page comes from the address (routes below)
+{ const v = window.LOOKOUT_KIT.ui();
+  if (['h1', 'd1', 'w1', 'm1'].includes(v.range)) S.range = v.range;
+  if (['traffic', 'name', 'seen'].includes(v.deviceSort)) S.deviceSort = v.deviceSort;
+  $('cSort').value = S.deviceSort;
+  if (v.redact) root.classList.add('redact');
+}   // the page comes from the address (routes below)
 if (!root.dataset.theme) root.dataset.theme = 'light';
-const saveUI = () => saveKit({ range: S.range });
+const saveUI = () => saveKit({ range: S.range, deviceSort: S.deviceSort });
 
 /* ---------- in-page dialog (replaces prompt/confirm) ---------- */
 const dlg = $('dlg');
@@ -761,7 +766,7 @@ function visible() {
   const af = apsOn();
   const devices = [...D.devices, ...D.offline].filter(d => (d.offline ? S.status.off : S.status.on && S.bands[connOf(d)] !== false)
     && S.types[d._c.kind] !== false && (!nf || netPass(d)) && (!af || apPass(d)));
-  return PM.filterDevices(devices, S.q, $('cSort').value, (a, b) => (pos(a) - pos(b)) || byTraffic(a, b));
+  return PM.filterDevices(devices, S.q, S.deviceSort, (a, b) => (pos(a) - pos(b)) || byTraffic(a, b));
 }
 function deviceDownload() {
   const v = D && visible();
@@ -1999,7 +2004,7 @@ document.addEventListener('change', e => {
   drawFilters(); drawList();
 });
 $('q').addEventListener('input', e => { S.q = e.target.value.trim(); if (D) drawList(); });
-$('cSort').addEventListener('change', () => { if (D) drawList(); });
+$('cSort').addEventListener('change', e => { S.deviceSort = e.target.value; saveUI(); if (D) drawList(); });
 $('flowQ').addEventListener('input', drawFlows);
 $('flowProto').addEventListener('change', drawFlows);
 $('log').addEventListener('click', e => { if (e.target.id === 'flowClear') { $('flowQ').value = $('flowProto').value = ''; drawFlows(); $('flowQ').focus(); } });
