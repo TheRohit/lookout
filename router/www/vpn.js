@@ -38,7 +38,7 @@ const JOB_ERR = {   // a job's error code, when its failed step has no sentence 
   ts_off: 'Tailscale isn’t running or isn’t signed in. Check remote access, then try again.', exit_in_use: 'Tailscale already sends this whole router through an exit node. Turn that off first, then try again.',
   exit_gone: 'This exit node isn’t in your Tailscale network any more. Choose another one.', exit_set: 'Tailscale didn’t accept this exit node. Check that this router may use exit nodes in your Tailscale network, then try again.',
   other_routing: 'Another tool on this router chooses the connection some devices use. An exit node here would override its choices for every device, so lookout doesn’t offer one.' };
-const VERB = { apply: 'Setting up', adopt: 'Setting up', firewall: 'Setting up', reinstall: 'Reinstalling', restart: 'Restarting', remove: 'Removing' };
+const VERB = { apply: 'Setting up', adopt: 'Setting up', firewall: 'Setting up', reinstall: 'Reinstalling', restart: 'Restarting', enable: 'Turning on', disable: 'Turning off', remove: 'Removing' };
 const DOWN_T = 'No internet keeps devices offline until the VPN returns. Normal connection lets them bypass it.';
 const DNS_T = 'Off keeps router DNS (app names, ad blocking, local names; internet provider can see them). On: your VPN provider handles them instead.';
 // the form by hand: an error names the field, not a line of a file (model.js VPN_ERR has the file's words)
@@ -131,7 +131,7 @@ function notices(v) {
   const last = V.last;
   if (last && !last.ok && last.done !== false && !DIS.includes(last.id) && !V.seen[last.id]) {
     const nm = last.name || (connOf(jobConn(last)) || {}).name || 'the connection';
-    const t = last.verb === 'restart' ? `${nm} didn’t restart` : last.verb === 'remove' ? (last._out ? `${nm} is still in use` : `${nm} wasn’t removed`) : isNew(last) ? `${nm} wasn’t set up` : 'That change didn’t finish';
+    const t = last.verb === 'restart' ? `${nm} didn’t restart` : last.verb === 'disable' ? `${nm} wasn’t turned off` : last.verb === 'enable' ? `${nm} didn’t turn on` : last.verb === 'remove' ? (last._out ? `${nm} is still in use` : `${nm} wasn’t removed`) : isNew(last) ? `${nm} wasn’t set up` : 'That change didn’t finish';
     h += `<div class="vnote err" role="alert">${itx('drop', `<b>${esc(t)}</b> <span>${esc(failText(last))}${isNew(last) ? ' Nothing was left behind.' : ''}</span>`)}<button class="btn2 ghost" type="button" data-vact="dismiss">Dismiss</button></div>`;
   }
   if (V.msg) h += `<div class="vnote err" role="alert">${itx('drop', esc(V.msg))}<button class="btn2 ghost" type="button" data-vact="msgok">Dismiss</button></div>`;
@@ -148,8 +148,10 @@ function devRow(d, c) {
 function card(c, said = {}) {
   const ds = devsOn(c.id), st = PM.vpnState(c, nowS(), ds.filter(d => !d.offline && !d.blocked).map(d => d.vpn.state)), j = onConn(c) ? V.job : null;
   const badge = j ? `<span class="vbadge busy"><span class="spin" aria-hidden="true"></span>${j.verb === 'remove' && outside(c) ? 'Stopping use' : VERB[j.verb] || 'Working'}</span>` : st.badge ? `<span class="vbadge ${st.badge.k}">${esc(st.badge.t)}</span>` : '';
-  const head = `<div class="th">${mark(c)}<h2 id="vh-${c.id}">${esc(c.name)}</h2>${badge}<div class="r"><button class="icbtn more" type="button" data-menu="vpn" data-id="${c.id}" aria-label="More actions for ${esc(c.name)}" aria-haspopup="menu" aria-expanded="false">${DOTS}</button></div></div>`;
-  if (j && j.verb !== 'restart') return `<section class="card2 vcard" id="vc-${c.id}" aria-labelledby="vh-${c.id}">${head}${steps(j)}</section>`;
+  const on = c.enabled !== false && c.state !== 'off';
+  const sw = `<label class="sw" title="${esc(on ? `Turn off ${c.name}` : `Turn on ${c.name}`)}"><input type="checkbox" role="switch" data-vact="toggle" data-id="${c.id}" aria-label="${esc(`Enable ${c.name}`)}"${on ? ' checked' : ''}${j ? ' disabled' : ''}><i aria-hidden="true"></i></label>`;
+  const head = `<div class="th">${mark(c)}<h2 id="vh-${c.id}">${esc(c.name)}</h2>${badge}<div class="r">${sw}<button class="icbtn more" type="button" data-menu="vpn" data-id="${c.id}" aria-label="More actions for ${esc(c.name)}" aria-haspopup="menu" aria-expanded="false">${DOTS}</button></div></div>`;
+  if (j && j.verb !== 'restart' && j.verb !== 'enable' && j.verb !== 'disable') return `<section class="card2 vcard" id="vc-${c.id}" aria-labelledby="vh-${c.id}">${head}${steps(j)}</section>`;
   const A = { restart: [c.kind === 'exit' ? 'Use exit node again' : 'Restart connection', 'restart'], edit: ['Edit', 'edit'], remove: [stopT(c) || 'Remove', 'remove'], firewall: ['Review firewall change', 'firewall'], reinstall: ['Reinstall WireGuard', 'reinstall'], remote: ['Open remote access', 'remote'] };
   const acts = j ? '' : st.acts.filter(a => a !== 'edit' || c.owned).map(a => `<button class="btn2 ghost${a === 'remove' ? ' dng' : ''}" type="button" data-vact="${A[a][1]}" data-id="${c.id}">${A[a][0]}</button>`).join('');
   const dnsOk = c.dns4.length > 0;
@@ -159,7 +161,7 @@ function card(c, said = {}) {
     : c.server ? `${KIND(c)} · <span class="nw">${esc(c.server)}</span>` : '';
   const seg = (v, t) => `<button type="button" data-vact="down" data-id="${c.id}" data-v="${v}" aria-pressed="${c.down === v}">${t}</button>`;
   const more = Math.max(0, c.devices - ds.length);
-  const out = `<section class="card2 vcard" id="vc-${c.id}" aria-labelledby="vh-${c.id}">${head}
+  const out = `<section class="card2 vcard${on ? '' : ' voff'}" id="vc-${c.id}" aria-labelledby="vh-${c.id}">${head}
     <div class="vgrid">
       <div class="vmain">
         <div class="vhl"><p class="vline">${itx(st.k, esc(st.line))}</p>${src ? `<p class="vsrv">${src}</p>` : ''}${acts ? `<div class="vacts">${acts}</div>` : ''}</div>
@@ -226,9 +228,11 @@ function draw() { if (!open()) return; paint(); if (!timer) { timer = -1; load(t
 document.addEventListener('click', e => { const b = e.target.closest && e.target.closest('#vpnPage [data-menu="vpn"]'); if (b) V.menu = b.dataset.id; }, true);
 L.menus = L.menus || {};
 L.menus.vpn = () => { const c = connOf(V.menu); if (!c) return [];
+  const on = c.enabled !== false && c.state !== 'off';
   return [...(c.owned ? [{ t: 'Edit', sub: 'Change the server or keys', go: () => openFlow({ mode: 'edit', id: c.id }) }] : []),
     { t: 'Rename', go: () => rename(c.id) },
-    ...(c.kind === 'exit' ? (c.why === 'ts_off' ? [{ t: 'Open remote access', sub: 'Tailscale is off on this router', go: () => K.go('remote') }] : [{ t: 'Use exit node again', sub: 'Chooses it again in Tailscale', go: () => restart(c.id) }]) : outside(c) ? [] : [{ t: 'Restart connection', go: () => restart(c.id) }]),
+    { t: on ? 'Turn off' : 'Turn on', go: () => toggle(c.id, !on) },
+    ...(!on ? [] : c.kind === 'exit' ? (c.why === 'ts_off' ? [{ t: 'Open remote access', sub: 'Tailscale is off on this router', go: () => K.go('remote') }] : [{ t: 'Use exit node again', sub: 'Chooses it again in Tailscale', go: () => restart(c.id) }]) : outside(c) ? [] : [{ t: 'Restart connection', go: () => restart(c.id) }]),
     { t: stopT(c) || 'Remove', cls: 'dng', go: () => openFlow({ mode: 'remove', id: c.id }) }]; };
 
 /* ---------- actions on the page ---------- */
@@ -256,6 +260,13 @@ async function restart(id) {
   const r = await startJob({ verb: 'restart', id }, { verb: 'restart', name: c.name, id });
   if (r) toast(c.kind === 'exit' ? `Choosing ${c.server || c.name} again` : `Restarting ${c.name}`);
 }
+async function toggle(id, on) {
+  const c = connOf(id); if (!c) return null;
+  const verb = on ? 'enable' : 'disable';
+  const r = await startJob({ verb, id }, { verb, name: c.name, id });
+  if (r) toast(on ? `Turning on ${c.name}` : `Turning off ${c.name}`);
+  return r;
+}
 async function rmDev(mac) {
   const d = D().byMac[mac]; if (!d || !d.vpn) return;
   try { await call('x', 'vpn_device', { mac }); d.vpn = null; toast(`${d._c.label} uses the normal connection again`); }
@@ -268,6 +279,8 @@ function ended(j) {
   if (F && F.job === j.id) { F.end = j; fRender(); return; }
   if (!j.ok) return;
   if (j.verb === 'restart') toast(`${nm} restarted`);
+  else if (j.verb === 'disable') toast(`${nm} turned off`);
+  else if (j.verb === 'enable') toast(`${nm} turned on`);
   else if (j.verb === 'remove') toast(j._out ? `${nm} is no longer used` : `${nm} removed`);
   else if (isNew(j)) toast(`${nm} is set up`);
   else toast('Done');
@@ -294,10 +307,11 @@ document.addEventListener('click', e => {
   if (a === 'remove') return openFlow({ mode: 'remove', id });
   if (a === 'firewall' || a === 'reinstall') { if (!busyNow()) openFlow({ mode: 'fix', verb: a, id }); }
 });
-document.addEventListener('change', e => {
-  const t = e.target; if (!t.matches || !t.matches('#vpnPage input[data-vact="dns"]')) return;
+document.addEventListener('change', async e => {
+  const t = e.target; if (!t.matches || !t.matches('#vpnPage input[data-vact]')) return;
   const c = connOf(t.dataset.id); if (!c) return;
-  setConn(c, { dns: t.checked }, t.checked ? `DNS lookups from ${c.name}’s devices go through the VPN` : `DNS lookups from ${c.name}’s devices go through this router`);
+  if (t.dataset.vact === 'dns') setConn(c, { dns: t.checked }, t.checked ? `DNS lookups from ${c.name}’s devices go through the VPN` : `DNS lookups from ${c.name}’s devices go through this router`);
+  else if (t.dataset.vact === 'toggle') { const r = await toggle(c.id, t.checked); if (!r) paint(true); }
 });
 
 /* ---------- the dialog: add, edit, pick devices, remove, a firewall change or a reinstall ----------

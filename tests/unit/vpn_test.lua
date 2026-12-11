@@ -37,9 +37,9 @@ T.test("vpn: connections from the settings, device choices from vpn.json", funct
   local c = conns()
   T.eq(#c, 2, "c9 (no slot) and c3 (bad device name) are left out")
   T.same(c[1], { id = "c1", slot = 1, name = "Home VPN", owner = "lookout", iface = "lkvpn1", dev = "lkvpn1", kind = "wireguard",
-                 down = "block", dns = true, dns4 = { "10.2.0.1" }, server = "vpn.example.net" })
+                 enabled = true, down = "block", dns = true, dns4 = { "10.2.0.1" }, server = "vpn.example.net" })
   T.same(c[2], { id = "c2", slot = 2, name = "Work", owner = "lookout", iface = "lkvpn2", dev = "lkvpn2", kind = "wireguard",
-                 down = "direct", dns = false, dns4 = {} })
+                 enabled = true, down = "direct", dns = false, dns4 = {} })
   T.same(VPN.devices({ devices = { [A:upper()] = { via = "c1", down = "maybe", dns = "yes" }, bad = { via = "c1" },
                                    [B] = { via = "c7" }, [C_] = { via = "c2", down = "direct", dns = false } } }),
          { [A] = { via = "c1" }, [C_] = { via = "c2", down = "direct", dns = false } })
@@ -823,5 +823,37 @@ T.test("vpn engine: a connection added while lookoutd runs is read at the next t
   T.eq(r.V:doc().conns[3].state, "connecting", "(no reading yet)")
   r.V:tick(now + 6, 6)
   T.ok(r.V:doc().conns[3].state ~= "connecting", "read at the next tick")
+  os.execute("rm -rf " .. r.d)
+end)
+
+T.test("vpn engine: a disabled connection stays off, routes no device, drops boot guard and fires no health error", function()
+  local now = 1765400000
+  local conf = [[
+config lookout 'main'
+	option profile 'generic'
+
+config vpn 'c1'
+	option name 'Home VPN'
+	option owner 'lookout'
+	option iface 'lkvpn1'
+	option dev 'lkvpn1'
+	option kind 'wireguard'
+	option enabled '0'
+	option down 'block'
+	option dns '1'
+	list dns4 '10.2.0.1'
+	option server 'nl.example.net'
+]]
+  local r = rig({ conf = conf, devices = { [A] = { via = "c1" } } })
+  r.iface("lkvpn1", 7, false)
+  r.V:load(); r.V:tick(now, 3)
+  local doc = r.V:doc()
+  T.eq(doc.conns[1].enabled, false)
+  T.eq(doc.conns[1].state, "off")
+  T.eq(doc.conns[1].devices, 1)
+  T.same(r.V:device(A), { via = "c1", state = "direct" }, "device uses normal connection while VPN is off")
+  T.eq(VPN.spec(r.V.conns, r.V.devs, r.V.health, { "br-lan" }), nil, "no routing spec while disabled")
+  T.eq(VPN.hold(r.V.conns, r.V.devs, { "br-lan" }), nil, "boot guard does not block devices while disabled")
+  T.same(require("lookout.vpn.handlers").health_items(r.V), {}, "no vpn_down error when intentionally off")
   os.execute("rm -rf " .. r.d)
 end)

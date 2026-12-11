@@ -2508,7 +2508,7 @@ refuses a handler for a name its feature is not listed for):
 | `vpn_device` | `mac`, `via?` (`c1`..`c4`; none: back to the normal connection), `down?` (`block`/`direct`), `dns?` bool | `<data>/vpn.json`, then `<run>/reload`. `vpn_gone`, `vpn_full` (64 devices), `vpn_not_ready` (the target needs its firewall change or WireGuard, as `<run>/state.json` shows it; a device already on it may still change its choices) |
 | `vpn_conn` | `id`, `name?`, `down?`, `dns?`, `dns4?` (0-2 IPv4) | lookout's `config vpn 'cN'` record, then `<run>/reload`. `vpn_gone`, `dns4` (DNS on with no address) |
 | `vpn_apply` | `id?`, `name`, `conf` (`vpn/conf.lua` `check`: 44-char keys, CIDRs, endpoint, port, `allowed_all`), `newkey?`, `down?`, `dns?`, `consents?` | `202 { job }`: the `vpn` job (`vpn/setup.lua`, verb `apply`). `vpn_gone`, `vpn_full` (4 connections), `vpn_key`, `dns4`; `busy`/`vendor_firmware` 409 |
-| `vpn_job` | `verb` (`check`/`remove`/`firewall`/`reinstall`/`restart`), `id?` (required for remove, firewall, restart), `uninstall?`, `consents?` | `202 { job }`: the same job store. `vpn_gone`; `busy`/`vendor_firmware` 409 |
+| `vpn_job` | `verb` (`check`/`remove`/`firewall`/`reinstall`/`restart`/`enable`/`disable`), `id?` (required for remove, firewall, restart, enable, disable), `uninstall?`, `consents?` | `202 { job }`: the same job store. `vpn_gone`; `busy`/`vendor_firmware` 409 |
 | `vpn_keygen` | - | `wg genkey` into `/etc/lookout/vpn-key.new` (0600, root), answers `{ public_key }`. `vpn_no_wg` |
 | `setup_*` (phase 7), `remote_*` (phase 10) | see their `COMMANDS` | `setupd.lua`, `remote/handlers.lua` |
 

@@ -706,6 +706,11 @@ function vpnState(c, now, devs) {
   else { const n = num(c.devices) || 0; nb = c.down === 'direct' ? 0 : n; nd = c.down === 'direct' ? n : 0; }
   const who = [nb ? nDev(nb, 'has no internet until it is back.', 'have no internet until it is back.') : '', nd ? nDev(nd, 'is using the normal connection.', 'are using the normal connection.') : ''].filter(Boolean).join(' ');
   const S = c.state, exit = c.kind === 'exit', outside = c.owned === false && !exit;
+  if (S === 'off' || c.enabled === false) {
+    const n = Array.isArray(devs) ? devs.length : (num(c.devices) || 0);
+    const w = n ? nDev(n, 'is using the normal connection.', 'are using the normal connection.') : '';
+    return { k: 'off', badge: { t: 'Off', k: 'off' }, line: ['Turned off.', w].filter(Boolean).join(' '), acts: [] };
+  }
   if (exit && S === 'stalled') return { k: 'slow', badge: { t: 'Offline', k: 'slow' }, line: [`${c.server || 'The exit node'} is offline in your Tailscale network.`, who].filter(Boolean).join(' '), acts: [] };
   // an exit node that is down: Tailscale is off (remote access turns it on), or it uses another exit node or none
   if (exit && S === 'down' && c.why === 'ts_off') return { k: 'drop', badge: { t: 'Tailscale is off', k: 'drop' }, line: ['Tailscale isn’t running on this router.', who, 'Turn it on in remote access.'].filter(Boolean).join(' '), acts: ['remote'] };
@@ -727,6 +732,8 @@ function vpnDev(d, conns) {
   const v = d && d.vpn; if (!v) return null;
   const conn = arr(conns).find(c => c.id === v.via); if (!conn) return null;
   const name = conn.name || 'VPN', st = v.state;
+  if (conn.state === 'off' || conn.enabled === false) return { conn, name, state: 'off', row: 'Off', tag: { t: `${name} is off`, cls: '' }, hop: null,
+    line: `${name} is turned off, so this device uses the normal connection until you turn it back on.` };
   if (st === 'on') return { conn, name, state: st, row: null, tag: { t: `Through ${name}`, cls: '' }, hop: { name, server: conn.server || '' },
     line: `Everything it does online goes through ${name}.` };
   if (st === 'blocked') return { conn, name, state: st, row: 'No internet', tag: { t: 'VPN down · no internet', cls: 'red' }, hop: null,
@@ -736,13 +743,14 @@ function vpnDev(d, conns) {
 }
 const vpnOrder = conns => arr(conns).slice().sort((a, b) => String(a.id).localeCompare(String(b.id)));
 const vpnCuts = f => f === 'proc' || f === 'conntrack';
-const VPN_STATES = ['up', 'connecting', 'down', 'stalled', 'missing', 'needs_firewall'];
+const VPN_STATES = ['up', 'connecting', 'down', 'stalled', 'missing', 'needs_firewall', 'off'];
 // state.vpn (present when caps.vpn.ok), read once here
 function vpnOf(x) {
   if (!x || typeof x !== 'object' || Array.isArray(x)) return null;
   const ip4s = l => arr(l).filter(a => typeof a === 'string' && V4.test(a)).slice(0, 2);
   const conns = arr(x.conns).map(obj).filter(c => /^c[1-4]$/.test(str(c.id) || '')).slice(0, 4).map(c => ({
-    id: c.id, name: str(c.name) || c.id, kind: ['tunnel', 'exit'].includes(c.kind) ? c.kind : 'wireguard', owned: c.owned !== false, dev: str(c.dev),
+    id: c.id, name: str(c.name) || c.id, kind: ['tunnel', 'exit'].includes(c.kind) ? c.kind : 'wireguard', owned: c.owned !== false,
+    enabled: c.enabled !== false && c.state !== 'off', dev: str(c.dev),
     why: ['ts_off', 'other_exit', 'not_set'].includes(c.why) ? c.why : '',
     state: VPN_STATES.includes(c.state) ? c.state : 'down', since: num(c.since), handshake: num(c.handshake), rx_bytes: num(c.rx_bytes), tx_bytes: num(c.tx_bytes),
     server: str(c.server), down: c.down === 'direct' ? 'direct' : 'block', dns: c.dns === true, dns4: ip4s(c.dns4), devices: Number.isInteger(c.devices) && c.devices >= 0 ? c.devices : 0 }));

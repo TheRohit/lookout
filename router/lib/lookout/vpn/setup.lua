@@ -50,7 +50,7 @@ M.KEY_MAX_AGE = 86400   -- a day: time to register the public key with the provi
 M.CONTACT_S = 30     -- wait for the first handshake
 M.IFACE_S = 15       -- for the interface to appear
 M.PROTO_S = 30       -- for the network service to come back after a restart
-M.ORDER = { "name", "owner", "iface", "dev", "kind", "down", "dns", "dns4", "server", "fw", "zone", "exit" }
+M.ORDER = { "name", "owner", "iface", "dev", "kind", "enabled", "down", "dns", "dns4", "server", "fw", "zone", "exit" }
 M.EXIT_S = 15        -- for Tailscale to report the exit node
 M.POLICY_TOOLS = { "pbr", "vpn-policy-routing", "mwan3" }
 M.MULTIWAN = { "mwan3" }   -- (its rules, pref 1001-2254, send every marked LAN packet to a WAN table first)
@@ -394,6 +394,12 @@ function M.steps(verb, args)
   if verb == "restart" then
     if args.exit then return { st("conn", "Choose the exit node again"), st("contact", "Wait for the exit node") } end
     return { st("conn", "Restart the connection"), st("contact") }
+  end
+  if verb == "disable" then return { st("conn", "Turn off the connection") } end
+  if verb == "enable" then
+    if args.exit then return { st("conn", "Turn on the exit node"), st("contact", "Wait for the exit node") } end
+    if args.outside then return { st("conn", "Turn on the connection") } end
+    return { st("conn", "Turn on the connection"), st("contact") }
   end
   if verb == "remove" then
     -- (a connection set up outside lookout: only lookout's routing and firewall sections go)
@@ -935,7 +941,7 @@ local function reinstall(J, E, a)
   net_reload(E)
   local first
   for _, c in ipairs(V.conns(store(E))) do
-    if c.owner == "lookout" and (not a.id or c.id == a.id) then
+    if c.owner == "lookout" and c.enabled ~= false and (not a.id or c.id == a.id) then
       first = first or c
       if not wait_iface(E, c.dev, M.IFACE_S) then
         return fail(J, "conn", "iface", "The router couldn't start " .. c.name .. ". Check its configuration and try again.", c.dev .. " did not appear")
@@ -951,10 +957,75 @@ local function reinstall(J, E, a)
   return J:finish(true, nil, { id = first.id, contact = false })
 end
 
+local function disable(J, E, a)
+  local c
+  for _, x in ipairs(V.conns(store(E))) do if x.id == a.id then c = x end end
+  local rec = c and record(E, c.id) or nil
+  if not (c and rec) then return fail(J, "conn", "vpn_gone", "This connection is no longer on this router.") end
+  J:step("conn", "running")
+  rec.enabled = "0"
+  if not put_record(E, c.id, rec) then
+    return fail(J, "conn", "iface", "The router couldn't save this connection. Try again.", "settings commit failed")
+  end
+  touch(E)
+  if c.owner == "lookout" then
+    local i = c.iface or c.dev
+    uci_batch(E, { "uci set network." .. i .. ".disabled='1'" })
+    commit(E, "network")
+    E.sys.exec("ubus call network.interface." .. i .. " down >/dev/null 2>&1")
+  elseif c.kind == "exit" and ts_mine(E) then
+    M.exit_unset(E, c.exit)
+  end
+  J:step("conn", "ok")
+  return J:finish(true, nil, { id = c.id })
+end
+
+local function enable(J, E, a)
+  local c
+  for _, x in ipairs(V.conns(store(E))) do if x.id == a.id then c = x end end
+  local rec = c and record(E, c.id) or nil
+  if not (c and rec) then return fail(J, "conn", "vpn_gone", "This connection is no longer on this router.") end
+  J:step("conn", "running")
+  if c.kind == "exit" then
+    if not ts_mine(E) then return fail(J, "conn", "ts_outside", M.why_text("ts_outside")) end
+    local st = ts_read(E)
+    if not st or st.backend ~= "Running" then return fail(J, "conn", "ts_off", M.why_text("ts_off")) end
+    if not (c.exit and M.exit_set(E, c.exit)) then return fail(J, "conn", "exit_set", M.why_text("exit_set"), "tailscale set --exit-node failed") end
+  elseif c.owner == "lookout" then
+    local i = c.iface or c.dev
+    uci_batch(E, { "uci -q delete network." .. i .. ".disabled" })
+    commit(E, "network")
+    net_reload(E)
+    E.sys.exec("ubus call network.interface." .. i .. " up >/dev/null 2>&1")
+    if not wait_iface(E, c.dev, M.IFACE_S) then
+      return fail(J, "conn", "iface", "The router couldn't start this connection. Check its configuration and try again.", c.dev .. " did not appear")
+    end
+  end
+  rec.enabled = nil
+  if not put_record(E, c.id, rec) then
+    return fail(J, "conn", "iface", "The router couldn't save this connection. Try again.", "settings commit failed")
+  end
+  touch(E)
+  J:step("conn", "ok")
+  if c.kind == "exit" then
+    J:step("contact", "running")
+    if wait_exit(E, c.exit, M.EXIT_S) then J:step("contact", "ok", "Connected"); return J:finish(true, nil, { id = c.id, contact = true }) end
+    J:step("contact", "warn", "The exit node hasn't answered yet. Check that it is online in your Tailscale network.")
+    return J:finish(true, nil, { id = c.id, contact = false })
+  end
+  if c.owner == "outside" then return J:finish(true, nil, { id = c.id }) end
+  if c.kind ~= "wireguard" then J:step("contact", "skipped"); return J:finish(true, nil, { id = c.id }) end
+  J:step("contact", "running")
+  if wait_contact(E, c.dev, M.CONTACT_S) then J:step("contact", "ok", "Connected"); return J:finish(true, nil, { id = c.id, contact = true }) end
+  J:step("contact", "warn", "The VPN server hasn't answered yet. Check the configuration with your provider.")
+  return J:finish(true, nil, { id = c.id, contact = false })
+end
+
 local function restart(J, E, a)
   local c
   for _, x in ipairs(V.conns(store(E))) do if x.id == a.id then c = x end end
   if not c then return fail(J, "conn", "vpn_gone", "This connection is no longer on this router.") end
+  if c.enabled == false then return enable(J, E, a) end
   -- an exit node: chosen again in Tailscale (a sign-in that reset Tailscale's settings drops it)
   if c.kind == "exit" then
     J:step("conn", "running")
@@ -997,6 +1068,8 @@ function M.job(J, E, verb, a)
   if verb == "firewall" then return fw_job(J, E, a) end
   if verb == "reinstall" then return reinstall(J, E, a) end
   if verb == "restart" then return restart(J, E, a) end
+  if verb == "enable" then return enable(J, E, a) end
+  if verb == "disable" then return disable(J, E, a) end
   return J:finish(false, "verb")
 end
 

@@ -92,11 +92,17 @@ def steps(verb, args):
     if verb == 'apply': return [st('check'), st('install'), st('network'), st('conn', 'Save the connection' if args.get('id') else None), st('firewall'), st('contact')]
     if verb == 'reinstall': return [st('check'), st('install'), st('network'), st('conn', 'Start the connections'), st('contact')]
     if verb == 'firewall': return [st('check'), st('firewall', 'Change the firewall')]
-    if verb == 'restart': return [st('conn', 'Restart the connection'), st('contact')]
+    if verb == 'restart':
+        if args.get('exit'): return [st('conn', 'Choose the exit node again'), st('contact', 'Wait for the exit node')]
+        return [st('conn', 'Restart the connection'), st('contact')]
+    if verb == 'disable': return [st('conn', 'Turn off the connection')]
+    if verb == 'enable':
+        if args.get('exit'): return [st('conn', 'Turn on the exit node'), st('contact', 'Wait for the exit node')]
+        if args.get('outside'): return [st('conn', 'Turn on the connection')]
+        return [st('conn', 'Turn on the connection'), st('contact')]
     if verb == 'adopt':
         if args.get('exit'): return [st('check'), st('firewall', 'Change the firewall'), st('conn', 'Use the exit node'), st('contact', 'Wait for the exit node')]
         return [st('check'), st('firewall', 'Change the firewall'), st('conn', 'Start using the tunnel')]
-    if verb == 'restart' and args.get('exit'): return [st('conn', 'Choose the exit node again'), st('contact', 'Wait for the exit node')]
     if verb == 'remove' and args.get('outside'):
         return [st('devices'), st('firewall', 'Undo the firewall change'), st('conn', 'Stop using the exit node' if args.get('exit') else 'Stop using the tunnel')]
     if verb == 'remove': return [st('devices'), st('firewall', 'Undo the firewall change'), st('conn', 'Remove the connection'), st('uninstall')]
@@ -185,6 +191,7 @@ class Vpn:
     def conn(self, id): return next((c for c in self.conns if c['id'] == id), None)
     def view(self, c, now):
         e = {k: v for k, v in c.items() if not k.startswith('_') and k != 'exit'}
+        e['enabled'] = c.get('enabled', True) and c['state'] != 'off'
         e['dns4'] = list(c['dns4']); e['since'] = int(c['since'])
         e['devices'] = sum(1 for d in self.devs.values() if d['via'] == c['id'])
         st, age = c['state'], now - c['since']
@@ -207,7 +214,7 @@ class Vpn:
         d = self.devs.get(mac); c = d and self.conn(d['via'])
         if not c: return None
         down, _ = self.choice(d, c)
-        v = {'via': d['via'], 'state': 'on' if c['state'] == 'up' and not self.failed else 'blocked' if down == 'block' else 'direct'}
+        v = {'via': d['via'], 'state': 'direct' if c['state'] == 'off' else 'on' if c['state'] == 'up' and not self.failed else 'blocked' if down == 'block' else 'direct'}
         if d['down']: v['down'] = d['down']
         if d['dns'] is not None: v['dns'] = d['dns']
         return v
@@ -442,6 +449,10 @@ class Vpn:
         if i == 'install': self.installed = True; j['_installed'] = True
         if i == 'conn' and v == 'apply': self.save(j)
         if i == 'conn' and v == 'adopt': self.adopt(j)
+        if i == 'conn' and v == 'disable' and c: c.update(enabled=False, state='off', since=now)
+        if i == 'conn' and v == 'enable' and c:
+            c['enabled'] = True
+            if not c['owned'] and c['kind'] != 'exit': c.update(state='up', since=now)
         if i == 'conn' and v == 'remove' and c:
             self.conns.remove(c); s['tech'] = f"network.lkvpn{c['id'][1]} removed" if c['owned'] else ('tailscale set --exit-node=' if c['kind'] == 'exit' else 'the tunnel stays')
             if c['kind'] == 'exit': self.ts.pop('used', None)
@@ -593,7 +604,7 @@ class Vpn:
         if op == 'vpn_job':
             verb = a['verb']
             c = None
-            if verb in ('remove', 'firewall', 'restart'):
+            if verb in ('remove', 'firewall', 'restart', 'enable', 'disable'):
                 if not a.get('id'): return 400, {'error': 'id'}
                 c = self.conn(a['id'])
                 if not c: return 400, {'error': 'vpn_gone'}
