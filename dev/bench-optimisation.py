@@ -31,16 +31,18 @@ def measure_assets(checkout):
     text = html.decode("utf-8")
 
     # Eager local scripts and stylesheets referenced directly in index.html
+    # (scripts inside <template> are deferred/lazy-loaded, not fetched on cold load)
+    eager_text = re.sub(r'<template\b[^>]*>.*?</template>', '', text, flags=re.S)
     eager = []
-    for m in re.finditer(r'<script\b[^>]*\bsrc="([^"]+)"', text):
+    for m in re.finditer(r'<script\b[^>]*\bsrc="([^"]+)"', eager_text):
         src = m.group(1).split("?")[0]
         if not src.startswith(("http://", "https://", "//")):
             eager.append(src)
-    for m in re.finditer(r'<link\b[^>]*\brel="stylesheet"[^>]*\bhref="([^"]+)"', text):
+    for m in re.finditer(r'<link\b[^>]*\brel="stylesheet"[^>]*\bhref="([^"]+)"', eager_text):
         href = m.group(1).split("?")[0]
         if not href.startswith(("http://", "https://", "//")):
             eager.append(href)
-    for m in re.finditer(r'<link\b[^>]*\bhref="([^"]+)"[^>]*\brel="stylesheet"', text):
+    for m in re.finditer(r'<link\b[^>]*\bhref="([^"]+)"[^>]*\brel="stylesheet"', eager_text):
         href = m.group(1).split("?")[0]
         if not href.startswith(("http://", "https://", "//")) and href not in eager:
             eager.append(href)

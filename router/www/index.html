@@ -870,15 +870,18 @@ dialog::backdrop{background:var(--shade)}
 <script src="call.js"></script>
 <script src="model.js"></script>
 <script src="app.js"></script>
-<script src="aps.js"></script>
-<script src="vpn.js"></script>
 <script src="insights.js"></script>
-<script src="world.js"></script>
-<script src="map.js"></script>
-<script src="wifi.js"></script>
-<script src="channels.js"></script>
-<script src="sync.js"></script>
-<script src="remote.js"></script>
 <script src="update.js"></script>
+<!-- view-only scripts: loaded on demand by app.js; stage.sh still stamps ?v=<hash> on each src -->
+<template id="lkLazy">
+  <script data-for="aps" src="aps.js"></script>
+  <script data-for="vpn" src="vpn.js"></script>
+  <script data-for="map" src="world.js"></script>
+  <script data-for="map" src="map.js"></script>
+  <script data-for="wifi radios" src="wifi.js"></script>
+  <script data-for="channels" src="channels.js"></script>
+  <script data-for="sync" src="sync.js"></script>
+  <script data-for="remote settings" src="remote.js"></script>
+</template>
 </body>
 </html>
