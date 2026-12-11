@@ -188,7 +188,7 @@ end)
 T.test("wifi_iwinfo: local ubus wins over iw without hostapd and reports associated AP clients", function()
   local C = require "lookout.caps"
   replay(G .. "iwinfo-fallback", function()
-    local ctx = { cfg = { wifi = { "phy0-ap0" } } }
+    local ctx = { cfg = { wifi = { "phy0-ap0", "phy0-ap1", "phy0-sta0" } } }
     local p, _, names = C.select(ctx, { domains = { "wifi" } })
     T.eq(names.wifi, "wifi_iwinfo")
     local r = p.wifi:radios()
@@ -209,6 +209,19 @@ T.test("wifi_iwinfo: local ubus wins over iw without hostapd and reports associa
     local _, _, names = C.select({ cfg = { wifi = { "wlan0" }, probe_wifi = "wifi_iw" } }, { domains = { "wifi" } })
     T.eq(names.wifi, "wifi_iw")
     T.eq(require("lookout.probes.wifi_iwinfo").detect(), 0)
+  end)
+end)
+
+T.test("wifi_iwinfo: a configured AP list restricts detection, radios and stations", function()
+  local IWINFO = require "lookout.probes.wifi_iwinfo"
+  replay(G .. "iwinfo-fallback", function()
+    local ctx = { cfg = { wifi = { "phy0-ap1" } } }
+    local p = IWINFO.new(ctx)
+    local r = p:radios()
+    T.eq(#r, 1); T.eq(#r[1].bss, 1); T.eq(r[1].bss[1].ifname, "phy0-ap1")
+    T.eq(p:stations()["02:00:5e:30:00:01"], nil)
+    T.eq(IWINFO.detect({ cfg = { wifi = { "phy0-sta0" } } }), 0)
+    T.eq(#IWINFO.new({ cfg = {} }):radios()[1].bss, 2, "discover both APs when no list is set")
   end)
 end)
 

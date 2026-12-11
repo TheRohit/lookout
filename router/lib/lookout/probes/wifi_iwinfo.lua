@@ -6,13 +6,19 @@ local M = { DOMAIN = "wifi", SRC = "iwinfo", RETRIES = true }
 local P = {}
 P.__index = P
 
-local function access_points()
+local function access_points(wifi)
   local devs = sys.ubus("iwinfo", "devices")
   local out = {}
   if type(devs) ~= "table" or type(devs.devices) ~= "table" then return out end
+  local allowed
+  if wifi then
+    allowed = {}
+    for _, ifn in ipairs(wifi) do allowed[ifn] = true end
+  end
   local parse = require("lookout.aps").parse_info
   for _, ifn in ipairs(devs.devices) do
-    if type(ifn) == "string" and #ifn <= 15 and ifn:match("^[%w][%w%._%-]*$") and not out[ifn] then
+    if type(ifn) == "string" and #ifn <= 15 and ifn:match("^[%w][%w%._%-]*$") and not out[ifn]
+      and (not allowed or allowed[ifn]) then
       local info = parse(sys.ubus("iwinfo", "info", { device = ifn }))
       if info and info.mode == "Master" then out[ifn] = info end
     end
@@ -20,20 +26,20 @@ local function access_points()
   return out
 end
 
-function M.detect()
-  for _, ifn in ipairs(U.sorted_keys(access_points())) do
+function M.detect(ctx)
+  for _, ifn in ipairs(U.sorted_keys(access_points(ctx and ctx.cfg and ctx.cfg.wifi))) do
     local st = sys.ubus("iwinfo", "assoclist", { device = ifn })
     if type(st) == "table" and type(st.results) == "table" then return 40, "iwinfo" end
   end
   return 0, "iwinfo_no_answer"
 end
 
-function M.new()
-  return setmetatable({}, P)
+function M.new(ctx)
+  return setmetatable({ wifi = ctx.cfg.wifi }, P)
 end
 
 function P:radios()
-  local aps, radios, byid = access_points(), {}, {}
+  local aps, radios, byid = access_points(self.wifi), {}, {}
   self.bss = {}
   for _, ifn in ipairs(U.sorted_keys(aps)) do
     local x = aps[ifn]
