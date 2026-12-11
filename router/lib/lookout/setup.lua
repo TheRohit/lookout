@@ -687,13 +687,7 @@ function STEP.download_adblock(ctx)
   if old and old ~= d then
     local from, to = old .. "/adblock.allow", d .. "/adblock.allow"
     local allow = sys.readf(from)
-    if allow then
-      if not sys.writef(to, allow) then return "failed", "Cannot save the ad blocker allowlist." end
-    elseif sys.lstat(from) then
-      return "failed", "Cannot read the previous ad blocker allowlist."
-    elseif sys.lstat(to) and not sys.remove(to) then
-      return "failed", "Cannot clear the destination ad blocker allowlist."
-    end
+    if allow and not sys.writef(to, allow) then return "failed", "Cannot save the ad blocker allowlist." end
   end
   sys.writef(d .. "/adblock.on", "1")
   local ab = ctx.cfg and ctx.cfg.adblock_hosts
