@@ -462,3 +462,42 @@ T.test("sign-in: a password with %XX, ; or = signs in and stays signed in (the c
   end
   os.execute("rm -rf " .. S.tmp)
 end)
+
+T.test("state: coalesces viewer touches while state is fresh, wakes immediately when stale", function()
+  local S = site()
+  T.writef(S.run .. "/state.json", '{"t":1,"router":{}}')
+  local sys = require("lookout.sys")
+  local orig_time, orig_stat, orig_touch = sys.time, sys.stat, sys.touch
+  local now_s, state_mt, viewer_mt, touches = 1700000000, 1700000000, nil, 0
+  sys.time = function() return now_s end
+  sys.stat = function(p)
+    if p == S.run .. "/viewer" then return viewer_mt and { mtime = viewer_mt, size = 0 } or nil end
+    if p == S.run .. "/state.json" then return { mtime = state_mt, size = 20 } end
+    return orig_stat(p)
+  end
+  sys.touch = function(p)
+    if p == S.run .. "/viewer" then touches = touches + 1; viewer_mt = now_s end
+    return orig_touch(p)
+  end
+  local call = inproc(S.base)
+  local ok, err = pcall(function()
+    T.eq(call({ QUERY_STRING = "op=state", HTTP_COOKIE = "lookout_key=k3y" }), "200 OK")
+    T.eq(touches, 1, "first poll touches viewer")
+    now_s = now_s + 2; state_mt = now_s
+    T.eq(call({ QUERY_STRING = "op=state", HTTP_COOKIE = "lookout_key=k3y" }), "200 OK")
+    T.eq(touches, 1, "fresh poll within 10 s skips touch")
+    now_s = now_s + 8; state_mt = now_s
+    T.eq(call({ QUERY_STRING = "op=state", HTTP_COOKIE = "lookout_key=k3y" }), "200 OK")
+    T.eq(touches, 2, "touch resumes at 10 s")
+    -- stale state wakes immediately even within 10 s
+    now_s = now_s + 2; state_mt = now_s - 10
+    local orig_sleep = sys.sleep
+    sys.sleep = function() state_mt = now_s end
+    T.eq(call({ QUERY_STRING = "op=state", HTTP_COOKIE = "lookout_key=k3y" }), "200 OK")
+    sys.sleep = orig_sleep
+    T.eq(touches, 3, "stale state touches immediately")
+  end)
+  sys.time, sys.stat, sys.touch = orig_time, orig_stat, orig_touch
+  os.execute("rm -rf " .. S.tmp)
+  if not ok then error(err, 0) end
+end)

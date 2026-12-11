@@ -145,3 +145,65 @@ T.test("dns_dnsmasq.parse_line: every kind", function()
   T.eq(k("dnsmasq[1]: query[A] broken").kind, "other")
   T.eq(k("dnsmasq[1]: started, version 2.90").kind, "other")
 end)
+
+T.test("sys.ubus: native libubus-lua skips reconnect on ordinary misses and reconnects on transport errors", function()
+  local saved_ubus, saved_sh = package.loaded["ubus"], sys.sh
+  local connects, closes, sh_calls = 0, 0, 0
+  local mode = "ok"
+  package.loaded["ubus"] = {
+    STATUS_TIMEOUT = 7,
+    STATUS_CONNECTION_FAILED = 10,
+    connect = function()
+      connects = connects + 1
+      return {
+        call = function(_, obj, method, args)
+          if mode == "not_found" then return nil, 4 end
+          if mode == "method_missing" then return nil, 3 end
+          if mode == "empty" then return end
+          if mode == "dead_sock_once" then mode = "ok"; return nil, 2 end
+          if mode == "conn_fail_once" then mode = "ok"; return nil, 10 end
+          if mode == "throw_once" then mode = "ok"; error("broken pipe") end
+          return { obj = obj, method = method, ok = true, n = args and args.n }
+        end,
+        close = function() closes = closes + 1 end
+      }
+    end
+  }
+  sys.sh = function() sh_calls = sh_calls + 1; return '{"shell":true}' end
+  sys.setup({})
+  local r1 = sys.ubus("network.interface", "dump")
+  T.same(r1, { obj = "network.interface", method = "dump", ok = true })
+  T.eq(connects, 1); T.eq(closes, 0); T.eq(sh_calls, 0, "no shell-out when native ubus works")
+  -- ordinary misses (NOT_FOUND, METHOD_NOT_FOUND, empty reply) must NOT close or reconnect
+  mode = "not_found"
+  T.eq(sys.ubus("dhcp", "ipv6leases"), nil)
+  mode = "method_missing"
+  T.eq(sys.ubus("hostapd.phy0-ap0", "nope"), nil)
+  mode = "empty"
+  T.eq(sys.ubus("hostapd.phy0-ap0", "del_client"), nil)
+  T.eq(connects, 1, "no reconnect on ordinary misses"); T.eq(closes, 0)
+  -- dead ubusd socket (libubus returns status 2 INVALID_ARGUMENT) reconnects once and retries
+  mode = "dead_sock_once"
+  local r1b = sys.ubus("network.interface", "dump")
+  T.same(r1b, { obj = "network.interface", method = "dump", ok = true })
+  T.eq(connects, 2); T.eq(closes, 1); T.eq(sh_calls, 0)
+  -- connection failure reconnects once and retries
+  mode = "conn_fail_once"
+  local r2 = sys.ubus("hostapd.phy0-ap0", "get_clients", { n = 3 })
+  T.same(r2, { obj = "hostapd.phy0-ap0", method = "get_clients", ok = true, n = 3 })
+  T.eq(connects, 3); T.eq(closes, 2); T.eq(sh_calls, 0)
+  -- Lua exception on call reconnects once and retries
+  mode = "throw_once"
+  local r2b = sys.ubus("network.device", "status")
+  T.same(r2b, { obj = "network.device", method = "status", ok = true })
+  T.eq(connects, 4); T.eq(closes, 3); T.eq(sh_calls, 0)
+  -- fallback to shell when ubus module is unavailable
+  package.loaded["ubus"] = false
+  sys.setup({})
+  local r3 = sys.ubus("network.interface", "dump")
+  T.same(r3, { shell = true })
+  T.eq(sh_calls, 1)
+  package.loaded["ubus"] = saved_ubus
+  sys.sh = saved_sh
+  sys.setup({})
+end)

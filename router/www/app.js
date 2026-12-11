@@ -267,15 +267,25 @@ if (luciCode) {
 }
 
 const SEL_HOLD = 15000; let selAt = 0;   // when the text selection last changed
+let lastStateSig = null, lastStateRendered = false;
+const stateSig = r => r && r.ts ? `${r.ts}|${r.router && r.router.uptime_s || 0}|${r.devices && r.devices.length || 0}|${r.events && r.events.length || 0}|${r.you && r.you.mac || ''}` : '';
 const setLive = (bad, txt) => { const l = $('live'); if (l.dataset.s === txt) return; l.dataset.s = txt; l.className = 'pill' + (bad ? ' bad' : ''); l.innerHTML = '<span class="d"></span>' + txt; };
-async function poll() {
+async function poll(force) {
   if (busy) return; busy = true;
   try {
-    D = window.LOOKOUT_MODEL.load(await call('x', 'state')); failCount = 0; apNote(D.ap); prep();
-    // don't wipe text the user is selecting to copy; a selection left behind (15 s untouched, or the tab
-    // just came back) no longer holds the page still, or it would never update again
-    const s = getSelection();
-    if (!(s && !s.isCollapsed && $('main').contains(s.anchorNode) && Date.now() - selAt < SEL_HOLD)) render();
+    const raw = await call('x', 'state');
+    const sig = stateSig(raw);
+    failCount = 0;
+    // skip model rebuild + DOM repaint when the collector snapshot has not changed since last render
+    if (force || !D || !lastStateRendered || !sig || sig !== lastStateSig) {
+      D = window.LOOKOUT_MODEL.load(raw); apNote(D.ap); prep();
+      // don't wipe text the user is selecting to copy; a selection left behind (15 s untouched, or the tab
+      // just came back) no longer holds the page still, or it would never update again
+      const s = getSelection();
+      const held = !!(s && !s.isCollapsed && $('main').contains(s.anchorNode) && Date.now() - selAt < SEL_HOLD);
+      if (!held) render();
+      lastStateSig = sig; lastStateRendered = !held;
+    }
     setLive(false, 'Live');
   } catch (f) {
     if (f.kind !== 'auth' && ++failCount > 1) setLive(true, f.code === 'collector not running' ? 'lookout stopped' : 'Reconnecting');
@@ -1768,6 +1778,31 @@ function fkey(el) {
   return a ? `#${host.id} ${el.tagName.toLowerCase()}${a}` : null;
 }
 const keep = fn => { const k = fkey(document.activeElement); fn(); if (k && (!document.activeElement || document.activeElement === document.body)) document.querySelector(k)?.focus({ preventScroll: true }); };
+const lazyDone = new Set(), lazyPend = {}, lazyErr = new Set();
+function loadScript(src) {
+  if (lazyDone.has(src)) return Promise.resolve();
+  if (lazyPend[src]) return lazyPend[src];
+  return (lazyPend[src] = new Promise((ok, bad) => {
+    const s = document.createElement('script');
+    s.src = src;
+    s.onload = () => { lazyDone.add(src); delete lazyPend[src]; ok(); };
+    s.onerror = () => { s.remove(); delete lazyPend[src]; bad(new Error('load ' + src)); };
+    document.body.appendChild(s);
+  }));
+}
+function needScripts(view) {
+  const t = $('lkLazy'); if (!t || !t.content) return null;
+  const srcs = [];
+  t.content.querySelectorAll('script[src]').forEach(s => {
+    const vs = (s.dataset.for || '').split(/\s+/);
+    const src = s.getAttribute('src');
+    if (vs.includes(view) && src && !lazyDone.has(src)) srcs.push(src);
+  });
+  if (!srcs.length) return null;
+  let p = Promise.resolve();
+  for (const src of srcs) p = p.then(() => loadScript(src));
+  return p;
+}
 function render() {
   setOn('.rail button[data-view]', b => b.dataset.view === ({ wifi: 'radios', channels: 'radios', sync: 'settings', remote: 'settings' }[S.view] || S.view));
   { const inMore = ['map', 'topo', 'aps', 'vpn', 'flows', 'perf', 'logs', 'settings', 'sync', 'remote'].includes(S.view), on = inMore && document.querySelector('.rail button.on[data-view] span');
@@ -1786,6 +1821,10 @@ function render() {
     b.dataset.tip = b.getAttribute('aria-label') + (off ? ' (not available here)' : ''); });
   drawBanner();
   if (S.view !== 'settings') peerReset();   // Settings left: Other lookouts takes its order again
+  const viewAt = S.view, wait = needScripts(viewAt);
+  if (wait) wait.then(() => { lazyErr.delete(viewAt); if (D) render(); }).catch(() => {
+    if (!lazyErr.has(viewAt)) { lazyErr.add(viewAt); toast('Could not load this page. Trying again.', 'bad'); }
+  });
   keep({ dash: drawDash, clients: () => { drawFilters(); drawList(); drawDetail(); }, topo: drawTopo, radios: drawRadios, flows: drawFlows, logs: () => { drawEvents(); drawDays(); }, settings: drawSettings, aps: () => window.LK_APS && window.LK_APS.draw(), vpn: () => window.LK_VPN && window.LK_VPN.draw(), ins: () => window.LK_INS && window.LK_INS.draw(), map: () => window.LK_MAP && window.LK_MAP.draw(), wifi: () => window.LK_WIFI && window.LK_WIFI.draw(), channels: () => window.LK_CHAN && window.LK_CHAN.draw(), perf: () => window.LK_PERF && window.LK_PERF.draw(), sync: () => window.LK_SYNC && window.LK_SYNC.draw(), remote: () => window.LK_REMOTE && window.LK_REMOTE.draw() }[S.view]);
 }
 /* ---------- health banner: state.health[] (regressions since setup, plan 16.8). Dismissed items stay hidden until they clear and come back. ---------- */
@@ -1889,7 +1928,7 @@ async function devicePrivacy(d, enabled) {
   try {
     await (erase ? call('x', 'erase_history', { mac }) : call('x', 'device_privacy', { mac, enabled }));
     if (erase) for (const day of Object.values(DAYC)) if (day.dev) delete day.dev[mac];
-    await poll();
+    await poll(true);
     toast(erase ? 'Device history erased' : enabled ? 'Privacy mode on' : 'Privacy mode off');
   } catch (f) { failed(f); }
   finally {
@@ -1906,6 +1945,7 @@ async function act(kind) {
   const mac = d.mac, back = k => document.querySelector(`#detail [data-act="${k}"]`)?.focus();
   if (kind === 'erase_history') return devicePrivacy(d);
   if (kind === 'apmark') { if (d.me) return; if (d.blocked) return toast(AP_BLOCKED, 'bad');
+    const w = needScripts('aps'); if (w) await w;
     return window.LK_APS && window.LK_APS.add({ mac, name: d.name || d._c.label, back: () => back(kind) }); }
   try {
     if (kind === 'rename') {

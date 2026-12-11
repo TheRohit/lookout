@@ -60,8 +60,10 @@ python3 dev/build-geodb.py dbip-country-lite-YYYY-MM.csv.gz ip2asn-v4.tsv.gz ip2
 
 # the router's dropbear only offers ssh-rsa
 SSH="ssh -o HostKeyAlgorithms=+ssh-rsa -o PubkeyAcceptedAlgorithms=+ssh-rsa admin@192.168.1.1"
-cat dist/lookout.tgz | $SSH 'mkdir -p /tmp/app/lookout && tar xzf - -C /tmp/app/lookout && /tmp/app/lookout/install.sh'
+cat dist/lookout.tgz | $SSH 'mkdir -p /tmp/app/lookout && { [ ! -x /tmp/app/lookout/stop.sh ] || /tmp/app/lookout/stop.sh; true; } && tar xzf - -C /tmp/app/lookout && /tmp/app/lookout/install.sh'
 ```
+
+The same command upgrades an existing install: it stops the running version first, because `install.sh` starts lookout only when it is not already running.
 
 The installer prints the address (`http://192.168.1.1:8080/`, or the router's LAN address when
 you changed it) and a random access key, once the dashboard answers there, and adds the boot

@@ -470,7 +470,7 @@ for (const f of readdirSync(new URL("../router/www/", import.meta.url)).filter(f
     check("ui: Access points is its own page, between Wi-Fi and Devices, at /access-points", [VW.indexOf("aps") === VW.indexOf("radios") + 1, /aps: 'access-points'/.test(app),
       /data-view="radios"[^]*data-view="aps"[^]*data-view="clients"/.test(idx), /id="v-aps"/.test(idx)], [true, true, true, true]);
     check("ui: Performance is its own page at /performance, after Live, opened from Home's health card", [VW.indexOf("perf") === VW.indexOf("flows") + 1, /perf: 'performance'/.test(app),
-      /data-view="flows"[^]*data-view="perf"[^]*data-view="logs"/.test(idx), /id="v-perf"/.test(idx), /<script src="perf\.js">/.test(idx), /<link href="perf\.css"/.test(idx),
+      /data-view="flows"[^]*data-view="perf"[^]*data-view="logs"/.test(idx), /id="v-perf"/.test(idx), /<script[^>]*src="perf\.js">/.test(idx), /<link href="perf\.css"/.test(idx),
       /id="rH2"[^\n]*data-go="perf"/.test(idx), /\|performance\|/.test(idx), /'flows', 'perf', 'logs'/.test(app)], [true, true, true, true, true, true, true, true, true]);
     {
       const pj = read("router/www/perf.js");
@@ -636,7 +636,7 @@ for (const f of readdirSync(new URL("../router/www/", import.meta.url)).filter(f
         [/e\.kind === 'leave' && \(n\.self \?/.test(apsJ), /dropped off for \$\{dr\[1\]\}, then came back/.test(apsJ), /e\.kind === 'join' && !n\.self && here\.test\(e\.text\)/.test(apsJ),
          /<p class="nets">/.test(apsJ), /placeholder="\$\{esc\(PM\.apHint\(named\(\)\.map\(n => n\.name\)\)\)\}"/.test(apsJ), /placeholder="Upstairs"/.test(apsJ)], [true, true, true, true, true, false]);
       check("ui: a text selection left in the page holds it still for 15 s at most, and not past the tab coming back",
-        [/Date\.now\(\) - selAt < SEL_HOLD\)\) render\(\)/.test(app), /addEventListener\('visibilitychange', \(\) => \{ selAt = 0;/.test(app), /addEventListener\('selectionchange', \(\) => \{ selAt = Date\.now\(\); \}\)/.test(app)], [true, true, true]);
+        [/Date\.now\(\) - selAt < SEL_HOLD\)[\s\S]{0,40}if \(!held\) render\(\)/.test(app), /addEventListener\('visibilitychange', \(\) => \{ selAt = 0;/.test(app), /addEventListener\('selectionchange', \(\) => \{ selAt = Date\.now\(\); \}\)/.test(app)], [true, true, true]);
       check("ui: a box only its maker suggests is asked what its web page is, once, one at a time", [/if \(PM\.apOui\(x\) && x\.ip && !WEB\.has\(x\.mac\)\) runsOf\(x\)/.test(apsJ), /PM\.apLooks\(x, WEB\.get\(x\.mac\)\)/.test(apsJ)], [true, true]);
     }
     check("ui: the Wi-Fi page's access point card shows radios, the table the devices", [/class="apd"/.test(app), /<div class="grp">/.test(app)], [false, true]);

@@ -149,6 +149,15 @@ local function rate_scale(cl, ref, rel)
 end
 M.rate_scale = rate_scale
 
+local function dbm(v)
+  local n = tonumber(v)
+  if not n then return nil end
+  -- defensive guard: sign-extend unsigned 32-bit dBm if a binding ever returns one, and drop out-of-range values
+  if n >= 2147483648 and n < 4294967296 then n = n - 4294967296 end
+  if n >= 0 or n < -128 then return nil end
+  return n
+end
+
 -- `ubus call hostapd.<if> get_clients` -> { [mac] = {...} }, the factor its rates were read with
 -- ref: iw's or iwinfo's stations on the same interface ({ [mac] = { rx_rate, tx_rate } } in bit/s);
 -- rel: the firmware's { distribution, version } (rate_scale above)
@@ -166,7 +175,7 @@ function M.parse_clients(j, ref, rel)
       local e = {
         rx_bytes = tonumber(b.rx), tx_bytes = tonumber(b.tx), rx_packets = tonumber(p.rx), tx_packets = tonumber(p.tx),
         rx_rate = tonumber(r.rx) and tonumber(r.rx) * k or nil, tx_rate = tonumber(r.tx) and tonumber(r.tx) * k or nil,
-        signal = tonumber(c.signal), airtime_rx_us = tonumber(a.rx), airtime_tx_us = tonumber(a.tx),
+        signal = dbm(c.signal), airtime_rx_us = tonumber(a.rx), airtime_tx_us = tonumber(a.tx),
         standard = c.eht and "be" or c.he and "ax" or c.vht and "ac" or c.ht and "n" or nil,
         authorized = c.authorized, wds = c.wds == true or nil,
       }

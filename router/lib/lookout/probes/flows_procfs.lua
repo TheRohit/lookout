@@ -40,14 +40,29 @@ end
 
 function M.max() return tonumber(readf("/proc/sys/net/netfilter/nf_conntrack_max") or "") or 0 end
 
--- one conntrack line as the section 4 record, or nil when it has no address pair
-function M.entry(line)
-  local src, dst = line:match("src=(%S+) dst=(%S+)")
+-- one conntrack line as the section 4 record, or nil when it has no address pair.
+-- Optional `out` table is overwritten in place (used by P:scan to avoid per-line table churn).
+function M.entry(line, out)
+  local _, epos, src, dst = line:find("src=(%S+) dst=(%S+)")
   if not src then return nil end
-  local b1, b2 = line:match("bytes=(%d+).-bytes=(%d+)")
-  return { proto = line:match("^%S+%s+%d+%s+(%a+)"), src = src, sport = tonumber(line:match("sport=(%d+)") or ""),
-           dst = dst, dport = tonumber(line:match("dport=(%d+)") or ""), bytes_out = tonumber(b1), bytes_in = tonumber(b2),
-           offloaded = line:find("OFFLOAD]", 1, true) ~= nil }
+  local b1, b2
+  local _, b1end, b1s = line:find("bytes=(%d+)", epos + 1)
+  if b1s then
+    local b2s = line:match("bytes=(%d+)", b1end + 1)
+    if b2s then b1, b2 = tonumber(b1s), tonumber(b2s) end
+  end
+  local sp = line:match("sport=(%d+)", epos + 1)
+  local dp = line:match("dport=(%d+)", epos + 1)
+  local r = out or {}
+  r.proto = line:match("^%S+%s+%d+%s+(%a+)")
+  r.src = src
+  r.sport = sp and tonumber(sp) or nil
+  r.dst = dst
+  r.dport = dp and tonumber(dp) or nil
+  r.bytes_out = b1
+  r.bytes_in = b2
+  r.offloaded = line:find("OFFLOAD]", epos + 1, true) ~= nil
+  return r
 end
 
 ------------------------------------------------------------------ probe interface
@@ -65,10 +80,10 @@ function M.new(ctx) return setmetatable({ cfg = ctx.cfg }, P) end
 
 function P:scan(fn)
   local f = sys.open(M.PATH, "r"); if not f then return nil, "conntrack_unreadable" end
-  local n = 0
+  local n, scratch = 0, {}
   for line in f:lines() do
     n = n + 1
-    local e = M.entry(line)
+    local e = M.entry(line, scratch)
     if e then fn(e) end
   end
   f:close()

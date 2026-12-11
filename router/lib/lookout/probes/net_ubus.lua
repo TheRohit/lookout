@@ -38,7 +38,7 @@
 local sys = require "lookout.sys"
 local U = require "lookout.probes.putil"
 
-local M = { DOMAIN = "net", SRC = "ubus", TTL = 5 }
+local M = { DOMAIN = "net", SRC = "ubus", TTL = 5, UCI_TTL = 60 }
 
 local MOBILE = { qmi = true, mbim = true, ncm = true, modemmanager = true, ["3g"] = true, wwan = true, directip = true, hnet = false }
 local TUNNEL = { wireguard = true, dslite = true, ["6in4"] = true, ["6rd"] = true, ["6to4"] = true, map = true, gre = true,
@@ -452,21 +452,32 @@ end
 
 function M.new()
   local o = {}
-  -- lookoutd asks every cycle; netifd state is re-read at most every TTL seconds
+  -- lookoutd asks every cycle; netifd state is re-read at most every TTL seconds,
+  -- while firewall/dhcp UCI metadata is cached up to UCI_TTL seconds unless its config mtime changes
   local cache, at
-  function o:topology()
-    local now = sys.time()
-    if cache and at and now - at >= 0 and now - at < M.TTL then return cache end
-    local t, err = self:read_topology()
-    if t then cache, at = t, now end
-    return t, err
+  local uci_fw, uci_dhcp, uci_at, uci_fm, uci_dm
+  local function cfg_mtime(name)
+    local st = sys.stat("/etc/config/" .. name)
+    return st and st.mtime or nil
   end
-  function o:read_topology()
+  local function read_uci(force, now)
+    local fm, dm = cfg_mtime("firewall"), cfg_mtime("dhcp")
+    if not force and uci_fw and uci_dhcp and uci_at
+       and now - uci_at >= 0 and now - uci_at < M.UCI_TTL
+       and fm == uci_fm and dm == uci_dm then
+      return uci_fw, uci_dhcp
+    end
+    uci_fw = U.uci(sys.uci_show("firewall"))
+    uci_dhcp = U.uci(sys.uci_show("dhcp"))
+    uci_at, uci_fm, uci_dm = now, fm, dm
+    return uci_fw, uci_dhcp
+  end
+  local function read_topo(force_uci)
     local dump = sys.ubus("network.interface", "dump")
     if type(dump) ~= "table" then return nil, "network.interface dump failed" end
     local dev = sys.ubus("network.device", "status")
-    local fw = U.uci(sys.uci_show("firewall"))
-    local dhcp = U.uci(sys.uci_show("dhcp"))
+    local now = sys.time()
+    local fw, dhcp = read_uci(force_uci, now)
     -- the wireless status is only needed to recognise a Wi-Fi client uplink
     local sta
     for _, c in ipairs(M.rank(dump.interface)) do
@@ -483,6 +494,18 @@ function M.new()
       return od.maindhcp == "1" and sys.sh("pidof odhcpd"):match("%d") ~= nil
     end
     return M.build(dump, dev, fw, dhcp, sta, sys.time(), serving)
+  end
+  function o:topology()
+    local now = sys.time()
+    if cache and at and now - at >= 0 and now - at < M.TTL then return cache end
+    local t, err = read_topo(false)
+    if t then cache, at = t, now end
+    return t, err
+  end
+  function o:read_topology()
+    local t, err = read_topo(true)
+    if t then cache, at = t, sys.time() end
+    return t, err
   end
   function o:counters()
     local d = sys.readf("/proc/net/dev")

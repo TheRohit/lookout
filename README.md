@@ -119,7 +119,7 @@ For firmware without OpenWrt 24.10+ packages. The router needs Lua 5.1, `luci-li
 `lookout-0.9.10-generic.tgz` and unpack it in a folder that survives a reboot:
 
 ```sh
-mkdir -p /opt/lookout && tar xzf lookout-0.9.10-generic.tgz -C /opt/lookout && /opt/lookout/install.sh
+mkdir -p /opt/lookout && { [ ! -x /opt/lookout/stop.sh ] || /opt/lookout/stop.sh; true; } && tar xzf lookout-0.9.10-generic.tgz -C /opt/lookout && /opt/lookout/install.sh
 ```
 
 The archive already includes the data map's location table. To build it yourself instead:

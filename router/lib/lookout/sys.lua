@@ -40,9 +40,13 @@ local io_open, io_popen, os_execute = io.open, io.popen, os.execute
 
 function M.getenv(k) return os.getenv(k) end
 
+local ubus_mod, ubus_conn   -- libubus-lua when installed (false once probed and absent)
+
 -- own = { BASE = dir, RUN = dir }; replay = fixture dir (or LOOKOUT_REPLAY)
 function M.setup(o)
   o = o or {}
+  if ubus_conn then pcall(ubus_conn.close, ubus_conn) end
+  ubus_mod, ubus_conn = nil, nil
   local dir = o.replay or os.getenv("LOOKOUT_REPLAY")
   if dir and dir ~= "" then
     R = require "lookout.replay"
@@ -289,8 +293,41 @@ function M.udp()
   return nixio.socket("inet", "dgram")
 end
 
------------------------------------------------------------------- ubus / uci (shell-out; cached per call site by callers)
+------------------------------------------------------------------ ubus / uci (native libubus-lua when present, else shell-out)
+local function ubus_native()
+  if ubus_mod == nil then
+    local ok, m = pcall(require, "ubus")
+    ubus_mod = (ok and type(m) == "table" and type(m.connect) == "function") and m or false
+  end
+  if not ubus_mod then return nil end
+  if not ubus_conn then ubus_conn = ubus_mod.connect() end
+  return ubus_conn
+end
+-- UBUS_STATUS_* codes that mean an ordinary miss or empty reply (do not drop the socket):
+-- 3 METHOD_NOT_FOUND, 4 NOT_FOUND, 5 NO_DATA, 6 PERMISSION_DENIED, 8 NOT_SUPPORTED.
+-- Dead/restarted ubusd returns 2 (INVALID_ARGUMENT from failed writev) or 7/9/10; reconnect on those.
+local UBUS_MISS = { [3] = true, [4] = true, [5] = true, [6] = true, [8] = true }
+local function ubus_should_reconnect(ok, code)
+  if not ok then return true end
+  if code == nil then return false end
+  return not UBUS_MISS[code]
+end
 function M.ubus(obj, method, args)
+  if not R then
+    local c = ubus_native()
+    if c then
+      local ok, v, code = pcall(c.call, c, obj, method, args or {})
+      if ok and type(v) == "table" then return v end
+      if not ubus_should_reconnect(ok, code) then return nil end
+      pcall(c.close, c)
+      ubus_conn = ubus_mod.connect()
+      if ubus_conn then
+        ok, v = pcall(ubus_conn.call, ubus_conn, obj, method, args or {})
+        if ok and type(v) == "table" then return v end
+      end
+      return nil
+    end
+  end
   local c = "ubus call " .. obj .. " " .. method
   if args then c = c .. " '" .. jsonc.stringify(args):gsub("'", "'\\''") .. "'" end
   local out = M.sh(c)
