@@ -410,10 +410,7 @@
 [data-redesign] .dlgl dd{margin:0}
 @media (max-width:520px){[data-redesign] .dlgl{grid-template-columns:1fr; gap:4px} [data-redesign] .dlgl dd{margin-bottom:6px}}
 
-/* UI audit polish: crisp cross-platform country tags, calmer badges/filters, alignment & spacing */
-[data-redesign] #v-map .flag{display:inline-flex; align-items:center; justify-content:center; flex:none; min-width:22px; height:16px; padding:0 4px; border-radius:4px; background:var(--inset); color:var(--t2); font-size:10px; font-weight:600; letter-spacing:.04em; line-height:1; box-sizing:border-box}
-[data-redesign] #v-map .flag .cc{line-height:1}
-[data-redesign] #v-map .a-globe .pin .flag,[data-redesign] #v-map .a-globe .behind .flag{background:var(--soft); height:15px; min-width:20px; margin-right:2px}
+/* UI audit polish: calmer badges/filters, alignment & spacing */
 /* Dashboard Top devices: keep "You" pill inside the tile so it never crowds the row above */
 [data-redesign] .nv .tile{padding:10px 4px 8px}
 [data-redesign] .nv .tile .you{top:-4px; right:-6px; font-size:10px; line-height:14px; padding:0 5px}
