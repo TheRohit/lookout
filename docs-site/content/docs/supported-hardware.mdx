@@ -9,6 +9,8 @@ Lookout packages require **OpenWrt 24.10 or 25.12** (`.ipk` on 24.10, `.apk` on 
 
 Any other OpenWrt router still works in **generic mode**: Lookout detects interfaces, Wi-Fi radios, DNS, and firewall tools automatically on the router. Run `lookout doctor` to check what is available.
 
+When `hostapd` station data is unavailable, generic mode can read local access points and their clients through `iwinfo` on ubus before falling back to `iw`.
+
 ## Hardware matrix
 
 | Router / Target | Chip | Firmware | Install | Wi-Fi | Wired devices | Per-app data | Crash info | USB storage | Status |

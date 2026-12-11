@@ -2283,8 +2283,8 @@ test, not a list here. What the examples do not cover, on purpose:
   web server is not restarted by apply).
 - `lookout setup`'s interactive mode has no automated test (no terminal in the test images).
 - Health items not done: `iface_missing` (config.load has no fallback interface for the text to
-  name), `iface_new` (needs clients per new segment against the baseline), `dns_silent` (needs the
-  last DNS line's time from analytics). `storage_full` is done (under 5 MB free on the data path);
+  name) and `iface_new` (needs clients per new segment against the baseline). `storage_full` is
+  done (under 5 MB free on the data path);
   its text says what happens (new history is not saved), not the plan's "oldest history will be
   trimmed", which nothing does.
 - Not run on real hardware (see the real-browser run below for the container).
