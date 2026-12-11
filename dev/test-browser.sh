@@ -87,6 +87,26 @@ ab set viewport 1440 1000 >/dev/null
 js "document.querySelector('.rail button[data-view=\"clients\"]').click()" >/dev/null
 js "document.querySelector('li[data-dev]').click()" >/dev/null
 check "device management actions appear beside the device name" "$(js "!!document.querySelector('.dhead [data-act=\"rename\"]') && !!document.querySelector('.dhead [data-act=\"block\"], .dhead [data-act=\"unblock\"]')")" true
+js "document.querySelector('.rail button[data-view=\"dash\"]').click()" >/dev/null
+ab fill '#homeQuery' 'no-such-network-device' >/dev/null
+ab click '#homeFind button' >/dev/null
+check "Home search opens Devices and searches offline devices too" "$(js "[location.pathname.endsWith('/devices'), document.getElementById('q').value, document.querySelector('[data-scope=\"all\"]').getAttribute('aria-pressed'), !!document.querySelector('[data-devices-reset]')].join()")" '"true,no-such-network-device,true,true"'
+check "no result never shows an unrelated device's actions" "$(js "!!document.querySelector('#detail [data-act=\"rename\"]')")" false
+ab click '[data-devices-reset]' >/dev/null
+check "the no-result recovery clears the search and restores devices" "$(js "document.getElementById('q').value === '' && !!document.querySelector('#clist li[data-dev]')")" true
+ab click '[data-scope="blocked"]' >/dev/null
+check "Blocked lists blocked devices only" "$(js "[...document.querySelectorAll('#clist li[data-dev]')].every(row => LK.D().byMac[row.dataset.dev].blocked)")" true
+ab click '[data-scope="online"]' >/dev/null
+js "document.querySelector('.rail button[data-view=\"settings\"]').click()" >/dev/null
+ab fill '#settingsQuery' 'DNS' >/dev/null
+check "Settings search finds the recording section" "$(js "!document.getElementById('sRec').hasAttribute('data-search-hidden') && document.getElementById('sBrowser').hasAttribute('data-search-hidden')")" true
+ab fill '#settingsQuery' 'no-such-setting' >/dev/null
+ab wait 2200 >/dev/null
+check "Settings preserves its no-result state through refresh" "$(js "!document.getElementById('settingsNone').hidden && document.getElementById('settingsCount').textContent === '0 sections found'")" true
+js "document.querySelector('.rail button[data-view=\"dash\"]').click()" >/dev/null
+ab click '#homeAllow' >/dev/null
+check "Fix a blocked website clears Settings search and opens Allowed domains" "$(js "document.getElementById('settingsQuery').value === '' && document.activeElement.closest('#sAllow') !== null")" true
+js "document.querySelector('.rail button[data-view=\"clients\"]').click()" >/dev/null
 check "the Network filter: names and subnets" "$(js "JSON.stringify([...document.querySelectorAll('#fNet label')].map(l => l.querySelector('i').textContent))")" \
   '"[\"Main192.168.1.0/24\",\"IoT192.168.20.0/24\",\"Guest192.168.30.0/24\",\"cameras192.168.40.0/24\",\"work192.168.50.0/24\"]"'
 check "the Network filter shows" "$(js "document.getElementById('fNet').parentNode.hidden")" false

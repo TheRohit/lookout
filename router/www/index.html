@@ -522,11 +522,24 @@ dialog::backdrop{background:var(--shade)}
       <button class="more" id="navMore" aria-expanded="false" aria-controls="mainNav" aria-label="All sections"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 6h16M4 12h16M4 18h16"/></svg><span>Sections</span></button>
     </nav>
 
-    <main id="main">
+    <main id="main" data-loading>
       <header class="pagehead"><h1 id="pageTitle" tabindex="-1">Home</h1><p id="pageHint"></p></header>
+      <div class="nv load-state" id="loadState" role="status"><p id="loadMessage">Loading your network…</p><button class="btn2 ghost" id="loadRetry" hidden>Try again</button></div>
       <div class="nv hbanner" id="hBanner" hidden></div>
       <!-- HOME: full width. Left column (router, health, ad blocker), wide main area -->
-      <section class="view nv" id="v-dash" aria-label="Dashboard"><div class="fw lr hv2">
+      <section class="view nv" id="v-dash" aria-label="Dashboard">
+        <div class="fw home-start">
+          <form id="homeFind" class="home-find" role="search" aria-label="Find a network device">
+            <label for="homeQuery">Find a device</label>
+            <div><input class="xin" id="homeQuery" type="search" placeholder="Name, address, or app" autocomplete="off" spellcheck="false"><button class="btn2 ghost" type="submit">Search</button></div>
+          </form>
+          <nav class="home-tasks" aria-label="Common tasks">
+            <button data-go="wifi" id="homeWifi"><b>Check Wi-Fi coverage</b><span>Find weak spots, room by room</span></button>
+            <button data-go="ins"><b>Review data usage</b><span>See which devices use the most</span></button>
+            <button data-go="settings" data-section="sAllow" id="homeAllow"><b>Fix a blocked website</b><span>Allow a site without turning protection off</span></button>
+          </nav>
+        </div>
+        <div class="fw lr hv2">
         <div class="side">
           <div class="card2" id="cardR">
             <div class="th"><h2 id="gName"></h2><span class="note" id="gSub"></span></div>
@@ -535,6 +548,7 @@ dialog::backdrop{background:var(--shade)}
               <div class="cap" id="hCap"></div>
             </div>
             <div class="lat3" id="hPings" aria-label="Ping times"></div>
+            <div id="hHelp" class="internet-help" hidden></div>
             <div class="hnow" role="group" aria-label="Throughput right now">
               <div class="row"><span class="note">Right now</span>
                 <div class="hrate">
@@ -655,6 +669,9 @@ dialog::backdrop{background:var(--shade)}
         <div class="pane list">
           <div class="ph"><b>Devices</b><span class="dim small" id="clistCount"></span><span class="r"><button class="btn" id="fToggle" aria-expanded="false" aria-controls="fpane">Filters</button></span></div>
           <label class="search"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="11" cy="11" r="7"/><path d="m20 20-4-4"/></svg><input id="q" type="search" enterkeyhint="search" autocomplete="off" spellcheck="false" placeholder="Search name, IP, MAC, app" aria-label="Search devices"></label>
+          <div class="device-scopes" id="deviceScopes" role="group" aria-label="Device status">
+            <button class="btn" data-scope="online" aria-pressed="true">Online</button><button class="btn" data-scope="all" aria-pressed="false">All recent</button><button class="btn" data-scope="blocked" aria-pressed="false">Blocked</button>
+          </div>
           <ul class="clist" id="clist" role="listbox" aria-label="Devices"></ul>
         </div>
         <div class="detail" id="detail"></div>
@@ -724,10 +741,17 @@ dialog::backdrop{background:var(--shade)}
         <h2 class="sr">Cloud sync</h2>
         <div id="syncBody" style="display:contents"></div>
       </div></section>
-      <section class="view nv" id="v-settings" aria-label="Settings"><div class="col fw">
+      <section class="view nv" id="v-settings" aria-label="Settings">
+        <div class="fw settings-find">
+          <label for="settingsQuery">Find a setting</label>
+          <div><input class="xin" id="settingsQuery" type="search" placeholder="Try DNS, password, storage, or theme" autocomplete="off" spellcheck="false" aria-describedby="settingsCount"><button class="btn2 ghost" id="settingsClear" hidden>Clear search</button></div>
+          <p class="note" id="settingsCount" role="status" aria-live="polite"></p>
+        </div>
+        <div class="col fw">
         <nav class="sidx" id="sIdx" aria-label="Settings sections">
-          <a href="#sRouter">Router</a><a href="#sUpd">Updates</a><a href="#sAd">Ad blocker</a><a href="#sBlk">Blocked devices</a><a href="#sRec">Recording</a><a href="#sRemoteC">Remote access</a><a href="#sAps">Access points</a><a href="#sPeers" hidden>Other lookouts</a><a href="#sSetup">Setup</a><a href="#sBrowser">This browser</a>
+          <a href="#sRouter">Router</a><a href="#sRes">Resources</a><a href="#sUpd">Updates</a><a href="#sAd">Ad blocker</a><a href="#sAllow">Allowed domains</a><a href="#sBlk">Blocked devices</a><a href="#sRec">Recording</a><a href="#sRemoteC">Remote access</a><a href="#sAps">Access points</a><a href="#sPeers" hidden>Other lookouts</a><a href="#sSetup">Setup</a><a href="#sBrowser">This browser</a>
         </nav>
+        <div class="settings-none" id="settingsNone" hidden><h2>No settings found</h2><p>Try a shorter word, such as “DNS” or “storage”.</p><button class="btn2 ghost" data-settings-reset>Show all settings</button></div>
         <div class="scol c1">
           <div class="card2" id="sRouter">
             <div class="th"><h2 id="sRouterH">Router</h2></div>
@@ -788,7 +812,7 @@ dialog::backdrop{background:var(--shade)}
             <div class="nod" id="pFull" hidden></div>
             <ul class="rows paway" id="pAway" aria-label="Turned away from the list" hidden></ul>
           </div>
-          <div class="card2" id="sSetup">
+          <div class="card2" id="sSetup" data-keywords="password privacy access key network interface disk storage history features setup wizard">
             <div class="th"><h2>Setup</h2><span class="note" tabindex="0" data-tip="Each change opens the setup wizard at that step, with your current settings. Nothing changes until you apply on its Review step.">Opens the setup wizard</span></div>
             <div class="kv ctl">
               <div><span class="k">Interfaces</span><span class="v"><a class="btn2 ghost" href="setup.html#step=interfaces">Change</a></span></div>

@@ -66,8 +66,31 @@
 :root[data-redesign] .pagehead{flex:none; padding:20px 24px 8px}
 :root[data-redesign] .pagehead h1{margin:0; font-size:22px; font-weight:600; line-height:28px; letter-spacing:-.025em}
 :root[data-redesign] .pagehead p{margin:4px 0 0; font-size:13px; line-height:19px; color:var(--t2); max-width:64ch}
+:root[data-redesign] main[data-loading] .view{display:none !important}
+:root[data-redesign] .load-state{padding:16px 24px; display:flex; flex-wrap:wrap; align-items:center; gap:12px; color:var(--t2)}
+:root[data-redesign] .load-state p{margin:0; line-height:20px; flex:1 1 250px}
+:root[data-redesign] #v-dash .internet-help p{margin:0 0 8px; color:var(--t2); line-height:20px}
 :root[data-redesign] #v-clients .deviceactions{width:100%; min-width:0}
 :root[data-redesign] #v-clients .deviceactions .btns{border:0; padding:0; justify-content:flex-start}
+:root[data-redesign] .home-start{display:flex; flex-wrap:wrap; gap:20px 32px; padding-bottom:20px; margin-bottom:20px; border-bottom:1px solid var(--line)}
+:root[data-redesign] .home-find{flex:1 1 230px; min-width:0}
+:root[data-redesign] :is(.home-find,.settings-find) label{display:block; font-size:13px; font-weight:500; line-height:20px; margin-bottom:6px}
+:root[data-redesign] :is(.home-find,.settings-find) > div{display:flex; gap:8px; min-width:0}
+:root[data-redesign] :is(.home-find,.settings-find) input{min-width:0; flex:1; width:100%; height:36px}
+:root[data-redesign] .home-tasks{display:flex; flex:3 1 500px; flex-wrap:wrap; gap:8px 24px; align-items:center}
+:root[data-redesign] .home-tasks button{flex:1 1 150px; min-width:0; padding:8px 0; border:0; background:none; text-align:left; font:inherit; cursor:pointer; color:var(--t1)}
+:root[data-redesign] .home-tasks b{display:block; font-weight:500; line-height:20px; color:var(--blue)}
+:root[data-redesign] .home-tasks span{display:block; margin-top:4px; font-size:12px; line-height:17px; color:var(--t2)}
+:root[data-redesign] .home-tasks button:hover b{text-decoration:underline}
+:root[data-redesign] .settings-find{padding-bottom:0}
+:root[data-redesign] .settings-find > div{max-width:620px}
+:root[data-redesign] .settings-find p{margin:6px 0 0; min-height:18px}
+:root[data-redesign] #v-settings [data-search-hidden]{display:none !important}
+:root[data-redesign] #v-settings .settings-none{grid-column:2; padding:24px 0; color:var(--t2)}
+:root[data-redesign] .device-scopes{display:flex; flex-wrap:wrap; gap:6px; padding:0 12px 10px}
+:root[data-redesign] #deviceScopes .btn[aria-pressed="true"]{background:var(--blue-soft); color:var(--blue); border-color:var(--blue)}
+:root[data-redesign] #v-clients .empty-li p{margin:0; font-weight:400; color:var(--t2); line-height:20px}
+:root[data-redesign] #v-clients .empty-li button{justify-self:center; white-space:normal}
 :root[data-redesign] .view.on{flex:1 0 auto}
 @media (min-width:601px){
   :root[data-redesign] #v-clients.on{flex:1 0 0; height:auto; min-height:320px}
@@ -93,6 +116,7 @@
 
 /* Keep Settings' section shortcuts on smaller screens instead of losing the index. */
 @media (max-width:1000px){
+  :root[data-redesign] #v-settings .settings-none{grid-column:1}
   :root[data-redesign] #v-settings .sidx{display:flex; flex-direction:row; grid-column:1; grid-row:auto; position:sticky; top:0; z-index:5; margin:0 0 12px; padding:8px 0; gap:4px; overflow-x:auto; background:var(--page); max-width:100%; scrollbar-width:thin}
   :root[data-redesign] #v-settings .sidx a{flex:none; white-space:nowrap; height:36px}
   /* The section heading sits above its card; leave room for it and the sticky index. */

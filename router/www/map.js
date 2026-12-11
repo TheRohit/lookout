@@ -122,7 +122,7 @@ function paint(force) {
       ? `<button class="btn pri" id="mGeoDl"${M.geoDl ? ' disabled' : ''}>${M.geoDl ? 'Downloading…' : 'Download map data'}</button>` : ''}</div>`;
     return;
   }
-  if (!M.data) { body.innerHTML = M.err && M.err !== 'none' ? `<div class="wait"><div class="xbig">The map didn't load</div><div class="sub">${esc(M.err)} Trying again in a minute.</div></div>`
+  if (!M.data) { body.innerHTML = M.err && M.err !== 'none' ? `<div class="wait"><div class="xbig">The map didn't load</div><div class="sub">${esc(M.err)} Trying again in a minute.</div><button class="btn2 ghost" id="mapRetry">Try again now</button></div>`
     : M.err === 'none' ? `<div class="wait"><div class="xbig">Nothing on the map yet</div><div class="sub">Countries and companies show up a few minutes after devices start using the internet.</div></div>` : `<div class="wait"><div class="sub">Loading…</div></div>`; return; }
   const P = pick(), T = P.tot;
   const METHOD = "The router times how long each server takes to answer. Data can't travel faster than light in fibre, so a 5 ms answer must come from within about 500 km. Where timing alone can't decide, it uses the location the server reports (Cloudflare, CloudFront and Fastly name their site) or a city code in its host name, and the network's registered country only when timing allows it. This is the server that hands data to your home; a site's own back end may be elsewhere, and VPN or iCloud Private Relay traffic shows the relay. Shares are estimates: each device's traffic is split across the services it has open, because the router's hardware doesn't count bytes per connection.";
@@ -203,6 +203,7 @@ function bindGlobe() {
   box.addEventListener('click', e => { const b = e.target.closest('[data-turn]'); if (b) turnTo(PINS[+b.dataset.turn].ll); });
 }
 document.addEventListener('click', e => {
+  if (e.target.closest && e.target.closest('#mapRetry')) return load();
   if (e.target.closest && e.target.closest('#mGeoDl')) return geoDownload();
   const r = e.target.closest && e.target.closest('#mCtry > div'); if (!r) return;
   const ll = cen(r.dataset.cc); if (ll) { turnTo(ll); $('mGlobe').scrollIntoView({ behavior: matchMedia('(prefers-reduced-motion: reduce)').matches ? 'auto' : 'smooth', block: 'start' }); }

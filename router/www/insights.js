@@ -104,7 +104,7 @@ function paint(force) {
   I.sig = sig;
   $('insRange').querySelector('span').textContent = `Last ${rlong(rng())}`;
   if (!I.data) {
-    body.innerHTML = I.err && I.err !== 'none' ? `<div class="wait"><div class="xbig">Insights didn't load</div><div class="sub">${esc(I.err)} Trying again in a minute.</div></div>`
+    body.innerHTML = I.err && I.err !== 'none' ? `<div class="wait"><div class="xbig">Insights didn't load</div><div class="sub">${esc(I.err)} Trying again in a minute.</div><button class="btn2 ghost" id="insRetry">Try again now</button></div>`
       : I.err === 'none' ? `<div class="wait"><div class="xbig">Nothing yet</div><div class="sub">Insights start filling in within a few minutes: ping every 30 seconds, outages, and when each device is online. Check back this evening for the first full picture.</div></div>`
       : `<div class="wait"><div class="sub">Loading…</div></div>`;
     return;
@@ -302,9 +302,9 @@ function complaint(M, bad, drops) {
 }
 
 /* ---------- data ---------- */
-async function load() {
+async function load(maxAge = 60000) {
   if (I.busy) return; I.busy = true;
-  await INS.load({ maxAge: 60000 }); I.data = INS.data; I.err = INS.err;
+  await INS.load({ maxAge }); I.data = INS.data; I.err = INS.err;
   if (I.cloud == null) I.cloud = await INS.hello();
   if (I.range > 35 && I.cloud) { try { I.hist = await INS.days(I.range); I.hn = I.range; I.herr = ''; } catch (f) { I.herr = window.LOOKOUT_CALL.say(f); } }
   I.busy = false; I.at = Date.now(); paint(false);
@@ -341,6 +341,7 @@ function menuItems(kind) {
 }
 document.addEventListener('click', e => {
   const t = e.target; if (!t.closest) return;
+  if (t.closest('#insRetry')) return load(0);
   const b = t.closest('.view.nv [data-menu], .top [data-menu]');   // .top: the lookout switcher in the header (app.js drawBrand)
   if (!b) {
     // a row that is a link (the lookout switcher) opens it the browser's own way, in this tab or,
