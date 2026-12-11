@@ -1015,3 +1015,41 @@ T.test("net_ubus: a switch port's hardware byte counters from ethtool -S (hardwa
   T.eq(NU.parse_ethtool("NIC statistics:\n     rx_bytes: 5\n     tx_bytes: 6\n"), nil, "software counters only: not used")
   T.eq(NU.parse_ethtool(""), nil)
 end)
+
+T.test("net_ubus: caches firewall/dhcp UCI metadata with mtime invalidation", function()
+  local saved_ubus, saved_uci, saved_stat, saved_time = sys.ubus, sys.uci_show, sys.stat, sys.time
+  local now_s, fw_mt, uci_calls, dump_calls = 1000, 100, 0, 0
+  sys.time = function() return now_s end
+  sys.stat = function(p)
+    if p == "/etc/config/firewall" then return { mtime = fw_mt } end
+    if p == "/etc/config/dhcp" then return { mtime = 100 } end
+    return nil
+  end
+  sys.ubus = function(obj, method)
+    if obj == "network.interface" and method == "dump" then
+      dump_calls = dump_calls + 1
+      return { interface = { { interface = "lan", up = true, proto = "static", l3_device = "br-lan", ["ipv4-address"] = { { address = "192.168.1.1", mask = 24 } } } } }
+    end
+    return {}
+  end
+  sys.uci_show = function(cfg)
+    uci_calls = uci_calls + 1
+    return ""
+  end
+  local p = NU.new()
+  T.ok(p:topology(), "initial topology")
+  T.eq(dump_calls, 1); T.eq(uci_calls, 2)
+  -- after TTL (5s) but within UCI_TTL (60s) with same mtime: live dump refreshes, UCI stays cached
+  now_s = now_s + 10
+  T.ok(p:topology(), "second topology")
+  T.eq(dump_calls, 2); T.eq(uci_calls, 2, "UCI reused within UCI_TTL")
+  -- mtime bump on /etc/config/firewall invalidates UCI cache immediately
+  now_s = now_s + 10; fw_mt = 200
+  T.ok(p:topology(), "invalidated by mtime")
+  T.eq(dump_calls, 3); T.eq(uci_calls, 4, "UCI reloaded on mtime change")
+  -- explicit read_topology() always reloads UCI
+  now_s = now_s + 1
+  T.ok(p:read_topology(), "explicit read_topology")
+  T.eq(dump_calls, 4); T.eq(uci_calls, 6)
+  sys.ubus, sys.uci_show, sys.stat, sys.time = saved_ubus, saved_uci, saved_stat, saved_time
+end)
