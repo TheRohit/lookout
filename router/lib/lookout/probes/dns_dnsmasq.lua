@@ -40,7 +40,12 @@ function M.each_line(fn)
   return off
 end
 
-function M.logging() return sys.open(LOG, "r") ~= nil end
+function M.logging()
+  local f = sys.open(LOG, "r")
+  if not f then return false end
+  f:close()
+  return true
+end
 
 -- both dnsmasq line formats: plain log-queries, and log-queries=extra ("<serial> <client>/<port> ...")
 function M.parse_line(line)
@@ -63,6 +68,7 @@ end
 ------------------------------------------------------------------ probe interface
 local P = {}
 P.__index = P
+local ACTIVITY_CONFIG_TTL = 120
 
 -- usable with a query log, or when dnsmasq is installed (logging can be turned on: degraded)
 -- the query log: where UCI tells dnsmasq to write it (dns_setup probe, dnsmasq_uci), else
@@ -82,7 +88,22 @@ function M.detect(ctx)
   return 0, "no_dnsmasq"
 end
 
-function M.new(ctx) M.init(ctx.cfg, log_of(ctx)); return setmetatable({ cfg = ctx.cfg, off = 0 }, P) end
+function M.new(ctx) M.init(ctx.cfg, log_of(ctx)); return setmetatable({ cfg = ctx.cfg, dns_setup = ctx.probes and ctx.probes.dns_setup, off = 0 }, P) end
+
+function P:activity()
+  if not self.dns_setup or not self.dns_setup.instances then return nil end
+  local now = sys.time()
+  if not self.activity_checked or now < self.activity_checked or now - self.activity_checked >= ACTIVITY_CONFIG_TTL then
+    local instances = self.dns_setup:instances()
+    local i = instances[1]
+    self.activity_supported = #instances == 1 and i.port ~= 0 and i.logqueries and i.logfile == LOG
+    self.activity_checked = now
+  end
+  if not self.activity_supported then return nil end
+  local m = sys.ubus("dnsmasq", "metrics")
+  if type(m) ~= "table" or type(m.dns_queries_forwarded) ~= "number" or type(m.dns_local_answered) ~= "number" then return nil end
+  return m.dns_queries_forwarded + m.dns_local_answered
+end
 
 local function events(text, out, now)
   for line in text:gmatch("[^\n]+") do

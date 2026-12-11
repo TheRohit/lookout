@@ -19,15 +19,16 @@
 --
 -- Plan 16.8 ids not produced yet: iface_missing (needs a fallback interface, which config.load
 -- does not have), iface_new (needs clients per new segment against the setup baseline),
--- dns_silent (needs the time of the last DNS line, analytics), offload_hides (coverage).
+-- offload_hides (coverage).
 local M = {}
 
-M.SOURCES = { "storage", "setup", "remote", "vpn", "sync", "aps" }
+M.SOURCES = { "storage", "setup", "dns", "remote", "vpn", "sync", "aps" }
 
 M.IDS = {
   storage_missing = "storage", write_budget = "storage", storage_full = "storage",
   config_newer = "setup", setup_unfinished = "setup", firmware_changed = "setup", ["lost_*"] = "setup",
   clock_unset = "setup", low_memory = "setup",
+  dns_silent = "dns",
   remote_missing = "remote", remote_public = "remote",
   vpn_down = "vpn", vpn_rules = "vpn", vpn_missing = "vpn",
   sync_backlog = "sync",
@@ -40,6 +41,7 @@ end
 
 local FN = {
   storage = function(ctx) return require("lookout.store").health(ctx) end,
+  dns = function(ctx) return require("lookout.analytics.dnsstate").health(ctx) end,
   sync = function() return require("lookout.sync.queue").health() end,
   aps = function() return require("lookout.nodes").health() end,
 }

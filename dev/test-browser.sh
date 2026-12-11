@@ -443,11 +443,13 @@ start
 js "document.querySelector('[data-status=off]').click(); document.querySelector('#clist [data-dev=\"f8:ab:05:17:44:94\"]').click(); document.querySelector('#detail [data-usage]').click()" >/dev/null
 until_js "document.querySelector('#dTbl .v')?.textContent.includes('12')" >/dev/null
 check "an offline device opens its saved data, not live or router-wide totals" "$(js "[location.pathname, document.getElementById('dFilter').hidden, document.querySelectorAll('#dTbl .v').length, document.querySelector('#dTbl .v')?.textContent, document.getElementById('dSum').hidden].join('|')")" '"/logs|false|1|12.0 MB|true"'
+check "the router-wide CSV is not offered in a single device's history" "$(js "document.getElementById('dMore').hidden")" true
 js "document.getElementById('dPrev').click(); document.getElementById('dPrev').click()" >/dev/null
 until_js "document.getElementById('dTbl').textContent.includes('No traffic recorded for this device')" >/dev/null
 check "an older day with no record doesn't show data from another device or day" "$(js "document.getElementById('dTbl').textContent.includes('No traffic recorded for this device')")" true
 js "document.getElementById('dNext').click(); document.getElementById('dClear').click()" >/dev/null
 until_js "!!document.querySelector('#dTbl [data-usage=\"02:00:5e:10:00:99\"]')" >/dev/null
+check "showing all devices restores the selected day's totals export" "$(js "(() => { const b = document.getElementById('dMore'); return !b.hidden && !b.disabled; })()")" true
 js "document.querySelector('#dTbl [data-usage=\"02:00:5e:10:00:99\"]').click()" >/dev/null
 check "a saved device absent from inventory is selectable by address" "$(js "[document.getElementById('dDevice').textContent, document.querySelector('#dTbl .v')?.textContent].join('|')")" '"02:00:5e:10:00:99|9.0 MB"'
 js "document.getElementById('dPrev').click(); history.back()" >/dev/null
@@ -457,6 +459,26 @@ js "history.forward()" >/dev/null
 until_js "document.getElementById('dTbl').textContent.includes('No traffic recorded for this device')" >/dev/null
 check "Forward restores the filtered device on the date last viewed" "$(js "[document.getElementById('dDevice').textContent, document.getElementById('dTbl').textContent.includes('No traffic recorded for this device')].join('|')")" '"02:00:5e:10:00:99|true"'
 check "no page errors" "$(errs)" '"[]"'
+
+echo "test-browser: device and connection controls"
+start
+js "document.getElementById('cMore').click()" >/dev/null
+check "the Devices options button opens the CSV menu" "$(js "document.querySelector('#xmenu [role=menuitem]')?.textContent")" '"Download shown devices (CSV)"'
+js "const sort = document.getElementById('cSort'); sort.value = 'name'; sort.dispatchEvent(new Event('change', { bubbles: true }))" >/dev/null
+ab reload >/dev/null
+until_js "!!window.LK?.D()" >/dev/null
+check "Devices remembers the chosen sort after reload" "$(js "document.getElementById('cSort').value")" '"name"'
+check "Live defers rebuilding protocols until focus leaves the selector" "$(js "(() => {
+  LK.ap.go('flows');
+  const select = document.getElementById('flowProto'), q = document.getElementById('flowQ');
+  const redraw = () => q.dispatchEvent(new Event('input'));
+  const includesNumber = () => Array.from(select.options).some(o => o.value === '47');
+  select.focus();
+  LK.D().feed.push([1, '192.0.2.1', '192.0.2.2', 47, 0]);
+  redraw(); const kept = document.activeElement === select && !includesNumber();
+  q.focus(); redraw();
+  return kept && includesNumber();
+})()")" true
 
 echo "test-browser: $((n - bad)) of $n passed"
 [ $bad -eq 0 ]

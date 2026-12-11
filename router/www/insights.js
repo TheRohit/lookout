@@ -342,7 +342,7 @@ function menuItems(kind) {
 document.addEventListener('click', e => {
   const t = e.target; if (!t.closest) return;
   if (t.closest('#insRetry')) return load(0);
-  const b = t.closest('.view.nv [data-menu], .top [data-menu]');   // .top: the lookout switcher in the header (app.js drawBrand)
+  const b = t.closest('.view.nv [data-menu], #cMore, .top [data-menu]');   // .top: the lookout switcher in the header (app.js drawBrand)
   if (!b) {
     // a row that is a link (the lookout switcher) opens it the browser's own way, in this tab or,
     // with a modifier key, in another; the row of the page already open only closes the menu
