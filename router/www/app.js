@@ -2025,7 +2025,7 @@ $('settingsQuery').addEventListener('input', filterSettings);
 $('settingsQuery').addEventListener('keydown', e => { if (e.key === 'Escape') { e.target.value = ''; filterSettings(); } });
 function jumpSettings(id) {
   const card = $(id); if (!card || !card.matches('#v-settings .scol > .card2') || card.hidden) return;
-  if ($('settingsQuery').value) { $('settingsQuery').value = ''; filterSettings(); }
+  if ($('settingsQuery').value && card.hasAttribute('data-search-hidden')) { $('settingsQuery').value = ''; filterSettings(); }
   card.scrollIntoView({ block: 'start', behavior: 'auto' });
   const title = card.querySelector('h2') || card; title.setAttribute('tabindex', '-1'); title.focus({ preventScroll: true }); sIdx();
 }
