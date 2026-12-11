@@ -95,6 +95,8 @@
 @media (max-width:1000px){
   :root[data-redesign] #v-settings .sidx{display:flex; flex-direction:row; grid-column:1; grid-row:auto; position:sticky; top:0; z-index:5; margin:0 0 12px; padding:8px 0; gap:4px; overflow-x:auto; background:var(--page); max-width:100%; scrollbar-width:thin}
   :root[data-redesign] #v-settings .sidx a{flex:none; white-space:nowrap; height:36px}
+  /* The section heading sits above its card; leave room for it and the sticky index. */
+  :root[data-redesign] #v-settings .scol > .card2{scroll-margin-top:116px}
 }
 
 /* buttons: outline is the default (border-input, card fill, a hairline of shadow); primary is the one blue fill */
