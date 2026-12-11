@@ -687,17 +687,12 @@ function STEP.download_adblock(ctx)
   if old and old ~= d then
     local from, to = old .. "/adblock.allow", d .. "/adblock.allow"
     local allow = sys.readf(from)
-    if not allow and sys.exists(from) then return "failed", "Cannot read the previous ad blocker allowlist." end
-    if allow and allow ~= "" then
-      local existing = sys.readf(to)
-      if not existing and sys.exists(to) then return "failed", "Cannot read the destination ad blocker allowlist." end
-      local seen, domains = {}, {}
-      for _, content in ipairs({ existing or "", allow }) do
-        for name in content:gmatch("[^\n]+") do
-          if not seen[name] then seen[name] = true; domains[#domains + 1] = name end
-        end
-      end
-      if #domains > 0 and not sys.writef(to, table.concat(domains, "\n") .. "\n") then return "failed", "Cannot save the ad blocker allowlist." end
+    if allow then
+      if not sys.writef(to, allow) then return "failed", "Cannot save the ad blocker allowlist." end
+    elseif sys.lstat(from) then
+      return "failed", "Cannot read the previous ad blocker allowlist."
+    elseif sys.lstat(to) and not sys.remove(to) then
+      return "failed", "Cannot clear the destination ad blocker allowlist."
     end
   end
   sys.writef(d .. "/adblock.on", "1")
