@@ -1,6 +1,5 @@
 -- probes/wifi_iw: radios and associated stations from `iw dev <if> info` / `station dump`.
 -- The AP interfaces come from cfg.wifi (profile or auto-detected); one radio per interface.
--- Phase 5 adds wifi_hostapd and wifi_iwinfo next to it.
 -- Probe interface (plan section 4):
 --   wifi_p:radios()      -> { { id, phy, band, channel, freq_mhz, width_mhz, txpower_dbm, noise_dbm, standard,
 --                               bss = { { ifname, ssid, bssid, segment, hidden } } } }

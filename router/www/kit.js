@@ -18,6 +18,15 @@ const arr = x => Array.isArray(x) ? x : [];
 const obj = x => x && typeof x === 'object' && !Array.isArray(x) ? x : {};
 const plural = (n, w, p) => `${n} ${n === 1 ? w : (p || w + 's')}`;
 const dkey = d => `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
+function downloadCSV(filename, columns, rows) {
+  const cell = v => {
+    const literal = typeof v === 'string' && /^(?:[\s\u0000-\u001f\u007f-\u009f]*[=+@-]|[\t\r\n])/.test(v);
+    return '"' + (literal ? "'" : '') + String(v ?? '').replace(/"/g, '""') + '"';
+  };
+  const csv = columns.join(',') + '\n' + rows.map(row => row.map(cell).join(',')).join('\n');
+  const a = doc.createElement('a'); a.href = URL.createObjectURL(new Blob([csv], { type: 'text/csv' }));
+  a.download = filename; a.click(); setTimeout(() => URL.revokeObjectURL(a.href), 1000);
+}
 // how long ago a unix time was: whole minutes, hours, days (rounded down)
 const ago = ts => { const s = Math.max(0, Date.now() / 1000 - ts);
   return s < 60 ? 'just now' : s < 3600 ? `${Math.floor(s / 60)} min ago` : s < 86400 ? `${Math.floor(s / 3600)} h ago` : `${Math.floor(s / 86400)} d ago`; };
@@ -74,7 +83,7 @@ async function copyText(t, done = 'Copied', sel) {
   return false;
 }
 
-/* ---------- the lookout_ui setting: { range, theme, redact } (the page comes from the address) ---------- */
+/* ---------- the lookout_ui setting: { range, theme, redact, deviceSort } (the page comes from the address) ---------- */
 const ui = () => { try { return obj(JSON.parse(localStorage.getItem('lookout_ui') || '{}')); } catch (e) { return {}; } };
 const saveUI = patch => { try { localStorage.setItem('lookout_ui', JSON.stringify({ ...ui(), ...patch })); } catch (e) {} };
 function setTheme(t, save = true) {
@@ -153,5 +162,5 @@ function redaction() {
   };
 }
 
-(typeof window !== 'undefined' ? window : globalThis).LOOKOUT_KIT = { $, esc, arr, obj, plural, dkey, ago, SI, si, pcols, toast, copyText, ui, saveUI, setTheme, redact, redaction };
+(typeof window !== 'undefined' ? window : globalThis).LOOKOUT_KIT = { $, esc, arr, obj, plural, dkey, ago, SI, si, pcols, toast, copyText, downloadCSV, ui, saveUI, setTheme, redact, redaction };
 })();

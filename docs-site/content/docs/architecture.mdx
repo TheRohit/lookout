@@ -14,6 +14,8 @@ lookoutd.lua (one long-running process, root) ───────────�
   ──▶ history in data dir (hist.json, days/*.json)   ──▶ optional cloud sync queue
 ```
 
+The Wi-Fi probe can use local `iwinfo` on ubus if `hostapd` is unavailable, before falling back to `iw`.
+
 ## Resource footprint
 
 - **Memory**: About 4 MB RSS for `lookoutd.lua`.

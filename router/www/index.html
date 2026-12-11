@@ -659,9 +659,13 @@ dialog::backdrop{background:var(--shade)}
           <div class="fgroup"><h4>Device type</h4><div id="fType"></div></div>
         </div>
         <div class="pane list">
-          <div class="ph"><b>Devices</b><span class="dim small" id="clistCount"></span><span class="r"><button class="btn" id="fToggle" aria-expanded="false" aria-controls="fpane">Filters</button></span></div>
-          <label class="search"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="11" cy="11" r="7"/><path d="m20 20-4-4"/></svg><input id="q" type="search" enterkeyhint="search" autocomplete="off" spellcheck="false" placeholder="Search name, IP, MAC, app" aria-label="Search devices"></label>
+          <div class="ph"><b>Devices</b><span class="dim small" id="clistCount"></span><span class="r nv"><button class="btn" id="fToggle" aria-expanded="false" aria-controls="fpane">Filters</button><button class="icbtn" id="cMore" data-menu="clientsmore" aria-label="Device list options" aria-haspopup="menu" aria-expanded="false" disabled><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="5" cy="12" r="1.8"/><circle cx="12" cy="12" r="1.8"/><circle cx="19" cy="12" r="1.8"/></svg></button></span></div>
+          <div class="listtools">
+            <label class="search"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="11" cy="11" r="7"/><path d="m20 20-4-4"/></svg><input id="q" type="search" enterkeyhint="search" autocomplete="off" spellcheck="false" placeholder="Search devices" aria-label="Search devices"></label>
+            <select class="field" id="cSort" aria-label="Sort devices"><option value="traffic">Most traffic</option><option value="name">Name A–Z</option><option value="seen">Last seen</option></select>
+          </div>
           <ul class="clist" id="clist" role="listbox" aria-label="Devices"></ul>
+          <div class="deviceempty" id="cEmpty" hidden></div>
         </div>
         <div class="detail" id="detail"></div>
       </section>
@@ -694,7 +698,11 @@ dialog::backdrop{background:var(--shade)}
       <!-- FLOWS -->
       <section class="view" id="v-flows" aria-label="Live connections">
         <div class="vh"><h1>Live connections</h1><span class="dim">New internet connections, newest first</span></div>
-        <div class="card tblwrap" tabindex="0" role="region" aria-label="Connections table"><table class="log t-wide"><thead><tr><th>Time</th><th>Device</th><th>Destination</th><th>Type</th><th class="r">Port</th><th class="r" id="flowData">Data</th></tr></thead><tbody id="log"></tbody></table></div>
+        <div class="flowfilters" id="flowFilters" hidden>
+          <label class="search"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="11" cy="11" r="6.5"/><path d="m16 16 4 4"/></svg><input id="flowQ" type="search" placeholder="Search connections" aria-label="Search connections" autocomplete="off" spellcheck="false"></label>
+          <select class="field" id="flowProto" aria-label="Protocol"><option value="">All protocols</option></select>
+        </div>
+        <div class="card tblwrap" tabindex="0" role="region" aria-label="Connections table"><table class="log t-wide"><thead><tr><th>Time</th><th>Device</th><th>Destination</th><th>Protocol</th><th class="r">Port</th><th class="r" id="flowData">Data</th></tr></thead><tbody id="log"></tbody></table></div>
       </section>
 
       <!-- LOGS -->
@@ -710,6 +718,7 @@ dialog::backdrop{background:var(--shade)}
               <button class="icbtn ln" id="dPrev" aria-label="Previous day" data-tip="Previous day"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="m14.5 6-6 6 6 6"/></svg></button>
               <button class="xpill" data-menu="day" id="dPick" aria-haspopup="menu" aria-expanded="false" aria-label="Day to show"><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="4" y="5" width="16" height="15" rx="2"/><path d="M4 10h16M8.5 3v4M15.5 3v4"/></svg><span id="dPickT"></span><svg class="chev" viewBox="0 0 24 24" aria-hidden="true"><path d="m6 9 6 6 6-6"/></svg></button>
               <button class="icbtn ln" id="dNext" aria-label="Next day" data-tip="Next day"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="m9.5 6 6 6-6 6"/></svg></button>
+              <button class="icbtn" id="dMore" data-menu="daymore" aria-label="Daily usage options" aria-haspopup="menu" aria-expanded="false" disabled><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="5" cy="12" r="1.8"/><circle cx="12" cy="12" r="1.8"/><circle cx="19" cy="12" r="1.8"/></svg></button>
             </div></div>
           <div class="dfilter" id="dFilter" hidden><b id="dDevice" class="sen"></b><button class="linkbtn blue" id="dClear">Show all devices</button></div>
           <div class="dsum" id="dSum" hidden></div>

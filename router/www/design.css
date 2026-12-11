@@ -343,14 +343,36 @@
 :root[data-redesign] #detail > .dnone b{font-size:var(--fs-title, 15px)}
 :root[data-redesign] #v-logs .lg2 .nod,
 :root[data-redesign] #v-clients .clist li.empty-li{place-items:center; justify-content:center; text-align:center; min-height:96px; padding:var(--s6, 24px) var(--s4, 16px)}
-:root[data-redesign] #v-clients .clist li.empty-li:not(.netsnone){display:grid}
 :root[data-redesign] #v-logs .nod .note{max-width:44ch; text-wrap:pretty}
 :root[data-redesign] #v-flows #log td[colspan]{text-align:center; padding:var(--s8, 32px) var(--s4, 16px)}
 :root[data-redesign] #v-channels .empt{text-align:center; padding:var(--s6, 24px) var(--s4, 16px)}
 :root[data-redesign] #v-aps .emptn{margin:0; padding:var(--s4, 16px) 0; text-align:center; text-wrap:pretty}
 :root[data-redesign] #v-clients .clist li.netsnone .dnone{justify-items:center; text-align:center; margin:0 auto}
 :root[data-redesign] #v-clients .clist li.netsnone .linkbtn{justify-self:center}
+:root[data-redesign] #v-clients .listtools{display:flex; gap:var(--s2, 8px); padding:var(--s2, 8px) var(--s3, 12px)}
+:root[data-redesign] #v-clients .icbtn:disabled{opacity:.64; cursor:default}
+:root[data-redesign] #v-clients .listtools :is(.search,.field){height:32px; margin:0}
+:root[data-redesign] #v-clients .listtools .search{flex:1; min-width:0}
+:root[data-redesign] #v-clients .listtools .field{width:auto; max-width:50%; padding-inline:8px; font:inherit}
+:root[data-redesign] #v-clients .deviceempty:not([hidden]){display:grid; justify-items:center; gap:var(--s2, 8px); text-align:center; color:var(--t2); padding:var(--s8, 32px) var(--s4, 16px)}
+:root[data-redesign] #v-clients .deviceempty b{color:var(--t1)}
+:root[data-redesign] #v-clients .deviceempty .btn{min-height:32px}
 :root[data-redesign] #v-flows #log td[colspan]{white-space:normal; font-size:13px; color:var(--t2)}
+:root[data-redesign] #v-flows .flowfilters{display:flex; gap:var(--s2, 8px); align-items:center}
+:root[data-redesign] #v-flows .flowfilters :is(.search,.field){height:32px; margin:0}
+:root[data-redesign] #v-flows .flowfilters .search{flex:1; min-width:0; max-width:264px}
+:root[data-redesign] #v-flows .flowfilters .field{width:auto; max-width:45%; padding-inline:8px; font:inherit}
+:root[data-redesign] #v-flows .flowempty{display:grid; justify-items:center; gap:var(--s2, 8px)}
+:root[data-redesign] #v-flows .flowempty b{color:var(--t1)}
+:root[data-redesign] #v-flows .flowempty .btn{min-height:32px}
+@media (max-width:760px),(pointer:coarse){
+  :root[data-redesign] #v-clients .listtools :is(.search,.field){height:36px}
+  :root[data-redesign] #v-clients .listtools :is(input,.field){font-size:16px}
+  :root[data-redesign] #v-clients .deviceempty .btn{min-height:36px}
+  :root[data-redesign] #v-flows .flowfilters :is(.search,.field){height:36px}
+  :root[data-redesign] #v-flows .flowfilters :is(input,.field){font-size:16px}
+  :root[data-redesign] #v-flows .flowempty .btn{min-height:36px}
+}
 
 /* Updates (update.js): the header's "Update available", shown only while a newer version is out and
    not skipped in this browser; its release notes; Settings › Updates uses the shared rows */

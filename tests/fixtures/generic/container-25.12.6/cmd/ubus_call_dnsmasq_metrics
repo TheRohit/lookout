@@ -1,0 +1,7 @@
+{
+  "dns_cache_inserted": 18,
+  "dns_cache_live_freed": 0,
+  "dns_queries_forwarded": 81,
+  "dns_auth_answered": 0,
+  "dns_local_answered": 25
+}
