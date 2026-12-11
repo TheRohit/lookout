@@ -96,9 +96,9 @@ check "device management actions appear beside the device name" "$(js "!!documen
 js "document.querySelector('.rail button[data-view=\"dash\"]').click()" >/dev/null
 ab fill '#homeQuery' 'no-such-network-device' >/dev/null
 ab click '#homeFind button' >/dev/null
-check "Home search opens Devices and searches offline devices too" "$(js "[location.pathname.endsWith('/devices'), document.getElementById('q').value, document.querySelector('[data-scope=\"all\"]').getAttribute('aria-pressed'), !!document.querySelector('[data-devices-reset]')].join()")" '"true,no-such-network-device,true,true"'
+check "Home search opens Devices and searches offline devices too" "$(js "[location.pathname.endsWith('/devices'), document.getElementById('q').value, document.querySelector('[data-scope=\"all\"]').getAttribute('aria-pressed'), !!document.querySelector('#cClear')].join()")" '"true,no-such-network-device,true,true"'
 check "no result never shows an unrelated device's actions" "$(js "!!document.querySelector('#detail [data-act=\"rename\"]')")" false
-ab click '[data-devices-reset]' >/dev/null
+ab click '#cClear' >/dev/null
 check "the no-result recovery clears the search and restores devices" "$(js "document.getElementById('q').value === '' && !!document.querySelector('#clist li[data-dev]')")" true
 ab click '[data-scope="blocked"]' >/dev/null
 check "Blocked lists blocked devices only" "$(js "[...document.querySelectorAll('#clist li[data-dev]')].every(row => LK.D().byMac[row.dataset.dev].blocked)")" true

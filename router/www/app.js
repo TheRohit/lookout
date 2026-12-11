@@ -1995,7 +1995,6 @@ document.addEventListener('click', e => {
   if (t.closest('#fDone')) { S.fopen = false; drawFilters(); return $('fToggle').focus(); }
   if (t.closest('#cClear')) { resetDeviceFilters(true); drawFilters(); drawList(); return $('q').focus(); }
   if (t.closest('#fReset')) { resetDeviceFilters(); drawFilters(); return drawList(); }
-  if (t.closest('[data-devices-reset]')) { resetDeviceFilters(true); drawFilters(); drawList(); return $('q').focus(); }
   const scope = t.closest('[data-scope]'); if (scope) { S.md = false; S.status = { on: true, off: scope.dataset.scope !== 'online' }; S.blocked = scope.dataset.scope === 'blocked'; drawFilters(); return drawList(); }
   if (t.closest('#settingsClear,[data-settings-reset]')) { $('settingsQuery').value = ''; filterSettings(); return $('settingsQuery').focus(); }
   if (t.closest('[data-netall]')) { S.md = false; S.nets = {}; drawFilters.n = ''; drawFilters(); drawList(); return $('q').focus(); }
