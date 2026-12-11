@@ -263,7 +263,7 @@ if (luciCode) {
 
 const SEL_HOLD = 15000; let selAt = 0;   // when the text selection last changed
 let lastStateSig = null, lastStateRendered = false;
-const stateSig = r => r && r.ts ? `${r.ts}|${r.router && r.router.uptime_s || 0}|${r.devices && r.devices.length || 0}|${r.events && r.events.length || 0}|${r.you || ''}` : '';
+const stateSig = r => r && r.ts ? `${r.ts}|${r.router && r.router.uptime_s || 0}|${r.devices && r.devices.length || 0}|${r.events && r.events.length || 0}|${r.you && r.you.mac || ''}` : '';
 const setLive = (bad, txt) => { const l = $('live'); if (l.dataset.s === txt) return; l.dataset.s = txt; l.className = 'pill' + (bad ? ' bad' : ''); l.innerHTML = '<span class="d"></span>' + txt; };
 async function poll(force) {
   if (busy) return; busy = true;
@@ -277,8 +277,8 @@ async function poll(force) {
       // don't wipe text the user is selecting to copy; a selection left behind (15 s untouched, or the tab
       // just came back) no longer holds the page still, or it would never update again
       const s = getSelection();
-      const held = s && !s.isCollapsed && $('main').contains(s.anchorNode) && Date.now() - selAt < SEL_HOLD;
-      if (!(s && !s.isCollapsed && $('main').contains(s.anchorNode) && Date.now() - selAt < SEL_HOLD)) render();
+      const held = !!(s && !s.isCollapsed && $('main').contains(s.anchorNode) && Date.now() - selAt < SEL_HOLD);
+      if (!held) render();
       lastStateSig = sig; lastStateRendered = !held;
     }
     setLive(false, 'Live');
@@ -1740,14 +1740,14 @@ function fkey(el) {
   return a ? `#${host.id} ${el.tagName.toLowerCase()}${a}` : null;
 }
 const keep = fn => { const k = fkey(document.activeElement); fn(); if (k && (!document.activeElement || document.activeElement === document.body)) document.querySelector(k)?.focus({ preventScroll: true }); };
-const lazyDone = new Set(), lazyPend = {};
+const lazyDone = new Set(), lazyPend = {}, lazyErr = new Set();
 function loadScript(src) {
   if (lazyDone.has(src)) return Promise.resolve();
   if (lazyPend[src]) return lazyPend[src];
   return (lazyPend[src] = new Promise((ok, bad) => {
     const s = document.createElement('script');
     s.src = src;
-    s.onload = () => { lazyDone.add(src); delete lazyPend[src]; ok(); };
+    s.onload = () => { lazyDone.add(src); lazyErr.delete(src); delete lazyPend[src]; ok(); };
     s.onerror = () => { delete lazyPend[src]; bad(new Error('load ' + src)); };
     document.body.appendChild(s);
   }));
@@ -1783,8 +1783,10 @@ function render() {
     b.dataset.tip = b.getAttribute('aria-label') + (off ? ' (not available here)' : ''); });
   drawBanner();
   if (S.view !== 'settings') peerReset();   // Settings left: Other lookouts takes its order again
-  const wait = needScripts(S.view);
-  if (wait) wait.then(() => { if (D) render(); }).catch(() => {});
+  const viewAt = S.view, wait = needScripts(viewAt);
+  if (wait) wait.then(() => { lazyErr.delete(viewAt); if (D) render(); }).catch(() => {
+    if (!lazyErr.has(viewAt)) { lazyErr.add(viewAt); toast('Could not load this page. Retrying on refresh.', 'bad'); }
+  });
   keep({ dash: drawDash, clients: () => { drawFilters(); drawList(); drawDetail(); }, topo: drawTopo, radios: drawRadios, flows: drawFlows, logs: () => { drawEvents(); drawDays(); }, settings: drawSettings, aps: () => window.LK_APS && window.LK_APS.draw(), vpn: () => window.LK_VPN && window.LK_VPN.draw(), ins: () => window.LK_INS && window.LK_INS.draw(), map: () => window.LK_MAP && window.LK_MAP.draw(), wifi: () => window.LK_WIFI && window.LK_WIFI.draw(), channels: () => window.LK_CHAN && window.LK_CHAN.draw(), sync: () => window.LK_SYNC && window.LK_SYNC.draw(), remote: () => window.LK_REMOTE && window.LK_REMOTE.draw() }[S.view]);
 }
 /* ---------- health banner: state.health[] (regressions since setup, plan 16.8). Dismissed items stay hidden until they clear and come back. ---------- */

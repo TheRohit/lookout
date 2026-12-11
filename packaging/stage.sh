@@ -44,8 +44,8 @@ fi
 hash8() { { md5sum 2>/dev/null || md5; } < "$1" | cut -c1-8; }
 # every *.html: each local script and stylesheet it names gets ?v=<content hash>
 stamp() {
-  _s="$1/.stamp.sed"
-  : > "$_s"
+  _s=$(mktemp "${TMPDIR:-/tmp}/lookout-stamp.XXXXXX")
+  trap 'rm -f "$_s"' EXIT INT TERM
   for f in "$1"/*.js "$1"/*.css; do
     [ -f "$f" ] || continue
     b=${f##*/}; v=$(hash8 "$f"); r=$(printf '%s' "$b" | sed 's/[.]/[.]/g')
@@ -57,6 +57,7 @@ stamp() {
     mv "$h.stage" "$h"
   done
   rm -f "$_s"
+  trap - EXIT INT TERM
 }
 
 mkdir -p "$OUT"

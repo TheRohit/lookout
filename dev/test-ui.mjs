@@ -566,7 +566,7 @@ for (const f of readdirSync(new URL("../router/www/", import.meta.url)).filter(f
         [/e\.kind === 'leave' && \(n\.self \?/.test(apsJ), /dropped off for \$\{dr\[1\]\}, then came back/.test(apsJ), /e\.kind === 'join' && !n\.self && here\.test\(e\.text\)/.test(apsJ),
          /<p class="nets">/.test(apsJ), /placeholder="\$\{esc\(PM\.apHint\(named\(\)\.map\(n => n\.name\)\)\)\}"/.test(apsJ), /placeholder="Upstairs"/.test(apsJ)], [true, true, true, true, true, false]);
       check("ui: a text selection left in the page holds it still for 15 s at most, and not past the tab coming back",
-        [/Date\.now\(\) - selAt < SEL_HOLD\)\) render\(\)/.test(app), /addEventListener\('visibilitychange', \(\) => \{ selAt = 0;/.test(app), /addEventListener\('selectionchange', \(\) => \{ selAt = Date\.now\(\); \}\)/.test(app)], [true, true, true]);
+        [/Date\.now\(\) - selAt < SEL_HOLD\)[\s\S]{0,40}if \(!held\) render\(\)/.test(app), /addEventListener\('visibilitychange', \(\) => \{ selAt = 0;/.test(app), /addEventListener\('selectionchange', \(\) => \{ selAt = Date\.now\(\); \}\)/.test(app)], [true, true, true]);
       check("ui: a box only its maker suggests is asked what its web page is, once, one at a time", [/if \(PM\.apOui\(x\) && x\.ip && !WEB\.has\(x\.mac\)\) runsOf\(x\)/.test(apsJ), /PM\.apLooks\(x, WEB\.get\(x\.mac\)\)/.test(apsJ)], [true, true]);
     }
     check("ui: the Wi-Fi page's access point card shows radios, the table the devices", [/class="apd"/.test(app), /<div class="grp">/.test(app)], [false, true]);
