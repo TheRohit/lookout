@@ -89,7 +89,7 @@ and parsers stay (parsers_test pins them).
 |---|---|---|
 | system | `system_ubus`, `system_proc` (fallback) | `board()`, `sample()` -> `{cpu_total, cpu_idle, mem_total, mem_avail (bytes), load1, uptime, temp_c}`, `storage(paths)` |
 | net | `net_ubus`, `net_proc` (fallback) | `counters()` -> `{[ifname] = {rx_bytes, tx_bytes, rx_packets, tx_packets}}`, `topology()` -> `{mode, wan, wans, segments, ...}` (`net_ubus` caches it for `TTL` s; `read_topology()` always reads), `ping(host)`; `net_ubus` also `hw_bytes(dev)` -> `{rx, tx}` from `ethtool -S` switch counters, only while `flow_offloading_hw` is on (hardware-offloaded traffic never reaches the netdev counters; lookoutd then reads the WAN from the WAN port's physical device) |
-| wifi | `wifi_hostapd`, `wifi_iwinfo` (not written), `wifi_iw` (fallback) | `radios()` (`id`, band strings, `bss[]`), `stations()` (`[mac] = {ifname, radio, band, channel, signal, rates bit/s, ...}`), `station(mac)`, `kick(mac)`; `RETRIES = true` when retries are counted |
+| wifi | `wifi_hostapd`, `wifi_iwinfo` (local ubus), `wifi_iw` (fallback) | `radios()` (`id`, band strings, `bss[]`), `stations()` (`[mac] = {ifname, radio, band, channel, signal, rates bit/s, ...}`), `station(mac)`, `kick(mac)`; `RETRIES = true` when retries are counted |
 | hosts | `hosts_neigh` (fallback) | `neighbours{family, ifname}`, and through `caps.select`'s composition `leases()` and `ports()` |
 | leases | `hosts_leases` | `leases()` -> `{ {mac, ip, hostname, expires, family, ...} }` (dnsmasq/odhcpd) |
 | ports | `hosts_fdb` | `ports()` -> `{[mac] = port}`, `{bridges, src, dsa, wired_ports, wifi = {[port] = true}}` |
@@ -175,7 +175,7 @@ file is at most 10 min older than the reboot.
 ### Phase 5: generic probes
 
 Done and integrated; see "Phase 5 probes" and "Integration notes" below. Still to write:
-`wifi_iwinfo`, `flows_nlbwmon`, `dns_adguard`, `adblock_adguard` (already listed in
+`flows_nlbwmon`, `dns_adguard`, `adblock_adguard` (already listed in
 `caps.CANDIDATES`, skipped while missing).
 
 ### Phase 6: packaging (done) and what is left for the merge

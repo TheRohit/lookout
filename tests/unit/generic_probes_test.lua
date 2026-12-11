@@ -185,6 +185,33 @@ T.test("net_ubus: classify and phys on their own", function()
 end)
 
 ------------------------------------------------------------------ wifi_hostapd
+T.test("wifi_iwinfo: local ubus wins over iw without hostapd and reports associated AP clients", function()
+  local C = require "lookout.caps"
+  replay(G .. "iwinfo-fallback", function()
+    local ctx = { cfg = { wifi = { "phy0-ap0" } } }
+    local p, _, names = C.select(ctx, { domains = { "wifi" } })
+    T.eq(names.wifi, "wifi_iwinfo")
+    local r = p.wifi:radios()
+    T.eq(#r, 1); T.eq(r[1].id, "phy0"); T.eq(r[1].band, "6")
+    T.eq(r[1].width_mhz, 160); T.eq(r[1].standard, "be")
+    T.eq(#r[1].bss, 2); T.eq(r[1].bss[2].ssid, "ExampleNet-guest")
+    local st = p.wifi:stations()
+    local e = st["02:00:5e:30:00:01"]
+    T.eq(e.signal, -58); T.eq(e.noise, -95); T.eq(e.band, "6")
+    T.eq(e.rx_rate, 600500000); T.eq(e.tx_rate, 1201000000)
+    T.eq(e.tx_retries, 40); T.eq(e.connected_s, 3600); T.eq(e.nss, 2)
+    T.eq(st["02:00:5e:30:00:02"], nil)
+    T.eq(p.wifi:station("02:00:5E:30:00:01").ifname, "phy0-ap0")
+    T.eq(p.wifi:kick("invalid"), nil)
+    T.eq(p.wifi:kick("02:00:5e:30:00:01"), true)
+  end)
+  replay("airtel", function()
+    local _, _, names = C.select({ cfg = { wifi = { "wlan0" }, probe_wifi = "wifi_iw" } }, { domains = { "wifi" } })
+    T.eq(names.wifi, "wifi_iw")
+    T.eq(require("lookout.probes.wifi_iwinfo").detect(), 0)
+  end)
+end)
+
 local WH = require "lookout.probes.wifi_hostapd"
 
 T.test("wifi_hostapd: iw station dump (mt76), EHT rates, survey", function()
