@@ -44,15 +44,19 @@ fi
 hash8() { { md5sum 2>/dev/null || md5; } < "$1" | cut -c1-8; }
 # every *.html: each local script and stylesheet it names gets ?v=<content hash>
 stamp() {
+  _s="$1/.stamp.sed"
+  : > "$_s"
+  for f in "$1"/*.js "$1"/*.css; do
+    [ -f "$f" ] || continue
+    b=${f##*/}; v=$(hash8 "$f"); r=$(printf '%s' "$b" | sed 's/[.]/[.]/g')
+    printf 's|src="%s"|src="%s?v=%s"|g\ns|href="%s"|href="%s?v=%s"|g\n' "$r" "$b" "$v" "$r" "$b" "$v" >> "$_s"
+  done
   for h in "$1"/*.html; do
     [ -f "$h" ] || continue
-    for f in "$1"/*.js "$1"/*.css; do
-      [ -f "$f" ] || continue
-      b=${f##*/}; v=$(hash8 "$f"); r=$(printf '%s' "$b" | sed 's/[.]/[.]/g')
-      sed -e "s|src=\"$r\"|src=\"$b?v=$v\"|g" -e "s|href=\"$r\"|href=\"$b?v=$v\"|g" "$h" > "$h.stage"
-      mv "$h.stage" "$h"
-    done
+    sed -f "$_s" "$h" > "$h.stage"
+    mv "$h.stage" "$h"
   done
+  rm -f "$_s"
 }
 
 mkdir -p "$OUT"
