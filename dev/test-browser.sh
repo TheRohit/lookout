@@ -414,5 +414,10 @@ until_js "document.getElementById('dTbl').textContent.includes('No traffic recor
 check "Forward restores the filtered device on the date last viewed" "$(js "[document.getElementById('dDevice').textContent, document.getElementById('dTbl').textContent.includes('No traffic recorded for this device')].join('|')")" '"02:00:5e:10:00:99|true"'
 check "no page errors" "$(errs)" '"[]"'
 
+echo "test-browser: device and connection controls"
+start
+js "document.getElementById('cMore').click()" >/dev/null
+check "the Devices options button opens the CSV menu" "$(js "document.querySelector('#xmenu [role=menuitem]')?.textContent")" '"Download shown devices (CSV)"'
+
 echo "test-browser: $((n - bad)) of $n passed"
 [ $bad -eq 0 ]

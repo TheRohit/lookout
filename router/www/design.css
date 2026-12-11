@@ -350,8 +350,7 @@
 :root[data-redesign] #v-clients .clist li.netsnone .dnone{justify-items:center; text-align:center; margin:0 auto}
 :root[data-redesign] #v-clients .clist li.netsnone .linkbtn{justify-self:center}
 :root[data-redesign] #v-clients .listtools{display:flex; gap:var(--s2, 8px); padding:var(--s2, 8px) var(--s3, 12px)}
-:root[data-redesign] #v-clients #cMore{display:grid; place-items:center; width:32px; height:32px; padding:0}
-:root[data-redesign] #v-clients #cMore svg{width:16px; height:16px; fill:currentColor}
+:root[data-redesign] #v-clients .icbtn:disabled{opacity:.64; cursor:default}
 :root[data-redesign] #v-clients .listtools :is(.search,.field){height:32px; margin:0}
 :root[data-redesign] #v-clients .listtools .search{flex:1; min-width:0}
 :root[data-redesign] #v-clients .listtools .field{width:auto; max-width:50%; padding-inline:8px; font:inherit}
@@ -370,7 +369,6 @@
   :root[data-redesign] #v-clients .listtools :is(.search,.field){height:36px}
   :root[data-redesign] #v-clients .listtools :is(input,.field){font-size:16px}
   :root[data-redesign] #v-clients .deviceempty .btn{min-height:36px}
-  :root[data-redesign] #v-clients #cMore{width:36px; height:36px}
   :root[data-redesign] #v-flows .flowfilters :is(.search,.field){height:36px}
   :root[data-redesign] #v-flows .flowfilters :is(input,.field){font-size:16px}
   :root[data-redesign] #v-flows .flowempty .btn{min-height:36px}
