@@ -199,15 +199,16 @@ function M.handle(req, x)
   end
 
   if name == "detect" then
+    local clock = sys.now()
     local reqf = WS .. "/detect.req"
     local reqt = tonumber(sys.readf(reqf) or "")
     if q("refresh") == "1" or (not inv and not reqt) then
       local id = submit("setup_detect", {})
       if not id then return reply("503 Service Unavailable", { error = "collector not reachable" }) end
-      sys.writef(reqf, tostring(now)); reqt = now
+      sys.writef(reqf, tostring(clock)); reqt = clock
     end
     local running = not rep or not inv or (reqt ~= nil and (tonumber(inv.ts) or 0) < reqt)
-    if running and reqt and now - reqt > 90 then
+    if running and reqt and clock - reqt > 90 then
       if not (rep and inv) then return reply("503 Service Unavailable", { error = "collector not running" }) end
       running = false   -- the collector did not answer the refresh: serve what it found last
     end
@@ -215,7 +216,7 @@ function M.handle(req, x)
       return reply("200 OK", { v = 1, ts = now, running = true, duration_ms = SETUP.NULL, total = rep and #(rep.checks or {}) or 26,
                                router = (rep or {}).router or {}, topology = (rep or {}).topology or "unknown", tier = (rep or {}).tier or "standard", checks = {} })
     end
-    local e = SETUP.enrich(rep, inv)
+    local e = SETUP.enrich(rep, inv, st)
     e.running = false
     return reply("200 OK", e)
   end
@@ -252,7 +253,7 @@ function M.handle(req, x)
     if method ~= "POST" then return reply("405 Method Not Allowed", { error = "POST" }) end
     local d, e = draft_of(body)
     if not d then return reply("200 OK", { valid = false, errors = { e }, actions = {}, config_preview = "" }) end
-    return reply("200 OK", SETUP.plan(d, rep, inv, { state = state }))
+    return reply("200 OK", SETUP.plan(d, rep, inv, { state = state, settings = st }))
   end
 
   if name == "apply" then
@@ -266,7 +267,7 @@ function M.handle(req, x)
         local j = jobfile(id) or { steps = {} }
         if body.skip then   -- the same check the collector makes, so the page hears it now
           for _, s in ipairs(j.steps or {}) do
-            if s.status == "failed" and SETUP.REQUIRED[s.id] then return reply("409 Conflict", { error = "required", step = s.id }) end
+            if s.status == "failed" and s.required then return reply("409 Conflict", { error = "required", step = s.id }) end
           end
         end
         local sp = submit(body.skip and "setup_skip" or "setup_retry", { job = id })
@@ -279,7 +280,7 @@ function M.handle(req, x)
       end
       local d, e = draft_of(body.draft)
       if not d then return reply("400 Bad Request", { error = "invalid", errors = { e } }) end
-      local p = SETUP.plan(d, rep, inv, { state = state })
+      local p = SETUP.plan(d, rep, inv, { state = state, settings = st })
       if not p.valid then return reply("400 Bad Request", { error = "invalid", errors = p.errors }) end
       local id = CODE.hex(8)
       if not id then return reply("500 Internal Server Error", { error = "no random source" }) end

@@ -124,6 +124,7 @@ const fixListen = () => { const s = W.draft.server, ok = new Set(lanSegs().map(i
   if (!s.listen.length) { const l = lanSegs().find(i => i.role === 'lan'); if (l) s.listen.push(l.name); } };
 const where = c => c ? ({ usb: 'the USB stick', flash: 'router flash', ram: 'memory', vendor: 'the vendor storage area' }[c.kind] || c.label) : '';
 const PRESET = { short: [7, '7 days'], standard: [31, '31 days'], long: [90, '90 days'] };
+const historyLabel = st => st.preset === 'current' ? `${Number(st.days)} days` : PRESET[st.preset][1];
 
 /* ---------- theme, redact (kit.js; same storage key and behaviour as the dashboard) ---------- */
 $('theme').addEventListener('click', () => setTheme(root.dataset.theme === 'dark' ? 'light' : 'dark'));
@@ -156,7 +157,7 @@ async function claim(raw, auto) {
     await call('claim', { token: t });
     clearHashKey('setup'); claimErr(''); $('claim').hidden = true;
     if (W.started) return location.reload();   // signed in again mid-wizard: start over from the saved draft
-    start();
+    return start();
   } catch (e) {
     if (e.status === 429) return pause(e.body.retry_s || 60);
     if (e.status === 403) claimErr(`<p><b>That code is not right.</b></p><p>${auto ? 'The code in the link was not accepted; it may be from an earlier install. ' : ''}Check it against the installer’s output, or run <code>lookout setup --show-token</code> on the router.${e.body.left != null ? ` ${plural(e.body.left, 'try', 'tries')} left before a one-minute pause.` : ''}</p>`);
@@ -179,18 +180,21 @@ async function boot() {
   try { W.status = await call('status'); }
   catch (e) { $('down').hidden = false; return; }
   const code = hashP().get('setup');
-  if (W.status.session || W.status.auth.luci) { clearHashKey('setup'); return start(); }
+  if (W.status.session) { clearHashKey('setup'); return start(); }
   if (W.status.state === 'complete') {   // finished, and this browser is not signed in to the dashboard
     location.replace('./'); return;
   }
   $('claim').hidden = false; $('brand').textContent = 'Setup';
-  if (code) { $('code').value = code; clearHashKey('setup'); claim(code, true); } else $('code').focus();
+  if (code) { $('code').value = code; clearHashKey('setup'); return claim(code, true); }
+  $('code').focus();
 }
 $('downR').addEventListener('click', boot);
 
 async function start() {
   $('wz').hidden = false; W.started = true;
-  const s = restore(), want = hashP().get('step');
+  const want = hashP().get('step');
+  let s = restore();
+  if (W.status.state === 'complete' && IDX[want] != null && want !== 'firstdata' && s?.applied) s = null;
   if (s && s.draft) { W.draft = keyAuth(s.draft); W.seen = s.seen || 0; W.dnsWhen = s.dnsWhen || 'now'; W.applied = !!s.applied; W.job = s.job || null; }
   if (W.status.state === 'complete' && !W.applied && W.status.session && !s) W.seen = 5;   // "Run setup again" or a Fix link: every step is open
   W.step = W.applied ? 'firstdata' : IDX[want] != null && IDX[want] <= Math.max(W.seen, want === 'firstdata' ? -1 : 5) ? want : (s && s.step) || 'router';
@@ -205,29 +209,31 @@ async function start() {
 }
 
 /* detection: the report streams in check by check (about 5 s on a router) */
-let detT;
-async function detect(refresh) {
+let detT, detN = 0;
+async function detect(refresh, reload = refresh) {
   clearTimeout(detT); W.err.detect = null;
+  const n = ++detN;
   try {
-    const r = await call('detect', null, refresh ? '?refresh=1' : '');
+    const r = await call('detect', null, refresh ? { refresh: 1 } : undefined);
+    if (n !== detN) return;
     const was = W.report && !W.report.running;
     W.report = r;
     if (!r.running) {
       if (!W.draft) W.draft = keyAuth(JSON.parse(JSON.stringify(r.proposal)));
-      fixListen();
+      if (!rerun()) fixListen();
       W.draft.tier = W.draft.tier || r.tier;
       const m = R().profile && R().profile.confidence === 'exact' ? R().profile.name : R().model || 'this router';
       $('brand').textContent = `Setting up ${m}`;
       live(`Checks finished: ${summaryText()}`);
-      if (!was) { save(); if (W.step === 'review') loadPlan(); if (W.step === 'storage') estimate(); }
+      if (!was) { save(); if (W.step === 'review') loadPlan(); if (W.step === 'storage' && !reload) estimate(); }
       render();
-      if (refresh) { loadIfaces(); loadStorage(); }
+      if (reload) { loadIfaces(); loadStorage(); }
       return;
     }
     live(`Checking ${r.checks.length} of ${r.total}`);
     render();
-    detT = setTimeout(() => detect(false), 250);
-  } catch (e) { W.err.detect = e; render(); }
+    detT = setTimeout(() => detect(false, true), 250);
+  } catch (e) { if (n === detN) { W.err.detect = e; render(); } }
 }
 async function loadIfaces() { W.err.ifaces = null; try { W.ifaces = await call('interfaces'); redactNames(); } catch (e) { W.err.ifaces = e; } if (W.step === 'interfaces' || W.step === 'privacy') render(); }
 async function loadStorage() { W.err.storage = null; try { W.storage = await call('storage'); } catch (e) { W.err.storage = e; } if (W.step === 'storage') { render(); estimate(); } }
@@ -284,7 +290,7 @@ const rerun = () => !!(W.status && W.status.state === 'complete');
 function ledger() {
   const d = W.draft, c = cand(), e = W.est, L = [];
   L.push({ s: 'router', t: 'Save settings', c: '' });
-  if (c) L.push({ s: 'storage', t: `Keep ${PRESET[d.storage.preset][1]} of history on ${where(c)}`, c: e ? `about ${Math.max(1, Math.round(e.space_mb || 0))} MB${c.persistent && c.kind !== 'usb' ? `, ${e.flash_mb_day} MB a day` : ''}` : '' });
+  if (c) L.push({ s: 'storage', t: `Keep ${historyLabel(d.storage)} of history on ${where(c)}`, c: e && e.space_mb != null ? `about ${Math.max(1, Math.round(e.space_mb))} MB${c.persistent && c.kind !== 'usb' ? `, ${e.flash_mb_day} MB a day` : ''}` : '' });
   const of = offers(); inst().forEach(pk => { const o = of[pk]; if (o) L.push({ s: 'router', t: `Install ${pk}`, c: `${kb(o.installed_kb)} on flash` }); });
   if (d.features.dns && avail('dns') && d.dns && d.dns.source === 'dnsmasq' && !d.dns.logging) L.push({ s: 'features', t: 'Turn on DNS query logging', c: 'restarts DNS for about 1 s, you choose when' });
   if (dls().includes('geo') && geoOffer()) L.push({ s: 'features', t: 'Download map data', c: `${geoOffer().mb} MB` });
@@ -329,11 +335,13 @@ function stepCap(id) {
   const d = W.draft;
   if (id === 'router') { const p = R().profile; return p ? (p.confidence === 'exact' ? 'Supported' : p.confidence === 'family' ? 'Similar routers work' : p.confidence === 'generic' ? 'Generic mode' : 'Not supported') : ''; }
   if (id === 'interfaces') { const w = d.interfaces.find(x => x.primary) || d.interfaces.find(x => x.role === 'wan'); return [w ? w.label || w.name : 'No internet link', lanSegs().map(x => x.name).join(', ')].filter(Boolean).join(' · '); }
-  if (id === 'storage') { const c = cand(); return c ? `${c.label}, ${PRESET[d.storage.preset][1]}` : ''; }
+  if (id === 'storage') { const c = cand(); return c ? `${c.label}, ${historyLabel(d.storage)}` : ''; }
   if (id === 'features') { const on = Object.entries(d.features).filter(([k, v]) => v && avail(k)).length; return `${on} on`; }
   if (id === 'privacy') return d.server.auth === 'luci' ? 'Router login' : W.pw.length >= 10 || W.applied ? 'Password set' : rerun() && !W.pw ? 'Password unchanged' : 'Password not set';
   return '';
 }
+const failedSteps = () => W.run.steps.filter(s => s.status === 'failed');
+const canSkip = failed => failed.length > 0 && !failed.some(s => s.required);
 function actionBar() {
   const i = IDX[W.step];
   if (W.step === 'firstdata') {
@@ -343,8 +351,9 @@ function actionBar() {
   }
   if (W.run && !W.run.done) return `<span class="sp"></span><button class="btn2 busy" disabled>${SPIN.replace('class="spin"', 'class="spin" style="display:inline-block;vertical-align:-3px;margin-right:6px"')}Applying…</button>`;
   if (W.run && W.run.done && W.run.ok) return '<span class="sp"></span><span class="msg">Done. Opening the first-data checklist…</span>';
-  if (W.run && W.run.done && !W.run.ok) { const nf = W.run.steps.filter(s => s.status === 'failed').length;
-    return `<button class="btn2 ghost" data-act="skipfail">Continue without ${nf > 1 ? 'them' : 'it'}</button><span class="sp"></span><button class="btn2" data-act="retry">Retry failed step${nf > 1 ? 's' : ''}</button>`; }
+  if (W.run && W.run.done && !W.run.ok) { const failed = failedSteps(), nf = failed.length;
+    const skip = canSkip(failed) ? `<button class="btn2 ghost" data-act="skipfail">Continue without ${nf > 1 ? 'them' : 'it'}</button>` : '';
+    return `${skip}<span class="sp"></span><button class="btn2" data-act="retry">Retry failed step${nf > 1 ? 's' : ''}</button>`; }
   const wait = !ready() ? 'Checking the router…' : W.step === 'review' && !W.plan ? 'Preparing the list of changes…' : '';
   const lbl = W.step === 'review' ? 'Apply' : 'Continue';
   const dis = !!wait || (W.step === 'review' && W.plan && !W.plan.valid);
@@ -522,10 +531,11 @@ function vStorage() {
       <span class="ot"><b>${esc(x.label)}</b><code>${esc(x.path)}</code><span class="note">${esc(kindT)}</span></span>${x.recommended && !dis && (x.persistent || offered.length > 1) ? '<span class="tg ok">Recommended</span>' : dis ? '<span class="tg">Not offered</span>' : '<span></span>'}
       <span class="od">${lines.map(l => `<span>${esc(l)}</span>`).join('')}${warns.join('')}</span></label>`;
   };
-  const presets = Object.keys(PRESET).map(k => {
+  const presets = (d.storage.days != null && !Object.values(PRESET).some(([days]) => days === d.storage.days)
+    ? ['current', ...Object.keys(PRESET)] : Object.keys(PRESET)).map(k => {
     const e = c && ec(c.path), p = e && e.presets[k], on = d.storage.preset === k, dis = p ? !p.ok : false;
-    return `<label class="opt${on ? ' on' : ''}${dis ? ' dis' : ''}"><input type="radio" class="rb" name="ret" value="${k}" ${on ? 'checked' : ''} ${dis ? 'disabled' : ''}><span class="ot"><b>${PRESET[k][1]}</b></span>
-      <span class="od"><span data-ps="${k}">${p ? (dis ? esc(p.why) : `about ${Math.max(1, Math.round(p.space_mb))} MB`) : '…'}</span></span></label>`; }).join('');
+    return `<label class="opt${on ? ' on' : ''}${dis ? ' dis' : ''}"><input type="radio" class="rb" name="ret" value="${k}" ${on ? 'checked' : ''} ${dis ? 'disabled' : ''}><span class="ot"><b>${historyLabel({ ...d.storage, preset: k })}</b></span>
+      <span class="od"><span data-ps="${k}">${k === 'current' ? 'Current setting' : p ? (dis ? esc(p.why) : `about ${Math.max(1, Math.round(p.space_mb))} MB`) : '…'}</span></span></label>`; }).join('');
   const removable = c && c.kind === 'usb';
   return `${onlyRam ? msg('warn', SI.slow, '<p><b>Only memory is available on this router.</b> History is wiped on every reboot or power cut, and 7 days is the most it keeps. To keep history, plug in a USB stick formatted as ext4 and run the checks again.</p><div class="act"><button class="btn2 ghost sm" data-act="redetect-storage">Run checks again</button></div>') : ''}
   <section class="card2"><div class="th"><h2>Where should history be kept?</h2></div><div class="opts" role="radiogroup" aria-label="History location">${cs.map(opt).join('')}</div>${vErr('st')}</section>
@@ -536,8 +546,11 @@ function vStorage() {
 }
 function estLine() {
   const e = W.est, c = cand(); if (!e || !c) return '';
-  const p = PRESET[W.draft.storage.preset];
-  return `<span><b>${p[1]}</b> ${c.persistent ? 'on' : 'in'} ${esc(where(c))} takes about <b>${Math.max(1, Math.round(e.space_mb || 0))} MB</b> of ${mb(c.free_bytes)} free.</span>${c.persistent && c.kind !== 'usb' ? `<span>About ${e.flash_mb_day} MB written a day.</span>` : ''}<span>Insights keep ${W.draft.storage.preset === 'standard' ? 35 : p[0]} days.</span>`;
+  const st = W.draft.storage;
+  if (st.preset === 'current') return st.insights_days == null ? '' : `<span>Insights keep ${Number(st.insights_days)} days.</span>`;
+  const p = PRESET[st.preset];
+  const insights = st.days === p[0] && st.insights_days != null ? Number(st.insights_days) : st.preset === 'standard' ? 35 : p[0];
+  return `<span><b>${p[1]}</b> ${c.persistent ? 'on' : 'in'} ${esc(where(c))} takes about <b>${Math.max(1, Math.round(e.space_mb || 0))} MB</b> of ${mb(c.free_bytes)} free.</span>${c.persistent && c.kind !== 'usb' ? `<span>About ${e.flash_mb_day} MB written a day.</span>` : ''}<span>Insights keep ${insights} days.</span>`;
 }
 function patchStorage() {   // figures arrive after the first draw: redraw, keeping the focused radio
   const a = document.activeElement, k = a && a.name && a.type === 'radio' ? `input[name="${a.name}"][value="${CSS.escape(a.value)}"]` : null;
@@ -605,8 +618,8 @@ function vFeatures() {
 
 /* ---------- step 5: privacy and security ---------- */
 function retentionStmt() {
-  const d = W.draft, c = cand(), p = PRESET[d.storage.preset];
-  return `lookout will keep ${p[1]} of history ${c ? (c.persistent ? `on ${where(c)}` : 'in memory, wiped on every restart') : ''}. Nothing leaves this router. Per-device site lists are ${d.features.per_device_domains && caps('per_device_domains').ok ? 'on' : 'off'}.`;
+  const d = W.draft, c = cand();
+  return `lookout will keep ${historyLabel(d.storage)} of history ${c ? (c.persistent ? `on ${where(c)}` : 'in memory, wiped on every restart') : ''}. Nothing leaves this router. Per-device site lists are ${d.features.per_device_domains && caps('per_device_domains').ok ? 'on' : 'off'}.`;
 }
 function vPrivacy() {
   if (!ready()) return loadingCard('Sign-in', 2);
@@ -657,7 +670,7 @@ function vReview() {
   const na = FEAT().filter(f => !caps(f.k).ok && !installable(f.k));
   const routerT = `${p.confidence === 'exact' ? p.name : rt.model || 'Unknown router'} · ${{ exact: 'supported, tested', family: 'similar routers work', generic: 'generic mode', unsupported: 'not supported' }[p.confidence] || ''}`;
   const rows = [['Router', routerT, null], ['Internet', wanT, 'interfaces'], ['Networks', `${lanSegs().map(x => x.name).join(', ')}${I.wifi.length ? ` · ${plural(wifiN, 'Wi-Fi network')}` : ''}`, 'interfaces'],
-    ['Storage', c ? `${c.label}, ${PRESET[d.storage.preset][1]}` : '', 'storage'], ['Features', `${fOn.length} on, ${fOff.length} off${fOn.length ? `: ${fOn.map(f => f.t.split(' ').map(w => /^[A-Z]{2,}/.test(w) ? w : w.toLowerCase()).join(' ')).join(', ')}` : ''}`, 'features'],
+    ['Storage', c ? `${c.label}, ${historyLabel(d.storage)}` : '', 'storage'], ['Features', `${fOn.length} on, ${fOff.length} off${fOn.length ? `: ${fOn.map(f => f.t.split(' ').map(w => /^[A-Z]{2,}/.test(w) ? w : w.toLowerCase()).join(' ')).join(', ')}` : ''}`, 'features'],
     ['Sign-in', `${d.server.auth === 'luci' ? 'Router admin login' : 'Dashboard password'} · ${d.server.listen.map(n => ROLE_T[(d.interfaces.find(i => i.name === n) || {}).role] || n).join(', ').toLowerCase()}`, 'privacy']];
   let plan;
   if (W.err.plan) plan = failMsg(W.err.plan, 'Could not prepare the list of changes.', 'replan');
@@ -679,8 +692,9 @@ function vReview() {
 const RUNI = { ok: () => SI.ok, failed: () => SI.drop, running: () => SPIN, pending: () => '<span class="pend"></span>', skipped: () => SI.off, scheduled: () => SI.off };
 function vApply() {
   const r = W.run;
-  const fail = r.done && !r.ok;
-  return `${fail ? (nf => msg('err', SI.drop, nf > 1 ? `<p><b>${nf} steps failed.</b> The steps that worked stay done. Retry them, or continue without them and do them later from Settings.</p>` : '<p><b>One step failed.</b> The steps that worked stay done. Retry it, or continue without it and do it later from Settings.</p>'))(r.steps.filter(s => s.status === 'failed').length) : ''}
+  const failed = failedSteps(), nf = failed.length, them = nf > 1 ? 'them' : 'it';
+  const fail = r.done && !r.ok && nf;
+  return `${fail ? msg('err', SI.drop, `<p><b>${nf > 1 ? `${nf} steps failed.` : 'One step failed.'}</b> The steps that worked stay done. Retry ${them}${canSkip(failed) ? `, or continue without ${them} and do ${them} later from Settings` : ''}.</p>`) : ''}
   <section class="card2"><div class="th"><h2>${r.done ? (r.ok ? 'Applied' : 'Applied, with a problem') : 'Applying'}</h2></div><ul class="bl" aria-live="polite">${r.steps.map(s => `<li>${(RUNI[s.status] || RUNI.pending)()}<span>${esc(s.text)}${s.detail ? `<small${s.status === 'failed' ? ' class="err-t"' : ''}>${esc(s.detail)}</small>` : s.status === 'running' ? '<small>Working…</small>' : ''}</span></li>`).join('')}</ul></section>`;
 }
 async function apply() {
@@ -720,7 +734,7 @@ function vFirst() {
     if (!x) return `<div>${SPIN}<span><b>${esc(t)}</b></span></div>`;
     const wait = x.ok === false && !x.failed && !/query logging/.test(x.value || '');
     const ic = x.ok ? SI.ok : x.ok === null ? SI.off : x.failed || /query logging/.test(x.value || '') ? SI.slow : SPIN;
-    return `<div>${ic}<span><b>${esc(t)}</b><small>${esc(x.value || '')}${wait ? '…' : ''}</small>${x.hint ? `<small>${esc(x.hint)} <a class="lnk" href="./">Open the dashboard’s Health page</a></small>` : ''}</span></div>`;
+    return `<div>${ic}<span><b>${esc(t)}</b><small>${esc(x.value || '')}${wait ? '…' : ''}</small>${x.hint ? `<small>${esc(x.hint)} <a class="lnk" href="./">Open dashboard</a></small>` : ''}</span></div>`;
   };
   const PKG_T = { 'tcpdump-mini': 'Packet capture', 'block-mount': 'USB mounting', 'ca-bundle': 'Certificates', iw: 'Wi-Fi tools', ethtool: 'Speed counters' };
   const items = f ? [['Settings', { ok: true, value: 'Saved' }], ['Internet', f.wan], ['Devices', f.devices], ['Wi-Fi', f.wifi], ['DNS', f.dns], ['Storage', f.storage], ['History', f.history]]
@@ -758,8 +772,8 @@ document.addEventListener('click', e => {
   if (k === 'pwgen') { W.pw = genPw(); W.pwShow = true; W.pwGen = true; W.err.v = {}; render(); return $('pw')?.select(); }
   if (k === 'retry') { W.run = { ...W.run, done: false, steps: W.run.steps.map(s => s.status === 'failed' ? { ...s, status: 'running', detail: null } : s) }; render(); return pollApply(true); }
   if (k === 'skipfail') {   // the failed optional steps are left out and lookout restarts; settings, storage and the password cannot be
-    W.run = { ...W.run, done: false, steps: W.run.steps.map(s => s.status === 'failed' ? { ...s, status: 'skipped' } : s) }; render();
-    return call('apply', { job: W.job, skip: true }).then(() => pollApply(), e => { W.run = { ...W.run, done: true, ok: false }; render();
+    W.run = { ...W.run, done: false }; render();
+    return call('apply', { job: W.job, skip: true }).then(j => { W.run = j; render(); return pollApply(); }, e => { W.run = { ...W.run, done: true }; render();
       const t = e.code === 'required' ? 'That step is needed: settings, storage and the password cannot be left out. Retry it.' : say(e); if (t) toast(t, 'bad'); });
   }
 });

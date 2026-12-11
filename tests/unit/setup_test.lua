@@ -7,6 +7,7 @@ local T = ...
 local sys = require "lookout.sys"
 local CODE = require "lookout.setupcode"
 local SETUP = require "lookout.setup"
+local S = require "lookout.settings"
 local SPOOL = require "lookout.spool"
 local MG = require "lookout.migrate"
 local function q(s) return "'" .. tostring(s):gsub("'", "'\\''") .. "'" end
@@ -311,6 +312,7 @@ T.test("steps: a failed step holds the restart back; retry runs both again", fun
   T.eq(require("lookout.config").load({ base = b, quick = true }).setup_state, "in_progress")
   local pub = SETUP.job_public(job)
   T.eq(pub.done, true, "the waiting restart does not keep the job open"); T.eq(pub.ok, false)
+  for _, s in ipairs(pub.steps) do if s.id == "data_dir" then T.eq(s.required, true) end end
   T.eq(select(2, SETUP.skip(job)), "required", "the data folder cannot be left out")
   T.eq(st.data_dir.status, "failed")
   SETUP.retry(job)
@@ -534,6 +536,53 @@ T.test("api end to end: detect, interfaces, netdevs, storage, estimate, plan, ap
   T.eq(type(j.installs), "table")
   local out = T.sh("env -i PATH=$PATH LOOKOUT_BASE=" .. q(b) .. " REQUEST_METHOD=GET QUERY_STRING=op=doctor HTTP_COOKIE=lookout_key=correct-horse-1 lua " .. q(T.ROOT .. "/router/api.lua"))
   T.ok(out:match("^Status: 200"), "the dashboard API opens after setup: " .. out:sub(1, 80))
+end)
+
+T.test("api: no-op and narrow Apply preserve completed Airtel setup settings", function()
+  local b = install("complete")
+  local st = S.load(b)
+  S.set(st, "main", "lookout", "profile", "airtel-aot5222zy")
+  S.set(st, "server", "server", "port", "8081")
+  S.set(st, "server", "server", "listen", { "br0" })
+  S.set(st, "history", "history", "days", "60")
+  S.set(st, "history", "history", "insights_days", "47")
+  S.set(st, "adblock", "adblock", "enabled", "1")
+  S.set(st, "wifi", "wifi", "ifname", { "wlan1" })
+  S.add(st, "interface", nil, { name = "ppp111", role = "wan", kind = "device", primary = "1" })
+  S.add(st, "interface", nil, { name = "br0", role = "lan", kind = "device", label = "Home" })
+  T.ok(S.commit(st))
+  T.writef(b .. "/data/key", "correct-horse-1\n")
+  local before = T.readf(b .. "/lookout.conf")
+  local rf = T.tmpdir() .. "/report.json"
+  T.writef(rf, json.stringify(REPORT))
+  local ck = "lookout_key=correct-horse-1"
+  T.eq((env_api(b, "GET", "detect", { cookie = ck })), 200)
+  collector(b, rf)
+  local c, j = env_api(b, "GET", "detect", { cookie = ck })
+  T.eq(c, 200); T.eq(j.running, false); T.eq(j.router.firmware, "vendor")
+  local d = j.proposal
+  T.eq(d.server.port, 8081); T.eq(d.server.listen[1], "br0")
+  T.eq(d.interfaces[1].name, "ppp111"); T.eq(d.wifi[1].name, "wlan1")
+  T.eq(d.storage.mode, "vendor"); T.eq(d.storage.data_dir, b .. "/data")
+  T.eq(d.storage.preset, "current"); T.eq(d.storage.days, 60); T.eq(d.storage.insights_days, 47)
+  T.eq(d.features.adblock, true)
+  local function apply()
+    c, j = env_api(b, "POST", "plan", { cookie = ck, body = d })
+    T.eq(c, 200); T.eq(j.valid, true, json.stringify(j.errors))
+    for _, a in ipairs(j.actions) do T.ok(a.id ~= "download_adblock" and a.id ~= "dns_restart") end
+    c, j = env_api(b, "POST", "apply", { cookie = ck, body = { draft = d } })
+    T.eq(c, 200)
+    local job = j.job
+    collector(b, rf)
+    c, j = env_api(b, "GET", "apply", { cookie = ck, query = "job=" .. job })
+    T.eq(c, 200); T.eq(j.ok, true, json.stringify(j))
+  end
+  apply()
+  T.eq(T.readf(b .. "/lookout.conf"), before)
+  d.storage.preset = "short"
+  apply()
+  local expected = before:gsub("days '60'", "days '7'"):gsub("insights_days '47'", "insights_days '7'")
+  T.eq(T.readf(b .. "/lookout.conf"), expected)
 end)
 
 T.test("api: Run setup again with the dashboard key; a failed optional step keeps the wizard and the dashboard open", function()

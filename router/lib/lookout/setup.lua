@@ -66,7 +66,7 @@ end
 local IFNAME = "^[%w][%w_.@%-]*$"
 local ROLES = { wan = true, lan = true, guest = true, uplink = true, ignore = true }
 local MODES = { usb = true, usb_fat = true, flash = true, flash_nand = true, flash_nor = true, emmc = true, extroot = true, ram = true, vendor = true, other = true }
-local PRESETS = { short = true, standard = true, long = true }
+local DAYS = { short = 7, standard = 31, long = 90 }
 
 -- a draft with every field checked; anything not listed is dropped
 function M.clean_draft(d)
@@ -99,7 +99,7 @@ function M.clean_draft(d)
   local dir = str(st.data_dir, 128, "^/[%w_.%-/]+$")
   if not dir or dir:find("%.%.") or dir:find("//") then return nil, "storage.data_dir" end
   if st.mode ~= nil and not MODES[st.mode] then return nil, "storage.mode" end
-  if st.preset ~= nil and not PRESETS[st.preset] then return nil, "storage.preset" end
+  if st.preset ~= nil and st.preset ~= "current" and not DAYS[st.preset] then return nil, "storage.preset" end
   o.storage = { mode = st.mode, data_dir = dir:gsub("/+$", ""), preset = st.preset or "standard" }
   local dns = type(d.dns) == "table" and d.dns or {}
   if dns.source ~= nil and dns.source ~= M.NULL and dns.source ~= "dnsmasq" and dns.source ~= "adguard" and dns.source ~= "none" then return nil, "dns.source" end
@@ -192,7 +192,7 @@ end
 -- ctx = { cfg, probes, report, base }
 function M.inventory(ctx)
   local cfg, probes, report = ctx.cfg or {}, ctx.probes or {}, ctx.report or {}
-  local inv = { ts = sys.time() }
+  local inv = { ts = sys.now() }
   local P = cfg.P or {}
   local pl = PL.open({ sys = sys, cfg = cfg })
   local vendor = pl.firmware == "vendor"
@@ -262,10 +262,12 @@ function M.inventory(ctx)
     return sys.statvfs((d and d ~= "") and d or "/")
   end
   local dd = (cfg.data_dir or ""):gsub("/+$", "")
-  if dd ~= "" and not have_path(dd) and not dd:match("^/tmp/") and not dd:match("^/var/") then
+  local temporary = not vendor and (dd:match("^/tmp/") or dd:match("^/var/"))
+  if dd ~= "" and not have_path(dd) and (not temporary or S.setup_state(st) == "complete") then
     local f = fsinfo(dd) or {}
-    inv.storage[#inv.storage + 1] = { path = dd, mount = dd, kind = "flash", persistent = true, boot_mounted = true, writable = true,
-      total_bytes = f.total, free_bytes = f.free, offered = (f.free or 0) >= 2 * MB, recommended = false, label = "Router storage",
+    local kind = vendor and "vendor" or temporary and "ram" or "flash"
+    inv.storage[#inv.storage + 1] = { path = dd, mount = dd, kind = kind, persistent = not temporary, boot_mounted = true, writable = true,
+      total_bytes = f.total, free_bytes = f.free, offered = (f.free or 0) >= 2 * MB, recommended = false, label = SLABEL[kind] or "Router storage",
       sub = M.NULL, fstype = M.NULL, device = M.NULL, uuid = M.NULL, warnings = {} }
   end
   local rd = (cfg.run_dir or "/tmp/lookout"):gsub("/+$", "") .. "/data"
@@ -317,7 +319,7 @@ function M.caps(report, inv)
   return out
 end
 
-function M.proposal(report, inv)
+function M.proposal(report, inv, settings)
   local i = inv.interfaces or { wan = {}, lan = {}, wifi = {} }
   local light = report.tier == "light"
   local st
@@ -330,16 +332,59 @@ function M.proposal(report, inv)
   for _, w in ipairs(i.wifi) do wifi[#wifi + 1] = { name = w.name, ignore = false } end
   local feats = { dns = M.caps(report, inv).dns.ok, per_device_domains = false, adblock = false }
   local dsrc = by_id(report)["dns.source"]
-  return { wizard_version = M.WIZARD_VERSION, topology = inv.topology or "router", interfaces = ifs, wifi = wifi,
+  local d = { wizard_version = M.WIZARD_VERSION, topology = inv.topology or "router", interfaces = ifs, wifi = wifi,
            storage = { mode = st.kind, data_dir = st.path, preset = (light or not st.persistent) and "short" or "standard" },
            dns = { source = dsrc and dsrc.src or M.NULL, logging = dsrc and dsrc.status == "ok" or false },
            features = feats, sync = { enabled = false }, installs = {}, downloads = {},
            server = { port = 8080, listen = { (i.lan[1] or {}).name or "lan" }, auth = "key" }, tier = report.tier or "full" }
+  if not settings then return d end
+  local function get(sec, opt) return S.get(settings, sec, opt) end
+  local function on(v) return v == "1" or v == "true" or v == "yes" or v == "on" end
+  d.server.port = tonumber(get("server", "port")) or d.server.port
+  if S.setup_state(settings) ~= "complete" then return d end
+  d.topology = get("setup", "topology") or d.topology
+  d.tier = get("setup", "tier") or d.tier
+  local listen = S.list(settings, "server", "listen")
+  if #listen > 0 then d.server.listen = listen end
+  local configured = {}
+  for _, s in ipairs(S.sections(settings, "interface")) do
+    local o = s.o
+    if o.name and ROLES[o.role] then configured[#configured + 1] = { name = o.name, kind = o.kind or "logical",
+      role = o.role, primary = o.primary == "1" or nil, origin = o.origin or "detected", label = o.label } end
+  end
+  if #configured > 0 then d.interfaces = configured end
+  local wl = S.list(settings, "wifi", "ifname")
+  if #wl > 0 then
+    local enabled = {}; for _, name in ipairs(wl) do enabled[name] = true end
+    for _, w in ipairs(d.wifi) do w.ignore = not enabled[w.name]; enabled[w.name] = nil end
+    for _, name in ipairs(wl) do if enabled[name] then d.wifi[#d.wifi + 1] = { name = name, ignore = false } end end
+  end
+  local path = get("main", "data_dir") or get("lookout", "data_dir")
+  if path then
+    d.storage.data_dir = path:gsub("/+$", "")
+    for _, c in ipairs(inv.storage or {}) do if c.path == d.storage.data_dir then d.storage.mode = c.kind; break end end
+  end
+  local mode = get("storage", "mode")
+  if MODES[mode] then d.storage.mode = mode end
+  d.storage.preset = (d.storage.mode == "ram" or d.tier == "light") and "short" or "standard"
+  local days = tonumber(get("history", "days"))
+  if days then
+    d.storage.preset, d.storage.days = "current", days
+    for k, n in pairs(DAYS) do if n == days then d.storage.preset = k end end
+  end
+  d.storage.insights_days = tonumber(get("history", "insights_days"))
+  d.features.adblock = on(get("adblock", "enabled"))
+  d.features.per_device_domains = on(get("features", "per_device_domains") or get("main", "per_device_domains") or get("lookout", "per_device_domains"))
+  local source = get("dns", "source")
+  if source == "none" then d.features.dns = false
+  elseif source == "adguard" or source == "dnsmasq" then d.dns.source = source; d.features.dns = true
+  else d.features.dns = d.dns.logging end
+  return d
 end
 
 -- the doctor report plus what the wizard needs (setup.js header): labels, total, install offers,
 -- caps, router extras and the proposal. The report the collector writes stays as it is.
-function M.enrich(report, inv)
+function M.enrich(report, inv, settings)
   local r = copy(report)
   inv = inv or {}
   r.router = r.router or {}
@@ -372,12 +417,11 @@ function M.enrich(report, inv)
   r.total = #(r.checks or {})
   r.topology = inv.topology or r.topology
   r.caps = M.caps(r, inv)
-  r.proposal = M.proposal(r, inv)
+  r.proposal = M.proposal(r, inv, settings)
   return r
 end
 
 ------------------------------------------------------------------ estimate (plan 16.5; placeholders until measured)
-local DAYS = { short = 7, standard = 31, long = 90 }
 function M.estimate(draft, inv)
   local f = draft.features or {}
   local geo = 0; for _, x in ipairs(draft.downloads or {}) do if x == "geo" then geo = M.DOWNLOADS.geo.mb end end
@@ -415,7 +459,9 @@ function M.plan(draft, report, inv, o)
   local errs = {}
   local function e(field, step, why) errs[#errs + 1] = { field = field, step = step, why = why } end
   local f, srv, st = draft.features or {}, draft.server or {}, draft.storage or {}
+  local current = o.settings and o.state == "complete" and M.proposal(report, inv, o.settings)
   if not srv.password and o.state ~= "complete" then e("server.password", "privacy", "The dashboard password needs 10 characters or more.") end
+  if st.preset == "current" and o.state ~= "complete" then e("storage.preset", "storage", "Choose how much history to keep.") end
   local ap = (inv.topology or "router") == "ap"
   local has_wan, has_lan = false, false
   for _, i in ipairs(draft.interfaces or {}) do if i.role == "wan" then has_wan = true elseif i.role == "lan" or i.role == "guest" then has_lan = true end end
@@ -454,50 +500,76 @@ function M.plan(draft, report, inv, o)
   end
   local dl = {}; for _, x in ipairs(draft.downloads or {}) do dl[x] = true end
   if dl.geo then acts[#acts + 1] = { id = "download_geo", text = M.DOWNLOADS.geo.text, impact = M.DOWNLOADS.geo.impact, consent = "download_geo" } end
-  if f.adblock then acts[#acts + 1] = { id = "download_adblock", text = "Download the block list (1.5 MB)", impact = "uses about 1.5 MB of data", consent = "download_adblock" } end
+  if f.adblock and not (current and current.features.adblock) then acts[#acts + 1] = { id = "download_adblock", text = "Download the block list (1.5 MB)", impact = "uses about 1.5 MB of data", consent = "download_adblock" } end
   local dsrc = by_id(report)["dns.source"]
-  if f.dns and dsrc and dsrc.src == "dnsmasq" and dsrc.why == "logging_off" then
+  if f.dns and not (current and current.features.dns) and dsrc and dsrc.src == "dnsmasq" and dsrc.why == "logging_off" then
     acts[#acts + 1] = { id = "dns_restart", text = "Turn on DNS query logging", impact = "DNS stops for about 1 second", consent = "dns_restart", when = { "now", "04:00", "never" } }
   end
   -- last: the collector restarts itself once everything else is done
   acts[#acts + 1] = { id = "restart", text = "Restart lookout (nothing else restarts)", impact = "the dashboard pauses for about 1 s", consent = M.NULL }
-  local preview = M.render_preview(draft)
+  local preview = M.render_preview(draft, current and o.settings, current)
   return { valid = #errs == 0, errors = errs, actions = acts, config_preview = preview }
 end
 
 ------------------------------------------------------------------ config
 -- the draft applied to the settings sections (settings.lua st); the setup state is left to the caller
-function M.apply_config(st, draft)
+local function same(a, b)
+  if a == b then return true end
+  if type(a) ~= "table" or type(b) ~= "table" then return false end
+  for k, v in pairs(a) do if not same(v, b[k]) then return false end end
+  for k in pairs(b) do if a[k] == nil then return false end end
+  return true
+end
+
+function M.apply_config(st, draft, current)
   local srv = draft.server or {}
-  S.set(st, "main", "lookout", "config_version", tostring(require("lookout.migrate").CURRENT))
-  S.set(st, "main", "lookout", "data_dir", draft.storage.data_dir)
-  S.set(st, "setup", "setup", "topology", draft.topology)
-  S.set(st, "setup", "setup", "tier", draft.tier)
-  S.set(st, "setup", "setup", "wizard_version", tostring(M.WIZARD_VERSION))
-  S.drop(st, "interface")
-  for _, i in ipairs(draft.interfaces) do
-    S.add(st, "interface", nil, { name = i.name, kind = i.kind, role = i.role, primary = i.primary and "1" or nil, label = i.label, origin = i.origin })
+  if not current then
+    S.set(st, "main", "lookout", "config_version", tostring(require("lookout.migrate").CURRENT))
+    S.set(st, "setup", "setup", "wizard_version", tostring(M.WIZARD_VERSION))
+    S.set(st, "server", "server", "auth", "key")
   end
-  local wl = {}
-  for _, w in ipairs(draft.wifi or {}) do if not w.ignore then wl[#wl + 1] = w.name end end
-  S.set(st, "wifi", "wifi", "ifname", #wl > 0 and wl or nil)
+  if not current or draft.storage.data_dir ~= current.storage.data_dir then S.set(st, "main", "lookout", "data_dir", draft.storage.data_dir) end
+  if not current or draft.topology ~= current.topology then S.set(st, "setup", "setup", "topology", draft.topology) end
+  if not current or draft.tier ~= current.tier then S.set(st, "setup", "setup", "tier", draft.tier) end
+  if not current or not same(draft.interfaces, current.interfaces) then
+    S.drop(st, "interface")
+    for _, i in ipairs(draft.interfaces) do
+      S.add(st, "interface", nil, { name = i.name, kind = i.kind, role = i.role, primary = i.primary and "1" or nil, label = i.label, origin = i.origin })
+    end
+  end
+  if not current or not same(draft.wifi, current.wifi) then
+    local wl = {}
+    for _, w in ipairs(draft.wifi or {}) do if not w.ignore then wl[#wl + 1] = w.name end end
+    S.set(st, "wifi", "wifi", "ifname", #wl > 0 and wl or nil)
+  end
   local mode = draft.storage.mode
   mode = (mode == "usb_fat" and "usb") or ((mode == "flash_nand" or mode == "flash_nor" or mode == "emmc" or mode == "vendor" or mode == "extroot" or mode == "other") and "flash") or mode
-  if mode == "usb" or mode == "flash" or mode == "ram" then S.set(st, "storage", "storage", "mode", mode) end
-  local days = DAYS[draft.storage.preset] or 31
-  S.set(st, "history", "history", "days", tostring(days))
-  S.set(st, "history", "history", "insights_days", tostring(days == 31 and 35 or days))
-  if draft.features.per_device_domains ~= nil then S.set(st, "features", "features", "per_device_domains", draft.features.per_device_domains and "1" or "0") end
-  if draft.features.adblock ~= nil then S.set(st, "adblock", "adblock", "enabled", draft.features.adblock and "1" or "0") end
-  if draft.dns.source then S.set(st, "dns", "dns", "source", draft.features.dns == false and "none" or draft.dns.source) end
-  S.set(st, "server", "server", "port", tostring(srv.port or 8080))
-  if #(srv.listen or {}) > 0 then S.set(st, "server", "server", "listen", srv.listen) end
-  S.set(st, "server", "server", "auth", "key")
+  if (not current or draft.storage.mode ~= current.storage.mode) and (mode == "usb" or mode == "flash" or mode == "ram") then S.set(st, "storage", "storage", "mode", mode) end
+  if draft.storage.preset ~= "current" and (not current or draft.storage.preset ~= current.storage.preset) then
+    local days = DAYS[draft.storage.preset] or 31
+    S.set(st, "history", "history", "days", tostring(days))
+    S.set(st, "history", "history", "insights_days", tostring(days == 31 and 35 or days))
+  end
+  local f = draft.features
+  if f.per_device_domains ~= nil and (not current or f.per_device_domains ~= current.features.per_device_domains) then S.set(st, "features", "features", "per_device_domains", f.per_device_domains and "1" or "0") end
+  if f.adblock ~= nil and (not current or f.adblock ~= current.features.adblock) then S.set(st, "adblock", "adblock", "enabled", f.adblock and "1" or "0") end
+  if not current or f.dns ~= current.features.dns or draft.dns.source ~= current.dns.source then
+    if f.dns == false and (current or draft.dns.source) then S.set(st, "dns", "dns", "source", "none")
+    elseif draft.dns.source then S.set(st, "dns", "dns", "source", draft.dns.source)
+    elseif current and f.dns then S.set(st, "dns", "dns", "source", "auto") end
+  end
+  if not current or srv.port ~= current.server.port then S.set(st, "server", "server", "port", tostring(srv.port or 8080)) end
+  if #(srv.listen or {}) > 0 and (not current or not same(srv.listen, current.server.listen)) then S.set(st, "server", "server", "listen", srv.listen) end
   return st
 end
 
-function M.render_preview(draft)
+function M.render_preview(draft, settings, current)
   local st = M.apply_config(S.load(nil, { backend = "memory" }), M.clean_draft(draft) or draft)
+  if settings and (draft.storage.preset == "current" or draft.storage.preset == current.storage.preset) then
+    for _, opt in ipairs({ "days", "insights_days" }) do
+      S.set(st, "history", "history", opt, S.get(settings, "history", opt))
+    end
+  end
   S.set(st, "setup", "setup", "state", "complete")
   return S.render(st)
 end
@@ -524,7 +596,7 @@ function M.job_public(job)
     -- once run_job is through, a step still pending is the restart waiting for a failed step
     if s.status == "running" or (s.status == "pending" and not job.done) then done = false end
     if s.status == "failed" then ok = false end
-    steps[#steps + 1] = { id = s.id, text = s.text, status = s.status, detail = s.detail or M.NULL }
+    steps[#steps + 1] = { id = s.id, text = s.text, status = s.status, detail = s.detail or M.NULL, required = M.REQUIRED[s.id] or nil }
   end
   if job.error then done, ok = true, false end
   return { done = done, ok = done and ok, steps = steps, error = job.error }
@@ -548,7 +620,9 @@ function STEP.write_config(ctx)
   -- setup again", a Fix link) keeps it complete, so the dashboard and its key keep working
   -- while a step fails or waits for a retry
   local first = S.setup_state(st) ~= "complete"
-  local okc, err = pcall(function() M.apply_config(st, ctx.draft); if first then S.set(st, "setup", "setup", "state", "in_progress") end end)
+  local current = not first and ctx.inventory and M.clean_draft(M.proposal(ctx.report, ctx.inventory, st))
+  if not first and ctx.inventory and not current then return "failed", "The current settings cannot be edited by setup." end
+  local okc, err = pcall(function() M.apply_config(st, ctx.draft, current); if first then S.set(st, "setup", "setup", "state", "in_progress") end end)
   if not okc then return "failed", tostring(err) end
   local ok, why = S.commit(st, ctx.settings_backup)
   if not ok then return "failed", why end
@@ -639,10 +713,12 @@ function M.dns_logging_on(probes)
 end
 function STEP.restart(ctx)
   local st = S.load(ctx.base)
-  S.set(st, "setup", "setup", "state", "complete")
-  S.set(st, "setup", "setup", "completed", tostring(sys.time()))
-  local ok, why = S.commit(st)
-  if not ok then return "failed", why end
+  if S.setup_state(st) ~= "complete" then
+    S.set(st, "setup", "setup", "state", "complete")
+    S.set(st, "setup", "setup", "completed", tostring(sys.time()))
+    local ok, why = S.commit(st)
+    if not ok then return "failed", why end
+  end
   if ctx.report and ctx.baseline_path then sys.writef(ctx.baseline_path, sys.json.stringify(ctx.report)) end
   ctx.restart = true
   return "ok", "lookout restarts now and starts recording."

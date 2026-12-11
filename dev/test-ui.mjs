@@ -43,6 +43,72 @@ function router(routes) {
   return { fetch, log };
 }
 async function failure(p) { try { await p; return null; } catch (f) { return { kind: f.kind, code: f.code, status: f.status }; } }
+function wizard(routes, hash, saved) {
+  const R = router(routes), timers = [], events = {}, els = new Map();
+  const el = id => {
+    if (!els.has(id)) els.set(id, { hidden: true, dataset: {}, style: {},
+      classList: { contains: () => false, toggle() {} }, addEventListener() {}, setAttribute() {}, focus() {}, select() {} });
+    return els.get(id);
+  };
+  const location = { hash, pathname: "/setup.html", search: "" };
+  const P = page(["call.js"], {
+    fetch: R.fetch, location, history: { replaceState(_s, _t, url) { location.hash = url.includes("#") ? url.slice(url.indexOf("#")) : ""; } },
+    sessionStorage: { getItem: () => JSON.stringify(saved), setItem() {} },
+    document: { documentElement: el("root"), querySelector: el, addEventListener(k, f) { events[k] = f; } },
+    addEventListener() {}, setTimeout(f) { timers.push(f); return timers.length; }, clearTimeout() {},
+    LOOKOUT_KIT: { $: el, esc: s => String(s), plural: (n, w) => `${n} ${w}`, SI: {}, toast() {}, setTheme() {},
+      redaction: () => ({ set() {}, names() {} }) },
+  });
+  vm.runInContext(read("router/www/setup.js").replace(/\bboot\(\);\s*\}\)\(\);\s*$/,
+    "window.wizard = { W, boot, detect, actionBar, vApply, vFirst }; })();"), P);
+  return { ...P.wizard, el, events, timers, log: R.log, location };
+}
+{
+  const status = { state: "complete", session: true, auth: {} };
+  const proposal = { storage: { data_dir: "/flash", mode: "flash", preset: "standard" }, server: { auth: "key", listen: ["lan"] },
+    interfaces: [{ name: "lan", role: "lan" }], wifi: [], features: {}, dns: {} };
+  const report = { running: false, router: {}, checks: [], proposal };
+  let fresh = false;
+  const r = wizard([
+    ["api/setup/status", { body: status }],
+    ["api/setup/interfaces", () => ({ body: { lan: [], wan: [], wifi: [], fresh } })],
+    ["api/setup/storage", () => ({ body: { candidates: fresh ? [{ path: "/usb", warnings: [], kind: "usb", persistent: true }] : [] } })],
+    ["api/setup/detect?refresh=1", { body: { running: true, checks: [], total: 1 } }],
+    ["api/setup/detect", () => ({ body: report })],
+    ["api/setup/estimate", { body: { candidates: [] } }],
+    ["api/setup/firstdata", { body: {} }],
+    ["api/setup/apply", { status: 409, body: { error: "required" } }],
+  ], "#step=storage", { v: 1, applied: true, step: "firstdata", draft: { ...proposal, storage: { ...proposal.storage, data_dir: "/stale" } } });
+  await r.boot(); await new Promise(setImmediate);
+  check("setup: a Settings link starts fresh instead of resuming First Data", [r.W.step, r.W.applied, r.W.draft.storage.data_dir], ["storage", false, "/flash"]);
+  await r.detect(true);
+  check("setup: recheck sends the refresh query and waits for inventory", [r.log.at(-1).url, r.W.report.running, r.W.ifaces.fresh], ["api/setup/detect?refresh=1", true, false]);
+  fresh = true;
+  await r.timers.shift()(); await new Promise(setImmediate);
+  check("setup: completed recheck reloads both inventories", [r.W.ifaces.fresh, r.W.storage.candidates[0].path], [true, "/usb"]);
+  r.W.step = "review";
+  const failed = { id: "data_dir", text: "Create folder", status: "failed", detail: "Not writable" };
+  r.W.run = { done: true, ok: false, steps: [{ ...failed, required: true }] };
+  check("setup: required failure offers retry only", [r.actionBar().includes('data-act="retry"'), r.actionBar().includes("skipfail"), r.vApply().includes("continue without")], [true, false, false]);
+  r.W.run.steps = [failed];
+  ok("setup: optional failure offers skip", r.actionBar().includes("skipfail"));
+  await r.events.click({ target: { closest: sel => sel === "[data-act]" ? { dataset: { act: "skipfail" } } : null } });
+  check("setup: rejected skip retains failed status and detail", r.W.run, { done: true, ok: false, steps: [failed] });
+  r.W.first = { elapsed_s: 1, wan: { ok: false, hint: "Check the counters." } };
+  ok("setup: First Data labels the dashboard destination correctly", r.vFirst().includes('href="./">Open dashboard</a>'));
+
+  const code = "7KQ2M9XD4WFPR3TZH8CNV6JEP2";
+  const l = wizard([
+    ["api/setup/status", { body: { state: "new", session: false, auth: { luci: true } } }],
+    ["api/setup/claim", { body: { ok: true } }],
+    ["api/setup/detect", { body: report }],
+    ["api/setup/interfaces", { body: { lan: [], wan: [], wifi: [] } }],
+    ["api/setup/storage", { body: { candidates: [] } }],
+  ], "#setup=" + code, null);
+  await l.boot(); await new Promise(setImmediate);
+  check("setup: LuCI handoff exchanges its code before detection", [l.log[1], l.log.at(-1).url, l.location.hash], [
+    { url: "api/setup/claim", method: "POST", headers: l.log[1].headers, body: { token: code } }, "api/setup/detect", "#step=router"]);
+}
 function callPage(routes) {
   const R = router(routes), P = page(["call.js"], { fetch: R.fetch });
   Object.assign(P.LOOKOUT_CALL.config, { QUEUED_EVERY: 0, RETRY_EVERY: 0, REMOTE_EVERY: 0, SETUP_EVERY: 0 });

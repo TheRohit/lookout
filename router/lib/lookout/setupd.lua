@@ -141,6 +141,7 @@ function M.handlers(ctx)
     end
     JS:claim(job)
     local c = M.step_ctx(cfg, ctx.base, ctx.run, sec.draft, ctx.probes(), ctx.report(), function(j) JS:save(j) end)
+    c.inventory = inventory()
     SETUP.run_job(job, c)
     JS:save(job)
     local pub = SETUP.job_public(job)
@@ -163,8 +164,9 @@ function M.handlers(ctx)
     return { ts = i.ts }
   end
   function H.setup_apply(a)
-    local st = S.setup_state(S.load(ctx.base))
-    local pl = SETUP.plan(a.draft, ctx.report(), inventory(), { state = st })
+    local settings = S.load(ctx.base)
+    local st = S.setup_state(settings)
+    local pl = SETUP.plan(a.draft, ctx.report(), inventory(), { state = st, settings = settings })
     if not pl.valid then
       prepdir(p)
       JS:save({ id = a.job, kind = "setup", done = true, ok = false, steps = {}, error = "invalid", errors = pl.errors })
