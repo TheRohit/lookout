@@ -407,6 +407,14 @@ for (const f of readdirSync(new URL("../router/www/", import.meta.url)).filter(f
     const VW = vm.runInNewContext("(" + app.match(/const VIEWS = (\[[^\]]*\]);/)[1] + ")");
     check("ui: Access points is its own page, between Wi-Fi and Devices, at /access-points", [VW.indexOf("aps") === VW.indexOf("radios") + 1, /aps: 'access-points'/.test(app),
       /data-view="radios"[^]*data-view="aps"[^]*data-view="clients"/.test(idx), /id="v-aps"/.test(idx)], [true, true, true, true]);
+    check("ui: Performance is its own page at /performance, after Live, opened from Home's health card", [VW.indexOf("perf") === VW.indexOf("flows") + 1, /perf: 'performance'/.test(app),
+      /data-view="flows"[^]*data-view="perf"[^]*data-view="logs"/.test(idx), /id="v-perf"/.test(idx), /<script src="perf\.js">/.test(idx), /<link href="perf\.css"/.test(idx),
+      /id="rH2"[^\n]*data-go="perf"/.test(idx), /\|performance\|/.test(idx), /'flows', 'perf', 'logs'/.test(app)], [true, true, true, true, true, true, true, true, true]);
+    {
+      const pj = read("router/www/perf.js");
+      check("ui: Performance colours follow the service, never its rank; text never takes a series colour", [/const SLOT = \{ net: 1, wifi: 2, ads: 3, lookout: 4, dns: 5 \}/.test(pj), !/color:\$\{col\(/.test(pj)], [true, true]);
+      check("ui: Performance names no product and leaks no process arguments", [/AdGuard/.test(pj), /cmdline/.test(pj)], [false, false]);
+    }
     check("ui: a box's page rides in history like a device's: back and forward work", [/S\.ap = view === 'aps' && st && st\.ap/.test(app), /ap: S\.view === 'aps' \? S\.ap : null/.test(app)], [true, true]);
     check("ui: every link that went to Settings › Access points opens the page", [/'settings', 'sAps'|data-[a-z]+="sAps"/.test(app), (app.match(/data-apgo=/g) || []).length >= 5], [false, true]);
     // real hardware: a main router with no Wi-Fi of its own whose access points share theirs; wired devices and an access point
