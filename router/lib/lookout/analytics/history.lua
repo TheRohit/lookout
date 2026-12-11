@@ -29,7 +29,6 @@ local function push_bar(spec, a)
   ring(h.c, a.cn > 0 and math.floor(a.c / a.cn) or 0, spec.n)
   local hb = P.hb[spec.k]
   ring(hb.r, math.floor(a.rx), spec.n); ring(hb.t, math.floor(a.tx), spec.n); ring(hb.w, math.floor(a.w), spec.n)
-  if hb.ts then ring(hb.ts, math.floor(a.start or 0), spec.n) end   -- 0 marks a rebuilt bar: window unknown
 end
 
 -- exact bytes (or Mbps-estimated bytes when hb predates byte counts) for one w1 bar
@@ -86,7 +85,7 @@ local function backfill_m1(tnow, replace_all)
   acc.m1.rx, acc.m1.tx, acc.m1.w, acc.m1.c, acc.m1.cn = tail.rx, tail.tx, tail.w, tail.c, tail.cn
   local last = n - cur
   if last <= 0 then
-    if replace_all then P.m1 = { d = {}, u = {}, w = {}, c = {} }; P.hb.m1 = { r = {}, t = {}, w = {}, ts = {} } end
+    if replace_all then P.m1 = { d = {}, u = {}, w = {}, c = {} }; P.hb.m1 = { r = {}, t = {}, w = {} } end
     return
   end
   local full = math.floor(last / 6)
@@ -96,14 +95,14 @@ local function backfill_m1(tnow, replace_all)
   for i = first, last, 6 do bars[#bars + 1] = sum_w1(i, i + 5) end
   if replace_all then
     P.m1 = { d = {}, u = {}, w = {}, c = {} }
-    P.hb.m1 = { r = {}, t = {}, w = {}, ts = {} }
+    P.hb.m1 = { r = {}, t = {}, w = {} }
   else
     -- keep older m1 bars beyond w1's window, replace only the tail covered by w1. Bars drop
     -- newest-first and only while the rebuilt bar holds at least the saved bytes: downtime
     -- leaves gaps in w1 (the legacy arrays carry no times), so a rebuilt bar shifted by a
     -- gap must never erase bytes only the saved bar still records.
     local h, hb = P.m1, P.hb.m1
-    local off, offt = #h.d - #hb.r, #h.d - #(hb.ts or {})
+    local off = #h.d - #hb.r
     local drop = 0
     while drop < #bars and drop < #h.d do
       local nb, ob = bars[#bars - drop]
@@ -115,7 +114,6 @@ local function backfill_m1(tnow, replace_all)
     for _ = 1, drop do
       table.remove(h.d); table.remove(h.u); table.remove(h.w); table.remove(h.c)
       if #h.d >= off and #hb.r > 0 then table.remove(hb.r); table.remove(hb.t); table.remove(hb.w) end
-      if hb.ts and #h.d >= offt and #hb.ts > 0 then table.remove(hb.ts) end
     end
     -- push only the newest `drop` rebuilt bars, so positions stay aligned with what was removed;
     -- once nothing saved remains the rest of w1's window can be appended without loss
@@ -156,12 +154,9 @@ function M.load(DATA)
   P.today = P.today or { day = sys.date("%Y-%m-%d"), rx = 0, tx = 0, dns = 0, cached = 0, fwd = 0, fail = 0 }
   P.seen = P.seen or {}                                   -- mac -> last seen ts (for "offline" list)
 
-  -- exact bytes per graph bar (the d/u/w series are rounded Mbps, too coarse to add up);
-  -- ts is the wall time each new bar covers, written from now on so later repairs can tell
-  -- which windows a gapless w1 really covers (0 = rebuilt, window unknown)
+  -- exact bytes per graph bar (the d/u/w series are rounded Mbps, too coarse to add up)
   P.hb = P.hb or {}
-  for _, s in ipairs(SPECS) do P.hb[s.k] = P.hb[s.k] or { r = {}, t = {}, w = {} }; P.hb[s.k].ts = P.hb[s.k].ts or {} end
-  P.accf = P.accf or {}   -- future-dated saved accumulators, held until the clock reaches them
+  for _, s in ipairs(SPECS) do P.hb[s.k] = P.hb[s.k] or { r = {}, t = {}, w = {} } end
   local tnow = sys.now()
   local saved_acc = type(P.acc) == "table" and P.acc or nil
   for _, s in ipairs(SPECS) do
@@ -175,6 +170,7 @@ function M.load(DATA)
       elseif sa and sa.start > cur then
         -- a boot before clock sync: the saved bar looks future-dated. Keep it pending instead
         -- of dropping it; M.tick merges or flushes it once the clock catches up
+        P.accf = P.accf or {}
         local pf = valid_acc(P.accf[s.k])
         if not pf or pf.start <= sa.start then P.accf[s.k] = sa end
       end
