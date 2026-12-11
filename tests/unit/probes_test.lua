@@ -160,6 +160,7 @@ T.test("sys.ubus: native libubus-lua skips reconnect on ordinary misses and reco
           if mode == "not_found" then return nil, 4 end
           if mode == "method_missing" then return nil, 3 end
           if mode == "empty" then return end
+          if mode == "dead_sock_once" then mode = "ok"; return nil, 2 end
           if mode == "conn_fail_once" then mode = "ok"; return nil, 10 end
           if mode == "throw_once" then mode = "ok"; error("broken pipe") end
           return { obj = obj, method = method, ok = true, n = args and args.n }
@@ -181,16 +182,21 @@ T.test("sys.ubus: native libubus-lua skips reconnect on ordinary misses and reco
   mode = "empty"
   T.eq(sys.ubus("hostapd.phy0-ap0", "del_client"), nil)
   T.eq(connects, 1, "no reconnect on ordinary misses"); T.eq(closes, 0)
+  -- dead ubusd socket (libubus returns status 2 INVALID_ARGUMENT) reconnects once and retries
+  mode = "dead_sock_once"
+  local r1b = sys.ubus("network.interface", "dump")
+  T.same(r1b, { obj = "network.interface", method = "dump", ok = true })
+  T.eq(connects, 2); T.eq(closes, 1); T.eq(sh_calls, 0)
   -- connection failure reconnects once and retries
   mode = "conn_fail_once"
   local r2 = sys.ubus("hostapd.phy0-ap0", "get_clients", { n = 3 })
   T.same(r2, { obj = "hostapd.phy0-ap0", method = "get_clients", ok = true, n = 3 })
-  T.eq(connects, 2); T.eq(closes, 1); T.eq(sh_calls, 0)
+  T.eq(connects, 3); T.eq(closes, 2); T.eq(sh_calls, 0)
   -- Lua exception on call reconnects once and retries
   mode = "throw_once"
   local r2b = sys.ubus("network.device", "status")
   T.same(r2b, { obj = "network.device", method = "status", ok = true })
-  T.eq(connects, 3); T.eq(closes, 2); T.eq(sh_calls, 0)
+  T.eq(connects, 4); T.eq(closes, 3); T.eq(sh_calls, 0)
   -- fallback to shell when ubus module is unavailable
   package.loaded["ubus"] = false
   sys.setup({})
