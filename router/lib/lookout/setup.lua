@@ -319,7 +319,7 @@ function M.caps(report, inv)
   return out
 end
 
-function M.proposal(report, inv, settings)
+function M.proposal(report, inv, settings, cfg)
   local i = inv.interfaces or { wan = {}, lan = {}, wifi = {} }
   local light = report.tier == "light"
   local st
@@ -359,7 +359,7 @@ function M.proposal(report, inv, settings)
     for _, w in ipairs(d.wifi) do w.ignore = not enabled[w.name]; enabled[w.name] = nil end
     for _, name in ipairs(wl) do if enabled[name] then d.wifi[#d.wifi + 1] = { name = name, ignore = false } end end
   end
-  local path = get("main", "data_dir") or get("lookout", "data_dir")
+  local path = get("main", "data_dir") or get("lookout", "data_dir") or (cfg and cfg.data_dir)
   if path then
     d.storage.data_dir = path:gsub("/+$", "")
     for _, c in ipairs(inv.storage or {}) do if c.path == d.storage.data_dir then d.storage.mode = c.kind; break end end
@@ -373,7 +373,8 @@ function M.proposal(report, inv, settings)
     for k, n in pairs(DAYS) do if n == days then d.storage.preset = k end end
   end
   d.storage.insights_days = tonumber(get("history", "insights_days"))
-  d.features.adblock = on(get("adblock", "enabled"))
+  local ab_dir = (cfg and cfg.data_dir) or d.storage.data_dir
+  d.features.adblock = ab_dir ~= nil and sys.exists(ab_dir .. "/adblock.on") or false
   d.features.per_device_domains = on(get("features", "per_device_domains") or get("main", "per_device_domains") or get("lookout", "per_device_domains"))
   local source = get("dns", "source")
   if source == "none" then d.features.dns = false
@@ -384,7 +385,7 @@ end
 
 -- the doctor report plus what the wizard needs (setup.js header): labels, total, install offers,
 -- caps, router extras and the proposal. The report the collector writes stays as it is.
-function M.enrich(report, inv, settings)
+function M.enrich(report, inv, settings, cfg)
   local r = copy(report)
   inv = inv or {}
   r.router = r.router or {}
@@ -417,7 +418,7 @@ function M.enrich(report, inv, settings)
   r.total = #(r.checks or {})
   r.topology = inv.topology or r.topology
   r.caps = M.caps(r, inv)
-  r.proposal = M.proposal(r, inv, settings)
+  r.proposal = M.proposal(r, inv, settings, cfg)
   return r
 end
 
@@ -459,7 +460,7 @@ function M.plan(draft, report, inv, o)
   local errs = {}
   local function e(field, step, why) errs[#errs + 1] = { field = field, step = step, why = why } end
   local f, srv, st = draft.features or {}, draft.server or {}, draft.storage or {}
-  local current = o.settings and o.state == "complete" and M.proposal(report, inv, o.settings)
+  local current = o.settings and o.state == "complete" and M.proposal(report, inv, o.settings, o.cfg)
   if not srv.password and o.state ~= "complete" then e("server.password", "privacy", "The dashboard password needs 10 characters or more.") end
   if st.preset == "current" and o.state ~= "complete" then e("storage.preset", "storage", "Choose how much history to keep.") end
   local ap = (inv.topology or "router") == "ap"
@@ -502,6 +503,8 @@ function M.plan(draft, report, inv, o)
   if dl.geo then acts[#acts + 1] = { id = "download_geo", text = M.DOWNLOADS.geo.text, impact = M.DOWNLOADS.geo.impact, consent = "download_geo" } end
   if f.adblock and not (current and current.features.adblock and st.data_dir == current.storage.data_dir) then
     acts[#acts + 1] = { id = "download_adblock", text = "Download the block list (1.5 MB)", impact = "uses about 1.5 MB of data", consent = "download_adblock" }
+  elseif not f.adblock and current and current.features.adblock then
+    acts[#acts + 1] = { id = "disable_adblock", text = "Turn off the ad blocker", impact = "none", consent = M.NULL }
   end
   local dsrc = by_id(report)["dns.source"]
   if f.dns and dsrc and dsrc.src == "dnsmasq" and dsrc.why == "logging_off" then
@@ -622,7 +625,7 @@ function STEP.write_config(ctx)
   -- setup again", a Fix link) keeps it complete, so the dashboard and its key keep working
   -- while a step fails or waits for a retry
   local first = S.setup_state(st) ~= "complete"
-  local current = not first and ctx.inventory and M.clean_draft(M.proposal(ctx.report, ctx.inventory, st))
+  local current = not first and ctx.inventory and M.clean_draft(M.proposal(ctx.report, ctx.inventory, st, ctx.cfg))
   if not first and ctx.inventory and not current then return "failed", "The current settings cannot be edited by setup." end
   local okc, err = pcall(function() M.apply_config(st, ctx.draft, current); if first then S.set(st, "setup", "setup", "state", "in_progress") end end)
   if not okc then return "failed", tostring(err) end
@@ -697,6 +700,16 @@ function STEP.download_adblock(ctx)
   local ab = ctx.cfg and ctx.cfg.adblock_hosts
   sys.exec((ab and ("LOOKOUT_ABHOSTS='" .. ab .. "' ") or "") .. "LOOKOUT_DATA='" .. d .. "' LOOKOUT_RUN='" .. ctx.run .. "' '" .. ctx.base .. "/adblock.sh' update </dev/null >/dev/null 2>&1 &")
   return "ok", "Block list download started; the ad blocker turns on when it has finished."
+end
+function STEP.disable_adblock(ctx)
+  local d = ctx.draft.storage.data_dir
+  local old = ctx.old_data_dir
+  sys.remove(d .. "/adblock.on")
+  if old and old ~= d then sys.remove(old .. "/adblock.on") end
+  local ab = ctx.cfg and ctx.cfg.adblock_hosts
+  sys.run_for((ab and ("LOOKOUT_ABHOSTS='" .. ab .. "' ") or "") .. "LOOKOUT_DATA='" .. d .. "' LOOKOUT_RUN='" .. ctx.run .. "' '" .. ctx.base .. "/adblock.sh' off 2>&1", M.DOWNLOAD_S)
+  if sys.exists(d .. "/adblock.on") then return "failed", "Could not turn off the ad blocker." end
+  return "ok", "Ad blocker turned off."
 end
 function STEP.dns_restart(ctx, _, s)
   if s.at == "04:00" then

@@ -51,17 +51,18 @@ function wizard(routes, hash, saved, state = null) {
     return els.get(id);
   };
   const location = { hash, pathname: "/setup.html", search: "" };
+  let stored = JSON.stringify(saved);
   const P = page(["call.js"], {
     fetch: R.fetch, location, history: { state, replaceState(s, _t, url) { this.state = s; location.hash = url.includes("#") ? url.slice(url.indexOf("#")) : ""; } },
-    sessionStorage: { getItem: () => JSON.stringify(saved), setItem() {} },
+    sessionStorage: { getItem: () => stored, setItem(_k, v) { stored = v; }, removeItem() { stored = null; } },
     document: { documentElement: el("root"), querySelector: el, addEventListener(k, f) { events[k] = f; } },
     addEventListener() {}, setTimeout(f) { timers.push(f); return timers.length; }, clearTimeout() {},
     LOOKOUT_KIT: { $: el, esc: s => String(s), plural: (n, w) => `${n} ${w}`, SI: {}, toast() {}, setTheme() {},
       redaction: () => ({ set() {}, names() {} }) },
   });
   vm.runInContext(read("router/www/setup.js").replace(/\bboot\(\);\s*\}\)\(\);\s*$/,
-    "window.wizard = { W, boot, detect, actionBar, vApply, vFirst }; })();"), P);
-  return { ...P.wizard, el, events, timers, log: R.log, location };
+    "window.wizard = { W, boot, detect, render, actionBar, vStorage, vApply, vFirst }; })();"), P);
+  return { ...P.wizard, el, events, timers, log: R.log, location, stored: () => stored };
 }
 {
   const status = { state: "complete", session: true, auth: {} };
@@ -108,8 +109,39 @@ function wizard(routes, hash, saved, state = null) {
   ok("setup: optional failure offers skip", r.actionBar().includes("skipfail"));
   await r.events.click({ target: { closest: sel => sel === "[data-act]" ? { dataset: { act: "skipfail" } } : null } });
   check("setup: rejected skip retains failed status and detail", r.W.run, { done: true, ok: false, steps: [failed] });
+  r.W.run = { done: true, ok: false, steps: [], error: "invalid" };
+  check("setup: failure with no failed step shows error and Back to Review", [
+    r.vApply().includes("Some settings are no longer valid."),
+    r.actionBar().includes('data-act="backreview"'),
+    r.actionBar().includes('data-act="retry"'),
+  ], [true, true, false]);
+  r.W.job = "0123abcd";
+  await r.events.click({ target: { closest: sel => sel === "[data-act]" ? { dataset: { act: "backreview" } } : null } });
+  check("setup: Back to Review clears the failed job", [r.W.run, r.W.job], [null, null]);
+  r.W.step = "storage";
+  r.W.storage = { candidates: [{ path: "/flash", label: "Flash", kind: "flash", persistent: true, free_bytes: 50e6, warnings: [], offered: true }] };
+  r.W.draft.storage.days = 60;
+  ok("setup: custom history length uses 4-column grid", r.vStorage().includes('class="opts four"'));
+  r.W.draft.storage.days = 31;
+  ok("setup: standard history length keeps 3-column grid", r.vStorage().includes('class="opts three"'));
   r.W.first = { elapsed_s: 1, wan: { ok: false, hint: "Check the counters." } };
   ok("setup: First Data labels the dashboard destination correctly", r.vFirst().includes('href="./">Open dashboard</a>'));
+  r.W.run = null; r.W.applied = false; r.W.step = "router"; r.render();
+  check("setup: completed router step offers dashboard return in header and action bar", [
+    r.el("backDash").hidden,
+    r.actionBar().includes('href="./" data-exit>Back to dashboard</a>'),
+  ], [false, true]);
+  r.W.step = "storage"; r.render();
+  check("setup: completed middle step keeps header dashboard link and Back button", [
+    r.el("backDash").hidden,
+    r.actionBar().includes('data-act="back"'),
+  ], [false, true]);
+  r.W.run = { done: false, steps: [] }; r.render();
+  check("setup: header dashboard link hides while applying", r.el("backDash").hidden, true);
+  r.W.run = null; r.W.step = "firstdata"; r.render();
+  check("setup: header dashboard link hides on First Data", r.el("backDash").hidden, true);
+  await r.events.click({ target: { closest: sel => sel === "[data-exit]" ? {} : null } });
+  check("setup: exiting to dashboard clears saved setup draft", r.stored(), null);
 
   const code = "7KQ2M9XD4WFPR3TZH8CNV6JEP2";
   const l = wizard([
@@ -122,6 +154,10 @@ function wizard(routes, hash, saved, state = null) {
   await l.boot(); await new Promise(setImmediate);
   check("setup: LuCI handoff exchanges its code before detection", [l.log[1], l.log.at(-1).url, l.location.hash], [
     { url: "api/setup/claim", method: "POST", headers: l.log[1].headers, body: { token: code } }, "api/setup/detect", "#step=router"]);
+  check("setup: first-run router step hides dashboard return links", [
+    l.el("backDash").hidden,
+    l.actionBar().includes("Back to dashboard"),
+  ], [true, false]);
 }
 
 /* ---------- Live connections and daily usage ---------- */

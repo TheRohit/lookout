@@ -313,6 +313,7 @@ function vLedger() {
 /* ---------- render ---------- */
 function render(full) {
   if ($('wz').hidden) return;
+  $('backDash').hidden = !rerun() || W.step === 'firstdata' || !!(W.run && !W.run.done);
   const i = IDX[W.step], st = STEPS[i];
   // stepper
   $('stepper').innerHTML = STEPS.map((s, k) => {
@@ -355,12 +356,14 @@ function actionBar() {
   if (W.run && !W.run.done) return `<span class="sp"></span><button class="btn2 busy" disabled>${SPIN.replace('class="spin"', 'class="spin" style="display:inline-block;vertical-align:-3px;margin-right:6px"')}Applying…</button>`;
   if (W.run && W.run.done && W.run.ok) return '<span class="sp"></span><span class="msg">Done. Opening the first-data checklist…</span>';
   if (W.run && W.run.done && !W.run.ok) { const failed = failedSteps(), nf = failed.length;
+    if (!nf) return '<span class="sp"></span><button class="btn2" data-act="backreview">Back to Review</button>';
     const skip = canSkip(failed) ? `<button class="btn2 ghost" data-act="skipfail">Continue without ${nf > 1 ? 'them' : 'it'}</button>` : '';
     return `${skip}<span class="sp"></span><button class="btn2" data-act="retry">Retry failed step${nf > 1 ? 's' : ''}</button>`; }
   const wait = !ready() ? 'Checking the router…' : W.step === 'review' && !W.plan ? 'Preparing the list of changes…' : '';
   const lbl = W.step === 'review' ? 'Apply' : 'Continue';
   const dis = !!wait || (W.step === 'review' && W.plan && !W.plan.valid);
-  return `${i > 0 ? '<button class="btn2 ghost" data-act="back">Back</button>' : ''}<span class="sp"></span>${wait ? `<span class="msg">${wait}</span>` : ''}<button class="btn2" data-act="next" ${dis ? 'disabled' : ''}>${lbl}</button>`;
+  const left = i > 0 ? '<button class="btn2 ghost" data-act="back">Back</button>' : rerun() ? '<a class="btn2 ghost" href="./" data-exit>Back to dashboard</a>' : '';
+  return `${left}<span class="sp"></span>${wait ? `<span class="msg">${wait}</span>` : ''}<button class="btn2" data-act="next" ${dis ? 'disabled' : ''}>${lbl}</button>`;
 }
 const loadingCard = (t, n = 4) => `<section class="card2"><div class="th"><h2>${esc(t)}</h2></div><div class="ckl" aria-hidden="true">${'<div class="ckr sk"><i class="c"></i><i style="width:70%"></i><i style="width:90%"></i></div>'.repeat(n)}</div></section>`;
 const vErr = k => W.err.v && W.err.v[k] ? `<p class="err-t" role="alert" id="err-${k}">${esc(W.err.v[k])}</p>` : '';
@@ -534,15 +537,16 @@ function vStorage() {
       <span class="ot"><b>${esc(x.label)}</b><code>${esc(x.path)}</code><span class="note">${esc(kindT)}</span></span>${x.recommended && !dis && (x.persistent || offered.length > 1) ? '<span class="tg ok">Recommended</span>' : dis ? '<span class="tg">Not offered</span>' : '<span></span>'}
       <span class="od">${lines.map(l => `<span>${esc(l)}</span>`).join('')}${warns.join('')}</span></label>`;
   };
-  const presets = (d.storage.days != null && !Object.values(PRESET).some(([days]) => days === d.storage.days)
-    ? ['current', ...Object.keys(PRESET)] : Object.keys(PRESET)).map(k => {
+  const presetKeys = d.storage.days != null && !Object.values(PRESET).some(([days]) => days === d.storage.days)
+    ? ['current', ...Object.keys(PRESET)] : Object.keys(PRESET);
+  const presets = presetKeys.map(k => {
     const e = c && ec(c.path), p = e && e.presets[k], on = d.storage.preset === k, dis = p ? !p.ok : false;
     return `<label class="opt${on ? ' on' : ''}${dis ? ' dis' : ''}"><input type="radio" class="rb" name="ret" value="${k}" ${on ? 'checked' : ''} ${dis ? 'disabled' : ''}><span class="ot"><b>${historyLabel({ ...d.storage, preset: k })}</b></span>
       <span class="od"><span data-ps="${k}">${k === 'current' ? 'Current setting' : p ? (dis ? esc(p.why) : `about ${Math.max(1, Math.round(p.space_mb))} MB`) : '…'}</span></span></label>`; }).join('');
   const removable = c && c.kind === 'usb';
   return `${onlyRam ? msg('warn', SI.slow, '<p><b>Only memory is available on this router.</b> History is wiped on every reboot or power cut, and 7 days is the most it keeps. To keep history, plug in a USB stick formatted as ext4 and run the checks again.</p><div class="act"><button class="btn2 ghost sm" data-act="redetect-storage">Run checks again</button></div>') : ''}
   <section class="card2"><div class="th"><h2>Where should history be kept?</h2></div><div class="opts" role="radiogroup" aria-label="History location">${cs.map(opt).join('')}</div>${vErr('st')}</section>
-  <section class="card2"><div class="th"><h2>How much history?</h2></div><div class="opts three" role="radiogroup" aria-label="History length">${presets}</div>
+  <section class="card2"><div class="th"><h2>How much history?</h2></div><div class="opts ${presetKeys.length === 4 ? 'four' : 'three'}" role="radiogroup" aria-label="History length">${presets}</div>
   <p class="est" id="estL">${estLine()}</p>
   ${removable ? msg('', INFO, '<p>If the USB stick is removed, lookout keeps running from memory and tells you. History merges back when the same stick returns.</p>') : ''}
   ${c && !c.persistent && !onlyRam ? msg('warn', SI.slow, '<p>With memory only, history starts again after every restart.</p>') : ''}</section>`;
@@ -697,7 +701,9 @@ function vApply() {
   const r = W.run;
   const failed = failedSteps(), nf = failed.length, them = nf > 1 ? 'them' : 'it';
   const fail = r.done && !r.ok && nf;
-  return `${fail ? msg('err', SI.drop, `<p><b>${nf > 1 ? `${nf} steps failed.` : 'One step failed.'}</b> The steps that worked stay done. Retry ${them}${canSkip(failed) ? `, or continue without ${them} and do ${them} later from Settings` : ''}.</p>`) : ''}
+  const err = r.done && !r.ok && !nf;
+  return `${fail ? msg('err', SI.drop, `<p><b>${nf > 1 ? `${nf} steps failed.` : 'One step failed.'}</b> The steps that worked stay done. Retry ${them}${canSkip(failed) ? `, or continue without ${them} and do ${them} later from Settings` : ''}.</p>`)
+    : err ? msg('err', SI.drop, `<p><b>Apply could not run.</b> ${esc(r.error === 'invalid' ? 'Some settings are no longer valid.' : r.error || 'The job did not finish.')} Go back to Review to check your settings and apply again.</p>`) : ''}
   <section class="card2"><div class="th"><h2>${r.done ? (r.ok ? 'Applied' : 'Applied, with a problem') : 'Applying'}</h2></div><ul class="bl" aria-live="polite">${r.steps.map(s => `<li>${(RUNI[s.status] || RUNI.pending)()}<span>${esc(s.text)}${s.detail ? `<small${s.status === 'failed' ? ' class="err-t"' : ''}>${esc(s.detail)}</small>` : s.status === 'running' ? '<small>Working…</small>' : ''}</span></li>`).join('')}</ul></section>`;
 }
 async function apply() {
@@ -719,7 +725,7 @@ async function pollApply(retry) {
   } catch (f) {
     if (f.kind === 'auth') return;
     if (f.kind === 'refused' && !retry) return lost();   // the router no longer knows the job
-    W.run = { ...W.run, done: true, ok: false }; render(); toast(say(f), 'bad');
+    W.run = { ...W.run, done: true, ok: false, error: say(f) }; render(); toast(say(f), 'bad');
   }
 }
 
@@ -751,6 +757,7 @@ function vFirst() {
 /* ---------- events ---------- */
 document.addEventListener('click', e => {
   const t = e.target; if (!t.closest) return;
+  if (t.closest('[data-exit]')) { try { sessionStorage.removeItem(SKEY); } catch (err) {} return; }
   const cp = t.closest('[data-copy]'); if (cp) return copyText(cp.dataset.copy);
   const g = t.closest('[data-go]'); if (g && !g.disabled) return go(g.dataset.go);
   const dt = t.closest('[data-det]'); if (dt) { const k = dt.dataset.det; W.ui.open[k] = !W.ui.open[k]; render(); return document.querySelector(`[data-det="${CSS.escape(k)}"]`)?.focus(); }
@@ -773,6 +780,7 @@ document.addEventListener('click', e => {
   if (k === 'showall') { W.ui.all = !W.ui.all; return render(); }
   if (k === 'pwshow') { W.pwShow = !W.pwShow; render(); return document.querySelector('[data-act="pwshow"]')?.focus(); }
   if (k === 'pwgen') { W.pw = genPw(); W.pwShow = true; W.pwGen = true; W.err.v = {}; render(); return $('pw')?.select(); }
+  if (k === 'backreview') { W.run = null; W.job = null; save(); loadPlan(); return render(true); }
   if (k === 'retry') { W.run = { ...W.run, done: false, steps: W.run.steps.map(s => s.status === 'failed' ? { ...s, status: 'running', detail: null } : s) }; render(); return pollApply(true); }
   if (k === 'skipfail') {   // the failed optional steps are left out and lookout restarts; settings, storage and the password cannot be
     W.run = { ...W.run, done: false }; render();

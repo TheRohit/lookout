@@ -630,6 +630,7 @@ T.test("api: no-op and narrow Apply preserve completed Airtel setup settings", f
   S.set(st, "history", "history", "days", "60")
   S.set(st, "history", "history", "insights_days", "47")
   S.set(st, "adblock", "adblock", "enabled", "1")
+  T.writef(b .. "/data/adblock.on", "1")
   S.set(st, "wifi", "wifi", "ifname", { "wlan1" })
   S.add(st, "interface", nil, { name = "ppp111", role = "wan", kind = "device", primary = "1" })
   S.add(st, "interface", nil, { name = "br0", role = "lan", kind = "device", label = "Home" })
@@ -940,4 +941,68 @@ T.test("setup api JSON: a table the answer holds twice is written both times (ca
   T.eq(o.caps.capture.install.pkg, "tcpdump-mini")
   T.eq(o.caps.capture.install.allowed, true)
   T.eq(o.caps.capture.fix_text, nil)
+end)
+
+T.test("setup review fixes: adblock.on truth, disable_adblock, cfg.data_dir fallback, and unmasked stopped job", function()
+  local b = install("complete")
+  local alt = b .. "/usb-data"
+  T.sh("mkdir -p " .. q(alt))
+  -- Bug 5: no main.data_dir in settings; recommended USB stick must NOT steal data_dir on re-run
+  local st = S.load(b)
+  S.set(st, "main", "lookout", "data_dir", nil)
+  S.set(st, "adblock", "adblock", "enabled", "0")
+  T.ok(S.commit(st))
+  -- Bug 2: dashboard toggled adblock.on on disk while settings still says enabled='0'
+  T.writef(b .. "/data/adblock.on", "1")
+  local cfg = { data_dir = b .. "/data", run_dir = b .. "/run", base = b }
+  local inv = {
+    topology = "router",
+    interfaces = { wan = { { name = "wan", up = true, primary = true } }, lan = { { name = "lan", role = "lan" } }, wifi = {} },
+    storage = {
+      { path = alt, kind = "usb", persistent = true, offered = true, recommended = true, warnings = {} },
+      { path = b .. "/data", kind = "flash", persistent = true, offered = true, recommended = false, warnings = {} },
+    },
+  }
+  local prop = SETUP.proposal(REPORT, inv, S.load(b), cfg)
+  T.eq(prop.storage.data_dir, b .. "/data", "falls back to cfg.data_dir instead of recommended USB")
+  T.eq(prop.features.adblock, true, "reads adblock.on instead of adblock.enabled")
+
+  -- Moving data_dir while adblock is on still schedules download_adblock
+  local moved = SETUP.clean_draft(prop)
+  moved.storage.data_dir = alt
+  local has_dl = false
+  for _, a in ipairs(SETUP.plan(moved, REPORT, inv, { state = "complete", settings = S.load(b), cfg = cfg }).actions) do
+    if a.id == "download_adblock" then has_dl = true end
+  end
+  T.eq(has_dl, true, "moving data_dir schedules download_adblock")
+
+  -- Bug 3: turning adblock off schedules disable_adblock and runs adblock.sh off
+  local off_draft = SETUP.clean_draft(prop)
+  off_draft.features.adblock = false
+  local off_plan = SETUP.plan(off_draft, REPORT, inv, { state = "complete", settings = S.load(b), cfg = cfg })
+  local has_dis = false
+  for _, a in ipairs(off_plan.actions) do if a.id == "disable_adblock" then has_dis = true end end
+  T.eq(has_dis, true, "turning adblock off plans disable_adblock")
+  local ab_log = b .. "/ab.log"
+  T.writef(b .. "/adblock.sh", "#!/bin/sh\necho \"$1:$LOOKOUT_DATA\" >> " .. q(ab_log) .. "\nrm -f \"$LOOKOUT_DATA/adblock.on\"\n")
+  T.sh("chmod +x " .. q(b .. "/adblock.sh"))
+  local job = SETUP.job_new("0123abcf", { actions = { { id = "disable_adblock", text = "Turn off the ad blocker", consent = SETUP.NULL } } }, {})
+  SETUP.run_job(job, { cfg = cfg, base = b, run = b .. "/run", draft = off_draft, report = REPORT })
+  T.eq(job.steps[1].status, "ok", job.steps[1].detail)
+  T.eq(T.readf(b .. "/data/adblock.on"), nil, "adblock.on removed")
+  T.eq(T.readf(ab_log), "off:" .. b .. "/data\n", "adblock.sh off ran")
+
+  -- Bug 1: a job with error='stopped' and no spool outcome is NOT masked as pending
+  local JS = require("lookout.jobs").store({ dir = b .. "/run/setup" })
+  JS:prepare()
+  JS:save({ id = "deadbeef", kind = "setup", done = true, ok = false, steps = { { id = "write_config", text = "Save settings", status = "ok" } }, error = "stopped" })
+  T.sh("mkdir -p " .. q(b .. "/run/websetup"))
+  T.writef(b .. "/run/websetup/job-deadbeef", "spool-id-missing")
+  T.writef(b .. "/data/key", "correct-horse-1\n")
+  T.writef(b .. "/run/doctor.json", json.stringify(REPORT))
+  T.writef(b .. "/run/setup/inventory.json", json.stringify(inv))
+  local c, j = env_api(b, "GET", "apply", { cookie = "lookout_key=correct-horse-1", query = "job=deadbeef" })
+  T.eq(c, 200)
+  T.eq(j.done, true, "stopped job stays done")
+  T.eq(j.error, "stopped", "stopped job keeps error")
 end)

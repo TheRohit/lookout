@@ -272,3 +272,111 @@ T.test("history: a finished minute becomes a bar", function()
   os.execute("rm -rf " .. tmp)
   if not ok then error(err, 0) end
 end)
+
+T.test("history: restarts keep the in-progress 6h bar and flush finished ones", function()
+  local tmp = T.tmpdir()
+  local t0 = 1770000000 - (1770000000 % 21600) + 1800   -- 30 min into a 6 h bar
+  local clock = t0
+  sys.setup({})
+  local orig_now = sys.now; sys.now = function() return clock end
+  local ok, err = pcall(function()
+    local L = { cfg = { run_dir = tmp, data_dir = tmp, base = tmp, oneshot = true } }
+    require("lookout.sync.queue").init(L)
+    local H = require "lookout.analytics.history"
+    L.P = H.load(tmp)
+    require("lookout.analytics.insights").init(L)
+    -- 3 hours of traffic (3 finished w1 bars, 0 finished m1 bars yet)
+    for hr = 0, 2 do
+      clock = t0 + hr * 3600 + 60
+      H.tick(clock, 1e9, 2e8, 5e8, 10)
+    end
+    clock = t0 + 3 * 3600 + 60
+    H.tick(clock, 5e8, 1e8, 2e8, 8)
+    sys.writef(tmp .. "/hist.json", sys.json.stringify(L.P))
+
+    -- restart within the same 6 h bar: m1 must keep all 3.5 GB rx
+    clock = clock + 120
+    L.P = H.load(tmp)
+    local tot = H.totals(clock)
+    T.eq(tot.m1.rx, 3.5e9, "m1 keeps bytes across same-bucket restart")
+    T.eq(tot.m1.tx, 7e8, "m1 keeps tx bytes across same-bucket restart")
+    T.eq(tot.m1.rx, tot.w1.rx, "30-day total matches 7-day total")
+
+    -- restart after the 6 h boundary passed while down: finished bar is flushed, not dropped
+    sys.writef(tmp .. "/hist.json", sys.json.stringify(L.P))
+    clock = t0 + 21600 + 300
+    L.P = H.load(tmp)
+    T.eq(#L.P.m1.d, 1, "finished 6 h bar flushed on startup")
+    T.eq(L.P.hb.m1.r[1], 3.5e9, "flushed 6 h bar keeps exact bytes")
+    T.eq(H.totals(clock).m1.rx, 3.5e9, "30-day total survives cross-boundary restart")
+  end)
+  sys.now = orig_now
+  os.execute("rm -rf " .. tmp)
+  if not ok then error(err, 0) end
+end)
+
+T.test("history: upgrading an undercounted hist.json repairs m1 from w1 exact bytes", function()
+  local tmp = T.tmpdir()
+  local base = 1770000000 - (1770000000 % 21600)
+  local clock = base + 2 * 3600 + 300   -- 2 hours into current 6 h bar
+  sys.setup({})
+  local orig_now = sys.now; sys.now = function() return clock end
+  local ok, err = pcall(function()
+    -- 14 hourly w1 bars (12 in two completed 6h windows + 2 in current 6h window),
+    -- while legacy m1 lost half its bytes across restarts and has no P.acc
+    local wd, wu, ww, wc, wr, wt, whw = {}, {}, {}, {}, {}, {}, {}
+    for i = 1, 14 do
+      wd[i], wu[i], ww[i], wc[i] = 2.2, 0.4, 1.0, 12
+      wr[i], wt[i], whw[i] = 1e9, 2e8, 5e8
+    end
+    local legacy = {
+      h1 = { d = {}, u = {}, w = {}, c = {} },
+      d1 = { d = {}, u = {}, w = {}, c = {} },
+      w1 = { d = wd, u = wu, w = ww, c = wc },
+      m1 = { d = { 1.1, 1.1 }, u = { 0.2, 0.2 }, w = { 0.5, 0.5 }, c = { 12, 12 } },
+      hb = {
+        h1 = { r = {}, t = {}, w = {} },
+        d1 = { r = {}, t = {}, w = {} },
+        w1 = { r = wr, t = wt, w = whw },
+        m1 = { r = { 3e9, 3e9 }, t = { 6e8, 6e8 }, w = { 1.5e9, 1.5e9 } },
+      },
+    }
+    sys.writef(tmp .. "/hist.json", sys.json.stringify(legacy))
+    local L = { cfg = { run_dir = tmp, data_dir = tmp, base = tmp, oneshot = true } }
+    require("lookout.sync.queue").init(L)
+    local H = require "lookout.analytics.history"
+    L.P = H.load(tmp)
+    local tot = H.totals(clock)
+    T.eq(tot.w1.rx, 14e9, "w1 has 14 GB")
+    T.eq(tot.m1.rx, 14e9, "repaired m1 matches w1 exact bytes")
+    T.eq(tot.m1.tx, 2.8e9, "repaired m1 tx matches w1 exact bytes")
+    T.eq(#L.P.hb.m1.r, 2, "repaired m1 writes exact hb entries")
+    T.eq(H.acc.m1.rx, 2e9, "current 6 h bar seeded from trailing 2 w1 hours")
+  end)
+  sys.now = orig_now
+  os.execute("rm -rf " .. tmp)
+  if not ok then error(err, 0) end
+end)
+
+T.test("history: NTP clock jump on empty accumulator does not push a phantom bar", function()
+  local tmp = T.tmpdir()
+  local clock = 1700000000
+  sys.setup({})
+  local orig_now = sys.now; sys.now = function() return clock end
+  local ok, err = pcall(function()
+    local L = { cfg = { run_dir = tmp, data_dir = tmp, base = tmp, oneshot = true } }
+    require("lookout.sync.queue").init(L)
+    local H = require "lookout.analytics.history"
+    L.P = H.load(tmp)
+    require("lookout.analytics.insights").init(L)
+    -- clock jumps forward by 1 year before any traffic ticks
+    clock = 1770000100
+    H.tick(clock, 1e6, 2e5, 0, 5)
+    T.eq(#L.P.m1.d, 0, "no phantom empty 6 h bar")
+    T.eq(#L.P.w1.d, 0, "no phantom empty 1 h bar")
+    T.eq(H.totals(clock).m1.rx, 1e6, "real traffic still counted")
+  end)
+  sys.now = orig_now
+  os.execute("rm -rf " .. tmp)
+  if not ok then error(err, 0) end
+end)

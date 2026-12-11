@@ -217,7 +217,7 @@ function M.handle(req, x)
       return reply("200 OK", { v = 1, ts = now, running = true, duration_ms = SETUP.NULL, total = rep and #(rep.checks or {}) or 26,
                                router = (rep or {}).router or {}, topology = (rep or {}).topology or "unknown", tier = (rep or {}).tier or "standard", checks = {} })
     end
-    local e = SETUP.enrich(rep, inv, st)
+    local e = SETUP.enrich(rep, inv, st, cfg)
     e.running = false
     return reply("200 OK", e)
   end
@@ -254,7 +254,7 @@ function M.handle(req, x)
     if method ~= "POST" then return reply("405 Method Not Allowed", { error = "POST" }) end
     local d, e = draft_of(body)
     if not d then return reply("200 OK", { valid = false, errors = { e }, actions = {}, config_preview = "" }) end
-    return reply("200 OK", SETUP.plan(d, rep, inv, { state = state, settings = st }))
+    return reply("200 OK", SETUP.plan(d, rep, inv, { state = state, settings = st, cfg = cfg }))
   end
 
   if name == "apply" then
@@ -281,7 +281,7 @@ function M.handle(req, x)
       end
       local d, e = draft_of(body.draft)
       if not d then return reply("400 Bad Request", { error = "invalid", errors = { e } }) end
-      local p = SETUP.plan(d, rep, inv, { state = state, settings = st })
+      local p = SETUP.plan(d, rep, inv, { state = state, settings = st, cfg = cfg })
       if not p.valid then return reply("400 Bad Request", { error = "invalid", errors = p.errors }) end
       local id = CODE.hex(8)
       if not id then return reply("500 Internal Server Error", { error = "no random source" }) end
@@ -307,7 +307,7 @@ function M.handle(req, x)
     if not j then return reply("200 OK", { done = false, ok = false, steps = {} }) end
     -- The spool outcome arrives after the job is saved. A recent request without an outcome
     -- may have been taken already, but the failed job on disk can still be from the last run.
-    local stamp = j.done and not j.ok and not res and sys.stat(request)
+    local stamp = j.done and not j.ok and not j.error and not res and sys.stat(request)
     if stamp and now - stamp.mtime < SPOOL.KEEP_S then
       for _, s in ipairs(j.steps or {}) do if s.status == "failed" then s.status, s.detail = "pending", SETUP.NULL end end
       j.done, j.ok, j.error = false, false, nil
