@@ -23,6 +23,7 @@
 --   NULL                             a value setup_api.lua turns into JSON null
 local sys = require "lookout.sys"
 local S = require "lookout.settings"
+local ST = require "lookout.store"
 local M = {}
 
 M.WIZARD_VERSION = 1
@@ -684,6 +685,14 @@ function STEP.download_geo(ctx)
   if why:match("^no checksum") then return "failed", "The map data has no published checksum yet, so it was not downloaded. Try again later from the Map page." end
   return "failed", "The download did not finish: " .. why
 end
+-- a data dir that still exists under a missing removable mount is not a readable source:
+-- its absent allowlist is unknown, not empty (store.lua's USB guard makes the same check)
+local ROOTISH = { ["/"] = true, ["/overlay"] = true, ["/rom"] = true, ["/tmp"] = true }
+local function src_present(dir)
+  if not (dir:match("^/mnt/") or dir:match("^/media/")) then return true end
+  local m = ST.mount_of(dir, sys.readf("/proc/mounts") or "")
+  return m ~= nil and not ROOTISH[m.point] and m.fstype ~= "tmpfs" and m.fstype ~= "ramfs" and not m.ro
+end
 function STEP.download_adblock(ctx)
   local d = ctx.draft.storage.data_dir
   local old = ctx.old_data_dir
@@ -692,7 +701,7 @@ function STEP.download_adblock(ctx)
     local allow = sys.readf(from)
     if allow then
       if not sys.writef(to, allow) then return "failed", "Cannot save the ad blocker allowlist." end
-    elseif sys.stat(old .. "/.") and not sys.lstat(from) and sys.lstat(to) and not sys.remove(to) then
+    elseif sys.stat(old .. "/.") and src_present(old) and not sys.lstat(from) and sys.lstat(to) and not sys.remove(to) then
       return "failed", "Cannot clear the destination ad blocker allowlist."
     end
   end

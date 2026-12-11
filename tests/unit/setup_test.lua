@@ -1006,3 +1006,19 @@ T.test("setup review fixes: adblock.on truth, disable_adblock, cfg.data_dir fall
   T.eq(j.done, true, "stopped job stays done")
   T.eq(j.error, "stopped", "stopped job keeps error")
 end)
+
+T.test("steps: a data dir visible under a missing USB mount keeps the destination allowlist", function()
+  local b = install("complete")
+  local old = "/mnt/lookout-test-unmounted"
+  sys.exec("mkdir -p " .. old)   -- the mountpoint dir exists on the root fs, the stick is absent
+  local data = b .. "/data"
+  T.writef(data .. "/adblock.allow", "allowed.example\n")
+  local job = SETUP.job_new("0123abcd", { actions = {
+    { id = "download_adblock", text = "Download the block list", consent = "download_adblock" },
+  } }, { "download_adblock" })
+  SETUP.run_job(job, { base = b, run = b .. "/run", cfg = { data_dir = old },
+    draft = { storage = { data_dir = data } } })
+  T.ok(SETUP.job_public(job).ok)
+  T.eq(T.readf(data .. "/adblock.allow"), "allowed.example\n")
+  sys.exec("rmdir " .. old)
+end)

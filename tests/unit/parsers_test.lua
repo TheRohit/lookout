@@ -340,6 +340,10 @@ T.test("history: upgrading an undercounted hist.json repairs m1 from w1 exact by
         w1 = { r = wr, t = wt, w = whw },
         m1 = { r = { 3e9, 3e9 }, t = { 6e8, 6e8 }, w = { 1.5e9, 1.5e9 } },
       },
+      -- file evidence that the legacy collector was alive in the hour just closed and in the
+      -- current one: only then can w1's newest bar be anchored to the clock
+      seen = { aa = base + 2 * 3600 + 10 },
+      events = { { base + 2 * 3600 - 60, "aa:bb:cc:dd:ee:ff", "device", "seen" } },
     }
     sys.writef(tmp .. "/hist.json", sys.json.stringify(legacy))
     local L = { cfg = { run_dir = tmp, data_dir = tmp, base = tmp, oneshot = true } }
@@ -375,6 +379,120 @@ T.test("history: NTP clock jump on empty accumulator does not push a phantom bar
     T.eq(#L.P.m1.d, 0, "no phantom empty 6 h bar")
     T.eq(#L.P.w1.d, 0, "no phantom empty 1 h bar")
     T.eq(H.totals(clock).m1.rx, 1e6, "real traffic still counted")
+  end)
+  sys.now = orig_now
+  os.execute("rm -rf " .. tmp)
+  if not ok then error(err, 0) end
+end)
+
+T.test("history: an upgrade without clock evidence keeps saved m1 bars as they are", function()
+  local tmp = T.tmpdir()
+  local base = 1770000000 - (1770000000 % 21600)
+  local clock = base + 2 * 3600 + 300
+  sys.setup({})
+  local orig_now = sys.now; sys.now = function() return clock end
+  local ok, err = pcall(function()
+    -- same undercounted legacy file but nothing in it proves when the old collector was last
+    -- alive: w1's bars cannot be anchored, so no bytes may be moved or dropped
+    local wd, wu, ww, wc, wr, wt, whw = {}, {}, {}, {}, {}, {}, {}
+    for i = 1, 14 do
+      wd[i], wu[i], ww[i], wc[i] = 2.2, 0.4, 1.0, 12
+      wr[i], wt[i], whw[i] = 1e9, 2e8, 5e8
+    end
+    local legacy = {
+      h1 = { d = {}, u = {}, w = {}, c = {} },
+      d1 = { d = {}, u = {}, w = {}, c = {} },
+      w1 = { d = wd, u = wu, w = ww, c = wc },
+      m1 = { d = { 1.1, 1.1 }, u = { 0.2, 0.2 }, w = { 0.5, 0.5 }, c = { 12, 12 } },
+      hb = {
+        h1 = { r = {}, t = {}, w = {} },
+        d1 = { r = {}, t = {}, w = {} },
+        w1 = { r = wr, t = wt, w = whw },
+        m1 = { r = { 3e9, 3e9 }, t = { 6e8, 6e8 }, w = { 1.5e9, 1.5e9 } },
+      },
+    }
+    sys.writef(tmp .. "/hist.json", sys.json.stringify(legacy))
+    local L = { cfg = { run_dir = tmp, data_dir = tmp, base = tmp, oneshot = true } }
+    require("lookout.sync.queue").init(L)
+    local H = require "lookout.analytics.history"
+    L.P = H.load(tmp)
+    T.same(L.P.hb.m1.r, { 3e9, 3e9 }, "m1 bars kept when w1 cannot be anchored")
+    T.eq(#L.P.m1.d, 2, "no monthly bar dropped")
+    T.eq(H.acc.m1.rx, 0, "the open 6 h bar is not seeded from unanchored hours")
+  end)
+  sys.now = orig_now
+  os.execute("rm -rf " .. tmp)
+  if not ok then error(err, 0) end
+end)
+
+T.test("history: a rebuild never drops a saved monthly bar with more bytes", function()
+  local tmp = T.tmpdir()
+  local base = 1770000000 - (1770000000 % 21600)
+  local clock = base + 2 * 3600 + 300
+  sys.setup({})
+  local orig_now = sys.now; sys.now = function() return clock end
+  local ok, err = pcall(function()
+    -- anchored w1 (evidence present), but its newest saved 6 h window holds more than w1's
+    -- bars could rebuild, as after a gap: the saved bar keeps its bytes
+    local wd, wu, ww, wc, wr, wt, whw = {}, {}, {}, {}, {}, {}, {}
+    for i = 1, 14 do
+      wd[i], wu[i], ww[i], wc[i] = 2.2, 0.4, 1.0, 12
+      wr[i], wt[i], whw[i] = 1e9, 2e8, 5e8
+    end
+    local legacy = {
+      h1 = { d = {}, u = {}, w = {}, c = {} },
+      d1 = { d = {}, u = {}, w = {}, c = {} },
+      w1 = { d = wd, u = wu, w = ww, c = wc },
+      m1 = { d = { 1.1, 8.8 }, u = { 0.2, 1.6 }, w = { 0.5, 4.4 }, c = { 12, 12 } },
+      hb = {
+        h1 = { r = {}, t = {}, w = {} },
+        d1 = { r = {}, t = {}, w = {} },
+        w1 = { r = wr, t = wt, w = whw },
+        m1 = { r = { 3e9, 9e9 }, t = { 6e8, 1.8e9 }, w = { 1.5e9, 4.5e9 } },
+      },
+      seen = { aa = base + 2 * 3600 + 10 },
+      events = { { base + 2 * 3600 - 60, "aa:bb:cc:dd:ee:ff", "device", "seen" } },
+    }
+    sys.writef(tmp .. "/hist.json", sys.json.stringify(legacy))
+    local L = { cfg = { run_dir = tmp, data_dir = tmp, base = tmp, oneshot = true } }
+    require("lookout.sync.queue").init(L)
+    local H = require "lookout.analytics.history"
+    L.P = H.load(tmp)
+    -- rebuilt 6 h bars hold 6 x (1e9 + 2e8) = 7.2e9 < the saved 9e9 + 1.8e9
+    T.eq(L.P.hb.m1.r[2], 9e9, "fuller saved bar kept")
+    T.eq(#L.P.m1.d, 2, "no bar dropped under the rebuilt tail")
+    T.eq(H.acc.m1.rx, 2e9, "the open 6 h bar still picks up the trailing w1 hours")
+  end)
+  sys.now = orig_now
+  os.execute("rm -rf " .. tmp)
+  if not ok then error(err, 0) end
+end)
+
+T.test("history: a saved bar that looks future-dated survives a clock-behind boot", function()
+  local tmp = T.tmpdir()
+  local base = 1770000000 - (1770000000 % 3600)
+  local clock = base
+  sys.setup({})
+  local orig_now = sys.now; sys.now = function() return clock end
+  local ok, err = pcall(function()
+    -- saved on a clean stop; this boot's clock is an hour behind the saved 1 h bar
+    sys.writef(tmp .. "/hist.json", sys.json.stringify({
+      acc = { w1 = { start = base + 3600, rx = 4e9, tx = 5e8, w = 1e9, c = 30, cn = 3 } },
+    }))
+    local L = { cfg = { run_dir = tmp, data_dir = tmp, base = tmp, oneshot = true } }
+    require("lookout.sync.queue").init(L)
+    local H = require "lookout.analytics.history"
+    L.P = H.load(tmp)
+    T.eq(H.acc.w1.rx, 0, "live bar starts empty")
+    T.eq(L.P.accf.w1.rx, 4e9, "the saved bar is held, not dropped")
+    clock = base + 60
+    H.tick(clock, 1e6, 0, 0, 5)
+    T.eq(L.P.accf.w1.rx, 4e9, "still held while its window is future")
+    -- the clock catches up into the saved window: the bytes merge instead of restarting at 0
+    clock = base + 3600 + 30
+    H.tick(clock, 1e6, 0, 0, 5)
+    T.eq(H.acc.w1.rx, 4e9 + 1e6, "saved bytes merge once the clock reaches the window")
+    T.eq(L.P.accf.w1, nil, "pending entry cleared")
   end)
   sys.now = orig_now
   os.execute("rm -rf " .. tmp)
