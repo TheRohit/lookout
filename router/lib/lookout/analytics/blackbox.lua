@@ -37,6 +37,39 @@ local function klog(msg)
 end
 local function klog_keep(msg) return (klog(msg)) end
 local BB = { snaps = {}, klog = {}, last = 0, dirty = false }
+local function scrub(bb, mac)
+  local changed = false
+  for _, snap in ipairs(bb.snaps or {}) do
+    local rows = snap[2] or {}
+    for i = #rows, 1, -1 do
+      if rows[i][1] == mac then table.remove(rows, i); changed = true end
+    end
+  end
+  local logs = bb.klog or {}
+  for i = #logs, 1, -1 do
+    if logs[i][2]:lower():find(mac, 1, true) then table.remove(logs, i); changed = true end
+  end
+  return changed
+end
+
+function M.erase(mac)
+  scrub(BB, mac)
+  local files = { DATA .. "/blackbox.json", DATA .. "/blackbox-prev.json" }
+  for _, f in ipairs(sys.ls(CRASHD)) do
+    if f:match("^%d+%-%d+%-blackbox%.json$") then files[#files + 1] = CRASHD .. "/" .. f end
+  end
+  local ok = true
+  for _, f in ipairs(files) do
+    local raw = readf(f)
+    if raw then
+      local bb = json.parse(raw)
+      if type(bb) ~= "table" then ok = false
+      elseif scrub(bb, mac) then ok = writef(f, json.stringify(bb)) and ok end
+    elseif sys.exists(f) then ok = false end
+  end
+  return ok
+end
+
 local function bb_kmsg()
   if BB.kfd == nil then
     local fd = sys.kmsg()

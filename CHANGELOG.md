@@ -9,6 +9,8 @@ Send one device, or a few, through a VPN while the rest of the network keeps the
 connection. The new VPN page adds a WireGuard connection from your provider's file or its QR code,
 says what it changes on the router before anything happens, and shows which devices use it.
 
+- On a device's page, pause its history and cloud sync or erase its saved history. The device
+  still shows up while connected. Erasing does not delete copies already sent.
 - Up to 4 connections and 64 devices. Each connection says whether it is up, when it last
   answered and how much went through it.
 - Choose what a connection's devices do when it stops: no internet until it is back, or the

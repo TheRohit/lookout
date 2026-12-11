@@ -194,6 +194,7 @@ def vpn_conf(v):
 # spool.lua ACTIONS, the dashboard's part ("?": optional)
 ACTIONS = {
     'block': {'mac': mac}, 'unblock': {'mac': mac}, 'rename': {'mac': mac, 'name?': name}, 'capture': {'mac': mac, 'ip?': ip4},
+    'device_privacy': {'mac': mac, 'enabled': boolean}, 'erase_history': {'mac': mac},
     'adblock': {'on': boolean}, 'adblock_update': {}, 'adblock_allow': {'domain': domain, 'allow?': boolean},
     'geo_update': {}, 'update_check': {}, 'update_install': {}, 'adguard_install': {}, 'adguard_remove': {}, 'adguard_login': {}, 'adguard_drop_list': {},
     'wifi_save': {'room': room, 'band?': band, 'sig?': num, 'link?': num, 'rt?': num, 'dev?': mac, 'only?': boolean, 'node?': ap_id},

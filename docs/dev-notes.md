@@ -2927,6 +2927,21 @@ typed habit, an old copy of `start.sh` restored by a rollback, notes in the READ
 against the golden oneshot output, so it cannot rot. Delete it (and drop it from `build.sh` and
 `install.sh`'s chmod line) one release after the Airtel rename has been deployed.
 
+## Per-device privacy
+
+Device privacy uses a MAC-keyed `<data>/privacy.json` map (`true` entries only). The
+signed-in `device_privacy { mac, enabled }` and `erase_history { mac }` operations run in
+the collector on both install types. Privacy mode keeps current identity, connectivity and rates
+in `state.devices[]` (`private: true`), but skips new attributable history and sync rows. It does
+not itself erase saved local history. Whole-network counters are not reduced. DNS and flows can
+only be matched by addresses Lookout can associate with the MAC; this does not change the
+router's DNS server logs or erase copies already delivered to a destination.
+
+`analytics/privacy.lua` clears the MAC's accumulators and saved history in `hist.json`, daily
+files, and both copies of Insights, and `sync/queue.lua` filters its pending rows, preview,
+batches and unsent outboxes. If a sender is active, the action asks the user to retry; a copy
+already sent cannot be recalled. Rename, firewall blocks and VPN settings are independent.
+
 ## Running the tests
 
 ```
