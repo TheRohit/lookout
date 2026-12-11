@@ -2,6 +2,7 @@ local sys = require "lookout.sys"
 local DNS = require "lookout.analytics.dnsstate"
 local US = require "lookout.analytics.using"
 local DV = require "lookout.analytics.devices"
+local BX = require "lookout.analytics.blackbox"
 local H = require "lookout.analytics.history"
 local I = require "lookout.analytics.insights"
 local Days = require "lookout.analytics.days"
@@ -100,9 +101,10 @@ function M.erase(L, mac)
   local hist = sys.writef(L.cfg.data_dir .. "/hist.json", sys.json.stringify(P))
   local days = Days.erase(mac)
   local ins = I.erase(mac, M.day)
+  local blackbox = BX.erase(mac)
   local current = state(L, mac, L.privacy[mac], true, set)
   local saved = not S.state.snapshot_dir or S.snapshot(sys.now(), true)
-  if not (hist and days and ins and current and saved) then return nil, "Could not erase all local history." end
+  if not (hist and days and ins and blackbox and current and saved) then return nil, "Could not erase all local history." end
   return { ok = true }
 end
 

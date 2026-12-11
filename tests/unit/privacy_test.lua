@@ -69,7 +69,22 @@ T.test("erase: clears saved and live device history, preserves other devices and
   Days.save()
   sys.writef(L.cfg.data_dir .. "/days/2000-01-01.json", sys.json.stringify(Days.DAY))
   I.save(now, true, true)
+  local data = L.cfg.data_dir
+  local snap = { now, { { A, 5, -90 }, { B, 5, -85 } } }
+  local log = { { now, "Disassoc " .. A }, { now, "Disassoc " .. B } }
+  local box = sys.json.stringify({ saved = now, snaps = { snap }, klog = log })
+  sys.exec("mkdir -p " .. data .. "/crashes")
+  local files = { "blackbox.json", "blackbox-prev.json", "crashes/20000101-000000-blackbox.json" }
+  for _, f in ipairs(files) do T.ok(sys.writef(data .. "/" .. f, box)) end
+  BX.BB.snaps, BX.BB.klog = { snap }, log
   T.ok(Privacy.erase(L, A))
+  T.eq(#snap[2], 1); T.eq(snap[2][1][1], B); T.eq(#log, 1)
+  for _, f in ipairs(files) do
+    local bb = sys.loadjson(data .. "/" .. f, {})
+    T.eq(bb.saved, now)
+    T.same(bb.snaps[1][2], { { B, 5, -85 } })
+    T.same(bb.klog, log)
+  end
   T.eq(H.minute.dev[A], nil); T.eq(H.minute.dev[B].d, 10)
   T.eq(DNS.dns.byip[IP1], nil); T.eq(DNS.dns.byip[IP2].example, 2)
   T.eq(US.ct.byip[IP1], nil); T.eq(US.ct.byip[IP2][1], 1)
