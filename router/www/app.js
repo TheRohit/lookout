@@ -263,7 +263,7 @@ if (luciCode) {
 
 const SEL_HOLD = 15000; let selAt = 0;   // when the text selection last changed
 let lastStateSig = null, lastStateRendered = false;
-const stateSig = r => r ? `${r.t || 0}|${r.router && r.router.uptime || 0}|${r.devices && r.devices.length || 0}|${r.events && r.events.length || 0}|${r.you || ''}` : '';
+const stateSig = r => r && r.ts ? `${r.ts}|${r.router && r.router.uptime_s || 0}|${r.devices && r.devices.length || 0}|${r.events && r.events.length || 0}|${r.you || ''}` : '';
 const setLive = (bad, txt) => { const l = $('live'); if (l.dataset.s === txt) return; l.dataset.s = txt; l.className = 'pill' + (bad ? ' bad' : ''); l.innerHTML = '<span class="d"></span>' + txt; };
 async function poll(force) {
   if (busy) return; busy = true;
@@ -272,7 +272,7 @@ async function poll(force) {
     const sig = stateSig(raw);
     failCount = 0;
     // skip model rebuild + DOM repaint when the collector snapshot has not changed since last render
-    if (force || !D || !lastStateRendered || sig !== lastStateSig) {
+    if (force || !D || !lastStateRendered || !sig || sig !== lastStateSig) {
       D = window.LOOKOUT_MODEL.load(raw); apNote(D.ap); prep();
       // don't wipe text the user is selecting to copy; a selection left behind (15 s untouched, or the tab
       // just came back) no longer holds the page still, or it would never update again
