@@ -1,0 +1,40 @@
+name: Feature request
+description: Something lookout could do that it does not do yet.
+title: "Feature request: <short summary>"
+labels: ["enhancement"]
+body:
+  - type: textarea
+    id: problem
+    attributes:
+      label: What do you want to do?
+      description: The task you are trying to get done, and what gets in the way today.
+    validations:
+      required: true
+  - type: textarea
+    id: idea
+    attributes:
+      label: How could lookout help?
+      description: What you would like to see, where in the dashboard, and how it should behave.
+    validations:
+      required: true
+  - type: textarea
+    id: today
+    attributes:
+      label: What do you do now instead?
+      description: Workarounds, other tools or manual steps you use today (optional).
+  - type: input
+    id: router
+    attributes:
+      label: Router and firmware
+      description: Helps judge memory, storage and firewall limits.
+      placeholder: JioRouter AX6000, OpenWrt 25.12.6
+  - type: input
+    id: lookout
+    attributes:
+      label: lookout version
+      description: "`lookout version`"
+  - type: textarea
+    id: more
+    attributes:
+      label: Anything else
+      description: Screenshots, sketches or links (the dashboard's eye button hides names and addresses first).
