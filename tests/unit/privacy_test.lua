@@ -1,0 +1,132 @@
+local T = ...
+local sys = require "lookout.sys"
+local S = require "lookout.store"
+local H = require "lookout.analytics.history"
+local Days = require "lookout.analytics.days"
+local I = require "lookout.analytics.insights"
+local E = require "lookout.analytics.events"
+local D = require "lookout.analytics.devices"
+local DNS = require "lookout.analytics.dnsstate"
+local US = require "lookout.analytics.using"
+local BX = require "lookout.analytics.blackbox"
+local Q = require "lookout.sync.queue"
+local R = require "lookout.roaming"
+local Privacy = require "lookout.analytics.privacy"
+local A, B = "02:00:5e:00:00:01", "02:00:5e:00:00:02"
+local IP1, IP2 = "192.168.1.11", "192.168.1.12"
+
+local function start(dir)
+  sys.setup({})
+  local cfg = { base = dir, run_dir = dir .. "/run", data_dir = dir .. "/data", storage_mode = "flash", quirks = {} }
+  sys.exec("mkdir -p " .. cfg.run_dir .. " " .. cfg.data_dir)
+  S.setup(cfg)
+  local L = { cfg = cfg, P = H.load(cfg.data_dir), privacy = sys.loadjson(cfg.data_dir .. Privacy.FILE, {}),
+    ip2mac = { [IP1] = A, [IP2] = B }, mac2ip = { [A] = IP1, [B] = IP2 }, ip2name = {},
+    blocked = {}, names = {}, prev = {}, probes = {},
+    live = { devspark = {}, retry = {}, lastip = {}, sigwarn = {}, heavy = {}, present = {} } }
+  Q.init(L); Days.init(L); I.init(L); E.init(L); D.init(L); BX.init(L)
+  R.init(L.P, { event = E.event, private = L.privacy })
+  return L
+end
+
+T.test("privacy: survives restart and keeps a connected station live without recording it", function()
+  local dir = T.tmpdir()
+  local L = start(dir)
+  T.ok(Privacy.set(L, A, true))
+  L = start(dir)
+  T.eq(L.privacy[A], true)
+  local t = sys.now()
+  L.prev.st = { [A] = { tx_bytes = 0 }, [B] = { tx_bytes = 0 } }
+  local live = D.step(t, 2, { [A] = { tx_bytes = 200000, band = 5 }, [B] = { tx_bytes = 100000, band = 5 } })
+  local listed = {}
+  for _, d in ipairs(live) do listed[d.mac] = d.down end
+  T.eq(listed[A], 800000)
+  E.event(A, "warn", "private")
+  R.move(A, t, "self", "test", {}, t)
+  T.eq(L.P.dev[A], nil); T.eq(L.P.seen[A], nil)
+  T.eq(Days.DAY.dev[A], nil); T.eq(I.q.bsince[A], nil)
+  T.eq(H.minute.dev[A], nil); T.eq(R.moves(A), nil)
+  T.eq(#L.P.events, 1); T.eq(L.P.events[1][2], B)
+  T.eq(Days.DAY.dev[B].b, 100000)
+end)
+
+T.test("erase: clears saved and live device history, preserves other devices and totals", function()
+  local dir = T.tmpdir()
+  local L = start(dir)
+  local now = sys.now()
+  L.P.today.rx, L.P.today.dns = 500, 12
+  local ins = I.day(now)
+  ins.rx = 500
+  for _, mac in ipairs({ A, B }) do
+    local ip = L.mac2ip[mac]
+    L.P.dev[mac], L.P.seen[mac] = { act = { 1 }, sig = {} }, now
+    H.minute.dev[mac], ins.dev[mac] = { d = 10 }, { h = { 1 } }
+    Days.daydev(mac).b = 10
+    DNS.dns.byip[ip], US.ct.byip[ip] = { example = 2 }, { 1 }
+    E.event(mac, "warn", "device")
+    R.move(mac, now, "self", "test", {}, now)
+  end
+  Days.save()
+  sys.writef(L.cfg.data_dir .. "/days/2000-01-01.json", sys.json.stringify(Days.DAY))
+  I.save(now, true, true)
+  T.ok(Privacy.erase(L, A))
+  T.eq(H.minute.dev[A], nil); T.eq(H.minute.dev[B].d, 10)
+  T.eq(DNS.dns.byip[IP1], nil); T.eq(DNS.dns.byip[IP2].example, 2)
+  T.eq(US.ct.byip[IP1], nil); T.eq(US.ct.byip[IP2][1], 1)
+  T.eq(ins.dev[A], nil); T.ok(ins.dev[B])
+  Days.save(); I.save(now, true, true)
+  L = start(dir)
+  T.eq(L.P.dev[A], nil); T.eq(L.P.seen[A], nil); T.eq(R.moves(A), nil)
+  T.ok(L.P.dev[B]); T.ok(L.P.seen[B]); T.eq(#R.moves(B), 1)
+  for _, e in ipairs(L.P.events) do T.eq(e[2], B) end
+  T.eq(L.P.today.rx, 500); T.eq(L.P.today.dns, 12)
+  for _, p in ipairs({ Days.DIR .. "/" .. Days.DAY.day .. ".json", Days.DIR .. "/2000-01-01.json" }) do
+    local d = sys.loadjson(p, {})
+    T.eq(d.dev[A], nil); T.eq(d.dev[B].b, 10); T.eq(d.rx, 500); T.eq(d.dns, 12)
+  end
+  for _, p in ipairs({ L.cfg.run_dir, L.cfg.data_dir }) do
+    local d = sys.loadjson(p .. "/ins.json", {}).days[Days.DAY.day]
+    T.eq(d.dev[A], nil); T.ok(d.dev[B]); T.eq(d.rx, 500)
+  end
+end)
+
+T.test("erase: removes device rows from unsent SQL and webhook files, not network totals", function()
+  local L = start(T.tmpdir())
+  local run = L.cfg.run_dir
+  local json = sys.json
+  local LS = require "lookout.sync.sink_libsql"
+  local W = require "lookout.sync.sink_webhook"
+  local l = LS.new({ id = "test" }, { cfg = L.cfg, run = run, data = L.cfg.data_dir })
+  local b = { kind = "rows", order = { "devices", "router", "dns" }, ms = 1000,
+    tables = { devices = { { n = 5, A, "first", "private", IP1, 1 }, { n = 5, B, "A'),(B", "other", IP2, 2 } },
+      router = { { n = 3, 1, 500, 10 } },
+      dns = { { n = 5, 1, nil, IP1, "first.example" }, { n = 5, 1, B, IP2, "other.example" } } } }
+  local day = { kind = "days", ms = 2000, days = { { day = "2000-01-01", ts = "1",
+    j = json.stringify({ rx = 500, dev = { [A] = { h = { 1 } }, [B] = { h = { 2 } } } }) } } }
+  sys.exec("mkdir -p " .. l.outbox .. " " .. run .. "/q-web")
+  for _, batch in ipairs({ b, day }) do
+    local body, f = l:serialise(batch, "full")
+    T.ok(sys.writef(l.outbox .. "/" .. f, body))
+    T.ok(sys.writef(run .. "/q-web/" .. f, W.body(batch, "full", "router", 1, 1)))
+  end
+  Q.uprow("devices", A, "first", "private", IP1, 1)
+  Q.uprow("devices", B, "second", "other", IP2, 2)
+  T.ok(Privacy.erase(L, A))
+  local batch = sys.loadjson(l.outbox .. "/1000.json", {})
+  T.match(batch.requests[1].stmt.sql, "%) ON CONFLICT%(")
+  T.ok(batch.requests[1].stmt.sql:find(B, 1, true))
+  T.ok(not batch.requests[1].stmt.sql:find(A, 1, true))
+  T.match(batch.requests[2].stmt.sql, "500")
+  T.ok(not batch.requests[3].stmt.sql:find(IP1, 1, true))
+  local hook = sys.loadjson(run .. "/q-web/1000.json", {}).tables
+  T.eq(#hook.devices.rows, 1); T.eq(hook.devices.rows[1][1], B)
+  T.eq(hook.router.rows[1][2], 500)
+  T.eq(#hook.dns.rows, 1); T.eq(hook.dns.rows[1][3], IP2)
+  local sql_day = sys.loadjson(l.outbox .. "/2000d.json", {}).requests[2].stmt.args[3].value
+  local web_day = sys.loadjson(run .. "/q-web/2000d.json", {}).tables.days.rows[1][3]
+  for _, d in ipairs({ json.parse(sql_day), web_day }) do
+    T.eq(d.dev[A], nil); T.eq(d.dev[B].h[1], 2); T.eq(d.rx, 500)
+  end
+  local sample = sys.loadjson(run .. "/sync.json", {}).sample.devices
+  T.eq(#sample, 1); T.eq(sample[1].v[1], B)
+end)

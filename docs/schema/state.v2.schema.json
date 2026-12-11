@@ -1746,6 +1746,9 @@
         "blocked": {
           "type": "boolean"
         },
+        "private": {
+          "type": "boolean"
+        },
         "link": {
           "$ref": "#/$defs/link"
         },

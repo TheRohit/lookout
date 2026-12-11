@@ -39,6 +39,12 @@ end
 local ct = { seen = {}, feed = {}, byip = {}, count = 0, max = 0, using = {}, dbytes = {}, appbytes = {} }
 M.ct = ct
 local prevb, lastscan = nil, nil   -- flow key -> { out, in } at the previous scan
+function M.erase(keys)
+  for _, k in ipairs({ "byip", "using", "dbytes", "appbytes", "dl" }) do
+    if ct[k] then for key in pairs(keys) do ct[k][key] = nil end end
+  end
+  for i = #ct.feed, 1, -1 do if keys[ct.feed[i][2]] then table.remove(ct.feed, i) end end
+end
 local function ctscan(v6map)
   local byip, seen, use, dls = {}, {}, {}, {}
   local nowb, dbytes, appb, total, acct = {}, {}, {}, 0, false
@@ -50,8 +56,9 @@ local function ctscan(v6map)
     local lanip = L.lanip
     local dev = (src:match(LAN4) or (lanip and lanip(src))) and src or v6map[src]
     if dev and not dst:match(LAN4) and not v6map[dst] and not dst:match("^fe80") and not dst:match("^ff0") and dst ~= cfg.lan_ip and not (lanip and lanip(dst)) then
+      local mac = LANS.mac(L, dev)
+      local private = L.privacy and mac and L.privacy[mac]
       local key = proto .. src .. (sport or "") .. dst .. (dport or "")
-      seen[key] = true
       local name = dns.name(dst) or dst
       local app = name ~= dst and A.appof(name) or nil
       -- byte growth since the last scan (flows new since then count from zero)
@@ -71,6 +78,8 @@ local function ctscan(v6map)
           end
         end
       end
+      if private then return end
+      seen[key] = true
       local t = byip[dev]; if not t then t = {}; byip[dev] = t end
       t[#t + 1] = { name, proto, tonumber(dport) or 0, bytes, app }
       -- "using now": open connections per app / site. Byte counters can't be used: the
@@ -86,7 +95,6 @@ local function ctscan(v6map)
       end
       if not ct.seen[key] and next(ct.seen) ~= nil then
         ring(ct.feed, { math.floor(now()), dev, name, proto, tonumber(dport) or 0, bytes }, 80)
-        local mac = LANS.mac(L, dev)
         Q.uprow("flows", math.floor(now()), mac, mac == dev and src or dev, name, proto, tonumber(dport) or 0, bytes)
       end
     end

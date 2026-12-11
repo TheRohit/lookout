@@ -373,6 +373,14 @@ function M.build(L, x)
   if L.caps and L.caps.wired_hosts and L.caps.wired_hosts.ok then
     for _, d in ipairs(other_devices(L, x, perdom, MD)) do devices[#devices + 1] = roam_of(d) end
   end
+  for _, d in ipairs(devices) do
+    if L.privacy and L.privacy[d.mac] then
+      d.private = true
+      d.first_seen, d.act, d.sig_hist, d.spark_down_mbps = nil, nil, nil, nil
+      d.roams, d.roams_today, d.roam_sig = nil, nil, nil
+      d.dns, d.flows, d.using, d.app_bytes = nil, nil, nil, nil
+    end
+  end
   -- A device that left this box's Wi-Fi and is still on the network (it moved to the main
   -- router's Wi-Fi, or to a cable) is listed above as connected: not as offline too.
   local listed = {}
@@ -386,7 +394,7 @@ function M.build(L, x)
   if fwd then for _, d in ipairs(devices) do d.fwd = fwd[d.mac] end end
   local offline = {}
   for _, o in ipairs(x.offline) do
-    if not listed[o.mac] then
+    if not listed[o.mac] and not (L.privacy and L.privacy[o.mac]) then
       -- segment: on a router that reads every network it serves (lans.lua), the network it was
       -- last on (analytics/devices.lua keeps it with the device's history, every tick)
       local e = { mac = o.mac, last_seen = o.last, name = o.name, ip4 = o.ip, blocked = o.blocked, mdns = mdns(o.md) }
