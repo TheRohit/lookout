@@ -226,6 +226,7 @@ for _, target in ipairs({ "package", "generic-tarball", "airtel-aot5222zy" }) do
     end
     T.ok(pages >= 2, "index.html and setup.html: " .. pages)
     T.match(T.readf(www .. "/index.html"), 'src="icons%.js%?v=%x+"', "icons.js too (it ships with lookout)")
+    T.match(T.readf(www .. "/index.html"), 'data%-view="map" data%-src="world%.js%?v=%x+"', "deferred scripts are stamped")
     os.execute("rm -rf " .. q(d))
   end)
 end

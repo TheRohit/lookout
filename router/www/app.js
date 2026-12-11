@@ -1718,6 +1718,8 @@ function fkey(el) {
   return a ? `#${host.id} ${el.tagName.toLowerCase()}${a}` : null;
 }
 const keep = fn => { const k = fkey(document.activeElement); fn(); if (k && (!document.activeElement || document.activeElement === document.body)) document.querySelector(k)?.focus({ preventScroll: true }); };
+const loadViewScripts = window.LOOKOUT_KIT.viewScripts(document);
+let loadingView, viewRetryAt = 0;
 function render() {
   setOn('.rail button[data-view]', b => b.dataset.view === ({ wifi: 'radios', channels: 'radios', sync: 'settings', remote: 'settings' }[S.view] || S.view));
   { const inMore = ['map', 'topo', 'aps', 'vpn', 'flows', 'logs', 'settings', 'sync', 'remote'].includes(S.view), on = inMore && document.querySelector('.rail button.on[data-view] span');
@@ -1736,6 +1738,16 @@ function render() {
     b.dataset.tip = b.getAttribute('aria-label') + (off ? ' (not available here)' : ''); });
   drawBanner();
   if (S.view !== 'settings') peerReset();   // Settings left: Other lookouts takes its order again
+  const view = S.view;
+  if (Date.now() >= viewRetryAt) {
+    const assets = loadViewScripts(view);
+    if (assets && assets !== loadingView) {
+      loadingView = assets;
+      assets.then(() => { if (S.view === view) render(); }, () => {
+        if (S.view === view) { viewRetryAt = Date.now() + 2000; toast('Could not load this page. Retrying…', 'bad'); }
+      });
+    }
+  }
   keep({ dash: drawDash, clients: () => { drawFilters(); drawList(); drawDetail(); }, topo: drawTopo, radios: drawRadios, flows: drawFlows, logs: () => { drawEvents(); drawDays(); }, settings: drawSettings, aps: () => window.LK_APS && window.LK_APS.draw(), vpn: () => window.LK_VPN && window.LK_VPN.draw(), ins: () => window.LK_INS && window.LK_INS.draw(), map: () => window.LK_MAP && window.LK_MAP.draw(), wifi: () => window.LK_WIFI && window.LK_WIFI.draw(), channels: () => window.LK_CHAN && window.LK_CHAN.draw(), sync: () => window.LK_SYNC && window.LK_SYNC.draw(), remote: () => window.LK_REMOTE && window.LK_REMOTE.draw() }[S.view]);
 }
 /* ---------- health banner: state.health[] (regressions since setup, plan 16.8). Dismissed items stay hidden until they clear and come back. ---------- */

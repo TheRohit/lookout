@@ -153,5 +153,30 @@ function redaction() {
   };
 }
 
-(typeof window !== 'undefined' ? window : globalThis).LOOKOUT_KIT = { $, esc, arr, obj, plural, dkey, ago, SI, si, pcols, toast, copyText, ui, saveUI, setTheme, redact, redaction };
+function viewScripts(doc) {
+  const loads = new Map(), loaded = new Set();
+  return function load(view) {
+    if (loads.has(view)) return loads.get(view);
+    const scripts = [...doc.querySelectorAll('script[data-view][data-src]')].filter(el => el.dataset.view === view);
+    if (!scripts.length || scripts.every(el => loaded.has(el))) return null;
+    const attempt = (async () => {
+      for (const el of scripts) {
+        if (loaded.has(el)) continue;
+        await new Promise((resolve, reject) => {
+          const script = doc.createElement('script');
+          script.src = el.dataset.src;
+          script.onload = () => { loaded.add(el); resolve(); };
+          script.onerror = () => { script.remove(); reject(new Error(script.src)); };
+          doc.head.appendChild(script);
+        });
+      }
+    })();
+    loads.set(view, attempt);
+    const done = () => loads.delete(view);
+    attempt.then(done, done);
+    return attempt;
+  };
+}
+
+(typeof window !== 'undefined' ? window : globalThis).LOOKOUT_KIT = { $, esc, arr, obj, plural, dkey, ago, SI, si, pcols, toast, copyText, ui, saveUI, setTheme, redact, redaction, viewScripts };
 })();

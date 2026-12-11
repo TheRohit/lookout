@@ -2969,8 +2969,10 @@ docker run --rm --init -v "$PWD":/w -w /w lookout-test:25.12.6 lua tests/run.lua
 
 ### The browser modules (`router/www/`)
 
-Plain scripts, no build step; `index.html` loads `icons.js kit.js call.js model.js app.js insights.js
-world.js map.js wifi.js sync.js remote.js`, `setup.html` loads `kit.js call.js setup.js`.
+Plain scripts, no build step. `index.html` names view-only scripts with `data-view` and
+`data-src`; the Map, Channels, Sync and VPN scripts load when their view opens, including
+on direct links. The staging script versions those URLs just like eager scripts.
+`setup.html` loads `kit.js call.js setup.js`.
 
 | Script | Interface |
 |---|---|

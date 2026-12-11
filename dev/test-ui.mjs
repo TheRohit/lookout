@@ -27,6 +27,32 @@ function page(files, extra = {}) {
   return ctx;
 }
 
+{
+  const html = read("router/www/index.html");
+  const scripts = [...html.matchAll(/<script type="text\/plain" data-view="([^"]+)" data-src="([^"]+)"/g)]
+    .map(([, view, src]) => ({ dataset: { view, src } }));
+  const tried = [];
+  let fail = true;
+  const doc = {
+    querySelectorAll: () => scripts,
+    createElement: () => ({ remove() {} }),
+    head: { appendChild(s) {
+      tried.push(s.src);
+      if (fail && s.src === "map.js") s.onerror(); else s.onload();
+    } },
+  };
+  const load = page(["kit.js"]).LOOKOUT_KIT.viewScripts(doc);
+  check("no view-only scripts on Home", load("dash"), null);
+  const first = load("map");
+  ok("concurrent map loads share the attempt", first === load("map"));
+  try { await first; ok("a failed script rejects the attempted navigation load", false); }
+  catch { ok("a failed script rejects the attempted navigation load", true); }
+  fail = false;
+  await load("map");
+  check("map dependency is ordered and not repeated on retry", tried, ["world.js", "map.js", "map.js"]);
+  check("returning to map needs no download", load("map"), null);
+}
+
 /* ---------- call.js ---------- */
 // a fake router: a list of [match, reply]; a reply is { status, body } or "drop" (no answer) or a function
 function router(routes) {
