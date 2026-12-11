@@ -225,6 +225,19 @@ T.test("wifi_iwinfo: a configured AP list restricts detection, radios and statio
   end)
 end)
 
+T.test("wifi_iwinfo: an empty auto-discovered AP list leaves the fallback unrestricted", function()
+  local C = require "lookout.caps"
+  local CFG = require "lookout.config"
+  replay(G .. "iwinfo-fallback", function()
+    local wifi = CFG.detect_wifi()
+    T.same(wifi, {})
+    local p, _, names = C.select({ cfg = { wifi = wifi } }, { domains = { "wifi" } })
+    T.eq(names.wifi, "wifi_iwinfo")
+    T.eq(#p.wifi:radios()[1].bss, 2)
+    T.eq(p.wifi:stations()["02:00:5e:30:00:01"].ifname, "phy0-ap0")
+  end)
+end)
+
 local WH = require "lookout.probes.wifi_hostapd"
 
 T.test("wifi_hostapd: iw station dump (mt76), EHT rates, survey", function()
