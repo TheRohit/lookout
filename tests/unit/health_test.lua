@@ -81,6 +81,7 @@ T.test("health: DNS warns only with corroborated traffic and clears when the log
     T.same(health(1119, 140), {}, "before two minutes")
     local h = health(1120, 140)
     T.eq(h[1].id, "dns_silent"); T.eq(h[1].since, 1120)
+    T.eq(h[1].text, "Devices are still looking up sites, but app and site activity stopped updating.")
     T.eq(health(1121, 140)[1].since, 1120, "episode timestamp does not move")
     events = { { kind = "query", qtype = "AAAA", name = "example.test", client = "192.0.2.5" } }
     DNS.read()

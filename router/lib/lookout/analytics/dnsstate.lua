@@ -148,7 +148,7 @@ function M.health(ctx)
   if activity.rises < 2 or t - activity.last_query < SILENT_S then return {} end
   activity.since = activity.since or t
   return { { id = "dns_silent", level = "warn", since = activity.since,
-    text = "DNS lookups are happening, but lookout is not receiving new query logs.", action = "setup:features" } }
+    text = "Devices are still looking up sites, but app and site activity stopped updating.", action = "setup:features" } }
 end
 
 -- on start, read the existing log only to learn which IP belongs to which name; counting it

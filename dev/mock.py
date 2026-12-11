@@ -1160,7 +1160,7 @@ def state():
                     'fix': 'Settings → Health', 'action': None}] if OPT.get('health') else []
     if OPT.get('dns-silent') and logging and not empty and not OPT.get('ap'):
         s['health'].append({'id': 'dns_silent', 'level': 'warn', 'since': int(T0 - 120),
-                            'text': 'DNS lookups are happening, but lookout is not receiving new query logs.', 'action': 'setup:features'})
+                            'text': 'Devices are still looking up sites, but app and site activity stopped updating.', 'action': 'setup:features'})
     if REMOTE[0]: s['health'] += REMOTE[0].health()
     s['features'] = dict(FEATURES)   # the Settings switches as in effect (op=features changes them)
     ap_mode(s)
