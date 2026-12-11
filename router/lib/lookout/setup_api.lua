@@ -23,6 +23,7 @@ local SETUP = require "lookout.setup"
 local CODE = require "lookout.setupcode"
 local EDGE = require "lookout.edge"
 local S = require "lookout.settings"
+local SPOOL = require "lookout.spool"
 local M = {}
 local NULLQ = '"' .. SETUP.NULL .. '"'
 
@@ -295,17 +296,19 @@ function M.handle(req, x)
     end
     local id = valid_job(q("job"))
     if not id then return reply("400 Bad Request", { error = "job" }) end
-    local j = jobfile(id)
-    local sp = sys.readf(WS .. "/job-" .. id)
+    local request = WS .. "/job-" .. id
+    local sp = sys.readf(request)
     if not sp then return reply("404 Not Found", { error = "no such job" }) end
     local res = D.outcome(sp)
+    local j = jobfile(id)
     if res and res.ok == false and (not j or not j.done) then
       return reply("200 OK", { done = true, ok = false, steps = (j or {}).steps or {}, error = res.error })
     end
     if not j then return reply("200 OK", { done = false, ok = false, steps = {} }) end
-    -- a retry or "continue without it" the collector has not taken yet: the job file still shows
-    -- the last run, which is not the answer the page is waiting for
-    if j.done and D.pending(sp) then
+    -- The spool outcome arrives after the job is saved. A recent request without an outcome
+    -- may have been taken already, but the failed job on disk can still be from the last run.
+    local stamp = j.done and not j.ok and not res and sys.stat(request)
+    if stamp and now - stamp.mtime < SPOOL.KEEP_S then
       for _, s in ipairs(j.steps or {}) do if s.status == "failed" then s.status, s.detail = "pending", SETUP.NULL end end
       j.done, j.ok, j.error = false, false, nil
     end

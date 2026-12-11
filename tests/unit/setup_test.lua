@@ -768,6 +768,41 @@ T.test("setupd: a job lives in the job store, so retry and skip work after looko
   T.eq(pub.done, true); T.eq(pub.ok, false); T.eq(pub.error, "stopped")
 end)
 
+T.test("api: Continue without it keeps polling after the collector takes the request", function()
+  local b = install("complete")
+  T.writef(b .. "/data/key", "correct-horse-1\n")
+  local cfg = require("lookout.config").load({ base = b, quick = true })
+  local SD = require "lookout.setupd"
+  local JS = SD.jobs(SD.paths(cfg))
+  local id = "0123abcd"
+  local j = assert(JS:create(id, "setup", { steps = {
+    { id = "download_geo", text = "Download map data", status = "failed" },
+    { id = "restart", text = "Restart", status = "pending" },
+  } }))
+  j.done = true; JS:save(j)
+  T.ok(JS:put_secret(id, { draft = SETUP.clean_draft(draft({ dir = b .. "/data" })) }))
+  T.writef(b .. "/run/doctor.json", json.stringify(REPORT))
+  T.writef(SD.paths(cfg).inventory, json.stringify(inv_fixture({ dir = b .. "/data" })))
+  local ck = "lookout_key=correct-horse-1"
+  local c, r = env_api(b, "POST", "apply", { cookie = ck, body = { job = id, skip = true } })
+  T.eq(c, 200); T.eq(r.done, false)
+  local function poll()
+    local status, result = env_api(b, "GET", "apply", { cookie = ck, query = "job=" .. id })
+    T.eq(status, 200)
+    return result
+  end
+  local H = SD.handlers({ cfg = cfg, base = b, run = cfg.run_dir, report = function() return REPORT end, probes = function() return {} end })
+  T.eq(SPOOL.process(cfg.run_dir, H, { start = function(req)
+    T.eq(req.action, "setup_skip")
+    T.eq(poll().done, false, "the old failed job is not the result of this skip")
+    return false
+  end }), 1)
+  r = poll()
+  T.eq(r.done, true); T.eq(r.ok, true)
+  T.eq(r.steps[1].status, "skipped"); T.eq(r.steps[2].status, "ok")
+  SD.restart_wanted = false
+end)
+
 T.test("health: changes since setup become banner items with the wizard step", function()
   local SD = require "lookout.setupd"
   local base = { router = { release = "24.10.4" }, checks = { { id = "wifi.stations", status = "ok" } } }
