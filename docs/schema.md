@@ -793,8 +793,9 @@ while `caps.flow_bytes.ok`; otherwise per-app figures stay the estimated shares 
 
 - `sync`: `{ on, queued, last_ok, err }` (v1 shape, see deviation 1).
 - `setup`: `{ topology: "router" | "ap" | "unknown", tier: "full" | "standard" | "light" }`.
-- `health`: `[{ id, level: info|warn|error, since, text, fix }]`. Phase 8 raises `storage_missing`
-  and `write_budget`; phase 7 adds the rest and `action`. Access points that share their devices:
+- `health`: `[{ id, level: info|warn|error, since, text, fix }]`. Phase 8 raises `storage_missing`,
+  `storage_perms` (error: the unprivileged dashboard user cannot traverse a parent folder or read
+  the history folder) and `write_budget`; phase 7 adds the rest and `action`. Access points that share their devices:
   `ap_feed` (one item for all of them: `auth`, `unsupported` or `https_only` after it had shared its devices; one never set up is `setup` in `nodes[]` only), `warn`,
   by name. VPN: `vpn_down`, `vpn_missing`, `vpn_rules` (see "VPN").
   `dns_silent` is a warning after two minutes without a fresh query record and two consecutive
