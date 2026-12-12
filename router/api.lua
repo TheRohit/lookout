@@ -133,7 +133,8 @@ end
 local function day(req)
   local d = req.q("date") or ""
   if not d:match("^%d%d%d%d%-%d%d%-%d%d$") then return res("400 Bad Request", { error = "date" }) end
-  local s = readf(DATA .. "/days/" .. d .. ".json")
+  local s, why = sys.read_checked(DATA .. "/days/" .. d .. ".json")
+  if why == "unreadable" then return res("503 Service Unavailable", { error = "storage_read" }) end
   if not s then return res("404 Not Found", { error = "no data for that day" }) end
   return res("200 OK", s)
 end
@@ -164,7 +165,8 @@ end
 -- hears it (one reading; the page takes ten, a second apart, and keeps the median). Only works
 -- on the home LAN, where the router can tell which device is asking.
 local function wifi(req)
-  local W = sys.loadjson(DATA .. "/wifi.json", {}); if type(W.rooms) ~= "table" then W.rooms = {} end
+  local W, why = require("lookout.actions").read_rooms(DATA)
+  if not W then return res("503 Service Unavailable", { error = why }) end
   local r = { rooms = W.rooms }
   local ip = you(req)
   if ip then

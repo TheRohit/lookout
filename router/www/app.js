@@ -691,17 +691,19 @@ function drawWho() {
 function drawWifi() {
   if (offCard('cardW', 'Wi-Fi', wifiAny() ? '' : D.why('wifi'))) return;
   const devs = homeWifi(), far1 = devs.some(d => d.node) ? 'Weak signal' : `Far from the ${BOX()}`, q = D.dns.today, n = devs.length, pct = (a, b) => b ? a / b * 100 : 100, asked = q.forwarded + q.cached;
-  const good = devs.filter(d => d.sig > -70).length, fast = devs.filter(d => (d.tx_bps || 0) >= 1e8).length, ipok = devs.filter(d => d.ip || d.node).length, weak = devs.filter(d => d.sig != null && d.sig <= -70).length;
+  const { fast, total } = PM.fastLinks(devs);
+  const good = devs.filter(d => d.sig > -70).length, ipok = devs.filter(d => d.ip || d.node).length, weak = devs.filter(d => d.sig != null && d.sig <= -70).length;
   const dnsok = D.has('dns') && asked ? pct(asked - q.failed, asked) : 100;
-  const chk = [['Good signal', pct(good, n), `${good} of ${n}`, 'Stronger than −70 dBm'], ['Fast link', pct(fast, n), `${fast} of ${n}`, 'Linked at 100 Mbps or more']].concat(D.ap ? [] : [['Has IP', pct(ipok, n), `${ipok} of ${n}`, 'Got an address from the router'], ['DNS answered', dnsok, !D.has('dns') ? '—' : (dnsok >= 99.95 ? '100' : dnsok.toFixed(1)) + '%', D.has('dns') ? `${q.failed} of ${asked.toLocaleString()} lookups went unanswered` : esc(D.why('dns')).replace(/\.$/, '')]]);
-  const all = Math.round(chk.reduce((s, c) => s + c[1], 0) / chk.length), g = v => v >= 90 ? 'ok' : v >= 50 ? 'slow' : 'drop';   // amber for partial, red only when under half
+  const chk = [['Good signal', pct(good, n), `${good} of ${n}`, 'Stronger than −70 dBm'], ['Fast link', total ? pct(fast, total) : null, `${fast} of ${total}`, 'At least 24 Mbps on 2.4 GHz, 100 Mbps on 5 and 6 GHz']].concat(D.ap ? [] : [['Has IP', pct(ipok, n), `${ipok} of ${n}`, 'Got an address from the router'], ['DNS answered', dnsok, !D.has('dns') ? '—' : (dnsok >= 99.95 ? '100' : dnsok.toFixed(1)) + '%', D.has('dns') ? `${q.failed} of ${asked.toLocaleString()} lookups went unanswered` : esc(D.why('dns')).replace(/\.$/, '')]]);
+  const scored = chk.filter(c => c[1] != null);
+  const all = Math.round(scored.reduce((s, c) => s + c[1], 0) / scored.length), g = v => v >= 90 ? 'ok' : v >= 50 ? 'slow' : 'drop';   // amber for partial, red only when under half
   const none = n === 0;   // nothing on Wi-Fi: no score, no ticks (0 of 0 is not "every device is fine")
   put('wBig', none ? '—<span class="sr"> No Wi-Fi health score</span>' : `${all}%<span class="sr"> Wi-Fi health</span>`);
   put('wSub', none ? '<span>Scored once a device is on Wi-Fi.</span>' : `<span class="itx">${weak ? `${gl('slow')}<span>${weak} ${weak > 1 ? 'devices have' : 'device has'} a weak signal (−70 dBm or weaker)${devs.some(d => d.node) ? '' : `, far from the ${BOX()}`}.</span>` : `${gl('ok')}<span>Every device has a good signal.</span>`}</span>`);   // .itx: wrapped lines start under the text, not under the icon
-  $('wBig').dataset.tip = `Wi-Fi health: the average of the ${chk.length === 2 ? 'two' : 'four'} checks below.`; $('wBig').tabIndex = 0;
+  $('wBig').dataset.tip = 'Wi-Fi health: the average of the available checks below.'; $('wBig').tabIndex = 0;
   $('wChk').classList.toggle('two', chk.length === 2); $('wFar').textContent = far1;
   put('wChk', chk
-    .map(([k, v, t, tip]) => none && k !== 'DNS answered' ? `<div tabindex="0" data-tip="${k}: ${tip}."><div class="k"><span>${k}</span></div><div class="bar"></div><div class="v dim">—</div></div>`
+    .map(([k, v, t, tip]) => v == null || (none && k !== 'DNS answered') ? `<div tabindex="0" data-tip="${k}: ${tip}."><div class="k"><span>${k}</span></div><div class="bar"></div><div class="v dim">—</div></div>`
       : `<div tabindex="0" data-tip="${k}: ${Math.round(v)}%. ${tip}."><div class="k"><span>${k}</span></div><div class="bar"><b style="width:${v}%;background:var(--${g(v)})"></b></div><div class="v">${SI(g(v))}<span class="sr">${SW[g(v)]}: </span>${t}</div></div>`).join(''));
   // signal: one marker per device on a dBm axis; markers that would collide stack upwards
   const tr = $('wSwarm'), TW = tr.clientWidth; if (!TW) return;
@@ -1512,11 +1514,16 @@ async function drawDays() {
   const empty = t => `<div class="full"><div class="nod"><span class="note">${esc(t)}</span></div></div>`;
   if (!dayPick) return show('', '', '', empty('No history yet. The first day shows up after lookout has run for a while.'));
   let j = DAYC[dayPick];
-  if (!j || (dayPick === days[0] && Date.now() - j._at > 6e4)) {
+  if (!j || ((j._err || dayPick === days[0]) && Date.now() - j._at > 6e4)) {
     if (!j) show('', '', '', empty('Loading daily usage…'));
     if (dayBusy) return; dayBusy = true; const want = dayPick;
     try { const r = await call('x', 'day', null, { date: want }); r._at = Date.now(); DAYC[want] = r; }
-    catch (f) { if (f.kind !== 'auth' && !DAYC[want]) DAYC[want] = { _at: Date.now(), _err: f.code === 'no data for that day' ? (want === days[0] ? `Nothing saved for today yet. The ${BOX()} writes it every 30 minutes.` : 'No usage was saved for this day.') : 'Could not load this day. Try again in a moment.' }; }
+    catch (f) {
+      if (f.kind !== 'auth' && (!DAYC[want] || DAYC[want]._err)) {
+        const missing = want === days[0] ? `Nothing saved for today yet. The ${BOX()} writes it every 30 minutes.` : 'No usage was saved for this day.';
+        DAYC[want] = { _at: Date.now(), _err: f.code === 'no data for that day' ? missing : f.code === 'storage_read' ? say(f) : 'Could not load this day. Try again in a moment.' };
+      }
+    }
     dayBusy = false; if (S.view !== 'logs') return; if (want !== dayPick) return drawDays(); j = DAYC[want]; if (!j) return;
   }
   if (j._err) return show('', '', '', empty(j._err));
@@ -1832,7 +1839,7 @@ function render() {
 /* ---------- health banner: state.health[] (regressions since setup, plan 16.8). Dismissed items stay hidden until they clear and come back. ---------- */
 const HB = (() => { try { return JSON.parse(localStorage.getItem('lookout_health') || '{}'); } catch (e) { return {}; } })();
 // Fix opens the setup step that owns the problem (setup.html#step=...); h.action 'setup:<step>' from the router wins over this table
-const HSTEP = { storage_missing: 'storage', storage_full: 'storage', iface_missing: 'interfaces', iface_new: 'interfaces', dns_silent: 'features', offload_hides: 'router', firmware_changed: 'router', low_memory: 'features', clock_unset: 'router' };
+const HSTEP = { storage_missing: 'storage', storage_perms: 'storage', storage_full: 'storage', iface_missing: 'interfaces', iface_new: 'interfaces', dns_silent: 'features', offload_hides: 'router', firmware_changed: 'router', low_memory: 'features', clock_unset: 'router' };
 const hstep = h => typeof h.action === 'string' && /^setup:[a-z]+$/.test(h.action) ? h.action.slice(6) : HSTEP[h.id];
 const hview = h => typeof h.action === 'string' && /^view:[a-z]+$/.test(h.action) && VIEWS.includes(h.action.slice(5)) ? h.action.slice(5) : '';   // 'view:remote': Fix opens that page
 /* Home, once in this browser: other lookouts answer here and none was ever added to the menu (or this line dismissed).

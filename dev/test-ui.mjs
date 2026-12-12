@@ -27,6 +27,34 @@ function page(files, extra = {}) {
   return ctx;
 }
 
+/* ---------- coverage ---------- */
+{
+  let click, input, now = 10000, resolveRead;
+  const chips = { set innerHTML(html) { input = html.includes("wRoomIn") ? { focus() {}, value: "" } : null; } };
+  const ctx = page(["wifi.js"], {
+    Date: { now: () => now }, setInterval() {}, document: { addEventListener(_, fn) { click = fn; } },
+    LK: { D: () => ({}), box: () => "router" },
+    LOOKOUT_KIT: { $: id => id === "wChips" ? chips : id === "wRoomIn" ? input : { classList: { contains: () => true } },
+      arr: x => x || [], obj: x => x || {}, esc: String, si: () => "" },
+    LOOKOUT_CALL: { call: (_, op) => op === "wifi" ? new Promise(resolve => { resolveRead = resolve; }) : { rooms: [{ n: "Office" }] } }
+  });
+  const w = ctx.LK_WIFI, empty = { mac: "phone", rooms: [] };
+  const first = w.load(); resolveRead(empty); await first;
+  const late = w.load();
+  click({ target: { closest: s => ["#v-wifi", "#wAdd"].includes(s) } });
+  input.value = "Off"; now += 3000; resolveRead(empty); await late;
+  check("coverage: pending refresh keeps draft", input.value, "Off");
+  const previous = resolveRead;
+  now += 3000; w.draw();
+  ok("coverage: draw does not start a poll while typing", previous === resolveRead);
+  input.onkeydown({ key: "Escape" });
+  const stale = w.load();
+  click({ target: { closest: s => ["#v-wifi", "#wAdd"].includes(s) } });
+  input.value = "Office"; input.onkeydown({ key: "Enter" }); await Promise.resolve(); await Promise.resolve();
+  resolveRead(empty); await stale;
+  check("coverage: stale read cannot undo save or discard live device", [w.data().rooms, w.data().mac], [[{ n: "Office" }], "phone"]);
+}
+
 /* ---------- call.js ---------- */
 // a fake router: a list of [match, reply]; a reply is { status, body } or "drop" (no answer) or a function
 function router(routes) {
@@ -533,6 +561,21 @@ for (const f of readdirSync(new URL("../router/www/", import.meta.url)).filter(f
       { id: "c", name: "Loft", radios: [{ band: "5", channel: 149, width_mhz: 80 }, { band: "2.4", channel: 1, width_mhz: 20 }] },
       { id: "d", name: "Hall", radios: [{ band: "5", channel: 100, width_mhz: 20 }] }];
     const cl = M.apClash(bx);
+    const mesh = ["a", "b", "c"].map(id => ({ id, name: id, radios: [{ band: "5", channel: 149, mesh: true }] }));
+    check("mesh peers keep their shared channel", M.apClash(mesh).pairs, []);
+    mesh[2].radios[0].mesh = false;
+    const mixed = M.apClash(mesh);
+    check("mesh plus independent AP still warns without splitting the mesh", [mixed.pairs.length,
+      M.apChanFixes(mixed.pairs, mesh, "5").some(s => s.includes("mesh") && !s.includes("Give each"))], [2, true]);
+    const pairMix = [{ id: "m", name: "MeshAP", radios: [{ band: "5", channel: 149, width_mhz: 80, mesh: true }] },
+      { id: "i", name: "Garage", radios: [{ band: "5", channel: 149, width_mhz: 80 }] }];
+    check("single mesh plus independent AP suggests moving only the independent AP",
+      M.apChanFix(M.apClash(pairMix).pairs[0], pairMix),
+      "MeshAP and Garage share channel 149. MeshAP uses 802.11s mesh; move Garage to channel 36.");
+    check("link score: band thresholds, missing band and absent rates", M.fastLinks([
+      { band: "2.4", tx_bps: 24e6 }, { band: "2.4", tx_bps: 11e6 }, { band: "5", tx_bps: 72e6 },
+      { band: "6", tx_bps: 100e6 }, { band: "5", tx_bps: 0 }, { tx_bps: 20e6 }, { band: "2.4" }
+    ]), { fast: 2, total: 4 });
     check("model: channel clashes: the same channel, overlapping 5 GHz spans, 2.4 GHz channels closer than 5 apart", cl.pairs.map(p => [p.band, p.a.id, p.b.id, p.same]),
       [["5", "self", "a", false], ["2.4", "self", "b", false], ["2.4", "a", "b", false], ["5", "b", "c", true]]);
     check("model: each box flagged only on the band that clashes; one alone on its channel never", [cl.flag.c, cl.flag.d], [{ "5": true }, undefined]);

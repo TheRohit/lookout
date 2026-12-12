@@ -123,6 +123,16 @@ const num = v => typeof v === 'number' && isFinite(v) ? v : null;
 const str = v => typeof v === 'string' && v !== '' ? v : null;
 const nums = a => arr(a).filter(v => typeof v === 'number' && isFinite(v));
 const band = b => { const s = b == null ? '' : String(b); return s === '5' || s === '6' || s === '2.4' ? s : null; };
+function fastLinks(devices) {
+  let total = 0, fast = 0;
+  for (const d of devices) {
+    const b = band(d.band);
+    if (!b || !(d.tx_bps > 0)) continue;
+    total++;
+    if (d.tx_bps >= (b === '2.4' ? 24e6 : 100e6)) fast++;
+  }
+  return { fast, total };
+}
 const mac = m => typeof m === 'string' ? m.toLowerCase() : '';
 /* The other lookouts on this network. Each one described itself to the router, which checked
    every field; they are checked again here, because the page puts them in links and text:
@@ -413,6 +423,7 @@ function apClash(boxes) {
     const sa = apSpan(ra.band, ra.channel, ra.width_mhz), sb = apSpan(rb.band, rb.channel, rb.width_mhz);
     if (!sa || !sb || sa[0] > sb[1] || sb[0] > sa[1]) continue;
     const same = Number(ra.channel) === Number(rb.channel);
+    if (same && ra.mesh && rb.mesh) continue;
     if (ra.band === '2.4' && same && !free24) continue;
     if (ra.band === '2.4' && !same && Math.abs(ra.channel - rb.channel) >= 5 && (ra.width_mhz || 20) < 40 && (rb.width_mhz || 20) < 40) continue;
     pairs.push({ band: ra.band, a: live[i], b: live[j], ra, rb, same });
@@ -425,6 +436,17 @@ function apClash(boxes) {
 const BLK5 = [36, 52, 100, 116, 132, 149];
 function apChanFix(p, boxes) {
   const A = p.a.name, B = p.b.name;
+  if (p.ra.mesh && p.rb.mesh) return `${A} and ${B} use overlapping channels. Keep mesh peers on the same channel.`;
+  if (p.ra.mesh || p.rb.mesh) {
+    const [mName, iName, ir] = p.ra.mesh ? [A, B, p.rb] : [B, A, p.ra];
+    if (p.band === '2.4') {
+      const f24 = [1, 6, 11].find(c => !arr(boxes).some(b => arr(b.radios).some(r => r.band === '2.4' && Math.abs(r.channel - c) < 5)));
+      return `${A} and ${B} ${p.same ? `share channel ${p.ra.channel}` : 'use overlapping channels'}. ${mName} uses 802.11s mesh${f24 ? `; move ${iName} to channel ${f24}` : '; use 1, 6 or 11 for independent radios'}.`;
+    }
+    const spans = arr(boxes).flatMap(b => arr(b.radios).filter(r => r.band === p.band).map(r => apSpan(r.band, r.channel, r.width_mhz)).filter(Boolean));
+    const free = p.band === '5' ? BLK5.find(c => { const s = apSpan('5', c, ir.width_mhz); return !spans.some(x => x[0] <= s[1] && s[0] <= x[1]); }) : null;
+    return `${A} and ${B} ${p.same ? `share channel ${p.ra.channel}` : 'use overlapping channels'}. ${mName} uses 802.11s mesh${free ? `; move ${iName} to channel ${free}` : ''}.`;
+  }
   if (p.band === '2.4') return p.same ? `${A} and ${B} both use channel ${p.ra.channel}, so they take turns on the air. Move one of them to ${[1, 6, 11].find(c => !arr(boxes).some(b => arr(b.radios).some(r => r.band === '2.4' && Math.abs(r.channel - c) < 5)))}.`
     : `${A} on ${p.ra.channel} and ${B} on ${p.rb.channel} overlap. Use only 1, 6 and 11 on 2.4 GHz.`;
   const [wide, wr, nar, nr] = (p.ra.width_mhz || 20) >= (p.rb.width_mhz || 20) ? [A, p.ra, B, p.rb] : [B, p.rb, A, p.ra];
@@ -451,6 +473,10 @@ function apChanFixes(pairs, boxes, band) {
     (m[1] || m[2]).split(/\D+/).filter(Boolean).slice(0, 1).forEach(c => boxes.push({ id: '', name: '', radios: [{ band, channel: Number(c), width_mhz: w }] })); return t; };
   return grp.map(g => {
     if (g.ids.size === 2) return took(apChanFix(g.ps[0], boxes), Math.min(g.ps[0].ra.width_mhz || 20, g.ps[0].rb.width_mhz || 20));
+    if (g.ps.some(p => p.ra.mesh || p.rb.mesh)) {
+      const names = and(arr(boxes).filter(b => g.ids.has(b.id)).map(b => b.name));
+      return `${names} share airtime. Keep mesh peers on the same channel. Only move independent radios.`;
+    }
     const on = arr(boxes).filter(b => g.ids.has(b.id)).map(b => [b.name, arr(b.radios).find(r => r.band === band)]).filter(x => x[1]);
     const chs = [...new Set(on.map(x => Number(x[1].channel)))], names = and(on.map(x => x[0]));
     if (band === '2.4') return chs.length === 1 ? `${names} all use channel ${chs[0]}, so they take turns on the air. Spread them over 1, 6 and 11.`
@@ -944,7 +970,7 @@ function load(raw) {
     segments,
     radios: arr(raw.radios).map(obj).map(x => { const bss = arr(x.bss).map(obj);
       return { id: str(x.id), phy: str(x.phy), band: band(x.band), channel: num(x.channel), freq_mhz: num(x.freq_mhz), width_mhz: num(x.width_mhz), txpower_dbm: num(x.txpower_dbm),
-        noise_dbm: num(x.noise_dbm), standard: str(x.standard), wifi_tx_bps: num(x.wifi_tx_bps), bss, ssid: str((bss.find(b => b.ssid && !b.hidden) || bss[0] || {}).ssid),
+        noise_dbm: num(x.noise_dbm), standard: str(x.standard), mesh: x.mesh === true, wifi_tx_bps: num(x.wifi_tx_bps), bss, ssid: str((bss.find(b => b.ssid && !b.hidden) || bss[0] || {}).ssid),
         // (an access point's: its id; one with an id that is not one is left out, not taken for this box's)
         node: x.node == null ? null : AP_ID.test(str(x.node) || '') ? x.node : false, busy_pct: num(x.busy_pct) != null && x.busy_pct >= 0 && x.busy_pct <= 100 ? x.busy_pct : null }; })
       .filter(x => x.band && x.node !== false),
@@ -1077,5 +1103,5 @@ function update(raw, ui) {
     install: { can: !!(obj(d.install).can && newer), why: txt(obj(d.install).why, 20), job: ujob(obj(d.install).job) } };
 }
 
-(typeof window !== 'undefined' ? window : globalThis).LOOKOUT_MODEL = { load, upgrade, WHY, ins, filterDevices, deviceCSVRow, filterFlows, dayTotals, peerHome, peerText, peerKeep, peerAction, peerToast, apCheck, apState, apFeed, apShares, nodeKey, apCanHost, feederLine, feedingLine, apPick, apFix, apNeed, apOrder, apBad, apSpan, apClash, apChanFix, apChanFixes, apLooks, apOui, apHint, yourAps, yourAp, roamRuns, update, vpnParse, vpnSummary, vpnSkipped, vpnName, vpnState, vpnDev, vpnOrder, vpnCuts, vpnFwdNote, VPN_ERR };
+(typeof window !== 'undefined' ? window : globalThis).LOOKOUT_MODEL = { load, upgrade, WHY, ins, fastLinks, filterDevices, deviceCSVRow, filterFlows, dayTotals, peerHome, peerText, peerKeep, peerAction, peerToast, apCheck, apState, apFeed, apShares, nodeKey, apCanHost, feederLine, feedingLine, apPick, apFix, apNeed, apOrder, apBad, apSpan, apClash, apChanFix, apChanFixes, apLooks, apOui, apHint, yourAps, yourAp, roamRuns, update, vpnParse, vpnSummary, vpnSkipped, vpnName, vpnState, vpnDev, vpnOrder, vpnCuts, vpnFwdNote, VPN_ERR };
 })();

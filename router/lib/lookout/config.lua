@@ -397,6 +397,7 @@ local function sections_to_flat(secs)
       f.setup_state = require("lookout.settings").setup_state({ secs = { s } })
     elseif s.type == "server" then
       if o.key_file and o.key_file ~= "" then f.key_file = o.key_file end
+      if o.user and o.user ~= "" then f.server_user = o.user end
       -- the dashboard's port, which this node tells the other lookouts (peers.lua)
       local port = tonumber(o.port or "")
       if port and port >= 1 and port <= 65535 and port == math.floor(port) then f.server_port = port end

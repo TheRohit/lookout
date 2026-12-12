@@ -330,6 +330,46 @@ T.test("store: USB stick removed -> RAM + health item; the same stick back -> mo
   if not ok then error(err, 0) end
 end)
 
+T.test("store: unreadable_dir catches a 0700 USB mount point blocking the web user and clears after chmod a+x", function()
+  local ST = require "lookout.store"
+  local pw = "root:x:0:0:root:/root:/bin/ash\nlookout:x:383:383:lookout:/var/run/lookout:/bin/false\n"
+  local gr = "root:x:0:\nlookout:x:383:\n"
+  local stats = {
+    ["/mnt"] = { type = "dir", uid = 0, gid = 0, modestr = "rwxr-xr-x" },
+    ["/mnt/usb"] = { type = "dir", uid = 1000, gid = 1000, modestr = "rwx------" },
+    ["/mnt/usb/lookout"] = { type = "dir", uid = 0, gid = 383, modestr = "rwxr-x---" },
+  }
+  local stat = function(p) return stats[p] end
+  T.eq(ST.unreadable_dir("/mnt/usb/lookout", "lookout", pw, gr, stat), "/mnt/usb")
+  T.eq(ST.unreadable_dir("/mnt/usb/lookout", "root", pw, gr, stat), nil)
+  stats["/mnt/usb"].modestr = "rwx-----x"
+  T.eq(ST.unreadable_dir("/mnt/usb/lookout", "lookout", pw, gr, stat), nil, "chmod a+x allows traverse")
+  -- supplementary group access counts too
+  stats["/mnt/usb"].modestr = "rwxr-x---"
+  T.eq(ST.unreadable_dir("/mnt/usb/lookout", "lookout", pw, gr .. "usb:x:1000:lookout\n", stat), nil)
+  -- health raises storage_perms and setup data_dir refuses when a parent dir blocks the web user
+  local tmp = T.tmpdir()
+  local parent, data = tmp .. "/usb", tmp .. "/usb/lookout"
+  os.execute("chmod 0755 " .. tmp .. " && mkdir -p " .. data .. " " .. tmp .. "/run && chmod 0700 " .. parent)
+  local real_passwd = T.readf("/etc/passwd") or ""
+  if real_passwd:find("\nnobody:", 1, true) then
+    ST.setup({ data_dir = data, run_dir = tmp .. "/run", storage_mode = "flash", server_user = "nobody" })
+    local h = ST.health()
+    T.eq(h[1] and h[1].id, "storage_perms"); T.eq(h[1] and h[1].level, "error")
+    T.match(h[1] and h[1].fix or "", "chmod a%+x " .. parent:gsub("%-", "%%-"))
+    local SETUP = require "lookout.setup"
+    local j1 = { id = "t1", status = "running", steps = { { id = "data_dir", status = "pending" } } }
+    SETUP.run_job(j1, { draft = { storage = { data_dir = data } }, web_user = "nobody", cfg = {} })
+    T.eq(j1.steps[1].status, "failed"); T.match(j1.steps[1].detail, "chmod a%+x " .. parent:gsub("%-", "%%-"))
+    os.execute("chmod 0711 " .. parent .. " && chmod 0755 " .. data)
+    T.same(ST.health(), {})
+    local j2 = { id = "t2", status = "running", steps = { { id = "data_dir", status = "pending" } } }
+    SETUP.run_job(j2, { draft = { storage = { data_dir = data } }, web_user = "nobody", cfg = {} })
+    T.eq(j2.steps[1].status, "ok")
+  end
+  os.execute("rm -rf " .. tmp)
+end)
+
 T.test("store: ram mode keeps history in the run dir and snapshots to the data dir", function()
   local ST = require "lookout.store"
   local tmp = T.tmpdir()

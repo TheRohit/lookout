@@ -212,6 +212,19 @@ T.test("wifi_iwinfo: local ubus wins over iw without hostapd and reports associa
   end)
 end)
 
+T.test("wifi_iwinfo: a mesh interface outside the AP list still pins the shared phy", function()
+  local IWINFO = require "lookout.probes.wifi_iwinfo"
+  local ubus = sys.ubus
+  sys.ubus = function(_, method, args)
+    if method == "devices" then return { devices = { "ap0", "mesh0", "ap1" } } end
+    return { phy = "phy0", mode = args.device == "mesh0" and "Mesh Point" or "Master" }
+  end
+  local p = IWINFO.new({ cfg = { wifi = { "ap0" } } })
+  local ok, radios = pcall(p.radios, p)
+  sys.ubus = ubus
+  T.ok(ok); T.eq(radios[1].mesh, true); T.eq(#radios[1].bss, 1)
+end)
+
 T.test("wifi_iwinfo: a configured AP list restricts detection, radios and stations", function()
   local IWINFO = require "lookout.probes.wifi_iwinfo"
   replay(G .. "iwinfo-fallback", function()
@@ -243,6 +256,16 @@ T.test("wifi_iwinfo: an empty auto-discovered AP list leaves the fallback unrest
 end)
 
 local WH = require "lookout.probes.wifi_hostapd"
+
+T.test("wifi_hostapd: only active mesh interfaces pin their own radio, never count as an AP", function()
+  local function mesh(disabled) return { ifname = "mesh0", config = { mode = "mesh", disabled = disabled } } end
+  local r = WH.build_radios({
+    radio0 = { up = true, interfaces = { mesh(), { ifname = "wlan0", config = { mode = "ap" } } } },
+    radio1 = { up = true, interfaces = { mesh("1") } },
+    radio2 = { up = false, interfaces = { mesh() } }
+  })
+  T.eq(r[1].mesh, true); T.eq(#r[1].bss, 1); T.eq(r[2].mesh, nil); T.eq(r[3].mesh, nil)
+end)
 
 T.test("wifi_hostapd: iw station dump (mt76), EHT rates, survey", function()
   replay(G .. "jio-pppoe", function()

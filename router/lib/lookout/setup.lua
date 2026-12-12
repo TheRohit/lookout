@@ -642,6 +642,12 @@ function STEP.data_dir(ctx)
   if not sys.rename(t, t .. "2") then sys.remove(t); return "failed", "Cannot rename a file in " .. d .. "." end
   sys.remove(t .. "2")
   if ctx.web_group then sys.exec("chgrp " .. ctx.web_group .. " '" .. d .. "' && chmod 0750 '" .. d .. "'") end
+  local wu = ctx.web_user or ctx.web_group
+  local bad = wu and ST.unreadable_dir(d, wu)
+  if bad then
+    local cmd = bad == d and ("chmod a+rx " .. bad) or ("chmod a+x " .. bad)
+    return "failed", "The dashboard (" .. wu .. " user) cannot read " .. d .. " because " .. bad .. " blocks access. Run " .. cmd .. " on the router, then retry."
+  end
   return "ok", "Created; write test passed."
 end
 function STEP.password(ctx)
