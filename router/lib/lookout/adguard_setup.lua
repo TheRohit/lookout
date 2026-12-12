@@ -375,8 +375,8 @@ function M.install(ctx)
   if not wait_for(answers, M.WAIT_S) then undo(pl, st); return nil, "no_answer" end
   A.reset()
   -- set LAN-safe defaults (no 20 qps /24 ratelimit, optimistic cache, ECS, no redundant DNSSEC)
-  -- and carry over the router's upstream provider; .lan names and PTR still go to dnsmasq on 54
-  if not api(acfg, "POST", "/control/dns_config", DP.adguard_dns_config(prov, M.DNSMASQ_PORT)) then
+  -- and carry over the router's upstream provider; local names and PTR still go to dnsmasq on 54
+  if not api(acfg, "POST", "/control/dns_config", DP.adguard_dns_config(prov, M.DNSMASQ_PORT, dm_before and dm_before.domain)) then
     undo(pl, st); return nil, "api", "dns_config"
   end
   if not wait_for(answers, 8) then undo(pl, st); return nil, "no_answer" end

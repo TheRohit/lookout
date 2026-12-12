@@ -1556,18 +1556,17 @@ const sshTxt = g => !g ? 'Not checked yet' : g.ok === false
 function drawTheme() { const dark = root.dataset.theme === 'dark'; document.querySelectorAll('#thSeg button').forEach(b => b.setAttribute('aria-pressed', (b.dataset.th === 'dark') === dark)); }
 const sitesPend = { on: null, at: 0 };   // the switch shows the new state until the router reports it
 const sitesOn = () => { if (sitesPend.on != null && (D.sites === sitesPend.on || Date.now() - sitesPend.at > 20000)) sitesPend.on = null; return sitesPend.on ?? D.sites; };
-const dnsPend = { val: null, at: 0 };
-const dnsProvider = () => { const cur = D && D.dns && D.dns.upstream && D.dns.upstream.provider; if (dnsPend.val && (cur === dnsPend.val || Date.now() - dnsPend.at > 20000)) dnsPend.val = null; return dnsPend.val || cur || null; };
+const dnsPend = { val: null, at: 0, busy: false };
+const dnsProvider = () => { const cur = D && D.dns && D.dns.upstream && D.dns.upstream.provider; if (dnsPend.val && !dnsPend.busy && (cur === dnsPend.val || Date.now() - dnsPend.at > 20000)) dnsPend.val = null; return dnsPend.val || cur || null; };
 const dnsName = p => p === 'google' ? 'Google' : p === 'cloudflare' ? 'Cloudflare' : p === 'isp' ? `${ispShort()} (automatic)` : 'Custom';
 async function setDnsProvider(provider) {
   if (!['google', 'cloudflare', 'isp'].includes(provider)) return;
-  dnsPend.val = provider; dnsPend.at = Date.now(); drawSettings(); drawHero();
+  dnsPend.val = provider; dnsPend.at = Date.now(); dnsPend.busy = true; drawSettings(); drawHero();
   try {
     await call('x', 'dns_provider', { provider });
-    if (D && D.dns && D.dns.upstream) D.dns.upstream.provider = provider;
     toast(`DNS provider set to ${dnsName(provider)}`);
   } catch (f) { dnsPend.val = null; failed(f, "Couldn't change the DNS provider."); }
-  drawSettings(); drawHero();
+  dnsPend.busy = false; drawSettings(); drawHero();
 }
 async function setSites(on) {
   sitesPend.on = on; sitesPend.at = Date.now(); drawSettings();
@@ -1754,7 +1753,7 @@ function drawSettings() {
     : ['ok', `On for the LAN, port ${g.port || 22}${g.listening ? ', answering' : ''}`, `Checked ${ago(g.checked)}.`];
   const up = !D.ap && !D.bridge ? D.dns.upstream : null, dp = dnsProvider();
   const dnsRow = !up ? '' : up.editable
-    ? sRow('DNS provider', `<select class="ssel" id="dnsProv" aria-label="DNS provider"${dnsPend.val ? ' disabled' : ''}>`
+    ? sRow('DNS provider', `<select class="ssel" id="dnsProv" aria-label="DNS provider"${dnsPend.busy ? ' disabled' : ''}>`
       + (dp === 'custom' ? '<option value="custom" selected disabled>Custom</option>' : '')
       + `<option value="google"${dp === 'google' ? ' selected' : ''}>Google (8.8.8.8)</option>`
       + `<option value="cloudflare"${dp === 'cloudflare' ? ' selected' : ''}>Cloudflare (1.1.1.1)</option>`

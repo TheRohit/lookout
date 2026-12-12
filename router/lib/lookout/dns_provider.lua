@@ -82,13 +82,14 @@ function M.classify(servers, noresolv)
   return "custom"
 end
 
-function M.adguard_dns_config(provider, port)
+function M.adguard_dns_config(provider, port, domain)
   port = port or M.DNSMASQ_PORT
+  domain = (type(domain) == "string" and domain:match("^[%w%.%-]+$")) and domain or "lan"
   local lp = "127.0.0.1:" .. tostring(port)
   local p = M.PRESETS[provider]
   local up, fb
   if p and #p.servers > 0 then
-    up = { "[/lan/]" .. lp }
+    up = { "[/" .. domain .. "/]" .. lp }
     for _, s in ipairs(p.servers) do up[#up + 1] = s end
     fb = {}
     for _, s in ipairs(p.fallback) do fb[#fb + 1] = s end
@@ -141,16 +142,19 @@ end
 
 local function dnsmasq_inst()
   local show = sys.run("uci -q show dhcp 2>/dev/null") or ""
-  if show == "" then return {} end
-  return DM.instances(U.uci(show))
+  if show == "" then return {}, nil end
+  local secs = U.uci(show)
+  local dom
+  for _, s in ipairs(secs) do if s.type == "dnsmasq" and type(s.o.domain) == "string" then dom = s.o.domain; break end end
+  return DM.instances(secs), dom
 end
 
 function M.read_dnsmasq()
-  local inst = dnsmasq_inst()
+  local inst, dom = dnsmasq_inst()
   local i = inst[1]
   if not i then return nil end
   local prov = M.classify(i.servers, i.noresolv) or "isp"
-  return { provider = prov, editable = (#inst == 1 and i.port == 53), inst = i, count = #inst }
+  return { provider = prov, editable = (#inst == 1 and i.port == 53), inst = i, count = #inst, domain = dom }
 end
 
 function M.read_adguard(cfg)
@@ -205,7 +209,7 @@ function M.apply(ctx, provider)
       end
     end
     local port = (dm and dm.inst and dm.inst.port ~= 53 and dm.inst.port) or M.DNSMASQ_PORT
-    local ok, why = A.send(cfg, "POST", "/control/dns_config", M.adguard_dns_config(provider, port), 10)
+    local ok, why = A.send(cfg, "POST", "/control/dns_config", M.adguard_dns_config(provider, port, dm and dm.domain), 10)
     if not ok then return nil, "dns_" .. tostring(why) end
     return { ok = true, provider = provider }
   end
