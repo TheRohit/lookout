@@ -523,7 +523,8 @@ class Setup:
         done = all(s['status'] not in ('pending', 'running') for s in j['steps'])
         if done and not any(s['status'] == 'failed' for s in j['steps']) and self.state != 'complete':
             self.state = 'complete'; j['done_t'] = time.time()
-        return 200, {'done': done, 'ok': done and not any(s['status'] == 'failed' for s in j['steps']), 'steps': [{k: v for k, v in s.items() if k != 'retried'} for s in j['steps']]}
+        steps = [dict({k: v for k, v in s.items() if k != 'retried'}, required=s['id'] in ('write_config', 'data_dir', 'password')) for s in j['steps']]
+        return 200, {'done': done, 'ok': done and not any(s['status'] == 'failed' for s in j['steps']), 'steps': steps}
 
     def firstdata(self):
         s = self.sc; j = self.job or {}; t = time.time() - j.get('done_t', time.time() - 999)

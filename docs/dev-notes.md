@@ -125,7 +125,7 @@ module sees the current one; tables that are only changed are captured once.
 | `apps.lua` (no init) | `APPMAP`, `appof(domain)`, `background(domain)`, `SYSTEM` | APPMAP, appof, background, `dns.sys` |
 | `dnsstate.lua` | `dns` (with `dns.put`, `dns.name`), `read()` (consumes `dns:poll()` events), `seed()` (`dns:seed()`), `decay()`; per-device domains only when `L.perdom` | DNS log section |
 | `days.lua` | `DAY`, `DIR`, `daydev(mac)`, `save()`, `roll()`, `prune()`, `list()`, `newday(d)` | days section |
-| `history.lua` | `load(data_dir)` -> P, `tick(t, drx, dtx, dwl, conns)`, `totals(t)`, `bucket_push`, `minute`, `SPECS`, `acc` | P, SPECS/acc, m1 rebuild, bucket_push, hist_totals |
+| `history.lua` | `load(data_dir)` -> P, `tick(t, drx, dtx, dwl, conns)`, `totals(t)`, `bucket_push`, `minute`, `SPECS`, `acc` | P, SPECS/acc, accf (future-dated saved bars held until the clock reaches them), guarded m1 rebuild, bucket_push, hist_totals |
 | `events.lua` | `event(mac, kind, text)` | event |
 | `using.lua` | `ct`, `scan(v6map)`, `now_for(ip, t)` -> ua, cu | ctscan, "using now" part of devices_step |
 | `insights.lua` | `INS`, `q`, `day dev z24 fmin up ping boot pick screen cloud save tick pingevery` | insx core |
@@ -2254,8 +2254,8 @@ dashboard while a step fails), `data_dir` (write and rename test, chgrp on packa
 via `writef_private`, chgrp 640 on packages; without a new password the current key is kept, and moves
 with a changed data folder; setup code deleted), `install:<pkg>` (`apk update; apk add <pkg>` / `opkg update; opkg
 install <pkg>`, checked by the file the package provides; stopped after `INSTALL_S`, 600 s),
-`download_geo` (`cli.lua geo update`, stopped after `DOWNLOAD_S`, 300 s), `download_adblock`, `dns_restart` (the `uci` commands of
-`dnsmasq_uci:setup(true)`, pattern-checked, then the restart; or scheduled for 04:00), `restart`.
+`download_geo` (`cli.lua geo update`, stopped after `DOWNLOAD_S`, 300 s), `download_adblock` (carries the allowlist over; a source dir that still exists under a missing removable mount is treated as unreachable, so it cannot clear the destination's), `disable_adblock` (removes `adblock.on` and runs `adblock.sh off` when turning ad blocking off on a re-run), `dns_restart` (the `uci` commands of
+`dnsmasq_uci:setup(true)`, pattern-checked, then the restart; or scheduled for 04:00), `restart`. When re-running setup after completion, `proposal()` reads the live `<data_dir>/adblock.on` switch and falls back to `cfg.data_dir` when `main.data_dir` is unset so existing history is never moved unexpectedly, and `setup.html` offers direct links back to the dashboard (`#backDash` and step 1's `Back to dashboard`) without re-running setup. `setup_api.lua` never masks a finished job whose `error` is already set (such as `"stopped"` after a restart).
 
 The wizard's switches are only `dns`, `per_device_domains` and `adblock` (`setup.FEATURES`, the
 only keys of `caps`). Insights, device blocking, device discovery and crash records are always on
