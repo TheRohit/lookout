@@ -61,8 +61,15 @@ New internet connections as they open: device, destination, protocol, port and d
 
 ![Live connections](screens/live.png)
 
+### VPN
+Send one device, or a few, through a VPN while the rest of the network keeps the normal connection. Add a WireGuard connection from your provider's file or its QR code (the router can make the key itself, so it never leaves the router), use a tunnel already on the router, or a Tailscale exit node set up through Remote access. Up to 4 connections and 64 devices; each says whether it is up, when it last answered and how much went through it. Choose what its devices do when it stops (no internet, or the normal connection) and where their DNS lookups go. Before anything changes, the page says what will: an install, a short network restart, the firewall change. Needs OpenWrt 24.10 or newer (nftables); WireGuard is installed from the firmware's package feed when you add a connection. On an access point the page says why it is not available.
+
+![VPN](screens/vpn.png)
+
 ### Performance
 How busy the processor is and where the memory goes, split by service: Wi-Fi, the ad blocker, lookout, DHCP and DNS, the router's own system, any other service, and the kernel's work moving packets. Numbers now, charts of the last hour or 24 hours, each service's programs, the three busiest moments and the service behind each, and a warning when memory runs low.
+
+![Performance](screens/performance.png)
 
 ### Logs
 Per-device daily usage for the last 30 days (data, apps, top sites), plus the event feed: joins, leaves, weak signal and heavy downloads.
@@ -87,6 +94,7 @@ Router details and resources, what lookout records and its own footprint, cloud 
 | Blocking a device | nftables (fw4) or iptables | the button is hidden |
 | Crash causes | pstore/ramoops in the kernel | restarts listed without a cause |
 | Packet capture | `tcpdump-mini` | the button is hidden |
+| VPN for single devices | OpenWrt 24.10 or newer (nftables); `wireguard-tools` is installed when you add a connection | the page says why it is not available |
 
 `lookout doctor` prints each check with what it found and the command that fixes it.
 

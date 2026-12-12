@@ -74,9 +74,11 @@ Trace the path from the internet through your router, radios, and switch ports t
 
 ### Performance
 
-See how busy the router's processor is and where its memory goes, per service (network traffic, Wi-Fi, the ad blocker, lookout and the rest), over the last hour by minute or the last 24 hours by 5 minutes. The big number is the processor right now; the note under it gives the **busiest minute** (or busiest 5 minutes) of the range, so a moment now can read higher than it.
+See how busy the processor is and where the memory goes, split by service: Wi-Fi, the ad blocker, Lookout, DHCP and DNS, the router's own system, any other service, and the kernel's work moving packets. The page shows the numbers now, charts of the last hour or 24 hours, each service's programs, the three busiest moments with the service behind each, and a warning when memory runs low. Open it from **Performance** on the Router health card, or under **More** on a phone.
 
-A stretch with no readings, while lookout was stopped or restarting, is shaded on both charts and labelled **No readings** where it is wide enough; point at it to see when it started and ended. lookout saves this history every minute and when it stops, so a restart leaves a gap of about a minute. A reboot of the router starts the history over.
+The big number is the processor right now; the note under it gives the **busiest minute** of the last hour (or the busiest 5 minutes of the day), so a busy moment now can read higher than it. A stretch with no readings, while Lookout was stopped or restarting, is shaded on both charts and labelled **No readings** where it is wide enough; point at it to see when it started and ended. Lookout saves this history every minute and when it stops, so a restart leaves a gap of about a minute. A reboot of the router starts the history over.
+
+![Performance page with processor and memory by service](/screens/performance.png)
 
 ### Settings
 
