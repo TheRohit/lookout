@@ -19,7 +19,10 @@ View router status, throughput history (`1H`, `1D`, `1W`, `1M`), top devices and
 
 Use **Find a device** to search names, addresses, or apps, including recently seen devices that are now offline. Common tasks link straight to Wi-Fi coverage, data usage, and the allowed-domain list for fixing a blocked website.
 
+**Fast link** counts devices linked at 24 Mbps or more on 2.4 GHz, or 100 Mbps or more on 5 and 6 GHz. These are Wi-Fi link rates, not internet speed tests. Devices with no reported band or speed are left out of this check. If none report both, the check shows a dash and does not affect Wi-Fi health.
+
 A DNS health warning appears when the resolver keeps answering lookups but no new lookups reach the query log, so app and site activity stops updating. It does not warn on quiet networks or when resolver counters are unavailable.
+
 ![Dashboard overview](/screens/dashboard.png)
 
 ### Devices
@@ -56,6 +59,8 @@ See a globe with arcs from home to every country your traffic reaches. Compare d
 
 Walk from room to room with your phone to measure Wi-Fi signal strength. Lookout records the median of 10 readings per band, checks each room against a good-signal threshold, and recommends when to prefer 2.4 GHz over 5 GHz.
 
+Choose **Add room**, enter a name, then press Enter or tap outside the field to save it. Live updates pause while you type. If Lookout cannot read or save rooms, check that the history drive is mounted and has free space.
+
 ![Wi-Fi coverage measured by room](/screens/coverage.png)
 
 ### Wi-Fi radios
@@ -76,10 +81,6 @@ Trace the path from the internet through your router, radios, and switch ports t
 
 ## Activity and settings
 
-### Performance
-
-Open **Performance** from the sidebar, the phone's **Sections** menu, or the **Router health** card on Home to see which services use your router's processor and memory.
-
 ### Live connections and logs
 
 - **Live connections**: Watch new outbound connections as they open, showing device, destination, protocol, port, and byte volume. Search by device, address, destination, protocol, or port, and narrow the results with the **Protocol** filter.
@@ -88,6 +89,18 @@ Open **Performance** from the sidebar, the phone's **Sections** menu, or the **R
 ![Live connections feed](/screens/live.png)
 
 ![Daily usage and event logs](/screens/logs.png)
+
+If **Daily usage** or room coverage reports a read error even though files exist, check that the dashboard user (`lookout`) can traverse every parent folder of the history directory and read the saved files. On a USB drive formatted on another machine, the mount point (for example `/mnt/usb`) may be `0700`: running `chmod a+x /mnt/usb` lets the dashboard reach `/mnt/usb/lookout` without exposing other files on the drive. Lookout also checks this during setup and shows a storage health warning on the dashboard.
+
+### Performance
+
+Open **Performance** from the sidebar, the phone's **Sections** menu, or the **Router health** card on Home to see which services use your router's processor and memory.
+
+See how busy the processor is and where the memory goes, split by service: Wi-Fi, the ad blocker, Lookout, DHCP and DNS, the router's own system, any other service, and the kernel's work moving packets. The page shows the numbers now, charts of the last hour or 24 hours, each service's programs, the three busiest moments with the service behind each, and a warning when memory runs low.
+
+The big number is the processor right now; the note under it gives the **busiest minute** of the last hour (or the busiest 5 minutes of the day), so a busy moment now can read higher than it. A stretch with no readings, while Lookout was stopped or restarting, is shaded on both charts and labelled **No readings** where it is wide enough; point at it to see when it started and ended. Lookout saves this history every minute and when it stops, so a restart leaves a gap of about a minute. A reboot of the router starts the history over.
+
+![Performance page with processor and memory by service](/screens/performance.png)
 
 ### Settings
 

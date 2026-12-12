@@ -4,7 +4,9 @@ A two-core router with 477 MB, as the Home mock. The ad blocker updates its list
 and at 2:00 am; lookout writes its summary every 15 minutes; Wi-Fi scanned for a quieter channel at 8:15 am.
   perf(opt) -> dict   opt: the mock's OPT (empty: a fresh install, the numbers of now and no history yet;
                       no-adguard / no-adblock: no ad blocker service; perf: 'tight' memory nearly full,
-                      'pending' the first answer before the router has a reading)
+                      'pending' the first answer before the router has a reading, 'gap' lookout stopped
+                      from 2 am until an hour ago, so both histories still hold readings from before the stop,
+                      'restart' lookout restarted twice in the last hour: 4 and 3 minutes with no readings)
 """
 import random, time, math
 
@@ -23,9 +25,14 @@ GROUPS = {
 BASE = {'net': 1.5, 'wifi': 1.1, 'ads': .7, 'lookout': .8, 'dns': .3, 'sys': .5, 'svc:nlbwmon': .15}
 
 
-def _hist(sec, n, now, rng, ads, tight):
+def _hist(sec, n, now, rng, ads, tight, gap=False, restart=False):
     end = int(now // sec) * sec - sec
     t = [end - (n - 1 - i) * sec for i in range(n)]
+    if restart and sec == 60:   # minutes 32-35 and 7-9 before now are missing (the ring holds fewer readings)
+        t = [x for x in t if not (32 <= (end - x) // 60 <= 35 or 7 <= (end - x) // 60 <= 9)]
+    if gap:   # the readings from before the stop stay in the ring, ahead of the 45 minutes since
+        back = 45 * 60 // sec
+        t = [x - 10 * 3600 if i < n - back else x for i, x in enumerate(t)]
     g = {k: [] for k in BASE if ads or k != 'ads'}
     cpu, mem = [], []
     for ts in t:
@@ -76,5 +83,6 @@ def perf(opt):
     if opt.get('empty'):
         doc['hist'] = {'h': {'sec': 60, 't': [], 'cpu': [], 'mem': [], 'g': {}}, 'd': {'sec': 300, 't': [], 'cpu': [], 'mem': [], 'g': {}}}
     else:
-        doc['hist'] = {'h': _hist(60, 60, now, rng, ads, tight), 'd': _hist(300, 288, now, rng, ads, tight)}
+        gap, restart = opt.get('perf') == 'gap', opt.get('perf') == 'restart'
+        doc['hist'] = {'h': _hist(60, 60, now, rng, ads, tight, gap, restart), 'd': _hist(300, 288, now, rng, ads, tight, gap)}
     return doc

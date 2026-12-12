@@ -312,7 +312,7 @@ AB.init(L)
 RT.init(L)
 -- the Performance page (perf.lua): /proc and ubus reads the fixtures do not hold. Reached through L in step()
 -- (step is at Lua 5.1's limit of 60 upvalues)
-if not sys.replay and not ONESHOT then PF.init(L); L.perf_tick = PF.tick end
+if not sys.replay and not ONESHOT then PF.init(L); L.perf_tick, L.perf_save = PF.tick, PF.save end
 SW.init(L)
 PE.init(L)
 NODES.init(L)   -- the access points the owner named (Settings › Access points): up or down, latency
@@ -950,6 +950,7 @@ while true do
   -- queued rows, then exit
   if readf(RUN .. "/stop") or (cfg.ticks and loops >= cfg.ticks) or SETUPD.restart_wanted then
     sys.remove(RUN .. "/stop"); writef(DATA .. "/hist.json", json.stringify(P)); Days.save(); I.save(now(), false, true)
+    if L.perf_save then pcall(L.perf_save) end   -- the Performance page's last minutes
     if not ONESHOT then local m = {}; for k, v in pairs(dns.old) do m[k] = v end; for k, v in pairs(dns.ip2dom) do m[k] = v end; writef(RUN .. "/ipdom.json", json.stringify(m)) end
     if not ONESHOT and I.q.floor then pcall(GP.prsave, DATA .. "/geoprobe.txt") end
     Q.stop()   -- rows still pending: one last batch for every sink, senders started
@@ -960,5 +961,5 @@ while true do
     break
   end
   if viewing() then sleep(TICK)
-  else for _ = 1, IDLE do sleep(1); pcall(PE.pump, now()); if viewing() then break end end end  -- wake within 1 s when someone opens it; another lookout's question is answered within that second too
+  else for _ = 1, IDLE do sleep(1); pcall(PE.pump, now()); if viewing() or sys.stat(RUN .. "/stop") then break end end end  -- wake within 1 s when someone opens it or a stop is asked (stop waits 8 s, a cycle is 10); another lookout's question is answered within that second too
 end

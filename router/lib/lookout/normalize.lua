@@ -362,7 +362,7 @@ function M.build(L, x)
       bss[#bss + 1] = { ifname = s.ifname, ssid = s.ssid, bssid = s.bssid, segment = s.segment, hidden = s.hidden, stations = nsta[s.ifname] or 0 }
     end
     radios[#radios + 1] = { id = r.id, phy = r.phy, band = r.band, channel = r.channel, freq_mhz = r.freq_mhz, width_mhz = r.width_mhz,
-                            txpower_dbm = r.txpower_dbm, noise_dbm = r.noise_dbm, standard = r.standard, bss = bss }
+                            txpower_dbm = r.txpower_dbm, noise_dbm = r.noise_dbm, standard = r.standard, mesh = r.mesh, bss = bss }
   end
   -- the connected access points' radios (apfeed.lua), after this router's: node says whose
   if x.nodes then for _, r in ipairs(require("lookout.apfeed").radios(x.stations)) do radios[#radios + 1] = r end end

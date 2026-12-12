@@ -1487,6 +1487,10 @@
     "radio": {
       "type": "object",
       "properties": {
+        "mesh": {
+          "type": "boolean",
+          "description": "An active 802.11s interface shares this radio."
+        },
         "id": {
           "type": "string"
         },

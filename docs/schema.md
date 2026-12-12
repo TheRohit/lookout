@@ -679,10 +679,13 @@ every network it serves); absent on the vendor firmware and on an access point.
 `radios[]`: `{ id, band, channel, freq_mhz, width_mhz, txpower_dbm, bss[] }` (plus `phy`,
 `noise_dbm`, `standard` when a probe knows them). `id` is the AP interface with `iw`, the
 OpenWrt radio name (`radio0`) with `wifi_hostapd`.
+Optional `mesh: true` means the probe detected an active 802.11s interface on the radio.
+Absence is not proof that the radio has no mesh interface. Mesh interfaces are not client BSSs.
 `bss[]`: `{ ifname, ssid, bssid, segment, stations }`; `stations` is how many devices are on it.
 After this box's own radios, those of the access points that share their devices: `node` (the
 `nodes[].id` it belongs to; absent: this box), `id` `"<node>:<phy>"`, `busy_pct` (how busy the
 channel is, 0-100, when the access point reports it), `bss[]` without `segment`.
+The collector resolves a station's interface or logical radio name to this same `id` for `link.radio`.
 
 ### `devices[]` and `offline[]`
 
@@ -790,8 +793,9 @@ while `caps.flow_bytes.ok`; otherwise per-app figures stay the estimated shares 
 
 - `sync`: `{ on, queued, last_ok, err }` (v1 shape, see deviation 1).
 - `setup`: `{ topology: "router" | "ap" | "unknown", tier: "full" | "standard" | "light" }`.
-- `health`: `[{ id, level: info|warn|error, since, text, fix }]`. Phase 8 raises `storage_missing`
-  and `write_budget`; phase 7 adds the rest and `action`. Access points that share their devices:
+- `health`: `[{ id, level: info|warn|error, since, text, fix }]`. Phase 8 raises `storage_missing`,
+  `storage_perms` (error: the unprivileged dashboard user cannot traverse a parent folder or read
+  the history folder) and `write_budget`; phase 7 adds the rest and `action`. Access points that share their devices:
   `ap_feed` (one item for all of them: `auth`, `unsupported` or `https_only` after it had shared its devices; one never set up is `setup` in `nodes[]` only), `warn`,
   by name. VPN: `vpn_down`, `vpn_missing`, `vpn_rules` (see "VPN").
   `dns_silent` is a warning after two minutes without a fresh query record and two consecutive
@@ -1015,8 +1019,8 @@ ring = { sec: 60|300, t: [bucket start], cpu: [tenths of %], mem: [kB used], g: 
 - `top` names a process by `comm`, or a script by its file name (the interpreter's first
   argument, only when it is a plain path); never by its arguments.
 - `hist.h` is 60 x 1 min, `hist.d` 288 x 5 min. A jump in `t` is a gap (lookout was stopped). The
-  history is saved to `<run>/perf-hist.json` (RAM) every 5 min: a restart of lookout keeps it, a
-  reboot does not. A group that used nothing in the whole ring leaves `g`.
+  history is saved to `<run>/perf-hist.json` (RAM) every minute and on a clean stop: a restart of
+  lookout keeps it, losing only the minute it stopped in; a reboot does not. A group that used nothing in the whole ring leaves `g`.
 - An empty `g` arrives as `[]` (the encoder writes every empty table as a list).
 
 ### The router report (`lookout doctor --report`)

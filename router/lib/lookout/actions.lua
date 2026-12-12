@@ -37,6 +37,15 @@ function K.name(v)   -- a device name; empty clears it (no control chars, <, > o
   if type(v) ~= "string" and type(v) ~= "number" then return nil, "name" end
   return (tostring(v):gsub("[%c<>\"]", ""):sub(1, 40))
 end
+function M.read_rooms(data)
+  local raw, why = sys.read_checked(data .. "/wifi.json")
+  if why == "missing" then return { rooms = {} } end
+  if not raw then return nil, "storage_read" end
+  local ok, w = pcall(sys.json.parse, raw)
+  if not ok or type(w) ~= "table" or (w.rooms ~= nil and type(w.rooms) ~= "table") then return nil, "storage_read" end
+  if w.rooms == nil then w.rooms = {} end
+  return w
+end
 function K.room(v)   -- a Wi-Fi coverage room name
   local n = tostring(v or ""):gsub("[%c<>\"]", ""):gsub("^%s+", ""):gsub("%s+$", ""):sub(1, 32)
   if n == "" then return nil, "room" end
@@ -373,13 +382,13 @@ function M.new(ctx)
   end
 
   -- Wi-Fi coverage rooms (www/wifi.js)
-  local function rooms()
-    local W = loadjson(DATA .. "/wifi.json"); if type(W.rooms) ~= "table" then W.rooms = {} end
+  local function save_rooms(W)
+    if not sys.writef(DATA .. "/wifi.json", json.stringify(W)) then return nil, "storage_write" end
     return W
   end
   local function find(W, n) for i, r in ipairs(W.rooms) do if r.n == n then return i end end end
   function H.wifi_save(a)
-    local W = rooms()
+    local W, why = M.read_rooms(DATA); if not W then return nil, why end
     if not a.only and (not a.band or not a.sig or a.sig < -100 or a.sig > -10) then return nil, "reading" end
     local i = find(W, a.room)
     if not i then
@@ -391,12 +400,11 @@ function M.new(ctx)
       r.r[a.band] = { sig = math.floor(a.sig + .5), link = a.link and math.floor(a.link) or nil,
                       rt = a.rt and math.floor(a.rt * 10 + .5) / 10 or nil, dev = a.dev, t = sys.time(), node = a.node }   -- (node: measured by that access point)
     end
-    sys.writef(DATA .. "/wifi.json", json.stringify(W))
-    return W
+    return save_rooms(W)
   end
   function H.wifi_del(a)
-    local W = rooms()
-    local i = find(W, a.room); if i then table.remove(W.rooms, i); sys.writef(DATA .. "/wifi.json", json.stringify(W)) end
+    local W, why = M.read_rooms(DATA); if not W then return nil, why end
+    local i = find(W, a.room); if i then table.remove(W.rooms, i); return save_rooms(W) end
     return W
   end
 

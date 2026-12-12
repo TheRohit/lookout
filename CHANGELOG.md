@@ -3,6 +3,39 @@
 All notable changes to lookout. Versions follow `packaging/VERSION`; the packages are
 `<version>-r<release>`.
 
+## Unreleased
+
+### Fixed
+
+- Performance: a restart of lookout lost up to 5 minutes of the page's history, because it was saved
+  only every 5 minutes. It is now saved every minute and when lookout stops, so a restart leaves a
+  gap of about a minute.
+- Stopping or restarting lookout while nobody had the dashboard open could cut it off before it saved
+  its history: it now notices the stop within a second instead of finishing a 10-second wait.
+- Performance: every stretch with no readings is shaded on both charts, and pointing at one says when
+  it started and ended. Before, a gap narrower than its label had nothing to explain it.
+- Performance: the note under the processor says **busiest minute** instead of **peak**, so a busy
+  moment now that reads higher than it no longer looks like a contradiction.
+- Remote access: the daily check of a Cloudflare Tunnel that lookout runs never started on OpenWrt,
+  and logged an error every minute instead.
+
+### Development
+
+- `dev/mock.py --perf=restart`: lookout restarted twice in the last hour.
+
+## 1.0.2: Performance charts that keep to their hour or day
+
+### Fixed
+
+- Performance: after lookout stopped for a while, the Last hour chart stretched back to the readings
+  from before the stop, and its time labels piled on top of each other. Each chart now always spans
+  one hour or one day, ending at the router's last reading; older readings no longer count toward the
+  peak, the averages or Busiest moments, and a stretch with no readings says so.
+
+### Development
+
+- `dev/mock.py --perf=gap`: lookout stopped for 10 hours, with readings from before the stop.
+
 ## 1.0.1: a VPN for single devices, and a Performance page
 
 Send one device, or a few, through a VPN while the rest of the network keeps the normal

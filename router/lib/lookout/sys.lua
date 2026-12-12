@@ -115,17 +115,28 @@ function M.open(p, mode)
   if own(p) then return io_open(p, mode) end
   mode = mode or "r"
   if mode:find("[wa+]") then R.note("write-refused", p); return nil end
-  local fp = R.fs(p); if not fp then return nil end
+  local fp = R.fs(p); if not fp then return nil, "No such file or directory", 2 end
   return io_open(fp, mode)
 end
-function M.readf(p) local f = M.open(p, "r"); if not f then return nil end; local d = f:read("*a"); f:close(); return d end
+-- Distinguish a missing first save from a file the web user cannot read.
+function M.read_checked(p)
+  local f, _, errno = M.open(p, "r")
+  if not f then return nil, errno == 2 and "missing" or "unreadable" end
+  local d = f:read("*a"); f:close()
+  if not d then return nil, "unreadable" end
+  return d
+end
+function M.readf(p) return (M.read_checked(p)) end
 -- count a write made by a helper (tar, a download) against the day's budget
 function M.count_write(p, n) account(p, n or 0) end
 function M.writef(p, d)
   p = rd(p)
   if not own(p) then R.note("write-refused", p); return false end
   local t = p .. ".tmp"; local f = io_open(t, "w"); if not f then return false end
-  f:write(d); f:close(); os.rename(t, p); account(p, #d); return true
+  local wrote = f:write(d)
+  local closed = f:close()
+  if not wrote or not closed or not os.rename(t, p) then os.remove(t); return false end
+  account(p, #d); return true
 end
 -- a file only its owner may read (keys, the setup code): created empty with umask 077 first, so
 -- the content is never readable by others, not even briefly; then written and renamed in place

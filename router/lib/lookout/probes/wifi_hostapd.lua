@@ -243,7 +243,10 @@ function M.build_radios(wireless, statuses, iwinfo, surveys, objs)
         for _, i in ipairs(type(r.interfaces) == "table" and r.interfaces or {}) do
           local ic = type(i.config) == "table" and i.config or {}
           local mode = ic.mode or "ap"
-          if i.ifname and mode == "ap" then
+          if mode == "mesh" and i.ifname and i.ifname ~= "" and r.up ~= false and not truthy(r.disabled)
+            and not truthy(c.disabled) and not truthy(i.disabled) and not truthy(ic.disabled) then
+            rec.mesh = true
+          elseif i.ifname and mode == "ap" then
             local st = statuses[i.ifname] or {}
             local net = U.list(ic.network)
             rec.bss[#rec.bss + 1] = { ifname = i.ifname, ssid = st.ssid or ic.ssid, bssid = st.bssid and st.bssid:lower() or nil,

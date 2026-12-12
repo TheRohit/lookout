@@ -124,8 +124,13 @@ plus synthetic history, DNS stats, events and flows.
                      its server: quiet.example.net (saved, no handshake), fail-<code>.example.net (that error)
                      While a connection exists, devices[].fwd: the TV's Plex forward (32400), the PS5's ports a
                      game opened by itself (3074, 3478-3479), so the device page and Add devices warn
+    --showcase       every feature at once, all of it healthy: the public demo and the product video. A JioRouter on
+                     OpenWrt with IoT, guest and camera networks, three access points that share their devices (one runs
+                     lookout), joins and leaves as they happen, roaming, a WireGuard VPN and a Tailscale exit node, other
+                     lookouts, cloud sync, remote access and lookout 1.0.1 available (1.0.0 installed); no access point
+                     down, no crash today
   --empty          a brand-new install: no devices, history, events or insights yet (Channels: no neighbours)
-    --perf=tight|pending  Performance: memory nearly full (the ad blocker grew), or no reading yet (the first answer)
+    --perf=tight|pending|gap|restart  Performance: memory nearly full (the ad blocker grew), no reading yet (the first answer), lookout stopped for 10 hours, or restarted twice in the last hour
     --radar=N        Channels: radar hits on 5 GHz this week (default 1; 0: back at the set 160 MHz)
     --radar-min=N    Channels: the last radar hit N minutes ago (default 60; under 30: Restore must wait)
     --read-only-channels  Channels: a router that cannot change channels (no buttons)
@@ -158,7 +163,9 @@ OPT = {'device': 'airtel'}
 def configure(argv):
     """Set the switches (a list like ['--device', 'generic', '--no-dns']); returns the port, if one was given."""
     global CONF, APS
-    OPT.clear(); OPT['device'] = 'airtel'; port = None; it = iter(argv); CONF = None; APS = None; dev_given = False
+    OPT.clear(); OPT['device'] = 'airtel'; port = None; CONF = None; APS = None; dev_given = False
+    if '--showcase' in argv: OPT['showcase'] = True
+    it = iter([x for a in argv for x in (SHOWCASE if a == '--showcase' else [a])])
     for a in it:
         if a == '--setup': OPT['setup'] = next(it, 'jio')
         elif a.startswith('--setup='): OPT['setup'] = a.split('=', 1)[1]
@@ -203,6 +210,8 @@ def configure(argv):
     VPN[0] = mock_vpn.Vpn(OPT.get('vpn'), 'ap_mode' if OPT.get('ap') else 'needs_nftables' if OPT['device'] == 'airtel' else None, bool(OPT.get('empty')))
     SETUP[0] = mock_setup.Setup(OPT.get('setup') or ('airtel' if OPT['device'] == 'airtel' else 'jio'), bool(OPT.get('setup')))
     return port
+SHOWCASE = ['--device', 'generic', '--vlans', '--aps=3', '--ubus', '--feeder', '--live', '--roams', '--vpn=exit',
+            '--nodes=3', '--sync', '--update=available@1.0.1', '--remote=running']
 SETUP = [None]
 REMOTE = [None]
 VPN = [None]   # dev/mock_vpn.py: connections, the devices on them, setup jobs
@@ -581,8 +590,8 @@ def seed_aps():
     APS = []; n = min(8, int(OPT.get('aps') or 0))
     for i in range(n):
         name, m, ip, ms = AP_SEED[i] if i < len(AP_SEED) else ('Access point %d' % (i + 1), '02:5a:11:3c:00:%02x' % (0x21 + i), '192.168.1.%d' % (230 + i), 2.0 + i)
-        down = n >= 2 and i == n - 1
-        role = ('down' if down else UBUS_ROLE[i] if i < len(UBUS_ROLE) else None) if OPT.get('ubus') and not OPT.get('ap') else None
+        down = n >= 2 and i == n - 1 and not OPT.get('showcase')
+        role = ('down' if down else 'ok' if OPT.get('showcase') else UBUS_ROLE[i] if i < len(UBUS_ROLE) else None) if OPT.get('ubus') and not OPT.get('ap') else None
         via = None; flash = 'big' if i == 0 else None
         if OPT.get('feeder') and not OPT.get('ap') and not down and i in (1, 4):   # --feeder: lookout runs on these two
             via = 'lookout'; role = 'ok' if i == 1 else 'old'; flash = 'nand' if i == 1 else None
@@ -1147,7 +1156,7 @@ def state():
         FEED.append([int(t), d['ip4'], dom, 'tcp' if rnd.random() < .8 else 'udp', 443, rnd.randint(500, 9_000_000)]); del FEED[:-80]
     s['feed'] = [] if not flows_ok else [f[:5] + [f[5] if c['flow_bytes']['ok'] else None] for f in FEED]
     s['days'] = [] if empty else ['2026-11-29', '2026-11-30', '2026-12-01', '2026-12-02', '2026-12-03', '2026-12-04', '2026-12-05']
-    s['events'] = [] if empty else [e for e in EVENTS if OPT['device'] == 'airtel' or e[2] not in ('ssh',)]
+    s['events'] = [] if empty else [e for e in EVENTS if (OPT['device'] == 'airtel' or e[2] not in ('ssh',)) and not (OPT.get('showcase') and e[2] == 'crash')]
     if c['adblock']['ok']: s['adblock'] = adstate()
     else: s.pop('adblock', None)
     # per-app bytes (phase 8): only while the connection counters are measured usable

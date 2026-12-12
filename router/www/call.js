@@ -98,6 +98,8 @@ const login = body => once(EP.x('login'), body, { signIn: false }).then(r => r.j
    (Cloud sync explains its own refusals) says that. Pages may pass sentences of their own for codes
    that mean something special where they are. */
 const SAY = {
+  storage_read: "Could not read saved data. Check the storage drive and folder permissions.",
+  storage_write: "Could not save changes. Check free space and folder permissions.",
   network: "The router isn't answering. Check that this device is on its network and try again.",
   timeout: "lookout didn't get to it. Check that lookout is running on the router (lookout status).",
   op: 'This router runs an older lookout that cannot do this. Update lookout first.',

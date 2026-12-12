@@ -6,6 +6,8 @@
 -- Public:
 --   init(L)                 load the last history from <run>/perf-hist.json (a restart of lookout
 --                           keeps it; a reboot starts over: the run dir is in RAM)
+--   save()                  write the history to <run>/perf-hist.json: every minute from tick, and
+--                           on a clean stop, so a restart loses only the minute it stopped in
 --   tick(t)                 a scan when due: every SCAN_LIVE s while the page keeps <run>/perf.want
 --                           fresh, else every SCAN_IDLE s (under a minute apart, so no minute of the
 --                           hour's history is skipped); while the page is open it also writes
@@ -38,7 +40,7 @@ local json = sys.json
 local r1 = U.r1
 local floor, max, min = math.floor, math.max, math.min
 
-local M = { SCAN_LIVE = 10, SCAN_IDLE = 30, SVC_EVERY = 120, SAVE_EVERY = 300, PAGE = 4096, TOP = 8 }
+local M = { SCAN_LIVE = 10, SCAN_IDLE = 30, SVC_EVERY = 120, SAVE_EVERY = 60, PAGE = 4096, TOP = 8 }
 -- the two histories: the last hour by minute, the last 24 hours by 5 minutes
 M.SPECS = { { k = "h", sec = 60, n = 60 }, { k = "d", sec = 300, n = 288 } }
 
@@ -367,11 +369,15 @@ function M.tick(t)
     if due or not f or t - f.mtime > 15 then sys.writef(RUN .. "/perf.json", json.stringify(M.doc(t))) end
   end
   if not due then return end
-  if t - st.saved >= M.SAVE_EVERY then
-    st.saved = t
-    local o = { v = 2 }; for _, s in ipairs(M.SPECS) do o[s.k] = HIST[s.k] end
-    sys.writef(RUN .. "/perf-hist.json", json.stringify(o))
-  end
+  if t - st.saved >= M.SAVE_EVERY then st.saved = t; M.save() end
+end
+
+-- the closed buckets only: the one still filling is lost, so a restart within the same minute
+-- cannot add that minute twice. RAM, so saving every minute costs no flash.
+function M.save()
+  if not HIST then return end
+  local o = { v = 2 }; for _, s in ipairs(M.SPECS) do o[s.k] = HIST[s.k] end
+  sys.writef(RUN .. "/perf-hist.json", json.stringify(o))
 end
 
 return M
