@@ -443,7 +443,20 @@ end
 
 local function station(x, mac, s, up)
   local d = x.d
-  local e = { node = x.id, node_name = x.a.name, radio = rid(x.id, s.radio), ifname = s.ifname, ssid = s.ssid, band = s.band, channel = n(s.channel),
+  -- Feeds name the UCI radio, live joins may name its phy. Resolve both to radios[].id.
+  if not x.byif then
+    x.byif, x.byid = {}, {}
+    for _, r in ipairs(type(d.radios) == "table" and d.radios or {}) do
+      if type(r) == "table" then
+        if r.id then x.byid[r.id] = r.phy or r.id end
+        for _, b in ipairs(type(r.bss) == "table" and r.bss or {}) do
+          if type(b) == "table" and b.ifname then x.byif[b.ifname] = r.phy or r.id end
+        end
+      end
+    end
+  end
+  local radio = x.byif[s.ifname] or x.byid[s.radio] or s.radio
+  local e = { node = x.id, node_name = x.a.name, radio = rid(x.id, radio), ifname = s.ifname, ssid = s.ssid, band = s.band, channel = n(s.channel),
               signal = n(s.signal) or n(s.signal_avg), noise = n(s.noise), tx_rate = n(s.tx_rate), rx_rate = n(s.rx_rate),
               inactive_ms = n(s.inactive_ms), connected_s = n(s.connected_s), standard = s.standard, tx_packets = n(s.tx_packets),
               tx_retries = n(s.tx_retries), tx_failed = n(s.tx_failed), assoc_id = n(s.assoc_id) }
@@ -757,7 +770,7 @@ function M.radios(stations)
         end
         out[#out + 1] = { id = rid(x.id, r.phy or r.id), node = x.id, phy = r.phy, band = r.band, channel = n(r.channel), freq_mhz = n(r.freq_mhz),
                           width_mhz = n(r.width_mhz), txpower_dbm = n(r.txpower_dbm), noise_dbm = n(r.noise_dbm), standard = r.standard,
-                          busy_pct = n(r.busy_pct), bss = bss }
+                          busy_pct = n(r.busy_pct), mesh = r.mesh == true or nil, bss = bss }
       end
     end
   end

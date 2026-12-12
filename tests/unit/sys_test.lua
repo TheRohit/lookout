@@ -28,6 +28,7 @@ T.test("system files and commands come from the fixture, own files are real", fu
     T.match(sys.sh("iw dev wlan0 info"), "Interface wlan0")
     T.eq(sys.sh("no such command"), "")
     T.eq(sys.readf("/etc/no-such-file"), nil)
+    T.eq(select(2, sys.read_checked("/etc/no-such-file")), "missing")
     T.ok(sys.writef(tmp .. "/run/x.json", "{}")); T.eq(sys.readf(tmp .. "/run/x.json"), "{}")
     T.ok(not sys.writef("/etc/passwd", "x"), "writes outside own dirs are refused")
     T.match(T.readf(tmp .. "/trace"), "write%-refused /etc/passwd")

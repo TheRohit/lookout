@@ -258,6 +258,19 @@ local function site()
   return S
 end
 
+T.test("api: distinguish missing history, unreadable history and failed room writes", function()
+  local S = site()
+  local day = "day&date=2026-12-12"
+  T.match(S.call(day), "^Status: 404")
+  os.execute("mkdir -p " .. S.data .. "/days/2026-12-12.json " .. S.data .. "/wifi.json.tmp")
+  T.match(S.call(day), '"storage_read"')
+  T.match(S.call("wifi_save", '{"room":"Hall","only":true}'), '"storage_write"')
+  T.writef(S.data .. "/wifi.json", "broken")
+  T.match(S.call("wifi"), '"storage_read"')
+  T.match(S.call("wifi_save", '{"room":"Hall","only":true}'), '"storage_read"')
+  T.eq(T.readf(S.data .. "/wifi.json"), "broken", "never replace unreadable rooms with a new list")
+end)
+
 T.test("api: write actions as root run in the request (tarball path)", function()
   local S = site()
   local _, st, body = S.call("rename", '{"mac":"02:00:5E:00:00:01","name":"TV <x>"}')

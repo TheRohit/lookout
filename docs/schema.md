@@ -679,10 +679,13 @@ every network it serves); absent on the vendor firmware and on an access point.
 `radios[]`: `{ id, band, channel, freq_mhz, width_mhz, txpower_dbm, bss[] }` (plus `phy`,
 `noise_dbm`, `standard` when a probe knows them). `id` is the AP interface with `iw`, the
 OpenWrt radio name (`radio0`) with `wifi_hostapd`.
+Optional `mesh: true` means the probe detected an active 802.11s interface on the radio.
+Absence is not proof that the radio has no mesh interface. Mesh interfaces are not client BSSs.
 `bss[]`: `{ ifname, ssid, bssid, segment, stations }`; `stations` is how many devices are on it.
 After this box's own radios, those of the access points that share their devices: `node` (the
 `nodes[].id` it belongs to; absent: this box), `id` `"<node>:<phy>"`, `busy_pct` (how busy the
 channel is, 0-100, when the access point reports it), `bss[]` without `segment`.
+The collector resolves a station's interface or logical radio name to this same `id` for `link.radio`.
 
 ### `devices[]` and `offline[]`
 

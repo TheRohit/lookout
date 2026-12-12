@@ -359,6 +359,19 @@ T.test("apfeed: off (replay, one shot, an access point's own lookout) does nothi
 end)
 
 ------------------------------------------------------------------ the merge
+T.test("apfeed: logical and physical radio names across two SSIDs resolve to one radio", function()
+  local F = rig().F
+  local d = doc({ up = 95, stations = { [PHONE] = sta({ radio = "radio0" }),
+    [LAPTOP] = sta({ ifname = "phy1-ap1", radio = "phy1", ssid = "Guest" }) } })
+  d.radios[2].id, d.radios[2].mesh = "radio0", true
+  d.radios[2].bss[2] = { ifname = "phy1-ap1", ssid = "Guest" }
+  have(F, ID, "Upstairs", d)
+  local out = F.merge(100, {}, { now = 1000 })
+  local r = F.radios(out)[2]
+  T.eq(out[PHONE].radio, r.id); T.eq(out[LAPTOP].radio, r.id)
+  T.eq(r.bss[1].stations, 1); T.eq(r.bss[2].stations, 1); T.eq(r.mesh, true)
+end)
+
 T.test("apfeed: an access point's stations join this router's; link fields, age and its radios with node and busy", function()
   local R = rig()
   local F = R.F
