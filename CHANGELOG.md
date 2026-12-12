@@ -3,7 +3,7 @@
 All notable changes to lookout. Versions follow `packaging/VERSION`; the packages are
 `<version>-r<release>`.
 
-## Unreleased
+## 1.0.2: Performance charts that keep to their hour or day
 
 ### Fixed
 
