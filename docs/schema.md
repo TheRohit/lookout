@@ -1015,8 +1015,8 @@ ring = { sec: 60|300, t: [bucket start], cpu: [tenths of %], mem: [kB used], g: 
 - `top` names a process by `comm`, or a script by its file name (the interpreter's first
   argument, only when it is a plain path); never by its arguments.
 - `hist.h` is 60 x 1 min, `hist.d` 288 x 5 min. A jump in `t` is a gap (lookout was stopped). The
-  history is saved to `<run>/perf-hist.json` (RAM) every 5 min: a restart of lookout keeps it, a
-  reboot does not. A group that used nothing in the whole ring leaves `g`.
+  history is saved to `<run>/perf-hist.json` (RAM) every minute and on a clean stop: a restart of
+  lookout keeps it, losing only the minute it stopped in; a reboot does not. A group that used nothing in the whole ring leaves `g`.
 - An empty `g` arrives as `[]` (the encoder writes every empty table as a list).
 
 ### The router report (`lookout doctor --report`)
