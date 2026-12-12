@@ -221,7 +221,7 @@ function head(n, need) {
   return `<button class="back" type="button" data-apact="back">${li('back')}Access points</button>
   <div class="card2 dh">
     <div class="dht"><span class="sq">${boxIcon(n, 20)}</span>
-      <span class="tt"><h1>${esc(nm)}</h1>${addr ? `<span class="dlw"><span class="dl">${addr}</span></span>` : ''}${n.state === 'down' ? '' : sysLine(n)}</span>
+      <span class="tt"><h2>${esc(nm)}</h2>${addr ? `<span class="dlw"><span class="dl">${addr}</span></span>` : ''}${n.state === 'down' ? '' : sysLine(n)}</span>
       <span class="acts">${n.self ? '<button class="btn2 ghost" type="button" data-go="radios">Wi-Fi page</button>' : `<button class="btn2 ghost dk" type="button" data-apact="rename" data-id="${esc(n.id)}">Rename</button>`}
         ${n.self ? '' : `<button class="icbtn more" type="button" data-menu="ap" data-id="${esc(n.id)}" aria-label="More actions for ${esc(nm)}" aria-haspopup="menu" aria-expanded="false">${DOTS}</button>`}</span></div>
     ${strip}${n.state === 'down' ? '' : exLines(n)}

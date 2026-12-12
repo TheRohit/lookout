@@ -79,7 +79,7 @@ const otherAt = (h, i) => others(h).reduce((a, id) => a + gv(h, id, i), 0);
 const RANGE = { h: 'in the last hour', d: 'in the last 24 hours' };
 
 /* ---------- the page ---------- */
-const wait = (b, s) => put('pfBody', `<h1 class="sr">Performance</h1><div class="wait"><div class="xbig xstate">${b}</div><div class="sub">${s}</div></div>`);
+const wait = (b, s) => put('pfBody', `<div class="wait"><div class="xbig xstate">${b}</div><div class="sub">${s}</div></div>`);
 function paint() {
   const d = doc();
   if (!P.data) return P.err ? wait(`Could not read the ${L.box()}'s performance`, esc(P.err)) : wait('Reading the processor and memory', 'The first numbers arrive in a few seconds.');
@@ -87,7 +87,7 @@ function paint() {
   const h = hist();
   P.shown = new Set(h.t.length >= 2 ? shown(h) : ORDER);
   const was = $('pfBody').__h;
-  put('pfBody', '<h1 class="sr">Performance</h1>' + notice(d) + top(d, h) + `<div class="pfrow">${services(d, h)}<div class="pfside">${memory(d)}${peaks(h)}</div></div>`);
+  put('pfBody', notice(d) + top(d, h) + `<div class="pfrow">${services(d, h)}<div class="pfside">${memory(d)}${peaks(h)}</div></div>`);
   // the charts only when something they show changed (app.js calls draw() every few seconds)
   const key = `${P.at}|${P.range}|${innerWidth}`;
   if ($('pfBody').__h !== was || key !== P.drawn) { P.drawn = key; charts(h); }

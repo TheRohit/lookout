@@ -276,6 +276,7 @@ async function poll(force) {
     const raw = await call('x', 'state');
     const sig = stateSig(raw);
     failCount = 0;
+    $('loadState').hidden = true; $('loadRetry').hidden = true; $('main').removeAttribute('data-loading');
     // skip model rebuild + DOM repaint when the collector snapshot has not changed since last render
     if (force || !D || !lastStateRendered || !sig || sig !== lastStateSig) {
       D = window.LOOKOUT_MODEL.load(raw); apNote(D.ap); prep();
@@ -289,6 +290,10 @@ async function poll(force) {
     setLive(false, 'Live');
   } catch (f) {
     if (f.kind !== 'auth' && ++failCount > 1) setLive(true, f.code === 'collector not running' ? 'lookout stopped' : 'Reconnecting');
+    if (f.kind !== 'auth' && (!D || failCount > 1)) {
+      $('loadState').hidden = false; $('loadRetry').hidden = false;
+      $('loadMessage').textContent = D ? `Connection lost. Showing the last data received at ${clk(D.ts)}. Trying to reconnect.` : `Couldn't load your network. ${say(f)} Trying to reconnect.`;
+    }
   }
   busy = false;
 }
@@ -516,6 +521,8 @@ function drawHero() {
     );   // crashes are told once, in Router health just below
   }
   const lt = v => num(v) ? Math.round(v) + ' ms' : '—';
+  $('hHelp').hidden = !!D.bridge || st === 'ok';
+  put('hHelp', st === 'ok' || D.bridge ? '' : `<p>${st === 'drop' ? 'Check the internet cable and your provider connection.' : 'Replies are taking longer than usual. Check whether this is a recent change.'}</p><button class="btn2 ghost" data-go="logs" data-lf="all">Review network events</button>`);
   $('hPings').hidden = !!D.bridge;
   const pings = [
     ['cloudflare', 'Cloudflare', '1.1.1.1', L.cloudflare, appTile('Cloudflare', 11, 'mini')],
@@ -733,7 +740,7 @@ function drawRetry() {
     return `<span class="bn">${b} GHz</span>` + TH.map((t, i) => { const a = ds.filter(d => (d.retry || 0) >= t && (i === 6 || (d.retry || 0) < TH[i + 1])), cls = i >= 5 ? ' d' : i >= 2 ? ' s' : '', show = a.slice(0, a.length > 8 ? 7 : 8);
       return `<span class="c${a.length ? ' on' : ''}${cls}" role="img" aria-label="${b} GHz, ${LB[i]} retries: ${plural(a.length, 'device')}">${show.map(d => `<i tabindex="0" data-tip="${esc(`<b>${esc(d._c.label)}</b><br>${(d.retry || 0).toFixed(1)}% of packets resent, ${b} GHz${onWhere(d) ? ' ' + esc(onWhere(d)) : ''}`)}"></i>`).join('')}${a.length > show.length ? `<span style="font-size:8px">+${a.length - show.length}</span>` : ''}</span>`; }).join(''); }).join(''));
   const bad = devs.filter(d => (d.retry || 0) >= 10).sort((a, b) => b.retry - a.retry), low = devs.filter(d => (d.retry || 0) < 5).length;
-  put('wRetN', !devs.length ? 'Nothing is connected over Wi-Fi.' : bad.length ? `${esc(bad[0]._c.label)} resends ${Math.round(bad[0].retry)}% of its packets on ${bad[0].band} GHz${bad[0].node ? ` (${esc(apName(bad[0]))})` : ''}${bad.length > 1 ? `, and ${plural(bad.length - 1, 'other')} 10% or more` : ''}. ${low} of ${devs.length} stay under 5%.` : `${low} of ${devs.length} devices resend under 5% of packets.`);
+  put('wRetN', !devs.length ? 'Nothing is connected over Wi-Fi.' : bad.length ? `<button class="linkbtn blue" data-dev="${esc(bad[0].mac)}">${esc(bad[0]._c.label)}</button> resends ${Math.round(bad[0].retry)}% of its packets on ${bad[0].band} GHz${bad[0].node ? ` (${esc(apName(bad[0]))})` : ''}${bad.length > 1 ? `, and ${plural(bad.length - 1, 'other')} 10% or more` : ''}. ${low} of ${devs.length} stay under 5%. <button class="linkbtn blue" data-go="channels">Check for interference</button>` : `${low} of ${devs.length} devices resend under 5% of packets.`);
 }
 
 /* 5. router health, ad blocker */
@@ -777,13 +784,15 @@ function drawAps() {
     return `<li${n.state === 'down' ? ' class="down"' : ''} data-apgo="${esc(n.id)}" tabindex="0" role="link" aria-label="${esc(n.name)}: ${esc(st.t)}. Open its page."><span class="sq">${svgI('ap', 16)}</span><span class="apn"><b>${esc(n.name)}</b><small class="nw">${esc(apAddr(n))}</small></span>`
       + `<span class="aps"><span class="itx">${gl(st.k)}<span>${st.t}</span></span>${w ? `<small>${esc(w)}</small>` : ''}</span></li>`; }).join(''));
 }
-function drawDash() { drawHero(); drawChartHead(); drawChart(); drawWho(); drawWifi(); drawRetry(); drawHealth(); drawAd(); drawAps(); }
+function drawDash() { drawHero(); drawChartHead(); drawChart(); drawWho(); drawWifi(); drawRetry(); drawHealth(); drawAd(); drawAps();
+  $('homeWifi').hidden = !D.has('wifi'); $('homeAllow').hidden = apOff('dns');
+}
 
 /* ---------- clients ---------- */
 function visible() {
   const nf = netsOn();
   const af = apsOn();
-  const devices = [...D.devices, ...D.offline].filter(d => (d.offline ? S.status.off : S.status.on && S.bands[connOf(d)] !== false)
+  const devices = [...D.devices, ...D.offline].filter(d => (!S.blocked || d.blocked) && (d.offline ? S.status.off : S.status.on && S.bands[connOf(d)] !== false)
     && S.types[d._c.kind] !== false && (!nf || netPass(d)) && (!af || apPass(d)));
   return PM.filterDevices(devices, S.q, S.deviceSort, (a, b) => (pos(a) - pos(b)) || byTraffic(a, b));
 }
@@ -829,14 +838,28 @@ function drawFilters() {
   document.querySelectorAll('#fpane input[data-band]').forEach(i => i.checked = S.bands[i.dataset.band] !== false);
   document.querySelectorAll('#fpane input[data-net]').forEach(i => i.checked = S.nets[i.dataset.net] !== false);
   const n = (!S.status.on) + S.status.off + Object.values(S.bands).filter(v => v === false).length + Object.values(S.types).filter(v => v === false).length + (nf ? lanNets().filter(s => S.nets[s.id] === false).length : 0)
-    + (af ? ['self', ...liveAps().map(PM.nodeKey)].filter(k => S.aps[k] === false).length : 0);
+    + (af ? ['self', ...liveAps().map(PM.nodeKey)].filter(k => S.aps[k] === false).length : 0) + (S.blocked ? 1 : 0);
   $('fToggle').textContent = n ? `Filters (${n})` : 'Filters'; $('fToggle').setAttribute('aria-expanded', S.fopen); $('fReset').hidden = !n;
   $('v-clients').classList.toggle('fopen', S.fopen); $('v-clients').classList.toggle('showd', S.md);
+  const counts = { online: D.devices.length, all: D.devices.length + D.offline.length, blocked: [...D.devices, ...D.offline].filter(d => d.blocked).length };
+  const scope = S.blocked ? 'blocked' : S.status.on ? S.status.off ? 'all' : 'online' : '';
+  document.querySelectorAll('#deviceScopes button').forEach(b => {
+    b.textContent = `${({ online: 'Online', all: 'All recent', blocked: 'Blocked' })[b.dataset.scope]} (${counts[b.dataset.scope]})`;
+    b.setAttribute('aria-pressed', b.dataset.scope === scope); b.hidden = b.dataset.scope === 'blocked' && apOff('block');
+  });
+}
+function resetDeviceFilters(all = false) {
+  S.md = false; S.q = $('q').value = ''; S.status = { on: true, off: all }; S.blocked = false; S.bands = {}; S.types = {}; S.nets = {}; S.aps = {};
+  drawFilters.h = drawFilters.c = drawFilters.n = drawFilters.a = '';
 }
 function drawList() {
   const held = overList || Date.now() - usedAt < 4000 || $('clist').contains(document.activeElement);
   if (!held || !ord.length) ord = [...D.devices].sort(byTraffic).map(d => d.mac);
   const v = visible();
+  // A filtered list must not keep showing an unrelated device in the desktop detail pane.
+  // On a phone, an explicitly opened detail page remains open until Back is used.
+  const prev = S.sel;
+  if (!S.md && !v.some(d => d.mac === S.sel)) S.sel = v[0]?.mac || null;
   const net = v.length ? '' : netEmpty();
   $('clist').innerHTML = v.map(d => `<li data-dev="${esc(d.mac)}" tabindex="0" class="${d.mac === S.sel ? 'sel' : ''} ${d.offline ? 'offl' : ''} ${d.me ? 'me' : ''}" role="option" aria-selected="${d.mac === S.sel}">
     <span class="st ${d.offline ? 'off' : d.blocked || vpnBlk(d) ? 'blk' : ''}"></span><span class="ic">${devIcon(d, 16)}</span><b>${esc(d._c.label)}</b>${d.me ? '<span class="you">You</span>' : ''}${netL(d)}${apL(d)}${vpnL(d)}<em>${d.blocked ? 'Blocked' : vpnBlk(d) && !d.offline ? 'No internet' : d.offline ? (d.last_seen ? ago(d.last_seen) : 'Offline') : d.down_bps == null ? (away(d) ? (onMain(d) ? 'Main router' : '—') : d.link === 'wired' ? 'Wired' : '—') : mbps(d._s ?? d._t) + ' Mbps'}</em><svg class="chev" viewBox="0 0 24 24" aria-hidden="true"><path d="m9 6 6 6-6 6"/></svg></li>`).join('')
@@ -850,6 +873,7 @@ function drawList() {
   $('cMore').disabled = !v.length;
   $('v-clients').classList.toggle('nodev', !(D.devices.length + D.offline.length));
   $('clistCount').textContent = `${v.length} shown`;
+  if (prev !== S.sel) drawDetail();
 }
 /* ---------- using now (open connections + lookups in the last 10 min) ---------- */
 const HEAVY = [['Speedtest', 'Running a speed test on'], ['Netflix', 'Streaming'], ['YouTube', 'Watching'], ['Prime Video', 'Streaming'], ['JioHotstar', 'Streaming'],
@@ -1047,7 +1071,7 @@ function drawDetail(force) {
   const d = D.byMac[S.sel], box = $('detail');
   // (a select being used is not swapped under the pointer by the 2 s refresh; its change redraws with force)
   if (!force && box.contains(document.activeElement) && document.activeElement.tagName === 'SELECT') return;
-  if (!d) { box.innerHTML = D.devices.length + D.offline.length ? '<div class="card pad dim">Pick a device from the list.</div>'
+  if (!d) { box.innerHTML = D.devices.length + D.offline.length ? '<div class="card pad dim">Choose a device from the results. Change your search or filters if none are shown.</div>'
     : '<div class="card pad dnone"><b>No devices seen yet</b><p>Phones, laptops and TVs show up here within a minute of joining Wi-Fi or plugging in, with their speed' + (apOff('dns') ? ' and signal' : ', signal and apps') + '.</p></div>'; return; }
   const wifi = d.link === 'wifi', wired = d.link === 'wired', apn = wifi ? apOf(d) : null;
   const r = (d.node ? D.apRadios.find(x => x.id === d.radio) : D.radios.find(x => x.band === d.band)) || {};
@@ -1060,7 +1084,7 @@ function drawDetail(force) {
   // (a device's moves are listed in its Roaming card, not twice)
   const evs = D.events.filter(e => e.who === d.mac && !(d.roams.length && e.kind === 'roam' && e.ts >= D.ts - 86400)).slice(-30).reverse();
   const warnI = '<svg class="warn" viewBox="0 0 24 24" aria-label="Warning"><path d="M12 3 2 21h20L12 3zM12 10v4M12 17.5h.01"/></svg>';
-  const fb = D.has('flow_bytes'), noSites = !D.has('dns') ? esc(D.why('dns')) : d.domains == null ? 'Per-device site lists are off, so only app totals are kept. <button class="linkbtn blue" data-go="settings">Change in Settings</button>' : '';
+  const fb = D.has('flow_bytes'), noSites = !D.has('dns') ? esc(D.why('dns')) : d.domains == null ? 'Per-device site lists are off, so only app totals are kept. <button class="linkbtn blue" data-go="settings" data-section="sRec">Change recording settings</button>' : '';
   const tabs = [['logs', 'Connectivity logs'], ...(apOff('flows') ? [] : [['flows', 'Connections']]), ...(apOff('dns') ? [] : [['doms', 'Talks to']])];
   if (!tabs.some(t => t[0] === S.tab)) S.tab = 'logs';
   const tbl = S.tab === 'logs'
@@ -1087,12 +1111,21 @@ function drawDetail(force) {
     : hop(svgI('unknown'), 'Local network', D.has('wifi') ? 'Wi-Fi or cable, not known' : esc(D.why('wifi')));
   const wire1 = wifi && d.tx_bps && !d.held ? Math.round(d.tx_bps / 1e6) + ' Mbps' : wired && d.speed_mbps ? d.speed_mbps + ' Mbps' : '';
   box.innerHTML = `
-    <button class="linkbtn dback" data-back><svg viewBox="0 0 24 24" aria-hidden="true"><path d="m15 6-6 6 6 6"/></svg>Devices</button>
+    <button class="linkbtn dback" data-back><svg viewBox="0 0 24 24" aria-hidden="true"><path d="m15 6-6 6 6 6"/></svg>Back to devices</button>
     <div class="card dhead">
       <div class="dtitle"><span class="bigico">${devIcon(d, 28)}</span><div><h2>${esc(d._c.label)}</h2><p>${esc(d._c.kind)}${d._c.guess ? ' (guessed from its traffic)' : ''}${netOf(d)}${d.node && !d.offline ? ` · on ${esc(apName(d))}` : ''}${d.me ? ' <span class="tag blu">This device</span>' : ''}${d.blocked ? ' <span class="tag red">Blocked</span>' : ''}${d.offline ? ' <span class="tag">Offline</span>' : vpnDv(d) ? ` <span class="tag${vpnDv(d).tag.cls ? ' ' + vpnDv(d).tag.cls : ''}">${esc(vpnDv(d).tag.t)}</span>` : ''}</p>${up ? `<p class="dim small mdl">${onMain(d) ? 'On the main router, not on this access point.' : 'On a cable here or on the main router. This access point can only tell for Wi-Fi.'}</p>` : ''}${mdLine(d.mdns)}<p><button class="linkbtn blue" data-usage="${esc(d.mac)}">Traffic history</button></p></div></div>
       <div class="dstats">
         ${bare ? '' : `<span>Download<b>${rate(d.down_bps)}</b></span><span>Upload<b>${rate(d.up_bps)}</b></span>`}
         ${stats}
+      </div>
+      <div class="deviceactions">
+        <div class="btns">
+        <button class="btn" data-act="rename">Rename</button>
+        ${canBlock || d.blocked ? `<button class="btn ${d.blocked ? '' : 'dng'}" data-act="${d.blocked ? 'unblock' : 'block'}">${d.blocked ? 'Unblock' : 'Block internet'}</button>`
+          : apOff('block') ? ''
+          : `<button class="btn" aria-disabled="true" data-tip="${esc(D.why('block'))}">Block internet</button>`}
+        </div>
+        ${vpnCtl(d)}
       </div>
     </div>
     <div class="card path" role="group" aria-label="Path to the internet">
@@ -1115,15 +1148,9 @@ function drawDetail(force) {
     <div class="card">
       ${d.private ? '' : `${tabs.length > 1 ? `<div class="tabsx" role="tablist">${tabs.map(([k, l]) => `<button role="tab" data-tab="${k}" class="${S.tab === k ? 'on' : ''}" aria-selected="${S.tab === k}">${l}</button>`).join('')}</div>` : `<div class="hhead"><b>${tabs[0][1]}</b></div>`}
       <div class="tblwrap"${tabs.length > 1 ? ' role="tabpanel"' : ''}>${tbl}</div>`}
-      ${vpnCtl(d)}
       <div class="btns">
         ${d.offline || up ? '' : `<button class="btn" data-act="capture" ${left > 0 || !canCap ? 'aria-disabled="true"' : ''}${canCap ? '' : ` data-tip="${esc(D.why('capture'))}"`}>${left > 0 ? `Capturing… ${left} s` : 'Capture 30 seconds'}</button>`}
         ${cap && left <= 0 ? `<a class="btn" data-dl href="api/x?op=pcap&mac=${encodeURIComponent(d.mac)}" download="${d.mac.replace(/:/g, '')}.pcap">Download capture</a>` : ''}
-        <button class="btn" data-act="rename">Rename</button>
-        <span class="grow"></span>
-        ${canBlock || d.blocked ? `<button class="btn ${d.blocked ? '' : 'dng'}" data-act="${d.blocked ? 'unblock' : 'block'}">${d.blocked ? 'Unblock' : 'Block internet'}</button>`
-          : apOff('block') ? ''
-          : `<button class="btn" aria-disabled="true" data-tip="${esc(D.why('block'))}">Block internet</button>`}
       </div>
       ${d.me ? '' : `<p class="apmk">Is this one of your access points? <button class="linkbtn blue" data-act="apmark"${d.blocked ? ` aria-disabled="true" data-tip="${esc(AP_BLOCKED)}"` : ''}>Mark as access point</button></p>`}
     </div>
@@ -1724,7 +1751,7 @@ document.addEventListener('click', async e => {
   const sec = e.target.closest('[data-apsec]');
   if (sec) { if (sec.dataset.apsec !== 'sPeers') return go('aps');
     go('settings'); if ($('sPeers').hidden) return go('aps');   // (Settings draws Other lookouts as it opens)
-    const c = $('sPeers'); c.scrollIntoView({ block: 'start' }); (c.querySelector('h2') || c).setAttribute('tabindex', '-1'); (c.querySelector('h2') || c).focus({ preventScroll: true }); }
+    jumpSettings('sPeers'); }
 });
 document.addEventListener('keydown', e => { if ((e.key === 'Enter' || e.key === ' ') && e.target.matches && e.target.matches('g[data-apsec], g[data-apgo], li[data-apgo]')) { e.preventDefault(); e.target.dispatchEvent(new MouseEvent('click', { bubbles: true })); } });
 // a name cut to its lines gets its whole self as a tooltip; one shown whole gets none (a screen reader would read it twice)
@@ -1778,7 +1805,7 @@ function drawSettings() {
   const hr = healthRows(r);
   put('sBars', [hr.cpu, hr.mem, ...hr.store, ...(apOff('flows') ? [] : [hr.conn])].map(({ sk: k, v, p, tip }, i) => { const val = esc(v) + (i || v === '—' ? '' : ' busy' + (num(r.load1) ? ', load ' + r.load1.toFixed(2) : ''));
     return `<div${tip ? ` tabindex="0" data-k="r${i}" data-tip="${tip}"` : ''}><span class="k">${k}</span><span class="v">${val}</span><span class="bar" role="img" aria-label="${k} ${p == null ? 'unknown' : Math.round(p) + '%'}"><b style="width:${p == null ? 0 : Math.max(1, p)}%" class="${p >= 90 ? 'r' : p >= 75 ? 'y' : ''}"></b></span></div>`; }).join(''));
-  const sitesTip = 'Keeps the list of sites each device looked up (Devices → Talks to, Logs → Top sites). Anyone with the dashboard key can read them. Off keeps only app totals.';
+  const sitesTip = 'Keeps the list of sites each device looked up (Devices → Talks to). Anyone with the dashboard key can read them. Off keeps only app totals.';
   put('sData', (apOff('dns') ? '' : sRow('DNS logging', sSt(log ? 'ok' : 'off', log ? 'On' : 'Off'), log ? 'The router notes which apps and sites devices look up. App stats come from this.' : esc(D.why('dns')), 'dns')
     + `<div><span class="k" tabindex="0" data-k="sites" data-tip="${sitesTip}">Per-device site lists</span><span class="v"><span class="${log ? 'swst' : ''}${son && log ? '' : ' dimv'}">${!log ? 'Needs DNS logging' : son ? 'On' : 'Off'}</span><label class="sw"><input type="checkbox" id="sitesOn" role="switch" aria-label="Per-device site lists"${son ? ' checked' : ''}${log ? '' : ' disabled'}><i aria-hidden="true"></i></label></span></div>`)
     + sRow('Cloud sync', sSt(!s.on ? 'off' : bad ? 'slow' : 'ok', syncTxt(s)) + '<button class="btn2 ghost" data-go="sync" aria-label="Manage cloud sync">Manage</button>', !s.on ? `Nothing leaves the ${BOX()} until you add a destination.` : bad ? 'A destination is failing. lookout retries on its own. Open Manage to see why.' : (n => `Sending to ${n === 1 ? 'one destination' : n + ' destinations'}.`)((s.sinks || []).filter(x => x.on || x.enabled).length || 1), 'sync')
@@ -1791,7 +1818,7 @@ function drawSettings() {
   $('bList').hidden = !l.length; $('bNone').hidden = !!l.length;
   $('sBlk').hidden = apOff('block'); $('sRouterH').textContent = Box();
   [...$('sIdx').children].forEach(a => { const c = $(a.hash.slice(1)); a.hidden = !!c && c.hidden; if (a.hash === '#sRouter') a.textContent = $('sRouterH').textContent; });
-  sIdx();
+  filterSettings(); sIdx();
 }
 
 /* ---------- redact (hide IPs, MACs, names, domains for screenshots; kit.js does the hiding) ---------- */
@@ -1842,9 +1869,12 @@ function needScripts(view) {
   return p;
 }
 function render() {
-  setOn('.rail button[data-view]', b => b.dataset.view === ({ wifi: 'radios', channels: 'radios', sync: 'settings', remote: 'settings' }[S.view] || S.view));
-  { const inMore = ['map', 'topo', 'aps', 'vpn', 'flows', 'perf', 'logs', 'settings', 'sync', 'remote'].includes(S.view), on = inMore && document.querySelector('.rail button.on[data-view] span');
-    $('navMore').classList.toggle('on', inMore); $('navMore').querySelector('span').textContent = on ? on.textContent : 'More'; }   // New design, phone: More names the page you're on
+  setOn('.rail button[data-view]', b => b.dataset.view === S.view);
+  const current = document.querySelector('.rail button.on[data-view]');
+  $('navMore').classList.toggle('on', !!current && !current.hasAttribute('data-primary'));
+  $('pageTitle').textContent = current ? current.getAttribute('aria-label') : 'Home';
+  $('pageHint').textContent = current ? current.dataset.description : '';
+  document.title = `${$('pageTitle').textContent} · lookout`;
   document.querySelectorAll('.rail button[data-view]').forEach(b => { b.removeAttribute('aria-pressed'); if (b.classList.contains('on')) b.setAttribute('aria-current', 'page'); else b.removeAttribute('aria-current'); });
   document.querySelectorAll('.view').forEach(v => v.classList.toggle('on', v.id === 'v-' + S.view));
   if (!D) return;
@@ -1895,8 +1925,8 @@ function drawBanner() {
   // (the Access points page says the same in its own header and rows: no banner there for them)
   const show = live.filter(h => HB[h.id] !== (h.since || 0) && !(S.view === 'aps' && AP_BANNER.includes(h.id))), el = $('hBanner'), ph = (window.LK_UPD ? window.LK_UPD.banner() : '') + peerHint();
   el.hidden = !show.length && !ph;
-  put(el, ph + show.map(h => `<div class="inset xr act hb lv-${h.level === 'error' ? 'err' : h.level === 'info' ? 'info' : 'warn'}" role="status">${SI(h.level === 'error' ? 'drop' : h.level === 'info' ? 'ok' : 'slow')}<div><b><span class="sr">${h.level === 'error' ? 'Problem' : 'Note'}: </span>${esc(h.text)}</b></div>
-    <span class="hbb">${AP_BANNER.includes(h.id) ? (h.id === 'ap_down' && PM.apFix(D.nodes) === 'sPeers' ? `<button class="btn2 ghost" data-apsec="sPeers" data-tip="${esc(h.fix || '')}">Fix</button>` : `<button class="btn2 ghost" data-apgo="${esc(apFixId(h.id))}" data-tip="${esc(h.fix || '')}">Fix</button>`) : hview(h) ? `<button class="btn2 ghost" data-go="${hview(h)}" data-tip="${esc(h.fix || '')}">Fix</button>` : hstep(h) ? `<a class="btn2 ghost" href="setup.html#step=${hstep(h)}" data-tip="${esc(h.fix || 'Open the setup step for this')}">Fix</a>` : h.fix ? `<button class="btn2 ghost" data-go="settings" data-tip="${esc(h.fix)}">Fix</button>` : ''}<button class="icbtn" data-hdis="${esc(h.id)}" aria-label="Dismiss"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 6l12 12M18 6 6 18"/></svg></button></span></div>`).join(''));
+  put(el, ph + show.map(h => `<div class="inset xr act hb lv-${h.level === 'error' ? 'err' : h.level === 'info' ? 'info' : 'warn'}" role="status">${SI(h.level === 'error' ? 'drop' : h.level === 'info' ? 'ok' : 'slow')}<div><b><span class="sr">${h.level === 'error' ? 'Problem' : 'Note'}: </span>${esc(h.text)}</b>${h.fix ? `<small>${esc(h.fix)}</small>` : ''}</div>
+    <span class="hbb">${AP_BANNER.includes(h.id) ? (h.id === 'ap_down' && PM.apFix(D.nodes) === 'sPeers' ? '<button class="btn2 ghost" data-apsec="sPeers">Review lookouts</button>' : `<button class="btn2 ghost" data-apgo="${esc(apFixId(h.id))}">Check access points</button>`) : hview(h) ? `<button class="btn2 ghost" data-go="${hview(h)}">Open ${esc(document.querySelector(`.rail button[data-view="${hview(h)}"]`)?.getAttribute('aria-label') || 'section')}</button>` : hstep(h) ? `<a class="btn2 ghost" href="setup.html#step=${hstep(h)}">Review in setup</a>` : h.fix ? '<button class="btn2 ghost" data-go="settings" data-section="sSetup">Open settings</button>' : ''}<button class="icbtn" data-hdis="${esc(h.id)}" aria-label="Dismiss"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 6l12 12M18 6 6 18"/></svg></button></span></div>`).join(''));
 }
 /* ---------- routes: Home is the bare address (/), every other page has its own (/devices, /settings, ...), so the browser's back and
    forward, the mouse back button and back gestures move between pages. The open device rides in
@@ -1927,9 +1957,11 @@ const go = (view, mac) => {
   const usage = view === 'logs' ? mac || null : null; if (view === 'logs') mac = undefined;
   const from = here(), push = view !== S.view || !!mac !== S.md || (!!mac && mac !== S.sel) || ap !== (S.view === 'aps' ? S.ap : null) || usage !== usageMac;
   if (push) remember();
+  if (view === 'clients' && mac && D && !visible().some(d => d.mac === mac)) resetDeviceFilters(true);
   usageMac = usage; if (usageMac) setPane('day');
   S.view = view; S.ap = ap; S.fopen = false; S.md = !!mac; if (mac) S.sel = mac; render(); $('main').scrollTop = 0; $('detail').scrollTop = 0;
   record(push, from);
+  if (push && !mac) $('pageTitle').focus({ preventScroll: true });
   if (view === 'clients' && mac) document.querySelector('#clist li.sel')?.scrollIntoView({ block: 'nearest' });
 };
 // in-page back buttons: step back when the page before this one is where they lead, else go there
@@ -1938,7 +1970,9 @@ const back = (view, md = false) => { const st = history.state; if (st && st.lk &
 // with the list, picking another device only updates the current entry
 const pick = mac => { const cover = !S.md && !$('detail').offsetParent; if (cover) remember();
   S.sel = mac; S.md = true; listTop = $('main').scrollTop; drawFilters(); drawList(); drawDetail(); $('detail').scrollTop = 0; if ($('detail').offsetParent && !$('clist').offsetParent) $('main').scrollTop = 0;
-  record(cover, 'clients'); };
+  record(cover, 'clients');
+  if (cover) { const title = document.querySelector('#detail .dtitle h2'); title?.setAttribute('tabindex', '-1'); title?.focus({ preventScroll: true }); }
+};
 addEventListener('popstate', e => {
   const st = e.state && e.state.lk ? e.state : null, view = st ? st.view : routeView();
   if (!view || !VIEWS.includes(view)) return record(false);   // an address no page owns: show it as the page on screen
@@ -2017,7 +2051,10 @@ document.addEventListener('click', e => {
   const t = e.target; if (!t.closest) return;
   if (t.closest('#navMore')) return setMore(!$('navMore').closest('.rail').classList.contains('open'));
   const v = t.closest('.rail button[data-view]'); if (v) { setMore(false); return go(v.dataset.view); }
-  const g = t.closest('[data-go]'); if (g) { if (g.dataset.lf) window.LK.logsFilter = g.dataset.lf; if (g.dataset.band) window.LK.chanBand = g.dataset.band; return g.classList.contains('bk') ? back(g.dataset.go) : go(g.dataset.go); }   // data-lf: which filter Logs should open with; data-band: the Channels page's band
+  const g = t.closest('[data-go]'); if (g) { if (g.dataset.lf) window.LK.logsFilter = g.dataset.lf; if (g.dataset.band) window.LK.chanBand = g.dataset.band;
+    if (g.classList.contains('bk')) return back(g.dataset.go);
+    go(g.dataset.go); if (g.dataset.section) jumpSettings(g.dataset.section); return;
+  }   // data-lf: which filter Logs should open with; data-band: the Channels page's band
   const lp = t.closest('#v-logs .ptabs button'); if (lp) return setPane(lp.dataset.pane);
   const du = t.closest('[data-usage]'); if (du) { go('logs', du.dataset.usage); return $('dPick').focus(); }
   if (t.closest('#dClear')) { usageMac = null; record(false); drawDays(); return $('dPick').focus(); }
@@ -2034,15 +2071,11 @@ document.addEventListener('click', e => {
     S.md = false; drawFilters(); $('main').scrollTop = listTop; record(false); return (document.querySelector('#clist li.sel') || $('q')).focus({ preventScroll: true }); }
   if (t.closest('#fToggle')) { S.fopen = true; drawFilters(); return $('fDone').focus(); }
   if (t.closest('#fDone')) { S.fopen = false; drawFilters(); return $('fToggle').focus(); }
-  if (t.closest('#fReset, #cClear')) {
-    const clear = t.closest('#cClear');
-    if (clear) S.q = $('q').value = '';
-    S.status = { on: true, off: false }; S.bands = {}; S.types = {}; S.nets = {}; S.aps = {};
-    drawFilters.h = drawFilters.c = drawFilters.n = drawFilters.a = ''; drawFilters(); drawList();
-    if (clear) $('q').focus();
-    return;
-  }
-  if (t.closest('[data-netall]')) { S.nets = {}; drawFilters.n = ''; drawFilters(); drawList(); return $('q').focus(); }
+  if (t.closest('#cClear')) { resetDeviceFilters(true); drawFilters(); drawList(); return $('q').focus(); }
+  if (t.closest('#fReset')) { resetDeviceFilters(); drawFilters(); return drawList(); }
+  const scope = t.closest('[data-scope]'); if (scope) { S.md = false; S.status = { on: true, off: scope.dataset.scope !== 'online' }; S.blocked = scope.dataset.scope === 'blocked'; drawFilters(); return drawList(); }
+  if (t.closest('#settingsClear,[data-settings-reset]')) { $('settingsQuery').value = ''; filterSettings(); return $('settingsQuery').focus(); }
+  if (t.closest('[data-netall]')) { S.md = false; S.nets = {}; drawFilters.n = ''; drawFilters(); drawList(); return $('q').focus(); }
   const al = t.closest('[data-allow]'); if (al) return allowDomain(al.dataset.allow, true);
   const un = t.closest('[data-unallow]'); if (un) return allowDomain(un.dataset.unallow, false);
   const th = t.closest('#thSeg button'); if (th) return setTheme(th.dataset.th);
@@ -2052,20 +2085,30 @@ document.addEventListener('click', e => {
   if (t.closest('#agPass')) return agPass();
   if (t.closest('#adUpdate')) { adUpd.at = Date.now(); adUpd.focus = document.activeElement === t.closest('#adUpdate'); drawAdSettings();
     return call('x', 'adblock_update', {}).then(() => toast('Updating the block list'), f => { adUpd.at = 0; drawAdSettings(); failed(f); }); }
-  const ap = t.closest('[data-app]'); if (ap) { S.q = $('q').value = ap.dataset.app; go('clients'); const f = visible()[0]; if (f) { S.sel = f.mac; drawList(); drawDetail(); } return toast(`Showing devices that use ${ap.dataset.app}`); }
+  const ap = t.closest('[data-app]'); if (ap) { resetDeviceFilters(); S.q = $('q').value = ap.dataset.app; go('clients'); return toast(`Showing devices that use ${ap.dataset.app}`); }
   if (t.closest('[data-upf]')) { S.status = { on: true, off: false }; S.bands = { 5: false, 2.4: false, 6: false, wired: false, unknown: false }; S.types = {}; S.nets = {}; S.aps = {}; drawFilters.h = drawFilters.c = drawFilters.n = drawFilters.a = ''; return go('clients'); }
   const ra = t.closest('[data-roamall]'); if (ra) { S.roamAll = S.roamAll === ra.dataset.roamall ? null : ra.dataset.roamall; drawDetail(); return; }
   const d = t.closest('[data-dev]'); if (d) { if (S.view === 'clients') pick(d.dataset.dev); else go('clients', d.dataset.dev); }
 });
-/* New design, phone: the More sheet. A tap outside closes it and does nothing else; Escape closes it too */
+/* Phone: one flat list of sections, with keyboard focus kept inside while it covers the page. */
 function setMore(open) { const r = $('navMore').closest('.rail'), was = r.classList.contains('open'); r.classList.toggle('open', open); $('navMore').setAttribute('aria-expanded', open);
-  if (open && !was) r.querySelector('button[data-view="map"]').focus(); }
+  $('navMore').setAttribute('aria-label', open ? 'Close sections' : 'All sections'); $('navMore').querySelector('span').textContent = open ? 'Close sections' : 'Sections';
+  $('main').inert = open; document.querySelector('.top').inert = open;
+  if (open && !was) r.querySelector('button.on[data-view]:not([hidden]), button[data-view]:not([hidden])')?.focus();
+  if (!open && was && $('navMore').getClientRects().length) $('navMore').focus(); }
 document.addEventListener('click', e => { const r = $('navMore').closest('.rail'); if (r.classList.contains('open') && !r.contains(e.target)) { e.stopPropagation(); e.preventDefault(); setMore(false); } }, true);
-document.addEventListener('keydown', e => { if (e.key === 'Escape' && $('navMore').closest('.rail').classList.contains('open')) { setMore(false); $('navMore').focus(); } });
+document.addEventListener('keydown', e => {
+  const r = $('navMore').closest('.rail'); if (!r.classList.contains('open')) return;
+  if (e.key === 'Escape') { e.preventDefault(); setMore(false); }
+  if (e.key === 'Tab') { const bs = [...r.querySelectorAll('button')].filter(b => b.getClientRects().length), first = bs[0], last = bs[bs.length - 1];
+    if (e.shiftKey && document.activeElement === first) { e.preventDefault(); last.focus(); }
+    else if (!e.shiftKey && document.activeElement === last) { e.preventDefault(); first.focus(); } }
+});
+matchMedia('(max-width:600px)').addEventListener('change', () => setMore(false));
 document.addEventListener('keydown', e => {
   const t = e.target; if (t.matches && t.matches('g[data-upf]') && (e.key === 'Enter' || e.key === ' ')) { e.preventDefault(); return t.dispatchEvent(new MouseEvent('click', { bubbles: true })); }
   if (!t.matches || !t.matches('li[data-dev], g[data-dev]')) return;
-  if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); t.dispatchEvent(new MouseEvent('click', { bubbles: true })); document.querySelector(`#clist li[data-dev="${t.dataset.dev}"]`)?.focus(); }
+  if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); t.dispatchEvent(new MouseEvent('click', { bubbles: true })); const row = document.querySelector(`#clist li[data-dev="${t.dataset.dev}"]`); if (row?.getClientRects().length) row.focus(); }
   else if (t.tagName === 'LI' && (e.key === 'ArrowDown' || e.key === 'ArrowUp')) { e.preventDefault(); (e.key === 'ArrowDown' ? t.nextElementSibling : t.previousElementSibling)?.focus(); }
 });
 document.addEventListener('change', e => {
@@ -2080,9 +2123,14 @@ document.addEventListener('change', e => {
   else if (t.dataset.apf) S.aps[t.dataset.apf] = t.checked;
   else if (t.dataset.status) S.status[t.dataset.status] = t.checked;
   else return;
-  drawFilters(); drawList();
+  S.md = false; drawFilters(); drawList();
 });
-$('q').addEventListener('input', e => { S.q = e.target.value.trim(); if (D) drawList(); });
+$('q').addEventListener('input', e => { S.md = false; S.q = e.target.value.trim(); drawList(); });
+$('loadRetry').addEventListener('click', () => poll());
+$('q').addEventListener('keydown', e => { if (e.key === 'Escape' && S.q) { S.md = false; S.q = e.target.value = ''; drawList(); } });
+$('homeFind').addEventListener('submit', e => { e.preventDefault(); if (!D) return;
+  const query = $('homeQuery').value.trim(); resetDeviceFilters(true); S.q = $('q').value = query; go('clients'); $('q').focus();
+});
 $('cSort').addEventListener('change', e => { S.deviceSort = e.target.value; saveUI(); if (D) drawList(); });
 $('flowQ').addEventListener('input', drawFlows);
 $('flowProto').addEventListener('change', drawFlows);
@@ -2093,18 +2141,39 @@ $('eQ').addEventListener('keydown', e => { if (e.key === 'Escape' && LG.q) { e.t
 $('redact').addEventListener('click', () => setRedact(!root.classList.contains('redact')));
 const setTheme = t => { kitTheme(t); drawTheme(); if (S.view === 'dash' && D) drawChart(); };   // the topbar button and the Settings control both come here
 $('theme').addEventListener('click', () => setTheme(root.dataset.theme === 'dark' ? 'light' : 'dark'));
-// Settings section index (New design): jump to a section without touching the URL hash, and mark the one in view
+// Search retains the original capability/role visibility; clearing it never reveals unsupported controls.
+function filterSettings() {
+  const query = $('settingsQuery').value.trim().toLowerCase(), words = query.split(/\s+/).filter(Boolean);
+  let count = 0;
+  document.querySelectorAll('#v-settings .scol > .card2').forEach(card => {
+    const text = [card.textContent, card.dataset.keywords || '', ...[...card.querySelectorAll('[data-tip]')].map(el => el.dataset.tip)].join(' ').toLowerCase();
+    const match = words.every(word => text.includes(word));
+    card.toggleAttribute('data-search-hidden', !match); if (match && !card.hidden) count++;
+  });
+  [...$('sIdx').children].forEach(a => a.toggleAttribute('data-search-hidden', !!$(a.hash.slice(1))?.hasAttribute('data-search-hidden')));
+  $('settingsNone').hidden = !query || count > 0; $('settingsClear').hidden = !query;
+  $('settingsCount').textContent = query ? `${count} ${count === 1 ? 'section' : 'sections'} found` : '';
+  sIdx();
+}
+$('settingsQuery').addEventListener('input', filterSettings);
+$('settingsQuery').addEventListener('keydown', e => { if (e.key === 'Escape') { e.target.value = ''; filterSettings(); } });
+function jumpSettings(id) {
+  const card = $(id); if (!card || !card.matches('#v-settings .scol > .card2') || card.hidden) return;
+  if ($('settingsQuery').value && card.hasAttribute('data-search-hidden')) { $('settingsQuery').value = ''; filterSettings(); }
+  card.scrollIntoView({ block: 'start', behavior: 'auto' });
+  const title = card.querySelector('h2') || card; title.setAttribute('tabindex', '-1'); title.focus({ preventScroll: true }); sIdx();
+}
+// Settings section index: jump to the actual section without changing browser history.
 function sIdx() { if (S.view !== 'settings') return;
   // a section counts as reached once its top is within its scroll margin (where a jump puts it, title above the card) and 16px
-  const m = $('main'), top = m.getBoundingClientRect().top + 16, ls = [...$('sIdx').children];
+  const m = $('main'), top = m.getBoundingClientRect().top + 16, ls = [...$('sIdx').children].filter(a => !a.hidden && !a.hasAttribute('data-search-hidden'));
   let on = ls[0]; for (const a of ls) { const c = $(a.hash.slice(1)); if (c && !c.hidden && c.getBoundingClientRect().top <= top + (parseFloat(getComputedStyle(c).scrollMarginTop) || 0)) on = a; }
   // the last short sections can't reach the top: at the bottom, the one just jumped to (its title has the focus), else the last
   if (m.scrollTop + m.clientHeight >= m.scrollHeight - 2) { const f = document.activeElement, h = f && f.matches('#v-settings h2[tabindex="-1"]') ? f : null;
     on = (h && ls.find(a => h.closest(a.hash))) || ls[ls.length - 1]; }
   ls.forEach(a => a.classList.toggle('on', a === on)); }
 $('sIdx').addEventListener('click', e => { const a = e.target.closest('a'); if (!a) return; e.preventDefault();
-  const c = $(a.hash.slice(1)); c.scrollIntoView({ block: 'start', behavior: matchMedia('(prefers-reduced-motion: reduce)').matches ? 'auto' : 'smooth' });
-  (c.querySelector('h2') || c).setAttribute('tabindex', '-1'); (c.querySelector('h2') || c).focus({ preventScroll: true }); sIdx(); });   // (at the bottom already: no scroll follows)
+  jumpSettings(a.hash.slice(1)); });
 $('main').addEventListener('scroll', sIdx, { passive: true });
 $('allowForm').addEventListener('submit', e => {
   e.preventDefault(); const d = $('allowIn').value.trim().toLowerCase().replace(/^https?:\/\//, '').replace(/[/:].*$/, '');

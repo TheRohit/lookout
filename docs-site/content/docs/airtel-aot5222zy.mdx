@@ -69,5 +69,5 @@ Run CLI commands with `lua /tmp/app/lookout/cli.lua <command>`.
 
 ## Remote access and cloud sync
 
-- **Cloud sync**: Create a Turso database, apply `router/schema.sql`, and configure it via **Settings → Recording → Cloud sync** or `/tmp/app/lookout/data/turso.env` (`chmod 600`).
+- **Cloud sync**: Create a Turso database, apply `router/schema.sql`, and configure it on the **Cloud sync** page or via `/tmp/app/lookout/data/turso.env` (`chmod 600`).
 - **Remote access**: Tailscale is unavailable because the vendor kernel lacks a TUN device. Run an official static `cloudflared` binary from its own block in `/etc/rc.local` pointing to `http://192.168.1.1:8080` behind Cloudflare Access. Lookout's install and upgrade scripts leave your custom `cloudflared` block untouched.

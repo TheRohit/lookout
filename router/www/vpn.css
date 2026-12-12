@@ -6,7 +6,7 @@
 /* ---------- page ---------- */
 #v-vpn .fw{gap:var(--s4)}
 #v-vpn .vhd{display:flex; align-items:center; flex-wrap:wrap; gap:var(--s1) var(--s3); min-height:32px}
-#v-vpn .vhd h1{margin:0; font-size:var(--fs-title, 15px); line-height:20px; font-weight:600}
+#v-vpn .vhd h2{margin:0; font-size:var(--fs-title, 15px); line-height:20px; font-weight:600}
 #v-vpn .vhd .r{margin-left:auto}
 #v-vpn .itx,#vpnDlg .itx{display:flex; align-items:flex-start; min-width:0}
 #v-vpn .itx > .gl,#vpnDlg .itx > .gl{display:inline-flex; flex:none; margin:2px 6px 0 0}

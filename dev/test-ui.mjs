@@ -635,8 +635,8 @@ for (const f of readdirSync(new URL("../router/www/", import.meta.url)).filter(f
     check("model: a parent that is itself or not on the list is dropped; a ring is cut once", L4.nodes.slice(1).map(n => n.parent && n.parent.node), [null, "5ea1ab01", null, null, "5ea1ab01"]);
     const app = read("router/www/app.js"), apsj = read("router/www/aps.js"), idx = read("router/www/index.html");
     const VW = vm.runInNewContext("(" + app.match(/const VIEWS = (\[[^\]]*\]);/)[1] + ")");
-    check("ui: Access points is its own page, between Wi-Fi and Devices, at /access-points", [VW.indexOf("aps") === VW.indexOf("radios") + 1, /aps: 'access-points'/.test(app),
-      /data-view="radios"[^]*data-view="aps"[^]*data-view="clients"/.test(idx), /id="v-aps"/.test(idx)], [true, true, true, true]);
+    check("ui: Access points is its own page in the Wi-Fi group, at /access-points", [VW.indexOf("aps") === VW.indexOf("radios") + 1, /aps: 'access-points'/.test(app),
+      /data-view="radios"[^]*data-view="aps"[^]*class="navgroup">Tools/.test(idx), /id="v-aps"/.test(idx)], [true, true, true, true]);
     check("ui: Performance is its own page at /performance, after Live, opened from Home's health card", [VW.indexOf("perf") === VW.indexOf("flows") + 1, /perf: 'performance'/.test(app),
       /data-view="flows"[^]*data-view="perf"[^]*data-view="logs"/.test(idx), /id="v-perf"/.test(idx), /<script[^>]*src="perf\.js">/.test(idx), /<link href="perf\.css"/.test(idx),
       /id="rH2"[^\n]*data-go="perf"/.test(idx), /\|performance\|/.test(idx), /'flows', 'perf', 'logs'/.test(app)], [true, true, true, true, true, true, true, true, true]);
