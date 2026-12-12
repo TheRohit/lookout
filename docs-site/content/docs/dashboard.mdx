@@ -78,6 +78,14 @@ Trace the path from the internet through your router, radios, and switch ports t
 
 If **Daily usage** or room coverage reports a read error even though files exist, check that the dashboard user (`lookout`) can traverse every parent folder of the history directory and read the saved files. On a USB drive formatted on another machine, the mount point (for example `/mnt/usb`) may be `0700`: running `chmod a+x /mnt/usb` lets the dashboard reach `/mnt/usb/lookout` without exposing other files on the drive. Lookout also checks this during setup and shows a storage health warning on the dashboard.
 
+### Performance
+
+See how busy the processor is and where the memory goes, split by service: Wi-Fi, the ad blocker, Lookout, DHCP and DNS, the router's own system, any other service, and the kernel's work moving packets. The page shows the numbers now, charts of the last hour or 24 hours, each service's programs, the three busiest moments with the service behind each, and a warning when memory runs low. Open it from **Performance** on the Router health card, or under **More** on a phone.
+
+The big number is the processor right now; the note under it gives the **busiest minute** of the last hour (or the busiest 5 minutes of the day), so a busy moment now can read higher than it. A stretch with no readings, while Lookout was stopped or restarting, is shaded on both charts and labelled **No readings** where it is wide enough; point at it to see when it started and ended. Lookout saves this history every minute and when it stops, so a restart leaves a gap of about a minute. A reboot of the router starts the history over.
+
+![Performance page with processor and memory by service](/screens/performance.png)
+
 ### Settings
 
 Configure router details, recording options, [cloud sync](/docs/cloud-sync), [remote access](/docs/remote-access), the ad blocker (StevenBlack hosts updates and allowlist), blocked devices, theme, and updates. Opening **Run setup again** loads your current settings (including your active data folder and ad-blocker state) and lets you return to the dashboard at any time without re-running setup.

@@ -130,7 +130,7 @@ plus synthetic history, DNS stats, events and flows.
                      lookouts, cloud sync, remote access and lookout 1.0.1 available (1.0.0 installed); no access point
                      down, no crash today
   --empty          a brand-new install: no devices, history, events or insights yet (Channels: no neighbours)
-    --perf=tight|pending|gap  Performance: memory nearly full (the ad blocker grew), no reading yet (the first answer), or lookout stopped for 10 hours
+    --perf=tight|pending|gap|restart  Performance: memory nearly full (the ad blocker grew), no reading yet (the first answer), lookout stopped for 10 hours, or restarted twice in the last hour
     --radar=N        Channels: radar hits on 5 GHz this week (default 1; 0: back at the set 160 MHz)
     --radar-min=N    Channels: the last radar hit N minutes ago (default 60; under 30: Restore must wait)
     --read-only-channels  Channels: a router that cannot change channels (no buttons)

@@ -127,6 +127,19 @@ T.test("perf: a saved history that does not add up is dropped, the other kept", 
   os.execute("rm -rf " .. tmp)
 end)
 
+T.test("perf: save() keeps the closed minutes for the next start (a clean stop calls it)", function()
+  local tmp = T.tmpdir()
+  local sys = require "lookout.sys"
+  sys.setup({ own = { RUN = tmp } })
+  PF.init({ cfg = { run_dir = tmp } })
+  PF.push(PF.HIST.h, { n = 60 }, { start = 60, el = 100, busy = 20, g = { net = 10 }, mem = 1048576, memn = 1 })
+  PF.save()
+  PF.init({ cfg = { run_dir = tmp } })
+  T.same(PF.HIST.h.t, { 60 }); T.same(PF.HIST.h.cpu, { 200 }); T.same(PF.HIST.h.g.net, { 100 })
+  T.eq(PF.SAVE_EVERY, 60)
+  os.execute("rm -rf " .. tmp)
+end)
+
 T.test("perf: a real scan of this machine", function()
   local tmp = T.tmpdir()
   local sys = require "lookout.sys"

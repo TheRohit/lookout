@@ -634,6 +634,8 @@ for (const f of readdirSync(new URL("../router/www/", import.meta.url)).filter(f
     {
       const pj = read("router/www/perf.js");
       check("ui: Performance colours follow the service, never its rank; text never takes a series colour", [/const SLOT = \{ net: 1, wifi: 2, ads: 3, lookout: 4, dns: 5 \}/.test(pj), !/color:\$\{col\(/.test(pj)], [true, true]);
+      check("ui: Performance explains every stretch with no readings, however narrow, and calls the peak the busiest minute",
+        [/const hole = holes\(h\)\.find/.test(pj), /function showHole\(/.test(pj), (pj.match(/shade\(f[cm], h\)/g) || []).length, /out\.push\(\[h\.t0, h\.t\[0\]\]\)/.test(pj), /busiest minute \$\{/.test(pj), /peak \$\{Math\.round\(peak\)\}%/.test(pj)], [true, true, 2, true, true, false]);
       check("ui: Performance names no product and leaks no process arguments", [/AdGuard/.test(pj), /cmdline/.test(pj)], [false, false]);
     }
     check("ui: a box's page rides in history like a device's: back and forward work", [/S\.ap = view === 'aps' && st && st\.ap/.test(app), /ap: S\.view === 'aps' \? S\.ap : null/.test(app)], [true, true]);
