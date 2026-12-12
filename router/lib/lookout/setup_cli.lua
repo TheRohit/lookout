@@ -79,7 +79,7 @@ function M.run(a, env)
   local st = S.load(base)
   local state = S.setup_state(st)
   local rep, probes, inv = detect(cfg, base)
-  local e = SETUP.enrich(rep, inv)
+  local e = SETUP.enrich(rep, inv, st)
   local prop = e.proposal
   local consents, schedule = {}, { dns_restart = "never" }
   local draft = prop
@@ -87,7 +87,7 @@ function M.run(a, env)
 
   if a.print_defaults then
     local d = SETUP.clean_draft(prop) or prop
-    local p = SETUP.plan(d, rep, inv, { state = "complete" })
+    local p = SETUP.plan(d, rep, inv, { state = "complete", settings = st })
     say(encode({ draft = prop, consents = consent_ids(p), schedule = { dns_restart = "never" } }, true))
     return 0
   end
@@ -146,7 +146,7 @@ function M.run(a, env)
 
   local d, why = SETUP.clean_draft(draft)
   if not d then err("the answers have a value lookout does not accept: ", tostring(why)); return 2 end
-  local p = SETUP.plan(d, rep, inv, { state = state })
+  local p = SETUP.plan(d, rep, inv, { state = state, settings = st })
   if not p.valid then
     for _, x in ipairs(p.errors) do err(x.why, " (", x.field, ")") end
     return 2
@@ -169,6 +169,7 @@ function M.run(a, env)
   for _, s in ipairs(job.steps) do say("  ", s.status == "skipped" and "skip  " or "do    ", s.text) end
   if not a.auto and not a.answers and not a.yes and not yes(say, "Apply?", true) then say("Nothing was changed."); return 1 end
   local ctx = SETUPD.step_ctx(cfg, base, cfg.run_dir, d, probes, rep, nil)
+  ctx.inventory = inv
   ctx.progress = function(j)
     for _, s in ipairs(j.steps) do if s.status == "running" and not s.said then s.said = true; io.write("  ", s.text, " ... "); io.flush() end
       if s.said and s.status ~= "running" and not s.done_said then s.done_said = true; say(s.status, s.detail and s.detail ~= SETUP.NULL and (": " .. s.detail) or "") end end

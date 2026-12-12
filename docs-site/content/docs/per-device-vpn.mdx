@@ -52,6 +52,7 @@ Both each VPN connection and individual devices support independent overrides:
 
 | Setting | Options | Behavior |
 | --- | --- | --- |
+| **Connection switch** | **On** or **Off** | Turn a connection off without removing its configuration or device list. Its devices return to the normal internet connection while it is off, and resume using the VPN when turned back on. |
 | **When VPN stops** | **No internet** (kill switch) or **Normal connection** | With **No internet**, a firewall forward guard keeps the device off the WAN if the tunnel drops, and a boot guard holds traffic until `lookoutd` starts. |
 | **DNS lookups** | **VPN DNS** or **Router DNS** | Controls whether the device's DNS queries go through the tunnel or stay on the router's resolver. |
 

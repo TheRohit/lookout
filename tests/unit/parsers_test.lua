@@ -281,3 +281,268 @@ T.test("history: a finished minute becomes a bar", function()
   os.execute("rm -rf " .. tmp)
   if not ok then error(err, 0) end
 end)
+
+T.test("history: restarts keep the in-progress 6h bar and flush finished ones", function()
+  local tmp = T.tmpdir()
+  local t0 = 1770000000 - (1770000000 % 21600) + 1800   -- 30 min into a 6 h bar
+  local clock = t0
+  sys.setup({})
+  local orig_now = sys.now; sys.now = function() return clock end
+  local ok, err = pcall(function()
+    local L = { cfg = { run_dir = tmp, data_dir = tmp, base = tmp, oneshot = true } }
+    require("lookout.sync.queue").init(L)
+    local H = require "lookout.analytics.history"
+    L.P = H.load(tmp)
+    require("lookout.analytics.insights").init(L)
+    -- 3 hours of traffic (3 finished w1 bars, 0 finished m1 bars yet)
+    for hr = 0, 2 do
+      clock = t0 + hr * 3600 + 60
+      H.tick(clock, 1e9, 2e8, 5e8, 10)
+    end
+    clock = t0 + 3 * 3600 + 60
+    H.tick(clock, 5e8, 1e8, 2e8, 8)
+    sys.writef(tmp .. "/hist.json", sys.json.stringify(L.P))
+
+    -- restart within the same 6 h bar: m1 must keep all 3.5 GB rx
+    clock = clock + 120
+    L.P = H.load(tmp)
+    local tot = H.totals(clock)
+    T.eq(tot.m1.rx, 3.5e9, "m1 keeps bytes across same-bucket restart")
+    T.eq(tot.m1.tx, 7e8, "m1 keeps tx bytes across same-bucket restart")
+    T.eq(tot.m1.rx, tot.w1.rx, "30-day total matches 7-day total")
+
+    -- restart after the 6 h boundary passed while down: finished bar is flushed, not dropped
+    sys.writef(tmp .. "/hist.json", sys.json.stringify(L.P))
+    clock = t0 + 21600 + 300
+    L.P = H.load(tmp)
+    T.eq(#L.P.m1.d, 1, "finished 6 h bar flushed on startup")
+    T.eq(L.P.hb.m1.r[1], 3.5e9, "flushed 6 h bar keeps exact bytes")
+    T.eq(H.totals(clock).m1.rx, 3.5e9, "30-day total survives cross-boundary restart")
+  end)
+  sys.now = orig_now
+  os.execute("rm -rf " .. tmp)
+  if not ok then error(err, 0) end
+end)
+
+T.test("history: upgrading an undercounted hist.json repairs m1 from w1 exact bytes", function()
+  local tmp = T.tmpdir()
+  local base = 1770000000 - (1770000000 % 21600)
+  local clock = base + 2 * 3600 + 300   -- 2 hours into current 6 h bar
+  sys.setup({})
+  local orig_now = sys.now; sys.now = function() return clock end
+  local ok, err = pcall(function()
+    -- 14 hourly w1 bars (12 in two completed 6h windows + 2 in current 6h window),
+    -- while legacy m1 lost half its bytes across restarts and has no P.acc
+    local wd, wu, ww, wc, wr, wt, whw = {}, {}, {}, {}, {}, {}, {}
+    for i = 1, 14 do
+      wd[i], wu[i], ww[i], wc[i] = 2.2, 0.4, 1.0, 12
+      wr[i], wt[i], whw[i] = 1e9, 2e8, 5e8
+    end
+    local legacy = {
+      h1 = { d = {}, u = {}, w = {}, c = {} },
+      d1 = { d = {}, u = {}, w = {}, c = {} },
+      w1 = { d = wd, u = wu, w = ww, c = wc },
+      m1 = { d = { 1.1, 1.1 }, u = { 0.2, 0.2 }, w = { 0.5, 0.5 }, c = { 12, 12 } },
+      hb = {
+        h1 = { r = {}, t = {}, w = {} },
+        d1 = { r = {}, t = {}, w = {} },
+        w1 = { r = wr, t = wt, w = whw },
+        m1 = { r = { 3e9, 3e9 }, t = { 6e8, 6e8 }, w = { 1.5e9, 1.5e9 } },
+      },
+      -- file evidence that the legacy collector was alive in the hour just closed and in the
+      -- current one: only then can w1's newest bar be anchored to the clock
+      seen = { aa = base + 2 * 3600 + 10 },
+      events = { { base + 2 * 3600 - 60, "aa:bb:cc:dd:ee:ff", "device", "seen" } },
+    }
+    sys.writef(tmp .. "/hist.json", sys.json.stringify(legacy))
+    local L = { cfg = { run_dir = tmp, data_dir = tmp, base = tmp, oneshot = true } }
+    require("lookout.sync.queue").init(L)
+    local H = require "lookout.analytics.history"
+    L.P = H.load(tmp)
+    local tot = H.totals(clock)
+    T.eq(tot.w1.rx, 14e9, "w1 has 14 GB")
+    T.eq(tot.m1.rx, 14e9, "repaired m1 matches w1 exact bytes")
+    T.eq(tot.m1.tx, 2.8e9, "repaired m1 tx matches w1 exact bytes")
+    T.eq(#L.P.hb.m1.r, 2, "repaired m1 writes exact hb entries")
+    T.eq(H.acc.m1.rx, 2e9, "current 6 h bar seeded from trailing 2 w1 hours")
+  end)
+  sys.now = orig_now
+  os.execute("rm -rf " .. tmp)
+  if not ok then error(err, 0) end
+end)
+
+T.test("history: NTP clock jump on empty accumulator does not push a phantom bar", function()
+  local tmp = T.tmpdir()
+  local clock = 1700000000
+  sys.setup({})
+  local orig_now = sys.now; sys.now = function() return clock end
+  local ok, err = pcall(function()
+    local L = { cfg = { run_dir = tmp, data_dir = tmp, base = tmp, oneshot = true } }
+    require("lookout.sync.queue").init(L)
+    local H = require "lookout.analytics.history"
+    L.P = H.load(tmp)
+    require("lookout.analytics.insights").init(L)
+    -- clock jumps forward by 1 year before any traffic ticks
+    clock = 1770000100
+    H.tick(clock, 1e6, 2e5, 0, 5)
+    T.eq(#L.P.m1.d, 0, "no phantom empty 6 h bar")
+    T.eq(#L.P.w1.d, 0, "no phantom empty 1 h bar")
+    T.eq(H.totals(clock).m1.rx, 1e6, "real traffic still counted")
+  end)
+  sys.now = orig_now
+  os.execute("rm -rf " .. tmp)
+  if not ok then error(err, 0) end
+end)
+
+T.test("history: an upgrade without clock evidence keeps saved m1 bars as they are", function()
+  local tmp = T.tmpdir()
+  local base = 1770000000 - (1770000000 % 21600)
+  local clock = base + 2 * 3600 + 300
+  sys.setup({})
+  local orig_now = sys.now; sys.now = function() return clock end
+  local ok, err = pcall(function()
+    -- same undercounted legacy file but nothing in it proves when the old collector was last
+    -- alive: w1's bars cannot be anchored, so no bytes may be moved or dropped
+    local wd, wu, ww, wc, wr, wt, whw = {}, {}, {}, {}, {}, {}, {}
+    for i = 1, 14 do
+      wd[i], wu[i], ww[i], wc[i] = 2.2, 0.4, 1.0, 12
+      wr[i], wt[i], whw[i] = 1e9, 2e8, 5e8
+    end
+    local legacy = {
+      h1 = { d = {}, u = {}, w = {}, c = {} },
+      d1 = { d = {}, u = {}, w = {}, c = {} },
+      w1 = { d = wd, u = wu, w = ww, c = wc },
+      m1 = { d = { 1.1, 1.1 }, u = { 0.2, 0.2 }, w = { 0.5, 0.5 }, c = { 12, 12 } },
+      hb = {
+        h1 = { r = {}, t = {}, w = {} },
+        d1 = { r = {}, t = {}, w = {} },
+        w1 = { r = wr, t = wt, w = whw },
+        m1 = { r = { 3e9, 3e9 }, t = { 6e8, 6e8 }, w = { 1.5e9, 1.5e9 } },
+      },
+    }
+    sys.writef(tmp .. "/hist.json", sys.json.stringify(legacy))
+    local L = { cfg = { run_dir = tmp, data_dir = tmp, base = tmp, oneshot = true } }
+    require("lookout.sync.queue").init(L)
+    local H = require "lookout.analytics.history"
+    L.P = H.load(tmp)
+    T.same(L.P.hb.m1.r, { 3e9, 3e9 }, "m1 bars kept when w1 cannot be anchored")
+    T.eq(#L.P.m1.d, 2, "no monthly bar dropped")
+    T.eq(H.acc.m1.rx, 0, "the open 6 h bar is not seeded from unanchored hours")
+  end)
+  sys.now = orig_now
+  os.execute("rm -rf " .. tmp)
+  if not ok then error(err, 0) end
+end)
+
+T.test("history: a rebuild never drops a saved monthly bar with more bytes", function()
+  local tmp = T.tmpdir()
+  local base = 1770000000 - (1770000000 % 21600)
+  local clock = base + 2 * 3600 + 300
+  sys.setup({})
+  local orig_now = sys.now; sys.now = function() return clock end
+  local ok, err = pcall(function()
+    -- anchored w1 (evidence present), but its newest saved 6 h window holds more than w1's
+    -- bars could rebuild, as after a gap: the saved bar keeps its bytes
+    local wd, wu, ww, wc, wr, wt, whw = {}, {}, {}, {}, {}, {}, {}
+    for i = 1, 14 do
+      wd[i], wu[i], ww[i], wc[i] = 2.2, 0.4, 1.0, 12
+      wr[i], wt[i], whw[i] = 1e9, 2e8, 5e8
+    end
+    local legacy = {
+      h1 = { d = {}, u = {}, w = {}, c = {} },
+      d1 = { d = {}, u = {}, w = {}, c = {} },
+      w1 = { d = wd, u = wu, w = ww, c = wc },
+      m1 = { d = { 1.1, 8.8 }, u = { 0.2, 1.6 }, w = { 0.5, 4.4 }, c = { 12, 12 } },
+      hb = {
+        h1 = { r = {}, t = {}, w = {} },
+        d1 = { r = {}, t = {}, w = {} },
+        w1 = { r = wr, t = wt, w = whw },
+        m1 = { r = { 3e9, 9e9 }, t = { 6e8, 1.8e9 }, w = { 1.5e9, 4.5e9 } },
+      },
+      seen = { aa = base + 2 * 3600 + 10 },
+      events = { { base + 2 * 3600 - 60, "aa:bb:cc:dd:ee:ff", "device", "seen" } },
+    }
+    sys.writef(tmp .. "/hist.json", sys.json.stringify(legacy))
+    local L = { cfg = { run_dir = tmp, data_dir = tmp, base = tmp, oneshot = true } }
+    require("lookout.sync.queue").init(L)
+    local H = require "lookout.analytics.history"
+    L.P = H.load(tmp)
+    -- rebuilt 6 h bars hold 6 x (1e9 + 2e8) = 7.2e9 < the saved 9e9 + 1.8e9
+    T.eq(L.P.hb.m1.r[2], 9e9, "fuller saved bar kept")
+    T.eq(#L.P.m1.d, 2, "no bar dropped under the rebuilt tail")
+    T.eq(H.acc.m1.rx, 2e9, "the open 6 h bar still picks up the trailing w1 hours")
+  end)
+  sys.now = orig_now
+  os.execute("rm -rf " .. tmp)
+  if not ok then error(err, 0) end
+end)
+
+T.test("history: a saved bar that looks future-dated survives a clock-behind boot", function()
+  local tmp = T.tmpdir()
+  local base = 1770000000 - (1770000000 % 3600)
+  local clock = base
+  sys.setup({})
+  local orig_now = sys.now; sys.now = function() return clock end
+  local ok, err = pcall(function()
+    -- saved on a clean stop; this boot's clock is an hour behind the saved 1 h bar
+    sys.writef(tmp .. "/hist.json", sys.json.stringify({
+      acc = { w1 = { start = base + 3600, rx = 4e9, tx = 5e8, w = 1e9, c = 30, cn = 3 } },
+    }))
+    local L = { cfg = { run_dir = tmp, data_dir = tmp, base = tmp, oneshot = true } }
+    require("lookout.sync.queue").init(L)
+    local H = require "lookout.analytics.history"
+    L.P = H.load(tmp)
+    T.eq(H.acc.w1.rx, 0, "live bar starts empty")
+    T.eq(L.P.accf.w1.rx, 4e9, "the saved bar is held, not dropped")
+    clock = base + 60
+    H.tick(clock, 1e6, 0, 0, 5)
+    T.eq(L.P.accf.w1.rx, 4e9, "still held while its window is future")
+    -- the clock catches up into the saved window: the bytes merge instead of restarting at 0
+    clock = base + 3600 + 30
+    H.tick(clock, 1e6, 0, 0, 5)
+    T.eq(H.acc.w1.rx, 4e9 + 1e6, "saved bytes merge once the clock reaches the window")
+    T.eq(L.P.accf.w1, nil, "pending entry cleared")
+  end)
+  sys.now = orig_now
+  os.execute("rm -rf " .. tmp)
+  if not ok then error(err, 0) end
+end)
+
+T.test("history: a rebuild that keeps half the saved bars adds only the bars it dropped", function()
+  local tmp = T.tmpdir()
+  local base = 1770000000 - (1770000000 % 21600)
+  local clock = base + 300   -- at a 6 h boundary: nothing of the open bar to seed
+  sys.setup({})
+  local orig_now = sys.now; sys.now = function() return clock end
+  local ok, err = pcall(function()
+    -- saved m1 {1,5,1,1} GB vs rebuilt tail {4,3,3} GB: the two newest replacements pass,
+    -- the 4 GB rebuilt bar fails against the saved 5 GB and must not be appended either
+    local wd, wu, ww, wc, wr, wt, whw = {}, {}, {}, {}, {}, {}, {}
+    for i = 1, 18 do wd[i], wu[i], ww[i], wc[i], wr[i], wt[i], whw[i] = 0, 0, 0, 0, 0, 0, 0 end
+    wr[1], wr[7], wr[13] = 4e9, 3e9, 3e9
+    local legacy = {
+      h1 = { d = {}, u = {}, w = {}, c = {} },
+      d1 = { d = {}, u = {}, w = {}, c = {} },
+      w1 = { d = wd, u = wu, w = ww, c = wc },
+      m1 = { d = { 1.1, 8.8, 1.1, 1.1 }, u = { 0.2, 1.6, 0.2, 0.2 }, w = { 0.5, 4.4, 0.5, 0.5 }, c = { 12, 12, 12, 12 } },
+      hb = {
+        h1 = { r = {}, t = {}, w = {} },
+        d1 = { r = {}, t = {}, w = {} },
+        w1 = { r = wr, t = wt, w = whw },
+        m1 = { r = { 1e9, 5e9, 1e9, 1e9 }, t = { 0, 0, 0, 0 }, w = { 0, 0, 0, 0 } },
+      },
+      seen = { aa = base + 10 },
+      events = { { base - 60, "aa:bb:cc:dd:ee:ff", "device", "seen" } },
+    }
+    sys.writef(tmp .. "/hist.json", sys.json.stringify(legacy))
+    local L = { cfg = { run_dir = tmp, data_dir = tmp, base = tmp, oneshot = true } }
+    require("lookout.sync.queue").init(L)
+    local H = require "lookout.analytics.history"
+    L.P = H.load(tmp)
+    T.same(L.P.hb.m1.r, { 1e9, 5e9, 3e9, 3e9 }, "only the two newest rebuilt bars replace saved ones")
+    T.eq(#L.P.m1.d, 4, "no extra rebuilt bar appended next to saved bars")
+  end)
+  sys.now = orig_now
+  os.execute("rm -rf " .. tmp)
+  if not ok then error(err, 0) end
+end)

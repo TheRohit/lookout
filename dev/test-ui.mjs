@@ -43,6 +43,122 @@ function router(routes) {
   return { fetch, log };
 }
 async function failure(p) { try { await p; return null; } catch (f) { return { kind: f.kind, code: f.code, status: f.status }; } }
+function wizard(routes, hash, saved, state = null) {
+  const R = router(routes), timers = [], events = {}, els = new Map();
+  const el = id => {
+    if (!els.has(id)) els.set(id, { hidden: true, dataset: {}, style: {},
+      classList: { contains: () => false, toggle() {} }, addEventListener() {}, setAttribute() {}, focus() {}, select() {} });
+    return els.get(id);
+  };
+  const location = { hash, pathname: "/setup.html", search: "" };
+  let stored = JSON.stringify(saved);
+  const P = page(["call.js"], {
+    fetch: R.fetch, location, history: { state, replaceState(s, _t, url) { this.state = s; location.hash = url.includes("#") ? url.slice(url.indexOf("#")) : ""; } },
+    sessionStorage: { getItem: () => stored, setItem(_k, v) { stored = v; }, removeItem() { stored = null; } },
+    document: { documentElement: el("root"), querySelector: el, addEventListener(k, f) { events[k] = f; } },
+    addEventListener() {}, setTimeout(f) { timers.push(f); return timers.length; }, clearTimeout() {},
+    LOOKOUT_KIT: { $: el, esc: s => String(s), plural: (n, w) => `${n} ${w}`, SI: {}, toast() {}, setTheme() {},
+      redaction: () => ({ set() {}, names() {} }) },
+  });
+  vm.runInContext(read("router/www/setup.js").replace(/\bboot\(\);\s*\}\)\(\);\s*$/,
+    "window.wizard = { W, boot, detect, render, actionBar, vStorage, vApply, vFirst }; })();"), P);
+  return { ...P.wizard, el, events, timers, log: R.log, location, stored: () => stored };
+}
+{
+  const status = { state: "complete", session: true, auth: {} };
+  const proposal = { storage: { data_dir: "/flash", mode: "flash", preset: "standard" }, server: { auth: "key", listen: ["lan"] },
+    interfaces: [{ name: "lan", role: "lan" }], wifi: [], features: {}, dns: {} };
+  const report = { running: false, router: {}, checks: [], proposal };
+  let fresh = false;
+  const r = wizard([
+    ["api/setup/status", { body: status }],
+    ["api/setup/interfaces", () => ({ body: { lan: [], wan: [], wifi: [], fresh } })],
+    ["api/setup/storage", () => ({ body: { candidates: fresh ? [{ path: "/usb", warnings: [], kind: "usb", persistent: true }] : [] } })],
+    ["api/setup/detect?refresh=1", { body: { running: true, checks: [], total: 1 } }],
+    ["api/setup/detect", () => ({ body: report })],
+    ["api/setup/estimate", { body: { candidates: [] } }],
+    ["api/setup/firstdata", { body: {} }],
+    ["api/setup/apply", { status: 409, body: { error: "required" } }],
+  ], "#step=storage", { v: 1, applied: true, step: "firstdata", draft: { ...proposal, storage: { ...proposal.storage, data_dir: "/stale" } } });
+  await r.boot(); await new Promise(setImmediate);
+  check("setup: a Settings link starts fresh instead of resuming First Data", [r.W.step, r.W.applied, r.W.draft.storage.data_dir], ["storage", false, "/flash"]);
+  const routes = [
+    ["api/setup/status", { body: status }],
+    ["api/setup/interfaces", { body: { lan: [], wan: [], wifi: [] } }],
+    ["api/setup/storage", { body: { candidates: [] } }],
+    ["api/setup/detect", { body: { ...report, proposal: { ...proposal, features: { per_device_domains: false } } } }],
+    ["api/setup/estimate", { body: { candidates: [] } }],
+  ];
+  const unfinished = { v: 1, step: "storage", draft: { ...proposal, features: { per_device_domains: true } } };
+  const reopened = wizard(routes, "#step=storage", unfinished);
+  await reopened.boot(); await new Promise(setImmediate);
+  check("setup: reopening Storage from Settings uses current site-list preference", reopened.W.draft.features.per_device_domains, false);
+  const reloaded = wizard(routes, "#step=storage", unfinished, { lookoutSetup: true });
+  await reloaded.boot(); await new Promise(setImmediate);
+  check("setup: reloading an unfinished wizard keeps the draft", reloaded.W.draft.features.per_device_domains, true);
+  await r.detect(true);
+  check("setup: recheck sends the refresh query and waits for inventory", [r.log.at(-1).url, r.W.report.running, r.W.ifaces.fresh], ["api/setup/detect?refresh=1", true, false]);
+  fresh = true;
+  await r.timers.shift()(); await new Promise(setImmediate);
+  check("setup: completed recheck reloads both inventories", [r.W.ifaces.fresh, r.W.storage.candidates[0].path], [true, "/usb"]);
+  r.W.step = "review";
+  const failed = { id: "data_dir", text: "Create folder", status: "failed", detail: "Not writable" };
+  r.W.run = { done: true, ok: false, steps: [{ ...failed, required: true }] };
+  check("setup: required failure offers retry only", [r.actionBar().includes('data-act="retry"'), r.actionBar().includes("skipfail"), r.vApply().includes("continue without")], [true, false, false]);
+  r.W.run.steps = [failed];
+  ok("setup: optional failure offers skip", r.actionBar().includes("skipfail"));
+  await r.events.click({ target: { closest: sel => sel === "[data-act]" ? { dataset: { act: "skipfail" } } : null } });
+  check("setup: rejected skip retains failed status and detail", r.W.run, { done: true, ok: false, steps: [failed] });
+  r.W.run = { done: true, ok: false, steps: [], error: "invalid" };
+  check("setup: failure with no failed step shows error and Back to Review", [
+    r.vApply().includes("Some settings are no longer valid."),
+    r.actionBar().includes('data-act="backreview"'),
+    r.actionBar().includes('data-act="retry"'),
+  ], [true, true, false]);
+  r.W.job = "0123abcd";
+  await r.events.click({ target: { closest: sel => sel === "[data-act]" ? { dataset: { act: "backreview" } } : null } });
+  check("setup: Back to Review clears the failed job", [r.W.run, r.W.job], [null, null]);
+  r.W.step = "storage";
+  r.W.storage = { candidates: [{ path: "/flash", label: "Flash", kind: "flash", persistent: true, free_bytes: 50e6, warnings: [], offered: true }] };
+  r.W.draft.storage.days = 60;
+  ok("setup: custom history length uses 4-column grid", r.vStorage().includes('class="opts four"'));
+  r.W.draft.storage.days = 31;
+  ok("setup: standard history length keeps 3-column grid", r.vStorage().includes('class="opts three"'));
+  r.W.first = { elapsed_s: 1, wan: { ok: false, hint: "Check the counters." } };
+  ok("setup: First Data labels the dashboard destination correctly", r.vFirst().includes('href="./">Open dashboard</a>'));
+  r.W.run = null; r.W.applied = false; r.W.step = "router"; r.render();
+  check("setup: completed router step offers dashboard return in header and action bar", [
+    r.el("backDash").hidden,
+    r.actionBar().includes('href="./" data-exit>Back to dashboard</a>'),
+  ], [false, true]);
+  r.W.step = "storage"; r.render();
+  check("setup: completed middle step keeps header dashboard link and Back button", [
+    r.el("backDash").hidden,
+    r.actionBar().includes('data-act="back"'),
+  ], [false, true]);
+  r.W.run = { done: false, steps: [] }; r.render();
+  check("setup: header dashboard link hides while applying", r.el("backDash").hidden, true);
+  r.W.run = null; r.W.step = "firstdata"; r.render();
+  check("setup: header dashboard link hides on First Data", r.el("backDash").hidden, true);
+  await r.events.click({ target: { closest: sel => sel === "[data-exit]" ? {} : null } });
+  check("setup: exiting to dashboard clears saved setup draft", r.stored(), null);
+
+  const code = "7KQ2M9XD4WFPR3TZH8CNV6JEP2";
+  const l = wizard([
+    ["api/setup/status", { body: { state: "new", session: false, auth: { luci: true } } }],
+    ["api/setup/claim", { body: { ok: true } }],
+    ["api/setup/detect", { body: report }],
+    ["api/setup/interfaces", { body: { lan: [], wan: [], wifi: [] } }],
+    ["api/setup/storage", { body: { candidates: [] } }],
+  ], "#setup=" + code, null);
+  await l.boot(); await new Promise(setImmediate);
+  check("setup: LuCI handoff exchanges its code before detection", [l.log[1], l.log.at(-1).url, l.location.hash], [
+    { url: "api/setup/claim", method: "POST", headers: l.log[1].headers, body: { token: code } }, "api/setup/detect", "#step=router"]);
+  check("setup: first-run router step hides dashboard return links", [
+    l.el("backDash").hidden,
+    l.actionBar().includes("Back to dashboard"),
+  ], [true, false]);
+}
 
 /* ---------- Live connections and daily usage ---------- */
 {
@@ -841,6 +957,9 @@ for (const f of readdirSync(new URL("../router/www/", import.meta.url)).filter(f
       { id: "c1", name: "Lisbon", kind: "exit", owned: false, why: "ts_off", state: "down", down: "block", dns: false, dns4: [], devices: 0 },
       { id: "c2", name: "Odd", kind: "exit", owned: false, why: "<b>", state: "down", down: "block", dns: false, dns4: [], devices: 0 }] } }).vpn.conns.map(c => c.why), ["ts_off", ""]);
   check("vpn state: set up outside lookout, never answered: only remove", M.vpnState({ state: "connecting", owned: false, kind: "wireguard" }, now).acts, ["remove"]);
+  check("vpn state: turned off", [M.vpnState({ state: "off", enabled: false, devices: 2 }, now), M.vpnState({ state: "off", enabled: false, devices: 0 }, now)],
+    [{ k: "off", badge: { t: "Off", k: "off" }, line: "Turned off. 2 devices are using the normal connection.", acts: [] },
+     { k: "off", badge: { t: "Off", k: "off" }, line: "Turned off.", acts: [] }]);
   check("vpn model: kinds and the device of one set up outside lookout", M.load({ schema: 2, caps: { vpn: { ok: true } }, vpn: { max: 4, conns: [
       { id: "c1", name: "Office", kind: "tunnel", owned: false, dev: "tun0", state: "up", down: "block", dns: false, dns4: [], devices: 0 },
       { id: "c2", name: "Lisbon", kind: "exit", owned: false, dev: "tailscale0", server: "lisbon-pi", state: "up", down: "direct", dns: false, dns4: [], devices: 0 },
@@ -863,6 +982,9 @@ for (const f of readdirSync(new URL("../router/www/", import.meta.url)).filter(f
   check("vpn device: VPN down, no internet", [dv(D.devices[1]).tag, dv(D.devices[1]).row, dv(D.devices[1]).hop], [{ t: "VPN down · no internet", cls: "red" }, "No internet", null]);
   check("vpn device: VPN down, normal connection", [dv(D.offline[0]).tag, dv(D.offline[0]).line], [{ t: "VPN down · normal connection", cls: "" }, "Work isn't working, so this device uses the normal connection until it is back."]);
   check("vpn device: none, or a connection that is gone", [dv(D.devices[2]), M.vpnDev(D.devices[0], [])], [null, null]);
+  check("vpn device: connection turned off", M.vpnDev({ vpn: { via: "c1", state: "direct" } }, [{ id: "c1", name: "OCI box", state: "off", enabled: false }]),
+    { conn: { id: "c1", name: "OCI box", state: "off", enabled: false }, name: "OCI box", state: "off", row: "Off", tag: { t: "OCI box is off", cls: "" }, hop: null,
+      line: "OCI box is turned off, so this device uses the normal connection until you turn it back on." });
   // devices[].fwd: the port forwards that stop working on the VPN (the device page, its confirm, the picker's rows)
   const fw = l => M.load({ schema: 2, devices: [{ mac: "02:00:5e:10:00:09", fwd: l }] }).devices[0];
   check("vpn forwards: the model keeps good entries only", fw([{ proto: "tcp", port: 32400, name: " Plex " }, { proto: "icmp", port: 1 }, { proto: "udp", port: 8000, last: 7000 }, { proto: "both", port: 70000, last: 70010, upnp: 1 }, "x"]).fwd,

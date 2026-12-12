@@ -41,6 +41,7 @@ local M = {
   -- while it refreshes the list: it is offered while 120 MB is free
   -- (about 200,000 rules: AdGuard DNS filter, 202,849 on 2026-12-10)
   USE_KB = 80 * 1024, FREE_KB = 120 * 1024,
+  GC = 25,                       -- GOGC for OpenWrt's adguardhome init script
   SPARE_BYTES = 8 * 1048576,     -- flash left over after the install
   EST_DOWNLOAD = 12 * 1048576, EST_INSTALLED = 34 * 1048576,   -- when the feed cannot say (OpenWrt 25.12, aarch64)
   INSTALL_S = 240, WAIT_S = 20, LOOKUP_S = 4,
@@ -129,6 +130,21 @@ local function yaml_path()
 end
 local function work_dir() return sh("uci -q get adguardhome.config.work_dir"):match("^%s*(/%S+)") or M.WORK end
 local function configured_before() for _, y in ipairs(M.YAMLS) do if sys.exists(y) then return true end end; return false end
+
+function M.disable_querylog_file(yaml)
+  if type(yaml) ~= "string" then return nil end
+  local out, in_ql, changed = {}, false, false
+  for line in (yaml .. "\n"):gmatch("([^\n]*)\n") do
+    if line:match("^querylog:%s*$") then in_ql = true
+    elseif line:match("^%S") then in_ql = false end
+    if in_ql and line:match("^%s+file_enabled:%s*true%s*$") then
+      line = line:gsub("true", "false", 1)
+      changed = true
+    end
+    out[#out + 1] = line
+  end
+  return changed and table.concat(out, "\n") or nil
+end
 
 local size_cache
 function M.offer(cfg, o)
@@ -332,6 +348,9 @@ function M.install(ctx)
     if not sys.writef_private(pf, pass .. "\n") then undo(pl, st); return nil, "api", "password" end
   end
   local acfg = { adguard_url = M.URL, adguard_user = M.USER, adguard_pass_file = pf }
+  if st.fresh_yaml then
+    sys.exec("uci -q get adguardhome.config >/dev/null && uci set adguardhome.config.gc='" .. M.GC .. "' && uci commit adguardhome")
+  end
   svc("restart")
   if st.fresh_yaml and not wait_for(function() return (sys.http(M.URL .. "/control/install/get_addresses", { timeout = 2 })) == 200 end, M.WAIT_S) then
     undo(pl, st); return nil, "no_answer"
@@ -368,6 +387,15 @@ function M.install(ctx)
       if d:match("^[%w%.%-_]+$") then rules[#rules + 1] = "@@||" .. d .. "^" end
     end
     if #rules > 0 then api(acfg, "POST", "/control/filtering/set_rules", { rules = rules }) end
+    local patched = M.disable_querylog_file(sys.readf(st.yaml))
+    if patched then
+      svc("stop")
+      wait_for(port53_free, 5)
+      sys.writef_private(st.yaml, patched)
+      sys.exec("rm -f " .. q(st.work .. "/data/querylog.json") .. " " .. q(st.work .. "/data/querylog.json.1"))
+      svc("start")
+      if not wait_for(answers, M.WAIT_S) then undo(pl, st); return nil, "no_answer" end
+    end
   end
   if not lookout_uci(true, opt6, dnslog) then undo(pl, st); return nil, "api", "lookout settings" end
   -- it answers: the switch is kept from now on, at boot too

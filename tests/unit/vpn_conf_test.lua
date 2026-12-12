@@ -70,6 +70,7 @@ T.test("vpn conf: the network interface and its peer, every value single-quoted,
     "uci -q delete network.lkvpn2_peer",
     "uci set network.lkvpn2=interface",
     "uci set network.lkvpn2.proto='wireguard'",
+    "uci -q delete network.lkvpn2.disabled",
     "uci set network.lkvpn2.private_key='" .. PRIV .. "'",
     "uci -q delete network.lkvpn2.addresses",
     "uci add_list network.lkvpn2.addresses='10.2.0.2/32'",
@@ -93,8 +94,8 @@ T.test("vpn conf: the network interface and its peer, every value single-quoted,
   local e = CF.uci(1, assert(CF.check(base({ private_key = "nil", keepalive = 15 }))))
   for _, l in ipairs(e) do T.ok(not l:find("private_key", 1, true), l) end
   T.eq(e[#e], "uci set network.lkvpn1_peer.persistent_keepalive='15'")
-  T.eq(CF.uci(1, assert(CF.check(base({ keepalive = 0 }))))[17], "uci set network.lkvpn1_peer.persistent_keepalive='25'")
-  T.eq(CF.uci(1, assert(CF.check(base({ keepalive = 120 }))))[17], "uci set network.lkvpn1_peer.persistent_keepalive='25'")
+  T.eq(CF.uci(1, assert(CF.check(base({ keepalive = 0 }))))[18], "uci set network.lkvpn1_peer.persistent_keepalive='25'")
+  T.eq(CF.uci(1, assert(CF.check(base({ keepalive = 120 }))))[18], "uci set network.lkvpn1_peer.persistent_keepalive='25'")
   T.same(CF.remove_cmds(3), { "uci -q delete network.lkvpn3_peer", "uci -q delete network.lkvpn3" })
   T.ok(not pcall(CF.uci, 5, c), "slots 1-4 only"); T.ok(not pcall(CF.remove_cmds, "1; reboot"))
   -- a value that did not pass check never reaches the command list

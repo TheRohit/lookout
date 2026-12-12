@@ -35,13 +35,15 @@
 /* a connection: its mark, name and state badge; then health and settings beside its devices */
 #v-vpn .vcard .th{flex-wrap:nowrap}
 #v-vpn .vcard .th h2{white-space:normal; overflow-wrap:anywhere; min-width:0}
+#v-vpn .vcard .th .r{display:flex; align-items:center; gap:var(--s2)}
+#v-vpn .vcard.voff .vmk{opacity:.45}
 #v-vpn .vmk,#vpnDlg .vmk{width:28px; height:28px; border-radius:8px; display:grid; place-items:center; flex:none; background:var(--soft); color:var(--t2)}
 #v-vpn .vmk.wg,#vpnDlg .vmk.wg{background:#88171A} :is(#v-vpn,#vpnDlg) .vmk.wg svg{fill:#fff}
 #v-vpn .vmk.ts,#vpnDlg .vmk.ts{background:#242424} :is(#v-vpn,#vpnDlg) .vmk.ts svg{fill:#fff}
 #v-vpn .vbadge{flex:none; display:inline-flex; align-items:center; gap:6px; height:20px; padding:0 8px; border-radius:6px; font-size:var(--fs-cap, 12px); line-height:16px; font-weight:500; white-space:nowrap}
 #v-vpn .vbadge.slow{background:rgba(242,179,61,.18); color:var(--yellow-t)}
 #v-vpn .vbadge.drop{background:rgba(239,90,90,.14); color:var(--red-t)}
-#v-vpn .vbadge.busy{background:var(--inset); color:var(--t2)}
+#v-vpn .vbadge.off,#v-vpn .vbadge.busy{background:var(--inset); color:var(--t2)}
 #v-vpn .spin,#vpnDlg .spin{width:12px; height:12px; border-radius:50%; border:2px solid var(--line-2); border-top-color:var(--t2); animation:nvspin .9s linear infinite; display:block; box-sizing:border-box; flex:none}
 #vpnDlg .vsteps .spin{width:14px; height:14px}
 @keyframes nvspin{to{transform:rotate(360deg)}}

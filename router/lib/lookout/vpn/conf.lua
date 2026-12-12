@@ -152,6 +152,7 @@ function M.uci(slot, f)
     "uci -q delete " .. p,
     "uci set " .. i .. "=interface",
     "uci set " .. i .. ".proto='wireguard'",
+    "uci -q delete " .. i .. ".disabled",
   }
   if f.private_key then c[#c + 1] = "uci set " .. i .. ".private_key=" .. v(f.private_key) end
   c[#c + 1] = "uci -q delete " .. i .. ".addresses"

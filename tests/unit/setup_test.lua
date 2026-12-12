@@ -7,6 +7,7 @@ local T = ...
 local sys = require "lookout.sys"
 local CODE = require "lookout.setupcode"
 local SETUP = require "lookout.setup"
+local S = require "lookout.settings"
 local SPOOL = require "lookout.spool"
 local MG = require "lookout.migrate"
 local function q(s) return "'" .. tostring(s):gsub("'", "'\\''") .. "'" end
@@ -266,6 +267,89 @@ local function install(state)
   return b
 end
 
+T.test("plan: a completed setup can still turn on skipped DNS query logging", function()
+  local b = install("complete")
+  local st = S.load(b)
+  S.set(st, "dns", "dns", "source", "dnsmasq")
+  local inv = inv_fixture({ dir = b .. "/data" })
+  local d = SETUP.clean_draft(SETUP.proposal(REPORT, inv, st))
+  T.eq(d.features.dns, true); T.eq(d.dns.logging, false)
+  local p = SETUP.plan(d, REPORT, inv, { state = "complete", settings = st })
+  T.eq(p.valid, true)
+  local job = SETUP.job_new("0123abcd", p, { "dns_restart" }, { dns_restart = "04:00" })
+  local steps = {}; for _, s in ipairs(job.steps) do steps[s.id] = s end
+  T.ok(steps.dns_restart, "offer to turn on query logging again")
+  T.eq(steps.dns_restart.at, "04:00")
+end)
+
+T.test("steps: moving history keeps ad blocking enabled in the new folder", function()
+  local b = install("complete")
+  local st = S.load(b)
+  S.set(st, "adblock", "adblock", "enabled", "1")
+  T.ok(S.commit(st))
+  T.writef(b .. "/data/adblock.on", "1")
+  T.writef(b .. "/data/adblock.allow", "allowed.example\n")
+  T.writef(b .. "/data/key", "correct-horse-1")
+  local cfg = require("lookout.config").load({ base = b, quick = true })
+  local inv = inv_fixture({ dir = b .. "/data2" })
+  local d = SETUP.clean_draft(SETUP.proposal(REPORT, inv, st))
+  local opts = { state = "complete", settings = st }
+  for _, a in ipairs(SETUP.plan(d, REPORT, inv, opts).actions) do T.ok(a.id ~= "download_adblock") end
+  d.storage.data_dir = b .. "/data2"
+  local plan = SETUP.plan(d, REPORT, inv, opts)
+  T.eq(plan.valid, true)
+  local job = SETUP.job_new("0123abcd", plan, { "download_adblock" })
+  local ctx = require("lookout.setupd").step_ctx(cfg, b, b .. "/run", d, {}, REPORT)
+  ctx.inventory = inv
+  SETUP.run_job(job, ctx)
+  T.ok(SETUP.job_public(job).ok)
+  local probe = require("lookout.probes.adblock_hosts")
+  T.eq(probe.new({ cfg = { data_dir = d.storage.data_dir, run_dir = ctx.run } }):status().on, true)
+  T.same(probe.new({ cfg = { data_dir = d.storage.data_dir, run_dir = ctx.run } }):status().allow, { "allowed.example" })
+
+  local moved_cfg = require("lookout.config").load({ base = b, quick = true })
+  T.ok(probe.new({ cfg = moved_cfg }):allow("allowed.example", false))
+  local moved = S.load(b)
+  inv = inv_fixture({ dir = b .. "/data" })
+  d = SETUP.clean_draft(SETUP.proposal(REPORT, inv, moved))
+  d.storage.data_dir = b .. "/data"
+  plan = SETUP.plan(d, REPORT, inv, { state = "complete", settings = moved })
+  T.eq(plan.valid, true)
+  job = SETUP.job_new("0123abce", plan, { "download_adblock" })
+  ctx = require("lookout.setupd").step_ctx(moved_cfg, b, b .. "/run", d, {}, REPORT)
+  ctx.inventory = inv
+  SETUP.run_job(job, ctx)
+  T.ok(SETUP.job_public(job).ok)
+  T.same(probe.new({ cfg = cfg }):status().allow, {}, "moving back must not unblock a re-blocked domain")
+end)
+
+T.test("steps: a missing history drive leaves the destination ad blocker allowlist intact", function()
+  local b = install("complete")
+  local data = b .. "/data"
+  T.writef(data .. "/adblock.allow", "allowed.example\n")
+  local job = SETUP.job_new("0123abcd", { actions = {
+    { id = "download_adblock", text = "Download the block list", consent = "download_adblock" },
+  } }, { "download_adblock" })
+  SETUP.run_job(job, { base = b, run = b .. "/run", cfg = { data_dir = b .. "/missing-usb" },
+    draft = { storage = { data_dir = data } } })
+  T.ok(SETUP.job_public(job).ok)
+  T.eq(T.readf(data .. "/adblock.allow"), "allowed.example\n")
+end)
+
+T.test("steps: reachable history with no allowlist clears stale destination exceptions", function()
+  local b = install("complete")
+  local old, data = b .. "/data", b .. "/new"
+  sys.mkdir(data)
+  T.writef(data .. "/adblock.allow", "allowed.example\n")
+  local job = SETUP.job_new("0123abcd", { actions = {
+    { id = "download_adblock", text = "Download the block list", consent = "download_adblock" },
+  } }, { "download_adblock" })
+  SETUP.run_job(job, { base = b, run = b .. "/run", cfg = { data_dir = old },
+    draft = { storage = { data_dir = data } } })
+  T.ok(SETUP.job_public(job).ok)
+  T.eq(T.readf(data .. "/adblock.allow"), nil)
+end)
+
 T.test("steps: consent decides, 04:00 is scheduled (no cron), restart only after the rest", function()
   local b = install()
   local tok = CODE.write(b .. "/data/setup-token")
@@ -311,6 +395,7 @@ T.test("steps: a failed step holds the restart back; retry runs both again", fun
   T.eq(require("lookout.config").load({ base = b, quick = true }).setup_state, "in_progress")
   local pub = SETUP.job_public(job)
   T.eq(pub.done, true, "the waiting restart does not keep the job open"); T.eq(pub.ok, false)
+  for _, s in ipairs(pub.steps) do if s.id == "data_dir" then T.eq(s.required, true) end end
   T.eq(select(2, SETUP.skip(job)), "required", "the data folder cannot be left out")
   T.eq(st.data_dir.status, "failed")
   SETUP.retry(job)
@@ -536,6 +621,54 @@ T.test("api end to end: detect, interfaces, netdevs, storage, estimate, plan, ap
   T.ok(out:match("^Status: 200"), "the dashboard API opens after setup: " .. out:sub(1, 80))
 end)
 
+T.test("api: no-op and narrow Apply preserve completed Airtel setup settings", function()
+  local b = install("complete")
+  local st = S.load(b)
+  S.set(st, "main", "lookout", "profile", "airtel-aot5222zy")
+  S.set(st, "server", "server", "port", "8081")
+  S.set(st, "server", "server", "listen", { "br0" })
+  S.set(st, "history", "history", "days", "60")
+  S.set(st, "history", "history", "insights_days", "47")
+  S.set(st, "adblock", "adblock", "enabled", "1")
+  T.writef(b .. "/data/adblock.on", "1")
+  S.set(st, "wifi", "wifi", "ifname", { "wlan1" })
+  S.add(st, "interface", nil, { name = "ppp111", role = "wan", kind = "device", primary = "1" })
+  S.add(st, "interface", nil, { name = "br0", role = "lan", kind = "device", label = "Home" })
+  T.ok(S.commit(st))
+  T.writef(b .. "/data/key", "correct-horse-1\n")
+  local before = T.readf(b .. "/lookout.conf")
+  local rf = T.tmpdir() .. "/report.json"
+  T.writef(rf, json.stringify(REPORT))
+  local ck = "lookout_key=correct-horse-1"
+  T.eq((env_api(b, "GET", "detect", { cookie = ck })), 200)
+  collector(b, rf)
+  local c, j = env_api(b, "GET", "detect", { cookie = ck })
+  T.eq(c, 200); T.eq(j.running, false); T.eq(j.router.firmware, "vendor")
+  local d = j.proposal
+  T.eq(d.server.port, 8081); T.eq(d.server.listen[1], "br0")
+  T.eq(d.interfaces[1].name, "ppp111"); T.eq(d.wifi[1].name, "wlan1")
+  T.eq(d.storage.mode, "vendor"); T.eq(d.storage.data_dir, b .. "/data")
+  T.eq(d.storage.preset, "current"); T.eq(d.storage.days, 60); T.eq(d.storage.insights_days, 47)
+  T.eq(d.features.adblock, true)
+  local function apply()
+    c, j = env_api(b, "POST", "plan", { cookie = ck, body = d })
+    T.eq(c, 200); T.eq(j.valid, true, json.stringify(j.errors))
+    for _, a in ipairs(j.actions) do T.ok(a.id ~= "download_adblock" and a.id ~= "dns_restart") end
+    c, j = env_api(b, "POST", "apply", { cookie = ck, body = { draft = d } })
+    T.eq(c, 200)
+    local job = j.job
+    collector(b, rf)
+    c, j = env_api(b, "GET", "apply", { cookie = ck, query = "job=" .. job })
+    T.eq(c, 200); T.eq(j.ok, true, json.stringify(j))
+  end
+  apply()
+  T.eq(T.readf(b .. "/lookout.conf"), before)
+  d.storage.preset = "short"
+  apply()
+  local expected = before:gsub("days '60'", "days '7'"):gsub("insights_days '47'", "insights_days '7'")
+  T.eq(T.readf(b .. "/lookout.conf"), expected)
+end)
+
 T.test("api: Run setup again with the dashboard key; a failed optional step keeps the wizard and the dashboard open", function()
   local b = install("complete")
   T.writef(b .. "/data/key", "correct-horse-1\n")
@@ -680,6 +813,41 @@ T.test("setupd: a job lives in the job store, so retry and skip work after looko
   T.eq(pub.done, true); T.eq(pub.ok, false); T.eq(pub.error, "stopped")
 end)
 
+T.test("api: Continue without it keeps polling after the collector takes the request", function()
+  local b = install("complete")
+  T.writef(b .. "/data/key", "correct-horse-1\n")
+  local cfg = require("lookout.config").load({ base = b, quick = true })
+  local SD = require "lookout.setupd"
+  local JS = SD.jobs(SD.paths(cfg))
+  local id = "0123abcd"
+  local j = assert(JS:create(id, "setup", { steps = {
+    { id = "download_geo", text = "Download map data", status = "failed" },
+    { id = "restart", text = "Restart", status = "pending" },
+  } }))
+  j.done = true; JS:save(j)
+  T.ok(JS:put_secret(id, { draft = SETUP.clean_draft(draft({ dir = b .. "/data" })) }))
+  T.writef(b .. "/run/doctor.json", json.stringify(REPORT))
+  T.writef(SD.paths(cfg).inventory, json.stringify(inv_fixture({ dir = b .. "/data" })))
+  local ck = "lookout_key=correct-horse-1"
+  local c, r = env_api(b, "POST", "apply", { cookie = ck, body = { job = id, skip = true } })
+  T.eq(c, 200); T.eq(r.done, false)
+  local function poll()
+    local status, result = env_api(b, "GET", "apply", { cookie = ck, query = "job=" .. id })
+    T.eq(status, 200)
+    return result
+  end
+  local H = SD.handlers({ cfg = cfg, base = b, run = cfg.run_dir, report = function() return REPORT end, probes = function() return {} end })
+  T.eq(SPOOL.process(cfg.run_dir, H, { start = function(req)
+    T.eq(req.action, "setup_skip")
+    T.eq(poll().done, false, "the old failed job is not the result of this skip")
+    return false
+  end }), 1)
+  r = poll()
+  T.eq(r.done, true); T.eq(r.ok, true)
+  T.eq(r.steps[1].status, "skipped"); T.eq(r.steps[2].status, "ok")
+  SD.restart_wanted = false
+end)
+
 T.test("health: changes since setup become banner items with the wizard step", function()
   local SD = require "lookout.setupd"
   local base = { router = { release = "24.10.4" }, checks = { { id = "wifi.stations", status = "ok" } } }
@@ -773,4 +941,84 @@ T.test("setup api JSON: a table the answer holds twice is written both times (ca
   T.eq(o.caps.capture.install.pkg, "tcpdump-mini")
   T.eq(o.caps.capture.install.allowed, true)
   T.eq(o.caps.capture.fix_text, nil)
+end)
+
+T.test("setup review fixes: adblock.on truth, disable_adblock, cfg.data_dir fallback, and unmasked stopped job", function()
+  local b = install("complete")
+  local alt = b .. "/usb-data"
+  T.sh("mkdir -p " .. q(alt))
+  -- Bug 5: no main.data_dir in settings; recommended USB stick must NOT steal data_dir on re-run
+  local st = S.load(b)
+  S.set(st, "main", "lookout", "data_dir", nil)
+  S.set(st, "adblock", "adblock", "enabled", "0")
+  T.ok(S.commit(st))
+  -- Bug 2: dashboard toggled adblock.on on disk while settings still says enabled='0'
+  T.writef(b .. "/data/adblock.on", "1")
+  local cfg = { data_dir = b .. "/data", run_dir = b .. "/run", base = b }
+  local inv = {
+    topology = "router",
+    interfaces = { wan = { { name = "wan", up = true, primary = true } }, lan = { { name = "lan", role = "lan" } }, wifi = {} },
+    storage = {
+      { path = alt, kind = "usb", persistent = true, offered = true, recommended = true, warnings = {} },
+      { path = b .. "/data", kind = "flash", persistent = true, offered = true, recommended = false, warnings = {} },
+    },
+  }
+  local prop = SETUP.proposal(REPORT, inv, S.load(b), cfg)
+  T.eq(prop.storage.data_dir, b .. "/data", "falls back to cfg.data_dir instead of recommended USB")
+  T.eq(prop.features.adblock, true, "reads adblock.on instead of adblock.enabled")
+
+  -- Moving data_dir while adblock is on still schedules download_adblock
+  local moved = SETUP.clean_draft(prop)
+  moved.storage.data_dir = alt
+  local has_dl = false
+  for _, a in ipairs(SETUP.plan(moved, REPORT, inv, { state = "complete", settings = S.load(b), cfg = cfg }).actions) do
+    if a.id == "download_adblock" then has_dl = true end
+  end
+  T.eq(has_dl, true, "moving data_dir schedules download_adblock")
+
+  -- Bug 3: turning adblock off schedules disable_adblock and runs adblock.sh off
+  local off_draft = SETUP.clean_draft(prop)
+  off_draft.features.adblock = false
+  local off_plan = SETUP.plan(off_draft, REPORT, inv, { state = "complete", settings = S.load(b), cfg = cfg })
+  local has_dis = false
+  for _, a in ipairs(off_plan.actions) do if a.id == "disable_adblock" then has_dis = true end end
+  T.eq(has_dis, true, "turning adblock off plans disable_adblock")
+  local ab_log = b .. "/ab.log"
+  T.writef(b .. "/adblock.sh", "#!/bin/sh\necho \"$1:$LOOKOUT_DATA\" >> " .. q(ab_log) .. "\nrm -f \"$LOOKOUT_DATA/adblock.on\"\n")
+  T.sh("chmod +x " .. q(b .. "/adblock.sh"))
+  local job = SETUP.job_new("0123abcf", { actions = { { id = "disable_adblock", text = "Turn off the ad blocker", consent = SETUP.NULL } } }, {})
+  SETUP.run_job(job, { cfg = cfg, base = b, run = b .. "/run", draft = off_draft, report = REPORT })
+  T.eq(job.steps[1].status, "ok", job.steps[1].detail)
+  T.eq(T.readf(b .. "/data/adblock.on"), nil, "adblock.on removed")
+  T.eq(T.readf(ab_log), "off:" .. b .. "/data\n", "adblock.sh off ran")
+
+  -- Bug 1: a job with error='stopped' and no spool outcome is NOT masked as pending
+  local JS = require("lookout.jobs").store({ dir = b .. "/run/setup" })
+  JS:prepare()
+  JS:save({ id = "deadbeef", kind = "setup", done = true, ok = false, steps = { { id = "write_config", text = "Save settings", status = "ok" } }, error = "stopped" })
+  T.sh("mkdir -p " .. q(b .. "/run/websetup"))
+  T.writef(b .. "/run/websetup/job-deadbeef", "spool-id-missing")
+  T.writef(b .. "/data/key", "correct-horse-1\n")
+  T.writef(b .. "/run/doctor.json", json.stringify(REPORT))
+  T.writef(b .. "/run/setup/inventory.json", json.stringify(inv))
+  local c, j = env_api(b, "GET", "apply", { cookie = "lookout_key=correct-horse-1", query = "job=deadbeef" })
+  T.eq(c, 200)
+  T.eq(j.done, true, "stopped job stays done")
+  T.eq(j.error, "stopped", "stopped job keeps error")
+end)
+
+T.test("steps: a data dir visible under a missing USB mount keeps the destination allowlist", function()
+  local b = install("complete")
+  local old = "/mnt/lookout-test-unmounted"
+  sys.exec("mkdir -p " .. old)   -- the mountpoint dir exists on the root fs, the stick is absent
+  local data = b .. "/data"
+  T.writef(data .. "/adblock.allow", "allowed.example\n")
+  local job = SETUP.job_new("0123abcd", { actions = {
+    { id = "download_adblock", text = "Download the block list", consent = "download_adblock" },
+  } }, { "download_adblock" })
+  SETUP.run_job(job, { base = b, run = b .. "/run", cfg = { data_dir = old },
+    draft = { storage = { data_dir = data } } })
+  T.ok(SETUP.job_public(job).ok)
+  T.eq(T.readf(data .. "/adblock.allow"), "allowed.example\n")
+  sys.exec("rmdir " .. old)
 end)
