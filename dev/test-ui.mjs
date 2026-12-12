@@ -66,7 +66,11 @@ function router(routes) {
     let r = routes[i][1]; if (typeof r === "function") r = r(url, log.length);
     if (routes[i][2] === "once") routes.splice(i, 1);
     if (r === "drop") throw new TypeError("Failed to fetch");
-    return { status: r.status || 200, ok: (r.status || 200) < 300, json: async () => { if (r.body === undefined) throw new Error("no json"); return r.body; } };
+    const hdrs = new Map(Object.entries(r.headers || {}).map(([k, v]) => [k.toLowerCase(), v]));
+    const st = r.status ?? (r.type === "opaqueredirect" ? 0 : 200);
+    return { status: st, type: r.type || "basic", ok: st >= 200 && st < 300,
+      headers: { get: k => hdrs.get(String(k).toLowerCase()) ?? null },
+      json: async () => { if (r.body === undefined) throw new Error("no json"); return r.body; } };
   };
   return { fetch, log };
 }
@@ -249,11 +253,92 @@ function wizard(routes, hash, saved, state = null) {
   a._c.label = "=2+2";
   check("devices: the row leaves spreadsheet escaping to the CSV serializer", M.deviceCSVRow(a)[0], "=2+2");
 }
+// Run the dashboard's polling code with the real transport and model, without a browser.
+// Conditional replies must clear reconnect UI without replacing the last network snapshot.
+{
+  function dashboardPoll() {
+    const raw = json('tests/golden/airtel-v2/loop/run/state.json'), els = new Map(), timers = [];
+    let reply = { body: raw, headers: { ETag: 'state-1', 'X-Lookout-Ev': 'events-1' } }, draws = 0;
+    const R = router([[/api\/x\?op=state/, () => reply]]);
+    const el = id => {
+      if (!els.has(id)) els.set(id, { hidden: id === 'keybox', dataset: {}, style: {}, textContent: '',
+        removeAttribute() {}, contains: () => false });
+      return els.get(id);
+    };
+    const P = page(['call.js', 'model.js'], { fetch: R.fetch, $: el, D: null, busy: false,
+      failCount: 0, sessionExpired: false, feederStopped: false, S: { view: 'dash' }, navigator: {},
+      document: { hidden: false, addEventListener() {} }, addEventListener() {},
+      setTimeout: (_, ms) => { timers.push(ms); return timers.length; }, clearTimeout() {},
+      getSelection: () => null, apNote() {}, prep() {}, render() { draws++; }, loadBg() {}, clk: String,
+      location: { hash: '', replace(url) { this.redirect = url; } }, feederPage() {} });
+    P.call = P.LOOKOUT_CALL.call; P.say = P.LOOKOUT_CALL.say;
+    P.LOOKOUT_CALL.onSession(() => { P.sessionExpired = true; });
+    P.LOOKOUT_CALL.onAuth(() => { el('keybox').hidden = false; });
+    const app = read('router/www/app.js');
+    vm.runInContext(app.slice(app.indexOf('const SEL_HOLD'), app.indexOf('\nconst byTraffic')), P);
+    return { P, raw, el, timers, log: R.log, reply: r => { reply = r; }, draws: () => draws };
+  }
+  const h = dashboardPoll();
+  await h.P.poll();
+  const snapshot = h.P.D;
+  check('poll: first Airtel snapshot clears initial loading', [h.P.D.ts, h.draws(), h.el('loadState').hidden], [h.raw.ts, 1, true]);
+  h.reply('drop'); await h.P.poll(); await h.P.poll();
+  check('poll: lost connection retains the snapshot and offers retry',
+    [h.P.D === snapshot, h.el('loadState').hidden, h.el('loadRetry').hidden, h.el('loadMessage').textContent.includes(String(h.raw.ts))], [true, false, false, true]);
+  h.reply({ status: 204, headers: { ETag: 'state-1' } }); await h.P.poll();
+  check('poll: unchanged conditional reply clears recovery without repainting',
+    [h.P.D === snapshot, h.draws(), h.P.failCount, h.el('loadState').hidden, h.el('loadRetry').hidden], [true, 1, 0, true, true]);
+  ok('poll: conditional request reuses state and event revisions', h.log.at(-1).url.includes('rev=state-1') && h.log.at(-1).url.includes('ev=events-1'));
+  h.reply('drop'); await h.P.poll(); await h.P.poll();
+  h.reply({ body: h.raw }); await h.P.poll();
+  check('poll: identical full reply also clears recovery without repainting',
+    [h.draws(), h.el('loadState').hidden, h.el('loadRetry').hidden], [1, true, true]);
+  const next = { ...h.raw, ts: h.raw.ts + 10 }; delete next.events;
+  h.reply({ body: next }); await h.P.poll();
+  check('poll: event-free update retains events from the previous snapshot', [h.draws(), h.P.D.ts, h.P.D.events], [2, next.ts, snapshot.events]);
+  h.reply({ type: 'opaqueredirect', status: 0 }); const scheduled = h.timers.length;
+  await h.P.poll(); const requested = h.log.length; await h.P.poll();
+  check('poll: expired Access session does not show retry or poll again',
+    [h.P.sessionExpired, h.el('loadState').hidden, h.el('loadRetry').hidden, h.timers.length, h.log.length], [true, true, true, scheduled, requested]);
+
+  const first = dashboardPoll(); first.reply('drop'); await first.P.poll();
+  check('poll: initial failure offers retry without a snapshot',
+    [first.P.D, first.el('loadRetry').hidden, first.el('loadMessage').textContent.startsWith("Couldn't load your network.")], [null, false, true]);
+  first.reply({ body: first.raw }); await first.P.poll(true);
+  check('poll: forced retry recovers the initial failure', [first.draws(), first.el('loadState').hidden], [1, true]);
+  const auth = dashboardPoll(); auth.reply({ status: 401, body: { error: 'auth' } }); await auth.P.poll();
+  check('poll: sign-in failure does not become a network retry', [auth.P.failCount, auth.el('loadMessage').textContent, auth.timers.length], [0, '', 0]);
+  const setup = dashboardPoll(); setup.reply({ status: 403, body: { error: 'setup' } }); await setup.P.poll();
+  check('poll: first-run redirect bypasses retry UI and timers', [setup.P.location.redirect, setup.P.busy, setup.timers.length], ['setup.html', false, 0]);
+  const feeder = dashboardPoll(); feeder.reply({ status: 403, body: { error: 'feeder' } }); await feeder.P.poll();
+  check('poll: feeder-only router stops polling instead of offering retry', [feeder.P.feederStopped, feeder.P.busy, feeder.timers.length], [true, false, 0]);
+}
+
 function callPage(routes) {
   const R = router(routes), P = page(["call.js"], { fetch: R.fetch });
   Object.assign(P.LOOKOUT_CALL.config, { QUEUED_EVERY: 0, RETRY_EVERY: 0, REMOTE_EVERY: 0, SETUP_EVERY: 0 });
-  const C = P.LOOKOUT_CALL; let auth = 0; C.onAuth(() => auth++);
-  return { C, log: R.log, auth: () => auth };
+  const C = P.LOOKOUT_CALL; let auth = 0, session = 0; C.onAuth(() => auth++); C.onSession(() => session++);
+  return { C, log: R.log, auth: () => auth, session: () => session };
+}
+{ // conditional rev / ETag -> 204 No Content, and Cloudflare Access expired session detection
+  let rev = null, stale = false;
+  const { C, log } = callPage([
+    ["api/x?op=state", { body: { schema: 2 }, headers: { ETag: '"100-50"', "X-Lookout-Stale": "1" } }],
+    ["api/x?op=state&rev=100-50", { status: 204, headers: { ETag: '"100-50"' } }],
+  ]);
+  check("call: captures ETag and X-Lookout-Stale", await C.call("x", "state", null, null, { onRev: r => { rev = r; }, onMeta: m => { stale = m.stale; } }), { schema: 2 });
+  check("call: rev and stale extracted", [rev, stale], ["100-50", true]);
+  check("call: 204 No Content returns null", await C.call("x", "state", null, null, { rev, onRev: r => { rev = r; } }), null);
+  check("call: rev passed in query", log[1].url, "api/x?op=state&rev=100-50");
+
+  const { C: CS, session } = callPage([
+    ["api/x?op=state", { type: "opaqueredirect", status: 0 }],
+    ["api/x?op=ins", { status: 200, headers: { "Content-Type": "text/html; charset=utf-8" }, body: {} }],
+  ]);
+  check("call: opaque redirect triggers session failure", await failure(CS.call("x", "state")), { kind: "session", code: "session", status: 0 });
+  check("call: HTML login page triggers session failure", await failure(CS.call("x", "ins")), { kind: "session", code: "session", status: 200 });
+  check("call: onSession fired for both", session(), 2);
+  ok("call: session has reload sentence", /Reload/.test(CS.say(new CS.Failure("session"))));
 }
 {
   const { C, log } = callPage([["api/x?op=state", { body: { schema: 2 } }], ["api/x?op=day&date=2026-12-01", { body: { rx: 1 } }]]);
@@ -585,6 +670,24 @@ for (const f of readdirSync(new URL("../router/www/", import.meta.url)).filter(f
       { band: "2.4", tx_bps: 24e6 }, { band: "2.4", tx_bps: 11e6 }, { band: "5", tx_bps: 72e6 },
       { band: "6", tx_bps: 100e6 }, { band: "5", tx_bps: 0 }, { tx_bps: 20e6 }, { band: "2.4" }
     ]), { fast: 2, total: 4 });
+    check("signal score: excludes missing and zero signals instead of counting null/0 > -70 as good", M.goodSignals([
+      { sig: -55 }, { sig: -69 }, { sig: -70 }, { sig: -82 }, { sig: null }, { sig: 0 }, {}
+    ]), { good: 2, total: 4 });
+    check("wifiSummary: empty, all-null, mixed singular/plural, weak, all-good", [
+      M.wifiSummary([], "router"),
+      M.wifiSummary([{ sig: null }, { sig: 0 }], "router"),
+      M.wifiSummary([{ sig: -58 }, { sig: null }], "router"),
+      M.wifiSummary([{ sig: -58 }, { sig: null }, { sig: 0 }], "router"),
+      M.wifiSummary([{ sig: -75 }, { sig: null }], "router"),
+      M.wifiSummary([{ sig: -58 }, { sig: -62 }], "router")
+    ], [
+      { kind: "none", text: "Scored once a device is on Wi-Fi." },
+      { kind: "off", text: "No signal readings yet." },
+      { kind: "ok", text: "Every device with a reading has a good signal. 1 has no reading yet." },
+      { kind: "ok", text: "Every device with a reading has a good signal. 2 have no reading yet." },
+      { kind: "slow", text: "1 device has a weak signal (−70 dBm or weaker), far from the router." },
+      { kind: "ok", text: "Every device has a good signal." }
+    ]);
     check("model: channel clashes: the same channel, overlapping 5 GHz spans, 2.4 GHz channels closer than 5 apart", cl.pairs.map(p => [p.band, p.a.id, p.b.id, p.same]),
       [["5", "self", "a", false], ["2.4", "self", "b", false], ["2.4", "a", "b", false], ["5", "b", "c", true]]);
     check("model: each box flagged only on the band that clashes; one alone on its channel never", [cl.flag.c, cl.flag.d], [{ "5": true }, undefined]);
