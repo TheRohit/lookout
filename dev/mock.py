@@ -1147,6 +1147,7 @@ def state():
     else:
         s['history'] = dict(HIST); s['history']['totals'] = TOT
     s['dns'] = {'source': 'dnsmasq', 'logging': logging,
+                'upstream': {'provider': DNS_UP['provider'], 'editable': OPT.get('adguard') is None},
                 'today': {'queries': 18402 + int(t - T0), 'cached': 9100, 'forwarded': 6200, 'failed': 12, 'blocked': 1873 if AB['on'] else 0} if logging else
                          {'queries': None, 'cached': None, 'forwarded': None, 'failed': None, 'blocked': None},
                 'apps': sorted([[k, v] for k, v in apps.items()], key=lambda x: -x[1])}
@@ -1210,6 +1211,7 @@ def live_feed(s):
         s['events'] = sorted(s['events'] + [[o['left_at'] + 20, o['mac'], 'leave', 'Disconnected from Wi-Fi. The device ended the connection.']])
 OFFLINE = [{'mac': 'f8:ab:05:17:44:94', 'ip4': '192.168.1.7', 'ago': 5400}, {'mac': '60:32:b1:18:25:30', 'ip4': '192.168.1.3', 'ago': 20000}]
 AB = {'on': False, 'since': 0, 'allow': ['spclient.wg.spotify.com']}
+DNS_UP = {'provider': 'cloudflare'}
 ABTOP = [['googleads.g.doubleclick.net', 412], ['app-measurement.com', 298], ['graph.facebook.com', 0], ['ads.mopub.com', 141], ['analytics.tiktok.com', 96], ['securepubads.g.doubleclick.net', 77], ['data.mistat.xiaomi.com', 61]]
 def adstate():
     managed = OPT.get('adguard') is None
@@ -1231,7 +1233,7 @@ def adstate():
 WRITES = ('rename', 'block', 'unblock', 'device_privacy', 'erase_history', 'capture', 'adblock', 'adblock_update', 'adblock_allow', 'wifi_save', 'wifi_del',
           'features', 'sync_apply', 'sync_remove', 'sync_test', 'chan_set', 'peer_confirm', 'ap_add', 'ap_rename', 'ap_addr', 'ap_remove',
           'ap_setup', 'ap_check', 'ap_probe', 'ap_unlink', 'ap_pair', 'feed_pair', 'feed_unpair',
-          'geo_update', 'adguard_install', 'adguard_remove', 'adguard_login', 'update_check', 'update_install', 'adguard_drop_list',
+          'geo_update', 'adguard_install', 'adguard_remove', 'adguard_login', 'update_check', 'update_install', 'adguard_drop_list', 'dns_provider',
           'vpn_device', 'vpn_conn', 'vpn_apply', 'vpn_job', 'vpn_keygen', 'vpn_adopt')
 def write(op, a):
     """(status, body) of a write whose arguments passed mock_spool.validate (actions.lua's answers)."""
@@ -1263,6 +1265,11 @@ def write(op, a):
     if op == 'adguard_login':
         if not OPT.get('adguard-mine'): return 400, {'error': 'adguard_not_managed'}
         return 200, {'ok': True, 'user': 'lookout', 'pass': 'mock-password-not-real', 'link': 'http://192.168.1.1:3000'}
+    if op == 'dns_provider':
+        if OPT.get('ap'): return 400, {'error': 'this is an access point: the main router does that'}
+        if OPT.get('adguard'): return 400, {'error': 'dns_adguard_readonly'}
+        DNS_UP['provider'] = a['provider']
+        return 200, {'ok': True, 'provider': DNS_UP['provider']}
     if op.startswith('adblock') and OPT.get('adguard'): return 400, {'error': 'the ad blocker is managed by AdGuard Home'}
     if op == 'adblock': AB['on'] = a['on']; AB['since'] = time.time(); return 200, {'ok': True, 'on': AB['on']}
     if op == 'adblock_update': return 200, {'ok': True}

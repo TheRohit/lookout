@@ -355,6 +355,10 @@ function M.install(ctx)
   if st.fresh_yaml and not wait_for(function() return (sys.http(M.URL .. "/control/install/get_addresses", { timeout = 2 })) == 200 end, M.WAIT_S) then
     undo(pl, st); return nil, "no_answer"
   end
+  -- detect dnsmasq's current upstream before moving it off port 53
+  local DP = require "lookout.dns_provider"
+  local dm_before = DP.read_dnsmasq()
+  local prov = dm_before and dm_before.provider or "isp"
   -- dnsmasq leaves port 53 (DNS pauses until AdGuard Home takes it, a few seconds)
   local cmds, opt6, dnslog = M.dhcp_away(sh("uci -q show dhcp"), M.DNSMASQ_PORT)
   st.staged = true
@@ -370,10 +374,9 @@ function M.install(ctx)
   end
   if not wait_for(answers, M.WAIT_S) then undo(pl, st); return nil, "no_answer" end
   A.reset()
-  -- lookups go on to dnsmasq, as they went before (its servers, the local names, rebind
-  -- protection); devices' names from dnsmasq too
-  if not api(acfg, "POST", "/control/dns_config", { upstream_dns = { "127.0.0.1:" .. M.DNSMASQ_PORT },
-      local_ptr_upstreams = { "127.0.0.1:" .. M.DNSMASQ_PORT }, use_private_ptr_resolvers = true, resolve_clients = true }) then
+  -- set LAN-safe defaults (no 20 qps /24 ratelimit, optimistic cache, ECS, no redundant DNSSEC)
+  -- and carry over the router's upstream provider; local names and PTR still go to dnsmasq on 54
+  if not api(acfg, "POST", "/control/dns_config", DP.adguard_dns_config(prov, M.DNSMASQ_PORT, dm_before and dm_before.domain)) then
     undo(pl, st); return nil, "api", "dns_config"
   end
   if not wait_for(answers, 8) then undo(pl, st); return nil, "no_answer" end
@@ -418,8 +421,17 @@ function M.remove(ctx)
   local pl = PL.open({ sys = sys, cfg = cfg })
   local yaml, work = yaml_path(), work_dir()
   local inst = dnsmasq_secs()
-  local back = M.dhcp_back(uci_list("lookout.adblock.adguard_opt6"), sh("uci -q get lookout.adblock.adguard_dnslog"):match("^%s*(.-)%s*$"),
-                           inst[1] and ("dhcp." .. inst[1]) or nil)
+  local dm_ref = inst[1] and ("dhcp." .. inst[1]) or nil
+  local back = M.dhcp_back(uci_list("lookout.adblock.adguard_opt6"), sh("uci -q get lookout.adblock.adguard_dnslog"):match("^%s*(.-)%s*$"), dm_ref)
+  -- preserve the DNS provider selected in AdGuard Home when handing port 53 back to dnsmasq
+  local DP = require "lookout.dns_provider"
+  local ag_up = DP.read_adguard(cfg)
+  if ag_up and DP.VALID[ag_up.provider] then
+    local dm_now = DP.read_dnsmasq()
+    for _, cmd in ipairs(DP.dnsmasq_uci_cmds(dm_ref, ag_up.provider, dm_now and dm_now.inst and dm_now.inst.servers)) do
+      back[#back + 1] = cmd
+    end
+  end
   -- the domains allowed in AdGuard Home (here or on its own page) stay allowed in the built-in list
   local f, data = A.get(cfg, "/control/filtering/status"), ctx.data or cfg.data_dir
   if f and type(f.user_rules) == "table" and data then

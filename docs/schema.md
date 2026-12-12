@@ -741,8 +741,10 @@ lookoutd applies it on its next tick; the document's `features` shows the value 
 
 ### `dns`, `adblock`
 
-`dns`: `{ source, logging, all_clients, today: { queries, cached, forwarded, failed, blocked },
+`dns`: `{ source, logging, all_clients, upstream?, today: { queries, cached, forwarded, failed, blocked },
 apps: [[app, lookups]] }`. `source` is the DNS probe's `src` (`dnsmasq`, `adguard`, `none`).
+`upstream` (when detected on a router): `{ provider: "google" | "cloudflare" | "isp" | "custom", editable: bool }`.
+`POST op=dns_provider` with `{"provider": "google" | "cloudflare" | "isp"}` switches the router's upstream DNS when `editable` is true.
 
 `adblock`: `{ on, managed, count, updated, busy, msg, allow[], blocked_today, top: [[domain, hits]], link,
 engine, lists[], extra_list, rss_bytes, adguard }`. `engine` is `adguard` with AdGuard Home (absent: the built-in list).

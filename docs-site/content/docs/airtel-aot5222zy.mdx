@@ -16,7 +16,7 @@ The Airtel Xstream Fiber **AOT5222ZY** runs a vendor OpenWrt 22.03 build on a Re
 ## Firmware differences
 
 - **Hardware fast path**: Connection-tracking byte counters stay stale for offloaded flows, so per-app usage is estimated from open connections and DNS queries.
-- **DNS watcher**: Because the vendor firmware rewrites `dnsmasq.conf`, Lookout installs `/etc/cf-dns.sh` to keep `dnsmasq` on Cloudflare DNS (`1.1.1.1`, `1.0.0.1`) with query logging and the ad-block hosts file. Any pre-existing watcher is preserved at `/etc/cf-dns.sh.pre-lookout`.
+- **DNS watcher**: Because the vendor firmware rewrites `dnsmasq.conf`, Lookout installs `/etc/cf-dns.sh` to keep `dnsmasq` on your chosen DNS provider (Cloudflare by default, or Google / ISP automatic via **Settings → Router → DNS provider**) with query logging and the ad-block hosts file. Any pre-existing watcher is preserved at `/etc/cf-dns.sh.pre-lookout`.
 - **SSH guard**: Checks every minute that root SSH answers on the LAN and restores it if the firmware disables it.
 - **Reboot causes**: Read from the vendor reboot log (`vendor/airtel/rebootlog.lua`).
 

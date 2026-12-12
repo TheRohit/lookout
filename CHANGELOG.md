@@ -5,8 +5,19 @@ All notable changes to lookout. Versions follow `packaging/VERSION`; the package
 
 ## Unreleased
 
+### Added
+
+- Settings → Router: choose the router's upstream DNS provider (**Google**, **Cloudflare**, or your
+  ISP's automatic servers). Works with OpenWrt's built-in `dnsmasq`, Lookout-managed AdGuard Home,
+  and the Airtel AOT5222ZY watcher, and preserves the chosen provider when switching between
+  AdGuard Home and the built-in blocklist.
+- Home: the active DNS provider's ping time now shows first on the left of the ping bar.
+
 ### Fixed
 
+- AdGuard Home: new installs now turn off the default 20 queries/sec `/24` LAN rate limit (which
+  silently dropped DNS bursts across devices on the network), turn on optimistic caching and EDNS
+  Client Subnet, and skip redundant DNSSEC lookups.
 - Performance: a restart of lookout lost up to 5 minutes of the page's history, because it was saved
   only every 5 minutes. It is now saved every minute and when lookout stops, so a restart leaves a
   gap of about a minute.

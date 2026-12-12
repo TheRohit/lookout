@@ -466,6 +466,7 @@ function M.build(L, x)
     setup = setup, health = health, vendor = vendor,
   }
   -- (added here, not in the constructor above: a router's document keeps its key order)
+  if AB.upstream then doc.dns.upstream = AB.upstream end
   if uplink then doc.uplink = uplink end
   -- the other lookouts found on this network (peers.lua); absent when finding them is off
   if x.lookouts then doc.lookouts = x.lookouts end

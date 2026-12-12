@@ -976,6 +976,7 @@ function load(raw) {
       .filter(x => x.band && x.node !== false),
     retry_hist: obj(obj(raw.wifi_health).retry_hist),
     dns: { source: str(q.source), logging: q.logging == null ? null : !!q.logging, apps: arr(q.apps),
+      upstream: (u => u && ['google', 'cloudflare', 'isp', 'custom'].includes(u.provider) ? { provider: u.provider, editable: u.editable === true } : null)(q.upstream && typeof q.upstream === 'object' && !Array.isArray(q.upstream) ? q.upstream : null),
       today: { queries: num(qt.queries) || 0, cached: num(qt.cached) || 0, forwarded: num(qt.forwarded) || 0, failed: num(qt.failed) || 0, blocked: num(qt.blocked) } },
     adblock: ab && { on: !!ab.on, managed: ab.managed !== false, count: num(ab.count) || 0, updated: num(ab.updated), busy: !!ab.busy, msg: str(ab.msg),
       allow: arr(ab.allow), top: arr(ab.top), blocked_today: num(ab.blocked_today) || 0,

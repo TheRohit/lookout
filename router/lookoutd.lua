@@ -868,6 +868,7 @@ local function reload()
     L.names = loadjson(DATA .. "/names.json", {}); L.blocked = loadjson(DATA .. "/blocked.json", {})
     pcall(PE.reload)   -- the other lookouts the owner confirmed: apply what op=peer_confirm asked for
     pcall(NODES.reload)   -- the access points the owner named (op=ap_add, ap_rename, ap_remove)
+    pcall(AB.reload)      -- re-read DNS upstream provider right after op=dns_provider
     pcall(feed_check)     -- paired with the main router, or not any more (op=feed_pair, feed_unpair)
     do local okv, errv = pcall(L.vpn_load); if not okv then warn("vpn: ", errv) end end   -- op=vpn_device, vpn_conn, a connection added or removed
     local ok, f = pcall(CONFIG.read_features, BASE)

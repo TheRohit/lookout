@@ -426,6 +426,15 @@ for (const f of readdirSync(new URL("../router/www/", import.meta.url)).filter(f
     check("model: AdGuard Home's memory, its extra list, and the offer's memory figures", [ab.extra_list, ab.rss, of.why, of.mem, of.memFree], [true, 137363456, "memory", 83886080, 74448896]);
     check("ui: the switch to AdGuard Home says what it costs in memory, and why it isn't offered", [/\['Memory', `About \$\{free\(g\.memFree, g\.mem\)\}`\]/.test(read("router/www/app.js")), /memory: g => `It needs about \$\{MBs\(g\.memNeed\)\}/.test(read("router/www/app.js")), /adguard_memory:/.test(read("router/www/call.js")), /id="agDrop"/.test(read("router/www/app.js"))], [true, true, true, true]);
   }
+  check("model: dns.upstream keeps valid provider and editable flag, drops invalid",
+    [M.load({ schema: 2, dns: { upstream: { provider: "google", editable: true } } }).dns.upstream,
+     M.load({ schema: 2, dns: { upstream: { provider: "isp", editable: false } } }).dns.upstream,
+     M.load({ schema: 2, dns: { upstream: { provider: "bogus", editable: true } } }).dns.upstream,
+     M.load({ schema: 2 }).dns.upstream],
+    [{ provider: "google", editable: true }, { provider: "isp", editable: false }, null, null]);
+  check("ui: DNS provider dropdown in Router card and active-first Home ping order",
+    [/id="dnsProv"/.test(read("router/www/app.js")), /pings\.unshift\(pings\.splice\(actIdx, 1\)\[0\]\)/.test(read("router/www/app.js")), /dns_adguard_readonly:/.test(read("router/www/call.js"))],
+    [true, true, true]);
   check("model: odd events are dropped, not shown", M.load({ schema: 2, events: [[1, "router", "reboot", "ok"], "x", [2], [3, "", "warn", "y"]] }).events.length, 1);
   // an access point (docs/schema.md "Access point"): the flag, the uplink, and which devices sit on the main router
   const ap = M.load({ schema: 2, setup: { topology: "ap" }, caps: { flows: { ok: false, why: "ap_mode" } },
