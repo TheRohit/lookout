@@ -62,9 +62,14 @@ async function poll() {
 const doc = () => obj(P.data);
 // the history's shares come in tenths of a percent (123 is 12.3%)
 const tenths = a => arr(a).map(v => (+v || 0) / 10);
-const hist = () => { const h = obj(obj(doc().hist)[P.range]), g = {};
-  for (const [id, a] of Object.entries(obj(h.g))) g[id] = tenths(a);
-  return { sec: +h.sec || (P.range === 'h' ? 60 : 300), t: arr(h.t), cpu: tenths(h.cpu), mem: arr(h.mem), g }; };
+// the history covers the range up to the router's last reading: readings older than that (kept from
+// before lookout stopped for a while) drop out, so the axis always spans one hour or one day
+const SPAN = { h: 3600, d: 86400 };
+const hist = () => { const h = obj(obj(doc().hist)[P.range]), g = {}, sec = +h.sec || (P.range === 'h' ? 60 : 300), t = arr(h.t);
+  const end = Math.max(+doc().t || 0, t.length ? +t[t.length - 1] + sec : 0), t0 = end - SPAN[P.range];
+  const keep = a => arr(a).filter((v, i) => +t[i] + sec > t0);
+  for (const [id, a] of Object.entries(obj(h.g))) g[id] = tenths(keep(a));
+  return { sec, t0, t1: end, t: keep(t), cpu: tenths(keep(h.cpu)), mem: keep(h.mem), g }; };
 // a group's value in one bucket (0 when it had none)
 const gv = (h, id, i) => +(arr(h.g[id])[i]) || 0;
 // the named services drawn in their own colour: a service that stayed under 0.5% the whole range joins Other services
@@ -179,18 +184,28 @@ function peaks(h) {
 const PAD = { r: 52, t: 10, b: 22 };
 function frame(h, el, ht) {
   const w = el.clientWidth || 600, iw = w - PAD.r, ih = ht - PAD.t - PAD.b, sec = h.sec;
-  const t0 = h.t[0], t1 = h.t[h.t.length - 1] + sec, x = t => (t - t0) / Math.max(1, t1 - t0) * iw;
+  const { t0, t1 } = h, x = t => (t - t0) / Math.max(1, t1 - t0) * iw;
   return { w, ht, iw, ih, sec, t0, t1, x };
 }
 // contiguous runs of buckets: a gap (lookout stopped) leaves the chart empty there
 function runs(h) { const out = []; let cur = [];
   h.t.forEach((t, i) => { if (cur.length && t - h.t[cur[cur.length - 1]] > h.sec * 1.5) { out.push(cur); cur = []; } cur.push(i); }); if (cur.length) out.push(cur); return out; }
+// time labels on whole quarter hours (or whole 3 or 6 hours), never closer than a label's width
 function xticks(f) {
-  const step = P.range === 'h' ? 900 : 6 * 3600, off = new Date().getTimezoneOffset() * 60;
-  let out = '';
-  for (let t = Math.ceil((f.t0 - off) / step) * step + off; t <= f.t1 - f.sec; t += step) {
-    const x = f.x(t); if (x < 24 || x > f.iw - 24) continue;
-    out += `<text class="tk" x="${x.toFixed(1)}" y="${f.ht - 5}" text-anchor="middle">${clock(t, true)}</text>`;
+  const step = P.range === 'h' ? (f.iw < 420 ? 1800 : 900) : (f.iw < 640 ? 6 : 3) * 3600, off = new Date().getTimezoneOffset() * 60;
+  let out = '', last = -1e9;
+  for (let t = Math.ceil((f.t0 - off) / step) * step + off; t <= f.t1; t += step) {
+    const x = f.x(t); if (x < 30 || x > f.iw - 30 || x - last < 72) continue;
+    last = x; out += `<text class="tk" x="${x.toFixed(1)}" y="${f.ht - 5}" text-anchor="middle">${clock(t, true)}</text>`;
+  }
+  return out;
+}
+// a stretch with no readings between two runs, wide enough to name: lookout was not running then
+function gaps(f, h) {
+  const rs = runs(h); let out = '';
+  for (let k = 1; k < rs.length; k++) {
+    const a = f.x(h.t[rs[k - 1][rs[k - 1].length - 1]] + h.sec), b = f.x(h.t[rs[k][0]]);
+    if (b - a >= 90) out += `<text class="gap" x="${((a + b) / 2).toFixed(1)}" y="${(PAD.t + f.ih / 2 + 4).toFixed(1)}" text-anchor="middle">No readings</text>`;
   }
   return out;
 }
@@ -218,7 +233,7 @@ function charts(h) {
   const pi = h.cpu.indexOf(Math.max(...h.cpu)), px = fc.x(h.t[pi] + h.sec / 2), py = yc(h.cpu[pi]);
   s += `<circle class="pk" cx="${px}" cy="${py}" r="3.5"/><text class="pkl" x="${Math.min(fc.iw - 16, Math.max(16, px))}" y="${Math.max(10, py - 8)}" text-anchor="middle">${pct(h.cpu[pi])}</text>`;
   const span = P.range === 'h' ? 'the last hour' : 'the last 24 hours';
-  ce.innerHTML = `<svg width="${fc.w}" height="${fc.ht}" role="img" aria-label="Processor use by service over ${span}, peak ${pct(h.cpu[pi])}. The Services list gives the same numbers.">${s}${xticks(fc)}<line class="xh" y1="${PAD.t}" y2="${PAD.t + fc.ih}" visibility="hidden"/></svg><div class="pftip" hidden></div>`;
+  ce.innerHTML = `<svg width="${fc.w}" height="${fc.ht}" role="img" aria-label="Processor use by service over ${span}, peak ${pct(h.cpu[pi])}. The Services list gives the same numbers.">${s}${gaps(fc, h)}${xticks(fc)}<line class="xh" y1="${PAD.t}" y2="${PAD.t + fc.ih}" visibility="hidden"/></svg><div class="pftip" hidden></div>`;
   // memory used, against all of it (kB, as Home counts)
   const total = obj(doc().mem).total / 1024 || Math.max(...h.mem) * 1.2, ym = v => PAD.t + fm.ih - v / total * fm.ih;
   let m = '';
@@ -232,7 +247,10 @@ function charts(h) {
   me.innerHTML = `<svg width="${fm.w}" height="${fm.ht}" role="img" aria-label="Memory used over ${span}, in MB">${m}${xticks(fm)}<line class="xh" y1="${PAD.t}" y2="${PAD.t + fm.ih}" visibility="hidden"/></svg><div class="pftip" hidden></div>`;
   [[ce, fc], [me, fm]].forEach(([el, f]) => {
     el.onpointermove = e => { const r = el.getBoundingClientRect(), t = f.t0 + (e.clientX - r.left) / f.iw * (f.t1 - f.t0);
-      let i = 0; h.t.forEach((x, j) => { if (Math.abs(x + h.sec / 2 - t) < Math.abs(h.t[i] + h.sec / 2 - t)) i = j; }); show(h, i, el); };
+      let i = 0; h.t.forEach((x, j) => { if (Math.abs(x + h.sec / 2 - t) < Math.abs(h.t[i] + h.sec / 2 - t)) i = j; });
+      // over a stretch with no readings, show nothing rather than a reading from hours away
+      if (Math.abs(h.t[i] + h.sec / 2 - t) > h.sec * 2) { P.hi = null; return show(h, null); }
+      show(h, i, el); };
     el.onpointerleave = () => { P.hi = null; show(h, null); };
   });
   if (P.hi != null && P.hi < h.t.length) show(h, P.hi, ce);
@@ -244,7 +262,7 @@ function show(h, i, on) {
     const el = $(id); if (!el) continue;
     const xh = el.querySelector('.xh'), tip = el.querySelector('.pftip');
     if (i == null) { xh.setAttribute('visibility', 'hidden'); tip.hidden = true; continue; }
-    const w = el.clientWidth - PAD.r, t0 = h.t[0], t1 = h.t[h.t.length - 1] + h.sec, x = (h.t[i] + h.sec / 2 - t0) / Math.max(1, t1 - t0) * w;
+    const w = el.clientWidth - PAD.r, x = (h.t[i] + h.sec / 2 - h.t0) / Math.max(1, h.t1 - h.t0) * w;
     xh.setAttribute('x1', x); xh.setAttribute('x2', x); xh.setAttribute('visibility', 'visible');
     if (el !== on) { tip.hidden = true; continue; }
     if (f === 0) {

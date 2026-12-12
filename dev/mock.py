@@ -125,7 +125,7 @@ plus synthetic history, DNS stats, events and flows.
                      While a connection exists, devices[].fwd: the TV's Plex forward (32400), the PS5's ports a
                      game opened by itself (3074, 3478-3479), so the device page and Add devices warn
   --empty          a brand-new install: no devices, history, events or insights yet (Channels: no neighbours)
-    --perf=tight|pending  Performance: memory nearly full (the ad blocker grew), or no reading yet (the first answer)
+    --perf=tight|pending|gap  Performance: memory nearly full (the ad blocker grew), no reading yet (the first answer), or lookout stopped for 10 hours
     --radar=N        Channels: radar hits on 5 GHz this week (default 1; 0: back at the set 160 MHz)
     --radar-min=N    Channels: the last radar hit N minutes ago (default 60; under 30: Restore must wait)
     --read-only-channels  Channels: a router that cannot change channels (no buttons)

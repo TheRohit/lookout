@@ -3,6 +3,19 @@
 All notable changes to lookout. Versions follow `packaging/VERSION`; the packages are
 `<version>-r<release>`.
 
+## 1.0.2: Performance charts that keep to their hour or day
+
+### Fixed
+
+- Performance: after lookout stopped for a while, the Last hour chart stretched back to the readings
+  from before the stop, and its time labels piled on top of each other. Each chart now always spans
+  one hour or one day, ending at the router's last reading; older readings no longer count toward the
+  peak, the averages or Busiest moments, and a stretch with no readings says so.
+
+### Development
+
+- `dev/mock.py --perf=gap`: lookout stopped for 10 hours, with readings from before the stop.
+
 ## 1.0.1: a VPN for single devices, and a Performance page
 
 Send one device, or a few, through a VPN while the rest of the network keeps the normal
