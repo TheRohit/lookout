@@ -122,6 +122,11 @@ const SAY = {
   adguard_dns_port: "Another DNS server already answers on this router, so AdGuard Home isn't offered.",
   adguard_port_3000: "Something on the router already uses port 3000, which AdGuard Home's page needs.",
   adguard_running: 'An AdGuard Home set up outside lookout already runs on this router.',
+  dns_adguard_readonly: 'This AdGuard Home was set up outside lookout. Change its DNS servers on its own page.',
+  dns_unsupported: "This router can't change its DNS provider from the dashboard.",
+  dns_write: "The router couldn't save the DNS setting.",
+  dns_refused: "AdGuard Home isn't answering.",
+  dns_auth: "AdGuard Home refused lookout's sign-in.",
   geo_unpublished: 'The map data for this version has no published checksum yet, so it was not downloaded. Try again later.',
   // Settings → Cloud sync
   secret_again: 'The address changed. Enter the token or shared secret again; the saved one is only sent to the old address.',

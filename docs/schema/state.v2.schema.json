@@ -491,6 +491,28 @@
         },
         "apps": {
           "$ref": "#/$defs/count_pair"
+        },
+        "upstream": {
+          "type": [
+            "object",
+            "null"
+          ],
+          "properties": {
+            "provider": {
+              "enum": [
+                "google",
+                "cloudflare",
+                "isp",
+                "custom"
+              ]
+            },
+            "editable": {
+              "type": "boolean"
+            }
+          },
+          "required": [
+            "provider"
+          ]
         }
       }
     },

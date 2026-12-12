@@ -517,10 +517,17 @@ function drawHero() {
   }
   const lt = v => num(v) ? Math.round(v) + ' ms' : '—';
   $('hPings').hidden = !!D.bridge;
-  put('hPings', D.bridge ? '' : [['Cloudflare', '1.1.1.1', L.cloudflare, appTile('Cloudflare', 11, 'mini')], ['Google', '8.8.8.8', L.google, appTile('Google', 11, 'mini')],
-    ap ? ['Main router', esc(u.gateway_ip4 || 'the router that connects to the internet'), L.isp, svgI('gw', 15)]
-       : [esc(ispShort()), `the first hop in ${D.isp ? esc(D.isp) + "'s" : 'your provider’s'} network`, L.isp, ispTile(11)]].map(([n, to, v, tile]) =>
-    `<span tabindex="0" data-tip="${n}, ${to}: ${num(v) ? v.toFixed(1) + ' ms' : 'no reply'}" aria-label="${n} ${lt(v)}">${tile}${lt(v)}</span>`).join(''));
+  const pings = [
+    ['cloudflare', 'Cloudflare', '1.1.1.1', L.cloudflare, appTile('Cloudflare', 11, 'mini')],
+    ['google', 'Google', '8.8.8.8', L.google, appTile('Google', 11, 'mini')],
+    ap ? ['isp', 'Main router', esc(u.gateway_ip4 || 'the router that connects to the internet'), L.isp, svgI('gw', 15)]
+       : ['isp', esc(ispShort()), `the first hop in ${D.isp ? esc(D.isp) + "'s" : 'your provider’s'} network`, L.isp, ispTile(11)]
+  ];
+  const actDns = !ap && !D.bridge ? dnsProvider() : null;
+  const actIdx = actDns ? pings.findIndex(p => p[0] === actDns) : -1;
+  if (actIdx > 0) pings.unshift(pings.splice(actIdx, 1)[0]);
+  put('hPings', D.bridge ? '' : pings.map(([id, n, to, v, tile]) =>
+    `<span tabindex="0" data-tip="${n}, ${to}: ${num(v) ? v.toFixed(1) + ' ms' : 'no reply'}${id === actDns ? ' (active DNS)' : ''}" aria-label="${n} ${lt(v)}">${tile}${lt(v)}</span>`).join(''));
   put('hDn', mbps(w.down_bps || 0)); put('hUp', mbps(w.up_bps || 0));
   sparkInto($('hSpark'), sp);
   $('hSpark').dataset.tip = sp.length > 1 ? `Download over the last ${sp.length} samples, peak ${Math.max(...sp).toFixed(1)} Mbps` : '';
@@ -1549,6 +1556,19 @@ const sshTxt = g => !g ? 'Not checked yet' : g.ok === false
 function drawTheme() { const dark = root.dataset.theme === 'dark'; document.querySelectorAll('#thSeg button').forEach(b => b.setAttribute('aria-pressed', (b.dataset.th === 'dark') === dark)); }
 const sitesPend = { on: null, at: 0 };   // the switch shows the new state until the router reports it
 const sitesOn = () => { if (sitesPend.on != null && (D.sites === sitesPend.on || Date.now() - sitesPend.at > 20000)) sitesPend.on = null; return sitesPend.on ?? D.sites; };
+const dnsPend = { val: null, at: 0 };
+const dnsProvider = () => { const cur = D && D.dns && D.dns.upstream && D.dns.upstream.provider; if (dnsPend.val && (cur === dnsPend.val || Date.now() - dnsPend.at > 20000)) dnsPend.val = null; return dnsPend.val || cur || null; };
+const dnsName = p => p === 'google' ? 'Google' : p === 'cloudflare' ? 'Cloudflare' : p === 'isp' ? `${ispShort()} (automatic)` : 'Custom';
+async function setDnsProvider(provider) {
+  if (!['google', 'cloudflare', 'isp'].includes(provider)) return;
+  dnsPend.val = provider; dnsPend.at = Date.now(); drawSettings(); drawHero();
+  try {
+    await call('x', 'dns_provider', { provider });
+    if (D && D.dns && D.dns.upstream) D.dns.upstream.provider = provider;
+    toast(`DNS provider set to ${dnsName(provider)}`);
+  } catch (f) { dnsPend.val = null; failed(f, "Couldn't change the DNS provider."); }
+  drawSettings(); drawHero();
+}
 async function setSites(on) {
   sitesPend.on = on; sitesPend.at = Date.now(); drawSettings();
   try { await call('x', 'features', { per_device_domains: on }); toast(on ? 'Per-device site lists turned on' : 'Per-device site lists turned off. App totals are still kept.'); }
@@ -1732,8 +1752,18 @@ function drawSettings() {
   const r = D.router, g = ssh(), down = g && g.ok === false, s = D.sync, bad = s && s.on && s.err, log = D.has('dns'), son = sitesOn();
   const sh = !g ? ['off', 'Not checked yet', ''] : down ? ['drop', g.iface && g.iface !== 'LAN' ? 'Switched off' : 'Not answering', '']
     : ['ok', `On for the LAN, port ${g.port || 22}${g.listening ? ', answering' : ''}`, `Checked ${ago(g.checked)}.`];
+  const up = !D.ap && !D.bridge ? D.dns.upstream : null, dp = dnsProvider();
+  const dnsRow = !up ? '' : up.editable
+    ? sRow('DNS provider', `<select class="ssel" id="dnsProv" aria-label="DNS provider"${dnsPend.val ? ' disabled' : ''}>`
+      + (dp === 'custom' ? '<option value="custom" selected disabled>Custom</option>' : '')
+      + `<option value="google"${dp === 'google' ? ' selected' : ''}>Google (8.8.8.8)</option>`
+      + `<option value="cloudflare"${dp === 'cloudflare' ? ' selected' : ''}>Cloudflare (1.1.1.1)</option>`
+      + `<option value="isp"${dp === 'isp' ? ' selected' : ''}>${esc(ispShort())} (automatic)</option></select>`,
+      'Server that looks up site names for your network.', 'dnsprov')
+    : sRow('DNS provider', `<span>${esc(dnsName(dp))}</span>`, 'Set outside lookout. Change it in AdGuard Home or on the router.', 'dnsprov');
   put('sKv', (r.hostname ? sRow('Name', `<span>${esc(r.hostname)}</span>`) : '') + sRow('Model', `<span>${esc(r.model || '—')}</span>`) + sRow('Chip', `<span>${esc(r.soc || '—')}</span>`) + sRow('Firmware', `<span>${esc(r.firmware || '—')}</span>`)
     + sRow('Uptime', `<span>${durH(r.uptime_s || 0)}</span>`)
+    + dnsRow
     + (D.bridge ? sRow('Works as', '<span>Bridge mode</span>', `The internet line passes through this modem to the router behind it${D.uplink && D.uplink.gateway_ip4 ? ' at ' + esc(D.uplink.gateway_ip4) : ''}, which connects and hands out addresses. Connections, apps, the map, the ad blocker and device blocking live there. Install lookout on it to get them.`, 'mode')
       : D.ap ? sRow('Works as', '<span>Access point</span>', `The main router${D.uplink && D.uplink.gateway_ip4 ? ' at ' + esc(D.uplink.gateway_ip4) : ''} connects to the internet, so connections, apps, the map, the ad blocker and device blocking live there. Install lookout on it to get them.`, 'mode') : '')
     + (g ? sRow('SSH', sSt(sh[0], esc(sh[1])), esc(sh[2]), 'ssh') : ''));
@@ -2036,6 +2066,7 @@ document.addEventListener('change', e => {
   const t = e.target;
   if (t.id === 'adOn' || t.id === 'adOn2') return toggleAd(t.checked);
   if (t.id === 'sitesOn') return setSites(t.checked);
+  if (t.id === 'dnsProv') return setDnsProvider(t.value);
   if (t.id === 'devPrivacy' && D.byMac[S.sel]) return devicePrivacy(D.byMac[S.sel], t.checked);
   if (t.dataset.band) S.bands[t.dataset.band] = t.checked;
   else if (t.dataset.type) S.types[t.dataset.type] = t.checked;

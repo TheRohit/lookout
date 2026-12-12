@@ -92,6 +92,10 @@ function K.ap_id(v)
   if type(v) ~= "string" or not v:match("^%x%x%x%x%x%x%x%x$") then return nil, "id" end
   return v:lower()
 end
+function K.dns_provider(v)
+  if type(v) == "string" and (v == "google" or v == "cloudflare" or v == "isp") then return v end
+  return nil, "provider"
+end
 -- Settings switches: { per_device_domains = true } (config.FEATURES: name -> Lua type)
 function K.features(v)
   if type(v) ~= "table" then return nil, "features" end
@@ -128,6 +132,7 @@ M.COMMANDS = {
   adguard_remove = { args = {}, queue = true, background = "adguard" },
   adguard_login = { args = {} },
   adguard_drop_list = { args = {} },
+  dns_provider = { args = { provider = "dns_provider" } },
   -- Settings › Updates "Check now": `lookout update check` (update.lua) in its own process; the
   -- page waits for the answer, the same document as op=update
   update_check = { args = {}, queue = true, background = "update" },
@@ -360,6 +365,13 @@ function M.new(ctx)
   function H.adguard_login()
     local r, why = require("lookout.adguard_setup").login(cfg)
     if not r then return nil, "adguard_" .. tostring(why) end
+    return r
+  end
+  function H.dns_provider(a)
+    if ap() then return nil, AP_MODE end
+    local r, why = require("lookout.dns_provider").apply({ cfg = cfg, base = BASE, data = DATA, run = RUN }, a.provider)
+    if not r then return nil, why or "dns_write" end
+    touch()
     return r
   end
 

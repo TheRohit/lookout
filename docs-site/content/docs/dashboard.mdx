@@ -9,7 +9,7 @@ Lookout organizes network telemetry into focused views. Use the **redact** butto
 
 ### Dashboard
 
-View router status, throughput history (`1H`, `1D`, `1W`, `1M`), top devices and apps, and Wi-Fi health. The page also tracks router health (CPU, memory, storage, kernel crashes) alongside DNS and ad-blocker stats.
+View router status, throughput history (`1H`, `1D`, `1W`, `1M`), top devices and apps, and Wi-Fi health. The router card shows live ping to Cloudflare, Google, and your ISP, with your active DNS provider placed first on the left. The page also tracks router health (CPU, memory, storage, kernel crashes) alongside DNS and ad-blocker stats.
 
 A DNS health warning appears when the resolver keeps answering lookups but no new lookups reach the query log, so app and site activity stops updating. It does not warn on quiet networks or when resolver counters are unavailable.
 
@@ -82,7 +82,7 @@ The big number is the processor right now; the note under it gives the **busiest
 
 ### Settings
 
-Configure router details, recording options, [cloud sync](/docs/cloud-sync), [remote access](/docs/remote-access), the ad blocker (StevenBlack hosts updates and allowlist), blocked devices, theme, and updates. Opening **Run setup again** loads your current settings (including your active data folder and ad-blocker state) and lets you return to the dashboard at any time without re-running setup.
+Configure router details, upstream DNS provider (Google, Cloudflare, or your ISP's automatic servers — preserved when switching between AdGuard Home and the built-in blocklist), recording options, [cloud sync](/docs/cloud-sync), [remote access](/docs/remote-access), the ad blocker (StevenBlack hosts updates, AdGuard Home install/switch-back, and allowlist), blocked devices, theme, and updates. Opening **Run setup again** loads your current settings (including your active data folder and ad-blocker state) and lets you return to the dashboard at any time without re-running setup.
 
 ![Settings page](/screens/settings.png)
 

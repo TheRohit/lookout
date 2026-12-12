@@ -7,12 +7,15 @@
 local sys = require "lookout.sys"
 local Days = require "lookout.analytics.days"
 
-local M = { ab = { on = false }, st = { on = false } }
+local M = { ab = { on = false }, st = { on = false }, upstream = nil }
 local L, P, ONESHOT
+local up_at = -1e9
 function M.init(L_)
   L, P = L_, L_.P
   ONESHOT = L.cfg.oneshot
+  M.upstream, up_at = nil, -1e9
 end
+function M.reload() up_at = -1e9 end
 
 local ab_try, wired, empty_n = 0, false, 0
 local EMPTY_WAIT = { 300, 900, 3600 }
@@ -54,6 +57,11 @@ local function adblock_tick(t)
   table.sort(top, function(a, b) return a[2] > b[2] end); while #top > 10 do table.remove(top) end
   local upd = s.updated
   M.st = s
+  if not sys.replay and not ONESHOT and L.cfg.topology ~= "ap" and t - up_at >= 60 then
+    up_at = t
+    local ok, u = pcall(require("lookout.dns_provider").read, L.cfg)
+    if ok then M.upstream = u end
+  end
   M.ab = { on = s.on, count = s.count or 0, updated = upd, busy = s.busy,
          msg = s.msg, allow = s.allow, today = P.today.blocked or 0, top = top, adguard = adguard_offer(t, s) }
   -- AdGuard Home keeps its lists in RAM on OpenWrt but their dates in its settings: after a
