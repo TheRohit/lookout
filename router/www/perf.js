@@ -106,8 +106,9 @@ function notice(d) {
 function top(d, h) {
   const m = obj(d.mem), used = num(m.total) && num(m.avail) ? m.total - m.avail : null, ld = arr(d.load), cores = +d.cores || null;
   const peak = h.cpu.length ? Math.max(...h.cpu) : null;
-  // the hour is by minute, the day by 5 minutes: say which, so the two peaks never look like a contradiction
-  const pk = num(peak) ? (P.range === 'h' ? `peak ${Math.round(peak)}% ${RANGE.h}` : `busiest 5 minutes ${Math.round(peak)}%`) : '';
+  // the history is by minute (the day by 5 minutes) while the big number is the last few seconds: say which,
+  // so a busy moment now above the busiest minute never looks like a contradiction
+  const pk = num(peak) ? (P.range === 'h' ? `busiest minute ${Math.round(peak)}%` : `busiest 5 minutes ${Math.round(peak)}%`) : '';
   const load = ld.length ? `<span tabindex="0" data-tip="${esc(`Work waiting for the processor, averaged over 1, 5 and 15 minutes: ${ld.map(x => (+x).toFixed(2)).join(', ')}.${cores ? ` Above ${cores} means work is queueing.` : ''}`)}">load ${(+ld[0]).toFixed(2)}</span>` : '';
   const stats = [
     `<div><span class="k">Processor</span><div class="v"><span class="xbig">${num(d.cpu_pct) ? Math.round(d.cpu_pct) : '—'}</span>${num(d.cpu_pct) ? '<span class="u t">%</span>' : ''}</div><span class="note">${[cores ? plural(cores, 'core') : '', load, pk].filter(Boolean).join(' · ')}</span></div>`,
@@ -200,13 +201,23 @@ function xticks(f) {
   }
   return out;
 }
-// a stretch with no readings between two runs, wide enough to name: lookout was not running then
+// the stretches with no readings (lookout was not running, or had just restarted): between two runs,
+// and before the first reading when the range starts earlier. [from, to] in seconds.
+function holes(h) {
+  const rs = runs(h), out = [];
+  if (h.t.length && h.t[0] - h.t0 > h.sec * 1.5) out.push([h.t0, h.t[0]]);
+  for (let k = 1; k < rs.length; k++) out.push([h.t[rs[k - 1][rs[k - 1].length - 1]] + h.sec, h.t[rs[k][0]]]);
+  return out;
+}
+// every stretch is shaded on both charts and named on the processor chart where the words fit;
+// pointing at one, however narrow, says when it was
+function shade(f, h) {
+  return holes(h).map(([p, q]) => `<rect class="hole" x="${f.x(p).toFixed(1)}" y="${PAD.t}" width="${Math.max(1, f.x(q) - f.x(p)).toFixed(1)}" height="${f.ih}"/>`).join('');
+}
 function gaps(f, h) {
-  const rs = runs(h); let out = '';
-  for (let k = 1; k < rs.length; k++) {
-    const a = f.x(h.t[rs[k - 1][rs[k - 1].length - 1]] + h.sec), b = f.x(h.t[rs[k][0]]);
-    if (b - a >= 90) out += `<text class="gap" x="${((a + b) / 2).toFixed(1)}" y="${(PAD.t + f.ih / 2 + 4).toFixed(1)}" text-anchor="middle">No readings</text>`;
-  }
+  let out = '';
+  for (const [a, b] of holes(h).map(([p, q]) => [f.x(p), f.x(q)]))
+    if (b - a >= 76) out += `<text class="gap" x="${((a + b) / 2).toFixed(1)}" y="${(PAD.t + f.ih / 2 + 4).toFixed(1)}" text-anchor="middle">No readings</text>`;
   return out;
 }
 // a run's outline: flat across each bucket's middle, out to the run's two edges
@@ -219,6 +230,7 @@ function charts(h) {
   const yc = v => PAD.t + fc.ih - Math.min(v, ymax) / ymax * fc.ih;
   let s = '';
   for (let v = 0, step = ymax === 25 ? 5 : ymax === 50 ? 10 : 25; v <= ymax; v += step) { s += `<line class="gl" x1="0" x2="${fc.iw}" y1="${yc(v)}" y2="${yc(v)}"/><text class="tk" x="${fc.w - 2}" y="${yc(v) + 4}" text-anchor="end">${v}%</text>`; }
+  s += shade(fc, h);
   // stacked bands bottom-up: the named services shown, then everything else
   const series = [...shown(h).map(id => ({ id, at: i => gv(h, id, i) })), { id: 'sys', at: i => otherAt(h, i) }];
   for (const run of runs(h)) {
@@ -240,6 +252,7 @@ function charts(h) {
   const mt = total >= 4e5 ? 2e5 : total >= 2e5 ? 1e5 : 5e4, last = Math.floor((total - 1) / mt) * mt;
   for (let v = 0; v < total; v += mt) m += `<line class="gl" x1="0" x2="${fm.iw}" y1="${ym(v)}" y2="${ym(v)}"/><text class="tk" x="${fm.w - 2}" y="${ym(v) + 4}" text-anchor="end">${Math.round(v / 1000)}${v === last && v ? ' MB' : ''}</text>`;
   m += `<line class="cap" x1="0" x2="${fm.iw}" y1="${ym(total)}" y2="${ym(total)}"/>`;
+  m += shade(fm, h);
   for (const run of runs(h)) {
     const pts = outline(fm, h, run, k => ym(h.mem[run[k]]));
     m += `<path class="mf" d="M${pts.join('L')}L${fm.x(h.t[run[run.length - 1]] + h.sec)},${ym(0)}L${fm.x(h.t[run[0]])},${ym(0)}Z"/><path class="ml" d="M${pts.join('L')}"/>`;
@@ -247,13 +260,21 @@ function charts(h) {
   me.innerHTML = `<svg width="${fm.w}" height="${fm.ht}" role="img" aria-label="Memory used over ${span}, in MB">${m}${xticks(fm)}<line class="xh" y1="${PAD.t}" y2="${PAD.t + fm.ih}" visibility="hidden"/></svg><div class="pftip" hidden></div>`;
   [[ce, fc], [me, fm]].forEach(([el, f]) => {
     el.onpointermove = e => { const r = el.getBoundingClientRect(), t = f.t0 + (e.clientX - r.left) / f.iw * (f.t1 - f.t0);
+      // over a stretch with no readings, say when it was rather than show a reading from either side
+      const hole = holes(h).find(([a, b]) => t >= a && t < b);
+      if (hole) { P.hi = null; show(h, null); return showHole(el, f, hole, e.clientX - r.left); }
       let i = 0; h.t.forEach((x, j) => { if (Math.abs(x + h.sec / 2 - t) < Math.abs(h.t[i] + h.sec / 2 - t)) i = j; });
-      // over a stretch with no readings, show nothing rather than a reading from hours away
-      if (Math.abs(h.t[i] + h.sec / 2 - t) > h.sec * 2) { P.hi = null; return show(h, null); }
       show(h, i, el); };
     el.onpointerleave = () => { P.hi = null; show(h, null); };
   });
   if (P.hi != null && P.hi < h.t.length) show(h, P.hi, ce);
+}
+// the tooltip over a stretch with no readings: its start and end, no crosshair
+function showHole(el, f, [a, b], x) {
+  const tip = el.querySelector('.pftip'); if (!tip) return;
+  tip.innerHTML = `<div class="h"><span>No readings</span></div><div class="rw"><span>${clock(a)} to ${clock(b)}</span></div>`;
+  tip.hidden = false;
+  const tw = tip.offsetWidth; tip.style.left = (x + 14 + tw > f.iw ? Math.max(0, x - tw - 14) : x + 14) + 'px';
 }
 // the crosshair on both charts, the tooltip on the one pointed at; its rows match the legend
 function show(h, i, on) {
