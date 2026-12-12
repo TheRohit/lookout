@@ -32,6 +32,8 @@ def peer_id(v): return (v.lower(), None) if isinstance(v, str) and re.fullmatch(
 def band(v):
     v = '' if v is None else str(v)
     return (v, None) if v in ('2.4', '5', '6') else (None, 'band')
+def dns_provider(v):
+    return (v, None) if isinstance(v, str) and v in ('google', 'cloudflare', 'isp') else (None, 'provider')
 def num(v):
     try: v = float(v)
     except (TypeError, ValueError): return None, 'number'
@@ -196,7 +198,7 @@ ACTIONS = {
     'block': {'mac': mac}, 'unblock': {'mac': mac}, 'rename': {'mac': mac, 'name?': name}, 'capture': {'mac': mac, 'ip?': ip4},
     'device_privacy': {'mac': mac, 'enabled': boolean}, 'erase_history': {'mac': mac},
     'adblock': {'on': boolean}, 'adblock_update': {}, 'adblock_allow': {'domain': domain, 'allow?': boolean},
-    'geo_update': {}, 'update_check': {}, 'update_install': {}, 'adguard_install': {}, 'adguard_remove': {}, 'adguard_login': {}, 'adguard_drop_list': {},
+    'geo_update': {}, 'update_check': {}, 'update_install': {}, 'adguard_install': {}, 'adguard_remove': {}, 'adguard_login': {}, 'adguard_drop_list': {}, 'dns_provider': {'provider': dns_provider},
     'wifi_save': {'room': room, 'band?': band, 'sig?': num, 'link?': num, 'rt?': num, 'dev?': mac, 'only?': boolean, 'node?': ap_id},
     'wifi_del': {'room': room}, 'features': {'set': features},
     'sync_apply': {'sink': sink, 'token?': token, 'consents?': consents}, 'sync_remove': {'id': sinkid, 'forget_queue?': boolean},
