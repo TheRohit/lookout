@@ -498,3 +498,42 @@ T.test("history: a saved bar that looks future-dated survives a clock-behind boo
   os.execute("rm -rf " .. tmp)
   if not ok then error(err, 0) end
 end)
+
+T.test("history: a rebuild that keeps half the saved bars adds only the bars it dropped", function()
+  local tmp = T.tmpdir()
+  local base = 1770000000 - (1770000000 % 21600)
+  local clock = base + 300   -- at a 6 h boundary: nothing of the open bar to seed
+  sys.setup({})
+  local orig_now = sys.now; sys.now = function() return clock end
+  local ok, err = pcall(function()
+    -- saved m1 {1,5,1,1} GB vs rebuilt tail {4,3,3} GB: the two newest replacements pass,
+    -- the 4 GB rebuilt bar fails against the saved 5 GB and must not be appended either
+    local wd, wu, ww, wc, wr, wt, whw = {}, {}, {}, {}, {}, {}, {}
+    for i = 1, 18 do wd[i], wu[i], ww[i], wc[i], wr[i], wt[i], whw[i] = 0, 0, 0, 0, 0, 0, 0 end
+    wr[1], wr[7], wr[13] = 4e9, 3e9, 3e9
+    local legacy = {
+      h1 = { d = {}, u = {}, w = {}, c = {} },
+      d1 = { d = {}, u = {}, w = {}, c = {} },
+      w1 = { d = wd, u = wu, w = ww, c = wc },
+      m1 = { d = { 1.1, 8.8, 1.1, 1.1 }, u = { 0.2, 1.6, 0.2, 0.2 }, w = { 0.5, 4.4, 0.5, 0.5 }, c = { 12, 12, 12, 12 } },
+      hb = {
+        h1 = { r = {}, t = {}, w = {} },
+        d1 = { r = {}, t = {}, w = {} },
+        w1 = { r = wr, t = wt, w = whw },
+        m1 = { r = { 1e9, 5e9, 1e9, 1e9 }, t = { 0, 0, 0, 0 }, w = { 0, 0, 0, 0 } },
+      },
+      seen = { aa = base + 10 },
+      events = { { base - 60, "aa:bb:cc:dd:ee:ff", "device", "seen" } },
+    }
+    sys.writef(tmp .. "/hist.json", sys.json.stringify(legacy))
+    local L = { cfg = { run_dir = tmp, data_dir = tmp, base = tmp, oneshot = true } }
+    require("lookout.sync.queue").init(L)
+    local H = require "lookout.analytics.history"
+    L.P = H.load(tmp)
+    T.same(L.P.hb.m1.r, { 1e9, 5e9, 3e9, 3e9 }, "only the two newest rebuilt bars replace saved ones")
+    T.eq(#L.P.m1.d, 4, "no extra rebuilt bar appended next to saved bars")
+  end)
+  sys.now = orig_now
+  os.execute("rm -rf " .. tmp)
+  if not ok then error(err, 0) end
+end)

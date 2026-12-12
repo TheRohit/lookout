@@ -102,7 +102,7 @@ local function backfill_m1(tnow, replace_all)
     -- leaves gaps in w1 (the legacy arrays carry no times), so a rebuilt bar shifted by a
     -- gap must never erase bytes only the saved bar still records.
     local h, hb = P.m1, P.hb.m1
-    local off = #h.d - #hb.r
+    local off, saved = #h.d - #hb.r, #h.d
     local drop = 0
     while drop < #bars and drop < #h.d do
       local nb, ob = bars[#bars - drop]
@@ -116,8 +116,8 @@ local function backfill_m1(tnow, replace_all)
       if #h.d >= off and #hb.r > 0 then table.remove(hb.r); table.remove(hb.t); table.remove(hb.w) end
     end
     -- push only the newest `drop` rebuilt bars, so positions stay aligned with what was removed;
-    -- once nothing saved remains the rest of w1's window can be appended without loss
-    local push = drop == #h.d and #bars or drop
+    -- only when every saved bar was dropped may the rest of w1's window be appended
+    local push = drop == saved and #bars or drop
     for i = #bars - push + 1, #bars do push_bar(SPECS[4], bars[i]) end
     return
   end
