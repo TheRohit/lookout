@@ -51,6 +51,7 @@ Everything is Lua 5.1 under `router/`. `lookoutd.lua` adds `<its dir>/lib/?.lua`
 | `replay.lua` | The replay backend behind `sys` (fixture files, mangled command names, frames, frozen clock, exec trace). |
 | `config.lua` | `load{base, quick}` -> `cfg` (env -> settings (`settings.lua`: UCI or `<base>/lookout.conf`, one of them) -> profile -> auto-detect -> defaults, with `cfg.src[key]` saying where each value came from); `public(cfg)`; `PROFILES DEFAULTS parse_uci_show profile detect_profile detect_wan detect_lan detect_wifi lan_pattern`; run-time switches `FEATURES` (name -> type), `read_features(base)`, `set_feature(base, key, value)` (the `features` section, through `settings.lua`). |
 | `settings.lua` | lookout's own settings, one store: `where(base, sys)` picks `/etc/config/lookout` when it has content (or there is no `lookout.conf`), else `<base>/lookout.conf`. `load(base, {sys, backend = uci\|file\|memory, text})` -> `st`; read `sections get list section setup_state` (anything but `complete`/`in_progress` reads as `new`); write `set put delete drop add` then `commit(st, backup_dir, tag)` (uci: `uci set/delete/add_list` + `uci commit`; file: edited in place, comments kept; memory: for previews); `render`, `parse`. Values with a quote or a line break are refused. Contract test over all three adapters: `tests/unit/settings_test.lua`. |
+| `landns.lua` | The optional local name `lookout.lan` (Settings › Router): one named `config domain 'lookout_lan'` section in `/etc/config/dhcp`, read with `settings.parse`, written with `uci`, removed only while it is still lookout's. `url(name, port)`, `own`, `own_ok`, `claimants`, `hosts_claim`, `status_from(secs, o)`, `plan(secs, o)`, `status(sys, cfg)`, `set(sys, cfg, on)`, `view(sys, cfg, run)` (`<run>/lan_name.json`, published by lookoutd and by the command), `cleanup(sys, cfg)` (for `lookout _uninstall`). Refuses an access point, a bridge, vendor firmware, no LAN address, DNS off/stopped, and a name another UCI entry already claims; puts its own write back if `uci` or the dnsmasq restart fails. |
 | `platform.lua` | Package manager and firmware kind, one answer for setup, the doctor and remote access. `open{sys, cfg\|P}` -> `p.manager` (`apk` (`/usr/bin`, `/sbin`, `/bin`) \| `opkg` \| `none`), `p.firmware` (`openwrt` \| `vendor`, from the profile's `firmware`/`install` fields, and `none` when the router has neither manager); `p:install_cmd/remove_cmd` (fix texts, remote plans), `p:installed`, `p:dry_run` (sizes; opkg estimates the installed size as `OPKG_SIZE_FACTOR` x the download), `p:install(pkgs, {update})`, `p:remove`; `declared(P)`. |
 | `runtime.lua` | What every entry point needs once its config is loaded: `open(base, {cfg, quick})` -> `rt.vendor` (the profile's vendor modules), `rt.vcall`, `rt.scriptenv`, `rt:doctor({coverage})` (doctor.run with the vendor hooks; lookoutd, its setup mode, `lookout doctor`, `lookout setup`, the test harnesses), `rt:probe(dom)` (the doctor's choice, else `doctor.json`, the profile pin, `caps.FALLBACK`; built after the probes it reads, `DEPS`). |
 | `health.lua` | The banner's items (`state.health`): `register(source, fn)`, `items(ctx)` in `SOURCES` order (storage, setup, remote, sync), `IDS` (every id). store and sync are built in; lookoutd registers setup (`setupd.health`) and remote (`remote/handlers.lua`). |
@@ -2582,6 +2583,49 @@ Tests: `spool_test` (every kind, rejections with shell text, the allowlist again
 `op=result`, refusals before queueing), and `dev/openwrt-test/actions.lua` in the package
 smoke: every action through uhttpd as `lookout` on both images, files written by root, the
 metrics token, secrets' modes, 9 requests with shell text refused and nothing queued.
+
+### Local dashboard name (`landns.lua`)
+
+Settings › Router offers `lookout.lan` as a local DNS name for the dashboard. It is opt-in and
+stored as one UCI section, so it survives reboots and sysupgrade with the rest of `/etc/config`:
+
+```
+config domain 'lookout_lan'
+	option name 'lookout.lan'
+	option ip '192.0.2.1'
+	option lookout_ip '192.0.2.1'
+```
+
+The init script adds it to dnsmasq's generated `addn-hosts` file, so it can also be returned in a reverse lookup for the LAN address. The section is named, so lookout can remove
+exactly its own entry: `uci delete dhcp.lookout_lan`. It is never written over a name another
+section (`domain`, `host`, `cname`, a dnsmasq `address`/`server` line) or `/etc/hosts` already
+claims, and a section named `lookout_lan` whose type, name, address or other options changed is left alone.
+The marker `lookout_ip` must match the address: a pre-existing section without that marker
+is not ours. Pending DHCP edits prevent a write. `set()` runs the uci lines, `uci commit dhcp`, then `/etc/init.d/dnsmasq restart`
+only when dnsmasq was already running; a failed restart puts back the previous section and
+restarts again. It checks for a new, stable daemon PID and reports `dnslan_recovery` if recovery fails. Nothing else changes:
+not `system.hostname`, not the firewall, not TLS, and not the DNS source (with AdGuard Home in
+front, `.lan` must be forwarded to dnsmasq; a different configured local domain with the managed resolver returns `dnslan_domain`).
+
+Reads go through `<run>/lan_name.json`: `lookoutd` refreshes it at most once a minute (and the
+`op=lan_name_set` command writes it at once), because on a package install the unprivileged web
+server (`api.lua`, `op=lan_name`) is not given `/etc/config/dhcp`. A missing file answers
+`{ pending = true }`; the row shows "Checking…" and asks again. The action is
+`queue = true, background = "lan_name"` (commands.lua) because of the restart;
+`actions.lua H.lan_name_set` is the handler. `lookout _uninstall` removes the section while it is
+still lookout's (`landns.cleanup`).
+
+Not universal by nature: a device using Private DNS (Android), iCloud Private Relay or DoH/DoT in
+a browser looks names up elsewhere and will not resolve it; `.lan` is a local convention (RFC 8375
+reserves `.home.arpa`), and the link is plain HTTP. The dashboard link carries the port from
+`config server 'server' option port` (default 8080), not the port the page happens to be served
+on, so it stays right behind a tunnel or reverse proxy. Tests: `tests/unit/landns_test.lua` (the
+conflict rules, the plan, the fake-uci write path and rollback, the published view) and the contract
+examples for `op=lan_name` (read) and `op=lan_name_set`.
+
+**Short address** is a separate opt-in. `op=lan_shortcut_set {on}` shares the `lan_name` spool lock with DNS changes. It never accepts a hostname, URL, or port from the browser. `lan_shortcut.lua` handles the admin server’s UCI `json_script` rule; only a GET of `/` on port 80 with Host `lookout.lan` or `lookout.lan:80` redirects to the configured dashboard port. This is a temporary redirect, not a proxy. `lan_name.url` stays the direct address; `lan_name.shortcut` tells the UI whether to offer the shorter link. The DNS removal path and `_uninstall` also remove the shortcut. HTTPS redirects and unrelated admin settings are not changed.
+
+The reserved path is `/etc/lookout-lan-redirect.v1.json`. The init script skips missing files, but a malformed listed file can prevent startup. Removal detaches the exact list entry without deleting edited contents. A target-only update restarts the admin service because the command line is unchanged and a reload would keep the old rule in memory.
 
 ## Per-device VPN
 

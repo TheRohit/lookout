@@ -1,3 +1,4 @@
 /etc/config/lookout
 /etc/lookout/
+/etc/lookout-lan-redirect.v1.json
 /etc/tailscale/

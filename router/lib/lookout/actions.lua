@@ -150,6 +150,10 @@ M.COMMANDS = {
   wifi_del = { args = { room = "room" } },
   reload = { args = {} },
   features = { args = { set = "features" } },
+  -- Settings › Router: the optional DNS name lookout.lan (landns.lua). One named `config domain`
+  -- section in /etc/config/dhcp and a dnsmasq restart; in its own process because of the restart
+  lan_name_set = { args = { on = "bool" }, queue = true, background = "lan_name" },
+  lan_shortcut_set = { args = { on = "bool" }, queue = true, background = "lan_name" },
   -- Settings › Other lookouts: the owner confirms a box (its id at that address, url: its row's
   -- link; replace: the address that id is confirmed at now, to move it) or removes it from the
   -- header menu
@@ -447,6 +451,24 @@ function M.new(ctx)
     touch()
     return { ok = true, features = done }
   end
+
+  -- Settings › Router: lookout.lan for the dashboard (landns.lua). The section is the saved
+  -- setting, so nothing else is written; the view is published where op=lan_name reads it (the
+  -- web user is not given /etc/config/dhcp on a package install).
+  local function lan_change(change, on)
+    local view, why = change(sys, cfg, on)
+    if not view then
+      -- A failed DNS change can still have removed a shortcut. Refresh both controls.
+      local current = require("lookout.landns").status(sys, cfg)
+      sys.writef(RUN .. "/lan_name.json", json.stringify(current))
+      return nil, why
+    end
+    sys.writef(RUN .. "/lan_name.json", json.stringify(view))
+    touch()
+    return { ok = true, lan_name = view }
+  end
+  function H.lan_name_set(a) return lan_change(require("lookout.landns").set, a.on) end
+  function H.lan_shortcut_set(a) return lan_change(require("lookout.landns").set_shortcut, a.on) end
 
   function H.reload() touch(); return { ok = true } end
 

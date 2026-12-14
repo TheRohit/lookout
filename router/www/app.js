@@ -1660,6 +1660,79 @@ async function setSites(on) {
   catch (f) { sitesPend.on = null; const t = say(f, { op: "This router can't change that from the dashboard yet. Set features.per_device_domains in /etc/config/lookout." }); if (t) toast(f.code === 'op' ? t : `Couldn't change it. ${t}`, 'bad'); }
   drawSettings();
 }
+/* Settings › Router: the optional local name lookout.lan (lib/lookout/landns.lua). The router
+   publishes the live state (op=lan_name) because on a package install its web user is not given
+   /etc/config/dhcp; the command answers the view it just wrote, so the switch lands at once. The
+   link is the router's own port, not the port this page happens to be open on (a tunnel or a
+   reverse proxy may be in front of it). */
+const lanName = { st: null, at: 0, reading: false, want: null };
+const LN_TIP = 'Open lookout.lan on devices that use this router for DNS. Changing this setting pauses DNS for a few seconds.';
+const lanReason = code => say(new window.LOOKOUT_CALL.Failure('refused', code));
+// the name with the port the router really serves, for the row and the link text
+const lnHost = st => `lookout.lan${st && st.port && st.port !== 80 ? ':' + st.port : ''}`;
+function lanNameRow() {
+  const st = lanName.st;
+  if (st?.error) return sRow('Local name', '<span class="dimv">Not available</span>', 'Could not read DNS settings. Retrying shortly.', 'lan');
+  if (!st || st.pending) return sRow('Local name', '<span class="dimv">Checking…</span>', 'The router is checking its DNS settings.', 'lan');
+  if (!st.supported && !st.on) return sRow('Local name', '<span class="dimv">Not available</span>', esc(lanReason(st.why)), 'lan');
+  const busy = lanName.want !== null, on = lanName.want?.name ?? st.on;
+  const reason = st.taken ? 'dnslan_taken' : st.conflict ? 'dnslan_conflict' : st.why || (!st.running ? 'dnslan_stopped' : null);
+  const blocked = (!on && !!reason) || reason === 'dnslan_many';
+  const canUpdate = on && st.stale && !reason;
+  const tip = reason ? lanReason(reason) : canUpdate ? 'The router’s address changed. Update lookout.lan to point to the new address. DNS will pause for a few seconds.' : LN_TIP;
+  const status = busy ? 'Saving…' : reason ? 'Unavailable' : !on ? 'Off' : canUpdate ? 'Old address' : '';
+  const v = status ? `<span class="dimv">${status}</span>` : `<a href="${esc(st.url)}" aria-label="Open the dashboard at ${esc(lnHost(st))}">${esc(lnHost(st))}</a>`;
+  return `<div><span class="k" tabindex="0" data-k="lan" data-tip="${esc(tip)}">Local name</span><span class="v">${v}`
+    + (canUpdate ? `<button class="btn2 ghost" id="lanUpd"${busy ? ' disabled' : ''} aria-label="Point lookout.lan at this router's new address">Update</button>` : '')
+    + `<label class="sw"><input type="checkbox" id="lanOn" role="switch" aria-label="Local name lookout.lan"${on ? ' checked' : ''}${busy || blocked ? ' disabled' : ''}><i aria-hidden="true"></i></label></span></div>`
+    + lanShortcutRow(st, !reason && !st.stale && st.on);
+}
+function lanShortcutRow(st, ready) {
+  const sc = st.shortcut;
+  if (!sc || (!sc.on && (!ready || st.port === 80))) return '';
+  if (!sc.supported && !sc.on) return sRow('Short address', '<span class="dimv">Not available</span>',
+    esc(lanReason(sc.why || 'lanshort_unsupported')), 'shortcut');
+  const busy = lanName.want !== null, on = lanName.want?.shortcut ?? sc.on;
+  const usable = ready && sc.supported && !sc.stale && st.port !== 80;
+  const update = ready && sc.supported && sc.stale && sc.on;
+  const tip = update ? 'Update the shortcut to the current dashboard port. The admin page may pause briefly.'
+    : !usable ? (sc.why ? lanReason(sc.why) + ' ' : '') + 'Turn off the shortcut and use the direct dashboard address.'
+    : 'Redirect http://lookout.lan/ to the dashboard port. The admin page may pause briefly. Its IP address still opens it.';
+  const value = busy ? 'Saving…' : update ? '<button class="btn2 ghost" id="shortcutUpd" type="button">Update</button>'
+    : !usable ? 'Needs attention' : !on ? 'Off' : '<a href="http://lookout.lan/">lookout.lan</a>';
+  return `<div><span class="k" tabindex="0" data-k="shortcut" data-tip="${esc(tip)}">Short address</span><span class="v">${value}`
+    + `<label class="sw"><input type="checkbox" id="lanShortcut" role="switch" aria-label="Short address http://lookout.lan/"${on ? ' checked' : ''}${busy ? ' disabled' : ''}><i aria-hidden="true"></i></label></span></div>`;
+}
+async function loadLanName(force) {
+  if (lanName.want !== null || (!force && (lanName.reading || Date.now() - lanName.at < 10000))) return;
+  const read = lanName.reading = {};
+  try {
+    const result = await call('x', 'lan_name');
+    if (lanName.reading === read) lanName.st = result;
+  } catch (f) {
+    if (lanName.reading === read && f.kind !== 'auth') lanName.st = { error: true };
+  }
+  if (lanName.reading !== read) return;
+  lanName.reading = false; lanName.at = Date.now();
+  if (S.view === 'settings') drawSettings();
+}
+async function setLanName(on, shortcut = false) {
+  if (lanName.want !== null) return;
+  const restore = document.activeElement?.closest('#lanOn,#lanUpd,#lanShortcut,#shortcutUpd');
+  lanName.reading = false; lanName.want = shortcut ? { shortcut: on } : { name: on };
+  drawSettings(true);
+  try {
+    const r = await call('x', shortcut ? 'lan_shortcut_set' : 'lan_name_set', { on });
+    if (r && r.lan_name) lanName.st = r.lan_name;
+    if (shortcut) toast(on ? 'Short address enabled: http://lookout.lan/' : 'Short address turned off');
+    else toast(on ? 'Local name saved: lookout.lan' : 'lookout.lan is off');
+  } catch (f) { failed(f, shortcut ? "Couldn't change the short address." : "Couldn't change the local name."); }
+  lanName.want = null; lanName.at = 0;
+  await loadLanName(true);
+  drawSettings();
+  if (restore && S.view === 'settings' && document.activeElement === document.body)
+    $(shortcut ? 'lanShortcut' : 'lanOn')?.focus({ preventScroll: true });
+}
 /* The other lookouts on this network (D.lookouts; model.js checked every field, and lists the
    main router first and the ones not answering last). Each links to its own dashboard, which
    has its own sign-in: nothing of theirs is shown here. Every entry shows its address: two
@@ -1833,6 +1906,7 @@ const nodeMenu = () => [{ t: ownName(), sub: peerSub(Box(), D.router.model, ownN
   ...peersMine().map(p => ({ t: p.name, sub: peerSub(peerRole(p), p.model, p.name), addr: p.addr, notes: peerNotes(p).map(n => ({ ...n, g: n.k ? gl(n.k) : '' })), quiet: p.quiet,
     ic: peerIc(p.mode), on: false, href: p.url }))];
 function drawSettings(force) {
+  loadLanName();
   drawAdSettings(); drawTheme(); if (window.LK_REMOTE) window.LK_REMOTE.summary(); if (window.LK_UPD) window.LK_UPD.settings();
   const r = D.router, g = ssh(), down = g && g.ok === false, s = D.sync, bad = s && s.on && s.err, log = D.has('dns'), son = sitesOn();
   const sh = !g ? ['off', 'Not checked yet', ''] : down ? ['drop', g.iface && g.iface !== 'LAN' ? 'Switched off' : 'Not answering', '']
@@ -1850,6 +1924,7 @@ function drawSettings(force) {
   if (force || !(skv.contains(document.activeElement) && document.activeElement.tagName === 'SELECT')) put(skv, (r.hostname ? sRow('Name', `<span>${esc(r.hostname)}</span>`) : '') + sRow('Model', `<span>${esc(r.model || '—')}</span>`) + sRow('Chip', `<span>${esc(r.soc || '—')}</span>`) + sRow('Firmware', `<span>${esc(r.firmware || '—')}</span>`)
     + sRow('Uptime', `<span>${durH(r.uptime_s || 0)}</span>`)
     + dnsRow
+    + lanNameRow()
     + (D.bridge ? sRow('Works as', '<span>Bridge mode</span>', `The internet line passes through this modem to the router behind it${D.uplink && D.uplink.gateway_ip4 ? ' at ' + esc(D.uplink.gateway_ip4) : ''}, which connects and hands out addresses. Connections, apps, the map, the ad blocker and device blocking live there. Install lookout on it to get them.`, 'mode')
       : D.ap ? sRow('Works as', '<span>Access point</span>', `The main router${D.uplink && D.uplink.gateway_ip4 ? ' at ' + esc(D.uplink.gateway_ip4) : ''} connects to the internet, so connections, apps, the map, the ad blocker and device blocking live there. Install lookout on it to get them.`, 'mode') : '')
     + (g ? sRow('SSH', sSt(sh[0], esc(sh[1])), esc(sh[2]), 'ssh') : ''));
@@ -2163,6 +2238,8 @@ document.addEventListener('click', e => {
   if (t.closest('#agRemove')) return agRemove();
   if (t.closest('#agDrop')) return agDrop();
   if (t.closest('#agPass')) return agPass();
+  if (t.closest('#lanUpd')) return setLanName(true);
+  if (t.closest('#shortcutUpd')) return setLanName(true, true);
   if (t.closest('#adUpdate')) { adUpd.at = Date.now(); adUpd.focus = document.activeElement === t.closest('#adUpdate'); drawAdSettings();
     return call('x', 'adblock_update', {}).then(() => toast('Updating the block list'), f => { adUpd.at = 0; drawAdSettings(); failed(f); }); }
   const ap = t.closest('[data-app]'); if (ap) { S.q = $('q').value = ap.dataset.app; go('clients'); const f = visible()[0]; if (f) { S.sel = f.mac; drawList(); drawDetail(); } return toast(`Showing devices that use ${ap.dataset.app}`); }
@@ -2185,6 +2262,8 @@ document.addEventListener('change', e => {
   const t = e.target;
   if (t.id === 'adOn' || t.id === 'adOn2') return toggleAd(t.checked);
   if (t.id === 'sitesOn') return setSites(t.checked);
+  if (t.id === 'lanOn') return setLanName(t.checked);
+  if (t.id === 'lanShortcut') return setLanName(t.checked, true);
   if (t.id === 'dnsProv') return setDnsProvider(t.value);
   if (t.id === 'devPrivacy' && D.byMac[S.sel]) return devicePrivacy(D.byMac[S.sel], t.checked);
   if (t.dataset.band) S.bands[t.dataset.band] = t.checked;

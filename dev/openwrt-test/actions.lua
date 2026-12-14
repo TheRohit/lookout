@@ -61,6 +61,19 @@ check("blocked.json lists it (root's file)", (readf(DATA .. "/blocked.json") or 
 print("  note: nft table after block: " .. (sh("nft list table inet lookout 2>/dev/null | grep -c " .. MAC2):gsub("%s", "")) .. " rule line(s) for the MAC")
 act("unblock", "unblock", '{"mac":"' .. MAC2 .. '"}', 200, function(j) return j.ok and j.blocked == false end)
 check("blocked.json no longer lists it", not (readf(DATA .. "/blocked.json") or ""):find(MAC2, 1, true))
+-- No LAN in this container: the dashboard can read the name, but a request cannot add it.
+do
+  local status, view = call("lan_name")
+  check("local name read by the web user", status == 200 and view.name == "lookout.lan")
+  local before = sh("uci -q show dhcp")
+  act("local name (no LAN here)", "lan_name_set", '{"on":true}', 400,
+      function(j) return j.error and j.error:match("^dnslan_") end)
+  check("no DHCP changes after refusal", before == sh("uci -q show dhcp"))
+  local admin = sh("uci -q show uhttpd")
+  act("no short address without a local name", "lan_shortcut_set", '{"on":true}', 400,
+      function(j) return j.error == "dnslan_name_required" end)
+  check("admin web settings unchanged", admin == sh("uci -q show uhttpd"))
+end
 -- the container has no LAN: the collector refuses an address outside it (the check runs as root)
 act("capture (no LAN here: refused by the collector)", "capture", '{"mac":"' .. MAC2 .. '","ip":"192.168.1.20"}', 400, function(j) return j.error == "ip" or j.error == "no_lan" end)
 act("wifi_save (a room without a reading)", "wifi_save", '{"room":"Smoke hall","only":true,"band":"5","sig":-50}', 200,

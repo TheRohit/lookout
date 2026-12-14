@@ -28,7 +28,7 @@ The Wi-Fi probe can use local `iwinfo` on ubus if `hostapd` is unavailable, befo
 | Path | Role |
 | --- | --- |
 | `router/lookoutd.lua` | Root collector daemon: 2 s / 10 s loop, history aggregation, events, and `state.json` (schema v2). |
-| `router/lib/lookout/` | Modular Lua libraries: `sys.lua` (all OS access), `probes/`, `analytics/`, `doctor.lua`, `profiles/`, `vendor/`, `spool.lua`, `actions.lua`, `remote/`, and `vpn/`. |
+| `router/lib/lookout/` | Modular Lua libraries: `sys.lua` (all OS access), `probes/`, `analytics/`, `doctor.lua`, `profiles/`, `vendor/`, `spool.lua`, `actions.lua`, `landns.lua`, `lan_shortcut.lua`, `remote/`, and `vpn/`. |
 | `router/cli.lua` | Implementation of the `lookout` CLI. |
 | `router/api.lua` | Authenticated JSON API consumed by the web UI. |
 | `router/www/` | Plain HTML, CSS, and JavaScript dashboard assets with no frontend build step. |

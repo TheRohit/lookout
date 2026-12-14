@@ -137,6 +137,7 @@ local function locked(run, name)
   local st = sys.stat(p)
   return st ~= nil and sys.time() - (st.mtime or 0) < M.START_S
 end
+M.locked = locked   -- the collector also skips publishing a view owned by a running command
 function M.starter(o)
   local run, base, env = o.run, o.base, o.scriptenv or ""
   local script = o.script or (base .. "/command-job.lua")
