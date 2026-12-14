@@ -6,7 +6,12 @@
 <meta name="color-scheme" content="light dark">
 <meta name="theme-color" content="#FFFFFF">
 <meta name="lookout-version" content="">
-<link rel="icon" href="data:image/svg+xml,%3Csvg%20xmlns=%27http://www.w3.org/2000/svg%27%20viewBox=%270%200%2032%2032%27%3E%3Crect%20width=%2732%27%20height=%2732%27%20rx=%276%27%20fill=%27%23000%27/%3E%3Ctext%20x=%2716%27%20y=%2721%27%20text-anchor=%27middle%27%20font-family=%27ui-monospace,SFMono-Regular,Menlo,Consolas,monospace%27%20font-weight=%27700%27%20font-size=%2715%27%20fill=%27%23fff%27%3E%5Bl%5D%3C/text%3E%3C/svg%3E">
+<link rel="icon" href="app-icon.svg" type="image/svg+xml">
+<link rel="apple-touch-icon" href="apple-touch-icon.png">
+<link rel="manifest" href="manifest.json">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-title" content="lookout">
 <title>lookout</title>
 <script>/* a page address with more after it (/devices/, /settings/x) would load the scripts and styles from the wrong folder: open the page itself. Page names: SLUG in app.js */{const m=location.pathname.match(/^(.*?\/)(home|insights|map|wifi|channels|performance|topology|radios|access-points|devices|vpn|live|logs|settings|sync|remote)\/.*$/);if(m)location.replace(m[1]+m[2]+location.search+location.hash)}</script>
 <script>/* rename-shim (one release): move the old nd_* settings to lookout_* */try{for(let i=localStorage.length-1;i>=0;i--){const k=localStorage.key(i);if(k&&k.indexOf('nd_')===0){const n='lookout_'+k.slice(3);if(localStorage.getItem(n)===null)localStorage.setItem(n,localStorage.getItem(k));localStorage.removeItem(k)}}}catch(e){}</script>
@@ -420,7 +425,7 @@ dialog::backdrop{background:var(--shade)}
 [data-redesign] #v-settings .col{grid-template-columns:168px minmax(0,720px); justify-content:center; column-gap:48px; row-gap:0; padding-top:24px}
 [data-redesign] #v-settings .scol.scol{display:contents}   /* beats the 1100/760 px column rules in views.css */
 [data-redesign] #sRouter{order:1} [data-redesign] #sRes{order:2} [data-redesign] #sUpd{order:3} [data-redesign] #sAd{order:4} [data-redesign] #sAllow{order:5}
-[data-redesign] #sBlk{order:6} [data-redesign] #sRec{order:7} [data-redesign] #sRemoteC{order:8} [data-redesign] #sAps{order:9} [data-redesign] #sPeers{order:10} [data-redesign] #sSetup{order:11} [data-redesign] #sBrowser{order:12}
+[data-redesign] #sBlk{order:6} [data-redesign] #sRec{order:7} [data-redesign] #sRemoteC{order:8} [data-redesign] #sAps{order:9} [data-redesign] #sPeers{order:10} [data-redesign] #sSetup{order:11} [data-redesign] #sApp{order:12} [data-redesign] #sBrowser{order:13}
 [data-redesign] #v-settings .scol > .card2,[data-redesign] #v-settings #sBrowser{grid-column:2; position:relative; margin:68px 0 0; padding:0 16px; gap:0;
   background:var(--tile); border-radius:12px; box-shadow:0 0 0 1px var(--hair), 0 1px 2px rgba(0,0,0,.04); scroll-margin-top:64px}
 [data-redesign] #v-settings #sRouter{margin-top:40px}
@@ -457,6 +462,7 @@ dialog::backdrop{background:var(--shade)}
 [data-redesign] #v-settings #sAdTop:not(:empty) + #sAdKv > div:first-child{border-top:1px solid var(--hair)}
 [data-redesign] #v-settings #sAd > .red2:not(:empty){padding:12px 0; border-top:1px solid var(--hair)}
 [data-redesign] #v-settings #sAd > .note{padding:2px 0 14px}
+[data-redesign] #v-settings #sApp > .note{margin:0; padding:2px 0 14px}
 [data-redesign] #v-settings .allowf{padding:12px 0}
 [data-redesign] #v-settings #sAllow .rows > li:first-child{border-top:1px solid var(--hair)}
 [data-redesign] #v-settings .rows > li{min-height:0; padding:10px 0}
@@ -745,7 +751,7 @@ dialog::backdrop{background:var(--shade)}
       <section class="view nv" id="v-settings" aria-label="Settings"><div class="col fw">
         <h1 class="sr">Settings</h1>
         <nav class="sidx" id="sIdx" aria-label="Settings sections">
-          <a href="#sRouter">Router</a><a href="#sUpd">Updates</a><a href="#sAd">Ad blocker</a><a href="#sBlk">Blocked devices</a><a href="#sRec">Recording</a><a href="#sRemoteC">Remote access</a><a href="#sAps">Access points</a><a href="#sPeers" hidden>Other lookouts</a><a href="#sSetup">Setup</a><a href="#sBrowser">This browser</a>
+          <a href="#sRouter">Router</a><a href="#sUpd">Updates</a><a href="#sAd">Ad blocker</a><a href="#sBlk">Blocked devices</a><a href="#sRec">Recording</a><a href="#sRemoteC">Remote access</a><a href="#sAps">Access points</a><a href="#sPeers" hidden>Other lookouts</a><a href="#sSetup">Setup</a><a href="#sApp">Install app</a><a href="#sBrowser">This browser</a>
         </nav>
         <div class="scol c1">
           <div class="card2" id="sRouter">
@@ -817,6 +823,13 @@ dialog::backdrop{background:var(--shade)}
               <div><span class="k">Everything</span><span class="v"><a class="btn2 ghost" href="setup.html#step=router">Run setup again</a></span></div>
             </div>
           </div>
+          <div class="card2 grow" id="sApp">
+            <div class="th"><h2>Install app</h2></div>
+            <div class="kv ctl">
+              <div><span class="k">App window</span><span class="v"><span id="appState">Checking…</span><span id="appBtnWrap"></span></span></div>
+            </div>
+            <p class="note" id="appText" aria-live="polite">Checking whether this browser can install lookout.</p>
+          </div>
           <div class="card2 grow" id="sBrowser">
             <div class="th"><h2>This browser</h2></div>
             <div class="kv ctl">
@@ -881,6 +894,7 @@ dialog::backdrop{background:var(--shade)}
 </dialog>
 
 <script src="kit.js"></script>
+<script src="install.js"></script>
 <script src="call.js"></script>
 <script src="model.js"></script>
 <script src="app.js"></script>

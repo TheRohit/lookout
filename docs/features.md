@@ -78,7 +78,7 @@ Open **Traffic history** on a device's page to filter daily usage to that device
 ![Logs](screens/logs.png)
 
 ### Settings
-Router details and resources, what lookout records and its own footprint, cloud log status, the ad blocker (toggle, [StevenBlack](https://github.com/StevenBlack/hosts) list updates, allowlist), blocked devices, theme and sign-out.
+Router details and resources, what lookout records and its own footprint, cloud log status, the ad blocker (toggle, [StevenBlack](https://github.com/StevenBlack/hosts) list updates, allowlist), blocked devices, theme, app installation and sign-out. **Install app** opens lookout in its own window on a browser that supports web app installation; it needs an HTTPS address, and over plain HTTP it explains the home-screen or browser-menu fallback. The app never stores an offline copy of router data.
 
 ![Settings](screens/settings.png)
 

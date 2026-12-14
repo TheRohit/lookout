@@ -226,6 +226,24 @@ for _, target in ipairs({ "package", "generic-tarball", "airtel-aot5222zy" }) do
     end
     T.ok(pages >= 2, "index.html and setup.html: " .. pages)
     T.match(T.readf(www .. "/index.html"), 'src="icons%.js%?v=%x+"', "icons.js too (it ships with lookout)")
+    -- the installable web app: manifest, branded icons, its own install module and the network-only
+    -- service worker ship as part of www/, with relative start_url and scope so ports and paths stay.
+    for _, f in ipairs({ "manifest.json", "app-icon.svg", "app-icon-192.png", "app-icon-512.png",
+                         "app-icon-maskable-512.png", "apple-touch-icon.png", "install.js", "service-worker.js" }) do
+      T.ok(FS.stat(www .. "/" .. f), target .. ": missing " .. f)
+    end
+    local mf = T.readf(www .. "/manifest.json")
+    T.match(mf, '"id"%s*:%s*"%./"', "manifest id is relative")
+    T.match(mf, '"start_url"%s*:%s*"%./"', "manifest start_url is relative")
+    T.match(mf, '"scope"%s*:%s*"%./"', "manifest scope is relative")
+    T.match(mf, '"192x192"'); T.match(mf, '"512x512"'); T.match(mf, '"purpose"%s*:%s*"maskable"')
+    local ix = T.readf(www .. "/index.html")
+    T.match(ix, 'rel="manifest" href="manifest%.json"', "index.html links the manifest")
+    T.match(ix, 'rel="apple%-touch%-icon" href="apple%-touch%-icon%.png"', "index.html has the touch icon")
+    T.match(ix, 'src="install%.js%?v=%x+"', "install.js ships and is versioned")
+    local sw = T.readf(www .. "/service-worker.js")
+    T.match(sw, 'addEventListener%("fetch"', "service worker has the fetch handler install needs")
+    T.ok(not sw:find("respondWith") and not sw:find("caches"), "service worker never intercepts or caches")
     os.execute("rm -rf " .. q(d))
   end)
 end

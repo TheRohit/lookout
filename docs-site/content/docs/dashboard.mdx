@@ -88,9 +88,15 @@ The big number is the processor right now; the note under it gives the **busiest
 
 ### Settings
 
-Configure router details, upstream DNS provider (Google, Cloudflare, or your ISP's automatic servers — preserved when switching between AdGuard Home and the built-in blocklist), recording options, [cloud sync](/docs/cloud-sync), [remote access](/docs/remote-access), the ad blocker (StevenBlack hosts updates, AdGuard Home install/switch-back, and allowlist), blocked devices, theme, and updates. Opening **Run setup again** loads your current settings (including your active data folder and ad-blocker state) and lets you return to the dashboard at any time without re-running setup.
+Configure router details, upstream DNS provider (Google, Cloudflare, or your ISP's automatic servers — preserved when switching between AdGuard Home and the built-in blocklist), recording options, [cloud sync](/docs/cloud-sync), [remote access](/docs/remote-access), the ad blocker (StevenBlack hosts updates, AdGuard Home install/switch-back, and allowlist), blocked devices, theme, app installation, and updates. Opening **Run setup again** loads your current settings (including your active data folder and ad-blocker state) and lets you return to the dashboard at any time without re-running setup.
 
 ![Settings page](/screens/settings.png)
+
+### Install app
+
+Lookout can open in its own window, like an app, from a browser that supports installing web apps. On the dashboard, open **Settings → Install app** and choose **Install** when the browser offers it. If the button is not there, the section names the browser menu entry to use (such as **Install app**, **Add to Home screen**, or **Create shortcut**, depending on the browser and device).
+
+Installing needs an HTTPS address. Lookout usually runs on a LAN address over plain HTTP, where a browser does not offer to install it; the section says so and explains how to add a home-screen shortcut instead. Over plain HTTP, the shortcut opens in the browser rather than in its own window. Nothing is downloaded for offline use: the app always reads live data from the router, and Lookout does not cache router data in the browser. Sign-in, the router's port, and any path prefix keep working as they do in the browser; the app's start address and scope are relative to the dashboard.
 
 ## What depends on your router
 
