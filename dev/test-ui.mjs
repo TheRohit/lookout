@@ -1318,7 +1318,9 @@ for (const f of readdirSync(new URL("../router/www/", import.meta.url)).filter(f
 // The card must say something useful in every case the browser can put it in, and the manifest
 // must stay relative so the same dashboard can be served on any port or under any path.
 {
+  const events = {};
   const ctx = page(["install.js"], {
+    addEventListener(k, fn) { events[k] = fn; },
     isSecureContext: false,
     navigator: { userAgent: "test", platform: "Linux", maxTouchPoints: 0 },
     LOOKOUT_KIT: { esc: s => String(s ?? ""), toast() {} }
@@ -1326,7 +1328,9 @@ for (const f of readdirSync(new URL("../router/www/", import.meta.url)).filter(f
   const I = ctx.LK_INSTALL, base = { installed: false, prompt: false, secure: false, dismissed: false, ios: false, android: false };
   const g = patch => I.guide({ ...base, ...patch });
   check("install: plain HTTP says why the prompt cannot appear", [g({}).kind, g({}).status, g({}).action], ["insecure", "Needs HTTPS", null]);
-  ok("install: plain HTTP points at the browser menu", g({}).text.includes("home screen"));
+  ok("install: plain HTTP points to HTTPS and a fallback", g({}).text.includes("Remote access") && g({}).text.includes("bookmark"));
+  ok("install: plain HTTP on iOS points to Share", g({ ios: true }).text.includes("Share → Add to Home Screen"));
+  ok("install: plain HTTP on Android points to the browser menu", g({ android: true }).text.includes("Add to Home screen"));
   check("install: a prompt gets one Install action", [g({ secure: true, prompt: true }).kind, g({ secure: true, prompt: true }).action], ["ready", "Install"]);
   check("install: an installed app is not offered again", [g({ installed: true }).kind, g({ installed: true }).action], ["installed", null]);
   ok("install: installed means no offline copy", g({ installed: true }).text.includes("offline"));
@@ -1336,12 +1340,28 @@ for (const f of readdirSync(new URL("../router/www/", import.meta.url)).filter(f
   check("install: a desktop without a prompt gets the menu", g({ secure: true }).kind, "menu");
   check("install: state() reflects the current context", I.state().kind, "insecure");
 
+  ctx.isSecureContext = true;
+  let prompts = 0;
+  const offer = outcome => events.beforeinstallprompt({
+    preventDefault() {}, prompt() { prompts++; }, userChoice: Promise.resolve({ outcome })
+  });
+  offer("dismissed");
+  await I.install();
+  await I.install();
+  check("install: a dismissed prompt is consumed once", [prompts, I.state().kind], [1, "dismissed"]);
+  offer("accepted");
+  await I.install();
+  events.appinstalled();
+  check("install: installed in another window updates the original tab", [prompts, I.state().kind, I.state().action], [2, "installed", null]);
+
   const mf = json("router/www/manifest.json");
-  check("install: manifest keeps the dashboard's port and path", [mf.id, mf.start_url, mf.scope, mf.display], ["./", "./", "./", "standalone"]);
+  // An explicit manifest id resolves against the origin root, not a proxy's path prefix.
+  ok("install: app identity defaults to the resolved start URL", !("id" in mf));
+  check("install: manifest keeps the dashboard's port and path", [mf.start_url, mf.scope, mf.display], ["./", "./", "standalone"]);
   check("install: manifest has the two sizes browsers require", ["192x192", "512x512"].every(s => mf.icons.some(i => i.sizes === s)), true);
   const index = read("router/www/index.html");
   ok("install: index links the manifest and branded icons", /rel="manifest" href="manifest.json"/.test(index) && /rel="apple-touch-icon" href="apple-touch-icon.png"/.test(index) && /rel="icon" href="app-icon.svg"/.test(index));
-  ok("install: install.js runs before app.js catches the prompt event", index.indexOf('src="install.js"') < index.indexOf('src="app.js"'));
+  ok("install: install.js runs before app.js catches the prompt event", index.includes('src="install.js"') && index.indexOf('src="install.js"') < index.indexOf('src="app.js"'));
   const sw = read("router/www/service-worker.js");
   ok("install: service worker never intercepts or caches a response", /addEventListener\("fetch"/.test(sw) && !/respondWith|caches\.|CacheStorage|cache\.(add|put|match)/.test(sw));
 }

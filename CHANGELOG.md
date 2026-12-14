@@ -24,6 +24,7 @@ All notable changes to lookout. Versions follow `packaging/VERSION`; the package
 
 ### Changed
 
+- **Settings → Install app** opens the dashboard in its own window on supported browsers over HTTPS. On HTTP, it explains how to save a shortcut instead.
 - **Using now** (device page and Home tiles): ranks apps and sites by live per-destination speed on
   routers where connection byte counters are complete (`caps.flow_bytes.ok`), showing live Mbps on
   each active chip and attributing heavy downloads to whichever app or mirror site actually carries

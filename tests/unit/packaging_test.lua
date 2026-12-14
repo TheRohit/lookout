@@ -233,7 +233,6 @@ for _, target in ipairs({ "package", "generic-tarball", "airtel-aot5222zy" }) do
       T.ok(FS.stat(www .. "/" .. f), target .. ": missing " .. f)
     end
     local mf = T.readf(www .. "/manifest.json")
-    T.match(mf, '"id"%s*:%s*"%./"', "manifest id is relative")
     T.match(mf, '"start_url"%s*:%s*"%./"', "manifest start_url is relative")
     T.match(mf, '"scope"%s*:%s*"%./"', "manifest scope is relative")
     T.match(mf, '"192x192"'); T.match(mf, '"512x512"'); T.match(mf, '"purpose"%s*:%s*"maskable"')
@@ -243,7 +242,7 @@ for _, target in ipairs({ "package", "generic-tarball", "airtel-aot5222zy" }) do
     T.match(ix, 'src="install%.js%?v=%x+"', "install.js ships and is versioned")
     local sw = T.readf(www .. "/service-worker.js")
     T.match(sw, 'addEventListener%("fetch"', "service worker has the fetch handler install needs")
-    T.ok(not sw:find("respondWith") and not sw:find("caches"), "service worker never intercepts or caches")
+    T.ok(not sw:find("respondWith") and not sw:find("caches%s*%."), "service worker never intercepts or caches")
     os.execute("rm -rf " .. q(d))
   end)
 end

@@ -31,7 +31,7 @@ function secure() {
 // opened as an app, not in a browser tab (the display modes Chrome and Safari report)
 function standalone() {
   try {
-    if (G.matchMedia) for (const m of ["standalone", "fullscreen", "minimal-ui", "window-controls-overlay"]) if (G.matchMedia(`(display-mode: ${m})`).matches) return true;
+    if (G.matchMedia) for (const m of ["standalone", "minimal-ui", "window-controls-overlay"]) if (G.matchMedia(`(display-mode: ${m})`).matches) return true;
   } catch (e) {}
   return !!(G.navigator && G.navigator.standalone);
 }
@@ -40,20 +40,23 @@ function standalone() {
    states on a machine that has none of them. */
 function guide(env) {
   const e = {
-    installed: standalone(), prompt: !!deferred, secure: secure(), ios: isIOS(), android: isAndroid(),
+    installed: installed || standalone(), prompt: !!deferred, secure: secure(), ios: isIOS(), android: isAndroid(),
     dismissed, ...(env || {})
   };
   if (e.installed) return {
     kind: "installed", status: "Installed", action: null,
-    text: "This dashboard is open as an app. Open it from your home screen, app list or dock. It still needs the router, and nothing is saved for offline use."
+    text: "Open lookout from your home screen, app list or dock. It still needs the router and won’t work offline."
   };
   if (e.prompt) return {
     kind: "ready", status: "Ready", action: "Install",
-    text: "Install lookout as an app: it opens in its own window and keeps your sign-in. It still needs the router, and nothing is saved for offline use."
+    text: "Open lookout in its own window. You’ll still need a connection to the router."
   };
   if (!e.secure) return {
     kind: "insecure", status: "Needs HTTPS", action: null,
-    text: "This browser only offers to install a page from an HTTPS address. This page is on plain HTTP, so the install option is unavailable. You can add it to your home screen from the browser menu instead; it then opens in the browser and still needs the router."
+    text: "For installation, open the HTTPS address from Settings → Remote access if you have one. " +
+      (e.ios ? "For a shortcut, choose Share → Add to Home Screen." :
+       e.android ? "For a shortcut, choose Add to Home screen in your browser menu." :
+       "Otherwise, use your browser menu to create a shortcut or bookmark this page.")
   };
   if (e.dismissed) return {
     kind: "dismissed", status: "From the browser menu", action: null,
@@ -91,8 +94,8 @@ async function install() {
   try {
     await p.prompt();
     const choice = await p.userChoice;
-    if (choice && choice.outcome === "accepted") { installed = true; toast("Installed. Open lookout from your home screen or app list."); }
-    else dismissed = true;
+    // Accepting starts installation. Only appinstalled confirms it completed.
+    dismissed = choice?.outcome === "dismissed";
   } catch (e) {
     dismissed = true;
     toast("Could not open the install prompt. Use the browser menu instead.", "bad");

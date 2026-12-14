@@ -25,7 +25,7 @@ OLDNAME='netdash|NETDASH|(^|[^A-Za-z0-9_])(nd_|ND_)'
 # tests/fixtures/airtel-real/ is a recording of the router before the rename: its dnsmasq.conf and
 # rc.local markers name the old paths, as the live router does until rename-from-netdash.sh runs
 hits=$(files | grep -vE '^(tests/legacy/|tests/golden/|tests/fixtures/airtel-real/)' |
-  grep -vE '^(CHANGELOG\.md|docs/plan-generic-openwrt\.md|docs/deploy-airtel\.md|docs/dev-notes\.md|dev/check-names\.sh|tests/harness/legacy\.lua|tests/unit/golden_test\.lua|tests/unit/rename_test\.lua|tests/unit/api_test\.lua|packaging/tarball/rename-from-netdash\.sh|dev/mockups/(home|new-views)\.html|router/geo\.bin|docs/.*\.png)$' |
+  grep -vE '^(CHANGELOG\.md|docs/plan-generic-openwrt\.md|docs/deploy-airtel\.md|docs/dev-notes\.md|dev/check-names\.sh|tests/harness/legacy\.lua|tests/unit/golden_test\.lua|tests/unit/rename_test\.lua|tests/unit/api_test\.lua|packaging/tarball/rename-from-netdash\.sh|dev/mockups/(home|new-views)\.html|router/geo\.bin|.*\.png)$' |
   while read -r f; do sed 's/rename-from-netdash//g' "$f" | grep -nIE "$OLDNAME" 2>/dev/null | grep -v 'rename-shim' | sed "s|^|$f:|"; done)
 [ -z "$hits" ] || report "old name outside the rename tooling (mark shims with rename-shim)" "$hits"
 
