@@ -4,8 +4,9 @@
 --   config domain 'lookout_lan'
 --   	option name 'lookout.lan'
 --   	option ip '192.0.2.1'
+--   	option lookout_ip '192.0.2.1'
 --
--- dnsmasq reads that section as `address=/lookout.lan/192.0.2.1`, so clients that ask this
+-- OpenWrt adds that section to dnsmasq's local hosts, so clients that ask this
 -- router for DNS find the dashboard at lookout.lan[:port]. Nothing else changes: not the
 -- router's hostname, not the firewall, not TLS, not which DNS server is authoritative. The
 -- section is the opt-in and the persistence (UCI survives reboots and sysupgrade); turning it
@@ -78,8 +79,7 @@ local function names(s)
       local v = o[k]
       for _, x in ipairs(type(v) == "table" and v or { v }) do
         if type(x) == "string" then
-          local n = x:match("^/([^/]+)/") or x:match("^/([^/]+)$")
-          if n and n ~= "#" then out[#out + 1] = n end
+          for n in x:gmatch("/([^/]+)") do out[#out + 1] = n end
         end
       end
     end
@@ -93,8 +93,12 @@ end
 
 function M.own_ok(sec)
   if not sec or sec.type ~= "domain" then return false end
-  local n = sec.o and sec.o.name
-  return type(n) == "string" and same(n, M.NAME)
+  local o = sec.o or {}
+  -- A section name is not proof of ownership. Leave pre-existing or edited records alone,
+  -- including ones whose address or extra options we could not safely restore.
+  if o.name ~= M.NAME or not ip4(o.ip) or o.lookout_ip ~= o.ip then return false end
+  for k in pairs(o) do if k ~= "name" and k ~= "ip" and k ~= "lookout_ip" then return false end end
+  return true
 end
 
 function M.claimants(secs)
@@ -102,7 +106,7 @@ function M.claimants(secs)
   for _, s in ipairs(secs or {}) do
     if s.name ~= M.SECTION then
       for _, n in ipairs(names(s)) do
-        if same(n, M.NAME) then
+        if same(n, M.NAME) or (s.type == "host" and same(n, "lookout")) then
           out[#out + 1] = { key = s.key, name = n, ip = ip4(s.o and s.o.ip), type = s.type }
           break
         end
@@ -117,7 +121,7 @@ function M.hosts_claim(text)
   for line in (text or ""):gmatch("[^\n]+") do
     line = line:gsub("#.*$", "")
     local names_ = line:match("^%s*%S+%s+(.+)$")
-    if names_ then for n in names_:gmatch("%S+") do if same(n, M.NAME) then return true end end end
+    if names_ then for n in names_:gmatch("%S+") do if same(n, M.NAME) or same(n, "lookout") then return true end end end
   end
   return false
 end
@@ -155,7 +159,7 @@ function M.status_from(secs, o)
     v.stale = v.ip ~= nil and v.ip_now ~= nil and v.ip ~= v.ip_now or nil
   end
   local c = M.claimants(secs)
-  if o.hosts then c[#c + 1] = { name = M.NAME, type = "hosts" } end
+  if M.hosts_claim(o.hosts) then c[#c + 1] = { name = M.NAME, type = "hosts" } end
   if #c > 0 then v.conflict = c[1]; v.conflicts = #c end
   v.dns_off = dns_off(secs) or nil
   if not has_dnsmasq(secs) then v.supported = false; v.why = "dnslan_unsupported"; v.on = false end
@@ -169,7 +173,8 @@ local function commit() return "uci commit " .. M.CONFIG end
 local function del() return "uci delete " .. M.CONFIG .. "." .. M.SECTION end
 local function create(ip)
   return { "uci set " .. M.CONFIG .. "." .. M.SECTION .. "=domain",
-           uci_set(M.SECTION, "name", M.NAME), uci_set(M.SECTION, "ip", ip), commit() }
+           uci_set(M.SECTION, "name", M.NAME), uci_set(M.SECTION, "ip", ip),
+           uci_set(M.SECTION, "lookout_ip", ip), commit() }
 end
 
 -- what turning it on or off would do. Never considers a section that is not ours a thing to edit.
@@ -187,29 +192,40 @@ function M.plan(secs, o)
     if #c > 0 then return nil, "dnslan_conflict" end
     if own and ip4(own.o and own.o.ip) == ip then base.changed = false; return base end
     base.changed = true
-    if own then
-      base.changes = { uci_set(M.SECTION, "name", M.NAME), uci_set(M.SECTION, "ip", ip), commit() }
-      base.revert = { uci_set(M.SECTION, "name", M.NAME), uci_set(M.SECTION, "ip", ip4(own.o and own.o.ip) or ip), commit() }
-    else
-      base.changes = create(ip)
-      base.revert = { del(), commit() }
-    end
+    base.changes = create(ip)
+    base.revert = own and create(own.o.ip) or { del(), commit() }
     return base
   end
   if not own then base.changed = false; return base end
   base.changed = true
   base.changes = { del(), commit() }
   -- put the very section back if the restart fails: it was ours and held these values
-  base.revert = { "uci set " .. M.CONFIG .. "." .. M.SECTION .. "=domain", uci_set(M.SECTION, "name", own.o.name) }
-  if ip4(own.o.ip) then base.revert[#base.revert + 1] = uci_set(M.SECTION, "ip", ip4(own.o.ip)) end
-  base.revert[#base.revert + 1] = commit()
+  base.revert = create(own.o.ip)
   return base
 end
 
 local function ok(r) return r == 0 or r == true end
 
 local function pids(sys)
-  for _ in (sys.sh("pidof dnsmasq") or ""):gmatch("%d+") do return true end
+  return require("lookout.probes.dnsmasq_uci").daemons(sys.sh("pidof dnsmasq"), sys.readf)
+end
+
+-- procd can return before the new process is running. Like setup, ignore old pids, jail
+-- wrappers, helper processes and daemons that exit immediately.
+local function restart(sys, previous)
+  local seen = {}
+  for _, p in ipairs(previous) do seen[p] = true end
+  if not ok(sys.exec(M.RESTART)) then return false end
+  for _ = 1, 12 do
+    sys.sleep(0.25)
+    for _, p in ipairs(pids(sys)) do
+      if not seen[p] then
+        sys.sleep(0.5)
+        for _, q in ipairs(pids(sys)) do if p == q then return true end end
+        seen[p] = true
+      end
+    end
+  end
   return false
 end
 
@@ -231,18 +247,20 @@ end
 
 function M.status(sys, cfg)
   local v = base(cfg)
-  if cfg.bridge then v.supported = false; v.why = "dnslan_bridge"; return v end
-  if cfg.topology == "ap" then v.supported = false; v.why = "dnslan_ap"; return v end
-  if not v.ip_now then v.supported = false; v.why = "dnslan_no_ip"; return v end
-  if not sys.exists("/etc/config/dhcp") then v.supported = false; v.why = "dnslan_unsupported"; return v end
+  if #(cfg.vendor or {}) > 0 or not sys.exists("/etc/init.d/dnsmasq") or not sys.exists("/etc/config/dhcp") then
+    v.supported = false; v.why = "dnslan_unsupported"; return v
+  end
   local secs = read_secs(sys)
-  if not secs then v.supported = false; v.why = "dnslan_unsupported"; return v end
-  if not has_dnsmasq(secs) then v.supported = false; v.why = "dnslan_unsupported"; return v end
-  if dns_off(secs) then v.supported = false; v.why = "dnslan_disabled"; return v end
-  v.running = pids(sys)
-  v.ts = math.floor(sys.time())
-  return M.status_from(secs, { ip = v.ip_now, port = v.port, running = v.running,
-                               hosts = sys.readf("/etc/hosts"), ts = v.ts })
+  if not secs or not has_dnsmasq(secs) then v.supported = false; v.why = "dnslan_unsupported"; return v end
+  -- Keep an existing switch available for removal even if the router's role or IP has changed.
+  v = M.status_from(secs, { ip = v.ip_now, port = v.port, running = #pids(sys) > 0,
+                             hosts = sys.readf("/etc/hosts"), ts = math.floor(sys.time()) })
+  if cfg.bridge then v.why = "dnslan_bridge"
+  elseif cfg.topology == "ap" then v.why = "dnslan_ap"
+  elseif not v.ip_now then v.why = "dnslan_no_ip"
+  elseif v.dns_off then v.why = "dnslan_disabled" end
+  if v.why then v.supported = false end
+  return v
 end
 
 -- the answer after a write; never reads /etc/config/dhcp as the unprivileged web user
@@ -261,35 +279,35 @@ end
 -- turn it on or off. Refuses a setup it cannot do without changing it; puts back its own write
 -- when uci or the restart fails. `on` is a boolean. Turning it off needs no LAN address (one may
 -- have gone), so an install can always take its own record away.
-function M.set(sys, cfg, on, o)
-  o = o or {}
+function M.set(sys, cfg, on)
   local st = M.status(sys, cfg)
-  if on and not st.supported then return nil, st.why or "dnslan_unsupported" end
+  if st.why == "dnslan_unsupported" or (on and not st.supported) then return nil, st.why or "dnslan_unsupported" end
   local secs = read_secs(sys)
   if not secs or not has_dnsmasq(secs) then return nil, "dnslan_unsupported" end
-  local running = pids(sys)
+  local before, previous = pids(sys)
+  local running = #before > 0
   if on and not running then return nil, "dnslan_stopped" end
   local p, why = M.plan(secs, { on = on, ip = cfg.lan_ip, port = st.port,
                                 hosts = sys.readf("/etc/hosts") })
   if not p then return nil, why end
   if not p.changed then return M.status(sys, cfg) end
+  -- A package-wide commit would otherwise also commit someone else's pending edits.
+  if sys.sh("uci -q changes dhcp && echo clean") ~= "clean\n" then return nil, "dnslan_pending" end
   if not run_all(sys, p.changes) then
-    run_all(sys, p.revert)
+    sys.exec("uci -q revert dhcp.lookout_lan")
     return nil, "dnslan_write"
   end
-  local restart = o.restart or M.RESTART
-  if running then
-    if not ok(sys.exec(restart)) or not pids(sys) then
-      run_all(sys, p.revert)
-      sys.exec(restart)
-      return nil, "dnslan_restart"
-    end
-  end
-  local after_secs = read_secs(sys)
-  if M.own_ok(M.own(after_secs)) ~= p.on then
-    run_all(sys, p.revert)
-    if running then sys.exec(restart) end
+  local after = read_secs(sys)
+  local entry = M.own(after)
+  if not after or (on and (not M.own_ok(entry) or entry.o.ip ~= p.ip)) or (not on and entry) then
     return nil, "dnslan_write"
+  end
+  if running and not restart(sys, previous) then
+    local _, current = pids(sys)
+    local restored = run_all(sys, p.revert)
+    if not restored then sys.exec("uci -q revert dhcp.lookout_lan") end
+    if not restart(sys, current) or not restored then return nil, "dnslan_recovery" end
+    return nil, "dnslan_restart"
   end
   return M.status(sys, cfg)
 end

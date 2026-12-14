@@ -1665,58 +1665,50 @@ async function setSites(on) {
    /etc/config/dhcp; the command answers the view it just wrote, so the switch lands at once. The
    link is the router's own port, not the port this page happens to be open on (a tunnel or a
    reverse proxy may be in front of it). */
-const lanName = { st: null, at: 0, busy: false, want: null };
-const LN_WHY = {
-  dnslan_ap: 'This is an access point. The main router answers DNS for the network.',
-  dnslan_bridge: 'The internet line passes through this modem. The router behind it answers DNS.',
-  dnslan_unsupported: "This firmware doesn't run dnsmasq from OpenWrt settings, so lookout can't add a name.",
-  dnslan_no_ip: 'This router has no address on the local network yet, so there is nothing to point the name at.',
-  dnslan_disabled: 'DNS is switched off on this router, so the name would not answer.',
-  dnslan_stopped: "DNS isn't running on this router, so the name would not answer.",
-  dnslan_conflict: 'Another DNS entry on this router already uses lookout.lan. lookout left it alone.',
-  dnslan_taken: 'The lookout.lan entry on this router was changed outside lookout. lookout left it alone.',
-  dnslan_write: "The router couldn't save the DNS change.",
-  dnslan_restart: "The router couldn't restart DNS, so the change was put back."
-};
-const LN_TIP = 'Devices that use this router for DNS lookups can open the dashboard at this name. Private DNS and secure DNS in a browser skip it; DNS restarts for a few seconds when you change it.';
+const lanName = { st: null, at: 0, reading: false, want: null };
+const LN_TIP = 'Open lookout.lan on devices that use this router for DNS. Changing this setting pauses DNS for a few seconds.';
+const lanReason = code => say(new window.LOOKOUT_CALL.Failure('refused', code));
 // the name with the port the router really serves, for the row and the link text
 const lnHost = st => `lookout.lan${st && st.port && st.port !== 80 ? ':' + st.port : ''}`;
 function lanNameRow() {
   const st = lanName.st;
+  if (st?.error) return sRow('Local name', '<span class="dimv">Not available</span>', 'Could not read DNS settings. Retrying shortly.', 'lan');
   if (!st || st.pending) return sRow('Local name', '<span class="dimv">Checking…</span>', 'The router is checking its DNS settings.', 'lan');
-  if (!st.supported) return sRow('Local name', '<span class="dimv">Not available</span>', esc(LN_WHY[st.why] || "This router can't add a local name."), 'lan');
-  const on = lanName.want ?? st.on, busy = lanName.busy;
-  const blocked = (!on && (st.conflict || st.taken || !st.running)) || st.taken;
-  let v = '', tip = LN_TIP;
-  if (st.taken) { v = '<span class="swst dimv">Changed outside lookout</span>'; tip = LN_WHY.dnslan_taken; }
-  else if (on && st.stale) v = `<span class="swst">Points to ${esc(st.ip || 'an old address')}</span>`;
-  else if (on) v = `<a href="${esc(st.url)}" aria-label="Open the dashboard at ${esc(lnHost(st))}">${esc(lnHost(st))}</a>`;
-  else if (st.conflict) { v = '<span class="swst dimv">In use</span>'; tip = LN_WHY.dnslan_conflict; }
-  else if (!st.running) { v = '<span class="dimv">Off</span>'; tip = LN_WHY.dnslan_stopped; }
-  else v = '<span class="dimv">Off</span>';
-  if (on && st.stale) tip = `This router is now at ${st.ip_now || 'another address'}. Update the name to point there.`;
-  else if (on && !st.running) tip = LN_WHY.dnslan_stopped;
+  if (!st.supported && !st.on) return sRow('Local name', '<span class="dimv">Not available</span>', esc(lanReason(st.why)), 'lan');
+  const busy = lanName.want !== null, on = lanName.want ?? st.on;
+  const reason = st.taken ? 'dnslan_taken' : st.conflict ? 'dnslan_conflict' : st.why || (!st.running ? 'dnslan_stopped' : null);
+  const blocked = !on && !!reason;
+  const canUpdate = on && st.stale && !reason;
+  const tip = reason ? lanReason(reason) : canUpdate ? 'The router’s address changed. Update lookout.lan to point to the new address. DNS will pause for a few seconds.' : LN_TIP;
+  const status = busy ? 'Saving…' : reason ? 'Unavailable' : !on ? 'Off' : canUpdate ? 'Old address' : '';
+  const v = status ? `<span class="dimv">${status}</span>` : `<a href="${esc(st.url)}" aria-label="Open the dashboard at ${esc(lnHost(st))}">${esc(lnHost(st))}</a>`;
   return `<div><span class="k" tabindex="0" data-k="lan" data-tip="${esc(tip)}">Local name</span><span class="v">${v}`
-    + (on && st.stale ? `<button class="btn2 ghost" id="lanUpd"${busy ? ' disabled' : ''} aria-label="Point lookout.lan at this router's new address">Update</button>` : '')
+    + (canUpdate ? `<button class="btn2 ghost" id="lanUpd"${busy ? ' disabled' : ''} aria-label="Point lookout.lan at this router's new address">Update</button>` : '')
     + `<label class="sw"><input type="checkbox" id="lanOn" role="switch" aria-label="Local name lookout.lan"${on ? ' checked' : ''}${busy || blocked ? ' disabled' : ''}><i aria-hidden="true"></i></label></span></div>`;
 }
 async function loadLanName(force) {
-  if (lanName.busy || (!force && Date.now() - lanName.at < 10000)) return;
-  lanName.busy = true;
-  try { lanName.st = await call('x', 'lan_name'); }
-  catch (f) { if (f.kind !== 'auth') lanName.st = null; }
-  lanName.busy = false; lanName.at = Date.now();
+  if (lanName.want !== null || (!force && (lanName.reading || Date.now() - lanName.at < 10000))) return;
+  const read = lanName.reading = {};
+  try {
+    const result = await call('x', 'lan_name');
+    if (lanName.reading === read) lanName.st = result;
+  } catch (f) {
+    if (lanName.reading === read && f.kind !== 'auth') lanName.st = { error: true };
+  }
+  if (lanName.reading !== read) return;
+  lanName.reading = false; lanName.at = Date.now();
   if (S.view === 'settings') drawSettings();
 }
 async function setLanName(on) {
-  lanName.busy = true; lanName.want = on; if (lanName.st) lanName.st = { ...lanName.st, on };
+  if (lanName.want !== null) return;
+  lanName.reading = false; lanName.want = on;
   drawSettings(true);
   try {
     const r = await call('x', 'lan_name_set', { on });
     if (r && r.lan_name) lanName.st = r.lan_name;
-    toast(on ? 'lookout.lan now opens this dashboard' : 'lookout.lan is off');
+    toast(on ? 'Local name saved: lookout.lan' : 'lookout.lan is off');
   } catch (f) { failed(f, on ? "Couldn't turn on lookout.lan." : "Couldn't turn off lookout.lan."); }
-  lanName.busy = false; lanName.want = null; lanName.at = 0;
+  lanName.want = null; lanName.at = 0;
   await loadLanName(true);
   drawSettings();
 }

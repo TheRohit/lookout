@@ -28,9 +28,6 @@
 --     dnsmasq_p:wire_adblock() -> true when it named the ad block list in UCI (only for a list
 --        dnsmasq does not read already; see reads())
 --   pure (tests): daemons(pidof_text, readf)  instances(uci_secs, ids) section_ids(uci_X_text) status_from(instances, want_log, adblock_file, running) plan(instances, on, want_log, adblock_file)
-local sys = require "lookout.sys"
-local U = require "lookout.probes.putil"
-
 local M = { DOMAIN = "dns_setup", SRC = "uci" }
 
 -- the main dnsmasq daemons among what `pidof dnsmasq` lists: a process running the dnsmasq binary
@@ -72,6 +69,7 @@ end
 
 -- ids: section_ids() (optional) to name the conf-dir of anonymous sections
 function M.instances(secs, ids)
+  local U = require "lookout.probes.putil"
   local out = {}
   local n = 0
   for _, s in ipairs(secs or {}) do
@@ -134,12 +132,16 @@ function M.plan(inst, on, want_log, adblock_file)
 end
 
 function M.detect()
+  local U = require "lookout.probes.putil"
+  local sys = require "lookout.sys"
   local inst = M.instances(U.uci(sys.uci_show("dhcp")))
   if #inst > 0 then return 70, #inst .. " dnsmasq section(s) in UCI" end
   return 0, "no dnsmasq configuration in UCI"
 end
 
 function M.new(ctx)
+  local U = require "lookout.probes.putil"
+  local sys = require "lookout.sys"
   local cfg = ctx and ctx.cfg or {}
   local want = cfg.dns_log or ((cfg.run_dir or "/tmp/lookout") .. "/dns.log")
   -- the ad block hosts file adblock.sh writes (empty while the ad block is off)

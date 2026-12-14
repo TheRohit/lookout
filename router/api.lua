@@ -490,7 +490,7 @@ local OPS = {
   metrics = { auth = "bearer", run = metrics },
   feed = { method = "GET", why = "GET", auth = "bearer", run = feed },
   state = { run = state }, day = { run = day }, doctor = { run = doctor }, ins = { run = ins },
-  wifi = { run = wifi }, channels = { run = channels }, perf = { run = perf }, pcap = { run = pcap }, remote = { run = remote_status }, lan_name = { run = lan_name }, result = { run = result },
+  wifi = { run = wifi }, channels = { run = channels }, perf = { run = perf }, pcap = { run = pcap }, remote = { run = remote_status }, lan_name = { method = "GET", why = "GET", run = lan_name }, result = { run = result },
   update = { method = "GET", why = "GET", run = update },
   sync = { run = sync_view }, history = { run = history }, history_hello = { run = history },
   sync_preview = { method = "POST", run = reader(function(c, s) return ADM().preview(c, s) end) },

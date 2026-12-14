@@ -348,6 +348,24 @@ function callPage(routes) {
   check("call: 401 mid-poll is auth", await failure(C.call("x", "block", {})), { kind: "auth", code: "auth", status: 401 });
   check("call: 401 mid-poll opens the sign-in once", auth(), 1);
   check("call: auth has no sentence (the sign-in says it)", C.say(new C.Failure("auth")), "");
+  // Exercise the Settings row with the real error mapper. Never offer a link to a stale or
+  // conflicting address, and never use a reverse proxy's port instead of the router's port.
+  {
+    const source = read("router/www/app.js");
+    const row = vm.runInNewContext(source.slice(source.indexOf("const lanName ="), source.indexOf("async function loadLanName")) +
+      "(st => { lanName.st = st; return lanNameRow(); })",
+      { window: { LOOKOUT_CALL: C }, say: C.say, esc: String, sRow: (...a) => a.join(" ") });
+    const off = { supported: true, running: true, on: false };
+    const on = { ...off, on: true, url: "http://lookout.lan:9090/", port: 9090 };
+    ok("local name: off identifies the name and allows enabling", row(off).includes("lookout.lan") && !row(off).includes("disabled"));
+    ok("local name: on links to the configured port", row(on).includes('href="http://lookout.lan:9090/"'));
+    const conflict = row({ ...off, conflict: {} });
+    ok("local name: a conflict blocks enable and explains why", conflict.includes("disabled") && conflict.includes("already uses"));
+    ok("local name: an old address offers Update", row({ ...on, stale: true }).includes('id="lanUpd"'));
+    ok("local name: do not link to a conflicting, stale or stopped record",
+      [{ conflict: {} }, { stale: true }, { running: false }].every(patch => !row({ ...on, ...patch }).includes("href=")));
+    ok("local name: unavailable on an access point", row({ supported: false, why: "dnslan_ap" }).includes("main router"));
+  }
 }
 { // retry limit: the collector never gets to it
   const { C, log } = callPage([["api/x?op=block", { status: 202, body: { queued: "q-4" } }], ["api/x?op=result&id=q-4", { status: 202, body: { queued: "q-4" } }]]);

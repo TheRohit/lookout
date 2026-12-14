@@ -90,26 +90,15 @@ The big number is the processor right now; the note under it gives the **busiest
 
 Configure router details, upstream DNS provider (Google, Cloudflare, or your ISP's automatic servers — preserved when switching between AdGuard Home and the built-in blocklist), the optional local name `lookout.lan`, recording options, [cloud sync](/docs/cloud-sync), [remote access](/docs/remote-access), the ad blocker (StevenBlack hosts updates, AdGuard Home install/switch-back, and allowlist), blocked devices, theme, and updates. Opening **Run setup again** loads your current settings (including your active data folder and ad-blocker state) and lets you return to the dashboard at any time without re-running setup.
 
-![Settings page](/screens/settings.png)
-
 #### A local name for the dashboard
 
-**Local name** in Settings → Router adds `lookout.lan` to this router's own DNS, so devices on the
-network can open the dashboard at `http://lookout.lan:<port>/` instead of remembering an address.
-The link in Settings shows the port the dashboard really uses, including a non-default one.
-Lookout adds one named entry to OpenWrt's `dhcp` configuration and restarts dnsmasq (DNS pauses for
-a few seconds); it does not change the router's hostname, firewall, TLS, or which DNS server the
-network uses. Turning the switch off removes only that entry.
+Turn on **Settings → Router → Local name** to open the dashboard at `http://lookout.lan:8080/` instead of remembering its IP address. Use the link in Settings if your dashboard runs on a different port. Sign in again at the new name with your dashboard access key.
 
-It works on stock OpenWrt with dnsmasq managed through UCI. It is not offered on vendor firmware
-without `/etc/config/dhcp`, on an access point or bridge (the main router answers DNS there), when
-the router has no LAN address, or when dnsmasq is stopped. If another DNS entry already uses
-`lookout.lan`, Lookout leaves it alone and says so. Devices must send their DNS lookups to this
-router: **Private DNS** on Android, iCloud Private Relay, and secure DNS (DoH/DoT) inside a browser
-bypass it. If AdGuard Home handles DNS in front of the router, it must forward to the router's
-dnsmasq (lookout's own AdGuard Home setup does). `.lan` is a local convention, not a public domain,
-and the link is plain HTTP like the rest of the dashboard. Signing in at the new name sets a
-separate dashboard cookie, so the browser asks for your password once there.
+This option is off by default. On supported routers, it adds one local DNS entry and restarts DNS, which pauses lookups for a few seconds. Turning it off removes only that entry. If the router's LAN address changes, choose **Update** to point the name at the new address. The name does not change the router's hostname, open ports or enable HTTPS.
+
+Devices must use this router for DNS. Private or encrypted DNS can bypass it. If another resolver handles lookups, it must forward `.lan` to the router. Lookout leaves conflicting entries alone. The switch requires a router with a LAN address and a running, supported DNS service; it is unavailable on access points, bridges and vendor firmware.
+
+![Settings page](/screens/settings.png)
 
 ## What depends on your router
 

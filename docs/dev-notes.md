@@ -2593,15 +2593,17 @@ stored as one UCI section, so it survives reboots and sysupgrade with the rest o
 config domain 'lookout_lan'
 	option name 'lookout.lan'
 	option ip '192.0.2.1'
+	option lookout_ip '192.0.2.1'
 ```
 
-dnsmasq reads that as `address=/lookout.lan/<ip>`. The section is named, so lookout can remove
+The init script adds it to dnsmasq's local hosts. The section is named, so lookout can remove
 exactly its own entry: `uci delete dhcp.lookout_lan`. It is never written over a name another
 section (`domain`, `host`, `cname`, a dnsmasq `address`/`server` line) or `/etc/hosts` already
-claims, and a section named `lookout_lan` whose type or name someone changed is left alone
-(`dnslan_taken`). `set()` runs the uci lines, `uci commit dhcp`, then `/etc/init.d/dnsmasq restart`
+claims, and a section named `lookout_lan` whose type, name, address or other options changed is left alone.
+The marker `lookout_ip` must match the address: a pre-existing section without that marker
+is not ours. Pending DHCP edits prevent a write. `set()` runs the uci lines, `uci commit dhcp`, then `/etc/init.d/dnsmasq restart`
 only when dnsmasq was already running; a failed restart puts back the previous section and
-restarts again, and the command answers `dnslan_write`/`dnslan_restart`. Nothing else changes:
+restarts again. It checks for a new, stable daemon PID and reports `dnslan_recovery` if recovery fails. Nothing else changes:
 not `system.hostname`, not the firewall, not TLS, and not the DNS source (with AdGuard Home in
 front, dnsmasq on another port still answers for LAN names through AdGuard's upstream).
 

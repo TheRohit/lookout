@@ -6,6 +6,11 @@ local LN = require "lookout.landns"
 local S = require "lookout.settings"
 local function secs(text) return S.parse(text) end
 
+local function managed(ip)
+  return "\nconfig domain 'lookout_lan'\n\toption name 'lookout.lan'\n\toption ip '" .. ip ..
+         "'\n\toption lookout_ip '" .. ip .. "'\n"
+end
+
 local BASE = [[
 config dnsmasq
 	option domainneeded '1'
@@ -31,7 +36,7 @@ T.test("landns: own section, other claimants and /etc/hosts", function()
   T.eq(LN.own(none), nil)
   T.same(LN.claimants(none), {})
 
-  local own = secs(BASE .. "\nconfig domain 'lookout_lan'\n\toption name 'lookout.lan'\n\toption ip '192.168.1.1'\n")
+  local own = secs(BASE .. managed("192.168.1.1"))
   T.ok(LN.own_ok(LN.own(own)))
   T.same(LN.claimants(own), {}, "our own section is not a conflict")
 
@@ -65,16 +70,16 @@ T.test("landns: the plan adds, updates and removes only its own section", functi
   local p = LN.plan(base, { on = true, ip = "192.168.1.1", port = 8080 })
   T.ok(p and p.changed)
   T.same(p.changes, { "uci set dhcp.lookout_lan=domain", "uci set dhcp.lookout_lan.name='lookout.lan'",
-                      "uci set dhcp.lookout_lan.ip='192.168.1.1'", "uci commit dhcp" })
+                      "uci set dhcp.lookout_lan.ip='192.168.1.1'", "uci set dhcp.lookout_lan.lookout_ip='192.168.1.1'", "uci commit dhcp" })
   T.same(p.revert, { "uci delete dhcp.lookout_lan", "uci commit dhcp" })
   T.eq(p.url, "http://lookout.lan:8080/")
 
-  local same = secs(BASE .. "\nconfig domain 'lookout_lan'\n\toption name 'lookout.lan'\n\toption ip '192.168.1.1'\n")
+  local same = secs(BASE .. managed("192.168.1.1"))
   T.eq(LN.plan(same, { on = true, ip = "192.168.1.1" }).changed, false, "already correct: nothing to do")
   local changed = LN.plan(same, { on = true, ip = "192.168.1.20" })
   T.ok(changed.changed)
-  T.match(changed.changes[2], "192.168.1.20")
-  T.match(changed.revert[2], "192.168.1.1", "an update puts the old address back")
+  T.match(changed.changes[3], "192.168.1.20")
+  T.match(changed.revert[3], "192.168.1.1", "an update puts the old address back")
 
   local conflict = secs(BASE .. "\nconfig domain 'nas'\n\toption name 'lookout.lan'\n\toption ip '192.168.1.9'\n")
   local _, why = LN.plan(conflict, { on = true, ip = "192.168.1.1" })
@@ -98,7 +103,7 @@ T.test("landns: the plan adds, updates and removes only its own section", functi
   T.match(off.revert[2], "lookout%.lan")
   T.match(off.revert[3], "192%.168%.1%.1")
   -- a foreign claimant does not stop lookout removing its own section
-  T.ok(LN.plan(secs(BASE .. "\nconfig domain 'lookout_lan'\n\toption name 'lookout.lan'\n\toption ip '192.168.1.1'\n" ..
+  T.ok(LN.plan(secs(BASE .. managed("192.168.1.1") ..
                        "\nconfig domain 'nas'\n\toption name 'lookout.lan'\n\toption ip '192.168.1.9'\n"), { on = false, ip = "192.168.1.1" }).changed)
 end)
 
@@ -106,11 +111,11 @@ T.test("landns: the status says what is there, and why it cannot be offered", fu
   local off = LN.status_from(secs(BASE), { ip = "192.168.1.1", port = 8080, running = true })
   T.eq(off.supported, true); T.eq(off.on, false); T.eq(off.url, "http://lookout.lan:8080/")
 
-  local on = LN.status_from(secs(BASE .. "\nconfig domain 'lookout_lan'\n\toption name 'lookout.lan'\n\toption ip '192.168.1.1'\n"),
+  local on = LN.status_from(secs(BASE .. managed("192.168.1.1")),
                             { ip = "192.168.1.1", port = 80, running = true })
   T.eq(on.on, true); T.eq(on.ip, "192.168.1.1"); T.eq(on.url, "http://lookout.lan/"); T.eq(on.stale, nil)
 
-  local stale = LN.status_from(secs(BASE .. "\nconfig domain 'lookout_lan'\n\toption name 'lookout.lan'\n\toption ip '192.168.1.9'\n"),
+  local stale = LN.status_from(secs(BASE .. managed("192.168.1.9")),
                                { ip = "192.168.1.1", port = 8080, running = true })
   T.eq(stale.stale, true)
 
@@ -133,6 +138,7 @@ local function fake(o)
   o = o or {}
   local text = o.dhcp or BASE
   local running = o.running ~= false
+  local pid, restarts = 1234, 0
   local pending = nil
   local cmds = {}
   local function strip_own(t)
@@ -145,13 +151,21 @@ local function fake(o)
     return table.concat(out, "\n")
   end
   local sys = {}
-  function sys.exists(p) return p == "/etc/config/dhcp" and text ~= nil end
+  function sys.exists(p) return p == "/etc/init.d/dnsmasq" or (p == "/etc/config/dhcp" and text ~= nil) end
+  function sys.sleep() end
   function sys.readf(p)
+    if p == "/proc/" .. pid .. "/cmdline" then return "/usr/sbin/dnsmasq\0" end
+    if p == "/proc/" .. pid .. "/stat" then return pid .. " (dnsmasq) S 1 0" end
+    if p == "/proc/1/cmdline" then return "/sbin/procd\0" end
     if p == "/etc/config/dhcp" then return text end
     if p == "/etc/hosts" then return o.hosts or "127.0.0.1 localhost\n" end
   end
   function sys.time() return 1000 end
-  function sys.sh(c) if c == "pidof dnsmasq" then return running and "1234 4321" or "" end return "" end
+  function sys.sh(c)
+    if c == "pidof dnsmasq" then return running and tostring(pid) or "" end
+    if c == "uci -q changes dhcp && echo clean" then return o.dirty and "dhcp.lan.limit=40\nclean\n" or "clean\n" end
+    return ""
+  end
   function sys.loadjson(p, d)
     if p:match("lan_name%.json$") then return o.published or d end
     return d
@@ -159,11 +173,16 @@ local function fake(o)
   function sys.exec(c)
     cmds[#cmds + 1] = c
     if c:match("init%.d/dnsmasq restart") then
-      if o.restart_ok == false then return 1 end
+      restarts = restarts + 1
+      if o.restart_ok == false and restarts == 1 then return 1 end
+      if not o.unchanged then pid = pid + 1 end
       running = true
       return 0
     end
-    local s = c:match("^uci set dhcp[.]lookout_lan[.]name='(.*)'$"); if s then pending = pending or {}; pending.name = s; return 0 end
+    if c == "uci -q revert dhcp.lookout_lan" then pending = nil; return 0 end
+    if c == "uci commit dhcp" and o.fail_commit then return 1 end
+    local s = c:match("^uci set dhcp[.]lookout_lan[.]lookout_ip='(.*)'$"); if s then pending.marker = s; return 0 end
+    s = c:match("^uci set dhcp[.]lookout_lan[.]name='(.*)'$"); if s then pending = pending or {}; pending.name = s; return 0 end
     s = c:match("^uci set dhcp[.]lookout_lan[.]ip='(.*)'$"); if s then pending = pending or {}; pending.ip = s; return 0 end
     if c == "uci set dhcp.lookout_lan=domain" then pending = pending or {}; return 0 end
     if c == "uci delete dhcp.lookout_lan" then pending = { del = true }; return 0 end
@@ -174,7 +193,7 @@ local function fake(o)
         local old = LN.own(own)
         local name = pending.name or (old and old.o and old.o.name) or "lookout.lan"
         local ip = pending.ip or (old and old.o and old.o.ip) or "192.168.1.1"
-        text = text:gsub("%s*$", "") .. "\n\nconfig domain 'lookout_lan'\n\toption name '" .. name .. "'\n\toption ip '" .. ip .. "'\n"
+        text = text:gsub("%s*$", "") .. "\n\nconfig domain 'lookout_lan'\n\toption name '" .. name .. "'\n\toption ip '" .. ip .. "'\n\toption lookout_ip '" .. pending.marker .. "'\n"
       end
       pending = nil
       return 0
@@ -185,6 +204,37 @@ local function fake(o)
 end
 
 local CFG = { topology = "router", lan_ip = "192.168.1.1", server_port = 8080 }
+
+T.test("landns: normal hosts allow enable; preexisting and edited records are never ours", function()
+  T.eq(LN.status(fake(), CFG).conflict, nil)
+  T.eq(LN.status(fake({ hosts = "192.168.1.25 lookout\n" }), CFG).conflict.type, "hosts")
+  for _, entry in ipairs({
+    "\nconfig domain 'lookout_lan'\n option name 'lookout.lan'\n option ip '192.168.1.1'\n",
+    managed("192.168.1.1") .. " option instance 'custom'\n",
+    (managed("192.168.1.1"):gsub("lookout_ip '192.168.1.1'", "lookout_ip '192.168.1.2'"))
+  }) do
+    local sys, cmds = fake({ dhcp = BASE .. entry })
+    T.eq(LN.cleanup(sys, CFG), false)
+    local _, why = LN.set(sys, CFG, true)
+    T.eq(why, "dnslan_taken")
+    T.same(cmds(), {})
+  end
+end)
+
+T.test("landns: refuses pending edits and verifies a new daemon after restart", function()
+  local sys, cmds = fake({ dirty = true })
+  local _, why = LN.set(sys, CFG, true)
+  T.eq(why, "dnslan_pending")
+  T.same(cmds(), {})
+  local bad, calls = fake({ fail_commit = true })
+  _, why = LN.set(bad, CFG, true)
+  T.eq(why, "dnslan_write")
+  T.eq(calls()[#calls()], "uci -q revert dhcp.lookout_lan")
+  local stuck = fake({ unchanged = true })
+  _, why = LN.set(stuck, CFG, true)
+  T.eq(why, "dnslan_recovery")
+  T.eq(LN.status(stuck, CFG).on, false)
+end)
 
 T.test("landns: set writes uci, restarts DNS and answers the new view", function()
   local sys, cmds, text = fake()
@@ -209,7 +259,7 @@ T.test("landns: set puts its own change back when uci or the restart fails", fun
 
   -- a restart that fails while turning it off puts the section back with its old address
   local sys2, _, text2 = fake({ restart_ok = false,
-    dhcp = BASE .. "\nconfig domain 'lookout_lan'\n\toption name 'lookout.lan'\n\toption ip '192.168.1.1'\n" })
+    dhcp = BASE .. managed("192.168.1.1") })
   local v2, why2 = LN.set(sys2, CFG, false)
   T.eq(v2, nil); T.eq(why2, "dnslan_restart")
   T.match(text2(), "config domain 'lookout_lan'")
@@ -245,14 +295,14 @@ T.test("landns: unsupported and stopped DNS are refused without writing", functi
 end)
 
 T.test("landns: turning it off still works when the LAN address has gone", function()
-  local sys, _, text = fake({ dhcp = BASE .. "\nconfig domain 'lookout_lan'\n\toption name 'lookout.lan'\n\toption ip '192.168.1.1'\n" })
+  local sys, _, text = fake({ dhcp = BASE .. managed("192.168.1.1") })
   local v, why = LN.set(sys, { topology = "router", server_port = 8080 }, false)
   T.eq(v ~= nil, true, tostring(why))
   T.ok(not text():find("lookout_lan", 1, true))
 end)
 
 T.test("landns: turning it off does not start a stopped DNS", function()
-  local own = "\nconfig domain 'lookout_lan'\n\toption name 'lookout.lan'\n\toption ip '192.168.1.1'\n"
+  local own = managed("192.168.1.1")
   local sys, cmds, text = fake({ running = false, dhcp = BASE .. own })
   local v = LN.set(sys, CFG, false)
   T.eq(v.on, false)
@@ -275,7 +325,7 @@ T.test("landns: the published view and the read-only op", function()
 end)
 
 T.test("landns: the status file lists the live record, and cleanup removes only ours", function()
-  local sys = fake({ dhcp = BASE .. "\nconfig domain 'lookout_lan'\n\toption name 'lookout.lan'\n\toption ip '192.168.1.1'\n" })
+  local sys = fake({ dhcp = BASE .. managed("192.168.1.1") })
   local st = LN.status(sys, CFG)
   T.eq(st.on, true); T.eq(st.ip, "192.168.1.1"); T.eq(st.stale, nil); T.eq(st.supported, true)
   T.ok(LN.cleanup(sys, CFG))
