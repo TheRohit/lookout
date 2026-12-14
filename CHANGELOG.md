@@ -22,6 +22,15 @@ All notable changes to lookout. Versions follow `packaging/VERSION`; the package
 
 ## Unreleased
 
+### Added
+
+- Settings → Router: an optional local name, `lookout.lan`, for this router's dashboard. Lookout adds
+  one named DNS entry to OpenWrt's dnsmasq (`/etc/config/dhcp`), restarts DNS once, and links to the
+  dashboard with the port it really uses. Off by default; turning it off removes only that entry, and
+  a name another DNS entry or `/etc/hosts` already uses is left alone. Not offered on vendor firmware,
+  access points, bridges, when the router has no LAN address, or when DNS is stopped. Devices using
+  Private DNS, iCloud Private Relay or secure DNS in a browser will not resolve it.
+
 ### Changed
 
 - **Using now** (device page and Home tiles): ranks apps and sites by live per-destination speed on

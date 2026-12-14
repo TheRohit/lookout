@@ -473,6 +473,21 @@ local function nlbw_rates(t)
   L.nlbw, L.nlbw_t, L.nlbwrate = cur, t, r
 end
 
+-- Settings › Router's local DNS name (landns.lua): the live state as
+-- <run>/lan_name.json, where the unprivileged web server can read it (op=lan_name). At most once a
+-- minute, plus at once after the command that changes it (actions.lua H.lan_name).
+local LANDNS = require "lookout.landns"
+local landns_last = -1e9
+function L.landns_step(t)
+  if sys.replay or ONESHOT or t - landns_last < 60 then return end
+  local f = sys.stat(RUN .. "/lan_name.json")
+  if f and t - f.mtime < 5 then return end   -- the command just answered it: do not write a stale copy back
+  landns_last = t
+  local ok, view = pcall(LANDNS.status, sys, cfg)
+  if not ok then io.stderr:write("lookout: local name: " .. tostring(view) .. "\n"); return end
+  if type(view) == "table" then writef(RUN .. "/lan_name.json", json.stringify(view)) end
+end
+
 -- the Channels page (wifienv.lua): radar heard is logged about once a minute (every 5 minutes when
 -- idle) whatever the page is doing; <run>/channels.json is rebuilt at most once a minute, and only
 -- while api.lua's op=channels keeps touching <run>/channels.want
@@ -805,6 +820,7 @@ local function step()
   if tickn % 300 == 0 then DNS.decay() end
   if tickn % 3 == 1 and not AP then AB.tick(t) end
   wifi_env(t, tickn)
+  L.landns_step(t)
   -- the other lookouts on this network (peers.lua): listen, answer, announce. Only on the LAN
   -- networks; where a profile names the interfaces (no netifd) that is the one LAN it names.
   -- (the topology is asked for only when the networks are looked at again, twice a minute)

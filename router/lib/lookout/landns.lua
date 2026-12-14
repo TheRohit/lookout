@@ -1,0 +1,304 @@
+-- landns: the optional local DNS name for this router's dashboard (Settings › Router). On stock
+-- OpenWrt it adds one named `config domain` section to /etc/config/dhcp:
+--
+--   config domain 'lookout_lan'
+--   	option name 'lookout.lan'
+--   	option ip '192.0.2.1'
+--
+-- dnsmasq reads that section as `address=/lookout.lan/192.0.2.1`, so clients that ask this
+-- router for DNS find the dashboard at lookout.lan[:port]. Nothing else changes: not the
+-- router's hostname, not the firewall, not TLS, not which DNS server is authoritative. The
+-- section is the opt-in and the persistence (UCI survives reboots and sysupgrade); turning it
+-- off deletes only that section, and only while it still holds what lookout wrote.
+--
+-- The name is not universally visible: devices using Private DNS, iCloud Private Relay or a
+-- browser's own secure DNS resolve it elsewhere, and .lan is a local convention (RFC 8375
+-- reserves .home.arpa, not .lan). See docs-site/content/docs/dashboard.mdx.
+--
+--   NAME, SECTION, CONFIG             lookout.lan, the UCI section name, dhcp
+--   url(name, port) -> "http://..."   port 80 is left out; a missing/odd port reads as 8080
+--   own(secs) -> section | nil        the section named SECTION (settings.parse result)
+--   own_ok(sec) -> bool               it is a `domain` for NAME with one plain name
+--   claimants(secs) -> list           every other section that claims NAME ({ key, type, name, ip })
+--   hosts_claim(text) -> bool         /etc/hosts names it too
+--   status_from(secs, o) -> view      o = { ip, port, running, hosts, ts, why }
+--   plan(secs, o) -> plan | nil, why  o = { on, ip, port, hosts }; changes + revert are uci lines
+--   status(sys, cfg) -> view          reads /etc/config/dhcp, /etc/hosts and pidof
+--   set(sys, cfg, on) -> view | nil, why
+--       writes with uci and restarts dnsmasq; a failed write or restart is put back, and the
+--       section is only touched while it is lookout's own
+--   view(sys, cfg, run) -> view       what api.lua op=lan_name answers: <run>/lan_name.json (the
+--                                     collector publishes it; the web user is not given /etc/config)
+--   cleanup(sys, cfg) -> bool         for `lookout _uninstall`: off, while it is still ours
+local M = { NAME = "lookout.lan", SECTION = "lookout_lan", CONFIG = "dhcp", PORT = 8080,
+            RESTART = "/etc/init.d/dnsmasq restart" }
+
+local function same(a, b)
+  if type(a) ~= "string" then return false end
+  a = a:lower():gsub("%.$", "")
+  return a == b
+end
+
+local function portnum(v)
+  v = tonumber(v)
+  if v and v >= 1 and v <= 65535 and v == math.floor(v) then return v end
+  return M.PORT
+end
+
+function M.url(name, port)
+  port = portnum(port)
+  if port == 80 then return "http://" .. name .. "/" end
+  return "http://" .. name .. ":" .. tostring(port) .. "/"
+end
+
+local function ip4(v)
+  if type(v) ~= "string" then return nil end
+  local a, b, c, d = v:match("^(%d+)%.(%d+)%.(%d+)%.(%d+)$")
+  if not a then return nil end
+  for _, o in ipairs({ a, b, c, d }) do
+    local n = tonumber(o)
+    if n > 255 or (#o > 1 and o:sub(1, 1) == "0") then return nil end
+  end
+  return v
+end
+
+-- the sections that name NAME: DHCP hostnames (domain, host, cname) and a dnsmasq address/server
+-- line such as `/lookout.lan/192.0.2.1` or `#` (which turns name resolution off)
+local function names(s)
+  local o = s.o or {}
+  local out = {}
+  local function add(v)
+    if type(v) == "table" then for _, x in ipairs(v) do add(x) end
+    elseif type(v) == "string" then for w in v:gmatch("%S+") do out[#out + 1] = w end end
+  end
+  if s.type == "domain" or s.type == "host" then add(o.name)
+  elseif s.type == "cname" then add(o.cname); add(o.name) end
+  if s.type == "dnsmasq" then
+    for _, k in ipairs({ "address", "server" }) do
+      local v = o[k]
+      for _, x in ipairs(type(v) == "table" and v or { v }) do
+        if type(x) == "string" then
+          local n = x:match("^/([^/]+)/") or x:match("^/([^/]+)$")
+          if n and n ~= "#" then out[#out + 1] = n end
+        end
+      end
+    end
+  end
+  return out
+end
+
+function M.own(secs)
+  for _, s in ipairs(secs or {}) do if s.name == M.SECTION then return s end end
+end
+
+function M.own_ok(sec)
+  if not sec or sec.type ~= "domain" then return false end
+  local n = sec.o and sec.o.name
+  return type(n) == "string" and same(n, M.NAME)
+end
+
+function M.claimants(secs)
+  local out = {}
+  for _, s in ipairs(secs or {}) do
+    if s.name ~= M.SECTION then
+      for _, n in ipairs(names(s)) do
+        if same(n, M.NAME) then
+          out[#out + 1] = { key = s.key, name = n, ip = ip4(s.o and s.o.ip), type = s.type }
+          break
+        end
+      end
+    end
+  end
+  return out
+end
+
+-- /etc/hosts: "192.0.2.1 lookout.lan other.lan" (comments and blank lines ignored)
+function M.hosts_claim(text)
+  for line in (text or ""):gmatch("[^\n]+") do
+    line = line:gsub("#.*$", "")
+    local names_ = line:match("^%s*%S+%s+(.+)$")
+    if names_ then for n in names_:gmatch("%S+") do if same(n, M.NAME) then return true end end end
+  end
+  return false
+end
+
+local function has_dnsmasq(secs)
+  for _, s in ipairs(secs or {}) do if s.type == "dnsmasq" then return true end end
+  return false
+end
+
+-- DNS off (port 0) in every dnsmasq section: nothing on this router would answer the name
+local function dns_off(secs)
+  local found = false
+  for _, s in ipairs(secs or {}) do
+    if s.type == "dnsmasq" then
+      found = true
+      if (tonumber(s.o and s.o.port) or 53) ~= 0 then return false end
+    end
+  end
+  return found
+end
+
+-- the view the dashboard reads and the command answers. Pure: no sys.
+function M.status_from(secs, o)
+  o = o or {}
+  local p = portnum(o.port)
+  local v = { name = M.NAME, port = p, url = M.url(M.NAME, p), ip_now = ip4(o.ip),
+              ts = o.ts, running = o.running and true or nil }
+  if o.why then v.supported = false; v.why = o.why; v.on = false; return v end
+  v.supported = true
+  local own = M.own(secs)
+  v.on = M.own_ok(own)
+  if own and not v.on then v.taken = true end
+  if v.on then
+    v.ip = ip4(own.o.ip)
+    v.stale = v.ip ~= nil and v.ip_now ~= nil and v.ip ~= v.ip_now or nil
+  end
+  local c = M.claimants(secs)
+  if o.hosts then c[#c + 1] = { name = M.NAME, type = "hosts" } end
+  if #c > 0 then v.conflict = c[1]; v.conflicts = #c end
+  v.dns_off = dns_off(secs) or nil
+  if not has_dnsmasq(secs) then v.supported = false; v.why = "dnslan_unsupported"; v.on = false end
+  return v
+end
+
+local function uci_set(sec, opt, val)
+  return "uci set " .. M.CONFIG .. "." .. sec .. "." .. opt .. "='" .. val .. "'"
+end
+local function commit() return "uci commit " .. M.CONFIG end
+local function del() return "uci delete " .. M.CONFIG .. "." .. M.SECTION end
+local function create(ip)
+  return { "uci set " .. M.CONFIG .. "." .. M.SECTION .. "=domain",
+           uci_set(M.SECTION, "name", M.NAME), uci_set(M.SECTION, "ip", ip), commit() }
+end
+
+-- what turning it on or off would do. Never considers a section that is not ours a thing to edit.
+function M.plan(secs, o)
+  o = o or {}
+  local ip = ip4(o.ip)
+  if o.on and not ip then return nil, "dnslan_no_ip" end
+  local own = M.own(secs)
+  if own and not M.own_ok(own) then return nil, "dnslan_taken" end
+  local c = M.claimants(secs)
+  if o.hosts and M.hosts_claim(o.hosts) then c[#c + 1] = { name = M.NAME, type = "hosts" } end
+  local base = { on = o.on and true or false, name = M.NAME, ip = ip, port = portnum(o.port),
+                 url = M.url(M.NAME, o.port) }
+  if o.on then
+    if #c > 0 then return nil, "dnslan_conflict" end
+    if own and ip4(own.o and own.o.ip) == ip then base.changed = false; return base end
+    base.changed = true
+    if own then
+      base.changes = { uci_set(M.SECTION, "name", M.NAME), uci_set(M.SECTION, "ip", ip), commit() }
+      base.revert = { uci_set(M.SECTION, "name", M.NAME), uci_set(M.SECTION, "ip", ip4(own.o and own.o.ip) or ip), commit() }
+    else
+      base.changes = create(ip)
+      base.revert = { del(), commit() }
+    end
+    return base
+  end
+  if not own then base.changed = false; return base end
+  base.changed = true
+  base.changes = { del(), commit() }
+  -- put the very section back if the restart fails: it was ours and held these values
+  base.revert = { "uci set " .. M.CONFIG .. "." .. M.SECTION .. "=domain", uci_set(M.SECTION, "name", own.o.name) }
+  if ip4(own.o.ip) then base.revert[#base.revert + 1] = uci_set(M.SECTION, "ip", ip4(own.o.ip)) end
+  base.revert[#base.revert + 1] = commit()
+  return base
+end
+
+local function ok(r) return r == 0 or r == true end
+
+local function pids(sys)
+  for _ in (sys.sh("pidof dnsmasq") or ""):gmatch("%d+") do return true end
+  return false
+end
+
+local function run_all(sys, list)
+  for _, c in ipairs(list or {}) do if not ok(sys.exec(c)) then return false end end
+  return true
+end
+
+local function read_secs(sys)
+  local text = sys.readf("/etc/config/dhcp")
+  if not text then return nil end
+  return require("lookout.settings").parse(text)
+end
+
+local function base(cfg)
+  local p = portnum(cfg.server_port)
+  return { name = M.NAME, port = p, url = M.url(M.NAME, p), ip_now = ip4(cfg.lan_ip) }
+end
+
+function M.status(sys, cfg)
+  local v = base(cfg)
+  if cfg.bridge then v.supported = false; v.why = "dnslan_bridge"; return v end
+  if cfg.topology == "ap" then v.supported = false; v.why = "dnslan_ap"; return v end
+  if not v.ip_now then v.supported = false; v.why = "dnslan_no_ip"; return v end
+  if not sys.exists("/etc/config/dhcp") then v.supported = false; v.why = "dnslan_unsupported"; return v end
+  local secs = read_secs(sys)
+  if not secs then v.supported = false; v.why = "dnslan_unsupported"; return v end
+  if not has_dnsmasq(secs) then v.supported = false; v.why = "dnslan_unsupported"; return v end
+  if dns_off(secs) then v.supported = false; v.why = "dnslan_disabled"; return v end
+  v.running = pids(sys)
+  v.ts = math.floor(sys.time())
+  return M.status_from(secs, { ip = v.ip_now, port = v.port, running = v.running,
+                               hosts = sys.readf("/etc/hosts"), ts = v.ts })
+end
+
+-- the answer after a write; never reads /etc/config/dhcp as the unprivileged web user
+function M.view(sys, cfg, run)
+  local doc = run and sys.loadjson(run .. "/lan_name.json", nil) or nil
+  if type(doc) ~= "table" then
+    local v = base(cfg)
+    v.pending = true
+    return v
+  end
+  local p = portnum(cfg.server_port or doc.port)
+  doc.name, doc.port, doc.url = M.NAME, p, M.url(M.NAME, p)
+  return doc
+end
+
+-- turn it on or off. Refuses a setup it cannot do without changing it; puts back its own write
+-- when uci or the restart fails. `on` is a boolean. Turning it off needs no LAN address (one may
+-- have gone), so an install can always take its own record away.
+function M.set(sys, cfg, on, o)
+  o = o or {}
+  local st = M.status(sys, cfg)
+  if on and not st.supported then return nil, st.why or "dnslan_unsupported" end
+  local secs = read_secs(sys)
+  if not secs or not has_dnsmasq(secs) then return nil, "dnslan_unsupported" end
+  local running = pids(sys)
+  if on and not running then return nil, "dnslan_stopped" end
+  local p, why = M.plan(secs, { on = on, ip = cfg.lan_ip, port = st.port,
+                                hosts = sys.readf("/etc/hosts") })
+  if not p then return nil, why end
+  if not p.changed then return M.status(sys, cfg) end
+  if not run_all(sys, p.changes) then
+    run_all(sys, p.revert)
+    return nil, "dnslan_write"
+  end
+  local restart = o.restart or M.RESTART
+  if running then
+    if not ok(sys.exec(restart)) or not pids(sys) then
+      run_all(sys, p.revert)
+      sys.exec(restart)
+      return nil, "dnslan_restart"
+    end
+  end
+  local after_secs = read_secs(sys)
+  if M.own_ok(M.own(after_secs)) ~= p.on then
+    run_all(sys, p.revert)
+    if running then sys.exec(restart) end
+    return nil, "dnslan_write"
+  end
+  return M.status(sys, cfg)
+end
+
+function M.cleanup(sys, cfg)
+  if not sys.exists("/etc/config/dhcp") then return false end
+  local secs = read_secs(sys)
+  if not secs or not M.own_ok(M.own(secs)) then return false end
+  return M.set(sys, cfg, false) ~= nil
+end
+
+return M

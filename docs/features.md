@@ -78,7 +78,9 @@ Open **Traffic history** on a device's page to filter daily usage to that device
 ![Logs](screens/logs.png)
 
 ### Settings
-Router details and resources, what lookout records and its own footprint, cloud log status, the ad blocker (toggle, [StevenBlack](https://github.com/StevenBlack/hosts) list updates, allowlist), blocked devices, theme and sign-out.
+Router details and resources, what lookout records and its own footprint, cloud log status, the ad blocker (toggle, [StevenBlack](https://github.com/StevenBlack/hosts) list updates, allowlist), the optional local name `lookout.lan` for the dashboard, blocked devices, theme and sign-out.
+
+**Local name** adds one DNS entry to OpenWrt's dnsmasq and restarts it, so devices that use this router for DNS can open the dashboard at `lookout.lan` (with the real port when it is not 80). It is off by default, changes nothing else (not the hostname, firewall or TLS), and turning it off removes only that entry. It is not offered on vendor firmware, access points, bridges or when another entry already uses the name. Devices using Private DNS, iCloud Private Relay or secure DNS in a browser do not see it; with AdGuard Home in front, it must forward to the router's dnsmasq (lookout's own AdGuard Home setup does). Signing in at the name sets a separate dashboard cookie.
 
 ![Settings](screens/settings.png)
 
@@ -90,6 +92,7 @@ Router details and resources, what lookout records and its own footprint, cloud 
 | Wired devices per port | a bridge with port information (DSA switches) | listed without a port |
 | Per-app and per-device data | connection tracking that sees bytes | estimated from connection counts when hardware offload hides them (`nlbwmon` helps) |
 | Apps, sites, "Using now" | dnsmasq query logging (setup asks; it restarts DNS for a few seconds) | devices and traffic only |
+| Local name `lookout.lan` | OpenWrt's dnsmasq managed through UCI and a LAN address | the switch is not offered, with the reason |
 | Ad blocker | dnsmasq, or a running AdGuard Home (shown read-only) | off |
 | Blocking a device | nftables (fw4) or iptables | the button is hidden |
 | Crash causes | pstore/ramoops in the kernel | restarts listed without a cause |

@@ -839,6 +839,9 @@ function CMD._uninstall()
   if type(ab) == "string" and ab:match("^/tmp/hosts/[%w%._%-]+$") and sys.exists(ab) then
     sys.exec("rm -f " .. q(ab) .. " " .. q(ab .. ".tmp") .. "; for p in $(pidof dnsmasq); do kill -HUP $p; done")
   end
+  -- the optional local name (landns.lua): remove only the section lookout made, never another
+  local okln, removed = pcall(function() return require("lookout.landns").cleanup(sys, cfg) end)
+  if okln and removed then say("The local name lookout.lan is removed from this router's DNS.") end
   local g = sys.lstat(BASE .. "/geo.bin")
   if g and g.type == "lnk" then sys.remove(BASE .. "/geo.bin") end   -- the link `geo update` makes
   if cfg.adguard_managed == true then

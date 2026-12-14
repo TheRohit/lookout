@@ -88,9 +88,28 @@ The big number is the processor right now; the note under it gives the **busiest
 
 ### Settings
 
-Configure router details, upstream DNS provider (Google, Cloudflare, or your ISP's automatic servers — preserved when switching between AdGuard Home and the built-in blocklist), recording options, [cloud sync](/docs/cloud-sync), [remote access](/docs/remote-access), the ad blocker (StevenBlack hosts updates, AdGuard Home install/switch-back, and allowlist), blocked devices, theme, and updates. Opening **Run setup again** loads your current settings (including your active data folder and ad-blocker state) and lets you return to the dashboard at any time without re-running setup.
+Configure router details, upstream DNS provider (Google, Cloudflare, or your ISP's automatic servers — preserved when switching between AdGuard Home and the built-in blocklist), the optional local name `lookout.lan`, recording options, [cloud sync](/docs/cloud-sync), [remote access](/docs/remote-access), the ad blocker (StevenBlack hosts updates, AdGuard Home install/switch-back, and allowlist), blocked devices, theme, and updates. Opening **Run setup again** loads your current settings (including your active data folder and ad-blocker state) and lets you return to the dashboard at any time without re-running setup.
 
 ![Settings page](/screens/settings.png)
+
+#### A local name for the dashboard
+
+**Local name** in Settings → Router adds `lookout.lan` to this router's own DNS, so devices on the
+network can open the dashboard at `http://lookout.lan:<port>/` instead of remembering an address.
+The link in Settings shows the port the dashboard really uses, including a non-default one.
+Lookout adds one named entry to OpenWrt's `dhcp` configuration and restarts dnsmasq (DNS pauses for
+a few seconds); it does not change the router's hostname, firewall, TLS, or which DNS server the
+network uses. Turning the switch off removes only that entry.
+
+It works on stock OpenWrt with dnsmasq managed through UCI. It is not offered on vendor firmware
+without `/etc/config/dhcp`, on an access point or bridge (the main router answers DNS there), when
+the router has no LAN address, or when dnsmasq is stopped. If another DNS entry already uses
+`lookout.lan`, Lookout leaves it alone and says so. Devices must send their DNS lookups to this
+router: **Private DNS** on Android, iCloud Private Relay, and secure DNS (DoH/DoT) inside a browser
+bypass it. If AdGuard Home handles DNS in front of the router, it must forward to the router's
+dnsmasq (lookout's own AdGuard Home setup does). `.lan` is a local convention, not a public domain,
+and the link is plain HTTP like the rest of the dashboard. Signing in at the new name sets a
+separate dashboard cookie, so the browser asks for your password once there.
 
 ## What depends on your router
 
@@ -102,6 +121,7 @@ Run `lookout doctor` over SSH to check which capabilities your router supports a
 | Wired devices per port | Bridge with port info (DSA) or supported `swconfig` switch (`ar8xxx` / QCA8337 with `ar8xxx_mib_poll_interval` enabled, or manual `device_ports` in `config network 'network'`) | Listed without switch port |
 | Per-app and per-device bytes | Conntrack byte counters, or per-port DSA/`swconfig` counters for wired devices (`wan_port` in `config network 'network'` for shared-CPU WAN ports) | Estimated from connection counts (`nlbwmon` helps with hardware offload) |
 | Apps, sites, "Using now" | `dnsmasq` query logging (enabled during setup) | Devices and traffic only |
+| Local name `lookout.lan` | OpenWrt's dnsmasq managed through UCI (`/etc/config/dhcp`), a LAN address | Switch not offered, with the reason |
 | Ad blocker | `dnsmasq` or a running AdGuard Home (read-only) | Disabled |
 | Block a device | `nftables` (`fw4`) or `iptables` | Button hidden |
 | Kernel crash causes | `pstore`/`ramoops` in kernel | Restarts listed without cause |

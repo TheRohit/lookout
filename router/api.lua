@@ -325,6 +325,11 @@ local function pcap(req)
   return res("200 OK", nil, { raw = d, ctype = "application/vnd.tcpdump.pcap", headers = { ["Content-Disposition"] = 'attachment; filename="' .. id .. '.pcap"' } })
 end
 
+-- Settings › Router: the optional local DNS name (lib/lookout/landns.lua). Read only: the
+-- collector (and the lan_name_set command) publish <run>/lan_name.json, because on a package install the web
+-- user is not given /etc/config/dhcp.
+local function lan_name() return res("200 OK", require("lookout.landns").view(sys, cfg, RUN)) end
+
 -- remote access: the older read-only answer (lib/lookout/remote_status.lua)
 local function remote_status() return res("200 OK", require("lookout.remote_status").read(sys, {})) end
 
@@ -485,7 +490,7 @@ local OPS = {
   metrics = { auth = "bearer", run = metrics },
   feed = { method = "GET", why = "GET", auth = "bearer", run = feed },
   state = { run = state }, day = { run = day }, doctor = { run = doctor }, ins = { run = ins },
-  wifi = { run = wifi }, channels = { run = channels }, perf = { run = perf }, pcap = { run = pcap }, remote = { run = remote_status }, result = { run = result },
+  wifi = { run = wifi }, channels = { run = channels }, perf = { run = perf }, pcap = { run = pcap }, remote = { run = remote_status }, lan_name = { run = lan_name }, result = { run = result },
   update = { method = "GET", why = "GET", run = update },
   sync = { run = sync_view }, history = { run = history }, history_hello = { run = history },
   sync_preview = { method = "POST", run = reader(function(c, s) return ADM().preview(c, s) end) },
@@ -510,6 +515,8 @@ local OPS = {
   adguard_login = { method = "POST", action = "adguard_login" },
   adguard_drop_list = { method = "POST", action = "adguard_drop_list" },
   dns_provider = { method = "POST", action = "dns_provider" },
+  -- Settings › Router: add or remove lookout.lan (one dnsmasq record, then a restart)
+  lan_name_set = { method = "POST", action = "lan_name_set" },
   wifi_save = { method = "POST", action = "wifi_save" }, wifi_del = { method = "POST", action = "wifi_del" },
   chan_set = { method = "POST", action = "chan_set" },
   -- Settings › Other lookouts: confirm a box (it then shows in the header menu) or forget it

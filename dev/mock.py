@@ -24,6 +24,9 @@ plus synthetic history, DNS stats, events and flows.
                      lookout; states: fresh running ts-login ts-approval ts-serve ts-serve-failed ts-stopped
                      ts-routes cf-public cf-anyway cf-unreachable cf-connect missing lowmem offline static vendor
     --sites          per-device site lists on (off by default, the public default)
+    --lan-name       Settings → Router: the local name lookout.lan is on (GET op=lan_name reads it,
+                     POST op=lan_name_set {on} changes it)
+    --lan-conflict   ... and another DNS entry already uses lookout.lan (the switch stays off)
     --health         a regression in health[] (the dashboard banner)
     --dns-silent     resolver traffic continues, but the query log has gone quiet
     --sync           Settings → Cloud sync with three destinations (a failing webhook, Prometheus);
@@ -157,13 +160,14 @@ HERE = os.path.dirname(os.path.abspath(__file__))
 WWW = os.path.join(HERE, '..', 'router', 'www')
 KEY = 'devkey'
 FX = json.load(open(os.path.join(HERE, 'fixture.json')))
-SWITCHES = ['ap-slow', 'ubus', 'no-wifi', 'wired-only', 'no-dns', 'no-flows', 'no-flow-bytes', 'no-adblock', 'adguard', 'adguard-mine', 'adguard-extra', 'adguard-lowmem', 'no-adguard', 'no-block', 'no-capture', 'no-geo', 'remote', 'sites', 'health', 'sync', 'empty', 'queue', 'ap', 'read-only-channels', 'unread-busy', 'no-discovery', 'same-id', 'vlans', 'roams', 'feeder', 'live', 'ap-sibling', 'ap-quiet', 'ap-nearby', 'no-hostapd', 'you-on-ap', 'bridge', 'ap-chain', 'ap-http', 'update', 'vpn']
+SWITCHES = ['ap-slow', 'ubus', 'no-wifi', 'wired-only', 'no-dns', 'no-flows', 'no-flow-bytes', 'no-adblock', 'adguard', 'adguard-mine', 'adguard-extra', 'adguard-lowmem', 'no-adguard', 'no-block', 'no-capture', 'no-geo', 'remote', 'sites', 'lan-name', 'lan-conflict', 'health', 'sync', 'empty', 'queue', 'ap', 'read-only-channels', 'unread-busy', 'no-discovery', 'same-id', 'vlans', 'roams', 'feeder', 'live', 'ap-sibling', 'ap-quiet', 'ap-nearby', 'no-hostapd', 'you-on-ap', 'bridge', 'ap-chain', 'ap-http', 'update', 'vpn']
 SWITCHES.append('dns-silent')
 OPT = {'device': 'airtel'}
 def configure(argv):
     """Set the switches (a list like ['--device', 'generic', '--no-dns']); returns the port, if one was given."""
     global CONF, APS
     OPT.clear(); OPT['device'] = 'airtel'; port = None; CONF = None; APS = None; dev_given = False
+    LAN['on'] = False
     if '--showcase' in argv: OPT['showcase'] = True
     it = iter([x for a in argv for x in (SHOWCASE if a == '--showcase' else [a])])
     for a in it:
@@ -192,6 +196,7 @@ def configure(argv):
         elif a.startswith('--') and a[2:] in SWITCHES: OPT[a[2:]] = True
         elif a.isdigit(): port = int(a)
         else: raise SystemExit(f'mock.py: unknown argument {a}\n' + __doc__)
+    if OPT.get('lan-name'): LAN['on'] = True
     if OPT.get('ap-chain'): OPT['feeder'] = True; OPT['aps'] = max(3, int(OPT.get('aps') or 0))
     if OPT.get('feeder'): OPT['ubus'] = True
     FEEDING['paired'] = bool(OPT.get('feeder') and OPT.get('ap')); FEEDING['last'] = None
@@ -1225,6 +1230,17 @@ def live_feed(s):
         s['events'] = sorted(s['events'] + [[o['left_at'] + 20, o['mac'], 'leave', 'Disconnected from Wi-Fi. The device ended the connection.']])
 OFFLINE = [{'mac': 'f8:ab:05:17:44:94', 'ip4': '192.168.1.7', 'ago': 5400}, {'mac': '60:32:b1:18:25:30', 'ip4': '192.168.1.3', 'ago': 20000}]
 AB = {'on': False, 'since': 0, 'allow': ['spclient.wg.spotify.com']}
+LAN = {'on': False}   # Settings → Router's local name (lib/lookout/landns.lua)
+def lan_state():
+    st = {'name': 'lookout.lan', 'port': 8080, 'url': 'http://lookout.lan:8080/', 'supported': True,
+          'on': LAN['on'], 'ip_now': '192.168.1.1', 'running': True, 'ts': int(time.time())}
+    if OPT.get('ap'):
+        st['supported'], st['why'], st['on'] = False, 'dnslan_bridge' if OPT.get('bridge') else 'dnslan_ap', False
+    elif OPT.get('lan-conflict'):
+        st['conflict'], st['conflicts'], st['on'] = {'name': 'lookout.lan', 'type': 'hosts'}, 1, False
+    elif LAN['on']:
+        st['ip'] = '192.168.1.1'
+    return st
 DNS_UP = {'provider': 'cloudflare'}
 ABTOP = [['googleads.g.doubleclick.net', 412], ['app-measurement.com', 298], ['graph.facebook.com', 0], ['ads.mopub.com', 141], ['analytics.tiktok.com', 96], ['securepubads.g.doubleclick.net', 77], ['data.mistat.xiaomi.com', 61]]
 def adstate():
@@ -1247,7 +1263,7 @@ def adstate():
 WRITES = ('rename', 'block', 'unblock', 'device_privacy', 'erase_history', 'capture', 'adblock', 'adblock_update', 'adblock_allow', 'wifi_save', 'wifi_del',
           'features', 'sync_apply', 'sync_remove', 'sync_test', 'chan_set', 'peer_confirm', 'ap_add', 'ap_rename', 'ap_addr', 'ap_remove',
           'ap_setup', 'ap_check', 'ap_probe', 'ap_unlink', 'ap_pair', 'feed_pair', 'feed_unpair',
-          'geo_update', 'adguard_install', 'adguard_remove', 'adguard_login', 'update_check', 'update_install', 'adguard_drop_list', 'dns_provider',
+          'geo_update', 'adguard_install', 'adguard_remove', 'adguard_login', 'update_check', 'update_install', 'adguard_drop_list', 'dns_provider', 'lan_name_set',
           'vpn_device', 'vpn_conn', 'vpn_apply', 'vpn_job', 'vpn_keygen', 'vpn_adopt')
 def write(op, a):
     """(status, body) of a write whose arguments passed mock_spool.validate (actions.lua's answers)."""
@@ -1279,6 +1295,11 @@ def write(op, a):
     if op == 'adguard_login':
         if not OPT.get('adguard-mine'): return 400, {'error': 'adguard_not_managed'}
         return 200, {'ok': True, 'user': 'lookout', 'pass': 'mock-password-not-real', 'link': 'http://192.168.1.1:3000'}
+    if op == 'lan_name_set':   # Settings → Router: lookout.lan (landns.lua)
+        if OPT.get('ap'): return 400, {'error': 'dnslan_bridge' if OPT.get('bridge') else 'dnslan_ap'}
+        if a['on'] and OPT.get('lan-conflict'): return 400, {'error': 'dnslan_conflict'}
+        LAN['on'] = a['on']
+        return 200, {'ok': True, 'lan_name': lan_state()}
     if op == 'dns_provider':
         if OPT.get('ap'): return 400, {'error': 'this is an access point: the main router does that'}
         if OPT.get('adguard'): return 400, {'error': 'dns_adguard_readonly'}
@@ -1377,6 +1398,8 @@ class H(SimpleHTTPRequestHandler):
         if op == 'state':   # api.lua adds the device that asks
             doc = json.load(open(OPT['state'])) if OPT.get('state') else state()
             return self.j(200, doc | {'you': {'ip': '192.168.1.15', 'mac': '7e:29:99:fd:af:e5'}})
+        if op == 'lan_name' and method == 'GET':   # Settings → Router (lib/lookout/landns.lua): read only
+            return self.j(200, lan_state())
         if op == 'wifi': return self.j(200, wifi(op, {}))
         if op == 'update':   # lib/lookout/update.lua view() of the last check (dev/mock_update.py)
             if method != 'GET': return self.j(405, {'error': 'GET'})

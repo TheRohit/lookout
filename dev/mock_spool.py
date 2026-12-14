@@ -214,6 +214,7 @@ ACTIONS = {
     'vpn_adopt': {'name': vpn_name, 'dev?': vpn_dev, 'exit?': vpn_exit, 'down?': vpn_cdown, 'dns?': boolean, 'dns4?': vpn_dns4, 'consents?': vpn_consents},
     'vpn_job': {'verb': vpn_verb, 'id?': vpn_id, 'uninstall?': boolean, 'consents?': vpn_consents},
     'vpn_keygen': {'forget?': boolean},
+    'lan_name_set': {'on': boolean},
 }
 
 def validate(action, args):
