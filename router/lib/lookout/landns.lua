@@ -255,7 +255,10 @@ function M.status(sys, cfg)
   -- Keep an existing switch available for removal even if the router's role or IP has changed.
   v = M.status_from(secs, { ip = v.ip_now, port = v.port, running = #pids(sys) > 0,
                              hosts = sys.readf("/etc/hosts"), ts = math.floor(sys.time()) })
-  if cfg.bridge then v.why = "dnslan_bridge"
+  local instances = 0
+  for _, s in ipairs(secs) do if s.type == "dnsmasq" then instances = instances + 1 end end
+  if instances > 1 then v.why = "dnslan_many"
+  elseif cfg.bridge then v.why = "dnslan_bridge"
   elseif cfg.topology == "ap" then v.why = "dnslan_ap"
   elseif not v.ip_now then v.why = "dnslan_no_ip"
   elseif v.dns_off then v.why = "dnslan_disabled" end
@@ -269,6 +272,10 @@ function M.status(sys, cfg)
     end
   end
   if v.why then v.supported = false end
+  -- Keep url as the direct dashboard URL, even if a shortcut also exists. The browser
+  -- must always have a way back in if the admin web server stops accepting HTTP.
+  local shortcut = require("lookout.lan_shortcut").status(sys, cfg)
+  if v.on or shortcut.on or shortcut.stale then v.shortcut = shortcut end
   return v
 end
 
@@ -285,12 +292,25 @@ function M.view(sys, cfg, run)
   return doc
 end
 
+-- Only an explicit shortcut request may change the admin web server to add a rule.
+-- The same spool lock serialises both switches. The target is never supplied by the browser.
+function M.set_shortcut(sys, cfg, on)
+  local v = M.status(sys, cfg)
+  if on and (not v.supported or not v.on or not v.running or v.conflict or v.stale or v.port == 80) then
+    return nil, "dnslan_name_required"
+  end
+  if not on and not (v.shortcut and (v.shortcut.on or v.shortcut.stale)) then return v end
+  local ok_, why = require("lookout.lan_shortcut").set(sys, cfg, on)
+  if not ok_ then return nil, why end
+  return M.status(sys, cfg)
+end
+
 -- turn it on or off. Refuses a setup it cannot do without changing it; puts back its own write
 -- when uci or the restart fails. `on` is a boolean. Turning it off needs no LAN address (one may
 -- have gone), so an install can always take its own record away.
 function M.set(sys, cfg, on)
   local st = M.status(sys, cfg)
-  if st.why == "dnslan_unsupported" or (on and not st.supported) then return nil, st.why or "dnslan_unsupported" end
+  if st.why == "dnslan_unsupported" or st.why == "dnslan_many" or (on and not st.supported) then return nil, st.why or "dnslan_unsupported" end
   local secs = read_secs(sys)
   if not secs or not has_dnsmasq(secs) then return nil, "dnslan_unsupported" end
   local before, previous = pids(sys)
@@ -299,29 +319,44 @@ function M.set(sys, cfg, on)
   local p, why = M.plan(secs, { on = on, ip = cfg.lan_ip, port = st.port,
                                 hosts = sys.readf("/etc/hosts") })
   if not p then return nil, why end
-  if not p.changed then return M.status(sys, cfg) end
+  if not p.changed then
+    if not on then return M.set_shortcut(sys, cfg, false) end
+    return st
+  end
   -- A package-wide commit would otherwise also commit someone else's pending edits.
   if sys.sh("uci -q changes dhcp && echo clean") ~= "clean\n" then return nil, "dnslan_pending" end
+  -- Don't leave an active redirect behind if the name is removed. On a later DNS
+  -- failure the direct address still works and the shortcut can be re-enabled.
+  if not on and st.shortcut and (st.shortcut.on or st.shortcut.stale) then
+    local removed, err = require("lookout.lan_shortcut").set(sys, cfg, false)
+    if not removed then return nil, err end
+  end
   if not run_all(sys, p.changes) then
     sys.exec("uci -q revert dhcp.lookout_lan")
     return nil, "dnslan_write"
   end
   local after = read_secs(sys)
   local entry = M.own(after)
-  if not after or (on and (not M.own_ok(entry) or entry.o.ip ~= p.ip)) or (not on and entry) then
+  if after and ((on and (not M.own_ok(entry) or entry.o.ip ~= p.ip)) or (not on and entry)) then
+    -- Another writer changed the record. Do not overwrite it during rollback.
     return nil, "dnslan_write"
   end
-  if running and not restart(sys, previous) then
+  if not after or (running and not restart(sys, previous)) then
     local _, current = pids(sys)
+    if sys.sh("uci -q changes dhcp && echo clean") ~= "clean\n" then return nil, "dnslan_recovery" end
     local restored = run_all(sys, p.revert)
     if not restored then sys.exec("uci -q revert dhcp.lookout_lan") end
-    if not restart(sys, current) or not restored then return nil, "dnslan_recovery" end
-    return nil, "dnslan_restart"
+    if (running and not restart(sys, current)) or not restored then return nil, "dnslan_recovery" end
+    return nil, after and "dnslan_restart" or "dnslan_write"
   end
   return M.status(sys, cfg)
 end
 
 function M.cleanup(sys, cfg)
+  -- The DNS entry may already have been removed by hand.
+  local shortcut = require "lookout.lan_shortcut"
+  local sc = shortcut.status(sys, cfg)
+  if (sc.on or sc.stale) and not shortcut.set(sys, cfg, false) then return false end
   if not sys.exists("/etc/config/dhcp") then return false end
   local secs = read_secs(sys)
   if not secs or not M.own_ok(M.own(secs)) then return false end

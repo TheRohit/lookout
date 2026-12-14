@@ -2623,6 +2623,8 @@ on, so it stays right behind a tunnel or reverse proxy. Tests: `tests/unit/landn
 conflict rules, the plan, the fake-uci write path and rollback, the published view) and the contract
 examples for `op=lan_name` (read) and `op=lan_name_set`.
 
+**Short address** is a separate opt-in. `op=lan_shortcut_set {on}` shares the `lan_name` spool lock with DNS changes. It never accepts a hostname, URL, or port from the browser. `lan_shortcut.lua` handles the admin server’s UCI `json_script` rule; only a GET of `/` on port 80 with Host `lookout.lan` or `lookout.lan:80` redirects to the configured dashboard port. This is a temporary redirect, not a proxy. `lan_name.url` stays the direct address; `lan_name.shortcut` tells the UI whether to offer the shorter link. The DNS removal path and `_uninstall` also remove the shortcut. HTTPS redirects and unrelated admin settings are not changed.
+
 ## Per-device VPN
 
 Single devices go out through a VPN connection; everything else keeps the normal connection.

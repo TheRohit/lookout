@@ -196,7 +196,7 @@ T.test("manifest: every source exists, every shipped file has a line, the Makefi
   T.match(mk, "DEPENDS:=%+lua %+luci%-lib%-jsonc %+luci%-lib%-nixio %+iw %+uhttpd")
   T.match(mk, "PKGARCH:=all")
   T.match(mk, "USERID:=lookout=")
-  T.eq(T.readf(FILES .. "/lookout.keep"), "/etc/config/lookout\n/etc/lookout/\n/etc/tailscale/\n")
+  T.eq(T.readf(FILES .. "/lookout.keep"), "/etc/config/lookout\n/etc/lookout/\n/etc/lookout-lan-redirect.json\n/etc/tailscale/\n")
   T.match(T.readf(PK .. "/VERSION"), "^%d+%.%d+%.%d+\n$")
 end)
 

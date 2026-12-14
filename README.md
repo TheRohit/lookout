@@ -40,7 +40,8 @@ Served by the router itself. No extra hardware, no cloud account, no telemetry.<
 - **DNS and ad blocker** (the built-in list, or AdGuard Home in one click), router health,
   topology, live connections.
 - **A name for the dashboard**: Settings can add `lookout.lan` to the router's own DNS, so devices
-  that use the router for lookups open it by name (off by default; no other DNS change).
+  that use the router for lookups open it by name. On compatible routers, **Short address** lets you
+  type `http://lookout.lan/` and redirects to the dashboard port. Both settings are off by default.
 - **Actions**: rename, block a device, 30-second packet capture, pause or erase a device's history.
 - **Runs anywhere on the network**: on the main router, on an access point, or on a modem in
   bridge mode. Several lookouts on one network find each other and share one menu.

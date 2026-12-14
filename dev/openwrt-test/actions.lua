@@ -69,6 +69,10 @@ do
   act("local name (no LAN here)", "lan_name_set", '{"on":true}', 400,
       function(j) return j.error and j.error:match("^dnslan_") end)
   check("no DHCP changes after refusal", before == sh("uci -q show dhcp"))
+  local admin = sh("uci -q show uhttpd")
+  act("no short address without a local name", "lan_shortcut_set", '{"on":true}', 400,
+      function(j) return j.error == "dnslan_name_required" end)
+  check("admin web settings unchanged", admin == sh("uci -q show uhttpd"))
 end
 -- the container has no LAN: the collector refuses an address outside it (the check runs as root)
 act("capture (no LAN here: refused by the collector)", "capture", '{"mac":"' .. MAC2 .. '","ip":"192.168.1.20"}', 400, function(j) return j.error == "ip" or j.error == "no_lan" end)

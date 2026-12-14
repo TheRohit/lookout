@@ -517,6 +517,7 @@ local OPS = {
   dns_provider = { method = "POST", action = "dns_provider" },
   -- Settings › Router: add or remove lookout.lan (one dnsmasq record, then a restart)
   lan_name_set = { method = "POST", action = "lan_name_set" },
+  lan_shortcut_set = { method = "POST", action = "lan_shortcut_set" },
   wifi_save = { method = "POST", action = "wifi_save" }, wifi_del = { method = "POST", action = "wifi_del" },
   chan_set = { method = "POST", action = "chan_set" },
   -- Settings › Other lookouts: confirm a box (it then shows in the header menu) or forget it

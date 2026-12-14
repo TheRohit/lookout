@@ -29,7 +29,8 @@ All notable changes to lookout. Versions follow `packaging/VERSION`; the package
   dashboard with the port it really uses. Off by default; turning it off removes only that entry, and
   a name another DNS entry or `/etc/hosts` already uses is left alone. Not offered on vendor firmware,
   access points, bridges, when the router has no LAN address, or when DNS is stopped. Devices using
-  Private DNS, iCloud Private Relay or secure DNS in a browser will not resolve it.
+  private or secure DNS may bypass it. On compatible routers, **Short address** redirects
+  `http://lookout.lan/` to the dashboard port without changing where the router’s IP takes you.
 
 ### Changed
 

@@ -1675,16 +1675,30 @@ function lanNameRow() {
   if (st?.error) return sRow('Local name', '<span class="dimv">Not available</span>', 'Could not read DNS settings. Retrying shortly.', 'lan');
   if (!st || st.pending) return sRow('Local name', '<span class="dimv">Checking…</span>', 'The router is checking its DNS settings.', 'lan');
   if (!st.supported && !st.on) return sRow('Local name', '<span class="dimv">Not available</span>', esc(lanReason(st.why)), 'lan');
-  const busy = lanName.want !== null, on = lanName.want ?? st.on;
+  const busy = lanName.want !== null, on = lanName.want?.name ?? st.on;
   const reason = st.taken ? 'dnslan_taken' : st.conflict ? 'dnslan_conflict' : st.why || (!st.running ? 'dnslan_stopped' : null);
-  const blocked = !on && !!reason;
+  const blocked = (!on && !!reason) || reason === 'dnslan_many';
   const canUpdate = on && st.stale && !reason;
   const tip = reason ? lanReason(reason) : canUpdate ? 'The router’s address changed. Update lookout.lan to point to the new address. DNS will pause for a few seconds.' : LN_TIP;
   const status = busy ? 'Saving…' : reason ? 'Unavailable' : !on ? 'Off' : canUpdate ? 'Old address' : '';
   const v = status ? `<span class="dimv">${status}</span>` : `<a href="${esc(st.url)}" aria-label="Open the dashboard at ${esc(lnHost(st))}">${esc(lnHost(st))}</a>`;
   return `<div><span class="k" tabindex="0" data-k="lan" data-tip="${esc(tip)}">Local name</span><span class="v">${v}`
     + (canUpdate ? `<button class="btn2 ghost" id="lanUpd"${busy ? ' disabled' : ''} aria-label="Point lookout.lan at this router's new address">Update</button>` : '')
-    + `<label class="sw"><input type="checkbox" id="lanOn" role="switch" aria-label="Local name lookout.lan"${on ? ' checked' : ''}${busy || blocked ? ' disabled' : ''}><i aria-hidden="true"></i></label></span></div>`;
+    + `<label class="sw"><input type="checkbox" id="lanOn" role="switch" aria-label="Local name lookout.lan"${on ? ' checked' : ''}${busy || blocked ? ' disabled' : ''}><i aria-hidden="true"></i></label></span></div>`
+    + lanShortcutRow(st, !reason && !st.stale && st.on);
+}
+function lanShortcutRow(st, ready) {
+  const sc = st.shortcut;
+  if (!sc || (!sc.on && (!ready || st.port === 80))) return '';
+  if (!sc.supported && !sc.on) return sRow('Short address', '<span class="dimv">Not available</span>',
+    esc(lanReason(sc.why || 'lanshort_unsupported')), 'shortcut');
+  const busy = lanName.want !== null, on = lanName.want?.shortcut ?? sc.on;
+  const usable = ready && sc.supported && !sc.stale && st.port !== 80;
+  const tip = !usable ? 'Turn off the shortcut. Use the direct dashboard address until the router settings are compatible.'
+    : 'Redirect http://lookout.lan/ to the dashboard port. This reloads the router’s web server. Its IP address still opens the admin page.';
+  const value = busy ? 'Saving…' : !usable ? 'Needs attention' : !on ? 'Off' : '<a href="http://lookout.lan/">lookout.lan</a>';
+  return `<div><span class="k" tabindex="0" data-k="shortcut" data-tip="${esc(tip)}">Short address</span><span class="v">${value}`
+    + `<label class="sw"><input type="checkbox" id="lanShortcut" role="switch" aria-label="Short address http://lookout.lan/"${on ? ' checked' : ''}${busy ? ' disabled' : ''}><i aria-hidden="true"></i></label></span></div>`;
 }
 async function loadLanName(force) {
   if (lanName.want !== null || (!force && (lanName.reading || Date.now() - lanName.at < 10000))) return;
@@ -1699,15 +1713,16 @@ async function loadLanName(force) {
   lanName.reading = false; lanName.at = Date.now();
   if (S.view === 'settings') drawSettings();
 }
-async function setLanName(on) {
+async function setLanName(on, shortcut = false) {
   if (lanName.want !== null) return;
-  lanName.reading = false; lanName.want = on;
+  lanName.reading = false; lanName.want = shortcut ? { shortcut: on } : { name: on };
   drawSettings(true);
   try {
-    const r = await call('x', 'lan_name_set', { on });
+    const r = await call('x', shortcut ? 'lan_shortcut_set' : 'lan_name_set', { on });
     if (r && r.lan_name) lanName.st = r.lan_name;
-    toast(on ? 'Local name saved: lookout.lan' : 'lookout.lan is off');
-  } catch (f) { failed(f, on ? "Couldn't turn on lookout.lan." : "Couldn't turn off lookout.lan."); }
+    if (shortcut) toast(on ? 'Short address enabled: http://lookout.lan/' : 'Short address turned off');
+    else toast(on ? 'Local name saved: lookout.lan' : 'lookout.lan is off');
+  } catch (f) { failed(f, shortcut ? "Couldn't change the short address." : "Couldn't change the local name."); }
   lanName.want = null; lanName.at = 0;
   await loadLanName(true);
   drawSettings();
@@ -2241,6 +2256,7 @@ document.addEventListener('change', e => {
   if (t.id === 'adOn' || t.id === 'adOn2') return toggleAd(t.checked);
   if (t.id === 'sitesOn') return setSites(t.checked);
   if (t.id === 'lanOn') return setLanName(t.checked);
+  if (t.id === 'lanShortcut') return setLanName(t.checked, true);
   if (t.id === 'dnsProv') return setDnsProvider(t.value);
   if (t.id === 'devPrivacy' && D.byMac[S.sel]) return devicePrivacy(D.byMac[S.sel], t.checked);
   if (t.dataset.band) S.bands[t.dataset.band] = t.checked;

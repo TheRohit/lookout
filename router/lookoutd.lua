@@ -480,6 +480,8 @@ local LANDNS = require "lookout.landns"
 local landns_last = -1e9
 function L.landns_step(t)
   if sys.replay or ONESHOT or t - landns_last < 60 then return end
+  -- Only this loop can launch a writer, and the job holds the lock through publication.
+  if require("lookout.spool").locked(RUN, "lan_name") then return end
   local f = sys.stat(RUN .. "/lan_name.json")
   if f and t - f.mtime < 5 then return end   -- the command just answered it: do not write a stale copy back
   landns_last = t

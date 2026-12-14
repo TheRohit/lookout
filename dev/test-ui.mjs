@@ -359,6 +359,15 @@ function callPage(routes) {
     const on = { ...off, on: true, url: "http://lookout.lan:9090/", port: 9090 };
     ok("local name: off identifies the name and allows enabling", row(off).includes("lookout.lan") && !row(off).includes("disabled"));
     ok("local name: on links to the configured port", row(on).includes('href="http://lookout.lan:9090/"'));
+    const short = { ...on, shortcut: { supported: true, on: true } };
+    ok("local name: both addresses available after opt-in", row(short).includes('href="http://lookout.lan/"') && row(short).includes('href="http://lookout.lan:9090/"'));
+    ok("local name: no portless link when disabled, stale or conflicting", [
+      { shortcut: { supported: true, on: false } }, { shortcut: { supported: true, on: true, stale: true } }, { conflict: {} }
+    ].every(patch => !row({ ...short, ...patch }).includes('href="http://lookout.lan/"')));
+    ok("local name: no shortcut switch if already on port 80 or incompatible", [
+      { ...on, port: 80, url: "http://lookout.lan/", shortcut: { supported: true } },
+      { ...on, shortcut: { supported: false } }
+    ].every(st => !row(st).includes('id="lanShortcut"')));
     const conflict = row({ ...off, conflict: {} });
     ok("local name: a conflict blocks enable and explains why", conflict.includes("disabled") && conflict.includes("already uses"));
     ok("local name: an old address offers Update", row({ ...on, stale: true }).includes('id="lanUpd"'));

@@ -138,7 +138,7 @@ local function fake(o)
   o = o or {}
   local text = o.dhcp or BASE
   local running = o.running ~= false
-  local pid, restarts = 1234, 0
+  local pid, restarts, commits = 1234, 0, 0
   local pending = nil
   local cmds = {}
   local function strip_own(t)
@@ -157,7 +157,10 @@ local function fake(o)
     if p == "/proc/" .. pid .. "/cmdline" then return "/usr/sbin/dnsmasq\0" end
     if p == "/proc/" .. pid .. "/stat" then return pid .. " (dnsmasq) S 1 0" end
     if p == "/proc/1/cmdline" then return "/sbin/procd\0" end
-    if p == "/etc/config/dhcp" then return text end
+    if p == "/etc/config/dhcp" then
+      if o.fail_readback and commits == 1 then return nil end
+      return text
+    end
     if p == "/etc/hosts" then return o.hosts or "127.0.0.1 localhost\n" end
   end
   function sys.time() return 1000 end
@@ -187,6 +190,7 @@ local function fake(o)
     if c == "uci set dhcp.lookout_lan=domain" then pending = pending or {}; return 0 end
     if c == "uci delete dhcp.lookout_lan" then pending = { del = true }; return 0 end
     if c == "uci commit dhcp" then
+      commits = commits + 1
       text = strip_own(text)
       if pending and not pending.del then
         local own = secs(text)
@@ -234,6 +238,20 @@ T.test("landns: refuses pending edits and verifies a new daemon after restart", 
   _, why = LN.set(stuck, CFG, true)
   T.eq(why, "dnslan_recovery")
   T.eq(LN.status(stuck, CFG).on, false)
+end)
+
+T.test("landns: refuse ambiguous DNS instances and undo a commit after failed readback", function()
+  local many, log = fake({ dhcp = BASE .. "\nconfig dnsmasq 'guest'\n" })
+  local _, why = LN.set(many, CFG, true)
+  T.eq(why, "dnslan_many")
+  T.same(log(), {})
+  for _, on in ipairs({ true, false }) do
+    local sys, calls = fake({ fail_readback = true, dhcp = BASE .. (on and "" or managed(CFG.lan_ip)) })
+    _, why = LN.set(sys, CFG, on)
+    T.eq(why, "dnslan_write")
+    T.eq(LN.status(sys, CFG).on, not on)
+    T.match(calls()[#calls()], "dnsmasq restart")
+  end
 end)
 
 T.test("landns: set writes uci, restarts DNS and answers the new view", function()
@@ -317,6 +335,49 @@ T.test("landns: turning it off does not start a stopped DNS", function()
   T.eq(v.on, false)
   T.ok(not text():find("lookout_lan", 1, true))
   for _, c in ipairs(cmds()) do T.ok(not c:match("init%.d/dnsmasq"), "no DNS start or restart: " .. c) end
+end)
+
+T.test("landns: the short address is a separate opt-in and is removed before DNS", function()
+  local old = package.loaded["lookout.lan_shortcut"]
+  local enabled, refuse, writes, stale = false, false, 0, false
+  package.loaded["lookout.lan_shortcut"] = {
+    status = function() return { supported = true, on = enabled, stale = stale } end,
+    set = function(_, _, on)
+      if refuse then return nil, "busy" end
+      writes = writes + 1; enabled = on; stale = false; return true
+    end
+  }
+  local ok, err = pcall(function()
+    local sys = fake()
+    local _, why = LN.set_shortcut(sys, CFG, true)
+    T.eq(why, "dnslan_name_required")
+    local st = LN.set(sys, CFG, true)
+    T.ok(st.on and not st.shortcut.on and writes == 0)
+    local record = sys.readf("/etc/config/dhcp")
+    local direct = LN.set_shortcut(sys, CFG, true)
+    T.ok(direct.shortcut.on and direct.url == "http://lookout.lan:8080/")
+    T.eq(sys.readf("/etc/config/dhcp"), record, "enabling the shortcut never edits DNS")
+    T.ok(not LN.set_shortcut(sys, CFG, false).shortcut.on)
+    T.ok(LN.set_shortcut(sys, CFG, true).shortcut.on)
+    refuse = true
+    local failed, reason = LN.set(sys, CFG, false)
+    T.ok(not failed and reason == "busy" and enabled)
+    T.eq(sys.readf("/etc/config/dhcp"), record)
+    refuse = false
+    T.ok(not LN.set(sys, CFG, false).on and not enabled)
+    stale = true
+    T.ok(LN.set_shortcut(sys, CFG, false) and not stale, "remove a leftover list item")
+    stale = true
+    LN.cleanup(sys, CFG)
+    T.ok(not stale, "uninstall clears residual shortcut state even after DNS was removed")
+    for _, cfg in ipairs({ { lan_ip = CFG.lan_ip, server_port = 80 }, { lan_ip = "192.168.1.9" } }) do
+      local other = fake({ dhcp = record })
+      local v, code = LN.set_shortcut(other, cfg, true)
+      T.ok(not v and code == "dnslan_name_required")
+    end
+  end)
+  package.loaded["lookout.lan_shortcut"] = old
+  if not ok then error(err) end
 end)
 
 T.test("landns: the published view and the read-only op", function()
