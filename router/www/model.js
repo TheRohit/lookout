@@ -39,7 +39,7 @@
             blocked offline me link('wifi'|'wired'|'unknown') band ssid channel radio sig noise
             tx_bps rx_bps retry inactive_ms connected_s standard port speed_mbps down_bps up_bps
             rate_src spark act sig_hist apps domains(null = site lists off) blocked_today flows
-            using mdns{name model maker services} node age_s held roams[]}: node is the id of the access point a
+            using mdns{name model maker category services} device_type node age_s held roams[]}: node is the id of the access point a
             Wi-Fi device is on, or a wired one is behind (one that runs lookout lists its ports' devices; null: this box); age_s how old that access point's reading is; held: the last
             link of a device on an access point that stopped answering ("link unknown"); roams
             [[ts, from, to, band, dBm, dBm before]] its moves between access points in the last 24 h (from/to: 'self'
@@ -915,7 +915,7 @@ const roamRuns = (moves, gap = 60, max = 600) => {
 function device(x, online, you) {
   const k = obj(x.link), type = k.type === 'wifi' || k.type === 'wired' ? k.type : 'unknown', wifi = type === 'wifi', dns = obj(x.dns), md = x.mdns && typeof x.mdns === 'object' ? x.mdns : null;
   const d = {
-    mac: mac(x.mac), ip: str(x.ip4), ip6: arr(x.ip6), host: str(x.host), name: str(x.name), segment: str(x.segment),
+    mac: mac(x.mac), ip: str(x.ip4), ip6: arr(x.ip6), host: str(x.host), name: str(x.name), device_type: str(x.device_type), segment: str(x.segment),
     first_seen: num(x.first_seen), last_seen: num(x.last_seen), blocked: !!x.blocked, offline: !online, private: x.private === true,
     link: online ? type : 'unknown', band: wifi ? band(k.band) : null, ssid: wifi ? str(k.ssid) : null, channel: wifi ? num(k.channel) : null, radio: wifi ? str(k.radio) : null,
     node: online && type !== 'unknown' && AP_ID.test(str(k.node) || '') ? k.node : null, age_s: wifi ? num(k.age_s) : null, held: wifi && k.held === true,
@@ -932,7 +932,7 @@ function device(x, online, you) {
     spark: nums(x.spark_down_mbps), act: nums(x.act), sig_hist: arr(x.sig_hist),
     apps: arr(dns.apps), domains: 'domains' in dns ? arr(dns.domains) : null, blocked_today: num(dns.blocked_today),
     flows: arr(x.flows), using: x.using && typeof x.using === 'object' ? x.using : null,
-    mdns: md ? { name: str(md.name), model: str(md.model), maker: str(md.maker), services: arr(md.services) } : null,
+    mdns: md ? { name: str(md.name), model: str(md.model), maker: str(md.maker), category: num(md.category), services: arr(md.services) } : null,
     vpn: devVpn(x.vpn), fwd: devFwd(x.fwd)
   };
   if (online && d.rate_src == null && x.rate_src === undefined && (d.down_bps != null || d.up_bps != null)) d.rate_src = 'unknown';
@@ -954,132 +954,6 @@ function sshGuard(g) {
 // point they are about the access point
 function evText(t, who, ap, bridge) { return ap && who === 'router' ? t.replace(/^Router (?=crashed|restarted|firmware)/, bridge ? 'Modem ' : 'Access point ') : t; }
 function series(x) { x = obj(x); return { d: nums(x.d), u: nums(x.u), w: nums(x.w), c: nums(x.c) }; }
-const OUI = { '38:9b:73': 'tcl', 'd8:d6:68': 'tuya', '60:32:b1': 'tplink', '3c:f7:5d': 'airtel' };
-const MAKER = { tcl: 'TCL', tuya: 'Tuya', tplink: 'TP-Link' };   // a device with no name is called by its maker
-// hostnames read better with spaces: MacBookPro -> MacBook Pro, Family-room-TV -> Family room TV
-const prettyHost = h => h ? h.replace(/^(MacBook)(Pro|Air)/i, '$1 $2').replace(/^(iPhone|iPad|iMac)(?=[A-Z0-9])/, '$1 ').replace(/[-_]+/g, ' ').trim() : h;
-
-// Model IDs describe the product; services describe capabilities, not necessarily its maker.
-// Keep the raw model for search and detail even when a family has a friendlier name.
-const MODEL_FAMILIES = [
-  [/^AppleTV(?:\d+,?\d*| HD| 4K)?$/i, 'Apple', 'Apple TV', 'tv'],
-  [/^(?:AudioAccessory\d+,\d+|HomePod(?: mini)?)$/i, 'Apple', 'HomePod', 'iot'],
-  [/^(?:MacBookAir\d+,\d+|Mac(?:14,(?:2|15)|15,(?:12|13)|16,(?:12|13)))$/i, 'Apple', 'MacBook Air', 'laptop'],
-  [/^MacBookPro\d+,\d+$/i, 'Apple', 'MacBook Pro', 'laptop'],
-  [/^(?:Macmini\d+,\d+|Mac(?:14,(?:3|12)|16,1[01]))$/i, 'Apple', 'Mac mini', 'pc'],
-  [/^iMac(?:Pro)?\d+,\d+$/i, 'Apple', 'iMac', 'pc'],
-  [/^MacBook\d+,\d+$/i, 'Apple', 'MacBook', 'laptop'],
-  [/^Mac(?:Pro|Studio)?\d+,\d+$/i, 'Apple', 'Mac', 'pc'],
-  [/^iPhone(?:\d+,\d+)?$/i, 'Apple', 'iPhone', 'phone'],
-  [/^iPad(?:\d+,\d+)?$/i, 'Apple', 'iPad', 'tablet'],
-  [/^(?:(?:Google )?(?:Nest (?:Mini|Audio)|Chromecast Audio)|Google Home(?: Mini| Max)?)\b/i, 'Google', 'Smart speaker', 'iot'],
-  [/^(?:Google )?Nest Hub\b/i, 'Google', 'Smart display', 'iot'],
-  [/^(?:Google )?Chromecast\b/i, 'Google', 'Chromecast', 'tv'],
-  [/^Google TV Streamer\b/i, 'Google', 'Media player', 'tv'],
-  [/^(?:Sony )?BRAVIA\b/i, 'Sony', 'TV', 'tv'],
-  [/^(?:Amazon )?Fire TV\b/i, 'Amazon', 'Fire TV', 'tv'],
-  [/^Roku\b/i, 'Roku', 'Media player', 'tv'],
-  [/^Sonos\b/i, 'Sonos', 'Speaker', 'iot'],
-  [/^(?:HP |Hewlett.Packard |OfficeJet|LaserJet|DeskJet)/i, 'HP', 'Printer', 'iot'],
-  [/^(Brother|Epson|Canon|Lexmark|Xerox)\b/i, null, 'Printer', 'iot']
-];
-// Resolve only known manufacturer spellings; a random string containing a
-// brand is not sufficient evidence. Keep the raw maker searchable as well.
-function displayMaker(value) {
-  const original = (str(value) || '').trim();
-  const simple = original.replace(/(?:,?\s+(?:inc|ltd|llc|corp|corporation|company|co|electronics|gmbh|b\.v)\.?)+$/i, '');
-  if (/^(?:Hewlett[- ]Packard|HP)$/i.test(simple)) return 'HP';
-  if (/^(?:Seiko )?Epson$/i.test(simple)) return 'Epson';
-  return simple;
-}
-function announced(md) {
-  if (!md) return null;
-  const model = (str(md.model) || '').trim(), s = new Set(md.services || []);
-  let maker = displayMaker(md.maker);
-  const printer = s.has('printer') || s.has('ipps');
-  const family = model && MODEL_FAMILIES.find(([re]) => re.test(model));
-  const type = (kind, ic) => ({ kind, ic, maker, model });
-  if (family) {
-    const [, vendor, kind, icon] = family;
-    const compatible = !maker || !vendor || maker.toLowerCase() === vendor.toLowerCase();
-    if (compatible && (kind !== 'Printer' || printer)) {
-      maker ||= vendor || model.split(/\s/)[0];
-      return type(kind, icon);
-    }
-  }
-  if (!maker) maker = model.match(/^(Samsung|LG|TCL|Hisense|Sony|Xiaomi|Panasonic|Philips|Denon|Yamaha|Bose)\b/i)?.[0] || '';
-  if (s.has('companion') && !maker && !model) {
-    maker = 'Apple';
-    return type('Apple device', 'unknown');
-  }
-  if (printer) return type('Printer', 'iot');
-  if (s.has('firetv')) return type('Fire TV', 'tv');
-  if (s.has('androidtv')) return type('Android TV', 'tv');
-  if (/\b(?:TV|HDTV|SmartTV|OLED|QLED|UHD)(?![a-z])/i.test(model)
-    || (/^(?:TCL|Hisense|Philips|Panasonic)$/i.test(maker) && /^\d{2,3}[A-Z]\d/i.test(model))
-    || (/^Samsung$/i.test(maker) && /^(?:UE|UN|QE|QN|UA|QA)\d{2}[A-Z]/i.test(model))) return type('TV', 'tv');
-  if (/^Yamaha$/i.test(maker) && /^RX-[AV]\d/i.test(model)) return type('Audio receiver', 'iot');
-  if (/\b(?:speaker|soundbar|receiver|audio)\b/i.test(model) || /^(?:Sonos|Bose|Denon)\b/i.test(maker)) return type('Speaker', 'iot');
-  if (s.has('cast')) return type('Cast device', 'iot');
-  if (s.has('homekit')) return type('HomeKit device', 'iot');
-  if (s.has('airplay') || s.has('raop')) return type('AirPlay device', 'iot');
-  return maker || model ? type('Device', 'unknown') : null;
-}
-
-// A saved name is a label, not a fingerprint. Never infer a product from a NIC's vendor.
-function deviceIdentity(d) {
-  const named = d.name || d.mdns?.name, host = prettyHost(d.host), h = (host || '').toLowerCase();
-  const oui = OUI[(d.mac || '').slice(0, 8).toLowerCase()];
-  const md = announced(d.mdns);
-  const result = (kind, ic, brand, source, maker = '', model = '') => {
-    const product = maker && !model.toLowerCase().startsWith(maker.toLowerCase()) ? [maker, model].filter(Boolean).join(' ') : model;
-    const guess = source === 'traffic';
-    // Preserve a human-readable hostname; a model number isn't a unique device name.
-    const family = brand === 'apple' && /\d+,\d+$/.test(model) ? kind + ' ' + d.mac.slice(-8) : '';
-    const auto = host || family || (model && product) || (maker && maker + ' ' + d.mac.slice(-8))
-      || (guess ? kind.replace(/^Likely an? /, '').replace(/^./, c => c.toUpperCase()) : '');
-    const label = named || auto || (MAKER[oui] && source === 'mac' ? MAKER[oui] : 'Device') + ' ' + d.mac.slice(-8);
-    return { ic, brand, kind, label, guess, source, maker, model, product };
-  };
-  if (md && (md.model || md.maker || !h || !['Cast device', 'AirPlay device'].includes(md.kind))) {
-    const key = md.maker.toLowerCase().replace(/[ -]/g, '');
-    const logo = ['apple', 'google', 'tcl', 'samsung', 'xiaomi', 'tplink', 'tuya', 'sony', 'oneplus', 'sonos', 'hp', 'epson'].includes(key) ? key : null;
-    return result(md.kind, md.ic, logo, 'mdns', md.maker, md.model);
-  }
-  const hostType = (kind, ic, brand = null) => result(kind, ic, brand, 'host');
-  if (/\biphone\d*\b/.test(h)) return hostType('iPhone', 'phone', 'apple');
-  if (/\bipad\d*\b/.test(h)) return hostType('iPad', 'tablet', 'apple');
-  if (/\b(?:mac|macbook|imac|macmini|macpro|macstudio)\b/.test(h)) return hostType('Mac', /macbook/.test(h) ? 'laptop' : 'pc', 'apple');
-  if (/^(?:desktop|laptop) |\bwindows\b/.test(h)) return hostType('Windows PC', /^laptop /.test(h) ? 'laptop' : 'pc', 'windows');
-  if (/\b(?:tv|bravia|roku|firetv|chromecast)\b/.test(h)) return hostType('TV', 'tv');
-  if (/\boneplus\b/.test(h)) return hostType('OnePlus phone', 'phone', 'oneplus');
-  if (/\bgalaxy tab\b/.test(h)) return hostType('Samsung tablet', 'tablet', 'samsung');
-  if (/\bgalaxy\b/.test(h)) return hostType('Samsung Galaxy', 'phone', 'samsung');
-  if (/\b(?:android|redmi|pixel|vivo|oppo|realme|poco)\b/.test(h)) return hostType('Android device', 'phone', 'android');
-  if (/^(?:espressif|esp |esp32|esp8266)/.test(h)) return hostType('Smart-home device', 'iot', 'espressif');
-  // Structured DHCP names carry family codes. Do not present their unique suffixes as models.
-  if (/^roborock[ .]vacuum[ .]/.test(h)) return hostType('Robot vacuum', 'iot', 'roborock');
-  if (/^zhimi[ .]airpurifier[ .]/.test(h)) return hostType('Air purifier', 'iot', 'xiaomi');
-  if (/^yeelink[ .]light[ .]/.test(h)) return hostType('Smart light', 'iot', 'yeelight');
-  if (/^lumi[ .]gateway[ .]/.test(h)) return hostType('Smart-home hub', 'iot', 'aqara');
-  if (/^(?:zhimi|xiaomi|mi|yeelink|lumi)[ .]/.test(h)) return hostType('Xiaomi device', 'iot', 'xiaomi');
-  if (/\b(?:ps[345]|playstation)\b/.test(h)) return hostType(/ps5/.test(h) ? 'PlayStation 5' : /ps4/.test(h) ? 'PlayStation 4' : 'PlayStation', 'tv', 'playstation');
-  if (/\b(?:nas|diskstation|synology|qnap)\b/.test(h)) return hostType('Network storage', 'pc');
-  if (md) return result(md.kind, md.ic, null, 'mdns');
-  if (oui) return result(MAKER[oui] ? MAKER[oui] + ' device' : 'Unknown device', 'unknown', oui, 'mac');
-  const apps = new Set((d.apps || []).map(a => a[0]));
-  const doms = (d.domains || []).map(x => x[0]).join(' ');
-  const likely = (kind, ic, brand) => result('Likely ' + kind, ic, brand, 'traffic');
-  if (apps.has('PlayStation')) return likely('a PlayStation', 'tv', 'playstation');
-  if ((apps.has('iCloud') || apps.has('Apple')) && !/gstatic|android/.test(doms)) return likely('an Apple device', 'phone', 'apple');
-  if (/connectivitycheck|android\.|play\.googleapis|stayfree/.test(doms)) return likely('an Android device', 'phone', 'android');
-  if (apps.has('Microsoft') || /msftconnecttest|windowsupdate/.test(doms)) return likely('a Windows PC', 'laptop', 'windows');
-  if (apps.has('Grammarly') || /signaler-pa|clients6\.google|chrome/.test(doms)) return likely('a laptop with Chrome', 'laptop', 'chrome');
-  if (apps.has('Tuya')) return likely('a Tuya smart device', 'iot', 'tuya');
-  if (apps.has('Xiaomi')) return likely('a Xiaomi device', 'iot', 'xiaomi');
-  return result('Unknown device', 'unknown', null, 'unknown');
-}
-
 function filterDevices(devices, query, sort, byTraffic) {
   const q = query.trim().toLowerCase();
   const name = (a, b) => a._c.label.localeCompare(b._c.label) || a.mac.localeCompare(b.mac);
@@ -1087,8 +961,7 @@ function filterDevices(devices, query, sort, byTraffic) {
     ? (a, b) => a.offline ? ((b.last_seen ?? 0) - (a.last_seen ?? 0)) || name(a, b) : byTraffic(a, b)
     : byTraffic;
   return devices.filter(d => !q ||
-    [d._c.label, d.ip, ...d.ip6, d.mac, d._c.kind, d._c.product, d._c.brand, d.mdns?.name, d.mdns?.maker,
-      d.host, d.port, ...d.apps.map(x => x[0]), ...(d.domains || []).map(x => x[0])]
+    [d._c.label, d.ip, ...d.ip6, d.mac, d._c.kind, d._c.maker, d._c.model, d._c.family, d.mdns?.name, d.mdns?.maker, d.host, d.port, ...d.apps.map(x => x[0]), ...(d.domains || []).map(x => x[0])]
       .some(v => String(v ?? '').toLowerCase().includes(q)))
     .sort((a, b) => (a.offline - b.offline) || order(a, b));
 }
@@ -1353,5 +1226,5 @@ function usingLead(d, opts = {}) {
   return null;
 }
 
-(typeof window !== 'undefined' ? window : globalThis).LOOKOUT_MODEL = { load, upgrade, WHY, ins, fastLinks, goodSignals, wifiSummary, deviceIdentity, filterDevices, deviceCSVRow, filterFlows, dayTotals, peerHome, peerText, peerKeep, peerAction, peerToast, apCheck, apState, apFeed, apShares, nodeKey, apCanHost, feederLine, feedingLine, apPick, apFix, apNeed, apOrder, apBad, apSpan, apClash, apChanFix, apChanFixes, apLooks, apOui, apHint, yourAps, yourAp, roamRuns, update, vpnParse, vpnSummary, vpnSkipped, vpnName, vpnState, vpnDev, vpnOrder, vpnCuts, vpnFwdNote, VPN_ERR, usingLead, USING_PLUMBING, NEEDS_MEDIA };
+(typeof window !== 'undefined' ? window : globalThis).LOOKOUT_MODEL = { load, upgrade, WHY, ins, fastLinks, goodSignals, wifiSummary, filterDevices, deviceCSVRow, filterFlows, dayTotals, peerHome, peerText, peerKeep, peerAction, peerToast, apCheck, apState, apFeed, apShares, nodeKey, apCanHost, feederLine, feedingLine, apPick, apFix, apNeed, apOrder, apBad, apSpan, apClash, apChanFix, apChanFixes, apLooks, apOui, apHint, yourAps, yourAp, roamRuns, update, vpnParse, vpnSummary, vpnSkipped, vpnName, vpnState, vpnDev, vpnOrder, vpnCuts, vpnFwdNote, VPN_ERR, usingLead, USING_PLUMBING, NEEDS_MEDIA };
 })();

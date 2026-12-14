@@ -19,6 +19,89 @@ function check(what, got, want) {
 }
 const ok = (what, v) => check(what, !!v, true);
 
+{
+  const app = read("router/www/app.js");
+  const ctx = page(["device-rules.js", "identity.js"]);
+  const { classify, types, memory } = ctx.LOOKOUT_IDENTITY, rules = ctx.LOOKOUT_DEVICE_RULES;
+  const fixtures = json("tests/fixtures/device-types.json");
+  const schema = json("docs/schema/state.v2.schema.json").$defs.device_type.enum;
+  check("manual picker matches the state schema", Object.keys(types).sort(), schema.sort());
+  const icons = vm.runInNewContext(app.slice(app.indexOf("const ICON ="), app.indexOf("const svgI")) + "ICON");
+  for (const id of schema) ok(`device shape and example: ${id}`, icons[id] && fixtures.some(([, want]) => want === id));
+  for (const [input, want, confidence] of fixtures) {
+    const c = classify(input);
+    check(`device ${JSON.stringify(input)}`, c.ic, want);
+    if (confidence) check(`confidence ${JSON.stringify(input)}`, c.confidence, confidence);
+  }
+  const prefixes = new Set();
+  for (const [maker, hint, list] of rules.makers) for (const p of list.split(" ")) {
+    ok(`unique universal prefix: ${p}`, /^[a-f0-9][048c][a-f0-9]{4}$/.test(p) && !prefixes.has(p));
+    prefixes.add(p);
+    const c = classify({ mac: p.match(/../g).join(":") + ":00:00:00" });
+    check(`maker: ${p}`, [c.maker, c.ic], [maker, hint || "unknown"]);
+  }
+  const device = { mac: "44:4F:8E:00:00:01", name: "downlight tv left" };
+  for (const prefix of ["44:4F:8E", "6c:29:90", "cc:40:85", "d8:a0:11", "24:0f:9b", "44:a6:42"]) {
+    check(prefix + " beats TV in name", classify({ mac: prefix + ":00:00:01", name: "tv" }).ic, /^(24|44:a6)/.test(prefix) ? "camera" : "light");
+  }
+  check("WiZ downlight", classify(device).ic, "light");
+  check("unnamed device keeps its maker", classify({ mac: "60:32:b1:70:93:89" }).label, "TP-Link 70:93:89");
+  check("mDNS printer", classify({ ...device, mdns: { services: ["printer"] } }).ic, "printer");
+  check("manual type wins without replacing model", classify({ ...device, device_type: "plug", mdns: { model: "AppleTV14,1" } }).model, "AppleTV14,1");
+  const renamed = { mac: "02:00:00:70:93:89", name: "Study", ip6: [], apps: [], device_type: "printer",
+    mdns: { name: "Office", maker: "Hewlett-Packard", model: "LaserJet M110", services: ["ipps"] } };
+  renamed._c = classify(renamed);
+  check("manual type keeps the name and model, but not the logo",
+    [renamed._c.label, renamed._c.model, renamed._c.brand], ["Study", "LaserJet M110", null]);
+  check("automatic restores the printer mark", classify({ ...renamed, device_type: "" }).brand, "hp");
+  const { filterDevices } = page(["model.js"]).LOOKOUT_MODEL;
+  for (const query of ["study", "office", "hewlett", "M110"]) {
+    check("renamed device: search by " + query, filterDevices([renamed], query, "name").length, 1);
+  }
+  check("offline device without a name keeps a sortable label", classify({ mac: renamed.mac, offline: true }).label, "Device 70:93:89");
+  check("independent clues", classify(device).reason, "Likely match from manufacturer and custom name");
+  const assets = page(["icons.js"]), logos = assets.LOOKOUT_BRAND;
+  for (const [maker] of rules.makers) {
+    const { brand } = classify({ mdns: { maker } });
+    ok(`bundled mark for ${maker}`, logos[brand]);
+  }
+  for (const [key, logo] of Object.entries(logos)) {
+    ok(`offline logo: ${key}`, logo.p && logo.c || logo.img?.startsWith("data:image/png;base64,") || logo.g && assets.LOOKOUT_GOOGLE_G);
+  }
+  for (const [input, expected] of [
+    [{ host: "iPhone" }, "apple"], [{ host: "coffee-machine" }, null],
+    [{ host: "PS5-123", mdns: { maker: "Sony" } }, "playstation"],
+    [{ host: "Galaxy-Tab-S8" }, "samsung"], [{ host: "OnePlus-Nord" }, "oneplus"],
+    [{ mdns: { maker: "Apple, Inc." } }, "apple"], [{ mdns: { model: "Google Nest Mini" } }, "google"],
+    [{ mac: "24:0F:9B:00:00:01", name: "Samsung TV" }, "hikvision"],
+    [{ apps: [["Apple", 8]] }, null], [device, "wiz"], [{ ...device, device_type: "light" }, null]
+  ]) check(`brand: ${JSON.stringify(input)}`, classify(input).brand, expected);
+  const renderContext = { window: assets, ICON: icons };
+  const renderIcon = vm.runInNewContext(app.slice(app.indexOf("const svgI ="), app.indexOf("const appLogo =")) +
+    app.slice(app.indexOf("const devIcon ="), app.indexOf("/* ---------- state ----------")) + "\ndevIcon", renderContext);
+  const draw = (data, topology = false) => renderIcon({ _c: classify(data) }, 16, topology);
+  ok("PNG brand uses the right element for the view", draw(device).startsWith("<img ") && draw(device, true).startsWith("<image "));
+  ok("manual selection replaces a known brand", draw({ ...device, device_type: "plug" }).includes(icons.plug));
+  ok("unbundled maker falls back to type", draw({ host: "printer", mdns: { maker: "Unlisted" } }).includes(icons.printer));
+  ok("unknown maker and type use question mark", draw({ mac: "02:00:00:00:00:01" }).includes(icons.unknown));
+  ok("vector logo instead of laptop shape", draw({ host: "MacBookPro" }).includes(logos.apple.p));
+  let saved;
+  const store = { getItem: () => saved, setItem: (_, v) => { saved = v; }, removeItem: () => { saved = null; } };
+  const mac = "02:00:00:00:00:01", online = { mac, name: "Office", mdns: { services: ["printer"] } };
+  const gone = { mac, offline: true };
+  memory(store).apply([online], 0);
+  ok("remember type, not name or model", saved && !saved.includes("Office"));
+  memory(store).apply([gone], 1000);
+  check("offline after reload", [gone._c.ic, gone._c.confidence], ["printer", "Likely"]);
+  memory(store).apply([gone], 86400000);
+  check("offline does not extend expiry", gone._c.ic, "unknown");
+  memory(store).apply([online], 0);
+  memory(store).apply([{ mac, private: true }], 1);
+  check("privacy removes remembered type", saved, null);
+  memory(store).apply([{ mac, host: "tv" }], 2);
+  check("never remember guesses", saved, null);
+}
+
 // a page-like context: window is the global; fetch is whatever the test sets
 function page(files, extra = {}) {
   const ctx = { console, setTimeout, clearTimeout, URLSearchParams, Date, ...extra };
@@ -292,68 +375,6 @@ function wizard(routes, hash, saved, state = null, tag = null) {
   a._c.label = "=2+2";
   check("devices: the row leaves spreadsheet escaping to the CSV serializer", M.deviceCSVRow(a)[0], "=2+2");
 }
-{
-  const M = page(["model.js"]).LOOKOUT_MODEL;
-  const base = { mac: "02:00:00:70:93:89", ip6: [], apps: [] };
-  const identify = (model, services, maker, more = {}) => M.deviceIdentity({ ...base, ...more, mdns: { model, maker, services } });
-  for (const [model, services, maker, want] of [
-    ["Mac16,12", ["airplay", "companion"], null, ["Apple", "MacBook Air"]],
-    ["Mac16,10", ["airplay"], null, ["Apple", "Mac mini"]],
-    ["AppleTV14,1", ["airplay"], null, ["Apple", "Apple TV"]],
-    ["AudioAccessory5,1", ["raop"], null, ["Apple", "HomePod"]],
-    ["iPad13,18", ["companion"], null, ["Apple", "iPad"]],
-    ["55C6K", ["airplay"], "TCL", ["TCL", "TV"]],
-    ["BRAVIA 4K", ["cast"], null, ["Sony", "TV"]],
-    ["Google Nest Mini", ["cast"], null, ["Google", "Smart speaker"]],
-    ["Chromecast Audio", ["cast"], null, ["Google", "Smart speaker"]],
-    ["Brother HL-L2350DW", ["printer"], null, ["Brother", "Printer"]],
-    ["HP LaserJet Pro", ["ipps"], null, ["HP", "Printer"]],
-    ["Beam", ["airplay", "spotify"], "Sonos", ["Sonos", "Speaker"]],
-    ["Sonos Beam", ["raop"], "Sonos, Inc.", ["Sonos", "Speaker"]],
-    [null, ["airplay"], null, ["", "AirPlay device"]],
-    [null, ["cast"], null, ["", "Cast device"]],
-    ["Lamp", ["homekit"], "Unknown maker", ["Unknown maker", "HomeKit device"]]
-  ]) {
-    const c = identify(model, services, maker);
-    check("devices: " + (model || services) + " with private MAC", [c.maker, c.kind], want);
-  }
-  for (const [model, maker, services, kind, brand, product] of [
-    ["Google Nest Mini", "Google LLC", ["cast"], "Smart speaker", "google", "Google Nest Mini"],
-    ["HP OfficeJet 9010", "Hewlett-Packard", ["printer"], "Printer", "hp", "HP OfficeJet 9010"],
-    ["EPSON ET-2750", "Seiko Epson Corp.", ["ipps"], "Printer", "epson", "EPSON ET-2750"],
-    ["UE55TU8000", "Samsung Electronics Co., Ltd.", ["airplay"], "TV", "samsung", "Samsung UE55TU8000"],
-    ["OLED55C1PUB", "LG Electronics", ["airplay"], "TV", null, "LG OLED55C1PUB"],
-    ["50A6G", "Hisense", ["airplay"], "TV", null, "Hisense 50A6G"],
-    ["RX-V6A", "Yamaha Corporation", ["airplay"], "Audio receiver", null, "Yamaha RX-V6A"],
-    [null, null, ["companion", "printer"], "Apple device", "apple", "Apple"]
-  ]) {
-    const c = identify(model, services, maker);
-    check("devices: " + maker + " uses one display maker", [c.kind, c.brand, c.product], [kind, brand, product]);
-  }
-  const laptop = identify("MacBook10,1", ["airplay"], null, { host: "MacBook" });
-  check("devices: plain MacBook model IDs identify laptops", [laptop.kind, laptop.ic], ["MacBook", "laptop"]);
-  const offline = M.deviceIdentity({ mac: base.mac, offline: true });
-  check("devices: an offline device without an address or name still has a sortable identity",
-    [offline.label, offline.kind, offline.ic, offline.brand, offline.product, offline.model, offline.source, offline.guess],
-    ["Device 70:93:89", "Unknown device", "unknown", null, "", "", "unknown", false]);
-  check("devices: no raw family code as the only name", identify("AppleTV6,2", ["airplay"]).label, "Apple TV 70:93:89");
-  const renamed = { ...base, mac: "60:32:B1:70:93:89", name: "My iPhone", host: "desktop-test",
-    mdns: { name: "Office", maker: "Brother", model: "Brother HL-L2350DW", services: ["printer"] } };
-  renamed._c = M.deviceIdentity(renamed);
-  check("devices: renaming keeps model, not hostname or adapter brand",
-    [renamed._c.label, renamed._c.kind, renamed._c.product, renamed._c.brand], ["My iPhone", "Printer", "Brother HL-L2350DW", null]);
-  for (const query of ["brother", "l2350", "office"]) check("devices: find a renamed device by " + query, M.filterDevices([renamed], query, "name").length, 1);
-  check("devices: a known adapter vendor does not imply a router", M.deviceIdentity({ mac: renamed.mac }).kind, "TP-Link device");
-  check("devices: no brand from unrelated hostname substrings", M.deviceIdentity({ ...base, host: "machine-1" }).kind, "Unknown device");
-  check("devices: no product from a custom label", M.deviceIdentity({ ...base, name: "Apple TV" }).kind, "Unknown device");
-  check("devices: a model is useful without a friendly name", identify("HL-L2350DW", ["printer"], "Brother").label, "Brother HL-L2350DW");
-  check("devices: unrecognized maker never selects an icon by object property", identify("Pro", ["cast"], "constructor").brand, null);
-  check("devices: specific host beats generic AirPlay service", identify(null, ["airplay"], null, { host: "MacBookPro" }).kind, "Mac");
-  check("devices: traffic-only evidence remains a guess", M.deviceIdentity({ ...base, apps: [["iCloud", 1]] }).guess, true);
-  check("devices: wifi sensor hostname adds a type, not a serial number", M.deviceIdentity({ ...base, host: "zhimi-airpurifier-m1_miio1234" }).kind, "Air purifier");
-  check("devices: a hostname does not invent an exact model", M.deviceIdentity({ ...base, host: "roborock-vacuum-s5-abc" }).model, "");
-}
-
 function callPage(routes) {
   const R = router(routes), P = page(["call.js"], { fetch: R.fetch });
   Object.assign(P.LOOKOUT_CALL.config, { QUEUED_EVERY: 0, RETRY_EVERY: 0, REMOTE_EVERY: 0, SETUP_EVERY: 0 });
@@ -940,8 +961,6 @@ for (const f of readdirSync(new URL("../router/www/", import.meta.url)).filter(f
       check("ui: Channels counts and warns about the devices on this router's own radio only, and keeps your access points apart from the neighbours",
         [/const devCount = b => \{[^\n]*d\.link === 'wifi' && !d\.node && d\.band === b/.test(chs), /d\.me && d\.link === 'wifi' && !d\.node && d\.band === b/.test(chs),
          /hit = N\.filter/.test(chs) && /N = nbs\(R\)/.test(chs), /Your access points \(\$\{Y\.length\}\)/.test(chs), /uses'\} \$\{c\.cs\.length > 1 \? 'these channels' : 'this channel'\} too/.test(chs)], [true, true, true, true, true]);
-      check("ui: a device with no name is called by its maker when known",
-        page(["model.js"]).LOOKOUT_MODEL.deviceIdentity({ mac: "60:32:b1:70:93:89" }).label, "TP-Link 70:93:89");
       check("ui: the device page names its access point twice at most (the line under the name, the path), a wired one behind it as on it, cable port lan2",
         [/<span>Access point<b>/.test(app), /wired && d\.node \? hop\(svgI\('ap'\), esc\(apName\(d\)\), d\.port \? `Cable, port \$\{esc\(d\.port\)\}`/.test(app), /`Wired\$\{d\.node \? `, on \$\{apName\(d\)\}` : ''\}/.test(app)], [false, true, true]);
       check("ui: the Wi-Fi page measures from the access point a device is on and saves which one", [/W\.meas\.node = s\.node \|\| null/.test(wf), /\.\.\.\(m\.node \? \{ node: m\.node \} : \{\}\)/.test(wf), /measured by \$\{esc\(apNm\(sta\.node\)\)\}/.test(wf)], [true, true, true]);

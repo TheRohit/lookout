@@ -140,11 +140,6 @@ module sees the current one; tables that are only changed are captured once.
 | `router.lua` | `step(st, ctot, cidle, mt, ma, up_s)` -> cpu_pct, uptime | sys_step |
 | `perf.lua` | `init(L)`, `tick(t)` (reached as `L.perf_tick`: `step()` is at Lua 5.1's 60-upvalue limit), `doc(t)`; pure `parse_stat parse_statm parse_cpu parse_mem script group split push` | new (the Performance page, `op=perf`; docs/schema.md, Performance). Off in replay and one-shot runs, so the golden runs are unchanged |
 
-Device identity: `analytics/mdns.lua` reads service announcements into the existing `mdns` shape.
-`model.js` derives the display identity in `deviceIdentity` for online and offline devices. Match
-specific models before generic services. A service is not proof of a brand. Keep display names
-independent of classification and never use inferred identity to key traffic or controls.
-
 App attribution: `apps.appof` chooses the longest domain suffix. `dnsstate` keeps the queried alias
 over shared infrastructure, but prefers a dedicated media hop for the same or an unknown app.
 Keep `apps.is_media`, the older-flow fallback in `model.js`, and the mock in sync. The optional
@@ -186,6 +181,47 @@ file is at most 10 min older than the reboot.
   branch in `api.lua` and the v1 half of `golden_test.lua` afterwards.
 - `caps.<feature>.ok/why` decide what the UI shows; `devices[].link.type` can be `unknown`.
 - Lazy-loaded view scripts: `router/www/index.html` keeps core scripts eager and declares view-only scripts (`aps.js`, `vpn.js`, `world.js`, `map.js`, `wifi.js`, `channels.js`, `perf.js`, `sync.js`, `remote.js`) inside `<template id="lkLazy">` with space-separated `data-for` view names (so `packaging/stage.sh` still version-stamps every `src="..."`). `needScripts(view)` in `router/www/app.js` loads a view's scripts in order on first navigation, re-renders once loaded, and toasts once while allowing retry on error. `poll()` skips model rebuild and DOM repaint when `stateSig(raw)` (`ts`, `router.uptime_s`, device/event counts, `you.mac`) has not changed since the last completed render.
+
+### Device recognition
+
+`router/www/identity.js` classifies the view model in the browser. `device-rules.js` holds
+the versioned local data, shipped by the `router/www` tree and stamped separately by
+`packaging/stage.sh`. No new discovery requests. `analytics/mdns.lua` reads `ci` only from
+accessory TXT records. `normalize.lua` exposes it as optional `mdns.category`. Parse TXT
+fields by service, pair maker and model only within a single instance, and drop cached
+answers when an IP moves to another MAC. Treat IPPS like IPP without adding a query.
+
+Manual type wins. Automatic evidence ranks explicit model and accessory category first,
+then model words, type-specific services, specialist maker hints, hostname and advertised
+name, custom name, and generic words. Independent sources break ties within a rank.
+An unresolved tie stays unknown. A tab remembers only identified types, up to 256 entries
+for 24 hours. Offline rows cannot extend the time. Privacy mode and sign-out clear entries.
+
+Brand and type are independent. `device-rules.js` maps product families and brand names
+to bundled `LOOKOUT_BRAND` keys in `icons.js`. An automatic device uses the brand mark
+when available; otherwise `devIcon` uses the type or question mark. Manual type selection
+suppresses the mark without changing maker or model. Topology uses the same renderer
+with `inSvg` for embedded PNGs. Do not add runtime image requests.
+
+To contribute a rule:
+
+1. Add an anonymized `[input, expectedType, optionalConfidence]` case in
+   `tests/fixtures/device-types.json`. Include a near miss for ambiguous words. Use a
+   synthetic suffix, never someone's full MAC, hostname or traffic history.
+2. Edit `router/www/device-rules.js`. Use six lowercase hex digits per IEEE MA-L prefix.
+   Set the type hint to `null` for makers of several kinds of devices. Names match lowercase
+   words separated by spaces; model patterns see the original model string. Put ambiguous
+   codes in `makerModels`, which requires a matching advertised manufacturer, not an OUI.
+3. Bump `version` when recognition changes so tabs discard stale matches. For a new type,
+   add its label in `identity.js`, SVG in `app.js`, and choices in `actions.lua`,
+   `dev/mock_spool.py` and `docs/schema/state.v2.schema.json`.
+4. Run `node dev/test-ui.mjs`, `python3 dev/check-schema.py` and `dev/test.sh spool parsers golden packaging`.
+   Submit the rule, fixtures and source of the mapping together in a pull request.
+
+For an expanded maker list, set `LOOKOUT_OUI_FILE=/absolute/path/to/oui.txt` when
+running `packaging/stage.sh`. `packaging/makers.py` reads a local IEEE MA-L text registry
+and appends labels to the staged rules before hashing. The source tree stays unchanged.
+No download at build or runtime. Curated prefixes take priority over the optional list.
 
 ### Phase 5: generic probes
 
@@ -2532,7 +2568,7 @@ refuses a handler for a name its feature is not listed for):
 | Action | Arguments (kinds) | Handler |
 |---|---|---|
 | `block`, `unblock`, `kick` | `mac` | chosen `fw` probe `:block/:unblock`, `wifi` probe `:kick`; `blocked.json` |
-| `rename` | `mac`, `name?` (no control chars, `<>"`, 40) | `names.json` |
+| `rename` | `mac`, `name?` (no control chars, `<>"`, 40), `device_type?` (`auto` clears it, omitted keeps it) | `names.json`: MAC for the name, `type:<mac>` for the optional icon, saved in one write |
 | `capture` | `mac`, `ip` (dotted quad, inside `lan4`; checked as root) | tcpdump 30 s into `<run>/cap-<mac>.pcap` |
 | `adblock`, `adblock_update`, `adblock_allow` | `on` bool; -; `domain` (`[a-z0-9.-_]`), `allow?` | chosen `adblock` probe (AdGuard Home: refused) |
 | `wifi_save`, `wifi_del` | `room`, `band?` 2.4/5/6, `sig? link? rt?` numbers, `dev?` mac, `only?` | `wifi.json` |

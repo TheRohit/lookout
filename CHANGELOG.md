@@ -5,7 +5,7 @@ All notable changes to lookout. Versions follow `packaging/VERSION`; the package
 
 ## Unreleased
 
-- **Devices:** Find devices by maker or model from local service announcements, even with a private Wi-Fi address. Custom names take priority.
+- **Devices:** Recognize more models and printers from local service announcements. Search by the advertised name even after renaming a device. Your chosen name and type still take priority.
 - **App recognition:** Recognize over 430 apps, including more streaming, gaming, work, shopping and delivery services. Prefer the most specific hostname and recognize media servers behind DNS aliases.
 
 ## 1.0.5

@@ -10,7 +10,7 @@
 --   init(L)
 --   state                  { byip = { ip -> entry }, last = ts of the last query, sock }
 --   tick(t)                read answers, ask again every 15 min (touch data/mdns.off to stop)
---   info(ip[, mac])        { n, m, mf, s } for state.devices[].md, or nil; a known mac that is
+--   info(ip[, mac])        { n, m, mf, s, category? } for state.devices[].md, or nil; a known mac that is
 --                          not the entry's drops it (an address handed to another device)
 --   parse(packet, ip)      one answer; dnsname(packet, i) -> name, next index
 local sys = require "lookout.sys"
@@ -136,7 +136,9 @@ local function mdns_parse(d, ip)
           local key, val = entry:match("^([^=]+)=(.*)$")
           key = key and key:lower()
           local spec = keys[key]
-          if spec then
+          if k == "homekit" and key == "ci" and #nm > #MDNS_SVC.homekit + 1 and val:match("^[1-9]%d?$") then
+            put(e, "category", 1, tonumber(val), k, nm:lower())
+          elseif spec then
             if key == "product" then val = val:gsub("^%((.*)%)$", "%1") end
             val = clean(val, spec[1] == "mf" and 32 or 48)
             if val then put(e, spec[1], spec[2], val, k, nm:lower()) end
@@ -195,7 +197,10 @@ local function mdns_info(ip, mac)
     maker = e.makers[model.scope or "other"]
     if maker and maker.owner ~= model.owner then maker = nil end
   end
-  return { n = n, m = model and model.value, mf = maker and maker.value, s = s }
+  local category = e.c.category
+  if category and model and model.scope == "homekit" and model.owner ~= category.owner then category = nil end
+  return { n = n, m = model and model.value, mf = maker and maker.value, s = s,
+           category = category and category.value }
 end
 M.SVC, M.state, M.dnsname, M.parse, M.tick, M.info = MDNS_SVC, mdns, dnsname, mdns_parse, mdns_tick, mdns_info
 
