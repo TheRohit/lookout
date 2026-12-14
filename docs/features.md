@@ -25,8 +25,6 @@ A globe with arcs from home to every country your traffic reaches, how much stay
 ### Wi-Fi coverage by room
 Walk around with your phone and measure each room. lookout keeps the median of 10 readings per band, compares rooms against the "good" line and says what to do, like using the 2.4 GHz network in a room where 5 GHz is weak.
 
-![Coverage by room](screens/coverage.png)
-
 ### Topology
 Internet → router → radios and switch ports → devices, with moving dots for live traffic. Click a device to open it.
 

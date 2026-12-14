@@ -39,33 +39,35 @@ Screenshots are captured with privacy redact mode enabled (`Eye` toggle in the t
 
 <table>
   <tr>
-    <td width="33%"><a href="docs/screens/dashboard.png"><img src="docs/screens/dashboard.png" alt="Lookout Mxv Dashboard Overview"></a></td>
-    <td width="33%"><a href="docs/screens/devices.png"><img src="docs/screens/devices.png" alt="Single-Device Hero, Connection Topology, and 2x2 Graphs"></a></td>
-    <td width="33%"><a href="docs/screens/performance.png"><img src="docs/screens/performance.png" alt="Performance Processor, Temperature, and Memory Deep-Dive"></a></td>
+    <td width="50%"><a href="docs/screens/dashboard.png"><img src="docs/screens/dashboard.png" alt="Lookout Mxv Dashboard Overview"></a></td>
+    <td width="50%"><a href="docs/screens/devices.png"><img src="docs/screens/devices.png" alt="Single-Device Hero, Connection Topology, and 2x2 Graphs"></a></td>
   </tr>
   <tr>
     <td align="center"><sub>Dashboard Overview &amp; GlassOS Dock</sub></td>
     <td align="center"><sub>Device Hero, Sleek Topology &amp; 2×2 Graphs</sub></td>
+  </tr>
+  <tr>
+    <td width="50%"><a href="docs/screens/performance.png"><img src="docs/screens/performance.png" alt="Performance Processor, Temperature, and Memory Deep-Dive"></a></td>
+    <td width="50%"><a href="docs/screens/topology.png"><img src="docs/screens/topology.png" alt="Network Topology with Live Traffic Dots"></a></td>
+  </tr>
+  <tr>
     <td align="center"><sub>Performance, Thermal &amp; Service Breakdown</sub></td>
-  </tr>
-  <tr>
-    <td width="33%"><a href="docs/screens/topology.png"><img src="docs/screens/topology.png" alt="Network Topology with Live Traffic Dots"></a></td>
-    <td width="33%"><a href="docs/screens/live.png"><img src="docs/screens/live.png" alt="Live Connections with Website and App Icons"></a></td>
-    <td width="33%"><a href="docs/screens/insights.png"><img src="docs/screens/insights.png" alt="30-Day Insights and Usage Breakdown"></a></td>
-  </tr>
-  <tr>
     <td align="center"><sub>Traffic-Gated Network Topology</sub></td>
+  </tr>
+  <tr>
+    <td width="50%"><a href="docs/screens/live.png"><img src="docs/screens/live.png" alt="Live Connections with Website and App Icons"></a></td>
+    <td width="50%"><a href="docs/screens/insights.png"><img src="docs/screens/insights.png" alt="30-Day Insights and Usage Breakdown"></a></td>
+  </tr>
+  <tr>
     <td align="center"><sub>Live Connections with Domain Icons</sub></td>
     <td align="center"><sub>30-Day Insights &amp; Latency Quality</sub></td>
   </tr>
   <tr>
-    <td width="33%"><a href="docs/screens/map.png"><img src="docs/screens/map.png" alt="Global Traffic Map with Home Country Selector"></a></td>
-    <td width="33%"><a href="docs/screens/coverage.png"><img src="docs/screens/coverage.png" alt="Wi-Fi Signal Strength Coverage"></a></td>
-    <td width="33%"><a href="docs/screens/vpn.png"><img src="docs/screens/vpn.png" alt="Virtual Private Network Tunnels and Live Statistics"></a></td>
+    <td width="50%"><a href="docs/screens/map.png"><img src="docs/screens/map.png" alt="Global Traffic Map with Home Country Selector"></a></td>
+    <td width="50%"><a href="docs/screens/vpn.png"><img src="docs/screens/vpn.png" alt="Virtual Private Network Tunnels and Live Statistics"></a></td>
   </tr>
   <tr>
     <td align="center"><sub>Globe Map &amp; Home Country Selector</sub></td>
-    <td align="center"><sub>Wi-Fi Coverage &amp; Radio Health</sub></td>
     <td align="center"><sub>Virtual Private Network &amp; Live Stats</sub></td>
   </tr>
 </table>
