@@ -40,7 +40,8 @@ local M = {}
 M.WAIT_S = 15
 
 local A, SY, SU, R, WE, VP = "lookout.actions", "lookout.sync.admin", "lookout.setupd", "lookout.remote.handlers", "lookout.wifienv", "lookout.vpn.handlers"
-M.FEATURES = { A, SY, SU, R, WE, VP }
+local NET = "lookout.wifi_change"
+M.FEATURES = { A, SY, SU, R, WE, VP, NET }
 M.LIST = {
   -- the dashboard (actions.lua): block, unblock, kick, capture, ad block, rename, Wi-Fi rooms, switches
   block = A, unblock = A, kick = A, rename = A, capture = A, adblock = A, adblock_update = A, adblock_allow = A, geo_update = A, update_check = A, update_install = A, adguard_install = A, adguard_drop_list = A, adguard_remove = A, adguard_login = A, dns_provider = A,
@@ -54,7 +55,7 @@ M.LIST = {
   -- remote access (remote/handlers.lua)
   remote_apply = R, remote_job = R, remote_authkey = R, remote_logs = R,
   -- the Channels page (wifienv.lua): switch a radio's channel and width, or restore its set width
-  chan_set = WE,
+  chan_set = WE, network_change = NET,
   -- the VPN page and the device page (vpn/handlers.lua): send a device through a connection, a
   -- connection's name and choices; add, change, remove a connection (jobs, vpn/setup.lua), a new key; use a tunnel
   -- already on the router or a Tailscale exit node

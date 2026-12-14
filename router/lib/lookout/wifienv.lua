@@ -266,7 +266,7 @@ function M.KINDS.band(v)
   return nil, "band"
 end
 M.COMMANDS = {
-  chan_set = { args = { band = "band", ch = "num?", width = "num?", restore = "bool?" } },
+  chan_set = { queue = true, args = { band = "band", ch = "num?", width = "num?", restore = "bool?" } },
 }
 function M.handlers(ctx)
   local H = {}
@@ -275,6 +275,7 @@ function M.handlers(ctx)
     local S = M.source(ctx.cfg)
     if not M.can_change(ctx.cfg, S) then return nil, "unsupported" end
     local RUN = run_dir(ctx)
+    if sys.stat(RUN .. "/wifi-trial.json") then return nil, "busy" end
     local doc = sys.loadjson(RUN .. "/channels.json", nil)
     if type(doc) ~= "table" or not doc.t or now - doc.t > M.STALE_S then return nil, "stale" end
     local p, why = M.plan(doc, a, now, sys.loadjson(RUN .. "/chan.last", nil))
@@ -293,7 +294,7 @@ function M.build(ctx, data_dir, S)
   S = S or M.source(ctx.cfg)
   local doc = { v = 1, t = ctx.now, radios = {} }
   if not S then doc.unsupported = true; return doc end
-  doc.can_change = M.can_change(ctx.cfg, S) or nil
+  doc.can_change = M.can_change(ctx.cfg, S) and not sys.stat(run_dir(ctx) .. "/wifi-trial.json") or nil
   local last = sys.loadjson(run_dir(ctx) .. "/chan.last", nil)
   if type(last) == "table" and tonumber(last.at) and ctx.now - last.at < M.CHANGE_S then
     doc.change = { at = last.at, radio = last.radio, band = last.band, ch = last.ch, width = last.width,

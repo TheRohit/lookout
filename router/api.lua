@@ -365,6 +365,28 @@ local function reader(fn)
   end
 end
 
+-- The collector, not the unprivileged web process, can read the wireless settings.
+-- A nonempty marker distinguishes an actual visit from the empty file made at startup.
+local function networks()
+  sys.touch(RUN .. "/viewer")
+  local f = sys.open(RUN .. "/networks.want", "w")
+  if not f then return res("503 Service Unavailable", { error = "networks" }) end
+  f:write("1"); f:close()
+  local age = sys.age(RUN .. "/networks.json")
+  local doc = age and age >= 0 and age <= 30 and readf(RUN .. "/networks.json")
+  if not doc then return res("200 OK", { v = 1, pending = true }) end
+  if age > 0 and doc:find('"pending_change"', 1, true) then
+    local ok, view = pcall(jsonc.parse, doc)
+    local trial = ok and type(view) == "table" and view.pending_change
+    if type(trial) == "table" then
+      trial.remaining_s = math.max(0, (tonumber(trial.remaining_s) or 0) - age)
+      if age > 3 or trial.remaining_s == 0 then trial.ready = false end
+      return res("200 OK", view)
+    end
+  end
+  return res("200 OK", doc)
+end
+
 -- the Channels page (lib/lookout/wifienv.lua): <run>/channels.json, which the collector rebuilds
 -- about once a minute while this keeps <run>/channels.want fresh. The first ask waits up to 3 s.
 local function channels(req)
@@ -486,6 +508,7 @@ local OPS = {
   feed = { method = "GET", why = "GET", auth = "bearer", run = feed },
   state = { run = state }, day = { run = day }, doctor = { run = doctor }, ins = { run = ins },
   wifi = { run = wifi }, channels = { run = channels }, perf = { run = perf }, pcap = { run = pcap }, remote = { run = remote_status }, result = { run = result },
+  networks = { method = "GET", why = "GET", run = networks },
   update = { method = "GET", why = "GET", run = update },
   sync = { run = sync_view }, history = { run = history }, history_hello = { run = history },
   sync_preview = { method = "POST", run = reader(function(c, s) return ADM().preview(c, s) end) },
@@ -512,6 +535,10 @@ local OPS = {
   dns_provider = { method = "POST", action = "dns_provider" },
   wifi_save = { method = "POST", action = "wifi_save" }, wifi_del = { method = "POST", action = "wifi_del" },
   chan_set = { method = "POST", action = "chan_set" },
+  network_change = { method = "POST", action = "network_change", args = function(req)
+    -- Never accept a claimed administration device from the request body.
+    return { change = req.body, caller = validmac(mac_of(you(req), false)) }
+  end },
   -- Settings › Other lookouts: confirm a box (it then shows in the header menu) or forget it
   peer_confirm = { method = "POST", action = "peer_confirm" },
   -- Settings › Access points: name a device as an access point, rename one, take one off the list

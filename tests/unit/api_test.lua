@@ -18,8 +18,9 @@ local function api(env, state, files, body, old)
   local viewer = T.readf(run .. "/viewer") ~= nil
   local want = T.readf(run .. "/channels.want") ~= nil
   local pwant = T.readf(run .. "/perf.want") ~= nil
+  local nwant = T.readf(run .. "/networks.want") == "1"
   os.execute("rm -rf " .. tmp)
-  return out, viewer, want, pwant
+  return out, viewer, want, pwant, nwant
 end
 
 T.test("api: lookout_key cookie opens the state", function()
@@ -64,6 +65,18 @@ T.test("api: op=state&v=1 serves the v1 document built from v2, byte-identical t
   -- a v1 file from an older collector passes through unchanged
   out = api({ QUERY_STRING = "op=state&v=1", HTTP_COOKIE = "lookout_key=k3y" }, '{"v":1,"devices":[]}')
   T.match(out, '{"v":1,"devices":%[%]}$')
+end)
+
+T.test("api: networks serves only fresh snapshots to signed-in readers", function()
+  local req = { QUERY_STRING = "op=networks", HTTP_COOKIE = "lookout_key=k3y" }
+  local files = { ["networks.json"] = '{"v":1,"networks":[{"ssid":"Guest"}]}' }
+  local out, viewer, _, _, want = api(req, nil, files)
+  T.ok(viewer and want)
+  T.match(out, '"ssid":"Guest"')
+  T.match(api(req, nil, files, nil, { "networks.json" }), '"pending":true')
+  local denied, _, _, _, marked = api({ QUERY_STRING = "op=networks" }, nil, files)
+  T.match(denied, "^Status: 401")
+  T.ok(not marked)
 end)
 
 T.test("api: op=channels serves channels.json and asks the collector to keep it fresh", function()
@@ -293,9 +306,22 @@ T.test("api: distinguish missing history, unreadable history and failed room wri
   T.eq(ex2, false); T.eq(w2, "unreadable")
   local ex3 = sys.exists_checked(S.data .. "/names.json")
   T.eq(ex3, true)
-  -- writef_private also returns false when tmp path cannot be written
-  os.execute("mkdir -p " .. S.data .. "/secret.tmp")
-  T.eq(sys.writef_private(S.data .. "/secret", "x"), false)
+  -- A private write owns only the temporary file it created.
+  local private = S.data .. "/secret"
+  local tmp = private .. "." .. sys.getpid() .. ".tmp"
+  os.execute("mkdir -p " .. tmp)
+  T.eq(sys.writef_private(private, "x"), false)
+  T.eq(sys.lstat(tmp).type, "dir")
+  os.execute("rmdir " .. tmp)
+  local other = private .. "." .. (sys.getpid() + 1) .. ".tmp"
+  T.writef(other, "in flight")
+  T.ok(sys.writef_private(private, "complete"))
+  T.eq(sys.readf(other), "in flight")
+  T.eq(sys.lstat(private).modestr, "rw-------")
+  T.writef(tmp, "occupied")
+  T.eq(sys.writef_private(private, "replacement"), false)
+  T.eq(sys.readf(tmp), "occupied")
+  T.eq(sys.readf(private), "complete")
   -- setup_api.firstdata reports unreadable hist.json distinctly from waiting for first save
   local SA = require "lookout.setup_api"
   local fd1 = SA.firstdata({ run_dir = S.run, data_dir = S.data }, {}, nil, nil)

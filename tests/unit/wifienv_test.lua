@@ -370,6 +370,10 @@ T.test("wifienv: chan_set checks, applies once and reports the change", function
   local H = W.handlers({ cfg = cfg })
   T.same({ H.chan_set({ band = "5", ch = 149, width = 80 }) }, { nil, "stale" })   -- no document yet
   sys.writef(tmp .. "/channels.json", sys.json.stringify(doc5(now, now - 7200)))
+  sys.writef(tmp .. "/wifi-trial.json", "{}")
+  T.same({ H.chan_set({ band = "5", ch = 149, width = 80 }) }, { nil, "busy" })
+  T.eq(#applied, 0)
+  sys.remove(tmp .. "/wifi-trial.json")
   local r = H.chan_set({ band = "5", ch = 149, width = 80 })
   T.same(r, { ok = true, ch = 149, width = 80, eta_s = 30 })
   T.eq(#applied, 1); T.eq(applied[1].radio, "wlan0")

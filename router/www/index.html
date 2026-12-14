@@ -8,7 +8,7 @@
 <meta name="lookout-version" content="">
 <link rel="icon" href="data:image/svg+xml,%3Csvg%20xmlns=%27http://www.w3.org/2000/svg%27%20viewBox=%270%200%2032%2032%27%3E%3Crect%20width=%2732%27%20height=%2732%27%20rx=%276%27%20fill=%27%23000%27/%3E%3Ctext%20x=%2716%27%20y=%2721%27%20text-anchor=%27middle%27%20font-family=%27ui-monospace,SFMono-Regular,Menlo,Consolas,monospace%27%20font-weight=%27700%27%20font-size=%2715%27%20fill=%27%23fff%27%3E%5Bl%5D%3C/text%3E%3C/svg%3E">
 <title>lookout</title>
-<script>/* a page address with more after it (/devices/, /settings/x) would load the scripts and styles from the wrong folder: open the page itself. Page names: SLUG in app.js */{const m=location.pathname.match(/^(.*?\/)(home|insights|map|wifi|channels|performance|topology|radios|access-points|devices|vpn|live|logs|settings|sync|remote)\/.*$/);if(m)location.replace(m[1]+m[2]+location.search+location.hash)}</script>
+<script>/* a page address with more after it (/devices/, /settings/x) would load the scripts and styles from the wrong folder: open the page itself. Page names: SLUG in app.js */{const m=location.pathname.match(/^(.*?\/)(home|insights|map|wifi|networks|channels|performance|topology|radios|access-points|devices|vpn|live|logs|settings|sync|remote)\/.*$/);if(m)location.replace(m[1]+m[2]+location.search+location.hash)}</script>
 <script>/* rename-shim (one release): move the old nd_* settings to lookout_* */try{for(let i=localStorage.length-1;i>=0;i--){const k=localStorage.key(i);if(k&&k.indexOf('nd_')===0){const n='lookout_'+k.slice(3);if(localStorage.getItem(n)===null)localStorage.setItem(n,localStorage.getItem(k));localStorage.removeItem(k)}}}catch(e){}</script>
 <script>try{const u=JSON.parse(localStorage.getItem('lookout_ui')||'{}');document.documentElement.dataset.theme=u.theme||(matchMedia('(prefers-color-scheme:dark)').matches?'dark':'light')}catch(e){}</script>
 <script>if(!/^#luci=[0-9a-f]{32}$/.test(location.hash))try{window.__lkState=fetch('api/x?op=state&fast=1',{cache:'no-store',credentials:'same-origin',redirect:'manual'})}catch(e){}</script>
@@ -639,8 +639,15 @@ dialog::backdrop{background:var(--shade)}
         <div class="fbar"><button class="icbtn bk" data-go="radios" aria-label="Back to Radios" data-tip="Back to Radios"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="m14.5 6-6 6 6 6"/></svg></button><div class="chips" id="wChips"></div></div>
         <div id="wifiBody" style="display:contents"></div>
       </div></section>
+      <section class="view nv" id="v-networks" aria-label="Wi-Fi networks"><div class="col">
+        <div class="fbar"><button class="icbtn bk" data-go="radios" aria-label="Back to Radios" data-tip="Back to Radios"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="m14.5 6-6 6 6 6"/></svg></button>
+          <h2>Wi-Fi networks</h2>
+          <button id="netChannels" class="btn" data-go="channels">Find a better channel</button>
+        </div>
+        <div class="card2" id="netList"><p class="note" role="status">Reading Wi-Fi networks…</p></div>
+      </div></section>
       <section class="view nv" id="v-channels" aria-label="Wi-Fi channels"><div class="col fw">
-        <div class="fbar"><button class="icbtn bk" data-go="radios" aria-label="Back to Radios" data-tip="Back to Radios"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="m14.5 6-6 6 6 6"/></svg></button><div class="chips" id="chChips" role="group" aria-label="Band"></div></div>
+        <div class="fbar"><button id="chBack" class="icbtn bk" data-go="radios" aria-label="Back to Radios" data-tip="Back to Radios"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="m14.5 6-6 6 6 6"/></svg></button><div class="chips" id="chChips" role="group" aria-label="Band"></div></div>
         <div class="card2" id="chSpec"></div>
         <div class="card2" id="chMine"></div>
         <div class="card2" id="chNets"></div>
@@ -686,7 +693,7 @@ dialog::backdrop{background:var(--shade)}
         <div class="card2 a-aps" id="rAps" hidden></div>
         <div class="card2 a-roam" id="rRoam" hidden></div>
         <div class="card2 a-dev">
-          <div class="th"><h2>Devices on Wi-Fi</h2><div class="chips" id="rChips" role="group" aria-label="Band"></div></div>
+          <div class="th"><h2>Devices on Wi-Fi</h2><div class="chips" id="rChips" role="group" aria-label="Band"></div><div class="r"><button class="btn2 ghost" data-go="networks">Wi-Fi networks</button></div></div>
           <div class="dtab" id="rDevs"></div>
         </div>
       </div></section>
@@ -896,6 +903,7 @@ dialog::backdrop{background:var(--shade)}
   <script data-for="map" src="world.js"></script>
   <script data-for="map" src="map.js"></script>
   <script data-for="wifi radios" src="wifi.js"></script>
+  <script data-for="networks" src="networks.js"></script>
   <script data-for="channels" src="channels.js"></script>
   <script data-for="perf" src="perf.js"></script>
   <script data-for="sync" src="sync.js"></script>

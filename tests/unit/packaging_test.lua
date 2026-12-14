@@ -351,5 +351,6 @@ T.test("packaging: every run-dir file the web user's API touches is made for it 
   for list in init:gmatch("for f in ([%w%._ ]+); do") do for f in list:gmatch("%S+") do made[f] = true end end
   local missing = {}
   for f in api:gmatch('sys%.touch%(RUN %.%. "/([%w%._]+)"%)') do if not made[f] then missing[#missing + 1] = f end end
+  for f in api:gmatch('sys%.open%(RUN %.%. "/([%w%._]+)", "w"%)') do if not made[f] then missing[#missing + 1] = f end end
   T.same(missing, {})
 end)

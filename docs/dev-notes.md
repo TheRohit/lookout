@@ -172,7 +172,7 @@ file is at most 10 min older than the reboot.
 - Until the UI moves, it must ask for `op=state&v=1`; remove `lib/lookout/v1.lua`, the `v=1`
   branch in `api.lua` and the v1 half of `golden_test.lua` afterwards.
 - `caps.<feature>.ok/why` decide what the UI shows; `devices[].link.type` can be `unknown`.
-- Lazy-loaded view scripts: `router/www/index.html` keeps core scripts eager and declares view-only scripts (`aps.js`, `vpn.js`, `world.js`, `map.js`, `wifi.js`, `channels.js`, `perf.js`, `sync.js`, `remote.js`) inside `<template id="lkLazy">` with space-separated `data-for` view names (so `packaging/stage.sh` still version-stamps every `src="..."`). `needScripts(view)` in `router/www/app.js` loads a view's scripts in order on first navigation, re-renders once loaded, and toasts once while allowing retry on error. `poll()` skips model rebuild and DOM repaint when `stateSig(raw)` (`ts`, `router.uptime_s`, device/event counts, `you.mac`) has not changed since the last completed render.
+- Lazy-loaded view scripts: `router/www/index.html` keeps core scripts eager and declares view-only scripts (`aps.js`, `vpn.js`, `world.js`, `map.js`, `wifi.js`, `networks.js`, `channels.js`, `perf.js`, `sync.js`, `remote.js`) inside `<template id="lkLazy">` with space-separated `data-for` view names (so `packaging/stage.sh` still version-stamps every `src="..."`). `needScripts(view)` in `router/www/app.js` loads a view's scripts in order on first navigation, re-renders once loaded, and toasts once while allowing retry on error. `poll()` skips model rebuild and DOM repaint when `stateSig(raw)` (`ts`, `router.uptime_s`, device/event counts, `you.mac`) has not changed since the last completed render.
 
 ### Phase 5: generic probes
 
@@ -2493,6 +2493,42 @@ Not verified on real hardware (check on the Jio JIDU6101):
 - apk/opkg download and installed sizes as parsed, and real memory use of both daemons.
 - The Access check through uclient-fetch on a router without curl.
 
+### Local Wi-Fi networks
+
+The Radios page links to `/networks`. Authenticated `GET op=networks` marks
+`networks.want` in the run directory and returns the collector's `networks.json`
+or `{v:1,pending:true}` when absent or older than 30 seconds. The package creates the
+marker empty; only a page request writes the marker byte. The collector refreshes at
+most once per 15 seconds while requested. Nothing is added to the state or history.
+`wifi_net.lua` projects AP settings and live interface status onto public fields;
+never log raw wireless replies or forward credentials. Vendor profiles with radio
+changes disabled use the existing local radio list instead. The UI matches devices
+by local interface, never by shared SSID. During a trial the collector skips the
+15-second throttle and request marker check.
+
+`POST op=network_change` sends the change and a server-derived caller MAC through
+the command spool. `wifi_change.lua` rechecks the plan and stages one wireless change
+in a dedicated rpcd session. Require no pending wireless deltas before staging,
+then exactly one (the private session's directory need not be named after its ID).
+Compare all staged sections and options against the committed configuration, not
+just the edited field. Require free space, native UCI apply with rollback,
+live AP verification and, for additions, spare radio capacity. Guest additions use
+an existing distinct guest bridge; no firewall or DHCP provisioning. Keep requires
+the expected config digest and live netifd/hostapd state after settling. `wifi_live.lua`
+checks hostapd status and the matching generated BSS stanza against committed settings.
+Never expose the stanza. Password and options edits require a short-lived
+`wifi-watch.uc` subscription to the local hostapd object (ucode ubus, fs and uloop).
+Only a reload/add event for the interface counts. Check bridge membership on add
+and enable. Check the private recovery copy and rpcd snapshot against
+the original file before relying on rollback. Undo uses
+the same session. If the snapshot disappears, recovery from the private copy requires
+an exact match with the applied file and no pending edits. Journal the required
+network reload before restoring the file. The rpcd transaction blocks competing
+rpcd commits, not direct writes to the wireless file. Its independent timer can
+overwrite out-of-band edits; don't run another configuration tool during a trial.
+The 90-second timer belongs to rpcd, not the collector: no rollback
+guarantee across rpcd restart or router reboot. Not tested on live hardware.
+
 ## Write actions on a package install (integration point 2)
 
 On a package install uhttpd runs `api.lua` as `lookout`, which can write nothing the actions
@@ -2529,6 +2565,7 @@ refuses a handler for a name its feature is not listed for):
 | `sync_history` | `from?` YYYY-MM-DD | `admin.history` / `admin.hello` (reads the token) |
 | `reload` | - | touches `<run>/reload` |
 | `peer_confirm` | `id` 16-32 hex, `addr` private IPv4, `on` bool, `url` (on: the row's link), `replace?` private IPv4 | a request in `<run>/peers.req.*.json`, then `<run>/reload`; the collector applies it to `<data>/peers.json` (its one writer). `gone` (not listed with that link now), `moved`, `full` (32), `busy` (16 waiting) |
+| `network_change` | validated Wi-Fi change, optional caller from the HTTP peer | Queued even as root. See Local Wi-Fi networks above. Serialized with channel changes. |
 | `chan_set` | `band` 2.4/5/6, `ch?`, `width?` numbers, `restore?` | `wifienv.plan` against `<run>/channels.json`, then the source's `apply` (Airtel: `ccctest` in the background; OpenWrt: UCI + `wifi down/up <radio>`); `<run>/chan.last` |
 | `vpn_device` | `mac`, `via?` (`c1`..`c4`; none: back to the normal connection), `down?` (`block`/`direct`), `dns?` bool | `<data>/vpn.json`, then `<run>/reload`. `vpn_gone`, `vpn_full` (64 devices), `vpn_not_ready` (the target needs its firewall change or WireGuard, as `<run>/state.json` shows it; a device already on it may still change its choices) |
 | `vpn_conn` | `id`, `name?`, `down?`, `dns?`, `dns4?` (0-2 IPv4) | lookout's `config vpn 'cN'` record, then `<run>/reload`. `vpn_gone`, `dns4` (DNS on with no address) |

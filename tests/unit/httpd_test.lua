@@ -104,7 +104,24 @@ T.test("S4 httpd: op=hello gets the caller's address without TCPREMOTEIP; the op
   local port = 21000 + (os.time() * 13 + math.random(0, 999)) % 9000
   T.writef(d .. "/run/hello.json", '{"hello":{"lookout":1,"id":"0123456789abcdef","name":"attic","mode":"ap","port":8080,"path":"/"},"nets":[["' .. ip .. '",24]]}')
   T.writef(d .. "/svd.lua", SVD)
+  -- Give the test socket a synthetic ARP entry. A local connection normally
+  -- has none. Exercise the real peer lookup, request parser and private spool.
+  os.execute("mkdir -p " .. q(d .. "/run/cmd"))
+  T.writef(d .. "/arp", ip .. " 0x1 0x2 02:00:5e:00:00:07 * br-lan\n")
+  T.writef(d .. "/arp.lua", [[
+    local open = io.open
+    io.open = function(path, ...)
+      if path == "/proc/net/arp" then path = os.getenv("B") .. "/arp" end
+      return open(path, ...)
+    end
+  ]])
+  local function change(extra)
+    local body = '{"action":"disable","id":"home","radio":"radio0","expected_ssid":"Home"' .. extra .. '}'
+    return "POST /api/x?op=network_change HTTP/1.0\r\nCookie: lookout_key=k3y\r\nX-Lookout: 1\r\nContent-Type: application/json\r\nContent-Length: " .. #body .. "\r\n\r\n" .. body
+  end
   local cases = {
+    { change(',"caller":"02:00:5e:00:00:09"'), "^HTTP/1.0 400", "a claimed caller is refused" },
+    { change(""), "^HTTP/1.0 202", "network changes queue even as root" },
     { "GET /api/x?op=hello HTTP/1.0\r\nHost: " .. ip .. ":" .. port .. "\r\n\r\n", "^HTTP/1.0 200", "hello, from the LAN, by the LAN address" },
     { "GET /api/x?op=hello&x=op=state HTTP/1.0\r\nHost: " .. ip .. "\r\n\r\n", "^HTTP/1.0 200", "op is hello, whatever else the query holds" },
     { "GET /api/x?op=hello HTTP/1.0\r\nHost: attacker.example:" .. port .. "\r\n\r\n", "^HTTP/1.0 404", "another name for this node" },
@@ -112,7 +129,7 @@ T.test("S4 httpd: op=hello gets the caller's address without TCPREMOTEIP; the op
     { "GET /api/x?xop=hello HTTP/1.0\r\nHost: " .. ip .. "\r\n\r\n", "^HTTP/1.0 [45]%d%d", "not op=hello" },
   }
   os.execute("cd " .. q(d) .. " && IP=" .. ip .. " P=" .. port .. " N=" .. #cases .. " B=" .. q(d) .. " READY=" .. q(d .. "/ready") ..
-             " LOOKOUT_BASE=" .. q(d) .. " lua svd.lua >/dev/null 2>&1 &")
+             " LOOKOUT_BASE=" .. q(d) .. " LUA_INIT=@" .. q(d .. "/arp.lua") .. " LOOKOUT_API_WAIT=0 lua svd.lua >/dev/null 2>&1 &")
   for _ = 1, 50 do if T.readf(d .. "/ready") then break end; nixio.nanosleep(0, 100000000) end
   for _, c in ipairs(cases) do
     local s = nixio.socket("inet", "stream")
@@ -123,6 +140,13 @@ T.test("S4 httpd: op=hello gets the caller's address without TCPREMOTEIP; the op
     s:close()
     T.match(buf, c[2], c[3] .. ": " .. (buf:match("^[^\r\n]*") or ""))
     if c[2]:find("200") then T.match(buf, '"name":"attic"') end
+    if c[2]:find("202") then
+      local sys = require "lookout.sys"
+      local id = sys.json.parse(buf:match("\r\n\r\n(.*)$")).queued
+      local file = d .. "/run/cmd/" .. id .. ".json"
+      T.eq(sys.loadjson(file).args.caller, "02:00:5e:00:00:07")
+      T.eq(sys.stat(file).modestr, "rw-------")
+    end
   end
 end)
 

@@ -3,6 +3,10 @@
 All notable changes to lookout. Versions follow `packaging/VERSION`; the packages are
 `<version>-r<release>`.
 
+## Unreleased
+
+- **Radios → Wi-Fi networks** lists local networks and connected devices by band. On supported routers, add a network, rename it, change its password or settings, or turn it on or off. Choose **Keep** or **Undo** within 90 seconds. Automatic undo depends on the router and `rpcd` staying up. Not yet tested on live hardware.
+
 ## 1.0.5
 
 - **USB history free-space check** (#57): check storage space on the active history drive (`data_dir` / USB mount) instead of router flash, eliminating false "low space" warnings when history is stored on USB.

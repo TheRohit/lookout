@@ -59,6 +59,22 @@ Inspect both bands with channel, hardware-supported channel widths, transmit pow
 
 ![Wi-Fi radios overview](/screens/radios.png)
 
+#### Wi-Fi networks
+
+Choose **Wi-Fi networks** under **Devices on Wi-Fi** to see each local network (SSID) by band. The same name can appear on more than one band. Select the device count to show connected devices, then select a device to open its details. Paired access points are listed separately under **Radios**. Choose **Find a better channel** to see recommendations and nearby networks.
+
+If the router reports its configuration, the list also includes disabled networks, hidden names and security modes. Otherwise, only networks reported by the local radios appear. Lookout never shows saved Wi-Fi passwords.
+
+On supported networks, you can rename the network, set a new password, change security, hide the name, keep devices separate or turn the network on or off. You can remove only networks created in Lookout. Leave at least one network enabled.
+
+**Add network** requires spare access point capacity on the selected radio. Guest Wi-Fi requires an existing guest bridge separate from your home network. Lookout does not set up firewall rules or DHCP. Check guest access and isolation yourself.
+
+**Changes may disconnect you.** Use a wired connection if possible. Don’t edit Wi-Fi elsewhere during the countdown: an automatic undo could erase those edits. Reconnect and test the network, then choose **Keep** within 90 seconds. Choose **Undo** to revert sooner. If you do nothing, the router normally undoes the change. **Automatic undo is not protected against a router reboot or an `rpcd` restart.**
+
+Only simple local access points on active 2.4 or 5 GHz radios can be edited. Changes require free space, temporary changes through `rpcd` and live access point checks. Password and advanced settings also need reload notifications. If these checks aren’t available, the corresponding controls stay hidden. **Keep** stays unavailable until those checks pass. This feature has not yet been tested on a live router.
+
+[View the network list on a phone](/screens/wifi-networks-phone.png) · [See the guest network form](/screens/wifi-guest.png)
+
 ### Topology
 
 Trace the path from the internet through your router, radios, and switch ports to each connected device, with live traffic indicators. Click any device node to open its details page.

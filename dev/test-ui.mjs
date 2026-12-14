@@ -27,6 +27,122 @@ function page(files, extra = {}) {
   return ctx;
 }
 
+/* ---------- local Wi-Fi networks ---------- */
+{
+  const list = { contains: () => false, querySelectorAll: () => [], querySelector: () => ({ focus() {} }) }, view = { classList: { contains: () => true } };
+  const elements = { netList: list, netChannels: {}, "v-networks": view, keybox: { hidden: true }, netForm: {}, netError: {}, netTime: {}, netKeep: {} };
+  const click = (net, id = "ap0") => list.onclick({ target: { closest: () => ({ dataset: { net, id } }) } });
+  const submit = () => elements.netForm.onsubmit({ preventDefault() {} });
+  const writes = [];
+  let response;
+  let now = 10000, resume, timer, doc = { v: 1, pending: true }, requests = 0;
+  const d = (ifname, name, node, ssid) => ({ link: "wifi", ifname, mac: name, _c: { label: name }, node, ssid });
+  const devices = [d("wlan0", "A & B"), d("wlan0", "Paired", "other"), d("wlan0", "Old", null, "Other"), d("wlan1", "Tablet")];
+  const ctx = page(["kit.js", "networks.js"], {
+    Date: { now: () => now }, setTimeout(fn) { timer = fn; }, clearTimeout() {},
+    document: { getElementById: id => elements[id], addEventListener(_, fn) { resume = fn; } },
+    LK: { D: () => ({ devices, apRadios: [] }), box: () => "router", devIcon: () => "" },
+    TextEncoder,
+    LOOKOUT_CALL: { call: async (_, op, args) => {
+      if (op === "networks") { requests++; return doc; }
+      writes.push({ op, ...args }); return response;
+    } }
+  });
+  await ctx.LK_NETWORKS.draw();
+  ok("networks: pending first snapshot", list.innerHTML.includes("Reading Wi-Fi"));
+  const home = { id: "ap0", ssid: "A <B>", band: "5", ifname: "wlan0", security: "WPA3", enabled: true, up: true };
+  doc = { networks: [home, { ...home, ifname: "wlan1", enabled: false, hidden: true }] };
+  now += 1600; await timer();
+  const html = list.innerHTML;
+  ok("networks: escaped and redacted SSID, client name and disambiguating interface", html.includes('class="sen">A &lt;B&gt;') && html.includes('class="sen">A &amp; B') && html.includes("wlan1"));
+  ok("networks: only matching local stations, never paired, changed or disabled ones", html.includes("1 device") && !/Paired|Old|Tablet/.test(html));
+  ok("networks: devices start collapsed", html.includes('aria-expanded="false"') && html.includes('id="netclients0" hidden'));
+  click("clients"); ok("networks: device count expands", list.innerHTML.includes('aria-expanded="true"'));
+  click("clients"); ok("networks: device count collapses", list.innerHTML.includes('aria-expanded="false"'));
+  ok("networks: security, hidden and disabled are distinct", /WPA3 · Hidden/.test(html) && html.includes("Disabled"));
+  ctx.document.hidden = true; now += 11000; await timer();
+  check("networks: no refresh while hidden", requests, 2);
+  ctx.document.hidden = false; doc = { networks: [{ ...home, up: undefined, ifname: "" }] }; await resume();
+  ok("networks: resume without a state change and distinguish missing status", requests === 3 && list.innerHTML.includes("Status unknown"));
+  doc = { networks: [] }; now += 11000; await timer();
+  ok("networks: no networks", list.innerHTML.includes("No local Wi-Fi"));
+  doc = { unavailable: true }; now += 11000; await timer();
+  ok("networks: a failed read is not an empty router", list.innerHTML.includes("Could not read"));
+  const editable = { ...home, id: 'ap0', radio: 'radio0', editable: true, can_password: true };
+  doc = { networks: [editable], radios: [{ id: 'radio0', band: '5' }] };
+  now += 11000; await timer();
+  ok('networks: unsupported stays read-only', !list.innerHTML.includes('data-net="edit"') && !list.innerHTML.includes('data-net="add"'));
+  doc.networks.push({ ...editable, id: 'ap1', ifname: 'wlan1', enabled: false, can_enable: false, removable: true });
+  doc.radios.push({ id: 'blocked', band: '6', can_add: false });
+  doc.can_manage = true; doc.lan = true; doc.sae = true; now += 11000; await timer();
+  ok('networks: compact actions', list.innerHTML.includes('>Edit<') && !list.innerHTML.includes('Change password'));
+  let focused;
+  ctx.document.activeElement = { dataset: { net: 'edit', id: 'ap0' } };
+  list.contains = () => true;
+  list.querySelectorAll = () => doc.networks.map(({ id }) => ({ dataset: { id }, focus() { focused = id; } }));
+  doc.networks.reverse(); now += 11000; await timer();
+  check('networks: focus follows section after reorder', focused, 'ap0');
+  list.contains = () => false;
+  click('edit', 'ap1');
+  ok('networks: disabled actions and duplicate identifier', !/Rename|Enable|Advanced settings|Change password/.test(list.innerHTML) && list.innerHTML.includes('wlan1'));
+  click('remove');
+  ok('networks: duplicate identifier through confirmation', elements.netChannels.hidden && list.innerHTML.includes('wlan1'));
+  click('cancel');
+  click('edit');
+  ok('networks: only eligible actions', list.innerHTML.includes('Change password') && !list.innerHTML.includes('Remove'));
+  click('cancel');
+  click('add');
+  elements.netHidden = { checked: false }; elements.netIsolate = { checked: false };
+  ok('networks: guest needs a segment', !list.innerHTML.includes('netSegment') && !list.innerHTML.includes('blocked'));
+  elements.netRadio = { value: 'radio0' }; elements.netSSID = { value: 'é'.repeat(17) }; elements.netPass = { value: 'abcdefgh' };
+  submit();
+  ok('networks: SSID length in bytes, password preserved', !writes.length && elements.netPass.value === 'abcdefgh' && elements.netError.textContent.includes('32'));
+  elements.netSSID.value = 'New'; elements.netPass.value = 'tooShorté'; submit();
+  ok('networks: ASCII only', !writes.length && elements.netError.textContent.includes('ASCII'));
+  elements.netPass.value = 'abcdefgh';
+  const trial = { id: 'trial', action: 'add', ssid: '<New>', radio: 'radio0', target: 'ap2', band: '5', remaining_s: 60, ready: true };
+  doc = { networks: [editable] }; response = { ok: true, pending_change: trial };
+  await submit(); await new Promise(resolve => setImmediate(resolve));
+  ok('networks: stale inventory cannot clear trial', writes[0].network === 'lan' && !elements.netPass.value && list.innerHTML.includes('Undo') && elements.netKeep.disabled);
+  ok('networks: safe local summary', elements.netChannels.hidden && list.innerHTML.includes('&lt;New&gt;') && !/abcdefgh|recognize/.test(list.innerHTML));
+  click('confirm'); check('networks: no early confirm', writes.length, 1);
+  doc.pending_change = { ...trial, ready: true, remaining_s: 58 }; now += 1600; await timer();
+  ok('networks: explicit confirmation only', !elements.netKeep.disabled && elements.netTime.textContent.startsWith('58s') && writes.length === 1);
+  doc = { networks: [editable], can_manage: true }; response = { ok: true }; await click('confirm'); await new Promise(resolve => setImmediate(resolve));
+  ok('networks: keep by trial ID', writes[1].action === 'confirm' && writes[1].id === trial.id && list.innerHTML.includes('Change kept'));
+  delete elements.netPass; click('edit'); click('rename'); response = { error: 'stale' }; await submit();
+  ok('networks: target original interface and name, explain rejection', writes[2].id === editable.id && writes[2].expected_ssid === home.ssid && writes[2].radio === editable.radio && list.innerHTML.includes('network changed'));
+  await new Promise(resolve => setImmediate(resolve));
+  delete elements.netSSID;
+  click('edit'); click('options');
+  elements.netHidden.checked = true;
+  response = { error: 'connected' };
+  await submit(); await new Promise(resolve => setImmediate(resolve));
+  ok('networks: options preserve security, cable guidance', writes[3].hidden && !writes[3].isolate && !('security' in writes[3]) && list.innerHTML.includes('cable'));
+  doc = { networks: [editable], radios: [{ id: 'radio0', band: '5' }], guest: true, sae: true, can_manage: true };
+  now += 11000; await timer();
+  click('add');
+  ok('networks: guest only and WPA3 available', !list.innerHTML.includes('netSegment') && list.innerHTML.includes('checked disabled') && list.innerHTML.includes('sae-mixed'));
+  elements.netSSID = { value: 'Guests' }; elements.netPass = { value: 'abcdefgh' }; elements.netSecurity = { value: 'sae' };
+  await submit(); await new Promise(resolve => setImmediate(resolve));
+  ok('networks: guest isolation enforced', writes[4].network === 'guest' && writes[4].isolate && writes[4].security === 'sae');
+  click('edit'); click('password');
+  elements.netPass = { value: 'temporary' };
+  ctx.LK_NETWORKS.leave();
+  ok('networks: leaving clears form and password', !elements.netPass.value && !list.innerHTML);
+  doc.pending_change = { ...trial, id: 'another' };
+  await ctx.LK_NETWORKS.draw();
+  ok('networks: rediscovered trial', list.innerHTML.includes('recognize') && !elements.netKeep.disabled);
+  response = undefined; doc = { unavailable: true };
+  await click('confirm'); await new Promise(resolve => setImmediate(resolve));
+  click('confirm');
+  ok('networks: unknown result blocks Keep', writes.length === 6 && elements.netKeep.disabled && list.innerHTML.includes('Reconnect'));
+  doc = { networks: [{ ...editable, can_options: false }], can_manage: true };
+  now += 91000; await timer();
+  click('edit');
+  ok('networks: unsupported options omitted', list.innerHTML.includes('Rename') && !list.innerHTML.includes('Advanced settings'));
+}
+
 /* ---------- coverage ---------- */
 {
   let click, input, now = 10000, resolveRead;

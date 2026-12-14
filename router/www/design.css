@@ -264,6 +264,50 @@
 [data-redesign] #updDlg .dlgb .grow{flex:1}
 [data-redesign] #updDlg .dlgb .btn{min-width:0}
 /* Wi-Fi: the access points that share their devices, each one's radios with the devices on each */
+/* Wi-Fi networks: each row is one local access point interface, not one unique name. */
+[data-redesign] #v-networks .fbar h2{font-size:var(--fs-title); line-height:22px; margin:0}
+[data-redesign] #v-networks .bk svg{fill:none; stroke:currentColor; stroke-width:1.5; stroke-linecap:round; stroke-linejoin:round}
+[data-redesign] #netList{gap:0}
+[data-redesign] #netList .netbuttons{display:flex; flex-wrap:wrap; gap:var(--s2)}
+[data-redesign] #v-networks [data-go="channels"]{margin-left:auto}
+[data-redesign] #netList .netstate{display:flex; align-items:center; gap:var(--s3)}
+[data-redesign] #netList .netstate .linkbtn{color:var(--blue); min-height:32px; display:flex; align-items:center; gap:6px}
+[data-redesign] #netList .netstate .linkbtn:after{content:""; width:6px; height:6px; border:solid currentColor; border-width:0 1.5px 1.5px 0; transform:translateY(-2px) rotate(45deg)}
+[data-redesign] #netList .netstate .linkbtn[aria-expanded=true]:after{transform:translateY(2px) rotate(225deg)}
+[data-redesign] #netList .netclients[hidden]{display:none}
+[data-redesign] #netForm summary{cursor:pointer; color:var(--blue)}
+[data-redesign] #netForm details label{margin-top:var(--s3)}
+[data-redesign] #netForm label.netcheck{display:flex; align-items:center; min-height:32px}
+[data-redesign] #netForm input[type=checkbox]{width:18px; height:18px; accent-color:var(--blue)}
+@media(max-width:500px){
+  [data-redesign] #v-networks [data-go="channels"]{width:100%; min-height:36px}
+  [data-redesign] #netList .netstate{flex-direction:column; align-items:end; gap:6px}
+}
+[data-redesign] #netList .netnotice{display:grid; overflow-wrap:anywhere; justify-items:start; gap:var(--s2); margin:0 0 var(--s4); line-height:1.45}
+[data-redesign] #netForm{display:grid; gap:var(--s4); max-width:440px; overflow-wrap:anywhere; line-height:1.45}
+[data-redesign] #netForm label{display:grid; gap:6px; min-width:0}
+[data-redesign] #netForm :is(input,select){width:100%; min-width:0; height:32px; border:1px solid var(--line-2); border-radius:8px; background:var(--card); padding:0 10px; font:inherit; color:var(--t1)}
+[data-redesign] #netForm :is(input,select):focus{outline:2px solid var(--blue); outline-offset:1px}
+[data-redesign] #netError{color:var(--red-t)}
+[data-redesign] #netError:empty{display:none}
+@media(max-width:600px){
+  [data-redesign] #netForm :is(input,select){font-size:16px; height:36px}
+  [data-redesign] #netList :is(.btn,.netstate .linkbtn){min-height:36px}
+}
+[data-redesign] #netList .note{margin:0; line-height:18px}
+[data-redesign] #netList .net + .net{border-top:1px solid var(--hair)}
+[data-redesign] #netList .net{padding:var(--s4) 0; min-width:0}
+[data-redesign] #netList .net:first-child{padding-top:0}
+[data-redesign] #netList .net:last-child{padding-bottom:0}
+[data-redesign] #netList .netrow{display:grid; grid-template-columns:minmax(0,1fr) auto; align-items:center; gap:var(--s3)}
+[data-redesign] #netList .netname{display:grid; gap:4px; min-width:0; overflow-wrap:anywhere}
+[data-redesign] #netList .netname b{font-weight:600; white-space:pre-wrap}
+[data-redesign] #netList .netclients{display:grid; grid-template-columns:repeat(auto-fill,minmax(min(100%, 190px),1fr)); gap:4px var(--s4); margin-top:var(--s2)}
+[data-redesign] #netList .netclients button{display:flex; align-items:flex-start; gap:8px; justify-content:flex-start; padding:6px 0; white-space:normal; text-align:left; overflow-wrap:anywhere; line-height:20px; min-height:32px}
+[data-redesign] #netList .netclients button svg{margin-top:2px; flex:none; color:var(--t2)}
+[data-redesign] #netList .netclients button:hover{color:var(--blue)}
+@media(max-width:600px){[data-redesign] #netList .netclients button{min-height:36px; padding:8px 0}}
+[data-redesign] #netList .netempty{display:grid; justify-items:center; gap:var(--s2); text-align:center; padding:var(--s5) 0}
 [data-redesign] #v-radios .a-aps{grid-column:1 / -1}
 [data-redesign] #v-radios .apgrid{display:grid; grid-template-columns:repeat(auto-fill,minmax(min(300px,100%),1fr)); gap:var(--s5) var(--s6, 32px)}
 [data-redesign] #v-radios .apb{display:grid; gap:var(--s3); align-content:start; min-width:0}

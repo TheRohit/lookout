@@ -874,6 +874,8 @@ use. `POST op=login {"handoff":"<code>"}` signs in with it. While setup is unfin
 | `geo_update` | POST | `{}`, queued: download `geo.bin` (`lookout geo update`); errors `geo_failed`, `geo_unpublished` |
 | `features` | POST | `{ per_device_domains }` |
 | `wifi_save`, `wifi_del` | POST | coverage rooms |
+| `networks` | GET | Local Wi-Fi snapshot (v1), separate from state: `pending:true` while refreshing stale/missing data, `unavailable:true` on collection failure, otherwise `networks[]`, `radios[]`, `lan`, `guest` and optional `can_manage`, `pending_change:{id,remaining_s,ready,action,ssid,radio,band,target}`. No saved passwords. |
+| `network_change` | POST | JSON `action`: `add`, `rename`, `password`, `options`, `enable`, `disable`, `remove` start a 90-second trial. For existing networks send `id`, `radio` and `expected_ssid`. Additions require `radio`, `network` (`lan` or `guest`), `ssid` and `password`. Options take `hidden`, `isolate` and optional `security` (`psk2`, `sae-mixed` or `sae`). Send the trial `id` for `confirm` (only when ready) or `rollback`. |
 | `chan_set` | POST | `{ band, ch?, width?, restore? }`: a radio's channel and width (Channels, below) |
 | `peer_confirm` | POST | `{ id, addr, on, replace? }`: confirm (`on=1`) another lookout at a private address, or remove it from the header menu. Confirming takes only an `id` at an address the collector lists or turned away right now (`400 gone` otherwise), and its port and path from there; an `id` confirmed at another address moves only with `replace` set to that address (`400 moved`). `400` also for a bad id, a public address, or `full` at 32 |
 
