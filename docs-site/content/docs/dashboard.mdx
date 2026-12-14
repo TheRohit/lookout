@@ -94,9 +94,9 @@ Configure router details, upstream DNS provider (Google, Cloudflare, or your ISP
 
 Turn on **Settings → Router → Local name** to open the dashboard at `http://lookout.lan:8080/` instead of remembering its IP address. Use the link in Settings if your dashboard runs on a different port. Sign in again at the new name with your dashboard access key.
 
-This option is off by default. On supported routers, it adds one local DNS entry and restarts DNS, which pauses lookups for a few seconds. Turning it off removes only that entry. If the router's LAN address changes, choose **Update** to point the name at the new address. The name does not change the router's hostname, open ports or enable HTTPS.
+This option is off by default. On supported routers, it adds one local DNS entry and restarts DNS, which pauses lookups for a few seconds. The entry includes a `lookout_ip` marker so turning the switch off removes only the record Lookout created, not one you edited or added yourself. If the router's LAN address changes, choose **Update** to point the name at the new address. The name does not change the router's hostname, open ports or enable HTTPS.
 
-Devices must use this router for DNS. Private or encrypted DNS can bypass it. If another resolver handles lookups, it must forward `.lan` to the router. Lookout leaves conflicting entries alone. The switch requires a router with a LAN address and a running, supported DNS service; it is unavailable on access points, bridges and vendor firmware.
+Devices must use this router for DNS. Private or encrypted DNS can bypass it. If another resolver handles lookups, it must forward `.lan` to the router. With Lookout’s managed resolver, this requires the local domain to be `lan`. Lookout leaves conflicting entries alone. The switch requires a router with a LAN address and a running, supported DNS service; it is unavailable on access points, bridges and vendor firmware.
 
 ![Settings page](/screens/settings.png)
 
@@ -110,7 +110,7 @@ Run `lookout doctor` over SSH to check which capabilities your router supports a
 | Wired devices per port | Bridge with port info (DSA) or supported `swconfig` switch (`ar8xxx` / QCA8337 with `ar8xxx_mib_poll_interval` enabled, or manual `device_ports` in `config network 'network'`) | Listed without switch port |
 | Per-app and per-device bytes | Conntrack byte counters, or per-port DSA/`swconfig` counters for wired devices (`wan_port` in `config network 'network'` for shared-CPU WAN ports) | Estimated from connection counts (`nlbwmon` helps with hardware offload) |
 | Apps, sites, "Using now" | `dnsmasq` query logging (enabled during setup) | Devices and traffic only |
-| Local name `lookout.lan` | OpenWrt's dnsmasq managed through UCI (`/etc/config/dhcp`), a LAN address | Switch not offered, with the reason |
+| Local name `lookout.lan` | Stock OpenWrt with UCI-managed dnsmasq, a LAN address and `.lan` lookups routed to dnsmasq | Switch not offered, with the reason |
 | Ad blocker | `dnsmasq` or a running AdGuard Home (read-only) | Disabled |
 | Block a device | `nftables` (`fw4`) or `iptables` | Button hidden |
 | Kernel crash causes | `pstore`/`ramoops` in kernel | Restarts listed without cause |

@@ -475,7 +475,7 @@ end
 
 -- Settings › Router's local DNS name (landns.lua): the live state as
 -- <run>/lan_name.json, where the unprivileged web server can read it (op=lan_name). At most once a
--- minute, plus at once after the command that changes it (actions.lua H.lan_name).
+-- minute, plus at once after the command that changes it (actions.lua H.lan_name_set).
 local LANDNS = require "lookout.landns"
 local landns_last = -1e9
 function L.landns_step(t)

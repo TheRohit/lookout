@@ -2596,7 +2596,7 @@ config domain 'lookout_lan'
 	option lookout_ip '192.0.2.1'
 ```
 
-The init script adds it to dnsmasq's local hosts. The section is named, so lookout can remove
+The init script adds it to dnsmasq's generated `addn-hosts` file, so it can also be returned in a reverse lookup for the LAN address. The section is named, so lookout can remove
 exactly its own entry: `uci delete dhcp.lookout_lan`. It is never written over a name another
 section (`domain`, `host`, `cname`, a dnsmasq `address`/`server` line) or `/etc/hosts` already
 claims, and a section named `lookout_lan` whose type, name, address or other options changed is left alone.
@@ -2605,7 +2605,7 @@ is not ours. Pending DHCP edits prevent a write. `set()` runs the uci lines, `uc
 only when dnsmasq was already running; a failed restart puts back the previous section and
 restarts again. It checks for a new, stable daemon PID and reports `dnslan_recovery` if recovery fails. Nothing else changes:
 not `system.hostname`, not the firewall, not TLS, and not the DNS source (with AdGuard Home in
-front, dnsmasq on another port still answers for LAN names through AdGuard's upstream).
+front, `.lan` must be forwarded to dnsmasq; a different configured local domain with the managed resolver returns `dnslan_domain`).
 
 Reads go through `<run>/lan_name.json`: `lookoutd` refreshes it at most once a minute (and the
 `op=lan_name_set` command writes it at once), because on a package install the unprivileged web

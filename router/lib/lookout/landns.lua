@@ -32,7 +32,7 @@
 --                                     collector publishes it; the web user is not given /etc/config)
 --   cleanup(sys, cfg) -> bool         for `lookout _uninstall`: off, while it is still ours
 local M = { NAME = "lookout.lan", SECTION = "lookout_lan", CONFIG = "dhcp", PORT = 8080,
-            RESTART = "/etc/init.d/dnsmasq restart" }
+            RESTART = "/etc/init.d/dnsmasq restart >/dev/null 2>&1" }
 
 local function same(a, b)
   if type(a) ~= "string" then return false end
@@ -259,6 +259,15 @@ function M.status(sys, cfg)
   elseif cfg.topology == "ap" then v.why = "dnslan_ap"
   elseif not v.ip_now then v.why = "dnslan_no_ip"
   elseif v.dns_off then v.why = "dnslan_disabled" end
+  -- When the managed resolver is in front, its conditional forwarding rule uses the
+  -- local domain. Do not assume it forwards .lan when the owner chose another suffix.
+  if not v.why and cfg.adguard_managed then
+    for _, s in ipairs(secs) do
+      if s.type == "dnsmasq" and not same(s.o.domain or "lan", "lan") then
+        v.why = "dnslan_domain"; break
+      end
+    end
+  end
   if v.why then v.supported = false end
   return v
 end

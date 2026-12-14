@@ -80,7 +80,7 @@ Open **Traffic history** on a device's page to filter daily usage to that device
 ### Settings
 Router details and resources, what lookout records and its own footprint, cloud log status, the ad blocker (toggle, [StevenBlack](https://github.com/StevenBlack/hosts) list updates, allowlist), the optional local name `lookout.lan` for the dashboard, blocked devices, theme and sign-out.
 
-**Local name** adds one DNS entry to OpenWrt's dnsmasq and restarts it, so devices that use this router for DNS can open the dashboard at `lookout.lan` (with the real port when it is not 80). It is off by default, changes nothing else (not the hostname, firewall or TLS), and turning it off removes only that entry. It is not offered on vendor firmware, access points, bridges or when another entry already uses the name. Devices using Private DNS, iCloud Private Relay or secure DNS in a browser do not see it; with AdGuard Home in front, it must forward to the router's dnsmasq (lookout's own AdGuard Home setup does). Signing in at the name sets a separate dashboard cookie.
+**Local name** adds one DNS entry to OpenWrt's dnsmasq and restarts it, so devices that use this router for DNS can open the dashboard at `lookout.lan` (with the real port when it is not 80). It is off by default, changes nothing else (not the hostname, firewall or TLS), and turning it off removes only that entry. It is not offered on vendor firmware, access points, bridges or when another entry already uses the name. Devices using Private DNS, iCloud Private Relay or secure DNS in a browser do not see it; with AdGuard Home in front, it must forward to the router's dnsmasq for `.lan` queries. Signing in at the name sets a separate dashboard cookie.
 
 ![Settings](screens/settings.png)
 

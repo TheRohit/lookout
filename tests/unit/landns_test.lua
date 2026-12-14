@@ -287,6 +287,13 @@ T.test("landns: unsupported and stopped DNS are refused without writing", functi
   T.eq(LN.status(fake(), noip).why, "dnslan_no_ip")
 
   local vendor = { topology = "router", lan_ip = "192.168.1.1" }
+  local hw, log = fake()
+  local _, refused = LN.set(hw, { vendor = { "vendor_hook" }, lan_ip = CFG.lan_ip }, true)
+  T.eq(refused, "dnslan_unsupported")
+  T.same(log(), {}, "vendor firmware is refused even with a dhcp config and init script")
+  local custom = fake({ dhcp = BASE:gsub("config dnsmasq", "config dnsmasq\n option domain 'home.arpa'") })
+  T.eq(LN.status(custom, { adguard_managed = true, lan_ip = CFG.lan_ip }).why, "dnslan_domain")
+  T.eq(LN.status(custom, CFG).supported, true, "direct DNS does not need a forwarding rule")
   local sys3 = fake(); sys3.exists = function() return false end
   T.eq(LN.status(sys3, vendor).why, "dnslan_unsupported")
 
@@ -296,6 +303,8 @@ end)
 
 T.test("landns: turning it off still works when the LAN address has gone", function()
   local sys, _, text = fake({ dhcp = BASE .. managed("192.168.1.1") })
+  local view = LN.status(sys, { topology = "router", server_port = 8080 })
+  T.ok(view.on and not view.supported, "the UI can still offer removal")
   local v, why = LN.set(sys, { topology = "router", server_port = 8080 }, false)
   T.eq(v ~= nil, true, tostring(why))
   T.ok(not text():find("lookout_lan", 1, true))
