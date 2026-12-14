@@ -24,6 +24,7 @@ const APPS = window.LOOKOUT_APPS || {}, BRAND = window.LOOKOUT_BRAND || {};   //
 const initials = n => { const w = String(n).trim().split(/[\s._-]+/).filter(Boolean); return w.length > 1 ? (w[0][0] + w[1][0]).toUpperCase() : String(n).trim().slice(0, 2); };
 const initBg = n => { let h = 0; for (const c of String(n)) h = (h * 31 + c.charCodeAt(0)) >>> 0; return `hsl(${h % 360} 46% 46%)`; };
 const brandSvg = (b, s) => { const x = BRAND[b]; if (!x) return '';
+  if (x.g) return window.LOOKOUT_GOOGLE_G.replace(/SZ/g, s);
   return x.img ? `<img src="${x.img}" width="${s}" height="${s}" alt="" class="bimg">`
     : `<svg class="brand" viewBox="0 0 24 24" width="${s}" height="${s}" style="fill:${x.c}"><path d="${x.p}"/></svg>`; };
 const appLogo = (n, s, onTile) => { const a = APPS[n];
@@ -124,67 +125,7 @@ const ispGlyph = (s, inSvg) => { const k = ispKey(), a = k && APPS[k];
   return `<svg width="${s}" height="${s}" viewBox="0 0 24 24"><rect width="24" height="24" rx="6" fill="${initBg(ispShort())}"/><text x="12" y="16" text-anchor="middle" font-size="11" font-weight="700" fill="#fff">${esc(initials(ispShort()))}</text></svg>`; };
 
 /* ---------- device identity ---------- */
-const OUI = { '38:9b:73': 'tcl', 'd8:d6:68': 'tuya', '60:32:b1': 'tplink', '3c:f7:5d': 'airtel' };
-const MAKER = { tcl: 'TCL', tuya: 'Tuya', tplink: 'TP-Link' };   // a device with no name is called by its maker
-// hostnames read better with spaces: MacBookPro -> MacBook Pro, Family-room-TV -> Family room TV
-const prettyHost = h => h ? h.replace(/^(MacBook)(Pro|Air)/i, '$1 $2').replace(/^(iPhone|iPad|iMac)(?=[A-Z0-9])/, '$1 ').replace(/[-_]+/g, ' ').trim() : h;
-// what a device says about itself over mDNS (name, model, services) beats any guess
-const SVC = { airplay: 'AirPlay', raop: 'AirPlay audio', cast: 'Google Cast', homekit: 'HomeKit', spotify: 'Spotify Connect', printer: 'printing', firetv: 'Fire TV', androidtv: 'Android TV remote' };
-function mdKind(md) {
-  if (!md) return null;
-  const m = md.model || '', s = new Set(md.services || []), mf = (md.maker || '').trim();
-  if (/^AppleTV/i.test(m)) return { ic: 'tv', brand: 'apple', kind: 'Apple TV' };
-  if (/^AudioAccessory/i.test(m)) return { ic: 'iot', brand: 'apple', kind: 'HomePod' };
-  if (/^MacBookAir/i.test(m)) return { ic: 'laptop', brand: 'apple', kind: 'MacBook Air' };
-  if (/^MacBookPro/i.test(m)) return { ic: 'laptop', brand: 'apple', kind: 'MacBook Pro' };
-  if (/^(iMac|Macmini|MacPro|MacStudio)/i.test(m)) return { ic: 'pc', brand: 'apple', kind: 'Mac' };
-  if (/^(MacBook|Mac\d)/i.test(m)) return { ic: 'laptop', brand: 'apple', kind: 'Mac' };
-  if (/^iPhone/i.test(m)) return { ic: 'phone', brand: 'apple', kind: 'iPhone' };
-  if (/^iPad/i.test(m)) return { ic: 'tablet', brand: 'apple', kind: 'iPad' };
-  if (s.has('cast')) return /mini|audio|home|speaker|hub/i.test(m) && !/tv/i.test(m) ? { ic: 'iot', brand: null, kind: m || 'Google speaker' } : { ic: 'tv', brand: null, kind: m || 'Chromecast' };
-  if (s.has('firetv')) return { ic: 'tv', brand: null, kind: 'Fire TV' };
-  if (s.has('companion')) return { ic: null, brand: 'apple', kind: 'Apple device' };
-  if (s.has('airplay') && mf) { const b = mf.toLowerCase(); return { ic: 'tv', brand: BRAND[b] ? b : null, kind: `${mf} TV` }; }
-  if (s.has('airplay')) return { ic: 'tv', brand: null, kind: 'AirPlay TV' };
-  if (s.has('androidtv')) return { ic: 'tv', brand: 'android', kind: 'Android TV' };
-  if (s.has('printer')) return { ic: 'iot', brand: null, kind: 'Printer' };
-  if (s.has('homekit')) return { ic: 'iot', brand: null, kind: 'HomeKit device' };
-  return null;
-}
-function classify(d) {
-  const h = (d.name || d.host || '').toLowerCase();
-  const apps = new Set((d.apps || []).map(a => a[0]));
-  const doms = (d.domains || []).map(x => x[0]).join(' ');
-  let ic = 'unknown', brand = OUI[(d.mac || '').slice(0, 8)] || null, kind = 'Unknown device', guess = false, byDom = false;
-  if (/iphone/.test(h)) { ic = 'phone'; brand = 'apple'; kind = 'iPhone'; }
-  else if (/ipad/.test(h)) { ic = 'tablet'; brand = 'apple'; kind = 'iPad'; }
-  else if (/mac|imac/.test(h)) { ic = 'laptop'; brand = 'apple'; kind = 'Mac'; }
-  else if (/^desktop-|^laptop-|windows/.test(h)) { ic = /^laptop-/.test(h) ? 'laptop' : 'pc'; brand = 'windows'; kind = 'Windows PC'; }
-  else if (/oneplus/.test(h)) { ic = 'phone'; brand = 'oneplus'; kind = 'OnePlus phone'; }
-  else if (/android|galaxy|redmi|pixel|vivo|oppo|realme|poco/.test(h)) { ic = 'phone'; brand = 'android'; kind = 'Android phone'; }
-  else if (/tv|bravia|roku|firetv|chromecast/.test(h)) { ic = 'tv'; kind = 'TV'; brand = brand || null; }
-  else if (/espressif|esp_|esp-/.test(h)) { ic = 'iot'; brand = 'espressif'; kind = 'Smart-home device'; }
-  else if (/zhimi|xiaomi|mi-|yeelink|lumi/.test(h)) { ic = 'iot'; brand = 'xiaomi'; kind = 'Xiaomi device'; }
-  else if (/^ps[345]|playstation/.test(h) || apps.has('PlayStation') || /playstation\.(net|com)/.test(doms)) { ic = 'tv'; brand = 'playstation'; kind = /ps5/.test(h + ' ' + doms) ? 'PlayStation 5' : /ps4/.test(h + ' ' + doms) ? 'PlayStation 4' : 'PlayStation'; byDom = !h; }
-  else if (/(^|[^a-z])nas([^a-z]|$)|diskstation|synology|qnap/.test(h)) { ic = 'pc'; kind = 'Network storage'; }
-  else if (brand === 'tuya') { ic = 'iot'; kind = 'Tuya smart device'; }
-  else if (brand === 'tcl') { ic = 'tv'; kind = 'TCL TV'; }
-  else if (brand === 'tplink') { ic = 'gw'; kind = 'TP-Link router'; }
-  else {
-    guess = true;
-    if ((apps.has('iCloud') || apps.has('Apple')) && !/gstatic|android/.test(doms)) { brand = 'apple'; ic = 'phone'; kind = 'Likely an Apple device'; }
-    else if (/connectivitycheck|android\.|play\.googleapis|stayfree/.test(doms)) { brand = 'android'; ic = 'phone'; kind = 'Likely an Android phone'; }
-    else if (apps.has('Microsoft') || /msftconnecttest|windowsupdate/.test(doms)) { brand = 'windows'; ic = 'laptop'; kind = 'Likely a Windows PC'; }
-    else if (apps.has('Grammarly') || /signaler-pa|clients6\.google|chrome/.test(doms)) { brand = 'chrome'; ic = 'laptop'; kind = 'Likely a laptop with Chrome'; }
-    else if (apps.has('Tuya')) { brand = 'tuya'; ic = 'iot'; kind = 'Likely a Tuya smart device'; }
-    else if (apps.has('Xiaomi')) { brand = 'xiaomi'; ic = 'iot'; kind = 'Likely a Xiaomi device'; }
-    else guess = false;
-  }
-  const mk = mdKind(d.mdns);
-  if (mk) { if (mk.ic) ic = mk.ic; if (mk.brand) brand = mk.brand; kind = mk.kind; guess = false; }
-  const label = d.name || (d.mdns && d.mdns.name) || prettyHost(d.host) || (byDom ? kind : null) || (guess ? kind.replace('Likely ', '').replace(/^an? /, '').replace(/^./, c => c.toUpperCase()) : null) || `${MAKER[OUI[(d.mac || '').slice(0, 8)]] || 'Device'} ${d.mac.slice(-8)}`;
-  return { ic, brand, kind, label, guess };
-}
+const SVC = { airplay: 'AirPlay', raop: 'AirPlay audio', cast: 'Google Cast', homekit: 'HomeKit', spotify: 'Spotify Connect', printer: 'printing', ipps: 'printing', firetv: 'Fire TV', androidtv: 'Android TV remote' };
 const devIcon = (d, s = 20) => d._c.brand && BRAND[d._c.brand] ? brandSvg(d._c.brand, s) : svgI(d._c.ic, s);
 
 /* ---------- state ---------- */
@@ -370,8 +311,8 @@ $('clist').addEventListener('pointerenter', e => { if (e.pointerType === 'mouse'
 $('clist').addEventListener('pointerleave', () => { overList = false; if (D && S.view === 'clients') drawList(); });
 ['pointerdown', 'wheel', 'touchmove', 'keydown'].forEach(ev => $('clist').addEventListener(ev, () => usedAt = Date.now(), { passive: true }));
 function prep() {   // UI-only derived fields on top of the view model: classification and smoothed speed
-  D.devices.forEach(d => { d._c = classify(d); d._t = (d.down_bps || 0) + (d.up_bps || 0); d._s = EMA[d.mac] = EMA[d.mac] == null ? d._t : EMA[d.mac] * .6 + d._t * .4; });
-  D.offline.forEach(d => { d._c = classify(d); d._t = 0; });
+  D.devices.forEach(d => { d._c = PM.deviceIdentity(d); d._t = (d.down_bps || 0) + (d.up_bps || 0); d._s = EMA[d.mac] = EMA[d.mac] == null ? d._t : EMA[d.mac] * .6 + d._t * .4; });
+  D.offline.forEach(d => { d._c = PM.deviceIdentity(d); d._t = 0; });
   redactNames();
   if (!S.sel || !D.byMac[S.sel]) S.sel = [...D.devices].sort(byTraffic)[0]?.mac || null;
 }
@@ -962,10 +903,11 @@ function usingNow(d) {
       ${fb ? '' : `<p class="dim small upad unote" tabindex="0" data-tip="${esc(D.why('flow_bytes'))}">Open connections only; per-app speed isn't measured.</p>`}
     </div>`;
 }
-function mdLine(md) {
-  if (!md) return '';
-  const ss = md.services, svc = ss.filter(k => !(k === 'raop' && ss.includes('airplay'))).map(k => SVC[k]).filter(Boolean), model = [md.maker, md.model].filter(Boolean).join(' ');
-  const parts = [svc.length ? `Offers ${svc.length > 1 ? svc.slice(0, -1).join(', ') + ' and ' + svc.at(-1) : svc[0]}.` : '', model ? `Model ${model}.` : ''].filter(Boolean);
+function mdLine(d) {
+  const ss = d.mdns?.services || [], { product, label, model } = d._c;
+  const svc = [...new Set(ss.filter(k => !(k === 'raop' && ss.includes('airplay'))).map(k => SVC[k]).filter(Boolean))];
+  const parts = [product && product !== label ? `${model ? 'Model' : 'Maker'}: ${product}.` : '',
+    svc.length ? `Offers ${svc.length > 1 ? svc.slice(0, -1).join(', ') + ' and ' + svc.at(-1) : svc[0]}.` : ''].filter(Boolean);
   return parts.length ? `<p class="dim small mdl" title="What the device announces about itself on the network (mDNS)">${esc(parts.join(' '))}</p>` : '';
 }
 // Which of the box's networks a device is on (guest, a VLAN's name), said only when it is not
@@ -1161,7 +1103,7 @@ function drawDetail(force) {
   box.innerHTML = `
     <button class="linkbtn dback" data-back><svg viewBox="0 0 24 24" aria-hidden="true"><path d="m15 6-6 6 6 6"/></svg>Devices</button>
     <div class="card dhead">
-      <div class="dtitle"><span class="bigico">${devIcon(d, 28)}</span><div><h2>${esc(d._c.label)}</h2><p>${esc(d._c.kind)}${d._c.guess ? ' (guessed from its traffic)' : ''}${netOf(d)}${d.node && !d.offline ? ` · on ${esc(apName(d))}` : ''}${d.me ? ' <span class="tag blu">This device</span>' : ''}${d.blocked ? ' <span class="tag red">Blocked</span>' : ''}${d.offline ? ' <span class="tag">Offline</span>' : vpnDv(d) ? ` <span class="tag${vpnDv(d).tag.cls ? ' ' + vpnDv(d).tag.cls : ''}">${esc(vpnDv(d).tag.t)}</span>` : ''}</p>${up ? `<p class="dim small mdl">${onMain(d) ? 'On the main router, not on this access point.' : 'On a cable here or on the main router. This access point can only tell for Wi-Fi.'}</p>` : ''}${mdLine(d.mdns)}<p><button class="linkbtn blue" data-usage="${esc(d.mac)}">Traffic history</button></p></div></div>
+      <div class="dtitle"><span class="bigico">${devIcon(d, 28)}</span><div><h2>${esc(d._c.label)}</h2><p>${esc(d._c.kind)}${d._c.guess ? ' (guessed from its traffic)' : ''}${netOf(d)}${d.node && !d.offline ? ` · on ${esc(apName(d))}` : ''}${d.me ? ' <span class="tag blu">This device</span>' : ''}${d.blocked ? ' <span class="tag red">Blocked</span>' : ''}${d.offline ? ' <span class="tag">Offline</span>' : vpnDv(d) ? ` <span class="tag${vpnDv(d).tag.cls ? ' ' + vpnDv(d).tag.cls : ''}">${esc(vpnDv(d).tag.t)}</span>` : ''}</p>${up ? `<p class="dim small mdl">${onMain(d) ? 'On the main router, not on this access point.' : 'On a cable here or on the main router. This access point can only tell for Wi-Fi.'}</p>` : ''}${mdLine(d)}<p><button class="linkbtn blue" data-usage="${esc(d.mac)}">Traffic history</button></p></div></div>
       <div class="dstats">
         ${bare ? '' : `<span>Download<b>${rate(d.down_bps)}</b></span><span>Upload<b>${rate(d.up_bps)}</b></span>`}
         ${stats}
@@ -1236,6 +1178,7 @@ function drawTopo() {
   const upAct = up ? `data-upf tabindex="0" role="button" aria-label="${esc(`${up.label}, ${plural(up.n, 'device')}. Open in Devices`)}"` : '';
   const gsvg = inner => `<svg width="20" height="20" viewBox="0 0 24 24" class="li">${inner}</svg>`;
   const glyphFor = d => { const br = d._c.brand && BRAND[d._c.brand];
+    if (br?.g) return brandSvg(d._c.brand, 20);
     return br ? (br.img ? `<image href="${br.img}" width="20" height="20"/>` : `<svg width="20" height="20" viewBox="0 0 24 24"><path d="${br.p}" style="fill:${br.c}"/></svg>`) : gsvg(ICON[d._c.ic] || ICON.unknown); };
   // node: x,y = top-left corner; long names end in an ellipsis instead of being cut mid-letter by the clip
   const node = (x, y, w, label, sub, glyph, mac, tail = '', act = '') => `<g class="node" ${mac ? `data-dev="${esc(mac)}" tabindex="0" role="button" aria-label="${esc(label + tail + ', ' + sub)}"` : act} transform="translate(${x} ${y})"><title>${esc(label + tail)}</title>
@@ -1879,7 +1822,10 @@ const redaction = window.LOOKOUT_KIT.redaction();
 // the names to hide besides addresses: device names and hostnames, and the Wi-Fi names (SSIDs)
 function redactNames() {
   const n = new Set();
-  D.devices.concat(D.offline).forEach(d => { if (d.name || d.host || /^Device /.test(d._c.label)) n.add(d._c.label); if (d.name) n.add(d.name); if (d.host) n.add(d.host); if (d.mdns && d.mdns.name) n.add(d.mdns.name); });
+  D.devices.concat(D.offline).forEach(d => {
+    if (d.name || d.host || d._c.product || d._c.source === 'mac' || /^Device /.test(d._c.label)) n.add(d._c.label);
+    for (const name of [d.name, d.host, d.mdns?.name, d._c.product]) if (name) n.add(name);
+  });
   D.radios.forEach(r => (r.bss || []).concat(r).forEach(x => x.ssid && n.add(String(x.ssid))));
   (D.lookouts || []).forEach(p => p.name !== 'OpenWrt' && n.add(p.name)); if (D.router.hostname && D.router.hostname !== 'OpenWrt') n.add(D.router.hostname);   // the other lookouts' host names, and this one's (the header shows it)
   const GENERIC = /^(i?phone|ipad|ipod|mac|imac|mac ?mini|macbook( pro| air)?|apple tv|android( phone| tv)?|tv|smart tv|laptop|desktop|pc|tablet|watch|printer|camera|speaker)$/i;

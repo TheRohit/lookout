@@ -131,7 +131,7 @@ module sees the current one; tables that are only changed are captured once.
 | `insights.lua` | `INS`, `q`, `day dev z24 fmin up ping boot pick screen cloud save tick pingevery` | insx core |
 | `geo.lua` | `geoinit where gfind pfx wadd wfix step` | insx geo parts |
 | `geoprobe.lua` | `hintsinit place decide prdone prsave prload probe rdnshint hdrhint iata ok awsreg` | insx placement parts |
-| `mdns.lua` | `state`, `tick(t)`, `info(ip)`, `parse(pkt, ip)`, `dnsname`, `SVC` | mdns |
+| `mdns.lua` | `state`, `tick(t)`, `info(ip[, mac])`, `parse(pkt, ip)`, `dnsname`, `SVC` | mdns |
 | `cast.lua` (no init) | `guess(devs, t, live)` | AirPlay/Cast guess in devices_step |
 | `blackbox.lua` | `BB`, `keep(msg)`, `kmsg()`, `push(t, snap)`, `summary(bb)`, `archive(crash_ts, boot)`, `keep_prev(boot)` | BB, bb_*, crash_archive |
 | `reboots.lua` | `check()`, `crashinfo()` | reboot_events, crashinfo |
@@ -139,6 +139,19 @@ module sees the current one; tables that are only changed are captured once.
 | `adblock.lua` | `tick(t)`, `ab`, `st` (probe status) | adblock_tick |
 | `router.lua` | `step(st, ctot, cidle, mt, ma, up_s)` -> cpu_pct, uptime | sys_step |
 | `perf.lua` | `init(L)`, `tick(t)` (reached as `L.perf_tick`: `step()` is at Lua 5.1's 60-upvalue limit), `doc(t)`; pure `parse_stat parse_statm parse_cpu parse_mem script group split push` | new (the Performance page, `op=perf`; docs/schema.md, Performance). Off in replay and one-shot runs, so the golden runs are unchanged |
+
+Device identity: `analytics/mdns.lua` reads service announcements into the existing `mdns` shape.
+`model.js` derives the display identity in `deviceIdentity` for online and offline devices. Match
+specific models before generic services. A service is not proof of a brand. Keep display names
+independent of classification and never use inferred identity to key traffic or controls.
+
+App attribution: `apps.appof` chooses the longest domain suffix. `dnsstate` keeps the queried alias
+over shared infrastructure, but prefers a dedicated media hop for the same or an unknown app.
+Keep `apps.is_media`, the older-flow fallback in `model.js`, and the mock in sync. The optional
+third column in `apps.APPMAP` is the Insights activity class: video (v), audio (a), calls (c),
+games (g), bulk (b), or background-only (s). Plain rows are interactive unless in the original
+`SYSTEM` or Insights lists. Prefer dedicated service domains, not shared hosting suffixes;
+test positive and lookalike cases in `tests/unit/apps_test.lua`. Embedded marks live in `icons.js`.
 
 Module dependencies have no cycles at load time; `geoprobe.lua` reaches `geo.lua` through a
 lazy `require` because `geo.lua` requires it.

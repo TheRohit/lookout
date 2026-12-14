@@ -52,7 +52,7 @@ Both bands with channel, width, transmit power, client count, average signal and
 ![Wi-Fi radios](screens/radios.png)
 
 ### Devices
-Filter by status, band and device type, and search by name, IP, MAC or app. The list is sorted by bandwidth. Each device page shows the path to the internet, **Using now** (the apps and sites it is talking to, about 100 known apps, plus a plain line like *"Downloading from Steam, probably."*), a 24-hour signal and activity chart, connectivity logs, connections and who it talks to. You can rename it, capture 30 seconds of traffic as `.pcap`, or block its internet. Devices that advertise themselves over mDNS (AirPlay, Google Cast, HomeKit…) show up by name instead of MAC address. Devices with a private (random) MAC are listed too, and the device you are viewing from gets a **You** badge.
+Filter by status, band and device type, and search by name, maker, model, IP, MAC or app. The list is sorted by bandwidth. Each device page shows the path to the internet, **Using now** (the apps and sites it is talking to, over 430 known apps, plus a plain line like *"Downloading from Steam, probably."*), a 24-hour signal and activity chart, connectivity logs, connections and who it talks to. You can rename it, capture 30 seconds of traffic as `.pcap`, or block its internet. Lookout uses local service announcements to identify a device’s maker and model, even with a private MAC. Your saved name takes priority. App matching uses hostnames, including dedicated media servers in DNS aliases, not the contents of encrypted pages. Devices with a private (random) MAC are listed too, and the device you are viewing from gets a **You** badge.
 
 ![Devices](screens/devices.png)
 

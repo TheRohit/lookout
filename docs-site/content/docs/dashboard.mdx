@@ -19,15 +19,19 @@ A DNS health warning appears when the resolver keeps answering lookups but no ne
 
 ### Devices
 
-Filter devices by status, Wi-Fi band, or type, and search by name, IP, MAC, or active app. Choose **Most traffic**, **Name A–Z**, or **Last seen** to sort the list. Open the Devices options menu and choose **Download shown devices (CSV)** to export the filtered list in the displayed order. Your current device carries a **You** badge.
+Filter devices by status, Wi-Fi band, or type, and search by name, maker, model, IP, MAC, or active app. Choose **Most traffic**, **Name A–Z**, or **Last seen** to sort the list. Open the Devices options menu and choose **Download shown devices (CSV)** to export the filtered list in the displayed order. Your current device carries a **You** badge.
 
 Open any device to see:
 
-- Its path to the internet and **Using now** apps and sites (about 100 recognized apps, with live speeds per app and site on routers that count traffic per connection)
+- Its path to the internet and **Using now** apps and sites (over 430 recognized apps, with live speeds per app and site on routers that count traffic per connection)
 - A 24-hour signal and activity chart, connectivity logs, and active connections
 - Controls to rename the device, block its internet access, route it through a [per-device VPN](/docs/per-device-vpn), or capture 30 seconds of traffic as a `.pcap` file
 
-Devices advertising over mDNS (AirPlay, Google Cast, HomeKit) appear by name instead of MAC address.
+Lookout uses the name, maker and model a device announces on the local network, even when it uses a private Wi-Fi address. Open the device to see its model and services, such as printing or casting. A name you set always wins. You can still search for the original name or model.
+
+If a device shares less information, Lookout uses its hostname, network adapter vendor or activity as clues. A casting service alone doesn't identify a TV, and the adapter vendor may not be the device maker.
+
+**Using now** recognizes streaming services, games, messaging, work and AI tools, Indian shopping and delivery services, and more. It matches hostnames, including dedicated media servers. When a wider platform and one of its apps both match, the more specific name wins. Background connections such as cloud backups and smart devices don't count towards time in apps. Looking up an app's website alone doesn't mean a stream is playing. Lookout doesn't read page contents or the path of an encrypted URL. If a device bypasses the router's DNS or several apps share a server, some connections may be missing or attributed incorrectly.
 
 ![Devices list with live bandwidth and active apps](/screens/devices.png)
 

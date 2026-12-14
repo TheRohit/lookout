@@ -292,6 +292,68 @@ function wizard(routes, hash, saved, state = null, tag = null) {
   a._c.label = "=2+2";
   check("devices: the row leaves spreadsheet escaping to the CSV serializer", M.deviceCSVRow(a)[0], "=2+2");
 }
+{
+  const M = page(["model.js"]).LOOKOUT_MODEL;
+  const base = { mac: "02:00:00:70:93:89", ip6: [], apps: [] };
+  const identify = (model, services, maker, more = {}) => M.deviceIdentity({ ...base, ...more, mdns: { model, maker, services } });
+  for (const [model, services, maker, want] of [
+    ["Mac16,12", ["airplay", "companion"], null, ["Apple", "MacBook Air"]],
+    ["Mac16,10", ["airplay"], null, ["Apple", "Mac mini"]],
+    ["AppleTV14,1", ["airplay"], null, ["Apple", "Apple TV"]],
+    ["AudioAccessory5,1", ["raop"], null, ["Apple", "HomePod"]],
+    ["iPad13,18", ["companion"], null, ["Apple", "iPad"]],
+    ["55C6K", ["airplay"], "TCL", ["TCL", "TV"]],
+    ["BRAVIA 4K", ["cast"], null, ["Sony", "TV"]],
+    ["Google Nest Mini", ["cast"], null, ["Google", "Smart speaker"]],
+    ["Chromecast Audio", ["cast"], null, ["Google", "Smart speaker"]],
+    ["Brother HL-L2350DW", ["printer"], null, ["Brother", "Printer"]],
+    ["HP LaserJet Pro", ["ipps"], null, ["HP", "Printer"]],
+    ["Beam", ["airplay", "spotify"], "Sonos", ["Sonos", "Speaker"]],
+    ["Sonos Beam", ["raop"], "Sonos, Inc.", ["Sonos", "Speaker"]],
+    [null, ["airplay"], null, ["", "AirPlay device"]],
+    [null, ["cast"], null, ["", "Cast device"]],
+    ["Lamp", ["homekit"], "Unknown maker", ["Unknown maker", "HomeKit device"]]
+  ]) {
+    const c = identify(model, services, maker);
+    check("devices: " + (model || services) + " with private MAC", [c.maker, c.kind], want);
+  }
+  for (const [model, maker, services, kind, brand, product] of [
+    ["Google Nest Mini", "Google LLC", ["cast"], "Smart speaker", "google", "Google Nest Mini"],
+    ["HP OfficeJet 9010", "Hewlett-Packard", ["printer"], "Printer", "hp", "HP OfficeJet 9010"],
+    ["EPSON ET-2750", "Seiko Epson Corp.", ["ipps"], "Printer", "epson", "EPSON ET-2750"],
+    ["UE55TU8000", "Samsung Electronics Co., Ltd.", ["airplay"], "TV", "samsung", "Samsung UE55TU8000"],
+    ["OLED55C1PUB", "LG Electronics", ["airplay"], "TV", null, "LG OLED55C1PUB"],
+    ["50A6G", "Hisense", ["airplay"], "TV", null, "Hisense 50A6G"],
+    ["RX-V6A", "Yamaha Corporation", ["airplay"], "Audio receiver", null, "Yamaha RX-V6A"],
+    [null, null, ["companion", "printer"], "Apple device", "apple", "Apple"]
+  ]) {
+    const c = identify(model, services, maker);
+    check("devices: " + maker + " uses one display maker", [c.kind, c.brand, c.product], [kind, brand, product]);
+  }
+  const laptop = identify("MacBook10,1", ["airplay"], null, { host: "MacBook" });
+  check("devices: plain MacBook model IDs identify laptops", [laptop.kind, laptop.ic], ["MacBook", "laptop"]);
+  const offline = M.deviceIdentity({ mac: base.mac, offline: true });
+  check("devices: an offline device without an address or name still has a sortable identity",
+    [offline.label, offline.kind, offline.ic, offline.brand, offline.product, offline.model, offline.source, offline.guess],
+    ["Device 70:93:89", "Unknown device", "unknown", null, "", "", "unknown", false]);
+  check("devices: no raw family code as the only name", identify("AppleTV6,2", ["airplay"]).label, "Apple TV 70:93:89");
+  const renamed = { ...base, mac: "60:32:B1:70:93:89", name: "My iPhone", host: "desktop-test",
+    mdns: { name: "Office", maker: "Brother", model: "Brother HL-L2350DW", services: ["printer"] } };
+  renamed._c = M.deviceIdentity(renamed);
+  check("devices: renaming keeps model, not hostname or adapter brand",
+    [renamed._c.label, renamed._c.kind, renamed._c.product, renamed._c.brand], ["My iPhone", "Printer", "Brother HL-L2350DW", null]);
+  for (const query of ["brother", "l2350", "office"]) check("devices: find a renamed device by " + query, M.filterDevices([renamed], query, "name").length, 1);
+  check("devices: a known adapter vendor does not imply a router", M.deviceIdentity({ mac: renamed.mac }).kind, "TP-Link device");
+  check("devices: no brand from unrelated hostname substrings", M.deviceIdentity({ ...base, host: "machine-1" }).kind, "Unknown device");
+  check("devices: no product from a custom label", M.deviceIdentity({ ...base, name: "Apple TV" }).kind, "Unknown device");
+  check("devices: a model is useful without a friendly name", identify("HL-L2350DW", ["printer"], "Brother").label, "Brother HL-L2350DW");
+  check("devices: unrecognized maker never selects an icon by object property", identify("Pro", ["cast"], "constructor").brand, null);
+  check("devices: specific host beats generic AirPlay service", identify(null, ["airplay"], null, { host: "MacBookPro" }).kind, "Mac");
+  check("devices: traffic-only evidence remains a guess", M.deviceIdentity({ ...base, apps: [["iCloud", 1]] }).guess, true);
+  check("devices: wifi sensor hostname adds a type, not a serial number", M.deviceIdentity({ ...base, host: "zhimi-airpurifier-m1_miio1234" }).kind, "Air purifier");
+  check("devices: a hostname does not invent an exact model", M.deviceIdentity({ ...base, host: "roborock-vacuum-s5-abc" }).model, "");
+}
+
 function callPage(routes) {
   const R = router(routes), P = page(["call.js"], { fetch: R.fetch });
   Object.assign(P.LOOKOUT_CALL.config, { QUEUED_EVERY: 0, RETRY_EVERY: 0, REMOTE_EVERY: 0, SETUP_EVERY: 0 });
@@ -878,8 +940,8 @@ for (const f of readdirSync(new URL("../router/www/", import.meta.url)).filter(f
       check("ui: Channels counts and warns about the devices on this router's own radio only, and keeps your access points apart from the neighbours",
         [/const devCount = b => \{[^\n]*d\.link === 'wifi' && !d\.node && d\.band === b/.test(chs), /d\.me && d\.link === 'wifi' && !d\.node && d\.band === b/.test(chs),
          /hit = N\.filter/.test(chs) && /N = nbs\(R\)/.test(chs), /Your access points \(\$\{Y\.length\}\)/.test(chs), /uses'\} \$\{c\.cs\.length > 1 \? 'these channels' : 'this channel'\} too/.test(chs)], [true, true, true, true, true]);
-      check("ui: a device with no name is called by its maker (TP-Link 70:93:89), never 'Device' when the maker is known",
-        [/\$\{MAKER\[OUI\[\(d\.mac \|\| ''\)\.slice\(0, 8\)\]\] \|\| 'Device'\} \$\{d\.mac\.slice\(-8\)\}/.test(app), /tplink: 'TP-Link'/.test(app)], [true, true]);
+      check("ui: a device with no name is called by its maker when known",
+        page(["model.js"]).LOOKOUT_MODEL.deviceIdentity({ mac: "60:32:b1:70:93:89" }).label, "TP-Link 70:93:89");
       check("ui: the device page names its access point twice at most (the line under the name, the path), a wired one behind it as on it, cable port lan2",
         [/<span>Access point<b>/.test(app), /wired && d\.node \? hop\(svgI\('ap'\), esc\(apName\(d\)\), d\.port \? `Cable, port \$\{esc\(d\.port\)\}`/.test(app), /`Wired\$\{d\.node \? `, on \$\{apName\(d\)\}` : ''\}/.test(app)], [false, true, true]);
       check("ui: the Wi-Fi page measures from the access point a device is on and saves which one", [/W\.meas\.node = s\.node \|\| null/.test(wf), /\.\.\.\(m\.node \? \{ node: m\.node \} : \{\}\)/.test(wf), /measured by \$\{esc\(apNm\(sta\.node\)\)\}/.test(wf)], [true, true, true]);
@@ -1189,6 +1251,19 @@ for (const f of readdirSync(new URL("../router/www/", import.meta.url)).filter(f
   check("usingLead: measured rates pick mirror site over idle Netflix",
     M.usingLead(tvMirror, { flowBytes: true, now }),
     { kind: "site", name: "midnightignite.me", verb: "Pulling from", bps: 32.8e6, measured: true });
+
+  const logos = page(["icons.js"]);
+  ok("apps: TorBox uses its local icon", logos.LOOKOUT_APPS.TorBox.img.startsWith("data:image/png;base64,"));
+  const catalog = [...read("router/lib/lookout/analytics/apps.lua").matchAll(/^  \{ "([^"]+)", \{/gm)].map(m => m[1]);
+  ok("apps: documented catalog size and unique names", catalog.length > 430 && new Set(catalog).size === catalog.length);
+  check("apps: additional app marks are available locally", catalog.filter(n => !logos.LOOKOUT_APPS[n]), []);
+  const edge = host => M.usingLead({ down_bps: 18e6, flows: [[host, 0, 0, 0, "TorBox"]],
+    using: { apps: [["TorBox", 1, now, 0]] } }, { now, flowBytes: false });
+  check("usingLead: older collectors with an API socket are not streaming", edge("api.torbox.app"), null);
+  check("usingLead: an unrelated host must not match a CDN substring", edge("tb-cdn.io.example.org"), null);
+  check("usingLead: older collectors recognize a dedicated edge", edge("EU01.TB-CDN.IO")?.name, "TorBox");
+  check("usingLead: match only the host in an edge URL", edge("https://EU01.TB-CDN.PW.:443/video")?.name, "TorBox");
+  check("usingLead: an edge in a path does not count", edge("https://example.org/path.tb-cdn.io"), null);
 
   // 2. Measured flow_bytes: TorBox app pulling 32.8 Mbps -> picks TorBox
   const tvTorbox = {

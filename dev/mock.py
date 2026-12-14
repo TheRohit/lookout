@@ -238,11 +238,35 @@ DOMS = {
  '192.168.30.101': [('i.instagram.com', 70), ('www.youtube.com', 30)], '192.168.30.102': [('mmg.whatsapp.net', 30), ('gateway.icloud.com', 12)],
  '192.168.40.10': [('p2p.hik-connect.com', 18)],
 }
-APP = {'steam':'Steam','discord':'Discord','msftconnecttest':'Microsoft','anthropic':'Claude','github':'GitHub','google':'Google','gstatic':'Google','icloud':'iCloud',
-       'youtube':'YouTube','googlevideo':'YouTube','netflix':'Netflix','grammarly':'Grammarly','instagram':'Instagram','whatsapp':'WhatsApp','spotify':'Spotify','tuya':'Tuya','amazon':'Amazon'}
+# A small subset of the collector's domain suffixes covering the mock devices.
+APP = {
+    'Steam': 'steamcontent.com steampowered.com steamstatic.com steampipe.akamaized.net',
+    'Discord': 'discord.com discord.gg discordapp.com', 'Microsoft': 'msftconnecttest.com',
+    'Claude': 'anthropic.com', 'GitHub': 'github.com', 'Google': 'google.com gstatic.com googleapis.com',
+    'iCloud': 'icloud.com', 'YouTube': 'youtube.com googlevideo.com', 'Netflix': 'netflix.com nflxvideo.net',
+    'Grammarly': 'grammarly.com', 'Instagram': 'instagram.com', 'WhatsApp': 'whatsapp.net whatsapp.com',
+    'Spotify': 'spotify.com', 'Tuya': 'tuyain.com tuya.com tuyaeu.com', 'Amazon': 'amazon.com',
+    'TorBox': 'torbox.app torbox.cooking tb-cdn.pw tb-cdn.io',
+}
+SUFFIX = {domain: app for app, domains in APP.items() for domain in domains.split()}
+def hostof(d):
+    try:
+        u = urlparse(d.strip() if '://' in d else '//' + d.strip())
+        h = (u.hostname or '').strip('.')
+        if '..' not in h and re.fullmatch(r'[\w.-]+', h) and (u.port is None or u.port <= 65535):
+            return h
+    except ValueError:
+        pass
+    return ''
 def appof(d):
-    for k, v in APP.items():
-        if k in d: return v
+    h = hostof(d)
+    while h:
+        if h in SUFFIX: return SUFFIX[h]
+        h = h.partition('.')[2]
+def mediaof(d):
+    h = hostof(d)
+    if re.search(r'(^|\.)(nflxvideo\.net|steamcontent\.com|steampipe\.akamaized\.net|tb-cdn\.(pw|io))$', h) or re.match(r'^r+\d.*\.googlevideo\.com$', h):
+        return appof(h)
 def series(n, step, peak):
     out = {'d': [], 'u': [], 'w': [], 'c': []}
     for i in range(n):
@@ -1123,7 +1147,7 @@ def state():
         if FEATURES['per_device_domains']: d['dns']['domains'] = [[n, v] for n, v in doms]
         ua = [[n, rnd.randint(1, 6) if i < 2 else 0, int(t - (0 if i < 2 else rnd.randint(30, 500))), 0] for i, (n, _) in enumerate(d['dns']['apps'])]
         usites = [['warp.dev', 3], ['akadns.net', 1]] if ip == '192.168.1.5' and flows_ok else []
-        umedia = sorted({appof(dom) for dom, _ in doms if any(dom.endswith(s) for s in ('googlevideo.com', 'nflxvideo.net', 'steamcontent.com', 'tb-cdn.pw'))} - {None})
+        umedia = sorted({mediaof(dom) for dom, _ in doms} - {None})
         d['using'] = {'apps': ua if flows_ok else [], 'sites': usites, 'ips': rnd.randint(0, 20) if flows_ok else None,
                       'p2p': [6881, 84] if ip == '192.168.1.11' and flows_ok else None, 'cast': None, 'castto': None}
         if flows_ok:

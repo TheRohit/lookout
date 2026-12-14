@@ -3,6 +3,11 @@
 All notable changes to lookout. Versions follow `packaging/VERSION`; the packages are
 `<version>-r<release>`.
 
+## Unreleased
+
+- **Devices:** Find devices by maker or model from local service announcements, even with a private Wi-Fi address. Custom names take priority.
+- **App recognition:** Recognize over 430 apps, including more streaming, gaming, work, shopping and delivery services. Prefer the most specific hostname and recognize media servers behind DNS aliases.
+
 ## 1.0.5
 
 - **USB history free-space check** (#57): check storage space on the active history drive (`data_dir` / USB mount) instead of router flash, eliminating false "low space" warnings when history is stored on USB.

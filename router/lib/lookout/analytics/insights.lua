@@ -59,12 +59,17 @@ function insx.init(L_)
   -- backups go to "~bulk", in use with no known app to "~other".
   insq.cls = { YouTube = "v", Netflix = "v", ["Prime Video"] = "v", JioHotstar = "v", ["Disney+"] = "v", SonyLIV = "v",
     ZEE5 = "v", ["Apple TV"] = "v", Twitch = "v", Crunchyroll = "v", Vimeo = "v", ["GeForce NOW"] = "v",
-    TorBox = "v", ["Real-Debrid"] = "v", AllDebrid = "v", Premiumize = "v",
+    Hulu = "v", Max = "v", ["Paramount+"] = "v", Peacock = "v", Plex = "v", ["Sun NXT"] = "v",
+    Tidal = "a", Deezer = "a", Gaana = "a", PyPI = "b", MediaFire = "b", PikPak = "b",
+    TorBox = "v", ["Debrid-Link"] = "v", ["Real-Debrid"] = "v", AllDebrid = "v", Premiumize = "v",
     Spotify = "a", ["Apple Music"] = "a", JioSaavn = "a", SoundCloud = "a",
     Zoom = "c", ["Google Meet"] = "c", Teams = "c",
     Steam = "g", PlayStation = "g", Xbox = "g", ["Epic Games"] = "g", ["Riot Games"] = "g", BGMI = "g", ["Free Fire"] = "g",
     ["Call of Duty"] = "g", ["Battle.net"] = "g", EA = "g", Roblox = "g", Minecraft = "g", Ubisoft = "g", Nintendo = "g",
     Supercell = "g", npm = "b", Docker = "b" }                      -- everything else is "i" (interactive)
+  for _, app in ipairs(A.APPMAP) do
+    if app[3] and app[3] ~= "s" then insq.cls[app[1]] = app[3] end
+  end
   insq.gapok = { v = 120, a = 300, g = 60, c = 30, i = 60, b = 60 }   -- quiet seconds bridged, per class
   insx.INS, insx.q = INS, insq
 end
