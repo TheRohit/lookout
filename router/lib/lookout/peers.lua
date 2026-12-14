@@ -274,6 +274,7 @@ local function codepoints(s)
   return out
 end
 local function utf8_ok(s) return codepoints(s) ~= nil end
+M.utf8_ok = utf8_ok
 -- spaces off both ends, a byte at a time (a pattern like " +$" walks every run of spaces in
 -- the text again and again: seconds of work for one crafted datagram)
 local function trim(s)

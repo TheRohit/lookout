@@ -54,7 +54,7 @@ plus synthetic history, DNS stats, events and flows.
     --aps=N          N access points the owner named (Settings › Access points, the Overview card, Topology);
                      with 2 and more the last one is not answering (an event and a health item). Add, Rename
                      and Remove change them (op=ap_add, ap_rename, ap_remove); at most 8
-    --ubus           with --aps: the access points share which devices are on them (lib/lookout/apfeed.lua):
+    --ubus           enable trial Wi-Fi changes with --device generic; with --aps: the access points share which devices are on them (lib/lookout/apfeed.lua):
                      the first two connected (devices, radios with channel busy), the third's sign-in gone
                      (auth), the fourth answering over HTTPS only, the fifth and on not set up yet (Show which
                      devices are on it: op=ap_setup, ap_check, ap_unlink work), and the last of 2 and more,
@@ -150,6 +150,7 @@ or a JSON content type. The LuCI hand-off code is
 `dev/check-schema.py` imports this file and validates state() in every switch combination."""
 import json, random, re, time, math, os, sys, hashlib
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+import mock_networks
 import mock_setup, mock_sync, mock_remote, mock_spool, mock_channels, mock_update, mock_vpn, mock_perf
 from http.server import ThreadingHTTPServer, SimpleHTTPRequestHandler
 from urllib.parse import urlparse, parse_qs
@@ -159,10 +160,13 @@ KEY = 'devkey'
 FX = json.load(open(os.path.join(HERE, 'fixture.json')))
 SWITCHES = ['ap-slow', 'ubus', 'no-wifi', 'wired-only', 'no-dns', 'no-flows', 'no-flow-bytes', 'no-adblock', 'adguard', 'adguard-mine', 'adguard-extra', 'adguard-lowmem', 'no-adguard', 'no-block', 'no-capture', 'no-geo', 'remote', 'sites', 'health', 'sync', 'empty', 'queue', 'ap', 'read-only-channels', 'unread-busy', 'no-discovery', 'same-id', 'vlans', 'roams', 'feeder', 'live', 'ap-sibling', 'ap-quiet', 'ap-nearby', 'no-hostapd', 'you-on-ap', 'bridge', 'ap-chain', 'ap-http', 'update', 'vpn']
 SWITCHES.append('dns-silent')
+NETWORKS = mock_networks.Inventory()
 OPT = {'device': 'airtel'}
 def configure(argv):
     """Set the switches (a list like ['--device', 'generic', '--no-dns']); returns the port, if one was given."""
     global CONF, APS
+    global NETWORKS
+    NETWORKS = mock_networks.Inventory()
     OPT.clear(); OPT['device'] = 'airtel'; port = None; CONF = None; APS = None; dev_given = False
     if '--showcase' in argv: OPT['showcase'] = True
     it = iter([x for a in argv for x in (SHOWCASE if a == '--showcase' else [a])])
@@ -1377,6 +1381,19 @@ class H(SimpleHTTPRequestHandler):
         if op == 'state':   # api.lua adds the device that asks
             doc = json.load(open(OPT['state'])) if OPT.get('state') else state()
             return self.j(200, doc | {'you': {'ip': '192.168.1.15', 'mac': '7e:29:99:fd:af:e5'}})
+        if op in ('networks', 'network_change'):
+            body = None
+            if op == 'network_change':
+                if method != 'POST': return self.j(405, {'error': 'POST required'})
+                n = int(self.headers.get('Content-Length', 0) or 0)
+                body = json.loads(self.rfile.read(n) or b'{}')
+                if not isinstance(body, dict): body = {}
+            elif method != 'GET': return self.j(405, {'error': 'GET'})
+            doc = json.load(open(OPT['state'])) if OPT.get('state') else state()
+            caller = next((d.get('link', {}) for d in doc.get('devices', []) if d.get('mac') == '7e:29:99:fd:af:e5'), {})
+            manage = OPT.get('ubus') and OPT['device'] == 'generic' and not OPT.get('state')
+            return self.j(*NETWORKS.request(doc.get('radios', []), manage, body,
+                                            None if caller.get('node') else caller.get('ifname')))
         if op == 'wifi': return self.j(200, wifi(op, {}))
         if op == 'update':   # lib/lookout/update.lua view() of the last check (dev/mock_update.py)
             if method != 'GET': return self.j(405, {'error': 'GET'})

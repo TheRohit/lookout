@@ -188,7 +188,7 @@ function classify(d) {
 const devIcon = (d, s = 20) => d._c.brand && BRAND[d._c.brand] ? brandSvg(d._c.brand, s) : svgI(d._c.ic, s);
 
 /* ---------- state ---------- */
-const VIEWS = ['dash', 'ins', 'map', 'wifi', 'channels', 'topo', 'radios', 'aps', 'clients', 'vpn', 'flows', 'perf', 'logs', 'settings', 'sync', 'remote'];
+const VIEWS = ['dash', 'ins', 'map', 'wifi', 'networks', 'channels', 'topo', 'radios', 'aps', 'clients', 'vpn', 'flows', 'perf', 'logs', 'settings', 'sync', 'remote'];
 const S = { view: 'dash', ap: null, range: 'd1', series: 'wan', hi: null, show: { d: true, u: true, c: true }, sel: null, md: false, fopen: false, tab: 'logs', q: '', deviceSort: 'traffic', bands: {}, rband: 'all', types: {}, status: { on: true, off: false }, caps: {}, nets: {}, aps: {} };   // bands, nets, aps: connection, network and access point filters, key -> false when hidden
 const root = document.documentElement;
 let D = null, failCount = 0, busy = false;
@@ -240,6 +240,7 @@ dlg.addEventListener('mousedown', e => { if (e.target === dlg) fin(null); });
 // 401 brings this box up (call.js onAuth); requests and their failures are call.js's.
 function showKey(err) {
   fin(null);
+  window.LK_NETWORKS?.leave();
   const was = $('keybox').hidden; $('keybox').hidden = false; $('app').inert = true; $('keyerr').textContent = err || '';
   if (was || err) setTimeout(() => { $('keyin').focus(); $('keyin').select(); }, 50);
   if (was) keyWho();
@@ -1372,7 +1373,7 @@ function drawRadioBands() {
   const TH = [0, 5, 10, 15, 20, 25, 35], LB = ['0%', '5%', '10%', '15%', '20%', '25%', '35%+'], devs = ownWifi(), none = !D.radios.length;
   $('rCov').hidden = none; $('rDevs').closest('.card2').hidden = none && !D.apRadios.length;
   if (none && D.apRadios.length) return put('rBands', `<div class="card2" style="grid-column:1 / -1"><div class="th"><h2>Wi-Fi radios</h2></div><p class="note" style="margin:0">This ${BOX()} has no Wi-Fi of its own; showing your access points.</p></div>`);
-  if (none) return put('rBands', `<div class="card2" style="grid-column:1 / 3"><div class="th"><h2>Wi-Fi radios</h2></div><div class="wait"><div class="xbig">${D.has('wifi') ? 'No radios reported' : 'Not available'}</div><div class="sub">${D.has('wifi') ? `The ${BOX()} did not list any Wi-Fi radios.` : esc(D.why('wifi'))}</div></div></div>`);
+  if (none) return put('rBands', `<div class="card2" style="grid-column:1 / -1"><div class="th"><h2>Wi-Fi radios</h2><div class="r"><button class="btn2 ghost" data-go="networks">Wi-Fi networks</button></div></div><div class="wait"><div class="xbig">${D.has('wifi') ? 'No radios reported' : 'Not available'}</div><div class="sub">${D.has('wifi') ? `The ${BOX()} did not list any Wi-Fi radios.` : esc(D.why('wifi'))}</div></div></div>`);
   put('rBands', D.radios.map(r => { const b = r.band, ds = devs.filter(d => d.band === b), ws = ds.filter(d => d.sig), avg = ws.length ? Math.round(ws.reduce((s, d) => s + d.sig, 0) / ws.length) : null;
     const dn = ds.reduce((s, d) => s + (d.down_bps || 0), 0), up = ds.reduce((s, d) => s + (d.up_bps || 0), 0), on = chOn(r), opts = widths(b, r), mhz = r.freq_mhz || chMhz(b, r.channel);
     const far = ws.filter(d => d.sig <= -70).length, bad = ds.filter(d => (d.retry || 0) >= 10).sort((x, y) => y.retry - x.retry);
@@ -1952,8 +1953,15 @@ function needScripts(view) {
   if (view === 'map' && window.LOOKOUT_MODEL && window.LOOKOUT_MODEL.ins) window.LOOKOUT_MODEL.ins.load({ map: 1, maxAge: 60000 });
   return tasks.length ? Promise.all(tasks) : null;
 }
-function render() {
-  setOn('.rail button[data-view]', b => b.dataset.view === ({ wifi: 'radios', channels: 'radios', sync: 'settings', remote: 'settings' }[S.view] || S.view));
+function render(from = history.state?.from) {
+  if (S.view === 'channels') {
+    const b = $('chBack'), networks = from === 'networks';
+    b.dataset.go = networks ? 'networks' : 'radios';
+    b.dataset.tip = networks ? 'Back to Wi-Fi networks' : 'Back to Radios';
+    b.setAttribute('aria-label', b.dataset.tip);
+  }
+  if (S.view !== 'networks') window.LK_NETWORKS?.leave();
+  setOn('.rail button[data-view]', b => b.dataset.view === ({ wifi: 'radios', networks: 'radios', channels: 'radios', sync: 'settings', remote: 'settings' }[S.view] || S.view));
   { const inMore = ['map', 'topo', 'aps', 'vpn', 'flows', 'perf', 'logs', 'settings', 'sync', 'remote'].includes(S.view), on = inMore && document.querySelector('.rail button.on[data-view] span');
     $('navMore').classList.toggle('on', inMore); $('navMore').querySelector('span').textContent = on ? on.textContent : 'More'; }   // New design, phone: More names the page you're on
   document.querySelectorAll('.rail button[data-view]').forEach(b => { b.removeAttribute('aria-pressed'); if (b.classList.contains('on')) b.setAttribute('aria-current', 'page'); else b.removeAttribute('aria-current'); });
@@ -1961,7 +1969,7 @@ function render() {
   if (!D) return;
   drawBrand();
   // a section this router can't fill stays reachable (it says why) but its button is greyed
-  const NEED = { radios: 'wifi', wifi: 'wifi', channels: 'wifi', flows: 'flows', map: 'geo', vpn: 'vpn' };   // (vpn: greyed where caps.vpn is not ok; not in an access point's menu)
+  const NEED = { radios: 'wifi', wifi: 'wifi', networks: 'wifi', channels: 'wifi', flows: 'flows', map: 'geo', vpn: 'vpn' };   // (vpn: greyed where caps.vpn is not ok; not in an access point's menu)
   // (a router with no Wi-Fi of its own whose access points share theirs keeps its Wi-Fi pages: they say so)
   const can = f => f === 'wifi' ? wifiAny() : D.has(f);
   // …except on an access point: the pages only the main router can fill are not in its menu at all
@@ -1974,7 +1982,7 @@ function render() {
   if (wait) wait.then(() => { lazyErr.delete(viewAt); if (D) render(); }).catch(() => {
     if (!lazyErr.has(viewAt)) { lazyErr.add(viewAt); toast('Could not load this page. Trying again.', 'bad'); }
   });
-  keep({ dash: drawDash, clients: () => { drawFilters(); drawList(); drawDetail(); }, topo: drawTopo, radios: drawRadios, flows: drawFlows, logs: () => { drawEvents(); drawDays(); }, settings: drawSettings, aps: () => window.LK_APS && window.LK_APS.draw(), vpn: () => window.LK_VPN && window.LK_VPN.draw(), ins: () => window.LK_INS && window.LK_INS.draw(), map: () => window.LK_MAP && window.LK_MAP.draw(), wifi: () => window.LK_WIFI && window.LK_WIFI.draw(), channels: () => window.LK_CHAN && window.LK_CHAN.draw(), perf: () => window.LK_PERF && window.LK_PERF.draw(), sync: () => window.LK_SYNC && window.LK_SYNC.draw(), remote: () => window.LK_REMOTE && window.LK_REMOTE.draw() }[S.view]);
+  keep({ dash: drawDash, clients: () => { drawFilters(); drawList(); drawDetail(); }, topo: drawTopo, radios: drawRadios, flows: drawFlows, logs: () => { drawEvents(); drawDays(); }, settings: drawSettings, aps: () => window.LK_APS && window.LK_APS.draw(), vpn: () => window.LK_VPN && window.LK_VPN.draw(), ins: () => window.LK_INS && window.LK_INS.draw(), map: () => window.LK_MAP && window.LK_MAP.draw(), wifi: () => window.LK_WIFI && window.LK_WIFI.draw(), networks: () => window.LK_NETWORKS && window.LK_NETWORKS.draw(), channels: () => window.LK_CHAN && window.LK_CHAN.draw(), perf: () => window.LK_PERF && window.LK_PERF.draw(), sync: () => window.LK_SYNC && window.LK_SYNC.draw(), remote: () => window.LK_REMOTE && window.LK_REMOTE.draw() }[S.view]);
 }
 /* ---------- health banner: state.health[] (regressions since setup, plan 16.8). Dismissed items stay hidden until they clear and come back. ---------- */
 const HB = (() => { try { return JSON.parse(localStorage.getItem('lookout_health') || '{}'); } catch (e) { return {}; } })();
@@ -2016,7 +2024,7 @@ function drawBanner() {
    '+' when a device was open), so the in-page back buttons step back through history instead of piling
    up new entries. The web server answers a page address with index.html (uhttpd -E, packaging/values.conf;
    router/httpd.lua; dev/mock.py), and index.html sends /devices/ and deeper addresses back to /devices. ---------- */
-const SLUG = { dash: '', ins: 'insights', map: 'map', wifi: 'wifi', channels: 'channels', topo: 'topology', radios: 'radios', aps: 'access-points', clients: 'devices', vpn: 'vpn', flows: 'live', perf: 'performance', logs: 'logs', settings: 'settings', sync: 'sync', remote: 'remote' };
+const SLUG = { dash: '', ins: 'insights', map: 'map', wifi: 'wifi', networks: 'networks', channels: 'channels', topo: 'topology', radios: 'radios', aps: 'access-points', clients: 'devices', vpn: 'vpn', flows: 'live', perf: 'performance', logs: 'logs', settings: 'settings', sync: 'sync', remote: 'remote' };
 const BYSLUG = { ...Object.fromEntries(Object.entries(SLUG).map(([v, s]) => [s, v])), home: 'dash', 'index.html': 'dash' };   // /home and /index.html are Home too
 // the page is the address's last part; what comes before it is where the dashboard lives (/ on a router)
 const BASE = location.pathname.replace(/[^/]*$/, '');
@@ -2039,7 +2047,7 @@ const go = (view, mac) => {
   const from = here(), push = view !== S.view || !!mac !== S.md || (!!mac && mac !== S.sel) || ap !== (S.view === 'aps' ? S.ap : null) || usage !== usageMac;
   if (push) remember();
   usageMac = usage; if (usageMac) setPane('day');
-  S.view = view; S.ap = ap; S.fopen = false; S.md = !!mac; if (mac) S.sel = mac; render(); $('main').scrollTop = 0; $('detail').scrollTop = 0;
+  S.view = view; S.ap = ap; S.fopen = false; S.md = !!mac; if (mac) S.sel = mac; render(push ? from : undefined); $('main').scrollTop = 0; $('detail').scrollTop = 0;
   record(push, from);
   if (view === 'clients' && mac) document.querySelector('#clist li.sel')?.scrollIntoView({ block: 'nearest' });
   if (LIVE_VIEWS.has(view) && Date.now() - lastPollAt >= 2000 && !busy && !sessionExpired && !feederStopped && $('keybox').hidden) poll();

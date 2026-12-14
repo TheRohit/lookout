@@ -49,6 +49,8 @@ Every access point on one page: this router first, then each box with its device
 ### Wi-Fi radios
 Both bands with channel, width, transmit power, client count, average signal and traffic right now, a channel map, every device placed by signal strength, retries per device, the room coverage summary, and a table of every Wi-Fi device.
 
+**Wi-Fi networks** lists each local SSID by band, with links to its connected devices. On routers that report the settings, it also shows security, hidden names and disabled networks. On supported routers, add a network, rename it, change its password, security, visibility or client isolation, or turn it on or off. Only networks created here can be removed. Guest Wi-Fi uses an existing separate guest bridge. Reconnect and choose **Keep** within 90 seconds, or choose **Undo**. A router reboot or `rpcd` restart can prevent automatic undo.
+
 ![Wi-Fi radios](screens/radios.png)
 
 ### Devices

@@ -473,6 +473,25 @@ local function nlbw_rates(t)
   L.nlbw, L.nlbw_t, L.nlbwrate = cur, t, r
 end
 
+-- On demand only. Publish the allowlisted network fields, never raw wireless settings,
+-- service replies, planning capabilities or exception text (all can contain secrets).
+local networks_last = -1e9
+local function wifi_networks(t)
+  if ONESHOT or sys.replay then return end
+  local trial = sys.stat(RUN .. "/wifi-trial.json")
+  if not trial then
+    local w = sys.stat(RUN .. "/networks.want")
+    if not w or w.size == 0 or t - w.mtime >= 20 or w.mtime > t + 1 then return end
+    if t >= networks_last and t - networks_last < 15 and sys.stat(RUN .. "/networks.json") then return end
+  end
+  networks_last = t
+  local ok, body = pcall(function()
+    local radios = not L.wifi_dirty and L.rad or nil
+    return json.stringify(require("lookout.wifi_change").document({ cfg=cfg, run=RUN, collector=L }, radios))
+  end)
+  writef(RUN .. "/networks.json", ok and body or '{"v":1,"unavailable":true}')
+end
+
 -- the Channels page (wifienv.lua): radar heard is logged about once a minute (every 5 minutes when
 -- idle) whatever the page is doing; <run>/channels.json is rebuilt at most once a minute, and only
 -- while api.lua's op=channels keeps touching <run>/channels.want
@@ -480,13 +499,14 @@ local WENV = require "lookout.wifienv"
 local WSRC = WENV.source(cfg)
 local wenv_last = -1e9
 local function wifi_env(t, tickn)
+  wifi_networks(t)
   if not WSRC or ONESHOT then return end
   local ctx = { cfg = cfg, now = math.floor(t) }
   local want = sys.stat(RUN .. "/channels.want")
   -- every minute while the page is open; every 15 s for 5 min after a change, to show it land
   local ch = sys.stat(RUN .. "/chan.last")
   local every = (ch and t - ch.mtime < WENV.CHANGE_S) and 15 or 60
-  if want and t - want.mtime < 30 and t - wenv_last >= every then
+  if want and t - want.mtime < 30 and (t - wenv_last >= every or not sys.stat(RUN .. "/channels.json")) then
     wenv_last = t
     local ok, doc = pcall(WENV.build, ctx, DATA, WSRC)
     if ok then writef(RUN .. "/channels.json", json.stringify(doc)) else io.stderr:write("lookout: channels: " .. tostring(doc) .. "\n") end
@@ -587,8 +607,9 @@ local function step()
     end
   end
   -- after a reboot or Wi-Fi restart one radio can come up later than the collector; re-check every 3 cycles until both are there
-  if tickn % 30 == 1 or #L.rad == 0 or (#L.rad < 2 and tickn % 3 == 0) then
+  if L.wifi_dirty or tickn % 30 == 1 or #L.rad == 0 or (#L.rad < 2 and tickn % 3 == 0) then
     L.rad = WIFI:radios() or {}
+    L.wifi_dirty = nil
     L.isp_peer = first_hop() or L.isp_peer
     if tickn % 30 == 1 then local w = NP:topology().wan; pcall(G.sethome, w); pcall(L.find_isp, w); L.wan_phys = type(w) == "table" and w.phys_ifname or nil end
   end

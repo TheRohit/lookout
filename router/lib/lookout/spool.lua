@@ -60,7 +60,8 @@ function M.submit(run, action, args)
   local id = M.newid()
   local body = sys.json.stringify({ v = 1, id = id, action = action, args = clean, ts = sys.time() })
   -- sys.writef writes <path>.tmp and renames it, so the collector never sees half a request
-  if not sys.writef(cmd .. "/" .. id .. ".json", body) then return nil, "spool" end
+  local write = action == "network_change" and sys.writef_private or sys.writef
+  if not write(cmd .. "/" .. id .. ".json", body) then return nil, "spool" end
   return id
 end
 

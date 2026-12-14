@@ -99,7 +99,7 @@ end
 local TYPES = { html = "text/html; charset=utf-8", js = "text/javascript; charset=utf-8", css = "text/css; charset=utf-8",
                 svg = "image/svg+xml", png = "image/png", ico = "image/x-icon", json = "application/json", woff2 = "font/woff2" }
 local GZ_EXT = { html = true, js = true, css = true, svg = true, json = true }
-local WANTS_ADDR = { state = true, wifi = true, hello = true, feed = true }
+local WANTS_ADDR = { state = true, wifi = true, network_change = true, hello = true, feed = true }
 local REFUSE = { ["408"] = "408 Request Timeout", ["414"] = "414 URI Too Long", ["431"] = "431 Request Header Fields Too Large" }
 
 local api_handle, api_conf_mt

@@ -18,8 +18,9 @@ local function api(env, state, files, body, old)
   local viewer = T.readf(run .. "/viewer") ~= nil
   local want = T.readf(run .. "/channels.want") ~= nil
   local pwant = T.readf(run .. "/perf.want") ~= nil
+  local nwant = T.readf(run .. "/networks.want") == "1"
   os.execute("rm -rf " .. tmp)
-  return out, viewer, want, pwant
+  return out, viewer, want, pwant, nwant
 end
 
 T.test("api: lookout_key cookie opens the state", function()
@@ -64,6 +65,18 @@ T.test("api: op=state&v=1 serves the v1 document built from v2, byte-identical t
   -- a v1 file from an older collector passes through unchanged
   out = api({ QUERY_STRING = "op=state&v=1", HTTP_COOKIE = "lookout_key=k3y" }, '{"v":1,"devices":[]}')
   T.match(out, '{"v":1,"devices":%[%]}$')
+end)
+
+T.test("api: networks serves only fresh snapshots to signed-in readers", function()
+  local req = { QUERY_STRING = "op=networks", HTTP_COOKIE = "lookout_key=k3y" }
+  local files = { ["networks.json"] = '{"v":1,"networks":[{"ssid":"Guest"}]}' }
+  local out, viewer, _, _, want = api(req, nil, files)
+  T.ok(viewer and want)
+  T.match(out, '"ssid":"Guest"')
+  T.match(api(req, nil, files, nil, { "networks.json" }), '"pending":true')
+  local denied, _, _, _, marked = api({ QUERY_STRING = "op=networks" }, nil, files)
+  T.match(denied, "^Status: 401")
+  T.ok(not marked)
 end)
 
 T.test("api: op=channels serves channels.json and asks the collector to keep it fresh", function()
