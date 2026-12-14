@@ -6,7 +6,7 @@ local T = ...
 local LS = require "lookout.lan_shortcut"
 local S = require "lookout.settings"
 
-local FILE = "/etc/lookout-lan-redirect.json"
+local FILE = "/etc/lookout-lan-redirect.v1.json"
 local CFG = { lan_ip = "192.168.1.1", server_port = 8080 }
 
 local BASE = [[
@@ -100,6 +100,7 @@ local function fake(o)
   local dash = o.dash or 8080
   local cmds, asks = {}, {}
   local pending, reloads = nil, 0
+  local loaded = o.file and LS.port_of(o.file)
 
   local function main(t)
     for _, s in ipairs(S.parse(t)) do if s.name == "main" then return s end end
@@ -169,6 +170,9 @@ local function fake(o)
     if c == LS.RELOAD or c == LS.RESTART then
       reloads = reloads + 1
       if o.reload_ok == false and reloads == 1 then return 1 end
+      if c == LS.RESTART or not listed(text) or not loaded then
+        loaded = listed(text) and LS.port_of(file) or nil
+      end
       return 0
     end
     return 1
@@ -179,7 +183,7 @@ local function fake(o)
     if o.stopped then return nil end
     if reloads > 0 and (o.wait or 0) > 0 then o.wait = o.wait - 1; return nil end
     if o.admin_dies and reloads > 0 and port == 80 and name ~= LS.NAME then return nil end
-    local live = o.stuck and dash or (listed(text) and LS.port_of(file))
+    local live = o.stuck and dash or loaded
     if port == 80 then
       if name == LS.NAME and live and not o.shadowed then
         return "HTTP/1.1 302 Found\r\nLocation: " .. LS.target(live) .. "\r\nContent-Length: 0\r\n\r\n"
@@ -204,7 +208,7 @@ T.test("lan_shortcut: turning it on writes one file and one list value, then che
   T.eq(s.file(), LS.json(8080), "the file holds exactly the handler this module writes")
   T.ok(s.listed())
   local joined = table.concat(s.cmds, "\n")
-  T.match(joined, "uci add_list uhttpd%.main%.json_script='/etc/lookout%-lan%-redirect%.json'")
+  T.match(joined, "uci add_list uhttpd%.main%.json_script='/etc/lookout%-lan%-redirect%.v1%.json'")
   T.match(joined, "uci commit uhttpd")
   T.match(joined, "init%.d/uhttpd reload")
   T.same(s.asks, { "192.168.1.1 80", "lookout.lan 80", "192.168.1.1 80", "lookout.lan:8080 8080" },
@@ -275,6 +279,12 @@ T.test("lan_shortcut: a file that is not ours, pending edits and a stopped serve
   local sys, s = fake({ file = '{"request":[]}\n' })
   local v, why = LS.set(sys, CFG, true)
   T.eq(v, nil); T.eq(why, "lanshort_taken"); T.same(s.cmds, {})
+
+  local edited = "{not a valid rule"
+  local broken, b = fake({ uci = with_list(BASE), file = edited })
+  T.ok(LS.status(broken, CFG).on and not LS.status(broken, CFG).supported)
+  T.ok(LS.set(broken, CFG, false), "the reserved reference can still be detached")
+  T.ok(not b.listed() and b.file() == edited, "do not delete or overwrite an edited file")
 
   local sys2, s2 = fake({ dirty = true })
   _, why = LS.set(sys2, CFG, true)

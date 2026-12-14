@@ -95,7 +95,7 @@ Configure router details, upstream DNS provider (Google, Cloudflare, or your ISP
 1. Turn on **Settings → Router → Local name**. Open the direct link in Settings (usually `http://lookout.lan:8080/`) and sign in at the new name with your dashboard access key.
 2. To type **`http://lookout.lan/`** without a port, turn on **Short address** below it. This optional shortcut redirects the browser to the dashboard’s actual port, which then appears in the address bar. Opening the router’s IP address still takes you to its admin page.
 
-**Short address** reloads the router’s admin web server and checks both addresses. It requires a compatible HTTP listener on port 80. If the admin page forces HTTPS or uses an incompatible configuration, use the direct link instead. Lookout won’t turn off HTTPS redirection. If Lookout already runs on port 80, no shortcut is needed. Turning off **Local name** also removes the shortcut.
+**Short address** reloads the router’s admin web server and checks both addresses. It requires a compatible HTTP listener on port 80. If the admin page forces HTTPS or uses an incompatible configuration, use the direct link instead. Lookout won’t turn off HTTPS redirection. If Lookout already runs on port 80, no shortcut is needed. If you change the dashboard port, choose **Update** next to **Short address**. Turning off **Local name** also removes the shortcut.
 
 Both settings are off by default. **Local name** adds one local DNS entry and restarts DNS, which pauses lookups for a few seconds. The entry includes a `lookout_ip` marker so turning the switch off removes only the record Lookout created, not one you edited or added yourself. If the router's LAN address changes, choose **Update** to point the name at the new address. The name does not change the router's hostname, open ports or enable HTTPS.
 
@@ -113,6 +113,7 @@ Run `lookout doctor` over SSH to check which capabilities your router supports a
 | Wired devices per port | Bridge with port info (DSA) or supported `swconfig` switch (`ar8xxx` / QCA8337 with `ar8xxx_mib_poll_interval` enabled, or manual `device_ports` in `config network 'network'`) | Listed without switch port |
 | Per-app and per-device bytes | Conntrack byte counters, or per-port DSA/`swconfig` counters for wired devices (`wan_port` in `config network 'network'` for shared-CPU WAN ports) | Estimated from connection counts (`nlbwmon` helps with hardware offload) |
 | Apps, sites, "Using now" | `dnsmasq` query logging (enabled during setup) | Devices and traffic only |
+| Short address `http://lookout.lan/` | Local name enabled, one compatible admin server with HTTP port 80 and `json_script` support, no forced HTTPS | Use the direct link with its port |
 | Local name `lookout.lan` | Stock OpenWrt with UCI-managed dnsmasq, a LAN address and `.lan` lookups routed to dnsmasq | Switch not offered, with the reason |
 | Ad blocker | `dnsmasq` or a running AdGuard Home (read-only) | Disabled |
 | Block a device | `nftables` (`fw4`) or `iptables` | Button hidden |

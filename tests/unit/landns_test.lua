@@ -373,7 +373,7 @@ T.test("landns: the short address is a separate opt-in and is removed before DNS
     for _, cfg in ipairs({ { lan_ip = CFG.lan_ip, server_port = 80 }, { lan_ip = "192.168.1.9" } }) do
       local other = fake({ dhcp = record })
       local v, code = LN.set_shortcut(other, cfg, true)
-      T.ok(not v and code == "dnslan_name_required")
+      T.ok(not v and code == (cfg.server_port == 80 and "lanshort_port" or "dnslan_stale"))
     end
   end)
   package.loaded["lookout.lan_shortcut"] = old

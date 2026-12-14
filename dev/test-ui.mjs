@@ -361,6 +361,7 @@ function callPage(routes) {
     ok("local name: on links to the configured port", row(on).includes('href="http://lookout.lan:9090/"'));
     const short = { ...on, shortcut: { supported: true, on: true } };
     ok("local name: both addresses available after opt-in", row(short).includes('href="http://lookout.lan/"') && row(short).includes('href="http://lookout.lan:9090/"'));
+    ok("local name: stale shortcut can be repaired in one step", row({ ...short, shortcut: { ...short.shortcut, stale: true } }).includes('id="shortcutUpd"'));
     ok("local name: no portless link when disabled, stale or conflicting", [
       { shortcut: { supported: true, on: false } }, { shortcut: { supported: true, on: true, stale: true } }, { conflict: {} }
     ].every(patch => !row({ ...short, ...patch }).includes('href="http://lookout.lan/"')));

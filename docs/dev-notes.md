@@ -2625,6 +2625,8 @@ examples for `op=lan_name` (read) and `op=lan_name_set`.
 
 **Short address** is a separate opt-in. `op=lan_shortcut_set {on}` shares the `lan_name` spool lock with DNS changes. It never accepts a hostname, URL, or port from the browser. `lan_shortcut.lua` handles the admin server’s UCI `json_script` rule; only a GET of `/` on port 80 with Host `lookout.lan` or `lookout.lan:80` redirects to the configured dashboard port. This is a temporary redirect, not a proxy. `lan_name.url` stays the direct address; `lan_name.shortcut` tells the UI whether to offer the shorter link. The DNS removal path and `_uninstall` also remove the shortcut. HTTPS redirects and unrelated admin settings are not changed.
 
+The reserved path is `/etc/lookout-lan-redirect.v1.json`. The init script skips missing files, but a malformed listed file can prevent startup. Removal detaches the exact list entry without deleting edited contents. A target-only update restarts the admin service because the command line is unchanged and a reload would keep the old rule in memory.
+
 ## Per-device VPN
 
 Single devices go out through a VPN connection; everything else keeps the normal connection.

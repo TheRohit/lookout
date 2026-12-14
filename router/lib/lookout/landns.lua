@@ -296,8 +296,13 @@ end
 -- The same spool lock serialises both switches. The target is never supplied by the browser.
 function M.set_shortcut(sys, cfg, on)
   local v = M.status(sys, cfg)
-  if on and (not v.supported or not v.on or not v.running or v.conflict or v.stale or v.port == 80) then
-    return nil, "dnslan_name_required"
+  if on then
+    if not v.on then return nil, "dnslan_name_required" end
+    if not v.supported then return nil, v.why or "dnslan_unsupported" end
+    if not v.running then return nil, "dnslan_stopped" end
+    if v.conflict then return nil, "dnslan_conflict" end
+    if v.stale then return nil, "dnslan_stale" end
+    if v.port == 80 then return nil, "lanshort_port" end
   end
   if not on and not (v.shortcut and (v.shortcut.on or v.shortcut.stale)) then return v end
   local ok_, why = require("lookout.lan_shortcut").set(sys, cfg, on)

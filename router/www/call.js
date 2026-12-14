@@ -151,6 +151,7 @@ const SAY = {
   dnslan_taken: 'The lookout.lan entry was changed outside lookout, so lookout left it alone.',
   dnslan_many: 'More than one DNS service is configured. Manage the local name on the router instead.',
   dnslan_domain: 'The local resolver forwards a different domain. Lookout needs .lan lookups to reach this router.',
+  dnslan_stale: 'Update the local name to the router’s current address first.',
   dnslan_name_required: 'Enable the local name first and check that it points to this router.',
   lanshort_unsupported: 'Use the direct link with the port. The admin server doesn’t support this shortcut.',
   lanshort_config: 'The admin server uses custom web settings. Use the direct link with the port.',

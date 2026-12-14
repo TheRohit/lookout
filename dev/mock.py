@@ -28,6 +28,7 @@ plus synthetic history, DNS stats, events and flows.
                      POST op=lan_name_set {on} changes it)
     --lan-shortcut   Local name on with a working http://lookout.lan/ shortcut
     --lan-no-shortcut  the admin server cannot safely redirect the short address
+    --lan-old-shortcut  dashboard port changed after the shortcut was set
     --lan-conflict   ... and another DNS entry already uses lookout.lan (the switch stays off)
     --health         a regression in health[] (the dashboard banner)
     --dns-silent     resolver traffic continues, but the query log has gone quiet
@@ -162,7 +163,7 @@ HERE = os.path.dirname(os.path.abspath(__file__))
 WWW = os.path.join(HERE, '..', 'router', 'www')
 KEY = 'devkey'
 FX = json.load(open(os.path.join(HERE, 'fixture.json')))
-SWITCHES = ['ap-slow', 'ubus', 'no-wifi', 'wired-only', 'no-dns', 'no-flows', 'no-flow-bytes', 'no-adblock', 'adguard', 'adguard-mine', 'adguard-extra', 'adguard-lowmem', 'no-adguard', 'no-block', 'no-capture', 'no-geo', 'remote', 'sites', 'lan-name', 'lan-conflict', 'lan-shortcut', 'lan-no-shortcut', 'health', 'sync', 'empty', 'queue', 'ap', 'read-only-channels', 'unread-busy', 'no-discovery', 'same-id', 'vlans', 'roams', 'feeder', 'live', 'ap-sibling', 'ap-quiet', 'ap-nearby', 'no-hostapd', 'you-on-ap', 'bridge', 'ap-chain', 'ap-http', 'update', 'vpn']
+SWITCHES = ['ap-slow', 'ubus', 'no-wifi', 'wired-only', 'no-dns', 'no-flows', 'no-flow-bytes', 'no-adblock', 'adguard', 'adguard-mine', 'adguard-extra', 'adguard-lowmem', 'no-adguard', 'no-block', 'no-capture', 'no-geo', 'remote', 'sites', 'lan-name', 'lan-conflict', 'lan-shortcut', 'lan-no-shortcut', 'lan-old-shortcut', 'health', 'sync', 'empty', 'queue', 'ap', 'read-only-channels', 'unread-busy', 'no-discovery', 'same-id', 'vlans', 'roams', 'feeder', 'live', 'ap-sibling', 'ap-quiet', 'ap-nearby', 'no-hostapd', 'you-on-ap', 'bridge', 'ap-chain', 'ap-http', 'update', 'vpn']
 SWITCHES.append('dns-silent')
 OPT = {'device': 'airtel'}
 def configure(argv):
@@ -198,8 +199,9 @@ def configure(argv):
         elif a.startswith('--') and a[2:] in SWITCHES: OPT[a[2:]] = True
         elif a.isdigit(): port = int(a)
         else: raise SystemExit(f'mock.py: unknown argument {a}\n' + __doc__)
-    if OPT.get('lan-name') or OPT.get('lan-shortcut'): LAN['on'] = True
-    LAN['shortcut'] = bool(OPT.get('lan-shortcut') and not OPT.get('lan-no-shortcut'))
+    LAN['stale'] = bool(OPT.get('lan-old-shortcut'))
+    LAN['shortcut'] = bool((OPT.get('lan-shortcut') or LAN['stale']) and not OPT.get('lan-no-shortcut'))
+    LAN['on'] = bool(OPT.get('lan-name') or OPT.get('lan-no-shortcut') or LAN['shortcut'])
     if OPT.get('ap-chain'): OPT['feeder'] = True; OPT['aps'] = max(3, int(OPT.get('aps') or 0))
     if OPT.get('feeder'): OPT['ubus'] = True
     FEEDING['paired'] = bool(OPT.get('feeder') and OPT.get('ap')); FEEDING['last'] = None
@@ -1243,7 +1245,7 @@ def lan_state():
         st['conflict'], st['conflicts'], st['on'] = {'name': 'lookout.lan', 'type': 'hosts'}, 1, False
     elif LAN['on']:
         st['ip'] = '192.168.1.1'
-        st['shortcut'] = {'supported': not OPT.get('lan-no-shortcut'), 'on': LAN['shortcut']}
+        st['shortcut'] = {'supported': not OPT.get('lan-no-shortcut'), 'on': LAN['shortcut'], 'stale': LAN.get('stale', False)}
     return st
 DNS_UP = {'provider': 'cloudflare'}
 ABTOP = [['googleads.g.doubleclick.net', 412], ['app-measurement.com', 298], ['graph.facebook.com', 0], ['ads.mopub.com', 141], ['analytics.tiktok.com', 96], ['securepubads.g.doubleclick.net', 77], ['data.mistat.xiaomi.com', 61]]
@@ -1303,12 +1305,12 @@ def write(op, a):
         if OPT.get('ap'): return 400, {'error': 'dnslan_bridge' if OPT.get('bridge') else 'dnslan_ap'}
         if a['on'] and OPT.get('lan-conflict'): return 400, {'error': 'dnslan_conflict'}
         LAN['on'] = a['on']
-        if not LAN['on']: LAN['shortcut'] = False
+        if not LAN['on']: LAN.update(shortcut=False, stale=False)
         return 200, {'ok': True, 'lan_name': lan_state()}
     if op == 'lan_shortcut_set':
-        if not lan_state()['on']: return 400, {'error': 'dnslan_name_required'}
-        if OPT.get('lan-no-shortcut'): return 400, {'error': 'lanshort_unsupported'}
-        LAN['shortcut'] = a['on']
+        if a['on'] and not lan_state()['on']: return 400, {'error': 'dnslan_name_required'}
+        if a['on'] and OPT.get('lan-no-shortcut'): return 400, {'error': 'lanshort_unsupported'}
+        LAN.update(shortcut=a['on'], stale=False)
         return 200, {'ok': True, 'lan_name': lan_state()}
     if op == 'dns_provider':
         if OPT.get('ap'): return 400, {'error': 'this is an access point: the main router does that'}

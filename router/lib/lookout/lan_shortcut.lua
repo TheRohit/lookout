@@ -5,7 +5,7 @@
 --
 -- How: the uhttpd instance that owns port 80 (stock OpenWrt's uhttpd.main) loads JSON request
 -- handlers from `list json_script` (-H; one file per list entry). lookout writes one file of its
--- own, /etc/lookout-lan-redirect.json, and adds that path to the list:
+-- own, /etc/lookout-lan-redirect.v1.json, and adds that path to the list:
 --
 --   {"request":[["if",["and",["eq","REQUEST_METHOD","GET"],
 --     ["eq","HTTP_HOST",["lookout.lan","lookout.lan:80"]],["eq","SERVER_PORT","80"],
@@ -41,7 +41,7 @@
 --   set(sys, cfg, on) -> true | nil, reason
 --       the opt-in itself: writes the file and the list item, reloads uhttpd and checks the
 --       result, putting both back if it is not what was asked for
-local M = { NAME = "lookout.lan", PORT = 8080, FILE = "/etc/lookout-lan-redirect.json",
+local M = { NAME = "lookout.lan", PORT = 8080, FILE = "/etc/lookout-lan-redirect.v1.json",
             CONFIG = "uhttpd", SECTION = "main",
             RELOAD = "/etc/init.d/uhttpd reload >/dev/null 2>&1",
             RESTART = "/etc/init.d/uhttpd restart >/dev/null 2>&1" }
@@ -144,7 +144,12 @@ function M.status_from(secs, o)
   local own = M.port_of(o.file)
   local listed = M.listed(main(secs))
   local v = { supported = false, on = own ~= nil and listed }
-  if o.file and not own then v.why = "lanshort_taken"; return v end
+  if o.file and not own then
+    -- Never overwrite or delete edited content. The reserved v1 list reference can
+    -- still be detached, especially if an invalid script stops the admin server.
+    v.on, v.why = listed, "lanshort_taken"
+    return v
+  end
   if (own or listed) and not (own == port and listed) then v.stale = true end
   local why = M.why(main(secs), { ip = o.ip, port = port })
   -- A content-only repair needs a restart; never restart other admin instances for it.
@@ -231,7 +236,7 @@ function M.set(sys, cfg, on)
   local text = handler_file(sys)
   local own = M.port_of(text)                    -- the port our file holds, nil when not ours
   local listed = M.listed(sec)
-  if text and not own then return nil, "lanshort_taken" end
+  if text and not own and (on or not listed) then return nil, "lanshort_taken" end
   if on and own == port and listed then return true end
   if not on and not own and not listed then return true end
   if type(sec.o and sec.o.json_script) == "string" then return nil, "lanshort_config" end
@@ -265,6 +270,8 @@ function M.set(sys, cfg, on)
     end
   end
   local function undo(why)
+    -- Never re-attach an unrecognised (possibly invalid) handler to the admin service.
+    if not on and text and not own then return nil, "lanshort_recovery" end
     if not on and own and not file(text) then return nil, "lanshort_recovery" end
     if on ~= listed and (not clean(sys) or not change(listed)) then return nil, "lanshort_recovery" end
     if wrote and not file(text) then return nil, "lanshort_recovery" end
