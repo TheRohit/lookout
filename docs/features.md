@@ -82,6 +82,8 @@ Router details and resources, what lookout records and its own footprint, cloud 
 
 ![Settings](screens/settings.png)
 
+**Install app** opens lookout in its own window on supported browsers over HTTPS. For plain HTTP addresses, it explains how to save a shortcut. The app never stores an offline copy of router data.
+
 ## What depends on your router
 
 | Feature | Needs | If missing |
