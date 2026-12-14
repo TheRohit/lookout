@@ -79,6 +79,8 @@ restructured for a tablet. It signs in with the router's access key (kept encryp
 device), reads the same API and adds no account or cloud service. Build it from
 [android/README.md](android/README.md).
 
+![lookout for Android](docs-site/public/screens/android-phone-home.png)
+
 ## Install
 
 On the router, as root (over SSH), one command:

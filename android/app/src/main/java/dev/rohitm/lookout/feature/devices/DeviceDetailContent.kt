@@ -31,6 +31,7 @@ import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -47,8 +48,10 @@ import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.platform.LocalContext
-import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.LiveRegionMode
+import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.drawText
 import androidx.compose.ui.text.font.FontWeight
@@ -130,9 +133,7 @@ fun DeviceDetailContent(
     val scope = rememberCoroutineScope()
     val caps = state.caps
     val link = device.link
-    val baseInfo = remember(device) { classifyDevice(device) }
-    val nameOverrides by DeviceNameOverrides.names.collectAsStateWithLifecycle()
-    val info = remember(baseInfo, nameOverrides, device.mac) { baseInfo.withNameOverride(device.mac, nameOverrides) }
+    val info = remember(device) { classifyDevice(device) }
     val isYou = remember(state.you, device.mac) { isYouDevice(state, device) }
     val segmentLabel = remember(state, device.segment) { segmentLabelOf(state, device.segment) }
     val nodeName = remember(state, device.node) { nodeNameOf(state, device) }
@@ -146,10 +147,11 @@ fun DeviceDetailContent(
     var message by remember(device.mac) { mutableStateOf<String?>(null) }
     var messageError by remember(device.mac) { mutableStateOf(false) }
     var pending by remember(device.mac) { mutableStateOf(false) }
-    // ClientDevice has no `private` field in the state DTO, so the switch is backed by local
-    // state for as long as this device is open. The router stops sending history for a private
-    // device, which is what the sections below then show.
-    var privateOn by rememberSaveable(device.mac) { mutableStateOf(false) }
+    // The router reports privacy in the state document. An optimistic value makes the switch
+    // respond immediately; a new state reading replaces it.
+    var privacyOverride by remember(device.mac) { mutableStateOf<Boolean?>(null) }
+    val privateOn = privacyOverride ?: device.isPrivate
+    LaunchedEffect(device.isPrivate, device.mac) { privacyOverride = null }
     var showRename by remember(device.mac) { mutableStateOf(false) }
     var showBlockConfirm by remember(device.mac) { mutableStateOf(false) }
     var showEraseConfirm by remember(device.mac) { mutableStateOf(false) }
@@ -868,7 +870,7 @@ fun DeviceDetailContent(
                                     put("mac", device.mac)
                                     put("enabled", JsonPrimitive(enabled))
                                 })
-                                if (resultErrorCode(result) == null) privateOn = enabled
+                                if (resultErrorCode(result) == null) privacyOverride = enabled
                                 result
                             }
                         },
@@ -914,7 +916,7 @@ fun DeviceDetailContent(
                         put("mac", device.mac)
                         put("name", name)
                     })
-                    if (resultErrorCode(result) == null) DeviceNameOverrides.set(device.mac, name)
+                    // The next state reading carries the new name.
                     result
                 }
             },
@@ -1060,7 +1062,8 @@ private fun MessageBanner(text: String, isError: Boolean, onDismiss: () -> Unit)
             modifier = Modifier.fillMaxWidth().clip(RoundedCornerShape(10.dp))
                 .background(colors.red.copy(alpha = 0.09f))
                 .border(1.dp, colors.red.copy(alpha = 0.28f), RoundedCornerShape(10.dp))
-                .padding(start = 12.dp, top = 6.dp, bottom = 6.dp, end = 4.dp),
+                .padding(start = 12.dp, top = 6.dp, bottom = 6.dp, end = 4.dp)
+            .semantics { liveRegion = LiveRegionMode.Polite },
             verticalAlignment = Alignment.CenterVertically,
         ) {
             Text(
@@ -1078,7 +1081,8 @@ private fun MessageBanner(text: String, isError: Boolean, onDismiss: () -> Unit)
             modifier = Modifier.fillMaxWidth().clip(RoundedCornerShape(10.dp))
                 .background(colors.green.copy(alpha = 0.12f))
                 .border(1.dp, colors.green.copy(alpha = 0.30f), RoundedCornerShape(10.dp))
-                .padding(start = 12.dp, top = 6.dp, bottom = 6.dp, end = 4.dp),
+                .padding(start = 12.dp, top = 6.dp, bottom = 6.dp, end = 4.dp)
+            .semantics { liveRegion = LiveRegionMode.Polite },
             verticalAlignment = Alignment.CenterVertically,
         ) {
             Text(
@@ -1185,7 +1189,7 @@ private fun HistoryChart(signals: List<Int>, activity: List<Double>, modifier: M
         "Activity chart for the last 24 hours."
     }
     Box(modifier.semantics { contentDescription = description }) {
-        Canvas(Modifier.fillMaxSize()) {
+        Canvas(Modifier.fillMaxSize().semantics { contentDescription = "Signal and activity over the last 24 hours." }) {
             val labelW = 46.dp.toPx()
             val left = 4.dp.toPx()
             val right = size.width - labelW

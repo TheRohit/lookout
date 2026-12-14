@@ -47,9 +47,13 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.semantics.LiveRegionMode
+import androidx.compose.ui.semantics.liveRegion
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
@@ -114,7 +118,7 @@ private data class ConfirmSpec(val title: String, val body: String, val action: 
 fun VpnScreen(repository: LookoutRepository, dashboard: DashboardState) {
     val colors = LookoutTheme.colors
     val state = dashboard.state
-    val session = repository.session.value
+    val session by repository.session.collectAsStateWithLifecycle()
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
 
@@ -555,8 +559,8 @@ private data class ConnStatus(val label: String, val color: Color, val note: Str
 private fun statusOf(conn: VpnConn, colors: LookoutColors): ConnStatus {
     if (conn.enabled == false || conn.state == "off") return ConnStatus("Turned off", colors.textTertiary, null)
     return when (conn.state) {
-        "up" -> ConnStatus(if (conn.kind == "exit") "In use" else "Connected", colors.green, null)
-        "connecting" -> ConnStatus("Connecting", colors.yellow, "Saved, waiting for the other end to answer.")
+        "up" -> ConnStatus(if (conn.kind == "exit") "In use" else "Connected", colors.greenText, null)
+        "connecting" -> ConnStatus("Connecting", colors.yellowText, "Saved, waiting for the other end to answer.")
         "stalled" -> ConnStatus(
             "Not answering",
             colors.redText,
@@ -676,7 +680,8 @@ private fun NoticeLine(notice: VpnNotice, onDismiss: () -> Unit) {
             .clip(RoundedCornerShape(10.dp))
             .background(tone.copy(alpha = 0.09f))
             .border(1.dp, tone.copy(alpha = 0.28f), RoundedCornerShape(10.dp))
-            .padding(start = 12.dp, top = 6.dp, bottom = 6.dp, end = 4.dp),
+            .padding(start = 12.dp, top = 6.dp, bottom = 6.dp, end = 4.dp)
+            .semantics { liveRegion = LiveRegionMode.Polite },
         verticalAlignment = Alignment.CenterVertically,
     ) {
         Icon(

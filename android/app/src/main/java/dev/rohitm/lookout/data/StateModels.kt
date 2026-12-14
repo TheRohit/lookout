@@ -225,11 +225,13 @@ data class VpnConn(
 @Serializable
 data class ClientDevice(
     val mac: String = "",
+    val name: String? = null,
     val host: String? = null,
     val ip4: String? = null,
     val ip6: List<String> = emptyList(),
     val segment: String? = null,
     val blocked: Boolean = false,
+    @SerialName("private") val isPrivate: Boolean = false,
     @SerialName("first_seen") val firstSeen: Long? = null,
     @SerialName("down_bps") val downBps: Long = 0L,
     @SerialName("up_bps") val upBps: Long = 0L,
@@ -252,11 +254,12 @@ data class ClientDevice(
     @SerialName("last_seen") val lastSeen: Long? = null,
 ) {
     val label: String
-        get() = host?.takeUnless { it.isBlank() }
-            ?.replace('-', ' ')
-            ?.replace('_', ' ')
-            ?.trim()
-            ?.takeUnless { it.isBlank() }
+        get() = name?.takeUnless { it.isBlank() }
+            ?: host?.takeUnless { it.isBlank() }
+                ?.replace('-', ' ')
+                ?.replace('_', ' ')
+                ?.trim()
+                ?.takeUnless { it.isBlank() }
             ?: mac
     val isWifi: Boolean get() = link?.type == "wifi"
     val signal: Int? get() = link?.signalDbm

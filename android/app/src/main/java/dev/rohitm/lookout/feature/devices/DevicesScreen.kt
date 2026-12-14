@@ -35,6 +35,7 @@ import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -96,10 +97,9 @@ fun DevicesScreen(repository: LookoutRepository, dashboard: DashboardState, onOp
         return set.joinToString("|")
     }
 
-    val nameOverrides by DeviceNameOverrides.names.collectAsStateWithLifecycle()
-    val allItems = remember(state, nameOverrides) {
+    val allItems = remember(state) {
         state?.allDevices().orEmpty().map { device ->
-            DeviceListItem(device, classifyDevice(device).withNameOverride(device.mac, nameOverrides))
+            DeviceListItem(device, classifyDevice(device))
         }
     }
     val connSel = splitSel(connSelStr)
@@ -180,7 +180,7 @@ fun DevicesScreen(repository: LookoutRepository, dashboard: DashboardState, onOp
     BoxWithConstraints(Modifier.fillMaxSize()) {
         val boxMaxWidth = maxWidth
         // Available width is what matters here: the shell's rail already took its share on a tablet.
-        val twoPane = maxWidth >= 600.dp && state != null
+        val twoPane = maxWidth >= 720.dp && state != null
 
         val listPane = @Composable {
             LazyColumn(
@@ -382,8 +382,10 @@ fun DevicesScreen(repository: LookoutRepository, dashboard: DashboardState, onOp
         }
 
         if (twoPane) {
+            LaunchedEffect(selectedMac, filtered.firstOrNull()?.device?.mac) {
+                if (selectedMac.isNullOrBlank() && filtered.isNotEmpty()) selectedMac = filtered.first().device.mac
+            }
             val detailItem = filtered.firstOrNull { it.device.mac.equals(selectedMac, ignoreCase = true) }
-                ?: filtered.maxByOrNull { it.device.downBps + it.device.upBps }
             Row(Modifier.fillMaxSize()) {
                 Box(
                     Modifier.width(if (boxMaxWidth >= 900.dp) 380.dp else 340.dp).fillMaxHeight(),
@@ -416,6 +418,7 @@ fun DevicesScreen(repository: LookoutRepository, dashboard: DashboardState, onOp
     }
 }
 
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 private fun DeviceListRow(item: DeviceListItem, isYou: Boolean, selected: Boolean, onClick: () -> Unit) {
     val colors = LookoutTheme.colors
@@ -463,30 +466,26 @@ private fun DeviceListRow(item: DeviceListItem, isYou: Boolean, selected: Boolea
         DeviceAvatar(device, 40.dp)
         Spacer(Modifier.width(10.dp))
         Column(Modifier.weight(1f)) {
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                Text(
-                    info.displayName,
-                    style = MaterialTheme.typography.titleSmall,
-                    color = colors.text,
-                    modifier = Modifier.weight(1f),
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
-                )
-                if (isYou) {
-                    Spacer(Modifier.width(6.dp))
-                    Tag("You", Tone.Blue)
-                }
-                if (device.blocked) {
-                    Spacer(Modifier.width(6.dp))
-                    Tag("Blocked", Tone.Red)
-                }
-                if (device.offline) {
-                    Spacer(Modifier.width(6.dp))
-                    Tag("Offline", Tone.Neutral)
-                }
-                if (hasVpn(device)) {
-                    Spacer(Modifier.width(6.dp))
-                    Tag("VPN", Tone.Neutral)
+            Text(
+                info.displayName,
+                style = MaterialTheme.typography.titleSmall,
+                color = colors.text,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+            )
+            val tags = buildList {
+                if (isYou) add("You" to Tone.Blue)
+                if (device.blocked) add("Blocked" to Tone.Red)
+                if (device.offline) add("Offline" to Tone.Neutral)
+                if (hasVpn(device)) add("VPN" to Tone.Neutral)
+            }
+            if (tags.isNotEmpty()) {
+                FlowRow(
+                    modifier = Modifier.padding(top = 3.dp),
+                    horizontalArrangement = Arrangement.spacedBy(4.dp),
+                    verticalArrangement = Arrangement.spacedBy(2.dp),
+                ) {
+                    tags.forEach { (text, tone) -> Tag(text, tone) }
                 }
             }
             Spacer(Modifier.height(3.dp))

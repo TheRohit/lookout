@@ -8,11 +8,13 @@ not a separate product. Read `PRODUCT.md` and `DESIGN.md` before touching UI, an
 
 ```sh
 cd android
-JAVA_HOME=/opt/homebrew/opt/openjdk@17 ./gradlew :app:assembleDebug
+JAVA_HOME=/path/to/jdk17 ./gradlew :app:assembleDebug
 adb install -r app/build/outputs/apk/debug/app-debug.apk
 ```
 
-The compile SDK is 34, min 26. Compose BOM 2024.10.01, Kotlin 2.0.21. No external UI libraries.
+You need JDK 17, Android SDK Platform 34, and build-tools 34.0.0. Android Studio can
+supply the JDK and SDK; from a terminal set `JAVA_HOME` to that JDK. The compile SDK is 34,
+min 26. Compose BOM 2024.10.01, Kotlin 2.0.21. No external UI libraries.
 
 ## App shape
 
@@ -79,15 +81,14 @@ the device's point of view: `down_bps` is toward the device.
 
 ## Visual reference
 
-Web screenshots (desktop, dark) are in the session scratch directory:
-`/private/var/folders/hc/zhjcpzrs54305bjls6f5z4lw0000gn/T/opencode/shots/`
-(`dash.png`, `clients.png`, `map.png`, `topo.png`, `radios.png`, `aps.png`, `vpn.png`,
-`perf.png`, `logs.png`, `flows.png`, `ins.png`). They are evidence of the information and
-hierarchy, not a layout to copy pixel for pixel.
+Use the repository's mock and fixtures rather than a real network. The web dashboard is the
+reference for information and hierarchy: run `python3 dev/mock.py 8765` from the repository root
+and open `http://127.0.0.1:8765/` (key `devkey`), or read the screens in `docs/screens/`. The
+same mock is the API source for the Android emulator at `http://10.0.2.2:8765`.
 
-Representative API documents for the live router are in the same directory: `state.json`,
-`ins.json`, `perf.json`, `channels.json`, `day.json`, `update.json`, `vpn.json`, `doctor.json`,
-`remote.json`. They contain real network data; read them locally, never commit them.
+The checked-in product screenshots are under `docs-site/public/screens/android-*.png`; capture
+new ones from the mock, never from a real router. Do not commit real network data, access keys,
+or screenshots of a live network.
 
 ## Definition of done
 

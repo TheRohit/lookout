@@ -5,8 +5,6 @@ import dev.rohitm.lookout.data.LookoutState
 import dev.rohitm.lookout.data.asStringOrNull
 import dev.rohitm.lookout.data.str
 import dev.rohitm.lookout.util.Fmt
-import kotlinx.coroutines.flow.MutableStateFlow
-import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonObject
@@ -67,7 +65,8 @@ internal fun prettyHost(host: String): String {
 }
 
 internal fun displayNameOf(device: ClientDevice, mdns: MdnsInfo?): String =
-    mdns?.name?.takeIf { it.isNotBlank() }
+    device.name?.takeIf { it.isNotBlank() }
+        ?: mdns?.name?.takeIf { it.isNotBlank() }
         ?: device.host?.let { prettyHost(it) }?.takeIf { it.isNotBlank() }
         ?: device.mac
 
@@ -296,25 +295,6 @@ internal fun buildDevicesCsv(items: List<DeviceListItem>): String {
     }
     return lines.joinToString("\n") + "\n"
 }
-
-/**
- * Names set in this session. ClientDevice has no field for the name a device was renamed to
- * (the router sends one, the DTO drops it), so renames are remembered here and applied over
- * the inferred name. Remove once the DTO carries the field.
- */
-internal object DeviceNameOverrides {
-    private val _names = MutableStateFlow<Map<String, String>>(emptyMap())
-    val names: StateFlow<Map<String, String>> = _names.asStateFlow()
-
-    fun set(mac: String, name: String) {
-        val updated = _names.value.toMutableMap()
-        if (name.isBlank()) updated.remove(mac.lowercase()) else updated[mac.lowercase()] = name
-        _names.value = updated
-    }
-}
-
-internal fun DeviceInfo.withNameOverride(mac: String, names: Map<String, String>): DeviceInfo =
-    names[mac.lowercase()]?.takeIf { it.isNotBlank() }?.let { copy(displayName = it) } ?: this
 
 // mDNS service keys as the dashboard words them (app.js SVC).
 internal fun serviceLabel(key: String): String = when (key.lowercase()) {

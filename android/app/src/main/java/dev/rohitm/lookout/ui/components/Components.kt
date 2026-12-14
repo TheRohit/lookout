@@ -8,6 +8,7 @@ import androidx.compose.animation.core.tween
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -18,6 +19,7 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -45,6 +47,11 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.semantics.LiveRegionMode
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.liveRegion
+import androidx.compose.ui.semantics.role
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
@@ -138,7 +145,8 @@ fun KeyValueRow(
             style = MaterialTheme.typography.bodyMedium,
             color = valueColor ?: colors.text,
             fontWeight = FontWeight.Medium,
-            maxLines = 1,
+            maxLines = 2,
+            textAlign = TextAlign.End,
             overflow = TextOverflow.Ellipsis,
         )
     }
@@ -185,11 +193,6 @@ fun StatusDot(color: Color, size: Dp = 7.dp) {
 }
 
 @Composable
-fun LiveDot(color: Color = LookoutTheme.colors.green) {
-    StatusDot(color, 7.dp)
-}
-
-@Composable
 fun PrimaryButton(
     text: String,
     onClick: () -> Unit,
@@ -201,9 +204,9 @@ fun PrimaryButton(
     Surface(
         onClick = onClick,
         enabled = enabled,
-        modifier = modifier.height(36.dp),
-        color = if (enabled) colors.blue else colors.soft,
-        contentColor = if (enabled) Color.White else colors.textTertiary,
+        modifier = modifier.heightIn(min = 48.dp).semantics { role = Role.Button },
+        color = if (enabled) colors.primaryFill else colors.soft,
+        contentColor = if (enabled) colors.onPrimaryFill else colors.textTertiary,
         shape = RoundedCornerShape(8.dp),
     ) {
         Row(
@@ -230,7 +233,7 @@ fun OutlineButton(
     Surface(
         onClick = onClick,
         enabled = enabled,
-        modifier = modifier.height(34.dp),
+        modifier = modifier.heightIn(min = 48.dp).semantics { role = Role.Button },
         color = Color.Transparent,
         contentColor = if (danger) colors.redText else colors.text,
         shape = RoundedCornerShape(8.dp),
@@ -255,7 +258,7 @@ fun IconAction(
     tint: Color = LookoutTheme.colors.textSecondary,
     enabled: Boolean = true,
 ) {
-    IconButton(onClick = onClick, enabled = enabled, modifier = Modifier.size(38.dp)) {
+    IconButton(onClick = onClick, enabled = enabled, modifier = Modifier.size(48.dp)) {
         Icon(icon, contentDescription, tint = tint, modifier = Modifier.size(20.dp))
     }
 }
@@ -269,13 +272,6 @@ fun RefreshAction(refreshing: Boolean, onClick: () -> Unit) {
         } else {
             Icon(Icons.Outlined.Refresh, "Refresh", tint = colors.textSecondary, modifier = Modifier.size(20.dp))
         }
-    }
-}
-
-@Composable
-fun BackAction(onClick: () -> Unit) {
-    IconButton(onClick = onClick, modifier = Modifier.size(38.dp)) {
-        Icon(Icons.Outlined.ArrowBack, "Back", tint = LookoutTheme.colors.text, modifier = Modifier.size(21.dp))
     }
 }
 
@@ -294,11 +290,11 @@ fun SegmentedChips(
                 val on = key == selected
                 Box(
                     modifier = Modifier
-                        .height(32.dp)
+                        .height(48.dp)
                         .clip(RoundedCornerShape(8.dp))
                         .background(if (on) colors.soft else Color.Transparent)
                         .border(1.dp, if (on) colors.lineStrong else Color.Transparent, RoundedCornerShape(8.dp))
-                        .clickable { onSelect(key) }
+                        .selectable(selected = on, role = Role.Tab) { onSelect(key) }
                         .padding(horizontal = 12.dp),
                     contentAlignment = Alignment.Center,
                 ) {
@@ -385,7 +381,8 @@ fun ErrorNotice(message: String, onRetry: (() -> Unit)? = null, modifier: Modifi
             .clip(RoundedCornerShape(10.dp))
             .background(colors.red.copy(alpha = 0.09f))
             .border(1.dp, colors.red.copy(alpha = 0.28f), RoundedCornerShape(10.dp))
-            .padding(horizontal = 12.dp, vertical = 10.dp),
+            .padding(horizontal = 12.dp, vertical = 10.dp)
+            .semantics { liveRegion = LiveRegionMode.Polite },
         verticalAlignment = Alignment.CenterVertically,
     ) {
         Icon(Icons.Outlined.ErrorOutline, null, tint = colors.redText, modifier = Modifier.size(18.dp))
@@ -433,16 +430,6 @@ fun SkeletonPanel(height: Dp = 160.dp, modifier: Modifier = Modifier) {
         Box(Modifier.fillMaxWidth(0.52f).height(12.dp).clip(RoundedCornerShape(4.dp)).background(colors.soft.copy(alpha = alpha * 0.8f)))
         Spacer(Modifier.height(height * 0.16f))
         Box(Modifier.fillMaxWidth().height(height * 0.2f).clip(RoundedCornerShape(6.dp)).background(colors.soft.copy(alpha = alpha * 0.55f)))
-    }
-}
-
-@Composable
-fun CheckRow(text: String, ok: Boolean, modifier: Modifier = Modifier) {
-    val colors = LookoutTheme.colors
-    Row(modifier.fillMaxWidth().padding(vertical = 5.dp), verticalAlignment = Alignment.CenterVertically) {
-        Icon(if (ok) Icons.Outlined.Check else Icons.Outlined.Close, null, tint = if (ok) colors.green else colors.redText, modifier = Modifier.size(15.dp))
-        Spacer(Modifier.width(8.dp))
-        Text(text, style = MaterialTheme.typography.bodySmall, color = if (ok) colors.textSecondary else colors.text)
     }
 }
 

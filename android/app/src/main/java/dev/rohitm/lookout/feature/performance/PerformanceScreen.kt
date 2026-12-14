@@ -43,6 +43,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import dev.rohitm.lookout.data.ApiException
 import dev.rohitm.lookout.data.LookoutRepository
+import dev.rohitm.lookout.data.emptyTablesToNull
 import dev.rohitm.lookout.ui.chart.TrafficChart
 import dev.rohitm.lookout.ui.components.ErrorNotice
 import dev.rohitm.lookout.ui.components.InsetDivider
@@ -64,7 +65,7 @@ import kotlinx.serialization.json.JsonElement
 import java.util.Locale
 import kotlin.math.roundToInt
 
-private val PerfJson = Json { ignoreUnknownKeys = true; isLenient = true }
+private val PerfJson = Json { ignoreUnknownKeys = true; isLenient = true; coerceInputValues = true }
 
 @Serializable
 private data class PerfDoc(
@@ -141,7 +142,7 @@ fun PerformanceScreen(repository: LookoutRepository) {
         var pendingTries = 0
         while (isActive) {
             try {
-                val parsed = PerfJson.decodeFromJsonElement(PerfDoc.serializer(), repository.apiGet("perf"))
+                val parsed = PerfJson.decodeFromJsonElement(PerfDoc.serializer(), repository.apiGet("perf").emptyTablesToNull())
                 doc = parsed
                 error = null
                 loading = false

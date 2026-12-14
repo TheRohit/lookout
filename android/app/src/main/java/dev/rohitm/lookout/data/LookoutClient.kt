@@ -18,7 +18,12 @@ import java.util.concurrent.TimeUnit
 
 class AuthException(message: String = "Signed out") : IOException(message)
 
-class ApiException(val code: String, val status: Int, message: String = code) : IOException(message)
+class ApiException(
+    val code: String,
+    val status: Int,
+    message: String = code,
+    val detail: String? = null,
+) : IOException(message)
 
 data class ApiReply(val code: Int, val body: String?, val etag: String?)
 
@@ -37,12 +42,16 @@ class LookoutClient {
         return b.build()
     }
 
-    private fun errorCode(body: String?): String? = runCatching {
-        (json.parseToJsonElement(body ?: "") as JsonObject)["error"]?.jsonPrimitive?.content
-    }.getOrNull()
+    private fun errorFields(body: String?): Pair<String?, String?> = runCatching {
+        val obj = json.parseToJsonElement(body ?: "") as JsonObject
+        val code = obj["error"]?.jsonPrimitive?.content
+        val detail = obj["detail"]?.jsonPrimitive?.content
+        code to detail
+    }.getOrDefault(null to null)
 
     private fun failure(response: okhttp3.Response, body: String?): Nothing {
-        val code = errorCode(body) ?: when (response.code) {
+        val (serverCode, detail) = errorFields(body)
+        val code = serverCode ?: when (response.code) {
             401 -> "key"
             403 -> "forbidden"
             404 -> "not found"
@@ -50,7 +59,7 @@ class LookoutClient {
             else -> "HTTP ${response.code}"
         }
         if (response.code == 401) throw AuthException(code)
-        throw ApiException(code, response.code)
+        throw ApiException(code, response.code, message = detail ?: code, detail = detail)
     }
 
     suspend fun login(baseUrl: String, key: String): String = withContext(Dispatchers.IO) {
@@ -67,8 +76,9 @@ class LookoutClient {
             val text = response.body?.string()
             if (response.code == 401) throw ApiException("key", 401, "That access key was not accepted.")
             if (!response.isSuccessful) {
-                val code = errorCode(text) ?: "HTTP ${response.code}"
-                throw ApiException(code, response.code)
+                val (serverCode, detail) = errorFields(text)
+                val code = serverCode ?: "HTTP ${response.code}"
+                throw ApiException(code, response.code, message = detail ?: code, detail = detail)
             }
             val cookie = response.headers.values("Set-Cookie")
                 .firstNotNullOfOrNull { Regex("(?:^|;\\s*)lookout_key=([^;]*)").find(it)?.groupValues?.get(1) }

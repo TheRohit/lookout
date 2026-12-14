@@ -37,6 +37,8 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
@@ -553,7 +555,7 @@ private fun ChannelSpectrum(radio: ChannelRadio, neighbours: List<NeighborNet>, 
     val ownBlock = radio.block
     val primary = radio.channel
 
-    Canvas(modifier.fillMaxWidth().height(190.dp)) {
+    Canvas(modifier.fillMaxWidth().height(190.dp).semantics { contentDescription = "Channel map for " + radio.band + " GHz. Current channel " + (radio.channel ?: "unknown") + "." }) {
         if (axis.isEmpty()) return@Canvas
         val left = 32.dp.toPx()
         val right = size.width - 4.dp.toPx()

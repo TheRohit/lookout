@@ -89,7 +89,7 @@ class SessionStore(private val secure: SecureStore) {
 
     fun setRouterName(name: String?) {
         val s = _session.value ?: return
-        if (name.isNullOrBlank()) return
+        if (name.isNullOrBlank() || name == s.routerName) return
         secure.put(KEY_NAME, name)
         _session.value = s.copy(routerName = name)
     }

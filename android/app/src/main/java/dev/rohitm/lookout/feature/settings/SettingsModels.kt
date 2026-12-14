@@ -2,11 +2,12 @@ package dev.rohitm.lookout.feature.settings
 
 import kotlinx.serialization.SerialName
 import kotlinx.serialization.Serializable
+import dev.rohitm.lookout.data.emptyTablesToNull
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonObject
 
 /** Parses the documented answers of `op=update` and `op=remote`; unknown keys are ignored. */
-internal val SettingsJson = Json { ignoreUnknownKeys = true; isLenient = true }
+internal val SettingsJson = Json { ignoreUnknownKeys = true; isLenient = true; coerceInputValues = true }
 
 /** One asynchronous read: the last value, whether a read runs, and why the last one failed. */
 internal data class Async<out T>(
@@ -120,7 +121,7 @@ internal data class RemoteService(
 )
 
 internal fun JsonObject.toUpdateInfo(): UpdateInfo? =
-    runCatching { SettingsJson.decodeFromJsonElement(UpdateInfo.serializer(), this) }.getOrNull()
+    runCatching { SettingsJson.decodeFromJsonElement(UpdateInfo.serializer(), emptyTablesToNull()) }.getOrNull()
 
 internal fun JsonObject.toRemoteInfo(): RemoteInfo? =
-    runCatching { SettingsJson.decodeFromJsonElement(RemoteInfo.serializer(), this) }.getOrNull()
+    runCatching { SettingsJson.decodeFromJsonElement(RemoteInfo.serializer(), emptyTablesToNull()) }.getOrNull()

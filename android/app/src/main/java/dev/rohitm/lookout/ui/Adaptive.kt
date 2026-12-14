@@ -10,9 +10,6 @@ enum class WindowClass { Compact, Medium, Expanded }
 
 val LocalWindowClass = staticCompositionLocalOf { WindowClass.Compact }
 
-val WindowClass.isCompact get() = this == WindowClass.Compact
-val WindowClass.isTablet get() = this != WindowClass.Compact
-val WindowClass.isExpanded get() = this == WindowClass.Expanded
 
 @Composable
 fun WindowSizeProvider(content: @Composable () -> Unit) {

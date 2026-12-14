@@ -168,19 +168,37 @@ class LookoutRepository(
         return StateCodec.json.parseToJsonElement(text) as JsonObject
     }
 
-    suspend fun apiAction(op: String, body: JsonObject = buildJsonObject { }): JsonObject {
+    /**
+     * Submit a write. The router may answer 202 { queued } while its collector runs the action;
+     * poll result until it finishes. A missing final result is a failure, never a success:
+     * the web waits 60 s for normal actions and up to six minutes for installs.
+     */
+    suspend fun apiAction(op: String, body: JsonObject = buildJsonObject { }, long: Boolean = false): JsonObject {
         val current = sessionStore.current ?: throw AuthException()
-        var reply = client.post(current, op, body)
+        val reply = client.post(current, op, body)
         var text = reply.body ?: "{}"
         var obj = runCatching { StateCodec.json.parseToJsonElement(text) as JsonObject }.getOrElse { JsonObject(emptyMap()) }
+        val limit = if (long) 360 else 60
         var tries = 0
-        while (obj["queued"]?.jsonPrimitive?.content?.isNotBlank() == true && tries++ < 40) {
-            val id = obj["queued"]!!.jsonPrimitive.content
+        while (true) {
+            val queued = obj["queued"]?.jsonPrimitive?.content?.takeIf { it.isNotBlank() } ?: break
+            if (tries++ >= limit) {
+                throw ApiException("timeout", 0, "lookout didn't finish that in time. Check the router and try again.")
+            }
             delay(1_000)
-            val result = client.get(current, "result", mapOf("id" to id))
+            val result = try {
+                client.get(current, "result", mapOf("id" to queued))
+            } catch (e: ApiException) {
+                // A result can be a moment behind the 202; keep waiting until the limit.
+                if (e.status == 404) continue else throw e
+            }
             text = result.body ?: "{}"
             obj = runCatching { StateCodec.json.parseToJsonElement(text) as JsonObject }.getOrElse { JsonObject(emptyMap()) }
-            if (obj["queued"]?.jsonPrimitive?.content.isNullOrBlank()) break
+        }
+        val error = obj["error"]?.jsonPrimitive?.content?.takeIf { it.isNotBlank() }
+        if (error != null) {
+            val detail = obj["detail"]?.jsonPrimitive?.content?.takeIf { it.isNotBlank() }
+            throw ApiException(error, 400, detail ?: error, detail)
         }
         return obj
     }
@@ -194,12 +212,15 @@ class LookoutRepository(
         is AuthException -> "Your session ended. Sign in again."
         is UnknownHostException -> "The router isn't answering. Check that this device is on its network."
         is SocketTimeoutException -> "The router is taking too long to answer."
-        is ApiException -> when (e.code) {
-            "setup" -> "Finish lookout's setup on the router first."
-            "collector not running", "collector not reachable" -> "lookout is stopped on the router."
-            "storage_read" -> "The router could not read its saved data."
-            "network" -> "The router isn't answering. You're seeing the last reading."
-            else -> if (e.message != e.code && !e.message.isNullOrBlank()) e.message!! else "The router refused that request."
+        is ApiException -> {
+            if (!e.detail.isNullOrBlank()) e.detail!!
+            else Say.table[e.code] ?: when (e.code) {
+                "setup" -> "Finish lookout's setup on the router first."
+                "collector not running", "collector not reachable" -> "lookout is stopped on the router."
+                "storage_read" -> "The router could not read its saved data."
+                "network" -> "The router isn't answering. You're seeing the last reading."
+                else -> if (e.message != e.code && !e.message.isNullOrBlank()) e.message!! else "The router refused that request."
+            }
         }
         else -> "Something went wrong talking to the router."
     }

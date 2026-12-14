@@ -4,6 +4,10 @@ The native Android client for lookout, in this repository next to the router sof
 dashboard. It is not a separate app with its own backend: it signs in to the router's own
 `api/x` API with the same access key and reads the same state document.
 
+![lookout on a phone](../docs-site/public/screens/android-phone-home.png)
+
+![Devices on a tablet](../docs-site/public/screens/android-tablet-devices.png)
+
 ## What it shows
 
 - **Home** — the internet's health, live throughput and history (1H, 24H, 7D, 30D), today's data,
@@ -46,8 +50,9 @@ The app supports Android 8.0 (API 26) and later.
 3. Open the app, enter the router's address (`192.168.1.1:8080` or whatever `lookout url` prints)
    and the access key.
 
-The app tries port 8080 and then 80 when the address has no port. Plain HTTP is allowed because
-lookout is a LAN tool; HTTPS addresses work too.
+An address without a port is tried as port 8080, then 80, then HTTPS. Plain HTTP is allowed because
+lookout is a LAN tool; a full HTTPS address is used as entered. Only system certificate authorities
+are trusted.
 
 The access key is held in a keystore-backed encrypted preference, not in the app's normal
 preferences, and is never logged. Signing out clears the address, key and any cached state.
@@ -73,12 +78,13 @@ device, point the app at your computer's LAN address instead.
 | `ui/shell/` | responsive shell, destinations and navigation |
 | `feature/<name>/` | one screen or a small family of screens |
 | `../../../router/www/` | the web dashboard this client follows |
+| `NOTICE.md` | font, brand-mark and library provenance |
 
 The state is polled every two seconds while the app is open. The poll carries the last `ETag`, so
-an unchanged router state costs one small `304` instead of repeating the document. Feature
-documents (`ins`, `perf`, `channels`, `update`, `vpn`, `remote`, `day`) are fetched when their
-screen is opened and parsed feature-locally, so a router running an older lookout still works:
-unknown fields are ignored and a missing group is an empty state, never a crash.
+an unchanged router state costs a small `204` instead of repeating the document. Feature documents
+(`ins`, `perf`, `channels`, `update`, `vpn`, `remote`, `day`) are fetched when their screen is opened
+and parsed feature-locally. Unknown state fields are ignored and a missing group is an empty state;
+typed feature parsers also coerce Lua's empty tables before decoding.
 
 The Android client does not use a WebView and does not ship a second copy of the router's data.
 
@@ -89,12 +95,31 @@ changing UI. The design is the dashboard's design: the same colours, the same In
 cards, 8 dp controls and 6 dp badges. New screens use the shared kit instead of inventing a local
 style.
 
-Keep screens compile-ready and test them against the mock and a real router. The app has no
-instrumentation tests yet; `./gradlew :app:assembleDebug` is the build gate.
+The gates are `./gradlew :app:assembleDebug`, `./gradlew :app:testDebugUnitTest`, and
+`./gradlew :app:lintDebug`. Unit tests cover address parsing, formatting, the state decoder and the
+HTTP client; the brand-asset check is `python3 tools/extract_brand_assets.py --check`. Real
+hardware still matters: test a phone and a tablet, both themes, and a font scale above 1.0.
+
+## Scope
+
+The app covers the daily dashboard. A few guided administrative flows stay on the router's own
+dashboard because they change router networking rather than show its state: first-run setup (the
+sign-in screen opens it), adding an access point, adding or editing a VPN connection, cloud-sync
+destinations, guided remote-access setup, AdGuard Home installation, and the ad-block allowlist.
+The app shows their current state and links to the page that owns the change; it never claims a
+change it did not make.
+
+## Release
+
+`./gradlew :app:assembleRelease` enables R8 and resource shrinking. It produces an unsigned APK;
+sign it with the project's release keystore before distributing it. The debug APK is for
+sideloading and local testing. The Android version is independent of the router package version
+(`packaging/VERSION`); Settings shows both so they cannot be confused.
 
 ## Licence
 
 lookout is MIT licensed, with attribution. The brand marks bundled under `res/drawable/brand_*`
-and `res/drawable/brandimg_*` come from the web dashboard's icon set (Simple Icons, CC0, plus the
-sites' own favicons), exactly as on the dashboard. Country data on the map comes from Natural
-Earth (public domain).
+and `res/drawable/brandimg_*` come from the web dashboard's icon set. The Simple Icons paths are
+CC0; the embedded site favicons remain their owners' trademarks and are used only as labels.
+Inter is licensed under the SIL Open Font License 1.1. The full provenance and licence texts are
+in [`NOTICE.md`](NOTICE.md). Country data on the map comes from Natural Earth (public domain).

@@ -50,7 +50,7 @@ fun InsightsScreen(repository: LookoutRepository, dashboard: DashboardState) {
     var refreshTick by remember { mutableIntStateOf(0) }
     var overviewLoading by remember { mutableStateOf(false) }
     var usageLoading by remember { mutableStateOf(false) }
-    val wide = LocalWindowClass.current != WindowClass.Compact
+    val wide = LocalWindowClass.current == WindowClass.Expanded
     val eventsLoading = dashboard.loading && dashboard.state == null
     val refreshing = when (tab) {
         "usage" -> usageLoading

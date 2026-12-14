@@ -37,6 +37,8 @@ import androidx.compose.runtime.setValue
 import androidx.compose.runtime.withFrameMillis
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
@@ -358,7 +360,7 @@ fun MapScreen(repository: LookoutRepository) {
         notice = null
         scope.launch {
             try {
-                val res = repository.apiAction("geo_update")
+                val res = repository.apiAction("geo_update", long = true)
                 val err = (res["error"] as? JsonPrimitive)?.contentOrNull
                 if (!err.isNullOrBlank()) {
                     notice = "The location table could not be downloaded. Try again."
@@ -1245,6 +1247,7 @@ private fun GlobeCanvas(
         modifier = modifier
             .fillMaxWidth()
             .height(height)
+            .semantics { contentDescription = "Globe of the countries this network's data reaches. Drag to rotate." }
             .pointerInput(lamState, phiState) {
                 detectDragGestures(
                     onDragStart = { onDragStart() },

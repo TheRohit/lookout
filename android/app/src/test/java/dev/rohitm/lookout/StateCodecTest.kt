@@ -15,7 +15,7 @@ class StateCodecTest {
           "router": {"conntrack": [], "storage": [], "unknown_future_field": true},
           "wan": [],
           "devices": [{
-            "mac": "aa:bb:cc:dd:ee:ff", "host": "Test phone", "ip4": "192.168.1.30",
+            "mac": "aa:bb:cc:dd:ee:ff", "name": "Kitchen iPad", "host": "Test phone", "ip4": "192.168.1.30", "private": true,
             "link": [], "using": {"apps": [], "sites": [], "fresh": [], "media": []},
             "dns": {"domains": [], "apps": []}, "app_bytes": [], "flows": [],
             "sig_hist": [], "act": [], "spark_down_mbps": []
@@ -36,6 +36,9 @@ class StateCodecTest {
         assertTrue(state.router?.storage?.isEmpty() == true)
         assertEquals(1, state.devices.size)
         assertNull(state.devices.single().link)
+        assertEquals("Kitchen iPad", state.devices.single().name)
+        assertEquals("Kitchen iPad", state.devices.single().label)
+        assertTrue(state.devices.single().isPrivate)
         assertTrue(state.devices.single().using?.apps?.isEmpty() == true)
         assertEquals(2, state.allDevices().size)
         assertEquals(1, state.networkEvents().size)

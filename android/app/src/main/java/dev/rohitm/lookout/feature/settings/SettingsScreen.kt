@@ -203,7 +203,7 @@ fun SettingsScreen(repository: LookoutRepository, onSignedOut: () -> Unit) {
         var actionFailure: Throwable? = null
         val actionJob = scope.launch {
             try {
-                repository.apiAction("update_install")
+                repository.apiAction("update_install", long = true)
             } catch (e: Exception) {
                 actionFailure = e
             }
@@ -340,7 +340,7 @@ fun SettingsScreen(repository: LookoutRepository, onSignedOut: () -> Unit) {
         adBusy = true
         scope.launch {
             try {
-                repository.apiAction("adblock_update")
+                repository.apiAction("adblock_update", long = true)
                 say(SettingsSection.Adblock, "The block list was updated.", NoticeTone.Success)
             } catch (e: Exception) {
                 say(SettingsSection.Adblock, repository.messageFor(e), NoticeTone.Failure)
@@ -455,7 +455,7 @@ fun SettingsScreen(repository: LookoutRepository, onSignedOut: () -> Unit) {
         onOpenRouterSettings = { openRouterSettings() },
     )
 
-    val isCompact = LocalWindowClass.current == WindowClass.Compact
+    val isCompact = LocalWindowClass.current != WindowClass.Expanded
     if (isCompact) {
         CompactSettings(ui, actions)
     } else {

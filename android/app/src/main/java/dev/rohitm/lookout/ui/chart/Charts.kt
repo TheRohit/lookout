@@ -1,7 +1,7 @@
 package dev.rohitm.lookout.ui.chart
 
 import androidx.compose.foundation.Canvas
-import androidx.compose.foundation.layout.BoxWithConstraints
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.material3.MaterialTheme
@@ -19,6 +19,8 @@ import androidx.compose.ui.text.TextMeasurer
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.drawText
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.rememberTextMeasurer
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
@@ -95,7 +97,19 @@ fun TrafficChart(
     val colors = LookoutTheme.colors
     val textMeasurer = rememberTextMeasurer()
     val labelFamily = MaterialTheme.typography.labelSmall.fontFamily
-    BoxWithConstraints(modifier.fillMaxWidth().height(height)) {
+    val lastDown = down.lastOrNull()
+    val lastUp = up.lastOrNull()
+    val chartDescription = if (down.isEmpty() && up.isEmpty()) {
+        "Traffic chart with no readings yet."
+    } else {
+        buildString {
+            append("Traffic chart.")
+            if (lastDown != null) append(" Latest download ").append(Fmt.mbps(lastDown.toDouble())).append('.')
+            if (lastUp != null) append(" Latest upload ").append(Fmt.mbps(lastUp.toDouble())).append('.')
+            if (xLabels.isNotEmpty()) append(" From ").append(xLabels.first()).append(" to ").append(xLabels.last()).append('.')
+        }
+    }
+    Box(modifier.fillMaxWidth().height(height).semantics { contentDescription = chartDescription }) {
         Canvas(Modifier.fillMaxWidth().height(height)) {
             val labelWidth = 38.dp.toPx()
             val bottom = 20.dp.toPx()
