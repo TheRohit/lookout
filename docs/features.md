@@ -73,7 +73,7 @@ How busy the processor is and where the memory goes, split by service: Wi-Fi, th
 
 ### Logs
 Per-device daily usage for the last 30 days (data, apps, top sites), plus the event feed: joins, leaves, weak signal and heavy downloads.
-Open **Traffic history** on a device's page to filter daily usage to that device, even when it is offline. Turn on **Offline** in the Devices filters to find recently disconnected devices. For older devices no longer listed there, choose a date in **Logs** and select the device's address.
+Open **Daily usage** on a device's page to filter daily usage to that device, even when it is offline. Turn on **Offline** in the Devices filters to find recently disconnected devices. For older devices no longer listed there, choose a date in **Logs** and select the device's address.
 
 ![Logs](screens/logs.png)
 
@@ -89,7 +89,7 @@ Router details and resources, what lookout records and its own footprint, cloud 
 | Wi-Fi devices and signal | `iw` and a Wi-Fi driver that reports stations | wired view only |
 | Wired devices per port | a bridge with port information (DSA switches) | listed without a port |
 | Per-app and per-device data | connection tracking that sees bytes | estimated from connection counts when hardware offload hides them (`nlbwmon` helps) |
-| Apps, sites, "Using now" | dnsmasq query logging (setup asks; it restarts DNS for about a second) | devices and traffic only |
+| Apps, sites, "Using now" | dnsmasq query logging (setup asks; it restarts DNS for a few seconds) | devices and traffic only |
 | Ad blocker | dnsmasq, or a running AdGuard Home (shown read-only) | off |
 | Blocking a device | nftables (fw4) or iptables | the button is hidden |
 | Crash causes | pstore/ramoops in the kernel | restarts listed without a cause |

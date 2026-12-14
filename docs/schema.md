@@ -676,8 +676,10 @@ null there. The first segment is the one that leads to the main router.
 `listed: true` marks the networks whose devices are listed (a router on stock firmware that reads
 every network it serves); absent on the vendor firmware and on an access point.
 
-`radios[]`: `{ id, band, channel, freq_mhz, width_mhz, txpower_dbm, bss[] }` (plus `phy`,
-`noise_dbm`, `standard` when a probe knows them). `id` is the AP interface with `iw`, the
+`radios[]`: `{ id, band, channel, freq_mhz, width_mhz, widths_mhz?, txpower_dbm, bss[] }` (plus `phy`,
+`noise_dbm`, `standard` when a probe knows them). `widths_mhz` lists the channel widths the
+radio's hardware actually supports (from `iw phy <phy> info`, e.g. `[20, 40, 80]` on an 802.11ac
+Wave 1 radio with no 160 MHz support); absent when unknown. `id` is the AP interface with `iw`, the
 OpenWrt radio name (`radio0`) with `wifi_hostapd`.
 Optional `mesh: true` means the probe detected an active 802.11s interface on the radio.
 Absence is not proof that the radio has no mesh interface. Mesh interfaces are not client BSSs.
@@ -695,6 +697,7 @@ The collector resolves a station's interface or logical radio name to this same 
 | `ip4` | string | | `ip` |
 | `ip6` | string[] | IPv6 addresses seen for it in the neighbour table. | new |
 | `host`, `name` | string | Hostname from DHCP / hosts (on an access point: from the main router's DNS); the owner's name for it. | `host`, `name` |
+| `device_type` | string | Owner-selected type, also on `offline[]`. Absent for automatic recognition. | new |
 | `segment` | string | `lan.segments[].id`: the network its Wi-Fi name belongs to, or the one this box's own address is on (on a router with stock firmware, the network the router saw it on: guest, IoT and VLAN networks as well as the main LAN); null for a cabled device with no address whose network cannot be told (a VLAN that is none of the listed networks, or several networks on one bridge and a table that gives no VLAN). | new |
 | `first_seen` | int | | `first` |
 | `blocked` | bool | Internet blocked by lookout. | `blocked` |
@@ -709,8 +712,8 @@ The collector resolves a station's interface or logical radio name to this same 
 | `sig_hist` | int[] | Signal samples, dBm. | `sigh` |
 | `dns` | object | `domains` `[[domain, lookups]]` (top 10; **absent when per-device site lists are off**, the public default), `apps` `[[app, lookups]]`, `blocked_today`. | `doms`, `apps`, `blk` |
 | `flows` | array | `[[destination, proto, port, bytes, app?]]`, current connections. | `flows` |
-| `using` | object | `apps` `[[app, conns, last_ts, 0]]`, `sites`, `ips`, `p2p` `[port, peers]`, `cast { from, kind }`, `castto { to, kind }`. | `using`, `cast`, `castto` |
-| `mdns` | object | `{ name, model, maker, services[] }` from mDNS answers. | `md { n, m, mf, s }` |
+| `using` | object | `apps` `[[app, conns, last_ts, 0]]`, `sites`, `ips`, `p2p` `[port, peers]`, `cast { from, kind }`, `castto { to, kind }`, `media` (always present on v2 devices: recognized apps with an open media-CDN connection, `[]` when none), `fresh` (`[[name, kind]]` opened in the last 2 min; omitted when empty), and `rates` (`[[name, kind, down_bps, up_bps]]` from the last scan; present only while `caps.flow_bytes.ok`). | `using`, `cast`, `castto` |
+| `mdns` | object | `{ name, model, maker, services[], category? }` from mDNS answers. `category` is the numeric accessory category when advertised. | `md { n, m, mf, s }` |
 | `app_bytes` | array | `[[app, bytes]]` today, at most 10, from per-connection byte deltas. Only while `caps.flow_bytes.ok`. | new (phase 8) |
 | `vpn` | object | `{ via, down?, dns?, state }`: the device is sent through VPN connection `via` (see "VPN"). Only on assigned devices, `offline[]` too. | new |
 
@@ -863,7 +866,9 @@ use. `POST op=login {"handoff":"<code>"}` signs in with it. While setup is unfin
 | `wifi` | GET | saved coverage rooms and the asking device's link |
 | `pcap&mac=` | GET | the last capture, as a `.pcap` file |
 | `login`, `logout` | POST | see above |
-| `rename`, `block`, `unblock` | POST | `{ mac, ... }` → `{ ok }` |
+| `device_icons` | GET | `{ icons }` with URL-safe base64 PNGs keyed by MAC. Requires sign-in. |
+| `rename` | POST | `{ mac, name, device_type?, icon? }` → `{ ok, name }`. An empty name restores automatic naming. Omit a type or icon to preserve it. Send `auto` for automatic type detection or an empty icon to remove the uploaded image. See the `device_type` enum in [the state schema](schema/state.v2.schema.json) for all choices. |
+| `block`, `unblock` | POST | `{ mac, ... }` → `{ ok }` |
 | `capture` | POST | `{ mac, ip? }` → `{ ok }`: with `ip`, on the network that holds it (the main LAN, or another one a router with stock firmware serves); without, by MAC, for a device seen over IPv6 only |
 | `adblock`, `adblock_update`, `adblock_allow` | POST | ad blocker switch, list update, allowlist |
 | `adguard_install`, `adguard_remove` | POST | `{}`, queued, minutes: AdGuard Home from the firmware's package feed in place of the built-in list (dnsmasq to port 54, AdGuard on 53, lookout restarts), or back. Errors `adguard_<why>` (`install_failed`, `no_answer`, `configured`, `flash`, ...) |
@@ -942,7 +947,7 @@ first ask waits up to 3 s for it. Building it scans nothing and changes nothing.
 ```
 { v: 1, t, unsupported?: true, pending?: true, error?, can_change?: true,
   change?: { at, radio, band, ch, width?, restore?: true, eta_s },
-  radios: [ { id, band: "2.4"|"5"|"6", ssid?, channel, width_mhz, width_set_mhz?, channel_set?: <ch>|"auto",
+  radios: [ { id, band: "2.4"|"5"|"6", ssid?, channel, width_mhz, width_set_mhz?, widths_mhz?: int[], channel_set?: <ch>|"auto",
               allowed: [ { ch, dfs?: true, barred?: true } ],
               busy: { "<ch>": <% of time busy> }, busy_src?: "survey"|"chan_info",
               nets: [ { bssid, ssid?, ch, width_mhz, below?: true, signal_dbm, gen?: 4|5|6|7 } ],

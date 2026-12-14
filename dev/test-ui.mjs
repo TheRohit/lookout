@@ -19,6 +19,165 @@ function check(what, got, want) {
 }
 const ok = (what, v) => check(what, !!v, true);
 
+{
+  const app = read("router/www/app.js");
+  const ctx = page(["device-rules.js", "identity.js"]);
+  const { classify, types, memory } = ctx.LOOKOUT_IDENTITY, rules = ctx.LOOKOUT_DEVICE_RULES;
+  const fixtures = json("tests/fixtures/device-types.json");
+  const schema = json("docs/schema/state.v2.schema.json").$defs.device_type.enum;
+  check("manual picker matches the state schema", Object.keys(types).sort(), schema.sort());
+  const icons = vm.runInNewContext(app.slice(app.indexOf("const ICON ="), app.indexOf("const svgI")) + "ICON");
+  for (const id of schema) ok(`device shape and example: ${id}`, icons[id] && fixtures.some(([, want]) => want === id));
+  for (const [input, want, confidence] of fixtures) {
+    const c = classify(input);
+    check(`device ${JSON.stringify(input)}`, c.ic, want);
+    if (confidence) check(`confidence ${JSON.stringify(input)}`, c.confidence, confidence);
+  }
+  const withoutMakers = { ...rules }; delete withoutMakers.makers;
+  const minimal = page(["identity.js"], { LOOKOUT_DEVICE_RULES: withoutMakers }).LOOKOUT_IDENTITY;
+  check("no maker table still detects devices by service", minimal.classify({ mdns: { services: ["printer"] } }).ic, "printer");
+  const prefixes = new Set();
+  for (const [maker, hint, list] of rules.makers) for (const p of list.split(" ")) {
+    ok(`unique universal prefix: ${p}`, /^[a-f0-9][048c][a-f0-9]{4}$/.test(p) && !prefixes.has(p));
+    prefixes.add(p);
+    const c = classify({ mac: p.match(/../g).join(":") + ":00:00:00" });
+    check(`maker: ${p}`, [c.maker, c.ic], [maker, hint || "unknown"]);
+  }
+  const device = { mac: "44:4F:8E:00:00:01", name: "downlight tv left" };
+  for (const prefix of ["44:4F:8E", "6c:29:90", "cc:40:85", "d8:a0:11", "24:0f:9b", "44:a6:42"]) {
+    check(prefix + " beats TV in name", classify({ mac: prefix + ":00:00:01", name: "tv" }).ic, /^(24|44:a6)/.test(prefix) ? "camera" : "light");
+  }
+  check("WiZ downlight", classify(device).ic, "light");
+  const blankMaker = classify({ mac: device.mac, mdns: { maker: "   " } });
+  check("blank maker preserves the manufacturer's type hint", [blankMaker.maker, blankMaker.ic], ["WiZ", "light"]);
+  check("a different reported maker suppresses the prefix hint",
+    classify({ mac: device.mac, mdns: { maker: "Other" } }).ic, "unknown");
+  check("unnamed device keeps its maker", classify({ mac: "60:32:b1:70:93:89" }).label, "TP-Link 70:93:89");
+  check("mDNS printer", classify({ ...device, mdns: { services: ["printer"] } }).ic, "printer");
+  check("manual type wins without replacing model", classify({ ...device, device_type: "plug", mdns: { model: "AppleTV14,1" } }).model, "AppleTV14,1");
+  check("independent clues", classify(device).reason, "Likely match from manufacturer and custom name");
+  const assets = page(["icons.js"]), logos = assets.LOOKOUT_BRAND;
+  for (const [maker] of rules.makers) {
+    const { brand } = classify({ mdns: { maker } });
+    ok(`bundled mark for ${maker}`, logos[brand]);
+  }
+  for (const [key, logo] of Object.entries(logos)) {
+    ok(`offline logo: ${key}`, logo.p && logo.c || logo.img?.startsWith("data:image/png;base64,") || logo.g && assets.LOOKOUT_GOOGLE_G);
+  }
+  for (const [input, expected] of [
+    [{ host: "iPhone" }, "apple"], [{ host: "coffee-machine" }, null],
+    [{ host: "PS5-123", mdns: { maker: "Sony" } }, "playstation"],
+    [{ host: "Galaxy-Tab-S8" }, "samsung"], [{ host: "OnePlus-Nord" }, "oneplus"],
+    [{ mdns: { maker: "Apple, Inc." } }, "apple"], [{ mdns: { model: "Google Nest Mini" } }, "google"],
+    [{ mac: "24:0F:9B:00:00:01", name: "Samsung TV" }, "hikvision"],
+    [{ apps: [["Apple", 8]] }, null], [device, "wiz"], [{ ...device, device_type: "light" }, null]
+  ]) check(`brand: ${JSON.stringify(input)}`, classify(input).brand, expected);
+  const renderContext = { window: assets, ICON: icons, deviceIcons: new Map(), esc: String };
+  const renderIcon = vm.runInNewContext(app.slice(app.indexOf("const svgI ="), app.indexOf("const appLogo =")) +
+    app.slice(app.indexOf("function customIcon("), app.indexOf("\n}", app.indexOf("function customIcon(")) + 2) + "\n" +
+    app.slice(app.indexOf("const defaultIcon ="), app.indexOf("/* ---------- state ----------")) + "\ndevIcon", renderContext);
+  const draw = (data, topology = false) => renderIcon({ mac: data.mac, _c: classify(data) }, 16, topology);
+  ok("PNG brand uses the right element for the view", draw(device).startsWith("<img ") && draw(device, true).startsWith("<image "));
+  ok("manual selection replaces a known brand", draw({ ...device, device_type: "plug" }).includes(icons.plug));
+  renderContext.deviceIcons.set(device.mac, "demo-_");
+  ok("custom icon overrides a brand and manual type in the list and topology",
+    draw(device).includes("data:image/png;base64,demo+/") && draw({ ...device, device_type: "plug" }, true).includes('<image class="user-icon'));
+  renderContext.deviceIcons.clear();
+  ok("unbundled maker falls back to type", draw({ host: "printer", mdns: { maker: "Unlisted" } }).includes(icons.printer));
+  ok("unknown maker and type use question mark", draw({ mac: "02:00:00:00:00:01" }).includes(icons.unknown));
+  ok("vector logo instead of laptop shape", draw({ host: "MacBookPro" }).includes(logos.apple.p));
+  const { deviceHeading, typeNote } = vm.runInNewContext(
+    app.slice(app.indexOf("const SVC ="), app.indexOf("const devIcon =")) +
+    app.slice(app.indexOf("function typeNote("), app.indexOf("const netOf =")) + "({ deviceHeading, typeNote })",
+    { devIcon: () => "", esc: String, netOf: () => "", vpnDv: () => null, away: () => false });
+  const light = { ...device, _c: classify(device) };
+  const heading = deviceHeading(light);
+  ok("type and maker open the editor without putting the reason in the header",
+    heading.includes('data-act="rename"') && heading.includes("Light · WiZ") && !heading.includes(light._c.reason));
+  const offline = deviceHeading({ offline: true, blocked: true, _c: classify({}) });
+  ok("offline header retains status and omits the separator for an unknown maker",
+    offline.includes("Offline") && offline.includes("Blocked") && !offline.includes("Unknown device ·"));
+  const override = { ...device, device_type: "plug" };
+  override._c = classify(override);
+  check("saved manual type is confirmed only for that choice", typeNote(override, light._c, "plug"), "Confirmed by you");
+  check("returning to Automatic explains the detected type", typeNote(override, light._c, "auto"), light._c.reason);
+  ok("a pending manual choice does not claim automatic evidence", !typeNote(light, light._c, "plug").includes(light._c.reason));
+  const speaker = { mdns: { model: "HomePod1,1", services: ["airplay", "raop"] } };
+  speaker._c = classify(speaker);
+  const note = typeNote(speaker, speaker._c, "auto");
+  ok("model and services remain in the editor", note.includes("HomePod1,1") && note.includes("Offers AirPlay") && !note.includes("AirPlay audio"));
+  let saved;
+  const store = { getItem: () => saved, setItem: (_, v) => { saved = v; }, removeItem: () => { saved = null; } };
+  const mac = "02:00:00:00:00:01", online = { mac, name: "Office", mdns: { services: ["printer"] } };
+  const gone = { mac, offline: true };
+  for (const missing of ["", undefined, "invalid", 42]) {
+    const detected = { ...online, mac: missing }, other = { mac: missing, offline: true };
+    memory(store).apply([detected, other], 0);
+    check("no shared type without a valid MAC: " + missing, [detected._c.ic, other._c.ic, !!saved], ["printer", "unknown", false]);
+  }
+  saved = JSON.stringify({ version: rules.version, entries: [["", { ic: "printer", time: 0 }]] });
+  const anonymous = { mac: "", offline: true };
+  memory(store).apply([anonymous], 1);
+  check("old empty keys are purged before lookup", [anonymous._c.ic, saved], ["unknown", null]);
+  memory(store).apply([online], 0);
+  ok("remember type, not name or model", saved && !saved.includes("Office"));
+  memory(store).apply([gone], 1000);
+  check("offline after reload", [gone._c.ic, gone._c.confidence], ["printer", "Likely"]);
+  memory(store).apply([gone], 86400000);
+  check("offline does not extend expiry", gone._c.ic, "unknown");
+  memory(store).apply([online], 0);
+  memory(store).apply([{ mac, private: true }], 1);
+  check("privacy removes remembered type", saved, null);
+  memory(store).apply([{ mac, host: "tv" }], 2);
+  check("never remember guesses", saved, null);
+  for (const [detail, expected] of [[{}, "unknown"], [{ host: "iPhone" }, "phone"], [{ mdns: { model: "iPad14,3" } }, "tablet"]]) {
+    memory(store).apply([online], 10);
+    const live = { mac, ...detail };
+    memory(store).apply([live], 11);
+    check("live evidence at a reused MAC: " + expected, live._c.ic, expected);
+    memory(store).apply([gone], 12);
+    check("the old type cannot reappear offline: " + expected, gone._c.ic, expected === "tablet" ? "tablet" : "unknown");
+  }
+  check("offline evidence beats a remembered type", classify({ mac, offline: true, host: "iPhone" }, "printer").ic, "phone");
+}
+
+{
+  const app = read("router/www/app.js");
+  const part = (start, end) => app.slice(app.indexOf(start), app.indexOf(end, app.indexOf(start)));
+  let now = 0, reads = 0, resolveRead, saved;
+  const status = { textContent: "" };
+  const ctx = page([], {
+    Date: { now: () => now }, $: () => status, S: { sel: "m" }, D: { byMac: { m: { mac: "m", _c: { label: "Device" } } } },
+    document: { querySelector: () => null }, prep() {}, render() {}, toast() {}, failed(e) { throw e; },
+    ask: async () => ({ name: "Office", device_type: "printer", icon: "local" }),
+    call: async (_, op, body) => {
+      if (op === "rename") { saved = body; return; }
+      if (++reads === 1) throw Error("network");
+      return new Promise(resolve => { resolveRead = resolve; });
+    }
+  });
+  const api = vm.runInContext(part("let deviceIcons =", "function customIcon(") +
+    part("async function act(kind)", "document.addEventListener('click'") +
+    "({ loadDeviceIcons, act, deviceIcons, pending: () => iconRequest })", ctx);
+  await api.act("rename");
+  check("a failed icon request cannot block a rename", saved?.name, "Office");
+  saved = null;
+  api.deviceIcons.clear();
+  now = 29000; api.loadDeviceIcons();
+  check("failed icon reads back off", reads, 1);
+  now = 30000; api.loadDeviceIcons();
+  check("the next eligible poll retries without sign-in", reads, 2);
+  const edit = api.act("rename");
+  await new Promise(resolve => setImmediate(resolve));
+  check("a pending icon fetch cannot block a rename", saved?.name, "Office");
+  check("opening the editor shares an in-flight read", reads, 2);
+  resolveRead({ icons: { m: "old", other: "saved" } });
+  await edit; await api.pending();
+  check("a late response preserves new uploads", [...api.deviceIcons], [["m", "local"], ["other", "saved"]]);
+  now += 60000; api.loadDeviceIcons();
+  check("successful icon loads stay cached", reads, 2);
+}
+
 // a page-like context: window is the global; fetch is whatever the test sets
 function page(files, extra = {}) {
   const ctx = { console, setTimeout, clearTimeout, URLSearchParams, Date, ...extra };
@@ -75,7 +234,7 @@ function router(routes) {
   return { fetch, log };
 }
 async function failure(p) { try { await p; return null; } catch (f) { return { kind: f.kind, code: f.code, status: f.status }; } }
-function wizard(routes, hash, saved, state = null) {
+function wizard(routes, hash, saved, state = null, tag = null) {
   const R = router(routes), timers = [], events = {}, els = new Map();
   const el = id => {
     if (!els.has(id)) els.set(id, { hidden: true, dataset: {}, style: {},
@@ -83,10 +242,11 @@ function wizard(routes, hash, saved, state = null) {
     return els.get(id);
   };
   const location = { hash, pathname: "/setup.html", search: "" };
-  let stored = JSON.stringify(saved);
+  // sessionStorage by key: lookout_setup (the saved run) and lookout_setup_code (the tag of the code last signed in with)
+  const store = new Map([["lookout_setup", JSON.stringify(saved)]]); if (tag) store.set("lookout_setup_code", tag);
   const P = page(["call.js"], {
     fetch: R.fetch, location, history: { state, replaceState(s, _t, url) { this.state = s; location.hash = url.includes("#") ? url.slice(url.indexOf("#")) : ""; } },
-    sessionStorage: { getItem: () => stored, setItem(_k, v) { stored = v; }, removeItem() { stored = null; } },
+    sessionStorage: { getItem: k => store.get(k) ?? null, setItem(k, v) { store.set(k, String(v)); }, removeItem(k) { store.delete(k); } },
     document: { documentElement: el("root"), querySelector: el, addEventListener(k, f) { events[k] = f; } },
     addEventListener() {}, setTimeout(f) { timers.push(f); return timers.length; }, clearTimeout() {},
     LOOKOUT_KIT: { $: el, esc: s => String(s), plural: (n, w) => `${n} ${w}`, SI: {}, toast() {}, setTheme() {},
@@ -94,7 +254,7 @@ function wizard(routes, hash, saved, state = null) {
   });
   vm.runInContext(read("router/www/setup.js").replace(/\bboot\(\);\s*\}\)\(\);\s*$/,
     "window.wizard = { W, boot, detect, render, actionBar, vStorage, vApply, vFirst }; })();"), P);
-  return { ...P.wizard, el, events, timers, log: R.log, location, stored: () => stored };
+  return { ...P.wizard, el, events, timers, log: R.log, location, stored: () => store.get("lookout_setup") ?? null, store };
 }
 {
   const status = { state: "complete", session: true, auth: {} };
@@ -190,6 +350,44 @@ function wizard(routes, hash, saved, state = null) {
     l.el("backDash").hidden,
     l.actionBar().includes("Back to dashboard"),
   ], [true, false]);
+
+  // `lookout setup --reset`: a new code, and the tab's saved run belongs to the old one
+  const tag = l.store.get("lookout_setup_code");
+  ok("setup: a claim records a tag of the code, not the code", typeof tag === "string" && tag.length > 0 && !tag.includes(code) && !code.toLowerCase().includes(tag));
+  const steps = [];
+  const claimR = (session = false) => [
+    ["api/setup/status", { body: { state: "new", session, auth: {} } }],
+    ["api/setup/claim", { body: { ok: true } }],
+    ["api/setup/detect", { body: report }],
+    ["api/setup/interfaces", { body: { lan: [], wan: [], wifi: [] } }],
+    ["api/setup/storage", { body: { candidates: [] } }],
+    ["api/setup/estimate", { body: { candidates: [] } }],
+    [/^api\/setup\/apply\?job=/, () => { steps.push("apply"); return { body: { done: false, ok: false, steps: [] } }; }],
+    ["api/setup/firstdata", () => { steps.push("firstdata"); return { status: 503, body: { error: "test" } }; }],
+  ];
+  const stale = { ...proposal, storage: { ...proposal.storage, data_dir: "/stale" } };
+  const fresh0 = w => [w.W.step, w.W.applied, w.W.job, w.W.draft.storage.data_dir, w.location.hash, steps.length];
+  for (const [what, saved] of [["a finished run", { v: 1, applied: true, step: "firstdata", job: "0123abcd", draft: stale, code: "old" }],
+                               ["a run that failed half-way", { v: 1, applied: false, step: "review", seen: 5, job: "0123abcd", draft: stale, code: "old" }],
+                               ["a run saved before code tags", { v: 1, applied: true, step: "firstdata", job: "0123abcd", draft: stale }]]) {
+    const w = wizard(claimR(), "#setup=" + code, saved, null, "old");
+    await w.boot(); await new Promise(setImmediate);
+    check(`setup: after a reset, the new code starts clean instead of ${what}`, fresh0(w), ["router", false, null, "/flash", "#step=router", 0]);
+    check(`setup: after a reset, ${what} is not saved again under the new code`, JSON.parse(w.stored()).code, tag);
+  }
+  // another tab signed in with the new code; this tab reloads with a valid session and no claim of its own
+  const other = wizard(claimR(true), "#step=firstdata", { v: 1, applied: true, step: "firstdata", job: "0123abcd", draft: stale, code: tag }, { lookoutSetup: true }, tag);
+  await other.boot(); await new Promise(setImmediate);
+  check("setup: a finished run is dropped while the router is back in setup mode", fresh0(other), ["router", false, null, "/flash", "#step=router", 0]);
+  // the setup session expired mid-wizard and the same code is typed again: the draft stays
+  const mine = { v: 1, step: "storage", seen: 3, draft: stale, code: tag };
+  const again = wizard(claimR(), "#setup=" + code, mine, null, tag);
+  await again.boot(); await new Promise(setImmediate);
+  check("setup: the same code again keeps the draft and the step", [again.W.step, again.W.draft.storage.data_dir], ["storage", "/stale"]);
+  // a reload while applying (no claim): the job is followed again
+  const applying = wizard(claimR(true), "#step=review", { ...mine, step: "review", seen: 5, job: "0123abcd" }, { lookoutSetup: true }, tag);
+  await applying.boot(); await new Promise(setImmediate);
+  check("setup: a reload while applying follows the job again", [applying.W.step, applying.W.job, steps], ["review", "0123abcd", ["apply"]]);
 }
 
 /* ---------- Live connections and daily usage ---------- */
@@ -236,6 +434,10 @@ function wizard(routes, hash, saved, state = null) {
   const M = page(["model.js"]).LOOKOUT_MODEL;
   const D = M.load(json("tests/golden/airtel-v2/loop/run/state.json"));
   const [a, b] = D.devices;
+  check("search and name sort before classification", M.filterDevices([a, b], ":", "name").length, 2);
+  const raw = json("tests/golden/airtel-v2/loop/run/state.json");
+  Object.assign(raw.devices[0], { private: true, device_type: "camera" });
+  check("private devices ignore type overrides from earlier firmware", M.load(raw).devices[0].device_type, null);
   a._c = { label: "Zebra", kind: "Computer" };
   b._c = { label: "Apple", kind: "Phone" };
   a.last_seen = 100; b.last_seen = 50;
@@ -256,8 +458,9 @@ function wizard(routes, hash, saved, state = null) {
 // Run the dashboard's polling code with the real transport and model, without a browser.
 // Conditional replies must clear reconnect UI without replacing the last network snapshot.
 {
-  function dashboardPoll() {
-    const raw = json('tests/golden/airtel-v2/loop/run/state.json'), els = new Map(), timers = [];
+  function dashboardPoll(pageVersion = '') {
+    const raw = json('tests/golden/airtel-v2/loop/run/state.json'), els = new Map(), timers = [], store = new Map();
+    if (pageVersion) raw.version = '1.2.3';
     let reply = { body: raw, headers: { ETag: 'state-1', 'X-Lookout-Ev': 'events-1' } }, draws = 0;
     const R = router([[/api\/x\?op=state/, () => reply]]);
     const el = id => {
@@ -267,10 +470,11 @@ function wizard(routes, hash, saved, state = null) {
     };
     const P = page(['call.js', 'model.js'], { fetch: R.fetch, $: el, D: null, busy: false,
       failCount: 0, sessionExpired: false, feederStopped: false, S: { view: 'dash' }, navigator: {},
-      document: { hidden: false, addEventListener() {} }, addEventListener() {},
+      document: { hidden: false, querySelector: () => ({ content: pageVersion }), addEventListener() {} }, addEventListener() {},
+      URL, sessionStorage: { getItem: k => store.get(k) ?? null, setItem: (k, v) => store.set(k, v) },
       setTimeout: (_, ms) => { timers.push(ms); return timers.length; }, clearTimeout() {},
-      getSelection: () => null, apNote() {}, prep() {}, render() { draws++; }, loadBg() {}, clk: String,
-      location: { hash: '', replace(url) { this.redirect = url; } }, feederPage() {} });
+      getSelection: () => null, apNote() {}, prep() {}, render() { draws++; }, loadBg() {}, loadDeviceIcons() {}, clk: String,
+      location: { href: 'https://lookout.test/?range=24h#clients', hash: '', replace(url) { this.redirect = url; } }, feederPage() {} });
     P.call = P.LOOKOUT_CALL.call; P.say = P.LOOKOUT_CALL.say;
     P.LOOKOUT_CALL.onSession(() => { P.sessionExpired = true; });
     P.LOOKOUT_CALL.onAuth(() => { el('keybox').hidden = false; });
@@ -312,6 +516,16 @@ function wizard(routes, hash, saved, state = null) {
   check('poll: first-run redirect bypasses retry UI and timers', [setup.P.location.redirect, setup.P.busy, setup.timers.length], ['setup.html', false, 0]);
   const feeder = dashboardPoll(); feeder.reply({ status: 403, body: { error: 'feeder' } }); await feeder.P.poll();
   check('poll: feeder-only router stops polling instead of offering retry', [feeder.P.feederStopped, feeder.P.busy, feeder.timers.length], [true, false, 0]);
+  const upgrade = dashboardPoll('outdated'); await upgrade.P.poll();
+  const redirect = new URL(upgrade.P.location.redirect);
+  check('poll: stale dashboard reload preserves its route and clears loading without retrying',
+    [redirect.searchParams.get('_v'), redirect.searchParams.get('range'), redirect.hash, upgrade.draws(), upgrade.P.busy, upgrade.el('loadState').hidden, upgrade.timers.length],
+    [upgrade.raw.version, '24h', '#clients', 0, false, true, 0]);
+  upgrade.P.location.redirect = null; await upgrade.P.poll(true);
+  check('poll: an already attempted version reload cannot loop or suppress recovery',
+    [upgrade.P.location.redirect, upgrade.draws(), upgrade.P.failCount, upgrade.el('loadState').hidden], [null, 1, 0, true]);
+  const current = dashboardPoll(upgrade.raw.version); await current.P.poll();
+  check('poll: matching dashboard version renders normally', [current.P.location.redirect, current.draws()], [undefined, 1]);
 }
 
 function callPage(routes) {
@@ -900,8 +1114,6 @@ for (const f of readdirSync(new URL("../router/www/", import.meta.url)).filter(f
       check("ui: Channels counts and warns about the devices on this router's own radio only, and keeps your access points apart from the neighbours",
         [/const devCount = b => \{[^\n]*d\.link === 'wifi' && !d\.node && d\.band === b/.test(chs), /d\.me && d\.link === 'wifi' && !d\.node && d\.band === b/.test(chs),
          /hit = N\.filter/.test(chs) && /N = nbs\(R\)/.test(chs), /Your access points \(\$\{Y\.length\}\)/.test(chs), /uses'\} \$\{c\.cs\.length > 1 \? 'these channels' : 'this channel'\} too/.test(chs)], [true, true, true, true, true]);
-      check("ui: a device with no name is called by its maker (TP-Link 70:93:89), never 'Device' when the maker is known",
-        [/\$\{MAKER\[OUI\[\(d\.mac \|\| ''\)\.slice\(0, 8\)\]\] \|\| 'Device'\} \$\{d\.mac\.slice\(-8\)\}/.test(app), /tplink: 'TP-Link'/.test(app)], [true, true]);
       check("ui: the device page names its access point twice at most (the line under the name, the path), a wired one behind it as on it, cable port lan2",
         [/<span>Access point<b>/.test(app), /wired && d\.node \? hop\(svgI\('ap'\), esc\(apName\(d\)\), d\.port \? `Cable, port \$\{esc\(d\.port\)\}`/.test(app), /`Wired\$\{d\.node \? `, on \$\{apName\(d\)\}` : ''\}/.test(app)], [false, true, true]);
       check("ui: the Wi-Fi page measures from the access point a device is on and saves which one", [/W\.meas\.node = s\.node \|\| null/.test(wf), /\.\.\.\(m\.node \? \{ node: m\.node \} : \{\}\)/.test(wf), /measured by \$\{esc\(apNm\(sta\.node\)\)\}/.test(wf)], [true, true, true]);
@@ -1192,6 +1404,148 @@ for (const f of readdirSync(new URL("../router/www/", import.meta.url)).filter(f
   ok("vpn adopt: the dialog sends op=vpn_adopt with dev or exit, never both", /call\('x', 'vpn_adopt', \{ name: F\.name, \.\.\.\(F\.way === 'exit' \? \{ exit: F\.sel \} : \{ dev: F\.sel \}\)/.test(vj));
   const SAYc = page(["call.js"]).LOOKOUT_CALL;
   ok("vpn errors: the router's refusals have sentences", ["vpn_gone", "vpn_not_ready", "vpn_full", "vpn_unsupported", "vpn_key", "vpn_no_wg"].every(c => !/That didn't work/.test(SAYc.say(new SAYc.Failure("refused", c, 400)))));
+}
+
+/* ---------- using now: live per-flow speeds + media-CDN / freshness fallback ---------- */
+{
+  const M = page(["model.js"]).LOOKOUT_MODEL;
+  const now = 2000;
+  // 1. Measured flow_bytes: background Netflix (0 bps) + active mirror site (32.8 Mbps) -> picks mirror site, never Netflix
+  const tvMirror = {
+    down_bps: 33.1e6,
+    using: {
+      apps: [["Google", 9, now, 0], ["YouTube", 5, now, 0], ["Netflix", 6, now, 0]],
+      sites: [["midnightignite.me", 4], ["fortheweak.cloud", 3]],
+      media: [],
+      rates: [["midnightignite.me", "site", 32.8e6, 4e5], ["Google", "app", 1e5, 2e4]]
+    }
+  };
+  check("usingLead: measured rates pick mirror site over idle Netflix",
+    M.usingLead(tvMirror, { flowBytes: true, now }),
+    { kind: "site", name: "midnightignite.me", verb: "Pulling from", bps: 32.8e6, measured: true });
+
+  // 2. Measured flow_bytes: TorBox app pulling 32.8 Mbps -> picks TorBox
+  const tvTorbox = {
+    down_bps: 33.1e6,
+    using: {
+      apps: [["Netflix", 2, now, 0], ["TorBox", 3, now, 0]],
+      sites: [],
+      media: ["TorBox"],
+      rates: [["TorBox", "app", 32.8e6, 5e5]]
+    }
+  };
+  check("usingLead: measured rates pick TorBox",
+    M.usingLead(tvTorbox, { flowBytes: true, now }),
+    { kind: "app", name: "TorBox", verb: "Streaming via", bps: 32.8e6, measured: true });
+
+  // 3. Measured flow_bytes: plumbing CDN only -> stays quiet, never falls back to blaming Netflix
+  const tvPlumbing = {
+    down_bps: 20e6,
+    using: {
+      apps: [["Netflix", 2, now, 0]],
+      sites: [["cloudfront.net", 4]],
+      media: [],
+      rates: [["cloudfront.net", "site", 19.5e6, 2e5]]
+    }
+  };
+  check("usingLead: measured plumbing CDN does not blame Netflix",
+    M.usingLead(tvPlumbing, { flowBytes: true, now }), null);
+
+  // 4. Without flow_bytes: Netflix/YouTube have no media CDN open, TorBox does -> picks TorBox
+  check("usingLead: without flow_bytes, media-CDN gate rejects idle Netflix and picks TorBox",
+    M.usingLead(tvTorbox, { flowBytes: false, now }),
+    { kind: "app", name: "TorBox", verb: "Streaming via", bps: 33.1e6, measured: false });
+
+  // 5. Without flow_bytes: Netflix/YouTube idle (media: []), unknown site opening does not guess unmeasured site
+  const tvFreshMirror = {
+    down_bps: 33.1e6,
+    using: {
+      apps: [["Netflix", 6, now, 0], ["YouTube", 5, now, 0]],
+      sites: [["midnightignite.me", 4], ["fortheweak.cloud", 3]],
+      media: [],
+      fresh: [["midnightignite.me", "site"]]
+    }
+  };
+  check("usingLead: without flow_bytes, does not guess an unmeasured site or blame idle Netflix",
+    M.usingLead(tvFreshMirror, { flowBytes: false, now }), null);
+
+  // 6. Without flow_bytes: Apple TV VOD stream (media: ["Apple TV"]) beats background Netflix/YouTube and telemetry site
+  const tvApple = {
+    down_bps: 19.7e6,
+    using: {
+      apps: [["Apple", 12, now, 0], ["Apple TV", 10, now, 0], ["YouTube", 6, now, 0], ["Netflix", 2, now, 0]],
+      sites: [["midnightignite.me", 2]],
+      media: ["Apple TV"],
+      fresh: [["Apple TV", "app"], ["midnightignite.me", "site"]]
+    }
+  };
+  check("usingLead: without flow_bytes, Apple TV VOD media CDN wins cleanly",
+    M.usingLead(tvApple, { flowBytes: false, now }),
+    { kind: "app", name: "Apple TV", verb: "Streaming", bps: 19.7e6, measured: false });
+
+  // 7. Without flow_bytes: both Netflix and YouTube have media CDN open, YouTube is fresh -> picks YouTube
+  const tvFreshYt = {
+    down_bps: 15e6,
+    using: {
+      apps: [["Netflix", 2, now, 0], ["YouTube", 3, now, 0]],
+      sites: [],
+      media: ["Netflix", "YouTube"],
+      fresh: [["YouTube", "app"]]
+    }
+  };
+  check("usingLead: fresh media app beats stale higher-ranked HEAVY app",
+    M.usingLead(tvFreshYt, { flowBytes: false, now }),
+    { kind: "app", name: "YouTube", verb: "Watching", bps: 15e6, measured: false });
+
+  // 8. Legacy state doc without using.media: falls back to checking d.flows for media CDN domains
+  const legacyBgNetflix = {
+    down_bps: 25e6,
+    flows: [["www.netflix.com", "tcp", 443, null, "Netflix"], ["rr1.googlevideo.com", "udp", 443, null, "YouTube"]],
+    using: { apps: [["Netflix", 2, now, 0], ["YouTube", 3, now, 0]], sites: [] }
+  };
+  check("usingLead: legacy flows fallback picks YouTube over control-only Netflix",
+    M.usingLead(legacyBgNetflix, { flowBytes: false, now }),
+    { kind: "app", name: "YouTube", verb: "Watching", bps: 25e6, measured: false });
+
+  // 8b. Legacy flows: eligibility-panelresearch.googlevideo.com is telemetry, not YouTube playback
+  check("usingLead: googlevideo telemetry does not pass media gate",
+    M.usingLead({ down_bps: 25e6, flows: [["eligibility-panelresearch.googlevideo.com", "tcp", 443, null, "YouTube"]],
+      using: { apps: [["YouTube", 1, now, 0]], sites: [] } }, { flowBytes: false, now }), null);
+
+  // 8c. Measured branch requires real share (>= 35% of device down_bps)
+  check("usingLead: tiny measured flow on fast device does not claim lead",
+    M.usingLead({ down_bps: 33e6, using: { apps: [["Netflix", 2, now, 0]], sites: [], media: [],
+      rates: [["Netflix", "app", 6e5, 1e4]] } }, { flowBytes: true, now }), null);
+
+  // 8d. Legacy flows fallback recognizes Apple TV VOD edge (vod-fa-aoc.tv.apple.com)
+  check("usingLead: legacy flows fallback recognizes vod-*.tv.apple.com",
+    M.usingLead({ down_bps: 19.7e6, flows: [["vod-fa-aoc.tv.apple.com", "tcp", 443, null, "Apple TV"], ["www.netflix.com", "tcp", 443, null, "Netflix"]],
+      using: { apps: [["Netflix", 2, now, 0], ["Apple TV", 10, now, 0]], sites: [] } }, { flowBytes: false, now }),
+    { kind: "app", name: "Apple TV", verb: "Streaming", bps: 19.7e6, measured: false });
+
+  // 8e. Lua MEDIA table and JS NEEDS_MEDIA stay in exact parity
+  const luaMediaBlock = read("router/lib/lookout/analytics/apps.lua").match(/local MEDIA = \{([\s\S]*?)\n\}/)[1];
+  const luaMediaApps = [...luaMediaBlock.matchAll(/^\s*(?:\["([^"]+)"\]|([A-Za-z0-9_]+))\s*=/gm)].map(m => m[1] || m[2]).sort();
+  check("apps.lua MEDIA and model.js NEEDS_MEDIA stay in sync", [...M.NEEDS_MEDIA].sort(), luaMediaApps);
+
+  // 8f. Upload chip subtitle never passes raw HTML SVG (AUP/ADN) into esc()
+  ok("app.js usingNow subFor uses plain arrow text, not SVG HTML",
+    !/subFor\s*=.*\$\{A(UP|DN)\}/.test(read("router/www/app.js")));
+
+  // 9. caps.flow_bytes WHY messages cover every doctor/caps reason code
+  for (const why of ["hw_fastpath", "hw_offload", "sw_offload", "not_measured", "partial_coverage", "low_coverage", "acct_off", "no_flows"]) {
+    const s = M.load({ schema: 2, caps: { flow_bytes: { ok: false, why } } }).why("flow_bytes");
+    ok(`flow_bytes WHY covers ${why}`, s && s !== "Not available on this router.");
+  }
+  ok("flows WHY covers conntrack_unreadable",
+    M.load({ schema: 2, caps: { flows: { ok: false, why: "conntrack_unreadable" } } }).why("flows") !== "Not available on this router.");
+
+  // 10. version and hardware-supported radio widths_mhz pass through model.js
+  check("model: exposes state.version for stale-HTML detection",
+    M.load({ schema: 2, ts: 1, version: "1.0.5" }).version, "1.0.5");
+  check("model: preserves hardware-supported radio widths_mhz",
+    M.load({ schema: 2, ts: 1, radios: [{ id: "radio0", band: "5", channel: 36, width_mhz: 80, widths_mhz: [20, 40, 80] }] }).radios[0].widths_mhz,
+    [20, 40, 80]);
 }
 
 /* ---------- page addresses: the copies of app.js's SLUG ---------- */

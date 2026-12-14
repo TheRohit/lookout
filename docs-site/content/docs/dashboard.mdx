@@ -15,7 +15,7 @@ Each page has a heading and a short explanation. If your router cannot support a
 
 ### Home
 
-View router status, throughput history (`1H`, `1D`, `1W`, `1M`), top devices and apps, and Wi-Fi health. The router card shows live ping to Cloudflare, Google, and your ISP, with your active DNS provider placed first on the left. The page also tracks router health (CPU, memory, storage, kernel crashes) alongside DNS and ad-blocker stats.
+View router status, throughput history (`1H`, `1D`, `1W`, `1M`), top devices and apps, and Wi-Fi health. The Wi-Fi traffic series includes both the router's own radios and paired access points. The router card shows live ping to Cloudflare, Google, and your ISP (using the PPPoE peer or the WAN default gateway on static/DHCP IPv4), with your active DNS provider placed first on the left. The page also tracks router health (CPU, memory, storage free space on the active history drive, kernel crashes) alongside DNS and ad-blocker stats.
 
 Use **Find a device** to search names, addresses, or apps, including recently seen devices that are now offline. Common tasks link straight to Wi-Fi coverage, data usage, and the allowed-domain list for fixing a blocked website.
 
@@ -27,19 +27,36 @@ A DNS health warning appears when the resolver keeps answering lookups but no ne
 
 ### Devices
 
-Filter devices by status, Wi-Fi band, or type, and search by name, IP, MAC, or active app. Choose **Most traffic**, **Name A–Z**, or **Last seen** to sort the list. Open the Devices options menu and choose **Download shown devices (CSV)** to export the filtered list in the displayed order. Your current device carries a **You** badge.
+Filter devices by status, Wi-Fi band, or type. Search by name, manufacturer, model, type, IP, MAC, or active app. Choose **Most traffic**, **Name A–Z**, or **Last seen** to sort the list. Open the Devices options menu and choose **Download shown devices (CSV)** to export the filtered list in the displayed order. Your current device carries a **You** badge.
 
 Use **Online**, **All recent**, or **Blocked** to choose which devices to show. A search with no results offers a way to clear filters and recover the list. Links from other pages reveal the requested device even when current filters would hide it.
 
 Open any device to see:
 
-- Its path to the internet and **Using now** apps and sites (about 100 recognized apps)
+- Its path to the internet and **Using now** apps and sites (about 100 recognized apps, with live speeds per app and site on routers that count traffic per connection)
 - A 24-hour signal and activity chart, connectivity logs, and active connections
 - Controls to rename the device, block its internet access, route it through a [per-device VPN](/docs/per-device-vpn), or capture 30 seconds of traffic as a `.pcap` file
 
-Devices advertising over mDNS (AirPlay, Google Cast, HomeKit) appear by name instead of MAC address.
+Devices show a brand logo when Lookout recognizes the brand and has its logo. Otherwise, they show a device type icon or a question mark if the type is unknown. The device header shows the type and manufacturer when known. Select **Daily usage** to open **Logs** filtered to that device.
 
-![Devices list with live bandwidth and active apps](/screens/devices.png)
+Lookout uses names from DHCPv4 and DHCPv6 leases and local announcements such as AirPlay, Google Cast and HomeKit. It also asks unnamed neighbours on the main LAN for their local hostname. When a device sleeps, changes IP address or stops announcing its name, Lookout can reuse details it learned for the same MAC address in the last 24 hours. A different reported hostname, manufacturer or model clears earlier details. Two devices using the same MAC address can still look alike when neither reports anything distinctive.
+
+If a device still has no name, open Lookout on that device over your home Wi-Fi and find the **You** badge. Rename it from the device page. Your name takes priority. A device that changes its private Wi-Fi address can appear as a new device.
+
+Select **Name and type** or the pencil beside the type to edit a device. The dialog shows the model and advertised services when available and explains how Lookout chose the type.
+
+- **Confirmed by you** means you chose the type.
+- **Identified** means the device reported a recognizable model, accessory category or service, such as printing.
+- **Likely** means clues such as the hostname or manufacturer suggest a type. For example, Lookout can recognize "Downlight TV left" as a light.
+- **Unknown device** means the clues are missing or conflict. A manufacturer can be known even when the type is not.
+
+To use a type icon, choose a **Device type** and select **Save**. The router remembers your choice by MAC address, even while the device is offline. Choose **Automatic** to restore type detection. Privacy mode hides your saved type until you turn privacy mode off. Leave the name blank to keep automatic naming. Renaming a device does not hide its original hostname from detection.
+
+To use your own image, choose **Upload icon** in **Name and type**. Pick a PNG, JPEG or WebP up to 5 MB, check the preview and select **Save**. The image replaces the logo or type icon without changing the type. Select **Change icon** to replace it or **Remove** and **Save** to restore the default icon. If saved icons fail to load, Lookout retries automatically. You can still edit the name and type while it retries.
+
+![Downlight TV left with its editable Light and WiZ label and Daily usage shortcut](/screens/device-recognition.png)
+
+[Wide desktop](/screens/device-wide.png) · [Phone](/screens/device-phone.png) · [Name and type](/screens/device-type.png) · [Custom icon preview](/screens/device-icon.png) · [Active apps](/screens/devices.png)
 
 ### Insights
 
@@ -65,7 +82,7 @@ Choose **Add room**, enter a name, then press Enter or tap outside the field to 
 
 ### Wi-Fi radios
 
-Inspect both bands with channel, width, transmit power, client count, average signal, and live traffic. Includes a channel map, signal distribution, per-device retries, and room coverage summaries.
+Inspect both bands with channel, hardware-supported channel widths, transmit power, client count, average signal, and live traffic. Includes a channel map, signal distribution, per-device retries, and room coverage summaries. Channel recommendations only suggest widths that the radio's hardware actually supports.
 
 ![Wi-Fi radios overview](/screens/radios.png)
 
@@ -119,8 +136,8 @@ Run `lookout doctor` over SSH to check which capabilities your router supports a
 | Feature | Requirement | Behavior if missing |
 | --- | --- | --- |
 | Wi-Fi devices and signal | Station data from `hostapd`, the `iwinfo` fallback, or `iw` | Wired view only |
-| Wired devices per port | Bridge with port info (DSA switches) | Listed without switch port |
-| Per-app and per-device bytes | Conntrack byte counters | Estimated from connection counts (`nlbwmon` helps with hardware offload) |
+| Wired devices per port | Bridge with port info (DSA) or supported `swconfig` switch (`ar8xxx` / QCA8337 with `ar8xxx_mib_poll_interval` enabled, or manual `device_ports` in `config network 'network'`) | Listed without switch port |
+| Per-app and per-device bytes | Conntrack byte counters, or per-port DSA/`swconfig` counters for wired devices (`wan_port` in `config network 'network'` for shared-CPU WAN ports) | Estimated from connection counts (`nlbwmon` helps with hardware offload) |
 | Apps, sites, "Using now" | `dnsmasq` query logging (enabled during setup) | Devices and traffic only |
 | Ad blocker | `dnsmasq` or a running AdGuard Home (read-only) | Disabled |
 | Block a device | `nftables` (`fw4`) or `iptables` | Button hidden |

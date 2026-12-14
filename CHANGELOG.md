@@ -3,10 +3,66 @@
 All notable changes to lookout. Versions follow `packaging/VERSION`; the packages are
 `<version>-r<release>`.
 
+## 1.0.6
+
+### Changed
+
+- **Devices** (#28, #69, #75) uses local names, models and advertised services to
+  identify devices. Search by manufacturer or model and open **Name and type** to
+  see why a device matched, choose a different type or upload a custom icon.
+- **Daily usage** opens logs filtered to the selected device.
+- **Privacy mode** hides the saved device type until you turn it off. Renaming a
+  private device preserves that choice.
+- **Cloud sync** (#70, #80) lets you choose Automatic, curl or OpenSSL for databases
+  and webhooks. Automatic prefers curl with HTTPS support and falls back to OpenSSL.
+  On supported routers, you can install a missing client directly from **Advanced**.
+- Destination switches take effect immediately. Turning a destination on saves the
+  current form, including the data sharing level. Turning it off stops uploads and
+  keeps unfinished edits in the form.
+
+### Fixed
+
+- Lookout keeps complete records from partial device announcements and can still
+  identify a device when it reports a blank manufacturer.
+- Only offline devices with a valid MAC address and no current type clues can use a
+  remembered type. Failed icon loads retry automatically without blocking edits.
+- Dropdown arrows have consistent spacing across the dashboard and setup.
+- **Turso** URLs starting with `turso://` work on the router and in the Worker,
+  including URLs with a trailing slash. **Test connection** reports invalid addresses
+  before asking you to re-enter a saved token.
+- **Cloud sync** refreshes status during saves and installs and avoids repeated HTTPS
+  client checks. Clicking the status text no longer toggles a destination. The editor
+  locks while removing a destination.
+
+## 1.0.5
+
+- **USB history free-space check** (#57): check storage space on the active history drive (`data_dir` / USB mount) instead of router flash, eliminating false "low space" warnings when history is stored on USB.
+- **Wired device & WAN speed on `swconfig` routers with flow offloading** (#57): read single-MAC `swconfig` LAN ports via `arl_table` + MIB counters, accumulate daily/minute/sparkline bytes for wired devices, and support optional `wan_port` and `device_ports` in `config network 'network'`.
+- **Wi-Fi hardware channel widths** (#57): detect actual HT/VHT/HE/EHT supported widths from `iw phy <phy> info` so unsupported widths (such as 160 MHz on 802.11ac Wave 1 / QCA9880 radios) are hidden from radio cards, excluded from channel suggestions, and rejected by `chan_set`.
+- **Dashboard Wi-Fi traffic with Access Points** (#57): include validated client Wi-Fi download bytes from wired-backhaul paired access points in the main dashboard's Wi-Fi traffic history and totals.
+- **ISP ping on Static/DHCP IPv4 WAN** (#57): fall back to the WAN default-route gateway when no PPPoE peer address exists.
+- **Wi-Fi coverage on the router's own Wi-Fi** (#57): serve 1-second local station readings from the root collector (`wifi-live.json`) so the unprivileged `lookout` web user no longer shows a blank gauge; normalize `::ffff:` IPv4-mapped IPv6 addresses, skip incomplete ARP entries, and resolve IPv6 clients.
+- **Stale dashboard HTML after upgrade & transient topology guard** (#57): stamp build version into packaged HTML and emit `version` in `state.json` for a single cache-busting reload when stale HTML is cached; preserve configured router topology across transient missing WAN probes.
+- **Setup dnsmasq recovery** (#65): verify a new dnsmasq daemon is running after enabling DNS query logging, recover a stopped dnsmasq automatically, and make **Retry failed step** redo the restart cleanly.
+
+## 1.0.4
+
+- Using now: live per-app speeds, media-CDN gating, and conntrack skip fix
+- Optimize remote dashboard access over Cloudflare Tunnel
+- Harden storage writes, web read checks, polling focus, and Wi-Fi signal scoring
+
 ## Unreleased
 
 ### Changed
 
+- **Using now** (device page and Home tiles): ranks apps and sites by live per-destination speed on
+  routers where connection byte counters are complete (`caps.flow_bytes.ok`), showing live Mbps on
+  each active chip and attributing heavy downloads to whichever app or mirror site actually carries
+  the traffic.
+- Added domain recognition for `netflix.net`, `ggpht.com` (YouTube), `pvp.net` (Riot Games),
+  `claudeusercontent.com`, `t3coderelay.com`, `t.co` (X), `steampipe.akamaized.net` (Steam), TCL TV
+  system domains (`leiniao.com`, `tcllauncher.com`, `cedock.com`), and debrid CDNs (TorBox,
+  Real-Debrid, AllDebrid, Premiumize).
 - Remote access over Cloudflare Tunnel:
   - API responses larger than 1 KB are now gzip-compressed on the router before crossing the tunnel,
     cutting typical `op=state` and `op=ins` uploads by roughly 5×.
@@ -27,6 +83,30 @@ All notable changes to lookout. Versions follow `packaging/VERSION`; the package
 
 ### Fixed
 
+- **Setup**: turning on DNS query logging now checks that a new dnsmasq is running after the
+  restart, instead of trusting the restart's exit code. If a running dnsmasq stops during the
+  restart, setup starts it once. **Retry failed step** now restarts or starts dnsmasq again
+  where the step left it, rather than reporting query logging as on while the old dnsmasq still
+  runs. Failure messages say what state dnsmasq is in and give the command to run on the router.
+- The wizard and the DNS check now say a dnsmasq restart stops DNS for a few seconds, not about
+  one second.
+- **Setup**: after **Continue without it**, a left-out DNS step now says what happened and the one
+  command to run on the router, instead of telling you to press a Retry button that is no longer
+  there.
+- **Setup**: after `lookout setup --reset`, opening the new setup link in the same browser tab now
+  starts setup from the first step, instead of showing the earlier run's result or First data.
+- **Using now** and **Insights**: idle background apps keeping control sockets open (such as
+  Netflix or YouTube on a TV) no longer steal streaming attribution from active apps or mirror
+  streams; major streaming and download apps now require an open media-delivery connection when
+  per-app speeds are estimated, and Insights drops stale sticky video sessions once the media
+  connection closes.
+- Per-app daily byte totals (`app_bytes`): retained connection baselines across transient
+  `/proc/net/nf_conntrack` `seq_file` skips so long-lived flows are no longer re-counted on every
+  missed read, and excluded local ULA IPv6 (`fc00::/7`) destinations from internet flows.
+- `caps.flow_bytes`: added plain-language reasons in the UI for every offload/measurement state and
+  refreshed `doctor.json` immediately when a coverage measurement completes.
+- Remote access: fixed `bad argument #2 to 'format' (integer expected, got number)` on OpenWrt
+  Lua 5.1 during daily Cloudflare Tunnel checks.
 - Insights and Map: `op=history_hello` returns 404 immediately when no database sync destination is
   configured instead of spooling a background job, and the browser skips the router check altogether
   when cloud sync is off.

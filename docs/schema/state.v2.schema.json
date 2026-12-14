@@ -25,6 +25,13 @@
     "schema": {
       "const": 2
     },
+    "version": {
+      "type": [
+        "string",
+        "null"
+      ],
+      "description": "Running lookout release version (X.Y.Z) read from VERSION when installed; absent in dev/replay."
+    },
     "ts": {
       "$ref": "#/$defs/ts"
     },
@@ -1247,6 +1254,7 @@
         {
           "type": "object",
           "properties": {
+            "category": { "type": "integer", "minimum": 1, "maximum": 99 },
             "name": {
               "type": [
                 "string",
@@ -1348,6 +1356,64 @@
               "type": "null"
             }
           ]
+        },
+        "rates": {
+          "type": "array",
+          "description": "[[name, kind, down_bps, up_bps]] from the last connection scan, biggest first, at most 12; present only while caps.flow_bytes.ok. kind is app, site, or ip (name empty for unnamed IPs)",
+          "items": {
+            "type": "array",
+            "minItems": 4,
+            "maxItems": 4,
+            "prefixItems": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "string",
+                "enum": [
+                  "app",
+                  "site",
+                  "ip"
+                ]
+              },
+              {
+                "type": "number",
+                "minimum": 0
+              },
+              {
+                "type": "number",
+                "minimum": 0
+              }
+            ]
+          }
+        },
+        "media": {
+          "type": "array",
+          "description": "recognized apps with an open connection to their dedicated media/download CDN (e.g. nflxvideo.net, googlevideo.com)",
+          "items": {
+            "type": "string"
+          }
+        },
+        "fresh": {
+          "type": "array",
+          "description": "[[name, kind]] apps or sites that opened new connections in the last 2 minutes and are still open",
+          "items": {
+            "type": "array",
+            "minItems": 2,
+            "maxItems": 2,
+            "prefixItems": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "string",
+                "enum": [
+                  "app",
+                  "site"
+                ]
+              }
+            ]
+          }
         }
       }
     },
@@ -1550,6 +1616,19 @@
             "null"
           ]
         },
+        "widths_mhz": {
+          "type": "array",
+          "description": "Channel widths supported by this radio's hardware (omitted when unknown).",
+          "items": {
+            "enum": [
+              20,
+              40,
+              80,
+              160,
+              320
+            ]
+          }
+        },
         "txpower_dbm": {
           "type": [
             "number",
@@ -1724,9 +1803,13 @@
         }
       }
     },
+    "device_type": {
+      "enum": ["pc", "laptop", "phone", "tablet", "tv", "light", "camera", "speaker", "plug", "climate", "console", "printer", "server", "gw", "iot", "wearable", "vacuum", "appliance", "media", "hub", "sensor", "lock", "network", "storage", "board", "vehicle", "energy", "audio", "reader"]
+    },
     "device": {
       "type": "object",
       "properties": {
+        "device_type": { "$ref": "#/$defs/device_type" },
         "mac": {
           "$ref": "#/$defs/mac"
         },
@@ -2010,6 +2093,7 @@
     "offline": {
       "type": "object",
       "properties": {
+        "device_type": { "$ref": "#/$defs/device_type" },
         "mac": {
           "$ref": "#/$defs/mac"
         },

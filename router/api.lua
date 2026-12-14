@@ -60,13 +60,42 @@ local function res(status, json, o)
   o.status, o.json = status, json
   return o
 end
--- MAC of a LAN address from the neighbour table
-local function mac_of(ip)
-  local arp = readf("/proc/net/arp") or ""
-  return arp:match("\n" .. ip:gsub("%.", "%%.") .. "%s+%S+%s+%S+%s+(%x%x:%x%x:%x%x:%x%x:%x%x:%x%x)")
+-- MAC of a LAN address from ARP / IPv6 neighbour table; optional state.json fallback (wifi() only)
+local function mac_of(ip, allow_state)
+  if type(ip) ~= "string" or ip == "" then return nil end
+  if not ip:find(":", 1, true) then
+    local arp = readf("/proc/net/arp") or ""
+    for line in arp:gmatch("[^\n]+") do
+      local a, _, flags, mac = line:match("^(%S+)%s+(%S+)%s+(%S+)%s+(%x%x:%x%x:%x%x:%x%x:%x%x:%x%x)")
+      if a == ip and flags ~= "0x0" and mac ~= "00:00:00:00:00:00" then return mac end
+    end
+  elseif ip:match("^[%x:]+$") then
+    local out = sys.sh("ip -6 neigh show to " .. ip .. " 2>/dev/null") or ""
+    local mac = out:match("lladdr%s+(%x%x:%x%x:%x%x:%x%x:%x%x:%x%x)")
+    if mac and mac ~= "00:00:00:00:00:00" then return mac end
+  end
+  if not allow_state then return nil end
+  local st = sys.loadjson(RUN .. "/state.json", nil)
+  if type(st) == "table" and type(st.devices) == "table" then
+    local low = ip:lower()
+    for _, d in ipairs(st.devices) do
+      if type(d) == "table" and d.mac then
+        if d.ip4 == ip then return d.mac end
+        if type(d.ip6) == "table" then
+          for _, a in ipairs(d.ip6) do if type(a) == "string" and a:lower() == low then return d.mac end end
+        end
+      end
+    end
+  end
+  return nil
 end
 local function validmac(m) return m and m:match("^%x%x:%x%x:%x%x:%x%x:%x%x:%x%x$") and m:lower() end
-local function you(req) return (req.remote_addr or ""):match("^%d+%.%d+%.%d+%.%d+$") end
+local function you(req)
+  local a = (req.remote_addr or ""):gsub("^::[fF][fF][fF][fF]:", "")
+  if a:match("^%d+%.%d+%.%d+%.%d+$") then return a end
+  if a:find(":", 1, true) and a ~= "::1" and a:match("^[%x:]+$") then return a end
+  return nil
+end
 local function key_cookie(req, v, age) return EDGE.cookie("lookout_key", v, age, req.secure) end
 local function rev_of(st, extra) return st and (tostring(st.mtime) .. "-" .. tostring(st.size) .. (extra or "")) or nil end
 local function clean_rev(v)
@@ -221,25 +250,59 @@ local function ins(req)
   return res("200 OK", s, rev and { headers = { ETag = '"' .. rev .. '"' } } or nil)
 end
 
+local function sta_from_collector(mac)
+  local now = sys.time()
+  local wl = sys.loadjson(RUN .. "/wifi-live.json", nil)
+  if type(wl) == "table" and tonumber(wl.t) and now - wl.t <= 10 and type(wl.sta) == "table" then
+    local s = wl.sta[mac]
+    if type(s) == "table" and s.sig then return s end
+  end
+  local st = sys.loadjson(RUN .. "/state.json", nil)
+  if type(st) == "table" and tonumber(st.ts) and now - st.ts <= 15 and type(st.devices) == "table" then
+    for _, d in ipairs(st.devices) do
+      if type(d) == "table" and d.mac == mac and not d.node and type(d.link) == "table" and d.link.type == "wifi" and d.link.signal_dbm then
+        local lk = d.link
+        return { sig = lk.signal_dbm, band = lk.band or "2.4", ssid = lk.ssid,
+                 link = lk.tx_rate_bps and lk.tx_rate_bps / 1e6, rx = lk.rx_rate_bps and lk.rx_rate_bps / 1e6,
+                 idle = lk.inactive_ms }
+      end
+    end
+  end
+  return nil
+end
+
+local function sta_from_probe(mac)
+  local ok, e = pcall(function() return probe("wifi"):station(mac) end)
+  if ok and e and e.signal then
+    return { sig = e.signal, avg = e.signal_avg, band = e.band or "2.4", ssid = e.ssid,
+             link = e.tx_rate and e.tx_rate / 1e6, rx = e.rx_rate and e.rx_rate / 1e6,
+             txp = e.tx_packets, txr = e.tx_retries, idle = e.inactive_ms }
+  end
+  return nil
+end
+
 -- Wi-Fi coverage (www/wifi.js): the saved rooms plus the requesting device's link as the router
 -- hears it (one reading; the page takes ten, a second apart, and keeps the median). Only works
 -- on the home LAN, where the router can tell which device is asking.
 local function wifi(req)
   local W, why = require("lookout.actions").read_rooms(DATA)
   if not W then return res("503 Service Unavailable", { error = why }) end
+  pcall(sys.touch, RUN .. "/wifi.want")
   local r = { rooms = W.rooms }
   local ip = you(req)
   if ip then
     r.ip = ip
-    local mac = validmac(mac_of(ip))
+    local mac = validmac(mac_of(ip, true))
     if mac then
       r.mac = mac
-      local e = probe("wifi"):station(mac)   -- wifi_p:station(): one fresh reading (plan 8.2)
-      if e and e.signal then
-        r.sta = { sig = e.signal, avg = e.signal_avg, band = e.band or "2.4", ssid = e.ssid,
-                  link = e.tx_rate and e.tx_rate / 1e6, rx = e.rx_rate and e.rx_rate / 1e6,
-                  txp = e.tx_packets, txr = e.tx_retries, idle = e.inactive_ms }
-      elseif cfg.topology ~= "ap" then
+      -- Unprivileged package installs (SPOOLED) lack ubus ACLs for hostapd.<ifname>; read from the
+      -- root collector's live station snapshot first, falling back to the probe (root / tarball).
+      if SPOOLED then
+        r.sta = sta_from_collector(mac) or sta_from_probe(mac)
+      else
+        r.sta = sta_from_probe(mac) or sta_from_collector(mac)
+      end
+      if not r.sta and cfg.topology ~= "ap" then
         -- not on this router's radios: on an access point that shares its devices, that one's
         -- reading (the last poll's, so a new value every 10 s; node and age say whose and how old)
         local up = tonumber((readf("/proc/uptime") or ""):match("^([%d%.]+)"))
@@ -283,7 +346,7 @@ local function result(req) return res(D.result(req.q("id") or "")) end
 -- (the Worker's answers): the collector's copy of the last answer (an hour) when it may be
 -- served, else the sync_history action (it reads the token).
 local function ADM() return require "lookout.sync.admin" end
-local function sync_view() return res("200 OK", ADM().view(cfg)) end
+local function sync_view(req) return res("200 OK", ADM().view(cfg, req.q("known_client"))) end
 local function history(req)
   local from = req.q("op") == "history" and (req.q("from") or "") or nil
   if from and not from:match("^%d%d%d%d%-%d%d%-%d%d$") then return res("400 Bad Request", { error = "from=YYYY-MM-DD" }) end
@@ -412,6 +475,18 @@ local function feed(req)
   return res("200 OK", FD.answer(f.doc, f.ring, since, boot, up))
 end
 
+-- Load custom icons once per dashboard session, outside the two-second state feed.
+local function device_icons()
+  local names, why = sys.loadjson_checked(DATA .. "/names.json")
+  if not names then return res("503 Service Unavailable", { error = why }) end
+  local icons, check = {}, require("lookout.actions").KINDS.device_icon
+  for key, value in pairs(names) do
+    local mac = type(key) == "string" and validmac(key:match("^icon:(.+)$"))
+    if mac and value ~= "" and check(value) then icons[mac] = value end
+  end
+  return res("200 OK", { icons = icons })
+end
+
 -- The op table: op -> { method (when only one is accepted), auth ("open", "bearer"; default the
 -- key cookie), run(req) -> res | action (commands.lua) with args(req) (default the JSON body) }
 local function features(req) return { set = req.body } end
@@ -421,6 +496,7 @@ local OPS = {
   hello = { method = "GET", why = "GET", auth = "open", run = hello },
   metrics = { auth = "bearer", run = metrics },
   feed = { method = "GET", why = "GET", auth = "bearer", run = feed },
+  device_icons = { method = "GET", why = "GET", run = device_icons },
   state = { run = state }, day = { run = day }, doctor = { run = doctor }, ins = { run = ins },
   wifi = { run = wifi }, channels = { run = channels }, perf = { run = perf }, pcap = { run = pcap }, remote = { run = remote_status }, result = { run = result },
   update = { method = "GET", why = "GET", run = update },
@@ -431,6 +507,7 @@ local OPS = {
   -- names, blocks, capture, the ad blocker, Wi-Fi coverage rooms, a radio's channel (Channels page)
   features = { method = "POST", action = "features", args = features },
   sync_apply = { method = "POST", action = "sync_apply" }, sync_remove = { method = "POST", action = "sync_remove" },
+  sync_client = { method = "POST", action = "sync_client" },
   sync_test = { method = "POST", action = "sync_test" },
   rename = { method = "POST", action = "rename" }, block = { method = "POST", action = "block" },
   device_privacy = { method = "POST", action = "device_privacy" }, erase_history = { method = "POST", action = "erase_history" },

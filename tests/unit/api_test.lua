@@ -318,11 +318,38 @@ T.test("api: distinguish missing history, unreadable history and failed room wri
   os.execute("rm -rf " .. S.tmp)
 end)
 
+T.test("api: a device icon stays through a rename and clears separately through the spool", function()
+  local S, json = site(), require("lookout.sys").json
+  local mac, png = "02:00:5e:00:00:01", "iVBORw0KGgoAAAANSUhEUgAAADAAAAAwCAYAAABXAvmHAAAAZElEQVR4nO3PMQ0AIADAMCQhC_0YABEcDcmO_d2Ya5-fGxrQgAY0oAENaEADGtCABjSgAQ1oQAMa0IAGNKABDWhAAxrQgAY0oAENaEADGtCABjSgAQ1oQAMa0IAGNKABDWjAaxeV0NJLd7ddhAAAAABJRU5ErkJggg=="
+  local function icons()
+    local _, status, body = S.call("device_icons")
+    T.eq(status, "200")
+    return json.parse(body).icons
+  end
+  T.eq(select(2, S.call("device_icons", nil, { HTTP_COOKIE = "" })), "401")
+  T.eq(select(2, S.call("rename", json.stringify({ mac = mac, name = "TV", icon = png }))), "200")
+  T.same(icons(), { [mac] = png })
+  S.call("rename", json.stringify({ mac = mac, name = "Screen" }))
+  T.same(icons(), { [mac] = png })
+  for _, bad in ipairs({ "iVBORw0KGgoAAAANSUhEUgAAABAAAAAQCAYAAAAf8_9hAAAAGUlEQVR4nGMwyPj0nxLMMGrAqAGjBgwXAwAdu4kfOp2sAAAAAABJRU5ErkJggg==", png .. "!!!!", png .. string.rep("a", 13312), true }) do
+    T.eq(select(2, S.call("rename", json.stringify({ mac = mac, icon = bad }))), "400")
+  end
+  T.same(icons(), { [mac] = png })
+  T.eq(select(2, S.spooled("rename", json.stringify({ mac = mac, name = "Screen", icon = "" }))), "202")
+  S.collector()
+  T.same(icons(), {})
+  T.same(json.parse(T.readf(S.data .. "/names.json")), { [mac] = "Screen" })
+  os.execute("rm -rf " .. S.tmp)
+end)
+
 T.test("api: write actions as root run in the request (tarball path)", function()
   local S = site()
   local _, st, body = S.call("rename", '{"mac":"02:00:5E:00:00:01","name":"TV <x>"}')
   T.eq(st, "200"); T.same(require("lookout.sys").json.parse(body), { ok = true, name = "TV x" })
   T.same(require("lookout.sys").loadjson(S.data .. "/names.json"), { ["02:00:5e:00:00:01"] = "TV x" })
+  _, st = S.call("rename", '{"mac":"02:00:5E:00:00:01","name":"","device_type":"camera"}')
+  T.eq(st, "200")
+  T.same(require("lookout.sys").loadjson(S.data .. "/names.json"), { ["type:02:00:5e:00:00:01"] = "camera" })
   T.eq(S.pending(), 0, "nothing queued")
   _, st, body = S.call("wifi_save", '{"room":"Hall","only":true,"band":"5","sig":-50}')
   T.eq(st, "200"); T.match(body, '"n":"Hall"')
@@ -616,4 +643,31 @@ T.test("api: conditional rev returns 204 when unchanged, fast=1 skips stale wait
   T.eq(st5, "200 OK"); T.ok(type(j5.events) == "table", "mismatched ev returns full state with events")
   os.execute("rm -rf " .. S.tmp)
   if not ok then error(err, 0) end
+end)
+
+T.test("api: op=wifi reads local station from collector wifi-live.json in spooled mode and resolves IPv4-mapped/IPv6 clients", function()
+  local J = require "luci.jsonc"
+  local S = site()
+  local now = os.time()
+  local MAC = "02:00:5e:00:11:22"
+  T.writef(S.run .. "/state.json", J.stringify({
+    v = 2, ts = now,
+    devices = { { mac = MAC, ip4 = "192.168.1.44", ip6 = { "fd00::44" },
+                  link = { type = "wifi", band = "5", ssid = "Home5G", signal_dbm = -58, tx_rate_bps = 433e6, rx_rate_bps = 390e6 } } },
+  }))
+  T.writef(S.run .. "/wifi-live.json", J.stringify({
+    t = now, sta = { [MAC] = { sig = -54, band = "5", ssid = "Home5G", link = 433, rx = 390, txp = 100, txr = 2, idle = 50 } },
+  }))
+  local call = inproc(S.base, { spool = true, wait = 0 })
+  local st1, j1 = call({ QUERY_STRING = "op=wifi", HTTP_COOKIE = "lookout_key=k3y", REMOTE_ADDR = "::ffff:192.168.1.44" })
+  T.eq(st1, "200 OK")
+  T.eq(j1.ip, "192.168.1.44"); T.eq(j1.mac, MAC)
+  T.ok(j1.sta ~= nil and j1.sta.sig == -54 and j1.sta.band == "5", "local station read from wifi-live.json")
+  T.ok(require("lookout.sys").stat(S.run .. "/wifi.want") ~= nil, "wifi.want touched for collector")
+  os.remove(S.run .. "/wifi-live.json")
+  local st2, j2 = call({ QUERY_STRING = "op=wifi", HTTP_COOKIE = "lookout_key=k3y", REMOTE_ADDR = "fd00::44" })
+  T.eq(st2, "200 OK")
+  T.eq(j2.mac, MAC)
+  T.ok(j2.sta ~= nil and j2.sta.sig == -58, "falls back to state.json on first poll")
+  os.execute("rm -rf " .. S.tmp)
 end)
