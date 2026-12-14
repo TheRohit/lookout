@@ -961,7 +961,7 @@ function filterDevices(devices, query, sort, byTraffic) {
     ? (a, b) => a.offline ? ((b.last_seen ?? 0) - (a.last_seen ?? 0)) || name(a, b) : byTraffic(a, b)
     : byTraffic;
   return devices.filter(d => !q ||
-    [d._c.label, d.ip, ...d.ip6, d.mac, d._c.kind, d._c.maker, d._c.model, d._c.family, d.host, d.port, ...d.apps.map(x => x[0]), ...(d.domains || []).map(x => x[0])]
+    [d._c.label, d.ip, ...d.ip6, d.mac, d._c.kind, d._c.maker, d._c.model, d._c.family, d.mdns?.name, d.mdns?.maker, d.host, d.port, ...d.apps.map(x => x[0]), ...(d.domains || []).map(x => x[0])]
       .some(v => String(v ?? '').toLowerCase().includes(q)))
     .sort((a, b) => (a.offline - b.offline) || order(a, b));
 }
@@ -1143,12 +1143,14 @@ function update(raw, ui) {
 /* ---------- using now: pick what is driving a device's live traffic ---------- */
 const USING_HEAVY = [
   ['Speedtest', 'Running a speed test on'], ['Netflix', 'Streaming'], ['YouTube', 'Watching'], ['Prime Video', 'Streaming'], ['JioHotstar', 'Streaming'],
-  ['Disney+', 'Streaming'], ['SonyLIV', 'Streaming'], ['ZEE5', 'Streaming'], ['Apple TV', 'Streaming'], ['Twitch', 'Watching'], ['Crunchyroll', 'Streaming'], ['Vimeo', 'Watching'],
-  ['TorBox', 'Streaming via'], ['Real-Debrid', 'Streaming via'], ['AllDebrid', 'Streaming via'], ['Premiumize', 'Streaming via'],
+  ['Disney+', 'Streaming'], ['Hulu', 'Streaming'], ['Max', 'Streaming'], ['Paramount+', 'Streaming'], ['Peacock', 'Streaming'], ['Plex', 'Watching'], ['Sun NXT', 'Streaming'],
+  ['SonyLIV', 'Streaming'], ['ZEE5', 'Streaming'], ['Apple TV', 'Streaming'], ['Twitch', 'Watching'], ['Crunchyroll', 'Streaming'], ['Vimeo', 'Watching'],
+  ['TorBox', 'Streaming via'], ['Real-Debrid', 'Streaming via'], ['AllDebrid', 'Streaming via'], ['Premiumize', 'Streaming via'], ['Debrid-Link', 'Streaming via'],
   ['Steam', 'Downloading from'], ['Epic Games', 'Downloading from'], ['Xbox', 'Downloading from'], ['PlayStation', 'Gaming on'], ['Battle.net', 'Downloading from'],
   ['EA', 'Downloading from'], ['Ubisoft', 'Downloading from'], ['GeForce NOW', 'Cloud gaming on'], ['App Store', 'Downloading from'],
+  ['MEGA', 'Downloading from'], ['PikPak', 'Downloading from'], ['MediaFire', 'Downloading from'],
   ['Riot Games', 'Playing'], ['BGMI', 'Playing'], ['Call of Duty', 'Playing'], ['Roblox', 'Playing'], ['Minecraft', 'Playing'], ['Free Fire', 'Playing'], ['Supercell', 'Playing'],
-  ['Spotify', 'Listening on'], ['Apple Music', 'Listening on'], ['JioSaavn', 'Listening on'], ['SoundCloud', 'Listening on'],
+  ['Spotify', 'Listening on'], ['Apple Music', 'Listening on'], ['JioSaavn', 'Listening on'], ['SoundCloud', 'Listening on'], ['Tidal', 'Listening on'], ['Deezer', 'Listening on'], ['Gaana', 'Listening on'],
   ['Zoom', 'On a call in'], ['Google Meet', 'On a call in'], ['Teams', 'On a call in'], ['Discord', 'On'], ['Instagram', 'Scrolling'], ['TikTok', 'Scrolling'],
   ['iCloud', 'Syncing with'], ['OneDrive', 'Syncing with'], ['Google Drive', 'Syncing with'], ['Dropbox', 'Syncing with']
 ];
@@ -1197,7 +1199,10 @@ function usingLead(d, opts = {}) {
     hasMediaInfo = true;
     for (const f of d.flows) {
       const app = f && f[4], rx = app && MEDIA_FLOW[app];
-      if (rx && typeof f[0] === 'string' && rx.test(f[0])) mediaSet.add(app);
+      if (!(rx instanceof RegExp) || typeof f[0] !== 'string') continue;
+      const host = f[0].trim().replace(/^(?:https?|wss?):\/\//i, '').split(/[/?#]/, 1)[0]
+        .replace(/^.*@/, '').replace(/:\d+$/, '').replace(/\.$/, '');
+      if (/^[\w.-]+$/.test(host) && !host.includes('..') && rx.test(host)) mediaSet.add(app);
     }
   }
   const freshApp = new Set();

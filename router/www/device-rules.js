@@ -1,6 +1,6 @@
 /* Local device labels. See docs/dev-notes.md, "Device recognition", before adding rules. */
 window.LOOKOUT_DEVICE_RULES = {
-  version: 2,
+  version: 3,
   // Brand evidence is separate from type evidence. Product families can supply a
   // mark even when the device uses a private address. Never infer brands from apps.
   products: [
@@ -75,10 +75,13 @@ window.LOOKOUT_DEVICE_RULES = {
     20: 'climate', 21: 'climate', 22: 'climate', 23: 'climate', 24: 'media', 25: 'speaker',
     26: 'speaker', 27: 'gw', 31: 'tv', 33: 'gw', 34: 'audio', 35: 'media', 36: 'media'
   },
-  services: { printer: 'printer', androidtv: 'tv', firetv: 'media' },
+  services: { printer: 'printer', ipps: 'printer', androidtv: 'tv', firetv: 'media' },
   // Match only advertised models, not arbitrary display names.
   models: [
-    [/^Mac16,(12|13)$/i, 'laptop', 'Apple', 'MacBook Air'],
+    // Model identifiers from https://support.apple.com/102869 and https://support.apple.com/102852.
+    [/^(MacBookAir\d+,\d+|Mac(14,(2|15)|15,(12|13)|16,(12|13)))$/i, 'laptop', 'Apple', 'MacBook Air'],
+    [/^MacBookPro\d+,\d+$/i, 'laptop', 'Apple', 'MacBook Pro'],
+    [/^(Macmini\d+,\d+|Mac(14,(3|12)|16,1[01]))$/i, 'pc', 'Apple', 'Mac mini'],
     [/^MacBook(Air|Pro)?\d/i, 'laptop', 'Apple'],
     [/^(iMac|Macmini|MacPro|MacStudio)\d/i, 'pc', 'Apple'],
     [/^iPhone\d/i, 'phone', 'Apple'],
@@ -88,7 +91,20 @@ window.LOOKOUT_DEVICE_RULES = {
     [/^AppleTV\d/i, 'media', 'Apple', 'Apple TV'],
     [/^SM-T\d/i, 'tablet', 'Samsung'],
     [/^SM-[SAG]\d/i, 'phone', 'Samsung'],
-    [/^55C6K$/i, 'tv', 'TCL']
+    [/^(Google )?(Nest (Mini|Audio)|Chromecast Audio)\b|^Google Home( Mini| Max)?$/i, 'speaker', 'Google'],
+    [/^(Google )?Nest Hub\b/i, 'hub', 'Google'],
+    [/^(Google )?Chromecast\b|^Google TV Streamer\b/i, 'media', 'Google'],
+    [/^(Sony )?BRAVIA\b/i, 'tv', 'Sony'],
+    [/^55C6K$/i, 'tv', 'TCL'],
+    [/^Sonos (One|Beam|Arc|Ray|Era)\b/i, 'speaker', 'Sonos']
+  ],
+  // Short product codes are not globally unique. Require the advertised maker too.
+  makerModels: [
+    [/^Samsung\b/i, /^(UE|UN|QE|QN|UA|QA)\d{2}[A-Z]\w+$/i, 'tv'],
+    [/^LG\b/i, /^OLED\d{2}[A-Z]\w+$/i, 'tv'],
+    [/^(Hisense|TCL|Panasonic|Philips)\b/i, /^\d{2,3}[A-Z]\d\w+$/i, 'tv'],
+    [/^Yamaha\b/i, /^RX-[AV]\d+\w*$/i, 'audio'],
+    [/^Sonos\b/i, /^(One|Beam|Arc|Ray|Era)\b/i, 'speaker']
   ],
   // Lowercase words; punctuation and underscores become spaces. Keep short tokens bounded.
   names: [

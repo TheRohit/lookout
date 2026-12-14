@@ -271,7 +271,7 @@ local function other_devices(L, x, perdom, MD)
       link = { type = "unknown" }, rate_src = nil,
       dns = { domains = perdom and doms or nil, apps = apps, blocked_today = dd and dd.blk or 0 },
       flows = key and ct.byip[key] or {}, using = using_of(L, { apps = ua, sites = cu.sites or {}, ips = cu.ips or 0, p2p = cu.p2p, media = cu.media, fresh = cu.fresh }, key),
-      mdns = mdns(MD.info(ip)),
+      mdns = mdns(MD.info(ip, mac)),
     }
     local port = ports[mac]
     -- access point whose way to the main router is a Wi-Fi link (a wireless bridge): hosts

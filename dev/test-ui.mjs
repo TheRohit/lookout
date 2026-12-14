@@ -48,6 +48,17 @@ const ok = (what, v) => check(what, !!v, true);
   check("unnamed device keeps its maker", classify({ mac: "60:32:b1:70:93:89" }).label, "TP-Link 70:93:89");
   check("mDNS printer", classify({ ...device, mdns: { services: ["printer"] } }).ic, "printer");
   check("manual type wins without replacing model", classify({ ...device, device_type: "plug", mdns: { model: "AppleTV14,1" } }).model, "AppleTV14,1");
+  const renamed = { mac: "02:00:00:70:93:89", name: "Study", ip6: [], apps: [], device_type: "printer",
+    mdns: { name: "Office", maker: "Hewlett-Packard", model: "LaserJet M110", services: ["ipps"] } };
+  renamed._c = classify(renamed);
+  check("manual type keeps the name and model, but not the logo",
+    [renamed._c.label, renamed._c.model, renamed._c.brand], ["Study", "LaserJet M110", null]);
+  check("automatic restores the printer mark", classify({ ...renamed, device_type: "" }).brand, "hp");
+  const { filterDevices } = page(["model.js"]).LOOKOUT_MODEL;
+  for (const query of ["study", "office", "hewlett", "M110"]) {
+    check("renamed device: search by " + query, filterDevices([renamed], query, "name").length, 1);
+  }
+  check("offline device without a name keeps a sortable label", classify({ mac: renamed.mac, offline: true }).label, "Device 70:93:89");
   check("independent clues", classify(device).reason, "Likely match from manufacturer and custom name");
   const assets = page(["icons.js"]), logos = assets.LOOKOUT_BRAND;
   for (const [maker] of rules.makers) {
@@ -94,6 +105,9 @@ const ok = (what, v) => check(what, !!v, true);
   speaker._c = classify(speaker);
   const note = typeNote(speaker, speaker._c, "auto");
   ok("model and services remain in the editor", note.includes("HomePod1,1") && note.includes("Offers AirPlay") && !note.includes("AirPlay audio"));
+  const printer = { mdns: { services: ["printer", "ipps"] } };
+  printer._c = classify(printer);
+  check("the editor lists printing just once for both protocols", typeNote(printer, printer._c, "auto").match(/printing/g)?.length, 1);
   let saved;
   const store = { getItem: () => saved, setItem: (_, v) => { saved = v; }, removeItem: () => { saved = null; } };
   const mac = "02:00:00:00:00:01", online = { mac, name: "Office", mdns: { services: ["printer"] } };
@@ -1279,6 +1293,19 @@ for (const f of readdirSync(new URL("../router/www/", import.meta.url)).filter(f
   check("usingLead: measured rates pick mirror site over idle Netflix",
     M.usingLead(tvMirror, { flowBytes: true, now }),
     { kind: "site", name: "midnightignite.me", verb: "Pulling from", bps: 32.8e6, measured: true });
+
+  const logos = page(["icons.js"]);
+  ok("apps: TorBox uses its local icon", logos.LOOKOUT_APPS.TorBox.img.startsWith("data:image/png;base64,"));
+  const catalog = [...read("router/lib/lookout/analytics/apps.lua").matchAll(/^  \{ "([^"]+)", \{/gm)].map(m => m[1]);
+  ok("apps: documented catalog size and unique names", catalog.length > 430 && new Set(catalog).size === catalog.length);
+  check("apps: additional app marks are available locally", catalog.filter(n => !logos.LOOKOUT_APPS[n]), []);
+  const edge = host => M.usingLead({ down_bps: 18e6, flows: [[host, 0, 0, 0, "TorBox"]],
+    using: { apps: [["TorBox", 1, now, 0]] } }, { now, flowBytes: false });
+  check("usingLead: older collectors with an API socket are not streaming", edge("api.torbox.app"), null);
+  check("usingLead: an unrelated host must not match a CDN substring", edge("tb-cdn.io.example.org"), null);
+  check("usingLead: older collectors recognize a dedicated edge", edge("EU01.TB-CDN.IO")?.name, "TorBox");
+  check("usingLead: match only the host in an edge URL", edge("https://EU01.TB-CDN.PW.:443/video")?.name, "TorBox");
+  check("usingLead: an edge in a path does not count", edge("https://example.org/path.tb-cdn.io"), null);
 
   // 2. Measured flow_bytes: TorBox app pulling 32.8 Mbps -> picks TorBox
   const tvTorbox = {

@@ -23,7 +23,7 @@ Filter devices by status, Wi-Fi band, or type. Search by name, manufacturer, mod
 
 Open any device to see:
 
-- Its path to the internet and **Using now** apps and sites (about 100 recognized apps, with live speeds per app and site on routers that count traffic per connection)
+- Its path to the internet and **Using now** apps and sites (over 430 recognized apps, with live speeds per app and site on routers that count traffic per connection)
 - A 24-hour signal and activity chart, connectivity logs, and active connections
 - Controls to rename the device, block its internet access, route it through a [per-device VPN](/docs/per-device-vpn), or capture 30 seconds of traffic as a `.pcap` file
 
@@ -37,6 +37,10 @@ Select the pencil beside the type to open **Name and type**. The dialog shows th
 - **Unknown device** means the clues are missing or conflict. A manufacturer can be known even when the type is not.
 
 To use a type icon, choose a **Device type** and select **Save**. The router remembers your choice by MAC address, even while the device is offline. Choose **Automatic** to restore brand logos and type detection. Leave the name blank to keep automatic naming. Renaming a device does not hide its original hostname from detection.
+
+Lookout reads local service announcements, so a device can share its maker and model even with a private Wi-Fi address. You can still search by its advertised name after renaming it.
+
+**Using now** matches the most specific hostname, including dedicated media servers. Opening an app’s website doesn’t mean a stream is playing. Lookout doesn’t read page contents. If a device bypasses the router’s DNS or several apps share a server, some connections may be missing or attributed incorrectly.
 
 ![Downlight TV left with its editable Light and WiZ label and Daily usage shortcut](/screens/device-recognition.png)
 

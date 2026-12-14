@@ -181,7 +181,7 @@ local function devices_step(t, dt, st, ports, prates, flow_ok)
       act = pd.act, sigh = pd.sig, first = pd.first, blocked = (cfg.topology ~= "ap" and L.blocked[mac]) or false,
       doms = doms, apps = apps, flows = key and ct.byip[key] or {}, blk = dd.blk or 0,
       using = { apps = ua, sites = cu.sites or {}, ips = cu.ips or 0, p2p = cu.p2p, media = cu.media, fresh = cu.fresh },
-      md = MD.info(ip),
+      md = MD.info(ip, mac),
       ifname = s.ifname, radio = s.radio, standard = s.standard, ltx_bps = s.tx_rate, lrx_bps = s.rx_rate,
       node = s.node, age_s = s.age_s, held = s.held, rsrc = rsrc,
     }
@@ -261,7 +261,7 @@ local function devices_step(t, dt, st, ports, prates, flow_ok)
   for mac, ts in pairs(P.seen) do
     if not st[mac] then
       if t - ts > 86400 then P.seen[mac] = nil; P.dev[mac] = nil
-      else offline[#offline + 1] = { mac = mac, last = ts, name = L.names[mac], ip = L.mac2ip[mac], blocked = (cfg.topology ~= "ap" and L.blocked[mac]) or false, md = MD.info(L.mac2ip[mac]),
+      else offline[#offline + 1] = { mac = mac, last = ts, name = L.names[mac], ip = L.mac2ip[mac], blocked = (cfg.topology ~= "ap" and L.blocked[mac]) or false, md = MD.info(L.mac2ip[mac], mac),
                                      seg = P.dev[mac] and P.dev[mac].seg } end
     end
   end

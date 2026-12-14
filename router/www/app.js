@@ -158,7 +158,7 @@ const TYPES = window.LOOKOUT_IDENTITY.types;
 let typeStore;
 try { typeStore = window.sessionStorage; } catch (_) { /* Storage disabled. */ }
 const identity = window.LOOKOUT_IDENTITY.memory(typeStore);
-const SVC = { airplay: 'AirPlay', raop: 'AirPlay audio', cast: 'Google Cast', homekit: 'HomeKit', spotify: 'Spotify Connect', printer: 'printing', firetv: 'Fire TV', androidtv: 'Android TV remote' };
+const SVC = { airplay: 'AirPlay', raop: 'AirPlay audio', cast: 'Google Cast', homekit: 'HomeKit', spotify: 'Spotify Connect', printer: 'printing', ipps: 'printing', firetv: 'Fire TV', androidtv: 'Android TV remote' };
 const devIcon = (d, s = 20, inSvg = false) => brandSvg(d._c.brand, s, inSvg) || svgI(d._c.ic, s);
 
 /* ---------- state ---------- */
@@ -953,7 +953,7 @@ function usingNow(d) {
 }
 function typeNote(d, auto, selected) {
   const c = d._c, ss = d.mdns?.services || [];
-  const svc = ss.filter(k => !(k === 'raop' && ss.includes('airplay'))).map(k => SVC[k]).filter(Boolean);
+  const svc = [...new Set(ss.filter(k => !(k === 'raop' && ss.includes('airplay'))).map(k => SVC[k]).filter(Boolean))];
   const model = c.family && c.model ? `${c.family} (${c.model})` : c.model;
   const reason = selected === 'auto' ? auto.reason : selected === d.device_type ? c.reason : 'This choice overrides automatic detection.';
   return [reason, model, svc.length ? `Offers ${svc.join(', ')}` : ''].filter(Boolean).join(' · ');
@@ -1889,7 +1889,9 @@ const redaction = window.LOOKOUT_KIT.redaction();
 // the names to hide besides addresses: device names and hostnames, and the Wi-Fi names (SSIDs)
 function redactNames() {
   const n = new Set();
-  D.devices.concat(D.offline).forEach(d => { if (d.name || d.host || /^Device /.test(d._c.label)) n.add(d._c.label); if (d.name) n.add(d.name); if (d.host) n.add(d.host); if (d.mdns && d.mdns.name) n.add(d.mdns.name); });
+  D.devices.concat(D.offline).forEach(d => {
+    for (const name of [d._c.label, d.name, d.host, d.mdns?.name, d.mdns?.model]) if (name) n.add(name);
+  });
   D.radios.forEach(r => (r.bss || []).concat(r).forEach(x => x.ssid && n.add(String(x.ssid))));
   (D.lookouts || []).forEach(p => p.name !== 'OpenWrt' && n.add(p.name)); if (D.router.hostname && D.router.hostname !== 'OpenWrt') n.add(D.router.hostname);   // the other lookouts' host names, and this one's (the header shows it)
   const GENERIC = /^(i?phone|ipad|ipod|mac|imac|mac ?mini|macbook( pro| air)?|apple tv|android( phone| tv)?|tv|smart tv|laptop|desktop|pc|tablet|watch|printer|camera|speaker)$/i;

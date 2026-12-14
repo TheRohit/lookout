@@ -352,6 +352,7 @@ local function clean_text(s, max)
   s = trim(s)
   return text_ok(s, max) and s or nil
 end
+M.clean_text = clean_text   -- also used for local service announcements
 local function path_ok(p)
   return type(p) == "string" and #p >= 1 and #p <= 64 and p:match("^/[%w%-%._~/]*$") ~= nil
      and not p:find("//", 1, true) and not p:find("..", 1, true)

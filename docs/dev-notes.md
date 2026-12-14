@@ -131,7 +131,7 @@ module sees the current one; tables that are only changed are captured once.
 | `insights.lua` | `INS`, `q`, `day dev z24 fmin up ping boot pick screen cloud save tick pingevery` | insx core |
 | `geo.lua` | `geoinit where gfind pfx wadd wfix step` | insx geo parts |
 | `geoprobe.lua` | `hintsinit place decide prdone prsave prload probe rdnshint hdrhint iata ok awsreg` | insx placement parts |
-| `mdns.lua` | `state`, `tick(t)`, `info(ip)`, `parse(pkt, ip)`, `dnsname`, `SVC` | mdns |
+| `mdns.lua` | `state`, `tick(t)`, `info(ip[, mac])`, `parse(pkt, ip)`, `dnsname`, `SVC` | mdns |
 | `cast.lua` (no init) | `guess(devs, t, live)` | AirPlay/Cast guess in devices_step |
 | `blackbox.lua` | `BB`, `keep(msg)`, `kmsg()`, `push(t, snap)`, `summary(bb)`, `archive(crash_ts, boot)`, `keep_prev(boot)` | BB, bb_*, crash_archive |
 | `reboots.lua` | `check()`, `crashinfo()` | reboot_events, crashinfo |
@@ -139,6 +139,14 @@ module sees the current one; tables that are only changed are captured once.
 | `adblock.lua` | `tick(t)`, `ab`, `st` (probe status) | adblock_tick |
 | `router.lua` | `step(st, ctot, cidle, mt, ma, up_s)` -> cpu_pct, uptime | sys_step |
 | `perf.lua` | `init(L)`, `tick(t)` (reached as `L.perf_tick`: `step()` is at Lua 5.1's 60-upvalue limit), `doc(t)`; pure `parse_stat parse_statm parse_cpu parse_mem script group split push` | new (the Performance page, `op=perf`; docs/schema.md, Performance). Off in replay and one-shot runs, so the golden runs are unchanged |
+
+App attribution: `apps.appof` chooses the longest domain suffix. `dnsstate` keeps the queried alias
+over shared infrastructure, but prefers a dedicated media hop for the same or an unknown app.
+Keep `apps.is_media`, the older-flow fallback in `model.js`, and the mock in sync. The optional
+third column in `apps.APPMAP` is the Insights activity class: video (v), audio (a), calls (c),
+games (g), bulk (b), or background-only (s). Plain rows are interactive unless in the original
+`SYSTEM` or Insights lists. Prefer dedicated service domains, not shared hosting suffixes;
+test positive and lookalike cases in `tests/unit/apps_test.lua`. Embedded marks live in `icons.js`.
 
 Module dependencies have no cycles at load time; `geoprobe.lua` reaches `geo.lua` through a
 lazy `require` because `geo.lua` requires it.
@@ -179,7 +187,9 @@ file is at most 10 min older than the reboot.
 `router/www/identity.js` classifies the view model in the browser. `device-rules.js` holds
 the versioned local data, shipped by the `router/www` tree and stamped separately by
 `packaging/stage.sh`. No new discovery requests. `analytics/mdns.lua` reads `ci` only from
-accessory TXT records. `normalize.lua` exposes it as optional `mdns.category`.
+accessory TXT records. `normalize.lua` exposes it as optional `mdns.category`. Parse TXT
+fields by service, pair maker and model only within a single instance, and drop cached
+answers when an IP moves to another MAC. Treat IPPS like IPP without adding a query.
 
 Manual type wins. Automatic evidence ranks explicit model and accessory category first,
 then model words, type-specific services, specialist maker hints, hostname and advertised
@@ -200,7 +210,8 @@ To contribute a rule:
    synthetic suffix, never someone's full MAC, hostname or traffic history.
 2. Edit `router/www/device-rules.js`. Use six lowercase hex digits per IEEE MA-L prefix.
    Set the type hint to `null` for makers of several kinds of devices. Names match lowercase
-   words separated by spaces; model patterns see the original model string.
+   words separated by spaces; model patterns see the original model string. Put ambiguous
+   codes in `makerModels`, which requires a matching advertised manufacturer, not an OUI.
 3. Bump `version` when recognition changes so tabs discard stale matches. For a new type,
    add its label in `identity.js`, SVG in `app.js`, and choices in `actions.lua`,
    `dev/mock_spool.py` and `docs/schema/state.v2.schema.json`.

@@ -39,16 +39,28 @@ end
 -- addresses that follow belong to the name the device asked for, not to the CDN name at
 -- the end of the chain (d123.cloudfront.net, x.l.google.com). Never let a system or
 -- unknown name overwrite an address already known to belong to an app.
+-- A dedicated media host in the chain is stronger evidence than an unrecognised
+-- alias or the same app's generic domain. Don't transfer ownership between apps.
+local function alias_name(first, target)
+  if not first then return target end
+  local media = A.is_media(target)
+  if media then
+    local app = A.appof(first)
+    if not app or (app == media and not A.is_media(first)) then return target end
+  end
+  return first
+end
 function dns.put(d2, ans)
-  d2 = d2:lower()
+  d2 = A.norm(d2)
+  if not d2 then dns.cn = nil; return end
   if ans == "<CNAME>" then
-    if not dns.cn or dns.cnip then dns.cn = d2 end
+    dns.cn = dns.cnip and d2 or alias_name(dns.cn, d2)
     dns.cnip = false
     return
   end
   if not (ans:match("^%d+%.%d+%.%d+%.%d+$") or ans:find(":")) then return end
   ans = full6(ans)
-  local name = dns.cn or d2
+  local name = alias_name(dns.cn, d2)
   dns.cnip = dns.cn ~= nil
   local had = dns.ip2dom[ans] or dns.old[ans]
   if had and had ~= name then

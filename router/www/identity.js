@@ -20,7 +20,7 @@ const normalize = text => text.toLowerCase().replace(/[^a-z0-9]+/g, ' ').trim();
 const brandKey = name => normalize(name).replace(/ /g, '');
 const brands = new Map(rules.brands.map(name => [brandKey(name), name]));
 const platforms = new Set(rules.platforms.map(brandKey));
-const aliases = new Map([['philipslighting', 'philipshue'], ['yeelink', 'yeelight']]);
+const aliases = new Map([['philipslighting', 'philipshue'], ['yeelink', 'yeelight'], ['hewlettpackard', 'hp']]);
 
 function product(text) {
   if (!text) return null;
@@ -51,7 +51,9 @@ function classify(d, remembered) {
   const [vendor, hint] = makers.get(prefix) || [];
   const model = md.model || '';
   const match = model && rules.models.find(([pattern]) => pattern.test(model));
-  const reported = (md.maker || '').trim() || match?.[2] || vendor || '';
+  const supplied = (md.maker || '').trim();
+  const specific = supplied && model && rules.makerModels.find(([maker, code]) => maker.test(supplied) && code.test(model));
+  const reported = supplied || match?.[2] || vendor || '';
   const mark = brandFor(reported, model, d);
   const maker = reported || mark?.maker || '';
   const label = d.name || md.name || prettyHost(d.host) || `${maker || 'Device'} ${mac.slice(-8)}`;
@@ -85,7 +87,8 @@ function classify(d, remembered) {
     vote(rules.categories[md.category], 'accessory category', 7);
     vote('iot', 'smart-home service', 1);
   }
-  if (match) vote(match[1], 'model', 7);
+  if (specific) vote(specific[2], 'model', 7);
+  else if (match) vote(match[1], 'model', 7);
   else words(model, 'model', 6);
   for (const service of services) vote(rules.services[service], 'advertised service', 5);
   if (hint && (!md.maker || md.maker.toLowerCase().includes(vendor.toLowerCase()))) vote(hint, 'manufacturer', hint === 'iot' ? 1 : 4);

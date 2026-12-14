@@ -305,6 +305,16 @@ T.test("dnsstate: answers name addresses through CNAME chains", function()
     dns.cn = nil; dns.put("tracker.example.org", "203.0.113.10")
     T.eq(dns.name("203.0.113.10"), "www.netflix.com")
     dns.put("x.example.org", "NXDOMAIN"); T.eq(dns.name("NXDOMAIN"), nil, "not an address")
+    -- The media hop may be the final answer, or precede a shared edge in a longer chain.
+    dns.cn = nil; dns.put("download.torbox.app", "<CNAME>"); dns.put("edge.tb-cdn.pw", "203.0.113.11")
+    T.eq(dns.name("203.0.113.11"), "edge.tb-cdn.pw")
+    dns.cn = nil; dns.put("mirror.example.org", "<CNAME>"); dns.put("edge.tb-cdn.io", "<CNAME>")
+    dns.put("shared.example.net", "203.0.113.12")
+    T.eq(dns.name("203.0.113.12"), "edge.tb-cdn.io")
+    dns.cn = nil; dns.put("www.netflix.com", "<CNAME>"); dns.put("edge.tb-cdn.io", "203.0.113.13")
+    T.eq(dns.name("203.0.113.13"), "www.netflix.com", "a different app keeps its own name")
+    dns.cn = nil; dns.put("https://API.TorBox.app.:443/download?token=test", "203.0.113.14")
+    T.eq(dns.name("203.0.113.14"), "api.torbox.app", "only the hostname is kept")
     -- the older generation still answers, and is promoted
     dns.old["198.51.100.9"] = "old.example.com"
     T.eq(dns.name("198.51.100.9"), "old.example.com"); T.eq(dns.ip2dom["198.51.100.9"], "old.example.com")
