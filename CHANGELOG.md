@@ -22,6 +22,13 @@ All notable changes to lookout. Versions follow `packaging/VERSION`; the package
 
 ## Unreleased
 
+### Added
+
+- **Android app**: a native client in `android/` for phones and tablets, with the dashboard,
+  devices and actions, insights and usage, the map, topology, Wi-Fi, access points, per-device
+  VPN, live connections, performance and settings. It reads the router's existing `api/x` API,
+  keeps the access key encrypted on the device, and has no account or cloud service of its own.
+
 ### Changed
 
 - **Using now** (device page and Home tiles): ranks apps and sites by live per-destination speed on

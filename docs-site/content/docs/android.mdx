@@ -1,0 +1,53 @@
+---
+title: Android app
+description: The native phone and tablet client for Lookout.
+---
+
+The Android app is in [`android/`](https://github.com/TheRohit/lookout/tree/main/android) in the
+repository. It is a native client for the dashboard, not a separate service: it signs in with the
+same access key and reads the router's `api/x` API.
+
+## What it covers
+
+- **Home**: internet health, live throughput and history, today's data, devices, radios, router
+  health and the ad blocker.
+- **Devices**: search, filters and sort; a device page with its signal and activity, apps and
+  sites in use, connections, and rename, block, privacy, erase and packet capture actions.
+- **Insights**: 30-day reliability, daily usage and the event feed.
+- **Map**: the countries, carriers and server owners behind the network's traffic.
+- **Topology, Wi-Fi and access points**: the path from the internet to each device, channel maps,
+  nearby networks, signal and retries, and every box giving out Wi-Fi.
+- **VPN, live connections and performance**: per-device connections and their health, new
+  connections as they open, and what uses the router's processor and memory.
+- **Settings**: router details, updates, ad blocker, recording, remote access, blocked devices,
+  theme and sign-out.
+
+Phones use a bottom navigation bar. Tablets get a navigation rail, more columns and split views;
+the app does not stretch the phone layout across a tablet.
+
+## Build it
+
+You need JDK 17 and Android SDK Platform 34. From the repository root:
+
+```sh
+cd android
+JAVA_HOME=/path/to/jdk17 ./gradlew :app:assembleDebug
+adb install -r app/build/outputs/apk/debug/app-debug.apk
+```
+
+On the router, run `lookout key` to print the dashboard access key. Enter the router's address
+and that key in the app. The key is stored encrypted with the Android keystore and signing out
+clears it. Lookout is a LAN tool, so the app allows plain HTTP addresses on the local network;
+HTTPS addresses work too.
+
+To try it without a router, run `python3 dev/mock.py 8765` and use `http://10.0.2.2:8765` from an
+emulator (access key `devkey`), or your computer's LAN address from a device.
+
+## Design and code
+
+The app follows the dashboard's design tokens: the same dark and light palettes, Inter, 12 dp
+cards, 8 dp controls and 6 dp badges. It keeps a small Compose kit in `ui/components` and draws
+its charts on a Canvas. The state is polled every two seconds with the last ETag; feature screens
+fetch only their own document. See [android/README.md](https://github.com/TheRohit/lookout/blob/main/android/README.md)
+and [docs/android.md](https://github.com/TheRohit/lookout/blob/main/docs/android.md) for the code
+map.
