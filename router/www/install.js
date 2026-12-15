@@ -10,8 +10,8 @@
    Nothing is cached: the service worker is network-only, and the page keeps its own no-store
    requests. Apps need a secure address (HTTPS, or localhost): over plain HTTP on the LAN the
    prompt never comes, so the card explains the browser menu instead. The manifest's relative
-   start_url and scope keep the dashboard's port and path; the service worker registers beside
-   this script, so a reverse proxy under a path works too. */
+   start_url and scope keep the dashboard's port and directory. Like the other relative assets,
+   the worker needs a trailing slash on a reverse proxy's directory URL. */
 (() => {
 const G = typeof window !== "undefined" ? window : globalThis;
 const doc = typeof document !== "undefined" ? document : null;
@@ -29,9 +29,10 @@ function secure() {
   return (G.location && G.location.protocol) === "https:" || h === "localhost" || h === "127.0.0.1" || h === "[::1]";
 }
 // opened as an app, not in a browser tab (the display modes Chrome and Safari report)
+const modes = ["standalone", "minimal-ui", "window-controls-overlay"];
 function standalone() {
   try {
-    if (G.matchMedia) for (const m of ["standalone", "minimal-ui", "window-controls-overlay"]) if (G.matchMedia(`(display-mode: ${m})`).matches) return true;
+    if (G.matchMedia) for (const m of modes) if (G.matchMedia(`(display-mode: ${m})`).matches) return true;
   } catch (e) {}
   return !!(G.navigator && G.navigator.standalone);
 }
@@ -93,6 +94,7 @@ function draw() {
   if (state.textContent !== g.status) state.textContent = g.status;
   state.className = g.kind === "installed" ? "" : "dimv";
   if (text.textContent !== g.text) text.textContent = g.text;
+  if (!g.action && wrap.contains(doc.activeElement)) state.focus();
   put(wrap, g.action ? `<button class="btn2 ghost" id="appBtn" type="button" aria-describedby="appText">${esc(g.action)}</button>` : "");
 }
 
@@ -101,13 +103,15 @@ async function install() {
   const p = deferred; deferred = null;
   try {
     await p.prompt();
-    const choice = await p.userChoice;
-    // Accepting starts installation. Only appinstalled confirms it completed.
-    outcome = choice?.outcome;
   } catch (e) {
     outcome = "failed";
     toast("Could not open the install prompt. Use the browser menu instead.", "bad");
+    draw();
+    return;
   }
+  // Only appinstalled confirms completion. An unreadable choice leaves the outcome unknown.
+  try { outcome = (await p.userChoice)?.outcome; }
+  catch (e) { outcome = null; }
   draw();
 }
 
@@ -136,8 +140,8 @@ if (typeof G.addEventListener === "function") {
     toast("Installed. Open lookout from your home screen or app list.");
   });
 }
-if (G.matchMedia) {
-  const mode = G.matchMedia("(display-mode: standalone)");
+if (G.matchMedia) for (const m of modes) {
+  const mode = G.matchMedia(`(display-mode: ${m})`);
   if (typeof mode.addEventListener === "function") mode.addEventListener("change", draw);
   else if (typeof mode.addListener === "function") mode.addListener(draw);
 }

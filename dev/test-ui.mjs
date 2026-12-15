@@ -1318,12 +1318,12 @@ for (const f of readdirSync(new URL("../router/www/", import.meta.url)).filter(f
 // The card must say something useful in every case the browser can put it in, and the manifest
 // must stay relative so the same dashboard can be served on any port or under any path.
 {
-  const events = {};
+  const events = {}, notices = [];
   const ctx = page(["install.js"], {
     addEventListener(k, fn) { events[k] = fn; },
     isSecureContext: false,
     navigator: { userAgent: "test", platform: "Linux", maxTouchPoints: 0 },
-    LOOKOUT_KIT: { esc: s => String(s ?? ""), toast() {} }
+    LOOKOUT_KIT: { esc: s => String(s ?? ""), toast(message) { notices.push(message); } }
   });
   const I = ctx.LK_INSTALL, base = { installed: false, prompt: false, secure: false, dismissed: false, ios: false, android: false };
   const g = patch => I.guide({ ...base, ...patch });
@@ -1352,6 +1352,9 @@ for (const f of readdirSync(new URL("../router/www/", import.meta.url)).filter(f
   events.beforeinstallprompt({ preventDefault() {}, prompt() { throw new Error("unavailable"); } });
   await I.install();
   check("install: failure does not imply dismissal", [I.state().kind, I.state().text.includes("Could not open")], ["failed", true]);
+  events.beforeinstallprompt({ preventDefault() {}, prompt() {}, userChoice: Promise.reject(new Error("unknown")) });
+  await I.install();
+  check("install: unknown choice uses menu without another failure toast", [I.state().kind, notices.length], ["menu", 1]);
   offer("accepted");
   await I.install();
   check("install: acceptance is not completion or menu guidance", [I.state().kind, I.state().action], ["accepted", null]);
@@ -1366,16 +1369,29 @@ for (const f of readdirSync(new URL("../router/www/", import.meta.url)).filter(f
   const index = read("router/www/index.html");
   ok("install: index links the manifest and branded icons", /rel="manifest" href="manifest.json"/.test(index) && /rel="apple-touch-icon" href="apple-touch-icon.png"/.test(index) && /rel="icon" href="app-icon.svg"/.test(index));
   const card = index.slice(index.indexOf('id="sApp"'), index.indexOf('id="sBrowser"'));
-  ok("install: one live region announces status, button and guidance together",
-    /aria-live="polite" aria-atomic="true"/.test(card) && (card.match(/aria-live=/g) || []).length === 1 &&
-    ['appState', 'appBtnWrap', 'appText'].every(id => card.includes('id="' + id + '"')));
-  const nodes = { appState: {}, appBtnWrap: {}, appText: {} };
-  let change;
-  const legacy = { matches: false, addListener(fn) { change = fn; } };
-  page(["install.js"], { matchMedia: () => legacy,
-    document: { getElementById: id => nodes[id], addEventListener() {} } });
-  legacy.matches = true; change();
-  check("install: legacy display mode changes redraw the card", nodes.appState.textContent, "Installed");
+  ok("install: only status and guidance are live",
+    /id="appState" tabindex="-1" aria-live="polite"/.test(card) && /id="appText" aria-live="polite"/.test(card) &&
+    card.includes('id="appBtnWrap"') && (card.match(/aria-live=/g) || []).length === 2);
+  const button = {}, listeners = {}, queries = {};
+  const nodes = { appState: { focus() { doc.activeElement = this; } },
+    appBtnWrap: { contains(el) { return el === button; } }, appText: {} };
+  const doc = { getElementById: id => nodes[id], addEventListener() {} };
+  const app = page(["install.js"], {
+    addEventListener(k, fn) { listeners[k] = fn; }, document: doc,
+    matchMedia: q => queries[q] ??= { matches: false, addListener(fn) { this.change = fn; } }
+  });
+  listeners.beforeinstallprompt({ preventDefault() {}, prompt() {}, userChoice: Promise.resolve({ outcome: "dismissed" }) });
+  doc.activeElement = button;
+  await app.LK_INSTALL.install();
+  ok("install: removing focused Install moves focus to status", doc.activeElement === nodes.appState);
+  doc.activeElement = {};
+  for (const mode of ["standalone", "minimal-ui", "window-controls-overlay"]) {
+    const query = queries["(display-mode: " + mode + ")"];
+    query.matches = true; query.change();
+    check("install: legacy change to " + mode, nodes.appState.textContent, "Installed");
+    query.matches = false; query.change();
+    ok("install: leaving " + mode + " redraws without stealing focus", nodes.appState.textContent !== "Installed" && doc.activeElement !== nodes.appState);
+  }
   ok("install: install.js is loaded before app.js", index.includes('src="install.js"') && index.indexOf('src="install.js"') < index.indexOf('src="app.js"'));
   const sw = read("router/www/service-worker.js");
   ok("install: service worker never intercepts or caches a response", /addEventListener\("fetch"/.test(sw) && !/respondWith|caches\.|CacheStorage|cache\.(add|put|match)/.test(sw));

@@ -823,12 +823,12 @@ dialog::backdrop{background:var(--shade)}
               <div><span class="k">Everything</span><span class="v"><a class="btn2 ghost" href="setup.html#step=router">Run setup again</a></span></div>
             </div>
           </div>
-          <div class="card2 grow" id="sApp" aria-live="polite" aria-atomic="true">
+          <div class="card2 grow" id="sApp">
             <div class="th"><h2>Install app</h2></div>
             <div class="kv ctl">
-              <div><span class="k">App window</span><span class="v"><span id="appState">Checking…</span><span id="appBtnWrap"></span></span></div>
+              <div><span class="k">App window</span><span class="v"><span id="appState" tabindex="-1" aria-live="polite">Checking…</span><span id="appBtnWrap"></span></span></div>
             </div>
-            <p class="note" id="appText">Checking whether this browser can install lookout.</p>
+            <p class="note" id="appText" aria-live="polite">Checking whether this browser can install lookout.</p>
           </div>
           <div class="card2 grow" id="sBrowser">
             <div class="th"><h2>This browser</h2></div>
