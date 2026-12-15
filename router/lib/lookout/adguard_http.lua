@@ -1,5 +1,5 @@
--- Read-only transport for the independent Settings connection. Never use the
--- collector's credentials, probe caches or DNS source here.
+-- Bounded transport shared by connection checks and filtering jobs. Paths are
+-- fixed by the caller below. No redirects, argv credentials or write retries.
 local sys = require "lookout.sys"
 local b64 = require("lookout.probes.adguard").b64
 local M = {}
@@ -49,12 +49,14 @@ function M.normalize(url)
   return base
 end
 
-local function local_get(host, port, path, auth)
+local function local_request(host, port, path, auth, payload)
   -- sys.ask uses nonblocking nixio connect/send/recv with poll deadlines.
   -- HTTP/1.0 asks for a plain, close-delimited response (no chunking).
-  local req = "GET " .. path .. " HTTP/1.0\r\nHost: " .. host .. ":" .. port .. "\r\nConnection: close\r\n"
-      .. (auth and auth .. "\r\n" or "") .. "\r\n"
-  local raw = sys.ask(host, port, req, {wait=2, max=LIMIT+1})
+  local req = (payload and "POST " or "GET ") .. path .. " HTTP/1.0\r\nHost: " .. host .. ":" .. port .. "\r\nConnection: close\r\n"
+      .. (auth and auth .. "\r\n" or "")
+      .. (payload and ("Content-Type: application/json\r\nContent-Length: " .. #payload .. "\r\n") or "")
+      .. "\r\n" .. (payload or "")
+  local raw = sys.ask(host, port, req, {wait=payload and 20 or 2, max=LIMIT+1})
   if not raw or #raw > LIMIT then return nil, DOWN end
   local head, body = raw:match("^(.-)\r\n\r\n(.*)$")
   if not head then return nil, DOWN end
@@ -77,20 +79,27 @@ local function resolve(host)
   return ip
 end
 
-local function https(base, host, port, path, auth)
+local function https(ctx, base, host, port, path, auth, payload)
   if sys.sh("command -v curl") == "" then return nil, "adguard_no_curl" end
   local ip, why = resolve(host)
   if not ip then return nil, why end
+  local data = payload and (ctx.run .. "/.adguard-http-" .. sys.getpid() .. ".data")
+  local wrote, timeout = false, payload and 20 or 4
   local function request()
     local input = auth and ('header = "' .. auth .. '"\n')
     local config = input and " -K -" or ""
+    if data then
+      if not sys.writef_private(data, payload) then return nil, "adguard_storage" end
+      wrote = true
+      config = config .. " -H 'Content-Type: application/json' --data-binary '@" .. data:gsub("'", "'\\''") .. "'"
+    end
     -- Older curl versions don't enforce --max-filesize on streaming bodies.
     -- Bound the pipe too. Keep both the HTTP status and curl's exit status.
     local cmd = "{ curl -q -s -4 --proto '=https' --proxy '' --noproxy '*' --max-redirs 0"
-      .. " --connect-timeout 2 --max-time 4 --max-filesize " .. LIMIT
+      .. " --connect-timeout 2 --max-time " .. timeout .. " --max-filesize " .. LIMIT
       .. " --resolve '" .. host .. ":" .. port .. ":" .. ip .. "' -w '\\n%{http_code}'"
       .. config .. " '" .. base .. path .. "'; echo :$?; } 2>/dev/null | head -c " .. (LIMIT+16)
-    local out, err = sys.run_for(cmd, 5, input)
+    local out, err = sys.run_for(cmd, timeout + 1, input)
     if err or #out >= LIMIT+16 then return nil, DOWN end
     local at, _, status, exit = out:find("\n(%d%d%d):(%d+)\n$", math.max(1, #out-15))
     if exit == "35" or exit == "51" or exit == "60" or exit == "77" then return nil, "adguard_tls" end
@@ -98,23 +107,28 @@ local function https(base, host, port, path, auth)
     return tonumber(status), out:sub(1, at-1)
   end
   local ok, code, body = pcall(request)
+  if wrote then sys.remove(data) end
   if not ok then return nil, DOWN end
   return code, body
 end
 
-function M.get(ctx, connection, path)
-  if path ~= "/control/status" and path ~= "/control/filtering/status" then return nil, INVALID end
+local function request(ctx, connection, path, payload)
   local base, host, port = origin(connection.url)
   local user, pass = connection.user, connection.password
   if not base or type(user) ~= "string" or type(pass) ~= "string" or (user == "") ~= (pass == "")
       or #user > 128 or #pass > 512 or user:find("[:%c]") or pass:find("%c") then return nil, INVALID end
   local auth = user ~= "" and ("Authorization: Basic " .. b64(user .. ":" .. pass))
   local code, body
-  if base:sub(1,5) == "http:" then code, body = local_get(host, port, path, auth)
-  else code, body = https(base, host, port, path, auth) end
-  if not code then return nil, body end
+  if base:sub(1,5) == "http:" then code, body = local_request(host, port, path, auth, payload)
+  else code, body = https(ctx, base, host, port, path, auth, payload) end
+  if not code then return nil, payload and body == DOWN and "adguard_unverified" or body end
   if code == 401 or code == 403 then return nil, "adguard_auth" end
-  if code ~= 200 or not body:match("^%s*{") then return nil, DOWN end
+  if payload then
+    if code ~= 200 then return nil, "adguard_unverified" end
+    -- Most actions return an empty body or plain text; never display it.
+    if path ~= "/control/filtering/refresh" then return {} end
+  end
+  if code ~= 200 or not body:match("^%s*{") then return nil, payload and "adguard_unverified" or DOWN end
   local ok, parsed = pcall(sys.json.parse, body)
   if not ok or type(parsed) ~= "table" then return nil, DOWN end
   -- With no subscriptions the upstream Go slice is nil (JSON null).
@@ -122,6 +136,24 @@ function M.get(ctx, connection, path)
   -- JSON object cannot masquerade as an empty installation.
   if path == "/control/filtering/status" and parsed.filters == nil and type(parsed.interval) == "number"
     and type(parsed.enabled) == "boolean" then parsed.filters = {} end
+  -- The server can also return an explicit null slice before the first
+  -- custom rule. An omitted field must stay locked, not be overwritten.
+  if path == "/control/filtering/status" and parsed.user_rules == nil and
+      body:match('[,{]%s*"user_rules"%s*:%s*null%s*[,}]') then parsed.user_rules = {} end
   return parsed
+end
+function M.get(ctx, connection, path)
+  if path ~= "/control/status" and path ~= "/control/filtering/status" and path ~= "/control/querylog?limit=50" then return nil, INVALID end
+  return request(ctx, connection, path)
+end
+
+local writes = { ["/control/protection"]=true, ["/control/filtering/refresh"]=true,
+  ["/control/filtering/add_url"]=true, ["/control/filtering/set_url"]=true,
+  ["/control/filtering/remove_url"]=true, ["/control/filtering/set_rules"]=true }
+function M.post(ctx, connection, path, body)
+  if not writes[path] or type(body) ~= "table" then return nil, INVALID end
+  local payload = sys.json.stringify(body)
+  if not payload or #payload > 16384 then return nil, INVALID end
+  return request(ctx, connection, path, payload)
 end
 return M

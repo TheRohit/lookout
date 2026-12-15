@@ -1,4 +1,4 @@
--- A read-only connection is not ownership. Keep its credentials out of the DNS
+-- A connection, even with filtering permission, is not ownership. Keep its credentials out of the DNS
 -- probes, UCI, public state and the installer (including its password file).
 -- Only command-job.lua makes requests, under the same lock as install/remove.
 local sys = require "lookout.sys"
@@ -112,6 +112,46 @@ local function safe_dir()
   local st = sys.lstat(dir)
   return st and st.type == "dir" and st.uid == 0 and st.modestr and not st.modestr:sub(4):find("w")
 end
+-- Only a successful connect or a separate, explicit permission action can
+-- persist this flag. It is never accepted as part of a connection request.
+function M.saved()
+  local st = sys.lstat(file)
+  if not st then return nil, "adguard_unsupported" end
+  if not safe_dir() or st.type ~= "reg" or st.uid ~= 0 or st.modestr ~= "rw-------" or st.size > 8192 then
+    return nil, "adguard_storage"
+  end
+  local record = sys.loadjson(file)
+  if type(record) ~= "table" then return nil, "adguard_storage" end
+  local edit, generation = record.editable, record.generation
+  record.editable, record.generation = nil, nil
+  local c = validate(record)
+  if not c or c.action ~= "connect" or (generation ~= nil and
+    not require("lookout.setupcode").valid(generation)) then
+    return nil, "adguard_storage"
+  end
+  c.editable, c.generation = generation ~= nil and edit == true, generation
+  return c
+end
+
+local function save(c)
+  local token = require("lookout.setupcode").new()
+  if not token then return nil, "adguard_storage" end
+  c.generation = token
+  if not safe_dir() or not sys.writef_private(file, sys.json.stringify(c)) then return nil, "adguard_storage" end
+  return true
+end
+
+function M.permission(c, enabled)
+  if c.managed or type(enabled) ~= "boolean" then return nil, "adguard_unsupported" end
+  c.editable = enabled
+  if not save(c) then return nil, "adguard_storage" end
+  local verified = M.saved()
+  if not verified or verified.generation ~= c.generation or verified.editable ~= enabled then
+    return nil, "adguard_storage"
+  end
+  return true
+end
+
 local function run(ctx, a)
   local cfg = ctx.cfg
   if sys.replay or cfg.topology == "ap" or cfg.role == "feeder" or cfg.adguard_managed then
@@ -124,7 +164,7 @@ local function run(ctx, a)
     -- Match the package's 0750 directory even under a permissive inherited umask.
     -- Do not change permissions or ownership on an existing path.
     if not sys.lstat(dir) then sys.exec("umask 027 && mkdir " .. dir) end
-    if not safe_dir() or not sys.writef_private(file, sys.json.stringify(a)) then return nil, "adguard_storage" end
+    if not save(a) then return nil, "adguard_storage" end
     return view
   end
   local st = sys.lstat(file)
@@ -134,10 +174,10 @@ local function run(ctx, a)
     return discover(ctx)
   end
   if not st then return discover(ctx) end
-  local c = safe_dir() and st.type == "reg" and st.uid == 0 and st.modestr == "rw-------" and st.size <= 8192
-            and validate(sys.loadjson(file))
-  if not c or c.action ~= "connect" then return { ok = true, state = "unavailable", reason = "adguard_storage" } end
+  local c = M.saved()
+  if not c then return { ok = true, state = "unavailable", reason = "adguard_storage" } end
   local view, why = inspect(ctx, c)
+  if view and c.editable then view.editable = true end
   return view or { ok = true, state = "unavailable", url = c.url, reason = why }
 end
 function M.handlers(ctx)

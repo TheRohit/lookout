@@ -103,6 +103,20 @@ T.test("adguard_connection: verify both resources before replacing a saved conne
     x.installed=true; T.eq(run({action="disconnect"}).state,"detected"); T.eq(x.file,nil); T.same(cfg,{})
   end)
 end)
+T.test("adguard_connection: grants are bound to this save; reconnect resets access",function()
+  rig(function(x,run)
+    assert(run(link))
+    local initial=assert(C.saved()); T.eq(initial.editable,false); T.eq(#initial.generation,26)
+    local first=initial.generation
+    assert(C.permission(initial,true)); T.ok(run().editable)
+    local granted=assert(C.saved()); T.ok(granted.editable and granted.generation~=first)
+    x.fail=true; T.eq(select(2,run(link)),"adguard_auth"); T.ok(C.saved().editable)
+    x.fail=false; assert(run(link))
+    local fresh=assert(C.saved()); T.eq(fresh.editable,false); T.ok(fresh.generation~=granted.generation)
+    x.file=sys.json.stringify(link); T.eq(C.saved().editable,false) -- legacy connection
+    x.file='[]'; T.eq(select(2,C.saved()),"adguard_storage")
+  end)
+end)
 T.test("adguard_connection: the authenticated API always queues a private request",function()
   local base=T.tmpdir()
   local run=base.."/run"
@@ -120,6 +134,15 @@ T.test("adguard_connection: the authenticated API always queues a private reques
   T.eq(sys.lstat(run.."/cmd/"..r.json.queued..".json").modestr,"rw-------")
   local reqs=require("lookout.spool").take(run)
   T.eq(#reqs,1); T.eq(reqs[1].args.connection.password,link.password)
+  req.q=function(k) if k=="op" then return "adguard_filter" end end
+  req.body={action="rules",rules={"||ads.example.org^"}}
+  T.match(serve(req).status,"^400") -- no revision
+  req.body.rev=string.rep("a",64)
+  key=nil; T.match(serve(req).status,"^401")
+  key="testkey"; r=serve(req); T.match(r.status,"^202")
+  T.eq(sys.lstat(run.."/cmd/"..r.json.queued..".json").modestr,"rw-------")
+  reqs=require("lookout.spool").take(run)
+  T.eq(#reqs,1); T.same(reqs[1].args.request,req.body)
   os.execute("rm -rf "..base)
 end)
 T.test("adguard_connection: private spool, lock contention and failed handoff never run inline",function()

@@ -126,9 +126,10 @@ M.COMMANDS = {
   device_privacy = { args = { mac = "mac", enabled = "bool" }, queue = true },
   erase_history = { args = { mac = "mac" }, queue = true },
   capture = { args = { mac = "mac", ip = "ip4?" } },   -- no ip: a device with IPv6 addresses only
-  adblock = { args = { on = "bool" } },
-  adblock_update = { args = {} },
-  adblock_allow = { args = { domain = "domain", allow = "bool?" } },
+  -- Serialize legacy writers with the filtering page, including root installs.
+  adblock = { args = { on = "bool" }, queue = true, excludes = "adguard" },
+  adblock_update = { args = {}, queue = true, excludes = "adguard" },
+  adblock_allow = { args = { domain = "domain", allow = "bool?" }, queue = true, excludes = "adguard" },
   -- the data map's location table (Map page): `lookout geo update` in its own process (a 5 MB
   -- download, checked against the published checksum); the page waits for the outcome
   geo_update = { args = {}, queue = true, background = "geo_update" },
@@ -138,7 +139,7 @@ M.COMMANDS = {
   adguard_install = { args = {}, queue = true, background = "adguard" },
   adguard_remove = { args = {}, queue = true, background = "adguard" },
   adguard_login = { args = {} },
-  adguard_drop_list = { args = {} },
+  adguard_drop_list = { args = {}, queue = true, excludes = "adguard" },
   dns_provider = { args = { provider = "dns_provider" } },
   -- Settings › Updates "Check now": `lookout update check` (update.lua) in its own process; the
   -- page waits for the answer, the same document as op=update

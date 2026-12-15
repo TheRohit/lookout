@@ -6,6 +6,7 @@ All notable changes to lookout. Versions follow `packaging/VERSION`; the package
 ## Unreleased
 
 - Connect an existing ad blocker in Settings to check protection, filtering and list counts without changing DNS or reinstalling it.
+- Pause protection, manage blocklists, allowlists and custom rules, or search recent DNS queries from Settings. An existing server starts read-only until you allow changes.
 
 ## 1.0.5
 

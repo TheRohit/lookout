@@ -2023,6 +2023,26 @@ No redirects or proxies. The form and transport share address test cases in
 `tests/fixtures/adguard-origins.json`; only the router resolves and pins names.
 This is deliberately separate from the original plain HTTP probe transport above.
 
+`adguard_filter_job.lua` handles the separate filtering action. Managed installs
+use the existing loopback account. External links have a random generation and
+an explicit grant in the same private file; reconnect rotates it and drops the
+grant. There is a single dashboard key, not a separate administrator role.
+`adguard_filters.lua` projects list IDs and names without subscription URLs,
+hashes a stable snapshot and plans one allowlisted POST. Read before and after;
+never replay an ambiguous write. This is not an upstream compare-and-swap:
+simultaneous edits outside Lookout can still race. Legacy rule writers queue
+through the collector and exclude the same background lock.
+
+Query search needs a loaded, empty collector privacy map and verified active
+storage. A fresh install can have no privacy file until its first opt-in;
+an existing file must be readable and empty. USB storage must match the router marker. Only a fixed 50-entry window is requested;
+search and projection are local. The collector issues one short-lived permit
+in cmd-done, checked again at worker completion and API delivery, invalidated
+by privacy mode or connection/access changes. Query results expire after 30 s
+and are removed on a subsequent collector pass. They never enter state or sync.
+Run `node dev/test-filtering.mjs`, `python3 dev/test_mock_filtering.py` and
+the adguard_filter Lua suites. Use the mock's `--adguard-mine` for editing.
+
 Config (`config.lua`, UCI section in brackets): `[dns] source` (`dnsmasq`/`adguard`/`none`),
 `adguard_url`, `adguard_user`, `adguard_pass_file`; `[adblock] engine` (`hosts`/`adguard`);
 `[flows] source` (`procfs`/`nlbwmon`); `[storage] mode`, `write_budget_mb` (25),

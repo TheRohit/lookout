@@ -78,7 +78,7 @@ Open **Traffic history** on a device's page to filter daily usage to that device
 ![Logs](screens/logs.png)
 
 ### Settings
-Connect an existing AdGuard Home to check protection, filtering, enabled lists and rule counts. Refresh, reconnect or forget the read-only connection without changing DNS or taking over the installation.
+Connect an existing AdGuard Home to check protection, filtering, enabled lists and rule counts. Refresh, reconnect or forget the connection without changing DNS or taking over the installation. It starts read-only. With permission, manage protection, subscriptions, domain exceptions and custom rules, and search the last 50 queries on demand. Privacy mode on any device disables query search.
 
 Router details and resources, what lookout records and its own footprint, cloud log status, the ad blocker (toggle, [StevenBlack](https://github.com/StevenBlack/hosts) list updates, allowlist), blocked devices, theme and sign-out.
 

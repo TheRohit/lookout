@@ -242,6 +242,16 @@ T.test("contract: the VPN jobs answer 202 { job }, 409 busy / vendor firmware, 4
   T.eq(st, "202 Accepted"); T.match(b.job, "^m%-", "not taken yet: the request's id is the job's")
 end)
 
+T.test("submit -> take: a tenth request stays behind the ninth", function()
+  local _, run = fresh()
+  local writer = dofile(T.ROOT .. "/router/lib/lookout/spool.lua")
+  local ids = {}
+  for i = 1, 12 do ids[i] = assert(writer.submit(run, "adblock_update", {})) end
+  local reqs = spool.take(run, 12)
+  T.eq(#reqs, 12)
+  for i, req in ipairs(reqs) do T.eq(req.id, ids[i]) end
+end)
+
 T.test("submit -> take: atomic files, oldest first, deleted after reading", function()
   local _, run = fresh()
   local a = assert(spool.submit(run, "block", { mac = "02:00:5e:00:00:0a" }))

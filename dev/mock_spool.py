@@ -248,6 +248,7 @@ def adguard_connection(args):
     return {'action': action, 'url': args['url'].rstrip('/'), 'wrong': password == 'wrong'}, None
 
 def validate(action, args):
+    if action == 'adguard_filter': return (args, None) if isinstance(args, dict) else (None, 'adguard_invalid')
     if action == 'adguard_connection': return adguard_connection(args)
     spec = ACTIONS.get(action)
     if spec is None: return None, 'action'

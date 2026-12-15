@@ -47,7 +47,8 @@ function M.newid()
   local r = 0
   local f = sys.open("/dev/urandom", "rb")
   if f then local b = f:read(3) or ""; f:close(); for i = 1, #b do r = r * 256 + b:byte(i) end end
-  return string.format("%d-%d-%d-%06x", sys.time(), sys.getpid(), seq, r % 0x1000000)
+  -- sys.ls sorts names lexically. Keep 10 after 9 for the same second and writer.
+  return string.format("%d-%d-%010d-%06x", sys.time(), sys.getpid(), seq, r % 0x1000000)
 end
 local function validid(id) return type(id) == "string" and #id <= 64 and id:match("^[%w%-]+$") ~= nil end
 
@@ -60,16 +61,42 @@ function M.submit(run, action, args)
   local id = M.newid()
   local body = sys.json.stringify({ v = 1, id = id, action = action, args = clean, ts = sys.time() })
   -- sys.writef writes <path>.tmp and renames it, so the collector never sees half a request
-  local write = action == "adguard_connection" and sys.writef_private or sys.writef
+  local write = (action == "adguard_connection" or action == "adguard_filter") and sys.writef_private or sys.writef
   if not write(cmd .. "/" .. id .. ".json", body) then return nil, "spool" end
   return id
+end
+
+-- Query windows are short-lived, unlike ordinary job replies. Only the
+-- collector can issue a permit. Replacing it invalidates even a late worker.
+local function permit(run) return run .. "/cmd-done/.query-window" end
+local function clear_window(run)
+  local p = permit(run)
+  local id = sys.readf(p)
+  if sys.lstat(p) and not sys.remove(p) then return false end
+  if validid(id) then
+    -- A delayed poll must stop, not return 202 until the long-job timeout.
+    local path = run .. "/cmd-done/" .. id .. ".json"
+    sys.remove(path)
+    M.record(run, id, { ok = false, error = "adguard_privacy" }, "adguard_filter")
+  end
+  return true
+end
+function M.query_allowed(run, id)
+  local p = permit(run)
+  local st = sys.lstat(p)
+  local age = st and sys.time() - st.mtime
+  return age and age >= 0 and age <= 30 and sys.readf(p) == id
 end
 
 -- The outcome of a request, once the collector has run it; nil while it is pending (or unknown).
 function M.result(run, id)
   if not validid(id) then return nil end
   local _, done = dirs(run)
-  return sys.loadjson(done .. "/" .. id .. ".json", nil)
+  local r = sys.loadjson(done .. "/" .. id .. ".json", nil)
+  if r and r.action == "adguard_filter" and r.result and r.result.queries and not M.query_allowed(run, id) then
+    return { action = r.action, id = id, ok = false, error = "adguard_privacy" }
+  end
+  return r
 end
 
 -- Is the request still waiting for the collector (not yet taken)?
@@ -120,6 +147,9 @@ end
 function M.record(run, id, o, action)
   if not validid(id) then return end
   local _, done = dirs(run)
+  if action == "adguard_filter" and o.result and o.result.queries and not M.query_allowed(run, id) then
+    return record(done, id, false, "adguard_privacy", nil, action)
+  end
   record(done, id, o.ok, o.error, o.result, action)
 end
 
@@ -148,7 +178,17 @@ function M.starter(o)
       M.record(run, r.id, { ok = false, error = why }, r.action)
       return true
     end
-    if lock and locked(run, lock) then return refuse(r.action == "adguard_connection" and "adguard_busy" or "busy") end
+    if lock and locked(run, lock) then return refuse(lock == "adguard" and "adguard_busy" or "busy") end
+    if lock == "adguard" then
+      local op = r.action == "adguard_filter" and r.args.request.action
+      if op == "queries" or op == "permission" or r.action == "adguard_install" or r.action == "adguard_remove"
+          or (r.action == "adguard_connection" and r.args.connection.action ~= "status") then
+        if not clear_window(run) then return refuse("adguard_storage") end
+      end
+      if op == "queries" and (not o.queries_ok or not o.queries_ok() or not sys.writef(permit(run), r.id)) then
+        return refuse("adguard_privacy")
+      end
+    end
     local S = store(run)
     if not S:put_secret(r.id, { action = r.action, args = r.args, lock = lock }) then
       if lock == "adguard" then return refuse("adguard_storage") end
@@ -172,7 +212,7 @@ function M.claim(run, id)
     if owner ~= "start " .. id or not sys.writef(p, "pid " .. sys.getpid()) then
       -- A delayed job can lose its startup reservation after START_S.
       local err = r.lock == "adguard" and "adguard_storage" or "spool"
-      if r.action == "adguard_connection" and owner and owner ~= "start " .. id
+      if r.lock == "adguard" and owner and owner ~= "start " .. id
           and (owner:match("^start [%w%-]+$") or owner:match("^pid %d+$")) then err = "adguard_busy" end
       M.record(run, id, { ok = false, error = err }, r.action)
       return nil
@@ -194,6 +234,8 @@ local lastprune = 0
 function M.process(run, handlers, o)
   local cmd, done = dirs(run)
   if not sys.lstat(cmd) then return 0 end   -- no spool (tarball install as root): nothing to do
+  local window = sys.lstat(permit(run))
+  if window and sys.time() - window.mtime > 30 then clear_window(run) end
   local reqs, bad = M.take(run)
   local now = sys.time()
   if #reqs + #bad == 0 then
@@ -205,7 +247,11 @@ function M.process(run, handlers, o)
   local CMD = require "lookout.commands"
   for _, r in ipairs(reqs) do
     local spec = CMD.spec(r.action)
-    if not (o and o.start and spec and spec.background and o.start(r)) then
+    if spec and spec.excludes and locked(run, spec.excludes) then
+      record(done, r.id, false, "adguard_busy", nil, r.action)
+    elseif r.action == "device_privacy" and r.args.enabled and not clear_window(run) then
+      record(done, r.id, false, "adguard_storage", nil, r.action)
+    elseif not (o and o.start and spec and spec.background and o.start(r)) then
       local out = CMD.run(handlers and handlers[r.action], r.args, r)
       record(done, r.id, out.ok, out.error, out.result, r.action)
     end

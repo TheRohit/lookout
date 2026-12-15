@@ -153,7 +153,7 @@ or a JSON content type. The LuCI hand-off code is
 `dev/check-schema.py` imports this file and validates state() in every switch combination."""
 import json, random, re, time, math, os, sys, hashlib
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
-import mock_setup, mock_sync, mock_remote, mock_spool, mock_channels, mock_update, mock_vpn, mock_perf
+import mock_filtering, mock_setup, mock_sync, mock_remote, mock_spool, mock_channels, mock_update, mock_vpn, mock_perf
 from http.server import ThreadingHTTPServer, SimpleHTTPRequestHandler
 from urllib.parse import urlparse, parse_qs
 HERE = os.path.dirname(os.path.abspath(__file__))
@@ -204,6 +204,7 @@ def configure(argv):
     if OPT['device'] not in ('airtel', 'generic'): raise SystemExit('mock.py: --device is airtel or generic')
     if OPT.get('setup', 'jio') not in mock_setup.SCEN: raise SystemExit('mock.py: --setup is ' + '|'.join(mock_setup.SCEN))
     FEATURES['per_device_domains'] = bool(OPT.get('sites'))
+    mock_filtering.reset()
     mock_sync.reset(OPT['device'], bool(OPT.get('sync')), FX)
     if OPT.get('update') is True: OPT['update'] = 'available'
     mock_update.reset(OPT.get('update') or ('never' if OPT.get('empty') else 'ok'))
@@ -1255,19 +1256,24 @@ def adguard_connection(a):
     if action == 'connect':
         if a['wrong']: return 400, {'error': 'adguard_auth'}
         if urlparse(a['url']).hostname == 'untrusted.lan': return 400, {'error': 'adguard_tls'}
+        mock_filtering.relink()
         OPT['adguard-url'] = a['url']
     elif action == 'disconnect':
+        mock_filtering.relink()
         OPT.pop('adguard-url', None)
     url = OPT.get('adguard-url')
     if url:
         if action == 'status' and urlparse(url).hostname == 'offline.lan':
             return 200, {'ok': True, 'state': 'unavailable', 'url': url, 'reason': 'adguard_unreachable'}
-        return 200, {'ok': True, 'state': 'connected', 'url': url, 'version': 'v0.107.60',
-                     'protection': True, 'filtering': True, 'rules': adstate()['count'] if OPT.get('adguard') else 202849, 'lists': 1}
+        state = mock_filtering.request({'action': 'status'}, False, True)[1]
+        enabled = [l for l in state['lists'] if not l['allow'] and l['enabled']]
+        return 200, {'ok': True, 'state': 'connected', 'editable': state['editable'], 'url': url, 'version': 'v0.107.60',
+                     'protection': state['protection'], 'filtering': state['filtering'],
+                     'rules': sum(l['count'] for l in enabled), 'lists': len(enabled)}
     if OPT.get('adguard'): return 200, {'ok': True, 'state': 'detected', 'url': 'http://127.0.0.1:3000'}
     return 200, {'ok': True, 'state': 'absent'}
 
-WRITES = ('adguard_connection', 'rename', 'block', 'unblock', 'device_privacy', 'erase_history', 'capture', 'adblock', 'adblock_update', 'adblock_allow', 'wifi_save', 'wifi_del',
+WRITES = ('adguard_filter', 'adguard_connection', 'rename', 'block', 'unblock', 'device_privacy', 'erase_history', 'capture', 'adblock', 'adblock_update', 'adblock_allow', 'wifi_save', 'wifi_del',
           'features', 'sync_apply', 'sync_remove', 'sync_test', 'chan_set', 'peer_confirm', 'ap_add', 'ap_rename', 'ap_addr', 'ap_remove',
           'ap_setup', 'ap_check', 'ap_probe', 'ap_unlink', 'ap_pair', 'feed_pair', 'feed_unpair',
           'geo_update', 'adguard_install', 'adguard_remove', 'adguard_login', 'update_check', 'update_install', 'adguard_drop_list', 'dns_provider',
@@ -1290,6 +1296,15 @@ def write(op, a):
     if op == 'geo_update': OPT['no-geo'] = None; return 200, {'ok': True}
     if op == 'update_check': return mock_update.check()   # dev/mock_update.py
     if op == 'update_install': return mock_update.install()
+    if op == 'adguard_filter':
+        if OPT.get('ap'): return 400, {'error': 'adguard_unsupported'}
+        if OPT.get('adguard-url') and adguard_connection({'action': 'status'})[1]['state'] == 'unavailable':
+            return 400, {'error': 'adguard_unreachable'}
+        if a.get('action') == 'queries' and private_devices: return 400, {'error': 'adguard_privacy'}
+        status, reply = mock_filtering.request(a, bool(OPT.get('adguard-mine')), bool(OPT.get('adguard-url')))
+        if not FEATURES.get('per_device_domains'):
+            for row in reply.get('queries', []): row.pop('client', None)
+        return status, reply
     if op == 'adguard_connection': return adguard_connection(a)
     if op == 'adguard_install':
         if OPT.get('adguard-url') or OPT.get('adguard'): return 400, {'error': 'adguard_configured'}

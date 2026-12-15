@@ -1,0 +1,125 @@
+-- Filtering jobs use a saved target, a fresh revision and one verified POST.
+local T = ...
+local sys = require "lookout.sys"
+local api = require "lookout.adguard_http"
+local links = require "lookout.adguard_connection"
+local jobs = require "lookout.adguard_filter_job"
+local store = require "lookout.store"
+local CMD = require "lookout.commands"
+local function rig(fn)
+  local ctx = { cfg={data_dir="/data"}, run="/run" }
+  local x = { c={url="http://127.0.0.1:8081", user="demo", password="secret", editable=false},
+    f={enabled=true,filters={},user_rules={"! retained", "||other.org^"}}, n=0, privacy={}, on=true }
+  local old = {}
+  local function stub(t,k,v) old[#old+1]={t,k,t[k]}; t[k]=v end
+  stub(links,"saved",function() return x.c end)
+  stub(links,"permission",function(c,on) T.eq(c,x.c); c.editable=on; return true end)
+  stub(store,"attach",function() return {mode=x.storage or "flash",path="/data",fallback=x.missing==true} end)
+  stub(sys,"stat",function(p) if not x.lost and p=="/data" then return {type="dir"} end end)
+  stub(sys,"readf",function() return x.marker end)
+  stub(sys,"lstat",function() if x.link then return {type="lnk"} end end)
+  stub(require("lookout.spool"),"query_allowed",function(_,id) return id=="test" end)
+  stub(sys,"read_checked",function(path)
+    T.eq(path,"/data/privacy.json")
+    if x.file_error then return nil,x.file_error end
+    return x.raw or sys.json.stringify(x.privacy)
+  end)
+  stub(api,"get",function(_,c,path)
+    T.eq(c,x.c)
+    if path=="/control/status" then return {protection_enabled=x.on, running=true} end
+    if path=="/control/filtering/status" then return x.f end
+    T.eq(path,"/control/querylog?limit=50")
+    x.queries=true
+    return {data={{question={name="Ads.Example.com."},time="2026-12-14T12:01:00Z",client="192.168.1.8",reason="FilteredBlackList",upstream="secret"},
+                  {question={name="https://secret/"},time="2026-12-14T12:00:00Z"}}}
+  end)
+  stub(api,"post",function(_,c,path,body)
+    T.eq(c,x.c); x.n=x.n+1; x.last=path
+    if x.timeout then error("secret") end
+    if not x.ignore then
+      if path=="/control/protection" then x.on=body.enabled end
+      if path=="/control/filtering/set_rules" then x.f.user_rules=body.rules end
+    end
+    return {updated=0}
+  end)
+  local function run(a)
+    local clean = assert(CMD.validate("adguard_filter", {request=a or {action="status"}}))
+    local out = CMD.run(jobs.handlers(ctx).adguard_filter,clean,{id="test"})
+    T.ok(not sys.json.stringify(out):find("secret"))
+    return out.result,out.error
+  end
+  local ok,err=pcall(fn,x,run,ctx.cfg)
+  for _,s in ipairs(old) do s[1][s[2]]=s[3] end
+  if not ok then error(err,0) end
+end
+T.test("adguard_filter: private queries expire and the old rules editor respects the lock",function()
+  local sp=require "lookout.spool"
+  local run=T.tmpdir(); sys.mkdir(run.."/cmd",run.."/cmd-done/private")
+  local old=sys.exec; sys.exec=function() end
+  local ok,err=pcall(function()
+    local start=sp.starter({run=run,base=".",queries_ok=function() return true end})
+    local id=assert(sp.submit(run,"adguard_filter",{request={action="queries"}}))
+    T.eq(sys.lstat(run.."/cmd/"..id..".json").modestr,"rw-------")
+    sp.process(run,{},{start=start}); T.ok(sp.query_allowed(run,id))
+    local req=assert(sp.claim(run,id))
+    local legacy=assert(sp.submit(run,"adblock_allow",{domain="example.org"}))
+    sp.process(run,{},{start=start}); T.eq(sp.result(run,legacy).error,"adguard_busy")
+    local o={ok=true,result={ok=true,queries={{domain="example.org"}}}}
+    sp.record(run,id,o,"adguard_filter"); T.ok(sp.result(run,id).result.queries)
+    local time=sys.time; sys.time=function() return time()+31 end
+    local expired=sp.result(run,id); sys.time=time; T.eq(expired.error,"adguard_privacy")
+    assert(sp.submit(run,"device_privacy",{enabled=true,mac="02:00:5e:00:00:02"}))
+    sp.process(run,{device_privacy=function() return true end},{start=start})
+    T.ok(not sp.query_allowed(run,id)); T.eq(sp.result(run,id).error,"adguard_privacy")
+    sp.record(run,id,o,"adguard_filter"); T.eq(sp.result(run,id).error,"adguard_privacy")
+    sp.release(run,req)
+  end)
+  sys.exec=old; assert(ok,err)
+end)
+T.test("adguard_filter: access is explicit, revision bound, and not ownership",function()
+  rig(function(x,run,cfg)
+    local d=assert(run()); T.eq(d.editable,false); T.eq(#d.rules,0)
+    T.eq(select(2,run({action="protection",enabled=false,rev=d.rev})),"adguard_readonly")
+    local granted=assert(run({action="permission",enabled=true,rev=d.rev}))
+    T.eq(granted.editable,true); T.eq(granted.managed,false); T.eq(x.n,0)
+    T.eq(select(2,run({action="protection",enabled=false,rev=d.rev})),"adguard_stale")
+    local off=assert(run({action="protection",enabled=false,rev=granted.rev})); T.eq(off.protection,false)
+    local revoked=assert(run({action="permission",enabled=false,rev=off.rev})); T.eq(revoked.editable,false); T.eq(x.n,1)
+    cfg.topology="ap"; T.eq(select(2,run()),"adguard_unsupported")
+  end)
+end)
+T.test("adguard_filter: refuse external edits and verify writes without replay",function()
+  rig(function(x,run)
+    x.c.editable=true
+    local a={action="domain",domain="news.example.org",mode="allow",rev=run().rev}
+    x.f.user_rules[3]="! external change"
+    T.eq(select(2,run(a)),"adguard_stale"); T.eq(x.n,0)
+    a.rev=run().rev; x.ignore=true
+    T.eq(select(2,run(a)),"adguard_unverified"); T.eq(x.n,1)
+    x.ignore=false; x.timeout=true
+    T.eq(select(2,run(a)),"adguard_unverified"); T.eq(x.n,2)
+    x.timeout=false; local d=assert(run(a)); T.eq(x.n,3)
+    T.same(d.rules,{"! retained","||other.org^","! external change","@@||news.example.org^"})
+    T.eq(run({action="refresh",allow=false,rev=d.rev}).updated,0)
+  end)
+end)
+T.test("adguard_filter: query window is explicit, sanitized, and honors privacy settings",function()
+  rig(function(x,run,cfg)
+    local a={action="queries",search="ads."}
+    T.eq(select(2,run(a)),"adguard_readonly")
+    x.c.editable=true; x.raw="  "; T.eq(select(2,run(a)),"adguard_privacy"); x.raw=nil; x.privacy.hidden=true
+    T.eq(select(2,run(a)),"adguard_privacy"); x.privacy.hidden=nil; x.missing=true
+    T.eq(select(2,run(a)),"adguard_privacy"); T.eq(x.queries,nil); x.missing=false
+    x.file_error="unreadable"; T.eq(select(2,run(a)),"adguard_privacy")
+    x.file_error="missing"; x.lost=true; T.eq(select(2,run(a)),"adguard_privacy")
+    x.lost=false; x.storage="usb"; T.eq(select(2,run(a)),"adguard_privacy")
+    x.marker="wrong"; T.eq(select(2,run(a)),"adguard_privacy")
+    x.marker="lookout\n"; T.ok(run(a).queries)
+    x.storage="flash"; x.link=true; T.eq(select(2,run(a)),"adguard_privacy")
+    x.link=false; T.ok(run(a).queries) -- fresh install, no privacy file yet
+    x.file_error=nil
+    local d=assert(run(a)); T.eq(#d.queries,1); T.eq(d.queries[1].blocked,true); T.eq(d.queries[1].client,nil)
+    cfg.per_device_domains=true; T.eq(run(a).queries[1].client,"192.168.1.8")
+    T.eq(#run({action="queries",search="nomatch"}).queries,0); T.eq(x.n,0)
+  end)
+end)

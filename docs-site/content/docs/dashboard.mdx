@@ -103,7 +103,23 @@ Choose **Verify and connect** to see the version, protection and filtering statu
 
 [Connection form on a phone](/screens/adguard-connect.png) · [Connected status](/screens/adguard-status.png)
 
-This connection is read-only. It doesn't change which DNS server devices use, enable query logging or replace the built-in blocker. If Lookout installed AdGuard Home for you, use the existing controls instead. See [how the sign-in is stored](/docs/privacy-and-security#security-model).
+Connecting starts read-only. It doesn't change which DNS server devices use, enable query logging or replace the built-in blocker. See [how the sign-in is stored](/docs/privacy-and-security#security-model).
+
+#### Manage filtering
+
+Open **Settings → Ad blocker → Ad blocking**. For a server you connected, choose **Allow changes** and confirm. Anyone with the dashboard key can grant or revoke access. This lets them edit filtering and read recent queries, not change DNS routing or uninstall the server. If Lookout installed the server, these controls are already available.
+
+- **Protection** applies to all devices using this server. Pause for 5, 30 or 60 minutes, resume early, or turn it off until you turn it back on.
+- **Domain rules** block or allow a domain and its subdomains. **Clear** removes only the simple block and allow rules for that domain. More specific rules can still apply.
+- **Blocklists and allowlists** can be updated, disabled or removed. To add one, use a trusted public HTTPS address without credentials, query parameters or fragments. The DNS server downloads the list and handles redirects. Manage private subscriptions on that server.
+- **Custom rules** replaces the entire set, including domain rules. Edit up to 256 lines and 8 KiB. Larger lists or rules that may contain secrets stay on the server.
+- **Recent DNS queries** searches up to the last 50 entries by domain, only when you ask. Results clear after 30 seconds. Privacy mode on any device disables this view. Device addresses appear only with per-device site lists enabled.
+
+[Read-only connection](/screens/adguard-readonly.png) · [Filtering controls on a phone](/screens/adguard-filtering.png)
+
+If settings change elsewhere, copy any drafts and **Reload** before editing. Avoid editing from two places at once. If a change can't be verified, reload to see what took effect before trying again.
+
+**Revoke access** makes the connection read-only without undoing past changes. Reconnecting resets permission. If the server is offline, **Disconnect** in Settings removes the saved sign-in and permission locally.
 
 ## What depends on your router
 

@@ -20,6 +20,29 @@ class Connection(unittest.TestCase):
         self.assertNotIn('adguard', mock.adstate())
         self.assertEqual(mock.write('adguard_install', {})[0], 400)
 
+    def test_filter_permission_and_privacy(self):
+        mock.configure(['--feeder'])  # main router with reporting APs
+        self.connect()
+        def api(action, **kw):
+            return mock.write('adguard_filter', dict(action=action, **kw))[1]
+        rev = api('status')['rev']
+        granted = api('permission', enabled=True, rev=rev)
+        self.assertTrue(self.request()['editable'])
+        self.assertTrue(api('protection', enabled=False, rev=granted['rev'])['ok'])
+        self.assertFalse(self.request()['protection'])
+        self.assertNotIn('client', api('queries')['queries'][0])
+        self.assertEqual(api('queries', search='192.168.1.21')['queries'], [])
+        mock.private_devices.add('02:00:5e:00:00:02')
+        try:
+            self.assertEqual(api('queries')['error'], 'adguard_privacy')
+        finally:
+            mock.private_devices.discard('02:00:5e:00:00:02')
+        self.connect()
+        self.assertFalse(self.request()['editable'])
+        self.assertFalse(self.request()['protection'])
+        self.assertEqual(api('queries')['error'], 'adguard_readonly')
+        self.assertEqual(api('permission', enabled=True, rev=rev)['error'], 'adguard_stale')
+
     def test_link(self):
         self.assertEqual(self.request()['state'], 'absent')
         before = mock.adstate()

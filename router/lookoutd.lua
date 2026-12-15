@@ -993,7 +993,8 @@ local SPATHS, HANDLERS, START
 if not sys.replay then
   SPATHS = SETUPD.paths(cfg)
   -- the slow ones (spec.background: cloud sync's network calls, setup's steps) run in command-job.lua
-  START = SPOOL.starter({ run = RUN, base = BASE, scriptenv = SCRIPTENV })
+  START = SPOOL.starter({ run = RUN, base = BASE, scriptenv = SCRIPTENV,
+    queries_ok = function() return L.loaded.privacy and not next(L.privacy) and not ST.state.fallback end })
   -- remote access: long work starts as remote-job.lua in the background; its tick needs the same object
   local okR, r = pcall(function() return require("lookout.remote.handlers").new({ cfg = cfg, base = BASE, data = DATA, run = RUN, scriptenv = SCRIPTENV }) end)
   if okR then REMOTE = r else warn("remote: ", r) end

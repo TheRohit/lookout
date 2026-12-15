@@ -1,0 +1,34 @@
+#agFilters { min-width:0; width:100%; max-width:920px; margin-inline:auto; gap:12px }
+#agBody { display:grid; grid-template-columns:minmax(0,1fr); gap:12px; min-width:0; margin:0; padding:0; border:0 }
+#agFilters .card { display:block; min-width:0; padding:16px; overflow-wrap:anywhere }
+#agFilters .agRow { display:flex; flex-wrap:wrap; align-items:center; gap:8px }
+#agFilters .agText { flex:1 1 240px; min-width:0 }
+#agFilters .agButtons { display:flex; flex-wrap:wrap; gap:8px; align-items:center }
+#agFilters .agRow:has(> .agButtons) { justify-content:space-between }
+#agFilters [data-action="domain"] .agRow { display:grid; grid-template-columns:minmax(0,1fr) auto auto }
+#agFilters h2,#agFilters h3 { flex:1 1 auto; margin:0; line-height:1.35; font-weight:600 }
+#agFilters h2 { font-size:18px }
+#agFilters h3,#agFilters summary { font-size:15px; font-weight:600; line-height:1.4 }
+#agFilters summary { cursor:pointer }
+#agFilters p,#agNotice,#agResults { font-size:13px; line-height:1.5; color:var(--t2); margin:0 }
+#agFilters strong { font-size:14px; line-height:1.4; font-weight:600; color:var(--t1) }
+#agFilters p { margin-top:4px }
+#agFilters .agRow + .agRow { border-top:1px solid var(--line); margin-top:12px; padding-top:12px }
+#agFilters form .agRow,#agFilters summary + *,#agFilters textarea,#agResults:not(:empty) { margin-top:12px; border:0; padding-top:0 }
+#agFilters :is(input,select,textarea) { min-width:0; max-width:100%; box-sizing:border-box; border:1px solid var(--line-2); border-radius:8px; background:var(--card); color:var(--t1); padding:5px 9px; font:inherit; font-size:14px; line-height:1.4 }
+#agFilters input { flex:1 1 200px }
+#agFilters textarea { display:block; width:100%; resize:vertical; margin-bottom:10px; padding:9px }
+#agFilters :is(input,select,.btn2) { min-height:32px }
+#agFilters :disabled:not(fieldset) { opacity:.6; cursor:wait }
+#agNotice:empty { display:none }
+#agNotice.agError { color:var(--red-t); scroll-margin-block:90px }
+@media(max-width:600px) {
+  #agFilters .card { padding:12px }
+  #agFilters :is(input,select,.btn2) { min-height:36px }
+  #agFilters :is(input,select,textarea) { font-size:16px }
+  #agFilters h2 { order:-1; flex-basis:100% }
+  #agReload { margin-left:auto }
+  #agFilters .agText { flex-basis:100% }
+  #agFilters [data-action="domain"] .agRow { grid-template-columns:1fr 1fr }
+  #agFilters #agDomain { grid-column:1 / -1 }
+}

@@ -188,7 +188,7 @@ function classify(d) {
 const devIcon = (d, s = 20) => d._c.brand && BRAND[d._c.brand] ? brandSvg(d._c.brand, s) : svgI(d._c.ic, s);
 
 /* ---------- state ---------- */
-const VIEWS = ['dash', 'ins', 'map', 'wifi', 'channels', 'topo', 'radios', 'aps', 'clients', 'vpn', 'flows', 'perf', 'logs', 'settings', 'sync', 'remote'];
+const VIEWS = ['dash', 'ins', 'map', 'wifi', 'channels', 'filtering', 'topo', 'radios', 'aps', 'clients', 'vpn', 'flows', 'perf', 'logs', 'settings', 'sync', 'remote'];
 const S = { view: 'dash', ap: null, range: 'd1', series: 'wan', hi: null, show: { d: true, u: true, c: true }, sel: null, md: false, fopen: false, tab: 'logs', q: '', deviceSort: 'traffic', bands: {}, rband: 'all', types: {}, status: { on: true, off: false }, caps: {}, nets: {}, aps: {} };   // bands, nets, aps: connection, network and access point filters, key -> false when hidden
 const root = document.documentElement;
 let D = null, failCount = 0, busy = false;
@@ -239,7 +239,7 @@ dlg.addEventListener('mousedown', e => { if (e.target === dlg) fin(null); });
 // POST op=login sets an HttpOnly cookie, so page scripts never hold the key. Any request answered
 // 401 brings this box up (call.js onAuth); requests and their failures are call.js's.
 function showKey(err) {
-  resetAgLink();
+  resetAgLink(); window.LK_FILTERING?.leave();
   fin(null);
   const was = $('keybox').hidden; $('keybox').hidden = false; $('app').inert = true; $('keyerr').textContent = err || '';
   if (was || err) setTimeout(() => { $('keyin').focus(); $('keyin').select(); }, 50);
@@ -259,7 +259,7 @@ function keyWho() {
 window.LOOKOUT_CALL.onAuth(() => { lastStateRev = null; lastEvRev = null; lastRawEvents = null; clearTimeout(pollTimer); showKey(''); });
 let sessionExpired = false, feederStopped = false;
 window.LOOKOUT_CALL.onSession(() => {
-  sessionExpired = true; resetAgLink(); clearTimeout(pollTimer);
+  sessionExpired = true; resetAgLink(); window.LK_FILTERING?.leave(); clearTimeout(pollTimer);
   const l = $('live');
   l.dataset.s = 'session'; l.className = 'pill bad'; l.style.cursor = 'pointer';
   l.innerHTML = '<span class="d"></span>Session expired · Reload';
@@ -409,7 +409,7 @@ const AD_RO = 'Managed by AdGuard Home. Change it there; lookout only shows it.'
 /* AdGuard Home in place of the built-in list: installed from the firmware's package feed by the router
    (adguard_install), taken back out (adguard_remove). AG.busy: which of the two is running */
 const AG = { busy: null, until: null };
-/* Read-only link, independent of the block list and DNS source. Only check on entry
+/* Initially read-only link, independent of the block list and DNS source. Only check on entry
    to Settings (including after a failed check), never on the dashboard refresh tick. */
 const linkAG = { data: null, busy: '', error: '', visited: false, at: 0, epoch: 0 };
 function agReason(code) {
@@ -447,7 +447,7 @@ function agCredentials(user, password, url = '') {
   return '';
 }
 function agSummary(r) {
-  if (r.state === 'absent') return 'Connect to view status only. DNS and blocking settings stay the same.';
+  if (r.state === 'absent') return 'Connect to check status. Filtering changes need separate permission.';
   const address = r.url ? ' · <span class="sen">' + esc(r.url) + '</span>' : '';
   if (r.state === 'detected' && !r.url) return 'Detected, but the web address is unknown. Choose Connect to enter it manually.';
   if (r.state === 'detected') return 'Detected' + address + '<br>Connect to check protection and blocklists without changing DNS.';
@@ -456,7 +456,7 @@ function agSummary(r) {
   if (typeof r.protection === 'boolean') details.push('Protection ' + (r.protection ? 'on' : 'off'));
   if (typeof r.filtering === 'boolean') details.push('Filtering ' + (r.filtering ? 'on' : 'off'));
   for (const [k, label] of [['rules', 'rule'], ['lists', 'list']]) if (Number.isSafeInteger(r[k])) details.push(r[k].toLocaleString() + ' ' + label + (r[k] === 1 ? '' : 's'));
-  return 'Connected (read-only)' + address + (r.version ? ' · ' + esc(r.version) : '') + (details.length ? '<br>' + details.join(' · ') : '');
+  return (r.editable ? 'Connected · Filtering changes allowed' : 'Connected (read-only)') + address + (r.version ? ' · ' + esc(r.version) : '') + (details.length ? '<br>' + details.join(' · ') : '');
 }
 function closeAgForm() {
   $('agPassword').value = ''; $('agForm').reset(); $('agForm').hidden = true; $('agEdit').setAttribute('aria-expanded', 'false');
@@ -491,6 +491,7 @@ function drawAgLink(a) {
     : 'Status unknown. A verified connection will replace any saved connection.');
   $('agError').textContent = error;
   $('agEdit').hidden = !data && busy === 'status'; $('agEdit').textContent = saved ? 'Reconnect' : 'Connect';
+  $('agFiltersGo').hidden = state !== 'connected';
   $('agForget').hidden = !saved;
   $('agForget').textContent = busy === 'disconnect' ? 'Disconnecting…' : 'Disconnect';
   $('agSave').textContent = busy === 'connect' ? 'Verifying…' : 'Verify and connect';
@@ -562,7 +563,7 @@ function agRows(a) {   // the Settings rows about AdGuard Home ('' when there is
     if (AG.busy === 'drop' && AG.until && (!a.extra_list || Date.now() > AG.until)) AG.busy = AG.until = null;
     const drop = AG.busy === 'drop';
     return (a.extra_list ? sRow('Extra list', `<button class="btn2 ghost" id="agDrop"${drop ? ' disabled' : ''}>${drop ? 'Removing' : 'Remove it'}</button>`, 'StevenBlack Unified, which earlier versions of lookout added. It repeats most of AdGuard Home\'s own list and uses about 50 MB of memory.', 'agextra') : '')
-      + sRow('AdGuard Home', `<a href="${esc(a.link || '#')}" target="_blank" rel="noopener">Open ↗</a><button class="btn2 ghost" id="agPass">Copy password</button>`, 'Sign in to its page as lookout. Rules per device, its query log and more lists are set there.', 'agui')
+      + sRow('AdGuard Home', `<button class="btn2 ghost" data-go="filtering">Ad blocking</button><a href="${esc(a.link || '#')}" target="_blank" rel="noopener">Open ↗</a><button class="btn2 ghost" id="agPass">Copy password</button>`, 'Sign in to its page as lookout. Rules per device, its query log and more lists are set there.', 'agui')
       + `<div tabindex="0" data-k="agback" data-tip="Removes AdGuard Home and frees its storage. The built-in list and your allowed domains come back."><span class="k">Built-in list instead</span><span class="v"><button class="btn2 ghost" id="agRemove"${busy ? ' disabled' : ''}>${busy ? 'Switching back' : 'Switch back'}</button></span></div>`;
   }
   if (a.engine === 'adguard' || !g || (!agCanInstall() && AG.busy !== 'install')) return '';
@@ -2091,8 +2092,8 @@ function needScripts(view) {
   return tasks.length ? Promise.all(tasks) : null;
 }
 function render() {
-  setOn('.rail button[data-view]', b => b.dataset.view === ({ wifi: 'radios', channels: 'radios', sync: 'settings', remote: 'settings' }[S.view] || S.view));
-  { const inMore = ['map', 'topo', 'aps', 'vpn', 'flows', 'perf', 'logs', 'settings', 'sync', 'remote'].includes(S.view), on = inMore && document.querySelector('.rail button.on[data-view] span');
+  setOn('.rail button[data-view]', b => b.dataset.view === ({ wifi: 'radios', channels: 'radios', filtering: 'settings', sync: 'settings', remote: 'settings' }[S.view] || S.view));
+  { const inMore = ['map', 'topo', 'aps', 'vpn', 'flows', 'perf', 'logs', 'settings', 'filtering', 'sync', 'remote'].includes(S.view), on = inMore && document.querySelector('.rail button.on[data-view] span');
     $('navMore').classList.toggle('on', inMore); $('navMore').querySelector('span').textContent = on ? on.textContent : 'More'; }   // New design, phone: More names the page you're on
   document.querySelectorAll('.rail button[data-view]').forEach(b => { b.removeAttribute('aria-pressed'); if (b.classList.contains('on')) b.setAttribute('aria-current', 'page'); else b.removeAttribute('aria-current'); });
   document.querySelectorAll('.view').forEach(v => v.classList.toggle('on', v.id === 'v-' + S.view));
@@ -2103,7 +2104,7 @@ function render() {
   // (a router with no Wi-Fi of its own whose access points share theirs keeps its Wi-Fi pages: they say so)
   const can = f => f === 'wifi' ? wifiAny() : D.has(f);
   // …except on an access point: the pages only the main router can fill are not in its menu at all
-  if ((NEED[S.view] && apOff(NEED[S.view])) || (['aps', 'vpn'].includes(S.view) && D.ap)) { S.view = 'dash'; S.ap = null; return render(); }
+  if ((NEED[S.view] && apOff(NEED[S.view])) || (['aps', 'vpn', 'filtering'].includes(S.view) && D.ap)) { S.view = 'dash'; S.ap = null; return render(); }
   document.querySelectorAll('.rail button[data-view]').forEach(b => { const f = NEED[b.dataset.view], off = !!f && !can(f); b.classList.toggle('off', off); b.hidden = (!!f && apOff(f)) || (['aps', 'vpn'].includes(b.dataset.view) && D.ap);
     b.dataset.tip = b.getAttribute('aria-label') + (off ? ' (not available here)' : ''); });
   drawBanner();
@@ -2112,11 +2113,13 @@ function render() {
     if (linkAG.busy) resetAgLink();
     else if (linkAG.visited) { closeAgForm(); linkAG.visited = false; }
   }
+  if (S.view !== 'filtering') window.LK_FILTERING?.leave();
+  else linkAG.at = 0; // on return, show any new permission or protection state
   const viewAt = S.view, wait = needScripts(viewAt);
   if (wait) wait.then(() => { lazyErr.delete(viewAt); if (D) render(); }).catch(() => {
     if (!lazyErr.has(viewAt)) { lazyErr.add(viewAt); toast('Could not load this page. Trying again.', 'bad'); }
   });
-  keep({ dash: drawDash, clients: () => { drawFilters(); drawList(); drawDetail(); }, topo: drawTopo, radios: drawRadios, flows: drawFlows, logs: () => { drawEvents(); drawDays(); }, settings: drawSettings, aps: () => window.LK_APS && window.LK_APS.draw(), vpn: () => window.LK_VPN && window.LK_VPN.draw(), ins: () => window.LK_INS && window.LK_INS.draw(), map: () => window.LK_MAP && window.LK_MAP.draw(), wifi: () => window.LK_WIFI && window.LK_WIFI.draw(), channels: () => window.LK_CHAN && window.LK_CHAN.draw(), perf: () => window.LK_PERF && window.LK_PERF.draw(), sync: () => window.LK_SYNC && window.LK_SYNC.draw(), remote: () => window.LK_REMOTE && window.LK_REMOTE.draw() }[S.view]);
+  keep({ dash: drawDash, clients: () => { drawFilters(); drawList(); drawDetail(); }, topo: drawTopo, radios: drawRadios, flows: drawFlows, logs: () => { drawEvents(); drawDays(); }, settings: drawSettings, filtering: () => window.LK_FILTERING?.draw(), aps: () => window.LK_APS && window.LK_APS.draw(), vpn: () => window.LK_VPN && window.LK_VPN.draw(), ins: () => window.LK_INS && window.LK_INS.draw(), map: () => window.LK_MAP && window.LK_MAP.draw(), wifi: () => window.LK_WIFI && window.LK_WIFI.draw(), channels: () => window.LK_CHAN && window.LK_CHAN.draw(), perf: () => window.LK_PERF && window.LK_PERF.draw(), sync: () => window.LK_SYNC && window.LK_SYNC.draw(), remote: () => window.LK_REMOTE && window.LK_REMOTE.draw() }[S.view]);
 }
 /* ---------- health banner: state.health[] (regressions since setup, plan 16.8). Dismissed items stay hidden until they clear and come back. ---------- */
 const HB = (() => { try { return JSON.parse(localStorage.getItem('lookout_health') || '{}'); } catch (e) { return {}; } })();
@@ -2158,7 +2161,7 @@ function drawBanner() {
    '+' when a device was open), so the in-page back buttons step back through history instead of piling
    up new entries. The web server answers a page address with index.html (uhttpd -E, packaging/values.conf;
    router/httpd.lua; dev/mock.py), and index.html sends /devices/ and deeper addresses back to /devices. ---------- */
-const SLUG = { dash: '', ins: 'insights', map: 'map', wifi: 'wifi', channels: 'channels', topo: 'topology', radios: 'radios', aps: 'access-points', clients: 'devices', vpn: 'vpn', flows: 'live', perf: 'performance', logs: 'logs', settings: 'settings', sync: 'sync', remote: 'remote' };
+const SLUG = { dash: '', ins: 'insights', map: 'map', wifi: 'wifi', channels: 'channels', topo: 'topology', radios: 'radios', aps: 'access-points', clients: 'devices', vpn: 'vpn', flows: 'live', perf: 'performance', logs: 'logs', settings: 'settings', filtering: 'filtering', sync: 'sync', remote: 'remote' };
 const BYSLUG = { ...Object.fromEntries(Object.entries(SLUG).map(([v, s]) => [s, v])), home: 'dash', 'index.html': 'dash' };   // /home and /index.html are Home too
 // the page is the address's last part; what comes before it is where the dashboard lives (/ on a router)
 const BASE = location.pathname.replace(/[^/]*$/, '');
