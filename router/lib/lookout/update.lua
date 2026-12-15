@@ -28,10 +28,10 @@
 --   failed(o, why) -> doc            a check that could not start (no download program)
 local M = {}
 
-M.SITE = "https://lookout.rohitm.dev"
-M.RAW = "https://raw.githubusercontent.com/TheRohit/lookout/dist"
-M.LINK = "https://github.com/TheRohit/lookout/releases"
-M.COMMAND = "wget -qO- https://lookout.rohitm.dev/install.sh | sh"
+M.SITE = "https://raw.githubusercontent.com/rvcool5/Lookout-Mxv/dist"
+M.RAW = "https://raw.githubusercontent.com/rvcool5/Lookout-Mxv/dist"
+M.LINK = "https://github.com/rvcool5/Lookout-Mxv/releases"
+M.COMMAND = "wget -qO- https://raw.githubusercontent.com/rvcool5/Lookout-Mxv/dist/install.sh | sh"
 M.MAX_NOTES = 262144
 M.RELEASES, M.ITEMS, M.CHARS = 6, 12, 400
 M.FIRST_MIN, M.FIRST_MAX = 600, 1200   -- 10 to 20 minutes after the collector starts

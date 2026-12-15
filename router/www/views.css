@@ -563,7 +563,8 @@
 }
 @media (max-width:900px){
   .nv .hv2 .plot{flex:none; height:320px}
-  #cardR{order:1} #cardT{order:2} #cardRd{order:3} #cardTop{order:4} #cardW{order:5} #cardH{order:6} #cardAp{order:6} #cardA{order:7}
+  .dash-diag-row{display:contents !important}
+  #cardR{order:1} #cardT{order:2} #cardDiag{order:3} #cardRd{order:4} #cardTop{order:5} #cardW{order:6} #cardH{order:7} #cardAp{order:7} #cardA{order:8}
 }
 @media (max-width:760px){
   .nv .th .chips{margin:0; order:3; flex:1 1 100%; flex-wrap:wrap; overflow:visible; -webkit-mask-image:none; mask-image:none; padding:0}

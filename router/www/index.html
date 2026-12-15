@@ -591,7 +591,8 @@ dialog::backdrop{background:var(--shade)}
         </div>
 
         <div class="mainc">
-          <div class="card2" id="cardT">
+          <div class="dash-diag-row" style="display:grid;grid-template-columns:repeat(auto-fit,minmax(340px,1fr));gap:14px;align-items:stretch;">
+          <div class="card2" id="cardT" style="margin:0;">
             <div class="th">
               <h2 id="cH2">Traffic</h2>
               <div class="chips" id="cTab" role="group" aria-label="What to chart">
@@ -604,6 +605,11 @@ dialog::backdrop{background:var(--shade)}
               <div class="lgs" id="cLeg" role="group" aria-label="Series shown"></div>
             </div>
             <div class="plot" id="cPlot"><canvas id="cCv" tabindex="0" role="img"></canvas></div>
+          </div>
+          <div class="card2" id="cardDiag" style="margin:0;display:flex;flex-direction:column;">
+            <div class="th"><h2>Link &amp; Latency Health</h2><span class="note" id="dgNote"></span><div class="r" style="display:flex;align-items:center;gap:8px;"><span id="dgBadge"></span><button class="btn2 ghost" data-go="perf">Details</button></div></div>
+            <div id="dgBody" style="flex:1;display:flex;flex-direction:column;justify-content:space-between;gap:10px;min-height:0;"></div>
+          </div>
           </div>
 
           <div class="card2" id="cardTop"><div class="tops">

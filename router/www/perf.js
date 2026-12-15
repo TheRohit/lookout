@@ -91,7 +91,7 @@ function paint() {
   const h = hist();
   P.shown = new Set(h.t.length >= 2 ? shown(h) : ORDER);
   const was = $('pfBody').__h;
-  put('pfBody', '<h1 class="sr">Performance</h1>' + notice(d) + top(d, h) + `<div class="pfrow">${services(d, h)}<div class="pfside">${memory(d)}${peaks(h)}</div></div>`);
+  put('pfBody', '<h1 class="sr">Performance</h1>' + notice(d) + top(d, h) + `<div class="pfrow">${services(d, h)}<div class="pfside">${memory(d)}${peaks(h)}</div></div>` + diagPanel());
   // the charts only when something they show changed (app.js calls draw() every few seconds)
   const key = `${P.at}|${P.range}|${innerWidth}`;
   if ($('pfBody').__h !== was || key !== P.drawn) { P.drawn = key; charts(h); }
@@ -344,3 +344,68 @@ document.addEventListener('click', e => {
 addEventListener('resize', () => { if (P.data && document.querySelector('#v-perf.on')) { $('pfBody').__h = null; paint(); } });
 window.LK_PERF = { draw, data: () => P.data };
 })();
+
+function diagPanel() {
+  const st = (L.D && L.D()) || {};
+  const dg = obj(st.diagnostics);
+  const devs = arr(st.devices);
+  const active = arr(dg.active);
+  const evs = arr(dg.events);
+  const warnDevs = devs.filter(d => d && d.diag && d.diag.status === 'warn');
+
+  const isLatCode = c => c === 'bufferbloat' || c === 'isp_jitter' || c === 'dev_latency' || c === 'cpu_sat';
+  const allActive = [
+    ...active.map(a => ({ code: a.code, title: `Router: ${a.title}`, detail: a.detail })),
+    ...warnDevs.flatMap(d => arr(d.diag && d.diag.issues).map(iss => ({
+      code: iss.code,
+      title: `${d._c ? d._c.label : (d.name || d.host || d.ip || d.mac)}: ${iss.title}`,
+      detail: iss.detail
+    })))
+  ];
+  const latAlerts = allActive.filter(x => isLatCode(x.code));
+  const linkAlerts = allActive.filter(x => !isLatCode(x.code));
+  const latEvs = evs.filter(e => isLatCode(e.code));
+  const linkEvs = evs.filter(e => !isLatCode(e.code));
+
+  const issueCnt = Math.max(allActive.length, Number(dg.affected_devices) || 0);
+  const isWarn = dg.status === 'warn' || issueCnt > 0;
+  const badgeCol = isWarn ? '#d97706' : '#16a34a';
+  const badgeBg = isWarn ? 'rgba(245,158,11,.14)' : 'rgba(34,197,94,.14)';
+  const badgeTxt = isWarn ? `${issueCnt} Issue${issueCnt === 1 ? '' : 's'} Detected` : 'Healthy — No Spikes';
+  const pingInfo = dg.isp_ping_ms != null ? `WAN Ping: <b>${dg.isp_ping_ms} ms</b>${dg.baseline_ping_ms ? ` (baseline ~${dg.baseline_ping_ms} ms)` : ''}` : 'WAN Ping: monitoring';
+  const staInfo = dg.wan_sta && dg.wan_sta.connected ? ` · Uplink <code>${esc(dg.wan_sta.ifname)}</code>: <b>${dg.wan_sta.tx_mbps || '?'} Mbps</b> (${dg.wan_sta.signal_dbm ?? '?'} dBm)` : '';
+
+  const renderAlertList = (items, okMsg) => items.length
+    ? items.map(a => `<div style="padding:8px 10px;border-radius:9px;background:rgba(245,158,11,.10);border:1px solid rgba(245,158,11,.26);">` +
+        `<div style="font-weight:600;font-size:12px;color:#b45309;">${esc(a.title)}</div>` +
+        `<div class="dim small" style="margin-top:2px;">${esc(a.detail)}</div></div>`).join('')
+    : `<div style="padding:9px 11px;border-radius:9px;background:rgba(34,197,94,.08);border:1px solid rgba(34,197,94,.22);font-size:12px;color:#15803d;">${okMsg}</div>`;
+
+  const renderIncList = (items, emptyMsg) => items.length
+    ? items.slice(0, 12).map(e => {
+        const dt = e.ts ? new Date(e.ts * 1000).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit', second: '2-digit' }) : '';
+        return `<div style="display:flex;justify-content:space-between;gap:8px;padding:6px 0;border-top:1px solid rgba(128,128,128,.14);font-size:11.5px;">` +
+          `<div style="min-width:0;"><b>${esc(e.title)}</b><div class="dim small">${esc(e.detail)}</div></div>` +
+          `<span class="dim small nowrap">${esc(dt)}</span></div>`;
+      }).join('')
+    : `<p class="dim small" style="margin:6px 0 0;">${emptyMsg}</p>`;
+
+  const subCard = (title, countTxt, bodyHtml) =>
+    `<div class="card2" style="margin:0;padding:12px 14px;min-width:0;display:flex;flex-direction:column;">` +
+    `<div style="display:flex;align-items:center;justify-content:space-between;gap:8px;margin-bottom:8px;">` +
+    `<b style="font-size:12.5px;">${title}</b><span class="dim small">${countTxt}</span></div>` +
+    `<div style="max-height:205px;overflow-y:auto;padding-right:4px;display:flex;flex-direction:column;gap:6px;">${bodyHtml}</div></div>`;
+
+  return `<div class="card2" style="margin-top:14px;padding:14px 16px;">` +
+    `<div style="display:flex;align-items:center;justify-content:space-between;gap:10px;flex-wrap:wrap;margin-bottom:12px;">` +
+    `<div><b style="font-size:14px;">Network Health &amp; Latency Diagnostics</b>` +
+    `<div class="dim small" style="margin-top:2px;">${pingInfo}${staInfo}</div></div>` +
+    `<span style="padding:4px 10px;border-radius:999px;font-size:12px;font-weight:600;background:${badgeBg};color:${badgeCol};">${badgeTxt}</span>` +
+    `</div>` +
+    `<div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(300px,1fr));gap:12px;align-items:stretch;">` +
+    subCard('Active Latency &amp; Bufferbloat Alerts', `${latAlerts.length} active`, renderAlertList(latAlerts, 'No active WAN bufferbloat or hop-latency spikes.')) +
+    subCard('Active Wi-Fi Link &amp; Retry Alerts', `${linkAlerts.length} active`, renderAlertList(linkAlerts, 'All Wi-Fi PHY link rates and retry ratios are normal.')) +
+    subCard('Recent Latency Incidents', `${latEvs.length} logged`, renderIncList(latEvs, 'No recent ping or device latency spikes logged.')) +
+    subCard('Recent Link &amp; Retry Incidents', `${linkEvs.length} logged`, renderIncList(linkEvs, 'No recent Wi-Fi rate drops or retry bursts logged.')) +
+    `</div></div>`;
+}

@@ -3,6 +3,15 @@
 All notable changes to lookout. Versions follow `packaging/VERSION`; the packages are
 `<version>-r<release>`.
 
+## 1.0.7
+
+### Diagnostics & UI Enhancements
+- Added live router and per-device Link & Latency Diagnostics (`diagnostics.lua`) with anti-flap hysteresis
+- Added 2x2 Latency vs. Wi-Fi Link alert and incident grids on Performance
+- Added side-by-side non-overlapping Link & Latency Health summary card on Dashboard with mobile reading order
+- Added Device Link & Latency Diagnostics card above device controls on single-device pages
+- Updated Insights daily chart heading to Daily ISP Uptime & Evening Ping and enlarged floating dock targets
+
 ## 1.0.6
 
 ### Changed
