@@ -1694,7 +1694,7 @@ function lanShortcutRow(st, ready) {
     esc(lanReason(sc.why || 'lanshort_unsupported')), 'shortcut');
   const busy = lanName.want !== null, on = lanName.want?.shortcut ?? sc.on;
   const usable = ready && sc.supported && !sc.stale && st.port !== 80;
-  const update = ready && sc.supported && sc.stale && sc.on;
+  const update = ready && sc.supported && sc.stale && sc.on && st.port !== 80;
   const tip = update ? 'Update the shortcut to the current dashboard port. The admin page may pause briefly.'
     : !usable ? (sc.why ? lanReason(sc.why) + ' ' : '') + 'Turn off the shortcut and use the direct dashboard address.'
     : 'Redirect http://lookout.lan/ to the dashboard port. The admin page may pause briefly. Its IP address still opens it.';
@@ -1702,6 +1702,13 @@ function lanShortcutRow(st, ready) {
     : !usable ? 'Needs attention' : !on ? 'Off' : '<a href="http://lookout.lan/">lookout.lan</a>';
   return `<div><span class="k" tabindex="0" data-k="shortcut" data-tip="${esc(tip)}">Short address</span><span class="v">${value}`
     + `<label class="sw"><input type="checkbox" id="lanShortcut" role="switch" aria-label="Short address http://lookout.lan/"${on ? ' checked' : ''}${busy ? ' disabled' : ''}><i aria-hidden="true"></i></label></span></div>`;
+}
+const lanControl = () => document.activeElement?.closest?.('#lanOn,#lanUpd,#lanShortcut,#shortcutUpd');
+function drawLanResult(restore) {
+  if (S.view !== 'settings') return;
+  const id = lanControl()?.id || (document.activeElement === document.body && restore);
+  drawSettings();
+  if (id && document.activeElement === document.body) $(id)?.focus({ preventScroll: true });
 }
 async function loadLanName(force) {
   if (lanName.want !== null || (!force && (lanName.reading || Date.now() - lanName.at < 10000))) return;
@@ -1714,11 +1721,11 @@ async function loadLanName(force) {
   }
   if (lanName.reading !== read) return;
   lanName.reading = false; lanName.at = Date.now();
-  if (S.view === 'settings') drawSettings();
+  drawLanResult();
 }
 async function setLanName(on, shortcut = false) {
   if (lanName.want !== null) return;
-  const restore = document.activeElement?.closest('#lanOn,#lanUpd,#lanShortcut,#shortcutUpd');
+  const restore = lanControl() && (shortcut ? 'lanShortcut' : 'lanOn');
   lanName.reading = false; lanName.want = shortcut ? { shortcut: on } : { name: on };
   drawSettings(true);
   try {
@@ -1727,11 +1734,9 @@ async function setLanName(on, shortcut = false) {
     if (shortcut) toast(on ? 'Short address enabled: http://lookout.lan/' : 'Short address turned off');
     else toast(on ? 'Local name saved: lookout.lan' : 'lookout.lan is off');
   } catch (f) { failed(f, shortcut ? "Couldn't change the short address." : "Couldn't change the local name."); }
-  lanName.want = null; lanName.at = 0;
+  lanName.want = null; lanName.at = Date.now();
+  drawLanResult(restore);
   await loadLanName(true);
-  drawSettings();
-  if (restore && S.view === 'settings' && document.activeElement === document.body)
-    $(shortcut ? 'lanShortcut' : 'lanOn')?.focus({ preventScroll: true });
 }
 /* The other lookouts on this network (D.lookouts; model.js checked every field, and lists the
    main router first and the ones not answering last). Each links to its own dashboard, which

@@ -237,13 +237,16 @@ function M.set(sys, cfg, on)
   local own = M.port_of(text)                    -- the port our file holds, nil when not ours
   local listed = M.listed(sec)
   if text and not own and (on or not listed) then return nil, "lanshort_taken" end
-  if on and own == port and listed then return true end
   if not on and not own and not listed then return true end
   if type(sec.o and sec.o.json_script) == "string" then return nil, "lanshort_config" end
   if not clean(sys) then return nil, "lanshort_pending" end
   local admin, location
   if ip then admin, location = probe(sys, ip, 80, ip) end
   if on and (not admin or admin >= 400 or location == M.target(port)) then return nil, "lanshort_stopped" end
+  if on and own == port and listed then
+    if not verify(sys, ip, port, true, admin, location) then return nil, "lanshort_verify" end
+    return true
+  end
   -- Removal must work after a LAN address change and must not start a stopped service.
   local reload = admin ~= nil or (not on and ok(sys.exec("/etc/init.d/uhttpd running >/dev/null 2>&1")))
   local function file(value)

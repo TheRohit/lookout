@@ -362,6 +362,8 @@ function callPage(routes) {
     const short = { ...on, shortcut: { supported: true, on: true } };
     ok("local name: both addresses available after opt-in", row(short).includes('href="http://lookout.lan/"') && row(short).includes('href="http://lookout.lan:9090/"'));
     ok("local name: stale shortcut can be repaired in one step", row({ ...short, shortcut: { ...short.shortcut, stale: true } }).includes('id="shortcutUpd"'));
+    ok("local name: a cached stale shortcut cannot offer Update on port 80",
+      !row({ ...short, port: 80, shortcut: { ...short.shortcut, stale: true } }).includes('id="shortcutUpd"'));
     ok("local name: no portless link when disabled, stale or conflicting", [
       { shortcut: { supported: true, on: false } }, { shortcut: { supported: true, on: true, stale: true } }, { conflict: {} }
     ].every(patch => !row({ ...short, ...patch }).includes('href="http://lookout.lan/"')));
@@ -376,6 +378,32 @@ function callPage(routes) {
       [{ conflict: {} }, { stale: true }, { running: false }].every(patch => !row({ ...on, ...patch }).includes("href=")));
     ok("local name: unavailable on an access point", row({ supported: false, why: "dnslan_ap" }).includes("main router"));
   }
+}
+{ // Resolve the write before the refresh; re-render the rows like a replaced innerHTML.
+  const app = read("router/www/app.js");
+  let resolveRead, html = "";
+  const document = { body: {} };
+  const control = { id: "lanOn", closest: () => control, focus() { document.activeElement = control; } };
+  const ctx = { document, S: { view: "settings" }, esc: String, toast() {}, $: () => control,
+    call: async (_, op) => op === "lan_name_set"
+      ? { lan_name: { supported: true, running: true, on: true, port: 8080, url: "http://lookout.lan:8080/" } }
+      : new Promise(resolve => { resolveRead = resolve; }),
+    drawSettings() { html = ctx.lanNameRow(); document.activeElement = document.body; }
+  };
+  vm.runInNewContext(app.slice(app.indexOf("const lanName ="), app.indexOf("/* The other lookouts")), ctx);
+  control.focus();
+  const initial = ctx.loadLanName(true);
+  resolveRead({ supported: true, running: true, on: false });
+  await initial;
+  ok("local name: background refresh preserves focus", document.activeElement === control);
+  control.focus();
+  const pending = ctx.setLanName(true);
+  await new Promise(resolve => setImmediate(resolve));
+  ok("local name: command result replaces Saving before the read returns", html.includes("lookout.lan:8080") && !html.includes("Saving"));
+  control.focus();
+  resolveRead({ supported: true, running: true, on: false });
+  await pending;
+  ok("local name: refresh preserves focus on the switch", document.activeElement === control);
 }
 { // retry limit: the collector never gets to it
   const { C, log } = callPage([["api/x?op=block", { status: 202, body: { queued: "q-4" } }], ["api/x?op=result&id=q-4", { status: 202, body: { queued: "q-4" } }]]);

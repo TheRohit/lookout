@@ -457,13 +457,15 @@ function M.new(ctx)
   -- web user is not given /etc/config/dhcp on a package install).
   local function lan_change(change, on)
     local view, why = change(sys, cfg, on)
-    if not view then
-      -- A failed DNS change can still have removed a shortcut. Refresh both controls.
-      local current = require("lookout.landns").status(sys, cfg)
-      sys.writef(RUN .. "/lan_name.json", json.stringify(current))
-      return nil, why
+    -- A refused change or incomplete recovery can also change either control.
+    local current = view or require("lookout.landns").status(sys, cfg)
+    local path = RUN .. "/lan_name.json"
+    if not sys.writef(path, json.stringify(current)) then
+      local st = sys.lstat(path)
+      if st and st.type == "reg" then sys.remove(path) end -- serve pending, not a stale answer
+      io.stderr:write("lookout: could not publish local name status\n")
     end
-    sys.writef(RUN .. "/lan_name.json", json.stringify(view))
+    if not view then return nil, why end
     touch()
     return { ok = true, lan_name = view }
   end

@@ -474,20 +474,22 @@ local function nlbw_rates(t)
 end
 
 -- Settings › Router's local DNS name (landns.lua): the live state as
--- <run>/lan_name.json, where the unprivileged web server can read it (op=lan_name). At most once a
+-- <run>/lan_name.json, where the unprivileged web server can read it (op=lan_name). Normally once a
 -- minute, plus at once after the command that changes it (actions.lua H.lan_name_set).
 local LANDNS = require "lookout.landns"
-local landns_last = -1e9
+local landns_next = -1e9
 function L.landns_step(t)
-  if sys.replay or ONESHOT or t - landns_last < 60 then return end
+  if sys.replay or ONESHOT or t < landns_next then return end
   -- Only this loop can launch a writer, and the job holds the lock through publication.
   if require("lookout.spool").locked(RUN, "lan_name") then return end
   local f = sys.stat(RUN .. "/lan_name.json")
   if f and t - f.mtime < 5 then return end   -- the command just answered it: do not write a stale copy back
-  landns_last = t
+  landns_next = t + 10  -- bound retries on a persistent read or write failure
   local ok, view = pcall(LANDNS.status, sys, cfg)
   if not ok then io.stderr:write("lookout: local name: " .. tostring(view) .. "\n"); return end
-  if type(view) == "table" then writef(RUN .. "/lan_name.json", json.stringify(view)) end
+  if type(view) == "table" and writef(RUN .. "/lan_name.json", json.stringify(view)) then
+    landns_next = t + 60
+  end
 end
 
 -- the Channels page (wifienv.lua): radar heard is logged about once a minute (every 5 minutes when

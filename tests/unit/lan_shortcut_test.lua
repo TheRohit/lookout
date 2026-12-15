@@ -220,6 +220,16 @@ T.test("lan_shortcut: turning it on writes one file and one list value, then che
   T.eq(#s.cmds, n, "already on: no command")
 end)
 
+T.test("lan_shortcut: already configured must still work before reporting success", function()
+  for _, o in ipairs({ { stopped = true }, { shadowed = true }, { dash = 9090 } }) do
+    o.uci, o.file = with_list(BASE), LS.json(8080)
+    local sys, st = fake(o)
+    local ok, why = LS.set(sys, CFG, true)
+    T.eq(ok, nil); T.eq(why, o.stopped and "lanshort_stopped" or "lanshort_verify")
+    T.same(st.cmds, {})
+  end
+end)
+
 T.test("lan_shortcut: a delayed reload, failed commit and stopped admin service", function()
   local sys, st = fake({ wait = 2 })
   T.ok(LS.set(sys, CFG, true))

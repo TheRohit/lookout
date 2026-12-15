@@ -364,6 +364,17 @@ T.test("landns: the short address is a separate opt-in and is removed before DNS
     T.ok(not failed and reason == "busy" and enabled)
     T.eq(sys.readf("/etc/config/dhcp"), record)
     refuse = false
+    for _, o in ipairs({ { fail_commit = true }, { restart_ok = false }, { fail_readback = true } }) do
+      o.dhcp = record
+      local bad = fake(o)
+      local result, code = LN.set(bad, CFG, false)
+      T.eq(result, nil); T.eq(code, o.restart_ok == false and "dnslan_restart" or "dnslan_write")
+      T.ok(enabled and LN.status(bad, CFG).on, "a clean DNS rollback restores the working shortcut")
+    end
+    stale = true
+    LN.set(fake({ dhcp = record, fail_commit = true }), CFG, false)
+    T.ok(not enabled, "a stale redirect is never recreated during recovery")
+    enabled = true
     T.ok(not LN.set(sys, CFG, false).on and not enabled)
     stale = true
     T.ok(LN.set_shortcut(sys, CFG, false) and not stale, "remove a leftover list item")
@@ -378,6 +389,20 @@ T.test("landns: the short address is a separate opt-in and is removed before DNS
   end)
   package.loaded["lookout.lan_shortcut"] = old
   if not ok then error(err) end
+end)
+
+T.test("landns: a failed status write drops stale data without masking a refusal", function()
+  local sys = require "lookout.sys"
+  local run = T.tmpdir()
+  local path = run .. "/lan_name.json"
+  T.writef(path, '{"on":true}')
+  local h = require("lookout.actions").new({ cfg = { vendor = { "vendor_hook" } }, run = run })
+  local write = sys.writef
+  sys.writef = function(p, data) if p == path then return false end; return write(p, data) end
+  local ok, result, why = pcall(h.lan_name_set, { on = true })
+  sys.writef = write
+  T.ok(ok); T.eq(result, nil); T.eq(why, "dnslan_unsupported")
+  T.eq(LN.view(sys, CFG, run).pending, true)
 end)
 
 T.test("landns: the published view and the read-only op", function()

@@ -2607,7 +2607,7 @@ restarts again. It checks for a new, stable daemon PID and reports `dnslan_recov
 not `system.hostname`, not the firewall, not TLS, and not the DNS source (with AdGuard Home in
 front, `.lan` must be forwarded to dnsmasq; a different configured local domain with the managed resolver returns `dnslan_domain`).
 
-Reads go through `<run>/lan_name.json`: `lookoutd` refreshes it at most once a minute (and the
+Reads go through `<run>/lan_name.json`: `lookoutd` refreshes it once a minute, retrying failed reads or writes after ten seconds (and the
 `op=lan_name_set` command writes it at once), because on a package install the unprivileged web
 server (`api.lua`, `op=lan_name`) is not given `/etc/config/dhcp`. A missing file answers
 `{ pending = true }`; the row shows "Checking…" and asks again. The action is
@@ -2623,7 +2623,9 @@ on, so it stays right behind a tunnel or reverse proxy. Tests: `tests/unit/landn
 conflict rules, the plan, the fake-uci write path and rollback, the published view) and the contract
 examples for `op=lan_name` (read) and `op=lan_name_set`.
 
-**Short address** is a separate opt-in. `op=lan_shortcut_set {on}` shares the `lan_name` spool lock with DNS changes. It never accepts a hostname, URL, or port from the browser. `lan_shortcut.lua` handles the admin server’s UCI `json_script` rule; only a GET of `/` on port 80 with Host `lookout.lan` or `lookout.lan:80` redirects to the configured dashboard port. This is a temporary redirect, not a proxy. `lan_name.url` stays the direct address; `lan_name.shortcut` tells the UI whether to offer the shorter link. The DNS removal path and `_uninstall` also remove the shortcut. HTTPS redirects and unrelated admin settings are not changed.
+**Short address** is a separate opt-in. `op=lan_shortcut_set {on}` shares the `lan_name` spool lock with DNS changes. It never accepts a hostname, URL, or port from the browser. `lan_shortcut.lua` handles the admin server’s UCI `json_script` rule; only a GET of `/` on port 80 with Host `lookout.lan` or `lookout.lan:80` redirects to the configured dashboard port. This is a temporary redirect, not a proxy. `lan_name.url` stays the direct address; `lan_name.shortcut` tells the UI whether to offer the shorter link. The DNS removal path and `_uninstall` also remove the shortcut. After a clean
+DNS rollback, restore a previously current, owned shortcut only if the name still
+points here and the normal enable checks pass. Never reattach edited or stale rules. HTTPS redirects and unrelated admin settings are not changed.
 
 The reserved path is `/etc/lookout-lan-redirect.v1.json`. The init script skips missing files, but a malformed listed file can prevent startup. Removal detaches the exact list entry without deleting edited contents. A target-only update restarts the admin service because the command line is unchanged and a reload would keep the old rule in memory.
 

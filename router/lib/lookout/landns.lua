@@ -330,15 +330,27 @@ function M.set(sys, cfg, on)
   end
   -- A package-wide commit would otherwise also commit someone else's pending edits.
   if sys.sh("uci -q changes dhcp && echo clean") ~= "clean\n" then return nil, "dnslan_pending" end
-  -- Don't leave an active redirect behind if the name is removed. On a later DNS
-  -- failure the direct address still works and the shortcut can be re-enabled.
+  -- Detach first so a successful DNS removal never leaves a live redirect.
+  -- On rollback restore only a current, owned rule, never stale or edited content.
+  local restore = not on and st.on and st.supported and st.running and not st.stale and not st.conflict
+                  and st.shortcut and st.shortcut.on and st.shortcut.supported and not st.shortcut.stale
   if not on and st.shortcut and (st.shortcut.on or st.shortcut.stale) then
     local removed, err = require("lookout.lan_shortcut").set(sys, cfg, false)
     if not removed then return nil, err end
   end
+  local function failed(reason)
+    if restore then
+      if sys.sh("uci -q changes dhcp && echo clean") ~= "clean\n" then return nil, "dnslan_recovery" end
+      local now = M.status(sys, cfg)
+      if not now.on or now.ip ~= st.ip then return nil, "dnslan_recovery" end
+      local sc = now.shortcut
+      if not sc or sc.on or sc.stale or not M.set_shortcut(sys, cfg, true) then return nil, "lanshort_recovery" end
+    end
+    return nil, reason
+  end
   if not run_all(sys, p.changes) then
     sys.exec("uci -q revert dhcp.lookout_lan")
-    return nil, "dnslan_write"
+    return failed("dnslan_write")
   end
   local after = read_secs(sys)
   local entry = M.own(after)
@@ -352,7 +364,7 @@ function M.set(sys, cfg, on)
     local restored = run_all(sys, p.revert)
     if not restored then sys.exec("uci -q revert dhcp.lookout_lan") end
     if (running and not restart(sys, current)) or not restored then return nil, "dnslan_recovery" end
-    return nil, after and "dnslan_restart" or "dnslan_write"
+    return failed(after and "dnslan_restart" or "dnslan_write")
   end
   return M.status(sys, cfg)
 end
