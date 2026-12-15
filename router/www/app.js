@@ -824,7 +824,8 @@ function drawHero() {
     ap ? ['isp', 'Main router', esc(u.gateway_ip4 || 'the router that connects to the internet'), L.isp, svgI('gw', 15)]
        : ['isp', esc(ispShort()), `the first hop in ${D.isp ? esc(D.isp) + "'s" : 'your provider’s'} network`, L.isp, ispTile(11)]
   ];
-  const actDns = !ap && !D.bridge ? dnsProvider() : null;
+  const active = !ap && !D.bridge ? (dnsPend.busy ? D.dns.upstream?.provider : dnsProvider()) : null;
+  const actDns = active === 'google_doh' ? 'google' : active === 'cloudflare_doh' ? 'cloudflare' : active;
   const actIdx = actDns ? pings.findIndex(p => p[0] === actDns) : -1;
   if (actIdx > 0) pings.unshift(pings.splice(actIdx, 1)[0]);
   put('hPings', D.bridge ? '' : pings.map(([id, n, to, v, tile]) =>
@@ -1895,17 +1896,25 @@ const sitesPend = { on: null, at: 0 };   // the switch shows the new state until
 const sitesOn = () => { if (sitesPend.on != null && (D.sites === sitesPend.on || Date.now() - sitesPend.at > 20000)) sitesPend.on = null; return sitesPend.on ?? D.sites; };
 const dnsPend = { val: null, at: 0, busy: false };
 const dnsProvider = () => { const cur = D && D.dns && D.dns.upstream && D.dns.upstream.provider; if (dnsPend.val && !dnsPend.busy && (cur === dnsPend.val || Date.now() - dnsPend.at > 20000)) dnsPend.val = null; return dnsPend.val || cur || null; };
-const dnsName = p => p === 'google' ? 'Google' : p === 'cloudflare' ? 'Cloudflare' : p === 'isp' ? `${ispShort()} (automatic)` : 'Custom';
+const encryptedDns = { cloudflare_doh: 'Cloudflare (DoH)', google_doh: 'Google (DoH)', adguard_doq: 'AdGuard (DoQ)' };
+const managedDns = () => D.adblock?.managed && D.adblock.engine === 'adguard' && D.dns.upstream?.editable;
+const dnsName = p => encryptedDns[p] || (p === 'google' ? 'Google' : p === 'cloudflare' ? 'Cloudflare' : p === 'isp' ? `${ispShort()} (automatic)` : 'Custom');
 async function setDnsProvider(provider) {
-  if (!['google', 'cloudflare', 'isp'].includes(provider)) return;
+  if (!['google', 'cloudflare', 'isp'].includes(provider) && !(managedDns() && Object.keys(encryptedDns).includes(provider))) return;
   const focused = document.activeElement && document.activeElement.id === 'dnsProv';
   dnsPend.val = provider; dnsPend.at = Date.now(); dnsPend.busy = true;
   if ($('sKv')) $('sKv').__h = '';
   drawSettings(true); drawHero();
   try {
-    await call('x', 'dns_provider', { provider });
+    await call('x', 'dns_provider', { provider }, undefined, { long: true });
+    dnsPend.at = Date.now();
     toast(`DNS provider set to ${dnsName(provider)}`);
-  } catch (f) { dnsPend.val = null; failed(f, "Couldn't change the DNS provider."); }
+  } catch (f) { dnsPend.val = null; failed(f, "Couldn't change the DNS provider.", {
+    adguard_busy: 'Another DNS change is in progress. Try again shortly.',
+    dns_clock: 'Check the router’s date and time first.',
+    dns_test: 'The encrypted DNS test failed. Your previous provider is still in use.',
+    dns_unverified: 'Check the current provider in AdGuard Home before trying again.',
+  }); }
   dnsPend.busy = false;
   if ($('sKv')) $('sKv').__h = '';
   drawSettings(true); drawHero();
@@ -2098,10 +2107,11 @@ function drawSettings(force) {
   const dnsRow = !up ? '' : up.editable
     ? sRow('DNS provider', `<select class="ssel" id="dnsProv" aria-label="DNS provider"${dnsPend.busy ? ' disabled' : ''}>`
       + (dp === 'custom' ? '<option value="custom" selected disabled>Custom</option>' : '')
+      + (managedDns() ? Object.entries(encryptedDns).map(([id, label]) => `<option value="${id}"${dp === id ? ' selected' : ''}>${label}</option>`).join('') : '')
       + `<option value="google"${dp === 'google' ? ' selected' : ''}>Google (8.8.8.8)</option>`
       + `<option value="cloudflare"${dp === 'cloudflare' ? ' selected' : ''}>Cloudflare (1.1.1.1)</option>`
       + `<option value="isp"${dp === 'isp' ? ' selected' : ''}>${esc(ispShort())} (automatic)</option></select>`,
-      'Server that looks up site names for your network.', 'dnsprov')
+      managedDns() ? 'DoH (HTTPS) and DoQ (QUIC) encrypt lookups from the router to the provider, without a plain DNS fallback.' : 'Server that looks up site names for your network.', 'dnsprov')
     : sRow('DNS provider', `<span>${esc(dnsName(dp))}</span>`, 'Set outside lookout. Change it in AdGuard Home or on the router.', 'dnsprov');
   const skv = $('sKv');
   if (force || !(skv.contains(document.activeElement) && document.activeElement.tagName === 'SELECT')) put(skv, (r.hostname ? sRow('Name', `<span>${esc(r.hostname)}</span>`) : '') + sRow('Model', `<span>${esc(r.model || '—')}</span>`) + sRow('Chip', `<span>${esc(r.soc || '—')}</span>`) + sRow('Firmware', `<span>${esc(r.firmware || '—')}</span>`)

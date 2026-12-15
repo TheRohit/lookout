@@ -6,13 +6,14 @@ import vm from 'node:vm';
 const nodes = {}, calls = [], replies = [];
 let confirmed = false;
 function node(id) {
-  return nodes[id] = { value: '', classList: { toggle() {} }, scrollIntoView() {},
+  return nodes[id] = { value: '', checked:false, focus() {}, classList: { toggle() {} }, scrollIntoView() {},
     set innerHTML(html) {
       this.html = html;
-      for (const [, key] of html.matchAll(/ id="(ag\w+)"/g)) node(key);
+      for (const [, key, attrs] of html.matchAll(/ id="(ag\w+)"([^>]*)/g)) node(key).checked = attrs.includes('checked');
     },
     replaceChildren() {
       this.html = '';
+      if (id !== 'agFilters') return;
       for (const key of Object.keys(nodes)) if (key !== id) delete nodes[key];
     }
   };
@@ -25,7 +26,9 @@ const window = {
     calls.push(JSON.parse(JSON.stringify(args)));
     assert.equal(endpoint, 'x'); assert.equal(op, 'adguard_filter');
     assert.equal(query, undefined); assert.equal(options.long, true);
-    return replies.shift();
+    const r = replies.shift();
+    if (r?.failure) throw {code:r.failure};
+    return r;
   } },
   LK: {ask: async () => confirmed}
 };
@@ -94,4 +97,74 @@ await pending;
 assert.equal(nodes.agResults, undefined);
 assert.equal(calls.length, 9);
 leave();
+// Policy revisions and drafts are independent of the filtering snapshot.
+const device = { key:'c'.repeat(64), kind:'mac', name:'<phone>', identifier:'<mac>', configured:false,
+  inherit:true, inherit_services:true, filtering:true, safe_search:false, safe_browsing:false, parental:false,
+  blocked:['chat'], dns:'custom' };
+const policies = { ok:true, managed:false, rev, skipped:2, devices:[device], services:[{id:'chat',name:'<chat>'}] };
+replies.push(state);
+await draw();
+await click('policies');
+assert.equal(calls.at(-1).action, 'status');
+assert.doesNotMatch(nodes.agBody.html, /data-ag="policies"/);
+leave();
+replies.push(editable, policies);
+await draw();
+nodes.agDomain.value = 'keep.example';
+await click('policies');
+assert.deepEqual(calls.at(-1), {action:'policies'});
+assert.match(nodes.agDevices.html, /class="sen">&lt;phone> · &lt;mac>/);
+await click('device:0');
+assert.match(nodes.agDevices.html, /&lt;chat>/);
+assert.match(nodes.agDevices.html, /agUpstream" disabled/);
+nodes.agUpstream.value = 'google_doh';
+nodes.agP_filtering.checked = nodes.agP_service0.checked = false;
+root.oninput({target:{closest:()=>true}});
+confirmed = false;
+const before = calls.length;
+await click('devices');
+await click('policies');
+await click('status');
+await submit('policy');
+assert.equal(calls.length, before);
+confirmed = true;
+replies.push({failure:'adguard_stale'}, {...policies,rev:next});
+await submit('policy');
+assert.deepEqual(calls.at(-2), {action:'policy',rev,key:device.key,inherit:true,inherit_services:true,
+  filtering:true,safe_search:false,safe_browsing:false,parental:false,blocked:['chat'],dns:'custom'});
+assert.deepEqual(calls.at(-1), {action:'policies'});
+assert.match(nodes.agPolicyNotice.textContent,/Not saved/);
+assert.equal(nodes.agDomain.value,'keep.example');
+leave();
+
+replies.push({...editable, managed:true}, {...policies,managed:true});
+await draw();
+await click('policies');
+await click('device:0');
+assert.match(nodes.agDevices.html, /agUpstream" disabled/);
+await click('devices');
+await click('device:new');
+assert.ok(nodes.agFilterOptions.disabled && nodes.agServiceOptions.hidden && nodes.agP_filtering.checked);
+const loaded = calls.length;
+for (const id of ['-bad','1bad','Upper','bad-','x'.repeat(64),'10.0.0.1']) {
+  nodes.agClient.value = id;
+  await submit('policy');
+}
+assert.equal(calls.length,loaded);
+nodes.agClient.value = 'my-phone';
+nodes.agP_inherit.checked = nodes.agP_inherit_services.checked = false;
+root.oninput({target:{closest:()=>true}});
+assert.ok(!nodes.agFilterOptions.disabled && !nodes.agServiceOptions.hidden);
+nodes.agP_parental.checked = nodes.agP_service0.checked = true;
+nodes.agUpstream.value = 'google_doh';
+replies.push({...policies,managed:true,rev:next});
+await submit('policy');
+assert.deepEqual(calls.at(-1), {action:'policy',rev,client_id:'my-phone',inherit:false,inherit_services:false,
+  filtering:true,safe_search:false,safe_browsing:false,parental:true,blocked:['chat'],dns:'google_doh'});
+replies.push(new Promise(resolve => { finish = resolve; }));
+const loading = click('policies');
+leave();
+finish(policies);
+await loading;
+assert.deepEqual(Object.keys(nodes), ['agFilters']);
 console.log('Filtering view checks passed');

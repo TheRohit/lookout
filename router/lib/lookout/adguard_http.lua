@@ -4,7 +4,11 @@ local sys = require "lookout.sys"
 local b64 = require("lookout.probes.adguard").b64
 local M = {}
 local INVALID, DOWN = "adguard_invalid", "adguard_unreachable"
-local LIMIT = 256 * 1024
+-- /blocked_services/all includes base64 icons and rules even when we only
+-- need names. Both supported releases return hundreds of KiB for that path.
+local function limit(path)
+  return path == "/control/blocked_services/all" and 512 * 1024 or 256 * 1024
+end
 
 local function private(ip)
   local a, b, c, d = ip:match("^(%d+)%.(%d+)%.(%d+)%.(%d+)$")
@@ -56,8 +60,9 @@ local function local_request(host, port, path, auth, payload)
       .. (auth and auth .. "\r\n" or "")
       .. (payload and ("Content-Type: application/json\r\nContent-Length: " .. #payload .. "\r\n") or "")
       .. "\r\n" .. (payload or "")
-  local raw = sys.ask(host, port, req, {wait=payload and 20 or 2, max=LIMIT+1})
-  if not raw or #raw > LIMIT then return nil, DOWN end
+  local max = limit(path)
+  local raw = sys.ask(host, port, req, {wait=payload and 20 or 2, max=max+1})
+  if not raw or #raw > max then return nil, DOWN end
   local head, body = raw:match("^(.-)\r\n\r\n(.*)$")
   if not head then return nil, DOWN end
   local length = head:lower():match("\ncontent%-length:%s*(%d+)")
@@ -84,7 +89,7 @@ local function https(ctx, base, host, port, path, auth, payload)
   local ip, why = resolve(host)
   if not ip then return nil, why end
   local data = payload and (ctx.run .. "/.adguard-http-" .. sys.getpid() .. ".data")
-  local wrote, timeout = false, payload and 20 or 4
+  local wrote, timeout, max = false, payload and 20 or 4, limit(path)
   local function request()
     local input = auth and ('header = "' .. auth .. '"\n')
     local config = input and " -K -" or ""
@@ -96,14 +101,14 @@ local function https(ctx, base, host, port, path, auth, payload)
     -- Older curl versions don't enforce --max-filesize on streaming bodies.
     -- Bound the pipe too. Keep both the HTTP status and curl's exit status.
     local cmd = "{ curl -q -s -4 --proto '=https' --proxy '' --noproxy '*' --max-redirs 0"
-      .. " --connect-timeout 2 --max-time " .. timeout .. " --max-filesize " .. LIMIT
+      .. " --connect-timeout 2 --max-time " .. timeout .. " --max-filesize " .. max
       .. " --resolve '" .. host .. ":" .. port .. ":" .. ip .. "' -w '\\n%{http_code}'"
-      .. config .. " '" .. base .. path .. "'; echo :$?; } 2>/dev/null | head -c " .. (LIMIT+16)
+      .. config .. " '" .. base .. path .. "'; echo :$?; } 2>/dev/null | head -c " .. (max+16)
     local out, err = sys.run_for(cmd, timeout + 1, input)
-    if err or #out >= LIMIT+16 then return nil, DOWN end
+    if err or #out >= max+16 then return nil, DOWN end
     local at, _, status, exit = out:find("\n(%d%d%d):(%d+)\n$", math.max(1, #out-15))
     if exit == "35" or exit == "51" or exit == "60" or exit == "77" then return nil, "adguard_tls" end
-    if exit ~= "0" or at-1 > LIMIT then return nil, DOWN end
+    if exit ~= "0" or at-1 > max then return nil, DOWN end
     return tonumber(status), out:sub(1, at-1)
   end
   local ok, code, body = pcall(request)
@@ -140,14 +145,20 @@ local function request(ctx, connection, path, payload)
   -- custom rule. An omitted field must stay locked, not be overwritten.
   if path == "/control/filtering/status" and parsed.user_rules == nil and
       body:match('[,{]%s*"user_rules"%s*:%s*null%s*[,}]') then parsed.user_rules = {} end
+  if path == "/control/clients" and parsed.clients == nil and type(parsed.supported_tags) == "table"
+    and body:match('^%s*{%s*"clients"%s*:%s*null%s*[,}]') then parsed.clients = {} end
   return parsed
 end
+local reads = { ["/control/status"]=true, ["/control/filtering/status"]=true,
+  ["/control/querylog?limit=50"]=true, ["/control/clients"]=true,
+  ["/control/dhcp/status"]=true, ["/control/blocked_services/all"]=true }
 function M.get(ctx, connection, path)
-  if path ~= "/control/status" and path ~= "/control/filtering/status" and path ~= "/control/querylog?limit=50" then return nil, INVALID end
+  if not reads[path] then return nil, INVALID end
   return request(ctx, connection, path)
 end
 
-local writes = { ["/control/protection"]=true, ["/control/filtering/refresh"]=true,
+local writes = { ["/control/clients/add"]=true, ["/control/clients/update"]=true,
+  ["/control/protection"]=true, ["/control/filtering/refresh"]=true,
   ["/control/filtering/add_url"]=true, ["/control/filtering/set_url"]=true,
   ["/control/filtering/remove_url"]=true, ["/control/filtering/set_rules"]=true }
 function M.post(ctx, connection, path, body)

@@ -1327,6 +1327,8 @@ def write(op, a):
     if op == 'dns_provider':
         if OPT.get('ap'): return 400, {'error': 'this is an access point: the main router does that'}
         if OPT.get('adguard'): return 400, {'error': 'dns_adguard_readonly'}
+        if a['provider'] in ('cloudflare_doh', 'google_doh', 'adguard_doq') and not OPT.get('adguard-mine'):
+            return 400, {'error': 'dns_adguard_readonly'}
         DNS_UP['provider'] = a['provider']
         return 200, {'ok': True, 'provider': DNS_UP['provider']}
     if op.startswith('adblock') and OPT.get('adguard'): return 400, {'error': 'the ad blocker is managed by AdGuard Home'}

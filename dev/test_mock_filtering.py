@@ -94,6 +94,66 @@ class Filtering(unittest.TestCase):
         self.assertTrue(self.write('rules', rules=['é' * 4096])['ok'])
         self.assertEqual(self.write('domain', domain='test.org', mode='allow')['error'], 'adguard_invalid')
 
+    def policy(self, **fields):
+        args = dict(inherit=False, filtering=True, parental=True, safe_search=True,
+                    safe_browsing=True, inherit_services=False, blocked=['youtube'], dns='inherit')
+        args.update(fields)
+        return self.call('policy', rev=self.call('policies').get('rev', 'a' * 64), **args)
+
+    def test_policies(self):
+        self.assertNotIn('devices', self.call())
+        doc = self.call('policies')
+        self.assertTrue(doc['managed'] and doc['skipped'])
+        self.assertIn('youtube', [s['id'] for s in doc['services']])
+        mac = next(d for d in doc['devices'] if d['kind'] == 'mac')
+        self.assertFalse(mac['configured'])
+        key = mac['key']
+        self.assertRegex(key, '^[0-9a-f]{64}$')
+        filtering_rev = self.call()['rev']
+        saved = self.policy(key=key, dns='google_doh')
+        self.assertEqual(filtering_rev, self.call()['rev'])
+        self.assertEqual(saved, self.call('policies'))
+        row = next(d for d in saved['devices'] if d['key'] == key)
+        self.assertTrue(row['configured'] and row['parental'])
+        self.assertEqual(row['dns'], 'google_doh')
+        self.assertEqual(self.call('policy', rev=doc['rev'], key=key)['error'], 'adguard_stale')
+        reset = self.policy(key=key, inherit=True, parental=False, inherit_services=True, blocked=[])
+        self.assertIn(dict(row, inherit=True, inherit_services=True, dns='inherit'), reset['devices'])
+
+    def test_client_ids(self):
+        for identifier in ('a', 'a' * 63, 'phone-2'):
+            row = self.policy(client_id=identifier)['devices'][-1]
+            self.assertEqual((row['name'], row['identifier'], row['kind']), (identifier, identifier, 'client_id'))
+            self.assertEqual(self.policy(client_id=identifier)['error'], 'adguard_duplicate')
+        before = self.call('policies')
+        for identifier in ('', 'a' * 64, 'A', '-a', 'a-', '1a', 'a.b', '192.168.1.1',
+                           '02:00:00:00:00:21', 'a\n', None):
+            self.assertEqual(self.policy(client_id=identifier)['error'], 'adguard_invalid')
+        key = before['devices'][0]['key']
+        for args in ({}, dict(key='0' * 64), dict(key=key, client_id='b'), dict(key=key, mac='any')):
+            self.assertEqual(self.policy(**args)['error'], 'adguard_invalid')
+        for args in (dict(inherit=1), dict(filtering=None), dict(blocked={}), dict(blocked=[{}]),
+                     dict(blocked=['unknown']), dict(blocked=['youtube'] * 65), dict(dns='https://example.org')):
+            self.assertEqual(self.policy(key=key, **args)['error'], 'adguard_invalid')
+        custom = next(d for d in before['devices'] if d['dns'] == 'custom')
+        self.assertEqual(self.policy(key=custom['key'])['error'], 'adguard_unsupported')
+        self.assertEqual(before, self.call('policies'))
+        self.assertTrue(self.policy(key=custom['key'], dns='custom')['ok'])
+
+    def test_external_policies(self):
+        self.managed = False
+        self.assertEqual(self.call('policies')['error'], 'adguard_readonly')
+        self.assertEqual(self.policy(client_id='new')['error'], 'adguard_readonly')
+        self.write('permission', enabled=True)
+        doc = self.call('policies')
+        self.assertFalse(doc['managed'])
+        key = doc['devices'][0]['key']
+        self.assertEqual(self.policy(key=key, dns='adguard_doq')['error'], 'adguard_readonly')
+        self.assertEqual(self.policy(client_id='new', dns='cloudflare_doh')['error'], 'adguard_readonly')
+        self.assertTrue(self.policy(key=key)['devices'][0]['parental'])
+        filtering.relink()
+        self.assertEqual(self.call('policies')['error'], 'adguard_readonly')
+
     def test_queries(self):
         self.managed = False
         self.assertEqual(self.call('queries')['error'], 'adguard_readonly')

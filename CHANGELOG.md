@@ -7,6 +7,7 @@ All notable changes to lookout. Versions follow `packaging/VERSION`; the package
 
 - Connect an existing ad blocker in Settings to check protection, filtering and list counts without changing DNS or reinstalling it.
 - Pause protection, manage blocklists, allowlists and custom rules, or search recent DNS queries from Settings. An existing server starts read-only until you allow changes.
+- Set filtering, parental controls, safe search and service blocks for individual DNS clients. Managed installations can also use encrypted DNS for one client or the whole network.
 
 ## 1.0.6
 

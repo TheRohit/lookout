@@ -509,6 +509,9 @@
               "enum": [
                 "google",
                 "cloudflare",
+                "cloudflare_doh",
+                "google_doh",
+                "adguard_doq",
                 "isp",
                 "custom"
               ]

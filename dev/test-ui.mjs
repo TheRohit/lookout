@@ -658,6 +658,25 @@ for (const f of readdirSync(new URL("../router/www/", import.meta.url)).filter(f
      M.load({ schema: 2, dns: { upstream: { provider: "bogus", editable: true } } }).dns.upstream,
      M.load({ schema: 2 }).dns.upstream],
     [{ provider: "google", editable: true }, { provider: "isp", editable: false }, null, null]);
+  for (const provider of ['cloudflare_doh', 'google_doh', 'adguard_doq']) {
+    check("model: encrypted DNS " + provider, M.load({ schema: 2, dns: { upstream: { provider, editable: true } } }).dns.upstream,
+      { provider, editable: true });
+  }
+  {
+    const app = read("router/www/app.js");
+    const D = { dns: { upstream: { editable: true } }, adblock: { managed: true, engine: "adguard" } };
+    const row = vm.runInNewContext(app.slice(app.indexOf("const dnsPend ="), app.indexOf("async function setDnsProvider")) +
+      "() => {" + app.slice(app.indexOf("const up = !D.ap && !D.bridge ? D.dns.upstream"), app.indexOf("const skv =", app.indexOf('id="dnsProv"'))) +
+      "return dnsRow;}", { D, sRow: (_, field) => field, ispShort: () => "ISP", esc: s => s });
+    D.dns.upstream.provider = "adguard_doq";
+    ok("managed DNS picker selects DoQ and offers both DoH presets", row().includes('value="adguard_doq" selected') && row().includes("google_doh") && row().includes("cloudflare_doh"));
+    D.dns.upstream.provider = "google";
+    D.adblock.engine = "hosts";
+    ok("dnsmasq has only plain presets", !/_do[hq]/.test(row()));
+    D.adblock = { engine: "adguard", managed: false };
+    D.dns.upstream.editable = false;
+    ok("external DNS has no picker", !row().includes("<select"));
+  }
   check("ui: DNS provider dropdown in Router card and active-first Home ping order",
     [/id="dnsProv"/.test(read("router/www/app.js")), /pings\.unshift\(pings\.splice\(actIdx, 1\)\[0\]\)/.test(read("router/www/app.js")), /dns_adguard_readonly:/.test(read("router/www/call.js"))],
     [true, true, true]);

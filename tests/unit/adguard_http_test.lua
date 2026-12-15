@@ -48,6 +48,14 @@ T.test("adguard_http: bounded loopback GET, paths, credentials and framing", fun
     assert(sent:find("GET /control/filtering/status HTTP/1.0",1,true) and sent:find("Authorization: Basic dTpw"))
     reply = 'HTTP/1.0 200 OK\r\n\r\n{"enabled":true,"interval":24,"filters":null,"whitelist_filters":null}'
     T.same(http.get(ctx,link,"/control/filtering/status").filters, {})
+    reply = 'HTTP/1.0 200 OK\r\n\r\n{"clients":null,"supported_tags":[]}'
+    T.same(http.get(ctx,link,"/control/clients").clients,{})
+    reply = 'HTTP/1.0 200 OK\r\n\r\n{"supported_tags":[]}'
+    T.eq(http.get(ctx,link,"/control/clients").clients,nil)
+    reply = 'HTTP/1.0 200 OK\r\n\r\n{"blocked_services":[]}' .. string.rep(" ",300000)
+    T.ok(http.get(ctx,link,"/control/blocked_services/all"))
+    T.eq(select(2,http.get(ctx,link,"/control/clients")),"adguard_unreachable")
+    T.eq(select(2,http.post(ctx,link,"/control/clients/delete",{})),"adguard_invalid")
     reply = "HTTP/1.1 403 Forbidden\r\n\r\n"
     assert(select(2,http.get(ctx,link,status)) == "adguard_auth")
     for _, raw in ipairs({'HTTP/1.1 302 Found\r\n\r\n{}','HTTP/1.0 200 OK\r\nContent-Length: 9\r\n\r\n{}',

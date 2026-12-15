@@ -20,6 +20,15 @@
 #agFilters textarea { display:block; width:100%; resize:vertical; margin-bottom:10px; padding:9px }
 #agFilters :is(input,select,.btn2) { min-height:32px }
 #agFilters :disabled:not(fieldset) { opacity:.6; cursor:wait }
+#agDevices,#agPolicyNotice { scroll-margin-block:90px; font-size:14px; line-height:1.4 }
+#agPolicyNotice:not(:empty),#agDevices .agRow { margin-top:12px }
+#agDevices .linkbtn { text-align:left; white-space:normal; overflow-wrap:anywhere; min-height:36px }
+#agDevices label { display:flex; flex-wrap:wrap; align-items:center; gap:8px; min-height:36px; margin-top:8px }
+#agDevices input[type="checkbox"] { flex:none; width:18px; height:18px; min-height:0; padding:0; accent-color:var(--blue) }
+#agDevices select:disabled { cursor:not-allowed }
+#agDevices .agOptions { min-width:0; border:0; padding:0 0 0 26px; margin:0 }
+#agFindService { width:100%; margin-top:8px }
+#agDevices .agServices { display:grid; grid-template-columns:repeat(auto-fit,minmax(min(160px,100%),1fr)); gap:0 8px; max-height:40vh; overflow:auto }
 #agNotice:empty { display:none }
 #agNotice.agError { color:var(--red-t); scroll-margin-block:90px }
 @media(max-width:600px) {

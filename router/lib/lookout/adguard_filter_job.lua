@@ -7,7 +7,12 @@ local http = require "lookout.adguard_http"
 local filters = require "lookout.adguard_filters"
 local api = require "lookout.probes.adguard"
 local M = {}
-M.KINDS = { filter_request = filters.validate }
+M.KINDS = { filter_request = function(a)
+  if type(a) == "table" and (a.action == "policies" or a.action == "policy") then
+    return require("lookout.adguard_policies").validate(a)
+  end
+  return filters.validate(a)
+end }
 M.COMMANDS = { adguard_filter = { args = { request = "filter_request" }, queue = true, background = "adguard" } }
 
 local function connection(cfg)
@@ -83,6 +88,10 @@ local function run(ctx, a, id)
   local c, why = connection(ctx.cfg)
   if not c then return nil, why or "adguard_unsupported" end
   if a.action == "queries" then return queries(ctx, c, a, id) end
+  if a.action == "policies" or a.action == "policy" then
+    if not c.editable then return nil, "adguard_readonly" end
+    return require("lookout.adguard_policies").run(ctx, c, a)
+  end
   local doc, f = read(ctx, c)
   if not doc then return nil, f end
   if a.action == "status" then return doc end

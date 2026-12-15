@@ -8,7 +8,13 @@ from copy import deepcopy
 
 _lock = threading.Lock()
 _state = {}
+_filters = {'filtering', 'parental', 'safe_search', 'safe_browsing'}
+_services = {'youtube': 'YouTube', 'discord': 'Discord', 'tiktok': 'TikTok', 'facebook': 'Facebook',
+             'netflix': 'Netflix', 'instagram': 'Instagram', 'reddit': 'Reddit', 'twitch': 'Twitch',
+             'spotify': 'Spotify', 'snapchat': 'Snapchat', 'whatsapp': 'WhatsApp', 'telegram': 'Telegram',
+             'pinterest': 'Pinterest', 'roblox': 'Roblox'}
 _fields = {
+    'policy': _filters | {'key', 'client_id', 'inherit', 'inherit_services', 'blocked', 'dns'},
     'permission': {'enabled'}, 'protection': {'enabled', 'minutes'},
     'refresh': {'allow'}, 'add': {'name', 'url', 'allow'},
     'toggle': {'id', 'enabled'}, 'remove': {'id'},
@@ -16,11 +22,21 @@ _fields = {
 }
 
 
+def _device(identifier, name, kind='client_id', configured=True):
+    return dict(key=secrets.token_hex(32), identifier=identifier, name=name, kind=kind,
+                configured=configured, inherit=True, filtering=True, parental=False,
+                safe_search=False, safe_browsing=False, inherit_services=True, blocked=[], dns='inherit')
+
+
 def reset():
     with _lock:
         updated = int(time.time()) - 10800
         _state.clear()
-        _state.update(grant=False, rev=secrets.token_hex(32), protection=True, until=0,
+        _state.update(grant=False, rev=secrets.token_hex(32), policy_rev=secrets.token_hex(32), protection=True, until=0,
+                      devices=[dict(_device('tablet', 'Family tablet'), inherit=False, safe_search=True,
+                                    inherit_services=False, blocked=['tiktok']),
+                               _device('02:00:00:00:00:21', 'Laptop', 'mac', False),
+                               dict(_device('office', 'Office'), dns='custom')],
                       rules=['! Local exceptions', '@@||news.example.org^', '||ads.example.org^'],
                       lists=[dict(id='b1', name='AdGuard DNS filter', enabled=True,
                                   allow=False, count=202849, updated=updated),
@@ -36,7 +52,7 @@ reset()
 def relink():
     """Permission belongs to the link, not to the upstream filtering state."""
     with _lock:
-        _state.update(grant=False, rev=secrets.token_hex(32))
+        _state.update(grant=False, rev=secrets.token_hex(32), policy_rev=secrets.token_hex(32))
 
 
 def editable():
@@ -108,6 +124,46 @@ def _queries(search, now):
     return 200, dict(ok=True, queries=rows)
 
 
+def _policies(managed):
+    return 200, dict(ok=True, managed=managed, rev=_state['policy_rev'], skipped=2,
+                     services=[dict(id=k, name=v) for k, v in _services.items()],
+                     devices=deepcopy(_state['devices']))
+
+
+def _policy(a, managed):
+    devices = _state['devices']
+    if ('key' in a) == ('client_id' in a):
+        return _error()
+    if 'key' in a:
+        row = next((d for d in devices if d['key'] == a['key']), None)
+        if not row:
+            return _error()
+    else:
+        identifier = a['client_id']
+        if not isinstance(identifier, str) or not re.fullmatch('[a-z](?:[a-z0-9-]{0,61}[a-z0-9])?', identifier):
+            return _error()
+        if any(identifier in (d['identifier'], d['name'].lower()) for d in devices):
+            return _error('duplicate')
+        row = _device(identifier, identifier)
+
+    blocked, dns = a.get('blocked'), a.get('dns')
+    if (not isinstance(blocked, list) or len(blocked) > 64
+            or not all(isinstance(v, str) and v in _services for v in blocked)
+            or len(set(blocked)) != len(blocked)
+            or dns not in ('inherit', 'cloudflare_doh', 'google_doh', 'adguard_doq', 'custom')):
+        return _error()
+    if dns != row['dns'] and (not managed or 'custom' in (dns, row['dns'])):
+        return _error('unsupported' if managed else 'readonly')
+
+    row.update(configured=True, inherit=a['inherit'], inherit_services=a['inherit_services'], dns=dns)
+    if not row['inherit']:
+        row.update({field: a[field] for field in _filters})
+    if not row['inherit_services']:
+        row['blocked'] = blocked[:]
+    if 'client_id' in a:
+        devices.append(row)
+
+
 def request(args, managed, connected):
     with _lock:
         return _request(args, bool(managed), connected, int(time.time()))
@@ -124,6 +180,8 @@ def _request(a, managed, connected, now):
     action = a['action']
     if action == 'status' and len(a) == 1:
         return _status(managed)
+    if action == 'policies' and len(a) == 1:
+        return _policies(managed) if managed or s['grant'] else _error('readonly')
     if action == 'queries' and not a.keys() - {'action', 'search'}:
         if not (managed or s['grant']): return _error('readonly')
         return _queries(a.get('search', ''), now)
@@ -131,11 +189,13 @@ def _request(a, managed, connected, now):
         return _error()
     if not isinstance(a.get('rev'), str) or not re.fullmatch('[0-9a-f]{64}', a['rev']):
         return _error()
-    if a['rev'] != s['rev']:
+    if action == 'policy' and not (managed or s['grant']):
+        return _error('readonly')
+    if a['rev'] != s['policy_rev' if action == 'policy' else 'rev']:
         return _error('stale')
     if action != 'permission' and not (managed or s['grant']):
         return _error('readonly')
-    for field in _fields[action] & {'enabled', 'allow'}:
+    for field in _fields[action] & (_filters | {'enabled', 'allow', 'inherit', 'inherit_services'}):
         if not isinstance(a.get(field), bool):
             return _error()
 
@@ -143,6 +203,10 @@ def _request(a, managed, connected, now):
         if managed:
             return _error('unsupported')
         s['grant'] = a['enabled']
+    elif action == 'policy':
+        error = _policy(a, managed)
+        if error:
+            return error
     elif action == 'protection':
         minutes = a.get('minutes', 0)
         if 'minutes' in a and (a['enabled'] or type(minutes) is not int or minutes not in (5, 30, 60)):
@@ -178,6 +242,10 @@ def _request(a, managed, connected, now):
                 or not all(_text(r, 8192) for r in rules) or len('\n'.join(rules).encode()) > 8192):
             return _error()
         s['rules'] = rules[:]
+    if action in ('policy', 'permission'):
+        s['policy_rev'] = secrets.token_hex(32)
+    if action == 'policy':
+        return _policies(managed)
     s['rev'] = secrets.token_hex(32)
     code, body = _status(managed)
     if action == 'refresh':

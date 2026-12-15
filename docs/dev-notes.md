@@ -2081,6 +2081,19 @@ never replay an ambiguous write. This is not an upstream compare-and-swap:
 simultaneous edits outside Lookout can still race. Legacy rule writers queue
 through the collector and exclude the same background lock.
 
+Device controls use a separate on-demand revision in `adguard_policies.lua`.
+Read /control/blocked_services/all (512 KiB ceiling for its embedded artwork;
+other reads remain 256 KiB), /control/dhcp/status and /control/clients.
+Return only service IDs/names and eligible single clients. Never bind by IP,
+auto_clients or the local neighbor table. The revision covers the connection,
+full persistent records, lease bindings, local route and service catalog.
+Preserve unknown fields, privacy flags, schedules and tags on the whole-client
+POST. Recheck after a slow resolver test. The upstream update is by name, not
+conditional on the old ID: simultaneous external rename/reuse can still race.
+No delete operation. DNS changes share the adguard lock and the encrypted
+resolver preflight in dns_provider.lua; the filtering grant alone is never
+sufficient to change DNS. The managed upstream path retains dnsmasq on port 54.
+
 Query search needs a loaded, empty collector privacy map and verified active
 storage. A fresh install can have no privacy file until its first opt-in;
 an existing file must be readable and empty. USB storage must match the router marker. Only a fixed 50-entry window is requested;
