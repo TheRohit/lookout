@@ -990,7 +990,7 @@ function load(raw) {
   const segments = arr(obj(raw.lan).segments).map(obj), lanSeg = segments.find(s => s.role === 'lan' && s.ip4) || segments.find(s => s.ip4) || segments[0] || {}, ct = obj(r.conntrack), h = obj(raw.history);
   const q = obj(raw.dns), qt = obj(q.today), ab = raw.adblock && typeof raw.adblock === 'object' ? raw.adblock : null;
   const D = {
-    schema: 2, version: str(raw.version), ts: num(raw.ts) || Math.floor(Date.now() / 1000), interval_s: num(raw.interval_s), you,
+    schema: 2, diagnostics: raw.diagnostics && typeof raw.diagnostics === 'object' ? raw.diagnostics : null, version: str(raw.version), ts: num(raw.ts) || Math.floor(Date.now() / 1000), interval_s: num(raw.interval_s), you,
     router: { model: str(r.model), soc: str(r.soc), firmware: str(r.firmware), kernel: str(r.kernel), hostname: str(r.hostname), uptime_s: num(r.uptime_s),
       cpu_pct: num(r.cpu_pct), load1: num(r.load1), temp_c: num(r.temp_c), mem_total_bytes: num(r.mem_total_bytes), mem_avail_bytes: num(r.mem_avail_bytes),
       conntrack: { count: num(ct.count), max: num(ct.max) }, cpu_hist: nums(r.cpu_hist), mem_hist: nums(r.mem_hist),
@@ -1043,7 +1043,7 @@ function load(raw) {
   D.aps = D.nodes.filter(n => !n.self && (n.kind === 'ap' || n.ap_id));
   D.nodeByMac = {}; D.nodes.forEach(n => { if (!n.self && n.mac) D.nodeByMac[n.mac] = n; });
   D.nodeById = {}; D.nodes.forEach(n => { D.nodeById[n.id] = n; if (n.ap_id && !D.nodeById[n.ap_id]) D.nodeById[n.ap_id] = n; });
-  D.devices = arr(raw.devices).map(obj).filter(x => str(x.mac)).map(x => device(x, true, you));
+  D.devices = arr(raw.devices).map(obj).filter(x => str(x.mac)).map(x => ({ ...device(x, true, you), diag: x.diag && typeof x.diag === 'object' ? x.diag : null }));
   D.offline = arr(raw.offline).map(obj).filter(x => str(x.mac)).map(x => device({ ...x, link: null }, false, you));
   D.byMac = {}; D.devices.concat(D.offline).forEach(d => D.byMac[d.mac] = d);
   const feat = obj(raw.features).per_device_domains;
