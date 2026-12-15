@@ -279,6 +279,11 @@ function M.status(sys, cfg)
   return v
 end
 
+-- Both the collector timer and the published file use wall time, which can step backwards.
+function M.recent(now, stamp, seconds)
+  return stamp ~= nil and stamp <= now and now - stamp < seconds
+end
+
 -- the answer after a write; never reads /etc/config/dhcp as the unprivileged web user
 function M.view(sys, cfg, run)
   local doc = run and sys.loadjson(run .. "/lan_name.json", nil) or nil

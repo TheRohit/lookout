@@ -6,6 +6,16 @@ local LN = require "lookout.landns"
 local S = require "lookout.settings"
 local function secs(text) return S.parse(text) end
 
+T.test("landns: a backwards clock step invalidates both refresh timers", function()
+  for _, seconds in ipairs({ 5, 10, 60 }) do
+    T.ok(not LN.recent(100, nil, seconds))
+    T.ok(not LN.recent(100, 101, seconds))
+    T.ok(LN.recent(100, 100, seconds))
+    T.ok(LN.recent(100, 101 - seconds, seconds))
+    T.ok(not LN.recent(100, 100 - seconds, seconds))
+  end
+end)
+
 local function managed(ip)
   return "\nconfig domain 'lookout_lan'\n\toption name 'lookout.lan'\n\toption ip '" .. ip ..
          "'\n\toption lookout_ip '" .. ip .. "'\n"

@@ -385,24 +385,27 @@ function callPage(routes) {
   const app = read("router/www/app.js");
   let resolveRead, html = "";
   const document = { body: {} };
-  const control = { id: "lanOn", closest: () => control, focus() { document.activeElement = control; } };
-  const ctx = { document, S: { view: "settings" }, esc: String, toast() {}, $: () => control,
+  const controls = new Map(["lanOn", "lanUpd", "lanShortcut", "shortcutUpd"].map(id => [id, {
+    id, closest(selector) { return selector.split(",").includes("#" + id) ? this : null; },
+    focus() { document.activeElement = this; }
+  }]));
+  const control = controls.get("lanOn"), update = controls.get("lanUpd");
+  const ctx = { document, S: { view: "settings" }, esc: String, toast() {}, $: id => controls.get(id),
     call: async (_, op) => op === "lan_name_set"
       ? { lan_name: { supported: true, running: true, on: true, port: 8080, url: "http://lookout.lan:8080/" } }
       : new Promise(resolve => { resolveRead = resolve; }),
     drawSettings() { html = ctx.lanNameRow(); document.activeElement = document.body; }
   };
   vm.runInNewContext(app.slice(app.indexOf("const lanName ="), app.indexOf("/* The other lookouts")), ctx);
-  control.focus();
+  update.focus();
   const initial = ctx.loadLanName(true);
-  resolveRead({ supported: true, running: true, on: false });
+  resolveRead({ supported: true, running: true, on: true, stale: true });
   await initial;
-  ok("local name: background refresh preserves focus", document.activeElement === control);
-  control.focus();
+  ok("local name: background refresh preserves focus on Update", html.includes('id="lanUpd"') && document.activeElement === update);
   const pending = ctx.setLanName(true);
   await new Promise(resolve => setImmediate(resolve));
   ok("local name: command result replaces Saving before the read returns", html.includes("lookout.lan:8080") && !html.includes("Saving"));
-  control.focus();
+  ok("local name: saving from Update moves focus to the switch", document.activeElement === control);
   resolveRead({ supported: true, running: true, on: false });
   await pending;
   ok("local name: refresh preserves focus on the switch", document.activeElement === control);

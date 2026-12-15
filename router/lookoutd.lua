@@ -477,17 +477,17 @@ end
 -- <run>/lan_name.json, where the unprivileged web server can read it (op=lan_name). Normally once a
 -- minute, plus at once after the command that changes it (actions.lua H.lan_name_set).
 local LANDNS = require "lookout.landns"
-local landns_next = -1e9
+local landns_last, landns_interval = nil, 60
 function L.landns_step(t)
-  if sys.replay or ONESHOT or t < landns_next then return end
+  if sys.replay or ONESHOT or LANDNS.recent(t, landns_last, landns_interval) then return end
   -- Only this loop can launch a writer, and the job holds the lock through publication.
   if require("lookout.spool").locked(RUN, "lan_name") then return end
   local f = sys.stat(RUN .. "/lan_name.json")
-  if f and t - f.mtime < 5 then return end   -- the command just answered it: do not write a stale copy back
-  landns_next = t + 10  -- bound retries on a persistent read or write failure
+  if f and LANDNS.recent(sys.now(), f.mtime, 5) then return end  -- a command just published
+  landns_last, landns_interval = t, 10  -- bound retries on a persistent read or write failure
   local view = LANDNS.status(sys, cfg)
   if type(view) == "table" and writef(RUN .. "/lan_name.json", json.stringify(view)) then
-    landns_next = t + 60
+    landns_interval = 60
   end
 end
 

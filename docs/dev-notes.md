@@ -2608,7 +2608,7 @@ not `system.hostname`, not the firewall, not TLS, and not the DNS source (with A
 front, `.lan` must be forwarded to dnsmasq; a different configured local domain with the managed resolver returns `dnslan_domain`).
 
 Reads go through `<run>/lan_name.json`: `lookoutd` refreshes it once a minute, retrying failed reads or writes after ten seconds (and the
-`op=lan_name_set` command writes it at once), because on a package install the unprivileged web
+`op=lan_name_set` command writes it at once). Neither a future file timestamp nor a future last attempt delays refresh after a backward clock step. This cache is needed because on a package install the unprivileged web
 server (`api.lua`, `op=lan_name`) is not given `/etc/config/dhcp`. A missing file answers
 `{ pending = true }`; the row shows "Checking…" and asks again. The action is
 `queue = true, background = "lan_name"` (commands.lua) because of the restart;
