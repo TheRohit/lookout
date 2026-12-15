@@ -1130,6 +1130,12 @@ for (const f of readdirSync(new URL("../router/www/", import.meta.url)).filter(f
     put: (id, html) => { $(id).html = html; }, esc: v => String(v).replaceAll('<', '&lt;'), plural: (n, w) => `${n} ${w}s`,
     call: async (...args) => { calls.push(args); return answer(); }, drawAdSettings: () => ctx.drawAgLink(null) };
   vm.runInNewContext(app.slice(app.indexOf('const AG = '), app.indexOf('const AG_WHY =')) + '\nthis.install = agCanInstall;', ctx);
+  const dispatch = app.match(/filtering: \(\) => ([^,]+)/)[1];
+  let draws = 0;
+  for (const sessionExpired of [true, false]) {
+    vm.runInNewContext(dispatch, {sessionExpired, window:{LK_FILTERING:{draw:() => draws++}}});
+    check('filtering: draw only in a current session', draws, sessionExpired ? 0 : 1);
+  }
   const origins = json('tests/fixtures/adguard-origins.json');
   for (const [group, urls] of Object.entries(origins)) for (const url of urls)
     check('connection: address validation ' + url, ctx.agAddress(url), group === 'valid');
@@ -1140,7 +1146,7 @@ for (const f of readdirSync(new URL("../router/www/", import.meta.url)).filter(f
   answer = () => { throw { code: 'adguard_busy', detail: 'secret' }; };
   ctx.drawAdSettings(); ctx.drawAdSettings(); await tick(); ctx.drawAdSettings();
   check('connection: failed status is not polled and blocks installation', [calls, ctx.install(), $('agError').textContent.includes('secret')],
-    [[['x', 'adguard_connection', { action: 'status' }]], false, false]);
+    [[['x', 'adguard_connection', { action: 'status' }, undefined, { long: true }]], false, false]);
   check('connection: unknown status allows manual verification, not removal', [$('agEdit').hidden, $('agForget').hidden], [false, true]);
   $('agEdit').onclick();
   check('connection: manual entry starts blank and warns about replacement',
@@ -1156,6 +1162,9 @@ for (const f of readdirSync(new URL("../router/www/", import.meta.url)).filter(f
   check('connection: unknown web binding prompts for manual entry without suggesting a port',
     [$('agSummary').html.includes('enter it manually'), $('agUrl').value, ctx.install()], [true, '', false]);
   $('agCancel').onclick();
+  answer = () => ({ ok: true, state: 'detected', retry_install: true });
+  $('agRefresh').onclick(); await tick();
+  check('connection: a verified interrupted installation can retry', ctx.install(), true);
   for (const state of ['absent', 'detected', 'unavailable', 'connected']) {
     answer = () => ({ ok: true, state, url: 'http://localhost:3000', version: '<unsafe>', protection: false, rules: 0 });
     $('agRefresh').onclick(); check('connection: checking hides installation', ctx.install(), false); await tick();

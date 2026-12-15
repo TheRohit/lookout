@@ -7,7 +7,7 @@ local sys = require "lookout.sys"
 local function rig(o)
   o = o or {}
   local R = { exec = {}, http = {}, files = o.files or {}, installed = o.installed or false, removed = false }
-  local real = { run = sys.run, run_for = sys.run_for, exec = sys.exec, http = sys.http, readf = sys.readf, writef = sys.writef,
+  local real = { lstat = sys.lstat, run = sys.run, run_for = sys.run_for, exec = sys.exec, http = sys.http, readf = sys.readf, writef = sys.writef,
                  writef_private = sys.writef_private, exists = sys.exists, statvfs = sys.statvfs, remove = sys.remove, time = sys.time }
   local clock = 1000
   sys.time = function() clock = clock + 1; return clock end
@@ -21,6 +21,7 @@ local function rig(o)
     "dhcp.lan=dhcp\ndhcp.lan.interface='lan'\ndhcp.wan=dhcp\ndhcp.wan.ignore='1'\n" ..
     "dhcp.guest=dhcp\ndhcp.guest.dhcp_option='3,10.0.0.1' '6,1.1.1.1'\n"
   local function run(c)
+    if c:match("uci %-q show adguardhome") then return o.settings or "adguardhome.config=adguardhome\n" end
     if c:match("uci %-q show dhcp") then return dhcp end
     if c:match("uci %-q get adguardhome%.config%.config_file") then return R.installed and "/etc/adguardhome/adguardhome.yaml\n" or "" end
     if c:match("uci %-q get lookout%.adblock%.adguard_opt6") then return o.opt6 or "" end
@@ -29,6 +30,15 @@ local function rig(o)
     if c:match("^nslookup") then return o.dns_dead and "Server:\t\t127.0.0.1\nAddress:\t127.0.0.1:53\n\n** server can't find openwrt.org: SERVFAIL\n" or "Server:\t\t127.0.0.1\nAddress:\t127.0.0.1:53\n\nName:\topenwrt.org\nAddress: 64.226.122.113\n" end
     if c:match("head %-c 24 /dev/urandom") then return o.no_random and "" or string.rep("\7", 24) end
     return ""
+  end
+  sys.lstat = function(p)
+    if p == "/etc/init.d/adguardhome" and R.installed then
+      return {dev=1, ino=2, ctime=o.identity or 3, type="reg", uid=0}
+    end
+    if p == "/etc/lookout/adguard.pending" and R.files[p] then
+      return {type="reg", uid=0, modedec=o.mode or 600}
+    end
+    return real.lstat(p)
   end
   sys.run = run
   sys.run_for = function(c) return run(c) end
@@ -56,6 +66,7 @@ local function rig(o)
     if p == "/etc/adguardhome.yaml" then return false end
     if p == "/overlay" then return true end
     if p == "/etc/config/lookout" then return o.uci ~= false end
+    if R.files[p] ~= nil then return not not R.files[p] end
     return real.exists(p)
   end
   sys.statvfs = function() return { total = 100 * 1048576, used = 0, free = o.free or 90 * 1048576 } end
@@ -66,7 +77,7 @@ local function rig(o)
     return { firmware = o.firmware or "openwrt", manager = o.manager or "apk",
       installed = function() return R.installed end,
       install = function(_, pkg) R.pkg = pkg; R.installed = not o.install_fails; return o.install_fails and "ERROR: unable to select packages" or "OK" end,
-      remove = function() R.removed = true; R.installed = false; return "" end,
+      remove = function() R.removed = true; R.installed = o.remove_fails or false; return "" end,
       dry_run = function() return { download_bytes = 11706936, installed_bytes = 33761293, packages = {} } end }
   end }
   package.loaded["lookout.adguard_setup"] = nil
@@ -186,6 +197,10 @@ T.test("adguard_setup: when AdGuard Home does not answer, everything goes back",
     T.eq(r, nil); T.eq(why, "install_failed"); T.match(detail, "unable to select")
     T.eq(R.ran("dnsmasq"), nil, "DNS never touched")
   end)
+  with({ installed = true }, function(R)
+    T.same({ R.M.install({ cfg = R.cfg }) }, { nil, "configured" })
+    T.eq(#R.exec, 0); T.eq(R.removed, false)
+  end)
   with({ installed = true, yaml = true }, function(R)
     T.same({ R.M.install({ cfg = R.cfg }) }, { nil, "configured" })
   end)
@@ -222,6 +237,38 @@ T.test("adguard_setup: the list an earlier lookout added on top of AdGuard's own
   end)
 end)
 
+T.test("adguard_setup: retry only the unchanged package left by a failed rollback", function()
+  local o = { remove_fails = true, fail = { ["/control/dns_config"] = 500 } }
+  with(o, function(R)
+    local ctx = { cfg = R.cfg, base = "/b", data = R.cfg.data_dir, run = R.cfg.run_dir }
+    T.same({ R.M.install(ctx) }, { nil, "api", "dns_config" })
+    T.ok(R.removed and R.installed)
+    o.fail, R.pkg = nil, nil
+    o.mode = 644
+    T.eq(R.M.offer(R.cfg).why, "configured")
+    o.mode, o.settings = nil, "adguardhome.config=changed"
+    T.eq(R.M.offer(R.cfg).why, "configured")
+    o.settings, o.identity = nil, 4
+    T.eq(R.M.offer(R.cfg).why, "configured")
+    o.identity, o.yaml = nil, true
+    T.eq(R.M.offer(R.cfg).why, "configured")
+    o.yaml = false
+    T.ok(R.M.install(ctx))
+    T.eq(R.pkg, nil)
+    T.eq(R.files["/etc/lookout/adguard.pending"], false)
+  end)
+end)
+
+T.test("adguard_setup: encrypted DNS requires an explicit provider switch before handback", function()
+  for _, url in pairs(require("lookout.dns_provider").ENCRYPTED) do
+    with({ managed = true, installed = true, adguard_up = true,
+      http = { ["/control/dns_info"] = '{"upstream_dns":["' .. url .. '"],"fallback_dns":[]}' } }, function(R)
+      T.same({ R.M.remove({ cfg = R.cfg }) }, { nil, "dns_encrypted" })
+      T.eq(#R.exec, 0); T.eq(R.removed, false)
+    end)
+  end
+end)
+
 T.test("adguard_setup: back to the built-in list: dnsmasq on 53, the package removed, the list on", function()
   with({ managed = true, installed = true, adguard_up = true, files = { ["/etc/lookout/adguard.pass"] = "pw\n" },
           opt6 = "'lan'\n", dnslog = "1|/tmp/lookout/dns.log\n",
@@ -249,7 +296,7 @@ T.test("adblock analytics: AdGuard's lists empty after a reboot are asked for ag
   local asked = 0
   local st = { on = true, managed = true, engine = "adguard", lists = { "AdGuard DNS filter" }, count = 0,
                updated = 1000, busy = false, allow = {} }
-  local L = { cfg = { topology = "ap" }, P = { today = {} },
+  local L = { cfg = { topology = "ap", run_dir = T.tmpdir() }, P = { today = {} },
               probes = { adblock = { status = function() return st end, update = function() asked = asked + 1 end } } }
   AB.init(L)
   local Days = require "lookout.analytics.days"

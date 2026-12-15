@@ -16,16 +16,21 @@ const errors = {
   adguard_unsupported: 'Connect a supported DNS server in Settings to manage filtering.',
   adguard_unverified: 'Could not verify the change. Reload to check what took effect.',
   adguard_duplicate: 'That list is already connected.',
-  adguard_private: 'Use a public HTTPS address without credentials, a query or a fragment.',
+  adguard_private: 'Manage lists outside the catalog on the DNS server.',
   adguard_privacy: 'Queries are unavailable while a device is in privacy mode or its privacy settings cannot be checked.'
 };
 let visit;
 const date = t => new Date(t * 1000).toLocaleString();
 const button = (action, label, style = '') => `<button type="button" class="btn2 ghost ${style}" data-ag="${action}">${label}</button>`;
 const row = (title, note, actions) => `<div class="agRow"><div class="agText"><strong>${title}</strong><p>${note}</p></div>${actions}</div>`;
+const catalog = [
+  ['AdGuard DNS filter', 'https://adguardteam.github.io/HostlistsRegistry/assets/filter_1.txt'],
+  ['AdAway Default Blocklist', 'https://adguardteam.github.io/HostlistsRegistry/assets/filter_2.txt']
+];
 function lists(s, allow) {
   const title = allow ? 'Allowlists' : 'Blocklists';
-  const canRefresh = !s.lists.some(l => l.allow === allow && l.can_remove === false);
+  const active = s.lists.filter(l => l.allow === allow && l.enabled);
+  const canRefresh = active.length && active.every(l => l.can_refresh === true);
   const items = s.lists.map((l, i) => {
     if (l.allow !== allow) return '';
     const note = `${l.enabled ? 'On' : 'Off'} · ${Number(l.count).toLocaleString()} rules${l.updated ? ' · Updated ' + date(l.updated) : ''}`;
@@ -55,10 +60,9 @@ function content(s) {
     <div class="agRow"><input id="agDomain" class="sen" required aria-label="Domain" placeholder="example.org" autocapitalize="none" spellcheck="false">
     <select id="agMode" aria-label="Rule"><option value="block">Block</option><option value="allow">Allow</option><option value="clear">Clear</option></select><button class="btn2">Apply</button></div></form>` : ''}
   ${lists(s, false)}${lists(s, true)}
-  ${edit ? `<details class="card"><summary>Add a list</summary>
-    <form data-action="add" autocomplete="off"><p>The DNS server downloads and updates this list. Only use trusted public HTTPS addresses without credentials, queries or fragments.</p>
-    <div class="agRow"><input id="agName" class="sen" required aria-label="List name" placeholder="List name"><select id="agType" aria-label="List type"><option value="block">Blocklist</option><option value="allow">Allowlist</option></select></div>
-    <div class="agRow"><input type="url" id="agListUrl" class="sen" required aria-label="List address" placeholder="https://example.org/list.txt" spellcheck="false"><button class="btn2 ghost">Add list</button></div></form></details>` : ''}
+  ${edit ? `<details class="card"><summary>Add a blocklist</summary>
+    <form data-action="add" autocomplete="off"><p>The DNS server downloads this list and keeps it up to date. Add other lists on that server.</p>
+    <div class="agRow"><select id="agListUrl" required aria-label="Blocklist"><option value="">Choose a list</option>${catalog.map(([name,url]) => `<option value="${url}">${name}</option>`).join('')}</select><button class="btn2 ghost">Add list</button></div></form></details>` : ''}
   ${edit ? `<details class="card"><summary>Custom rules</summary>
     ${s.rules_locked ? '<p>These rules cannot be edited here. Manage them on the DNS server.</p>' : `<form data-action="rules" autocomplete="off"><p>One rule per line. Maximum 256 lines and 8 KiB.</p>
     <textarea id="agRules" class="sen" rows="7" aria-label="Custom rules" spellcheck="false" ${edit ? '' : 'readonly'}>${esc(s.rules.join('\n')).replace(/^\n/, '\n\n')}</textarea>
@@ -202,13 +206,20 @@ async function request(v, args) {
         `${date(q.ts)}${q.client ? ` · <span class="sen">${esc(q.client)}</span>` : ''}`, q.blocked ? 'Blocked' : 'Not blocked')).join('') || 'No matching queries.';
       return;
     }
+    if (action === 'permission' && r.permission_saved && r.status_unavailable && r.editable === args.enabled) {
+      v.s = v.p = v.device = null;
+      v.policyDirty = false;
+      v.stale = true;
+      $('agBody').replaceChildren();
+      return notice((r.editable ? 'Access granted.' : 'Access revoked.') + ' Could not load current settings. Reload to check them.');
+    }
     if (!/^[a-f0-9]{64}$/i.test(r.rev) || !Array.isArray(r.rules) || !Array.isArray(r.lists)) throw new Error();
     $('agBody').innerHTML = content(r);
     v.p = v.device = null;
     v.policyDirty = false;
     v.s = r;
     v.stale = false;
-    notice(action === 'refresh' && Number.isInteger(r.updated) ? `Lists updated: ${r.updated}` : write ? 'Changes saved.' : '');
+    notice(action === 'refresh' ? (r.updates_confirmed && r.updated > 0 ? `Lists updated: ${r.updated}` : 'No updates confirmed. Check the lists on the DNS server.') : write ? 'Changes saved.' : '');
   } catch (e) {
     if (v !== visit) return;
     const known = typeof e?.code === 'string' && Object.prototype.hasOwnProperty.call(errors, e.code);
@@ -231,7 +242,13 @@ async function request(v, args) {
   } finally {
     if (v === visit) {
       v.busy = false;
-      $('agBody').disabled = !!v.stale;
+      const body = $('agBody');
+      body.disabled = false;
+      if (v.stale) {
+        // Keep drafts focusable and selectable, without allowing another write.
+        for (const el of body.querySelectorAll('button, select, input[type=checkbox]')) el.disabled = true;
+        for (const el of body.querySelectorAll('textarea, input:not([type=checkbox])')) el.readOnly = true;
+      }
       $('agReload').disabled = false;
     }
   }
@@ -258,7 +275,7 @@ async function act(v, key) {
         $('agPolicyNotice').scrollIntoView({ block:'nearest' });
         return;
       }
-      warning = (device.configured ? 'Update this client’s policy?' : 'Create a persistent client with this policy?') +
+      warning = (device.configured ? 'Update this client’s policy? A simultaneous edit on the DNS server could be overwritten.' : 'Create a persistent client with this policy?') +
         ' This can change which sites open for anyone using this identifier.';
     } else if (v.policyDirty) warning = 'Discard the unsaved device policy?';
     if (action === 'policy' && args.dns !== device.dns) warning += ' This also changes where the client’s DNS lookups go.';
@@ -298,8 +315,9 @@ async function act(v, key) {
       warning = 'Replace or clear the simple rules for this domain on all devices using this DNS server?';
       break;
     case 'add':
-      args.url = value('agListUrl'); args.name = value('agName'); args.allow = value('agType') === 'allow';
-      if (!/^https:\/\/[^/?#@\\\s]+(?:\/[^?#\s]*)?$/i.test(args.url)) return notice(errors.adguard_private, true);
+      args.url = value('agListUrl'); args.allow = false;
+      args.name = catalog.find(([,url]) => url === args.url)?.[0];
+      if (!args.name) return notice(errors.adguard_private, true);
       warning = 'Download this list on the DNS server and apply its rules? Only continue if you trust its source.';
       break;
     case 'rules': {
@@ -313,8 +331,8 @@ async function act(v, key) {
   }
   // A new snapshot rebuilds every editor. Never silently carry a draft over to another revision.
   const policySnapshot = v.p, editor = v.device;
-  const dirty = v.policyDirty || (action !== 'rules' && $('agRules') && $('agRules').value !== s.rules.join('\n')) ||
-    (action !== 'domain' && $('agDomain') && value('agDomain')) || (action !== 'add' && $('agListUrl') && (value('agListUrl') || value('agName')));
+  const dirty = v.policyDirty || (s && ((action !== 'rules' && $('agRules') && $('agRules').value !== s.rules.join('\n')) ||
+    (action !== 'domain' && $('agDomain') && value('agDomain')) || (action !== 'add' && $('agListUrl') && value('agListUrl'))));
   if (dirty) warning += (warning ? '\n\n' : '') + 'Discard unsaved edits in other fields?';
   if (warning && !await window.LK.ask({
     title: action === 'permission' ? (args.enabled ? 'Allow filtering changes?' : 'Revoke filtering access?') : 'Confirm changes',

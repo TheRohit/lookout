@@ -12,8 +12,9 @@ local function rig(fn)
     f={enabled=true,filters={},user_rules={"! retained", "||other.org^"}}, n=0, privacy={}, on=true }
   local old = {}
   local function stub(t,k,v) old[#old+1]={t,k,t[k]}; t[k]=v end
+  stub(sys,"now",function() return x.now or 100 end)
   stub(links,"saved",function() return x.c end)
-  stub(links,"permission",function(c,on) T.eq(c,x.c); c.editable=on; return true end)
+  stub(links,"permission",function(c,on) T.eq(c,x.c); c.editable=on; x.saved=true; return true end)
   stub(store,"attach",function() return {mode=x.storage or "flash",path="/data",fallback=x.missing==true} end)
   stub(sys,"stat",function(p) if not x.lost and p=="/data" then return {type="dir"} end end)
   stub(sys,"readf",function() return x.marker end)
@@ -26,8 +27,12 @@ local function rig(fn)
   end)
   stub(api,"get",function(_,c,path)
     T.eq(c,x.c)
-    if path=="/control/status" then return {protection_enabled=x.on, running=true} end
-    if path=="/control/filtering/status" then return x.f end
+    if x.saved and x.offline then return nil,"adguard_unreachable" end
+    if path=="/control/status" then return {protection_enabled=x.on, protection_disabled_duration=x.ms, running=true} end
+    if path=="/control/filtering/status" then
+      if x.delay then x.now=x.now+x.delay; x.on=true; x.ms=nil end
+      return x.f
+    end
     T.eq(path,"/control/querylog?limit=50")
     x.queries=true
     return {data={{question={name="Ads.Example.com."},time="2026-12-14T12:01:00Z",client="192.168.1.8",reason="FilteredBlackList",upstream="secret"},
@@ -54,8 +59,10 @@ local function rig(fn)
 end
 T.test("adguard_filter: private queries expire and the old rules editor respects the lock",function()
   local sp=require "lookout.spool"
-  local run=T.tmpdir(); sys.mkdir(run.."/cmd",run.."/cmd-done/private")
+  local run=T.tmpdir(); sys.mkdir(run.."/cmd",run.."/cmd-done/private",run.."/setup")
   local old=sys.exec; sys.exec=function() end
+  local read,up=sys.readf,"100.00"
+  sys.readf=function(p) if p=="/proc/uptime" then return up end; return read(p) end
   local ok,err=pcall(function()
     local start=sp.starter({run=run,base=".",queries_ok=function() return true end})
     local id=assert(sp.submit(run,"adguard_filter",{request={action="queries"}}))
@@ -66,14 +73,24 @@ T.test("adguard_filter: private queries expire and the old rules editor respects
     sp.process(run,{},{start=start}); T.eq(sp.result(run,legacy).error,"adguard_busy")
     local o={ok=true,result={ok=true,queries={{domain="example.org"}}}}
     sp.record(run,id,o,"adguard_filter"); T.ok(sp.result(run,id).result.queries)
-    local time=sys.time; sys.time=function() return time()+31 end
-    local expired=sp.result(run,id); sys.time=time; T.eq(expired.error,"adguard_privacy")
+    up="131.00"
+    T.eq(sp.result(run,id).error,"adguard_privacy")
     assert(sp.submit(run,"device_privacy",{enabled=true,mac="02:00:5e:00:00:02"}))
     sp.process(run,{device_privacy=function() return true end},{start=start})
     T.ok(not sp.query_allowed(run,id)); T.eq(sp.result(run,id).error,"adguard_privacy")
     sp.record(run,id,o,"adguard_filter"); T.eq(sp.result(run,id).error,"adguard_privacy")
     sp.release(run,req)
+    T.writef(run.."/setup/restart","1")
+    local fired=false
+    local handlers={adblock_update=function() fired=true; return true end}
+    local pending=assert(sp.submit(run,"adblock_update",{}))
+    sp.process(run,handlers,{start=start})
+    T.eq(sp.result(run,pending).error,"adguard_busy"); T.eq(fired,false)
+    sys.remove(run.."/setup/restart")
+    assert(sp.submit(run,"adblock_update",{}))
+    sp.process(run,handlers,{start=start}); T.ok(fired)
   end)
+  sys.readf=read
   sys.exec=old; assert(ok,err)
 end)
 T.test("adguard_filter: access is explicit, revision bound, and not ownership",function()
@@ -88,6 +105,21 @@ T.test("adguard_filter: access is explicit, revision bound, and not ownership",f
     cfg.topology="ap"; T.eq(select(2,run()),"adguard_unsupported")
   end)
 end)
+T.test("adguard_filter: confirmed permission survives status outage",function()
+  rig(function(x,run)
+    x.offline=true
+    local saved=assert(run({action="permission",enabled=true,rev=run().rev}))
+    T.ok(saved.permission_saved); T.ok(saved.editable); T.ok(saved.status_unavailable); T.eq(saved.rev,nil)
+  end)
+end)
+T.test("adguard_filter: slow list reads cannot extend a pause",function()
+  rig(function(x,run)
+    x.now,x.on,x.ms,x.delay=100,false,1000,1.5
+    local d=assert(run()); T.ok(d.protection); T.eq(d.paused_until,nil)
+    x.now,x.on,x.ms=200,false,5000
+    T.eq(run().paused_until,205)
+  end)
+end)
 T.test("adguard_filter: refuse external edits and verify writes without replay",function()
   rig(function(x,run)
     x.c.editable=true
@@ -100,7 +132,8 @@ T.test("adguard_filter: refuse external edits and verify writes without replay",
     T.eq(select(2,run(a)),"adguard_unverified"); T.eq(x.n,2)
     x.timeout=false; local d=assert(run(a)); T.eq(x.n,3)
     T.same(d.rules,{"! retained","||other.org^","! external change","@@||news.example.org^"})
-    T.eq(run({action="refresh",allow=false,rev=d.rev}).updated,0)
+    local refresh=run({action="refresh",allow=false,rev=d.rev})
+    T.eq(refresh.updated,0); T.eq(refresh.updates_confirmed,false)
   end)
 end)
 T.test("adguard_filter: query window is explicit, sanitized, and honors privacy settings",function()

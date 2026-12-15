@@ -28,7 +28,7 @@ class Filtering(unittest.TestCase):
         self.assertFalse(self.call()['editable'])
         self.assertEqual(self.write('rules', rules=[])['error'], 'adguard_readonly')
         grant = self.write('permission', enabled=True)
-        self.assertTrue(grant['editable'] and filtering.editable())
+        self.assertTrue(grant['permission_saved'] and grant['editable'] and filtering.editable())
         self.assertFalse(grant['managed'])
         self.assertEqual(self.write('rules', rules=[])['rules'], [])
         self.assertFalse(self.write('permission', enabled=False)['editable'])
@@ -56,24 +56,28 @@ class Filtering(unittest.TestCase):
 
     def test_lists(self):
         before = self.call()
-        args = dict(name='Exceptions', url='https://lists.example.org/path.txt', allow=True)
+        args = dict(name='Ads', url='https://adguardteam.github.io/HostlistsRegistry/assets/filter_2.txt', allow=False)
+        self.assertEqual(self.write('add', **dict(args, allow=True))['error'], 'adguard_private')
+        self.assertEqual(self.write('refresh', allow=True)['error'], 'adguard_private')
+        self.assertEqual(self.write('toggle', id='b2', enabled=True)['error'], 'adguard_private')
         with patch('socket.getaddrinfo', side_effect=AssertionError):
             added = self.write('add', **args)
-        self.assertNotIn('path.txt', repr((added, filtering._state)))
+        self.assertNotIn('filter_2.txt', repr((added, filtering._state)))
         row = added['lists'][-1]
-        self.assertTrue(row['allow'] and row['enabled'])
+        self.assertTrue(not row['allow'] and row['enabled'])
         self.assertEqual(self.write('add', **args)['error'], 'adguard_duplicate')
         self.assertFalse(self.write('toggle', id=row['id'], enabled=False)['lists'][-1]['enabled'])
-        refreshed = self.write('refresh', allow=True)
+        refreshed = self.write('refresh', allow=False)
         self.assertEqual(refreshed['updated'], 1)
-        self.assertEqual(refreshed['lists'][0], before['lists'][0])
+        self.assertTrue(refreshed['updates_confirmed'])
+        self.assertEqual(refreshed['lists'][1], before['lists'][1])
         self.assertEqual(self.write('remove', id=row['id'])['lists'], refreshed['lists'][:-1])
         self.assertEqual(self.write('remove', id=row['id'])['error'], 'adguard_invalid')
         self.assertTrue(self.write('add', **args)['ok'])
 
     def test_invalid_lists(self):
         before = self.call()
-        for url in ('http://lists.example.org', 'https://user:secret@example.org',
+        for url in ('https://lists.example.org/path.txt', 'http://lists.example.org', 'https://user:secret@example.org',
                     'https://example.org/?secret', 'https://example.org/#secret',
                     'https://127.0.0.1', 'https://[::1]', 'https://router.lan',
                     'https://localhost', 'https://example.org\n', None):
@@ -157,7 +161,8 @@ class Filtering(unittest.TestCase):
     def test_queries(self):
         self.managed = False
         self.assertEqual(self.call('queries')['error'], 'adguard_readonly')
-        before = self.write('permission', enabled=True)
+        self.assertTrue(self.write('permission', enabled=True)['permission_saved'])
+        before = self.call()
         self.assertNotIn('queries', before)
         self.assertEqual(len(self.call('queries')['queries']), 50)
         rows = self.call('queries', search='ADS.')['queries']

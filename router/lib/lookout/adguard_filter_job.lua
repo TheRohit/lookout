@@ -26,10 +26,17 @@ end
 local function read(ctx, c)
   local st, why = http.get(ctx, c, "/control/status")
   if not st then return nil, why end
+  local observed = sys.now()
   local f, err = http.get(ctx, c, "/control/filtering/status")
   if not f then return nil, err end
+  local ms = st.protection_disabled_duration
+  if not st.protection_enabled and type(ms) == "number" and ms > 0 and observed + ms / 1000 <= sys.now() then
+    st, why = http.get(ctx, c, "/control/status")
+    if not st then return nil, why end
+    observed = sys.now()
+  end
   local binding = (c.generation or "legacy") .. "\0" .. c.url .. "\0" .. c.user
-  local doc, reason = filters.status(st, f, c.managed == true, c.editable == true, binding)
+  local doc, reason = filters.status(st, f, c.managed == true, c.editable == true, binding, observed)
   if not doc then return nil, reason end
   if not c.editable then doc.rules, doc.rules_locked = {}, true end
   return doc, f
@@ -95,12 +102,17 @@ local function run(ctx, a, id)
   local doc, f = read(ctx, c)
   if not doc then return nil, f end
   if a.action == "status" then return doc end
-  if a.rev ~= doc.rev then return nil, "adguard_stale" end
+  if not filters.current(a.rev, doc) then return nil, "adguard_stale" end
   if a.action == "permission" then
     if c.managed then return nil, "adguard_unsupported" end
     local ok, err = links.permission(c, a.enabled)
     if not ok then return nil, err end
-    return read(ctx, c)
+    local loaded, fresh = pcall(read, ctx, c)
+    if not loaded or not fresh then
+      return {ok=true, permission_saved=true, editable=a.enabled, status_unavailable=true}
+    end
+    fresh.permission_saved = true
+    return fresh
   end
   if not c.editable then return nil, "adguard_readonly" end
   local plan, reason = filters.plan(a, doc, f)
@@ -114,7 +126,8 @@ local function run(ctx, a, id)
   if a.action == "refresh" then
     local n = reply.updated
     if type(n) ~= "number" or n < 0 or n % 1 ~= 0 then return nil, "adguard_unverified" end
-    fresh.updated = n
+    -- Zero also covers all downloads failing on v0.107.57.
+    fresh.updated, fresh.updates_confirmed = n, n > 0
   end
   return fresh
 end

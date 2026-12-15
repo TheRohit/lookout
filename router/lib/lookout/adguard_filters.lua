@@ -26,10 +26,26 @@ local function hostname(s)
   return true
 end
 
--- Only ordinary HTTPS subscription URLs. Never accept local paths, literal IPs,
--- userinfo, ports, escaped authorities or bearer parameters. DNS is upstream's.
+-- Exact catalog only for downloads. AdGuard, not Lookout, resolves hosts and
+-- follows redirects: trust its network/DNS and the registry operator. This is
+-- not an egress firewall. Both catalog entries contain blocking rules.
+local catalog = {
+  ["https://adguardteam.github.io/HostlistsRegistry/assets/filter_1.txt"] = true,
+  ["https://adguardteam.github.io/HostlistsRegistry/assets/filter_2.txt"] = true,
+}
+
+-- Syntax alone is sufficient only for display, duplicate checks and removal.
 local reserved = {localhost=true, localdomain=true, ["local"]=true, lan=true, internal=true,
   home=true, arpa=true, onion=true, test=true, invalid=true, example=true, corp=true}
+-- The legacy Update action and boot refresh must obey the same download policy.
+function M.can_refresh(lists)
+  if not array(lists, 256) then return false end
+  for _, l in ipairs(lists) do
+    if type(l) ~= "table" or not bool(l.enabled) or (l.enabled and not catalog[l.url]) then return false end
+  end
+  return true
+end
+
 local function public_url(url)
   if not string_ok(url, 2048) or url:find("[^A-Za-z0-9%.%_~:/%-]") then return nil end
   local host, path = url:match("^https://([^/]+)(.*)$")
@@ -85,8 +101,8 @@ function M.validate(a)
     c.allow = a.allow
     if op == "add" then
       if not safe_name(a.name) then return nil, INVALID end
-      c.name, c.url = a.name, public_url(a.url)
-      if not c.url then return nil, PRIVATE end
+      c.name, c.url = a.name, a.url
+      if a.allow or type(a.url) ~= "string" or not catalog[a.url] then return nil, PRIVATE end
     end
   elseif op == "domain" then
     if type(a.domain) ~= "string" or not hostname(a.domain:lower()) or
@@ -105,7 +121,7 @@ local function group(f, allow)
   return f.filters
 end
 
-function M.status(st, f, managed, editable, binding)
+function M.status(st, f, managed, editable, binding, observed)
   if type(st) ~= "table" or type(f) ~= "table" or not bool(st.protection_enabled) or not bool(f.enabled)
       or type(binding) ~= "string" or binding == "" or not bool(managed) or not bool(editable)
       or not array(f.filters, 256) or (f.whitelist_filters ~= nil and not array(f.whitelist_filters, 256)) then return nil, UNSUPPORTED end
@@ -114,7 +130,7 @@ function M.status(st, f, managed, editable, binding)
   if not d.rules then d.rules, d.rules_locked = {}, true end
   local ms = st.protection_disabled_duration or 0
   if not uint(ms, 9007199254740991) or (f.interval ~= nil and not uint(f.interval, 4294967295)) then return nil, UNSUPPORTED end
-  if not d.protection and ms > 0 then d.paused_until = sys.now() + math.ceil(ms / 1000) end
+  if not d.protection and ms > 0 then d.paused_until = (observed or sys.now()) + ms / 1000 end
   -- Length framing, not object serialization: JSON key order is unstable.
   local parts = {}
   local function put(v)
@@ -140,7 +156,7 @@ function M.status(st, f, managed, editable, binding)
       local supported = public_url(l.url) ~= nil
       local named = supported and not not safe_name(l.name)
       d.lists[#d.lists+1] = {id=id, name=named and l.name or "", enabled=l.enabled, allow=allow, count=l.rules_count,
-        can_toggle=named, can_remove=supported,
+        can_toggle=named and catalog[l.url] == true, can_remove=supported, can_refresh=catalog[l.url] == true,
         updated=t and t > 0 and math.floor(t) or nil}
       -- Upstream mutations select by (list type, exact URL), not ID.
       local row, prior = d.lists[#d.lists], by_url[l.url]
@@ -155,7 +171,18 @@ function M.status(st, f, managed, editable, binding)
     for _, line in ipairs(f.user_rules) do if type(line) == "string" then put(line) end end
   end
   d.rev = sha.hex(table.concat(parts))
+  -- Keep the 64-hex wire format. A timed revision carries the absolute
+  -- deadline separately so second-boundary jitter needn't invalidate it.
+  if d.paused_until then
+    d.rev = d.rev:sub(1, 52) .. string.format("%012x", math.floor(d.paused_until))
+  end
   return d
+end
+
+function M.current(rev, d)
+  if rev == d.rev then return true end
+  return d.paused_until ~= nil and digest(rev) and rev:sub(1,52) == d.rev:sub(1,52)
+    and math.abs(tonumber(rev:sub(53),16) - math.floor(d.paused_until)) <= 3
 end
 
 local function write(path, body, verify)
@@ -190,7 +217,7 @@ local function list_plan(a, d, f)
       local url = public_url(l.url)
       if a.action == "add" and url == a.url then return nil, "adguard_duplicate" end
       if d.lists[i].id == a.id then target, allow = l, white end
-      if not url and a.action == "refresh" and a.allow == white then return nil, PRIVATE end
+      if a.action == "refresh" and a.allow == white and l.enabled and not catalog[l.url] then return nil, PRIVATE end
     end
   end
   if a.action == "refresh" then
@@ -198,6 +225,7 @@ local function list_plan(a, d, f)
     return write("filtering/refresh", {whitelist=a.allow}, function(fresh) return fresh.ok == true end)
   end
   if a.action == "add" then
+    if a.allow or not catalog[a.url] then return nil, PRIVATE end
     return write("filtering/add_url", {name=a.name,url=a.url,whitelist=a.allow}, function(_, raw)
       for _, l in ipairs(group(raw, a.allow)) do
         if l.url == a.url and l.name == a.name and l.enabled then return true end
@@ -220,7 +248,7 @@ local function list_plan(a, d, f)
       return true
     end)
   end
-  if not safe_name(target.name) then return nil, PRIVATE end
+  if not catalog[target.url] or not safe_name(target.name) then return nil, PRIVATE end
   body.data = {name=target.name,url=target.url,enabled=a.enabled}
   return write("filtering/set_url", body, function(_, raw)
     for _, l in ipairs(group(raw, allow)) do
@@ -231,7 +259,7 @@ local function list_plan(a, d, f)
 end
 
 function M.plan(a, d, f)
-  if a.rev ~= d.rev then return nil, "adguard_stale" end
+  if not M.current(a.rev, d) then return nil, "adguard_stale" end
   if not d.editable then return nil, "adguard_readonly" end
   local op = a.action
   if op == "protection" then

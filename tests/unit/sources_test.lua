@@ -119,13 +119,17 @@ T.test("adblock_adguard: read-only status from AdGuard; actions refused", functi
   -- the AdGuard Home lookout installed (adguard_managed): protection, refresh and allow rules through its API
   local A = require "lookout.probes.adguard"
   local sent, real_send, real_get = {}, A.send, A.get
-  A.send = function(_, m, path, body) sent[#sent + 1] = { m, path, body }; return "OK" end
-  A.get = function(_, path) if path == "/control/filtering/status" then return { user_rules = { "||ads.example^", "@@||old.example^" } } end end
+  local lists = {{enabled=true, url="https://adguardteam.github.io/HostlistsRegistry/assets/filter_1.txt"}}
+  A.send = function(_, m, path, body) sent[#sent + 1] = { m, path, body }; return '{"updated":1}' end
+  A.get = function(_, path) if path == "/control/filtering/status" then return { filters=lists, user_rules = { "||ads.example^", "@@||old.example^" } } end end
   local ok, err = pcall(function()
     local p = B.new({ cfg = { adguard_managed = true } })
     T.eq(p.read_only, false)
     T.eq(p:set(false), true); T.same(sent[1], { "POST", "/control/protection", { enabled = false } })
     T.eq(p:update(), true); T.same(sent[2], { "POST", "/control/filtering/refresh", { whitelist = false } })
+    lists[1].url = "https://custom.example/list"
+    T.same({p:update()}, {nil, "adguard_private"})
+    T.eq(#sent, 2)
     T.eq(p:allow("New.Example"), true)
     T.same(sent[3], { "POST", "/control/filtering/set_rules", { rules = { "||ads.example^", "@@||old.example^", "@@||new.example^" } } })
     T.eq(p:allow("old.example", false), true)

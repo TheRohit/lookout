@@ -78,7 +78,7 @@ Open **Daily usage** on a device's page to filter daily usage to that device, ev
 ![Logs](screens/logs.png)
 
 ### Settings
-Connect an existing AdGuard Home to check protection, filtering, enabled lists and rule counts. Refresh, reconnect or forget the connection without changing DNS or taking over the installation. It starts read-only. With permission, manage protection, subscriptions, domain exceptions and custom rules, and search the last 50 queries on demand. Privacy mode on any device disables query search.
+Connect an existing AdGuard Home to check protection, filtering, enabled lists and rule counts. Refresh, reconnect or forget the connection without changing DNS or taking over the installation. It starts read-only. With permission, manage protection, catalog blocklists, domain exceptions and custom rules, and search the last 50 queries on demand. Privacy mode on any device disables query search.
 
 Device policies can override filtering, parental controls, Safe Search, Safe Browsing and service blocks for an identified DNS client. Managed servers also support DNS over HTTPS and DNS over QUIC for the network or one client. A client must send a persistent ID over encrypted DNS or have a MAC binding from the server's own DHCP service. Temporary IPs aren't used.
 

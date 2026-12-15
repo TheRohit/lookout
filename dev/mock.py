@@ -1317,6 +1317,8 @@ def write(op, a):
         time.sleep(2); OPT['adguard-mine'] = True; AB['on'] = True; return 200, {'ok': True, 'user': 'lookout', 'link': 'http://192.168.1.1:3000'}
     if op == 'adguard_remove':
         if not OPT.get('adguard-mine'): return 400, {'error': 'adguard_not_managed'}
+        if DNS_UP['provider'] in ('google_doh', 'cloudflare_doh', 'adguard_doq'):
+            return 400, {'error': 'adguard_dns_encrypted'}
         time.sleep(1); OPT['adguard-mine'] = None; AB['since'] = time.time(); return 200, {'ok': True}
     if op == 'adguard_drop_list':
         if not OPT.get('adguard-mine'): return 400, {'error': 'adguard_not_managed'}

@@ -2079,7 +2079,15 @@ grant. There is a single dashboard key, not a separate administrator role.
 hashes a stable snapshot and plans one allowlisted POST. Read before and after;
 never replay an ambiguous write. This is not an upstream compare-and-swap:
 simultaneous edits outside Lookout can still race. Legacy rule writers queue
-through the collector and exclude the same background lock.
+through the collector. The collector and workers serialize startup, claim
+and release via a separate lock inode. Legacy writes and scheduled refresh
+check the same reservation and the pending restart marker before acting.
+Only the two catalog HTTPS blocklists can be added. Refresh and toggle
+cannot fetch arbitrary URLs. AdGuard handles redirects and resolution.
+A zero refresh count cannot prove that downloads succeeded. Permission
+changes report the persisted grant even when a subsequent status read fails.
+An incomplete package rollback can leave a private adguard.pending receipt;
+retry requires matching identity and no configuration, credentials or process.
 
 Device controls use a separate on-demand revision in `adguard_policies.lua`.
 Read /control/blocked_services/all (512 KiB ceiling for its embedded artwork;
@@ -2088,7 +2096,7 @@ Return only service IDs/names and eligible single clients. Never bind by IP,
 auto_clients or the local neighbor table. The revision covers the connection,
 full persistent records, lease bindings, local route and service catalog.
 Preserve unknown fields, privacy flags, schedules and tags on the whole-client
-POST. Recheck after a slow resolver test. The upstream update is by name, not
+POST. Recheck immediately before every write, including after a slow resolver test. The upstream update is by name, not
 conditional on the old ID: simultaneous external rename/reuse can still race.
 No delete operation. DNS changes share the adguard lock and the encrypted
 resolver preflight in dns_provider.lua; the filtering grant alone is never
@@ -2099,8 +2107,9 @@ storage. A fresh install can have no privacy file until its first opt-in;
 an existing file must be readable and empty. USB storage must match the router marker. Only a fixed 50-entry window is requested;
 search and projection are local. The collector issues one short-lived permit
 in cmd-done, checked again at worker completion and API delivery, invalidated
-by privacy mode or connection/access changes. Query results expire after 30 s
-and are removed on a subsequent collector pass. They never enter state or sync.
+by privacy mode or connection/access changes. Query permits use /proc/uptime
+and expire after 30 s. Rename the permit before replacing the terminal result;
+a failed replacement stays masked and is retried by the collector. They never enter state or sync.
 Run `node dev/test-filtering.mjs`, `python3 dev/test_mock_filtering.py` and
 the adguard_filter Lua suites. Use the mock's `--adguard-mine` for editing.
 

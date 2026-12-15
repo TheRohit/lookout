@@ -93,6 +93,10 @@ T.test("adguard_http: writes are bounded, never replayed and never return upstre
     T.same(http.get(ctx,link,"/control/filtering/status").user_rules,{})
     reply='HTTP/1.0 200 OK\r\n\r\n{"enabled":true,"filters":[]}'
     T.eq(http.get(ctx,link,"/control/filtering/status").user_rules,nil)
+    reply='HTTP/1.0 200 OK\r\n\r\n{"other":[{"user_rules":null}],"label":"}{"}'
+    T.eq(http.get(ctx,link,"/control/filtering/status").user_rules,nil)
+    reply='HTTP/1.0 200 OK\r\n\r\n{"other":{"user_rules":null},"user_rules" : null}'
+    T.same(http.get(ctx,link,"/control/filtering/status").user_rules,{})
   end)
 end)
 
@@ -137,6 +141,9 @@ T.test("adguard_http: HTTPS pins every request and passes auth only through stdi
     for _, s in ipairs({"curl -q", "--proxy ''", "--max-redirs 0", "--resolve 'dns.lan:444:192.168.1.2'", "head -c"}) do
       assert(command:find(s,1,true),s)
     end
+    link.user, link.password = string.rep("\\",128), string.rep("\\",512)
+    assert(http.get(ctx,link,status))
+    assert(#config <= 1024 and not config:find("\\",1,true))
     command, addr = nil, "8.8.8.8"
     assert(select(2,http.get(ctx,link,status)) == "adguard_invalid" and not command)
     addr, reply = "10.1.2.3", "\n000:60\n"

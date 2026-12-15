@@ -117,6 +117,16 @@ local function https(ctx, base, host, port, path, auth, payload)
   return code, body
 end
 
+-- jsonc drops null members. Reparse with the candidate null marked true:
+-- only a top-level member can produce a top-level marker, regardless of
+-- nesting, braces in strings or field order. Called only for absent keys.
+local function explicit_null(body, key)
+  local marked, n = body:gsub('("' .. key .. '"%s*:%s*)null(%s*[,}])', '%1true%2')
+  if n == 0 then return false end
+  local ok, doc = pcall(sys.json.parse, marked)
+  return ok and type(doc) == "table" and doc[key] == true
+end
+
 local function request(ctx, connection, path, payload)
   local base, host, port = origin(connection.url)
   local user, pass = connection.user, connection.password
@@ -144,9 +154,9 @@ local function request(ctx, connection, path, payload)
   -- The server can also return an explicit null slice before the first
   -- custom rule. An omitted field must stay locked, not be overwritten.
   if path == "/control/filtering/status" and parsed.user_rules == nil and
-      body:match('[,{]%s*"user_rules"%s*:%s*null%s*[,}]') then parsed.user_rules = {} end
+      explicit_null(body, "user_rules") then parsed.user_rules = {} end
   if path == "/control/clients" and parsed.clients == nil and type(parsed.supported_tags) == "table"
-    and body:match('^%s*{%s*"clients"%s*:%s*null%s*[,}]') then parsed.clients = {} end
+    and explicit_null(body, "clients") then parsed.clients = {} end
   return parsed
 end
 local reads = { ["/control/status"]=true, ["/control/filtering/status"]=true,

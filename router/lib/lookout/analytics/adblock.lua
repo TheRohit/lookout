@@ -73,8 +73,13 @@ local function adblock_tick(t)
   local wait = empty and (EMPTY_WAIT[math.max(empty_n, 1)] or EMPTY_WAIT[#EMPTY_WAIT]) or 1800
   if M.ab.on and not M.ab.busy and s.managed ~= false and not ONESHOT and t - ab_try > wait and
      (empty or not upd or t - upd > 172800 or (t - upd > 72000 and sys.date("%H") == "04")) then
-    ab_try = t; if empty then empty_n = empty_n + 1 end
-    L.probes.adblock:update()
+    local function update()
+      ab_try = t; if empty then empty_n = empty_n + 1 end
+      L.probes.adblock:update()
+      return true
+    end
+    if sys.replay then update()
+    else require("lookout.spool").with_adguard_idle(L.cfg.run_dir, update) end
   end
 end
 M.tick = adblock_tick

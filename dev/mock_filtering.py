@@ -7,6 +7,7 @@ import time
 from copy import deepcopy
 
 _lock = threading.Lock()
+_catalog = {f'https://adguardteam.github.io/HostlistsRegistry/assets/filter_{i}.txt' for i in (1, 2)}
 _state = {}
 _filters = {'filtering', 'parental', 'safe_search', 'safe_browsing'}
 _services = {'youtube': 'YouTube', 'discord': 'Discord', 'tiktok': 'TikTok', 'facebook': 'Facebook',
@@ -38,12 +39,13 @@ def reset():
                                _device('02:00:00:00:00:21', 'Laptop', 'mac', False),
                                dict(_device('office', 'Office'), dns='custom')],
                       rules=['! Local exceptions', '@@||news.example.org^', '||ads.example.org^'],
-                      lists=[dict(id='b1', name='AdGuard DNS filter', enabled=True,
+                      lists=[dict(id=hashlib.sha256(min(_catalog).encode()).hexdigest(), name='AdGuard DNS filter', enabled=True,
+                                  can_refresh=True, can_toggle=True,
                                   allow=False, count=202849, updated=updated),
                              dict(id='b2', name='Tracking domains', enabled=False,
-                                  allow=False, count=13420, updated=updated),
+                                  can_refresh=False, can_toggle=False, allow=False, count=13420, updated=updated),
                              dict(id='a1', name='Work exceptions', enabled=True,
-                                  allow=True, count=34, updated=updated)])
+                                  can_refresh=False, can_toggle=False, allow=True, count=34, updated=updated)])
 
 
 reset()
@@ -89,21 +91,14 @@ def _add(a, now):
     name, url = a.get('name'), a.get('url')
     if not _text(name, 128) or not name.strip() or '://' in name or not _text(url, 2048):
         return _error()
-    match = re.fullmatch(r'https://([a-zA-Z0-9.-]+)(?:/[^\s?#\\]*)?', url)
-    if not match:
-        return _error()
-    host = match[1].lower()
-    private = ('.local', '.localhost', '.lan', '.internal', '.home', '.arpa', '.localdomain')
-    if '.' not in host or host.endswith(private) or re.fullmatch(r'[0-9.]+', host):
+    if a['allow'] or url not in _catalog:
         return _error('private')
-    if not _domain(host) or not re.fullmatch('[a-z]{2,63}', host.split('.')[-1]):
-        return _error()
     # Only the opaque fingerprint survives this request, including for duplicate checks.
     key = hashlib.sha256(url.encode()).hexdigest()
     if any(row['id'] == key for row in _state['lists']):
         return _error('duplicate')
     _state['lists'].append(dict(id=key, name=name.strip(), enabled=True,
-                                allow=a['allow'], count=128, updated=now))
+                                can_refresh=True, can_toggle=True, allow=False, count=128, updated=now))
 
 
 def _queries(search, now):
@@ -214,6 +209,8 @@ def _request(a, managed, connected, now):
         s.update(protection=a['enabled'], until=now + minutes * 60 if minutes else 0)
     elif action == 'refresh':
         rows = [r for r in s['lists'] if r['allow'] == a['allow'] and r['enabled']]
+        if any(not row['can_refresh'] for row in rows):
+            return _error('private')
         for row in rows:
             row['updated'] = now
     elif action == 'add':
@@ -226,8 +223,10 @@ def _request(a, managed, connected, now):
             return _error()
         if action == 'remove':
             s['lists'].remove(row)
-        else:
+        elif row['can_toggle']:
             row['enabled'] = a['enabled']
+        else:
+            return _error('private')
     else:
         rules = a.get('rules')
         if action == 'domain':
@@ -248,6 +247,8 @@ def _request(a, managed, connected, now):
         return _policies(managed)
     s['rev'] = secrets.token_hex(32)
     code, body = _status(managed)
+    if action == 'permission':
+        body['permission_saved'] = True
     if action == 'refresh':
-        body['updated'] = len(rows)
+        body.update(updated=len(rows), updates_confirmed=bool(rows))
     return code, body

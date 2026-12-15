@@ -24,7 +24,7 @@
 --       o.probe_sizes: ask the package manager for the sizes (it may fetch its index)
 --   install(ctx) -> { ok, user, link } | nil, why, detail
 --       why: (offer's) | install_failed | configured | no_answer | api | random
---   remove(ctx) -> { ok } | nil, why        why: not_managed | dns_no_answer
+--   remove(ctx) -> { ok } | nil, why        why: not_managed | dns_no_answer | dns_encrypted
 --   login(cfg) -> { user, pass, link } | nil, "not_managed"
 --   ctx = { cfg, base, data, run }
 local sys = require "lookout.sys"
@@ -124,11 +124,15 @@ end
 -- the package's settings file and work dir (from its UCI once installed)
 local function yaml_path()
   local u = sh("uci -q get adguardhome.config.config_file"):match("^%s*(/%S+)")
+  u = u or sh("uci -q get adguardhome.config.config"):match("^%s*(/%S+)")
   if u then return u end
   for _, y in ipairs(M.YAMLS) do if sys.exists(y) then return y end end
   return M.YAMLS[1]
 end
-local function work_dir() return sh("uci -q get adguardhome.config.work_dir"):match("^%s*(/%S+)") or M.WORK end
+local function work_dir()
+  return sh("uci -q get adguardhome.config.work_dir"):match("^%s*(/%S+)")
+    or sh("uci -q get adguardhome.config.workdir"):match("^%s*(/%S+)") or M.WORK
+end
 -- A custom UCI path or an old password file does not grant us ownership.
 function M.existing_yaml()
   local path = yaml_path()
@@ -155,6 +159,29 @@ function M.disable_querylog_file(yaml)
   return changed and table.concat(out, "\n") or nil
 end
 
+-- Only a failed rollback can leave this receipt. Bind it to the same package
+-- installation and settings, not merely a package name or an old password.
+local receipt = "/etc/lookout/adguard.pending"
+local function identity()
+  -- Both stock releases ship nixio, but neither guarantees a stat command.
+  local st = sys.lstat("/etc/init.d/adguardhome")
+  if not st or st.type ~= "reg" or st.uid ~= 0 or not st.dev or not st.ino or not st.ctime then return end
+  local settings = sh("uci -q show adguardhome")
+  if not settings:match("^adguardhome%.") then return end
+  return require("lookout.sync.sha256").hex(table.concat({st.dev, st.ino, st.ctime, settings}, ":"))
+end
+
+function M.resumable(cfg)
+  local st = sys.lstat(receipt)
+  if not st or st.type ~= "reg" or st.uid ~= 0 or st.modedec ~= 600 then return false end
+  local saved = sys.readf(receipt)
+  if not saved or saved ~= identity() then return false end
+  -- Ignore only the package binary and init script from connection.present.
+  return not sys.exists(passfile(cfg)) and not M.existing_yaml() and not sys.exists("/etc/lookout/adguard-connection.json")
+    and (cfg.adguard_user or "") == "" and (not cfg.adguard_url or cfg.adguard_url == "" or cfg.adguard_url == M.URL)
+    and not sh("pidof AdGuardHome"):match("%d")
+end
+
 local size_cache
 function M.offer(cfg, o)
   cfg = cfg or {}; o = o or {}
@@ -169,14 +196,16 @@ function M.offer(cfg, o)
   -- an AdGuard Home that answers, or asks for a sign-in lookout does not have
   local st, why = A.status(cfg)
   if st or why == "auth" then return { ok = false, why = "running" } end
-  if sys.exists(passfile(cfg)) or require("lookout.adguard_connection").present(cfg) or pl:installed(M.PKG) then
+  local installed = pl:installed(M.PKG)
+  if sys.exists(passfile(cfg)) or (installed and not M.resumable(cfg))
+    or (not installed and require("lookout.adguard_connection").present(cfg)) then
     return { ok = false, why = "configured" }
   end
   local inst, secs = dnsmasq_secs()
   if #inst ~= 1 then return { ok = false, why = "dnsmasq_many" } end
   if (tonumber(secs[inst[1]].port or "53") or 53) ~= 53 then return { ok = false, why = "dns_port" } end
   if not M.firewall_closed(sh("uci -q show firewall")) then return { ok = false, why = "firewall" } end
-  if M.listening(M.WEB_PORT, { sys.readf("/proc/net/tcp"), sys.readf("/proc/net/tcp6") }) and not pl:installed(M.PKG) then
+  if M.listening(M.WEB_PORT, { sys.readf("/proc/net/tcp"), sys.readf("/proc/net/tcp6") }) then
     return { ok = false, why = "port_3000" }
   end
   local mi = sys.readf("/proc/meminfo") or ""
@@ -190,6 +219,7 @@ function M.offer(cfg, o)
     elseif d then size_cache = { download_bytes = d.download_bytes, installed_bytes = d.installed_bytes, estimated = d.estimated } end
   end
   if size_cache then r.download_bytes, r.installed_bytes, r.estimated = size_cache.download_bytes, size_cache.installed_bytes, size_cache.estimated or nil end
+  if installed then r.download_bytes, r.installed_bytes, r.estimated = 0, 0, nil end
   local fs = sys.statvfs(sys.exists("/overlay") and "/overlay" or "/")
   r.free_bytes = fs and fs.free or nil
   if fs and fs.free < r.installed_bytes + M.SPARE_BYTES then r.ok = false; r.why = "flash" end
@@ -328,8 +358,10 @@ local function undo(pl, st)
   if st.staged then sys.exec("uci revert dhcp"); dnsmasq_restart() end
   if st.fresh_yaml then sys.remove(st.yaml); sys.remove(st.pf) end
   if st.fresh_pkg then
+    local id = identity()
     pl:remove(M.PKG)
-    if st.fresh_yaml then sys.exec("rm -rf " .. q(st.work)) end
+    if id and pl:installed(M.PKG) and id == identity() then sys.writef_private(receipt, id) end
+    if st.clean_work then sys.exec("rm -rf " .. q(st.work)) end
   end
 end
 
@@ -340,7 +372,13 @@ function M.install(ctx)
   local pl = PL.open({ sys = sys, cfg = cfg })
   local pf = passfile(cfg)
   local st = { pf = pf, fresh_pkg = true }
-  local out = pl:install(M.PKG, { update = true, timeout = M.INSTALL_S }) or ""
+  local out = ""
+  local retry = pl:installed(M.PKG)
+  if retry and not M.resumable(cfg) then return nil, "configured" end
+  if sys.exists(receipt) and not sys.remove(receipt) then return nil, "configured" end
+  if not retry then
+    out = pl:install(M.PKG, { update = true, timeout = M.INSTALL_S }) or ""
+  end
   if not pl:installed(M.PKG) then
     local last = (out:match("([^\n]+)\n*$") or ""):sub(1, 160)
     return nil, "install_failed", last
@@ -349,6 +387,7 @@ function M.install(ctx)
   svc("disable")
   st.yaml, st.work = yaml_path(), work_dir()
   st.fresh_yaml = not sys.exists(st.yaml)
+  st.clean_work = st.fresh_yaml and st.work == M.WORK and not sys.exists(st.work)
   local pass = (sys.readf(pf) or ""):gsub("%s+$", "")
   if pass == "" then
     pass = M.newpass()
@@ -434,6 +473,7 @@ function M.remove(ctx)
   -- preserve the DNS provider selected in AdGuard Home when handing port 53 back to dnsmasq
   local DP = require "lookout.dns_provider"
   local ag_up = DP.read_adguard(cfg)
+  if ag_up and DP.ENCRYPTED[ag_up.provider] then return nil, "dns_encrypted" end
   if ag_up and DP.VALID[ag_up.provider] then
     local dm_now = DP.read_dnsmasq()
     for _, cmd in ipairs(DP.dnsmasq_uci_cmds(dm_ref, ag_up.provider, dm_now and dm_now.inst and dm_now.inst.servers)) do

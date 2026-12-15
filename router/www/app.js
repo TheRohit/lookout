@@ -544,6 +544,7 @@ function agCredentials(user, password, url = '') {
   return '';
 }
 function agSummary(r) {
+  if (r.state === 'detected' && r.retry_install) return 'The last installation did not finish. You can retry the switch below.';
   if (r.state === 'absent') return 'Connect to check status. Filtering changes need separate permission.';
   const address = r.url ? ' · <span class="sen">' + esc(r.url) + '</span>' : '';
   if (r.state === 'detected' && !r.url) return 'Detected, but the web address is unknown. Choose Connect to enter it manually.';
@@ -566,7 +567,7 @@ function resetAgLink() {
   closeAgForm(); $('agLink').hidden = true; put('agSummary', '');
 }
 const agActive = () => S.view === 'settings' && !D.ap && !sessionExpired && $('keybox').hidden;
-const agCanInstall = () => agActive() && !linkAG.busy && !linkAG.error && linkAG.data?.state === 'absent' && $('agForm').hidden;
+const agCanInstall = () => agActive() && !linkAG.busy && !linkAG.error && (linkAG.data?.state === 'absent' || (linkAG.data?.state === 'detected' && linkAG.data.retry_install === true)) && $('agForm').hidden;
 function drawAgLink(a) {
   if (!agActive() || (a?.managed && a.engine === 'adguard') || AG.busy) {
     if (!$('agLink').hidden || linkAG.data || linkAG.busy) resetAgLink();
@@ -600,7 +601,7 @@ async function requestAgLink(action, fields = {}) {
   linkAG.busy = action; linkAG.error = '';
   if (action !== 'status') drawAdSettings();
   try {
-    const r = await call('x', 'adguard_connection', { action, ...fields });
+    const r = await call('x', 'adguard_connection', { action, ...fields }, undefined, { long: true });
     if (epoch !== linkAG.epoch) return;
     if (!r?.ok || !['absent','detected','connected','unavailable','managed','unsupported'].includes(r.state)) throw new Error();
     linkAG.data = r; closeAgForm();
@@ -686,7 +687,7 @@ async function agInstall() {
 async function agRemove() {
   if (AG.busy) return;
   const yes = await ask({ title: 'Switch back to the built-in list?', ok: 'Switch back', danger: true,
-    body: 'AdGuard Home is removed with its settings and lists, and the built-in list blocks again. Name lookups pause for a few seconds.' });
+    body: 'AdGuard Home is removed with its settings and lists, and the built-in list blocks again. It uses unencrypted DNS. If the current provider cannot be verified, the router uses its previous DNS settings. Name lookups pause for a few seconds.' });
   if (!yes) return;
   AG.busy = 'remove'; drawAdSettings();
   try { await call('x', 'adguard_remove', {}, undefined, { long: true }); toast('Back on the built-in list'); AG.until = Date.now() + 60000; }
@@ -2247,7 +2248,7 @@ function render() {
   if (wait) wait.then(() => { lazyErr.delete(viewAt); if (D) render(); }).catch(() => {
     if (!lazyErr.has(viewAt)) { lazyErr.add(viewAt); toast('Could not load this page. Trying again.', 'bad'); }
   });
-  keep({ dash: drawDash, clients: () => { drawFilters(); drawList(); drawDetail(); }, topo: drawTopo, radios: drawRadios, flows: drawFlows, logs: () => { drawEvents(); drawDays(); }, settings: drawSettings, filtering: () => window.LK_FILTERING?.draw(), aps: () => window.LK_APS && window.LK_APS.draw(), vpn: () => window.LK_VPN && window.LK_VPN.draw(), ins: () => window.LK_INS && window.LK_INS.draw(), map: () => window.LK_MAP && window.LK_MAP.draw(), wifi: () => window.LK_WIFI && window.LK_WIFI.draw(), channels: () => window.LK_CHAN && window.LK_CHAN.draw(), perf: () => window.LK_PERF && window.LK_PERF.draw(), sync: () => window.LK_SYNC && window.LK_SYNC.draw(), remote: () => window.LK_REMOTE && window.LK_REMOTE.draw() }[S.view]);
+  keep({ dash: drawDash, clients: () => { drawFilters(); drawList(); drawDetail(); }, topo: drawTopo, radios: drawRadios, flows: drawFlows, logs: () => { drawEvents(); drawDays(); }, settings: drawSettings, filtering: () => !sessionExpired && window.LK_FILTERING?.draw(), aps: () => window.LK_APS && window.LK_APS.draw(), vpn: () => window.LK_VPN && window.LK_VPN.draw(), ins: () => window.LK_INS && window.LK_INS.draw(), map: () => window.LK_MAP && window.LK_MAP.draw(), wifi: () => window.LK_WIFI && window.LK_WIFI.draw(), channels: () => window.LK_CHAN && window.LK_CHAN.draw(), perf: () => window.LK_PERF && window.LK_PERF.draw(), sync: () => window.LK_SYNC && window.LK_SYNC.draw(), remote: () => window.LK_REMOTE && window.LK_REMOTE.draw() }[S.view]);
 }
 /* ---------- health banner: state.health[] (regressions since setup, plan 16.8). Dismissed items stay hidden until they clear and come back. ---------- */
 const HB = (() => { try { return JSON.parse(localStorage.getItem('lookout_health') || '{}'); } catch (e) { return {}; } })();

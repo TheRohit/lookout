@@ -78,8 +78,14 @@ function P:set(on)
 end
 function P:update()
   if self.read_only then return nil, "read_only" end
-  -- AdGuard refreshes in the request; lookout does not wait for the downloads
-  A.send(self.cfg, "POST", "/control/filtering/refresh", { whitelist = false }, 2)
+  local f = A.get(self.cfg, "/control/filtering/status")
+  if not f then return nil, "adguard_unverified" end
+  if not require("lookout.adguard_filters").can_refresh(f.filters) then return nil, "adguard_private" end
+  local reply = A.send(self.cfg, "POST", "/control/filtering/refresh", { whitelist = false }, 2)
+  local ok, result = pcall(sys.json.parse, reply or "")
+  if not ok or type(result) ~= "table" or type(result.updated) ~= "number" or result.updated <= 0 then
+    return nil, "adguard_unverified"
+  end
   return true
 end
 function P:allow(d, yes)

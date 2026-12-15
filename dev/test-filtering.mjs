@@ -7,6 +7,7 @@ const nodes = {}, calls = [], replies = [];
 let confirmed = false;
 function node(id) {
   return nodes[id] = { value: '', checked:false, focus() {}, classList: { toggle() {} }, scrollIntoView() {},
+    querySelectorAll(selector) { return [selector.startsWith('button') ? nodes.agMinutes : nodes.agRules].filter(Boolean); },
     set innerHTML(html) {
       this.html = html;
       for (const [, key, attrs] of html.matchAll(/ id="(ag\w+)"([^>]*)/g)) node(key).checked = attrs.includes('checked');
@@ -75,7 +76,9 @@ assert.equal(calls.length, 5);
 confirmed = false;
 await click('status');
 assert.equal(calls.length, 5);
-assert.equal(nodes.agBody.disabled, true);
+assert.equal(nodes.agBody.disabled, false);
+assert.equal(nodes.agRules.readOnly, true);
+assert.equal(nodes.agMinutes.disabled, true);
 confirmed = true;
 replies.push(editable);
 await click('status');
@@ -96,6 +99,20 @@ finish({ ok: true, queries: [{ domain: 'private', ts: 1 }] });
 await pending;
 assert.equal(nodes.agResults, undefined);
 assert.equal(calls.length, 9);
+for (const enabled of [true,false]) {
+  if (!enabled) { replies.push(editable); await click('status'); }
+  replies.push({ok:true, permission_saved:true, status_unavailable:true, editable:enabled});
+  await click('permission');
+  assert.equal(nodes.agBody.html, '');
+  assert.match(nodes.agNotice.textContent, enabled ? /Access granted/ : /Access revoked/);
+}
+replies.push(editable); await click('status');
+nodes.agListUrl.value = 'https://adguardteam.github.io/HostlistsRegistry/assets/filter_2.txt';
+replies.push(editable); await submit('add');
+assert.equal(calls.at(-1).allow, false);
+assert.equal(calls.at(-1).name, 'AdAway Default Blocklist');
+replies.push({...editable, updated:0, updates_confirmed:false}); await click('refresh');
+assert.match(nodes.agNotice.textContent, /No updates confirmed/);
 leave();
 // Policy revisions and drafts are independent of the filtering snapshot.
 const device = { key:'c'.repeat(64), kind:'mac', name:'<phone>', identifier:'<mac>', configured:false,

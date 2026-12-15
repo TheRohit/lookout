@@ -28,7 +28,11 @@ local function rig(fn)
   local real = {http.get,http.post,links.saved,dns.read_dnsmasq,dns.test_encrypted}
   http.get = function(_,c,path)
     x.gets = x.gets+1
-    if path == "/control/clients" then return {clients=clone(x.clients),auto_clients={{name="secret"}}} end
+    if path == "/control/clients" then
+      local result = {clients=clone(x.clients),auto_clients={{name="secret"}}}
+      if x.concurrent then x.clients[1].ignore_querylog=true end
+      return result
+    end
     if path == "/control/dhcp/status" then return x.dhcp end
     T.eq(path,"/control/blocked_services/all")
     return {blocked_services={{id="video",name="Video",icon_svg="secret"},{id="chat",name="Chat"}}}
@@ -42,6 +46,13 @@ local function rig(fn)
       T.eq(b.name,x.clients[1].name)
       x.clients[1]=clone(b.data)
       if x.strip then x.clients[1].ignore_querylog=false end
+    end
+    if x.omit_empty then
+      for _,record in ipairs(x.clients) do
+        for _,k in ipairs({"blocked_services","tags","upstreams"}) do
+          if record[k] and #record[k]==0 then record[k]=nil end
+        end
+      end
     end
     return {}
   end
@@ -169,6 +180,51 @@ T.test("adguard policies: encrypted override retains local suffix, reset and cus
     a.dns="custom"; T.ok(x.run(a)); T.eq(x.clients[1].upstreams[1],"10.0.1.1")
     x.clients[1].upstreams={"https://user:secret@resolver.invalid/dns-query"}
     T.eq(#assert(x.run()).devices,0)
+  end)
+end)
+T.test("adguard policies: one lease collection suffices, malformed siblings fail closed",function()
+  rig(function(x)
+    x.clients={}
+    local l={mac=address,ip="10.0.0.6",expires="2037-01-01T00:00:00Z"}
+    x.dhcp={enabled=true,leases={l}}
+    T.eq(assert(x.run()).devices[1].identifier,address)
+    x.dhcp={enabled=true,static_leases={l}}
+    T.eq(assert(x.run()).devices[1].identifier,address)
+    x.dhcp.leases=false
+    T.eq(#assert(x.run()).devices,0)
+  end)
+end)
+T.test("adguard policies: empty optional lists may disappear on add and reset",function()
+  rig(function(x)
+    x.clients={}; x.link.managed=true; x.omit_empty=true
+    local a=request(assert(x.run())); a.client_id="tablet"; a.blocked={}
+    local d=assert(x.run(a))
+    a=request(d); a.dns="google_doh"
+    d=assert(x.run(a))
+    a=request(d); a.blocked={}
+    d=assert(x.run(a))
+    T.eq(d.devices[1].dns,"inherit"); T.eq(#d.devices[1].blocked,0)
+    x.clients[1].tags=false
+    T.eq(#assert(x.run()).devices,0)
+  end)
+end)
+T.test("adguard policies: a retired service excludes the client from edits",function()
+  rig(function(x)
+    local a=request(assert(x.run()))
+    x.clients[1].blocked_services={"retired"}
+    local d=assert(x.run())
+    T.eq(#d.devices,0); T.eq(d.skipped,1)
+    a.rev=d.rev
+    T.eq(select(2,x.run(a)),"adguard_stale"); T.eq(x.posts,0)
+  end)
+end)
+T.test("adguard policies: recheck privacy before a filtering-only update",function()
+  rig(function(x)
+    x.clients[1].ignore_querylog=false
+    local a=request(assert(x.run()))
+    x.concurrent=true
+    T.eq(select(2,x.run(a)),"adguard_stale")
+    T.eq(x.posts,0); T.ok(x.clients[1].ignore_querylog)
   end)
 end)
 T.test("adguard policies: one attempt on ambiguous writes, require full readback",function()

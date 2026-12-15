@@ -113,11 +113,11 @@ Configure router details, upstream DNS provider (your ISP's automatic servers, a
 
 If Lookout installed AdGuard Home, **Settings → DNS provider** offers DNS over HTTPS (DoH) and DNS over QUIC (DoQ). These encrypt the connection **from the router to the resolver**. They don't encrypt the link from a device to the router. Local names still go to the router. These choices don't install a new forwarder or change the DHCP server.
 
-Lookout tests a new encrypted resolver before switching. Check the router clock, internet connection and bootstrap DNS settings if the test fails. There is no automatic fallback to a plain upstream. If the router starts without a working clock, DNS may be unavailable until time sync succeeds. To switch back, choose a plain provider or automatic DNS. Removing the managed server returns to the previous built-in DNS settings, not the encrypted preset. Change custom routes or externally managed servers in their own settings.
+Lookout tests a new encrypted resolver before switching. Check the router clock, internet connection and bootstrap DNS settings if the test fails. There is no automatic fallback to a plain upstream. If the router starts without a working clock, DNS may be unavailable until time sync succeeds. Before removing the managed server, select automatic or plain DNS. The built-in list cannot retain an encrypted preset. If the current settings cannot be read during removal, the router returns to its previous DNS settings. If a switch reports a partial change, check that DNS is running and verify both the router and server settings before trying again. Change custom routes or externally managed servers in their own settings.
 
 #### Connect an existing AdGuard Home
 
-Open **Settings → Ad blocker → Existing AdGuard Home** and choose **Connect**. Lookout checks the router for an existing installation, including its configured web port. It doesn't scan other devices. If Lookout detects the server but can’t determine its web address, choose **Connect** and enter it yourself. If the status check fails, choose **Refresh** to retry or **Connect** to enter an address manually. A successful verification replaces any saved connection. Installation stays unavailable until the check confirms there’s no existing installation.
+Open **Settings → Ad blocker → Existing AdGuard Home** and choose **Connect**. Lookout checks the router for an existing installation, including its configured web port. It doesn't scan other devices. If Lookout detects the server but can’t determine its web address, choose **Connect** and enter it yourself. If the status check fails, choose **Refresh** to retry or **Connect** to enter an address manually. A successful verification replaces any saved connection. Installation stays unavailable while another installation is detected. If a failed switch left the same unconfigured package behind, Lookout can offer to retry.
 
 - **On the router:** Use the local web address, such as `http://127.0.0.1:3000`. Only leave both sign-in fields blank if that local service requires no sign-in.
 - **On another device:** Use an HTTPS address such as `https://dns.home.arpa:8443`. Use a private IPv4 address or a hostname that resolves to one. If you specify a port, use 1–65535. The router needs `curl` and must trust the server certificate. Enter both the username and password. Don't include a path or sign-in details in the address.
@@ -134,13 +134,15 @@ Open **Settings → Ad blocker → Ad blocking**. For a server you connected, ch
 
 - **Protection** applies to all devices using this server. Pause for 5, 30 or 60 minutes, resume early, or turn it off until you turn it back on.
 - **Domain rules** block or allow a domain and its subdomains. **Clear** removes only the simple block and allow rules for that domain. More specific rules can still apply.
-- **Blocklists and allowlists** can be updated, disabled or removed. To add one, use a trusted public HTTPS address without credentials, query parameters or fragments. The DNS server downloads the list and handles redirects. Manage private subscriptions on that server.
+- **Blocklists and allowlists** show the lists on the server. **Add a blocklist** offers two trusted sources. To add another list or change one outside the catalog, use the DNS server's own settings. **Check for updates** is available when every enabled list in that group is from the catalog. “No updates confirmed” can mean the lists are current or the downloads failed.
 - **Custom rules** replaces the entire set, including domain rules. Edit up to 256 lines and 8 KiB. Larger lists or rules that may contain secrets stay on the server.
 - **Recent DNS queries** searches up to the last 50 entries by domain, only when you ask. Results clear after 30 seconds. Privacy mode on any device disables this view. Device addresses appear only with per-device site lists enabled.
 
 [Read-only connection](/screens/adguard-readonly.png) · [Filtering controls on a phone](/screens/adguard-filtering.png)
 
 If settings change elsewhere, copy any drafts and **Reload** before editing. Avoid editing from two places at once. If a change can't be verified, reload to see what took effect before trying again.
+
+If Lookout confirms an access change but cannot load settings, the change is already saved. Choose **Reload** rather than submitting it again. If another edit made your draft stale, copy the text before reloading.
 
 **Revoke access** makes the connection read-only without undoing past changes. Reconnecting resets permission. If the server is offline, **Disconnect** in Settings removes the saved sign-in and permission locally.
 
@@ -151,7 +153,7 @@ Open **Ad blocking → Device policies → Load devices**. Select one client or 
 - **Client ID:** Configure the device to send the same ID to this server over encrypted DNS. For example, for a server already set up to accept DNS over HTTPS, a client called `tablet` uses a URL ending in `/dns-query/tablet`. Creating a record does not set up that listener or configure the device. The ID is a label, not a password.
 - **MAC address:** Available only when the DNS server itself provides DHCP and reports a valid lease or reservation. Lookout never assigns a rule to a temporary IP. A router running its own separate DHCP service won't supply those MAC bindings. IP-only, shared and ambiguous records stay in the server's own interface.
 
-Turn off **Use server filtering** to choose list filtering, parental controls, Safe Search or Safe Browsing. Turn off **Use server service blocks** to choose up to 64 services. Existing schedules and search engine choices are preserved. If no search engines were selected, enabling Safe Search selects all supported engines. DNS-based controls can't stop a device from using another DNS server.
+Turn off **Use server filtering** to choose list filtering, parental controls, Safe Search or Safe Browsing. Turn off **Use server service blocks** to choose up to 64 services. Existing schedules and search engine choices are preserved. Avoid editing the same client in another window while saving. The server replaces the whole record and cannot lock it against a simultaneous change. If no search engines were selected, enabling Safe Search selects all supported engines. DNS-based controls can't stop a device from using another DNS server.
 
 If Lookout installed the server, **DNS upstream** can select an encrypted resolver for this client. Custom upstreams and external servers stay read-only for DNS changes. To undo overrides, select **Server default**, turn on both inheritance options and save. This keeps the persistent client. To delete it, use the DNS server's own interface.
 

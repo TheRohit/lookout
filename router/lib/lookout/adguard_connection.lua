@@ -86,7 +86,10 @@ local function discover(ctx)
     local s = http.get(ctx, { url = default, user = "", password = "" }, "/control/status")
     known = valid_status(s)
   end
-  if known then return { ok = true, state = "detected", url = url } end
+  if known then
+    local setup = require("lookout.adguard_setup")
+    return { ok = true, state = "detected", url = url, retry_install = setup.resumable(cfg) or nil }
+  end
   return { ok = true, state = "absent" }
 end
 

@@ -361,7 +361,8 @@ function M.new(ctx)
     if ap() then return nil, AP_MODE end
     local ab = probe("adblock")
     if ab.read_only then return nil, ADGUARD end
-    ab:update()
+    local ok, why = ab:update()
+    if not ok and why then return nil, why end
     return { ok = true }
   end
 

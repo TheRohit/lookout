@@ -24,9 +24,9 @@ Standard builds include a compact manufacturer list. For a larger build, set `LO
 
 ## DNS policies
 
-The dashboard requests persistent clients, DHCP bindings and the service catalog on demand through an authenticated worker. The collector serializes changes with filtering, connection and installation jobs. Only a single persistent client ID or a MAC matched by the DNS server's own DHCP service is eligible. The worker submits one client change and checks the result. Runtime discovery and traffic history aren't used for policy identity.
+The dashboard requests persistent clients, DHCP bindings and the service catalog on demand through an authenticated worker. The collector serializes changes with filtering, connection and installation jobs. Only a single persistent client ID or a MAC matched by the DNS server's own DHCP service is eligible. The worker rechecks the complete client snapshot immediately before submitting one change and checks the result. The upstream API cannot reject concurrent writes atomically. Runtime discovery and traffic history aren't used for policy identity.
 
-On a managed installation, encrypted upstreams use the existing DNS server. It tests the selected resolver with the current bootstrap configuration. Lookout preserves the route to the local domain and does not install a second proxy. External filtering permission cannot switch the upstream provider.
+On a managed installation, encrypted upstreams use the existing DNS server. It tests the selected resolver with the current bootstrap configuration. Lookout preserves the route to the local domain and does not install a second proxy. External filtering permission cannot switch the upstream provider. Managed switches check the local domain, router settings, server configuration and running status. A confirmed failure restores the previous router settings only if they still match the attempted change. Uncertain writes are not repeated.
 
 ## Resource footprint
 

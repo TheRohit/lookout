@@ -1,10 +1,11 @@
 local T = ...
 local M = require "lookout.adguard_filters"
 local sys = require "lookout.sys"
+local base = "https://adguardteam.github.io/HostlistsRegistry/assets/filter_"
 local function fixture()
   return {protection_enabled=true}, {enabled=true,
-    filters={{id=1,name="Base",url="https://lists.example.com/base",enabled=true,rules_count=5}},
-    whitelist_filters={{id=2,name="Exceptions",url="https://lists.example.com/allow",enabled=false,rules_count=2}},
+    filters={{id=1,name="Base",url=base.."1.txt",enabled=true,rules_count=5}},
+    whitelist_filters={{id=2,name="Exceptions",url=base.."2.txt",enabled=false,rules_count=2}},
     user_rules={"! keep", "||EXAMPLE.com^", "", "@@||example.com^$important", "# unchanged\t"}}
 end
 local function doc(st,f) return assert(M.status(st,f,false,true,"connection")) end
@@ -78,20 +79,22 @@ T.test("adguard_filters: allowlist endpoints, duplicate URLs and readback", func
   local _,err = plan(doc(s,f),f,{action="add",name="Dup",url=p.body.url,allow=false}); T.eq(err,"adguard_duplicate")
   p = plan(doc(s,f),f,{action="remove",id=id}); T.ok(p.body.whitelist); T.eq(p.verify(doc(s,f),f),false)
   local old = f.whitelist_filters; f.whitelist_filters={}; T.ok(p.verify(doc(s,f),f))
-  p = plan(doc(s,f),f,{action="add",name="Exceptions",url=old[1].url,allow=true})
-  T.eq(p.verify(doc(s,f),f),false); f.whitelist_filters=old; T.ok(p.verify(doc(s,f),f))
+  T.eq(M.validate({action="add",name="Exceptions",url=old[1].url,allow=true,rev=rev}),nil)
+  p = plan(doc(s,f),f,{action="add",name="Exceptions",url=old[1].url,allow=false})
+  T.eq(p.verify(doc(s,f),f),false); f.filters[2]=old[1]; T.ok(p.verify(doc(s,f),f))
+  f.filters[2]=nil; f.whitelist_filters=old
   T.ok(plan(doc(s,f),f,{action="refresh",allow=true}).body.whitelist)
 end)
 
 T.test("adguard_filters: existing URL aliases do not block unrelated list actions", function()
   local s,f = fixture()
-  f.whitelist_filters[1].url = "https://LISTS.example.com/base"
+  f.whitelist_filters[1].url = base:gsub("adguardteam","ADGUARDTEAM").."1.txt"
   local d=doc(s,f)
   T.ok(plan(d,f,{action="refresh",allow=false}))
   T.ok(plan(d,f,{action="toggle",id=d.lists[1].id,enabled=false}))
   T.ok(plan(d,f,{action="remove",id=d.lists[2].id}).body.whitelist)
-  T.ok(plan(d,f,{action="add",name="Other",url="https://lists.example.com/other",allow=false}))
-  local _,err=plan(d,f,{action="add",name="Dup",url=f.filters[1].url,allow=true})
+  T.ok(plan(d,f,{action="add",name="Other",url=base.."2.txt",allow=false}))
+  local _,err=plan(d,f,{action="add",name="Dup",url=f.filters[1].url,allow=false})
   T.eq(err,"adguard_duplicate")
   f.filters[2]={id=3,name="Duplicate",url=f.filters[1].url,enabled=false,rules_count=0}
   local fresh=doc(s,f)
@@ -105,5 +108,25 @@ T.test("adguard_filters: pause uses milliseconds without a ticking revision", fu
   local p = plan(doc(s,f),f,{action="protection",enabled=false,minutes=5})
   T.eq(p.body.duration,300000); s.protection_enabled=false; T.eq(p.verify(doc(s,f)),false)
   s.protection_disabled_duration=299900; local d=doc(s,f); T.ok(p.verify(d)); T.ok(d.paused_until > sys.now())
-  s.protection_disabled_duration=298900; T.eq(doc(s,f).rev,d.rev)
+  local observed=assert(M.status(s,f,false,true,"connection",100))
+  s.protection_disabled_duration=298900
+  T.eq(M.status(s,f,false,true,"connection",101).rev,observed.rev)
+  T.ok(M.current(observed.rev,M.status(s,f,false,true,"connection",102)))
+  s.protection_disabled_duration=3600000
+  T.eq(select(2,plan(doc(s,f),f,{action="protection",enabled=true,rev=d.rev})),"adguard_stale")
+end)
+
+T.test("adguard_filters: only enabled catalog entries may be downloaded", function()
+  local s,f = fixture()
+  for _,url in ipairs({"https://lists.example.com/base",base.."1.txt/extra","/tmp/local"}) do
+    T.eq(M.validate({action="add",url=url,name="List",allow=false,rev=rev}),nil)
+    f.filters[2]={id=3,name="External",url=url,enabled=false,rules_count=0}
+    local d=doc(s,f)
+    T.eq(d.lists[2].can_refresh,false); T.eq(d.lists[2].can_toggle,false)
+    T.eq(plan(d,f,{action="toggle",id=d.lists[2].id,enabled=true}),nil)
+    T.ok(plan(d,f,{action="refresh",allow=false}))
+    f.filters[2].enabled=true
+    T.eq(plan(doc(s,f),f,{action="refresh",allow=false}),nil)
+    T.ok(plan(doc(s,f),f,{action="refresh",allow=true}))
+  end
 end)

@@ -32,6 +32,7 @@ local function rig(fn)
   local old = {get=http.get}
   local function stub(k,v) old[k]=sys[k]; sys[k]=v end
   stub("lstat",function(p)
+    if p=="/etc/lookout/adguard.pending" then return nil end
     if p=="/etc/lookout" then
       if x.missing then return nil end
       return {type="dir",uid=0,modestr=x.dir_mode or "rwxr-x---"}

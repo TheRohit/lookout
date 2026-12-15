@@ -79,19 +79,22 @@ end
 -- dnsmasq reservation, Lookout's neighbor cache or a recent query cannot.
 local function bindings(dhcp, ids)
   local found, used, conflicts = {}, {}, {}
-  if not dhcp or dhcp.enabled ~= true or not array(dhcp.leases, 512)
-      or not array(dhcp.static_leases, 512) then return found end
+  if not dhcp or dhcp.enabled ~= true then return found end
+  local dynamic, static = dhcp.leases, dhcp.static_leases
+  if dynamic == nil then dynamic = {} end
+  if static == nil then static = {} end
+  if not array(dynamic, 512) or not array(static, 512) then return found end
   for id in pairs(ids) do
     if id:find("/",1,true) then return found end -- a network could shadow a MAC
   end
   local now = sys.time()
-  for _, group in ipairs({dhcp.leases, dhcp.static_leases}) do
+  for _, group in ipairs({dynamic, static}) do
     for _, l in ipairs(group) do
       if type(l) ~= "table" then return {} end
       local m, ip = mac(l.mac), l.ip
       local expiry = parse_time(l.expires)
       if m and type(ip) == "string" and ip:match("^%d+%.%d+%.%d+%.%d+$")
-          and (group == dhcp.static_leases or (expiry and expiry > now)) then
+          and (group == static or (expiry and expiry > now)) then
         if used[ip] and used[ip] ~= m then conflicts[used[ip]], conflicts[m] = true, true end
         if ids[ip] or (found[m] and found[m] ~= ip) then conflicts[m] = true end
         found[m], used[ip] = ip, m
@@ -120,15 +123,21 @@ local function blank(id)
     filtering_enabled=true, parental_enabled=false, safebrowsing_enabled=false,
     safe_search={enabled=false}, blocked_services={}, upstreams={}, tags={}}
 end
+local optional_lists = {"blocked_services", "upstreams", "tags"}
 local function supported(x, catalog)
+  -- jsonc drops null slices. Normalize only these optional lists, never
+  -- malformed values or required identifiers.
+  for _,k in ipairs(optional_lists) do
+    if x[k] == nil then x[k] = {} end
+  end
   if not bool(x.use_global_settings) or not bool(x.use_global_blocked_services)
       or not bool(x.filtering_enabled) or not bool(x.parental_enabled) or not bool(x.safebrowsing_enabled)
       or type(x.safe_search) ~= "table" or not bool(x.safe_search.enabled)
-      or not services(x.blocked_services or {}, catalog) or not array(x.upstreams or {}, 32)
-      or not array(x.tags or {}, 128) then return false end
+      or not services(x.blocked_services, catalog) or not array(x.upstreams, 32)
+      or not array(x.tags, 128) then return false end
   for _,v in pairs(x.safe_search) do if not bool(v) then return false end end
   -- Don't round-trip private resolver URLs through the management transport.
-  for _,u in ipairs(x.upstreams or {}) do
+  for _,u in ipairs(x.upstreams) do
     if type(u) ~= "string" or u:find("[%c@?#]") or (u:find("://",1,true) and not u:match("^https://[%w.%-]+/dns%-query$")
         and not u:match("^%a+://[%w.%-]+$")) then return false end
   end
@@ -170,7 +179,7 @@ local function snapshot(ctx, c)
     local d = {key=key(id),identifier=id,kind=mac(id) and "mac" or "client_id",name=x.name,
       configured=configured,inherit=x.use_global_settings,filtering=x.filtering_enabled,
       parental=x.parental_enabled,safe_search=x.safe_search.enabled,safe_browsing=x.safebrowsing_enabled,
-      inherit_services=x.use_global_blocked_services,blocked=x.blocked_services or {},dns=provider(x.upstreams or {},route)}
+      inherit_services=x.use_global_blocked_services,blocked=x.blocked_services,dns=provider(x.upstreams,route)}
     doc.devices[#doc.devices+1] = d
     rows[d.key] = {data=x,view=d}
   end
@@ -232,11 +241,13 @@ function M.run(ctx,c,a)
   if dns.ENCRYPTED[a.dns] and (not update or state.rows[key].view.dns ~= a.dns) then
     local ok, why = dns.test_encrypted(ctx.cfg, a.dns)
     if not ok then return nil, why end
-    -- The upstream update API selects by name, with no compare-and-swap.
-    -- Re-read after the slow resolver test, just before the only POST.
-    local checked = snapshot(ctx,c)
-    if not checked or checked.rev ~= doc.rev then return nil, "adguard_stale" end
   end
+  -- Check again even without a resolver probe. The API has no CAS: another
+  -- writer can still race the POST for fields that must be replaced.
+  local checked = snapshot(ctx,c)
+  if not checked or checked.rev ~= doc.rev then return nil, "adguard_stale" end
+  -- v0.107.57 and .72 pass nil as the previous client to jsonToClient
+  -- on update. Omitting privacy flags would reset them, not preserve them.
   local reply, failure = http.post(ctx,c,update and "/control/clients/update" or "/control/clients/add",
     update and {name=x.name,data=x} or x)
   if not reply then return nil, failure or "adguard_unverified" end
