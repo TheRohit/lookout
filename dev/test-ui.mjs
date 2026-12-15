@@ -1365,7 +1365,18 @@ for (const f of readdirSync(new URL("../router/www/", import.meta.url)).filter(f
   check("install: manifest has the two sizes browsers require", ["192x192", "512x512"].every(s => mf.icons.some(i => i.sizes === s)), true);
   const index = read("router/www/index.html");
   ok("install: index links the manifest and branded icons", /rel="manifest" href="manifest.json"/.test(index) && /rel="apple-touch-icon" href="apple-touch-icon.png"/.test(index) && /rel="icon" href="app-icon.svg"/.test(index));
-  ok("install: install.js runs before app.js catches the prompt event", index.includes('src="install.js"') && index.indexOf('src="install.js"') < index.indexOf('src="app.js"'));
+  const card = index.slice(index.indexOf('id="sApp"'), index.indexOf('id="sBrowser"'));
+  ok("install: one live region announces status, button and guidance together",
+    /aria-live="polite" aria-atomic="true"/.test(card) && (card.match(/aria-live=/g) || []).length === 1 &&
+    ['appState', 'appBtnWrap', 'appText'].every(id => card.includes('id="' + id + '"')));
+  const nodes = { appState: {}, appBtnWrap: {}, appText: {} };
+  let change;
+  const legacy = { matches: false, addListener(fn) { change = fn; } };
+  page(["install.js"], { matchMedia: () => legacy,
+    document: { getElementById: id => nodes[id], addEventListener() {} } });
+  legacy.matches = true; change();
+  check("install: legacy display mode changes redraw the card", nodes.appState.textContent, "Installed");
+  ok("install: install.js is loaded before app.js", index.includes('src="install.js"') && index.indexOf('src="install.js"') < index.indexOf('src="app.js"'));
   const sw = read("router/www/service-worker.js");
   ok("install: service worker never intercepts or caches a response", /addEventListener\("fetch"/.test(sw) && !/respondWith|caches\.|CacheStorage|cache\.(add|put|match)/.test(sw));
 }

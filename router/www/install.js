@@ -136,7 +136,11 @@ if (typeof G.addEventListener === "function") {
     toast("Installed. Open lookout from your home screen or app list.");
   });
 }
-try { if (G.matchMedia) G.matchMedia("(display-mode: standalone)").addEventListener("change", draw); } catch (e) {}
+if (G.matchMedia) {
+  const mode = G.matchMedia("(display-mode: standalone)");
+  if (typeof mode.addEventListener === "function") mode.addEventListener("change", draw);
+  else if (typeof mode.addListener === "function") mode.addListener(draw);
+}
 
 G.LK_INSTALL = { draw, guide, install, state: () => guide() };
 register();
