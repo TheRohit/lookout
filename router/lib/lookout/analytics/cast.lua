@@ -14,10 +14,10 @@ function M.guess(devs, t, live)
   for _, r in ipairs(devs) do
     local m = r.ip and mdns.byip[r.ip]
     local c = live.cast[r.mac]
-    if m and (m.s.airplay or m.s.cast) and r.down > 1.5e6 then
+    if live.wanup and m and (m.s.airplay or m.s.cast) and r.down > 1.5e6 then
       local best
       for _, x in ipairs(devs) do
-        if x ~= r and x.up > 1e6 and x.up > r.down * 0.6 and x.up < r.down * 1.6 and (live.wanup or 0) < x.up * 0.5
+        if x ~= r and x.up > 1e6 and x.up > r.down * 0.6 and x.up < r.down * 1.6 and live.wanup < x.up * 0.5
            and (not best or math.abs(x.up - r.down) < math.abs(best.up - r.down)) then best = x end
       end
       if best then

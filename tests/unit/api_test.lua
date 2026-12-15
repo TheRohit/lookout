@@ -55,12 +55,14 @@ T.test("api: op=state serves v2 with you = { ip }", function()
   T.eq(body, '{"you":{"ip":"192.0.2.9"},' .. v2:sub(2))
 end)
 
-T.test("api: op=state&v=1 serves the v1 document built from v2, byte-identical to golden v1", function()
+T.test("api: op=state&v=1 serves the v1 document built from v2 without a synthetic first rate", function()
   local out = api({ QUERY_STRING = "op=state&v=1", HTTP_COOKIE = "lookout_key=k3y" }, T.readf(V2))
   T.match(out, "^Status: 200 OK")
-  T.eq(out:match("\r\n\r\n(.*)$"), T.readf(V1))
+  local expected = T.readf(V1)
+  for _, rule in ipairs(require("golden2").legacy) do expected = expected:gsub(rule[1], rule[2]) end
+  T.eq(out:match("\r\n\r\n(.*)$"), expected)
   out = api({ QUERY_STRING = "op=state&v=1", HTTP_COOKIE = "lookout_key=k3y", REMOTE_ADDR = "192.0.2.9" }, T.readf(V2))
-  T.eq(out:match("\r\n\r\n(.*)$"), '{"you":"192.0.2.9",' .. T.readf(V1):sub(2))
+  T.eq(out:match("\r\n\r\n(.*)$"), '{"you":"192.0.2.9",' .. expected:sub(2))
   -- a v1 file from an older collector passes through unchanged
   out = api({ QUERY_STRING = "op=state&v=1", HTTP_COOKIE = "lookout_key=k3y" }, '{"v":1,"devices":[]}')
   T.match(out, '{"v":1,"devices":%[%]}$')

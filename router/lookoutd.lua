@@ -725,7 +725,7 @@ local function step()
   -- WAN + Wi-Fi totals
   local prev = L.prev
   local wc = WAN and nd[WAN]
-  local wan = { rx = wc and wc.rx_bytes or 0, tx = wc and wc.tx_bytes or 0 }
+  local wan = wc and wc.rx_bytes and wc.tx_bytes and { rx = wc.rx_bytes, tx = wc.tx_bytes }
   -- hardware flow offloading: the WAN port's own counters (the kernel's miss offloaded traffic;
   -- they include the Ethernet and PPPoE headers, a percent or two). A change of source skips one
   -- sample (prev.wan.src)
@@ -737,17 +737,25 @@ local function step()
     local ok, hw = pcall(NP.hw_bytes, NP, L.wan_phys)
     if ok and hw then wan = { rx = hw.rx, tx = hw.tx, src = "hw:" .. L.wan_phys } end
   end
-  local wl = 0; for _, i in ipairs(cfg.wifi or {}) do wl = wl + (nd[i] and nd[i].tx_bytes or 0) end
+  -- Only compare the same set of radios. A returning interface brings its
+  -- lifetime counters back with it, even if the other radios stayed up.
+  local wifi = { rx = 0, tx = 0, src = "" }
+  for _, name in ipairs(cfg.wifi or {}) do
+    local c = nd[name]
+    if c and c.tx_bytes and c.rx_bytes then
+      wifi.src = wifi.src .. ":" .. name
+      wifi.rx, wifi.tx = wifi.rx + c.tx_bytes, wifi.tx + c.rx_bytes
+    end
+  end
+  if wifi.src == "" then wifi = nil end
   if AP then
-    -- the uplink port: received = from the main router = down. Without a known port, the Wi-Fi
-    -- interfaces the other way round (sent = toward the devices = down): Wi-Fi traffic only
     local u = L.uplink
     local c = u.port and nd[u.port]
-    if c then wan = { rx = c.rx_bytes or 0, tx = c.tx_bytes or 0, src = "port:" .. u.port }; u.counted = "port"
+    if c and c.rx_bytes and c.tx_bytes then
+      wan = { rx = c.rx_bytes, tx = c.tx_bytes, src = "port:" .. u.port }
+      u.counted = "port"
     else
-      local rx, tx, any = 0, 0, false
-      for _, i in ipairs(cfg.wifi or {}) do local w = nd[i]; if w then any = true; rx = rx + (w.tx_bytes or 0); tx = tx + (w.rx_bytes or 0) end end
-      wan = { rx = rx, tx = tx, src = "wifi" }; u.counted = any and "wifi" or nil
+      wan, u.counted = wifi, wifi and "wifi"
     end
   end
   -- per-port rates for wired devices: a port with exactly one MAC behind it is that device
@@ -759,34 +767,38 @@ local function step()
     pcount = {}
     for port, n in pairs(per) do
       local c = nd[port]
-      if c then
-        pcount[port] = { rx = c.rx_bytes or 0, tx = c.tx_bytes or 0 }
+      if c and c.rx_bytes and c.tx_bytes then
+        pcount[port] = { rx = c.rx_bytes, tx = c.tx_bytes }
         local p = prev.ports and prev.ports[port]
-        if n == 1 and p and dt > 0 then
-          prates[port] = { down = math.max(0, pcount[port].tx - p.tx) * 8 / dt, up = math.max(0, pcount[port].rx - p.rx) * 8 / dt }
+        if n == 1 and p and dt > 0 and c.tx_bytes >= p.tx and c.rx_bytes >= p.rx then
+          prates[port] = { down = (c.tx_bytes - p.tx) * 8 / dt, up = (c.rx_bytes - p.rx) * 8 / dt }
         end
       end
     end
   end
-  local drx, dtx, dwl = 0, 0, 0
+  local drx, dtx = 0, 0
   -- (an access point that just found its uplink port starts counting there: no difference
   -- between two different counters)
-  if prev.wan and dt > 0 and prev.wan.src == wan.src then
+  local comparable = wan and prev.wan and dt > 0 and prev.wan.src == wan.src
+    and (wan.wrap32 or (wan.rx >= prev.wan.rx and wan.tx >= prev.wan.tx))
+  if comparable then
     if wan.wrap32 then
       local SWM = require("lookout.switch")
       local is64 = L.sw and L.sw.is64 or false
       drx = SWM.delta(wan.rx, prev.wan.rx, dt, is64); dtx = SWM.delta(wan.tx, prev.wan.tx, dt, is64)
     else
-      drx = math.max(0, wan.rx - prev.wan.rx); dtx = math.max(0, wan.tx - prev.wan.tx)
+      drx, dtx = wan.rx - prev.wan.rx, wan.tx - prev.wan.tx
     end
-    dwl = math.max(0, wl - (prev.wl or wl))
     P.today.rx = P.today.rx + drx; P.today.tx = P.today.tx + dtx
     if not AP then COV.wan(drx + dtx) end
   end
+  local dwl = wifi and prev.wifi and dt > 0 and wifi.src == prev.wifi.src and math.max(0, wifi.rx - prev.wifi.rx) or 0
   I.tick(t, nd)
-  local down_bps = dt > 0 and drx * 8 / dt or 0
-  local up_bps = dt > 0 and dtx * 8 / dt or 0
-  U.ring(live.spark, U.r1(down_bps / 1e6), 60)
+  local down_bps = comparable and drx * 8 / dt or nil
+  local up_bps = comparable and dtx * 8 / dt or nil
+  -- A missing baseline breaks the line. Never draw a zero for an unknown rate.
+  if comparable then U.ring(live.spark, U.r1(down_bps / 1e6), 60)
+  else live.spark = {} end
 
   H.tick(t, drx, dtx, dwl, ct.count)
 
@@ -911,7 +923,7 @@ local function step()
       end
     end
   end
-  L.prev = { t = t, wan = { rx = wan.rx, tx = wan.tx, src = wan.src }, wl = wl, st = st, ctot = ctot, cidle = cidle, ports = pcount }
+  L.prev = { t = t, wan = wan, wifi = wifi, st = st, ctot = ctot, cidle = cidle, ports = pcount }
 
   tail_step(t, devs)
   if not ONESHOT then guard(t); ST.budget_tick(t, E.event) end

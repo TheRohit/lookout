@@ -372,7 +372,7 @@ function M.build(L, x)
   local wan = {
     ifname = cfg.wan, l3_ifname = tw.l3_ifname, phys_ifname = tw.phys_ifname, proto = tw.proto or cfg.wan_proto, up = tw.up, since = tw.since,
     ip4 = tw.ip4, ip6 = tw.ip6, prefix6 = tw.prefix6, peer = L.isp_peer, isp = nz(cfg.isp_name) or L.isp_auto,
-    down_bps = floor(x.down_bps), up_bps = floor(x.up_bps), today_rx_bytes = P.today.rx, today_tx_bytes = P.today.tx,
+    down_bps = x.down_bps and floor(x.down_bps), up_bps = x.up_bps and floor(x.up_bps), today_rx_bytes = P.today.rx, today_tx_bytes = P.today.tx,
     spark_down_mbps = live.spark, latency_ms = { cloudflare = lat.cf, google = lat.g, isp = lat.isp },
   }
   -- the home country for the data map: config, else the WAN address's geo lookup (geoprobe.lua)

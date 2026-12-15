@@ -317,6 +317,32 @@ T.test("stock OpenWrt access point: counts the uplink port, knows the main route
   T.eq(by["02:00:5e:20:00:03"].link.type, "wifi", "an entry behind a Wi-Fi port is that Wi-Fi device, not a cabled one")
 end)
 
+T.test("a returning radio does not add its lifetime counters to AP traffic", function()
+  local fx = airtel_as_ap()
+  local path = fx .. "/fs/proc/net/dev"
+  T.writef(path, (T.readf(path):gsub("wlan0:[^\n]+", "")))
+  local w = oneshot(fx).wan
+  os.execute("rm -rf " .. fx)
+  T.eq(w.today_rx_bytes, 52000000000)
+  T.eq(w.today_tx_bytes, 3100000000)
+  T.eq(w.down_bps, nil)
+end)
+
+T.test("a missing WAN counter is not a zero baseline", function()
+  local fx = T.tmpdir()
+  os.execute("cp -R " .. q(T.fixture("generic/jio-pppoe")) .. "/. " .. q(fx) .. "/ && mkdir -p " .. q(fx .. "/frames/2/fs/proc/net"))
+  local path = fx .. "/fs/proc/net/dev"
+  local counters = T.readf(path)
+  T.writef(fx .. "/frames/2/fs/proc/net/dev", counters)
+  T.writef(path, (counters:gsub("pppoe%-wan:[^\n]+", "")))
+  local w = oneshot(fx).wan
+  os.execute("rm -rf " .. q(fx))
+  T.eq(w.today_rx_bytes, 0, "old bytes are not today's download")
+  T.eq(w.today_tx_bytes, 0)
+  T.eq(w.down_bps, nil, "need two readings")
+  T.eq(w.up_bps, nil)
+end)
+
 T.test("stock OpenWrt router: no uplink, nothing says ap_mode", function()
   local s = oneshot(T.fixture("generic/jio-pppoe"))
   T.eq(s.setup.topology, "router"); T.eq(s.uplink, nil); T.eq(s.wan.ifname, "pppoe-wan")

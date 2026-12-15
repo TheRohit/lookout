@@ -302,7 +302,7 @@ local function golden_run(setup)
   G.cleanup(r)
   return golden, snap
 end
-local NORM = { { "NETDASH_BLOCK", "LOOKOUT_BLOCK" }, { "exec %$BASE/([%w%-]+)%.sh", "exec LOOKOUT_RUN=$RUN $BASE/%1.sh" } }   -- rename-shim: golden_test.lua's NORM
+
 
 T.test("migration: Airtel's batches and upload command are byte-identical after turso.env moves to lookout.conf", function()
   local conf
@@ -321,7 +321,7 @@ T.test("migration: Airtel's batches and upload command are byte-identical after 
   -- the one expected change: lookout.conf now sits in the base dir, so the collector's own
   -- disk-use figure (state.router.self.data_bytes, v1 nd.data_kb) can grow by a block
   local function nokb(t) local o = {}; for k, v in pairs(t) do o[k] = v:gsub('"data_kb":%d+', '"data_kb":N'):gsub('"data_bytes":%d+', '"data_bytes":N') end; return o end
-  local d = G.diff(nokb(golden), nokb(snap), NORM)
+  local d = G.diff(nokb(golden), nokb(snap), require("golden2").legacy)
   if #d > 0 then error(#d .. " difference(s) from golden airtel/loop:\n  " .. table.concat(d, "\n  "), 0) end
 end)
 

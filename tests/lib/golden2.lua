@@ -10,6 +10,31 @@ local json = require "luci.jsonc"
 M.V2FILES = { "stdout.json", "run/state.json" }
 M.DIR = "tests/golden/airtel-v2"
 
+-- Only adjust the legacy expectations. The v2 snapshots are checked verbatim.
+-- The old WAN sparkline started at zero. In the synthetic loop ppp111 also
+-- vanishes at frame 7. Frame 8 starts a new series with fresh baselines.
+M.legacy = {
+  { "NETDASH_BLOCK", "LOOKOUT_BLOCK" },   -- rename-shim
+  { "exec %$BASE/([%w%-]+)%.sh", "exec LOOKOUT_RUN=$RUN $BASE/%1.sh" },
+  { '"spark":%[0,([^%]]+)%],"today_tx"', '"spark":[%1],"today_tx"' },
+}
+-- Adjust only the original loop's WAN fields. Keep the frozen recording intact.
+local loop = json.parse(T.readf(T.ROOT .. "/tests/golden/airtel/loop/run/state.json"))
+local function correct(field, n, baseline)
+  local key = '"' .. field .. '":'
+  M.legacy[#M.legacy + 1] = { key .. n .. '(%D)', key .. (n - baseline) .. '%1' }
+end
+for direction, baseline in pairs({rx = 28434349199, tx = 9909887558}) do
+  local today = "today_" .. direction
+  correct(today, loop.wan[today], baseline)
+  correct(direction, loop.wan[today], baseline)
+  for _, total in pairs(loop.hist.tot) do correct(direction, total[direction], baseline) end
+end
+local spark = loop.wan.spark
+table.remove(spark, 1)
+local old = json.stringify(spark):gsub("([%.%[%]])", "%%%1")
+M.legacy[#M.legacy + 1] = { '"spark":' .. old .. ',"today_tx"', '"spark":[' .. spark[#spark] .. '],"today_tx"' }
+
 local function replace(s, from, to)
   local out, i = {}, 1
   while true do

@@ -1,71 +1,34 @@
-# lookout: notes for Claude
+# Lookout
 
-Architecture, modules and router quirks live in `docs/dev-notes.md`; read the parts you touch.
-This file holds what the UI revamp (0.9.1) taught about working on the dashboard and with the
-owner.
+Help someone understand and control their home network from the router they already own.
+Keep the dashboard useful without a cloud account. Protect connectivity, privacy and the
+router's limited memory, storage and CPU.
 
-## Working with the owner
+## Working on the project
 
-- Ship big visual changes as the default, not behind a switch, unless the owner asks for one. The
-  New design sat behind a Beta toggle for a whole round because nobody asked; the owner wanted it
-  on.
-- Small, critique-driven rounds beat a big-bang redesign. A one-shot "100x better" rewrite was
-  thrown away. What worked: each round fixes concrete findings, with before/after screenshots
-  (light and dark, 1440 and 390 wide) the owner can compare.
-- Get an independent critique (a separate reviewer agent) for design rounds and for anything that
-  must work on hardware nobody here has. Hand it the code and the goal, not your conclusions.
-- "Fixed" means fixed everywhere. When the owner points at one crowded or misaligned spot, find
-  the same pattern across every page and width, then show them the result.
-- Never name other products in user-facing text: PR titles, release notes, CHANGELOG, UI copy
-  (the design follows t3code's language; say "the new design").
-- Update docs as you build: every PR that adds, changes, or removes user-facing features, UI,
-  CLI commands, settings, hardware profiles, or architecture must update the relevant pages in
-  `docs-site/content/docs/` (and `docs/` or `docs-site/public/screens/` when applicable) in the
-  same PR, then verify with `(cd docs-site && bun run build && bun run types:check)`.
-- Commit only when asked; the owner says when to push to main or open a PR.
+- Read the relevant parts of [the developer notes](docs/dev-notes.md) and the
+  [state contract](docs/schema.md). Keep router differences in the probes and normalize
+  readings once. The dashboard reads state through `router/www/model.js`.
+- Reproduce the problem before fixing it. Check the same failure across views and on
+  both stock OpenWrt and vendor firmware. Identify what still needs physical hardware.
+- Make small, reviewable changes. Get an independent critique for design rounds or
+  hardware you cannot test. Ship the chosen design by default.
+- Keep user-facing copy, release notes and PR titles free of design references.
+  Update affected pages under `docs-site/content/docs/` with the change.
+- Commit, push or publish only when asked.
 
-## UI rulebook
+## Dashboard
 
-Read `docs/ui-smells.md` before any UI work and audit each screen against its checklist. Summary
-rule: if a design choice only exists to show that its maker could make it, delete it. Every
-animation, gradient, border, badge and icon must communicate state or hierarchy. Badges are only
-for non-default states. Copy talks about the user's task, never our stack or our instructions,
-in plain words with no marketing verbs. No monospace eyebrows, emoji in controls or headings,
-purple/aurora gradients, or cards nested in cards.
+Read [the UI guide](docs/ui-smells.md) before changing a screen. Plain HTML, CSS and
+JavaScript ship directly. Add new files to `packaging/manifest`. The staging script
+versions scripts and styles. Shared styles in `design.css` load last. Check local
+overrides in `index.html` and `views.css`, especially in dark mode.
 
-## Dashboard (router/www)
+## Verification
 
-- Plain HTML/CSS/JS, no build step. `packaging/stage.sh` stamps a content version on every page's
-  css and js; new files need a line in `packaging/manifest`.
-- One design. `router/www/design.css`, loaded last by `index.html` and `setup.html`, holds the
-  design's shared layer; `data-redesign` is fixed on their `<html>` (the classic design and its
-  switch were removed after 0.9.2). Rules under `[data-redesign]` win over the older base rules in
-  the inline style and `views.css`.
-- Specificity traps. `views.css` breakpoint and dark-theme rules can outrank `design.css`; use
-  `:root[data-redesign] .nv …` chains and check dark mode. Devices, Topology and Live set their own
-  local tokens, so override them in `design.css` (`:root[data-redesign] :is(#v-clients,#v-topo,#v-flows)`).
-- Colours by role: `--blue` for actions, switches, focus; `--viz` (data blue) for charts, maps and
-  ramps. One blue, one green, one red. One filled primary button per view; one selected style.
-- Shapes: radii 12 (cards) / 8 (controls) / 6 (badges); controls 32px, 36px on phones.
-- Text spacing rules (checked across every page with DOM audits during the revamp):
-  - An icon next to text: use `.itx` (flex, `align-items:flex-start`, the icon `margin-top:2px`).
-    A wrapped or following line starts under the text, never under the icon.
-  - Stacked lines from different elements get at least 4px between them; line-height at least
-    1.3 × font size.
-  - Prose with a small inline icon may wrap normally; stat labels may sit tight on their numbers.
-- Real logos wherever a brand exists: `icons.js` (`LOOKOUT_APPS`, `LOOKOUT_BRAND`, Simple Icons,
-  CC0) and `sync.js` (`SMARK` for sync destinations). Generic icons only where nothing has a brand
-  (webhooks, unknown devices).
-- Every view needs a designed empty state: check `python3 dev/mock.py 8781 --empty` too.
-- Settings (New design) is one column of sections with a sticky index; each row's description
-  comes from its `data-tip` (shown under the label, so `insights.js` suppresses that tooltip).
-
-## Seeing and checking UI changes
-
-- Mock: `python3 dev/mock.py 8765` (sign-in cookie `lookout_key=devkey`), `--empty` for empty states.
-- Screenshots: `dev/shoot.sh URL OUT [prefix] [views]` (`THEMES=dark`), `dev/shoot-extras.sh OUT` (sign-in, empty dashboard, banner, sync, remote, setup).
-  Keep before/after sets outside git.
-- README screenshots: `dev/shoot-readme.sh` (dark, redact on); re-shoot them when
-  a release changes how pages look.
-- Checks before handing back: `node dev/test-ui.mjs`, `python3 dev/contract_test.py`,
-  `python3 dev/check-schema.py`, `bash dev/check-names.sh`; `dev/test.sh` needs Docker.
+- Start `python3 dev/mock.py 8765` with sign-in key `devkey`. Also check `--empty`.
+  Compare before and after at 390 and 1440 px in both themes. Keep screenshots outside
+  git. Use `dev/shoot-readme.sh` for redacted release images.
+- Run `node dev/test-ui.mjs`, `python3 dev/contract_test.py`, `python3 dev/check-schema.py`
+  and `bash dev/check-names.sh`. The full suite, `dev/test.sh`, uses both OpenWrt images.
+- For docs run `cd docs-site && bun run build && bun run types:check`.

@@ -597,8 +597,9 @@ T.test("api end to end: detect, interfaces, netdevs, storage, estimate, plan, ap
   T.eq(c, 200); T.ok(#j.devs >= 1); T.ok(j.devs[1].name and j.devs[1].kind and j.devs[1].rx_bytes)
   c, j = env_api(b, "GET", "storage", { cookie = ck })
   T.eq(c, 200); T.ok(#j.candidates >= 1)
+  -- The storage probe can see the mounted checkout. Keep all keys in the test install.
   local cand
-  for _, x in ipairs(j.candidates) do if x.offered then cand = x; break end end
+  for _, x in ipairs(j.candidates) do if x.path == b .. "/run/data" and x.offered then cand = x end end
   T.ok(cand, "an offered storage place")
   for _, k in ipairs({ "path", "kind", "persistent", "writable", "recommended", "warnings", "label", "offered" }) do T.ok(cand[k] ~= nil, k) end
   -- the wizard's draft: the proposal, a password, and the data dir inside this test's install
@@ -721,8 +722,7 @@ T.test("api: Run setup again with the dashboard key; a failed optional step keep
   local d = j.proposal
   d.interfaces = { { name = "wan", kind = "logical", role = "wan", primary = true, origin = "manual" }, { name = "lan", kind = "logical", role = "lan", origin = "manual" } }
   d.features = { dns = true }
-  local _, sto = env_api(b, "GET", "storage", ck)
-  for _, x in ipairs(sto.candidates) do if x.offered then d.storage.data_dir = x.path; break end end
+  d.storage.data_dir = b .. "/data"
   d.server.password = nil   -- the current password stays
   c, j = env_api(b, "POST", "plan", { cookie = ck.cookie, body = d })
   T.eq(c, 200); T.eq(j.valid, true, json.stringify(j.errors))
@@ -761,8 +761,7 @@ T.test("api: Run setup again in normal mode: the steps run in their own process,
   local d = j.proposal
   d.interfaces = { { name = "wan", kind = "logical", role = "wan", primary = true, origin = "manual" }, { name = "lan", kind = "logical", role = "lan", origin = "manual" } }
   d.features = {}
-  local _, sto = env_api(b, "GET", "storage", ck)
-  for _, x in ipairs(sto.candidates) do if x.offered then d.storage.data_dir = x.path; break end end
+  d.storage.data_dir = b .. "/data"
   d.server.password = nil
   c, j = env_api(b, "POST", "apply", { cookie = ck.cookie, body = { draft = d, consents = {}, schedule = {} } })
   T.eq(c, 200); local job = j.job
@@ -919,6 +918,7 @@ T.test("lookout setup --print-defaults, then --answers: the same draft and plan 
   local j = json.parse(o)
   T.ok(j.draft and j.draft.storage and j.draft.storage.data_dir and j.draft.server, o)
   T.eq(j.schedule.dns_restart, "never")
+  j.draft.storage.data_dir = b .. "/run/data"
   j.draft.server.password = "correct-horse-1"
   j.draft.interfaces = IFACES
   j.draft.features = { dns = false, adblock = false }
@@ -936,7 +936,7 @@ end)
 T.test("lookout setup: refuses what the plan refuses; without a password one is generated and shown once", function()
   local b = cli_install()
   local j = json.parse((cli(b, "setup --print-defaults")))
-  local good = j.draft.storage.data_dir
+  local good = b .. "/run/data"
   j.draft.interfaces = IFACES
   j.draft.features = { dns = false, adblock = false }
   j.draft.storage.data_dir = "/proc/nowhere"

@@ -29,7 +29,7 @@
      D.has(f) -> bool, D.why(f) -> sentence ('' when ok), D.cap(f) -> the raw caps entry or {}
      D.router {model soc firmware kernel hostname uptime_s cpu_pct load1 temp_c mem_total_bytes
                mem_avail_bytes conntrack{count,max} cpu_hist mem_hist storage[] self{} lan_ip}
-     D.wan {ifname phys_ifname proto up since ip4 ip6 prefix6 peer isp down_bps up_bps
+     D.wan {ifname phys_ifname proto up since ip4 ip6 prefix6 peer isp down_bps up_bps traffic_bps internet_ms today_bytes
             today_rx_bytes today_tx_bytes spark_down_mbps[] latency_ms{cloudflare google isp}}
      D.isp (string or null) D.segments[] D.radios[] {id phy band channel freq_mhz width_mhz
             txpower_dbm noise_dbm standard wifi_tx_bps bss[] ssid}: this box's own radios
@@ -37,7 +37,7 @@
             point's id) and busy_pct (the share of time its channel is busy)
      D.devices[] (online) and D.offline[]: {mac ip ip6 host name segment first_seen last_seen
             blocked offline me link('wifi'|'wired'|'unknown') band ssid channel radio sig noise
-            tx_bps rx_bps retry inactive_ms connected_s standard port speed_mbps down_bps up_bps
+            tx_bps rx_bps retry inactive_ms connected_s standard port speed_mbps down_bps up_bps traffic_bps
             rate_src spark act sig_hist apps domains(null = site lists off) blocked_today flows
             using mdns{name model maker category services} device_type node age_s held roams[]}: node is the id of the access point a
             Wi-Fi device is on, or a wired one is behind (one that runs lookout lists its ports' devices; null: this box); age_s how old that access point's reading is; held: the last
@@ -120,6 +120,16 @@
 const arr = x => Array.isArray(x) ? x : [];
 const obj = x => x && typeof x === 'object' && !Array.isArray(x) ? x : {};
 const num = v => typeof v === 'number' && isFinite(v) ? v : null;
+const reading = v => Number.isFinite(v) && v >= 0 ? v : null;
+const pairTotal = (a, b) => a == null || b == null ? null : a + b;
+function traffic(devices) {
+  let down = 0, up = 0;
+  for (const d of devices) {
+    down = pairTotal(down, d.down_bps);
+    up = pairTotal(up, d.up_bps);
+  }
+  return { down, up, total: pairTotal(down, up) };
+}
 const str = v => typeof v === 'string' && v !== '' ? v : null;
 const nums = a => arr(a).filter(v => typeof v === 'number' && isFinite(v));
 const band = b => { const s = b == null ? '' : String(b); return s === '5' || s === '6' || s === '2.4' ? s : null; };
@@ -931,7 +941,7 @@ function device(x, online, you) {
     latency_ms: num(k.latency_ms) ?? num(x.latency_ms),
     // access point: behind the port that leads to the main router, so not connected to this box
     upstream: online && k.via === 'uplink',
-    down_bps: num(x.down_bps), up_bps: num(x.up_bps), rate_src: str(x.rate_src),
+    down_bps: reading(x.down_bps), up_bps: reading(x.up_bps), rate_src: str(x.rate_src),
     spark: nums(x.spark_down_mbps), act: nums(x.act), sig_hist: arr(x.sig_hist),
     apps: arr(dns.apps), domains: 'domains' in dns ? arr(dns.domains) : null, blocked_today: num(dns.blocked_today),
     flows: arr(x.flows), using: x.using && typeof x.using === 'object' ? x.using : null,
@@ -940,6 +950,7 @@ function device(x, online, you) {
   };
   if (online && d.rate_src == null && x.rate_src === undefined && (d.down_bps != null || d.up_bps != null)) d.rate_src = 'unknown';
   if (d.rate_src == null) d.down_bps = d.up_bps = null;   // no source: no rate, whatever the numbers say
+  d.traffic_bps = online ? pairTotal(d.down_bps, d.up_bps) : null;
   d.me = !!you && (you.mac ? you.mac === d.mac : !!you.ip && you.ip === d.ip);
   return d;
 }
@@ -997,8 +1008,8 @@ function load(raw) {
       storage: arr(r.storage).map(obj).map(s => ({ role: str(s.role), path: str(s.path), tier: str(s.tier), mode: str(s.mode), fallback: !!s.fallback, total_bytes: num(s.total_bytes), free_bytes: num(s.free_bytes) })),
       self: obj(r.self), lan_ip: str(lanSeg.ip4) },
     wan: { ifname: str(w.ifname), phys_ifname: str(w.phys_ifname), proto: str(w.proto), up: w.up == null ? null : !!w.up, since: num(w.since), ip4: str(w.ip4), ip6: str(w.ip6),
-      prefix6: str(w.prefix6), peer: str(w.peer), isp: str(w.isp), home_cc: str(w.home_cc), down_bps: num(w.down_bps), up_bps: num(w.up_bps), today_rx_bytes: num(w.today_rx_bytes),
-      today_tx_bytes: num(w.today_tx_bytes), spark_down_mbps: nums(w.spark_down_mbps), latency_ms: { cloudflare: num(lat.cloudflare), google: num(lat.google), isp: num(lat.isp) } },
+      prefix6: str(w.prefix6), peer: str(w.peer), isp: str(w.isp), home_cc: str(w.home_cc), down_bps: reading(w.down_bps), up_bps: reading(w.up_bps), today_rx_bytes: reading(w.today_rx_bytes),
+      today_tx_bytes: reading(w.today_tx_bytes), spark_down_mbps: nums(w.spark_down_mbps), latency_ms: { cloudflare: reading(lat.cloudflare), google: reading(lat.google), isp: reading(lat.isp) } },
     segments,
     radios: arr(raw.radios).map(obj).map(x => { const bss = arr(x.bss).map(obj);
       const ws = Array.isArray(x.widths_mhz) ? x.widths_mhz.map(Number).filter(n => n > 0) : null;
@@ -1018,7 +1029,7 @@ function load(raw) {
     feed: arr(raw.feed), days: arr(raw.days),
     events: arr(raw.events).filter(e => Array.isArray(e) && num(e[0]) != null && str(e[1]) && str(e[2])).map(e => { const who = e[1] === 'router' ? 'router' : str(e[1]).toLowerCase(); return { ts: e[0], who, kind: e[2], text: evText(String(e[3] ?? ''), who, obj(raw.setup).topology === 'ap', obj(raw.uplink).kind === 'bridge') }; }),
     history: { h1: series(h.h1), d1: series(h.d1), w1: series(h.w1), m1: series(h.m1),
-      totals: Object.fromEntries(Object.entries(obj(h.totals)).map(([k, t]) => [k, { rx_bytes: num(obj(t).rx_bytes) || 0, tx_bytes: num(obj(t).tx_bytes) || 0, wifi_bytes: num(obj(t).wifi_bytes), span_s: num(obj(t).span_s) || 0 }])) },
+      totals: Object.fromEntries(Object.entries(obj(h.totals)).map(([k, t]) => [k, { rx_bytes: reading(obj(t).rx_bytes), tx_bytes: reading(obj(t).tx_bytes), wifi_bytes: num(obj(t).wifi_bytes), span_s: num(obj(t).span_s) || 0 }])) },
     // access point (setup.topology 'ap'): another router has the internet link. wan then holds what
     // passed through this box, and uplink says where to (docs/schema.md "Access point")
     ap: obj(raw.setup).topology === 'ap',
@@ -1035,6 +1046,11 @@ function load(raw) {
     feeding: raw.feeding && raw.feeding.paired === true ? { paired: true, router: str(raw.feeding.router) && peerHome(raw.feeding.router) ? raw.feeding.router : null, last: num(raw.feeding.last) } : null,
     sync: syncOf(raw.sync), setup: obj(raw.setup), health: arr(raw.health).map(obj).filter(x => str(x.id) && str(x.text)), ssh_guard: sshGuard(obj(raw.vendor).ssh_guard)
   };
+  // A gateway can still answer during an outage. Use the slower public reply, as on APs.
+  const { cloudflare, google } = D.wan.latency_ms;
+  D.wan.internet_ms = cloudflare == null ? google : google == null ? cloudflare : Math.max(cloudflare, google);
+  D.wan.today_bytes = pairTotal(D.wan.today_rx_bytes, D.wan.today_tx_bytes);
+  D.wan.traffic_bps = pairTotal(D.wan.down_bps, D.wan.up_bps);
   D.isp = D.wan.isp;
   // this box's radios; the access points' (radios[].node) apart, by access point
   D.apRadios = D.radios.filter(x => x.node); D.radios = D.radios.filter(x => !x.node);
@@ -1229,8 +1245,7 @@ function usingLead(d, opts = {}) {
 function sampleRates(previous, d, ts) {
   if (d.private || d.offline || !Number.isFinite(ts)) return [];
   const points = previous.filter(p => p.ts < ts && p.ts >= ts - 60);
-  const valid = n => Number.isFinite(n) && n >= 0 ? n : null;
-  const down = valid(d.down_bps), up = valid(d.up_bps);
+  const down = reading(d.down_bps), up = reading(d.up_bps);
   points.push({ ts, down, up });
   return points;
 }
@@ -1297,5 +1312,5 @@ function deviceActivity(days, kind) {
     : [...groups.values()].sort((a, b) => (b.bytes || 0) - (a.bytes || 0) || (b.queries || 0) - (a.queries || 0));
 }
 
-(typeof window !== 'undefined' ? window : globalThis).LOOKOUT_MODEL = { agoW, sampleRates, upstreamAps, filterRecords, deviceLog, deviceActivity, load, upgrade, WHY, ins, fastLinks, goodSignals, wifiSummary, filterDevices, deviceCSVRow, filterFlows, dayTotals, peerHome, peerText, peerKeep, peerAction, peerToast, apCheck, apState, apFeed, apShares, nodeKey, apCanHost, feederLine, feedingLine, apPick, apFix, apNeed, apOrder, apBad, apSpan, apClash, apChanFix, apChanFixes, apLooks, apOui, apHint, yourAps, yourAp, roamRuns, update, vpnParse, vpnSummary, vpnSkipped, vpnName, vpnState, vpnDev, vpnOrder, vpnCuts, vpnFwdNote, VPN_ERR, usingLead, USING_PLUMBING, NEEDS_MEDIA };
+(typeof window !== 'undefined' ? window : globalThis).LOOKOUT_MODEL = { traffic, agoW, sampleRates, upstreamAps, filterRecords, deviceLog, deviceActivity, load, upgrade, WHY, ins, fastLinks, goodSignals, wifiSummary, filterDevices, deviceCSVRow, filterFlows, dayTotals, peerHome, peerText, peerKeep, peerAction, peerToast, apCheck, apState, apFeed, apShares, nodeKey, apCanHost, feederLine, feedingLine, apPick, apFix, apNeed, apOrder, apBad, apSpan, apClash, apChanFix, apChanFixes, apLooks, apOui, apHint, yourAps, yourAp, roamRuns, update, vpnParse, vpnSummary, vpnSkipped, vpnName, vpnState, vpnDev, vpnOrder, vpnCuts, vpnFwdNote, VPN_ERR, usingLead, USING_PLUMBING, NEEDS_MEDIA };
 })();

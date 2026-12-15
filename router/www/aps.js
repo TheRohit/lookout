@@ -231,7 +231,6 @@ function head(n, need) {
     ${strip}${n.state === 'down' ? '' : exLines(n)}
   </div>`;
 }
-const RT = v => v == null ? '<span class="idle">—</span>' : v < 8e4 ? `<span class="idle">${v > 0 ? '<0.1' : '0'}</span>` : K.mbps(v);
 const UP = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 20V5M5.5 11 12 4.5l6.5 6.5"/></svg>', DN = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 4v15M5.5 13l6.5 6.5 6.5-6.5"/></svg>';
 function devRow(d, kept) {
   const [k, w] = d.sig ? K.sigSt(d.sig) : ['off', ''], lb = esc(d._c.label), weak = k !== 'ok' && !kept;
@@ -241,7 +240,7 @@ function devRow(d, kept) {
     <span class="nm"><span class="ic">${L.devIcon(d, 16)}</span><span class="nmt"><b>${lb}</b>${d.me ? '<i class="you">You</i>' : ''}${tag}</span></span>${tag}
     <span class="sg"><span class="bar"><b style="width:${d.sig ? K.sigPos(d.sig) * 100 : 0}%;background:${kept ? 'var(--hair-2)' : k === 'ok' ? 'var(--viz)' : `var(--${k})`};${d.sig ? '' : 'min-width:0'}"></b></span><span class="n">${d.sig ? `${K.dbm(d.sig)} <span class="u">dBm</span>` : '—'}</span><span class="w">${weak ? `${SI[k].replace('class="si"', 'class="si" style="width:12px;height:12px"')}${w}` : ''}</span></span>
     <span class="lk">${link ? `${link} <span class="u">Mbps</span>` : '—'}</span><span class="since">${esc(since)}</span>
-    <span class="rt">${kept ? '' : `<span class="dn">${DN}${RT(d.down_bps)}</span><span class="up">${UP}${RT(d.up_bps)}</span>`}</span>
+    <span class="rt">${kept ? '' : `<span class="dn">${DN}${K.mbps(d.down_bps)}</span><span class="up">${UP}${K.mbps(d.up_bps)}</span>`}</span>
     <span class="ex">${link ? `${link} Mbps` : ''}<span class="sn">${link ? ' · ' : ''}here since ${esc(since)}</span></span></button>`;
 }
 function devCard(n) {
@@ -290,13 +289,13 @@ function portCard(n) {
   const spd = v => v ? (v >= 1000 ? `${v / 1000} Gbps` : `${v} Mbps`) : '';
   return `<div class="card2"><div class="th"><h2>Wired ports</h2>${n.self ? '' : '<span class="note">lookout installed on it sees these</span>'}</div>
     <div class="ports"><div class="hd"><span>Port</span><span>Speed</span><span>Plugged in</span><span class="rt">Traffic now, Mbps</span></div>
-    ${rows.map(p => { const slow = p.sp && p.sp < 1000, ds = p.on || [], dn = ds.reduce((a, x) => a + (x.down_bps || 0), 0), up = ds.reduce((a, x) => a + (x.up_bps || 0), 0);
+    ${rows.map(p => { const slow = p.sp && p.sp < 1000, ds = p.on || [], { down: dn, up } = PM.traffic(ds);
       const box = (ic, t) => `<span class="ic">${ic}</span><b>${esc(t)}</b>`, kb = (p.kids || []).map(k => `<span class="ic">${L.svgI('ap', 14)}</span><a class="plk" href="#" data-apopen="${esc(k.id)}">${esc(k.name)}</a>`), more = kb.length - 2 + ds.length;
       const who = p.uplink ? `<span class="pon">${box(par ? L.svgI('ap', 14) : li('router', 14), upName)}<span class="ml${slow ? ' amb' : ' t3'}">· ${spd(p.sp)}</span></span>`
         : kb.length ? `<span class="pon">${kb.slice(0, 2).join('')}${more > 0 ? `<span class="t3">+${more}</span>` : ''}<span class="ml${slow ? ' amb' : ' t3'}">· ${spd(p.sp)}</span></span>`
         : ds.length ? `<span class="pon">${ds.slice(0, 3).map(x => `<span class="ic">${L.devIcon(x, 14)}</span><b>${esc(x._c.label)}</b>`).join('')}${ds.length > 3 ? `<span class="t3">+${ds.length - 3}</span>` : ''}<span class="ml${slow ? ' amb' : ' t3'}">· ${spd(p.sp)}</span></span>`
         : p.up === false || !p.sp ? '<span class="poff">Nothing plugged in</span>' : `<span class="pon"><span class="t3">${plural(p.n || 0, 'device')}</span></span>`;
-      return `<div class="pr"><span class="pn">${esc(p.uplink ? `${portName(p.name)} (to ${par ? par.name : 'this router'})` : portName(p.name))}</span><span class="psp${slow ? ' amb' : ''}">${p.sp ? spd(p.sp) : '<span class="poff">—</span>'}</span>${who}<span class="rt">${ds.length && (dn || up) ? `↓ ${K.mbps(dn)} · ↑ ${K.mbps(up)}` : ''}</span></div>`; }).join('')}</div></div>`;
+      return `<div class="pr"><span class="pn">${esc(p.uplink ? `${portName(p.name)} (to ${par ? par.name : 'this router'})` : portName(p.name))}</span><span class="psp${slow ? ' amb' : ''}">${p.sp ? spd(p.sp) : '<span class="poff">—</span>'}</span>${who}<span class="rt">${ds.length ? `↓ ${K.mbps(dn)} · ↑ ${K.mbps(up)}` : ''}</span></div>`; }).join('')}</div></div>`;
 }
 function movesCard(n) {
   const R = D().roaming; if (!R) return '';

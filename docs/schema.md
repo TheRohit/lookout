@@ -235,7 +235,7 @@ degraded way). The doctor check each one comes from:
 | `ip4`, `peer` | string | WAN address and the PPP peer / gateway. | `ip`, `peer` |
 | `isp` | string | `isp_name` from config or profile; else detected: the `geo.bin` owner of the WAN's public IPv4, global IPv6 or delegated prefix, else a known IPv6 range, else the PPPoE login's domain. Absent when none matches. | hard-coded in the UI |
 | `home_cc` | string | Home country, ISO 3166 alpha-2: config `home_cc`, else the `geo.bin` country of the WAN's public IPv4 address (not private or CGNAT), else of its global IPv6 address or delegated prefix; absent when unknown. The data map's "home". | hard-coded `IN` in the map |
-| `down_bps`, `up_bps` | int | Current rate. | `down`, `up` (Mbps) |
+| `down_bps`, `up_bps` | int | Bits per second. Absent until two comparable readings exist. A change of counter starts a new series. | `down`, `up` (bit/s) |
 | `today_rx_bytes`, `today_tx_bytes` | int | Since local midnight. | `today_rx`, `today_tx` |
 | `spark_down_mbps` | number[] | Recent samples, Mbps. | `spark` |
 | `latency_ms` | object | `{ cloudflare, google, isp }`; a member is absent when the ping failed. | `lat { cf, g, isp }` |

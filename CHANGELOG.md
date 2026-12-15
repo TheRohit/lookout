@@ -3,6 +3,11 @@
 All notable changes to lookout. Versions follow `packaging/VERSION`; the packages are
 `<version>-r<release>`.
 
+## Unreleased
+
+- Reconnecting an internet interface or Wi-Fi radio could add its entire byte counter to usage. Lookout now waits for comparable readings. Existing history is unchanged.
+- Home reports gateway replies separately from internet reachability. Top devices, Devices and Topology show download and upload combined, including upload-only traffic.
+
 ## 1.0.6
 
 ### Changed

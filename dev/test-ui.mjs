@@ -1577,6 +1577,20 @@ for (const f of readdirSync(new URL("../router/www/", import.meta.url)).filter(f
 
 {
   const M = page(["model.js"]).LOOKOUT_MODEL;
+  for (const [down, up, expected] of [[0, 0, 0], [0, 80e6, 80e6], [5, 7, 12], [null, 12, null], [-1, 4, null], [5, "7", null]]) {
+    const raw = { mac: "02:00:00:00:00:01", down_bps: down, up_bps: up, rate_src: "station" };
+    check("current traffic " + [down, up], M.load({ schema: 2, devices: [raw] }).devices[0].traffic_bps, expected);
+  }
+  for (const isp of [null, 4, 500]) {
+    for (const [cloudflare, google, expected] of [[null, null, null], [0, null, 0], [null, 14, 14], [3, 11, 11]]) {
+      const wan = M.load({ schema: 2, wan: { latency_ms: { cloudflare, google, isp } } }).wan;
+      check("public ping " + [cloudflare, google, isp], wan.internet_ms, expected);
+    }
+  }
+  check("zero traffic is known", M.traffic([{ down_bps: 0, up_bps: 0 }]), { down: 0, up: 0, total: 0 });
+  check("incomplete radio totals preserve the measured direction",
+    M.traffic([{ down_bps: 5, up_bps: 10 }, { down_bps: null, up_bps: 20 }]), { down: null, up: 30, total: null });
+  check("incomplete daily total", M.load({ schema: 2, wan: { today_rx_bytes: 4 } }).wan.today_bytes, null);
   const d = { down_bps: 0, up_bps: 100 };
   const prior = M.sampleRates([], d, 10);
   check("zero download is measured", prior, [{ ts: 10, down: 0, up: 100 }]);

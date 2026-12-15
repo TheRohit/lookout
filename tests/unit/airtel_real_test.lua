@@ -2,7 +2,7 @@
 --   * lookoutd's v2 document validates against docs/schema/state.v2.schema.json;
 --   * the v1 document built from it is byte-identical to what the pre-refactor collector
 --     (tests/legacy/collector_v1.lua, the code the router runs today) produces on the same
---     capture, together with every file written and every command run (golden_test's NORM only);
+--     capture, together with every file written and every command run (golden2.legacy only);
 --   * the v2 documents and the doctor report equal tests/golden/airtel-real/ (lua tests/golden/make_v2.lua);
 --   * the doctor picks the profile's probes although the firmware's ubus would rank others first,
 --     sees tcpdump, and keeps the empty vendor bridges br1/br2 out of the LAN;
@@ -16,10 +16,6 @@ local V = require "jsonschema"
 local FX = "airtel-real"
 local GOLD = "tests/golden/airtel-real"
 local PIN = { LOOKOUT_PROFILE = "airtel-aot5222zy" }
-local NORM = {
-  { "NETDASH_BLOCK", "LOOKOUT_BLOCK" },   -- rename-shim: the legacy collector names the chain the old way
-  { "exec %$BASE/([%w%-]+)%.sh", "exec LOOKOUT_RUN=$RUN $BASE/%1.sh" },
-}
 local function schema() return json.parse(T.readf(T.ROOT .. "/docs/schema/state.v2.schema.json")) end
 
 -- one native run: { snap (v1 view), v2 (untemped), trace }
@@ -38,12 +34,12 @@ local function native(mode, env)
 end
 
 for _, mode in ipairs({ "oneshot", "loop" }) do
-  T.test("airtel-real " .. mode .. ": v1 from v2 is identical to the legacy collector's output", function()
+  T.test("airtel-real " .. mode .. ": v1 from v2 matches legacy output after removing the startup zero", function()
     local L = G.run("legacy", mode, T.fixture(FX))
     T.eq(L.stderr, "", "legacy stderr")
     local ls = G.snapshot(L); G.cleanup(L)
     local n = native(mode)
-    local d = G.diff(ls, n.snap, NORM)
+    local d = G.diff(ls, n.snap, G2.legacy)
     if #d > 0 then error(#d .. " difference(s):\n  " .. table.concat(d, "\n  "), 0) end
   end)
 

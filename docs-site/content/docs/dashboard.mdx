@@ -3,13 +3,17 @@ title: Dashboard tour
 description: Overview of every view in the Lookout interface and what each feature needs from your router.
 ---
 
-Lookout organizes network telemetry into focused views. Use the **redact** button in the top header to blur addresses, device names, and domains before sharing screenshots.
+Before sharing a screenshot, use **Redact** to blur addresses, device names and domains.
 
 ## Monitoring views
 
 ### Dashboard
 
-View router status, throughput history (`1H`, `1D`, `1W`, `1M`), top devices and apps, and Wi-Fi health. The Wi-Fi traffic series includes both the router's own radios and paired access points. The router card shows live ping to Cloudflare, Google, and your ISP (using the PPPoE peer or the WAN default gateway on static/DHCP IPv4), with your active DNS provider placed first on the left. The page also tracks router health (CPU, memory, storage free space on the active history drive, kernel crashes) alongside DNS and ad-blocker stats.
+**Is the internet reachable?** Home shows the slower reply from Cloudflare and Google, or the only reply if just one answers. The gateway ping is separate. A gateway can answer during an outage, and some networks block pings. Your active DNS provider appears first when it matches a target.
+
+**Who’s using the network?** Top devices, Devices and Topology show current download and upload combined. Open a device to see each direction. A dash means a reading is missing. Zero means no traffic was measured. A router needs two comparable readings to show a speed, so a restart or a change of counter can leave a gap. Totals exclude unmeasured intervals.
+
+Choose an hour, day, week or month in Traffic. Wi-Fi includes the router and paired access points. Router health shows processor use, memory, free space on the history drive and recent crashes.
 
 **Fast link** counts devices linked at 24 Mbps or more on 2.4 GHz, or 100 Mbps or more on 5 and 6 GHz. These are Wi-Fi link rates, not internet speed tests. Devices with no reported band or speed are left out of this check. If none report both, the check shows a dash and does not affect Wi-Fi health.
 
