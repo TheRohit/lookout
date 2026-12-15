@@ -225,6 +225,8 @@ HOMEORG = lambda: 'Airtel' if OPT['device'] == 'airtel' else 'Example Fibre'   #
 rnd = random.Random(7)
 T0 = time.time()
 names, blocked, caps = {}, {}, {}
+device_icons = {}
+device_types = {}
 private_devices, erased_devices = set(), set()
 DOMS = {
  '192.168.1.11': [('cache8-del1.steamcontent.com', 420), ('api.steampowered.com', 80), ('gateway.discord.gg', 40), ('www.msftconnecttest.com', 6)],
@@ -1212,6 +1214,9 @@ def state():
             if d['mac'] in private_devices: d['private'] = True
             for k in ('first_seen', 'last_seen', 'left_at', 'left_why', 'act', 'sig_hist', 'spark_down_mbps', 'dns', 'flows', 'using', 'app_bytes', 'roams', 'roams_today', 'roam_sig'):
                 d.pop(k, None)
+    for d in s['devices'] + s['offline']:
+        if d.get('private'): d.pop('device_type', None)
+        elif d['mac'] in device_types: d['device_type'] = device_types[d['mac']]
     return s
 def live_feed(s):
     """--live: what the live join/leave feed adds besides nodes[].live (aplive.lua): a short drop-out on the first
@@ -1274,7 +1279,7 @@ def adguard_connection(a):
     return 200, {'ok': True, 'state': 'absent'}
 
 WRITES = ('adguard_filter', 'adguard_connection', 'rename', 'block', 'unblock', 'device_privacy', 'erase_history', 'capture', 'adblock', 'adblock_update', 'adblock_allow', 'wifi_save', 'wifi_del',
-          'features', 'sync_apply', 'sync_remove', 'sync_test', 'chan_set', 'peer_confirm', 'ap_add', 'ap_rename', 'ap_addr', 'ap_remove',
+          'features', 'sync_client', 'sync_apply', 'sync_remove', 'sync_test', 'chan_set', 'peer_confirm', 'ap_add', 'ap_rename', 'ap_addr', 'ap_remove',
           'ap_setup', 'ap_check', 'ap_probe', 'ap_unlink', 'ap_pair', 'feed_pair', 'feed_unpair',
           'geo_update', 'adguard_install', 'adguard_remove', 'adguard_login', 'update_check', 'update_install', 'adguard_drop_list', 'dns_provider',
           'vpn_device', 'vpn_conn', 'vpn_apply', 'vpn_job', 'vpn_keygen', 'vpn_adopt')
@@ -1337,7 +1342,17 @@ def write(op, a):
     if op == 'erase_history':
         erased_devices.add(m)
         return 200, {'ok': True}
-    if op == 'rename': names[m] = a.get('name') or None; return 200, {'ok': True, 'name': a.get('name', '')}
+    if op == 'rename':
+        if 'icon' in a:
+            if a['icon']:
+                if sum(len(v) for k, v in device_icons.items() if k != m) + len(a['icon']) > 256 * 1024:
+                    return 400, {'error': 'icons_full'}
+                device_icons[m] = a['icon']
+            else: device_icons.pop(m, None)
+        names[m] = a.get('name') or None
+        if a.get('device_type') == 'auto': device_types.pop(m, None)
+        elif a.get('device_type'): device_types[m] = a['device_type']
+        return 200, {'ok': True, 'name': a.get('name', '')}
     if op in ('block', 'unblock') and OPT.get('no-block'): return 400, {'error': 'blocking is not available on this router'}
     if op == 'capture' and OPT.get('no-capture'): return 400, {'error': 'tcpdump is not installed'}
     # without an address only a router that reads every network captures (by MAC); the vendor firmware and an access point refuse
@@ -1414,6 +1429,9 @@ class H(SimpleHTTPRequestHandler):
             if not re.fullmatch(r'[A-Za-z0-9-]{1,64}', i): return self.j(400, {'error': 'id'})
             r = mock_spool.result(i)
             return self.j(*r) if r else self.j(202, {'queued': i})
+        if op == 'device_icons':
+            if method != 'GET': return self.j(405, {'error': 'GET'})
+            return self.j(200, {'icons': device_icons})
         if op == 'state':   # api.lua adds the device that asks
             doc = json.load(open(OPT['state'])) if OPT.get('state') else state()
             return self.j(200, doc | {'you': {'ip': '192.168.1.15', 'mac': '7e:29:99:fd:af:e5'}})
@@ -1435,7 +1453,7 @@ class H(SimpleHTTPRequestHandler):
                 H = LT.get('h') or LT.setdefault('h', ins(200, 30)); time.sleep(.4)
                 answer = (200, {'days': {k: v for k, v in H['days'].items() if k >= f}, 'out': []})
             return self.j(202, {'queued': mock_spool.submit(answer)}) if OPT.get('queue') else self.j(*answer)
-        if op in ('sync', 'history_hello'): return self.j(*mock_sync.route(op, {}, FEATURES, len(FX['devices'])))
+        if op in ('sync', 'history_hello'): return self.j(*mock_sync.route(op, {'known_client': q.get('known_client', [''])[0]}, FEATURES, len(FX['devices'])))
         if op == 'remote':   # lib/lookout/remote_status.lua: read only
             if not OPT.get('remote'): return self.j(200, {'managed': False, 'tailscale': {'installed': False, 'running': False}, 'cloudflare': {'installed': False, 'running': False}})
             return self.j(200, {'managed': False,

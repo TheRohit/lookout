@@ -139,13 +139,14 @@ when phases 3, 4 and 5 were integrated (see "Integration notes" in `docs/dev-not
 
 Emitted by the collector, in no particular order:
 
-`schema`, `ts`, `interval_s`, `caps`, `router`, `wan`, `lan`, `radios`, `devices`, `offline`,
+`schema`, `version`, `ts`, `interval_s`, `caps`, `router`, `wan`, `lan`, `radios`, `devices`, `offline`,
 `wifi_health`, `dns`, `adblock`, `feed`, `history`, `days`, `events`, `sync`, `setup`,
 `health`, `vendor`, `features`, and `wans` when there is more than one WAN. `api.lua` adds `you`.
 
 | Field | Type | Meaning | v1 name |
 |---|---|---|---|
 | `schema` | int | 2. | `v` (1) |
+| `version` | string | Installed release (`X.Y.Z`) or test build (`X.Y.Z.N`), without the package revision. Optional in development and replay. | new |
 | `ts` | int | When the document was built. | `ts` |
 | `interval_s` | number | Sampling interval in effect (2 with a viewer, 10 idle by default). | new |
 | `you` | object | `{ ip, mac }` of the requesting client; added by `api.lua`, `mac` absent when not in the ARP table. | `you` (IP string) |
@@ -697,6 +698,7 @@ The collector resolves a station's interface or logical radio name to this same 
 | `ip4` | string | | `ip` |
 | `ip6` | string[] | IPv6 addresses seen for it in the neighbour table. | new |
 | `host`, `name` | string | Hostname from DHCP / hosts (on an access point: from the main router's DNS); the owner's name for it. | `host`, `name` |
+| `device_type` | string | Owner-selected type, also on `offline[]`. Absent for automatic recognition. | new |
 | `segment` | string | `lan.segments[].id`: the network its Wi-Fi name belongs to, or the one this box's own address is on (on a router with stock firmware, the network the router saw it on: guest, IoT and VLAN networks as well as the main LAN); null for a cabled device with no address whose network cannot be told (a VLAN that is none of the listed networks, or several networks on one bridge and a table that gives no VLAN). | new |
 | `first_seen` | int | | `first` |
 | `blocked` | bool | Internet blocked by lookout. | `blocked` |
@@ -712,7 +714,7 @@ The collector resolves a station's interface or logical radio name to this same 
 | `dns` | object | `domains` `[[domain, lookups]]` (top 10; **absent when per-device site lists are off**, the public default), `apps` `[[app, lookups]]`, `blocked_today`. | `doms`, `apps`, `blk` |
 | `flows` | array | `[[destination, proto, port, bytes, app?]]`, current connections. | `flows` |
 | `using` | object | `apps` `[[app, conns, last_ts, 0]]`, `sites`, `ips`, `p2p` `[port, peers]`, `cast { from, kind }`, `castto { to, kind }`, `media` (always present on v2 devices: recognized apps with an open media-CDN connection, `[]` when none), `fresh` (`[[name, kind]]` opened in the last 2 min; omitted when empty), and `rates` (`[[name, kind, down_bps, up_bps]]` from the last scan; present only while `caps.flow_bytes.ok`). | `using`, `cast`, `castto` |
-| `mdns` | object | `{ name, model, maker, services[] }` from mDNS answers. | `md { n, m, mf, s }` |
+| `mdns` | object | `{ name, model, maker, services[], category? }` from mDNS answers. `category` is the numeric accessory category when advertised. | `md { n, m, mf, s }` |
 | `app_bytes` | array | `[[app, bytes]]` today, at most 10, from per-connection byte deltas. Only while `caps.flow_bytes.ok`. | new (phase 8) |
 | `vpn` | object | `{ via, down?, dns?, state }`: the device is sent through VPN connection `via` (see "VPN"). Only on assigned devices, `offline[]` too. | new |
 
@@ -865,7 +867,9 @@ use. `POST op=login {"handoff":"<code>"}` signs in with it. While setup is unfin
 | `wifi` | GET | saved coverage rooms and the asking device's link |
 | `pcap&mac=` | GET | the last capture, as a `.pcap` file |
 | `login`, `logout` | POST | see above |
-| `rename`, `block`, `unblock` | POST | `{ mac, ... }` → `{ ok }` |
+| `device_icons` | GET | `{ icons }` with URL-safe base64 PNGs keyed by MAC. Requires sign-in. |
+| `rename` | POST | `{ mac, name, device_type?, icon? }` → `{ ok, name }`. An empty name restores automatic naming. Omit a type or icon to preserve it. Send `auto` for automatic type detection or an empty icon to remove the uploaded image. See the `device_type` enum in [the state schema](schema/state.v2.schema.json) for all choices. |
+| `block`, `unblock` | POST | `{ mac, ... }` → `{ ok }` |
 | `capture` | POST | `{ mac, ip? }` → `{ ok }`: with `ip`, on the network that holds it (the main LAN, or another one a router with stock firmware serves); without, by MAC, for a device seen over IPv6 only |
 | `adblock`, `adblock_update`, `adblock_allow` | POST | ad blocker switch, list update, allowlist |
 | `adguard_connection` | POST | Authenticated, queued. `{action:"status"\|"connect"\|"disconnect"}`; connect also needs `url`, `user` and `password`. Success: `{ok:true,state,url?,reason?,version?,protection?,filtering?,lists?,rules?,editable?}`. State: `absent`, `detected`, `connected`, `unavailable` (saved but not verified now), `managed` or `unsupported`. Only enabled blocklists count. No credentials in results. |
