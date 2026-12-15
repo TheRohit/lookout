@@ -345,6 +345,9 @@ function M.set(sys, cfg, on)
       if not now.on or now.ip ~= st.ip then return nil, "dnslan_recovery" end
       local sc = now.shortcut
       if not sc or sc.on or sc.stale or not M.set_shortcut(sys, cfg, true) then return nil, "lanshort_recovery" end
+    elseif not on and st.shortcut and st.shortcut.on then
+      -- Configured does not mean safe to reactivate. Report the partial change.
+      return nil, "dnslan_shortcut_removed"
     end
     return nil, reason
   end

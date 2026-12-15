@@ -2625,7 +2625,10 @@ examples for `op=lan_name` (read) and `op=lan_name_set`.
 
 **Short address** is a separate opt-in. `op=lan_shortcut_set {on}` shares the `lan_name` spool lock with DNS changes. It never accepts a hostname, URL, or port from the browser. `lan_shortcut.lua` handles the admin server’s UCI `json_script` rule; only a GET of `/` on port 80 with Host `lookout.lan` or `lookout.lan:80` redirects to the configured dashboard port. This is a temporary redirect, not a proxy. `lan_name.url` stays the direct address; `lan_name.shortcut` tells the UI whether to offer the shorter link. The DNS removal path and `_uninstall` also remove the shortcut. After a clean
 DNS rollback, restore a previously current, owned shortcut only if the name still
-points here and the normal enable checks pass. Never reattach edited or stale rules. HTTPS redirects and unrelated admin settings are not changed.
+points here and the normal enable checks pass. Never reattach edited or stale rules. Report `dnslan_shortcut_removed` when the
+name remains configured but restoring its shortcut would be unsafe. During rollback,
+retry a failed service reload or restart once after checking the restored configuration;
+do not replay UCI writes. HTTPS redirects and unrelated admin settings are not changed.
 
 The reserved path is `/etc/lookout-lan-redirect.v1.json`. The init script skips missing files, but a malformed listed file can prevent startup. Removal detaches the exact list entry without deleting edited contents. A target-only update restarts the admin service because the command line is unchanged and a reload would keep the old rule in memory.
 

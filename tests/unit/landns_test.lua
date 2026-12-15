@@ -371,9 +371,14 @@ T.test("landns: the short address is a separate opt-in and is removed before DNS
       T.eq(result, nil); T.eq(code, o.restart_ok == false and "dnslan_restart" or "dnslan_write")
       T.ok(enabled and LN.status(bad, CFG).on, "a clean DNS rollback restores the working shortcut")
     end
-    stale = true
-    LN.set(fake({ dhcp = record, fail_commit = true }), CFG, false)
-    T.ok(not enabled, "a stale redirect is never recreated during recovery")
+    for _, o in ipairs({ { stale = true }, { running = false }, { dhcp = BASE .. managed("192.168.1.9") } }) do
+      enabled, stale = true, o.stale or false
+      o.dhcp, o.fail_commit = o.dhcp or record, true
+      local bad = fake(o)
+      local _, code = LN.set(bad, CFG, false)
+      T.eq(code, "dnslan_shortcut_removed")
+      T.ok(not enabled and LN.status(bad, CFG).on, "unsafe redirect stays detached and the user is told")
+    end
     enabled = true
     T.ok(not LN.set(sys, CFG, false).on and not enabled)
     stale = true

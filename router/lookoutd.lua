@@ -485,8 +485,7 @@ function L.landns_step(t)
   local f = sys.stat(RUN .. "/lan_name.json")
   if f and t - f.mtime < 5 then return end   -- the command just answered it: do not write a stale copy back
   landns_next = t + 10  -- bound retries on a persistent read or write failure
-  local ok, view = pcall(LANDNS.status, sys, cfg)
-  if not ok then io.stderr:write("lookout: local name: " .. tostring(view) .. "\n"); return end
+  local view = LANDNS.status(sys, cfg)
   if type(view) == "table" and writef(RUN .. "/lan_name.json", json.stringify(view)) then
     landns_next = t + 60
   end
@@ -824,7 +823,7 @@ local function step()
   if tickn % 300 == 0 then DNS.decay() end
   if tickn % 3 == 1 and not AP then AB.tick(t) end
   wifi_env(t, tickn)
-  L.landns_step(t)
+  do local ok, err = pcall(L.landns_step, t); if not ok then io.stderr:write("lookout: local name: " .. tostring(err) .. "\n") end end
   -- the other lookouts on this network (peers.lua): listen, answer, announce. Only on the LAN
   -- networks; where a profile names the interfaces (no netifd) that is the one LAN it names.
   -- (the topology is asked for only when the networks are looked at again, twice a minute)

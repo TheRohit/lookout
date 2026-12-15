@@ -273,17 +273,25 @@ function M.set(sys, cfg, on)
     end
   end
   local function undo(why)
-    -- Never re-attach an unrecognised (possibly invalid) handler to the admin service.
-    if not on and text and not own then return nil, "lanshort_recovery" end
+    -- Never re-attach a missing or edited handler: uhttpd may not start with it.
+    local restore_list = listed and own ~= nil
     if not on and own and not file(text) then return nil, "lanshort_recovery" end
-    if on ~= listed and (not clean(sys) or not change(listed)) then return nil, "lanshort_recovery" end
+    if on ~= restore_list and (not clean(sys) or not change(restore_list)) then return nil, "lanshort_recovery" end
     if wrote and not file(text) then return nil, "lanshort_recovery" end
     if reload then
-      if not ok(sys.exec(apply)) then return nil, "lanshort_recovery" end
-      if admin and not verify(sys, ip, own or port, listed and own ~= nil, admin, location) then
-        return nil, "lanshort_recovery"
+      -- One more service attempt after a transient failure, never a blind UCI retry.
+      for attempt = 1, 2 do
+        if attempt == 2 then sys.sleep(0.25) end
+        local current = main(read_secs(sys))
+        if not current or M.listed(current) ~= restore_list or not clean(sys)
+           or (restore_list and handler_file(sys) ~= text) then return nil, "lanshort_recovery" end
+        if ok(sys.exec(apply)) and (not admin or verify(sys, ip, own or port, restore_list, admin, location)) then
+          break
+        end
+        if attempt == 2 then return nil, "lanshort_recovery" end
       end
     end
+    if listed ~= restore_list then return nil, "lanshort_recovery" end
     return nil, why
   end
   if not on and own and not file(nil) then return undo("lanshort_write") end

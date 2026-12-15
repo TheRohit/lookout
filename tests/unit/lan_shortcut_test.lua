@@ -169,7 +169,7 @@ local function fake(o)
     end
     if c == LS.RELOAD or c == LS.RESTART then
       reloads = reloads + 1
-      if o.reload_ok == false and reloads == 1 then return 1 end
+      if reloads <= (o.fail_reloads or 0) or (o.reload_ok == false and reloads == 1) then return 1 end
       if c == LS.RESTART or not listed(text) or not loaded then
         loaded = listed(text) and LS.port_of(file) or nil
       end
@@ -283,6 +283,22 @@ T.test("lan_shortcut: a reload that fails, and an admin page that stops answerin
   local v2, why2 = LS.set(sys2, CFG, true)
   T.eq(v2, nil); T.eq(why2, "lanshort_recovery")
   T.eq(s2.listed(), false); T.eq(s2.file(), nil)
+end)
+
+T.test("lan_shortcut: rollback retries the restored service once, without replaying UCI", function()
+  for _, failures in ipairs({ 2, 3 }) do
+    local sys, st = fake({ fail_reloads = failures })
+    local v, why = LS.set(sys, CFG, true)
+    T.eq(v, nil); T.eq(why, failures == 2 and "lanshort_restart" or "lanshort_recovery")
+    T.eq(st.reloads(), 3); T.eq(st.listed(), false); T.eq(st.file(), nil)
+    T.eq(select(2, table.concat(st.cmds, "\n"):gsub("uci commit uhttpd", "")), 2)
+  end
+  for _, value in ipairs({ false, "edited" }) do
+    local sys, st = fake({ uci = with_list(BASE), file = value or nil, fail_reloads = 1 })
+    local _, why = LS.set(sys, CFG, false)
+    T.eq(why, "lanshort_recovery"); T.eq(st.listed(), false); T.eq(st.file(), value or nil)
+    T.eq(st.reloads(), 2)
+  end
 end)
 
 T.test("lan_shortcut: a file that is not ours, pending edits and a stopped server are refused", function()

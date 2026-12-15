@@ -371,6 +371,8 @@ function callPage(routes) {
       { ...on, port: 80, url: "http://lookout.lan/", shortcut: { supported: true } },
       { ...on, shortcut: { supported: false } }
     ].every(st => !row(st).includes('id="lanShortcut"')));
+    ok("local name: a partial rollback calls out the removed shortcut",
+      C.say(new C.Failure("refused", "dnslan_shortcut_removed")).includes("short address was turned off"));
     const conflict = row({ ...off, conflict: {} });
     ok("local name: a conflict blocks enable and explains why", conflict.includes("disabled") && conflict.includes("already uses"));
     ok("local name: an old address offers Update", row({ ...on, stale: true }).includes('id="lanUpd"'));

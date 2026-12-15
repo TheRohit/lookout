@@ -169,6 +169,7 @@ const SAY = {
   dnslan_pending: 'Save or discard pending DHCP changes on the router first.',
   dnslan_recovery: "DNS may be down. If stopped, run /etc/init.d/dnsmasq start on the router. Check the lookout.lan entry.",
   dnslan_write: "The router couldn't save the DNS change. Check the local name before trying again.",
+  dnslan_shortcut_removed: "The local name couldn’t be removed. The short address was turned off. Check both settings before trying again.",
   dnslan_restart: "The router couldn't restart DNS, so the change was put back.",
   dns_write: "The router couldn't save the DNS setting.",
   dns_refused: "AdGuard Home isn't answering.",
