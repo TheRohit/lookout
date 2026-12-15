@@ -3,6 +3,16 @@
 All notable changes to lookout. Versions follow `packaging/VERSION`; the packages are
 `<version>-r<release>`.
 
+## 1.0.5.2
+
+### Live Diagnostics & UI Enhancements
+- Added live router and per-device Link & Latency Diagnostics (`diagnostics.lua`) with anti-flap hysteresis
+- Added 2x2 Latency vs. Wi-Fi Link alert and incident grids on Performance
+- Added side-by-side non-overlapping Link & Latency Health summary card on Dashboard with mobile reading order
+- Added Device Link & Latency Diagnostics card on single-device pages
+- Updated Insights daily chart heading to Daily ISP Uptime & Evening Ping and enlarged floating dock targets
+- Enabled 4-part SemVer (`1.0.5.2`) parsing in `update.lua` for Lookout-Mxv version tracking and OTA checks
+
 ## 1.0.5
 
 - **USB history free-space check** (#57): check storage space on the active history drive (`data_dir` / USB mount) instead of router flash, eliminating false "low space" warnings when history is stored on USB.

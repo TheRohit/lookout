@@ -589,6 +589,8 @@ function M.build(L, x)
     end
     doc.wans = l
   end
+  local ok_dg, DG = pcall(require, "lookout.analytics.diagnostics")
+  if ok_dg and DG and DG.evaluate then pcall(DG.evaluate, L, doc, x) end
   return doc
 end
 

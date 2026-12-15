@@ -133,7 +133,7 @@ function paint(force) {
     <div class="num">${up == null ? '—' : (up >= 99.995 ? '100' : up >= 99.9 ? up.toFixed(2) : up.toFixed(1)) + '%'}<small>online</small></div>
     <div class="cap">${scored ? `<b>${clean} of ${plural(scored, 'day')} clean</b><span class="dt">·</span>` : ''}${esc(evS)}</div></div>
     <div class="tally end">${tally.map(([k, l, n]) => `<div class="${n ? '' : 'z'}">${SI[k]}<span>${l}</span><b>${plural(n, 'day')}</b></div>`).join('')}</div></div>
-    <div class="card2 a-days"><div class="th"><h2>${N > 35 ? (N === 90 ? 'Week by week' : 'Month by month') : 'Day by day'}</h2><span class="note">${daysNote}</span><div class="r legend"><span class="lg"><i class="dsh"></i>Slow above ${SLOW} ms</span></div></div>
+    <div class="card2 a-days"><div class="th"><h2>${N > 35 ? (N === 90 ? 'Week by week' : 'Month by month') : 'Daily ISP Uptime & Evening Ping'}</h2><span class="note">${daysNote}</span><div class="r legend"><span class="lg"><i class="dsh"></i>Slow above ${SLOW} ms</span></div></div>
     <div class="pcols days end${N <= 7 || N > 35 ? ' n7' : ''}" id="insDays"></div></div>`;
 
   /* evenings + outages */

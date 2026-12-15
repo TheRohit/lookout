@@ -77,20 +77,20 @@ nd-r{transition:filter .15s}
 .body{display:grid; grid-template-columns:minmax(0,1fr); min-height:0}
 .rail{position:fixed; left:50%; bottom:max(14px,calc(10px + var(--sab))); transform:translateX(-50%); z-index:45; display:flex; flex-direction:row; align-items:center; gap:6px; padding:8px 12px; width:max-content; max-width:calc(100vw - 24px); border-radius:22px; background:rgba(255,255,255,.74); -webkit-backdrop-filter:blur(16px) saturate(180%); backdrop-filter:blur(16px) saturate(180%); border:1px solid rgba(17,24,39,.09); box-shadow:0 12px 32px -8px rgba(15,23,42,.20), inset 0 1px 0 rgba(255,255,255,.72)}
 :root[data-theme="dark"] .rail{background:rgba(24,25,28,.76); border-color:rgba(255,255,255,.14); box-shadow:0 14px 36px -8px rgba(0,0,0,.65), inset 0 1px 0 rgba(255,255,255,.08)}
-.rail button{width:36px !important; height:36px !important; min-width:36px !important; max-width:36px !important; padding:0 !important; margin:0; flex:0 0 36px !important; display:inline-flex !important; align-items:center !important; justify-content:center !important; position:relative !important; border-radius:11px; border:0; background:transparent; color:var(--t2); cursor:pointer; transition:transform .18s cubic-bezier(.22,1.35,.36,1), background .15s, color .15s}
+.rail button{width:42px !important; height:42px !important; min-width:42px !important; max-width:42px !important; padding:0 !important; margin:0; flex:0 0 42px !important; display:inline-flex !important; align-items:center !important; justify-content:center !important; position:relative !important; border-radius:11px; border:0; background:transparent; color:var(--t2); cursor:pointer; transition:transform .18s cubic-bezier(.22,1.35,.36,1), background .15s, color .15s}
 .rail button span{display:none}
 .rail button:hover{transform:translateY(-4px) scale(1.14); color:var(--t1); background:rgba(17,24,39,.06)}
 :root[data-theme="dark"] .rail button:hover{background:rgba(255,255,255,.10)}
 .rail button.on{color:var(--blue); background:var(--blue-soft)}
 .rail button.on::before{content:""; position:absolute; bottom:3px; left:50%; transform:translateX(-50%); width:4px; height:4px; border-radius:50%; background:var(--blue)}
 .rail button.off:not(.on){opacity:.45}
-.rail svg{width:19px; height:19px; margin:0 !important; display:block; flex:none; fill:none; stroke:currentColor; stroke-width:1.6; stroke-linecap:round; stroke-linejoin:round}
+.rail svg{width:21px; height:21px; margin:0 !important; display:block; flex:none; fill:none; stroke:currentColor; stroke-width:1.6; stroke-linecap:round; stroke-linejoin:round}
 .rail .sp{width:1px; height:22px; background:var(--line-2); margin:0 2px; flex:none; opacity:.7}
 .rail .more{display:none !important}
 .rail button[hidden]{display:none !important}
 .rail button:hover::after,.rail button:focus-visible::after{content:attr(data-tip); position:absolute; left:50%; bottom:calc(100% + 12px); transform:translateX(-50%); background:var(--t1); color:var(--card); padding:5px 9px; border-radius:7px; font-size:11.5px; font-weight:500; white-space:nowrap; z-index:60; pointer-events:none; box-shadow:0 6px 18px -4px rgba(0,0,0,.28)}
 main{overflow:auto; min-height:0; min-width:0; overscroll-behavior:contain; padding-right:var(--sar)}
-.view{display:none; padding:18px 24px calc(92px + var(--sab)); gap:12px; min-width:0} .view.on{display:grid}
+.view{display:none; padding:18px 24px calc(102px + var(--sab)); gap:12px; min-width:0} .view.on{display:grid}
 .view.nv > .lk-pghd{padding:18px var(--gut,24px) 0; margin:0}
 .view.nv > :is(.col,.fw){padding-top:14px; padding-bottom:calc(96px + var(--sab))}
 .lk-pghd{display:flex; flex-wrap:wrap; align-items:baseline; justify-content:space-between; gap:6px 14px; min-height:30px}
@@ -137,9 +137,9 @@ input[type=checkbox]{accent-color:var(--blue); margin:0; width:15px; height:15px
 .atile .ltr{color:var(--t1); font-weight:700} .atile .ltr.c{color:#fff; letter-spacing:-.02em}
 
 /* ---------- clients (full-width Directory -> single-device Detail) ---------- */
-#v-clients{grid-template-columns:minmax(0,1fr); align-content:start; padding:18px 24px calc(92px + var(--sab)); gap:14px}
+#v-clients{grid-template-columns:minmax(0,1fr); align-content:start; padding:18px 24px calc(102px + var(--sab)); gap:14px}
 .pane.list{background:var(--card); border:0; border-radius:14px; box-shadow:var(--lift); min-width:0; overflow:visible}
-#v-clients .detail{display:none; padding:1px 1px calc(92px + var(--sab)); height:auto; overflow:visible}
+#v-clients .detail{display:none; padding:1px 1px calc(102px + var(--sab)); height:auto; overflow:visible}
 #v-clients.showd > .lk-pghd{display:none}
 #v-clients.showd .pane.list{display:none}
 #v-clients.showd .detail{display:grid; grid-template-columns:minmax(0,1fr)}
@@ -345,7 +345,7 @@ dialog::backdrop{background:var(--shade)}
 #v-clients,#v-topo,#v-flows{--card:#FFFFFF; --soft:#F4F5F7; --line:rgba(17,24,39,.06); --line-2:rgba(17,24,39,.14); --lift:0 0 0 1px var(--line), 0 1px 2px rgba(17,24,39,.04), 0 8px 24px -12px rgba(17,24,39,.10); background:#F4F5F7}
 :root[data-theme="dark"] :is(#v-clients,#v-topo,#v-flows){--card:#18191C; --soft:#212327; --line:rgba(255,255,255,.08); --line-2:rgba(255,255,255,.18); --lift:0 0 0 1px var(--line), inset 0 1px 0 rgba(255,255,255,.03); background:#0E0F11}
 :is(#v-clients,#v-topo,#v-flows) .card{border:0; border-radius:20px; box-shadow:var(--lift)}
-:is(#v-topo,#v-flows){padding:18px 16px calc(92px + var(--sab)); gap:16px}
+:is(#v-topo,#v-flows){padding:18px 16px calc(102px + var(--sab)); gap:16px}
 :is(#v-topo,#v-flows) .vh h1{font-weight:600}
 @media (min-width:761px){ :is(#v-topo,#v-flows){padding:18px 24px calc(96px + var(--sab))} }
 :is(#v-clients,#v-topo,#v-flows) :is(.btn,.tag,.chipx,.search){border-radius:999px}
@@ -392,19 +392,20 @@ dialog::backdrop{background:var(--shade)}
 /* ---------- responsive ---------- */
 @media (max-width:600px){
   .logo{padding:0 12px; margin-right:auto} .logo.big{font-size:9.5px}
-  .rail{bottom:max(10px,calc(6px + var(--sab))); padding:6px 10px; gap:4px; overflow-x:auto; scrollbar-width:none; -webkit-overflow-scrolling:touch; scroll-snap-type:x proximity; scroll-padding-inline:10px}
+  .rail{bottom:max(12px,calc(8px + var(--sab))); padding:8px 12px; gap:6px; border-radius:24px; overflow-x:auto; scrollbar-width:none; -webkit-overflow-scrolling:touch; scroll-snap-type:x proximity; scroll-padding-inline:12px}
   .rail::-webkit-scrollbar{display:none}
-  .rail button{scroll-snap-align:center}
+  .rail button{scroll-snap-align:center; width:46px !important; height:46px !important; min-width:46px !important; max-width:46px !important; flex:0 0 46px !important; border-radius:14px}
+  .rail svg{width:23px; height:23px}
   .rail button:hover{transform:none}
   .rail button.on::before{bottom:3px; left:50%; transform:translateX(-50%)}
   .rail button::after{display:none}
   main{padding-left:var(--sal)}
-  .view{padding:14px 12px calc(86px + var(--sab))}
+  .view{padding:14px 12px calc(98px + var(--sab))}
   .view.nv > .lk-pghd{padding:14px 14px 0}
-  .view.nv > :is(.col,.fw){padding:12px 14px calc(86px + var(--sab))}
+  .view.nv > :is(.col,.fw){padding:12px 14px calc(98px + var(--sab))}
   .pad{padding:14px}
   #topoBox{padding:12px}
-  #v-clients{padding:14px 12px calc(86px + var(--sab)); gap:12px}
+  #v-clients{padding:14px 12px calc(98px + var(--sab)); gap:12px}
   .dirbar{padding:10px 12px; gap:8px}
   .dirbar .search{flex:1 1 100%; max-width:100%}
   .dirbar .grow{display:none}
@@ -605,7 +606,8 @@ dialog::backdrop{background:var(--shade)}
         </div>
 
         <div class="mainc">
-          <div class="card2" id="cardT">
+          <div class="dash-diag-row" style="display:grid;grid-template-columns:repeat(auto-fit,minmax(340px,1fr));gap:14px;align-items:stretch;">
+          <div class="card2" id="cardT" style="margin:0;">
             <div class="th">
               <h2 id="cH2">Traffic</h2>
               <div class="chips" id="cTab" role="group" aria-label="What to chart">
@@ -618,6 +620,11 @@ dialog::backdrop{background:var(--shade)}
               <div class="lgs" id="cLeg" role="group" aria-label="Series shown"></div>
             </div>
             <div class="plot" id="cPlot"><canvas id="cCv" tabindex="0" role="img"></canvas></div>
+          </div>
+          <div class="card2" id="cardDiag" style="margin:0;display:flex;flex-direction:column;">
+            <div class="th"><h2>Link &amp; Latency Health</h2><span class="note" id="dgNote"></span><div class="r" style="display:flex;align-items:center;gap:8px;"><span id="dgBadge"></span><button class="btn2 ghost" data-go="perf">Details</button></div></div>
+            <div id="dgBody" style="flex:1;display:flex;flex-direction:column;justify-content:space-between;gap:10px;min-height:0;"></div>
+          </div>
           </div>
 
           <div class="card2" id="cardTop"><div class="tops">
@@ -952,9 +959,9 @@ dialog::backdrop{background:var(--shade)}
 
 <script src="kit.js"></script>
 <script src="call.js"></script>
-<script src="model.js"></script>
-<script src="app.js"></script>
-<script src="insights.js"></script>
+<script src="model.js?v=diag6"></script>
+<script src="app.js?v=diag6"></script>
+<script src="insights.js?v=diag6"></script>
 <!-- view-only and background assets: loaded on demand by app.js; stage.sh still stamps ?v=<hash> on each src/href -->
 <template id="lkLazy">
   <script data-bg="icons" src="icons.js"></script>
@@ -967,7 +974,7 @@ dialog::backdrop{background:var(--shade)}
   <script data-for="map" src="map.js"></script>
   <script data-for="wifi radios" src="wifi.js"></script>
   <script data-for="channels" src="channels.js"></script>
-  <script data-for="perf" src="perf.js"></script>
+  <script data-for="perf" src="perf.js?v=diag6"></script>
   <script data-for="sync" src="sync.js"></script>
   <script data-for="remote settings" src="remote.js"></script>
 </template>

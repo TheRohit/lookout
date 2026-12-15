@@ -989,7 +989,59 @@ function drawAps() {
     return `<li${n.state === 'down' ? ' class="down"' : ''} data-apgo="${esc(n.id)}" tabindex="0" role="link" aria-label="${esc(n.name)}: ${esc(st.t)}. Open its page."><span class="sq">${svgI('ap', 16)}</span><span class="apn"><b>${esc(n.name)}</b><small class="nw">${esc(apAddr(n))}</small></span>`
       + `<span class="aps"><span class="itx">${gl(st.k)}<span>${st.t}</span></span>${w ? `<small>${esc(w)}</small>` : ''}</span></li>`; }).join(''));
 }
-function drawDash() { drawHero(); drawChartHead(); drawChart(); drawWho(); drawWifi(); drawRetry(); drawHealth(); drawAd(); drawAps(); }
+
+function drawDashDiag() {
+  const el = $('dgBody'), note = $('dgNote'), badge = $('dgBadge');
+  if (!el) return;
+  if (!D) {
+    el.innerHTML = `<div class="dim small" style="margin:auto 0;">Loading link &amp; latency telemetry…</div>`;
+    return;
+  }
+  const dg = D.diagnostics || {};
+  const devs = Array.isArray(D.devices) ? D.devices : [];
+  const active = Array.isArray(dg.active) ? dg.active : [];
+  const evs = Array.isArray(dg.events) ? dg.events : [];
+  const warnDevs = devs.filter(d => d && d.diag && d.diag.status === 'warn');
+  const cnt = Math.max(active.length + warnDevs.length, Number(dg.affected_devices) || 0);
+  const isWarn = dg.status === 'warn' || cnt > 0;
+  const ispMs = dg.isp_ping_ms != null ? dg.isp_ping_ms : (D.wan && D.wan.latency_ms && D.wan.latency_ms.isp != null ? Math.round(D.wan.latency_ms.isp) : null);
+  if (note) note.textContent = ispMs != null ? `WAN ${ispMs} ms` : '';
+  if (badge) {
+    const bh = `<span style="padding:3px 9px;border-radius:999px;font-size:11.5px;font-weight:600;background:${isWarn ? 'rgba(245,158,11,.14)' : 'rgba(34,197,94,.14)'};color:${isWarn ? '#d97706' : '#16a34a'};">${isWarn ? `${cnt} Issue${cnt === 1 ? '' : 's'}` : 'Healthy'}</span>`;
+    if (badge.__h !== bh) { badge.innerHTML = bh; badge.__h = bh; }
+  }
+
+  const alerts = [
+    ...active.map(a => `<div style="padding:8px 10px;border-radius:9px;background:rgba(245,158,11,.10);border:1px solid rgba(245,158,11,.26);font-size:12px;"><b style="color:#b45309;">${esc(a.title)}</b><div class="dim small" style="margin-top:2px;">${esc(a.detail)}</div></div>`),
+    ...warnDevs.slice(0, 6).map(d => {
+      const iss = (d.diag && d.diag.issues && d.diag.issues[0]) || { title: 'Link Issue', detail: '' };
+      return `<div data-dev="${esc(d.mac)}" style="cursor:pointer;padding:8px 10px;border-radius:9px;background:rgba(245,158,11,.10);border:1px solid rgba(245,158,11,.26);font-size:12px;"><b style="color:#b45309;">${esc(d._c ? d._c.label : (d.name || d.ip))}: ${esc(iss.title)}</b><div class="dim small" style="margin-top:2px;">${esc(iss.detail)}</div></div>`;
+    })
+  ].join('');
+
+  const recent = evs.slice(0, 8).map(e => {
+    const dt = e.ts ? new Date(e.ts * 1000).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }) : '';
+    return `<div ${e.mac ? `data-dev="${esc(e.mac)}" style="cursor:pointer;display:flex;justify-content:space-between;gap:8px;padding:6px 0;border-top:1px solid var(--hair);font-size:12px;"` : `style="display:flex;justify-content:space-between;gap:8px;padding:6px 0;border-top:1px solid var(--hair);font-size:12px;"`}>` +
+      `<span style="overflow:hidden;text-overflow:ellipsis;white-space:nowrap;"><b>${esc(e.title)}</b></span>` +
+      `<span class="dim small nowrap">${esc(dt)}</span></div>`;
+  }).join('');
+
+  const topBox = `<div style="flex:1 1 0;min-height:130px;max-height:215px;display:flex;flex-direction:column;border-radius:12px;background:var(--inset);border:1px solid var(--hair);padding:10px 12px;overflow:hidden;">` +
+    `<div style="display:flex;align-items:center;justify-content:space-between;margin-bottom:6px;flex:none;"><b style="font-size:12px;">Active Alerts</b><span class="dim small">${active.length + warnDevs.length} active</span></div>` +
+    `<div style="flex:1;overflow-y:auto;display:flex;flex-direction:column;gap:6px;padding-right:2px;">` +
+    (alerts || `<div style="padding:10px 12px;border-radius:9px;background:rgba(34,197,94,.08);border:1px solid rgba(34,197,94,.22);font-size:12px;color:#15803d;">No active ping spikes or Wi-Fi rate drops right now.</div>`) +
+    `</div></div>`;
+
+  const botBox = `<div style="flex:1 1 0;min-height:130px;max-height:215px;display:flex;flex-direction:column;border-radius:12px;background:var(--inset);border:1px solid var(--hair);padding:10px 12px;overflow:hidden;">` +
+    `<div style="display:flex;align-items:center;justify-content:space-between;margin-bottom:4px;flex:none;"><b style="font-size:12px;">Recent Latency &amp; Link Incidents</b><span class="dim small">${evs.length} logged</span></div>` +
+    `<div style="flex:1;overflow-y:auto;padding-right:2px;">` +
+    (recent || `<p class="dim small" style="margin:4px 0 0;">No recent incidents logged.</p>`) +
+    `</div></div>`;
+
+  const h = topBox + botBox;
+  if (el.__h !== h) { el.innerHTML = h; el.__h = h; }
+}
+function drawDash() { drawHero(); drawChartHead(); drawChart(); drawDashDiag(); drawWho(); drawWifi(); drawRetry(); drawHealth(); drawAd(); drawAps(); }
 
 /* ---------- clients ---------- */
 function visible() {
@@ -1595,6 +1647,39 @@ function renderDevTopBar(d, range, tab) {
     `<div style="display:flex;flex-wrap:wrap;gap:5px;">${btns}</div>` +
     `<select id="devRangeSel" style="${tab === 'overview' ? 'display:none;' : ''}padding:5px 8px;border-radius:8px;font-size:12px;border:1px solid var(--line,rgba(128,128,128,.25));background:var(--card,transparent);color:inherit;">${rOpts}</select>` +
   `</div>`;
+}
+
+
+function renderDevDiagCard(d) {
+  const dg = (d && d.diag) || {};
+  const issues = Array.isArray(dg.issues) ? dg.issues : [];
+  const evs = Array.isArray(dg.events) ? dg.events : [];
+  const isWarn = dg.status === 'warn' || issues.length > 0;
+  const isWifi = d.band != null || d.sig != null || d.link_tx != null;
+  const linkMeta = isWifi
+    ? `${d.band ? d.band + ' GHz' : 'Wi-Fi'}${d.sig != null ? ' · ' + d.sig + ' dBm' : ''}${d.link_tx ? ' · ' + Math.round(d.link_tx) + ' Mbps PHY' : ''}${d.retry != null ? ' · ' + Number(d.retry).toFixed(1) + '% retries' : ''}`
+    : (d.port ? `Wired (${d.port})` : 'Wired / Active link');
+
+  const body = issues.length
+    ? issues.map(i => `<div style="padding:8px 10px;border-radius:10px;background:rgba(245,158,11,.10);border:1px solid rgba(245,158,11,.28);margin-top:8px;">` +
+        `<div style="font-weight:600;font-size:12.5px;color:#b45309;">${esc(i.title)}</div>` +
+        `<div class="dim small" style="margin-top:2px;">${esc(i.detail)}</div></div>`).join('')
+    : `<p class="dim small" style="margin:6px 0 0;">No device-specific Wi-Fi rate drops, high retries, or isolated latency spikes detected right now.</p>`;
+
+  const hist = evs.slice(0, 5).map(e => {
+    const dt = e.ts ? new Date(e.ts * 1000).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit', second: '2-digit' }) : '';
+    return `<div style="display:flex;justify-content:space-between;gap:10px;padding:6px 0;border-top:1px solid rgba(128,128,128,.14);font-size:12px;">` +
+      `<div><b>${esc(e.title)}</b><div class="dim small">${esc(e.detail)}</div></div>` +
+      `<span class="dim small nowrap">${esc(dt)}</span></div>`;
+  }).join('');
+
+  return `<div class="card pad" style="margin-bottom:14px;">` +
+    `<div class="lk-sec-hd"><span class="lk-sec-ico"><svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="2"><path d="M12 9v4m0 4h.01M10.29 3.86 1.82 18a2 2 0 0 0 1.71 3h16.94a2 2 0 0 0 1.71-3L13.71 3.86a2 2 0 0 0-3.42 0z"/></svg></span>` +
+    `<b>Device Link &amp; Latency Diagnostics</b><span class="dim small" style="margin-left:8px;">${esc(linkMeta)}</span><span class="grow"></span>` +
+    `<span style="padding:3px 9px;border-radius:999px;font-size:11.5px;font-weight:600;background:${isWarn ? 'rgba(245,158,11,.14)' : 'rgba(34,197,94,.14)'};color:${isWarn ? '#d97706' : '#16a34a'};">${isWarn ? 'Issue Detected' : 'Link Healthy'}</span></div>` +
+    body +
+    (hist ? `<div style="margin-top:8px;">${hist}</div>` : '') +
+    `</div>`;
 }
 
 function renderDevOverview(d, a, liveHtml, actHtml, pathHtml, statsHtml) {
@@ -2377,7 +2462,7 @@ function drawDetail(force) {
 
   const heroTopoBlock = `<div class="lk-hero-topo${isMob ? ' card pad' : ''}">${heroTopoHtml}</div>`;
 
-  const devCtlBlock = isOv ? `<div class="card pad devprivacy">
+  const devCtlBlock = isOv ? renderDevDiagCard(d) + `<div class="card pad devprivacy">
     <div class="lk-sec-hd"><span class="lk-sec-ico"><svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 0 1-4 0v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 0 1 0-4h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06a1.65 1.65 0 0 0 1.82.33H9a1.65 1.65 0 0 0 1-1.51V3a2 2 0 0 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9c.26.6.85 1 1.51 1H21a2 2 0 0 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1z"/></svg></span><b>Device Controls</b><span class="grow"></span>${d.me ? '' : `<button class="linkbtn blue small" data-act="apmark"${d.blocked ? ` aria-disabled="true" data-tip="${esc(AP_BLOCKED)}"` : ''}>Mark As Access Point</button>`}</div>
     <div class="lk-ctl-grid">
       <div class="lk-ctl-box">
