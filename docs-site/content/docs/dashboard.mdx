@@ -31,11 +31,14 @@ Filter devices by status, Wi-Fi band, or type. Search by name, manufacturer, mod
 
 Use **Online**, **All recent**, or **Blocked** to choose which devices to show. A search with no results offers a way to clear filters and recover the list. Links from other pages reveal the requested device even when current filters would hide it.
 
-Open any device to see:
+Select a device to open its details. Use the pencil beside its name or type to edit it.
 
-- Its path to the internet and **Using now** apps and sites (about 100 recognized apps, with live speeds per app and site on routers that count traffic per connection)
-- A 24-hour signal and activity chart, connectivity logs, and active connections
-- Controls to rename the device, block its internet access, route it through a [per-device VPN](/docs/per-device-vpn), or capture 30 seconds of traffic as a `.pcap` file
+- **Overview** shows the route to the internet, apps in use, and a 24-hour signal and activity chart. The path follows each known access point and shows the device’s round-trip time to the router when it answers a ping. **Live traffic** plots up to a minute of download and upload speeds while the dashboard is open. Gaps mean a reading was unavailable. The chart stays in your browser and skips devices with recording paused.
+- **Activity** groups lookups and connections by app, domain or destination. Search by name, address, protocol or port. Sort by the available counts, data, name or time. **Pause** holds the live list in place while you search and sort. The router keeps recording and the device speeds keep updating. Choose **Resume** for the latest rows, or switch from **Live** to a saved date or range. Live connection sizes cover open connections. Saved connections show recent traffic samples, up to 150 per device per day. The router needs reliable connection counters and **Per-device site lists** to record them. A lookup alone does not prove that someone opened a site.
+- **Logs** lists connection changes and moves between access points. Search the event text, change the order, or choose a date or the last hour. You can pause lists that include current events.
+- **Controls** lets you capture 30 seconds of traffic, pause recording or erase the device’s history. **Name and type**, internet blocking and [per-device VPN](/docs/per-device-vpn) controls stay beside the device name on every tab.
+
+[Live traffic on a phone](/screens/device-traffic.png) · [Paused activity](/screens/device-activity.png) · [Path through two access points](/screens/device-path.png)
 
 Devices show a brand logo when Lookout recognizes the brand and has its logo. Otherwise, they show a device type icon or a question mark if the type is unknown. The device header shows the type and manufacturer when known. Select **Daily usage** to open **Logs** filtered to that device.
 
@@ -65,6 +68,8 @@ Review 30 days of network reliability at a glance: clean days, slow evenings, ou
 ![30-day Insights summary](/screens/insights.png)
 
 ### Data map
+
+The **Home country** selector changes the map’s starting point and how it groups domestic and international traffic in this browser. Choose **Home country (auto)** to resume automatic detection.
 
 See a globe with arcs from home to every country your traffic reaches. Compare domestic versus international share, transit networks, and server operators.
 
@@ -115,11 +120,17 @@ Open **Performance** from the sidebar, the phone's **Sections** menu, or the **R
 
 See how busy the processor is and where the memory goes, split by service: Wi-Fi, the ad blocker, Lookout, DHCP and DNS, the router's own system, any other service, and the kernel's work moving packets. The page shows the numbers now, charts of the last hour or 24 hours, each service's programs, the three busiest moments with the service behind each, and a warning when memory runs low.
 
+The temperature is the highest reading from the router’s thermal zones. If none are available, Lookout uses the highest reading from its hardware monitors.
+
+Open **Processor details** for individual cores, system time and interrupts. **Memory details** shows free memory, cache, buffers and swap use when the router reports them. Some readings overlap, so they do not add up to total memory.
+
 The big number is the processor right now; the note under it gives the **busiest minute** of the last hour (or the busiest 5 minutes of the day), so a busy moment now can read higher than it. A stretch with no readings, while Lookout was stopped or restarting, is shaded on both charts and labelled **No readings** where it is wide enough; point at it to see when it started and ended. Lookout saves this history every minute and when it stops, so a restart leaves a gap of about a minute. A reboot of the router starts the history over.
 
 ![Performance page with processor and memory by service](/screens/performance.png)
 
 ### Settings
+
+With the built-in blocker, **Blocked domains** applies to exact names even when the automatic block list is off. Remove a name from **Allowed domains** before blocking it. Your custom rules follow the history folder when you change storage in setup. **Recording → Erase all history** clears local activity and pending uploads for every device. See [what gets erased](/docs/privacy-and-security).
 
 Configure router details, upstream DNS provider (Google, Cloudflare, or your ISP's automatic servers — preserved when switching between AdGuard Home and the built-in blocklist), recording options, the ad blocker (StevenBlack hosts updates, AdGuard Home install/switch-back, and allowlist), blocked devices, theme, and updates. [Cloud sync](/docs/cloud-sync) and [remote access](/docs/remote-access) also have their own direct navigation destinations.
 
@@ -143,3 +154,15 @@ Run `lookout doctor` over SSH to check which capabilities your router supports a
 | Block a device | `nftables` (`fw4`) or `iptables` | Button hidden |
 | Kernel crash causes | `pstore`/`ramoops` in kernel | Restarts listed without cause |
 | Packet capture (`.pcap`) | `tcpdump-mini` | Button hidden |
+
+### WAN and LAN on the same switch
+
+If downloads and uploads look identical because both use the same CPU interface,
+set `option wan_port 'switch0:1'` under `config network 'network'` in `/etc/config/lookout`.
+Replace `switch0:1` with your actual WAN switch and port, then restart Lookout.
+
+On a single switch, Lookout asks `ubus call switch stats` for all port counters once
+per sampling cycle when needed. It uses `swconfig` for missing ports. If the service
+has never answered and at least one port returns counters through `swconfig`, Lookout
+waits five minutes before trying the service again. If the source changes, Lookout
+takes a fresh baseline to avoid counting a jump between counters.
