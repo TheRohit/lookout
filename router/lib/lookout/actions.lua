@@ -145,11 +145,13 @@ M.COMMANDS = {
   rename = { args = { mac = "mac", icon = "device_icon?", name = "name?", device_type = "device_type?" } },
   device_privacy = { args = { mac = "mac", enabled = "bool" }, queue = true },
   erase_history = { args = { mac = "mac" }, queue = true },
+  reset_all = { args = {}, queue = true },
   capture = { args = { mac = "mac", ip = "ip4?" } },   -- no ip: a device with IPv6 addresses only
   -- Serialize legacy writers with the filtering page, including root installs.
   adblock = { args = { on = "bool" }, queue = true, excludes = "adguard" },
   adblock_update = { args = {}, queue = true, excludes = "adguard" },
   adblock_allow = { args = { domain = "domain", allow = "bool?" }, queue = true, excludes = "adguard" },
+  adblock_deny = { args = { domain = "domain", block = "bool?" }, queue = true, excludes = "adguard" },
   -- the data map's location table (Map page): `lookout geo update` in its own process (a 5 MB
   -- download, checked against the published checksum); the page waits for the outcome
   geo_update = { args = {}, queue = true, background = "geo_update" },
@@ -283,6 +285,7 @@ function M.new(ctx)
   function H.kick(a) probe("wifi"):kick(a.mac); return { ok = true, kicked = true } end
   function H.device_privacy(a) return require("lookout.analytics.privacy").set(ctx.collector, a.mac, a.enabled) end
   function H.erase_history(a) return require("lookout.analytics.privacy").erase(ctx.collector, a.mac) end
+  function H.reset_all() return require("lookout.analytics.privacy").erase_all(ctx.collector) end
 
   function H.rename(a)
     local names, why = sys.loadjson_checked(DATA .. "/names.json"); if not names then return nil, why end
@@ -440,6 +443,16 @@ function M.new(ctx)
     local ok, why = ab:allow(a.domain, a.allow ~= false)
     if not ok then return nil, why or "domain" end
     return { ok = true, allowed = a.allow ~= false }
+  end
+
+  function H.adblock_deny(a)
+    if ap() then return nil, AP_MODE end
+    local ab = probe("adblock")
+    if ab.read_only then return nil, ADGUARD end
+    if not ab.deny then return nil, "unsupported" end
+    local ok, why = ab:deny(a.domain, a.block ~= false)
+    if not ok then return nil, why or "domain" end
+    return { ok = true, blocked = a.block ~= false }
   end
 
   -- Wi-Fi coverage rooms (www/wifi.js)

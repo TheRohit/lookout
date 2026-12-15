@@ -70,7 +70,9 @@ T.test("adguard_filter: private queries expire and the old rules editor respects
     sp.process(run,{},{start=start}); T.ok(sp.query_allowed(run,id))
     local req=assert(sp.claim(run,id))
     local legacy=assert(sp.submit(run,"adblock_allow",{domain="example.org"}))
+    local deny=assert(sp.submit(run,"adblock_deny",{domain="example.org",block=true}))
     sp.process(run,{},{start=start}); T.eq(sp.result(run,legacy).error,"adguard_busy")
+    T.eq(sp.result(run,deny).error,"adguard_busy")
     local o={ok=true,result={ok=true,queries={{domain="example.org"}}}}
     sp.record(run,id,o,"adguard_filter"); T.ok(sp.result(run,id).result.queries)
     up="131.00"
@@ -89,6 +91,25 @@ T.test("adguard_filter: private queries expire and the old rules editor respects
     sys.remove(run.."/setup/restart")
     assert(sp.submit(run,"adblock_update",{}))
     sp.process(run,handlers,{start=start}); T.ok(fired)
+
+    -- Erasure revokes a still-live query result before resetting the collector.
+    -- The reset barrier must take priority over both worker and legacy paths.
+    id=assert(sp.submit(run,"adguard_filter",{request={action="queries"}}))
+    sp.process(run,{},{start=start})
+    sp.record(run,id,o,"adguard_filter"); T.ok(sp.result(run,id).result.queries)
+    local collector={}
+    handlers.reset_all=function()
+      T.eq(sp.result(run,id).error,"adguard_privacy")
+      collector.reset_restart=true
+      return true
+    end
+    local reset=assert(sp.submit(run,"reset_all",{}))
+    deny=assert(sp.submit(run,"adblock_deny",{domain="example.org",block=true}))
+    local query=assert(sp.submit(run,"adguard_filter",{request={action="queries"}}))
+    sp.process(run,handlers,{start=start,collector=collector})
+    T.ok(sp.result(run,reset).ok)
+    T.match(sp.result(run,deny).error,"Retry"); T.match(sp.result(run,query).error,"Retry")
+    T.ok(not sp.query_allowed(run,query))
   end)
   sys.readf=read
   sys.exec=old; assert(ok,err)

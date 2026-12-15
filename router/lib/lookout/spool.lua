@@ -315,12 +315,15 @@ function M.process(run, handlers, o)
   local CMD = require "lookout.commands"
   for _, r in ipairs(reqs) do
     local spec = CMD.spec(r.action)
-    if spec and spec.excludes == "adguard" then
+    if o and o.collector and o.collector.reset_restart then
+      record(done, r.id, false, "History is being reset. Retry after the restart.")
+    elseif spec and spec.excludes == "adguard" then
       local out = M.with_adguard_idle(run, function()
         return CMD.run(handlers and handlers[r.action], r.args, r)
       end) or {ok=false, error="adguard_busy"}
       record(done, r.id, out.ok, out.error, out.result, r.action)
-    elseif r.action == "device_privacy" and r.args.enabled and not clear_window(run) then
+    elseif (r.action == "reset_all" or r.action == "erase_history" or
+        (r.action == "device_privacy" and r.args.enabled)) and not clear_window(run) then
       record(done, r.id, false, "adguard_storage", nil, r.action)
     elseif not (o and o.start and spec and spec.background and o.start(r)) then
       local out = CMD.run(handlers and handlers[r.action], r.args, r)
