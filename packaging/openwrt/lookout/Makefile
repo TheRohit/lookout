@@ -89,7 +89,7 @@ define Package/lookout/prerm
 [ -n "$${IPKG_INSTROOT}" ] && exit 0
 /etc/init.d/lookout stop >/dev/null 2>&1
 [ "$${PKG_UPGRADE:-0}" = 1 ] && exit 0
-/usr/lib/lookout/cli.lua _uninstall 2>/dev/null || true
+/usr/lib/lookout/cli.lua _uninstall || { /etc/init.d/lookout start; exit 1; }
 exit 0
 endef
 

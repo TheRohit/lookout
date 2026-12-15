@@ -1,4 +1,4 @@
--- dns_provider: detect and switch the router's upstream DNS provider (google | cloudflare | isp)
+-- dns_provider: detect and switch the router's upstream DNS provider (plain or encrypted)
 -- across stock OpenWrt (dnsmasq UCI or Lookout-managed AdGuard Home) and vendor hooks (e.g.
 -- vendor/airtel/dns.lua). Unmanaged AdGuard Home and access points stay read-only.
 --
@@ -16,6 +16,12 @@ local DM = require "lookout.probes.dnsmasq_uci"
 
 local M = {
   DNSMASQ_PORT = 54,
+  -- VALID is also used by the dnsmasq restore and vendor paths. Keep it plain-only.
+  ENCRYPTED = {
+    cloudflare_doh = "https://cloudflare-dns.com/dns-query",
+    google_doh = "https://dns.google/dns-query",
+    adguard_doq = "quic://dns.adguard-dns.com",
+  },
   VALID = { google = true, cloudflare = true, isp = true },
   PRESETS = {
     google = {
@@ -68,8 +74,8 @@ function M.classify(servers, noresolv)
     if s then ext[#ext + 1] = s
     elseif kind == "loopback" then loop = true end
   end
+  if loop then return nil, "loopback" end
   if #ext == 0 then
-    if loop then return nil, "loopback" end
     return noresolv and "custom" or "isp"
   end
   local all_g, all_cf = true, true
@@ -82,14 +88,19 @@ function M.classify(servers, noresolv)
   return "custom"
 end
 
-function M.adguard_dns_config(provider, port, domain)
+local function local_dns(port, domain)
   port = port or M.DNSMASQ_PORT
   domain = (type(domain) == "string" and domain:match("^[%w%.%-]+$")) and domain or "lan"
   local lp = "127.0.0.1:" .. tostring(port)
+  return lp, "[/" .. domain .. "/]" .. lp
+end
+
+function M.adguard_dns_config(provider, port, domain)
+  local lp, route = local_dns(port, domain)
   local p = M.PRESETS[provider]
   local up, fb
   if p and #p.servers > 0 then
-    up = { "[/" .. domain .. "/]" .. lp }
+    up = { route }
     for _, s in ipairs(p.servers) do up[#up + 1] = s end
     fb = {}
     for _, s in ipairs(p.fallback) do fb[#fb + 1] = s end
@@ -114,7 +125,8 @@ end
 -- Build UCI commands to set dnsmasq's upstream servers while keeping conditional `/domain/ip` rules.
 function M.dnsmasq_uci_cmds(ref, provider, existing_servers)
   ref = (ref and ref:match("^dhcp%.[%w_@%[%]]+$")) and ref or "dhcp.@dnsmasq[0]"
-  local c = { "uci -q delete " .. ref .. ".server" }
+  local c = {}
+  if existing_servers and #existing_servers > 0 then c[1] = "uci -q delete " .. ref .. ".server" end
   for _, raw in ipairs(existing_servers or {}) do
     if type(raw) == "string" and raw:match("^/.-/") then
       c[#c + 1] = "uci add_list " .. ref .. ".server=" .. q(raw)
@@ -153,29 +165,63 @@ function M.read_dnsmasq()
   local inst, dom = dnsmasq_inst()
   local i = inst[1]
   if not i then return nil end
-  local prov = M.classify(i.servers, i.noresolv) or "isp"
+  local prov = M.classify(i.servers, i.noresolv) or "custom"
   return { provider = prov, editable = (#inst == 1 and i.port == 53), inst = i, count = #inst, domain = dom }
+end
+
+local function managed(cfg)
+  return cfg and cfg.adguard_managed == true and A.conf(cfg).url == A.DEFAULT_URL
+end
+
+local function same_list(a, b)
+  if type(a) ~= "table" or #a ~= #b then return false end
+  for k, v in pairs(a) do if b[k] ~= v then return false end end
+  return true
+end
+
+-- Only replace upstream lists we recognize. File-backed and split DNS, custom
+-- fallbacks, and non-local conditional routes belong to the administrator.
+local function current(info, dm)
+  if not info or (info.upstream_dns_file or "") ~= "" then return nil end
+  local up, fb = info.upstream_dns, info.fallback_dns
+  if type(up) ~= "table" or type(fb) ~= "table" then return nil end
+  local port = dm and dm.inst.port or M.DNSMASQ_PORT
+  local lp, route = local_dns(port, dm and dm.domain)
+  if same_list(up, { lp }) and not next(fb) then
+    return dm and M.VALID[dm.provider] and dm.provider or nil
+  end
+  local first = up[1] == route and 2 or 1
+  if not up[first] then return nil end
+  for id, url in pairs(M.ENCRYPTED) do
+    if up[first] == url and #up == first and not next(fb) then return id end
+  end
+  for id, preset in pairs(M.PRESETS) do
+    local matches = not next(fb) or same_list(fb, preset.fallback)
+    for i = first, #up do
+      if up[i] ~= preset.servers[i - first + 1] then matches = false end
+    end
+    if matches then return id end
+  end
 end
 
 function M.read_adguard(cfg)
   local info = A.get(cfg, "/control/dns_info")
   if not info or type(info.upstream_dns) ~= "table" then return nil end
-  local prov, why = M.classify(info.upstream_dns, false)
-  if not prov and why == "loopback" then
-    local dm = M.read_dnsmasq()
-    prov = dm and dm.provider or "isp"
-  end
-  return { provider = prov or "custom", editable = (cfg and cfg.adguard_managed == true) }
+  local dm = M.read_dnsmasq()
+  local prov = current(info, dm)
+  return { provider = prov or "custom", editable = not not (prov and managed(cfg) and dm and M.VALID[dm.provider] and dm.count == 1 and dm.inst.port == M.DNSMASQ_PORT) }
 end
 
 function M.read(cfg)
   cfg = cfg or {}
-  if cfg.topology == "ap" then return nil end
+  if cfg.topology == "ap" or cfg.role == "feeder" then return nil end
+  local forward = require "lookout.dns_forward"
+  if forward.present() then return forward.status(cfg) end
+  if cfg.adguard_managed == true then return M.read_adguard(cfg) end
   local vr = vendor_call(cfg, "dns_read", cfg)
   if vr then return vr end
-  if cfg.dns_source == "adguard" or cfg.adguard_managed == true then
-    local ag = M.read_adguard(cfg)
-    if ag then return ag end
+  if cfg.dns_source == "adguard" then
+    return M.read_adguard(cfg) or {provider="custom", editable=false}
   end
   local dm = M.read_dnsmasq()
   if dm then
@@ -184,40 +230,92 @@ function M.read(cfg)
       local ag = M.read_adguard(cfg)
       if ag then return ag end
     end
-    return { provider = dm.provider, editable = dm.editable }
+    if forward.external() or dm.provider == "custom" then return { provider="custom", editable=false } end
+    local eligible = dm.editable and forward.eligible(cfg)
+    return { provider = dm.provider, editable = dm.editable, encrypted = eligible and true or nil }
   end
   return nil
 end
 
-function M.apply(ctx, provider)
+-- Shared with client overrides. Probe the actual server's upstream transport,
+-- not a ping to the provider or a request from the dashboard browser.
+function M.test_encrypted(cfg, provider, info)
+  local url = M.ENCRYPTED[provider]
+  if not url or not managed(cfg) then return nil, "dns_adguard_readonly" end
+  if sys.time() <= 1704067200 then return nil, "dns_clock" end
+  info = info or A.get(cfg, "/control/dns_info")
+  local boot = info and info.bootstrap_dns
+  if type(boot) ~= "table" or #boot == 0 then return nil, "dns_test" end
+  local out = A.send(cfg, "POST", "/control/test_upstream_dns", { upstream_dns = { url }, bootstrap_dns = boot }, 10)
+  local ok, result = pcall(sys.json.parse, out or "")
+  if not ok or type(result) ~= "table" or result[url] ~= "OK" then return nil, "dns_test" end
+  return true
+end
+
+local function switch_managed(cfg, provider)
+  local url = M.ENCRYPTED[provider]
+  local dm = M.read_dnsmasq()
+  if not dm or dm.count ~= 1 or dm.inst.port ~= M.DNSMASQ_PORT or not M.VALID[dm.provider] then return nil, "dns_unsupported" end
+  local info = A.get(cfg, "/control/dns_info")
+  if not current(info, dm) then return nil, "dns_unsupported" end
+  if sys.sh("uci -q changes dhcp") ~= "" then return nil, "dns_conflict" end
+  local patch = {}
+  if url then
+    local ok, reason = M.test_encrypted(cfg, provider, info)
+    if not ok then return nil, reason end
+    -- The test can take seconds. Don't overwrite a concurrent edit.
+    local fresh = A.get(cfg, "/control/dns_info")
+    if not current(fresh, dm) or not same_list(fresh.upstream_dns, info.upstream_dns)
+      or not same_list(fresh.fallback_dns, info.fallback_dns) or not same_list(fresh.bootstrap_dns, info.bootstrap_dns) then
+      return nil, "dns_unsupported"
+    end
+    local _, route = local_dns(dm.inst.port, dm.domain)
+    patch.upstream_dns, patch.fallback_dns = { route, url }, {}
+  else
+    local preset = M.adguard_dns_config(provider, dm.inst.port, dm.domain)
+    patch.upstream_dns, patch.fallback_dns = preset.upstream_dns, preset.fallback_dns
+    -- Keep dnsmasq in sync only for plain providers. ISP mode uses it directly.
+    local cmds = M.dnsmasq_uci_cmds(dm.inst.section, provider, dm.inst.servers)
+    cmds[#cmds + 1] = "uci commit dhcp"
+    if not ok_exec(table.concat(cmds, " && ")) or not ok_exec("/etc/init.d/dnsmasq reload >/dev/null 2>&1") then
+      return nil, "dns_write"
+    end
+  end
+  -- A lost reply may still mean the change took effect. Never replay the POST.
+  A.send(cfg, "POST", "/control/dns_config", patch, 10)
+  local after = A.get(cfg, "/control/dns_info")
+  if not after or (after.upstream_dns_file or "") ~= "" or not same_list(after.upstream_dns, patch.upstream_dns)
+    or not same_list(after.fallback_dns, patch.fallback_dns)
+    or (url and not same_list(after.bootstrap_dns, info.bootstrap_dns)) then return nil, "dns_unverified" end
+  return { ok = true, provider = provider }
+end
+
+function M.apply(ctx, provider, request)
   ctx = ctx or {}
   local cfg = ctx.cfg or {}
-  if not M.VALID[provider] then return nil, "provider" end
-  if cfg.topology == "ap" then return nil, "ap_mode" end
+  local forward = require "lookout.dns_forward"
+  if not M.VALID[provider] and not forward.PROVIDERS[provider] and provider ~= "restore" then return nil, "provider" end
+  if cfg.topology == "ap" or cfg.role == "feeder" or sys.replay then return nil, "ap_mode" end
+  if provider == "restore" then return forward.restore() end
+  if forward.present() then return nil, "dns_conflict" end
+  if managed(cfg) then
+    if not M.VALID[provider] and not M.ENCRYPTED[provider] then return nil, "dns_unsupported" end
+    return switch_managed(cfg, provider)
+  end
+  if cfg.adguard_managed then return nil, "dns_adguard_readonly" end
+  if forward.PROVIDERS[provider] then
+    if cfg.dns_source == "adguard" then return nil, "dns_adguard_readonly" end
+    return forward.enable(cfg, request or {provider=provider})
+  end
   local vr, vwhy = vendor_call(cfg, "dns_apply", ctx, provider)
   if vr ~= nil or vwhy ~= nil then return vr, vwhy end
 
   local dm = M.read_dnsmasq()
-  if cfg.adguard_managed == true then
-    -- keep dnsmasq in sync so switching back to the built-in list preserves the chosen provider,
-    -- and so ISP mode (which forwards via 127.0.0.1:54) immediately uses WAN resolvers
-    if dm and dm.count == 1 then
-      local cmds = M.dnsmasq_uci_cmds(dm.inst.section, provider, dm.inst.servers)
-      cmds[#cmds + 1] = "uci commit dhcp"
-      if ok_exec(table.concat(cmds, " && ")) then
-        sys.exec("/etc/init.d/dnsmasq reload >/dev/null 2>&1")
-      end
-    end
-    local port = (dm and dm.inst and dm.inst.port ~= 53 and dm.inst.port) or M.DNSMASQ_PORT
-    local ok, why = A.send(cfg, "POST", "/control/dns_config", M.adguard_dns_config(provider, port, dm and dm.domain), 10)
-    if not ok then return nil, "dns_" .. tostring(why) end
-    return { ok = true, provider = provider }
-  end
-
   if cfg.dns_source == "adguard" or (dm and not dm.editable and A.status(cfg)) then
     return nil, "dns_adguard_readonly"
   end
   if not dm or not dm.editable then return nil, "dns_unsupported" end
+  if forward.external() or dm.provider == "custom" or sys.sh("uci -q changes dhcp") ~= "" then return nil, "dns_conflict" end
 
   local cmds = M.dnsmasq_uci_cmds(dm.inst.section, provider, dm.inst.servers)
   cmds[#cmds + 1] = "uci commit dhcp"

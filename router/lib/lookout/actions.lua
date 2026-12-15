@@ -120,8 +120,7 @@ function K.ap_id(v)
   return v:lower()
 end
 function K.dns_provider(v)
-  if type(v) == "string" and (v == "google" or v == "cloudflare" or v == "isp") then return v end
-  return nil, "provider"
+  return require("lookout.dns_forward").validate(v)
 end
 -- Settings switches: { per_device_domains = true } (config.FEATURES: name -> Lua type)
 function K.features(v)
@@ -159,7 +158,8 @@ M.COMMANDS = {
   adguard_remove = { args = {}, queue = true, background = "adguard" },
   adguard_login = { args = {} },
   adguard_drop_list = { args = {} },
-  dns_provider = { args = { provider = "dns_provider" } },
+  dns_provider = { args = { request = "dns_provider" }, queue = true, background = "adguard" },
+  dns_resume = { args = {}, queue = true, background = "adguard" },
   -- Settings › Updates "Check now": `lookout update check` (update.lua) in its own process; the
   -- page waits for the answer, the same document as op=update
   update_check = { args = {}, queue = true, background = "update" },
@@ -423,9 +423,18 @@ function M.new(ctx)
     if not r then return nil, "adguard_" .. tostring(why) end
     return r
   end
+  function H.dns_resume()
+    if ap() then return nil, AP_MODE end
+    local r, why = require("lookout.dns_forward").resume(cfg)
+    if r then touch() end
+    return r, why
+  end
   function H.dns_provider(a)
     if ap() then return nil, AP_MODE end
-    local r, why = require("lookout.dns_provider").apply({ cfg = cfg, base = BASE, data = DATA, run = RUN }, a.provider)
+    -- Worker exceptions must not put private input into a public result.
+    local ok, r, why = pcall(require("lookout.dns_provider").apply,
+      { cfg = cfg, base = BASE, data = DATA, run = RUN }, a.request.provider, a.request)
+    if not ok then return nil, "dns_unverified" end
     if not r then return nil, why or "dns_write" end
     touch()
     return r

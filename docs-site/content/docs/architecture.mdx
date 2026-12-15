@@ -22,6 +22,14 @@ The dashboard matches device details against a bundled rule set in the browser. 
 
 Standard builds include a compact manufacturer list. For a larger build, set `LOOKOUT_OUI_FILE` to the absolute path of a local IEEE MA-L `oui.txt` when staging the package or tarball. This requires Python 3 on the build machine only. Extra entries supply manufacturer names, not device types. Rebuild with an updated file to refresh them.
 
+## Encrypted upstream DNS
+
+On stock OpenWrt, dnsmasq keeps port 53, local names, logging and blocking. Lookout extracts only the selected executable from a verified OpenWrt feed package. It doesn't run package scripts or replace an existing service. The private process runs under procd on loopback TCP and UDP port 5354. Installation needs at least 48 MiB available memory, 24 MiB free temporary storage and the executable size plus 4 MiB on persistent storage.
+
+After a successful test, a temporary dnsmasq file disables automatic resolvers and points to the proxy. No DHCP settings are committed. The file vanishes at reboot so time synchronization can use ordinary DNS. The collector schedules a background check to reactivate it. Restoration checks file ownership and restarts and tests dnsmasq before removing the proxy. The private binary isn't updated by package upgrades; restore and reinstall to refresh it.
+
+On managed AdGuard Home, Lookout tests the chosen upstream, preserves the local domain route and verifies the saved DNS settings. It doesn't install another forwarder or add plaintext fallback servers.
+
 ## Resource footprint
 
 - **Memory**: About 4 MB RSS for `lookoutd.lua`.

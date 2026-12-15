@@ -274,6 +274,10 @@ const fin = v => {
   pend = null;
   iconEdit = null;
   $('dlgType').onchange = null;
+  const input = $('dlgI');
+  input.value = '';
+  input.oninput = null;
+  input.setCustomValidity('');
   if (dlg.open) dlg.close();
   if (r) r(v);
 };
@@ -284,6 +288,10 @@ function ask(o) {
     $('dlgT').textContent = o.title; $('dlgB').textContent = o.body;
     const dl = $('dlgL'); dl.hidden = !o.list; dlg.setAttribute('aria-describedby', o.list ? 'dlgB dlgL' : 'dlgB'); dl.innerHTML = (o.list || []).map(([k, v]) => `<dt>${esc(k)}</dt><dd>${esc(v)}</dd>`).join('');
     const inp = $('dlgI'), ok = $('dlgOk'); inp.hidden = !o.input; inp.maxLength = o.max || 40; inp.value = o.value || ''; inp.placeholder = o.hint || ''; inp.setAttribute('aria-label', o.label || o.title);
+    if (o.validate) {
+      inp.oninput = () => inp.setCustomValidity(o.validate(inp.value));
+      inp.oninput();
+    }
     const type = $('dlgType'), note = $('dlgTypeNote');
     type.hidden = note.hidden = $('dlgTypeLabel').hidden = !o.device;
     if (o.device) {
@@ -549,7 +557,7 @@ async function agInstall() {
 async function agRemove() {
   if (AG.busy) return;
   const yes = await ask({ title: 'Switch back to the built-in list?', ok: 'Switch back', danger: true,
-    body: 'AdGuard Home is removed with its settings and lists, and the built-in list blocks again. Name lookups pause for a few seconds.' });
+    body: 'AdGuard Home is removed with its settings and lists, and the built-in list blocks again. DNS returns to the previous unencrypted settings. Name lookups pause for a few seconds.' });
   if (!yes) return;
   AG.busy = 'remove'; drawAdSettings();
   try { await call('x', 'adguard_remove', {}, undefined, { long: true }); toast('Back on the built-in list'); AG.until = Date.now() + 60000; }
@@ -685,11 +693,25 @@ function drawHero() {
     ap ? ['isp', 'Main router', esc(u.gateway_ip4 || 'the router that connects to the internet'), L.isp, svgI('gw', 15)]
        : ['isp', esc(ispShort()), `the first hop in ${D.isp ? esc(D.isp) + "'s" : 'your provider’s'} network`, L.isp, ispTile(11)]
   ];
-  const actDns = !ap && !D.bridge ? dnsProvider() : null;
+  const up = !ap && !D.bridge && D.dns.upstream;
+  const actDns = up && !up.pending && !up.degraded ? up.provider : null;
+  if (DNS_ENCRYPTED[actDns]) {
+    const brand = actDns.split('_')[0];
+    const i = pings.findIndex(p => p[0] === brand);
+    // Reuse matching public targets; other providers get their own ping.
+    if (i >= 0) {
+      pings[i][0] = actDns;
+      pings[i][1] = dnsName(actDns);
+      if (num(up.ping_ms)) pings[i][3] = up.ping_ms;
+    } else {
+      pings.push([actDns, dnsName(actDns), actDns === 'custom_doh' ? 'Last DNS test' : 'ICMP ping', up.ping_ms, appTile(dnsName(actDns).split(' ')[0], 11, 'mini')]);
+    }
+  }
+  $('hPings').classList.toggle('four', pings.length === 4);
   const actIdx = actDns ? pings.findIndex(p => p[0] === actDns) : -1;
   if (actIdx > 0) pings.unshift(pings.splice(actIdx, 1)[0]);
   put('hPings', D.bridge ? '' : pings.map(([id, n, to, v, tile]) =>
-    `<span tabindex="0" data-tip="${n}, ${to}: ${num(v) ? v.toFixed(1) + ' ms' : 'no reply'}${id === actDns ? ' (active DNS)' : ''}" aria-label="${n} ${lt(v)}">${tile}${lt(v)}</span>`).join(''));
+    `<span tabindex="0" data-tip="${n}, ${to}: ${num(v) ? v.toFixed(1) + ' ms' : 'no reply'}${id === actDns ? ' (active DNS)' : ''}" aria-label="${n} ${lt(v)}${id === actDns ? ', active DNS' : ''}">${tile}${lt(v)}</span>`).join(''));
   put('hDn', mbps(w.down_bps || 0)); put('hUp', mbps(w.up_bps || 0));
   sparkInto($('hSpark'), sp);
   $('hSpark').dataset.tip = sp.length > 1 ? `Download over the last ${sp.length} samples, peak ${Math.max(...sp).toFixed(1)} Mbps` : '';
@@ -1754,23 +1776,93 @@ const sshTxt = g => !g ? 'Not checked yet' : g.ok === false
 function drawTheme() { const dark = root.dataset.theme === 'dark'; document.querySelectorAll('#thSeg button').forEach(b => b.setAttribute('aria-pressed', (b.dataset.th === 'dark') === dark)); }
 const sitesPend = { on: null, at: 0 };   // the switch shows the new state until the router reports it
 const sitesOn = () => { if (sitesPend.on != null && (D.sites === sitesPend.on || Date.now() - sitesPend.at > 20000)) sitesPend.on = null; return sitesPend.on ?? D.sites; };
-const dnsPend = { val: null, at: 0, busy: false };
-const dnsProvider = () => { const cur = D && D.dns && D.dns.upstream && D.dns.upstream.provider; if (dnsPend.val && !dnsPend.busy && (cur === dnsPend.val || Date.now() - dnsPend.at > 20000)) dnsPend.val = null; return dnsPend.val || cur || null; };
-const dnsName = p => p === 'google' ? 'Google' : p === 'cloudflare' ? 'Cloudflare' : p === 'isp' ? `${ispShort()} (automatic)` : 'Custom';
+const DNS_ENCRYPTED = {
+  google_doh: 'Google (DoH)', cloudflare_doh: 'Cloudflare (DoH)', adguard_doq: 'AdGuard (DoQ)',
+  cloudflare_h3: 'Cloudflare (HTTP/3)', quad9_dnscrypt: 'Quad9 (DNSCrypt)', custom_doh: 'Custom DoH', nextdns: 'NextDNS'
+};
+const dnsName = p => DNS_ENCRYPTED[p] || ({ google: 'Google', cloudflare: 'Cloudflare', isp: ispShort() + ' (automatic)' })[p] || 'Custom';
+function dnsChoices(up, ab) {
+  if (up.owned) return ['restore'];
+  if (!up.editable || (ab && ab.engine === 'adguard' && !ab.managed)) return [];
+  const encrypted = ab && ab.engine === 'adguard'
+    ? ['google_doh', 'cloudflare_doh', 'adguard_doq']
+    : up.encrypted ? Object.keys(DNS_ENCRYPTED) : [];
+  return ['google', 'cloudflare', 'isp', ...encrypted];
+}
+let dnsBusy = false;
+function dnsSetting(up) {
+  if (!up) return '';
+  const choices = dnsChoices(up, D.adblock);
+  const tip = up.degraded ? 'Encrypted DNS could not be verified. Check your connection or restore previous DNS.'
+    : up.pending ? 'Using previous, unencrypted DNS until the clock syncs and the provider answers.'
+    : up.owned ? 'Restore your previous DNS settings before choosing another provider.'
+    : choices.length && !up.encrypted && (up.provider === 'cloudflare' || up.provider === 'google') && D.adblock?.engine !== 'adguard' ? 'On supported routers, select automatic DNS first to see encrypted options.'
+    : choices.length ? 'Server that looks up site names for your network.'
+    : 'Set outside lookout. Change it in AdGuard Home or on the router.';
+  const names = { google: 'Google (8.8.8.8)', cloudflare: 'Cloudflare (1.1.1.1)', restore: 'Restore previous DNS' };
+  let control = esc(dnsName(up.provider));
+  if (dnsBusy) control = '<span role="status">Changing DNS…</span>';
+  else if (choices.length) {
+    if (!choices.includes(up.provider)) choices.unshift(up.provider);
+    control = '<select class="ssel" id="dnsProv" aria-label="DNS provider">' + choices.map(p =>
+      `<option value="${p}"${p === up.provider ? ' selected' : ''}>${esc(names[p] || dnsName(p))}</option>`).join('') + '</select>';
+  }
+  return sRow('DNS provider', control, tip, 'dnsprov');
+}
+function dnsInput(provider) {
+  if (provider === 'nextdns') return {
+    input: true, label: 'NextDNS profile ID', hint: 'Six hexadecimal digits',
+    validate: v => /^[a-f0-9]{6}$/i.test(v) ? '' : 'Enter six digits or letters A to F.'
+  };
+  if (provider === 'custom_doh') return {
+    input: true, label: 'DNS over HTTPS URL', hint: 'https://resolver.example/dns-query', max: 512,
+    validate: v => v.length <= 271 && /^https:\/\/(?!.*\.(?:local|localhost|internal|lan|home|arpa|test|invalid|onion)\/)(?:[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\.)+[a-z]{2,63}\/dns-query$/.test(v)
+      ? '' : 'Use https://public-host/dns-query without a port, credentials or extra parameters.'
+  };
+  return {};
+}
 async function setDnsProvider(provider) {
-  if (!['google', 'cloudflare', 'isp'].includes(provider)) return;
-  const focused = document.activeElement && document.activeElement.id === 'dnsProv';
-  dnsPend.val = provider; dnsPend.at = Date.now(); dnsPend.busy = true;
-  if ($('sKv')) $('sKv').__h = '';
-  drawSettings(true); drawHero();
+  const up = D.dns.upstream;
+  if ($('dnsProv') && up) $('dnsProv').value = up.provider;
+  if (dnsBusy || D.ap || D.bridge || !up || provider === up.provider || !dnsChoices(up, D.adblock).includes(provider)) return;
+  const body = { provider };
+  if (DNS_ENCRYPTED[provider]) {
+    const managed = D.adblock && D.adblock.engine === 'adguard';
+    const input = dnsInput(provider);
+    const answer = await ask({
+      title: 'Use ' + dnsName(provider) + '?',
+      body: (managed ? 'AdGuard Home will send' : 'The router will install ' + (provider === 'nextdns' ? 'NextDNS' : 'dnsproxy') + ' and send')
+        + ' your network’s DNS queries to this provider without adding device names or MAC addresses.'
+        + (managed ? ' Your router needs the correct time after a restart. There is no automatic fallback to plain DNS.' : ' After a restart, DNS uses your previous settings without encryption until the clock syncs and the provider answers. Restore those settings before switching providers.')
+        + (!managed && !['nextdns', 'quad9_dnscrypt'].includes(provider) ? ' The router asks 1.1.1.1 for the resolver address without encryption.' : '')
+        + (input.input ? ' Enter the ' + input.label + '.' : ''),
+      ok: managed ? 'Use provider' : 'Install and use', ...input
+    });
+    if (answer == null) return;
+    if (input.input) {
+      const error = input.validate(answer);
+      if (error) return toast(error);
+      body[provider === 'nextdns' ? 'profile' : 'url'] = answer;
+    }
+  } else if (provider === 'restore' && !await ask({ title: 'Restore previous DNS?', body: 'The router will stop using encrypted DNS and return to your previous provider.', ok: 'Restore DNS' })) return;
+  const now = D.dns.upstream;
+  if (D.ap || D.bridge || !now || now.provider !== up.provider || !dnsChoices(now, D.adblock).includes(provider)) return;
+  dnsBusy = true;
+  drawSettings(true);
   try {
-    await call('x', 'dns_provider', { provider });
-    toast(`DNS provider set to ${dnsName(provider)}`);
-  } catch (f) { dnsPend.val = null; failed(f, "Couldn't change the DNS provider."); }
-  dnsPend.busy = false;
-  if ($('sKv')) $('sKv').__h = '';
-  drawSettings(true); drawHero();
-  if (focused && $('dnsProv')) $('dnsProv').focus({ preventScroll: true });
+    const result = await call('x', 'dns_provider', body, undefined, { long: true });
+    toast('DNS provider set to ' + dnsName(result.provider));
+    await poll(true);
+  } catch (f) {
+    // Never echo server detail, which could include a profile ID or URL.
+    const message = say(f, null, "Couldn't change the DNS provider.");
+    if (message) toast(message, 'bad');
+  }
+  finally {
+    dnsBusy = false;
+    drawSettings(true);
+    if (document.activeElement === document.body) document.querySelector('#sKv [data-k="dnsprov"]')?.focus({ preventScroll: true });
+  }
 }
 async function setSites(on) {
   sitesPend.on = on; sitesPend.at = Date.now(); drawSettings();
@@ -1955,15 +2047,7 @@ function drawSettings(force) {
   const r = D.router, g = ssh(), down = g && g.ok === false, s = D.sync, bad = s && s.on && s.err, log = D.has('dns'), son = sitesOn();
   const sh = !g ? ['off', 'Not checked yet', ''] : down ? ['drop', g.iface && g.iface !== 'LAN' ? 'Switched off' : 'Not answering', '']
     : ['ok', `On for the LAN, port ${g.port || 22}${g.listening ? ', answering' : ''}`, `Checked ${ago(g.checked)}.`];
-  const up = !D.ap && !D.bridge ? D.dns.upstream : null, dp = dnsProvider();
-  const dnsRow = !up ? '' : up.editable
-    ? sRow('DNS provider', `<select class="ssel" id="dnsProv" aria-label="DNS provider"${dnsPend.busy ? ' disabled' : ''}>`
-      + (dp === 'custom' ? '<option value="custom" selected disabled>Custom</option>' : '')
-      + `<option value="google"${dp === 'google' ? ' selected' : ''}>Google (8.8.8.8)</option>`
-      + `<option value="cloudflare"${dp === 'cloudflare' ? ' selected' : ''}>Cloudflare (1.1.1.1)</option>`
-      + `<option value="isp"${dp === 'isp' ? ' selected' : ''}>${esc(ispShort())} (automatic)</option></select>`,
-      'Server that looks up site names for your network.', 'dnsprov')
-    : sRow('DNS provider', `<span>${esc(dnsName(dp))}</span>`, 'Set outside lookout. Change it in AdGuard Home or on the router.', 'dnsprov');
+  const dnsRow = dnsSetting(!D.ap && !D.bridge ? D.dns.upstream : null);
   const skv = $('sKv');
   if (force || !(skv.contains(document.activeElement) && document.activeElement.tagName === 'SELECT')) put(skv, (r.hostname ? sRow('Name', `<span>${esc(r.hostname)}</span>`) : '') + sRow('Model', `<span>${esc(r.model || '—')}</span>`) + sRow('Chip', `<span>${esc(r.soc || '—')}</span>`) + sRow('Firmware', `<span>${esc(r.firmware || '—')}</span>`)
     + sRow('Uptime', `<span>${durH(r.uptime_s || 0)}</span>`)

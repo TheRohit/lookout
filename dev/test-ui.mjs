@@ -658,6 +658,36 @@ for (const f of readdirSync(new URL("../router/www/", import.meta.url)).filter(f
      M.load({ schema: 2, dns: { upstream: { provider: "bogus", editable: true } } }).dns.upstream,
      M.load({ schema: 2 }).dns.upstream],
     [{ provider: "google", editable: true }, { provider: "isp", editable: false }, null, null]);
+  {
+    const upstream = { provider: "nextdns", editable: false, owned: true, pending: true, ping_ms: 0 };
+    const load = u => M.load({ schema: 2, dns: { upstream: u } }).dns.upstream;
+    check("model: DNS state keeps public status only", load({ ...upstream, profile: "abcdef", url: "private" }), upstream);
+    check("model: DNS flags require booleans and pings cannot be negative",
+      load({ provider: "custom_doh", owned: 1, encrypted: true, ping_ms: -1 }), { provider: "custom_doh", editable: false, encrypted: true });
+    const app = read("router/www/app.js"), calls = [], messages = [];
+    const ctx = { D: { dns: { upstream: { provider: "isp", editable: true, encrypted: true } } },
+      $: () => null, ask: () => null, document: { activeElement: {} }, drawSettings() {}, poll() {}, ispShort: () => "ISP",
+      call: (...args) => { calls.push(args); return { provider: args[2].provider }; }, toast: s => messages.push(s) };
+    const api = vm.runInNewContext(app.slice(app.indexOf("const DNS_ENCRYPTED"), app.indexOf("async function setSites")) +
+      "({ dnsChoices, dnsInput, setDnsProvider })", ctx);
+    const up = ctx.D.dns.upstream;
+    check("ui: owned proxy only offers restore", api.dnsChoices(upstream), ["restore"]);
+    check("ui: managed encrypted providers", api.dnsChoices(up, { engine: "adguard", managed: true }).slice(3),
+      ["google_doh", "cloudflare_doh", "adguard_doq"]);
+    const valid = api.dnsInput("custom_doh").validate;
+    check("ui: custom DNS only accepts a public hostname and fixed path",
+      ["dns.example/dns-query", "dns.example:443/dns-query", "user@dns.example/dns-query", "dns.example/key",
+       "dns.example/dns-query?key", "dns.example/dns-query#key", "127.0.0.1/dns-query"].map(v => !valid("https://" + v)),
+      [true, false, false, false, false, false, false]);
+    await api.setDnsProvider("nextdns");
+    ctx.ask = () => "abcdef0";
+    await api.setDnsProvider("nextdns");
+    check("ui: cancel and invalid profile send nothing", calls.length, 0);
+    ctx.ask = () => "abcdef";
+    await api.setDnsProvider("nextdns");
+    check("ui: NextDNS sends only profile and provider, waits for installation and hides profile",
+      [calls[0][2], calls[0][4], messages.join("").includes("abcdef")], [{ provider: "nextdns", profile: "abcdef" }, { long: true }, false]);
+  }
   check("ui: DNS provider dropdown in Router card and active-first Home ping order",
     [/id="dnsProv"/.test(read("router/www/app.js")), /pings\.unshift\(pings\.splice\(actIdx, 1\)\[0\]\)/.test(read("router/www/app.js")), /dns_adguard_readonly:/.test(read("router/www/call.js"))],
     [true, true, true]);

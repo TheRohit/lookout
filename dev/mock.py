@@ -1163,7 +1163,7 @@ def state():
     else:
         s['history'] = dict(HIST); s['history']['totals'] = TOT
     s['dns'] = {'source': 'dnsmasq', 'logging': logging,
-                'upstream': {'provider': DNS_UP['provider'], 'editable': OPT.get('adguard') is None},
+                'upstream': upstream(),
                 'today': {'queries': 18402 + int(t - T0), 'cached': 9100, 'forwarded': 6200, 'failed': 12, 'blocked': 1873 if AB['on'] else 0} if logging else
                          {'queries': None, 'cached': None, 'forwarded': None, 'failed': None, 'blocked': None},
                 'apps': sorted([[k, v] for k, v in apps.items()], key=lambda x: -x[1])}
@@ -1230,7 +1230,33 @@ def live_feed(s):
         s['events'] = sorted(s['events'] + [[o['left_at'] + 20, o['mac'], 'leave', 'Disconnected from Wi-Fi. The device ended the connection.']])
 OFFLINE = [{'mac': 'f8:ab:05:17:44:94', 'ip4': '192.168.1.7', 'ago': 5400}, {'mac': '60:32:b1:18:25:30', 'ip4': '192.168.1.3', 'ago': 20000}]
 AB = {'on': False, 'since': 0, 'allow': ['spclient.wg.spotify.com']}
-DNS_UP = {'provider': 'cloudflare'}
+DNS_UP = {'provider': 'isp' if OPT['device'] == 'generic' and not OPT.get('adguard-mine') else 'cloudflare'}
+
+def upstream():
+    editable = not (OPT.get('adguard') or OPT.get('ap'))
+    u = {'provider': DNS_UP['provider'], 'editable': editable}
+    if 'previous' in DNS_UP: u['owned'] = True
+    elif editable and not OPT.get('adguard-mine') and OPT['device'] == 'generic' and u['provider'] == 'isp': u['encrypted'] = True
+    if u['provider'] in mock_spool.DNS_PROXY: u['ping_ms'] = 19
+    return u
+
+def change_dns(provider):
+    if OPT.get('ap'): return 400, {'error': 'this is an access point: the main router does that'}
+    if OPT.get('adguard'): return 400, {'error': 'dns_adguard_readonly'}
+    if 'previous' in DNS_UP:
+        if provider != 'restore': return 400, {'error': 'dns_conflict'}
+        provider = DNS_UP.pop('previous')
+    elif provider == 'restore':
+        return 400, {'error': 'dns_conflict'}
+    elif provider in mock_spool.DNS_PROXY:
+        if OPT.get('adguard-mine'):
+            if provider not in mock_spool.DNS_ADGUARD: return 400, {'error': 'dns_unsupported'}
+        elif upstream().get('encrypted'):
+            DNS_UP['previous'] = DNS_UP['provider']
+        else:
+            return 400, {'error': 'dns_unsupported'}
+    DNS_UP['provider'] = provider
+    return 200, {'ok': True, 'provider': provider}
 ABTOP = [['googleads.g.doubleclick.net', 412], ['app-measurement.com', 298], ['graph.facebook.com', 0], ['ads.mopub.com', 141], ['analytics.tiktok.com', 96], ['securepubads.g.doubleclick.net', 77], ['data.mistat.xiaomi.com', 61]]
 def adstate():
     managed = OPT.get('adguard') is None
@@ -1273,6 +1299,7 @@ def write(op, a):
     if op == 'update_check': return mock_update.check()   # dev/mock_update.py
     if op == 'update_install': return mock_update.install()
     if op == 'adguard_install':
+        if 'previous' in DNS_UP: return 400, {'error': 'dns_conflict'}
         if OPT.get('no-adguard') or OPT.get('adguard'): return 400, {'error': 'adguard_flash'}
         time.sleep(2); OPT['adguard-mine'] = True; AB['on'] = True; return 200, {'ok': True, 'user': 'lookout', 'link': 'http://192.168.1.1:3000'}
     if op == 'adguard_remove':
@@ -1285,10 +1312,7 @@ def write(op, a):
         if not OPT.get('adguard-mine'): return 400, {'error': 'adguard_not_managed'}
         return 200, {'ok': True, 'user': 'lookout', 'pass': 'mock-password-not-real', 'link': 'http://192.168.1.1:3000'}
     if op == 'dns_provider':
-        if OPT.get('ap'): return 400, {'error': 'this is an access point: the main router does that'}
-        if OPT.get('adguard'): return 400, {'error': 'dns_adguard_readonly'}
-        DNS_UP['provider'] = a['provider']
-        return 200, {'ok': True, 'provider': DNS_UP['provider']}
+        return change_dns(a['provider'])
     if op.startswith('adblock') and OPT.get('adguard'): return 400, {'error': 'the ad blocker is managed by AdGuard Home'}
     if op == 'adblock': AB['on'] = a['on']; AB['since'] = time.time(); return 200, {'ok': True, 'on': AB['on']}
     if op == 'adblock_update': return 200, {'ok': True}
@@ -1468,7 +1492,7 @@ class H(SimpleHTTPRequestHandler):
             clean, why = mock_spool.validate(op, {'set': body} if op == 'features' else body)
             if clean is None: return self.j(400, {'error': why})
             answer = write(op, clean)
-            return self.j(202, {'queued': mock_spool.submit(answer)}) if OPT.get('queue') or op in ('device_privacy', 'erase_history') else self.j(*answer)
+            return self.j(202, {'queued': mock_spool.submit(answer)}) if OPT.get('queue') or op in ('device_privacy', 'erase_history', 'dns_provider') else self.j(*answer)
         r = mock_sync.route(op, body, FEATURES, len(FX['devices'])) if op in ('sync_preview', 'sync_estimate') else None
         return self.j(*r) if r else self.j(400, {'error': 'op'})
     def do_GET(self): self.route('GET')

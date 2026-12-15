@@ -20,6 +20,14 @@ Lookout keeps recently reported device names, models, manufacturers and services
 - **Local device recognition**: To keep icons stable when devices go offline, the dashboard tab remembers up to 256 MAC addresses with their automatically identified types and timestamps. The tab uses a remembered type only when an offline device has no other type clues. It stops using entries after 24 hours and clears the cache on sign-out. Devices in privacy mode are not cached. Manual choices stay on the router until you select **Automatic**.
 - **Optional update checks**: Every 6 hours, Lookout fetches the latest version number from `lookout.rohitm.dev` as a plain GET request with no router ID, current version, or network data. Turn this off in **Settings → Updates**. Updates are never installed automatically.
 
+## Encrypted DNS
+
+Encryption covers the connection from the router's forwarder to the resolver, not devices' connections to the router. The resolver sees the names you request and your public IP. Local DNS logging, app detection and history settings don't change. Devices using their own resolver can bypass these settings.
+
+The built-in forwarder uses the previous automatic DNS during startup until the clock and provider checks pass. This traffic is **not encrypted**. For hostname-based dnsproxy presets and custom HTTPS endpoints, the router also looks up the resolver's address through `1.1.1.1` over ordinary DNS. Managed AdGuard Home uses its configured bootstrap servers. Connection tests query `example.com`.
+
+Use a trusted dashboard connection and only a resolver you trust. The NextDNS profile ID associates queries with your account. Client reporting, discovery and automatic router configuration are disabled. The profile or custom URL is stored in a root-only file on the router, not in dashboard state. It isn't encrypted at rest; protect backups that include it.
+
 ## Security model
 
 - **LAN-only binding**: Lookout binds only to your LAN interface by default and never exposes a WAN port. See [Remote access](/docs/remote-access) for Tailscale or Cloudflare Tunnel setup.

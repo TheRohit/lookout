@@ -822,6 +822,11 @@ end
 -- connections it made. History and settings stay, so a reinstall needs no setup.
 function CMD._uninstall()
   local cfg = cfgload()
+  local dns = require "lookout.dns_forward"
+  if dns.present() and not dns.restore() then
+    err("Could not verify DNS restoration. Check the local forwarder and dnsmasq configuration.")
+    return 1
+  end
   if vpn_clean(cfg) then say("The VPN connections lookout added are removed; their devices use the normal connection.") end
   local chain = cfg.fw_chain or "LOOKOUT_BLOCK"
   if chain:match("^[%w_]+$") then

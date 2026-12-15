@@ -142,6 +142,15 @@ const SAY = {
   adguard_running: 'An AdGuard Home set up outside lookout already runs on this router.',
   dns_adguard_readonly: 'This AdGuard Home was set up outside lookout. Change its DNS servers on its own page.',
   dns_unsupported: "This router can't change its DNS provider from the dashboard.",
+  dns_clock: "Wait for the router's clock to sync, then try again.",
+  dns_test: "The encrypted DNS server didn't answer the test. Check the provider and try again.",
+  dns_unverified: "The router couldn't verify the DNS change. Check your DNS settings.",
+  dns_storage: "There isn't enough storage on the router for encrypted DNS.",
+  dns_memory: "The router needs more free memory for encrypted DNS.",
+  dns_conflict: "Another DNS configuration conflicts with this change. Check the router's DNS settings.",
+  dns_package: "The router couldn't install the DNS package. Check your internet connection and package sources.",
+  dns_busy: 'Another DNS change is in progress. Try again shortly.',
+  provider: 'Check the DNS provider and its settings.',
   dns_write: "The router couldn't save the DNS setting.",
   dns_refused: "AdGuard Home isn't answering.",
   dns_auth: "AdGuard Home refused lookout's sign-in.",
@@ -171,14 +180,14 @@ const SAY = {
   cloud_down: 'The cloud copy is not answering.',
   session: 'Your remote access session has expired. Reload the page to sign in again.'
 };
-function say(f, own) {
+function say(f, own, fallback) {
   if (!f) return '';
-  if (!(f instanceof Failure)) return `That didn't work (${f.message || f}). Try again.`;
+  if (!(f instanceof Failure)) return fallback || `That didn't work (${f.message || f}). Try again.`;
   if (f.kind === 'auth') return '';
   const k = f.kind === 'refused' ? f.code : f.kind;
   // our own sentences say "this router"; on an access point they say what it is (LK.boxed, app.js)
   const bx = t => t && G.LK && G.LK.boxed ? G.LK.boxed(t) : t;
-  return (own && own[k]) || bx(SAY[k]) || f.detail || `That didn't work (${f.code}). Try again.`;
+  return (own && own[k]) || bx(SAY[k]) || fallback || f.detail || `That didn't work (${f.code}). Try again.`;
 }
 
 G.LOOKOUT_CALL = { call, follow, login, say, Failure, onAuth: fn => { authFn = fn; }, onSession: fn => { sessionFn = fn; }, config: C };

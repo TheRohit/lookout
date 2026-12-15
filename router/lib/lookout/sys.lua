@@ -150,13 +150,21 @@ end
 function M.writef_private(p, d)
   p = rd(p)
   if not own(p) then R.note("write-refused", p); return false end
-  local t = p .. ".tmp"
-  os_execute("umask 077 && rm -f '" .. t:gsub("'", "'\\''") .. "' && : > '" .. t:gsub("'", "'\\''") .. "'")
-  local f = io_open(t, "w"); if not f then return false end
-  local wrote = f:write(d)
+  -- Never unlink another writer's work. Each process uses its own sibling;
+  -- exclusive creation also refuses an occupied path after PID reuse.
+  local t = p .. "." .. M.getpid() .. ".tmp"
+  local f = nixio.open(t, nixio.open_flags("wronly", "creat", "excl"), "rw-------")
+  if not f then return false end
+  local wrote = f:write(d) == #d
   local closed = f:close()
-  if not wrote or not closed or not os.rename(t, p) then os.remove(t); return false end
+  if not wrote or not closed or not os.rename(t, p) then fs.unlink(t); return false end
   account(p, #d); return true
+end
+function M.readlink(p) if not R then return fs.readlink(p) end end
+-- Publish a complete file without ever replacing a pre-existing drop-in.
+function M.publish_new(from, to)
+  if R then return false end
+  return fs.link(from, to)
 end
 function M.appendf(p, d)
   p = rd(p)
