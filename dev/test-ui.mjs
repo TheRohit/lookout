@@ -1349,8 +1349,12 @@ for (const f of readdirSync(new URL("../router/www/", import.meta.url)).filter(f
   await I.install();
   await I.install();
   check("install: a dismissed prompt is consumed once", [prompts, I.state().kind], [1, "dismissed"]);
+  events.beforeinstallprompt({ preventDefault() {}, prompt() { throw new Error("unavailable"); } });
+  await I.install();
+  check("install: failure does not imply dismissal", [I.state().kind, I.state().text.includes("Could not open")], ["failed", true]);
   offer("accepted");
   await I.install();
+  check("install: acceptance is not completion or menu guidance", [I.state().kind, I.state().action], ["accepted", null]);
   events.appinstalled();
   check("install: installed in another window updates the original tab", [prompts, I.state().kind, I.state().action], [2, "installed", null]);
 

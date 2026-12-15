@@ -18,7 +18,7 @@ const doc = typeof document !== "undefined" ? document : null;
 const K = G.LOOKOUT_KIT || {};
 const esc = K.esc || (s => String(s ?? ""));
 const toast = K.toast || (() => {});
-let deferred = null, installed = false, dismissed = false;
+let deferred = null, installed = false, outcome = null;
 
 const ua = () => (G.navigator && G.navigator.userAgent) || "";
 const isIOS = () => /iPad|iPhone|iPod/.test(ua()) || !!(G.navigator && G.navigator.platform === "MacIntel" && (G.navigator.maxTouchPoints || 0) > 1);
@@ -41,7 +41,7 @@ function standalone() {
 function guide(env) {
   const e = {
     installed: installed || standalone(), prompt: !!deferred, secure: secure(), ios: isIOS(), android: isAndroid(),
-    dismissed, ...(env || {})
+    dismissed: outcome === "dismissed", accepted: outcome === "accepted", failed: outcome === "failed", ...(env || {})
   };
   if (e.installed) return {
     kind: "installed", status: "Installed", action: null,
@@ -57,6 +57,14 @@ function guide(env) {
       (e.ios ? "For a shortcut, choose Share → Add to Home Screen." :
        e.android ? "For a shortcut, choose Add to Home screen in your browser menu." :
        "Otherwise, use your browser menu to create a shortcut or bookmark this page.")
+  };
+  if (e.accepted) return {
+    kind: "accepted", status: "Install requested", action: null,
+    text: "Check your home screen or app list for lookout. Your browser may still be installing it."
+  };
+  if (e.failed) return {
+    kind: "failed", status: "From the browser menu", action: null,
+    text: "Could not open the install prompt. Open the browser menu and look for Install app or Add to Home screen."
   };
   if (e.dismissed) return {
     kind: "dismissed", status: "From the browser menu", action: null,
@@ -95,9 +103,9 @@ async function install() {
     await p.prompt();
     const choice = await p.userChoice;
     // Accepting starts installation. Only appinstalled confirms it completed.
-    dismissed = choice?.outcome === "dismissed";
+    outcome = choice?.outcome;
   } catch (e) {
-    dismissed = true;
+    outcome = "failed";
     toast("Could not open the install prompt. Use the browser menu instead.", "bad");
   }
   draw();
@@ -119,7 +127,7 @@ if (doc) {
 if (typeof G.addEventListener === "function") {
   G.addEventListener("beforeinstallprompt", e => {
     e.preventDefault();
-    deferred = e; dismissed = false;
+    deferred = e; outcome = null;
     draw();
   });
   G.addEventListener("appinstalled", () => {
