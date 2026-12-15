@@ -122,6 +122,10 @@ The standalone archive already includes the data map location table (`geo.bin`).
 
 ## Uninstalling
 
+If you installed a DNS forwarder through Lookout, use **Settings → DNS provider → Restore previous DNS** first. Check that DNS works before removing Lookout.
+
+The package manager on OpenWrt 25.12 can remove Lookout even if restoration fails. If that happens, reboot to clear the temporary route and return to automatic DNS. Reinstall Lookout to retry restoration and remove the private forwarder files. Do not delete them while the router is still forwarding queries to them.
+
 ```bash tab="Automated"
 wget -qO- https://lookout.rohitm.dev/install.sh | sh -s -- --uninstall
 ```

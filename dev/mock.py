@@ -200,6 +200,9 @@ def configure(argv):
     if OPT.get('bridge'): OPT['ap'] = True
     if OPT['device'] not in ('airtel', 'generic'): raise SystemExit('mock.py: --device is airtel or generic')
     if OPT.get('setup', 'jio') not in mock_setup.SCEN: raise SystemExit('mock.py: --setup is ' + '|'.join(mock_setup.SCEN))
+    DNS_UP.clear()
+    builtin = OPT['device'] == 'generic' and not (OPT.get('adguard-mine') or OPT.get('adguard'))
+    DNS_UP['provider'] = 'isp' if builtin else 'cloudflare'
     FEATURES['per_device_domains'] = bool(OPT.get('sites'))
     mock_sync.reset(OPT['device'], bool(OPT.get('sync')), FX)
     if OPT.get('update') is True: OPT['update'] = 'available'
@@ -1230,7 +1233,7 @@ def live_feed(s):
         s['events'] = sorted(s['events'] + [[o['left_at'] + 20, o['mac'], 'leave', 'Disconnected from Wi-Fi. The device ended the connection.']])
 OFFLINE = [{'mac': 'f8:ab:05:17:44:94', 'ip4': '192.168.1.7', 'ago': 5400}, {'mac': '60:32:b1:18:25:30', 'ip4': '192.168.1.3', 'ago': 20000}]
 AB = {'on': False, 'since': 0, 'allow': ['spclient.wg.spotify.com']}
-DNS_UP = {'provider': 'isp' if OPT['device'] == 'generic' and not OPT.get('adguard-mine') else 'cloudflare'}
+DNS_UP = {'provider': 'cloudflare'}
 
 def upstream():
     editable = not (OPT.get('adguard') or OPT.get('ap'))
@@ -1304,6 +1307,8 @@ def write(op, a):
         time.sleep(2); OPT['adguard-mine'] = True; AB['on'] = True; return 200, {'ok': True, 'user': 'lookout', 'link': 'http://192.168.1.1:3000'}
     if op == 'adguard_remove':
         if not OPT.get('adguard-mine'): return 400, {'error': 'adguard_not_managed'}
+        if DNS_UP['provider'] in ('google_doh', 'cloudflare_doh', 'adguard_doq'):
+            return 400, {'error': 'adguard_dns_encrypted'}
         time.sleep(1); OPT['adguard-mine'] = None; AB['since'] = time.time(); return 200, {'ok': True}
     if op == 'adguard_drop_list':
         if not OPT.get('adguard-mine'): return 400, {'error': 'adguard_not_managed'}

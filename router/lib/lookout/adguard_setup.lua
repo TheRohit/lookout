@@ -428,6 +428,7 @@ function M.remove(ctx)
   -- preserve the DNS provider selected in AdGuard Home when handing port 53 back to dnsmasq
   local DP = require "lookout.dns_provider"
   local ag_up = DP.read_adguard(cfg)
+  if ag_up and DP.ENCRYPTED[ag_up.provider] then return nil, "dns_encrypted" end
   if ag_up and DP.VALID[ag_up.provider] then
     local dm_now = DP.read_dnsmasq()
     for _, cmd in ipairs(DP.dnsmasq_uci_cmds(dm_ref, ag_up.provider, dm_now and dm_now.inst and dm_now.inst.servers)) do

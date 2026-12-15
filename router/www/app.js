@@ -1816,7 +1816,7 @@ function dnsInput(provider) {
   };
   if (provider === 'custom_doh') return {
     input: true, label: 'DNS over HTTPS URL', hint: 'https://resolver.example/dns-query', max: 512,
-    validate: v => v.length <= 271 && /^https:\/\/(?!.*\.(?:local|localhost|internal|lan|home|arpa|test|invalid|onion)\/)(?:[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\.)+[a-z]{2,63}\/dns-query$/.test(v)
+    validate: v => v.length <= 271 && v.startsWith('https://') && v.endsWith('/dns-query') && /^https:\/\/(?!.*\.(?:local|localhost|internal|lan|home|arpa|test|invalid|onion)\/)(?:[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\.)+[a-z]{2,63}\/dns-query$/i.test(v)
       ? '' : 'Use https://public-host/dns-query without a port, credentials or extra parameters.'
   };
   return {};
@@ -1831,10 +1831,10 @@ async function setDnsProvider(provider) {
     const input = dnsInput(provider);
     const answer = await ask({
       title: 'Use ' + dnsName(provider) + '?',
-      body: (managed ? 'AdGuard Home will send' : 'The router will install ' + (provider === 'nextdns' ? 'NextDNS' : 'dnsproxy') + ' and send')
+      body: (managed ? 'AdGuard Home will send' : 'The router will install a local forwarder and send')
         + ' your network’s DNS queries to this provider without adding device names or MAC addresses.'
         + (managed ? ' Your router needs the correct time after a restart. There is no automatic fallback to plain DNS.' : ' After a restart, DNS uses your previous settings without encryption until the clock syncs and the provider answers. Restore those settings before switching providers.')
-        + (!managed && !['nextdns', 'quad9_dnscrypt'].includes(provider) ? ' The router asks 1.1.1.1 for the resolver address without encryption.' : '')
+        + (!managed && provider !== 'quad9_dnscrypt' ? ' The router asks 1.1.1.1 for the resolver address without encryption.' : '')
         + (input.input ? ' Enter the ' + input.label + '.' : ''),
       ok: managed ? 'Use provider' : 'Install and use', ...input
     });

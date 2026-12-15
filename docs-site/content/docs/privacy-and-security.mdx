@@ -24,9 +24,9 @@ Lookout keeps recently reported device names, models, manufacturers and services
 
 Encryption covers the connection from the router's forwarder to the resolver, not devices' connections to the router. The resolver sees the names you request and your public IP. Local DNS logging, app detection and history settings don't change. Devices using their own resolver can bypass these settings.
 
-The built-in forwarder uses the previous automatic DNS during startup until the clock and provider checks pass. This traffic is **not encrypted**. For hostname-based dnsproxy presets and custom HTTPS endpoints, the router also looks up the resolver's address through `1.1.1.1` over ordinary DNS. Managed AdGuard Home uses its configured bootstrap servers. Connection tests query `example.com`.
+The built-in forwarder uses the previous automatic DNS during startup until the clock and provider checks pass. This traffic is **not encrypted**. For hostname-based presets, including NextDNS, and custom HTTPS endpoints, the router also looks up the resolver's address through `1.1.1.1` over ordinary DNS. Managed AdGuard Home uses its configured bootstrap servers. Connection tests query `example.com`.
 
-Use a trusted dashboard connection and only a resolver you trust. The NextDNS profile ID associates queries with your account. Client reporting, discovery and automatic router configuration are disabled. The profile or custom URL is stored in a root-only file on the router, not in dashboard state. It isn't encrypted at rest; protect backups that include it.
+Use a trusted dashboard connection and only a resolver you trust. The NextDNS profile ID associates queries with your account. Lookout uses the profile's HTTPS endpoint instead of a separate client that can fall back to plain DNS. No device name or MAC address is added. The profile or custom URL is stored in a root-only file on the router, not in dashboard state. It isn't encrypted at rest; protect backups that include it.
 
 ## Security model
 

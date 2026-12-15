@@ -2,7 +2,7 @@
 local sys = require "lookout.sys"
 local platform = require "lookout.platform"
 local M = {}
-local binaries = { dnsproxy = "usr/bin/dnsproxy", nextdns = "usr/sbin/nextdns" }
+local binaries = { dnsproxy = "usr/bin/dnsproxy" }
 local MiB = 1048576
 
 -- OpenWrt signs the APK index, not individual APKs. Let apk verify the

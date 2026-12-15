@@ -158,15 +158,16 @@ local function dnsmasq_inst()
   local secs = U.uci(show)
   local dom
   for _, s in ipairs(secs) do if s.type == "dnsmasq" and type(s.o.domain) == "string" then dom = s.o.domain; break end end
-  return DM.instances(secs), dom
+  local first = U.find(secs, "dnsmasq")
+  return DM.instances(secs), dom, first and first.o.noresolv
 end
 
 function M.read_dnsmasq()
-  local inst, dom = dnsmasq_inst()
+  local inst, dom, raw = dnsmasq_inst()
   local i = inst[1]
   if not i then return nil end
   local prov = M.classify(i.servers, i.noresolv) or "custom"
-  return { provider = prov, editable = (#inst == 1 and i.port == 53), inst = i, count = #inst, domain = dom }
+  return { provider = prov, editable = (#inst == 1 and i.port == 53), inst = i, count = #inst, domain = dom, raw_noresolv = raw }
 end
 
 local function managed(cfg)
@@ -174,7 +175,7 @@ local function managed(cfg)
 end
 
 local function same_list(a, b)
-  if type(a) ~= "table" or #a ~= #b then return false end
+  if type(a) ~= "table" or type(b) ~= "table" or #a ~= #b then return false end
   for k, v in pairs(a) do if b[k] ~= v then return false end end
   return true
 end
@@ -252,41 +253,96 @@ function M.test_encrypted(cfg, provider, info)
   return true
 end
 
+local reload = "/etc/init.d/dnsmasq reload >/dev/null 2>&1"
+
+-- Stage privately so an interrupted command chain cannot leave shared deltas.
+-- Never revert the package: another editor may have staged unrelated changes.
+local function commit(cmds)
+  cmds[#cmds + 1] = 'pending=$(command uci -q changes dhcp)'
+  cmds[#cmds + 1] = '[ -z "$pending" ]'
+  cmds[#cmds + 1] = "uci commit dhcp"
+  return ok_exec([[
+d=$(mktemp -d /tmp/lookout-dns.XXXXXX) || exit 1
+trap 'rm -rf "$d"' EXIT
+uci() { command uci -t "$d" "$@"; }
+]] .. table.concat(cmds, " && "))
+end
+
+local function unchanged(dm, servers, noresolv)
+  local now = M.read_dnsmasq()
+  return now and now.count == 1 and now.inst.section == dm.inst.section
+    and now.inst.port == dm.inst.port and now.domain == dm.domain
+    and now.raw_noresolv == noresolv and same_list(now.inst.servers, servers)
+    and sys.sh("uci -q changes dhcp") == ""
+end
+
+local function same_config(a, b, compare_bootstrap)
+  return a and (a.upstream_dns_file or "") == "" and same_list(a.upstream_dns, b.upstream_dns)
+    and same_list(a.fallback_dns, b.fallback_dns)
+    and (not compare_bootstrap or (a.bootstrap_dns == nil and b.bootstrap_dns == nil)
+      or same_list(a.bootstrap_dns, b.bootstrap_dns))
+end
+
 local function switch_managed(cfg, provider)
   local url = M.ENCRYPTED[provider]
   local dm = M.read_dnsmasq()
   if not dm or dm.count ~= 1 or dm.inst.port ~= M.DNSMASQ_PORT or not M.VALID[dm.provider] then return nil, "dns_unsupported" end
   local info = A.get(cfg, "/control/dns_info")
   if not current(info, dm) then return nil, "dns_unsupported" end
-  if sys.sh("uci -q changes dhcp") ~= "" then return nil, "dns_conflict" end
+  local i = dm.inst
+  if not i.section:match("^dhcp%.[%w_@%[%]]+$") or type(dm.raw_noresolv) == "table" then return nil, "dns_unsupported" end
+  local servers, noresolv = i.servers, dm.raw_noresolv
+  local function recover(reason)
+    if url then return nil, reason end
+    if not unchanged(dm, servers, noresolv) then return nil, "dns_partial" end
+    local cmds = {}
+    if #servers > 0 then cmds[1] = "uci -q delete " .. i.section .. ".server" end
+    for _, s in ipairs(i.servers) do cmds[#cmds + 1] = "uci add_list " .. i.section .. ".server=" .. q(s) end
+    cmds[#cmds + 1] = dm.raw_noresolv and ("uci set " .. i.section .. ".noresolv=" .. q(dm.raw_noresolv))
+      or ("uci -q delete " .. i.section .. ".noresolv")
+    if not commit(cmds) or not ok_exec(reload) or not unchanged(dm, i.servers, dm.raw_noresolv) then
+      return nil, "dns_partial"
+    end
+    return nil, reason
+  end
+
+  if not unchanged(dm, servers, noresolv) then return nil, "dns_conflict" end
   local patch = {}
   if url then
     local ok, reason = M.test_encrypted(cfg, provider, info)
     if not ok then return nil, reason end
-    -- The test can take seconds. Don't overwrite a concurrent edit.
-    local fresh = A.get(cfg, "/control/dns_info")
-    if not current(fresh, dm) or not same_list(fresh.upstream_dns, info.upstream_dns)
-      or not same_list(fresh.fallback_dns, info.fallback_dns) or not same_list(fresh.bootstrap_dns, info.bootstrap_dns) then
-      return nil, "dns_unsupported"
-    end
-    local _, route = local_dns(dm.inst.port, dm.domain)
+    local _, route = local_dns(i.port, dm.domain)
     patch.upstream_dns, patch.fallback_dns = { route, url }, {}
   else
-    local preset = M.adguard_dns_config(provider, dm.inst.port, dm.domain)
+    local preset = M.adguard_dns_config(provider, i.port, dm.domain)
     patch.upstream_dns, patch.fallback_dns = preset.upstream_dns, preset.fallback_dns
-    -- Keep dnsmasq in sync only for plain providers. ISP mode uses it directly.
-    local cmds = M.dnsmasq_uci_cmds(dm.inst.section, provider, dm.inst.servers)
-    cmds[#cmds + 1] = "uci commit dhcp"
-    if not ok_exec(table.concat(cmds, " && ")) or not ok_exec("/etc/init.d/dnsmasq reload >/dev/null 2>&1") then
-      return nil, "dns_write"
+    servers, noresolv = {}, provider == "isp" and "0" or "1"
+    for _, s in ipairs(i.servers) do if s:match("^/.-/") then servers[#servers + 1] = s end end
+    for _, s in ipairs(M.PRESETS[provider].servers) do servers[#servers + 1] = s end
+    if not commit(M.dnsmasq_uci_cmds(i.section, provider, i.servers)) then
+      if unchanged(dm, i.servers, dm.raw_noresolv) then return nil, "dns_write" end
+      return recover("dns_write")
     end
+    if not ok_exec(reload) then return recover("dns_write") end
   end
-  -- A lost reply may still mean the change took effect. Never replay the POST.
-  A.send(cfg, "POST", "/control/dns_config", patch, 10)
+
+  -- Both the upstream test and the reload leave time for an administrator edit.
+  local fresh = A.get(cfg, "/control/dns_info")
+  if not same_config(fresh, info, true) then return recover("dns_unsupported") end
+  if not unchanged(dm, servers, noresolv) then return recover("dns_conflict") end
+
+  -- Never replay a POST. A timeout can hide success; a definite HTTP error
+  -- can leave the new lists in memory even though the DNS restart failed.
+  local reply, why = A.send(cfg, "POST", "/control/dns_config", patch, 10)
   local after = A.get(cfg, "/control/dns_info")
-  if not after or (after.upstream_dns_file or "") ~= "" or not same_list(after.upstream_dns, patch.upstream_dns)
-    or not same_list(after.fallback_dns, patch.fallback_dns)
-    or (url and not same_list(after.bootstrap_dns, info.bootstrap_dns)) then return nil, "dns_unverified" end
+  if not same_config(after, patch) then
+    if same_config(after, info, true) then return recover("dns_unverified") end
+    return nil, url and "dns_unverified" or "dns_partial"
+  end
+  local status = A.get(cfg, "/control/status") -- bypass the probe's status cache
+  if not status or status.running ~= true or (not reply and (why == "auth" or tostring(why):match("^http_")))
+    or (url and not same_list(after.bootstrap_dns, info.bootstrap_dns))
+    or not unchanged(dm, servers, noresolv) then return nil, "dns_partial" end
   return { ok = true, provider = provider }
 end
 

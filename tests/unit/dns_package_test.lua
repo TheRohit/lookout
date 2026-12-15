@@ -22,7 +22,7 @@ local function install(opts)
     end,
   }
   for k, v in pairs(mocks) do old[k] = sys[k]; sys[k] = v end
-  local ran, ok, why = pcall(package_dns.install, {}, opts.name or "nextdns", "/private")
+  local ran, ok, why = pcall(package_dns.install, {}, opts.name or "dnsproxy", "/private")
   for k in pairs(mocks) do sys[k] = old[k] end
   assert(ran, ok)
   return ok, why, table.concat(log, "\n")
@@ -34,7 +34,7 @@ T.test("dns_package: apk uses a private root with scripts and hooks disabled", f
   assert(log:find('apk --root "$PWD/root"', 1, true))
   assert(log:find("--no-scripts --no-commit-hooks", 1, true))
   assert(not log:find("--allow-untrusted", 1, true))
-  assert(log:find("usr/sbin/nextdns /private/proxy && chmod 700 /private/proxy", 1, true))
+  assert(log:find("usr/bin/dnsproxy /private/proxy && chmod 700 /private/proxy", 1, true))
 end)
 
 T.test("dns_package: opkg requires signed metadata and verified archive before extraction", function()
@@ -61,6 +61,7 @@ end)
 T.test("dns_package: refuse existing proxy, unknown package or low memory before fetching", function()
   for _, opts in ipairs({
     {exists = true, error = "dns_conflict"}, {name = "other", error = "dns_unsupported"},
+    {name = "nextdns", error = "dns_unsupported"},
     {ram = 20000, error = "dns_memory"},
   }) do
     local ok, why, log = install(opts)

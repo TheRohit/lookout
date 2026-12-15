@@ -21,9 +21,14 @@ def request(op, body=None, auth=True):
 class DNS(unittest.TestCase):
     def setUp(self):
         mock.configure(['--device', 'generic'])
-        mock.DNS_UP.clear()
-        mock.DNS_UP['provider'] = 'cloudflare'
         mock_spool.RESULTS.clear()
+
+    def test_initial_provider(self):
+        self.assertEqual(mock.upstream(), {'provider':'isp','editable':True,'encrypted':True})
+        self.change('nextdns', profile='123abc')
+        for argv in ([], ['--device=generic', '--adguard-mine'], ['--device=generic', '--adguard']):
+            mock.configure(argv)
+            self.assertEqual(mock.DNS_UP, {'provider':'cloudflare'})
 
     def change(self, provider, **args):
         status, reply = request('dns_provider', dict(provider=provider, **args))
@@ -62,6 +67,7 @@ class DNS(unittest.TestCase):
         for provider in mock_spool.DNS_ADGUARD:
             self.assertEqual(self.change(provider), (200, {'ok': True, 'provider': provider}))
             self.assertNotIn('owned', mock.upstream())
+        self.assertEqual(request('adguard_remove', {}), (400, {'error': 'adguard_dns_encrypted'}))
         self.assertEqual(self.change('cloudflare_h3'), (400, {'error': 'dns_unsupported'}))
 
     def test_rejected_before_queue(self):

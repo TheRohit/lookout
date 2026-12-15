@@ -133,29 +133,52 @@ local function store(run) local _, done = dirs(run); return require("lookout.job
 local function lockpath(run, name) return store(run).pdir .. "/" .. name .. ".lock" end
 local function locked(run, name)
   local p = lockpath(run, name)
-  local pid = tonumber((sys.readf(p) or ""):match("^pid (%d+)") or "")
-  if pid then return sys.kill(pid, 0) and true or false end
+  local marker, why = sys.read_checked(p)
+  if name == "adguard" and not marker and why ~= "missing" then return true end
+  local pid = tonumber((marker or ""):match("^pid (%d+)") or "")
+  if pid then
+    local alive, errno = sys.kill(pid, 0)
+    -- Only ESRCH proves that a previous worker is gone.
+    if name == "adguard" then return alive or errno ~= 3 end
+    return alive and true or false
+  end
   local st = sys.stat(p)
   return st ~= nil and sys.time() - (st.mtime or 0) < M.START_S
 end
+-- The startup marker is replaced by rename, so lock a separate, permanent
+-- inode in private/. Never hold this guard across spawn or the job itself.
+local function guarded(S, lock, fn)
+  if lock ~= "adguard" then return fn() end
+  S:prepare()
+  return sys.try_locked(S.pdir .. "/adguard.guard", fn)
+end
+
 function M.starter(o)
   local run, base, env = o.run, o.base, o.scriptenv or ""
   local script = o.script or (base .. "/command-job.lua")
   return function(r)
     local spec = require("lookout.commands").spec(r.action)
     local lock = spec and type(spec.background) == "string" and spec.background or nil
-    if lock and locked(run, lock) then M.record(run, r.id, { ok = false, error = "busy" }, r.action); return true end
     local S = store(run)
-    if not S:put_secret(r.id, { action = r.action, args = r.args, lock = lock }) then
-      if lock ~= "adguard" then return false end
-      M.record(run, r.id, {ok=false,error="dns_storage"}, r.action)
+    local handled = guarded(S, lock, function()
+      if lock and locked(run, lock) then M.record(run, r.id, { ok = false, error = "busy" }, r.action); return true end
+      if not S:put_secret(r.id, { action = r.action, args = r.args, lock = lock }) then
+        if lock ~= "adguard" then return false end
+        M.record(run, r.id, {ok=false,error="dns_storage"}, r.action)
+        return true
+      end
+      if lock and not sys.writef(lockpath(run, lock), "start " .. r.id) then
+        S:take_secret(r.id)
+        M.record(run, r.id, {ok=false,error="spool"}, r.action)
+        return true
+      end
+      return "spawn"
+    end)
+    if handled == nil then
+      M.record(run, r.id, { ok = false, error = "busy" }, r.action)
       return true
     end
-    if lock and not sys.writef(lockpath(run, lock), "start " .. r.id) then
-      S:take_secret(r.id)
-      M.record(run, r.id, {ok=false,error="spool"}, r.action)
-      return true
-    end
+    if handled ~= "spawn" then return handled end
     sys.exec(env .. "LOOKOUT_RUN='" .. run .. "' LOOKOUT_BASE='" .. base .. "' lua '" .. script .. "' " .. r.id .. " </dev/null >/dev/null 2>&1 &")
     return true
   end
@@ -166,14 +189,28 @@ function M.claim(run, id)
   if type(r) ~= "table" then return nil end
   if type(r.lock) == "string" and r.lock:match("^[%w_]+$") then
     local p = lockpath(run, r.lock)
-    if sys.readf(p) ~= "start " .. id or not sys.writef(p, "pid " .. sys.getpid()) then
+    local owner
+    local pid = "pid " .. sys.getpid()
+    if r.lock == "adguard" then pid = pid .. " " .. id end
+    if not guarded(store(run), r.lock, function()
+      owner = sys.readf(p)
+      return owner == "start " .. id and sys.writef(p, pid)
+    end) then
       M.record(run, id, {ok=false,error="busy"}, r.action)
       return nil
     end
+    if r.lock == "adguard" then r.owner = pid end
   else r.lock = nil end
   return r
 end
-function M.release(run, r) if r and r.lock then sys.remove(lockpath(run, r.lock)) end end
+function M.release(run, r)
+  if not (r and r.lock) then return end
+  local p = lockpath(run, r.lock)
+  if r.lock ~= "adguard" then return sys.remove(p) end
+  return guarded(store(run), r.lock, function()
+    if r.owner and sys.readf(p) == r.owner then return sys.remove(p) end
+  end)
+end
 
 function M.prune(run)
   local _, done = dirs(run)

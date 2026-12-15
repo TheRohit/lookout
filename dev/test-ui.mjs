@@ -679,6 +679,9 @@ for (const f of readdirSync(new URL("../router/www/", import.meta.url)).filter(f
       ["dns.example/dns-query", "dns.example:443/dns-query", "user@dns.example/dns-query", "dns.example/key",
        "dns.example/dns-query?key", "dns.example/dns-query#key", "127.0.0.1/dns-query"].map(v => !valid("https://" + v)),
       [true, false, false, false, false, false, false]);
+    check("ui: DoH permits mixed-case hostnames but not reserved suffixes or a changed path",
+      ["Dns.Example.Org/dns-query", "Dns.LoCal/dns-query", "Dns.Example.Org/DNS-QUERY"].map(v => !valid("https://" + v)),
+      [true, false, false]);
     await api.setDnsProvider("nextdns");
     ctx.ask = () => "abcdef0";
     await api.setDnsProvider("nextdns");

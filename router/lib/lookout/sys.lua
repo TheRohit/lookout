@@ -166,6 +166,23 @@ function M.publish_new(from, to)
   if R then return false end
   return fs.link(from, to)
 end
+-- Nonblocking process lock on a stable inode (never rename or unlink it).
+-- Close on callback errors too; process exit releases the kernel lock.
+local held = {} -- lockf is process-wide; don't reopen a guard recursively
+function M.try_locked(p, fn)
+  p = rd(p)
+  if held[p] or not own(p) then return nil end
+  local f = nixio.open(p, nixio.open_flags("wronly", "creat"), "rw-------")
+  if not f then return nil end
+  if not f:lock("tlock") then f:close(); return nil end
+  held[p] = true
+  local ok, result = pcall(fn)
+  held[p] = nil
+  f:close()
+  if not ok then error(result, 0) end
+  return result
+end
+
 function M.appendf(p, d)
   p = rd(p)
   if not own(p) then R.note("write-refused", p); return false end

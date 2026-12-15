@@ -48,21 +48,18 @@ function M.validate(a)
   end
   return {provider=p}
 end
+-- The profile CLI can silently use port 53 at startup even when captive
+-- portal detection is disabled. Use a single HTTPS upstream instead.
 function M.config(a)
-  if a.provider ~= "nextdns" then return (a.url or M.PROVIDERS[a.provider]) .. "\n" end
-  return "profile " .. a.profile .. "\n" .. [[
-listen 127.0.0.1:5354
-control /usr/libexec/lookout-dns/control.sock
-report-client-info false
-setup-router false
-auto-activate false
-detect-captive-portals false
-mdns disabled
-use-hosts false
-]]
+  if a.provider == "nextdns" then return "https://dns.nextdns.io/" .. a.profile .. "\n" end
+  return (a.url or M.PROVIDERS[a.provider]) .. "\n"
+end
+local function legacy(p)
+  return p == "nextdns" and (sys.readf(CONF) or ""):match("^profile ")
 end
 local function command(p)
-  if p == "nextdns" then return {BIN,"run","-config-file",CONF} end
+  -- Recognize the previous executable for verified removal, never startup.
+  if legacy(p) then return {BIN,"run","-config-file",CONF} end
   return {BIN,"-l","127.0.0.1","-p","5354","-u",CONF,"-b","1.1.1.1:53","--timeout=4s"}
 end
 function M.ping(up, net)
@@ -95,7 +92,7 @@ end
 local function owner(check)
   if not safe(DIR,"dir",700) or not safe(OWNER,"reg",600) then return end
   local o = sys.loadjson(OWNER, {})
-  if o.v ~= 1 or not (o.phase == "trial" or o.phase == "on" or o.phase == "restore") or not M.PROVIDERS[o.provider] or type(o.id) ~= "string" or not o.id:match("^[%w_]+$") then return end
+  if o.v ~= 1 or not (o.phase == "trial" or o.phase == "on" or o.phase == "restore" or o.phase == "cleanup") or not M.PROVIDERS[o.provider] or type(o.id) ~= "string" or not o.id:match("^[%w_]+$") then return end
   if check and (not safe(BIN,"reg",700) or not safe(CONF,"reg",600)
     or not o.bin or not o.conf or digest(BIN) ~= o.bin or digest(CONF) ~= o.conf) then return end
   return o
@@ -168,7 +165,19 @@ local function instance(o)
   for i, s in ipairs(cmd) do if inst.command[i] ~= s then return end end
   return inst
 end
+-- /proc/net prints native integers. EI_DATA gives the interpreter's byte order.
+local function loopback()
+  local f = sys.open("/proc/self/exe","rb")
+  if not f then return end
+  local h = f:read(6)
+  f:close()
+  if h and h:sub(1,4) == "\127ELF" then
+    return ({[1]="0100007F",[2]="7F000001"})[h:byte(6)]
+  end
+end
 local function sockets(pid)
+  local addr = pid and loopback()
+  if pid and not addr then return false end
   local fds = {}
   if pid then
     if sys.readlink("/proc/" .. pid .. "/exe") ~= BIN then return false end
@@ -186,7 +195,7 @@ local function sockets(pid)
       local a = {}
       for v in line:gmatch("%S+") do a[#a+1] = v end
       if a[2] and a[2]:match(suffix) and (proto:match("^udp") or a[4] == "0A") then
-        if not pid or not a[2]:match("^0100007F" .. suffix) or not fds[a[10]] then return false end
+        if not pid or not a[2]:match("^" .. addr .. suffix) or not fds[a[10]] then return false end
         bound[proto] = true
       end
     end
@@ -194,10 +203,12 @@ local function sockets(pid)
   return not pid or (bound.udp and bound.tcp)
 end
 local function ready(o)
+  if legacy(o.provider) then return false end
   local i = instance(o)
   return i and i.running and i.pid and sockets(i.pid)
 end
 local function start(o)
+  if legacy(o.provider) then return nil, "dns_unsupported" end
   local inst = instance(o)
   if inst == false then
     if not sockets() then return nil, "dns_conflict" end
@@ -269,14 +280,17 @@ local function remove_route(o, restoring)
   return true
 end
 local function phase(o,value)
+  local old = o.phase
   o.phase = value
-  return sys.writef_private(OWNER,sys.json.stringify(o))
+  if sys.writef_private(OWNER,sys.json.stringify(o)) then return true end
+  o.phase = old
+  return false
 end
 local function verify(cfg,o,ms)
   local pid = running(o.id)
   if not pid or M.eligible(cfg,true) ~= o.id or sys.readf(drop(o.id)) ~= ROUTE
     or not ready(o) or not M.lookup(53) or running(o.id) ~= pid then return false end
-  return sys.writef_private(VERIFIED,sys.json.stringify({pid=pid,ms=ms}))
+  return sys.writef_private(VERIFIED,sys.json.stringify({pid=pid,ms=ms,at=sys.time()}))
 end
 local function activate(cfg,o)
   if sys.time() <= 1704067200 then return nil, "dns_clock" end
@@ -292,7 +306,10 @@ local function activate(cfg,o)
   if restart(o.id) and verify(cfg,o,ms) and (o.phase == "on" or phase(o,"on")) then
     return {ok=true,provider=o.provider}
   end
-  if not remove_route(o) then phase(o,"restore"); return nil, "dns_unverified" end
+  if not remove_route(o) then
+    if o.phase ~= "trial" then phase(o,"restore") end
+    return nil, "dns_unverified"
+  end
   return nil, "dns_test"
 end
 local function cleanup(dir)
@@ -302,12 +319,40 @@ local function cleanup(dir)
   end
   return true
 end
-function M.restore()
-  local o = owner(true)
+-- Only enter cleanup after detachment and stop. Missing payloads are
+-- expected on retry, but never unlink a replacement or touch a live route.
+local function finish(o)
+  if o.phase ~= "cleanup" and not phase(o,"cleanup") then return false end
+  if sys.lstat(drop(o.id)) or service(NAME) ~= false then return false end
+  for _,item in ipairs({{CONF,600,o.conf},{BIN,700,o.bin}}) do
+    local path = item[1]
+    if sys.lstat(path) and (not safe(path,"reg",item[2]) or not item[3]
+      or digest(path) ~= item[3] or not sys.remove(path)) then return false end
+  end
+  local sock = DIR .. "/control.sock"
+  if sys.lstat(sock) and not sys.remove(sock) then return false end
+  -- Retire journal and directory together so a crash cannot leave an
+  -- ownerless directory blocking the next installation.
+  local retired = DIR .. ".done." .. sys.getpid()
+  if sys.lstat(retired) or not sys.rename(DIR,retired) then return false end
+  sys.remove(retired .. "/owner.json")
+  sys.remove(retired)
+  return true
+end
+function M.restore(uninstall)
+  local o = owner(false)
   if not o or sys.replay then return nil, "dns_conflict" end
-  if sys.sh("uci changes dhcp && echo ok") ~= "ok\n" or not phase(o,"restore")
-    or not remove_route(o,true) then return nil, "dns_unverified" end
-  if not stop(o) or not cleanup() then return nil, "dns_unverified" end
+  if o.phase ~= "cleanup" then
+    o = owner(true)
+    if not o then return nil, "dns_conflict" end
+    -- Keep interrupted trials retryable until automatic DNS is verified.
+    if sys.sh("uci changes dhcp && echo ok") ~= "ok\n"
+      or (o.phase ~= "trial" and not phase(o,"restore"))
+      -- A package removal hook cannot veto apk deletion. Never reattach
+      -- the proxy on this path; the temporary route also vanishes on boot.
+      or not remove_route(o,not uninstall and o.phase ~= "trial") or not stop(o) then return nil, "dns_unverified" end
+  end
+  if not finish(o) then return nil, "dns_unverified" end
   local dm = require("lookout.dns_provider").read_dnsmasq()
   return {ok=true,provider=dm and dm.provider or "custom"}
 end
@@ -322,8 +367,7 @@ function M.enable(cfg, request)
   -- download cannot leave a half-written installation at the service path.
   local dir = sys.sh("mktemp -d /usr/libexec/.lookout-dns.XXXXXX"):match("^(/usr/libexec/%.lookout%-dns%.%w+)\n$")
   if not dir or not safe(dir,"dir",700) then return nil, "dns_write" end
-  local pkg = a.provider == "nextdns" and "nextdns" or "dnsproxy"
-  local ok, why = require("lookout.dns_package").install(cfg,pkg,dir)
+  local ok, why = require("lookout.dns_package").install(cfg,"dnsproxy",dir)
   if not ok then cleanup(dir); return nil, why end
   local o = {v=1,phase="trial",provider=a.provider,id=id,bin=digest(dir.."/proxy")}
   local config = dir.."/config"
@@ -333,13 +377,20 @@ function M.enable(cfg, request)
   if not owner(true) then return nil, "dns_unverified" end
   local r, reason = activate(cfg,o)
   if not r and reason ~= "dns_unverified" then
-    if not stop(o) or not cleanup() then return nil, "dns_unverified" end
+    if not stop(o) or not finish(o) then return nil, "dns_unverified" end
   end
   return r, reason
 end
 function M.resume(cfg)
-  local o = owner(true)
+  local o = owner(false)
+  if o and (o.phase == "trial" or o.phase == "cleanup") then return M.restore() end
   if not o or o.phase ~= "on" then return nil, "dns_conflict" end
+  sys.remove(VERIFIED)
+  o = owner(true)
+  if not o or o.phase ~= "on" then return nil, "dns_conflict" end
+  -- An older CLI can fall back to plaintext. Do not restart it or
+  -- stop it underneath an attached route. Offer explicit restoration.
+  if legacy(o.provider) then return nil, "dns_unsupported" end
   if sys.lstat(drop(o.id)) then
     -- dnsmasq may have been independently restarted. Never rewrite an
     -- existing drop-in, or quietly fall back on failure.
@@ -362,17 +413,24 @@ function M.status(cfg)
   end
   local u = {provider=o.provider,editable=true,owned=true}
   local v = sys.loadjson(VERIFIED,{})
-  if o.phase ~= "on" then u.degraded = true
+  if o.phase ~= "on" or legacy(o.provider) then u.degraded = true
   elseif not sys.lstat(f) then u.pending = true
-  elseif not v.pid or v.pid ~= running(o.id) or not ready(o) or M.eligible(cfg,true) ~= o.id then u.degraded = true
+  elseif type(v.at) ~= "number" or v.at > sys.time() or sys.time()-v.at >= 180
+    or not v.pid or v.pid ~= running(o.id) or not ready(o) or M.eligible(cfg,true) ~= o.id then u.degraded = true
   elseif o.provider == "custom_doh" then u.ping_ms = tonumber(v.ms) end
   return u
 end
 function M.rearm(run, spool, cfg)
   local o = owner(false)
-  if o and o.phase == "on" and sys.time() > 1704067200 then
+  if not o then return end
+  if o.phase == "trial" or o.phase == "cleanup" then
+    spool.submit(run,"dns_resume",{})
+  elseif o.phase == "on" and not legacy(o.provider) and sys.time() > 1704067200 then
     local u = M.status(cfg)
-    if u.pending or u.degraded then spool.submit(run,"dns_resume",{}) end
+    local at = sys.loadjson(VERIFIED,{}).at
+    if u.pending or u.degraded or type(at) ~= "number" or sys.time()-at >= 60 then
+      spool.submit(run,"dns_resume",{})
+    end
   end
 end
 return M
