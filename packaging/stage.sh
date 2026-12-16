@@ -101,3 +101,7 @@ lines | while read -r src m p; do
     *) die "$src: unknown mode $m" ;;
   esac
 done
+if [ -n "${1:-}" ] && [ -d "${2:-}" ]; then
+  cp packaging/VERSION "${2}/usr/lib/lookout/VERSION" 2>/dev/null || true
+  cp packaging/VERSION "${2}/usr/share/lookout/VERSION" 2>/dev/null || true
+fi
