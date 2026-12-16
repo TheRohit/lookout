@@ -334,6 +334,60 @@ T.test("process: background actions go to their own process (command-job.lua); t
   T.eq(ran[#ran], "inline"); T.eq(spool.result(run, id).ok, true)
 end)
 
+T.test("adguard: process guard excludes both replacement and promotion; release checks ownership", function()
+  local d, run = fresh()
+  local S = require("lookout.jobs").store({sys=sys, dir=run .. "/cmd-done"})
+  local lock = S.pdir .. "/adguard.lock"
+  local guard = S.pdir .. "/adguard.guard"
+  local job = {action="adguard_install", args={}, lock="adguard"}
+  assert(S:put_secret("old", job))
+  T.writef(lock, "start old")
+  -- A different process is essential: lockf locks belong to the process.
+  local child = string.format([[
+    package.path = %q .. "/router/lib/?.lua;" .. package.path
+    local sp = require "lookout.spool"
+    local sys = require "lookout.sys"
+    local run = %q
+    sys.exec = function() error("unexpected spawn") end
+    sp.START_S = 0
+    assert(sp.starter({run=run,base="."})({id="other",action="adguard_install",args={}}))
+    assert(sp.result(run,"other").error == "busy")
+    assert(not sp.claim(run,"old"))
+  ]], T.ROOT, run)
+  assert(sys.try_locked(guard, function()
+    T.eq(os.execute("lua -e " .. q(child)), 0)
+    return true
+  end))
+  T.eq(sys.readf(lock), "start old")
+  T.eq(pcall(sys.try_locked, guard, function() error("interrupted") end), false)
+  assert(S:put_secret("new", job))
+  T.writef(lock, "start new")
+  local req = assert(spool.claim(run, "new"))
+  local marker = sys.readf(lock)
+  spool.release(run, req)
+  T.ok(not sys.exists(lock))
+  assert(S:put_secret("next", job))
+  T.writef(lock, "start next")
+  local nextreq = assert(spool.claim(run, "next"))
+  spool.release(run, req)
+  T.ok(sys.readf(lock) ~= marker and sys.exists(lock))
+  spool.release(run, nextreq)
+  -- Recovery after a worker dies, and fail closed on a guard open error.
+  local exec = sys.exec
+  sys.exec = function() end
+  T.writef(lock, "pid 999999 abandoned")
+  local start = spool.starter({run=run,base="."})
+  local ok, err = pcall(start, {id="recovered",action=job.action,args={}})
+  sys.exec = exec
+  assert(ok,err)
+  T.eq(sys.readf(lock), "start recovered")
+  assert(sys.remove(guard))
+  sys.mkdir(guard)
+  T.eq(spool.claim(run,"recovered"), nil)
+  T.eq(sys.readf(lock), "start recovered")
+  os.execute("rm -rf " .. q(d))
+end)
+
 T.test("process: a locked background action is refused busy while its process lives", function()
   local d, run = fresh()
   local start = spool.starter({ run = run, base = d, script = "/nonexistent/command-job.lua" })

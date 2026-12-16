@@ -510,12 +510,17 @@
                 "google",
                 "cloudflare",
                 "isp",
+                "google_doh", "cloudflare_doh", "cloudflare_h3", "adguard_doq",
+                "quad9_dnscrypt", "custom_doh", "nextdns",
                 "custom"
               ]
             },
-            "editable": {
-              "type": "boolean"
-            }
+            "editable": { "type": "boolean" },
+            "encrypted": { "type": "boolean" },
+            "owned": { "type": "boolean" },
+            "pending": { "type": "boolean" },
+            "degraded": { "type": "boolean" },
+            "ping_ms": { "type": "number", "minimum": 0 }
           },
           "required": [
             "provider"

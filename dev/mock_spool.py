@@ -43,8 +43,31 @@ def device_type(v):
                'media', 'hub', 'sensor', 'lock', 'network', 'storage', 'board', 'vehicle', 'energy', 'audio', 'reader')
     return (v, None) if v in choices else (None, 'device_type')
 
-def dns_provider(v):
-    return (v, None) if isinstance(v, str) and v in ('google', 'cloudflare', 'isp') else (None, 'provider')
+DNS_PLAIN = ('google', 'cloudflare', 'isp')
+DNS_ADGUARD = ('google_doh', 'cloudflare_doh', 'adguard_doq')
+DNS_PROXY = DNS_ADGUARD + ('cloudflare_h3', 'quad9_dnscrypt', 'custom_doh', 'nextdns')
+
+def doh_url(url):
+    match = re.fullmatch(r'https://([a-zA-Z0-9.-]{1,253})/dns-query', url)
+    if not match: return False
+    labels = match[1].lower().split('.')
+    if len(labels) < 2 or not re.fullmatch('[a-z]{2,63}', labels[-1]): return False
+    if labels[-1] in ('localhost', 'local', 'lan', 'internal', 'home', 'arpa', 'invalid', 'test', 'onion'): return False
+    return all(re.fullmatch('[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?', part) for part in labels)
+
+def dns_provider(args):
+    p = args.get('provider')
+    if p not in DNS_PLAIN + DNS_PROXY + ('restore',): return None, 'provider'
+    field = {'nextdns': 'profile', 'custom_doh': 'url'}.get(p)
+    if set(args) != ({'provider', field} if field else {'provider'}): return None, 'provider'
+    if field:
+        value = args[field]
+        if not isinstance(value, str): return None, 'provider'
+        if field == 'profile' and not re.fullmatch('[0-9a-fA-F]{6}', value): return None, 'provider'
+        if field == 'url' and not doh_url(value): return None, 'provider'
+    # The simulator never needs the profile or endpoint after validation.
+    return {'provider': p}, None
+
 def num(v):
     try: v = float(v)
     except (TypeError, ValueError): return None, 'number'
@@ -210,7 +233,7 @@ ACTIONS = {
     'device_privacy': {'mac': mac, 'enabled': boolean}, 'erase_history': {'mac': mac}, 'reset_all': {},
     'adblock_deny': {'domain': domain, 'block?': boolean},
     'adblock': {'on': boolean}, 'adblock_update': {}, 'adblock_allow': {'domain': domain, 'allow?': boolean},
-    'geo_update': {}, 'update_check': {}, 'update_install': {}, 'adguard_install': {}, 'adguard_remove': {}, 'adguard_login': {}, 'adguard_drop_list': {}, 'dns_provider': {'provider': dns_provider},
+    'geo_update': {}, 'update_check': {}, 'update_install': {}, 'adguard_install': {}, 'adguard_remove': {}, 'adguard_login': {}, 'adguard_drop_list': {}, 'dns_provider': {},
     'wifi_save': {'room': room, 'band?': band, 'sig?': num, 'link?': num, 'rt?': num, 'dev?': mac, 'only?': boolean, 'node?': ap_id},
     'wifi_del': {'room': room}, 'features': {'set': features},
     'sync_client': {'install?': boolean, 'client': lambda v: (v, None) if v in ('auto', 'curl', 'openssl') else (None, 'client')},
@@ -233,6 +256,7 @@ def validate(action, args):
     spec = ACTIONS.get(action)
     if spec is None: return None, 'action'
     if not isinstance(args, dict): return None, 'args'
+    if action == 'dns_provider': return dns_provider(args)
     out = {}
     for k, fn in spec.items():
         opt = k.endswith('?'); k = k.rstrip('?')

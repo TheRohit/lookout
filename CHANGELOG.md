@@ -3,6 +3,10 @@
 All notable changes to lookout. Versions follow `packaging/VERSION`; the packages are
 `<version>-r<release>`.
 
+## Unreleased
+
+- Settings can use encrypted DNS on supported routers, with a provider check and a way back to automatic DNS. Automatic DNS remains unencrypted during startup until the clock and provider are ready.
+
 ## 1.0.6
 
 ### Changed

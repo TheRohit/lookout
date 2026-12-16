@@ -114,11 +114,25 @@ The big number is the processor right now; the note under it gives the **busiest
 
 ### Settings
 
+Configure router details, upstream DNS provider, recording options, [cloud sync](/docs/cloud-sync), [remote access](/docs/remote-access), the ad blocker (StevenBlack hosts updates, AdGuard Home install/switch-back, and allowlist), blocked devices, theme, and updates. Opening **Run setup again** loads your current settings (including your active data folder and ad-blocker state) and lets you return to the dashboard at any time without re-running setup.
+
 With the built-in blocker, **Blocked domains** applies to exact names even when the automatic block list is off. Remove a name from **Allowed domains** before blocking it. Your custom rules follow the history folder when you change storage in setup. **Recording → Erase all history** clears local activity and pending uploads for every device. See [what gets erased](/docs/privacy-and-security).
 
-Configure router details, upstream DNS provider (Google, Cloudflare, or your ISP's automatic servers — preserved when switching between AdGuard Home and the built-in blocklist), recording options, [cloud sync](/docs/cloud-sync), [remote access](/docs/remote-access), the ad blocker (StevenBlack hosts updates, AdGuard Home install/switch-back, and allowlist), blocked devices, theme, and updates. Opening **Run setup again** loads your current settings (including your active data folder and ad-blocker state) and lets you return to the dashboard at any time without re-running setup.
-
 ![Settings page](/screens/settings.png)
+
+#### Encrypted DNS
+
+Open **Settings → Router → DNS provider**. For the built-in list on stock OpenWrt, start with your ISP's **automatic** DNS. If you use a fixed provider, switching to automatic first is a separate change that sends queries to your ISP. Lookout doesn't mix a fixed plaintext server with the encrypted one.
+
+- Choose Google or Cloudflare over HTTPS, Cloudflare over HTTP/3, AdGuard over QUIC, or Quad9 over DNSCrypt. **Custom DoH** accepts only `https://hostname/dns-query`, without credentials, a custom port or extra parameters.
+- For **NextDNS**, enter your six-character profile ID. Lookout uses your profile over HTTPS without sending device names or MAC addresses.
+- Confirm the download. Lookout checks the clock, storage and memory, then tests the provider before restarting DNS. The router card puts your provider first. Custom DoH shows the last DNS test time rather than a live ping.
+
+![Confirming a NextDNS profile on a phone](/screens/dns-provider-phone.png)
+
+**After a restart**, automatic DNS runs unencrypted until the clock is ready and the encrypted provider answers. This can continue if the provider is unreachable. Once active, a provider outage can interrupt DNS. **Restore previous DNS** removes the private forwarder and returns to automatic DNS. Restore before switching providers or installing AdGuard Home. If verification fails, check connectivity and retry restoration. Lookout checks the active forwarder about once a minute. A failed or expired check marks it unverified, not a successful switch back to automatic DNS.
+
+Encrypted options require one standard dnsmasq instance on port 53, its default configuration directory and no conflicting DNS setup. Access points, vendor firmware and existing external proxies don't get the installer. If Lookout installed AdGuard Home, choose a Google or Cloudflare HTTPS preset or AdGuard over QUIC directly instead. Make sure the router can set its clock at boot without DNS: the managed presets do not add a plaintext fallback. Choose automatic or plain DNS before removing AdGuard Home. If a switch reports a partial change, check both the router and DNS server settings and make sure DNS is running before trying again.
 
 ## What depends on your router
 

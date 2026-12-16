@@ -9,6 +9,13 @@ case $0 in */*) H=${0%/*} ;; *) H=. ;; esac   # (busybox builds without dirname 
 B=$(cd "$H" && pwd)
 #@endif
 $B/stop.sh 2>/dev/null
+#@if !AIRTEL
+if [ -f /usr/libexec/lookout-dns/owner.json ]; then
+  LUA_PATH="$B/lib/?.lua;;" lua -e 'assert(require("lookout.dns_forward").restore())' || {
+    echo 'Check DNS forwarding before removing lookout.' >&2; exit 1
+  }
+fi
+#@endif
 sed -i '/# BEGIN_LOOKOUT/,/# END_LOOKOUT/d' /etc/rc.local
 for t in iptables ip6tables; do $t -D FORWARD -j LOOKOUT_BLOCK 2>/dev/null; $t -F LOOKOUT_BLOCK 2>/dev/null; $t -X LOOKOUT_BLOCK 2>/dev/null; done
 #@if AIRTEL

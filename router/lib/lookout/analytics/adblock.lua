@@ -60,7 +60,14 @@ local function adblock_tick(t)
   if not sys.replay and not ONESHOT and L.cfg.topology ~= "ap" and t - up_at >= 60 then
     up_at = t
     local ok, u = pcall(require("lookout.dns_provider").read, L.cfg)
-    if ok then M.upstream = u end
+    if ok then
+      local previous = M.upstream
+      if u and previous and previous.provider == u.provider and not u.pending and not u.degraded
+        and not previous.pending and not previous.degraded and u.ping_ms == nil and u.provider ~= "custom_doh" then
+        u.ping_ms = previous.ping_ms
+      end
+      M.upstream = u
+    end
   end
   M.ab = { on = s.on, count = s.count or 0, updated = upd, busy = s.busy,
          msg = s.msg, allow = s.allow, deny = s.deny, today = P.today.blocked or 0, top = top, adguard = adguard_offer(t, s) }

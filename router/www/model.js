@@ -983,6 +983,14 @@ function filterFlows(feed, query, protocol, sourceName) {
 function dayTotals(date, day, hasDns) {
   return [date, num(day.rx) ?? 0, num(day.tx) ?? 0, hasDns ? num(day.dns) ?? 0 : null];
 }
+function dnsUpstream(u) {
+  if (!u || !['google', 'cloudflare', 'isp', 'custom', 'google_doh', 'cloudflare_doh',
+    'adguard_doq', 'cloudflare_h3', 'quad9_dnscrypt', 'custom_doh', 'nextdns'].includes(u.provider)) return null;
+  const out = { provider: u.provider, editable: u.editable === true };
+  for (const k of ['encrypted', 'owned', 'pending', 'degraded']) if (u[k] === true) out[k] = true;
+  if (num(u.ping_ms) !== null && u.ping_ms >= 0) out.ping_ms = u.ping_ms;
+  return out;
+}
 function load(raw) {
   raw = obj(raw);
   if (raw.schema !== 2 && raw.v === 1) raw = upgrade(raw);
@@ -1009,7 +1017,7 @@ function load(raw) {
       .filter(x => x.band && x.node !== false),
     retry_hist: obj(obj(raw.wifi_health).retry_hist),
     dns: { source: str(q.source), logging: q.logging == null ? null : !!q.logging, apps: arr(q.apps),
-      upstream: (u => u && ['google', 'cloudflare', 'isp', 'custom'].includes(u.provider) ? { provider: u.provider, editable: u.editable === true } : null)(q.upstream && typeof q.upstream === 'object' && !Array.isArray(q.upstream) ? q.upstream : null),
+      upstream: dnsUpstream(q.upstream),
       today: { queries: num(qt.queries) || 0, cached: num(qt.cached) || 0, forwarded: num(qt.forwarded) || 0, failed: num(qt.failed) || 0, blocked: num(qt.blocked) } },
     adblock: ab && { on: !!ab.on, managed: ab.managed !== false, count: num(ab.count) || 0, updated: num(ab.updated), busy: !!ab.busy, msg: str(ab.msg),
       allow: arr(ab.allow), deny: arr(ab.deny), top: arr(ab.top), blocked_today: num(ab.blocked_today) || 0,

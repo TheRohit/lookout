@@ -150,6 +150,7 @@ local size_cache
 function M.offer(cfg, o)
   cfg = cfg or {}; o = o or {}
   if cfg.topology == "ap" then return { ok = false, why = "ap" } end
+  if require("lookout.dns_forward").present() then return { ok = false, why = "dns_port" } end
   local pl = PL.open({ sys = sys, cfg = cfg })
   if pl.firmware ~= "openwrt" then return { ok = false, why = "vendor" } end
   if pl.manager == "none" then return { ok = false, why = "no_pkg_manager" } end
@@ -322,6 +323,7 @@ local function undo(pl, st)
 end
 
 function M.install(ctx)
+  if require("lookout.dns_forward").present() then return nil, "dns_port" end
   local cfg = ctx.cfg or {}
   local off = M.offer(cfg)
   if not off.ok then return nil, off.why end
@@ -426,6 +428,7 @@ function M.remove(ctx)
   -- preserve the DNS provider selected in AdGuard Home when handing port 53 back to dnsmasq
   local DP = require "lookout.dns_provider"
   local ag_up = DP.read_adguard(cfg)
+  if ag_up and DP.ENCRYPTED[ag_up.provider] then return nil, "dns_encrypted" end
   if ag_up and DP.VALID[ag_up.provider] then
     local dm_now = DP.read_dnsmasq()
     for _, cmd in ipairs(DP.dnsmasq_uci_cmds(dm_ref, ag_up.provider, dm_now and dm_now.inst and dm_now.inst.servers)) do

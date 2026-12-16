@@ -852,6 +852,9 @@ local function step()
     local inet = not L.bridge or L.routed
     if inet then lat.cf = NP:ping("1.1.1.1"); lat.g = NP:ping("8.8.8.8") end
     if L.isp_peer then lat.isp = NP:ping(L.isp_peer) end
+    if inet and AB.upstream and not sys.replay then
+      AB.upstream.ping_ms = require("lookout.dns_forward").ping(AB.upstream, NP)
+    end
     -- a bridge with no way out: nothing beyond the LAN to time, and no lost pings to count. This
     -- box running is what closes a restart's outage (not a ping).
     if inet then I.ping(t, lat.cf, lat.g, lat.isp) else I.up(t) end
@@ -1048,6 +1051,10 @@ while true do
   end
   -- the spool before reload(): a rename or block queued from the dashboard shows in this cycle
   if not sys.replay then
+    -- Rebuild the volatile route only after a successful encrypted lookup.
+    if not AP and loops % 60 == 0 and sys.lstat("/usr/libexec/lookout-dns/owner.json") then
+      pcall(require("lookout.dns_forward").rearm, RUN, SPOOL, cfg)
+    end
     ok, err = pcall(SPOOL.process, RUN, HANDLERS, { start = START, collector = L }); if not ok then warn("spool: ", err) end
     if L.reset_restart then
       pcall(PE.stop)

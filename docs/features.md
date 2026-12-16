@@ -78,6 +78,8 @@ Open **Daily usage** on a device's page to filter daily usage to that device, ev
 ![Logs](screens/logs.png)
 
 ### Settings
+
+**DNS provider:** On supported stock routers using automatic DNS, install a private forwarder for HTTPS, HTTP/3, QUIC, DNSCrypt or a NextDNS profile without client reporting. Automatic DNS remains in use during boot until the clock and resolver are ready. Restore before switching. Managed AdGuard Home has HTTPS and QUIC presets.
 Router details and resources, what lookout records and its own footprint, cloud log status, the ad blocker (toggle, [StevenBlack](https://github.com/StevenBlack/hosts) list updates, allowlist), blocked devices, theme and sign-out.
 
 ![Settings](screens/settings.png)

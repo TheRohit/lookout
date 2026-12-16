@@ -286,3 +286,33 @@ T.test("adblock analytics: the offer reads free memory every time, refused below
   package.loaded["lookout.analytics.adblock"] = nil
   if not ok then error(err, 0) end
 end)
+
+T.test("adblock analytics: preserve ping only across healthy refreshes of the same provider", function()
+  local AB, DP = require("lookout.analytics.adblock"), require("lookout.dns_provider")
+  local days = require "lookout.analytics.days"
+  local previous, read = days.DAY, DP.read
+  days.DAY = {blk={}}
+  local provider, degraded = "nextdns", false
+  DP.read = function() return {provider=provider, degraded=degraded} end
+  local ok, err = pcall(function()
+    AB.init({cfg={}, P={today={}}, probes={adblock={status=function() return {engine="adguard",on=false} end}}})
+    AB.tick(1000); AB.upstream.ping_ms = 12
+    AB.tick(1060); T.eq(AB.upstream.ping_ms,12)
+    degraded=true; AB.tick(1120); T.eq(AB.upstream.ping_ms,nil)
+    degraded=false; AB.tick(1180); AB.upstream.ping_ms=15
+    provider="adguard_doq"; AB.tick(1240); T.eq(AB.upstream.ping_ms,nil)
+  end)
+  DP.read, days.DAY = read, previous
+  package.loaded["lookout.analytics.adblock"] = nil
+  if not ok then error(err,0) end
+end)
+
+T.test("adguard_setup: encrypted DNS requires an explicit provider switch before handback", function()
+  for _, url in pairs(require("lookout.dns_provider").ENCRYPTED) do
+    with({ managed = true, installed = true, adguard_up = true,
+      http = { ["/control/dns_info"] = '{"upstream_dns":["' .. url .. '"],"fallback_dns":[]}' } }, function(R)
+      T.same({ R.M.remove({ cfg = R.cfg }) }, { nil, "dns_encrypted" })
+      T.eq(#R.exec, 0); T.eq(R.removed, false)
+    end)
+  end
+end)

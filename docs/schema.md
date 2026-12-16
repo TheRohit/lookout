@@ -748,8 +748,9 @@ lookoutd applies it on its next tick; the document's `features` shows the value 
 
 `dns`: `{ source, logging, all_clients, upstream?, today: { queries, cached, forwarded, failed, blocked },
 apps: [[app, lookups]] }`. `source` is the DNS probe's `src` (`dnsmasq`, `adguard`, `none`).
-`upstream` (when detected on a router): `{ provider: "google" | "cloudflare" | "isp" | "custom", editable: bool }`.
-`POST op=dns_provider` with `{"provider": "google" | "cloudflare" | "isp"}` switches the router's upstream DNS when `editable` is true.
+Optional `upstream`: `{provider, editable, encrypted?, owned?, pending?, degraded?, ping_ms?}`. Flags are booleans. `encrypted` means eligible for a built-in install, not active encryption. `owned` offers restore only; `pending` means awaiting activation, `degraded` means verification failed or expired (180 seconds), or restoration is incomplete. A managed switch returning `dns_partial` requires checking both DNS services before retrying. Custom DoH timing is the last probe, not ICMP. `custom` denotes an unrecognized configuration.
+
+Authenticated `POST op=dns_provider` accepts `{provider}` and returns `{ok:true,provider}` or HTTP 202 `{queued}` (poll `op=result`). Plain choices: `google`, `cloudflare`, `isp`. Managed AdGuard Home or eligible automatic DNS: `google_doh`, `cloudflare_doh`, `adguard_doq`. Built-in only: `cloudflare_h3`, `quad9_dnscrypt`, `custom_doh` with `url` (HTTPS hostname and /dns-query), `nextdns` with `profile` (six hex digits), or `restore`. No other fields; neither input appears in results.
 
 `adblock`: `{ on, managed, count, updated, busy, msg, allow[], blocked_today, top: [[domain, hits]], link,
 engine, lists[], extra_list, rss_bytes, adguard }`. `engine` is `adguard` with AdGuard Home (absent: the built-in list).
