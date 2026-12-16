@@ -5,11 +5,12 @@ All notable changes to lookout. Versions follow `packaging/VERSION`; the package
 
 ## 1.0.5.4
 
-### Performance Layout, Network Diagnostics Tab & Readable 30s Capture
-- Arranged first row as 3-column grid: Processor Overview, Memory Overview, and Network Diagnostics Overview
-- Unified Processor, Memory, and Network Diagnostics segmented buttons with right-aligned Capture Router Diagnostics button
-- Fixed tab blinking by using guarded observer sync and showing Network Health & Latency Diagnostics when Network Diagnostics is selected
-- Added 30-second live capture with countdown and one-click download of a readable `.txt` router diagnostics report
+### OpenWrt 25.12 (`apk`) Packages, 3-Card Performance Overview, Network Diagnostics Tab & 30s Capture
+- **OpenWrt 25.12 (`apk`) Support**: Built and published native `lookout-1.0.5.4-r1.apk` and `luci-app-lookout-1.0.5.4-r1.apk` packages alongside OpenWrt 24.10 `lookout_1.0.5.4-r1_all.ipk`, verified in `SHA256SUMS` for one-line `install.sh` and OTA updates
+- **3-Card Performance Overview**: Arranged the top row as a responsive 3-column grid (**Processor Overview**, **Memory Overview**, and **Network Diagnostics Overview**) on desktop that stacks cleanly on mobile
+- **Dedicated Network Diagnostics Tab**: Unified **Processor**, **Memory**, and **Network Diagnostics** segmented controls with **Network Health & Latency Diagnostics** shown exclusively under **Network Diagnostics**
+- **30-Second Router Diagnostics Capture**: Added **Capture Router Diagnostics (30s)** with a live countdown banner, progress bar, and automatic `.txt` report download in browser RAM with zero router flash writes
+- **Responsive Mobile Tab Strip**: Styled single-device tabs (`Overview` through `Connectivity Logs`) as a single horizontal scrollable pill row on mobile
 
 ## 1.0.5.3
 

@@ -6,13 +6,24 @@
 /_/\____/\____/_/|_|\____/\__,_/\__/
 </pre>
 
-<p align="center"><b>Lookout Mxv (v1.0.5.1) — A modern GlassOS network dashboard running directly on your OpenWrt router.</b><br>
+<p align="center"><b>Lookout Mxv (v1.0.5.4) — A modern GlassOS network dashboard running directly on your OpenWrt router.</b><br>
 Real-time per-device throughput, connection topology, processor &amp; memory telemetry, Wi-Fi health, DNS privacy controls, ad blocking, and 30-day history.<br>
 Served locally from the router itself. No external hardware, no cloud account, no tracking telemetry.</p>
 
-<p align="center"><b><a href="https://rvcool5.github.io/Lookout-Mxv/">Try the Live Lookout Mxv Demo</a></b> · <a href="https://github.com/rvcool5/Lookout-Mxv/releases/latest">Download Latest Release (v1.0.5.1)</a></p>
+<p align="center"><b><a href="https://rvcool5.github.io/Lookout-Mxv/">Try the Live Lookout Mxv Demo</a></b> · <a href="https://github.com/rvcool5/Lookout-Mxv/releases/latest">Download Latest Release (v1.0.5.4)</a></p>
 
 ![Lookout Mxv Dashboard](docs/screens/hero.png)
+
+---
+
+## What's New in Lookout Mxv v1.0.5.4
+
+- **OpenWrt 25.12 (`apk`) & OpenWrt 24.10 (`opkg`) Support**: Ships native `.apk` packages (`lookout-1.0.5.4-r1.apk` and `luci-app-lookout-1.0.5.4-r1.apk`) for OpenWrt 25.12 alongside `.ipk` (`lookout_1.0.5.4-r1_all.ipk`) for OpenWrt 24.10, supported by both the one-line `install.sh` installer and in-portal OTA updates.
+- **3-Card Performance Overview & Dedicated Network Diagnostics Tab**:
+  - Top row displays **Processor Overview**, **Memory Overview**, and **Network Diagnostics Overview** side-by-side in a 3-column desktop grid (stacking cleanly on mobile).
+  - Dedicated **Network Diagnostics** mode tab isolates **Network Health & Latency Diagnostics** (WAN ping/bufferbloat and Wi-Fi link/retry alerts) from Processor and Memory views.
+- **30-Second Router Diagnostics Capture (Zero Flash Writes)**: Click **Capture Router Diagnostics (30s)** on Performance to record 11 timestamped 3-second telemetry snapshots in browser RAM with a live countdown progress bar and auto-download a shareable `.txt` report.
+- **Mobile-First Device Tabs & Controls**: Single-device navigation pills (`Overview` through `Connectivity Logs`) scroll smoothly on one horizontal row on mobile viewports.
 
 ---
 
@@ -74,11 +85,13 @@ Screenshots are captured with privacy redact mode enabled (`Eye` toggle in the t
 
 ---
 
-## First-Time User Installation Guide (OpenWrt 24.10)
+## First-Time User Installation Guide (OpenWrt 24.10 & 25.12)
 
 ### 1. Prerequisites
 
-- **Firmware**: OpenWrt **24.10** (e.g., D-Link DIR-882 A1 / MT7621, GL.iNet, Linksys, etc.) with `opkg` and root SSH access.
+- **Firmware**: OpenWrt **24.10** (`opkg` / `.ipk`) or OpenWrt **25.12** (`apk` / `.apk`, e.g., D-Link DIR-882 A1 / MT7621, Orange Pi CM5, GL.iNet, Linksys, etc.) with root SSH access.
+- **Quick One-Line Install / Upgrade (24.10 & 25.12)**: `curl -fsSL https://raw.githubusercontent.com/rvcool5/Lookout-Mxv/dist/install.sh | sh`
+- **Manual OpenWrt 25.12 (`apk`) Install**: `apk add --allow-untrusted lookout-1.0.5.4-r1.apk luci-app-lookout-1.0.5.4-r1.apk`
 - **Flash Space**: ~1.1 MB free `/overlay` space for `lookout-mxv`.
 - **Internet Access**: Needed on the router to install `opkg` runtime dependencies and fetch the GeoIP map (`geo.bin`).
 
