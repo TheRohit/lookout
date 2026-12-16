@@ -3,6 +3,14 @@
 All notable changes to lookout. Versions follow `packaging/VERSION`; the packages are
 `<version>-r<release>`.
 
+## 1.0.5.3
+
+### Performance Diagnostics Toggle, 30s Capture & OTA Reliability
+- Added Network Health & Latency Diagnostics toggle next to Processor and Memory controls on Performance
+- Placed Network Health & Latency Diagnostics Overview alongside Processor and Memory overviews
+- Added 30-second live diagnostic capture with countdown and one-click Download report button for sharing or AI analysis
+- Hardened `install.sh` and 4-part version handling for `1.0.5.3` OTA upgrades from `1.0.5.2`
+
 ## 1.0.5.2
 
 ### Live Diagnostics & UI Enhancements
