@@ -2759,7 +2759,8 @@ function filterSettings() {
 $('settingsQuery').addEventListener('input', filterSettings);
 $('settingsQuery').addEventListener('keydown', e => { if (e.key === 'Escape') { e.target.value = ''; filterSettings(); } });
 function jumpSettings(id) {
-  const card = $(id); if (!card || !card.matches('#v-settings .scol > .card2') || card.hidden) return;
+  const card = typeof id === 'string' ? $(id) : id;
+  if (!card || !card.matches('#v-settings .scol > .card2') || card.hidden) return;
   if ($('settingsQuery').value && card.hasAttribute('data-search-hidden')) { $('settingsQuery').value = ''; filterSettings(); }
   card.scrollIntoView({ block: 'start', behavior: 'auto' });
   const title = card.querySelector('h2') || card; title.setAttribute('tabindex', '-1'); title.focus({ preventScroll: true });
@@ -2790,7 +2791,7 @@ $('sMenu').addEventListener('click', e => {
   e.preventDefault(); go('settings', a.hash.slice(1));
   const panel = $('sDetail').querySelector(`[data-section="${a.hash.slice(1)}"]`);
   const card = [...panel.children].find(card => !card.hidden && !card.hasAttribute('data-search-hidden'));
-  if ($('settingsQuery').value.trim() && card?.id) jumpSettings(card.id); else $('sTitle').focus({ preventScroll: true });
+  if ($('settingsQuery').value.trim() && card) jumpSettings(card); else $('sTitle').focus({ preventScroll: true });
 });
 $('sBack').addEventListener('click', e => {
   e.preventDefault();

@@ -108,6 +108,9 @@ ab fill '#settingsQuery' 'DNS' >/dev/null
 check "Settings search finds the recording section" "$(js "!document.getElementById('sRec').hasAttribute('data-search-hidden') && document.getElementById('sBrowser').hasAttribute('data-search-hidden')")" true
 ab click '#sIdx a[href="#history"]' >/dev/null
 check "a matching Settings shortcut keeps the search" "$(js "document.getElementById('settingsQuery').value === 'DNS' && document.activeElement.closest('#sRec') !== null")" true
+ab fill '#settingsQuery' 'password' >/dev/null
+ab click '#sIdx a[href="#access"]' >/dev/null
+check "Settings search shortcuts focus matching cards without IDs" "$(js "document.getElementById('settingsQuery').value === 'password' && !!document.activeElement.closest('.card2')?.querySelector('a[href=\"setup.html#step=privacy\"]')")" true
 ab fill '#settingsQuery' 'no-such-setting' >/dev/null
 ab wait 2200 >/dev/null
 check "Settings preserves its no-result state through refresh" "$(js "!document.getElementById('settingsNone').hidden && document.getElementById('settingsCount').textContent === '0 results found'")" true
