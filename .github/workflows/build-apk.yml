@@ -1,0 +1,35 @@
+name: Build OpenWrt 25.12 APK
+
+on:
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: "Release tag to attach .apk packages to"
+        required: true
+        default: "v1.0.5.4"
+
+permissions:
+  contents: write
+
+jobs:
+  build-apk:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Build OpenWrt 25.12 .apk packages
+        run: |
+          sh dev/build-packages.sh 25.12
+          ls -lh dist/packages/25.12/
+
+      - name: Upload .apk assets & refresh SHA256SUMS on release
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          TAG: ${{ inputs.tag }}
+        run: |
+          mkdir -p /tmp/rel-assets
+          cp dist/packages/25.12/lookout-*.apk dist/packages/25.12/luci-app-lookout-*.apk /tmp/rel-assets/
+          gh release download "$TAG" -p "lookout_*_all.ipk" -p "install.sh" -p "VERSION" -p "CHANGELOG.md" -D /tmp/rel-assets || true
+          (cd /tmp/rel-assets && sha256sum *.ipk *.apk install.sh > SHA256SUMS)
+          gh release upload "$TAG" /tmp/rel-assets/*.apk /tmp/rel-assets/SHA256SUMS --clobber
