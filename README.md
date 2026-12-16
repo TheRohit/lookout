@@ -107,20 +107,6 @@ GitHub's release-download links. When the site does not answer, the installer do
 latest release from this repository's `dist` branch instead, and the same script is there:
 `https://raw.githubusercontent.com/TheRohit/lookout/dist/install.sh`.
 
-### Test builds
-
-Run **Actions → Staging → Run workflow** on a trusted branch or push a test
-branch under `staging/`. The publish job checks that the repository owner started
-the run. Anyone who can change the workflow or write to `staging-dist` can change
-the download. Install as root only after a maintainer confirms the build is ready.
-
-```sh
-wget -qO- https://raw.githubusercontent.com/TheRohit/lookout/staging-dist/install.sh | sh
-```
-
-Each published build replaces the previous test build. To return to stable, use the
-[regular installer](#install) with `sh -s -- --version X.Y.Z` and the stable release number.
-
 ### Manual install
 
 Pick the route that matches your firmware. Everything is on the
@@ -200,7 +186,7 @@ monitored.** The defaults keep it small:
 - Packet capture and cloud sync are off. Nothing leaves the router unless you add a destination.
 - No telemetry. A router report is a file you send yourself, after reading it.
 - Every 6 hours the router asks lookout.rohitm.dev for the newest version number (a plain download:
-  no version, id or anything about your network). Settings › Updates turns it off. Nothing is
+  no version, id or anything about your network). Settings › System › Updates turns it off. Nothing is
   installed unless you press "Update now".
 
 ## Add your router

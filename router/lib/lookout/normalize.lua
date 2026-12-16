@@ -363,6 +363,7 @@ function M.build(L, x)
   }
   -- storage mode (store.lua) and the day's write budget (plan 9.2, 9.3)
   router.storage[1].mode = ST.state.mode
+  router.storage[1].history_days = ST.days()
   if ST.state.fallback then router.storage[1].fallback = true end
   router.self.write_budget_bytes = ST.budget_bytes()
 
@@ -486,9 +487,7 @@ function M.build(L, x)
   end
 
   if not sys.replay and L._ver == nil then
-    -- Match the HTML stamp, including a test build number but excluding -rN.
-    local v = sys.readf((cfg.base or "") .. "/VERSION") or ""
-    L._ver = v:match("^%s*(%d+%.%d+%.%d+%.%d+)") or v:match("^%s*(%d+%.%d+%.%d+)") or false
+    L._ver = (sys.readf((cfg.base or "") .. "/VERSION") or ""):match("^%s*(%d+%.%d+%.%d+)") or false
   end
   local health = require("lookout.health").items({ data_free = sd.free, t = math.floor(t), dns_status = ds })
   local doc = {

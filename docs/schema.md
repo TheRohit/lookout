@@ -139,14 +139,13 @@ when phases 3, 4 and 5 were integrated (see "Integration notes" in `docs/dev-not
 
 Emitted by the collector, in no particular order:
 
-`schema`, `version`, `ts`, `interval_s`, `caps`, `router`, `wan`, `lan`, `radios`, `devices`, `offline`,
+`schema`, `ts`, `interval_s`, `caps`, `router`, `wan`, `lan`, `radios`, `devices`, `offline`,
 `wifi_health`, `dns`, `adblock`, `feed`, `history`, `days`, `events`, `sync`, `setup`,
 `health`, `vendor`, `features`, and `wans` when there is more than one WAN. `api.lua` adds `you`.
 
 | Field | Type | Meaning | v1 name |
 |---|---|---|---|
 | `schema` | int | 2. | `v` (1) |
-| `version` | string | Installed release (`X.Y.Z`) or test build (`X.Y.Z.N`), without the package revision. Optional in development and replay. | new |
 | `ts` | int | When the document was built. | `ts` |
 | `interval_s` | number | Sampling interval in effect (2 with a viewer, 10 idle by default). | new |
 | `you` | object | `{ ip, mac }` of the requesting client; added by `api.lua`, `mac` absent when not in the ARP table. | `you` (IP string) |
@@ -221,7 +220,7 @@ degraded way). The doctor check each one comes from:
 | `mem_total_bytes`, `mem_avail_bytes` | int | | `mem_total`, `mem_avail` (kB) |
 | `conntrack` | object | `{ count, max }` connection-tracking entries. | `conntrack`, `conntrack_max` |
 | `cpu_hist`, `mem_hist` | number[] | Recent samples, percent. | `cpu_hist`, `mem_hist` |
-| `storage[]` | array | `{ role: "data" \| "run", path, tier, total_bytes, used_bytes, free_bytes }`; `tier` from config (`flash`, `ram`, ...), absent when unknown. The `data` entry has `mode` (`flash` \| `usb` \| `ram`, phase 8 `store.lua`) and `fallback: true` while a missing USB stick has sent history to RAM. | `flash`, `ramdisk` (kB) |
+| `storage[]` | array | `{ role: "data" \| "run", path, tier, total_bytes, used_bytes, free_bytes }`; `tier` from config (`flash`, `ram`, ...), absent when unknown. The `data` entry has `mode` (`flash` \| `usb` \| `ram`, phase 8 `store.lua`), `history_days` (the current daily usage limit) and `fallback: true` while a missing USB stick has sent history to RAM. | `flash`, `ramdisk` (kB) |
 | `self` | object | `{ collector_rss_bytes, httpd_rss_bytes, data_bytes, run_bytes, written_today_bytes, write_budget_bytes }`. `written_today_bytes` counts writes that reach the storage (in RAM mode only the snapshots); `write_budget_bytes` is the daily budget (`storage.write_budget_mb`). | `nd { collector_kb, httpd_kb, data_kb, tmp_kb }` (rename-shim: v1 name) |
 
 ### `wan`
@@ -865,7 +864,8 @@ use. `POST op=login {"handoff":"<code>"}` signs in with it. While setup is unfin
 | `doctor` | GET | the doctor report (below) |
 | `remote` | GET | remote access found on the router (below) |
 | `day&date=YYYY-MM-DD` | GET | one stored day (`days/<date>.json`) |
-| `ins` | GET | insights rollups (`&map=1` from the map page) |
+| `ins` | GET | Recent insights rollups (`&map=1` from the map page). `local_days` announces local retention of 90 or more days. `archive: true` enables paged USB reads. |
+| `ins_archive` | GET | `&from=YYYY-MM-DD` inclusive. Returns `{ days, out, next? }` with up to 31 completed days within retention. Pass `next` as the next `from`. Requires sign-in and the USB archive. |
 | `wifi` | GET | saved coverage rooms and the asking device's link |
 | `pcap&mac=` | GET | the last capture, as a `.pcap` file |
 | `login`, `logout` | POST | see above |
