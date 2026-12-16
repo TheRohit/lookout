@@ -2772,6 +2772,7 @@ const sectionFromURL = () => sectionLinks.find(a => a.hash === location.hash)?.h
 function drawSection() {
   const query = $('settingsQuery').value.trim();
   const current = sectionLinks.find(a => !a.hidden && a.hash === '#' + S.section) || sectionLinks.find(a => a.hash === '#history');
+  $('v-settings').classList.toggle('searching', !!query);
   $('v-settings').classList.toggle('indexOnly', !S.section && !query);
   for (const a of sectionLinks) {
     a.classList.toggle('on', !query && a === current);

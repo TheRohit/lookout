@@ -747,7 +747,10 @@
 }
 @media(max-width:760px){
   [data-redesign] #v-settings .col{display:block; max-width:610px; padding:17px 16px 36px}
-  [data-redesign] #v-settings:not(.indexOnly) #sMenu,[data-redesign] #v-settings.indexOnly #sDetail{display:none}
+  [data-redesign] #v-settings:not(.indexOnly):not(.searching) #sMenu,[data-redesign] #v-settings.indexOnly #sDetail{display:none}
+  [data-redesign] #v-settings.searching #sMenu{margin-bottom:24px}
+  [data-redesign] #v-settings.searching #sMenu > h2,[data-redesign] #v-settings.searching #sIdx small{display:none}
+  [data-redesign] #v-settings.searching #sIdx a{min-height:44px; padding-block:12px}
   [data-redesign] #sMenu{position:static}
   [data-redesign] #sMenu h2{margin:6px 0 21px 1px}
   [data-redesign] #sIdx{gap:0; background:var(--tile); border:1px solid var(--hair); border-radius:12px; overflow:hidden}
