@@ -3,6 +3,14 @@
 All notable changes to lookout. Versions follow `packaging/VERSION`; the packages are
 `<version>-r<release>`.
 
+## 1.0.5.4
+
+### Performance Layout, Network Diagnostics Tab & Readable 30s Capture
+- Arranged first row as 3-column grid: Processor Overview, Memory Overview, and Network Diagnostics Overview
+- Unified Processor, Memory, and Network Diagnostics segmented buttons with right-aligned Capture Router Diagnostics button
+- Fixed tab blinking by using guarded observer sync and showing Network Health & Latency Diagnostics when Network Diagnostics is selected
+- Added 30-second live capture with countdown and one-click download of a readable `.txt` router diagnostics report
+
 ## 1.0.5.3
 
 ### Performance Diagnostics Toggle, 30s Capture & OTA Reliability

@@ -571,20 +571,43 @@ addEventListener('resize', () => { if (P.data && document.querySelector('#v-perf
 window.LK_PERF = { draw, data: () => P.data };
 })();
 
-// Lookout-Mxv 1.0.5.3: 30s diagnostic capture & download helper
+// Lookout-Mxv 1.0.5.4: 3-card overview row, Network Diagnostics tab & readable 30s capture
 (function () {
-  if (window.__mxvPerf1053Bound) return;
-  window.__mxvPerf1053Bound = true;
+  if (window.__mxvPerf1054Installed) return;
+  window.__mxvPerf1054Installed = true;
+
+  var activeTab = "processor";
+  var syncing = false;
+  var lastReadableReport = "";
+
+  var styleTag = document.getElementById("mxvPerf1054Style");
+  if (!styleTag) {
+    styleTag = document.createElement("style");
+    styleTag.id = "mxvPerf1054Style";
+    styleTag.textContent = [
+      ".mxv-top-3grid { display: grid !important; grid-template-columns: repeat(3, minmax(0, 1fr)) !important; gap: 14px !important; align-items: stretch !important; }",
+      "@media (max-width: 900px) { .mxv-top-3grid { grid-template-columns: 1fr !important; } }",
+      ".mxv-perf-toolbar { display: flex !important; align-items: center !important; justify-content: space-between !important; gap: 10px !important; flex-wrap: wrap !important; width: 100% !important; }",
+      ".mxv-perf-tabs { display: inline-flex !important; align-items: center !important; gap: 4px !important; flex-wrap: wrap !important; }",
+      ".mxv-perf-actions { display: inline-flex !important; align-items: center !important; gap: 8px !important; margin-left: auto !important; }",
+      ".mxv-net-ov-card { display: flex; flex-direction: column; justify-content: space-between; }",
+      ".mxv-net-ov-metrics { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px; margin-top: 8px; }",
+      ".mxv-net-ov-box { padding: 8px 10px; border-radius: 10px; background: rgba(128,128,128,0.07); }",
+      ".mxv-net-ov-k { font-size: 11px; opacity: 0.75; }",
+      ".mxv-net-ov-v { font-size: 15px; font-weight: 600; margin-top: 2px; }"
+    ].join("\n");
+    document.head.appendChild(styleTag);
+  }
 
   function findDiagContainer() {
-    var ids = ["diagSection", "diagnosticsCard", "cardDiag", "latencyDiag", "netDiag"];
+    var ids = ["cardDiag", "diagSection", "diagnosticsCard", "latencyDiag", "netDiag"];
     for (var i = 0; i < ids.length; i++) {
       var el = document.getElementById(ids[i]);
       if (el) return el;
     }
     var headings = document.querySelectorAll("h1, h2, h3, h4, .th, .card-title");
     for (var j = 0; j < headings.length; j++) {
-      var txt = (headings[j].textContent || "").toLowerCase();
+      var txt = (headings[j].textContent || "").trim().toLowerCase();
       if (txt.indexOf("network health") !== -1 || txt.indexOf("latency diagnostics") !== -1 || txt.indexOf("link & latency") !== -1) {
         return headings[j].closest(".card, .card2, section, .panel, .box") || headings[j].parentElement;
       }
@@ -592,165 +615,332 @@ window.LK_PERF = { draw, data: () => P.data };
     return null;
   }
 
-  function findOverviewAnchor() {
-    var headings = document.querySelectorAll("h1, h2, h3, h4, .th, .card-title, .subhead, label");
+  function findOverviewCards() {
+    var procCard = null;
+    var memCard = null;
+    var headings = document.querySelectorAll("h1, h2, h3, h4, .th, .card-title, .subhead, label, div, span");
     for (var i = 0; i < headings.length; i++) {
-      var t = (headings[i].textContent || "").trim().toLowerCase();
-      if (t.indexOf("memory overview") !== -1 || t.indexOf("processor overview") !== -1) {
-        return headings[i].closest(".card, .card2, .grid, .row, section, .panel") || headings[i].parentElement;
+      var el = headings[i];
+      if (el.children && el.children.length > 2) continue;
+      var t = (el.textContent || "").trim().toLowerCase();
+      if (!procCard && (t === "processor overview" || t.indexOf("processor overview") === 0)) {
+        procCard = el.closest(".card, .card2, section, .panel, .box") || el.parentElement;
       }
+      if (!memCard && (t === "memory overview" || t.indexOf("memory overview") === 0)) {
+        memCard = el.closest(".card, .card2, section, .panel, .box") || el.parentElement;
+      }
+    }
+    return { procCard: procCard, memCard: memCard };
+  }
+
+  function ensureNetOverviewCard(gridEl, diagEl) {
+    var ovCard = document.getElementById("mxvNetDiagOverviewCard");
+    if (!ovCard) {
+      ovCard = document.createElement("div");
+      ovCard.id = "mxvNetDiagOverviewCard";
+      ovCard.className = (diagEl && diagEl.className) ? diagEl.className : "card2";
+      ovCard.classList.add("mxv-net-ov-card");
+      ovCard.innerHTML = [
+        '<div class="th" style="display:flex;align-items:center;justify-content:space-between;gap:8px;">',
+        '  <h2>NETWORK DIAGNOSTICS OVERVIEW</h2>',
+        '  <span class="note" id="mxvNetOvStatus">Live</span>',
+        '</div>',
+        '<div class="mxv-net-ov-metrics">',
+        '  <div class="mxv-net-ov-box"><div class="mxv-net-ov-k">WAN Ping</div><div class="mxv-net-ov-v" id="mxvNetOvPing">--</div></div>',
+        '  <div class="mxv-net-ov-box"><div class="mxv-net-ov-k">Active Alerts</div><div class="mxv-net-ov-v" id="mxvNetOvAlerts">--</div></div>',
+        '  <div class="mxv-net-ov-box"><div class="mxv-net-ov-k">Latency Incidents</div><div class="mxv-net-ov-v" id="mxvNetOvLatInc">--</div></div>',
+        '  <div class="mxv-net-ov-box"><div class="mxv-net-ov-k">Link Incidents</div><div class="mxv-net-ov-v" id="mxvNetOvLinkInc">--</div></div>',
+        '</div>'
+      ].join("");
+    }
+
+    if (gridEl && ovCard.parentNode !== gridEl) {
+      gridEl.appendChild(ovCard);
+    }
+
+    var sourceText = diagEl ? (diagEl.innerText || diagEl.textContent || "") : "";
+    var pingMatch = sourceText.match(/WAN Ping[:\s]*([0-9.]+\s*ms)/i);
+    var pingEl = document.getElementById("mxvNetOvPing");
+    if (pingEl) pingEl.textContent = pingMatch ? pingMatch[1] : "Active";
+
+    var alertsEl = document.getElementById("mxvNetOvAlerts");
+    if (alertsEl) {
+      var mAlerts = sourceText.match(/(\d+)\s*active/i);
+      alertsEl.textContent = mAlerts ? (mAlerts[1] + " active") : "Monitoring";
+    }
+
+    var latIncEl = document.getElementById("mxvNetOvLatInc");
+    if (latIncEl) {
+      var mLat = sourceText.match(/Recent Latency Incidents[^0-9]*(\d+)/i);
+      latIncEl.textContent = mLat ? (mLat[1] + " logged") : "0 logged";
+    }
+
+    var linkIncEl = document.getElementById("mxvNetOvLinkInc");
+    if (linkIncEl) {
+      var mLink = sourceText.match(/Recent Link[^0-9]*(\d+)/i);
+      linkIncEl.textContent = mLink ? (mLink[1] + " logged") : "0 logged";
+    }
+  }
+
+  function applyTabVisibility(diagEl) {
+    if (!diagEl) return;
+    var showNet = (activeTab === "network");
+    var desired = showNet ? "" : "none";
+    if (diagEl.style.display !== desired) {
+      diagEl.style.display = desired;
+    }
+    var pBtn = document.querySelector("[data-mxv-tab='processor']");
+    var mBtn = document.querySelector("[data-mxv-tab='memory']");
+    var nBtn = document.querySelector("[data-mxv-tab='network']");
+    if (pBtn) pBtn.classList.toggle("active", activeTab === "processor");
+    if (mBtn) mBtn.classList.toggle("active", activeTab === "memory");
+    if (nBtn) nBtn.classList.toggle("active", activeTab === "network");
+  }
+
+  function findTabContainer() {
+    var btns = document.querySelectorAll("button, .btn, .btn2, .tab, .chip");
+    var procBtn = null;
+    var memBtn = null;
+    for (var i = 0; i < btns.length; i++) {
+      var t = (btns[i].textContent || "").trim().toLowerCase();
+      if (t === "processor" && !procBtn) procBtn = btns[i];
+      if (t === "memory" && !memBtn) memBtn = btns[i];
+    }
+    if (procBtn && memBtn && procBtn.parentElement === memBtn.parentElement) {
+      return { parent: procBtn.parentElement, procBtn: procBtn, memBtn: memBtn };
     }
     return null;
   }
 
-  function findToggleAnchor() {
-    var els = document.querySelectorAll("button, .btn, .btn2, .seg, .tab, .chip, label");
-    for (var i = 0; i < els.length; i++) {
-      var t = (els[i].textContent || "").trim().toLowerCase();
-      if (t === "memory" || t === "processor") {
-        return els[i].parentElement;
-      }
+  function buildReadableReport(meta, samples) {
+    var lines = [];
+    lines.push("=================================================================");
+    lines.push("LOOKOUT MXV ROUTER DIAGNOSTIC REPORT (30s CAPTURE)");
+    lines.push("=================================================================");
+    lines.push("Version:        " + meta.version);
+    lines.push("Started At:     " + meta.startedAt);
+    lines.push("Completed At:   " + meta.completedAt);
+    lines.push("Window (sec):   " + meta.captureWindowSec);
+    lines.push("Samples Taken:  " + samples.length);
+    lines.push("");
+    lines.push("--- CURRENT PERFORMANCE & DIAGNOSTICS VIEW TEXT ---");
+    lines.push((document.body.innerText || "").trim());
+    lines.push("");
+    lines.push("--- CAPTURED TELEMETRY SAMPLES ---");
+    for (var i = 0; i < samples.length; i++) {
+      lines.push("");
+      lines.push("[Sample " + (i + 1) + " @ " + samples[i].ts + "]");
+      lines.push(JSON.stringify(samples[i].data, null, 2));
     }
-    return null;
+    lines.push("");
+    return lines.join("\n");
   }
 
-  function ensureControls() {
-    var diagEl = findDiagContainer();
-    var toggleBar = findToggleAnchor();
-    var ovAnchor = findOverviewAnchor();
+  function ensureCaptureControls(toolbar) {
+    if (!toolbar) return;
+    var actions = document.getElementById("mxvPerfActions");
+    if (!actions) {
+      actions = document.createElement("div");
+      actions.id = "mxvPerfActions";
+      actions.className = "mxv-perf-actions";
 
-    if (diagEl && ovAnchor && diagEl !== ovAnchor && !ovAnchor.contains(diagEl)) {
-      if (ovAnchor.nextSibling !== diagEl) {
-        ovAnchor.parentNode.insertBefore(diagEl, ovAnchor.nextSibling);
-      }
-    }
-
-    if (toggleBar && !document.getElementById("mxvDiagToggleBtn")) {
-      var tBtn = document.createElement("button");
-      tBtn.type = "button";
-      tBtn.id = "mxvDiagToggleBtn";
-      tBtn.className = "btn2 ghost";
-      tBtn.style.marginLeft = "6px";
-      tBtn.textContent = "Network Health & Latency Diagnostics";
-      tBtn.addEventListener("click", function () {
-        var target = findDiagContainer();
-        if (!target) return;
-        var hidden = target.style.display === "none" || getComputedStyle(target).display === "none";
-        target.style.display = hidden ? "" : "none";
-        tBtn.classList.toggle("active", hidden);
-        if (hidden && target.scrollIntoView) {
-          target.scrollIntoView({ behavior: "smooth", block: "nearest" });
-        }
-      });
-      toggleBar.appendChild(tBtn);
-    }
-
-    if (!document.getElementById("mxvDiagCapture30s")) {
-      var host = (diagEl && diagEl.querySelector(".th, .card-hd, .row")) || toggleBar || document.body;
-      var wrap = document.createElement("span");
-      wrap.id = "mxvDiagCaptureWrap";
-      wrap.style.display = "inline-flex";
-      wrap.style.alignItems = "center";
-      wrap.style.gap = "6px";
-      wrap.style.marginLeft = "8px";
+      var statusEl = document.createElement("span");
+      statusEl.id = "mxvCaptureStatus";
+      statusEl.className = "note";
+      statusEl.style.fontSize = "12px";
 
       var capBtn = document.createElement("button");
       capBtn.type = "button";
-      capBtn.id = "mxvDiagCapture30s";
+      capBtn.id = "mxvCaptureRouterDiagBtn";
       capBtn.className = "btn2 ghost";
-      capBtn.textContent = "30s Capture";
-
-      var dlBtn = document.createElement("button");
-      dlBtn.type = "button";
-      dlBtn.id = "mxvDiagDownloadBtn";
-      dlBtn.className = "btn2 ghost";
-      dlBtn.textContent = "Download";
-      dlBtn.disabled = true;
-      dlBtn.style.opacity = "0.55";
-
-      var statusSpan = document.createElement("span");
-      statusSpan.id = "mxvDiagCaptureStatus";
-      statusSpan.className = "note";
-      statusSpan.style.fontSize = "12px";
-
-      var lastReport = null;
-
-      function fetchSnapshot() {
-        return fetch("/api/x?op=state&fast=1", { cache: "no-store" })
-          .then(function (r) { return r.ok ? r.text() : Promise.reject(new Error("HTTP " + r.status)); })
-          .then(function (txt) {
-            try { return JSON.parse(txt); } catch (e) { return { raw: txt }; }
-          })
-          .catch(function (err) {
-            return { error: String(err), domText: (document.body.innerText || "").slice(0, 4000) };
-          });
-      }
+      capBtn.textContent = "Capture Router Diagnostics";
 
       capBtn.addEventListener("click", function () {
-        if (capBtn.dataset.running === "1") return;
-        capBtn.dataset.running = "1";
+        if (capBtn.dataset.capturing === "1") return;
+        capBtn.dataset.capturing = "1";
         capBtn.disabled = true;
+
         var samples = [];
         var remaining = 30;
         var startedAt = new Date().toISOString();
-        statusSpan.textContent = "Capturing... " + remaining + "s";
 
-        var tick = function () {
-          fetchSnapshot().then(function (snap) {
-            samples.push({ ts: new Date().toISOString(), data: snap });
-          });
-          remaining -= 2;
+        function collectOnce() {
+          return fetch("/api/x?op=state&fast=1", { cache: "no-store" })
+            .then(function (r) { return r.ok ? r.text() : Promise.reject(new Error("HTTP " + r.status)); })
+            .then(function (txt) {
+              try { return JSON.parse(txt); } catch (e) { return { raw: txt }; }
+            })
+            .catch(function (err) {
+              return { error: String(err) };
+            });
+        }
+
+        function triggerDownload(textContent) {
+          var blob = new Blob([textContent], { type: "text/plain;charset=utf-8" });
+          var url = URL.createObjectURL(blob);
+          var a = document.createElement("a");
+          a.href = url;
+          a.download = "lookout-mxv-1.0.5.4-router-diagnostics-30s.txt";
+          document.body.appendChild(a);
+          a.click();
+          document.body.removeChild(a);
+          setTimeout(function () { URL.revokeObjectURL(url); }, 1500);
+        }
+
+        statusEl.textContent = "Capturing 30s (" + remaining + "s left)...";
+        collectOnce().then(function (s0) { samples.push({ ts: new Date().toISOString(), data: s0 }); });
+
+        var timer = setInterval(function () {
+          remaining -= 3;
           if (remaining > 0) {
-            statusSpan.textContent = "Capturing... " + remaining + "s";
-            setTimeout(tick, 2000);
+            statusEl.textContent = "Capturing 30s (" + remaining + "s left)...";
+            collectOnce().then(function (snap) { samples.push({ ts: new Date().toISOString(), data: snap }); });
           } else {
-            setTimeout(function () {
-              fetchSnapshot().then(function (finalSnap) {
-                samples.push({ ts: new Date().toISOString(), data: finalSnap });
-                lastReport = {
-                  version: "1.0.5.3",
-                  captureWindowSec: 30,
-                  startedAt: startedAt,
-                  completedAt: new Date().toISOString(),
-                  sampleCount: samples.length,
-                  samples: samples
-                };
-                capBtn.dataset.running = "0";
-                capBtn.disabled = false;
-                dlBtn.disabled = false;
-                dlBtn.style.opacity = "1";
-                statusSpan.textContent = "Ready (" + samples.length + " samples)";
-              });
-            }, 2000);
+            clearInterval(timer);
+            statusEl.textContent = "Finalizing report...";
+            collectOnce().then(function (lastSnap) {
+              samples.push({ ts: new Date().toISOString(), data: lastSnap });
+              var completedAt = new Date().toISOString();
+              lastReadableReport = buildReadableReport({
+                version: "1.0.5.4",
+                captureWindowSec: 30,
+                startedAt: startedAt,
+                completedAt: completedAt
+              }, samples);
+              triggerDownload(lastReadableReport);
+              capBtn.dataset.capturing = "0";
+              capBtn.disabled = false;
+              statusEl.textContent = "Downloaded (" + samples.length + " samples)";
+            });
           }
-        };
-        tick();
+        }, 3000);
       });
 
-      dlBtn.addEventListener("click", function () {
-        if (!lastReport) return;
-        var blob = new Blob([JSON.stringify(lastReport, null, 2)], { type: "application/json" });
-        var url = URL.createObjectURL(blob);
-        var a = document.createElement("a");
-        a.href = url;
-        a.download = "lookout-mxv-1.0.5.3-diag-30s.json";
-        document.body.appendChild(a);
-        a.click();
-        document.body.removeChild(a);
-        setTimeout(function () { URL.revokeObjectURL(url); }, 1500);
-      });
+      actions.appendChild(statusEl);
+      actions.appendChild(capBtn);
+    }
 
-      wrap.appendChild(capBtn);
-      wrap.appendChild(dlBtn);
-      wrap.appendChild(statusSpan);
-      host.appendChild(wrap);
+    if (actions.parentNode !== toolbar) {
+      toolbar.appendChild(actions);
+    }
+  }
+
+  function syncLayoutOnce() {
+    if (syncing) return;
+    syncing = true;
+    try {
+      var diagEl = findDiagContainer();
+      var ov = findOverviewCards();
+      var tabInfo = findTabContainer();
+
+      if (ov.procCard && ov.memCard && ov.procCard.parentNode === ov.memCard.parentNode) {
+        var topGrid = ov.procCard.parentNode;
+        if (!topGrid.classList.contains("mxv-top-3grid")) {
+          topGrid.classList.add("mxv-top-3grid");
+        }
+        ensureNetOverviewCard(topGrid, diagEl);
+      }
+
+      if (tabInfo && tabInfo.parent) {
+        var bar = tabInfo.parent;
+        if (!bar.classList.contains("mxv-perf-toolbar")) {
+          bar.classList.add("mxv-perf-toolbar");
+        }
+
+        var tabGroup = document.getElementById("mxvPerfTabGroup");
+        if (!tabGroup) {
+          tabGroup = document.createElement("div");
+          tabGroup.id = "mxvPerfTabGroup";
+          tabGroup.className = "mxv-perf-tabs";
+          bar.insertBefore(tabGroup, bar.firstChild);
+        }
+
+        if (tabInfo.procBtn && !tabInfo.procBtn.dataset.mxvBound) {
+          tabInfo.procBtn.dataset.mxvBound = "1";
+          tabInfo.procBtn.setAttribute("data-mxv-tab", "processor");
+          tabInfo.procBtn.addEventListener("click", function () {
+            activeTab = "processor";
+            applyTabVisibility(findDiagContainer());
+          });
+        }
+        if (tabInfo.procBtn && tabInfo.procBtn.parentNode !== tabGroup) {
+          tabGroup.appendChild(tabInfo.procBtn);
+        }
+
+        if (tabInfo.memBtn && !tabInfo.memBtn.dataset.mxvBound) {
+          tabInfo.memBtn.dataset.mxvBound = "1";
+          tabInfo.memBtn.setAttribute("data-mxv-tab", "memory");
+          tabInfo.memBtn.addEventListener("click", function () {
+            activeTab = "memory";
+            applyTabVisibility(findDiagContainer());
+          });
+        }
+        if (tabInfo.memBtn && tabInfo.memBtn.parentNode !== tabGroup) {
+          tabGroup.appendChild(tabInfo.memBtn);
+        }
+
+        var netBtn = document.getElementById("mxvNetDiagTabBtn");
+        if (!netBtn) {
+          netBtn = document.createElement("button");
+          netBtn.type = "button";
+          netBtn.id = "mxvNetDiagTabBtn";
+          netBtn.className = "btn2 ghost";
+          netBtn.setAttribute("data-mxv-tab", "network");
+          netBtn.textContent = "Network Diagnostics";
+          netBtn.addEventListener("click", function () {
+            activeTab = "network";
+            var d = findDiagContainer();
+            if (d && tabGroup.parentNode && tabGroup.parentNode.parentNode) {
+              var afterBar = tabGroup.parentNode.nextSibling;
+              if (afterBar !== d) {
+                tabGroup.parentNode.parentNode.insertBefore(d, afterBar);
+              }
+            }
+            applyTabVisibility(d);
+          });
+        }
+        if (netBtn.parentNode !== tabGroup) {
+          tabGroup.appendChild(netBtn);
+        }
+
+        ensureCaptureControls(bar);
+      }
+
+      if (diagEl && tabInfo && tabInfo.parent && tabInfo.parent.parentNode) {
+        var anchor = tabInfo.parent.nextSibling;
+        if (anchor !== diagEl && diagEl.parentNode === tabInfo.parent.parentNode) {
+          tabInfo.parent.parentNode.insertBefore(diagEl, anchor);
+        }
+      }
+
+      applyTabVisibility(diagEl);
+    } finally {
+      syncing = false;
+    }
+  }
+
+  var observer = new MutationObserver(function (mutations) {
+    if (syncing) return;
+    for (var i = 0; i < mutations.length; i++) {
+      var tgt = mutations[i].target;
+      if (tgt && (tgt.id === "mxvPerfActions" || tgt.id === "mxvPerfTabGroup" || tgt.id === "mxvNetDiagOverviewCard")) {
+        continue;
+      }
+      syncLayoutOnce();
+      break;
+    }
+  });
+
+  function startObserver() {
+    syncLayoutOnce();
+    if (document.body) {
+      observer.observe(document.body, { childList: true, subtree: true });
     }
   }
 
   if (document.readyState === "loading") {
-    document.addEventListener("DOMContentLoaded", function () { setTimeout(ensureControls, 150); });
+    document.addEventListener("DOMContentLoaded", startObserver);
   } else {
-    setTimeout(ensureControls, 150);
+    startObserver();
   }
-  setInterval(ensureControls, 1500);
 })();
