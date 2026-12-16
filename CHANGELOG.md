@@ -7,6 +7,7 @@ All notable changes to lookout. Versions follow `packaging/VERSION`; the package
 
 ### Added
 
+- **Settings → Blocking** (#78) can connect to an existing DNS blocker to check protection, filtering and list counts without changing DNS or reinstalling it.
 - **USB history** (#71) lets you keep up to 12 months of daily usage, Insights
   and Data map history on a writable USB drive without cloud sync. Setup checks
   that the drive has enough free space before you apply the change.
@@ -16,12 +17,13 @@ All notable changes to lookout. Versions follow `packaging/VERSION`; the package
 
 ### Changed
 
-- **Dashboard navigation** labels every destination and gives Wi-Fi tools, cloud sync
-  and remote access direct links. Home shortcuts, device scopes, Settings search and
-  clearer retry actions help you find and finish everyday tasks on desktop and phones.
+- Retry an interrupted ad blocker installation before setup finishes. Settings leaves preinstalled packages and existing configurations alone.
 - **Settings** groups controls into six sections. Choose a section from the
   sidebar on desktop or the section list on phones. Settings now has a gear
   icon, and hovering over a clickable row highlights its full width.
+- **Dashboard navigation** labels every destination and gives Wi-Fi tools, cloud sync
+  and remote access direct links. Home shortcuts, device scopes, Settings search and
+  clearer retry actions help you find and finish everyday tasks on desktop and phones.
 
 ## 1.0.6
 
