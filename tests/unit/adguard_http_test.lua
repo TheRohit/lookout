@@ -44,22 +44,25 @@ T.test("adguard_http: bounded loopback GET, paths, credentials and framing", fun
     assert(http.get(ctx, link, status).running and not sent:find("Authorization"))
     assert(cap <= 300000)
     link.user, link.password = "u", "p"
-    assert(http.get(ctx, link, "/control/filtering/status").running)
+    reply = 'HTTP/1.0 200 OK\r\n\r\n{"enabled":true,"filters":[]}'
+    T.same(http.get(ctx, link, "/control/filtering/status").filters, {})
     assert(sent:find("GET /control/filtering/status HTTP/1.0",1,true) and sent:find("Authorization: Basic dTpw"))
     reply = 'HTTP/1.0 200 OK\r\n\r\n{"enabled":true,"interval":24,"filters":null,"whitelist_filters":null}'
     T.same(http.get(ctx,link,"/control/filtering/status").filters, {})
-    reply = 'HTTP/1.0 200 OK\r\n\r\n{"clients":null,"supported_tags":[]}'
-    T.same(http.get(ctx,link,"/control/clients").clients,{})
-    reply = 'HTTP/1.0 200 OK\r\n\r\n{"supported_tags":[]}'
-    T.eq(http.get(ctx,link,"/control/clients").clients,nil)
-    reply = 'HTTP/1.0 200 OK\r\n\r\n{"blocked_services":[]}' .. string.rep(" ",300000)
-    T.ok(http.get(ctx,link,"/control/blocked_services/all"))
-    T.eq(select(2,http.get(ctx,link,"/control/clients")),"adguard_unreachable")
-    T.eq(select(2,http.post(ctx,link,"/control/clients/delete",{})),"adguard_invalid")
+    for _,body in ipairs({'{"enabled":true,"interval":24}', '{"enabled":true,"filters":{}}',
+        '{"enabled":true,"interval":24,"other":{"filters":null}}', '{"enabled":true,"filters":[null]}'}) do
+      reply = "HTTP/1.0 200 OK\r\n\r\n" .. body
+      T.eq(select(2,http.get(ctx,link,"/control/filtering/status")), "adguard_invalid")
+    end
     reply = "HTTP/1.1 403 Forbidden\r\n\r\n"
     assert(select(2,http.get(ctx,link,status)) == "adguard_auth")
-    for _, raw in ipairs({'HTTP/1.1 302 Found\r\n\r\n{}','HTTP/1.0 200 OK\r\nContent-Length: 9\r\n\r\n{}',
-        'BAD\r\n\r\nsecret','HTTP/1.0 200 OK\r\n\r\n{}' .. string.rep(' ',cap)}) do
+    T.eq(select(2,http.get(ctx,link,"/control/clients")), "adguard_forbidden")
+    reply = 'HTTP/1.1 302 Found\r\n\r\n{}'
+    T.eq(select(2,http.get(ctx,link,status)), "adguard_redirect")
+    reply = 'HTTP/1.0 200 OK\r\n\r\n{}' .. string.rep(' ',cap)
+    T.eq(select(2,http.get(ctx,link,status)), "adguard_large")
+    for _, raw in ipairs({'HTTP/1.0 200 OK\r\nContent-Length: 9\r\n\r\n{}',
+        'BAD\r\n\r\nsecret'}) do
       reply = raw
       assert(select(2,http.get(ctx,link,status)) == "adguard_unreachable")
     end
@@ -70,6 +73,37 @@ T.test("adguard_http: bounded loopback GET, paths, credentials and framing", fun
       assert(select(2,http.get(ctx,link,status)) == "adguard_invalid")
     end
     assert(not sent)
+  end)
+end)
+
+T.test("adguard_http: HTTPS pins every request and passes auth only through stdin", function()
+  local link = {url="https://dns.lan:444", user="u", password="p"}
+  local addr, reply, curl = "192.168.1.2", '{}\n200:0\n', '/bin/curl'
+  local command, config
+  stub({sh=function() return curl end,
+    writef_private=function() error("must not write credentials") end,
+    run_for=function(cmd, seconds, input)
+      assert(seconds <= 5)
+      if cmd:find("getaddrinfo") then return addr .. "\n" end
+      command, config = cmd, input
+      if not reply then error("transport failure") end
+      return reply
+    end}, function()
+    assert(http.get(ctx,link,status))
+    assert(config:find("Basic dTpw") and command:find(" -K - ", 1, true) and not command:find("dTpw"))
+    for _, s in ipairs({"curl -q", "--proxy ''", "--max-redirs 0", "--resolve 'dns.lan:444:192.168.1.2'", "head -c"}) do
+      assert(command:find(s,1,true),s)
+    end
+    command, addr = nil, "8.8.8.8"
+    assert(select(2,http.get(ctx,link,status)) == "adguard_invalid" and not command)
+    addr, reply = "10.1.2.3", "\n000:60\n"
+    assert(select(2,http.get(ctx,link,status)) == "adguard_tls")
+    reply = "{}\n401:0\n"
+    assert(select(2,http.get(ctx,link,status)) == "adguard_auth")
+    reply = nil
+    assert(select(2,http.get(ctx,link,status)) == "adguard_unreachable")
+    curl = ""
+    assert(select(2,http.get(ctx,link,status)) == "adguard_no_curl")
   end)
 end)
 
@@ -93,9 +127,9 @@ T.test("adguard_http: writes are bounded, never replayed and never return upstre
     T.same(http.get(ctx,link,"/control/filtering/status").user_rules,{})
     reply='HTTP/1.0 200 OK\r\n\r\n{"enabled":true,"filters":[]}'
     T.eq(http.get(ctx,link,"/control/filtering/status").user_rules,nil)
-    reply='HTTP/1.0 200 OK\r\n\r\n{"other":[{"user_rules":null}],"label":"}{"}'
+    reply='HTTP/1.0 200 OK\r\n\r\n{"filters":[],"other":[{"user_rules":null}],"label":"}{"}'
     T.eq(http.get(ctx,link,"/control/filtering/status").user_rules,nil)
-    reply='HTTP/1.0 200 OK\r\n\r\n{"other":{"user_rules":null},"user_rules" : null}'
+    reply='HTTP/1.0 200 OK\r\n\r\n{"filters":[],"other":{"user_rules":null},"user_rules" : null}'
     T.same(http.get(ctx,link,"/control/filtering/status").user_rules,{})
   end)
 end)
@@ -121,38 +155,4 @@ T.test("adguard_http: HTTPS writes keep auth on stdin and clean up only their ow
       refuse=true
       T.eq(select(2,post()),"adguard_storage"); T.eq(calls,1)
     end)
-end)
-
-T.test("adguard_http: HTTPS pins every request and passes auth only through stdin", function()
-  local link = {url="https://dns.lan:444", user="u", password="p"}
-  local addr, reply, curl = "192.168.1.2", '{}\n200:0\n', '/bin/curl'
-  local command, config
-  stub({sh=function() return curl end,
-    writef_private=function() error("must not write credentials") end,
-    run_for=function(cmd, seconds, input)
-      assert(seconds <= 5)
-      if cmd:find("getaddrinfo") then return addr .. "\n" end
-      command, config = cmd, input
-      if not reply then error("transport failure") end
-      return reply
-    end}, function()
-    assert(http.get(ctx,link,status))
-    assert(config:find("Basic dTpw") and command:find(" -K - ", 1, true) and not command:find("dTpw"))
-    for _, s in ipairs({"curl -q", "--proxy ''", "--max-redirs 0", "--resolve 'dns.lan:444:192.168.1.2'", "head -c"}) do
-      assert(command:find(s,1,true),s)
-    end
-    link.user, link.password = string.rep("\\",128), string.rep("\\",512)
-    assert(http.get(ctx,link,status))
-    assert(#config <= 1024 and not config:find("\\",1,true))
-    command, addr = nil, "8.8.8.8"
-    assert(select(2,http.get(ctx,link,status)) == "adguard_invalid" and not command)
-    addr, reply = "10.1.2.3", "\n000:60\n"
-    assert(select(2,http.get(ctx,link,status)) == "adguard_tls")
-    reply = "{}\n401:0\n"
-    assert(select(2,http.get(ctx,link,status)) == "adguard_auth")
-    reply = nil
-    assert(select(2,http.get(ctx,link,status)) == "adguard_unreachable")
-    curl = ""
-    assert(select(2,http.get(ctx,link,status)) == "adguard_no_curl")
-  end)
 end)

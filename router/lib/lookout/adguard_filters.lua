@@ -196,9 +196,12 @@ local function set_rules(a, d)
     local allow = "@@" .. block
     rules = {}
     for _, line in ipairs(d.rules) do
-      if line:lower() ~= block and line:lower() ~= allow then rules[#rules+1] = line end
+      local lower = line:lower()
+      local remove = lower == allow or (lower == block and a.mode ~= "unallow")
+      if a.legacy and lower == "@@||" .. a.domain then remove = true end
+      if not remove then rules[#rules+1] = line end
     end
-    if a.mode ~= "clear" then rules[#rules+1] = a.mode == "allow" and allow or block end
+    if a.mode ~= "clear" and a.mode ~= "unallow" then rules[#rules+1] = a.mode == "allow" and allow or block end
     if not rules_copy(rules) then return nil, INVALID end
   end
   return write("filtering/set_rules", {rules=rules}, function(fresh)
@@ -206,6 +209,23 @@ local function set_rules(a, d)
     for i, line in ipairs(rules) do if fresh.rules[i] ~= line then return false end end
     return true
   end)
+end
+
+-- Older dashboards still call adblock_allow. Only remove that exception
+-- when asked to unallow; do not discard an independent block rule.
+function M.allow_plan(domain, enabled, raw)
+  local rules = rules_copy(raw.user_rules)
+  if not rules then return nil, PRIVATE end
+  local plan, why = set_rules({action="domain", domain=domain, legacy=true,
+    mode=enabled and "allow" or "unallow"}, {rules=rules})
+  if not plan then return nil, why end
+  local function same(fresh)
+    local copy = fresh and rules_copy(fresh.user_rules)
+    if not copy or #copy ~= #rules then return false end
+    for i,line in ipairs(rules) do if line ~= copy[i] then return false end end
+    return true
+  end
+  return plan, same
 end
 
 local function list_plan(a, d, f)

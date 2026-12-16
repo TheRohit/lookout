@@ -41,3 +41,9 @@
   #agFilters [data-action="domain"] .agRow { grid-template-columns:1fr 1fr }
   #agFilters #agDomain { grid-column:1 / -1 }
 }
+:root[data-redesign] #v-settings #agFilters{gap:12px}
+#agFilters #agReload{align-self:flex-end}
+#agFilters .dnsQueryHead{padding-top:0}
+#agFilters .dnsFoot{margin-top:12px;padding-bottom:0}
+#agFilters .dnsLookup{color:var(--t1)}
+#agFilters .dnsLookup .dnsHelp{font-variant-numeric:tabular-nums}

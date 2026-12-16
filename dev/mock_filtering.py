@@ -36,7 +36,7 @@ def reset():
         _state.update(grant=False, rev=secrets.token_hex(32), policy_rev=secrets.token_hex(32), protection=True, until=0,
                       devices=[dict(_device('tablet', 'Family tablet'), inherit=False, safe_search=True,
                                     inherit_services=False, blocked=['tiktok']),
-                               _device('02:00:00:00:00:21', 'Laptop', 'mac', False),
+                               _device('d6:49:3c:9d:5c:34', 'Kitchen iPad', 'mac', False),
                                dict(_device('office', 'Office'), dns='custom')],
                       rules=['! Local exceptions', '@@||news.example.org^', '||ads.example.org^'],
                       lists=[dict(id=hashlib.sha256(min(_catalog).encode()).hexdigest(), name='AdGuard DNS filter', enabled=True,
@@ -71,6 +71,7 @@ def _status(managed):
     body = dict(ok=True, managed=managed, editable=managed or s['grant'], rev=s['rev'],
                 protection=s['protection'], filtering=True, lists=deepcopy(s['lists']),
                 rules=s['rules'][:] if managed or s['grant'] else [], rules_locked=not (managed or s['grant']))
+    if s['grant'] and not managed: body['grant_rev'] = s['grant_rev']
     if s['until']:
         body['paused_until'] = s['until']
     return 200, body
@@ -110,7 +111,7 @@ def _queries(search, now):
     rows = []
     for i in range(50):
         domain = domains[i % len(domains)]
-        client = '192.168.1.' + str(21 + i % 5)
+        client = '192.168.1.' + str(10 + i % 5)
         if search.lower() in domain:
             rule = '||' + domain + '^'
             blocked = rule in rules or domain.startswith(('ads.', 'metrics.'))
@@ -186,6 +187,10 @@ def _request(a, managed, connected, now):
         return _error()
     if action == 'policy' and not (managed or s['grant']):
         return _error('readonly')
+    if action == 'permission' and not managed and a.get('enabled') is False:
+        if not s['grant'] or a['rev'] != s.get('grant_rev'): return _error('stale')
+        s.update(grant=False, rev=secrets.token_hex(32), policy_rev=secrets.token_hex(32))
+        return 200, dict(ok=True, editable=False, permission_saved=True, revoked=True)
     if a['rev'] != s['policy_rev' if action == 'policy' else 'rev']:
         return _error('stale')
     if action != 'permission' and not (managed or s['grant']):
@@ -198,6 +203,7 @@ def _request(a, managed, connected, now):
         if managed:
             return _error('unsupported')
         s['grant'] = a['enabled']
+        s['grant_rev'] = secrets.token_hex(32)
     elif action == 'policy':
         error = _policy(a, managed)
         if error:

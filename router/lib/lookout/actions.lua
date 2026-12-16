@@ -138,14 +138,15 @@ end
 
 -- plan section 10: block, unblock, kick, capture, ad block on/off/update/allow, rename, settings.
 -- A trailing "?" makes an argument optional; arguments not listed are dropped.
+local permits = require "lookout.query_permit"
 M.COMMANDS = {
   block = { args = { mac = "mac" } },
   unblock = { args = { mac = "mac" } },
   kick = { args = { mac = "mac" } },
   rename = { args = { mac = "mac", icon = "device_icon?", name = "name?", device_type = "device_type?" } },
-  device_privacy = { args = { mac = "mac", enabled = "bool" }, queue = true },
-  erase_history = { args = { mac = "mac" }, queue = true },
-  reset_all = { args = {}, queue = true },
+  device_privacy = { admit = function(run, r) if r.args.enabled then return permits.invalidate(run) end end, args = { mac = "mac", enabled = "bool" }, queue = true },
+  erase_history = { admit = permits.invalidate, args = { mac = "mac" }, queue = true },
+  reset_all = { admit = permits.invalidate, args = {}, queue = true },
   capture = { args = { mac = "mac", ip = "ip4?" } },   -- no ip: a device with IPv6 addresses only
   -- Serialize legacy writers with the filtering page, including root installs.
   adblock = { args = { on = "bool" }, queue = true, excludes = "adguard" },
@@ -158,8 +159,8 @@ M.COMMANDS = {
   -- the Ad blocker card: AdGuard Home from the firmware's package feed in place of the built-in
   -- list, and back (adguard_setup.lua; a package install and a DNS switch: its own process), and
   -- the sign-in to AdGuard's page lookout made for it
-  adguard_install = { args = {}, queue = true, background = "adguard" },
-  adguard_remove = { args = {}, queue = true, background = "adguard" },
+  adguard_install = { admit = permits.invalidate, args = {}, queue = true, background = "adguard" },
+  adguard_remove = { admit = permits.invalidate, args = {}, queue = true, background = "adguard" },
   adguard_login = { args = {} },
   adguard_drop_list = { args = {}, queue = true, excludes = "adguard" },
   dns_provider = { args = { provider = "dns_provider" }, queue = true, background = "adguard" },
@@ -486,12 +487,17 @@ function M.new(ctx)
   function H.features(a)
     local CONFIG = require "lookout.config"
     local done = {}
+    -- Standalone installs run this directly in the API. Revoke before
+    -- writing and again afterwards to catch a simultaneous worker start.
+    local revoke = a.set.per_device_domains == false
+    if revoke and permits.invalidate(RUN) then return nil, "adguard_storage" end
     for k, v in pairs(a.set) do
       local ok, err = CONFIG.set_feature(BASE, k, v)
       if not ok then return nil, err end
       done[k] = v
     end
     touch()
+    if revoke and permits.invalidate(RUN) then return nil, "adguard_storage" end
     return { ok = true, features = done }
   end
 

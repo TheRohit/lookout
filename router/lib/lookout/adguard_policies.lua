@@ -1,7 +1,8 @@
 -- A client update replaces the entire persistent client. Never synthesize a
 -- record from UI fields or select a client by its name, address or position.
 local sys = require "lookout.sys"
-local http = require "lookout.adguard_http"
+local http = require "lookout.adguard_connection"
+local ip4 = require("lookout.commands").KIND.ip4
 local dns = require "lookout.dns_provider"
 local parse_time = require("lookout.probes.adguard").parse_time
 local hash = require("lookout.sync.sha256").hex
@@ -92,8 +93,8 @@ local function bindings(dhcp, ids)
     for _, l in ipairs(group) do
       if type(l) ~= "table" then return {} end
       local m, ip = mac(l.mac), l.ip
-      local expiry = parse_time(l.expires)
-      if m and type(ip) == "string" and ip:match("^%d+%.%d+%.%d+%.%d+$")
+      local expiry = parse_time(l.expires, true)
+      if m and ip4(ip) and ip ~= "0.0.0.0" and ip ~= "255.255.255.255"
           and (group == static or (expiry and expiry > now)) then
         if used[ip] and used[ip] ~= m then conflicts[used[ip]], conflicts[m] = true, true end
         if ids[ip] or (found[m] and found[m] ~= ip) then conflicts[m] = true end
@@ -144,8 +145,9 @@ local function supported(x, catalog)
   return true
 end
 
-local function snapshot(ctx, c)
-  local all, why = http.get(ctx,c,"/control/blocked_services/all")
+local function snapshot(ctx, c, catalog_source)
+  local all, why = catalog_source
+  if not all then all, why = http.get(ctx,c,"/control/blocked_services/all") end
   if not all then return nil, why end
   if not array(all.blocked_services, 512) or #all.blocked_services == 0 then return nil, UNSUPPORTED end
   local doc = {ok=true,managed=c.managed == true,devices={},services={},skipped=0}
@@ -155,6 +157,7 @@ local function snapshot(ctx, c)
     catalog[s.id] = s.name
     doc.services[#doc.services+1] = {id=s.id,name=s.name}
   end
+  -- Keep only the validated names and IDs for the two checks in this job.
   all = nil
   local route = c.managed and local_route() or nil
   local dhcp = http.get(ctx,c,"/control/dhcp/status")
@@ -173,6 +176,20 @@ local function snapshot(ctx, c)
     raw[x.name] = x
   end
   local leases = bindings(dhcp, ids)
+  -- A current router observation can veto a stale server lease, but can
+  -- never establish a binding. Keep unrelated leases out of this decision.
+  if next(leases) and ctx.run then
+    local state = sys.loadjson(ctx.run .. "/state.json", {})
+    local owner = {}
+    for m,ip in pairs(leases) do owner[ip] = m end
+    for _,device in ipairs(state.devices or {}) do
+      local id, ip = mac(device.mac), device.ip4
+      if id and ip4(ip) then
+        if leases[id] and leases[id] ~= ip then leases[id] = nil end
+        if owner[ip] and owner[ip] ~= id then leases[owner[ip]] = nil end
+      end
+    end
+  end
   local binding = canonical({c.generation or "managed", c.user, c.url, doc.managed})
   local function key(id) return hash(binding .. "\0" .. id) end
   local function add(x, id, configured)
@@ -195,7 +212,7 @@ local function snapshot(ctx, c)
   end
   table.sort(doc.devices,function(a,b) return a.name < b.name end)
   doc.rev = hash(canonical({binding,raw,catalog,leases,route or ""}))
-  return doc, {rows=rows, ids=ids, names=names, catalog=catalog, route=route, key=key}
+  return doc, {services={blocked_services=doc.services}, rows=rows, ids=ids, names=names, catalog=catalog, route=route, key=key}
 end
 
 local engines = {"bing","duckduckgo","ecosia","google","pixabay","yandex","youtube"}
@@ -244,14 +261,14 @@ function M.run(ctx,c,a)
   end
   -- Check again even without a resolver probe. The API has no CAS: another
   -- writer can still race the POST for fields that must be replaced.
-  local checked = snapshot(ctx,c)
+  local checked = snapshot(ctx,c,state.services)
   if not checked or checked.rev ~= doc.rev then return nil, "adguard_stale" end
   -- v0.107.57 and .72 pass nil as the previous client to jsonToClient
   -- on update. Omitting privacy flags would reset them, not preserve them.
   local reply, failure = http.post(ctx,c,update and "/control/clients/update" or "/control/clients/add",
     update and {name=x.name,data=x} or x)
   if not reply then return nil, failure or "adguard_unverified" end
-  local fresh, after = snapshot(ctx,c)
+  local fresh, after = snapshot(ctx,c,state.services)
   local found = fresh and after.rows[key]
   if not found or not found.view.configured then return nil, "adguard_unverified" end
   -- New clients acquire server defaults. Verify all fields sent, allowing

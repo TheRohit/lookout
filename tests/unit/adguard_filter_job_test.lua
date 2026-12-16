@@ -8,18 +8,18 @@ local store = require "lookout.store"
 local CMD = require "lookout.commands"
 local function rig(fn)
   local ctx = { cfg={data_dir="/data"}, run="/run" }
-  local x = { c={url="http://127.0.0.1:8081", user="demo", password="secret", editable=false},
+  local x = { c={url="http://127.0.0.1:8081", user="demo", password="secret", generation="test", editable=false},
     f={enabled=true,filters={},user_rules={"! retained", "||other.org^"}}, n=0, privacy={}, on=true }
   local old = {}
   local function stub(t,k,v) old[#old+1]={t,k,t[k]}; t[k]=v end
   stub(sys,"now",function() return x.now or 100 end)
-  stub(links,"saved",function() return x.c end)
-  stub(links,"permission",function(c,on) T.eq(c,x.c); c.editable=on; x.saved=true; return true end)
+  stub(links,"load",function() return x.c end)
+  stub(links,"permission",function(_,c,on) T.eq(c,x.c); c.editable=on; x.saved=true; return true end)
   stub(store,"attach",function() return {mode=x.storage or "flash",path="/data",fallback=x.missing==true} end)
   stub(sys,"stat",function(p) if not x.lost and p=="/data" then return {type="dir"} end end)
   stub(sys,"readf",function() return x.marker end)
   stub(sys,"lstat",function() if x.link then return {type="lnk"} end end)
-  stub(require("lookout.spool"),"query_allowed",function(_,id) return id=="test" end)
+  stub(require("lookout.query_permit"),"allowed",function(_,id) return id=="test" end)
   stub(sys,"read_checked",function(path)
     T.eq(path,"/data/privacy.json")
     if x.file_error then return nil,x.file_error end
@@ -67,7 +67,7 @@ T.test("adguard_filter: private queries expire and the old rules editor respects
     local start=sp.starter({run=run,base=".",queries_ok=function() return true end})
     local id=assert(sp.submit(run,"adguard_filter",{request={action="queries"}}))
     T.eq(sys.lstat(run.."/cmd/"..id..".json").modestr,"rw-------")
-    sp.process(run,{},{start=start}); T.ok(sp.query_allowed(run,id))
+    sp.process(run,{},{start=start}); T.ok(require("lookout.query_permit").allowed(run,id))
     local req=assert(sp.claim(run,id))
     local legacy=assert(sp.submit(run,"adblock_allow",{domain="example.org"}))
     local deny=assert(sp.submit(run,"adblock_deny",{domain="example.org",block=true}))
@@ -79,7 +79,7 @@ T.test("adguard_filter: private queries expire and the old rules editor respects
     T.eq(sp.result(run,id).error,"adguard_privacy")
     assert(sp.submit(run,"device_privacy",{enabled=true,mac="02:00:5e:00:00:02"}))
     sp.process(run,{device_privacy=function() return true end},{start=start})
-    T.ok(not sp.query_allowed(run,id)); T.eq(sp.result(run,id).error,"adguard_privacy")
+    T.ok(not require("lookout.query_permit").allowed(run,id)); T.eq(sp.result(run,id).error,"adguard_privacy")
     sp.record(run,id,o,"adguard_filter"); T.eq(sp.result(run,id).error,"adguard_privacy")
     sp.release(run,req)
     T.writef(run.."/setup/restart","1")
@@ -109,7 +109,7 @@ T.test("adguard_filter: private queries expire and the old rules editor respects
     sp.process(run,handlers,{start=start,collector=collector})
     T.ok(sp.result(run,reset).ok)
     T.match(sp.result(run,deny).error,"Retry"); T.match(sp.result(run,query).error,"Retry")
-    T.ok(not sp.query_allowed(run,query))
+    T.ok(not require("lookout.query_permit").allowed(run,query))
   end)
   sys.readf=read
   sys.exec=old; assert(ok,err)
@@ -122,7 +122,9 @@ T.test("adguard_filter: access is explicit, revision bound, and not ownership",f
     T.eq(granted.editable,true); T.eq(granted.managed,false); T.eq(x.n,0)
     T.eq(select(2,run({action="protection",enabled=false,rev=d.rev})),"adguard_stale")
     local off=assert(run({action="protection",enabled=false,rev=granted.rev})); T.eq(off.protection,false)
-    local revoked=assert(run({action="permission",enabled=false,rev=off.rev})); T.eq(revoked.editable,false); T.eq(x.n,1)
+    x.f.user_rules[3]="! edited elsewhere"; x.offline=true
+    T.eq(select(2,run({action="permission",enabled=false,rev=off.rev})),"adguard_stale")
+    local revoked=assert(run({action="permission",enabled=false,rev=off.grant_rev})); T.eq(revoked.editable,false); T.eq(x.n,1)
     cfg.topology="ap"; T.eq(select(2,run()),"adguard_unsupported")
   end)
 end)
@@ -176,4 +178,36 @@ T.test("adguard_filter: query window is explicit, sanitized, and honors privacy 
     cfg.per_device_domains=true; T.eq(run(a).queries[1].client,"192.168.1.8")
     T.eq(#run({action="queries",search="nomatch"}).queries,0); T.eq(x.n,0)
   end)
+end)
+
+T.test("adguard_filter: disabling site lists revokes cached and pending replies, including root writes",function()
+  for _,root in ipairs({true,false}) do
+    local sp=require "lookout.spool"
+    local base=T.tmpdir()
+    local run=base.."/run"
+    sys.mkdir(run.."/cmd",run.."/cmd-done/private")
+    T.writef(base.."/lookout.conf","config lookout 'main'\n\toption per_device_domains '1'\n")
+    local ctx={cfg={run_dir=run,data_dir=base},base=base,data=base,run=run}
+    local H=require("lookout.actions").new(ctx)
+    local start=sp.starter({run=run,base=base,queries_ok=function() return true end})
+    local id=assert(sp.submit(run,"adguard_filter",{request={action="queries"}}))
+    local old=sys.exec; sys.exec=function() end
+    local ok,err=pcall(sp.process,run,{},{start=start});sys.exec=old;assert(ok,err)
+    local req=assert(sp.claim(run,id))
+    local o={ok=true,result={ok=true,queries={{domain="example.org",client="192.168.1.8"}}}}
+    sp.record(run,id,o,"adguard_filter"); T.ok(sp.result(run,id).result.queries)
+    local args={set={per_device_domains=false}}
+    if root then
+      local r=CMD.new({root=true,run=run,handlers=H}).call("features",args,0)
+      T.ok(r.ok)
+    else
+      local change=assert(sp.submit(run,"features",args))
+      sp.process(run,H,{start=start});T.ok(sp.result(run,change).ok)
+    end
+    T.eq(require("lookout.config").read_features(base).per_device_domains,false)
+    T.eq(sp.result(run,id).error,"adguard_privacy")
+    sp.record(run,id,o,"adguard_filter")
+    T.eq(sp.result(run,id).error,"adguard_privacy")
+    sp.release(run,req)
+  end
 end)

@@ -31,7 +31,7 @@ class Filtering(unittest.TestCase):
         self.assertTrue(grant['permission_saved'] and grant['editable'] and filtering.editable())
         self.assertFalse(grant['managed'])
         self.assertEqual(self.write('rules', rules=[])['rules'], [])
-        self.assertFalse(self.write('permission', enabled=False)['editable'])
+        self.assertFalse(self.call('permission', rev=grant['grant_rev'], enabled=False)['editable'])
         self.write('permission', enabled=True)
         filtering.reset()
         self.assertFalse(filtering.editable())

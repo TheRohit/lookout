@@ -22,17 +22,28 @@ T.test("adguard_connection: only a loopback connection may omit authentication",
 end)
 T.test("adguard_connection: only suggest the local web binding, not DNS or profiling ports", function()
   T.eq(C.local_url("http:\n  pprof:\n    address: 127.0.0.1:9999\n  address: '0.0.0.0:8081' # comment\ndns:\n  port: 53"), "http://127.0.0.1:8081")
+  T.same({C.local_url("http:\n  address: \'[::]:3000\'")}, {[2]="adguard_binding",[3]="http://127.0.0.1:3000"})
+  T.eq(C.local_url("bind_port: 8081"), "http://127.0.0.1:8081")
   T.eq(C.local_url("bind_host: 127.0.0.1\nbind_port: 80"), "http://127.0.0.1:80")
   for _,yaml in ipairs({"dns:\n  address: 127.0.0.1:53", "http:\n  address: 192.168.1.1:3000", "http:\n  address: xyz:82", "bind_host: 192.168.1.2\nbind_port: 84"}) do T.eq(C.local_url(yaml),nil) end
 end)
 
 local function rig(fn)
   local ctx = {run="/run",cfg={}}
+  local grant = "/etc/lookout/adguard-grant.json"
+  local auth = ctx.run .. "/cmd-done/private/adguard-auth"
   local x = {requests=0, writes=0}
   local old = {get=http.get}
   local function stub(k,v) old[k]=sys[k]; sys[k]=v end
+  stub("readf",function(p) if p == "/etc/config/lookout" then return "config lookout" end end)
+  stub("time",function() return x.clock or 1000 end)
   stub("lstat",function(p)
-    if p=="/etc/lookout/adguard.pending" then return nil end
+    if p=="./data/adguard-grant.json" then return nil end
+    if p==grant then
+      if x.grant then return {type="reg",uid=0,size=#x.grant,modestr=x.grantmode or "rw-------"} end
+      return nil
+    end
+    if p=="/etc/lookout/adguard-install.pending" then return nil end
     if p=="/etc/lookout" then
       if x.missing then return nil end
       return {type="dir",uid=0,modestr=x.dir_mode or "rwxr-x---"}
@@ -40,8 +51,12 @@ local function rig(fn)
     T.eq(p,file)
     if x.file then return {type="reg",uid=0,size=#x.file,modestr=x.mode or "rw-------"} end
   end)
-  stub("loadjson",function(p) T.eq(p,file); return sys.json.parse(x.file) end)
-  stub("exists",function(p) return p==file and x.file~=nil or p=="/etc/init.d/adguardhome" and x.installed or false end)
+  stub("loadjson",function(p)
+    if p==grant then return sys.json.parse(x.grant) end
+    if p==auth then return x.auth and sys.json.parse(x.auth) or {} end
+    T.eq(p,file); return sys.json.parse(x.file)
+  end)
+  stub("exists",function(p) return p=="/etc/lookout/adguard.pass" and x.legacy or p==file and x.file~=nil or p=="/etc/init.d/adguardhome" and x.installed or false end)
   stub("run",function() return "" end)
   stub("exec",function(cmd)
     T.eq(cmd,"umask 027 && mkdir /etc/lookout")
@@ -49,14 +64,18 @@ local function rig(fn)
     return 0
   end)
   stub("writef_private",function(p,s)
+    if p==grant then x.grant=s; return true end
+    if p==auth then x.auth=s; return true end
     T.eq(p,file); x.writes=x.writes+1
     if x.full then return false end
     x.file=s; return true
   end)
-  stub("remove",function(p) T.eq(p,file); x.file=nil; return true end)
+  stub("remove",function(p) if p==grant then if x.unlink_fails then return false end; x.grant=nil; return true end; if p==auth then x.auth=nil; return true end; T.eq(p,file); x.file=nil; return true end)
   http.get=function(_,a,path)
     x.requests=x.requests+1
+    x.last=a
     if x.crash then error(a.password) end
+    if x.wait then return nil, "adguard_wait" end
     if x.fail then return nil, "adguard_auth" end
     if path=="/control/status" then return {running=true,dns_port=53,protection_enabled=false,version="v0.107.60"} end
     T.eq(path,"/control/filtering/status")
@@ -76,10 +95,23 @@ end
 T.test("adguard_connection: discovery is not permission to manage an installation",function()
   rig(function(x,run,cfg)
     x.fail=true; T.eq(run().state,"absent") -- an unrelated HTTP auth challenge
-    x.installed=true; T.eq(run().state,"detected"); T.eq(x.requests,1)
+    x.legacy=true; T.same(run(),{ok=true,state="interrupted",retry=false}); x.legacy=false
+    x.installed=true; T.same(run(),{ok=true,state="detected"}); T.eq(x.requests,2)
     cfg.adguard_managed=true; T.eq(run().state,"managed"); T.eq(select(2,run(link)),"adguard_unsupported")
     cfg.adguard_managed=nil; cfg.topology="ap"; T.eq(run().state,"unsupported"); T.eq(select(2,run(link)),"adguard_unsupported")
-    T.eq(x.writes,0); T.eq(x.requests,1)
+    T.eq(x.writes,0); T.eq(x.requests,2)
+  end)
+end)
+T.test("adguard_connection: an installed service with an empty address needs a verified default",function()
+  rig(function(x,run,cfg)
+    x.installed=true
+    cfg.adguard_url=""
+    local url="http://127.0.0.1:3000"
+    T.same(run(),{ok=true,state="detected",url=url})
+    T.same(x.last,{url=url,user="",password=""})
+    x.fail=true
+    T.same(run(),{ok=true,state="detected"})
+    T.eq(x.writes,0)
   end)
 end)
 T.test("adguard_connection: create a restricted directory but never take over an unsafe one",function()
@@ -99,25 +131,92 @@ T.test("adguard_connection: verify both resources before replacing a saved conne
     x.fail=true; T.eq(select(2,run(link)),"adguard_auth"); T.eq(run().state,"unavailable")
     x.fail=false; x.bad=true; T.eq(select(2,run(link)),"adguard_invalid"); T.eq(x.writes,1)
     x.bad=false; x.full=true; T.eq(select(2,run(link)),"adguard_storage"); T.eq(x.file,original)
-    x.crash=true; T.eq(select(2,run(link)),"adguard_unreachable"); x.crash=false
+    x.crash=true; T.eq(select(2,run(link)),"adguard_internal"); x.crash=false
     x.mode="rw-r--r--"; T.eq(run().reason,"adguard_storage")
     x.installed=true; T.eq(run({action="disconnect"}).state,"detected"); T.eq(x.file,nil); T.same(cfg,{})
   end)
 end)
-T.test("adguard_connection: grants are bound to this save; reconnect resets access",function()
+T.test("adguard_connection: stop using rejected credentials across jobs and pause repeated sign-ins",function()
   rig(function(x,run)
-    assert(run(link))
-    local initial=assert(C.saved()); T.eq(initial.editable,false); T.eq(#initial.generation,26)
-    local first=initial.generation
-    assert(C.permission(initial,true)); T.ok(run().editable)
-    local granted=assert(C.saved()); T.ok(granted.editable and granted.generation~=first)
-    x.fail=true; T.eq(select(2,run(link)),"adguard_auth"); T.ok(C.saved().editable)
-    x.fail=false; assert(run(link))
-    local fresh=assert(C.saved()); T.eq(fresh.editable,false); T.ok(fresh.generation~=granted.generation)
-    x.file=sys.json.stringify(link); T.eq(C.saved().editable,false) -- legacy connection
-    x.file='[]'; T.eq(select(2,C.saved()),"adguard_storage")
+    local view=run(link)
+    x.fail=true
+    T.eq(run().reason,"adguard_auth")
+    local count=x.requests
+    for _=1,6 do T.eq(run().reason,"adguard_auth") end
+    T.eq(x.requests,count)
+    T.eq(select(2,run(link)),"adguard_auth")
+    T.eq(select(2,run(link)),"adguard_wait")
+    T.eq(select(2,run(link)),"adguard_wait")
+    T.eq(run().reason,"adguard_wait")
+    T.eq(x.requests,count+2)
+    T.ok(not x.auth:find("private",1,true))
+    x.clock=2000; x.fail=false
+    T.eq(run().reason,"adguard_auth")
+    T.same(run(link),view); T.eq(x.auth,nil); T.same(run(),view)
   end)
 end)
+
+T.test("adguard_connection: server throttling expires without entering credentials again",function()
+  rig(function(x,run)
+    local view=run(link)
+    x.wait=true; T.eq(run().reason,"adguard_wait")
+    x.wait=false; T.eq(run().reason,"adguard_wait")
+    x.clock=2000; T.same(run(),view)
+  end)
+end)
+
+T.test("adguard_connection: changing addresses does not reset failed sign-ins",function()
+  rig(function(x,run)
+    x.fail=true
+    local other={action="connect",url="http://localhost:8000",user="",password=""}
+    for i=1,3 do
+      local expected=i==3 and "adguard_wait" or "adguard_auth"
+      T.eq(select(2,run(link)),expected)
+      T.eq(select(2,run(other)),expected)
+    end
+    T.eq(select(2,run(link)),"adguard_wait")
+    T.eq(x.requests,6)
+  end)
+end)
+
+T.test("adguard_connection: standalone installs keep both IDs and refuse incomplete replacements",function()
+  local base=T.tmpdir()
+  local data=base.."/data"
+  sys.mkdir(data,base.."/cmd-done/private")
+  T.writef(base.."/lookout.conf","config lookout 'main'\n")
+  local cfg={base=base,data_dir=data}
+  local ident=require "lookout.ident"
+  local oldStat,oldAsk,oldRead=sys.stat,sys.ask,sys.readf
+  sys.stat=function(p) if p~="/etc/lookout" then return oldStat(p) end end
+  sys.readf=function(p) if p~="/etc/config/lookout" then return oldRead(p) end end
+  local incomplete=false
+  sys.ask=function(_,_,req)
+    local body='{"running":true,"dns_port":53,"protection_enabled":true,"version":"v1"}'
+    if req:find("/filtering/") then body=incomplete and '{"enabled":true,"interval":24}' or '{"enabled":true,"filters":[]}' end
+    return "HTTP/1.0 200 OK\r\n\r\n"..body
+  end
+  local ok,err=pcall(function()
+    local rid,nid=ident.router_id(cfg),ident.node_id(cfg)
+    local function run(a)
+      local h=C.handlers({run=base,cfg={base=base,data_dir=base.."/history"}})[action]
+      return h(assert(clean(a)))
+    end
+    T.eq(run(link).state,"connected")
+    local path=data.."/adguard-connection.json"
+    T.eq(sys.lstat(path).modestr,"rw-------")
+    local original=sys.readf(path)
+    incomplete=true
+    T.eq(select(2,run({action="connect",url="http://localhost:8889",user="",password=""})),"adguard_invalid")
+    T.eq(sys.readf(path),original)
+    T.eq(ident.router_id({data_dir=data}),rid); T.eq(ident.node_id(cfg),nid)
+    run({action="disconnect"}); T.eq(sys.lstat(path),nil)
+    T.eq(ident.router_id({data_dir=data}),rid); T.eq(ident.node_id(cfg),nid)
+  end)
+  sys.stat,sys.ask,sys.readf=oldStat,oldAsk,oldRead
+  os.execute("rm -rf "..base)
+  if not ok then error(err,0) end
+end)
+
 T.test("adguard_connection: the authenticated API always queues a private request",function()
   local base=T.tmpdir()
   local run=base.."/run"
@@ -135,15 +234,6 @@ T.test("adguard_connection: the authenticated API always queues a private reques
   T.eq(sys.lstat(run.."/cmd/"..r.json.queued..".json").modestr,"rw-------")
   local reqs=require("lookout.spool").take(run)
   T.eq(#reqs,1); T.eq(reqs[1].args.connection.password,link.password)
-  req.q=function(k) if k=="op" then return "adguard_filter" end end
-  req.body={action="rules",rules={"||ads.example.org^"}}
-  T.match(serve(req).status,"^400") -- no revision
-  req.body.rev=string.rep("a",64)
-  key=nil; T.match(serve(req).status,"^401")
-  key="testkey"; r=serve(req); T.match(r.status,"^202")
-  T.eq(sys.lstat(run.."/cmd/"..r.json.queued..".json").modestr,"rw-------")
-  reqs=require("lookout.spool").take(run)
-  T.eq(#reqs,1); T.same(reqs[1].args.request,req.body)
   os.execute("rm -rf "..base)
 end)
 T.test("adguard_connection: private spool, lock contention and failed handoff never run inline",function()
@@ -168,8 +258,45 @@ T.test("adguard_connection: private spool, lock contention and failed handoff ne
     assert(store:put_secret(id,{action=action,lock="adguard"}))
     T.writef(lock,owner)
     T.eq(spool.claim(run,id),nil)
-    T.eq(spool.result(run,id).error,owner=="" and "adguard_storage" or "adguard_busy")
+    T.eq(spool.result(run,id).error,"adguard_busy")
     T.eq(sys.readf(lock),owner)
   end
   os.execute("rm -rf "..run)
+end)
+
+T.test("adguard_connection: grants are bound to this save; reconnect resets access",function()
+  rig(function(x,run)
+    assert(run(link))
+    local initial=assert(C.load({})); T.eq(initial.editable,false)
+    local first=initial.generation
+    assert(C.permission({},initial,true)); T.ok(run().editable)
+    local granted=assert(C.load({})); T.ok(granted.editable and granted.generation~=first)
+    x.fail=true; T.eq(select(2,run(link)),"adguard_auth"); T.ok(C.load({}).editable)
+    x.fail=false; assert(run(link))
+    local fresh=assert(C.load({})); T.eq(fresh.editable,false); T.ok(fresh.generation~=granted.generation)
+    x.file=sys.json.stringify(link); T.eq(C.load({}).editable,false) -- legacy connection
+    x.file='[]'; T.eq(select(2,C.load({})),"adguard_storage")
+  end)
+end)
+
+T.test("adguard_connection: grant is private, bound, and removable without a remote check", function()
+  rig(function(x,run,cfg)
+    assert(run(link))
+    local c=assert(C.load(cfg)); assert(C.permission(cfg,c,true))
+    T.ok(C.grant_hint(cfg))
+    local rev=run().grant_rev
+    x.grantmode="rw-r--r--"; T.eq(C.load(cfg).editable,false); x.grantmode=nil
+    local file=x.file; x.file=file:gsub("private%-pass","different")
+    T.eq(C.load(cfg).editable,false); x.file=file
+    x.unlink_fails=true; T.eq(select(2,run(link)),"adguard_storage"); x.unlink_fails=false
+    x.fail=true; local offline=run()
+    T.eq(offline.grant_rev,rev); T.eq(offline.state,"unavailable")
+    local n=x.requests
+    local handler=require("lookout.adguard_filter_job").handlers({cfg=cfg,run="/run"}).adguard_filter
+    T.eq(select(2,handler({request={action="status"}})),"adguard_auth")
+    x.full=true
+    T.ok(handler({request={action="permission",rev=rev,enabled=false}}).revoked)
+    T.eq(x.requests,n); T.eq(x.grant,nil); T.eq(x.file,file); T.ok(not C.grant_hint(cfg))
+    T.eq(C.load(cfg).editable,false)
+  end)
 end)

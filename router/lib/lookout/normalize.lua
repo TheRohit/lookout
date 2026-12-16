@@ -363,6 +363,7 @@ function M.build(L, x)
   }
   -- storage mode (store.lua) and the day's write budget (plan 9.2, 9.3)
   router.storage[1].mode = ST.state.mode
+  router.storage[1].history_days = ST.days()
   if ST.state.fallback then router.storage[1].fallback = true end
   router.self.write_budget_bytes = ST.budget_bytes()
 
@@ -486,9 +487,7 @@ function M.build(L, x)
   end
 
   if not sys.replay and L._ver == nil then
-    -- Match the HTML stamp, including a test build number but excluding -rN.
-    local v = sys.readf((cfg.base or "") .. "/VERSION") or ""
-    L._ver = v:match("^%s*(%d+%.%d+%.%d+%.%d+)") or v:match("^%s*(%d+%.%d+%.%d+)") or false
+    L._ver = (sys.readf((cfg.base or "") .. "/VERSION") or ""):match("^%s*(%d+%.%d+%.%d+)") or false
   end
   local health = require("lookout.health").items({ data_free = sd.free, t = math.floor(t), dns_status = ds })
   local doc = {
@@ -511,6 +510,8 @@ function M.build(L, x)
   }
   -- (added here, not in the constructor above: a router's document keeps its key order)
   if st.deny then doc.adblock.deny = st.deny end
+  if not sys.replay and L.cfg.topology ~= "ap" and not L.cfg.adguard_managed
+      and require("lookout.adguard_connection").grant_hint(L.cfg) then doc.adblock.filter_access = true end
   if AB.upstream then doc.dns.upstream = AB.upstream end
   if uplink then doc.uplink = uplink end
   -- the other lookouts found on this network (peers.lua); absent when finding them is off

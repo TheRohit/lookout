@@ -5,9 +5,23 @@ All notable changes to lookout. Versions follow `packaging/VERSION`; the package
 
 ## Unreleased
 
-- Connect an existing ad blocker in Settings to check protection, filtering and list counts without changing DNS or reinstalling it.
-- Pause protection, manage blocklists, allowlists and custom rules, or search recent DNS queries from Settings. An existing server starts read-only until you allow changes.
-- Set filtering, parental controls, safe search and service blocks for individual DNS clients. Managed installations can also use encrypted DNS for one client or the whole network.
+### Added
+
+- **DNS protection** (#82) lets you manage filtering from Settings → Blocking, set rules from device activity and customize protection for individual devices. Existing connections require permission before edits or recent query access.
+- **Settings → Blocking** (#78) can connect to an existing DNS blocker to check protection, filtering and list counts without changing DNS or reinstalling it.
+- **USB history** (#71) lets you keep up to 12 months of daily usage, Insights
+  and Data map history on a writable USB drive without cloud sync. Setup checks
+  that the drive has enough free space before you apply the change.
+- **Settings → Recording & history** shows free space, how many days are
+  available and how much space each history length needs. Without USB, you can
+  keep up to 90 days on router storage if space allows, or 7 days in memory.
+
+### Changed
+
+- Retry an interrupted ad blocker installation before setup finishes. Settings leaves preinstalled packages and existing configurations alone.
+- **Settings** groups controls into six sections. Choose a section from the
+  sidebar on desktop or the section list on phones. Settings now has a gear
+  icon, and hovering over a clickable row highlights its full width.
 
 ## 1.0.6
 

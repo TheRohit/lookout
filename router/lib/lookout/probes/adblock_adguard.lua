@@ -94,13 +94,15 @@ function P:allow(d, yes)
   if #d > 253 or not d:match("^[a-z0-9][a-z0-9%.%-_]*$") then return nil, "domain" end
   local f, why = A.get(self.cfg, "/control/filtering/status")
   if not f then return nil, "adguard_" .. tostring(why) end
-  local rule, rules = "@@||" .. d .. "^", {}
-  for _, r in ipairs(type(f.user_rules) == "table" and f.user_rules or {}) do
-    if type(r) == "string" and r ~= rule and r ~= "@@||" .. d then rules[#rules + 1] = r end
+  local plan, unchanged = require("lookout.adguard_filters").allow_plan(d, yes ~= false, f)
+  if not plan then return nil, unchanged end
+  if not unchanged(A.get(self.cfg, "/control/filtering/status")) then return nil, "adguard_stale" end
+  local ok = A.send(self.cfg, "POST", plan.path, plan.body)
+  if not ok then return nil, "adguard_unverified" end
+  local fresh = A.get(self.cfg, "/control/filtering/status")
+  if not fresh or type(fresh.user_rules) ~= "table" or not plan.verify({rules=fresh.user_rules}) then
+    return nil, "adguard_unverified"
   end
-  if yes ~= false then rules[#rules + 1] = rule end
-  local ok, why2 = A.send(self.cfg, "POST", "/control/filtering/set_rules", { rules = rules })
-  if not ok then return nil, "adguard_" .. tostring(why2) end
   return true
 end
 

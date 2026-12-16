@@ -21,11 +21,11 @@ local function request(d)
     parental=true,safe_search=true,safe_browsing=true,inherit_services=false,blocked={"video"},dns="inherit"}
 end
 local function rig(fn)
-  local ctx = {cfg={}}
+  local ctx = {cfg={},run=T.tmpdir()}
   local x = { clients={client("tablet")}, posts=0, probes=0, gets=0,
     dhcp={enabled=true,leases={},static_leases={}},
     link={url="http://127.0.0.1:3000",user="test",password="secret",generation="v1",editable=true} }
-  local real = {http.get,http.post,links.saved,dns.read_dnsmasq,dns.test_encrypted}
+  local real = {http.get,http.post,links.load,dns.read_dnsmasq,dns.test_encrypted}
   http.get = function(_,c,path)
     x.gets = x.gets+1
     if path == "/control/clients" then
@@ -63,7 +63,7 @@ local function rig(fn)
     if x.offline then return nil,"dns_test" end
     return true
   end
-  links.saved=function() return x.link end
+  links.load=function() return x.link end
   function x.run(a)
     local clean,why = CMD.validate("adguard_filter",{request=a or {action="policies"}})
     if not clean then return nil,why end
@@ -72,7 +72,7 @@ local function rig(fn)
     return r,err
   end
   local ok,err=pcall(fn,x)
-  http.get,http.post,links.saved,dns.read_dnsmasq,dns.test_encrypted=unpack(real)
+  http.get,http.post,links.load,dns.read_dnsmasq,dns.test_encrypted=unpack(real)
   if not ok then error(err,0) end
 end
 T.test("adguard policies: filtering grant required; provider and client writes share lock",function()
@@ -233,5 +233,24 @@ T.test("adguard policies: one attempt on ambiguous writes, require full readback
     T.eq(select(2,x.run(a)),"adguard_unverified"); T.eq(x.posts,1)
     x.fail=false; x.strip=true
     T.eq(select(2,x.run(a)),"adguard_unverified"); T.eq(x.posts,2)
+  end)
+end)
+
+T.test("adguard policies: malformed addresses and lease timestamps cannot identify devices",function()
+  rig(function(x)
+    x.clients={}
+    local lease={mac=address,ip="10.0.0.9",expires="2037-01-01T00:00:00Z"}
+    x.dhcp.leases={lease}
+    for _,ip in ipairs({"999.1.1.1","10.0.0.09","0.0.0.0","255.255.255.255"}) do
+      lease.ip=ip
+      T.eq(#assert(x.run()).devices,0)
+    end
+    lease.ip="10.0.0.9"
+    for _,expires in ipairs({"2037-01-01T00:00:00bad","2037-02-31T00:00:00Z","2037-01-01T25:70:00Z"}) do
+      lease.expires=expires
+      T.eq(#assert(x.run()).devices,0)
+    end
+    lease.expires="2037-01-01T00:00:00.123+05:30"
+    T.eq(#assert(x.run()).devices,1)
   end)
 end)

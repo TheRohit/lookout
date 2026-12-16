@@ -192,7 +192,7 @@ function page(files, extra = {}) {
   const part = (start, end) => app.slice(app.indexOf(start), app.indexOf(end, app.indexOf(start)));
   const handlers = {}, timers = new Set();
   const listen = (name, fn) => { handlers[name] = fn; };
-  const P = page(["call.js"], {
+  const P = page(["call.js", "model.js"], {
     addEventListener: listen, $: () => ({ addEventListener: listen, hidden: true, querySelector: () => null }),
     setTimeout: fn => { timers.add(fn); return fn; }, clearTimeout: fn => timers.delete(fn),
     AbortController, S: {}, D: { byMac: {} }, DAYC: {}, deviceRates: new Map()
@@ -249,7 +249,9 @@ function page(files, extra = {}) {
     fetch: async () => ({ ok: false, status: 400, json: async () => ({ error: "erase_days_incomplete" }) })
   });
   vm.runInContext(part("const privacyPending =", "async function act("), P);
+  P.LOOKOUT_MODEL.ins.data = { days: { old: {} } };
   await P.devicePrivacy({ mac: "a", _c: { label: "Device" } });
+  check("erase: discard the cached Insights and map data", P.LOOKOUT_MODEL.ins.data, null);
   check("erase: partial erasure invalidates cached days and refreshes state", [P.DAYC, polls], [{}, 1]);
   ok("erase: only the incomplete erasure warning appears", notices.length === 1 && notices[0].includes("daily files"));
 }
@@ -361,6 +363,33 @@ function wizard(routes, hash, saved, state = null, tag = null) {
   fresh = true;
   await r.timers.shift()(); await new Promise(setImmediate);
   check("setup: completed recheck reloads both inventories", [r.W.ifaces.fresh, r.W.storage.candidates[0].path], [true, "/usb"]);
+  for (const available of [true, false]) {
+    const drive = { path: "/usb", kind: "usb", offered: true, writable: true, persistent: true, warnings: [], free_bytes: 2 ** 30 };
+    const requested = wizard([
+      ["api/setup/status", { body: status }],
+      ["api/setup/interfaces", { body: { lan: [], wan: [], wifi: [] } }],
+      ["api/setup/storage", { body: { candidates: [drive] } }],
+      ["api/setup/detect", { body: { ...report, proposal: { ...proposal, storage: { data_dir: "/usb", mode: "usb", preset: "long" } } } }],
+      ["api/setup/estimate", { body: { candidates: [{ path: "/usb", presets: { year: { ok: available, space_mb: 475 } } }] } }],
+    ], "#step=storage&retention=year");
+    await requested.boot(); await new Promise(setImmediate);
+    check("setup: the Settings choice is checked against free space and only updates the draft",
+      [requested.W.draft.storage.preset, requested.W.step, requested.location.hash, requested.log.some(x => x.url.includes("/apply"))],
+      [available ? "year" : "long", "storage", "#step=storage", false]);
+  }
+  const savedYear = wizard([], "#step=storage");
+  Object.assign(savedYear.W, { status, report: structuredClone(report), storage: structuredClone(r.W.storage), draft: structuredClone(proposal) });
+  const usb = { data_dir: "/usb", mode: "usb", preset: "year", days: 365, insights_days: 365 };
+  Object.assign(savedYear.W.storage.candidates[0], { writable: true, offered: true, free_bytes: 100 * 2 ** 20 });
+  savedYear.W.est = { candidates: [{ path: "/usb", presets: { year: { ok: false, why: "Needs 594 MB free.", space_mb: 474.5 } } }] };
+  savedYear.W.draft.storage = { ...usb };
+  check("setup: a new year on a small drive is disabled with the required space",
+    [/value="year"[^>]*disabled/.test(savedYear.vStorage()), savedYear.vStorage().includes("Needs 594 MB free.")], [true, true]);
+  savedYear.W.report.proposal.storage = { ...usb };
+  check("setup: the saved year still works when the history has used part of the drive",
+    [/value="year"[^>]*disabled/.test(savedYear.vStorage()), savedYear.vStorage().includes("Current setting")], [false, true]);
+  savedYear.W.storage.candidates[0].writable = false;
+  check("setup: the saved year still requires a writable drive", /value="year"[^>]*disabled/.test(savedYear.vStorage()), true);
   r.W.step = "review";
   const failed = { id: "data_dir", text: "Create folder", status: "failed", detail: "Not writable" };
   r.W.run = { done: true, ok: false, steps: [{ ...failed, required: true }] };
@@ -696,6 +725,8 @@ for (const f of readdirSync(new URL("../router/www/", import.meta.url)).filter(f
   const v2 = json("tests/golden/airtel-v2/loop/run/state.json"), v1 = json("tests/golden/airtel/loop/run/state.json");
   const A = M.load(v2), B = M.load(v1);
   check("model: v2 schema", A.schema, 2);
+  check("model: the active drive reports its history limit", A.router.storage.find(d => d.role === "data").history_days, 31);
+  check("model: missing history limits remain unknown", M.load({ schema: 2, router: {storage: [{ role: "data" }]}}).router.storage[0].history_days, null);
   check("model: v2 devices", A.devices.length + A.offline.length, v2.devices.length + v2.offline.length);
   check("model: events become objects", A.events[0], { ts: v2.events[0][0], who: v2.events[0][1], kind: v2.events[0][2], text: v2.events[0][3] });
   check("model: every event kept, oldest first", [A.events.length, A.events.every((e, i) => !i || A.events[i - 1].ts <= e.ts)], [v2.events.length, true]);
@@ -734,7 +765,7 @@ for (const f of readdirSync(new URL("../router/www/", import.meta.url)).filter(f
     const app = read("router/www/app.js");
     const D = { dns: { upstream: { editable: true } }, adblock: { managed: true, engine: "adguard" } };
     const row = vm.runInNewContext(app.slice(app.indexOf("const dnsPend ="), app.indexOf("async function setDnsProvider")) +
-      "() => {" + app.slice(app.indexOf("const up = !D.ap && !D.bridge ? D.dns.upstream"), app.indexOf("const skv =", app.indexOf('id="dnsProv"'))) +
+      "() => {" + app.slice(app.indexOf("const up = !D.ap && !D.bridge ? D.dns.upstream"), app.indexOf("if (force || document.activeElement", app.indexOf('id="dnsProv"'))) +
       "return dnsRow;}", { D, sRow: (_, field) => field, ispShort: () => "ISP", esc: s => s });
     D.dns.upstream.provider = "adguard_doq";
     ok("managed DNS picker selects DoQ and offers both DoH presets", row().includes('value="adguard_doq" selected') && row().includes("google_doh") && row().includes("cloudflare_doh"));
@@ -1000,13 +1031,17 @@ for (const f of readdirSync(new URL("../router/www/", import.meta.url)).filter(f
     check("ui: marking a device sends its address with its MAC", /'ap_add', p && p\.mac \? \{ name: nm, mac: p\.mac, \.\.\.\(p\.ip && PM\.peerHome\(p\.ip\) \? \{ addr: p\.ip \}/.test(read("router/www/aps.js")), true);
     check("ui: access points have their own glyph in Topology, Home, the Wi-Fi page and their page", [(app.match(/ICON\.ap\b/g) || []).length, (app.match(/svgI\('ap', 16\)/g) || []).length, /L\.svgI\('ap', px\)/.test(read("router/www/aps.js"))], [3, 2, true]);
     // round 6 of Other lookouts: one access point icon (rows and the switcher), the switcher's menu named and its focus ring blue,
-    // Tab out of the menu moves on from its button, the Settings index marks a section a jump put in view
+    // Tab out of the menu moves on from its button, Settings links match the panels they open
     const ins = read("router/www/insights.js");
     check("ui: Other lookouts and the switcher draw an access point with the access point icon", [/const peerIc = mode => svgI\(mode === 'ap' \? 'ap' : 'gw', 16\)/.test(app), /svgI\(p\.mode === 'ap' \? 'radio'/.test(app), /ic: peerIc\(D\.ap \? 'ap' : 'router'\)/.test(app)], [true, false, true]);
     check("ui: the switcher's menu: named, ArrowDown opens it, Tab leaves it from its button, a blue focus ring",
       [/menu\.setAttribute\('aria-label', 'Switch dashboard'\)/.test(ins), /e\.key === 'ArrowDown' && e\.target\.matches && e\.target\.matches\('\.top \[data-menu="nodes"\]'\)/.test(ins), /if \(e\.key === 'Tab'\) closeMenu\(true\)/.test(ins),
        /menuitem"\]:focus-visible\{outline:2px solid var\(--blue\)/.test(css)], [true, true, true, true]);
-    check("ui: the Settings index counts a section reached within its scroll margin", /getComputedStyle\(c\)\.scrollMarginTop/.test(app), true);
+    const settings = read("router/www/index.html").split('id="v-settings"')[1].split('</section>')[0];
+    const sections = [...settings.matchAll(/class="scol" data-section="([^"]+)"/g)].map(m => m[1]);
+    check("ui: Settings section links each have a panel", [...settings.matchAll(/href="#([^"]+)"/g)].map(m => m[1]), sections);
+    check("ui: Settings covers the six tasks", sections, ["network", "history", "blocking", "access", "system", "appearance"]);
+    check("ui: review opens the Network section", app.includes("go('settings', 'network')"), true);
   }
   check("ui: an access point's name and address before they are sent", [M.apCheck(" Upstairs ", null), M.apCheck("", null), M.apCheck("Bob's AP", null), M.apCheck("x".repeat(49), null),
     M.apCheck("Upstairs", "192.168.1.20"), M.apCheck("Upstairs", "192.168.001.20"), M.apCheck("Upstairs", "203.0.113.5"), M.apCheck("Upstairs", "")], ["", "name", "name", "name", "", "addr", "addr", "addr"]);
@@ -1198,17 +1233,26 @@ for (const f of readdirSync(new URL("../router/www/", import.meta.url)).filter(f
     put: (id, html) => { $(id).html = html; }, esc: v => String(v).replaceAll('<', '&lt;'), plural: (n, w) => `${n} ${w}s`,
     call: async (...args) => { calls.push(args); return answer(); }, drawAdSettings: () => ctx.drawAgLink(null) };
   vm.runInNewContext(app.slice(app.indexOf('const AG = '), app.indexOf('const AG_WHY =')) + '\nthis.install = agCanInstall;', ctx);
-  const dispatch = app.match(/filtering: \(\) => ([^,]+)/)[1];
+  const dispatch = app.match(/if \(editor && !sessionExpired[^;]+;/)[0];
   let draws = 0;
   for (const sessionExpired of [true, false]) {
-    vm.runInNewContext(dispatch, {sessionExpired, window:{LK_FILTERING:{draw:() => draws++}}});
+    vm.runInNewContext(dispatch, {sessionExpired, editor:true, pane:'lists', window:{LK_PROTECTION:{},LK_FILTERING:{draw:() => draws++}}});
     check('filtering: draw only in a current session', draws, sessionExpired ? 0 : 1);
+  }
+  const routes = {S:{view:'settings'},location:{pathname:'/settings'},sectionLinks:[]};
+  vm.runInNewContext(app.slice(app.indexOf('const blockingPages ='),app.indexOf('function drawSection()')),routes);
+  for (const name of ['queries','lists','domain','rules','devices','unknown']) {
+    routes.location.hash = '#blocking/' + name;
+    routes.S.section = routes.sectionFromURL();
+    check('filtering: restore ' + name, routes.filteringPane(), name === 'unknown' ? '' : name);
   }
   const origins = json('tests/fixtures/adguard-origins.json');
   for (const [group, urls] of Object.entries(origins)) for (const url of urls)
     check('connection: address validation ' + url, ctx.agAddress(url), group === 'valid');
   const tick = () => new Promise(resolve => setImmediate(resolve));
-  ctx.drawAdSettings(); ctx.S.view = 'settings'; ctx.D.ap = true; ctx.drawAdSettings(); ctx.D.ap = false;
+  ctx.drawAdSettings(); ctx.S.view = 'settings'; ctx.S.section = 'history'; ctx.drawAdSettings();
+  check('connection: opening other Settings sections does not check the server', calls, []);
+  ctx.S.section = 'blocking'; ctx.D.ap = true; ctx.drawAdSettings(); ctx.D.ap = false;
   ctx.drawAgLink({ managed: true, engine: 'adguard' });
   check('connection: no request off Settings, on an AP or for a managed install', calls, []);
   answer = () => { throw { code: 'adguard_busy', detail: 'secret' }; };
@@ -1216,7 +1260,9 @@ for (const f of readdirSync(new URL("../router/www/", import.meta.url)).filter(f
   check('connection: failed status is not polled and blocks installation', [calls, ctx.install(), $('agError').textContent.includes('secret')],
     [[['x', 'adguard_connection', { action: 'status' }, undefined, { long: true }]], false, false]);
   check('connection: unknown status allows manual verification, not removal', [$('agEdit').hidden, $('agForget').hidden], [false, true]);
+  $('agPassword').value = 'autofilled'; $('agUser').value = 'old account';
   $('agEdit').onclick();
+  check('connection: reopening clears stale sign-in fields', [$('agUser').value, $('agPassword').value], ['', '']);
   check('connection: manual entry starts blank and warns about replacement',
     [$('agForm').hidden, $('agUrl').value, $('agSummary').html.includes('replace'), ctx.install()], [false, '', true, false]);
   answer = () => { throw { code: 'adguard_auth' }; };
@@ -1230,7 +1276,7 @@ for (const f of readdirSync(new URL("../router/www/", import.meta.url)).filter(f
   check('connection: unknown web binding prompts for manual entry without suggesting a port',
     [$('agSummary').html.includes('enter it manually'), $('agUrl').value, ctx.install()], [true, '', false]);
   $('agCancel').onclick();
-  answer = () => ({ ok: true, state: 'detected', retry_install: true });
+  answer = () => ({ ok: true, state: 'interrupted', retry: true });
   $('agRefresh').onclick(); await tick();
   check('connection: a verified interrupted installation can retry', ctx.install(), true);
   for (const state of ['absent', 'detected', 'unavailable', 'connected']) {
@@ -1250,8 +1296,27 @@ for (const f of readdirSync(new URL("../router/www/", import.meta.url)).filter(f
     $('agSummary').html.includes('Previous connection still saved') && $('agSummary').html.includes('localhost:3000') && !$('agSummary').html.includes('rules'));
   $('agCancel').onclick(); await $('agForget').onclick();
   check('connection: cancelled disconnect does not send', calls.at(-1)[2].action, 'connect');
+  $('agEdit').onclick(); $('agUser').value = 'changed'; $('agPassword').value = 'secret';
+  answer = () => { throw { kind: 'network' }; };
+  $('agForm').onsubmit({ preventDefault() {} }); await tick();
+  check('connection: lost reply checks once and keeps the form without resending credentials',
+    [calls.slice(-2).map(c => c[2].action), $('agUser').value, $('agPassword').value, $('agForm').hidden, ctx.install()],
+    [['connect','status'], 'changed', '', false, false]);
+  $('agCancel').onclick();
+  check('connection: uncertain state keeps Disconnect and hides unconfirmed totals',
+    [$('agForget').hidden, $('agSummary').html.includes('interrupted'), $('agSummary').html.includes('rules')], [false, true, false]);
+  answer = () => ({ ok: true, state: 'unavailable', reason: 'adguard_auth' });
+  $('agRefresh').onclick(); await tick();
+  check('connection: rejected credentials need a new sign-in', [$('agRefresh').hidden, $('agEdit').textContent], [true, 'Reconnect']);
   confirm = true; answer = () => ({ ok: true, state: 'absent' }); await $('agForget').onclick(); await tick();
   check('connection: confirmed disconnect sends no credentials', calls.at(-1)[2], { action: 'disconnect' });
+  ctx.drawAgLink({ engine: 'adguard' });
+  check('connection: working probe only needs an extra login to manage rules', [$('agLink').hidden, $('agInfo').hidden, $('agEdit').textContent], [false,true,'Connect to manage rules']);
+  for (const retry of [false, true]) {
+    answer = () => ({ ok: true, state: 'interrupted', retry });
+    $('agRefresh').onclick(); await tick();
+    check('connection: only resume a verified unfinished installation', [ctx.install(), $('agEdit').hidden], [retry, retry]);
+  }
   $('agRefresh').onclick(); ctx.resetAgLink(); await tick();
   check('connection: stale reply cannot restore state after sign-out', [ctx.install(), $('agLink').hidden], [false,true]);
 }
@@ -1274,6 +1339,59 @@ for (const f of readdirSync(new URL("../router/www/", import.meta.url)).filter(f
   const P2 = page(["call.js", "model.js"], { fetch: async () => ({ status: 404, ok: false, json: async () => ({ error: "no insights yet" }) }) });
   await P2.LOOKOUT_MODEL.ins.load({});
   check("ins: before the first rollup", [P2.LOOKOUT_MODEL.ins.err, P2.LOOKOUT_MODEL.ins.data], ["none", null]);
+}
+
+{ // Long ranges use local data first. A year on USB never probes either cloud endpoint.
+  const log = [], fresh = { local_days: 365, archive: true, days: { today: { rx: 4 } }, out: [] };
+  let broken = false;
+  const P = page(["call.js", "model.js"], { fetch: async url => {
+    log.push(url);
+    if (url === "api/x?op=ins") return { status: 200, ok: true, json: async () => fresh };
+    if (url.includes("op=ins_archive") && !broken) return { status: 200, ok: true, json: async () =>
+      url.endsWith("from=2099-01-01") ? { days: { later: { rx: 2 } }, out: [[1, 2, "drop"]] }
+        : { days: { earlier: { rx: 1 } }, next: "2099-01-01" } };
+    return { status: 503, ok: false, json: async () => ({ error: "storage_read" }) };
+  } });
+  const I = P.LOOKOUT_MODEL.ins, view = {};
+  await I.refresh(view, {}, () => 30);
+  check("ins: no archive or cloud request for 30 days on USB", log, ["api/x?op=ins"]);
+  check("ins: both local ranges available", [90, 365].map(n => I.available(n, view.source)), [true, true]);
+  await I.refresh(view, { maxAge: 60000 }, () => 365);
+  check("ins: paged USB history and outages", I.merge(view.data, view.hist).days,
+    { earlier: { rx: 1 }, later: { rx: 2 }, today: { rx: 4 } });
+  check("ins: older outages retained", view.hist.out, [[1, 2, "drop"]]);
+  await I.days(90);
+  check("ins: share the larger local range, no cloud calls", [log.length, log.slice(1).every(u => u.startsWith("api/x?op=ins_archive&from="))], [3, true]);
+  const now = new Date(2026, 2, 31, 15), start = new Date(2026, 0, 1).getTime() / 1000;
+  const full = { data: { days: { "2026-03-31": { rx: 2 } } }, hist: {
+    days: { "2025-12-31": { rx: 10 }, "2026-01-01": { rx: 4 } },
+    out: [[start - 120, start, "power"], [start - 30, start + 90, "drop"]]
+  }, hn: 365 };
+  const quarter = I.range(full, 90, now);
+  check("ins: after viewing a year, the 90-day picker and download include only matching days and overlapping outages",
+    [Object.keys(quarter.days).sort(), quarter.out, Object.keys(I.range(full, 365, now).days).length],
+    [["2026-01-01", "2026-03-31"], [[start - 30, start + 90, "drop"]], 3]);
+  check("ins: loading and errors are specific to the range, including a map without recent traffic",
+    [I.status(full, 365), I.status({ hn: 90, hist: {} }, 365), I.status({ herr: "Unavailable." }, 90), I.status({ herr: "Unavailable." }, 30)],
+    ["", "Loading older days…", "Unavailable. Showing recent days only.", ""]);
+  I.clear(); I.clearView(view); broken = true;
+  await I.refresh(view, {}, () => 365);
+  check("ins: failed USB read keeps recent data and reports the error", [view.data.days.today.rx, view.hist, view.herr.includes("storage")], [4, null, true]);
+  broken = false; fresh.local_days = 90;
+  await I.refresh(view, {}, () => 90);
+  check("ins: 90 days on USB, no remote history", [I.available(90, view.source), I.available(365, view.source), view.hist.days.earlier.rx], [true, false, 1]);
+}
+{
+  const calls = [];
+  const P = page(["call.js", "model.js"], { fetch: async url => {
+    calls.push(url);
+    return { status: 200, ok: true, json: async () => url.endsWith("op=ins") ? { days: {} } :
+      url.endsWith("history_hello") ? { n: 120 } : { days: { old: { rx: 5 } } } };
+  } });
+  const I = P.LOOKOUT_MODEL.ins, view = {};
+  await I.refresh(view, {}, () => 365);
+  check("ins: shorter local retention preserves database read-back", [calls.map(u => u.split("&")[0]), view.hist.days.old.rx],
+    [["api/x?op=ins", "api/x?op=history_hello", "api/x?op=history"], 5]);
 }
 
 /* ---------- updates: model.js update() (api/x?op=update and this browser's choices) ---------- */

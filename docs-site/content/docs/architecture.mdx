@@ -24,7 +24,7 @@ Standard builds include a compact manufacturer list. For a larger build, set `LO
 
 ## DNS policies
 
-The dashboard requests persistent clients, DHCP bindings and the service catalog on demand through an authenticated worker. The collector serializes changes with filtering, connection and installation jobs. Only a single persistent client ID or a MAC matched by the DNS server's own DHCP service is eligible. The worker rechecks the complete client snapshot immediately before submitting one change and checks the result. The upstream API cannot reject concurrent writes atomically. Runtime discovery and traffic history aren't used for policy identity.
+The dashboard requests persistent clients, DHCP bindings and the service catalog on demand through an authenticated worker. The dashboard queues requests across Settings, Activity and Controls. Device pages skip DNS jobs when the router has no managed installation or saved grant. The router checks the grant again on each job. External connections share sign-in limits across Settings and device controls. The collector serializes changes with filtering, connection and installation jobs. Only a single persistent client ID or a MAC matched by the DNS server's own DHCP service is eligible. The worker rechecks the complete client snapshot immediately before submitting one change and checks the result. The upstream API cannot reject concurrent writes atomically. A conflicting device address prevents a match. Lookout never infers policy identity from traffic history.
 
 On a managed installation, encrypted upstreams use the existing DNS server. It tests the selected resolver with the current bootstrap configuration. Lookout preserves the route to the local domain and does not install a second proxy. External filtering permission cannot switch the upstream provider. Managed switches check the local domain, router settings, server configuration and running status. A confirmed failure restores the previous router settings only if they still match the attempted change. Uncertain writes are not repeated.
 
@@ -53,12 +53,14 @@ On a managed installation, encrypted upstreams use the existing DNS server. It t
 | Data | Retention |
 | --- | --- |
 | Throughput graphs (`1H` / `1D` / `1W` / `1M`) | 60 × 1 min / 144 × 10 min / 168 × 1 h / 120 × 6 h |
-| Daily per-device usage (Logs) | 31 days |
+| Daily per-device usage (Logs) | 31 days by default, up to 365 on USB |
 | Per-device 24-hour chart | 24 hours |
 | Event feed | Last 400 events |
 | Kernel crash records | Last 10 crashes |
-| Insights and Data map | 35 days (up to 1 year with [cloud sync](/docs/cloud-sync) or [Worker](/docs/long-term-history)) |
+| Insights and Data map | 35 days by default, up to 365 with [USB history](/docs/dashboard#keep-a-year-on-usb), [cloud sync](/docs/cloud-sync) or a [Worker](/docs/long-term-history) |
 | Live connections | Last 80 connections (RAM only) |
+
+With 90 or 365 days on USB, the collector keeps the most recent 35 days in `ins.json` and saves completed summaries in `ins-days/`. The dashboard requests up to 31 archived days at a time when you open a long range. The throughput graphs keep their usual time limits.
 
 ## Package vs. standalone layout
 

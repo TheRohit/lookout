@@ -191,5 +191,15 @@ function say(f, own) {
   return (own && own[k]) || bx(SAY[k]) || f.detail || `That didn't work (${f.code}). Try again.`;
 }
 
-G.LOOKOUT_CALL = { call, follow, login, say, Failure, onAuth: fn => { authFn = fn; }, onSession: fn => { sessionFn = fn; }, config: C };
+// The router holds one lock across these jobs, including result polling.
+// Do not submit a second job while the first one is still in flight.
+let pending = Promise.resolve();
+function dispatch(endpoint, op, ...args) {
+  if (endpoint !== 'x' || !['adguard_filter','adguard_connection','adguard_install','adguard_remove',
+    'adguard_drop_list','dns_provider','adblock_allow','adblock_deny','adblock_update','adblock'].includes(op)) return call(endpoint, op, ...args);
+  const result = pending.then(() => call(endpoint, op, ...args));
+  pending = result.catch(() => {});
+  return result;
+}
+G.LOOKOUT_CALL = { call: dispatch, follow, login, say, Failure, onAuth: fn => { authFn = fn; }, onSession: fn => { sessionFn = fn; }, config: C };
 })();

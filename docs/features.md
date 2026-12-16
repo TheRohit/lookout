@@ -78,11 +78,14 @@ Open **Daily usage** on a device's page to filter daily usage to that device, ev
 ![Logs](screens/logs.png)
 
 ### Settings
-Connect an existing AdGuard Home to check protection, filtering, enabled lists and rule counts. Refresh, reconnect or forget the connection without changing DNS or taking over the installation. It starts read-only. With permission, manage protection, catalog blocklists, domain exceptions and custom rules, and search the last 50 queries on demand. Privacy mode on any device disables query search.
+
+Router details and resources, what lookout records and its own footprint, cloud log status, the ad blocker (toggle, [StevenBlack](https://github.com/StevenBlack/hosts) list updates, allowlist), blocked devices, theme and sign-out.
+
+In **Blocking**, connect an existing AdGuard Home to check protection, filtering, enabled lists and rule counts. Refresh, reconnect or forget the connection without changing DNS or taking over the installation. It starts read-only. With permission, manage protection, catalog blocklists, domain exceptions and custom rules, and search the last 50 queries on demand. Privacy mode on any device disables query search.
 
 Device policies can override filtering, parental controls, Safe Search, Safe Browsing and service blocks for an identified DNS client. Managed servers also support DNS over HTTPS and DNS over QUIC for the network or one client. A client must send a persistent ID over encrypted DNS or have a MAC binding from the server's own DHCP service. Temporary IPs aren't used.
 
-Router details and resources, what lookout records and its own footprint, cloud log status, the ad blocker (toggle, [StevenBlack](https://github.com/StevenBlack/hosts) list updates, allowlist), blocked devices, theme and sign-out.
+Use **Devices → Controls** for one device. A domain rule set from **Activity → Domains** or **Recent DNS queries** applies to everyone using the DNS server. You can revoke dashboard access even while the server is offline.
 
 ![Settings](screens/settings.png)
 

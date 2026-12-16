@@ -30,7 +30,7 @@
         "string",
         "null"
       ],
-      "description": "Running lookout version (X.Y.Z or X.Y.Z.N for a test build) read from VERSION when installed; absent in dev/replay."
+      "description": "Running lookout release version (X.Y.Z) read from VERSION when installed; absent in dev/replay."
     },
     "ts": {
       "$ref": "#/$defs/ts"
@@ -580,6 +580,7 @@
         },
           "engine": {"enum": ["hosts", "adguard"], "description": "absent: hosts (the built-in list)"},
           "lists": {"type": "array", "items": {"type": "string"}, "description": "AdGuard Home: the names of the lists turned on"},
+          "filter_access": {"type": "boolean", "description": "A saved external filtering grant may be available. Jobs verify the grant before use."},
           "extra_list": {"type": "boolean", "description": "AdGuard Home lookout installed still has the list lookout added before 0.9.10 (adguard_drop_list takes it off)"},
           "rss_bytes": {"type": "integer", "minimum": 0, "description": "AdGuard Home's memory (resident)"},
           "adguard": {"type": "object", "description": "the offer to switch to AdGuard Home (adguard_install); absent where it can never run",
@@ -1468,6 +1469,10 @@
             null
           ],
           "description": "role data only: the storage mode (store.lua)"
+        },
+        "history_days": {
+          "type": "integer",
+          "description": "Effective daily usage retention on the active data store"
         },
         "fallback": {
           "type": [

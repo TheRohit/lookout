@@ -417,11 +417,14 @@ T.test("queries: elapsed deadline survives clock rollback; revocation retries fa
       end
       spool.release(run, req)
       up, wall = up + 29, wall + 9
-      T.ok(spool.query_allowed(run,id))
+      T.ok(require("lookout.query_permit").allowed(run,id))
       up, wall = up + 11, wall + 11
-      T.ok(not spool.query_allowed(run,id))
+      T.ok(not require("lookout.query_permit").allowed(run,id))
       fail = run .. "/cmd-done/" .. id .. ".json"
       spool.process(run,{})
+      T.eq(require("lookout.query_permit").invalidate(run), nil)
+      T.eq(require("lookout.query_permit").admit(run, {id="new",args={request={action="queries"}}},
+        {queries_ok=function() return true end}), "adguard_storage")
       if id == "published" then
         T.match(read(fail), "private")
         T.eq(spool.result(run,id).error,"adguard_privacy")
@@ -561,6 +564,40 @@ T.test("spool + actions end to end, as lookoutd would run it", function()
   T.same(sys.loadjson(data .. "/names.json"), { ["02:00:5e:00:00:0c"] = "Laptop" })
 end)
 
+T.test("spool: only the reserved worker may take a shared job lock", function()
+  local d, run = fresh()
+  local store = require("lookout.jobs").store({sys=sys, dir=run .. "/cmd-done"})
+  local lock = store.pdir .. "/update.lock"
+  local function reserve()
+    local id = spool.newid()
+    assert(store:put_secret(id, {id=id, action="update_install", lock="update"}))
+    return id
+  end
+  for _, owner in ipairs({false, "start other", "pid 1"}) do
+    local id = reserve()
+    if owner then T.writef(lock, owner) end
+    T.eq(spool.claim(run, id), nil)
+    T.eq(spool.result(run, id).error, "busy")
+    T.eq(sys.readf(lock) or false, owner)
+  end
+  local id = reserve()
+  T.writef(lock, "start " .. id)
+  local r = assert(spool.claim(run, id))
+  T.eq(sys.readf(lock), "pid " .. sys.getpid())
+  spool.release(run, r)
+  T.ok(not sys.exists(lock))
+  id = reserve()
+  T.writef(lock, "start " .. id)
+  local write = sys.writef
+  sys.writef = function(p, s) if p ~= lock then return write(p, s) end end
+  local ok, result = pcall(spool.claim, run, id)
+  sys.writef = write
+  assert(ok, result)
+  T.eq(result, nil)
+  T.eq(spool.result(run, id).error, "spool")
+  os.execute("rm -rf " .. d)
+end)
+
 T.test("reset: remaining commands in a claimed batch cannot write old history back", function()
   local _, run = fresh()
   local reset = assert(spool.submit(run, "reset_all", {}))
@@ -574,4 +611,13 @@ T.test("reset: remaining commands in a claimed batch cannot write old history ba
   T.eq(called, false)
   T.eq(spool.result(run, erase).ok, false)
   T.match(spool.result(run, erase).error, "Retry")
+end)
+
+T.test("spool: command IDs from one sender stay ordered across decimal boundaries", function()
+  local previous = spool.newid()
+  for _ = 1, 100 do
+    local current = spool.newid()
+    T.ok(previous < current)
+    previous = current
+  end
 end)
