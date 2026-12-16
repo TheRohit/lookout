@@ -1358,8 +1358,12 @@ for (const f of readdirSync(new URL("../router/www/", import.meta.url)).filter(f
   $('agRefresh').onclick(); ctx.resetAgLink(); await tick();
   check('connection: stale reply cannot restore state after sign-out', [ctx.install(), $('agLink').hidden], [false,true]);
   ctx.S.section = 'history'; $('settingsQuery').value = 'blocker';
+  $('sAd').hidden = false;
   $('sAd').hasAttribute = () => false;
   check('connection: matching search results activate the visible connection controls', ctx.active(), true);
+  $('sAd').hidden = true;
+  check('connection: capability-hidden search results never activate connection controls', ctx.active(), false);
+  $('sAd').hidden = false;
   $('sAd').hasAttribute = () => true; ctx.S.section = 'blocking';
   check('connection: a filtered-out blocker cannot keep connection controls active', ctx.active(), false);
   $('settingsQuery').value = '';

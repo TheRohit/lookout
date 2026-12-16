@@ -586,7 +586,7 @@ function resetAgLink() {
   linkAG.epoch++; linkAG.uncertain = false; linkAG.data = null; linkAG.busy = ''; linkAG.error = ''; linkAG.visited = false; linkAG.at = 0;
   closeAgForm(); $('agLink').hidden = true; put('agSummary', '');
 }
-const agActive = () => S.view === 'settings' && ($('settingsQuery').value.trim() ? !$('sAd').hasAttribute('data-search-hidden') : S.section === 'blocking') && !D.ap && !sessionExpired && $('keybox').hidden;
+const agActive = () => S.view === 'settings' && ($('settingsQuery').value.trim() ? !$('sAd').hidden && !$('sAd').hasAttribute('data-search-hidden') : S.section === 'blocking') && !D.ap && !sessionExpired && $('keybox').hidden;
 const agRetry = () => linkAG.data?.state === 'interrupted' && linkAG.data.retry === true;
 const agCanInstall = () => agActive() && !linkAG.busy && !linkAG.error && (linkAG.data?.state === 'absent' || agRetry()) && $('agForm').hidden;
 function drawAgLink(a) {
