@@ -120,7 +120,7 @@ function K.ap_id(v)
   return v:lower()
 end
 function K.dns_provider(v)
-  if type(v) == "string" and (v == "google" or v == "cloudflare" or v == "isp") then return v end
+  if type(v) == "string" and (v == "google" or v == "cloudflare" or v == "isp" or require("lookout.dns_provider").ENCRYPTED[v]) then return v end
   return nil, "provider"
 end
 -- Settings switches: { per_device_domains = true } (config.FEATURES: name -> Lua type)
@@ -138,30 +138,32 @@ end
 
 -- plan section 10: block, unblock, kick, capture, ad block on/off/update/allow, rename, settings.
 -- A trailing "?" makes an argument optional; arguments not listed are dropped.
+local permits = require "lookout.query_permit"
 M.COMMANDS = {
   block = { args = { mac = "mac" } },
   unblock = { args = { mac = "mac" } },
   kick = { args = { mac = "mac" } },
   rename = { args = { mac = "mac", icon = "device_icon?", name = "name?", device_type = "device_type?" } },
-  device_privacy = { args = { mac = "mac", enabled = "bool" }, queue = true },
-  erase_history = { args = { mac = "mac" }, queue = true },
-  reset_all = { args = {}, queue = true },
+  device_privacy = { admit = function(run, r) if r.args.enabled then return permits.invalidate(run) end end, args = { mac = "mac", enabled = "bool" }, queue = true },
+  erase_history = { admit = permits.invalidate, args = { mac = "mac" }, queue = true },
+  reset_all = { admit = permits.invalidate, args = {}, queue = true },
   capture = { args = { mac = "mac", ip = "ip4?" } },   -- no ip: a device with IPv6 addresses only
-  adblock = { args = { on = "bool" } },
-  adblock_update = { args = {} },
-  adblock_allow = { args = { domain = "domain", allow = "bool?" } },
-  adblock_deny = { args = { domain = "domain", block = "bool?" } },
+  -- Serialize legacy writers with the filtering page, including root installs.
+  adblock = { args = { on = "bool" }, queue = true, excludes = "adguard" },
+  adblock_update = { args = {}, queue = true, excludes = "adguard" },
+  adblock_allow = { args = { domain = "domain", allow = "bool?" }, queue = true, excludes = "adguard" },
+  adblock_deny = { args = { domain = "domain", block = "bool?" }, queue = true, excludes = "adguard" },
   -- the data map's location table (Map page): `lookout geo update` in its own process (a 5 MB
   -- download, checked against the published checksum); the page waits for the outcome
   geo_update = { args = {}, queue = true, background = "geo_update" },
   -- the Ad blocker card: AdGuard Home from the firmware's package feed in place of the built-in
   -- list, and back (adguard_setup.lua; a package install and a DNS switch: its own process), and
   -- the sign-in to AdGuard's page lookout made for it
-  adguard_install = { args = {}, queue = true, background = "adguard" },
-  adguard_remove = { args = {}, queue = true, background = "adguard" },
+  adguard_install = { admit = permits.invalidate, args = {}, queue = true, background = "adguard" },
+  adguard_remove = { admit = permits.invalidate, args = {}, queue = true, background = "adguard" },
   adguard_login = { args = {} },
-  adguard_drop_list = { args = {} },
-  dns_provider = { args = { provider = "dns_provider" } },
+  adguard_drop_list = { args = {}, queue = true, excludes = "adguard" },
+  dns_provider = { args = { provider = "dns_provider" }, queue = true, background = "adguard" },
   -- Settings › Updates "Check now": `lookout update check` (update.lua) in its own process; the
   -- page waits for the answer, the same document as op=update
   update_check = { args = {}, queue = true, background = "update" },
@@ -363,7 +365,8 @@ function M.new(ctx)
     if ap() then return nil, AP_MODE end
     local ab = probe("adblock")
     if ab.read_only then return nil, ADGUARD end
-    ab:update()
+    local ok, why = ab:update()
+    if not ok and why then return nil, why end
     return { ok = true }
   end
 
@@ -484,12 +487,17 @@ function M.new(ctx)
   function H.features(a)
     local CONFIG = require "lookout.config"
     local done = {}
+    -- Standalone installs run this directly in the API. Revoke before
+    -- writing and again afterwards to catch a simultaneous worker start.
+    local revoke = a.set.per_device_domains == false
+    if revoke and permits.invalidate(RUN) then return nil, "adguard_storage" end
     for k, v in pairs(a.set) do
       local ok, err = CONFIG.set_feature(BASE, k, v)
       if not ok then return nil, err end
       done[k] = v
     end
     touch()
+    if revoke and permits.invalidate(RUN) then return nil, "adguard_storage" end
     return { ok = true, features = done }
   end
 

@@ -275,7 +275,7 @@ T.test("adblock analytics: AdGuard's lists empty after a reboot are asked for ag
   local asked = 0
   local st = { on = true, managed = true, engine = "adguard", lists = { "AdGuard DNS filter" }, count = 0,
                updated = 1000, busy = false, allow = {} }
-  local L = { cfg = { topology = "ap" }, P = { today = {} },
+  local L = { cfg = { topology = "ap", run_dir = T.tmpdir() }, P = { today = {} },
               probes = { adblock = { status = function() return st end, update = function() asked = asked + 1 end } } }
   AB.init(L)
   local Days = require "lookout.analytics.days"
@@ -318,4 +318,14 @@ T.test("adblock analytics: the offer reads free memory every time, refused below
   AG.offer, sys.readf, Days.DAY = real_offer, real_readf, day
   package.loaded["lookout.analytics.adblock"] = nil
   if not ok then error(err, 0) end
+end)
+
+T.test("adguard_setup: encrypted DNS requires an explicit provider switch before handback", function()
+  for _, url in pairs(require("lookout.dns_provider").ENCRYPTED) do
+    with({ managed = true, installed = true, adguard_up = true,
+      http = { ["/control/dns_info"] = '{"upstream_dns":["' .. url .. '"],"fallback_dns":[]}' } }, function(R)
+      T.same({ R.M.remove({ cfg = R.cfg }) }, { nil, "dns_encrypted" })
+      T.eq(#R.exec, 0); T.eq(R.removed, false)
+    end)
+  end
 end)

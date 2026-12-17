@@ -61,16 +61,25 @@ function M.submit(run, action, args)
   local id = M.newid()
   local body = sys.json.stringify({ v = 1, id = id, action = action, args = clean, ts = sys.time() })
   -- sys.writef writes <path>.tmp and renames it, so the collector never sees half a request
-  local write = action == "adguard_connection" and sys.writef_private or sys.writef
+  local write = require("lookout.commands").spec(action).private and sys.writef_private or sys.writef
   if not write(cmd .. "/" .. id .. ".json", body) then return nil, "spool" end
   return id
+end
+
+local function guard_result(run, id, action, result)
+  if not action or not result then return end
+  local spec = require("lookout.commands").spec(action)
+  if spec and spec.guard then return spec.guard(run, id, result) end
 end
 
 -- The outcome of a request, once the collector has run it; nil while it is pending (or unknown).
 function M.result(run, id)
   if not validid(id) then return nil end
   local _, done = dirs(run)
-  return sys.loadjson(done .. "/" .. id .. ".json", nil)
+  local r = sys.loadjson(done .. "/" .. id .. ".json", nil)
+  local err = r and guard_result(run, id, r.action, r.result)
+  if err then return {action=r.action, id=id, ok=false, error=err} end
+  return r
 end
 
 -- Is the request still waiting for the collector (not yet taken)?
@@ -116,12 +125,16 @@ function M.take(run, max)
 end
 
 local function record(done, id, ok, err, res, action)
-  sys.writef(done .. "/" .. id .. ".json", sys.json.stringify({ id = id, action = action, ok = ok, error = err, result = res, ts = sys.time() }))
+  local body = sys.json.stringify({ id = id, action = action, ok = ok, error = err, result = res, ts = sys.time() })
+  -- Revocation and a worker finishing late must not share a temporary file.
+  return sys.writef(done .. "/" .. id .. ".json", body, true)
 end
 function M.record(run, id, o, action)
   if not validid(id) then return end
   local _, done = dirs(run)
-  record(done, id, o.ok, o.error, o.result, action)
+  local err = guard_result(run, id, action, o.result)
+  if err then return record(done, id, false, err, nil, action) end
+  return record(done, id, o.ok, o.error, o.result, action)
 end
 
 -- Long actions (the network, a package manager) run in their own process, command-job.lua, so
@@ -134,11 +147,37 @@ local function store(run) local _, done = dirs(run); return require("lookout.job
 local function lockpath(run, name) return store(run).pdir .. "/" .. name .. ".lock" end
 local function locked(run, name)
   local p = lockpath(run, name)
-  local pid = tonumber((sys.readf(p) or ""):match("^pid (%d+)") or "")
-  if pid then return sys.kill(pid, 0) and true or false end
+  local marker, why = sys.read_checked(p)
+  if name == "adguard" and not marker and why ~= "missing" then return true end
+  local pid = tonumber((marker or ""):match("^pid (%d+)") or "")
+  if pid then
+    local alive, errno = sys.kill(pid, 0)
+    -- Only ESRCH proves that a previous worker is gone.
+    if name == "adguard" then return alive or errno ~= 3 end
+    return alive and true or false
+  end
   local st = sys.stat(p)
   return st ~= nil and sys.time() - (st.mtime or 0) < M.START_S
 end
+-- The startup marker is replaced by rename, so lock a separate, permanent
+-- inode in private/. Never hold this guard across spawn or the job itself.
+local function guarded(S, lock, fn)
+  if lock ~= "adguard" then return fn() end
+  S:prepare()
+  return sys.try_locked(S.pdir .. "/adguard.guard", fn)
+end
+
+-- Legacy collector writes have no worker reservation. Serialize the check
+-- and write with delayed claims, including expired startup reservations.
+-- A completed install/removal can release its lock before the collector
+-- sees its restart flag; never use the old probe across that boundary.
+function M.with_adguard_idle(run, fn)
+  return guarded(store(run), "adguard", function()
+    if locked(run, "adguard") or sys.exists(run .. "/setup/restart") then return nil end
+    return fn()
+  end)
+end
+
 function M.starter(o)
   local run, base, env = o.run, o.base, o.scriptenv or ""
   local script = o.script or (base .. "/command-job.lua")
@@ -149,16 +188,26 @@ function M.starter(o)
       M.record(run, r.id, { ok = false, error = why }, r.action)
       return true
     end
-    if lock and locked(run, lock) then return refuse(r.action == "adguard_connection" and "adguard_busy" or "busy") end
     local S = store(run)
-    if not S:put_secret(r.id, { action = r.action, args = r.args, lock = lock }) then
-      if lock == "adguard" then return refuse("adguard_storage") end
-      return false
+    local handled = guarded(S, lock, function()
+      if lock and locked(run, lock) then return refuse(lock == "adguard" and "adguard_busy" or "busy") end
+      local err = spec and spec.admit and spec.admit(run, r, o)
+      if err then return refuse(err) end
+      if not S:put_secret(r.id, { action = r.action, args = r.args, lock = lock }) then
+        if lock == "adguard" then return refuse("adguard_storage") end
+        return false
+      end
+      if lock and not sys.writef(lockpath(run, lock), "start " .. r.id) then
+        S:take_secret(r.id)
+        return refuse(lock == "adguard" and "adguard_storage" or "spool")
+      end
+      return "spawn"
+    end)
+    if handled == nil then
+      M.record(run, r.id, { ok = false, error = "adguard_busy" }, r.action)
+      return true
     end
-    if lock and not sys.writef(lockpath(run, lock), "start " .. r.id) then
-      S:take_secret(r.id)
-      return refuse(lock == "adguard" and "adguard_storage" or "spool")
-    end
+    if handled ~= "spawn" then return handled end
     sys.exec(env .. "LOOKOUT_RUN='" .. run .. "' LOOKOUT_BASE='" .. base .. "' lua '" .. script .. "' " .. r.id .. " </dev/null >/dev/null 2>&1 &")
     return true
   end
@@ -169,22 +218,35 @@ function M.claim(run, id)
   if type(r) ~= "table" then return nil end
   if type(r.lock) == "string" and r.lock:match("^[%w_]+$") then
     local p = lockpath(run, r.lock)
-    local owner = sys.readf(p)
-    if owner ~= "start " .. id or not sys.writef(p, "pid " .. sys.getpid()) then
+    local owner
+    local pid = "pid " .. sys.getpid()
+    if r.lock == "adguard" then pid = pid .. " " .. id end
+    if not guarded(store(run), r.lock, function()
+      owner = sys.readf(p)
+      return owner == "start " .. id and sys.writef(p, pid)
+    end) then
       -- A delayed job can lose its startup reservation after START_S.
       local err = r.lock == "adguard" and "adguard_storage" or "spool"
-      if owner ~= "start " .. id then err = r.action == "adguard_connection" and "adguard_busy" or "busy" end
+      if owner ~= "start " .. id then err = r.lock == "adguard" and "adguard_busy" or "busy" end
       M.record(run, id, { ok = false, error = err }, r.action)
       return nil
     end
+    if r.lock == "adguard" then r.owner = pid end
   else r.lock = nil end
   return r
 end
-function M.release(run, r) if r and r.lock then sys.remove(lockpath(run, r.lock)) end end
+function M.release(run, r)
+  if not (r and r.lock) then return end
+  local p = lockpath(run, r.lock)
+  if r.lock ~= "adguard" then return sys.remove(p) end
+  return guarded(store(run), r.lock, function()
+    if r.owner and sys.readf(p) == r.owner then return sys.remove(p) end
+  end)
+end
 
 function M.prune(run)
   local _, done = dirs(run)
-  require("lookout.jobs").prune(sys, done, M.KEEP_S)
+  require("lookout.jobs").prune(sys, done, M.KEEP_S, "^[^.]") -- leave permit cleanup to clear_window
 end
 
 -- Collector side, once per cycle: run every pending request through handlers[action](args, req)
@@ -194,6 +256,7 @@ local lastprune = 0
 function M.process(run, handlers, o)
   local cmd, done = dirs(run)
   if not sys.lstat(cmd) then return 0 end   -- no spool (tarball install as root): nothing to do
+  require("lookout.query_permit").sweep(run)
   local reqs, bad = M.take(run)
   local now = sys.time()
   if #reqs + #bad == 0 then
@@ -207,8 +270,14 @@ function M.process(run, handlers, o)
     local spec = CMD.spec(r.action)
     if o and o.collector and o.collector.reset_restart then
       record(done, r.id, false, "History is being reset. Retry after the restart.")
+    elseif spec and spec.excludes == "adguard" then
+      local out = M.with_adguard_idle(run, function()
+        return CMD.run(handlers and handlers[r.action], r.args, r)
+      end) or {ok=false, error="adguard_busy"}
+      record(done, r.id, out.ok, out.error, out.result, r.action)
     elseif not (o and o.start and spec and spec.background and o.start(r)) then
-      local out = CMD.run(handlers and handlers[r.action], r.args, r)
+      local err = spec and spec.admit and spec.admit(run, r, o or {})
+      local out = err and {ok=false, error=err} or CMD.run(handlers and handlers[r.action], r.args, r)
       record(done, r.id, out.ok, out.error, out.result, r.action)
     end
   end

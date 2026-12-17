@@ -24,7 +24,7 @@
 --       o.probe_sizes: ask the package manager for the sizes (it may fetch its index)
 --   install(ctx) -> { ok, user, link } | nil, why, detail
 --       why: (offer's) | install_failed | configured | no_answer | api | random
---   remove(ctx) -> { ok } | nil, why        why: not_managed | dns_no_answer
+--   remove(ctx) -> { ok } | nil, why        why: not_managed | dns_no_answer | dns_encrypted
 --   login(cfg) -> { user, pass, link } | nil, "not_managed"
 --   ctx = { cfg, base, data, run }
 local sys = require "lookout.sys"
@@ -124,11 +124,13 @@ end
 -- the package's settings file and work dir (from its UCI once installed)
 local function yaml_path()
   local u = sh("uci -q get adguardhome.config.config_file"):match("^%s*(/%S+)")
+  u = u or sh("uci -q get adguardhome.config.config"):match("^%s*(/%S+)")
   if u then return u end
   for _, y in ipairs(M.YAMLS) do if sys.exists(y) then return y end end
   return M.YAMLS[1]
 end
-local function work_dir() return sh("uci -q get adguardhome.config.work_dir"):match("^%s*(/%S+)") or M.WORK end
+local function work_dir() return sh("uci -q get adguardhome.config.work_dir"):match("^%s*(/%S+)")
+    or sh("uci -q get adguardhome.config.workdir"):match("^%s*(/%S+)") or M.WORK end
 -- A custom UCI path or an old password file does not grant us ownership.
 function M.existing_yaml()
   local path = yaml_path()
@@ -361,7 +363,7 @@ local function undo(pl, st)
   sys.remove(st.yaml); sys.remove(st.pf)
   pl:remove(M.PKG)
   if not pl:installed(M.PKG) then sys.remove(PENDING) end
-  sys.exec("rm -rf " .. q(st.work))
+  if st.clean_work then sys.exec("rm -rf " .. q(st.work)) end
 end
 
 function M.install(ctx)
@@ -390,6 +392,7 @@ function M.install(ctx)
   if M.existing_yaml() then return nil, "configured" end
   svc("disable")
   st.yaml, st.work = yaml_path(), work_dir()
+  st.clean_work = st.work == M.WORK and not sys.exists(st.work)
   if not sys.writef_private(pf, pass .. "\n") then undo(pl, st); return nil, "api", "password" end
   local acfg = { adguard_url = M.URL, adguard_user = M.USER, adguard_pass_file = pf }
   sys.exec("uci -q get adguardhome.config >/dev/null && uci set adguardhome.config.gc='" .. M.GC .. "' && uci commit adguardhome")
@@ -463,6 +466,7 @@ function M.remove(ctx)
   -- preserve the DNS provider selected in AdGuard Home when handing port 53 back to dnsmasq
   local DP = require "lookout.dns_provider"
   local ag_up = DP.read_adguard(cfg)
+  if ag_up and DP.ENCRYPTED[ag_up.provider] then return nil, "dns_encrypted" end
   if ag_up and DP.VALID[ag_up.provider] then
     local dm_now = DP.read_dnsmasq()
     for _, cmd in ipairs(DP.dnsmasq_uci_cmds(dm_ref, ag_up.provider, dm_now and dm_now.inst and dm_now.inst.servers)) do

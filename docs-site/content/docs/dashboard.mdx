@@ -145,20 +145,61 @@ With the built-in blocker, **Blocked domains** applies to exact names even when 
 
 ![Settings page](/screens/settings.png)
 
+#### Encrypted DNS
+
+If Lookout installed AdGuard Home, **Settings → DNS provider** offers DNS over HTTPS (DoH) and DNS over QUIC (DoQ). These encrypt the connection **from the router to the resolver**. They don't encrypt the link from a device to the router. Local names still go to the router. These choices don't install a new forwarder or change the DHCP server.
+
+Lookout tests a new encrypted resolver before switching. Check the router clock, internet connection and bootstrap DNS settings if the test fails. There is no automatic fallback to a plain upstream. If the router starts without a working clock, DNS may be unavailable until time sync succeeds. Before removing the managed server, select automatic or plain DNS. The built-in list cannot retain an encrypted preset. If the current settings cannot be read during removal, the router returns to its previous DNS settings. If a switch reports a partial change, check that DNS is running and verify both the router and server settings before trying again. Change custom routes or externally managed servers in their own settings.
+
 #### Connect an existing AdGuard Home
 
-In **Settings → Blocking → Ad blocker**, choose **Connect existing DNS blocker**. If Lookout detects an installation on the router, choose **Connect** and check the suggested web address. When no address is configured, Lookout checks the default local port without sending a username or password. Enter the address yourself if Lookout can't confirm it. Lookout doesn't scan other devices. If the dashboard already reads this server, you don't need to sign in again.
+In **Settings → Blocking → Ad blocker**, choose **Connect existing DNS blocker**. If Lookout detects an installation on the router, choose **Connect** and check the suggested web address. When no address is configured, Lookout checks the default local port without sending a username or password. Enter the address yourself if Lookout can't confirm it. Lookout doesn't scan other devices. If the dashboard already reads this server, choose **Connect to manage rules** only if you want to edit settings or view recent queries.
 
 - For a server listening on the router's loopback interface, use its local web address, such as `http://127.0.0.1:3000`. Leave both fields blank only if that service allows access without a sign-in.
 - For a server listening only on a LAN address, use HTTPS, for example `https://dns.home.arpa:8443`. Use a private IPv4 address or a hostname that resolves to one. The router needs `curl` and must trust the server certificate. Enter both the username and password. Leave paths and sign-in details out of the address.
 
-Choose **Verify and connect** to see the version, protection and filtering status, enabled lists and rule count. **Refresh** checks again. **Reconnect** replaces the saved connection only after verification. **Disconnect** forgets it without stopping or uninstalling the server.
+Choose **Verify and connect** to see the version, protection and filtering status, enabled lists and rule count. Expand **Connection details** to check again with **Refresh**. **Reconnect** replaces the saved connection only after verification. **Disconnect** forgets it without stopping or uninstalling the server.
 
 If the server rejects a saved password, Lookout pauses automatic checks. Choose **Reconnect** to enter the current password. After three failed attempts at the same address, wait 15 minutes before trying again. A server rate limit also pauses checks for 15 minutes. You can then refresh without re-entering your password. The server may have its own limits across different addresses.
 
 [Connection form on a phone](/screens/adguard-connect.png) · [Connected status](/screens/adguard-status.png)
 
-This connection is read-only. It doesn't change which DNS server devices use, enable query logging or replace the built-in blocker. If Lookout installed AdGuard Home for you, use the existing controls instead. See [how the sign-in is stored](/docs/privacy-and-security#security-model).
+Connecting starts read-only. It doesn't change which DNS server devices use, enable query logging or replace the built-in blocker. See [how the sign-in is stored](/docs/privacy-and-security#security-model).
+
+#### Manage filtering
+
+Open **Settings → Blocking**. For a server you connected, choose **Allow changes** and confirm. Anyone with the dashboard key can grant or revoke access. This lets them edit filtering and device policies and read recent queries. Connecting leaves DNS routing and ownership unchanged. If Lookout installed the server, these controls are already available. For an external server, **Show lists and settings** opens the built-in blocker’s separate rules.
+
+- **Protection** applies to all devices using this server. Pause for 5, 30 or 60 minutes, resume early, or turn it off until you turn it back on.
+- **Domain rules** block or allow a domain and its subdomains for everyone using the server. You can also pick **Set rule** in a device’s **Activity → Domains** or choose **Block** or **Allow** beside a recent query. Review the domain and confirm the change for all devices. **Clear** removes only the simple block and allow rules for that domain. More specific rules can still apply.
+- **Filter lists** shows the lists on the server. **Add a blocklist** offers two trusted sources. To add another list or change one outside the catalog, use the DNS server's own settings. **Check for updates** is available when every enabled list in that group is from the catalog. “No updates confirmed” can mean the lists are current or the downloads failed.
+- **Custom rules** replaces the entire set, including domain rules. Edit up to 256 lines and 8 KiB. Larger lists or rules that may contain secrets stay on the server.
+- **Recent DNS queries** searches up to the last 50 entries by domain, only when you ask. Results clear within 30 seconds or when you leave the page. Choose **Refresh** to fetch another window. Privacy mode on any device disables this view. Device addresses appear only with per-device site lists enabled. A name appears when the server identifies the client.
+
+[Read-only connection](/screens/adguard-readonly.png) · [Filtering controls on a phone](/screens/adguard-filtering.png)
+
+If the server is busy or unreachable, your draft stays editable. Try again when the server is available. If settings changed elsewhere or Lookout can't confirm a save, copy your draft and choose **Reload** to see what took effect before trying again.
+
+If Lookout confirms an access change but cannot load settings, the change is already saved. Choose **Reload** rather than submitting it again. If another edit made your draft stale, copy the text before reloading.
+
+**Revoke access** makes the connection read-only without undoing past changes. Reconnecting resets permission. You can revoke access even when the server is offline. **Disconnect** also removes the saved sign-in.
+
+#### Device policies
+
+Open **Devices**, select a device and choose **Controls → DNS protection**. Choose **Custom** to change filtering. Under **Blocked services**, search for apps, select them, choose **Done**, then **Save changes**. Filtering and blocked services can each use network defaults independently. Unsaved selections stay in this tab when you switch devices. Reloading the dashboard discards them. If the server is busy or offline, try **Save changes** again once it is available. A managed server also offers **DNS provider** for this device.
+
+You can also choose **Edit** beside a matched device in **Settings → Blocking**. If Lookout can’t match a device, open **Settings → Blocking → Device protection → View devices**. Select an eligible client or choose **Add client ID**. A policy works only for queries the server can associate with that client.
+
+- **Client ID:** Configure the device to send the same ID to this server over encrypted DNS. For example, for a server already set up to accept DNS over HTTPS, a client called `tablet` uses a URL ending in `/dns-query/tablet`. Creating a record does not set up that listener or configure the device. The ID is a label, not a password.
+- **MAC address:** Available only when the DNS server itself provides DHCP and reports a valid lease or reservation. Lookout never assigns a rule to a temporary IP. A router running its own separate DHCP service won't supply those MAC bindings. IP-only, shared and ambiguous records stay in the server's own interface. If your router handles DHCP separately, use an encrypted DNS client ID. IPv6 queries may bypass a MAC-based rule.
+
+In the client editor, turn off **Use server filtering** to choose list filtering, parental controls, Safe Search or Safe Browsing. Turn off **Use server service blocks** to choose up to 64 services. Existing schedules and search engine choices are preserved. Avoid editing the same client in another window while saving. The server replaces the whole record and cannot lock it against a simultaneous change. If no search engines were selected, enabling Safe Search selects all supported engines. DNS-based controls can't stop a device from using another DNS server.
+
+If Lookout installed the server, **DNS upstream** can select an encrypted resolver for this client. Custom upstreams and external servers stay read-only for DNS changes. To undo overrides, select **Server default**, turn on both inheritance options and save. This keeps the persistent client. To delete it, use the DNS server's own interface.
+
+[Device policy editor](/screens/adguard-policies.png)
+
+Avoid editing, renaming or replacing the same client in another window while saving. Lookout rechecks the settings before writing and verifies them afterward, but the DNS server doesn't lock out other editors.
 
 #### Recover an interrupted installation
 
@@ -180,7 +221,7 @@ Run `lookout doctor` over SSH to check which capabilities your router supports a
 | Wired devices per port | Bridge with port info (DSA) or supported `swconfig` switch (`ar8xxx` / QCA8337 with `ar8xxx_mib_poll_interval` enabled, or manual `device_ports` in `config network 'network'`) | Listed without switch port |
 | Per-app and per-device bytes | Conntrack byte counters, or per-port DSA/`swconfig` counters for wired devices (`wan_port` in `config network 'network'` for shared-CPU WAN ports) | Estimated from connection counts (`nlbwmon` helps with hardware offload) |
 | Apps, sites, "Using now" | `dnsmasq` query logging (enabled during setup) | Devices and traffic only |
-| Ad blocker | `dnsmasq` or a running AdGuard Home (read-only) | Disabled |
+| Ad blocker | `dnsmasq` or a running AdGuard Home (read-only until you allow changes) | Disabled |
 | Block a device | `nftables` (`fw4`) or `iptables` | Button hidden |
 | Kernel crash causes | `pstore`/`ramoops` in kernel | Restarts listed without cause |
 | Packet capture (`.pcap`) | `tcpdump-mini` | Button hidden |

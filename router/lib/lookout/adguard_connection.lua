@@ -1,4 +1,4 @@
--- A read-only connection is not ownership. Keep its credentials out of the DNS
+-- A filtering grant is not ownership. Keep its credentials out of the DNS
 -- probes, UCI, public state and the installer (including its password file).
 -- Only command-job.lua makes requests, under the same lock as install/remove.
 local sys = require "lookout.sys"
@@ -28,7 +28,10 @@ local function validate(a)
   return clean
 end
 M.KINDS = { connection = validate }
-M.COMMANDS = { adguard_connection = { args = { connection = "connection" }, queue = true, background = "adguard" } }
+M.COMMANDS = { adguard_connection = { args = { connection = "connection" }, queue = true, private = true, background = "adguard",
+  admit = function(run, r)
+    if r.args.connection.action ~= "status" then return require("lookout.query_permit").invalidate(run) end
+  end } }
 
 -- Only the top-level bind_port (older releases) or http.address. Never offer
 -- a DNS, metrics or upstream port, or copy arbitrary YAML text into the UI.
@@ -137,7 +140,8 @@ end
 -- The command lock serializes checks from every tab. A rejected saved login
 -- must not get retried every time Settings opens. Remember failures in RAM
 -- only, in the command worker's existing root-only directory.
-local function check(ctx, c, saved)
+local function check(ctx, c, saved, fn, ...)
+  if c.managed then return fn(ctx, c, ...) end
   local path = ctx.run .. "/cmd-done/private/adguard-auth"
   local failed = sys.loadjson(path, {})
   local now = sys.time()
@@ -150,7 +154,7 @@ local function check(ctx, c, saved)
   -- previous failure count. A server-requested wait expires automatically.
   if (entry and entry.count >= 3) or (not entry and active >= 8) then return nil, "adguard_wait" end
   if saved and failed.paused then return nil, "adguard_auth" end
-  local view, why = inspect(ctx, c)
+  local view, why = fn(ctx, c, ...)
   if why == "adguard_auth" or why == "adguard_wait" then
     local count = why == "adguard_wait" and 3 or (entry and entry.count or 0) + 1
     attempts[c.url] = {count=count, until_s=now + 900}
@@ -158,7 +162,7 @@ local function check(ctx, c, saved)
     if saved and why == "adguard_auth" then failed.paused = true end
     if not sys.writef_private(path, sys.json.stringify(failed)) then return nil, "adguard_storage" end
     if count >= 3 then why = "adguard_wait" end
-  elseif view and saved and entry then
+  elseif view and saved and entry and fn == inspect then
     attempts[c.url] = nil
     if not next(attempts) then sys.remove(path)
     else sys.writef_private(path, sys.json.stringify(failed)) end
@@ -170,6 +174,70 @@ local function safe_dir(dir)
   local st = sys.lstat(dir)
   return st and st.type == "dir" and st.uid == 0 and st.modestr and not st.modestr:sub(4):find("w")
 end
+-- All saved-credential requests, including policy and query reads, use
+-- the same pause and throttling state as connection checks.
+function M.get(ctx, c, path) return check(ctx, c, true, http.get, path) end
+function M.post(ctx, c, path, body) return check(ctx, c, true, http.post, path, body) end
+
+local function private_file(path)
+  local st = sys.lstat(path)
+  if st and st.type == "reg" and st.uid == 0 and st.modestr == "rw-------" and st.size <= 8192 then
+    local value = sys.loadjson(path)
+    if type(value) == "table" then return value, st end
+  end
+end
+
+local function grant_path(dir) return dir .. "/adguard-grant.json" end
+-- The collector can skip the device UI without reading credentials into
+-- state. This hint never authorizes a job. M.load checks the file and binding.
+function M.grant_hint(cfg)
+  -- Most routers have no grant. Avoid rereading UCI on each collector tick.
+  if not sys.lstat(grant_path("/etc/lookout")) and not sys.lstat(grant_path((cfg.base or ".") .. "/data")) then return false end
+  local file, dir = paths(cfg)
+  return sys.lstat(grant_path(dir)) ~= nil and sys.lstat(file) ~= nil
+end
+local function drop_grant(dir)
+  local path = grant_path(dir)
+  local removed, _, errno = sys.remove(path)
+  return removed or errno == 2
+end
+local function binding(c)
+  return require("lookout.sync.sha256").hex(c.url .. "\0" .. c.user .. "\0" .. c.password)
+end
+
+-- The login remains compatible with read-only releases. Only a grant for
+-- this exact login, in a separate private file, can enable edits.
+function M.load(cfg)
+  local file, dir = paths(cfg)
+  if not safe_dir(dir) then return nil, "adguard_unsupported" end
+  local record, st = private_file(file)
+  local c = record and validate(record)
+  if not c or c.action ~= "connect" then return nil, sys.lstat(file) and "adguard_storage" or "adguard_unsupported" end
+  local grant = private_file(grant_path(dir))
+  c.editable = grant and grant.bind == binding(c) and require("lookout.setupcode").valid(grant.generation) or false
+  c.generation = c.editable and grant.generation or ("read:" .. tostring(st.ino) .. ":" .. tostring(st.ctime))
+  return c
+end
+
+function M.grant_rev(c)
+  return require("lookout.sync.sha256").hex("grant\0" .. c.generation)
+end
+
+function M.permission(cfg, c, enabled)
+  local _, dir = paths(cfg)
+  if c.managed or not safe_dir(dir) then return nil, "adguard_unsupported" end
+  if enabled then
+    local id = require("lookout.setupcode").new()
+    if not id or not sys.writef_private(grant_path(dir), sys.json.stringify({generation=id, bind=binding(c)})) then
+      return nil, "adguard_storage"
+    end
+  elseif not drop_grant(dir) then return nil, "adguard_storage" end
+  local fresh = M.load(cfg)
+  if not fresh or fresh.editable ~= enabled then return nil, "adguard_storage" end
+  c.editable, c.generation = fresh.editable, fresh.generation
+  return true
+end
+
 local function run(ctx, a)
   local cfg = ctx.cfg
   if sys.replay or cfg.topology == "ap" or cfg.role == "feeder" or cfg.adguard_managed then
@@ -179,28 +247,29 @@ local function run(ctx, a)
   local file, dir, package = paths(cfg)
   local auth = ctx.run .. "/cmd-done/private/adguard-auth"
   if a.action == "connect" then
-    local view, err = check(ctx, a, false)
+    local view, err = check(ctx, a, false, inspect)
     if not view then return nil, err end
     -- Match the package's 0750 directory even under a permissive inherited umask.
     -- Do not change permissions or ownership on an existing path.
     if package and not sys.lstat(dir) then sys.exec("umask 027 && mkdir /etc/lookout") end
-    if not safe_dir(dir) or not sys.writef_private(file, sys.json.stringify(a)) then return nil, "adguard_storage" end
+    if not safe_dir(dir) or not drop_grant(dir) or not sys.writef_private(file, sys.json.stringify(a)) then return nil, "adguard_storage" end
     sys.remove(auth)
     return view
   end
   local st = sys.lstat(file)
   -- Disconnect never invokes the managed installer or removes its password.
   if a.action == "disconnect" then
-    if st and (not safe_dir(dir) or not sys.remove(file)) then return nil, "adguard_storage" end
+    if st and (not safe_dir(dir) or not drop_grant(dir) or not sys.remove(file)) then return nil, "adguard_storage" end
     sys.remove(auth)
     return discover(ctx)
   end
   if not st then return discover(ctx) end
-  local c = safe_dir(dir) and st.type == "reg" and st.uid == 0 and st.modestr == "rw-------" and st.size <= 8192
-            and validate(sys.loadjson(file))
-  if not c or c.action ~= "connect" then return { ok = true, state = "unavailable", reason = "adguard_storage" } end
-  local view, why = check(ctx, c, true)
-  return view or { ok = true, state = "unavailable", url = c.url, reason = why }
+  local c = M.load(cfg)
+  if not c then return { ok = true, state = "unavailable", reason = "adguard_storage" } end
+  local view, why = check(ctx, c, true, inspect)
+  view = view or { ok = true, state = "unavailable", url = c.url, reason = why }
+  if c.editable then view.editable, view.grant_rev = true, M.grant_rev(c) end
+  return view
 end
 function M.handlers(ctx)
   return { adguard_connection = function(args)

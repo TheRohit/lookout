@@ -22,6 +22,12 @@ The dashboard matches device details against a bundled rule set in the browser. 
 
 Standard builds include a compact manufacturer list. For a larger build, set `LOOKOUT_OUI_FILE` to the absolute path of a local IEEE MA-L `oui.txt` when staging the package or tarball. This requires Python 3 on the build machine only. Extra entries supply manufacturer names, not device types. Rebuild with an updated file to refresh them.
 
+## DNS policies
+
+The dashboard requests persistent clients, DHCP bindings and the service catalog on demand through an authenticated worker. The dashboard queues requests across Settings, Activity and Controls. Device pages skip DNS jobs when the router has no managed installation or saved grant. The router checks the grant again on each job. External connections share sign-in limits across Settings and device controls. The collector serializes changes with filtering, connection and installation jobs. Only a single persistent client ID or a MAC matched by the DNS server's own DHCP service is eligible. The worker rechecks the complete client snapshot immediately before submitting one change and checks the result. The upstream API cannot reject concurrent writes atomically. A conflicting device address prevents a match. Lookout never infers policy identity from traffic history.
+
+On a managed installation, encrypted upstreams use the existing DNS server. It tests the selected resolver with the current bootstrap configuration. Lookout preserves the route to the local domain and does not install a second proxy. External filtering permission cannot switch the upstream provider. Managed switches check the local domain, router settings, server configuration and running status. A confirmed failure restores the previous router settings only if they still match the attempted change. Uncertain writes are not repeated.
+
 ## Resource footprint
 
 - **Memory**: About 4 MB RSS for `lookoutd.lua`.

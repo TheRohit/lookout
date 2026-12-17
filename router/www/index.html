@@ -792,9 +792,20 @@ dialog::backdrop{background:var(--shade)}
               <div class="kv"><div data-tip="Remove local activity and pending uploads for every device."><span class="k">Erase all history</span><span class="v"><button class="btn2 ghost dng" id="resetAll">Erase…</button></span></div></div>
             </div>
           </div>
+          <div class="scol" id="agFilters" data-section="filtering" hidden></div>
           <div class="scol" data-section="blocking" hidden>
+            <div id="dnsSettings" class="card dnsBox" hidden>
+              <div id="dnsSummary"></div>
+              <div id="dnsConnection" hidden>
+                <div class="dnsFoot"><button class="dnsLink" id="agDetails" aria-controls="agLink" aria-expanded="false">Connection details</button><span id="agDisconnect"></span></div>
+                <div id="agConnectionBody" hidden></div>
+              </div>
+            </div>
+            <div id="dnsDevices" hidden></div>
             <div class="card2" id="sAd">
               <div class="th"><h2 id="adH2">Ad blocker</h2><div class="r"><label class="sw"><input type="checkbox" id="adOn2" role="switch" aria-labelledby="adH2"><i aria-hidden="true"></i></label></div></div>
+              <div id="builtSummary" class="dnsRow" hidden><span>Filter ads on this router</span><span id="builtSwitch"></span></div>
+              <button id="builtOptions" class="dnsLink" aria-expanded="false" hidden>Show lists and settings</button>
               <div id="sAdTop"></div>
               <div class="kv" id="sAdKv"></div>
               <p class="red2" id="sAdMsg" role="alert"></p>
@@ -804,7 +815,7 @@ dialog::backdrop{background:var(--shade)}
                   <div class="agActions" id="agActions">
                     <button class="btn2 ghost" id="agRefresh">Refresh</button>
                     <button class="btn2 ghost" id="agEdit" aria-controls="agForm" aria-expanded="false">Connect</button>
-                    <button class="btn2 ghost" id="agForget">Disconnect</button>
+                    <button class="btn2 ghost dng" id="agForget">Disconnect</button>
                   </div>
                 </div>
                 <form id="agForm" hidden autocomplete="off" novalidate>
@@ -991,6 +1002,10 @@ dialog::backdrop{background:var(--shade)}
   <script data-for="map" src="world.js"></script>
   <script data-for="map" src="map.js"></script>
   <script data-for="wifi radios" src="wifi.js"></script>
+  <link href="protection.css" data-for="clients settings filtering" rel="stylesheet">
+  <script data-for="clients settings filtering" src="protection.js"></script>
+  <link href="filtering.css" data-for="filtering" rel="stylesheet">
+  <script data-for="filtering" src="filtering.js"></script>
   <script data-for="channels" src="channels.js"></script>
   <script data-for="perf" src="perf.js"></script>
   <script data-for="sync" src="sync.js"></script>

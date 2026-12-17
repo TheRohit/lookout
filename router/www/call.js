@@ -134,6 +134,7 @@ const SAY = {
   adguard_configured: "AdGuard Home was set up on this router before, outside lookout, so lookout left it alone.",
   adguard_flash: "There isn't enough free storage for AdGuard Home.",
   adguard_memory: "The router doesn't have enough free memory for AdGuard Home right now. Nothing was changed.",
+  adguard_dns_encrypted: "Choose automatic DNS or a plain DNS provider before switching back to the built-in list.",
   adguard_dns_no_answer: "The router's own DNS didn't come back, so AdGuard Home stays on. Try again in a minute.",
   adguard_not_managed: 'This AdGuard Home was set up outside lookout. Change it in its own page.',
   adguard_auth: "AdGuard Home refused lookout's sign-in.",
@@ -146,7 +147,11 @@ const SAY = {
   adguard_port_3000: "Something on the router already uses port 3000, which AdGuard Home's page needs.",
   adguard_running: 'An AdGuard Home set up outside lookout already runs on this router.',
   dns_adguard_readonly: 'This AdGuard Home was set up outside lookout. Change its DNS servers on its own page.',
+  dns_conflict: "DNS settings changed. Reload and check the current provider.",
+  adguard_private: "Manage updates for this list on the DNS server.",
+  adguard_unverified: "No updates confirmed. Check the lists on the DNS server.",
   dns_unsupported: "This router can't change its DNS provider from the dashboard.",
+  dns_partial: "DNS settings may have changed. Check that DNS is running and verify your provider before trying again.",
   dns_write: "The router couldn't save the DNS setting.",
   dns_refused: "AdGuard Home isn't answering.",
   dns_auth: "AdGuard Home refused lookout's sign-in.",
@@ -186,5 +191,15 @@ function say(f, own) {
   return (own && own[k]) || bx(SAY[k]) || f.detail || `That didn't work (${f.code}). Try again.`;
 }
 
-G.LOOKOUT_CALL = { call, follow, login, say, Failure, onAuth: fn => { authFn = fn; }, onSession: fn => { sessionFn = fn; }, config: C };
+// The router holds one lock across these jobs, including result polling.
+// Do not submit a second job while the first one is still in flight.
+let pending = Promise.resolve();
+function dispatch(endpoint, op, ...args) {
+  if (endpoint !== 'x' || !['adguard_filter','adguard_connection','adguard_install','adguard_remove',
+    'adguard_drop_list','dns_provider','adblock_allow','adblock_deny','adblock_update','adblock'].includes(op)) return call(endpoint, op, ...args);
+  const result = pending.then(() => call(endpoint, op, ...args));
+  pending = result.catch(() => {});
+  return result;
+}
+G.LOOKOUT_CALL = { call: dispatch, follow, login, say, Failure, onAuth: fn => { authFn = fn; }, onSession: fn => { sessionFn = fn; }, config: C };
 })();

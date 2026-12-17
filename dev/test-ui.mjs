@@ -757,6 +757,25 @@ for (const f of readdirSync(new URL("../router/www/", import.meta.url)).filter(f
      M.load({ schema: 2, dns: { upstream: { provider: "bogus", editable: true } } }).dns.upstream,
      M.load({ schema: 2 }).dns.upstream],
     [{ provider: "google", editable: true }, { provider: "isp", editable: false }, null, null]);
+  for (const provider of ['cloudflare_doh', 'google_doh', 'adguard_doq']) {
+    check("model: encrypted DNS " + provider, M.load({ schema: 2, dns: { upstream: { provider, editable: true } } }).dns.upstream,
+      { provider, editable: true });
+  }
+  {
+    const app = read("router/www/app.js");
+    const D = { dns: { upstream: { editable: true } }, adblock: { managed: true, engine: "adguard" } };
+    const row = vm.runInNewContext(app.slice(app.indexOf("const dnsPend ="), app.indexOf("async function setDnsProvider")) +
+      "() => {" + app.slice(app.indexOf("const up = !D.ap && !D.bridge ? D.dns.upstream"), app.indexOf("if (force || document.activeElement", app.indexOf('id="dnsProv"'))) +
+      "return dnsRow;}", { D, sRow: (_, field) => field, ispShort: () => "ISP", esc: s => s });
+    D.dns.upstream.provider = "adguard_doq";
+    ok("managed DNS picker selects DoQ and offers both DoH presets", row().includes('value="adguard_doq" selected') && row().includes("google_doh") && row().includes("cloudflare_doh"));
+    D.dns.upstream.provider = "google";
+    D.adblock.engine = "hosts";
+    ok("dnsmasq has only plain presets", !/_do[hq]/.test(row()));
+    D.adblock = { engine: "adguard", managed: false };
+    D.dns.upstream.editable = false;
+    ok("external DNS has no picker", !row().includes("<select"));
+  }
   check("ui: DNS provider dropdown in Router card and active-first Home ping order",
     [/id="dnsProv"/.test(read("router/www/app.js")), /pings\.unshift\(pings\.splice\(actIdx, 1\)\[0\]\)/.test(read("router/www/app.js")), /dns_adguard_readonly:/.test(read("router/www/call.js"))],
     [true, true, true]);
@@ -1214,6 +1233,19 @@ for (const f of readdirSync(new URL("../router/www/", import.meta.url)).filter(f
     put: (id, html) => { $(id).html = html; }, esc: v => String(v).replaceAll('<', '&lt;'), plural: (n, w) => `${n} ${w}s`,
     call: async (...args) => { calls.push(args); return answer(); }, drawAdSettings: () => ctx.drawAgLink(null) };
   vm.runInNewContext(app.slice(app.indexOf('const AG = '), app.indexOf('const AG_WHY =')) + '\nthis.install = agCanInstall;', ctx);
+  const dispatch = app.match(/if \(editor && !sessionExpired[^;]+;/)[0];
+  let draws = 0;
+  for (const sessionExpired of [true, false]) {
+    vm.runInNewContext(dispatch, {sessionExpired, editor:true, pane:'lists', window:{LK_PROTECTION:{},LK_FILTERING:{draw:() => draws++}}});
+    check('filtering: draw only in a current session', draws, sessionExpired ? 0 : 1);
+  }
+  const routes = {S:{view:'settings'},location:{pathname:'/settings'},sectionLinks:[]};
+  vm.runInNewContext(app.slice(app.indexOf('const blockingPages ='),app.indexOf('function drawSection()')),routes);
+  for (const name of ['queries','lists','domain','rules','devices','unknown']) {
+    routes.location.hash = '#blocking/' + name;
+    routes.S.section = routes.sectionFromURL();
+    check('filtering: restore ' + name, routes.filteringPane(), name === 'unknown' ? '' : name);
+  }
   const origins = json('tests/fixtures/adguard-origins.json');
   for (const [group, urls] of Object.entries(origins)) for (const url of urls)
     check('connection: address validation ' + url, ctx.agAddress(url), group === 'valid');
@@ -1226,7 +1258,7 @@ for (const f of readdirSync(new URL("../router/www/", import.meta.url)).filter(f
   answer = () => { throw { code: 'adguard_busy', detail: 'secret' }; };
   ctx.drawAdSettings(); ctx.drawAdSettings(); await tick(); ctx.drawAdSettings();
   check('connection: failed status is not polled and blocks installation', [calls, ctx.install(), $('agError').textContent.includes('secret')],
-    [[['x', 'adguard_connection', { action: 'status' }]], false, false]);
+    [[['x', 'adguard_connection', { action: 'status' }, undefined, { long: true }]], false, false]);
   check('connection: unknown status allows manual verification, not removal', [$('agEdit').hidden, $('agForget').hidden], [false, true]);
   $('agPassword').value = 'autofilled'; $('agUser').value = 'old account';
   $('agEdit').onclick();
@@ -1244,6 +1276,9 @@ for (const f of readdirSync(new URL("../router/www/", import.meta.url)).filter(f
   check('connection: unknown web binding prompts for manual entry without suggesting a port',
     [$('agSummary').html.includes('enter it manually'), $('agUrl').value, ctx.install()], [true, '', false]);
   $('agCancel').onclick();
+  answer = () => ({ ok: true, state: 'interrupted', retry: true });
+  $('agRefresh').onclick(); await tick();
+  check('connection: a verified interrupted installation can retry', ctx.install(), true);
   for (const state of ['absent', 'detected', 'unavailable', 'connected']) {
     answer = () => ({ ok: true, state, url: 'http://localhost:3000', version: '<unsafe>', protection: false, rules: 0 });
     $('agRefresh').onclick(); check('connection: checking hides installation', ctx.install(), false); await tick();
@@ -1276,7 +1311,7 @@ for (const f of readdirSync(new URL("../router/www/", import.meta.url)).filter(f
   confirm = true; answer = () => ({ ok: true, state: 'absent' }); await $('agForget').onclick(); await tick();
   check('connection: confirmed disconnect sends no credentials', calls.at(-1)[2], { action: 'disconnect' });
   ctx.drawAgLink({ engine: 'adguard' });
-  check('connection: working read-only probe needs no second login', $('agLink').hidden, true);
+  check('connection: working probe only needs an extra login to manage rules', [$('agLink').hidden, $('agInfo').hidden, $('agEdit').textContent], [false,true,'Connect to manage rules']);
   for (const retry of [false, true]) {
     answer = () => ({ ok: true, state: 'interrupted', retry });
     $('agRefresh').onclick(); await tick();

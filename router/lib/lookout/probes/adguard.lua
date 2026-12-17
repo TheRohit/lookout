@@ -102,11 +102,20 @@ local function days(y, m, d)
   local doe = yoe * 365 + math.floor(yoe / 4) - math.floor(yoe / 100) + doy
   return era * 146097 + doe - 719468
 end
-function M.parse_time(s)
+function M.parse_time(s, strict)
   if type(s) ~= "string" then return nil end
   local y, mo, d, h, mi, se, rest = s:match("^(%d%d%d%d)%-(%d%d)%-(%d%d)[Tt ](%d%d):(%d%d):(%d%d)(.*)$")
   if not y then return nil end
   local frac = rest:match("^%.(%d+)") or ""
+  if strict then
+    local zone = rest:gsub("^%.%d+", "")
+    local zh, zm = zone:match("^[+-](%d%d):(%d%d)$")
+    if zone ~= "Z" and zone ~= "z" and (not zh or tonumber(zh)>23 or tonumber(zm)>59) then return nil end
+    local year, month, day = tonumber(y), tonumber(mo), tonumber(d)
+    local leap = year%4 == 0 and (year%100 ~= 0 or year%400 == 0)
+    local last = ({31,leap and 29 or 28,31,30,31,30,31,31,30,31,30,31})[month]
+    if not last or day<1 or day>last or tonumber(h)>23 or tonumber(mi)>59 or tonumber(se)>59 then return nil end
+  end
   local t = days(tonumber(y), tonumber(mo), tonumber(d)) * 86400 + tonumber(h) * 3600 + tonumber(mi) * 60 + tonumber(se)
   if frac ~= "" then t = t + tonumber("0." .. frac:sub(1, 9)) end
   local sign, oh, om = rest:match("([%+%-])(%d%d):?(%d%d)$")

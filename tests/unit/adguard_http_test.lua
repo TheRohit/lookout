@@ -56,6 +56,7 @@ T.test("adguard_http: bounded loopback GET, paths, credentials and framing", fun
     end
     reply = "HTTP/1.1 403 Forbidden\r\n\r\n"
     assert(select(2,http.get(ctx,link,status)) == "adguard_auth")
+    T.eq(select(2,http.get(ctx,link,"/control/clients")), "adguard_forbidden")
     reply = 'HTTP/1.1 302 Found\r\n\r\n{}'
     T.eq(select(2,http.get(ctx,link,status)), "adguard_redirect")
     reply = 'HTTP/1.0 200 OK\r\n\r\n{}' .. string.rep(' ',cap)
@@ -104,4 +105,57 @@ T.test("adguard_http: HTTPS pins every request and passes auth only through stdi
     curl = ""
     assert(select(2,http.get(ctx,link,status)) == "adguard_no_curl")
   end)
+end)
+
+T.test("adguard_http: writes are bounded, never replayed and never return upstream text", function()
+  local link={url="http://localhost:3000",user="u",password="p"}
+  local calls, reply = 0, 'HTTP/1.0 200 OK\r\n\r\nnot public'
+  stub({ask=function(_,_,req)
+    calls=calls+1
+    if calls==1 then
+      T.ok(req:find("POST /control/filtering/set_rules HTTP/1.0",1,true))
+      T.ok(req:find('{"rules":[]}',1,true))
+    end
+    return reply
+  end},function()
+    T.ok(not http.post(ctx,link,"/control/install/configure",{}))
+    T.same(http.post(ctx,link,"/control/filtering/set_rules",{rules={}}),{})
+    reply=nil
+    T.eq(select(2,http.post(ctx,link,"/control/protection",{enabled=false})),"adguard_unverified")
+    T.eq(calls,2)
+    reply='HTTP/1.0 200 OK\r\n\r\n{"updated":'
+    T.eq(select(2,http.post(ctx,link,"/control/filtering/refresh",{})),"adguard_unverified")
+    T.eq(calls,3)
+    reply='HTTP/1.0 200 OK\r\n\r\n{"enabled":true,"filters":[],"user_rules":null}'
+    T.same(http.get(ctx,link,"/control/filtering/status").user_rules,{})
+    reply='HTTP/1.0 200 OK\r\n\r\n{"enabled":true,"filters":[]}'
+    T.eq(http.get(ctx,link,"/control/filtering/status").user_rules,nil)
+    reply='HTTP/1.0 200 OK\r\n\r\n{"filters":[],"other":[{"user_rules":null}],"label":"}{"}'
+    T.eq(http.get(ctx,link,"/control/filtering/status").user_rules,nil)
+    reply='HTTP/1.0 200 OK\r\n\r\n{"filters":[],"other":{"user_rules":null},"user_rules" : null}'
+    T.same(http.get(ctx,link,"/control/filtering/status").user_rules,{})
+  end)
+end)
+
+T.test("adguard_http: HTTPS writes keep auth on stdin and clean up only their own payload", function()
+  local link = {url="https://192.168.1.2", user="u", password="p"}
+  local path, calls, refuse = nil, 0, false
+  stub({sh=function() return "/bin/curl" end,
+    writef_private=function(p, data)
+      if refuse then return false end
+      T.ok(data:find("test.example", 1, true) and not data:find("dTpw"))
+      path = p; return true
+    end,
+    remove=function(p) T.eq(p, path); path = nil; return true end,
+    run_for=function(cmd, seconds, input)
+      calls = calls + 1
+      T.ok(input:find("Basic dTpw") and not cmd:find("dTpw") and not cmd:find("test.example",1,true))
+      T.ok(cmd:find("@" .. path, 1, true)); T.eq(seconds, 21)
+      return "", "timeout"
+    end}, function()
+      local function post() return http.post(ctx,link,"/control/filtering/set_rules",{rules={"test.example"}}) end
+      T.eq(select(2,post()),"adguard_unverified"); T.eq(path,nil); T.eq(calls,1)
+      refuse=true
+      T.eq(select(2,post()),"adguard_storage"); T.eq(calls,1)
+    end)
 end)

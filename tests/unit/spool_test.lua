@@ -243,6 +243,16 @@ T.test("contract: the VPN jobs answer 202 { job }, 409 busy / vendor firmware, 4
   T.eq(st, "202 Accepted"); T.match(b.job, "^m%-", "not taken yet: the request's id is the job's")
 end)
 
+T.test("submit -> take: a tenth request stays behind the ninth", function()
+  local _, run = fresh()
+  local writer = dofile(T.ROOT .. "/router/lib/lookout/spool.lua")
+  local ids = {}
+  for i = 1, 12 do ids[i] = assert(writer.submit(run, "adblock_update", {})) end
+  local reqs = spool.take(run, 12)
+  T.eq(#reqs, 12)
+  for i, req in ipairs(reqs) do T.eq(req.id, ids[i]) end
+end)
+
 T.test("submit -> take: atomic files, oldest first, deleted after reading", function()
   local _, run = fresh()
   local a = assert(spool.submit(run, "block", { mac = "02:00:5e:00:00:0a" }))
@@ -332,6 +342,101 @@ T.test("process: background actions go to their own process (command-job.lua); t
   local id = spool.submit(run, "sync_test", { sink = sink })
   spool.process(run, { sync_test = function() ran[#ran + 1] = "inline"; return { ok = true } end }, { start = function() return false end })
   T.eq(ran[#ran], "inline"); T.eq(spool.result(run, id).ok, true)
+end)
+
+T.test("adguard: process guard excludes both replacement and promotion; release checks ownership", function()
+  local d, run = fresh()
+  local S = require("lookout.jobs").store({sys=sys, dir=run .. "/cmd-done"})
+  local lock = S.pdir .. "/adguard.lock"
+  local guard = S.pdir .. "/adguard.guard"
+  local job = {action="adguard_install", args={}, lock="adguard"}
+  assert(S:put_secret("old", job))
+  T.writef(lock, "start old")
+  -- A different process is essential: lockf locks belong to the process.
+  local child = string.format([[
+    package.path = %q .. "/router/lib/?.lua;" .. package.path
+    local sp = require "lookout.spool"
+    local sys = require "lookout.sys"
+    local run = %q
+    sys.exec = function() error("unexpected spawn") end
+    sp.START_S = 0
+    assert(sp.starter({run=run,base="."})({id="other",action="adguard_install",args={}}))
+    assert(sp.result(run,"other").error == "adguard_busy")
+    assert(not sp.claim(run,"old"))
+  ]], T.ROOT, run)
+  assert(sys.try_locked(guard, function()
+    T.eq(os.execute("lua -e " .. q(child)), 0)
+    return true
+  end))
+  T.eq(sys.readf(lock), "start old")
+  T.eq(pcall(sys.try_locked, guard, function() error("interrupted") end), false)
+  assert(S:put_secret("new", job))
+  T.writef(lock, "start new")
+  local req = assert(spool.claim(run, "new"))
+  local marker = sys.readf(lock)
+  spool.release(run, req)
+  T.ok(not sys.exists(lock))
+  assert(S:put_secret("next", job))
+  T.writef(lock, "start next")
+  local nextreq = assert(spool.claim(run, "next"))
+  spool.release(run, req)
+  T.ok(sys.readf(lock) ~= marker and sys.exists(lock))
+  spool.release(run, nextreq)
+  -- Recovery after a worker dies, and fail closed on a guard open error.
+  local exec = sys.exec
+  sys.exec = function() end
+  T.writef(lock, "pid 999999 abandoned")
+  local start = spool.starter({run=run,base="."})
+  local ok, err = pcall(start, {id="recovered",action=job.action,args={}})
+  sys.exec = exec
+  assert(ok,err)
+  T.eq(sys.readf(lock), "start recovered")
+  assert(sys.remove(guard))
+  sys.mkdir(guard)
+  T.eq(spool.claim(run,"recovered"), nil)
+  T.eq(sys.readf(lock), "start recovered")
+  os.execute("rm -rf " .. q(d))
+end)
+
+T.test("queries: elapsed deadline survives clock rollback; revocation retries failed replies", function()
+  local d, run = fresh()
+  sys.mkdir(run .. "/cmd-done/private")
+  local read, write, exec, time = sys.readf, sys.writef, sys.exec, sys.time
+  local up, wall, fail = 100, time()
+  sys.time = function() return wall end
+  sys.readf = function(p) if p == "/proc/uptime" then return tostring(up) end; return read(p) end
+  sys.writef = function(p, ...) if p == fail then return false end; return write(p, ...) end
+  sys.exec = function() end
+  local ok, err = pcall(function()
+    local start = spool.starter({run=run,base=".",queries_ok=function() return true end})
+    for _, id in ipairs({"published", "waiting"}) do
+      assert(start({id=id,action="adguard_filter",args={request={action="queries"}}}))
+      local req = assert(spool.claim(run, id))
+      if id == "published" then
+        assert(spool.record(run,id,{ok=true,result={queries={"private"}}},"adguard_filter"))
+      end
+      spool.release(run, req)
+      up, wall = up + 29, wall + 9
+      T.ok(require("lookout.query_permit").allowed(run,id))
+      up, wall = up + 11, wall + 11
+      T.ok(not require("lookout.query_permit").allowed(run,id))
+      fail = run .. "/cmd-done/" .. id .. ".json"
+      spool.process(run,{})
+      T.eq(require("lookout.query_permit").invalidate(run), nil)
+      T.eq(require("lookout.query_permit").admit(run, {id="new",args={request={action="queries"}}},
+        {queries_ok=function() return true end}), "adguard_storage")
+      if id == "published" then
+        T.match(read(fail), "private")
+        T.eq(spool.result(run,id).error,"adguard_privacy")
+      end
+      fail = nil
+      spool.process(run,{})
+      T.eq(sys.loadjson(run .. "/cmd-done/" .. id .. ".json").error,"adguard_privacy")
+    end
+  end)
+  sys.readf, sys.writef, sys.exec, sys.time = read, write, exec, time
+  os.execute("rm -rf " .. q(d))
+  assert(ok,err)
 end)
 
 T.test("process: a locked background action is refused busy while its process lives", function()

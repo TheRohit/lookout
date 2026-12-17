@@ -2080,6 +2080,57 @@ No redirects or proxies. The form and transport share address test cases in
 `tests/fixtures/adguard-origins.json`; only the router resolves and pins names.
 This is deliberately separate from the original plain HTTP probe transport above.
 
+`adguard_filter_job.lua` handles the separate filtering action. Managed installs
+use the existing loopback account. External connections share the saved-login
+guard across every worker request. A separate 0600 `adguard-grant.json` beside
+the login holds a random generation and a digest binding it to the credentials.
+Reconnect and disconnect remove it. Revoke checks the grant revision locally
+and unlinks the file even if the server is unreachable. All key holders share access.
+`adguard_filters.lua` projects list IDs and names without subscription URLs,
+hashes a stable snapshot and plans one allowlisted POST. Read before and after;
+never replay an ambiguous write. This is not an upstream compare-and-swap:
+simultaneous edits outside Lookout can still race. Legacy rule writers queue
+through the collector. The collector and workers serialize startup, claim
+and release via a separate lock inode. Legacy writes and scheduled refresh
+check the same reservation and the pending restart marker before acting.
+Only the two catalog HTTPS blocklists can be added. Refresh and toggle
+cannot fetch arbitrary URLs. AdGuard handles redirects and resolution.
+A zero refresh count cannot prove that downloads succeeded. Permission
+changes report the persisted grant even when a subsequent status read fails.
+Installer recovery still uses `adguard-install.pending` and `can_resume`.
+The dashboard serializes these jobs in `call.js` and keeps device drafts in
+`protection.js` across dashboard refreshes and tab changes. Settings hashes
+such as `#blocking/queries` identify the editor. `filtering.js` clears queries
+on navigation or visibility changes. Without a managed installation or the
+optional `adblock.filter_access` hint, device pages skip DNS jobs entirely.
+A 403 on a management path reports `adguard_forbidden`. A 401 or a 403
+on the status check still triggers the sign-in guard.
+
+Device controls use a separate on-demand revision in `adguard_policies.lua`.
+Read /control/blocked_services/all (512 KiB ceiling for its embedded artwork;
+other reads remain 256 KiB), /control/dhcp/status and /control/clients.
+Return only service IDs/names and eligible single clients. Never bind by IP,
+auto_clients or the local neighbor table. The revision covers the connection,
+full persistent records, lease bindings, local route and service catalog.
+Preserve unknown fields, privacy flags, schedules and tags on the whole-client
+POST. Recheck immediately before every write, including after a slow resolver test. The upstream update is by name, not
+conditional on the old ID: simultaneous external rename/reuse can still race.
+No delete operation. DNS changes share the adguard lock and the encrypted
+resolver preflight in dns_provider.lua; the filtering grant alone is never
+sufficient to change DNS. The managed upstream path retains dnsmasq on port 54.
+
+Query search needs a loaded, empty collector privacy map and verified active
+storage. A fresh install can have no privacy file until its first opt-in;
+an existing file must be readable and empty. USB storage must match the router marker. Only a fixed 50-entry window is requested;
+search and projection are local. The collector issues one short-lived permit
+in cmd-done, checked again at worker completion and API delivery, invalidated
+by privacy mode, disabling per-device site lists, history erasure, storage fallback,
+collector startup or connection/access changes. `query_permit.lua` uses /proc/uptime
+to expire results after 30 s. API reads report the remaining milliseconds. Rename the permit before replacing the terminal result;
+a failed replacement stays masked and is retried by the collector. Privacy actions can proceed once the old permit is gone. New queries wait for cleanup. Results never enter state or sync.
+Run `node dev/test-filtering.mjs`, `python3 dev/test_mock_filtering.py` and
+the adguard_filter Lua suites. Use the mock's `--adguard-mine` for editing.
+
 Config (`config.lua`, UCI section in brackets): `[dns] source` (`dnsmasq`/`adguard`/`none`),
 `adguard_url`, `adguard_user`, `adguard_pass_file`; `[adblock] engine` (`hosts`/`adguard`);
 `[flows] source` (`procfs`/`nlbwmon`); `[storage] mode`, `write_budget_mb` (25),

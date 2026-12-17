@@ -413,6 +413,7 @@ local function guard(t)
   lastguard = t
   local ev = ST.check(t)
   if ev == "lost" then
+    if not sys.replay then require("lookout.query_permit").revoke(RUN) end
     -- the precious files are in memory: give the RAM copy of the data dir what reload() reads
     if L.loaded.names then writef(DATA .. "/names.json", json.stringify(L.names)) end
     if L.loaded.blocked then writef(DATA .. "/blocked.json", json.stringify(L.blocked)) end
@@ -987,6 +988,7 @@ local function reload()
     if ok and f.per_device_domains ~= nil and f.per_device_domains ~= N.truthy(cfg.per_device_domains) then
       cfg.per_device_domains = f.per_device_domains; cfg.src.per_device_domains = "api"
       L.perdom = f.per_device_domains
+      if not L.perdom and not sys.replay then require("lookout.query_permit").revoke(RUN) end
       if not sys.replay then writef(RUN .. "/config.json", json.stringify(CONFIG.public(cfg))) end
     end
   end
@@ -1025,9 +1027,11 @@ do local ok, err = pcall(update_start); if not ok then warn("update: ", err) end
 local SPOOL = require "lookout.spool"
 local SPATHS, HANDLERS, START
 if not sys.replay then
+  require("lookout.query_permit").revoke(RUN)
   SPATHS = SETUPD.paths(cfg)
   -- the slow ones (spec.background: cloud sync's network calls, setup's steps) run in command-job.lua
-  START = SPOOL.starter({ run = RUN, base = BASE, scriptenv = SCRIPTENV })
+  START = SPOOL.starter({ run = RUN, base = BASE, scriptenv = SCRIPTENV,
+    queries_ok = function() return L.loaded.privacy and not next(L.privacy) and not ST.state.fallback end })
   -- remote access: long work starts as remote-job.lua in the background; its tick needs the same object
   local okR, r = pcall(function() return require("lookout.remote.handlers").new({ cfg = cfg, base = BASE, data = DATA, run = RUN, scriptenv = SCRIPTENV }) end)
   if okR then REMOTE = r else warn("remote: ", r) end

@@ -1,0 +1,134 @@
+:root .app .dnsBox{padding:0 20px;flex:none;display:block;line-height:1.45;color:var(--t1);font-size:13px}
+.dnsRow,.dnsHead,.dnsFoot,.dnsActions,.dnsServ{display:flex;align-items:center;gap:14px}
+.dnsRow,.dnsHead,.dnsFoot,.dnsServ{justify-content:space-between}
+.dnsAlert,.dnsDanger{color:var(--red-t)!important}
+.dnsBox b,.dnsPanel b{font-weight:550}
+.dnsHead{padding:18px 0 15px}
+.dnsHead strong{font-size:15px;font-weight:600;letter-spacing:-.025em}
+.dnsRow{min-height:54px;padding:13px 0;border-top:1px solid var(--line)}
+.dnsRow:first-child{border-top:none}
+.dnsRow>div:first-child{flex:auto;min-width:0}
+.dnsHelp{display:block;color:var(--t2);font-size:12px;line-height:1.45;margin:4px 0 0}
+.dnsRow .dnsHelp{max-width:56ch}
+.dnsFoot{padding:14px 0 16px;border-top:1px solid var(--line)}
+.dnsActions{gap:8px;flex-shrink:0}
+.dnsRow>.sw{flex:none}
+.dnsBtn,.dnsChoice,.dnsLink,.dnsField{font:500 13px/1.3 Inter,system-ui,sans-serif;color:var(--t1);border-radius:8px;display:inline-flex;align-items:center;gap:9px;min-height:32px;padding:0 12px;background:var(--card);border:1px solid var(--line-2);white-space:nowrap;justify-content:center;flex:none}
+.dnsBtn.chosen{background:var(--blue);color:white;border-color:transparent}
+.dnsChoice,.dnsLink{background:transparent;border:none;padding:0;color:var(--blue)}
+:root[data-theme=dark] :is(.dnsLink,.dnsChoice){color:#82adff}
+.dnsChoice{color:var(--t1)!important;font-weight:450}
+.dnsChoice svg{width:15px;height:15px;stroke:var(--t3);fill:none;stroke-width:1.7;stroke-linecap:round;stroke-linejoin:round}
+.dnsFoot .dnsHelp{margin:0}
+.dnsPanel{width:min(440px,calc(100% - 28px));background:var(--card);border:1px solid var(--line);padding:21px 22px 18px;border-radius:12px;box-shadow:0 12px 42px #0002}
+.dnsPanel h2{font:600 18px/1.35 Inter,system-ui,sans-serif;color:var(--t1);letter-spacing:-.03em;margin:0 0 8px}
+.dnsPanel p{margin:0 0 18px;font:400 13px/1.55 Inter,system-ui,sans-serif;color:var(--t2)}
+.dnsPanel p b{color:var(--t1)}
+.dnsPanel .dnsActions{justify-content:flex-end;margin-top:22px}
+.dnsField{display:flex;gap:8px;justify-content:flex-start;color:var(--t3);font-weight:400}
+.dnsServ{padding:11px 0;border-bottom:1px solid var(--line);gap:11px}
+.dnsServ>span:nth-child(2){flex:1}
+.dnsServ .atile{display:grid;place-items:center;width:25px;height:25px;border-radius:7px;overflow:hidden}
+.dnsServ .atile img{height:19px;width:19px}
+.dnsUn{font-size:13px;color:var(--t2);line-height:1.55;margin:0 0 14px;max-width:69ch}
+@media(max-width:760px){
+:root .app .dnsBox{padding:0 14px}
+.dnsBtn,.dnsChoice,.dnsLink,.dnsField{min-height:36px;font-size:12.5px}
+.dnsBtn{padding:0 11px}
+.dnsHead{padding:14px 0 12px}
+.dnsRow{gap:10px;padding:11px 0;min-height:54px}
+.dnsFoot{padding:12px 0;gap:8px}
+.dnsRow.fit{align-items:flex-start;flex-direction:column;gap:9px}
+.dnsPanel{margin:auto auto 14px;padding:19px 17px 17px}
+.dnsBox .dnsHelp{font-size:12px}
+}
+.dnsBox .dnsField{margin-bottom:11px}
+@media(max-width:760px){
+#detail .dnsBox .dnsRow{min-height:49px;padding:8px 0}
+#detail .dnsBox .dnsHead{padding:12px 0 11px}
+#detail .dnsBox .dnsFoot{padding:10px 0 12px}
+#detail .dnsBox .dnsRow>.dnsChoice{min-height:32px}
+}
+.dnsPick{display:flex;align-items:center;justify-content:space-around;gap:2px;background:var(--soft);padding:3px;border-radius:9px}
+.dnsPick>*{flex:1;padding:8px 0;text-align:center}
+.dnsPick button[aria-pressed=true]{background:var(--card);border-radius:7px;box-shadow:0 0 0 1px var(--line),0 1px 3px #0001}
+.dnsLookup,.dnsSearchBar,.dnsOutcome{display:flex;align-items:center;gap:10px;justify-content:space-between}
+.dnsQueryHead{padding:16px 0 13px;line-height:1.5}
+.dnsQueryHead .dnsHelp{margin-top:4px}
+.dnsSearchBar{margin-bottom:10px}
+.dnsSearchBar .dnsField{flex:1;min-width:0;margin:0}
+.dnsLookup{border-top:1px solid var(--line);padding:12px 0;min-height:62px}
+.dnsLookup>div:first-child{min-width:0;overflow-wrap:anywhere}
+.dnsLookup .dnsHelp{font-size:12px;margin-top:4px;line-height:1.45}
+.dnsOutcome .dnsBtn{min-width:64px}
+.dnsAlert,.dnsBox .dnsPending{font-weight:550;font-size:13px}
+.dnsBox .dnsPending{color:var(--t1)}
+[data-theme=dark] .dnsPanel{background:#1b1b1b;border-color:#3b3b3b}
+[data-theme=dark] .dnsPanel .dnsPick{background:#101010}
+@media(min-width:761px){:root .app #detail .dnsBox{padding:0 16px}}
+@media(max-width:760px){
+ .dnsOutcome{display:flex;flex-direction:column;gap:4px}
+ .dnsOutcome b.dnsAlert{font-size:12px}
+ .dnsBox .dnsLookup .dnsHelp{font-size:11.5px}
+ .dnsLookup{padding:9px 0}
+ .dnsBox .dnsLink,#detail .dnsBox .dnsRow .dnsChoice{min-height:36px}
+ .dnsBox .dnsSearchBar .dnsLink{padding:0 4px}
+}
+.dnsPick button[aria-pressed=true]{background:var(--blue-soft);color:var(--blue);box-shadow:inset 0 0 0 1px var(--blue)}
+[data-theme=dark] .dnsPick button[aria-pressed=true]{background:#1a2b4a;color:#b0cbff;box-shadow:inset 0 0 0 1px #779eee}
+.dnsHead,.dnsRow,.dnsPanel,.dnsSites>li{overflow-wrap:anywhere}
+.dnsHead>div,.dnsSites>li>:first-child{min-width:0}
+.dnsBox .dnsBtn{max-width:52%;white-space:normal}
+.dnsBox .dnsChoice svg{flex:none}
+.dnsPanel{color:var(--t1);font:400 13px/1.45 Inter,system-ui,sans-serif;max-height:90dvh}
+.dnsPanel::backdrop{background:#0007}
+[data-theme=dark] .dnsPanel::backdrop{background:#000b}
+.dnsPick button{border:0;background:none;color:var(--t1);min-height:36px}
+.dnsCatalog{max-height:42dvh;overflow:auto;overscroll-behavior:contain}
+.dnsServ{cursor:pointer}
+.dnsServ input{width:17px;height:17px;accent-color:var(--blue)}
+.dnsField{width:100%;margin-top:10px;color:var(--t1)}
+.dnsBack{align-self:flex-start;min-height:36px}
+.dnsBtn:disabled{opacity:.6;cursor:default}
+#dnsDevice,#dnsSettings{flex:none;min-width:0}
+#dnsDevice .dnsBox{margin:0}
+#detail .recordbody>.dnsHelp{margin:12px 0}
+#detail .recordbody .dnsSites>li{display:flex;gap:10px;align-items:center;padding:9px 0;min-height:52px}
+#detail .recordbody .dnsSites>li>span:first-child{flex:1;white-space:normal}
+#detail .recordbody .dnsSites>li>span:nth-child(2){font-size:12px;color:var(--t2)}
+#detail .recordbody .dnsSites small{display:block;margin-top:4px;font-size:12px}
+#detail .recordbody .dnsSites .dnsBtn{min-width:76px}
+#detail .devsection .btns:first-child{border-top:0}
+@media(max-width:760px){
+ .dnsSwitch .dnsHelp{display:none}
+ .dnsBox select,.dnsField{font-size:16px}
+ .dnsPanel{margin-top:auto}
+}
+.dnsStats{display:flex;gap:14px;padding:17px 0}
+.dnsStats>div{flex:1}
+.dnsStats strong{display:block;font-size:24px;line-height:1.3;font-weight:500;letter-spacing:-.04em;margin-top:6px}
+.dnsStats .dnsHelp{margin:0}
+.dnsStats>div+div{border-left:1px solid var(--line);padding-left:16px}
+:root[data-redesign] #sAd.hasProtection :is(#sAdTop,.th .r,#sAdKv>div:has([data-tip][data-k="list"])){display:none!important}
+:root[data-redesign] #dnsConnection #agLink{border:0}
+:root[data-redesign] #agFilters .dnsBack{width:fit-content;justify-content:flex-start;margin-right:auto}
+#agNotice:empty{display:none}
+:root[data-redesign] #v-settings #sBack.dnsBack{display:inline-flex;align-items:center;gap:4px;min-height:36px;margin:0 0 6px -5px}
+#dnsDevices h2{font-size:15px;margin:20px 0 10px;font-weight:570}
+#dnsSettings #agDetails{min-height:36px}
+#dnsSettings #agLink{padding-top:0}
+#dnsSettings #agTitle{display:none}
+#dnsSettings #agConnectionBody{border-top:1px solid var(--line)}
+#dnsSettings .dnsFoot{padding-block:10px}
+:root[data-redesign] #v-settings #sAd.compactBlocker:not(.expanded)>:not(.th,#builtSummary,#builtOptions,#sAdMsg){display:none!important}
+:root[data-redesign] #v-settings #builtSummary{border:0;padding-bottom:2px;font-size:13px;min-height:40px}
+#builtSwitch .sw{display:flex}
+#builtOptions{justify-content:flex-start;margin-bottom:6px}
+:root[data-redesign] .app .dnsBox select.dnsBtn{
+  appearance:none;min-width:0;width:auto;max-width:55%;field-sizing:content;
+  font:450 13px/1.4 Inter,system-ui,sans-serif;color:var(--t1);text-align:right;text-overflow:ellipsis;
+  border:0;padding:0 20px 0 0;cursor:pointer;
+  background:transparent url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='16' height='16' viewBox='0 0 20 20'%3E%3Cpath d='M5 8l5 5 5-5' stroke='%23888' fill='none' stroke-width='1.7'/%3E%3C/svg%3E") no-repeat right center;
+}
+.dnsBox select option{background:var(--card);color:var(--t1)}
+#detail .recordbody>.dnsRow{font-size:13px}

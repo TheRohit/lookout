@@ -1,0 +1,49 @@
+#agFilters { min-width:0; width:100%; max-width:920px; margin-inline:auto; gap:12px }
+#agBody { display:grid; grid-template-columns:minmax(0,1fr); gap:12px; min-width:0; margin:0; padding:0; border:0 }
+#agFilters .card { display:block; min-width:0; padding:16px; overflow-wrap:anywhere }
+#agFilters .agRow { display:flex; flex-wrap:wrap; align-items:center; gap:8px }
+#agFilters .agText { flex:1 1 240px; min-width:0 }
+#agFilters .agButtons { display:flex; flex-wrap:wrap; gap:8px; align-items:center }
+#agFilters .agRow:has(> .agButtons) { justify-content:space-between }
+#agFilters [data-action="domain"] .agRow { display:grid; grid-template-columns:minmax(0,1fr) auto auto }
+#agFilters h2,#agFilters h3 { flex:1 1 auto; margin:0; line-height:1.35; font-weight:600 }
+#agFilters h2 { font-size:18px }
+#agFilters h3,#agFilters summary { font-size:15px; font-weight:600; line-height:1.4 }
+#agFilters summary { cursor:pointer }
+#agFilters p,#agNotice,#agResults { font-size:13px; line-height:1.5; color:var(--t2); margin:0 }
+#agFilters strong { font-size:14px; line-height:1.4; font-weight:600; color:var(--t1) }
+#agFilters p { margin-top:4px }
+#agFilters .agRow + .agRow { border-top:1px solid var(--line); margin-top:12px; padding-top:12px }
+#agFilters form .agRow,#agFilters summary + *,#agFilters textarea,#agResults:not(:empty) { margin-top:12px; border:0; padding-top:0 }
+#agFilters :is(input,select,textarea) { min-width:0; max-width:100%; box-sizing:border-box; border:1px solid var(--line-2); border-radius:8px; background:var(--card); color:var(--t1); padding:5px 9px; font:inherit; font-size:14px; line-height:1.4 }
+#agFilters input { flex:1 1 200px }
+#agFilters textarea { display:block; width:100%; resize:vertical; margin-bottom:10px; padding:9px }
+#agFilters :is(input,select,.btn2) { min-height:32px }
+#agFilters :disabled:not(fieldset) { opacity:.6; cursor:wait }
+#agDevices,#agPolicyNotice { scroll-margin-block:90px; font-size:14px; line-height:1.4 }
+#agPolicyNotice:not(:empty),#agDevices .agRow { margin-top:12px }
+#agDevices .linkbtn { text-align:left; white-space:normal; overflow-wrap:anywhere; min-height:36px }
+#agDevices label { display:flex; flex-wrap:wrap; align-items:center; gap:8px; min-height:36px; margin-top:8px }
+#agDevices input[type="checkbox"] { flex:none; width:18px; height:18px; min-height:0; padding:0; accent-color:var(--blue) }
+#agDevices select:disabled { cursor:not-allowed }
+#agDevices .agOptions { min-width:0; border:0; padding:0 0 0 26px; margin:0 }
+#agFindService { width:100%; margin-top:8px }
+#agDevices .agServices { display:grid; grid-template-columns:repeat(auto-fit,minmax(min(160px,100%),1fr)); gap:0 8px; max-height:40vh; overflow:auto }
+#agNotice:empty { display:none }
+#agNotice.agError { color:var(--red-t); scroll-margin-block:90px }
+@media(max-width:600px) {
+  #agFilters .card { padding:12px }
+  #agFilters :is(input,select,.btn2) { min-height:36px }
+  #agFilters :is(input,select,textarea) { font-size:16px }
+  #agFilters h2 { order:-1; flex-basis:100% }
+  #agReload { margin-left:auto }
+  #agFilters .agText { flex-basis:100% }
+  #agFilters [data-action="domain"] .agRow { grid-template-columns:1fr 1fr }
+  #agFilters #agDomain { grid-column:1 / -1 }
+}
+:root[data-redesign] #v-settings #agFilters{gap:12px}
+#agFilters #agReload{align-self:flex-end}
+#agFilters .dnsQueryHead{padding-top:0}
+#agFilters .dnsFoot{margin-top:12px;padding-bottom:0}
+#agFilters .dnsLookup{color:var(--t1)}
+#agFilters .dnsLookup .dnsHelp{font-variant-numeric:tabular-nums}

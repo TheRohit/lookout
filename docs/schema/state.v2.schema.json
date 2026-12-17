@@ -509,6 +509,9 @@
               "enum": [
                 "google",
                 "cloudflare",
+                "cloudflare_doh",
+                "google_doh",
+                "adguard_doq",
                 "isp",
                 "custom"
               ]
@@ -577,6 +580,7 @@
         },
           "engine": {"enum": ["hosts", "adguard"], "description": "absent: hosts (the built-in list)"},
           "lists": {"type": "array", "items": {"type": "string"}, "description": "AdGuard Home: the names of the lists turned on"},
+          "filter_access": {"type": "boolean", "description": "A saved external filtering grant may be available. Jobs verify the grant before use."},
           "extra_list": {"type": "boolean", "description": "AdGuard Home lookout installed still has the list lookout added before 0.9.10 (adguard_drop_list takes it off)"},
           "rss_bytes": {"type": "integer", "minimum": 0, "description": "AdGuard Home's memory (resident)"},
           "adguard": {"type": "object", "description": "the offer to switch to AdGuard Home (adguard_install); absent where it can never run",

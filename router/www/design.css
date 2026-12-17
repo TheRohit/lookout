@@ -508,7 +508,7 @@
 [data-redesign] #v-logs .tagx{background:none; box-shadow:none; padding:0 4px 0 0; font-weight:600; font-size:12px}
 [data-redesign] #v-logs .nod .linkbtn.blue{color:var(--blue); font-weight:500}
 /* The read-only connection does not depend on the built-in blocker probe. */
-[data-redesign] #sAd #agLink:not([hidden]){display:grid !important; gap:12px; border-top:1px solid var(--hair); padding:14px 0; font-size:13px; line-height:18px; overflow-wrap:anywhere}
+[data-redesign] :is(#sAd,#dnsConnection) #agLink:not([hidden]){display:grid !important; gap:12px; border-top:1px solid var(--hair); padding:14px 0; font-size:13px; line-height:18px; overflow-wrap:anywhere}
 [data-redesign] #agTitle{font-size:13px; line-height:18px; font-weight:500; margin:0 0 4px}
 [data-redesign] #agLink .note{margin:0; line-height:18px}
 [data-redesign] #agLink :is(.agLine,.agActions){display:flex; flex-wrap:wrap; align-items:center; gap:8px}

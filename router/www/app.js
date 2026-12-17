@@ -329,7 +329,7 @@ dlg.addEventListener('mousedown', e => { if (e.target === dlg) fin(null); });
 // POST op=login sets an HttpOnly cookie, so page scripts never hold the key. Any request answered
 // 401 brings this box up (call.js onAuth); requests and their failures are call.js's.
 function showKey(err) {
-  resetAgLink();
+  resetAgLink(); window.LK_FILTERING?.leave(); window.LK_PROTECTION?.signOut();
   clearHistoryCache();
   deviceIcons = new Map();
   iconRequest = null;
@@ -355,7 +355,7 @@ function keyWho() {
 window.LOOKOUT_CALL.onAuth(() => { lastStateRev = null; lastEvRev = null; lastRawEvents = null; clearTimeout(pollTimer); showKey(''); });
 let sessionExpired = false, feederStopped = false;
 window.LOOKOUT_CALL.onSession(() => {
-  sessionExpired = true; resetAgLink(); clearTimeout(pollTimer);
+  sessionExpired = true; resetAgLink(); window.LK_FILTERING?.leave(); window.LK_PROTECTION?.signOut(); clearTimeout(pollTimer);
   const l = $('live');
   l.dataset.s = 'session'; l.className = 'pill bad'; l.style.cursor = 'pointer';
   l.innerHTML = '<span class="d"></span>Session expired · Reload';
@@ -509,16 +509,17 @@ function adState() {   // null: no ad blocker on this router
   if (adPend.on != null && (a.on === adPend.on || Date.now() - adPend.at > 20000)) adPend.on = null;
   return adPend.on == null ? a : { ...a, on: adPend.on, busy: adPend.on && !a.count };
 }
-const AD_RO = 'Managed by AdGuard Home. Change it there; lookout only shows it.';
+const AD_RO = 'Open Blocking in Settings to connect and manage rules.';
 /* AdGuard Home in place of the built-in list: installed from the firmware's package feed by the router
    (adguard_install), taken back out (adguard_remove). AG.busy: which of the two is running */
 const AG = { busy: null, until: null };
-/* Read-only link, independent of the block list and DNS source. Only check on entry
+/* External connection, independent of the block list and DNS source. Only check on entry
    to Settings → Blocking (including after a failed check), never on the dashboard refresh tick. */
 const linkAG = { data: null, uncertain: false, busy: '', error: '', visited: false, at: 0, epoch: 0 };
 function agReason(code) {
   return ({
     adguard_internal: 'The router could not finish the check. Try again or check the router logs.',
+    adguard_forbidden: 'The server denied access to these settings.',
     adguard_auth: 'Sign-in failed. Check the username and password before trying again.',
     adguard_wait: 'Too many sign-in attempts. Wait 15 minutes before trying again.',
     adguard_large: 'The server returned too much data to check its lists.',
@@ -569,7 +570,7 @@ function agSummary(r) {
   if (typeof r.protection === 'boolean') details.push('Protection ' + (r.protection ? 'on' : 'off'));
   if (typeof r.filtering === 'boolean') details.push('Filtering ' + (r.filtering ? 'on' : 'off'));
   for (const [k, label] of [['rules', 'rule'], ['lists', 'list']]) if (Number.isSafeInteger(r[k])) details.push(r[k].toLocaleString() + ' ' + label + (r[k] === 1 ? '' : 's'));
-  return 'Connected' + address + (r.version ? ' · ' + esc(r.version) : '') + (details.length ? '<br>' + details.join(' · ') : '');
+  return (r.editable ? 'Connected · Filtering changes allowed' : 'Connected (read-only)') + address + (r.version ? ' · ' + esc(r.version) : '') + (details.length ? '<br>' + details.join(' · ') : '');
 }
 function closeAgForm() {
   $('agPassword').value = ''; $('agForm').reset(); $('agForm').hidden = true; $('agEdit').setAttribute('aria-expanded', 'false');
@@ -596,13 +597,12 @@ function drawAgLink(a) {
   const { data, busy, error } = linkAG, state = data?.state;
   const saved = state === 'connected' || state === 'unavailable';
   const editing = !$('agForm').hidden;
-  // An existing working probe already displays this server. Never hide a
-  // separately saved login, even if the probe starts working later.
+  // Keep the existing probe summary. A separate sign-in is needed only for edits.
   const covered = a?.engine === 'adguard' && !a.msg && !saved && !editing && !error && state !== 'interrupted';
-  $('agLink').hidden = state === 'managed' || state === 'unsupported' || covered;
+  $('agLink').hidden = state === 'managed' || state === 'unsupported';
   if ($('agLink').hidden) return;
-  const compact = state === 'absent' && !editing && !error;
-  $('agTitle').textContent = saved ? 'Read-only connection' : 'Existing DNS blocker';
+  const compact = (state === 'absent' || covered) && !editing && !error;
+  $('agTitle').textContent = saved ? 'Connection details' : 'Existing DNS blocker';
   $('agInfo').hidden = compact;
   const previous = saved && data.url && error && editing && !linkAG.uncertain;
   put('agSummary', busy === 'status' ? 'Checking connection…'
@@ -612,7 +612,7 @@ function drawAgLink(a) {
     : 'Status unknown. A verified connection will replace any saved connection.');
   $('agError').textContent = error;
   $('agEdit').hidden = (!data && busy === 'status') || agRetry();
-  $('agEdit').textContent = saved ? 'Reconnect' : compact ? 'Connect existing DNS blocker' : 'Connect';
+  $('agEdit').textContent = saved ? 'Reconnect' : covered ? 'Connect to manage rules' : compact ? 'Connect existing DNS blocker' : 'Connect';
   $('agRefresh').hidden = compact || data?.reason === 'adguard_auth' || (!data && busy === 'status');
   $('agForget').hidden = !saved;
   $('agActions').hidden = editing || ($('agEdit').hidden && $('agForget').hidden && $('agRefresh').hidden);
@@ -626,9 +626,13 @@ async function requestAgLink(action, fields = {}, reconcile = false) {
   linkAG.busy = action; linkAG.error = '';
   if (action !== 'status' || reconcile) drawAdSettings();
   try {
-    const r = await call('x', 'adguard_connection', { action, ...fields });
+    const r = await call('x', 'adguard_connection', { action, ...fields }, undefined, { long: true });
     if (epoch !== linkAG.epoch) return;
     if (!r?.ok || !['absent','detected','connected','unavailable','managed','unsupported','interrupted'].includes(r.state)) throw new Error();
+    if (action !== 'status') {
+      window.LK_PROTECTION?.signOut();
+      if (D.adblock) D.adblock.filterAccess = false;
+    }
     linkAG.data = r; linkAG.uncertain = false;
     if (!reconcile || $('agForm').hidden || ['unsupported','managed'].includes(r.state)) closeAgForm();
   } catch (f) {
@@ -651,7 +655,10 @@ async function requestAgLink(action, fields = {}, reconcile = false) {
     drawAdSettings();
     if (reconcile && !$('agForm').hidden) $('agPassword').focus();
     else if (action === 'connect' && linkAG.error && !$('agForm').hidden) $(linkAG.error === agReason('adguard_auth') ? 'agPassword' : 'agUrl').focus();
-    else if (action !== 'status') $('agEdit').focus({ preventScroll: true });
+    else if (action === 'connect' && !linkAG.error && !$('dnsSettings').hidden) {
+      $('dnsSettings').querySelector('button')?.focus({preventScroll:true});
+      $('sTitle').scrollIntoView({block:'start'});
+    } else if (action !== 'status') $('agEdit').focus({ preventScroll: true });
   }
 }
 $('agRefresh').onclick = () => { requestAgLink('status'); drawAdSettings(); };
@@ -696,7 +703,7 @@ function agRows(a) {   // the Settings rows about AdGuard Home ('' when there is
     if (AG.busy === 'drop' && AG.until && (!a.extra_list || Date.now() > AG.until)) AG.busy = AG.until = null;
     const drop = AG.busy === 'drop';
     return (a.extra_list ? sRow('Extra list', `<button class="btn2 ghost" id="agDrop"${drop ? ' disabled' : ''}>${drop ? 'Removing' : 'Remove it'}</button>`, 'StevenBlack Unified, which earlier versions of lookout added. It repeats most of AdGuard Home\'s own list and uses about 50 MB of memory.', 'agextra') : '')
-      + sRow('AdGuard Home', `<a href="${esc(a.link || '#')}" target="_blank" rel="noopener">Open ↗</a><button class="btn2 ghost" id="agPass">Copy password</button>`, 'Sign in to its page as lookout. Rules per device, its query log and more lists are set there.', 'agui')
+      + sRow('AdGuard Home', `<a href="${esc(a.link || '#')}" target="_blank" rel="noopener">Open ↗</a><button class="btn2 ghost" id="agPass">Copy password</button>`, 'Sign in to its page as lookout. Open the server for advanced settings.', 'agui')
       + `<div tabindex="0" data-k="agback" data-tip="Removes AdGuard Home and frees its storage. The built-in list and your allowed domains come back."><span class="k">Built-in list instead</span><span class="v"><button class="btn2 ghost" id="agRemove"${busy ? ' disabled' : ''}>${busy ? 'Switching back' : 'Switch back'}</button></span></div>`;
   }
   if (a.engine === 'adguard' || !g || (!agCanInstall() && AG.busy !== 'install')) return '';
@@ -723,7 +730,7 @@ async function agInstall() {
 async function agRemove() {
   if (AG.busy) return;
   const yes = await ask({ title: 'Switch back to the built-in list?', ok: 'Switch back', danger: true,
-    body: 'AdGuard Home is removed with its settings and lists, and the built-in list blocks again. Name lookups pause for a few seconds.' });
+    body: 'AdGuard Home is removed with its settings and lists, and the built-in list blocks again. It uses unencrypted DNS. If the current provider cannot be verified, the router uses its previous DNS settings. Name lookups pause for a few seconds.' });
   if (!yes) return;
   AG.busy = 'remove'; drawAdSettings();
   try { await call('x', 'adguard_remove', {}, undefined, { long: true }); toast('Back on the built-in list'); AG.until = Date.now() + 60000; }
@@ -758,11 +765,51 @@ const adDomains = a => `${(a.count || 0).toLocaleString()} domains${a.updated ? 
 const sRow = (k, v, tip, id) => `<div${tip ? ` tabindex="0" data-k="${id}" data-tip="${tip}"` : ''}><span class="k">${k}</span><span class="v">${v}</span></div>`;   // data-k lets keep() give focus back
 const sSt = (k, t) => `${SI(k)}<span>${t}</span>`;
 const adUpd = { at: 0, focus: false };   // Update now: show it as running for a few seconds even if the router finishes between two refreshes
+function showDetails(open) {
+  $('agConnectionBody').hidden = !open;
+  $('agDetails').setAttribute('aria-expanded', String(open));
+}
+$('agDetails').onclick = () => showDetails($('agConnectionBody').hidden);
+function builtOptions(open) {
+  $('sAd').classList.toggle('expanded', open);
+  $('builtOptions').textContent = open ? 'Hide lists and settings' : 'Show lists and settings';
+  $('builtOptions').setAttribute('aria-expanded', String(open));
+}
+$('builtOptions').onclick = () => {
+  builtOptions(!$('sAd').classList.contains('expanded'));
+  drawAdSettings();
+};
 function drawAdSettings() {
   const a = adState(), q = D.dns.today;
   drawAgLink(a);
+  if (agActive()) {
+    const saved = ['connected','unavailable'].includes(linkAG.data?.state);
+    const server = a?.managed && a.engine === 'adguard' && !!window.LK_PROTECTION;
+    $('sAd').classList.toggle('hasProtection', server);
+    $('adH2').textContent = server ? 'Server settings' : saved && a?.engine !== 'adguard' ? 'Built-in ad blocker' : 'Ad blocker';
+    const linked = saved && !!window.LK_PROTECTION;
+    const destination = linked ? $('agConnectionBody') : $('sAd');
+    if ($('agLink').parentNode !== destination) {
+      destination.insertBefore($('agLink'), linked ? null : $('sAd').lastElementChild);
+      (linked ? $('agDisconnect') : $('agActions')).append($('agForget'));
+      showDetails(false);
+    }
+    $('dnsConnection').hidden = !linked;
+    if (linked && (linkAG.error || !$('agForm').hidden)) showDetails(true);
+    $('agForget').disabled = !!linkAG.busy || !$('agForm').hidden;
+    const compact = linked && a?.engine !== 'adguard' && a?.managed;
+    const toggle = $('adOn2').closest('label'), holder = compact ? $('builtSwitch') : $('sAd').querySelector('.th .r');
+    if (toggle.parentNode !== holder) holder.append(toggle);
+    $('builtSummary').hidden = $('builtOptions').hidden = !compact;
+    $('sAd').classList.toggle('compactBlocker', !!compact);
+    if (!compact) builtOptions(false);
+    window.LK_PROTECTION?.settings(a, linkAG.data, linkAG.busy || !$('agForm').hidden);
+  }
   offCard($('adOn2').closest('.card2'), 'Ad blocker', a ? '' : D.why('adblock'), apOff('adblock')); offCard($('allowForm').closest('.card2'), 'Allowed domains', a ? '' : D.why('adblock'), apOff('adblock'));
-  $('sDeny').hidden = !a?.managed || a.engine === 'adguard';
+  const collapsed = $('sAd').matches('.compactBlocker:not(.expanded)');
+  if (collapsed || $('sAd').classList.contains('hasProtection')) $('sAllow').hidden = true;
+  $('allowForm').querySelector('button').classList.toggle('ghost', $('sAd').classList.contains('compactBlocker'));
+  $('sDeny').hidden = collapsed || !a?.managed || a.engine === 'adguard';
   if (!a) return;
   const loading = a.on && a.busy && !a.count, busy = a.busy || Date.now() - adUpd.at < 4000, ro = !a.managed; $('adOn2').checked = a.on; $('adOn2').disabled = ro;
   $('allowForm').hidden = ro;
@@ -773,7 +820,7 @@ function drawAdSettings() {
       <div class="xstat"><div class="k">Domains on the list</div><div class="xbig">${(a.count || 0).toLocaleString()}</div></div></div>`); }
   const ae = document.activeElement, upd = ae && ae.id === 'adUpdate' || adUpd.focus && !busy && S.view === 'settings' && (!ae || ae === document.body);   // a disabled button drops focus; hand it back
   if (!busy) adUpd.focus = false;
-  if (put('sAdKv', (a.on && !loading ? sRow('Status', sSt('ok', 'On')) : '')
+  if (put('sAdKv', (a.on && !loading && !(a.engine === 'adguard' && a.managed) ? sRow('Status', sSt('ok', 'On')) : '')
     + (ro ? sRow('Managed by', '<span>AdGuard Home</span>', AD_RO, 'ro')
       : (a.engine === 'adguard' ? ((ls => sRow(ls.length > 1 ? 'Block lists' : 'Block list', `<span>${esc(ls.join(', ') || 'None turned on')}</span>`, `AdGuard Home refreshes ${ls.length > 1 ? 'them' : 'it'} every day.`, 'list'))(a.extra_list ? a.lists.filter(n => n !== 'StevenBlack Unified') : a.lists))
         : sRow('Block list', `<a href="https://github.com/StevenBlack/hosts" target="_blank" rel="noopener">StevenBlack Unified ↗</a>`, 'Ads and malware. Refreshed daily around 4 AM.', 'list'))
@@ -864,7 +911,8 @@ function drawHero() {
     ap ? ['isp', 'Main router', esc(u.gateway_ip4 || 'the router that connects to the internet'), L.isp, svgI('gw', 15)]
        : ['isp', esc(ispShort()), `the first hop in ${D.isp ? esc(D.isp) + "'s" : 'your provider’s'} network`, L.isp, ispTile(11)]
   ];
-  const actDns = !ap && !D.bridge ? dnsProvider() : null;
+  const active = !ap && !D.bridge ? (dnsPend.busy ? D.dns.upstream?.provider : dnsProvider()) : null;
+  const actDns = active === 'google_doh' ? 'google' : active === 'cloudflare_doh' ? 'cloudflare' : active;
   const actIdx = actDns ? pings.findIndex(p => p[0] === actDns) : -1;
   if (actIdx > 0) pings.unshift(pings.splice(actIdx, 1)[0]);
   put('hPings', D.bridge ? '' : pings.map(([id, n, to, v, tile]) =>
@@ -1553,6 +1601,7 @@ function deviceRecords(d, bodyOnly = false) {
     ...(logs ? [] : [['week', 'Last 7 days'], ['month', 'Last 30 days']]), ...dates.filter(day => /^\d{4}-\d\d-\d\d$/.test(day) && day < (logs ? calendarDay(D.ts, 1) : activityDay(1))).map(day => [day, shortDate(day)])];
   if (!periods.some(([k]) => k === range)) periods.push([range, shortDate(range)]);
   const kind = S.activityKind;
+  const domains = !logs && kind === 'domains' && D.sites && window.LK_PROTECTION?.domains(d.mac);
   const head = logs ? '<b>Connectivity</b>' : opts('activityKind', 'Group activity by', kind, [['apps', 'Apps'], ['domains', 'Domains'], ['destinations', 'Destinations'], ['flows', 'Connections']]);
   const view = recordsView;
   const connection = kind === 'flows', destination = kind === 'destinations';
@@ -1619,13 +1668,14 @@ function deviceRecords(d, bodyOnly = false) {
     rows = records.slice(0, S.recordLimit).map(r => {
       const meta = [r.app, r.ip !== r.name && r.ip, r.proto && `${String(r.proto).toUpperCase()} ${r.port || ''}`, r.ts && `${shortDate(calendarDay(r.ts))}, ${clk(r.ts).replace(/ /g, '\u00a0')}`].filter(Boolean);
       const count = r.queries == null ? '' : `${r.queries.toLocaleString()} ${r.queries === 1 ? 'lookup' : 'lookups'}`;
+      if (domains?.row) return domains.row(r.name, count);
       return `<li>${kind === 'apps' ? appTile(r.name, 12, 'mini') : ''}<span class="${kind !== 'apps' ? 'sen' : ''}">${esc(r.name)}${meta.length ? `<small>${meta.map(x => `<span class="recordpart">${esc(x)}</span>`).join(' · ')}</small>` : ''}</span><span>${r.bytes != null ? bytes(r.bytes) + (count ? `<small>${count}</small>` : '') : r.detail || count || '—'}</span></li>`;
     });
     if (!message && !rows.length && !note) message = live ? 'No recent activity.' : 'No saved activity in this period.';
     if (records.length > rows.length) rows.push('<li><button class="linkbtn blue" data-record-more>Show more</button></li>');
   }
   if (noMatch) message = 'No matches. <button type="button" class="linkbtn blue" data-clear-records>Clear search</button>';
-  const body = `${message || note ? `<p class="dim">${message || note}</p>` : ''}<ul>${rows.join('')}</ul>`;
+  const body = `${message || note ? `<p class="dim">${message || note}</p>` : ''}${domains && (rows.length || !domains.row) ? domains.scope : ''}<ul${domains?.row ? ' class="dnsSites"' : ''}>${rows.join('')}</ul>`;
   return bodyOnly ? body : `<div class="card records">${controls}<div class="recordbody">${body}</div></div>`;
 }
 function refreshRecordRows() {
@@ -1658,7 +1708,7 @@ function drawDetail(force) {
   const focused = !force && d && d.mac === S.panelMac && !d.private && box.contains(document.activeElement);
   const editing = focused && document.activeElement.matches('#recordSearch,select[data-record]');
   if (focused && !editing && document.activeElement.tagName === 'SELECT') return;
-  if (!d) { box.innerHTML = D.devices.length + D.offline.length ? '<div class="card pad dim">Pick a device from the list.</div>'
+  if (!d) { window.LK_PROTECTION?.reset(); box.innerHTML = D.devices.length + D.offline.length ? '<div class="card pad dim">Pick a device from the list.</div>'
     : '<div class="card pad dnone"><b>No devices seen yet</b><p>Phones, laptops and TVs show up here within a minute of joining Wi-Fi or plugging in, with their speed' + (apOff('dns') ? ' and signal' : ', signal and apps') + '.</p></div>'; return; }
   const wifi = d.link === 'wifi', wired = d.link === 'wired', apn = wifi ? apOf(d) : null;
   const r = (d.node ? D.apRadios.find(x => x.id === d.radio) : D.radios.find(x => x.id && x.id === d.radio) || D.radios.find(x => x.band === d.band)) || {};
@@ -1672,6 +1722,7 @@ function drawDetail(force) {
   if (S.panelMac !== d.mac) Object.assign(S, { panelMac: d.mac, tab: 'overview', logRange: 'all', activityRange: 'live', activityKind: 'apps', recordLimit: 50 });
   const tabs = [['overview', 'Overview'], ...(d.private ? [] : [['activity', 'Activity'], ['logs', 'Logs']]), ['controls', 'Controls']];
   if (!tabs.some(([key]) => key === S.tab)) S.tab = 'overview';
+  window.LK_PROTECTION?.device(d, D.ap || d.private ? '' : S.tab, S.activityKind);
   const cap = S.caps[d.mac], left = cap ? Math.ceil((cap - Date.now()) / 1000) : 0, canCap = D.has('capture'), canBlock = D.has('block');
   const hop = (ic, t, ...sub) => `<div class="hop"><div class="hi">${ic}</div><div class="hx"><b>${t}</b>${sub.filter(Boolean).map(x => `<span>${x}</span>`).join('')}</div></div>`;
   const rate = v => d.offline || v == null ? '—' : mbps(v) + ' Mbps';
@@ -1732,6 +1783,7 @@ function drawDetail(force) {
     ${d.roams.length ? roamCard(d) : ''}
     </div>
     <div class="devsection"${S.tab === 'controls' ? '' : ' hidden'}>
+    <div id="dnsDevice" hidden></div>
     <div class="card">
       ${vpnCtl(d)}
       <div class="btns">
@@ -1749,6 +1801,7 @@ function drawDetail(force) {
         <label class="sw"><input type="checkbox" role="switch" id="devPrivacy" aria-labelledby="devPrivacyTitle" aria-describedby="devPrivacyHelp"${d.private ? ' checked' : ''}${privacyPending.has(d.mac) ? ' disabled' : ''}><i aria-hidden="true"></i></label></div>
       <div class="devprivacy-row"><p>Erasing history does not delete copies already sent to cloud destinations.</p><button class="btn dng" data-act="erase_history"${privacyPending.has(d.mac) ? ' disabled' : ''}>Erase history</button></div>
     </div></div>`;
+  window.LK_PROTECTION?.mount();
 }
 
 /* ---------- topology: fixed-size nodes on a tree, laid out to fit the width ---------- */
@@ -2191,17 +2244,25 @@ const sitesPend = { on: null, at: 0 };   // the switch shows the new state until
 const sitesOn = () => { if (sitesPend.on != null && (D.sites === sitesPend.on || Date.now() - sitesPend.at > 20000)) sitesPend.on = null; return sitesPend.on ?? D.sites; };
 const dnsPend = { val: null, at: 0, busy: false };
 const dnsProvider = () => { const cur = D && D.dns && D.dns.upstream && D.dns.upstream.provider; if (dnsPend.val && !dnsPend.busy && (cur === dnsPend.val || Date.now() - dnsPend.at > 20000)) dnsPend.val = null; return dnsPend.val || cur || null; };
-const dnsName = p => p === 'google' ? 'Google' : p === 'cloudflare' ? 'Cloudflare' : p === 'isp' ? `${ispShort()} (automatic)` : 'Custom';
+const encryptedDns = { cloudflare_doh: 'Cloudflare (DoH)', google_doh: 'Google (DoH)', adguard_doq: 'AdGuard (DoQ)' };
+const managedDns = () => D.adblock?.managed && D.adblock.engine === 'adguard' && D.dns.upstream?.editable;
+const dnsName = p => encryptedDns[p] || (p === 'google' ? 'Google' : p === 'cloudflare' ? 'Cloudflare' : p === 'isp' ? `${ispShort()} (automatic)` : 'Custom');
 async function setDnsProvider(provider) {
-  if (!['google', 'cloudflare', 'isp'].includes(provider)) return;
+  if (!['google', 'cloudflare', 'isp'].includes(provider) && !(managedDns() && Object.keys(encryptedDns).includes(provider))) return;
   const focused = document.activeElement && document.activeElement.id === 'dnsProv';
   dnsPend.val = provider; dnsPend.at = Date.now(); dnsPend.busy = true;
   $('sDns').__h = '';
   drawSettings(true); drawHero();
   try {
-    await call('x', 'dns_provider', { provider });
+    await call('x', 'dns_provider', { provider }, undefined, { long: true });
+    dnsPend.at = Date.now();
     toast(`DNS provider set to ${dnsName(provider)}`);
-  } catch (f) { dnsPend.val = null; failed(f, "Couldn't change the DNS provider."); }
+  } catch (f) { dnsPend.val = null; failed(f, "Couldn't change the DNS provider.", {
+    adguard_busy: 'Another DNS change is in progress. Try again shortly.',
+    dns_clock: 'Check the router’s date and time first.',
+    dns_test: 'The encrypted DNS test failed. Your previous provider is still in use.',
+    dns_unverified: 'Check the current provider in AdGuard Home before trying again.',
+  }); }
   dnsPend.busy = false;
   $('sDns').__h = '';
   drawSettings(true); drawHero();
@@ -2447,10 +2508,11 @@ function drawSettings(force) {
   const dnsRow = !up ? '' : up.editable
     ? sRow('DNS provider', `<select class="ssel" id="dnsProv" aria-label="DNS provider"${dnsPend.busy ? ' disabled' : ''}>`
       + (dp === 'custom' ? '<option value="custom" selected disabled>Custom</option>' : '')
+      + (managedDns() ? Object.entries(encryptedDns).map(([id, label]) => `<option value="${id}"${dp === id ? ' selected' : ''}>${label}</option>`).join('') : '')
       + `<option value="google"${dp === 'google' ? ' selected' : ''}>Google (8.8.8.8)</option>`
       + `<option value="cloudflare"${dp === 'cloudflare' ? ' selected' : ''}>Cloudflare (1.1.1.1)</option>`
       + `<option value="isp"${dp === 'isp' ? ' selected' : ''}>${esc(ispShort())} (automatic)</option></select>`,
-      'Server that looks up site names for your network.', 'dnsprov')
+      managedDns() ? 'DoH (HTTPS) and DoQ (QUIC) encrypt lookups from the router to the provider, without a plain DNS fallback.' : 'Server that looks up site names for your network.', 'dnsprov')
     : sRow('DNS provider', `<span>${esc(dnsName(dp))}</span>`, 'Set outside lookout. Change it in AdGuard Home or on the router.', 'dnsprov');
   if (force || document.activeElement !== $('dnsProv')) put('sDns', dnsRow);
   $('sShell').hidden = !g;
@@ -2586,7 +2648,11 @@ function render() {
     if (linkAG.busy) resetAgLink();
     else if (linkAG.visited) { closeAgForm(); linkAG.visited = false; }
   }
-  const viewAt = S.view, wait = needScripts(viewAt);
+  const pane = filteringPane();
+  if (S.view !== 'clients' && !agActive() && !pane) window.LK_PROTECTION?.reset();
+  if (!pane) window.LK_FILTERING?.leave();
+  else linkAG.at = 0;
+  const viewAt = pane ? 'filtering' : S.view, wait = needScripts(viewAt);
   if (wait) wait.then(() => { lazyErr.delete(viewAt); if (D) render(); }).catch(() => {
     if (!lazyErr.has(viewAt)) { lazyErr.add(viewAt); toast('Could not load this page. Trying again.', 'bad'); }
   });
@@ -2633,7 +2699,7 @@ function drawBanner() {
    up new entries. The web server answers a page address with index.html (uhttpd -E, packaging/values.conf;
    router/httpd.lua; dev/mock.py), and index.html sends /devices/ and deeper addresses back to /devices. ---------- */
 const SLUG = { dash: '', ins: 'insights', map: 'map', wifi: 'wifi', channels: 'channels', topo: 'topology', radios: 'radios', aps: 'access-points', clients: 'devices', vpn: 'vpn', flows: 'live', perf: 'performance', logs: 'logs', settings: 'settings', sync: 'sync', remote: 'remote' };
-const BYSLUG = { ...Object.fromEntries(Object.entries(SLUG).map(([v, s]) => [s, v])), home: 'dash', 'index.html': 'dash' };   // /home and /index.html are Home too
+const BYSLUG = { ...Object.fromEntries(Object.entries(SLUG).map(([v, s]) => [s, v])), home: 'dash', filtering: 'settings', 'index.html': 'dash' };   // /home and /index.html are Home too
 // the page is the address's last part; what comes before it is where the dashboard lives (/ on a router)
 const BASE = location.pathname.replace(/[^/]*$/, '');
 const routeView = () => location.pathname.startsWith(BASE) ? BYSLUG[location.pathname.slice(BASE.length)] : undefined;
@@ -2654,7 +2720,8 @@ const go = (view, mac) => {
   if (view === 'settings') mac = undefined;
   const ap = view === 'aps' ? mac || null : null; if (view === 'aps') mac = undefined;   // go('aps', id): an access point's page
   const usage = view === 'logs' ? mac || null : null; if (view === 'logs') mac = undefined;
-  const from = here(), push = view !== S.view || section !== S.section || !!mac !== S.md || (!!mac && mac !== S.sel) || ap !== (S.view === 'aps' ? S.ap : null) || usage !== usageMac;
+  const from = S.view === 'settings' && S.section === 'blocking' && view === 'settings' && section.startsWith('blocking/') ? 'blocking' : here();
+  const push = view !== S.view || section !== S.section || !!mac !== S.md || (!!mac && mac !== S.sel) || ap !== (S.view === 'aps' ? S.ap : null) || usage !== usageMac;
   if (push) remember();
   S.section = section; usageMac = usage; if (usageMac) setPane('day');
   S.view = view; S.ap = ap; S.fopen = false; S.md = !!mac; if (mac) S.sel = mac; render(); $('main').scrollTop = 0; $('detail').scrollTop = 0;
@@ -2860,17 +2927,34 @@ $('theme').addEventListener('click', () => setTheme(root.dataset.theme === 'dark
 const smallSettings = matchMedia('(max-width:760px)');
 smallSettings.addEventListener('change', () => { if (S.view === 'settings') drawSection(); });
 const sectionLinks = [...$('sIdx').querySelectorAll('a')];
-const sectionFromURL = () => sectionLinks.find(a => a.hash === location.hash)?.hash.slice(1) || '';
+const blockingPages = {queries:'Recent DNS queries', devices:'Device protection', domain:'Domain rules', rules:'Custom rules', lists:'Filter lists'};
+function filteringPane() {
+  if (S.view !== 'settings' || !S.section?.startsWith('blocking/')) return '';
+  const key = S.section.slice(9);
+  return Object.hasOwn(blockingPages,key) ? key : '';
+}
+function sectionFromURL() {
+  if (location.pathname.endsWith('/filtering') || location.hash === '#filtering') return 'blocking';
+  if (location.hash.startsWith('#blocking/')) return Object.hasOwn(blockingPages,location.hash.slice(10)) ? location.hash.slice(1) : 'blocking';
+  return sectionLinks.find(a => a.hash === location.hash)?.hash.slice(1) || '';
+}
 function drawSection() {
-  const current = sectionLinks.find(a => !a.hidden && a.hash === '#' + S.section) || sectionLinks.find(a => a.hash === '#history');
+  const pane = filteringPane(), section = pane ? 'blocking' : S.section;
+  const current = sectionLinks.find(a => !a.hidden && a.hash === '#' + section) || sectionLinks.find(a => a.hash === '#history');
   $('v-settings').classList.toggle('indexOnly', !S.section);
   for (const a of sectionLinks) {
     a.classList.toggle('on', a === current);
     if (a === current && (S.section || !smallSettings.matches)) a.setAttribute('aria-current', 'page'); else a.removeAttribute('aria-current');
   }
-  const title = current.querySelector('span').firstChild.textContent;
+  const editor = pane && !D.ap && current.hash === '#blocking';
+  $('sBack').classList.toggle('dnsBack', !!editor);
+  $('sBack').lastChild.textContent = editor ? 'Blocking' : 'Settings';
+  $('sBack').href = editor ? '#blocking' : 'settings';
+  const title = editor ? blockingPages[pane] : current.querySelector('span').firstChild.textContent;
   if ($('sTitle').textContent !== title) $('sTitle').textContent = title;
-  for (const panel of $('sDetail').querySelectorAll('.scol')) panel.hidden = panel.dataset.section !== current.hash.slice(1);
+  for (const panel of $('sDetail').querySelectorAll('.scol')) panel.hidden = panel.dataset.section !== (editor ? 'filtering' : current.hash.slice(1));
+  if (editor && !sessionExpired && window.LK_PROTECTION) window.LK_FILTERING?.draw(pane);
+  else if (!editor) window.LK_FILTERING?.leave();
 }
 $('sMenu').addEventListener('click', e => {
   const a = e.target.closest('a');
@@ -2879,6 +2963,10 @@ $('sMenu').addEventListener('click', e => {
 });
 $('sBack').addEventListener('click', e => {
   e.preventDefault();
+  if (filteringPane()) {
+    if (history.state?.from === 'blocking') return history.back();
+    return go('settings','blocking');
+  }
   const focus = () => $('sMenu').querySelector('h1').focus({ preventScroll: true });
   if (history.state?.from === 'settings-index') {
     addEventListener('popstate', focus, { once: true }); history.back();
@@ -2953,7 +3041,17 @@ const apKit = { go, back, leave: apLeave, toList: () => { S.ap = null; record(fa
   brandSvg, BRAND, SIG_GOOD, clampTitles, nowS, Box: () => Box(), BOX: () => BOX(), AP_BLOCKED, ownName: () => ownName() };
 // the VPN page (vpn.js): its place in the history and the helpers it draws with
 const vpnKit = { go, refresh: () => poll(), failed, gl, bytes, mbps, isRandom, clampTitles, nowS, view: () => S.view, SHIELD: VPN_SHIELD };
-window.LK = { ask, appTile, svgI, devIcon, drawBanner, D: () => D, ap: apKit, vpn: vpnKit, box: () => D ? BOX() : 'router', Box: () => D ? Box() : 'Router', boxed, isp: () => D && D.isp, homeCC: () => D && D.wan && D.wan.home_cc, logsFilter: null, chanBand: null,
+window.LK = { go, openControls(mac) {
+    go('clients',mac);
+    S.tab = 'controls';
+    drawDetail(true);
+  }, refreshRecordRows, accessChanged: (link, result) => {
+    if (linkAG.data !== link) return;
+    linkAG.data = {...link, editable:result.editable, grant_rev:result.grant_rev};
+    if (D.adblock) D.adblock.filterAccess = result.editable;
+    if (result.status_unavailable) return requestAgLink('status');
+    drawAdSettings();
+  }, ask, appTile, svgI, devIcon, drawBanner, D: () => D, ap: apKit, vpn: vpnKit, box: () => D ? BOX() : 'router', Box: () => D ? Box() : 'Router', boxed, isp: () => D && D.isp, homeCC: () => D && D.wan && D.wan.home_cc, logsFilter: null, chanBand: null,
   menus: { nodes: nodeMenu, day: () => D.days.slice().reverse().map(d => ({ t: dayName(d), on: d === dayPick, go: () => setDay(d) })),
     daymore: () => [{ t: 'Download usage totals (CSV)', go: dayDownload }],
     clientsmore: () => [{ t: 'Download shown devices (CSV)', go: deviceDownload }],

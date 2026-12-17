@@ -3,6 +3,12 @@
 All notable changes to lookout. Versions follow `packaging/VERSION`; the packages are
 `<version>-r<release>`.
 
+## Unreleased
+
+### Added
+
+- **DNS protection** (#82) lets you manage filtering from Settings → Blocking, set rules from device activity and customize protection for individual devices. Existing connections require permission before edits or recent query access.
+
 ## 1.0.7: a year of history on a USB drive, and a deeper device page
 
 ### Added

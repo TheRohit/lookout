@@ -546,6 +546,7 @@ local OPS = {
   update_install = { method = "POST", action = "update_install" },
   adguard_install = { method = "POST", action = "adguard_install" }, adguard_remove = { method = "POST", action = "adguard_remove" },
   adguard_connection = { method = "POST", action = "adguard_connection", args = function(req) return { connection = req.body } end },
+  adguard_filter = { method = "POST", action = "adguard_filter", args = function(req) return { request = req.body } end },
   adguard_login = { method = "POST", action = "adguard_login" },
   adguard_drop_list = { method = "POST", action = "adguard_drop_list" },
   dns_provider = { method = "POST", action = "dns_provider" },

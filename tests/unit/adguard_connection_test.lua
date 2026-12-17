@@ -30,6 +30,7 @@ end)
 
 local function rig(fn)
   local ctx = {run="/run",cfg={}}
+  local grant = "/etc/lookout/adguard-grant.json"
   local auth = ctx.run .. "/cmd-done/private/adguard-auth"
   local x = {requests=0, writes=0}
   local old = {get=http.get}
@@ -37,6 +38,11 @@ local function rig(fn)
   stub("readf",function(p) if p == "/etc/config/lookout" then return "config lookout" end end)
   stub("time",function() return x.clock or 1000 end)
   stub("lstat",function(p)
+    if p=="./data/adguard-grant.json" then return nil end
+    if p==grant then
+      if x.grant then return {type="reg",uid=0,size=#x.grant,modestr=x.grantmode or "rw-------"} end
+      return nil
+    end
     if p=="/etc/lookout/adguard-install.pending" then return nil end
     if p=="/etc/lookout" then
       if x.missing then return nil end
@@ -46,6 +52,7 @@ local function rig(fn)
     if x.file then return {type="reg",uid=0,size=#x.file,modestr=x.mode or "rw-------"} end
   end)
   stub("loadjson",function(p)
+    if p==grant then return sys.json.parse(x.grant) end
     if p==auth then return x.auth and sys.json.parse(x.auth) or {} end
     T.eq(p,file); return sys.json.parse(x.file)
   end)
@@ -57,12 +64,13 @@ local function rig(fn)
     return 0
   end)
   stub("writef_private",function(p,s)
+    if p==grant then x.grant=s; return true end
     if p==auth then x.auth=s; return true end
     T.eq(p,file); x.writes=x.writes+1
     if x.full then return false end
     x.file=s; return true
   end)
-  stub("remove",function(p) if p==auth then x.auth=nil; return true end; T.eq(p,file); x.file=nil; return true end)
+  stub("remove",function(p) if p==grant then if x.unlink_fails then return false end; x.grant=nil; return true end; if p==auth then x.auth=nil; return true end; T.eq(p,file); x.file=nil; return true end)
   http.get=function(_,a,path)
     x.requests=x.requests+1
     x.last=a
@@ -254,4 +262,41 @@ T.test("adguard_connection: private spool, lock contention and failed handoff ne
     T.eq(sys.readf(lock),owner)
   end
   os.execute("rm -rf "..run)
+end)
+
+T.test("adguard_connection: grants are bound to this save; reconnect resets access",function()
+  rig(function(x,run)
+    assert(run(link))
+    local initial=assert(C.load({})); T.eq(initial.editable,false)
+    local first=initial.generation
+    assert(C.permission({},initial,true)); T.ok(run().editable)
+    local granted=assert(C.load({})); T.ok(granted.editable and granted.generation~=first)
+    x.fail=true; T.eq(select(2,run(link)),"adguard_auth"); T.ok(C.load({}).editable)
+    x.fail=false; assert(run(link))
+    local fresh=assert(C.load({})); T.eq(fresh.editable,false); T.ok(fresh.generation~=granted.generation)
+    x.file=sys.json.stringify(link); T.eq(C.load({}).editable,false) -- legacy connection
+    x.file='[]'; T.eq(select(2,C.load({})),"adguard_storage")
+  end)
+end)
+
+T.test("adguard_connection: grant is private, bound, and removable without a remote check", function()
+  rig(function(x,run,cfg)
+    assert(run(link))
+    local c=assert(C.load(cfg)); assert(C.permission(cfg,c,true))
+    T.ok(C.grant_hint(cfg))
+    local rev=run().grant_rev
+    x.grantmode="rw-r--r--"; T.eq(C.load(cfg).editable,false); x.grantmode=nil
+    local file=x.file; x.file=file:gsub("private%-pass","different")
+    T.eq(C.load(cfg).editable,false); x.file=file
+    x.unlink_fails=true; T.eq(select(2,run(link)),"adguard_storage"); x.unlink_fails=false
+    x.fail=true; local offline=run()
+    T.eq(offline.grant_rev,rev); T.eq(offline.state,"unavailable")
+    local n=x.requests
+    local handler=require("lookout.adguard_filter_job").handlers({cfg=cfg,run="/run"}).adguard_filter
+    T.eq(select(2,handler({request={action="status"}})),"adguard_auth")
+    x.full=true
+    T.ok(handler({request={action="permission",rev=rev,enabled=false}}).revoked)
+    T.eq(x.requests,n); T.eq(x.grant,nil); T.eq(x.file,file); T.ok(not C.grant_hint(cfg))
+    T.eq(C.load(cfg).editable,false)
+  end)
 end)

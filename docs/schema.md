@@ -748,11 +748,11 @@ lookoutd applies it on its next tick; the document's `features` shows the value 
 
 `dns`: `{ source, logging, all_clients, upstream?, today: { queries, cached, forwarded, failed, blocked },
 apps: [[app, lookups]] }`. `source` is the DNS probe's `src` (`dnsmasq`, `adguard`, `none`).
-`upstream` (when detected on a router): `{ provider: "google" | "cloudflare" | "isp" | "custom", editable: bool }`.
-`POST op=dns_provider` with `{"provider": "google" | "cloudflare" | "isp"}` switches the router's upstream DNS when `editable` is true.
+`upstream` (when detected on a router): `{ provider: "google" | "cloudflare" | "isp" | "google_doh" | "cloudflare_doh" | "adguard_doq" | "custom", editable: bool }`.
+`POST op=dns_provider` with `{provider}` queues a switch when `editable` is true. `custom` is never a target. Encrypted presets require a managed local server. `dns_partial` means the settings or running service could not be reconciled; verify both the router and server before retrying.
 
 `adblock`: `{ on, managed, count, updated, busy, msg, allow[], blocked_today, top: [[domain, hits]], link,
-engine, lists[], extra_list, rss_bytes, adguard }`. `engine` is `adguard` with AdGuard Home (absent: the built-in list).
+engine, lists[], extra_list, rss_bytes, adguard, filter_access? }`. `engine` is `adguard` with AdGuard Home (absent: the built-in list).
 There `count` is the rules in AdGuard's enabled lists, `lists` their names, `allow` its
 `@@||domain^` user rules, `link` its web interface (127.0.0.1 replaced by the router's LAN
 address). An AdGuard Home lookout installed (`adguard_install`) has `managed: true` and the ad
@@ -764,6 +764,8 @@ feed, `mem_bytes` about what it takes, `mem_free_bytes` MemAvailable now (read e
 offered from; `why`
 when `can` is false: `flash`, `ram`, `memory` (under 120 MB available; offered again above 135 MB), `firewall`, `dns_port`, `port_3000`); absent where AdGuard
 Home can never run (vendor firmware, no package manager, an access point).
+
+`adblock.filter_access` is an optional hint for the dashboard. It appears when an external login and a filtering grant are present. It never authorizes an operation. Each worker checks the credentials, grant binding and file permissions before allowing changes.
 
 `app_bytes` (top level, phase 8): `[[app, bytes]]` today, biggest first, at most 20. Present only
 while `caps.flow_bytes.ok`; otherwise per-app figures stay the estimated shares of `insights`.
@@ -874,9 +876,11 @@ use. `POST op=login {"handoff":"<code>"}` signs in with it. While setup is unfin
 | `block`, `unblock` | POST | `{ mac, ... }` → `{ ok }` |
 | `capture` | POST | `{ mac, ip? }` → `{ ok }`: with `ip`, on the network that holds it (the main LAN, or another one a router with stock firmware serves); without, by MAC, for a device seen over IPv6 only |
 | `adblock`, `adblock_update`, `adblock_allow` | POST | ad blocker switch, list update, allowlist |
-| `adguard_connection` | POST | Authenticated, queued. `{action:"status"\|"connect"\|"disconnect"}`; connect also needs `url`, `user` and `password`. Success: `{ok:true,state,url?,reason?,retry?,version?,protection?,filtering?,lists?,rules?}`. State: `absent`, `detected`, `interrupted` (`retry` indicates a resumable first run), `connected`, `unavailable` (saved but not verified now), `managed` or `unsupported`. A rejected saved login pauses checks (`adguard_auth`). Repeated failures return `adguard_wait`. Only enabled blocklists count. No credentials in results. |
+| `adguard_connection` | POST | Authenticated, queued. `{action:"status"\|"connect"\|"disconnect"}`; connect also needs `url`, `user` and `password`. Success: `{ok:true,state,url?,reason?,retry?,version?,protection?,filtering?,lists?,rules?,editable?,grant_rev?}`. State: `absent`, `detected`, `interrupted` (`retry` indicates a resumable first run), `connected`, `unavailable` (saved but not verified now), `managed` or `unsupported`. A rejected saved login pauses checks (`adguard_auth`). Repeated failures return `adguard_wait`. Only enabled blocklists count. No credentials in results. |
 | `adblock_deny` | POST | Built-in blocker only. `{ domain, block }` adds an exact name or removes it when `block` is false. The list is `adblock.deny`. |
 | `reset_all` | POST | Queue erasure of local network history and unsent uploads, then restart the collector. Empty arguments. |
+| `adguard_filter` | POST | Authenticated, queued. `status` returns managed/editable flags, the saved server URL for external connections, optional grant_rev, protection, optional paused_until (Unix seconds), filtering, lists (opaque id, name, enabled, allow, count, optional updated/can_toggle/can_remove/can_refresh), rules, optional rules_locked and a 64-hex rev. Revoke sends permission(enabled=false,rev=grant_rev) and returns revoked=true locally, even offline. Other mutations require the status rev, including permission(enabled=true), protection(enabled, optional minutes 5/30/60), refresh(allow), add(name,url,allow), toggle(id,enabled), remove(id), domain(domain,mode block/allow/clear), rules(rules). Add accepts only catalog blocklists (allow=false). Success returns fresh status; refresh adds updated and updates_confirmed (false for zero). A persisted permission change returns permission_saved=true; if a subsequent read fails, only ok, permission_saved, editable and status_unavailable=true are returned. Reload instead of repeating the write. Separate queries(search?) returns remaining_ms and at most 50 {domain,ts,blocked,client?,device?} rows. Identifiers require per-device site lists. No raw subscription URLs. |
+| `adguard_filter` device policies | POST | Same queue; requires filtering access. `policies` returns {ok,managed,rev,services:[{id,name}],skipped,devices:[{key,kind,identifier,name,configured,...settings}]}. `policy` requires that separate rev, either key or a new client_id, and settings: boolean inherit, filtering, parental, safe_search, safe_browsing, inherit_services; blocked (0–64 distinct service IDs); dns (inherit, google_doh, cloudflare_doh, adguard_doq or unchanged custom). External DNS settings are immutable. Returns the refreshed policies document. |
 | `adguard_install`, `adguard_remove` | POST | `{}`, queued, minutes: AdGuard Home from the firmware's package feed in place of the built-in list (dnsmasq to port 54, AdGuard on 53, lookout restarts), or back. Errors `adguard_<why>` (`install_failed`, `no_answer`, `configured`, `flash`, ...) |
 | `adguard_login` | POST | `{}` → `{ user, pass, link }`: the sign-in lookout made for AdGuard Home's page (only one lookout installed) |
 | `adguard_drop_list` | POST | `{}`: takes the list lookout added before 0.9.10 (StevenBlack Unified) off an AdGuard Home lookout installed (`adblock.extra_list`). Error `adguard_not_managed` |

@@ -154,7 +154,7 @@ or a JSON content type. The LuCI hand-off code is
 `dev/check-schema.py` imports this file and validates state() in every switch combination."""
 import json, random, re, time, math, os, sys, hashlib
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
-import mock_setup, mock_sync, mock_remote, mock_spool, mock_channels, mock_update, mock_vpn, mock_perf
+import mock_filtering, mock_setup, mock_sync, mock_remote, mock_spool, mock_channels, mock_update, mock_vpn, mock_perf
 from http.server import ThreadingHTTPServer, SimpleHTTPRequestHandler
 from urllib.parse import urlparse, parse_qs
 HERE = os.path.dirname(os.path.abspath(__file__))
@@ -205,6 +205,7 @@ def configure(argv):
     if OPT['device'] not in ('airtel', 'generic'): raise SystemExit('mock.py: --device is airtel or generic')
     if OPT.get('setup', 'jio') not in mock_setup.SCEN: raise SystemExit('mock.py: --setup is ' + '|'.join(mock_setup.SCEN))
     FEATURES['per_device_domains'] = bool(OPT.get('sites'))
+    mock_filtering.reset()
     mock_sync.reset(OPT['device'], bool(OPT.get('sync')), FX)
     if OPT.get('update') is True: OPT['update'] = 'available'
     mock_update.reset(OPT.get('update') or ('never' if OPT.get('empty') else 'ok'))
@@ -229,6 +230,7 @@ device_icons = {}
 device_types = {}
 private_devices, erased_devices = set(), set()
 DOMS = {
+ '192.168.1.10': [('icloud.com', 87), ('apple.com', 59), ('cdn.example.org', 34), ('ads.example.org', 28), ('news.example.org', 17)],
  '192.168.1.11': [('cache8-del1.steamcontent.com', 420), ('api.steampowered.com', 80), ('gateway.discord.gg', 40), ('www.msftconnecttest.com', 6)],
  '192.168.1.5': [('api.anthropic.com', 210), ('github.com', 90), ('www.google.com', 60), ('gateway.icloud.com', 33)],
  '192.168.1.8': [('www.youtube.com', 140), ('rr4---sn-ci5gup.googlevideo.com', 120), ('www.netflix.com', 30)],
@@ -1252,6 +1254,7 @@ def adstate():
          'blocked_today': 1873 if on and not busy else 0, 'top': top if on and not busy else [], 'deny': AB['deny'], 'allow': AB['allow'] if managed else [], 'msg': None,
          'link': 'http://192.168.1.1:3000' if mine or not managed else None}
     if mine or not managed: s['engine'] = 'adguard'
+    if OPT.get('adguard-url') and mock_filtering.editable(): s['filter_access'] = True
     if mine:
         s['lists'] = ['AdGuard DNS filter'] + (['StevenBlack Unified'] if OPT.get('adguard-extra') else [])
         s['extra_list'] = bool(OPT.get('adguard-extra')); s['rss_bytes'] = (131 if OPT.get('adguard-extra') else 82) * 1048576
@@ -1260,6 +1263,7 @@ def adstate():
         s['adguard'] = {'can': not low, 'why': 'memory' if low else None, 'download_bytes': 11706936, 'installed_bytes': 33761293, 'free_bytes': 106325606,
                         'mem_bytes': 80 * 1048576, 'mem_free_bytes': (71 if low else 178) * 1048576, 'mem_need_bytes': 120 * 1048576}
     return s
+
 def adguard_connection(a):
     action = a['action']
     if OPT.get('ap') or OPT.get('adguard-mine'):
@@ -1274,24 +1278,30 @@ def adguard_connection(a):
             OPT['adguard-failed'] = failed
             return 400, {'error': 'adguard_wait' if count >= 2 else 'adguard_auth'}
         if urlparse(a['url']).hostname == 'untrusted.lan': return 400, {'error': 'adguard_tls'}
+        mock_filtering.relink()
         OPT.pop('adguard-failed', None)
         OPT['adguard-url'] = a['url']
     elif action == 'disconnect':
+        mock_filtering.relink()
         OPT.pop('adguard-failed', None)
         OPT.pop('adguard-url', None)
     url = OPT.get('adguard-url')
     if url:
+        state = mock_filtering.request({'action': 'status'}, False, True)[1]
+        access = {k: state[k] for k in ('editable','grant_rev') if k in state}
         if action == 'status' and urlparse(url).hostname == 'expired.lan':
-            return 200, {'ok': True, 'state': 'unavailable', 'url': url, 'reason': 'adguard_auth'}
+            return 200, {'ok': True, 'state': 'unavailable', **access, 'url': url, 'reason': 'adguard_auth'}
         if action == 'status' and urlparse(url).hostname == 'offline.lan':
-            return 200, {'ok': True, 'state': 'unavailable', 'url': url, 'reason': 'adguard_unreachable'}
-        return 200, {'ok': True, 'state': 'connected', 'url': url, 'version': 'v0.107.60',
-                     'protection': True, 'filtering': True, 'rules': adstate()['count'] if OPT.get('adguard') else 202849, 'lists': 1}
+            return 200, {'ok': True, 'state': 'unavailable', **access, 'url': url, 'reason': 'adguard_unreachable'}
+        enabled = [l for l in state['lists'] if not l['allow'] and l['enabled']]
+        return 200, {'ok': True, 'state': 'connected', **access, 'url': url, 'version': 'v0.107.60',
+                     'protection': state['protection'], 'filtering': state['filtering'],
+                     'rules': sum(l['count'] for l in enabled), 'lists': len(enabled)}
     if OPT.get('adguard-interrupted'): return 200, {'ok': True, 'state': 'interrupted', 'retry': True}
     if OPT.get('adguard'): return 200, {'ok': True, 'state': 'detected', 'url': 'http://127.0.0.1:3000'}
     return 200, {'ok': True, 'state': 'absent'}
 
-WRITES = ('adguard_connection', 'rename', 'block', 'unblock', 'device_privacy', 'erase_history', 'capture', 'adblock', 'adblock_update', 'adblock_allow', 'adblock_deny', 'reset_all', 'wifi_save', 'wifi_del',
+WRITES = ('adguard_filter', 'adguard_connection', 'rename', 'block', 'unblock', 'device_privacy', 'erase_history', 'capture', 'adblock', 'adblock_update', 'adblock_allow', 'adblock_deny', 'reset_all', 'wifi_save', 'wifi_del',
           'features', 'sync_client', 'sync_apply', 'sync_remove', 'sync_test', 'chan_set', 'peer_confirm', 'ap_add', 'ap_rename', 'ap_addr', 'ap_remove',
           'ap_setup', 'ap_check', 'ap_probe', 'ap_unlink', 'ap_pair', 'feed_pair', 'feed_unpair',
           'geo_update', 'adguard_install', 'adguard_remove', 'adguard_login', 'update_check', 'update_install', 'adguard_drop_list', 'dns_provider',
@@ -1314,6 +1324,20 @@ def write(op, a):
     if op == 'geo_update': OPT['no-geo'] = None; return 200, {'ok': True}
     if op == 'update_check': return mock_update.check()   # dev/mock_update.py
     if op == 'update_install': return mock_update.install()
+    if op == 'adguard_filter':
+        if OPT.get('ap'): return 400, {'error': 'adguard_unsupported'}
+        local = a.get('action') == 'permission' and a.get('enabled') is False
+        if not local and OPT.get('adguard-url') and adguard_connection({'action': 'status'})[1]['state'] == 'unavailable':
+            return 400, {'error': 'adguard_unreachable'}
+        if a.get('action') == 'queries' and private_devices: return 400, {'error': 'adguard_privacy'}
+        status, reply = mock_filtering.request(a, bool(OPT.get('adguard-mine')), bool(OPT.get('adguard-url')))
+        if 'lists' in reply and OPT.get('adguard-url'): reply['url'] = OPT['adguard-url']
+        if 'queries' in reply:
+            reply['remaining_ms'] = 30000
+            for row in reply['queries']:
+                if not FEATURES.get('per_device_domains'): row.pop('client', None)
+                elif row.get('client') == '192.168.1.10': row['device'] = 'Kitchen iPad'
+        return status, reply
     if op == 'adguard_connection': return adguard_connection(a)
     if op == 'adguard_install':
         if OPT.get('adguard-url') or OPT.get('adguard'): return 400, {'error': 'adguard_configured'}
@@ -1322,6 +1346,8 @@ def write(op, a):
         time.sleep(2); OPT['adguard-mine'] = True; AB['on'] = True; return 200, {'ok': True, 'user': 'lookout', 'link': 'http://192.168.1.1:3000'}
     if op == 'adguard_remove':
         if not OPT.get('adguard-mine'): return 400, {'error': 'adguard_not_managed'}
+        if DNS_UP['provider'] in ('google_doh', 'cloudflare_doh', 'adguard_doq'):
+            return 400, {'error': 'adguard_dns_encrypted'}
         time.sleep(1); OPT['adguard-mine'] = None; AB['since'] = time.time(); return 200, {'ok': True}
     if op == 'adguard_drop_list':
         if not OPT.get('adguard-mine'): return 400, {'error': 'adguard_not_managed'}
@@ -1332,6 +1358,8 @@ def write(op, a):
     if op == 'dns_provider':
         if OPT.get('ap'): return 400, {'error': 'this is an access point: the main router does that'}
         if OPT.get('adguard'): return 400, {'error': 'dns_adguard_readonly'}
+        if a['provider'] in ('cloudflare_doh', 'google_doh', 'adguard_doq') and not OPT.get('adguard-mine'):
+            return 400, {'error': 'dns_adguard_readonly'}
         DNS_UP['provider'] = a['provider']
         return 200, {'ok': True, 'provider': DNS_UP['provider']}
     if op.startswith('adblock') and OPT.get('adguard'): return 400, {'error': 'the ad blocker is managed by AdGuard Home'}

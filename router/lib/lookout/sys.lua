@@ -136,10 +136,11 @@ end
 function M.readf(p) return (M.read_checked(p)) end
 -- count a write made by a helper (tar, a download) against the day's budget
 function M.count_write(p, n) account(p, n or 0) end
-function M.writef(p, d)
+function M.writef(p, d, concurrent)
   p = rd(p)
   if not own(p) then R.note("write-refused", p); return false end
-  local t = p .. ".tmp"; local f = io_open(t, "w"); if not f then return false end
+  local t = p .. (concurrent == true and "." .. M.getpid() or "") .. ".tmp"
+  local f = io_open(t, "w"); if not f then return false end
   local wrote = f:write(d)
   local closed = f:close()
   if not wrote or not closed or not os.rename(t, p) then os.remove(t); return false end
@@ -167,6 +168,23 @@ function M.writef_private(p, d)
   if not wrote or not closed or not os.rename(t, p) then fs.unlink(t); return false end
   account(p, #d); return true
 end
+-- Nonblocking process lock on a stable inode (never rename or unlink it).
+-- Close on callback errors too; process exit releases the kernel lock.
+local held = {} -- lockf is process-wide; don't reopen a guard recursively
+function M.try_locked(p, fn)
+  p = rd(p)
+  if held[p] or not own(p) then return nil end
+  local f = nixio.open(p, nixio.open_flags("wronly", "creat"), "rw-------")
+  if not f then return nil end
+  if not f:lock("tlock") then f:close(); return nil end
+  held[p] = true
+  local ok, result = pcall(fn)
+  held[p] = nil
+  f:close()
+  if not ok then error(result, 0) end
+  return result
+end
+
 function M.appendf(p, d)
   p = rd(p)
   if not own(p) then R.note("write-refused", p); return false end

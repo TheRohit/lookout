@@ -510,6 +510,8 @@ function M.build(L, x)
   }
   -- (added here, not in the constructor above: a router's document keeps its key order)
   if st.deny then doc.adblock.deny = st.deny end
+  if not sys.replay and L.cfg.topology ~= "ap" and not L.cfg.adguard_managed
+      and require("lookout.adguard_connection").grant_hint(L.cfg) then doc.adblock.filter_access = true end
   if AB.upstream then doc.dns.upstream = AB.upstream end
   if uplink then doc.uplink = uplink end
   -- the other lookouts found on this network (peers.lua); absent when finding them is off

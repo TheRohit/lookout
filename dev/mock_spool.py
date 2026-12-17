@@ -44,7 +44,7 @@ def device_type(v):
     return (v, None) if v in choices else (None, 'device_type')
 
 def dns_provider(v):
-    return (v, None) if isinstance(v, str) and v in ('google', 'cloudflare', 'isp') else (None, 'provider')
+    return (v, None) if isinstance(v, str) and v in ('google', 'cloudflare', 'isp', 'cloudflare_doh', 'google_doh', 'adguard_doq') else (None, 'provider')
 def num(v):
     try: v = float(v)
     except (TypeError, ValueError): return None, 'number'
@@ -261,6 +261,7 @@ def adguard_connection(args):
     return {'action': action, 'url': args['url'].rstrip('/'), 'wrong': password == 'wrong'}, None
 
 def validate(action, args):
+    if action == 'adguard_filter': return (args, None) if isinstance(args, dict) else (None, 'adguard_invalid')
     if action == 'adguard_connection': return adguard_connection(args)
     spec = ACTIONS.get(action)
     if spec is None: return None, 'action'
