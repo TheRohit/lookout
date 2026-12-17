@@ -3372,7 +3372,7 @@ document.addEventListener('click', e => {
   const tb = t.closest('[data-tab]'); if (tb) { if (S.tab !== tb.dataset.tab) resetRecords(); S.tab = tb.dataset.tab; drawDetail(true); return document.querySelector(`#detail [data-tab="${S.tab}"]`)?.focus(); }
   const a = t.closest('[data-act]'); if (a) return act(a.dataset.act);
   if (t.closest('[data-back]')) { const st = history.state; if (st && st.lk && st.md && st.from === 'clients') return history.back();
-    S.md = false; drawFilters(); $('main').scrollTop = listTop; record(false); return (document.querySelector('#clist li.sel') || $('q')).focus({ preventScroll: true }); }
+    S.md = false; drawFilters(); drawList(); $('main').scrollTop = listTop; record(false); return (document.querySelector('#clist li.sel') || $('q')).focus({ preventScroll: true }); }
   if (t.closest('#fToggle')) { S.fopen = true; drawFilters(); return $('fDone').focus(); }
   if (t.closest('#fDone')) { S.fopen = false; drawFilters(); return $('fToggle').focus(); }
   if (t.closest('#cClear')) { resetDeviceFilters(true); drawFilters(); drawList(); return $('q').focus(); }

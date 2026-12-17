@@ -643,6 +643,22 @@ function wizard(routes, hash, saved, state = null, tag = null) {
   vm.runInContext('drawClients();', P);
   check('devices: phone Back rebuilds an empty list without drawing hidden detail', [lists, details, list.hidden], [2, 2, false]);
 }
+{
+  const calls = [], main = { scrollTop: 0 };
+  let rebuilt = false;
+  const P = page([], { S: { md: true }, listTop: 120, t: { closest: () => true },
+    history: { state: { lk: true, md: true, from: 'settings' }, back() { calls.push('history'); } },
+    $: id => id === 'main' ? main : { focus() { calls.push('search'); } },
+    document: { querySelector: () => rebuilt ? { focus() { calls.push('selected'); } } : null },
+    drawFilters() { calls.push('filters'); }, drawList() { rebuilt = true; calls.push('list'); }, record() { calls.push('record'); } });
+  const source = read('router/www/app.js').match(/if \(t\.closest\('\[data-back\]'\)\) \{[\s\S]*?(?=\n  if \(t\.closest\('#fToggle'\)\))/)[0];
+  vm.runInContext('(() => {' + source + '})()', P);
+  check('devices: Back from Settings rebuilds results before restoring selected-row focus',
+    [P.S.md, main.scrollTop, calls], [false, 120, ['filters', 'list', 'record', 'selected']]);
+  calls.length = 0; P.S.md = true; P.history.state.from = 'clients';
+  vm.runInContext('(() => {' + source + '})()', P);
+  check('devices: Back from the list keeps native browser history', [P.S.md, calls], [true, ['history']]);
+}
 
 function callPage(routes) {
   const R = router(routes), P = page(["call.js"], { fetch: R.fetch });
