@@ -5,6 +5,11 @@ All notable changes to lookout. Versions follow `packaging/VERSION`; the package
 
 ## Unreleased
 
+### Added
+
+- Turn **Performance monitoring** off or on from **Performance** or **Settings → Recording & history**.
+  Turning it off stops background scans and history updates for processor and memory use by service.
+
 ### Changed
 
 - **Dashboard navigation** labels every destination and gives Wi-Fi tools, cloud sync
