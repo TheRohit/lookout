@@ -20,6 +20,38 @@ On package installs, run `lookout <command>` over SSH as `root`.
 | `lookout oneshot` | Take two probe samples and print the resulting `state.json` document. |
 | `lookout version` | Print the installed Lookout version. |
 
+### Capture a slowdown over SSH
+
+If restarting Lookout temporarily lowers the load, capture the slowdown before
+restarting. The [load capture script](https://github.com/TheRohit/lookout/blob/main/dev/capture-load.lua)
+works with an existing package installation. Save it as `capture-load.lua` on your
+computer and review it before running it as root.
+
+Run this from the folder where you saved the script. Replace `ROUTER` with your
+router's address. Leave the terminal open. The log stays on your computer.
+
+```sh
+ssh root@ROUTER 'lua - 2' < capture-load.lua > load.txt
+```
+
+The script takes a baseline and then samples once a minute. Use `180` in place
+of `2` for three hours. Stop early with Ctrl+C. Each completed sample stays in
+the log. If the collector PID is unavailable and you set a custom run directory,
+use `'LOOKOUT_RUN=/path/to/run lua - 2'` as the remote command.
+
+Compare the `collector` row during a quiet period and during the slowdown.
+
+- `cpu%` measures the process's share of total router CPU time. `reaped_child%`
+  reports CPU time charged to it when child processes finish.
+- `anon_KiB` and `swap_KiB` track resident anonymous memory and swapped memory.
+  The router's `swap_in_pages` and `swap_out_pages` show paging during each interval.
+- `viewer` is 1 when the dashboard recently requested data. Keep dashboard use
+  consistent when comparing runs.
+
+A dash means a reading or baseline is unavailable. Review the log before sharing.
+It includes UTC timestamps, the installed version, process IDs and broad process
+roles. It omits command lines, addresses and DNS names.
+
 ## Access and setup
 
 | Command | Description |

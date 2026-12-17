@@ -3284,3 +3284,21 @@ to the download branch.
 Bring changes from `main` into `staging` by merging. Keep the branch history so
 the tested changes can be merged back after hardware verification. The manual
 Release workflow only publishes from `main`. Its stable downloads use `dist`.
+
+## Capturing a slowdown on an installed router
+
+`dev/capture-load.lua` runs from standard input over SSH with the router's Lua
+and nixio. Keep it independent of the installed collector modules so the same
+script can compare builds. See [the capture instructions](../docs-site/content/docs/cli.mdx#capture-a-slowdown-over-ssh).
+The script reads the collector PID and the same 30-second viewer marker as
+`lookoutd.lua`. It never touches the marker. The first sample gives absolute
+memory values. Subsequent samples compare process CPU ticks and major faults
+only for matching PID and start time. Reaped child CPU can include work from
+before the interval and should be interpreted separately.
+
+The collector and up to four CPU and four memory leaders are shown once each.
+CPU ranking uses the larger of the process and reaped child deltas.
+Memory ranking uses resident anonymous memory (RSS if unavailable) plus swap.
+Process roles are allowlisted. A short-lived helper can start and exit between
+samples. The report cannot identify which Lua table grew or which counter
+source was used. Run `sh dev/test.sh capture_load` to check the script.

@@ -3,6 +3,13 @@
 All notable changes to lookout. Versions follow `packaging/VERSION`; the packages are
 `<version>-r<release>`.
 
+## Unreleased
+
+### Added
+
+- A read-only [load capture](dev/capture-load.lua) for investigating slowdowns
+  over SSH. It reports CPU, memory and swap activity without restarting Lookout.
+
 ## 1.0.7: a year of history on a USB drive, and a deeper device page
 
 ### Added
