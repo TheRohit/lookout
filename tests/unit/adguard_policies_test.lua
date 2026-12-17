@@ -102,6 +102,17 @@ T.test("adguard policies: no IP, CIDR, arbitrary MAC, duplicate identity, path o
     T.eq(x.posts,0)
   end)
 end)
+T.test("adguard policies: reject overly deep client metadata before any write",function()
+  rig(function(x)
+    local a = request(assert(x.run()))
+    local extra = {enabled=true}
+    for i=1,12 do extra = {child=extra} end
+    x.clients[1].extra = extra
+    T.eq(select(2,x.run()),"adguard_unsupported")
+    T.eq(select(2,x.run(a)),"adguard_unsupported")
+    T.eq(x.posts,0)
+  end)
+end)
 T.test("adguard policies: preserve metadata, dormant values and search engine choices",function()
   rig(function(x)
     local d=assert(x.run())

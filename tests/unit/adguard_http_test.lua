@@ -123,6 +123,9 @@ T.test("adguard_http: writes are bounded, never replayed and never return upstre
     reply=nil
     T.eq(select(2,http.post(ctx,link,"/control/protection",{enabled=false})),"adguard_unverified")
     T.eq(calls,2)
+    reply='HTTP/1.0 200 OK\r\n\r\n{"updated":'
+    T.eq(select(2,http.post(ctx,link,"/control/filtering/refresh",{})),"adguard_unverified")
+    T.eq(calls,3)
     reply='HTTP/1.0 200 OK\r\n\r\n{"enabled":true,"filters":[],"user_rules":null}'
     T.same(http.get(ctx,link,"/control/filtering/status").user_rules,{})
     reply='HTTP/1.0 200 OK\r\n\r\n{"enabled":true,"filters":[]}'

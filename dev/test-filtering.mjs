@@ -102,6 +102,26 @@ assert.equal(calls.at(-1).name, 'AdAway Default Blocklist');
 replies.push({...editable, updated:0, updates_confirmed:false}); await click('refresh');
 assert.match(nodes.agNotice.textContent, /No updates confirmed/);
 leave();
+// A rejected request keeps the draft editable. A lost response can hide a save.
+replies.push(editable);
+await draw('rules');
+nodes.agRules.value = '||draft.example^';
+for (const failure of ['adguard_busy','adguard_unreachable','adguard_storage']) {
+  replies.push({failure});
+  const sent = calls.length;
+  await submit('rules');
+  assert.equal(calls.length,sent+1);
+  assert.equal(nodes.agRules.value,'||draft.example^');
+  assert.ok(!nodes.agRules.readOnly);
+}
+replies.push(Promise.reject({kind:'timeout'}));
+await submit('rules');
+assert.equal(nodes.agRules.value,'||draft.example^');
+assert.equal(nodes.agRules.readOnly,true);
+const sent = calls.length;
+await submit('rules');
+assert.equal(calls.length,sent);
+leave();
 // Policy revisions and drafts are independent of the filtering snapshot.
 const device = { key:'c'.repeat(64), kind:'mac', name:'<phone>', identifier:'<mac>', configured:false,
   inherit:true, inherit_services:true, filtering:true, safe_search:false, safe_browsing:false, parental:false,

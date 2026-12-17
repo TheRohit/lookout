@@ -159,7 +159,7 @@ local function request(ctx, connection, path, payload)
   end
   if code ~= 200 or not body:match("^%s*{") then return nil, payload and "adguard_unverified" or INVALID end
   local ok, parsed = pcall(sys.json.parse, body)
-  if not ok or type(parsed) ~= "table" then return nil, DOWN end
+  if not ok or type(parsed) ~= "table" then return nil, payload and "adguard_unverified" or DOWN end
   local function slice(key, nullable)
     local value = parsed[key]
     if value == nil or (type(value) == "table" and not next(value)) then

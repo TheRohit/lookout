@@ -6,7 +6,7 @@ const errors = {
   adguard_auth: 'Reconnect in Settings to check the sign-in details.',
   dns_clock: 'Check the router’s date and time first.',
   dns_test: 'The DNS server could not reach that resolver. Choose another or keep the server default.',
-  adguard_busy: 'Another change is in progress. Reload shortly.',
+  adguard_busy: 'Another change is in progress. Try again shortly.',
   adguard_unreachable: 'Could not reach the DNS server. You can still revoke access in Blocking.',
   adguard_tls: 'Could not verify the server certificate. Check the connection in Settings.',
   adguard_no_curl: 'This router cannot make a secure connection to the DNS server.',
@@ -262,7 +262,8 @@ async function request(v, args) {
       el.scrollIntoView({ block:'nearest' });
     } else if (queries) { if (v.query === args) $('agResults').textContent = message; }
     else {
-      if (action === 'status' || write && (!known || ['adguard_stale', 'adguard_unverified', 'adguard_readonly', 'adguard_unreachable', 'adguard_storage', 'adguard_busy'].includes(e.code))) v.stale = true;
+      // A rejected job can be retried. A lost reply may hide a completed write.
+      if (action === 'status' || write && (!known || ['adguard_stale', 'adguard_unverified', 'adguard_readonly'].includes(e.code))) v.stale = true;
       notice(message, true);
     }
   } finally {

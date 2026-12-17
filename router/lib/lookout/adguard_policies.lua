@@ -67,10 +67,12 @@ end
 -- Compare every retained field, including schedules, tags and privacy options.
 local function canonical(t, depth)
   if type(t) ~= "table" then return sys.json.stringify(t) end
-  if (depth or 0) > 10 then error("invalid client") end
+  if (depth or 0) > 10 then return nil end
   local parts = {}
   for k,v in pairs(t) do
-    parts[#parts+1] = sys.json.stringify(k) .. ":" .. canonical(v, (depth or 0)+1)
+    local value = canonical(v, (depth or 0)+1)
+    if not value then return nil end
+    parts[#parts+1] = sys.json.stringify(k) .. ":" .. value
   end
   table.sort(parts)
   return "{" .. table.concat(parts, ",") .. "}"
@@ -211,7 +213,9 @@ local function snapshot(ctx, c, catalog_source)
     if not ids[m] and not names[m] then add(blank(m),m,false) end
   end
   table.sort(doc.devices,function(a,b) return a.name < b.name end)
-  doc.rev = hash(canonical({binding,raw,catalog,leases,route or ""}))
+  local revision = canonical({binding,raw,catalog,leases,route or ""})
+  if not revision then return nil, UNSUPPORTED end
+  doc.rev = hash(revision)
   return doc, {services={blocked_services=doc.services}, rows=rows, ids=ids, names=names, catalog=catalog, route=route, key=key}
 end
 
