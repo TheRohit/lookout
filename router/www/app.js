@@ -3153,8 +3153,9 @@ function render() {
   });
   const drawClients = () => {
     drawFilters();
-    const clVis = $('clist').offsetParent !== null, dtVis = $('detail').offsetParent !== null;
-    // on phones, only one of #clist or #detail is visible at a time: skip building the hidden pane
+    const clVis = $('clist').parentElement.offsetParent !== null, dtVis = $('detail').offsetParent !== null;
+    // Check the pane, not the list: an empty result hides #clist until its next rebuild.
+    // On phones only one pane is visible, so skip building the other one.
     if (!(!clVis && dtVis)) drawList();
     if (!(!dtVis && clVis)) drawDetail();
   };

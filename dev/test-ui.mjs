@@ -627,6 +627,23 @@ function wizard(routes, hash, saved, state = null, tag = null) {
   check('poll: matching dashboard version renders normally', [current.P.location.redirect, current.draws()], [undefined, 1]);
 }
 
+// Empty results hide the list itself, not the pane that must recover after a device link.
+{
+  const list = { hidden: true, offsetParent: null, parentElement: { offsetParent: {} } }, detail = { offsetParent: {} };
+  let lists = 0, details = 0;
+  const P = page([], { $: id => id === 'clist' ? list : detail, drawFilters() {},
+    drawList() { lists++; list.hidden = false; }, drawDetail() { details++; } });
+  const source = read('router/www/app.js').match(/const drawClients = \(\) => \{[\s\S]*?\n  \};/)[0];
+  vm.runInContext(source + '\ndrawClients();', P);
+  check('devices: desktop rebuilds empty results when opening a device', [lists, details, list.hidden], [1, 1, false]);
+  list.parentElement.offsetParent = null;
+  vm.runInContext('drawClients();', P);
+  check('devices: phone detail skips the hidden list pane', [lists, details], [1, 2]);
+  list.hidden = true; list.parentElement.offsetParent = {}; detail.offsetParent = null;
+  vm.runInContext('drawClients();', P);
+  check('devices: phone Back rebuilds an empty list without drawing hidden detail', [lists, details, list.hidden], [2, 2, false]);
+}
+
 function callPage(routes) {
   const R = router(routes), P = page(["call.js"], { fetch: R.fetch });
   Object.assign(P.LOOKOUT_CALL.config, { QUEUED_EVERY: 0, RETRY_EVERY: 0, REMOTE_EVERY: 0, SETUP_EVERY: 0 });
