@@ -56,6 +56,71 @@
 [data-redesign] .rail button.on{background:var(--card); color:var(--t1); box-shadow:0 0 0 1px var(--line), 0 1px 2px rgba(0,0,0,.04)}
 [data-redesign][data-theme="dark"] .rail button.on{background:rgba(255,255,255,.07); box-shadow:none}
 
+/* The navigation is a directory, not a row of icons to memorise. Groups never collapse. */
+:root[data-redesign] .body{grid-template-columns:192px minmax(0,1fr)}
+:root[data-redesign] .rail{align-items:stretch; padding:8px 10px 16px max(10px,var(--sal)); overflow-y:auto; overscroll-behavior:contain; gap:2px}
+:root[data-redesign] .rail button{display:flex; align-items:center; justify-content:flex-start; gap:10px; width:100%; height:36px; padding:0 10px; text-align:left}
+:root[data-redesign] .rail button span{display:block; font-size:13px; line-height:18px; white-space:nowrap; letter-spacing:0}
+:root[data-redesign] .rail button .navshort{display:none}
+:root[data-redesign] .rail svg{width:18px; height:18px; flex:none}
+:root[data-redesign] .rail button::after{display:none}
+:root[data-redesign] .rail .more{display:none}
+:root[data-redesign] .navgroup{display:block; padding:16px 10px 6px; color:var(--t3); font-size:12px; line-height:16px; font-weight:500}
+:root[data-redesign] .navgroup:first-child{padding-top:6px}
+:root[data-redesign] main{display:flex; flex-direction:column}
+:root[data-redesign] .pagehead{flex:none; padding:20px 24px 8px}
+:root[data-redesign] .pagehead h1{margin:0; font-size:22px; font-weight:600; line-height:28px; letter-spacing:-.025em}
+:root[data-redesign] .pagehead p{margin:4px 0 0; font-size:13px; line-height:19px; color:var(--t2); max-width:64ch}
+:root[data-redesign] main[data-loading] .view{display:none !important}
+:root[data-redesign] .load-state{padding:16px 24px; display:flex; flex-wrap:wrap; align-items:center; gap:12px; color:var(--t2)}
+:root[data-redesign] .load-state p{margin:0; line-height:20px; flex:1 1 250px}
+:root[data-redesign] #v-dash .internet-help p{margin:0 0 8px; color:var(--t2); line-height:20px}
+:root[data-redesign] #v-clients .deviceactions{grid-column:1/-1; width:100%; min-width:0}
+:root[data-redesign] #v-clients .deviceactions .btns{border:0; padding:0; justify-content:flex-start}
+:root[data-redesign] .home-start{display:flex; flex-wrap:wrap; gap:20px 32px; padding-bottom:20px; margin-bottom:20px; border-bottom:1px solid var(--line)}
+:root[data-redesign] .home-find{flex:1 1 230px; min-width:0}
+:root[data-redesign] :is(.home-find,.settings-find) label{display:block; font-size:13px; font-weight:500; line-height:20px; margin-bottom:6px}
+:root[data-redesign] :is(.home-find,.settings-find) > div{display:flex; gap:8px; min-width:0}
+:root[data-redesign] :is(.home-find,.settings-find) input{min-width:0; flex:1; width:100%; height:36px}
+:root[data-redesign] .home-tasks{display:flex; flex:3 1 500px; flex-wrap:wrap; gap:8px 24px; align-items:center}
+:root[data-redesign] .home-tasks button{flex:1 1 150px; min-width:0; padding:8px 0; border:0; background:none; text-align:left; font:inherit; cursor:pointer; color:var(--t1)}
+:root[data-redesign] .home-tasks b{display:block; font-weight:500; line-height:20px; color:var(--blue)}
+:root[data-redesign] .home-tasks span{display:block; margin-top:4px; font-size:12px; line-height:17px; color:var(--t2)}
+:root[data-redesign] .home-tasks button:hover b{text-decoration:underline}
+:root[data-redesign] #v-settings .settings-search{grid-column:1/-1; display:flex; flex-wrap:wrap; align-items:center; gap:8px; min-width:0}
+:root[data-redesign] .settings-search input{flex:1 1 180px; min-width:0; height:36px}
+:root[data-redesign] #settingsCount{flex-basis:100%}
+:root[data-redesign] #settingsNone{grid-column:1/-1}
+@media(max-width:760px){:root[data-redesign] .settings-search{margin-bottom:24px}}
+:root[data-redesign] #v-settings [data-search-hidden]{display:none !important}
+:root[data-redesign] .device-scopes{display:flex; flex-wrap:wrap; gap:6px; padding:0 12px 10px}
+:root[data-redesign] #deviceScopes .btn[aria-pressed="true"]{background:var(--blue-soft); color:var(--blue); border-color:var(--blue)}
+:root[data-redesign] #v-clients .empty-li p{margin:0; font-weight:400; color:var(--t2); line-height:20px}
+:root[data-redesign] #v-clients .empty-li button{justify-self:center; white-space:normal}
+:root[data-redesign] .view.on{flex:1 0 auto}
+@media (min-width:601px){
+  :root[data-redesign] #v-clients.on{flex:1 0 0; height:auto; min-height:320px}
+}
+@media (max-width:600px){
+  :root[data-redesign] .body{grid-template-columns:minmax(0,1fr)}
+  :root[data-redesign] .pagehead{padding:16px 16px 4px}
+  :root[data-redesign] .pagehead h1{font-size:20px; line-height:26px}
+  :root[data-redesign] .rail{overflow:visible; padding:4px max(4px,var(--sar)) calc(4px + var(--sab)) max(4px,var(--sal)); gap:0}
+  :root[data-redesign] .rail button{flex:1 1 0; flex-direction:column; justify-content:center; gap:3px; width:auto; height:52px; padding:0 2px; text-align:center}
+  :root[data-redesign] .rail button span{font-size:11px; line-height:14px}
+  :root[data-redesign] .rail:not(.open) button[data-view="radios"] > span:not(.navshort){display:none}
+  :root[data-redesign] .rail:not(.open) button .navshort{display:block}
+  :root[data-redesign] .rail:not(.open) :is(.navgroup,button[data-view]:not([data-primary])){display:none}
+  :root[data-redesign] .rail .more{display:flex}
+  :root[data-redesign] .rail.open{display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); max-height:calc(100dvh - 64px); overflow-y:auto; position:relative; z-index:30; padding:8px 12px calc(8px + var(--sab)); border-radius:12px 12px 0 0; box-shadow:0 0 0 100vmax var(--shade)}
+  :root[data-redesign] .rail.open .navgroup{grid-column:1 / -1; padding:12px 10px 4px; text-align:left}
+  :root[data-redesign] .rail.open button{height:44px; flex-direction:row; justify-content:flex-start; gap:8px; padding:0 10px; text-align:left}
+  :root[data-redesign] .rail.open button[data-view]{order:0}
+  :root[data-redesign] .rail.open button span{font-size:13px; line-height:18px}
+  :root[data-redesign] .rail.open .more{grid-column:1 / -1; justify-content:center; margin-top:8px; border-top:1px solid var(--line); border-radius:0}
+  :root[data-redesign] .rail.open button.on{background:var(--hover); box-shadow:none}
+}
+
 /* buttons: outline is the default (border-input, card fill, a hairline of shadow); primary is the one blue fill */
 [data-redesign] .btn,[data-redesign] .nv .btn2.ghost,[data-redesign] .nv .icbtn,[data-redesign] .nv .xpill{border-radius:8px; border:1px solid var(--line-2); background:var(--card); color:var(--t1);
   box-shadow:0 1px 2px rgba(0,0,0,.05); font-weight:500}
@@ -685,8 +750,8 @@ lk-r{transition:filter .15s}
 [data-redesign] #v-settings .col{margin-inline:auto; max-width:1080px; grid-template-columns:236px minmax(0,1fr); gap:clamp(32px,4.5vw,76px); padding:42px 32px 60px}
 [data-redesign] #sMenu{position:sticky; top:42px; align-self:start}
 [data-redesign] #sDetail{min-width:0}
-[data-redesign] #v-settings h1{font-size:25px; font-weight:600; letter-spacing:-.038em; line-height:1.32; margin:0 0 24px; outline:none}
-[data-redesign] #sMenu h1{margin-left:12px}
+[data-redesign] #v-settings :is(#sMenu > h2,#sTitle){font-size:25px; font-weight:600; letter-spacing:-.038em; line-height:1.32; margin:0 0 24px; outline:none}
+[data-redesign] #sMenu h2{margin-left:12px}
 [data-redesign] #sIdx{display:grid; gap:4px}
 [data-redesign] #sIdx a,[data-redesign] #sBack{display:flex; align-items:center; gap:12px; min-height:40px; padding:8px 12px; color:var(--t2); border-radius:8px; text-decoration:none; font-size:14px; font-weight:450; line-height:1.45}
 [data-redesign] #sIdx a.on{background:var(--soft); color:var(--t1); font-weight:560}
@@ -727,9 +792,12 @@ lk-r{transition:filter .15s}
 }
 @media(max-width:760px){
   [data-redesign] #v-settings .col{display:block; max-width:610px; padding:17px 16px 36px}
-  [data-redesign] #v-settings:not(.indexOnly) #sMenu,[data-redesign] #v-settings.indexOnly #sDetail{display:none}
+  [data-redesign] #v-settings:not(.indexOnly):not(.searching) #sMenu,[data-redesign] #v-settings.indexOnly #sDetail{display:none}
+  [data-redesign] #v-settings.searching #sMenu{margin-bottom:24px}
+  [data-redesign] #v-settings.searching #sMenu > h2,[data-redesign] #v-settings.searching #sIdx small{display:none}
+  [data-redesign] #v-settings.searching #sIdx a{min-height:44px; padding-block:12px}
   [data-redesign] #sMenu{position:static}
-  [data-redesign] #sMenu h1{margin:6px 0 21px 1px}
+  [data-redesign] #sMenu h2{margin:6px 0 21px 1px}
   [data-redesign] #sIdx{gap:0; background:var(--tile); border:1px solid var(--hair); border-radius:12px; overflow:hidden}
   [data-redesign] #sIdx a{position:relative; min-height:84px; background:none; border-radius:0; padding:17px 15px; color:var(--t1); font-size:15px; font-weight:540; gap:14px}
   [data-redesign] #sIdx a+a::before{content:""; position:absolute; inset:0 15px auto; height:1px; background:var(--hair)}

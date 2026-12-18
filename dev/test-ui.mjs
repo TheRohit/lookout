@@ -554,6 +554,112 @@ function wizard(routes, hash, saved, state = null, tag = null) {
   a._c.label = "=2+2";
   check("devices: the row leaves spreadsheet escaping to the CSV serializer", M.deviceCSVRow(a)[0], "=2+2");
 }
+// Run the dashboard's polling code with the real transport and model, without a browser.
+// Conditional replies must clear reconnect UI without replacing the last network snapshot.
+{
+  function dashboardPoll(pageVersion = '') {
+    const raw = json('tests/golden/airtel-v2/loop/run/state.json'), els = new Map(), timers = [], store = new Map();
+    if (pageVersion) raw.version = '1.2.3';
+    let reply = { body: raw, headers: { ETag: 'state-1', 'X-Lookout-Ev': 'events-1' } }, draws = 0;
+    const R = router([[/api\/x\?op=state/, () => reply]]);
+    const el = id => {
+      if (!els.has(id)) els.set(id, { hidden: id === 'keybox', dataset: {}, style: {}, textContent: '',
+        removeAttribute() {}, contains: () => false });
+      return els.get(id);
+    };
+    const P = page(['call.js', 'model.js'], { fetch: R.fetch, $: el, D: null, busy: false,
+      failCount: 0, sessionExpired: false, feederStopped: false, S: { view: 'dash' }, navigator: {},
+      document: { hidden: false, querySelector: () => ({ content: pageVersion }), addEventListener() {} }, addEventListener() {},
+      URL, sessionStorage: { getItem: k => store.get(k) ?? null, setItem: (k, v) => store.set(k, v) },
+      setTimeout: (_, ms) => { timers.push(ms); return timers.length; }, clearTimeout() {},
+      getSelection: () => null, apNote() {}, prep() {}, render() { draws++; }, loadBg() {}, loadDeviceIcons() {}, clk: String,
+      location: { href: 'https://lookout.test/?range=24h#clients', hash: '', replace(url) { this.redirect = url; } }, feederPage() {} });
+    P.call = P.LOOKOUT_CALL.call; P.say = P.LOOKOUT_CALL.say; P.PM = P.LOOKOUT_MODEL; P.deviceRates = new Map();
+    P.LOOKOUT_CALL.onSession(() => { P.sessionExpired = true; });
+    P.LOOKOUT_CALL.onAuth(() => { el('keybox').hidden = false; });
+    const app = read('router/www/app.js');
+    vm.runInContext(app.slice(app.indexOf('const SEL_HOLD'), app.indexOf('\nconst byTraffic')), P);
+    return { P, raw, el, timers, log: R.log, reply: r => { reply = r; }, draws: () => draws };
+  }
+  const h = dashboardPoll();
+  await h.P.poll();
+  const snapshot = h.P.D, rates = h.P.deviceRates;
+  check('poll: first Airtel snapshot clears initial loading and samples live traffic', [h.P.D.ts, h.draws(), h.el('loadState').hidden, rates.size > 0], [h.raw.ts, 1, true, true]);
+  h.reply('drop'); await h.P.poll(); await h.P.poll();
+  check('poll: lost connection retains the snapshot and offers retry',
+    [h.P.D === snapshot, h.el('loadState').hidden, h.el('loadRetry').hidden, h.el('loadMessage').textContent.includes(String(h.raw.ts))], [true, false, false, true]);
+  h.reply({ status: 204, headers: { ETag: 'state-1' } }); await h.P.poll();
+  check('poll: unchanged conditional reply clears recovery without repainting',
+    [h.P.D === snapshot, h.draws(), h.P.failCount, h.el('loadState').hidden, h.el('loadRetry').hidden, h.P.deviceRates === rates], [true, 1, 0, true, true, true]);
+  ok('poll: conditional request reuses state and event revisions', h.log.at(-1).url.includes('rev=state-1') && h.log.at(-1).url.includes('ev=events-1'));
+  h.reply('drop'); await h.P.poll(); await h.P.poll();
+  h.reply({ body: h.raw }); await h.P.poll();
+  check('poll: identical full reply also clears recovery without repainting',
+    [h.draws(), h.el('loadState').hidden, h.el('loadRetry').hidden], [1, true, true]);
+  const next = { ...h.raw, ts: h.raw.ts + 10 }; delete next.events;
+  h.reply({ body: next }); await h.P.poll();
+  check('poll: event-free update retains events from the previous snapshot', [h.draws(), h.P.D.ts, h.P.D.events], [2, next.ts, snapshot.events]);
+  h.reply({ type: 'opaqueredirect', status: 0 }); const scheduled = h.timers.length;
+  await h.P.poll(); const requested = h.log.length; await h.P.poll();
+  check('poll: expired Access session does not show retry or poll again',
+    [h.P.sessionExpired, h.el('loadState').hidden, h.el('loadRetry').hidden, h.timers.length, h.log.length], [true, true, true, scheduled, requested]);
+
+  const first = dashboardPoll(); first.reply('drop'); await first.P.poll();
+  check('poll: initial failure offers retry without a snapshot',
+    [first.P.D, first.el('loadRetry').hidden, first.el('loadMessage').textContent.startsWith("Couldn't load your network.")], [null, false, true]);
+  first.reply({ body: first.raw }); await first.P.poll(true);
+  check('poll: forced retry recovers the initial failure', [first.draws(), first.el('loadState').hidden], [1, true]);
+  const auth = dashboardPoll(); auth.reply({ status: 401, body: { error: 'auth' } }); await auth.P.poll();
+  check('poll: sign-in failure does not become a network retry', [auth.P.failCount, auth.el('loadMessage').textContent, auth.timers.length], [0, '', 0]);
+  const setup = dashboardPoll(); setup.reply({ status: 403, body: { error: 'setup' } }); await setup.P.poll();
+  check('poll: first-run redirect bypasses retry UI and timers', [setup.P.location.redirect, setup.P.busy, setup.timers.length], ['setup.html', false, 0]);
+  const feeder = dashboardPoll(); feeder.reply({ status: 403, body: { error: 'feeder' } }); await feeder.P.poll();
+  check('poll: feeder-only router stops polling instead of offering retry', [feeder.P.feederStopped, feeder.P.busy, feeder.timers.length], [true, false, 0]);
+  const upgrade = dashboardPoll('outdated'); await upgrade.P.poll();
+  const redirect = new URL(upgrade.P.location.redirect);
+  check('poll: stale dashboard reload preserves its route and clears loading without retrying',
+    [redirect.searchParams.get('_v'), redirect.searchParams.get('range'), redirect.hash, upgrade.draws(), upgrade.P.busy, upgrade.el('loadState').hidden, upgrade.timers.length],
+    [upgrade.raw.version, '24h', '#clients', 0, false, true, 0]);
+  upgrade.P.location.redirect = null; await upgrade.P.poll(true);
+  check('poll: an already attempted version reload cannot loop or suppress recovery',
+    [upgrade.P.location.redirect, upgrade.draws(), upgrade.P.failCount, upgrade.el('loadState').hidden], [null, 1, 0, true]);
+  const current = dashboardPoll(upgrade.raw.version); await current.P.poll();
+  check('poll: matching dashboard version renders normally', [current.P.location.redirect, current.draws()], [undefined, 1]);
+}
+
+// Empty results hide the list itself, not the pane that must recover after a device link.
+{
+  const list = { hidden: true, offsetParent: null, parentElement: { offsetParent: {} } }, detail = { offsetParent: {} };
+  let lists = 0, details = 0;
+  const P = page([], { $: id => id === 'clist' ? list : detail, drawFilters() {},
+    drawList() { lists++; list.hidden = false; }, drawDetail() { details++; } });
+  const source = read('router/www/app.js').match(/const drawClients = \(\) => \{[\s\S]*?\n  \};/)[0];
+  vm.runInContext(source + '\ndrawClients();', P);
+  check('devices: desktop rebuilds empty results when opening a device', [lists, details, list.hidden], [1, 1, false]);
+  list.parentElement.offsetParent = null;
+  vm.runInContext('drawClients();', P);
+  check('devices: phone detail skips the hidden list pane', [lists, details], [1, 2]);
+  list.hidden = true; list.parentElement.offsetParent = {}; detail.offsetParent = null;
+  vm.runInContext('drawClients();', P);
+  check('devices: phone Back rebuilds an empty list without drawing hidden detail', [lists, details, list.hidden], [2, 2, false]);
+}
+{
+  const calls = [], main = { scrollTop: 0 };
+  let rebuilt = false;
+  const P = page([], { S: { md: true }, listTop: 120, t: { closest: () => true },
+    history: { state: { lk: true, md: true, from: 'settings' }, back() { calls.push('history'); } },
+    $: id => id === 'main' ? main : { focus() { calls.push('search'); } },
+    document: { querySelector: () => rebuilt ? { focus() { calls.push('selected'); } } : null },
+    drawFilters() { calls.push('filters'); }, drawList() { rebuilt = true; calls.push('list'); }, record() { calls.push('record'); } });
+  const source = read('router/www/app.js').match(/if \(t\.closest\('\[data-back\]'\)\) \{[\s\S]*?(?=\n  if \(t\.closest\('#fToggle'\)\))/)[0];
+  vm.runInContext('(() => {' + source + '})()', P);
+  check('devices: Back from Settings rebuilds results before restoring selected-row focus',
+    [P.S.md, main.scrollTop, calls], [false, 120, ['filters', 'list', 'record', 'selected']]);
+  calls.length = 0; P.S.md = true; P.history.state.from = 'clients';
+  vm.runInContext('(() => {' + source + '})()', P);
+  check('devices: Back from the list keeps native browser history', [P.S.md, calls], [true, ['history']]);
+}
+
 function callPage(routes) {
   const R = router(routes), P = page(["call.js"], { fetch: R.fetch });
   Object.assign(P.LOOKOUT_CALL.config, { QUEUED_EVERY: 0, RETRY_EVERY: 0, REMOTE_EVERY: 0, SETUP_EVERY: 0 });
@@ -744,7 +850,7 @@ function callPage(routes) {
     LOOKOUT_MODEL: { load() { loads++; return { devices: [], ts: raw.ts }; } },
     apNote() {}, prep() {}, render() { paints++; }, loadBg() {}, loadDeviceIcons() {},
     getSelection: () => held ? { isCollapsed: false } : null,
-    $: id => id === "live" ? live : { hidden: true, contains: () => true },
+    $: id => id === "live" ? live : { hidden: true, contains: () => true, removeAttribute() {} },
     document: { hidden: false, addEventListener(k, f) { events[k] = f; }, querySelector: () => null },
     navigator: {}, addEventListener() {}, setTimeout(_f, ms) { interval = ms; return 1; }, clearTimeout() {},
   });
@@ -1042,8 +1148,8 @@ for (const f of readdirSync(www || new URL("../router/www/", import.meta.url)).f
     check("model: a parent that is itself or not on the list is dropped; a ring is cut once", L4.nodes.slice(1).map(n => n.parent && n.parent.node), [null, "5ea1ab01", null, null, "5ea1ab01"]);
     const app = read("router/www/app.js"), apsj = read("router/www/aps.js"), idx = read("router/www/index.html");
     const VW = vm.runInNewContext("(" + app.match(/const VIEWS = (\[[^\]]*\]);/)[1] + ")");
-    check("ui: Access points is its own page, between Wi-Fi and Devices, at /access-points", [VW.indexOf("aps") === VW.indexOf("radios") + 1, /aps: 'access-points'/.test(app),
-      /data-view="radios"[^]*data-view="aps"[^]*data-view="clients"/.test(idx), /id="v-aps"/.test(idx)], [true, true, true, true]);
+    check("ui: Access points is its own page in the Wi-Fi group, at /access-points", [VW.indexOf("aps") === VW.indexOf("radios") + 1, /aps: 'access-points'/.test(app),
+      /data-view="radios"[^]*data-view="aps"[^]*class="navgroup">Tools/.test(idx), /id="v-aps"/.test(idx)], [true, true, true, true]);
     check("ui: Performance is its own page at /performance, after Live, opened from Home's health card", [VW.indexOf("perf") === VW.indexOf("flows") + 1, /perf: 'performance'/.test(app),
       /data-view="flows"[^]*data-view="perf"[^]*data-view="logs"/.test(idx), /id="v-perf"/.test(idx), /<script[^>]*src="perf\.js(?:\?v=[a-f0-9]{8})?">/.test(idx), /<link href="perf\.css(?:\?v=[a-f0-9]{8})?"/.test(idx),
       /id="rH2"[^\n]*data-go="perf"/.test(idx), /\|performance\|/.test(idx), /'flows', 'perf', 'logs'/.test(app)], [true, true, true, true, true, true, true, true, true]);
@@ -1278,7 +1384,7 @@ for (const f of readdirSync(www || new URL("../router/www/", import.meta.url)).f
     location: { protocol: 'http:' }, window: { addEventListener() {} }, ask: async () => confirm,
     put: (id, html) => { $(id).html = html; }, esc: v => String(v).replaceAll('<', '&lt;'), plural: (n, w) => `${n} ${w}s`,
     call: async (...args) => { calls.push(args); return answer(); }, drawAdSettings: () => ctx.drawAgLink(null) };
-  vm.runInNewContext(app.slice(app.indexOf('const AG = '), app.indexOf('const AG_WHY =')) + '\nthis.install = agCanInstall;', ctx);
+  vm.runInNewContext(app.slice(app.indexOf('const AG = '), app.indexOf('const AG_WHY =')) + '\nthis.install = agCanInstall; this.active = agActive;', ctx);
   const origins = json('tests/fixtures/adguard-origins.json');
   for (const [group, urls] of Object.entries(origins)) for (const url of urls)
     check('connection: address validation ' + url, ctx.agAddress(url), group === 'valid');
@@ -1349,6 +1455,19 @@ for (const f of readdirSync(www || new URL("../router/www/", import.meta.url)).f
   }
   $('agRefresh').onclick(); ctx.resetAgLink(); await tick();
   check('connection: stale reply cannot restore state after sign-out', [ctx.install(), $('agLink').hidden], [false,true]);
+  ctx.S.section = 'history'; $('settingsQuery').value = 'blocker';
+  $('sAd').hidden = false;
+  $('sAd').hasAttribute = () => false;
+  check('connection: matching search results activate the visible connection controls', ctx.active(), true);
+  $('sAd').hidden = true;
+  check('connection: capability-hidden search results never activate connection controls', ctx.active(), false);
+  $('sAd').hidden = false;
+  $('sAd').hasAttribute = () => true; ctx.S.section = 'blocking';
+  check('connection: a filtered-out blocker cannot keep connection controls active', ctx.active(), false);
+  $('settingsQuery').value = '';
+  check('connection: clearing search restores the selected Blocking section', ctx.active(), true);
+  ctx.S.section = 'history';
+  check('connection: clearing search does not activate another section', ctx.active(), false);
 }
 
 { // the one insights loader: one cache for Insights and the map

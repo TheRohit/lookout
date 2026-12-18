@@ -5,6 +5,12 @@ All notable changes to lookout. Versions follow `packaging/VERSION`; the package
 
 ## Unreleased
 
+### Changed
+
+- **Dashboard navigation** labels every destination and gives Wi-Fi tools, cloud sync
+  and remote access direct links. Home shortcuts, device scopes, Settings search and
+  clearer retry actions help you find and finish everyday tasks on desktop and phones.
+
 ### Fixed
 
 - **Update now** checks for the latest release again before it downloads anything. A router

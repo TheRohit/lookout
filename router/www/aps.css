@@ -149,7 +149,7 @@
 #v-aps .dht{display:flex; align-items:flex-start; gap:var(--s3); min-width:0}
 #v-aps .dht .sq{width:40px; height:40px}
 #v-aps .dht .tt{display:grid; gap:4px; min-width:0; flex:1; padding-top:1px}
-#v-aps .dht h1{margin:0; font-size:20px; line-height:26px; font-weight:600; letter-spacing:-.01em; overflow-wrap:anywhere; text-wrap:balance}
+#v-aps .dht h2{margin:0; font-size:20px; line-height:26px; font-weight:600; letter-spacing:-.01em; overflow-wrap:anywhere; text-wrap:balance}
 #v-aps .dht .acts{display:flex; gap:var(--s2); align-items:center; flex:none}
 #v-aps .icbtn.more{border-radius:8px}
 #v-aps .icbtn.more svg{width:16px; height:16px; fill:currentColor}

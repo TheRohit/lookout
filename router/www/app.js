@@ -485,6 +485,7 @@ async function poll(force) {
     if (!prefetched) emaRtt = emaRtt ? emaRtt * 0.7 + rtt * 0.3 : rtt;
     lastPollAt = Date.now();
     failCount = 0;
+    $('loadState').hidden = true; $('loadRetry').hidden = true; $('main').removeAttribute('data-loading');
     if (raw !== null) {
       if (Array.isArray(raw.events)) lastRawEvents = raw.events;
       else if (lastRawEvents) raw.events = lastRawEvents;
@@ -530,6 +531,10 @@ async function poll(force) {
     if (f.status === 403 && f.code === 'setup') { busy = false; location.replace('setup.html' + location.hash); return; }
     if (f.status === 403 && f.code === 'feeder') { feederStopped = true; busy = false; feederPage(f.body && f.body.main, f.body && f.body.port); return; }
     if (f.kind !== 'auth' && f.kind !== 'session' && ++failCount > 1) setLive(true, f.code === 'collector not running' ? 'lookout stopped' : 'Reconnecting');
+    if (f.kind !== 'auth' && f.kind !== 'session' && (!D || failCount > 1)) {
+      $('loadState').hidden = false; $('loadRetry').hidden = false;
+      $('loadMessage').textContent = D ? `Connection lost. Showing the last data received at ${clk(D.ts)}. Trying to reconnect.` : `Couldn't load your network. ${say(f)} Trying to reconnect.`;
+    }
   }
   busy = false;
   schedulePoll(staleFast);
@@ -667,7 +672,7 @@ function resetAgLink() {
   linkAG.epoch++; linkAG.uncertain = false; linkAG.data = null; linkAG.busy = ''; linkAG.error = ''; linkAG.visited = false; linkAG.at = 0;
   closeAgForm(); $('agLink').hidden = true; put('agSummary', '');
 }
-const agActive = () => S.view === 'settings' && S.section === 'blocking' && !D.ap && !sessionExpired && $('keybox').hidden;
+const agActive = () => S.view === 'settings' && ($('settingsQuery').value.trim() ? !$('sAd').hidden && !$('sAd').hasAttribute('data-search-hidden') : S.section === 'blocking') && !D.ap && !sessionExpired && $('keybox').hidden;
 const agRetry = () => linkAG.data?.state === 'interrupted' && linkAG.data.retry === true;
 const agCanInstall = () => agActive() && !linkAG.busy && !linkAG.error && (linkAG.data?.state === 'absent' || agRetry()) && $('agForm').hidden;
 function drawAgLink(a) {
@@ -965,6 +970,8 @@ function drawHero() {
     );   // crashes are told once, in Router health just below
   }
   const lt = v => num(v) ? Math.round(v) + ' ms' : '—';
+  setHid('hHelp', !!D.bridge || st === 'ok');
+  put('hHelp', st === 'ok' || D.bridge ? '' : `<p>${st === 'drop' ? 'Check the internet cable and your provider connection.' : 'Replies are taking longer than usual. Check whether this is a recent change.'}</p><button class="btn2 ghost" data-go="logs" data-lf="all">Review network events</button>`);
   setHid('hPings', !!D.bridge);
   const pings = [
     ['cloudflare', 'Cloudflare', '1.1.1.1', L.cloudflare, appTile('Cloudflare', 11, 'mini')],
@@ -1273,7 +1280,7 @@ function drawRetry() {
     const bs = byBand.get(b) || [[], [], [], [], [], [], []];
     return `<span class="bn">${b} GHz</span>` + TH.map((_, i) => { const a = bs[i], cls = i >= 5 ? ' d' : i >= 2 ? ' s' : '', show = a.slice(0, a.length > 8 ? 7 : 8);
       return `<span class="c${a.length ? ' on' : ''}${cls}" role="img" aria-label="${b} GHz, ${LB[i]} retries: ${plural(a.length, 'device')}">${show.map(d => `<i tabindex="0" data-tip="${esc(`<b>${esc(d._c.label)}</b><br>${(d.retry || 0).toFixed(1)}% of packets resent, ${b} GHz${onWhere(d) ? ' ' + esc(onWhere(d)) : ''}`)}"></i>`).join('')}${a.length > show.length ? `<span style="font-size:8px">+${a.length - show.length}</span>` : ''}</span>`; }).join(''); }).join(''));
-  put('wRetN', !devs.length ? 'Nothing is connected over Wi-Fi.' : bad.length ? `${esc(bad[0]._c.label)} resends ${Math.round(bad[0].retry)}% of its packets on ${bad[0].band} GHz${bad[0].node ? ` (${esc(apName(bad[0]))})` : ''}${bad.length > 1 ? `, and ${plural(bad.length - 1, 'other')} 10% or more` : ''}. ${low} of ${devs.length} stay under 5%.` : `${low} of ${devs.length} devices resend under 5% of packets.`);
+  put('wRetN', !devs.length ? 'Nothing is connected over Wi-Fi.' : bad.length ? `<button class="linkbtn blue" data-dev="${esc(bad[0].mac)}">${esc(bad[0]._c.label)}</button> resends ${Math.round(bad[0].retry)}% of its packets on ${bad[0].band} GHz${bad[0].node ? ` (${esc(apName(bad[0]))})` : ''}${bad.length > 1 ? `, and ${plural(bad.length - 1, 'other')} 10% or more` : ''}. ${low} of ${devs.length} stay under 5%. <button class="linkbtn blue" data-go="channels">Check for interference</button>` : `${low} of ${devs.length} devices resend under 5% of packets.`);
 }
 
 /* 5. router health, ad blocker */
@@ -1342,7 +1349,9 @@ function drawAps() {
     return `<li${n.state === 'down' ? ' class="down"' : ''} data-apgo="${esc(n.id)}" tabindex="0" role="link" aria-label="${esc(n.name)}: ${esc(st.t)}. Open its page."><span class="sq">${svgI('ap', 16)}</span><span class="apn"><b>${esc(n.name)}</b><small class="nw">${esc(apAddr(n))}</small></span>`
       + `<span class="aps"><span class="itx">${gl(st.k)}<span>${st.t}</span></span>${w ? `<small>${esc(w)}</small>` : ''}</span></li>`; }).join(''));
 }
-function drawDash() { drawHero(); drawChartHead(); drawChart(); drawWho(); drawWifi(); drawRetry(); drawHealth(); drawAd(); drawAps(); }
+function drawDash() { drawHero(); drawChartHead(); drawChart(); drawWho(); drawWifi(); drawRetry(); drawHealth(); drawAd(); drawAps();
+  $('homeWifi').hidden = !D.has('wifi'); $('homeAllow').hidden = apOff('dns');
+}
 
 /* ---------- clients ---------- */
 function visible() {
@@ -1352,6 +1361,7 @@ function visible() {
   const devices = [];
   for (let i = 0; i < src.length; i++) {
     const d = src[i];
+    if (S.blocked && !d.blocked) continue;
     if (!d.offline && S.bands[connOf(d)] === false) continue;
     if (S.types[d._c.kind] === false) continue;
     if (nf && !(lanIds.has(d.segment) ? S.nets[d.segment] !== false : !hasHiddenNet)) continue;
@@ -1420,11 +1430,21 @@ function drawFilters() {
     if (i.checked !== want) i.checked = want;
   }
   const n = (!S.status.on) + S.status.off + Object.values(S.bands).filter(v => v === false).length + Object.values(S.types).filter(v => v === false).length + (nf ? s.lanNets.filter(x => S.nets[x.id] === false).length : 0)
-    + (af ? ['self', ...s.liveAps.map(PM.nodeKey)].filter(k => S.aps[k] === false).length : 0);
+    + (af ? ['self', ...s.liveAps.map(PM.nodeKey)].filter(k => S.aps[k] === false).length : 0) + (S.blocked ? 1 : 0);
   const fT = $('fToggle'), fTxt = n ? `Filters (${n})` : 'Filters';
   if (fT.textContent !== fTxt) fT.textContent = fTxt;
   fT.setAttribute('aria-expanded', S.fopen); $('fReset').hidden = !n;
   $('v-clients').classList.toggle('fopen', S.fopen); $('v-clients').classList.toggle('showd', S.md);
+  const counts = { online: D.devices.length, all: D.devices.length + D.offline.length, blocked: [...D.devices, ...D.offline].filter(d => d.blocked).length };
+  const scope = S.blocked ? 'blocked' : S.status.on ? S.status.off ? 'all' : 'online' : '';
+  document.querySelectorAll('#deviceScopes button').forEach(b => {
+    b.textContent = `${({ online: 'Online', all: 'All recent', blocked: 'Blocked' })[b.dataset.scope]} (${counts[b.dataset.scope]})`;
+    b.setAttribute('aria-pressed', b.dataset.scope === scope); b.hidden = b.dataset.scope === 'blocked' && apOff('block');
+  });
+}
+function resetDeviceFilters(all = false) {
+  S.md = false; S.q = $('q').value = ''; S.status = { on: true, off: all }; S.blocked = false; S.bands = {}; S.types = {}; S.nets = {}; S.aps = {};
+  drawFilters.h = drawFilters.c = drawFilters.n = drawFilters.a = '';
 }
 // Keep the target under a finger through pointerup and the subsequent click.
 let pressed = null, pressTimer;
@@ -1452,6 +1472,10 @@ function drawList() {
     for (let i = 0; i < ord.length; i++) ordIdx.set(ord[i], i);
   }
   const v = visible();
+  // A filtered list must not keep showing an unrelated device in the desktop detail pane.
+  // On a phone, an explicitly opened detail page remains open until Back is used.
+  const prev = S.sel;
+  if (!S.md && !v.some(d => d.mac === S.sel)) S.sel = v[0]?.mac || null;
   const net = v.length ? '' : netEmpty();
   const hasNet = netsOn(), hasAp = apsOn(), hasVpn = vpnOk(), vpnConns = hasVpn ? D.vpn.conns : null;
   const rows = new Array(v.length);
@@ -1475,6 +1499,7 @@ function drawList() {
   if (cMore.disabled !== !v.length) cMore.disabled = !v.length;
   $('v-clients').classList.toggle('nodev', !any);
   setTxt('clistCount', `${v.length} shown`);
+  if (prev !== S.sel) drawDetail();
 }
 /* ---------- using now (open connections + live speeds when flow_bytes is ok + lookups in the last 10 min) ---------- */
 function usingNow(d) {
@@ -1851,7 +1876,7 @@ function deviceRecords(d, bodyOnly = false) {
   } else {
     let records = [];
     if (needsSites && !D.sites) {
-      message = 'To record sites and destinations, turn on <button class="linkbtn blue" data-go="settings" data-section="history">per-device site lists</button> in Settings.';
+      message = 'To record sites and destinations, turn on <button class="linkbtn blue" data-go="settings" data-section="sRec">per-device site lists</button> in Settings.';
     } else if (live) {
       if (network && !D.has('flows')) message = esc(D.why('flows'));
       else if (!network && !D.has('dns')) message = esc(D.why('dns'));
@@ -1921,7 +1946,7 @@ function drawDetail(force) {
   const focused = !force && d && d.mac === S.panelMac && !d.private && box.contains(document.activeElement);
   const editing = focused && document.activeElement.matches('#recordSearch,select[data-record]');
   if (focused && !editing && document.activeElement.tagName === 'SELECT') return;
-  if (!d) { put(box, D.devices.length + D.offline.length ? '<div class="card pad dim">Pick a device from the list.</div>'
+  if (!d) { put(box, D.devices.length + D.offline.length ? '<div class="card pad dim">Choose a device from the results. Change your search or filters if none are shown.</div>'
     : '<div class="card pad dnone"><b>No devices seen yet</b><p>Phones, laptops and TVs show up here within a minute of joining Wi-Fi or plugging in, with their speed' + (apOff('dns') ? ' and signal' : ', signal and apps') + '.</p></div>'); return; }
   const s = snap(), wifi = d.link === 'wifi', wired = d.link === 'wired', apn = wifi ? apOf(d) : null;
   const r = (d.node ? s.apRadioById.get(d.radio) : s.radioById.get(d.radio) || s.radioByBand.get(d.band)) || {};
@@ -1962,6 +1987,15 @@ function drawDetail(force) {
       <div class="dstats">
         ${bare ? '' : `<span>Download<b>${rate(d.down_bps)}</b></span><span>Upload<b>${rate(d.up_bps)}</b></span>`}
         ${stats}
+      </div>
+      <div class="deviceactions">
+        <div class="btns">
+        <button class="btn" data-act="rename">Name and type</button>
+        ${canBlock || d.blocked ? `<button class="btn ${d.blocked ? '' : 'dng'}" data-act="${d.blocked ? 'unblock' : 'block'}">${d.blocked ? 'Unblock' : 'Block internet'}</button>`
+          : apOff('block') ? ''
+          : `<button class="btn" aria-disabled="true" data-tip="${esc(D.why('block'))}">Block internet</button>`}
+        </div>
+        ${vpnCtl(d)}
       </div>`;
   if (editing) {
     put(box.querySelector('.dhead'), header);
@@ -1969,7 +2003,7 @@ function drawDetail(force) {
   }
   const html = `
     <div class="dnav">
-      <button class="linkbtn dback" data-back><svg viewBox="0 0 24 24" aria-hidden="true"><path d="m15 6-6 6 6 6"/></svg>Devices</button>
+      <button class="linkbtn dback" data-back><svg viewBox="0 0 24 24" aria-hidden="true"><path d="m15 6-6 6 6 6"/></svg>Back to devices</button>
       <button class="linkbtn" data-k="mobile" data-usage="${esc(d.mac)}">${usage}</button>
     </div>
     <div class="card dhead">${header}</div>
@@ -1997,14 +2031,9 @@ function drawDetail(force) {
     </div>
     <div class="devsection"${S.tab === 'controls' ? '' : ' hidden'}>
     <div class="card">
-      ${vpnCtl(d)}
       <div class="btns">
         ${d.offline || up ? '' : `<button class="btn" data-act="capture" ${left > 0 || !canCap ? 'aria-disabled="true"' : ''}${canCap ? '' : ` data-tip="${esc(D.why('capture'))}"`}>${left > 0 ? `Capturing… ${left} s` : 'Capture 30 seconds'}</button>`}
         ${cap && left <= 0 ? `<a class="btn" data-dl href="api/x?op=pcap&mac=${encodeURIComponent(d.mac)}" download="${d.mac.replace(/:/g, '')}.pcap">Download capture</a>` : ''}
-        <span class="grow"></span>
-        ${canBlock || d.blocked ? `<button class="btn ${d.blocked ? '' : 'dng'}" data-act="${d.blocked ? 'unblock' : 'block'}">${d.blocked ? 'Unblock' : 'Block internet'}</button>`
-          : apOff('block') ? ''
-          : `<button class="btn" aria-disabled="true" data-tip="${esc(D.why('block'))}">Block internet</button>`}
       </div>
       ${d.me ? '' : `<p class="apmk">Is this one of your access points? <button class="linkbtn blue" data-act="apmark"${d.blocked ? ` aria-disabled="true" data-tip="${esc(AP_BLOCKED)}"` : ''}>Mark as access point</button></p>`}
     </div>
@@ -2847,7 +2876,7 @@ document.addEventListener('click', async e => {
   const sec = e.target.closest('[data-apsec]');
   if (sec) { if (sec.dataset.apsec !== 'sPeers') return go('aps');
     go('settings', 'network'); if ($('sPeers').hidden) return go('aps');   // (Settings draws Other lookouts as it opens)
-    const c = $('sPeers'); c.scrollIntoView({ block: 'start' }); (c.querySelector('h2') || c).setAttribute('tabindex', '-1'); (c.querySelector('h2') || c).focus({ preventScroll: true }); }
+    jumpSettings('sPeers'); }
 });
 document.addEventListener('keydown', e => { if ((e.key === 'Enter' || e.key === ' ') && e.target.matches && e.target.matches('g[data-apsec], g[data-apgo], li[data-apgo]')) { e.preventDefault(); e.target.dispatchEvent(new MouseEvent('click', { bubbles: true })); } });
 // a name cut to its lines gets its whole self as a tooltip; one shown whole gets none (a screen reader would read it twice)
@@ -2988,7 +3017,7 @@ function drawSettings(force) {
   $('sBlk').hidden = apOff('block'); $('sRouterH').textContent = Box();
   const blocking = $('sBlk').hidden && $('sAd').hidden && $('sAllow').hidden && $('sDeny').hidden;
   $('sIdx').querySelector('[href="#blocking"]').hidden = blocking;
-  drawSection();
+  filterSettings();
 }
 
 /* ---------- redact (hide IPs, MACs, names, domains for screenshots; kit.js does the hiding) ---------- */
@@ -3073,24 +3102,23 @@ function needScripts(view) {
 }
 const railBtns = [...document.querySelectorAll('.rail button[data-view]')];
 const viewEls = [...document.querySelectorAll('.view')];
-const navMore = $('navMore'), navMoreSpan = navMore.querySelector('span');
-const MORE_VIEWS = new Set(['map', 'topo', 'aps', 'vpn', 'flows', 'perf', 'logs', 'settings', 'sync', 'remote']);
-const SUB_VIEW = { wifi: 'radios', channels: 'radios', sync: 'settings', remote: 'settings' };
+const navMore = $('navMore');
 let lastRenderView = null, lastNavCapKey = '';
 function render() {
   if (S.view !== lastRenderView) {
     lastRenderView = S.view;
-    const navTarget = SUB_VIEW[S.view] || S.view;
-    let onSpan = null;
+    let current = null;
     for (let i = 0; i < railBtns.length; i++) {
-      const b = railBtns[i], on = b.dataset.view === navTarget;
+      const b = railBtns[i], on = b.dataset.view === S.view;
       b.classList.toggle('on', on);
       b.removeAttribute('aria-pressed');
-      if (on) { b.setAttribute('aria-current', 'page'); onSpan = b.querySelector('span'); }
+      if (on) { b.setAttribute('aria-current', 'page'); current = b; }
       else b.removeAttribute('aria-current');
     }
-    const inMore = MORE_VIEWS.has(S.view), on = inMore && onSpan;
-    navMore.classList.toggle('on', inMore); navMore.classList.toggle('inSettings', !!on && on.parentElement.dataset.view === 'settings'); navMoreSpan.textContent = on ? on.textContent : 'More';   // New design, phone: More names the page you're on
+    navMore.classList.toggle('on', !!current && !current.hasAttribute('data-primary'));
+    setTxt('pageTitle', current ? current.getAttribute('aria-label') : 'Home');
+    setTxt('pageHint', current ? current.dataset.description : '');
+    document.title = `${$('pageTitle').textContent} · lookout`;
     const wantId = 'v-' + S.view;
     for (let i = 0; i < viewEls.length; i++) viewEls[i].classList.toggle('on', viewEls[i].id === wantId);
   }
@@ -3125,8 +3153,9 @@ function render() {
   });
   const drawClients = () => {
     drawFilters();
-    const clVis = $('clist').offsetParent !== null, dtVis = $('detail').offsetParent !== null;
-    // on phones, only one of #clist or #detail is visible at a time: skip building the hidden pane
+    const clVis = $('clist').parentElement.offsetParent !== null, dtVis = $('detail').offsetParent !== null;
+    // Check the pane, not the list: an empty result hides #clist until its next rebuild.
+    // On phones only one pane is visible, so skip building the other one.
     if (!(!clVis && dtVis)) drawList();
     if (!(!dtVis && clVis)) drawDetail();
   };
@@ -3162,8 +3191,8 @@ function drawBanner() {
   // (the Access points page says the same in its own header and rows: no banner there for them)
   const show = live.filter(h => HB[h.id] !== (h.since || 0) && !(S.view === 'aps' && AP_BANNER.includes(h.id))), el = $('hBanner'), ph = (window.LK_UPD ? window.LK_UPD.banner() : '') + peerHint();
   el.hidden = !show.length && !ph;
-  put(el, ph + show.map(h => `<div class="inset xr act hb lv-${h.level === 'error' ? 'err' : h.level === 'info' ? 'info' : 'warn'}" role="status">${SI(h.level === 'error' ? 'drop' : h.level === 'info' ? 'ok' : 'slow')}<div><b><span class="sr">${h.level === 'error' ? 'Problem' : 'Note'}: </span>${esc(h.text)}</b></div>
-    <span class="hbb">${AP_BANNER.includes(h.id) ? (h.id === 'ap_down' && PM.apFix(D.nodes) === 'sPeers' ? `<button class="btn2 ghost" data-apsec="sPeers" data-tip="${esc(h.fix || '')}">Fix</button>` : `<button class="btn2 ghost" data-apgo="${esc(apFixId(h.id))}" data-tip="${esc(h.fix || '')}">Fix</button>`) : hview(h) ? `<button class="btn2 ghost" data-go="${hview(h)}" data-tip="${esc(h.fix || '')}">Fix</button>` : hstep(h) ? `<a class="btn2 ghost" href="setup.html#step=${hstep(h)}" data-tip="${esc(h.fix || 'Open the setup step for this')}">Fix</a>` : h.fix ? `<button class="btn2 ghost" data-go="settings" data-tip="${esc(h.fix)}">Fix</button>` : ''}<button class="icbtn" data-hdis="${esc(h.id)}" aria-label="Dismiss"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 6l12 12M18 6 6 18"/></svg></button></span></div>`).join(''));
+  put(el, ph + show.map(h => `<div class="inset xr act hb lv-${h.level === 'error' ? 'err' : h.level === 'info' ? 'info' : 'warn'}" role="status">${SI(h.level === 'error' ? 'drop' : h.level === 'info' ? 'ok' : 'slow')}<div><b><span class="sr">${h.level === 'error' ? 'Problem' : 'Note'}: </span>${esc(h.text)}</b>${h.fix ? `<small>${esc(h.fix)}</small>` : ''}</div>
+    <span class="hbb">${AP_BANNER.includes(h.id) ? (h.id === 'ap_down' && PM.apFix(D.nodes) === 'sPeers' ? '<button class="btn2 ghost" data-apsec="sPeers">Review lookouts</button>' : `<button class="btn2 ghost" data-apgo="${esc(apFixId(h.id))}">Check access points</button>`) : hview(h) ? `<button class="btn2 ghost" data-go="${hview(h)}">Open ${esc(document.querySelector(`.rail button[data-view="${hview(h)}"]`)?.getAttribute('aria-label') || 'section')}</button>` : hstep(h) ? `<a class="btn2 ghost" href="setup.html#step=${hstep(h)}">Review in setup</a>` : h.fix ? '<button class="btn2 ghost" data-go="settings" data-section="sSetup">Open settings</button>' : ''}<button class="icbtn" data-hdis="${esc(h.id)}" aria-label="Dismiss"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 6l12 12M18 6 6 18"/></svg></button></span></div>`).join(''));
 }
 /* ---------- routes: Home is the bare address (/), every other page has its own (/devices, /settings, ...), so the browser's back and
    forward, the mouse back button and back gestures move between pages. The open device rides in
@@ -3190,15 +3219,25 @@ function record(push, from) {
 const remember = () => { if (history.state && history.state.lk) history.replaceState({ ...history.state, day: S.view === 'logs' ? dayPick : null, top: $('main').scrollTop }, ''); };
 let listTop = 0;
 const go = (view, mac) => {
-  const section = view === 'settings' ? mac || '' : '';
+  const target = view === 'settings' && mac ? $(mac) : null;
+  const targetCard = target?.matches('#v-settings .scol > .card2') ? target : null;
+  const section = view === 'settings' ? targetCard?.closest('.scol').dataset.section || mac || '' : '';
   if (view === 'settings') mac = undefined;
   const ap = view === 'aps' ? mac || null : null; if (view === 'aps') mac = undefined;   // go('aps', id): an access point's page
   const usage = view === 'logs' ? mac || null : null; if (view === 'logs') mac = undefined;
   const from = here(), push = view !== S.view || section !== S.section || !!mac !== S.md || (!!mac && mac !== S.sel) || ap !== (S.view === 'aps' ? S.ap : null) || usage !== usageMac;
   if (push) remember();
+  if (view === 'settings' && section && $('settingsQuery').value.trim()) {
+    const panel = $('sDetail').querySelector(`[data-section="${section}"]`);
+    const match = targetCard ? !targetCard.hasAttribute('data-search-hidden') : panel && [...panel.children].some(card => !card.hidden && !card.hasAttribute('data-search-hidden'));
+    if (!match) $('settingsQuery').value = '';
+  }
+  if (view === 'clients' && mac && D && !visible().some(d => d.mac === mac)) resetDeviceFilters(true);
   S.section = section; usageMac = usage; if (usageMac) setPane('day');
   S.view = view; S.ap = ap; S.fopen = false; S.md = !!mac; if (mac) S.sel = mac; render(); $('main').scrollTop = 0; $('detail').scrollTop = 0;
   record(push, section && from === 'settings' && !location.hash ? 'settings-index' : from);
+  if (push && !mac) $('pageTitle').focus({ preventScroll: true });
+  if (targetCard) jumpSettings(targetCard.id);
   if (view === 'clients' && mac) document.querySelector('#clist li.sel')?.scrollIntoView({ block: 'nearest' });
   if (LIVE_VIEWS.has(view) && Date.now() - lastPollAt >= 2000 && !busy && !sessionExpired && !feederStopped && $('keybox').hidden) poll();
   else schedulePoll();
@@ -3209,7 +3248,9 @@ const back = (view, md = false) => { const st = history.state; if (st && st.lk &
 // with the list, picking another device only updates the current entry
 const pick = mac => { const cover = !S.md && !$('detail').offsetParent; if (cover) remember();
   S.sel = mac; S.md = true; listTop = $('main').scrollTop; drawFilters(); drawList(); drawDetail(); $('detail').scrollTop = 0; if ($('detail').offsetParent && !$('clist').offsetParent) $('main').scrollTop = 0;
-  record(cover, 'clients'); };
+  record(cover, 'clients');
+  if (cover) { const title = document.querySelector('#detail .dtitle h2'); title?.setAttribute('tabindex', '-1'); title?.focus({ preventScroll: true }); }
+};
 addEventListener('popstate', e => {
   const st = e.state && e.state.lk ? e.state : null, view = st ? st.view : routeView();
   if (!view || !VIEWS.includes(view)) return record(false);   // an address no page owns: show it as the page on screen
@@ -3331,18 +3372,14 @@ document.addEventListener('click', e => {
   const tb = t.closest('[data-tab]'); if (tb) { if (S.tab !== tb.dataset.tab) resetRecords(); S.tab = tb.dataset.tab; drawDetail(true); return document.querySelector(`#detail [data-tab="${S.tab}"]`)?.focus(); }
   const a = t.closest('[data-act]'); if (a) return act(a.dataset.act);
   if (t.closest('[data-back]')) { const st = history.state; if (st && st.lk && st.md && st.from === 'clients') return history.back();
-    S.md = false; drawFilters(); $('main').scrollTop = listTop; record(false); return (document.querySelector('#clist li.sel') || $('q')).focus({ preventScroll: true }); }
+    S.md = false; drawFilters(); drawList(); $('main').scrollTop = listTop; record(false); return (document.querySelector('#clist li.sel') || $('q')).focus({ preventScroll: true }); }
   if (t.closest('#fToggle')) { S.fopen = true; drawFilters(); return $('fDone').focus(); }
   if (t.closest('#fDone')) { S.fopen = false; drawFilters(); return $('fToggle').focus(); }
-  if (t.closest('#fReset, #cClear')) {
-    const clear = t.closest('#cClear');
-    if (clear) S.q = $('q').value = '';
-    S.status = { on: true, off: false }; S.bands = {}; S.types = {}; S.nets = {}; S.aps = {};
-    drawFilters.h = drawFilters.c = drawFilters.n = drawFilters.a = ''; drawFilters(); drawList();
-    if (clear) $('q').focus();
-    return;
-  }
-  if (t.closest('[data-netall]')) { S.nets = {}; drawFilters.n = ''; drawFilters(); drawList(); return $('q').focus(); }
+  if (t.closest('#cClear')) { resetDeviceFilters(true); drawFilters(); drawList(); return $('q').focus(); }
+  if (t.closest('#fReset')) { resetDeviceFilters(); drawFilters(); return drawList(); }
+  const scope = t.closest('[data-scope]'); if (scope) { S.md = false; S.status = { on: true, off: scope.dataset.scope !== 'online' }; S.blocked = scope.dataset.scope === 'blocked'; drawFilters(); return drawList(); }
+  if (t.closest('#settingsClear,[data-settings-reset]')) { $('settingsQuery').value = ''; filterSettings(); return $('settingsQuery').focus(); }
+  if (t.closest('[data-netall]')) { S.md = false; S.nets = {}; drawFilters.n = ''; drawFilters(); drawList(); return $('q').focus(); }
   const al = t.closest('[data-allow]'); if (al) return allowDomain(al.dataset.allow, true);
   if (t.closest('#resetAll')) return resetAll();
   const removeDomain = t.closest('[data-undeny]');
@@ -3355,20 +3392,30 @@ document.addEventListener('click', e => {
   if (t.closest('#agPass')) return agPass();
   if (t.closest('#adUpdate')) { adUpd.at = Date.now(); adUpd.focus = document.activeElement === t.closest('#adUpdate'); drawAdSettings();
     return call('x', 'adblock_update', {}).then(() => toast('Updating the block list'), f => { adUpd.at = 0; drawAdSettings(); failed(f); }); }
-  const ap = t.closest('[data-app]'); if (ap) { S.q = $('q').value = ap.dataset.app; go('clients'); const f = visible()[0]; if (f) { S.sel = f.mac; drawList(); drawDetail(); } return toast(`Showing devices that use ${ap.dataset.app}`); }
+  const ap = t.closest('[data-app]'); if (ap) { resetDeviceFilters(); S.q = $('q').value = ap.dataset.app; go('clients'); return toast(`Showing devices that use ${ap.dataset.app}`); }
   if (t.closest('[data-upf]')) { S.status = { on: true, off: false }; S.bands = { 5: false, 2.4: false, 6: false, wired: false, unknown: false }; S.types = {}; S.nets = {}; S.aps = {}; drawFilters.h = drawFilters.c = drawFilters.n = drawFilters.a = ''; return go('clients'); }
   const ra = t.closest('[data-roamall]'); if (ra) { S.roamAll = S.roamAll === ra.dataset.roamall ? null : ra.dataset.roamall; drawDetail(); return; }
   const d = t.closest('[data-dev]'); if (d) { if (S.view === 'clients') pick(d.dataset.dev); else go('clients', d.dataset.dev); }
 });
-/* New design, phone: the More sheet. A tap outside closes it and does nothing else; Escape closes it too */
+/* Phone: one flat list of sections, with keyboard focus kept inside while it covers the page. */
 function setMore(open) { const r = $('navMore').closest('.rail'), was = r.classList.contains('open'); r.classList.toggle('open', open); $('navMore').setAttribute('aria-expanded', open);
-  if (open && !was) r.querySelector('button[data-view="map"]').focus(); }
+  $('navMore').setAttribute('aria-label', open ? 'Close sections' : 'All sections'); $('navMore').querySelector('span').textContent = open ? 'Close sections' : 'Sections';
+  $('main').inert = open; document.querySelector('.top').inert = open;
+  if (open && !was) r.querySelector('button.on[data-view]:not([hidden]), button[data-view]:not([hidden])')?.focus();
+  if (!open && was && $('navMore').getClientRects().length) $('navMore').focus(); }
 document.addEventListener('click', e => { const r = $('navMore').closest('.rail'); if (r.classList.contains('open') && !r.contains(e.target)) { e.stopPropagation(); e.preventDefault(); setMore(false); } }, true);
-document.addEventListener('keydown', e => { if (e.key === 'Escape' && $('navMore').closest('.rail').classList.contains('open')) { setMore(false); $('navMore').focus(); } });
+document.addEventListener('keydown', e => {
+  const r = $('navMore').closest('.rail'); if (!r.classList.contains('open')) return;
+  if (e.key === 'Escape') { e.preventDefault(); setMore(false); }
+  if (e.key === 'Tab') { const bs = [...r.querySelectorAll('button')].filter(b => b.getClientRects().length), first = bs[0], last = bs[bs.length - 1];
+    if (e.shiftKey && document.activeElement === first) { e.preventDefault(); last.focus(); }
+    else if (!e.shiftKey && document.activeElement === last) { e.preventDefault(); first.focus(); } }
+});
+matchMedia('(max-width:600px)').addEventListener('change', () => setMore(false));
 document.addEventListener('keydown', e => {
   const t = e.target; if (t.matches && t.matches('g[data-upf]') && (e.key === 'Enter' || e.key === ' ')) { e.preventDefault(); return t.dispatchEvent(new MouseEvent('click', { bubbles: true })); }
   if (!t.matches || !t.matches('li[data-dev], g[data-dev]')) return;
-  if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); t.dispatchEvent(new MouseEvent('click', { bubbles: true })); document.querySelector(`#clist li[data-dev="${t.dataset.dev}"]`)?.focus(); }
+  if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); t.dispatchEvent(new MouseEvent('click', { bubbles: true })); const row = document.querySelector(`#clist li[data-dev="${t.dataset.dev}"]`); if (row?.getClientRects().length) row.focus(); }
   else if (t.tagName === 'LI' && (e.key === 'ArrowDown' || e.key === 'ArrowUp')) { e.preventDefault(); (e.key === 'ArrowDown' ? t.nextElementSibling : t.previousElementSibling)?.focus(); }
 });
 document.addEventListener('change', e => {
@@ -3384,9 +3431,14 @@ document.addEventListener('change', e => {
   else if (t.dataset.apf) S.aps[t.dataset.apf] = t.checked;
   else if (t.dataset.status) S.status[t.dataset.status] = t.checked;
   else return;
-  drawFilters(); drawList();
+  S.md = false; drawFilters(); drawList();
 });
-$('q').addEventListener('input', e => { S.q = e.target.value.trim(); if (D) drawList(); });
+$('q').addEventListener('input', e => { S.md = false; S.q = e.target.value.trim(); drawList(); });
+$('loadRetry').addEventListener('click', () => poll());
+$('q').addEventListener('keydown', e => { if (e.key === 'Escape' && S.q) { S.md = false; S.q = e.target.value = ''; drawList(); } });
+$('homeFind').addEventListener('submit', e => { e.preventDefault(); if (!D) return;
+  const query = $('homeQuery').value.trim(); resetDeviceFilters(true); S.q = $('q').value = query; go('clients'); $('q').focus();
+});
 $('cSort').addEventListener('change', e => { S.deviceSort = e.target.value; saveUI(); if (D) drawList(); });
 $('flowQ').addEventListener('input', drawFlows);
 $('flowProto').addEventListener('change', drawFlows);
@@ -3397,6 +3449,34 @@ $('eQ').addEventListener('keydown', e => { if (e.key === 'Escape' && LG.q) { e.t
 $('redact').addEventListener('click', () => setRedact(!root.classList.contains('redact')));
 const setTheme = t => { kitTheme(t); drawTheme(); if (S.view === 'dash' && D) drawChart(); };   // the topbar button and the Settings control both come here
 $('theme').addEventListener('click', () => setTheme(root.dataset.theme === 'dark' ? 'light' : 'dark'));
+// Search all supported settings, including panels outside the current section.
+function filterSettings() {
+  const query = $('settingsQuery').value.trim().toLowerCase(), words = query.split(/\s+/).filter(Boolean);
+  let count = 0;
+  document.querySelectorAll('#v-settings .scol > .card2').forEach(card => {
+    const text = [card.textContent, card.dataset.keywords || '', ...[...card.querySelectorAll('[data-tip]')].map(el => el.dataset.tip)].join(' ').toLowerCase();
+    const match = words.every(word => text.includes(word));
+    card.toggleAttribute('data-search-hidden', !match); if (match && !card.hidden) count++;
+  });
+  for (const a of sectionLinks) {
+    const panel = $('sDetail').querySelector(`[data-section="${a.hash.slice(1)}"]`);
+    const match = panel && [...panel.children].some(card => !card.hidden && !card.hasAttribute('data-search-hidden'));
+    a.toggleAttribute('data-search-hidden', !!query && !match);
+  }
+  $('settingsNone').hidden = !query || count > 0; $('settingsClear').hidden = !query;
+  $('settingsCount').textContent = query ? `${count} ${count === 1 ? 'result' : 'results'} found` : '';
+  drawSection();
+  drawAgLink(adState());
+}
+$('settingsQuery').addEventListener('input', filterSettings);
+$('settingsQuery').addEventListener('keydown', e => { if (e.key === 'Escape') { e.target.value = ''; filterSettings(); } });
+function jumpSettings(id) {
+  const card = typeof id === 'string' ? $(id) : id;
+  if (!card || !card.matches('#v-settings .scol > .card2') || card.hidden) return;
+  if ($('settingsQuery').value && card.hasAttribute('data-search-hidden')) { $('settingsQuery').value = ''; filterSettings(); }
+  card.scrollIntoView({ block: 'start', behavior: 'auto' });
+  const title = card.querySelector('h2') || card; title.setAttribute('tabindex', '-1'); title.focus({ preventScroll: true });
+}
 // A section gets its own history entry so Back returns to the same panel or phone menu.
 const smallSettings = matchMedia('(max-width:760px)');
 smallSettings.addEventListener('change', () => { if (S.view === 'settings') drawSection(); });
@@ -3404,25 +3484,34 @@ const sectionLinks = [...$('sIdx').querySelectorAll('a')];
 const sectionPanels = [...$('sDetail').querySelectorAll('.scol')];
 const sectionFromURL = () => sectionLinks.find(a => a.hash === location.hash)?.hash.slice(1) || '';
 function drawSection() {
+  const query = $('settingsQuery').value.trim();
   const current = sectionLinks.find(a => !a.hidden && a.hash === '#' + S.section) || sectionLinks.find(a => a.hash === '#history');
-  $('v-settings').classList.toggle('indexOnly', !S.section);
+  $('v-settings').classList.toggle('searching', !!query);
+  $('v-settings').classList.toggle('indexOnly', !S.section && !query);
   for (const a of sectionLinks) {
-    a.classList.toggle('on', a === current);
-    if (a === current && (S.section || !smallSettings.matches)) a.setAttribute('aria-current', 'page'); else a.removeAttribute('aria-current');
+    a.classList.toggle('on', !query && a === current);
+    if (!query && a === current && (S.section || !smallSettings.matches)) a.setAttribute('aria-current', 'page'); else a.removeAttribute('aria-current');
   }
-  const title = current.querySelector('span').firstChild.textContent;
+  const title = query ? 'Search results' : current.querySelector('span').firstChild.textContent;
   if ($('sTitle').textContent !== title) $('sTitle').textContent = title;
   const curId = current.hash.slice(1);
-  for (let i = 0; i < sectionPanels.length; i++) sectionPanels[i].hidden = sectionPanels[i].dataset.section !== curId;
+  for (let i = 0; i < sectionPanels.length; i++) {
+    const panel = sectionPanels[i];
+    panel.hidden = query ? ![...panel.children].some(card => !card.hidden && !card.hasAttribute('data-search-hidden')) : panel.dataset.section !== curId;
+  }
 }
 $('sMenu').addEventListener('click', e => {
   const a = e.target.closest('a');
   if (!a || e.metaKey || e.ctrlKey || e.shiftKey || e.altKey) return;
-  e.preventDefault(); go('settings', a.hash.slice(1)); $('sTitle').focus({ preventScroll: true });
+  e.preventDefault(); go('settings', a.hash.slice(1));
+  const panel = $('sDetail').querySelector(`[data-section="${a.hash.slice(1)}"]`);
+  const card = [...panel.children].find(card => !card.hidden && !card.hasAttribute('data-search-hidden'));
+  if ($('settingsQuery').value.trim() && card) jumpSettings(card); else $('sTitle').focus({ preventScroll: true });
 });
 $('sBack').addEventListener('click', e => {
   e.preventDefault();
-  const focus = () => $('sMenu').querySelector('h1').focus({ preventScroll: true });
+  $('settingsQuery').value = ''; filterSettings();
+  const focus = () => $('sMenu').querySelector('h2').focus({ preventScroll: true });
   if (history.state?.from === 'settings-index') {
     addEventListener('popstate', focus, { once: true }); history.back();
   } else { go('settings'); focus(); }
