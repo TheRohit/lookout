@@ -9,6 +9,28 @@ local views = { network_status = "status", list_devices = "devices", device_stat
   bandwidth_usage = "usage", network_insights = "insights", wifi_status = "wifi",
   network_activity = "activity", blocking_status = "blocking", access_status = "access", network_events = "events" }
 
+-- The system encoder prints 17 digits (14.7 becomes 14.699999999999999). Shorten long fractions
+-- outside string literals; names and sites are left exactly as cleaned.
+local function shorten(x) return string.format("%.10g", tonumber(x)) end
+local function tidy(s)
+  local out, i, n = {}, 1, #s
+  while i <= n do
+    local q = s:match('()"', i)
+    out[#out + 1] = s:sub(i, (q or n + 1) - 1):gsub("%-?%d+%.%d%d%d%d%d%d%d%d%d%d+", shorten)
+    if not q then break end
+    local j = q + 1
+    while true do
+      local c = s:match('()["\\]', j)
+      if not c then j = n break end
+      if s:byte(c) == 92 then j = c + 2 else j = c break end
+    end
+    out[#out + 1] = s:sub(q, j)
+    i = j + 1
+  end
+  return table.concat(out)
+end
+M.tidy = tidy
+
 -- Both discovery and execution go through this gate.
 local function allowed(name, permissions)
   local what = views[name]
@@ -329,7 +351,8 @@ function M.handle(req, cfg, here, permissions)
   local text, data = M.render(what, doc, a)
   local content = { { type = "text", text = text } }
   local structured = modern or version == "2025-11-25" or version == "2025-06-18"
-  if not structured then content[2] = { type = "text", text = encode(data) } end
-  return result('"content":' .. encode(content) .. (structured and ',"structuredContent":' .. encode(data) or "")), true
+  local body = tidy(encode(data))
+  if not structured then content[2] = { type = "text", text = body } end
+  return result('"content":' .. encode(content) .. (structured and ',"structuredContent":' .. body or "")), true
 end
 return M

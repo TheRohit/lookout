@@ -316,4 +316,10 @@ T.test("MCP speaks recognised checks and lists without exposing internal codes",
   T.eq(d.domains_withheld,"private_device")
   T.ok(MCP.render("blocking",d,{}):find("withheld because a device is private",1,true))
 end)
+T.test("structured numbers lose encoder noise, strings stay exact", function()
+  local raw = '{"cpu_pct":14.699999999999999,"n":109628648,"name":"a 1.3999999999999999 \\" 7.0999999999999996","r":[-1.3500000000000001,6.25]}'
+  T.eq(MCP.tidy(raw), '{"cpu_pct":14.7,"n":109628648,"name":"a 1.3999999999999999 \\" 7.0999999999999996","r":[-1.35,6.25]}')
+  T.eq(MCP.tidy('{}'), '{}')
+  T.eq(MCP.tidy('"open 1.3999999999999999'), '"open 1.3999999999999999')
+end)
 os.execute("rm -rf " .. root)
