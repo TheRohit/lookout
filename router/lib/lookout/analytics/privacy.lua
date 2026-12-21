@@ -157,6 +157,9 @@ function M.erase_all(L)
     if exists then return sys.remove(path) end
     return reason == "missing"
   end
+  ok = remove(require("lookout.mcp_access").path(L.cfg.base)) and ok
+  package.loaded["lookout.mcp_access"] = nil
+  ok = remove(run .. "/mcp/read") and ok
   for _, dir in ipairs({ data .. "/days", data .. "/crashes", data .. require("lookout.ins_archive").DIR }) do
     local files, failure = sys.ls(dir)
     if failure then ok = false end

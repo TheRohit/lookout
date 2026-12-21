@@ -809,6 +809,48 @@ function CMD.key(a)
   return 0
 end
 
+function CMD.mcp(a)
+  local action, m = a[1] or "status", require("lookout.mcp_access")
+  local run = sys.getenv("LOOKOUT_RUN") or get("main", "run_dir") or C.DEFAULTS.run_dir
+  local st = m.status(BASE, run)
+  if action == "status" then
+    say(st.enabled and "The MCP server is on." or "The MCP server is off.")
+    if st.groups then say("Shared groups: " .. st.groups) end
+    return 0
+  end
+  if action == "allow" then action = "save"
+  elseif action ~= "enable" and action ~= "rotate" and action ~= "disable" then
+    err("Use lookout mcp enable, status, rotate, disable or allow followed by a comma-separated list of groups."); return 2
+  end
+  local token
+  if action == "enable" or action == "rotate" then
+    token = newtoken()
+    if not token or #token ~= 32 then err("No random source."); return 1 end
+  end
+  if not sys.exists(run) then sys.mkdir(run) end
+  local ok, why = m.change(BASE, run, { op = action, digest = token and m.hash(token), groups = action == "save" and a[2] or nil })
+  if not ok then
+    err(why == "enabled" and "The MCP server is already on. Run lookout mcp rotate for a new MCP token."
+      or why == "off" and "Run lookout mcp enable first." or why == "selection" and "Choose groups from " .. m.all
+      or "Cannot save MCP server settings."); return 1
+  end
+  if not token then return CMD.mcp({ "status" }) end
+  local url = urls()[1] or "http://<router address>:" .. port()
+  if url:find("<router address>", 1, true) then
+    local run = sys.getenv("LOOKOUT_RUN") or get("main", "run_dir") or C.DEFAULTS.run_dir
+    local ip = sys.loadjson(run .. "/config.json", {}).lan_ip
+    if type(ip) == "string" and is4(ip) and ip ~= "0.0.0.0" then url = url:gsub("<router address>", ip) end
+  end
+  url = url:gsub("/$", "") .. "/api/mcp"
+  say("The MCP server is on.")
+  say("URL: " .. url)
+  say("Authorization: Bearer " .. token)
+  say("Save this MCP token now. It will not be shown again.")
+  say(sys.json.stringify({ mcpServers = { lookout = { url = url, headers = { Authorization = "Bearer " .. token } } } }, true))
+  say("For assistants that only run local commands, see https://github.com/TheRohit/lookout/blob/main/docs-site/content/docs/mcp.mdx")
+  return 0
+end
+
 function CMD.url() for _, u in ipairs(urls()) do say(u) end; return 0 end
 
 function CMD.oneshot()
@@ -836,6 +878,7 @@ end
 -- package removal (prerm): lookout's own firewall rules and RAM directory, and the VPN
 -- connections it made. History and settings stay, so a reinstall needs no setup.
 function CMD._uninstall()
+  sys.remove(require("lookout.mcp_access").path(BASE))
   local cfg = cfgload()
   if vpn_clean(cfg) then say("The VPN connections lookout added are removed; their devices use the normal connection.") end
   local chain = cfg.fw_chain or "LOOKOUT_BLOCK"
@@ -898,6 +941,7 @@ local function help()
   say("  sync estimate [ID]             rows and megabytes a day at each level")
   say("  logs [-f] [-n N]       recent log lines")
   say("  config                 the effective configuration")
+  say("  mcp enable|status|rotate|disable|allow         manage the read-only MCP server")
   say("  key [--new]            the dashboard access key")
   say("  url                    the dashboard address")
   say("  oneshot                sample twice and print the state document")

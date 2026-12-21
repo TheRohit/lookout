@@ -871,6 +871,7 @@ dialog::backdrop{background:var(--shade)}
               <div class="th"><h2>Dashboard</h2></div>
               <div class="kv ctl">
                 <div><span class="k">Password and privacy</span><span class="v"><a class="btn2 ghost" href="setup.html#step=privacy">Change</a></span></div>
+                <div id="mcp"><span class="k">MCP server</span></div>
               </div>
             </div>
             <div class="card2" id="sRemoteC">
@@ -1006,6 +1007,8 @@ dialog::backdrop{background:var(--shade)}
 <script src="insights.js"></script>
 <!-- view-only and background assets: loaded on demand by app.js; stage.sh still stamps ?v=<hash> on each src/href -->
 <template id="lkLazy">
+  <link rel="stylesheet" data-for="mcp" href="mcp.css">
+  <script data-for="mcp" src="mcp.js"></script>
   <script data-bg="icons" src="icons.js"></script>
   <script data-bg="update" src="update.js"></script>
   <link href="perf.css" data-for="perf" rel="stylesheet">

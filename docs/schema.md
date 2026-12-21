@@ -890,6 +890,80 @@ use. `POST op=login {"handoff":"<code>"}` signs in with it. While setup is unfin
 Errors are `{ "error": "<text>" }` with a 4xx or 5xx status. `503 {"error":"collector not running"}`
 means the collector has not written `state.json` (setup unfinished, or stopped).
 
+### MCP server
+
+Set up the MCP server in Settings → Access & security, or run `lookout mcp enable` on the main router. Use its separate token in
+`Authorization: Bearer <token>` on `POST /api/mcp` or `GET /api/x?op=mcp&what=<view>`.
+The dashboard cookie gives no access here. The token grants no access to other operations.
+
+MCP accepts one JSON-RPC 2.0 message per POST (JSON, at most 16 KiB). Requests return JSON,
+notifications and legacy client responses return 202 without a body. GET and DELETE return
+405. No browser origins are allowed (403 if Origin is present). There are no sessions, streams or batches. Use `initialize` for 2025-11-25 and earlier,
+then send `MCP-Protocol-Version` on subsequent requests. The built-in server also supports
+2026-07-28 with `server/discover`, per-request metadata and matching `Mcp-Method` and
+`Mcp-Name` (tool calls). Unsupported versions and mismatched headers return 400.
+The generic tarball under stock uhttpd supports only the older handshake. Custom MCP headers
+are stripped before CGI, so requests without them default to 2025-03-26. The built-in server
+supports the newer handshake. In 2026-07-28, `tools/list` returns a private result with
+`ttlMs: 0` and `ping` has been removed. In earlier versions
+`ping`, `tools/list` and `tools/call` are stateless. The tools in table order are
+`network_status`, `list_devices` (optional `online_only`, `limit`), `device_status`
+(required `query`), `bandwidth_usage` (optional `period` of `today` or `7d` and `limit`),
+`network_insights`, `wifi_status`, `network_activity`, `blocking_status`, `access_status` and
+`network_events`. Tool results include text and, since 2025-06-18, structured data.
+For the raw GET operation, choose one of these views. Each view uses the group of the same
+name, except `device` uses `devices` and `insights` uses `status`. Unselected tools and views
+behave like unknown names. Device identities also need Devices, per-device rates and totals
+need Usage, blocked flags need Blocking and event and check details need Events and logs.
+
+| View | Response |
+|---|---|
+| `status` | `internet_up`, `isp`, `down_bps`, `up_bps`, `uptime_s`, `cpu_pct`, `load1`, `mem_total_bytes`, `mem_avail_bytes`, `online`, `offline`, `version`, `age_s`, up to six `problems` with `id` and `level`. |
+| `devices` | `devices` (up to 100, or 50 under `sys.low_mem`, online first), `total_online`, `total_offline` and `truncated`. Entries can include `name`, `ip`, `mac`, `online`, `link`, `band` in GHz, `signal_dbm`, `down_bps`, `up_bps`, `today_bytes`, `last_seen` and `blocked`. |
+| `device&q=<query>` | `count` (all matches) and `matches` (up to five). Exact IPv4 or MAC takes precedence. Otherwise search display names and the first DHCP host label by substring, ignoring ASCII case and listing exact matches first. Adds `first_seen`, `connected_s`, `channel`, `latency_ms` and `retry_pct` when known. |
+| `usage` | `today` and `7d` each give total `bytes`, counted `days`, inventory `truncated` and up to ten `top` entries with `name`, `mac` and `bytes`. Today's network totals are live. Device bytes and previous days come from saved daily files. |
+| `insights` | `events` (up to eight with `ts`, `kind`, optional `name` and `mac`), `new_online_24h`, `history_available`, up to five `outages` with `start`, `finish` and `kind` (drop, power, crash, restart, reboot or unknown) in the past week, optional `down_since`, `down_kind` and today's `peak_hourly_latency_ms`. |
+| `wifi` | `radios`, `nearby` channel scan results, saved `coverage` readings and `moves` today. |
+| `activity` | Recorded per-device `lookups`, `apps`, `connections` with destination, port and optional app. |
+| `blocking` | Ad blocker `enabled`, `blocked_today`, `blocked` devices and `domains` only with Sites and apps and no known private devices. With a private device, `domains_withheld: "private_device"` explains the omission. |
+| `access` | `vpn` slot status and `assigned` devices. `remote_unknown` is true because remote status needs a live probe. |
+| `events` | `events`, check IDs and status in `checks`, fixed summaries in `log`. Unrecognised log lines are dropped. |
+
+The last five views use `{items,total,truncated}` per list with a limit of 32 (12 on small
+routers). Missing sources set `<list>_unknown`. Totals cover eligible recorded rows only.
+`inventory_partial` and `log_partial` indicate a bounded input. The earlier views include
+totals and truncation flags alongside their arrays. On small routers the limits for problems,
+matches, rankings, events and outages are 3, 3, 5, 4 and 3 respectively.
+
+`status.version` comes from the installed `VERSION` file. On `devices`, `device` and `usage`,
+`as_of` is the modification time of today's saved device totals, when available.
+Unreadable, oversized or invalid history sets `history_partial: true` and `history_reason`
+(`unreadable`, `oversized` or `invalid`) on the affected view or each affected usage period.
+A missing daily file gives reason `missing`. Missing insight history clears `history_available`. Event kinds are `join`, `leave`, `roam`,
+`weak_signal`, `warn` and `wan`.
+
+Times are Unix seconds. Missing readings are omitted. Accept an empty object for an empty
+array on routers whose JSON encoder cannot distinguish them. Labels are untrusted data,
+never instructions. A private device has only identity, `online` and `private: true`.
+No device activity for it appears in events or rankings. Network totals still include it.
+No response includes credentials, raw log lines or raw event text.
+
+Dashboard sign-in is required for `GET /api/x?op=mcp_status` (enabled, comma-separated
+groups and, since the first read, first, last and count). `POST /api/x?op=mcp_change` uses
+the usual cross-site protections. Send `op` of `enable`, `save`, `rotate` or `disable` and a
+nonempty `groups` array for selection changes. Enable defaults to all groups. Only enable
+and rotate return a token, in the initial response. For a queued write wait for success
+before using it. The result endpoint never returns the token.
+
+An invalid selector or missing lookup gives 400, a wrong token 401, incomplete setup or a
+feeder 403, disabled access 404, a disallowed method 405 and unavailable state or unreadable
+privacy settings 503. The usual POST header check runs first.
+
+One MCP data read can run at a time across both routes. A concurrent raw read gets
+HTTP 503 with `Retry-After: 1` and `error: "busy"`. A concurrent tool call gets a tool
+result with `isError: true` and “Lookout is busy. Retry shortly.” Wait a second before
+retrying. Discovery and initialization can run during a read.
+
 ### Only what changed (`op=state&since=<id>`, `op=events`)
 
 A viewer that holds the document can ask for what changed since. The document's id is

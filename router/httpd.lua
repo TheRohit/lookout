@@ -260,7 +260,7 @@ local WANTS_ADDR = { state = true, wifi = true, hello = true, feed = true, event
 -- waits in a way that would hold the loop (state's waits are cooperative; see api.lua). Any other
 -- op, any POST, and the setup and remote routes go to a child.
 local INPROC = { state = true, events = true, doctor = true, day = true, ins = true, ins_archive = true,
-                 device_icons = true, hello = true, result = true, feed = true }
+                 mcp_status = true, device_icons = true, hello = true, result = true, feed = true }
 local REFUSE = { ["408"] = "408 Request Timeout", ["414"] = "414 URI Too Long", ["431"] = "431 Request Header Fields Too Large" }
 
 local function proc_low_mem()
@@ -818,9 +818,10 @@ local function api(C, R, route, name)
     if srv then addr = C.addr or nil
     elseif route == "x" and (WANTS_ADDR[api_op] or query == "") then addr = peer(C) end
   end
-  local env = { SCRIPT_NAME = route == "setup" and "/api/setup" or route == "remote" and "/api/remote" or "/api/x", PATH_INFO = name and ("/" .. name) or nil,
+  local env = { SCRIPT_NAME = "/api/" .. route, PATH_INFO = name and ("/" .. name) or nil,
                 REMOTE_ADDR = addr, QUERY_STRING = query, HTTP_COOKIE = hdr.cookie, REQUEST_METHOD = method, CONTENT_LENGTH = R.cl_hdr,
                 HTTP_X_LOOKOUT = hdr["x-lookout"], HTTP_AUTHORIZATION = hdr.authorization, HTTP_X_FORWARDED_PROTO = hdr["x-forwarded-proto"], CONTENT_TYPE = hdr["content-type"], HTTP_ORIGIN = hdr.origin,
+                HTTP_MCP_PROTOCOL_VERSION = hdr["mcp-protocol-version"], HTTP_MCP_METHOD = hdr["mcp-method"], HTTP_MCP_NAME = hdr["mcp-name"],
                 HTTP_HOST = hdr.host, HTTP_ACCEPT_ENCODING = hdr["accept-encoding"], HTTP_IF_NONE_MATCH = hdr["if-none-match"] }
   local req = EDGE.request(function(k) return env[k] end, function() return body end)
   local okc, res
@@ -831,6 +832,7 @@ local function api(C, R, route, name)
     return false
   end
   if res.stream then stream(C, R, res); return false end
+  if req.mcp_lock then keep = false end  -- tcpsvd must also release the read lock after one response
   local status, hs, cookies, rbody = EDGE.parts(res, req, gzip_cur)
   return send(C, ver, keep, status, hs, rbody, cookies, method == "HEAD") and keep
 end
@@ -912,7 +914,8 @@ local function serve(C)
     -- variables uhttpd gives a CGI program: SCRIPT_NAME and PATH_INFO)
     local route, name
     if ssub(path, 1, 5) == "/api/" then
-      if path == "/api/x" then
+      if path == "/api/mcp" then route = "mcp"
+      elseif path == "/api/x" then
         route = "x"
       else
         name = smatch(path, "^/api/setup/([%w_]+)/?$")

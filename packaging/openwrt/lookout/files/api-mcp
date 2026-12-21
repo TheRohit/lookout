@@ -1,0 +1,3 @@
+#!/usr/bin/lua
+-- Generic tarball only. MCP never needs the dashboard's fast state path.
+dofile(assert(arg[0]:match("^(.*)/www/api/mcp$")) .. "/api.lua")

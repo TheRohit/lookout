@@ -143,6 +143,7 @@ M.COMMANDS = {
   unblock = { args = { mac = "mac" } },
   kick = { args = { mac = "mac" } },
   rename = { args = { mac = "mac", icon = "device_icon?", name = "name?", device_type = "device_type?" } },
+  mcp_change = { args = { op = "jobid", digest = "jobid?", groups = "consents?" } },
   device_privacy = { args = { mac = "mac", enabled = "bool" }, queue = true },
   erase_history = { args = { mac = "mac" }, queue = true },
   reset_all = { args = {}, queue = true },
@@ -282,6 +283,12 @@ function M.new(ctx)
   end
 
   function H.kick(a) probe("wifi"):kick(a.mac); return { ok = true, kicked = true } end
+  function H.mcp_change(a)
+    local m = require "lookout.mcp_access"
+    package.loaded["lookout.mcp_access"] = nil
+    if a.groups then a.groups = table.concat(a.groups, ",") end
+    return m.change(BASE, RUN, a)
+  end
   function H.device_privacy(a) return require("lookout.analytics.privacy").set(ctx.collector, a.mac, a.enabled) end
   function H.erase_history(a) return require("lookout.analytics.privacy").erase(ctx.collector, a.mac) end
   function H.reset_all() return require("lookout.analytics.privacy").erase_all(ctx.collector) end

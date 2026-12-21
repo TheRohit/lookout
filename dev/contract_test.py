@@ -92,6 +92,7 @@ def main(argv):
         if cookie: headers['Cookie'] = cookie
         body = req.get('body')
         data = None if body is None else subst(body if isinstance(body, str) else json.dumps(body)).encode()
+        if req.get('oversized'): data = b'x' * 16385
         if method == 'POST': headers['Content-Length'] = str(len(data or b''))
         c.request(method, url, body=data, headers=headers)
         r = c.getresponse()
@@ -107,7 +108,11 @@ def main(argv):
         mock.configure(['--device', profile] + (['--setup', 'airtel' if profile == 'airtel' else 'jio'] if given.get('setup') == 'new' else [])
                        + (['--empty'] if given.get('empty') else []) + (['--queue'] if given.get('queue') else [])
                        + (['--nodes=3', '--confirmed=all', '--same-id=2'] if given.get('peers') else [])
+                       + (['--mcp-off'] if not given.get('mcp') else [])
                        + (['--vpn'] if given.get('vpn') else []))
+        if given.get('mcp'):
+            mock.OPT.update(mcp_state=given.get('mcp_state'),
+                            mcp_bad_history=given.get('mcp_bad_history'))
         auth = ex['request'].get('auth')
         cookie = None
         if auth == 'key': cookie = f'lookout_key={mock.KEY}'
@@ -117,6 +122,7 @@ def main(argv):
         status, raw, cookies = call(ex['request'], cookie)
         why = None
         if status != ex['reply']['status']: why = f'status: want {ex["reply"]["status"]}, got {status} {raw[:200]!r}'
+        elif ex['reply'].get('empty') and raw: why = 'expected empty response'
         elif 'body' in ex['reply']:
             try: got = json.loads(raw)
             except ValueError: got = None; why = f'not JSON: {raw[:200]!r}'

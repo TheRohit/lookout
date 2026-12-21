@@ -36,6 +36,7 @@ local fs = require "nixio.fs"
 local R   -- replay module when active
 
 M.json = { parse = jsonc.parse, stringify = jsonc.stringify }
+M.b64decode = nixio.bin and nixio.bin.b64decode
 M.nixio = nil   -- deliberately not exported
 M.bit = nixio.bit   -- bit operations (sync/sha256.lua); not OS access
 

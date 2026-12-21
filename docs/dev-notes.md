@@ -3208,6 +3208,67 @@ Only address records matching the reply source can supply a local hostname.
 samples used by cloud sync stay unchanged. Manual names take priority on the dashboard.
 Erasing history clears both the MAC entry and any live mDNS entry for it.
 
+## MCP server
+
+Both web servers route POST /api/mcp through api.lua. After bearer and origin checks it
+loads mcp_server.lua for one message. Tool names, projections and argument checks live
+in Lua. The descriptor file holds one JSON object per line so empty schema objects survive
+the router encoder. Listing and calling share a gate. No sessions, streams, response cache
+or changes to the collector are needed. The optional stdio proxy in mcp/lookout-mcp.py
+forwards one request per line, refuses redirects and environment proxies, and caps replies
+at 128 KiB. The development mock shares descriptors and tests rendered answers against the same contract.
+
+The generic tarball under uhttpd only supports the older handshake. Stock uhttpd forwards Authorization and Origin but strips MCP headers before CGI, so CGI
+without those headers offers legacy negotiation only. It cannot reject an unsupported
+legacy header that it never sees. The built-in server passes all three headers through.
+See [the API contract](schema.md#mcp-server) for the response fields.
+
+The CLI or dashboard generates 16 random bytes and stores a SHA-256 verifier, a colon and a nonempty comma-separated list of unique group names in `mcp.sha256`
+beside the standalone configuration (0600) or under `/etc/lookout` (root:lookout 0640 when the web user exists, otherwise root 0600).
+The private writer creates the replacement exclusively at 0600. These paths are outside
+history, sync and report inputs. Reset and uninstall revoke access. The CLI handles changes
+locally as root. The browser calls mcp_change. Only the verifier and selection cross the
+privileged queue. The initial response supplies the new token once. mcp_access.lua serialises
+owner changes with a lock. A missing or invalid record grants no reads. mcp_status never
+returns the verifier. Each call reloads permissions. Listing, calling and raw views check the
+same selection. See [groups and dependencies](schema.md#mcp-server).
+
+Successful data reads update a private tmpfs file under run_dir/mcp with a generation tag,
+first and last Unix seconds and a best-effort count. CGI and built-in workers share it.
+A busy lock may skip a concurrent update. Use the default OpenWrt /tmp path or a RAM mount. Other custom run directories skip read tracking. Rotating or disabling clears the record.
+Access settings lazy-load mcp.js and mcp.css. Waiting for a first read polls every 2.5 s.
+The HTTP parent handles status in-process and the standard POST workers serve MCP.
+
+The extra views read state.json, channels.json, wifi.json, doctor.json and a bounded tail
+of err.log (4 or 16 KiB). Only recognised log categories produce fixed sentences. Raw
+messages never leave the router. Live remote probes require shell commands, so the access
+view reports that part as unknown. No collectors or periodic probes are added.
+
+The API checks setup and role, then checks only this bearer credential. It drops the view
+module from the module cache and restores the previous SHA module entry. The collector never
+builds a view. There is no router response cache. The two data routes take the same nonblocking
+process lock in run_dir/mcp/decode.lock after permission checks. The request holds the
+descriptor through response preparation. Worker exit releases it even after a crash.
+Handshake, discovery and rejected tokens skip this lock. Overlapping reads get a busy
+tool result or HTTP 503 with Retry-After on the raw route. The HTTP worker limit still
+applies before dispatch. Run `python3 dev/bench-mcp.py` for a mixed concurrent trial,
+serial CPU costs and a forked dashboard control.
+
+Views other than events and insights prefer state-slim.json when state.ev exists and
+the timestamps are within one second. State is capped at 256 KiB on small boxes and
+2 MiB elsewhere (503 if unavailable). History keeps its 512 KiB and 2 MiB limits. Rankings and event matching consider the first
+128 or 512 devices. Only the current inventory can supply identities. Both the privacy map
+and live flags suppress activity, including saved bytes from before privacy was enabled.
+Events carry kinds and timestamps, never messages. Latency comes from hourly ping sums and
+counts. Missing history is not evidence of uninterrupted service. The view distinguishes
+missing history from read errors using the open error number and a bounded read. Each affected
+period reports partial history. Device totals carry the day file timestamp. Inventory returns
+50 or 100 rows plus counts, while lookup scans all rows and keeps three or five candidates.
+Bad tokens use the HTTP server's wait hook. The daemon currently runs this operation in a child.
+
+Run `python3 dev/test-mcp.py` for the mock and stdio tests, and `lua tests/run.lua mcp contract`
+in the router test image for projections and authorization. Run `python3 dev/bench-mcp.py` with both local images for staged size, replay memory, HTTP process memory and worker CPU measurements against origin/main.
+
 ## Per-device privacy
 
 Device privacy uses a MAC-keyed `<data>/privacy.json` map (`true` entries only). The

@@ -133,6 +133,7 @@ plus synthetic history, DNS stats, events and flows.
                      lookout), joins and leaves as they happen, roaming, a WireGuard VPN and a Tailscale exit node, other
                      lookouts, cloud sync, remote access and lookout 1.0.1 available (1.0.0 installed); no access point
                      down, no crash today
+  --mcp-off  disable the read-only mock token (otherwise 32 zeros)
   --empty          a brand-new install: no devices, history, events or insights yet (Channels: no neighbours)
     --perf=tight|pending|gap|restart  Performance: memory nearly full (the ad blocker grew), no reading yet (the first answer), lookout stopped for 10 hours, or restarted twice in the last hour
     --radar=N        Channels: radar hits on 5 GHz this week (default 1; 0: back at the set 160 MHz)
@@ -161,12 +162,16 @@ HERE = os.path.dirname(os.path.abspath(__file__))
 WWW = os.path.join(HERE, '..', 'router', 'www')
 KEY = 'devkey'
 FX = json.load(open(os.path.join(HERE, 'fixture.json')))
+with open(os.path.join(HERE, '..', 'packaging', 'VERSION')) as version_file:
+    MCP_VERSION = version_file.read().strip()
 SWITCHES = ['ap-slow', 'ubus', 'no-wifi', 'wired-only', 'no-dns', 'no-flows', 'no-flow-bytes', 'no-adblock', 'adguard', 'adguard-mine', 'adguard-extra', 'adguard-lowmem', 'adguard-interrupted', 'no-adguard', 'no-block', 'no-capture', 'no-geo', 'remote', 'sites', 'health', 'sync', 'empty', 'queue', 'ap', 'read-only-channels', 'unread-busy', 'no-discovery', 'same-id', 'vlans', 'roams', 'feeder', 'live', 'ap-sibling', 'ap-quiet', 'ap-nearby', 'no-hostapd', 'you-on-ap', 'bridge', 'ap-chain', 'ap-http', 'update', 'vpn']
-SWITCHES.append('dns-silent')
+SWITCHES.extend(['dns-silent', 'mcp-off'])
 OPT = {'device': 'airtel'}
 def configure(argv):
     """Set the switches (a list like ['--device', 'generic', '--no-dns']); returns the port, if one was given."""
     global CONF, APS
+    import mock_mcp
+    mock_mcp.reset()
     OPT.clear(); OPT['device'] = 'airtel'; port = None; CONF = None; APS = None; dev_given = False
     if '--showcase' in argv: OPT['showcase'] = True
     it = iter([x for a in argv for x in (SHOWCASE if a == '--showcase' else [a])])
@@ -1338,6 +1343,7 @@ def write(op, a):
     if op == 'adblock': AB['on'] = a['on']; AB['since'] = time.time(); return 200, {'ok': True, 'on': AB['on']}
     if op == 'adblock_update': return 200, {'ok': True}
     if op == 'reset_all':
+        OPT['mcp-off'] = True
         erased_devices.update(x['mac'] for x in FX['devices'] + FX.get('offline', []))
         return 200, {'ok': True}
     if op == 'adblock_deny':
@@ -1372,6 +1378,100 @@ def write(op, a):
     if op == 'block': blocked[m] = True; return 200, {'ok': True, 'blocked': True}
     if op == 'unblock': blocked.pop(m, None); return 200, {'ok': True, 'blocked': False}
     caps[m] = time.time(); return 200, {'ok': True, 'ready_in': 31}
+
+
+def mcp_view(what, query):
+    import mock_mcp as m
+    if not m.allowed(what): return 400, {'error':'what'}
+    code, d = mcp_project(what, query)
+    if code == 200:
+        m.read()
+        if 'devices' not in m.groups:
+            for k in ('online','offline','new_online_24h'): d.pop(k,None)
+            for k in ('today','7d'):
+                if k in d: d[k].update(top=[],total=0,truncated=False,breakdown_unknown=True)
+        if 'events' not in m.groups:
+            for k in ('events','problems'):
+                if k in d: d[k] = []
+        for r in d.get('devices', []) + d.get('matches', []):
+            if 'blocking' not in m.groups: r.pop('blocked',None)
+            if 'usage' not in m.groups:
+                for k in ('down_bps','up_bps','today_bytes'): r.pop(k,None)
+    return code,d
+
+def mcp_project(what, query):
+    s = state()
+    if OPT.get("mcp_state"):
+        s.update(OPT["mcp_state"])
+    history = ({"history_partial": True, "history_reason": "invalid"} if OPT.get("mcp_bad_history")
+               else {} if OPT.get("empty") else {"as_of": int(time.time()) - 600})
+    now, w, r = int(time.time()), s['wan'], s['router']
+    if what == 'status':
+        result = {k: r[k] for k in ('uptime_s', 'cpu_pct', 'load1', 'mem_total_bytes', 'mem_avail_bytes') if k in r}
+        result.update({k: w[k] for k in ('down_bps', 'up_bps', 'isp') if k in w})
+        return 200, dict(result, internet_up=w.get('up'), online=len(s['devices']), offline=len(s['offline']),
+                         version=MCP_VERSION, age_s=0,
+                         problems=[{'id': x['id'], 'level': x['level']} for x in s['health'] if x['level'] in ('warn', 'error')][:6])
+    def clean(value):
+        text = ''.join(c for c in value if c.isprintable())[:64]
+        return text.encode('utf-8')[:192].decode('utf-8', errors='ignore')
+
+    rows, top, hosts = [], [], {}
+    for online, devices in [(True, s['devices']), (False, s['offline'])]:
+        for d in devices:
+            if not isinstance(d.get('mac'), str): continue
+            mac = d['mac'].lower()
+            hosts[mac] = clean(d.get('host') or '').split('.')[0]
+            name = clean(d.get('name') or '') or hosts[mac] or mac
+            row = dict(mac=mac, online=online, name=name, ip=d.get('ip4'))
+            rows.append(row)
+            if d.get('private') or mac in private_devices:
+                row['private'] = True
+                continue
+            row.update(blocked=bool(d.get('blocked')), last_seen=now if online else d.get('last_seen'))
+            link = d.get('link') or {}
+            if link: row['link'] = link['type']
+            for k in ('down_bps', 'up_bps', 'band', 'signal_dbm') + (('connected_s', 'channel', 'latency_ms', 'retry_pct', 'first_seen') if what == 'device' else ()):
+                if d.get(k, link.get(k)) is not None: row[k] = d.get(k, link.get(k))
+            if 'band' in row: row['band'] = float(row['band'])
+            if online and mac not in erased_devices and not history.get('history_partial'):
+                row['today_bytes'] = random.Random(mac).randint(100000, 5000000000)
+                top.append(dict(name=name, mac=mac, bytes=row['today_bytes']))
+    if what in ('wifi','activity','access','events','blocking'):
+        import mock_mcp
+        return 200, mock_mcp.project(what,s,rows,clean)
+    if what == 'devices':
+        online = sum(row['online'] for row in rows)
+        return 200, dict(history, devices=rows[:100], truncated=len(rows) > 100,
+                         total_online=online, total_offline=len(rows) - online)
+    if what == 'device':
+        if not query: return 400, {'error': 'query'}
+        q = clean(query).lower()
+        if not q: return 400, {'error': 'query'}
+        address, exact, partial = [], [], []
+        for row in rows:
+            names = (row['name'].lower(), hosts[row['mac']].lower())
+            if q in (row['mac'], row['ip']): address.append(row)
+            elif q in names: exact.append(row)
+            elif any(q in name for name in names): partial.append(row)
+        matches = address or exact + partial
+        return 200, dict(history, count=len(matches), matches=matches[:5], truncated=len(matches)>5)
+    if what == 'usage':
+        top.sort(key=lambda d: -d['bytes'])
+        def ranking(n):
+            return dict({k: v for k, v in history.items() if k != 'as_of'}, days=n, bytes=(w['today_rx_bytes'] + w['today_tx_bytes']) * n, total=len(top), truncated=len(top)>10,
+                        top=[dict(x, bytes=x['bytes'] * n) for x in top[:10]])
+        doc = {'today': ranking(1), '7d': ranking(1 if OPT.get('empty') or history.get('history_partial') else 7)}
+        if 'as_of' in history: doc['as_of'] = history['as_of']
+        return 200, doc
+    if what == 'insights':
+        if OPT.get('empty') or history.get('history_partial'):
+            return 200, dict(history, history_available=False, events=[], outages=[], new_online_24h=0)
+        return 200, dict(history_available=True, events=[dict(kind='wan', ts=now-1200)],
+                         outages=[dict(start=now-1310, finish=now-1200, kind="drop")], new_online_24h=0, peak_hourly_latency_ms=82)
+    return 400, {'error': 'what'}
+
+
 class H(SimpleHTTPRequestHandler):
     def __init__(self, *a, **k): super().__init__(*a, directory=WWW, **k)
     def log_message(self, *a): pass
@@ -1405,6 +1505,10 @@ class H(SimpleHTTPRequestHandler):
                 n = int(self.headers.get('Content-Length', 0) or 0); return json.loads(self.rfile.read(n) or b'{}')
             return mock_setup.route(self, SETUP[0], method, u.path, parse_qs(u.query), body, self.auth())
         if SETUP[0].state != 'complete': return self.j(403, {'error': 'setup'})   # until setup is applied only /api/setup/* answers
+        if u.path == '/api/mcp':
+            import mock_mcp
+            if FEEDING['paired']: return self.j(403, {'error': 'feeder'})
+            return mock_mcp.route(self, method, OPT.get('mcp-off'), mcp_view, MCP_VERSION)
         if u.path.startswith('/api/remote/'):   # Settings → Remote access (lib/lookout/remote/api.lua), dev/mock_remote.py
             name = u.path[len('/api/remote/'):]
             if name != 'probe':
@@ -1418,6 +1522,16 @@ class H(SimpleHTTPRequestHandler):
             return mock_remote.route(self, REMOTE[0], method, name, parse_qs(u.query), rbody)
         q = parse_qs(u.query); op = q.get('op', ['state'])[0]
         if method == 'POST' and self.headers.get('X-Lookout') != '1' and not (self.headers.get('Content-Type') or '').lower().startswith('application/json'): return self.j(403, {'error': 'header'})
+        if op == 'mcp':
+            if FEEDING['paired']: return self.j(403, {'error': 'feeder'})
+            if SETUP[0].state != 'complete': return self.j(403, {'error': 'setup'})
+            if method != 'GET': return self.j(405, {'error': 'GET'})
+            if OPT.get('mcp-off'): return self.j(404, {'error': 'off'})
+            import mock_mcp
+            if self.headers.get('Authorization', '').lower() != 'bearer ' + mock_mcp.token:
+                time.sleep(1)
+                return self.j(401, {'error': 'token'})
+            return self.j(*mcp_view(q.get('what', [''])[0], q.get('q', [''])[0]))
         if op == 'metrics':   # the Prometheus scrape (sync/metrics.lua): its own bearer token, never the cookie
             if not any(x['type'] == 'metrics' and x.get('enabled') for x in mock_sync.S['sinks']): return self.j(404, {'error': 'metrics are off (Settings → Cloud sync)'})
             return self.j(401, {'error': 'token'})
@@ -1436,6 +1550,12 @@ class H(SimpleHTTPRequestHandler):
             if not ok: time.sleep(1); return self.j(401, {'error': 'key'})
             return self.j(200, {'ok': True}, {'Set-Cookie': f'lookout_key={KEY}; Path=/; Max-Age=31536000; HttpOnly; SameSite=Strict'})
         if not self.auth(): return self.j(401, {'error': 'key'})
+        if op in ('mcp_change','mcp_status'):
+            import mock_mcp
+            if FEEDING['paired']: return self.j(403, {'error':'feeder'})
+            if method != ('GET' if op == 'mcp_status' else 'POST'): return self.j(405,{'error':'method'})
+            if method == 'GET': return self.j(200,mock_mcp.status(OPT))
+            return self.j(*mock_mcp.change(OPT,json.loads(self.rfile.read(int(self.headers['Content-Length'])))))
         if op == 'result':   # a queued write's outcome (--queue)
             i = q.get('id', [''])[0]
             if not re.fullmatch(r'[A-Za-z0-9-]{1,64}', i): return self.j(400, {'error': 'id'})
@@ -1445,6 +1565,7 @@ class H(SimpleHTTPRequestHandler):
             if method != 'GET': return self.j(405, {'error': 'GET'})
             return self.j(200, {'icons': device_icons})
         if op == 'state':   # api.lua adds the device that asks
+            if OPT.get("ap") and OPT.get("feeder") and FEEDING["paired"]: return self.j(403, {"error": "feeder"})
             doc = json.load(open(OPT['state'])) if OPT.get('state') else state()
             return self.j(200, doc | {'you': {'ip': '192.168.1.9', 'mac': '7e:29:99:fd:af:e5'}})
         if op == 'wifi': return self.j(200, wifi(op, {}))
@@ -1542,6 +1663,7 @@ class H(SimpleHTTPRequestHandler):
         r = mock_sync.route(op, body, FEATURES, len(FX['devices'])) if op in ('sync_preview', 'sync_estimate') else None
         return self.j(*r) if r else self.j(400, {'error': 'op'})
     def do_GET(self): self.route('GET')
+    def do_DELETE(self): self.route("DELETE")
     def do_POST(self): self.route('POST')
 if __name__ == '__main__':
     port = configure(sys.argv[1:]) or 8765

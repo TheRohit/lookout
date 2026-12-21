@@ -607,6 +607,12 @@ function callPage(routes) {
   check("call: 202 queued is followed to the answer", await C.call("x", "block", { mac: "aa:bb:cc:dd:ee:ff" }), { ok: true });
   check("call: queued polls op=result", log.map(l => l.url), ["api/x?op=block", "api/x?op=result&id=q-1", "api/x?op=result&id=q-1", "api/x?op=result&id=q-1"]);
 }
+{ // The MCP token belongs to the initial request, never to the queued outcome.
+  const { C, log } = callPage([["api/x?op=mcp_change", { status: 202, body: { queued: "q-3", token: "once" } }],
+    ["api/x?op=result&id=q-3", { body: { ok: true } }]]);
+  check("call: a successful queued enable keeps its one-time token", await C.call("x", "mcp_change", { op: "enable" }), { ok: true, token: "once" });
+  check("call: never forward the token when polling", JSON.stringify(log).includes("once"), false);
+}
 { // a queued change refused once the collector ran it
   const { C } = callPage([["api/x?op=rename", { status: 202, body: { queued: "q-2" } }], ["api/x?op=result&id=q-2", { status: 400, body: { error: "mac" } }]]);
   check("call: refusal after queueing", await failure(C.call("x", "rename", {})), { kind: "refused", code: "mac", status: 400 });

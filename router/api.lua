@@ -10,8 +10,8 @@
 -- remote access (lib/lookout/remote/api.lua; probe needs no sign-in). /api/x?op=<op> is the
 -- dashboard: OPS below is the whole list. Every op needs the access key in the lookout_key cookie,
 -- except login and logout (open), hello (open, read-only: what this node tells the other lookouts
--- on its LAN, lib/lookout/peers.lua) and metrics (the metrics sink's bearer token, never the
--- cookie), and until setup is complete the dashboard ops answer 403 { error = "setup" }.
+-- on its LAN, lib/lookout/peers.lua), and metrics, feed and mcp (separate bearer tokens).
+-- Until setup is complete the dashboard ops answer 403 { error = "setup" }.
 -- Sign-in (plan 10): POST op=login { key } or { handoff } sets lookout_key as an HttpOnly,
 -- SameSite=Strict cookie (compared in constant time, 1 s delay after a wrong key); POST op=logout
 -- clears it. A handoff is a one-time code (60 s) that `lookout _handoff` makes for a LuCI admin
@@ -849,6 +849,44 @@ local OPS = {
   login = { method = "POST", why = "POST", auth = "open", run = login },
   logout = { method = "POST", why = "POST", auth = "open", run = logout },
   hello = { method = "GET", why = "GET", auth = "open", run = hello },
+  mcp_status = { method = "GET", run = function()
+    local m = require "lookout.mcp_access"
+    package.loaded["lookout.mcp_access"] = nil
+    return res("200 OK", m.status(BASE, RUN))
+  end },
+  mcp_change = { method = "POST", run = function(req)
+    local body = req.body or {}
+    local args = { op = body.op, groups = body.groups }
+    local token
+    if args.op == "enable" or args.op == "rotate" then
+      token = require("lookout.setupcode").hex(16)
+      if not token then return res("503 Service Unavailable", { error = "random" }) end
+      local m = require "lookout.mcp_access"
+      package.loaded["lookout.mcp_access"] = nil
+      args.digest = m.hash(token)
+    end
+    local code, reply = D.dispatch("mcp_change", args)
+    if code:match("^2") then reply.token = token end
+    return res(code, reply)
+  end },
+  mcp = { auth = "bearer", method = "GET", why = "GET", run = function(req)
+    local access = require "lookout.mcp_access"
+    package.loaded["lookout.mcp_access"] = nil
+    local ok, code, why, permissions, digest = access.check(access.path(BASE), req.auth)
+    if not ok then
+      if code:match("^401") then nap(1) end
+      return res(code, { error = why })
+    end
+    local view = require "lookout.mcp_view"
+    package.loaded["lookout.mcp_view"] = nil
+    local doc, status, err = view.view(cfg, req.q("what"), req.q("q"), permissions, req)
+    if err == "busy" then
+      return res(status, { error = err, detail = "Lookout is busy. Retry shortly." }, { headers = { ["Retry-After"] = "1" } })
+    end
+    if not doc then return res(status, { error = err }) end
+    access.record(BASE, RUN, digest)
+    return res("200 OK", doc)
+  end },
   metrics = { auth = "bearer", run = metrics },
   feed = { method = "GET", why = "GET", auth = "bearer", run = feed },
   device_icons = { method = "GET", why = "GET", run = device_icons },
@@ -987,6 +1025,7 @@ function ROUTES.x(req)
   local op = req.q("op") or "state"
   local o = OPS[op]
   if FEEDER and op ~= "feed" then return feeder_only(req) end
+  if (op == "mcp" or op == "mcp_change" or op == "mcp_status") and not setup_is_complete() then return res("403 Forbidden", { error = "setup" }) end
   local old_key
   if not (o and (o.auth == "open" or o.auth == "bearer")) then
     local err
@@ -1001,6 +1040,25 @@ function ROUTES.x(req)
   -- rename-shim (one release): nd_key, or an old cookie the page set itself, becomes the HttpOnly one
   if old_key then r.cookies = r.cookies or {}; r.cookies[#r.cookies + 1] = key_cookie(req, old_key, 31536000) end
   return r
+end
+function ROUTES.mcp(req)
+  -- No browser origins are configured. Host itself is attacker-controlled during DNS rebinding.
+  if req.origin then return res("403 Forbidden", { error = "origin" }) end
+  if FEEDER then return feeder_only(req) end
+  if not setup_is_complete() then return res("403 Forbidden", { error = "setup" }) end
+  if req.method ~= "POST" then return res("405 Method Not Allowed", { error = "POST" }, { headers = { Allow = "POST" } }) end
+  local a = require "lookout.mcp_access"
+  package.loaded["lookout.mcp_access"] = nil
+  local ok, status, why, permissions, digest = a.check(a.path(BASE), req.auth)
+  if not ok then
+    if why == "token" then nap(1) end
+    return res(status, { error = why }, { headers = why == "token" and { ["WWW-Authenticate"] = 'Bearer realm="lookout"' } or nil })
+  end
+  local m = require "lookout.mcp_server"
+  package.loaded["lookout.mcp_server"] = nil
+  local reply, read = m.handle(req, cfg, HERE, permissions)
+  if read then a.record(BASE, RUN, digest) end
+  return reply
 end
 function ROUTES.setup(req)
   if FEEDER then return feeder_only(req) end
