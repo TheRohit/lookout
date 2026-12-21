@@ -311,7 +311,9 @@ local function mcp_fresh()
   local st = sys.stat(STATE_PATH)
   if st and sys.time() - st.mtime <= 4 then return end
   sys.touch(VIEWER_PATH)
-  for _ = 1, 25 do
+  -- An idle collector wakes within a second and needs about one more to write (1.1-2.0 s
+  -- measured on a 512 MB router), so allow more than op=state: this caller asks once.
+  for _ = 1, 40 do
     nap(0.1)
     local n = sys.stat(STATE_PATH)
     if n and (not st or n.mtime ~= st.mtime) then return end
