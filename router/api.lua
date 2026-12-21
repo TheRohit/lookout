@@ -305,6 +305,18 @@ local function delta_for(st)
   return c
 end
 
+-- An MCP read counts as a visit: with the dashboard closed the collector writes no state, so
+-- mark a viewer and wait briefly for a fresh document, as op=state does.
+local function mcp_fresh()
+  local st = sys.stat(STATE_PATH)
+  if st and sys.time() - st.mtime <= 4 then return end
+  sys.touch(VIEWER_PATH)
+  for _ = 1, 25 do
+    nap(0.1)
+    local n = sys.stat(STATE_PATH)
+    if n and (not st or n.mtime ~= st.mtime) then return end
+  end
+end
 local STATE_CACHE = {}
 local function state(req)
   -- mark that someone is watching; the collector speeds up from 10 s to 2 s cycles and
@@ -879,6 +891,7 @@ local OPS = {
     end
     local view = require "lookout.mcp_view"
     package.loaded["lookout.mcp_view"] = nil
+    mcp_fresh()
     local doc, status, err = view.view(cfg, req.q("what"), req.q("q"), permissions, req)
     if err == "busy" then
       return res(status, { error = err, detail = "Lookout is busy. Retry shortly." }, { headers = { ["Retry-After"] = "1" } })
@@ -1056,7 +1069,7 @@ function ROUTES.mcp(req)
   end
   local m = require "lookout.mcp_server"
   package.loaded["lookout.mcp_server"] = nil
-  local reply, read = m.handle(req, cfg, HERE, permissions)
+  local reply, read = m.handle(req, cfg, HERE, permissions, mcp_fresh)
   if read then a.record(BASE, RUN, digest) end
   return reply
 end

@@ -3210,6 +3210,7 @@ Erasing history clears both the MAC entry and any live mDNS entry for it.
 
 ## MCP server
 
+A tool call (and `op=mcp`) first runs `mcp_fresh` in api.lua: when `state.json` is older than 4 s it touches `<run>/viewer` and waits up to 2.5 s for a new document, as `op=state` does, because an idle collector writes no state. Handshake and `tools/list` do not wake it.
 Both web servers route POST /api/mcp through api.lua. After bearer and origin checks it
 loads mcp_server.lua for one message. Tool names, projections and argument checks live
 in Lua. The descriptor file holds one JSON object per line so empty schema objects survive

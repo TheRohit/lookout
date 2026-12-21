@@ -262,7 +262,7 @@ local function mirrored(header, name)
   return not header:find("[^ -~]") and header == name
 end
 
-function M.handle(req, cfg, here, permissions)
+function M.handle(req, cfg, here, permissions, fresh)
   local id
   local function err(code, message, status, data)
     return { status = status, json = { jsonrpc = "2.0", id = id, error = { code = code, message = message, data = data } } }
@@ -343,6 +343,7 @@ function M.handle(req, cfg, here, permissions)
     if modern or version == "2025-11-25" then return failure(why) end
     return err(-32602, why)
   end
+  if fresh then fresh() end
   local view = require "lookout.mcp_view"
   package.loaded["lookout.mcp_view"] = nil
   local doc, _, reason = view.view(cfg, what, a.query, permissions, req)
