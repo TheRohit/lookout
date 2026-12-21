@@ -45,9 +45,10 @@ prepare_dirs() {
 	chmod 0755 "$run_dir"
 	if [ "$u" != root ] && grep -q "^$u:" /etc/passwd; then
 		g=$(id -gn "$u" 2>/dev/null || echo "$u")
-		mkdir -p "$run_dir/cmd" "$run_dir/cmd-done" "$run_dir/handoff" "$run_dir/websetup" "$run_dir/setup" "$run_dir/feed"
+		mkdir -p "$run_dir/mcp" "$run_dir/cmd" "$run_dir/cmd-done" "$run_dir/handoff" "$run_dir/websetup" "$run_dir/setup" "$run_dir/feed"
 		# the main router's reads of this box's devices (api.lua op=feed): the rate limits and who
 		# read last, the web server's own
+		chown "$u:$g" "$run_dir/mcp"; chmod 0700 "$run_dir/mcp"
 		chown "$u:$g" "$run_dir/feed"; chmod 0700 "$run_dir/feed"
 		chown "$u:$g" "$run_dir/cmd"; chmod 0750 "$run_dir/cmd"
 		# the setup wizard: sessions and the wrong-code counter are the web server's; what the
@@ -68,7 +69,7 @@ prepare_dirs() {
 		done
 		chown "root:$g" /etc/lookout; chmod 0750 /etc/lookout
 		[ -d "$data_dir" ] && { chown "root:$g" "$data_dir"; chmod 0750 "$data_dir"; }
-		for f in "$data_dir/key" /etc/lookout/key /etc/lookout/feed.hash; do
+		for f in "$data_dir/key" /etc/lookout/key /etc/lookout/feed.hash /etc/lookout/mcp.sha256; do
 			[ -f "$f" ] && { chown "root:$g" "$f"; chmod 0640 "$f"; }
 		done
 	fi

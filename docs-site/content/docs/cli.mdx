@@ -8,6 +8,18 @@ On package installs, run `lookout <command>` over SSH as `root`.
 - **Standalone install**: Run `./lookout <command>` from your install directory (for example `/opt/lookout`).
 - **Airtel AOT5222ZY**: Run `lua /tmp/app/lookout/cli.lua <command>`.
 
+## MCP server
+
+Use these commands on the main router. See [MCP server](/docs/mcp) for setup and privacy.
+
+| Command | Effect |
+| --- | --- |
+| `lookout mcp enable` | Turn on all eight groups, including browsing activity, and print the address, token and example configuration once. |
+| `lookout mcp status` | Check whether the MCP server is on and see the selected groups. |
+| `lookout mcp allow status,devices` | Replace the selection without changing the token. Choose one or more of `status`, `devices`, `usage`, `wifi`, `activity`, `blocking`, `access` and `events`, separated by commas without spaces. |
+| `lookout mcp rotate` | Replace the token and keep the selection. |
+| `lookout mcp disable` | Turn off the MCP server. |
+
 ## Status and diagnostics
 
 | Command | Description |

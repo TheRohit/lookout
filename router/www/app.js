@@ -3489,6 +3489,11 @@ function drawSection() {
   const title = current.querySelector('span').firstChild.textContent;
   if ($('sTitle').textContent !== title) $('sTitle').textContent = title;
   const curId = current.hash.slice(1);
+  if (curId === 'access' && S.view === 'settings') {
+    const loading = needScripts('mcp');
+    if (loading) loading.then(() => window.LK.mcp()).catch(() => { $('mcp').dataset.tip = 'Could not load MCP settings.'; });
+    else window.LK.mcp?.();
+  }
   for (let i = 0; i < sectionPanels.length; i++) sectionPanels[i].hidden = sectionPanels[i].dataset.section !== curId;
 }
 $('sMenu').addEventListener('click', e => {
@@ -3609,7 +3614,10 @@ window.LK = { ask, appTile, svgI, devIcon, drawBanner, D: () => D, ap: apKit, vp
 function feederPage(main, port) {
   const l = PM.feederLine(main, port);
   document.title = 'lookout';
-  document.body.innerHTML = `<main class="feeder"><p>${esc(l.t)}${l.href ? ` <a href="${esc(l.href)}">${esc(l.a)}</a>.` : ''}</p></main>`;
+  // Late scripts and resize listeners still expect their targets during startup.
+  document.querySelectorAll('dialog[open]').forEach(d => d.close());
+  for (const el of document.body.children) el.style.setProperty('display','none','important');
+  document.body.insertAdjacentHTML('beforeend', `<main class="feeder"><p>${esc(l.t)}${l.href ? ` <a href="${esc(l.href)}">${esc(l.a)}</a>.` : ''}</p></main>`);
   return 'feeder';
 }
 // the address picks the page (an address no page owns shows Home and becomes /); on a reload history.state

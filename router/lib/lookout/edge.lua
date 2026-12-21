@@ -133,7 +133,7 @@ function M.cookies(header, name)
   return nil
 end
 
-local SINGLETON = { ["content-length"] = true, host = true, authorization = true, ["content-type"] = true }
+local SINGLETON = { origin = true, ["mcp-method"] = true, ["mcp-name"] = true, ["mcp-protocol-version"] = true, ["content-length"] = true, host = true, authorization = true, ["content-type"] = true }
 function M.add_header(hdr, k, v)
   k = slower(k)
   local old = hdr[k]
@@ -149,7 +149,7 @@ M.LE = U.LE
 M.ip4_hex = U.ip4_hex
 
 -- uhttpd runs www/api/x, www/api/setup and www/api/remote; the last two get PATH_INFO=/<name>
-local ROUTES = { ["/api/x"] = "x", ["/api/setup"] = "setup", ["/api/remote"] = "remote" }
+local ROUTES = { ["/api/mcp"] = "mcp", ["/api/x"] = "x", ["/api/setup"] = "setup", ["/api/remote"] = "remote" }
 
 local function parse_query(query)
   local qmap = {}
@@ -200,6 +200,13 @@ function M.request(getenv, read)
     length = cl and tonumber(cl) or 0,
     body = {},
   }
+  if route == "mcp" then
+    req.gzip = false
+    req.origin, req.version = getenv("HTTP_ORIGIN"), getenv("HTTP_MCP_PROTOCOL_VERSION")
+    req.rpc, req.tool = getenv("HTTP_MCP_METHOD"), getenv("HTTP_MCP_NAME")
+    req.legacy = getenv("SERVER_SOFTWARE") == "uhttpd" and not req.version
+    if pi and pi ~= "" then req.route = nil end
+  end
   local qmap
   function req.q(k)
     if query == "" then return nil end
@@ -209,6 +216,7 @@ function M.request(getenv, read)
   function req.cookie(k) return M.cookies(cookies, k) end
   if req.method == "POST" and req.length > 0 and req.length <= M.MAX_BODY then
     req.raw_body = read(req.length) or ""
+    if route == "mcp" then return req end
     local ok, v = pcall(get_sys().json.parse, req.raw_body)
     if ok and type(v) == "table" then req.body = v end
   end
@@ -216,6 +224,8 @@ function M.request(getenv, read)
 end
 
 function M.serve(req, routes)
+  -- MCP validates Origin, enforces JSON and returns protocol errors for the same body limit.
+  if req.route == "mcp" and routes.mcp then return routes.mcp(req) end
   -- cross-site requests: a page elsewhere cannot send X-Lookout: 1 or a JSON body without a CORS
   -- preflight, which this API never answers (plan 10). uhttpd passes only a fixed list of request
   -- headers to CGI programs and X-Lookout is not on it, so on uhttpd the JSON content type is what

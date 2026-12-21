@@ -57,17 +57,20 @@ router/ap-listen.lua                      644 /usr/lib/lookout/ap-listen.lua    
 router/geohints.txt                       644 /usr/lib/lookout/geohints.txt      644 geohints.txt
 # the data map's database: built by dev/build-geodb.py; a package downloads it (lookout geo update)
 router/geo.bin?                           -   -                                  644 geo.bin
+# The tree includes lookout/mcp_view.lua and the MCP server and access modules. The off-router mcp/ directory stays out.
 router/lib                                tree /usr/lib/lookout/lib              tree lib
 router/schema.sql                         -   -                                  -   -
 router/turso.env.example                  -   -                                  -   -
 
 # the web page. The package's web server is httpd.lua (one process, api.lua loaded in it). The
 # generic tarball runs uhttpd when the firmware has it, with the CGI entry for /api/x,
-# /api/setup/<name> and /api/remote/<name>.
+# /api/setup/<name>, /api/remote/<name> and /api/mcp.
+# Settings loads mcp.js and mcp.css from this stamped tree only on demand.
 router/www                                wwwz /usr/share/lookout/www            www www
 packaging/openwrt/lookout/files/api-cgi   -   -                                  755 www/api/x       generic-tarball
 packaging/openwrt/lookout/files/api-cgi   -   -                                  755 www/api/setup   generic-tarball
 packaging/openwrt/lookout/files/api-cgi   -   -                                  755 www/api/remote  generic-tarball
+packaging/openwrt/lookout/files/api-mcp   -   -                                  755 www/api/mcp     generic-tarball
 
 # system integration (package), settings and version (tarball; the package writes its own
 # VERSION with the release number, see the Makefile)

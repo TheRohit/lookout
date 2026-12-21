@@ -8,6 +8,7 @@
     "access-points",
     "per-device-vpn",
     "remote-access",
+    "mcp",
     "cloud-sync",
     "long-term-history",
     "---Hardware & Profiles---",

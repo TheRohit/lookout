@@ -90,7 +90,8 @@ T.test("stage airtel-aot5222zy: scripts byte-identical to the pinned ones", func
   local d, o = render("airtel-aot5222zy")
   T.match(o, "rc=0")
   for f, sum in pairs(AIRTEL) do T.eq(md5(d .. "/" .. f), sum, f) end
-  T.eq(T.sh("ls -l " .. q(d) .. " | awk '/\\.sh$/ {print $1}' | sort -u"), "-rwxr-xr-x\n", "scripts executable")
+  -- macOS appends @ to the permission bits for files with extended attributes.
+  T.eq(T.sh("ls -l " .. q(d) .. " | awk '/\\.sh$/ {print substr($1,1,10)}' | sort -u"), "-rwxr-xr-x\n", "scripts executable")
 end)
 
 -- every shell script that runs on the Airtel router, checked for programs its busybox lacks
@@ -283,6 +284,9 @@ T.test("stage: the package's init runs httpd.lua as a daemon; the generic tarbal
   local p = stage("package")
   local g = stage("generic-tarball")
   local init, start = T.readf(p .. "/etc/init.d/lookout"), T.readf(g .. "/start.sh")
+  T.ok(init:find("/etc/lookout/mcp.sha256", 1, true), "grant the web user access to the MCP verifier")
+  T.ok(FS.stat(g .. "/www/api/mcp"), "generic MCP endpoint")
+  T.ok(FS.stat(p .. "/usr/lib/lookout/lib/lookout/mcp_tools.json"), "MCP descriptors")
   T.ok(init:find('procd_set_param command "$LOOKOUT_LIB/httpd.lua" --daemon $addrs', 1, true), "package init: " .. (init:match("[^\n]*httpd[^\n]*") or "none"))
   T.ok(init:find('procd_set_param env LOOKOUT_WWW="$LOOKOUT_WWW"', 1, true), "the pages' directory")
   T.ok(init:find('[ "$web_user" = root ] || procd_set_param user "$web_user"', 1, true), "as the web user")

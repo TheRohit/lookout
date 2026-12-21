@@ -81,11 +81,14 @@ async function call(endpoint, op, body, query, o = {}) {
   if (o.signal) opt.init = { ...opt.init, signal: o.signal };
   let r = await once(url(op, q), body, opt);
   if (r.status === 204) return null;
+  // The privileged job receives only the verifier. Keep the one-time answer in this request.
+  const issued = endpoint === 'x' && op === 'mcp_change' && r.status === 202 && r.j.token;
   for (let n = 0; endpoint === 'x' && r.status === 202 && typeof r.j.queued === 'string'; n++) {
     if (n >= C.QUEUED_TRIES * (o.long ? 6 : 1)) throw new Failure('timeout', 'queued');
     await wait(C.QUEUED_EVERY);
     r = await once(EP.x('result', { id: r.j.queued }));
   }
+  if (issued) return { ...r.j, token: issued };
   return r.j;
 }
 

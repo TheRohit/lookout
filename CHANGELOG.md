@@ -3,6 +3,10 @@
 All notable changes to lookout. Versions follow `packaging/VERSION`; the packages are
 `<version>-r<release>`.
 
+## Unreleased
+
+- Choose what an assistant can read in Settings → Access & security → MCP server. Review all eight groups, including sites and apps, before turning it on. Connect with a separate token and check when it was last used. Lookout answers one MCP data request at a time to save memory. Answers are current even when the dashboard is closed.
+
 ## 2.1.1: steady collector memory
 
 ### Fixed

@@ -32,6 +32,63 @@ local function cli(d, args)
   return (o:gsub("rc=%d+%s*$", "")), rc
 end
 
+T.test("the MCP server: one-time output, private verifier, rotation and revocation", function()
+  local d = base()
+  local path = d .. "/mcp.sha256"
+  local function issue(action)
+    local out, rc = cli(d, "mcp " .. action)
+    T.eq(rc, 0)
+    local config = require("luci.jsonc").parse(out:match("{.*}")).mcpServers.lookout
+    local token = config.headers.Authorization:match("^Bearer (%x+)$")
+    T.ok(out:find("URL: " .. config.url .. "\nAuthorization: Bearer " .. token, 1, true))
+    T.eq(config.url, "http://127.0.0.1:8099/api/mcp")
+    T.eq(#token, 32)
+    T.eq(T.readf(path), require("lookout.sync.sha256").hex(token) .. ":" .. require("lookout.mcp_access").all)
+    T.eq(T.sh("ls -l " .. q(path) .. " | cut -c1-10"), "-rw-------\n")
+    return token
+  end
+  local token = issue("enable")
+  T.eq(cli(d, "mcp status"), "The MCP server is on.\nShared groups: " .. require("lookout.mcp_access").all .. "\n")
+  local out, rc = cli(d, "mcp enable")
+  T.eq(rc, 1); T.ok(not out:find(token, 1, true))
+  T.ok(issue("rotate") ~= token)
+  local before = T.readf(path):sub(1,64)
+  T.match(cli(d,"mcp allow devices,wifi"), "devices,wifi")
+  T.eq(T.readf(path),before .. ":devices,wifi")
+  local _,bad=cli(d,"mcp allow devices,wrong"); T.eq(bad,1)
+  T.eq(cli(d, "mcp disable"), "The MCP server is off.\n")
+  T.eq(T.readf(path), nil)
+  os.execute("rm -rf " .. q(d))
+end)
+
+T.test("mcp configuration uses the cached LAN address for a wildcard listener", function()
+  local d = base((CONF:gsub("127.0.0.1", "0.0.0.0")))
+  T.writef(d .. "/run/config.json", '{"lan_ip":"192.168.42.1"}')
+  local out, rc = cli(d, "mcp enable")
+  T.eq(rc, 0); T.match(out, "local commands, see https://")
+  T.eq(require("luci.jsonc").parse(out:match("{.*}")).mcpServers.lookout.url, "http://192.168.42.1:8099/api/mcp")
+  os.remove(d .. "/run/config.json")
+  T.match(cli(d, "mcp rotate"), "<router address>")
+  os.execute("rm -rf " .. q(d))
+end)
+
+T.test("UCI without the web account leaves the verifier owner-only", function()
+  local d = base()
+  -- Simulate a UCI install entirely in the temporary directory.
+  T.writef(d .. "/bootstrap.lua", [[
+    package.path = "./lib/?.lua;" .. package.path
+    local sys = require "lookout.sys"
+    local read = sys.readf
+    sys.readf = function(p) if p == "/etc/passwd" then return "" end; return read(p) end
+    require("lookout.settings").UCI = "./lookout.conf"
+    require("lookout.mcp_access").path = function() return "./mcp.sha256" end
+  ]])
+  local out = T.sh("cd " .. q(d) .. " && LUA_INIT=@bootstrap.lua LOOKOUT_BASE=. lua " .. q(REPO .. "/router/cli.lua") .. " mcp enable >/dev/null; echo $?")
+  T.eq(out, "0\n")
+  T.eq(T.sh("ls -l " .. q(d .. "/mcp.sha256") .. " | cut -c1-10"), "-rw-------\n")
+  os.execute("rm -rf " .. q(d))
+end)
+
 T.test("_get and _listen read lookout.conf (literal IPv4 and IPv6 addresses)", function()
   local d = base()
   T.eq(cli(d, "_get server.port"), "8099\n")
