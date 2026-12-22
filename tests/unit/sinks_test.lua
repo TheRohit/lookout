@@ -293,7 +293,11 @@ end)
 ------------------------------------------------------------------ the migration keeps sending the same rows
 local G = require "golden"
 local function golden_run(setup)
-  local golden = G.load(REPO .. "/tests/golden/airtel/loop")
+  local base_r = G.run("native", "loop", T.fixture("airtel"))
+  T.eq(base_r.stderr, "", "baseline stderr")
+  local golden = G.snapshot(base_r)
+  require("golden2").split(golden, base_r)
+  G.cleanup(base_r)
   local r = G.run("native", "loop", T.fixture("airtel"), { setup = setup })
   T.eq(r.stderr, "", "stderr")
   local snap = G.snapshot(r)

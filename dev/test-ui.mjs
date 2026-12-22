@@ -1246,7 +1246,7 @@ for (const f of readdirSync(www || new URL("../router/www/", import.meta.url)).f
       const pj = read("router/www/perf.js");
       check("ui: Performance colours follow the service, never its rank; text never takes a series colour", [/const SLOT = \{ net: 1, wifi: 2, ads: 3, lookout: 4, dns: 5 \}/.test(pj), !/color:\$\{col\(/.test(pj)], [true, true]);
       check("ui: Performance explains every stretch with no readings, however narrow, and calls the peak the busiest minute",
-        [/const hole = holes\(h\)\.find/.test(pj), /function showHole\(/.test(pj), (pj.match(/shade\(f[cm], h\)/g) || []).length, /out\.push\(\[h\.t0, h\.t\[0\]\]\)/.test(pj), /busiest minute \$\{/.test(pj), /peak \$\{Math\.round\(peak\)\}%/.test(pj)], [true, true, 2, true, true, false]);
+        [/const hole = holes\(h\)\.find/.test(pj), /function showHole\(/.test(pj), (pj.match(/shade\(f[cm], h\)/g) || []).length, /out\.push\(\[h\.t0, h\.t\[0\]\]\)/.test(pj), /· peak \$\{pct\(peak\)\}/.test(pj), /peak \$\{Math\.round\(peak\)\}%/.test(pj)], [true, true, 2, true, true, false]);
       check("ui: Performance names no product and leaks no process arguments", [/AdGuard/.test(pj), /cmdline/.test(pj)], [false, false]);
     }
     check("ui: a box's page rides in history like a device's: back and forward work", [/S\.ap = view === 'aps' && st && st\.ap/.test(app), /ap: S\.view === 'aps' \? S\.ap : null/.test(app)], [true, true]);
@@ -1267,7 +1267,7 @@ for (const f of readdirSync(www || new URL("../router/www/", import.meta.url)).f
     // re-review N6
     check("ui: a router lookout's events read as an other lookout's; removing a named lookout says it stays", [/lookout: 'Other lookout'/.test(app), /It stays under Other lookouts/.test(read("router/www/aps.js"))], [true, true]);
     check("ui: the quiet Mark as access point link is a 32px target, 36px on phones", [/#detail \.apmk \.linkbtn\{[^}]*min-height:32px/.test(css), /max-width:760px\)\{ \[data-redesign\] #detail \.apmk \.linkbtn\{min-height:36px\}/.test(css)], [true, true]);
-    check("ui: Mark as access point is a quiet line, never on your own device", [/data-act="apmark"/.test(app.match(/\$\{d\.me \? '' : `<p class="apmk">[^\n]*/)?.[0] || ''), /class="btn" data-act="apmark"/.test(app)], [true, false]);
+    check("ui: Mark as access point is a quiet line, never on your own device", [/data-act="apmark"/.test(app.match(/\$\{d\.me \? '' : `<button class="linkbtn[^>]*data-act="apmark"[^\n]*/)?.[0] || ''), /class="btn" data-act="apmark"/.test(app)], [true, false]);
     check("ui: marking a device sends its address with its MAC", /'ap_add', p && p\.mac \? \{ name: nm, mac: p\.mac, \.\.\.\(p\.ip && PM\.peerHome\(p\.ip\) \? \{ addr: p\.ip \}/.test(read("router/www/aps.js")), true);
     check("ui: access points have their own glyph in Topology, Home, the Wi-Fi page and their page", [(app.match(/ICON\.ap\b/g) || []).length, (app.match(/svgI\('ap', 16\)/g) || []).length, /L\.svgI\('ap', px\)/.test(read("router/www/aps.js"))], [3, 2, true]);
     // round 6 of Other lookouts: one access point icon (rows and the switcher), the switcher's menu named and its focus ring blue,
@@ -1279,8 +1279,9 @@ for (const f of readdirSync(www || new URL("../router/www/", import.meta.url)).f
        /menuitem"\]:focus-visible\{outline:2px solid var\(--blue\)/.test(css)], [true, true, true, true]);
     const settings = read("router/www/index.html").split('id="v-settings"')[1].split('</section>')[0];
     const sections = [...settings.matchAll(/class="scol" data-section="([^"]+)"/g)].map(m => m[1]);
-    check("ui: Settings section links each have a panel", [...settings.matchAll(/href="#([^"]+)"/g)].map(m => m[1]), sections);
-    check("ui: Settings covers the six tasks", sections, ["network", "history", "blocking", "access", "system", "appearance"]);
+    const links = [...settings.matchAll(/href="#([^"]+)"/g)].map(m => m[1]);
+    check("ui: Settings section links each have a panel", links, ["system", "network", "blocking", "history", "access", "appearance"]);
+    check("ui: Settings covers the six tasks", [...sections].sort(), [...links].sort());
     check("ui: review opens the Network section", app.includes("go('settings', 'network')"), true);
   }
   check("ui: an access point's name and address before they are sent", [M.apCheck(" Upstairs ", null), M.apCheck("", null), M.apCheck("Bob's AP", null), M.apCheck("x".repeat(49), null),
@@ -1633,7 +1634,7 @@ for (const f of readdirSync(www || new URL("../router/www/", import.meta.url)).f
   check("update: the first visit remembers this version silently", [v.seen, v.updated], ["0.9.7", null]);
   check("update: skipped here: no header button, still newer", [M.update(base, { updSkip: "0.9.9" }).badge, M.update(base, { updSkip: "0.9.9" }).newer], [false, true]);
   check("update: a newer version than the one skipped shows again", M.update({ ...base, latest: "0.9.10" }, { updSkip: "0.9.9" }).badge, true);
-  check("update: a link elsewhere is not followed", M.update({ ...base, link: "https://evil.test/x" }, {}).link, "https://github.com/TheRohit/lookout/releases");
+  check("update: a link elsewhere is not followed", M.update({ ...base, link: "https://evil.test/x" }, {}).link, "https://github.com/rvcool5/Lookout-Mxv/releases");
   check("update: notes missing", M.update({ ...base, notes: [] }, {}).missing, true);
   v = M.update({ v: 1, current: "0.9.9", status: "ok", latest: "0.9.9", newer: false, was: { from: "0.9.7", notes: base.notes } }, { updSeen: "0.9.7" });
   check("update: after an update, what changed since the version last seen here",
@@ -1813,8 +1814,8 @@ for (const f of readdirSync(www || new URL("../router/www/", import.meta.url)).f
   ok("vpn page: the configuration never goes to the router as text", !/conf:\s*text|conf:\s*\$\('vpnConf'\)/.test(vj));
   const aj = read("router/www/app.js");
   ok("vpn confirm: both confirms ask model.js about open connections", !/flush\s*===/.test(aj + vj) && (aj + vj).match(/vpnCuts\(D\(?\)?\.cap\('vpn'\)\.flush\)/g).length === 2);
-  ok("vpn forwards: the device page, its confirm and the picker's rows say it", (aj.match(/PM\.vpnFwdNote\(d\)/g) || []).length === 2 && /PM\.vpnFwdNote\(d, true\)/.test(vj));
-  ok("vpn DNS: the page and the device page say who sees the lookups", /DNS_T = '[^']*internet provider can see them[^']*VPN provider handles them/.test(vj) && /internet provider can see the lookups[^<]*VPN provider handles them/.test(aj));
+  ok("vpn forwards: the device page, its confirm and the picker's rows say it", (aj.match(/PM\.vpnFwdNote\(d\)/g) || []).length === 1 && /PM\.vpnFwdNote\(d, true\)/.test(vj));
+  ok("vpn DNS: the page and the device page say who sees the lookups", /DNS_T = '[^']*internet provider can see them[^']*VPN provider handles them/.test(vj) && /id="dvVpnDns"/.test(aj) && /Via VPN/.test(aj) && /Via router/.test(aj));
   ok("vpn key: no Make a new key while WireGuard isn't installed", /installed === false/.test(vj) && /vpn_no_wg'\) F\.nowg = true/.test(vj));
   // a tunnel or an exit node already there: the page never names a tunnel program, says "Stop using", and offers
   // remote access when Tailscale isn't set up

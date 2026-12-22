@@ -386,7 +386,7 @@ local function other_devices(L, x, perdom, MD, v6by4, F, fb_ok)
       elseif c.type == "wired" then
         d.link = { type = "wired", port = c.port, speed_mbps = c.speed_mbps or (L.port_speeds and c.port and L.port_speeds[c.port]) or nil, via = c.via }
       end
-    elseif not ap and not bare[mac] and type(L.ports) == "table" and next(L.ports) ~= nil and not (L.prev and L.prev.st and L.prev.st[mac]) then
+    elseif not ap and not (bare and bare[mac]) and type(L.ports) == "table" and next(L.ports) ~= nil and not (L.prev and L.prev.st and L.prev.st[mac]) then
       -- Active LAN neighbour when FDB shows no wireless BSS and host isn't on an AP uplink
       local lan_if = L.cfg and L.cfg.lan or "br-lan"
       d.link = { type = "wired", port = lan_if }

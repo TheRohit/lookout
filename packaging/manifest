@@ -80,4 +80,6 @@ packaging/openwrt/lookout/files/lookout.defaults     755 /etc/uci-defaults/90-lo
 packaging/openwrt/lookout/files/lookout.keep         644 /lib/upgrade/keep.d/lookout       -   -
 packaging/tarball/profiles/{profile}.lookout.conf    -   -                                 644 lookout.conf
 packaging/VERSION                                    -   -                                 644 VERSION
+packaging/VERSION                                    644 /usr/lib/lookout/VERSION          -   -
+packaging/VERSION                                    644 /usr/share/lookout/VERSION        -   -
 LICENSE                                              -   -                                 644 LICENSE   generic-tarball

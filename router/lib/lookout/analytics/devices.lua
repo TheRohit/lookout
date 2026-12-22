@@ -369,6 +369,9 @@ local function devices_step(t, dt, st, ports, prates, flow_ok)
             if not old or old.port ~= port then
               if initial or wired_ready then
                 E.event(mac, "join", "Connected by cable on " .. port .. (ip and " · " .. ip or "") .. ".")
+                existing_join_macs[tostring(mac or ""):lower()] = true
+                live_seeded[mac] = true
+                live_w_present[mac] = true
               end
             elseif ip and old.ip ~= ip then
               E.event(mac, "ip", "IP address is now " .. ip .. ".")

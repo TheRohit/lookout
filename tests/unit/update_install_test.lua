@@ -101,8 +101,8 @@ T.test("update_install: a good update downloads both releases first, installs, c
   j = S:read("u1")
   T.eq(j.done, true); T.eq(j.ok, true); T.same(j.result, { from = "0.9.8", to = "0.9.9" })
   T.same(steps(j), { download = "ok", install = "ok", start = "ok" })
-  T.eq(d.ran[1], "get " .. UP.SITE .. "/latest/VERSION", "the latest release is asked for again first")
-  T.eq(d.ran[3], "get " .. UP.SITE .. "/v0.9.9/install.sh", "no answer: the last check's release, with its installer")
+  T.eq(d.ran[1], "get " .. UP.RAW .. "/VERSION", "the latest release is asked for again first")
+  T.eq(d.ran[2], "get " .. UP.SITE .. "/v0.9.9/install.sh", "no answer: the last check's release, with its installer")
   -- both releases are downloaded before anything is installed
   local order = {}
   for _, c in ipairs(d.ran) do
@@ -110,8 +110,8 @@ T.test("update_install: a good update downloads both releases first, installs, c
     elseif c:match("LOOKOUT_FROM") then order[#order + 1] = c:match("%-%-version (%S+)") .. " install" end
   end
   T.same(order, { "0.9.9 dl", "0.9.8 dl", "0.9.9 install" })
-  T.ok(d.ran[4]:find("LOOKOUT_KIND=generic LOOKOUT_DIR='" .. E.base .. "'", 1, true), "the standalone folder is named")
-  T.ok(d.ran[4]:find("LOOKOUT_SITE='" .. UP.SITE .. "'", 1, true))
+  T.ok(d.ran[3]:find("LOOKOUT_KIND=generic LOOKOUT_DIR='" .. E.base .. "'", 1, true), "the standalone folder is named")
+  T.ok(d.ran[3]:find("LOOKOUT_SITE='" .. UP.SITE .. "'", 1, true))
   T.eq(d.ran[#d.ran], "'" .. E.base .. "/start.sh'", "always started at the end")
   T.eq(S:busy(UI.KIND), nil, "the lock is free again")
   T.eq(select(2, UI.can(E, { doc = doc })), "no_update", "this install now runs the latest")
