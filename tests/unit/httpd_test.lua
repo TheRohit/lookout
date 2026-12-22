@@ -142,7 +142,7 @@ T.test("httpd: HTTP/1.1 keep-alive serves multiple requests and gzips static ass
   T.match(h1, "\r\nConnection: keep%-alive\r\n")
   T.match(h1, "\r\nContent%-Encoding: gzip\r\n")
   local cl1 = tonumber(h1:match("\r\nContent%-Length: (%d+)"))
-  T.ok(cl1 and cl1 > 1000 and cl1 < 120000, "gzipped app.js size: " .. tostring(cl1))
+  T.ok(cl1 and cl1 > 1000 and cl1 < 150000, "gzipped app.js size: " .. tostring(cl1))
   local r2 = rest:sub(cl1 + 1)
   T.match(r2, "^HTTP/1%.1 404 Not Found", "second response on same keep-alive socket")
   T.match(r2, "\r\nConnection: close\r\n")

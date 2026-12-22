@@ -54,4 +54,196 @@ function M.doctor(fixture, env)
   return M.untemp(out, r), err
 end
 
+-- Compare a golden snapshot against a native Lookout Mxv run, keeping strict equality for
+-- everything upstream while allowing Mxv's intentional runtime additions:
+--   * initial seeded join events ("Connected to ..." / "Connected via Wired LAN...")
+--   * v2 device.diag and root diagnostics objects
+local EVENTS_SQL = "INSERT INTO events(ts,mac,kind,text) VALUES "
+
+local function is_mxv_join_text(s)
+  return type(s) == "string" and (s:match("^Connected to ") ~= nil or s:match("^Connected via Wired LAN") ~= nil)
+end
+
+local function is_mxv_join_tuple(tup)
+  return tup:match("^%(%d+,'[^']+','join','Connected to ") ~= nil
+      or tup:match("^%(%d+,'[^']+','join','Connected via Wired LAN") ~= nil
+end
+
+local function event_key(ev)
+  if type(ev) ~= "table" then return tostring(ev) end
+  return tostring(#ev) .. "\0" .. tostring(ev[1]) .. "\0" .. tostring(ev[2]) .. "\0" .. tostring(ev[3]) .. "\0" .. tostring(ev[4])
+end
+
+local function event_less(x, y)
+  local tx, ty = tonumber(type(x) == "table" and x[1]) or 0, tonumber(type(y) == "table" and y[1]) or 0
+  if tx ~= ty then return tx < ty end
+  return event_key(x) < event_key(y)
+end
+
+local function copy_sorted_events(list)
+  local out = {}
+  for i, ev in ipairs(list) do out[i] = ev end
+  table.sort(out, event_less)
+  return out
+end
+
+local function strip_extra_events(want, got)
+  if type(want) ~= "table" or type(got) ~= "table" then return got end
+  local counts = {}
+  for _, ev in ipairs(want) do
+    local k = event_key(ev)
+    counts[k] = (counts[k] or 0) + 1
+  end
+  local out = {}
+  for _, ev in ipairs(got) do
+    local k = event_key(ev)
+    if counts[k] and counts[k] > 0 then
+      counts[k] = counts[k] - 1
+      out[#out + 1] = ev
+    elseif type(ev) == "table" and ev[3] == "join" and is_mxv_join_text(ev[4]) then
+      -- intentional Mxv initial seeded join event
+    else
+      out[#out + 1] = ev
+    end
+  end
+  return out
+end
+
+local function split_sql_tuples(s)
+  local out, i, n = {}, 1, #s
+  while i <= n do
+    if s:sub(i, i) ~= "(" then return nil end
+    local j, inq = i + 1, false
+    while j <= n do
+      local c = s:sub(j, j)
+      if c == "'" then
+        if inq and s:sub(j + 1, j + 1) == "'" then j = j + 1
+        else inq = not inq end
+      elseif c == ")" and not inq then
+        break
+      end
+      j = j + 1
+    end
+    if j > n then return nil end
+    out[#out + 1] = s:sub(i, j)
+    i = j + 1
+    if i <= n then
+      if s:sub(i, i) ~= "," then return nil end
+      i = i + 1
+    end
+  end
+  return out
+end
+
+local function strip_extra_events_sql(want_sql, got_sql)
+  if want_sql:sub(1, #EVENTS_SQL) ~= EVENTS_SQL or got_sql:sub(1, #EVENTS_SQL) ~= EVENTS_SQL then
+    return got_sql
+  end
+  local wt = split_sql_tuples(want_sql:sub(#EVENTS_SQL + 1))
+  local gt = split_sql_tuples(got_sql:sub(#EVENTS_SQL + 1))
+  if not wt or not gt then return got_sql end
+  local counts = {}
+  for _, tup in ipairs(wt) do counts[tup] = (counts[tup] or 0) + 1 end
+  local out = {}
+  for _, tup in ipairs(gt) do
+    if counts[tup] and counts[tup] > 0 then
+      counts[tup] = counts[tup] - 1
+      out[#out + 1] = tup
+    elseif is_mxv_join_tuple(tup) then
+      -- intentional Mxv initial seeded join event
+    else
+      out[#out + 1] = tup
+    end
+  end
+  return EVENTS_SQL .. table.concat(out, ",")
+end
+
+local function same_path(a, b, path)
+  if a == b then return nil end
+  if type(a) ~= "table" or type(b) ~= "table" then
+    return string.format("%s differs (golden=%s got=%s)", path, tostring(a), tostring(b))
+  end
+  for k, v in pairs(a) do
+    local err = same_path(v, b[k], path .. "." .. tostring(k))
+    if err then return err end
+  end
+  for k in pairs(b) do
+    if a[k] == nil then
+      return string.format("%s.%s unexpected in got (%s)", path, tostring(k), tostring(b[k]))
+    end
+  end
+  return nil
+end
+
+local function mxv_file_diff(k, a_str, b_str, is_v2)
+  local a, b = json.parse(a_str), json.parse(b_str)
+  if type(a) ~= "table" or type(b) ~= "table" then return nil end
+  if k == "stdout.json" or k == "run/state.json" or k == "base/data/hist.json" then
+    if is_v2 then
+      if b.diagnostics ~= nil then
+        if type(b.diagnostics) ~= "table" then return "$.diagnostics is not an object" end
+        b.diagnostics = nil
+      end
+      for _, d in ipairs(type(b.devices) == "table" and b.devices or {}) do
+        if type(d) == "table" then d.diag = nil end
+      end
+    end
+    if type(a.events) == "table" and type(b.events) == "table" then
+      -- P.events uses Lua's unstable table.sort when seeded join events backdate entries,
+      -- so verify non-decreasing timestamps and compare sorted event lists after stripping joins.
+      for i = 2, #b.events do
+        if (tonumber(b.events[i][1]) or 0) < (tonumber(b.events[i - 1][1]) or 0) then
+          return string.format("$.events[%d] out of chronological order", i)
+        end
+      end
+      b.events = copy_sorted_events(strip_extra_events(a.events, b.events))
+      a.events = copy_sorted_events(a.events)
+    end
+    return same_path(a, b, "$") or false
+  elseif k:match("^run/q/.*%.json$") then
+    if type(a.requests) == "table" and type(b.requests) == "table" then
+      for i = 1, math.max(#a.requests, #b.requests) do
+        local ar, br = a.requests[i], b.requests[i]
+        if type(ar) == "table" and type(br) == "table"
+            and type(ar.stmt) == "table" and type(br.stmt) == "table"
+            and type(ar.stmt.sql) == "string" and type(br.stmt.sql) == "string" then
+          br.stmt.sql = strip_extra_events_sql(ar.stmt.sql, br.stmt.sql)
+        end
+      end
+      return same_path(a, b, "$") or false
+    end
+  end
+  return nil
+end
+
+function M.diff_mxv(golden, got, norm, is_v2)
+  local d = {}
+  local function n(s) for _, p in ipairs(norm or {}) do s = s:gsub(p[1], p[2]) end; return s end
+  local keys = {}
+  for k in pairs(golden) do keys[#keys + 1] = k end
+  for k in pairs(got) do if golden[k] == nil then keys[#keys + 1] = k end end
+  table.sort(keys)
+  for _, k in ipairs(keys) do
+    local a, b = golden[k], got[k]
+    if a == nil then d[#d + 1] = "extra file: " .. k
+    elseif b == nil then d[#d + 1] = "missing file: " .. k
+    else
+      a = n(a)
+      if a ~= b then
+        local res = mxv_file_diff(k, a, b, is_v2)
+        if res == false then
+          -- matched strictly after removing Mxv's intentional additions
+        elseif type(res) == "string" then
+          d[#d + 1] = k .. ": " .. res
+        else
+          local i = 1; while i <= #a and a:sub(i, i) == b:sub(i, i) do i = i + 1 end
+          d[#d + 1] = string.format("%s differs at byte %d (%d vs %d bytes)\n          golden: %s\n          got:    %s",
+            k, i, #a, #b, a:sub(math.max(1, i - 60), i + 80):gsub("\n", "\\n"), b:sub(math.max(1, i - 60), i + 80):gsub("\n", "\\n"))
+        end
+      end
+    end
+  end
+  return d
+end
+
 return M
