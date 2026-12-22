@@ -33,7 +33,7 @@
 --                                  says how to remove it, when it had no dashboard)
 --   lookout feeder                 whether it is paired, and who asked last
 -- Internal, for the init script and the tarball's start.sh:
---   lookout _listen                one "addr:port" per line (uhttpd -p form) from server.listen
+--   lookout _listen                one "addr:port" per line (httpd.lua --daemon and uhttpd -p take it) from server.listen
 --   lookout _get <section>.<opt>   one value from /etc/config/lookout or <base>/lookout.conf
 --   lookout _vpn_clean             remove the VPN connections lookout made (rules, tables, firewall and
 --                                  network sections, records); _uninstall does this too
@@ -101,7 +101,7 @@ local function addrs_of(seg)
   for _, a in ipairs(s and s["ipv4-address"] or {}) do if a.address then out[#out + 1] = a.address end end
   if #out == 0 then
     -- netifd not answering (early boot, firmware without ubus): the configured address, but only
-    -- if it is actually on an interface, so uhttpd does not fail to bind
+    -- if it is actually on an interface, so the web server does not fail to bind
     local ip = (sys.sh("uci -q get network." .. seg .. ".ipaddr"):match("(%d+%.%d+%.%d+%.%d+)"))
     if ip and present4(ip) then out[#out + 1] = ip end
   end
@@ -178,7 +178,8 @@ local function basic_checks()
     { "lua", ok(_VERSION == "Lua 5.1", _VERSION, _VERSION .. " (lookout needs Lua 5.1)") },
     { "luci-lib-jsonc, luci-lib-nixio", { "ok", "loaded" } },
     { "iw", ok(have("iw"), "found", "not found: Wi-Fi details are off (install iw)") },
-    { "uhttpd", ok(have("uhttpd"), "found", "not found: no web server for the dashboard") },
+    { "web server", ok(sys.exists(BASE .. "/httpd.lua") or have("uhttpd"), sys.exists(BASE .. "/httpd.lua") and "lookout's own (httpd.lua)" or "uhttpd",
+                       "not found: no web server for the dashboard") },
     { "uci", ok(have("uci"), "found", "not found: settings come from lookout.conf") },
     { "conntrack", ok(sys.exists("/proc/net/nf_conntrack"), "readable", "/proc/net/nf_conntrack missing: live connections are off") },
     { "firewall", ok(have("nft") or have("iptables"), have("nft") and "nft" or "iptables", "neither nft nor iptables: device blocking is off") },
@@ -398,12 +399,26 @@ local function sync_test(id)
 end
 
 local function hold_send_lock(cfg, lock)
+  sys.exec("mkdir -p " .. q(cfg.run_dir))
   for _ = 1, 120 do
-    local pid = tonumber((sys.readf(lock) or ""):match("%d+") or "")
-    if not pid or not sys.kill(pid, 0) then sys.exec("mkdir -p " .. q(cfg.run_dir)); sys.writef(lock, tostring(sys.getpid())); return lock end
+    local fd = sys.try_lock(lock .. ".lk")
+    if fd then
+      local pid = tonumber((sys.readf(lock) or ""):match("%d+") or "")
+      if not pid or not sys.kill(pid, 0) then
+        sys.writef(lock, tostring(sys.getpid()))
+        return { path = lock, fd = fd }
+      end
+      fd:close()
+    end
     sys.sleep(1)
   end
   return nil
+end
+
+local function release_send_lock(lk)
+  if not lk then return end
+  sys.remove(lk.path)
+  if lk.fd then lk.fd:close() end
 end
 
 local function sync_upgrade(a)
@@ -431,9 +446,9 @@ local function sync_upgrade(a)
   local lock = hold_send_lock(cfg, o.lock)
   if not lock then err("an upload is still running; try again in a minute"); return 1 end
   local ok, res = LS.upgrade(c, cfg, old, o.layout_file)
-  if not ok then sys.remove(lock); err("upgrade failed, nothing was changed (the transaction was rolled back): ", res); return 1 end
+  if not ok then release_send_lock(lock); err("upgrade failed, nothing was changed (the transaction was rolled back): ", res); return 1 end
   local n = LS.convert_queue(o.outbox, ID.router_id(cfg))
-  sys.remove(lock)
+  release_send_lock(lock)
   say("done: layout 2", n > 0 and (", " .. n .. " queued batch(es) rewritten") or "")
   return 0
 end

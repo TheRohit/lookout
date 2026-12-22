@@ -6,6 +6,7 @@
 -- Public:
 --   init(L)                 load the last history from <run>/perf-hist.json (a restart of lookout
 --                           keeps it; a reboot starts over: the run dir is in RAM)
+--   stop()                  release process snapshots and rings without writing history
 --   save()                  write the history to <run>/perf-hist.json: every minute from tick, and
 --                           on a clean stop, so a restart loses only the minute it stopped in
 --   tick(t)                 a scan when due: every SCAN_LIVE s while the page keeps <run>/perf.want
@@ -85,9 +86,15 @@ function M.parse_statm(s)
   if not res then return nil end
   return max(0, tonumber(res) - tonumber(shr)) * M.PAGE
 end
-function M.parse_status_rss(s)
-  local rss = (s or ""):match("VmRSS:%s*(%d+)")
-  return rss and tonumber(rss) * 1024 or nil
+-- Match statm's resident-minus-shared estimate. VmRSS alone includes mapped files
+-- and shared memory and would count the same pages in multiple services.
+function M.parse_status_private(s)
+  s = s or ""
+  local function kb(key) return tonumber(s:match(key .. ":%s*(%d+)") or "") end
+  local anon = kb("RssAnon")
+  if anon then return anon * 1024 end
+  local rss, files, shared = kb("VmRSS"), kb("RssFile"), kb("RssShmem")
+  if rss and files and shared then return max(0, rss - files - shared) * 1024 end
 end
 -- /proc/stat: total and busy ticks, interrupt + softirq ticks, per-core ticks, intr counter, and core count
 function M.parse_cpu(s)
@@ -185,9 +192,7 @@ function M.group(p, ctx, depth)
 end
 
 ------------------------------------------------------------------ one scan
-local L, RUN, HIST
-local st = { prev = nil, svc = {}, svc_t = -1e9, gcache = {}, last = -1e9, saved = 0, now = nil }
-local acc = {}
+local L, RUN, HIST, st, acc
 
 local function read_svc()
   local out = {}
@@ -209,10 +214,8 @@ local function read_procs()
       local p = M.parse_stat(sys.readf("/proc/" .. n .. "/stat"))
       if p then
         if not (p.kthread or p.ppid == 2 or p.pid == 2) then
-          local priv = M.parse_statm(sys.readf("/proc/" .. n .. "/statm"))
-          local rss = M.parse_status_rss(sys.readf("/proc/" .. n .. "/status"))
-          p.rss = rss
-          p.mem = (priv and priv > 0) and priv or rss
+          p.mem = M.parse_statm(sys.readf("/proc/" .. n .. "/statm"))
+            or M.parse_status_private(sys.readf("/proc/" .. n .. "/status"))
         end
         procs[p.pid] = p
       end
@@ -275,9 +278,10 @@ function M.split(cur, prev)
     for i = 1, #cur.cpu.per_core do
       local c1, c0 = cur.cpu.per_core[i], prev.cpu.per_core[i]
       if c1 and c0 and c1.total > c0.total then
-        core_pct[i] = r1(max(0, c1.busy - c0.busy) / (c1.total - c0.total) * 100)
+        core_pct[i] = r1(min(100, max(0, c1.busy - c0.busy) / (c1.total - c0.total) * 100))
       else
-        core_pct[i] = 0
+        core_pct = nil -- no valid interval after a core comes online
+        break
       end
     end
   end
@@ -368,7 +372,7 @@ function M.doc(t)
           local x = g.procs[i].p
           local name = x.comm
           if x.comm == "lua" or x.comm == "sh" or x.comm == "ash" or x.comm == "ucode" then name = M.script(sys.readf("/proc/" .. x.pid .. "/cmdline")) or x.comm end
-          pl[i] = { pid = x.pid, name = name, cpu_pct = w and r1(g.procs[i].v / w.el * 100) or nil, mem_bytes = x.mem, rss_bytes = x.rss }
+          pl[i] = { pid = x.pid, name = name, cpu_pct = w and r1(g.procs[i].v / w.el * 100) or nil, mem_bytes = x.mem }
         end
         out.groups[#out.groups + 1] = { id = id, svc = id:match("^svc:(.+)$"), cpu_pct = w and r1(g.ticks / w.el * 100) or nil,
           mem_bytes = id ~= "net" and g.mem or nil, n = id ~= "net" and g.n or nil, top = pl }
@@ -399,8 +403,14 @@ function M.doc(t)
 end
 
 ------------------------------------------------------------------ loop
+function M.stop()
+  L, RUN, HIST, M.HIST, st, acc = nil, nil, nil, nil, nil, nil
+end
+
 function M.init(L_)
   L, RUN = L_, L_.cfg.run_dir
+  st = { svc = {}, svc_t = -1e9, gcache = {}, last = -1e9, saved = 0 }
+  acc = {}
   M.PAGE = pagesize()
   local h = sys.loadjson(RUN .. "/perf-hist.json", nil)
   HIST = newhist()

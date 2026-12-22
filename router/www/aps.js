@@ -140,7 +140,11 @@ async function runsOf(x) {
   runsBusy = false;
 }
 // a found box's icon: the maker its name or reason names (icons.js), else the device's own, else the generic box
-const foundIcon = (f, px = 16) => { const b = brandOf(f.why) || brandOf(f.name); return b ? K.brandSvg(b, px) : f.kind !== 'lk' && f.dev ? L.devIcon(f.dev, px) : L.svgI('ap', px); };
+const foundIcon = (f, px = 16) => {
+  if (f.dev?.device_type) return L.devIcon(f.dev, px);
+  const b = brandOf(f.why) || brandOf(f.name);
+  return b ? K.brandSvg(b, px) : f.kind !== 'lk' && f.dev ? L.devIcon(f.dev, px) : L.svgI('ap', px);
+};
 const suggLine = (pre = '') => { const f = found()[0]; if (!f) return '';
   return `<p class="sugg">${pre}<b>${esc(f.name)}</b>${f.ip ? ` at <span class="nw">${esc(f.ip)}</span>` : ''} ${f.kind === 'lk' ? 'runs lookout as an access point.' : 'looks like an access point.'} <button class="linkb" type="button" data-apact="addfound" data-key="${esc(f.key)}">Add it</button></p>`; };
 
@@ -402,7 +406,7 @@ function draw() {
   if (A.drawnFor !== id) { if (A.drawnFor && A.drawnFor === A.fresh) A.fresh = null; A.weak = false; A.all = false; A.drawnFor = id; }   // (the "is connected" line: on the first visit only)
   const h = n ? detailHTML(n) : listHTML(), el = $('apPage');
   if (A.drawn !== h) { if (A.drawnPage === id) patch(el, h); else el.innerHTML = h; A.drawn = h; A.drawnPage = id; K.clampTitles(el, '.nl'); }
-  document.title = n ? `${n.self ? 'This router' : n.name} · Access points · Lookout Mxv` : 'Access points · Lookout Mxv';
+  document.title = n ? `${n.self ? 'This router' : n.name} · Access points · lookout` : 'Access points · lookout';
 }
 // the ⋯ menu of a box's page (insights.js draws it under its button)
 L.menus = L.menus || {};
