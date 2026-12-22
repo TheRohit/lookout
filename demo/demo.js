@@ -44,8 +44,8 @@ addEventListener('DOMContentLoaded', () => {
   @media (max-width:600px){.ghbtn{width:38px;height:38px;padding:0;justify-content:center;border-radius:50%}.ghbtn span{display:none}.ghbtn svg{width:18px;height:18px}}`;
   document.head.appendChild(st);
   const a = document.createElement('a');
-  a.className = 'ghbtn'; a.href = 'https://github.com/TheRohit/lookout'; a.target = '_blank'; a.rel = 'noopener';
-  a.setAttribute('aria-label', 'lookout on GitHub');
+  a.className = 'ghbtn'; a.href = 'https://github.com/rvcool5/Lookout-Mxv'; a.target = '_blank'; a.rel = 'noopener';
+  a.setAttribute('aria-label', 'Lookout Mxv on GitHub');
   const p = window.LOOKOUT_APPS && LOOKOUT_APPS.GitHub && LOOKOUT_APPS.GitHub.p;
   a.innerHTML = (p ? `<svg viewBox="0 0 24 24" aria-hidden="true"><path d="${p}"/></svg>` : '') + '<span aria-hidden="true">GitHub</span>';
   bar.insertBefore(a, bar.firstChild);

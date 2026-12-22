@@ -50,7 +50,11 @@ M.TAIL = 15                    -- log lines kept on a failed job (the page shows
 M.MARK = "# lookout: install or upgrade"   -- install.sh's first comment line
 
 local function q(s) return "'" .. tostring(s):gsub("'", "'\\''") .. "'" end
-local function short(v) return tostring(v or ""):match("^%s*v?(%d+%.%d+%.%d+)") end
+local function short(v)
+  local a, b, c, d = tostring(v or ""):match("^%s*v?(%d+)%.(%d+)%.(%d+)%.?(%d*)")
+  if not a then return nil end
+  return d ~= "" and (a .. "." .. b .. "." .. c .. "." .. d) or (a .. "." .. b .. "." .. c)
+end
 local function newer(a, b) local c = UP.cmp(a, b); return c ~= nil and c > 0 end
 
 function M.dir(E) return E.run .. "/update" end
@@ -281,11 +285,11 @@ end
 -- else the dist branch's VERSION), or nil when neither answers with a version
 function M.latest_now(E, d)
   local f = M.dir(E) .. "/VERSION"
-  for _, url in ipairs({ UP.SITE .. "/latest/VERSION", UP.RAW .. "/VERSION" }) do
+  for _, url in ipairs({ UP.RAW .. "/VERSION" }) do
     E.sys.remove(f)
     local text = d.get(url, f) and E.sys.readf(f) or nil
     E.sys.remove(f)
-    local v = type(text) == "string" and #text < 64 and text:match("^%s*(%d+%.%d+%.%d+)%s*$")
+    local v = type(text) == "string" and #text < 64 and text:match("^%s*v?(%d+%.%d+%.%d+%.?%d*)%s*$")
     if v then return v end
   end
   return nil

@@ -150,6 +150,22 @@ function M.erase_all(L)
   end
   local ok, err = Q.erase_all()
   if not ok then return nil, err end
+  -- Clean up inactive UCI device sections (Lookout Mxv fork Reset parity)
+  local uci_out = sys.run and sys.run("uci -q show lookout 2>/dev/null") or ""
+  local del_secs = {}
+  for line in uci_out:gmatch("[^\r\n]+") do
+    local sec = line:match("^lookout%.([^%.=]+)=device$")
+    if sec then
+      local mac = (sys.run("uci -q get lookout." .. sec .. ".mac 2>/dev/null") or ""):match("^%s*(.-)%s*$"):lower()
+      if mac == "" or not active[mac] then del_secs[#del_secs + 1] = sec end
+    end
+  end
+  if #del_secs > 0 and sys.exec then
+    for i = #del_secs, 1, -1 do sys.exec("uci -q delete lookout." .. del_secs[i] .. " 2>/dev/null") end
+    sys.exec("uci -q commit lookout 2>/dev/null")
+  end
+  L.names = kept
+  Roam.reset()
   -- Do not let the normal stop path write the pre-reset history back to disk.
   L.reset_restart = true
   local function remove(path)

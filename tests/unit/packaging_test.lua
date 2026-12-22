@@ -124,9 +124,9 @@ T.test("install.sh: valid shell, no `command -v`, nothing the Airtel busybox lac
   T.eq(table.concat(MP.offenders(s, { "have sha256sum", "neither sha256sum nor openssl", "mktemp %-d .* 2>/dev/null%) &&" }), "\n"), "", "calls to programs the Airtel busybox lacks")
   -- the one-liner is the released copy on the project's site; downloads try that site first and
   -- the dist branch second, and never GitHub's API (60 requests an hour for one address)
-  T.match(s, "wget %-qO%- https://lookout%.rohitm%.dev/install%.sh | sh")
-  T.match(s, "\nSITE=%${LOOKOUT_SITE:%-https://lookout%.rohitm%.dev} ")
-  T.match(s, "\nRAW=%${LOOKOUT_RAW:%-https://raw%.githubusercontent%.com/TheRohit/lookout/dist} ")
+  T.match(s, "wget %-qO%- https://raw%.githubusercontent%.com/rvcool5/Lookout%-Mxv/dist/install%.sh | sh")
+  T.match(s, "\nSITE=%${LOOKOUT_SITE:%-https://raw%.githubusercontent%.com/rvcool5/Lookout%-Mxv/dist} ")
+  T.match(s, "\nRAW=%${LOOKOUT_RAW:%-https://raw%.githubusercontent%.com/rvcool5/Lookout%-Mxv/dist} ")
   T.ok(not s:find("lookout/main/install.sh", 1, true), "the one-liner runs the released copy, not main's")
   T.ok(not s:find("api.github.com", 1, true), "no download through GitHub's API")
 end)

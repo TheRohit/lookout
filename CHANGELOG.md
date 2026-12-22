@@ -3,6 +3,55 @@
 All notable changes to lookout. Versions follow `packaging/VERSION`; the packages are
 `<version>-r<release>`.
 
+## 1.0.6 (2026-12-22)
+
+### Upstream v2.1.1 Merge, Diagnostics Redaction, Auto Home Country & UI Polish
+- **Upstream Lookout v2.1.1 Merge**: Integrated upstream `TheRohit/lookout` through v2.1.1, including `device-rules.js`, `identity.js`, `erase_all_history`, VPN `connectionDetails`, and `.sen` redaction classes.
+- **In-Memory 30s Diagnostics Redaction Toggle**: Added `#pfRedactChk` (checked by default, persisted in `localStorage`, zero flash writes) to redact sensitive identifiers in 30-second diagnostic captures.
+- **Fast `Home country (auto)` Timezone Detection**: Instantly maps router timezones (e.g., `Asia/Kolkata` → India) for the map's home country without waiting on external lookups.
+- **Restored Lookout Mxv UI Polish**:
+  - Restored `Lookout Mxv` branding, `svg.brand` visibility, and synchronous icon decoding (`decoding="sync"`).
+  - Fixed the unsized search `<svg>` black circle artifact and restored the floating Filters popover.
+  - Fixed the `mdLine()` blank device page bug and added bottom-dock scroll clearance (`calc(110px + var(--sab))`).
+  - Added left Y-axis chart gutters with `HH:MM:SS` ticks and a labeled Device Statistics `Realtime Throughput` section.
+  - Moved the device MAC address inline in the Device Detail hero subtitle (`Type · IP · MAC`) with `.sen` privacy redaction and `mono` styling, removing the separate row below the Live pill.
+  - Improved topology connector contrast and routing, with live color-coded traffic flow dots along active links (`>= 10 KB/s`) in light and dark modes.
+  - Upgraded **Client Devices** to a single-row search/filter/sort toolbar with active filter count badge and a responsive 5-column directory table (**Device**, **Connection & Signal**, **Ping**, **Live Speed**, **Data Today**).
+  - Restored the **Lookout Mxv** README, screenshots, docs-site links, and live GitHub Pages demo (`rvcool5/Lookout-Mxv`).
+  - Restored the VPN Live Statistics sidebar and compact 2-column Device Controls VPN layout.
+  - Defaulted Settings to the System section with a red `Reset Data` button.
+
+## 1.0.5.4
+
+### OpenWrt 25.12 (`apk`) Packages, 3-Card Performance Overview, Network Diagnostics Tab & 30s Capture
+- **OpenWrt 25.12 (`apk`) Support**: Built and published native `lookout-1.0.5.4-r1.apk` and `luci-app-lookout-1.0.5.4-r1.apk` packages alongside OpenWrt 24.10 `lookout_1.0.5.4-r1_all.ipk`, verified in `SHA256SUMS` for one-line `install.sh` and OTA updates
+- **3-Card Performance Overview**: Arranged the top row as a responsive 3-column grid (**Processor Overview**, **Memory Overview**, and **Network Diagnostics Overview**) on desktop that stacks cleanly on mobile
+- **Dedicated Network Diagnostics Tab**: Unified **Processor**, **Memory**, and **Network Diagnostics** segmented controls with **Network Health & Latency Diagnostics** shown exclusively under **Network Diagnostics**
+- **30-Second Router Diagnostics Capture**: Added **Capture Router Diagnostics (30s)** with a live countdown banner, progress bar, and automatic `.txt` report download in browser RAM with zero router flash writes
+- **Responsive Mobile Tab Strip**: Styled single-device tabs (`Overview` through `Connectivity Logs`) as a single horizontal scrollable pill row on mobile
+
+## 1.0.5.3
+
+### Performance Diagnostics Toggle, 30s Capture & OTA Reliability
+- Added Network Health & Latency Diagnostics toggle next to Processor and Memory controls on Performance
+- Placed Network Health & Latency Diagnostics Overview alongside Processor and Memory overviews
+- Added 30-second live diagnostic capture with countdown and one-click Download report button for sharing or AI analysis
+- Hardened `install.sh` and 4-part version handling for `1.0.5.3` OTA upgrades from `1.0.5.2`
+
+## 1.0.5.2
+
+### Live Diagnostics & UI Enhancements
+- Added live router and per-device Link & Latency Diagnostics (`diagnostics.lua`) with anti-flap hysteresis
+- Added 2x2 Latency vs. Wi-Fi Link alert and incident grids on Performance
+- Added side-by-side non-overlapping Link & Latency Health summary card on Dashboard with mobile reading order
+- Added Device Link & Latency Diagnostics card on single-device pages
+- Updated Insights daily chart heading to Daily ISP Uptime & Evening Ping and enlarged floating dock targets
+- Enabled 4-part SemVer (`1.0.5.2`) parsing in `update.lua` for Lookout-Mxv version tracking and OTA checks
+
+---
+
+# Upstream Releases Merged (through v2.1.1)
+
 ## 2.1.1: steady collector memory
 
 ### Fixed
@@ -132,7 +181,6 @@ All notable changes to lookout. Versions follow `packaging/VERSION`; the package
   private device preserves that choice.
 - **Cloud sync** (#70, #80) lets you choose Automatic, curl or OpenSSL for databases
   and webhooks. Automatic prefers curl with HTTPS support and falls back to OpenSSL.
-  On supported routers, you can install a missing client directly from **Advanced**.
 - Destination switches take effect immediately. Turning a destination on saves the
   current form, including the data sharing level. Turning it off stops uploads and
   keeps unfinished edits in the form.

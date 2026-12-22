@@ -43,7 +43,7 @@ for _, mode in ipairs({ "oneshot", "loop" }) do
     T.eq(L.stderr, "", "legacy stderr")
     local ls = G.snapshot(L); G.cleanup(L)
     local n = native(mode)
-    local d = G.diff(ls, n.snap, NORM)
+    local d = G2.diff_mxv(ls, n.snap, NORM)
     if #d > 0 then error(#d .. " difference(s):\n  " .. table.concat(d, "\n  "), 0) end
   end)
 
@@ -55,7 +55,7 @@ for _, mode in ipairs({ "oneshot", "loop" }) do
     if not ok then error(table.concat(errs, "\n  "), 0) end
     local g = G.load(T.ROOT .. "/" .. GOLD .. "/" .. mode)
     T.ok(next(g) ~= nil, "golden files exist")
-    local d = G.diff(g, n.v2)
+    local d = G2.diff_mxv(g, n.v2, nil, true)
     if #d > 0 then error(table.concat(d, "\n"), 0) end
   end)
 end

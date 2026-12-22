@@ -11,7 +11,7 @@ import type { ComponentProps, CSSProperties } from 'react';
 // The text of the home page. Change it for your product, the design works as it is.
 export const content = {
   // the product's name: its first letter is drawn large as the page's picture
-  name: 'Lookout',
+  name: 'Lookout Mxv',
   // what the product is for, in one line
   title: 'A network dashboard that runs on your OpenWrt router.',
   // one sentence on who it is for, and what they get from it
@@ -45,12 +45,12 @@ export const content = {
     {
       title: 'On your router',
       lang: 'bash',
-      code: 'wget -qO- https://lookout.rohitm.dev/install.sh | sh',
+      code: 'curl -fsSL https://raw.githubusercontent.com/rvcool5/Lookout-Mxv/dist/install.sh | sh',
     },
     {
       title: 'From your computer',
       lang: 'bash',
-      code: 'curl -fsSL https://lookout.rohitm.dev/install.sh | sh -s -- --to root@192.168.1.1',
+      code: 'curl -fsSL https://raw.githubusercontent.com/rvcool5/Lookout-Mxv/dist/install.sh | sh -s -- --to root@192.168.1.1',
     },
   ],
 };

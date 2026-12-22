@@ -29,11 +29,11 @@ Unlock root SSH on the router first before installing.
 Run from your computer (handles the older `ssh-rsa` host keys offered by the router's Dropbear SSH server):
 
 ```bash tab="From your computer"
-curl -fsSL https://lookout.rohitm.dev/install.sh | sh -s -- --to admin@192.168.1.1
+curl -fsSL https://raw.githubusercontent.com/rvcool5/Lookout-Mxv/dist/install.sh | sh -s -- --to admin@192.168.1.1
 ```
 
 ```bash tab="On the router"
-wget -qO- https://lookout.rohitm.dev/install.sh | sh
+wget -qO- https://raw.githubusercontent.com/rvcool5/Lookout-Mxv/dist/install.sh | sh
 ```
 
 The installer prints the dashboard URL (`http://192.168.1.1:8080/`) and a generated access key once the server responds.
@@ -44,7 +44,7 @@ The installer prints the dashboard URL (`http://192.168.1.1:8080/`) and a genera
 
 ### Manual install
 
-Download `lookout-0.9.10-airtel-aot5222zy.tgz` from the [releases page](https://github.com/TheRohit/lookout/releases/latest) (includes `geo.bin`), or build it locally from this repository:
+Download `lookout-0.9.10-airtel-aot5222zy.tgz` from the [releases page](https://github.com/rvcool5/Lookout-Mxv/releases/latest) (includes `geo.bin`), or build it locally from this repository:
 
 ```bash
 # Build geo.bin if compiling from source

@@ -119,6 +119,13 @@ local function devices_step(t, dt, st, ports, prates, flow_ok)
   local live_sigwarn = live.sigwarn
   local live_heavy = live.heavy
   local live_nodeseen = live.nodeseen
+  local live_seeded = live.seeded; if not live_seeded then live_seeded = {}; live.seeded = live_seeded end
+  local live_w_present = live.w_present; if not live_w_present then live_w_present = {}; live.w_present = live_w_present end
+  if not live.lastband then live.lastband = {} end
+  local existing_join_macs = {}
+  for _, ev in ipairs(P.events or {}) do
+    if ev and ev[3] == "join" and ev[2] then existing_join_macs[tostring(ev[2]):lower()] = true end
+  end
   local P_dev = P.dev
   local P_seen = P.seen
   local devacc_b = devacc.b
@@ -129,7 +136,6 @@ local function devices_step(t, dt, st, ports, prates, flow_ok)
   local dt8 = dt / 8
   local apseen = L.apseen
   local nodes_now
-
   for mac, s in pairs(st) do
     local snode = s.node
     if snode then
@@ -232,17 +238,30 @@ local function devices_step(t, dt, st, ports, prates, flow_ok)
       -- were there already, they are not joining; nor is one that just got an address, unless it
       -- joined just now: the access point's join comes before its DHCP request and neighbour entry)
       local fresh_join = live_present[mac] == "quiet" and s.connected_s and s.connected_s <= M.JOIN_QUIET_S
+      local where = snode and (" on " .. tostring(s.node_name or "an access point")) or ""
+      local ml = tostring(mac or ""):lower()
       if (not live_present[mac] or fresh_join) and prev_st and not (snode and not (live_nodeseen and live_nodeseen[snode])) then
-        local where = snode and (" on " .. tostring(s.node_name or "an access point")) or ""
         -- (a device on an access point with no signal yet, a join the live feed saw before the next poll: none is written)
         E.event(mac, "join", format("Connected to %s%s%s%s.", tostring(s.ssid or "Wi-Fi"), where, (sig or not snode) and (" at " .. (sig or "?") .. " dBm") or "", s.channel and (" on channel " .. floor(s.channel)) or ""))
+        existing_join_macs[ml] = true
+      elseif not live_present[mac] and not live_seeded[mac] and not (snode and not (live_nodeseen and live_nodeseen[snode])) then
+        if not existing_join_macs[ml] then
+          local at = s.connected_s and floor(t - min(s.connected_s, 86400 * 7)) or (pd and pd.first or t_floor)
+          if at > (P.reset_at or 0) then
+            E.event(mac, "join", format("Connected to %s%s%s%s.", tostring(s.ssid or "Wi-Fi"), where, (sig or not snode) and (" at " .. (sig or "?") .. " dBm") or "", s.channel and (" on channel " .. floor(s.channel)) or ""), at)
+            existing_join_macs[ml] = true
+          end
+        end
       end
       if initial and not snode and s.connected_s and s.connected_s >= 0
+          and not existing_join_macs[ml]
           and floor(t - s.connected_s) > (P.reset_at or 0) then
         E.event(mac, "join", "Connected to " .. tostring(s.ssid or "Wi-Fi") .. ".", t - s.connected_s)
+        existing_join_macs[ml] = true
       end
       mdns.last = min(mdns.last, t - 880)  -- ask who it is in about 20 s
       live_present[mac] = true
+      live_seeded[mac] = true
     end
     if not quiet and old and old.node == snode and old.band ~= s.band and band then
       local ob = tonumber(old.band)
@@ -350,6 +369,9 @@ local function devices_step(t, dt, st, ports, prates, flow_ok)
             if not old or old.port ~= port then
               if initial or wired_ready then
                 E.event(mac, "join", "Connected by cable on " .. port .. (ip and " · " .. ip or "") .. ".")
+                existing_join_macs[tostring(mac or ""):lower()] = true
+                live_seeded[mac] = true
+                live_w_present[mac] = true
               end
             elseif ip and old.ip ~= ip then
               E.event(mac, "ip", "IP address is now " .. ip .. ".")
@@ -366,9 +388,29 @@ local function devices_step(t, dt, st, ports, prates, flow_ok)
   -- accumulate daily bytes, 15-min activity buckets, per-minute history, and sparklines just like Wi-Fi stations
   if dt > 0 then
     local has_v6only = v6only and next(v6only) ~= nil
+    local function wired_join(mac, ip)
+      if not live_w_present[mac] then
+        local port = ports and ports[mac]
+        if not live_seeded[mac] then
+          local ml = tostring(mac or ""):lower()
+          if not existing_join_macs[ml] then
+            local at = (P_dev[mac] and P_dev[mac].first) or t_floor
+            if at > (P.reset_at or 0) then
+              E.event(mac, "join", format("Connected via Wired LAN%s%s.", port and (" (" .. tostring(port) .. ")") or "", ip and (" · " .. ip) or ""), at)
+              existing_join_macs[ml] = true
+            end
+          end
+          live_seeded[mac] = true
+        elseif prev_st then
+          E.event(mac, "join", format("Connected via Wired LAN%s%s.", port and (" (" .. tostring(port) .. ")") or "", ip and (" · " .. ip) or ""))
+        end
+        live_w_present[mac] = true
+      end
+    end
     if mac2ip then
       for mac, ip in pairs(mac2ip) do
         if not st[mac] and not (privacy and privacy[mac]) then
+          wired_join(mac, ip)
           wired_acct(mac, ip, ports, prates, flow_ok, flowrate, nlbwrate, dt, dt8, t_floor, min_dev, P_dev, devacc_b, devspark, bsince, usince)
         end
       end
@@ -376,6 +418,7 @@ local function devices_step(t, dt, st, ports, prates, flow_ok)
     if has_v6only then
       for mac in pairs(v6only) do
         if not (mac2ip and mac2ip[mac]) and not st[mac] and not (privacy and privacy[mac]) then
+          wired_join(mac, nil)
           wired_acct(mac, mac, ports, prates, flow_ok, flowrate, nlbwrate, dt, dt8, t_floor, min_dev, P_dev, devacc_b, devspark, bsince, usince)
         end
       end

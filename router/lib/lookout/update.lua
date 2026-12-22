@@ -28,10 +28,12 @@
 --   failed(o, why) -> doc            a check that could not start (no download program)
 local M = {}
 
-M.SITE = "https://lookout.rohitm.dev"
-M.RAW = "https://raw.githubusercontent.com/TheRohit/lookout/dist"
-M.LINK = "https://github.com/TheRohit/lookout/releases"
-M.COMMAND = "wget -qO- https://lookout.rohitm.dev/install.sh | sh"
+M.REPO = "rvcool5/Lookout-Mxv"
+M.API = "https://api.github.com/repos/rvcool5/Lookout-Mxv/releases/latest"
+M.SITE = M.API
+M.RAW = "https://raw.githubusercontent.com/rvcool5/Lookout-Mxv/dist"
+M.LINK = "https://github.com/rvcool5/Lookout-Mxv/releases"
+M.COMMAND = "curl -fsSL https://raw.githubusercontent.com/rvcool5/Lookout-Mxv/dist/install.sh | sh"
 M.MAX_NOTES = 262144
 M.RELEASES, M.ITEMS, M.CHARS = 6, 12, 400
 local schedule = require "lookout.update_schedule"
@@ -42,14 +44,18 @@ M.ver, M.first_delay, M.due = schedule.ver, schedule.first_delay, schedule.due
 function M.cmp(a, b)
   local x, y = M.ver(a), M.ver(b)
   if not x or not y then return nil end
-  for i = 1, 3 do
-    if x[i] ~= y[i] then return x[i] < y[i] and -1 or 1 end
+  for i = 1, 4 do
+    if (x[i] or 0) ~= (y[i] or 0) then return (x[i] or 0) < (y[i] or 0) and -1 or 1 end
   end
   return 0
 end
 local function newer(a, b) local c = M.cmp(a, b); return c ~= nil and c > 0 end
 
-local function short(v) return tostring(v or ""):match("^%s*v?(%d+%.%d+%.%d+)") end
+local function short(v)
+  local a, b, c, d = tostring(v or ""):match("^%s*v?(%d+)%.(%d+)%.(%d+)%.?(%d*)")
+  if not a then return nil end
+  return d ~= "" and (a .. "." .. b .. "." .. c .. "." .. d) or (a .. "." .. b .. "." .. c)
+end
 
 -- one line of text: links as their text, spaces collapsed, cut at CHARS (on a character boundary)
 local function clean(s)
@@ -88,7 +94,7 @@ function M.parse(text, current, latest)
   end
   for line in (text .. "\n"):gmatch("([^\n]*)\n") do
     line = line:gsub("\r$", "")
-    local v, title = line:match("^## v?(%d+%.%d+%.%d+):?%s*(.-)%s*$")
+    local v, title = line:match("^## v?(%d+%.%d+%.%d+%.?%d*):?%s*(.-)%s*$")
     if v then
       close()
       if (not current or newer(v, current)) and (not latest or not newer(v, latest)) then
@@ -122,7 +128,7 @@ end
 
 -- the version file's one line, or nil (a captive portal's page, an error page)
 local function version_of(text)
-  return type(text) == "string" and #text < 64 and text:match("^%s*(%d+%.%d+%.%d+)%s*$") or nil
+  return type(text) == "string" and #text < 64 and text:match("^%s*v?(%d+%.%d+%.%d+%.?%d*)%s*$") or nil
 end
 
 local function has(notes, v)
@@ -137,9 +143,10 @@ end
 function M.check(o)
   local site, raw, now = o.site or M.SITE, o.raw or M.RAW, o.now
   local prev = type(o.prev) == "table" and o.prev or {}
-  local cur = M.ver(o.current) and o.current:match("^%s*v?(%d+%.%d+%.%d+)") or o.current
+  local cur = short(o.current) or o.current
   local doc = { v = 1, tried = now, current = o.current, was = prev.was }
-  local latest, rawv = version_of(o.get(site .. "/latest/VERSION")), nil
+  local latest, rawv = nil, nil
+  if site ~= M.API then latest = version_of(o.get(site .. "/latest/VERSION")) end
   if not latest then rawv = version_of(o.get(raw .. "/VERSION")); latest = rawv end
   if not latest then
     -- keep what the last good check found, so a day offline does not hide an update

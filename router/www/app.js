@@ -45,27 +45,119 @@ const ICON = {
 };
 const svgI = (k, s = 20) => `<svg class="li" viewBox="0 0 24 24" width="${s}" height="${s}">${ICON[k] || ICON.unknown}</svg>`;
 const APPS = window.LOOKOUT_APPS || {}, BRAND = window.LOOKOUT_BRAND || {};   // icons.js (always shipped); an app missing from it gets coloured initials
-const initials = n => { const w = String(n).trim().split(/[\s._-]+/).filter(Boolean); return w.length > 1 ? (w[0][0] + w[1][0]).toUpperCase() : String(n).trim().slice(0, 2); };
+const INLINE_APPS = {
+  DigiCert: { bg: '#00629B', p: 'M12 2 4 5.5v6c0 5 3.4 9.5 8 10.5 4.6-1 8-5.5 8-10.5v-6L12 2zm-1.2 12.8-3.3-3.3 1.4-1.4 1.9 1.9 4.3-4.3 1.4 1.4-5.7 5.7z' },
+  Google: { bg: '#4285F4', p: 'M21.8 12.2c0-.7-.1-1.4-.2-2H12v3.8h5.5c-.2 1.2-1 2.3-2 3v2.5h3.2c1.9-1.7 3.1-4.3 3.1-7.3zM12 22c2.7 0 5-.9 6.7-2.4l-3.2-2.5c-.9.6-2.1 1-3.5 1-2.7 0-5-1.8-5.8-4.3H2.9v2.6C4.6 19.7 8 22 12 22zM6.2 13.8c-.2-.6-.3-1.2-.3-1.8s.1-1.2.3-1.8V7.6H2.9C2.3 8.9 2 10.4 2 12s.3 3.1.9 4.4l3.3-2.6zM12 5.9c1.5 0 2.8.5 3.9 1.5l2.9-2.9C17 2.9 14.7 2 12 2 8 2 4.6 4.3 2.9 7.6l3.3 2.6C7 7.7 9.3 5.9 12 5.9z' },
+  Apple: { bg: '#111', p: 'M15.4 6.5c-.8 0-2-.9-3.3-.9-1.7 0-3.3 1-4.2 2.5-1.8 3-.5 7.5 1.3 10 .8 1.2 1.8 2.5 3.2 2.5 1.3-.1 1.8-.8 3.3-.8s2 .8 3.3.8c1.4 0 2.2-1.2 3.1-2.4.9-1.4 1.3-2.8 1.4-2.8-.1 0-2.6-1-2.7-4 0-2.5 2-3.7 2.1-3.8-1.2-1.7-3-1.9-3.6-2-1.7-.1-3 .9-3.9.9zm2.8-2.6c.7-.8 1.2-2 1-3.1-1 0-2.2.7-2.9 1.5-.6.7-1.2 1.9-1 3 1.1.1 2.2-.6 2.9-1.4z' },
+  Cloudflare: { bg: '#F38020', p: 'M18.2 17.5H6.5a3.5 3.5 0 0 1-.4-7 5.5 5.5 0 0 1 10.6-1.3 4 4 0 0 1 1.5 7.7v.6z' },
+  Amazon: { bg: '#FF9900', fg: '#111', p: 'M4 15.5c4.7 3.2 11.1 3.4 15.8.2.5-.3.1-1-.5-.7-4.2 2.4-10.1 2.3-14.6-.4-.6-.4-1.2.4-.7.9zm16.6 1.5c.3-.3 1.4-1.2 1.8-.7.3.5-.1 2.1-.6 2.8-.3.5-.8.2-.6-.3.3-.6.6-1.4.4-1.6-.2-.2-1 .1-1.3.2-.4.1-.5-.2.3-.4zM14.7 13c-.3 0-.6-.2-.7-.5-.4.5-1.1.8-1.9.8-1.4 0-2.3-.9-2.3-2.2 0-1.6 1.4-2.4 3.4-2.4h.7v-.4c0-.9-.6-1.3-1.5-1.3-.7 0-1.3.3-1.5.9l-1.5-.3C9.8 6.4 11 5.6 12.6 5.6c2 0 3.1 1 3.1 2.8v2.9c0 .4.2.7.5.9l-.9.8h-.6zm-.8-3.2h-.6c-1.1 0-1.8.4-1.8 1.2 0 .6.4 1 1.1 1 .8 0 1.3-.5 1.3-1.4v-.8z' },
+  GitHub: { bg: '#181717', p: 'M12 2a10 10 0 0 0-3.2 19.5c.5.1.7-.2.7-.5v-1.7c-2.8.6-3.4-1.3-3.4-1.3-.5-1.2-1.1-1.5-1.1-1.5-.9-.6.1-.6.1-.6 1 .1 1.5 1 1.5 1 .9 1.5 2.4 1.1 3 .8.1-.6.4-1.1.6-1.3-2.2-.3-4.6-1.1-4.6-5 0-1.1.4-2 1-2.7-.1-.3-.5-1.3.1-2.7 0 0 .8-.3 2.8 1a9.6 9.6 0 0 1 5 0c1.9-1.3 2.8-1 2.8-1 .5 1.4.2 2.4.1 2.7.7.7 1 1.6 1 2.7 0 3.9-2.4 4.7-4.6 5 .4.3.7.9.7 1.9V21c0 .3.2.6.7.5A10 10 0 0 0 12 2z' },
+  Microsoft: { bg: '#2F2F2F', p: 'M2 2h9.5v9.5H2V2zm10.5 0H22v9.5h-9.5V2zM2 12.5h9.5V22H2v-9.5zm10.5 0H22V22h-9.5v-9.5z' },
+  'Prime Video': { bg: '#00A8E1', p: 'M6 5h12a2 2 0 0 1 2 2v6a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2V7a2 2 0 0 1 2-2zm4.5 2.5v5l4-2.5-4-2.5zM5 17.2c4.4 2.3 9.6 2.3 14 0l.8 1.2c-5 2.6-10.6 2.6-15.6 0l.8-1.2z' },
+  Firebase: { bg: '#DD2C00', p: 'M5.8 17.4 8.5 3.6c.2-.8 1.3-.9 1.6-.1l2.4 4.5 2.7-2.6c.6-.6 1.6-.2 1.7.6l1.4 11.4-6.3 3.5c-.4.2-.8.2-1.2 0l-5-3.5z' },
+  Vewd: { bg: '#1D4ED8', p: 'M4 6h3.5L12 16.2 16.5 6H20l-6.4 13h-3.2L4 6z' },
+  Nuvio: { bg: '#6D28D9', p: 'M5 18V6h3l6.5 7.6V6H19v12h-3L9.5 10.4V18H5z' }
+};
+const _icoC = new Map(), _icPut = (k, v) => { if (_icoC.size >= 512) _icoC.clear(); _icoC.set(k, v); return v; };
+const DOM_RULES = [
+  [/(?:^|\.)(?:amazonvideo|primevideo|aiv-cdn|aiv-delivery|pv-cdn)\.(?:com|net)$/, 'Prime Video'],
+  [/(?:^|\.)(?:amazonaws|awsstatic|aws\.amazon|media-amazon|a2z|amazon)\.(?:com|co\.[a-z]{2}|[a-z]{2})$/, 'Amazon'],
+  [/(?:^|\.)(?:crashlytics|firebaseio|firebaseapp|firebaseremoteconfig)\.(?:com|io)$/, 'Firebase'],
+  [/(?:^|\.)(?:app-ads-services|app-measurement|googleapis|gstatic|googleusercontent|googlesyndication|googletagmanager|googleadservices|google-analytics|gvt[12]|1e100|google)\.(?:com|net|org|co\.[a-z]{2}|[a-z]{2})$/, 'Google'],
+  [/(?:^|\.)(?:googlevideo|youtube|ytimg|youtu)\.(?:com|be)$/, 'YouTube'],
+  [/(?:^|\.)(?:icloud|icloud-content)\.com$/, 'iCloud'],
+  [/(?:^|\.)(?:ls\.apple|apple|mzstatic|aaplimg|push\.apple|cdn-apple)\.(?:com|net)$/, 'Apple'],
+  [/(?:^|\.)(?:cloudflare|cloudflare-dns|cloudflareinsights|workers)\.(?:com|net|dev)$/, 'Cloudflare'],
+  [/(?:^|\.)digicert\.com$/, 'DigiCert'],
+  [/(?:^|\.)vewd\.(?:com|io|tv)$/, 'Vewd'],
+  [/(?:^|\.)nuvio\.(?:tv|com|io)$/, 'Nuvio'],
+  [/(?:^|\.)(?:github|githubusercontent|githubassets|github)\.(?:com|io)$/, 'GitHub'],
+  [/(?:^|\.)(?:microsoft|msn|live|office|windowsupdate|msftconnecttest|azureedge|trafficmanager)\.(?:com|net)$/, 'Microsoft'],
+  [/(?:^|\.)(?:akamaiedge|akamai|akamaized)\.net$/, 'Akamai'],
+  [/(?:^|\.)(?:fastly|fastlylb)\.net$/, 'Fastly'],
+  [/(?:^|\.)(?:fbcdn|facebook|fbsbx)\.(?:com|net)$/, 'Facebook'],
+  [/(?:^|\.)(?:cdninstagram|instagram)\.com$/, 'Instagram'],
+  [/(?:^|\.)whatsapp\.(?:net|com)$/, 'WhatsApp'],
+  [/(?:^|\.)(?:netflix|nflxvideo)\.(?:com|net)$/, 'Netflix'],
+  [/(?:^|\.)(?:spotify|scdn)\.(?:com|co)$/, 'Spotify'],
+  [/(?:^|\.)(?:discord|discordapp|discord)\.(?:com|gg)$/, 'Discord'],
+  [/(?:^|\.)(?:reddit|redd|redditmedia)\.(?:com|it)$/, 'Reddit'],
+  [/(?:^|\.)(?:openai|chatgpt|oaiusercontent)\.com$/, 'ChatGPT'],
+  [/(?:^|\.)(?:anthropic\.com|claude\.ai)$/, 'Claude'],
+  [/(?:^|\.)(?:steamstatic|steampowered|steamserver)\.(?:com|net)$/, 'Steam'],
+  [/(?:^|\.)(?:tiktok|tiktokcdn|tiktokv)\.com$/, 'TikTok'],
+  [/(?:^|\.)zoom\.us$/, 'Zoom'],
+  [/(?:^|\.)(?:byteoversea|bytedance)\.com$/, 'ByteDance'],
+  [/(?:^|\.)playstation\.(?:net|com)$/, 'PlayStation'],
+  [/(?:^|\.)xboxlive\.com$/, 'Xbox'],
+  [/(?:^|\.)twitch\.tv$/, 'Twitch'],
+  [/(?:^|\.)dropbox\.com$/, 'Dropbox'],
+  [/(?:^|\.)slack\.com$/, 'Slack'],
+];
+const favRoot = h => {
+  if (!h || typeof h !== 'string') return '';
+  const s = h.trim().toLowerCase().replace(/:\d+$/, '').replace(/\.$/, '');
+  if (!s || !s.includes('.') || /^\d+\.\d+\.\d+\.\d+$/.test(s) || s.includes(':') || /\.(lan|local|home|arpa|internal|localhost)$/i.test(s)) return '';
+  const p = s.split('.');
+  if (p.length <= 2) return s;
+  const t2 = p.slice(-2).join('.');
+  return /^(?:co|org|net|gov|ac)\.[a-z]{2}$|^com\.au$/.test(t2) && p.length >= 3 ? p.slice(-3).join('.') : t2;
+};
+const appForDomain = h => {
+  if (!h || typeof h !== 'string') return null;
+  const s = h.trim().toLowerCase().replace(/:\d+$/, '').replace(/\.$/, '');
+  if (!s || !s.includes('.') || /^\d+\.\d+\.\d+\.\d+$/.test(s) || s.includes(':')) return null;
+  for (let i = 0; i < DOM_RULES.length; i++) if (DOM_RULES[i][0].test(s)) return DOM_RULES[i][1];
+  return null;
+};
+const resolveApp = n => {
+  if (Object.prototype.hasOwnProperty.call(APPS, n)) return { k: n, a: APPS[n] };
+  if (Object.prototype.hasOwnProperty.call(INLINE_APPS, n)) return { k: n, a: INLINE_APPS[n] };
+  const mapped = appForDomain(n);
+  if (mapped && Object.prototype.hasOwnProperty.call(APPS, mapped)) return { k: mapped, a: APPS[mapped] };
+  if (mapped && Object.prototype.hasOwnProperty.call(INLINE_APPS, mapped)) return { k: mapped, a: INLINE_APPS[mapped] };
+  return null;
+};
+const initials = n => { const w = String(n).trim().split(/[\s._-]+/).filter(Boolean); return w.length > 1 ? (w[0][0] + w[1][0]).toUpperCase() : String(n).trim().slice(0, 2).toUpperCase(); };
 const initBg = n => { let h = 0; for (const c of String(n)) h = (h * 31 + c.charCodeAt(0)) >>> 0; return `hsl(${h % 360} 46% 46%)`; };
 const brandSvg = (b, s, inSvg = false) => {
-  if (!b || !Object.prototype.hasOwnProperty.call(BRAND, b)) return '';
-  const x = BRAND[b];
-  if (x.g) return window.LOOKOUT_GOOGLE_G.replace(/SZ/g, s);
-  if (x.img) {
-    const cls = b === 'wiz' ? 'bimg wiz' : 'bimg';
-    return inSvg ? `<image class="${cls}" href="${x.img}" width="${s}" height="${s}"/>`
-      : `<img src="${x.img}" width="${s}" height="${s}" alt="" class="${cls}">`;
+  const key = typeof b === 'string' ? b.toLowerCase() : '';
+  if (!key || !Object.prototype.hasOwnProperty.call(BRAND, key)) return '';
+  const x = BRAND[key];
+  if (!x) return '';
+  if (x.g && window.LOOKOUT_GOOGLE_G) return window.LOOKOUT_GOOGLE_G.replace(/SZ/g, s);
+  const ck = `b:${key}:${s}:${inSvg ? 1 : 0}`; const hit = _icoC.get(ck); if (hit) return hit;
+  if (typeof x.img === 'string' && x.img.startsWith('data:image/')) {
+    const cls = key === 'wiz' ? 'bimg wiz' : 'bimg';
+    return _icPut(ck, inSvg ? `<image class="${cls}" href="${x.img}" width="${s}" height="${s}"/>`
+      : `<img src="${x.img}" width="${s}" height="${s}" alt="" class="${cls}" decoding="sync">`);
   }
-  return `<svg class="brand" viewBox="0 0 24 24" width="${s}" height="${s}" style="fill:${x.c}"><path d="${x.p}"/></svg>`;
+  if (typeof x.p !== 'string' || !x.p) return '';
+  const fc = x.c || 'currentColor', fa = fc.startsWith('var(') ? 'currentColor' : fc;
+  return _icPut(ck, `<svg class="brand" viewBox="0 0 24 24" width="${s}" height="${s}" fill="${fa}" style="fill:${fc}"><path d="${x.p}"/></svg>`);
 };
-const appLogo = (n, s, onTile) => { const a = APPS[n];
-  if (!a) return `<span class="ltr${onTile ? ' c' : ''}" style="font-size:${Math.round(s * .6)}px">${esc(initials(n))}</span>`;
-  if (a.g) return window.LOOKOUT_GOOGLE_G.replace(/SZ/g, s);
-  if (a.img) return `<img src="${a.img}" width="${s}" height="${s}" alt="" class="bimg">`;
-  return `<svg class="brand" viewBox="0 0 24 24" width="${s}" height="${s}" style="fill:${a.fg || '#fff'}"><path d="${a.p}"/></svg>`; };
-const appTile = (n, s, cls = '') => { const a = APPS[n];
+const appLogo = (n, s, onTile) => { const ck = `a:${n}:${s}:${onTile ? 1 : 0}`;
+  const hit = _icoC.get(ck); if (hit) return hit;
+  const r = resolveApp(n);
+  if (!r) return _icPut(ck, `<span class="ltr${onTile ? ' c' : ''}" style="font-size:${Math.round(s * .6)}px">${esc(initials(n))}</span>`);
+  const a = r.a;
+  if (a.g && window.LOOKOUT_GOOGLE_G) return _icPut(ck, window.LOOKOUT_GOOGLE_G.replace(/SZ/g, s));
+  if (a.img) return _icPut(ck, `<img src="${a.img}" width="${s}" height="${s}" alt="" class="bimg" decoding="sync">`);
+  const fg = a.fg || '#fff';
+  return _icPut(ck, `<svg class="brand" viewBox="0 0 24 24" width="${s}" height="${s}" fill="${fg}" style="fill:${fg}"><path d="${a.p}"/></svg>`); };
+const appTile = (n, s, cls = '') => { const ck = `t:${n}:${s}:${cls}`;
+  const hit = _icoC.get(ck); if (hit) return hit;
+  const r = resolveApp(n), a = r && r.a;
   const bg = !a ? initBg(n) : a.img ? 'var(--card)' : (a.bg || 'var(--soft)');
-  return `<span class="atile ${cls} ${a && (a.border || a.img) ? 'bd' : ''}" style="background:${bg}">${appLogo(n, s, true)}</span>`; };
+  return _icPut(ck, `<span class="atile ${cls} ${a && (a.border || a.img) ? 'bd' : ''}" style="background:${bg}">${appLogo(n, s, true)}</span>`); };
+const domTile = (h, s, cls = 'mini') => {
+  if (resolveApp(h)) return appTile(h, s, cls);
+  const root = favRoot(h);
+  if (!root) return `<span class="atile ${cls} soft">${svgI('globe', s)}</span>`;
+  const ck = `d:${root}:${s}:${cls}`, hit = _icoC.get(ck);
+  if (hit) return hit;
+  return _icPut(ck, `<span class="atile ${cls}" style="background:${initBg(root)}"><span class="ltr c" style="font-size:${Math.round(s * .58)}px">${esc(initials(root))}</span></span>`);
+};
 
 /* ---------- formatting ---------- */
 const mbps = bps => { const v = bps / 1e6; return v >= 100 ? v.toFixed(0) : v >= 10 ? v.toFixed(1) : v >= 1 ? v.toFixed(1) : v >= .01 ? v.toFixed(2) : v > 0 ? '<0.01' : '0'; };
@@ -227,7 +319,7 @@ let typeStore;
 try { typeStore = window.sessionStorage; } catch (_) { /* Storage disabled. */ }
 const identity = window.LOOKOUT_IDENTITY.memory(typeStore);
 const SVC = { airplay: 'AirPlay', raop: 'AirPlay audio', cast: 'Google Cast', homekit: 'HomeKit', spotify: 'Spotify Connect', printer: 'printing', firetv: 'Fire TV', androidtv: 'Android TV remote' };
-const defaultIcon = (d, s = 20, inSvg = false) => brandSvg(d._c.brand, s, inSvg) || svgI(d._c.ic, s);
+const defaultIcon = (d, s = 20, inSvg = false) => (d && d._c && brandSvg(d._c.brand, s, inSvg)) || svgI(d && d._c && d._c.ic, s);
 const devIcon = (d, s = 20, inSvg = false) => customIcon(deviceIcons.get(d.mac), s, inSvg) || defaultIcon(d, s, inSvg);
 
 /* ---------- state ---------- */
@@ -619,8 +711,38 @@ const byTraffic = (a, b) => ((b._s ?? b._t) - (a._s ?? a._t)) || a._c.label.loca
 let ord = [], ordIdx = new Map(), usedAt = 0, overList = false, prepRev = 0;
 const EMA = Object.create(null);
 $('clist').addEventListener('pointerenter', e => { if (e.pointerType === 'mouse') overList = true; });
-$('clist').addEventListener('pointerleave', () => { overList = false; if (D && S.view === 'clients') drawList(); });
-['pointerdown', 'wheel', 'touchmove', 'keydown'].forEach(ev => $('clist').addEventListener(ev, () => usedAt = Date.now(), { passive: true }));
+let touchHold = false, tapStart = null, lastTapPick = 0;
+$('clist').addEventListener('pointerleave', () => { overList = false; if (D && S.view === 'clients' && !touchHold) drawList(); });
+['wheel', 'touchmove', 'keydown'].forEach(ev => $('clist').addEventListener(ev, () => { usedAt = Date.now(); if (ev === 'touchmove') tapStart = null; }, { passive: true }));
+const clearTouchHold = () => { touchHold = false; tapStart = null; };
+document.addEventListener('pointerup', clearTouchHold);
+document.addEventListener('pointercancel', clearTouchHold);
+$('clist').addEventListener('pointerdown', e => {
+  usedAt = Date.now();
+  if (e.pointerType === 'mouse' && e.button !== 0) return;
+  const row = e.target.closest && e.target.closest('li[data-device-mac], li[data-dev]');
+  if (!row) { tapStart = null; return; }
+  touchHold = true;
+  tapStart = { mac: row.dataset.deviceMac || row.dataset.dev, x: e.clientX, y: e.clientY, t: Date.now() };
+}, { passive: true });
+$('clist').addEventListener('pointerup', e => {
+  touchHold = false;
+  if (!tapStart) return;
+  const s = tapStart; tapStart = null;
+  if (Math.abs(e.clientX - s.x) <= 14 && Math.abs(e.clientY - s.y) <= 14 && (Date.now() - s.t) < 800 && s.mac) {
+    lastTapPick = Date.now();
+    pick(s.mac);
+  }
+});
+$('clist').addEventListener('pointercancel', clearTouchHold);
+$('clist').addEventListener('click', e => {
+  const row = e.target.closest && e.target.closest('li[data-device-mac], li[data-dev]');
+  if (!row) return;
+  e.stopPropagation();
+  if (Date.now() - lastTapPick < 500) { e.preventDefault(); return; }
+  const mac = row.dataset.deviceMac || row.dataset.dev;
+  if (mac) pick(mac);
+});
 function prep() {   // UI-only derived fields on top of the view model: classification and smoothed speed
   prepRev++;
   identity.apply(D.devices.concat(D.offline));
@@ -1417,7 +1539,59 @@ function drawAps() {
     return `<li${n.state === 'down' ? ' class="down"' : ''} data-apgo="${esc(n.id)}" tabindex="0" role="link" aria-label="${esc(n.name)}: ${esc(st.t)}. Open its page."><span class="sq">${svgI('ap', 16)}</span><span class="apn"><b>${esc(n.name)}</b><small class="nw">${esc(apAddr(n))}</small></span>`
       + `<span class="aps"><span class="itx">${gl(st.k)}<span>${st.t}</span></span>${w ? `<small>${esc(w)}</small>` : ''}</span></li>`; }).join(''));
 }
-function drawDash() { drawHero(); drawChartHead(); drawChart(); drawWho(); drawWifi(); drawRetry(); drawHealth(); drawAd(); drawAps(); }
+
+function drawDashDiag() {
+  const el = $('dgBody'), note = $('dgNote'), badge = $('dgBadge');
+  if (!el) return;
+  if (!D) {
+    el.innerHTML = `<div class="dim small" style="margin:auto 0;">Loading link &amp; latency telemetry…</div>`;
+    return;
+  }
+  const dg = D.diagnostics || {};
+  const devs = Array.isArray(D.devices) ? D.devices : [];
+  const active = Array.isArray(dg.active) ? dg.active : [];
+  const evs = Array.isArray(dg.events) ? dg.events : [];
+  const warnDevs = devs.filter(d => d && d.diag && d.diag.status === 'warn');
+  const cnt = Math.max(active.length + warnDevs.length, Number(dg.affected_devices) || 0);
+  const isWarn = dg.status === 'warn' || cnt > 0;
+  const ispMs = dg.isp_ping_ms != null ? dg.isp_ping_ms : (D.wan && D.wan.latency_ms && D.wan.latency_ms.isp != null ? Math.round(D.wan.latency_ms.isp) : null);
+  if (note) note.textContent = ispMs != null ? `WAN ${ispMs} ms` : '';
+  if (badge) {
+    const bh = `<span style="padding:3px 9px;border-radius:999px;font-size:11.5px;font-weight:600;background:${isWarn ? 'rgba(245,158,11,.14)' : 'rgba(34,197,94,.14)'};color:${isWarn ? '#d97706' : '#16a34a'};">${isWarn ? `${cnt} Issue${cnt === 1 ? '' : 's'}` : 'Healthy'}</span>`;
+    if (badge.__h !== bh) { badge.innerHTML = bh; badge.__h = bh; }
+  }
+
+  const alerts = [
+    ...active.map(a => `<div style="padding:8px 10px;border-radius:9px;background:rgba(245,158,11,.10);border:1px solid rgba(245,158,11,.26);font-size:12px;"><b style="color:#b45309;">${esc(a.title)}</b><div class="dim small" style="margin-top:2px;">${esc(a.detail)}</div></div>`),
+    ...warnDevs.slice(0, 6).map(d => {
+      const iss = (d.diag && d.diag.issues && d.diag.issues[0]) || { title: 'Link Issue', detail: '' };
+      return `<div data-dev="${esc(d.mac)}" style="cursor:pointer;padding:8px 10px;border-radius:9px;background:rgba(245,158,11,.10);border:1px solid rgba(245,158,11,.26);font-size:12px;"><b style="color:#b45309;">${esc(d._c ? d._c.label : (d.name || d.ip))}: ${esc(iss.title)}</b><div class="dim small" style="margin-top:2px;">${esc(iss.detail)}</div></div>`;
+    })
+  ].join('');
+
+  const recent = evs.slice(0, 8).map(e => {
+    const dt = e.ts ? new Date(e.ts * 1000).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }) : '';
+    return `<div ${e.mac ? `data-dev="${esc(e.mac)}" style="cursor:pointer;display:flex;justify-content:space-between;gap:8px;padding:6px 0;border-top:1px solid var(--hair);font-size:12px;"` : `style="display:flex;justify-content:space-between;gap:8px;padding:6px 0;border-top:1px solid var(--hair);font-size:12px;"`}>` +
+      `<span style="overflow:hidden;text-overflow:ellipsis;white-space:nowrap;"><b>${esc(e.title)}</b></span>` +
+      `<span class="dim small nowrap">${esc(dt)}</span></div>`;
+  }).join('');
+
+  const topBox = `<div style="flex:1 1 0;min-height:130px;max-height:215px;display:flex;flex-direction:column;border-radius:12px;background:var(--inset);border:1px solid var(--hair);padding:10px 12px;overflow:hidden;">` +
+    `<div style="display:flex;align-items:center;justify-content:space-between;margin-bottom:6px;flex:none;"><b style="font-size:12px;">Active Alerts</b><span class="dim small">${active.length + warnDevs.length} active</span></div>` +
+    `<div style="flex:1;overflow-y:auto;display:flex;flex-direction:column;gap:6px;padding-right:2px;">` +
+    (alerts || `<div style="padding:10px 12px;border-radius:9px;background:rgba(34,197,94,.08);border:1px solid rgba(34,197,94,.22);font-size:12px;color:#15803d;">No active ping spikes or Wi-Fi rate drops right now.</div>`) +
+    `</div></div>`;
+
+  const botBox = `<div style="flex:1 1 0;min-height:130px;max-height:215px;display:flex;flex-direction:column;border-radius:12px;background:var(--inset);border:1px solid var(--hair);padding:10px 12px;overflow:hidden;">` +
+    `<div style="display:flex;align-items:center;justify-content:space-between;margin-bottom:4px;flex:none;"><b style="font-size:12px;">Recent Latency &amp; Link Incidents</b><span class="dim small">${evs.length} logged</span></div>` +
+    `<div style="flex:1;overflow-y:auto;padding-right:2px;">` +
+    (recent || `<p class="dim small" style="margin:4px 0 0;">No recent incidents logged.</p>`) +
+    `</div></div>`;
+
+  const h = topBox + botBox;
+  if (el.__h !== h) { el.innerHTML = h; el.__h = h; }
+}
+function drawDash() { drawHero(); drawChartHead(); drawChart(); drawDashDiag(); drawWho(); drawWifi(); drawRetry(); drawHealth(); drawAd(); drawAps(); }
 
 /* ---------- clients ---------- */
 function visible() {
@@ -1496,9 +1670,8 @@ function drawFilters() {
   }
   const n = (!S.status.on) + S.status.off + Object.values(S.bands).filter(v => v === false).length + Object.values(S.types).filter(v => v === false).length + (nf ? s.lanNets.filter(x => S.nets[x.id] === false).length : 0)
     + (af ? ['self', ...s.liveAps.map(PM.nodeKey)].filter(k => S.aps[k] === false).length : 0);
-  const fT = $('fToggle'), fTxt = n ? `Filters (${n})` : 'Filters';
-  if (fT.textContent !== fTxt) fT.textContent = fTxt;
-  fT.setAttribute('aria-expanded', S.fopen); $('fReset').hidden = !n;
+  const badge = $('fBadge'); if (badge) { badge.hidden = !n; badge.textContent = n; }
+  $('fToggle').setAttribute('aria-expanded', S.fopen); $('fReset').hidden = !n;
   $('v-clients').classList.toggle('fopen', S.fopen); $('v-clients').classList.toggle('showd', S.md);
 }
 // Keep the target under a finger through pointerup and the subsequent click.
@@ -1529,15 +1702,45 @@ function drawList() {
   const v = visible();
   const net = v.length ? '' : netEmpty();
   const hasNet = netsOn(), hasAp = apsOn(), hasVpn = vpnOk(), vpnConns = hasVpn ? D.vpn.conns : null;
+  const today = getAllKnownDays()[0] || dkey(new Date());
+  if (S.view === 'clients' && !S.md) ensureDevDays([today]);
+  const dayRecs = DAYC[today] && !DAYC[today]._err && DAYC[today].dev && !Array.isArray(DAYC[today].dev) ? DAYC[today].dev : {};
+  const devDataBytes = d => {
+    const x = dayRecs[d.mac];
+    const db = x ? Math.max(+(x.b || 0), (+(x.rx || 0)) + (+(x.tx || 0))) : 0;
+    if (db > 0) return db;
+    return !d.offline && Array.isArray(d.flows) ? d.flows.reduce((s, f) => s + (+f[3] || 0), 0) : 0;
+  };
+  const fmtConn = d => {
+    if (d.offline) return d.last_seen ? `Offline · ${ago(d.last_seen)}` : 'Offline';
+    if (away(d)) return onMain(d) ? 'Main router' : 'Remote';
+    if (d.link === 'wifi') return `${esc(d.band)} GHz${d.sig ? ` · <span class="${d.sig <= -70 ? 'yellow' : ''}">${d.sig} dBm</span>` : ''}`;
+    if (d.link === 'wired') return `Wired${d.port ? ` · Port ${esc(d.port)}` : ''}${d.speed_mbps ? ` (${d.speed_mbps}M)` : ''}`;
+    return 'Local LAN';
+  };
+  const fmtPing = d => !d.offline && num(d.latency_ms) ? (d.latency_ms < 1 ? d.latency_ms.toFixed(1) : d.latency_ms < 10 ? d.latency_ms.toFixed(1) : Math.round(d.latency_ms)) + ' ms' : '—';
   const rows = new Array(v.length);
   for (let i = 0; i < v.length; i++) {
     const d = v[i], dv = hasVpn ? PM.vpnDev(d, vpnConns) : null, vblk = !!dv && dv.state === 'blocked';
-    const sub = [d.ip || d.ip6[0], !d.offline && (d.band ? d.band + ' GHz' : d.port)].filter(Boolean).join(' · ');
+    const ip = d.ip || d.ip6[0];
+    const metaParts = [
+      ip ? `<span class="sen">${esc(ip)}</span>` : '',
+      d.mac ? `<span class="sen mono">${esc(d.mac)}</span>` : ''
+    ].filter(Boolean);
     const nl = hasNet && netOf(d) ? `<span class="netl">${esc(netLabel(d.segment))}</span>` : '';
     const al = hasAp && d.node && !d.offline ? `<span class="netl">${esc(apName(d))}</span>` : '';
     const vl = dv && dv.state !== 'off' ? '<span class="netl vpnl">VPN</span>' : '';
-    rows[i] = `<li data-dev="${esc(d.mac)}" tabindex="0" class="${d.mac === S.sel ? 'sel' : ''} ${d.offline ? 'offl' : ''} ${d.me ? 'me' : ''}" role="option" aria-selected="${d.mac === S.sel}">
-    <span class="st ${d.offline ? 'off' : d.blocked || vblk ? 'blk' : ''}"></span><span class="ic">${devIcon(d, 16)}</span><span class="clientname"><span><b>${esc(d._c.label)}</b>${d.me ? '<span class="you">You</span>' : ''}</span><small>${esc(sub)}</small></span>${nl}${al}${vl}<em>${d.blocked ? 'Blocked' : vblk && !d.offline ? 'No internet' : d.offline ? (d.last_seen ? ago(d.last_seen) : 'Offline') : d.down_bps == null ? (away(d) ? (onMain(d) ? 'Main router' : '—') : d.link === 'wired' ? 'Wired' : '—') : mbps(d._s ?? d._t) + ' Mbps'}</em><svg class="chev" viewBox="0 0 24 24" aria-hidden="true"><path d="m9 6 6 6-6 6"/></svg></li>`;
+    const spd = d.blocked ? 'Blocked' : vblk && !d.offline ? 'No internet' : d.offline || d.down_bps == null ? '—' : `↓ ${mbps(d.down_bps)} / ↑ ${mbpsOr(d.up_bps)} Mbps`;
+    const db = devDataBytes(d), dataTxt = db > 0 ? bytes(db) : (d.offline ? '—' : '0 B');
+    const stCls = d.offline ? 'off' : d.blocked || vblk ? 'blk' : '';
+    const actSpd = !d.offline && !d.blocked && !vblk && (d._t || 0) >= 10e3;
+    rows[i] = `<li data-dev="${esc(d.mac)}" data-device-mac="${esc(d.mac)}" tabindex="0" class="${d.mac === S.sel ? 'sel' : ''} ${d.offline ? 'offl' : ''} ${d.me ? 'me' : ''}" role="option" aria-selected="${d.mac === S.sel}">
+      <div class="cdev"><span class="st ${stCls}"></span><span class="ic">${devIcon(d, 18)}</span><span class="cmain"><span class="cname"><b>${esc(d._c.label)}</b>${d.me ? '<span class="you">You</span>' : ''}${d.blocked ? '<span class="tag red">Blocked</span>' : ''}${nl}${al}${vl}</span><span class="cmeta">${metaParts.join(' · ')}</span></span></div>
+      <span class="cconn">${fmtConn(d)}</span>
+      <span class="cping">${fmtPing(d)}</span>
+      <span class="cspeed${actSpd ? ' act' : ''}">${spd}</span>
+      <span class="cdata">${dataTxt}</span>
+      <svg class="chev" viewBox="0 0 24 24" aria-hidden="true"><path d="m9 6 6 6-6 6"/></svg></li>`;
   }
   put(clist, rows.join('') || net);
   const any = D.devices.length + D.offline.length, empty = $('cEmpty');
@@ -1617,6 +1820,13 @@ function deviceHeading(d) {
   </div>`;
 }
 
+function mdLine(md) {
+  if (!md) return '';
+  const ss = md.services || [], svc = ss.filter(k => !(k === 'raop' && ss.includes('airplay'))).map(k => SVC[k]).filter(Boolean), model = [md.maker, md.model].filter(Boolean).join(' ');
+  const parts = [svc.length ? `Offers ${svc.length > 1 ? svc.slice(0, -1).join(', ') + ' and ' + svc.at(-1) : svc[0]}.` : '', model ? `Model ${model}.` : ''].filter(Boolean);
+  return parts.length ? `<p class="dim small mdl" title="What the device announces about itself on the network (mDNS)">${esc(parts.join(' '))}</p>` : '';
+}
+
 // Which of the box's networks a device is on (guest, a VLAN's name), said only when it is not
 // the main one (the first segment), and not for a device that is not connected here.
 const netOf = d => D.segments.length > 1 && d.segment && d.segment !== D.segments[0].id && !d.offline && !away(d) ? ` · ${esc(netLabel(d.segment))} network` : '';
@@ -1635,19 +1845,21 @@ const VPN_NOT = { needs_firewall: 'needs a firewall change first', missing: 'nee
 // a connection that can't take a device yet says why (the VPN page has the fix)
 const vpnWhyNot = c => VPN_NOT[c.state] ? `${c.name} ${VPN_NOT[c.state]}. Open the VPN page to finish it.` : '';
 function vpnCtl(d) {
-  if (!vpnOk() || away(d)) return '';
+  if (!vpnOk() || away(d)) return `<div class="vpnc" role="group" aria-labelledby="vpnH"><div class="lk-vpn-hdr"><div><b id="vpnH">VPN</b><div id="vpnS" class="dim small">${esc(away(d) ? 'Remote device' : 'Unavailable')}</div></div></div></div>`;
   const cs = D.vpn.conns, dv = vpnDv(d), c = dv && dv.conn;
-  if (!cs.length) return `<p class="vpnq">To send this device through a VPN, <button class="linkbtn blue" data-go="vpn">add a VPN connection</button> first.</p>`;
+  if (!cs.length) return `<div class="vpnc" role="group" aria-labelledby="vpnH"><div class="lk-vpn-hdr"><div><b id="vpnH">VPN</b><div id="vpnS" class="dim small">No tunnel configured</div></div></div><p class="vpnq">To route through a VPN, <button class="linkbtn blue" data-go="vpn">add a VPN tunnel</button>.</p></div>`;
   const one = cs.length === 1, c1 = cs[0], dis = one && !c && VPN_NOT[c1.state];
-  const sub = c ? [dv.line, PM.vpnFwdNote(d)].filter(Boolean).join(' ') : dis ? vpnWhyNot(c1) : one ? `Everything it does online would go through ${c1.name}.` : 'Everything it does online goes through the connection you pick.';
+  const sub = c ? c.name : dis ? vpnWhyNot(c1) : 'VPN Connection';
   const ctl = one
-    ? `<label class="sw"><input type="checkbox" role="switch" data-vpn="via" value="${esc(c1.id)}" aria-labelledby="vpnH" aria-describedby="vpnS"${c ? ' checked' : ''}${dis ? ' disabled' : ''}><i aria-hidden="true"></i></label>`
-    : `<select class="vsel" data-vpn="via" aria-labelledby="vpnH" aria-describedby="vpnS"><option value="">Off</option>${cs.map(x => `<option value="${esc(x.id)}"${c && c.id === x.id ? ' selected' : ''}${VPN_NOT[x.state] && !(c && c.id === x.id) ? ' disabled' : ''}>${esc(x.name)}${VPN_NOT[x.state] && !(c && c.id === x.id) ? ` (${VPN_NOT[x.state].replace(' first', '')})` : ''}</option>`).join('')}</select>`;
-  let h = `<div class="vr"><div class="vk"><b id="vpnH">Send through a VPN</b><small id="vpnS">${esc(sub)}</small></div><div class="vv">${ctl}</div></div>`;
+    ? `<label class="sw" style="flex-shrink:0;margin:0;"><input type="checkbox" role="switch" data-vpn="via" value="${esc(c1.id)}" aria-labelledby="vpnH" aria-describedby="vpnS"${c ? ' checked' : ''}${dis ? ' disabled' : ''}><i aria-hidden="true"></i></label>`
+    : `<select class="vsel lk-vpn-topsel" data-vpn="via" aria-labelledby="vpnH" aria-describedby="vpnS"><option value="">Off</option>${cs.map(x => `<option value="${esc(x.id)}"${c && c.id === x.id ? ' selected' : ''}${VPN_NOT[x.state] && !(c && c.id === x.id) ? ' disabled' : ''}>${esc(x.name)}${VPN_NOT[x.state] && !(c && c.id === x.id) ? ` (${VPN_NOT[x.state].replace(' first', '')})` : ''}</option>`).join('')}</select>`;
+  let h = `<div class="lk-vpn-hdr"><div><b id="vpnH">VPN</b><div id="vpnS" class="dim small">${esc(sub)}</div></div>${ctl}</div>`;
   if (c) {
     const v = d.vpn, opt = (val, t, on) => `<option value="${val}"${on ? ' selected' : ''}>${esc(t)}</option>`;
-    h += `<div class="vr"><div class="vk"><label for="dvVpnDown"><b>If the VPN stops</b></label><small id="dvVpnDownS">${esc(`${c.name}’s setting: ${VPN_DOWN[c.down]}.`)}</small></div><div class="vv"><select class="vsel" id="dvVpnDown" data-vpn="down" aria-describedby="dvVpnDownS">${opt('inherit', `Same as ${c.name}`, !v.down)}${opt('block', 'No internet', v.down === 'block')}${opt('direct', 'Normal connection', v.down === 'direct')}</select></div></div>`;
-    h += `<div class="vr"><div class="vk"><label for="dvVpnDns"><b>DNS lookups</b></label><small id="dvVpnDnsS">Through this router, app names, ad blocking and local names work, and your internet provider can see the lookups. Through the VPN, your VPN provider handles them, and this device loses all three. ${esc(`${c.name}’s setting: ${c.dns ? 'through the VPN' : 'through this router'}.`)}</small></div><div class="vv"><select class="vsel" id="dvVpnDns" data-vpn="dns" aria-describedby="dvVpnDnsS">${opt('inherit', `Same as ${c.name}`, v.dns == null)}${c.dns4.length ? opt('vpn', 'Through the VPN', v.dns === true) : ''}${opt('router', 'Through this router', v.dns === false)}</select></div></div>`;
+    h += `<div class="lk-vpn-2col">
+      <div class="lk-vpn-opt"><label for="dvVpnDown">If VPN stops</label><select class="vsel" id="dvVpnDown" data-vpn="down">${opt('inherit', `Same as ${c.name}`, !v.down)}${opt('block', 'No internet', v.down === 'block')}${opt('direct', 'Normal internet', v.down === 'direct')}</select></div>
+      <div class="lk-vpn-opt"><label for="dvVpnDns">DNS lookups</label><select class="vsel" id="dvVpnDns" data-vpn="dns">${opt('inherit', `Same as ${c.name}`, v.dns == null)}${c.dns4.length ? opt('vpn', 'Via VPN', v.dns === true) : ''}${opt('router', 'Via router', v.dns === false)}</select></div>
+    </div>`;
   }
   return `<div class="vpnc" role="group" aria-labelledby="vpnH">${h}</div>`;
 }
@@ -1732,8 +1944,8 @@ function sigLines(d, W, H) {
   return {
     svg: grid.map(v => `<path d="M0 ${y(v).toFixed(1)}H${W}" class="gl"/>`).join('') + series.map(s => `<path d="${path(s.pts)}" class="${s.cls || 'ln-r'}"${s.col ? ` style="stroke:${s.col}"` : ''}/>`
       + (dots(s.pts) ? `<path d="${dots(s.pts)}" class="${s.cls || 'ln-r'} dot"${s.col ? ` style="stroke:${s.col}"` : ''}/>` : '')).join(''),
-    // (each label just under its line; none on the chart's floor, which the time axis sits under)
-    ylab: grid.map((v, i) => y(v) > H - 18 ? '' : `<span class="sgy" style="top:${(y(v) / H * 100).toFixed(1)}%">${dbm(v)}${i === grid.length - 1 ? ' dBm' : ''}</span>`).join(''),
+    // each label sits in the dedicated left gutter outside the SVG, aligned with its gridline
+    ylab: grid.map((v, i) => `<span class="sgy" style="top:${Math.max(5, Math.min(95, y(v) / H * 100)).toFixed(1)}%">${dbm(v)}${i === grid.length - 1 ? ' dBm' : ''}</span>`).join(''),
     legend: (series[0]?.cls ? '<span class="chipx"><i class="sw-g"></i>' + (g ? 'Earlier' : 'Signal') + '</span>' : '') + (g ? g.nodes.map(s => `<span class="chipx"><i style="background:${cols[s.id]}"></i>${esc(nodeNm(s.id, true))}</span>`).join('') : ''),
     nodes: !!g
   };
@@ -1970,6 +2182,872 @@ function refreshRecordRows() {
   const d = D.byMac[S.sel], body = $('detail').querySelector('.recordbody');
   if (body && d && !d.private) put(body, deviceRecords(d, true));
 }
+/* ----- Enhanced Device Analytics ----- */
+const devHistInflight = new Set();
+const devRtBuf = new Map();
+
+function pushRtSample(d) {
+  if (!d || !d.mac) return;
+  const arr = devRtBuf.get(d.mac) || [];
+  const now = Math.floor(Date.now() / 1000);
+  const rx = +(d.down_bps ?? d.dl_bps ?? d.rx_bps ?? 0);
+  const tx = +(d.up_bps ?? d.ul_bps ?? 0);
+  if (!arr.length || now - arr[arr.length - 1].ts >= 4) {
+    arr.push({ ts: now, rx: Math.max(0, rx), tx: Math.max(0, tx) });
+    if (arr.length > 120) arr.shift();
+    devRtBuf.set(d.mac, arr);
+  }
+}
+
+function getAllKnownDays() {
+  const today = dkey(new Date());
+  return [...new Set([...(D.days || []), today])].sort().reverse();
+}
+
+function ensureDevDays(dates) {
+  const today = getAllKnownDays()[0] || dkey(new Date());
+  const need = dates.filter(dt => {
+    if (!dt || devHistInflight.has(dt)) return false;
+    const j = DAYC[dt];
+    return !j || ((j._err || dt === today) && Date.now() - j._at > 15e3);
+  });
+  need.forEach(dt => {
+    devHistInflight.add(dt);
+    call('x', 'day', null, { date: dt })
+      .then(r => { r._at = Date.now(); DAYC[dt] = r; if (S.view === 'clients' && !S.md && typeof drawList === 'function') drawList(); if (S.md && typeof drawDetail === 'function') drawDetail(true); if (window.LK_INS && typeof window.LK_INS.draw === 'function') window.LK_INS.draw(); })
+      .catch(f => {
+        DAYC[dt] = {
+          _at: Date.now(),
+          _err: f.code === 'no data for that day' ? 'No data saved for this day.' : 'Could not load day data.'
+        };
+      })
+      .finally(() => {
+        devHistInflight.delete(dt);
+        if ($('detail') && S.sel) {
+          const ae = document.activeElement;
+          if (ae && ae.id === 'devRangeSel') ae.blur();
+          drawDetail(true);
+        }
+      });
+  });
+}
+
+function resolveDevDates(range) {
+  const days = getAllKnownDays();
+  const today = days[0] || dkey(new Date());
+  const yestStr = dkey(new Date(Date.now() - 864e5));
+  const yest = days.includes(yestStr) ? yestStr : (days[1] || yestStr);
+  if (range === 'today' || range === '1h' || range === 'live') return [today];
+  if (range === 'yesterday') return [yest];
+  if (range === '7d') {
+    const cut = dkey(new Date(Date.now() - 6 * 864e5));
+    const list = days.filter(dt => dt >= cut && dt <= today);
+    return list.length ? list : days.slice(0, 7);
+  }
+  if (range === '30d' || range === 'all') {
+    const cut = dkey(new Date(Date.now() - 29 * 864e5));
+    const list = days.filter(dt => dt >= cut && dt <= today);
+    return list.length ? list : days;
+  }
+  return [range];
+}
+
+function fmtAgoShort(ts) {
+  if (!ts) return '—';
+  const s = Math.max(1, Math.floor(Date.now() / 1000 - ts));
+  if (s < 60) return s + 's ago';
+  if (s < 3600) return Math.floor(s / 60) + 'm ago';
+  if (s < 86400) return Math.floor(s / 3600) + 'h ago';
+  return Math.floor(s / 86400) + 'd ago';
+}
+
+function fmtClock(ts) {
+  if (!ts) return '—';
+  const dt = new Date(ts * 1000);
+  const p = n => String(n).padStart(2, '0');
+  return `${p(dt.getHours())}:${p(dt.getMinutes())}:${p(dt.getSeconds())}`;
+}
+
+function renderDualChart(title, pts, iconSvg) {
+  const list = Array.isArray(pts) && pts.length ? pts : [{ rx: 0, tx: 0, lbl: 'Start' }, { rx: 0, tx: 0, lbl: 'Now' }];
+  const W = 1000, H = 110;
+  const rawMax = Math.max(1000, ...list.map(p => Math.max(p.rx || 0, p.tx || 0)));
+  const maxBps = rawMax * 1.15;
+  const fmtRate = bps => bps >= 1e6 ? (bps / 1e6).toFixed(bps >= 10e6 ? 0 : 1) + ' Mbps' : bps >= 1e3 ? Math.round(bps / 1e3) + ' Kbps' : '0 bps';
+  const xAt = i => list.length > 1 ? (i / (list.length - 1)) * W : W / 2;
+  const yAt = v => H - 6 - (Math.min(maxBps, Math.max(0, v || 0)) / maxBps) * (H - 14);
+
+  const rxCoords = list.map((p, i) => [xAt(i), yAt(p.rx)]);
+  const txCoords = list.map((p, i) => [xAt(i), yAt(p.tx)]);
+  const toPath = coords => coords.map(([x, y], i) => `${i ? 'L' : 'M'}${x.toFixed(1)} ${y.toFixed(1)}`).join(' ');
+  const rxLine = toPath(rxCoords);
+  const txLine = toPath(txCoords);
+  const rxArea = rxCoords.length > 1 ? `${rxLine} L${rxCoords[rxCoords.length - 1][0].toFixed(1)} ${H - 6} L${rxCoords[0][0].toFixed(1)} ${H - 6} Z` : '';
+
+  const firstLbl = list[0]?.lbl || '';
+  const midLbl = list.length >= 3 ? (list[Math.floor(list.length / 2)]?.lbl || '') : '';
+  const lastLbl = list[list.length - 1]?.lbl || '';
+
+  const yMid = yAt(maxBps / 2).toFixed(1);
+  const yTop = yAt(maxBps).toFixed(1);
+  const yBot = (H - 6).toFixed(1);
+
+  return `<div class="card pad" style="display:flex;flex-direction:column;justify-content:space-between;">` +
+    `<div class="lk-sec-hd"><span class="lk-sec-ico">${iconSvg || '<svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="2"><polyline points="22 12 18 12 15 21 9 3 6 12 2 12"/></svg>'}</span><b>${esc(title)}</b><span class="grow"></span>` +
+      `<span class="small" style="display:inline-flex;align-items:center;gap:10px;">` +
+        `<span style="display:inline-flex;align-items:center;gap:4px;"><i style="width:8px;height:8px;border-radius:50%;background:#16a34a;display:inline-block;"></i>Download</span>` +
+        `<span style="display:inline-flex;align-items:center;gap:4px;"><i style="width:8px;height:8px;border-radius:50%;background:#2563eb;display:inline-block;"></i>Upload</span>` +
+      `</span></div>` +
+    `<div class="lk-dchart">` +
+      `<div class="lk-dchart-y" aria-hidden="true"><span>${fmtRate(maxBps)}</span><span>${fmtRate(maxBps / 2)}</span><span>0 bps</span></div>` +
+      `<div class="lk-dchart-plot">` +
+        `<svg viewBox="0 0 ${W} ${H}" preserveAspectRatio="none" role="img" aria-label="${esc(title)}">` +
+          `<line x1="0" y1="${yTop}" x2="${W}" y2="${yTop}" stroke="rgba(128,128,128,.18)" stroke-width="1" vector-effect="non-scaling-stroke"/>` +
+          `<line x1="0" y1="${yMid}" x2="${W}" y2="${yMid}" stroke="rgba(128,128,128,.16)" stroke-dasharray="4 4" stroke-width="1" vector-effect="non-scaling-stroke"/>` +
+          `<line x1="0" y1="${yBot}" x2="${W}" y2="${yBot}" stroke="rgba(128,128,128,.22)" stroke-width="1" vector-effect="non-scaling-stroke"/>` +
+          `${rxArea ? `<path d="${rxArea}" fill="rgba(22,163,74,.12)"/>` : ''}` +
+          `${rxLine ? `<path d="${rxLine}" fill="none" stroke="#16a34a" stroke-width="2.2" vector-effect="non-scaling-stroke" stroke-linejoin="round"/>` : ''}` +
+          `${txLine ? `<path d="${txLine}" fill="none" stroke="#2563eb" stroke-width="2" vector-effect="non-scaling-stroke" stroke-linejoin="round"/>` : ''}` +
+        `</svg>` +
+      `</div>` +
+      `<div class="lk-dchart-x"><span>${esc(firstLbl)}</span><span>${esc(midLbl)}</span><span>${esc(lastLbl)}</span></div>` +
+    `</div>` +
+  `</div>`;
+}
+
+function buildDevAnalytics(d, range) {
+  pushRtSample(d);
+  const allDays = getAllKnownDays();
+  const dates = resolveDevDates(range);
+  ensureDevDays([...new Set([...dates, ...allDays])]);
+  const today = allDays[0] || dkey(new Date());
+  const loading = dates.some(dt => devHistInflight.has(dt) && !DAYC[dt]);
+  const apps = new Map(), doms = new Map(), dsts = new Map();
+  const flows = [], hrRx = Array(24).fill(0), hrTx = Array(24).fill(0);
+  let totRx = 0, totTx = 0, totB = 0, allTimeBytes = 0, matchedDays = 0;
+
+  for (const dt of allDays) {
+    const j = DAYC[dt];
+    const x = j && !j._err && j.dev && !Array.isArray(j.dev) ? j.dev[d.mac] : null;
+    if (!x) continue;
+    allTimeBytes += Math.max(+(x.b || 0), (+(x.rx || 0)) + (+(x.tx || 0)));
+  }
+
+  for (const dt of dates) {
+    const j = DAYC[dt];
+    const x = j && !j._err && j.dev && !Array.isArray(j.dev) ? j.dev[d.mac] : null;
+    if (!x) continue;
+    matchedDays++;
+    const dayB = +(x.b || 0);
+    const dayRx = +(x.rx || 0);
+    const dayTx = +(x.tx || 0);
+    totB += Math.max(dayB, dayRx + dayTx);
+    totRx += dayRx;
+    totTx += dayTx;
+
+    if (x.hr && !Array.isArray(x.hr) && (dates.length === 1 || dt === today)) {
+      for (const [hk, hv] of Object.entries(x.hr)) {
+        const idx = +hk;
+        if (idx >= 0 && idx < 24 && Array.isArray(hv)) {
+          hrRx[idx] += +hv[0] || 0;
+          hrTx[idx] += +hv[1] || 0;
+        }
+      }
+    }
+
+    const dayTs = (() => {
+      const [yy, mm, dd] = String(dt).split('-').map(Number);
+      return (yy && mm && dd) ? Math.min(Math.floor(new Date(yy, mm - 1, dd, 23, 59, 0).getTime() / 1000), (D && D.ts) ? D.ts : Math.floor(Date.now() / 1000)) : 0;
+    })();
+    const multiDay = dates.length > 1;
+    if (x.ab2 && !Array.isArray(x.ab2)) {
+      for (const [k, v] of Object.entries(x.ab2)) {
+        if (!Array.isArray(v)) continue;
+        const mk = multiDay ? `${k}::${dt}` : k;
+        const c = apps.get(mk) || { name: k, rx: 0, tx: 0, fl: 0, ts: dayTs };
+        c.rx += +v[0] || 0; c.tx += +v[1] || 0;
+        c.fl += +v[2] || 0; const vTs = +v[3] > 946684800 ? +v[3] : 0; c.ts = (vTs && dkey(new Date(vTs * 1000)) === dt) ? Math.max(c.ts, vTs) : (c.ts || dayTs);
+        apps.set(mk, c);
+      }
+    }
+    const legacyApps = (x.app && !Array.isArray(x.app)) ? x.app
+      : (x.ab && !Array.isArray(x.ab)) ? x.ab : null;
+    if (legacyApps) {
+      for (const [k, v] of Object.entries(legacyApps)) {
+        if (k === '(other)') continue;
+        const mk = multiDay ? `${k}::${dt}` : k;
+        const c = apps.get(mk) || { name: k, rx: 0, tx: 0, fl: 0, ts: dayTs };
+        if (c.fl === 0) c.fl += +v || 0;
+        apps.set(mk, c);
+      }
+    }
+
+    if (x.dom2 && !Array.isArray(x.dom2)) {
+      for (const [k, v] of Object.entries(x.dom2)) {
+        if (!Array.isArray(v)) continue;
+        const mk = multiDay ? `${k}::${dt}` : k;
+        const c = doms.get(mk) || { dom: k, rx: 0, tx: 0, fl: 0, ts: dayTs };
+        c.rx += +v[0] || 0; c.tx += +v[1] || 0;
+        c.fl += +v[2] || 0; const vTs = +v[3] > 946684800 ? +v[3] : 0; c.ts = (vTs && dkey(new Date(vTs * 1000)) === dt) ? Math.max(c.ts, vTs) : (c.ts || dayTs);
+        doms.set(mk, c);
+      }
+    }
+    if (x.dom && !Array.isArray(x.dom)) {
+      for (const [k, v] of Object.entries(x.dom)) {
+        if (k === '(other)') continue;
+        const mk = multiDay ? `${k}::${dt}` : k;
+        const c = doms.get(mk) || { dom: k, rx: 0, tx: 0, fl: 0, ts: dayTs };
+        if (c.fl === 0) c.fl += +v || 0;
+        doms.set(mk, c);
+      }
+    }
+
+    if (x.dst2 && !Array.isArray(x.dst2)) {
+      for (const [k, v] of Object.entries(x.dst2)) {
+        if (!Array.isArray(v)) continue;
+        const [host, ip] = k.split('|');
+        const mk = multiDay ? `${k}::${dt}` : k;
+        const c = dsts.get(mk) || {
+          host: host || k, ip: ip || '', rx: 0, tx: 0, fl: 0, ts: dayTs
+        };
+        c.rx += +v[0] || 0; c.tx += +v[1] || 0;
+        c.fl += +v[2] || 0; const vTs = +v[3] > 946684800 ? +v[3] : 0; c.ts = (vTs && dkey(new Date(vTs * 1000)) === dt) ? Math.max(c.ts, vTs) : (c.ts || dayTs);
+        dsts.set(mk, c);
+      }
+    }
+    if (Array.isArray(x.flw)) {
+      for (const f of x.flw) {
+        if (Array.isArray(f)) {
+          flows.push({
+            ts: (+f[0] > 946684800 && dkey(new Date((+f[0]) * 1000)) === dt) ? +f[0] : dayTs, app: f[1] || '', host: f[2] || '',
+            ip: f[3] || '', pr: f[4] || '', pt: f[5] || '',
+            rx: +f[6] || 0, tx: +f[7] || 0
+          });
+        }
+      }
+    }
+  }
+
+  if (dates.includes(today)) {
+    for (const [n, cnt] of (d.apps || [])) {
+      const mk = dates.length > 1 ? `${n}::${today}` : n; const c = apps.get(mk) || { name: n, rx: 0, tx: 0, fl: 0, ts: D.ts || 0 };
+      if (c.fl === 0) c.fl = +cnt || 0;
+      c.ts = Math.max(c.ts, D.ts || 0);
+      apps.set(mk, c);
+    }
+    for (const [dm, cnt] of (d.domains || [])) {
+      const mk = dates.length > 1 ? `${dm}::${today}` : dm; const c = doms.get(mk) || { dom: dm, rx: 0, tx: 0, fl: 0, ts: D.ts || 0 };
+      if (c.fl === 0) c.fl = +cnt || 0;
+      c.ts = Math.max(c.ts, D.ts || 0);
+      doms.set(mk, c);
+    }
+    for (const f of (d.flows || [])) {
+      const ck = dates.length > 1 ? `${f[0]}|::${today}` : `${f[0]}|`;
+      const c = dsts.get(ck) || {
+        host: f[0], ip: '', rx: 0, tx: 0, fl: 1, ts: D.ts || 0
+      };
+      if ((+f[3] || 0) > c.rx + c.tx) c.rx = +f[3] || 0;
+      c.ts = Math.max(c.ts, D.ts || 0);
+      dsts.set(ck, c);
+    }
+  }
+
+  const totalBytes = Math.max(totB, totRx + totTx);
+  const byTot = (a, b) => ((b.rx + b.tx) - (a.rx + a.tx)) || (b.fl - a.fl);
+  return {
+    range, dates, loading, matchedDays,
+    totalBytes, allTimeBytes: Math.max(allTimeBytes, totalBytes),
+    totRx, totTx, hrRx, hrTx,
+    appList: [...apps.values()].sort(byTot),
+    domList: [...doms.values()].sort(byTot),
+    dstList: [...dsts.values()].sort(byTot),
+    flows: flows.sort((a, b) => b.ts - a.ts)
+  };
+}
+
+function renderDevTopBar(d, range, tab) {
+  const days = getAllKnownDays();
+  const rOpts = [
+    ['live', 'Live'], ['1h', 'Last 1 hour'], ['all', 'All (30 days)'],
+    ['today', 'Today'],
+    ['yesterday', 'Yesterday'],
+    ['7d', 'Last 7 days'],
+    ...days.map(dt => [dt, `${dayName(dt)} (${dt})`])
+  ].map(([k, l]) => `<option value="${esc(k)}"${range === k ? ' selected' : ''}>${esc(l)}</option>`).join('');
+
+  const tabs = [
+    ['overview', 'Overview'],
+    ['live_activity', 'Live Activity'],
+    ['apps', 'Applications'],
+    ['doms', 'Domains'],
+    ['dests', 'Destinations'],
+    ['flows', 'Flows'],
+    ['logs', 'Connectivity Logs']
+  ];
+  const btns = tabs.map(([k, l]) => {
+    const on = tab === k ? 'background:var(--blue,#2563eb);color:#fff;border-color:transparent;' : '';
+    return `<button type="button" class="btn" data-devtab="${k}" style="padding:5px 11px;font-size:12px;${on}">${l}</button>`;
+  }).join('');
+
+  return `<div class="card pad lk-dev-tabs" style="display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:10px;">` +
+    `<div style="display:flex;flex-wrap:wrap;gap:5px;">${btns}</div>` +
+    `<select id="devRangeSel" style="${tab === 'overview' ? 'display:none;' : ''}padding:5px 8px;border-radius:8px;font-size:12px;border:1px solid var(--line,rgba(128,128,128,.25));background:var(--card,transparent);color:inherit;">${rOpts}</select>` +
+  `</div>`;
+}
+
+
+
+
+
+function renderDevDiagCard(d) {
+  const dg = (d && d.diag) || {};
+  const issues = Array.isArray(dg.issues) ? dg.issues : [];
+  const evs = Array.isArray(dg.events) ? dg.events : [];
+  const isWarn = dg.status === 'warn' || issues.length > 0;
+  const isWifi = d.band != null || d.sig != null || d.link_tx != null;
+  const linkMeta = isWifi
+    ? `${d.band ? d.band + ' GHz' : 'Wi-Fi'}${d.sig != null ? ' · ' + d.sig + ' dBm' : ''}${d.link_tx ? ' · ' + Math.round(d.link_tx) + ' Mbps PHY' : ''}${d.retry != null ? ' · ' + Number(d.retry).toFixed(1) + '% retries' : ''}`
+    : (d.port ? `Wired (${d.port})` : 'Wired / Active link');
+
+  const body = issues.length
+    ? issues.map(i => `<div style="padding:8px 10px;border-radius:10px;background:rgba(245,158,11,.10);border:1px solid rgba(245,158,11,.28);margin-top:8px;">` +
+        `<div style="font-weight:600;font-size:12.5px;color:#b45309;">${esc(i.title)}</div>` +
+        `<div class="dim small" style="margin-top:2px;">${esc(i.detail)}</div></div>`).join('')
+    : `<p class="dim small" style="margin:6px 0 0;">No device-specific Wi-Fi rate drops, high retries, or isolated latency spikes detected right now.</p>`;
+
+  const hist = evs.slice(0, 5).map(e => {
+    const dt = e.ts ? new Date(e.ts * 1000).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit', second: '2-digit' }) : '';
+    return `<div style="display:flex;justify-content:space-between;gap:10px;padding:6px 0;border-top:1px solid rgba(128,128,128,.14);font-size:12px;">` +
+      `<div><b>${esc(e.title)}</b><div class="dim small">${esc(e.detail)}</div></div>` +
+      `<span class="dim small nowrap">${esc(dt)}</span></div>`;
+  }).join('');
+
+  return `<div class="card pad" style="margin-bottom:14px;">` +
+    `<div class="lk-sec-hd"><span class="lk-sec-ico"><svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="2"><path d="M12 9v4m0 4h.01M10.29 3.86 1.82 18a2 2 0 0 0 1.71 3h16.94a2 2 0 0 0 1.71-3L13.71 3.86a2 2 0 0 0-3.42 0z"/></svg></span>` +
+    `<b>Device Link &amp; Latency Diagnostics</b><span class="dim small" style="margin-left:8px;">${esc(linkMeta)}</span><span class="grow"></span>` +
+    `<span style="padding:3px 9px;border-radius:999px;font-size:11.5px;font-weight:600;background:${isWarn ? 'rgba(245,158,11,.14)' : 'rgba(34,197,94,.14)'};color:${isWarn ? '#d97706' : '#16a34a'};">${isWarn ? 'Issue Detected' : 'Link Healthy'}</span></div>` +
+    body +
+    (hist ? `<div style="margin-top:8px;">${hist}</div>` : '') +
+    `</div>`;
+}
+
+function renderDevOverview(d, a, liveHtml, actHtml, pathHtml, statsHtml) {
+  const rxB = +(d.down_bps ?? d.dl_bps ?? d.rx_bps ?? 0);
+  const txB = +(d.up_bps ?? d.ul_bps ?? 0);
+  const rtRaw = (devRtBuf.get(d.mac) || []).map(p => ({
+    rx: p.rx, tx: p.tx, lbl: fmtClock(p.ts)
+  }));
+  const rtPts = rtRaw.length >= 2 ? rtRaw
+    : [{ rx: 0, tx: 0, lbl: 'Live' }, { rx: rxB, tx: txB, lbl: 'Now' }];
+  const hrPts = a.hrRx.map((v, i) => ({
+    rx: (v * 8) / 3600,
+    tx: ((a.hrTx[i] || 0) * 8) / 3600,
+    lbl: String(i).padStart(2, '0') + ':00'
+  }));
+  const hasHr = hrPts.some(p => p.rx > 0 || p.tx > 0);
+
+  const apps = (a.appList && a.appList.length)
+    ? a.appList.slice(0, 5).map(x => ({
+        name: x.name,
+        val: (x.rx || 0) + (x.tx || 0),
+        lbl: ((x.rx || 0) + (x.tx || 0)) > 0 ? bytes((x.rx || 0) + (x.tx || 0)) : `${x.fl} hits`
+      }))
+    : (d.apps || []).slice(0, 5).map(([name, c]) => ({ name, val: c, lbl: `${c} hits` }));
+  const maxApp = Math.max(1, ...apps.map(x => x.val));
+  const topAppsCard = `<div class="card pad" style="display:flex;flex-direction:column;justify-content:space-between;">` +
+    `<div><div class="lk-sec-hd"><span class="lk-sec-ico"><svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="2"><rect x="3" y="3" width="7" height="7" rx="1"/><rect x="14" y="3" width="7" height="7" rx="1"/><rect x="3" y="14" width="7" height="7" rx="1"/><rect x="14" y="14" width="7" height="7" rx="1"/></svg></span><b>Top Applications</b><span class="grow"></span><span class="dim small">Total Data Used: <b>${bytes(a.allTimeBytes)}</b></span></div>` +
+    (apps.length ? apps.map(x => {
+      const pct = Math.max(6, Math.round((x.val / maxApp) * 100));
+      return `<div style="display:grid;grid-template-columns:minmax(105px,38%) 1fr auto;align-items:center;gap:10px;min-height:36px;margin:4px 0;">` +
+        `<span class="inl" style="overflow:hidden;text-overflow:ellipsis;white-space:nowrap;" title="${esc(x.name)}">${appTile(x.name, 12, 'mini')}<b>${esc(x.name)}</b></span>` +
+        `<div style="height:8px;border-radius:99px;background:rgba(128,128,128,.2);overflow:hidden;"><div style="width:${pct}%;height:100%;background:#22c55e;border-radius:99px;"></div></div>` +
+        `<span class="dim small nowrap" style="min-width:64px;text-align:right;">${esc(x.lbl)}</span></div>`;
+    }).join('') : '<p class="dim small">No application traffic recorded yet.</p>') +
+    `</div></div>`;
+
+  const rtCard = renderDualChart('Realtime Traffic', rtPts, '<svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="2"><polyline points="22 12 18 12 15 21 9 3 6 12 2 12"/></svg>');
+  const hrCard = hasHr
+    ? renderDualChart('Traffic History', hrPts, '<svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="2"><path d="M18 20V10M12 20V4M6 20v-6"/></svg>')
+    : '<div class="card pad" style="display:flex;flex-direction:column;justify-content:space-between;"><div class="lk-sec-hd"><span class="lk-sec-ico"><svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="2"><path d="M18 20V10M12 20V4M6 20v-6"/></svg></span><b>Traffic History</b></div><p class="dim small" style="margin:auto 0">Hourly breakdown fills in as traffic is recorded.</p></div>';
+  const graphs2x2 = `<div class="lk-ov-2x2">${rtCard}${hrCard}${actHtml || ''}${statsHtml || ''}</div>`;
+  const appsRow = `<div class="lk-ov-row">${liveHtml || '<div class="card pad"><div class="lk-sec-hd"><span class="lk-sec-ico"><svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="2"><polyline points="22 12 18 12 15 21 9 3 6 12 2 12"/></svg></span><b>Using Now</b></div><p class="dim small">No active connections.</p></div>'}${topAppsCard}</div>`;
+
+  return graphs2x2 + appsRow;
+}
+
+function renderDevView(d, a, tab, liveHtml, actHtml, pathHtml, statsHtml) {
+  if (tab === 'overview') return renderDevOverview(d, a, liveHtml, actHtml, pathHtml, statsHtml);
+
+  S.devSort = S.devSort || {};
+  S.devPaused = S.devPaused || {};
+  S.devSnap = S.devSnap || {};
+  const isPaused = !!S.devPaused[tab];
+  const sortState = S.devSort[tab] || { col: 'ts', dir: 'desc' };
+  const snapKey = `${d.mac}::${tab}::${a.range}::${sortState.col}::${sortState.dir}`;
+  const canReset = isPaused || sortState.col !== 'ts' || sortState.dir !== 'desc';
+  const pauseBtnHtml = `<button type="button" class="btn" data-pausetab="${tab}" style="padding:4px 10px;font-size:12px;margin-right:6px;${isPaused ? 'background:rgba(234,179,8,.16);border-color:rgba(234,179,8,.5);color:#b45309;font-weight:600;' : ''}">${isPaused ? '▶ Resume Live' : '❚❚ Pause Live'}</button>` +
+    `<button type="button" class="btn" data-resetsort="${tab}" ${canReset ? '' : 'disabled'} style="padding:4px 10px;font-size:12px;margin-right:6px;${canReset ? 'border-color:rgba(37,99,235,.45);color:var(--blue,#2563eb);font-weight:600;' : 'opacity:.5;'}">↺ Reset Sort</button>`;
+
+  // Resolve timestamp accurately for the selected range instead of always defaulting to today
+  const rangeLastDate = Array.isArray(a.dates) && a.dates.length ? a.dates[a.dates.length - 1] : null;
+  const rangeFallbackTs = (() => {
+    if (rangeLastDate && /^\d{4}-\d{2}-\d{2}$/.test(rangeLastDate)) {
+      const [yy, mm, dd] = rangeLastDate.split('-').map(Number);
+      const dt = new Date(yy, mm - 1, dd, 23, 59, 0);
+      if (!Number.isNaN(dt.getTime())) return Math.floor(dt.getTime() / 1000);
+    }
+    return d.last_seen || D.ts || Math.floor(Date.now() / 1000);
+  })();
+
+  const nowSec = (D && D.ts) ? D.ts : Math.floor(Date.now() / 1000);
+  const in1h = rawTs => {
+    if (a.range !== '1h') return true;
+    const ts = !rawTs ? 0 : (rawTs > 1e12 ? Math.floor(rawTs / 1000) : rawTs);
+    return ts > 0 && ts >= (nowSec - 3600) && ts <= nowSec;
+  };
+  const maxNowTs = (D && D.ts) ? D.ts : Math.floor(Date.now() / 1000);
+  const clampPast = ts => (ts > maxNowTs ? maxNowTs : ts);
+  const resolveTs = rawTs => {
+    if (!rawTs) return clampPast(rangeFallbackTs);
+    const sec = rawTs > 1e12 ? Math.floor(rawTs / 1000) : rawTs;
+    // If user selected a specific past day/range (not 'all' or 'today') and rawTs is today's scrape timestamp, anchor to the selected date
+    if (rangeLastDate && a.range !== 'all' && a.range !== 'today' && a.range !== '1h' && a.range !== 'live') {
+      const itemDay = dkey(new Date(sec * 1000));
+      if (!a.dates.includes(itemDay)) return clampPast(rangeFallbackTs);
+    }
+    return clampPast(sec);
+  };
+
+  const fmtD = rawTs => {
+    const dt = new Date(resolveTs(rawTs) * 1000);
+    return Number.isNaN(dt.getTime()) ? '—' : dt.toLocaleDateString(undefined, { month: 'short', day: '2-digit', year: 'numeric' });
+  };
+  const fmtT = rawTs => {
+    const dt = new Date(resolveTs(rawTs) * 1000);
+    return Number.isNaN(dt.getTime()) ? '—' : dt.toLocaleTimeString(undefined, { hour: '2-digit', minute: '2-digit', second: '2-digit' });
+  };
+
+  const sortList = (list, getters) => {
+    const getter = getters[sortState.col];
+    if (!getter) return list;
+    const mul = sortState.dir === 'asc' ? 1 : -1;
+    return list.slice().sort((x, y) => {
+      const va = getter(x), vb = getter(y);
+      if (typeof va === 'string' || typeof vb === 'string') {
+        return String(va || '').localeCompare(String(vb || ''), undefined, { numeric: true, sensitivity: 'base' }) * mul;
+      }
+      return ((Number(va) || 0) - (Number(vb) || 0)) * mul;
+    });
+  };
+
+  const thSort = (colKey, label, alignRight) => {
+    const active = sortState.col === colKey;
+    const arrow = active ? (sortState.dir === 'asc' ? ' ▲' : ' ▼') : ' ⇅';
+    return `<th class="${alignRight ? 'r ' : ''}nowrap" data-sorttab="${tab}" data-sortcol="${colKey}" style="cursor:pointer;user-select:none;" title="Sort ascending / descending">${label}<span class="dim" style="font-size:10px;">${arrow}</span></th>`;
+  };
+
+  const rLabel = a.range === 'live' ? 'Live' : a.range === '1h' ? 'Last 1 hour' : a.range === 'all' ? 'All 30d' : a.range === '7d' ? '7 days' : a.range === 'today' ? 'Today' : a.range === 'yesterday' ? 'Yesterday' : a.range;
+  const emptyMsg = a.loading ? 'Loading data for selected date…' : 'No records saved for this date range.';
+  const u = d.using || {}, liveFlows = Array.isArray(d.flows) ? d.flows : [];
+
+  const liveAppCounts = new Map();
+  if (Array.isArray(u.apps)) u.apps.forEach(([n, c]) => { if (c > 0) liveAppCounts.set(n, c); });
+  const liveDestCounts = new Map();
+  liveFlows.forEach(f => {
+    const h = f[0];
+    if (h) liveDestCounts.set(h, (liveDestCounts.get(h) || 0) + 1);
+  });
+
+  const renderTopLiveRow = (topTitle, topTotal, topItems, liveTitle, liveRight, livePills) => {
+    const topSlice = topItems.slice(0, 5);
+    const liveSlice = livePills.slice(0, 6);
+    const maxV = Math.max(1, ...topSlice.map(x => x.val));
+    const topBars = topSlice.length ? topSlice.map(x => {
+      const pct = Math.max(6, Math.round((x.val / maxV) * 100));
+      return `<div style="display:grid;grid-template-columns:minmax(130px,44%) 1fr auto;align-items:center;gap:10px;min-height:42px;margin:4px 0;">` +
+        `<span class="inl" style="overflow:hidden;text-overflow:ellipsis;white-space:nowrap;" title="${esc(x.name)}">${x.icon || ''}<b>${esc(x.name)}</b></span>` +
+        `<div style="height:8px;border-radius:99px;background:rgba(128,128,128,.2);overflow:hidden;"><div style="width:${pct}%;height:100%;background:#22c55e;border-radius:99px;"></div></div>` +
+        `<span class="dim small nowrap" style="min-width:64px;text-align:right;">${esc(x.lbl)}</span></div>`;
+    }).join('') : '<p class="dim small">No recorded usage in this range.</p>';
+
+    const pillsHtml = liveSlice.length ? `<div style="display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:10px;">` + liveSlice.map(p =>
+      `<div class="uchip on" style="padding:8px 10px;min-height:66px;min-width:0;display:flex;align-items:center;gap:8px;border:1px solid var(--line,rgba(128,128,128,.16));border-radius:10px;" title="${esc(p.name)} — ${esc(p.sub)}">` +
+        `<span style="flex-shrink:0;">${p.icon || ''}</span>` +
+        `<div style="min-width:0;flex:1;"><b style="display:block;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;">${esc(p.name)}</b>` +
+        `<span style="display:block;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;"><i class="ud" aria-hidden="true"></i>${esc(p.sub)}</span></div>` +
+      `</div>`
+    ).join('') + `</div>` : '<p class="dim small">Nothing active right now.</p>';
+
+    return `<div class="lk-ov-row">` +
+        `<div class="card pad" style="display:flex;flex-direction:column;justify-content:space-between;"><div><div class="lk-sec-hd"><span class="lk-sec-ico"><svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="2"><path d="M18 20V10M12 20V4M6 20v-6"/></svg></span><b>${esc(topTitle)}</b><span class="grow"></span><span class="dim small">${esc(topTotal)}</span></div>${topBars}</div></div>` +
+        `<div class="card pad" style="display:flex;flex-direction:column;justify-content:space-between;"><div><div class="lk-sec-hd"><span class="lk-sec-ico"><svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="2"><polyline points="22 12 18 12 15 21 9 3 6 12 2 12"/></svg></span><b>${esc(liveTitle)}</b><span class="grow"></span><span class="dim small">${liveRight}</span></div>${pillsHtml}</div></div>` +
+      `</div>`;
+  };
+
+  const rateHdr = d.down_bps == null ? '—' : `↓ ${mbps(d.down_bps)}M ↑ ${mbpsOr(d.up_bps)}M`;
+  const filterScript = `oninput="const q=this.value.toLowerCase();this.closest('.card').querySelectorAll('tbody tr').forEach(r=>r.style.display=r.textContent.toLowerCase().includes(q)?'':'none')"`;
+
+  if (tab === 'apps') {
+    const totAll = a.appList.reduce((s, x) => s + (x.rx || 0) + (x.tx || 0), 0);
+    const maxRow = Math.max(1, ...a.appList.map(x => ((x.rx || 0) + (x.tx || 0)) || x.fl || 1));
+    const topItems = a.appList.slice(0, 5).map(x => {
+      const tot = (x.rx || 0) + (x.tx || 0);
+      return { name: x.name, icon: appTile(x.name, 12, 'mini'), val: tot || x.fl, lbl: tot > 0 ? bytes(tot) : `${x.fl} hits` };
+    });
+    const livePills = Array.from(liveAppCounts.entries()).map(([n, c]) => ({
+      name: n, icon: appTile(n, 14, 'md'), sub: `${c} open now`
+    }));
+    const sortedApps = sortList(a.appList.filter(x => a.range === 'live' ? ((liveAppCounts.get(x.name) || 0) > 0) : in1h(x.ts)), {
+      name: x => x.name,
+      open: x => liveAppCounts.get(x.name) || 0,
+      flows: x => x.fl || 0,
+      rx: x => x.rx || 0,
+      tx: x => x.tx || 0,
+      tot: x => (x.rx || 0) + (x.tx || 0),
+      ts: x => resolveTs(x.ts)
+    });
+    const viewApps = (isPaused && S.devSnap[tab]?.key === snapKey) ? S.devSnap[tab].list : sortedApps;
+    if (!isPaused) S.devSnap[tab] = { key: snapKey, list: sortedApps };
+    const rows = viewApps.map((x, idx) => {
+      const tot = (x.rx || 0) + (x.tx || 0);
+      const open = liveAppCounts.get(x.name);
+      const pct = Math.max(5, Math.round(((tot || x.fl || 0) / maxRow) * 100));
+      return `<tr><td class="dim nowrap">${idx + 1}</td>` +
+        `<td><span class="inl">${appTile(x.name, 12, 'mini')}<b>${esc(x.name)}</b></span></td>` +
+        `<td class="nowrap">${open ? `<span style="color:#16a34a;font-weight:600;">● ${open} open now</span>` : '<span class="dim">—</span>'}</td>` +
+        `<td class="r nowrap">${x.fl.toLocaleString()}</td>` +
+        `<td class="r nowrap">${x.rx > 0 ? bytes(x.rx) : '<span class="dim">—</span>'}</td>` +
+        `<td class="r nowrap">${x.tx > 0 ? bytes(x.tx) : '<span class="dim">—</span>'}</td>` +
+        `<td class="r nowrap"><b>${tot > 0 ? bytes(tot) : x.fl.toLocaleString() + ' hits'}</b></td>` +
+        `<td style="min-width:90px;"><div style="height:7px;border-radius:99px;background:rgba(128,128,128,.2);overflow:hidden;"><div style="width:${pct}%;height:100%;background:#22c55e;border-radius:99px;"></div></div></td>` +
+        `<td class="r dim nowrap">${fmtD(x.ts)}</td>` +
+        `<td class="r dim nowrap">${fmtT(x.ts)}</td></tr>`;
+    }).join('');
+
+    return renderTopLiveRow(`Top Applications (${rLabel})`, bytes(totAll), topItems, 'Live Applications (Now)', rateHdr, livePills) +
+      `<div class="card"><div class="hhead pad" style="border-bottom:1px solid var(--line,rgba(128,128,128,.15));"><b>Applications (${esc(rLabel)})</b><span class="grow"></span>${pauseBtnHtml}<input type="search" placeholder="Search apps…" ${filterScript} style="padding:4px 8px;border-radius:6px;border:1px solid var(--line,rgba(128,128,128,.25));background:transparent;color:inherit;font-size:12px;"><span class="dim small" style="margin-left:8px;">Total: ${bytes(totAll)}</span></div>` +
+      `<div class="tblwrap"><table><thead><tr><th class="nowrap">SR NO.</th>${thSort('name', 'APPLICATION')}${thSort('open', 'ACTIVE / OPEN')}${thSort('flows', 'FLOWS', true)}${thSort('rx', 'DOWNLOAD', true)}${thSort('tx', 'UPLOAD', true)}${thSort('tot', 'TOTAL', true)}<th>SHARE</th>${thSort('ts', 'DATE', true)}${thSort('ts', 'TIME', true)}</tr></thead><tbody>${rows || `<tr><td colspan="10" class="dim">${emptyMsg}</td></tr>`}</tbody></table></div></div>`;
+  }
+
+  if (tab === 'doms') {
+    const toRootDom = h => {
+      const clean = String(h || '').toLowerCase().replace(/\.$/, '');
+      if (!clean || /^\d+\.\d+\.\d+\.\d+$/.test(clean) || clean.includes(':')) return clean;
+      const parts = clean.split('.');
+      if (parts.length <= 2) return clean;
+      const sld2 = new Set(['co.in', 'org.in', 'net.in', 'gov.in', 'ac.in', 'co.uk', 'org.uk', 'com.au', 'co.jp']);
+      const tail2 = parts.slice(-2).join('.');
+      return sld2.has(tail2) && parts.length >= 3 ? parts.slice(-3).join('.') : tail2;
+    };
+    const dnsLookupMap = new Map();
+    if (Array.isArray(d.domains)) {
+      d.domains.forEach(([host, cnt]) => {
+        const root = toRootDom(host);
+        if (root) dnsLookupMap.set(root, (dnsLookupMap.get(root) || 0) + (Number(cnt) || 0));
+      });
+    }
+    const grouped = new Map();
+    a.domList.forEach(x => {
+      const root = toRootDom(x.dom);
+      if (!root) return;
+      const gKey = a.dates.length > 1 ? `${root}::${dkey(new Date(resolveTs(x.ts) * 1000))}` : root;
+      const cur = grouped.get(gKey) || { dom: root, rx: 0, tx: 0, fl: 0, lookups: 0, subs: new Set(), ts: 0 };
+      cur.rx += x.rx || 0;
+      cur.tx += x.tx || 0;
+      cur.fl += x.fl || 0;
+      cur.subs.add(x.dom);
+      if ((x.ts || 0) > cur.ts) cur.ts = x.ts;
+      grouped.set(gKey, cur);
+    });
+    dnsLookupMap.forEach((cnt, root) => {
+      const cur = grouped.get(root) || { dom: root, rx: 0, tx: 0, fl: 0, lookups: 0, subs: new Set([root]), ts: 0 };
+      cur.lookups = cnt;
+      grouped.set(root, cur);
+    });
+    const baseList = Array.from(grouped.values()).sort((x, y) => ((y.rx + y.tx) - (x.rx + x.tx)) || ((y.lookups + y.fl) - (x.lookups + x.fl)));
+    const totAll = baseList.reduce((s, x) => s + x.rx + x.tx, 0);
+    const topItems = baseList.slice(0, 5).map(x => {
+      const tot = x.rx + x.tx;
+      const hits = x.lookups || x.fl;
+      return { name: x.dom, icon: domTile(x.dom, 12, 'mini'), val: tot || hits, lbl: tot > 0 ? bytes(tot) : `${hits} lookups` };
+    });
+    const liveSites = Array.isArray(u.sites) ? u.sites.filter(s => !PM.USING_PLUMBING.test(s[0])) : [];
+    const livePills = liveSites.slice(0, 8).map(([s, c]) => ({
+      name: toRootDom(s) || s, icon: domTile(toRootDom(s) || s, 14, 'md'), sub: `${c} open now`
+    }));
+    const rootList = sortList(baseList.filter(x => a.range === 'live' ? new Set(liveSites.map(([s]) => (typeof toRootDom === 'function' ? toRootDom(s) : s) || s)).has(x.dom) : in1h(x.ts)), {
+      dom: x => x.dom,
+      rx: x => x.rx,
+      tx: x => x.tx,
+      hits: x => x.lookups || x.fl,
+      ts: x => resolveTs(x.ts)
+    });
+    const viewDoms = (isPaused && S.devSnap[tab]?.key === snapKey) ? S.devSnap[tab].list : rootList;
+    if (!isPaused) S.devSnap[tab] = { key: snapKey, list: rootList };
+    const rows = viewDoms.map((x, idx) => {
+      const subCount = x.subs.size;
+      const hits = x.lookups > 0 ? `${x.lookups.toLocaleString()} DNS` : `${x.fl.toLocaleString()} flows`;
+      return `<tr><td class="dim nowrap">${idx + 1}</td><td class="brk"><span class="inl">${domTile(x.dom, 12, 'mini')}<b>${esc(x.dom)}</b></span>${subCount > 1 ? `<div class="dim small">${subCount} hosts</div>` : ''}</td>` +
+        `<td class="r nowrap">${x.rx > 0 ? bytes(x.rx) : '<span class="dim">—</span>'}</td>` +
+        `<td class="r nowrap">${x.tx > 0 ? bytes(x.tx) : '<span class="dim">—</span>'}</td>` +
+        `<td class="r nowrap">${hits}</td>` +
+        `<td class="r dim nowrap">${fmtD(x.ts)}</td>` +
+        `<td class="r dim nowrap">${fmtT(x.ts)}</td></tr>`;
+    }).join('');
+    return renderTopLiveRow(`Top Root Domains (${rLabel})`, totAll > 0 ? bytes(totAll) : `${rootList.length} domains`, topItems, 'Live Domains (Now)', rateHdr, livePills) +
+      `<div class="card"><div class="hhead pad" style="border-bottom:1px solid var(--line,rgba(128,128,128,.15));"><b>Root Domains & DNS Lookups (${esc(rLabel)})</b><span class="grow"></span>${pauseBtnHtml}<input type="search" placeholder="Search root domains…" ${filterScript} style="padding:4px 8px;border-radius:6px;border:1px solid var(--line,rgba(128,128,128,.25));background:transparent;color:inherit;font-size:12px;"></div>` +
+      `<div class="tblwrap"><table><thead><tr><th class="nowrap">SR NO.</th>${thSort('dom', 'ROOT DOMAIN')}${thSort('rx', 'DOWNLOAD', true)}${thSort('tx', 'UPLOAD', true)}${thSort('hits', 'LOOKUPS / FLOWS', true)}${thSort('ts', 'DATE', true)}${thSort('ts', 'TIME', true)}</tr></thead><tbody>${rows || `<tr><td colspan="7" class="dim">${emptyMsg}</td></tr>`}</tbody></table></div></div>`;
+  }
+
+  if (tab === 'dests') {
+    const totAll = a.dstList.reduce((s, x) => s + (x.rx || 0) + (x.tx || 0), 0);
+    const maxRow = Math.max(1, ...a.dstList.map(x => ((x.rx || 0) + (x.tx || 0)) || x.fl || 1));
+    const topItems = a.dstList.slice(0, 5).map(x => {
+      const tot = (x.rx || 0) + (x.tx || 0);
+      return { name: x.host, icon: domTile(x.host, 12, 'mini'), val: tot || x.fl, lbl: tot > 0 ? bytes(tot) : `${x.fl} flows` };
+    });
+    const livePills = Array.from(liveDestCounts.entries()).map(([h, c]) => ({
+      name: h, icon: domTile(h, 14, 'md'), sub: `${c} open now`
+    }));
+    const sortedDests = sortList(a.dstList.filter(x => a.range === 'live' ? ((liveDestCounts.get(x.host) || liveDestCounts.get(x.ip) || 0) > 0) : in1h(x.ts)), {
+      host: x => x.host,
+      open: x => liveDestCounts.get(x.host) || liveDestCounts.get(x.ip) || 0,
+      flows: x => x.fl || 0,
+      rx: x => x.rx || 0,
+      tx: x => x.tx || 0,
+      tot: x => (x.rx || 0) + (x.tx || 0),
+      ts: x => resolveTs(x.ts)
+    });
+    const viewDests = (isPaused && S.devSnap[tab]?.key === snapKey) ? S.devSnap[tab].list : sortedDests;
+    if (!isPaused) S.devSnap[tab] = { key: snapKey, list: sortedDests };
+    const rows = viewDests.map((x, idx) => {
+      const tot = (x.rx || 0) + (x.tx || 0);
+      const open = liveDestCounts.get(x.host) || liveDestCounts.get(x.ip);
+      const pct = Math.max(5, Math.round(((tot || x.fl || 0) / maxRow) * 100));
+      return `<tr><td class="dim nowrap">${idx + 1}</td>` +
+        `<td class="brk"><span class="inl">${domTile(x.host, 12, 'mini')}<b>${esc(x.host)}</b></span>${x.ip && x.ip !== x.host ? `<div class="dim small">${esc(x.ip)}</div>` : ''}</td>` +
+        `<td class="nowrap">${open ? `<span style="color:#16a34a;font-weight:600;">● ${open} open now</span>` : '<span class="dim">—</span>'}</td>` +
+        `<td class="r nowrap">${x.fl.toLocaleString()}</td>` +
+        `<td class="r nowrap">${x.rx > 0 ? bytes(x.rx) : '<span class="dim">—</span>'}</td>` +
+        `<td class="r nowrap">${x.tx > 0 ? bytes(x.tx) : '<span class="dim">—</span>'}</td>` +
+        `<td class="r nowrap"><b>${tot > 0 ? bytes(tot) : x.fl.toLocaleString() + ' flows'}</b></td>` +
+        `<td style="min-width:90px;"><div style="height:7px;border-radius:99px;background:rgba(128,128,128,.2);overflow:hidden;"><div style="width:${pct}%;height:100%;background:#22c55e;border-radius:99px;"></div></div></td>` +
+        `<td class="r dim nowrap">${fmtD(x.ts)}</td>` +
+        `<td class="r dim nowrap">${fmtT(x.ts)}</td></tr>`;
+    }).join('');
+
+    return renderTopLiveRow(`Top Destinations (${rLabel})`, bytes(totAll), topItems, 'Live Destinations (Now)', rateHdr, livePills) +
+      `<div class="card"><div class="hhead pad" style="border-bottom:1px solid var(--line,rgba(128,128,128,.15));"><b>Destinations (${esc(rLabel)})</b><span class="grow"></span>${pauseBtnHtml}<input type="search" placeholder="Search destinations…" ${filterScript} style="padding:4px 8px;border-radius:6px;border:1px solid var(--line,rgba(128,128,128,.25));background:transparent;color:inherit;font-size:12px;"><span class="dim small" style="margin-left:8px;">Total: ${bytes(totAll)}</span></div>` +
+      `<div class="tblwrap"><table><thead><tr><th class="nowrap">SR NO.</th>${thSort('host', 'DESTINATION')}${thSort('open', 'ACTIVE / OPEN')}${thSort('flows', 'FLOWS', true)}${thSort('rx', 'DOWNLOAD', true)}${thSort('tx', 'UPLOAD', true)}${thSort('tot', 'TOTAL', true)}<th>SHARE</th>${thSort('ts', 'DATE', true)}${thSort('ts', 'TIME', true)}</tr></thead><tbody>${rows || `<tr><td colspan="10" class="dim">${emptyMsg}</td></tr>`}</tbody></table></div></div>`;
+  }
+
+  if (tab === 'live_activity') {
+    const todayKey = getAllKnownDays()[0] || dkey(new Date());
+    const todayDev = (DAYC[todayKey] && !DAYC[todayKey]._err && DAYC[todayKey].dev && !Array.isArray(DAYC[todayKey].dev))
+      ? DAYC[todayKey].dev[d.mac] : null;
+    const liveEntries = liveFlows.map(f => ({
+      live: true,
+      ts: maxNowTs,
+      host: f[0] || 'Connection',
+      ip: '',
+      app: f[4] || '',
+      pr: f[1] || '',
+      pt: f[2] || '',
+      rx: +f[3] || 0,
+      tx: 0
+    }));
+    const seenKeys = new Set();
+    const histEntries = [];
+    const pushHist = (rawTs, appN, hostN, ipN, prN, ptN, rxN, txN) => {
+      const ts = clampPast(rawTs > 1e12 ? Math.floor(rawTs / 1000) : (+rawTs || 0));
+      if (!ts || ts <= 946684800) return;
+      if (a.range === '1h' && !in1h(ts)) return;
+      const hostStr = hostN || ipN || '';
+      if (!hostStr) return;
+      const dk = `${ts}::${hostStr}::${appN || ''}::${prN || ''}`;
+      if (seenKeys.has(dk)) return;
+      seenKeys.add(dk);
+      histEntries.push({
+        live: false,
+        ts,
+        host: hostStr,
+        ip: ipN && ipN !== hostStr ? ipN : '',
+        app: appN || '',
+        pr: prN || '',
+        pt: ptN || '',
+        rx: +rxN || 0,
+        tx: +txN || 0
+      });
+    };
+    (a.flows || []).forEach(f => pushHist(f.ts, f.app, f.host, f.ip, f.pr, f.pt, f.rx, f.tx));
+    if (todayDev && Array.isArray(todayDev.flw)) {
+      todayDev.flw.forEach(f => {
+        if (Array.isArray(f)) pushHist(f[0], f[1], f[2], f[3], f[4], f[5], f[6], f[7]);
+      });
+    }
+    if (todayDev && todayDev.dst2 && !Array.isArray(todayDev.dst2)) {
+      Object.entries(todayDev.dst2).forEach(([k, v]) => {
+        if (!Array.isArray(v) || !(+v[3] > 946684800)) return;
+        const [hName, ipAddr] = k.split('|');
+        pushHist(+v[3], '', hName || ipAddr || k, ipAddr || '', '', '', +v[0] || 0, +v[1] || 0);
+      });
+    }
+    const combined = a.range === 'live' ? liveEntries : [...liveEntries, ...histEntries];
+    const dirMul = sortState.dir === 'asc' ? 1 : -1;
+    const sortedAct = combined.slice().sort((x, y) => {
+      if (sortState.col === 'ts') {
+        if (x.live !== y.live) return sortState.dir === 'asc' ? (x.live ? 1 : -1) : (x.live ? -1 : 1);
+        return ((x.ts || 0) - (y.ts || 0)) * dirMul;
+      }
+      const acc = {
+        host: r => r.host,
+        app: r => r.app || '',
+        pr: r => `${r.pr || ''}${r.pt || ''}`,
+        rx: r => r.rx || 0,
+        tx: r => r.tx || 0
+      }[sortState.col];
+      const va = acc ? acc(x) : x.ts, vb = acc ? acc(y) : y.ts;
+      if (typeof va === 'number' && typeof vb === 'number') return (va - vb) * dirMul;
+      return String(va || '').localeCompare(String(vb || '')) * dirMul;
+    });
+    const viewAct = (isPaused && S.devSnap[tab]?.key === snapKey) ? S.devSnap[tab].list : sortedAct;
+    if (!isPaused) S.devSnap[tab] = { key: snapKey, list: sortedAct };
+    const rows = viewAct.map((r, idx) => {
+      const proto = r.pr ? `${esc(r.pr).toUpperCase()}${r.pt ? ':' + esc(r.pt) : ''}` : '<span class="dim">—</span>';
+      const timeCell = r.live
+        ? `<span style="color:#16a34a;font-weight:600;">● Active now</span><div class="dim small">${fmtT(r.ts)}</div>`
+        : `<span>${fmtT(r.ts)}</span><div class="dim small">${fmtD(r.ts)}</div>`;
+      return `<tr><td class="dim nowrap">${idx + 1}</td>` +
+        `<td class="brk"><span class="inl">${domTile(r.host, 12, 'mini')}<b>${esc(r.host)}</b></span>${r.ip ? `<div class="dim small">${esc(r.ip)}</div>` : ''}</td>` +
+        `<td>${r.app ? `<span class="inl">${appTile(r.app, 12, 'mini')}${esc(r.app)}</span>` : resolveApp(r.host) ? `<span class="inl">${domTile(r.host, 12, 'mini')}${esc(resolveApp(r.host).k)}</span>` : '<span class="dim">—</span>'}</td>` +
+        `<td class="nowrap">${proto}</td>` +
+        `<td class="r nowrap">${r.rx > 0 ? bytes(r.rx) : '<span class="dim">—</span>'}</td>` +
+        `<td class="r nowrap">${r.tx > 0 ? bytes(r.tx) : '<span class="dim">—</span>'}</td>` +
+        `<td class="r nowrap">${timeCell}</td></tr>`;
+    }).join('');
+    return `<div class="card"><div class="hhead pad" style="border-bottom:1px solid var(--line,rgba(128,128,128,.15));"><b>Live Activity (${esc(rLabel)})</b><span class="dim small" style="margin-left:8px;">${liveEntries.length} active now</span><span class="grow"></span>${pauseBtnHtml}<input type="search" placeholder="Search website, host, app…" ${filterScript} style="padding:4px 8px;border-radius:6px;border:1px solid var(--line,rgba(128,128,128,.25));background:transparent;color:inherit;font-size:12px;"></div>` +
+      `<div class="tblwrap"><table><thead><tr><th class="nowrap">SR NO.</th>${thSort('host', 'WEBSITE / HOST')}${thSort('app', 'APPLICATION')}${thSort('pr', 'PROTOCOL')}${thSort('rx', 'DOWNLOAD', true)}${thSort('tx', 'UPLOAD', true)}${thSort('ts', 'TIME / STATUS', true)}</tr></thead><tbody>${rows || `<tr><td colspan="7" class="dim">${emptyMsg}</td></tr>`}</tbody></table></div></div>`;
+  }
+
+    if (tab === 'flows') {
+    const totAll = a.flows.reduce((s, f) => s + (f.rx || 0) + (f.tx || 0), 0);
+    const sortedTopFlows = a.flows.slice().sort((x, y) => ((y.rx || 0) + (y.tx || 0)) - ((x.rx || 0) + (x.tx || 0)));
+    const topItems = sortedTopFlows.slice(0, 5).map(f => {
+      const tot = (f.rx || 0) + (f.tx || 0);
+      const label = f.app ? `${f.host || f.ip} · ${f.app}` : (f.host || f.ip || 'Flow');
+      return { name: label, icon: f.app ? appTile(f.app, 12, 'mini') : domTile(f.host, 12, 'mini'), val: tot || 1, lbl: bytes(tot) };
+    });
+    const livePills = liveFlows.slice(0, 8).map(f => ({
+      name: f[0] || 'Connection',
+      icon: f[4] ? appTile(f[4], 14, 'md') : domTile(f[0], 14, 'md'),
+      sub: `${String(f[1] || '').toUpperCase()}${f[2] ? ':' + f[2] : ''}${f[4] ? ' · ' + f[4] : ''}`
+    }));
+    const liveSeedFlows = (a.range === 'live') ? (d.flows || []).map(f => ({ ts: D.ts || nowSec, app: f[4] || '', host: f[0] || '', ip: '', pr: f[1] || '', pt: f[2] || '', rx: +f[3] || 0, tx: 0 })) : [];
+      const baseFlows = (a.range === 'live' && liveSeedFlows.length) ? liveSeedFlows : a.flows.filter(f => in1h(f.ts));
+      const tableFlows = sortList(baseFlows, {
+      ts: f => resolveTs(f.ts),
+      app: f => f.app || '',
+      host: f => f.host || f.ip || '',
+      pr: f => `${f.pr || ''}${f.pt || ''}`,
+      rx: f => f.rx || 0,
+      tx: f => f.tx || 0
+    });
+    const viewFlows = (isPaused && S.devSnap[tab]?.key === snapKey) ? S.devSnap[tab].list : tableFlows;
+    if (!isPaused) S.devSnap[tab] = { key: snapKey, list: tableFlows };
+    const rows = viewFlows.map((f, idx) =>
+      `<tr><td class="dim nowrap">${idx + 1}</td><td>${f.app ? `<span class="inl">${appTile(f.app, 10, 'mini')}${esc(f.app)}</span>` : resolveApp(f.host) ? `<span class="inl">${domTile(f.host, 10, 'mini')}${esc(resolveApp(f.host).k)}</span>` : '<span class="dim">—</span>'}</td>` +
+      `<td class="brk"><span class="inl">${domTile(f.host, 10, 'mini')}<b>${esc(f.host || f.ip)}</b></span>${f.ip && f.ip !== f.host ? `<div class="dim small">${esc(f.ip)}</div>` : ''}</td>` +
+      `<td>${esc(f.pr).toUpperCase()}${f.pt ? ':' + esc(f.pt) : ''}</td>` +
+      `<td class="r nowrap">${bytes(f.rx)}</td>` +
+      `<td class="r nowrap">${bytes(f.tx)}</td>` +
+      `<td class="r dim nowrap">${fmtD(f.ts)}</td>` +
+      `<td class="r dim nowrap">${fmtT(f.ts)}</td></tr>`
+    ).join('');
+
+    return renderTopLiveRow(`Top Flows (${rLabel})`, bytes(totAll), topItems, 'Live Flows (Now)', `${liveFlows.length} open conns`, livePills) +
+      `<div class="card"><div class="hhead pad" style="border-bottom:1px solid var(--line,rgba(128,128,128,.15));"><b>Flows (${esc(rLabel)})</b><span class="grow"></span>${pauseBtnHtml}<input type="search" placeholder="Search flows…" ${filterScript} style="padding:4px 8px;border-radius:6px;border:1px solid var(--line,rgba(128,128,128,.25));background:transparent;color:inherit;font-size:12px;"><span class="dim small" style="margin-left:8px;">Total: ${bytes(totAll)}</span></div>` +
+      `<div class="tblwrap"><table><thead><tr><th class="nowrap">SR NO.</th>${thSort('app', 'CLASSIFICATION')}${thSort('host', 'DESTINATION')}${thSort('pr', 'TRANSPORT')}${thSort('rx', 'DOWNLOAD', true)}${thSort('tx', 'UPLOAD', true)}${thSort('ts', 'DATE', true)}${thSort('ts', 'TIME', true)}</tr></thead><tbody>${rows || `<tr><td colspan="8" class="dim">${emptyMsg}</td></tr>`}</tbody></table></div></div>`;
+  }
+
+  const dSet = new Set(a.dates), macLow = String(d.mac || '').toLowerCase(), todayKey = dkey(new Date());
+  const rawEvs = D.events.filter(e => String(e.who || '').toLowerCase() === macLow && (a.range === 'all' || dSet.has(dkey(new Date(e.ts * 1000)))) && in1h(e.ts));
+  if (Array.isArray(d.roams)) {
+    for (const r of d.roams) {
+      const rTs = Array.isArray(r) ? +r[0] : +(r.ts || r.t || 0);
+      if (!rTs || !in1h(rTs)) continue;
+      if (a.range !== 'all' && !dSet.has(dkey(new Date(rTs * 1000)))) continue;
+      if (rawEvs.some(e => e.kind === 'roam' && Math.abs(e.ts - rTs) < 45)) continue;
+      const fromNm = Array.isArray(r) ? nodeNm(r[1], true) : nodeNm(r.from, true);
+      const toNm = Array.isArray(r) ? nodeNm(r[2], true) : nodeNm(r.to, true);
+      rawEvs.push({ ts: rTs, who: d.mac, kind: 'roam', text: `Roamed from ${fromNm} to ${toNm}.` });
+    }
+  }
+  if (!rawEvs.length && !d.offline && !d.private && (a.range === 'all' || a.range === 'live' || dSet.has(todayKey))) {
+    const seedTs = d.connected_s ? Math.max(1, Math.floor((D.ts || nowSec) - d.connected_s)) : (d.first_seen || nowSec);
+    const seedTxt = d.link === 'wifi'
+      ? `Connected to ${d.ssid || 'Wi-Fi'} (${d.band || '?'} GHz${d.channel ? ', ch. ' + d.channel : ''}${d.sig ? ', ' + d.sig + ' dBm' : ''}).`
+      : d.link === 'wired'
+        ? `Connected via Wired LAN${d.port ? ' (' + d.port + ')' : ''}${d.ip ? ' · ' + d.ip : ''}.`
+        : `Active on local network${d.ip ? ' · ' + d.ip : ''}.`;
+    rawEvs.push({ ts: seedTs, who: d.mac, kind: 'join', text: seedTxt });
+  }
+  rawEvs.sort((x, y) => y.ts - x.ts);
+  const evs = sortList(rawEvs, {
+    text: e => e.text || '',
+    ts: e => resolveTs(e.ts)
+  });
+  const viewEvs = (isPaused && S.devSnap[tab]?.key === snapKey) ? S.devSnap[tab].list : evs;
+  if (!isPaused) S.devSnap[tab] = { key: snapKey, list: evs };
+  const evRows = viewEvs.map((e, idx) =>
+    `<tr><td class="dim nowrap">${idx + 1}</td><td>${unitNb(esc(e.text))}</td>` +
+    `<td class="r dim nowrap">${fmtD(e.ts)}</td>` +
+    `<td class="r dim nowrap">${fmtT(e.ts)}</td></tr>`
+  ).join('');
+  return `<div class="card"><div class="hhead pad" style="border-bottom:1px solid var(--line,rgba(128,128,128,.15));"><b>Connectivity Logs (${esc(rLabel)})</b><span class="grow"></span>${pauseBtnHtml}<input type="search" placeholder="Search events…" ${filterScript} style="padding:4px 8px;border-radius:6px;border:1px solid var(--line,rgba(128,128,128,.25));background:transparent;color:inherit;font-size:12px;"></div>` +
+    `<div class="tblwrap"><table><thead><tr><th class="nowrap">SR NO.</th>${thSort('text', 'CONNECTIVITY EVENT')}${thSort('ts', 'DATE', true)}${thSort('ts', 'TIME', true)}</tr></thead><tbody>${evRows || '<tr><td colspan="4" class="dim">No join/leave events recorded for this range.</td></tr>'}</tbody></table></div></div>`;
+}
+
+document.addEventListener('click', e => {
+  const b = e.target.closest('[data-devtab]');
+  if (b) { S.devTab = b.dataset.devtab; drawDetail(true); return; }
+  const pb = e.target.closest('[data-pausetab]');
+  if (pb) {
+    S.devPaused = S.devPaused || {};
+    S.devSnap = S.devSnap || {};
+    const t = pb.dataset.pausetab;
+    S.devPaused[t] = !S.devPaused[t];
+    if (!S.devPaused[t]) delete S.devSnap[t];
+    drawDetail(true);
+    return;
+  }
+  const rb = e.target.closest('[data-resetsort]');
+  if (rb) {
+    S.devSort = S.devSort || {};
+    S.devPaused = S.devPaused || {};
+    S.devSnap = S.devSnap || {};
+    const t = rb.dataset.resetsort;
+    S.devSort[t] = { col: 'ts', dir: 'desc' };
+    S.devPaused[t] = false;
+    delete S.devSnap[t];
+    drawDetail(true);
+    return;
+  }
+  const th = e.target.closest('[data-sorttab][data-sortcol]');
+  if (th) {
+    S.devSort = S.devSort || {};
+    const t = th.dataset.sorttab, c = th.dataset.sortcol;
+    const cur = S.devSort[t];
+    S.devSort[t] = { col: c, dir: cur && cur.col === c && cur.dir === 'desc' ? 'asc' : 'desc' };
+    drawDetail(true);
+  }
+});
+document.addEventListener('change', e => {
+  if (e.target && e.target.id === 'devRangeSel' && e.target.value) {
+    S.devRange = e.target.value;
+    e.target.blur();
+    drawDetail(true);
+  }
+});
 $('detail').addEventListener('input', e => {
   if (e.target.id !== 'recordSearch') return;
   recordsView.query = e.target.value;
@@ -1990,29 +3068,49 @@ $('detail').addEventListener('change', e => {
   $('detail').querySelector(`[data-record="${field}"]`)?.focus({ preventScroll: true });
 });
 function drawDetail(force) {
-  if (!force && pressed != null) return;
   const d = D.byMac[S.sel], box = $('detail');
-  // Update readings without replacing an open menu or the search caret.
-  const focused = !force && d && d.mac === S.panelMac && !d.private && box.contains(document.activeElement);
-  const editing = focused && document.activeElement.matches('#recordSearch,select[data-record]');
-  if (focused && !editing && document.activeElement.tagName === 'SELECT') return;
-  if (!d) { put(box, D.devices.length + D.offline.length ? '<div class="card pad dim">Pick a device from the list.</div>'
-    : '<div class="card pad dnone"><b>No devices seen yet</b><p>Phones, laptops and TVs show up here within a minute of joining Wi-Fi or plugging in, with their speed' + (apOff('dns') ? ' and signal' : ', signal and apps') + '.</p></div>'); return; }
+  if (d && S.devSelMac !== d.mac) {
+    S.devSelMac = d.mac;
+    S.devRange = 'all';
+    S.devTab = S.devTab || 'overview';
+  }
+  const devAna = d ? buildDevAnalytics(d, S.devRange || 'all') : null;
+  // (a select being used is not swapped under the pointer by the 2 s refresh; its change redraws with force)
+  if (!force && box.contains(document.activeElement) && ['SELECT', 'INPUT'].includes(document.activeElement.tagName)) return;
+  const scrollEl = box.closest('main, #main, .main, .page') || document.scrollingElement || document.documentElement;
+  const prevElTop = scrollEl ? scrollEl.scrollTop : 0;
+  const prevWinY = window.scrollY || document.documentElement.scrollTop || 0;
+  const prevWinX = window.scrollX || document.documentElement.scrollLeft || 0;
+  const prevTblTop = box.querySelector('.tblwrap')?.scrollTop || 0;
+  if (box.offsetHeight > 0) {
+    box.style.minHeight = box.offsetHeight + 'px';
+    box.style.overflowAnchor = 'none';
+  }
+  if (!d) { box.innerHTML = D.devices.length + D.offline.length ? '<div class="card pad dim">Pick a device from the list.</div>'
+    : '<div class="card pad dnone"><b>No devices seen yet</b><p>Phones, laptops and TVs show up here within a minute of joining Wi-Fi or plugging in, with their speed' + (apOff('dns') ? ' and signal' : ', signal and apps') + '.</p></div>'; return; }
   const s = snap(), wifi = d.link === 'wifi', wired = d.link === 'wired', apn = wifi ? apOf(d) : null;
   const r = (d.node ? s.apRadioById.get(d.radio) : s.radioById.get(d.radio) || s.radioByBand.get(d.band)) || {};
-  const dv = !d.offline ? vpnDv(d) : null;
   const act = d.act;
   const W = 1000, H = 110, sl = sigLines(d, W, H);
   const line = (a, f, cls) => a.length > 1 ? `<path d="${a.map((v, i) => `${i ? 'L' : 'M'}${(W - (a.length - 1 - i) * (W / 95)).toFixed(1)} ${(H - 6 - f(v) * (H - 16)).toFixed(1)}`).join(' ')}" class="${cls}"/>` : '';
   const am = Math.max(1, ...act);
-  const health = act.length > 1 || sl ? `<svg viewBox="0 0 ${W} ${H}" preserveAspectRatio="none" role="img" aria-label="${sl ? (sl.nodes ? 'Signal on each access point' : 'Signal') + (act.length > 1 ? ' and activity' : '') : 'Activity'}, last 24 hours">${(sl ? sl.svg : '') + line(act, v => v / am, 'ln-d')}</svg>${sl ? sl.ylab : ''}`
+  const health = act.length > 1 || sl ? `<svg viewBox="0 0 ${W} ${H}" preserveAspectRatio="none" role="img" aria-label="${sl ? (sl.nodes ? 'Signal on each access point' : 'Signal') + (act.length > 1 ? ' and activity' : '') : 'Activity'}, last 24 hours">${(sl ? sl.svg : '') + line(act, v => v / am, 'ln-d')}</svg>`
     : `<p>${d.rate_src || wifi ? 'The 24-hour chart fills in every 15 minutes.' : onMain(d) ? `No activity reading for this device: its traffic does not pass through this ${BOX()}.` : `No activity reading for this device: the ${BOX()} does not measure its traffic.`}</p>`;
-  if (S.panelMac !== d.mac || d.private) resetRecords();
-  if (S.panelMac !== d.mac) Object.assign(S, { panelMac: d.mac, tab: 'overview', logRange: 'all', activityRange: 'live', activityKind: 'apps', recordLimit: 50 });
-  const tabs = [['overview', 'Overview'], ...(d.private ? [] : [['activity', 'Activity'], ['logs', 'Logs']]), ['controls', 'Controls']];
-  if (!tabs.some(([key]) => key === S.tab)) S.tab = 'overview';
+  // (a device's moves are listed in its Roaming card, not twice)
+  const evs = D.events.filter(e => String(e.who || '').toLowerCase() === String(d.mac || '').toLowerCase() && !(d.roams.length && e.kind === 'roam' && e.ts >= D.ts - 86400)).slice(-30).reverse();
+  const warnI = '<svg class="warn" viewBox="0 0 24 24" aria-label="Warning"><path d="M12 3 2 21h20L12 3zM12 10v4M12 17.5h.01"/></svg>';
+  const fb = D.has('flow_bytes'), noSites = !D.has('dns') ? esc(D.why('dns')) : d.domains == null ? 'Per-device site lists are off, so only app totals are kept. <button class="linkbtn blue" data-go="settings">Change in Settings</button>' : '';
+  const tabs = [['logs', 'Connectivity logs'], ...(apOff('flows') ? [] : [['flows', 'Connections']]), ...(apOff('dns') ? [] : [['doms', 'Talks to']])];
+  if (!tabs.some(t => t[0] === S.tab)) S.tab = 'logs';
+  const liveFlowList = Array.isArray(d.flows) ? d.flows : [];
+  const tbl = S.tab === 'logs'
+    ? `<table><thead><tr><th>Description</th><th class="r">When</th></tr></thead><tbody>${evs.map(e => `<tr><td>${e.kind === 'warn' ? warnI : ''}${unitNb(esc(e.text))}</td><td class="r dim nowrap">${ago(e.ts)}</td></tr>`).join('') || '<tr><td colspan="2" class="dim">Nothing logged for this device yet.</td></tr>'}</tbody></table>`
+    : S.tab === 'flows'
+    ? `<table><thead><tr><th>Destination</th><th>App</th><th>Protocol</th><th class="r">Port</th><th class="r"${fb ? '' : ` tabindex="0" data-tip="${esc(D.why('flow_bytes'))}"`}>Data</th></tr></thead><tbody>${D.has('flows') ? liveFlowList.map(f => `<tr><td class="brk">${esc(f[0])}</td><td>${f[4] ? `<span class="inl">${appTile(f[4], 10, 'mini')}${esc(f[4])}</span>` : '<span class="dim">—</span>'}</td><td>${esc(f[1]).toUpperCase()}</td><td class="r">${esc(f[2])}</td><td class="r nowrap">${fb && num(f[3]) ? bytes(f[3]) : '<span class="dim">—</span>'}</td></tr>`).join('') || '<tr><td colspan="5" class="dim">No open internet connections right now.</td></tr>' : `<tr><td colspan="5" class="dim">${esc(D.why('flows'))}</td></tr>`}</tbody></table>`
+    : `<table><thead><tr><th>Domain</th><th class="r">Lookups (recent)</th></tr></thead><tbody>${noSites ? `<tr><td colspan="2" class="dim">${noSites}</td></tr>` : d.domains.map(x => `<tr><td class="brk">${esc(x[0])}</td><td class="r">${esc(x[1])}</td></tr>`).join('') || `<tr><td colspan="2" class="dim">${D.dns.logging ? 'No lookups recently.' : 'Turns on with DNS logging.'}</td></tr>`}</tbody></table>`;
   const cap = S.caps[d.mac], left = cap ? Math.ceil((cap - Date.now()) / 1000) : 0, canCap = D.has('capture'), canBlock = D.has('block');
   const hop = (ic, t, ...sub) => `<div class="hop"><div class="hi">${ic}</div><div class="hx"><b>${t}</b>${sub.filter(Boolean).map(x => `<span>${x}</span>`).join('')}</div></div>`;
+  const sx = box.querySelector('.tblwrap')?.scrollLeft || 0;
   const rate = v => d.offline || v == null ? '—' : mbps(v) + ' Mbps';
   const up = away(d), U = D.uplink || {}, bare = up && d.down_bps == null;   // bare: nothing about it is measured here
   const when = d.offline ? (d.last_seen ? 'Last seen ' + ago(d.last_seen) : 'Offline') : d.connected_s ? 'Connected ' + dur(d.connected_s) : d.first_seen ? 'First seen ' + ago(d.first_seen) : '';
@@ -2023,73 +3121,329 @@ function drawDetail(force) {
   const via = d.offline ? hop(svgI('radio'), 'Network', 'Not connected')
     : up ? ''
     : wifi && d.node ? hop(svgI('ap'), esc(apName(d)), d.held ? `Link unknown${apn && apn.last_ok ? `: it last answered ${ago(apn.last_ok)}` : ''}` : `${d.band} GHz, ch. ${esc(d.channel || r.channel || '—')}${r.width_mhz ? `, ${esc(r.width_mhz)} MHz` : ''}`)
-    : wifi ? hop(svgI('radio'), `${d.band} GHz radio`, `Ch. ${esc(d.channel || r.channel || '—')}, ${esc(r.width_mhz || '—')} MHz`)
+    : wifi ? hop(svgI('radio'), `${d.band} GHz radio`, `Ch. ${esc(d.channel || r.channel || '—')}, ${esc(d.width_mhz || r.width_mhz || '—')} MHz`)
     : wired && d.node ? hop(svgI('ap'), esc(apName(d)), d.port ? `Cable, port ${esc(d.port)}` : 'Cable')
     : wired ? hop(svgI('eth'), 'Wired', d.port ? `Port ${esc(d.port)}` : 'Connected by cable')
     : hop(svgI('unknown'), 'Local network', D.has('wifi') ? 'Wi-Fi or cable, not known' : esc(D.why('wifi')));
-  const parents = !d.offline && !up ? PM.upstreamAps(apOf(d), D.nodeById) : [];
-  const chain = parents.map(({ node, port }) => `<div class="wire"></div>${hop(svgI('ap'), esc(node.name), 'Port ' + esc(port))}`).join('');
-  const wire1 = wifi && d.tx_bps && !d.held ? Math.round(d.tx_bps / 1e6) + ' Mbps' : wired && d.speed_mbps ? d.speed_mbps + ' Mbps' : '';
-  const usage = `Daily usage <svg class="li" width="15" height="15" viewBox="0 0 24 24" aria-hidden="true"><path d="M5 19 19 5M6 5h13v13"/></svg>`;
-  const header = `
-      ${deviceHeading(d)}
-      <button class="btn dusage" data-k="desktop" data-usage="${esc(d.mac)}">${usage}</button>
-      <div class="dstats">
-        ${bare ? '' : `<span>Download<b>${rate(d.down_bps)}</b></span><span>Upload<b>${rate(d.up_bps)}</b></span>`}
-        ${stats}
-      </div>`;
-  if (editing) {
-    put(box.querySelector('.dhead'), header);
-    return refreshRecordRows();
-  }
-  const html = `
-    <div class="dnav">
-      <button class="linkbtn dback" data-back><svg viewBox="0 0 24 24" aria-hidden="true"><path d="m15 6-6 6 6 6"/></svg>Devices</button>
-      <button class="linkbtn" data-k="mobile" data-usage="${esc(d.mac)}">${usage}</button>
-    </div>
-    <div class="card dhead">${header}</div>
-    <div class="devtabs" role="group" aria-label="Device sections">${tabs.map(([key, label]) => `<button data-tab="${key}" aria-pressed="${S.tab === key}">${label}</button>`).join('')}</div>
-    ${S.tab === 'activity' || S.tab === 'logs' ? deviceRecords(d) : ''}
-    <div class="devsection"${S.tab === 'overview' ? '' : ' hidden'}>
-    <div class="card path${parents.length ? ' chain' : ''}${parents.length > 1 || (parents.length && dv?.hop) ? ' longchain' : ''}" role="group" aria-label="Path to the internet">
-      ${hop(devIcon(d), esc(d._c.label), esc(d.ip || d.ip6.find(a => !/^fe80:/i.test(a)) || '—'), `<span class="mono">${esc(d.mac)}</span>${isRandom(d.mac) ? ' (private)' : ''}`, !d.offline && d.latency_ms != null ? `${deviceLatency(d.latency_ms)} to router` : '')}
-      ${up ? `<div class="wire"></div>${hop(svgI('gw'), 'Main router', esc(U.gateway_ip4 || ''))}` : `<div class="wire dash"><span>${wire1}</span></div>
-      ${via}${chain}
-      <div class="wire"></div>
-      ${hop(svgI(D.ap ? 'radio' : 'gw'), esc(D.router.model || Box()), esc(D.ap ? U.ip4 || D.router.lan_ip || '' : (segOf(d) || {}).ip4 || D.router.lan_ip || ''))}
-      <div class="wire"><span>${num(D.wan.latency_ms.isp) && !D.bridge ? Math.round(D.wan.latency_ms.isp) + ' ms' : ''}</span></div>
-      ${D.ap && !D.bridge ? hop(svgI('gw'), 'Main router', esc(U.gateway_ip4 || '')) : hop(ispGlyph(20), esc(ispName()), esc(D.wan.ip4 || ''))}
-      ${dv && dv.hop ? `<div class="wire"></div>${hop(`<svg class="li" viewBox="0 0 24 24" width="20" height="20">${VPN_SHIELD}</svg>`, esc(dv.hop.name), esc(dv.hop.server))}` : ''}`}
-    </div>
-    ${trafficChart(d)}
-    ${d.private ? '' : usingNow(d)}
-    ${d.private || (bare && act.length < 2) ? '' : `<div class="card">
-      <div class="hhead"><b>Last 24 hours</b>${sl ? sl.legend : ''}<span class="chipx"><i class="sw-d"></i>Activity</span><span class="grow"></span><span class="dim small">${when}</span></div>
-      <div class="health">${health}</div>${act.length > 1 || sl ? '<div class="hax" aria-hidden="true"><span>24 h ago</span><span>12 h ago</span><span>Now</span></div>' : ''}
+  const wire1Rate = wifi && d.tx_bps && !d.held ? Math.round(d.tx_bps / 1e6) + ' Mbps' : wired && d.speed_mbps ? d.speed_mbps + ' Mbps' : '';
+  const fmtLat = v => num(v) ? (v < 10 ? v.toFixed(1) : Math.round(v)) + ' ms' : '';
+  const wire1 = [wire1Rate, fmtLat(d.latency_ms)].filter(Boolean).join(' · ');
+  const lanLat = D.wan && D.wan.latency_ms && num(D.wan.latency_ms.lan) ? fmtLat(D.wan.latency_ms.lan) : '';
+  const topBar = d ? renderDevTopBar(d, S.devRange || 'all', S.devTab || 'overview') : '';
+  const liveHtml = d && !d.private ? usingNow(d) : '';
+  const actHtml = d && !(d.private || (bare && act.length < 2)) ? `<div class="card pad lk-24h-card" style="display:flex;flex-direction:column;justify-content:space-between;">
+      <div><div class="lk-sec-hd"><span class="lk-sec-ico"><svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="2"><polyline points="22 12 18 12 15 21 9 3 6 12 2 12"/></svg></span><b>Last 24 Hours</b>${sl ? sl.legend : ''}<span class="chipx"><i class="sw-d"></i>Activity</span><span class="grow"></span><span class="dim small">${when}</span></div>
+      <div class="lk-24h-chart${sl ? ' has-y' : ''}">${sl ? `<div class="health-y" aria-hidden="true">${sl.ylab}</div>` : ''}<div class="health">${health}</div>${act.length > 1 || sl ? '<div class="hax" aria-hidden="true"><span>24 h ago</span><span>12 h ago</span><span>Now</span></div>' : ''}</div></div>
       <div class="appsrow"${apOff('dns') ? ' hidden' : ''}>${d.apps.slice(0, 8).map(([n, c]) => `<span title="${esc(n)}: ${esc(c)} lookups">${appTile(n, 10, 'mini')}${esc(n)} <em>${esc(c)}</em></span>`).join('') || `<span class="dim">${!D.has('dns') ? esc(D.why('dns')) : D.dns.logging ? 'No app traffic recently.' : 'App breakdown turns on with DNS logging.'}</span>`}</div>
-    </div>`}
-    ${d.roams.length ? roamCard(d) : ''}
-    </div>
-    <div class="devsection"${S.tab === 'controls' ? '' : ' hidden'}>
-    <div class="card">
-      ${vpnCtl(d)}
-      <div class="btns">
-        ${d.offline || up ? '' : `<button class="btn" data-act="capture" ${left > 0 || !canCap ? 'aria-disabled="true"' : ''}${canCap ? '' : ` data-tip="${esc(D.why('capture'))}"`}>${left > 0 ? `Capturing… ${left} s` : 'Capture 30 seconds'}</button>`}
-        ${cap && left <= 0 ? `<a class="btn" data-dl href="api/x?op=pcap&mac=${encodeURIComponent(d.mac)}" download="${d.mac.replace(/:/g, '')}.pcap">Download capture</a>` : ''}
-        <span class="grow"></span>
-        ${canBlock || d.blocked ? `<button class="btn ${d.blocked ? '' : 'dng'}" data-act="${d.blocked ? 'unblock' : 'block'}">${d.blocked ? 'Unblock' : 'Block internet'}</button>`
-          : apOff('block') ? ''
-          : `<button class="btn" aria-disabled="true" data-tip="${esc(D.why('block'))}">Block internet</button>`}
+    </div>` : '<div class="card pad" style="display:flex;flex-direction:column;justify-content:space-between;"><div class="lk-sec-hd"><span class="lk-sec-ico"><svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="2"><polyline points="22 12 18 12 15 21 9 3 6 12 2 12"/></svg></span><b>Last 24 Hours</b></div><p class="dim small" style="margin:auto 0">24-hour activity history is hidden or unavailable for this device.</p></div>';
+  const isOv = (S.devTab || 'overview') === 'overview', isMob = window.innerWidth <= 768;
+  const isActiveFlow = !d.offline && ((d.down_bps || 0) + (d.up_bps || 0)) > 10000;
+  const heroNode = nd =>
+    `<div class="lk-hn${nd.active ? ' on' : ''}" title="${esc(nd.title)}${nd.sub1 ? ' · ' + esc(nd.sub1) : ''}">` +
+      `<div class="lk-hn-ic">${nd.ic}</div>` +
+      `<div class="lk-hn-t">${esc(nd.title)}</div>` +
+      `${nd.sub1 ? `<div class="lk-hn-s">${esc(nd.sub1)}</div>` : ''}` +
+    `</div>`;
+  const heroWire = (w, rev) =>
+    `<div class="lk-hw${w.active && isActiveFlow ? ' flow' : ''}${rev ? ' rev' : ''}">` +
+      `<span class="lk-hw-ln"></span>` +
+      `${w.active && isActiveFlow ? '<i class="lk-hw-dot" aria-hidden="true"></i>' : ''}` +
+      `${w.label ? `<em class="lk-hw-ms">${esc(w.label)}</em>` : ''}` +
+    `</div>`;
+
+  const vpnHop = !d.offline && vpnDv(d) && vpnDv(d).hop ? vpnDv(d).hop : null;
+  const ispNodeData = D.ap && !D.bridge
+    ? { ic: svgI('gw'), title: 'Main Router', sub1: U.gateway_ip4 || '', sub2: '', active: !d.offline }
+    : { ic: ispGlyph(18), title: ispName(), sub1: D.wan.ip4 || '', sub2: '', active: !d.offline };
+  const routerNodeData = {
+    ic: svgI(D.ap ? 'radio' : 'gw'),
+    title: D.router.model || Box(),
+    sub1: D.ap ? (U.ip4 || D.router.lan_ip || '') : ((segOf(d) || {}).ip4 || D.router.lan_ip || ''),
+    sub2: '',
+    active: !d.offline
+  };
+  const devNodeData = {
+    ic: devIcon(d, 18) || svgI(d._c && d._c.ic, 18),
+    title: d._c.label,
+    sub1: d.ip || d.ip6.find(a => !/^fe80:/i.test(a)) || '—',
+    sub2: esc(d.mac),
+    active: !d.offline
+  };
+  const viaNodeData = d.offline
+    ? { ic: svgI('radio'), title: 'Network', sub1: 'Not connected', sub2: '', active: false }
+    : up ? null
+    : wifi && d.node ? { ic: svgI('ap'), title: apName(d), sub1: d.held ? 'Link unknown' : `${d.band} GHz · Ch. ${d.channel || r.channel || '—'}`, sub2: '', active: true }
+    : wifi ? { ic: svgI('radio'), title: `${d.band} GHz Radio`, sub1: `Ch. ${d.channel || r.channel || '—'}, ${d.width_mhz || r.width_mhz || '—'} MHz`, sub2: '', active: true }
+    : wired && d.node ? { ic: svgI('ap'), title: apName(d), sub1: d.port ? `Cable · Port ${d.port}` : 'Cable', sub2: '', active: true }
+    : wired ? { ic: svgI('eth'), title: 'Wired', sub1: d.port ? `Port ${d.port}` : 'Connected by LAN cable', sub2: '', active: true }
+    : { ic: svgI('unknown'), title: 'Local Network', sub1: 'Wi-Fi or cable', sub2: '', active: true };
+
+  // Build full ordered hop chain (supports 2..N chained nodes including VPN and AP parent chains)
+  const ispLat = num(D.wan.latency_ms.isp) && !D.bridge ? Math.round(D.wan.latency_ms.isp) + ' ms' : '';
+  const chainNodes = [];
+  const chainWires = [];
+  const pushHop = (nodeData, wireLabel, wireActive) => {
+    if (chainNodes.length) chainWires.push({ label: wireLabel || '', active: wireActive });
+    chainNodes.push(nodeData);
+  };
+
+  if (vpnHop) {
+    pushHop({ ic: `<svg class="li" viewBox="0 0 24 24" width="18" height="18">${VPN_SHIELD}</svg>`, title: vpnHop.name, sub1: vpnHop.server || 'VPN tunnel', sub2: '', active: true });
+    pushHop(ispNodeData, 'VPN', true);
+  } else {
+    pushHop(ispNodeData);
+  }
+
+  if (up) {
+    pushHop(routerNodeData, num(U.latency_ms) ? Math.round(U.latency_ms) + ' ms' : '', !d.offline);
+    pushHop(devNodeData, '', !d.offline);
+  } else {
+    pushHop(routerNodeData, D.ap && !D.bridge ? (num(U.latency_ms) ? Math.round(U.latency_ms) + ' ms' : '') : ispLat, !d.offline);
+
+    // Walk any upstream AP parent chain (Router -> AP1 -> AP2 -> ... -> leaf AP), for both Wi-Fi and wired devices
+    const leafApNode = d.node ? apOf(d) : null;
+    const apChain = [];
+    if (!d.offline && leafApNode) {
+      const seen = new Set();
+      let cur = leafApNode;
+      while (cur && !seen.has(PM.nodeKey(cur))) {
+        seen.add(PM.nodeKey(cur));
+        apChain.unshift(cur);
+        const pid = cur.parent && cur.parent.node;
+        cur = pid ? D.nodes.find(x => !x.self && PM.nodeKey(x) === pid) : null;
+      }
+    }
+    const apWireLabel = ap => ap && ap.parent && ap.parent.port ? 'Port ' + ap.parent.port : (ap && num(ap.latency_ms) ? Math.round(ap.latency_ms) + ' ms' : '');
+    if (apChain.length > 1) {
+      for (let i = 0; i < apChain.length - 1; i++) {
+        const apMid = apChain[i];
+        pushHop({
+          ic: svgI('ap'),
+          title: apMid.name,
+          sub1: apMid.ip || (apMid.state === 'ok' ? 'Access Point' : PM.apState(apMid).t),
+          sub2: '',
+          active: apMid.state !== 'down'
+        }, apWireLabel(apMid), apMid.state !== 'down');
+      }
+      const leafAp = apChain[apChain.length - 1];
+      if (viaNodeData) pushHop(viaNodeData, apWireLabel(leafAp) || lanLat, !d.offline);
+    } else if (viaNodeData) {
+      pushHop(viaNodeData, apWireLabel(leafApNode) || lanLat, !d.offline);
+    }
+    pushHop(devNodeData, wire1, !d.offline);
+  }
+
+  // Desktop: sleek horizontal chain. Mobile (Overview only): aligned 2-column snake grid with continuous dashed lines
+  let heroTopoHtml = '';
+  if (isMob && isOv) {
+    const mRows = [], totalRows = Math.ceil(chainNodes.length / 2);
+    for (let rIdx = 0; rIdx < totalRows; rIdx++) {
+      const i0 = rIdx * 2, i1 = i0 + 1, hasSecond = i1 < chainNodes.length, rev = (rIdx % 2) === 1;
+      const n0 = chainNodes[i0], n1 = hasSecond ? chainNodes[i1] : null;
+      const w = hasSecond ? (chainWires[i0] || { label: '', active: !d.offline }) : null;
+      if (!rev) {
+        mRows.push(heroNode(n0) + (hasSecond ? heroWire(w, false) + heroNode(n1) : '<div></div><div></div>'));
+      } else {
+        mRows.push((hasSecond ? heroNode(n1) + heroWire(w, true) : '<div></div><div></div>') + heroNode(n0));
+      }
+      if (rIdx < totalRows - 1) {
+        const bw = chainWires[i1] || { label: '', active: !d.offline };
+        const vFlow = bw.active && isActiveFlow;
+        const vCell = `<div class="lk-mw-v${vFlow ? ' flow' : ''}"><span class="lk-mw-vln"></span>${vFlow ? '<i class="lk-mw-vdot" aria-hidden="true"></i>' : ''}${bw.label ? `<em class="lk-hw-ms">${esc(bw.label)}</em>` : ''}</div>`;
+        mRows.push(`<div class="lk-mw-brow">${rev ? vCell + '<div></div><div></div>' : '<div></div><div></div>' + vCell}</div>`);
+      }
+    }
+    heroTopoHtml = `<div class="lk-mtopo">${mRows.join('')}</div>`;
+  } else {
+    heroTopoHtml = `<div class="lk-htopo${chainNodes.length > 5 ? ' wrap' : ''}">${chainNodes.map((nd, idx) => (idx ? heroWire(chainWires[idx - 1] || { label: '', active: !d.offline }, false) : '') + heroNode(nd)).join('')}</div>`;
+  }
+
+  // Device Statistics Card: labeled throughput legend + average/peak stats + Signal Quality bar + 4-column summary
+  const rtArr = (devRtBuf.get(d.mac) || []).slice(-20);
+  const gPts = rtArr.length >= 1 ? rtArr : [{ rx: d.down_bps || 0, tx: d.up_bps || 0 }];
+  const fmtTp = bps => bps >= 1e6 ? (bps / 1e6).toFixed(bps >= 10e6 ? 1 : 2) + ' Mbps' : bps >= 1e3 ? Math.round(bps / 1e3) + ' Kbps' : Math.round(bps) + ' bps';
+  const rxVals = gPts.map(x => Math.max(0, +(x.rx || 0)));
+  const txVals = gPts.map(x => Math.max(0, +(x.tx || 0)));
+  const avgOf = arr => arr.length ? arr.reduce((a, b) => a + b, 0) / arr.length : 0;
+  const rxAvg = d.offline || bare ? '—' : fmtTp(avgOf(rxVals));
+  const rxPeak = d.offline || bare ? '—' : fmtTp(Math.max(0, ...rxVals));
+  const txAvg = d.offline || bare ? '—' : fmtTp(avgOf(txVals));
+  const txPeak = d.offline || bare ? '—' : fmtTp(Math.max(0, ...txVals));
+
+  const linkCapMbps = wifi && d.tx_bps && !d.held ? Math.max(1, d.tx_bps / 1e6) : wired && d.speed_mbps ? Math.max(1, d.speed_mbps) : null;
+  const linkUtilPct = (!d.offline && linkCapMbps && num(d.down_bps)) ? Math.min(100, Math.round(((d.down_bps + (d.up_bps || 0)) / 1e6) / linkCapMbps * 100)) : 0;
+  const sigPct = wifi && num(d.sig) ? Math.max(4, Math.min(100, Math.round(((d.sig + 95) / 60) * 100))) : null;
+  const sigTone = wifi && num(d.sig) ? (d.sig >= -60 ? '#16a34a' : d.sig >= -72 ? '#f59e0b' : '#ef4444') : '#2563eb';
+  const sigWord = wifi && num(d.sig) ? (d.sig >= -58 ? 'Excellent' : d.sig >= -68 ? 'Good' : d.sig >= -76 ? 'Fair' : 'Weak') : '';
+
+  const statItems = [
+    ...(bare ? [] : [{ l: 'Download', v: rate(d.down_bps) }, { l: 'Upload', v: rate(d.up_bps) }]),
+    ...(up
+      ? [{ l: 'Connected To', v: onMain(d) ? 'Main Router' : 'Not Known' }, ...(bare && d.first_seen ? [{ l: 'First Seen', v: ago(d.first_seen) }] : [])]
+      : wifi
+        ? [{ l: 'Signal', v: d.sig ? `${d.sig} dBm` : '—', cls: d.sig <= -70 ? 'yellow' : '' }, { l: 'Link', v: d.held ? 'Unknown' : d.tx_bps ? `${Math.round(d.tx_bps / 1e6)} Mbps` : '—' }]
+        : wired
+          ? [{ l: 'Port', v: esc(d.port || '—') }, { l: 'Link', v: d.speed_mbps ? `${d.speed_mbps} Mbps` : '—' }]
+          : [{ l: 'Connection', v: d.offline ? '—' : 'Not Known' }, { l: 'Link', v: '—' }])
+  ];
+  const statBarHtml = `<div class="lk-stat-bar">${statItems.map(x => `<div class="lk-sb-item"><span class="dim small">${x.l}</span><b${x.cls ? ` class="${x.cls}"` : ''}>${x.v}</b></div>`).join('')}</div>`;
+
+  const statsCardHtml = `<div class="card pad lk-stats-card" style="display:flex;flex-direction:column;justify-content:space-between;gap:10px;">` +
+    `<div><div class="lk-sec-hd"><span class="lk-sec-ico"><svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="2"><path d="M18 20V10M12 20V4M6 20v-6"/></svg></span><b>Device Statistics</b><span class="grow"></span><span class="dim small">${d.offline ? 'Offline' : when}</span></div>` +
+    `<div class="lk-stat-tp">` +
+      `<div class="lk-stat-tp-hd"><span class="dim small">Realtime Throughput (${gPts.length > 1 ? `last ${gPts.length} samples` : 'current sample'})</span>` +
+        `<span class="lk-stat-leg"><span><i style="background:#16a34a"></i>Download</span><span><i style="background:#2563eb"></i>Upload</span></span></div>` +
+      `<div class="lk-stat-pa">` +
+        `<div class="lk-pa-col"><span class="lk-pa-lbl"><i style="background:#16a34a"></i>Download</span><div class="lk-pa-vals"><span><small>Average</small><b>${rxAvg}</b></span><span><small>Peak</small><b>${rxPeak}</b></span></div></div>` +
+        `<div class="lk-pa-col"><span class="lk-pa-lbl"><i style="background:#2563eb"></i>Upload</span><div class="lk-pa-vals"><span><small>Average</small><b>${txAvg}</b></span><span><small>Peak</small><b>${txPeak}</b></span></div></div>` +
+      `</div>` +
+      `${sigPct != null ? `<div class="lk-viz-bar"><div class="lk-viz-hd"><span class="dim small">Signal Quality (${sigWord})</span><b class="small">${d.sig} dBm</b></div><div class="lk-viz-tr"><i style="width:${sigPct}%;background:${sigTone}"></i></div></div>`
+        : `<div class="lk-viz-bar"><div class="lk-viz-hd"><span class="dim small">Link Utilization</span><b class="small">${linkCapMbps ? linkUtilPct + '% of ' + Math.round(linkCapMbps) + 'M' : '—'}</b></div><div class="lk-viz-tr"><i style="width:${Math.max(linkUtilPct, !d.offline && linkCapMbps ? 4 : 0)}%;background:#2563eb"></i></div></div>`}` +
+    `</div></div>` +
+    `${statBarHtml}` +
+  `</div>`;
+
+  const tabView = devAna ? renderDevView(d, devAna, S.devTab || 'overview', liveHtml, actHtml, '', statsCardHtml) : '';
+  const heroSub = [esc(d._c.kind) + (d._c.guess ? ' (guessed from its traffic)' : ''), d.ip ? `<span class="sen">${esc(d.ip)}</span>` : '', d.mac ? `<span class="sen mono">${esc(d.mac)}</span>` : '', netOf(d).replace(/^ · /, ''), (d.node && !d.offline) ? 'on ' + esc(apName(d)) : ''].filter(Boolean).join(' · ');
+  const heroStatusPill = `<span class="lk-live-pill${d.offline ? ' off' : ''}">● ${d.offline ? 'Offline' : 'Live'}</span>`;
+  const heroSpeeds = d.offline || bare ? '' : `<span class="lk-hero-rates"><span>↓ <b>${rate(d.down_bps)}</b></span><span>↑ <b>${rate(d.up_bps)}</b></span></span>`;
+
+  const heroLeftBlock = `<div class="lk-hero-left${isMob ? ' card pad' : ''}">
+    <div class="lk-hero-top">
+      <span class="bigico" style="border-radius:12px;">${devIcon(d, 28) || svgI(d._c && d._c.ic, 28)}</span>
+      <div class="lk-hero-titles">
+        <h1>${esc(d._c.label)}</h1>
+        <p class="lk-hero-sub">${heroSub}</p>
       </div>
-      ${d.me ? '' : `<p class="apmk">Is this one of your access points? <button class="linkbtn blue" data-act="apmark"${d.blocked ? ` aria-disabled="true" data-tip="${esc(AP_BLOCKED)}"` : ''}>Mark as access point</button></p>`}
     </div>
-    <div class="card pad devprivacy">
-      <div class="devprivacy-row"><div><b id="devPrivacyTitle">Privacy mode</b><p id="devPrivacyHelp">Pause history and cloud sync for this device. It still appears while connected.</p></div>
-        <label class="sw"><input type="checkbox" role="switch" id="devPrivacy" aria-labelledby="devPrivacyTitle" aria-describedby="devPrivacyHelp"${d.private ? ' checked' : ''}${privacyPending.has(d.mac) ? ' disabled' : ''}><i aria-hidden="true"></i></label></div>
-      <div class="devprivacy-row"><p>Erasing history does not delete copies already sent to cloud destinations.</p><button class="btn dng" data-act="erase_history"${privacyPending.has(d.mac) ? ' disabled' : ''}>Erase history</button></div>
-    </div></div>`;
-  if (force) { box.innerHTML = html; box.__h = html; }
-  else put(box, html);
+    <div class="lk-hero-meta">
+      ${heroStatusPill}
+      ${heroSpeeds}
+      ${d.me ? '<span class="tag blu">This device</span>' : ''}${d.blocked ? '<span class="tag red">Blocked</span>' : ''}${(!d.offline && vpnDv(d)) ? `<span class="tag${vpnDv(d).tag.cls ? ' ' + vpnDv(d).tag.cls : ''}">${esc(vpnDv(d).tag.t)}</span>` : ''}
+    </div>
+    ${up ? `<p class="dim small mdl">${onMain(d) ? 'On the main router, not on this access point.' : 'On a cable here or on the main router. This access point can only tell for Wi-Fi.'}</p>` : ''}${mdLine(d.mdns)}
+  </div>`;
+
+  const heroTopoBlock = `<div class="lk-hero-topo${isMob ? ' card pad' : ''}">${heroTopoHtml}</div>`;
+
+  const devCtlBlock = isOv ? renderDevDiagCard(d) + `<div class="card pad devprivacy">
+    <div class="lk-sec-hd"><span class="lk-sec-ico"><svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 0 1-4 0v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 0 1 0-4h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06a1.65 1.65 0 0 0 1.82.33H9a1.65 1.65 0 0 0 1-1.51V3a2 2 0 0 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9c.26.6.85 1 1.51 1H21a2 2 0 0 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1z"/></svg></span><b>Device Controls</b><span class="grow"></span>${d.me ? '' : `<button class="linkbtn blue small" data-act="apmark"${d.blocked ? ` aria-disabled="true" data-tip="${esc(AP_BLOCKED)}"` : ''}>Mark As Access Point</button>`}</div>
+    <div class="lk-ctl-grid">
+      <div class="lk-ctl-box">
+        ${vpnCtl(d)}
+      </div>
+      <div class="lk-ctl-box">
+        <div style="display:flex;align-items:center;justify-content:space-between;gap:8px;">
+          <div><b id="devPrivacyTitle">Privacy</b><div id="devPrivacyHelp" class="dim small">Privacy Mode</div></div>
+          <label class="sw" style="flex-shrink:0;margin:0;"><input type="checkbox" role="switch" id="devPrivacy" aria-labelledby="devPrivacyTitle" aria-describedby="devPrivacyHelp"${d.private ? ' checked' : ''}${privacyPending.has(d.mac) ? ' disabled' : ''}><i aria-hidden="true"></i></label>
+        </div>
+        <button class="btn dng" data-act="erase_history"${privacyPending.has(d.mac) ? ' disabled' : ''}>Erase History</button>
+      </div>
+      <div class="lk-ctl-box">
+        <div><b>Device Management</b><div class="dim small">${cap && left <= 0 ? 'Packet Capture Ready' : 'Capture, Label & Internet Access'}</div></div>
+        <div class="lk-dm-grid">
+          ${d.offline || up ? '<button class="btn" aria-disabled="true">Capture (30s)</button>' : `<button class="btn" data-act="capture" ${left > 0 || !canCap ? 'aria-disabled="true"' : ''}${canCap ? '' : ` data-tip="${esc(D.why('capture'))}"`}>${left > 0 ? `Capturing… ${left}s` : 'Capture (30s)'}</button>`}
+          <button class="btn" data-act="rename">Rename Device</button>
+          ${cap && left <= 0 ? `<a class="btn" data-dl href="api/x?op=pcap&mac=${encodeURIComponent(d.mac)}" download="${d.mac.replace(/:/g, '')}.pcap">Download</a>` : '<button class="btn" aria-disabled="true" title="Run Capture (30s) first">Download</button>'}
+          ${canBlock || d.blocked ? `<button class="btn ${d.blocked ? '' : 'dng'}" data-act="${d.blocked ? 'unblock' : 'block'}">${d.blocked ? 'Unblock Internet' : 'Block Internet'}</button>`
+            : apOff('block') ? ''
+            : `<button class="btn" aria-disabled="true" data-tip="${esc(D.why('block'))}">Block Internet</button>`}
+        </div>
+      </div>
+    </div>
+  </div>` : '';
+
+  box.innerHTML = `
+    <style>
+      .lk-dev-hero{display:grid;grid-template-columns:minmax(250px,.95fr) minmax(0,1.45fr);gap:16px 20px;align-items:center;padding:18px 20px;}
+      .lk-hero-left{display:flex;flex-direction:column;gap:8px;min-width:0;}
+      .lk-hero-top{display:flex;align-items:center;gap:12px;min-width:0;}
+      .lk-hero-top .bigico svg,.lk-hero-top .bigico img{display:block;flex-shrink:0;object-fit:contain;}
+      .lk-hero-titles{min-width:0;flex:1;}
+      .lk-hero-titles h1{margin:0;font-size:20px;line-height:1.2;font-weight:700;letter-spacing:-.02em;color:var(--t1);overflow-wrap:anywhere;}
+      .lk-hero-sub{margin:3px 0 0;font-size:12.5px;color:var(--t3);overflow-wrap:anywhere;}
+      .lk-hero-meta{display:flex;flex-wrap:wrap;align-items:center;gap:8px 12px;margin-top:2px;}
+      .lk-live-pill{display:inline-flex;align-items:center;gap:5px;padding:4px 10px;border-radius:999px;font-weight:600;font-size:12px;background:rgba(22,163,74,.14);color:#16a34a;flex-shrink:0;}
+      .lk-live-pill.off{background:rgba(128,128,128,.14);color:var(--t3);}
+      .lk-hero-rates{display:inline-flex;align-items:center;gap:10px;font-size:12.5px;color:var(--t2);font-variant-numeric:tabular-nums;}
+      .lk-hero-rates b{color:var(--t1);font-weight:600;}
+      .lk-hero-topo{min-width:0;}
+      .lk-htopo{display:flex;align-items:flex-start;gap:2px;width:100%;}
+      .lk-htopo.wrap{flex-wrap:wrap;row-gap:12px;justify-content:center;}
+      .lk-hn{flex:0 1 auto;min-width:64px;max-width:116px;padding:2px 3px;display:flex;flex-direction:column;align-items:center;text-align:center;gap:4px;background:transparent;border:0;overflow:hidden;}
+      .lk-hn-ic{width:36px;height:36px;border-radius:10px;display:inline-flex;align-items:center;justify-content:center;background:var(--card,#fff);border:1px solid var(--line-2,rgba(128,128,128,.22));color:var(--t1);flex-shrink:0;box-shadow:0 1px 2px rgba(0,0,0,.04);}
+      .lk-hn.on .lk-hn-ic{border-color:rgba(37,99,235,.45);box-shadow:0 0 0 3px rgba(37,99,235,.08);}
+      .lk-hn-ic svg,.lk-hn-ic img{width:18px;height:18px;display:block;flex-shrink:0;object-fit:contain;}
+      .lk-hn-t{font-size:11px;font-weight:600;line-height:1.2;color:var(--t1);max-width:100%;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;}
+      .lk-hn-s{font-size:10px;line-height:1.2;color:var(--t3);max-width:100%;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;}
+      .lk-hw{position:relative;flex:1 1 26px;min-width:26px;height:20px;margin-top:8px;display:flex;align-items:center;justify-content:center;overflow:visible;}
+      .lk-hw-ln{position:absolute;left:0;right:0;top:50%;transform:translateY(-50%);height:0;border-top:2px dashed rgba(128,128,128,.45);}
+      .lk-hw.flow .lk-hw-ln{border-top-color:rgba(37,99,235,.55);}
+      @keyframes lkDotH{0%{left:4%;opacity:0;}15%{opacity:1;}85%{opacity:1;}100%{left:96%;opacity:0;}}
+      @keyframes lkDotHRev{0%{left:96%;opacity:0;}15%{opacity:1;}85%{opacity:1;}100%{left:4%;opacity:0;}}
+      .lk-hw-dot{position:absolute;top:50%;transform:translate(-50%,-50%);width:6px;height:6px;border-radius:50%;background:#2563eb;box-shadow:0 0 6px rgba(37,99,235,.7);z-index:1;animation:lkDotH 1.5s linear infinite;pointer-events:none;}
+      .lk-hw.rev .lk-hw-dot{animation-name:lkDotHRev;}
+      .lk-hw-ms{position:relative;z-index:2;font-style:normal;font-size:9.5px;font-weight:600;line-height:1.15;color:var(--t1);background:var(--card,#fff);border:1px solid var(--line,rgba(128,128,128,.25));padding:2px 6px;border-radius:999px;white-space:nowrap;font-variant-numeric:tabular-nums;box-shadow:0 1px 2px rgba(0,0,0,.05);}
+      .lk-mtopo{display:grid;grid-template-columns:minmax(0,1fr) clamp(78px,24vw,104px) minmax(0,1fr);align-items:start;row-gap:6px;width:100%;}
+      .lk-mtopo > .lk-hn{flex:none;width:100%;max-width:none;min-width:0;padding:2px 2px;}
+      .lk-mtopo > .lk-hw{margin-top:8px;min-width:0;width:100%;}
+      .lk-mw-brow{grid-column:1 / -1;display:grid;grid-template-columns:inherit;align-items:center;}
+      .lk-mw-v{position:relative;height:36px;display:flex;align-items:center;justify-content:center;}
+      .lk-mw-vln{position:absolute;top:0;bottom:0;left:50%;transform:translateX(-50%);width:0;border-left:2px dashed rgba(128,128,128,.45);}
+      .lk-mw-v.flow .lk-mw-vln{border-left-color:rgba(37,99,235,.55);}
+      @keyframes lkDotV{0%{top:6%;opacity:0;}15%{opacity:1;}85%{opacity:1;}100%{top:94%;opacity:0;}}
+      .lk-mw-vdot{position:absolute;left:50%;transform:translate(-50%,-50%);width:6px;height:6px;border-radius:50%;background:#2563eb;box-shadow:0 0 6px rgba(37,99,235,.7);z-index:1;animation:lkDotV 1.3s linear infinite;pointer-events:none;}
+      .lk-ov-2x2{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:12px;margin-bottom:12px;align-items:stretch;}
+      .lk-ov-row{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:12px;margin-bottom:12px;align-items:stretch;}
+      @media(max-width:900px){.lk-ov-2x2,.lk-ov-row{grid-template-columns:1fr;}}
+      .lk-ov-2x2>.card,.lk-ov-row>.card{margin:0!important;}
+      .lk-sec-hd{display:flex;align-items:center;gap:8px;padding-bottom:8px;margin-bottom:10px;border-bottom:1px solid var(--line,rgba(128,128,128,.15));font-size:14px;}
+      .lk-sec-ico{display:inline-flex;align-items:center;justify-content:center;width:24px;height:24px;border-radius:7px;background:rgba(37,99,235,.12);color:var(--blue,#2563eb);flex-shrink:0;}
+      .lk-ctl-grid{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:10px;margin-top:4px;align-items:stretch;}
+      @media(max-width:960px){.lk-ctl-grid{grid-template-columns:1fr;}}
+      .lk-ctl-box{border:1px solid var(--line,rgba(128,128,128,.22));border-radius:10px;padding:12px;display:flex;flex-direction:column;justify-content:flex-start;gap:10px;background:rgba(128,128,128,.03);min-width:0;}
+      .lk-ctl-box > .btn{margin-top:auto;}
+      .lk-ctl-box .btn{width:100%;justify-content:center;text-align:center;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;padding:6px 8px;font-size:12px;}
+      .lk-dm-grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:8px;margin-top:auto;}
+      #detail .tblwrap{max-height:460px;overflow-y:auto;overflow-x:auto;}
+      #detail .tblwrap thead th{position:sticky;top:0;z-index:2;background:var(--card,#fff);box-shadow:0 1px 0 var(--line,rgba(128,128,128,.18));}
+      .lk-stat-graph{display:grid;gap:10px;}
+      .lk-sg-wrap{height:92px;width:100%;overflow:hidden;}
+      .lk-sg-wrap svg{display:block;width:100%;height:100%;}
+      .lk-viz-bar{display:grid;gap:4px;}
+      .lk-viz-hd{display:flex;justify-content:space-between;align-items:center;}
+      .lk-viz-tr{height:6px;border-radius:99px;background:rgba(128,128,128,.18);overflow:hidden;}
+      .lk-viz-tr i{display:block;height:100%;border-radius:99px;transition:width .25s;}
+      .lk-stat-bar{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:8px;padding-top:10px;border-top:1px solid var(--line,rgba(128,128,128,.14));}
+      .lk-sb-item{display:flex;flex-direction:column;gap:2px;min-width:0;}
+      .lk-sb-item b{font-size:13.5px;font-weight:700;line-height:1.25;font-variant-numeric:tabular-nums;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;}
+      .card.unow .upad,.card.unow .ulook,.card.unow .unote{padding-left:16px!important;padding-right:16px!important;}
+      .card.unow .upad:last-child,.card.unow .ulook:last-child,.card.unow .unote:last-child{padding-bottom:14px!important;}
+      @media(max-width:480px){
+        .lk-stat-bar{grid-template-columns:repeat(2,minmax(0,1fr));}
+      }
+    </style>
+    <button class="btn dback" data-back><svg viewBox="0 0 24 24" aria-hidden="true"><path d="m15 18-6-6 6-6"/></svg>Back to Client Devices</button>
+    ${isMob ? `${heroLeftBlock}${topBar}${isOv ? heroTopoBlock : ''}` : `<div class="card lk-dev-hero">${heroLeftBlock}${heroTopoBlock}</div>${topBar}`}
+    ${tabView}
+    ${devCtlBlock}
+    ${d.roams.length ? roamCard(d) : ''}`;
+  const twAfter = box.querySelector('.tblwrap');
+  if (twAfter) {
+    if (sx) twAfter.scrollLeft = sx;
+    if (prevTblTop) twAfter.scrollTop = prevTblTop;
+  }
+  if (!force) {
+    window.scrollTo(prevWinX, prevWinY);
+    if (scrollEl && prevElTop) scrollEl.scrollTop = prevElTop;
+    requestAnimationFrame(() => {
+      window.scrollTo(prevWinX, prevWinY);
+      if (scrollEl && prevElTop) scrollEl.scrollTop = prevElTop;
+      box.style.minHeight = '';
+    });
+  } else {
+    box.style.minHeight = '';
+  }
 }
 
 /* ---------- topology: fixed-size nodes on a tree, laid out to fit the width ---------- */
@@ -2170,25 +3524,74 @@ function drawTopo() {
     for (let i = 1; i < pts.length - 1; i++) { const [x0, y0] = pts[i - 1], [x1, y1] = pts[i], [x2, y2] = pts[i + 1], a = Math.hypot(x1 - x0, y1 - y0), b = Math.hypot(x2 - x1, y2 - y1), q = Math.min(R, a / 2, b / 2);
       if (q > 0) d += ` L${x1 - (x1 - x0) / a * q} ${y1 - (y1 - y0) / a * q} Q${x1} ${y1} ${x1 + (x2 - x1) / b * q} ${y1 + (y2 - y1) / b * q}`; }
     const l = pts[pts.length - 1]; return d + ` L${l[0]} ${l[1]}`; };
-  const link = (p, bps, cls) => { const sp = bps > 50e6 ? .45 : bps > 5e6 ? .9 : bps > 2e5 ? 1.8 : bps > 2e4 ? 3.5 : 0;
+  const ACTIVE_BPS = 10e3;
+  const flowSpeed = bps => bps > 50e6 ? .45 : bps > 5e6 ? .9 : bps > 2e5 ? 1.6 : 2.4;
+  const isLiveItem = d => (d._t || 0) >= ACTIVE_BPS && (d._ap ? d._ap.state !== 'down' : !(d.offline || d.held));
+  const link = (p, bps, cls, active) => {
+    const isLive = active !== false && (bps || 0) >= ACTIVE_BPS;
+    const sp = isLive && cls ? flowSpeed(bps || 0) : 0;
     linkSigArr.push(sp ? `${p}|${sp}|${cls}` : p);
     linksArr.push(`<path class="link" d="${p}"/>${sp ? `<path class="flow ${cls}" d="${p}" style="animation-duration:${sp}s;animation-delay:-${(now % sp).toFixed(3)}s"/>` : ''}`); };
-  // a radio's devices: bus under the radio, one trunk per column, a short stub into each node
-  const block = (g, bx, top, cols, dropX) => {
+  // a radio's devices: in wide mode connect cleanly to the top center of each card; in narrow/indented mode use a left trunk
+  const block = (g, bx, top, cols, dropX, topCenter = false) => {
     const unit = NW + G, n = g.list.length, busY = top + BUS / 2, tx = c => bx + G / 2 + c * unit, used = Math.min(cols, n);
     if (!n) return top + RG;
-    link(rp([[dropX, top], [dropX, busY], ...(dropX === tx(0) ? [] : [[tx(0), busY]])]), g.bps, g.cls);
-    if (used > 1 || dropX > tx(0)) { const bp = `M${tx(0)} ${busY} H${Math.max(dropX, tx(used - 1))}`; linkSigArr.push(bp); linksArr.push(`<path class="link" d="${bp}"/>`); }
-    g.list.forEach((d, i) => { const row = Math.floor(i / cols), c = i % cols, y = top + BUS + row * (NH + RG), yc = y + NH / 2;
-      link(rp([[tx(c), row ? yc - NH - RG - R : busY], [tx(c), yc], [tx(c) + G / 2, yc]]), d._t, d.down_bps > 50e6 ? 'fhot' : g.cls);
+    const vGap = topCenter ? 16 : RG, y0 = top + BUS, cxOf = c => Math.round(bx + G + c * unit + NW / 2);
+    if (topCenter) {
+      const colBps = new Array(used).fill(0);
+      for (let i = 0; i < n; i++) { const c = i % cols; if (g.list[i]._t > colBps[c]) colBps[c] = g.list[i]._t; }
+      for (let c = 0; c < used; c++) {
+        const targetX = cxOf(c);
+        const topPath = targetX === dropX ? `M${dropX} ${top} V${y0}` : rp([[dropX, top], [dropX, busY], [targetX, busY], [targetX, y0]]);
+        link(topPath, colBps[c], colBps[c] > 50e6 ? 'fhot' : g.cls);
+      }
+    } else {
+      const gLive = g.list.some(isLiveItem), gSp = flowSpeed(g.bps || 0);
+      if (dropX === tx(0)) link(`M${dropX} ${top} V${busY}`, g.bps, g.cls, gLive);
+      else link(rp([[dropX, top], [dropX, busY], [tx(0), busY]]), g.bps, g.cls, gLive);
+      if (used > 1) {
+        const bp = `M${tx(0)} ${busY} H${Math.max(dropX, tx(used - 1))}`;
+        linkSigArr.push(bp);
+        linksArr.push(`<path class="link" d="${bp}"/>`);
+        if (gLive && g.cls) {
+          let minAx = Infinity, maxAx = -Infinity;
+          for (let c = 0; c < used; c++) {
+            for (let i = c; i < n; i += cols) {
+              if (isLiveItem(g.list[i])) {
+                const x = tx(c);
+                if (x < minAx) minAx = x;
+                if (x > maxAx) maxAx = x;
+                break;
+              }
+            }
+          }
+          if (minAx < dropX) {
+            const fp = `M${dropX} ${busY} H${minAx}`;
+            linkSigArr.push(`${fp}|${gSp}|${g.cls}`);
+            linksArr.push(`<path class="flow ${g.cls}" d="${fp}" style="animation-duration:${gSp}s;animation-delay:-${(now % gSp).toFixed(3)}s"/>`);
+          }
+          if (maxAx > dropX) {
+            const fp = `M${dropX} ${busY} H${maxAx}`;
+            linkSigArr.push(`${fp}|${gSp}|${g.cls}`);
+            linksArr.push(`<path class="flow ${g.cls}" d="${fp}" style="animation-duration:${gSp}s;animation-delay:-${(now % gSp).toFixed(3)}s"/>`);
+          }
+        }
+      }
+    }
+    g.list.forEach((d, i) => {
+      const row = Math.floor(i / cols), c = i % cols, y = y0 + row * (NH + vGap), yc = y + NH / 2;
+      const cls = d.down_bps > 50e6 ? 'fhot' : g.cls;
+      if (topCenter) { if (row > 0) link(`M${cxOf(c)} ${y - vGap} V${y}`, d._t, cls); }
+      else link(rp([[tx(c), row ? yc - NH - RG - R : busY], [tx(c), yc], [tx(c) + G / 2, yc]]), d._t, cls);
       if (d._ap) { outArr.push(node(tx(c) + G / 2, y, NW, d._c.label, d._sub, gsvg(ICON.ap), null, '', `data-apgo="${esc(d._ap.id)}" tabindex="0" role="button" aria-label="${esc(`${d._c.label}, access point, ${d._sub}. Open its page`)}"`)
         .replace('class="node"', `class="node${d._ap.state === 'down' ? ' apdown' : ''}"`)); return; }
       const at = away(d) ? (d.ip ? d.ip + ', ' : '') : d.held ? 'link unknown, ' : d.sig ? d.sig + ' dBm, ' : d.port ? d.port + ', ' : '';
       const speed = d.down_bps == null ? '' : `↓ ${mbps(d.down_bps)} Mbps`;
       const latency = deviceLatency(d.latency_ms);
       const sub = [latency || at.replace(/, $/, ''), speed].filter(Boolean).join(' · ');
-      outArr.push(node(tx(c) + G / 2, y, NW, d._c.label, sub || 'no speed reading', glyphFor(d), d.mac, d.me ? ' (you)' : '')); });
-    return top + BUS + Math.ceil(n / cols) * (NH + RG);
+      outArr.push(node(tx(c) + G / 2, y, NW, d._c.label, sub || 'no speed reading', glyphFor(d), d.mac, d.me ? ' (you)' : ''));
+    });
+    return topCenter ? y0 + Math.ceil(n / cols) * (NH + vGap) - vGap + RG : y0 + Math.ceil(n / cols) * (NH + RG);
   };
   all.forEach(g => { let s0 = 0; for (let i = 0; i < g.list.length; i++) s0 += g.list[i]._t; g.bps = s0; });
   // bridge mode: the line enters here from the provider; the router is one of the devices below
@@ -2261,7 +3664,7 @@ function drawTopo() {
       if (g === up) link(rp([[cx + TW / 2, 1 + NH / 2], [rcx, 1 + NH / 2], [rcx, ry]]), 0, '');
       else link(`M${cx} ${gy} C${cx} ${my + 8}, ${rcx} ${my - 8}, ${rcx} ${ry}`, g.bps, g.cls);
       outArr.push(node(rcx - RW / 2, ry, RW, g.label, rsub(g), gsvg(g.glyph), null, '', g.act || (g === up && !g.list.length ? upAct : '')));
-      hgt = Math.max(hgt, block(g, bx, ry + NH, g.cols, rcx)); bx += g.cols * unit + GAP; });
+      hgt = Math.max(hgt, block(g, bx, ry + NH, g.cols, rcx, true)); bx += g.cols * unit + GAP; });
   } else {
     // narrow: an indented tree, one level per step
     let cols = Math.max(1, Math.floor((cw - G) / unit));
@@ -2956,7 +4359,10 @@ function drawBrand() {
   if (b.__bk === bk) return;
   b.__bk = bk;
   b.classList.toggle('nodesw', sw); b.parentElement.classList.toggle('hasw', sw);
-  if (!sw) { if (b.firstElementChild || b.textContent !== t) b.textContent = t; return; }
+  const logo = b.parentElement.querySelector('.logo:not(.mark)');
+  if (logo && t) logo.title = `Router: ${t}`;
+  if (!sw) { b.textContent = ''; b.hidden = true; return; }
+  b.hidden = false;
   let btn = b.firstElementChild;
   if (!btn) { b.innerHTML = `<button class="bsw" data-menu="nodes" aria-haspopup="menu" aria-expanded="false" title="Switch dashboard"><span></span>${CHEV}</button>`; btn = b.firstElementChild; }
   if (btn.firstElementChild.textContent !== t) btn.firstElementChild.textContent = t;
@@ -3125,6 +4531,7 @@ function loadBg(waitIcons) {
     if (ic) loadScript(ic.getAttribute('src'), true).then(() => {
       if (window.LOOKOUT_APPS) Object.assign(APPS, window.LOOKOUT_APPS);
       if (window.LOOKOUT_BRAND) Object.assign(BRAND, window.LOOKOUT_BRAND);
+      _icoC.clear();
       lastEvDrawKey = ''; lastFlowKey = '';
       if (D) render();
     }).catch(() => {});
@@ -3198,6 +4605,8 @@ function render() {
   if (wait) wait.then(() => { lazyErr.delete(viewAt); if (D) render(); }).catch(() => {
     if (!lazyErr.has(viewAt)) { lazyErr.add(viewAt); toast('Could not load this page. Trying again.', 'bad'); }
   });
+  const VT = { dash: 'Dashboard', ins: 'Insights', map: 'Map', wifi: 'Wi-Fi', channels: 'Wi-Fi', topo: 'Topology', radios: 'Wi-Fi', clients: 'Client Devices', vpn: 'Virtual Private Network', flows: 'Live Connections', perf: 'Performance', logs: 'Usage', settings: 'Settings', sync: 'Cloud Sync', remote: 'Remote Access' };
+  if (VT[S.view] !== undefined) document.title = `${VT[S.view]} · Lookout Mxv`;
   const drawClients = () => {
     drawFilters();
     const clVis = $('clist').offsetParent !== null, dtVis = $('detail').offsetParent !== null;
@@ -3280,7 +4689,7 @@ const go = (view, mac) => {
   else { schedulePoll(); pushStart(); }
 };
 // in-page back buttons: step back when the page before this one is where they lead, else go there
-const back = (view, md = false) => { const st = history.state; if (st && st.lk && st.from === view + (md ? '+' : '')) history.back(); else if (view === 'settings') go(view, S.view === 'remote' ? 'access' : 'history'); else go(view); };
+const back = (view, md = false) => { const st = history.state; if (st && st.lk && st.from === view + (md ? '+' : '')) history.back(); else if (view === 'settings') go(view, S.view === 'remote' ? 'access' : ''); else go(view); };
 // a device: on a phone it covers the list, so it gets its own entry (back returns to the list); side by side
 // with the list, picking another device only updates the current entry
 const pick = mac => { const cover = !S.md && !$('detail').offsetParent; if (cover) remember();
@@ -3408,8 +4817,13 @@ document.addEventListener('click', e => {
   const a = t.closest('[data-act]'); if (a) return act(a.dataset.act);
   if (t.closest('[data-back]')) { const st = history.state; if (st && st.lk && st.md && st.from === 'clients') return history.back();
     S.md = false; drawFilters(); $('main').scrollTop = listTop; record(false); return (document.querySelector('#clist li.sel') || $('q')).focus({ preventScroll: true }); }
-  if (t.closest('#fToggle')) { S.fopen = true; drawFilters(); return $('fDone').focus(); }
-  if (t.closest('#fDone')) { S.fopen = false; drawFilters(); return $('fToggle').focus(); }
+  if (t.closest('#fToggle')) {
+    S.fopen = !S.fopen;
+    drawFilters();
+    return (S.fopen ? $('fDone') : $('fToggle')).focus({ preventScroll: true });
+  }
+  if (t.closest('#fDone')) { S.fopen = false; drawFilters(); return $('fToggle').focus({ preventScroll: true }); }
+  if (S.fopen && !t.closest('#fpane, #fToggle')) { S.fopen = false; drawFilters(); }
   if (t.closest('#fReset, #cClear')) {
     const clear = t.closest('#cClear');
     if (clear) S.q = $('q').value = '';
@@ -3440,7 +4854,10 @@ document.addEventListener('click', e => {
 function setMore(open) { const r = $('navMore').closest('.rail'), was = r.classList.contains('open'); r.classList.toggle('open', open); $('navMore').setAttribute('aria-expanded', open);
   if (open && !was) r.querySelector('button[data-view="map"]').focus(); }
 document.addEventListener('click', e => { const r = $('navMore').closest('.rail'); if (r.classList.contains('open') && !r.contains(e.target)) { e.stopPropagation(); e.preventDefault(); setMore(false); } }, true);
-document.addEventListener('keydown', e => { if (e.key === 'Escape' && $('navMore').closest('.rail').classList.contains('open')) { setMore(false); $('navMore').focus(); } });
+document.addEventListener('keydown', e => {
+  if (e.key === 'Escape' && S.fopen) { S.fopen = false; drawFilters(); $('fToggle').focus({ preventScroll: true }); return; }
+  if (e.key === 'Escape' && $('navMore').closest('.rail').classList.contains('open')) { setMore(false); $('navMore').focus(); }
+});
 document.addEventListener('keydown', e => {
   const t = e.target; if (t.matches && t.matches('g[data-upf]') && (e.key === 'Enter' || e.key === ' ')) { e.preventDefault(); return t.dispatchEvent(new MouseEvent('click', { bubbles: true })); }
   if (!t.matches || !t.matches('li[data-dev], g[data-dev]')) return;
@@ -3480,7 +4897,7 @@ const sectionLinks = [...$('sIdx').querySelectorAll('a')];
 const sectionPanels = [...$('sDetail').querySelectorAll('.scol')];
 const sectionFromURL = () => sectionLinks.find(a => a.hash === location.hash)?.hash.slice(1) || '';
 function drawSection() {
-  const current = sectionLinks.find(a => !a.hidden && a.hash === '#' + S.section) || sectionLinks.find(a => a.hash === '#history');
+  const current = sectionLinks.find(a => !a.hidden && a.hash === '#' + S.section) || sectionLinks.find(a => !a.hidden);
   $('v-settings').classList.toggle('indexOnly', !S.section);
   for (const a of sectionLinks) {
     a.classList.toggle('on', a === current);
@@ -3608,7 +5025,7 @@ window.LK = { ask, appTile, svgI, devIcon, drawBanner, D: () => D, ap: apKit, vp
 // its devices show (its main router's address and dashboard port, when the access point knows them: PM.feederLine)
 function feederPage(main, port) {
   const l = PM.feederLine(main, port);
-  document.title = 'lookout';
+  document.title = 'Lookout Mxv';
   document.body.innerHTML = `<main class="feeder"><p>${esc(l.t)}${l.href ? ` <a href="${esc(l.href)}">${esc(l.a)}</a>.` : ''}</p></main>`;
   return 'feeder';
 }

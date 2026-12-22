@@ -13,10 +13,42 @@ const WN = { today: 1, week: 7, month: 30, quarter: 90, year: 365 }, WL = { now:
 // the WAN address (state wan.home_cc, analytics/geo.lua sethome), else the browser's region, else the
 // country most of the data goes to. Never a fixed country.
 const realCC = v => typeof v === 'string' && /^[A-Z]{2}$/.test(v) && !!W.c[v];
+const TZ_CC = {
+  'Asia/Kolkata': 'IN', 'Asia/Calcutta': 'IN', 'Asia/Colombo': 'LK', 'Asia/Dhaka': 'BD', 'Asia/Kathmandu': 'NP', 'Asia/Karachi': 'PK',
+  'Asia/Dubai': 'AE', 'Asia/Riyadh': 'SA', 'Asia/Qatar': 'QA', 'Asia/Kuwait': 'KW', 'Asia/Bahrain': 'BH', 'Asia/Muscat': 'OM', 'Asia/Jerusalem': 'IL', 'Asia/Tehran': 'IR',
+  'Asia/Singapore': 'SG', 'Asia/Kuala_Lumpur': 'MY', 'Asia/Bangkok': 'TH', 'Asia/Jakarta': 'ID', 'Asia/Manila': 'PH', 'Asia/Ho_Chi_Minh': 'VN', 'Asia/Saigon': 'VN',
+  'Asia/Hong_Kong': 'HK', 'Asia/Taipei': 'TW', 'Asia/Shanghai': 'CN', 'Asia/Chongqing': 'CN', 'Asia/Tokyo': 'JP', 'Asia/Seoul': 'KR',
+  'Europe/London': 'GB', 'Europe/Dublin': 'IE', 'Europe/Lisbon': 'PT', 'Europe/Madrid': 'ES', 'Europe/Paris': 'FR', 'Europe/Brussels': 'BE', 'Europe/Amsterdam': 'NL',
+  'Europe/Berlin': 'DE', 'Europe/Zurich': 'CH', 'Europe/Vienna': 'AT', 'Europe/Rome': 'IT', 'Europe/Stockholm': 'SE', 'Europe/Oslo': 'NO', 'Europe/Copenhagen': 'DK',
+  'Europe/Helsinki': 'FI', 'Europe/Warsaw': 'PL', 'Europe/Prague': 'CZ', 'Europe/Budapest': 'HU', 'Europe/Athens': 'GR', 'Europe/Bucharest': 'RO', 'Europe/Istanbul': 'TR', 'Europe/Kyiv': 'UA', 'Europe/Kiev': 'UA', 'Europe/Moscow': 'RU',
+  'America/New_York': 'US', 'America/Chicago': 'US', 'America/Denver': 'US', 'America/Los_Angeles': 'US', 'America/Phoenix': 'US', 'America/Anchorage': 'US', 'Pacific/Honolulu': 'US',
+  'America/Toronto': 'CA', 'America/Vancouver': 'CA', 'America/Montreal': 'CA', 'America/Edmonton': 'CA', 'America/Winnipeg': 'CA',
+  'America/Mexico_City': 'MX', 'America/Sao_Paulo': 'BR', 'America/Argentina/Buenos_Aires': 'AR', 'America/Santiago': 'CL', 'America/Bogota': 'CO', 'America/Lima': 'PE',
+  'Australia/Sydney': 'AU', 'Australia/Melbourne': 'AU', 'Australia/Brisbane': 'AU', 'Australia/Perth': 'AU', 'Australia/Adelaide': 'AU', 'Pacific/Auckland': 'NZ',
+  'Africa/Johannesburg': 'ZA', 'Africa/Cairo': 'EG', 'Africa/Lagos': 'NG', 'Africa/Nairobi': 'KE'
+};
+const tzToCC = tz => {
+  if (!tz || typeof tz !== 'string') return '';
+  const clean = tz.trim();
+  if (TZ_CC[clean] && realCC(TZ_CC[clean])) return TZ_CC[clean];
+  return '';
+};
+const browserTZ = () => { try { return Intl.DateTimeFormat().resolvedOptions().timeZone || ''; } catch (_) { return ''; } };
+const routerTZ = () => {
+  const st = L.D && L.D(), r = st && st.router;
+  return (M.data && (M.data.tz || M.data.timezone)) || (r && (r.timezone || r.tz)) || '';
+};
 let chosenHome = '';
 try { chosenHome = localStorage.getItem('lookout_map_home') || ''; } catch (_) {}
-const HOME = () => {
-  if (realCC(chosenHome)) return chosenHome;
+const centerOnHome = cc => {
+  const ll = cen(cc || HOME());
+  if (ll) { M.G.lam = ll[0]; M.G.phi = Math.max(-35, Math.min(45, ll[1] * 0.7)); }
+};
+const detectAutoHome = () => {
+  const rcc = tzToCC(routerTZ());
+  if (rcc) return rcc;
+  const bcc = tzToCC(browserTZ());
+  if (bcc) return bcc;
   const v = (M.data && M.data.home_cc) || (L.homeCC && L.homeCC());
   if (realCC(v)) return v;
   const loc = (navigator.languages || [navigator.language || '']).map(l => (String(l).split('-')[1] || '').toUpperCase()).find(realCC);
@@ -25,6 +57,7 @@ const HOME = () => {
   const top = Object.entries(obj(c.c)).filter(([k]) => realCC(k)).sort((a, b) => b[1] - a[1])[0];
   return top ? top[0] : 'US';
 };
+const HOME = () => realCC(chosenHome) ? chosenHome : detectAutoHome();
 const HOMENAME = () => cname(HOME());
 const ISP = () => (M.data && M.data.home_org) || L.isp() || '';   // ins.json home_org (plan 5.2), else wan.isp
 const rad = Math.PI / 180;
@@ -117,7 +150,7 @@ function devName(mac) { const D = L.D(), d = D && D.byMac[mac]; return d ? d._c.
 function devIco(mac, s) { const D = L.D(), d = D && D.byMac[mac]; return d ? L.devIcon(d, s) : L.svgI('unknown', s); }
 function paint(force) {
   const body = $('mapBody'); if (!body || !$('v-map').classList.contains('on')) return;
-  const cc = HOME(), country = $('mHomeCc');
+  const autoCC = detectAutoHome(), cc = realCC(chosenHome) ? chosenHome : autoCC, country = $('mHomeCc');
   if (country.options.length === 1) {
     const codes = Object.keys(W.c).filter(realCC).sort((a, b) => cname(a).localeCompare(cname(b)));
     for (const code of codes) country.add(new Option(cname(code), code));
@@ -129,6 +162,7 @@ function paint(force) {
       paint(true);
     };
   }
+  if (country.options[0]) country.options[0].text = `Home country (auto · ${cname(autoCC)})`;
   if (M.center !== cc) {
     M.center = cc;
     const ll = cen(cc);

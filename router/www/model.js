@@ -596,7 +596,7 @@ function upgrade(v) {
       link: { type: 'wifi', radio: rid(band(d.band)), ssid: d.ssid, band: band(d.band), channel: d.channel, signal_dbm: d.sig || null,
         tx_rate_bps: mbit(d.link_tx), rx_rate_bps: mbit(d.link_rx), retry_pct: d.retry, inactive_ms: d.inactive, connected_s: d.conn },
       down_bps: d.down, up_bps: d.up, rate_src: 'station', spark_down_mbps: d.spark, act: d.act, sig_hist: d.sigh,
-      dns: { apps: d.apps, domains: d.doms, blocked_today: d.blk }, flows: d.flows, using: d.using,
+      dns: { apps: d.apps, domains: d.doms, blocked_today: d.blk }, flows: d.flows, diag: d.diag && typeof d.diag === 'object' ? d.diag : null, using: d.using,
       mdns: d.md ? { name: d.md.n, model: d.md.m, maker: d.md.mf, services: d.md.s } : null })),
     offline: arr(v.offline).map(o => ({ mac: o.mac, ip4: o.ip, last_seen: o.last, name: o.name, blocked: o.blocked })),
     wifi_health: { retry_hist: v.retry },
@@ -992,7 +992,7 @@ function load(raw) {
   const segments = arr(obj(raw.lan).segments).map(obj), lanSeg = segments.find(s => s.role === 'lan' && s.ip4) || segments.find(s => s.ip4) || segments[0] || {}, ct = obj(r.conntrack), h = obj(raw.history);
   const q = obj(raw.dns), qt = obj(q.today), ab = raw.adblock && typeof raw.adblock === 'object' ? raw.adblock : null;
   const D = {
-    schema: 2, version: str(raw.version), ts: num(raw.ts) || Math.floor(Date.now() / 1000), interval_s: num(raw.interval_s), you,
+    schema: 2, diagnostics: raw.diagnostics && typeof raw.diagnostics === 'object' ? raw.diagnostics : null, version: str(raw.version), ts: num(raw.ts) || Math.floor(Date.now() / 1000), interval_s: num(raw.interval_s), you,
     router: { model: str(r.model), soc: str(r.soc), firmware: str(r.firmware), kernel: str(r.kernel), hostname: str(r.hostname), uptime_s: num(r.uptime_s),
       cpu_pct: num(r.cpu_pct), load1: num(r.load1), temp_c: num(r.temp_c), mem_total_bytes: num(r.mem_total_bytes), mem_avail_bytes: num(r.mem_avail_bytes),
       conntrack: { count: num(ct.count), max: num(ct.max) }, cpu_hist: nums(r.cpu_hist), mem_hist: nums(r.mem_hist),
@@ -1045,7 +1045,7 @@ function load(raw) {
   D.aps = D.nodes.filter(n => !n.self && (n.kind === 'ap' || n.ap_id));
   D.nodeByMac = {}; D.nodes.forEach(n => { if (!n.self && n.mac) D.nodeByMac[n.mac] = n; });
   D.nodeById = {}; D.nodes.forEach(n => { D.nodeById[n.id] = n; if (n.ap_id && !D.nodeById[n.ap_id]) D.nodeById[n.ap_id] = n; });
-  D.devices = arr(raw.devices).map(obj).filter(x => str(x.mac)).map(x => device(x, true, you));
+  D.devices = arr(raw.devices).map(obj).filter(x => str(x.mac)).map(x => ({ ...device(x, true, you), diag: x.diag && typeof x.diag === 'object' ? x.diag : null }));
   D.offline = arr(raw.offline).map(obj).filter(x => str(x.mac)).map(x => device({ ...x, link: null }, false, you));
   D.byMac = {}; D.devices.concat(D.offline).forEach(d => D.byMac[d.mac] = d);
   D.performance = obj(raw.features).performance !== false;
@@ -1187,8 +1187,8 @@ ins.status = (view, n) => {
      "Update now": { done, ok, from, to, steps, error, reason, rolledBack, tail } or null) } }
    ui: { updSkip, updSeen } from lookout_ui. Release notes are remote text: only strings pass, capped here
    again (the router caps them too), and the page escapes every one. */
-const VER = /^\d+\.\d+\.\d+$/;
-const vcmp = (a, b) => { const x = a.split('.').map(Number), y = b.split('.').map(Number); for (let i = 0; i < 3; i++) if (x[i] !== y[i]) return x[i] < y[i] ? -1 : 1; return 0; };
+const VER = /^\d+\.\d+\.\d+(\.\d+)?$/;
+const vcmp = (a, b) => { const x = a.split('.').map(Number), y = b.split('.').map(Number); for (let i = 0; i < 4; i++) { const xi = x[i] || 0, yi = y[i] || 0; if (xi !== yi) return xi < yi ? -1 : 1; } return 0; };
 const txt = (s, n = 400) => typeof s === 'string' && s.trim() ? s.trim().slice(0, n) : null;
 const rel = r => { r = obj(r); if (!VER.test(r.version || '')) return null;
   const sections = arr(r.sections).slice(0, 12).map(s => { s = obj(s); return { h: txt(s.h, 80), p: txt(s.p), items: arr(s.items).map(i => txt(i)).filter(Boolean).slice(0, 12) }; })
@@ -1208,11 +1208,11 @@ function update(raw, ui) {
   const status = current === 'dev' ? 'dev' : ['ok', 'error', 'never'].includes(d.status) ? d.status : 'never';
   const latest = VER.test(d.latest || '') ? d.latest : null, newer = !!(d.newer && latest && current !== 'dev' && vcmp(latest, current) > 0);
   const notes = newer ? rels(d.notes).filter(r => vcmp(r.version, current) > 0) : [];
-  const link = typeof d.link === 'string' && /^https:\/\/github\.com\/TheRohit\/lookout\/releases(\/tag\/v\d+\.\d+\.\d+)?$/.test(d.link) ? d.link : 'https://github.com/TheRohit/lookout/releases';
+  const link = typeof d.link === 'string' && /^https:\/\/github\.com\/(rvcool5\/Lookout-Mxv|TheRohit\/lookout)\/releases(\/tag\/v[\d.]+(?:-[a-z0-9]+)?)?$/i.test(d.link) ? d.link : 'https://github.com/rvcool5/Lookout-Mxv/releases';
   const seenOk = VER.test(u.updSeen || ''), moved = current !== 'dev' && seenOk && vcmp(current, u.updSeen) > 0;
   const was = obj(d.was);
   return { status, current, latest, newer, auto: d.auto !== false, notes, more: newer && num(d.more) && d.more > 0 ? Math.floor(d.more) : 0,
-    command: typeof d.command === 'string' && d.command.length < 200 ? d.command : 'wget -qO- https://lookout.rohitm.dev/install.sh | sh', link,
+    command: typeof d.command === 'string' && d.command.length < 200 ? d.command : 'curl -fsSL https://raw.githubusercontent.com/rvcool5/Lookout-Mxv/dist/install.sh | sh', link,
     checked: num(d.checked) ? d.checked : null, tried: num(d.tried) ? d.tried : null, missing: newer && !notes.length,
     badge: newer && u.updSkip !== latest,
     updated: moved ? { from: u.updSeen, notes: rels(was.notes).filter(r => vcmp(r.version, current) <= 0 && vcmp(r.version, u.updSeen) > 0) } : null,

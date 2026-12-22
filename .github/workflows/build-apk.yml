@@ -1,0 +1,73 @@
+name: Build OpenWrt Packages (APK & IPK)
+
+on:
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: "Release tag to build and attach packages to"
+        required: true
+        default: "v1.0.6"
+      update_dist:
+        description: "Also update the dist branch for install.sh and in-app OTA updates"
+        type: boolean
+        required: false
+        default: true
+
+permissions:
+  contents: write
+
+jobs:
+  build-packages:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 35
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ inputs.tag }}
+          fetch-depth: 0
+
+      - name: Build OpenWrt 25.12 (.apk) and 24.10 (.ipk) packages
+        run: |
+          sh dev/build-packages.sh 25.12 24.10
+          ls -lh dist/packages/25.12/ dist/packages/24.10/
+
+      - name: Prepare release assets & SHA256SUMS
+        run: |
+          mkdir -p /tmp/rel-assets
+          cp dist/packages/25.12/lookout-*.apk dist/packages/25.12/luci-app-lookout-*.apk /tmp/rel-assets/
+          cp dist/packages/24.10/lookout_*.ipk dist/packages/24.10/luci-app-lookout_*.ipk /tmp/rel-assets/
+          cp install.sh CHANGELOG.md packaging/VERSION /tmp/rel-assets/
+          (cd /tmp/rel-assets && sha256sum *.ipk *.apk install.sh > SHA256SUMS)
+          echo "=== SHA256SUMS ==="
+          cat /tmp/rel-assets/SHA256SUMS
+          ls -lh /tmp/rel-assets/
+
+      - name: Upload assets & SHA256SUMS to release ${{ inputs.tag }}
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          TAG: ${{ inputs.tag }}
+        run: |
+          gh release upload "$TAG" \
+            /tmp/rel-assets/*.apk \
+            /tmp/rel-assets/*.ipk \
+            /tmp/rel-assets/install.sh \
+            /tmp/rel-assets/VERSION \
+            /tmp/rel-assets/CHANGELOG.md \
+            /tmp/rel-assets/SHA256SUMS \
+            --clobber
+
+      - name: Publish updated files to dist branch
+        if: ${{ inputs.update_dist }}
+        run: |
+          V=$(cat packaging/VERSION)
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git worktree add --orphan -b dist-update /tmp/dist-out
+          cp /tmp/rel-assets/*.apk /tmp/rel-assets/*.ipk /tmp/rel-assets/install.sh \
+             /tmp/rel-assets/VERSION /tmp/rel-assets/CHANGELOG.md /tmp/rel-assets/SHA256SUMS \
+             /tmp/dist-out/
+          printf '# Lookout Mxv %s\n\nLatest release files for install.sh and the in-app updater.\n' "$V" > /tmp/dist-out/README.md
+          cd /tmp/dist-out
+          git add -A
+          git commit -m "dist: publish Lookout Mxv v${V} packages and OTA metadata"
+          git push --force origin HEAD:dist
