@@ -57,6 +57,7 @@ end
 -- Compare a golden snapshot against a native Lookout Mxv run, keeping strict equality for
 -- everything upstream while allowing Mxv's intentional runtime additions:
 --   * initial seeded join events ("Connected to ..." / "Connected via Wired LAN...")
+--     and their derived sync.queued row count / router.self.written_today_bytes delta
 --   * v2 device.diag and root diagnostics objects
 local EVENTS_SQL = "INSERT INTO events(ts,mac,kind,text) VALUES "
 
@@ -88,13 +89,13 @@ local function copy_sorted_events(list)
 end
 
 local function strip_extra_events(want, got)
-  if type(want) ~= "table" or type(got) ~= "table" then return got end
+  if type(want) ~= "table" or type(got) ~= "table" then return got, 0, 0 end
   local counts = {}
   for _, ev in ipairs(want) do
     local k = event_key(ev)
     counts[k] = (counts[k] or 0) + 1
   end
-  local out = {}
+  local out, stripped_n, stripped_b = {}, 0, 0
   for _, ev in ipairs(got) do
     local k = event_key(ev)
     if counts[k] and counts[k] > 0 then
@@ -102,11 +103,13 @@ local function strip_extra_events(want, got)
       out[#out + 1] = ev
     elseif type(ev) == "table" and ev[3] == "join" and is_mxv_join_text(ev[4]) then
       -- intentional Mxv initial seeded join event
+      stripped_n = stripped_n + 1
+      stripped_b = stripped_b + #json.stringify(ev) + 1
     else
       out[#out + 1] = ev
     end
   end
-  return out
+  return out, stripped_n, stripped_b
 end
 
 local function split_sql_tuples(s)
@@ -137,25 +140,26 @@ end
 
 local function strip_extra_events_sql(want_sql, got_sql)
   if want_sql:sub(1, #EVENTS_SQL) ~= EVENTS_SQL or got_sql:sub(1, #EVENTS_SQL) ~= EVENTS_SQL then
-    return got_sql
+    return got_sql, 0
   end
   local wt = split_sql_tuples(want_sql:sub(#EVENTS_SQL + 1))
   local gt = split_sql_tuples(got_sql:sub(#EVENTS_SQL + 1))
-  if not wt or not gt then return got_sql end
+  if not wt or not gt then return got_sql, 0 end
   local counts = {}
   for _, tup in ipairs(wt) do counts[tup] = (counts[tup] or 0) + 1 end
-  local out = {}
+  local out, stripped = {}, 0
   for _, tup in ipairs(gt) do
     if counts[tup] and counts[tup] > 0 then
       counts[tup] = counts[tup] - 1
       out[#out + 1] = tup
     elseif is_mxv_join_tuple(tup) then
       -- intentional Mxv initial seeded join event
+      stripped = stripped + 1
     else
       out[#out + 1] = tup
     end
   end
-  return EVENTS_SQL .. table.concat(out, ",")
+  return EVENTS_SQL .. table.concat(out, ","), stripped
 end
 
 local function same_path(a, b, path)
@@ -175,7 +179,7 @@ local function same_path(a, b, path)
   return nil
 end
 
-local function mxv_file_diff(k, a_str, b_str, is_v2)
+local function mxv_file_diff(k, a_str, b_str, is_v2, state)
   local a, b = json.parse(a_str), json.parse(b_str)
   if type(a) ~= "table" or type(b) ~= "table" then return nil end
   if k == "stdout.json" or k == "run/state.json" or k == "base/data/hist.json" then
@@ -188,6 +192,7 @@ local function mxv_file_diff(k, a_str, b_str, is_v2)
         if type(d) == "table" then d.diag = nil end
       end
     end
+    local stripped_n, stripped_b = 0, 0
     if type(a.events) == "table" and type(b.events) == "table" then
       -- P.events uses Lua's unstable table.sort when seeded join events backdate entries,
       -- so verify non-decreasing timestamps and compare sorted event lists after stripping joins.
@@ -196,8 +201,27 @@ local function mxv_file_diff(k, a_str, b_str, is_v2)
           return string.format("$.events[%d] out of chronological order", i)
         end
       end
-      b.events = copy_sorted_events(strip_extra_events(a.events, b.events))
+      local evs
+      evs, stripped_n, stripped_b = strip_extra_events(a.events, b.events)
+      b.events = copy_sorted_events(evs)
       a.events = copy_sorted_events(a.events)
+    end
+    if k == "run/state.json" then
+      local eq = (state and state.extra_queued and state.extra_queued > 0) and state.extra_queued or stripped_n
+      if eq > 0 and type(a.sync) == "table" and type(b.sync) == "table" then
+        local aq, bq = a.sync.queued, b.sync.queued
+        if type(aq) == "number" and type(bq) == "number" and bq == aq + eq then
+          b.sync.queued = aq
+        end
+      end
+      if is_v2 and stripped_b > 0
+          and type(a.router) == "table" and type(a.router.self) == "table"
+          and type(b.router) == "table" and type(b.router.self) == "table" then
+        local aw, bw = a.router.self.written_today_bytes, b.router.self.written_today_bytes
+        if type(aw) == "number" and type(bw) == "number" and bw > aw and (bw - aw) <= stripped_b then
+          b.router.self.written_today_bytes = aw
+        end
+      end
     end
     return same_path(a, b, "$") or false
   elseif k:match("^run/q/.*%.json$") then
@@ -207,7 +231,9 @@ local function mxv_file_diff(k, a_str, b_str, is_v2)
         if type(ar) == "table" and type(br) == "table"
             and type(ar.stmt) == "table" and type(br.stmt) == "table"
             and type(ar.stmt.sql) == "string" and type(br.stmt.sql) == "string" then
-          br.stmt.sql = strip_extra_events_sql(ar.stmt.sql, br.stmt.sql)
+          local sql, sn = strip_extra_events_sql(ar.stmt.sql, br.stmt.sql)
+          br.stmt.sql = sql
+          if state then state.extra_queued = state.extra_queued + sn end
         end
       end
       return same_path(a, b, "$") or false
@@ -218,6 +244,7 @@ end
 
 function M.diff_mxv(golden, got, norm, is_v2)
   local d = {}
+  local state = { extra_queued = 0 }
   local function n(s) for _, p in ipairs(norm or {}) do s = s:gsub(p[1], p[2]) end; return s end
   local keys = {}
   for k in pairs(golden) do keys[#keys + 1] = k end
@@ -230,7 +257,7 @@ function M.diff_mxv(golden, got, norm, is_v2)
     else
       a = n(a)
       if a ~= b then
-        local res = mxv_file_diff(k, a, b, is_v2)
+        local res = mxv_file_diff(k, a, b, is_v2, state)
         if res == false then
           -- matched strictly after removing Mxv's intentional additions
         elseif type(res) == "string" then
