@@ -15,7 +15,9 @@ All notable changes to lookout. Versions follow `packaging/VERSION`; the package
   - Fixed the `mdLine()` blank device page bug and added bottom-dock scroll clearance (`calc(110px + var(--sab))`).
   - Added left Y-axis chart gutters with `HH:MM:SS` ticks and a labeled Device Statistics `Realtime Throughput` section.
   - Moved the device MAC address inline in the Device Detail hero subtitle (`Type · IP · MAC`) with `.sen` privacy redaction and `mono` styling, removing the separate row below the Live pill.
-  - Improved topology connector contrast and routing.
+  - Improved topology connector contrast and routing, with live color-coded traffic flow dots along active links (`>= 10 KB/s`) in light and dark modes.
+  - Upgraded **Client Devices** to a single-row search/filter/sort toolbar with active filter count badge and a responsive 5-column directory table (**Device**, **Connection & Signal**, **Ping**, **Live Speed**, **Data Today**).
+  - Restored the **Lookout Mxv** README, screenshots, docs-site links, and live GitHub Pages demo (`rvcool5/Lookout-Mxv`).
   - Restored the VPN Live Statistics sidebar and compact 2-column Device Controls VPN layout.
   - Defaulted Settings to the System section with a red `Reset Data` button.
 

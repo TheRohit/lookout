@@ -27,11 +27,11 @@ Verify that your router meets these requirements:
 Run the installer directly on the router, or run it from your computer if your router cannot download over HTTPS:
 
 ```bash tab="On your router"
-wget -qO- https://lookout.rohitm.dev/install.sh | sh
+wget -qO- https://raw.githubusercontent.com/rvcool5/Lookout-Mxv/dist/install.sh | sh
 ```
 
 ```bash tab="From your computer"
-curl -fsSL https://lookout.rohitm.dev/install.sh | sh -s -- --to root@192.168.1.1
+curl -fsSL https://raw.githubusercontent.com/rvcool5/Lookout-Mxv/dist/install.sh | sh -s -- --to root@192.168.1.1
 ```
 
 The script checks free flash space, verifies `SHA256SUMS`, runs a package manager dry run, and prints a setup link:

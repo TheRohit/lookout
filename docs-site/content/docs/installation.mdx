@@ -16,26 +16,22 @@ Choose the installation method that matches your router firmware.
 The installer picks the right build for your router, verifies `SHA256SUMS`, leaves at least 1 MB of flash free, and ensures a package dry run does not remove or replace other packages.
 
 ```bash tab="On your router"
-wget -qO- https://lookout.rohitm.dev/install.sh | sh
+wget -qO- https://raw.githubusercontent.com/rvcool5/Lookout-Mxv/dist/install.sh | sh
 ```
 
 ```bash tab="From your computer"
-curl -fsSL https://lookout.rohitm.dev/install.sh | sh -s -- --to root@192.168.1.1
+curl -fsSL https://raw.githubusercontent.com/rvcool5/Lookout-Mxv/dist/install.sh | sh -s -- --to root@192.168.1.1
 ```
 
 To inspect the script before running it:
 
 ```bash
-wget -O install.sh https://lookout.rohitm.dev/install.sh
+wget -O install.sh https://raw.githubusercontent.com/rvcool5/Lookout-Mxv/dist/install.sh
 less install.sh
 sh install.sh
 ```
 
-If `lookout.rohitm.dev` is unreachable, the installer falls back to the repository's `dist` branch:
-
-```bash
-wget -qO- https://raw.githubusercontent.com/TheRohit/lookout/dist/install.sh | sh
-```
+The installer pulls the latest verified packages and `SHA256SUMS` from the `rvcool5/Lookout-Mxv` `dist` branch.
 
 ### Installer flags
 
@@ -50,7 +46,7 @@ Pass flags after `sh -s --`:
 
 ## Manual package install
 
-Download the package and `SHA256SUMS` from the [GitHub releases page](https://github.com/TheRohit/lookout/releases/latest), copy them to the router, and install:
+Download the package and `SHA256SUMS` from the [GitHub releases page](https://github.com/rvcool5/Lookout-Mxv/releases/latest), copy them to the router, and install:
 
 ```bash tab="OpenWrt 25.12 (apk)"
 apk add --allow-untrusted ./lookout-0.9.10-r1.apk
@@ -79,7 +75,7 @@ Install these packages to unlock additional features:
 
 Use the standalone bundle on firmware without OpenWrt 24.10+ packages. Your router needs Lua 5.1, `luci-lib-jsonc`, `luci-lib-nixio`, and either `uhttpd` or busybox `tcpsvd`.
 
-Download `lookout-X.Y.Z-generic.tgz` from the [releases page](https://github.com/TheRohit/lookout/releases/latest) and unpack it in a directory that survives reboots:
+Download `lookout-X.Y.Z-generic.tgz` from the [releases page](https://github.com/rvcool5/Lookout-Mxv/releases/latest) and unpack it in a directory that survives reboots:
 
 ```bash
 mkdir -p /opt/lookout
@@ -100,7 +96,7 @@ The standalone archive already includes the data map location table (`geo.bin`).
 ## Uninstalling
 
 ```bash tab="Automated"
-wget -qO- https://lookout.rohitm.dev/install.sh | sh -s -- --uninstall
+wget -qO- https://raw.githubusercontent.com/rvcool5/Lookout-Mxv/dist/install.sh | sh -s -- --uninstall
 ```
 
 ```bash tab="OpenWrt 25.12 (apk)"

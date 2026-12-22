@@ -699,9 +699,12 @@ dialog::backdrop{background:var(--shade)}
       <section class="view" id="v-clients" aria-label="Client Devices">
         <div class="lk-pghd"><div class="pgt"><h1>Client Devices</h1></div></div>
         <div class="pane list">
-          <div class="ph"><b>Devices</b><span class="dim small" id="clistCount"></span><span class="r nv">
-            <span class="fwrap">
-              <button class="btn" id="fToggle" type="button" aria-expanded="false" aria-controls="fpane">Filters</button>
+          <div class="dirbar">
+            <label class="search"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="11" cy="11" r="7"/><path d="m20 20-4-4"/></svg><input id="q" type="search" enterkeyhint="search" autocomplete="off" spellcheck="false" placeholder="Search name, IP, MAC…" aria-label="Search devices"></label>
+            <span class="dim small" id="clistCount"></span>
+            <span class="grow"></span>
+            <div class="fwrap">
+              <button class="btn" id="fToggle" type="button" aria-expanded="false" aria-controls="fpane">Filters<span class="fbadge" id="fBadge" hidden></span><svg class="chev" viewBox="0 0 24 24" aria-hidden="true"><path d="m6 9 6 6 6-6"/></svg></button>
               <div class="filters" id="fpane">
                 <div class="ph"><b>Filters</b><span class="r"><button class="linkbtn blue" id="fReset" type="button">Reset</button><button class="btn" id="fDone" type="button">Done</button></span></div>
                 <div class="fgroup"><h4>Status</h4><label><input type="checkbox" data-status="on" checked>Online <span id="fOn"></span></label><label><input type="checkbox" data-status="off">Offline, last 24 h <span id="fOff"></span></label></div>
@@ -710,13 +713,11 @@ dialog::backdrop{background:var(--shade)}
                 <div class="fgroup"><h4>Connection</h4><div id="fConn"></div></div>
                 <div class="fgroup"><h4>Device type</h4><div id="fType"></div></div>
               </div>
-            </span>
-            <button class="icbtn" id="cMore" data-menu="clientsmore" aria-label="Device list options" aria-haspopup="menu" aria-expanded="false" disabled><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="5" cy="12" r="1.8"/><circle cx="12" cy="12" r="1.8"/><circle cx="19" cy="12" r="1.8"/></svg></button>
-          </span></div>
-          <div class="listtools">
-            <label class="search"><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="11" cy="11" r="7"/><path d="m20 20-4-4"/></svg><input id="q" type="search" enterkeyhint="search" autocomplete="off" spellcheck="false" placeholder="Search" aria-label="Search devices"></label>
-            <select class="field" id="cSort" aria-label="Sort devices"><option value="traffic">Most traffic</option><option value="name">Name A–Z</option><option value="seen">Last seen</option></select>
+            </div>
+            <select class="field" id="cSort" aria-label="Sort devices"><option value="traffic">Sort: Most traffic</option><option value="name">Sort: Name A–Z</option><option value="seen">Sort: Last seen</option></select>
+            <span class="nv" style="display:contents"><button class="icbtn" id="cMore" data-menu="clientsmore" aria-label="Device list options" aria-haspopup="menu" aria-expanded="false" disabled><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="5" cy="12" r="1.8"/><circle cx="12" cy="12" r="1.8"/><circle cx="19" cy="12" r="1.8"/></svg></button></span>
           </div>
+          <div class="clist-hd" aria-hidden="true"><span>Device</span><span>Connection &amp; Signal</span><span class="r">Ping</span><span class="r">Live Speed</span><span class="r">Data Today</span><span></span></div>
           <ul class="clist" id="clist" role="listbox" aria-label="Devices"></ul>
           <div class="deviceempty" id="cEmpty" hidden></div>
         </div>

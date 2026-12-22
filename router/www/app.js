@@ -1670,9 +1670,8 @@ function drawFilters() {
   }
   const n = (!S.status.on) + S.status.off + Object.values(S.bands).filter(v => v === false).length + Object.values(S.types).filter(v => v === false).length + (nf ? s.lanNets.filter(x => S.nets[x.id] === false).length : 0)
     + (af ? ['self', ...s.liveAps.map(PM.nodeKey)].filter(k => S.aps[k] === false).length : 0);
-  const fT = $('fToggle'), fTxt = n ? `Filters (${n})` : 'Filters';
-  if (fT.textContent !== fTxt) fT.textContent = fTxt;
-  fT.setAttribute('aria-expanded', S.fopen); $('fReset').hidden = !n;
+  const badge = $('fBadge'); if (badge) { badge.hidden = !n; badge.textContent = n; }
+  $('fToggle').setAttribute('aria-expanded', S.fopen); $('fReset').hidden = !n;
   $('v-clients').classList.toggle('fopen', S.fopen); $('v-clients').classList.toggle('showd', S.md);
 }
 // Keep the target under a finger through pointerup and the subsequent click.
@@ -1703,19 +1702,45 @@ function drawList() {
   const v = visible();
   const net = v.length ? '' : netEmpty();
   const hasNet = netsOn(), hasAp = apsOn(), hasVpn = vpnOk(), vpnConns = hasVpn ? D.vpn.conns : null;
+  const today = getAllKnownDays()[0] || dkey(new Date());
+  if (S.view === 'clients' && !S.md) ensureDevDays([today]);
+  const dayRecs = DAYC[today] && !DAYC[today]._err && DAYC[today].dev && !Array.isArray(DAYC[today].dev) ? DAYC[today].dev : {};
+  const devDataBytes = d => {
+    const x = dayRecs[d.mac];
+    const db = x ? Math.max(+(x.b || 0), (+(x.rx || 0)) + (+(x.tx || 0))) : 0;
+    if (db > 0) return db;
+    return !d.offline && Array.isArray(d.flows) ? d.flows.reduce((s, f) => s + (+f[3] || 0), 0) : 0;
+  };
+  const fmtConn = d => {
+    if (d.offline) return d.last_seen ? `Offline · ${ago(d.last_seen)}` : 'Offline';
+    if (away(d)) return onMain(d) ? 'Main router' : 'Remote';
+    if (d.link === 'wifi') return `${esc(d.band)} GHz${d.sig ? ` · <span class="${d.sig <= -70 ? 'yellow' : ''}">${d.sig} dBm</span>` : ''}`;
+    if (d.link === 'wired') return `Wired${d.port ? ` · Port ${esc(d.port)}` : ''}${d.speed_mbps ? ` (${d.speed_mbps}M)` : ''}`;
+    return 'Local LAN';
+  };
+  const fmtPing = d => !d.offline && num(d.latency_ms) ? (d.latency_ms < 1 ? d.latency_ms.toFixed(1) : d.latency_ms < 10 ? d.latency_ms.toFixed(1) : Math.round(d.latency_ms)) + ' ms' : '—';
   const rows = new Array(v.length);
   for (let i = 0; i < v.length; i++) {
     const d = v[i], dv = hasVpn ? PM.vpnDev(d, vpnConns) : null, vblk = !!dv && dv.state === 'blocked';
-    const subParts = [
-      (d.ip || d.ip6[0]) ? `<span class="sen">${esc(d.ip || d.ip6[0])}</span>` : '',
-      d.mac ? `<span class="sen mono">${esc(d.mac)}</span>` : '',
-      !d.offline && (d.band ? esc(d.band + ' GHz') : d.port ? esc(d.port) : '')
+    const ip = d.ip || d.ip6[0];
+    const metaParts = [
+      ip ? `<span class="sen">${esc(ip)}</span>` : '',
+      d.mac ? `<span class="sen mono">${esc(d.mac)}</span>` : ''
     ].filter(Boolean);
     const nl = hasNet && netOf(d) ? `<span class="netl">${esc(netLabel(d.segment))}</span>` : '';
     const al = hasAp && d.node && !d.offline ? `<span class="netl">${esc(apName(d))}</span>` : '';
     const vl = dv && dv.state !== 'off' ? '<span class="netl vpnl">VPN</span>' : '';
-    rows[i] = `<li data-dev="${esc(d.mac)}" tabindex="0" class="${d.mac === S.sel ? 'sel' : ''} ${d.offline ? 'offl' : ''} ${d.me ? 'me' : ''}" role="option" aria-selected="${d.mac === S.sel}">
-    <span class="st ${d.offline ? 'off' : d.blocked || vblk ? 'blk' : ''}"></span><span class="ic">${devIcon(d, 16)}</span><span class="clientname"><span><b>${esc(d._c.label)}</b>${d.me ? '<span class="you">You</span>' : ''}</span><small>${subParts.join(' · ')}</small></span>${nl}${al}${vl}<em>${d.blocked ? 'Blocked' : vblk && !d.offline ? 'No internet' : d.offline ? (d.last_seen ? ago(d.last_seen) : 'Offline') : d.down_bps == null ? (away(d) ? (onMain(d) ? 'Main router' : '—') : d.link === 'wired' ? 'Wired' : '—') : mbps(d._s ?? d._t) + ' Mbps'}</em><svg class="chev" viewBox="0 0 24 24" aria-hidden="true"><path d="m9 6 6 6-6 6"/></svg></li>`;
+    const spd = d.blocked ? 'Blocked' : vblk && !d.offline ? 'No internet' : d.offline || d.down_bps == null ? '—' : `↓ ${mbps(d.down_bps)} / ↑ ${mbpsOr(d.up_bps)} Mbps`;
+    const db = devDataBytes(d), dataTxt = db > 0 ? bytes(db) : (d.offline ? '—' : '0 B');
+    const stCls = d.offline ? 'off' : d.blocked || vblk ? 'blk' : '';
+    const actSpd = !d.offline && !d.blocked && !vblk && (d._t || 0) >= 10e3;
+    rows[i] = `<li data-dev="${esc(d.mac)}" data-device-mac="${esc(d.mac)}" tabindex="0" class="${d.mac === S.sel ? 'sel' : ''} ${d.offline ? 'offl' : ''} ${d.me ? 'me' : ''}" role="option" aria-selected="${d.mac === S.sel}">
+      <div class="cdev"><span class="st ${stCls}"></span><span class="ic">${devIcon(d, 18)}</span><span class="cmain"><span class="cname"><b>${esc(d._c.label)}</b>${d.me ? '<span class="you">You</span>' : ''}${d.blocked ? '<span class="tag red">Blocked</span>' : ''}${nl}${al}${vl}</span><span class="cmeta">${metaParts.join(' · ')}</span></span></div>
+      <span class="cconn">${fmtConn(d)}</span>
+      <span class="cping">${fmtPing(d)}</span>
+      <span class="cspeed${actSpd ? ' act' : ''}">${spd}</span>
+      <span class="cdata">${dataTxt}</span>
+      <svg class="chev" viewBox="0 0 24 24" aria-hidden="true"><path d="m9 6 6 6-6 6"/></svg></li>`;
   }
   put(clist, rows.join('') || net);
   const any = D.devices.length + D.offline.length, empty = $('cEmpty');
@@ -3499,7 +3524,12 @@ function drawTopo() {
     for (let i = 1; i < pts.length - 1; i++) { const [x0, y0] = pts[i - 1], [x1, y1] = pts[i], [x2, y2] = pts[i + 1], a = Math.hypot(x1 - x0, y1 - y0), b = Math.hypot(x2 - x1, y2 - y1), q = Math.min(R, a / 2, b / 2);
       if (q > 0) d += ` L${x1 - (x1 - x0) / a * q} ${y1 - (y1 - y0) / a * q} Q${x1} ${y1} ${x1 + (x2 - x1) / b * q} ${y1 + (y2 - y1) / b * q}`; }
     const l = pts[pts.length - 1]; return d + ` L${l[0]} ${l[1]}`; };
-  const link = (p, bps, cls) => { const sp = bps > 50e6 ? .45 : bps > 5e6 ? .9 : bps > 2e5 ? 1.8 : bps > 2e4 ? 3.5 : 0;
+  const ACTIVE_BPS = 10e3;
+  const flowSpeed = bps => bps > 50e6 ? .45 : bps > 5e6 ? .9 : bps > 2e5 ? 1.6 : 2.4;
+  const isLiveItem = d => (d._t || 0) >= ACTIVE_BPS && (d._ap ? d._ap.state !== 'down' : !(d.offline || d.held));
+  const link = (p, bps, cls, active) => {
+    const isLive = active !== false && (bps || 0) >= ACTIVE_BPS;
+    const sp = isLive && cls ? flowSpeed(bps || 0) : 0;
     linkSigArr.push(sp ? `${p}|${sp}|${cls}` : p);
     linksArr.push(`<path class="link" d="${p}"/>${sp ? `<path class="flow ${cls}" d="${p}" style="animation-duration:${sp}s;animation-delay:-${(now % sp).toFixed(3)}s"/>` : ''}`); };
   // a radio's devices: in wide mode connect cleanly to the top center of each card; in narrow/indented mode use a left trunk
@@ -3516,9 +3546,37 @@ function drawTopo() {
         link(topPath, colBps[c], colBps[c] > 50e6 ? 'fhot' : g.cls);
       }
     } else {
-      if (dropX === tx(0)) link(`M${dropX} ${top} V${busY}`, g.bps, g.cls);
-      else link(rp([[dropX, top], [dropX, busY], [tx(0), busY]]), g.bps, g.cls);
-      if (used > 1) { const bp = `M${tx(0)} ${busY} H${Math.max(dropX, tx(used - 1))}`; linkSigArr.push(bp); linksArr.push(`<path class="link" d="${bp}"/>`); }
+      const gLive = g.list.some(isLiveItem), gSp = flowSpeed(g.bps || 0);
+      if (dropX === tx(0)) link(`M${dropX} ${top} V${busY}`, g.bps, g.cls, gLive);
+      else link(rp([[dropX, top], [dropX, busY], [tx(0), busY]]), g.bps, g.cls, gLive);
+      if (used > 1) {
+        const bp = `M${tx(0)} ${busY} H${Math.max(dropX, tx(used - 1))}`;
+        linkSigArr.push(bp);
+        linksArr.push(`<path class="link" d="${bp}"/>`);
+        if (gLive && g.cls) {
+          let minAx = Infinity, maxAx = -Infinity;
+          for (let c = 0; c < used; c++) {
+            for (let i = c; i < n; i += cols) {
+              if (isLiveItem(g.list[i])) {
+                const x = tx(c);
+                if (x < minAx) minAx = x;
+                if (x > maxAx) maxAx = x;
+                break;
+              }
+            }
+          }
+          if (minAx < dropX) {
+            const fp = `M${dropX} ${busY} H${minAx}`;
+            linkSigArr.push(`${fp}|${gSp}|${g.cls}`);
+            linksArr.push(`<path class="flow ${g.cls}" d="${fp}" style="animation-duration:${gSp}s;animation-delay:-${(now % gSp).toFixed(3)}s"/>`);
+          }
+          if (maxAx > dropX) {
+            const fp = `M${dropX} ${busY} H${maxAx}`;
+            linkSigArr.push(`${fp}|${gSp}|${g.cls}`);
+            linksArr.push(`<path class="flow ${g.cls}" d="${fp}" style="animation-duration:${gSp}s;animation-delay:-${(now % gSp).toFixed(3)}s"/>`);
+          }
+        }
+      }
     }
     g.list.forEach((d, i) => {
       const row = Math.floor(i / cols), c = i % cols, y = y0 + row * (NH + vGap), yc = y + NH / 2;
