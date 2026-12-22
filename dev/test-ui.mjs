@@ -4,11 +4,19 @@
 // schema 1 upgrade) plus its one insights loader. Each file runs in a node:vm context, as the plain
 // <script> it is in the page.
 //   node dev/test-ui.mjs          (dev/test.sh runs it when Node is installed)
-import { readFileSync, readdirSync } from "node:fs";
+import { existsSync, readFileSync, readdirSync } from "node:fs";
+import { gunzipSync } from "node:zlib";
 import vm from "node:vm";
 
 const ROOT = new URL("..", import.meta.url).pathname;
-const read = p => readFileSync(ROOT + p, "utf8");
+// LOOKOUT_WWW can point at a staged package or tarball's www directory. A package keeps its larger
+// scripts and stylesheets only compressed (app.js.gz, no app.js: packaging/manifest, wwwz).
+const www = process.env.LOOKOUT_WWW, wwwPrefix = "router/www/";
+const read = p => {
+  if (!(www && p.startsWith(wwwPrefix))) return readFileSync(ROOT + p, "utf8");
+  const f = www + "/" + p.slice(wwwPrefix.length);
+  return existsSync(f) ? readFileSync(f, "utf8") : gunzipSync(readFileSync(f + ".gz")).toString("utf8");
+};
 const json = p => JSON.parse(read(p));
 
 let n = 0, failed = 0;
@@ -19,12 +27,241 @@ function check(what, got, want) {
 }
 const ok = (what, v) => check(what, !!v, true);
 
+{
+  const app = read("router/www/app.js");
+  const ctx = page(["device-rules.js", "identity.js"]);
+  const { classify, types, memory } = ctx.LOOKOUT_IDENTITY, rules = ctx.LOOKOUT_DEVICE_RULES;
+  const fixtures = json("tests/fixtures/device-types.json");
+  const schema = json("docs/schema/state.v2.schema.json").$defs.device_type.enum;
+  check("manual picker matches the state schema", Object.keys(types).sort(), schema.sort());
+  const icons = vm.runInNewContext(app.slice(app.indexOf("const ICON ="), app.indexOf("const svgI")) + "ICON");
+  for (const id of schema) ok(`device shape and example: ${id}`, icons[id] && fixtures.some(([, want]) => want === id));
+  for (const [input, want, confidence] of fixtures) {
+    const c = classify(input);
+    check(`device ${JSON.stringify(input)}`, c.ic, want);
+    if (confidence) check(`confidence ${JSON.stringify(input)}`, c.confidence, confidence);
+  }
+  const withoutMakers = { ...rules }; delete withoutMakers.makers;
+  const minimal = page(["identity.js"], { LOOKOUT_DEVICE_RULES: withoutMakers }).LOOKOUT_IDENTITY;
+  check("no maker table still detects devices by service", minimal.classify({ mdns: { services: ["printer"] } }).ic, "printer");
+  const prefixes = new Set();
+  for (const [maker, hint, list] of rules.makers) for (const p of list.split(" ")) {
+    ok(`unique universal prefix: ${p}`, /^[a-f0-9][048c][a-f0-9]{4}$/.test(p) && !prefixes.has(p));
+    prefixes.add(p);
+    const c = classify({ mac: p.match(/../g).join(":") + ":00:00:00" });
+    check(`maker: ${p}`, [c.maker, c.ic], [maker, hint || "unknown"]);
+  }
+  const device = { mac: "44:4F:8E:00:00:01", name: "downlight tv left" };
+  for (const prefix of ["44:4F:8E", "6c:29:90", "cc:40:85", "d8:a0:11", "24:0f:9b", "44:a6:42"]) {
+    check(prefix + " beats TV in name", classify({ mac: prefix + ":00:00:01", name: "tv" }).ic, /^(24|44:a6)/.test(prefix) ? "camera" : "light");
+  }
+  check("WiZ downlight", classify(device).ic, "light");
+  const blankMaker = classify({ mac: device.mac, mdns: { maker: "   " } });
+  check("blank maker preserves the manufacturer's type hint", [blankMaker.maker, blankMaker.ic], ["WiZ", "light"]);
+  check("a different reported maker suppresses the prefix hint",
+    classify({ mac: device.mac, mdns: { maker: "Other" } }).ic, "unknown");
+  check("unnamed device keeps its maker", classify({ mac: "60:32:b1:70:93:89" }).label, "TP-Link 70:93:89");
+  check("mDNS printer", classify({ ...device, mdns: { services: ["printer"] } }).ic, "printer");
+  check("manual type wins without replacing model", classify({ ...device, device_type: "plug", mdns: { model: "AppleTV14,1" } }).model, "AppleTV14,1");
+  check("independent clues", classify(device).reason, "Likely match from manufacturer and custom name");
+  const assets = page(["icons.js"]), logos = assets.LOOKOUT_BRAND;
+  for (const [maker] of rules.makers) {
+    const { brand } = classify({ mdns: { maker } });
+    ok(`bundled mark for ${maker}`, logos[brand]);
+  }
+  for (const [key, logo] of Object.entries(logos)) {
+    ok(`offline logo: ${key}`, logo.p && logo.c || logo.img?.startsWith("data:image/png;base64,") || logo.g && assets.LOOKOUT_GOOGLE_G);
+  }
+  for (const [input, expected] of [
+    [{ host: "iPhone" }, "apple"], [{ host: "coffee-machine" }, null],
+    [{ host: "PS5-123", mdns: { maker: "Sony" } }, "playstation"],
+    [{ host: "Galaxy-Tab-S8" }, "samsung"], [{ host: "OnePlus-Nord" }, "oneplus"],
+    [{ mdns: { maker: "Apple, Inc." } }, "apple"], [{ mdns: { model: "Google Nest Mini" } }, "google"],
+    [{ mac: "24:0F:9B:00:00:01", name: "Samsung TV" }, "hikvision"],
+    [{ apps: [["Apple", 8]] }, null], [device, "wiz"], [{ ...device, device_type: "light" }, null]
+  ]) check(`brand: ${JSON.stringify(input)}`, classify(input).brand, expected);
+  const renderContext = { window: assets, ICON: icons, deviceIcons: new Map(), esc: String };
+  const renderIcon = vm.runInNewContext(app.slice(app.indexOf("const svgI ="), app.indexOf("const appLogo =")) +
+    app.slice(app.indexOf("function customIcon("), app.indexOf("\n}", app.indexOf("function customIcon(")) + 2) + "\n" +
+    app.slice(app.indexOf("const defaultIcon ="), app.indexOf("const VIEWS =")) + "\ndevIcon", renderContext);
+  const draw = (data, topology = false) => renderIcon({ mac: data.mac, _c: classify(data) }, 16, topology);
+  ok("PNG brand uses the right element for the view", draw(device).startsWith("<img ") && draw(device, true).startsWith("<image "));
+  ok("manual selection replaces a known brand", draw({ ...device, device_type: "plug" }).includes(icons.plug));
+  renderContext.deviceIcons.set(device.mac, "demo-_");
+  ok("custom icon overrides a brand and manual type in the list and topology",
+    draw(device).includes("data:image/png;base64,demo+/") && draw({ ...device, device_type: "plug" }, true).includes('<image class="user-icon'));
+  renderContext.deviceIcons.clear();
+  ok("unbundled maker falls back to type", draw({ host: "printer", mdns: { maker: "Unlisted" } }).includes(icons.printer));
+  ok("unknown maker and type use question mark", draw({ mac: "02:00:00:00:00:01" }).includes(icons.unknown));
+  ok("vector logo instead of laptop shape", draw({ host: "MacBookPro" }).includes(logos.apple.p));
+  const { deviceHeading, typeNote } = vm.runInNewContext(
+    app.slice(app.indexOf("const SVC ="), app.indexOf("const devIcon =")) +
+    app.slice(app.indexOf("function typeNote("), app.indexOf("const netOf =")) + "({ deviceHeading, typeNote })",
+    { devIcon: () => "", esc: String, netOf: () => "", vpnDv: () => null, away: () => false });
+  const light = { ...device, _c: classify(device) };
+  const heading = deviceHeading(light);
+  ok("type and maker open the editor without putting the reason in the header",
+    heading.includes('data-act="rename"') && heading.includes("Light · WiZ") && !heading.includes(light._c.reason));
+  const offline = deviceHeading({ offline: true, blocked: true, _c: classify({}) });
+  ok("offline header retains status and omits the separator for an unknown maker",
+    offline.includes("Offline") && offline.includes("Blocked") && !offline.includes("Unknown device ·"));
+  const override = { ...device, device_type: "plug" };
+  override._c = classify(override);
+  check("saved manual type is confirmed only for that choice", typeNote(override, light._c, "plug"), "Confirmed by you");
+  check("returning to Automatic explains the detected type", typeNote(override, light._c, "auto"), light._c.reason);
+  ok("a pending manual choice does not claim automatic evidence", !typeNote(light, light._c, "plug").includes(light._c.reason));
+  const speaker = { mdns: { model: "HomePod1,1", services: ["airplay", "raop"] } };
+  speaker._c = classify(speaker);
+  const note = typeNote(speaker, speaker._c, "auto");
+  ok("model and services remain in the editor", note.includes("HomePod1,1") && note.includes("Offers AirPlay") && !note.includes("AirPlay audio"));
+  let saved;
+  const store = { getItem: () => saved, setItem: (_, v) => { saved = v; }, removeItem: () => { saved = null; } };
+  const mac = "02:00:00:00:00:01", online = { mac, name: "Office", mdns: { services: ["printer"] } };
+  const gone = { mac, offline: true };
+  for (const missing of ["", undefined, "invalid", 42]) {
+    const detected = { ...online, mac: missing }, other = { mac: missing, offline: true };
+    memory(store).apply([detected, other], 0);
+    check("no shared type without a valid MAC: " + missing, [detected._c.ic, other._c.ic, !!saved], ["printer", "unknown", false]);
+  }
+  saved = JSON.stringify({ version: rules.version, entries: [["", { ic: "printer", time: 0 }]] });
+  const anonymous = { mac: "", offline: true };
+  memory(store).apply([anonymous], 1);
+  check("old empty keys are purged before lookup", [anonymous._c.ic, saved], ["unknown", null]);
+  memory(store).apply([online], 0);
+  ok("remember type, not name or model", saved && !saved.includes("Office"));
+  memory(store).apply([gone], 1000);
+  check("offline after reload", [gone._c.ic, gone._c.confidence], ["printer", "Likely"]);
+  memory(store).apply([gone], 86400000);
+  check("offline does not extend expiry", gone._c.ic, "unknown");
+  memory(store).apply([online], 0);
+  memory(store).apply([{ mac, private: true }], 1);
+  check("privacy removes remembered type", saved, null);
+  memory(store).apply([{ mac, host: "tv" }], 2);
+  check("never remember guesses", saved, null);
+  for (const [detail, expected] of [[{}, "unknown"], [{ host: "iPhone" }, "phone"], [{ mdns: { model: "iPad14,3" } }, "tablet"]]) {
+    memory(store).apply([online], 10);
+    const live = { mac, ...detail };
+    memory(store).apply([live], 11);
+    check("live evidence at a reused MAC: " + expected, live._c.ic, expected);
+    memory(store).apply([gone], 12);
+    check("the old type cannot reappear offline: " + expected, gone._c.ic, expected === "tablet" ? "tablet" : "unknown");
+  }
+  check("offline evidence beats a remembered type", classify({ mac, offline: true, host: "iPhone" }, "printer").ic, "phone");
+}
+
+{
+  const app = read("router/www/app.js");
+  const part = (start, end) => app.slice(app.indexOf(start), app.indexOf(end, app.indexOf(start)));
+  let now = 0, reads = 0, resolveRead, saved;
+  const status = { textContent: "" };
+  const ctx = page([], {
+    Date: { now: () => now }, $: () => status, S: { sel: "m" }, D: { byMac: { m: { mac: "m", _c: { label: "Device" } } } },
+    document: { querySelector: () => null }, prep() {}, render() {}, toast() {}, failed(e) { throw e; },
+    ask: async () => ({ name: "Office", device_type: "printer", icon: "local" }),
+    call: async (_, op, body) => {
+      if (op === "rename") { saved = body; return; }
+      if (++reads === 1) throw Error("network");
+      return new Promise(resolve => { resolveRead = resolve; });
+    }
+  });
+  const api = vm.runInContext(part("let deviceIcons =", "function customIcon(") +
+    part("async function act(kind)", "document.addEventListener('click'") +
+    "({ loadDeviceIcons, act, deviceIcons, pending: () => iconRequest })", ctx);
+  await api.act("rename");
+  check("a failed icon request cannot block a rename", saved?.name, "Office");
+  saved = null;
+  api.deviceIcons.clear();
+  now = 29000; api.loadDeviceIcons();
+  check("failed icon reads back off", reads, 1);
+  now = 30000; api.loadDeviceIcons();
+  check("the next eligible poll retries without sign-in", reads, 2);
+  const edit = api.act("rename");
+  await new Promise(resolve => setImmediate(resolve));
+  check("a pending icon fetch cannot block a rename", saved?.name, "Office");
+  check("opening the editor shares an in-flight read", reads, 2);
+  resolveRead({ icons: { m: "old", other: "saved" } });
+  await edit; await api.pending();
+  check("a late response preserves new uploads", [...api.deviceIcons], [["m", "local"], ["other", "saved"]]);
+  now += 60000; api.loadDeviceIcons();
+  check("successful icon loads stay cached", reads, 2);
+}
+
 // a page-like context: window is the global; fetch is whatever the test sets
 function page(files, extra = {}) {
   const ctx = { console, setTimeout, clearTimeout, URLSearchParams, Date, ...extra };
   ctx.window = ctx; vm.createContext(ctx);
   for (const f of files) vm.runInContext(read(`router/www/${f}`), ctx, { filename: f });
   return ctx;
+}
+
+/* ---------- device refresh and history ---------- */
+{
+  const app = read("router/www/app.js");
+  const part = (start, end) => app.slice(app.indexOf(start), app.indexOf(end, app.indexOf(start)));
+  const handlers = {}, timers = new Set();
+  const listen = (name, fn) => { handlers[name] = fn; };
+  const P = page(["call.js", "model.js"], {
+    addEventListener: listen, $: () => ({ addEventListener: listen, hidden: true, querySelector: () => null }),
+    setTimeout: fn => { timers.add(fn); return fn; }, clearTimeout: fn => timers.delete(fn),
+    AbortController, S: {}, D: { byMac: {} }, DAYC: {}, deviceRates: new Map()
+  });
+  const pressed = vm.runInContext(part("let pressed =", "function drawList()") + "() => pressed", P);
+  handlers.pointerdown({ pointerId: 1 });
+  handlers.pointerdown({ pointerId: 2 });
+  handlers.pointerup({ pointerId: 1 });
+  check("devices: ignore a different pointer's release", pressed(), 2);
+  for (const expire of timers) expire();
+  check("devices: a lost release eventually allows refresh", pressed(), null);
+  for (const event of ["pointerup", "pointercancel", "blur"]) {
+    handlers.pointerdown({ pointerId: 3 });
+    handlers[event]({ pointerId: 3 });
+    check("devices: release and clear timer on " + event, [pressed(), timers.size], [null, 0]);
+  }
+
+  P.call = P.LOOKOUT_CALL.call;
+  vm.runInContext(part("let historyRequest =", "function deviceRecords("), P);
+  for (const phase of ["headers", "body"]) {
+    let signal;
+    P.fetch = (_, init) => {
+      signal = init.signal;
+      const stall = () => new Promise((_, reject) => signal.addEventListener("abort", () => reject(signal.reason)));
+      return phase === "headers" ? stall() : { ok: true, status: 200, json: stall };
+    };
+    const pending = P.readDeviceDay(phase);
+    await Promise.resolve();
+    for (const expire of timers) expire();
+    await pending;
+    ok("activity: abort stalled " + phase + " without caching empty data", signal.aborted && P.DAYC[phase]._err);
+  }
+  const reads = [];
+  P.fetch = (_, init) => new Promise(resolve => { reads.push({ resolve, signal: init.signal }); });
+  const old = P.readDeviceDay("old");
+  P.resetRecords();
+  ok("activity: changing range cancels the outstanding read", reads[0].signal.aborted);
+  const current = P.readDeviceDay("current");
+  const response = { ok: true, status: 200, json: async () => ({ dev: { a: 1 } }) };
+  reads[0].resolve(response);
+  await old;
+  check("activity: obsolete responses cannot refill the cache", P.DAYC.old, undefined);
+  P.readDeviceDay("duplicate");
+  check("activity: an obsolete response cannot release the new request", reads.length, 2);
+  reads[1].resolve(response);
+  await current;
+  check("activity: a new range succeeds after a timeout and cancellation", [P.DAYC.current.dev, timers.size], [{ a: 1 }, 0]);
+
+  const notices = [];
+  let polls = 0;
+  Object.assign(P, {
+    ask: async () => true, drawDetail() {}, identity: { forget() {} }, poll: () => polls++,
+    failed: f => notices.push(P.LOOKOUT_CALL.say(f)), toast: message => notices.push(message),
+    fetch: async () => ({ ok: false, status: 400, json: async () => ({ error: "erase_days_incomplete" }) })
+  });
+  vm.runInContext(part("const privacyPending =", "async function act("), P);
+  P.LOOKOUT_MODEL.ins.data = { days: { old: {} } };
+  await P.devicePrivacy({ mac: "a", _c: { label: "Device" } });
+  check("erase: discard the cached Insights and map data", P.LOOKOUT_MODEL.ins.data, null);
+  check("erase: partial erasure invalidates cached days and refreshes state", [P.DAYC, polls], [{}, 1]);
+  ok("erase: only the incomplete erasure warning appears", notices.length === 1 && notices[0].includes("daily files"));
 }
 
 /* ---------- coverage ---------- */
@@ -134,6 +371,33 @@ function wizard(routes, hash, saved, state = null, tag = null) {
   fresh = true;
   await r.timers.shift()(); await new Promise(setImmediate);
   check("setup: completed recheck reloads both inventories", [r.W.ifaces.fresh, r.W.storage.candidates[0].path], [true, "/usb"]);
+  for (const available of [true, false]) {
+    const drive = { path: "/usb", kind: "usb", offered: true, writable: true, persistent: true, warnings: [], free_bytes: 2 ** 30 };
+    const requested = wizard([
+      ["api/setup/status", { body: status }],
+      ["api/setup/interfaces", { body: { lan: [], wan: [], wifi: [] } }],
+      ["api/setup/storage", { body: { candidates: [drive] } }],
+      ["api/setup/detect", { body: { ...report, proposal: { ...proposal, storage: { data_dir: "/usb", mode: "usb", preset: "long" } } } }],
+      ["api/setup/estimate", { body: { candidates: [{ path: "/usb", presets: { year: { ok: available, space_mb: 475 } } }] } }],
+    ], "#step=storage&retention=year");
+    await requested.boot(); await new Promise(setImmediate);
+    check("setup: the Settings choice is checked against free space and only updates the draft",
+      [requested.W.draft.storage.preset, requested.W.step, requested.location.hash, requested.log.some(x => x.url.includes("/apply"))],
+      [available ? "year" : "long", "storage", "#step=storage", false]);
+  }
+  const savedYear = wizard([], "#step=storage");
+  Object.assign(savedYear.W, { status, report: structuredClone(report), storage: structuredClone(r.W.storage), draft: structuredClone(proposal) });
+  const usb = { data_dir: "/usb", mode: "usb", preset: "year", days: 365, insights_days: 365 };
+  Object.assign(savedYear.W.storage.candidates[0], { writable: true, offered: true, free_bytes: 100 * 2 ** 20 });
+  savedYear.W.est = { candidates: [{ path: "/usb", presets: { year: { ok: false, why: "Needs 594 MB free.", space_mb: 474.5 } } }] };
+  savedYear.W.draft.storage = { ...usb };
+  check("setup: a new year on a small drive is disabled with the required space",
+    [/value="year"[^>]*disabled/.test(savedYear.vStorage()), savedYear.vStorage().includes("Needs 594 MB free.")], [true, true]);
+  savedYear.W.report.proposal.storage = { ...usb };
+  check("setup: the saved year still works when the history has used part of the drive",
+    [/value="year"[^>]*disabled/.test(savedYear.vStorage()), savedYear.vStorage().includes("Current setting")], [false, true]);
+  savedYear.W.storage.candidates[0].writable = false;
+  check("setup: the saved year still requires a writable drive", /value="year"[^>]*disabled/.test(savedYear.vStorage()), true);
   r.W.step = "review";
   const failed = { id: "data_dir", text: "Create folder", status: "failed", detail: "Not writable" };
   r.W.run = { done: true, ok: false, steps: [{ ...failed, required: true }] };
@@ -275,6 +539,10 @@ function wizard(routes, hash, saved, state = null, tag = null) {
   const M = page(["model.js"]).LOOKOUT_MODEL;
   const D = M.load(json("tests/golden/airtel-v2/loop/run/state.json"));
   const [a, b] = D.devices;
+  check("search and name sort before classification", M.filterDevices([a, b], ":", "name").length, 2);
+  const raw = json("tests/golden/airtel-v2/loop/run/state.json");
+  Object.assign(raw.devices[0], { private: true, device_type: "camera" });
+  check("private devices ignore type overrides from earlier firmware", M.load(raw).devices[0].device_type, null);
   a._c = { label: "Zebra", kind: "Computer" };
   b._c = { label: "Apple", kind: "Phone" };
   a.last_seen = 100; b.last_seen = 50;
@@ -453,10 +721,259 @@ function callPage(routes) {
   ok("kit: sized glyph", K.si("ok", 14).includes('style="width:14px;height:14px"'));
 }
 
+/* ---------- shared page assets and dashboard interactions ---------- */
+{
+  const css = read("router/www/design.css"), kit = read("router/www/kit.js"), app = read("router/www/app.js");
+  for (const file of ["index.html", "setup.html"]) {
+    const html = read("router/www/" + file);
+    check(file + " loads only local assets", html.match(/<(?:link|script|img)\b[^>]*\b(?:href|src)\s*=\s*["']?(?:https?:)?\/\/[^>]*>/gi) || [], []);
+    ok(file + " loads shared styles", /href="design\.css(?:\?v=[a-f0-9]{8})?"/.test(html));
+  }
+  ok("ui: shared font uses the system stack", /--font:\s*system-ui,/.test(css));
+  ok("ui: reduced motion disables animations and transitions", /@media\s*\(prefers-reduced-motion:\s*reduce\)[^}]*animation:none !important[^}]*transition:none !important/.test(css));
+  ok("redact: wrapper blurs and cannot be selected", /\.redact lk-r\{[^}]*filter:blur\(5px\);[^}]*user-select:none/.test(css));
+  ok("redact: wrapper is not scanned again", /const SKIP = '[^']*lk-r,/.test(kit));
+  ok("redact: custom element lk-r is registered", /customElements\.define\('lk-r'/.test(kit));
+  const wrapper = kit.match(/const r = doc\.createElement\('([^']+)'\); r\.textContent = s;/)[1];
+  for (const file of ["index.html", "setup.css"]) {
+    const blur = read("router/www/" + file).match(/\.redact [^{}]+\{filter:blur\(/g) || [];
+    ok(file + " blurs the generated wrapper without shared styles", blur.some(rule => rule.includes(".redact " + wrapper)));
+  }
+  const rules = read("router/www/device-rules.js");
+  check("ui: device prefixes do not identify the ISP", [rules.includes("3c:f7:5d"), /"airtel"/i.test(rules)], [false, false]);
+
+  const events = {}, live = { dataset: {}, style: {} }, raw = { ts: 100, you: { ip: "10.0.0.1" } };
+  let loads = 0, paints = 0, held = false, interval;
+  const ctx = page([], {
+    D: null, S: { view: "dash" }, busy: false, failCount: 0, sessionExpired: false, feederStopped: false,
+    call: async () => raw, PM: { sampleRates: () => [], stateId: () => "", applyDelta: () => null }, deviceRates: new Map(),
+    LOOKOUT_MODEL: { load() { loads++; return { devices: [], ts: raw.ts }; } },
+    apNote() {}, prep() {}, render() { paints++; }, loadBg() {}, loadDeviceIcons() {},
+    getSelection: () => held ? { isCollapsed: false } : null,
+    $: id => id === "live" ? live : { hidden: true, contains: () => true },
+    document: { hidden: false, addEventListener(k, f) { events[k] = f; }, querySelector: () => null },
+    navigator: {}, addEventListener() {}, setTimeout(_f, ms) { interval = ms; return 1; }, clearTimeout() {},
+  });
+  vm.runInContext(app.slice(app.indexOf("const SEL_HOLD"), app.indexOf("const byTraffic")), ctx);
+  await ctx.poll(); await ctx.poll();
+  check("poll: repeated snapshots skip work at the live cadence", [interval, loads, paints], [2000, 1, 1]);
+  raw.ts += 2; held = true; events.selectionchange();
+  await ctx.poll(); await ctx.poll();
+  check("poll: selection defers paint without repeating preparation", [loads, paints], [2, 1]);
+  held = false; await ctx.poll(); await ctx.poll();
+  check("poll: a deferred snapshot paints once on release", [loads, paints], [2, 2]);
+  raw.you.ip = "10.0.0.2"; await ctx.poll();
+  check("poll: a new viewer updates the same snapshot", [loads, paints], [3, 3]);
+  await ctx.poll(true);
+  check("poll: explicit refresh still works", [loads, paints], [4, 4]);
+
+  /* the delta protocol and the push stream: the page asks with since=<the document it holds>, takes
+     what changed, and goes back to the whole document on any doubt */
+  {
+    const MM = page(["model.js"]).LOOKOUT_MODEL;
+    const asked = [], streams = [], shown = { dataset: {}, style: {} };
+    let answer, meta = {}, nload = 0, npaint = 0, delay = 0, now = 1e12, hidden = false;
+    class ES {
+      constructor(url) { this.url = url; this.on = {}; this.closed = false; streams.push(this); }
+      addEventListener(k, f) { this.on[k] = f; }
+      close() { this.closed = true; }
+    }
+    const c2 = page([], {
+      D: null, S: { view: "dash" }, busy: false, failCount: 0, sessionExpired: false, feederStopped: false,
+      call: async (_e, _op, _b, q, o) => {
+        asked.push({ ...(q || {}), rev: o.rev || null });
+        const a = answer(q || {});
+        if (a instanceof Error) throw a;
+        if (o.onMeta) o.onMeta(meta);
+        return a;
+      },
+      PM: { sampleRates: () => [], stateId: MM.stateId, applyDelta: MM.applyDelta }, deviceRates: new Map(),
+      LOOKOUT_MODEL: { load(r) { nload++; return { devices: [], ts: r.ts, n: r.n, events: r.events }; } },
+      apNote() {}, prep() {}, render() { npaint++; }, loadBg() {}, loadDeviceIcons() {},
+      getSelection: () => null, EventSource: ES,
+      $: id => id === "live" ? shown : { hidden: true, contains: () => true },
+      document: { get hidden() { return hidden; }, addEventListener() {}, querySelector: () => null },
+      navigator: {}, addEventListener() {}, setTimeout(_f, ms) { delay = ms; return 1; }, clearTimeout() {},
+      Date: { now: () => now },
+    });
+    vm.runInContext(app.slice(app.indexOf("const SEL_HOLD"), app.indexOf("const byTraffic")), c2);
+    const doc = (ts, n, you) => ({ schema: 2, ts, router: { uptime_s: ts - 50 }, n, devices: [], events: [[1, "router", "x", "y"]], you: you || { ip: "10.0.0.9", mac: "02:00:5e:00:00:09" } });
+    const step = (from, ts, n, extra) => ({ delta: 1, from, to: `${ts}-${ts - 50}`, set: { ts, router: { uptime_s: ts - 50 }, n }, ...extra });
+    const last = () => asked[asked.length - 1];
+    const settle = () => new Promise(r => setImmediate(r));
+    answer = () => doc(100, 1);
+    await c2.poll();
+    check("delta: the first request names no document", [last().since, last().fast, nload, c2.D.n], [undefined, 1, 1, 1]);
+    answer = q => step(q.since, 102, 2, { ev: "ev-2" });
+    await c2.poll();
+    check("delta: the next names the one the page holds, and what changed is applied", [last().since, nload, npaint, c2.D.n], ["100-50", 2, 2, 2]);
+    answer = () => null;
+    await c2.poll();
+    check("delta: then the one it leads to, with the events revision the delta named", [last().since, last().ev, nload], ["102-52", "ev-2", 2]);
+    answer = q => step(q.since, 104, 3, { set: { ts: 104, router: { uptime_s: 54 }, n: 3, events: [[1, "router", "x", "y"], [2, "router", "x", "z"]] } });
+    await c2.poll();
+    check("delta: new events arrive in it", [c2.D.events.length, c2.D.n], [2, 3]);
+    answer = () => { const d = doc(106, 4); delete d.events; return d; };   // the document without its events
+    await c2.poll();
+    check("delta: a whole document without events keeps the ones a delta brought", [c2.D.events.length, c2.D.n], [2, 4]);
+    // a delta that does not start from the page's document: dropped, the whole document asked for at once
+    const before = asked.length;
+    answer = q => q.since ? step("1-1", 108, 9) : doc(110, 5);
+    await c2.poll();
+    check("delta: one that does not fit is not applied; the whole document is asked for at once",
+      [asked.length - before, asked[before].since, last().since, last().rev, c2.D.n], [2, "106-56", undefined, null, 5]);
+    answer = q => step(q.since, 111, 6, { to: "999-1" });
+    await c2.poll();
+    check("delta: nor one that does not lead where it says", [last().since, c2.D.n], [undefined, 5]);
+    answer = () => doc(110, 5);
+    await c2.poll();
+    check("delta: the next answer is the whole document again", [last().since, last().rev, MM.stateId(vm.runInContext("rawDoc", c2))], [undefined, null, "110-60"]);
+    // now and then the whole document (the "You" mark is not in a delta): 5 minutes, 30 s without a MAC
+    answer = () => null;
+    now += 299000; await c2.poll();
+    const within = last().since;
+    now += 2000; await c2.poll();
+    check("delta: after five minutes the whole document is asked for", [within, last().since], ["110-60", undefined]);
+    answer = () => doc(120, 7, { ip: "10.0.0.9" });
+    await c2.poll(true);
+    answer = () => null;
+    now += 29000; await c2.poll();
+    const early = last().since;
+    now += 2000; await c2.poll();
+    check("delta: after 30 s while the router has not found this device", [early, last().since], ["120-70", undefined]);
+    check("delta: explicit refresh names nothing", (answer = () => doc(130, 8), await c2.poll(true), [last().since, last().ev, last().rev]), [undefined, undefined, null]);
+
+    // push: only once the router says it can, on a live page
+    check("push: no stream until the router offers one", streams.length, 0);
+    meta = { push: true };
+    answer = () => doc(200, 10);
+    await c2.poll(true);
+    check("push: a stream opens from the document the page holds", [streams.length, streams[0].url], [1, "api/x?op=events&since=200-150"]);
+    const n0 = asked.length, p0 = npaint;
+    streams[0].on.delta({ data: JSON.stringify(step("200-150", 202, 11, { ev: "ev-9" })) });
+    check("push: a delta from the stream is shown without a request", [c2.D.n, asked.length - n0, npaint - p0, delay], [11, 0, 1, 8000]);
+    streams[0].on.delta({ data: JSON.stringify(step("200-150", 202, 11)) });
+    check("push: the same delta again changes nothing", [c2.D.n, asked.length - n0], [11, 0]);
+    answer = () => doc(206, 12);
+    streams[0].on.resync({ data: "{}" }); await settle();
+    check("push: resync asks for the document, naming what the page holds", [asked.length - n0, last().since, last().ev, c2.D.n, streams[0].closed], [1, "202-152", "ev-9", 12, false]);
+    answer = () => doc(210, 13);
+    streams[0].on.delta({ data: JSON.stringify(step("1-1", 208, 99)) }); await settle();
+    check("push: a delta that does not fit asks too", [c2.D.n, streams[0].closed], [13, false]);
+    streams[0].on.delta({ data: "{not json" }); await settle();
+    check("push: so does one that is not JSON", c2.D.n, 13);
+    // a quiet stream: asked after PUSH_QUIET. Nothing new: the stream stays. News: it is not getting through.
+    answer = () => null;
+    now += 9000; await c2.poll();
+    check("push: a silent stream with nothing new stays open, and is not asked about every second", [streams[0].closed, delay], [false, 8000]);
+    answer = () => doc(230, 14);
+    now += 9000; await c2.poll();
+    check("push: a silent stream while the router had news is closed", [streams[0].closed, c2.D.n, streams.length], [true, 14, 1]);
+    answer = () => null;
+    now += 5000; await c2.poll();
+    check("push: and not opened again at once", streams.length, 1);
+    now += 11000; await c2.poll();
+    check("push: but later", [streams.length, streams[1].url], [2, "api/x?op=events&since=230-180"]);
+    // a page that changes slowly, or one nobody looks at, holds no stream
+    c2.S.view = "settings"; streams[1].on.delta({ data: JSON.stringify(step("230-180", 232, 15)) });
+    vm.runInContext("pushStop()", c2);
+    now += 20000; await c2.poll();
+    check("push: no stream on a page that is not live", [streams[1].closed, streams.length, delay], [true, 2, 6000]);
+    c2.S.view = "dash"; hidden = true; await c2.poll();
+    check("push: none while the page is hidden", streams.length, 2);
+    hidden = false; await c2.poll();
+    check("push: one again when it shows", streams.length, 3);
+    // a stream that ends after it delivered is opened again; one that never delivered counts against push
+    streams[2].on.delta({ data: JSON.stringify(step(MM.stateId(vm.runInContext("rawDoc", c2)), 240, 16)) });
+    streams[2].onerror(); now += 1500; await c2.poll();
+    check("push: a stream that ended is opened again", [streams[2].closed, streams.length], [true, 4]);
+    for (let i = 0; i < 4 && streams.length < 8; i++) { const cur = streams[streams.length - 1]; cur.onerror(); now += 16000; await c2.poll(); }
+    const opened = streams.length;
+    now += 60000; await c2.poll(); now += 60000; await c2.poll();
+    check("push: after three that never delivered the page keeps asking", [opened, streams.length, last().since !== undefined || last().rev !== undefined], [opened, opened, true]);
+    check("push: all of them closed", streams.every(x => x.closed), true);
+  }
+
+  let visible = true, stopped = 0;
+  ctx.xtip = { classList: { contains: () => visible, remove() { visible = false; } } };
+  ctx.S = { view: "dash", hi: 1 }; ctx.hover = i => { ctx.S.hi = i; };
+  vm.runInContext(app.match(/function dismissTooltip\(e\) \{[\s\S]*?\n\}\ndocument\.addEventListener\([^;]+;/)[0], ctx);
+  const escape = { key: "Escape", preventDefault() {}, stopPropagation() { stopped++; } };
+  events.keydown(escape); events.keydown(escape);
+  check("ui: Escape clears the tooltip and chart cursor, then passes through", [visible, ctx.S.hi, stopped], [false, null, 1]);
+  ctx.S.view = "perf"; ctx.Event = Event;
+  let dispatched;
+  ctx.document.querySelector = () => ({ parentElement: { dispatchEvent(e) { dispatched = e.type; } } });
+  events.keydown(escape);
+  check("ui: Escape also clears the Performance chart hover state", dispatched, "pointerleave");
+}
+
 /* ---------- every page script parses (a name declared twice stops the whole file) ---------- */
-for (const f of readdirSync(new URL("../router/www/", import.meta.url)).filter(f => f.endsWith(".js")).sort()) {
+for (const f of readdirSync(www || new URL("../router/www/", import.meta.url)).filter(f => /\.js(\.gz)?$/.test(f)).map(f => f.replace(/\.gz$/, "")).sort()) {
   let err = ""; try { new vm.Script(read("router/www/" + f), { filename: f }); } catch (e) { err = e.message; }
   check(`ui: ${f} parses`, err, "");
+}
+
+/* ---------- model.js: the state document's delta, against the collector's own run ---------- */
+{
+  const M = page(["model.js"]).LOOKOUT_MODEL;
+  // tests/unit/live_state_test.lua keeps this file equal to what lib/lookout/live_state.lua encodes
+  const steps = json("tests/fixtures/delta/steps.json");
+  let held = steps[0].full, applied = 0, bad = [];
+  for (let i = 1; i < steps.length; i++) {
+    const { full, delta } = steps[i];
+    if (delta) {
+      const before = JSON.stringify(held), next = M.applyDelta(held, delta);
+      if (!next || JSON.stringify(next, Object.keys(next).sort()) !== JSON.stringify(full, Object.keys(full).sort()) || !same(next, full)) bad.push(i);
+      if (JSON.stringify(held) !== before) bad.push("changed " + i);
+      applied++;
+    }
+    held = full;
+  }
+  function same(a, b) {
+    if (a === b) return true;
+    if (!a || !b || typeof a !== "object" || typeof b !== "object" || Array.isArray(a) !== Array.isArray(b)) return false;
+    const ka = Object.keys(a), kb = Object.keys(b);
+    return ka.length === kb.length && ka.every(k => same(a[k], b[k]));
+  }
+  check("delta: every delta of the collector's run leads to its document, and leaves the old one as it was", [applied, bad], [26, []]);
+  const base = steps[0].full, id = M.stateId(base), d1 = steps[1].delta;
+  check("delta: the id is the document's time and the router's uptime", [id, d1.from, M.stateId({ ts: 5 }), M.stateId(null), M.stateId({ ts: 1.5, router: { uptime_s: 2 } })], ["1000-500", "1000-500", "", "", ""]);
+  check("delta: not from another document", [M.applyDelta(steps[2].full, d1), M.applyDelta(null, d1), M.applyDelta(base, null), M.applyDelta(base, { ...d1, delta: 2 })], [null, null, null, null]);
+  check("delta: not one that leads somewhere else", M.applyDelta(base, { ...d1, to: "1-1" }), null);
+  const mk = extra => ({ delta: 1, from: id, to: id, ...extra });
+  check("delta: an empty one is the same document", same(M.applyDelta(base, mk({})), base), true);
+  check("delta: unchanged members are the same objects", [M.applyDelta(base, d1).devices[0] === base.devices[0], M.applyDelta(base, d1).devices[1] === base.devices[1], M.applyDelta(base, d1).caps === base.caps], [true, false, true]);
+  check("delta: malformed parts are refused, not guessed at", [
+    M.applyDelta(base, mk({ set: [1] })), M.applyDelta(base, mk({ merge: { history: 1 } })), M.applyDelta(base, mk({ merge: { nothing: { a: 1 } } })),
+    M.applyDelta(base, mk({ lists: { devices: { order: "x" } } })), M.applyDelta(base, mk({ lists: { devices: { order: ["02:00:5e:00:00:99"] } } })),
+    M.applyDelta(base, mk({ lists: { wan: { order: [] } } })), M.applyDelta(base, mk({ del: "dns" })), M.applyDelta(base, mk({ lists: { devices: { set: [] } } })),
+    M.applyDelta(base, JSON.parse(`{"delta":1,"from":"${id}","to":"${id}","set":{"__proto__":{"polluted":1}}}`)),
+  ], [null, null, null, null, null, null, null, null, null]);
+  // a device's fields, and the members of its object fields
+  const m0 = base.devices[1].mac, piece = M.applyDelta(base, mk({ lists: { devices: { merge: { [m0]: { rx: 77, added: [1] } }, sub: { [m0]: { link: { signal: -70, rate: 1 } } } } } }));
+  check("delta: a device's fields and its link's members are replaced one by one", [piece.devices[1].rx, piece.devices[1].added, piece.devices[1].link, piece.devices[1].tx, piece.devices[1].name],
+    [77, [1], { ...base.devices[1].link, signal: -70, rate: 1 }, base.devices[1].tx, base.devices[1].name]);
+  check("delta: the device the page held is left as it was, and its untouched parts are shared", [base.devices[1].rx, base.devices[1].link.signal, piece.devices[1].flows === base.devices[1].flows, piece.devices[0] === base.devices[0]],
+    [steps[0].full.devices[1].rx, -50, true, true]);
+  check("delta: pieces of a device are refused when they do not fit", [
+    M.applyDelta(base, mk({ lists: { devices: { merge: { "02:00:5e:00:00:99": { rx: 1 } } } } })), M.applyDelta(base, mk({ lists: { devices: { sub: { "02:00:5e:00:00:99": { link: {} } } } } })),
+    M.applyDelta(base, mk({ lists: { devices: { merge: { [m0]: 5 } } } })), M.applyDelta(base, mk({ lists: { devices: { merge: [] } } })),
+    M.applyDelta(base, mk({ lists: { devices: { sub: { [m0]: { rx: { a: 1 } } } } } })), M.applyDelta(base, mk({ lists: { devices: { sub: { [m0]: { link: 5 } } } } })),
+    M.applyDelta(base, mk({ lists: { devices: { sub: { [m0]: { nothing: { a: 1 } } } } } })),
+    M.applyDelta(base, mk({ lists: { devices: { sub: { [m0]: { flows: { 9: [] } } } } } })), M.applyDelta(base, mk({ lists: { devices: { sub: { [m0]: { flows: { "01": [] } } } } } })),
+    M.applyDelta(base, mk({ lists: { devices: { sub: { [m0]: { flows: { length: 0 } } } } } })), M.applyDelta(base, mk({ lists: { devices: { sub: { [m0]: { flows: [] } } } } })),
+    M.applyDelta(base, JSON.parse(`{"delta":1,"from":"${id}","to":"${id}","lists":{"devices":{"merge":{"${m0}":{"__proto__":{"polluted":1}}}}}}`)),
+    M.applyDelta(base, JSON.parse(`{"delta":1,"from":"${id}","to":"${id}","lists":{"devices":{"sub":{"${m0}":{"link":{"__proto__":{"polluted":1}}}}}}}`)),
+    M.applyDelta(base, JSON.parse(`{"delta":1,"from":"${id}","to":"${id}","lists":{"devices":{"sub":{"__proto__":{"link":{}}}}}}`)),
+  ], [null, null, null, null, null, null, null, null, null, null, null, null, null, null]);
+  const el = M.applyDelta(base, mk({ lists: { devices: { sub: { [m0]: { flows: { 1: ["x", "udp", 1, 2] } } } } } }));
+  check("delta: a list's elements are replaced by place; the list the page held is left as it was",
+    [el.devices[1].flows[1], el.devices[1].flows.length, el.devices[1].flows[0] === base.devices[1].flows[0], base.devices[1].flows[1][0]], [["x", "udp", 1, 2], 4, true, "203.0.113.10"]);
+  check("delta: nothing reached Object.prototype", ({}).polluted, undefined);
+  const raw = json("tests/golden/airtel-v2/loop/run/state.json"), text = JSON.stringify(raw);
+  M.load(raw);
+  check("model: load leaves the document as it came (a delta is applied to it later)", JSON.stringify(raw) === text, true);
 }
 
 /* ---------- model.js: the golden state documents ---------- */
@@ -465,11 +982,15 @@ for (const f of readdirSync(new URL("../router/www/", import.meta.url)).filter(f
   const v2 = json("tests/golden/airtel-v2/loop/run/state.json"), v1 = json("tests/golden/airtel/loop/run/state.json");
   const A = M.load(v2), B = M.load(v1);
   check("model: v2 schema", A.schema, 2);
+  check("model: the active drive reports its history limit", A.router.storage.find(d => d.role === "data").history_days, 31);
+  check("model: missing history limits remain unknown", M.load({ schema: 2, router: {storage: [{ role: "data" }]}}).router.storage[0].history_days, null);
   check("model: v2 devices", A.devices.length + A.offline.length, v2.devices.length + v2.offline.length);
   check("model: events become objects", A.events[0], { ts: v2.events[0][0], who: v2.events[0][1], kind: v2.events[0][2], text: v2.events[0][3] });
   check("model: every event kept, oldest first", [A.events.length, A.events.every((e, i) => !i || A.events[i - 1].ts <= e.ts)], [v2.events.length, true]);
   check("model: vendor ssh guard read through the model", A.ssh_guard, { ok: true, iface: "LAN", port: 22, listening: true, checked: 1796488850, firmware: "AOT5222ZY_V1.0.9" });
   check("model: no raw vendor pass-through", "vendor" in A, false);
+  check("model: performance monitoring defaults on and follows the router setting",
+    [A.performance, ...[false, true].map(performance => M.load({ schema: 2, features: { performance } }).performance)], [true, false, true]);
   ok("model: caps decide features", typeof A.has("wifi") === "boolean" && A.why("wifi") === "");
   // the schema 1 document of the same run, upgraded, reads the same where both carry the field
   check("model: v1 upgraded", B.schema, 2);
@@ -719,7 +1240,7 @@ for (const f of readdirSync(new URL("../router/www/", import.meta.url)).filter(f
     check("ui: Access points is its own page, between Wi-Fi and Devices, at /access-points", [VW.indexOf("aps") === VW.indexOf("radios") + 1, /aps: 'access-points'/.test(app),
       /data-view="radios"[^]*data-view="aps"[^]*data-view="clients"/.test(idx), /id="v-aps"/.test(idx)], [true, true, true, true]);
     check("ui: Performance is its own page at /performance, after Live, opened from Home's health card", [VW.indexOf("perf") === VW.indexOf("flows") + 1, /perf: 'performance'/.test(app),
-      /data-view="flows"[^]*data-view="perf"[^]*data-view="logs"/.test(idx), /id="v-perf"/.test(idx), /<script[^>]*src="perf\.js">/.test(idx), /<link href="perf\.css"/.test(idx),
+      /data-view="flows"[^]*data-view="perf"[^]*data-view="logs"/.test(idx), /id="v-perf"/.test(idx), /<script[^>]*src="perf\.js(?:\?v=[a-f0-9]{8})?">/.test(idx), /<link href="perf\.css(?:\?v=[a-f0-9]{8})?"/.test(idx),
       /id="rH2"[^\n]*data-go="perf"/.test(idx), /\|performance\|/.test(idx), /'flows', 'perf', 'logs'/.test(app)], [true, true, true, true, true, true, true, true, true]);
     {
       const pj = read("router/www/perf.js");
@@ -750,13 +1271,17 @@ for (const f of readdirSync(new URL("../router/www/", import.meta.url)).filter(f
     check("ui: marking a device sends its address with its MAC", /'ap_add', p && p\.mac \? \{ name: nm, mac: p\.mac, \.\.\.\(p\.ip && PM\.peerHome\(p\.ip\) \? \{ addr: p\.ip \}/.test(read("router/www/aps.js")), true);
     check("ui: access points have their own glyph in Topology, Home, the Wi-Fi page and their page", [(app.match(/ICON\.ap\b/g) || []).length, (app.match(/svgI\('ap', 16\)/g) || []).length, /L\.svgI\('ap', px\)/.test(read("router/www/aps.js"))], [3, 2, true]);
     // round 6 of Other lookouts: one access point icon (rows and the switcher), the switcher's menu named and its focus ring blue,
-    // Tab out of the menu moves on from its button, the Settings index marks a section a jump put in view
+    // Tab out of the menu moves on from its button, Settings links match the panels they open
     const ins = read("router/www/insights.js");
     check("ui: Other lookouts and the switcher draw an access point with the access point icon", [/const peerIc = mode => svgI\(mode === 'ap' \? 'ap' : 'gw', 16\)/.test(app), /svgI\(p\.mode === 'ap' \? 'radio'/.test(app), /ic: peerIc\(D\.ap \? 'ap' : 'router'\)/.test(app)], [true, false, true]);
     check("ui: the switcher's menu: named, ArrowDown opens it, Tab leaves it from its button, a blue focus ring",
       [/menu\.setAttribute\('aria-label', 'Switch dashboard'\)/.test(ins), /e\.key === 'ArrowDown' && e\.target\.matches && e\.target\.matches\('\.top \[data-menu="nodes"\]'\)/.test(ins), /if \(e\.key === 'Tab'\) closeMenu\(true\)/.test(ins),
        /menuitem"\]:focus-visible\{outline:2px solid var\(--blue\)/.test(css)], [true, true, true, true]);
-    check("ui: the Settings index counts a section reached within its scroll margin", /getComputedStyle\(c\)\.scrollMarginTop/.test(app), true);
+    const settings = read("router/www/index.html").split('id="v-settings"')[1].split('</section>')[0];
+    const sections = [...settings.matchAll(/class="scol" data-section="([^"]+)"/g)].map(m => m[1]);
+    check("ui: Settings section links each have a panel", [...settings.matchAll(/href="#([^"]+)"/g)].map(m => m[1]), sections);
+    check("ui: Settings covers the six tasks", sections, ["network", "history", "blocking", "access", "system", "appearance"]);
+    check("ui: review opens the Network section", app.includes("go('settings', 'network')"), true);
   }
   check("ui: an access point's name and address before they are sent", [M.apCheck(" Upstairs ", null), M.apCheck("", null), M.apCheck("Bob's AP", null), M.apCheck("x".repeat(49), null),
     M.apCheck("Upstairs", "192.168.1.20"), M.apCheck("Upstairs", "192.168.001.20"), M.apCheck("Upstairs", "203.0.113.5"), M.apCheck("Upstairs", "")], ["", "name", "name", "name", "", "addr", "addr", "addr"]);
@@ -878,8 +1403,6 @@ for (const f of readdirSync(new URL("../router/www/", import.meta.url)).filter(f
       check("ui: Channels counts and warns about the devices on this router's own radio only, and keeps your access points apart from the neighbours",
         [/const devCount = b => \{[^\n]*d\.link === 'wifi' && !d\.node && d\.band === b/.test(chs), /d\.me && d\.link === 'wifi' && !d\.node && d\.band === b/.test(chs),
          /hit = N\.filter/.test(chs) && /N = nbs\(R\)/.test(chs), /Your access points \(\$\{Y\.length\}\)/.test(chs), /uses'\} \$\{c\.cs\.length > 1 \? 'these channels' : 'this channel'\} too/.test(chs)], [true, true, true, true, true]);
-      check("ui: a device with no name is called by its maker (TP-Link 70:93:89), never 'Device' when the maker is known",
-        [/\$\{MAKER\[OUI\[\(d\.mac \|\| ''\)\.slice\(0, 8\)\]\] \|\| 'Device'\} \$\{d\.mac\.slice\(-8\)\}/.test(app), /tplink: 'TP-Link'/.test(app)], [true, true]);
       check("ui: the device page names its access point twice at most (the line under the name, the path), a wired one behind it as on it, cable port lan2",
         [/<span>Access point<b>/.test(app), /wired && d\.node \? hop\(svgI\('ap'\), esc\(apName\(d\)\), d\.port \? `Cable, port \$\{esc\(d\.port\)\}`/.test(app), /`Wired\$\{d\.node \? `, on \$\{apName\(d\)\}` : ''\}/.test(app)], [false, true, true]);
       check("ui: the Wi-Fi page measures from the access point a device is on and saves which one", [/W\.meas\.node = s\.node \|\| null/.test(wf), /\.\.\.\(m\.node \? \{ node: m\.node \} : \{\}\)/.test(wf), /measured by \$\{esc\(apNm\(sta\.node\)\)\}/.test(wf)], [true, true, true]);
@@ -937,10 +1460,92 @@ for (const f of readdirSync(new URL("../router/www/", import.meta.url)).filter(f
   // S10: links only on a page opened by a home network address
   check("model: peerHome", ["192.168.1.1", "10.0.0.2", "172.16.4.1", "lookout.lan", "203.0.113.5", "127.0.0.1", "010.0.0.2", "192.168.1.256", "", "[::1]"].map(M.peerHome),
     [true, true, true, false, false, false, false, false, false, false]);
+  check("model: peerHome rejects non-string hosts", [null, ["10.0.0.1"], {}].map(M.peerHome), [false, false, false]);
   // what the page writes for them: the name as text, the link as it was checked
   const pg = M.load({ schema: 2, ts: 1040, lookouts: [{ ...peer, name: "Tom & Jerry's AP" }] }).lookouts[0];
   check("kit: a lookout's name is escaped where the page prints it", page(["kit.js"]).LOOKOUT_KIT.esc(pg.name), "Tom &amp; Jerry&#39;s AP");
 }
+{ // Settings: exercise the independent connection without booting the rest of the dashboard.
+  const app = read('router/www/app.js'), calls = [], elements = {};
+  const $ = id => elements[id] ||= { hidden: true, value: '', querySelectorAll: () => [], reset() {}, setAttribute() {}, focus() {} };
+  let answer, confirm = false;
+  const ctx = { $, TextEncoder, S: { view: 'dash' }, D: { ap: false }, sessionExpired: false,
+    location: { protocol: 'http:' }, window: { addEventListener() {} }, ask: async () => confirm,
+    put: (id, html) => { $(id).html = html; }, esc: v => String(v).replaceAll('<', '&lt;'), plural: (n, w) => `${n} ${w}s`,
+    call: async (...args) => { calls.push(args); return answer(); }, drawAdSettings: () => ctx.drawAgLink(null) };
+  vm.runInNewContext(app.slice(app.indexOf('const AG = '), app.indexOf('const AG_WHY =')) + '\nthis.install = agCanInstall;', ctx);
+  const origins = json('tests/fixtures/adguard-origins.json');
+  for (const [group, urls] of Object.entries(origins)) for (const url of urls)
+    check('connection: address validation ' + url, ctx.agAddress(url), group === 'valid');
+  const tick = () => new Promise(resolve => setImmediate(resolve));
+  ctx.drawAdSettings(); ctx.S.view = 'settings'; ctx.S.section = 'history'; ctx.drawAdSettings();
+  check('connection: opening other Settings sections does not check the server', calls, []);
+  ctx.S.section = 'blocking'; ctx.D.ap = true; ctx.drawAdSettings(); ctx.D.ap = false;
+  ctx.drawAgLink({ managed: true, engine: 'adguard' });
+  check('connection: no request off Settings, on an AP or for a managed install', calls, []);
+  answer = () => { throw { code: 'adguard_busy', detail: 'secret' }; };
+  ctx.drawAdSettings(); ctx.drawAdSettings(); await tick(); ctx.drawAdSettings();
+  check('connection: failed status is not polled and blocks installation', [calls, ctx.install(), $('agError').textContent.includes('secret')],
+    [[['x', 'adguard_connection', { action: 'status' }]], false, false]);
+  check('connection: unknown status allows manual verification, not removal', [$('agEdit').hidden, $('agForget').hidden], [false, true]);
+  $('agPassword').value = 'autofilled'; $('agUser').value = 'old account';
+  $('agEdit').onclick();
+  check('connection: reopening clears stale sign-in fields', [$('agUser').value, $('agPassword').value], ['', '']);
+  check('connection: manual entry starts blank and warns about replacement',
+    [$('agForm').hidden, $('agUrl').value, $('agSummary').html.includes('replace'), ctx.install()], [false, '', true, false]);
+  answer = () => { throw { code: 'adguard_auth' }; };
+  $('agUrl').value = 'http://localhost:3000';
+  $('agForm').onsubmit({ preventDefault() {} }); await tick();
+  ok('connection: failed manual verification leaves the form available', !$('agForm').hidden && $('agError').textContent);
+  $('agCancel').onclick();
+  check('connection: cancelling manual entry keeps Connect available', [$('agEdit').hidden, ctx.install(), $('agError').textContent], [false, false, '']);
+  answer = () => ({ ok: true, state: 'detected' });
+  $('agRefresh').onclick(); await tick(); $('agEdit').onclick();
+  check('connection: unknown web binding prompts for manual entry without suggesting a port',
+    [$('agSummary').html.includes('enter it manually'), $('agUrl').value, ctx.install()], [true, '', false]);
+  $('agCancel').onclick();
+  for (const state of ['absent', 'detected', 'unavailable', 'connected']) {
+    answer = () => ({ ok: true, state, url: 'http://localhost:3000', version: '<unsafe>', protection: false, rules: 0 });
+    $('agRefresh').onclick(); check('connection: checking hides installation', ctx.install(), false); await tick();
+    check(`connection: ${state} with no blocker probe`, [$('agLink').hidden, ctx.install(), $('agForget').hidden], [false, state === 'absent', ['absent','detected'].includes(state)]);
+    if (state === 'connected') ok('connection: false and zero rendered, escaped version, redacted address', /sen.*&lt;unsafe>.*Protection off.*0 rules/.test($('agSummary').html));
+  }
+  check('connection: byte limits, colon, control and paired credentials', [['',''], ['a',''], ['a:b','c'], ['a','b\t'], ['é'.repeat(65),'x'], ['a','é'.repeat(257)]].map(a => !!ctx.agCredentials(...a)), [false,true,true,true,true,true]);
+  ok('connection: HTTPS requires credentials', !!ctx.agCredentials('', '', 'https://dns.lan'));
+  $('agEdit').onclick(); $('agUser').value = 'user'; $('agPassword').value = 'secret';
+  answer = () => { throw { code: 'adguard_auth', detail: 'secret' }; };
+  $('agForm').onsubmit({ preventDefault() {} }); await tick();
+  check('connection: failed reconnect clears password, retains saved link and warns on HTTP',
+    [calls.at(-1)[2].action, $('agPassword').value, $('agForget').hidden, $('agHttp').hidden, $('agError').textContent.includes('secret')], ['connect','',false,false,false]);
+  ok('connection: rejected replacement identifies the saved endpoint without stale totals',
+    $('agSummary').html.includes('Previous connection still saved') && $('agSummary').html.includes('localhost:3000') && !$('agSummary').html.includes('rules'));
+  $('agCancel').onclick(); await $('agForget').onclick();
+  check('connection: cancelled disconnect does not send', calls.at(-1)[2].action, 'connect');
+  $('agEdit').onclick(); $('agUser').value = 'changed'; $('agPassword').value = 'secret';
+  answer = () => { throw { kind: 'network' }; };
+  $('agForm').onsubmit({ preventDefault() {} }); await tick();
+  check('connection: lost reply checks once and keeps the form without resending credentials',
+    [calls.slice(-2).map(c => c[2].action), $('agUser').value, $('agPassword').value, $('agForm').hidden, ctx.install()],
+    [['connect','status'], 'changed', '', false, false]);
+  $('agCancel').onclick();
+  check('connection: uncertain state keeps Disconnect and hides unconfirmed totals',
+    [$('agForget').hidden, $('agSummary').html.includes('interrupted'), $('agSummary').html.includes('rules')], [false, true, false]);
+  answer = () => ({ ok: true, state: 'unavailable', reason: 'adguard_auth' });
+  $('agRefresh').onclick(); await tick();
+  check('connection: rejected credentials need a new sign-in', [$('agRefresh').hidden, $('agEdit').textContent], [true, 'Reconnect']);
+  confirm = true; answer = () => ({ ok: true, state: 'absent' }); await $('agForget').onclick(); await tick();
+  check('connection: confirmed disconnect sends no credentials', calls.at(-1)[2], { action: 'disconnect' });
+  ctx.drawAgLink({ engine: 'adguard' });
+  check('connection: working read-only probe needs no second login', $('agLink').hidden, true);
+  for (const retry of [false, true]) {
+    answer = () => ({ ok: true, state: 'interrupted', retry });
+    $('agRefresh').onclick(); await tick();
+    check('connection: only resume a verified unfinished installation', [ctx.install(), $('agEdit').hidden], [retry, retry]);
+  }
+  $('agRefresh').onclick(); ctx.resetAgLink(); await tick();
+  check('connection: stale reply cannot restore state after sign-out', [ctx.install(), $('agLink').hidden], [false,true]);
+}
+
 { // the one insights loader: one cache for Insights and the map
   const ins = json("tests/golden/airtel/loop/run/ins.json"), log = [];
   const P = page(["call.js", "model.js"], { fetch: async url => { log.push(url); return url.includes("op=ins") ? { status: 200, ok: true, json: async () => ins } : { status: 404, ok: false, json: async () => ({ error: "not found" }) }; } });
@@ -959,6 +1564,59 @@ for (const f of readdirSync(new URL("../router/www/", import.meta.url)).filter(f
   const P2 = page(["call.js", "model.js"], { fetch: async () => ({ status: 404, ok: false, json: async () => ({ error: "no insights yet" }) }) });
   await P2.LOOKOUT_MODEL.ins.load({});
   check("ins: before the first rollup", [P2.LOOKOUT_MODEL.ins.err, P2.LOOKOUT_MODEL.ins.data], ["none", null]);
+}
+
+{ // Long ranges use local data first. A year on USB never probes either cloud endpoint.
+  const log = [], fresh = { local_days: 365, archive: true, days: { today: { rx: 4 } }, out: [] };
+  let broken = false;
+  const P = page(["call.js", "model.js"], { fetch: async url => {
+    log.push(url);
+    if (url === "api/x?op=ins") return { status: 200, ok: true, json: async () => fresh };
+    if (url.includes("op=ins_archive") && !broken) return { status: 200, ok: true, json: async () =>
+      url.endsWith("from=2099-01-01") ? { days: { later: { rx: 2 } }, out: [[1, 2, "drop"]] }
+        : { days: { earlier: { rx: 1 } }, next: "2099-01-01" } };
+    return { status: 503, ok: false, json: async () => ({ error: "storage_read" }) };
+  } });
+  const I = P.LOOKOUT_MODEL.ins, view = {};
+  await I.refresh(view, {}, () => 30);
+  check("ins: no archive or cloud request for 30 days on USB", log, ["api/x?op=ins"]);
+  check("ins: both local ranges available", [90, 365].map(n => I.available(n, view.source)), [true, true]);
+  await I.refresh(view, { maxAge: 60000 }, () => 365);
+  check("ins: paged USB history and outages", I.merge(view.data, view.hist).days,
+    { earlier: { rx: 1 }, later: { rx: 2 }, today: { rx: 4 } });
+  check("ins: older outages retained", view.hist.out, [[1, 2, "drop"]]);
+  await I.days(90);
+  check("ins: share the larger local range, no cloud calls", [log.length, log.slice(1).every(u => u.startsWith("api/x?op=ins_archive&from="))], [3, true]);
+  const now = new Date(2026, 2, 31, 15), start = new Date(2026, 0, 1).getTime() / 1000;
+  const full = { data: { days: { "2026-03-31": { rx: 2 } } }, hist: {
+    days: { "2025-12-31": { rx: 10 }, "2026-01-01": { rx: 4 } },
+    out: [[start - 120, start, "power"], [start - 30, start + 90, "drop"]]
+  }, hn: 365 };
+  const quarter = I.range(full, 90, now);
+  check("ins: after viewing a year, the 90-day picker and download include only matching days and overlapping outages",
+    [Object.keys(quarter.days).sort(), quarter.out, Object.keys(I.range(full, 365, now).days).length],
+    [["2026-01-01", "2026-03-31"], [[start - 30, start + 90, "drop"]], 3]);
+  check("ins: loading and errors are specific to the range, including a map without recent traffic",
+    [I.status(full, 365), I.status({ hn: 90, hist: {} }, 365), I.status({ herr: "Unavailable." }, 90), I.status({ herr: "Unavailable." }, 30)],
+    ["", "Loading older days…", "Unavailable. Showing recent days only.", ""]);
+  I.clear(); I.clearView(view); broken = true;
+  await I.refresh(view, {}, () => 365);
+  check("ins: failed USB read keeps recent data and reports the error", [view.data.days.today.rx, view.hist, view.herr.includes("storage")], [4, null, true]);
+  broken = false; fresh.local_days = 90;
+  await I.refresh(view, {}, () => 90);
+  check("ins: 90 days on USB, no remote history", [I.available(90, view.source), I.available(365, view.source), view.hist.days.earlier.rx], [true, false, 1]);
+}
+{
+  const calls = [];
+  const P = page(["call.js", "model.js"], { fetch: async url => {
+    calls.push(url);
+    return { status: 200, ok: true, json: async () => url.endsWith("op=ins") ? { days: {} } :
+      url.endsWith("history_hello") ? { n: 120 } : { days: { old: { rx: 5 } } } };
+  } });
+  const I = P.LOOKOUT_MODEL.ins, view = {};
+  await I.refresh(view, {}, () => 365);
+  check("ins: shorter local retention preserves database read-back", [calls.map(u => u.split("&")[0]), view.hist.days.old.rx],
+    [["api/x?op=ins", "api/x?op=history_hello", "api/x?op=history"], 5]);
 }
 
 /* ---------- updates: model.js update() (api/x?op=update and this browser's choices) ---------- */
@@ -1328,6 +1986,130 @@ for (const f of readdirSync(new URL("../router/www/", import.meta.url)).filter(f
     const slug = v => v in arms ? arms[v] : arms["*"] === "$1" ? v : undefined;
     check(`${f}: slug() gives SLUG's address for every view`, Object.keys(SLUG).map(slug), Object.values(SLUG));
   }
+}
+
+/* ---------- wifi.js & app.js: 6 GHz room coverage ---------- */
+{
+  const wj = read("router/www/wifi.js"), aj = read("router/www/app.js"), vc = read("router/www/views.css");
+  let body = { innerHTML: "" }, bar = { innerHTML: "" }, lastCols = null;
+  const radios2 = [{ band: "5", ssid: "Home-5" }, { band: "2.4", ssid: "Home-24" }];
+  const radios3 = [{ band: "6", ssid: "Home-6" }, ...radios2];
+  let curRadios = radios3;
+  const els = {
+    wifiBody: body,
+    wifiBar: bar,
+    wChips: { innerHTML: "" },
+    wRooms: {},
+    "v-wifi": { classList: { contains: () => true } },
+  };
+  let curResp = { mac: "aa:bb:cc:dd:ee:ff", sta: { sig: -58, band: "6", link: 1200 }, rooms: [{ n: "Desk", r: { "6": { sig: -58, link: 1200, rt: 2 }, "5": { sig: -61 }, "2.4": { sig: -52 } } }] };
+  const kit = {
+    $: id => els[id] || null,
+    esc: s => String(s),
+    arr: x => Array.isArray(x) ? x : [],
+    obj: x => x && typeof x === "object" ? x : {},
+    si: (k) => `<i data-k="${k}"></i>`,
+    pcols: (_el, items) => { lastCols = items; },
+    toast() {},
+  };
+  const lk = {
+    D: () => ({ radios: curRadios, byMac: { "aa:bb:cc:dd:ee:ff": { _c: { label: "Phone" } } }, nodeById: {}, router: { lan_ip: "192.168.1.1" } }),
+    box: () => "router",
+  };
+  const callApi = { call: async () => curResp, say: () => "" };
+  const ctx = page([], {
+    document: { addEventListener() {} },
+    location: { hostname: "192.168.1.1", port: "8080" },
+    setInterval() {},
+    LK: lk,
+    LOOKOUT_KIT: kit,
+    LOOKOUT_CALL: callApi,
+  });
+  Object.assign(ctx.window, { LK: lk, LOOKOUT_KIT: kit, LOOKOUT_CALL: callApi });
+  vm.runInContext(wj, ctx);
+  await ctx.window.LK_WIFI.load();
+  ctx.window.LK_WIFI.draw();
+  ok("wifi 6 GHz: renders 3-band grid, legend, and 6 GHz reading", body.innerHTML.includes('class="rl2 b3"') && body.innerHTML.includes("6 GHz") && body.innerHTML.includes("5 or 6 GHz") && body.innerHTML.includes("1200 Mbps"));
+  check("wifi 6 GHz: pcols receives 3 bars in 6 / 5 / 2.4 order", lastCols && lastCols[0].pair.map(p => p.c), ["var(--cat-3)", "var(--cat-1)", "var(--cat-2)"]);
+  ok("wifi 6 GHz: tooltip includes 6 GHz reading", lastCols && lastCols[0].tip.includes("6 GHz −58 dBm"));
+
+  // Tri-band advice picks the strongest fast band (weak 6 GHz + strong 5 GHz -> no contradiction)
+  curRadios = radios3;
+  curResp = { mac: "aa:bb:cc:dd:ee:ff", sta: { sig: -55, band: "5", link: 866 }, rooms: [{ n: "Hall", r: { "6": { sig: -82 }, "5": { sig: -55 }, "2.4": { sig: -50 } } }] };
+  await ctx.window.LK_WIFI.load();
+  ctx.window.LK_WIFI.draw();
+  ok("wifi 6 GHz advice: strong 5 GHz + weak 6 GHz does not contradict itself", body.innerHTML.includes("Nothing to do") && !body.innerHTML.includes("is weak here"));
+
+  // 2.4 GHz-only room avoids "0 of 0" copy
+  curRadios = radios2;
+  curResp = { mac: "aa:bb:cc:dd:ee:ff", sta: { sig: -60, band: "2.4", link: 144 }, rooms: [{ n: "Garage", r: { "2.4": { sig: -60 } } }] };
+  await ctx.window.LK_WIFI.load();
+  ctx.window.LK_WIFI.draw();
+  ok("wifi 2.4-only: avoids 0 of 0 rooms copy", !body.innerHTML.includes("0 of 0") && body.innerHTML.includes("on 2.4 GHz only"));
+
+  // Router with only 2.4/5 GHz radios and no 6 GHz measurements stays 2-band
+  curRadios = radios2;
+  curResp = { mac: "aa:bb:cc:dd:ee:ff", sta: { sig: -60, band: "5", link: 866 }, rooms: [{ n: "Desk", r: { "5": { sig: -60 }, "2.4": { sig: -55 } } }] };
+  await ctx.window.LK_WIFI.load();
+  ctx.window.LK_WIFI.draw();
+  ok("wifi 2-band: omits 6 GHz column on dual-band routers", !body.innerHTML.includes('class="rl2 b3"') && !body.innerHTML.includes("6 GHz"));
+  check("wifi 2-band: pcols receives 2 bars", lastCols && lastCols[0].pair.map(p => p.c), ["var(--cat-1)", "var(--cat-2)"]);
+  ok("wifi 6 GHz: responsive 3-band CSS rules exist", /\.rl2\.b3\{/.test(vc) && /\.rl2\.b3 \.rr\{grid-template-areas:/.test(vc));
+  ok("app drawRadioCov: handles 6 GHz band readings and ch 2", /c: rd\(r, '6'\)/.test(aj) && /ch === 2 \? \[\[2\], \.\.\.CH6\]/.test(aj));
+}
+
+{
+  const M = page(["model.js"]).LOOKOUT_MODEL;
+  const d = { mac: "aa", roams: [[300, "a", "b"], [900, "b", "a"]] };
+  const log = M.deviceLog(d, [{ ts: 301, kind: "roam", who: "aa" }, { ts: 500, who: "bb" }], id => id);
+  check("device logs merge the same move once and keep other devices out", log.map(e => e.ts), [900, 301]);
+  const days = [{ app: { Music: 2 }, ab: { Music: 400 }, flw: [[25, "Music", "music.example", "203.0.113.2", "tcp", 443, 300, 100]] },
+    { app: { Music: 9 }, flw: [[75, "", "", "203.0.113.2", "udp", 443, 70, 20]] }];
+  check("historical bytes and lookups have different units", M.deviceActivity(days, "apps"), [{ name: "Music", queries: 11, bytes: 400 }]);
+  check("no made-up domain history", M.deviceActivity(days, "domains"), []);
+  check("remote destination data totals both directions", M.deviceActivity(days, "destinations"), [{ name: "203.0.113.2", bytes: 490 }]);
+  const legacy = [{ dst2: {}, flw: [[25, "", "host.example", "192.168.1.2", "tcp", 443, 7, 5]] }];
+  check("legacy source address is not a destination", M.deviceActivity(legacy, "destinations"), [{ name: "host.example", bytes: 12 }]);
+  check("legacy source address hidden in connection row", M.deviceActivity(legacy, "flows")[0].ip, "");
+  check("sample order and host fallback", M.deviceActivity(days, "flows").map(r => r.name), ["203.0.113.2", "music.example"]);
+}
+
+{
+  const M = page(["model.js"]).LOOKOUT_MODEL;
+  const d = { down_bps: 0, up_bps: 100 };
+  const prior = M.sampleRates([], d, 10);
+  check("zero download is measured", prior, [{ ts: 10, down: 0, up: 100 }]);
+  check("duplicate snapshot replaces one point", M.sampleRates(prior, d, 10), prior);
+  check("missing samples leave gaps", M.sampleRates(prior, {}, 70)[1], { ts: 70, down: null, up: null });
+  check("discard readings older than a minute", M.sampleRates(prior, d, 71).length, 1);
+  for (const state of ["private", "offline"])
+    check("forget samples once " + state, M.sampleRates(prior, { ...d, [state]: true }, 11), []);
+
+  const root = { self: true }, garage = { parent: { node: "root" } };
+  const office = { parent: { node: "garage", port: "lan3" } };
+  const nodes = { office, garage, root };
+  check("parent owns the port and router appears only once", M.upstreamAps(office, nodes), [{ node: garage, port: "lan3" }]);
+  check("missing upstream AP", M.upstreamAps(office, {}), []);
+  garage.parent.node = "office";
+  check("ignore AP cycles", M.upstreamAps(office, nodes).length, 1);
+
+  const source = [{ name: "Unmeasured", ts: 3 }, { name: "Host 10", app: "Music", ts: 1, bytes: 0 },
+    { name: "Host 2", ip: "192.0.2.5", port: 443, proto: "TCP", ts: 2, bytes: 8 }];
+  const names = (q, sort) => M.filterRecords(source, q, sort).map(r => r.name);
+  check("sort measured zero above unknown", names("", "bytes"), ["Host 2", "Host 10", "Unmeasured"]);
+  check("case insensitive app search", names(" MUSIC ", "name"), ["Host 10"]);
+  check("natural ordering", names("host", "name"), ["Host 2", "Host 10"]);
+  for (const q of ["443", "tcp", "192.0.2"]) check("search connection " + q, names(q, "name"), ["Host 2"]);
+  check("search event text", M.filterRecords([{ text: "Moved to Office" }], "office", "oldest").length, 1);
+  check("chronological ordering", names("", "oldest"), ["Host 10", "Host 2", "Unmeasured"]);
+  check("paused source order survives sorting", source.map(r => r.ts), [3, 1, 2]);
+  const appSrc = read("router/www/app.js");
+  // (paint() sits beside the block that takes a new document, not inside it)
+  // (staged builds drop indentation and comments: the shape is matched without them)
+  const pollSlice = appSrc.slice(appSrc.indexOf("if (doc !== null) {"), appSrc.search(/setLive\(false, 'Live'\);\n\s*loadBg\(/));
+  check("app.js renders deferred selection snapshots even on HTTP 204 (raw === null)",
+    [/\n\s*\}\n\s*paint\(\);\n\s*$/.test(pollSlice) && !/paint\(\)/.test(pollSlice.slice(0, pollSlice.lastIndexOf("paint();"))),
+     /function paint\(\) \{\n\s*if \(!D \|\| lastStateRendered\) return;/.test(appSrc)], [true, true]);
 }
 
 console.log(failed ? `ui: ${failed} of ${n} failed` : `ui: ${n} passed`);

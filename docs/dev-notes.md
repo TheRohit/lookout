@@ -31,11 +31,11 @@ Everything is Lua 5.1 under `router/`. `lookoutd.lua` adds `<its dir>/lib/?.lua`
 
 | File | Role |
 |---|---|
-| `lookoutd.lua` | Main loop: config, module start-up (in a fixed order, see below), `step()` every 2 s (10 s idle), `reload()` of names/blocks, vendor `tick`s, clean stop on `<run>/stop` or `LOOKOUT_TICKS`. Holds the shared state table `L`. |
+| `lookoutd.lua` | Main loop: config, module start-up (in a fixed order, see below), `step()` every 2 s (10 s idle) on `sys.mono()`, `reload()` of names/blocks, vendor `tick`s, clean stop on `<run>/stop` or `LOOKOUT_TICKS`. Holds the shared state table `L` and groups modules under `MOD` to stay well below Lua 5.1's 60-upvalue limit. |
 | `collector.lua` | 5-line shim that runs `lookoutd.lua`. See "Why collector.lua still exists". |
-| `api.lua` | The JSON API entry: uhttpd runs it as CGI (`edge.cgi`); `httpd.lua` loads it as a module (`loadfile(api.lua)("module", { base, spool, wait })` -> `handler(req) -> res`, which tests use too). Holds the op table (`OPS`: op -> method, auth, `run(req)` or `action`) and the routes (`/api/x`, `/api/setup/<name>`, `/api/remote/<name>`). `op=state` (v2 + `you` object; coalesces `<run>/viewer` touches to at most once every 10 s while `state.json` is fresh, or immediately when missing or older than 4 s), `op=state&v=1` (v1 via `v1.from_v2`, `you` string), `op=doctor`; every write op is a command (`commands.lua`). Reads go through the probe named in `doctor.json` (`probe(dom)`, else the profile pin, else `caps.FALLBACK`). |
-| `edge.lua` | The HTTP edge: `request(getenv, read) -> req { method, route, name, q, body, cookie, secure, auth, remote_addr }`, `serve(req, routes) -> res { status, json, ctype, cookies[], headers, raw }`, `render`/`parts`/`cgi`. One body limit (`MAX_BODY` 16 KB, 413 above it, never a silent `{}`), the cross-site rule (POST needs `X-Lookout: 1` or a JSON content type), `same(a, b)` (constant time; the only copy), `cookie(name, value, age, secure)`. |
-| `httpd.lua` | `tcpsvd` per-connection handler (vendor installs only). Talks to the socket with nixio (a standalone program); builds the request with `edge.request` and sends `edge.parts(res)`, every `Set-Cookie` included. |
+| `api.lua` | The JSON API entry: uhttpd runs it as CGI (`edge.cgi`); `httpd.lua` loads it as a module (`loadfile(api.lua)("module", { base, spool, wait })` -> `handler(req) -> res`, which tests use too). Holds the op table (`OPS`: op -> method, auth, `run(req)` or `action`) and the routes (`/api/x`, `/api/setup/<name>`, `/api/remote/<name>`). `op=state` (v2 + `you` object resolved across IPv4, IPv6, and IPv4-mapped IPv6; coalesces `<run>/viewer` touches to at most once every 10 s while `state.json` is fresh, or immediately when missing or older than 4 s), `op=state&v=1` (v1 via `v1.from_v2`, `you` string), `op=doctor`; every write op is a command (`commands.lua`). Reads go through the probe named in `doctor.json` (`probe(dom)`, else the profile pin, else `caps.FALLBACK`). |
+| `edge.lua` | The HTTP edge: `request(getenv, read) -> req { method, route, name, q, body, cookie, secure, auth, remote_addr }`, `serve(req, routes) -> res { status, json, ctype, cookies[], headers, raw }`, `render`/`parts`/`cgi`, `cookies(hdr)` (linear RFC 6265 parser), `add_header(h, k, v)` (RFC 9110/9112 duplicate-header handling; rejects duplicate singletons). One body limit (`MAX_BODY` 16 KB, 413 above it, never a silent `{}`), the cross-site rule (POST needs `X-Lookout: 1` or a JSON content type), `same(a, b)` (constant time; the only copy), `cookie(name, value, age, secure)`. |
+| `httpd.lua` | lookout's own web server, in two modes that share the request parser, the limits and the answers: behind `tcpsvd` (one copy per connection; vendor installs) and `--daemon <addr:port>...` (one process for every connection; the OpenWrt package, see "The web server daemon, deltas and push"). Talks to the socket with nixio (a standalone program); enforces a 16 KiB header limit (431), RFC 9112 singleton/framing rules (rejects duplicate singletons, `Transfer-Encoding`, non-numeric `Content-Length`, missing HTTP/1.1 `Host`, and truncated request bodies); decodes `/proc/net/tcp` peer addresses via `util.ip4_hex` in CPU byte order; builds the request with `edge.request` and sends `edge.parts(res)`, every `Set-Cookie` included. |
 | `probe.lua` | One-shot HTTP probe for the data map (`geoprobe.lua` starts it in the background). Standalone, nixio. |
 | `hello-ask.lua` | `lua hello-ask.lua <ipv4> <port> [<port>]`: one `GET /api/x?op=hello` per port, 2 s to connect and 2 s to answer, prints the port and at most 1024 bytes of a 200 answer's body, exit 0; anything else (a redirect too) exit 2. `peers.lua` starts it in the background on an access point whose main router does not answer on UDP. Standalone, nixio. |
 | `ap-poll.lua` | `lua ap-poll.lua <job.json>`: polls the stock OpenWrt access points due this round over their ubus HTTP endpoint (`lib/lookout/aps.lua`), all at once, writes `<run>/ap/<id>.json` and `<run>/ap/<id>.session`. Not started by anything yet (Round C integration). Standalone, nixio. See "Stock access points over ubus". |
@@ -47,19 +47,23 @@ Everything is Lua 5.1 under `router/`. `lookoutd.lua` adds `<its dir>/lib/?.lua`
 
 | Module | Public |
 |---|---|
-| `sys.lua` | The only module that touches the OS (`nixio`, `luci.jsonc`, `io.open/popen`, `os.execute`). `setup{own, replay, trace, clock}`, `add_own(name, dir)`; clock `now time date(fmt,t) mktime sleep`; files `open readf writef appendf touch exists remove rename stat lstat age ls dirkb mkdir loadjson`; processes `sh` (adds `2>/dev/null`) `run run_for(c, secs)` (killed after secs, no `timeout` binary) `exec kill getpid`; `kmsg udp on_sleep`; `ubus(obj, method, args)` (uses native `libubus-lua` with a persistent connection when present — including Airtel AOT5222ZY, which ships `/usr/lib/lua/ubus.so` — reconnecting once only on transport/timeout errors and never on ordinary misses like `NOT_FOUND`, with shell-out `ubus call` fallback when absent; replay mode always skips the native path and goes through `sys.sh`) `uci_show(config) getenv`; `json.parse/stringify`; write accounting `writes written writes_day`. `check-names.sh` fails the build if anything else under `lib/`, `lookoutd.lua` or `api.lua` calls the OS. |
+| `sys.lua` | The only module that touches the OS (`nixio`, `luci.jsonc`, `io.open/popen`, `os.execute`). `setup{own, replay, trace, clock}`, `add_own(name, dir)`; clock `now mono` (reads `/proc/uptime`, holds last value on transient error, uses replay clock in replay) `time date(fmt,t) mktime sleep`; files `open readf writef writef_private` (mode `0600` via `nixio.open` with `excl`) `appendf touch exists remove rename stat lstat age ls dirkb mkdir loadjson`; processes `sh` (adds `2>/dev/null`) `shquote run run_for(c, secs, max_bytes)` (monotonic deadline, process-group kill after secs, optional byte cap, no `timeout` binary) `exec kill getpid`; `http(url, opts)` (shared RFC 9112 `_parse_http` chunked/`Content-Length` framing, IPv6 bracketed `Host`, `max_bytes`, monotonic deadline); `kmsg udp on_sleep`; `ubus(obj, method, args)` (uses native `libubus-lua` with a persistent connection when present — including Airtel AOT5222ZY, which ships `/usr/lib/lua/ubus.so` — reconnecting once only on transport/timeout errors and never on ordinary misses like `NOT_FOUND`, with shell-out `ubus call` fallback when absent; replay mode always skips the native path and goes through `sys.sh`) `uci_show(config) getenv`; `json.parse/stringify`; write accounting `writes written writes_day`. `check-names.sh` fails the build if anything else under `lib/`, `lookoutd.lua` or `api.lua` calls the OS. |
 | `replay.lua` | The replay backend behind `sys` (fixture files, mangled command names, frames, frozen clock, exec trace). |
-| `config.lua` | `load{base, quick}` -> `cfg` (env -> settings (`settings.lua`: UCI or `<base>/lookout.conf`, one of them) -> profile -> auto-detect -> defaults, with `cfg.src[key]` saying where each value came from); `public(cfg)`; `PROFILES DEFAULTS parse_uci_show profile detect_profile detect_wan detect_lan detect_wifi lan_pattern`; run-time switches `FEATURES` (name -> type), `read_features(base)`, `set_feature(base, key, value)` (the `features` section, through `settings.lua`). |
+| `uci.lua` | Pure parsers shared across config and probes (breaking `config <-> probe` cycles): `parse_uci_show` (POSIX word tokenizer supporting escaped apostrophes and lists) and `parse_proc_route` (endianness-aware `/proc/net/route` table parser with metric ordering and byte-wise mask length). |
+| `config.lua` | `load{base, quick}` -> `cfg` (env -> settings (`settings.lua`: UCI or `<base>/lookout.conf`, one of them) -> profile -> auto-detect -> defaults, with `cfg.src[key]` saying where each value came from); `public(cfg)`; `PROFILES DEFAULTS parse_uci_show` (re-exported from `uci.lua`) `profile detect_profile detect_wan detect_lan detect_wifi lan_pattern`; run-time switches `FEATURES` (name -> type), `read_features(base)`, `set_feature(base, key, value)` (the `features` section, through `settings.lua`). |
 | `settings.lua` | lookout's own settings, one store: `where(base, sys)` picks `/etc/config/lookout` when it has content (or there is no `lookout.conf`), else `<base>/lookout.conf`. `load(base, {sys, backend = uci\|file\|memory, text})` -> `st`; read `sections get list section setup_state` (anything but `complete`/`in_progress` reads as `new`); write `set put delete drop add` then `commit(st, backup_dir, tag)` (uci: `uci set/delete/add_list` + `uci commit`; file: edited in place, comments kept; memory: for previews); `render`, `parse`. Values with a quote or a line break are refused. Contract test over all three adapters: `tests/unit/settings_test.lua`. |
 | `platform.lua` | Package manager and firmware kind, one answer for setup, the doctor and remote access. `open{sys, cfg\|P}` -> `p.manager` (`apk` (`/usr/bin`, `/sbin`, `/bin`) \| `opkg` \| `none`), `p.firmware` (`openwrt` \| `vendor`, from the profile's `firmware`/`install` fields, and `none` when the router has neither manager); `p:install_cmd/remove_cmd` (fix texts, remote plans), `p:installed`, `p:dry_run` (sizes; opkg estimates the installed size as `OPKG_SIZE_FACTOR` x the download), `p:install(pkgs, {update})`, `p:remove`; `declared(P)`. |
 | `runtime.lua` | What every entry point needs once its config is loaded: `open(base, {cfg, quick})` -> `rt.vendor` (the profile's vendor modules), `rt.vcall`, `rt.scriptenv`, `rt:doctor({coverage})` (doctor.run with the vendor hooks; lookoutd, its setup mode, `lookout doctor`, `lookout setup`, the test harnesses), `rt:probe(dom)` (the doctor's choice, else `doctor.json`, the profile pin, `caps.FALLBACK`; built after the probes it reads, `DEPS`). |
 | `health.lua` | The banner's items (`state.health`): `register(source, fn)`, `items(ctx)` in `SOURCES` order (storage, setup, remote, sync), `IDS` (every id). store and sync are built in; lookoutd registers setup (`setupd.health`) and remote (`remote/handlers.lua`). |
 | `profiles/generic.lua`, `profiles/airtel_aot5222zy.lua` | Values, `board`, `quirks` (`flow_bytes`, `hostname_ignore`, `klog_keep`, `klog_drop`), `vendor` (module list). |
 | `vendor/airtel/` | `sshguard` (`init tick parse_ccc listening`), `rebootlog` (`init parse reboots REASONS`), `klog` (`crash_where disconnect_mac`), `cf-dns.sh` (the tarball scripts moved to `packaging/tarball/` in phase 6). Hooks are called through `runtime`'s `vcall(name, ...)`: the first non-nil answer wins. |
-| `util.lua` | `ring(t, v, n)`, `r1(x)`, `r2(x)`, `full6(addr)` |
+| `util.lua` | `ring(t, v, n)`, `r1(x)`, `r2(x)`, `full6(addr)` (drops `%zone`, expands IPv4-mapped tails), `delta(cur, prev, max_wrap)` & `sum_delta(cur, prev, field, max_wrap)` (per-interface safe 32-bit wrap handling without fabricating reset spikes), `LE`, `ip4_hex(hex)` (CPU endianness-aware IPv4 hex decoder) |
+| `device_fields.lua` | Hostname filtering, wired port lookup and boolean parsing shared by background device accounting and the dashboard. This keeps the full state builder out of an idle collector until the first viewer. |
+| `live_state.lua` | Writes the live full and slim documents. Event revisions and length detect appends, rotations and erasures. History revisions invalidate completed bars, while totals are encoded each tick. Replace caps and days when they change. Replay and one-shot output still use the original serializer. |
+| `update_schedule.lua` | Version validation and check timing shared with `update.lua`. The background scheduler can run without loading the release parser. |
 | `normalize.lua` | `build(L, x)` -> the schema v2 table (`SCHEMA = 2`, `truthy(v)`). `x = { t, interval_s, up_s, cpu_pct, sample, stations, topo, dns_status, ports, portmeta, port_rates, ... }` from `lookoutd.step()`. Segments, `wan.kind`/`gateway`, `wans` (more than one WAN), wired devices from FDB ports, `data_tier` from the storage candidates, `features`. |
 | `update.lua` | Is a newer lookout out (Settings › Updates, the header's "Update available", `lookout update [check]`). `ver`, `cmp` (the package's `-rN` ignored; "dev" is nil), `parse(changelog, current, latest)` -> releases newest first (caps `RELEASES` 6, `ITEMS` 12, `CHARS` 400, `MAX_NOTES` 256 KB; `### Development` left out), `check{get, current, now, prev, site, raw}` -> doc (`<SITE>/latest/VERSION`, else the dist branch's; the notes from `<SITE>/v<latest>/CHANGELOG.md`, else the dist branch's when it holds that release; a failure keeps the last good answer), `due(doc, now, first)` (10-20 min after the clock is set, then every 6 hours (`EVERY`), an hour after a failure; never before `SANE`), `adopt(doc, current)` (lookoutd at start: notes of what now runs become `was`), `view(doc, current, {auto})` (`op=update`). `cli.lua update check` runs `check` with `fetch.lua`'s program and writes `<run>/update.json`; lookoutd starts it in the background (`update_tick`) while `features.update_check` is not '0'; `POST op=update_check` runs it as a background action (lock `update`). |
-| `update_install.lua` | "Update now": the router installs `latest` itself with the release's own `install.sh`. `can(E, {doc, current, finds, setup_done})` -> true or why (`dev no_update setup kind running`); `start` makes a job in `<run>/update` (jobs.lua, kind `update`) and starts `update-run.lua <id>` outside lookout: a procd service `lookout-update` (`ubus call service set`; procd keeps each service in its own group, so stopping lookout never reaches it), else `sys.detach` (double fork, setsid). `run(E, id, d)` (d fakes the outside world in tests): download `install.sh` of `v<to>` (dist branch when it holds that release), `install.sh --list-files` (it must pick this kind of install), then `install.sh --download-to` for the new and the running release (nothing changes until both are here; `install.sh` itself is checked against the new release's `SHA256SUMS`), `LOOKOUT_FROM=<new> install.sh --version <to>`, `healthy` (VERSION, the same live `lookoutd` pid for `STABLE_S` 20 s, so a release that dies after a few seconds or crash-loops under procd fails; HTTP from the `_listen` address that answered before the install; `HEALTH_S` 180, on the `/proc/uptime` clock), and on failure the old release from its saved files and the old `update.json` back. An install refused by `install.sh`'s lock (an SSH install) ends as `busy` and touches nothing. Always starts lookout (and `lookout-tunnel` when it ran) at the end, and the spawned shell starts it again after the runner exits however it ended. Installer output on the job is masked (`mask`: the key, setup codes, long hex). The running job is found by its lock, whatever its age (jobs.lua's `STALE_S` is shorter than a slow update with a rollback). A standalone install passes `LOOKOUT_KIND=generic LOOKOUT_DIR=<base>` as `command()` does. `view` is `op=update`'s `install`; lookoutd's start runs `finalize` (a lost runner becomes `stopped`). The runner loads every module before the install replaces them; `install.sh` has its own lock (`/var/run/lookout-install.lock`). |
+| `update_install.lua` | "Update now": the router installs `latest` itself with the release's own `install.sh`. `can(E, {doc, current, finds, setup_done})` -> true or why (`dev no_update setup kind running`); `start` makes a job in `<run>/update` (jobs.lua, kind `update`) and starts `update-run.lua <id>` outside lookout: a procd service `lookout-update` (`ubus call service set`; procd keeps each service in its own group, so stopping lookout never reaches it), else `sys.detach` (double fork, setsid). `run(E, id, d)` (d fakes the outside world in tests): `latest_now` asks `<SITE>/latest/VERSION` (else the dist branch's `VERSION`) again, and a newer answer replaces `to` and the step texts (the last check can be 6 h old); then download `install.sh` of `v<to>` (dist branch when it holds that release), `install.sh --list-files` (it must pick this kind of install), then `install.sh --download-to` for the new and the running release (nothing changes until both are here; `install.sh` itself is checked against the new release's `SHA256SUMS`), `LOOKOUT_FROM=<new> install.sh --version <to>`, `healthy` (VERSION, the same live `lookoutd` pid for `STABLE_S` 20 s, so a release that dies after a few seconds or crash-loops under procd fails; HTTP from the `_listen` address that answered before the install; `HEALTH_S` 180, on the `/proc/uptime` clock), and on failure the old release from its saved files and the old `update.json` back. An install refused by `install.sh`'s lock (an SSH install) ends as `busy` and touches nothing. Always starts lookout (and `lookout-tunnel` when it ran) at the end, and the spawned shell starts it again after the runner exits however it ended. Installer output on the job is masked (`mask`: the key, setup codes, long hex). The running job is found by its lock, whatever its age (jobs.lua's `STALE_S` is shorter than a slow update with a rollback). A standalone install passes `LOOKOUT_KIND=generic LOOKOUT_DIR=<base>` as `command()` does. `view` is `op=update`'s `install`; lookoutd's start runs `finalize` (a lost runner becomes `stopped`). The runner loads every module before the install replaces them; `install.sh` has its own lock (`/var/run/lookout-install.lock`). |
 | `lans.lua` | Every network a stock-OpenWrt router serves (round A of several access points). Pure. `list(segments, cfg.lan)` -> nets (main LAN first, `byif`), `inside`, `find(nets, ip)`, `key(L, mac)` / `mac(L, key)` (the IPv4 address, else the MAC of a device seen over IPv6 only), caps `MAX_NETS` `PER_NET` `V6ONLY`. See "Every network". |
 | `caps.lua` | `DOMAINS`, `CANDIDATES`, `FALLBACK`, `FEATURES`, `load(name)`, `select(ctx, opts)` -> chosen, detections, names (the only probe selector; see "Probe selection"); `reduce(report)` -> the v2 `caps` object. |
 | `doctor.lua` | `run(ctx)` -> report, probes; `identity(cfg, system_probe)`; `offload_why(off, quirks)` (the `flows.offload` reason: nil only when software and hardware offload are both known to be off, `not_measured` while either is unknown); `text(report)` (terminal rendering). Never calls `sys.exec`. `doctor_text.lua`: `TEXT[id][why]` = `{ summary, fix }`, `AFFECTS`, `say(id, why, arg)`. |
@@ -138,7 +142,7 @@ module sees the current one; tables that are only changed are captured once.
 | `devices.lua` | `step(t, dt, st)` -> devs, offline, apps, retryhist | devices_step |
 | `adblock.lua` | `tick(t)`, `ab`, `st` (probe status) | adblock_tick |
 | `router.lua` | `step(st, ctot, cidle, mt, ma, up_s)` -> cpu_pct, uptime | sys_step |
-| `perf.lua` | `init(L)`, `tick(t)` (reached as `L.perf_tick`: `step()` is at Lua 5.1's 60-upvalue limit), `doc(t)`; pure `parse_stat parse_statm parse_cpu parse_mem script group split push` | new (the Performance page, `op=perf`; docs/schema.md, Performance). Off in replay and one-shot runs, so the golden runs are unchanged |
+| `perf.lua` | `init(L)`, `stop()`, `tick(t)` (reached as `L.perf.tick`: `step()` is at Lua 5.1's 60-upvalue limit), `doc(t)`; pure `parse_stat parse_statm parse_cpu parse_mem script group split push` | new (the Performance page, `op=perf`; docs/schema.md, Performance). Off in replay and one-shot runs, so the golden runs are unchanged |
 
 Module dependencies have no cycles at load time; `geoprobe.lua` reaches `geo.lua` through a
 lazy `require` because `geo.lua` requires it.
@@ -146,11 +150,18 @@ lazy `require` because `geo.lua` requires it.
 ### Start-up order (keep it)
 
 `lookoutd.lua` initialises in the order the single-file collector ran its top-level code:
-mkdir run/data -> `config.json` -> names/blocked -> `history.load` -> `queue.init` (mkdir `q`)
+mkdir run/data -> `config.json` -> doctor and probe selection -> names/blocked -> `history.load` -> `queue.init` (mkdir `q`)
 -> `events` -> `fw_iptables.sync` -> `days.init` (mkdir `days`) -> dnsstate, using -> loop state
--> insights, geoprobe, geo, mdns, blackbox, reboots, devices, adblock, router, perf (loop mode only) -> vendor `init`
+-> insights, mdns, blackbox, devices, adblock, router, perf (loop mode only) -> vendor `init`
 -> (loop mode) pid file, ipdom, `dns.seed`, `reboots.check`, geo/hints/probe load, insights boot.
 The golden test compares the commands run, in order, so moving an `exec` changes the output.
+In live mode, unused detection modules are released before history loads. Peer discovery
+and service sampling continue in the background. The AP monitor starts for configured
+APs, confirmed peers or stale ping files. A `geo.reload` can start mapping after a
+database download. Without the database the collector skips destination lists.
+The conntrack probe still counts all rows, even when it skips ports and counters for a
+known non-LAN source or local destination. The collector retains byte baselines for
+120 seconds and recent connections for 60 seconds, sweeping only after the next expiry.
 
 ### The black box
 
@@ -161,6 +172,25 @@ kernel dump: the box goes to `crashes/` beside it) and, when there was no new du
 a file written before this boot becomes `<data>/blackbox-prev.json`, since a watchdog reset leaves
 no dump and the first push replaces the file. That reboot's event gets the box's summary when the
 file is at most 10 min older than the reboot.
+
+### Memory census (`memdump`)
+
+`touch <run>/memdump` makes `lookoutd` run a full collection and write `<run>/memdump.json` on
+its next tick: Lua heap before and after (`lua_before_kb`, `lua_kb`), `VmRSS`/`VmHWM` and
+`RssAnon`/`RssFile`, loaded modules, Insights days held as tables and as text, the DNS maps
+(`dns`), "using now" devices (`dns_recent`), today's per-device domains (`day_domains`), the
+address cache (`geo_cache`, `geo_cache_old`, `geo_pages`) and the map's server prefixes and
+probe results (`map_prefixes`, `map_probed`). Compare two of them hours apart on a live router
+before blaming growth on any one table.
+
+What keeps the steady state flat: the map's prefix list drops entries older than 30 min every
+5 min of scans, whether or not the map is open (`geo.pbsweep`), and when it reaches 3000 (500 on
+`low_mem`) a scan makes room by dropping prefixes idle for 5 min, then the quieter half
+(`geo.pbtrim`), so servers that start now are still measured; the address cache stores one number per address (`cc * 256 + og`); a finished
+Insights day written to after midnight goes back to text on the next save (`insights.refreeze`);
+"using now" lookups older than 10 min are dropped for every device in `dnsstate.decay`; and
+after the first tick the collector runs with `setpause` 125 and `setstepmul` 400 (`low_mem`:
+pause 110 and the default step, until the step is measured on a slow processor).
 
 ## Seams for the next phases
 
@@ -173,6 +203,53 @@ file is at most 10 min older than the reboot.
   branch in `api.lua` and the v1 half of `golden_test.lua` afterwards.
 - `caps.<feature>.ok/why` decide what the UI shows; `devices[].link.type` can be `unknown`.
 - Lazy-loaded view scripts: `router/www/index.html` keeps core scripts eager and declares view-only scripts (`aps.js`, `vpn.js`, `world.js`, `map.js`, `wifi.js`, `channels.js`, `perf.js`, `sync.js`, `remote.js`) inside `<template id="lkLazy">` with space-separated `data-for` view names (so `packaging/stage.sh` still version-stamps every `src="..."`). `needScripts(view)` in `router/www/app.js` loads a view's scripts in order on first navigation, re-renders once loaded, and toasts once while allowing retry on error. `poll()` skips model rebuild and DOM repaint when `stateSig(raw)` (`ts`, `router.uptime_s`, device/event counts, `you.mac`) has not changed since the last completed render.
+
+### Device recognition
+
+`router/www/identity.js` classifies the view model in the browser. `device-rules.js` holds
+the versioned local data, shipped by the `router/www` tree and stamped separately by
+`packaging/stage.sh`. The router also asks unnamed neighbours for their local hostname over mDNS. `analytics/mdns.lua` reads `ci` only from
+accessory TXT records. `normalize.lua` exposes it as optional `mdns.category`.
+
+Manual type wins for classification. Automatic evidence ranks explicit model and accessory category first,
+then model words, type-specific services, specialist maker hints, hostname and advertised
+name, custom name, and generic words. Independent sources break ties within a rank.
+An unresolved tie stays unknown. A tab remembers only identified types, up to 256 entries
+for 24 hours. Only an offline row without a type clue can use the remembered type.
+A new live row missing evidence or contradicting that type evicts it. Offline rows cannot
+extend the time. A changed DHCP hostname, local hostname, model or maker clears the router's
+old observations for that MAC and its in-memory mDNS records. IP changes alone do not.
+Privacy mode and sign-out clear tab entries. Privacy mode hides the manual type in the
+live and offline state while retaining the choice in `names.json`. Private edits omit
+`device_type` so a rename cannot reset the hidden choice.
+
+Brand and type are independent. `device-rules.js` maps product families and brand names
+to bundled `LOOKOUT_BRAND` keys in `icons.js`. An automatic device uses the brand mark
+when available; otherwise `devIcon` uses the type or question mark. Manual type selection
+suppresses the mark without changing maker or model. Topology uses the same renderer
+with `inSvg` for embedded PNGs. Uploaded icons take precedence in both views.
+The signed-in dashboard loads them once from `device_icons`, separately from live state.
+After a failure the next poll at least 30 seconds later retries. Opening the editor can
+retry sooner. A late response cannot replace an icon edited during the request.
+
+To contribute a rule:
+
+1. Add an anonymized `[input, expectedType, optionalConfidence]` case in
+   `tests/fixtures/device-types.json`. Include a near miss for ambiguous words. Use a
+   synthetic suffix, never someone's full MAC, hostname or traffic history.
+2. Edit `router/www/device-rules.js`. Use six lowercase hex digits per IEEE MA-L prefix.
+   Set the type hint to `null` for makers of several kinds of devices. Names match lowercase
+   words separated by spaces; model patterns see the original model string.
+3. Bump `version` when recognition changes so tabs discard stale matches. For a new type,
+   add its label in `identity.js`, SVG in `app.js`, and choices in `actions.lua`,
+   `dev/mock_spool.py` and `docs/schema/state.v2.schema.json`.
+4. Run `node dev/test-ui.mjs`, `python3 dev/check-schema.py` and `dev/test.sh spool parsers golden packaging`.
+   Submit the rule, fixtures and source of the mapping together in a pull request.
+
+For an expanded maker list, set `LOOKOUT_OUI_FILE=/absolute/path/to/oui.txt` when
+running `packaging/stage.sh`. `packaging/makers.py` reads a local IEEE MA-L text registry
+and appends labels to the staged rules before hashing. The source tree stays unchanged.
+No download at build or runtime. Curated prefixes take priority over the optional list.
 
 ### Phase 5: generic probes
 
@@ -190,13 +267,14 @@ Done and integrated; see "Phase 5 probes" and "Integration notes" below. Still t
   `packaging/openwrt/` do not exist yet: phase 6 parameterises the tarball scripts and adds the
   Makefile / init script / UCI defaults. On a package install `BASE` would be `/usr/lib/lookout`,
   run dir `/var/run/lookout`, data dir from UCI; all are config values already.
-- `httpd.lua` is only for the tarball install (uhttpd on packages).
+- `httpd.lua` serves the tarball install behind `tcpsvd` and the package as a daemon (`--daemon`); uhttpd is used only by the generic tarball when the firmware has it.
 - `lib/lookout/replay.lua` ships in the bundle (small; only loaded when `LOOKOUT_REPLAY` is set).
 What exists:
 
-- **Manifest** `packaging/manifest`: one line per shipped file or tree, `source package-mode package-path tarball-mode tarball-path [profiles]`. `packaging/stage.sh <package|profile> <dir>` lays a build out from it; the Makefile (`Build/Compile`) and `build.sh` both call it, so the package and the tarballs cannot drift apart. `www` lines are copied whole (a new script in `router/www/` ships by itself) and every `*.html` gets `?v=<md5 8>` on each local `src="*.js"`/`href="*.css"` (before: only the package's `index.html`; `setup.html` never, the generic tarball nothing). `*.in` sources are templates (`render.awk`) filled from `packaging/values.conf` (`UHTTPD_ARGS`: the package init and the generic tarball's `start.sh` pass the same uhttpd flags, before `-n 8 -N 50` vs `-n 8`) and the profile's `.conf`. A tarball's `install.sh` chmod list is the manifest's 755 lines in order (`stage.sh exec <profile>`); `cli.lua` and `remote-job.lua` are 644 in the tarballs (`command-job.lua` is 644 everywhere: lookoutd runs it through `lua`) (run through `lua`), 755 in the package (prerm runs `cli.lua`). `packaging_test.lua` diffs each staged tree (package, both profiles) against the manifest and checks every page is versioned. `httpd.lua` versions every `*.html` at request time too (file mtime, replacing the build's versions).
-- **Package** `packaging/openwrt/lookout/Makefile` (feed `packaging/openwrt`; `PKGARCH all`; depends `lua luci-lib-jsonc luci-lib-nixio iw uhttpd`; `USERID lookout=383`). Files (`packaging/manifest`): `/usr/lib/lookout/{lookoutd.lua,cli.lua,api.lua,lib/...,VERSION}`, `/usr/share/lookout/www/` (`api/x` is the uhttpd CGI entry `files/api-cgi`), `/usr/bin/lookout`, `/etc/init.d/lookout`, `/etc/config/lookout` (0644: the web user reads it; secrets are separate mode-600 files), `/etc/uci-defaults/90-lookout`, `/lib/upgrade/keep.d/lookout` (`/etc/config/lookout`, `/etc/lookout/`). Version: `packaging/VERSION`.
-- **Init script** (procd): instance `collector` (`lookoutd.lua`, root, nice 10, respawn) only when `setup.state` is `complete`; instance `web` (`uhttpd <UHTTPD_ARGS> -h /usr/share/lookout/www -p <addr>:<port>...`; `files/lookout.init.in`) as `server.user` (default `lookout`) on the addresses `lookout _listen` resolves from `server.listen` (segment -> netifd address; a configured address only if it is on an interface; never a guess). No address: no web server, one log line. `stop_service`/`reload_service` do the clean stop (stop file, wait 8 s). Interface triggers re-point only the web instance. `server luci` is not implemented (phase 9 chose the LuCI hand-off instead, see "Phase 9"): the init script then starts no web server.
+- Staging compacts Lua, stylesheets, the standalone style block in `index.html` and the safe prefix of first-party scripts before stamping asset hashes. The JS pass stops at any possible multiline token. Set `LOOKOUT_COMPACT=0` to disable compaction. Run `LOOKOUT_WWW=/path/to/staged/www node dev/test-ui.mjs` to exercise the staged browser modules.
+- **Manifest** `packaging/manifest`: one line per shipped file or tree, `source package-mode package-path tarball-mode tarball-path [profiles]`. `packaging/stage.sh <package|profile> <dir>` lays a build out from it; the Makefile (`Build/Compile`) and `build.sh` both call it, so the package and the tarballs cannot drift apart. `www` lines are copied whole (a new script in `router/www/` ships by itself) and every `*.html` gets `?v=<md5 8>` on each local `src="*.js"`/`href="*.css"` (before: only the package's `index.html`; `setup.html` never, the generic tarball nothing). `*.in` sources are templates (`render.awk`) filled from `packaging/values.conf` (`UHTTPD_ARGS`: the package init and the generic tarball's `start.sh` pass the same uhttpd flags, before `-n 8 -N 50` vs `-n 8`) and the profile's `.conf`. A tarball's `install.sh` chmod list is the manifest's 755 lines in order (`stage.sh exec <profile>`); `cli.lua` and `remote-job.lua` are 644 in the tarballs (`command-job.lua` is 644 everywhere: lookoutd runs it through `lua`) (run through `lua`), 755 in the package (prerm runs `cli.lua`). `packaging_test.lua` diffs each staged tree (package, both profiles) against the manifest and checks every page is versioned. `httpd.lua` versions every `*.html` at request time too, replacing the build's versions: by file time behind `tcpsvd`, by content (one `md5sum` run per page, remembered) in the daemon. The package's `www` line has mode `wwwz`: after stamping, every top-level script and stylesheet of 2 kB or more is kept only as `<file>.gz` (`gzip -9n`), which only `httpd.lua` can serve.
+- **Package** `packaging/openwrt/lookout/Makefile` (feed `packaging/openwrt`; `PKGARCH all`; depends `lua luci-lib-jsonc luci-lib-nixio libubus-lua iw`, no web server; `USERID lookout=383`). Files (`packaging/manifest`): `/usr/lib/lookout/{lookoutd.lua,httpd.lua,cli.lua,api.lua,lib/...,VERSION}`, `/usr/share/lookout/www/` (larger scripts and stylesheets only as `.gz`; no `api/` directory: the CGI entry `files/api-cgi` ships in the generic tarball only), `/usr/bin/lookout`, `/etc/init.d/lookout`, `/etc/config/lookout` (0644: the web user reads it; secrets are separate mode-600 files), `/etc/uci-defaults/90-lookout`, `/lib/upgrade/keep.d/lookout` (`/etc/config/lookout`, `/etc/lookout/`). Version: `packaging/VERSION`.
+- **Init script** (procd): instance `collector` (`lookoutd.lua`, root, nice 10, respawn) only when `setup.state` is `complete`; instance `web` (`/usr/lib/lookout/httpd.lua --daemon <addr>:<port>...` with `LOOKOUT_WWW=/usr/share/lookout/www`; `files/lookout.init.in`) as `server.user` (default `lookout`) on the addresses `lookout _listen` resolves from `server.listen` (segment -> netifd address; a configured address only if it is on an interface; never a guess). No address: no web server, one log line. `stop_service`/`reload_service` do the clean stop (stop file, wait 8 s). Interface triggers re-point only the web instance. `server luci` is not implemented (phase 9 chose the LuCI hand-off instead, see "Phase 9"): the init script then starts no web server.
 - **Permissions** (non-root web server): run dir root 0755; `cmd/` web user 0750; `cmd-done/` root:lookout 0750; `viewer`, `mapview` pre-created and owned by the web user; data dir and `/etc/lookout` root:lookout 0750; `data_dir/key` root:lookout 0640; setup token lookout 0600. The web user can write nothing the root collector later writes through.
 - **uci-defaults**: web user if missing, `/etc/lookout`, `setup.state=new` only when unset (a kept config skips the wizard), port moved off 8080 if something else listens (once; marker `/etc/lookout/.port-checked`), commits only real changes (uci commit drops the shipped comments), `cli.lua _init-token`, prints URL + setup code. No DNS, firewall or network change.
 - **Removal** (prerm): service stopped (clean), `cli.lua _uninstall` removes lookout's firewall chain / nft table and the RAM dir; history and settings stay.
@@ -237,7 +315,9 @@ shape: `M.SRC`, `M.DOMAIN`, `M.detect(ctx) -> score, why` and `M.new(ctx) -> obj
 its parsers pure (`M.parse_*`, `M.build`, ...) and does all I/O through `sys.lua` (`sys.ubus`
 using native `libubus-lua` when present with `ubus call` shell-out fallback, `sys.uci_show`
 by shell-out, `sys.sh`, `sys.readf`, `sys.statvfs`), so it runs in replay (where `sys.ubus`
-skips the native path and uses `sys.sh`). `ctx = { cfg, sys,
+skips the native path and uses `sys.sh`; connecting natively makes libubus take SIGTERM and
+SIGCHLD for its own event loop, so `sys.lua` sets both back to the default after every connect:
+without that the collector and the web server no longer end on SIGTERM). `ctx = { cfg, sys,
 probes }`; every module also works with `ctx = {}`. Scores: 85 hostapd, 80 ubus/fw4, 70 UCI or
 lease files, 60 weaker evidence, 50 always-there fallback, 0 not usable.
 Units follow the plan schema: bytes, bits/s, seconds, Unix time, band `"2.4" | "5" | "6"`, unknown = nil.
@@ -763,7 +843,7 @@ come later and can sit on top (the id below is the handle to pair with).
   answering at <address>". Access point rows (and the menu) use the access point icon.
   Home shows one line in the banner (`peerHint`, info level, a count only: nothing a box says
   about itself) while boxes answer and none was ever added to the menu in this browser's sight;
-  Review (to Settings › Other lookouts) or Dismiss ends it for this browser (`lookout_peerhint`
+  Review (to Settings › Network › Other lookouts) or Dismiss ends it for this browser (`lookout_peerhint`
   in localStorage), and so does a confirmed or missing box. The hostile-LAN stance holds: the
   line names no box, and the warning about checking addresses is where it leads.
 - **Under attack** (what a device on the LAN holding many addresses can still do; see "What
@@ -805,17 +885,16 @@ come later and can sit on top (the id below is the handle to pair with).
   The menu is at most `min(640px, 100dvh - 120px)` tall, so a cut-off row shows there is more.
   At 600 px and below, with the switcher shown, the wordmark becomes its first letter so the
   name keeps its room (`.top.hasw`).
-  Settings › Other lookouts lists six (then "Show all N") with "Open ↗" links in a new tab
+  Settings › Network › Other lookouts lists six (then "Show all N") with "Open ↗" links in a new tab
   ("in a new tab" only in their aria-label) and Add to menu/Remove from menu per row (the boxes
   turned away from a full list below, after "The list holds 16. 13 more were found; the latest
   8 are below. Add yours to the menu to give them a place.");
-  it and its index entry are absent when nothing was found or finding is off. Links (and the
+  the list is absent when nothing was found or finding is off. Links (and the
   header menu) only when the page itself was opened by a private IPv4 address
   (`LOOKOUT_MODEL.peerHome(location.hostname)`); elsewhere (a tunnel, a name) the line above
   the rows names the local address to open the dashboard at. The sign-in box asks `op=hello`
-  and names the box when it answers. The Settings index marks a section once its top is within
-  its scroll margin (where a jump puts it) plus 16px; at the bottom of the page, the section
-  just jumped to (its title has the focus), else the last. Mock: `--nodes=N`, `--names=dup|long`, `--same-id[=N]`
+  and names the box when it answers. Settings groups Other lookouts under Network. Review opens
+  `/settings#network` and focuses the Other lookouts heading. Mock: `--nodes=N`, `--names=dup|long`, `--same-id[=N]`
   (192.168.1.66 repeats the first, or the Nth, one's id), `--no-discovery`,
   `--confirmed=mix|all|none` (mix: every other one; Add to menu, "Use this address" and
   Remove from menu work in the mock, with `gone` and `moved` as on a router, made at once),
@@ -1600,7 +1679,7 @@ with any brand; nothing is asked of or changed on the access point. Round C can 
   (`warn`), by name up to three, else "N access points / routers / access points and routers";
   its `since` moves only when one joins the set that was not down in the last 30 min
   (`BANNER_GAP`), so a dismissed banner stays dismissed while one box flaps or one of several
-  comes back. The dashboard's Fix opens Settings › Other lookouts when only router-mode lookouts
+  comes back. The dashboard's Fix opens Settings › Network › Other lookouts when only router-mode lookouts
   are down (`apFix`), else the Access points page (the box's own page when one is down).
 - **`nodes[]`.** `list(t, lookouts)`: this box first (`self`), then each confirmed lookout from
   `peers.lua` (`source: lookout`, kind from its hello's mode, its MAC from the neighbour table),
@@ -1999,13 +2078,40 @@ parses `cmd/df_-k_<path>`. `M.own` now defaults to `{}`, so `sys` works before `
 | `probes/adguard.lua` | AdGuard Home's HTTP API (not a probe: `caps.select` never loads it). `sys.http` (a nixio socket, plain `http://` only) with basic auth from `dns.adguard_user` and the password file `dns.adguard_pass_file` (default `/etc/lookout/adguard.pass`); never a command line. Query-log entries become the same events `dns_dnsmasq` emits. |
 | `probes/dns_adguard.lua` | detect 90 (running, query log on, DNS on port 53), 8 (not on 53: behind dnsmasq), 3 (query log off / not running), 2 (401/403), 0. `poll()` pages `GET /control/querylog?limit=50[&older_than=]` back to the last entry seen (at most 10 pages a tick). `status().covers_all_clients` is false when AdGuard anonymises clients, is not on 53, or every client so far is the router itself. `setup()` refuses: AdGuard is managed in AdGuard. |
 | `probes/adblock_adguard.lua` | detect 90 when the DNS source is AdGuard, 20 when AdGuard merely answers. Read-only (owner's decision) unless lookout installed it (`adblock.adguard_managed`, below): then `set` (`POST /control/protection`), `update` (`/control/filtering/refresh`, not waited for) and `allow` (`@@\|\|domain^` user rules through `/control/filtering/set_rules`). Otherwise `read_only = true` and `api.lua` / `actions.lua` answer 400 to the ad block writes. `status()` adds `link` (AdGuard's web UI, 127.0.0.1 replaced by the LAN address), `engine = "adguard"` and `lists` (names of the enabled lists). |
-| `adguard_setup.lua` | AdGuard Home in place of the built-in list (actions `adguard_install`, `adguard_remove`, background lock `adguard`; `adguard_login`). `offer(cfg)`: OpenWrt with apk/opkg, dnsmasq on 53, the wan zone's input REJECT/DROP (AdGuard listens on every address), port 3000 free, MemTotal ≥ 230 MB, MemAvailable ≥ 120 MB (`why: memory`; `analytics/adblock.lua` re-reads it every tick and offers again above 135 MB), free flash ≥ installed size + 8 MB (sizes from `platform:dry_run`, every 6 h). `drop_extra` (`adguard_drop_list`) takes off the StevenBlack list versions before 0.9.10 added; `remove` copies AdGuard's allowed domains back to `adblock.allow`. `install`: the feed's `adguardhome` package; UCI `adguardhome.config.gc=25` (`GOGC=25`, roughly halving RSS on OpenWrt's init script); a password in `/etc/lookout/adguard.pass` (600); the first-run API (`/control/install/configure`, user `lookout`, DNS 0.0.0.0:53, web 0.0.0.0:3000) after dnsmasq moves to port 54; then upstream and private-PTR upstream `127.0.0.1:54`, query log 1 day (`file_enabled: false` in `adguardhome.yaml` with `querylog.json*` removed so the in-memory ring buffer serves lookout without filling `/var` tmpfs), AdGuard's own DNS filter only (the built-in list is not added: it mostly repeats it and costs about 50 MB), `adblock.allow` as user rules; UCI `lookout.dns.source=adguard`, `lookout.adblock.engine=adguard`, `adguard_managed=1`; the built-in list off; the collector restarts. Any step that fails puts dnsmasq back on 53 and removes a package it installed. An existing `/etc/adguardhome/adguardhome.yaml` without lookout's password is somebody's: refused (`adguard_configured`). `remove`: dnsmasq back on 53 (checked; AdGuard restarted if it does not answer), the package, its config and work dir and the password removed, the UCI options deleted, the built-in list on. Tested on OpenWrt 25.12.6 (adguardhome 1.0.1). |
+| `adguard_setup.lua` | AdGuard Home in place of the built-in list (actions `adguard_install`, `adguard_remove`, background lock `adguard`; `adguard_login`). `offer(cfg)`: OpenWrt with apk/opkg, dnsmasq on 53, the wan zone's input REJECT/DROP (AdGuard listens on every address), port 3000 free, MemTotal ≥ 230 MB, MemAvailable ≥ 120 MB (`why: memory`; `analytics/adblock.lua` re-reads it every tick and offers again above 135 MB), free flash ≥ installed size + 8 MB (sizes from `platform:dry_run`, every 6 h). `drop_extra` (`adguard_drop_list`) takes off the StevenBlack list versions before 0.9.10 added; `remove` copies AdGuard's allowed domains back to `adblock.allow`. `install`: the feed's `adguardhome` package; UCI `adguardhome.config.gc=25` (`GOGC=25`, roughly halving RSS on OpenWrt's init script); a password in `/etc/lookout/adguard.pass` (600); the first-run API (`/control/install/configure`, user `lookout`, DNS 0.0.0.0:53, web 0.0.0.0:3000) after dnsmasq moves to port 54; then upstream and private-PTR upstream `127.0.0.1:54`, query log 1 day (`file_enabled: false` in `adguardhome.yaml` with `querylog.json*` removed so the in-memory ring buffer serves lookout without filling `/var` tmpfs), AdGuard's own DNS filter only (the built-in list is not added: it mostly repeats it and costs about 50 MB), `adblock.allow` as user rules; UCI `lookout.dns.source=adguard`, `lookout.adblock.engine=adguard`, `adguard_managed=1`; the built-in list off; the collector restarts. Any step that fails puts dnsmasq back on 53 and removes a package it installed. An existing server configuration always blocks installation (`adguard_configured`). Before installing the package, lookout saves its generated password to `/etc/lookout/adguard-install.pending` (root, 0600). Only a matching, unconfigured first run may resume. A password file alone never grants ownership. The marker is removed on success or package rollback. `remove`: dnsmasq back on 53 (checked; AdGuard restarted if it does not answer), the package, its config and work dir and the password removed, the UCI options deleted, the built-in list on. Tested on OpenWrt 25.12.6 (adguardhome 1.0.1). |
 | `probes/flows_nlbwmon.lua` | `flows_procfs` plus per-host byte totals from `nlbw -c json -g ip,mac` (read by column name). detect 15 / 6 (no conntrack) / 0. Gives wired devices without a switch port of their own a rate (`rate_src: "nlbwmon"`, from deltas of the totals every 5 ticks). It reads the same conntrack accounting, so it does not fix offload undercounting. |
 | `analytics/coverage.lua` | Every 300 s: conntrack byte growth on internet-bound flows (from `using.lua`'s scan) against WAN counter growth over the same scans. `doctor.coverage` turns it into the `flows.offload` check (`measured_ok` / `partial_coverage` / `low_coverage` / `acct_off`); `caps.flow_bytes.ok` needs 90 %. Then `using.lua` keeps per-flow byte deltas, lookoutd fills `Days.DAY.ab` (per app) and per-device `ab`, and `normalize.lua` emits `app_bytes` and `rate_src: "flows"`. Profiles with `quirks.flow_bytes = false` (Airtel) never measure. |
 | `store.lua` | Storage mode (`storage.storage_mode`: `auto` \| `flash` \| `usb` \| `ram`), the USB guard, the write budget, retention. See below. |
 | `analytics/geo.lua` | `geo.bin` is no longer read into memory: `geoinit` reads the header and keeps the file open, lookups binary-search with seek + read through a 64 × 4 KB page cache (plus a 4096-entry answer cache). `sethome(wan)` sets `wan.home_cc`. `lookout geo update` writes `<run>/geo.reload` and the collector reopens the file; `lookout geo status` shows which file is used. |
-| `sync/libsql.lua` | Hrana over HTTP (`POST /v2/pipeline`): `https://` through `openssl s_client` like `turso-send.sh` (request in a mode-600 file, never the token on a command line; `-verify_hostname` so the certificate must name the host; the URL's port goes to `-connect` and `Host:`; `sys.run_for` kills it after `TIMEOUT_S`, 30 s, without a `timeout` binary), `http://` through `sys.http`. Layout inspection, the upgrade plan, the transactional batch, queue conversion. |
+| `sync/libsql.lua` | Hrana over HTTP (`POST /v2/pipeline`). Uses `sync/https.lua` for HTTPS and `sys.http` for local HTTP. Handles layout inspection, the upgrade plan, the transactional batch and queue conversion. |
+| `sync/https.lua` | Selects curl or `openssl s_client` for databases and webhooks. Both verify the certificate and host name, respect the URL's port and read secrets from private files. `sys.run_for` limits each POST to 30 seconds. |
 | `ident.lua` | `router_id`: config, else `/etc/lookout/router-id` (package) or `<data>/router-id`, else 8 random hex digits written there. The Airtel profile pins `airtel`. `node_id(cfg)`: 16 random hex digits in `node-id` next to it, made once; what a node calls itself toward other lookouts (see "Other lookouts"). |
+
+Settings' **existing installation** connection is separate from probe selection.
+`adguard_connection.lua` handles status/connect/disconnect in a background job under
+the installer’s `adguard` lock. Never set `adguard_managed`, share this password with
+the DNS probes or use the managed login action for it. Only a validated pair of
+GETs to `/control/status` and `/control/filtering/status` may replace
+`/etc/lookout/adguard-connection.json` (root, 0600; retained across upgrades).
+Standalone installs use `<base>/data/adguard-connection.json` so a read-only
+connection cannot change the identity directory or outlive bundle removal.
+A rejected saved login pauses automatic requests until reconnect or disconnect.
+The private runtime file `cmd-done/private/adguard-auth` holds up to eight failed
+addresses with separate counts and expiries, plus the saved-login pause flag.
+It contains no credentials. Three failures at an address or a 429 pause sign-ins
+there for 15 minutes. A 429 alone never invalidates the saved password.
+The runtime state resets at reboot.
+Only a summary goes to the web process, not the raw responses or rules. The
+connection does not import query logs. Discovery reads local configuration and
+service evidence, not LAN scans. With no YAML or custom address, discovery
+checks the default loopback port without credentials even if the package
+is already installed. Only a valid status response confirms that address.
+`adguard_http.lua` uses bounded loopback HTTP or certificate-verified HTTPS via
+curl with a private IPv4 address pinned for each request. The authorization header
+goes through a bounded anonymous stdin pipe, never a temporary file or argument.
+No redirects or proxies. The form and transport share address test cases in
+`tests/fixtures/adguard-origins.json`; only the router resolves and pins names.
+This is deliberately separate from the original plain HTTP probe transport above.
 
 Config (`config.lua`, UCI section in brackets): `[dns] source` (`dnsmasq`/`adguard`/`none`),
 `adguard_url`, `adguard_user`, `adguard_pass_file`; `[adblock] engine` (`hosts`/`adguard`);
@@ -2033,7 +2139,13 @@ Config (`config.lua`, UCI section in brackets): `[dns] source` (`dnsmasq`/`adgua
   and a `write_budget` health item. Black-box writes after a disconnect and clean-stop saves are
   never stretched.
 - **Retention** (owner's decision): 31 days of history (35 of insights) on flash or USB, 7 in
-  RAM mode or on the light tier; `history.days` / `insights_days` override.
+  RAM mode or on the light tier. `history.days` and `history.insights_days` override these.
+  Setup's `year` preset sets both to 365 on writable USB when the estimate fits 80% of free space.
+  For USB retention of 90 days or more, `ins_archive.lua` saves completed summaries and outages
+  once under `ins-days/YYYY-MM-DD.json` and keeps 35 recent days in `ins.json`. The first save
+  also archives pre-upgrade days. A missing drive suspends archiving and limits new daily usage
+  files in RAM to seven days. The next save after reconnect resumes archiving and pruning.
+  Device erasure redacts the archive one file at a time. A full reset clears the directory.
 
 ### Turso layout 2 (plan 17.5)
 
@@ -2096,7 +2208,7 @@ The v1 goldens are untouched. The v2 goldens changed by `wan.home_cc: "IN"` (Air
   whether 300 s windows are stable, and whether `nf_conntrack_acct` is on by default.
 - A USB stick pulled while the collector writes (ext4 and FAT), and the move back.
 - RAM mode snapshot size and time on the router; `tar -z` is busybox there.
-- `openssl s_client` against Turso for `lookout sync test` (same path as `turso-send.sh`).
+- curl or `openssl s_client` against Turso for `lookout sync test` (same path as `turso-send.sh`).
 - The seek-based geo lookup's speed on the router's flash (about 40 small reads per uncached
   address).
 
@@ -2127,10 +2239,14 @@ The v1 goldens are untouched. The v2 goldens changed by `wan.home_cc: "IN"` (Air
   `analytics/blackbox.lua` and `reboots.lua` use `L.probes.crash` (`klog`, `dump`,
   `last_crash`), so ramoops works the same as Airtel's pstore. `dns_dnsmasq` follows
   `dns_setup:log_path()` when dnsmasq logs somewhere else.
-- **Features.** `config.FEATURES` lists run-time switches (`per_device_domains`). `op=features`
-  stores them (`config.set_feature`) and touches `<run>/reload`; `lookoutd.reload()` re-reads them
-  with `config.read_features`, updates `L.perdom` and `config.json`. The v2 document reports them
-  as `features`.
+- **Features.** `op=features` validates switches against `config.FEATURES`, stores them with
+  `config.set_feature` and touches `<run>/reload`. The collector re-reads the switches and
+  updates `config.json` and the next state. Site lists control `L.perdom`. Performance monitoring
+  defaults on. When `features.performance` is false, the collector skips loading the sampler at
+  startup. On a live disable it drops the process snapshots and rings, unhooks tick and save,
+  and removes the live reading. Keep the web user's pre-created `perf.want` and the last saved
+  history. Re-enabling loads the closed buckets and starts a new CPU interval. The basic health
+  readings in `analytics/router.lua` are independent. Update checks read their own setting.
 - **Schema.** `docs/schema/state.v2.schema.json` is the only state schema. `tests/unit/schema_test.lua`
   and `dev/check-schema.py` both validate the Airtel v2 goldens and lookoutd output on every
   generic fixture; check-schema also covers `dev/fixture.json` and `dev/mock.py`.
@@ -2307,7 +2423,11 @@ test, not a list here. What the examples do not cover, on purpose:
 
 ### What is left of phase 7
 
-- Settings has a Setup card with deep links into the wizard steps, not forms of its own.
+- Settings groups dashboard controls into Network, Recording & history, Blocking, Access & security,
+  System and Appearance. The hash selects a panel. Without a hash, desktop opens Recording & history
+  and phones show the section list. The active drive reports `history_days` via `router.storage`.
+  The history picker reads setup estimates and passes a preset to the storage step. Setup checks
+  availability again before changing the draft. Only Review can apply it.
 - Changing `server.listen`/`port` in the wizard takes effect at the next service restart (the
   web server is not restarted by apply).
 - `lookout setup`'s interactive mode has no automated test (no terminal in the test images).
@@ -2379,7 +2499,7 @@ Still open from that run (not fixed):
 
 ## Phase 11: sync sinks
 
-User docs: `docs/cloud-sync.md`. Code: `lib/lookout/sync/{queue,levels,sinks,sink_libsql,sink_webhook,metrics,admin,sha256}.lua`,
+User docs: `docs/cloud-sync.md`. Code: `lib/lookout/sync/{queue,levels,sinks,https,sink_libsql,sink_webhook,metrics,admin,sha256}.lua`,
 `router/sink-send.lua`, `www/sync.js`. Tests: `tests/unit/sinks_test.lua`.
 
 - **Queue.** One ring of batches in memory; each sink has a cursor (batch `seq`, ms since epoch).
@@ -2387,6 +2507,14 @@ User docs: `docs/cloud-sync.md`. Code: `lib/lookout/sync/{queue,levels,sinks,sin
   serialises every batch past a sink's cursor at that sink's level into its outbox. A sink whose
   outbox holds 16 MB is `held` and takes nothing; others go on. `trim` drops batches every sink took
   and, above `queue_mb`, the oldest (counted as `dropped` per sink → health `sync_backlog`).
+- **HTTPS.** `sync/https.lua` handles database queries and webhooks. The shell uploader
+  The destination switch posts `sync_apply` immediately. Enabling uses the complete draft,
+  including the usual migration consent check. Disabling sends only the id and `enabled=false`
+  to keep the saved fields even if the draft is incomplete or the token is missing.
+  `turso-send.sh` reads `LOOKOUT_HTTPS_CLIENT` for an explicit choice and defaults to auto.
+  Both probe for a runnable curl with HTTPS support, then OpenSSL, before posting. A failed
+  transfer goes through normal retries without attempting a second POST with another client.
+  curl gets private headers via a file (Lua) or stdin (shell). Keep its header files LF-delimited.
 - **Byte identity for Airtel.** The old queue walked `pairs(UP)` over the constructor
   `{ dns, flows, traffic, events, router, devices }`; the new one keeps that constructor, so Lua
   5.1's hash order (and the INSERT order in every batch) is the same. The sink with id `turso`
@@ -2421,7 +2549,7 @@ Deviations from the plan:
   the dashboard cookie is refused there.
 - The plan's level `aggregate` is called `totals` (`aggregate` still parses).
 - Saving, removing and testing a destination and the history read-back are spool actions
-  (`sync_apply`, `sync_remove`, `sync_test`, `sync_history`) when the API runs unprivileged; see
+  (`sync_apply`, `sync_client`, `sync_remove`, `sync_test`, `sync_history`) when the API runs unprivileged; see
   "Write actions on a package install". Preview and estimate only read and stay in the API.
 - `state.json` keeps the v1 `sync` shape (`on, queued, last_ok, err`) so the goldens stay put; per-sink
   status comes from `op=sync` / `<run>/sync.json`.
@@ -2519,12 +2647,13 @@ refuses a handler for a name its feature is not listed for):
 | Action | Arguments (kinds) | Handler |
 |---|---|---|
 | `block`, `unblock`, `kick` | `mac` | chosen `fw` probe `:block/:unblock`, `wifi` probe `:kick`; `blocked.json` |
-| `rename` | `mac`, `name?` (no control chars, `<>"`, 40) | `names.json` |
+| `rename` | `mac`, `name?` (no control chars, `<>"`, 40), `device_type?` (auto clears), `icon?` (48 × 48 PNG as URL-safe base64, empty clears, omitted preserves) | `names.json` stores `type:<mac>` and `icon:<mac>` alongside names. Signed-in `GET op=device_icons` returns just the icons outside the state feed. Limit 13 KiB encoded per icon and 256 KiB total. |
 | `capture` | `mac`, `ip` (dotted quad, inside `lan4`; checked as root) | tcpdump 30 s into `<run>/cap-<mac>.pcap` |
 | `adblock`, `adblock_update`, `adblock_allow` | `on` bool; -; `domain` (`[a-z0-9.-_]`), `allow?` | chosen `adblock` probe (AdGuard Home: refused) |
 | `wifi_save`, `wifi_del` | `room`, `band?` 2.4/5/6, `sig? link? rt?` numbers, `dev?` mac, `only?` | `wifi.json` |
 | `features` | `set`: only `config.FEATURES` keys, each its Lua type | `config.set_feature` (UCI or `lookout.conf`) |
-| `sync_apply`, `sync_test` | `sink` (id `[%w_]` 24, type from `sinks.TYPES`, url via `sinks.parse_url`, label/header no control chars, level, interval, enabled), `token?` (no space/control, 4096), `consents?` | `sync/admin.lua` (`sinks.check` again before saving). A saved token, secret or extra header is used only at the scheme/host/port it was saved for (`origin`; libsql = https); a draft at another one without a token is refused `400 { error: "secret_again" }` before anything is sent, and the page puts the cursor in the token box |
+| `sync_apply`, `sync_test` | `sink` (id `[%w_]` 24, type from `sinks.TYPES`, url via `sinks.parse_url`, label/header no control chars, level, interval, enabled), `token?` (no space/control, 4096), `consents?` | `sync/admin.lua` (`sinks.check` again before saving). A saved token, secret or extra header is used only at the scheme/host/port it was saved for (`origin`; libsql and turso use https); a draft at another one without a token is refused `400 { error: "secret_again" }` before anything is sent, and the page puts the cursor in the token box |
+| `sync_client` | `client` (auto, curl or openssl), optional `install` boolean | With explicit consent the platform installs the fixed package (curl or openssl-util). The handler probes it before saving the choice under the `sync_apply` lock and signalling a queue reload |
 | `sync_remove` | `id`, `forget_queue?` | `sync/admin.lua` |
 | `sync_history` | `from?` YYYY-MM-DD | `admin.history` / `admin.hello` (reads the token) |
 | `reload` | - | touches `<run>/reload` |
@@ -2549,7 +2678,11 @@ access point sentence on an access point. Details:
 - The history read-back is served from the collector's cache file (`admin.peek`, under an hour
   old) without a round trip; only a miss goes through the spool.
 - `op=sync` reports `has_token` from the token file's existence when the web user cannot read
-  it (`sinks.has_token`).
+  it (`sinks.has_token`). Status polls send `known_client` for up to five minutes after
+  a capability check. If the configured mode still matches, the reply omits `clients`
+  and `can_install` and the dashboard keeps its previous values. A mode change, page
+  reload or expired check triggers fresh probes. Tests and installs check availability
+  independently. A post-write refresh supersedes older status reads.
 - `/metrics` is answered by the web server, so the metrics sink's token file is `root:lookout
   0640` on a package install (`sinks.save`); database and webhook secrets stay `0600 root`.
 - A generated metrics token comes back once in the action's result file (`cmd-done/`, root,
@@ -2946,6 +3079,111 @@ and `unreachable default ... metric`; checked by hand on both images.
 - fw4 with `list device` in `lookout_vpn` for a tun device, and the `lookout_vpn_c<N>_<k>`
   forwardings into a zone of the owner's.
 
+## The web server daemon, deltas and push
+
+What the package ran before: a private uhttpd, and `api.lua` as a CGI program. Every request
+started a Lua process that loaded `api.lua` and its modules, read the settings and answered. A
+dashboard asks every two seconds, so an open page was a steady stream of process starts.
+
+**The daemon** (`httpd.lua --daemon <addr:port>...`, started by the package's init script as the
+web user). One process, a `nixio.poll` loop over non-blocking sockets, one coroutine per
+connection. A connection's code is the same `serve()` the `tcpsvd` mode runs; where that mode
+blocks (waiting for bytes, for room to write, a sleep) the daemon's copy yields to the loop
+(`wait`, `nap`). Lua 5.1 cannot yield across `pcall`, so handlers run through `pcall_co` (the
+handler in a coroutine of its own, its yields passed up).
+
+- **In-process, no fork**: static files, `GET /api/x` for `state`, `events`, `doctor`, `day`,
+  `ins`, `ins_archive`, `device_icons`, `hello`, `result`, `feed` (`INPROC`). `api.lua` stays
+  loaded; it is loaded again when the settings file or `<run>/config.json` changes (signature of
+  mtime, size, inode; looked at once a second at most). `api.lua`'s own caches (key, setup
+  state, state body) were already validated by `stat` on every use.
+- **A child per slow request**: every POST, the setup and remote routes, a capture download, and
+  any GET that is not in `INPROC`. The daemon reads the request (head and body, bounded) first,
+  then forks; the child answers with blocking I/O and exits. At most `MAX_CHILDREN` (8, 4 on a
+  low-memory router) at once: the next gets `503` with `Retry-After: 1`. A child older than 120 s
+  is killed.
+- **Cooperative waits**: a wrong key's 1 s delay and the up to 2.5 s wait for a fresh state
+  document are `nap()` (api.lua takes it as `OPT.sleep`), so neither holds another connection.
+- **Limits**: 48 connections (24 low-memory), 12 per client address (not for 127.0.0.1 and ::1:
+  a tunnel or proxy on the router brings every remote viewer from there), 256 requests per
+  connection, 8 event streams (4), plus the parser's limits (10 s for a head, 15 s idle, 8 kB a
+  line, 60 headers, 16 kB of headers). All have `LOOKOUT_HTTPD_*` overrides for tests.
+- **Memory**: `lib/lookout/strip.lua` is installed first, so every module the daemon loads has
+  no debug metadata. The file cache is bounded (16 entries / 512 kB, 8 / 128 kB low-memory).
+- **Asset versions**: a package's files can carry the same mtime in two releases (the build sets
+  file times from the source's date), so the daemon cannot use the time as `?v=`. It runs
+  `md5sum` once over a page's scripts and stylesheets and remembers the result per file until
+  (mtime, size, inode) changes. Only the exact address a page names is answered as immutable.
+  `ETag` includes the inode, and `If-Modified-Since` is ignored when `If-None-Match` is sent.
+- **`.gz`-only files**: `stat_asset` falls back to `<file>.gz` for html, js, css, svg and json.
+  The compressed bytes go out as they are to a client that takes gzip (every browser); another
+  client gets them unpacked through `gzip -dc` (cached).
+- **What did not move**: the generic tarball still starts uhttpd when the firmware has it (with
+  `api-cgi`), else `tcpsvd` + `httpd.lua`; the Airtel tarball is unchanged.
+
+**The delta** (`lib/lookout/live_state.lua`). The encoder keeps each top-level value and each
+member of `devices` and `offline` as its own JSON fragment. Lua interns strings, so comparing
+this tick's fragments with the last tick's is a pointer comparison, and what differs is the
+delta: `state-delta.json`, written right after `state.json`. Format and rules are in
+`docs/schema.md` ("Only what changed"). Points that are easy to get wrong:
+
+- The id is `<ts>-<router.uptime_s>`, both inside the document. A viewer checks `from` against
+  the document it holds, so nothing depends on two files being read at the same instant.
+- Two ticks in one second share an id: no delta is written to the second or from it.
+- Whole devices are not enough. On a real network every online device changes on every tick
+  (its rates, its signal, the last point of its sparkline): in the recorded Airtel capture 9 of
+  13 devices, 12.3 of 17.2 kB. A delta of whole devices was most of the document on every tick,
+  so it was never sent. A device that changed is compared field by field, an object field
+  (`link`, `dns`) member by member and a list of lists (`flows`) element by element, against
+  the fragments kept from its last change (`nodes`);
+  the same for the members of top-level objects (`router`, `wan`). A value's first change
+  travels whole and leaves the fragments for the next. A member or field that goes away, or a
+  list that changes its length, cannot be said piece by piece: the enclosing value travels whole.
+- Those fragments cost memory (about the value's JSON again) and one `encode` per member of a
+  value that changed. They are kept for at most 256 values per list (48 with `sys.low_mem`; a
+  device past the cap travels whole), and not at all while nobody is looking: `lookoutd` passes
+  its `live_` flag as `want`, and a tick without it writes no delta and drops what was kept.
+- The delta goes out as it is (no compressor is started for it) and the document compressed to
+  about a quarter, so no delta is written when it would be more than a quarter of the document.
+  The old delta file is removed whenever a tick writes none, and readers only take a delta
+  whose mtime is the document's or one second later.
+- In replay `lookoutd` writes `state.json` itself (`sys.json.stringify`), not through this
+  module: the golden files do not cover it, `tests/unit/live_state_test.lua` does.
+- The delta is not free for the collector. Encoding one tick of the recorded 13-device network
+  with every device's rate and signal changing (`lookout-test:25.12.6`, on the build machine):
+  0.29 ms on `main`, 0.51 ms here while someone is looking, 0.25 ms while nobody is. The 0.22 ms
+  buys an answer that needs no compressor: a refresh costs the web server 0.21 ms instead of
+  1.6 ms (daemon, whole document) or 3.9 ms (CGI, whole document).
+
+**Push** (`op=events`, daemon only). A full `op=state` answer carries `X-Lookout-Push: 1` when
+the server can hold a stream open. The page (`app.js`) then opens an `EventSource` and stops
+asking: each tick arrives as a `delta` event, or `resync` when the tick has no delta. The page
+goes back to `op=state` on any doubt (a delta that does not fit, a stream that ends or stays
+silent for 8 s while a request finds news; three streams that never delivered turn push off for
+that page). Streams are for a visible, live page on a fast link only; a stream touches
+`<run>/viewer` like a request does, so the collector keeps its live pace. A stream ends after
+ten minutes and the page opens the next.
+
+What a stream costs is wakes, not work: looking at the file takes microseconds, waking the
+process to do it took about 0.23 ms where it was measured (as much as answering a whole
+`since=` request). The collector cannot tell the server that it wrote, so the stream looks for
+the file. After a document it sleeps one tick (the file times' whole seconds, never longer than
+the real tick), then looks every 0.25 s until the next is there, every second once it is
+overdue. Measured: a tick reaches the page 0.13 s (median; 0.24 s p95) after it is written and
+costs 0.55 ms of processor time, against 0.21 ms for a page that asks every 2 s and sees a tick
+1 s old on average. The idle server sleeps until a connection comes (it used to wake every
+second: 0.23 ms/s for nothing). If the stream should ever cost less than asking, the collector
+has to tell the server when it has written (a FIFO or a socket in the run dir) instead of the
+server looking; that was left out here because it needs checking on real hardware (who may
+create what in the run dir).
+
+**`api-cgi`**. Its short way for `GET op=state` (no `api.lua`, no modules) existed before this
+pass but never ran: it looked for the setup state in the wrong section, so every request fell
+through to `api.lua`. It also read the key file's place from the settings file, where `api.lua`
+uses the collector's `<run>/config.json` (an old key left at a default path would have been
+accepted had the path been live). Both are fixed and `tests/unit/api_cgi_test.lua` compares the
+two paths answer for answer. It is used by the generic tarball under uhttpd only.
+
 ## Why `collector.lua` still exists
 
 It is a deliberate compatibility shim, not dead code. Plan section 2.1 says "collector.lua
@@ -2955,6 +3193,20 @@ typed habit, an old copy of `start.sh` restored by a rollback, notes in the READ
 `stop.sh` and `rename-from-netdash.sh` both look for it. `tests/unit/golden_test.lua` runs the shim
 against the golden oneshot output, so it cannot rot. Delete it (and drop it from `build.sh` and
 `install.sh`'s chmod line) one release after the Airtel rename has been deployed.
+
+## Remembering device metadata
+
+`analytics/identity.lua` keeps up to 256 MACs in `P.device_meta` in the normal local
+`hist.json` save cycle. Each field expires 24 hours after observation. IPv4 and IPv6
+leases with a MAC can supply a hostname. The mDNS parser records each fresh answer before
+combining live service records, and drops IP associations when the neighbour changes.
+The regular mDNS query rotates through up to eight unnamed main-LAN neighbours for reverse
+PTR records. Private devices are excluded from these questions and from the saved cache.
+Only address records matching the reply source can supply a local hostname.
+
+`normalize.build` fills missing fields on online and offline dashboard rows. The original
+samples used by cloud sync stay unchanged. Manual names take priority on the dashboard.
+Erasing history clears both the MAC entry and any live mDNS entry for it.
 
 ## Per-device privacy
 
@@ -2983,6 +3235,12 @@ docker run --rm --init -v "$PWD":/w -w /w lookout-test:25.12.6 lua tests/run.lua
 - The router's Lua is 5.1; the Mac's is not, so tests never run on the host. The images are
   built on first use from `dev/openwrt-test/` (25.12 uses apk, 24.10 opkg and needs
   `--platform linux/aarch64_generic`); both install `luac` for `globals_test.lua`.
+- Both test images run the simulated access point with `ucode-mod-uloop` for live events.
+  On 24.10, install `uhttpd` and `uhttpd-mod-ubus` together. Different package revisions
+  can leave the server listening while the `/ubus` probe times out. `dev/test.sh` rebuilds
+  the default 24.10 image if the module is missing or the package versions differ.
+  Run `LOOKOUT_IMAGES=lookout-test:24.10.4 sh dev/test.sh ap_link_test ap_listen_test ap_poll_test`
+  to check the live tests. Expect zero skips.
 - `--init` matters: without a real init, background processes the rename test starts become
   zombies and `kill -0` keeps succeeding.
 - OrbStack's file sync can lag a moment behind an edit; a test that fails with
@@ -3016,7 +3274,7 @@ world.js map.js wifi.js channels.js perf.js sync.js remote.js update.js`, `setup
 |---|---|
 | `kit.js` (`LOOKOUT_KIT`) | `$ esc arr obj plural dkey ago` (one rounding rule: whole minutes, hours, days), `SI`/`si(k, px)` (the one status glyph set), `pcols` (pill-column chart), `toast copyText`, `ui saveUI setTheme` (the `lookout_ui` setting), `redact(text, names)` -> `[plain, hidden, plain, ...]` and `redaction()` -> `{ names(list), set(on) }`. Redaction hides IPv4 (with `/prefix`), IPv6 (checked, so times like `12:30:45` stay), MACs, domain names (not file names like `lookout.conf`) and the given names as whole words; `<code>` and `.sen` are skipped, SVG text gets `.sen`. |
 | `call.js` (`LOOKOUT_CALL`) | `call(endpoint, op, body, query)` with endpoint `x`, `remote`, `setup` or `lt` -> the reply, or a `Failure` `{ kind: auth\|network\|refused\|timeout, code, status, detail, body }`; `follow({ endpoint, id }, onStep, { live })` for remote and setup jobs; `login(body)`; `onAuth(fn)` (the page's sign-in, called on any 401); `say(failure, ownSentences)`: the one table of what an error code means ('' for auth). The three "still running" protocols (`api/x` 202 `{queued}` -> `op=result`, `api/remote` `{job}` -> `job?id=`, setup `apply?job=`) live only here. A job id the router does not know yet (404 before the job was ever seen) counts as starting for `GONE_GRACE` (60 s); the remote API itself answers `{ id, done: false, queued: true }` while the spool request is waiting and the collector's refusal (409/400) once it refused it. |
-| `model.js` (`LOOKOUT_MODEL`) | `load(raw)` (state v2, upgrades v1): events are objects `{ts, who, kind, text}`; the vendor SSH guard is `D.ssh_guard` (no raw `vendor` pass-through). `ins`: the one `op=ins` loader and cache for Insights and the map (`ins.load({ map, maxAge })`, `ins.data/err/at`), and the cloud copy's older days (`ins.hello/days/merge/off`). |
+| `model.js` (`LOOKOUT_MODEL`) | `load(raw)` (state v2, upgrades v1): events are objects `{ts, who, kind, text}`; the vendor SSH guard is `D.ssh_guard` (no raw `vendor` pass-through). `ins`: the one `op=ins` loader and cache for Insights and the map (`ins.load({ map, maxAge })`, `ins.data/err/at`), and local or remote older days (`ins.hello/days/merge/refresh`). |
 
 Pages use these directly; `window.LK` (app.js) carries only page-level things (dialog, device icons,
 the current view model, menus); `window.LK_INS/LK_MAP/LK_WIFI/LK_CHAN/LK_PERF/LK_SYNC/LK_REMOTE` are each page's own
@@ -3083,8 +3341,8 @@ router").
 | `roaming_test.lua` | Moves between access points (`roaming.lua`): what a move keeps and its order, the caps (50 a device, 512 devices, 2048 in all) and the 24-h pruning, one line per run of moves (back and forth, ending elsewhere, three nodes, a run cut while still switching), the hourly limit and its closing and count lines (a run settling as the hour ends, a move settling one under an hour that is over), the signal buckets (run-length lists, gaps, one bucket, the short series becoming the 24-h one, 24 h, a node with nothing left, 64 devices), today's counts by the move's own time and the top movers, a removed node's counts, a reboot on an old clock and the NTP jump, the clock stepping back 3 s, hist.json read back sorted and checked (unsorted and future times, counts below 0, signals out of range, the first version's lists), the round trip through `history.load` and the collector's save, the Logs lines against `tests/fixtures/roam-lines.json`, and the cost of a 512-device merge and hist.json's bytes at the caps (printed). `apfeed_test.lua` has who moved: newest association and its time (an old one, no earlier than the old node last heard it), the rejoin window, reconnects, first sightings, poll skew within JITTER, a stopped access point's devices held, devices with no address, an access point removed, no access point left. |
 | `apevents_test.lua` | The live feed's pure parts against `tests/fixtures/aps/live-stream.txt` (real event lines, MACs as 02:00:5e:…): the head and chunked/plain streams split anywhere, probes dropped unbuffered, the mapping and its reasons, refusals (`-13`, `4`, 401, 404, 3xx), the caps (line, event, head, chunk line, tables), the limiter, the spool round trip and the replay rules. |
 | `aplive_test.lua` | The collector side through apfeed's hook points: the listener started, watched and stopped with the last access point; `nodes[].live` from the spool (on, needs_permission, off when old or missing); a join listed at once with its exact time, an early poll asked, the move timed by it and counted once; a leave held `DROP_S`, then gone though the last poll lists it; a drop-out as one line, capped like roaming; inactive-deauth dated to when it was last heard; no replay after a restart of either side; a document untouched with no events. |
-| `ap_listen_test.lua` | `ap-listen.lua` against `tests/lib/fake-ap-http.lua` (scripted: chunked streams, refusals, renewals, closes, raw garbage): the real stream's joins and leaves into the spool and probes never; refused with a fresh session -> `needs_permission` after one more sign-in only; a gone session signed in once; renewal and an expired session; an access point that restarted; reconnect after a growing wait; a missing interface; nothing signed to an address another device holds; 10 events a second, a huge line and garbage; stopping when the job, the parent or the pid file goes; the cost (printed); and on 25.12 the image's real uhttpd/rpcd with `fake-ap.uc` emitting events (the stream with `:subscribe`, `needs_permission` without). |
-| `ap_poll_test.lua` | `ap-poll.lua` against the image's real ubusd, rpcd and uhttpd (container only, root; fake objects from `tests/lib/fake-ap.uc`, standalone in 25.12, inside rpcd in 24.10): setup command pasted twice, and into an interactive shell on a terminal (where the old one-line form is cut), sign-in with the `$5$` hash, read-only ACL, poll and session reuse, session expiry, wrong password, a password file others can read, an address that moved, 404, 307, refused, the unsigned list, the removal command. Against small Lua servers: an answer over 512 KB, a silent server, several APs within the deadline, bad job entries. About 15 s. |
+| `ap_listen_test.lua` | `ap-listen.lua` against `tests/lib/fake-ap-http.lua` (scripted: chunked streams, refusals, renewals, closes, raw garbage): the real stream's joins and leaves into the spool and probes never; refused with a fresh session -> `needs_permission` after one more sign-in only; a gone session signed in once; renewal and an expired session; an access point that restarted; reconnect after a growing wait; a missing interface; nothing signed to an address another device holds; 10 events a second, a huge line and garbage; stopping when the job, the parent or the pid file goes; the cost (printed); and on both images the real uhttpd/rpcd with `fake-ap.uc` emitting events (the stream with `:subscribe`, `needs_permission` without). |
+| `ap_poll_test.lua` | `ap-poll.lua` against the image's real ubusd, rpcd and uhttpd (container only, root; fake objects from `tests/lib/fake-ap.uc`, standalone on both images, with an rpcd fallback for images without uloop): setup command pasted twice, and into an interactive shell on a terminal (where the old one-line form is cut), sign-in with the `$5$` hash, read-only ACL, poll and session reuse, session expiry, wrong password, a password file others can read, an address that moved, 404, 307, refused, the unsigned list, the removal command. Against small Lua servers: an answer over 512 KB, a silent server, several APs within the deadline, bad job entries. About 15 s. |
 
 Package build and install tests are outside `tests/run.lua` (they need the SDK images and procd): `dev/build-packages.sh` then `dev/smoke-packages.sh --tarball`. The tarball smoke runs twice per image, the second time (`smoke-tarball.sh <tgz> airtel-path`) with every lookout script on the Airtel-like PATH: no uhttpd, so it takes the tcpsvd + `httpd.lua` path, with `dev/openwrt-test/tcpsvd-shim.lua` standing in for busybox tcpsvd (the images lack it). Without packages built, run the tarball half by hand: `./build.sh generic-tarball`, then `docker run --rm --init -v "$PWD":/src:ro lookout-test:25.12.6 sh /src/dev/openwrt-test/smoke-tarball.sh /src/dist/lookout.tgz airtel-path`.
 
@@ -3145,3 +3403,26 @@ purpose (public resolver addresses, the word "OpenWrt"). The raw capture never e
   original constructors instead of copying parsed tables.
 - Lookout writes nothing in replay that the pre-refactor collector did not: `doctor.json` is
   skipped in one-shot and replay runs, like `config.json`.
+
+### Device activity and erasure
+
+Activity and Daily usage abort a stalled daily read after 15 seconds. Changing the device or activity range cancels the previous read. An incomplete device erase still invalidates cached days and refreshes device state. The collector returns `erase_days_incomplete` for failures confined to daily files and `erase_incomplete` for other failures after cleanup has started.
+
+The live device view uses state. Historical activity loads one daily file at a time, only while the Activity section is open. The collector samples remote traffic only with per-device site lists and reliable flow accounting. The per-device sync level drops site and connection details. After a device erase, the first flow scan establishes a new baseline for existing connections. If erasure empties the event ring, the saved cutoff prevents an active Wi-Fi session from recreating an older join on restart. A late response to either daily history view cannot refill the erased browser cache.
+
+The dashboard keeps a rolling minute of device rates in memory, keyed by MAC and router timestamp. Missing readings break the line. Pausing a list holds its source rows locally so search and sorting still work. The device path follows parent IDs until the router, a missing node or a cycle. Each uplink port belongs to the parent. VPN rate deltas require matching interface indices and counter sources.
+
+A full local reset checks storage and active senders before clearing the queue and saved history. It keeps settings and active device overrides. The reset time prevents importing old restart and Wi-Fi events. Remaining commands in the same spool batch get a retry response and the collector restarts without the normal history flush. Check both RAM and persistent queues when testing a reset.
+
+## Staging and stable releases
+
+Keep the Staging workflow on both `main` and `staging` so it appears in Actions.
+Select `staging` for manual runs. Only pushes to that exact branch trigger test
+builds. Both OpenWrt suites and both install and rollback checks must pass before
+the publish job updates `staging-dist`. The job checks that the repository owner
+started the run and any rerun. Trust anyone who can change the workflow or write
+to the download branch.
+
+Bring changes from `main` into `staging` by merging. Keep the branch history so
+the tested changes can be merged back after hardware verification. The manual
+Release workflow only publishes from `main`. Its stable downloads use `dist`.

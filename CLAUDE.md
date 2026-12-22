@@ -22,6 +22,9 @@ owner.
   CLI commands, settings, hardware profiles, or architecture must update the relevant pages in
   `docs-site/content/docs/` (and `docs/` or `docs-site/public/screens/` when applicable) in the
   same PR, then verify with `(cd docs-site && bun run build && bun run types:check)`.
+- Before opening any PR, add a short entry to `CHANGELOG.md` describing what changed.
+  Use the top `Unreleased` section unless the PR prepares a named release. Verify that
+  the entry is included in the PR diff.
 - Commit only when asked; the owner says when to push to main or open a PR.
 
 ## UI rulebook
@@ -57,7 +60,7 @@ purple/aurora gradients, or cards nested in cards.
   CC0) and `sync.js` (`SMARK` for sync destinations). Generic icons only where nothing has a brand
   (webhooks, unknown devices).
 - Every view needs a designed empty state: check `python3 dev/mock.py 8781 --empty` too.
-- Settings (New design) is one column of sections with a sticky index; each row's description
+- Settings has a sticky section list on desktop and a separate list on phones. Each row’s description
   comes from its `data-tip` (shown under the label, so `insights.js` suppresses that tooltip).
 
 ## Seeing and checking UI changes
@@ -69,3 +72,44 @@ purple/aurora gradients, or cards nested in cards.
   a release changes how pages look.
 - Checks before handing back: `node dev/test-ui.mjs`, `python3 dev/contract_test.py`,
   `python3 dev/check-schema.py`, `bash dev/check-names.sh`; `dev/test.sh` needs Docker.
+
+## Performance & low-end router rules
+
+Lookout must run smoothly on 32-128 MB RAM, 8-16 MB flash, slow single-core MIPS/ARMv7 routers
+(both little- and big-endian), not just high-end ARM64 boxes.
+
+- **No shell forks on hot paths**: use `sys.lua` (`nixio.fs.statvfs`, `nixio.getifaddrs`,
+  `sys.exists`/`mtime`/`fsize`, bounded `/proc` reads) instead of `df`, `ifconfig`, `ls`, or
+  `gzip` in live ticks. Keep `sys.replay` paths intact so golden fixtures stay byte-identical.
+- **Lazy-load and unload modules**: never eagerly `require` optional, viewer-only, or periodic
+  modules in `lookoutd.lua` (`normalize`, `apfeed`, `nodes`, `geo`, `geoprobe`, `update`, `perf`,
+  `setupd`, `remote`, idle sync sinks). Unload startup/unselected probes after detection
+  (`package.loaded[name] = nil`), and extract tiny shared helpers (`device_fields.lua`,
+  `update_schedule.lua`) instead of keeping large modules resident.
+- **Bound every cache and honour `sys.low_mem`**: every memo/lookup cache (Lua and browser JS)
+  must have an explicit size cap and use smaller limits when `sys.low_mem` is true
+  (`MemTotal <= 128 MB`). Never accumulate unbounded per-IP, per-MAC, or per-flow tables.
+- **Lua 5.1 & hot-loop discipline**: keep `lookoutd.lua` well below Lua 5.1's 60-upvalue limit
+  (group modules in `MOD`/`L`). In high-frequency parsers (`flows_procfs.lua`, `using.lua`,
+  `net_proc.lua`, `wifi_iw.lua`), reject irrelevant rows before parsing extra fields, pass
+  values in registers instead of per-row tables, reuse scratch tables, and defer expiry sweeps
+  until the next deadline.
+- **Avoid redundant JSON & flash writes**: live snapshots (`live_state.lua`) reuse serialized
+  fragments for slowly changing fields (`history` bars, `caps`, `days`, `events`) while always
+  encoding fresh live totals, and drop `state.ev` before writing `state-slim.json`/`state.json`.
+  Use `sys.writef_if_changed` for durable flash files to cut flash wear.
+- **HTTP/API caching**: cache static/gzipped/stamped assets and raw API responses by
+  `(mtime, size, ino)` with strict byte caps (`httpd.lua`, `api.lua`), serve pre-compressed
+  `.gz` when available, and keep cookie/header parsing O(n).
+- **Portability invariants**: use monotonic `sys.mono()` (`/proc/uptime`) for intervals, rates,
+  and deadlines; `util.LE` / `util.ip4_hex()` for `/proc/net/*` hex IPv4s (big-endian MIPS);
+  `util.full6()` for IPv6; and `util.delta()` / `util.sum_delta()` for 32-bit counters.
+- **Flash footprint**: `packaging/stage.sh` compacts staged Lua, CSS, inline `<style>`, and
+  first-party JS using POSIX/BusyBox `awk` before `?v=` stamping. Keep `/* lookout: ... */`
+  headers on first-party scripts and verify staged builds with `luac -p` and
+  `LOOKOUT_WWW=<staged-www> node dev/test-ui.mjs`.
+- **Dashboard UI performance**: skip DOM/canvas/SVG work for hidden views or unchanged state
+  signatures, separate DOM reads from writes to avoid layout thrashing, replace O(N^2) lookups
+  with per-snapshot Maps, and prune long-lived caches.
+- **Measure before claiming wins**: benchmark CPU, `VmRSS`/`VmHWM`, post-GC Lua heap, and
+  staged package bytes in OpenWrt Docker (`dev/bench-optimisation.lua`) against `main`.

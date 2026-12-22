@@ -1,9 +1,10 @@
-/* lookout Performance: exclusive Processor vs Memory deep-dive, live per-core/split/IRQ
-   and RAM/Slab/Conntrack/Swap/Overlay telemetry (api op=perf, lib/lookout/analytics/perf.lua). */
+/* lookout Performance: exclusive Processor vs Memory vs Network Diagnostics views,
+   3-card system overview, 30s zero-flash-write diagnostics capture, and expandable details
+   (api op=perf, lib/lookout/analytics/perf.lua). */
 (() => {
 const L = window.LK; if (!L) return;
 const { $, esc, arr, obj, plural, SI } = window.LOOKOUT_KIT, { call, say } = window.LOOKOUT_CALL;
-const P = { data: null, at: 0, rev: null, busy: false, err: '', range: 'h', sort: 'cpu', open: null, hi: null };
+const P = { epoch: 0, data: null, at: 0, rev: null, busy: false, err: '', range: 'h', sort: 'cpu', open: null, hi: null, readings: null };
 const put = (id, h) => { const el = $(id); if (el && el.__h !== h) { el.innerHTML = h; el.__h = h; } };
 const num = v => typeof v === 'number' && isFinite(v);
 // memory the way Home counts it (kB / 1000), so the two pages agree
@@ -29,6 +30,7 @@ const NAMES = {
   lookout: ['lookout', 'Counts traffic and keeps the history you see here'],
   dns: ['Addresses and names', 'Gives devices their addresses and answers name lookups'],
   sys: ['Router system', 'Network setup, logs, the router\'s settings page and short tasks'],
+  // services the router may run that have no group of their own (svc:<procd name>)
   'svc:nlbwmon': ['Data counter', 'Counts data per device for the router\'s settings page'],
   'svc:miniupnpd': ['Port opening', 'Opens ports when a game or app on your network asks'],
   'svc:sqm': ['Traffic shaping', 'Keeps the connection responsive while it is busy'],
@@ -45,42 +47,49 @@ const NAMES = {
   'svc:mosquitto': ['Smart home messages', 'Passes messages between smart home devices'] };
 const SLOT = { net: 1, wifi: 2, ads: 3, lookout: 4, dns: 5 };
 const ORDER = ['net', 'wifi', 'ads', 'lookout', 'dns'];
+const KTHREAD_RE = /^(kworker|rcu_|ksoftirqd|migration|kthreadd|cpuhp|kswapd|napi\/|irq\/|mt76|mt79|cfg80211|idle_inject|oom_reaper|watchdog|khugepaged|kblockd)/i;
 const name = id => NAMES[id] ? NAMES[id][0] : id.replace(/^svc:/, '');
 const what = id => NAMES[id] ? NAMES[id][1] : 'A service the router runs';
+// a service keeps its colour only where the chart draws it in that colour; one folded into Other services is grey everywhere
 const col = id => `var(--pc${P.shown && P.shown.has(id) ? SLOT[id] : 0})`;
 const sw = id => `<i class="psw" style="background:${col(id)}" aria-hidden="true"></i>`;
-const KTHREAD_RE = /^(kworker|rcu_|ksoftirqd|migration|kthreadd|cpuhp|kswapd|napi\/|irq\/|mt76|mt79|cfg80211|idle_inject|oom_reaper|watchdog|khugepaged|kblockd)/i;
 
 /* ---------- data ---------- */
 async function poll() {
   if (P.busy) return; P.busy = true;
+  const epoch = P.epoch;
   try {
-    const j = await call('x', 'perf', null, null, { rev: P.data ? P.rev : null, onRev: r => { P.rev = r; } });
-    if (j !== null) P.data = j;
+    const j = await call('x', 'perf', null, null, { rev: P.data ? P.rev : null, onRev: r => { if (epoch === P.epoch) P.rev = r; } });
+    if (epoch !== P.epoch) return;
+    if (j !== null) P.data = j.disabled ? null : j;
     P.err = '';
   }
-  catch (f) { if (f.kind !== 'auth') P.err = say(f); }
-  P.busy = false; P.at = Date.now(); paint();
+  catch (f) { if (epoch !== P.epoch) return; if (f.kind !== 'auth') P.err = say(f); }
+  P.busy = false; P.at = P.data || P.err ? Date.now() : 0; paint();
 }
 const doc = () => obj(P.data);
 const rState = () => obj(L.D && L.D() && L.D().router);
+// the history's shares come in tenths of a percent (123 is 12.3%)
 const tenths = a => arr(a).map(v => (+v || 0) / 10);
+// the history covers the range up to the router's last reading: readings older than that (kept from
+// before lookout stopped for a while) drop out, so the axis always spans one hour or one day
 const SPAN = { h: 3600, d: 86400 };
-const hist = (rangeKey = P.range) => {
-  const h = obj(obj(doc().hist)[rangeKey]), g = {}, sec = +h.sec || (rangeKey === 'h' ? 60 : 300), t = arr(h.t);
-  const end = Math.max(+doc().t || 0, t.length ? +t[t.length - 1] + sec : 0), t0 = end - SPAN[rangeKey];
+const hist = () => { const h = obj(obj(doc().hist)[P.range]), g = {}, sec = +h.sec || (P.range === 'h' ? 60 : 300), t = arr(h.t);
+  const end = Math.max(+doc().t || 0, t.length ? +t[t.length - 1] + sec : 0), t0 = end - SPAN[P.range];
   const keep = a => arr(a).filter((v, i) => +t[i] + sec > t0);
   for (const [id, a] of Object.entries(obj(h.g))) g[id] = tenths(keep(a));
-  return { sec, t0, t1: end, t: keep(t), cpu: tenths(keep(h.cpu)), mem: keep(h.mem), g };
-};
+  return { sec, t0, t1: end, t: keep(t), cpu: tenths(keep(h.cpu)), mem: keep(h.mem), g }; };
+// a group's value in one bucket (0 when it had none)
 const gv = (h, id, i) => +(arr(h.g[id])[i]) || 0;
+// the named services drawn in their own colour: a service that stayed under 0.5% the whole range joins Other services
 const shown = h => ORDER.filter(id => arr(h.g[id]).some(v => +v >= 0.5));
 const others = h => { const s = shown(h); return Object.keys(h.g).filter(id => !s.includes(id)); };
 const otherAt = (h, i) => others(h).reduce((a, id) => a + gv(h, id, i), 0);
 const RANGE = { h: 'in the last hour', d: 'in the last 24 hours' };
 
-/* ---------- render ---------- */
+/* ---------- the page ---------- */
 const wait = (b, s) => put('pfBody', `<div class="wait"><div class="xbig xstate">${b}</div><div class="sub">${s}</div></div>`);
+const card = (cls, inner) => `<div class="card2 ${cls}">${inner}</div>`;
 
 function diagPanel() {
   const st = (L.D && L.D()) || {};
@@ -146,6 +155,7 @@ function diagPanel() {
     subCard('Recent Link &amp; Retry Incidents', `${linkEvs.length} logged`, renderIncList(linkEvs, 'No recent Wi-Fi rate drops or retry bursts logged.')) +
     `</div></div>`;
 }
+
 function paint(force) {
   const d = doc();
   if (!P.data) return P.err ? wait(`Could not read the ${L.box()}'s performance`, esc(P.err)) : wait('Reading the processor and memory', 'The first numbers arrive in a few seconds.');
@@ -158,6 +168,7 @@ function paint(force) {
   const bodySection = mode === 'net'
     ? diagPanel()
     : ((isMem ? memKpis(d) : cpuKpis(d))
+      + readings(d)
       + histHeader(isMem)
       + `<div class="pfhist-grid">${isMem ? memChartCard(d, h) : cpuChartCard(d, h)}${peaks(h, isMem)}</div>`
       + (isMem ? `<div class="pfrow">${servicesMem(d)}<div class="pfside">${memory(d)}</div></div>` : servicesCpu(d, h)));
@@ -180,7 +191,6 @@ function paint(force) {
   const key = `${mode}|${P.at}|${P.range}|${doc().t || 0}|${innerWidth}`;
   if (mode !== 'net' && (force || $('pfBody').__h !== was || key !== P.drawn)) { P.drawn = key; charts(h, isMem); }
 }
-const card = (cls, inner) => `<div class="card2 ${cls}">${inner}</div>`;
 
 function systemOverview(d, h) {
   const rs = rState(), ld = arr(d.load), cores = +d.cores || arr(d.cpu_cores).length || 4;
@@ -253,12 +263,31 @@ function histHeader(isMem) {
   </div>`;
 }
 
+// the one warning this page gives: memory nearly gone, and where to look
 function notice(d) {
   const m = obj(d.mem); if (!num(m.total) || !num(m.avail)) return '';
   if (m.avail > Math.max(32 * 1048576, m.total * 0.08)) return '';
   const big = arr(d.groups).filter(g => num(g.mem_bytes)).sort((a, b) => b.mem_bytes - a.mem_bytes)[0];
   return `<div class="inset xr act pfwarn" role="status">${SI.slow}<div><b><span class="sr">Problem: </span>Memory is nearly full: ${mb(m.avail)} left</b><small>The ${L.box()} may stop a program to free memory, which can drop Wi-Fi or the internet for a moment.${big ? ` ${esc(name(big.id))} uses the most, ${mb(big.mem_bytes)}.` : ''}</small></div>
     <button class="btn2 ghost" data-pfs="mem" data-pfgo>See what uses it</button></div>`;
+}
+
+function readings(d) {
+  const m = obj(d.mem), s = obj(d.cpu_split);
+  const cpu = [...arr(d.cpu_cores).map((value, i) => [`Core ${i + 1}`, value]),
+    ['Programs', s.user], ['System', s.sys], ['Interrupts', s.irq], ['Idle', s.idle], ['Interrupts per second', d.intr_s, n => n.toLocaleString()]];
+  const mem = [['Available', m.avail], ['Free', m.free], ['Buffers', m.buffers], ['Cached', m.cached],
+    ['Kernel objects', m.slab], ['Reclaimable', m.sreclaim], ['Non-reclaimable', m.sunreclaim]];
+  if (m.swap_total > 0 && num(m.swap_free)) mem.push(['Swap used', m.swap_total - m.swap_free]);
+  const items = [], buttons = [];
+  for (const [key, title, rows, format] of [['cpu', 'Processor details', cpu, pct], ['mem', 'Memory details', mem, mb]]) {
+    const cells = rows.filter(([, value]) => num(value)).map(([label, value, fmt]) =>
+      `<div><dt>${label}</dt><dd>${(fmt || format)(value)}</dd></div>`);
+    if (!cells.length) continue;
+    if (P.readings === key) items.push(...cells);
+    buttons.push(`<button class="btn2 ghost" data-pfd="${key}" aria-expanded="${P.readings === key}" aria-controls="pfReadings">${title}<svg class="li" width="14" height="14" viewBox="0 0 24 24" aria-hidden="true"><path d="m6 9 6 6 6-6"/></svg></button>`);
+  }
+  return buttons.length ? `<div class="pfdetails">${buttons.join('')}<dl id="pfReadings"${items.length ? '' : ' hidden'}>${items.join('')}</dl></div>` : '';
 }
 
 /* ---------- CPU KPI strip + chart ---------- */
@@ -422,7 +451,7 @@ function memory(d) {
   const m = obj(d.mem); if (!num(m.total)) return '';
   const free = Math.max(0, m.free || 0), cache = Math.max(0, m.cache || 0), avail = num(m.avail) ? m.avail : free + cache;
   const used = [['services', 'Services', 'The services listed on this page', 'var(--pm1)'], ['files', 'Files in memory', 'Temporary files (/tmp), kept until a restart', 'var(--pm2)'],
-    ['core', 'Core system / Slab', `Kernel slab, Wi-Fi rings and nf_conntrack state`, 'var(--pm3)']]
+    ['core', 'Core system / Slab', 'Kernel slab, Wi-Fi rings and nf_conntrack state', 'var(--pm3)']]
     .map(([k, l, s, c]) => ({ k, l, s, c, v: Math.max(0, +m[k] || 0) }));
   const seg = [...used.map(p => `<i style="flex:${p.v};background:${p.c}"></i>`), cache > 0 ? `<i class="hat" style="flex:${cache}"></i>` : '', free > 0 ? `<i class="fr" style="flex:${free}"></i>` : ''];
   return card('pfmem', `<div class="th"><h2>Where memory goes</h2></div>
@@ -491,13 +520,12 @@ const outline = (f, h, run, y) => [f.x(h.t[run[0]]), ...run.map(i => f.x(h.t[i] 
 
 function charts(h, isMem) {
   const ce = $('pfCpu'), me = $('pfMem');
-  const span = P.range === 'h' ? 'the last hour' : 'the last 24 hours';
   const small = innerWidth < 760;
+  const span = P.range === 'h' ? 'the last hour' : 'the last 24 hours';
 
   if (!isMem && ce) {
-    const fc = frame(h, ce, small ? 170 : 210);
-    const maxCpu = h.cpu.length ? Math.max(...h.cpu) : 0;
-    const peak = Math.max(maxCpu, 1), ymax = peak <= 20 ? 25 : peak <= 45 ? 50 : 100;
+    const fc = frame(h, ce, small ? 165 : 205);
+    const maxCpu = Math.max(...h.cpu, 1), ymax = maxCpu <= 20 ? 25 : maxCpu <= 45 ? 50 : 100;
     const yc = v => PAD.t + fc.ih - Math.min(v, ymax) / ymax * fc.ih;
     let s = '';
     for (let v = 0, step = ymax === 25 ? 5 : ymax === 50 ? 10 : 25; v <= ymax; v += step) {
@@ -515,7 +543,7 @@ function charts(h, isMem) {
       }
     }
     if (h.cpu.length) {
-      const pi = h.cpu.indexOf(maxCpu), px = fc.x(h.t[pi] + h.sec / 2), py = yc(h.cpu[pi]);
+      const pi = h.cpu.indexOf(Math.max(...h.cpu)), px = fc.x(h.t[pi] + h.sec / 2), py = yc(h.cpu[pi]);
       s += `<circle class="pk" cx="${px}" cy="${py}" r="3.5"/><text class="pkl" x="${Math.min(PAD.l + fc.iw - 22, Math.max(PAD.l + 22, px))}" y="${Math.max(12, py - 7)}" text-anchor="middle">${pct(h.cpu[pi])}</text>`;
     }
     ce.innerHTML = `<svg viewBox="0 0 ${fc.w} ${fc.ht}" width="${fc.w}" height="${fc.ht}" role="img" aria-label="Processor use by service over ${span}, peak ${pct(maxCpu)}.">${s}${gaps(fc, h)}${xticks(fc)}<line class="xh" y1="${PAD.t}" y2="${PAD.t + fc.ih}" visibility="hidden"/></svg><div class="pftip" hidden></div>`;
@@ -562,7 +590,7 @@ function showHole(el, f, [a, b], x) {
   const tip = el.querySelector('.pftip'); if (!tip) return;
   tip.innerHTML = `<div class="h"><span>No readings</span></div><div class="rw"><span>${clock(a)} to ${clock(b)}</span></div>`;
   tip.hidden = false;
-  const tw = tip.offsetWidth; tip.style.left = (x + 14 + tw > f.iw ? Math.max(0, x - tw - 14) : x + 14) + 'px';
+  const tw = tip.offsetWidth; tip.style.left = Math.max(4, Math.min(f.iw + PAD.l - tw - 4, x + 14 + tw > f.iw + PAD.l ? x - tw - 14 : x + 14)) + 'px';
 }
 
 function show(h, i, on) {
@@ -571,7 +599,7 @@ function show(h, i, on) {
     const el = $(id); if (!el) continue;
     const xh = el.querySelector('.xh'), tip = el.querySelector('.pftip');
     if (i == null) { xh.setAttribute('visibility', 'hidden'); tip.hidden = true; continue; }
-    const iw = Math.max(100, el.clientWidth - PAD.l - PAD.r), x = PAD.l + (h.t[i] + h.sec / 2 - h.t0) / Math.max(1, h.t1 - h.t0) * iw;
+    const iw = el.clientWidth - PAD.l - PAD.r, x = PAD.l + (h.t[i] + h.sec / 2 - h.t0) / Math.max(1, h.t1 - h.t0) * iw;
     xh.setAttribute('x1', x); xh.setAttribute('x2', x); xh.setAttribute('visibility', 'visible');
     if (el !== on) { tip.hidden = true; continue; }
     if (f === 0) {
@@ -590,10 +618,18 @@ function show(h, i, on) {
 }
 
 /* ---------- wiring ---------- */
-function draw() { if (Date.now() - P.at >= 1800) poll(); paint(); }
-setInterval(() => { if (document.querySelector('#v-perf.on') && Date.now() - P.at >= 1800) poll(); }, 2000);
+const sb = () => matchMedia('(prefers-reduced-motion: reduce)').matches ? 'auto' : 'smooth';
+function draw() { if (Date.now() - P.at >= 10000) poll(); paint(); }
 document.addEventListener('click', e => {
   const t = e.target; if (!t.closest || !t.closest('#v-perf')) return;
+  const details = t.closest('[data-pfd]');
+  if (details) {
+    const key = details.dataset.pfd;
+    P.readings = P.readings === key ? null : key;
+    paint(true);
+    document.querySelector(`[data-pfd="${key}"]`)?.focus({ preventScroll: true });
+    return;
+  }
   const r = t.closest('[data-pfr]'); if (r) { P.range = r.dataset.pfr; P.hi = null; P.drawn = null; return paint(true); }
   const capBtn = t.closest('#pfCaptureBtn');
   if (capBtn) {
@@ -689,14 +725,22 @@ document.addEventListener('click', e => {
     }, 1000);
     return;
   }
-  const s = t.closest('[data-pfs]'); if (s) { P.sort = s.dataset.pfs; P.open = null; P.hi = null; P.drawn = null; paint(true); if (s.hasAttribute('data-pfgo')) $('pfSvc')?.scrollIntoView({ block: 'start', behavior: 'smooth' }); return; }
+  const s = t.closest('[data-pfs]'); if (s) { P.sort = s.dataset.pfs; P.open = null; P.hi = null; P.drawn = null; paint(true); if (s.hasAttribute('data-pfgo')) $('pfSvc')?.scrollIntoView({ block: 'start', behavior: sb() }); return; }
   const o = t.closest('[data-pfo]'); if (o) { P.open = P.open === o.dataset.pfo ? null : o.dataset.pfo; return paint(true); }
-  const k = t.closest('[data-pfi]'); if (k) { const el = $(P.sort === 'mem' ? 'pfMem' : 'pfCpu'); if (el) { el.scrollIntoView({ block: 'nearest', behavior: 'smooth' }); show(hist(), +k.dataset.pfi, el); } }
+  const k = t.closest('[data-pfi]'); if (k) { const el = $(P.sort === 'mem' ? 'pfMem' : 'pfCpu'); if (el) { el.scrollIntoView({ block: 'nearest', behavior: sb() }); show(hist(), +k.dataset.pfi, el); } }
 });
 document.addEventListener('change', e => {
   const t = e.target;
   if (t && t.id === 'pfRangeSel') { P.range = t.value; P.hi = null; P.drawn = null; t.blur(); paint(true); }
 });
 addEventListener('resize', () => { if (P.data && document.querySelector('#v-perf.on')) { $('pfBody').__h = null; P.drawn = null; paint(true); } });
-window.LK_PERF = { draw, data: () => P.data };
+function clear() {
+  if (P.busy || P.data || P.at) {
+    P.epoch++;
+    P.busy = false; P.data = P.rev = P.open = P.hi = P.readings = null;
+    P.at = 0; P.err = '';
+    put('pfBody', '');
+  }
+}
+window.LK_PERF = { draw, clear, data: () => P.data };
 })();
