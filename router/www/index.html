@@ -7,7 +7,7 @@
 <meta name="theme-color" content="#FFFFFF">
 <meta name="lookout-version" content="">
 <link rel="icon" href="data:image/svg+xml,%3Csvg%20xmlns=%27http://www.w3.org/2000/svg%27%20viewBox=%270%200%2032%2032%27%3E%3Crect%20width=%2732%27%20height=%2732%27%20rx=%276%27%20fill=%27%23000%27/%3E%3Ctext%20x=%2716%27%20y=%2721%27%20text-anchor=%27middle%27%20font-family=%27ui-monospace,SFMono-Regular,Menlo,Consolas,monospace%27%20font-weight=%27700%27%20font-size=%2715%27%20fill=%27%23fff%27%3E%5Bl%5D%3C/text%3E%3C/svg%3E">
-<title>lookout</title>
+<title>Lookout Mxv</title>
 <script>/* a page address with more after it (/devices/, /settings/x) would load the scripts and styles from the wrong folder: open the page itself. Page names: SLUG in app.js */{const m=location.pathname.match(/^(.*?\/)(home|insights|map|wifi|channels|performance|topology|radios|access-points|devices|vpn|live|logs|settings|sync|remote)\/.*$/);if(m)location.replace(m[1]+m[2]+location.search+location.hash)}</script>
 <script>/* rename-shim (one release): move the old nd_* settings to lookout_* */try{for(let i=localStorage.length-1;i>=0;i--){const k=localStorage.key(i);if(k&&k.indexOf('nd_')===0){const n='lookout_'+k.slice(3);if(localStorage.getItem(n)===null)localStorage.setItem(n,localStorage.getItem(k));localStorage.removeItem(k)}}}catch(e){}</script>
 <script>try{const u=JSON.parse(localStorage.getItem('lookout_ui')||'{}');document.documentElement.dataset.theme=u.theme||(matchMedia('(prefers-color-scheme:dark)').matches?'dark':'light')}catch(e){}</script>
@@ -50,8 +50,10 @@ button{-webkit-tap-highlight-color:transparent; touch-action:manipulation}
 
 /* ---------- top bar ---------- */
 .top{display:flex; align-items:stretch; min-height:48px; background:var(--card); border-bottom:1px solid var(--line); padding:env(safe-area-inset-top,0px) var(--sar) 0 var(--sal)}
-.logo{margin:0; padding:0 16px; align-self:center; font:600 6.4px/1.02 ui-monospace,SFMono-Regular,Menlo,Consolas,monospace; color:var(--t1); white-space:pre; letter-spacing:0; user-select:none}
-.logo.big{padding:0; margin:0 0 18px; font-size:11px; line-height:1.05; color:var(--t1); text-align:left}
+.logo{margin:0; padding:0 16px; align-self:center; display:inline-flex; align-items:baseline; gap:7px; color:var(--t1); white-space:nowrap; user-select:none}
+.logo .l-nm{font-size:15px; font-weight:700; letter-spacing:-.02em}
+.logo .l-sub{font-size:11px; font-weight:500; color:var(--t3)}
+.logo.big{padding:0; margin:0 0 6px; justify-content:center; width:100%} .logo.big .l-nm{font-size:21px} .logo.big .l-sub{font-size:12px}
 .brand{flex:1; min-width:0; display:flex; align-items:center; justify-content:center; color:var(--t3); font-weight:600; letter-spacing:.01em; white-space:nowrap; overflow:hidden}
 .tright{display:flex; align-items:center; gap:8px; padding:0 12px; margin-left:auto}
 .iconbtn{width:32px; height:32px; border-radius:50%; border:0; background:none; color:var(--t2); display:grid; place-items:center; cursor:pointer; flex:none}
@@ -81,10 +83,10 @@ button{-webkit-tap-highlight-color:transparent; touch-action:manipulation}
 .rail .more{display:none !important}
 .rail button[hidden]{display:none !important}
 .rail button:hover::after,.rail button:focus-visible::after{content:attr(data-tip); position:absolute; left:50%; bottom:calc(100% + 12px); transform:translateX(-50%); background:var(--t1); color:var(--card); padding:5px 9px; border-radius:7px; font-size:11.5px; font-weight:500; white-space:nowrap; z-index:60; pointer-events:none; box-shadow:0 6px 18px -4px rgba(0,0,0,.28)}
-main{overflow:auto; min-height:0; min-width:0; overscroll-behavior:contain; padding-right:var(--sar)}
-.view{display:none; padding:18px 24px calc(102px + var(--sab)); gap:12px; min-width:0} .view.on{display:grid}
+main{overflow:auto; min-height:0; min-width:0; overscroll-behavior:contain; padding-right:var(--sar); scroll-padding-bottom:calc(110px + var(--sab))}
+.view{display:none; padding:18px 24px calc(110px + var(--sab)); gap:12px; min-width:0} .view.on{display:grid}
 .view.nv > .lk-pghd{padding:18px var(--gut,24px) 0; margin:0}
-.view.nv > :is(.col,.fw){padding-top:14px; padding-bottom:calc(96px + var(--sab))}
+.view.nv > :is(.col,.fw){padding-top:14px; padding-bottom:calc(110px + var(--sab))}
 .lk-pghd{display:flex; flex-wrap:wrap; align-items:baseline; justify-content:space-between; gap:6px 14px; min-height:30px}
 .lk-pghd .pgt{display:flex; flex-wrap:wrap; align-items:baseline; gap:6px 12px; min-width:0}
 .lk-pghd h1{margin:0; font-size:22px; line-height:28px; font-weight:600; letter-spacing:-.025em; color:var(--t1)}
@@ -129,24 +131,28 @@ input[type=checkbox]{accent-color:var(--blue); margin:0; width:15px; height:15px
 .atile .ltr{color:var(--t1); font-weight:700} .atile .ltr.c{color:#fff; letter-spacing:-.02em}
 
 /* ---------- clients (full-width Directory -> single-device Detail) ---------- */
-#v-clients{grid-template-columns:minmax(0,1fr); align-content:start; padding:18px 24px calc(102px + var(--sab)); gap:14px}
+#v-clients{grid-template-columns:minmax(0,1fr); align-content:start; padding:18px 24px calc(110px + var(--sab)); gap:14px}
 .pane.list{background:var(--card); border:0; border-radius:14px; box-shadow:var(--lift); min-width:0; overflow:visible}
-#v-clients .detail{display:none; padding:1px 1px calc(102px + var(--sab)); height:auto; overflow:visible}
+#v-clients .detail{display:none; padding:1px 1px calc(110px + var(--sab)); height:auto; overflow:visible}
 #v-clients.showd > .lk-pghd{display:none}
 #v-clients.showd .pane.list{display:none}
 #v-clients.showd .detail{display:grid; grid-template-columns:minmax(0,1fr)}
+.pane .ph{display:flex; align-items:center; gap:8px; min-height:48px; padding:10px 16px; border-bottom:1px solid var(--line)}
+.pane .ph b{font-weight:600; font-size:14px}
+.pane .ph .r{margin-left:auto; display:inline-flex; align-items:center; gap:8px}
 .dirbar{display:flex; flex-wrap:wrap; align-items:center; gap:8px 10px; padding:12px 16px; border-bottom:1px solid var(--line)}
-.dirbar .search{flex:1 1 200px; max-width:300px; margin:0; height:34px; padding:0 12px; border-radius:999px; background:var(--soft); color:var(--t3); display:flex; align-items:center; gap:8px}
-.dirbar .search:focus-within{box-shadow:0 0 0 2px var(--blue)}
-.dirbar .search input{appearance:none; -webkit-appearance:none; border:0; background:none; outline:0; padding:0; flex:1; min-width:0; height:100%; color:var(--t1)}
-.dirbar .search input::placeholder{color:var(--t3); opacity:1}
-.dirbar .search svg{width:14px; height:14px; fill:none; stroke:currentColor; stroke-width:1.5; flex:none}
+.search{flex:1 1 200px; margin:0; height:34px; padding:0 12px; border-radius:999px; background:var(--soft); color:var(--t3); display:flex; align-items:center; gap:8px; min-width:0}
+.search:focus-within{box-shadow:0 0 0 2px var(--blue)}
+.search input{appearance:none; -webkit-appearance:none; border:0; background:none; outline:0; padding:0; flex:1; min-width:0; height:100%; color:var(--t1)}
+.search input::placeholder{color:var(--t3); opacity:1}
+.search svg{width:14px; height:14px; fill:none; stroke:currentColor; stroke-width:1.5; stroke-linecap:round; stroke-linejoin:round; flex:none}
+.dirbar .search{max-width:300px}
 .dirbar .grow{flex:1}
-.fwrap{position:relative; display:inline-flex}
-#fToggle{display:inline-flex; align-items:center; gap:6px; height:34px; padding:0 12px}
+.fwrap{position:relative; display:inline-flex; align-items:center}
+#fToggle{display:inline-flex; align-items:center; gap:6px; height:32px; padding:0 12px}
 #fToggle .fbadge{display:inline-flex; align-items:center; justify-content:center; min-width:18px; height:18px; padding:0 5px; border-radius:999px; background:var(--blue); color:#fff; font-size:11px; font-weight:600; line-height:1}
 #fToggle .chev{width:12px; height:12px; fill:none; stroke:currentColor; stroke-width:1.8; stroke-linecap:round; stroke-linejoin:round; color:var(--t3)}
-#fpane{display:none; position:absolute; top:calc(100% + 6px); right:0; width:min(320px,calc(100vw - 32px)); max-height:70vh; overflow:auto; z-index:55; background:var(--card); border:1px solid var(--line-2); border-radius:14px; box-shadow:0 16px 40px -8px rgba(0,0,0,.28)}
+#fpane{display:none; position:absolute; top:calc(100% + 6px); right:0; width:min(320px,calc(100vw - 32px)); max-height:70vh; overflow:auto; z-index:55; background:var(--card); border:1px solid var(--line-2); border-radius:12px; box-shadow:0 16px 40px -8px rgba(0,0,0,.28)}
 #v-clients.fopen #fpane{display:block}
 #fpane .ph{display:flex; align-items:center; gap:8px; min-height:44px; padding:8px 14px; border-bottom:1px solid var(--line); position:sticky; top:0; background:var(--card); z-index:2}
 #fpane .ph b{font-weight:600; font-size:13px}
@@ -189,6 +195,8 @@ input[type=checkbox]{accent-color:var(--blue); margin:0; width:15px; height:15px
 .clist li .chev{display:none; width:14px; height:14px; fill:none; stroke:var(--t3); stroke-width:1.5; flex:none}
 .detail{overflow:auto; height:100%; padding:12px; display:grid; gap:12px; align-content:start; min-width:0; container-type:inline-size}
 .dnav{display:none}
+.dback{display:inline-flex; justify-self:start; align-items:center; gap:6px; height:32px; padding:0 12px 0 8px; font-weight:500}
+.dback svg{width:16px; height:16px; fill:none; stroke:currentColor; stroke-width:1.8; stroke-linecap:round; stroke-linejoin:round; flex:none}
 .dhead{display:grid; grid-template-columns:minmax(0,1fr) auto; align-items:center; gap:14px 16px; padding:14px 16px}
 .dtitle{display:flex; align-items:center; gap:12px; min-width:0}
 .dtitle > div{min-width:0}
@@ -320,9 +328,9 @@ dialog::backdrop{background:var(--shade)}
 #v-clients,#v-topo,#v-flows{--card:#FFFFFF; --soft:#F4F5F7; --line:rgba(17,24,39,.06); --line-2:rgba(17,24,39,.14); --lift:0 0 0 1px var(--line), 0 1px 2px rgba(17,24,39,.04), 0 8px 24px -12px rgba(17,24,39,.10); background:#F4F5F7}
 :root[data-theme="dark"] :is(#v-clients,#v-topo,#v-flows){--card:#18191C; --soft:#212327; --line:rgba(255,255,255,.08); --line-2:rgba(255,255,255,.18); --lift:0 0 0 1px var(--line), inset 0 1px 0 rgba(255,255,255,.03); background:#0E0F11}
 :is(#v-clients,#v-topo,#v-flows) .card{border:0; border-radius:20px; box-shadow:var(--lift)}
-:is(#v-topo,#v-flows){padding:18px 16px calc(102px + var(--sab)); gap:16px}
+:is(#v-topo,#v-flows){padding:18px 16px calc(110px + var(--sab)); gap:16px}
 :is(#v-topo,#v-flows) .vh h1{font-weight:600}
-@media (min-width:761px){ :is(#v-topo,#v-flows){padding:16px 24px 40px} #v-clients .detail{padding:16px 24px 40px; gap:16px} }
+@media (min-width:761px){ :is(#v-topo,#v-flows){padding:18px 24px calc(110px + var(--sab))} #v-clients .detail{padding:16px 24px calc(110px + var(--sab)); gap:16px} }
 :is(#v-clients,#v-topo,#v-flows) :is(.btn,.tag,.chipx,.search){border-radius:999px}
 #v-clients .btn:not(.pri):not(.dngf){border-color:transparent; background:var(--soft)}
 #v-clients .btn:not(.pri):not(.dngf):not([disabled]):hover{box-shadow:0 0 0 1px var(--line-2)}
@@ -360,13 +368,6 @@ dialog::backdrop{background:var(--shade)}
 #v-topo .vh .chipx{background:var(--card); box-shadow:var(--lift)}
 
 /* ---------- responsive ---------- */
-@media (max-width:1100px){
-  #v-clients{grid-template-columns:272px minmax(0,1fr)}
-  #fToggle,#fDone{display:inline-flex}
-  .pane.filters{display:none}
-  #v-clients.fopen .pane.filters{display:block}
-  #v-clients.fopen .pane.list{display:none}
-}
 @media (max-width:600px){
   .logo{padding:0 12px; margin-right:auto} .logo.big{font-size:9.5px}
   .rail{bottom:max(12px,calc(8px + var(--sab))); padding:8px 12px; gap:6px; border-radius:24px; overflow-x:auto; scrollbar-width:none; -webkit-overflow-scrolling:touch; scroll-snap-type:x proximity; scroll-padding-inline:12px}
@@ -377,12 +378,12 @@ dialog::backdrop{background:var(--shade)}
   .rail button.on::before{bottom:3px; left:50%; transform:translateX(-50%)}
   .rail button::after{display:none}
   main{padding-left:var(--sal)}
-  .view{padding:14px 12px calc(98px + var(--sab))}
+  .view{padding:14px 12px calc(110px + var(--sab))}
   .view.nv > .lk-pghd{padding:14px 14px 0}
-  .view.nv > :is(.col,.fw){padding:12px 14px calc(98px + var(--sab))}
+  .view.nv > :is(.col,.fw){padding:12px 14px calc(110px + var(--sab))}
   .pad{padding:14px}
   #topoBox{padding:12px}
-  #v-clients{padding:14px 12px calc(98px + var(--sab)); gap:12px}
+  #v-clients{padding:14px 12px calc(110px + var(--sab)); gap:12px}
   .dirbar{padding:10px 12px; gap:8px}
   .dirbar .search{flex:1 1 100%; max-width:100%}
   .dirbar .grow{display:none}
@@ -422,9 +423,9 @@ dialog::backdrop{background:var(--shade)}
 }
 /* Devices on the newer pages' parts: filters and list are cards on the page, rows are rounded, selection is a quiet fill */
 @media (min-width:601px){
-  [data-redesign] #v-clients{padding:16px 24px 24px; gap:16px}
+  [data-redesign] #v-clients{padding:18px 24px calc(110px + var(--sab)); gap:16px}
   [data-redesign] #v-clients .pane{border:0; border-radius:14px; box-shadow:var(--lift); background:var(--card); height:auto; max-height:100%; align-self:start}   /* ends under its rows, scrolls when long */
-  [data-redesign] #v-clients .detail{padding:1px 1px 24px; margin-top:-1px}   /* 1px so card rings aren't clipped, pulled back so tops line up */
+  [data-redesign] #v-clients .detail{padding:1px 1px calc(110px + var(--sab)); margin-top:-1px}   /* 1px so card rings aren't clipped, pulled back so tops line up */
 }
 [data-redesign] #v-clients .pane .ph{border-bottom:0; min-height:52px; padding:12px 16px 4px; border-radius:14px 14px 0 0}
 [data-redesign] #v-clients .pane .ph b{font-size:14px; font-weight:600}
@@ -438,9 +439,9 @@ dialog::backdrop{background:var(--shade)}
 [data-redesign] #v-clients .clist li.me{box-shadow:none}
 [data-redesign] #v-clients .detail th{font-size:11px; color:var(--t3)}
 @media (max-width:600px){
-  [data-redesign] #v-clients{padding:12px; gap:12px}
+  [data-redesign] #v-clients{padding:14px 12px calc(110px + var(--sab)); gap:12px}
   [data-redesign] #v-clients .pane{border:0; border-radius:14px; box-shadow:var(--lift); background:var(--card)}
-  [data-redesign] #v-clients .detail{padding:0}
+  [data-redesign] #v-clients .detail{padding:0 0 calc(110px + var(--sab))}
   [data-redesign] #v-clients .clist li.sel{background:none} [data-redesign] #v-clients .clist li.sel b{font-weight:400}
 }
 /* Settings rows and domain lists. Section layout lives in design.css. */
@@ -495,16 +496,8 @@ dialog::backdrop{background:var(--shade)}
 <body>
 <div class="app" id="app">
   <header class="top">
-    <pre class="logo" role="img" aria-label="lookout">    __            __               __
-   / /___  ____  / /______  __  __/ /_
-  / / __ \/ __ \/ //_/ __ \/ / / / __/
- / / /_/ / /_/ / ,&lt; / /_/ / /_/ / /_
-/_/\____/\____/_/|_|\____/\__,_/\__/</pre>
-    <pre class="logo mark" role="img" aria-label="lookout">    __
-   / /
-  / /
- / /
-/_/</pre>
+    <div class="logo" role="img" aria-label="Lookout Mxv"><span class="l-nm">Lookout Mxv</span></div>
+    <div class="logo mark" role="img" aria-label="Lookout Mxv">Mxv</div>
     <div class="brand" id="brandTitle"></div>
     <div class="tright">
       <button class="updbtn" id="upd" type="button" hidden><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="M12 16.5v-9M8 11l4-4 4 4"/></svg><span aria-hidden="true">Update available</span></button>
@@ -521,12 +514,12 @@ dialog::backdrop{background:var(--shade)}
       <button data-view="map" data-tip="Where your data goes" aria-label="Where your data goes"><svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="M3 12h18M12 3c2.6 2.8 3.9 5.8 3.9 9s-1.3 6.2-3.9 9c-2.6-2.8-3.9-5.8-3.9-9S9.4 5.8 12 3Z"/></svg><span aria-hidden="true">Map</span></button>
       <button data-view="topo" data-tip="Topology" aria-label="Topology"><svg viewBox="0 0 24 24"><circle cx="6" cy="12" r="2.5"/><circle cx="18" cy="5" r="2"/><circle cx="18" cy="12" r="2"/><circle cx="18" cy="19" r="2"/><path d="M8.5 12H16M8 10.5 16 6M8 13.5l8 4.5"/></svg><span aria-hidden="true">Topology</span></button>
       <button data-view="radios" data-tip="Wi-Fi radios" aria-label="Wi-Fi radios"><svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="8.5"/><circle cx="12" cy="12" r="3"/></svg><span aria-hidden="true">Radios</span></button>
-      <button data-view="aps" data-tip="Access points" aria-label="Access points"><svg viewBox="0 0 24 24"><rect x="4" y="14" width="16" height="6" rx="2"/><path d="M8 17h.01M8.5 10.5a5 5 0 0 1 7 0M6 8a8.5 8.5 0 0 1 12 0"/></svg><span aria-hidden="true">Access points</span></button>
-      <button data-view="clients" data-tip="Client devices" aria-label="Client devices"><svg viewBox="0 0 24 24"><rect x="3" y="4" width="13" height="10" rx="1.2"/><path d="M1.5 17h16"/><rect x="17.5" y="9" width="5" height="10" rx="1"/></svg><span aria-hidden="true">Devices</span></button>
-      <button data-view="vpn" data-tip="VPN" aria-label="VPN"><svg viewBox="0 0 24 24"><path d="M12 3 5 5.8v5.4c0 4.4 2.9 8.2 7 9.8 4.1-1.6 7-5.4 7-9.8V5.8L12 3Z"/></svg><span aria-hidden="true">VPN</span></button>
-      <button data-view="flows" data-tip="Live connections" aria-label="Live connections"><svg viewBox="0 0 24 24"><path d="M3 15c3-8 5 6 8-2s5 6 10-4"/></svg><span aria-hidden="true">Live</span></button>
+      <button data-view="aps" data-tip="Access Points" aria-label="Access Points"><svg viewBox="0 0 24 24"><rect x="4" y="14" width="16" height="6" rx="2"/><path d="M8 17h.01M8.5 10.5a5 5 0 0 1 7 0M6 8a8.5 8.5 0 0 1 12 0"/></svg><span aria-hidden="true">Access points</span></button>
+      <button data-view="clients" data-tip="Client Devices" aria-label="Client Devices"><svg viewBox="0 0 24 24"><rect x="3" y="4" width="13" height="10" rx="1.2"/><path d="M1.5 17h16"/><rect x="17.5" y="9" width="5" height="10" rx="1"/></svg><span aria-hidden="true">Devices</span></button>
+      <button data-view="vpn" data-tip="Virtual Private Network" aria-label="Virtual Private Network"><svg viewBox="0 0 24 24"><path d="M12 3 5 5.8v5.4c0 4.4 2.9 8.2 7 9.8 4.1-1.6 7-5.4 7-9.8V5.8L12 3Z"/></svg><span aria-hidden="true">VPN</span></button>
+      <button data-view="flows" data-tip="Live Connections" aria-label="Live Connections"><svg viewBox="0 0 24 24"><path d="M3 15c3-8 5 6 8-2s5 6 10-4"/></svg><span aria-hidden="true">Live</span></button>
       <button data-view="perf" data-tip="Performance" aria-label="Performance"><svg viewBox="0 0 24 24"><rect x="6" y="6" width="12" height="12" rx="2"/><rect x="9.5" y="9.5" width="5" height="5" rx=".8"/><path d="M9.5 2.5V6M14.5 2.5V6M9.5 18v3.5M14.5 18v3.5M2.5 9.5H6M2.5 14.5H6M18 9.5h3.5M18 14.5h3.5"/></svg><span aria-hidden="true">Performance</span></button>
-      <button data-view="logs" data-tip="Logs" aria-label="Logs"><svg viewBox="0 0 24 24"><rect x="5" y="3" width="14" height="18" rx="1.5"/><path d="M8.5 8h7M8.5 12h7M8.5 16h4"/></svg><span aria-hidden="true">Logs</span></button>
+      <button data-view="logs" data-tip="Usage" aria-label="Usage"><svg viewBox="0 0 24 24"><rect x="5" y="3" width="14" height="18" rx="1.5"/><path d="M8.5 8h7M8.5 12h7M8.5 16h4"/></svg><span aria-hidden="true">Logs</span></button>
       <div class="sp"></div>
       <button data-view="settings" data-tip="Settings" aria-label="Settings"><svg aria-hidden="true" viewBox="0 0 24 24"><path d="M10.25 2h3.5l.48 2.47 1.52.63 2.08-1.41 2.48 2.48-1.41 2.08.63 1.52L22 10.25v3.5l-2.47.48-.63 1.52 1.41 2.08-2.48 2.48-2.08-1.41-1.52.63L13.75 22h-3.5l-.48-2.47-1.52-.63-2.08 1.41-2.48-2.48 1.41-2.08-.63-1.52L2 13.75v-3.5l2.47-.48.63-1.52-1.41-2.08 2.48-2.48L8.25 5.1l1.52-.63Z"/><circle cx="12" cy="12" r="3.4"/></svg><span aria-hidden="true">Settings</span></button>
       <button class="more" id="navMore" aria-expanded="false" aria-label="More sections"><svg class="settingsGlyph" aria-hidden="true" viewBox="0 0 24 24"><path d="M10.25 2h3.5l.48 2.47 1.52.63 2.08-1.41 2.48 2.48-1.41 2.08.63 1.52L22 10.25v3.5l-2.47.48-.63 1.52 1.41 2.08-2.48 2.48-2.08-1.41-1.52.63L13.75 22h-3.5l-.48-2.47-1.52-.63-2.08 1.41-2.48-2.48 1.41-2.08-.63-1.52L2 13.75v-3.5l2.47-.48.63-1.52-1.41-2.08 2.48-2.48L8.25 5.1l1.52-.63Z"/><circle cx="12" cy="12" r="3.4"/></svg><svg class="moreGlyph" viewBox="0 0 24 24"><circle cx="5" cy="12" r="1.3"/><circle cx="12" cy="12" r="1.3"/><circle cx="19" cy="12" r="1.3"/></svg><span aria-hidden="true">More</span></button>
@@ -535,7 +528,9 @@ dialog::backdrop{background:var(--shade)}
     <main id="main">
       <div class="nv hbanner" id="hBanner" hidden></div>
       <!-- HOME: full width. Left column (router, health, ad blocker), wide main area -->
-      <section class="view nv" id="v-dash" aria-label="Dashboard"><div class="fw lr hv2">
+      <section class="view nv" id="v-dash" aria-label="Dashboard">
+        <div class="lk-pghd"><div class="pgt"><h1>Dashboard</h1></div></div>
+        <div class="fw lr hv2">
         <div class="side">
           <div class="card2" id="cardR">
             <div class="th"><h2 id="gName"></h2><span class="note" id="gSub"></span></div>
@@ -627,7 +622,9 @@ dialog::backdrop{background:var(--shade)}
       </div></section>
 
       <!-- INSIGHTS, MAP, WI-FI COVERAGE, REMOTE -->
-      <section class="view nv" id="v-ins" aria-label="Insights"><div class="col fw">
+      <section class="view nv" id="v-ins" aria-label="Insights">
+        <div class="lk-pghd"><div class="pgt"><h1>Insights</h1></div></div>
+        <div class="col fw">
         <div class="fbar">
           <button class="xpill" data-menu="range" id="insRange" aria-haspopup="menu" aria-expanded="false"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="8.5"/><path d="M12 7.5V12l3 2"/></svg><span>Last 30 days</span><svg class="chev" viewBox="0 0 24 24" aria-hidden="true"><path d="m6 9 6 6 6-6"/></svg></button>
           <button class="xpill" data-menu="dev" id="insDev" aria-haspopup="menu" aria-expanded="false"><span class="dic" aria-hidden="true" style="display:contents"></span><span>All devices</span><svg class="chev" viewBox="0 0 24 24" aria-hidden="true"><path d="m6 9 6 6 6-6"/></svg></button>
@@ -636,7 +633,9 @@ dialog::backdrop{background:var(--shade)}
         </div>
         <div id="insBody" style="display:contents"></div>
       </div></section>
-      <section class="view nv" id="v-map" aria-label="Where your data goes"><div class="col fw">
+      <section class="view nv" id="v-map" aria-label="Map">
+        <div class="lk-pghd"><div class="pgt"><h1>Map</h1></div></div>
+        <div class="col fw">
         <div class="fbar">
           <button class="xpill" data-menu="when" id="mWhen" aria-haspopup="menu" aria-expanded="false"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="8.5"/><path d="M12 7.5V12l3 2"/></svg><span>Today</span><svg class="chev" viewBox="0 0 24 24" aria-hidden="true"><path d="m6 9 6 6 6-6"/></svg></button>
           <button class="xpill" data-menu="mdev" id="mDev" aria-haspopup="menu" aria-expanded="false"><span class="dic" aria-hidden="true" style="display:contents"></span><span>All devices</span><svg class="chev" viewBox="0 0 24 24" aria-hidden="true"><path d="m6 9 6 6 6-6"/></svg></button>
@@ -645,11 +644,15 @@ dialog::backdrop{background:var(--shade)}
         </div>
         <div id="mapBody" style="display:contents"></div>
       </div></section>
-      <section class="view nv" id="v-wifi" aria-label="Wi-Fi coverage"><div class="col fw">
+      <section class="view nv" id="v-wifi" aria-label="Wi-Fi">
+        <div class="lk-pghd"><div class="pgt"><h1>Wi-Fi</h1></div></div>
+        <div class="col fw">
         <div class="fbar"><button class="icbtn bk" data-go="radios" aria-label="Back to Radios" data-tip="Back to Radios"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="m14.5 6-6 6 6 6"/></svg></button><div class="chips" id="wChips"></div></div>
         <div id="wifiBody" style="display:contents"></div>
       </div></section>
-      <section class="view nv" id="v-channels" aria-label="Wi-Fi channels"><div class="col fw">
+      <section class="view nv" id="v-channels" aria-label="Wi-Fi">
+        <div class="lk-pghd"><div class="pgt"><h1>Wi-Fi</h1></div></div>
+        <div class="col fw">
         <div class="fbar"><button class="icbtn bk" data-go="radios" aria-label="Back to Radios" data-tip="Back to Radios"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="m14.5 6-6 6 6 6"/></svg></button><div class="chips" id="chChips" role="group" aria-label="Band"></div></div>
         <div class="card2" id="chSpec"></div>
         <div class="card2" id="chMine"></div>
@@ -657,6 +660,7 @@ dialog::backdrop{background:var(--shade)}
       </div></section>
       <!-- PERFORMANCE (perf.js): processor and memory by service -->
       <section class="view nv" id="v-perf" aria-label="Performance">
+        <div class="lk-pghd"><div class="pgt"><h1>Performance</h1></div></div>
         <div class="fw">
           <div class="pfMonitor">
             <div id="pfHelp" hidden>
@@ -676,7 +680,7 @@ dialog::backdrop{background:var(--shade)}
             </div>
             <div class="pfControl">
               <div>
-                <h1 id="pfTitle"><label for="pfOn">Performance monitoring</label></h1>
+                <h2 id="pfTitle"><label for="pfOn">Performance Monitoring</label></h2>
                 <p>When on, it runs even with the dashboard closed.</p>
               </div>
               <label class="sw"><input type="checkbox" role="switch" id="pfOn" disabled aria-labelledby="pfTitle"><i aria-hidden="true"></i></label>
@@ -686,23 +690,31 @@ dialog::backdrop{background:var(--shade)}
           <div id="pfBody" class="mainc" hidden></div>
         </div>
       </section>
-      <section class="view nv" id="v-remote" aria-labelledby="rTitle"><div class="col fw">
-        <div class="fbar"><button class="icbtn bk" data-go="settings" aria-label="Back to Settings" data-tip="Back to Settings"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="m14.5 6-6 6 6 6"/></svg></button><h1 class="rtitle" id="rTitle">Remote access</h1></div>
+      <section class="view nv" id="v-remote" aria-labelledby="rTitle">
+        <div class="lk-pghd"><div class="pgt"><h1 id="rTitle">Remote Access</h1></div></div>
+        <div class="col fw">
+        <div class="fbar"><button class="icbtn bk" data-go="settings" aria-label="Back to Settings" data-tip="Back to Settings"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="m14.5 6-6 6 6 6"/></svg></button></div>
         <div id="remoteBody" style="display:contents"></div>
       </div></section>
-      <section class="view" id="v-clients" aria-label="Client devices">
-        <div class="pane filters" id="fpane">
-          <div class="ph"><b>Filters</b><span class="r"><button class="linkbtn blue" id="fReset">Reset</button><button class="btn" id="fDone">Done</button></span></div>
-          <div class="fgroup"><h4>Status</h4><label><input type="checkbox" data-status="on" checked>Online <span id="fOn"></span></label><label><input type="checkbox" data-status="off">Offline, last 24 h <span id="fOff"></span></label></div>
-          <div class="fgroup" hidden><h4>Network</h4><div id="fNet"></div></div>
-          <div class="fgroup" hidden><h4>Access point</h4><div id="fAp"></div></div>
-          <div class="fgroup"><h4>Connection</h4><div id="fConn"></div></div>
-          <div class="fgroup"><h4>Device type</h4><div id="fType"></div></div>
-        </div>
+      <section class="view" id="v-clients" aria-label="Client Devices">
+        <div class="lk-pghd"><div class="pgt"><h1>Client Devices</h1></div></div>
         <div class="pane list">
-          <div class="ph"><b>Devices</b><span class="dim small" id="clistCount"></span><span class="r nv"><button class="btn" id="fToggle" aria-expanded="false" aria-controls="fpane">Filters</button><button class="icbtn" id="cMore" data-menu="clientsmore" aria-label="Device list options" aria-haspopup="menu" aria-expanded="false" disabled><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="5" cy="12" r="1.8"/><circle cx="12" cy="12" r="1.8"/><circle cx="19" cy="12" r="1.8"/></svg></button></span></div>
+          <div class="ph"><b>Devices</b><span class="dim small" id="clistCount"></span><span class="r nv">
+            <span class="fwrap">
+              <button class="btn" id="fToggle" type="button" aria-expanded="false" aria-controls="fpane">Filters</button>
+              <div class="filters" id="fpane">
+                <div class="ph"><b>Filters</b><span class="r"><button class="linkbtn blue" id="fReset" type="button">Reset</button><button class="btn" id="fDone" type="button">Done</button></span></div>
+                <div class="fgroup"><h4>Status</h4><label><input type="checkbox" data-status="on" checked>Online <span id="fOn"></span></label><label><input type="checkbox" data-status="off">Offline, last 24 h <span id="fOff"></span></label></div>
+                <div class="fgroup" hidden><h4>Network</h4><div id="fNet"></div></div>
+                <div class="fgroup" hidden><h4>Access point</h4><div id="fAp"></div></div>
+                <div class="fgroup"><h4>Connection</h4><div id="fConn"></div></div>
+                <div class="fgroup"><h4>Device type</h4><div id="fType"></div></div>
+              </div>
+            </span>
+            <button class="icbtn" id="cMore" data-menu="clientsmore" aria-label="Device list options" aria-haspopup="menu" aria-expanded="false" disabled><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="5" cy="12" r="1.8"/><circle cx="12" cy="12" r="1.8"/><circle cx="19" cy="12" r="1.8"/></svg></button>
+          </span></div>
           <div class="listtools">
-            <label class="search"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="11" cy="11" r="7"/><path d="m20 20-4-4"/></svg><input id="q" type="search" enterkeyhint="search" autocomplete="off" spellcheck="false" placeholder="Search" aria-label="Search devices"></label>
+            <label class="search"><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="11" cy="11" r="7"/><path d="m20 20-4-4"/></svg><input id="q" type="search" enterkeyhint="search" autocomplete="off" spellcheck="false" placeholder="Search" aria-label="Search devices"></label>
             <select class="field" id="cSort" aria-label="Sort devices"><option value="traffic">Most traffic</option><option value="name">Name A–Z</option><option value="seen">Last seen</option></select>
           </div>
           <ul class="clist" id="clist" role="listbox" aria-label="Devices"></ul>
@@ -713,13 +725,15 @@ dialog::backdrop{background:var(--shade)}
 
       <!-- TOPOLOGY -->
       <section class="view" id="v-topo" aria-label="Topology">
-        <div class="vh"><h1>Topology</h1><span class="dim">Moving dots show live traffic</span>
+        <div class="lk-pghd"><div class="pgt"><h1>Topology</h1></div>
           <span class="leg"><span class="chipx"><i class="sw-d"></i>5 GHz</span><span class="chipx"><i class="sw-c"></i>2.4 GHz</span><span class="chipx" id="legW" hidden><i class="sw-w"></i>Wired</span><span class="chipx"><i class="sw-y"></i>Heavy</span></span></div>
         <div class="card" id="topoBox"><svg class="topo" id="topo" role="group" aria-label="Network map"><g id="topoL"></g><g id="topoN"></g></svg></div>
       </section>
 
       <!-- RADIOS -->
-      <section class="view nv" id="v-radios" aria-label="Wi-Fi radios"><div class="col fw">
+      <section class="view nv" id="v-radios" aria-label="Wi-Fi">
+        <div class="lk-pghd"><div class="pgt"><h1>Wi-Fi</h1></div></div>
+        <div class="col fw">
         <div id="rBands"></div>
         <div class="card2 a-cov" id="rCov"></div>
         <div class="card2 a-aps" id="rAps" hidden></div>
@@ -731,30 +745,35 @@ dialog::backdrop{background:var(--shade)}
       </div></section>
 
       <!-- ACCESS POINTS (aps.js): the list, and each one's page -->
-      <section class="view nv" id="v-aps" aria-label="Access points"><div class="fw" id="apPage"></div></section>
+      <section class="view nv" id="v-aps" aria-label="Access Points">
+        <div class="lk-pghd"><div class="pgt"><h1>Access Points</h1></div></div>
+        <div class="fw" id="apPage"></div></section>
 
       <!-- VPN (vpn.js): the connections, their devices, and adding one -->
-      <section class="view nv" id="v-vpn" aria-label="VPN"><div class="fw" id="vpnPage"></div></section>
+      <section class="view nv" id="v-vpn" aria-label="Virtual Private Network">
+        <div class="lk-pghd"><div class="pgt"><h1>Virtual Private Network</h1></div></div>
+        <div class="fw" id="vpnPage"></div></section>
 
       <!-- FLOWS -->
-      <section class="view" id="v-flows" aria-label="Live connections">
-        <div class="vh"><h1>Live connections</h1><span class="dim">New internet connections, newest first</span></div>
+      <section class="view" id="v-flows" aria-label="Live Connections">
+        <div class="lk-pghd"><div class="pgt"><h1>Live Connections</h1></div></div>
         <div class="flowfilters" id="flowFilters" hidden>
-          <label class="search"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="11" cy="11" r="6.5"/><path d="m16 16 4 4"/></svg><input id="flowQ" type="search" placeholder="Search" aria-label="Search connections" autocomplete="off" spellcheck="false"></label>
+          <label class="search"><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="11" cy="11" r="6.5"/><path d="m16 16 4 4"/></svg><input id="flowQ" type="search" placeholder="Search" aria-label="Search connections" autocomplete="off" spellcheck="false"></label>
           <select class="field" id="flowProto" aria-label="Protocol"><option value="">All protocols</option></select>
         </div>
         <div class="card tblwrap" tabindex="0" role="region" aria-label="Connections table"><table class="log t-wide"><thead><tr><th>Time</th><th>Device</th><th>Destination</th><th>Protocol</th><th class="r">Port</th><th class="r" id="flowData">Data</th></tr></thead><tbody id="log"></tbody></table></div>
       </section>
 
       <!-- LOGS -->
-      <section class="view nv" id="v-logs" aria-label="Logs"><div class="fw lg2" id="lg2" data-pane="day">
-        <h1 class="sr">Logs</h1>
+      <section class="view nv" id="v-logs" aria-label="Usage">
+        <div class="lk-pghd"><div class="pgt"><h1>Usage</h1></div></div>
+        <div class="fw lg2" id="lg2" data-pane="day">
         <div class="ptabs" role="tablist" aria-label="Logs">
-          <button role="tab" data-pane="day" class="on" aria-selected="true">Daily usage</button>
+          <button role="tab" data-pane="day" class="on" aria-selected="true">Daily Usage</button>
           <button role="tab" data-pane="ev" aria-selected="false">Events<span id="tabN" style="display:contents"></span></button>
         </div>
         <div class="card2" id="cardD">
-          <div class="th"><h2>Daily usage</h2><span class="note" id="dNote"></span>
+          <div class="th"><h2>Daily Usage</h2><span class="note" id="dNote"></span>
             <div class="r">
               <button class="icbtn ln" id="dPrev" aria-label="Previous day" data-tip="Previous day"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="m14.5 6-6 6 6 6"/></svg></button>
               <button class="xpill" data-menu="day" id="dPick" aria-haspopup="menu" aria-expanded="false" aria-label="Day to show"><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="4" y="5" width="16" height="15" rx="2"/><path d="M4 10h16M8.5 3v4M15.5 3v4"/></svg><span id="dPickT"></span><svg class="chev" viewBox="0 0 24 24" aria-hidden="true"><path d="m6 9 6 6 6-6"/></svg></button>
@@ -777,20 +796,22 @@ dialog::backdrop{background:var(--shade)}
       </div></section>
 
       <!-- SETTINGS -->
-      <section class="view nv" id="v-sync" aria-label="Cloud sync"><div class="col fw">
-        <div class="fbar"><button class="icbtn bk" data-go="settings" aria-label="Back to Settings" data-tip="Back to Settings"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="m14.5 6-6 6 6 6"/></svg></button><h1 class="ytl">Cloud sync</h1></div>
+      <section class="view nv" id="v-sync" aria-label="Cloud Sync">
+        <div class="lk-pghd"><div class="pgt"><h1>Cloud Sync</h1></div></div>
+        <div class="col fw">
+        <div class="fbar"><button class="icbtn bk" data-go="settings" aria-label="Back to Settings" data-tip="Back to Settings"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="m14.5 6-6 6 6 6"/></svg></button></div>
         <div id="syncBody" style="display:contents"></div>
       </div></section>
       <section class="view nv" id="v-settings" aria-label="Settings"><div class="col fw">
         <aside id="sMenu">
           <h1 tabindex="-1">Settings</h1>
           <nav class="sidx" id="sIdx" aria-label="Settings sections">
-            <a href="#network"><svg aria-hidden="true" viewBox="0 0 24 24"><path d="M4 14h16q2 0 2 2v3q0 2-2 2H4q-2 0-2-2v-3q0-2 2-2ZM6 17.5h.01M9 17.5h.01M12 14v-4M8.6 7.8a4.8 4.8 0 0 1 6.8 0M5.6 4.8a9 9 0 0 1 12.8 0"/></svg><span>Network<small>Interfaces, DNS and access points</small></span><svg aria-hidden="true" viewBox="0 0 24 24"><path d="m9 5 7 7-7 7"/></svg></a>
-            <a href="#history"><svg aria-hidden="true" viewBox="0 0 24 24"><path d="M3.4 10a9 9 0 1 1 1.3 7.2M3 4v6h5.8M12 7v5l3.4 2"/></svg><span>Recording &amp; history<small>Storage, recording and cloud sync</small></span><svg aria-hidden="true" viewBox="0 0 24 24"><path d="m9 5 7 7-7 7"/></svg></a>
-            <a href="#blocking"><svg aria-hidden="true" viewBox="0 0 24 24"><path d="M12 2 4 5v6c0 5 3 8.5 8 11 5-2.5 8-6 8-11V5zM9 12h6"/></svg><span>Blocking<small>Ads, domains and blocked devices</small></span><svg aria-hidden="true" viewBox="0 0 24 24"><path d="m9 5 7 7-7 7"/></svg></a>
-            <a href="#access"><svg aria-hidden="true" viewBox="0 0 24 24"><path d="M6 10h12a2 2 0 0 1 2 2v7a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2v-7a2 2 0 0 1 2-2ZM7.5 10V7a4.5 4.5 0 1 1 9 0v3M12 14v3"/></svg><span>Access &amp; security<small>Password, remote access and sign out</small></span><svg aria-hidden="true" viewBox="0 0 24 24"><path d="m9 5 7 7-7 7"/></svg></a>
-            <a href="#system"><svg aria-hidden="true" viewBox="0 0 24 24"><path d="M7 5h10q2 0 2 2v10q0 2-2 2H7q-2 0-2-2V7q0-2 2-2ZM9 9h6v6H9zM9 2v3M15 2v3M9 19v3M15 19v3M2 9h3M2 15h3M19 9h3M19 15h3"/></svg><span>System<small>Router details, updates and setup</small></span><svg aria-hidden="true" viewBox="0 0 24 24"><path d="m9 5 7 7-7 7"/></svg></a>
-            <a href="#appearance"><svg aria-hidden="true" viewBox="0 0 24 24"><path d="M12 2a10 10 0 1 1 0 20 10 10 0 1 1 0-20Zm0 0v20M16 6v12m3-9v6"/></svg><span>Appearance<small>Theme and privacy for this browser</small></span><svg aria-hidden="true" viewBox="0 0 24 24"><path d="m9 5 7 7-7 7"/></svg></a>
+            <a href="#system"><svg aria-hidden="true" viewBox="0 0 24 24"><path d="M7 5h10q2 0 2 2v10q0 2-2 2H7q-2 0-2-2V7q0-2 2-2ZM9 9h6v6H9zM9 2v3M15 2v3M9 19v3M15 19v3M2 9h3M2 15h3M19 9h3M19 15h3"/></svg><span>System<small>Router Details, Updates &amp; Setup</small></span><svg aria-hidden="true" viewBox="0 0 24 24"><path d="m9 5 7 7-7 7"/></svg></a>
+            <a href="#network"><svg aria-hidden="true" viewBox="0 0 24 24"><path d="M4 14h16q2 0 2 2v3q0 2-2 2H4q-2 0-2-2v-3q0-2 2-2ZM6 17.5h.01M9 17.5h.01M12 14v-4M8.6 7.8a4.8 4.8 0 0 1 6.8 0M5.6 4.8a9 9 0 0 1 12.8 0"/></svg><span>Network<small>Interfaces, DNS &amp; Access Points</small></span><svg aria-hidden="true" viewBox="0 0 24 24"><path d="m9 5 7 7-7 7"/></svg></a>
+            <a href="#blocking"><svg aria-hidden="true" viewBox="0 0 24 24"><path d="M12 2 4 5v6c0 5 3 8.5 8 11 5-2.5 8-6 8-11V5zM9 12h6"/></svg><span>Blocking<small>Ads, Domains &amp; Blocked Devices</small></span><svg aria-hidden="true" viewBox="0 0 24 24"><path d="m9 5 7 7-7 7"/></svg></a>
+            <a href="#history"><svg aria-hidden="true" viewBox="0 0 24 24"><path d="M3.4 10a9 9 0 1 1 1.3 7.2M3 4v6h5.8M12 7v5l3.4 2"/></svg><span>Recording &amp; History<small>Storage, Recording &amp; Cloud Sync</small></span><svg aria-hidden="true" viewBox="0 0 24 24"><path d="m9 5 7 7-7 7"/></svg></a>
+            <a href="#access"><svg aria-hidden="true" viewBox="0 0 24 24"><path d="M6 10h12a2 2 0 0 1 2 2v7a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2v-7a2 2 0 0 1 2-2ZM7.5 10V7a4.5 4.5 0 1 1 9 0v3M12 14v3"/></svg><span>Access &amp; Security<small>Password, Remote Access &amp; Sign Out</small></span><svg aria-hidden="true" viewBox="0 0 24 24"><path d="m9 5 7 7-7 7"/></svg></a>
+            <a href="#appearance"><svg aria-hidden="true" viewBox="0 0 24 24"><path d="M12 2a10 10 0 1 1 0 20 10 10 0 1 1 0-20Zm0 0v20M16 6v12m3-9v6"/></svg><span>Appearance<small>Theme &amp; Privacy for This Browser</small></span><svg aria-hidden="true" viewBox="0 0 24 24"><path d="m9 5 7 7-7 7"/></svg></a>
           </nav>
         </aside>
         <div id="sDetail">
@@ -805,11 +826,11 @@ dialog::backdrop{background:var(--shade)}
               <div class="kv" id="sDns"></div>
             </div>
             <div class="card2 grow" id="sAps">
-              <div class="th"><h2>Access points</h2><span class="note" id="aNote"></span></div>
+              <div class="th"><h2>Access Points</h2><span class="note" id="aNote"></span></div>
               <div class="kv ctl" id="aRows"></div>
             </div>
             <div class="card2 grow" id="sPeers" hidden>
-              <div class="th"><h2>Other lookouts</h2><span class="note" id="pNote"></span></div>
+              <div class="th"><h2>Other Lookouts</h2><span class="note" id="pNote"></span></div>
               <p class="pintro" id="pIntro" hidden></p>
               <ul class="rows" id="pList" aria-label="In the menu"></ul>
               <ul class="rows pmiss" id="pMiss" aria-label="Gone from your network" hidden></ul>
@@ -828,22 +849,22 @@ dialog::backdrop{background:var(--shade)}
             <div class="card2 grow" id="sRec">
               <div class="th"><h2>Recording</h2></div>
               <div class="kv">
-                <div data-tip="Track processor and memory use by service, even when the dashboard is closed."><span class="k" id="sPerfTitle">Performance monitoring</span><span class="v"><label class="sw"><input type="checkbox" role="switch" id="sPerfOn" disabled aria-labelledby="sPerfTitle"><i aria-hidden="true"></i></label></span></div>
+                <div data-tip="Track processor and memory use by service, even when the dashboard is closed."><span class="k" id="sPerfTitle">Performance Monitoring</span><span class="v"><label class="sw"><input type="checkbox" role="switch" id="sPerfOn" disabled aria-labelledby="sPerfTitle"><i aria-hidden="true"></i></label></span></div>
               </div>
               <div class="kv" id="sData"></div>
             </div>
             <div class="card2">
-              <div class="th"><h2>Cloud sync</h2></div>
+              <div class="th"><h2>Cloud Sync</h2></div>
               <button class="sLink" data-go="sync" id="sCloud"></button>
             </div>
             <div class="card2">
-              <div class="th"><h2>Delete history</h2></div>
-              <div class="kv"><div data-tip="Remove local activity and pending uploads for every device."><span class="k">Erase all history</span><span class="v"><button class="btn2 ghost dng" id="resetAll">Erase…</button></span></div></div>
+              <div class="th"><h2>Erase History &amp; Device Data</h2></div>
+              <div class="kv"><div data-tip="Remove local activity and pending uploads for every device."><span class="k">Reset All Collected History</span><span class="v"><button class="btn dngf" id="resetAll" type="button">Reset Data</button></span></div></div>
             </div>
           </div>
           <div class="scol" data-section="blocking" hidden>
             <div class="card2" id="sAd">
-              <div class="th"><h2 id="adH2">Ad blocker</h2><div class="r"><label class="sw"><input type="checkbox" id="adOn2" role="switch" aria-labelledby="adH2"><i aria-hidden="true"></i></label></div></div>
+              <div class="th"><h2 id="adH2">Ad Blocker</h2><div class="r"><label class="sw"><input type="checkbox" id="adOn2" role="switch" aria-labelledby="adH2"><i aria-hidden="true"></i></label></div></div>
               <div id="sAdTop"></div>
               <div class="kv" id="sAdKv"></div>
               <p class="red2" id="sAdMsg" role="alert"></p>
@@ -872,21 +893,21 @@ dialog::backdrop{background:var(--shade)}
               <p class="note" style="margin:0">Not covered: devices using Private DNS (Android), iCloud Private Relay, or secure DNS in the browser look up names themselves, so their ads aren't blocked.</p>
             </div>
             <div class="card2 grow" id="sAllow">
-              <div class="th"><h2>Allowed domains</h2><span class="note" id="alNote" tabindex="0" data-tip="These are never blocked. Add one if a site or app stops working."></span></div>
+              <div class="th"><h2>Allowed Domains</h2><span class="note" id="alNote" tabindex="0" data-tip="These are never blocked. Add one if a site or app stops working."></span></div>
               <form class="allowf" id="allowForm" novalidate><input class="xin" id="allowIn" type="text" inputmode="url" autocapitalize="off" autocomplete="off" spellcheck="false" placeholder="example.com" aria-label="Domain to allow" aria-describedby="allowErr"><button class="btn2" type="submit">Allow</button></form>
               <p class="red2" id="allowErr" role="alert"></p>
               <ul class="rows" id="allowList"></ul>
               <div class="nod" id="allowNone" hidden>None yet.</div>
             </div>
             <div class="card2" id="sDeny" hidden>
-              <div class="th"><h2>Blocked domains</h2></div>
+              <div class="th"><h2>Blocked Domains</h2></div>
               <p class="note">These domains stay blocked even when the ad blocker is off.</p>
               <form class="allowf" id="denyForm" novalidate><input class="xin" id="denyIn" type="text" inputmode="url" autocapitalize="off" autocomplete="off" spellcheck="false" placeholder="example.com" aria-label="Domain to block" aria-describedby="denyErr"><button class="btn2 ghost" type="submit">Block</button></form>
               <p class="red2" id="denyErr" role="alert"></p>
               <ul class="rows" id="denyList"></ul>
             </div>
             <div class="card2 grow" id="sBlk">
-              <div class="th"><h2>Blocked devices</h2><span class="note" id="bNote"></span></div>
+              <div class="th"><h2>Blocked Devices</h2><span class="note" id="bNote"></span></div>
               <ul class="rows" id="bList"></ul>
               <div class="nod" id="bNone" hidden>No devices are blocked. Block one from its page in Devices.</div>
             </div>
@@ -895,21 +916,21 @@ dialog::backdrop{background:var(--shade)}
             <div class="card2">
               <div class="th"><h2>Dashboard</h2></div>
               <div class="kv ctl">
-                <div><span class="k">Password and privacy</span><span class="v"><a class="btn2 ghost" href="setup.html#step=privacy">Change</a></span></div>
+                <div><span class="k">Password &amp; Privacy</span><span class="v"><a class="btn2 ghost" href="setup.html#step=privacy">Change</a></span></div>
               </div>
             </div>
             <div class="card2" id="sRemoteC">
-              <div class="th"><h2>Remote access</h2><div class="r"><button class="btn2 ghost" data-go="remote">Manage</button></div></div>
+              <div class="th"><h2>Remote Access</h2><div class="r"><button class="btn2 ghost" data-go="remote">Manage</button></div></div>
               <div class="kv" id="sRemote"><div><span class="k">Checking…</span><span class="v"></span></div></div>
             </div>
             <div class="card2" id="sShell">
-              <div class="th"><h2>Router access</h2></div>
+              <div class="th"><h2>Router Access</h2></div>
               <div class="kv" id="sSsh"></div>
             </div>
             <div class="card2">
-              <div class="th"><h2>This browser</h2></div>
+              <div class="th"><h2>This Browser</h2></div>
               <div class="kv ctl">
-                <div><span class="k" tabindex="0" data-tip="This browser stays signed in for a year. Sign out on shared computers.">Signed in</span><span class="v"><button class="btn2 ghost" id="signout">Sign out</button></span></div>
+                <div><span class="k" tabindex="0" data-tip="This browser stays signed in for a year. Sign out on shared computers.">Signed In</span><span class="v"><button class="btn2 ghost" id="signout">Sign Out</button></span></div>
               </div>
             </div>
           </div>
@@ -932,16 +953,16 @@ dialog::backdrop{background:var(--shade)}
               <div class="th"><h2>Setup</h2><span class="note" tabindex="0" data-tip="Each change opens the setup wizard at that step, with your current settings. Nothing changes until you apply on its Review step.">Opens the setup wizard</span></div>
               <div class="kv ctl">
                 <div><span class="k">Features</span><span class="v"><a class="btn2 ghost" href="setup.html#step=features">Change</a></span></div>
-                <div><span class="k">Everything</span><span class="v"><a class="btn2 ghost" href="setup.html#step=router">Run setup again</a></span></div>
+                <div><span class="k">Everything</span><span class="v"><a class="btn2 ghost" href="setup.html#step=router">Run Setup Again</a></span></div>
               </div>
             </div>
           </div>
           <div class="scol" data-section="appearance" hidden>
             <div class="card2" id="sBrowser">
-              <div class="th"><h2>This browser</h2></div>
+              <div class="th"><h2>This Browser</h2></div>
               <div class="kv ctl">
                 <div><span class="k">Theme</span><span class="v"><span class="seg2" id="thSeg" role="group" aria-label="Theme"><button data-th="light" aria-pressed="false">Light</button><button data-th="dark" aria-pressed="false">Dark</button></span></span></div>
-                <div data-tip="Blur names and addresses in the dashboard."><span class="k">Hide sensitive details</span><span class="v"><label class="sw"><input type="checkbox" role="switch" id="sMask" aria-label="Hide sensitive details"><i aria-hidden="true"></i></label></span></div>
+                <div data-tip="Blur names and addresses in the dashboard."><span class="k">Hide Sensitive Details</span><span class="v"><label class="sw"><input type="checkbox" role="switch" id="sMask" aria-label="Hide sensitive details"><i aria-hidden="true"></i></label></span></div>
               </div>
             </div>
           </div>
@@ -956,14 +977,10 @@ dialog::backdrop{background:var(--shade)}
 <div class="toast" id="toast" role="status" aria-live="polite"></div>
 <div class="keybox" id="keybox" role="dialog" aria-modal="true" aria-labelledby="keyT" hidden>
   <form class="card pad keycard" id="keyform">
-    <pre class="logo big" role="img" aria-label="lookout">    __            __               __
-   / /___  ____  / /______  __  __/ /_
-  / / __ \/ __ \/ //_/ __ \/ / / / __/
- / / /_/ / /_/ / ,&lt; / /_/ / /_/ / /_
-/_/\____/\____/_/|_|\____/\__,_/\__/</pre>
-    <h2 id="keyT">Enter access key</h2>
+    <div class="logo big" role="img" aria-label="Lookout Mxv"><span class="l-nm">Lookout Mxv</span></div>
+    <h2 id="keyT" style="text-align:center">Enter access key</h2>
     <p class="kwho" id="keyWho" hidden></p>
-    <p class="muted small">Run <code>lookout key</code> on the router to see it (or read the file <code>key</code> in lookout's data folder). With LuCI, <b>Status → lookout</b> signs you in without the key. You only need it once per browser.</p>
+    <p class="muted small">Run <code>lookout key</code> on the router to see it (or read the file <code>key</code> in Lookout Mxv's data folder). With LuCI, <b>Status → lookout</b> signs you in without the key. You only need it once per browser.</p>
     <input class="field" id="keyin" type="password" autocomplete="current-password" autocapitalize="off" spellcheck="false" aria-label="Access key" aria-describedby="keyerr" placeholder="Access key">
     <p class="red small" id="keyerr" role="alert"></p>
     <button class="btn pri" type="submit">Sign in</button>

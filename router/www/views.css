@@ -1362,8 +1362,27 @@
 #pfBody .pftoolbar.pf-mxv-bar .pf-mxv-cap {
   display: flex !important;
   align-items: center !important;
-  gap: 8px !important;
+  gap: 8px 12px !important;
   margin-left: auto !important;
+  flex-wrap: wrap !important;
+}
+#pfBody .pftoolbar.pf-mxv-bar .pf-mxv-redact {
+  display: inline-flex !important;
+  align-items: center !important;
+  gap: 6px !important;
+  min-height: 32px !important;
+  font-size: 12.5px !important;
+  color: var(--t2) !important;
+  cursor: pointer !important;
+  user-select: none !important;
+  white-space: nowrap !important;
+}
+#pfBody .pftoolbar.pf-mxv-bar .pf-mxv-redact input[type="checkbox"] {
+  margin: 0 !important;
+  width: 15px !important;
+  height: 15px !important;
+  accent-color: var(--blue) !important;
+  cursor: pointer !important;
 }
 @media (max-width: 900px) {
   #pfBody .pfoverview.pfoverview-3 {
@@ -1391,6 +1410,10 @@
     margin-left: 0 !important;
     width: 100% !important;
     justify-content: space-between !important;
+    flex-wrap: wrap !important;
+  }
+  #pfBody .pftoolbar.pf-mxv-bar .pf-mxv-redact {
+    min-height: 36px !important;
   }
   #pfBody .pftoolbar.pf-mxv-bar #pfCaptureBtn {
     width: 100% !important;

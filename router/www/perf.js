@@ -1,10 +1,20 @@
 /* lookout Performance: exclusive Processor vs Memory vs Network Diagnostics views,
-   3-card system overview, 30s zero-flash-write diagnostics capture, and expandable details
+   3-card system overview, and 30s zero-flash-write diagnostics capture
    (api op=perf, lib/lookout/analytics/perf.lua). */
 (() => {
 const L = window.LK; if (!L) return;
 const { $, esc, arr, obj, plural, SI } = window.LOOKOUT_KIT, { call, say } = window.LOOKOUT_CALL;
-const P = { epoch: 0, data: null, at: 0, rev: null, busy: false, err: '', range: 'h', sort: 'cpu', open: null, hi: null, readings: null };
+const CAP_REDACT_KEY = 'lookout_capture_redact';
+const loadCapRedact = () => {
+  try {
+    const v = localStorage.getItem(CAP_REDACT_KEY);
+    return v === null ? true : v !== '0' && v !== 'false';
+  } catch { return true; }
+};
+const saveCapRedact = on => {
+  try { localStorage.setItem(CAP_REDACT_KEY, on ? '1' : '0'); } catch {}
+};
+const P = { epoch: 0, data: null, at: 0, rev: null, busy: false, err: '', range: 'h', sort: 'cpu', open: null, hi: null, capRedact: loadCapRedact(), lastRawCaptureJson: null };
 const put = (id, h) => { const el = $(id); if (el && el.__h !== h) { el.innerHTML = h; el.__h = h; } };
 const num = v => typeof v === 'number' && isFinite(v);
 // memory the way Home counts it (kB / 1000), so the two pages agree
@@ -142,7 +152,7 @@ function diagPanel() {
     `<b style="font-size:12.5px;">${title}</b><span class="dim small">${countTxt}</span></div>` +
     `<div style="max-height:205px;overflow-y:auto;padding-right:4px;display:flex;flex-direction:column;gap:6px;">${bodyHtml}</div></div>`;
 
-  return `<div class="card2" style="margin-top:14px;padding:14px 16px;">` +
+  return `<div class="card2" style="margin:0;padding:14px 16px;">` +
     `<div style="display:flex;align-items:center;justify-content:space-between;gap:10px;flex-wrap:wrap;margin-bottom:12px;">` +
     `<div><b style="font-size:14px;">Network Health &amp; Latency Diagnostics</b>` +
     `<div class="dim small" style="margin-top:2px;">${pingInfo}${staInfo}</div></div>` +
@@ -168,7 +178,6 @@ function paint(force) {
   const bodySection = mode === 'net'
     ? diagPanel()
     : ((isMem ? memKpis(d) : cpuKpis(d))
-      + readings(d)
       + histHeader(isMem)
       + `<div class="pfhist-grid">${isMem ? memChartCard(d, h) : cpuChartCard(d, h)}${peaks(h, isMem)}</div>`
       + (isMem ? `<div class="pfrow">${servicesMem(d)}<div class="pfside">${memory(d)}</div></div>` : servicesCpu(d, h)));
@@ -248,6 +257,7 @@ function toolbar(mode) {
     </div>
     <div class="pf-mxv-cap">
       ${P.capNote ? `<span class="dim small">${esc(P.capNote)}</span>` : ''}
+      <label class="pf-mxv-redact" for="pfRedactChk"><input type="checkbox" id="pfRedactChk"${P.capRedact ? ' checked' : ''}><span>Redact personal/LAN identifiers</span></label>
       <button type="button" class="btn2 ghost" id="pfCaptureBtn" ${capBusy ? 'disabled' : ''}>${esc(capLabel)}</button>
     </div>
   </div>`;
@@ -270,24 +280,6 @@ function notice(d) {
   const big = arr(d.groups).filter(g => num(g.mem_bytes)).sort((a, b) => b.mem_bytes - a.mem_bytes)[0];
   return `<div class="inset xr act pfwarn" role="status">${SI.slow}<div><b><span class="sr">Problem: </span>Memory is nearly full: ${mb(m.avail)} left</b><small>The ${L.box()} may stop a program to free memory, which can drop Wi-Fi or the internet for a moment.${big ? ` ${esc(name(big.id))} uses the most, ${mb(big.mem_bytes)}.` : ''}</small></div>
     <button class="btn2 ghost" data-pfs="mem" data-pfgo>See what uses it</button></div>`;
-}
-
-function readings(d) {
-  const m = obj(d.mem), s = obj(d.cpu_split);
-  const cpu = [...arr(d.cpu_cores).map((value, i) => [`Core ${i + 1}`, value]),
-    ['Programs', s.user], ['System', s.sys], ['Interrupts', s.irq], ['Idle', s.idle], ['Interrupts per second', d.intr_s, n => n.toLocaleString()]];
-  const mem = [['Available', m.avail], ['Free', m.free], ['Buffers', m.buffers], ['Cached', m.cached],
-    ['Kernel objects', m.slab], ['Reclaimable', m.sreclaim], ['Non-reclaimable', m.sunreclaim]];
-  if (m.swap_total > 0 && num(m.swap_free)) mem.push(['Swap used', m.swap_total - m.swap_free]);
-  const items = [], buttons = [];
-  for (const [key, title, rows, format] of [['cpu', 'Processor details', cpu, pct], ['mem', 'Memory details', mem, mb]]) {
-    const cells = rows.filter(([, value]) => num(value)).map(([label, value, fmt]) =>
-      `<div><dt>${label}</dt><dd>${(fmt || format)(value)}</dd></div>`);
-    if (!cells.length) continue;
-    if (P.readings === key) items.push(...cells);
-    buttons.push(`<button class="btn2 ghost" data-pfd="${key}" aria-expanded="${P.readings === key}" aria-controls="pfReadings">${title}<svg class="li" width="14" height="14" viewBox="0 0 24 24" aria-hidden="true"><path d="m6 9 6 6 6-6"/></svg></button>`);
-  }
-  return buttons.length ? `<div class="pfdetails">${buttons.join('')}<dl id="pfReadings"${items.length ? '' : ' hidden'}>${items.join('')}</dl></div>` : '';
 }
 
 /* ---------- CPU KPI strip + chart ---------- */
@@ -617,33 +609,508 @@ function show(h, i, on) {
   }
 }
 
+/* ---------- diagnostics export & pure in-memory redaction ---------- */
+const CAP_KEEP_V4 = new Set(['1.1.1.1', '1.0.0.1', '8.8.8.8', '8.8.4.4', '9.9.9.9', '149.112.112.112', '208.67.222.222', '208.67.220.220', '94.140.14.14']);
+const CAP_GENERIC = new Set(['openwrt', 'localhost', 'lan', 'wan', 'guest', 'router', 'device', 'client', 'wifi', 'home', 'default', 'unknown', 'none', '(none)', 'active traffic', 'self', '*']);
+const CAP_TLDS = new Set([
+  'com', 'net', 'org', 'io', 'dev', 'app', 'co', 'uk', 'in', 'de', 'fr', 'nl', 'eu', 'info', 'biz', 'me', 'tv', 'cloud',
+  'xyz', 'site', 'online', 'tech', 'us', 'ca', 'au', 'jp', 'cn', 'ru', 'br', 'es', 'it', 'ch', 'se', 'no', 'fi', 'dk',
+  'pl', 'be', 'at', 'nz', 'za', 'sg', 'hk', 'kr', 'tw', 'my', 'ph', 'th', 'vn', 'pk', 'bd', 'lk', 'np', 'ae', 'sa', 'ir',
+  'il', 'tr', 'gr', 'pt', 'cz', 'sk', 'hu', 'ro', 'bg', 'ua', 'kz', 'ie', 'mx', 'ar', 'cl', 'pe', 'ai', 'gg', 'cc', 'to',
+  'ly', 'page', 'link', 'live', 'blog', 'shop', 'store', 'top', 'club', 'work', 'space', 'website', 'email', 'family',
+  'edu', 'gov', 'mil', 'id', 'goog', 'youtube', 'apple', 'microsoft', 'amazon', 'aws', 'azure', 'cdn', 'network', 'media',
+  'social', 'video', 'news', 'music', 'games', 'gaming', 'streaming', 'services', 'systems', 'solutions', 'global', 'world',
+  'pro', 'one', 'digital', 'mobi', 'name', 'tel', 'travel', 'aero', 'coop', 'museum', 'int', 'onion', 'invalid', 'test'
+]);
+const CAP_PRESERVE_KEYS = new Set([
+  'firmware', 'openwrt', 'target', 'kernel', 'soc', 'model', 'vendor', 'os_version', 'release', 'standard',
+  'ifname', 'l3_ifname', 'phys_ifname', 'proto', 'band', 'role', 'code', 'severity', 'scope', 'kind', 'status',
+  'state', 'type', 'ts', 'startedAt', 'completedAt', 'uptime_s', 'id', 'svc', 'radio', 'port', 'channel',
+  'freq', 'freq_mhz', 'width_mhz', 'widths_mhz', 'txpower_dbm', 'noise_dbm', 'signal_dbm', 'retry_pct',
+  'latency_ms', 'isp_ping_ms', 'baseline_ping_ms', 'version', 'category', 'maker', 'tx_mbps', 'rx_mbps',
+  'tx_rate_bps', 'rx_rate_bps', 'inactive_ms', 'connected_s', 'speed_mbps', 'busy_pct', 'cpu_pct', 'temp_c'
+]);
+const CAP_MAC_RE = /\b[0-9a-f]{2}(?::[0-9a-f]{2}){5}\b/gi;
+const CAP_MAC_DASH_RE = /\b[0-9a-f]{2}(?:-[0-9a-f]{2}){5}\b/gi;
+const CAP_V4_RE = /(?<![\w.])((?:\d{1,3}\.){3}\d{1,3})(\/\d{1,2})?(?![\w.])/g;
+const CAP_V6_RE = /(?<![\w:.])((?:[0-9a-f]{0,4}:){2,7}(?:(?:\d{1,3}\.){3}\d{1,3}|[0-9a-f]{0,4}))(?:%[\w.-]+)?(?:\/\d{1,3})?(?![\w:])/gi;
+const CAP_DOM_RE = /(?<![\w./@-])([a-z0-9](?:[a-z0-9-]*[a-z0-9])?(?:\.[a-z0-9](?:[a-z0-9-]*[a-z0-9])?)+)(?![\w-])/gi;
+const capReEsc = s => s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+const capIsMac = s => typeof s === 'string' && /^(?:[0-9a-f]{2}:){5}[0-9a-f]{2}$|^(?:[0-9a-f]{2}-){5}[0-9a-f]{2}$/i.test(s.trim());
+const capIsV4 = s => {
+  if (typeof s !== 'string') return false;
+  const m = s.trim().match(/^(\d{1,3})\.(\d{1,3})\.(\d{1,3})\.(\d{1,3})(?:\/(\d{1,2}))?$/);
+  if (!m) return false;
+  return +m[1] <= 255 && +m[2] <= 255 && +m[3] <= 255 && +m[4] <= 255 && (!m[5] || +m[5] <= 32);
+};
+const capV6Ok = s => {
+  let a = String(s).replace(/\/\d+$/, '').replace(/%.*$/, '');
+  if (/(?:\d{1,3}\.){3}\d{1,3}$/.test(a)) a = a.replace(/(?:\d{1,3}\.){3}\d{1,3}$/, '0:0');
+  const halves = a.split('::');
+  if (halves.length > 2) return false;
+  const groups = halves.flatMap(h => h ? h.split(':') : []);
+  if (!groups.length || !groups.every(g => /^[0-9a-f]{1,4}$/i.test(g))) return false;
+  if (halves.length === 2 ? groups.length > 7 : groups.length !== 8) return false;
+  const expanded = halves.length === 2
+    ? [...(halves[0] ? halves[0].split(':') : []), ...Array(8 - groups.length).fill('0'), ...(halves[1] ? halves[1].split(':') : [])]
+    : groups;
+  const full = expanded.map(g => g.toLowerCase().padStart(4, '0')).join(':');
+  return full !== '0000:0000:0000:0000:0000:0000:0000:0000' && full !== '0000:0000:0000:0000:0000:0000:0000:0001';
+};
+const capIsV6 = s => typeof s === 'string' && s.includes(':') && !capIsMac(s) && capV6Ok(s.trim());
+const capLooksDomain = s => {
+  if (typeof s !== 'string') return false;
+  const v = s.trim().toLowerCase();
+  if (!v || v.startsWith('_') || v.endsWith('.redacted') || v.endsWith('.example') || capIsV4(v) || capIsV6(v) || capIsMac(v)) return false;
+  return /^[a-z0-9](?:[a-z0-9-]*[a-z0-9])?(?:\.[a-z0-9](?:[a-z0-9-]*[a-z0-9])?)+$/i.test(v);
+};
+
+function createDiagRedactor() {
+  const ssidMap = new Map();
+  const macMap = new Map();
+  const ip4Map = new Map();
+  const domMap = new Map();
+  const devByMac = new Map();
+  const litMap = new Map(); // lower literal -> { orig, repl }
+  let nSsid = 0, nMac = 0, nLan4 = 0, nPub4 = 0, nDom = 0, nDev = 0;
+  let routerHost = null;
+  let litRx = null;
+  let litDirty = true;
+
+  const setLit = (orig, repl) => {
+    if (typeof orig !== 'string') return;
+    const t = orig.trim();
+    if (!t || t.length < 2 || capIsV4(t) || capIsV6(t) || capIsMac(t)) return;
+    const k = t.toLowerCase();
+    if (k === repl.toLowerCase()) return;
+    if (!litMap.has(k)) { litMap.set(k, { orig: t, repl }); litDirty = true; }
+  };
+
+  const mapSSID = s => {
+    if (typeof s !== 'string') return s;
+    const t = s.trim();
+    if (!t || /^WiFi-\d+$/.test(t)) return s;
+    const k = t.toLowerCase();
+    if (!ssidMap.has(k)) {
+      const repl = `WiFi-${++nSsid}`;
+      ssidMap.set(k, repl);
+      if (t.length >= 2 && !CAP_GENERIC.has(k)) setLit(t, repl);
+    }
+    return ssidMap.get(k);
+  };
+
+  const mapMAC = m => {
+    if (typeof m !== 'string') return m;
+    const norm = m.trim().toLowerCase().replace(/-/g, ':');
+    if (norm === '00:00:00:00:00:00' || norm === 'ff:ff:ff:ff:ff:ff' || /^xx:xx:xx:xx:xx:/i.test(norm)) return m;
+    if (!macMap.has(norm)) {
+      const n = ++nMac;
+      macMap.set(norm, `xx:xx:xx:xx:xx:${String(n).padStart(2, '0')}`);
+    }
+    return macMap.get(norm);
+  };
+
+  const mapIPv4 = (ip, cidr = '') => {
+    if (typeof ip !== 'string') return ip;
+    const m = ip.trim().match(/^(\d{1,3})\.(\d{1,3})\.(\d{1,3})\.(\d{1,3})$/);
+    if (!m) return ip;
+    const a = +m[1], b = +m[2], c = +m[3], d = +m[4];
+    if (a > 255 || b > 255 || c > 255 || d > 255) return ip;
+    const norm = `${a}.${b}.${c}.${d}`;
+    // Preserve loopback, unspecified, multicast, well-known public DNS, and RFC 5737 doc ranges (idempotent)
+    if (a === 127 || a === 0 || a >= 224 || CAP_KEEP_V4.has(norm)
+      || (a === 192 && b === 0 && c === 2) || (a === 198 && b === 51 && c === 100) || (a === 203 && b === 0 && c === 113)) {
+      return norm + cidr;
+    }
+    if (!ip4Map.has(norm)) {
+      const isPrivate = (a === 192 && b === 168) || a === 10 || (a === 172 && b >= 16 && b <= 31) || (a === 169 && b === 254);
+      if (isPrivate) {
+        const n = ++nLan4;
+        ip4Map.set(norm, n <= 254 ? `192.0.2.${n}` : (n <= 508 ? `198.51.100.${n - 254}` : `LAN-IP-${n}`));
+      } else {
+        const n = ++nPub4;
+        ip4Map.set(norm, n <= 254 ? `203.0.113.${n}` : `WAN-IP-${n}`);
+      }
+    }
+    return ip4Map.get(norm) + cidr;
+  };
+
+  const mapDomain = d => {
+    if (typeof d !== 'string') return d;
+    const t = d.trim();
+    if (!t || capIsV4(t) || capIsV6(t) || capIsMac(t)) return d;
+    const k = t.toLowerCase();
+    if (/^domain-\d+\.redacted$/.test(k) || k.endsWith('.redacted') || k.endsWith('.example') || k.startsWith('_')) return d;
+    if (!domMap.has(k)) domMap.set(k, `domain-${++nDom}.redacted`);
+    return domMap.get(k);
+  };
+
+  const mapAddrOrDomain = s => {
+    if (typeof s !== 'string') return s;
+    const t = s.trim();
+    if (!t) return s;
+    if (capIsMac(t)) return mapMAC(t);
+    if (capIsV4(t)) {
+      const idx = t.indexOf('/');
+      return idx > 0 ? mapIPv4(t.slice(0, idx), t.slice(idx)) : mapIPv4(t);
+    }
+    if (capIsV6(t)) return '[redacted-ip6]';
+    const hostPort = t.match(/^(\[[^\]]+\]|[^:\s]+):(\d+)$/);
+    if (hostPort) {
+      const host = hostPort[1], p = hostPort[2];
+      if (host.startsWith('[')) return `[redacted-ip6]:${p}`;
+      if (capIsV4(host)) return `${mapIPv4(host)}:${p}`;
+      if (capLooksDomain(host)) return `${mapDomain(host)}:${p}`;
+    }
+    if (capLooksDomain(t)) return mapDomain(t);
+    return s;
+  };
+
+  const registerRouterHost = h => {
+    if (typeof h !== 'string') return;
+    const t = h.trim();
+    if (!t || t === 'router-redacted') return;
+    if (!routerHost) routerHost = t;
+    const k = t.toLowerCase();
+    if (t.length >= 3 && !CAP_GENERIC.has(k)) setLit(t, 'router-redacted');
+  };
+
+  const getDeviceLabel = (mac, rawName) => {
+    const mk = typeof mac === 'string' && capIsMac(mac) ? mac.trim().toLowerCase().replace(/-/g, ':') : null;
+    if (mk && devByMac.has(mk)) return devByMac.get(mk);
+    if (typeof rawName === 'string') {
+      const lk = rawName.trim().toLowerCase();
+      if (litMap.has(lk) && /^Device-\d+$/.test(litMap.get(lk).repl)) {
+        const existing = litMap.get(lk).repl;
+        if (mk) devByMac.set(mk, existing);
+        return existing;
+      }
+    }
+    const label = `Device-${++nDev}`;
+    if (mk) devByMac.set(mk, label);
+    return label;
+  };
+
+  const registerDeviceName = (name, label) => {
+    if (typeof name !== 'string') return;
+    const t = name.trim();
+    if (!t || capIsV4(t) || capIsV6(t) || capIsMac(t) || /^Device-\d+$/.test(t) || t === 'router-redacted') return;
+    const k = t.toLowerCase();
+    if (routerHost && k === routerHost.toLowerCase()) return;
+    if (CAP_GENERIC.has(k)) return;
+    if (t.length >= 2) setLit(t, label);
+    if (k.endsWith('.local') && t.length > 8) {
+      const base = t.slice(0, -6);
+      if (base.length >= 3 && !CAP_GENERIC.has(base.toLowerCase())) setLit(base, label);
+    }
+  };
+
+  const mapDeviceName = (val, mac) => {
+    if (typeof val !== 'string') return val;
+    const t = val.trim();
+    if (!t || /^Device-\d+$/.test(t) || t === 'router-redacted') return val;
+    const k = t.toLowerCase();
+    if (routerHost && k === routerHost.toLowerCase()) return 'router-redacted';
+    if (capIsMac(t)) return mapMAC(t);
+    if (capIsV4(t)) return mapIPv4(t);
+    if (capIsV6(t)) return '[redacted-ip6]';
+    if (CAP_GENERIC.has(k)) return val;
+    if (litMap.has(k)) return litMap.get(k).repl;
+    const label = getDeviceLabel(mac, t);
+    registerDeviceName(t, label);
+    return litMap.get(k)?.repl || label;
+  };
+
+  const mapUrl = u => {
+    if (typeof u !== 'string') return u;
+    return u.replace(/^(https?:\/\/)(\[[^\]]+\]|[^/:?#]+)(:\d+)?/i, (_, sch, host, p = '') => {
+      if (host.startsWith('[')) return `${sch}[redacted-ip6]${p}`;
+      if (capIsV4(host)) return `${sch}${mapIPv4(host)}${p}`;
+      if (capLooksDomain(host)) return `${sch}${mapDomain(host)}${p}`;
+      return `${sch}${host}${p}`;
+    });
+  };
+
+  const learnDevice = d => {
+    if (!d || typeof d !== 'object') return;
+    if (d.mac) mapMAC(d.mac);
+    if (d.ip4) mapIPv4(d.ip4);
+    if (d.link && d.link.ssid) mapSSID(d.link.ssid);
+    if (d.link && d.link.bssid) mapMAC(d.link.bssid);
+    const mdName = d.mdns && typeof d.mdns === 'object' ? d.mdns.name : null;
+    const candidates = [d.name, d.host, mdName].filter(v => typeof v === 'string' && v.trim() && !capIsV4(v) && !capIsV6(v) && !capIsMac(v) && !CAP_GENERIC.has(v.trim().toLowerCase()));
+    if (candidates.length) {
+      const label = getDeviceLabel(d.mac, candidates[0]);
+      for (const c of candidates) registerDeviceName(c, label);
+    }
+    if (d.dns && Array.isArray(d.dns.domains)) {
+      for (const row of d.dns.domains) if (Array.isArray(row) && typeof row[0] === 'string') mapAddrOrDomain(row[0]);
+    }
+    if (Array.isArray(d.flows)) {
+      for (const row of d.flows) if (Array.isArray(row) && typeof row[0] === 'string') mapAddrOrDomain(row[0]);
+    }
+    if (d.using && typeof d.using === 'object') {
+      if (Array.isArray(d.using.sites)) for (const row of d.using.sites) if (Array.isArray(row) && typeof row[0] === 'string') mapAddrOrDomain(row[0]);
+      if (Array.isArray(d.using.ips)) for (const row of d.using.ips) if (Array.isArray(row) && typeof row[0] === 'string') mapAddrOrDomain(row[0]);
+    }
+  };
+
+  const learnDiagEvents = list => {
+    if (!Array.isArray(list)) return;
+    for (const ev of list) {
+      if (!ev || typeof ev !== 'object') continue;
+      if (ev.mac) mapMAC(ev.mac);
+      if (typeof ev.device === 'string' && ev.device.trim() && !capIsMac(ev.device) && !capIsV4(ev.device) && !capIsV6(ev.device)) {
+        const label = getDeviceLabel(ev.mac, ev.device);
+        registerDeviceName(ev.device, label);
+      }
+    }
+  };
+
+  const learnState = st => {
+    if (!st || typeof st !== 'object') return;
+    if (st.router && st.router.hostname) registerRouterHost(st.router.hostname);
+    if (st.you && st.you.mac) mapMAC(st.you.mac);
+    if (st.you && st.you.ip) mapIPv4(st.you.ip);
+    if (Array.isArray(st.radios)) {
+      for (const r of st.radios) {
+        if (!r || !Array.isArray(r.bss)) continue;
+        for (const b of r.bss) {
+          if (!b) continue;
+          if (b.ssid) mapSSID(b.ssid);
+          if (b.bssid) mapMAC(b.bssid);
+        }
+      }
+    }
+    if (Array.isArray(st.devices)) for (const d of st.devices) learnDevice(d);
+    if (Array.isArray(st.offline)) for (const d of st.offline) learnDevice(d);
+    if (Array.isArray(st.nodes)) {
+      for (const n of st.nodes) {
+        if (!n) continue;
+        if (n.mac) mapMAC(n.mac);
+        if (n.ip4) mapIPv4(n.ip4);
+        if (n.id === 'self') { if (n.name) registerRouterHost(n.name); }
+        else if (n.name) registerDeviceName(n.name, getDeviceLabel(n.mac, n.name));
+      }
+    }
+    for (const k of ['lookouts', 'lookouts_unlisted', 'lookouts_missing']) {
+      if (!Array.isArray(st[k])) continue;
+      for (const lk of st[k]) {
+        if (!lk) continue;
+        if (lk.mac) mapMAC(lk.mac);
+        if (lk.ip4) mapIPv4(lk.ip4);
+        if (lk.name) registerDeviceName(lk.name, getDeviceLabel(lk.mac, lk.name));
+      }
+    }
+    if (st.diagnostics && Array.isArray(st.diagnostics.events)) learnDiagEvents(st.diagnostics.events);
+    if (Array.isArray(st.feed)) {
+      for (const row of st.feed) {
+        if (!Array.isArray(row)) continue;
+        if (typeof row[1] === 'string') mapAddrOrDomain(row[1]);
+        if (typeof row[2] === 'string') mapAddrOrDomain(row[2]);
+      }
+    }
+    if (st.adblock && typeof st.adblock === 'object') {
+      if (Array.isArray(st.adblock.allow)) for (const d of st.adblock.allow) if (typeof d === 'string') mapDomain(d);
+      if (Array.isArray(st.adblock.deny)) for (const d of st.adblock.deny) if (typeof d === 'string') mapDomain(d);
+      if (Array.isArray(st.adblock.top)) for (const row of st.adblock.top) if (Array.isArray(row) && typeof row[0] === 'string') mapDomain(row[0]);
+    }
+    if (st.vpn && Array.isArray(st.vpn.conns)) {
+      for (const c of st.vpn.conns) {
+        if (!c) continue;
+        if (typeof c.server === 'string') mapAddrOrDomain(c.server);
+        if (typeof c.endpoint === 'string') mapAddrOrDomain(c.endpoint);
+      }
+    }
+  };
+
+  const buildLitRx = () => {
+    if (!litDirty) return litRx;
+    litDirty = false;
+    const keys = [...litMap.keys()].filter(k => k.length >= 3 && !CAP_GENERIC.has(k)).sort((a, b) => b.length - a.length);
+    litRx = keys.length
+      ? new RegExp(`(?<![\\p{L}\\p{N}_])(?:${keys.map(k => capReEsc(litMap.get(k).orig)).join('|')})(?![\\p{L}\\p{N}_])`, 'giu')
+      : null;
+    return litRx;
+  };
+
+  const redactText = s => {
+    if (typeof s !== 'string' || !s) return s;
+    let out = s;
+    // Single-pass literal replacement for learned SSIDs, router hostname, and device/mDNS names
+    const rx = buildLitRx();
+    if (rx) out = out.replace(rx, m => litMap.get(m.toLowerCase())?.repl || m);
+    // MAC addresses (colon and dash formats)
+    out = out.replace(CAP_MAC_RE, m => mapMAC(m));
+    out = out.replace(CAP_MAC_DASH_RE, m => mapMAC(m));
+    // IPv4 addresses (preserving optional CIDR prefix)
+    out = out.replace(CAP_V4_RE, (_, ip, cidr = '') => mapIPv4(ip, cidr));
+    // IPv6 addresses
+    out = out.replace(CAP_V6_RE, m => capV6Ok(m) ? '[redacted-ip6]' : m);
+    // Domains (preserve file extensions, known-redacted placeholders, and app/code identifiers)
+    out = out.replace(CAP_DOM_RE, m => {
+      const l = m.toLowerCase();
+      if (l.endsWith('.redacted') || l.endsWith('.example') || l.endsWith('.local')) return m;
+      const parts = l.split('.');
+      const tld = parts[parts.length - 1];
+      if (!CAP_TLDS.has(tld) && !domMap.has(l)) return m;
+      return mapDomain(m);
+    });
+    return out;
+  };
+
+  const redactObj = (v, key = '', ctx = '') => {
+    if (v == null || typeof v === 'number' || typeof v === 'boolean') return v;
+    if (typeof v === 'string') {
+      if (ctx === 'perf') return v;
+      if (CAP_PRESERVE_KEYS.has(key)) return v;
+      if (key === 'ssid' || key === 'mesh_id') return mapSSID(v);
+      if (key === 'bssid' || key === 'mac' || key === 'gateway_mac') return capIsMac(v) ? mapMAC(v) : redactText(v);
+      if (key === 'hostname') return ctx === 'router' ? 'router-redacted' : mapDeviceName(v);
+      if (key === 'host' || key === 'device') return mapDeviceName(v);
+      if (key === 'name') {
+        if (ctx === 'self_node') return 'router-redacted';
+        if (ctx === 'device' || ctx === 'mdns' || ctx === 'node' || ctx === 'lookout') return mapDeviceName(v);
+        return redactText(v);
+      }
+      if (key === 'ip' || key === 'ip4' || key === 'peer' || key === 'gateway' || key === 'gateway_ip4' || key === 'cidr4' || key === 'confirmed_addr') return mapAddrOrDomain(v);
+      if (key === 'ip6' || key === 'prefix6') return capIsV6(v) ? '[redacted-ip6]' : redactText(v);
+      if (key === 'url' || key === 'link') return mapUrl(v);
+      if (key === 'server' || key === 'endpoint') return mapAddrOrDomain(v);
+      return redactText(v);
+    }
+    if (Array.isArray(v)) {
+      if (ctx === 'perf') return v.map(x => redactObj(x, '', 'perf'));
+      if (key === 'ip6' || key === 'prefixes6') return v.map(x => typeof x === 'string' && x.includes(':') ? '[redacted-ip6]' : redactObj(x, key, ctx));
+      if (key === 'dns' || key === 'dns4') return v.map(x => typeof x === 'string' ? mapAddrOrDomain(x) : redactObj(x, key, ctx));
+      if (key === 'domains' && ctx === 'dns') return v.map(row => Array.isArray(row) ? [mapAddrOrDomain(row[0]), ...row.slice(1)] : redactObj(row, key, ctx));
+      if (key === 'flows') return v.map(row => Array.isArray(row) ? [mapAddrOrDomain(row[0]), ...row.slice(1)] : redactObj(row, key, ctx));
+      if (key === 'feed') return v.map(row => Array.isArray(row) ? [row[0], mapAddrOrDomain(row[1]), mapAddrOrDomain(row[2]), ...row.slice(3)] : redactObj(row, key, ctx));
+      if (key === 'events' && ctx === 'state') {
+        return v.map(row => Array.isArray(row) && row.length >= 4
+          ? [row[0], capIsMac(row[1]) ? mapMAC(row[1]) : redactText(row[1]), row[2], redactText(row[3])]
+          : redactObj(row, key, ctx));
+      }
+      if ((key === 'allow' || key === 'deny') && ctx === 'adblock') return v.map(d => typeof d === 'string' ? mapDomain(d) : d);
+      if (key === 'top' && ctx === 'adblock') return v.map(row => Array.isArray(row) ? [mapDomain(row[0]), ...row.slice(1)] : redactObj(row, key, ctx));
+      if (key === 'sites' && ctx === 'using') return v.map(row => Array.isArray(row) ? [mapAddrOrDomain(row[0]), ...row.slice(1)] : redactObj(row, key, ctx));
+      if (key === 'ips' && ctx === 'using') return v.map(row => Array.isArray(row) ? [mapAddrOrDomain(row[0]), ...row.slice(1)] : redactObj(row, key, ctx));
+      if ((key === 'fresh' || key === 'rates') && ctx === 'using') {
+        return v.map(row => Array.isArray(row)
+          ? [row[1] === 'site' || capLooksDomain(row[0]) || capIsV4(row[0]) || capIsV6(row[0]) ? mapAddrOrDomain(row[0]) : row[0], ...row.slice(1)]
+          : redactObj(row, key, ctx));
+      }
+      if (key === 'services' && ctx === 'mdns') return v.map(s => typeof s === 'string' && s.startsWith('_') ? s : redactObj(s, '', ctx));
+      if (key === 'devices' || key === 'offline') return v.map(d => redactObj(d, '', 'device'));
+      if (key === 'nodes') return v.map(n => redactObj(n, '', n && n.id === 'self' ? 'self_node' : 'node'));
+      if (key === 'lookouts' || key === 'lookouts_unlisted' || key === 'lookouts_missing') return v.map(lk => redactObj(lk, '', 'lookout'));
+      if (key === 'samples') return v.map(s => redactObj(s, '', 'sample'));
+      return v.map(x => redactObj(x, '', ctx));
+    }
+    const out = {};
+    for (const [k, val] of Object.entries(v)) {
+      if (ctx === 'sample' && k === 'perf') { out[k] = redactObj(val, k, 'perf'); continue; }
+      if (ctx === 'sample' && k === 'state') { out[k] = redactObj(val, k, 'state'); continue; }
+      if (ctx === 'perf') { out[k] = redactObj(val, k, 'perf'); continue; }
+      let nextCtx = ctx;
+      if (k === 'router') nextCtx = 'router';
+      else if (k === 'mdns') nextCtx = 'mdns';
+      else if (k === 'dns' && ctx === 'device') nextCtx = 'dns';
+      else if (k === 'using' && ctx === 'device') nextCtx = 'using';
+      else if (k === 'adblock') nextCtx = 'adblock';
+      else if (k === 'diagnostics') nextCtx = 'diagnostics';
+      out[k] = redactObj(val, k, nextCtx);
+    }
+    return out;
+  };
+
+  return {
+    learnReport(raw) {
+      if (!raw || typeof raw !== 'object') return;
+      if (raw.dg && Array.isArray(raw.dg.events)) learnDiagEvents(raw.dg.events);
+      if (Array.isArray(raw.samples)) {
+        for (const s of raw.samples) if (s && s.state) learnState(s.state);
+      }
+      buildLitRx();
+    },
+    redactReport(raw) {
+      const active = redactObj(raw.dg?.active || [], 'active', 'diagnostics');
+      const events = redactObj(raw.dg?.events || [], 'events', 'diagnostics');
+      const samples = redactObj(raw.samples || [], 'samples', 'samples');
+      return { active, events, samples };
+    },
+    redactText
+  };
+}
+
+function buildDiagReport(raw, redactOn) {
+  const dg = obj(raw.dg);
+  let active = dg.active || [];
+  let events = dg.events || [];
+  let samples = raw.samples || [];
+  let headerLines = [
+    '====================================================================',
+    'LOOKOUT MXV COMPLETE ROUTER DIAGNOSTICS REPORT (30-SECOND CAPTURE)',
+    '====================================================================',
+    `Started At:      ${raw.startedAt}`,
+    `Completed At:    ${raw.completedAt}`,
+    `Samples Taken:   ${samples.length} (3s interval over 30s)`,
+  ];
+  if (redactOn) {
+    const R = createDiagRedactor();
+    R.learnReport(raw);
+    const red = R.redactReport(raw);
+    active = red.active;
+    events = red.events;
+    samples = red.samples;
+    headerLines.push('Redacted:        yes');
+  }
+  headerLines.push(
+    `Router WAN Ping: ${dg.isp_ping_ms != null ? dg.isp_ping_ms + ' ms (baseline ~' + (dg.baseline_ping_ms || '?') + ' ms)' : 'N/A'}`,
+    `Diag Status:     ${dg.status || 'unknown'} (affected devices: ${dg.affected_devices || 0})`,
+  );
+  const text = [
+    ...headerLines,
+    '',
+    '--- ACTIVE DIAGNOSTIC ALERTS ---',
+    JSON.stringify(active, null, 2),
+    '',
+    '--- RECENT DIAGNOSTIC INCIDENTS ---',
+    JSON.stringify(events, null, 2),
+    '',
+    '--- TIMESTAMPED 30s TELEMETRY SAMPLES (PERF + STATE) ---',
+    JSON.stringify(samples, null, 2),
+    ''
+  ].join('\n');
+  const stamp = new Date().toISOString().replace(/[:.]/g, '-');
+  const filename = `lookout-mxv-router-diagnostics-${stamp}${redactOn ? '-redacted' : ''}.txt`;
+  return { text, filename };
+}
+
+function downloadDiagFile(text, filename) {
+  const blob = new Blob([text], { type: 'text/plain;charset=utf-8' });
+  const url = URL.createObjectURL(blob);
+  const a = document.createElement('a');
+  a.href = url;
+  a.download = filename;
+  document.body.appendChild(a);
+  a.click();
+  document.body.removeChild(a);
+  setTimeout(() => URL.revokeObjectURL(url), 2000);
+}
+
 /* ---------- wiring ---------- */
 const sb = () => matchMedia('(prefers-reduced-motion: reduce)').matches ? 'auto' : 'smooth';
 function draw() { if (Date.now() - P.at >= 10000) poll(); paint(); }
 document.addEventListener('click', e => {
   const t = e.target; if (!t.closest || !t.closest('#v-perf')) return;
-  const details = t.closest('[data-pfd]');
-  if (details) {
-    const key = details.dataset.pfd;
-    P.readings = P.readings === key ? null : key;
-    paint(true);
-    document.querySelector(`[data-pfd="${key}"]`)?.focus({ preventScroll: true });
-    return;
-  }
   const r = t.closest('[data-pfr]'); if (r) { P.range = r.dataset.pfr; P.hi = null; P.drawn = null; return paint(true); }
   const capBtn = t.closest('#pfCaptureBtn');
   if (capBtn) {
     if (P.capturing) return;
-    if (P.capDone && P.lastReportText) {
-      const blob = new Blob([P.lastReportText], { type: 'text/plain;charset=utf-8' });
-      const url = URL.createObjectURL(blob);
-      const a = document.createElement('a');
-      a.href = url;
-      a.download = `lookout-mxv-router-diagnostics-${new Date().toISOString().replace(/[:.]/g, '-')}.txt`;
-      document.body.appendChild(a);
-      a.click();
-      document.body.removeChild(a);
-      setTimeout(() => URL.revokeObjectURL(url), 2000);
+    if (P.capDone && P.lastRawCaptureJson) {
+      const { text, filename } = buildDiagReport(JSON.parse(P.lastRawCaptureJson), !!P.capRedact);
+      downloadDiagFile(text, filename);
       return;
     }
 
@@ -684,42 +1151,15 @@ document.addEventListener('click', e => {
           const completedAt = new Date().toISOString();
           const st = (L.D && L.D()) || {};
           const dg = obj(st.diagnostics);
-          const lines = [
-            '====================================================================',
-            'LOOKOUT MXV COMPLETE ROUTER DIAGNOSTICS REPORT (30-SECOND CAPTURE)',
-            '====================================================================',
-            `Started At:      ${startedAt}`,
-            `Completed At:    ${completedAt}`,
-            `Samples Taken:   ${samples.length} (3s interval over 30s)`,
-            `Router WAN Ping: ${dg.isp_ping_ms != null ? dg.isp_ping_ms + ' ms (baseline ~' + (dg.baseline_ping_ms || '?') + ' ms)' : 'N/A'}`,
-            `Diag Status:     ${dg.status || 'unknown'} (affected devices: ${dg.affected_devices || 0})`,
-            '',
-            '--- ACTIVE DIAGNOSTIC ALERTS ---',
-            JSON.stringify(dg.active || [], null, 2),
-            '',
-            '--- RECENT DIAGNOSTIC INCIDENTS ---',
-            JSON.stringify(dg.events || [], null, 2),
-            '',
-            '--- TIMESTAMPED 30s TELEMETRY SAMPLES (PERF + STATE) ---',
-            JSON.stringify(samples, null, 2),
-            ''
-          ];
-          P.lastReportText = lines.join('\n');
+          P.lastRawCaptureJson = JSON.stringify({ startedAt, completedAt, dg, samples });
+          const { text, filename } = buildDiagReport(JSON.parse(P.lastRawCaptureJson), !!P.capRedact);
+          P.lastReportText = text;
           P.capturing = false;
           P.capDone = true;
           P.capSamples = samples.length;
           P.capNote = `Saved ${samples.length} samples`;
           paint(true);
-
-          const blob = new Blob([P.lastReportText], { type: 'text/plain;charset=utf-8' });
-          const url = URL.createObjectURL(blob);
-          const a = document.createElement('a');
-          a.href = url;
-          a.download = `lookout-mxv-router-diagnostics-${new Date().toISOString().replace(/[:.]/g, '-')}.txt`;
-          document.body.appendChild(a);
-          a.click();
-          document.body.removeChild(a);
-          setTimeout(() => URL.revokeObjectURL(url), 2000);
+          downloadDiagFile(text, filename);
         });
       }
     }, 1000);
@@ -731,13 +1171,14 @@ document.addEventListener('click', e => {
 });
 document.addEventListener('change', e => {
   const t = e.target;
+  if (t && t.id === 'pfRedactChk') { P.capRedact = !!t.checked; saveCapRedact(P.capRedact); return; }
   if (t && t.id === 'pfRangeSel') { P.range = t.value; P.hi = null; P.drawn = null; t.blur(); paint(true); }
 });
 addEventListener('resize', () => { if (P.data && document.querySelector('#v-perf.on')) { $('pfBody').__h = null; P.drawn = null; paint(true); } });
 function clear() {
   if (P.busy || P.data || P.at) {
     P.epoch++;
-    P.busy = false; P.data = P.rev = P.open = P.hi = P.readings = null;
+    P.busy = false; P.data = P.rev = P.open = P.hi = null;
     P.at = 0; P.err = '';
     put('pfBody', '');
   }

@@ -38,7 +38,7 @@
 
 /* surfaces: cards are a 1 px border on the card tone, 12 px corners */
 [data-redesign] .card,[data-redesign] :is(#v-clients,#v-topo,#v-flows) .card,[data-redesign] .keycard,[data-redesign] .dlgc{border-radius:12px}
-:root[data-redesign] svg.brand{flex:none}
+:root[data-redesign] svg.brand{display:block;flex:none}
 :root[data-redesign] img.bimg{object-fit:contain}
 :root[data-redesign][data-theme="dark"] .bimg.wiz{filter:brightness(0) invert(1)}
 :root[data-redesign] #v-clients .dtitle p{margin-top:4px;line-height:1.4;overflow-wrap:anywhere}
@@ -503,6 +503,9 @@ lk-r{transition:filter .15s}
 [data-redesign] #v-channels .hd{padding-bottom:10px}
 /* Devices filter sidebar & detail action separation */
 [data-redesign] #v-clients .fgroup{margin-bottom:18px}
+[data-redesign] #v-clients #fpane .fgroup{margin-bottom:0; padding:10px 14px; border-bottom:1px solid var(--line)}
+[data-redesign] #v-clients #fpane .fgroup:last-child{border-bottom:0}
+[data-redesign] #v-clients #fpane .fgroup h4{margin:0 0 6px}
 [data-redesign] #v-clients .fgroup h4{margin:0 0 8px; font-size:11px; font-weight:600; letter-spacing:.02em; color:var(--t3)}
 [data-redesign] #v-clients .fgroup input[type=checkbox]{accent-color:var(--t2)}
 [data-redesign] #v-clients .clist .vpnl{margin-left:4px; padding:1px 5px; border-radius:4px; background:var(--soft); color:var(--t2); font-size:11px; line-height:14px; font-weight:500}
@@ -587,18 +590,11 @@ lk-r{transition:filter .15s}
   [data-redesign] #pfHelp{padding-block:16px}
   [data-redesign] #pfHelp svg{display:none}
 }
-[data-redesign] #v-perf .pfdetails{display:flex;gap:8px;flex-wrap:wrap}
-[data-redesign] #v-perf .pfdetails button[aria-expanded=true] svg{transform:rotate(180deg)}
-[data-redesign] #v-perf #pfReadings:not([hidden]){display:grid;grid-template-columns:repeat(auto-fit,minmax(132px,1fr));gap:16px;width:100%;margin:8px 0 0;padding-block:16px;border-block:1px solid var(--line)}
-[data-redesign] #v-perf #pfReadings dt{font-size:12px;color:var(--t2)}
-[data-redesign] #v-perf #pfReadings dd{font-size:15px;font-variant-numeric:tabular-nums;font-weight:500;margin:4px 0 0}
 [data-redesign] #v-clients .clientname>span{display:flex;align-items:center;gap:4px;min-width:0}
 [data-redesign] #detail .records li small,[data-redesign] #detail .hop .hx>span{margin-top:4px;line-height:1.35}
-:root[data-redesign] #v-perf .pfdetails .btn2{display:inline-flex;align-items:center;justify-content:center;gap:6px;white-space:nowrap;padding:0 10px}
 :root[data-redesign] #v-map #mHomeCc{width:auto;max-width:175px;padding:0 28px 0 10px;cursor:pointer;appearance:none;-webkit-appearance:none;text-overflow:ellipsis;background-image:var(--chev);background-repeat:no-repeat;background-position:right 10px center;background-size:10px 6px}
 @media(max-width:760px){
-  :root[data-redesign] #v-perf :is(.pfdetails .btn2,.chips .chip),:root[data-redesign] #v-map #mHomeCc{min-height:36px}
-  :root[data-redesign] #v-perf .pfdetails .btn2{flex:1;padding-inline:6px}
+  :root[data-redesign] #v-perf .chips .chip,:root[data-redesign] #v-map #mHomeCc{min-height:36px}
   :root[data-redesign] #v-map .fbar{flex-wrap:wrap}
 }
 @media(max-width:520px){
@@ -683,10 +679,10 @@ lk-r{transition:filter .15s}
 /* Settings: one task at a time. The section list becomes the first screen on phones. */
 [data-redesign] #navMore:not(.inSettings) .settingsGlyph,
 [data-redesign] #navMore.inSettings .moreGlyph{display:none}
-[data-redesign] #v-settings .col{margin-inline:auto; max-width:1080px; grid-template-columns:236px minmax(0,1fr); gap:clamp(32px,4.5vw,76px); padding:42px 32px 60px}
-[data-redesign] #sMenu{position:sticky; top:42px; align-self:start}
+[data-redesign] #v-settings .col{margin-inline:auto; max-width:1080px; grid-template-columns:236px minmax(0,1fr); gap:clamp(28px,4vw,56px); padding:28px 28px calc(110px + var(--sab))}
+[data-redesign] #sMenu{position:sticky; top:28px; align-self:start}
 [data-redesign] #sDetail{min-width:0}
-[data-redesign] #v-settings h1{font-size:25px; font-weight:600; letter-spacing:-.038em; line-height:1.32; margin:0 0 24px; outline:none}
+[data-redesign] #v-settings h1{font-size:24px; font-weight:600; letter-spacing:-.03em; line-height:1.3; margin:0 0 18px; outline:none}
 [data-redesign] #sMenu h1{margin-left:12px}
 [data-redesign] #sIdx{display:grid; gap:4px}
 [data-redesign] #sIdx a,[data-redesign] #sBack{display:flex; align-items:center; gap:12px; min-height:40px; padding:8px 12px; color:var(--t2); border-radius:8px; text-decoration:none; font-size:14px; font-weight:450; line-height:1.45}
@@ -694,11 +690,14 @@ lk-r{transition:filter .15s}
 [data-redesign] #sIdx small,[data-redesign] #sIdx svg:last-child,[data-redesign] #v-settings #sBack{display:none}
 [data-redesign] #v-settings :is(#sIdx,#sBack,.sDrive,.sLink) svg{width:18px; height:18px; flex:none; fill:none; stroke:currentColor; stroke-width:1.65; stroke-linejoin:round; stroke-linecap:round}
 [data-redesign] #v-settings :is(#sIdx a,#sBack,.sLink):focus-visible{outline:2px solid var(--blue); outline-offset:-2px}
-[data-redesign] #v-settings .scol{--pad:19px; gap:0}
-[data-redesign] #v-settings .scol > .card2{position:relative; margin:63px 0 0; padding:0 var(--pad); gap:0; background:var(--tile); border:1px solid var(--hair); box-shadow:none; border-radius:12px; scroll-margin-top:60px}
-[data-redesign] #v-settings .scol > .card2:first-child{margin-top:36px}
-[data-redesign] #v-settings .card2 > .th{position:absolute; left:1px; right:1px; bottom:calc(100% + 9px); min-height:28px}
-[data-redesign] #v-settings .card2 > .th h2{font-size:15px; font-weight:570; line-height:1.4}
+[data-redesign] #v-settings .scol{--pad:20px; display:grid; gap:14px}
+[data-redesign] #v-settings .scol > .card2{position:relative; margin:0; padding:16px var(--pad) 12px; gap:0; background:var(--tile); border:1px solid var(--hair); box-shadow:var(--lift); border-radius:12px; scroll-margin-top:24px}
+[data-redesign] #v-settings .scol > .card2:first-child{margin-top:0}
+[data-redesign] #v-settings .card2 > .th{position:static; display:flex; align-items:center; gap:8px; flex-wrap:wrap; margin:0 0 6px; padding-bottom:10px; border-bottom:1px solid var(--hair); min-height:28px}
+[data-redesign] #v-settings .card2 > .th h2{font-size:15px; font-weight:600; line-height:1.4}
+[data-redesign] #v-settings .card2 > .th .r{margin-left:auto}
+[data-redesign] #v-settings #resetAll{height:32px; padding:0 14px; border-radius:8px; font-size:13px; font-weight:600; background:var(--red); border-color:var(--red); color:#fff}
+[data-redesign] #v-settings #resetAll:hover{filter:brightness(1.06)}
 [data-redesign] #v-settings .kv > div{font-size:14px; line-height:1.45}
 [data-redesign] #v-settings :is(.kv > div,.kv .k)[data-tip]::after,
 [data-redesign] #v-settings :is(#sIdx,.sLink,.sDrive) small{font-size:13px; line-height:1.45; color:var(--t2); font-weight:400; white-space:normal}
@@ -711,7 +710,7 @@ lk-r{transition:filter .15s}
 [data-redesign] #v-settings .sSpace{margin:14px 0 7px; font-size:13px; font-variant-numeric:tabular-nums}
 [data-redesign] #v-settings .sMeter{height:6px; background:var(--track); border-radius:6px; overflow:hidden}
 [data-redesign] #v-settings .sMeter i{display:block; height:100%; background:var(--viz); border-radius:inherit}
-[data-redesign] #v-settings .sLink{margin-inline:calc(-1 * var(--pad)); padding-inline:var(--pad); border:0; background:none; color:var(--t1); font-family:inherit; text-align:left; border-radius:11px; cursor:pointer}
+[data-redesign] #v-settings .sLink{margin-inline:-8px; padding:12px 8px; border:0; background:none; color:var(--t1); font-family:inherit; text-align:left; border-radius:8px; cursor:pointer}
 [data-redesign] #v-settings .sLink > span:last-child{display:flex; align-items:center; gap:6px; text-align:right; max-width:45%; color:var(--t2); font-weight:400}
 [data-redesign] #v-settings .sLink svg{transform:rotate(-90deg); width:16px}
 [data-redesign] #sStorage .chev{width:15px; height:15px; stroke:currentColor; stroke-width:1.6; fill:none}
@@ -727,7 +726,7 @@ lk-r{transition:filter .15s}
   [data-redesign] #v-settings .kv .v > span{white-space:normal; overflow-wrap:anywhere}
 }
 @media(max-width:760px){
-  [data-redesign] #v-settings .col{display:block; max-width:610px; padding:17px 16px 36px}
+  [data-redesign] #v-settings .col{display:block; max-width:610px; padding:17px 16px calc(110px + var(--sab))}
   [data-redesign] #v-settings:not(.indexOnly) #sMenu,[data-redesign] #v-settings.indexOnly #sDetail{display:none}
   [data-redesign] #sMenu{position:static}
   [data-redesign] #sMenu h1{margin:6px 0 21px 1px}
@@ -739,7 +738,8 @@ lk-r{transition:filter .15s}
   [data-redesign] #sIdx small{margin-top:4px}
   [data-redesign] #sIdx svg:first-child{align-self:flex-start; margin-top:2px}
   [data-redesign] #v-settings #sBack{display:inline-flex; margin:-7px 0 5px -9px; padding:0 6px 0 4px; gap:3px; min-height:36px}
-  [data-redesign] #v-settings .scol{--pad:14px}
+  [data-redesign] #v-settings .scol{--pad:16px}
+  [data-redesign] #v-settings .scol > .card2{padding:14px var(--pad) 10px}
   [data-redesign] #v-settings .kv .btn2.ghost,[data-redesign] #v-settings .sDrive .btn2{height:36px}
   [data-redesign] #v-settings .kv > div{column-gap:12px; padding:13px 0}
   [data-redesign] #v-settings .kv .v{min-width:0; white-space:normal}
@@ -760,3 +760,90 @@ lk-r{transition:filter .15s}
   :root[data-redesign] #v-clients #detail :is(.recbar,.recfilter) select.btn[data-record]{background-image:none; padding-right:8px}
   :root[data-redesign] #v-map #mHomeCc{appearance:auto; -webkit-appearance:auto; background-image:none; padding-right:8px}
 }
+
+/* ---------- Lookout Mxv GlassOS polish: dock clearance, header, Title-Case headings ---------- */
+#main{scroll-padding-bottom:calc(110px + var(--sab))}
+.view:not(.nv),
+.view.nv > :is(.col,.fw),
+#v-clients,
+#v-clients .detail,
+:root[data-redesign] #v-clients .detail,
+:root[data-redesign] #v-clients.showd .detail,
+:root[data-redesign] #v-clients .lk-dev-wrap,
+#v-topo,
+#v-flows,
+#v-logs .lg2,
+#v-map > .col,
+#v-perf > .fw,
+#v-vpn > .fw,
+#v-settings > .col{padding-bottom:calc(110px + var(--sab))}
+@media (max-width:900px){
+  .nv .col,.nv .fw,#v-logs .lg2,#v-map > .col,#v-perf > .fw,#v-vpn > .fw,#v-settings > .col{padding-bottom:calc(110px + var(--sab))}
+}
+@media (max-width:760px){
+  .nv .col,.nv .fw,#v-logs .lg2,#v-map > .col,#v-perf > .fw,#v-vpn > .fw,#v-settings > .col{padding-bottom:calc(110px + var(--sab))}
+}
+/* Clean top header: hide raw hostname when switcher is not active (scope to .top so svg.brand icons stay visible) */
+[data-redesign] .top > .brand:not(.nodesw){display:none}
+[data-redesign] .top .logo{margin-right:auto}
+/* Full-height Logs view with visible Title-Case heading above split cards */
+[data-redesign] #v-logs.on{display:flex; flex-direction:column; height:100%; min-height:0}
+[data-redesign] #v-logs.on > .lk-pghd{flex:none; padding:18px var(--gut,24px) 0}
+[data-redesign] #v-logs.on > .lg2{flex:1 1 auto; height:auto; min-height:0}
+@media (max-width:900px){
+  [data-redesign] #v-logs.on{display:block; height:auto}
+  [data-redesign] #v-logs.on > .lk-pghd{padding:14px 16px 0}
+  [data-redesign] #v-logs.on > .lg2{height:auto}
+}
+/* Consistent Title-Case page headings */
+[data-redesign] .lk-pghd h1,
+[data-redesign] :is(#v-topo,#v-flows) .vh h1,
+[data-redesign] #v-vpn .vhd h1,
+[data-redesign] #v-vpn .vhd h2{margin:0; font-size:22px; line-height:28px; font-weight:600; letter-spacing:-.025em; color:var(--t1)}
+[data-redesign] #v-perf .pfMonitor:not(:has(#pfHelp:not([hidden]))) #pfTitle{font-size:15px; line-height:20px; font-weight:600; letter-spacing:-.01em; color:var(--t2)}
+[data-redesign] #v-perf .pfMonitor:not(:has(#pfHelp:not([hidden]))) .pfControl{justify-content:space-between}
+/* Topology: crisp idle connector lines in light & dark modes */
+:root[data-redesign] #v-topo svg.topo .link{fill:none; stroke:#94A3B8; stroke-width:1.75}
+:root[data-redesign][data-theme="dark"] #v-topo svg.topo .link{stroke:#52525B}
+/* Device detail dual charts (Realtime Traffic, Traffic History): dedicated Y-axis gutter */
+:root[data-redesign] #v-clients .detail .lk-dchart{display:grid; grid-template-columns:max-content minmax(0,1fr); grid-template-rows:120px auto; gap:6px 10px; margin-top:4px; align-items:stretch}
+:root[data-redesign] #v-clients .detail .lk-dchart-y{grid-area:1/1; display:flex; flex-direction:column; justify-content:space-between; align-items:flex-end; font-size:11px; line-height:1; color:var(--t3); font-variant-numeric:tabular-nums; padding:2px 0; white-space:nowrap; user-select:none}
+:root[data-redesign] #v-clients .detail .lk-dchart-plot{grid-area:1/2; position:relative; min-width:0; height:120px; overflow:hidden}
+:root[data-redesign] #v-clients .detail .lk-dchart-plot svg{display:block; width:100%; height:100%}
+:root[data-redesign] #v-clients .detail .lk-dchart-x{grid-area:2/2; display:flex; justify-content:space-between; font-size:12px; color:var(--t3); font-variant-numeric:tabular-nums; min-width:0}
+/* Device detail Last 24 Hours card: dedicated Y-axis gutter and clear spacing between axis and app chips */
+:root[data-redesign] #v-clients .detail .lk-24h-card{gap:14px}
+:root[data-redesign] #v-clients .detail .lk-24h-card .lk-sec-hd{flex-wrap:wrap; row-gap:6px}
+:root[data-redesign] #v-clients .detail .lk-24h-card .lk-24h-chart{display:grid; grid-template-columns:minmax(0,1fr); gap:8px 0; margin-top:6px}
+:root[data-redesign] #v-clients .detail .lk-24h-card .lk-24h-chart.has-y{grid-template-columns:max-content minmax(0,1fr); column-gap:10px}
+:root[data-redesign] #v-clients .detail .lk-24h-card .health-y{grid-area:1/1; position:relative; height:112px; min-width:50px; user-select:none}
+:root[data-redesign] #v-clients .detail .lk-24h-card .health-y .sgy{position:absolute; right:0; left:auto; transform:translateY(-50%); padding:0; background:none; color:var(--t3); font-size:11px; line-height:1; font-variant-numeric:tabular-nums; white-space:nowrap; pointer-events:none}
+:root[data-redesign] #v-clients .detail .lk-24h-card .health{grid-area:1/1; margin:0; height:112px; overflow:hidden; min-width:0}
+:root[data-redesign] #v-clients .detail .lk-24h-card .lk-24h-chart.has-y .health{grid-area:1/2}
+:root[data-redesign] #v-clients .detail .lk-24h-card .hax{grid-area:2/1; margin:0}
+:root[data-redesign] #v-clients .detail .lk-24h-card .lk-24h-chart.has-y .hax{grid-area:2/2}
+:root[data-redesign] #v-clients .detail .lk-24h-card .appsrow{margin-top:2px; padding:14px 0 0; border-top:1px solid var(--line); gap:8px 14px}
+/* Device Statistics card: labeled throughput summary above Signal Quality bar */
+:root[data-redesign] #v-clients .detail .lk-stat-tp{display:grid; gap:10px}
+:root[data-redesign] #v-clients .detail .lk-stat-tp-hd{display:flex; align-items:center; justify-content:space-between; flex-wrap:wrap; gap:6px 12px}
+:root[data-redesign] #v-clients .detail .lk-stat-leg{display:inline-flex; align-items:center; gap:10px; font-size:12px; color:var(--t2)}
+:root[data-redesign] #v-clients .detail .lk-stat-leg span{display:inline-flex; align-items:center; gap:5px}
+:root[data-redesign] #v-clients .detail .lk-stat-leg i{width:8px; height:8px; border-radius:50%; display:inline-block}
+:root[data-redesign] #v-clients .detail .lk-stat-pa{display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); gap:10px 16px; padding:10px 0; border-top:1px solid var(--line); border-bottom:1px solid var(--line)}
+:root[data-redesign] #v-clients .detail .lk-pa-col{display:grid; gap:6px; min-width:0}
+:root[data-redesign] #v-clients .detail .lk-pa-lbl{display:inline-flex; align-items:center; gap:6px; font-size:12px; font-weight:500; color:var(--t2)}
+:root[data-redesign] #v-clients .detail .lk-pa-lbl i{width:7px; height:7px; border-radius:50%; flex:none}
+:root[data-redesign] #v-clients .detail .lk-pa-vals{display:flex; align-items:baseline; justify-content:flex-start; gap:18px; font-variant-numeric:tabular-nums}
+:root[data-redesign] #v-clients .detail .lk-pa-vals span{display:grid; gap:2px; min-width:0}
+:root[data-redesign] #v-clients .detail .lk-pa-vals small{font-size:11px; color:var(--t3); line-height:1.2}
+:root[data-redesign] #v-clients .detail .lk-pa-vals b{font-size:13.5px; font-weight:600; color:var(--t1); line-height:1.25; white-space:nowrap}
+@media (max-width:420px){
+  :root[data-redesign] #v-clients .detail .lk-stat-pa{grid-template-columns:minmax(0,1fr)}
+}
+/* Device MAC address in list & detail hero */
+:root[data-redesign] #v-clients .detail .lk-hero-left{gap:8px}
+:root[data-redesign] #v-clients .detail .lk-hero-meta{margin-top:0}
+:root[data-redesign] #v-clients .detail .lk-hero-sub{line-height:1.4}
+:root[data-redesign] #v-clients .detail .lk-hero-sub .sen{display:inline}
+:root[data-redesign] #v-clients .detail .lk-hero-sub .mono{font-size:11.5px; color:var(--t3); font-variant-numeric:tabular-nums; letter-spacing:.01em}
+:root[data-redesign] #v-clients .clientname small .sen{display:inline}

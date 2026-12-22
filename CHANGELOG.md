@@ -3,9 +3,21 @@
 All notable changes to lookout. Versions follow `packaging/VERSION`; the packages are
 `<version>-r<release>`.
 
-## Unreleased (Upstream v2.1.1 Merge)
+## 1.0.6 (2026-12-22)
 
-Merged upstream `TheRohit/lookout` through **v2.1.1** into Lookout Mxv (`1.0.5.4`) while preserving all Lookout Mxv custom UI, diagnostics, capture, and fork packaging features.
+### Upstream v2.1.1 Merge, Diagnostics Redaction, Auto Home Country & UI Polish
+- **Upstream Lookout v2.1.1 Merge**: Integrated upstream `TheRohit/lookout` through v2.1.1, including `device-rules.js`, `identity.js`, `erase_all_history`, VPN `connectionDetails`, and `.sen` redaction classes.
+- **In-Memory 30s Diagnostics Redaction Toggle**: Added `#pfRedactChk` (checked by default, persisted in `localStorage`, zero flash writes) to redact sensitive identifiers in 30-second diagnostic captures.
+- **Fast `Home country (auto)` Timezone Detection**: Instantly maps router timezones (e.g., `Asia/Kolkata` → India) for the map's home country without waiting on external lookups.
+- **Restored Lookout Mxv UI Polish**:
+  - Restored `Lookout Mxv` branding, `svg.brand` visibility, and synchronous icon decoding (`decoding="sync"`).
+  - Fixed the unsized search `<svg>` black circle artifact and restored the floating Filters popover.
+  - Fixed the `mdLine()` blank device page bug and added bottom-dock scroll clearance (`calc(110px + var(--sab))`).
+  - Added left Y-axis chart gutters with `HH:MM:SS` ticks and a labeled Device Statistics `Realtime Throughput` section.
+  - Moved the device MAC address inline in the Device Detail hero subtitle (`Type · IP · MAC`) with `.sen` privacy redaction and `mono` styling, removing the separate row below the Live pill.
+  - Improved topology connector contrast and routing.
+  - Restored the VPN Live Statistics sidebar and compact 2-column Device Controls VPN layout.
+  - Defaulted Settings to the System section with a red `Reset Data` button.
 
 ## 1.0.5.4
 
