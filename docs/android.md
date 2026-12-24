@@ -4,6 +4,9 @@ The official Android client lives in `android/`. It is a native Compose app that
 `api/x` document as the browser dashboard, so its features follow the router's capabilities and
 `docs/schema.md`; nothing is duplicated on a server.
 
+Screenshots from the mock dashboard (phone 1080×2400, tablet 2560×1600, dark mode) are in
+[`docs-site/public/screens/android-*.png`](../docs-site/public/screens).
+
 ## Sign-in and transport
 
 `POST /api/x?op=login` sets the `lookout_key` cookie. The client keeps that cookie and the base URL

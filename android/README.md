@@ -8,6 +8,10 @@ dashboard. It is not a separate app with its own backend: it signs in to the rou
 
 ![Devices on a tablet](../docs-site/public/screens/android-tablet-devices.png)
 
+More phone and tablet screenshots are in [docs-site/public/screens](../docs-site/public/screens)
+and the [Android docs page](https://therohit.github.io/lookout/docs/android), captured from
+`dev/mock.py`.
+
 ## What it shows
 
 - **Home** — the internet's health, live throughput and history (1H, 24H, 7D, 30D), today's data,
