@@ -8,7 +8,7 @@
 (() => {
 const L = window.LK; if (!L) return;
 const { $, esc, arr, obj, plural, SI } = window.LOOKOUT_KIT, { call, say } = window.LOOKOUT_CALL;
-const P = { data: null, at: 0, rev: null, busy: false, err: '', range: 'h', sort: 'cpu', open: null, hi: null };
+const P = { epoch: 0, data: null, at: 0, rev: null, busy: false, err: '', range: 'h', sort: 'cpu', open: null, hi: null };
 const put = (id, h) => { const el = $(id); if (el && el.__h !== h) { el.innerHTML = h; el.__h = h; } };
 const num = v => typeof v === 'number' && isFinite(v);
 // memory the way Home counts it (kB / 1000), so the two pages agree
@@ -55,13 +55,15 @@ const sw = id => `<i class="psw" style="background:${col(id)}" aria-hidden="true
 /* ---------- data ---------- */
 async function poll() {
   if (P.busy) return; P.busy = true;
+  const epoch = P.epoch;
   try {
-    const j = await call('x', 'perf', null, null, { rev: P.data ? P.rev : null, onRev: r => { P.rev = r; } });
-    if (j !== null) P.data = j;
+    const j = await call('x', 'perf', null, null, { rev: P.data ? P.rev : null, onRev: r => { if (epoch === P.epoch) P.rev = r; } });
+    if (epoch !== P.epoch) return;
+    if (j !== null) P.data = j.disabled ? null : j;
     P.err = '';
   }
-  catch (f) { if (f.kind !== 'auth') P.err = say(f); }
-  P.busy = false; P.at = Date.now(); paint();
+  catch (f) { if (epoch !== P.epoch) return; if (f.kind !== 'auth') P.err = say(f); }
+  P.busy = false; P.at = P.data || P.err ? Date.now() : 0; paint();
 }
 const doc = () => obj(P.data);
 // the history's shares come in tenths of a percent (123 is 12.3%)
@@ -83,7 +85,7 @@ const otherAt = (h, i) => others(h).reduce((a, id) => a + gv(h, id, i), 0);
 const RANGE = { h: 'in the last hour', d: 'in the last 24 hours' };
 
 /* ---------- the page ---------- */
-const wait = (b, s) => put('pfBody', `<h1 class="sr">Performance</h1><div class="wait"><div class="xbig xstate">${b}</div><div class="sub">${s}</div></div>`);
+const wait = (b, s) => put('pfBody', `<div class="wait"><div class="xbig xstate">${b}</div><div class="sub">${s}</div></div>`);
 function paint() {
   const d = doc();
   if (!P.data) return P.err ? wait(`Could not read the ${L.box()}'s performance`, esc(P.err)) : wait('Reading the processor and memory', 'The first numbers arrive in a few seconds.');
@@ -91,7 +93,7 @@ function paint() {
   const h = hist();
   P.shown = new Set(h.t.length >= 2 ? shown(h) : ORDER);
   const was = $('pfBody').__h;
-  put('pfBody', '<h1 class="sr">Performance</h1>' + notice(d) + top(d, h) + `<div class="pfrow">${services(d, h)}<div class="pfside">${memory(d)}${peaks(h)}</div></div>`);
+  put('pfBody', notice(d) + top(d, h) + `<div class="pfrow">${services(d, h)}<div class="pfside">${memory(d)}${peaks(h)}</div></div>`);
   // the charts only when something they show changed (app.js calls draw() every few seconds)
   const key = `${P.at}|${P.range}|${innerWidth}`;
   if ($('pfBody').__h !== was || key !== P.drawn) { P.drawn = key; charts(h); }
@@ -107,6 +109,24 @@ function notice(d) {
     <button class="btn2 ghost" data-pfs="mem" data-pfgo>See what uses it</button></div>`;
 }
 
+function readings(d) {
+  const m = obj(d.mem), s = obj(d.cpu_split);
+  const cpu = [...arr(d.cpu_cores).map((value, i) => [`Core ${i + 1}`, value]),
+    ['Programs', s.user], ['System', s.sys], ['Interrupts', s.irq], ['Idle', s.idle], ['Interrupts per second', d.intr_s, n => n.toLocaleString()]];
+  const mem = [['Available', m.avail], ['Free', m.free], ['Buffers', m.buffers], ['Cached', m.cached],
+    ['Kernel objects', m.slab], ['Reclaimable', m.sreclaim], ['Non-reclaimable', m.sunreclaim]];
+  if (m.swap_total > 0 && num(m.swap_free)) mem.push(['Swap used', m.swap_total - m.swap_free]);
+  const items = [], buttons = [];
+  for (const [key, title, rows, format] of [['cpu', 'Processor details', cpu, pct], ['mem', 'Memory details', mem, mb]]) {
+    const cells = rows.filter(([, value]) => num(value)).map(([label, value, fmt]) =>
+      `<div><dt>${label}</dt><dd>${(fmt || format)(value)}</dd></div>`);
+    if (!cells.length) continue;
+    if (P.readings === key) items.push(...cells);
+    buttons.push(`<button class="btn2 ghost" data-pfd="${key}" aria-expanded="${P.readings === key}" aria-controls="pfReadings">${title}<svg class="li" width="14" height="14" viewBox="0 0 24 24" aria-hidden="true"><path d="m6 9 6 6 6-6"/></svg></button>`);
+  }
+  return buttons.length ? `<div class="pfdetails">${buttons.join('')}<dl id="pfReadings"${items.length ? '' : ' hidden'}>${items.join('')}</dl></div>` : '';
+}
+
 function top(d, h) {
   const m = obj(d.mem), used = num(m.total) && num(m.avail) ? m.total - m.avail : null, ld = arr(d.load), cores = +d.cores || null;
   const peak = h.cpu.length ? Math.max(...h.cpu) : null;
@@ -117,12 +137,12 @@ function top(d, h) {
   const stats = [
     `<div><span class="k">Processor</span><div class="v"><span class="xbig">${num(d.cpu_pct) ? Math.round(d.cpu_pct) : '—'}</span>${num(d.cpu_pct) ? '<span class="u t">%</span>' : ''}</div><span class="note">${[cores ? plural(cores, 'core') : '', load, pk].filter(Boolean).join(' · ')}</span></div>`,
     `<div><span class="k">Memory used</span><div class="v"><span class="xbig">${used == null ? '—' : mbn(used)}</span>${used == null ? '' : `<span class="u">${unit(used)}</span><span class="n">of ${mb(m.total)}</span>`}</div><span class="note">${num(m.avail) ? `${mb(m.avail)} available` : ''}</span></div>`,
-    num(d.temp_c) ? `<div><span class="k">Temperature</span><div class="v"><span class="xbig">${Math.round(d.temp_c)}</span><span class="u t">°C</span></div><span class="note">Processor</span></div>` : ''].filter(Boolean);
+    num(d.temp_c) ? `<div><span class="k">Temperature</span><div class="v"><span class="xbig">${Math.round(d.temp_c)}</span><span class="u t">°C</span></div><span class="note">Highest reading</span></div>` : ''].filter(Boolean);
   const ids = shown(h), oth = others(h).length || arr(d.groups).some(g => !SLOT[g.id]);
   const legend = ids.map(id => `<span>${sw(id)}${esc(name(id))}</span>`).join('') + (oth ? `<span>${sw('sys')}Other services</span>` : '');
   const enough = h.t.length >= 2;
   return card('pftop', `<div class="th"><h2>Processor and memory</h2><div class="r chips" role="group" aria-label="Time range">${[['h', 'Last hour'], ['d', 'Last 24 hours']].map(([k, l]) => `<button class="chip${P.range === k ? ' on' : ''}" data-pfr="${k}" aria-pressed="${P.range === k}">${l}</button>`).join('')}</div></div>
-    <div class="pfnow">${stats.join('')}</div>
+    <div class="pfnow">${stats.join('')}</div>${readings(d)}
     ${enough ? `<div><div class="pfck"><b>Processor by service</b><span class="note">share of the whole processor</span><div class="pflg">${legend}</div></div><div class="pfplot" id="pfCpu"></div></div>
     <div><div class="pfck"><b>Memory used</b><span class="note">dashed line: all ${mb(m.total || 0)}</span></div><div class="pfplot" id="pfMem"></div></div>`
     : `<div class="inset pfnone">${SI.off}<div>The charts fill in as the ${L.box()} keeps readings: the first points within ${P.range === 'h' ? 'two minutes' : 'ten minutes'}.</div></div>`}`);
@@ -310,11 +330,28 @@ function show(h, i, on) {
 function draw() { if (Date.now() - P.at > 10000) poll(); paint(); }
 document.addEventListener('click', e => {
   const t = e.target; if (!t.closest || !t.closest('#v-perf')) return;
+  const details = t.closest('[data-pfd]');
+  if (details) {
+    const key = details.dataset.pfd;
+    P.readings = P.readings === key ? null : key;
+    paint();
+    document.querySelector(`[data-pfd="${key}"]`)?.focus({ preventScroll: true });
+    return;
+  }
   const r = t.closest('[data-pfr]'); if (r) { P.range = r.dataset.pfr; P.hi = null; return paint(); }
-  const s = t.closest('[data-pfs]'); if (s) { P.sort = s.dataset.pfs; paint(); if (s.hasAttribute('data-pfgo')) $('pfSvc')?.scrollIntoView({ block: 'start', behavior: 'smooth' }); return; }
+  const sb = () => matchMedia('(prefers-reduced-motion: reduce)').matches ? 'auto' : 'smooth';
+  const s = t.closest('[data-pfs]'); if (s) { P.sort = s.dataset.pfs; paint(); if (s.hasAttribute('data-pfgo')) $('pfSvc')?.scrollIntoView({ block: 'start', behavior: sb() }); return; }
   const o = t.closest('[data-pfo]'); if (o) { P.open = P.open === o.dataset.pfo ? null : o.dataset.pfo; return paint(); }
-  const k = t.closest('[data-pfi]'); if (k) { const el = $('pfCpu'); if (el) { el.scrollIntoView({ block: 'nearest', behavior: 'smooth' }); show(hist(), +k.dataset.pfi, el); } }
+  const k = t.closest('[data-pfi]'); if (k) { const el = $('pfCpu'); if (el) { el.scrollIntoView({ block: 'nearest', behavior: sb() }); show(hist(), +k.dataset.pfi, el); } }
 });
 addEventListener('resize', () => { if (P.data && document.querySelector('#v-perf.on')) { $('pfBody').__h = null; paint(); } });
-window.LK_PERF = { draw, data: () => P.data };
+function clear() {
+  if (P.busy || P.data || P.at) {
+    P.epoch++;
+    P.busy = false; P.data = P.rev = P.open = P.hi = P.readings = null;
+    P.at = 0; P.err = '';
+    put('pfBody', '');
+  }
+}
+window.LK_PERF = { draw, clear, data: () => P.data };
 })();

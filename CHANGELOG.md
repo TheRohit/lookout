@@ -3,6 +3,163 @@
 All notable changes to lookout. Versions follow `packaging/VERSION`; the packages are
 `<version>-r<release>`.
 
+## Unreleased
+
+### Added
+
+- **Android app**: a native client in `android/` for phones and tablets, with the dashboard,
+  devices and actions, insights and usage, the map, topology, Wi-Fi, access points, per-device
+  VPN, live connections, performance and settings. It reads the router's existing `api/x` API,
+  keeps the access key encrypted on the device, and has no account or cloud service of its own.
+
+## 2.1.1: steady collector memory
+
+### Fixed
+
+- The collector's memory no longer creeps up over the day on busy routers. The data map's
+  server list is capped and drops servers unused for 30 minutes even with the map closed (it
+  could reach several MB); the location cache takes about a quarter of the memory; a finished
+  Insights day reopened at midnight is packed again within a minute; "using now" lookups are
+  dropped after 10 minutes for wired and IPv6 devices too; and Lua frees memory sooner
+  on routers over 128 MB (peak heap about 1.4 MB lower in a 7.5 MB model, for about 14% more
+  collector time per MB). On a 512 MB test router the collector held at 13.3 MB through
+  midnight, where 2.1.0 had grown to 17.3 MB.
+- `memdump.json` also counts the address cache, the map's server list and probe results,
+  "using now" devices, today's per-device domains, and splits RSS into anonymous and file pages.
+
+## 2.1.0: its own web server, 67x lighter refreshes, live updates
+
+### Changed
+
+- Dashboard refreshes use 67x less processor time (14 ms to 0.21 ms) and start no extra
+  programs; refreshes with nothing new use 190x less. The package runs its own web server
+  and needs `libubus-lua` instead of `uhttpd` (LuCI keeps its own).
+- Live pages update 0.13 s after the router sees a change, instead of up to 2 s later.
+- Each refresh sends only what changed: 0.9 kB on a quiet network instead of 3.7 kB.
+- 21% less collector RAM on a live router after 5 hours (17.8 to 14.0 MB); Insights saves
+  21x faster with 79% less memory.
+- 951 kB smaller install, and no more programs started every 2 s for Wi-Fi, wired ports
+  and latency checks.
+- AdGuard Home is asked 5-15x less often; pages that don't show live data refresh every
+  6 s instead of 2 s.
+
+### Fixed
+
+- Browsers and caches no longer keep old dashboard files after an update.
+- Standalone installs behind `uhttpd` answer the live page in 3.9 ms instead of 14 ms.
+
+## 2.0.1
+
+- Install the latest release when Update now starts
+
+## 2.0.0: much faster, half the RAM, smaller on flash
+
+### Changed
+
+- Up to 204x faster storage checks, 136x faster temperature reads, 11x faster interface
+  scans, 5x faster live snapshots, and 44% faster connection scanning (95% smaller spikes).
+- Built-in dashboard loads 15-41x faster, live API answers 9x faster, and browser skips
+  hidden or unchanged redraws.
+- 35-55% less router RAM (~3.2 MB idle) with automatic low-memory mode on <=128 MB routers.
+- ~570-600 KB smaller on flash, skips unchanged history writes, and uses offline system fonts.
+
+### Added
+
+- 6 GHz Wi-Fi room coverage with tri-band comparison and band-pinned advice.
+
+### Fixed
+
+- Big-endian MIPS IPv4 addresses, NTP clock-jump skew, 32-bit counter wraps, and HT MCS 32 /
+  6 GHz Wi-Fi reporting.
+- Verified cloud sync replies, upload/ad-blocker locking, IPv6 TLS checks, and HTTP framing.
+
+### Development
+
+- Automated CI across OpenWrt 24.10 & 25.12, UI, Worker, API contract, schema, and docs.
+
+## 1.0.8
+
+### Added
+
+- Turn **Performance monitoring** off or on from **Performance** or **Settings → Recording & history**.
+  Turning it off stops background scans and history updates for processor and memory use by service.
+
+## 1.0.7: a year of history on a USB drive, and a deeper device page
+
+### Added
+
+- **History on a USB drive**: keep up to 12 months of daily usage, Insights and Data map
+  history on a USB drive, without cloud sync. Setup checks the drive has room first.
+- **Settings → Recording & history** shows free space, how many days fit, and how much space
+  each history length needs. Without a USB drive you can keep up to 90 days on the router if
+  it has room, or 7 days in memory.
+- **Use the AdGuard Home you already run** (Settings → Blocking): lookout shows whether it is
+  protecting, filtering and how big its lists are, without changing your DNS or reinstalling it.
+- **A device's page has four tabs**: Overview (route, apps, live speeds), Activity (lookups and
+  connections you can search, sort and pause), Logs (joins, leaves, band and access point
+  changes) and Controls (block, VPN, capture, pause recording, erase history).
+- **Erase all history** (Settings → Recording) clears saved activity and pending uploads for
+  every device. Network settings and privacy choices stay.
+- **Blocked domains**: block exact site names with the built-in blocker, even with the
+  automatic list off.
+- **VPN**: open Connection details on a VPN card for its address, endpoint, last handshake,
+  speeds and totals.
+- **Performance**: Processor details (each core) and Memory details (free, cache, buffers, swap).
+- **Data map**: choose your home country. It sets where the map starts and what counts as
+  international.
+
+### Changed
+
+- Settings is split into six sections. Pick one from the sidebar, or from the list on a phone.
+- Device names: a name you set comes first, then the router's DHCP name, then names the device
+  announces. Garbled names are ignored.
+- Router temperature uses the hardware sensors when the router has no thermal zones.
+
+### Fixed
+
+- Cloud sync to Turso said "nothing sent yet" for destinations added in Settings, even while
+  uploads worked. It now shows the last upload and any error.
+- If an ad blocker install is cut off, you can retry it before setup ends. Packages and settings
+  you already had are left alone.
+- Connectivity Logs were empty on some routers.
+- On phones, tapping a device sometimes did nothing while the list refreshed.
+- Data map's Today showed the wrong day when your time zone is ahead of UTC.
+
+### Development
+
+- Test downloads build from the staging branch; stable releases build from main.
+
+## 1.0.6
+
+### Changed
+
+- **Devices** (#28, #69, #75) uses local names, models and advertised services to
+  identify devices. Search by manufacturer or model and open **Name and type** to
+  see why a device matched, choose a different type or upload a custom icon.
+- **Daily usage** opens logs filtered to the selected device.
+- **Privacy mode** hides the saved device type until you turn it off. Renaming a
+  private device preserves that choice.
+- **Cloud sync** (#70, #80) lets you choose Automatic, curl or OpenSSL for databases
+  and webhooks. Automatic prefers curl with HTTPS support and falls back to OpenSSL.
+  On supported routers, you can install a missing client directly from **Advanced**.
+- Destination switches take effect immediately. Turning a destination on saves the
+  current form, including the data sharing level. Turning it off stops uploads and
+  keeps unfinished edits in the form.
+
+### Fixed
+
+- Lookout keeps complete records from partial device announcements and can still
+  identify a device when it reports a blank manufacturer.
+- Only offline devices with a valid MAC address and no current type clues can use a
+  remembered type. Failed icon loads retry automatically without blocking edits.
+- Dropdown arrows have consistent spacing across the dashboard and setup.
+- **Turso** URLs starting with `turso://` work on the router and in the Worker,
+  including URLs with a trailing slash. **Test connection** reports invalid addresses
+  before asking you to re-enter a saved token.
+- **Cloud sync** refreshes status during saves and installs and avoids repeated HTTPS
+  client checks. Clicking the status text no longer toggles a destination. The editor
+  locks while removing a destination.
+
 ## 1.0.5
 
 - **USB history free-space check** (#57): check storage space on the active history drive (`data_dir` / USB mount) instead of router flash, eliminating false "low space" warnings when history is stored on USB.
@@ -15,19 +172,6 @@ All notable changes to lookout. Versions follow `packaging/VERSION`; the package
 - **Setup dnsmasq recovery** (#65): verify a new dnsmasq daemon is running after enabling DNS query logging, recover a stopped dnsmasq automatically, and make **Retry failed step** redo the restart cleanly.
 
 ## 1.0.4
-
-- Using now: live per-app speeds, media-CDN gating, and conntrack skip fix
-- Optimize remote dashboard access over Cloudflare Tunnel
-- Harden storage writes, web read checks, polling focus, and Wi-Fi signal scoring
-
-## Unreleased
-
-### Added
-
-- **Android app**: a native client in `android/` for phones and tablets, with the dashboard,
-  devices and actions, insights and usage, the map, topology, Wi-Fi, access points, per-device
-  VPN, live connections, performance and settings. It reads the router's existing `api/x` API,
-  keeps the access key encrypted on the device, and has no account or cloud service of its own.
 
 ### Changed
 
@@ -89,14 +233,6 @@ All notable changes to lookout. Versions follow `packaging/VERSION`; the package
 - Map: avoided an immediate duplicate `op=ins&map=1` fetch right after the page's parallel prefetch.
 
 ## 1.0.3
-
-- DNS: upstream provider selector, active-first Home ping, and LAN-safe AdGuard Home defaults
-- Fix Wi-Fi link scoring, AP radio counts, 802.11s warnings, and room coverage polling
-- Performance: keep the history across a restart, and explain every gap
-- Docs: VPN, Performance and access points in the README, fresh screenshots
-- Demo: every feature on, 1.0.1 offered, a GitHub link
-
-## Unreleased
 
 ### Added
 

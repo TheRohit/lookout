@@ -468,6 +468,11 @@ T.test("geo: seek + page cache answers like a full scan; home country from the W
   local x = secs[1][1500]
   local ip = string.format("%d.%d.%d.%d", math.floor(x[1] / 16777216), math.floor(x[1] / 65536) % 256, math.floor(x[1] / 256) % 256, x[1] % 256)
   T.eq((GEO.where(ip)), ccs[x[3] + 1])
+  -- the cache holds one packed number per address: a cached answer is the full answer
+  local want_og = orgs[ref(2, x[1], 0) + 1]
+  T.eq(type(I.q.geo.cache[ip]), "number", "packed")
+  local cc2, og2 = GEO.where(ip)
+  T.eq(cc2, ccs[x[3] + 1], "cached country"); T.eq(og2, want_og, "cached owner")
   -- home: a CGNAT WAN address is skipped; config wins
   -- (the first range that starts on a public address: 0/8, private, CGNAT and multicast never are)
   local ISP = require "lookout.isp"
@@ -496,4 +501,63 @@ T.test("geo: path finds geo.bin next to the program when the data dir has none a
   T.writef(tmp .. "/data/geo.bin", "y")
   T.eq(GEO.path({ data_dir = tmp .. "/data", base = tmp .. "/base" }), tmp .. "/data/geo.bin")   -- `lookout geo update` wins
   os.execute("rm -rf " .. tmp)
+end)
+
+T.test("USB: a rolling year fits in 35 live summaries and paged daily files, with no sync", function()
+  local ST = require "lookout.store"
+  local I = require "lookout.analytics.insights"
+  local archive = require "lookout.ins_archive"
+  local Days = require "lookout.analytics.days"
+  local tmp = T.tmpdir()
+  local cfg = { data_dir = tmp .. "/usb/data", run_dir = tmp .. "/run", storage_mode = "usb", history_days = 365, insights_days = 365 }
+  sys.setup({}); sys.mkdir(cfg.data_dir, cfg.run_dir)
+  local mounted = "/dev/sda1 " .. tmp .. "/usb ext4 rw 0 0\n"
+  local L = { cfg = cfg, P = {} }
+  local t = sys.time()
+  local function date(n) return ST.first_day(t, n + 1) end
+  local dir = cfg.data_dir .. archive.DIR
+  fake_mounts(mounted, function()
+    ST.setup(cfg); Days.init(L); I.init(L)
+    for i = 365, 0, -1 do
+      local day = date(i)
+      I.INS.days[day] = { rx = i, geo = { v = 2, dg = { a = {}, b = {} } }, dev = { a = {}, b = {} } }
+      T.ok(sys.writef(Days.DIR .. "/" .. day .. ".json", "{}"))
+    end
+    I.INS.out = { { t - 360 * 86400, t - 360 * 86400 + 80, "drop" } }
+    I.save(t, false, true); Days.prune()
+    T.eq(#Days.list(), 365); T.eq(#sys.ls(dir), 364)
+    local hot = sys.loadjson(cfg.run_dir .. "/ins.json")
+    T.ok(hot.days[date(34)]); T.eq(hot.days[date(35)], nil)
+    T.eq(sys.loadjson(cfg.data_dir .. "/ins.json").days[date(35)], nil)
+    local cursor, count, outages = date(370), 0, 0
+    repeat
+      local page = archive.page(cfg.data_dir, cursor, 365)
+      local n = 0
+      for k in pairs(page.days) do T.ok(k >= cursor and k >= date(364)); n = n + 1 end
+      T.ok(n > 0 and n <= 31)
+      cursor, count, outages = page.next, count + n, outages + #page.out
+    until not cursor
+    T.eq(count, 364); T.eq(outages, 1)
+    I.init(L)
+    T.ok(I.erase("a", require("lookout.analytics.privacy").day))
+    local old = sys.loadjson(dir .. "/" .. date(364) .. ".json").day
+    T.eq(old.rx, 364); T.eq(old.dev.a, nil); T.eq(old.geo.dg.a, nil); T.ok(old.dev.b)
+  end)
+  fake_mounts("", function()
+    T.eq(ST.check(t), "lost"); T.eq(ST.days(), 7)
+    I.save(t, false, true)
+    T.eq(#Days.list(), 1, "the USB file list must not leak into the temporary store")
+    T.eq(sys.stat(dir), nil, "no archive in the temporary RAM store")
+  end)
+  fake_mounts(mounted, function()
+    T.eq(ST.check(t), "back"); T.eq(ST.days(), 365)
+    T.eq(#Days.list(), 365, "reconnected drive is visible immediately")
+    cfg.insights_days = 90
+    I.save(t, false, true)
+    T.eq(#sys.ls(dir), 89); T.ok(sys.exists(dir .. "/" .. date(89) .. ".json"))
+    cfg.insights_days = 35; I.init(L); I.save(t, false, true)
+    T.eq(#sys.ls(dir), 0)
+  end)
+  sys.setup({}); ST.setup({ data_dir = tmp .. "/data", run_dir = tmp .. "/run", storage_mode = "flash" })
+  sys.exec("rm -rf " .. tmp)
 end)
