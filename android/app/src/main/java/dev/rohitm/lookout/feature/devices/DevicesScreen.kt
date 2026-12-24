@@ -141,6 +141,11 @@ fun DevicesScreen(repository: LookoutRepository, dashboard: DashboardState, onOp
                 compareBy<DeviceListItem> { it.info.displayName.lowercase() }
                     .thenBy { it.device.mac.lowercase() }
             )
+            "last" -> matching.sortedWith(
+                compareBy<DeviceListItem> { it.device.offline }
+                    .thenByDescending { it.device.lastSeen ?: 0L }
+                    .thenByDescending { it.device.firstSeen ?: 0L }
+            )
             "signal" -> matching.sortedWith(
                 compareBy<DeviceListItem> { it.device.signal == null }
                     .thenByDescending { it.device.signal ?: Int.MIN_VALUE }
@@ -271,7 +276,7 @@ fun DevicesScreen(repository: LookoutRepository, dashboard: DashboardState, onOp
 
                 item {
                     SegmentedChips(
-                        options = listOf("traffic" to "Traffic", "name" to "Name", "signal" to "Signal"),
+                        options = listOf("traffic" to "Traffic", "name" to "Name", "last" to "Last seen", "signal" to "Signal"),
                         selected = sortKey,
                         onSelect = { sortKey = it },
                         modifier = Modifier.fillMaxWidth(),

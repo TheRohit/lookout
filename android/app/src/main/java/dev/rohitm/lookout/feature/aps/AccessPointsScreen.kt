@@ -12,12 +12,14 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
@@ -26,10 +28,12 @@ import androidx.compose.material.icons.outlined.Router
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -44,7 +48,11 @@ import dev.rohitm.lookout.data.DashboardState
 import dev.rohitm.lookout.data.LookoutPeer
 import dev.rohitm.lookout.data.LookoutRepository
 import dev.rohitm.lookout.data.LookoutState
+import dev.rohitm.lookout.data.NodeInfo
 import dev.rohitm.lookout.data.RadioInfo
+import kotlinx.coroutines.launch
+import kotlinx.serialization.json.buildJsonObject
+import kotlinx.serialization.json.put
 import dev.rohitm.lookout.ui.brand.DeviceAvatar
 import dev.rohitm.lookout.ui.components.EmptyState
 import dev.rohitm.lookout.ui.components.ErrorNotice
@@ -70,6 +78,7 @@ fun AccessPointsScreen(repository: LookoutRepository, dashboard: DashboardState)
     val state = dashboard.state
     val session by repository.session.collectAsStateWithLifecycle()
     val context = LocalContext.current
+    val scope = rememberCoroutineScope()
     val baseUrl = session?.baseUrl
     val pageUrl = baseUrl?.trimEnd('/')?.plus("/access-points")
     var openError by remember { mutableStateOf<String?>(null) }
@@ -82,38 +91,76 @@ fun AccessPointsScreen(repository: LookoutRepository, dashboard: DashboardState)
     }
 
     if (state == null) {
-        Column(
-            Modifier
-                .fillMaxSize()
-                .padding(horizontal = 16.dp),
-        ) {
-            Spacer(Modifier.height(18.dp))
-            PageHeader("Access points", "Every box that gives out Wi-Fi")
-            Spacer(Modifier.height(16.dp))
-            if (dashboard.error != null) {
-                ErrorNotice(dashboard.error, onRetry = null)
-            } else {
-                LoadingBlock(height = 150.dp)
-                Spacer(Modifier.height(14.dp))
-                LoadingBlock(height = 150.dp)
+        Box(Modifier.fillMaxSize(), contentAlignment = Alignment.TopCenter) {
+            Column(
+                Modifier
+                    .fillMaxHeight()
+                    .widthIn(max = 1000.dp)
+                    .fillMaxWidth()
+                    .padding(horizontal = 16.dp),
+            ) {
+                Spacer(Modifier.height(18.dp))
+                PageHeader("Access points", "Every box that gives out Wi-Fi")
+                Spacer(Modifier.height(16.dp))
+                if (dashboard.error != null) {
+                    ErrorNotice(dashboard.error, onRetry = null)
+                } else {
+                    LoadingBlock(height = 150.dp)
+                    Spacer(Modifier.height(14.dp))
+                    LoadingBlock(height = 150.dp)
+                }
+                Spacer(Modifier.height(24.dp))
             }
-            Spacer(Modifier.height(24.dp))
         }
         return
     }
 
     val boxes = remember(state) { boxSummaries(state) }
     val accessPoints = boxes.filter { !it.self }
-    val otherLookouts = remember(state) {
-        state.lookouts.filter { peer ->
-            peer.confirmed != true && state.nodes.none { it.id == peer.id }
+    val otherLookouts = remember(state) { state.lookouts }
+    val missingLookouts = remember(state) { state.lookoutsMissing }
+    var peerBusy by remember { mutableStateOf<String?>(null) }
+    var peerMessage by remember { mutableStateOf<String?>(null) }
+    var peerError by remember { mutableStateOf(false) }
+    fun confirmPeer(peer: LookoutPeer, on: Boolean, replace: String? = null) {
+        val key = peer.id + "@" + peer.url
+        if (peerBusy != null) return
+        peerBusy = key
+        peerMessage = null
+        scope.launch {
+            try {
+                val body = buildJsonObject {
+                    put("id", peer.id)
+                    val addr = peer.url.removePrefix("http://").substringBefore("/").substringBefore(":")
+                    put("addr", addr)
+                    put("on", on)
+                    if (on) {
+                        put("url", peer.url)
+                        replace?.let { put("replace", it) }
+                    }
+                }
+                repository.apiAction("peer_confirm", body)
+                repository.refresh()
+                peerError = false
+                peerMessage = when {
+                    !on -> peer.name.ifBlank { "lookout" } + " removed from the menu."
+                    replace != null -> peer.name.ifBlank { "lookout" } + " uses this address now."
+                    else -> peer.name.ifBlank { "lookout" } + " added to the menu."
+                }
+            } catch (e: Exception) {
+                peerError = true
+                peerMessage = repository.messageFor(e)
+            } finally {
+                peerBusy = null
+            }
         }
     }
     val clashLines = remember(boxes) { channelClashLines(boxes) }
     val devicesOnBoxes = boxes.sumOf { it.devices.size }
 
+    Box(Modifier.fillMaxSize(), contentAlignment = Alignment.TopCenter) {
     LazyColumn(
-        modifier = Modifier.fillMaxSize(),
+        modifier = Modifier.fillMaxHeight().widthIn(max = 1000.dp).fillMaxWidth(),
         contentPadding = PaddingValues(start = 16.dp, top = 18.dp, end = 16.dp, bottom = 28.dp),
         verticalArrangement = Arrangement.spacedBy(14.dp),
     ) {
@@ -129,11 +176,20 @@ fun AccessPointsScreen(repository: LookoutRepository, dashboard: DashboardState)
         }
 
         boxes.forEach { box ->
-            item { BoxPanel(box) }
+            item { BoxPanel(box, state) }
         }
 
-        if (otherLookouts.isNotEmpty()) {
-            item { FoundLookouts(otherLookouts) }
+        if (otherLookouts.isNotEmpty() || missingLookouts.isNotEmpty()) {
+            item {
+                FoundLookouts(
+                    lookouts = otherLookouts,
+                    missing = missingLookouts,
+                    busyKey = peerBusy,
+                    message = peerMessage,
+                    messageError = peerError,
+                    onConfirm = { peer, on, replace -> confirmPeer(peer, on, replace) },
+                )
+            }
         }
 
         if (accessPoints.isEmpty()) {
@@ -188,6 +244,7 @@ fun AccessPointsScreen(repository: LookoutRepository, dashboard: DashboardState)
             )
         }
     }
+    }
 }
 
 /* ---------------------------------------------------------------- the boxes */
@@ -211,6 +268,7 @@ private data class BoxSummary(
     val self: Boolean,
     val radios: List<RadioInfo>,
     val devices: List<ClientDevice>,
+    val node: NodeInfo? = null,
 )
 
 private fun boxSummaries(state: LookoutState): List<BoxSummary> {
@@ -242,6 +300,7 @@ private fun boxSummaries(state: LookoutState): List<BoxSummary> {
         self = true,
         radios = state.radios,
         devices = state.devices.filter { it.node.isNullOrBlank() },
+        node = selfNode,
     )
 
     val accessPoints = state.nodes.filter { !it.self }.map { node ->
@@ -295,7 +354,7 @@ private fun boxSummaries(state: LookoutState): List<BoxSummary> {
 }
 
 @Composable
-private fun BoxPanel(box: BoxSummary) {
+private fun BoxPanel(box: BoxSummary, state: LookoutState) {
     val colors = LookoutTheme.colors
     var expanded by remember(box.id) { mutableStateOf(false) }
     val weak = box.devices.count { (it.signal ?: 0) < WeakDbm && it.link?.type == "wifi" }
@@ -389,6 +448,37 @@ private fun BoxPanel(box: BoxSummary) {
                 box.stations?.let { KeyValueRow("Wi-Fi devices", it.toString()) }
                 if (!box.self) {
                     box.source?.let { KeyValueRow("Read by", sourceLabel(it)) }
+                    box.node?.via?.let { KeyValueRow("Devices from", when (it) {
+                        "ubus" -> "Its device list"
+                        "lookout" -> "lookout on it"
+                        "ping" -> "Answering checks only"
+                        else -> it
+                    }) }
+                    box.node?.transport?.let { KeyValueRow("Link", if (it == "ssh") "Private SSH link" else "Local web sign-in") }
+                    box.node?.live?.let { live ->
+                        KeyValueRow("Join/leave feed", when (live) {
+                            "on" -> "On"
+                            "needs_permission" -> "Needs sign-in again"
+                            else -> "Polling only"
+                        })
+                    }
+                    box.node?.parent?.let { parent ->
+                        val parentName = state.nodes.firstOrNull { it.apId == parent.node || it.id == parent.node }?.name
+                            ?.takeIf { it.isNotBlank() }
+                        KeyValueRow("Plugged into", (parentName ?: "Access point") + " · port " + parent.port)
+                    }
+                    box.node?.ports?.takeIf { it.isNotEmpty() }?.forEach { port ->
+                        KeyValueRow(
+                            "Port " + port.name,
+                            listOfNotNull(
+                                if (port.up) "up" else "link down",
+                                port.speedMbps?.let { it.toString() + " Mbps" },
+                                if (port.uplink) "uplink" else (if (port.n == 1) "1 device" else port.n.toString() + " devices"),
+                            ).joinToString(" · "),
+                        )
+                    }
+                    box.node?.osVersion?.let { KeyValueRow("OpenWrt", it) }
+                    box.node?.flashAvailKb?.let { free -> KeyValueRow("Free storage", Fmt.bytes(free * 1024)) }
                     box.lastOk?.let { KeyValueRow("Last answer", Fmt.ago(it)) }
                 }
 
@@ -537,55 +627,102 @@ private fun BoxDeviceRow(device: ClientDevice) {
 /* ---------------------------------------------------------------- found boxes */
 
 @Composable
-private fun FoundLookouts(peers: List<LookoutPeer>) {
+private fun FoundLookouts(
+    lookouts: List<LookoutPeer>,
+    missing: List<LookoutPeer>,
+    busyKey: String?,
+    message: String?,
+    messageError: Boolean,
+    onConfirm: (LookoutPeer, Boolean, String?) -> Unit,
+) {
     val colors = LookoutTheme.colors
     Panel {
-        SectionHeader("Found on your network", note = if (peers.size == 1) "1 box" else peers.size.toString() + " boxes")
+        SectionHeader("Other lookouts", note = (lookouts.size + missing.size).let { if (it == 1) "1 box" else "$it boxes" })
         Text(
-            "These boxes answer as lookout. Add one as an access point from the router's dashboard to see its devices and signal here.",
+            "These boxes answer as lookout on your network. Add one to the menu to switch to its dashboard, or name it as an access point on the router's dashboard to see its devices here.",
             style = MaterialTheme.typography.bodySmall,
             color = colors.textSecondary,
             modifier = Modifier.padding(top = 4.dp, bottom = 6.dp),
         )
-        peers.forEachIndexed { index, peer ->
+        if (message != null) {
+            Text(
+                message,
+                style = MaterialTheme.typography.bodySmall,
+                color = if (messageError) colors.redText else colors.greenText,
+                modifier = Modifier.padding(bottom = 6.dp),
+            )
+        }
+        val rows = lookouts.map { it to false } + missing.map { it to true }
+        rows.forEachIndexed { index, (peer, isMissing) ->
             if (index > 0) InsetDivider()
-            Row(
-                modifier = Modifier.fillMaxWidth().padding(vertical = 8.dp),
-                verticalAlignment = Alignment.CenterVertically,
-            ) {
-                Box(
-                    Modifier.size(30.dp).clip(RoundedCornerShape(8.dp)).background(colors.soft),
-                    contentAlignment = Alignment.Center,
-                ) {
-                    Icon(Icons.Outlined.Router, null, tint = colors.textSecondary, modifier = Modifier.size(17.dp))
+            val key = peer.id + "@" + peer.url
+            val busy = busyKey == key
+            Column(Modifier.fillMaxWidth().padding(vertical = 8.dp)) {
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Box(
+                        Modifier.size(30.dp).clip(RoundedCornerShape(8.dp)).background(colors.soft),
+                        contentAlignment = Alignment.Center,
+                    ) {
+                        Icon(Icons.Outlined.Router, null, tint = colors.textSecondary, modifier = Modifier.size(17.dp))
+                    }
+                    Spacer(Modifier.width(10.dp))
+                    Column(Modifier.weight(1f)) {
+                        Text(
+                            peer.name.takeIf { it.isNotBlank() } ?: "Unnamed lookout",
+                            style = MaterialTheme.typography.bodyMedium,
+                            color = if (isMissing) colors.textSecondary else colors.text,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                        )
+                        Text(
+                            listOfNotNull(
+                                peer.url.removePrefix("http://").removePrefix("https://").trimEnd('/').takeIf { it.isNotBlank() },
+                                if (peer.confirmed) "In menu" else null,
+                                if (peer.sameId == true) "Same id on another address" else null,
+                                if (isMissing) "Not found now" else modeLabel(peer.mode),
+                                peer.model,
+                            ).joinToString(" · "),
+                            style = MaterialTheme.typography.bodySmall,
+                            color = colors.textTertiary,
+                            maxLines = 2,
+                            overflow = TextOverflow.Ellipsis,
+                        )
+                        peer.lastSeen?.takeIf { it > 0 }?.let { seen ->
+                            Text(
+                                "Seen " + Fmt.ago(seen),
+                                style = MaterialTheme.typography.labelSmall,
+                                color = colors.textTertiary,
+                            )
+                        }
+                    }
+                    Spacer(Modifier.width(8.dp))
+                    when {
+                        busy -> androidx.compose.material3.CircularProgressIndicator(Modifier.size(16.dp), strokeWidth = 2.dp, color = colors.textSecondary)
+                        isMissing || peer.confirmed -> TextButton(
+                            onClick = { onConfirm(peer, false, null) },
+                            contentPadding = PaddingValues(horizontal = 6.dp),
+                        ) { Text(if (isMissing) "Remove" else "Remove from menu", style = MaterialTheme.typography.labelMedium, color = colors.blue) }
+                        else -> TextButton(
+                            onClick = { onConfirm(peer, true, null) },
+                            contentPadding = PaddingValues(horizontal = 6.dp),
+                        ) { Text("Add to menu", style = MaterialTheme.typography.labelMedium, color = colors.blue) }
+                    }
                 }
-                Spacer(Modifier.width(10.dp))
-                Column(Modifier.weight(1f)) {
-                    Text(
-                        peer.name.takeIf { it.isNotBlank() } ?: "lookout box",
-                        style = MaterialTheme.typography.bodyMedium,
-                        color = colors.text,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis,
-                    )
-                    Text(
-                        listOfNotNull(
-                            peer.url.removePrefix("http://").removePrefix("https://").trimEnd('/').takeIf { it.isNotBlank() },
-                            modeLabel(peer.mode),
-                            peer.model,
-                        ).joinToString(" · "),
-                        style = MaterialTheme.typography.bodySmall,
-                        color = colors.textTertiary,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis,
-                    )
+                if (peer.confirmedAddr != null && !isMissing) {
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        Text(
+                            "In menu at " + peer.confirmedAddr,
+                            style = MaterialTheme.typography.bodySmall,
+                            color = colors.yellowText,
+                            modifier = Modifier.weight(1f),
+                        )
+                        TextButton(
+                            onClick = { onConfirm(peer, true, peer.confirmedAddr) },
+                            enabled = !busy,
+                            contentPadding = PaddingValues(horizontal = 6.dp),
+                        ) { Text("Use this address", style = MaterialTheme.typography.labelMedium, color = colors.blue) }
+                    }
                 }
-                Spacer(Modifier.width(8.dp))
-                Text(
-                    if (peer.lastSeen > 0) "Seen " + Fmt.ago(peer.lastSeen) else "Not heard",
-                    style = MaterialTheme.typography.labelSmall,
-                    color = colors.textTertiary,
-                )
             }
         }
     }

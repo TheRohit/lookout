@@ -6,20 +6,41 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.outlined.DevicesOther
+import androidx.compose.material.icons.outlined.AcUnit
+import androidx.compose.material.icons.outlined.Bolt
+import androidx.compose.material.icons.outlined.CleaningServices
+import androidx.compose.material.icons.outlined.DirectionsCar
+import androidx.compose.material.icons.outlined.Dns
+import androidx.compose.material.icons.outlined.Headphones
+import androidx.compose.material.icons.outlined.Hub
+import androidx.compose.material.icons.outlined.Kitchen
+import androidx.compose.material.icons.outlined.Lan
 import androidx.compose.material.icons.outlined.Laptop
+import androidx.compose.material.icons.outlined.Lightbulb
+import androidx.compose.material.icons.outlined.Lock
+import androidx.compose.material.icons.outlined.MenuBook
+import androidx.compose.material.icons.outlined.PhotoCamera
+import androidx.compose.material.icons.outlined.PlayCircle
+import androidx.compose.material.icons.outlined.Power
+import androidx.compose.material.icons.outlined.Print
 import androidx.compose.material.icons.outlined.Sensors
 import androidx.compose.material.icons.outlined.Smartphone
 import androidx.compose.material.icons.outlined.Speaker
+import androidx.compose.material.icons.outlined.SportsEsports
+import androidx.compose.material.icons.outlined.Storage
 import androidx.compose.material.icons.outlined.Tablet
 import androidx.compose.material.icons.outlined.Tv
+import androidx.compose.material.icons.outlined.Watch
 import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.res.painterResource
@@ -29,7 +50,12 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import dev.rohitm.lookout.R
 import dev.rohitm.lookout.data.ClientDevice
+import dev.rohitm.lookout.feature.devices.DeviceType
+import dev.rohitm.lookout.feature.devices.classifyDevice
 import dev.rohitm.lookout.ui.theme.LookoutTheme
+
+/** Private device icons uploaded to the router, already decoded for Compose. */
+val LocalDeviceIcons = staticCompositionLocalOf<Map<String, ImageBitmap>> { emptyMap() }
 
 private fun initials(name: String): String {
     val words = name.trim().split(Regex("[\\s._-]+")).filter { it.isNotBlank() }
@@ -132,6 +158,62 @@ private fun deviceBrandName(device: ClientDevice): String? {
     }
 }
 
+private fun typeIcon(type: DeviceType): androidx.compose.ui.graphics.vector.ImageVector? = when (type) {
+    DeviceType.Phone -> Icons.Outlined.Smartphone
+    DeviceType.Tablet -> Icons.Outlined.Tablet
+    DeviceType.Laptop, DeviceType.Pc -> Icons.Outlined.Laptop
+    DeviceType.Tv, DeviceType.Media -> Icons.Outlined.Tv
+    DeviceType.Speaker -> Icons.Outlined.Speaker
+    DeviceType.Camera -> Icons.Outlined.PhotoCamera
+    DeviceType.Light -> Icons.Outlined.Lightbulb
+    DeviceType.Plug -> Icons.Outlined.Power
+    DeviceType.Climate -> Icons.Outlined.AcUnit
+    DeviceType.Console -> Icons.Outlined.SportsEsports
+    DeviceType.Printer -> Icons.Outlined.Print
+    DeviceType.Server -> Icons.Outlined.Dns
+    DeviceType.Storage -> Icons.Outlined.Storage
+    DeviceType.Gw, DeviceType.Network -> Icons.Outlined.Lan
+    DeviceType.Wearable -> Icons.Outlined.Watch
+    DeviceType.Vacuum -> Icons.Outlined.CleaningServices
+    DeviceType.Appliance -> Icons.Outlined.Kitchen
+    DeviceType.Hub -> Icons.Outlined.Hub
+    DeviceType.Lock -> Icons.Outlined.Lock
+    DeviceType.Vehicle -> Icons.Outlined.DirectionsCar
+    DeviceType.Energy -> Icons.Outlined.Bolt
+    DeviceType.Audio -> Icons.Outlined.Headphones
+    DeviceType.Reader -> Icons.Outlined.MenuBook
+    DeviceType.Sensor, DeviceType.Iot, DeviceType.Board -> Icons.Outlined.Sensors
+    DeviceType.Unknown -> null
+}
+
+@Composable
+fun DeviceAvatar(device: ClientDevice, size: Dp = 40.dp) {
+    val colors = LookoutTheme.colors
+    val brand = deviceBrandName(device)
+    val info = remember(device) { classifyDevice(device) }
+    val category = typeIcon(info.type) ?: deviceCategoryIcon(device)
+    val custom = LocalDeviceIcons.current[device.mac.lowercase()]
+    Box(
+        modifier = Modifier
+            .size(size)
+            .clip(RoundedCornerShape(10.dp))
+            .background(colors.soft),
+        contentAlignment = Alignment.Center,
+    ) {
+        when {
+            custom != null -> Image(
+                bitmap = custom,
+                contentDescription = null,
+                modifier = Modifier.size(size * 0.78f),
+                contentScale = ContentScale.Fit,
+            )
+            brand != null -> AppLogo(brand, size * 0.58f, contentDescription = null)
+            category != null -> Icon(category, contentDescription = null, tint = colors.textSecondary, modifier = Modifier.size(size * 0.5f))
+            else -> AppLogo(device.label, size * 0.72f, contentDescription = null)
+        }
+    }
+}
+
 private fun deviceCategoryIcon(device: ClientDevice): androidx.compose.ui.graphics.vector.ImageVector? {
     val hay = buildString {
         append(device.host ?: "")
@@ -143,25 +225,5 @@ private fun deviceCategoryIcon(device: ClientDevice): androidx.compose.ui.graphi
         listOf("speaker", "homepod", "echo", "airplay", "soundbar", "audio").any { hay.contains(it) } -> Icons.Outlined.Speaker
         listOf("espressif", "tuya", "shelly", "tplink", "tp-link", "sensor", "iot").any { hay.contains(it) } -> Icons.Outlined.Sensors
         else -> null
-    }
-}
-
-@Composable
-fun DeviceAvatar(device: ClientDevice, size: Dp = 40.dp) {
-    val colors = LookoutTheme.colors
-    val brand = deviceBrandName(device)
-    val category = deviceCategoryIcon(device)
-    Box(
-        modifier = Modifier
-            .size(size)
-            .clip(RoundedCornerShape(10.dp))
-            .background(colors.soft),
-        contentAlignment = Alignment.Center,
-    ) {
-        when {
-            category != null -> Icon(category, contentDescription = null, tint = colors.textSecondary, modifier = Modifier.size(size * 0.5f))
-            brand != null -> AppLogo(brand, size * 0.58f, contentDescription = null)
-            else -> AppLogo(device.label, size * 0.72f, contentDescription = null)
-        }
     }
 }

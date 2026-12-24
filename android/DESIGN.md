@@ -19,16 +19,24 @@ Dark (default) and light are both first-class. Tokens live in `ui/theme/Theme.kt
 | text | `#E8E9EB` | `#212327` |
 | text secondary | `#A9AFB7` | `#5B626C` |
 | text tertiary | `#8A9099` | `#676D76` |
-| action blue | `#4A95FF` | `#006FFF` |
-| data blue (`--viz`) | `#4A95FF` | `#006FFF` |
-| green | `#3FD072` | `#38C46A` |
-| red | `#FF6B6B` | `#E5484D` |
+| action blue / focus | `#4A95FF` | `#005AD6` |
+| primary fill | `#2A6DF4` | `#005AD6` |
+| on primary | `#FFFFFF` | `#FFFFFF` |
+| data blue (`--viz`) | `#4A95FF` | `#005AD6` |
+| upload (charts) | `#F2B33D` | `#C26A00` |
+| green dot | `#3FD072` | `#38C46A` |
+| green text | `#4FD883` | `#047857` |
+| red dot | `#FF6B6B` | `#E5484D` |
+| red text | `#FF7F7F` | `#B3261E` |
 | yellow | `#F2B33D` | `#F2B33D` |
-| cyan | `#1DB5C4` | `#1DB5C4` |
+| yellow text | `#F2B33D` | `#B45309` |
+| cyan | `#1DB5C4` | `#0E8C9A` |
 
-Rules: one blue, one green, one red. Blue is for actions, selection and focus; data blue is for
-charts and maps. Status colour appears only for a state that is not the default. Never use a
-gradient as decoration; chart fills may fade vertically because the fade encodes volume.
+Rules: blue is for actions, selection and focus; `primaryFill` sits behind filled primary
+buttons so white labels keep AA contrast, while action blue and `viz` colour icons, links, charts
+and maps. Green and red each have a text variant tuned for AA contrast on cards. Status colour
+appears only for a state that is not the default. Never use a gradient as decoration; chart fills
+may fade vertically because the fade encodes volume.
 
 ## Type
 
@@ -41,7 +49,7 @@ MACs and code-like values.
 ## Shape and density
 
 - cards: 12 dp radius, 1 dp border, no lift
-- controls and chips: 8 dp radius, 32 dp tall (36 dp on phones)
+- controls and chips: 8 dp radius, at least 48 dp touch target
 - badges: 6 dp radius
 - screen gutter: 16 dp; card padding: 14–16 dp
 - touch targets: at least 48×48 dp wherever the platform expects it

@@ -9,8 +9,13 @@ All notable changes to lookout. Versions follow `packaging/VERSION`; the package
 
 - **Android app**: a native client in `android/` for phones and tablets, with the dashboard,
   devices and actions, insights and usage, the map, topology, Wi-Fi, access points, per-device
-  VPN, live connections, performance and settings. It reads the router's existing `api/x` API,
-  keeps the access key encrypted on the device, and has no account or cloud service of its own.
+  VPN, live connections, performance and settings. It reads the router's existing `api/x` API
+  (including `since` state deltas and private device icons), keeps the access key encrypted on the
+  device, and has no account or cloud service of its own. It follows the 2.1 router features:
+  device types and custom icons, live and saved device activity, 12-month insights/map ranges with
+  home-country choice, 6 GHz room advice, access point ports/links/other lookouts, VPN speeds and
+  details, performance monitoring switch and details, six grouped settings sections, DNS provider
+  choice, blocked/allowed domains, read-only AdGuard Home connection, and local history erasure.
 
 ## 2.1.1: steady collector memory
 

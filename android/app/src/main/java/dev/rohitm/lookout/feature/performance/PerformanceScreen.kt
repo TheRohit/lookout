@@ -14,6 +14,7 @@ import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -27,6 +28,8 @@ import androidx.compose.material.icons.outlined.WarningAmber
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Switch
+import androidx.compose.material3.TextButton
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -35,6 +38,7 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -44,9 +48,12 @@ import androidx.compose.ui.unit.dp
 import dev.rohitm.lookout.data.ApiException
 import dev.rohitm.lookout.data.LookoutRepository
 import dev.rohitm.lookout.data.emptyTablesToNull
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import kotlinx.coroutines.launch
 import dev.rohitm.lookout.ui.chart.TrafficChart
 import dev.rohitm.lookout.ui.components.ErrorNotice
 import dev.rohitm.lookout.ui.components.InsetDivider
+import dev.rohitm.lookout.ui.components.KeyValueRow
 import dev.rohitm.lookout.ui.components.LoadingBlock
 import dev.rohitm.lookout.ui.components.OutlineButton
 import dev.rohitm.lookout.ui.components.PageHeader
@@ -62,6 +69,10 @@ import kotlinx.serialization.SerialName
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonElement
+import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.JsonPrimitive
+import kotlinx.serialization.json.contentOrNull
+import kotlinx.serialization.json.put
 import java.util.Locale
 import kotlin.math.roundToInt
 
@@ -71,15 +82,27 @@ private val PerfJson = Json { ignoreUnknownKeys = true; isLenient = true; coerce
 private data class PerfDoc(
     val v: Int = 1,
     val pending: Boolean = false,
+    val disabled: Boolean = false,
     val t: Long = 0L,
     val every: Int? = null,
     val cores: Int? = null,
     @SerialName("cpu_pct") val cpuPct: Double? = null,
+    @SerialName("cpu_cores") val cpuCores: List<Double> = emptyList(),
+    @SerialName("cpu_split") val cpuSplit: PerfCpuSplit? = null,
+    @SerialName("intr_s") val intrS: Double? = null,
     val load: List<Double> = emptyList(),
     @SerialName("temp_c") val tempC: Double? = null,
     val mem: PerfMem? = null,
     val groups: List<PerfGroup> = emptyList(),
     val hist: PerfHist? = null,
+)
+
+@Serializable
+private data class PerfCpuSplit(
+    val user: Double? = null,
+    val sys: Double? = null,
+    val irq: Double? = null,
+    val idle: Double? = null,
 )
 
 @Serializable
@@ -91,6 +114,13 @@ private data class PerfMem(
     val files: Long = 0L,
     val services: Long = 0L,
     val core: Long = 0L,
+    val buffers: Long = 0L,
+    val cached: Long = 0L,
+    val sreclaim: Long = 0L,
+    val slab: Long = 0L,
+    val sunreclaim: Long = 0L,
+    @SerialName("swap_total") val swapTotal: Long = 0L,
+    @SerialName("swap_free") val swapFree: Long = 0L,
 )
 
 @Serializable
@@ -129,6 +159,9 @@ private data class PerfRing(
 @Composable
 fun PerformanceScreen(repository: LookoutRepository) {
     val colors = LookoutTheme.colors
+    val scope = rememberCoroutineScope()
+    val dashboard by repository.dashboard.collectAsStateWithLifecycle()
+    val monitoringOn = dashboard.state?.features?.performanceOn ?: true
     var doc by remember { mutableStateOf<PerfDoc?>(null) }
     var error by remember { mutableStateOf<String?>(null) }
     var loading by remember { mutableStateOf(true) }
@@ -136,8 +169,34 @@ fun PerformanceScreen(repository: LookoutRepository) {
     var range by rememberSaveable { mutableStateOf("h") }
     var sort by rememberSaveable { mutableStateOf("cpu") }
     var openId by rememberSaveable { mutableStateOf("") }
+    var readings by rememberSaveable { mutableStateOf("") }
+    var peakIndex by rememberSaveable { mutableStateOf<Int?>(null) }
+    var switching by remember { mutableStateOf(false) }
 
-    LaunchedEffect(reload) {
+    fun setMonitoring(on: Boolean) {
+        if (switching) return
+        switching = true
+        scope.launch {
+            try {
+                repository.apiAction("features", kotlinx.serialization.json.buildJsonObject {
+                    put("set", kotlinx.serialization.json.buildJsonObject { put("performance", on) })
+                })
+                repository.refresh()
+                reload++
+            } catch (e: Exception) {
+                error = repository.messageFor(e)
+            } finally {
+                switching = false
+            }
+        }
+    }
+
+    LaunchedEffect(reload, monitoringOn) {
+        if (!monitoringOn) {
+            loading = false
+            error = null
+            return@LaunchedEffect
+        }
         loading = doc == null
         var pendingTries = 0
         while (isActive) {
@@ -149,6 +208,8 @@ fun PerformanceScreen(repository: LookoutRepository) {
                 if (parsed.pending) {
                     pendingTries++
                     delay(if (pendingTries < 10) 4_000 else 10_000)
+                } else if (parsed.disabled) {
+                    delay(10_000)
                 } else {
                     pendingTries = 0
                     delay(10_000)
@@ -165,11 +226,36 @@ fun PerformanceScreen(repository: LookoutRepository) {
     BoxWithConstraints(Modifier.fillMaxSize()) {
         val wide = maxWidth >= 800.dp
         LazyColumn(
-            modifier = Modifier.fillMaxSize(),
+            modifier = Modifier.align(Alignment.TopCenter).fillMaxHeight().widthIn(max = 1200.dp).fillMaxWidth(),
             contentPadding = PaddingValues(start = 16.dp, top = 18.dp, end = 16.dp, bottom = 28.dp),
             verticalArrangement = Arrangement.spacedBy(14.dp),
         ) {
             item { PageHeader("Performance", perfSubtitle(current)) }
+
+            if (!monitoringOn || current?.disabled == true) {
+                item {
+                    Panel {
+                        Row(verticalAlignment = Alignment.CenterVertically) {
+                            Column(Modifier.weight(1f)) {
+                                Text("Performance monitoring is off", style = MaterialTheme.typography.titleMedium, color = colors.text)
+                                Text(
+                                    "Background scans of the processor and memory by service are paused. Traffic tracking and the readings on Home keep working.",
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = colors.textSecondary,
+                                    modifier = Modifier.padding(top = 2.dp),
+                                )
+                            }
+                            Spacer(Modifier.width(10.dp))
+                            Switch(
+                                checked = false,
+                                onCheckedChange = { setMonitoring(it) },
+                                enabled = !switching,
+                            )
+                        }
+                    }
+                }
+                return@LazyColumn
+            }
 
             if (current == null) {
                 if (loading) {
@@ -234,13 +320,19 @@ fun PerformanceScreen(repository: LookoutRepository) {
             if (wide) {
                 item {
                     Row(horizontalArrangement = Arrangement.spacedBy(14.dp), verticalAlignment = Alignment.Top) {
-                        ProcessorPanel(current, ring, range, { range = it }, Modifier.weight(1.65f))
+                        ProcessorPanel(current, ring, range, { range = it }, readings, { readings = if (readings == it) "" else it }, peakIndex, Modifier.weight(1.65f))
                         MemoryPanel(mem, Modifier.weight(1f))
                     }
                 }
             } else {
-                item { ProcessorPanel(current, ring, range, { range = it }, Modifier.fillMaxWidth()) }
+                item { ProcessorPanel(current, ring, range, { range = it }, readings, { readings = if (readings == it) "" else it }, peakIndex, Modifier.fillMaxWidth()) }
                 item { MemoryPanel(mem, Modifier.fillMaxWidth()) }
+            }
+
+            if (ring != null && ring.t.size >= 2) {
+                item {
+                    PeaksPanel(ring, range, onPick = { peakIndex = it })
+                }
             }
 
             item {
@@ -317,6 +409,9 @@ private fun ProcessorPanel(
     ring: PerfRing?,
     range: String,
     onRange: (String) -> Unit,
+    readings: String,
+    onReadings: (String) -> Unit,
+    peakIndex: Int?,
     modifier: Modifier,
 ) {
     val colors = LookoutTheme.colors
@@ -376,6 +471,66 @@ private fun ProcessorPanel(
                 color = colors.textTertiary,
             )
         }
+        val hasCpuDetails = doc.cpuCores.isNotEmpty() || doc.cpuSplit != null || doc.intrS != null
+        val hasMemDetails = doc.mem != null && (doc.mem!!.buffers > 0 || doc.mem!!.cached > 0 || doc.mem!!.slab > 0 || doc.mem!!.swapTotal > 0)
+        if (hasCpuDetails || hasMemDetails) {
+            Spacer(Modifier.height(8.dp))
+            Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                if (hasCpuDetails) {
+                    TextButton(onClick = { onReadings("cpu") }, contentPadding = PaddingValues(horizontal = 6.dp)) {
+                        Text(
+                            "Processor details",
+                            style = MaterialTheme.typography.labelMedium,
+                            color = if (readings == "cpu") colors.blue else colors.textSecondary,
+                        )
+                    }
+                }
+                if (hasMemDetails) {
+                    TextButton(onClick = { onReadings("mem") }, contentPadding = PaddingValues(horizontal = 6.dp)) {
+                        Text(
+                            "Memory details",
+                            style = MaterialTheme.typography.labelMedium,
+                            color = if (readings == "mem") colors.blue else colors.textSecondary,
+                        )
+                    }
+                }
+            }
+            when (readings) {
+                "cpu" -> {
+                    val rows = buildList {
+                        doc.cpuCores.forEachIndexed { i, v -> add("Core ${i + 1}" to Fmt.percent(v)) }
+                        doc.cpuSplit?.user?.let { add("Programs" to Fmt.percent(it)) }
+                        doc.cpuSplit?.sys?.let { add("System" to Fmt.percent(it)) }
+                        doc.cpuSplit?.irq?.let { add("Interrupts" to Fmt.percent(it)) }
+                        doc.cpuSplit?.idle?.let { add("Idle" to Fmt.percent(it)) }
+                        doc.intrS?.let { add("Interrupts per second" to String.format(Locale.US, "%,.0f", it)) }
+                    }
+                    rows.forEachIndexed { idx, (label, value) ->
+                        KeyValueRow(label, value)
+                        if (idx < rows.lastIndex) InsetDivider()
+                    }
+                }
+                "mem" -> {
+                    val m = doc.mem
+                    if (m != null) {
+                        val rows = buildList {
+                            add("Available" to Fmt.bytes(m.avail))
+                            add("Free" to Fmt.bytes(m.free))
+                            if (m.buffers > 0) add("Buffers" to Fmt.bytes(m.buffers))
+                            if (m.cached > 0) add("Cached" to Fmt.bytes(m.cached))
+                            if (m.slab > 0) add("Kernel objects" to Fmt.bytes(m.slab))
+                            if (m.sreclaim > 0) add("Reclaimable" to Fmt.bytes(m.sreclaim))
+                            if (m.sunreclaim > 0) add("Non-reclaimable" to Fmt.bytes(m.sunreclaim))
+                            if (m.swapTotal > 0) add("Swap used" to Fmt.bytes((m.swapTotal - m.swapFree).coerceAtLeast(0)))
+                        }
+                        rows.forEachIndexed { idx, (label, value) ->
+                            KeyValueRow(label, value)
+                            if (idx < rows.lastIndex) InsetDivider()
+                        }
+                    }
+                }
+            }
+        }
 
         if (ring != null && ring.t.size >= 2 && ring.cpu.isNotEmpty()) {
             Spacer(Modifier.height(16.dp))
@@ -392,6 +547,7 @@ private fun ProcessorPanel(
                 xLabels = ringLabels(ring),
                 ySuffix = "%",
                 downColor = colors.viz,
+                selectedIndex = peakIndex,
             )
             Spacer(Modifier.height(14.dp))
             Row(verticalAlignment = Alignment.CenterVertically) {
@@ -646,6 +802,82 @@ private fun Programs(group: PerfGroup) {
             }
         }
     }
+}
+
+private data class PerfPeak(val index: Int, val time: Long, val cpu: Double, val groupId: String, val groupValue: Double)
+
+private fun ringPeaks(ring: PerfRing): List<PerfPeak> {
+    val n = ring.cpu.size
+    if (n < 2) return emptyList()
+    val groups = (ring.g as? JsonObject)?.mapValues { (_, v) ->
+        (v as? kotlinx.serialization.json.JsonArray)?.map { ((it as? JsonPrimitive)?.contentOrNull?.toDoubleOrNull() ?: 0.0) / 10.0 }.orEmpty()
+    }.orEmpty()
+    val sorted = ring.cpu.indices.sortedByDescending { ring.cpu[it] }
+    val median = ring.cpu.sorted()[n / 2].toDouble()
+    val picks = mutableListOf<Int>()
+    for (i in sorted) {
+        if (ring.cpu[i] < maxOf(100.0, median * 1.5 + 30.0)) break
+        if (picks.all { kotlin.math.abs(it - i) > 3 }) picks.add(i)
+        if (picks.size == 3) break
+    }
+    return picks.map { i ->
+        val top = groups.entries.maxByOrNull { (_, arr) -> arr.getOrElse(i) { 0.0 } }
+        PerfPeak(
+            index = i,
+            time = ring.t.getOrElse(i) { 0L },
+            cpu = ring.cpu.getOrElse(i) { 0 } / 10.0,
+            groupId = top?.key ?: "sys",
+            groupValue = top?.value?.getOrElse(i) { 0.0 } ?: 0.0,
+        )
+    }
+}
+
+@Composable
+private fun PeaksPanel(ring: PerfRing, range: String, onPick: (Int) -> Unit) {
+    val colors = LookoutTheme.colors
+    val peaks = remember(ring) { ringPeaks(ring) }
+    val median = ring.cpu.sorted().getOrNull(ring.cpu.size / 2)?.div(10.0)
+    Panel {
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Text("Busiest moments", style = MaterialTheme.typography.titleMedium, color = colors.text)
+            Spacer(Modifier.width(8.dp))
+            Text(if (range == "h") "in the last hour" else "in the last 24 hours", style = MaterialTheme.typography.bodySmall, color = colors.textTertiary)
+        }
+        Spacer(Modifier.height(8.dp))
+        if (peaks.isEmpty()) {
+            Text(
+                "No spikes: the processor stayed near " + (median?.let { Fmt.percent(it) } ?: "—") +
+                    (if (range == "h") " in the last hour." else " in the last 24 hours."),
+                style = MaterialTheme.typography.bodySmall,
+                color = colors.textTertiary,
+            )
+        } else {
+            peaks.forEachIndexed { idx, peak ->
+                if (idx > 0) InsetDivider()
+                Row(
+                    modifier = Modifier.fillMaxWidth().clickable { onPick(peak.index) }.padding(vertical = 8.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Column(Modifier.weight(1f)) {
+                        Text(Fmt.time(peak.time), style = MaterialTheme.typography.bodyMedium, color = colors.text)
+                        val group = roomGroupName(peak.groupId)
+                        Text("$group · ${Fmt.percent(peak.groupValue)} of the processor", style = MaterialTheme.typography.bodySmall, color = colors.textTertiary)
+                    }
+                    Text(Fmt.percent(peak.cpu), style = MaterialTheme.typography.titleMedium, color = colors.text)
+                }
+            }
+        }
+    }
+}
+
+private fun roomGroupName(id: String): String = when (id) {
+    "net" -> "Network traffic"
+    "wifi" -> "Wi-Fi"
+    "ads" -> "Ad blocker"
+    "lookout" -> "lookout"
+    "dns" -> "Addresses and names"
+    "sys" -> "Router system"
+    else -> id.removePrefix("svc:").ifBlank { "Service" }.replaceFirstChar { it.uppercase() }
 }
 
 @Composable

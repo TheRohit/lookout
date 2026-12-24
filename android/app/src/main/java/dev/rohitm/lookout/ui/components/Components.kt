@@ -48,9 +48,11 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.semantics.LiveRegionMode
+import androidx.compose.ui.semantics.ProgressBarRangeInfo
 import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.liveRegion
-import androidx.compose.ui.semantics.role
+import androidx.compose.ui.semantics.progressBarRangeInfo
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
@@ -204,7 +206,7 @@ fun PrimaryButton(
     Surface(
         onClick = onClick,
         enabled = enabled,
-        modifier = modifier.heightIn(min = 48.dp).semantics { role = Role.Button },
+        modifier = modifier.heightIn(min = 48.dp),
         color = if (enabled) colors.primaryFill else colors.soft,
         contentColor = if (enabled) colors.onPrimaryFill else colors.textTertiary,
         shape = RoundedCornerShape(8.dp),
@@ -233,7 +235,7 @@ fun OutlineButton(
     Surface(
         onClick = onClick,
         enabled = enabled,
-        modifier = modifier.heightIn(min = 48.dp).semantics { role = Role.Button },
+        modifier = modifier.heightIn(min = 48.dp),
         color = Color.Transparent,
         contentColor = if (danger) colors.redText else colors.text,
         shape = RoundedCornerShape(8.dp),
@@ -266,9 +268,17 @@ fun IconAction(
 @Composable
 fun RefreshAction(refreshing: Boolean, onClick: () -> Unit) {
     val colors = LookoutTheme.colors
-    IconButton(onClick = onClick, modifier = Modifier.size(38.dp)) {
+    IconButton(
+        onClick = onClick,
+        enabled = !refreshing,
+        modifier = Modifier.size(48.dp),
+    ) {
         if (refreshing) {
-            CircularProgressIndicator(modifier = Modifier.size(17.dp), strokeWidth = 1.8.dp, color = colors.textSecondary)
+            CircularProgressIndicator(
+                modifier = Modifier.size(17.dp).semantics { contentDescription = "Refreshing" },
+                strokeWidth = 1.8.dp,
+                color = colors.textSecondary,
+            )
         } else {
             Icon(Icons.Outlined.Refresh, "Refresh", tint = colors.textSecondary, modifier = Modifier.size(20.dp))
         }
@@ -328,7 +338,14 @@ fun StatBlock(
     Column(modifier) {
         Text(label, style = MaterialTheme.typography.bodySmall, color = colors.textSecondary)
         Row(verticalAlignment = Alignment.Bottom) {
-            Text(value, style = MaterialTheme.typography.headlineMedium, color = valueColor ?: colors.text, maxLines = 1)
+            Text(
+                value,
+                style = MaterialTheme.typography.headlineMedium,
+                color = valueColor ?: colors.text,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+                modifier = Modifier.weight(1f, fill = false),
+            )
             if (!unit.isNullOrBlank()) {
                 Text(unit, style = MaterialTheme.typography.bodyMedium, color = colors.textSecondary, modifier = Modifier.padding(start = 4.dp, bottom = 3.dp))
             }
@@ -402,7 +419,8 @@ fun LoadingBlock(modifier: Modifier = Modifier, height: Dp = 120.dp) {
             .height(height)
             .clip(RoundedCornerShape(12.dp))
             .background(colors.card)
-            .border(1.dp, colors.line, RoundedCornerShape(12.dp)),
+            .border(1.dp, colors.line, RoundedCornerShape(12.dp))
+            .semantics { contentDescription = "Loading" },
         contentAlignment = Alignment.Center,
     ) {
         CircularProgressIndicator(modifier = Modifier.size(24.dp), strokeWidth = 2.dp, color = colors.blue)
@@ -436,8 +454,16 @@ fun SkeletonPanel(height: Dp = 160.dp, modifier: Modifier = Modifier) {
 @Composable
 fun UsageBar(fraction: Float, modifier: Modifier = Modifier, color: Color = LookoutTheme.colors.blue, height: Dp = 6.dp) {
     val colors = LookoutTheme.colors
-    Box(modifier.fillMaxWidth().height(height).clip(RoundedCornerShape(50)).background(colors.soft)) {
-        Box(Modifier.fillMaxWidth(fraction.coerceIn(0f, 1f)).height(height).clip(RoundedCornerShape(50)).background(color))
+    val value = fraction.coerceIn(0f, 1f)
+    Box(
+        modifier
+            .fillMaxWidth()
+            .height(height)
+            .clip(RoundedCornerShape(50))
+            .background(colors.soft)
+            .semantics { progressBarRangeInfo = ProgressBarRangeInfo(value, 0f..1f) },
+    ) {
+        Box(Modifier.fillMaxWidth(value).height(height).clip(RoundedCornerShape(50)).background(color))
     }
 }
 

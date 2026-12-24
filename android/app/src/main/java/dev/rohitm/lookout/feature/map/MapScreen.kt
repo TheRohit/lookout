@@ -14,16 +14,21 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.outlined.ExpandMore
 import androidx.compose.material.icons.outlined.Public
+import androidx.compose.material3.DropdownMenu
+import androidx.compose.material3.DropdownMenuItem
+import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
+import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.MutableFloatState
@@ -58,6 +63,7 @@ import androidx.compose.ui.unit.sp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import dev.rohitm.lookout.data.ApiException
 import dev.rohitm.lookout.data.LookoutRepository
+import dev.rohitm.lookout.feature.insights.dateKeyDaysAgo
 import dev.rohitm.lookout.ui.brand.AppTile
 import dev.rohitm.lookout.ui.components.EmptyState
 import dev.rohitm.lookout.ui.components.ErrorNotice
@@ -329,14 +335,44 @@ fun MapScreen(repository: LookoutRepository) {
     var notice by remember { mutableStateOf<String?>(null) }
     var period by remember { mutableStateOf("today") }
     var selectedCc by remember { mutableStateOf<String?>(null) }
+    var selectedHome by remember { mutableStateOf(repository.uiPrefs.mapHome) }
+    var homeMenu by remember { mutableStateOf(false) }
+    var localDays by remember { mutableStateOf(0) }
+    var loadedDays by remember { mutableStateOf(1) }
     val turnCancelled = remember { mutableStateOf(false) }
 
-    suspend fun loadMap() {
+    suspend fun loadMap(days: Int = 1) {
         refreshing = true
         if (doc == null) loading = true
         try {
-            val d = repository.apiGet("ins", mapOf("map" to "1"))
-            doc = d
+            val base = repository.apiGet("ins", mapOf("map" to "1"))
+            val local = (base["local_days"] as? JsonPrimitive)?.contentOrNull?.toIntOrNull() ?: 0
+            localDays = local
+            val archive = (base["archive"] as? JsonPrimitive)?.contentOrNull == "true" ||
+                (base["archive"] as? JsonPrimitive)?.contentOrNull == "1"
+            var merged = base
+            if (days > 35 && archive) {
+                val startDate = dateKeyDaysAgo(days - 1)
+                val combinedDays = LinkedHashMap<String, kotlinx.serialization.json.JsonElement>()
+                (base["days"] as? JsonObject)?.forEach { (k, v) -> combinedDays[k] = v }
+                val outs = mutableListOf<kotlinx.serialization.json.JsonElement>()
+                (base["out"] as? JsonArray)?.forEach { outs.add(it) }
+                var next: String? = startDate
+                var pages = 0
+                while (next != null && pages++ < 16) {
+                    val from = next
+                    val page = runCatching { repository.apiGet("ins_archive", mapOf("from" to from)) }.getOrNull() ?: break
+                    (page["days"] as? JsonObject)?.forEach { (k, v) -> if (k >= startDate) combinedDays[k] = v }
+                    (page["out"] as? JsonArray)?.forEach { outs.add(it) }
+                    next = (page["next"] as? JsonPrimitive)?.contentOrNull
+                }
+                merged = JsonObject(base.toMutableMap().also {
+                    it["days"] = JsonObject(combinedDays)
+                    it["out"] = JsonArray(outs)
+                })
+            }
+            doc = merged
+            loadedDays = days
             errorMessage = null
             noInsights = false
         } catch (e: ApiException) {
@@ -384,18 +420,14 @@ fun MapScreen(repository: LookoutRepository) {
     }
 
     LaunchedEffect(Unit) {
-        loadMap()
+        loadMap(1)
         while (true) {
             delay(60_000)
-            if (!geoBusy) loadMap()
+            if (!geoBusy) loadMap(if (loadedDays > 35) loadedDays else 1)
         }
     }
 
     val parsed = remember(doc) { doc?.let { parseIns(it) } }
-    val homeCc = validCountryCode(parsed?.homeCc)
-        ?: validCountryCode(dashboard.state?.wan?.homeCc)
-        ?: "IN"
-    val homeName = countryName(homeCc)
     val ispName = parsed?.homeOrg?.takeIf { it.isNotBlank() }
         ?: dashboard.state?.wan?.isp?.trim()?.takeIf { it.isNotBlank() }
         ?: ""
@@ -405,41 +437,64 @@ fun MapScreen(repository: LookoutRepository) {
     val todayP = remember(parsed) { periodData(daysMap, nowSlice, 1) }
     val weekP = remember(parsed) { periodData(daysMap, nowSlice, 7) }
     val monthP = remember(parsed) { periodData(daysMap, nowSlice, 30) }
+    val quarterP = remember(parsed) { periodData(daysMap, nowSlice, 90) }
+    val yearP = remember(parsed) { periodData(daysMap, nowSlice, 365) }
     val periodOptions = buildList {
         add("today" to "Today")
         if (weekP.second >= 2) add("week" to "Last 7 days")
         if (monthP.second >= 2 && monthP.second > weekP.second) add("month" to "Last 30 days")
+        if (localDays >= 90 || quarterP.second > monthP.second) add("quarter" to "Last 3 months")
+        if (localDays >= 365 || yearP.second > quarterP.second) add("year" to "Last 12 months")
     }
     LaunchedEffect(periodOptions.joinToString(",") { it.first }) {
         if (periodOptions.none { it.first == period }) period = "today"
     }
+    LaunchedEffect(period) {
+        val want = when (period) {
+            "quarter" -> 90
+            "year" -> 365
+            else -> if (loadedDays > 35) loadedDays else 1
+        }
+        if (want > loadedDays) loadMap(want)
+    }
     val slice = when (period) {
         "week" -> weekP.first
         "month" -> monthP.first
+        "quarter" -> quarterP.first
+        "year" -> yearP.first
         else -> todayP.first
     }
     val daysUsed = when (period) {
         "week" -> weekP.second
         "month" -> monthP.second
+        "quarter" -> quarterP.second
+        "year" -> yearP.second
         else -> todayP.second
     }
     val periodLabel = when (period) {
         "week" -> "Last 7 days"
         "month" -> "Last 30 days"
+        "quarter" -> "Last 3 months"
+        "year" -> "Last 12 months"
         else -> "Today"
     }
     val periodPhrase = when (period) {
         "week" -> "in the last 7 days"
         "month" -> "in the last 30 days"
+        "quarter" -> "in the last 3 months"
+        "year" -> "in the last 12 months"
         else -> "today"
     }
 
     val total = slice.c.values.sum()
-    val homeBytes = slice.c[homeCc] ?: 0.0
     val realCountries = slice.c.entries
         .filter { (k, v) -> isRealCode(k) && v > 0.0 }
         .sortedByDescending { it.value }
         .map { it.key to it.value }
+    val autoHome = validCountryCode(parsed?.homeCc) ?: validCountryCode(dashboard.state?.wan?.homeCc)
+    val homeCc = validCountryCode(selectedHome) ?: autoHome ?: realCountries.firstOrNull()?.first ?: "US"
+    val homeName = countryName(homeCc)
+    val homeBytes = slice.c[homeCc] ?: 0.0
     val unA = slice.c["?A"] ?: 0.0
     val unN = (slice.c["?N"] ?: 0.0) + (slice.c["?U"] ?: 0.0) + (slice.c["--"] ?: 0.0)
     val unM = slice.c["?M"] ?: 0.0
@@ -571,16 +626,57 @@ fun MapScreen(repository: LookoutRepository) {
                 }
                 else -> {
                     item {
-                        SegmentedChips(
-                            options = periodOptions,
-                            selected = period,
-                            onSelect = {
-                                period = it
-                                selectedCc = null
-                                turnCancelled.value = true
-                            },
-                            scrollable = true,
-                        )
+                        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                            SegmentedChips(
+                                options = periodOptions,
+                                selected = period,
+                                onSelect = {
+                                    period = it
+                                    selectedCc = null
+                                    turnCancelled.value = true
+                                },
+                                scrollable = true,
+                                modifier = Modifier.weight(1f),
+                            )
+                            Box {
+                                TextButton(onClick = { homeMenu = true }, contentPadding = PaddingValues(horizontal = 8.dp)) {
+                                    Icon(Icons.Outlined.Public, null, tint = colors.textTertiary, modifier = Modifier.size(15.dp))
+                                    Spacer(Modifier.width(5.dp))
+                                    Text("Home: $homeName", style = MaterialTheme.typography.labelMedium, color = colors.text, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                                    Icon(Icons.Outlined.ExpandMore, null, tint = colors.textTertiary, modifier = Modifier.size(16.dp))
+                                }
+                                DropdownMenu(
+                                    expanded = homeMenu,
+                                    onDismissRequest = { homeMenu = false },
+                                    modifier = Modifier.heightIn(max = 420.dp),
+                                ) {
+                                    DropdownMenuItem(
+                                        text = {
+                                            Text(
+                                                "Automatic" + (autoHome?.let { " (${countryName(it)})" } ?: ""),
+                                            )
+                                        },
+                                        onClick = {
+                                            selectedHome = ""
+                                            repository.uiPrefs.mapHome = ""
+                                            selectedCc = null
+                                            homeMenu = false
+                                        },
+                                    )
+                                    WorldData.coords.keys.sortedBy { countryName(it) }.forEach { cc ->
+                                        DropdownMenuItem(
+                                            text = { Text(countryName(cc)) },
+                                            onClick = {
+                                                selectedHome = cc
+                                                repository.uiPrefs.mapHome = cc
+                                                selectedCc = null
+                                                homeMenu = false
+                                            },
+                                        )
+                                    }
+                                }
+                            }
+                        }
                     }
                     if (total <= 0.0) {
                         item {

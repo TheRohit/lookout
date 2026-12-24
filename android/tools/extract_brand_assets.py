@@ -4,13 +4,19 @@
 The web dashboard embeds every mark in `router/www/icons.js`; that file is the source of truth.
 This script reads it and:
 
-  --check   verifies every Simple Icons path and embedded site favicon has a drawable, and that
-            every name appears in the Android name maps. Run in CI.
+  --check   verifies every Simple Icons path and embedded site favicon has a drawable whose
+            content matches the source, and that every name appears in the Android name maps.
+            Run in CI.
   --write   rewrites the generated `brand_*.xml` and `brandimg_*.png` files.
 
-The small Kotlin maps are intentionally readable and are not rewritten here; the check keeps
-them complete when icons.js gains an app. The paths are Simple Icons 16.39.0 (CC0); the PNGs
-are the sites' own favicons and remain their owners' trademarks, used only as labels.
+Vector and image marks live in separate namespaces, so an app path named "Airtel" and a brand
+favicon named "airtel" both produce their own resource. Case aliases in the same namespace that
+carry the same payload collapse to one resource; if two entries share a namespace and slug with
+different payloads, the earlier entry (apps before brand) wins, matching the Kotlin maps that point
+both names at the same resource.
+
+The paths are Simple Icons 16.39.0 (CC0); the PNGs are the sites' own favicons and remain their
+owners' trademarks, used only as labels.
 """
 
 from __future__ import annotations
@@ -20,6 +26,7 @@ import base64
 import json
 import re
 import sys
+from collections import Counter
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[2]          # repository root
@@ -43,21 +50,35 @@ def parse() -> tuple[dict, dict]:
     return apps, brand
 
 
-def entries() -> list[tuple[str, str, str]]:
-    """(name, kind, payload) for every mark, kind = path | image."""
+def mark(value: dict) -> tuple[str, str] | None:
+    if isinstance(value.get("p"), str) and value["p"]:
+        return "path", value["p"]
+    if isinstance(value.get("img"), str) and value["img"].startswith("data:image/"):
+        return "image", value["img"]
+    return None
+
+
+def source_marks() -> list[tuple[str, str, str]]:
+    """(name, kind, payload) for every named mark in icons.js, including case aliases."""
     apps, brand = parse()
     out: list[tuple[str, str, str]] = []
-    seen: set[str] = set()
     for name, value in list(apps.items()) + list(brand.items()):
-        key = slug(name)
+        found = mark(value)
+        if found is not None:
+            out.append((name, found[0], found[1]))
+    return out
+
+
+def entries() -> list[tuple[str, str, str]]:
+    """(name, kind, payload) for every unique resource, kind = path | image."""
+    out: list[tuple[str, str, str]] = []
+    seen: set[tuple[str, str]] = set()
+    for name, kind, payload in source_marks():
+        key = (kind, slug(name))
         if key in seen:
             continue
-        if isinstance(value.get("p"), str) and value["p"]:
-            out.append((name, "path", value["p"]))
-            seen.add(key)
-        elif isinstance(value.get("img"), str) and value["img"].startswith("data:image/"):
-            out.append((name, "image", value["img"]))
-            seen.add(key)
+        seen.add(key)
+        out.append((name, kind, payload))
     return out
 
 
@@ -73,46 +94,90 @@ def vector(path: str) -> str:
     )
 
 
+def image_bytes(payload: str) -> bytes | None:
+    match = re.match(r"data:image/(\w+);base64,(.*)", payload, re.S)
+    if not match:
+        return None
+    return base64.b64decode(match.group(2))
+
+
+def image_ext(payload: str) -> str:
+    match = re.match(r"data:image/(\w+);base64,", payload)
+    if match is None or match.group(1) == "png":
+        return "png"
+    return match.group(1)
+
+
+def file_path(kind: str, name: str, payload: str) -> Path:
+    if kind == "path":
+        return DRAWABLE / f"brand_{slug(name)}.xml"
+    return DRAWABLE / f"brandimg_{slug(name)}.{image_ext(payload)}"
+
+
 def write_assets() -> int:
     DRAWABLE.mkdir(parents=True, exist_ok=True)
     n = 0
     for name, kind, payload in entries():
+        target = file_path(kind, name, payload)
         if kind == "path":
-            (DRAWABLE / f"brand_{slug(name)}.xml").write_text(vector(payload))
+            target.write_text(vector(payload))
         else:
-            match = re.match(r"data:image/(\w+);base64,(.*)", payload, re.S)
-            if not match:
+            data = image_bytes(payload)
+            if data is None:
                 continue
-            ext = "png" if match.group(1) == "png" else match.group(1)
-            (DRAWABLE / f"brandimg_{slug(name)}.{ext}").write_bytes(base64.b64decode(match.group(2)))
+            target.write_bytes(data)
         n += 1
     return n
 
 
 def check() -> int:
     missing_assets: list[str] = []
+    outdated_assets: list[str] = []
     missing_maps: list[str] = []
-    icons_kt = (BRAND_DIR / "BrandIcons.kt").read_text() if (BRAND_DIR / "BrandIcons.kt").exists() else ""
-    images_kt = (BRAND_DIR / "BrandImages.kt").read_text() if (BRAND_DIR / "BrandImages.kt").exists() else ""
-    for name, kind, _ in entries():
-        file = DRAWABLE / (f"brand_{slug(name)}.xml" if kind == "path" else f"brandimg_{slug(name)}.png")
+    icons_path = BRAND_DIR / "BrandIcons.kt"
+    images_path = BRAND_DIR / "BrandImages.kt"
+    icons_kt = icons_path.read_text() if icons_path.exists() else ""
+    images_kt = images_path.read_text() if images_path.exists() else ""
+    entries_list = entries()
+    for name, kind, payload in entries_list:
+        file = file_path(kind, name, payload)
+        rel = str(file.relative_to(APP))
         if not file.exists():
-            missing_assets.append(str(file.relative_to(APP)))
-        if f'"{name}"' not in (icons_kt if kind == "path" else images_kt) and not (
-            kind == "image" and f'"{name}"' in images_kt
-        ):
-            # BrandImages is generated for image marks; a path name lives in BrandIcons.
+            missing_assets.append(rel)
+        elif kind == "path":
+            if file.read_text() != vector(payload):
+                outdated_assets.append(rel)
+        else:
+            expected = image_bytes(payload)
+            if expected is None or file.read_bytes() != expected:
+                outdated_assets.append(rel)
+    icon_keys = set(re.findall(r'"([^"]+)" to R\.drawable', icons_kt))
+    image_keys = set(re.findall(r'"([^"]+)" to R\.drawable', images_kt))
+    icon_keys_folded = {k.casefold() for k in icon_keys}
+    image_keys_folded = {k.casefold() for k in image_keys}
+    for name, kind, _ in source_marks():
+        known = icon_keys_folded if kind == "path" else image_keys_folded
+        if name.casefold() not in known and name not in missing_maps:
             missing_maps.append(name)
     # The Google G is a hand-authored multi-colour mark, not a Simple Icons path.
     if not (DRAWABLE / "brand_google_g.xml").exists():
         missing_assets.append("app/src/main/res/drawable/brand_google_g.xml")
     if missing_assets:
         print("Missing brand assets:\n  " + "\n  ".join(missing_assets), file=sys.stderr)
+    if outdated_assets:
+        print(
+            "Brand assets out of date with icons.js (run --write):\n  " + "\n  ".join(outdated_assets),
+            file=sys.stderr,
+        )
     if missing_maps:
         print("Missing brand names in the Android maps:\n  " + "\n  ".join(missing_maps), file=sys.stderr)
-    if missing_assets or missing_maps:
+    if missing_assets or outdated_assets or missing_maps:
         return 1
-    print(f"Brand marks: {len(entries())} names, all present")
+    counts = Counter(kind for _, kind, _ in entries_list)
+    print(
+        f"Brand marks: {counts['path']} Simple Icons paths, {counts['image']} images, "
+        "all present and matching icons.js"
+    )
     return 0
 
 

@@ -20,8 +20,11 @@ as a system CA, and that trade-off is deliberate.
 ## State and polling
 
 `op=state` is polled every two seconds while the activity is started. The first request may use
-`fast=1` (the router's cached state); later requests carry the `ETag` and the router answers
-`204 No Content` when nothing changed (the client also accepts `304`). The typed model is in
+`fast=1` (the router's cached state); later requests carry the `ETag` and `since=<id>` (the
+router's delta protocol) and the router answers `204 No Content` when nothing changed (the client
+also accepts `304`). Deltas are applied to the last full document and checked against `to`; a
+mismatch falls back to a full document. Private device icons come from `op=device_icons` and are
+refreshed once a minute. The typed model is in
 `data/StateModels.kt`; it ignores unknown fields so an older app keeps working with a newer router
 and vice versa.
 
@@ -36,12 +39,13 @@ the screens with live data keep their own timers:
 
 | Screen | Request | Refresh |
 |---|---|---|
-| Insights | `op=ins`, `op=day&date=…` | on open/tab/date change |
-| Map | `op=ins&map=1` | on open, then about once a minute |
+| Insights | `op=ins`, `op=ins_archive`, `op=history_hello`, `op=history`, `op=day&date=…` | on open/tab/range/date change |
+| Map | `op=ins&map=1`, `op=ins_archive` | on open, range change, then about once a minute |
 | Wi-Fi | `op=channels`, `op=wifi` | on open; coverage is read while measuring |
 | VPN | `op=vpn` | on open, after jobs, and while a job runs |
 | Performance | `op=perf` | every 10 s, every 4 s while pending |
-| Settings | `op=update`, `op=remote` | on open or after an action |
+| Settings | `op=update`, `op=remote`, `op=adguard_connection` | on open or after an action |
+| Devices | `op=day&date=…` for saved activity; `op=device_icons` | on open or change |
 
 Writes go through `op=<action>`; the client follows `202 { queued }` by polling `op=result`, like
 the web's `call.js`. A write needs the `X-Lookout: 1` header, which the client sends on every POST.
@@ -58,15 +62,20 @@ fetches; they do not hold a second copy of the poll.
 
 ## Scope and hand-offs
 
-The app covers the daily dashboard: Home, Devices and actions, Insights and usage, Map, Topology,
-Wi-Fi, Access points, VPN, Live, Performance and Settings.
+The app covers the daily dashboard: Home, Devices and actions, Insights and usage (up to 12
+months with local archive or cloud history), Map (with home-country choice), Topology, Wi-Fi
+(including 6 GHz room advice), Access points (ports, parent boxes, live feed and other lookouts),
+VPN, Live, Performance (monitoring switch, processor and memory details, busiest moments) and
+Settings grouped into six sections.
 
-A few one-time administrative flows remain on the router's own dashboard because they are guided
-setup rather than everyday screens: first-run setup (the sign-in screen links to it), adding an
-access point, adding or editing a VPN connection, cloud-sync destinations, guided remote-access
-setup, AdGuard Home installation, and the ad-block allowlist. The app shows the current state of
-those features and links to the router page that owns the change. It never pretends a setting was
-changed in the app.
+The app edits device names, types and custom icons, per-device site lists, the DNS provider,
+performance monitoring, blocked and allowed domains, local history erasure, and connects an
+existing AdGuard Home for read-only status. These one-time administrative flows remain on the
+router's own dashboard because they are guided setup rather than everyday screens: first-run
+setup, adding an access point, adding or editing a VPN connection, cloud-sync destinations,
+guided remote-access setup, AdGuard Home installation, and changing storage or history length.
+The app shows the current state of those features and links to the router page that owns the
+change. It never pretends a setting was changed in the app.
 
 Adding those flows natively is tracked work, not a hidden limitation. The app also stays
 English-only for now, matching the web dashboard.

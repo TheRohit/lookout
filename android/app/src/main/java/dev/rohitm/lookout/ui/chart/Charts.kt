@@ -56,9 +56,10 @@ fun Sparkline(
     color: Color = LookoutTheme.colors.viz,
     fill: Boolean = true,
     strokeWidth: Float = 1.6f,
+    description: String = "Trend chart",
 ) {
     val colors = LookoutTheme.colors
-    Canvas(modifier) {
+    Canvas(modifier.semantics { contentDescription = description }) {
         if (values.size < 2) return@Canvas
         val maxValue = max(values.maxOrNull() ?: 1f, 0.0001f)
         val pts = values.mapIndexed { i, v ->
@@ -114,7 +115,8 @@ fun TrafficChart(
             val labelWidth = 38.dp.toPx()
             val bottom = 20.dp.toPx()
             val right = size.width - labelWidth
-            val top = 8.dp.toPx()
+            // Leave a row above the top tick label for the unit suffix.
+            val top = if (ySuffix.isNotBlank()) 24.dp.toPx() else 8.dp.toPx()
             val chartHeight = size.height - bottom - top
             if (chartHeight <= 0 || right <= 0) return@Canvas
             val all = (down + up).filter { it.isFinite() }
@@ -183,15 +185,21 @@ fun TrafficChart(
             }
             if (ySuffix.isNotBlank()) {
                 val layout = textMeasurer.measure(ySuffix, labelStyle)
-                drawText(layout, topLeft = Offset(right + 8.dp.toPx(), top - layout.size.height - 2.dp.toPx()))
+                drawText(layout, topLeft = Offset(right + 8.dp.toPx(), 1.dp.toPx()))
             }
         }
     }
 }
 
 @Composable
-fun MiniBars(values: List<Float>, modifier: Modifier = Modifier, color: Color = LookoutTheme.colors.viz, selected: Int? = null) {
-    Canvas(modifier) {
+fun MiniBars(
+    values: List<Float>,
+    modifier: Modifier = Modifier,
+    color: Color = LookoutTheme.colors.viz,
+    selected: Int? = null,
+    description: String = "Bar chart",
+) {
+    Canvas(modifier.semantics { contentDescription = description }) {
         if (values.isEmpty()) return@Canvas
         val maxValue = max(values.maxOrNull() ?: 1f, 0.0001f)
         val gap = 2.dp.toPx()

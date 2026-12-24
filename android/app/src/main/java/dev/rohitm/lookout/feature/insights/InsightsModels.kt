@@ -6,6 +6,7 @@ import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonElement
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
+import kotlinx.serialization.json.booleanOrNull
 import kotlinx.serialization.json.contentOrNull
 import kotlinx.serialization.json.doubleOrNull
 import java.text.NumberFormat
@@ -55,6 +56,8 @@ data class InsightsDoc(
     val days: List<InsDay>,
     val outages: List<InsOutage>,
     val currentOutage: InsOutage?,
+    val localDays: Int = 0,
+    val archive: Boolean = false,
 ) {
     val allOutages: List<InsOutage>
         get() = (outages + listOfNotNull(currentOutage)).sortedByDescending { it.start }
@@ -182,7 +185,22 @@ fun parseInsights(root: JsonObject): InsightsDoc {
         }
     }
 
-    return InsightsDoc(days = days, outages = outages, currentOutage = currentOutage)
+    return InsightsDoc(
+        days = days,
+        outages = outages,
+        currentOutage = currentOutage,
+        localDays = (root["local_days"] as? JsonPrimitive)?.contentOrNull?.toIntOrNull() ?: 0,
+        archive = (root["archive"] as? JsonPrimitive)?.contentOrNull == "true" || (root["archive"] as? JsonPrimitive)?.booleanOrNull == true,
+    )
+}
+
+fun dateKeyDaysAgo(days: Int, today: String = Fmt.today()): String {
+    val format = SimpleDateFormat("yyyy-MM-dd", Locale.US)
+    val date = runCatching { format.parse(today) }.getOrNull() ?: return today
+    val cal = Calendar.getInstance()
+    cal.time = date
+    cal.add(Calendar.DAY_OF_YEAR, -days)
+    return format.format(cal.time)
 }
 
 fun parseDay(root: JsonObject, fallbackDate: String): DayDoc {

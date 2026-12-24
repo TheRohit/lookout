@@ -1,11 +1,14 @@
 package dev.rohitm.lookout.feature.devices
 
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.ArrowBack
 import androidx.compose.material.icons.outlined.Devices
@@ -35,7 +38,13 @@ fun DeviceDetailScreen(repository: LookoutRepository, mac: String, onBack: () ->
     val dashboard by repository.dashboard.collectAsStateWithLifecycle()
     val state = dashboard.state
 
-    Column(Modifier.fillMaxSize()) {
+    Box(Modifier.fillMaxSize(), contentAlignment = Alignment.TopCenter) {
+        Column(
+            Modifier
+                .fillMaxHeight()
+                .widthIn(max = 1000.dp)
+                .fillMaxWidth(),
+        ) {
         Row(
             modifier = Modifier.fillMaxWidth().padding(horizontal = 8.dp, vertical = 2.dp),
             verticalAlignment = Alignment.CenterVertically,
@@ -77,6 +86,7 @@ fun DeviceDetailScreen(repository: LookoutRepository, mac: String, onBack: () ->
                     DeviceDetailContent(repository, state, found, Modifier.weight(1f))
                 }
             }
+        }
         }
     }
 }

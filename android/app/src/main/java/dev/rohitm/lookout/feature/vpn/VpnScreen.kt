@@ -6,6 +6,7 @@ import android.net.Uri
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
@@ -57,6 +58,7 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -723,11 +725,11 @@ private fun ChoiceChips(
             val on = key == selected
             Box(
                 modifier = Modifier
-                    .height(32.dp)
+                    .height(48.dp)
                     .clip(RoundedCornerShape(8.dp))
                     .background(if (on) colors.soft else Color.Transparent)
                     .border(1.dp, if (on) colors.lineStrong else Color.Transparent, RoundedCornerShape(8.dp))
-                    .clickable(enabled = enabled) { onSelect(key) }
+                    .selectable(selected = on, enabled = enabled, role = Role.Tab) { onSelect(key) }
                     .padding(horizontal = 12.dp),
                 contentAlignment = Alignment.Center,
             ) {
@@ -830,7 +832,14 @@ private fun VpnCard(
             "tunnel" -> conn.dev?.takeIf { it.isNotBlank() }?.let { KeyValueRow("Interface", it, mono = true) }
             else -> conn.server?.takeIf { it.isNotBlank() }?.let { KeyValueRow("Server", it) }
         }
+        conn.endpoint?.takeIf { it.isNotBlank() && it != conn.server }?.let { KeyValueRow("Endpoint", it, mono = true) }
         conn.ip4?.takeIf { it.isNotBlank() }?.let { KeyValueRow("Address", it, mono = true) }
+        val hasRate = conn.kind != "exit" && ((conn.downBps ?: 0) > 0 || (conn.upBps ?: 0) > 0)
+        if (hasRate) {
+            val downParts = Fmt.rateParts(conn.downBps ?: 0)
+            val upParts = Fmt.rateParts(conn.upBps ?: 0)
+            KeyValueRow("Now", "↓ " + downParts.first + downParts.second + "   ↑ " + upParts.first + upParts.second)
+        }
         if (conn.kind != "exit" && (conn.rxBytes != null || conn.txBytes != null)) {
             KeyValueRow("Traffic", "↓ " + Fmt.bytes(conn.rxBytes) + "   ↑ " + Fmt.bytes(conn.txBytes))
         }
@@ -942,6 +951,15 @@ private fun VpnDeviceRow(device: ClientDevice, conn: VpnConn, onRemove: () -> Un
         when (state) {
             "blocked" -> add("No internet")
             "direct" -> add("Normal connection")
+        }
+        if (device.fwd.isNotEmpty()) {
+            add(
+                if (device.fwd.size == 1) {
+                    val f = device.fwd.first()
+                    val p = f.port?.let { if (f.last != null && f.last != it) "$it-$f.last" else "$it" } ?: "any"
+                    f.proto.uppercase().ifBlank { "port" } + " " + p + " stops on VPN"
+                } else "${device.fwd.size} port forwards stop on VPN"
+            )
         }
     }.joinToString(" · ")
     Row(Modifier.fillMaxWidth().padding(vertical = 4.dp), verticalAlignment = Alignment.CenterVertically) {

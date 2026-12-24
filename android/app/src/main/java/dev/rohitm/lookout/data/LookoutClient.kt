@@ -25,7 +25,7 @@ class ApiException(
     val detail: String? = null,
 ) : IOException(message)
 
-data class ApiReply(val code: Int, val body: String?, val etag: String?)
+data class ApiReply(val code: Int, val body: String?, val etag: String?, val delta: Boolean = false)
 
 class LookoutClient {
     private val json = Json { ignoreUnknownKeys = true; isLenient = true }
@@ -106,13 +106,14 @@ class LookoutClient {
         http.newCall(builder.build()).execute().use { response ->
             val text = response.body?.string()
             val newEtag = response.header("ETag")
+            val isDelta = response.header("X-Lookout-Delta") == "1"
             when {
                 response.code == 304 -> return@withContext ApiReply(304, null, newEtag)
                 response.code == 204 -> return@withContext ApiReply(204, null, newEtag)
                 response.isSuccessful -> {
                     val ct = response.header("Content-Type").orEmpty().lowercase()
                     if (ct.contains("text/html")) throw AuthException()
-                    return@withContext ApiReply(response.code, text, newEtag)
+                    return@withContext ApiReply(response.code, text, newEtag, isDelta)
                 }
                 else -> failure(response, text)
             }

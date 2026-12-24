@@ -13,16 +13,22 @@ same access key and reads the router's `api/x` API.
 
 - **Home**: internet health, live throughput and history, today's data, devices, radios, router
   health and the ad blocker.
-- **Devices**: search, filters and sort; a device page with its signal and activity, apps and
-  sites in use, connections, and rename, block, privacy, erase and packet capture actions.
-- **Insights**: 30-day reliability, daily usage and the event feed.
-- **Map**: the countries, carriers and server owners behind the network's traffic.
+- **Devices**: search, filters and sort; recognised device types and brands with **Name and type**,
+  custom icons, live and saved activity with search and pause, logs, latency, port-forward notes
+  on VPN, and rename, block, privacy, erase and packet capture actions.
+- **Insights**: reliability up to 12 months with local USB archive or cloud history, daily usage
+  with CSV export, raw period download, and the event feed.
+- **Map**: the countries, carriers and server owners behind the network's traffic, with today
+  through 12-month periods and a home-country selector.
 - **Topology, Wi-Fi and access points**: the path from the internet to each device, channel maps,
-  nearby networks, signal and retries, and every box giving out Wi-Fi.
-- **VPN, live connections and performance**: per-device connections and their health, new
-  connections as they open, and what uses the router's processor and memory.
-- **Settings**: router details, updates, ad blocker, recording, remote access, blocked devices,
-  theme and sign-out.
+  nearby networks, signal and retries, 6 GHz room advice, wired ports, parent boxes, live feed
+  status, and other lookouts with menu confirmation.
+- **VPN, live connections and performance**: per-device connections and their health, endpoints and
+  speeds; new connections as they open; processor and memory details, busiest moments, and the
+  performance-monitoring switch.
+- **Settings**: six grouped sections for network, recording and history (storage, performance
+  monitoring, site lists, erase all history), blocking (ad blocker, blocked/allowed domains,
+  AdGuard Home status/connection, blocked devices), access and security, system updates, and theme.
 
 Phones use a bottom navigation bar. Tablets get a navigation rail, more columns and split views;
 the app does not stretch the phone layout across a tablet.
@@ -45,19 +51,22 @@ it. Lookout is a LAN tool, so the app allows plain HTTP addresses on the local n
 without a port is tried as port 8080, then 80, then HTTPS. Only system certificate authorities are
 trusted.
 
-To try it without a router, run `python3 dev/mock.py 8765` and use `http://10.0.2.2:8765` from an
-emulator (access key `devkey`), or your computer's LAN address from a device.
+To try it without a router, run `python3 dev/mock.py 8765` from the repository root and use
+`http://10.0.2.2:8765` from an emulator (access key `devkey`), or your computer's LAN address from
+a device.
 
 ## Scope
 
-The app covers the daily dashboard. A few guided administrative flows stay on the router's own
-dashboard because they change router networking rather than show its state: first-run setup (the
-sign-in screen opens it), adding an access point, adding or editing a VPN connection, cloud-sync
-destinations, guided remote-access setup, AdGuard Home installation, and the ad-block allowlist.
+The app covers the daily dashboard and edits device names, types and icons, per-device site lists,
+the DNS provider, performance monitoring, blocked and allowed domains, local history erasure, and
+connects an existing AdGuard Home for read-only status. A few guided administrative flows stay on
+the router's own dashboard because they change router networking rather than show its state:
+first-run setup, adding an access point, adding or editing a VPN connection, cloud-sync
+destinations, guided remote-access setup, AdGuard Home installation, and changing storage or
+history length.
 
 The app shows their current state and links to the router page that owns the change. It never
-claims a change it did not make. Those flows are tracked work for a later release, not hidden
-limitations.
+claims a change it did not make.
 
 ## Release
 

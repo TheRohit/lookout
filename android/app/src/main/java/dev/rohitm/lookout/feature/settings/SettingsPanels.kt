@@ -40,6 +40,7 @@ import dev.rohitm.lookout.R
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Switch
 import androidx.compose.material3.SwitchDefaults
 import androidx.compose.material3.Text
@@ -84,6 +85,10 @@ import dev.rohitm.lookout.ui.components.Tone
 import dev.rohitm.lookout.ui.components.UsageBar
 import dev.rohitm.lookout.ui.theme.LookoutTheme
 import dev.rohitm.lookout.util.Fmt
+import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.JsonPrimitive
+import kotlinx.serialization.json.booleanOrNull
+import kotlinx.serialization.json.contentOrNull
 import java.util.Locale
 
 /* ---------- shared pieces ---------- */
@@ -246,9 +251,7 @@ internal fun ConnectionPanel(
     session: Session?,
     routerName: String?,
     model: String?,
-    theme: String,
     notice: SectionNotice?,
-    onTheme: (String) -> Unit,
     onSignOut: () -> Unit,
 ) {
     val colors = LookoutTheme.colors
@@ -274,19 +277,73 @@ internal fun ConnectionPanel(
         }
         Spacer(Modifier.height(12.dp))
         InsetDivider()
-        Spacer(Modifier.height(14.dp))
-        Text("Theme", style = MaterialTheme.typography.bodyMedium, color = colors.textSecondary)
-        Spacer(Modifier.height(8.dp))
+        Spacer(Modifier.height(10.dp))
+        Box(Modifier.heightIn(min = 48.dp), contentAlignment = Alignment.CenterStart) {
+            OutlineButton("Sign out", onClick = onSignOut, icon = Icons.Outlined.Logout, danger = true)
+        }
+    }
+}
+
+@Composable
+internal fun AppearancePanel(
+    theme: String,
+    onTheme: (String) -> Unit,
+    notice: SectionNotice? = null,
+) {
+    val colors = LookoutTheme.colors
+    SettingsNoticeBanner(notice)
+    if (notice != null) Spacer(Modifier.height(10.dp))
+    Panel {
+        Text("Theme", style = MaterialTheme.typography.titleMedium, color = colors.text)
+        Spacer(Modifier.height(4.dp))
+        Text(
+            "Dark is the router dashboard's default. System follows this device.",
+            style = MaterialTheme.typography.bodySmall,
+            color = colors.textTertiary,
+        )
+        Spacer(Modifier.height(10.dp))
         SegmentedChips(
             options = listOf("system" to "System", "light" to "Light", "dark" to "Dark"),
             selected = theme,
             onSelect = onTheme,
         )
-        Spacer(Modifier.height(14.dp))
-        InsetDivider()
+    }
+}
+
+@Composable
+internal fun DnsProviderPanel(
+    dns: DnsInfo?,
+    pending: String?,
+    busy: Boolean,
+    notice: SectionNotice?,
+    onProvider: (String) -> Unit,
+) {
+    val colors = LookoutTheme.colors
+    SettingsNoticeBanner(notice)
+    if (notice != null) Spacer(Modifier.height(10.dp))
+    val upstream = dns?.upstream ?: return
+    val selected = pending ?: upstream.provider
+    val labels = mapOf("google" to "Google", "cloudflare" to "Cloudflare", "isp" to "Provider's own")
+    val current = labels[upstream.provider] ?: upstream.provider?.replaceFirstChar { it.uppercase() } ?: "Not reported"
+    Panel {
+        Text("DNS provider", style = MaterialTheme.typography.titleMedium, color = colors.text)
+        Spacer(Modifier.height(4.dp))
+        Text(
+            if (upstream.editable) "The DNS servers the router uses for every device. Changing them restarts DNS for a few seconds."
+            else "Chosen on the router or by this firmware; shown here for reference.",
+            style = MaterialTheme.typography.bodySmall,
+            color = colors.textTertiary,
+        )
         Spacer(Modifier.height(10.dp))
-        Box(Modifier.heightIn(min = 48.dp), contentAlignment = Alignment.CenterStart) {
-            OutlineButton("Sign out", onClick = onSignOut, icon = Icons.Outlined.Logout, danger = true)
+        if (upstream.editable) {
+            SegmentedChips(
+                options = listOf("google" to "Google", "cloudflare" to "Cloudflare", "isp" to "Provider's own"),
+                selected = selected ?: "",
+                onSelect = { if (!busy && it != upstream.provider) onProvider(it) },
+                scrollable = true,
+            )
+        } else {
+            KeyValueRow("Provider", current)
         }
     }
 }
@@ -865,21 +922,97 @@ internal fun AdblockPanel(
 
 @Composable
 internal fun RecordingPanel(
-    dns: DnsInfo?,
-    features: FeatureFlags?,
-    sync: SyncInfo?,
+    dashboard: DashboardState,
     pending: Boolean?,
     busy: Boolean,
+    pendingPerformance: Boolean?,
+    perfBusy: Boolean,
+    resetBusy: Boolean,
     notice: SectionNotice?,
+    onRetry: () -> Unit,
     onSites: (Boolean) -> Unit,
+    onPerformance: (Boolean) -> Unit,
+    onResetAll: () -> Unit,
+    onOpenSettings: () -> Unit,
 ) {
     val colors = LookoutTheme.colors
-    val context = LocalContext.current
     SettingsNoticeBanner(notice)
     if (notice != null) Spacer(Modifier.height(10.dp))
+    val state = dashboard.state
+    if (state == null) {
+        if (dashboard.error != null) {
+            ErrorNotice(dashboard.error, onRetry = onRetry)
+        } else {
+            Panel { SettingsLoadingRow("Reading what lookout records…") }
+        }
+        return
+    }
+    val dns = state.dns
+    val features = state.features
+    val sync = state.sync
     val logging = dns?.logging == true
     val sites = pending ?: features?.perDeviceDomains ?: false
+    val perfOn = pendingPerformance ?: features?.performanceOn ?: true
+    val store = state.router?.storage?.firstOrNull { it.role == "data" } ?: state.router?.storage?.firstOrNull()
     Panel {
+        Text("History storage", style = MaterialTheme.typography.titleMedium, color = colors.text)
+        Spacer(Modifier.height(4.dp))
+        if (store == null) {
+            KeyValueRow("Storage", "Not reported")
+        } else {
+            KeyValueRow(
+                "Stored on",
+                when (store.mode) {
+                    "usb" -> "USB drive"
+                    "ram" -> "Memory" + if (store.fallback == true) " (USB disconnected)" else ""
+                    "flash" -> "Router flash"
+                    else -> store.mode?.replaceFirstChar { it.uppercase() } ?: store.path?.takeIf { it.isNotBlank() } ?: "Router storage"
+                },
+            )
+            if (store.totalBytes != null && store.freeBytes != null) {
+                SettingsMeterRow(
+                    label = "Free space",
+                    value = Fmt.bytes(store.freeBytes) + " free of " + Fmt.bytes(store.totalBytes),
+                    fraction = if (store.totalBytes > 0) (store.totalBytes - store.freeBytes).toFloat() / store.totalBytes else null,
+                )
+            } else {
+                KeyValueRow("Free space", store.freeBytes?.let { Fmt.bytes(it) } ?: "Not reported")
+            }
+            store.historyDays?.let { KeyValueRow("History kept for", if (it == 1) "1 day" else "$it days") }
+        }
+        Spacer(Modifier.height(6.dp))
+        Box(Modifier.heightIn(min = 48.dp), contentAlignment = Alignment.CenterStart) {
+            OutlineButton(
+                "History settings on router",
+                onClick = onOpenSettings,
+                icon = Icons.Outlined.OpenInNew,
+                enabled = !resetBusy,
+            )
+        }
+
+        Spacer(Modifier.height(8.dp))
+        InsetDivider()
+        Spacer(Modifier.height(8.dp))
+        Text("Recording", style = MaterialTheme.typography.titleMedium, color = colors.text)
+        Spacer(Modifier.height(4.dp))
+        SettingsSwitchRow(
+            title = "Performance monitoring",
+            description = "Reads the processor and memory by service every 30 seconds for the Performance page. Traffic tracking and the Home readings keep working when it is off.",
+            checked = perfOn,
+            enabled = features != null && !perfBusy,
+            onCheckedChange = onPerformance,
+        )
+        if (features == null) {
+            Text(
+                "This router doesn't report this switch.",
+                style = MaterialTheme.typography.bodySmall,
+                color = colors.textTertiary,
+                modifier = Modifier.padding(top = 4.dp),
+            )
+        }
+        Spacer(Modifier.height(8.dp))
+        InsetDivider()
+        Spacer(Modifier.height(6.dp))
         KeyValueRow(
             "DNS logging",
             when {
@@ -939,6 +1072,22 @@ internal fun RecordingPanel(
             modifier = Modifier.padding(bottom = 4.dp),
         )
         sync?.lastOk?.let { KeyValueRow("Last sent", Fmt.ago(it)) }
+        Spacer(Modifier.height(8.dp))
+        InsetDivider()
+        Spacer(Modifier.height(8.dp))
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Column(Modifier.weight(1f)) {
+                Text("Erase all history", style = MaterialTheme.typography.titleSmall, color = colors.text)
+                Text(
+                    "Clears saved activity and pending uploads for every device. Settings and copies already sent are kept.",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = colors.textTertiary,
+                    modifier = Modifier.padding(top = 2.dp),
+                )
+            }
+            Spacer(Modifier.width(10.dp))
+            OutlineButton("Erase all", onClick = onResetAll, enabled = !resetBusy, danger = true)
+        }
         Spacer(Modifier.height(10.dp))
         InsetDivider()
         Spacer(Modifier.height(10.dp))
@@ -948,6 +1097,249 @@ internal fun RecordingPanel(
             "Everything lookout records stays on the router. It has no account and sends nothing anywhere unless you set up cloud sync. Anyone with the access key can read what is kept.",
             style = MaterialTheme.typography.bodySmall,
             color = colors.textTertiary,
+        )
+    }
+}
+
+/* ---------- 4b. Domain rules (built-in blocker) ---------- */
+
+@Composable
+internal fun DomainRulesPanel(
+    info: AdblockInfo?,
+    dashboard: DashboardState,
+    busy: Boolean,
+    notice: SectionNotice?,
+    onDeny: (String) -> Unit,
+    onUnDeny: (String) -> Unit,
+    onAllow: (String) -> Unit,
+    onUnAllow: (String) -> Unit,
+) {
+    val colors = LookoutTheme.colors
+    val external = info?.engine == "adguard" && info.managed == false
+    SettingsNoticeBanner(notice)
+    if (notice != null) Spacer(Modifier.height(10.dp))
+    if (info == null) {
+        if (dashboard.state != null) return
+        return
+    }
+    var denyText by remember { mutableStateOf("") }
+    var allowText by remember { mutableStateOf("") }
+    fun validDomain(raw: String): String? {
+        val d = raw.trim().lowercase().removePrefix("http://").removePrefix("https://").trimEnd('/')
+        if (d.isEmpty() || d.length > 253 || !Regex("^[a-z0-9][a-z0-9._-]*$").matches(d)) return null
+        return d
+    }
+    Panel {
+        Text("Blocked domains", style = MaterialTheme.typography.titleMedium, color = colors.text)
+        Spacer(Modifier.height(4.dp))
+        Text(
+            if (external) "AdGuard Home owns blocking; manage its lists there."
+            else "Exact site names blocked even when the automatic block list is off.",
+            style = MaterialTheme.typography.bodySmall,
+            color = colors.textTertiary,
+        )
+        if (!external) {
+            Spacer(Modifier.height(8.dp))
+            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                OutlinedTextField(
+                    value = denyText,
+                    onValueChange = { if (it.length <= 253) denyText = it },
+                    modifier = Modifier.weight(1f),
+                    placeholder = { Text("example.com", style = MaterialTheme.typography.bodySmall) },
+                    singleLine = true,
+                    shape = RoundedCornerShape(8.dp),
+                )
+                OutlineButton("Add", onClick = {
+                    val d = validDomain(denyText)
+                    if (d != null && !busy) { onDeny(d); denyText = "" }
+                }, enabled = !busy && validDomain(denyText) != null)
+            }
+        }
+        Spacer(Modifier.height(6.dp))
+        if (info.deny.isEmpty()) {
+            Text(
+                if (external) "No custom blocked domains." else "No blocked domains yet.",
+                style = MaterialTheme.typography.bodySmall,
+                color = colors.textTertiary,
+            )
+        } else {
+            info.deny.forEachIndexed { idx, domain ->
+                if (idx > 0) InsetDivider()
+                Row(Modifier.fillMaxWidth().padding(vertical = 4.dp), verticalAlignment = Alignment.CenterVertically) {
+                    Text(domain, style = MaterialTheme.typography.bodyMedium, color = colors.text, modifier = Modifier.weight(1f))
+                    if (!external) {
+                        TextButton(onClick = { if (!busy) onUnDeny(domain) }, enabled = !busy) {
+                            Text("Remove", style = MaterialTheme.typography.labelMedium, color = colors.textSecondary)
+                        }
+                    }
+                }
+            }
+        }
+
+        Spacer(Modifier.height(12.dp))
+        InsetDivider()
+        Spacer(Modifier.height(10.dp))
+        Text("Allowed domains", style = MaterialTheme.typography.titleMedium, color = colors.text)
+        Spacer(Modifier.height(4.dp))
+        Text(
+            if (external) "AdGuard Home owns its allowlist; manage it there."
+            else "Exact names the built-in blocker lets through, even on its lists.",
+            style = MaterialTheme.typography.bodySmall,
+            color = colors.textTertiary,
+        )
+        if (!external) {
+            Spacer(Modifier.height(8.dp))
+            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                OutlinedTextField(
+                    value = allowText,
+                    onValueChange = { if (it.length <= 253) allowText = it },
+                    modifier = Modifier.weight(1f),
+                    placeholder = { Text("example.com", style = MaterialTheme.typography.bodySmall) },
+                    singleLine = true,
+                    shape = RoundedCornerShape(8.dp),
+                )
+                OutlineButton("Add", onClick = {
+                    val d = validDomain(allowText)
+                    if (d != null && !busy) { onAllow(d); allowText = "" }
+                }, enabled = !busy && validDomain(allowText) != null)
+            }
+        }
+        Spacer(Modifier.height(6.dp))
+        if (info.allow.isEmpty()) {
+            Text(
+                "No allowed domains.",
+                style = MaterialTheme.typography.bodySmall,
+                color = colors.textTertiary,
+            )
+        } else {
+            info.allow.forEachIndexed { idx, domain ->
+                if (idx > 0) InsetDivider()
+                Row(Modifier.fillMaxWidth().padding(vertical = 4.dp), verticalAlignment = Alignment.CenterVertically) {
+                    Text(domain, style = MaterialTheme.typography.bodyMedium, color = colors.text, modifier = Modifier.weight(1f))
+                    if (!external) {
+                        TextButton(onClick = { if (!busy) onUnAllow(domain) }, enabled = !busy) {
+                            Text("Remove", style = MaterialTheme.typography.labelMedium, color = colors.textSecondary)
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+/* ---------- 4c. Existing AdGuard Home connection ---------- */
+
+private fun agStateLabel(doc: JsonObject?): String = when ((doc?.get("state") as? JsonPrimitive)?.contentOrNull) {
+    "managed" -> "Managed by lookout"
+    "connected" -> "Connected"
+    "detected" -> "Found on this router"
+    "unavailable" -> "Saved, not answering"
+    "interrupted" -> "Installation interrupted"
+    "unsupported" -> "Not supported here"
+    "absent" -> "Not found"
+    else -> "Not checked"
+}
+
+@Composable
+internal fun AdGuardPanel(
+    doc: Async<JsonObject>,
+    busy: Boolean,
+    notice: SectionNotice?,
+    onRefresh: () -> Unit,
+    onConnect: (url: String, user: String, password: String) -> Unit,
+    onDisconnect: () -> Unit,
+) {
+    val colors = LookoutTheme.colors
+    SettingsNoticeBanner(notice)
+    if (notice != null) Spacer(Modifier.height(10.dp))
+    val value = doc.value
+    var dialog by remember { mutableStateOf(false) }
+    var url by remember { mutableStateOf("") }
+    var user by remember { mutableStateOf("") }
+    var pass by remember { mutableStateOf("") }
+    val state = (value?.get("state") as? JsonPrimitive)?.contentOrNull
+    Panel {
+        Text("AdGuard Home", style = MaterialTheme.typography.titleMedium, color = colors.text)
+        Spacer(Modifier.height(4.dp))
+        Text(
+            "Read-only status of an AdGuard Home you already run. Connecting it does not change which DNS server devices use.",
+            style = MaterialTheme.typography.bodySmall,
+            color = colors.textTertiary,
+        )
+        Spacer(Modifier.height(8.dp))
+        if (value == null && doc.error != null) {
+            Text(doc.error, style = MaterialTheme.typography.bodySmall, color = colors.redText)
+        } else if (value == null && doc.absent) {
+            Text("This router doesn't report AdGuard Home status.", style = MaterialTheme.typography.bodySmall, color = colors.textTertiary)
+        } else {
+            KeyValueRow("Status", agStateLabel(value))
+            (value?.get("url") as? JsonPrimitive)?.contentOrNull?.takeIf { it.isNotBlank() }?.let { KeyValueRow("Address", it) }
+            (value?.get("version") as? JsonPrimitive)?.contentOrNull?.takeIf { it.isNotBlank() }?.let { KeyValueRow("Version", it) }
+            if (state == "connected") {
+                (value?.get("protection") as? JsonPrimitive)?.booleanOrNull?.let { KeyValueRow("Protection", if (it) "On" else "Off") }
+                (value?.get("filtering") as? JsonPrimitive)?.booleanOrNull?.let { KeyValueRow("Filtering", if (it) "On" else "Off") }
+                (value?.get("lists") as? JsonPrimitive)?.contentOrNull?.let { KeyValueRow("Enabled lists", it) }
+                (value?.get("rules") as? JsonPrimitive)?.contentOrNull?.let { KeyValueRow("Rules", thousands(it.toLongOrNull() ?: 0L)) }
+            }
+            (value?.get("reason") as? JsonPrimitive)?.contentOrNull?.takeIf { it.isNotBlank() }?.let { reason ->
+                val text = when (reason) {
+                    "adguard_auth" -> "The saved sign-in was rejected. Reconnect with the current password."
+                    "adguard_unreachable" -> "The server didn't answer. It may be off or busy."
+                    "adguard_wait" -> "Too many attempts; wait 15 minutes before trying again."
+                    else -> reason.replaceFirstChar { it.uppercase() }
+                }
+                Text(text, style = MaterialTheme.typography.bodySmall, color = colors.yellowText, modifier = Modifier.padding(top = 4.dp))
+            }
+        }
+        Spacer(Modifier.height(8.dp))
+        Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
+            OutlineButton(
+                if (value == null) "Check" else "Refresh",
+                onClick = onRefresh,
+                enabled = !busy,
+                icon = Icons.Outlined.Refresh,
+            )
+            when (state) {
+                "connected", "unavailable" -> OutlineButton("Disconnect", onClick = onDisconnect, enabled = !busy)
+                "absent", "detected" -> OutlineButton("Connect existing", onClick = {
+                    url = (value?.get("url") as? JsonPrimitive)?.contentOrNull ?: ""
+                    dialog = true
+                }, enabled = !busy)
+            }
+        }
+    }
+    if (dialog) {
+        AlertDialog(
+            onDismissRequest = { dialog = false },
+            containerColor = colors.card,
+            titleContentColor = colors.text,
+            textContentColor = colors.textSecondary,
+            title = { Text("Connect existing AdGuard Home") },
+            text = {
+                Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                    Text(
+                        "Use its web address. For one on this router, http://127.0.0.1:3000 works. For one elsewhere on your network, use HTTPS and both fields.",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = colors.textTertiary,
+                    )
+                    OutlinedTextField(value = url, onValueChange = { url = it }, label = { Text("Address") }, singleLine = true, shape = RoundedCornerShape(8.dp))
+                    OutlinedTextField(value = user, onValueChange = { user = it }, label = { Text("Username") }, singleLine = true, shape = RoundedCornerShape(8.dp))
+                    OutlinedTextField(value = pass, onValueChange = { pass = it }, label = { Text("Password") }, singleLine = true, shape = RoundedCornerShape(8.dp))
+                }
+            },
+            confirmButton = {
+                TextButton(
+                    onClick = {
+                        if (url.isNotBlank()) {
+                            dialog = false
+                            onConnect(url.trim(), user.trim(), pass)
+                            pass = ""
+                        }
+                    },
+                    enabled = url.isNotBlank() && !busy,
+                ) { Text("Verify and connect", color = colors.blue) }
+            },
+            dismissButton = { TextButton(onClick = { dialog = false }) { Text("Cancel", color = colors.textSecondary) } },
         )
     }
 }
@@ -1180,25 +1572,38 @@ internal fun AboutPanel(
         SettingsLinkRow("Third-party notices", external = false) { showLicences = true }
     }
     if (showLicences) {
-        val licence = remember {
-            context.resources.openRawResource(R.raw.inter_license).bufferedReader().use { it.readText() }
+        val notices = remember {
+            val read = { res: Int ->
+                context.resources.openRawResource(res).bufferedReader().use { it.readText() }.trim()
+            }
+            read(R.raw.third_party_notices) to read(R.raw.inter_license)
         }
         AlertDialog(
             onDismissRequest = { showLicences = false },
-            title = { Text("Inter font licence") },
+            containerColor = colors.card,
+            titleContentColor = colors.text,
+            textContentColor = colors.textSecondary,
+            title = { Text("Third-party notices") },
             text = {
                 Column(Modifier.heightIn(max = 420.dp).verticalScroll(rememberScrollState())) {
                     Text(
-                        "lookout for Android bundles Inter under the SIL Open Font License 1.1. " +
-                            "Brand marks belong to their owners and are used only as labels.",
+                        notices.first,
                         style = MaterialTheme.typography.bodySmall,
                         color = colors.textSecondary,
                     )
-                    Spacer(Modifier.height(10.dp))
-                    Text(licence, style = MaterialTheme.typography.bodySmall, color = colors.text)
+                    Spacer(Modifier.height(18.dp))
+                    Text("Inter font licence", style = MaterialTheme.typography.titleSmall, color = colors.text)
+                    Spacer(Modifier.height(8.dp))
+                    Text(
+                        notices.second,
+                        style = MaterialTheme.typography.bodySmall,
+                        color = colors.text,
+                    )
                 }
             },
-            confirmButton = { TextButton(onClick = { showLicences = false }) { Text("Close") } },
+            confirmButton = {
+                TextButton(onClick = { showLicences = false }) { Text("Close", color = colors.blue) }
+            },
         )
     }
 }

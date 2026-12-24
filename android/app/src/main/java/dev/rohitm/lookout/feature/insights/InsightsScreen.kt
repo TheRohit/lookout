@@ -2,7 +2,8 @@ package dev.rohitm.lookout.feature.insights
 
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
-import androidx.compose.foundation.clickable
+import androidx.compose.foundation.selection.selectable
+import androidx.compose.foundation.selection.selectableGroup
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -11,6 +12,7 @@ import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.MaterialTheme
@@ -26,6 +28,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -60,7 +63,7 @@ fun InsightsScreen(repository: LookoutRepository, dashboard: DashboardState) {
     val subtitle = when (tab) {
         "usage" -> "Daily usage"
         "events" -> "Newest first"
-        else -> "Last 30 days"
+        else -> "Reliability and usage"
     }
 
     Column(Modifier.fillMaxSize()) {
@@ -75,28 +78,30 @@ fun InsightsScreen(repository: LookoutRepository, dashboard: DashboardState) {
             Spacer(Modifier.height(16.dp))
             InsightsTabs(selected = tab, onSelect = { tab = it })
         }
-        Box(Modifier.weight(1f).fillMaxWidth()) {
-            when (tab) {
-                "usage" -> UsageTab(
-                    repository = repository,
-                    dashboard = dashboard,
-                    selectedDate = usageDate,
-                    onDateChange = { usageDate = it },
-                    refreshTick = refreshTick,
-                    onLoadingChange = { usageLoading = it },
-                    wide = wide,
-                )
-                "events" -> EventsTab(
-                    repository = repository,
-                    dashboard = dashboard,
-                    wide = wide,
-                )
-                else -> OverviewTab(
-                    repository = repository,
-                    refreshTick = refreshTick,
-                    onLoadingChange = { overviewLoading = it },
-                    wide = wide,
-                )
+        Box(Modifier.weight(1f).fillMaxWidth(), contentAlignment = Alignment.TopCenter) {
+            Box(Modifier.fillMaxHeight().widthIn(max = 1200.dp).fillMaxWidth()) {
+                when (tab) {
+                    "usage" -> UsageTab(
+                        repository = repository,
+                        dashboard = dashboard,
+                        selectedDate = usageDate,
+                        onDateChange = { usageDate = it },
+                        refreshTick = refreshTick,
+                        onLoadingChange = { usageLoading = it },
+                        wide = wide,
+                    )
+                    "events" -> EventsTab(
+                        repository = repository,
+                        dashboard = dashboard,
+                        wide = wide,
+                    )
+                    else -> OverviewTab(
+                        repository = repository,
+                        refreshTick = refreshTick,
+                        onLoadingChange = { overviewLoading = it },
+                        wide = wide,
+                    )
+                }
             }
         }
     }
@@ -112,6 +117,7 @@ private fun InsightsTabs(selected: String, onSelect: (String) -> Unit) {
             .clip(RoundedCornerShape(12.dp))
             .background(colors.soft)
             .border(1.dp, colors.line, RoundedCornerShape(12.dp))
+            .selectableGroup()
             .padding(4.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
@@ -128,7 +134,7 @@ private fun InsightsTabs(selected: String, onSelect: (String) -> Unit) {
                         if (on) colors.lineStrong else Color.Transparent,
                         RoundedCornerShape(8.dp),
                     )
-                    .clickable { onSelect(key) },
+                    .selectable(selected = on, role = Role.Tab) { onSelect(key) },
                 contentAlignment = Alignment.Center,
             ) {
                 Text(

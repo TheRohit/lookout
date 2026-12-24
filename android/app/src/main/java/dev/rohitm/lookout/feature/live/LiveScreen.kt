@@ -283,7 +283,7 @@ private fun SearchField(
     val colors = LookoutTheme.colors
     Row(
         modifier = modifier
-            .height(38.dp)
+            .height(48.dp)
             .clip(RoundedCornerShape(8.dp))
             .background(colors.card)
             .border(1.dp, colors.line, RoundedCornerShape(8.dp))

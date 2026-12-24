@@ -2,11 +2,11 @@ package dev.rohitm.lookout.data
 
 import kotlinx.serialization.SerialName
 import kotlinx.serialization.Serializable
-import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonElement
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.contentOrNull
+import kotlinx.serialization.json.decodeFromJsonElement
 import kotlinx.serialization.json.intOrNull
 import kotlinx.serialization.json.jsonObject
 import kotlinx.serialization.json.longOrNull
@@ -23,6 +23,8 @@ data class LookoutState(
     @SerialName("interval_s") val intervalSeconds: Int? = null,
     val router: RouterInfo? = null,
     val wan: WanInfo? = null,
+    val wans: List<WanInfo> = emptyList(),
+    val uplink: JsonElement? = null,
     val lan: LanInfo? = null,
     val dns: DnsInfo? = null,
     val adblock: AdblockInfo? = null,
@@ -34,6 +36,9 @@ data class LookoutState(
     val vpn: VpnInfo? = null,
     val nodes: List<NodeInfo> = emptyList(),
     val lookouts: List<LookoutPeer> = emptyList(),
+    @SerialName("lookouts_more") val lookoutsMore: Int? = null,
+    @SerialName("lookouts_unlisted") val lookoutsUnlisted: List<LookoutPeer> = emptyList(),
+    @SerialName("lookouts_missing") val lookoutsMissing: List<LookoutPeer> = emptyList(),
     val devices: List<ClientDevice> = emptyList(),
     val offline: List<OfflineClient> = emptyList(),
     val radios: List<RadioInfo> = emptyList(),
@@ -79,6 +84,8 @@ data class StorageInfo(
     @SerialName("free_bytes") val freeBytes: Long? = null,
     @SerialName("total_bytes") val totalBytes: Long? = null,
     @SerialName("used_bytes") val usedBytes: Long? = null,
+    @SerialName("history_days") val historyDays: Int? = null,
+    val fallback: Boolean? = null,
 )
 
 @Serializable
@@ -156,6 +163,7 @@ data class AdblockInfo(
     val lists: List<String> = emptyList(),
     val top: List<List<JsonElement>> = emptyList(),
     val allow: List<String> = emptyList(),
+    val deny: List<String> = emptyList(),
     val updated: Long? = null,
     val link: String? = null,
 )
@@ -164,7 +172,14 @@ data class AdblockInfo(
 data class WifiHealth(@SerialName("retry_hist") val retryHist: Map<String, List<Int>> = emptyMap())
 
 @Serializable
-data class FeatureFlags(@SerialName("per_device_domains") val perDeviceDomains: Boolean = false)
+data class FeatureFlags(
+    @SerialName("per_device_domains") val perDeviceDomains: Boolean = false,
+    val performance: Boolean? = null,
+    @SerialName("update_check") val updateCheck: Boolean? = null,
+) {
+    /** Performance monitoring is on unless the router explicitly turned it off. */
+    val performanceOn: Boolean get() = performance != false
+}
 
 @Serializable
 data class SetupInfo(val tier: String? = null, val topology: String? = null)
@@ -215,6 +230,9 @@ data class VpnConn(
     @SerialName("tx_bytes") val txBytes: Long? = null,
     val server: String? = null,
     val ip4: String? = null,
+    val endpoint: String? = null,
+    @SerialName("down_bps") val downBps: Long? = null,
+    @SerialName("up_bps") val upBps: Long? = null,
     val down: String = "direct",
     val dns: Boolean = false,
     val dns4: List<String> = emptyList(),
@@ -232,6 +250,8 @@ data class ClientDevice(
     val segment: String? = null,
     val blocked: Boolean = false,
     @SerialName("private") val isPrivate: Boolean = false,
+    @SerialName("device_type") val deviceType: String? = null,
+    val fwd: List<DeviceFwd> = emptyList(),
     @SerialName("first_seen") val firstSeen: Long? = null,
     @SerialName("down_bps") val downBps: Long = 0L,
     @SerialName("up_bps") val upBps: Long = 0L,
@@ -282,6 +302,16 @@ data class DeviceLink(
     @SerialName("inactive_ms") val inactiveMs: Long? = null,
     val port: String? = null,
     @SerialName("speed_mbps") val speedMbps: Double? = null,
+    @SerialName("latency_ms") val latencyMs: Double? = null,
+)
+
+@Serializable
+data class DeviceFwd(
+    val proto: String = "",
+    val port: Int? = null,
+    val last: Int? = null,
+    val name: String? = null,
+    val upnp: Boolean? = null,
 )
 
 @Serializable
@@ -294,6 +324,7 @@ data class UsingInfo(
     val sites: List<List<JsonElement>> = emptyList(),
     val fresh: List<List<String>> = emptyList(),
     val media: List<JsonElement> = emptyList(),
+    val rates: List<List<JsonElement>> = emptyList(),
 )
 
 @Serializable
@@ -306,9 +337,18 @@ data class DeviceDns(
 @Serializable
 data class OfflineClient(
     val mac: String = "",
+    val name: String? = null,
+    val host: String? = null,
+    val ip4: String? = null,
+    val ip6: List<String> = emptyList(),
     @SerialName("last_seen") val lastSeen: Long? = null,
     val blocked: Boolean = false,
     val segment: String? = null,
+    val mdns: JsonElement? = null,
+    @SerialName("private") val isPrivate: Boolean = false,
+    @SerialName("device_type") val deviceType: String? = null,
+    val fwd: List<DeviceFwd> = emptyList(),
+    val vpn: DeviceVpn? = null,
 )
 
 @Serializable
@@ -360,7 +400,32 @@ data class NodeInfo(
     @SerialName("os_version") val osVersion: String? = null,
     val stations: Int? = null,
     val radios: Int? = null,
+    @SerialName("ap_id") val apId: String? = null,
+    val via: String? = null,
+    val transport: String? = null,
+    @SerialName("last_poll") val lastPoll: Long? = null,
+    val checked: Long? = null,
+    val live: String? = null,
+    val ports: List<NodePort> = emptyList(),
+    val parent: NodeParent? = null,
+    @SerialName("flash_total_kb") val flashTotalKb: Long? = null,
+    @SerialName("flash_avail_kb") val flashAvailKb: Long? = null,
+    val target: String? = null,
+    @SerialName("rootfs_type") val rootfsType: String? = null,
 )
+
+@Serializable
+data class NodePort(
+    val name: String = "",
+    val up: Boolean = false,
+    @SerialName("speed_mbps") val speedMbps: Long? = null,
+    val uplink: Boolean = false,
+    val n: Int = 0,
+    val macs: List<String> = emptyList(),
+)
+
+@Serializable
+data class NodeParent(val node: String = "", val port: String = "")
 
 @Serializable
 data class LookoutPeer(
@@ -369,9 +434,12 @@ data class LookoutPeer(
     val model: String? = null,
     val mode: String = "ap",
     val url: String = "",
-    @SerialName("last_seen") val lastSeen: Long = 0L,
+    @SerialName("last_seen") val lastSeen: Long? = null,
     val found: String? = null,
     val confirmed: Boolean = false,
+    @SerialName("confirmed_addr") val confirmedAddr: String? = null,
+    @SerialName("same_id") val sameId: Boolean? = null,
+    val missing: Boolean = false,
 )
 
 @Serializable
@@ -404,7 +472,22 @@ data class NamedValue(val name: String, val value: Long)
 val Ranges = listOf("h1" to "1H", "d1" to "24H", "w1" to "7D", "m1" to "30D")
 
 fun LookoutState.allDevices(): List<ClientDevice> = devices + offline.map {
-    ClientDevice(mac = it.mac, offline = true, blocked = it.blocked, segment = it.segment, lastSeen = it.lastSeen)
+    ClientDevice(
+        mac = it.mac,
+        name = it.name,
+        ip4 = it.ip4,
+        offline = true,
+        blocked = it.blocked,
+        segment = it.segment,
+        host = it.host,
+        ip6 = it.ip6,
+        lastSeen = it.lastSeen,
+        mdns = it.mdns,
+        isPrivate = it.isPrivate,
+        deviceType = it.deviceType,
+        fwd = it.fwd,
+        vpn = it.vpn,
+    )
 }
 
 fun LookoutState.onlineDevices(): List<ClientDevice> = devices
@@ -451,11 +534,11 @@ fun LookoutState.namedValues(): List<NamedValue> = appBytes.mapNotNull { row ->
 }.sortedByDescending { it.value }
 
 fun LookoutState.rangeSeries(range: String): TrafficSeries? =
-    history[range]?.let { runCatching { Json.decodeFromJsonElement(TrafficSeries.serializer(), it) }.getOrNull() }
+    history[range]?.let { runCatching { StateCodec.json.decodeFromJsonElement(TrafficSeries.serializer(), it) }.getOrNull() }
 
 fun LookoutState.rangeTotals(range: String): HistoryTotals? =
     history["totals"]?.jsonObject?.get(range)?.let {
-        runCatching { Json.decodeFromJsonElement(HistoryTotals.serializer(), it) }.getOrNull()
+        runCatching { StateCodec.json.decodeFromJsonElement(HistoryTotals.serializer(), it) }.getOrNull()
     }
 
 fun JsonObject.pairs(): List<NamedValue> = entries.mapNotNull { (k, v) ->

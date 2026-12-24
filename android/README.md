@@ -12,19 +12,30 @@ dashboard. It is not a separate app with its own backend: it signs in to the rou
 
 - **Home** — the internet's health, live throughput and history (1H, 24H, 7D, 30D), today's data,
   devices, radios, top devices and apps, router health, DNS and the ad blocker.
-- **Devices** — search, filters and sort over every device; a device page with its path to the
-  internet, apps and sites in use, a 24-hour signal and activity chart, connections, and the
-  actions the router supports: rename, block, privacy mode, erase history, packet capture, CSV.
-- **Insights** — 30-day reliability and usage, daily per-device usage, and the event feed.
-- **Map** — where data goes: countries, carriers, server owners and how the servers were placed.
+- **Devices** — search, filters and sort (traffic, name, last seen, signal) over every device,
+  with recognisable types, brands and owner overrides; a device page with its path to the internet,
+  round-trip latency, live traffic, live and saved activity with search and pause, apps and sites in
+  use, logs, a 24-hour signal and activity chart, port-forward notes on VPN, and the actions the
+  router supports: edit name and type, custom icon, block, privacy mode, erase history, packet
+  capture, CSV.
+- **Insights** — reliability up to 12 months (local USB archive or cloud history where available),
+  daily per-device usage with CSV export, raw period download, and the event feed.
+- **Map** — where data goes (today, week, month, 3 months or 12 months, with a home-country
+  selector): countries, carriers, server owners and how the servers were placed.
 - **Topology** — internet → router → radios and access points → devices, with live rates.
-- **Wi-Fi** — radios, channel maps, nearby networks, signal by device and retries.
-- **Access points** — the boxes that give out Wi-Fi, what is on each and how lookout reaches them.
-- **VPN** — the router's per-device connections, their health and the devices sent through them.
-- **Live** — connections as they open.
-- **Performance** — processor and memory now, over an hour or a day, split by service.
-- **Settings** — router details, updates, ad blocker, recording, remote access, blocked devices,
-  theme and sign-out.
+- **Wi-Fi** — radios, channel maps, nearby networks, signal by device and retries, and coverage by
+  room for 2.4, 5 and 6 GHz bands.
+- **Access points** — the boxes that give out Wi-Fi, what is on each, wired ports, parent boxes,
+  live feed state, specs, link privacy, and other lookouts with menu confirmation.
+- **VPN** — the router's per-device connections, their health, endpoints, live speeds, totals and
+  the devices sent through them.
+- **Live** — connections as they open, with search and protocol filters.
+- **Performance** — processor and memory now, over an hour or a day, split by service, with
+  processor and memory details, busiest moments, and the performance-monitoring switch.
+- **Settings** — six grouped sections: network (router details, DNS provider), recording & history
+  (storage, monitoring, site lists, cloud sync, erase all history), blocking (ad blocker, blocked
+  and allowed domains, AdGuard Home status/connection, blocked devices), access & security,
+  system (updates, app details), and appearance (theme).
 
 On a phone the app uses a Material navigation bar and single-column layouts. On a tablet it
 switches to a rail, more columns and split list/detail views instead of stretching the phone
@@ -59,7 +70,8 @@ preferences, and is never logged. Signing out clears the address, key and any ca
 
 ### Try it without a router
 
-The repository's mock server provides a complete dashboard with made-up data:
+The repository's mock server provides a complete dashboard with made-up data. From the repository
+root (not `android/`), run:
 
 ```sh
 python3 dev/mock.py 8765
@@ -81,10 +93,13 @@ device, point the app at your computer's LAN address instead.
 | `NOTICE.md` | font, brand-mark and library provenance |
 
 The state is polled every two seconds while the app is open. The poll carries the last `ETag`, so
-an unchanged router state costs a small `204` instead of repeating the document. Feature documents
-(`ins`, `perf`, `channels`, `update`, `vpn`, `remote`, `day`) are fetched when their screen is opened
-and parsed feature-locally. Unknown state fields are ignored and a missing group is an empty state;
-typed feature parsers also coerce Lua's empty tables before decoding.
+an unchanged router state costs a small `204` instead of repeating the document; newer routers also
+answer with `op=state&since=<id>` deltas, which the app applies and checks against the document id.
+Private device icons are fetched with `op=device_icons` and refreshed about once a minute. Feature
+documents (`ins`, `ins_archive`, `perf`, `channels`, `update`, `vpn`, `remote`, `day`,
+`adguard_connection`) are fetched when their screen is opened and parsed feature-locally. Unknown
+state fields are ignored and a missing group is an empty state; typed feature parsers also coerce
+Lua's empty tables before decoding.
 
 The Android client does not use a WebView and does not ship a second copy of the router's data.
 
@@ -103,11 +118,11 @@ hardware still matters: test a phone and a tablet, both themes, and a font scale
 ## Scope
 
 The app covers the daily dashboard. A few guided administrative flows stay on the router's own
-dashboard because they change router networking rather than show its state: first-run setup (the
-sign-in screen opens it), adding an access point, adding or editing a VPN connection, cloud-sync
-destinations, guided remote-access setup, AdGuard Home installation, and the ad-block allowlist.
-The app shows their current state and links to the page that owns the change; it never claims a
-change it did not make.
+dashboard because they change router networking rather than show its state: first-run setup,
+adding an access point, adding or editing a VPN connection, cloud-sync destinations, guided
+remote-access setup, AdGuard Home installation, and changing storage or history length. The app
+also edits allowed and blocked domains directly. For the remaining flows it shows their current
+state and links to the page that owns the change; it never claims a change it did not make.
 
 ## Release
 

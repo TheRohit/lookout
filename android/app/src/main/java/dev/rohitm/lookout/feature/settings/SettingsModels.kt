@@ -21,17 +21,15 @@ internal data class Async<out T>(
 internal enum class NoticeTone { Success, Warning, Failure }
 
 /** The result of one action, shown at the top of the section that ran it. */
-internal data class SectionNotice(val section: String, val text: String, val tone: NoticeTone)
+internal data class SectionNotice(val section: String, val text: String, val tone: NoticeTone, val panel: String? = null)
 
 internal enum class SettingsSection(val key: String, val title: String, val summary: String) {
-    Connection("connection", "Connection", "Access key, theme and signing out"),
-    Router("router", "Router", "Model, internet and resources"),
-    Updates("updates", "Updates", "The version lookout runs"),
-    Adblock("adblock", "Ad blocker", "Blocking, lists and allowlist"),
-    Recording("recording", "Recording and privacy", "DNS logging, site lists and sync"),
-    Remote("remote", "Remote access", "Reaching this router from outside"),
-    Blocked("blocked", "Blocked devices", "Devices the router blocks"),
-    About("about", "About", "This app and its license"),
+    Network("network", "Network", "Router, internet, DNS and resources"),
+    Recording("recording", "Recording & history", "Storage, monitoring, site lists and sync"),
+    Blocking("blocking", "Blocking", "Ad blocker, domains and blocked devices"),
+    Access("access", "Access & security", "Remote access, connection and signing out"),
+    System("system", "System", "Updates and router app details"),
+    Appearance("appearance", "Appearance", "Theme"),
 }
 
 @Serializable

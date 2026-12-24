@@ -13,10 +13,10 @@ import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
-import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.buildJsonObject
-import kotlinx.serialization.json.jsonPrimitive
+import kotlinx.serialization.json.contentOrNull
 import java.io.IOException
 import java.net.UnknownHostException
 import java.net.SocketTimeoutException
@@ -40,7 +40,12 @@ class LookoutRepository(
     val dashboard: StateFlow<DashboardState> = _dashboard.asStateFlow()
 
     val session: StateFlow<Session?> = sessionStore.session
+    private val _deviceIcons = MutableStateFlow<Map<String, String>>(emptyMap())
+    /** Custom device icons from `op=device_icons`, keyed by MAC, URL-safe base64 PNG. */
+    val deviceIcons: StateFlow<Map<String, String>> = _deviceIcons.asStateFlow()
     private var etag: String? = null
+    private var rawState: JsonObject? = null
+    private var stateId: String? = null
     private var pollJob: Job? = null
     private val refreshMutex = Mutex()
 
@@ -67,17 +72,44 @@ class LookoutRepository(
         val current = sessionStore.current ?: return@withLock
         _dashboard.update { it.copy(refreshing = showIndicator, loading = it.state == null) }
         try {
+            val haveRaw = rawState != null && stateId != null
             // The first visit may take the router's cached state (up to ten minutes old) so the
             // dashboard opens immediately; the next poll, two seconds later, has the fresh one.
-            val params = if (etag == null) mapOf("fast" to "1") else emptyMap()
+            // After that, newer routers answer with only what changed since our document.
+            val params = when {
+                !haveRaw -> mapOf("fast" to "1")
+                stateId != null -> mapOf("since" to stateId!!)
+                else -> emptyMap()
+            }
             val reply = client.get(current, "state", params, etag)
             if (reply.code == 304 || reply.code == 204) {
                 _dashboard.update { it.copy(loading = false, refreshing = false, error = null) }
                 return@withLock
             }
-            val text = reply.body ?: throw ApiException("state", 0, "The router sent an empty state.")
-            val state = StateCodec.decode(text)
-            reply.etag?.let { etag = it }
+            var doc = parseObject(reply.body, reply.code)
+            val base = rawState
+            if (haveRaw && reply.delta && base != null) {
+                val applied = applyStateDelta(base, doc)
+                if (applied != null) {
+                    doc = applied
+                    reply.etag?.let { etag = it }
+                } else {
+                    // The delta did not fit our document: ask for the whole one.
+                    val fullReply = client.get(current, "state")
+                    doc = parseObject(fullReply.body, fullReply.code)
+                    fullReply.etag?.let { etag = it }
+                }
+            } else if (reply.delta && base == null) {
+                // A delta without a base is unusable; the next poll starts with a full document.
+                val fullReply = client.get(current, "state")
+                doc = parseObject(fullReply.body, fullReply.code)
+                fullReply.etag?.let { etag = it }
+            } else {
+                reply.etag?.let { etag = it }
+            }
+            rawState = doc
+            stateId = stateDocumentId(doc)
+            val state = StateCodec.decode(doc.toString())
             val name = state.router?.hostname?.takeIf { it.isNotBlank() }
                 ?: state.router?.model?.takeIf { it.isNotBlank() }
             sessionStore.setRouterName(name)
@@ -91,6 +123,9 @@ class LookoutRepository(
         } catch (e: AuthException) {
             sessionStore.clear()
             etag = null
+            rawState = null
+            stateId = null
+            _deviceIcons.value = emptyMap()
             _dashboard.value = DashboardState(loading = false, error = "Your session ended. Sign in again.")
         } catch (e: CancellationException) {
             throw e
@@ -121,6 +156,9 @@ class LookoutRepository(
                 }.getOrNull()
                 sessionStore.save(Session(base, cookie, name))
                 etag = null
+                rawState = null
+                stateId = null
+                _deviceIcons.value = emptyMap()
                 _dashboard.value = DashboardState()
                 // The activity's poll loads the state; calling refresh() from this screen's scope
                 // would be cancelled the moment the login screen leaves composition.
@@ -158,14 +196,50 @@ class LookoutRepository(
         }
         sessionStore.clear()
         etag = null
+        rawState = null
+        stateId = null
+        _deviceIcons.value = emptyMap()
         _dashboard.value = DashboardState()
     }
+
+    /** Reload the router's private device icons. Safe to call when signed out or offline. */
+    suspend fun loadDeviceIcons() {
+        if (sessionStore.current == null) return
+        try {
+            val doc = apiGet("device_icons")
+            val icons = doc["icons"] as? JsonObject ?: return
+            val parsed = icons.mapNotNull { (mac, value) ->
+                val text = (value as? JsonPrimitive)?.takeIf { it.isString }?.contentOrNull
+                if (text.isNullOrBlank()) null else mac.lowercase() to text
+            }.toMap()
+            _deviceIcons.value = parsed
+        } catch (e: CancellationException) {
+            throw e
+        } catch (_: Exception) {
+            // Older routers do not serve this op; keep the last snapshot.
+        }
+    }
+
+    private fun parseObject(text: String?, status: Int = 0): JsonObject {
+        if (text.isNullOrBlank()) {
+            throw ApiException("bad_response", status, "The router sent an answer that couldn't be read.")
+        }
+        val element = try {
+            StateCodec.json.parseToJsonElement(text)
+        } catch (_: Exception) {
+            throw ApiException("bad_response", status, "The router sent an answer that couldn't be read.")
+        }
+        return element as? JsonObject
+            ?: throw ApiException("bad_response", status, "The router sent an answer that couldn't be read.")
+    }
+
+    private fun JsonObject.stringField(name: String): String? =
+        (this[name] as? JsonPrimitive)?.takeIf { it.isString }?.content?.takeIf { it.isNotBlank() }
 
     suspend fun apiGet(op: String, params: Map<String, String> = emptyMap()): JsonObject {
         val current = sessionStore.current ?: throw AuthException()
         val reply = client.get(current, op, params)
-        val text = reply.body ?: throw ApiException(op, reply.code, "No answer from the router.")
-        return StateCodec.json.parseToJsonElement(text) as JsonObject
+        return parseObject(reply.body, reply.code)
     }
 
     /**
@@ -176,12 +250,11 @@ class LookoutRepository(
     suspend fun apiAction(op: String, body: JsonObject = buildJsonObject { }, long: Boolean = false): JsonObject {
         val current = sessionStore.current ?: throw AuthException()
         val reply = client.post(current, op, body)
-        var text = reply.body ?: "{}"
-        var obj = runCatching { StateCodec.json.parseToJsonElement(text) as JsonObject }.getOrElse { JsonObject(emptyMap()) }
+        var obj = parseObject(reply.body, reply.code)
         val limit = if (long) 360 else 60
         var tries = 0
         while (true) {
-            val queued = obj["queued"]?.jsonPrimitive?.content?.takeIf { it.isNotBlank() } ?: break
+            val queued = obj.stringField("queued") ?: break
             if (tries++ >= limit) {
                 throw ApiException("timeout", 0, "lookout didn't finish that in time. Check the router and try again.")
             }
@@ -192,12 +265,11 @@ class LookoutRepository(
                 // A result can be a moment behind the 202; keep waiting until the limit.
                 if (e.status == 404) continue else throw e
             }
-            text = result.body ?: "{}"
-            obj = runCatching { StateCodec.json.parseToJsonElement(text) as JsonObject }.getOrElse { JsonObject(emptyMap()) }
+            obj = parseObject(result.body, result.code)
         }
-        val error = obj["error"]?.jsonPrimitive?.content?.takeIf { it.isNotBlank() }
+        val error = obj.stringField("error")
         if (error != null) {
-            val detail = obj["detail"]?.jsonPrimitive?.content?.takeIf { it.isNotBlank() }
+            val detail = obj.stringField("detail")
             throw ApiException(error, 400, detail ?: error, detail)
         }
         return obj

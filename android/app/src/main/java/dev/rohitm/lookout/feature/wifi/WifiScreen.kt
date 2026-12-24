@@ -294,6 +294,7 @@ private fun RadioCard(
                 values = hist.reversed().map { it.toFloat() },
                 modifier = Modifier.fillMaxWidth().height(30.dp),
                 color = colors.viz,
+                description = "Devices by the share of their packets sent again.",
             )
             Spacer(Modifier.height(2.dp))
             Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
@@ -1006,11 +1007,32 @@ private fun RoomRow(
                         style = MaterialTheme.typography.bodyMedium,
                         color = colors.text,
                     )
-                    val measuredBy = reading.node?.let { id -> state.nodes.firstOrNull { it.id == id }?.name }
+                    val measuredBy = reading.node?.let { id -> state.nodes.firstOrNull { it.id == id || it.apId == id }?.name }
                     if (measuredBy != null) {
                         Spacer(Modifier.width(6.dp))
                         Text(measuredBy, style = MaterialTheme.typography.labelSmall, color = colors.textTertiary, maxLines = 1)
                     }
+                }
+            }
+            val best = bands.map { it to room.readings.getValue(it).signalDbm }.maxByOrNull { it.second }
+            if (best != null) {
+                val others = bands.filter { it != best.first }.mapNotNull { b -> room.readings[b]?.let { b to it.signalDbm } }
+                val advice = when {
+                    best.first == "6" -> "6 GHz is strongest here. Use it for devices near the router; 2.4 or 5 GHz reaches farther."
+                    best.first == "5" && others.any { it.first == "2.4" && it.second >= best.second - 6 } ->
+                        "5 GHz is strongest here, with 2.4 GHz nearly as good. Prefer 5 GHz unless range matters."
+                    best.first == "5" && others.any { it.first == "2.4" } -> "5 GHz is strongest here."
+                    best.first == "2.4" && others.isNotEmpty() -> "2.4 GHz reaches this room best; 5 or 6 GHz is weaker here."
+                    best.second <= -70 -> "Weak signal here: the device may drop or slow down."
+                    else -> null
+                }
+                if (advice != null) {
+                    Text(
+                        advice,
+                        style = MaterialTheme.typography.bodySmall,
+                        color = if (best.second <= -70) colors.yellowText else colors.textTertiary,
+                        modifier = Modifier.padding(top = 6.dp),
+                    )
                 }
             }
         }

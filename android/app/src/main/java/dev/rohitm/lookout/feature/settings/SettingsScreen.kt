@@ -60,6 +60,7 @@ import dev.rohitm.lookout.ui.components.SegmentedChips
 import dev.rohitm.lookout.ui.theme.LookoutTheme
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
+import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.buildJsonObject
 import kotlinx.serialization.json.put
 
@@ -76,7 +77,7 @@ fun SettingsScreen(repository: LookoutRepository, onSignedOut: () -> Unit) {
     val theme by repository.uiPrefs.theme.collectAsStateWithLifecycle()
     val session by repository.session.collectAsStateWithLifecycle()
 
-    var selectedKey by rememberSaveable { mutableStateOf(SettingsSection.Connection.key) }
+    var selectedKey by rememberSaveable { mutableStateOf(SettingsSection.Network.key) }
     var update by remember { mutableStateOf(Async<UpdateInfo>()) }
     var remote by remember { mutableStateOf(Async<RemoteInfo>()) }
     var checking by remember { mutableStateOf(false) }
@@ -88,13 +89,22 @@ fun SettingsScreen(repository: LookoutRepository, onSignedOut: () -> Unit) {
     var adBusy by remember { mutableStateOf(false) }
     var sitesPending by remember { mutableStateOf<Boolean?>(null) }
     var featuresBusy by remember { mutableStateOf(false) }
+    var perfPending by remember { mutableStateOf<Boolean?>(null) }
+    var perfBusy by remember { mutableStateOf(false) }
+    var dnsPending by remember { mutableStateOf<String?>(null) }
+    var dnsBusy by remember { mutableStateOf(false) }
+    var domainBusy by remember { mutableStateOf(false) }
+    var adguard by remember { mutableStateOf(Async<JsonObject>()) }
+    var adguardBusy by remember { mutableStateOf(false) }
+    var resetBusy by remember { mutableStateOf(false) }
     var unblocking by remember { mutableStateOf<String?>(null) }
     var notice by remember { mutableStateOf<SectionNotice?>(null) }
     var confirmSignOut by remember { mutableStateOf(false) }
     var confirmInstall by remember { mutableStateOf(false) }
+    var confirmResetAll by remember { mutableStateOf(false) }
 
-    fun say(section: SettingsSection, text: String, tone: NoticeTone) {
-        notice = SectionNotice(section.key, text, tone)
+    fun say(section: SettingsSection, text: String, tone: NoticeTone, panel: String? = null) {
+        notice = SectionNotice(section.key, text, tone, panel)
     }
 
     suspend fun loadUpdate() {
@@ -145,12 +155,12 @@ fun SettingsScreen(repository: LookoutRepository, onSignedOut: () -> Unit) {
         if (!opened) say(section, "No app on this device can open that page.", NoticeTone.Failure)
     }
 
-    fun openRouterSettings() {
+    fun openRouterSettings(path: String = "/settings") {
         val base = session?.baseUrl
         if (base.isNullOrBlank()) {
-            say(SettingsSection.Remote, "The router's address isn't known.", NoticeTone.Failure)
+            say(SettingsSection.Access, "The router's address isn't known.", NoticeTone.Failure, "remote")
         } else {
-            openExternal(SettingsSection.Remote, base.trimEnd('/') + "/settings#sRemoteC")
+            openExternal(SettingsSection.Access, base.trimEnd('/') + path)
         }
     }
 
@@ -160,7 +170,7 @@ fun SettingsScreen(repository: LookoutRepository, onSignedOut: () -> Unit) {
         notice = null
         scope.launch {
             try {
-                repository.apiAction("update_check")
+                repository.apiAction("update_check", long = true)
                 loadUpdate()
                 val doc = update.value
                 val text = when {
@@ -170,17 +180,17 @@ fun SettingsScreen(repository: LookoutRepository, onSignedOut: () -> Unit) {
                     else -> "lookout is up to date."
                 }
                 val tone = if (doc == null || doc.status == "error") NoticeTone.Warning else NoticeTone.Success
-                say(SettingsSection.Updates, text, tone)
+                say(SettingsSection.System, text, tone, "updates")
             } catch (e: ApiException) {
                 val text = when (e.code) {
                     "busy" -> "A check is already running. Try again in a minute."
                     "update_failed" -> "The router couldn't check for updates."
                     else -> repository.messageFor(e)
                 }
-                say(SettingsSection.Updates, text, NoticeTone.Failure)
+                say(SettingsSection.System, text, NoticeTone.Failure, "updates")
                 loadUpdate()
             } catch (e: Exception) {
-                say(SettingsSection.Updates, repository.messageFor(e), NoticeTone.Failure)
+                say(SettingsSection.System, repository.messageFor(e), NoticeTone.Failure, "updates")
             } finally {
                 checking = false
             }
@@ -267,23 +277,26 @@ fun SettingsScreen(repository: LookoutRepository, onSignedOut: () -> Unit) {
             }
             val job = seen
             when {
-                authEnded -> say(SettingsSection.Updates, "Your session ended. Sign in again.", NoticeTone.Failure)
+                authEnded -> say(SettingsSection.System, "Your session ended. Sign in again.", NoticeTone.Failure, "updates")
                 job != null && job.done && job.ok == true ->
                     say(
-                        SettingsSection.Updates,
+                        SettingsSection.System,
                         "lookout " + (job.to ?: "is updated") + " is installed.",
                         NoticeTone.Success,
+                        "updates",
                     )
                 job != null && job.done -> say(
-                    SettingsSection.Updates,
+                    SettingsSection.System,
                     "The update to " + (job.to ?: "lookout") + " didn't finish." +
                         (job.from?.let { " lookout " + it + " is running." } ?: ""),
                     NoticeTone.Failure,
+                    "updates",
                 )
                 job != null && !job.done -> say(
-                    SettingsSection.Updates,
+                    SettingsSection.System,
                     "The update is still running on the router. Open Updates again in a few minutes to see the result.",
                     NoticeTone.Warning,
+                    "updates",
                 )
                 timedOut -> {
                     val why = (actionFailure as? ApiException)?.code
@@ -295,17 +308,19 @@ fun SettingsScreen(repository: LookoutRepository, onSignedOut: () -> Unit) {
                         "update_spawn" -> "The update couldn't start. Try again, or update it over SSH on the router."
                         else -> "The update didn't start."
                     }
-                    say(SettingsSection.Updates, text, NoticeTone.Failure)
+                    say(SettingsSection.System, text, NoticeTone.Failure, "updates")
                 }
                 lost -> say(
-                    SettingsSection.Updates,
+                    SettingsSection.System,
                     "The router hasn't answered. The update may still be running on it.",
                     NoticeTone.Warning,
+                    "updates",
                 )
                 else -> say(
-                    SettingsSection.Updates,
+                    SettingsSection.System,
                     "The router didn't report the update. Check again in a minute.",
                     NoticeTone.Warning,
+                    "updates",
                 )
             }
         }
@@ -325,10 +340,10 @@ fun SettingsScreen(repository: LookoutRepository, onSignedOut: () -> Unit) {
         scope.launch {
             try {
                 repository.apiAction("adblock", buildJsonObject { put("on", on) })
-                say(SettingsSection.Adblock, if (on) "Ad blocking is on." else "Ad blocking is off.", NoticeTone.Success)
+                say(SettingsSection.Blocking, if (on) "Ad blocking is on." else "Ad blocking is off.", NoticeTone.Success, "adblock")
             } catch (e: Exception) {
                 adPending = null
-                say(SettingsSection.Adblock, repository.messageFor(e), NoticeTone.Failure)
+                say(SettingsSection.Blocking, repository.messageFor(e), NoticeTone.Failure, "adblock")
             } finally {
                 adBusy = false
             }
@@ -341,9 +356,9 @@ fun SettingsScreen(repository: LookoutRepository, onSignedOut: () -> Unit) {
         scope.launch {
             try {
                 repository.apiAction("adblock_update", long = true)
-                say(SettingsSection.Adblock, "The block list was updated.", NoticeTone.Success)
+                say(SettingsSection.Blocking, "The block list was updated.", NoticeTone.Success, "adblock")
             } catch (e: Exception) {
-                say(SettingsSection.Adblock, repository.messageFor(e), NoticeTone.Failure)
+                say(SettingsSection.Blocking, repository.messageFor(e), NoticeTone.Failure, "adblock")
             } finally {
                 adBusy = false
             }
@@ -375,6 +390,133 @@ fun SettingsScreen(repository: LookoutRepository, onSignedOut: () -> Unit) {
         }
     }
 
+    fun setPerformance(on: Boolean) {
+        if (perfBusy) return
+        perfPending = on
+        perfBusy = true
+        scope.launch {
+            try {
+                repository.apiAction(
+                    "features",
+                    buildJsonObject { put("set", buildJsonObject { put("performance", on) }) },
+                )
+                repository.refresh()
+                say(
+                    SettingsSection.Recording,
+                    if (on) "Performance monitoring is on." else "Performance monitoring is off. The Performance charts show a gap for now.",
+                    NoticeTone.Success,
+                )
+            } catch (e: Exception) {
+                perfPending = null
+                say(SettingsSection.Recording, repository.messageFor(e), NoticeTone.Failure)
+            } finally {
+                perfBusy = false
+            }
+        }
+    }
+
+    fun setDnsProvider(provider: String) {
+        if (dnsBusy) return
+        dnsPending = provider
+        dnsBusy = true
+        notice = null
+        scope.launch {
+            try {
+                repository.apiAction("dns_provider", buildJsonObject { put("provider", provider) })
+                repository.refresh()
+                val label = when (provider) {
+                    "google" -> "Google"
+                    "cloudflare" -> "Cloudflare"
+                    else -> "your provider's own"
+                }
+                say(SettingsSection.Network, "DNS lookups now use $label servers.", NoticeTone.Success, "dns")
+            } catch (e: Exception) {
+                dnsPending = null
+                say(SettingsSection.Network, repository.messageFor(e), NoticeTone.Failure, "dns")
+            } finally {
+                dnsBusy = false
+            }
+        }
+    }
+
+    fun setDomain(domain: String, deny: Boolean, add: Boolean) {
+        if (domainBusy) return
+        domainBusy = true
+        notice = null
+        scope.launch {
+            try {
+                val body = buildJsonObject {
+                    put("domain", domain)
+                    if (deny) put("block", add) else put("allow", add)
+                }
+                repository.apiAction(if (deny) "adblock_deny" else "adblock_allow", body)
+                repository.refresh()
+                val verb = when {
+                    deny && add -> "blocked"
+                    deny -> "no longer blocked"
+                    add -> "allowed"
+                    else -> "no longer allowed"
+                }
+                say(SettingsSection.Blocking, "$domain is $verb.", NoticeTone.Success, "domains")
+            } catch (e: Exception) {
+                say(SettingsSection.Blocking, repository.messageFor(e), NoticeTone.Failure, "domains")
+            } finally {
+                domainBusy = false
+            }
+        }
+    }
+
+    suspend fun loadAdguard() {
+        adguard = adguard.copy(loading = true, error = null)
+        try {
+            val reply = repository.apiAction(
+                "adguard_connection",
+                buildJsonObject { put("action", "status") },
+                long = true,
+            )
+            adguard = Async(value = reply)
+        } catch (e: ApiException) {
+            adguard = if (e.code == "op" || e.status == 404) Async(absent = true)
+            else Async(error = repository.messageFor(e))
+        } catch (e: Exception) {
+            adguard = Async(error = repository.messageFor(e))
+        }
+    }
+
+    fun adguardAction(body: JsonObject) {
+        if (adguardBusy) return
+        adguardBusy = true
+        adguard = adguard.copy(loading = true, error = null)
+        scope.launch {
+            try {
+                val reply = repository.apiAction("adguard_connection", body, long = true)
+                adguard = Async(value = reply)
+                repository.refresh()
+            } catch (e: Exception) {
+                adguard = adguard.copy(loading = false, error = repository.messageFor(e))
+            } finally {
+                adguardBusy = false
+            }
+        }
+    }
+
+    fun resetAllHistory() {
+        if (resetBusy) return
+        resetBusy = true
+        notice = null
+        scope.launch {
+            try {
+                repository.apiAction("reset_all", long = true)
+                repository.refresh()
+                say(SettingsSection.Recording, "Saved history was erased. Recording starts again.", NoticeTone.Success)
+            } catch (e: Exception) {
+                say(SettingsSection.Recording, repository.messageFor(e), NoticeTone.Failure)
+            } finally {
+                resetBusy = false
+            }
+        }
+    }
+
     fun unblock(mac: String) {
         if (unblocking != null) return
         unblocking = mac
@@ -382,9 +524,9 @@ fun SettingsScreen(repository: LookoutRepository, onSignedOut: () -> Unit) {
             try {
                 repository.apiAction("unblock", buildJsonObject { put("mac", mac) })
                 repository.refresh()
-                say(SettingsSection.Blocked, "The device was unblocked.", NoticeTone.Success)
+                say(SettingsSection.Blocking, "The device was unblocked.", NoticeTone.Success, "blocked")
             } catch (e: Exception) {
-                say(SettingsSection.Blocked, repository.messageFor(e), NoticeTone.Failure)
+                say(SettingsSection.Blocking, repository.messageFor(e), NoticeTone.Failure, "blocked")
             } finally {
                 unblocking = null
             }
@@ -394,6 +536,7 @@ fun SettingsScreen(repository: LookoutRepository, onSignedOut: () -> Unit) {
     LaunchedEffect(Unit) {
         loadUpdate()
         loadRemote()
+        loadAdguard()
     }
 
     val adValue = dashboard.state?.adblock?.on
@@ -413,6 +556,24 @@ fun SettingsScreen(repository: LookoutRepository, onSignedOut: () -> Unit) {
         val pending = sitesPending ?: return@LaunchedEffect
         delay(PENDING_TIMEOUT_MS)
         if (sitesPending == pending) sitesPending = null
+    }
+    val perfValue = dashboard.state?.features?.performanceOn
+    LaunchedEffect(perfValue, perfPending) {
+        if (perfPending != null && perfValue == perfPending) perfPending = null
+    }
+    LaunchedEffect(perfPending) {
+        val pending = perfPending ?: return@LaunchedEffect
+        delay(PENDING_TIMEOUT_MS)
+        if (perfPending == pending) perfPending = null
+    }
+    val dnsValue = dashboard.state?.dns?.upstream?.provider
+    LaunchedEffect(dnsValue, dnsPending) {
+        if (dnsPending != null && dnsValue == dnsPending) dnsPending = null
+    }
+    LaunchedEffect(dnsPending) {
+        val pending = dnsPending ?: return@LaunchedEffect
+        delay(PENDING_TIMEOUT_MS)
+        if (dnsPending == pending) dnsPending = null
     }
 
     val routerName = session?.routerName?.takeIf { it.isNotBlank() }
@@ -436,6 +597,14 @@ fun SettingsScreen(repository: LookoutRepository, onSignedOut: () -> Unit) {
         adBusy = adBusy,
         sitesPending = sitesPending,
         featuresBusy = featuresBusy,
+        perfPending = perfPending,
+        perfBusy = perfBusy,
+        dnsPending = dnsPending,
+        dnsBusy = dnsBusy,
+        domainBusy = domainBusy,
+        adguard = adguard,
+        adguardBusy = adguardBusy,
+        resetBusy = resetBusy,
         unblocking = unblocking,
     )
 
@@ -450,13 +619,27 @@ fun SettingsScreen(repository: LookoutRepository, onSignedOut: () -> Unit) {
         onAdblock = { setAdblock(it) },
         onAdblockUpdate = { updateAdblockList() },
         onSites = { setSites(it) },
+        onPerformance = { setPerformance(it) },
+        onDnsProvider = { setDnsProvider(it) },
+        onDeny = { setDomain(it, deny = true, add = true) },
+        onUnDeny = { setDomain(it, deny = true, add = false) },
+        onAllow = { setDomain(it, deny = false, add = true) },
+        onUnAllow = { setDomain(it, deny = false, add = false) },
+        onAdguardRefresh = { scope.launch { loadAdguard() } },
+        onAdguardConnect = { url, user, pass ->
+            adguardAction(buildJsonObject {
+                put("action", "connect"); put("url", url); put("user", user); put("password", pass)
+            })
+        },
+        onAdguardDisconnect = { adguardAction(buildJsonObject { put("action", "disconnect") }) },
+        onResetAll = { confirmResetAll = true },
         onUnblock = { unblock(it) },
         onOpenUrl = { section, url -> openExternal(section, url) },
-        onOpenRouterSettings = { openRouterSettings() },
+        onOpenRouterSettings = { path -> openRouterSettings(path) },
     )
 
-    val isCompact = LocalWindowClass.current != WindowClass.Expanded
-    if (isCompact) {
+    val compactLayout = LocalWindowClass.current != WindowClass.Expanded
+    if (compactLayout) {
         CompactSettings(ui, actions)
     } else {
         TabletSettings(ui, actions, selectedKey, onSelect = { selectedKey = it })
@@ -481,6 +664,28 @@ fun SettingsScreen(repository: LookoutRepository, onSignedOut: () -> Unit) {
                 TextButton(onClick = { confirmSignOut = false }) {
                     Text("Cancel", color = colors.textSecondary)
                 }
+            },
+            containerColor = colors.card,
+            titleContentColor = colors.text,
+            textContentColor = colors.textSecondary,
+        )
+    }
+
+    if (confirmResetAll) {
+        AlertDialog(
+            onDismissRequest = { confirmResetAll = false },
+            title = { Text("Erase all local history?") },
+            text = {
+                Text("This permanently removes recorded activity, queued uploads and saved names and icons for offline devices. Your settings and copies already sent to the cloud stay in place.")
+            },
+            confirmButton = {
+                TextButton(onClick = {
+                    confirmResetAll = false
+                    resetAllHistory()
+                }) { Text("Erase all history", color = colors.redText) }
+            },
+            dismissButton = {
+                TextButton(onClick = { confirmResetAll = false }) { Text("Cancel", color = colors.textSecondary) }
             },
             containerColor = colors.card,
             titleContentColor = colors.text,
@@ -531,9 +736,19 @@ private class SettingsActions(
     val onAdblock: (Boolean) -> Unit,
     val onAdblockUpdate: () -> Unit,
     val onSites: (Boolean) -> Unit,
+    val onPerformance: (Boolean) -> Unit,
+    val onDnsProvider: (String) -> Unit,
+    val onDeny: (String) -> Unit,
+    val onUnDeny: (String) -> Unit,
+    val onAllow: (String) -> Unit,
+    val onUnAllow: (String) -> Unit,
+    val onAdguardRefresh: () -> Unit,
+    val onAdguardConnect: (String, String, String) -> Unit,
+    val onAdguardDisconnect: () -> Unit,
+    val onResetAll: () -> Unit,
     val onUnblock: (String) -> Unit,
     val onOpenUrl: (SettingsSection, String) -> Unit,
-    val onOpenRouterSettings: () -> Unit,
+    val onOpenRouterSettings: (String) -> Unit,
 )
 
 private data class SettingsUi(
@@ -553,6 +768,14 @@ private data class SettingsUi(
     val adBusy: Boolean,
     val sitesPending: Boolean?,
     val featuresBusy: Boolean,
+    val perfPending: Boolean?,
+    val perfBusy: Boolean,
+    val dnsPending: String?,
+    val dnsBusy: Boolean,
+    val domainBusy: Boolean,
+    val adguard: Async<JsonObject>,
+    val adguardBusy: Boolean,
+    val resetBusy: Boolean,
     val unblocking: String?,
 )
 
@@ -683,74 +906,116 @@ private fun CategoryRow(section: SettingsSection, selected: Boolean, onClick: ()
 
 @Composable
 private fun SettingsSectionBody(section: SettingsSection, ui: SettingsUi, actions: SettingsActions) {
-    val sectionNotice = ui.notice?.takeIf { it.section == section.key }
+    fun noticeFor(panel: String? = null): SectionNotice? =
+        ui.notice?.takeIf { it.section == section.key && (it.panel == null || it.panel == panel) }
     val dashboard = ui.dashboard
     when (section) {
-        SettingsSection.Connection -> ConnectionPanel(
-            session = ui.session,
-            routerName = ui.routerName,
-            model = dashboard.state?.router?.model,
-            theme = ui.theme,
-            notice = sectionNotice,
-            onTheme = actions.onTheme,
-            onSignOut = actions.onSignOut,
-        )
-        SettingsSection.Router -> RouterPanel(
-            state = dashboard.state,
-            dashboard = dashboard,
-            onRetry = actions.onRetryDashboard,
-        )
-        SettingsSection.Updates -> UpdatesPanel(
-            update = ui.update,
-            checking = ui.checking,
-            installing = ui.installing,
-            installLost = ui.installLost,
-            lastJob = ui.lastJob,
-            installBaselineId = ui.installBaselineId,
-            notice = sectionNotice,
-            onCheck = actions.onCheckUpdate,
-            onInstall = actions.onAskInstall,
-            onRetry = actions.onRetryUpdate,
-            onOpenUrl = { url -> actions.onOpenUrl(section, url) },
-        )
-        SettingsSection.Adblock -> AdblockPanel(
-            info = dashboard.state?.adblock,
-            dashboard = dashboard,
-            pending = ui.adPending,
-            busy = ui.adBusy,
-            notice = sectionNotice,
-            onRetry = actions.onRetryDashboard,
-            onToggle = actions.onAdblock,
-            onUpdateList = actions.onAdblockUpdate,
-            onOpenUrl = { url -> actions.onOpenUrl(section, url) },
-        )
+        SettingsSection.Network -> Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+            RouterPanel(
+                state = dashboard.state,
+                dashboard = dashboard,
+                onRetry = actions.onRetryDashboard,
+            )
+            DnsProviderPanel(
+                dns = dashboard.state?.dns,
+                pending = ui.dnsPending,
+                busy = ui.dnsBusy,
+                notice = noticeFor("dns"),
+                onProvider = actions.onDnsProvider,
+            )
+        }
         SettingsSection.Recording -> RecordingPanel(
-            dns = dashboard.state?.dns,
-            features = dashboard.state?.features,
-            sync = dashboard.state?.sync,
+            dashboard = dashboard,
             pending = ui.sitesPending,
             busy = ui.featuresBusy,
-            notice = sectionNotice,
-            onSites = actions.onSites,
-        )
-        SettingsSection.Remote -> RemotePanel(
-            remote = ui.remote,
-            notice = sectionNotice,
-            onRetry = actions.onRetryRemote,
-            onOpenSettings = actions.onOpenRouterSettings,
-        )
-        SettingsSection.Blocked -> BlockedPanel(
-            state = dashboard.state,
-            dashboard = dashboard,
-            unblocking = ui.unblocking,
-            notice = sectionNotice,
+            pendingPerformance = ui.perfPending,
+            perfBusy = ui.perfBusy,
+            resetBusy = ui.resetBusy,
+            notice = noticeFor(),
             onRetry = actions.onRetryDashboard,
-            onUnblock = actions.onUnblock,
+            onSites = actions.onSites,
+            onPerformance = actions.onPerformance,
+            onResetAll = actions.onResetAll,
+            onOpenSettings = { actions.onOpenRouterSettings("/settings#sRecording") },
         )
-        SettingsSection.About -> AboutPanel(
-            routerVersion = dashboard.state?.version,
-            notice = sectionNotice,
-            onOpenUrl = { url -> actions.onOpenUrl(section, url) },
+        SettingsSection.Blocking -> Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+            AdblockPanel(
+                info = dashboard.state?.adblock,
+                dashboard = dashboard,
+                pending = ui.adPending,
+                busy = ui.adBusy,
+                notice = noticeFor("adblock"),
+                onRetry = actions.onRetryDashboard,
+                onToggle = actions.onAdblock,
+                onUpdateList = actions.onAdblockUpdate,
+                onOpenUrl = { url -> actions.onOpenUrl(section, url) },
+            )
+            DomainRulesPanel(
+                info = dashboard.state?.adblock,
+                dashboard = dashboard,
+                busy = ui.domainBusy,
+                notice = noticeFor("domains"),
+                onDeny = actions.onDeny,
+                onUnDeny = actions.onUnDeny,
+                onAllow = actions.onAllow,
+                onUnAllow = actions.onUnAllow,
+            )
+            AdGuardPanel(
+                doc = ui.adguard,
+                busy = ui.adguardBusy,
+                notice = noticeFor("adguard"),
+                onRefresh = actions.onAdguardRefresh,
+                onConnect = actions.onAdguardConnect,
+                onDisconnect = actions.onAdguardDisconnect,
+            )
+            BlockedPanel(
+                state = dashboard.state,
+                dashboard = dashboard,
+                unblocking = ui.unblocking,
+                notice = noticeFor("blocked"),
+                onRetry = actions.onRetryDashboard,
+                onUnblock = actions.onUnblock,
+            )
+        }
+        SettingsSection.Access -> Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+            ConnectionPanel(
+                session = ui.session,
+                routerName = ui.routerName,
+                model = dashboard.state?.router?.model,
+                notice = noticeFor("connection"),
+                onSignOut = actions.onSignOut,
+            )
+            RemotePanel(
+                remote = ui.remote,
+                notice = noticeFor("remote"),
+                onRetry = actions.onRetryRemote,
+                onOpenSettings = { actions.onOpenRouterSettings("/settings#sRemoteC") },
+            )
+        }
+        SettingsSection.System -> Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+            UpdatesPanel(
+                update = ui.update,
+                checking = ui.checking,
+                installing = ui.installing,
+                installLost = ui.installLost,
+                lastJob = ui.lastJob,
+                installBaselineId = ui.installBaselineId,
+                notice = noticeFor("updates"),
+                onCheck = actions.onCheckUpdate,
+                onInstall = actions.onAskInstall,
+                onRetry = actions.onRetryUpdate,
+                onOpenUrl = { url -> actions.onOpenUrl(section, url) },
+            )
+            AboutPanel(
+                routerVersion = dashboard.state?.version,
+                notice = noticeFor("about"),
+                onOpenUrl = { url -> actions.onOpenUrl(section, url) },
+            )
+        }
+        SettingsSection.Appearance -> AppearancePanel(
+            theme = ui.theme,
+            onTheme = actions.onTheme,
+            notice = noticeFor(),
         )
     }
 }

@@ -24,6 +24,7 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
@@ -74,7 +75,10 @@ fun TopologyScreen(repository: LookoutRepository, dashboard: DashboardState, onO
         val wide = maxWidth >= 840.dp
         Column(
             Modifier
-                .fillMaxSize()
+                .align(Alignment.TopCenter)
+                .fillMaxHeight()
+                .widthIn(max = 1280.dp)
+                .fillMaxWidth()
                 .verticalScroll(rememberScrollState())
                 .padding(horizontal = 16.dp),
         ) {
@@ -571,15 +575,21 @@ private fun buildBranches(state: LookoutState): List<Branch> {
     }
 
     val nodes = state.nodes.filter { !it.self }
-    val known = state.nodes.map { it.id }.toSet()
+    val known = state.nodes.flatMap { listOfNotNull(it.id, it.apId) }.toSet()
+    val byKey = state.nodes.flatMap { node -> listOfNotNull(node.id to node, node.apId?.let { it to node }) }.toMap()
     nodes.forEach { node ->
-        val devices = state.devices.filter { it.node == node.id }
+        val keys = setOfNotNull(node.id, node.apId)
+        val devices = state.devices.filter { it.node != null && it.node in keys }
+        val parentName = node.parent?.let { parent ->
+            byKey[parent.node]?.name?.takeIf { it.isNotBlank() }?.let { "via " + it + " port " + parent.port }
+        }
         branches += Branch(
             key = "ap-" + node.id,
-            title = node.name.takeIf { it.isNotBlank() } ?: "Access point",
+            title = node.name.takeIf { it.isNotBlank() } ?: if (node.kind == "router") "lookout router" else "Access point",
             subtitle = listOfNotNull(
                 nodeStateLabel(node.state, node.why),
                 count(devices.size, "device"),
+                parentName,
                 node.ip4?.takeIf { it.isNotBlank() },
             ).joinToString(" · "),
             kind = BranchKind.AccessPoint,

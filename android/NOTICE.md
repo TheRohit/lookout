@@ -18,8 +18,9 @@ https://scripts.sil.org/OFL.
 The app uses the same brand marks as the web dashboard, copied from `router/www/icons.js` by
 `tools/extract_brand_assets.py`.
 
-- The 89 `res/drawable/brand_*.xml` paths come from Simple Icons 16.39.0, which is released under
-  CC0 1.0. The `brand_google_g.xml` mark is the Google "G" used only to label Google services.
+- The 88 Simple Icons paths in `res/drawable/brand_*.xml` come from Simple Icons 16.39.0, which
+  is released under CC0 1.0. The remaining `brand_google_g.xml` mark is the hand-authored Google
+  "G" used only to label Google services.
 - The 38 `res/drawable/brandimg_*.png` images are the sites' own favicons embedded in the web
   dashboard's icon set. They are trademarks of their respective owners, are not CC0, and are not
   covered by lookout's MIT licence. They are used only to identify the corresponding app, service,

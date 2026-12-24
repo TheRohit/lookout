@@ -18,12 +18,14 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.Insights
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -31,6 +33,9 @@ import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -43,14 +48,30 @@ import dev.rohitm.lookout.ui.components.KeyValueRow
 import dev.rohitm.lookout.ui.components.LoadingBlock
 import dev.rohitm.lookout.ui.components.Panel
 import dev.rohitm.lookout.ui.components.SectionHeader
+import dev.rohitm.lookout.ui.components.SegmentedChips
 import dev.rohitm.lookout.ui.components.StatBlock
 import dev.rohitm.lookout.ui.components.StatusDot
 import dev.rohitm.lookout.ui.components.Tag
 import dev.rohitm.lookout.ui.components.Tone
 import dev.rohitm.lookout.ui.theme.LookoutTheme
 import dev.rohitm.lookout.util.Fmt
+import dev.rohitm.lookout.util.Share
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.delay
+import kotlinx.serialization.json.JsonArray
+import kotlinx.serialization.json.JsonElement
+import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.JsonPrimitive
+import kotlinx.serialization.json.contentOrNull
+import kotlinx.serialization.json.longOrNull
 import java.util.Locale
+
+private fun outageKey(element: JsonElement): String? {
+    val arr = element as? JsonArray ?: return null
+    val start = (arr.getOrNull(0) as? JsonPrimitive)?.longOrNull ?: return null
+    val kind = (arr.getOrNull(2) as? JsonPrimitive)?.contentOrNull ?: return null
+    return "$start|$kind"
+}
 
 @Composable
 internal fun OverviewTab(
@@ -59,22 +80,111 @@ internal fun OverviewTab(
     onLoadingChange: (Boolean) -> Unit,
     wide: Boolean,
 ) {
+    val context = LocalContext.current
     var doc by remember { mutableStateOf<InsightsDoc?>(null) }
     var loading by remember { mutableStateOf(true) }
     var error by remember { mutableStateOf<String?>(null) }
     var softError by remember { mutableStateOf<String?>(null) }
+    var rangeNotice by remember { mutableStateOf<String?>(null) }
     var notYet by remember { mutableStateOf(false) }
     var retryTick by remember { mutableIntStateOf(0) }
+    var rangeDays by rememberSaveable { mutableStateOf(30) }
+    var rawRoot by remember { mutableStateOf<JsonObject?>(null) }
+    var localDays by remember { mutableStateOf(0) }
+    var archiveAvailable by remember { mutableStateOf(false) }
 
     LaunchedEffect(loading) { onLoadingChange(loading) }
-    LaunchedEffect(refreshTick, retryTick) {
+    LaunchedEffect(refreshTick, retryTick, rangeDays) {
         loading = true
         try {
-            val parsed = parseInsights(repository.apiGet("ins"))
+            val baseRoot = repository.apiGet("ins")
+            val baseDoc = parseInsights(baseRoot)
+            localDays = baseDoc.localDays
+            archiveAvailable = baseDoc.archive
+            val combinedDays = LinkedHashMap<String, JsonElement>()
+            (baseRoot["days"] as? JsonObject)?.forEach { (k, v) -> combinedDays[k] = v }
+            val outs = mutableListOf<JsonElement>()
+            val seenOut = mutableSetOf<String>()
+            (baseRoot["out"] as? JsonArray)?.forEach { el -> outageKey(el)?.let { if (seenOut.add(it)) outs.add(el) } ?: outs.add(el) }
+            var note: String? = null
+            val startDate = dateKeyDaysAgo((rangeDays - 1).coerceAtLeast(0))
+            if (rangeDays > 35) {
+                var gotOlder = false
+                if (baseDoc.archive) {
+                    var next: String? = startDate
+                    var pages = 0
+                    while (next != null && pages++ < 16) {
+                        val from = next
+                        val page = runCatching { repository.apiGet("ins_archive", mapOf("from" to from)) }.getOrNull() ?: break
+                        val pageDays = page["days"] as? JsonObject
+                        pageDays?.forEach { (k, v) -> if (k >= startDate) combinedDays[k] = v }
+                        if (pageDays?.isNotEmpty() == true) gotOlder = true
+                        (page["out"] as? JsonArray)?.forEach { el ->
+                            outageKey(el)?.let { if (seenOut.add(it)) outs.add(el) } ?: outs.add(el)
+                        }
+                        next = (page["next"] as? JsonPrimitive)?.contentOrNull
+                    }
+                }
+                if (!gotOlder) {
+                    // Older days can come from cloud history when a database destination is set up.
+                    val cloud = runCatching {
+                        val hello = repository.apiGet("history_hello")
+                        val n = (hello["n"] as? JsonPrimitive)?.contentOrNull?.toIntOrNull() ?: 0
+                        if (n <= 0) null else {
+                            var reply = repository.apiGet("history", mapOf("from" to startDate))
+                            var queued = (reply["queued"] as? JsonPrimitive)?.contentOrNull
+                            var tries = 0
+                            while (!queued.isNullOrBlank() && tries++ < 30) {
+                                delay(400)
+                                val res = runCatching { repository.apiGet("result", mapOf("id" to queued)) }.getOrNull() ?: continue
+                                if ((res["queued"] as? JsonPrimitive)?.contentOrNull.isNullOrBlank()) { reply = res; queued = null }
+                            }
+                            if ((reply["days"] as? JsonObject)?.isNotEmpty() == true) reply else null
+                        }
+                    }.getOrNull()
+                    if (cloud != null) {
+                        (cloud["days"] as? JsonObject)?.forEach { (k, v) -> if (k >= startDate) combinedDays[k] = v }
+                        (cloud["out"] as? JsonArray)?.forEach { el ->
+                            outageKey(el)?.let { if (seenOut.add(it)) outs.add(el) } ?: outs.add(el)
+                        }
+                        gotOlder = true
+                    }
+                }
+                if (!gotOlder) note = "Older days aren't available yet. Keep more days on a USB drive or set up cloud sync on the router."
+            }
+            val keepStart = dateKeyDaysAgo((rangeDays - 1).coerceAtLeast(0))
+            combinedDays.keys.removeAll { it < keepStart }
+            val mergedRoot = JsonObject(
+                baseRoot.toMutableMap().also {
+                    it["days"] = JsonObject(combinedDays)
+                    it["out"] = JsonArray(outs)
+                },
+            )
+            var parsed = parseInsights(mergedRoot)
+            if (rangeDays > 35) {
+                val startEpoch = runCatching {
+                    java.text.SimpleDateFormat("yyyy-MM-dd", Locale.US).parse(startDate)?.time?.div(1000)
+                }.getOrNull()
+                parsed = parsed.copy(
+                    days = parsed.days.filter { it.date >= startDate },
+                    outages = if (startEpoch != null) parsed.outages.filter { it.start >= startEpoch } else parsed.outages,
+                )
+            } else {
+                val keep = dateKeyDaysAgo(rangeDays - 1)
+                parsed = parsed.copy(
+                    days = parsed.days.filter { it.date >= keep },
+                    outages = parsed.outages.filter { o ->
+                        val day = java.text.SimpleDateFormat("yyyy-MM-dd", Locale.US).format(java.util.Date(o.start * 1000))
+                        day >= keep
+                    },
+                )
+            }
+            rawRoot = mergedRoot
             doc = parsed
             notYet = parsed.days.isEmpty()
             error = null
             softError = null
+            rangeNotice = note
         } catch (e: ApiException) {
             if (e.code == "no insights yet" || e.status == 404) {
                 if (doc == null) {
@@ -96,14 +206,60 @@ internal fun OverviewTab(
     }
 
     val currentDoc = doc
-    val days = currentDoc?.days?.takeLast(30).orEmpty()
+    val days = currentDoc?.days?.takeLast(rangeDays).orEmpty()
     val nowSeconds = System.currentTimeMillis() / 1000
+    val rangeLabel = when (rangeDays) {
+        7 -> "7 days"
+        30 -> "30 days"
+        90 -> "3 months"
+        365 -> "12 months"
+        else -> "$rangeDays days"
+    }
 
     LazyColumn(
         modifier = Modifier.fillMaxSize(),
         contentPadding = PaddingValues(start = 16.dp, top = 14.dp, end = 16.dp, bottom = 28.dp),
         verticalArrangement = Arrangement.spacedBy(14.dp),
     ) {
+        item {
+            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                SegmentedChips(
+                    options = listOf("7" to "7 days", "30" to "30 days", "90" to "3 months", "365" to "12 months"),
+                    selected = rangeDays.toString(),
+                    onSelect = { rangeDays = it.toIntOrNull() ?: 30 },
+                    modifier = Modifier.fillMaxWidth(),
+                    scrollable = true,
+                )
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Text(
+                        "Last $rangeLabel" + (if (localDays > 0) " · kept $(localDays) days on the router" + (if (archiveAvailable) "" else "") else ""),
+                        style = MaterialTheme.typography.bodySmall,
+                        color = LookoutTheme.colors.textTertiary,
+                        modifier = Modifier.weight(1f),
+                    )
+                    val root = rawRoot
+                    TextButton(
+                        onClick = {
+                            if (root != null) {
+                                Share.shareBytes(
+                                    context,
+                                    "lookout-insights-$rangeLabel.json".replace(' ', '-'),
+                                    "application/json",
+                                    root.toString().toByteArray(),
+                                    "Share insights data",
+                                )
+                            }
+                        },
+                        enabled = root != null && currentDoc != null,
+                    ) {
+                        Text("Download raw data", style = MaterialTheme.typography.labelMedium, color = LookoutTheme.colors.blue)
+                    }
+                }
+                if (rangeNotice != null) {
+                    Text(rangeNotice!!, style = MaterialTheme.typography.bodySmall, color = LookoutTheme.colors.yellowText)
+                }
+            }
+        }
         if (loading && currentDoc == null) {
             item { LoadingBlock(height = 220.dp) }
             item { LoadingBlock(height = 240.dp) }
@@ -229,8 +385,18 @@ private fun LegendItem(color: Color, text: String) {
 @Composable
 private fun DailyTrafficBars(days: List<InsDay>) {
     val colors = LookoutTheme.colors
+    val description = if (days.isEmpty()) {
+        "Daily traffic chart with no recorded days."
+    } else {
+        "Daily download and upload traffic for ${days.size} recorded ${if (days.size == 1) "day" else "days"}."
+    }
     Column(Modifier.fillMaxWidth()) {
-        Canvas(Modifier.fillMaxWidth().height(132.dp)) {
+        Canvas(
+            Modifier
+                .fillMaxWidth()
+                .height(132.dp)
+                .semantics { contentDescription = description },
+        ) {
             val maxValue = days.maxOfOrNull { maxOf(it.rx, it.tx) }?.toDouble() ?: 0.0
             val chartHeight = size.height - 2.dp.toPx()
             val baselineY = size.height - 1.dp.toPx()
@@ -381,8 +547,19 @@ private fun InternetHealthPanel(days: List<InsDay>, modifier: Modifier = Modifie
 @Composable
 private fun HourPingBars(values: List<Double?>) {
     val colors = LookoutTheme.colors
+    val slowest = values.withIndex().filter { it.value != null }.maxByOrNull { it.value ?: 0.0 }
+    val description = if (slowest == null) {
+        "Ping by hour chart with no measurements."
+    } else {
+        "Ping by hour chart. Slowest hour ${hourLabel(slowest.index)} at ${formatMs(slowest.value ?: 0.0)} ms."
+    }
     Column(Modifier.fillMaxWidth()) {
-        Canvas(Modifier.fillMaxWidth().height(108.dp)) {
+        Canvas(
+            Modifier
+                .fillMaxWidth()
+                .height(108.dp)
+                .semantics { contentDescription = description },
+        ) {
             val maxRaw = values.filterNotNull().maxOrNull() ?: 0.0
             val maxValue = Fmt.niceMax(maxRaw * 1.08)
             val chartHeight = size.height - 2.dp.toPx()

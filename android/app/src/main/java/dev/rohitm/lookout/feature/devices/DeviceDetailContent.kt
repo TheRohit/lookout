@@ -1,6 +1,7 @@
 package dev.rohitm.lookout.feature.devices
 
 import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Arrangement
@@ -14,6 +15,7 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -21,8 +23,12 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.Close
+import androidx.compose.material.icons.outlined.Edit
+import androidx.compose.material.icons.outlined.ExpandMore
 import androidx.compose.material.icons.outlined.Link
 import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.DropdownMenu
+import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
@@ -33,6 +39,7 @@ import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateListOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
@@ -67,8 +74,11 @@ import dev.rohitm.lookout.data.asIntOrNull
 import dev.rohitm.lookout.data.networkEvents
 import dev.rohitm.lookout.data.num
 import dev.rohitm.lookout.data.str
+import dev.rohitm.lookout.feature.insights.dateKeyLabel
 import dev.rohitm.lookout.ui.brand.AppTile
 import dev.rohitm.lookout.ui.brand.DeviceAvatar
+import dev.rohitm.lookout.ui.chart.TrafficChart
+import dev.rohitm.lookout.ui.components.ErrorNotice
 import dev.rohitm.lookout.ui.components.InsetDivider
 import dev.rohitm.lookout.ui.components.KeyValueRow
 import dev.rohitm.lookout.ui.components.MonoText
@@ -87,6 +97,8 @@ import dev.rohitm.lookout.util.Share
 import kotlinx.coroutines.delay
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import kotlinx.coroutines.launch
+import kotlinx.serialization.json.JsonArray
+import kotlinx.serialization.json.JsonElement
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.buildJsonObject
@@ -152,11 +164,56 @@ fun DeviceDetailContent(
     var privacyOverride by remember(device.mac) { mutableStateOf<Boolean?>(null) }
     val privateOn = privacyOverride ?: device.isPrivate
     LaunchedEffect(device.isPrivate, device.mac) { privacyOverride = null }
-    var showRename by remember(device.mac) { mutableStateOf(false) }
+    var showEdit by remember(device.mac) { mutableStateOf(false) }
     var showBlockConfirm by remember(device.mac) { mutableStateOf(false) }
     var showEraseConfirm by remember(device.mac) { mutableStateOf(false) }
     var showCaptureConfirm by remember(device.mac) { mutableStateOf(false) }
+    var showVpnDialog by remember(device.mac) { mutableStateOf(false) }
     var captureLeft by remember(device.mac) { mutableStateOf<Int?>(null) }
+    var activityMode by rememberSaveable(device.mac) { mutableStateOf("live") }
+    var savedDate by rememberSaveable(device.mac) { mutableStateOf(Fmt.today()) }
+    var savedDateMenu by remember { mutableStateOf(false) }
+    var savedRows by remember(device.mac) { mutableStateOf<List<List<JsonElement>>?>(null) }
+    var savedLoading by remember(device.mac) { mutableStateOf(false) }
+    var savedError by remember(device.mac) { mutableStateOf<String?>(null) }
+    var connQuery by rememberSaveable(device.mac) { mutableStateOf("") }
+    var connPaused by remember(device.mac) { mutableStateOf(false) }
+    var frozenFlows by remember(device.mac) { mutableStateOf<List<List<JsonElement>>?>(null) }
+    var logQuery by rememberSaveable(device.mac) { mutableStateOf("") }
+    var logPaused by remember(device.mac) { mutableStateOf(false) }
+    var frozenLogs by remember(device.mac) { mutableStateOf<List<dev.rohitm.lookout.data.NetworkEvent>?>(null) }
+    val liveDown = remember(device.mac) { mutableStateListOf<Float>() }
+    val liveUp = remember(device.mac) { mutableStateListOf<Float>() }
+    LaunchedEffect(device.mac, device.downBps, device.upBps, device.rateSrc, device.offline, privateOn) {
+        if (privateOn || device.offline) {
+            if (privateOn) { liveDown.clear(); liveUp.clear() }
+        } else if (device.rateSrc != null) {
+            liveDown.add((device.downBps / 1_000_000.0).toFloat())
+            liveUp.add((device.upBps / 1_000_000.0).toFloat())
+            while (liveDown.size > 30) liveDown.removeAt(0)
+            while (liveUp.size > 30) liveUp.removeAt(0)
+        }
+    }
+
+    LaunchedEffect(activityMode, savedDate, device.mac, privateOn) {
+        if (activityMode != "saved" || privateOn) return@LaunchedEffect
+        savedLoading = true
+        savedError = null
+        try {
+            val day = repository.apiGet("day", mapOf("date" to savedDate))
+            val devs = day["dev"] as? JsonObject
+            val devObj = devs?.entries?.firstOrNull { it.key.equals(device.mac, ignoreCase = true) }?.value as? JsonObject
+            val flw = devObj?.get("flw") as? JsonArray
+            savedRows = flw?.mapNotNull { (it as? JsonArray)?.toList() }?.sortedByDescending { r -> r.num(0) }.orEmpty()
+        } catch (e: ApiException) {
+            if (e.status == 404 || e.code == "no data for that day") savedRows = emptyList()
+            else savedError = repository.messageFor(e)
+        } catch (e: Exception) {
+            savedError = repository.messageFor(e)
+        } finally {
+            savedLoading = false
+        }
+    }
 
     fun schedule(successMessage: String, action: suspend () -> JsonObject) {
         if (pending) return
@@ -242,6 +299,7 @@ fun DeviceDetailContent(
             link.txRateBps?.let { add("Download link" to Fmt.rate(it)) }
             link.rxRateBps?.let { add("Upload link" to Fmt.rate(it)) }
             link.retryPct?.let { add("Retries" to Fmt.percent(it, 1)) }
+            link.latencyMs?.let { add("Round-trip time" to String.format(java.util.Locale.US, "%.0f ms", it)) }
             link.connectedSeconds?.let { add("Connected for" to Fmt.duration(it)) }
         } else if (link?.type == "wired") {
             link?.port?.takeIf { it.isNotBlank() }?.let { add("Port" to it) }
@@ -340,6 +398,12 @@ fun DeviceDetailContent(
                             if (privateOn) Tag("Privacy mode", Tone.Yellow)
                         }
                     }
+                    IconButton(
+                        onClick = { showEdit = true },
+                        modifier = Modifier.size(48.dp),
+                    ) {
+                        Icon(Icons.Outlined.Edit, contentDescription = "Edit name and type", tint = colors.textSecondary, modifier = Modifier.size(19.dp))
+                    }
                 }
                 Spacer(Modifier.height(14.dp))
                 InsetDivider()
@@ -405,6 +469,27 @@ fun DeviceDetailContent(
             }
         }
 
+        if (hasVpn(device) && device.fwd.isNotEmpty()) {
+            item {
+                Panel(modifier = Modifier.fillMaxWidth(), padding = PaddingValues(horizontal = 14.dp, vertical = 12.dp)) {
+                    val list = device.fwd.joinToString(", ") { f ->
+                        val proto = f.proto.uppercase().ifBlank { "Port" }
+                        val range = when {
+                            f.port == null -> "any port"
+                            f.last != null && f.last != f.port -> "${f.port}-${f.last}"
+                            else -> f.port.toString()
+                        }
+                        proto + " " + range + (f.upnp?.let { if (it) " (opened by an app)" else null } ?: f.name?.takeIf { it.isNotBlank() }?.let { " ($it)" } ?: "")
+                    }
+                    Text(
+                        "Port forwards to this device stop working while it uses the VPN: $list.",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = colors.yellowText,
+                    )
+                }
+            }
+        }
+
         item {
             Panel(modifier = Modifier.fillMaxWidth()) {
                 SectionHeader("Connection")
@@ -458,9 +543,28 @@ fun DeviceDetailContent(
                         color = colors.textSecondary,
                     )
                     else -> {
+                        val rates = using.rates.mapNotNull { row ->
+                            val name = row.str(0).takeIf { it.isNotBlank() } ?: return@mapNotNull null
+                            val down = row.num(2)
+                            val up = row.num(3)
+                            if (down <= 0 && up <= 0) null else name.lowercase() to (down to up)
+                        }.toMap()
+                        fun rateText(name: String): String? {
+                            val r = rates[name.lowercase()] ?: return null
+                            return listOfNotNull(
+                                if (r.first > 0) "↓ " + Fmt.rate(r.first) else null,
+                                if (r.second > 0) "↑ " + Fmt.rate(r.second) else null,
+                            ).joinToString(" · ").takeIf { it.isNotBlank() }
+                        }
                         val rows = mutableListOf<Triple<String, String, Boolean>>()
-                        activeApps.take(6).forEach { (name, count) -> rows += Triple(name, openCount(count), false) }
-                        usingSites.take(4).forEach { (name, count) -> rows += Triple(name, openCount(count), false) }
+                        activeApps.take(6).forEach { (name, count) ->
+                            val sub = listOfNotNull(openCount(count), rateText(name)).joinToString(" · ")
+                            rows += Triple(name, sub, false)
+                        }
+                        usingSites.take(4).forEach { (name, count) ->
+                            val sub = listOfNotNull(openCount(count), rateText(name)).joinToString(" · ")
+                            rows += Triple(name, sub, false)
+                        }
                         if (using.ips > 0) rows += Triple("Other connections", "${using.ips} unnamed", true)
                         if (rows.isEmpty()) {
                             Text(
@@ -491,6 +595,37 @@ fun DeviceDetailContent(
                                 color = colors.textTertiary,
                             )
                         }
+                    }
+                }
+            }
+        }
+
+        if (!privateOn && !device.offline) {
+            item {
+                Panel(modifier = Modifier.fillMaxWidth()) {
+                    SectionHeader("Live traffic", note = "last minute")
+                    Spacer(Modifier.height(8.dp))
+                    if (liveDown.size < 2) {
+                        Text(
+                            "The plot fills in while this device page is open.",
+                            style = MaterialTheme.typography.bodyMedium,
+                            color = colors.textSecondary,
+                        )
+                    } else {
+                        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(14.dp)) {
+                            LegendItem(colors.viz, "Download")
+                            LegendItem(colors.upload, "Upload")
+                        }
+                        Spacer(Modifier.height(6.dp))
+                        TrafficChart(
+                            down = liveDown.toList(),
+                            up = liveUp.toList(),
+                            modifier = Modifier.fillMaxWidth(),
+                            height = 120.dp,
+                            ySuffix = "Mbps",
+                            downColor = colors.viz,
+                            upColor = colors.upload,
+                        )
                     }
                 }
             }
@@ -588,7 +723,8 @@ fun DeviceDetailContent(
                     options = listOf(
                         "overview" to "Overview",
                         "connections" to "Connections",
-                        "traffic" to "Traffic history",
+                        "traffic" to "Traffic",
+                        "logs" to "Logs",
                     ),
                     selected = tab,
                     onSelect = { tab = it },
@@ -604,61 +740,163 @@ fun DeviceDetailContent(
                                 style = MaterialTheme.typography.bodyMedium,
                                 color = colors.textSecondary,
                             )
-                            !flowsCapOk -> Text(
+                            !flowsCapOk && activityMode == "live" -> Text(
                                 capWhyText(caps?.flows, "Live connections are not available on this router."),
                                 style = MaterialTheme.typography.bodyMedium,
                                 color = colors.textSecondary,
                             )
-                            device.flows.isEmpty() -> Text(
-                                if (device.offline) "No connections were recorded while this device was offline."
-                                else "No open internet connections right now.",
-                                style = MaterialTheme.typography.bodyMedium,
-                                color = colors.textSecondary,
-                            )
                             else -> {
-                                device.flows.take(30).forEachIndexed { idx, flow ->
-                                    val domain = flow.str(0).ifBlank { "—" }
-                                    val proto = flow.str(1).uppercase()
-                                    val port = flow.getOrNull(2)?.asIntOrNull() ?: 0
-                                    val bytes = flow.num(3)
-                                    val app = flow.str(4)
-                                    Column(Modifier.padding(vertical = 8.dp)) {
-                                        Row(verticalAlignment = Alignment.CenterVertically) {
-                                            Text(
-                                                domain,
-                                                style = MaterialTheme.typography.bodyMedium,
-                                                color = colors.text,
-                                                modifier = Modifier.weight(1f),
-                                                maxLines = 2,
-                                            )
-                                            Spacer(Modifier.width(10.dp))
-                                            Text(
-                                                if (flowBytesCapOk && bytes > 0) Fmt.bytes(bytes) else "—",
-                                                style = MaterialTheme.typography.bodySmall,
-                                                color = colors.textSecondary,
-                                            )
+                                SegmentedChips(
+                                    options = listOf("live" to "Live", "saved" to "Saved history"),
+                                    selected = activityMode,
+                                    onSelect = { activityMode = it; connQuery = "" },
+                                    scrollable = true,
+                                )
+                                Spacer(Modifier.height(8.dp))
+                                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                    OutlinedTextField(
+                                        value = connQuery,
+                                        onValueChange = { connQuery = it },
+                                        modifier = Modifier.weight(1f),
+                                        placeholder = { Text("Search app, site, address or port", style = MaterialTheme.typography.bodySmall) },
+                                        singleLine = true,
+                                        shape = RoundedCornerShape(8.dp),
+                                    )
+                                    if (activityMode == "live") {
+                                        TextButton(onClick = {
+                                            if (connPaused) { connPaused = false; frozenFlows = null }
+                                            else { connPaused = true; frozenFlows = device.flows }
+                                        }) {
+                                            Text(if (connPaused) "Resume" else "Pause", color = colors.blue, style = MaterialTheme.typography.labelMedium)
                                         }
-                                        val sub = listOfNotNull(
-                                            proto.takeIf { it.isNotBlank() },
-                                            if (port > 0) "Port $port" else null,
-                                            app.takeIf { it.isNotBlank() },
-                                        ).joinToString(" · ").ifBlank { "—" }
+                                    }
+                                }
+                                Spacer(Modifier.height(6.dp))
+                                val q = connQuery.trim().lowercase()
+                                if (activityMode == "live") {
+                                    val flows = frozenFlows ?: device.flows
+                                    val shown = flows.filter { flow ->
+                                        q.isEmpty() || listOf(flow.str(0), flow.str(1), flow.str(4)).any { it.lowercase().contains(q) }
+                                    }
+                                    if (flows.isEmpty()) {
                                         Text(
-                                            sub,
+                                            if (device.offline) "No connections were recorded while this device was offline."
+                                            else "No open internet connections right now.",
+                                            style = MaterialTheme.typography.bodyMedium,
+                                            color = colors.textSecondary,
+                                        )
+                                    } else if (shown.isEmpty()) {
+                                        Text("No connections match that search.", style = MaterialTheme.typography.bodyMedium, color = colors.textSecondary)
+                                    } else {
+                                        Text(
+                                            (if (connPaused) "Paused · " else "") + shown.size + (if (shown.size == 1) " connection" else " connections"),
                                             style = MaterialTheme.typography.bodySmall,
                                             color = colors.textTertiary,
-                                            modifier = Modifier.padding(top = 2.dp),
                                         )
+                                        Spacer(Modifier.height(4.dp))
+                                        shown.take(30).forEachIndexed { idx, flow ->
+                                            val domain = flow.str(0).ifBlank { "—" }
+                                            val proto = flow.str(1).uppercase()
+                                            val port = flow.getOrNull(2)?.asIntOrNull() ?: 0
+                                            val bytes = flow.num(3)
+                                            val app = flow.str(4)
+                                            Column(Modifier.padding(vertical = 8.dp)) {
+                                                Row(verticalAlignment = Alignment.CenterVertically) {
+                                                    Text(domain, style = MaterialTheme.typography.bodyMedium, color = colors.text, modifier = Modifier.weight(1f), maxLines = 2)
+                                                    Spacer(Modifier.width(10.dp))
+                                                    Text(if (flowBytesCapOk && bytes > 0) Fmt.bytes(bytes) else "—", style = MaterialTheme.typography.bodySmall, color = colors.textSecondary)
+                                                }
+                                                val sub = listOfNotNull(proto.takeIf { it.isNotBlank() }, if (port > 0) "Port $port" else null, app.takeIf { it.isNotBlank() }).joinToString(" · ").ifBlank { "—" }
+                                                Text(sub, style = MaterialTheme.typography.bodySmall, color = colors.textTertiary, modifier = Modifier.padding(top = 2.dp))
+                                            }
+                                            if (idx < minOf(shown.size, 30) - 1) InsetDivider()
+                                        }
+                                        if (shown.size > 30) {
+                                            Text("Showing the first 30 connections.", style = MaterialTheme.typography.bodySmall, color = colors.textTertiary, modifier = Modifier.padding(top = 8.dp))
+                                        }
                                     }
-                                    if (idx < minOf(device.flows.size, 30) - 1) InsetDivider()
-                                }
-                                if (device.flows.size > 30) {
-                                    Text(
-                                        "Showing the first 30 connections.",
-                                        style = MaterialTheme.typography.bodySmall,
-                                        color = colors.textTertiary,
-                                        modifier = Modifier.padding(top = 8.dp),
-                                    )
+                                } else {
+                                    Row(verticalAlignment = Alignment.CenterVertically) {
+                                        Text("Date", style = MaterialTheme.typography.bodySmall, color = colors.textSecondary)
+                                        Spacer(Modifier.width(8.dp))
+                                        Box {
+                                            TextButton(onClick = { savedDateMenu = true }, contentPadding = PaddingValues(horizontal = 6.dp)) {
+                                                Text(dateKeyLabel(savedDate), style = MaterialTheme.typography.labelLarge, color = colors.blue)
+                                                Icon(Icons.Outlined.ExpandMore, null, tint = colors.textTertiary, modifier = Modifier.size(16.dp))
+                                            }
+                                            DropdownMenu(expanded = savedDateMenu, onDismissRequest = { savedDateMenu = false }) {
+                                                val options = (listOf(Fmt.today()).plus(state.days.sortedDescending())).distinct().take(90)
+                                                options.forEach { date ->
+                                                    DropdownMenuItem(
+                                                        text = { Text(dateKeyLabel(date), color = if (date == savedDate) colors.blue else colors.text) },
+                                                        onClick = { savedDate = date; savedDateMenu = false },
+                                                    )
+                                                }
+                                            }
+                                        }
+                                    }
+                                    when {
+                                        savedLoading -> Text("Reading saved activity…", style = MaterialTheme.typography.bodyMedium, color = colors.textSecondary)
+                                        savedError != null -> ErrorNotice(savedError!!)
+                                        savedRows == null || savedRows!!.isEmpty() -> Text(
+                                            "No saved connections for this day. Saved samples need per-device site lists and working flow counters on the router.",
+                                            style = MaterialTheme.typography.bodyMedium,
+                                            color = colors.textSecondary,
+                                        )
+                                        else -> {
+                                            val rows = savedRows.orEmpty().filter { row ->
+                                                if (q.isEmpty()) true else listOf(row.str(1), row.str(2), row.str(3), row.str(4), row.getOrNull(5)?.toString().orEmpty())
+                                                    .any { it.lowercase().contains(q) }
+                                            }
+                                            if (rows.isEmpty()) {
+                                                Text("No saved connections match that search.", style = MaterialTheme.typography.bodyMedium, color = colors.textSecondary)
+                                            } else {
+                                                Text(
+                                                    "${rows.size} samples · newest first" + if (caps?.dns?.ok == false) " · needs site lists" else "",
+                                                    style = MaterialTheme.typography.bodySmall,
+                                                    color = colors.textTertiary,
+                                                )
+                                                Spacer(Modifier.height(4.dp))
+                                                rows.take(40).forEachIndexed { idx, row ->
+                                                    val app = row.str(1)
+                                                    val host = row.str(2)
+                                                    val ip = row.str(3)
+                                                    val proto = row.str(4).uppercase()
+                                                    val port = row.getOrNull(5)?.asIntOrNull() ?: 0
+                                                    val rx = row.num(6)
+                                                    val tx = row.num(7)
+                                                    Column(Modifier.padding(vertical = 8.dp)) {
+                                                        Row(verticalAlignment = Alignment.CenterVertically) {
+                                                            Column(Modifier.weight(1f)) {
+                                                                Text(host.ifBlank { ip.ifBlank { "—" } }, style = MaterialTheme.typography.bodyMedium, color = colors.text, maxLines = 2)
+                                                                Text(
+                                                                    listOfNotNull(
+                                                                        app.takeIf { it.isNotBlank() },
+                                                                        proto.takeIf { it.isNotBlank() },
+                                                                        if (port > 0) "Port $port" else null,
+                                                                        ip.takeIf { it.isNotBlank() && it != host },
+                                                                    ).joinToString(" · ").ifBlank { "—" },
+                                                                    style = MaterialTheme.typography.bodySmall,
+                                                                    color = colors.textTertiary,
+                                                                    modifier = Modifier.padding(top = 2.dp),
+                                                                )
+                                                            }
+                                                            Spacer(Modifier.width(8.dp))
+                                                            Column(horizontalAlignment = Alignment.End) {
+                                                                if (rx > 0) Text("↓ " + Fmt.bytes(rx), style = MaterialTheme.typography.bodySmall, color = colors.textSecondary)
+                                                                if (tx > 0) Text("↑ " + Fmt.bytes(tx), style = MaterialTheme.typography.bodySmall, color = colors.textTertiary)
+                                                                Text(Fmt.time(row.num(0)), style = MaterialTheme.typography.labelSmall, color = colors.textTertiary)
+                                                            }
+                                                        }
+                                                    }
+                                                    if (idx < minOf(rows.size, 40) - 1) InsetDivider()
+                                                }
+                                                if (rows.size > 40) {
+                                                    Text("Showing the newest 40 samples.", style = MaterialTheme.typography.bodySmall, color = colors.textTertiary, modifier = Modifier.padding(top = 6.dp))
+                                                }
+                                            }
+                                        }
+                                    }
                                 }
                             }
                         }
@@ -731,46 +969,40 @@ fun DeviceDetailContent(
                             }
                         }
                     }
-                    else -> {
-                        val overviewRows = buildList {
-                            add("Type" to info.headline)
-                            info.mdnsMaker?.takeIf { it.isNotBlank() && it != info.vendorText }?.let { add("Maker" to it) }
-                            info.mdnsModel?.takeIf { it.isNotBlank() }?.let { add("Model" to it) }
-                            if (info.services.isNotEmpty()) {
-                                add("Offers" to info.services.joinToString(", ") { serviceLabel(it) })
-                            }
-                            device.firstSeen?.let { add("First seen" to Fmt.dateLong(it)) }
-                            if (device.offline) device.lastSeen?.let { add("Last seen" to (Fmt.ago(it) + " · " + Fmt.dateLong(it))) }
-                            segmentLabel?.let { add("Network" to it) }
-                            val blockedToday = device.dns?.blockedToday ?: 0L
-                            if (blockedToday > 0) add("Blocked lookups today" to blockedToday.toString())
-                            device.ip6.firstOrNull { !it.startsWith("fe80", ignoreCase = true) }?.let { add("IPv6" to it) }
-                        }
-                        overviewRows.forEachIndexed { idx, (label, value) ->
-                            KeyValueRow(label, value)
-                            if (idx < overviewRows.lastIndex) InsetDivider()
-                        }
-                        if (overviewRows.isNotEmpty()) {
-                            Spacer(Modifier.height(12.dp))
-                            InsetDivider()
-                        }
-                        Spacer(Modifier.height(12.dp))
-                        SectionHeader("Connectivity logs")
-                        Spacer(Modifier.height(6.dp))
-                        val events = remember(state, device.mac) {
+                    "logs" -> {
+                        val liveEvents = remember(state, device.mac) {
                             state.networkEvents()
                                 .filter { it.mac.equals(device.mac, ignoreCase = true) }
                                 .sortedByDescending { it.ts }
-                                .take(15)
                         }
+                        val sourceEvents = frozenLogs ?: liveEvents
+                        val q = logQuery.trim().lowercase()
+                        val events = sourceEvents.filter { q.isEmpty() || it.text.lowercase().contains(q) }
+                        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                            OutlinedTextField(
+                                value = logQuery,
+                                onValueChange = { logQuery = it },
+                                modifier = Modifier.weight(1f),
+                                placeholder = { Text("Search logs", style = MaterialTheme.typography.bodySmall) },
+                                singleLine = true,
+                                shape = RoundedCornerShape(8.dp),
+                            )
+                            TextButton(onClick = {
+                                if (logPaused) { logPaused = false; frozenLogs = null }
+                                else { logPaused = true; frozenLogs = liveEvents }
+                            }) {
+                                Text(if (logPaused) "Resume" else "Pause", color = colors.blue, style = MaterialTheme.typography.labelMedium)
+                            }
+                        }
+                        Spacer(Modifier.height(6.dp))
                         if (events.isEmpty()) {
                             Text(
-                                "Nothing logged for this device yet.",
+                                if (sourceEvents.isEmpty()) "Nothing logged for this device yet." else "No logs match that search.",
                                 style = MaterialTheme.typography.bodyMedium,
                                 color = colors.textSecondary,
                             )
                         } else {
-                            events.forEachIndexed { idx, event ->
+                            events.take(50).forEachIndexed { idx, event ->
                                 Row(
                                     modifier = Modifier.padding(vertical = 7.dp),
                                     verticalAlignment = Alignment.CenterVertically,
@@ -797,8 +1029,37 @@ fun DeviceDetailContent(
                                         color = colors.textSecondary,
                                     )
                                 }
-                                if (idx < events.lastIndex) InsetDivider()
+                                if (idx < minOf(events.size, 50) - 1) InsetDivider()
                             }
+                            if (events.size > 50) {
+                                Text(
+                                    "Showing the newest 50 logs.",
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = colors.textTertiary,
+                                    modifier = Modifier.padding(top = 6.dp),
+                                )
+                            }
+                        }
+                    }
+                    else -> {
+                        val overviewRows = buildList {
+                            add("Type" to info.headline)
+                            add("Type source" to info.reason)
+                            info.mdnsMaker?.takeIf { it.isNotBlank() && it != info.vendorText }?.let { add("Maker" to it) }
+                            info.mdnsModel?.takeIf { it.isNotBlank() }?.let { add("Model" to it) }
+                            if (info.services.isNotEmpty()) {
+                                add("Offers" to info.services.joinToString(", ") { serviceLabel(it) })
+                            }
+                            device.firstSeen?.let { add("First seen" to Fmt.dateLong(it)) }
+                            if (device.offline) device.lastSeen?.let { add("Last seen" to (Fmt.ago(it) + " · " + Fmt.dateLong(it))) }
+                            segmentLabel?.let { add("Network" to it) }
+                            val blockedToday = device.dns?.blockedToday ?: 0L
+                            if (blockedToday > 0) add("Blocked lookups today" to blockedToday.toString())
+                            device.ip6.firstOrNull { !it.startsWith("fe80", ignoreCase = true) }?.let { add("IPv6" to it) }
+                        }
+                        overviewRows.forEachIndexed { idx, (label, value) ->
+                            KeyValueRow(label, value)
+                            if (idx < overviewRows.lastIndex) InsetDivider()
                         }
                     }
                 }
@@ -823,7 +1084,14 @@ fun DeviceDetailContent(
                     horizontalArrangement = Arrangement.spacedBy(8.dp),
                     verticalArrangement = Arrangement.spacedBy(8.dp),
                 ) {
-                    OutlineButton("Rename", onClick = { showRename = true }, enabled = !pending)
+                    OutlineButton("Edit name and type", onClick = { showEdit = true }, enabled = !pending)
+                    if (state.vpn?.conns?.isNotEmpty() == true || device.vpn != null) {
+                        OutlineButton(
+                            text = if (hasVpn(device)) "VPN · ${vpnName ?: "On"}" else "Send through VPN",
+                            onClick = { showVpnDialog = true },
+                            enabled = !pending,
+                        )
+                    }
                     if (canBlock) {
                         OutlineButton(
                             text = if (device.blocked) "Unblock" else "Block internet",
@@ -903,23 +1171,68 @@ fun DeviceDetailContent(
         }
     }
 
-    if (showRename) {
-        RenameDialog(
-            initial = if (info.displayName == device.mac) "" else info.displayName,
-            macLine = Fmt.mac(device.mac) + (device.ip4?.takeIf { it.isNotBlank() }?.let { " · $it" } ?: ""),
-            onDismiss = { showRename = false },
-            onSave = { raw ->
-                showRename = false
-                val name = cleanDeviceName(raw)
-                schedule(if (name.isBlank()) "Name reset to the automatic name" else "Renamed to $name") {
+    if (showEdit) {
+        DeviceEditDialog(
+            device = device,
+            onDismiss = { showEdit = false },
+            onSave = { rawName, typeKey, icon ->
+                showEdit = false
+                val name = cleanDeviceName(rawName)
+                schedule(if (name.isBlank()) "Name reset to the automatic name" else "Saved $name") {
                     val result = repository.apiAction("rename", buildJsonObject {
                         put("mac", device.mac)
                         put("name", name)
+                        typeKey?.let { put("device_type", it) }
+                        icon?.let { put("icon", it) }
                     })
-                    // The next state reading carries the new name.
+                    if (resultErrorCode(result) == null) repository.loadDeviceIcons()
                     result
                 }
             },
+        )
+    }
+
+    if (showVpnDialog) {
+        val conns = state.vpn?.conns.orEmpty()
+        AlertDialog(
+            onDismissRequest = { showVpnDialog = false },
+            containerColor = colors.card,
+            titleContentColor = colors.text,
+            textContentColor = colors.textSecondary,
+            title = { Text("Send ${info.displayName} through") },
+            text = {
+                Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                    Text(
+                        "Choose a VPN connection, or the normal connection. Port forwards to this device stop working while it uses a VPN.",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = colors.textTertiary,
+                    )
+                    Spacer(Modifier.height(4.dp))
+                    val options = listOf<Pair<String?, String>>(null to "Normal connection") + conns.map { it.id to it.name.ifBlank { it.id } }
+                    options.forEach { (id, label) ->
+                        val selected = (device.vpn?.via ?: "") == (id ?: "")
+                        Row(
+                            modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp).clickable {
+                                showVpnDialog = false
+                                schedule(if (id == null) "${info.displayName} uses the normal connection again" else "${info.displayName} goes through $label now") {
+                                    val body = buildJsonObject {
+                                        put("mac", device.mac)
+                                        if (id != null) put("via", id)
+                                    }
+                                    repository.apiAction("vpn_device", body)
+                                }
+                            },
+                            verticalAlignment = Alignment.CenterVertically,
+                        ) {
+                            StatusDot(if (selected) colors.blue else colors.lineStrong, 7.dp)
+                            Spacer(Modifier.width(10.dp))
+                            Text(label, style = MaterialTheme.typography.bodyMedium, color = colors.text, modifier = Modifier.weight(1f))
+                            if (selected) Tag("Now", Tone.Blue)
+                        }
+                    }
+                }
+            },
+            confirmButton = { TextButton(onClick = { showVpnDialog = false }) { Text("Close", color = colors.textSecondary) } },
         )
     }
 
@@ -1189,7 +1502,7 @@ private fun HistoryChart(signals: List<Int>, activity: List<Double>, modifier: M
         "Activity chart for the last 24 hours."
     }
     Box(modifier.semantics { contentDescription = description }) {
-        Canvas(Modifier.fillMaxSize().semantics { contentDescription = "Signal and activity over the last 24 hours." }) {
+        Canvas(Modifier.fillMaxSize()) {
             val labelW = 46.dp.toPx()
             val left = 4.dp.toPx()
             val right = size.width - labelW

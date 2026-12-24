@@ -190,7 +190,16 @@ private fun InternetCard(state: LookoutState, modifier: Modifier, onOpen: (Strin
     val colors = LookoutTheme.colors
     val wan = state.wan
     val pings = wan?.latencyMs.orEmpty()
-    val ping = pings["google"] ?: pings["cloudflare"] ?: pings.values.minOrNull()
+    val activeProvider = state.dns?.upstream?.provider
+        ?.takeIf { it == "google" || it == "cloudflare" || it == "isp" }
+    fun pingFor(key: String): Double? = when (key) {
+        "isp" -> pings["isp"]
+        else -> pings[key]
+    }
+    val labelOf = mapOf("isp" to "ISP", "google" to "Google", "cloudflare" to "Cloudflare")
+    val pingOrder = listOfNotNull(activeProvider, "google", "cloudflare", "isp").distinct()
+    val firstKey = pingOrder.firstOrNull { pingFor(it) != null }
+    val ping = firstKey?.let { pingFor(it) }
     val working = wan?.up == true
     Panel(modifier = modifier) {
         Row(verticalAlignment = Alignment.CenterVertically) {
@@ -205,7 +214,16 @@ private fun InternetCard(state: LookoutState, modifier: Modifier, onOpen: (Strin
             )
         }
         Spacer(Modifier.height(10.dp))
-        Text(if (pings.containsKey("google")) "Ping to Google" else "Ping", style = MaterialTheme.typography.bodySmall, color = colors.textTertiary)
+        Text(
+            when (firstKey) {
+                "google" -> "Ping to Google"
+                "cloudflare" -> "Ping to Cloudflare"
+                "isp" -> "Ping to your ISP"
+                else -> "Ping"
+            },
+            style = MaterialTheme.typography.bodySmall,
+            color = colors.textTertiary,
+        )
         Row(verticalAlignment = Alignment.Bottom) {
             Text(
                 if (ping != null) String.format(java.util.Locale.US, if (ping >= 10) "%.0f" else "%.1f", ping) else "—",
@@ -227,14 +245,19 @@ private fun InternetCard(state: LookoutState, modifier: Modifier, onOpen: (Strin
         }
         if (pings.isNotEmpty()) {
             Spacer(Modifier.height(2.dp))
-            Row(horizontalArrangement = Arrangement.spacedBy(14.dp)) {
-                listOf("isp" to "ISP", "google" to "Google", "cloudflare" to "Cloudflare").forEach { (k, label) ->
-                    val v = pings[k] ?: return@forEach
-                    Text(
-                        "$label ${String.format(java.util.Locale.US, "%.0f", v)} ms",
-                        style = MaterialTheme.typography.bodySmall,
-                        color = colors.textTertiary,
-                    )
+            val ordered = pingOrder.filter { pingFor(it) != null }
+            Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                ordered.chunked(3).forEach { rowKeys ->
+                    Row(horizontalArrangement = Arrangement.spacedBy(14.dp)) {
+                        rowKeys.forEach { k ->
+                            val v = pingFor(k) ?: return@forEach
+                            Text(
+                                "${labelOf[k] ?: k} ${String.format(java.util.Locale.US, "%.0f", v)} ms",
+                                style = MaterialTheme.typography.bodySmall,
+                                color = colors.textTertiary,
+                            )
+                        }
+                    }
                 }
             }
         }
@@ -245,6 +268,11 @@ private fun InternetCard(state: LookoutState, modifier: Modifier, onOpen: (Strin
             modifier = Modifier.fillMaxWidth().height(44.dp),
             color = colors.viz,
             fill = true,
+            description = if (spark.isNotEmpty()) {
+                "Download speed history, latest ${Fmt.mbps(spark.last().toDouble())}."
+            } else {
+                "No download speed history yet."
+            },
         )
         Spacer(Modifier.height(12.dp))
         InsetDivider()
@@ -390,9 +418,9 @@ private fun RangePicker(range: String, onRangeChange: (String) -> Unit) {
     Box {
         Row(
             modifier = Modifier
-                .height(32.dp)
+                .height(48.dp)
                 .clip(RoundedCornerShape(8.dp))
-                .clickable { open = true }
+                .clickable(role = androidx.compose.ui.semantics.Role.Button) { open = true }
                 .padding(horizontal = 8.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
@@ -625,11 +653,23 @@ private fun RouterHealthCard(state: LookoutState, modifier: Modifier, onOpen: (S
         Row(horizontalArrangement = Arrangement.spacedBy(16.dp)) {
             Column(Modifier.weight(1f)) {
                 StatBlock("Processor", Fmt.percent(router?.cpuPct), caption = router?.load1?.let { "load " + String.format(java.util.Locale.US, "%.2f", it) })
-                Sparkline(router?.cpuHist?.takeLast(30)?.map { it.toFloat() } ?: emptyList(), Modifier.fillMaxWidth().height(28.dp), colors.viz, fill = false)
+                Sparkline(
+                    router?.cpuHist?.takeLast(30)?.map { it.toFloat() } ?: emptyList(),
+                    Modifier.fillMaxWidth().height(28.dp),
+                    colors.viz,
+                    fill = false,
+                    description = "Processor use history for the latest readings.",
+                )
             }
             Column(Modifier.weight(1f)) {
                 StatBlock("Memory", Fmt.percent(memUsed), caption = if (router?.memTotalBytes != null) Fmt.bytes(router.memTotalBytes - (router.memAvailBytes ?: 0)) + " used" else null)
-                Sparkline(router?.memHist?.takeLast(30)?.map { it.toFloat() } ?: emptyList(), Modifier.fillMaxWidth().height(28.dp), colors.cyan, fill = false)
+                Sparkline(
+                    router?.memHist?.takeLast(30)?.map { it.toFloat() } ?: emptyList(),
+                    Modifier.fillMaxWidth().height(28.dp),
+                    colors.cyan,
+                    fill = false,
+                    description = "Memory use history for the latest readings.",
+                )
             }
             Column(Modifier.weight(0.8f)) {
                 StatBlock("Temperature", router?.tempC?.let { String.format(java.util.Locale.US, "%.0f", it) } ?: "—", unit = if (router?.tempC != null) "°C" else null, caption = router?.soc)

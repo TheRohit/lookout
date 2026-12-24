@@ -125,6 +125,14 @@ class UiPrefs(private val prefs: SharedPreferences) {
         get() = prefs.getString("last_view", null)
         set(value) { prefs.edit().putString("last_view", value).apply() }
 
+    /** Map home country chosen on this device, or "" for automatic (the router's country). */
+    var mapHome: String
+        get() = prefs.getString("map_home", "") ?: ""
+        set(value) {
+            if (value.isBlank()) prefs.edit().remove("map_home").apply()
+            else prefs.edit().putString("map_home", value).apply()
+        }
+
     fun setTheme(value: String) {
         prefs.edit().putString("theme", value).apply()
         _theme.value = value
