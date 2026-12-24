@@ -7,6 +7,7 @@
 - [ ] `dev/test.sh` passes (both test images: OpenWrt 25.12 and 24.10)
 - [ ] UI change: screenshots before and after (`dev/mock.py` + `dev/shoot.sh`), light and dark, desktop and phone
 - [ ] Packaging change: `dev/build-packages.sh` and `dev/smoke-packages.sh` pass
+- [ ] Android change (`android/`): `(cd android && ./gradlew :app:testDebugUnitTest :app:lintDebug)` passes; `python3 android/tools/extract_brand_assets.py --check` if brand marks changed
 
 ### Adding or updating a router (from a router report)
 

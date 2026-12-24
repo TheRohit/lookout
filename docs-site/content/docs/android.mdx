@@ -1,0 +1,104 @@
+---
+title: Android app
+description: The native phone and tablet client for Lookout.
+---
+
+The Android app is in [`android/`](https://github.com/TheRohit/lookout/tree/main/android) in the
+repository. It is a native client for the dashboard, not a separate service: it signs in with the
+same access key and reads the router's `api/x` API.
+
+![lookout on a phone](/screens/android-phone-home.png)
+
+## What it covers
+
+- **Home**: internet health, live throughput and history, today's data, devices, radios, router
+  health and the ad blocker.
+- **Devices**: search, filters and sort; recognised device types and brands with **Name and type**,
+  custom icons, live and saved activity with search and pause, logs, latency, port-forward notes
+  on VPN, and rename, block, privacy, erase and packet capture actions.
+- **Insights**: reliability up to 12 months with local USB archive or cloud history, daily usage
+  with CSV export, raw period download, and the event feed.
+- **Map**: the countries, carriers and server owners behind the network's traffic, with today
+  through 12-month periods and a home-country selector.
+- **Topology, Wi-Fi and access points**: the path from the internet to each device, channel maps,
+  nearby networks, signal and retries, 6 GHz room advice, wired ports, parent boxes, live feed
+  status, and other lookouts with menu confirmation.
+- **VPN, live connections and performance**: per-device connections and their health, endpoints and
+  speeds; new connections as they open; processor and memory details, busiest moments, and the
+  performance-monitoring switch.
+- **Settings**: six grouped sections for network, recording and history (storage, performance
+  monitoring, site lists, erase all history), blocking (ad blocker, blocked/allowed domains,
+  AdGuard Home status/connection, blocked devices), access and security, system updates, and theme.
+
+Phones use a bottom navigation bar. Tablets get a navigation rail, more columns and split views;
+the app does not stretch the phone layout across a tablet.
+
+![Devices on a tablet](/screens/android-tablet-devices.png)
+
+## Screenshots
+
+Captured from the repository mock (`dev/mock.py --sites --aps=2`) in dark mode with
+`android/tools/capture_screenshots.py`. Phone shots are 1080×2400; tablet shots are 2560×1600.
+
+| Phone | Tablet |
+|---|---|
+| ![Home on a phone](/screens/android-phone-home.png) | ![Home on a tablet](/screens/android-tablet-home.png) |
+| ![Devices on a phone](/screens/android-phone-devices.png) | ![Devices on a tablet](/screens/android-tablet-devices.png) |
+| ![Device details](/screens/android-phone-device.png) | ![Insights on a tablet](/screens/android-tablet-insights.png) |
+| ![Name and type](/screens/android-phone-device-edit.png) | ![Settings on a tablet](/screens/android-tablet-settings.png) |
+| ![Saved device activity](/screens/android-phone-activity.png) | ![Performance on a tablet](/screens/android-tablet-performance.png) |
+| ![Insights on a phone](/screens/android-phone-insights.png) | ![Map on a tablet](/screens/android-tablet-map.png) |
+| ![Performance on a phone](/screens/android-phone-performance.png) | ![Access points on a tablet](/screens/android-tablet-aps.png) |
+| ![Settings on a phone](/screens/android-phone-settings.png) | ![Wi-Fi on a tablet](/screens/android-tablet-wifi.png) |
+| ![Recording and history settings](/screens/android-phone-settings-recording.png) | |
+| ![Map on a phone](/screens/android-phone-map.png) | |
+| ![Wi-Fi on a phone](/screens/android-phone-wifi.png) | |
+
+## Build it
+
+You need JDK 17 and Android SDK Platform 34 with build-tools 34.0.0. From the repository root:
+
+```sh
+cd android
+JAVA_HOME=/path/to/jdk17 ./gradlew :app:assembleDebug
+adb install -r app/build/outputs/apk/debug/app-debug.apk
+```
+
+On the router, run `lookout key` to print the dashboard access key. Enter the router's address and
+that key in the app. The key is stored encrypted with the Android keystore and signing out clears
+it. Lookout is a LAN tool, so the app allows plain HTTP addresses on the local network; an address
+without a port is tried as port 8080, then 80, then HTTPS. Only system certificate authorities are
+trusted.
+
+To try it without a router, run `python3 dev/mock.py 8765` from the repository root and use
+`http://10.0.2.2:8765` from an emulator (access key `devkey`), or your computer's LAN address from
+a device.
+
+## Scope
+
+The app covers the daily dashboard and edits device names, types and icons, per-device site lists,
+the DNS provider, performance monitoring, blocked and allowed domains, local history erasure, and
+connects an existing AdGuard Home for read-only status. A few guided administrative flows stay on
+the router's own dashboard because they change router networking rather than show its state:
+first-run setup, adding an access point, adding or editing a VPN connection, cloud-sync
+destinations, guided remote-access setup, AdGuard Home installation, and changing storage or
+history length.
+
+The app shows their current state and links to the router page that owns the change. It never
+claims a change it did not make.
+
+## Release
+
+`./gradlew :app:assembleRelease` enables R8 and resource shrinking. It produces an unsigned APK;
+sign it with the project's release keystore before distributing it. The debug APK is for
+sideloading and local testing. The Android app is versioned independently from the router package
+(`packaging/VERSION`); Settings shows both the app version and the router's lookout version.
+
+## Design and code
+
+The app follows the dashboard's design tokens: the same dark and light palettes, Inter, 12 dp
+cards, 8 dp controls and 6 dp badges. It keeps a small Compose kit in `ui/components` and draws
+its charts on a Canvas. The state is polled every two seconds with the last ETag; feature screens
+fetch only their own document. See [android/README.md](https://github.com/TheRohit/lookout/blob/main/android/README.md)
+and [docs/android.md](https://github.com/TheRohit/lookout/blob/main/docs/android.md) for the code
+map.

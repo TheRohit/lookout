@@ -71,6 +71,16 @@ Served by the router itself. No extra hardware, no cloud account, no telemetry.<
 Full tour with screenshots, and what each feature needs from your router:
 [docs/features.md](docs/features.md). Screenshots are taken with redact mode on.
 
+### On a phone or tablet
+
+A native Android app lives in [`android/`](android/): the same dashboard, devices, insights,
+map, Wi-Fi, access points, VPN, live connections and settings, designed for a phone and
+restructured for a tablet. It signs in with the router's access key (kept encrypted on the
+device), reads the same API and adds no account or cloud service. Build it from
+[android/README.md](android/README.md).
+
+![lookout for Android](docs-site/public/screens/android-phone-home.png)
+
 ## Install
 
 On the router, as root (over SSH), one command:
