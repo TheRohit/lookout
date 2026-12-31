@@ -662,7 +662,8 @@ dialog::backdrop{background:var(--shade)}
         </div>
       </section>
       <section class="view nv" id="v-remote" aria-labelledby="rTitle"><div class="col fw">
-        <div class="fbar"><button class="icbtn bk" data-go="settings" aria-label="Back to Settings" data-tip="Back to Settings"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="m14.5 6-6 6 6 6"/></svg></button><h1 class="rtitle" id="rTitle">Remote access</h1></div>
+        <div class="fbar"><button class="icbtn bk" data-go="settings" aria-label="Back to Settings" data-tip="Back to Settings"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="m14.5 6-6 6 6 6"/></svg></button><h1 class="rtitle" id="rTitle">Remote access</h1>
+          <span class="sp"></span><button class="btn2 ghost" id="phonePair" aria-haspopup="dialog" hidden>Pair phone</button></div>
         <div id="remoteBody" style="display:contents"></div>
       </div></section>
       <section class="view" id="v-clients" aria-label="Client devices">
@@ -967,6 +968,24 @@ dialog::backdrop{background:var(--shade)}
   </form>
 </dialog>
 
+<dialog id="phoneDlg" aria-labelledby="phoneTitle">
+  <form class="card dlgc" method="dialog">
+    <h2 id="phoneTitle">Pair phone</h2>
+    <p class="muted">Scan the code in the Lookout app to give your phone read-only access to this network.</p>
+    <label for="phoneAddress">Connect through</label>
+    <select class="field" id="phoneAddress" aria-describedby="phoneNote"></select>
+    <p class="muted small" id="phoneNote"></p>
+    <details id="phoneSetup" class="small" hidden>
+      <summary>Set up browser sign-in</summary>
+      <p>Open <a href="https://dash.cloudflare.com/" target="_blank" rel="noopener noreferrer">Zero Trust</a> → Access controls → Applications. Edit this hostname and turn on Managed OAuth in Advanced settings. Allow this redirect URI for dynamic clients.</p>
+      <code id="phoneRedirect">dev.rohitm.lookout://oauth/callback</code>
+      <button class="linkbtn" type="button" id="phoneCopy">Copy redirect URI</button>
+    </details>
+    <div id="phoneCode"></div>
+    <p class="muted small" id="phoneStatus" role="status"></p>
+    <div class="dlgb"><button class="btn">Close</button><button class="btn pri" type="button" id="phoneShow">Show code</button></div>
+  </form>
+</dialog>
 <dialog id="historyDlg" aria-labelledby="historyTitle" aria-describedby="historyInfo">
   <form class="card dlgc" method="dialog">
     <h2 id="historyTitle">Keep history for</h2>
@@ -1019,6 +1038,7 @@ dialog::backdrop{background:var(--shade)}
   <script data-for="perf" src="perf.js"></script>
   <script data-for="sync" src="sync.js"></script>
   <script data-for="remote settings" src="remote.js"></script>
+  <script data-phone src="qrcode.js"></script>
 </template>
 </body>
 </html>

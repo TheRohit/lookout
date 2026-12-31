@@ -8,8 +8,9 @@
 --
 -- /api/setup/<name> is the setup wizard's (lib/lookout/setup_api.lua), /api/remote/<name> guided
 -- remote access (lib/lookout/remote/api.lua; probe needs no sign-in). /api/x?op=<op> is the
--- dashboard: OPS below is the whole list. Every op needs the access key in the lookout_key cookie,
--- except login and logout (open), hello (open, read-only: what this node tells the other lookouts
+-- dashboard: OPS below is the whole list. A paired phone credential grants only GET state.
+-- Other requests need the dashboard key except mobile_pair (a one-time code),
+-- login and logout (open), hello (open, read-only: what this node tells the other lookouts
 -- on its LAN, lib/lookout/peers.lua) and metrics (the metrics sink's bearer token, never the
 -- cookie), and until setup is complete the dashboard ops answer 403 { error = "setup" }.
 -- Sign-in (plan 10): POST op=login { key } or { handoff } sets lookout_key as an HttpOnly,
@@ -842,10 +843,13 @@ local function device_icons()
   return res("200 OK", { icons = icons })
 end
 
--- The op table: op -> { method (when only one is accepted), auth ("open", "bearer"; default the
+-- The op table: op -> { method (when only one is accepted), auth ("open", "bearer", "invite"; default the
 -- key cookie), run(req) -> res | action (commands.lua) with args(req) (default the JSON body) }
 local function features(req) return { set = req.body } end
 local OPS = {
+  mobile_invite = { method = "POST", mobile = "invite" },
+  mobile_pair = { method = "POST", mobile = "pair", auth = "invite" },
+  mobile_revoke = { method = "POST", mobile = "revoke" },
   login = { method = "POST", why = "POST", auth = "open", run = login },
   logout = { method = "POST", why = "POST", auth = "open", run = logout },
   hello = { method = "GET", why = "GET", auth = "open", run = hello },
@@ -931,15 +935,18 @@ local function setup_is_complete()
     return SETUP_CACHE.ok
   end
   if not SETTINGS then SETTINGS = require "lookout.settings" end
-  local ok = SETTINGS.setup_state(SETTINGS.load(BASE)) == "complete"
+  local settings = SETTINGS.load(BASE)
+  local ok = SETTINGS.setup_state(settings) == "complete"
+  SETUP_CACHE.mobile = (settings.src == "uci" and "/etc/lookout" or BASE) .. "/mobile"
   SETUP_CACHE.umt, SETUP_CACHE.usz, SETUP_CACHE.uino = umt, usz, uino
   SETUP_CACHE.fmt, SETUP_CACHE.fsz, SETUP_CACHE.fino = fmt, fsz, fino
   SETUP_CACHE.ok = ok
   return ok
 end
 
-local function check_auth(req)
+local function check_auth(req, op)
   if not setup_is_complete() then return res("403 Forbidden", { error = "setup" }) end
+  if op and op.auth == "invite" then return nil end
   local key, cached = thekey()
   local ck = req.cookie("lookout_key")
   local old = not ck and req.cookie("nd_key")   -- rename-shim: accepted for one release
@@ -949,6 +956,8 @@ local function check_auth(req)
       key = thekey(true)
       if EDGE.same(ck, key) then return nil, old and key or nil end
     end
+    if not old and op == OPS.state and req.method == "GET" and ck and ck:sub(1, 2) == "m."
+       and require("lookout.mobile").valid(SETUP_CACHE.mobile, key, ck) then return nil end
     if ck and ck ~= "" then nap(1) end   -- a wrong key: slow down guessing
     return res("401 Unauthorized", { error = "key" })
   end
@@ -990,12 +999,13 @@ function ROUTES.x(req)
   local old_key
   if not (o and (o.auth == "open" or o.auth == "bearer")) then
     local err
-    err, old_key = check_auth(req)
+    err, old_key = check_auth(req, o)
     if err then return err end
   end
   local r
   if not o then r = res("400 Bad Request", { error = "op" })
   elseif o.method and req.method ~= o.method then r = res("405 Method Not Allowed", { error = o.why or "POST required" })
+  elseif o.mobile then r = res(require("lookout.mobile")[o.mobile](SETUP_CACHE.mobile, RUN, thekey(), req.body.code))
   elseif o.action then r = res(D.dispatch(o.action, o.args and o.args(req) or req.body))
   else r = o.run(req) end
   -- rename-shim (one release): nd_key, or an old cookie the page set itself, becomes the HttpOnly one

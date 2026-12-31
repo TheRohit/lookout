@@ -1,0 +1,105 @@
+import { ActivityIndicator, RefreshControl, ScrollView, View } from 'react-native'
+import { router } from 'expo-router'
+import type { ReactNode } from 'react'
+import { useLibrary, useReading } from '@/connection/provider'
+import { BrowserSignIn, OpenDashboard } from './access-button'
+import { Label, s, Surface, Toolbar, usePalette } from './core'
+import Action from './action'
+import Primary from './primary'
+
+export function Notice() {
+  const p = usePalette()
+  const { current, source } = useLibrary()
+  const { error, stale, snapshot, refreshing } = useReading()
+  if (!current) return null
+  if (!snapshot && !error) return <ActivityIndicator style={{ marginTop: 60 }} />
+  if (!error && !stale) return null
+  const local = current.local?.startsWith('http://')
+  if (source.session && local && error?.code === 'confirm') {
+    return (
+      <View style={{ gap: 16, width: '100%', maxWidth: 500, alignSelf: 'center' }}>
+        <View style={{ gap: 6 }} accessibilityLiveRegion="polite">
+          <Label accessibilityRole="header" style={{ fontWeight: '600', fontSize: 21, lineHeight: 28 }}>
+            Trust this Wi-Fi?
+          </Label>
+          <Label muted>
+            Your key will be sent to <Label selectable>{current.local}</Label> without encryption. Only
+            connect on Wi-Fi you trust.
+          </Label>
+        </View>
+        <Primary
+          title={refreshing ? 'Connecting…' : 'Connect on trusted Wi-Fi'}
+          busy={refreshing}
+          press={() => source.session?.refresh(true)}
+        />
+      </View>
+    )
+  }
+  return (
+    <Surface>
+      <View style={[s.inset, { gap: 6 }]} accessibilityLiveRegion="polite">
+        <Label style={{ fontWeight: '600', color: p.ink }}>
+          {error?.code === 'key' && current.paired
+            ? 'This phone no longer has access.'
+            : (error?.message ?? 'Waiting for a fresh reading')}
+        </Label>
+        {snapshot && <Label muted>Last reading · {new Date(snapshot.ts * 1000).toLocaleString()}</Label>}
+      </View>
+      {error?.code === 'access' && current.cloudflare && (
+        <>
+          <BrowserSignIn origin={current.cloudflare} />
+          <OpenDashboard origin={current.cloudflare} />
+        </>
+      )}
+      {source.session && local && error && error.code !== 'key' && (
+        <Action
+          title="Connect on trusted Wi-Fi"
+          detail={current.local + ' · Unencrypted'}
+          press={() => source.session?.refresh(true)}
+        />
+      )}
+      {error?.code === 'key' && current.paired && (
+        <Action title="Pair again" press={() => router.push('/scan')} />
+      )}
+      {source.session && error?.code !== 'confirm' && error?.code !== 'access' && error?.code !== 'key' && (
+        <Action title={refreshing ? 'Refreshing…' : 'Try again'} press={() => source.session?.refresh()} />
+      )}
+      <Action title="Manage networks" press={() => router.push('/networks')} />
+    </Surface>
+  )
+}
+
+export function Refresh() {
+  const { source } = useLibrary()
+  const { refreshing } = useReading()
+  return <RefreshControl refreshing={!!refreshing} onRefresh={() => source.session?.refresh()} />
+}
+
+export function Page({
+  title,
+  children,
+  sheet,
+  home,
+}: {
+  home?: boolean
+  title?: string
+  children?: ReactNode
+  sheet?: boolean
+}) {
+  const { source } = useLibrary()
+  const p = usePalette()
+  return (
+    <ScrollView
+      keyboardShouldPersistTaps="handled"
+      keyboardDismissMode="on-drag"
+      contentInsetAdjustmentBehavior="automatic"
+      contentContainerStyle={[s.content, sheet && { paddingBottom: 36, paddingTop: 10, gap: 18 }]}
+      style={{ backgroundColor: p.bg }}
+      refreshControl={!sheet && source.session ? <Refresh /> : undefined}
+    >
+      {title && <Toolbar title={title} home={home} />}
+      <Notice />
+      {children}
+    </ScrollView>
+  )
+}

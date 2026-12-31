@@ -3,6 +3,13 @@
 All notable changes to lookout. Versions follow `packaging/VERSION`; the packages are
 `<version>-r<release>`.
 
+## Unreleased
+
+- **Mobile preview** lets you monitor a router at home or away. Pair a phone with a
+  one-time code for read-only access, or enter the dashboard key to manage devices,
+  review release notes and install Lookout updates. Switch saved networks and add
+  another with **+**. Revoke paired phones from Remote access.
+
 ## 2.1.1: steady collector memory
 
 ### Fixed

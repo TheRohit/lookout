@@ -746,6 +746,16 @@ lk-r{transition:filter .15s}
   [data-redesign] #v-settings .kv > div:not([data-tip]){grid-template-columns:minmax(0,1fr) fit-content(65%)}
   [data-redesign] #v-settings #sIdx a:is(:hover,:active),[data-redesign] #v-settings .sLink:active{background:var(--hover)}
 }
+[data-redesign] #phoneDlg{margin:auto}
+[data-redesign] #phoneDlg .dlgc{grid-template-columns:minmax(0,1fr); max-height:calc(100dvh - 32px); overflow:auto}
+[data-redesign] #phoneDlg .field{width:100%; text-overflow:ellipsis}
+[data-redesign] #phoneSetup summary{cursor:pointer}
+[data-redesign] #phoneSetup :is(p,code,button){display:block; margin-top:8px; overflow-wrap:anywhere}
+[data-redesign] #phoneSetup a{color:var(--blue); text-decoration:underline}
+[data-redesign] #phoneDlg .btn{height:var(--ctl,36px)}
+[data-redesign] #phoneStatus:empty,[data-redesign] #phoneCode:empty,[data-redesign] #phoneShow[hidden],[data-redesign] #phonePair[hidden]{display:none}
+[data-redesign] #phoneCode svg{display:block; width:min(100%,248px); margin:auto; shape-rendering:crispEdges}
+[data-redesign] #v-remote .rform .rlink{white-space:normal}
 [data-redesign] #historyDlg .dlgc{max-height:calc(100dvh - 32px); overflow:auto}
 [data-redesign] #historyChoices label{display:flex; align-items:center; gap:10px; padding:12px 8px; border-radius:8px; cursor:pointer; font-weight:500}
 [data-redesign] #historyChoices label:has(:disabled){cursor:default; color:var(--t2)}

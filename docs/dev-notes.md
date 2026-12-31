@@ -3426,3 +3426,48 @@ to the download branch.
 Bring changes from `main` into `staging` by merging. Keep the branch history so
 the tested changes can be merged back after hardware verification. The manual
 Release workflow only publishes from `main`. Its stable downloads use `dist`.
+
+## Mobile preview
+
+The [mobile project](../mobile/README.md) is independent of the packaged dashboard.
+The phone reads schema 2 through the existing state endpoint. The five main tabs
+share a single network reader. Detail reports load on demand. With an administrative
+profile, `mobile/src/transport/admin.ts` binds dashboard reads and writes to the route
+of the latest valid snapshot. It waits for queued action results by ID. Failed POSTs
+are never retried or sent on another route. Switching routers or leaving the foreground
+cancels pending reads and commands. The paired token
+continues to authorize only state, including when passed in manually. A single foreground session
+owns the current request, cancellation and timer. Revisions and the event cache are local to
+a transport. Switching profiles discards that transport. Native routing never needs a device
+address or credential in a link. Use `dev/mock.py` on the simulator host for UI tests.
+The Networks sheet lists saved profiles and keeps both setup methods in the plus menu.
+An old sample selection resolves to the first saved profile or returns to onboarding
+if none exists. Failed keychain reads are retried without writing an empty index.
+
+The Lookout update sheet uses `update_check` and `update_install` on the administrative
+connection. It rechecks the confirmed version and `install.can` before posting because
+the install endpoint takes no target argument. While visible it polls `update` through
+the restart. A failed job takes precedence over a changed version file. Missing write
+acknowledgements trigger read-only verification. Use `--update=available` to simulate
+the restart, `--update=failed` or `--update=rolledback` to inspect errors.
+
+The Devices breakdown divides measured download plus upload rates among non-private
+clients with traffic. Its denominator is independent of the router WAN rate.
+`mobile/src/model/volume.ts` converts completed history samples from Mbps to approximate
+bytes at the collector's fixed intervals. The header keeps the router's reported totals,
+including the open interval. Daily app accounting stays separate. Wi-Fi reads the cached
+channel survey when authorized and can place local channels using the snapshot alone.
+
+`router/lib/lookout/mobile.lua` adds three JSON POST operations on `/api/x` after setup.
+The dashboard key authorizes `mobile_invite` and `mobile_revoke`. An invitation returns
+`{code}`. The dashboard encodes `{lookout:1, origin, via, code}` locally. `mobile_pair` takes
+`{code}`, consumes the matching temporary file with unlink and returns `{key}`. That key is
+accepted in the key cookie only for GET state. Revoke rotates the signing key. Both
+credentials and invitations are bound to the dashboard key. No phone list is stored.
+
+Invitations use the web user's private RAM directory under `websetup`. The persistent signer
+uses a private `mobile` directory below `/etc/lookout` for packages or below the installation
+directory for standalone installs. The filesystem needs Unix permissions and hard links.
+The mock implements the same exchange in memory. See `tests/unit/mobile_test.lua` for scope,
+expiry, rotation and concurrency checks. A matching 401 discovery challenge is now an
+additional positive result for the protected tunnel check when response headers are available.

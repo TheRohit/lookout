@@ -1,0 +1,147 @@
+import { useState } from 'react'
+import { Pressable, View } from 'react-native'
+import { router, useLocalSearchParams } from 'expo-router'
+import { useReading } from '@/connection/provider'
+import type { Snapshot } from '@/model'
+import { Page } from '@/ui/connection-state'
+import { AppIcon, Empty, Surface, Label, Line, Section, usePalette, Heading, s } from '@/ui/core'
+import { Destination } from '@/ui/destination'
+import { Choices, DeviceRows } from '@/network/layout'
+import { RadioUsage } from '@/network/radio-usage'
+import { SpectrumPlot } from '@/network/spectrum-plot'
+import { bandName } from '@/network/spectrum'
+import { weakClients } from '@/network/signal'
+
+export default function Wifi() {
+  const { snapshot } = useReading()
+  const params = useLocalSearchParams<{ weak?: string; focusId?: string }>()
+  if (!snapshot) return <Page title="Wi-Fi" />
+  return <WifiOverview key={params.focusId} d={snapshot} startWeak={params.weak === '1'} />
+}
+
+function WifiOverview({ d, startWeak }: { d: Snapshot; startWeak: boolean }) {
+  const p = usePalette()
+  const [weakOnly, showWeak] = useState(startWeak)
+  const [selected, filter] = useState('All bands')
+  const [preferred, tune] = useState('5 GHz')
+  const clients = d.devices.filter((device) => device.link === 'wifi')
+  const weak = weakClients(clients)
+  const filters = ['All bands', ...Array.from(new Set(clients.map((device) => bandName(device.band)))).sort()]
+  if (!filters.includes(selected)) filters.push(selected)
+  const shown = (
+    weakOnly
+      ? weak
+      : clients.filter((device) => selected === 'All bands' || bandName(device.band) === selected)
+  ).sort((a, b) => (a.signalDbm ?? 0) - (b.signalDbm ?? 0))
+  const nodes = d.nodes.filter((n) => !n.self)
+  const bands = Array.from(new Set(d.radios.map((r) => bandName(r.band)))).sort()
+  const active = bands.includes(preferred) ? preferred : bands[0]
+  const radios = d.radios.filter((r) => bandName(r.band) === active)
+  const band = radios[0]?.band
+  const focus = (on: boolean) => {
+    filter('All bands')
+    showWeak(on)
+  }
+  return (
+    <Page key={weakOnly ? 'weak' : 'all'} title="Wi-Fi">
+      {!weakOnly && (
+        <View style={{ gap: 12 }}>
+          <Heading
+            title={bands.length === 1 && band ? active + ' channels' : 'Channels'}
+            action="Compare"
+            press={() => router.push('/channels')}
+          />
+          {bands.length > 1 && <Choices labels={bands} value={active} change={tune} />}
+          {!!band && <SpectrumPlot band={band} radios={radios} />}
+          <Surface>
+            <RadioUsage radios={radios} nodes={d.nodes} clients={clients} now={d.ts} />
+            {!d.radios.length && <Empty>This router isn’t reporting Wi-Fi radios.</Empty>}
+          </Surface>
+        </View>
+      )}
+      <View style={{ gap: 10 }}>
+        {weakOnly ? (
+          <>
+            <Heading title="Weak signals" action="Show all" press={() => focus(false)} />
+            {!!weak.length && <Label muted>Below −67 dBm, starting with the weakest signal.</Label>}
+          </>
+        ) : (
+          <>
+            <Heading title="Signal strength" action="Coverage" press={() => router.push('/coverage')} />
+            {!!clients.length && (
+              <View style={[s.row, { justifyContent: 'space-between', rowGap: 4, flexWrap: 'wrap' }]}>
+                {!!weak.length ? (
+                  <Pressable
+                    accessibilityRole="button"
+                    onPress={() => focus(true)}
+                    hitSlop={6}
+                    style={({ pressed }) => [s.row, { gap: 5, minHeight: 32, opacity: pressed ? 0.55 : 1 }]}
+                  >
+                    <Label muted style={{ color: p.amber, fontWeight: '500' }}>
+                      {weak.length} {weak.length === 1 ? 'weak signal' : 'weak signals'}
+                    </Label>
+                    <AppIcon
+                      name={{ ios: 'chevron.right', android: 'chevron_right' }}
+                      color={p.amber}
+                      size={12}
+                    />
+                  </Pressable>
+                ) : (
+                  <Label muted>
+                    {clients.length} {clients.length === 1 ? 'device' : 'devices'} connected
+                  </Label>
+                )}
+                {(filters.length > 2 || selected !== 'All bands') && (
+                  <Choices preferMenu labels={filters} value={selected} change={filter} />
+                )}
+              </View>
+            )}
+          </>
+        )}
+        <Surface>
+          <DeviceRows items={shown} signal now={d.ts} />
+          {!shown.length && (
+            <Empty>
+              {!clients.length
+                ? 'No devices are connected to Wi-Fi.'
+                : weakOnly
+                  ? 'No signals below −67 dBm.'
+                  : 'No devices on this band.'}
+            </Empty>
+          )}
+        </Surface>
+      </View>
+      <Section title="Network">
+        {weakOnly && (
+          <>
+            <Destination title="Wi-Fi coverage" href="/coverage" icon={{ ios: 'wifi', android: 'wifi' }} />
+            <Line inset={54} />
+          </>
+        )}
+        {d.moves != null && (
+          <>
+            <Destination
+              title="Roaming today"
+              detail={d.moves + (d.moves === 1 ? ' move' : ' moves')}
+              href="/activity"
+              icon={{ ios: 'arrow.left.arrow.right', android: 'swap_horiz' }}
+            />
+            <Line inset={54} />
+          </>
+        )}
+        <Destination
+          icon={{ ios: 'wifi.router', android: 'router' }}
+          title="Access points"
+          detail={nodes.length ? nodes.map((n) => n.name).join(' · ') : undefined}
+          href="/access-points"
+        />
+        <Line inset={54} />
+        <Destination
+          title="Network topology"
+          icon={{ ios: 'point.3.connected.trianglepath.dotted', android: 'hub' }}
+          href="/topology"
+        />
+      </Section>
+    </Page>
+  )
+}

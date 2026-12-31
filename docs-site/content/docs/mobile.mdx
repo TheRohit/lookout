@@ -1,0 +1,65 @@
+---
+title: Mobile app preview
+description: Pair a phone with Lookout, check traffic and devices, and connect away from home.
+---
+
+Connect to an existing Lookout router. Scan a code for read-only monitoring or enter your dashboard key to manage the router from your phone.
+
+The app is available as a [development build from source](https://github.com/TheRohit/lookout/tree/main/mobile).
+
+If Lookout can’t open your saved networks, unlock the phone and choose **Try again**. Your saved connections stay unchanged.
+
+When you reopen a saved network, Lookout waits for the first reading. If you can’t connect, tap the network name at the top to check the address or switch routers. You don’t need to remove the network.
+
+## Pair a phone
+
+1. On another device, sign in to the dashboard and open **Settings → Access & security → Remote access → Pair phone**.
+2. Choose the address your phone will use. For a protected tunnel, [set up browser sign-in](/docs/remote-access#browser-sign-in-for-the-mobile-app) first.
+3. On the phone, choose **Scan pairing code** and allow camera access. Select **Show code** on the dashboard.
+4. Check the address on your phone, name the network and confirm. The code is private, expires in one minute and works once. If the browser sign-in takes longer, show a new code and scan again.
+
+A paired phone can read the network snapshot, including device names, addresses and activity. It cannot change settings. Use **Revoke paired phones** on the Remote access page to invalidate all paired phone credentials and pending codes. Changing the dashboard key also invalidates them. Removing a network on your phone only clears its local connection.
+
+If the dashboard has no **Pair phone** button, update the router software or use **Enter address and key**. Choose **Wi-Fi**, **Private VPN** or **Protected tunnel**, enter the address, and review the destination before saving. Only enter the dashboard key on a phone you trust with administrative access.
+
+## Explore your network
+
+- **Home** shows internet status, latency and current download and upload speeds. Tap the status for router performance or the clock for the activity log. If you see a weak signal warning, tap it to see the affected devices. Tap **Live** to change the chart period.
+- **Devices** shows the share of measured traffic for the two busiest devices and the remaining active devices. Tap a section of the bar or its label to filter the list. Tap it again or choose **Show all** to clear the selection. The percentages combine downloads and uploads. Private devices and devices without measurements are excluded, so the total can differ from the internet speed on Home.
+- **Wi-Fi** shows your channels in blue. Choose a band to see where they overlap nearby signals when the router has survey data. Each radio shows how often its channel was busy. Tap the radio for details or choose **Compare** to inspect nearby networks. Tap the weak signal count to see devices below −67 dBm. **Show all** returns to the overview. Use **Coverage** on your local Wi-Fi to save the median signal from ten readings per room.
+- **Insights** shows total data transferred over the selected period. Each bar estimates download and upload volume from completed speed readings. The router total can include the current interval. Drag across a chart to inspect a reading. Gaps indicate missing readings. **Apps since midnight** and DNS counts always refer to today. Choose **Daily usage** for daily totals, latency and device activity by hour.
+- **More** groups network reports, router settings and security controls. Search for a tool by name or task. Try “CPU” for performance or “tunnel” for remote access. Search also finds tools on other tabs.
+
+### Find a device
+
+On **Devices**, search by name, recognized brand, app or address. Use the menus to filter by status or sort by traffic, name or weakest signal. Sorting by signal shows strength in place of speed.
+
+Lookout uses a device icon or the manufacturer’s logo. A type you chose on the dashboard takes priority over automatic recognition. With a dashboard key, your custom device pictures take priority over both. Private devices show a lock.
+
+Tap a device to see its connection, speeds and controls. Its history chart shows downloads only. On iPhone, swipe up on the device sheet for all controls or down to return to the list. Tap the pencil to rename a device when you have administrator access.
+
+## Manage a router
+
+A dashboard key unlocks additional reports and controls. A paired phone can only read the current network snapshot. To switch to administrative access, tap the network name at the top, tap the current network, then choose **Edit network** and supply the dashboard key. Check every address in the review screen.
+
+With a fresh connection, you can rename a device, block or restore its access, change its privacy setting, assign or remove a VPN tunnel, manage domain rules and revoke paired phones. In **Wi-Fi → Access points**, add, rename, change the address of or remove an access point. Lookout asks for confirmation before applying these changes. The available actions depend on the router and its role.
+
+Advanced tasks including configuring a VPN tunnel, setting up device sharing or sync destinations, installing a remote service, changing a Wi-Fi channel and downloading captures open the relevant dashboard page. Sign in separately in the browser if prompted. Lookout keeps the dashboard key out of the link.
+
+## At home and away
+
+Tap the network name at the top of any tab to open **Networks**. Tap **+** in the upper right to scan a pairing code or enter an address and key. Tap another network to switch, or tap the current network beside the gear to edit it, open its dashboard or remove it from the phone. To connect to the same router through another address, select **Pair another address** and scan a new code for that address. Confirm that both addresses belong to the same router. Manual profiles can include multiple addresses from the start.
+
+- A local address works on Wi-Fi. A private IP without a port defaults to HTTP on port 8080. Plain HTTP is unencrypted. Lookout asks you to confirm trusted Wi-Fi each time you return from the background or the network changes. If another route works, choose **Use local Wi-Fi** to switch manually.
+- A private VPN address requires the phone to be connected to the same private network. Use the dashboard’s HTTPS address.
+- A protected tunnel uses **Sign in with browser**. **Open dashboard in browser** opens the original web interface and also works with browser-only login.
+
+Lookout tries eligible local, VPN and tunnel addresses in that order. It pauses live updates in the background. If the router becomes unreachable, the last reading stays on screen with its timestamp. A sign-in error clears that reading. A phone connected remotely may be unable to identify its own Wi-Fi signal.
+
+## Update Lookout on your router
+
+With an administrator connection, open **More → Settings → Lookout update**. Choose **Check now** to ask the router for the latest release. Automatic checks only look for new versions.
+
+If your router supports installation, review the release notes, tap **Install update** and confirm the version. Keep the router powered on. Lookout will restart and the phone may disconnect briefly. If prompted, confirm the Wi-Fi connection again only if you trust it.
+
+Reopen **Lookout update** to see progress, verify the installed version or check whether the router restored the previous version. If the connection drops, check the status before trying again. This updates Lookout only. Your router firmware stays unchanged.

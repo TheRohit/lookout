@@ -197,3 +197,14 @@ Routers that run lookout as a standalone install (no package manager, such as th
 install either package, and Settings → Access & security → Remote access only shows what is already there, read only.
 A static cloudflared binary can work there; [docs/airtel.md](airtel.md) describes the setup used on
 that router.
+
+## Phones
+
+The [mobile client](../mobile/README.md) can use the same two remote paths. **Pair phone** on
+the Remote access page generates a single-use code for a read-only connection. Select the
+reachable dashboard address before showing the code. **Pair another address** in the app
+adds a separately paired route to that network. **Revoke paired phones** invalidates all
+paired connections. Manual dashboard keys are unaffected.
+
+A protected tunnel supports [browser sign-in](../mobile/ACCESS.md) with a one-time Managed OAuth
+configuration. An existing browser-only setup can still open the dashboard in the browser.
