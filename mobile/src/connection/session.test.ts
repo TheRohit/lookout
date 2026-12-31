@@ -41,7 +41,8 @@ test('a previous network cannot publish a late reading or keep polling in the ba
 })
 
 test('unchanged polls cause no publish, offline keeps last state, revocation clears it', async (t) => {
-  t.mock.timers.enable({ apis: ['setTimeout'] })
+  // The transport bases its polling interval on wall-clock request latency.
+  t.mock.timers.enable({ apis: ['setTimeout', 'Date'], now: 1_700_000_000_000 })
   let calls = 0
   const reads: Reading[] = []
   const transport = createTransport(
