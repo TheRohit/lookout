@@ -203,27 +203,33 @@ async function main() {
     wireErrors(vp, 'video');
     await vp.goto(`${base}/#overview`, { waitUntil: 'networkidle' });
     await waitHydrated(vp);
-    await waitIdle(vp, 1200);
+    await waitIdle(vp, 1800);
     await navHash(vp, '#devices', 2200);
-    await navHash(vp, '#devices/02:11:22:33:44:01', 2800);
-    await navHash(vp, '#tools/appblock', 2500);
-    await navHash(vp, '#network/topology', 2600);
+    await navHash(vp, '#devices/02:11:22:33:44:01', 2600);
+    await navHash(vp, '#tools/appblock', 2400);
+    await navHash(vp, '#network/topology', 2400);
     await navHash(vp, '#tools/vpn', 2600);
-    await navHash(vp, '#overview', 1600);
+    await navHash(vp, '#activity/map', 2600);
+    await navHash(vp, '#activity/insights', 2200);
+    await navHash(vp, '#overview', 1800);
     if (await vp.locator('#v2CustomizeBtn').count()) {
       await vp.locator('#v2CustomizeBtn').click();
       await waitIdle(vp, 1800);
       await vp.keyboard.press('Escape');
+      await waitIdle(vp, 400);
     }
     await vp.evaluate(() => {
       document.documentElement.dataset.preset = 'forest';
       document.documentElement.dataset.theme = 'dark';
     });
     await waitIdle(vp, 2200);
-    await vp.goto(`${base}/v1.0.6/`, { waitUntil: 'networkidle' });
-    await waitIdle(vp, 2000);
-    await vp.goto(`${base}/`, { waitUntil: 'networkidle' });
-    await waitIdle(vp, 1800);
+    await vp.evaluate(() => {
+      delete document.documentElement.dataset.preset;
+      document.documentElement.dataset.theme = 'light';
+      const qa = document.querySelector('[data-widget-key="quick"]');
+      if (qa && qa.scrollIntoView) qa.scrollIntoView({ behavior: 'smooth', block: 'center' });
+    });
+    await waitIdle(vp, 2200);
 
     const videoPath = await vp.video().path();
     await vctx.close();

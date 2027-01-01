@@ -73,6 +73,39 @@ def sanitize_and_enrich_data(raw_bytes):
             else:
                 dev["vpn"] = None
 
+        # Deduplicate synthetic names/hosts and strip stale VPN bindings from remaining devices
+        seen_labels = {nm.lower() for _, nm, *_ in SYNTH_DEVS}
+        seen_hosts = {nm.lower().replace(" ", "-").replace("'", "") for _, nm, *_ in SYNTH_DEVS}
+        alt_names = [("Bedroom TV", "bedroom-tv"), ("Guest Room TV", "guest-room-tv"), ("Den Speaker", "den-speaker"), ("Hall Tablet", "hall-tablet"), ("Study Laptop", "study-laptop"), ("Media Player", "media-player")]
+        alt_idx = 0
+        for dev in devs[len(SYNTH_DEVS):]:
+            dev["vpn"] = None
+            h_raw = str(dev.get("host") or "").strip()
+            h_norm = h_raw.lower().replace(" ", "-").replace("'", "")
+            n_raw = str(dev.get("name") or "").strip()
+            if h_norm == "living-room-tv" or h_norm in seen_hosts or (n_raw and n_raw.lower() in seen_labels):
+                # Pick first unused readable fallback name (never collides with another device!)
+                cand_nm, cand_host = None, None
+                while alt_idx < len(alt_names):
+                    cn, ch = alt_names[alt_idx]
+                    alt_idx += 1
+                    if cn.lower() not in seen_labels and ch not in seen_hosts:
+                        cand_nm, cand_host = cn, ch
+                        break
+                if not cand_nm:
+                    n = alt_idx + 1
+                    cand_nm, cand_host = f"Extra Device {n}", f"extra-device-{n}"
+                    alt_idx += 1
+                dev["name"] = cand_nm
+                dev["host"] = cand_host
+                seen_labels.add(cand_nm.lower())
+                seen_hosts.add(cand_host)
+            else:
+                if n_raw:
+                    seen_labels.add(n_raw.lower())
+                if h_norm:
+                    seen_hosts.add(h_norm)
+
         # Populate rich sample WireGuard VPN connection (slot id must match /^c[1-4]$/)
         s["vpn"] = {
             "max": 4,
@@ -111,6 +144,7 @@ def sanitize_and_enrich_data(raw_bytes):
                 od["mac"] = f"02:11:22:33:44:f{oi + 1}"
                 od["name"] = f"Spare Device {oi + 1}"
                 od["ip"] = f"192.0.2.5{oi + 1}"
+                od["vpn"] = None
         # Rewrite MAC references in events
         for ev in (s.get("events") or []):
             if isinstance(ev, list) and len(ev) > 1 and isinstance(ev[1], str):
@@ -353,11 +387,11 @@ addEventListener('DOMContentLoaded', () => {{
     bar.insertBefore(a, bar.firstChild);
   }}
   const vst = document.createElement('style');
-  vst.textContent = `.lk-demo-ver{{position:fixed;right:16px;bottom:16px;z-index:55;display:inline-flex;align-items:center;gap:8px;padding:6px 10px 6px 12px;border-radius:999px;background:rgba(255,255,255,.86);backdrop-filter:blur(12px);-webkit-backdrop-filter:blur(12px);border:1px solid rgba(15,23,42,.12);box-shadow:0 8px 24px rgba(15,23,42,.14);font:600 12px/1 system-ui,-apple-system,sans-serif;color:#0f172a}}
-  :root[data-theme="dark"] .lk-demo-ver{{background:rgba(20,26,38,.86);border-color:rgba(255,255,255,.14);color:#e2e8f0}}
-  .lk-demo-ver a{{color:var(--v2-accent,#2563eb);text-decoration:none;padding:4px 8px;border-radius:999px;background:rgba(37,99,235,.1);white-space:nowrap}}
+  vst.textContent = `.lk-demo-ver{{position:fixed;right:12px;bottom:10px;z-index:55;display:inline-flex;align-items:center;gap:6px;padding:4px 6px 4px 9px;border-radius:999px;background:rgba(255,255,255,.88);backdrop-filter:blur(10px);-webkit-backdrop-filter:blur(10px);border:1px solid rgba(15,23,42,.11);box-shadow:0 4px 16px rgba(15,23,42,.11);font:600 11px/1 system-ui,-apple-system,sans-serif;color:#0f172a}}
+  :root[data-theme="dark"] .lk-demo-ver{{background:rgba(20,26,38,.88);border-color:rgba(255,255,255,.14);color:#e2e8f0}}
+  .lk-demo-ver a{{color:var(--v2-accent,#2563eb);text-decoration:none;padding:3px 7px;border-radius:999px;background:rgba(37,99,235,.1);white-space:nowrap}}
   .lk-demo-ver a:hover{{background:rgba(37,99,235,.18)}}
-  @media (max-width:767px){{.lk-demo-ver{{right:10px;bottom:84px;font-size:11px;padding:5px 8px 5px 10px;gap:6px}}}}`;
+  @media (max-width:767px){{.lk-demo-ver{{right:8px;bottom:80px;font-size:10.5px;padding:3.5px 6px 3.5px 8px;gap:5px}}}}`;
   document.head.appendChild(vst);
   const pill = document.createElement('div');
   pill.className = 'lk-demo-ver';
@@ -402,13 +436,14 @@ def main():
     v1_demo_js_path = os.path.join(V1_DIR, "demo.js")
     v1_js = open(v1_demo_js_path, "r", encoding="utf-8").read()
     v1_js = v1_js.replace("/^\\/(api|lt)\\//", "/(^|\\/)((api|lt)\\/)/")
-    switcher_snip = """
+    if "lk-demo-ver" not in v1_js:
+        switcher_snip = """
 addEventListener('DOMContentLoaded', () => {
   const vst = document.createElement('style');
-  vst.textContent = `.lk-demo-ver{position:fixed;right:16px;bottom:16px;z-index:55;display:inline-flex;align-items:center;gap:8px;padding:6px 10px 6px 12px;border-radius:999px;background:rgba(255,255,255,.88);backdrop-filter:blur(12px);-webkit-backdrop-filter:blur(12px);border:1px solid rgba(15,23,42,.12);box-shadow:0 8px 24px rgba(15,23,42,.14);font:600 12px/1 system-ui,-apple-system,sans-serif;color:#0f172a}
+  vst.textContent = `.lk-demo-ver{position:fixed;right:12px;bottom:10px;z-index:55;display:inline-flex;align-items:center;gap:6px;padding:4px 6px 4px 9px;border-radius:999px;background:rgba(255,255,255,.88);backdrop-filter:blur(10px);-webkit-backdrop-filter:blur(10px);border:1px solid rgba(15,23,42,.11);box-shadow:0 4px 16px rgba(15,23,42,.11);font:600 11px/1 system-ui,-apple-system,sans-serif;color:#0f172a}
   :root[data-theme="dark"] .lk-demo-ver{background:rgba(20,26,38,.88);border-color:rgba(255,255,255,.14);color:#e2e8f0}
-  .lk-demo-ver a{color:#2563eb;text-decoration:none;padding:4px 8px;border-radius:999px;background:rgba(37,99,235,.1);white-space:nowrap}
-  @media (max-width:767px){.lk-demo-ver{right:10px;bottom:84px;font-size:11px;padding:5px 8px 5px 10px;gap:6px}}`;
+  .lk-demo-ver a{color:#2563eb;text-decoration:none;padding:3px 7px;border-radius:999px;background:rgba(37,99,235,.1);white-space:nowrap}
+  @media (max-width:767px){.lk-demo-ver{right:8px;bottom:80px;font-size:10.5px;padding:3.5px 6px 3.5px 8px;gap:5px}}`;
   document.head.appendChild(vst);
   const pill = document.createElement('div');
   pill.className = 'lk-demo-ver';
@@ -416,8 +451,9 @@ addEventListener('DOMContentLoaded', () => {
   document.body.appendChild(pill);
 });
 """
+        v1_js = v1_js + switcher_snip
     with open(v1_demo_js_path, "w", encoding="utf-8") as wf:
-        wf.write(v1_js + switcher_snip)
+        wf.write(v1_js)
 
     # 2. Copy latest v2.0.0 web UI to demo/public/
     for fn in sorted(os.listdir(WWW)):
@@ -428,7 +464,7 @@ addEventListener('DOMContentLoaded', () => {
         inject_demo_head(os.path.join(PUB, "setup.html"))
 
     # 3. Generate spotless synthetic demo-data.json for v2.0.0
-    v1_data_raw = run_git("show", "gh-pages:demo-data.json")
+    v1_data_raw = run_git("show", f"{v1_ref}/demo-data.json" if has_v1_sub else "gh-pages:demo-data.json")
     v2_data = sanitize_and_enrich_data(v1_data_raw)
     with open(os.path.join(PUB, "demo-data.json"), "w", encoding="utf-8") as wf:
         json.dump(v2_data, wf, separators=(",", ":"))
