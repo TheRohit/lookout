@@ -35,11 +35,9 @@ jobs:
         with:
           distribution: temurin
           java-version: 21
-      - uses: android-actions/setup-android@v3
-        if: matrix.platform == 'android'
       - if: matrix.platform == 'android'
         run: |
-          sdkmanager 'platforms;android-37' 'build-tools;37.0.0'
+          "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" 'platforms;android-37' 'build-tools;37.0.0'
           npx expo prebuild --platform android --no-install
           node scripts/unsigned-android.mjs
           (cd android && ./gradlew :app:assembleRelease --no-daemon)
@@ -72,8 +70,8 @@ jobs:
         with:
           distribution: temurin
           java-version: 21
-      - uses: android-actions/setup-android@v3
-      - run: sdkmanager 'build-tools;37.0.0'
+      - run: |
+          "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" 'build-tools;37.0.0'
       - name: Sign Android and checksum both downloads
         env:
           KEYSTORE: ${{ secrets.LOOKOUT_ANDROID_KEYSTORE_BASE64 }}
