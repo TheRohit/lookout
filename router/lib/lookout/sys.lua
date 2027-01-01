@@ -253,6 +253,10 @@ function M.writef_if_changed(p, d)
   end
   return ok
 end
+function M.chmod(p, mode)
+  local ok, res = pcall(fs.chmod, rd(p), mode)
+  return ok and res or false
+end
 -- Open exclusively with mode 0600 from the first byte, without a shell or a reopen.
 function M.writef_private(p, d)
   p = rd(p)

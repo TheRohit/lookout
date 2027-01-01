@@ -185,7 +185,7 @@ local function try_fast_state()
     local inm = os.getenv("HTTP_IF_NONE_MATCH")
     if (q_rev and (q_rev == rev or clean(q_rev) == rev))
        or (inm and (inm == etag or inm == rev or clean(inm) == rev)) then
-      io.write("Status: 204 No Content\r\nX-Frame-Options: DENY\r\nX-Content-Type-Options: nosniff\r\nReferrer-Policy: same-origin\r\nCache-Control: no-store\r\nETag: ", etag, "\r\n\r\n")
+      io.write("Status: 204 No Content\r\nX-Frame-Options: DENY\r\nX-Content-Type-Options: nosniff\r\nReferrer-Policy: no-referrer\r\nCache-Control: no-store\r\nETag: ", etag, "\r\n\r\n")
       return true
     end
   end
@@ -200,11 +200,11 @@ local function try_fast_state()
       local from, to = d:match('^{"delta":1,"from":"(%d+%-%d+)","to":"(%d+%-%d+)"')
       if from and d:byte(#d) == 125 then
         if q_since == to then
-          io.write("Status: 204 No Content\r\nX-Frame-Options: DENY\r\nX-Content-Type-Options: nosniff\r\nReferrer-Policy: same-origin\r\nCache-Control: no-store\r\n\r\n")
+          io.write("Status: 204 No Content\r\nX-Frame-Options: DENY\r\nX-Content-Type-Options: nosniff\r\nReferrer-Policy: no-referrer\r\nCache-Control: no-store\r\n\r\n")
           return true
         end
         if q_since == from then
-          io.write("Status: 200 OK\r\nContent-Type: application/json\r\nX-Frame-Options: DENY\r\nX-Content-Type-Options: nosniff\r\nReferrer-Policy: same-origin\r\nCache-Control: no-store\r\nX-Lookout-Delta: 1\r\nETag: ", etag, "\r\n\r\n", d)
+          io.write("Status: 200 OK\r\nContent-Type: application/json\r\nX-Frame-Options: DENY\r\nX-Content-Type-Options: nosniff\r\nReferrer-Policy: no-referrer\r\nCache-Control: no-store\r\nX-Lookout-Delta: 1\r\nETag: ", etag, "\r\n\r\n", d)
           return true
         end
       end
@@ -301,7 +301,7 @@ local function try_fast_state()
   end
 
   io.write(
-    "Status: 200 OK\r\nContent-Type: application/json\r\nX-Frame-Options: DENY\r\nX-Content-Type-Options: nosniff\r\nReferrer-Policy: same-origin\r\nCache-Control: no-store\r\nETag: ",
+    "Status: 200 OK\r\nContent-Type: application/json\r\nX-Frame-Options: DENY\r\nX-Content-Type-Options: nosniff\r\nReferrer-Policy: no-referrer\r\nCache-Control: no-store\r\nETag: ",
     etag, "\r\n",
     served_stale and "X-Lookout-Stale: 1\r\n" or "",
     evrev and ("X-Lookout-Ev: " .. evrev .. "\r\n") or "",

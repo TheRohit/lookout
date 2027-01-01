@@ -1238,10 +1238,10 @@ for (const f of readdirSync(www || new URL("../router/www/", import.meta.url)).f
     const app = read("router/www/app.js"), apsj = read("router/www/aps.js"), idx = read("router/www/index.html");
     const VW = vm.runInNewContext("(" + app.match(/const VIEWS = (\[[^\]]*\]);/)[1] + ")");
     check("ui: Access points is its own page, between Wi-Fi and Devices, at /access-points", [VW.indexOf("aps") === VW.indexOf("radios") + 1, /aps: 'access-points'/.test(app),
-      /data-view="radios"[^]*data-view="aps"[^]*data-view="clients"/.test(idx), /id="v-aps"/.test(idx)], [true, true, true, true]);
+      /data-dock="devices" data-view="clients"/.test(idx) && /data-dock="network"/.test(idx), /id="v-aps"/.test(idx)], [true, true, true, true]);
     check("ui: Performance is its own page at /performance, after Live, opened from Home's health card", [VW.indexOf("perf") === VW.indexOf("flows") + 1, /perf: 'performance'/.test(app),
-      /data-view="flows"[^]*data-view="perf"[^]*data-view="logs"/.test(idx), /id="v-perf"/.test(idx), /<script[^>]*src="perf\.js(?:\?v=[a-f0-9]{8})?">/.test(idx), /<link href="perf\.css(?:\?v=[a-f0-9]{8})?"/.test(idx),
-      /id="rH2"[^\n]*data-go="perf"/.test(idx), /\|performance\|/.test(idx), /'flows', 'perf', 'logs'/.test(app)], [true, true, true, true, true, true, true, true, true]);
+      /data-dock="tools"/.test(idx), /id="v-perf"/.test(idx), /<script[^>]*src="perf\.js(?:\?v=[a-f0-9]{8})?">/.test(idx), /<link href="perf\.css(?:\?v=[a-f0-9]{8})?"/.test(idx),
+      /id="rH2"[^\n]*data-(?:go="perf"|v2tool="processes")/.test(idx), /\|performance\|/.test(idx), /'flows', 'perf', 'logs'/.test(app)], [true, true, true, true, true, true, true, true, true]);
     {
       const pj = read("router/www/perf.js");
       check("ui: Performance colours follow the service, never its rank; text never takes a series colour", [/const SLOT = \{ net: 1, wifi: 2, ads: 3, lookout: 4, dns: 5 \}/.test(pj), !/color:\$\{col\(/.test(pj)], [true, true]);
@@ -1267,7 +1267,7 @@ for (const f of readdirSync(www || new URL("../router/www/", import.meta.url)).f
     // re-review N6
     check("ui: a router lookout's events read as an other lookout's; removing a named lookout says it stays", [/lookout: 'Other lookout'/.test(app), /It stays under Other lookouts/.test(read("router/www/aps.js"))], [true, true]);
     check("ui: the quiet Mark as access point link is a 32px target, 36px on phones", [/#detail \.apmk \.linkbtn\{[^}]*min-height:32px/.test(css), /max-width:760px\)\{ \[data-redesign\] #detail \.apmk \.linkbtn\{min-height:36px\}/.test(css)], [true, true]);
-    check("ui: Mark as access point is a quiet line, never on your own device", [/data-act="apmark"/.test(app.match(/\$\{d\.me \? '' : `<button class="linkbtn[^>]*data-act="apmark"[^\n]*/)?.[0] || ''), /class="btn" data-act="apmark"/.test(app)], [true, false]);
+    check("ui: Mark as access point is in Device Actions, disabled on your own device", [/data-act="apmark"[^\n]*d\.me \? ' disabled/.test(app), /class="btn" data-act="apmark"/.test(app)], [true, true]);
     check("ui: marking a device sends its address with its MAC", /'ap_add', p && p\.mac \? \{ name: nm, mac: p\.mac, \.\.\.\(p\.ip && PM\.peerHome\(p\.ip\) \? \{ addr: p\.ip \}/.test(read("router/www/aps.js")), true);
     check("ui: access points have their own glyph in Topology, Home, the Wi-Fi page and their page", [(app.match(/ICON\.ap\b/g) || []).length, (app.match(/svgI\('ap', 16\)/g) || []).length, /L\.svgI\('ap', px\)/.test(read("router/www/aps.js"))], [3, 2, true]);
     // round 6 of Other lookouts: one access point icon (rows and the switcher), the switcher's menu named and its focus ring blue,
@@ -1405,7 +1405,7 @@ for (const f of readdirSync(www || new URL("../router/www/", import.meta.url)).f
         [/const devCount = b => \{[^\n]*d\.link === 'wifi' && !d\.node && d\.band === b/.test(chs), /d\.me && d\.link === 'wifi' && !d\.node && d\.band === b/.test(chs),
          /hit = N\.filter/.test(chs) && /N = nbs\(R\)/.test(chs), /Your access points \(\$\{Y\.length\}\)/.test(chs), /uses'\} \$\{c\.cs\.length > 1 \? 'these channels' : 'this channel'\} too/.test(chs)], [true, true, true, true, true]);
       check("ui: the device page names its access point twice at most (the line under the name, the path), a wired one behind it as on it, cable port lan2",
-        [/<span>Access point<b>/.test(app), /wired && d\.node \? hop\(svgI\('ap'\), esc\(apName\(d\)\), d\.port \? `Cable, port \$\{esc\(d\.port\)\}`/.test(app), /`Wired\$\{d\.node \? `, on \$\{apName\(d\)\}` : ''\}/.test(app)], [false, true, true]);
+        [/<span>Access point<b>/.test(app), /wired && d\.node \? hop\(svgI\('ap'\), esc\(apName\(d\)\), d\.port \? `Cable, port \$\{esc\(d\.port\)\}`/.test(app), /fmtPortLabel\(d\.port\) : 'Wired'\}\$\{d\.node \? `, on \$\{apName\(d\)\}` : ''\}/.test(app)], [false, true, true]);
       check("ui: the Wi-Fi page measures from the access point a device is on and saves which one", [/W\.meas\.node = s\.node \|\| null/.test(wf), /\.\.\.\(m\.node \? \{ node: m\.node \} : \{\}\)/.test(wf), /measured by \$\{esc\(apNm\(sta\.node\)\)\}/.test(wf)], [true, true, true]);
       check("ui: an access point's Activity lists joins, leaves and drop-outs whose Logs line names it; its radios list their networks; Add's name hint avoids names in use",
         [/e\.kind === 'leave' && \(n\.self \?/.test(apsJ), /dropped off for \$\{dr\[1\]\}, then came back/.test(apsJ), /e\.kind === 'join' && !n\.self && here\.test\(e\.text\)/.test(apsJ),

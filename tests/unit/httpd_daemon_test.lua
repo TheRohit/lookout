@@ -152,7 +152,8 @@ T.test("httpd daemon: one process serves pages and the API on many connections, 
     local smuggled = "GET /index.html HTTP/1.1\r\nHost: x\r\n\r\n"
     out = get(p, "GET /index.html HTTP/1.1\r\nHost: x\r\nContent-Length: " .. #smuggled .. "\r\n\r\n" .. smuggled)
     T.match(out, "^HTTP/1%.1 400 Bad Request\r\n"); T.ok(not out:find("HTTP/1.1 200", 1, true), "a GET's body is not read as a request")
-    T.match((get(p, "POST /api/x?op=login HTTP/1.0\r\nContent-Type: application/json\r\nContent-Length: 20000\r\n\r\n" .. string.rep("x", 20000))), "^HTTP/1.0 413")
+    T.match((get(p, "POST /api/x?op=login HTTP/1.0\r\nContent-Type: application/json\r\nContent-Length: 70000\r\n\r\n" .. string.rep("x", 70000))), "^HTTP/1.0 413")
+    T.match((get(p, "POST /api/x?op=rename HTTP/1.0\r\n" .. COOKIE .. "Content-Type: application/json\r\nContent-Length: 70000\r\n\r\n" .. string.rep("x", 70000))), "^HTTP/1.0 413")
     T.ok(nixio.kill(pid, 0), "still the same process")
     T.eq(T.readf(d .. "/daemon.log"), "", "nothing on stderr")
   end)

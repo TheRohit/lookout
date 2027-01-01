@@ -1006,10 +1006,10 @@ local function step()
     return nd[ifn]
   end
   local function read_link_cap_bps(ifn)
-    if not ifn or ifn == "" then return 1e9 end
+    if not ifn or ifn == "" then return nil end
     local sp = tonumber((sys.readf("/sys/class/net/" .. ifn .. "/speed") or ""):match("^(%d+)"))
     if sp and sp > 0 then return sp * 1e6 end
-    return 1e9
+    return nil
   end
   local function pick_active_wan()
     if WAN and nd[WAN] then
@@ -1090,21 +1090,22 @@ local function step()
   if dt > 0 then dwl = U.sum_delta(wlc, prev.wlc, "tx") end
   -- (an access point that just found its uplink port starts counting there: no difference
   -- between two different counters)
-  if prev.wan and dt > 0 and prev.wan.src == wan.src and wan.src ~= "none" then
+  if prev.wan and dt > 0 and prev.wan.src == wan.src and wan.src ~= "none"
+     and (not prev.wan.ifn or not wan.ifn or prev.wan.ifn == wan.ifn) then
     if wan.src == "wifi" then
       drx = dwl; dtx = U.sum_delta(wlc, prev.wlc, "rx")
     elseif wan.wrap32 then
       local SWM = require("lookout.switch")
       local is64 = L.sw and L.sw.is64 or false
       drx = SWM.delta(wan.rx, prev.wan.rx, dt, is64); dtx = SWM.delta(wan.tx, prev.wan.tx, dt, is64)
-    elseif wan.rx >= prev.wan.rx and wan.tx >= prev.wan.tx then
-      drx = wan.rx - prev.wan.rx; dtx = wan.tx - prev.wan.tx
     else
-      drx = 0; dtx = 0
+      drx = U.delta(wan.rx, prev.wan.rx); dtx = U.delta(wan.tx, prev.wan.tx)
     end
-    local cap_bps = read_link_cap_bps(wan.ifn or WAN)
-    if (drx * 8 / dt) > (cap_bps * 2) or (dtx * 8 / dt) > (cap_bps * 2) then
-      drx = 0; dtx = 0
+    if not sys.replay then
+      local cap_bps = read_link_cap_bps(wan.ifn or WAN)
+      if cap_bps and ((drx * 8 / dt) > (cap_bps * 2) or (dtx * 8 / dt) > (cap_bps * 2)) then
+        drx = 0; dtx = 0
+      end
     end
     L.P.today.rx = L.P.today.rx + drx; L.P.today.tx = L.P.today.tx + dtx
     if not AP then MOD.COV.wan(drx + dtx) end

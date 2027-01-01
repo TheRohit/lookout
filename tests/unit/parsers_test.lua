@@ -330,6 +330,19 @@ T.test("dnsstate: answers name addresses through CNAME chains", function()
     -- the older generation still answers, and is promoted
     dns.old["198.51.100.9"] = "old.example.com"
     T.eq(dns.name("198.51.100.9"), "old.example.com"); T.eq(dns.ip2dom["198.51.100.9"], "old.example.com")
+    -- interleaved per-transaction (txid, client, sport) CNAMEs never leak across clients
+    local evA = { id = 101, client = "192.0.2.10", sport = "50001", ts = 1000 }
+    local evB = { id = 102, client = "192.0.2.20", sport = "50002", ts = 1000 }
+    dns.tx["101|192.0.2.10|50001"] = { qtype = "A", qname = "www.youtube.com", client = "192.0.2.10", ts = 1000 }
+    dns.tx["102|192.0.2.20|50002"] = { qtype = "A", qname = "www.reddit.com", client = "192.0.2.20", ts = 1000 }
+    dns.put("www.youtube.com", "<CNAME>", evA)
+    dns.put("www.reddit.com", "<CNAME>", evB)
+    dns.put("cdn.example.net", "198.51.100.44", evB)
+    dns.put("youtube-ui.l.google.com", "198.51.100.44", evA)
+    T.eq(dns.name("198.51.100.44", "192.0.2.10"), "www.youtube.com")
+    T.eq(dns.name("198.51.100.44", "192.0.2.20"), "www.reddit.com")
+    dns.tx["101|192.0.2.10|50001"], dns.tx["102|192.0.2.20|50002"] = nil, nil
+    if dns.byclient_ipdom then dns.byclient_ipdom["192.0.2.10"], dns.byclient_ipdom["192.0.2.20"] = nil, nil end
   end)
   for k, v in pairs(saved) do dns[k] = v end
   if not ok then error(err, 0) end

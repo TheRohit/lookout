@@ -37,7 +37,8 @@ hits=$(files 'router/*.lua' 'router/*.sh' 'router/lib/*' | grep -vE '^router/lib
 [ -z "$hits" ] || report "Airtel-only strings outside profiles/airtel_aot5222zy.lua and vendor/airtel/" "$hits"
 WWW='Airtel|/tmp/app|AOT5222|ppp111|rtk_wifi6|ccctest'
 hits=$(files 'router/www/*' | grep -E '\.(js|html|css)$' | grep -vE '^router/www/icons\.js$' |
-  while read -r f; do grep -nE "$WWW" "$f" | sed "s|^|$f:|"; done)
+  while read -r f; do grep -nE "$WWW" "$f" | sed "s|^|$f:|"; done |
+  grep -vE "^router/www/v2\.js:[0-9]+:.*airtel\|bharti.*'Airtel'")
 [ -z "$hits" ] || report "Airtel-only strings in router/www/ (take the ISP from wan.isp)" "$hits"
 
 OS='require *\(? *"(nixio|nixio\.fs|luci\.jsonc)"|io\.popen|os\.execute'

@@ -32,7 +32,7 @@ T.test("httpd: static files and API answers carry the security headers once each
   local out = serve(d, "GET /index.html HTTP/1.0\r\nHost: x\r\n\r\n")
   T.match(out, "^HTTP/1.0 200 OK")
   for _, h in ipairs(SEC) do T.eq(count(out, h), 1, "static " .. h) end
-  T.match(out, "\r\nX%-Frame%-Options: DENY\r\n"); T.match(out, "\r\nReferrer%-Policy: same%-origin\r\n")
+  T.match(out, "\r\nX%-Frame%-Options: DENY\r\n"); T.match(out, "\r\nReferrer%-Policy: no%-referrer\r\n")
   out = serve(d, "GET /api/x?op=doctor HTTP/1.0\r\nCookie: lookout_key=k3y\r\n\r\n")
   T.match(out, "^HTTP/1.0 404")
   for _, h in ipairs(SEC) do T.eq(count(out, h), 1, "api " .. h) end

@@ -275,9 +275,14 @@ T.test("ap-listen: it stops when its job goes, when its parent is gone, or when 
   -- a second listener: the first one goes
   r.job.parent = nil; r.write()
   local first = r.start()
-  wait(function() return T.readf(r.run .. "/ap/listen.pid") ~= nil end, 3)
+  local function pid_of_file()
+    local d = json.parse(T.readf(r.run .. "/ap/listen.pid") or "")
+    return type(d) == "table" and d.pid or nil
+  end
+  T.ok(wait(function() return pid_of_file() == first end, 5), "the first one wrote its heartbeat")
   local second = r.start()
-  T.ok(wait(function() return not alive(first) end, 5), "the first one gave way")
+  T.ok(wait(function() return pid_of_file() == second end, 8), "the second one took over")
+  T.ok(wait(function() return not alive(first) end, 6), "the first one gave way")
   T.ok(alive(second))
   r.done()
 end)

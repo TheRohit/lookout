@@ -77,13 +77,20 @@ function dns.put(d2, ans, ev)
   -- Skip HTTPS (type 65) / SVCB / PTR / TXT transactions so interleaved NODATA/HTTPS lines never clobber A/AAAA
   if tx and (tx.qtype == "HTTPS" or tx.qtype == "SVCB" or tx.qtype == "PTR" or tx.qtype == "TXT") then return end
   if ans == "<CNAME>" then
-    if tx and not tx.cname then tx.cname = d2 end
+    if tk then
+      if tx and not tx.cname then tx.cname = d2 end
+    else
+      -- Plain log-queries (no txid/sport prefix) fallback: keep sequential CNAME chain
+      if not dns.cn or dns.cnip then dns.cn = d2 end
+      dns.cnip = false
+    end
     return
   end
   local is6 = ans:find(":", 1, true) ~= nil
   if not is6 and not ans:match("^%d+%.%d+%.%d+%.%d+$") then return end
   if is6 then ans = full6(ans) end
-  local name = (tx and tx.cname) or d2
+  local name = tk and ((tx and tx.cname) or d2) or (dns.cn or d2)
+  if not tk then dns.cnip = dns.cn ~= nil end
   local tsec = (ev and ev.ts) or sys.time()
   -- 1. Client-scoped ip -> domain map (prevents cross-client CDN/IP misattribution!)
   if cip and cip ~= "" and cip ~= "127.0.0.1" and cip ~= "::1" and not cip:match("^127%.") then
@@ -223,6 +230,7 @@ local function dnsread(live_, force)
       if e.cached then today.cached = today.cached + 1 end
       if kind == "failed" then today.fail = today.fail + 1 else dns.put(e.name, e.value, e) end
     else
+      if not tx_key(e) then dns.cn = nil end
       if kind == "forwarded" then today.fwd = today.fwd + 1 end
     end
   end
@@ -270,6 +278,8 @@ local function dnsseed()
       if tk then tx_put(tk, { qtype = e.qtype, qname = e.name, client = e.client, ts = e.ts or sys.time() }) end
     elseif e.kind == "answer" or e.kind == "cname" then
       dns.put(e.name, e.value, e)
+    elseif e.kind ~= "nodata" and e.kind ~= "nxdomain" and not tx_key(e) then
+      dns.cn = nil
     end
   end
 end

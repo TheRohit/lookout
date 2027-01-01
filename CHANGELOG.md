@@ -52,6 +52,7 @@ Major portal release introducing customizable multi-page Bento layouts, router-l
 - Fixed `Map` solid semantic bar fills, front-hemisphere globe clipping + offset-aligned DOM pins, and reconciled `Abroad %` between hero legend and `Who carries it`.
 - Fixed `Insights` oversized red `X` icon (`svg:not(.si)` + `12px` lock) and `Evenings` bottom padding + `12p` noon label.
 - Skipped redundant `$SITE/v$V/$1` probes in `install.sh` when `SITE == RAW`.
+- Fixed plain `log-queries` CNAME attribution fallback (`dnsstate.lua`), 32-bit WAN counter wrap & unknown-speed cap handling (`lookoutd.lua`), unhandled rejection on failed deduped GETs (`call.js`), `api-cgi` `Referrer-Policy: no-referrer`, `sys.chmod` helper in `sys.lua`, automatic `dhcp.@dnsmasq[0].logfacility` setup/cleanup in `lookout-prep` and uninstall, desktop left-rail `Dashboard` width, and `390px` mobile VPN KPI/header layout.
 
 ## 1.0.6 (2026-12-22)
 

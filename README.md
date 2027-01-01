@@ -85,7 +85,7 @@ wget -qO- https://raw.githubusercontent.com/rvcool5/Lookout-Mxv/dist/install.sh 
 ```
 
 - Your settings (`/etc/config/lookout`, `/etc/lookout`) and recorded history are **preserved**.
-- `/etc/init.d/lookout-prep` is automatically enabled and started (attaching `/tmp/lookout/dns.log` cleanly before `dnsmasq`).
+- `/etc/init.d/lookout-prep` is automatically enabled and started (setting `dhcp.@dnsmasq[0].logfacility` to `/tmp/lookout/dns.log` when unset and attaching it cleanly before `dnsmasq`; uninstall removes `logfacility` if it points to Lookout's log and restarts `dnsmasq`).
 - **Heads-up for VPN users:** Lookout-managed WireGuard tunnels are removed during package reinstall and must be re-added afterward.
 
 ---

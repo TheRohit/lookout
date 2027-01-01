@@ -2480,13 +2480,13 @@ dialog .dlgc .btn:not(.v2-btn-primary):not(.pri):not(.dng) {
   border-bottom: 1px solid var(--v2-border) !important;
 }
 @media (min-width: 1024px) {
-  :root { --v2-rail-offset: 96px; }
+  :root { --v2-rail-offset: 106px; }
   :root[data-redesign] nav.rail.v2-dock {
-    width: 68px !important; max-width: 68px !important;
-    padding: 10px 6px !important; gap: 6px !important; border-radius: 34px !important;
+    width: 78px !important; max-width: 78px !important;
+    padding: 10px 6px !important; gap: 6px !important; border-radius: 38px !important;
   }
   :root[data-redesign] nav.rail.v2-dock button[data-dock] {
-    width: 56px !important; min-width: 56px !important; max-width: 56px !important;
+    width: 66px !important; min-width: 66px !important; max-width: 66px !important;
     height: auto !important; min-height: 44px !important; flex: 0 0 auto !important;
     border-radius: 20px !important; padding: 5px 2px !important;
     display: flex !important; flex-direction: column !important; align-items: center !important; justify-content: center !important;
@@ -2503,11 +2503,11 @@ dialog .dlgc .btn:not(.v2-btn-primary):not(.pri):not(.dng) {
   :root[data-redesign] nav.rail.v2-dock button[data-dock] span { display: none !important; }
   :root[data-redesign] nav.rail.v2-dock button[data-dock].on span {
     display: block !important; font-size: 10px !important; font-weight: 600 !important;
-    line-height: 1.1 !important; color: var(--v2-accent) !important; white-space: nowrap !important;
-    max-width: 58px; overflow: hidden; text-overflow: ellipsis;
+    line-height: 1.15 !important; color: var(--v2-accent) !important; white-space: nowrap !important;
+    max-width: 68px; overflow: hidden; text-overflow: ellipsis; letter-spacing: -0.01em;
   }
   :root[data-redesign] nav.rail.v2-dock button[data-dock].on:hover::after { display: none !important; }
-  :root[data-redesign] nav.rail.v2-dock .dock-ver { width: 68px; left: 0; }
+  :root[data-redesign] nav.rail.v2-dock .dock-ver { width: 78px; left: 0; }
 }
 
 /* 6. Plain-English Hairline App Blocker (Zero Triple-Boxes, Zero Clipping/Overlap) */

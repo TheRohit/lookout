@@ -21,13 +21,25 @@ start() {
 	else
 		chmod 0644 "$run_dir/dns.log" 2>/dev/null || true
 	fi
-	# Only restart dnsmasq when we created a brand-new dns.log while dnsmasq was already running
-	# OR when any running dnsmasq process holds a detached/deleted fd for dns.log.
-	# Do NOT mask failure with kill -USR2 (ujail parent/child PIDs make USR2 return 0 without reopening).
+	# Ensure dnsmasq is configured to write query logs to $run_dir/dns.log on fresh installs
+	# (skip if AdGuard Home manages DNS or the user explicitly configured a custom logfacility).
 	local need_restart=0
+	if command -v uci >/dev/null 2>&1 && uci -q get dhcp.@dnsmasq[0] >/dev/null 2>&1; then
+		local ag_mgr cur_lf
+		ag_mgr=$(uci -q get lookout.main.adguard_managed 2>/dev/null || echo 0)
+		cur_lf=$(uci -q get dhcp.@dnsmasq[0].logfacility 2>/dev/null || echo "")
+		if [ "$ag_mgr" != "1" ] && [ -z "$cur_lf" ]; then
+			uci set "dhcp.@dnsmasq[0].logfacility=$run_dir/dns.log" 2>/dev/null || true
+			uci commit dhcp 2>/dev/null || true
+			need_restart=1
+		fi
+	fi
+	# Only restart dnsmasq when we set logfacility, created a brand-new dns.log while dnsmasq was
+	# already running, OR when any running dnsmasq process holds a detached/deleted fd for dns.log.
+	# Do NOT mask failure with kill -USR2 (ujail parent/child PIDs make USR2 return 0 without reopening).
 	if [ "$created" = "1" ] && pidof dnsmasq >/dev/null 2>&1; then
 		need_restart=1
-	elif pidof dnsmasq >/dev/null 2>&1; then
+	elif [ "$need_restart" = "0" ] && pidof dnsmasq >/dev/null 2>&1; then
 		local log_ino=""
 		log_ino=$(ls -i "$run_dir/dns.log" 2>/dev/null | awk '{print $1}' || echo "")
 		local p fd tgt fd_ino

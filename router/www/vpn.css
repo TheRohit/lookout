@@ -525,14 +525,24 @@
 
 @media (max-width: 767px) {
   #v-vpn { padding-inline: 16px !important; }
-  #v-vpn .vcard.vcard-os { padding: 16px !important; gap: 12px !important; }
+  #v-vpn .vcard.vcard-os { padding: 14px !important; gap: 12px !important; }
+  #v-vpn .vhd.vhd-os { gap: 6px 8px !important; }
+  #v-vpn .vhd-l { gap: 6px 8px; }
+  #v-vpn .vback-pill { height: 30px; padding: 0 9px; font-size: 11.5px; }
+  #v-vpn .vcnt-pill { font-size: 10.5px; padding: 0 7px; height: 22px; flex: 0 0 auto; overflow: visible; }
+  #v-vpn .vadd-btn { height: 32px !important; padding: 0 11px !important; font-size: 12px !important; flex: none; }
   #v-vpn .vkpi-pills { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px; }
-  #v-vpn .vkpi-pill { padding: 10px 12px; }
+  #v-vpn .vkpi-pill { padding: 9px 10px; gap: 3px; }
+  #v-vpn .vkpi-pill b { font-size: 12px; gap: 4px; white-space: normal; overflow-wrap: anywhere; line-height: 1.25; }
+  #v-vpn .vmono-chip { font-size: 11.5px !important; }
   #v-vpn .vos-body { grid-template-columns: minmax(0, 1fr); gap: 10px; }
   #v-vpn .vdetails dl { grid-template-columns: repeat(2, minmax(0, 1fr)); }
   #v-vpn .vmore-pill { width: 34px; height: 34px; }
 }
 @media (max-width: 420px) {
+  #v-vpn .vhd.vhd-os h1 { font-size: 17px; }
+  #v-vpn .vhd-l { gap: 5px 6px; overflow: visible; }
+  #v-vpn .vhd.vhd-os { flex-wrap: wrap !important; }
   #v-vpn .vdetails dl { grid-template-columns: minmax(0, 1fr); }
 }
 @media (prefers-reduced-motion: reduce) {

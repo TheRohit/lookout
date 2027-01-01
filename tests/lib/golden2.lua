@@ -188,6 +188,9 @@ local function mxv_file_diff(k, a_str, b_str, is_v2, state)
         if type(b.diagnostics) ~= "table" then return "$.diagnostics is not an object" end
         b.diagnostics = nil
       end
+      if type(b.wan) == "table" and type(b.wan.speed_dt) == "number" then
+        b.wan.speed_dt = nil
+      end
       for _, d in ipairs(type(b.devices) == "table" and b.devices or {}) do
         if type(d) == "table" then d.diag = nil end
       end
@@ -224,6 +227,12 @@ local function mxv_file_diff(k, a_str, b_str, is_v2, state)
       end
     end
     return same_path(a, b, "$") or false
+  elseif k == "run/ipdom.json" then
+    if type(b) == "table" and b.v == 2 and type(b.m) == "table" then
+      local bm = b.m
+      if next(a) == nil and next(bm) == nil then return false end
+      return same_path(a, bm, "$") or false
+    end
   elseif k:match("^run/q/.*%.json$") then
     if type(a.requests) == "table" and type(b.requests) == "table" then
       for i = 1, math.max(#a.requests, #b.requests) do

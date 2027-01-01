@@ -144,7 +144,7 @@ async function call(endpoint, op, body, query, o = {}) {
   const p = useQueue ? runQueued(doCall) : doCall();
   if (canDedupe) {
     INFLIGHT.set(fullUrl, p);
-    p.finally(() => INFLIGHT.delete(fullUrl));
+    p.finally(() => INFLIGHT.delete(fullUrl)).catch(() => {});
   }
   return p;
 }

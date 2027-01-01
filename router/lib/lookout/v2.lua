@@ -317,10 +317,7 @@ function M.ui_prefs_save(prefs)
   if not writef(UI_PREFS_PATH, body) then
     return nil, "storage_write"
   end
-  pcall(function()
-    local fs = require "nixio.fs"
-    if fs and fs.chmod then fs.chmod(UI_PREFS_PATH, "644") end
-  end)
+  if sys.chmod then sys.chmod(UI_PREFS_PATH, "644") end
   return { ok = true, bytes = #body, prefs = clean }
 end
 

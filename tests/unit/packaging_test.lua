@@ -78,7 +78,7 @@ local AIRTEL = {
   -- uninstall.sh removes a watcher that lookout itself put there; the web server listens on br0's
   -- address (192.168.1.1 when it has none); install.sh checks that it answers before it says so;
   -- start.sh writes the collector's pid at once, so stop.sh can stop one that is still starting
-  ["install.sh"] = "17e72925ef3a7dd2208d83c52a599112",
+  ["install.sh"] = "e6f06cf1554b669ef928517e5b9469a6",   -- 2027-01-01: includes speedtest.sh in $EXEC chmod list
   ["start.sh"] = "021dda49c569cb9e8f05b793b58b346a",
   ["stop.sh"] = "15f196149a12ba56df2f8583d3876ebd",
   ["uninstall.sh"] = "08e7503d36713b53e9dc080b466717c1",
