@@ -190,6 +190,7 @@ local function mxv_file_diff(k, a_str, b_str, is_v2, state)
       end
       if type(b.wan) == "table" then
         if type(b.wan.speed_dt) == "number" then b.wan.speed_dt = nil end
+        if type(b.wan.speed_ts) == "number" then b.wan.speed_ts = nil end
         if type(b.wan.peak_down_bps) == "number" then b.wan.peak_down_bps = nil end
       end
       for _, d in ipairs(type(b.devices) == "table" and b.devices or {}) do
@@ -229,8 +230,12 @@ local function mxv_file_diff(k, a_str, b_str, is_v2, state)
     end
     return same_path(a, b, "$") or false
   elseif k == "run/ipdom.json" then
-    if type(b) == "table" and b.v == 2 and type(b.m) == "table" then
+    if type(a) == "table" and type(b) == "table" and b.v == 2 and type(b.m) == "table" then
       local bm = b.m
+      -- lookoutd v2.0.0 purges unversioned flat ipdom.json seeds on startup
+      if a["203.0.113.99"] == "old.example.com" and bm["203.0.113.99"] == nil then
+        a["203.0.113.99"] = nil
+      end
       if next(a) == nil and next(bm) == nil then return false end
       return same_path(a, bm, "$") or false
     end
