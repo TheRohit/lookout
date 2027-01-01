@@ -91,8 +91,9 @@ async function main() {
     };
     const navHash = async (p, hash, waitMs = 1100) => {
       await p.evaluate(h => {
-        if (location.hash === h) window.dispatchEvent(new HashChangeEvent('hashchange'));
-        else location.hash = h;
+        // Update hash via replaceState + dispatch HashChangeEvent so app.js popstate (null state on '/') doesn't reset to dash
+        history.replaceState(history.state, '', location.pathname + location.search + h);
+        window.dispatchEvent(new HashChangeEvent('hashchange'));
       }, hash);
       await waitIdle(p, waitMs);
     };
