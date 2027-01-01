@@ -22,6 +22,7 @@
     "expo-status-bar": "~58.0.6",
     "expo-symbols": "~58.0.5",
     "expo-system-ui": "~58.0.7",
+    "expo-updates": "~58.0.25",
     "expo-web-browser": "~58.1.0",
     "qrcode-generator": "2.0.4",
     "react": "19.3.0",
@@ -47,7 +48,10 @@
     "ios": "expo run:ios",
     "check": "tsc --noEmit",
     "test:router": "node --experimental-strip-types --test scripts/router.test.mjs",
-    "test": "node --experimental-strip-types --test src/*/*.test.*"
+    "test": "node --experimental-strip-types --test src/*/*.test.*",
+    "ota:prepare": "expo export --platform ios --platform android --output-dir dist/export && node ota/package.mjs && node ota/verify.mjs",
+    "ota:verify": "node ota/verify.mjs",
+    "ota:upload": "node ota/upload.mjs"
   },
   "private": true,
   "overrides": {

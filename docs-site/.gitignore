@@ -24,3 +24,6 @@ yarn-error.log*
 .env*.local
 .vercel
 next-env.d.ts
+
+# Locally staged mobile downloads
+/public/mobile/builds/

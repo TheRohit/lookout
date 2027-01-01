@@ -1,0 +1,102 @@
+name: Package mobile downloads
+on: workflow_dispatch
+permissions:
+  contents: read
+
+jobs:
+  compile:
+    strategy:
+      matrix:
+        include:
+          - platform: android
+            runner: ubuntu-24.04
+          - platform: ios
+            runner: macos-26
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 60
+    defaults:
+      run:
+        working-directory: mobile
+    env:
+      EXPO_NO_TELEMETRY: '1'
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          cache: npm
+          cache-dependency-path: mobile/package-lock.json
+      - run: npm ci
+      - run: npm run check && npm test && npm run test:router
+      - uses: actions/setup-java@v4
+        if: matrix.platform == 'android'
+        with:
+          distribution: temurin
+          java-version: 21
+      - uses: android-actions/setup-android@v3
+        if: matrix.platform == 'android'
+      - if: matrix.platform == 'android'
+        run: |
+          sdkmanager 'platforms;android-37' 'build-tools;37.0.0'
+          npx expo prebuild --platform android --no-install
+          node scripts/unsigned-android.mjs
+          (cd android && ./gradlew :app:assembleRelease --no-daemon)
+          mkdir -p "$RUNNER_TEMP/build"
+          cp android/app/build/outputs/apk/release/app-release-unsigned.apk "$RUNNER_TEMP/build/unsigned.apk"
+      - if: matrix.platform == 'ios'
+        run: |
+          npx expo prebuild --platform ios --no-install
+          (cd ios && pod install)
+          bash scripts/package-ios.sh "$RUNNER_TEMP/build"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: package-${{ matrix.platform }}
+          path: |
+            ${{ runner.temp }}/build/unsigned.apk
+            ${{ runner.temp }}/build/Lookout.ipa
+          if-no-files-found: error
+          retention-days: 3
+
+  sign:
+    needs: compile
+    runs-on: ubuntu-24.04
+    environment: mobile-release
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          pattern: package-*
+          merge-multiple: true
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: 21
+      - uses: android-actions/setup-android@v3
+      - run: sdkmanager 'build-tools;37.0.0'
+      - name: Sign Android and checksum both downloads
+        env:
+          KEYSTORE: ${{ secrets.LOOKOUT_ANDROID_KEYSTORE_BASE64 }}
+          STORE_PASS: ${{ secrets.LOOKOUT_ANDROID_STORE_PASSWORD }}
+          KEY_ALIAS: ${{ secrets.LOOKOUT_ANDROID_KEY_ALIAS }}
+          KEY_PASS: ${{ secrets.LOOKOUT_ANDROID_KEY_PASSWORD }}
+        run: |
+          set -eu
+          umask 077
+          tool="$ANDROID_HOME/build-tools/37.0.0"
+          key="$RUNNER_TEMP/lookout.jks"
+          trap 'rm -f "$key"' EXIT
+          printf '%s' "${KEYSTORE:?Missing Android release keystore}" | base64 -d > "$key"
+          "$tool/zipalign" -c -P 16 4 unsigned.apk
+          "$tool/apksigner" sign --ks "$key" --ks-key-alias "$KEY_ALIAS" \
+            --ks-pass env:STORE_PASS --key-pass env:KEY_PASS --out Lookout.apk unsigned.apk
+          "$tool/apksigner" verify --verbose --print-certs Lookout.apk
+          sha256sum Lookout.apk Lookout.ipa > SHA256SUMS
+      - uses: actions/upload-artifact@v4
+        with:
+          name: lookout-mobile
+          path: |
+            Lookout.apk
+            Lookout.ipa
+            SHA256SUMS
+          if-no-files-found: error

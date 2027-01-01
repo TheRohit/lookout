@@ -7,6 +7,7 @@ import { useLibrary, useReading } from '@/connection/provider'
 import { Page } from '@/ui/connection-state'
 import { Fact, Line, Section, Surface } from '@/ui/core'
 import { Permission, Row, useAdmin } from '@/admin/controls'
+import { AppUpdates } from '@/ui/app-updates'
 import { SoftwareUpdate } from '@/admin/update'
 import Setting from '@/admin/switch'
 
@@ -179,6 +180,7 @@ export default function Settings() {
           )}
         </>
       )}
+      <AppUpdates />
     </Page>
   )
 }

@@ -5,6 +5,8 @@ All notable changes to lookout. Versions follow `packaging/VERSION`; the package
 
 ## Unreleased
 
+- **Mobile downloads** adds a phone setup page, release packaging and signed over-the-air fixes for compatible builds. Check for a newer mobile version separately from router updates in Settings.
+
 - **Mobile preview** lets you monitor a router at home or away. Pair a phone with a
   one-time code for read-only access, or enter the dashboard key to manage devices,
   review release notes and install Lookout updates. Switch saved networks and add

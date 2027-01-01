@@ -3510,3 +3510,10 @@ directory for standalone installs. The filesystem needs Unix permissions and har
 The mock implements the same exchange in memory. See `tests/unit/mobile_test.lua` for scope,
 expiry, rotation and concurrency checks. A matching 401 discovery challenge is now an
 additional positive result for the protected tunnel check when response headers are available.
+
+The docs app serves mobile downloads at `/download`. The page selects published
+`mobile-vX.Y.Z` assets with checksums separately from router releases. A phone
+checks for compatible signed updates on launch. The worker in `mobile/ota/`
+serves content-addressed files and a signed manifest per native runtime from a
+private bucket. The signing key stays outside the site, worker and repo. See
+`mobile/RELEASE.md` for distribution, version changes and recovery.

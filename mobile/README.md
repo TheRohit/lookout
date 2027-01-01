@@ -54,3 +54,7 @@ On a signed simulator build, save a test network and cold launch with the mock s
 To test **Settings → Lookout update**, run the mock with `--update=available`. Confirm the target version and verify that one install request survives the simulated restart. Check `--update=failed` and `--update=rolledback` for recovery. Use a paired profile to verify that update actions are unavailable.
 
 On a simulator, check small and large screens, both appearances, larger text and reduced transparency. Check keyboard dismissal, search and back navigation. On a phone, test one-time camera pairing, browser return and session expiry, Wi-Fi to mobile data handoff, offline recovery, background suspension and revocation. Use the mock router for screenshots.
+
+## Distribution
+
+See [Mobile releases](RELEASE.md) for the downloadable APK and personal-signing IPA, the docs download page, the signed update service and recovery checks.

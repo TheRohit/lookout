@@ -3,9 +3,18 @@
     "name": "Lookout",
     "slug": "lookout",
     "version": "0.1.0",
+    "updates": {
+      "url": "https://lookout.rohitm.dev/mobile/updates",
+      "checkAutomatically": "ON_LOAD",
+      "fallbackToCacheTimeout": 0,
+      "codeSigningCertificate": "./ota/certs/update.crt",
+      "codeSigningMetadata": { "keyid": "main", "alg": "rsa-v1_5-sha256" }
+    },
     "scheme": "dev.rohitm.lookout",
     "userInterfaceStyle": "automatic",
     "ios": {
+      "runtimeVersion": "ios-0.1.0",
+      "buildNumber": "1",
       "bundleIdentifier": "dev.rohitm.lookout",
       "supportsTablet": true,
       "infoPlist": {
@@ -16,6 +25,8 @@
       }
     },
     "android": {
+      "runtimeVersion": "android-0.1.0",
+      "versionCode": 1,
       "package": "dev.rohitm.lookout",
       "allowBackup": false
     },
