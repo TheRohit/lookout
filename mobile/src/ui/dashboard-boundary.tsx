@@ -1,5 +1,6 @@
 import { Component, type ReactNode } from 'react'
-import { Button, View } from 'react-native'
+import Primary from './primary'
+import { View } from 'react-native'
 import { router } from 'expo-router'
 import { Label, usePalette } from './core'
 
@@ -22,8 +23,8 @@ function Recovery({ retry }: { retry: () => void }) {
       <Label muted style={{ textAlign: 'center', maxWidth: 350 }}>
         Try loading the dashboard again or choose another saved network.
       </Label>
-      <Button title="Try again" onPress={retry} />
-      <Button title="Manage networks" onPress={() => router.push('/networks')} />
+      <Primary title="Try again" press={retry} />
+      <Primary secondary title="Manage networks" press={() => router.push('/networks')} />
     </View>
   )
 }

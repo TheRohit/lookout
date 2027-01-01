@@ -1,6 +1,6 @@
 type Value = number | null
 
-// Keep ticks stable while the live peak changes. The same axis covers both directions.
+// Keep ticks stable while the live peak changes.
 export function scaleFor(peak: number) {
   if (peak <= 0) return 1
   const step = 10 ** Math.floor(Math.log10(peak)) / 2
@@ -15,8 +15,16 @@ export function indexAt(x: number, count: number, width: number) {
   return Math.round(Math.max(0, Math.min(1, (x - 6) / (width - 12))) * (count - 1))
 }
 
-// Missing samples break the line rather than inventing a reading.
-export function series(data: Value[], count: number, width: number, scale: number, height: number) {
+// A phone collecting uploads can miss one router tick. Join adjacent real
+// points across that tick for drawing only. Longer gaps always split the path.
+export function series(
+  data: Value[],
+  count: number,
+  width: number,
+  scale: number,
+  height: number,
+  bridgeSingleGap = false,
+) {
   let line = '',
     area = '',
     segment = '',
@@ -30,7 +38,10 @@ export function series(data: Value[], count: number, width: number, scale: numbe
     segment = ''
   }
   data.forEach((v, i) => {
-    if (v == null) return finish()
+    if (v == null) {
+      if (bridgeSingleGap && segment && data[i + 1] != null) return
+      return finish()
+    }
     last = +xAt(i, count, width).toFixed(1)
     const y = yAt(v, scale, height).toFixed(1)
     if (!segment) first = last
@@ -38,4 +49,10 @@ export function series(data: Value[], count: number, width: number, scale: numbe
   })
   finish()
   return { line, area }
+}
+
+// Start the upload axis at the first recorded reading, keeping later gaps intact.
+export function uploadTrace(values?: Value[]) {
+  const first = values?.findIndex((value) => value != null) ?? -1
+  return !values || first < 0 ? [] : first === 0 ? values : values.slice(first)
 }

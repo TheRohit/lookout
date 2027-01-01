@@ -232,4 +232,4 @@ function classify(d, remembered) {
     : result(best.ic, 'Likely', `Likely match from ${sources}`);
 }
 
-export { classify };
+export { classify, types as deviceTypes };

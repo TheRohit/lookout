@@ -1,3 +1,4 @@
+import { editDemoVpn } from './vpn-command.ts'
 import { editDemoAp } from '../network/ap-command.ts'
 import type { Command } from '../transport/index.ts'
 import type { Device, Snapshot } from '../model/index.ts'
@@ -17,6 +18,9 @@ export type AdminState = {
   protection: Protection | null
   block: boolean
   vpn: boolean
+  dns: { provider: 'google' | 'cloudflare' | 'isp' | 'custom'; editable: boolean } | null
+  performance: boolean | null
+  mapMissing: boolean
   domains: boolean | null
   updates: boolean | null
 }
@@ -32,6 +36,9 @@ export function parseAdmin(raw: Record<string, unknown>): AdminState {
   const caps = record(raw.caps),
     features = record(raw.features),
     ad = record(raw.adblock)
+  const up = record(record(raw.dns).upstream)
+  const provider = up.provider
+  const geo = record(caps.geo)
   const top: Protection['top'] = []
   if (Array.isArray(ad.top))
     for (const row of ad.top) {
@@ -42,6 +49,13 @@ export function parseAdmin(raw: Record<string, unknown>): AdminState {
   return {
     block: !ap && record(caps.block).ok === true,
     vpn: !ap && record(caps.vpn).ok === true,
+    dns:
+      !ap &&
+      (provider === 'google' || provider === 'cloudflare' || provider === 'isp' || provider === 'custom')
+        ? { provider, editable: up.editable === true }
+        : null,
+    mapMissing: !ap && geo.ok === false && geo.why === 'geo_db_missing',
+    performance: flag(features.performance),
     domains: ap ? null : flag(features.per_device_domains),
     updates: flag(features.update_check),
     protection:
@@ -64,9 +78,19 @@ export function parseAdmin(raw: Record<string, unknown>): AdminState {
 // Apply edits to the in-memory example only. No router address, credentials or
 // storage are needed in demo mode.
 export function editDemo(previous: Snapshot, command: Command): Snapshot {
-  if (command.op === 'ap_add' || command.op === 'ap_addr' || command.op === 'ap_rename' || command.op === 'ap_remove')
+  if (
+    command.op === 'ap_unlink' ||
+    command.op === 'ap_check' ||
+    command.op === 'ap_add' ||
+    command.op === 'ap_addr' ||
+    command.op === 'ap_rename' ||
+    command.op === 'ap_remove'
+  )
     return editDemoAp(previous, command)
+  if (command.op === 'vpn_conn' || command.op === 'vpn_job') return editDemoVpn(previous, command)
   const admin = { ...previous.admin }
+  if (command.op === 'dns_provider' && admin.dns?.editable)
+    admin.dns = { ...admin.dns, provider: command.body.provider }
   if (command.op === 'vpn_device') {
     const { mac, via } = command.body
     const target = previous.vpn.find((v) => v.id === via)
@@ -85,6 +109,7 @@ export function editDemo(previous: Snapshot, command: Command): Snapshot {
   }
   const ad = admin.protection
   if (command.op === 'features') {
+    admin.performance = command.body.performance ?? admin.performance
     admin.domains = command.body.per_device_domains ?? admin.domains
     admin.updates = command.body.update_check ?? admin.updates
   }
@@ -104,7 +129,11 @@ export function editDemo(previous: Snapshot, command: Command): Snapshot {
     if (!('mac' in command.body) || command.body.mac !== d.mac) return d
     switch (command.op) {
       case 'rename':
-        return { ...d, name: command.body.name }
+        return {
+          ...d,
+          name: command.body.name || d.automaticName,
+          customName: command.body.name,
+        }
       case 'device_privacy':
         return { ...d, private: command.body.enabled }
       case 'block':

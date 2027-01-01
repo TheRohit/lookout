@@ -1,8 +1,12 @@
+import { syncWrites, syncErrors, type SyncCommand } from '../admin/sync-command.ts'
+import { vpnWrites, vpnErrors, type VpnCommand } from '../admin/vpn-command.ts'
+import { channelWrites, channelErrors, type ChannelCommand } from '../network/channel-command.ts'
 import { parseUpdate } from '../admin/reports.ts'
 import { apWrites, apErrors, type ApCommand } from '../network/ap-command.ts'
 import type { Via } from './index.ts'
 
 const reads = [
+  'remote_status',
   'channels',
   'device_icons',
   'wifi',
@@ -18,12 +22,20 @@ const reads = [
 ] as const
 export type Query = (typeof reads)[number]
 export type Command =
+  | { op: 'remote_connect' | 'remote_disconnect'; body: { kind: 'tailscale' | 'cloudflare' } }
+  | { op: 'remote_verify'; body: { kind: 'cloudflare' } }
   | ApCommand
-  | { op: 'rename'; body: { mac: string; name: string } }
+  | VpnCommand
+  | SyncCommand
+  | ChannelCommand
+  | { op: 'geo_update' | 'mobile_invite'; body: Record<string, never> }
+  | { op: 'dns_provider'; body: { provider: 'google' | 'cloudflare' | 'isp' } }
+  | { op: 'erase_history'; body: { mac: string } }
+  | { op: 'rename'; body: { mac: string; name: string; device_type?: string; icon?: string } }
   | { op: 'block' | 'unblock'; body: { mac: string } }
   | { op: 'device_privacy'; body: { mac: string; enabled: boolean } }
   | { op: 'vpn_device'; body: { mac: string; via?: string } }
-  | { op: 'features'; body: { per_device_domains?: boolean; update_check?: boolean } }
+  | { op: 'features'; body: { performance?: boolean; per_device_domains?: boolean; update_check?: boolean } }
   | { op: 'update_check'; body: Record<string, never> }
   | { op: 'update_install'; version: string; body: Record<string, never> }
   | { op: 'adblock'; body: { on: boolean } }
@@ -44,8 +56,24 @@ export type Command =
     }
   | { op: 'wifi_del'; body: { room: string } }
 
+const servicePaths = {
+  remote_connect: 'connect',
+  remote_disconnect: 'disconnect',
+  remote_verify: 'verify',
+} as const
+
 const writes: Record<Command['op'], true> = {
   ...apWrites,
+  ...vpnWrites,
+  ...syncWrites,
+  ...channelWrites,
+  remote_connect: true,
+  remote_disconnect: true,
+  remote_verify: true,
+  mobile_invite: true,
+  geo_update: true,
+  dns_provider: true,
+  erase_history: true,
   mobile_revoke: true,
   rename: true,
   block: true,
@@ -79,8 +107,18 @@ const uncertain = 'Couldn’t confirm the change. Check the router before trying
 const unavailable = 'Refresh the network and wait for a current reading.'
 const readOnly = 'A dashboard key is required for this action.'
 const errors: Record<string, string> = {
+  geo_unpublished: 'A verified map download isn’t available yet.',
+  geo_failed: 'Couldn’t download map data. Check the router’s connection and free space.',
+  dns_write: 'Couldn’t save the DNS provider. Check the router’s DNS settings.',
+  erase_days_incomplete: 'Some daily history couldn’t be erased. Check the router before trying again.',
+  dns_unsupported: 'DNS is managed outside Lookout.',
+  dns_adguard_readonly: 'The current DNS service doesn’t allow changes.',
+  erase_incomplete: 'Some history couldn’t be erased. Check the router before trying again.',
   '16 rooms at most': 'Remove a room before adding another.',
   reading: 'Take another signal reading.',
+  device_icon: 'Choose another image for this device.',
+  device_type: 'This router doesn’t recognize that device type.',
+  icons_full: 'Remove another custom device icon to make room on this router.',
   busy: 'Another change is in progress.',
   update_failed: 'The router couldn’t check for updates. Try again later.',
   update_running: 'An update is already in progress.',
@@ -125,7 +163,9 @@ export function dashboard(
     const cancel = () => controller.abort()
     signal?.addEventListener('abort', cancel)
     requests.add(controller)
-    const deadline = setTimeout(cancel, command ? 80000 : 20000)
+    // Cloud history can be queued while the collector reads the configured destination.
+    const queuedRead = !command && params.get('op') === 'history'
+    const deadline = setTimeout(cancel, command || queuedRead ? 80000 : 20000)
     const check = () => {
       if (controller.signal.aborted || current(via) !== origin)
         throw new RequestError(command ? uncertain : unavailable)
@@ -148,27 +188,76 @@ export function dashboard(
         headers['X-Lookout'] = '1'
         init.body = JSON.stringify(command.body, (_k, v) => (v === null ? undefined : v))
       }
+      const service =
+        command && Object.hasOwn(servicePaths, command.op)
+          ? servicePaths[command.op as keyof typeof servicePaths]
+          : null
+      let path = service
+        ? '/api/remote/' + service
+        : params.get('op') === 'remote_status'
+          ? '/api/remote/status'
+          : '/api/x?' + params
+      let job: string | undefined
+      let jobSeen = false
       for (let attempt = 0; attempt <= 40; attempt++) {
         check()
-        const response = await options.fetch(origin + '/api/x?' + params.toString(), init)
+        const response = await options.fetch(origin + path, init)
         const { status } = response
         if ((status >= 300 && status < 400) || response.headers.get('content-type')?.includes('text/html')) {
           throw new RequestError('Sign in to the dashboard again.')
         }
         const data = await response.json().catch(() => null)
         check()
+        if (job) {
+          // The collector can take a moment to create a job after acknowledging it.
+          if (!jobSeen && status === 404 && attempt < 40) {
+            await new Promise((resolve) => setTimeout(resolve, 1500))
+            continue
+          }
+          jobSeen = true
+          if (status !== 200 || data?.id !== job || typeof data.done !== 'boolean')
+            throw new RequestError(uncertain)
+          if (data.done) {
+            if (data.ok !== true)
+              throw new RequestError(
+                service
+                  ? 'The router couldn’t complete the change. Check the remote service status.'
+                  : 'The router couldn’t complete the VPN change. Check the connection status.',
+              )
+            return { ok: true }
+          }
+          if (data.auth_url || data.needs_url)
+            throw new RequestError('Open Remote access on the dashboard to finish signing in.')
+          await new Promise((resolve) => setTimeout(resolve, 1500))
+          continue
+        }
         if (
           status === 202 &&
-          command &&
+          (service || command?.op === 'vpn_job') &&
+          !data?.error &&
+          typeof data?.job === 'string' &&
+          /^[a-z0-9-]{1,64}$/i.test(data.job)
+        ) {
+          job = data.job
+          path = '/api/remote/job?id=' + job
+          init.method = 'GET'
+          delete init.body
+          continue
+        }
+        if (
+          status === 202 &&
+          (command || queuedRead) &&
           typeof data?.queued === 'string' &&
           /^[a-z0-9-]{1,64}$/i.test(data.queued)
         ) {
-          params = new URLSearchParams({ op: 'result', id: data.queued })
+          path = '/api/x?' + new URLSearchParams({ op: 'result', id: data.queued })
           init.method = 'GET'
           delete init.body
           await new Promise((resolve) => setTimeout(resolve, 1500))
           continue
         }
+        if (status === 404 && params.get('op') === 'ins' && data?.error === 'no insights yet')
+          return { days: {}, out: [] }
         // The router returns the report itself for a manual check. A failed
         // check has both status and error, and can still describe an active job.
         if (
@@ -180,19 +269,43 @@ export function dashboard(
           (!data.error || data.status === 'error')
         )
           return data as unknown
+        if (command && Object.hasOwn(syncWrites, command.op)) {
+          if (status === 200 && !data?.error && data?.ok === false) {
+            if (command.op === 'sync_test') return data as unknown
+            if (command.op === 'sync_apply' && data.need_consent === 'sync_migrate')
+              return { ok: false, need_consent: 'sync_migrate' }
+          }
+          if (status === 400 || data?.ok === false) {
+            for (const key of [data?.error, data?.detail]) {
+              if (typeof key === 'string' && Object.hasOwn(syncErrors, key))
+                throw new RequestError(syncErrors[key])
+            }
+            throw new RequestError(
+              'The router declined the destination settings. Check the address and credentials.',
+            )
+          }
+        }
         if (status !== 200 || !data || typeof data !== 'object' || data.error) {
-          if (
-            command &&
-            Object.hasOwn(apWrites, command.op) &&
-            typeof data?.error === 'string' &&
-            Object.hasOwn(apErrors, data.error)
-          )
-            throw new RequestError(apErrors[data.error])
+          if (command && typeof data?.error === 'string') {
+            for (const [ops, messages] of [
+              [apWrites, apErrors],
+              [vpnWrites, vpnErrors],
+              [channelWrites, channelErrors],
+            ] as const) {
+              if (Object.hasOwn(ops, command.op) && Object.hasOwn(messages, data.error))
+                throw new RequestError(messages[data.error])
+            }
+          }
           if (typeof data?.error === 'string' && Object.hasOwn(errors, data.error))
             throw new RequestError(errors[data.error])
           if (status === 401 || status === 403) throw new RequestError('Sign in to the dashboard again.')
           if (status === 400) throw new RequestError('The router declined this request. Check your settings.')
           throw new RequestError(command ? uncertain : 'The router could not provide these details.')
+        }
+        if (command?.op === 'mobile_invite') {
+          if (typeof data.code !== 'string' || !/^[a-f0-9]{32}$/.test(data.code))
+            throw new RequestError(uncertain)
+          return { code: data.code }
         }
         if (command?.op === 'update_check') throw new RequestError(errors.update_failed)
         if (command?.op === 'update_install' && (typeof data.id !== 'string' || !data.id))
@@ -220,6 +333,9 @@ export function dashboard(
     return request(via, new URLSearchParams({ op, ...params }), signal)
   }
   async function command(via: Via, action: Command) {
+    // A remote connection must never be used to turn off its own access path.
+    if (Object.hasOwn(servicePaths, action.op) && via !== 'local')
+      throw new RequestError('Connect locally to manage remote services.')
     if (saving) throw new RequestError(errors.busy)
     if (!Object.hasOwn(writes, action.op)) throw new RequestError(unavailable)
     saving = true

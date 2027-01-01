@@ -1,4 +1,7 @@
-import { ActivityIndicator, RefreshControl, ScrollView, View } from 'react-native'
+import { useSplit } from './panes'
+import { maxPageWidth, pageInset, showRail } from './adaptive'
+import { ActivityIndicator, Platform, RefreshControl, ScrollView, View, useWindowDimensions } from 'react-native'
+import { useSafeAreaInsets } from 'react-native-safe-area-context'
 import { router } from 'expo-router'
 import type { ReactNode } from 'react'
 import { useLibrary, useReading } from '@/connection/provider'
@@ -40,7 +43,7 @@ export function Notice() {
       <View style={[s.inset, { gap: 6 }]} accessibilityLiveRegion="polite">
         <Label style={{ fontWeight: '600', color: p.ink }}>
           {error?.code === 'key' && current.paired
-            ? 'This phone no longer has access.'
+            ? 'This device no longer has access.'
             : (error?.message ?? 'Waiting for a fresh reading')}
         </Label>
         {snapshot && <Label muted>Last reading · {new Date(snapshot.ts * 1000).toLocaleString()}</Label>}
@@ -77,28 +80,43 @@ export function Refresh() {
 
 export function Page({
   title,
+  columns,
   children,
+  embedded,
   sheet,
   home,
 }: {
+  columns?: boolean
   home?: boolean
   title?: string
   children?: ReactNode
+  embedded?: boolean
   sheet?: boolean
 }) {
   const { source } = useLibrary()
   const p = usePalette()
+  const wide = useSplit()
+  const window = useWindowDimensions()
+  const insets = useSafeAreaInsets()
+  // The side rail replaces the Android tab bar, so only the gesture area needs clearing.
+  const rail = Platform.OS === 'android' && showRail(window.width, window.height, window.fontScale)
   return (
     <ScrollView
+      nestedScrollEnabled={sheet}
       keyboardShouldPersistTaps="handled"
       keyboardDismissMode="on-drag"
       contentInsetAdjustmentBehavior="automatic"
-      contentContainerStyle={[s.content, sheet && { paddingBottom: 36, paddingTop: 10, gap: 18 }]}
-      style={{ backgroundColor: p.bg }}
-      refreshControl={!sheet && source.session ? <Refresh /> : undefined}
+      contentContainerStyle={[
+        s.content,
+        wide && columns && { maxWidth: maxPageWidth, paddingHorizontal: pageInset },
+        rail && { paddingBottom: insets.bottom + 32 },
+        sheet && { paddingBottom: Math.max(36, insets.bottom + 16), paddingTop: 10, gap: 18 },
+      ]}
+      style={{ backgroundColor: sheet ? p.sheet : p.bg }}
+      refreshControl={!sheet && !embedded && source.session ? <Refresh /> : undefined}
     >
       {title && <Toolbar title={title} home={home} />}
-      <Notice />
+      {!embedded && <Notice />}
       {children}
     </ScrollView>
   )

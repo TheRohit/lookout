@@ -18,8 +18,9 @@ export function useReport<T>(op: Query, parse: (raw: unknown) => T, example: () 
   const [result, setResult] = useState<{ source: typeof source; data?: T; failed?: boolean }>()
   const enabled = !!snapshot && !error && !stale && !refreshing
   const preview = current === demo
+  const limited = !!(current?.paired || current?.pairedKeys)
   useEffect(() => {
-    if (!focused || !enabled || current?.paired) return
+    if (!focused || !enabled || limited) return
     if (preview) {
       setResult({ source, data: example() })
       return
@@ -35,9 +36,9 @@ export function useReport<T>(op: Query, parse: (raw: unknown) => T, example: () 
         if (!controller.signal.aborted) setResult({ source, failed: true })
       })
     return () => controller.abort()
-  }, [focused, enabled, source, op, preview, current?.paired, parse, example, version, via])
+  }, [focused, enabled, source, op, preview, limited, parse, example, version, via])
   const loaded = result?.source === source && snapshot ? result : undefined
-  const notice = !snapshot ? null : current?.paired ? (
+  const notice = !snapshot ? null : limited ? (
     <Surface>
       <Label style={s.inset}>
         This report requires the dashboard key. Your paired connection has read-only access to the network

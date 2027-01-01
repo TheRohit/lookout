@@ -1,5 +1,6 @@
+import { usePaneDimensions } from '@/ui/panes'
 import { useMemo, useRef, useState } from 'react'
-import { View, useWindowDimensions, type GestureResponderEvent } from 'react-native'
+import { View, type GestureResponderEvent } from 'react-native'
 import type { Range, Traffic } from '@/model'
 import { volumeSeries } from '@/model/volume'
 import { bytes, clock, elapsed, Label, s, usePalette } from './core'
@@ -44,7 +45,7 @@ export function VolumeChart({
   compact?: boolean
 }) {
   const p = usePalette()
-  const { fontScale, width } = useWindowDimensions()
+  const { fontScale, width, portraitTablet } = usePaneDimensions()
   const stacked = (Math.min(width, 760) - 36) / fontScale < 334
   const [selected, select] = useState<number>()
   const start = useRef({ x: 0, y: 0 })
@@ -59,24 +60,16 @@ export function VolumeChart({
   const total = down != null && up != null ? bytes(down + up) : '—'
   const peak = bars.reduce((v, b) => (b.bytes ? Math.max(v, b.bytes.down + b.bytes.up) : v), 0)
   const scale = scaleFor(peak)
-  const height = compact ? 106 : 148
+  const height = compact ? 106 : portraitTablet ? Math.min(290, Math.round(width * 0.64)) : 148
   const span = last - first
   const caption = active
     ? intervalLabel(active.start, active.end)
     : 'Estimated usage per ' + stepLabel(interval)
   const dates = span > 2 * 86400
   const crossDay = !dates && day(first) !== day(last)
-  const fullDay = span === 86400 && crossDay
-  const tick = (t: number) => {
-    if (fullDay) {
-      if (t === first || t === last) return day(t)
-      // Match the nearest local hour, including half-hour time zones.
-      const middle = new Date(t * 1000)
-      middle.setMinutes(middle.getMinutes() >= 30 ? 60 : 0, 0, 0)
-      return middle.toLocaleTimeString(undefined, { hour: 'numeric' })
-    }
-    return dates ? day(t) : (crossDay && (t === first || t === last) ? day(t) + ' · ' : '') + clock(t)
-  }
+  // Closed intervals may end before the latest reading. Label the actual
+  // endpoints, including the date on both sides when crossing midnight.
+  const tick = (t: number) => (dates ? day(t) : (crossDay ? day(t) + ' · ' : '') + clock(t))
   function move(e: GestureResponderEvent) {
     const position = first + (span * e.nativeEvent.locationX) / plotWidth
     select(Math.max(0, Math.min(bars.length - 1, bars.length - 1 - Math.floor((last - position) / interval))))
@@ -217,7 +210,7 @@ export function VolumeChart({
               { justifyContent: 'space-between', width: plotWidth || '100%', flexWrap: 'wrap', gap: 4 },
             ]}
           >
-            {[first, ...(stacked || span < 120 ? [] : [(first + last) / 2]), last].map((t) => (
+            {[first, ...(crossDay || stacked || span < 120 ? [] : [(first + last) / 2]), last].map((t) => (
               <Label muted key={t} style={{ fontSize: 12, lineHeight: 17 }}>
                 {tick(t)}
               </Label>

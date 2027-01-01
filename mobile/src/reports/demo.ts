@@ -1,13 +1,13 @@
-import { days, coverage, radios } from './parse'
-export function exampleDays() {
+import { coverage, radios } from './parse'
+export function exampleDays(down?: number | null, up?: number | null) {
   const date = new Date()
   const output: Record<string, unknown> = {}
   for (let i = 0; i < 30; i++) {
     const sample = new Date(date)
     sample.setUTCDate(date.getUTCDate() - i)
     output[sample.toISOString().slice(0, 10)] = {
-      rx: i === 0 ? 29836000000 : Math.round((15 + Math.cos(i * 2) * 7 + Math.sin(i / 3) * 4) * 1e9),
-      tx: i === 0 ? 3405000000 : (1 + (i % 6)) * 1e9,
+      rx: i === 0 ? (down ?? 0) : Math.round((15 + Math.cos(i * 2) * 7 + Math.sin(i / 3) * 4) * 1e9),
+      tx: i === 0 ? (up ?? 0) : (1 + (i % 6)) * 1e9,
       p: [800 + (i % 4) * 65],
       pn: [100],
       dev: Object.fromEntries(
@@ -24,7 +24,7 @@ export function exampleDays() {
       ),
     }
   }
-  return days({ days: output })
+  return { days: output }
 }
 export function exampleRadios() {
   return radios({

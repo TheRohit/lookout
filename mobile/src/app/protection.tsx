@@ -35,7 +35,7 @@ export default function Protection() {
   }
   return (
     <Page>
-      <Stack.Title>Ad blocker</Stack.Title>
+      <Stack.Title>Ad blocking</Stack.Title>
       {d && !ad && (
         <Surface>
           <Empty>
@@ -47,49 +47,51 @@ export default function Protection() {
       )}
       {ad && (
         <>
-          <View style={[{ gap: 18, paddingHorizontal: 5 }, stacked ? { alignItems: 'flex-start' } : s.row]}>
-            <View style={{ width: 86, height: 86, alignItems: 'center', justifyContent: 'center' }}>
-              <Svg width={86} height={86} style={{ position: 'absolute' }}>
-                <Circle cx={43} cy={43} r={38} fill="none" stroke={p.rule} strokeWidth={7} />
-                {!!share && (
-                  <Circle
-                    cx={43}
-                    cy={43}
-                    r={38}
-                    fill="none"
-                    stroke={p.good}
-                    strokeLinecap="round"
-                    strokeWidth={7}
-                    strokeDasharray={[238.76 * share, 238.76]}
-                    rotation={-90}
-                    origin="43,43"
-                  />
-                )}
-              </Svg>
-              <AppIcon
-                size={38}
-                name={
-                  ad.on
-                    ? { ios: 'checkmark.shield.fill', android: 'verified_user' }
-                    : { ios: 'shield.slash', android: 'remove_moderator' }
-                }
-                color={ad.on ? p.good : p.secondary}
-              />
+          {!!blocked && (
+            <View style={[{ gap: 18, paddingHorizontal: 5 }, stacked ? { alignItems: 'flex-start' } : s.row]}>
+              <View style={{ width: 86, height: 86, alignItems: 'center', justifyContent: 'center' }}>
+                <Svg width={86} height={86} style={{ position: 'absolute' }}>
+                  <Circle cx={43} cy={43} r={38} fill="none" stroke={p.rule} strokeWidth={7} />
+                  {!!share && (
+                    <Circle
+                      cx={43}
+                      cy={43}
+                      r={38}
+                      fill="none"
+                      stroke={p.good}
+                      strokeLinecap="round"
+                      strokeWidth={7}
+                      strokeDasharray={[238.76 * share, 238.76]}
+                      rotation={-90}
+                      origin="43,43"
+                    />
+                  )}
+                </Svg>
+                <AppIcon
+                  size={38}
+                  name={
+                    ad.on
+                      ? { ios: 'checkmark.shield.fill', android: 'verified_user' }
+                      : { ios: 'shield.slash', android: 'remove_moderator' }
+                  }
+                  color={ad.on ? p.good : p.secondary}
+                />
+              </View>
+              <View style={{ gap: 4, flex: stacked ? undefined : 1 }}>
+                <Label style={[s.number, { fontSize: 39, lineHeight: 47, letterSpacing: -1 }]}>
+                  {blocked?.toLocaleString() ?? '—'}
+                </Label>
+                <Label style={{ fontWeight: '600' }}>Blocked today</Label>
+                <Label muted>
+                  {share != null
+                    ? (share * 100).toFixed(1) + '% of ' + d?.queries?.toLocaleString() + ' requests'
+                    : ad.on
+                      ? 'Protection is on'
+                      : 'Protection is off'}
+                </Label>
+              </View>
             </View>
-            <View style={{ gap: 4, flex: stacked ? undefined : 1 }}>
-              <Label style={[s.number, { fontSize: 39, lineHeight: 47, letterSpacing: -1 }]}>
-                {blocked?.toLocaleString() ?? '—'}
-              </Label>
-              <Label style={{ fontWeight: '600' }}>Blocked today</Label>
-              <Label muted>
-                {share != null
-                  ? (share * 100).toFixed(1) + '% of ' + d?.queries?.toLocaleString() + ' requests'
-                  : ad.on
-                    ? 'Protection is on'
-                    : 'Protection is off'}
-              </Label>
-            </View>
-          </View>
+          )}
           <Surface>
             <Setting
               title="Block ads and trackers"
@@ -145,28 +147,33 @@ export default function Protection() {
             )}
           </Surface>
           <Permission admin={admin} />
-          <Section title="Most blocked today">
-            {!ad.top.length && <Empty>No domains have been blocked today.</Empty>}
-            {ad.top.slice(0, 8).map(({ domain, count }, i) => (
-              <Fragment key={domain}>
-                {!!i && <Line />}
-                <Row
-                  title={domain}
-                  value={count.toLocaleString()}
-                  onPress={
-                    enabled && !ad.allow.includes(domain) && !ad.deny.includes(domain)
-                      ? () => rule(domain, 'allow', true)
-                      : undefined
-                  }
-                />
-              </Fragment>
-            ))}
-          </Section>
+          {!!ad.top.length && (
+            <Section title="Most blocked today">
+              {ad.top.slice(0, 8).map(({ domain, count }, i) => (
+                <Fragment key={domain}>
+                  {!!i && <Line />}
+                  <Row
+                    title={domain}
+                    value={
+                      enabled && !ad.allow.includes(domain) && !ad.deny.includes(domain) ? 'Allow' : undefined
+                    }
+                    detail={count.toLocaleString() + (count === 1 ? ' blocked request' : ' blocked requests')}
+                    onPress={
+                      enabled && !ad.allow.includes(domain) && !ad.deny.includes(domain)
+                        ? () => rule(domain, 'allow', true)
+                        : undefined
+                    }
+                  />
+                </Fragment>
+              ))}
+            </Section>
+          )}
           {ad.managed &&
             (['deny', 'allow'] as const).map((list) => (
               <Section
                 key={list}
                 title={list === 'deny' ? 'Blocked domains' : 'Allowed domains'}
+                immediate
                 action={enabled ? 'Add' : undefined}
                 press={() => setEdit(list)}
               >

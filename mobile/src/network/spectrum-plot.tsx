@@ -86,7 +86,14 @@ export function SpectrumPlot({ band, radios }: { band: string; radios: Radio[] }
               {ours.map((r, i) => {
                 const [left, right] = footprint(band, r.ch, r.width).map(project)
                 return (
-                  <Rect key={i} x={left} width={right - left} height={height} fill={p.plot} opacity={0.09} />
+                  <Rect
+                    key={i}
+                    x={left}
+                    width={right - left}
+                    height={height}
+                    fill={p.plot}
+                    opacity={p.channelOpacity}
+                  />
                 )
               })}
               {nearby.map((n, i) => {

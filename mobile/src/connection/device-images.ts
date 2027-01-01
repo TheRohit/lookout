@@ -1,3 +1,4 @@
+import { iconUri, validIcon } from '../admin/device-edit.ts'
 import type { createTransport, Via } from '../transport/index.ts'
 
 // Match K.device_icon and the aggregate limit in actions.lua. Only the router's
@@ -8,18 +9,10 @@ function parseImages(data: unknown) {
   if (!icons || typeof icons !== 'object' || Array.isArray(icons)) return images
   let remaining = 256 * 1024
   for (const [mac, png] of Object.entries(icons)) {
-    if (
-      !/^([a-f\d]{2}:){5}[a-f\d]{2}$/i.test(mac) ||
-      typeof png !== 'string' ||
-      png.length < 80 ||
-      png.length > 13312 ||
-      png.length % 4 !== 0 ||
-      !/^iVBORw0KGgoAAAANSUhEUgAAADAAAAAw[\w-]+={0,2}$/.test(png)
-    )
-      continue
+    if (!/^([a-f\d]{2}:){5}[a-f\d]{2}$/i.test(mac) || typeof png !== 'string' || !validIcon(png)) continue
     remaining -= png.length
     if (remaining < 0) break
-    images.set(mac.toLowerCase(), 'data:image/png;base64,' + png.replace(/-/g, '+').replace(/_/g, '/'))
+    images.set(mac.toLowerCase(), iconUri(png))
   }
   return images
 }

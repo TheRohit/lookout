@@ -1,3 +1,4 @@
+import { InviteRow } from '@/pairing/invite-row'
 import { WebGlyph } from '@/icons'
 import { useEffect, useState } from 'react'
 import { ActivityIndicator, View } from 'react-native'
@@ -11,7 +12,7 @@ import { BrowserSignIn } from '@/ui/access-button'
 import { Page } from '@/ui/connection-state'
 import { option } from '@/onboarding/routes'
 import { RouteMark, ServiceMark } from '@/onboarding/services'
-import { readServices, serviceState, type Services } from '@/onboarding/remote-status'
+import { readServices, serviceActions, serviceState, type Services } from '@/onboarding/remote-status'
 
 const paths = ['tailscale', 'cloudflare'] as const
 
@@ -20,6 +21,7 @@ function RouterServices() {
   const session = source.session
   const { snapshot, via, error, stale, refreshing } = useReading()
   const focused = useIsFocused()
+  const admin = useAdmin()
   const ready = focused && !!session && !!snapshot && !error && !stale && !refreshing
   const [details, setDetails] = useState<Services>()
   const [message, fail] = useState('')
@@ -30,7 +32,11 @@ function RouterServices() {
     if (!ready || !session) return
     const request = new AbortController()
     session
-      .query('remote', {}, request.signal)
+      .query('remote_status', {}, request.signal)
+      .catch((err) => {
+        if (request.signal.aborted) throw err
+        return session.query('remote', {}, request.signal)
+      })
       .then(readServices)
       .then((value) => {
         if (!request.signal.aborted) setDetails(value)
@@ -49,37 +55,94 @@ function RouterServices() {
     )
   if (!details) return <ActivityIndicator accessibilityLabel="Checking remote services" />
   return (
-    <Section title="Router services">
-      {paths.map((path, i) => {
-        const service = details[path]
-        return (
-          <View key={path}>
-            {!!i && <Line inset={0} />}
-            <View style={[s.inset, s.row]}>
-              <ServiceMark service={path} />
-              <View style={{ flex: 1, gap: 4 }}>
-                <Label style={{ fontWeight: '600' }}>
-                  {path === 'tailscale' ? 'Private VPN' : 'Web tunnel'}
-                </Label>
-                <Label muted>
-                  {serviceState(service)}
-                  {service.version ? ' · ' + service.version : ''}
-                </Label>
+    <>
+      <Section title="Router services" immediate action="Refresh" press={() => retry((n) => n + 1)}>
+        {paths.map((path, i) => {
+          const service = details[path]
+          return (
+            <View key={path}>
+              {!!i && <Line inset={0} />}
+              <View style={[s.inset, s.row]}>
+                <ServiceMark service={path} />
+                <View style={{ flex: 1, gap: 4 }}>
+                  <Label style={{ fontWeight: '600' }}>
+                    {path === 'tailscale' ? 'Private VPN' : 'Web tunnel'}
+                  </Label>
+                  <Label muted>
+                    {serviceState(service)}
+                    {service.version ? ' · ' + service.version : ''}
+                  </Label>
+                </View>
               </View>
+              {path === 'tailscale' ? (
+                <>
+                  <Fact label="Hostname" value={service.name} />
+                  <Fact label="VPN address" value={service.ip4 ?? service.ip6} />
+                </>
+              ) : (
+                <>
+                  <Fact label="Connections" value={service.connections} />
+                  <Fact label="Hostname" value={service.hostname} />
+                  {service.managed && (
+                    <Fact
+                      label="Sign-in check"
+                      value={
+                        service.verify === 'exposed'
+                          ? 'Public access detected'
+                          : service.verified
+                            ? 'Verified on last check'
+                            : 'Unconfirmed'
+                      }
+                    />
+                  )}
+                </>
+              )}
+              {service.rss_kb != null && <Fact label="Memory" value={bytes(service.rss_kb * 1024)} />}
+              {via === 'local' &&
+                serviceActions(path, service).map((verb) => {
+                  const name = path === 'tailscale' ? 'private VPN' : 'web tunnel'
+                  const stop = verb === 'disconnect',
+                    check = verb === 'verify'
+                  const title = check ? 'Check tunnel sign-in' : (stop ? 'Turn off ' : 'Turn on ') + name
+                  return (
+                    <Row
+                      key={verb}
+                      title={title}
+                      disabled={!admin.enabled}
+                      icon={
+                        check
+                          ? { ios: 'checkmark.shield', android: 'verified_user' }
+                          : { ios: 'power', android: 'power_settings_new' }
+                      }
+                      onPress={() =>
+                        admin.confirm({
+                          title: title + '?',
+                          command: check
+                            ? { op: 'remote_verify', body: { kind: 'cloudflare' } }
+                            : { op: stop ? 'remote_disconnect' : 'remote_connect', body: { kind: path } },
+                          detail: check
+                            ? 'The router will check whether the public hostname requires sign-in. A paused tunnel starts for this check and stays on if verified.'
+                            : stop
+                              ? 'Anyone using this service to reach the router will be disconnected.'
+                              : 'This will restore remote access with the saved settings.',
+                          confirm: check ? 'Check' : stop ? 'Turn off' : 'Turn on',
+                          destructive: stop,
+                          success: check
+                            ? 'Tunnel sign-in verified.'
+                            : stop
+                              ? 'Service turned off.'
+                              : 'Service turned on.',
+                        })
+                      }
+                    />
+                  )
+                })}
             </View>
-            {path === 'tailscale' ? (
-              <>
-                <Fact label="Hostname" value={service.name} />
-                <Fact label="VPN address" value={service.ip4 ?? service.ip6} />
-              </>
-            ) : (
-              <Fact label="Connections" value={service.connections} />
-            )}
-            {service.rss_kb != null && <Fact label="Memory" value={bytes(service.rss_kb * 1024)} />}
-          </View>
-        )
-      })}
-    </Section>
+          )
+        })}
+      </Section>
+      <Permission admin={admin} />
+    </>
   )
 }
 
@@ -97,7 +160,7 @@ export default function Remote() {
           {via ? <RouteMark via={via} size={28} /> : <WebGlyph name="network" size={28} />}
           <View style={{ flex: 1, gap: 4 }}>
             <Label accessibilityRole="header" style={{ fontSize: 23, lineHeight: 29, fontWeight: '700' }}>
-              {admin.simulated ? 'Try remote access' : live ? 'Using ' + option[via].tab : 'This phone'}
+              {admin.simulated ? 'Try remote access' : live ? 'Using ' + option[via].tab : 'This device'}
             </Label>
             <Label muted selectable>
               {admin.simulated
@@ -163,9 +226,11 @@ export default function Remote() {
       {management && (
         <>
           <Section title="Paired phones">
+            <InviteRow key={current.id + via} disabled={!admin.enabled} />
+            <Line />
             <Row
               title="Revoke paired phones"
-              detail="Disconnect every phone paired by code and cancel unused codes. Dashboard keys stay valid."
+              detail="Disconnect every device paired by code and cancel unused codes. Dashboard keys stay valid."
               danger
               disabled={!admin.enabled}
               onPress={() =>
@@ -173,7 +238,7 @@ export default function Remote() {
                   command: { op: 'mobile_revoke', body: {} },
                   title: 'Revoke all paired phones?',
                   detail:
-                    'Every phone paired to ' +
+                    'Every device paired to ' +
                     current.name +
                     ' by code will need a new code. Unused codes will expire immediately.',
                   confirm: 'Revoke all',

@@ -3,7 +3,7 @@ title: Mobile app preview
 description: Pair a phone with Lookout, check traffic and devices, and connect away from home.
 ---
 
-Connect to an existing Lookout router. Scan a code for read-only monitoring or enter your dashboard key to manage the router from your phone.
+On **Connect to Lookout**, choose **Scan pairing code** for read-only access. To manage your router with an access key, choose **Home Wi-Fi**, **Private VPN** or **Protected tunnel**. You’ll find your pairing code on the router dashboard.
 
 The app is available as a [development build from source](https://github.com/TheRohit/lookout/tree/main/mobile).
 
@@ -20,31 +20,96 @@ When you reopen a saved network, Lookout waits for the first reading. If you can
 
 A paired phone can read the network snapshot, including device names, addresses and activity. It cannot change settings. Use **Revoke paired phones** on the Remote access page to invalidate all paired phone credentials and pending codes. Changing the dashboard key also invalidates them. Removing a network on your phone only clears its local connection.
 
-If the dashboard has no **Pair phone** button, update the router software or use **Enter address and key**. Choose **Wi-Fi**, **Private VPN** or **Protected tunnel**, enter the address, and review the destination before saving. Only enter the dashboard key on a phone you trust with administrative access.
+If you don’t see **Pair phone**, update Lookout on the router or connect with your dashboard key.
+
+## Connect with your dashboard key
+
+Under **Manage with an access key**, choose how to reach your dashboard. You can paste a full dashboard link. Lookout keeps the host and port and discards the page path, query and fragment. Only enter your key on a device you trust with administrator access.
+
+- **Home Wi-Fi** — Join the router’s Wi-Fi. For HTTPS, paste the full address you use in your browser, including `https://` and any port. Use the name on the certificate. If your router uses plain HTTP, enter its private IP and port. You’ll review the address and confirm trusted Wi-Fi before the app sends your key.
+- **Private VPN** — Connect this device to the router’s private network and enter the dashboard address ending in `.ts.net`. Tap **Find your address** for setup steps.
+- **Protected tunnel** — Enter the hostname protected by Access. Tap **Tunnel setup** for the [browser sign-in settings](/docs/remote-access#browser-sign-in-for-the-mobile-app). Use **Share return address** to send the callback address to the computer where you manage your tunnel, or **Open tunnel settings** to manage it here. Keep the tunnel token on the router.
+
+Enter the same key you use to sign in to Lookout. If you need to look it up, run `lookout key` on your router. Check the destination above **Connect**. For a tunnel, tap **Sign in and connect** and finish signing in through your browser. Lookout checks the connection and saves it when the router responds.
+
+The default name is **Home**. Expand **Network name and other addresses** to change it or add another way to reach the same router. You’ll review all addresses before saving multiple destinations or editing a saved network.
 
 ## Explore your network
 
-- **Home** shows internet status, latency and current download and upload speeds. Tap the status for router performance or the clock for the activity log. If you see a weak signal warning, tap it to see the affected devices. Tap **Live** to change the chart period.
-- **Devices** shows the share of measured traffic for the two busiest devices and the remaining active devices. Tap a section of the bar or its label to filter the list. Tap it again or choose **Show all** to clear the selection. The percentages combine downloads and uploads. Private devices and devices without measurements are excluded, so the total can differ from the internet speed on Home.
-- **Wi-Fi** shows your channels in blue. Choose a band to see where they overlap nearby signals when the router has survey data. Each radio shows how often its channel was busy. Tap the radio for details or choose **Compare** to inspect nearby networks. Tap the weak signal count to see devices below −67 dBm. **Show all** returns to the overview. Use **Coverage** on your local Wi-Fi to save the median signal from ten readings per room.
-- **Insights** shows total data transferred over the selected period. Each bar estimates download and upload volume from completed speed readings. The router total can include the current interval. Drag across a chart to inspect a reading. Gaps indicate missing readings. **Apps since midnight** and DNS counts always refer to today. Choose **Daily usage** for daily totals, latency and device activity by hour.
+- **Home** shows internet status, latency and current download and upload speeds. Tap the status for router performance or the clock for the activity log. If you see a weak signal warning, tap it to see the affected devices. Tap **Live** to change the chart period. In Live, tap **Download** or **Upload** to switch the chart. Each direction has its own scale. If the router only sends the current upload speed, the upload chart starts when the phone connects. The line joins readings across a single missed interval. Drag to that time to see **No reading**. Longer gaps stay open.
+- **Devices** shows the share of measured traffic for the two busiest devices and the remaining active devices. Tap a group of colored ticks or its label to filter the list. Tap it again or choose **Show all** to clear the selection. The percentages combine downloads and uploads. Private devices and devices without measurements are excluded, so the total can differ from the internet speed on Home.
+- **Wi-Fi** shows your channels in blue. Choose a band to see where they overlap nearby signals when the router has survey data. Each radio shows how often its channel was busy. Tap the radio for details or choose **Compare** to inspect nearby networks. Tap the weak signal count to see devices below −67 dBm. **Show all** returns to the overview. Use **Coverage** on your local Wi-Fi to save the median signal from ten readings per room. Open a saved room’s menu to measure again or delete the room.
+- **Insights** shows total data transferred over the selected period. Each bar estimates download and upload volume from completed speed readings. The router total can include the current interval. Drag across a chart to inspect a reading. Gaps indicate missing readings. The period applies to **Data transferred**. **Apps today** and **DNS today** always refer to the current day. Choose **Daily usage and reliability** for daily totals, latency and device activity by hour.
 - **More** groups network reports, router settings and security controls. Search for a tool by name or task. Try “CPU” for performance or “tunnel” for remote access. Search also finds tools on other tabs.
 
-### Find a device
+In **Top apps today** and **Apps today**, the busiest app fills the meter. The other rows show usage relative to that app.
 
-On **Devices**, search by name, recognized brand, app or address. Use the menus to filter by status or sort by traffic, name or weakest signal. Sorting by signal shows strength in place of speed.
+A reading of **&lt;0.01 Mbps** means a small transfer is still in progress. **0 Mbps** means no traffic was measured.
 
-Lookout uses a device icon or the manufacturer’s logo. A type you chose on the dashboard takes priority over automatic recognition. With a dashboard key, your custom device pictures take priority over both. Private devices show a lock.
+### Use a tablet
 
-Tap a device to see its connection, speeds and controls. Its history chart shows downloads only. On iPhone, swipe up on the device sheet for all controls or down to return to the list. Tap the pencil to rename a device when you have administrator access.
+On iPad and Android tablets, **Home** shows live traffic and busy devices beside today’s top apps and recent activity. In **Devices**, select a device to see its details alongside the list. The selection stays in place when you rotate the tablet.
+
+**Wi-Fi** groups channels and network links beside signal strength. **Insights** puts app usage beside the transfer chart. Turn the tablet upright for a taller chart. **More** groups network and router tools alongside access and security.
+
+On a wide Android tablet, switch tabs along the left edge. On iPad, the tabs stay above the two columns. Rotate the tablet or resize its window to change the layout. A narrow window or larger text can switch back to one column.
+
+### Find and edit a device
+
+Search **Devices** by name, brand, app or address. Filter by status or sort by traffic, name, weakest signal or last seen. **Last seen** puts connected devices first, followed by the most recently seen offline devices.
+
+Tap a device to check its connection and speeds. Its history chart shows downloads only. On a phone, swipe up on the device sheet to see all controls. With a dashboard key, tap the pencil to change the name, choose the device type or pick and crop a picture. Review the changes before saving them on the router. A custom picture takes priority over the type or manufacturer logo. Remove the picture and choose **Automatic** to restore detection. Leave the name blank for automatic naming.
+
+Private devices show a lock. You can rename them, but pictures, type changes and connection details are unavailable until privacy mode is off.
+
+### Inspect connections
+
+Choose **Connections** on a device to search by destination, address, app, protocol or port. Pause the live list to inspect an entry. Pausing only freezes the list on the phone. With a dashboard key and **Site lists by device** enabled, choose **Saved** and select a recorded day to see available samples.
+
+### Review and share history
+
+With a dashboard key, choose **Insights → Daily usage and reliability** for 7, 30, 90 or 365 days. Choose a month for longer periods, then tap a day for totals and device activity. Reliability shows latency, packet loss and interruptions where the router recorded them. Outage times use the phone’s time zone. Missing readings don't count as successful checks.
+
+**More → Destinations** also supports up to 365 days. Longer ranges use available records from the router and its configured archive or sync destination. Choosing a year cannot recover days that were never recorded.
+
+Tap **CSV** to share daily totals and reliability, a day's device activity or destination estimates. Device exports include only known, non-private devices. Wait for older records to finish loading and retry failed downloads before sharing. Reports may include device names or network activity, so check the recipient before sending.
 
 ## Manage a router
 
 A dashboard key unlocks additional reports and controls. A paired phone can only read the current network snapshot. To switch to administrative access, tap the network name at the top, tap the current network, then choose **Edit network** and supply the dashboard key. Check every address in the review screen.
 
-With a fresh connection, you can rename a device, block or restore its access, change its privacy setting, assign or remove a VPN tunnel, manage domain rules and revoke paired phones. In **Wi-Fi → Access points**, add, rename, change the address of or remove an access point. Lookout asks for confirmation before applying these changes. The available actions depend on the router and its role.
+The controls below need a fresh reading. What you can change depends on the router, its role and its software version.
 
-Advanced tasks including configuring a VPN tunnel, setting up device sharing or sync destinations, installing a remote service, changing a Wi-Fi channel and downloading captures open the relevant dashboard page. Sign in separately in the browser if prompted. Lookout keeps the dashboard key out of the link.
+### Devices and activity
+
+Choose a device to pause recording, block or restore internet access, or change its VPN assignment. **Erase history** asks for confirmation. It permanently removes that device’s local records and queued uploads. Copies already delivered to a sync destination remain there. Turn on **Privacy mode** to stop collecting new records.
+
+**More → Activity log** searches the events available during this connection. The router supplies its most recent 400 events. Lookout can keep up to 2,000 in memory as new readings arrive. Switching networks clears that session’s history.
+
+### Wi-Fi
+
+- **Roaming today** shows when devices moved between access points, newest first. Tap a move to open that device. The day starts at the router’s midnight. The total can exceed the available details because the router keeps a limited history and private devices are excluded from the list.
+- **Channels** shows the latest survey from the router. Compare the choices for each band. **Review this change** shows the expected interruption and how many devices are affected. Wi-Fi may disconnect. Wait for the radio to settle before checking the result. If a previous channel is available, **Go back** asks for confirmation before changing it again. The app forgets that choice when it restarts.
+- **Access points** lets you add, rename, change the address of or remove an access point. Expand **Device sharing** to check its software, request a setup command, check the connection or stop sharing. Setup still requires running the command on the access point. Treat the command like a password.
+
+### Router and remote access
+
+- In **More → Settings**, choose the DNS provider if the router allows changes. Changing providers affects devices that use this router for DNS. Switching away from a custom provider replaces those settings.
+- Turn on **Performance monitoring** to see CPU and memory use by service. In **Performance**, CPU meters run from 0 to 100%. Memory meters compare each service with the one using the most memory. Expand a service to see its recorded CPU peak and the processes the router reports.
+- In **Remote access**, choose **Pair another phone**. On the other phone, scan the code within one minute to grant read-only access through the current address. **Revoke paired phones** also cancels unused codes.
+- While connected locally, you can start or stop supported remote services managed by Lookout and check whether a tunnel requires sign-in. Check the router’s last result before relying on a public hostname.
+- In **VPN**, open an existing connection to edit its name, DNS and what happens when it disconnects. Turning off or restarting a connection can interrupt devices using it.
+- In **Destinations**, choose **Download map data** if the router is missing its location table.
+
+### Cloud sync
+
+Open **Cloud sync** to add a database, webhook or metrics destination. Review what will be sent before saving. Enter a new secret if you change the destination address. Copy any newly generated token before leaving the screen.
+
+Expand a destination to test it, edit its settings or change **Send data**. Pausing keeps the destination. Removing it discards pending uploads after confirmation. If a database needs a table upgrade, review that separate confirmation first.
+
+### Tasks that still use the dashboard
+
+Use the dashboard for initial router setup, adding or removing VPN connections, installing remote services, advanced DNS and sync setup, and packet captures. Browser links require a separate sign-in and keep the dashboard key out of the URL.
 
 ## At home and away
 

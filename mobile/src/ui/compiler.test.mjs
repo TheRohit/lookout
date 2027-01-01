@@ -42,46 +42,166 @@ test('compiled views resolve the React memo sentinel through the global Symbol',
 // A real saved connection mounts the native tabs before the first response.
 // Render the production output with real hooks. The compiler can read a value
 // to memoize a callback even when FlatList has no rows and never invokes it.
-test('release tabs and feeds render before the first router snapshot', async (t) => {
+test('release tabs and feeds render before and after the first router snapshot', async (t) => {
   const { createElement } = require('react')
   const { renderToStaticMarkup } = require('react-dom/server')
   const Empty = () => null
+  const { demoState } = await import('../model/index.ts')
+  const sample = demoState()
+  let snapshot, split, platform
+  const modules = {
+    '@/onboarding/routes': await import('../onboarding/routes.ts'),
+    '@/access/oauth': await import('../access/oauth.ts'),
+    './primary': ({ title }) => title,
+    './edit-sheet-field': { EditField: ({ accessibilityLabel }) => accessibilityLabel },
+    '@/network/reports': await import('../network/reports.ts'),
+    '@/network/graph': await import('../network/graph.ts'),
+    '@/network/ap-link': await import('../network/ap-link.ts'),
+    '@/network/channel-plan': await import('../network/channel-plan.ts'),
+    '@/admin/sync-command': await import('../admin/sync-command.ts'),
+    '@/admin/vpn-command': await import('../admin/vpn-command.ts'),
+    './events-log': await import('../network/events-log.ts'),
+    '@/admin/distribution': await import('../admin/distribution.ts'),
+    '@/admin/filter': await import('../admin/filter.ts'),
+    '@/network/signal': await import('../network/signal.ts'),
+    '@/network/spectrum': await import('../network/spectrum.ts'),
+  }
+  const library = { current: { id: 'saved' }, source: { session: {} } }
   const views = new Proxy(
     {
-      useLibrary: () => ({ current: { id: 'saved' }, source: { session: {} } }),
-      useReading: () => ({}),
+      useLibrary: () => library,
+      useReading: () => ({ snapshot }),
+      useAdmin: () => ({ enabled: !!snapshot }),
+      useSplit: () => split,
+      useIsFocused: () => true,
+      useSyncActions: () => ({ enabled: !!snapshot }),
+      useReport: (op, parse, example) => ({
+        data: snapshot && typeof example === 'function' ? example() : undefined,
+        preview: false,
+        enabled: !!snapshot,
+      }),
+      useWindowDimensions: () => ({ width: split ? 1024 : 390, height: 844, fontScale: 1 }),
+      useStacked: () => false,
+      useSafeAreaInsets: () => ({ top: 0, left: 0, right: 0, bottom: 0 }),
+      option: { local: {}, tailscale: {}, cloudflare: {} },
+      StackTitle: Empty,
+      useLocalSearchParams: () => ({}),
+      ScrollView: ({ children }) => children,
+      View: ({ children }) => children,
+      Platform: {
+        get OS() {
+          return platform
+        },
+      },
       usePalette: () => ({}),
-      Stack: { SearchBar: Empty },
+      Stack: { SearchBar: Empty, Title: Empty, Screen: Empty },
       StyleSheet: { create: (styles) => styles },
       s: {},
     },
     { get: (target, key) => target[key] ?? Empty },
   )
   function load(name) {
+    if (Object.hasOwn(modules, name)) return modules[name]
     if (
       name.startsWith('@/') ||
-      ['./layout', 'react-native', 'react-native-svg', 'expo-router'].includes(name)
+      [
+        './layout',
+        './core',
+        'react-native',
+        'react-native-svg',
+        'react-native-safe-area-context',
+        'expo-router',
+      ].includes(name)
     )
       return views
     return require(name)
   }
   const tabs = readdirSync(src + 'app/(tabs)').filter((name) => !name.endsWith('.tsx'))
-  for (const file of [...tabs.map((name) => 'app/(tabs)/' + name + '/index.tsx'), 'network/feed.tsx']) {
-    await t.test(file, () => {
-      const { code } = transformFileSync(src + file, {
-        presets: [require.resolve('babel-preset-expo')],
-        envName: 'production',
-        caller: {
-          name: 'metro',
-          platform: 'ios',
-          isDev: false,
-          supportsReactCompiler: true,
-          supportsStaticESM: false,
+  function compile(file, overrides = {}) {
+    const { code } = transformFileSync(src + file, {
+      presets: [require.resolve('babel-preset-expo')],
+      envName: 'production',
+      caller: {
+        name: 'metro',
+        platform,
+        isDev: false,
+        supportsReactCompiler: true,
+        supportsStaticESM: false,
+      },
+    })
+    const exports = {}
+    new Function('require', 'exports', code)((name) => overrides[name] ?? load(name), exports)
+    return exports
+  }
+  for (platform of ['ios', 'android']) {
+    // Exercise the real editor hook before a snapshot exists and the
+    // embedded detail view when a tablet has a selected device.
+    modules['@/ui/device-detail'] = compile('ui/device-detail.tsx')
+    await t.test(platform + ' welcome and direct connection sheets', () => {
+      const children = ({ children }) => children
+      const art = compile('onboarding/network-art.tsx', {
+        'react-native-svg': {
+          __esModule: true,
+          default: children,
+          Path: ({ d }) => createElement('path', { d }),
         },
       })
-      const exports = {}
-      new Function('require', 'exports', code)(load, exports)
-      for (const live of [false, true]) renderToStaticMarkup(createElement(exports.default, { live }))
+      let window
+      const Welcome = compile('ui/welcome.tsx', {
+        '@/onboarding/network-art': art,
+        '@/ui/core': { ...views, Label: children, Surface: children, Line: Empty, AppIcon: Empty },
+        'react-native': { ...views, Pressable: children, useWindowDimensions: () => window },
+      }).default
+      for (const [width, height, fontScale] of [
+        [360, 640, 1],
+        [390, 844, 1.4],
+        [1024, 768, 1],
+      ]) {
+        window = { width, height, fontScale }
+        const welcome = renderToStaticMarkup(createElement(Welcome))
+        assert.match(welcome, /Connect to Lookout/)
+        assert.match(welcome, /Scan pairing code/)
+        assert.match(welcome, /Home Wi-Fi.*Private VPN.*Protected tunnel/)
+        assert.doesNotMatch(welcome, /NaN|Infinity/)
+        // Keep the dot grid batched rather than adding a native view per dot.
+        const paths = welcome.match(/<path /g) ?? []
+        assert.ok(paths.length > 0 && paths.length <= 10)
+      }
+      const Form = compile('ui/network-form.tsx').default
+      const initial = { name: '', key: '', local: '', tailscale: '', cloudflare: '' }
+      for (split of [false, true]) {
+        for (const initialVia of modules['@/onboarding/routes'].routes) {
+          const html = renderToStaticMarkup(createElement(Form, { initial, initialVia, guided: true }))
+          assert.match(html, /Dashboard address/)
+          assert.match(html, /Dashboard access key/)
+          assert.match(html, initialVia === 'cloudflare' ? /Sign in and connect/ : /Connect/)
+          assert.doesNotMatch(html, /Network name \(optional\)|Review network/)
+        }
+      }
     })
+    for (const file of [
+      ...tabs.map((name) => 'app/(tabs)/' + name + '/index.tsx'),
+      'network/feed.tsx',
+      ...[
+        'settings',
+        'performance',
+        'protection',
+        'remote',
+        'access-points',
+        'roaming',
+        'channels',
+        'sync',
+        'vpn',
+      ].map((name) => 'app/' + name + '.tsx'),
+    ]) {
+      await t.test(platform + ' ' + file, () => {
+        const Screen = compile(file).default
+        for (snapshot of [undefined, sample]) {
+          for (split of [false, true]) {
+            for (const live of [false, true]) renderToStaticMarkup(createElement(Screen, { live }))
+          }
+        }
+      })
+    }
   }
 })

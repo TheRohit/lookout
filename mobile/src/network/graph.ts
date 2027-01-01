@@ -58,3 +58,34 @@ export const stateName = (value: string) => {
   }
   return Object.hasOwn(values, value) ? values[value] : value.replaceAll('_', ' ')
 }
+
+// Radio IDs are scoped to a node. Group clients once rather than scanning
+// the entire device list again for every access point and radio.
+export function groupRadios(radios: Snapshot['radios'], clients: Snapshot['devices']) {
+  type Slots = Map<string, Snapshot['devices'] | null>
+  function group() {
+    return { radios: [] as Snapshot['radios'], byId: new Map() as Slots, byBand: new Map() as Slots }
+  }
+  const groups = new Map<string | null, ReturnType<typeof group>>()
+  for (const radio of radios) {
+    const entry = groups.get(radio.node) ?? group()
+    groups.set(radio.node, entry)
+    const rows: Snapshot['devices'] = []
+    entry.radios.push(radio)
+    entry.byId.set(radio.id, rows)
+    // A missing radio ID only has a safe fallback on a single-radio band.
+    if (radio.band) entry.byBand.set(radio.band, entry.byBand.has(radio.band) ? null : rows)
+  }
+  for (const client of clients) {
+    if (client.link !== 'wifi') continue
+    const group = groups.get(client.node)
+    if (!group) continue
+    const list = client.radio
+      ? group.byId.get(client.radio)
+      : client.band
+        ? group.byBand.get(client.band)
+        : null
+    list?.push(client)
+  }
+  return groups
+}

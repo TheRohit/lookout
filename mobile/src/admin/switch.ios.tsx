@@ -1,5 +1,5 @@
 import { Host, Toggle, Text } from '@expo/ui/swift-ui'
-import { disabled, foregroundStyle } from '@expo/ui/swift-ui/modifiers'
+import { disabled, foregroundStyle, tint } from '@expo/ui/swift-ui/modifiers'
 import { View } from 'react-native'
 import { s, usePalette } from '@/ui/core'
 import type { ToggleProps } from './switch'
@@ -14,7 +14,7 @@ export default function Setting({ title, detail, value, enabled, change }: Toggl
           onIsOnChange={(next) => {
             if (next !== value && enabled) change(next)
           }}
-          modifiers={[disabled(!enabled)]}
+          modifiers={[tint(p.blue), disabled(!enabled)]}
         >
           <Text>{title}</Text>
           <Text modifiers={[foregroundStyle(p.secondary)]}>{detail}</Text>

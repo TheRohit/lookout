@@ -1,3 +1,5 @@
+import { useSplit } from '@/ui/panes'
+import { DeviceDetail, useDeviceEditor } from '@/ui/device-detail'
 import { distribution } from '@/admin/distribution'
 import { DistributionStrip } from '@/admin/distribution-strip'
 import { useDeferredValue, useEffect, useMemo, useState } from 'react'
@@ -12,14 +14,29 @@ import { deviceList, type Filter, type Sort } from '@/admin/filter'
 import DeviceFilter from '@/admin/filter-control'
 import SortControl from '@/admin/sort-control'
 
-const sortLabels = { Traffic: 'Most traffic', Name: 'Name', Signal: 'Weakest signal' }
+const sortLabels = {
+  Traffic: 'Most traffic',
+  Name: 'Name',
+  Signal: 'Weakest signal',
+  'Last seen': 'Last seen',
+}
 
 export default function Devices() {
   const { snapshot } = useReading()
-  return snapshot ? <DeviceList d={snapshot} /> : <Page title="Devices" />
+  const { admin, edit, editor } = useDeviceEditor()
+  return (
+    <>
+      {snapshot ? <DeviceList d={snapshot} admin={admin} edit={edit} /> : <Page title="Devices" />}
+      {editor}
+    </>
+  )
 }
 
-function DeviceList({ d }: { d: Snapshot }) {
+function DeviceList({
+  d,
+  admin,
+  edit,
+}: { d: Snapshot } & Pick<ReturnType<typeof useDeviceEditor>, 'admin' | 'edit'>) {
   const { source } = useLibrary()
   const [input, setInput] = useState('')
   const q = useDeferredValue(input.trim())
@@ -52,6 +69,10 @@ function DeviceList({ d }: { d: Snapshot }) {
     const members = new Set(selected.devices.map((d) => d.mac))
     return results.filter((d) => members.has(d.mac))
   }, [results, selected])
+  const split = useSplit()
+  // A live traffic reorder must never change the device behind an open control.
+  const [picked, pick] = useState(() => devices[0]?.mac)
+  const active = split && devices.some((row) => row.mac === picked) ? picked : undefined
   const count =
     q || filter !== 'All'
       ? results.length + (results.length === 1 ? ' device' : ' devices')
@@ -60,6 +81,9 @@ function DeviceList({ d }: { d: Snapshot }) {
     <>
       <Toolbar title="Devices" />
       <Stack.SearchBar
+        headerIconColor={p.ink}
+        textColor={p.ink}
+        hintTextColor={p.secondary}
         placeholder="Name, brand, app or address"
         placement="integratedButton"
         allowToolbarIntegration={false}
@@ -67,108 +91,134 @@ function DeviceList({ d }: { d: Snapshot }) {
         onChangeText={(e) => setInput(e.nativeEvent.text)}
         onCancelButtonPress={() => setInput('')}
       />
-      <FlatList
-        data={devices}
-        keyExtractor={(d) => d.mac}
-        keyboardShouldPersistTaps="handled"
-        keyboardDismissMode="on-drag"
-        style={{ backgroundColor: p.bg }}
-        contentInsetAdjustmentBehavior="automatic"
-        contentContainerStyle={{
-          paddingHorizontal: 16,
-          paddingBottom: 140,
-          maxWidth: 760,
-          width: '100%',
-          alignSelf: 'center',
-        }}
-        refreshControl={source.session ? <Refresh /> : undefined}
-        initialNumToRender={10}
-        windowSize={5}
-        ListHeaderComponent={
-          <View style={{ paddingTop: 8, gap: 6, paddingBottom: 4 }}>
-            <Notice />
-            {total > 0 ? (
-              <DistributionStrip
-                shares={shares}
-                total={total}
-                count={count}
-                selected={selected?.id}
-                choose={choose}
-              />
-            ) : (
-              <Label muted>{count}</Label>
-            )}
-            <View
-              style={[
-                s.row,
-                {
-                  justifyContent: 'space-between',
-                  flexWrap: 'wrap',
-                  rowGap: 0,
-                  marginHorizontal: Platform.OS === 'ios' ? -10 : 0,
-                },
-              ]}
-            >
-              <DeviceFilter
-                value={filter}
-                change={(value) => {
-                  choose(undefined)
-                  setFilter(value)
-                }}
-              />
-              <SortControl
-                title={sort === 'Signal' ? 'Weakest first' : sort}
-                labels={sortLabels}
-                value={sort}
-                change={setSort}
-              />
-            </View>
-          </View>
-        }
-        ListEmptyComponent={
-          <View style={{ gap: 5, paddingTop: 42, alignItems: 'center' }}>
-            <AppIcon
-              name={
-                q
-                  ? { ios: 'magnifyingglass', android: 'search' }
-                  : { ios: 'laptopcomputer.and.iphone', android: 'devices' }
-              }
-              color={p.secondary}
-              size={36}
-            />
-            <Empty>
-              {q
-                ? 'No matches. Try a different name or address.'
-                : filter === 'Blocked'
-                  ? 'No devices are blocked.'
-                  : filter === 'Offline'
-                    ? 'No offline devices.'
-                    : 'Devices will appear here when they join the network.'}
-            </Empty>
-          </View>
-        }
-        renderItem={({ item, index }) => {
-          const first = index === 0
-          const last = index === devices.length - 1
-          return (
-            <View
-              style={[styles.edge, { backgroundColor: p.rule }, first && styles.top, last && styles.bottom]}
-            >
+      <View style={{ flex: 1, flexDirection: 'row', width: '100%', maxWidth: 1280, alignSelf: 'center' }}>
+        <FlatList
+          data={devices}
+          keyExtractor={(d) => d.mac}
+          keyboardShouldPersistTaps="handled"
+          keyboardDismissMode="on-drag"
+          style={{ backgroundColor: p.bg, flex: 1, maxWidth: split ? '48%' : undefined }}
+          contentInsetAdjustmentBehavior="automatic"
+          contentContainerStyle={{
+            paddingHorizontal: 16,
+            paddingBottom: 140,
+            maxWidth: 760,
+            width: '100%',
+            alignSelf: 'center',
+          }}
+          refreshControl={source.session ? <Refresh /> : undefined}
+          initialNumToRender={10}
+          windowSize={5}
+          ListHeaderComponent={
+            <View style={{ paddingTop: 8, gap: 6, paddingBottom: 4 }}>
+              <Notice />
+              {total > 0 ? (
+                <DistributionStrip
+                  shares={shares}
+                  total={total}
+                  count={count}
+                  selected={selected?.id}
+                  choose={choose}
+                />
+              ) : (
+                <Label muted>{count}</Label>
+              )}
               <View
                 style={[
-                  styles.cell,
-                  { backgroundColor: p.surface },
-                  first && styles.topInset,
-                  last && styles.bottomInset,
+                  s.row,
+                  {
+                    justifyContent: 'space-between',
+                    flexWrap: 'wrap',
+                    rowGap: 0,
+                    marginHorizontal: Platform.OS === 'ios' ? -10 : 0,
+                  },
                 ]}
               >
-                {!first && <Line inset={66} />}
-                <DeviceRow totalTraffic device={item} now={d.ts} signal={sort === 'Signal'} />
+                <DeviceFilter
+                  value={filter}
+                  change={(value) => {
+                    choose(undefined)
+                    setFilter(value)
+                  }}
+                />
+                <SortControl labels={sortLabels} value={sort} change={setSort} />
               </View>
             </View>
-          )
-        }}
-      />
+          }
+          ListEmptyComponent={
+            <View style={{ gap: 5, paddingTop: 42, alignItems: 'center' }}>
+              <AppIcon
+                name={
+                  q
+                    ? { ios: 'magnifyingglass', android: 'search' }
+                    : { ios: 'laptopcomputer.and.iphone', android: 'devices' }
+                }
+                color={p.secondary}
+                size={36}
+              />
+              <Empty>
+                {q
+                  ? 'No matches. Try a different name or address.'
+                  : filter === 'Blocked'
+                    ? 'No devices are blocked.'
+                    : filter === 'Offline'
+                      ? 'No offline devices.'
+                      : 'Devices will appear here when they join the network.'}
+              </Empty>
+            </View>
+          }
+          renderItem={({ item, index }) => {
+            const first = index === 0
+            const last = index === devices.length - 1
+            return (
+              <View
+                style={[styles.edge, { backgroundColor: p.rule }, first && styles.top, last && styles.bottom]}
+              >
+                <View
+                  style={[
+                    styles.cell,
+                    { backgroundColor: p.surface },
+                    first && styles.topInset,
+                    last && styles.bottomInset,
+                  ]}
+                >
+                  {!first && <Line inset={66} />}
+                  <DeviceRow
+                    totalTraffic
+                    device={item}
+                    now={d.ts}
+                    signal={sort === 'Signal'}
+                    select={split ? pick : undefined}
+                    selected={split ? item.mac === active : undefined}
+                  />
+                </View>
+              </View>
+            )
+          }}
+        />
+        {split && (
+          <View style={{ flex: 1.1, borderLeftWidth: StyleSheet.hairlineWidth, borderColor: p.rule }}>
+            {active ? (
+              <DeviceDetail key={active} mac={active} admin={admin} edit={edit} />
+            ) : (
+              <View
+                style={{ paddingHorizontal: 30, flex: 1, justifyContent: 'center', alignItems: 'center' }}
+              >
+                <AppIcon
+                  name={{ ios: 'laptopcomputer.and.iphone', android: 'devices' }}
+                  size={38}
+                  color={p.secondary}
+                />
+                <Empty>
+                  {devices.length
+                    ? 'Select a device to see its traffic and controls.'
+                    : 'No device selected.'}
+                </Empty>
+              </View>
+            )}
+          </View>
+        )}
+      </View>
     </>
   )
 }

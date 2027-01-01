@@ -8,6 +8,7 @@ import { Notice, Page, Refresh } from '@/ui/connection-state'
 import { AppIcon, bytes, clock, Label, Line, s, usePalette, Empty } from '@/ui/core'
 import { DeviceMark, WebGlyph } from '@/icons'
 import { Choices } from './layout'
+import { eventFilters, inFilter } from './events-log'
 
 type Item = {
   ts: number
@@ -18,7 +19,6 @@ type Item = {
   caption?: string
   size?: number | null
 }
-const events = ['All', 'Devices', 'Router', 'Warnings', 'Crashes']
 const eventTime = (ts: number, now: number) =>
   new Date(now * 1000).toDateString() === new Date(ts * 1000).toDateString()
     ? clock(ts)
@@ -41,7 +41,13 @@ function FeedList({ live, d }: { live: boolean; d: Snapshot }) {
     [input, setInput] = useState('')
   const q = useDeferredValue(input.trim().toLowerCase())
   const devices = useMemo(() => new Map([...d.devices, ...d.offline].map((item) => [item.mac, item])), [d])
-  const labels = live ? Array.from(new Set(['All', ...d.flows.map((f) => f.protocol), filter])) : events
+  const labels = live
+    ? Array.from(new Set(['All', ...d.flows.map((f) => f.protocol), filter]))
+    : [...eventFilters]
+  const { activity } = useReading()
+  const log = activity ?? d.events
+  // Connections count what is listed; events count against the whole log, as the dashboard does.
+  const total = live ? 0 : log.length
   const rows = useMemo(() => {
     const results: Item[] = []
     const byAddress = new Map(d.devices.map((item) => [item.ip ?? item.mac, item]))
@@ -61,14 +67,8 @@ function FeedList({ live, d }: { live: boolean; d: Snapshot }) {
         })
       }
     } else {
-      for (const e of d.events) {
-        if (filter === 'Devices' && !['join', 'leave', 'ip', 'roam'].includes(e.kind)) continue
-        if (
-          (filter === 'Router' && e.who !== 'router') ||
-          (filter === 'Crashes' && e.kind !== 'crash') ||
-          (filter === 'Warnings' && e.kind !== 'warn')
-        )
-          continue
+      for (const e of log) {
+        if (!inFilter(filter, e)) continue
         const owner = devices.get(e.who)
         results.push({
           ts: e.ts,
@@ -89,12 +89,17 @@ function FeedList({ live, d }: { live: boolean; d: Snapshot }) {
           ),
         )
       : results
-  }, [d, devices, filter, live, q])
+  }, [d, devices, filter, live, log, q])
   return (
     <>
       <Stack.SearchBar
+        headerIconColor={p.ink}
+        textColor={p.ink}
+        hintTextColor={p.secondary}
         placeholder={live ? 'Device, server or port' : 'Device or event'}
-        hideWhenScrolling={false}
+        placement="integratedButton"
+        allowToolbarIntegration={false}
+        hideWhenScrolling
         onChangeText={(e) => setInput(e.nativeEvent.text)}
         onCancelButtonPress={() => setInput('')}
       />
@@ -113,16 +118,13 @@ function FeedList({ live, d }: { live: boolean; d: Snapshot }) {
           <View style={{ gap: 6, paddingBottom: 4 }}>
             <Notice />
             <View
-              style={
-                !live && process.env.EXPO_OS === 'ios'
-                  ? [s.row, { justifyContent: 'space-between' }]
-                  : { gap: 6 }
-              }
+              style={!live ? [s.row, { justifyContent: 'space-between', flexWrap: 'wrap' }] : { gap: 12 }}
             >
               <Choices value={filter} labels={labels} change={setFilter} preferMenu={!live} />
               <Label muted>
-                {rows.length}{' '}
-                {rows.length === 1 ? (live ? 'connection' : 'event') : live ? 'connections' : 'events'}
+                {rows.length < total ? rows.length + ' of ' + total : rows.length}{' '}
+                {live ? 'connection' : 'event'}
+                {Math.max(rows.length, total) === 1 ? '' : 's'}
               </Label>
             </View>
           </View>
@@ -161,7 +163,7 @@ export function FeedRow({
 }) {
   const { source } = useLibrary(),
     p = usePalette()
-  const warning = ['warn', 'crash'].includes(r.kind)
+  const color = r.kind === 'crash' ? p.bad : r.kind === 'warn' ? p.amber : p.secondary
   return (
     <Pressable
       accessibilityRole={device ? 'button' : undefined}
@@ -200,7 +202,7 @@ export function FeedRow({
             )}
           </View>
         </View>
-        <Label muted style={{ color: warning ? p.bad : p.secondary }}>
+        <Label muted style={{ color }}>
           {keepUnits(r.text)}
         </Label>
         {live && (

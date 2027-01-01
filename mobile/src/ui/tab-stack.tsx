@@ -1,3 +1,4 @@
+import { PaneLayout } from './panes'
 import { Stack } from 'expo-router/stack'
 import { Platform, StyleSheet, View, useWindowDimensions } from 'react-native'
 import Svg, { Defs, LinearGradient, Rect, Stop } from 'react-native-svg'
@@ -30,16 +31,20 @@ const styles = StyleSheet.create({
 export default function TabStack() {
   const p = usePalette()
   return (
-    <View style={{ flex: 1 }}>
+    <PaneLayout>
       <Stack
         screenOptions={{
-          scrollEdgeEffects: { bottom: 'soft' },
+          // Keep large titles on the canvas and shield the collapsed toolbar
+          // from text and artwork as they scroll underneath it.
+          headerStyle: Platform.OS === 'ios' ? { backgroundColor: p.bg } : undefined,
+          headerLargeStyle: { backgroundColor: 'transparent' },
+          scrollEdgeEffects: { top: 'soft', bottom: 'soft' },
           headerShadowVisible: false,
           headerLargeTitleShadowVisible: false,
           contentStyle: { backgroundColor: p.bg },
         }}
       />
       <ScrollEdge />
-    </View>
+    </PaneLayout>
   )
 }

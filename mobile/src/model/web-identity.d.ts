@@ -1,3 +1,4 @@
+export const deviceTypes: Readonly<Record<string, string>>
 export function classify(device: {
   mac: string
   host: string | null

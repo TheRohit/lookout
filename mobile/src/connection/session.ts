@@ -1,3 +1,4 @@
+import { mergeLog, routerWindow, type LogEvent } from '../network/events-log.ts'
 import { withUploads } from './samples.ts'
 import { deviceImages } from './device-images.ts'
 import { parseState, type Snapshot } from '../model/index.ts'
@@ -11,6 +12,7 @@ import {
 } from '../transport/index.ts'
 
 export type Reading = {
+  activity?: readonly LogEvent[]
   snapshot?: Snapshot
   via?: Via
   error?: TransportError
@@ -69,10 +71,24 @@ export class Session {
 
   async command(action: Command) {
     const via = this.connectedRoute()
+    // Even a partial erase may have removed local files. Never retain the
+    // previous reading after a history request, including on timeout.
+    if (action.op === 'erase_history') {
+      try {
+        return await this.client.command(via, action)
+      } finally {
+        if (this.active && this.reading.via === via) {
+          this.reading = {}
+          this.refresh()
+        }
+      }
+    }
     const result = await this.client.command(via, action)
     // Update reports have their own status endpoint. Keep the live route
     // available for monitoring the install, including immediately after POST.
     if (
+      action.op !== 'sync_test' &&
+      action.op !== 'mobile_invite' &&
       action.op !== 'update_check' &&
       action.op !== 'update_install' &&
       this.active &&
@@ -130,7 +146,27 @@ export class Session {
         result.stale !== this.reading.stale ||
         result.via !== this.reading.via
       ) {
-        this.update({ snapshot, via: result.via, stale: result.stale, error: undefined, refreshing: false })
+        // Keep the overflow only while this authenticated reading lives. A
+        // revoke, erase or source change clears it with the rest of the state.
+        let activity: readonly LogEvent[] = snapshot.events
+        if (
+          snapshot.events.length >= routerWindow &&
+          this.reading.activity &&
+          result.via === this.reading.via
+        ) {
+          const hidden = new Set(
+            [...snapshot.devices, ...snapshot.offline].filter((d) => d.private).map((d) => d.mac),
+          )
+          activity = mergeLog(this.reading.activity, snapshot.events, (who) => hidden.has(who))
+        }
+        this.update({
+          activity,
+          snapshot,
+          via: result.via,
+          stale: result.stale,
+          error: undefined,
+          refreshing: false,
+        })
       }
       delay = result.delayMs
     } catch (cause) {

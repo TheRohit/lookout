@@ -69,7 +69,10 @@ export function DeviceVPN({
       <Section title="VPN">
         <Setting
           title={'Use ' + only.name}
-          detail={issue(only) ?? (only.state === 'off' ? 'This VPN is turned off.' : stateName(only.state))}
+          detail={
+            issue(only) ??
+            (only.state === 'off' ? 'This VPN is turned off.' : 'Tunnel · ' + stateName(only.state))
+          }
           enabled={admin.enabled && (!!item.tunnelId || !issue(only))}
           value={!!item.tunnelId}
           change={(on) => change(on ? only : undefined)}

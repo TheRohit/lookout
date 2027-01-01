@@ -82,7 +82,7 @@ const Mark = memo(function Mark({
   const logo = lookup<Artwork>(catalog.brands, brand)
   const wide =
     brand && ['samsung', 'sonos', 'sony', 'lenovo', 'asus', 'acer', 'bose', 'nokia'].includes(brand)
-  const inner = Math.round(size * (wide ? 1 : logo?.img ? 0.75 : 0.625))
+  const inner = Math.round(size * (wide ? 0.88 : logo?.img ? 0.75 : 0.625))
   return (
     <View
       style={[

@@ -1,5 +1,8 @@
-import { Pressable, View, useWindowDimensions } from 'react-native'
-import { AppIcon, Label, number, s, usePalette } from '@/ui/core'
+import { Meter } from '@/ui/meter'
+import { formatMbps } from '@/ui/measurements'
+import { usePaneDimensions } from '@/ui/panes'
+import { Pressable, View } from 'react-native'
+import { AppIcon, Label, s, touch, usePalette } from '@/ui/core'
 import type { Share } from './distribution'
 
 export function DistributionStrip({
@@ -16,7 +19,7 @@ export function DistributionStrip({
   choose: (id?: string) => void
 }) {
   const p = usePalette()
-  const { width, fontScale } = useWindowDimensions()
+  const { width, fontScale } = usePaneDimensions()
   const stack = (Math.min(width, 760) - 36) / fontScale < 325
   const colors = [p.plot, p.tertiary, p.mutedPlot]
   const groups = shares.map((share, i) => ({
@@ -25,7 +28,7 @@ export function DistributionStrip({
     onPress: () => choose(selected === share.id ? undefined : share.id),
     chosen: selected === share.id,
   }))
-  const rate = total < 0.01 ? '<0.01' : number(total)
+  const rate = formatMbps(total)
   return (
     <View style={{ gap: 4 }}>
       <View style={[s.row, { justifyContent: 'space-between', flexWrap: 'wrap', rowGap: 4 }]}>
@@ -40,9 +43,13 @@ export function DistributionStrip({
         {selected ? (
           <Pressable
             accessibilityRole="button"
-            hitSlop={6}
+            hitSlop={{ left: 10, right: 10 }}
             onPress={() => choose()}
-            style={[s.row, { gap: 5 }]}
+            // Full-height target inside the 34-point number row.
+            style={({ pressed }) => [
+              s.row,
+              { gap: 5, minHeight: touch, marginVertical: (34 - touch) / 2, opacity: pressed ? 0.55 : 1 },
+            ]}
           >
             <Label style={{ fontSize: 15 }}>Show all</Label>
             <AppIcon name={{ ios: 'xmark.circle.fill', android: 'cancel' }} color={p.tertiary} size={17} />
@@ -53,7 +60,7 @@ export function DistributionStrip({
           </Label>
         )}
       </View>
-      <View style={{ flexDirection: 'row', gap: 2, paddingVertical: 5 }}>
+      <View style={{ flexDirection: 'row', gap: 5, paddingVertical: 5 }}>
         {groups.map((g) => (
           <Pressable
             key={g.id}
@@ -62,15 +69,15 @@ export function DistributionStrip({
             onPress={g.onPress}
             style={({ pressed }) => ({
               flexGrow: g.fraction,
-              backgroundColor: g.color,
-              borderRadius: 3,
-              height: 13,
+              flexBasis: 0,
               opacity: pressed || (selected && !g.chosen) ? 0.28 : 1,
             })}
-          />
+          >
+            <Meter ratio={1} tint={g.color} />
+          </Pressable>
         ))}
       </View>
-      <View style={stack ? undefined : [s.row, { gap: 8 }]}>
+      <View style={stack ? undefined : [s.row, { gap: 12, alignItems: 'stretch' }]}>
         {groups.map((g) => (
           <Pressable
             key={g.id}
@@ -82,10 +89,10 @@ export function DistributionStrip({
             style={({ pressed }) => [
               s.row,
               {
-                minHeight: 44,
+                minHeight: touch,
                 gap: 6,
                 flex: stack ? undefined : g.id === 'others' ? 0.8 : 1,
-                alignItems: stack ? 'center' : 'flex-start',
+                alignItems: stack ? 'center' : 'stretch',
                 opacity: pressed ? 0.55 : 1,
               },
             ]}
@@ -99,11 +106,8 @@ export function DistributionStrip({
                 backgroundColor: g.color,
               }}
             />
-            <View style={[{ flex: 1, gap: 4 }, stack && s.row]}>
-              <Label
-                numberOfLines={stack ? 2 : 1}
-                style={{ flex: stack ? 1 : undefined, fontSize: 14, lineHeight: 20 }}
-              >
+            <View style={[{ flex: 1, gap: 4 }, stack ? s.row : { justifyContent: 'space-between' }]}>
+              <Label numberOfLines={2} style={{ flex: stack ? 1 : undefined, fontSize: 14, lineHeight: 20 }}>
                 {g.name}
               </Label>
               <Label

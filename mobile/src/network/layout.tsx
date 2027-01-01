@@ -26,22 +26,6 @@ export function DeviceRows({
   )
 }
 
-export function Meter({ ratio, tint }: { ratio: number; tint?: string }) {
-  const p = usePalette()
-  return (
-    <View style={{ height: 6, backgroundColor: p.rule, borderRadius: 3 }}>
-      <View
-        style={{
-          height: 6,
-          width: (100 * Math.min(1, Math.max(0, ratio)) + '%') as `${number}%`,
-          backgroundColor: tint ?? p.plot,
-          borderRadius: 3,
-        }}
-      />
-    </View>
-  )
-}
-
 export function Disclosure({
   title,
   description,
@@ -66,7 +50,7 @@ export function Disclosure({
         accessibilityRole="button"
         accessibilityState={{ expanded }}
         onPress={onPress}
-        style={({ pressed }) => [s.row, s.inset, { backgroundColor: pressed ? p.rule : p.surface }]}
+        style={({ pressed }) => [s.row, s.inset, { backgroundColor: pressed ? p.press : p.surface }]}
       >
         {leading}
         <View style={{ flex: 1, gap: 5 }}>

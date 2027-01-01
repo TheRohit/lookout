@@ -1,10 +1,11 @@
+import { Meter } from '@/ui/meter'
 import { dbm, signalQuality as quality } from '@/ui/measurements'
-import { useState, useRef, useEffect } from 'react'
-import { Alert, TextInput, View } from 'react-native'
+import { useState, useRef, useEffect, type ComponentRef } from 'react'
+import { ActionSheetIOS, Alert, findNodeHandle, Platform, Pressable, TextInput, View } from 'react-native'
 import { useIsFocused } from 'expo-router'
 import { report, useLibrary, useReading } from '@/connection/provider'
 import { Page } from '@/ui/connection-state'
-import { Section, Surface, Empty, s, Label, Line, usePalette } from '@/ui/core'
+import { AppIcon, Section, Surface, Empty, s, Label, Line, touch, usePalette } from '@/ui/core'
 import Action from '@/ui/action'
 import Primary from '@/ui/primary'
 import { Dashboard } from '@/ui/dashboard'
@@ -23,6 +24,7 @@ export default function Coverage() {
   const [last, setLast] = useState<number>()
   const p = usePalette(),
     focused = useIsFocused()
+  const roomInput = useRef<ComponentRef<typeof TextInput>>(null)
   const pending = useRef<AbortController | null>(null)
   useEffect(() => {
     setProgress(undefined)
@@ -42,11 +44,11 @@ export default function Coverage() {
     try {
       const sig: number[] = [],
         links: number[] = []
+      setProgress(0)
       let first = data,
         current = data
       for (let i = 0; i < 10; i++) {
         if (signal.aborted) return
-        setProgress(i)
         const start = Date.now()
         current = preview
           ? { ...data, sig: (data.sig ?? -52) + [1, -2, 1, -1, 0][i % 5] }
@@ -65,13 +67,13 @@ export default function Coverage() {
         sig.push(current.sig)
         if (current.link != null) links.push(current.link)
         setLast(current.sig)
+        setProgress(i + 1)
         if (i < 9)
           await new Promise((resolve) =>
             setTimeout(resolve, preview ? 220 : Math.max(0, 1000 - (Date.now() - start))),
           )
       }
       if (signal.aborted) return
-      setProgress(10)
       const reading = { band: current.band, sig: median(sig)!, link: median(links) }
       if (preview) {
         const old = saved?.find((r) => r.name === room)
@@ -115,6 +117,35 @@ export default function Coverage() {
       },
     ])
   }
+  function roomActions(name: string, anchor?: number) {
+    if (!available) return remove(name)
+    const repeat = () => {
+      edit(name)
+      roomInput.current?.focus()
+    }
+    if (Platform.OS === 'ios') {
+      ActionSheetIOS.showActionSheetWithOptions(
+        {
+          title: name,
+          options: ['Measure again', 'Delete room', 'Cancel'],
+          destructiveButtonIndex: 1,
+          cancelButtonIndex: 2,
+          anchor,
+          tintColor: p.blue,
+        },
+        (index) => {
+          if (index === 0) repeat()
+          if (index === 1) remove(name)
+        },
+      )
+    } else {
+      Alert.alert(name, undefined, [
+        { text: 'Cancel', style: 'cancel' },
+        { text: 'Delete room', onPress: () => remove(name) },
+        { text: 'Measure again', onPress: repeat },
+      ])
+    }
+  }
   const strength = last ?? data?.sig
   return (
     <Page>
@@ -133,30 +164,25 @@ export default function Coverage() {
                       <Label style={[s.number, { fontSize: 30, lineHeight: 38 }]}>
                         {dbm(strength)} · {quality(strength)}
                       </Label>
-                      <View style={{ flexDirection: 'row', gap: 3 }}>
-                        {Array.from({ length: 30 }, (_, i) => (
-                          <View
-                            key={i}
-                            style={{
-                              flex: 1,
-                              height: 18,
-                              borderRadius: 2,
-                              backgroundColor:
-                                i * 2 - 90 <= strength ? (strength >= -67 ? p.good : p.amber) : p.rule,
-                            }}
-                          />
-                        ))}
-                      </View>
+                      {progress == null && (
+                        <Meter ratio={(strength + 90) / 60} tint={strength >= -67 ? p.good : p.amber} />
+                      )}
                     </>
                   )}
-                  <Label muted>
-                    Stand in the room and hold your phone steady. Lookout saves the median of ten readings for
-                    this band.
-                  </Label>
+                  {progress == null ? (
+                    <Label muted>Stand in the room and hold your device steady for about 10 seconds.</Label>
+                  ) : (
+                    <>
+                      <Label muted>{progress === 10 ? 'Saving…' : progress + ' of 10 readings'}</Label>
+                      <Meter ratio={progress / 10} tint={p.green} />
+                    </>
+                  )}
                 </View>
                 <Line />
                 <TextInput
+                  ref={roomInput}
                   accessibilityLabel="Room name"
+                  returnKeyType="done"
                   placeholder="Room name"
                   placeholderTextColor={p.secondary}
                   value={name}
@@ -167,24 +193,24 @@ export default function Coverage() {
                 />
               </Surface>
               {progress != null ? (
-                <Action
-                  title={progress === 10 ? 'Saving…' : 'Stop measurement · ' + (progress + 1) + ' of 10'}
-                  press={() => {
-                    if (progress < 10) {
+                progress < 10 && (
+                  <Action
+                    title="Stop measurement"
+                    press={() => {
                       pending.current?.abort()
                       pending.current = null
                       setProgress(undefined)
                       setLast(undefined)
-                    }
-                  }}
-                />
+                    }}
+                  />
+                )
               ) : room && enabled ? (
                 <Primary title="Measure and save" press={measure} />
               ) : null}
             </View>
           ) : (
             <Surface>
-              <Empty>Open Lookout over the router’s local Wi-Fi to measure this phone’s signal.</Empty>
+              <Empty>Open Lookout over the router’s local Wi-Fi to measure this device’s signal.</Empty>
             </Surface>
           )}
           <Section title="Saved rooms">
@@ -192,18 +218,40 @@ export default function Coverage() {
             {saved?.map((r, i) => (
               <View key={r.name}>
                 {!!i && <Line />}
-                <View style={[s.inset, { gap: 6 }]}>
-                  <Label style={{ fontWeight: '600' }}>{r.name}</Label>
-                  {r.readings.map((v) => (
-                    <Label muted key={v.band}>
-                      {v.band} GHz · {v.sig == null ? 'No reading' : dbm(v.sig) + ' · ' + quality(v.sig)}
-                    </Label>
-                  ))}
+                <View style={[s.inset, s.row, { paddingRight: 6 }]}>
+                  <View style={{ flex: 1, gap: 4 }}>
+                    <Label style={{ fontWeight: '600' }}>{r.name}</Label>
+                    {!r.readings.length && <Label muted>Not measured</Label>}
+                    {r.readings.map((v) => (
+                      <Label muted key={v.band}>
+                        {v.band} GHz · {v.sig == null ? 'No reading' : dbm(v.sig) + ' · ' + quality(v.sig)}
+                      </Label>
+                    ))}
+                  </View>
                   {progress == null && enabled && (
-                    <View style={[s.row, { flexWrap: 'wrap' }]}>
-                      {available && <Action title="Measure again" press={() => edit(r.name)} />}
-                      <Action title="Delete" destructive press={() => remove(r.name)} />
-                    </View>
+                    <Pressable
+                      accessibilityRole="button"
+                      accessibilityLabel={(available ? 'Room actions for ' : 'Delete ') + r.name}
+                      onPress={(event) =>
+                        roomActions(r.name, findNodeHandle(event.currentTarget) ?? undefined)
+                      }
+                      style={({ pressed }) => ({
+                        width: touch,
+                        height: touch,
+                        alignItems: 'center',
+                        justifyContent: 'center',
+                        opacity: pressed ? 0.55 : 1,
+                      })}
+                    >
+                      <AppIcon
+                        name={
+                          available
+                            ? { ios: 'ellipsis', android: 'more_vert' }
+                            : { ios: 'trash', android: 'delete' }
+                        }
+                        color={available ? p.ink : p.bad}
+                      />
+                    </Pressable>
                   )}
                 </View>
               </View>

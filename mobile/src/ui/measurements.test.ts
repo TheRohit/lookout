@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
-import { keepUnits, rateDirection, signalQuality, combinedRate, dbm } from './measurements.ts'
+import { formatMbps, keepUnits, rateDirection, signalQuality, combinedRate, dbm } from './measurements.ts'
 
 test('keep network measurements together without modifying names or addresses', () => {
   assert.equal(keepUnits('Joined Home on 5 GHz.'), 'Joined Home on 5\u00a0GHz.')
@@ -34,4 +34,12 @@ test('signal indicators match the coverage thresholds', () => {
   ])
   assert.equal(dbm(-68), '−68\u00a0dBm')
   assert.equal(dbm(0), '0\u00a0dBm')
+})
+
+test('tiny transfers stay distinct from idle rates', () => {
+  assert.equal(formatMbps(0), '0')
+  assert.equal(formatMbps(0.001), '<0.01')
+  assert.equal(formatMbps(0.009), '<0.01')
+  assert.equal(formatMbps(0.01), '0.01')
+  assert.equal(formatMbps(82.4), '82.4')
 })

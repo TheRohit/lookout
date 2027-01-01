@@ -1,22 +1,26 @@
 import { SignalStrength } from './signal-strength'
-import { keepUnits, rateDirection, combinedRate } from './measurements'
+import { formatMbps, keepUnits, rateDirection, combinedRate } from './measurements'
 import { Pressable, View } from 'react-native'
 import { useLibrary } from '@/connection/provider'
 import { router } from 'expo-router'
 import { DeviceMark } from '@/icons'
 import type { Device } from '@/model'
-import { Label, AppIcon, elapsed, number, s, usePalette, useStacked } from './core'
+import { Label, AppIcon, elapsed, s, usePalette, useStacked } from './core'
 
 export function DeviceRow({
   device: d,
   now,
   signal = false,
   totalTraffic = false,
+  select,
+  selected,
 }: {
   device: Device
   now: number
   signal?: boolean
   totalTraffic?: boolean
+  select?: (mac: string) => void
+  selected?: boolean
 }) {
   const { source } = useLibrary()
   const p = usePalette(),
@@ -29,7 +33,7 @@ export function DeviceRow({
       : 'Private · Offline'
     : d.online
       ? [
-          d.blocked ? 'Blocked' : d.me ? 'This phone' : null,
+          d.blocked ? 'Blocked' : d.me ? 'This device' : null,
           connection,
           !d.me && !d.blocked ? d.apps[0] : null,
         ]
@@ -44,14 +48,16 @@ export function DeviceRow({
   return (
     <Pressable
       accessibilityRole="button"
+      accessibilityState={{ selected }}
       onPress={() => {
+        if (select) return select(d.mac)
         source.selectDevice(d.mac)
         router.push('/device')
       }}
       style={({ pressed }) => [
         s.row,
         s.inset,
-        { backgroundColor: pressed ? p.soft : p.surface, minHeight: 66, paddingVertical: 10 },
+        { backgroundColor: pressed || selected ? p.soft : p.surface, minHeight: 66, paddingVertical: 10 },
       ]}
     >
       <View
@@ -100,11 +106,18 @@ export function DeviceRow({
                     color: rate ? p.ink : p.secondary,
                   }}
                 >
-                  {prefix + number(rate) + '\u00a0Mbps'}
+                  {prefix + formatMbps(rate) + '\u00a0Mbps'}
                 </Label>
               ))}
       </View>
-      <AppIcon name={{ ios: 'chevron.right', android: 'chevron_right' }} color={p.tertiary} size={12} />
+      {!select && (
+        <AppIcon name={{ ios: 'chevron.right', android: 'chevron_right' }} color={p.tertiary} size={12} />
+      )}
+      {select && (
+        <View style={{ width: 16 }}>
+          {selected && <AppIcon name={{ ios: 'checkmark', android: 'check' }} color={p.ink} size={16} />}
+        </View>
+      )}
     </Pressable>
   )
 }

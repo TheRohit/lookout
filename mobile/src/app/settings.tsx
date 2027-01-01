@@ -1,3 +1,6 @@
+import { View } from 'react-native'
+import { Choices } from '@/network/layout'
+import { Label, s } from '@/ui/core'
 import { Dashboard } from '@/ui/dashboard'
 import { router, Stack } from 'expo-router'
 import { useLibrary, useReading } from '@/connection/provider'
@@ -6,6 +9,14 @@ import { Fact, Line, Section, Surface } from '@/ui/core'
 import { Permission, Row, useAdmin } from '@/admin/controls'
 import { SoftwareUpdate } from '@/admin/update'
 import Setting from '@/admin/switch'
+
+const resolvers = {
+  isp: 'Automatic',
+  google: 'Google (8.8.8.8)',
+  cloudflare: 'Cloudflare (1.1.1.1)',
+  custom: 'Custom',
+}
+const providers = ['isp', 'cloudflare', 'google'] as const
 
 export default function Settings() {
   const { snapshot: d } = useReading()
@@ -16,6 +27,7 @@ export default function Settings() {
       <Stack.Title>Settings</Stack.Title>
       <Surface>
         <Row
+          navigation
           title={current?.name ?? 'Networks'}
           detail="Switch networks or edit your connection"
           icon={{ ios: 'server.rack', android: 'dns' }}
@@ -25,28 +37,61 @@ export default function Settings() {
       {d && (
         <>
           <Section title="Access and security">
+            {d.admin.dns && (
+              <>
+                {d.admin.dns.editable && admin.enabled ? (
+                  <View style={[s.row, s.inset, { justifyContent: 'space-between', flexWrap: 'wrap' }]}>
+                    <Label>DNS provider</Label>
+                    <Choices
+                      preferMenu
+                      label="DNS provider"
+                      labels={providers.map((id) => resolvers[id])}
+                      value={resolvers[d.admin.dns.provider]}
+                      change={(label) => {
+                        const provider = providers.find((id) => resolvers[id] === label)
+                        if (!provider || provider === d.admin.dns?.provider) return
+                        admin.confirm({
+                          title: 'Change DNS for this network?',
+                          detail:
+                            (provider === 'isp'
+                              ? 'Use DNS servers from your internet provider.'
+                              : 'Send DNS lookups to ' + label + '.') +
+                            ' This affects every device using the router for DNS.' +
+                            (d.admin.dns?.provider === 'custom'
+                              ? ' This replaces your custom settings.'
+                              : ''),
+                          confirm: 'Change DNS',
+                          success: 'DNS provider changed.',
+                          command: { op: 'dns_provider', body: { provider } },
+                        })
+                      }}
+                    />
+                  </View>
+                ) : (
+                  <Row
+                    title="DNS provider"
+                    value={resolvers[d.admin.dns.provider]}
+                    detail={!d.admin.dns.editable ? 'Managed by the router’s DNS service.' : undefined}
+                  />
+                )}
+                <Line />
+              </>
+            )}
+
             {!d.router.ap && (
               <>
                 <Row
-                  title="Ad blocker"
-                  icon={{ ios: 'shield.lefthalf.filled', android: 'shield' }}
+                  title="Ad blocking"
+                  navigation
                   value={d.admin.protection ? (d.admin.protection.on ? 'On' : 'Off') : 'Unavailable'}
                   onPress={() => router.push('/protection')}
                 />
-                <Line inset={50} />
+                <Line />
               </>
             )}
-            <Row
-              title="Remote access"
-              icon={{ ios: 'network', android: 'language' }}
-              onPress={() => router.push('/remote')}
-            />
-            <Line inset={50} />
-            <Row
-              title="Cloud sync"
-              icon={{ ios: 'icloud', android: 'cloud' }}
-              onPress={() => router.push('/sync')}
-            />
+            <Row title="Remote access" navigation onPress={() => router.push('/remote')} />
+            <Line />
+            <Row title="Cloud sync" navigation onPress={() => router.push('/sync')} />
           </Section>
           <Section title={d.router.ap ? 'Access point' : 'Router'}>
             <Fact label="Model" value={d.router.model || d.router.name} />
@@ -54,18 +99,38 @@ export default function Settings() {
             {!admin.paired && (
               <>
                 <SoftwareUpdate />
-                <Line inset={50} />
+                <Line />
               </>
             )}
-            <Row
-              title="Diagnostics"
-              icon={{ ios: 'stethoscope', android: 'monitor_heart' }}
-              onPress={() => router.push('/diagnostics')}
-            />
+            <Row title="Diagnostics" navigation onPress={() => router.push('/diagnostics')} />
           </Section>
-          {(d.admin.domains != null || d.admin.updates != null) && (
+          {(d.admin.domains != null || d.admin.updates != null || d.admin.performance != null) && (
             <>
               <Section title="Preferences">
+                {d.admin.performance != null && (
+                  <>
+                    <Setting
+                      title="Performance monitoring"
+                      detail="Keep processor and memory readings by service."
+                      value={d.admin.performance}
+                      enabled={admin.enabled}
+                      change={(performance) =>
+                        admin.confirm({
+                          title: performance
+                            ? 'Start performance monitoring?'
+                            : 'Stop performance monitoring?',
+                          detail: performance
+                            ? 'The router will collect usage by service.'
+                            : 'Service charts and process readings will stop updating.',
+                          confirm: performance ? 'Start' : 'Stop',
+                          success: performance ? 'Monitoring enabled.' : 'Monitoring stopped.',
+                          command: { op: 'features', body: { performance } },
+                        })
+                      }
+                    />
+                    {(d.admin.domains != null || d.admin.updates != null) && <Line />}
+                  </>
+                )}
                 {d.admin.domains != null && (
                   <Setting
                     title="Site lists by device"

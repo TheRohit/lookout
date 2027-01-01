@@ -1,8 +1,9 @@
+import { formatMbps } from '@/ui/measurements'
 import { scaleFor, series, indexAt, xAt, yAt } from './plot'
 import { useId, useMemo, useRef, useState } from 'react'
-import { View, type GestureResponderEvent } from 'react-native'
+import { Pressable, View, type GestureResponderEvent } from 'react-native'
 import Svg, { Path, Circle, Line, Defs, LinearGradient, Stop } from 'react-native-svg'
-import { Label, s, number, usePalette, useStacked, clock, AppIcon } from './core'
+import { Label, s, usePalette, useStacked, clock, AppIcon } from './core'
 
 type Value = number | null
 function Metric({
@@ -10,7 +11,11 @@ function Metric({
   up,
   stacked,
   prominent,
+  selected,
+  onSelect,
 }: {
+  selected?: boolean
+  onSelect?: (upload: boolean) => void
   prominent?: boolean
   value: Value
   up: boolean
@@ -18,8 +23,8 @@ function Metric({
 }) {
   const p = usePalette(),
     color = up ? p.green : p.plot
-  return (
-    <View style={{ flex: stacked ? undefined : 1, gap: 4 }} accessible>
+  const metric = (
+    <View style={{ gap: 4 }}>
       <View style={[s.row, { gap: 5 }]}>
         <AppIcon
           size={16}
@@ -30,7 +35,7 @@ function Metric({
               : { ios: 'arrow.down', android: 'arrow_downward' }
           }
         />
-        <Label muted style={{ fontWeight: '500' }}>
+        <Label muted style={{ fontWeight: selected ? '600' : '500', color: selected ? p.ink : p.secondary }}>
           {up ? 'Upload' : 'Download'}
         </Label>
       </View>
@@ -44,7 +49,7 @@ function Metric({
             { fontSize: prominent ? 39 : 34, lineHeight: prominent ? 46 : 42, letterSpacing: -1.2 },
           ]}
         >
-          {value == null ? '—' : number(value)}
+          {value == null ? '—' : formatMbps(value)}
         </Label>
         {value != null && (
           <Label muted style={{ fontSize: 13 }}>
@@ -54,27 +59,61 @@ function Metric({
       </View>
     </View>
   )
-}
-export function Rates({ down, up, prominent }: { prominent?: boolean; down: Value; up: Value }) {
-  const stacked = useStacked()
-  return (
-    <View style={{ flexDirection: stacked ? 'column' : 'row', gap: 12 }}>
-      <Metric prominent={prominent} stacked={stacked} value={down} up={false} />
-      <Metric prominent={prominent} stacked={stacked} value={up} up />
+  const style = { flex: stacked ? undefined : 1 }
+  return onSelect ? (
+    <Pressable
+      accessibilityRole="button"
+      accessibilityState={{ selected }}
+      accessibilityHint={'Show ' + (up ? 'upload' : 'download') + ' history'}
+      style={({ pressed }) => [style, { opacity: pressed ? 0.55 : 1 }]}
+      onPress={() => onSelect(up)}
+    >
+      {metric}
+    </Pressable>
+  ) : (
+    <View style={style} accessible>
+      {metric}
     </View>
   )
 }
-const noSeries: Value[] = []
-export function TrafficChart({
+export function Rates({
   down,
-  up = noSeries,
+  up,
+  prominent,
+  selected,
+  onSelect,
+}: {
+  prominent?: boolean
+  down: Value
+  up: Value
+  selected?: boolean
+  onSelect?: (upload: boolean) => void
+}) {
+  const stacked = useStacked()
+  return (
+    <View style={{ flexDirection: stacked ? 'column' : 'row', gap: 12 }}>
+      <Metric
+        prominent={prominent}
+        stacked={stacked}
+        value={down}
+        up={false}
+        selected={selected === false}
+        onSelect={onSelect}
+      />
+      <Metric prominent={prominent} stacked={stacked} value={up} up selected={selected} onSelect={onSelect} />
+    </View>
+  )
+}
+export function TrafficChart({
+  values,
+  upload = false,
   end,
   span,
   live = false,
   mode = 'detail',
 }: {
-  down: Value[]
-  up?: Value[]
+  values: Value[]
+  upload?: boolean
   end: number
   span: number
   live?: boolean
@@ -84,12 +123,13 @@ export function TrafficChart({
     [selection, select] = useState<number>()
   const p = usePalette(),
     id = 'traffic' + useId().replace(/[^a-z0-9]/gi, '')
-  const count = Math.max(down.length, up.length)
+  const count = values.length
+  const color = upload ? p.green : p.plot
   const start = useRef({ x: 0, y: 0 })
   const height = mode === 'overview' ? 132 : 146
-  const { peak, scale, width, d, u } = useMemo(() => {
+  const { peak, scale, width, d } = useMemo(() => {
     const max = (max: number, n: Value) => Math.max(max, n ?? 0)
-    const peak = up.reduce<number>(max, down.reduce<number>(max, 0))
+    const peak = values.reduce<number>(max, 0)
     const scale = scaleFor(peak)
     const gutter = Math.max(30, 8 * Math.max(String(scale).length, String(scale / 2).length) + 6)
     const width = Math.max(0, container - Math.min(60, gutter))
@@ -97,19 +137,20 @@ export function TrafficChart({
       peak,
       scale,
       width,
-      d: series(down, count, width, scale, height),
-      u: series(up, count, width, scale, height),
+      d: series(values, count, width, scale, height, upload),
     }
-  }, [down, up, container, count, height])
-  if (!d.line && !u.line) return <Label muted>Traffic history isn’t available yet.</Label>
+  }, [values, container, count, height, upload])
+  if (!d.line) return <Label muted>Traffic history isn’t available yet.</Label>
   const i = Math.min(count - 1, selection ?? count - 1),
     x = xAt(i, count, width)
-  const direction = !u.line ? 'Download' : !d.line ? 'Upload' : null
+  const direction = upload ? 'Upload' : 'Download'
   const selected = selection != null
   const stamp = (t: number) =>
     span >= 86400
       ? new Date(t * 1000).toLocaleDateString(undefined, { month: 'short', day: 'numeric' })
-      : clock(t)
+      : span < 60
+        ? new Date(t * 1000).toLocaleTimeString()
+        : clock(t)
   const t = count === 1 ? end : end - span * (1 - i / (count - 1))
   const stampAt =
     span >= 86400
@@ -117,12 +158,8 @@ export function TrafficChart({
       : span < 600
         ? new Date(t * 1000).toLocaleTimeString()
         : clock(t)
-  const missing = down[i] == null && up[i] == null
-  const caption = missing
-    ? stampAt + ' · No reading'
-    : [stampAt, down[i] != null ? '↓ ' + number(down[i]) : null, up[i] != null ? '↑ ' + number(up[i]) : null]
-        .filter(Boolean)
-        .join('   ') + ' Mbps'
+  const v = values[i]
+  const caption = stampAt + ' · ' + (v == null ? 'No reading' : direction + ' ' + formatMbps(v) + ' Mbps')
   function move(e: GestureResponderEvent) {
     select(indexAt(e.nativeEvent.locationX, count, width))
   }
@@ -132,7 +169,7 @@ export function TrafficChart({
       onLayout={(e) => setWidth(e.nativeEvent.layout.width)}
       accessible
       accessibilityRole="adjustable"
-      accessibilityLabel={(direction ?? 'Traffic') + ' in megabits per second'}
+      accessibilityLabel={direction + ' in megabits per second'}
       accessibilityHint="Slide across the chart to inspect readings."
       accessibilityValue={{ text: caption }}
       accessibilityActions={[{ name: 'increment' }, { name: 'decrement' }]}
@@ -174,8 +211,8 @@ export function TrafficChart({
             <Svg width={width} height={height}>
               <Defs>
                 <LinearGradient id={id} x1="0" y1="0" x2="0" y2="1">
-                  <Stop offset="0" stopColor={p.plot} stopOpacity={0.2} />
-                  <Stop offset="1" stopColor={p.plot} stopOpacity={0.02} />
+                  <Stop offset="0" stopColor={color} stopOpacity={0.2} />
+                  <Stop offset="1" stopColor={color} stopOpacity={0.02} />
                 </LinearGradient>
               </Defs>
               {[0, 0.5, 1].map((f) => (
@@ -195,41 +232,21 @@ export function TrafficChart({
                 <Path
                   d={d.line}
                   fill="none"
-                  stroke={p.plot}
+                  stroke={color}
                   strokeWidth={2.4}
                   strokeLinejoin="round"
                   strokeLinecap="round"
                 />
               )}
-              {!!u.line && (
-                <Path
-                  d={u.line}
-                  fill="none"
-                  stroke={p.green}
-                  strokeWidth={1.85}
-                  strokeLinejoin="round"
-                  strokeLinecap="round"
-                />
-              )}
               {selected && <Line x1={x} x2={x} y1={2} y2={height - 4} stroke={p.secondary} />}
-              {down[i] != null && (
+              {values[i] != null && (
                 <Circle
                   cx={x}
-                  cy={yAt(down[i], scale, height)}
+                  cy={yAt(values[i], scale, height)}
                   r={4.6}
                   stroke={p.surface}
                   strokeWidth={1.8}
-                  fill={p.plot}
-                />
-              )}
-              {up[i] != null && (
-                <Circle
-                  cx={x}
-                  cy={yAt(up[i], scale, height)}
-                  r={3.6}
-                  stroke={p.surface}
-                  strokeWidth={1.5}
-                  fill={p.green}
+                  fill={color}
                 />
               )}
             </Svg>
@@ -254,7 +271,7 @@ export function TrafficChart({
                     : stamp(end - span)}
             </Label>
             <Label muted style={{ fontSize: 13 }}>
-              {direction ? direction + ' peak' : 'Peak'} {number(peak)} Mbps
+              {direction} peak {formatMbps(peak)} Mbps
             </Label>
             <Label muted style={{ fontSize: 13 }}>
               {live ? 'Now' : stamp(end)}

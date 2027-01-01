@@ -1,3 +1,10 @@
+export function calendarDay(date: string) {
+  return (
+    /^\d{4}-\d\d-\d\d$/.test(date) &&
+    Number.isFinite(Date.parse(date)) &&
+    new Date(date).toISOString().slice(0, 10) === date
+  )
+}
 export const obj = (x: unknown): Record<string, unknown> =>
   x && typeof x === 'object' && !Array.isArray(x) ? (x as Record<string, unknown>) : {}
 export const rows = (x: unknown) => (Array.isArray(x) ? x.map(obj) : [])
@@ -5,22 +12,22 @@ export const str = (x: unknown) => (typeof x === 'string' ? x : '')
 export const num = (x: unknown) => (typeof x === 'number' && Number.isFinite(x) ? x : null)
 const positive = (x: unknown) => Math.max(0, num(x) ?? 0)
 const sum = (x: unknown) => (Array.isArray(x) ? x.reduce<number>((t, n) => t + positive(n), 0) : 0)
-export function days(raw: unknown) {
+export function days(raw: unknown, includeDevices = true) {
   const input = obj(raw)
   return Object.entries(obj(input.days))
-    .filter(([k]) => /^\d{4}-\d\d-\d\d$/.test(k))
+    .filter(([k]) => calendarDay(k))
     .map(([date, v]) => {
       const d = obj(v),
-        samples = sum(d.pn),
+        samples = Array.isArray(d.p) ? sum(d.pn) : 0,
         rx = num(d.rx),
         tx = num(d.tx)
-      const devices = Object.entries(obj(d.dev))
+      const devices = Object.entries(includeDevices ? obj(d.dev) : {})
         .map(([id, value]) => {
           const record = obj(value)
           const hours = Array.from({ length: 24 }, (_, i) =>
             Array.isArray(record.h) ? Math.min(60, positive(record.h[i])) : 0,
           )
-          return { id, hours, minutes: sum(hours) }
+          return { id: id.toLowerCase(), hours, minutes: sum(hours) }
         })
         .sort((a, b) => b.minutes - a.minutes)
       return {

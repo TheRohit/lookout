@@ -1,3 +1,5 @@
+import { number } from './measurements'
+import { usePaneDimensions } from '@/ui/panes'
 import { type ReactNode } from 'react'
 import {
   Platform,
@@ -15,15 +17,20 @@ import { useLibrary } from '@/connection/provider'
 
 // Keep surfaces and data colors aligned with router/www/design.css.
 const light = {
+  channelOpacity: 0.09,
   bg: '#F5F5F6',
+  sheet: '#F5F5F6',
   surface: '#FFFFFF',
   soft: '#EBEBEE',
   rule: '#DDDEE1',
+  tickTrack: '#E5E5E8',
+  press: '#E4E4E7',
   mutedPlot: '#BFC0C6',
   ink: '#18181B',
   secondary: '#52525B',
   tertiary: '#71717A',
   blue: '#1B4ED8',
+  link: '#1B4ED8',
   plot: '#3B82F6',
   green: '#10B981',
   amber: '#B45309',
@@ -31,15 +38,21 @@ const light = {
   good: '#047857',
 }
 const dark = {
+  channelOpacity: 0.24,
   bg: '#000000',
+  sheet: Platform.OS === 'ios' ? '#1C1C1E' : '#191919',
   surface: '#111111',
-  soft: '#1A1A1A',
+  soft: '#262626',
   rule: '#FFFFFF14',
+  tickTrack: '#343437',
+  // An 8% rule barely shows as a pressed fill on black.
+  press: '#323232',
   mutedPlot: '#505056',
   ink: '#F5F5F5',
   secondary: '#A3A3A3',
   tertiary: '#8F8F8F',
   blue: '#346BF1',
+  link: '#60A5FA',
   plot: '#60A5FA',
   green: '#10B981',
   amber: '#FBBF24',
@@ -47,8 +60,10 @@ const dark = {
   good: '#34D399',
 }
 export const usePalette = () => (useColorScheme() === 'dark' ? dark : light)
+// Smallest touch target each platform asks for.
+export const touch = Platform.OS === 'ios' ? 44 : 48
 export const useStacked = () => {
-  const { fontScale, width } = useWindowDimensions()
+  const { fontScale, width } = usePaneDimensions()
   return width / fontScale < 295
 }
 export const s = StyleSheet.create({
@@ -107,8 +122,9 @@ export function Toolbar({ title, home }: { title: string; home?: boolean }) {
         s.row,
         {
           maxWidth: width * (home ? 0.65 : 0.4),
-          height: 44,
-          paddingHorizontal: 10,
+          height: touch,
+          paddingStart: home && !ios ? 0 : 10,
+          paddingEnd: 10,
           gap: 7,
           opacity: pressed ? 0.55 : 1,
         },
@@ -117,7 +133,7 @@ export function Toolbar({ title, home }: { title: string; home?: boolean }) {
       <Label
         maxFontSizeMultiplier={1.25}
         numberOfLines={1}
-        style={{ flexShrink: 1, fontWeight: home ? '600' : '500', fontSize: home ? 18 : 15 }}
+        style={{ flexShrink: 1, fontWeight: home && !ios ? '600' : '500', fontSize: home && !ios ? 18 : 15 }}
       >
         {current?.name ?? 'Networks'}
       </Label>
@@ -127,17 +143,30 @@ export function Toolbar({ title, home }: { title: string; home?: boolean }) {
   return (
     <>
       <Stack.Screen options={{ title }} />
-      {home ? (
+      {home && !(Platform.OS === 'ios' && Platform.isPad) ? (
         <Stack.Title asChild>
           <View />
         </Stack.Title>
       ) : (
-        <Stack.Title large={ios}>{title}</Stack.Title>
+        <Stack.Title large={ios}>{home ? 'Home' : title}</Stack.Title>
       )}
       <Stack.Toolbar placement={ios || home ? 'left' : 'right'} asChild>
         {selector}
       </Stack.Toolbar>
-      {home && (
+      {home && !ios && (
+        <Stack.Toolbar placement="right" asChild>
+          <Pressable
+            accessibilityRole="button"
+            accessibilityLabel="Activity log"
+            onPress={() => router.push('/activity')}
+            android_ripple={{ color: p.press, borderless: true }}
+            style={{ width: 48, height: 48, alignItems: 'center', justifyContent: 'center' }}
+          >
+            <AppIcon name={{ ios: 'clock.arrow.circlepath', android: 'history' }} size={24} />
+          </Pressable>
+        </Stack.Toolbar>
+      )}
+      {home && ios && (
         <Stack.Toolbar placement="right">
           <Stack.Toolbar.Button
             icon="clock.arrow.circlepath"
@@ -149,7 +178,20 @@ export function Toolbar({ title, home }: { title: string; home?: boolean }) {
     </>
   )
 }
-export function Heading({ title, action, press }: { title: string; action?: string; press?: () => void }) {
+// Align the text in a full-size toolbar control with a section heading.
+export const headingOffset = (25 - touch) / 2
+
+export function Heading({
+  title,
+  action,
+  press,
+  immediate,
+}: {
+  title: string
+  action?: string
+  press?: () => void
+  immediate?: boolean
+}) {
   const p = usePalette()
   return (
     <View style={[s.row, { justifyContent: 'space-between', flexWrap: 'wrap' }]}>
@@ -161,13 +203,25 @@ export function Heading({ title, action, press }: { title: string; action?: stri
       </Label>
       {action && (
         <Pressable
-          hitSlop={10}
+          hitSlop={{ left: 10, right: 10 }}
           accessibilityRole="button"
           onPress={press}
-          style={({ pressed }) => [s.row, { gap: 4, opacity: pressed ? 0.55 : 1 }]}
+          // Full-height target that does not push the rows around the heading apart.
+          style={({ pressed }) => [
+            s.row,
+            { gap: 4, minHeight: touch, marginVertical: headingOffset, opacity: pressed ? 0.55 : 1 },
+          ]}
         >
-          <Label style={{ fontSize: 15, fontWeight: '500' }}>{action}</Label>
-          <AppIcon name={{ ios: 'chevron.right', android: 'chevron_right' }} color={p.secondary} size={12} />
+          <Label style={{ fontSize: 15, fontWeight: '500', color: immediate ? p.blue : p.ink }}>
+            {action}
+          </Label>
+          {!immediate && (
+            <AppIcon
+              name={{ ios: 'chevron.right', android: 'chevron_right' }}
+              color={p.secondary}
+              size={12}
+            />
+          )}
         </Pressable>
       )}
     </View>
@@ -186,15 +240,17 @@ export function Section({
   children,
   action,
   press,
+  immediate,
 }: {
   title: string
+  immediate?: boolean
   children: ReactNode
   action?: string
   press?: () => void
 }) {
   return (
     <View style={{ gap: 10 }}>
-      <Heading {...{ title, action, press }} />
+      <Heading {...{ title, action, press, immediate }} />
       <Surface>{children}</Surface>
     </View>
   )
@@ -227,9 +283,7 @@ export const Empty = ({ children }: { children: ReactNode }) => (
     {children}
   </Label>
 )
-export function number(n: number) {
-  return String(Number(n.toFixed(n >= 100 ? 0 : n > 0 && n < 1 ? 2 : 1)))
-}
+export { number }
 export function bytes(n: number | null) {
   if (n == null) return '—'
   let u = 0

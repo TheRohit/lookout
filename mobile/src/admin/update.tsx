@@ -8,7 +8,7 @@ export function SoftwareUpdate() {
   return (
     <Row
       title="Lookout update"
-      icon={{ ios: 'arrow.down.circle', android: 'download' }}
+      navigation
       value={data?.running ? data.status : (data?.latest ?? data?.current)}
       detail={data?.latest && !data.running ? data.status : undefined}
       onPress={() => router.push('/update')}

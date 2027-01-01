@@ -61,7 +61,11 @@ export function useAdmin() {
 }
 
 type Access = ReturnType<typeof useAdmin>
-export function Permission({ admin }: { admin: Access }) {
+export function Permission({
+  admin,
+}: {
+  admin: Pick<Access, 'paired' | 'pending' | 'message' | 'simulated'>
+}) {
   const { current } = useLibrary()
   const p = usePalette()
   if (admin.paired && current)
@@ -69,6 +73,7 @@ export function Permission({ admin }: { admin: Access }) {
       <Surface>
         <Row
           icon={{ ios: 'lock', android: 'lock' }}
+          navigation
           title="Read-only access"
           detail="Add your dashboard key to change router settings."
           onPress={() => router.push({ pathname: '/connect', params: { id: current.id } })}
@@ -99,32 +104,41 @@ type RowProps = {
   icon?: SymbolViewProps['name']
   onPress?: () => void
   disabled?: boolean
+  navigation?: boolean
   danger?: boolean
   value?: string
 }
-export function Row({ title, detail, icon, onPress, disabled = false, danger, value }: RowProps) {
+export function Row({ title, detail, icon, onPress, disabled = false, danger, value, navigation }: RowProps) {
   const p = usePalette()
   const stacked = useStacked()
-  const color = disabled ? p.tertiary : danger ? p.bad : p.ink
+  const color = disabled ? p.tertiary : danger ? p.bad : onPress && !navigation ? p.blue : p.ink
   return (
     <Pressable
       disabled={!onPress || disabled}
       onPress={onPress}
       accessibilityRole={onPress ? 'button' : undefined}
-      style={({ pressed }) => [s.row, s.inset, { minHeight: 52, opacity: pressed ? 0.62 : 1 }]}
+      style={({ pressed }) => [
+        s.row,
+        s.inset,
+        { minHeight: 52, backgroundColor: pressed ? p.press : undefined },
+      ]}
     >
       {icon && <AppIcon name={icon} color={color} size={21} />}
       <View style={{ flex: 1, gap: 4 }}>
-        <Label style={{ color, fontWeight: '500' }}>{title}</Label>
-        {detail && <Label muted>{detail}</Label>}
-        {stacked && value && <Label muted>{value}</Label>}
+        <View style={stacked ? { gap: 4 } : [s.row, { alignItems: 'baseline' }]}>
+          <Label style={{ flex: stacked ? undefined : 1, color, fontWeight: '500' }}>{title}</Label>
+          {!!value && (
+            <Label
+              muted
+              style={[{ fontVariant: ['tabular-nums'] }, !stacked && { maxWidth: '52%', textAlign: 'right' }]}
+            >
+              {value}
+            </Label>
+          )}
+        </View>
+        {!!detail && <Label muted>{detail}</Label>}
       </View>
-      {!stacked && value && (
-        <Label muted style={{ fontVariant: ['tabular-nums'] }}>
-          {value}
-        </Label>
-      )}
-      {onPress && !disabled && (
+      {navigation && onPress && !disabled && (
         <AppIcon name={{ ios: 'chevron.right', android: 'chevron_right' }} color={p.secondary} size={13} />
       )}
     </Pressable>

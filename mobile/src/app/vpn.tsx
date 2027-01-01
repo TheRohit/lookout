@@ -1,13 +1,14 @@
 import { Destination } from '@/ui/destination'
-import { useAdmin } from '@/admin/controls'
+import { Permission, useAdmin } from '@/admin/controls'
+import { ConnectionControls } from '@/admin/vpn-connection'
+import { fallbackName, vpnKind, vpnStatus, type VpnTunnel } from '@/admin/vpn-command'
 import { Dashboard } from '@/ui/dashboard'
 import { useState } from 'react'
 import { useReading } from '@/connection/provider'
 import { Page } from '@/ui/connection-state'
-import { AppIcon, Empty, Fact, Heading, Label, Surface, bytes, s, usePalette, elapsed } from '@/ui/core'
+import { AppIcon, Empty, Fact, Heading, Label, Line, Surface, bytes, s, usePalette, elapsed } from '@/ui/core'
 import { Rates } from '@/ui/traffic'
 import { DeviceRows, Disclosure } from '@/network/layout'
-import { stateName } from '@/network/graph'
 import { View } from 'react-native'
 
 export default function VPN() {
@@ -37,7 +38,8 @@ export default function VPN() {
               {d.vpn.filter((v) => v.state === 'up').length} of {d.vpn.length} tunnels connected
             </Label>
           </View>
-          {d.vpn.map((t) => {
+          <Permission admin={admin} />
+          {d.vpn.map((t: VpnTunnel) => {
             const open = (selected ?? d.vpn[0].id) === t.id
             const devices = assigned.filter((item) => item.tunnelId === t.id)
             return (
@@ -46,12 +48,12 @@ export default function VPN() {
                   title={t.name}
                   expanded={open}
                   onPress={() => setSelected(open ? '' : t.id)}
-                  description={[stateName(t.state), t.server].filter(Boolean).join(' · ')}
+                  description={[vpnStatus(t), t.server].filter(Boolean).join(' · ')}
                   leading={
                     <AppIcon
                       name={{ ios: 'lock.shield', android: 'vpn_lock' }}
                       size={30}
-                      color={t.state === 'up' ? p.good : p.amber}
+                      color={t.state === 'up' ? p.good : t.state === 'off' ? p.tertiary : p.amber}
                     />
                   }
                 >
@@ -60,7 +62,10 @@ export default function VPN() {
                       <Rates down={t.downMbps} up={t.upMbps} />
                     </View>
                   )}
+                  <Fact label="Type" value={vpnKind(t)} />
+                  <Fact label="Endpoint" value={t.endpoint} />
                   <Fact label="Address" value={t.ip} />
+                  <Fact label="Interface" value={t.device} />
                   {t.state === 'up' && !!t.since && (
                     <Fact label="Connected for" value={elapsed(d.ts - t.since)} />
                   )}
@@ -69,20 +74,17 @@ export default function VPN() {
                   )}
                   {t.rxBytes !== null && <Fact label="Received" value={bytes(t.rxBytes)} />}
                   {t.txBytes !== null && <Fact label="Sent" value={bytes(t.txBytes)} />}
-                  {t.fallback && (
+                  <Fact label="If disconnected" value={fallbackName(t.fallback) ?? t.fallback} />
+                  {t.dns !== undefined && (
                     <Fact
-                      label="If disconnected"
-                      value={
-                        t.fallback === 'block'
-                          ? 'Block traffic'
-                          : t.fallback === 'direct'
-                            ? 'Use direct connection'
-                            : t.fallback
-                      }
+                      label="Name lookups"
+                      value={t.dns && t.dns4?.length ? 'Through VPN, ' + t.dns4.join(', ') : 'This router'}
                     />
                   )}
+                  <Line />
                   <DeviceRows items={devices} now={d.ts} />
                   {!devices.length && <Empty>No devices are assigned to this VPN.</Empty>}
+                  <ConnectionControls data={d} tunnel={t} assigned={devices.length} admin={admin} />
                 </Disclosure>
               </Surface>
             )

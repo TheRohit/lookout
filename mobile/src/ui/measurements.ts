@@ -1,3 +1,11 @@
+export function number(n: number) {
+  return String(Number(n.toFixed(n >= 100 ? 0 : n > 0 && n < 1 ? 2 : 1)))
+}
+
+export function formatMbps(value: number) {
+  return value > 0 && value < 0.01 ? '<0.01' : number(value)
+}
+
 // Keep number and unit together in wrapping prose without changing the stored or searched text.
 export function keepUnits(text: string) {
   return text.replace(/(\d) (GHz|MHz|dBm|Mbps|Gbps|ms)\b/g, '$1\u00a0$2')

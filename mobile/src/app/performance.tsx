@@ -1,12 +1,16 @@
-import { Dashboard } from '@/ui/dashboard'
+import { Meter } from '@/ui/meter'
+import { router } from 'expo-router'
+import { Row } from '@/admin/controls'
+import { AppIcon } from '@/ui/core'
 import { useState, Fragment } from 'react'
-import { View, ActivityIndicator } from 'react-native'
+import { View, ActivityIndicator, Pressable } from 'react-native'
 import Svg, { Path } from 'react-native-svg'
 import { useReading } from '@/connection/provider'
 import { Page } from '@/ui/connection-state'
 import { Fact, Label, Section, Empty, s, Surface, usePalette, bytes, elapsed, number, Line } from '@/ui/core'
-import { Meter, Choices } from '@/network/layout'
-import { services, resourceHistory } from '@/network/reports'
+import { series, yAt } from '@/ui/plot'
+import { Choices } from '@/network/layout'
+import { services, resourceHistory, serviceMeterRatio } from '@/network/reports'
 import { useReport } from '@/network/report'
 import Action from '@/ui/action'
 
@@ -17,6 +21,7 @@ function demoHistory(sec: number, n: number) {
     sec,
     t,
     cpu: t.map((_, i) => Math.round(150 + 80 * Math.sin(i * 0.82) + 250 * (i % 12 === 0 ? 1 : 0))),
+    g: { wifi: t.map((_, i) => Math.round(35 + 19 * Math.sin(i * 0.2))) },
     mem: t.map((_, i) => 210000 + 1000 * (i % 42)),
   }
 }
@@ -25,7 +30,16 @@ const demo = {
   v: 1,
   groups: [
     { id: 'net', cpu_pct: 6.2 },
-    { id: 'wifi', cpu_pct: 3, mem_bytes: 38e6, n: 4 },
+    {
+      id: 'wifi',
+      cpu_pct: 3,
+      mem_bytes: 38e6,
+      n: 4,
+      top: [
+        { name: 'hostapd', pid: 240, cpu_pct: 2.3, mem_bytes: 12e6 },
+        { name: 'wpa_supplicant', pid: 392, cpu_pct: 0.7, mem_bytes: 8e6 },
+      ],
+    },
     { id: 'sys', cpu_pct: 2, mem_bytes: 66e6, n: 18 },
     { id: 'lookout', cpu_pct: 1.4, mem_bytes: 8e6, n: 2 },
     { id: 'dns', cpu_pct: 0.4, mem_bytes: 11e6, n: 1 },
@@ -44,50 +58,55 @@ function Trace({
 }) {
   const p = usePalette()
   const [width, resize] = useState(0)
-  let path = '',
-    start = true
-  values.forEach((v, i) => {
-    if (v == null) {
-      start = true
-      return
-    }
-    path +=
-      (start ? 'M' : 'L') +
-      (((width - 4) * i) / Math.max(values.length - 1, 1) + 2).toFixed(1) +
-      ' ' +
-      (74 - 0.7 * Math.min(100, v)).toFixed(1)
-    start = false
-  })
+  const height = 90
+  const path = width > 12 ? series(values, values.length, width, 100, height).line : ''
   return (
-    <View style={{ gap: 6 }} onLayout={(e) => resize(e.nativeEvent.layout.width)}>
+    <View style={{ gap: 6 }}>
       <View style={[s.row, { justifyContent: 'space-between', flexWrap: 'wrap' }]}>
         <Label style={{ fontWeight: '600' }}>{title}</Label>
-        <Label style={[s.number, { fontSize: 27, lineHeight: 34, color: tint }]}>
+        <Label style={[s.number, { fontSize: 27, lineHeight: 34 }]}>
           {value === null ? '—' : number(value) + '%'}
         </Label>
       </View>
-      {!!path && width > 4 && (
-        <Svg
-          width={width}
-          height={78}
+      {values.some((v) => v != null) && (
+        <View
+          style={[s.row, { gap: 4 }]}
           accessible
           accessibilityLabel={title + ' usage history from 0 to 100 percent'}
         >
-          <Path
-            d={'M0 4H' + width + 'M0 39H' + width + 'M0 74H' + width}
-            stroke={p.rule}
-            strokeDasharray="4 4"
-            fill="none"
-          />
-          <Path
-            d={path}
-            fill="none"
-            stroke={tint}
-            strokeWidth={2.4}
-            strokeLinecap="round"
-            strokeLinejoin="round"
-          />
-        </Svg>
+          <View style={{ flex: 1, height }} onLayout={(e) => resize(e.nativeEvent.layout.width)}>
+            {!!path && (
+              <Svg width={width} height={height}>
+                <Path
+                  d={[100, 50, 0].map((n) => 'M6 ' + yAt(n, 100, height) + 'H' + (width - 6)).join('')}
+                  stroke={p.rule}
+                  strokeDasharray="4 4"
+                  fill="none"
+                />
+                <Path
+                  d={path}
+                  fill="none"
+                  stroke={tint}
+                  strokeWidth={2.4}
+                  strokeLinecap="round"
+                  strokeLinejoin="round"
+                />
+              </Svg>
+            )}
+          </View>
+          <View style={{ height, justifyContent: 'space-between', alignItems: 'flex-end' }}>
+            {[100, 50, 0].map((n) => (
+              <Label
+                key={n}
+                muted
+                maxFontSizeMultiplier={1.15}
+                style={{ fontSize: 12, lineHeight: 20, fontVariant: ['tabular-nums'] }}
+              >
+                {n}%
+              </Label>
+            ))}
+          </View>
+        </View>
       )}
     </View>
   )
@@ -96,16 +115,20 @@ export default function Performance() {
   const { snapshot: d } = useReading(),
     p = usePalette()
   const { limited, data, failed, reload } = useReport('perf', demo)
+  const [expanded, expand] = useState<string>()
   const [sort, setSort] = useState('CPU')
   const [range, setRange] = useState('Now')
   if (!d) return <Page />
   const q = d.performance
+  const disabled = d.admin.performance === false || (data as { disabled?: boolean })?.disabled === true
   const history = range === 'Now' ? null : resourceHistory(data, range === '1 hour' ? 'h' : 'd', q.total)
   const metric = sort === 'CPU' ? 'cpu' : 'memory'
   const rows = services(data).sort((a, b) => (b[metric] ?? -1) - (a[metric] ?? -1))
   return (
     <Page>
-      {!!data && <Choices labels={['Now', '1 hour', '24 hours']} value={range} change={setRange} />}
+      {!!data && !disabled && (
+        <Choices labels={['Now', '1 hour', '24 hours']} value={range} change={setRange} />
+      )}
       <View style={{ gap: 12 }}>
         <Trace
           title="Processor"
@@ -115,7 +138,7 @@ export default function Performance() {
         />
         <Trace
           title="Memory"
-          tint={p.amber}
+          tint={p.secondary}
           value={q.used !== null && q.total ? (100 * q.used) / q.total : null}
           values={range === 'Now' ? q.memory : (history?.memory ?? [])}
         />
@@ -157,7 +180,7 @@ export default function Performance() {
                 {q.connections.toLocaleString()}
                 {q.capacity ? ' of ' + q.capacity.toLocaleString() : ''}
               </Label>
-              {!!q.capacity && <Meter ratio={q.connections / q.capacity} />}
+              {!!q.capacity && <Meter ratio={q.connections / q.capacity} tint={p.plot} />}
             </View>
           )}
           {q.disks.map((disk) => (
@@ -166,14 +189,21 @@ export default function Performance() {
               <Label muted>
                 {bytes(disk.used)} of {bytes(disk.total)}
               </Label>
-              <Meter ratio={disk.used / disk.total} />
+              <Meter ratio={disk.used / disk.total} tint={p.plot} />
             </View>
           ))}
         </Section>
       )}
-      <Section title="Services">
+      <Section title="Current services">
         {limited ? (
           <Empty>Connect with your dashboard key to see usage by service.</Empty>
+        ) : disabled ? (
+          <Row
+            navigation
+            title="Monitoring is off"
+            detail="Turn on performance monitoring in Settings to see service readings."
+            onPress={() => router.push('/settings')}
+          />
         ) : failed ? (
           <Action title="Try again" detail="Couldn’t load service usage." press={reload} />
         ) : !data ? (
@@ -185,35 +215,95 @@ export default function Performance() {
             <View style={s.inset}>
               <Choices labels={['CPU', 'Memory']} value={sort} change={setSort} />
             </View>
-            {rows.map((row) => (
-              <Fragment key={row.id}>
-                <Line />
-                <View style={[s.inset, { gap: 6 }]}>
-                  <View style={s.row}>
-                    <Label style={{ flex: 1 }}>{row.name}</Label>
-                    <Label style={s.number}>
-                      {metric === 'cpu'
-                        ? row.cpu === null
-                          ? '—'
-                          : number(row.cpu) + '%'
-                        : bytes(row.memory)}
-                    </Label>
-                  </View>
-                  {row[metric] !== null && (
-                    <Meter
-                      ratio={row[metric] / Math.max(1, rows[0][metric] ?? 1)}
-                      tint={metric === 'cpu' ? p.plot : p.amber}
-                    />
+            {rows.map((row) => {
+              const open = expanded === row.id
+              const available = !!row.top.length || !!row.count || !!row.memory || row.cpu != null
+              const series = open
+                ? resourceHistory(data, range === '24 hours' ? 'd' : 'h', q.total, row.id)?.cpu
+                : undefined
+              const values = series?.filter((n): n is number => n !== null) ?? []
+              return (
+                <Fragment key={row.id}>
+                  <Line />
+                  <Pressable
+                    accessibilityRole={available ? 'button' : undefined}
+                    accessibilityState={{ expanded: open }}
+                    disabled={!available}
+                    onPress={() => expand(open ? undefined : row.id)}
+                    style={({ pressed }) => [s.inset, { gap: 7, opacity: pressed ? 0.55 : 1 }]}
+                  >
+                    <View style={s.row}>
+                      <Label style={{ flex: 1 }}>{row.name}</Label>
+                      <Label style={s.number}>
+                        {metric === 'cpu'
+                          ? row.cpu === null
+                            ? '—'
+                            : number(row.cpu) + '%'
+                          : bytes(row.memory)}
+                      </Label>
+                      {available && (
+                        <AppIcon
+                          size={14}
+                          color={p.secondary}
+                          name={
+                            open
+                              ? { ios: 'chevron.up', android: 'expand_less' }
+                              : { ios: 'chevron.down', android: 'expand_more' }
+                          }
+                        />
+                      )}
+                    </View>
+                    {row[metric] !== null && (
+                      <Meter
+                        compact
+                        ratio={serviceMeterRatio(metric, row[metric], rows[0][metric])}
+                        tint={metric === 'cpu' ? p.plot : p.secondary}
+                      />
+                    )}
+                  </Pressable>
+                  {open && (
+                    <View style={{ paddingHorizontal: 16, paddingBottom: 16, gap: 12 }}>
+                      {values.length > 0 && series && (
+                        <Trace
+                          title={'Peak CPU · ' + (range === '24 hours' ? '24 hours' : '1 hour')}
+                          value={Math.max(...values)}
+                          values={series}
+                          tint={p.plot}
+                        />
+                      )}
+                      <Label muted>
+                        {[
+                          row.count != null
+                            ? row.count + (row.count === 1 ? ' process' : ' processes')
+                            : null,
+                          row.cpu != null ? number(row.cpu) + '% CPU' : null,
+                          row.memory != null ? bytes(row.memory) + ' memory' : null,
+                        ]
+                          .filter(Boolean)
+                          .join(' · ')}
+                      </Label>
+                      {row.top.map((proc) => (
+                        <View key={proc.pid} style={{ gap: 4 }}>
+                          <Label>{proc.name}</Label>
+                          <Label muted>
+                            {[
+                              'PID ' + proc.pid,
+                              proc.cpu != null ? number(proc.cpu) + '% CPU' : null,
+                              proc.memory != null ? bytes(proc.memory) : null,
+                            ]
+                              .filter(Boolean)
+                              .join(' · ')}
+                          </Label>
+                        </View>
+                      ))}
+                    </View>
                   )}
-                </View>
-              </Fragment>
-            ))}
+                </Fragment>
+              )
+            })}
           </>
         )}
       </Section>
-      <Surface>
-        <Dashboard page="performance" title="Service history and processes" />
-      </Surface>
     </Page>
   )
 }

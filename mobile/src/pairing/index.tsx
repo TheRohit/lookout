@@ -25,6 +25,23 @@ function Scanner({ found }: { found: (invitation: Invitation) => void }) {
   const [active, setActive] = useState(AppState.currentState === 'active')
   const focused = useIsFocused()
   const captured = useRef(false)
+  const prompted = useRef(false)
+  const [promptFinished, setPromptFinished] = useState(false)
+  // Reaching the scanner is an explicit action. Never prompt on welcome or on resume.
+  useEffect(() => {
+    if (
+      !focused ||
+      !active ||
+      prompted.current ||
+      permission?.status !== 'undetermined' ||
+      !permission.canAskAgain
+    )
+      return
+    prompted.current = true
+    void request()
+      .catch(() => setFailed(true))
+      .finally(() => setPromptFinished(true))
+  }, [active, focused, permission, request])
 
   useEffect(() => {
     const listener = AppState.addEventListener('change', (state) => {
@@ -116,7 +133,7 @@ function Scanner({ found }: { found: (invitation: Invitation) => void }) {
           <Label muted style={{ textAlign: 'center', maxWidth: 345 }}>
             {failed
               ? 'Enter the dashboard address and access key to connect without a camera.'
-              : 'A one-time code gives this phone read-only access without sharing your dashboard key.'}
+              : 'A one-time code gives this device read-only access without sharing your dashboard key.'}
           </Label>
         </View>
       )}
@@ -150,14 +167,13 @@ function Scanner({ found }: { found: (invitation: Invitation) => void }) {
       )}
       <View style={{ gap: 12 }}>
         {!failed &&
-          (!permission ? (
+          (!permission ||
+          (permission.status === 'undetermined' && permission.canAskAgain && !promptFinished) ? (
             <ActivityIndicator />
           ) : (
             !permission.granted && (
               <>
-                {!permission.canAskAgain && (
-                  <Label muted>Allow camera access for Lookout in your phone settings.</Label>
-                )}
+                {!permission.canAskAgain && <Label muted>Allow camera access for Lookout in Settings.</Label>}
                 <Primary
                   icon="camera"
                   title={permission.canAskAgain ? 'Allow camera access' : 'Open settings'}
@@ -253,7 +269,7 @@ function Confirm({ invitation, again }: { invitation: Invitation; again: () => v
           {origin}
         </Label>
         <Label muted style={{ textAlign: 'center', maxWidth: 330 }}>
-          Pair only if this matches the dashboard you opened. This phone will have read-only access.
+          Pair only if this matches the dashboard you opened. This device will have read-only access.
         </Label>
       </View>
       <View style={{ gap: 8 }}>

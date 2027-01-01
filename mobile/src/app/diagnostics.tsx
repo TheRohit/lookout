@@ -1,7 +1,7 @@
 import { Fragment, useState } from 'react'
 import { Pressable, View } from 'react-native'
 import { Page } from '@/ui/connection-state'
-import { AppIcon, Empty, Label, Line, Section, Surface, s, usePalette } from '@/ui/core'
+import { AppIcon, Empty, Label, Line, Section, Surface, s, touch, usePalette } from '@/ui/core'
 import { Dashboard } from '@/ui/dashboard'
 import { useReport } from '@/reports/report'
 import { demoChecks, parseDiagnostics } from '@/admin/reports'
@@ -21,7 +21,7 @@ function CheckRow({ check: c }: { check: Check }) {
       style={({ pressed }) => [
         s.inset,
         s.row,
-        { alignItems: 'flex-start', backgroundColor: pressed ? p.rule : p.surface },
+        { alignItems: 'flex-start', minHeight: touch, backgroundColor: pressed ? p.press : p.surface },
       ]}
     >
       <AppIcon

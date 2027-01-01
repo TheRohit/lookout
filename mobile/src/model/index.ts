@@ -1,6 +1,7 @@
+import { parseVpnDetails, type VpnDetails } from '../admin/vpn-command.ts'
 import { parseAdmin, type AdminState } from '../admin/state.ts'
 import { demoDocument } from './demo.ts'
-import { classify } from './web-identity.js'
+import { classify, deviceTypes } from './web-identity.js'
 
 // State v2 uses Unix seconds, rates in bits/s, and compressed history in Mbps.
 // Keep missing readings distinct from an observed zero, including chart gaps.
@@ -17,6 +18,11 @@ export interface Traffic {
 export interface Device {
   mac: string
   name: string
+  customName: string
+  automaticName: string
+  customType: string | null
+  // Keep the wire tuples until this device is opened. Only the visible list needs decoding.
+  connections: unknown[]
   ip: string | null
   glyph: string
   brand: string | null
@@ -63,6 +69,8 @@ export interface Radio {
 
 export interface NodeInfo {
   apId?: string | null
+  via?: 'ubus' | 'lookout' | 'ping' | null
+  lastPoll?: Sample
   source?: string | null
   id: string
   name: string
@@ -87,7 +95,7 @@ export interface Flow {
   port: Sample
   bytes: Sample
 }
-export interface Tunnel {
+export interface Tunnel extends VpnDetails {
   id: string
   name: string
   state: string
@@ -119,10 +127,14 @@ export interface Snapshot {
   admin: AdminState
   flows: Flow[]
   flowSupport: boolean
+  flowBytes: boolean
+  savedDays: string[]
+  cloudHistory: boolean
   vpn: Tunnel[]
   performance: Performance
   homeCountry: string | null
   moves: Sample
+  roaming: { ts: number; mac: string; from: string; to: string; band: string | null }[]
   ts: number
   intervalSeconds: number
   router: {
@@ -235,6 +247,8 @@ function nodesOf(raw: unknown): NodeInfo[] {
         n.self !== true && n.id !== 'self' && typeof n.ap_id === 'string' && /^[a-f0-9]{8}$/i.test(n.ap_id)
           ? n.ap_id
           : null,
+      via: n.via === 'ubus' || n.via === 'lookout' || n.via === 'ping' ? n.via : null,
+      lastPoll: positive(n.last_poll),
       source: text(n.source),
       id,
       name: text(n.name) ?? text(n.model) ?? id,
@@ -262,7 +276,15 @@ function nodesOf(raw: unknown): NodeInfo[] {
   return nodes
 }
 
-function devicesOf(raw: unknown, online: boolean, you: Fields, tunnels: Fields[]): Device[] {
+function devicesOf(
+  raw: unknown,
+  online: boolean,
+  you: Fields,
+  tunnels: Fields[],
+  roaming: Snapshot['roaming'],
+  since: Sample,
+  now: number,
+): Device[] {
   const devices: Device[] = []
   const myMac = text(you.mac)?.toLowerCase()
   for (const d of list(raw)) {
@@ -270,6 +292,18 @@ function devicesOf(raw: unknown, online: boolean, you: Fields, tunnels: Fields[]
     const mac = text(d.mac)?.toLowerCase()
     if (!mac || !/^[0-9a-f]{2}(:[0-9a-f]{2}){5}$/.test(mac)) continue
     const ip = text(d.ip4) ?? text(list(d.ip6).find((v) => typeof v === 'string' && !/^fe80:/i.test(v)))
+    // The router counts every move but coalesces or suppresses rapid moves in Activity.
+    // Its day boundary can differ from the phone's, especially on a remote connection.
+    if (!d.private && since !== null && Array.isArray(d.roams)) {
+      for (const move of d.roams) {
+        if (!Array.isArray(move)) continue
+        const ts = positive(move[0]),
+          from = text(move[1]),
+          to = text(move[2])
+        if (ts !== null && ts >= since && ts <= now && from && to)
+          roaming.push({ ts, mac, from, to, band: band(move[3]) })
+      }
+    }
     const k = fields(d.link),
       md = fields(d.mdns)
     const link = online && !k.held && (k.type === 'wired' || k.type === 'wifi') ? k.type : 'unknown'
@@ -300,9 +334,16 @@ function devicesOf(raw: unknown, online: boolean, you: Fields, tunnels: Fields[]
             services: list(md.services).filter((s) => typeof s === 'string'),
           },
         })
+    const automaticName = text(md.name) ?? text(d.host)?.replace(/[-_]+/g, ' ') ?? ip ?? mac
+    const customName = text(d.name) ?? ''
+    const type = text(d.device_type)
     devices.push({
       mac,
-      name: text(d.name) ?? text(md.name) ?? text(d.host)?.replace(/[-_]+/g, ' ') ?? ip ?? mac,
+      name: customName || automaticName,
+      customName,
+      automaticName,
+      customType: !d.private && type && Object.hasOwn(deviceTypes, type) ? type : null,
+      connections: online && !d.private ? list(d.flows) : [],
       ip,
       glyph: identity?.ic ?? 'unknown',
       brand: identity?.brand ?? null,
@@ -404,6 +445,7 @@ function vpnOf(connections: Fields[]) {
     if (id)
       rows.push({
         id,
+        ...parseVpnDetails(tunnel),
         name: text(tunnel.name) ?? id,
         state: text(tunnel.state) ?? 'unknown',
         server: text(tunnel.server),
@@ -472,12 +514,23 @@ export function parseState(input: unknown): Snapshot {
     you = fields(raw.you)
   const tunnels = list(fields(raw.vpn).conns).filter(record)
   const nodes = nodesOf(raw.nodes)
-  const devices = devicesOf(raw.devices, true, you, tunnels)
+  const roaming: Snapshot['roaming'] = []
+  const since = positive(fields(raw.roaming).since)
+  const devices = devicesOf(raw.devices, true, you, tunnels, roaming, since, ts)
   devices.sort((a, b) => activity(b) - activity(a))
   const flowSupport = !ap && enabled('flows')
-  const offline = devicesOf(raw.offline, false, you, tunnels)
+  const offline = devicesOf(raw.offline, false, you, tunnels, roaming, since, ts)
+  const sync = fields(raw.sync)
+  const cloudHistory =
+    enabled('sync') &&
+    ('sinks' in sync
+      ? list(sync.sinks)
+          .filter(record)
+          .some((s) => s.type === 'libsql' && (s.on === true || s.enabled === true))
+      : sync.on === true)
   return {
     ts,
+    cloudHistory,
     intervalSeconds,
     router: {
       name:
@@ -513,9 +566,14 @@ export function parseState(input: unknown): Snapshot {
     admin: parseAdmin(raw),
     flows: flowSupport ? liveFlows(raw.feed, enabled('flow_bytes'), [...devices, ...offline]) : [],
     flowSupport,
+    flowBytes: flowSupport && enabled('flow_bytes'),
+    savedDays: list(raw.days).filter(
+      (day): day is string => typeof day === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(day),
+    ),
     vpn: ap ? [] : vpnOf(tunnels),
     homeCountry: text(w.home_cc),
     moves: positive(fields(raw.roaming).moves),
+    roaming,
     performance: performanceOf(r, flowSupport),
     radios: radiosOf(raw.radios),
     nodes,

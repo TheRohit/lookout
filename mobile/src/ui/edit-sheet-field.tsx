@@ -2,7 +2,7 @@ import type { ComponentPropsWithRef } from 'react'
 import { TextInput } from 'react-native'
 import { s, usePalette } from './core'
 
-export function EditField(props: ComponentPropsWithRef<typeof TextInput>) {
+export function EditField({ style, ...props }: ComponentPropsWithRef<typeof TextInput>) {
   const p = usePalette()
   return (
     <TextInput
@@ -21,6 +21,7 @@ export function EditField(props: ComponentPropsWithRef<typeof TextInput>) {
           color: p.ink,
           fontSize: 17,
         },
+        style,
       ]}
       {...props}
     />

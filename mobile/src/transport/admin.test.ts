@@ -242,3 +242,120 @@ test('changing networks while verifying a release cancels the install before the
   await assert.rejects(pending, /current reading/)
   assert.equal(posts, 0)
 })
+
+test('phone invites accept only a one-time code and never forward extra fields', async () => {
+  const code = 'a'.repeat(32)
+  let request = 0
+  const client = createTransport(profile, {
+    fetch: async (url, init) => {
+      if (!init.method) return Response.json(state)
+      assert.equal(new URL(url).searchParams.get('op'), 'mobile_invite')
+      assert.equal(init.method, 'POST')
+      return Response.json({ code: request++ ? 'bad' : code, key: 'ignored' })
+    },
+  })
+  await client.state(home)
+  const invite = { op: 'mobile_invite', body: {} } as const
+  assert.deepEqual(await client.command('local', invite), { code })
+  await assert.rejects(client.command('local', invite), /confirm/)
+  assert.equal(request, 2)
+})
+
+test('router jobs post once and only report success for the acknowledged job', async () => {
+  for (const outcome of ['success', 'wrong', 'failure']) {
+    const calls: string[] = []
+    const client = createTransport(profile, {
+      fetch: async (url, init) => {
+        const path = new URL(url)
+        if (path.searchParams.get('op') === 'state') return Response.json(state)
+        calls.push((init.method ?? 'GET') + ' ' + path.pathname + path.search)
+        if (init.method === 'POST') return Response.json({ job: 'job-1' }, { status: 202 })
+        assert.equal(init.body, undefined)
+        return Response.json({
+          id: outcome === 'wrong' ? 'job-2' : 'job-1',
+          done: true,
+          ok: outcome === 'success',
+          error: outcome === 'failure' ? 'private diagnostic' : undefined,
+        })
+      },
+    })
+    await client.state(home)
+    const result = client.command('local', { op: 'vpn_job', body: { verb: 'restart', id: 'c1' } })
+    if (outcome === 'success') assert.deepEqual(await result, { ok: true })
+    else await assert.rejects(result, outcome === 'wrong' ? /confirm/ : /VPN change/)
+    assert.deepEqual(calls, ['POST /api/x?op=vpn_job', 'GET /api/remote/job?id=job-1'])
+  }
+})
+test('a protected remote connection cannot be used to modify the access service', async () => {
+  let calls = 0
+  const client = createTransport(profile, {
+    getAccessToken: async () => 'token',
+    fetch: async () => {
+      calls++
+      return Response.json(state)
+    },
+  })
+  await client.state({ wifi: false })
+  await assert.rejects(
+    client.command('cloudflare', { op: 'remote_disconnect', body: { kind: 'cloudflare' } }),
+    /locally/,
+  )
+  assert.equal(calls, 1)
+})
+test('destination consent and test failures are not successful saves or echoed server errors', async () => {
+  const client = createTransport(profile, {
+    fetch: async (url, init) => {
+      if (!init.method) return Response.json(state)
+      const op = new URL(url).searchParams.get('op')
+      if (op === 'sync_test') return Response.json({ ok: false, status: 401 })
+      if (op === 'sync_apply') return Response.json({ ok: false, need_consent: 'sync_migrate' })
+      return Response.json({ ok: false, detail: 'sensitive destination details' }, { status: 400 })
+    },
+  })
+  await client.state(home)
+  const sink = { id: 'db', type: 'libsql', level: 'devices', enabled: true, label: 'Home' } as const
+  assert.deepEqual(await client.command('local', { op: 'sync_test', body: { sink } }), {
+    ok: false,
+    status: 401,
+  })
+  assert.deepEqual(await client.command('local', { op: 'sync_apply', body: { sink } }), {
+    ok: false,
+    need_consent: 'sync_migrate',
+  })
+  await assert.rejects(
+    client.command('local', { op: 'sync_remove', body: { id: 'db', forget_queue: true } }),
+    /declined the destination settings/,
+  )
+})
+
+test('a job may appear late, but a lost job is never re-submitted', async (t) => {
+  t.mock.timers.enable({ apis: ['setTimeout'] })
+  let gets = 0,
+    posts = 0
+  const client = createTransport(profile, {
+    fetch: async (url, init) => {
+      if (new URL(url).searchParams.get('op') === 'state') return Response.json(state)
+      if (init.method === 'POST') {
+        assert.equal(new URL(url).pathname, '/api/remote/verify')
+        posts++
+        return Response.json({ job: 'j1' }, { status: 202 })
+      }
+      gets++
+      if (gets === 2) return Response.json({ id: 'j1', done: false })
+      return Response.json({ error: 'job' }, { status: 404 })
+    },
+  })
+  await client.state(home)
+  const checked = assert.rejects(
+    client.command('local', { op: 'remote_verify', body: { kind: 'cloudflare' } }),
+    /confirm/,
+  )
+  await drain()
+  for (let i = 0; i < 2; i++) {
+    t.mock.timers.tick(1500)
+    await drain()
+  }
+  await checked
+  assert.equal(gets, 3)
+  assert.equal(posts, 1)
+})

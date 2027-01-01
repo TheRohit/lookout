@@ -29,24 +29,61 @@ export default function Topology() {
             {d.online === false ? 'Offline' : d.latencyMs != null ? Math.round(d.latencyMs) + ' ms' : ''}
           </Label>
         </View>
-        {groups.map(({ node, depth, devices, radios, parent }) => {
-          const inset = Math.min(3, depth) * 20
+        {groups.map(({ node, depth, devices, radios, parent }, index) => {
+          const level = Math.min(3, depth)
           const selected = node.id === active.node.id
+          // Draw through the entire measured row, including taller wrapped names.
+          // A line continues only if this branch has a later sibling.
+          const levels = Array.from({ length: level }, (_, i) => i + 1)
           return (
-            <View key={node.id} style={{ marginLeft: inset, paddingVertical: 5 }}>
-              <View
-                style={{
-                  position: 'absolute',
-                  top: -16,
-                  left: depth ? 8 : 28,
-                  height: depth ? 64 : 22,
-                  width: depth ? 21 : 0,
-                  borderColor: p.secondary,
-                  borderLeftWidth: 1,
-                  borderBottomWidth: 1,
-                  borderBottomLeftRadius: depth ? 9 : 0,
-                }}
-              />
+            <View key={node.id} style={{ paddingVertical: 5 }}>
+              {levels.map((column) => {
+                const sibling = groups.slice(index + 1).find((other) => Math.min(other.depth, 3) <= column)
+                const continues = sibling && Math.min(sibling.depth, 3) === column
+                const left = column * 20 + 8
+                return (
+                  <View
+                    key={column}
+                    pointerEvents="none"
+                    style={{ position: 'absolute', top: -5, bottom: 0, left, width: 12 }}
+                  >
+                    {continues && (
+                      <View
+                        style={{
+                          position: 'absolute',
+                          top: 0,
+                          bottom: 0,
+                          width: 1,
+                          backgroundColor: p.tertiary,
+                        }}
+                      />
+                    )}
+                    {column === level && (
+                      <View
+                        style={{
+                          height: '50%',
+                          borderLeftWidth: 1,
+                          borderBottomWidth: 1,
+                          borderBottomLeftRadius: 8,
+                          borderColor: p.tertiary,
+                        }}
+                      />
+                    )}
+                  </View>
+                )
+              })}
+              {index === 0 && (
+                <View
+                  style={{
+                    position: 'absolute',
+                    top: -16,
+                    left: 28,
+                    height: 22,
+                    width: 1,
+                    backgroundColor: p.tertiary,
+                  }}
+                />
+              )}
               <Pressable
                 accessibilityRole="button"
                 accessibilityState={{ selected }}
@@ -56,10 +93,10 @@ export default function Topology() {
                   s.inset,
                   s.group,
                   {
-                    marginLeft: depth ? 18 : 0,
-                    backgroundColor: pressed ? p.rule : p.surface,
-                    borderWidth: 1.5,
-                    borderColor: selected ? p.ink : p.rule,
+                    marginLeft: level ? level * 20 + 18 : 0,
+                    backgroundColor: pressed ? p.press : p.surface,
+                    borderWidth: 1,
+                    borderColor: selected ? p.blue : p.rule,
                   },
                 ]}
               >
@@ -70,21 +107,22 @@ export default function Topology() {
                 />
                 <View style={{ flex: 1, gap: 4 }}>
                   <Label style={{ fontWeight: '600' }}>{node.name}</Label>
-                  <Label muted>
-                    {[
-                      node.self ? 'This router' : stateName(node.state),
-                      radios.length ? radios.length + ' ' + (radios.length === 1 ? 'radio' : 'radios') : null,
-                    ]
-                      .filter(Boolean)
-                      .join(' · ')}
-                  </Label>
+                  {(node.self || node.state !== 'ok' || radios.length > 0) && (
+                    <Label muted>
+                      {[
+                        node.self ? 'This router' : node.state === 'ok' ? null : stateName(node.state),
+                        radios.length
+                          ? radios.length + ' ' + (radios.length === 1 ? 'radio' : 'radios')
+                          : null,
+                      ]
+                        .filter(Boolean)
+                        .join(' · ')}
+                    </Label>
+                  )}
                   {parent && !parent.self && <Label muted>via {parent.name}</Label>}
                 </View>
-                <Label
-                  style={[s.number, { fontSize: 24, lineHeight: 32 }]}
-                  accessibilityLabel={devices.length + ' devices'}
-                >
-                  {devices.length}
+                <Label muted style={s.number}>
+                  {devices.length} {devices.length === 1 ? 'device' : 'devices'}
                 </Label>
               </Pressable>
             </View>

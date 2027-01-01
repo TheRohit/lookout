@@ -143,3 +143,39 @@ test('software updates keep the active route ready for immediate status reads', 
     session.pause()
   }
 })
+
+test('the session keeps overflow events between readings and clears them after an erase', async (t) => {
+  t.mock.timers.enable({ apis: ['setTimeout', 'Date'], now: 1700000000000 })
+  const updates: Reading[] = []
+  let turn = 0
+  const client = createTransport(
+    { key: 'test', tailscale: vpn },
+    {
+      fetch: async (url, init) => {
+        if (init.method === 'POST') return Response.json({ ok: true })
+        const from = turn++ * 50
+        const events = Array.from({ length: 400 }, (_, i) => [
+          1 + from + i,
+          'router',
+          'warn',
+          'Network event',
+        ])
+        return Response.json({ ...snapshot, ts: snapshot.ts + turn, events })
+      },
+    },
+  )
+  const session = new Session(client, (reading) => updates.push(reading))
+  try {
+    session.resume(false, true)
+    await drain()
+    assert.equal(updates.at(-1)?.activity?.length, 400)
+    t.mock.timers.tick(3000)
+    await drain()
+    assert.equal(updates.at(-1)?.activity?.length, 450)
+    await session.command({ op: 'erase_history', body: { mac: '02:00:00:00:00:01' } })
+    await drain()
+    assert.equal(updates.at(-1)?.activity?.length, 400)
+  } finally {
+    session.pause()
+  }
+})

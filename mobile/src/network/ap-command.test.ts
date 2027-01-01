@@ -3,7 +3,8 @@ import test from 'node:test'
 import assert from 'node:assert/strict'
 import { demoState } from '../model/index.ts'
 import { editDemo } from '../admin/state.ts'
-import { apProblem } from './ap-command.ts'
+import { apProblem, apWrites, apErrors, editDemoAp } from './ap-command.ts'
+import { apLink, parseCommand, parseProbe } from './ap-link.ts'
 
 test('access points accept private hosts only and use managed ids', () => {
   const d = demoState()
@@ -28,4 +29,43 @@ test('demo can manage access points and cleans up removed radio assignments', ()
   assert.equal(removed.nodes.length, d.nodes.length)
   assert.ok(!removed.devices.some((x) => x.node === '1a2b3c4d'))
   assert.ok(!removed.radios.some((x) => x.node === '1a2b3c4d'))
+})
+
+test('linking commands require a listed access point and never change saved settings in the demo', () => {
+  const d = demoState()
+  for (const op of ['ap_check', 'ap_setup', 'ap_pair', 'ap_unlink'] as const) {
+    assert.ok(Object.hasOwn(apWrites, op))
+    assert.equal(apProblem(d, { op, body: { id: 'ffffffff' } }), apErrors.gone)
+  }
+  assert.ok(apProblem(d, { op: 'ap_probe', body: { addr: '8.8.8.8' } }))
+  const id = '1a2b3c4d'
+  assert.equal(apProblem(d, { op: 'ap_setup', body: { id } }), null)
+  assert.equal(editDemoAp(d, { op: 'ap_setup', body: { id } }), d)
+  assert.equal(editDemoAp(d, { op: 'ap_probe', body: { addr: '192.168.1.42' } }), d)
+  const unlinked = editDemoAp(d, { op: 'ap_unlink', body: { id } })
+  const node = unlinked.nodes.find((n) => n.apId === id)
+  assert.ok(node)
+  assert.equal(apLink(node), null)
+  assert.ok(!unlinked.devices.some((x) => x.node === id))
+  const linked = editDemoAp(unlinked, { op: 'ap_check', body: { id, via: 'lookout' } })
+  assert.equal(apLink(linked.nodes.find((n) => n.apId === id)!), 'lookout')
+})
+
+test('probe and command results are accepted only in known shapes', () => {
+  assert.equal(parseProbe({ ok: true, runs: 'openwrt' })?.canShare, true)
+  assert.equal(parseProbe({ ok: true, runs: 'luci' })?.canShare, false)
+  assert.equal(parseProbe({ ok: true, runs: 'luci' })?.canInstall, true)
+  assert.equal(parseProbe({ ok: true, runs: 'none' })?.canInstall, false)
+  for (const bad of [null, {}, { runs: 7 }, { runs: 'toString' }]) assert.equal(parseProbe(bad), null)
+  assert.equal(parseCommand({ ok: true, command: 'sh -c "x"' }, 'command'), 'sh -c "x"')
+  assert.equal(parseCommand({ ok: true, removal: 'rm x' }, 'removal'), 'rm x')
+  for (const bad of [
+    {},
+    { command: '' },
+    { command: ' ' },
+    { command: 'a\u0007b' },
+    { command: 3 },
+    { command: 'x'.repeat(8193) },
+  ])
+    assert.equal(parseCommand(bad, 'command'), null)
 })

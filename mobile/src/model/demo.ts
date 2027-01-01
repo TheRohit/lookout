@@ -80,6 +80,11 @@ export function demoDocument(ts: number) {
   const todayUp = sinceMidnight(series.u, series.total.tx_bytes)
   const measured = todayDown + todayUp
   const dailyCount = (n: number) => Math.round(n * Math.min(1, (ts - midnight) / 86400))
+  // The last move is also shown in Activity. Only today's retained moves
+  // contribute to the total, including when the app opens just after midnight.
+  const tabletMoves = [645, 1590, 2420, 3850, 5200]
+    .map((age, i) => [ts - age, i % 2 ? office : 'self', i % 2 ? 'self' : office, '5'] as const)
+    .filter(([time]) => time >= midnight)
   const devices = clients.map(([name, identity, down, up, app, signal], i) => {
     const upstairs = i === 0 || i === 3
     const radio = upstairs ? office + ':phy0' : i > 3 ? 'radio1' : 'radio0'
@@ -89,6 +94,7 @@ export function demoDocument(ts: number) {
       ...(typeof identity === 'string' ? { device_type: identity } : { mdns: identity }),
       ip4: '192.168.1.' + (11 + i),
       mac: '02:00:5e:00:00:1' + i,
+      roams: i === 3 ? tabletMoves : [],
       link: signal
         ? {
             type: 'wifi',
@@ -129,7 +135,7 @@ export function demoDocument(ts: number) {
       deny: ['ads.example.org'],
       allow: ['music.example.org'],
     },
-    features: { per_device_domains: false, update_check: true },
+    features: { performance: true, per_device_domains: false, update_check: true },
     caps: { vpn: { ok: true }, block: { ok: true }, adblock: { ok: true, managed: true, src: 'hosts' } },
     feed: [
       [ts - 52, devices[5].ip4, 'radio.example.org', 'tcp', 443, 5_000_000],
@@ -143,6 +149,10 @@ export function demoDocument(ts: number) {
       conns: [
         {
           id: 'office',
+          kind: 'wireguard',
+          owned: true,
+          dns: false,
+          dns4: ['10.0.0.1'],
           name: 'Studio',
           server: 'studio.example.net',
           state: 'up',
@@ -158,7 +168,7 @@ export function demoDocument(ts: number) {
         },
       ],
     },
-    roaming: { moves: 5 },
+    roaming: { since: midnight, moves: tabletMoves.length },
     router: {
       cpu_hist: spark(13),
       mem_hist: pattern.map((n) => 25 + n * 0.22),
@@ -241,6 +251,7 @@ export function demoDocument(ts: number) {
       },
     ],
     dns: {
+      upstream: { provider: 'isp', editable: true },
       logging: true,
       today: { queries: dailyCount(18704), blocked: dailyCount(762) },
       apps: [

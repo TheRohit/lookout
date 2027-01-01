@@ -1,5 +1,6 @@
 import type { ReactNode } from 'react'
-import { Modal, Pressable, ScrollView, View } from 'react-native'
+import { BottomSheet, RNHostView } from '@expo/ui'
+import { Keyboard, Pressable, ScrollView, useWindowDimensions, View } from 'react-native'
 import { Label, s, usePalette } from './core'
 
 export type EditSheetProps = {
@@ -12,27 +13,69 @@ export type EditSheetProps = {
 
 export function EditSheet({ title, cancel, confirm, disabled, children }: EditSheetProps) {
   const p = usePalette()
-  const submit = () => {
-    if (!disabled) confirm()
+  const { height } = useWindowDimensions()
+  function close() {
+    Keyboard.dismiss()
+    cancel()
+  }
+  function submit() {
+    if (disabled) return
+    Keyboard.dismiss()
+    confirm()
   }
   return (
-    <Modal animationType="slide" onRequestClose={cancel}>
-      <View style={{ flex: 1, backgroundColor: p.bg, paddingTop: 10 }}>
-        <View style={[s.row, { paddingHorizontal: 16, justifyContent: 'space-between' }]}>
-          <Pressable accessibilityRole="button" onPress={cancel} hitSlop={12}>
-            <Label>Cancel</Label>
-          </Pressable>
-          <Pressable accessibilityRole="button" disabled={disabled} onPress={submit} hitSlop={12}>
-            <Label style={{ color: disabled ? p.tertiary : p.ink, fontWeight: '600' }}>Continue</Label>
-          </Pressable>
+    <BottomSheet isPresented onDismiss={close} containerColor={p.bg} contentPadding={0}>
+      <RNHostView matchContents={{ vertical: true }}>
+        <View style={{ maxHeight: height * 0.82 }}>
+          <ScrollView
+            keyboardShouldPersistTaps="handled"
+            nestedScrollEnabled
+            contentContainerStyle={{ paddingHorizontal: 20, gap: 16, paddingBottom: 8 }}
+          >
+            <Label accessibilityRole="header" style={{ fontSize: 22, lineHeight: 30, fontWeight: '600' }}>
+              {title}
+            </Label>
+            {children(submit)}
+          </ScrollView>
+          <View
+            style={[
+              s.row,
+              { paddingHorizontal: 20, paddingVertical: 10, gap: 8, justifyContent: 'flex-end' },
+            ]}
+          >
+            <Pressable
+              accessibilityRole="button"
+              onPress={close}
+              android_ripple={{ color: p.press }}
+              style={{
+                justifyContent: 'center',
+                minHeight: 48,
+                paddingHorizontal: 12,
+                borderRadius: 24,
+                overflow: 'hidden',
+              }}
+            >
+              <Label>Cancel</Label>
+            </Pressable>
+            <Pressable
+              accessibilityRole="button"
+              disabled={disabled}
+              onPress={submit}
+              accessibilityState={{ disabled }}
+              style={({ pressed }) => ({
+                paddingHorizontal: 18,
+                minHeight: 48,
+                justifyContent: 'center',
+                borderRadius: 24,
+                backgroundColor: disabled ? p.soft : p.ink,
+                opacity: pressed ? 0.72 : 1,
+              })}
+            >
+              <Label style={{ color: disabled ? p.secondary : p.bg, fontWeight: '600' }}>Continue</Label>
+            </Pressable>
+          </View>
         </View>
-        <ScrollView keyboardShouldPersistTaps="handled" contentContainerStyle={s.content}>
-          <Label accessibilityRole="header" style={{ fontSize: 24, lineHeight: 32, fontWeight: '700' }}>
-            {title}
-          </Label>
-          {children(submit)}
-        </ScrollView>
-      </View>
-    </Modal>
+      </RNHostView>
+    </BottomSheet>
   )
 }

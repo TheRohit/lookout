@@ -6,7 +6,8 @@ import { useLibrary, useReading } from '@/connection/provider'
 import { demo } from '@/connection/profiles'
 import type { Snapshot } from '@/model'
 import { Page } from '@/ui/connection-state'
-import { Label, Line, Section, Surface, number } from '@/ui/core'
+import { Columns } from '@/ui/panes'
+import { Label, Line, Section, Surface, number, usePalette } from '@/ui/core'
 import { Destination } from '@/ui/destination'
 import { Dashboard } from '@/ui/dashboard'
 
@@ -58,13 +59,13 @@ const groups: { title: string; entries: Entry[]; searchOnly?: boolean }[] = [
         title: 'Settings',
         href: '/settings',
         icon: { ios: 'gearshape', android: 'settings' },
-        keywords: 'preferences updates software firmware site lists',
+        keywords: 'preferences updates software firmware site lists DNS provider performance monitoring',
       },
       {
         title: 'Performance',
         href: '/performance',
         icon: { ios: 'cpu', android: 'memory' },
-        keywords: 'cpu ram memory storage disk uptime temperature load',
+        keywords: 'cpu ram memory storage disk uptime temperature load processes services',
         detail: (d) => (d.router.cpuPercent == null ? undefined : number(d.router.cpuPercent) + '% CPU'),
       },
       {
@@ -129,7 +130,7 @@ const groups: { title: string; entries: Entry[]; searchOnly?: boolean }[] = [
       {
         title: 'Ad blocking',
         href: '/protection',
-        icon: { ios: 'shield.lefthalf.filled', android: 'shield' },
+        icon: { ios: 'shield.lefthalf.filled', android: 'ad_off' },
         keywords: 'dns adblock ad blocker protection domains allow deny rules',
         detail: (d) => {
           const ad = d.admin.protection
@@ -143,7 +144,7 @@ const groups: { title: string; entries: Entry[]; searchOnly?: boolean }[] = [
         title: 'Remote access',
         href: '/remote',
         icon: { ios: 'globe', android: 'language' },
-        keywords: 'tunnel cloudflare tailscale browser sign in paired phones revoke',
+        keywords: 'tunnel cloudflare tailscale browser sign in paired phones pair invite QR revoke',
       },
       {
         title: 'Cloud sync',
@@ -173,6 +174,7 @@ function Rows({ entries, data }: { entries: Entry[]; data?: Snapshot }) {
 }
 
 export default function More() {
+  const p = usePalette()
   const { current } = useLibrary()
   const { snapshot, error, stale, via } = useReading()
   const data = error || stale ? undefined : snapshot
@@ -183,24 +185,33 @@ export default function More() {
     const words = normalize(text).split(/\s+/)
     return terms.every((term) => words.some((word) => word.startsWith(term)))
   }
-  const sections = query
-    ? [
-        {
-          title: 'Results',
-          entries: groups.flatMap(({ title, entries }) =>
-            entries.filter((entry) => matches(title + ' ' + entry.title + ' ' + entry.keywords)),
-          ),
-        },
-      ]
-    : groups.filter((group) => !group.searchOnly)
+  const results = query
+    ? groups.flatMap(({ title, entries }) =>
+        entries.filter((entry) => matches(title + ' ' + entry.title + ' ' + entry.keywords)),
+      )
+    : []
+  const sections = groups
+    .filter((group) => !group.searchOnly)
+    .map(({ title, entries }) => (
+      <Section key={title} title={title}>
+        <Rows entries={entries} data={data} />
+      </Section>
+    ))
   const dashboard =
     current &&
     current !== demo &&
-    matches(via ? 'Open web dashboard browser' : 'Choose a connection networks dashboard')
+    matches(via ? 'Open web dashboard browser' : 'Choose a connection networks dashboard') && (
+      <Surface>
+        <Dashboard title="Open web dashboard" page="" />
+      </Surface>
+    )
 
   return (
     <>
       <Stack.SearchBar
+        headerIconColor={p.ink}
+        textColor={p.ink}
+        hintTextColor={p.secondary}
         placeholder="Reports and settings"
         hideWhenScrolling
         placement="integratedButton"
@@ -208,19 +219,27 @@ export default function More() {
         onChangeText={(e) => setInput(e.nativeEvent.text)}
         onCancelButtonPress={() => setInput('')}
       />
-      <Page title="More">
-        {sections.map(({ title, entries }) => {
-          if (!entries.length) return null
-          const rows = <Rows entries={entries} data={data} />
-          return query ? (
-            <Surface key={title}>{rows}</Surface>
-          ) : (
-            <Section key={title} title={title}>
-              {rows}
-            </Section>
-          )
-        })}
-        {!sections[0].entries.length && !dashboard && (
+      <Page title="More" columns={!query}>
+        {!query ? (
+          <Columns
+            first={sections.slice(0, 2)}
+            second={
+              <>
+                {sections.slice(2)}
+                {dashboard}
+              </>
+            }
+          />
+        ) : results.length || dashboard ? (
+          <>
+            {!!results.length && (
+              <Surface>
+                <Rows entries={results} data={data} />
+              </Surface>
+            )}
+            {dashboard}
+          </>
+        ) : (
           <View accessibilityLiveRegion="polite" style={{ alignItems: 'center', gap: 5, paddingTop: 42 }}>
             <Label accessibilityRole="header" style={{ fontWeight: '600' }}>
               No results
@@ -229,11 +248,6 @@ export default function More() {
               Try “usage”, “Wi-Fi” or “VPN”.
             </Label>
           </View>
-        )}
-        {dashboard && (
-          <Surface>
-            <Dashboard title="Open web dashboard" page="" />
-          </Surface>
         )}
       </Page>
     </>

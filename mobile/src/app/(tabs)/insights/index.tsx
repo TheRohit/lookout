@@ -1,115 +1,147 @@
+import { Meter } from '@/ui/meter'
+import { Columns, useSplit } from '@/ui/panes'
 import { useState } from 'react'
-import { View } from 'react-native'
 import { router } from 'expo-router'
+import { View } from 'react-native'
 import { useReading } from '@/connection/provider'
 import type { Range } from '@/model'
 import { Page } from '@/ui/connection-state'
-import { Empty, Fact, Line, Section, Heading, Surface, s, bytes, usePalette } from '@/ui/core'
-import { Ranked } from '@/ui/summary'
+import {
+  Empty,
+  Fact,
+  Line,
+  Section,
+  Heading,
+  headingOffset,
+  touch,
+  Surface,
+  s,
+  bytes,
+  usePalette,
+} from '@/ui/core'
+import { dailyBlocks, Ranked } from '@/ui/summary'
 import { Choices } from '@/network/choices'
 import { Destination } from '@/ui/destination'
 import Period from '@/ui/period'
 import { VolumeChart } from '@/ui/volume-chart'
 export default function Insights() {
+  const split = useSplit()
   const { snapshot: d } = useReading()
   const [range, setRange] = useState<Range>('d1')
   const [metric, setMetric] = useState('Data')
-  const p = usePalette(),
-    h = d?.history[range]
+  const p = usePalette()
+  const h = d?.history[range]
+  const blocked = d ? dailyBlocks(d) : null
   return (
-    <Page title="Insights">
+    <Page title="Insights" columns>
       {d && h && (
-        <>
-          <View style={{ gap: 16 }}>
-            <Period value={range} onChange={setRange} />
-            <View style={{ gap: 8 }}>
-              <Heading title="Data transferred" action="Daily usage" press={() => router.push('/history')} />
-              <VolumeChart key={range} range={range} history={h} end={d.ts} />
-            </View>
-            <Line inset={0} />
-          </View>
-          <View style={{ gap: 10 }}>
-            <View style={[s.row, { justifyContent: 'space-between', flexWrap: 'wrap' }]}>
-              <Heading title="Apps since midnight" />
-              <Choices preferMenu labels={['Data', 'DNS lookups']} value={metric} change={setMetric} />
-            </View>
-            <Surface>
-              {metric === 'Data' ? (
-                d.appBytes.length ? (
-                  <Ranked
-                    key="bytes"
-                    rows={d.appBytes.map((a) => ({ name: a.name, value: a.bytes, label: bytes(a.bytes) }))}
+        <Columns
+          first={
+            <>
+              <View style={{ gap: 16 }}>
+                <View style={{ gap: 12 }}>
+                  <Heading title="Data transferred" />
+                  <Period value={range} onChange={setRange} />
+                  <VolumeChart key={range} range={range} history={h} end={d.ts} />
+                </View>
+                <Surface>
+                  <Destination
+                    title="Daily usage and reliability"
+                    href="/history"
+                    icon={{ ios: 'calendar', android: 'calendar_month' }}
                   />
-                ) : (
-                  <Empty>App usage hasn’t been recorded today.</Empty>
-                )
-              ) : d.apps.length ? (
-                <Ranked
-                  key="dns"
-                  rows={d.apps.map((a) => ({
-                    name: a.name,
-                    value: a.count,
-                    label: a.count.toLocaleString(),
-                  }))}
-                />
-              ) : (
-                <Empty>No app lookups recorded today.</Empty>
-              )}
-            </Surface>
-          </View>
-          <Section title="DNS today" action="Protection" press={() => router.push('/protection')}>
-            {d.queries == null ? (
-              <Empty>This router isn’t reporting DNS queries.</Empty>
-            ) : (
-              <>
-                <Fact label="Queries" value={d.queries.toLocaleString()} />
-                <Line />
-                <Fact
-                  label="Blocked"
-                  value={
-                    d.blocked != null
-                      ? d.blocked.toLocaleString() +
-                        (d.queries ? ' · ' + ((100 * d.blocked) / d.queries).toFixed(1) + '%' : '')
-                      : null
-                  }
-                />
-                {d.blocked != null && d.queries > 0 && (
-                  <View
-                    style={{
-                      height: 8,
-                      marginHorizontal: 16,
-                      marginBottom: 18,
-                      borderRadius: 4,
-                      backgroundColor: p.rule,
-                    }}
-                  >
-                    <View
-                      style={{
-                        height: 8,
-                        borderRadius: 4,
-                        backgroundColor: p.good,
-                        width: (Math.min(100, (100 * d.blocked) / d.queries) + '%') as `${number}%`,
-                      }}
+                  <Line inset={54} />
+                  <Destination
+                    title="Where your data goes"
+                    href="/locations"
+                    icon={{ ios: 'globe', android: 'public' }}
+                  />
+                </Surface>
+              </View>
+            </>
+          }
+          second={
+            <>
+              <View style={{ gap: 12 }}>
+                <View
+                  style={[
+                    s.row,
+                    {
+                      justifyContent: 'space-between',
+                      flexWrap: 'wrap',
+                      alignContent: 'center',
+                      minHeight: touch,
+                      marginVertical: split ? headingOffset : 0,
+                    },
+                  ]}
+                >
+                  <Heading title="Apps today" />
+                  <Choices preferMenu labels={['Data', 'DNS lookups']} value={metric} change={setMetric} />
+                </View>
+                <Surface>
+                  {metric === 'Data' ? (
+                    d.appBytes.length ? (
+                      <Ranked
+                        key="bytes"
+                        rows={d.appBytes.map((a) => ({
+                          name: a.name,
+                          value: a.bytes,
+                          label: bytes(a.bytes),
+                        }))}
+                      />
+                    ) : (
+                      <Empty>App usage hasn’t been recorded today.</Empty>
+                    )
+                  ) : d.apps.length ? (
+                    <Ranked
+                      key="dns"
+                      rows={d.apps.map((a) => ({
+                        name: a.name,
+                        value: a.count,
+                        label: a.count.toLocaleString(),
+                      }))}
                     />
-                  </View>
+                  ) : (
+                    <Empty>No app lookups recorded today.</Empty>
+                  )}
+                </Surface>
+              </View>
+              <Section title="DNS today" action="Protection" press={() => router.push('/protection')}>
+                {d.queries == null ? (
+                  <Empty>This router isn’t reporting DNS queries.</Empty>
+                ) : (
+                  <>
+                    <Fact label="Queries" value={d.queries.toLocaleString()} />
+                    {blocked != null && (
+                      <>
+                        <Line />
+                        <Fact
+                          label="Blocked"
+                          value={
+                            blocked.toLocaleString() +
+                            (d.queries ? ' · ' + ((100 * blocked) / d.queries).toFixed(1) + '%' : '')
+                          }
+                        />
+                      </>
+                    )}
+                    {blocked != null && blocked > 0 && d.queries > 0 && (
+                      <View style={{ marginHorizontal: 16, marginBottom: 16 }}>
+                        <Meter ratio={blocked / d.queries} tint={p.green} />
+                      </View>
+                    )}
+                  </>
                 )}
-              </>
-            )}
-          </Section>
-          <Surface>
-            <Destination
-              title="Where your data goes"
-              href="/locations"
-              icon={{ ios: 'globe', android: 'public' }}
-            />
-            <Line inset={54} />
-            <Destination
-              title="Live connections"
-              href="/live"
-              icon={{ ios: 'waveform', android: 'timeline' }}
-            />
-          </Surface>
-        </>
+              </Section>
+              <Surface>
+                <Destination
+                  title="Live connections"
+                  href="/live"
+                  icon={{ ios: 'waveform', android: 'timeline' }}
+                />
+              </Surface>
+            </>
+          }
+        />
       )}
     </Page>
   )

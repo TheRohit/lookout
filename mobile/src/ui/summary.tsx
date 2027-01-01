@@ -1,9 +1,12 @@
+import { Meter } from '@/ui/meter'
 import { AppTile, ProviderMark } from '@/icons'
 import { useState } from 'react'
 import { Pressable, View } from 'react-native'
 import { router, type Href } from 'expo-router'
 import type { Range, Snapshot } from '@/model'
-import { AppIcon, Label, s, bytes, number, usePalette, useStacked, Line } from './core'
+import { AppIcon, Label, s, bytes, number, usePalette, useStacked, Line, touch, headingOffset } from './core'
+import { useSplit } from './panes'
+import { uploadTrace } from './plot'
 import { Rates, TrafficChart } from './traffic'
 import { VolumeChart } from './volume-chart'
 import { weakClients } from '@/network/signal'
@@ -35,7 +38,7 @@ function SummaryLink({ label, value, href }: { label: string; value: string; hre
     <Pressable
       accessibilityRole="button"
       onPress={() => router.navigate(href)}
-      style={({ pressed }) => [s.row, { gap: 6, minHeight: 44, opacity: pressed ? 0.55 : 1 }]}
+      style={({ pressed }) => [s.row, { gap: 6, minHeight: touch, opacity: pressed ? 0.55 : 1 }]}
     >
       <Label muted>
         <Label style={s.number}>{value}</Label> {label}
@@ -45,8 +48,17 @@ function SummaryLink({ label, value, href }: { label: string; value: string; hre
   )
 }
 
+// Keep real blocks recorded earlier in the day, even if blocking has since stopped.
+export function dailyBlocks(d: Snapshot) {
+  return d.blocked === 0 && !d.admin.protection?.on ? null : d.blocked
+}
+
 export function Overview({ data: d, stale }: { data: Snapshot; stale: boolean }) {
   const [range, choose] = useState<Range | 'now'>('now')
+  const split = useSplit()
+  const blocked = dailyBlocks(d)
+  const [upload, showUpload] = useState(false)
+  const values = upload ? uploadTrace(d.sparkUp) : d.spark
   const weak = stale ? [] : weakClients(d.devices)
   const p = usePalette()
   const total = d.todayDownBytes != null && d.todayUpBytes != null ? d.todayDownBytes + d.todayUpBytes : null
@@ -61,6 +73,7 @@ export function Overview({ data: d, stale }: { data: Snapshot; stale: boolean })
           : d.router.ap
             ? 'Access point'
             : 'Internet status unknown'
+  const indicator = !stale && !d.router.bridge && d.online != null
   const isp = d.online && !d.router.bridge && d.isp
   const details = [
     isp,
@@ -71,23 +84,28 @@ export function Overview({ data: d, stale }: { data: Snapshot; stale: boolean })
     .join(' · ')
   return (
     <View style={{ gap: range === 'now' ? 8 : 12 }}>
-      <View
-        style={[
-          s.row,
-          { justifyContent: 'space-between', alignItems: 'flex-start', flexWrap: 'wrap', rowGap: 4 },
-        ]}
-      >
-        <Pressable
-          accessibilityRole="button"
-          accessibilityHint="Show router performance"
-          onPress={() => router.push('/performance')}
-          style={({ pressed }) => [
+      <View>
+        <View
+          style={[
             s.row,
-            { alignItems: 'flex-start', flexShrink: 1, gap: 7, opacity: pressed ? 0.55 : 1 },
+            {
+              justifyContent: 'space-between',
+              flexWrap: 'wrap',
+              rowGap: 4,
+              marginTop: split ? headingOffset : 0,
+            },
           ]}
         >
-          {!stale && !d.router.bridge && d.online != null && (
-            <View style={{ paddingTop: 4 }}>
+          <Pressable
+            accessibilityRole="button"
+            accessibilityHint="Show router performance"
+            onPress={() => router.push('/performance')}
+            style={({ pressed }) => [
+              s.row,
+              { flexShrink: 1, minHeight: touch, gap: 7, opacity: pressed ? 0.55 : 1 },
+            ]}
+          >
+            {indicator && (
               <AppIcon
                 name={
                   d.online
@@ -97,38 +115,28 @@ export function Overview({ data: d, stale }: { data: Snapshot; stale: boolean })
                 size={21}
                 color={d.online ? p.good : p.bad}
               />
-            </View>
-          )}
-          <View style={{ gap: 4, flexShrink: 1 }}>
-            <View style={[s.row, { gap: 7 }]}>
-              <Label
-                accessibilityRole="header"
-                style={{
-                  fontSize: 22,
-                  lineHeight: 29,
-                  letterSpacing: -0.45,
-                  fontWeight: '600',
-                  flexShrink: 1,
-                }}
-              >
-                {status}
-              </Label>
-              <AppIcon
-                name={{ ios: 'chevron.right', android: 'chevron_right' }}
-                color={p.tertiary}
-                size={12}
-              />
-            </View>
-            <View style={[s.row, { gap: 6 }]}>
-              {!!isp && <ProviderMark name={isp} size={17} />}
-              <Label muted style={{ flexShrink: 1 }}>
-                {details}
-              </Label>
-            </View>
-          </View>
-        </Pressable>
-        <View style={{ marginTop: -7 }}>
+            )}
+            <Label
+              accessibilityRole="header"
+              style={{
+                fontSize: 22,
+                lineHeight: 29,
+                letterSpacing: -0.45,
+                fontWeight: '600',
+                flexShrink: 1,
+              }}
+            >
+              {status}
+            </Label>
+            <AppIcon name={{ ios: 'chevron.right', android: 'chevron_right' }} color={p.tertiary} size={12} />
+          </Pressable>
           <RangeMenu value={range} choose={choose} />
+        </View>
+        <View style={[s.row, { gap: 6, paddingLeft: indicator ? 28 : 0 }]}>
+          {!!isp && <ProviderMark name={isp} size={17} />}
+          <Label muted style={{ flexShrink: 1 }}>
+            {details}
+          </Label>
         </View>
       </View>
       {!!weak.length && (
@@ -138,7 +146,7 @@ export function Overview({ data: d, stale }: { data: Snapshot; stale: boolean })
           onPress={() =>
             router.navigate({ pathname: '/wifi', params: { weak: '1', focusId: String(Date.now()) } })
           }
-          style={({ pressed }) => [s.row, { opacity: pressed ? 0.55 : 1, gap: 7, minHeight: 44 }]}
+          style={({ pressed }) => [s.row, { opacity: pressed ? 0.55 : 1, gap: 7, minHeight: touch }]}
         >
           <AppIcon
             size={21}
@@ -157,27 +165,28 @@ export function Overview({ data: d, stale }: { data: Snapshot; stale: boolean })
         <VolumeChart compact key={range} range={range} history={d.history[range]} end={d.ts} />
       ) : (
         <>
-          <Rates prominent down={d.downMbps} up={d.upMbps} />
+          <Rates prominent down={d.downMbps} up={d.upMbps} selected={upload} onSelect={showUpload} />
           <TrafficChart
             live={!stale}
             mode="overview"
-            down={d.spark}
-            up={d.sparkUp}
+            key={upload ? 'up' : 'down'}
+            values={values}
+            upload={upload}
             end={d.ts}
-            span={Math.max(0, Math.max(d.spark.length, d.sparkUp?.length ?? 0) - 1) * d.intervalSeconds}
+            span={Math.max(0, values.length - 1) * d.intervalSeconds}
           />
         </>
       )}
-      {range === 'now' && (total != null || d.blocked != null) && (
+      {range === 'now' && (total != null || blocked != null) && (
         <View style={{ marginBottom: -10 }}>
           <Line inset={0} />
           <View style={[s.row, { justifyContent: 'space-between', flexWrap: 'wrap', rowGap: 0 }]}>
             {total != null && <SummaryLink href="/insights" label="today" value={bytes(total)} />}
-            {d.blocked != null && (
+            {blocked != null && (
               <SummaryLink
                 href="/protection"
-                label={d.blocked === 1 ? 'DNS block' : 'DNS blocks'}
-                value={d.blocked.toLocaleString()}
+                label={blocked === 1 ? 'DNS block' : 'DNS blocks'}
+                value={blocked.toLocaleString()}
               />
             )}
           </View>
@@ -199,7 +208,7 @@ export function Ranked({
   const sorted = [...rows].sort((a, b) => b.value - a.value)
   const peak = sorted[0]?.value || 1
   return (
-    <View style={[s.inset, { gap: 16 }]}>
+    <View style={[s.inset, { gap: 12 }]}>
       {sorted.slice(0, all ? sorted.length : limit).map((r, i) => (
         <View key={r.name + i} style={s.row}>
           <AppTile name={r.name} />
@@ -210,21 +219,16 @@ export function Ranked({
                 {r.label}
               </Label>
             </View>
-            <View style={{ height: 4, borderRadius: 3, backgroundColor: p.rule }}>
-              <View
-                style={{
-                  height: 4,
-                  borderRadius: 3,
-                  width: ((r.value / peak) * 100 + '%') as `${number}%`,
-                  backgroundColor: p.plot,
-                }}
-              />
-            </View>
+            <Meter compact ratio={r.value / peak} />
           </View>
         </View>
       ))}
       {rows.length > limit && (
-        <Pressable accessibilityRole="button" onPress={() => show(!all)} hitSlop={8}>
+        <Pressable
+          accessibilityRole="button"
+          onPress={() => show(!all)}
+          style={{ minHeight: touch, justifyContent: 'center' }}
+        >
           <Label style={{ color: p.ink }}>{all ? 'Show less' : 'Show all ' + rows.length}</Label>
         </Pressable>
       )}

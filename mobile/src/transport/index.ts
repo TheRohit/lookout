@@ -1,4 +1,5 @@
 import { dashboard, type ClientOptions } from './admin.ts'
+import { applyDelta, refreshAfter, stateId } from './delta.ts'
 export type { Command, Query } from './admin.ts'
 // One instance per router. State reads never pick a host from a response or follow
 // a redirect. A change of profile must create a new instance with its own key.
@@ -96,10 +97,10 @@ type Snapshot = {
 type Cache = {
   via: Via
   rev?: string
-  events?: unknown[]
+  raw: Record<string, unknown>
+  refreshAt: number
   ev?: string
   changedAt: number
-  timestamp: number
 }
 
 type Route = { via: Via; origin: string; retryAt: number }
@@ -176,7 +177,9 @@ export function createTransport(profile: Profile, options: ClientOptions) {
     if (!previous) params.set('fast', '1')
     if (previous && !force) {
       if (previous.rev) params.set('rev', previous.rev)
-      if (previous.events && previous.ev) params.set('ev', previous.ev)
+      if (Array.isArray(previous.raw.events) && previous.ev) params.set('ev', previous.ev)
+      const since = Date.now() < previous.refreshAt && stateId(previous.raw)
+      if (since) params.set('since', since)
     }
     const start = Date.now()
     const request = new AbortController()
@@ -186,8 +189,9 @@ export function createTransport(profile: Profile, options: ClientOptions) {
     // The collector may take 2.5s to warm up on non-fast reads.
     const timeout = fallback ? (via === 'local' && !previous ? 1600 : 3800) : 10000
     const timer = setTimeout(cancel, timeout)
-    try {
-      const response = await options.fetch(`${origin}/api/x?${params}`, {
+    async function get(query: URLSearchParams) {
+      check(request.signal)
+      const response = await options.fetch(`${origin}/api/x?${query}`, {
         headers,
         signal: request.signal,
         redirect: 'manual',
@@ -201,31 +205,50 @@ export function createTransport(profile: Profile, options: ClientOptions) {
         throw new TransportError(access ? 'access' : 'invalid')
       }
       if (status >= 500 || status === 429) throw new TransportError('offline')
-      let raw: Record<string, unknown> | null = null
       if (status === 204) {
-        if (!params.has('rev')) throw new TransportError('invalid')
-      } else {
-        const data = await response.json().catch(() => null)
-        if (status === 401 && (!access || data?.error === 'key')) throw new TransportError('key')
-        if (status === 403 && data?.error === 'setup') throw new TransportError('setup')
-        if (status === 403 && data?.error === 'feeder') throw new TransportError('feeder')
-        if (access && (status === 401 || status === 403)) throw new TransportError('access')
-        if (status !== 200 || data?.schema !== 2 || !Number.isFinite(data.ts) || !data.router) {
-          throw new TransportError('invalid')
-        }
-        if (!('events' in data) && params.has('ev')) data.events = previous?.events
-        raw = data
+        if (!query.has('rev') && !query.has('since')) throw new TransportError('invalid')
+        return { raw: null, h, ev: undefined, incremental: false }
+      }
+      const data = await response.json().catch(() => null)
+      check(request.signal)
+      if (status === 401 && (!access || data?.error === 'key')) throw new TransportError('key')
+      if (status === 403 && data?.error === 'setup') throw new TransportError('setup')
+      if (status === 403 && data?.error === 'feeder') throw new TransportError('feeder')
+      if (access && (status === 401 || status === 403)) throw new TransportError('access')
+      if (status !== 200) throw new TransportError('invalid')
+      if (data?.delta != null || h.get('x-lookout-delta') === '1') {
+        if (!previous || !query.has('since')) throw new TransportError('invalid')
+        const raw = applyDelta(previous.raw, data)
+        if (!raw || raw.schema !== 2) return null
+        return { raw, h, ev: typeof data.ev === 'string' ? data.ev : undefined, incremental: true }
+      }
+      if (data?.schema !== 2 || !Number.isFinite(data.ts) || !data.router) throw new TransportError('invalid')
+      const ev = h.get('x-lookout-ev') ?? undefined
+      if (!('events' in data) && ev && query.get('ev') === ev) data.events = previous?.raw.events
+      return { raw: data as Record<string, unknown>, h, ev, incremental: false }
+    }
+
+    try {
+      let result = await get(params)
+      if (!result) {
+        // A mismatched patch must never advance the revision. Recover once
+        // on the same route, within the original request's time budget.
+        check(request.signal)
+        cache = undefined
+        result = await get(new URLSearchParams({ op: 'state' }))
+        if (!result) throw new TransportError('invalid')
       }
       check(request.signal)
+      const { raw, h, ev, incremental } = result
       const now = Date.now()
       if (raw) {
         cache = {
           via,
+          raw,
           rev: h.get('etag')?.replace(/^W\//, '').replace(/^"|"$/g, ''),
-          ev: h.get('x-lookout-ev') ?? undefined,
-          events: Array.isArray(raw.events) ? raw.events : undefined,
-          timestamp: raw.ts as number,
-          changedAt: previous && previous.timestamp === raw.ts ? previous.changedAt : now,
+          ev,
+          refreshAt: incremental && previous ? previous.refreshAt : now + refreshAfter(raw),
+          changedAt: previous && previous.raw.ts === raw.ts ? previous.changedAt : now,
         }
       }
       const fastStale = h.get('x-lookout-stale') === '1'
@@ -277,7 +300,10 @@ export function createTransport(profile: Profile, options: ClientOptions) {
       }
       throw failure
     } catch (error) {
-      if (pending === current) active = undefined
+      if (pending === current) {
+        active = undefined
+        cache = undefined
+      }
       throw error
     } finally {
       signal?.removeEventListener('abort', cancel)

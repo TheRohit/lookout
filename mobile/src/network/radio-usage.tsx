@@ -1,9 +1,12 @@
+import { Meter } from '@/ui/meter'
+import { usePaneDimensions } from '@/ui/panes'
+import { groupRadios } from './graph'
 import { Fragment, useState } from 'react'
-import { Pressable, useWindowDimensions, View } from 'react-native'
+import { Pressable, View } from 'react-native'
 import type { Device, NodeInfo, Radio } from '@/model'
 import { AppIcon, Fact, Label, Line, number, s, usePalette } from '@/ui/core'
 import { dbm, keepUnits } from '@/ui/measurements'
-import { DeviceRows, Meter } from './layout'
+import { DeviceRows } from './layout'
 
 function RadioRow({
   radio: r,
@@ -21,7 +24,7 @@ function RadioRow({
   toggle: () => void
 }) {
   const p = usePalette()
-  const { width, fontScale } = useWindowDimensions()
+  const { width, fontScale } = usePaneDimensions()
   const stack = (Math.min(width, 760) - 66) / fontScale < 268
   const usage = r.busyPercent != null && r.busyPercent <= 100 ? r.busyPercent : null
   const busy = usage != null && usage >= 70
@@ -69,7 +72,7 @@ function RadioRow({
                 </Label>
               </Label>
               <View style={{ width: 76 }}>
-                <Meter ratio={usage / 100} tint={busy ? p.amber : p.plot} />
+                <Meter compact ratio={usage / 100} tint={busy ? p.amber : p.plot} />
               </View>
             </View>
           ) : (
@@ -123,37 +126,25 @@ export function RadioUsage({
   now: number
 }) {
   const [expanded, expand] = useState<string>()
-  const groups = new Map<string | null, Radio[]>()
-  for (const radio of radios) {
-    const group = groups.get(radio.node)
-    if (group) group.push(radio)
-    else groups.set(radio.node, [radio])
-  }
+  const groups = groupRadios(radios, clients)
   return (
     <>
-      {Array.from(groups, ([id, group], index) => {
+      {Array.from(groups, ([id, { radios: group, byId }], index) => {
         const node = nodes.find((item) => (id ? item.id === id : item.self))
         const name = node?.name ?? id ?? (group.length === 1 ? group[0]?.ssid : null) ?? 'This router'
-        const here = clients.filter((item) => item.node === id)
         return (
           <Fragment key={id ?? 'self'}>
             {!!index && <Line inset={0} />}
             {group.map((r, i) => {
               const key = (id ?? 'self') + ':' + r.id
               const selected = expanded === key
-              // Only infer a missing radio ID when one radio on this access
-              // point serves the band. A second radio makes the match ambiguous.
-              const uniqueBand = r.band && !group.some((other) => other !== r && other.band === r.band)
-              const connected = here.filter(
-                (item) => item.radio === r.id || (!item.radio && uniqueBand && item.band === r.band),
-              )
               return (
                 <Fragment key={key}>
                   {!!i && <Line />}
                   <RadioRow
                     radio={r}
                     name={name}
-                    clients={connected}
+                    clients={byId.get(r.id) ?? []}
                     now={now}
                     expanded={selected}
                     toggle={() => expand(selected ? undefined : key)}

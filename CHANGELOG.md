@@ -9,6 +9,23 @@ All notable changes to lookout. Versions follow `packaging/VERSION`; the package
   one-time code for read-only access, or enter the dashboard key to manage devices,
   review release notes and install Lookout updates. Switch saved networks and add
   another with **+**. Revoke paired phones from Remote access.
+- The launch screen follows your light or dark appearance. On **Connect to Lookout**,
+  scan a pairing code or use your key over home Wi-Fi, a private VPN or a protected
+  tunnel. A single HTTPS address connects without a separate review screen.
+- Segmented meters show app usage, traffic shares, Wi-Fi readings, DNS blocking
+  and router capacity.
+- Small transfers on mobile now read **&lt;0.01 Mbps**. Android controls for alerts,
+  device editing and reports have larger touch targets. Device details leave room
+  for the gesture bar, and search stays visible in dark mode.
+- Mobile now requests just the changes between readings when available. Edit device
+  types and pictures, inspect live and saved connections, and share reports for up
+  to a year of recorded history. On iPad and Android tablets, the dashboard and
+  reports use two columns when space allows. Devices keeps the selected device beside the list.
+- Manage sync destinations, existing VPN connections, Wi-Fi channels, access point
+  sharing, DNS and performance monitoring on mobile. Pair another phone, check
+  tunnel sign-in and erase a device’s local history with an administrator key.
+- **Roaming today** opens a timeline of moves between access points. The mobile
+  app also has clearer chart labels and a menu for each saved coverage room.
 
 ## 2.1.1: steady collector memory
 

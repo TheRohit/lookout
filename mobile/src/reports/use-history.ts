@@ -1,0 +1,67 @@
+import { useEffect, useMemo, useState } from 'react'
+import { useLibrary, useReading } from '@/connection/provider'
+import { useReport } from '@/network/report'
+import { combine, period, readArchive } from './archive'
+import { obj, num } from './parse'
+
+// Keep one selected range per mounted screen. Only the recent map probe
+// refreshes automatically. A map refresh must not re-fetch a year of records.
+export function useHistory(length: number, map: boolean, example: unknown) {
+  const { source } = useLibrary()
+  const { via, snapshot } = useReading()
+  const recent = useReport(map ? 'map' : 'ins', example)
+  const { data, ready } = recent
+  const span = useMemo(() => period(data, length), [data, length])
+  const from = span?.from
+  const end = span?.end
+  const usb = obj(data).archive === true
+  const cloud = !!snapshot?.cloudHistory && length > (num(obj(data).local_days) ?? 35)
+  const needed = !!source.session && length > 35 && (usb || cloud) && !!from
+  const [archive, setArchive] = useState<{
+    source: typeof source
+    via: typeof via
+    from: string
+    result: Awaited<ReturnType<typeof readArchive>>
+  }>()
+  useEffect(() => {
+    const session = source.session
+    if (!ready || !needed || !session || !from || !end) return
+    const controller = new AbortController()
+    setArchive(undefined)
+    void readArchive(
+      (op, params, signal) => session.query(op, params, signal),
+      controller.signal,
+      from,
+      end,
+      usb,
+      cloud,
+      map,
+    )
+      .then((result) => {
+        if (!controller.signal.aborted) setArchive({ source, via, from, result })
+      })
+      .catch(() => {
+        // Aborting a range change or leaving the screen discards that request.
+        if (!controller.signal.aborted)
+          setArchive({ source, via, from, result: { days: {}, out: [], incomplete: true } })
+      })
+    return () => controller.abort()
+  }, [needed, ready, source, via, from, end, usb, cloud, map])
+  const older =
+    needed && archive?.source === source && archive.via === via && archive.from === from
+      ? archive.result
+      : undefined
+  const report = useMemo(
+    () => (data && from && end ? combine(data, older, from, end) : data),
+    [data, older, from, end],
+  )
+  return {
+    ...recent,
+    data: report,
+    from,
+    end,
+    canExport: ready && (!needed || (!!older && !older.incomplete)),
+    pending: ready && needed && !older,
+    incomplete: older?.incomplete,
+  }
+}

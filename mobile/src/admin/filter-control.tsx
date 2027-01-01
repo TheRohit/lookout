@@ -1,13 +1,13 @@
-import { Host, Picker } from '@expo/ui'
+import { MaterialMenu } from '@/ui/material-menu'
 import { filters, type FilterProps } from './filter'
 export default function DeviceFilter({ value, change }: FilterProps) {
   return (
-    <Host matchContents>
-      <Picker selectedValue={value} onValueChange={change} accessibilityLabel="Filter devices">
-        {filters.map((name) => (
-          <Picker.Item key={name} value={name} label={name} />
-        ))}
-      </Picker>
-    </Host>
+    <MaterialMenu
+      label="Filter devices"
+      value={value}
+      change={change}
+      options={filters}
+      title={(item) => (item === 'All' ? 'All devices' : item)}
+    />
   )
 }

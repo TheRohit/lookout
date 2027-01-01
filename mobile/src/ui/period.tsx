@@ -1,14 +1,14 @@
-import { Host, Picker } from '@expo/ui'
+import { Choices } from '@/network/choices'
 import type { Range } from '@/model'
+const ranges: Record<string, Range> = { '1h': 'h1', '24h': 'd1', '7d': 'w1', '30d': 'm1' }
+const labels = Object.keys(ranges)
 export default function Period({ value, onChange }: { value: Range; onChange: (range: Range) => void }) {
   return (
-    <Host matchContents>
-      <Picker selectedValue={value} onValueChange={onChange} accessibilityLabel="Time range">
-        <Picker.Item label="Last hour" value="h1" />
-        <Picker.Item label="Last 24 hours" value="d1" />
-        <Picker.Item label="Last 7 days" value="w1" />
-        <Picker.Item label="Last 30 days" value="m1" />
-      </Picker>
-    </Host>
+    <Choices
+      labels={labels}
+      label="Time range"
+      value={labels.find((l) => ranges[l] === value)!}
+      change={(label) => onChange(ranges[label])}
+    />
   )
 }

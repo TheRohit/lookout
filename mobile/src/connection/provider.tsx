@@ -12,6 +12,7 @@ import { ActivityIndicator, Alert, AppState, Button, Text, View } from 'react-na
 import { useIsFocused, useTheme } from 'expo-router'
 import { fetch } from 'expo/fetch'
 import * as Net from 'expo-network'
+import * as SplashScreen from 'expo-splash-screen'
 import { accessToken } from '@/access'
 import { createTransport, TransportError } from '@/transport'
 import { demoState, type Snapshot } from '@/model'
@@ -130,18 +131,32 @@ export function Provider({ children }: { children: ReactNode }) {
   const current = library?.items.find((n) => n.id === library.selected)
   const source = useMemo(() => reader(current), [current])
   useEffect(() => source.session && observe(source.session), [source])
+  const ready = !!library || failed
+  useEffect(() => {
+    if (!ready) return
+    const frame = requestAnimationFrame(() => SplashScreen.hide())
+    return () => cancelAnimationFrame(frame)
+  }, [ready])
   useEffect(() => {
     if (failed) return
     let active = true
+    // A stalled keychain read must leave a way to retry without replacing any profiles.
+    const timeout = setTimeout(() => {
+      active = false
+      setFailed(true)
+    }, 5000)
     load().then(
       (saved) => {
+        clearTimeout(timeout)
         if (active) setLibrary(saved)
       },
       () => {
+        clearTimeout(timeout)
         if (active) setFailed(true)
       },
     )
     return () => {
+      clearTimeout(timeout)
       active = false
     }
   }, [failed])
@@ -152,7 +167,7 @@ export function Provider({ children }: { children: ReactNode }) {
       await save(next, library)
       setLibrary(next)
     } catch {
-      throw Error('Couldn’t save your networks. Unlock your phone and try again.')
+      throw Error('Couldn’t save your networks. Unlock your device and try again.')
     } finally {
       saving.current = false
     }

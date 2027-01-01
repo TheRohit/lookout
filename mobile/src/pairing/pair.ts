@@ -20,9 +20,9 @@ export function withPairing(library: Library, item: Network): Library {
 const messages = {
   invalid: 'Scan the pairing code shown in your Lookout dashboard.',
   wifi: 'Connect to the router’s Wi-Fi before pairing.',
-  access: 'Sign in to the remote dashboard to pair this phone.',
+  access: 'Sign in to the remote dashboard to pair this device.',
   expired: 'This code expired or has already been used. Get a new code on the dashboard.',
-  storage: 'The router couldn’t save this phone. Check the router’s storage and get a new code.',
+  storage: 'The router couldn’t save this device. Check the router’s storage and get a new code.',
   connection: 'Couldn’t finish pairing. Check the connection and scan a new code.',
   cancelled: 'Pairing cancelled.',
 }

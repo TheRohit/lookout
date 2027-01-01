@@ -96,6 +96,16 @@ test('demo has matching devices, nodes, radios, events and changing history per 
   }
 })
 
+test('demo roaming totals match the saved moves since local midnight', () => {
+  const midnight = new Date(2026, 11, 18).getTime() / 1000
+  for (const [seconds, count] of [[60, 0], [900, 1], [7200, 5]] as const) {
+    const snapshot = demoState(midnight + seconds)
+    assert.equal(snapshot.moves, count)
+    assert.equal(snapshot.roaming.length, count)
+    assert.ok(snapshot.roaming.every((move) => move.ts >= midnight && move.ts <= snapshot.ts))
+  }
+})
+
 test('manual types override names and hostnames take priority over weak names', () => {
   const devices = [
     { name: 'Family TV', device_type: 'laptop' },
@@ -153,4 +163,36 @@ test('demo combines advertised brands with manually chosen device icons', () => 
   assert.equal(brand('Mira’s phone'), 'samsung')
   assert.equal(brand('Kitchen speaker'), 'sonos')
   assert.equal(brand('Front door'), null)
+})
+
+test('roaming uses the router day and keeps rapid moves even with no Activity entries', () => {
+  const since = base.ts - 1000
+  const mac = '00:11:22:33:44:55'
+  const other = '00:11:22:33:44:66'
+  const move = [since, 'self', 'hall', '5', -57, -69]
+  const d = parseState({
+    ...base,
+    roaming: { since, moves: 4 },
+    devices: [
+      {
+        mac,
+        roams: [
+          null,
+          {},
+          [since - 1, 'a', 'b'],
+          move,
+          [since + 1, 'hall', 'self', '2.4'],
+          [base.ts + 3, 'a', 'b'],
+        ],
+      },
+      { mac: '00:11:22:33:44:77', private: true, roams: [move] },
+    ],
+    offline: [{ mac: other, roams: [move] }],
+  })
+  assert.deepEqual(d.roaming, [
+    { ts: since, mac, from: 'self', to: 'hall', band: '5' },
+    { ts: since + 1, mac, from: 'hall', to: 'self', band: '2.4' },
+    { ts: since, mac: other, from: 'self', to: 'hall', band: '5' },
+  ])
+  assert.deepEqual(parseState(base).roaming, [])
 })

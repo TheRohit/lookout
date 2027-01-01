@@ -32,6 +32,9 @@ test('access points and missing probes do not expose router-only actions', () =>
     vpn: false,
     protection: null,
     domains: null,
+    performance: null,
+    dns: null,
+    mapMissing: false,
     updates: null,
   })
   assert.equal(parseAdmin({}).block, false)
@@ -211,4 +214,36 @@ test('sync logos are scoped by service and hostname without keeping the address'
     ['prometheus', 'turso', null, null],
   )
   assert.ok(!JSON.stringify(parsed).includes('private'))
+})
+
+test('last seen orders online first, then known times and never exposes private times', () => {
+  const d = demoState().devices[0]
+  const rows = [
+    { ...d, online: false, private: true, lastSeen: 999 },
+    { ...d, online: false, lastSeen: 1 },
+    { ...d, online: true },
+    { ...d, online: false, lastSeen: 10 },
+    { ...d, online: false, lastSeen: null },
+  ]
+  assert.deepEqual(deviceList(rows, 'All', 'Last seen', ''), [rows[2], rows[3], rows[1], rows[0], rows[4]])
+})
+
+test('router preferences respect capability, AP role and read-only DNS providers', () => {
+  const raw = {
+    features: { performance: false },
+    dns: { upstream: { provider: 'custom', editable: false } },
+    caps: { geo: { ok: false, why: 'geo_db_missing' } },
+  }
+  const a = parseAdmin(raw)
+  assert.equal(a.mapMissing, true)
+  assert.deepEqual(a.dns, { provider: 'custom', editable: false })
+  assert.equal(a.performance, false)
+  assert.equal(parseAdmin({ ...raw, setup: { topology: 'ap' } }).dns, null)
+  assert.equal(parseAdmin({ dns: { upstream: { provider: 'unknown', editable: true } } }).dns, null)
+  const d = demoState()
+  assert.equal(
+    editDemo(d, { op: 'dns_provider', body: { provider: 'cloudflare' } }).admin.dns?.provider,
+    'cloudflare',
+  )
+  assert.equal(d.admin.dns?.provider, 'isp')
 })

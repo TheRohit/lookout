@@ -7,8 +7,8 @@ import { router, Stack, useLocalSearchParams } from 'expo-router'
 import { accessToken, signIn } from '@/access'
 import { prepare, type Network } from '@/connection/profiles'
 import { report, useLibrary } from '@/connection/provider'
-import { createTransport, normalizeOrigin, TransportError, type Via } from '@/transport'
-import { option, routes, type Draft } from '@/onboarding/routes'
+import { createTransport, TransportError, type Via } from '@/transport'
+import { directDestination, option, routes, type Draft } from '@/onboarding/routes'
 import { Close } from '@/onboarding/close'
 import NetworkForm from '@/ui/network-form'
 import { Label, Line, s, Surface, usePalette } from '@/ui/core'
@@ -30,17 +30,15 @@ export default function Connect() {
     cloudflare: existing?.cloudflare ?? '',
     key: '',
   }))
+  const [busy, setBusy] = useState(false)
+  const pending = useRef<AbortController | null>(null)
+  const [failure, setFailure] = useState<{ error: Error; item: Network; via: Via }>()
+  useEffect(() => () => pending.current?.abort(), [])
+  const p = usePalette()
+  const keepKey = !!existing && !initial.key.trim()
   function submit(draft: Draft, selected: Via) {
+    if (pending.current) return
     try {
-      if (!draft[selected].trim()) throw Error(option[selected].error)
-      for (const route of routes) {
-        if (!draft[route].trim()) continue
-        try {
-          normalizeOrigin(route, draft[route])
-        } catch {
-          throw Error(option[route].error)
-        }
-      }
       const keep = existing && !draft.key.trim()
       const item = prepare({ ...draft, key: keep ? existing.key : draft.key }, existing?.id)
       if (keep) {
@@ -49,6 +47,11 @@ export default function Connect() {
         item.paired = existing.paired
         item.pairedKeys = existing.pairedKeys
       }
+      if (directDestination(draft, selected, !!existing)) {
+        void connect(item, selected)
+        return
+      }
+      setFailure(undefined)
       setInitial(draft)
       select(selected)
       setReview(item)
@@ -63,55 +66,16 @@ export default function Connect() {
     await commit({ items, selected: item.id })
     router.dismissAll()
   }
-  return (
-    <>
-      <Stack.Screen
-        options={{ title: review ? 'Review network' : existing ? 'Edit network' : 'Add network' }}
-      />
-      {review ? (
-        <Review
-          item={review}
-          via={via}
-          save={save}
-          keepKey={!!existing && !initial.key.trim()}
-          edit={() => setReview(undefined)}
-        />
-      ) : (
-        <>
-          <Close />
-          <NetworkForm initial={initial} initialVia={via} editing={!!existing} submit={submit} />
-        </>
-      )}
-    </>
-  )
-}
 
-function Review({
-  item,
-  via,
-  save,
-  keepKey,
-  edit,
-}: {
-  item: Network
-  via: Via
-  save: (item: Network) => Promise<void>
-  keepKey: boolean
-  edit: () => void
-}) {
-  const p = usePalette()
-  const [busy, setBusy] = useState(false)
-  const pending = useRef<AbortController | null>(null)
-  const [failure, setFailure] = useState<Error>()
-  const address = item[via]!
-  const cleartext = address.startsWith('http:')
-  const cloud = via === 'cloudflare'
-  const verify = !cleartext && !keepKey
-  const offerSave = failure instanceof TransportError && ['timeout', 'offline'].includes(failure.code)
-  useEffect(() => () => pending.current?.abort(), [])
-
-  async function connect(deferred = false) {
+  async function connect(item: Network, via: Via, deferred = false) {
     if (pending.current) return
+    const address = item[via]!
+    const verify = !address.startsWith('http:') && !keepKey
+    const retryAccess =
+      failure?.error instanceof TransportError &&
+      failure.error.code === 'access' &&
+      failure.item[via] === address
+    setFailure(undefined)
     const controller = (pending.current = new AbortController())
     const { signal } = controller
     setBusy(true)
@@ -119,10 +83,7 @@ function Review({
       // Verify only the address the user chose, never try a secondary host here.
       // A cleartext key stays on-device until Session has foreground Wi-Fi consent.
       if (verify && !deferred) {
-        if (
-          cloud &&
-          ((failure instanceof TransportError && failure.code === 'access') || !(await accessToken(address)))
-        ) {
+        if (via === 'cloudflare' && (retryAccess || !(await accessToken(address)))) {
           if (signal.aborted) return
           await signIn(address)
         }
@@ -136,103 +97,167 @@ function Review({
       }
       if (!signal.aborted) await save(item)
     } catch (error) {
-      if (!signal.aborted) setFailure(error instanceof Error ? error : new Error('Please try again.'))
+      if (!signal.aborted)
+        setFailure({ error: error instanceof Error ? error : new Error('Please try again.'), item, via })
     } finally {
       pending.current = null
       if (!signal.aborted) setBusy(false)
     }
   }
+
+  const error = failure?.error
+  const feedback = failure && (
+    <View style={{ gap: 12 }}>
+      <Label accessibilityRole="alert" accessibilityLiveRegion="polite" style={{ color: p.bad }}>
+        {failure.error.message}
+      </Label>
+      {error instanceof TransportError && ['timeout', 'offline'].includes(error.code) && (
+        <Primary
+          secondary
+          title="Save anyway"
+          press={() =>
+            Alert.alert('Save without checking?', 'Lookout will try these addresses again after saving.', [
+              { text: 'Cancel', style: 'cancel' },
+              { text: 'Save', onPress: () => connect(failure.item, failure.via, true) },
+            ])
+          }
+        />
+      )}
+      {failure.via === 'cloudflare' && (
+        <Surface>
+          <OpenDashboard origin={failure.item.cloudflare!} />
+        </Surface>
+      )}
+    </View>
+  )
+  const title = review
+    ? 'Review network'
+    : existing
+      ? 'Edit network'
+      : requested === via
+        ? option[via].title
+        : 'Add network'
   return (
     <>
-      <Stack.Screen options={{ gestureEnabled: !busy }} />
-      {!busy && <Close back={edit} />}
-      <ScrollView
-        contentInsetAdjustmentBehavior="automatic"
-        style={{ backgroundColor: p.bg }}
-        contentContainerStyle={[s.content, { paddingBottom: 36, maxWidth: 500 }]}
-      >
-        <View style={{ alignItems: 'center', gap: 10, paddingTop: 12 }}>
-          <RouteMark via={via} size={46} />
-          <Label
-            accessibilityRole="header"
-            style={{ fontSize: 30, lineHeight: 39, fontWeight: '700', textAlign: 'center' }}
-          >
-            {item.name}
-          </Label>
-          <Label muted style={{ textAlign: 'center' }}>
-            {item.paired ? 'Read-only access' : 'Administrator access'}
-          </Label>
-        </View>
-        <View style={{ gap: 12 }}>
-          <Surface>
-            {[via, ...routes.filter((route) => route !== via && item[route])].map((route, index) => (
-              <View key={route}>
-                {!!index && <Line />}
-                <View style={[s.inset, { gap: 4 }]}>
-                  <Label muted>{option[route].label}</Label>
-                  <Label selectable style={{ fontWeight: '500' }}>
-                    {item[route]}
-                  </Label>
-                </View>
-              </View>
-            ))}
-          </Surface>
-          {!keepKey && (
-            <Label muted>
-              Check that every address belongs to this router. Lookout uses the same dashboard key for each.
-            </Label>
-          )}
-          {item.local?.startsWith('http:') && (
-            <Label muted style={{ color: p.amber }}>
-              The local address is unencrypted. You’ll need to confirm trusted Wi-Fi before using it.
-            </Label>
-          )}
-        </View>
-        <View style={{ gap: 12 }}>
-          {failure && (
-            <Label accessibilityRole="alert" style={{ color: p.bad }}>
-              {failure.message}
-            </Label>
-          )}
-          <Primary
-            busy={busy}
-            title={
-              busy
-                ? 'Connecting…'
-                : keepKey
-                  ? 'Save changes'
-                  : cleartext
-                    ? 'Save network'
-                    : cloud
-                      ? 'Sign in and connect'
-                      : 'Connect'
-            }
-            press={() => connect()}
-          />
-          {offerSave && (
-            <Primary
-              busy={busy}
-              secondary
-              title="Save anyway"
-              press={() =>
-                Alert.alert(
-                  'Save without checking?',
-                  'Lookout will try these addresses again after saving.',
-                  [
-                    { text: 'Cancel', style: 'cancel' },
-                    { text: 'Save', onPress: () => connect(true) },
-                  ],
-                )
-              }
-            />
-          )}
-          {!busy && cloud && (
-            <Surface>
-              <OpenDashboard origin={address} />
-            </Surface>
-          )}
-        </View>
-      </ScrollView>
+      <Stack.Screen options={{ title, gestureEnabled: !busy }} />
+      {!busy && (
+        <Close
+          back={
+            review
+              ? () => {
+                  setFailure(undefined)
+                  setReview(undefined)
+                }
+              : undefined
+          }
+        />
+      )}
+      {review ? (
+        <Review
+          item={review}
+          via={via}
+          keepKey={keepKey}
+          busy={busy}
+          connect={() => connect(review, via)}
+          feedback={feedback}
+        />
+      ) : (
+        <NetworkForm
+          initial={initial}
+          initialVia={via}
+          editing={!!existing}
+          guided={!existing && requested === via}
+          submit={submit}
+          busy={busy}
+          feedback={feedback}
+          changed={() => setFailure(undefined)}
+        />
+      )}
     </>
+  )
+}
+
+function Review({
+  item,
+  via,
+  keepKey,
+  busy,
+  connect,
+  feedback,
+}: {
+  item: Network
+  via: Via
+  keepKey: boolean
+  busy: boolean
+  connect: () => void
+  feedback: React.ReactNode
+}) {
+  const p = usePalette()
+  const scroll = useRef<React.ComponentRef<typeof ScrollView>>(null)
+  const cleartext = item[via]!.startsWith('http:')
+  const cloud = via === 'cloudflare'
+  return (
+    <ScrollView
+      ref={scroll}
+      contentInsetAdjustmentBehavior="automatic"
+      style={{ backgroundColor: p.sheet }}
+      contentContainerStyle={[s.content, { paddingBottom: 36, maxWidth: 500 }]}
+    >
+      <View style={{ alignItems: 'center', gap: 10, paddingTop: 12 }}>
+        <RouteMark via={via} size={46} />
+        <Label
+          accessibilityRole="header"
+          style={{ fontSize: 30, lineHeight: 39, fontWeight: '700', textAlign: 'center' }}
+        >
+          {item.name}
+        </Label>
+        <Label muted style={{ textAlign: 'center' }}>
+          {item.paired ? 'Read-only access' : 'Administrator access'}
+        </Label>
+      </View>
+      <View style={{ gap: 12 }}>
+        <Surface>
+          {[via, ...routes.filter((route) => route !== via && item[route])].map((route, index) => (
+            <View key={route}>
+              {!!index && <Line />}
+              <View style={[s.inset, { gap: 4 }]}>
+                <Label muted>{option[route].label}</Label>
+                <Label selectable style={{ fontWeight: '500' }}>
+                  {item[route]}
+                </Label>
+              </View>
+            </View>
+          ))}
+        </Surface>
+        {!keepKey && (
+          <Label muted>
+            Check that every address belongs to this router. Lookout uses the same dashboard key for each.
+          </Label>
+        )}
+        {item.local?.startsWith('http:') && (
+          <Label muted style={{ color: p.amber }}>
+            The local address is unencrypted. You’ll need to confirm trusted Wi-Fi before using it.
+          </Label>
+        )}
+      </View>
+      <View style={{ gap: 12 }}>
+        <Primary
+          busy={busy}
+          title={
+            busy
+              ? 'Connecting…'
+              : keepKey
+                ? 'Save changes'
+                : cleartext
+                  ? 'Save network'
+                  : cloud
+                    ? 'Sign in and connect'
+                    : 'Connect'
+          }
+          press={connect}
+        />
+        {!!feedback && <View onLayout={() => scroll.current?.scrollToEnd()}>{feedback}</View>}
+      </View>
+    </ScrollView>
   )
 }
