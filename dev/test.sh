@@ -56,11 +56,38 @@ for img in $IMAGES; do
   fi
   echo "== $img"
   # --init: a real init reaps exited background processes (the rename test starts some)
+  tlog="$also/lua-$(echo "$img" | tr ':/' '__').log"
   # shellcheck disable=SC2046
-  out=$(docker run --rm --init $(plat "$img") --add-host host.docker.internal:host-gateway -e LOOKOUT_LIBSQL_URL="$LIBSQL" -e LOOKOUT_WEBHOOK_URL="$HOOK" \
-         -v "$PWD":/src -w /src "$img" lua tests/run.lua "$@" 2>&1); r=$?
-  printf '%s\n' "$out" | tail -n 60
-  [ $r -eq 0 ] || rc=1
+  docker run --rm --init $(plat "$img") --add-host host.docker.internal:host-gateway -e LOOKOUT_LIBSQL_URL="$LIBSQL" -e LOOKOUT_WEBHOOK_URL="$HOOK" \
+         -v "$PWD":/src -w /src "$img" lua tests/run.lua "$@" > "$tlog" 2>&1; r=$?
+  if [ $r -eq 0 ]; then
+    tail -n 20 "$tlog"
+  else
+    awk '
+      /^  FAIL  / {
+        if (in_fail && omitted > 0) printf "        ... (%d lines omitted)\n", omitted
+        in_fail = 1; shown = 0; omitted = 0
+        print
+        next
+      }
+      /^lookout tests:/ {
+        if (in_fail && omitted > 0) printf "        ... (%d lines omitted)\n", omitted
+        in_fail = 0
+        print
+        next
+      }
+      in_fail {
+        if (/^  (PASS|info)  / || /^lookout: /) {
+          if (omitted > 0) printf "        ... (%d lines omitted)\n", omitted
+          in_fail = 0; omitted = 0
+          next
+        }
+        if (shown < 15) { print; shown++ }
+        else { omitted++ }
+      }
+    ' "$tlog"
+    rc=1
+  fi
   # lookoutd --oneshot on the generic fixtures, for the schema check below (one image is enough)
   if [ $first -eq 1 ] && [ $# -eq 0 ]; then
     first=0
