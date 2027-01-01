@@ -65,15 +65,40 @@ async function main() {
     const pageErrors = [];
     const wireErrors = (p, label) => {
       p.on('pageerror', err => {
-        const msg = `[${label} pageerror] ${err.message}`;
+        const msg = `[${label} pageerror] ${err.stack || err.message}`;
         console.warn(msg);
         pageErrors.push(msg);
+      });
+      p.on('console', m => {
+        if (m.type() === 'error') console.warn(`[${label} console.error] ${m.text()}`);
+      });
+      p.on('response', r => {
+        if (r.status() >= 400) console.warn(`[${label} http ${r.status()}] ${r.url()}`);
       });
     };
     const shotNames = [];
     const snap = async (p, file) => {
+      const info = await p.evaluate(() => {
+        const on = [...document.querySelectorAll('.view.on')].map(e => e.id).join(',') || 'none';
+        const h1 = (document.querySelector('.view.on h1') || document.querySelector('h1'))?.textContent?.trim() || '';
+        return { url: location.pathname + location.hash, on, h1, showd: !!document.querySelector('#v-clients.showd') };
+      });
       await p.screenshot({ path: path.join(MEDIA, file) });
+      const sz = fs.statSync(path.join(MEDIA, file)).size;
+      const h = crypto.createHash('sha256').update(fs.readFileSync(path.join(MEDIA, file))).digest('hex').slice(0, 10);
+      console.log(`[shot] ${file} | ${sz}B | ${h} | view=${info.on} showd=${info.showd} | url=${info.url} | h1="${info.h1}"`);
       shotNames.push(file);
+    };
+    const navHash = async (p, hash, waitMs = 1100) => {
+      await p.evaluate(h => {
+        if (location.hash === h) window.dispatchEvent(new HashChangeEvent('hashchange'));
+        else location.hash = h;
+      }, hash);
+      await waitIdle(p, waitMs);
+    };
+    const waitHydrated = async (p) => {
+      await p.waitForFunction(() => Boolean(window.LK && window.LK.D && window.LK.D()), { timeout: 15000 }).catch(() => {});
+      await waitIdle(p, 1500);
     };
 
     // --- Desktop screenshots (1440x900) ---
@@ -82,57 +107,47 @@ async function main() {
     wireErrors(page, 'desktop');
 
     await page.goto(`${base}/#overview`, { waitUntil: 'networkidle' });
-    await waitIdle(page, 1600);
+    await waitHydrated(page);
     await snap(page, 'dashboard.png');
 
-    await page.goto(`${base}/#devices`, { waitUntil: 'networkidle' });
-    await waitIdle(page, 1000);
+    await navHash(page, '#devices', 1000);
     await snap(page, 'devices.png');
 
-    await page.goto(`${base}/#devices/02:11:22:33:44:01`, { waitUntil: 'networkidle' });
-    await waitIdle(page, 1200);
+    await navHash(page, '#devices/02:11:22:33:44:01', 1200);
     await snap(page, 'device-detail-charts.png');
 
     // Per-device Applications tab (blocking)
     const appsBtn = page.locator('#detail [data-devtab="apps"]');
+    console.log(`[appsBtn] count=${await appsBtn.count()}`);
     if (await appsBtn.count()) { await appsBtn.first().click(); await waitIdle(page, 900); }
     await snap(page, 'per-device-blocking.png');
 
-    await page.goto(`${base}/#tools/appblock`, { waitUntil: 'networkidle' });
-    await waitIdle(page, 1000);
+    await navHash(page, '#tools/appblock', 1000);
     await snap(page, 'app-blocker.png');
 
-    await page.goto(`${base}/#network/topology`, { waitUntil: 'networkidle' });
-    await waitIdle(page, 1000);
+    await navHash(page, '#network/topology', 1100);
     await snap(page, 'topology.png');
 
-    await page.goto(`${base}/#tools/channels`, { waitUntil: 'networkidle' });
-    await waitIdle(page, 1000);
+    await navHash(page, '#tools/channels', 1100);
     await snap(page, 'channel-analysis.png');
 
-    await page.goto(`${base}/#tools/vpn`, { waitUntil: 'networkidle' });
-    await waitIdle(page, 1200);
+    await navHash(page, '#tools/vpn', 1200);
     await snap(page, 'vpn.png');
 
-    await page.goto(`${base}/#activity/map`, { waitUntil: 'networkidle' });
-    await waitIdle(page, 1400);
+    await navHash(page, '#activity/map', 1400);
     await snap(page, 'map.png');
 
-    await page.goto(`${base}/#activity/insights`, { waitUntil: 'networkidle' });
-    await waitIdle(page, 1200);
+    await navHash(page, '#activity/insights', 1200);
     await snap(page, 'insights.png');
 
-    await page.goto(`${base}/#tools/processes`, { waitUntil: 'networkidle' });
-    await waitIdle(page, 1100);
+    await navHash(page, '#tools/processes', 1200);
     await snap(page, 'perf.png');
 
-    await page.goto(`${base}/#system/interfaces`, { waitUntil: 'networkidle' });
-    await waitIdle(page, 1000);
+    await navHash(page, '#system/interfaces', 1000);
     await snap(page, 'interfaces-dns.png');
 
     // Customize modal on Dashboard
-    await page.goto(`${base}/#overview`, { waitUntil: 'networkidle' });
-    await waitIdle(page, 900);
+    await navHash(page, '#overview', 1000);
     const custBtn = page.locator('#v2CustomizeBtn');
     if (await custBtn.count()) { await custBtn.click(); await waitIdle(page, 600); }
     await snap(page, 'customize-modal.png');
@@ -153,12 +168,12 @@ async function main() {
     const mctx = await browser.newContext({ viewport: { width: 390, height: 844 }, deviceScaleFactor: 2 });
     const mp = await mctx.newPage();
     wireErrors(mp, 'mobile');
-    await mp.goto(`${base}/#tools/vpn`, { waitUntil: 'networkidle' });
-    await waitIdle(mp, 1200);
+    await mp.goto(`${base}/#overview`, { waitUntil: 'networkidle' });
+    await waitHydrated(mp);
+    await navHash(mp, '#tools/vpn', 1200);
     await snap(mp, 'mobile-vpn.png');
 
-    await mp.goto(`${base}/#devices`, { waitUntil: 'networkidle' });
-    await waitIdle(mp, 1000);
+    await navHash(mp, '#devices', 1000);
     await snap(mp, 'mobile-devices.png');
     await mctx.close();
 
@@ -186,19 +201,14 @@ async function main() {
     const vp = await vctx.newPage();
     wireErrors(vp, 'video');
     await vp.goto(`${base}/#overview`, { waitUntil: 'networkidle' });
-    await waitIdle(vp, 2600);
-    await vp.goto(`${base}/#devices`, { waitUntil: 'networkidle' });
-    await waitIdle(vp, 2200);
-    await vp.goto(`${base}/#devices/02:11:22:33:44:01`, { waitUntil: 'networkidle' });
-    await waitIdle(vp, 2800);
-    await vp.goto(`${base}/#tools/appblock`, { waitUntil: 'networkidle' });
-    await waitIdle(vp, 2500);
-    await vp.goto(`${base}/#network/topology`, { waitUntil: 'networkidle' });
-    await waitIdle(vp, 2600);
-    await vp.goto(`${base}/#tools/vpn`, { waitUntil: 'networkidle' });
-    await waitIdle(vp, 2600);
-    await vp.goto(`${base}/#overview`, { waitUntil: 'networkidle' });
-    await waitIdle(vp, 1600);
+    await waitHydrated(vp);
+    await waitIdle(vp, 1200);
+    await navHash(vp, '#devices', 2200);
+    await navHash(vp, '#devices/02:11:22:33:44:01', 2800);
+    await navHash(vp, '#tools/appblock', 2500);
+    await navHash(vp, '#network/topology', 2600);
+    await navHash(vp, '#tools/vpn', 2600);
+    await navHash(vp, '#overview', 1600);
     if (await vp.locator('#v2CustomizeBtn').count()) {
       await vp.locator('#v2CustomizeBtn').click();
       await waitIdle(vp, 1800);
