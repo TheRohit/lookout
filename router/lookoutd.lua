@@ -1012,6 +1012,10 @@ local function step()
     return nil
   end
   local function pick_active_wan()
+    if sys.replay then
+      if WAN and nd[WAN] then return WAN, read_netdev_bytes(WAN), false, "dev:" .. WAN end
+      return nil, nil, false, "none"
+    end
     if WAN and nd[WAN] then
       local c = read_netdev_bytes(WAN)
       if c and ((c.rx_bytes or 0) + (c.tx_bytes or 0) > 0) then
@@ -1257,7 +1261,7 @@ local function step()
       end
     end
   end
-  L.prev = { t = t, m = m, wan = { rx = wan.rx, tx = wan.tx, src = wan.src }, wlc = wlc, st = st, ctot = ctot, cidle = cidle, ports = pcount }
+  L.prev = { t = t, m = m, wan = { rx = wan.rx, tx = wan.tx, src = wan.src, ifn = wan.ifn }, wlc = wlc, st = st, ctot = ctot, cidle = cidle, ports = pcount }
 
   tail_step(t, m, devs)
   if not oneshot then guard(t, m); MOD.ST.budget_tick(t, MOD.E.event) end

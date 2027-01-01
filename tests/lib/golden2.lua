@@ -188,8 +188,9 @@ local function mxv_file_diff(k, a_str, b_str, is_v2, state)
         if type(b.diagnostics) ~= "table" then return "$.diagnostics is not an object" end
         b.diagnostics = nil
       end
-      if type(b.wan) == "table" and type(b.wan.speed_dt) == "number" then
-        b.wan.speed_dt = nil
+      if type(b.wan) == "table" then
+        if type(b.wan.speed_dt) == "number" then b.wan.speed_dt = nil end
+        if type(b.wan.peak_down_bps) == "number" then b.wan.peak_down_bps = nil end
       end
       for _, d in ipairs(type(b.devices) == "table" and b.devices or {}) do
         if type(d) == "table" then d.diag = nil end

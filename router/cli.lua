@@ -876,7 +876,7 @@ function CMD._uninstall()
   -- Clear dhcp.@dnsmasq[0].logfacility only when it points at lookout's dns.log, so removing $run
   -- never leaves dnsmasq pointing at a deleted log file.
   if have("uci") then
-    local lf = (sys.exec("uci -q get dhcp.@dnsmasq[0].logfacility 2>/dev/null") or ""):match("^%s*(.-)%s*$")
+    local lf = (sys.sh("uci -q get dhcp.@dnsmasq[0].logfacility 2>/dev/null") or ""):match("^%s*(.-)%s*$")
     if lf == run .. "/dns.log" or lf == "/tmp/lookout/dns.log" then
       sys.exec("uci -q delete dhcp.@dnsmasq[0].logfacility; uci commit dhcp 2>/dev/null; pidof dnsmasq >/dev/null 2>&1 && /etc/init.d/dnsmasq restart >/dev/null 2>&1 || true")
     end
