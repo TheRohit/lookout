@@ -3449,7 +3449,11 @@ one column in narrow windows or at large text sizes. The selected device is
 keyed by MAC across changes to the window and device order.
 
 The phone reads schema 2 through the existing state endpoint. The five main tabs
-share a single network reader. Detail reports load on demand. With an administrative
+share a single network reader. The VPN picker dismisses to the existing Devices
+tab. Explicit requests for the full list reset filters, while closing a device
+sheet preserves them. Saving the current profile returns to the requesting
+screen. Selecting a different profile dismisses details from the old router.
+Detail reports load on demand. With an administrative
 profile, `mobile/src/transport/admin.ts` binds dashboard reads and writes to the route
 of the latest valid snapshot. It waits for queued action results by ID. Failed POSTs
 are never retried or sent on another route. Switching routers or leaving the foreground
@@ -3510,6 +3514,12 @@ directory for standalone installs. The filesystem needs Unix permissions and har
 The mock implements the same exchange in memory. See `tests/unit/mobile_test.lua` for scope,
 expiry, rotation and concurrency checks. A matching 401 discovery challenge is now an
 additional positive result for the protected tunnel check when response headers are available.
+
+Mobile account setup lives in `mobile/src/access/setup.ts` and is separate from the
+saved per-host grants in `oauth.ts`. Only new manual tunnel connections can request
+management access. The setup client uses a verified HTTPS return path. Native link
+associations and the inert fallback response live in `mobile/callback/`. See
+`mobile/ACCESS.md` before changing callback routing, scopes or signing identities.
 
 The docs app serves mobile downloads at `/download`. The page selects published
 `mobile-vX.Y.Z` assets with checksums separately from router releases. A phone

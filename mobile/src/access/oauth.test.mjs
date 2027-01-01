@@ -1,7 +1,7 @@
 import { strict as assert } from 'node:assert'
 import { createHash, randomBytes } from 'node:crypto'
 import test from 'node:test'
-import { callback, createAccess } from './oauth.ts'
+import { callback, createAccess, SetupRequired } from './oauth.ts'
 
 const origin = 'https://router.example.com'
 const metadata = origin + '/.well-known/cloudflare-access-protected-resource/'
@@ -53,7 +53,7 @@ function flow() {
           return Response.json(
             {},
             {
-              status: 401,
+              status: options.status ?? 401,
               headers: {
                 'www-authenticate': 'Bearer realm="OAuth", resource_metadata="' + options.metadata + '"',
               },
@@ -64,6 +64,8 @@ function flow() {
         case team + '/.well-known/oauth-authorization-server':
           return Response.json(options.server)
         case oauth + 'registration':
+          if (options.registrationError)
+            return Response.json({ error: options.registrationError }, { status: 400 })
           return Response.json({ client_id: 'public' })
         case oauth + 'token':
           return init.body.includes('grant_type=refresh_token')
@@ -200,4 +202,26 @@ test('transient errors keep the grant, invalid_grant clears it without opening t
   assert.equal(await app.accessToken(origin), null)
   assert.equal(app.store.size, 0)
   assert.equal(app.calls.length, 7)
+})
+
+test('offer setup only for an expected tunnel challenge or missing client configuration', async () => {
+  for (const [status, metadataUrl, offer] of [
+    [302, metadata, true],
+    [302, 'https://other.example.org/', false],
+    [403, metadata, false],
+  ]) {
+    const f = flow()
+    Object.assign(f.options, { status, metadata: metadataUrl })
+    await assert.rejects(f.signIn(origin), (e) => e instanceof SetupRequired === offer)
+    assert.equal(f.calls.length, 1)
+  }
+  const f = flow()
+  delete f.options.server.registration_endpoint
+  await assert.rejects(f.signIn(origin), SetupRequired)
+  assert.equal(f.calls.length, 3)
+  const g = flow()
+  g.options.registrationError = 'invalid_redirect_uri'
+  await assert.rejects(g.signIn(origin), SetupRequired)
+  assert.equal(g.calls.length, 4)
+  assert.equal(g.opened(), undefined)
 })

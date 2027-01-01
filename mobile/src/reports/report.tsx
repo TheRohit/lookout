@@ -1,6 +1,7 @@
 import { useState, useEffect, useCallback } from 'react'
 import { ActivityIndicator, View } from 'react-native'
-import { router, useIsFocused } from 'expo-router'
+import { AddDashboardKey } from '@/admin/controls'
+import { useIsFocused } from 'expo-router'
 import type { Query } from '@/transport'
 import { demo } from '@/connection/profiles'
 import { useLibrary, useReading } from '@/connection/provider'
@@ -40,11 +41,7 @@ export function useReport<T>(op: Query, parse: (raw: unknown) => T, example: () 
   const loaded = result?.source === source && snapshot ? result : undefined
   const notice = !snapshot ? null : limited ? (
     <Surface>
-      <Label style={s.inset}>
-        This report requires the dashboard key. Your paired connection has read-only access to the network
-        overview.
-      </Label>
-      <Action title="Manage networks" press={() => router.push('/networks')} />
+      <AddDashboardKey detail="Your paired connection doesn’t include this report." />
     </Surface>
   ) : loaded?.failed ? (
     <Surface>

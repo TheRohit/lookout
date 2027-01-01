@@ -167,7 +167,7 @@ export function DeviceDetail({
                   disabled={!!error || stale || refreshing}
                   onPress={() => {
                     source.selectDevice(item.mac)
-                    router.push('/device-activity')
+                    router.navigate('/device-activity')
                   }}
                 />
                 <Line />

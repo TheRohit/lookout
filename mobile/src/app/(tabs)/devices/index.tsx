@@ -2,9 +2,10 @@ import { useSplit } from '@/ui/panes'
 import { DeviceDetail, useDeviceEditor } from '@/ui/device-detail'
 import { distribution } from '@/admin/distribution'
 import { DistributionStrip } from '@/admin/distribution-strip'
-import { useDeferredValue, useEffect, useMemo, useState } from 'react'
+import { useDeferredValue, useEffect, useMemo, useRef, useState } from 'react'
 import { Platform, FlatList, StyleSheet, View } from 'react-native'
-import { Stack } from 'expo-router'
+import type { SearchBarCommands } from 'react-native-screens'
+import { Stack, useLocalSearchParams } from 'expo-router'
 import { useLibrary, useReading } from '@/connection/provider'
 import type { Snapshot } from '@/model'
 import { Notice, Page, Refresh } from '@/ui/connection-state'
@@ -39,11 +40,21 @@ function DeviceList({
 }: { d: Snapshot } & Pick<ReturnType<typeof useDeviceEditor>, 'admin' | 'edit'>) {
   const { source } = useLibrary()
   const [input, setInput] = useState('')
+  const { focusId } = useLocalSearchParams<{ focusId?: string }>()
+  const search = useRef<SearchBarCommands>(null)
   const q = useDeferredValue(input.trim())
   const [filter, setFilter] = useState<Filter>('All')
   const [sort, setSort] = useState<Sort>('Traffic')
   const p = usePalette()
   const [selection, choose] = useState<string>()
+  useEffect(() => {
+    if (!focusId) return
+    // The native header keeps its own search text even if the list remounts.
+    search.current?.cancelSearch()
+    setInput('')
+    setFilter('All')
+    choose(undefined)
+  }, [focusId])
   const results = useMemo(
     () => deviceList([...d.devices, ...d.offline], filter, sort, q),
     [d, filter, q, sort],
@@ -81,6 +92,7 @@ function DeviceList({
     <>
       <Toolbar title="Devices" />
       <Stack.SearchBar
+        ref={search}
         headerIconColor={p.ink}
         textColor={p.ink}
         hintTextColor={p.secondary}
@@ -93,6 +105,7 @@ function DeviceList({
       />
       <View style={{ flex: 1, flexDirection: 'row', width: '100%', maxWidth: 1280, alignSelf: 'center' }}>
         <FlatList
+          key={focusId}
           data={devices}
           keyExtractor={(d) => d.mac}
           keyboardShouldPersistTaps="handled"

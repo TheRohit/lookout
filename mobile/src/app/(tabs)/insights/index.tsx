@@ -52,7 +52,7 @@ export default function Insights() {
                   />
                   <Line inset={54} />
                   <Destination
-                    title="Where your data goes"
+                    title="Destinations"
                     href="/locations"
                     icon={{ ios: 'globe', android: 'public' }}
                   />
@@ -106,7 +106,7 @@ export default function Insights() {
                   )}
                 </Surface>
               </View>
-              <Section title="DNS today" action="Protection" press={() => router.push('/protection')}>
+              <Section title="DNS today" action="Protection" press={() => router.navigate('/protection')}>
                 {d.queries == null ? (
                   <Empty>This router isn’t reporting DNS queries.</Empty>
                 ) : (
@@ -132,13 +132,6 @@ export default function Insights() {
                   </>
                 )}
               </Section>
-              <Surface>
-                <Destination
-                  title="Live connections"
-                  href="/live"
-                  icon={{ ios: 'waveform', android: 'timeline' }}
-                />
-              </Surface>
             </>
           }
         />

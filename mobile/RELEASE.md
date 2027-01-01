@@ -11,6 +11,8 @@ The docs site's `/download` page reads public releases for this repository every
 5. After review publish the files from the `lookout-mobile` artifact as **individual** assets named `Lookout.apk`, `Lookout.ipa` and `SHA256SUMS` under the tag `mobile-vX.Y.Z`. Mark it as a prerelease and keep the router's Latest release unchanged. Verify the download URLs and checksums. Do not publish the intermediate unsigned APK.
 6. Only after the native assets are public, write the plain version string (for example `0.1.0`) to `latest/android` and `latest/ios` in the private update bucket. Check each path through the update endpoint. This enables the manual version check in Settings. The phone constructs release URLs from the version on a fixed origin.
 
+For offline Android signing, dispatch **Mobile** with **Build an unsigned release for offline signing** selected. Download the unsigned artifact for that exact commit, check alignment and sign it locally with the permanent release key. Verify the signature and certificate fingerprint before creating checksums. The default preview artifact uses a development key and must never be published.
+
 ## Signed updates
 
 Keep the private update key offline with an encrypted backup. Only the verification certificate in `ota/certs/update.crt` belongs in the repo. The signer uses `LOOKOUT_OTA_KEY` or `~/.config/lookout/ota/private-key.pem`. The public certificate expires after five years. Schedule a new native release before expiry or whenever the key changes.

@@ -70,12 +70,6 @@ function WifiOverview({ d, startWeak }: { d: Snapshot; startWeak: boolean }) {
         }
         href="/access-points"
       />
-      <Line inset={54} />
-      <Destination
-        title="Network topology"
-        icon={{ ios: 'point.3.connected.trianglepath.dotted', android: 'hub' }}
-        href="/topology"
-      />
     </Section>
   )
   const focus = (on: boolean) => {
@@ -92,7 +86,7 @@ function WifiOverview({ d, startWeak }: { d: Snapshot; startWeak: boolean }) {
                 <Heading
                   title={bands.length === 1 && band ? active + ' channels' : 'Channels'}
                   action="Compare"
-                  press={() => router.push('/channels')}
+                  press={() => router.navigate('/channels')}
                 />
                 {bands.length > 1 && <Choices labels={bands} value={active} change={tune} />}
                 {!!band && <SpectrumPlot band={band} radios={radios} />}
@@ -115,7 +109,7 @@ function WifiOverview({ d, startWeak }: { d: Snapshot; startWeak: boolean }) {
                 </>
               ) : (
                 <>
-                  <Heading title="Signal strength" action="Coverage" press={() => router.push('/coverage')} />
+                  <Heading title="Signal strength" action="Coverage" press={() => router.navigate('/coverage')} />
                   {!!clients.length && (
                     <View style={[s.row, { justifyContent: 'space-between', rowGap: 4, flexWrap: 'wrap' }]}>
                       {!!weak.length ? (

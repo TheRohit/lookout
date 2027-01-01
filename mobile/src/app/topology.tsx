@@ -129,7 +129,7 @@ export default function Topology() {
           )
         })}
       </View>
-      <Section title={active.node.name} action="Access points" press={() => router.push('/access-points')}>
+      <Section title={active.node.name} action="Access points" press={() => router.navigate('/access-points')}>
         <DeviceRows items={active.devices} now={d.ts} />
         {!active.devices.length && <Empty>No devices are reported here.</Empty>}
       </Section>

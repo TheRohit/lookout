@@ -52,7 +52,7 @@ export function DeviceRow({
       onPress={() => {
         if (select) return select(d.mac)
         source.selectDevice(d.mac)
-        router.push('/device')
+        router.navigate('/device')
       }}
       style={({ pressed }) => [
         s.row,

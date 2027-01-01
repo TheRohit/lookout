@@ -61,23 +61,33 @@ export function useAdmin() {
 }
 
 type Access = ReturnType<typeof useAdmin>
+export function AddDashboardKey({ detail }: { detail: string }) {
+  const { current } = useLibrary()
+  const { via } = useReading()
+  if (!current) return null
+  return (
+    <Row
+      icon={{ ios: 'lock', android: 'lock' }}
+      navigation
+      title="Add dashboard key"
+      detail={detail}
+      onPress={() =>
+        router.navigate({ pathname: '/connect', params: { id: current.id, mode: 'upgrade', via } })
+      }
+    />
+  )
+}
+
 export function Permission({
   admin,
 }: {
   admin: Pick<Access, 'paired' | 'pending' | 'message' | 'simulated'>
 }) {
-  const { current } = useLibrary()
   const p = usePalette()
-  if (admin.paired && current)
+  if (admin.paired)
     return (
       <Surface>
-        <Row
-          icon={{ ios: 'lock', android: 'lock' }}
-          navigation
-          title="Read-only access"
-          detail="Add your dashboard key to change router settings."
-          onPress={() => router.push({ pathname: '/connect', params: { id: current.id } })}
-        />
+        <AddDashboardKey detail="Your connection is read-only. A key lets you change router settings." />
       </Surface>
     )
   if (!admin.message && !admin.pending && !admin.simulated) return null

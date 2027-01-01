@@ -18,7 +18,7 @@ export default function DeviceActivity() {
   const { source, current } = useLibrary()
   const { snapshot, via, error, stale, refreshing } = useReading()
   const focused = useIsFocused()
-  const mac = source.device()
+  const [mac] = useState(() => source.device())
   const item = snapshot?.devices.find((d) => d.mac === mac) ?? snapshot?.offline.find((d) => d.mac === mac)
   const [foreground, setForeground] = useState(AppState.currentState === 'active')
   useEffect(() => {

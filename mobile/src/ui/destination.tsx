@@ -47,7 +47,7 @@ export function Destination({
       accessibilityRole={external ? 'link' : 'button'}
       accessibilityLabel={title}
       accessibilityValue={detail ? { text: detail } : undefined}
-      onPress={press ?? (() => router.push(href!))}
+      onPress={press ?? (() => router.navigate(href!))}
       style={({ pressed }) => [
         s.row,
         s.inset,

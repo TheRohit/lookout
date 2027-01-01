@@ -20,24 +20,16 @@ const resolvers = {
 const providers = ['isp', 'cloudflare', 'google'] as const
 
 export default function Settings() {
-  const { snapshot: d } = useReading()
+  const { snapshot: d, via } = useReading()
   const { current } = useLibrary()
   const admin = useAdmin()
+  const dashboard = via && current?.[via]
   return (
     <Page>
       <Stack.Title>Settings</Stack.Title>
-      <Surface>
-        <Row
-          navigation
-          title={current?.name ?? 'Networks'}
-          detail="Switch networks or edit your connection"
-          icon={{ ios: 'server.rack', android: 'dns' }}
-          onPress={() => router.push('/networks')}
-        />
-      </Surface>
       {d && (
         <>
-          <Section title="Access and security">
+          <Section title={d.router.ap ? 'Access point' : 'Router'}>
             {d.admin.dns && (
               <>
                 {d.admin.dns.editable && admin.enabled ? (
@@ -79,31 +71,9 @@ export default function Settings() {
               </>
             )}
 
-            {!d.router.ap && (
-              <>
-                <Row
-                  title="Ad blocking"
-                  navigation
-                  value={d.admin.protection ? (d.admin.protection.on ? 'On' : 'Off') : 'Unavailable'}
-                  onPress={() => router.push('/protection')}
-                />
-                <Line />
-              </>
-            )}
-            <Row title="Remote access" navigation onPress={() => router.push('/remote')} />
-            <Line />
-            <Row title="Cloud sync" navigation onPress={() => router.push('/sync')} />
-          </Section>
-          <Section title={d.router.ap ? 'Access point' : 'Router'}>
             <Fact label="Model" value={d.router.model || d.router.name} />
             <Fact label="Firmware" value={d.performance.firmware} />
-            {!admin.paired && (
-              <>
-                <SoftwareUpdate />
-                <Line />
-              </>
-            )}
-            <Row title="Diagnostics" navigation onPress={() => router.push('/diagnostics')} />
+            {!admin.paired && <SoftwareUpdate />}
           </Section>
           {(d.admin.domains != null || d.admin.updates != null || d.admin.performance != null) && (
             <>
@@ -173,8 +143,20 @@ export default function Settings() {
             </>
           )}
           <Permission admin={admin} />
-          {!admin.simulated && (
+          {!admin.simulated && (dashboard || !admin.paired) && (
             <Surface>
+              {current && !admin.paired && (
+                <>
+                  <Row
+                    navigation
+                    title="Edit network"
+                    detail={current.name}
+                    icon={{ ios: 'server.rack', android: 'dns' }}
+                    onPress={() => router.navigate({ pathname: '/connect', params: { id: current.id } })}
+                  />
+                  {dashboard && <Line />}
+                </>
+              )}
               <Dashboard page="settings" title="All router settings" />
             </Surface>
           )}

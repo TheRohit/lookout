@@ -20,6 +20,16 @@ Lookout keeps recently reported device names, models, manufacturers and services
 - **Local device recognition**: To keep icons stable when devices go offline, the dashboard tab remembers up to 256 MAC addresses with their automatically identified types and timestamps. The tab uses a remembered type only when an offline device has no other type clues. It stops using entries after 24 hours and clears the cache on sign-out. Devices in privacy mode are not cached. Manual choices stay on the router until you select **Automatic**.
 - **Optional update checks**: Every 6 hours, Lookout fetches the latest version number from `lookout.rohitm.dev` as a plain GET request with no router ID, current version, or network data. Turn this off in **Settings → System → Updates**. Updates are never installed automatically.
 
+## Mobile updates
+
+Release builds contact `lookout.rohitm.dev` to check for updates. The service receives the phone’s public IP address, platform, compatible app version and update identifiers. The request excludes router addresses, access keys and network readings. The app verifies the signature on the update manifest and checks each downloaded file against its expected hash.
+
+## Mobile browser sign-in
+
+If a new protected tunnel needs setup, a supported release build checks for an app association file at `lookout.rohitm.dev`. This request exposes your public IP address to that site. It sends neither the dashboard address nor its key. If the phone cannot receive the sign-in callback, the site may receive a single-use code and random state. The fallback handler discards both. The verifier needed to exchange the code stays on your phone.
+
+[Account-owner setup](/docs/remote-access#browser-sign-in-for-the-mobile-app) requires separate consent to edit protected apps across one account. The phone keeps that setup token in memory and requests revocation when finished. After an interruption, [check and revoke setup access](https://dash.cloudflare.com/?to=/profile/access-management/authorization). Ordinary browser sign-in stores a separate dashboard grant in protected device storage.
+
 ## Erasing local history
 
 For one device, open **Devices → Controls → Erase history**. To start over for the whole network, choose **Settings → Recording & history → Delete history**. This removes local activity, pending uploads and custom names, types and icons for offline devices. Connected devices keep their custom details. Network settings and privacy choices stay in place. Recording resumes after a brief collector restart.

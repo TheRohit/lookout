@@ -1,3 +1,4 @@
+import { finishConnection } from '@/ui/navigation'
 import { RouteMark } from '@/onboarding/services'
 import { useEffect, useRef, useState } from 'react'
 import { ActivityIndicator, AppState, Linking, ScrollView, TextInput, View } from 'react-native'
@@ -247,7 +248,8 @@ function Confirm({ invitation, again }: { invitation: Invitation; again: () => v
       keys[origin] = redeemed.current
       item.pairedKeys = keys
       await commit(withPairing(library, item))
-      if (!signal.aborted) router.dismissAll()
+      if (signal.aborted) return
+      finishConnection(library.selected, item.id)
     } catch (error) {
       if (signal.aborted) return
       if (error instanceof PairingError) setFailure(error)

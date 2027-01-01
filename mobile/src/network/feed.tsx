@@ -171,7 +171,7 @@ export function FeedRow({
       onPress={() => {
         if (device) {
           source.selectDevice(device.mac)
-          router.push('/device')
+          router.navigate('/device')
         }
       }}
       style={({ pressed }) => [

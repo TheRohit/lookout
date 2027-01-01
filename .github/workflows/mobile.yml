@@ -10,6 +10,11 @@ on:
       - 'router/www/**'
       - '.github/workflows/mobile.yml'
   workflow_dispatch:
+    inputs:
+      unsigned:
+        description: Build an unsigned release for offline signing
+        type: boolean
+        default: false
 
 permissions:
   contents: read
@@ -65,11 +70,13 @@ jobs:
       - run: sdkmanager 'platforms;android-37' 'build-tools;37.0.0'
       - run: npm ci
       - run: npx expo prebuild --platform android --no-install
+      - if: inputs.unsigned
+        run: node scripts/unsigned-android.mjs
       - run: ./gradlew :app:assembleRelease --no-daemon -PreactNativeArchitectures=arm64-v8a,x86_64
         working-directory: mobile/android
       - uses: actions/upload-artifact@v4
         with:
-          name: lookout-android-preview
+          name: ${{ inputs.unsigned && 'lookout-android-unsigned' || 'lookout-android-preview' }}
           path: mobile/android/app/build/outputs/apk/release/*.apk
           if-no-files-found: error
           retention-days: 7

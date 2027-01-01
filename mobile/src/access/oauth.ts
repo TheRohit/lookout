@@ -11,7 +11,7 @@ type RequestOptions = {
   redirect: 'manual'
 }
 
-type Platform = {
+export type Platform = {
   request: (
     url: string,
     options: RequestOptions,
@@ -37,6 +37,12 @@ type Grant = {
   expires: number
 }
 
+export class SetupRequired extends Error {
+  constructor() {
+    super('Browser sign-in needs to be set up for this dashboard. Ask the account owner or use Tunnel setup.')
+  }
+}
+
 const configure = 'Enable Managed OAuth on the protected hostname and allow the Lookout callback.'
 const failed = 'Could not sign in. Check the remote address and try again.'
 const cancelled = 'Sign-in cancelled.'
@@ -59,10 +65,10 @@ function matchesResource(value: unknown, origin: string): value is string {
   return value === origin || value === origin + '/'
 }
 
-function callbackCode(url: string | null, state: string) {
+export function callbackCode(url: string | null, state: string, redirect = callback) {
   if (!url) throw new Error(cancelled)
-  if (!url.startsWith(callback + '?') || url.includes('#')) throw new Error(failed)
-  const params = new URLSearchParams(url.slice(callback.length + 1))
+  if (!url.startsWith(redirect + '?') || url.includes('#')) throw new Error(failed)
+  const params = new URLSearchParams(url.slice(redirect.length + 1))
   const code = params.get('code')
   if (
     params.getAll('state').length !== 1 ||
@@ -121,6 +127,7 @@ export function createAccess(platform: Platform) {
     const metadata =
       /\bresource_metadata="([^"]+)"/i.exec(probe.challenge)?.[1] ?? probe.data.resource_metadata
     const expected = origin + '/.well-known/cloudflare-access-protected-resource'
+    if (probe.status === 302 && matchesResource(metadata, expected)) throw new SetupRequired()
     if (probe.status !== 401 || !matchesResource(metadata, expected)) {
       throw new Error(configure)
     }
@@ -153,6 +160,7 @@ export function createAccess(platform: Platform) {
         throw new Error(configure)
       return url
     }
+    if (!info.registration_endpoint) throw new SetupRequired()
     return {
       resource: resource.resource,
       register: endpoint(info.registration_endpoint),
@@ -221,6 +229,7 @@ export function createAccess(platform: Platform) {
           resource,
         }),
       )
+      if (!ok && data.error === 'invalid_redirect_uri') throw new SetupRequired()
       const clientId = data.client_id
       if (!ok || typeof clientId !== 'string' || !clientId) throw new Error(configure)
 

@@ -137,6 +137,76 @@ test('release tabs and feeds render before and after the first router snapshot',
     // Exercise the real editor hook before a snapshot exists and the
     // embedded detail view when a tablet has a selected device.
     modules['@/ui/device-detail'] = compile('ui/device-detail.tsx')
+    await t.test(platform + ' explicit list requests and connection returns', () => {
+      const actions = []
+      const router = {
+        navigate: (href) => actions.push(['navigate', href]),
+        dismissTo: (href) => actions.push(['dismissTo', href]),
+        canGoBack: () => true,
+        back: () => actions.push(['back']),
+        dismissAll: () => actions.push(['dismissAll']),
+      }
+      const { showAllDevices, finishConnection } = compile('ui/navigation.ts', {
+        'expo-router': { router },
+      })
+      showAllDevices('home')
+      showAllDevices('vpn')
+      for (const [index, method] of ['navigate', 'dismissTo'].entries()) {
+        const [action, href] = actions[index]
+        assert.equal(action, method)
+        assert.equal(href.pathname, '/devices')
+        assert.ok(href.params.focusId)
+      }
+      finishConnection('saved', 'saved')
+      finishConnection('saved', 'other')
+      finishConnection(undefined, 'new')
+      router.canGoBack = () => false
+      finishConnection('saved', 'saved')
+      assert.deepEqual(actions.slice(2), [['back'], ['dismissAll'], ['dismissAll'], ['dismissAll']])
+    })
+
+    await t.test(platform + ' network tools appear once and stay out of Settings', () => {
+      const children = ({ children }) => children
+      const links = []
+      const overrides = {
+        '@/ui/core': {
+          ...views,
+          Surface: children,
+          Section: children,
+          Label: children,
+          number: String,
+          Fact: Empty,
+          Line: Empty,
+        },
+        '@/ui/connection-state': { Page: children },
+        '@/ui/panes': {
+          Columns: ({ first, second }) => createElement(require('react').Fragment, null, first, second),
+        },
+        '@/ui/destination': {
+          Destination: ({ href }) => {
+            links.push(href)
+            return null
+          },
+        },
+        '@/admin/controls': { ...views, Row: ({ title }) => title, Permission: Empty },
+        '@/ui/app-updates': { AppUpdates: () => 'App updates' },
+      }
+      const More = compile('app/(tabs)/more/index.tsx', overrides).default
+      const Settings = compile('app/settings.tsx', overrides).default
+      snapshot = undefined
+      assert.match(renderToStaticMarkup(createElement(More)), /App updates/)
+      assert.deepEqual(links, [])
+      snapshot = sample
+      renderToStaticMarkup(createElement(More))
+      assert.equal(new Set(links).size, links.length)
+      for (const link of ['/vpn', '/diagnostics', '/remote', '/protection', '/sync'])
+        assert.ok(links.includes(link))
+      for (const link of ['/locations', '/activity', '/history']) assert.ok(!links.includes(link))
+      const settings = renderToStaticMarkup(createElement(Settings))
+      assert.doesNotMatch(settings, /Ad blocking|Remote access|Cloud sync|Diagnostics/)
+      assert.match(settings, /App updates/)
+    })
+
     await t.test(platform + ' welcome and direct connection sheets', () => {
       const children = ({ children }) => children
       const art = compile('onboarding/network-art.tsx', {
@@ -169,6 +239,22 @@ test('release tabs and feeds render before and after the first router snapshot',
       }
       const Form = compile('ui/network-form.tsx').default
       const initial = { name: '', key: '', local: '', tailscale: '', cloudflare: '' }
+      const saved = {
+        ...initial,
+        name: 'Home',
+        local: 'https://router.home.arpa',
+        tailscale: 'https://router.example.ts.net',
+      }
+      const upgrade = renderToStaticMarkup(
+        createElement(Form, {
+          initial: saved,
+          initialVia: 'tailscale',
+          editing: true,
+          upgrade: true,
+        }),
+      )
+      assert.match(upgrade, /Dashboard access key.*Review network/)
+      assert.doesNotMatch(upgrade, /Dashboard address|Network name|Other addresses|Keep existing key/)
       for (split of [false, true]) {
         for (const initialVia of modules['@/onboarding/routes'].routes) {
           const html = renderToStaticMarkup(createElement(Form, { initial, initialVia, guided: true }))

@@ -84,7 +84,7 @@ export function pastedAddress(via: Via, value: string) {
 export function fieldIssue(
   draft: Draft,
   via: Via,
-  editing: boolean,
+  canKeepKey: boolean,
 ): { field: keyof Draft; message: string } | undefined {
   for (const path of [via, ...routes.filter((route) => route !== via)]) {
     if (path !== via && !draft[path].trim()) continue
@@ -94,6 +94,6 @@ export function fieldIssue(
       return { field: path, message: option[path].error }
     }
   }
-  if (!editing && !draft.key.trim()) return { field: 'key', message: 'Enter your dashboard access key.' }
+  if (!canKeepKey && !draft.key.trim()) return { field: 'key', message: 'Enter your dashboard access key.' }
   if (draft.key.trim().length > 256) return { field: 'key', message: 'The access key is too long.' }
 }

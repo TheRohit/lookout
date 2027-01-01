@@ -117,7 +117,7 @@ export function Toolbar({ title, home }: { title: string; home?: boolean }) {
       accessibilityRole="button"
       accessibilityLabel={'Networks, ' + (current?.name ?? 'Switch network')}
       accessibilityHint="Switch or add a network"
-      onPress={() => router.push('/networks')}
+      onPress={() => router.navigate('/networks')}
       style={({ pressed }) => [
         s.row,
         {
@@ -158,7 +158,7 @@ export function Toolbar({ title, home }: { title: string; home?: boolean }) {
           <Pressable
             accessibilityRole="button"
             accessibilityLabel="Activity log"
-            onPress={() => router.push('/activity')}
+            onPress={() => router.navigate('/activity')}
             android_ripple={{ color: p.press, borderless: true }}
             style={{ width: 48, height: 48, alignItems: 'center', justifyContent: 'center' }}
           >
@@ -171,7 +171,7 @@ export function Toolbar({ title, home }: { title: string; home?: boolean }) {
           <Stack.Toolbar.Button
             icon="clock.arrow.circlepath"
             accessibilityLabel="Activity log"
-            onPress={() => router.push('/activity')}
+            onPress={() => router.navigate('/activity')}
           />
         </Stack.Toolbar>
       )}

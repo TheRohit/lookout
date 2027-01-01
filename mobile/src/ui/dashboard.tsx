@@ -25,14 +25,7 @@ export function Dashboard({ page, title }: { page: Page; title: string }) {
   const { via } = useReading()
   if (!current || current === demo) return null
   const address = via && current[via]
-  if (!address)
-    return (
-      <Destination
-        title="Choose a connection"
-        icon={{ ios: 'network', android: 'router' }}
-        href="/networks"
-      />
-    )
+  if (!address) return null
   // Let the router authenticate the browser directly. Never put its key in a link.
   return (
     <Destination

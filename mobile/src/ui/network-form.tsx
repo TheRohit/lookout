@@ -61,6 +61,7 @@ function Disclosure({ title, open, toggle }: { title: string; open: boolean; tog
 type FormProps = {
   initial: Draft
   editing: boolean
+  upgrade: boolean
   guided: boolean
   initialVia: Via
   busy: boolean
@@ -74,6 +75,7 @@ export default function NetworkForm({
   initialVia,
   submit,
   editing,
+  upgrade,
   guided,
   busy,
   feedback,
@@ -87,12 +89,12 @@ export default function NetworkForm({
   const fields = useRef<Partial<Record<keyof Draft, ComponentRef<typeof TextInput> | null>>>({})
   const [help, explain] = useState(false)
   const p = usePalette()
-  const { visible, expanded, lockedOpen, direct, action } = formState(draft, via, editing, all)
+  const { visible, expanded, lockedOpen, direct, action } = formState(draft, via, editing && !upgrade, all)
   const route = option[via]
 
   function proceed() {
     if (busy) return
-    const problem = fieldIssue(visible, via, editing)
+    const problem = fieldIssue(visible, via, editing && !upgrade)
     flag(problem)
     if (problem) {
       fields.current[problem.field]?.focus()
@@ -155,88 +157,103 @@ export default function NetworkForm({
       contentContainerStyle={[s.content, { maxWidth: 500, paddingTop: 22, paddingBottom: 48, gap: 18 }]}
       style={{ backgroundColor: p.sheet }}
     >
-      {!guided && (
-        <Choices
-          label="Connection"
-          labels={routes.map((route) => option[route].tab)}
-          value={route.tab}
-          change={(label) => {
-            const next = routes.find((item) => option[item].tab === label)
-            if (next && !busy) {
-              changed()
-              flag(undefined)
-              explain(false)
-              select(next)
-            }
-          }}
-        />
-      )}
-      <View>
-        <View style={[s.row, { alignItems: 'flex-start' }]}>
-          <RouteMark via={via} size={38} />
-          <View style={{ flex: 1 }}>
-            <Label>{route.help}</Label>
-            <Disclosure
-              title={via === 'cloudflare' ? 'Tunnel setup' : 'Find your address'}
-              open={help}
-              toggle={() => explain(!help)}
-            />
-          </View>
+      {upgrade ? (
+        <View style={{ gap: 6 }}>
+          <Label style={{ fontWeight: '600' }}>{initial.name}</Label>
+          <Label muted selectable>
+            {initial[via]}
+          </Label>
         </View>
-        {help && (
-          <View style={{ gap: 12, paddingTop: 6 }}>
-            {guide[via].map((step, index) => (
-              <View key={step} style={[s.row, { alignItems: 'flex-start' }]}>
-                {via !== 'local' && (
-                  <Label muted style={s.number}>
-                    {index + 1}.
-                  </Label>
-                )}
-                <View style={{ flex: 1, gap: 6 }}>
-                  <Label muted>{step}</Label>
-                  {via === 'cloudflare' && index === 1 && (
-                    <View>
-                      <Label selectable>{callback}</Label>
-                      <Pressable
-                        accessibilityRole="button"
-                        style={{ justifyContent: 'center', minHeight: touch }}
-                        onPress={() => Share.share({ message: callback }).catch(report)}
-                      >
-                        <Label style={{ color: p.link }}>Share return address</Label>
-                      </Pressable>
-                    </View>
-                  )}
-                </View>
-              </View>
-            ))}
-            {via === 'cloudflare' && (
-              <Pressable
-                accessibilityRole="link"
-                style={[s.row, { minHeight: touch, gap: 6 }]}
-                onPress={() =>
-                  Linking.openURL('https://dash.cloudflare.com/?to=/:account/tunnels').catch(() =>
-                    report(Error('Couldn’t open tunnel settings.')),
-                  )
+      ) : (
+        <>
+          {!guided && (
+            <Choices
+              label="Connection"
+              labels={routes.map((route) => option[route].tab)}
+              value={route.tab}
+              change={(label) => {
+                const next = routes.find((item) => option[item].tab === label)
+                if (next && !busy) {
+                  changed()
+                  flag(undefined)
+                  explain(false)
+                  select(next)
                 }
-              >
-                <Label style={{ color: p.link }}>Open tunnel settings</Label>
-                <AppIcon name={{ ios: 'arrow.up.right', android: 'open_in_new' }} color={p.link} size={16} />
-              </Pressable>
+              }}
+            />
+          )}
+          <View>
+            <View style={[s.row, { alignItems: 'flex-start' }]}>
+              <RouteMark via={via} size={38} />
+              <View style={{ flex: 1 }}>
+                <Label>{route.help}</Label>
+                <Disclosure
+                  title={via === 'cloudflare' ? 'Tunnel setup' : 'Find your address'}
+                  open={help}
+                  toggle={() => explain(!help)}
+                />
+              </View>
+            </View>
+            {help && (
+              <View style={{ gap: 12, paddingTop: 6 }}>
+                {guide[via].map((step, index) => (
+                  <View key={step} style={[s.row, { alignItems: 'flex-start' }]}>
+                    {via !== 'local' && (
+                      <Label muted style={s.number}>
+                        {index + 1}.
+                      </Label>
+                    )}
+                    <View style={{ flex: 1, gap: 6 }}>
+                      <Label muted>{step}</Label>
+                      {via === 'cloudflare' && index === 1 && (
+                        <View>
+                          <Label selectable>{callback}</Label>
+                          <Pressable
+                            accessibilityRole="button"
+                            style={{ justifyContent: 'center', minHeight: touch }}
+                            onPress={() => Share.share({ message: callback }).catch(report)}
+                          >
+                            <Label style={{ color: p.link }}>Share return address</Label>
+                          </Pressable>
+                        </View>
+                      )}
+                    </View>
+                  </View>
+                ))}
+                {via === 'cloudflare' && (
+                  <Pressable
+                    accessibilityRole="link"
+                    style={[s.row, { minHeight: touch, gap: 6 }]}
+                    onPress={() =>
+                      Linking.openURL('https://dash.cloudflare.com/?to=/:account/tunnels').catch(() =>
+                        report(Error('Couldn’t open tunnel settings.')),
+                      )
+                    }
+                  >
+                    <Label style={{ color: p.link }}>Open tunnel settings</Label>
+                    <AppIcon
+                      name={{ ios: 'arrow.up.right', android: 'open_in_new' }}
+                      color={p.link}
+                      size={16}
+                    />
+                  </Pressable>
+                )}
+              </View>
             )}
           </View>
-        )}
-      </View>
-      {field(via, 'Dashboard address', route.hint)}
+          {field(via, 'Dashboard address', route.hint)}
+        </>
+      )}
       {field(
         'key',
         'Dashboard access key',
-        editing ? 'Keep existing key' : '',
-        editing
+        editing && !upgrade ? 'Keep existing key' : '',
+        editing && !upgrade
           ? 'Leave blank to keep your key. Changing an address requires the dashboard key.'
           : 'Use the key you sign in with. To find it, run “lookout key” on your router.',
       )}
-      {editing && field('name', 'Network name', 'Home')}
-      {expanded && (
+      {editing && !upgrade && field('name', 'Network name', 'Home')}
+      {!upgrade && expanded && (
         <View style={{ gap: 10 }}>
           {lockedOpen ? (
             <Label style={{ fontWeight: '600' }}>
@@ -264,15 +281,19 @@ export default function NetworkForm({
         </View>
       )}
       <View style={{ gap: 12 }}>
-        {direct && (
+        {direct && !upgrade && (
           <Label muted style={{ textAlign: 'center' }} selectable>
             {direct}
           </Label>
         )}
-        <Primary busy={busy} title={busy ? 'Connecting…' : action} press={proceed} />
+        <Primary
+          busy={busy}
+          title={busy ? 'Connecting…' : upgrade && direct ? 'Add dashboard key' : action}
+          press={proceed}
+        />
         {!!feedback && <View onLayout={() => scroll.current?.scrollToEnd()}>{feedback}</View>}
       </View>
-      {!expanded && (
+      {!upgrade && !expanded && (
         <Disclosure
           title={editing ? 'Other addresses' : 'Network name and other addresses'}
           open={false}

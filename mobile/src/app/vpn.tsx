@@ -1,3 +1,4 @@
+import { showAllDevices } from '@/ui/navigation'
 import { Destination } from '@/ui/destination'
 import { Permission, useAdmin } from '@/admin/controls'
 import { ConnectionControls } from '@/admin/vpn-connection'
@@ -96,7 +97,7 @@ export default function VPN() {
           <Destination
             title="Choose a device"
             detail="Change VPN"
-            href="/devices"
+            press={() => showAllDevices('vpn')}
             icon={{ ios: 'laptopcomputer.and.iphone', android: 'devices' }}
           />
         </Surface>

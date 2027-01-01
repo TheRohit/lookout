@@ -99,7 +99,7 @@ export function Overview({ data: d, stale }: { data: Snapshot; stale: boolean })
           <Pressable
             accessibilityRole="button"
             accessibilityHint="Show router performance"
-            onPress={() => router.push('/performance')}
+            onPress={() => router.navigate('/performance')}
             style={({ pressed }) => [
               s.row,
               { flexShrink: 1, minHeight: touch, gap: 7, opacity: pressed ? 0.55 : 1 },

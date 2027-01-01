@@ -37,6 +37,8 @@ Under **Manage with an access key**, choose how to reach your dashboard. You can
 
 Enter the same key you use to sign in to Lookout. If you need to look it up, run `lookout key` on your router. Check the destination above **Connect**. For a tunnel, tap **Sign in and connect** and finish signing in through your browser. Lookout checks the connection and saves it when the router responds.
 
+If browser sign-in needs setup, a supported build can offer **Set up browser sign-in** when adding a protected tunnel. Only use it for a dashboard you manage. Check the hostname and choose one account. The permission covers all protected apps in that account. Lookout uses it for the selected hostname and requests removal of setup access before normal sign-in. You can cancel and use **Tunnel setup** instead. [Read about setup and recovery](/docs/remote-access#browser-sign-in-for-the-mobile-app).
+
 The default name is **Home**. Expand **Network name and other addresses** to change it or add another way to reach the same router. You’ll review all addresses before saving multiple destinations or editing a saved network.
 
 ## Open a saved network
@@ -47,11 +49,11 @@ When you reopen a saved network, Lookout waits for the first reading. If you can
 
 ## Explore your network
 
-- **Home** shows internet status, latency and current download and upload speeds. Tap the status for router performance or the clock for the activity log. If you see a weak signal warning, tap it to see the affected devices. Tap **Live** to change the chart period. In Live, tap **Download** or **Upload** to switch the chart. Each direction has its own scale. If the router only sends the current upload speed, the upload chart starts when the phone connects. The line joins readings across a single missed interval. Drag to that time to see **No reading**. Longer gaps stay open.
+- **Home** shows internet status, latency and current download and upload speeds. Tap the status for router performance or the clock for the activity log. **See all** next to **Top devices** opens the full list and clears any previous search or filter. If you see a weak signal warning, tap it to see the affected devices. Tap **Live** to change the chart period. In Live, tap **Download** or **Upload** to switch the chart. Each direction has its own scale. If the router only sends the current upload speed, the upload chart starts when the phone connects. The line joins readings across a single missed interval. Drag to that time to see **No reading**. Longer gaps stay open.
 - **Devices** shows the share of measured traffic for the two busiest devices and the remaining active devices. Tap a group of colored ticks or its label to filter the list. Tap it again or choose **Show all** to clear the selection. The percentages combine downloads and uploads. Private devices and devices without measurements are excluded, so the total can differ from the internet speed on Home.
 - **Wi-Fi** shows your channels in blue. Choose a band to see where they overlap nearby signals when the router has survey data. Each radio shows how often its channel was busy. Tap the radio for details or choose **Compare** to inspect nearby networks. Tap the weak signal count to see devices below −67 dBm. **Show all** returns to the overview. Use **Coverage** on your local Wi-Fi to save the median signal from ten readings per room. Open a saved room’s menu to measure again or delete the room.
 - **Insights** shows total data transferred over the selected period. Each bar estimates download and upload volume from completed speed readings. The router total can include the current interval. Drag across a chart to inspect a reading. Gaps indicate missing readings. The period applies to **Data transferred**. **Apps today** and **DNS today** always refer to the current day. Choose **Daily usage and reliability** for daily totals, latency and device activity by hour.
-- **More** groups network reports, router settings and security controls. Search for a tool by name or task. Try “CPU” for performance or “tunnel” for remote access. Search also finds tools on other tabs.
+- **More** groups live connections, topology, router tools and security controls. Open **Diagnostics**, **Ad blocking**, **Remote access** or **Cloud sync** directly here. **Settings** contains preferences, DNS and updates. Search for a tool by name or task. Try “CPU” for performance or “tunnel” for remote access. Search also finds tools on other tabs.
 
 In **Top apps today** and **Apps today**, the busiest app fills the meter. The other rows show usage relative to that app.
 
@@ -81,13 +83,13 @@ Choose **Connections** on a device to search by destination, address, app, proto
 
 With a dashboard key, choose **Insights → Daily usage and reliability** for 7, 30, 90 or 365 days. Choose a month for longer periods, then tap a day for totals and device activity. Reliability shows latency, packet loss and interruptions where the router recorded them. Outage times use the phone’s time zone. Missing readings don't count as successful checks.
 
-**More → Destinations** also supports up to 365 days. Longer ranges use available records from the router and its configured archive or sync destination. Choosing a year cannot recover days that were never recorded.
+**Insights → Destinations** also supports up to 365 days. Longer ranges use available records from the router and its configured archive or sync destination. Choosing a year cannot recover days that were never recorded.
 
 Tap **CSV** to share daily totals and reliability, a day's device activity or destination estimates. Device exports include only known, non-private devices. Wait for older records to finish loading and retry failed downloads before sharing. Reports may include device names or network activity, so check the recipient before sending.
 
 ## Manage a router
 
-A dashboard key unlocks additional reports and controls. A paired phone can only read the current network snapshot. To switch to administrative access, tap the network name at the top, tap the current network, then choose **Edit network** and supply the dashboard key. Check every address in the review screen.
+A dashboard key unlocks additional reports and controls. A paired phone can only read the current network snapshot. Tap **Add dashboard key** on a restricted report or control. Check the address and enter the key. For multiple addresses, review all of them. On an unencrypted local connection, choose **Verify on trusted Wi-Fi** only on a network you trust. Your paired connection stays saved until the new key works. Lookout returns to the same screen when you save. You can also edit a saved connection from **Networks**.
 
 The controls below need a fresh reading. What you can change depends on the router, its role and its software version.
 
@@ -95,7 +97,7 @@ The controls below need a fresh reading. What you can change depends on the rout
 
 Choose a device to pause recording, block or restore internet access, or change its VPN assignment. **Erase history** asks for confirmation. It permanently removes that device’s local records and queued uploads. Copies already delivered to a sync destination remain there. Turn on **Privacy mode** to stop collecting new records.
 
-**More → Activity log** searches the events available during this connection. The router supplies its most recent 400 events. Lookout can keep up to 2,000 in memory as new readings arrive. Switching networks clears that session’s history.
+Tap the clock on **Home** to open **Activity log**. It searches the events available during this connection. The router supplies its most recent 400 events. Lookout can keep up to 2,000 in memory as new readings arrive. Switching networks clears that session’s history.
 
 ### Wi-Fi
 
@@ -109,7 +111,7 @@ Choose a device to pause recording, block or restore internet access, or change 
 - Turn on **Performance monitoring** to see CPU and memory use by service. In **Performance**, CPU meters run from 0 to 100%. Memory meters compare each service with the one using the most memory. Expand a service to see its recorded CPU peak and the processes the router reports.
 - In **Remote access**, choose **Pair another phone**. On the other phone, scan the code within one minute to grant read-only access through the current address. **Revoke paired phones** also cancels unused codes.
 - While connected locally, you can start or stop supported remote services managed by Lookout and check whether a tunnel requires sign-in. Check the router’s last result before relying on a public hostname.
-- In **VPN**, open an existing connection to edit its name, DNS and what happens when it disconnects. Turning off or restarting a connection can interrupt devices using it.
+- In **More → VPN**, tap **Choose a device** to open the full device list and select a device to change its VPN. Open an existing VPN connection to edit its name, DNS and what happens when it disconnects. Turning off or restarting a connection can interrupt devices using it.
 - In **Destinations**, choose **Download map data** if the router is missing its location table.
 
 ### Cloud sync
@@ -136,7 +138,7 @@ Lookout tries eligible local, VPN and tunnel addresses in that order. It pauses 
 
 Release builds check for compatible fixes at launch. You can keep using the app while a fix downloads. Close and reopen Lookout to apply a pending fix. You can still open the app offline.
 
-For a new app version, open **More → Settings → Mobile app → Check for app updates**. You can also visit the [download page](/download) on your phone or computer.
+For a new app version, open **More → Settings → Mobile app → Check for app updates**. If Lookout hasn’t received router data yet, the app update check appears directly in **More** on builds that support it. You can also visit the [download page](/download) on your phone or computer.
 
 - On Android, install the new APK over the existing app. If the phone reports a signing conflict, stop and check the source of the file. Uninstalling can erase saved connections.
 - On iPhone and iPad, sign the new IPA with the same account and app identifier. Renew your free signature before it expires. A downloaded fix cannot extend it.

@@ -9,6 +9,7 @@ import { Page } from '@/ui/connection-state'
 import { Columns } from '@/ui/panes'
 import { Label, Line, Section, Surface, number, usePalette } from '@/ui/core'
 import { Destination } from '@/ui/destination'
+import { AppUpdates } from '@/ui/app-updates'
 import { Dashboard } from '@/ui/dashboard'
 
 type Entry = {
@@ -31,24 +32,10 @@ const groups: { title: string; entries: Entry[]; searchOnly?: boolean }[] = [
         detail: (d) => (d.flows.length ? d.flows.length.toLocaleString() + ' recent' : undefined),
       },
       {
-        title: 'Activity log',
-        href: '/activity',
-        icon: { ios: 'clock.arrow.circlepath', android: 'history' },
-        keywords: 'reports events warnings crashes roaming joins',
-        detail: (d) =>
-          d.events.length ? d.events.length + (d.events.length === 1 ? ' event' : ' events') : undefined,
-      },
-      {
         title: 'Topology',
         href: '/topology',
         icon: { ios: 'point.3.connected.trianglepath.dotted', android: 'hub' },
         keywords: 'device map wired ethernet ports',
-      },
-      {
-        title: 'Destinations',
-        href: '/locations',
-        icon: { ios: 'globe.europe.africa', android: 'public' },
-        keywords: 'map countries locations geography',
       },
     ],
   },
@@ -59,7 +46,7 @@ const groups: { title: string; entries: Entry[]; searchOnly?: boolean }[] = [
         title: 'Settings',
         href: '/settings',
         icon: { ios: 'gearshape', android: 'settings' },
-        keywords: 'preferences updates software firmware site lists DNS provider performance monitoring',
+        keywords: 'preferences updates software firmware site lists DNS provider monitoring',
       },
       {
         title: 'Performance',
@@ -80,6 +67,20 @@ const groups: { title: string; entries: Entry[]; searchOnly?: boolean }[] = [
     title: 'Usage',
     searchOnly: true,
     entries: [
+      {
+        title: 'Activity log',
+        href: '/activity',
+        icon: { ios: 'clock.arrow.circlepath', android: 'history' },
+        keywords: 'reports events warnings crashes joins',
+        detail: (d) =>
+          d.events.length ? d.events.length + (d.events.length === 1 ? ' event' : ' events') : undefined,
+      },
+      {
+        title: 'Destinations',
+        href: '/locations',
+        icon: { ios: 'globe.europe.africa', android: 'public' },
+        keywords: 'map countries locations geography where data goes',
+      },
       {
         title: 'Daily usage',
         href: '/history',
@@ -103,6 +104,12 @@ const groups: { title: string; entries: Entry[]; searchOnly?: boolean }[] = [
         href: '/coverage',
         icon: { ios: 'wifi', android: 'wifi' },
         keywords: 'signal strength rooms measure',
+      },
+      {
+        title: 'Roaming today',
+        href: '/roaming',
+        icon: { ios: 'arrow.left.arrow.right', android: 'swap_horiz' },
+        keywords: 'moves access point changes',
       },
       {
         title: 'Channels',
@@ -179,6 +186,13 @@ export default function More() {
   const { snapshot, error, stale, via } = useReading()
   const data = error || stale ? undefined : snapshot
   const [input, setInput] = useState('')
+  // Page already offers connection recovery. App updates work without a router.
+  if (!snapshot)
+    return (
+      <Page title="More">
+        <AppUpdates />
+      </Page>
+    )
   const query = normalize(input)
   const terms = query.split(/\s+/)
   function matches(text: string) {
@@ -187,7 +201,11 @@ export default function More() {
   }
   const results = query
     ? groups.flatMap(({ title, entries }) =>
-        entries.filter((entry) => matches(title + ' ' + entry.title + ' ' + entry.keywords)),
+        entries.filter(
+          (entry) =>
+            (entry.href !== '/roaming' || snapshot?.moves != null) &&
+            matches(title + ' ' + entry.title + ' ' + entry.keywords),
+        ),
       )
     : []
   const sections = groups
@@ -197,10 +215,11 @@ export default function More() {
         <Rows entries={entries} data={data} />
       </Section>
     ))
-  const dashboard =
-    current &&
+  const dashboard = current &&
     current !== demo &&
-    matches(via ? 'Open web dashboard browser' : 'Choose a connection networks dashboard') && (
+    via &&
+    current[via] &&
+    matches('Open web dashboard browser') && (
       <Surface>
         <Dashboard title="Open web dashboard" page="" />
       </Surface>

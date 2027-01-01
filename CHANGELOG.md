@@ -5,7 +5,11 @@ All notable changes to lookout. Versions follow `packaging/VERSION`; the package
 
 ## Unreleased
 
+- **Mobile navigation** removes repeated menus, clears old filters when opening the full device list and returns you to the report you opened after adding a dashboard key.
+
 - **Mobile downloads** adds a phone setup page, release packaging and signed over-the-air fixes for compatible builds. Check for a newer mobile version separately from router updates in Settings.
+
+- **Protected tunnel setup** can help an account owner enable browser sign-in for a single dashboard in a supported mobile build. The phone asks before requesting setup access and requests its removal after the check. Manual setup remains available.
 
 - **Mobile preview** lets you monitor a router at home or away. Pair a phone with a
   one-time code for read-only access, or enter the dashboard key to manage devices,

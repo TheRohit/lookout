@@ -1,6 +1,6 @@
 import { ActivityIndicator, View } from 'react-native'
-import { router } from 'expo-router'
-import { Empty, Label, s, Surface } from '@/ui/core'
+import { AddDashboardKey } from '@/admin/controls'
+import { Label, s, Surface } from '@/ui/core'
 import Action from '@/ui/action'
 import type { useHistory } from './use-history'
 
@@ -8,8 +8,7 @@ export function HistoryStatus({ report }: { report: ReturnType<typeof useHistory
   if (report.limited)
     return (
       <Surface>
-        <Empty>Connect with your dashboard key to see saved reports.</Empty>
-        <Action title="Manage networks" press={() => router.push('/networks')} />
+        <AddDashboardKey detail="A key is required to see saved reports." />
       </Surface>
     )
   if (report.failed)

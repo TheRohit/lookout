@@ -11,6 +11,7 @@ import { Fact, Label, Section, Empty, s, Surface, usePalette, bytes, elapsed, nu
 import { series, yAt } from '@/ui/plot'
 import { Choices } from '@/network/layout'
 import { services, resourceHistory, serviceMeterRatio } from '@/network/reports'
+import { AddDashboardKey } from '@/admin/controls'
 import { useReport } from '@/network/report'
 import Action from '@/ui/action'
 
@@ -196,13 +197,13 @@ export default function Performance() {
       )}
       <Section title="Current services">
         {limited ? (
-          <Empty>Connect with your dashboard key to see usage by service.</Empty>
+          <AddDashboardKey detail="A key is required to see usage by service." />
         ) : disabled ? (
           <Row
             navigation
             title="Monitoring is off"
             detail="Turn on performance monitoring in Settings to see service readings."
-            onPress={() => router.push('/settings')}
+            onPress={() => router.navigate('/settings')}
           />
         ) : failed ? (
           <Action title="Try again" detail="Couldn’t load service usage." press={reload} />
