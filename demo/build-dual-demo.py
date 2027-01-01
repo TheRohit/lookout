@@ -69,16 +69,16 @@ def sanitize_and_enrich_data(raw_bytes):
             dev["act"] = [round(max(0.05, (dl_base / 1e6) * (0.25 + 0.75 * abs(((i + idx * 7) % 24) - 12) / 12.0)), 2) for i in range(96)]
             # Assign Studio Laptop to sample WireGuard tunnel VPN 1
             if idx == 1:
-                dev["vpn"] = {"via": "wg1", "state": "on", "down": "block", "dns": True}
+                dev["vpn"] = {"via": "c1", "state": "on", "down": "block", "dns": True}
             else:
                 dev["vpn"] = None
 
-        # Populate rich sample WireGuard VPN connection
+        # Populate rich sample WireGuard VPN connection (slot id must match /^c[1-4]$/)
         s["vpn"] = {
             "max": 4,
             "conns": [
                 {
-                    "id": "wg1",
+                    "id": "c1",
                     "name": "VPN 1",
                     "kind": "wireguard",
                     "owned": True,
@@ -214,7 +214,7 @@ function mockV2Get(op, u) {{
   if (op === 'v2_metrics') return {{ cpu_pct: 14, mem_used_kb: 54200, mem_cached_kb: 24800, mem_total_kb: 119240, conns: 412, temp_c: 47, ts: nowSec(), storage: {{ used_kb: 531200, total_kb: 29045000 }} }};
   if (op === 'speedtest') return {{ down_mbps: 284.6, up_mbps: 192.3, ping_idle_ms: 8.4, ping_loaded_ms: 19.2, running: false, source: 'cloudflare-demo', ts: nowSec() - 940 }};
   if (op === 'v2_map_preview') return {{ countries: [{{ cc: 'IN', label: 'India', pct: 86 }}, {{ cc: 'US', label: 'United States', pct: 9 }}, {{ cc: 'SG', label: 'Singapore', pct: 5 }}] }};
-  if (op === 'v2_wifi') return demoWifi;
+  if (op === 'wifi_ifaces' || op === 'v2_wifi') return demoWifi;
   if (op === 'v2_wifi_scan') return {{
     errors: {{}}, radio_status: {{ radio0: '5 networks found', radio1: '4 networks found' }},
     networks: [
@@ -226,7 +226,7 @@ function mockV2Get(op, u) {{
       {{ ssid: 'Loft-5G', band: '5G', radio: 'radio1', channel: 149, signal: -70, encryption: 'WPA2/CCMP', bssid: '02:aa:bb:cc:01:06' }},
     ]
   }};
-  if (op === 'v2_interfaces') return {{
+  if (op === 'v2_interfaces' || op === 'v2_ifaces_roles') return {{
     interfaces: [
       {{ name: 'wan', dev: 'eth0.2', up: true, ip: '198.51.100.42', role: 'wan', label: 'Primary WAN' }},
       {{ name: 'lan', dev: 'br-lan', up: true, ip: '192.0.2.1', role: 'lan', label: 'Home LAN' }},
@@ -247,8 +247,9 @@ function mockV2Get(op, u) {{
       {{ name: 'Studio Laptop', ip: '192.0.2.12', mac: '02:11:22:33:44:02', expires: nowSec() + 31200 }},
     ]
   }};
-  if (op === 'v2_firewall') return {{ flow_offloading: true, flow_offloading_hw: false, redirects: [] }};
-  if (op === 'v2_storage') return {{
+  if (op === 'v2_firewall') return {{ flow_offloading: true, flow_offloading_hw: false, redirects: [], zones: [{{ name: 'lan', input: 'ACCEPT', output: 'ACCEPT', forward: 'ACCEPT', masq: false }}, {{ name: 'wan', input: 'REJECT', output: 'ACCEPT', forward: 'REJECT', masq: true }}] }};
+  if (op === 'v2_routes') return {{ v4: 'default via 198.51.100.1 dev eth0.2 proto static\\n192.0.2.0/24 dev br-lan proto kernel scope link src 192.0.2.1\\n198.51.100.0/24 dev eth0.2 proto kernel scope link src 198.51.100.42\\n', v6: 'fd00::/64 dev br-lan proto kernel metric 256\\n' }};
+  if (op === 'v2_storage' || op === 'storage_info') return {{
     swap_total_kb: 524288, swap_used_kb: 18432,
     partitions: {{
       overlay: {{ used_kb: 4120, avail_kb: 4180, total_kb: 8300 }},

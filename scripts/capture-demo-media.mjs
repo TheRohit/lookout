@@ -4,6 +4,7 @@
 import http from 'node:http';
 import fs from 'node:fs';
 import path from 'node:path';
+import crypto from 'node:crypto';
 import { execFileSync } from 'node:child_process';
 import { createRequire } from 'node:module';
 
@@ -61,66 +62,80 @@ async function main() {
   const browser = await chromium.launch({ headless: true });
 
   try {
+    const pageErrors = [];
+    const wireErrors = (p, label) => {
+      p.on('pageerror', err => {
+        const msg = `[${label} pageerror] ${err.message}`;
+        console.warn(msg);
+        pageErrors.push(msg);
+      });
+    };
+    const shotNames = [];
+    const snap = async (p, file) => {
+      await p.screenshot({ path: path.join(MEDIA, file) });
+      shotNames.push(file);
+    };
+
     // --- Desktop screenshots (1440x900) ---
     const ctx = await browser.newContext({ viewport: { width: 1440, height: 900 }, deviceScaleFactor: 1 });
     const page = await ctx.newPage();
-    page.on('pageerror', err => console.warn('[pageerror]', err.message));
+    wireErrors(page, 'desktop');
 
     await page.goto(`${base}/#overview`, { waitUntil: 'networkidle' });
-    await waitIdle(page, 1400);
-    await page.screenshot({ path: path.join(MEDIA, 'dashboard.png') });
+    await waitIdle(page, 1600);
+    await snap(page, 'dashboard.png');
 
     await page.goto(`${base}/#devices`, { waitUntil: 'networkidle' });
-    await waitIdle(page, 900);
-    await page.screenshot({ path: path.join(MEDIA, 'devices.png') });
+    await waitIdle(page, 1000);
+    await snap(page, 'devices.png');
 
     await page.goto(`${base}/#devices/02:11:22:33:44:01`, { waitUntil: 'networkidle' });
-    await waitIdle(page, 1100);
-    await page.screenshot({ path: path.join(MEDIA, 'device-detail-charts.png') });
+    await waitIdle(page, 1200);
+    await snap(page, 'device-detail-charts.png');
 
     // Per-device Applications tab (blocking)
     const appsBtn = page.locator('#detail [data-devtab="apps"]');
     if (await appsBtn.count()) { await appsBtn.first().click(); await waitIdle(page, 900); }
-    await page.screenshot({ path: path.join(MEDIA, 'per-device-blocking.png') });
+    await snap(page, 'per-device-blocking.png');
 
     await page.goto(`${base}/#tools/appblock`, { waitUntil: 'networkidle' });
-    await waitIdle(page, 900);
-    await page.screenshot({ path: path.join(MEDIA, 'app-blocker.png') });
+    await waitIdle(page, 1000);
+    await snap(page, 'app-blocker.png');
 
     await page.goto(`${base}/#network/topology`, { waitUntil: 'networkidle' });
-    await waitIdle(page, 900);
-    await page.screenshot({ path: path.join(MEDIA, 'topology.png') });
+    await waitIdle(page, 1000);
+    await snap(page, 'topology.png');
 
     await page.goto(`${base}/#tools/channels`, { waitUntil: 'networkidle' });
-    await waitIdle(page, 900);
-    await page.screenshot({ path: path.join(MEDIA, 'channel-analysis.png') });
+    await waitIdle(page, 1000);
+    await snap(page, 'channel-analysis.png');
 
     await page.goto(`${base}/#tools/vpn`, { waitUntil: 'networkidle' });
-    await waitIdle(page, 1100);
-    await page.screenshot({ path: path.join(MEDIA, 'vpn.png') });
+    await waitIdle(page, 1200);
+    await snap(page, 'vpn.png');
 
     await page.goto(`${base}/#activity/map`, { waitUntil: 'networkidle' });
-    await waitIdle(page, 1200);
-    await page.screenshot({ path: path.join(MEDIA, 'map.png') });
+    await waitIdle(page, 1400);
+    await snap(page, 'map.png');
 
     await page.goto(`${base}/#activity/insights`, { waitUntil: 'networkidle' });
-    await waitIdle(page, 1100);
-    await page.screenshot({ path: path.join(MEDIA, 'insights.png') });
+    await waitIdle(page, 1200);
+    await snap(page, 'insights.png');
 
     await page.goto(`${base}/#tools/processes`, { waitUntil: 'networkidle' });
-    await waitIdle(page, 1000);
-    await page.screenshot({ path: path.join(MEDIA, 'perf.png') });
+    await waitIdle(page, 1100);
+    await snap(page, 'perf.png');
 
     await page.goto(`${base}/#system/interfaces`, { waitUntil: 'networkidle' });
-    await waitIdle(page, 900);
-    await page.screenshot({ path: path.join(MEDIA, 'interfaces-dns.png') });
+    await waitIdle(page, 1000);
+    await snap(page, 'interfaces-dns.png');
 
     // Customize modal on Dashboard
     await page.goto(`${base}/#overview`, { waitUntil: 'networkidle' });
     await waitIdle(page, 900);
     const custBtn = page.locator('#v2CustomizeBtn');
     if (await custBtn.count()) { await custBtn.click(); await waitIdle(page, 600); }
-    await page.screenshot({ path: path.join(MEDIA, 'customize-modal.png') });
+    await snap(page, 'customize-modal.png');
     await page.keyboard.press('Escape');
     await waitIdle(page, 300);
 
@@ -131,20 +146,37 @@ async function main() {
       document.documentElement.dataset.accent = 'forest';
     });
     await waitIdle(page, 700);
-    await page.screenshot({ path: path.join(MEDIA, 'dark-mode.png') });
+    await snap(page, 'dark-mode.png');
     await ctx.close();
 
     // --- Mobile screenshots (390x844) ---
     const mctx = await browser.newContext({ viewport: { width: 390, height: 844 }, deviceScaleFactor: 2 });
     const mp = await mctx.newPage();
+    wireErrors(mp, 'mobile');
     await mp.goto(`${base}/#tools/vpn`, { waitUntil: 'networkidle' });
-    await waitIdle(mp, 1100);
-    await mp.screenshot({ path: path.join(MEDIA, 'mobile-vpn.png') });
+    await waitIdle(mp, 1200);
+    await snap(mp, 'mobile-vpn.png');
 
     await mp.goto(`${base}/#devices`, { waitUntil: 'networkidle' });
-    await waitIdle(mp, 900);
-    await mp.screenshot({ path: path.join(MEDIA, 'mobile-devices.png') });
+    await waitIdle(mp, 1000);
+    await snap(mp, 'mobile-devices.png');
     await mctx.close();
+
+    // Verify all 16 screenshots are unique (catch broken SPA navigation or blank stalls!)
+    const seenHash = new Map();
+    const dupes = [];
+    for (const f of shotNames) {
+      const h = crypto.createHash('sha256').update(fs.readFileSync(path.join(MEDIA, f))).digest('hex');
+      if (seenHash.has(h)) dupes.push(`${f} === ${seenHash.get(h)}`);
+      else seenHash.set(h, f);
+    }
+    if (dupes.length) {
+      throw new Error(`Duplicate screenshots detected: ${dupes.join('; ')}`);
+    }
+    if (pageErrors.length) {
+      console.warn(`Total page errors (${pageErrors.length}):\n${pageErrors.join('\n')}`);
+      throw new Error(`Aborting media publish due to ${pageErrors.length} page error(s)`);
+    }
 
     // --- Walkthrough video (1280x720, ~32-40s) ---
     const vctx = await browser.newContext({
@@ -152,6 +184,7 @@ async function main() {
       recordVideo: { dir: TMP, size: { width: 1280, height: 720 } },
     });
     const vp = await vctx.newPage();
+    wireErrors(vp, 'video');
     await vp.goto(`${base}/#overview`, { waitUntil: 'networkidle' });
     await waitIdle(vp, 2600);
     await vp.goto(`${base}/#devices`, { waitUntil: 'networkidle' });
